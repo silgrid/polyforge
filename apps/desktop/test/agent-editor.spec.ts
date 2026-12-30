@@ -1,8 +1,8 @@
 // carries: packages/ui/src/session/agents/*, packages/ui/src/session/agents/page/*, packages/ui/src/kit/Pager.tsx, packages/ui/src/kit/pager.css, packages/ui/src/kit/page-range.ts, packages/ui/src/kit/SplitEditor.tsx, packages/ui/src/kit/split-editor.css, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/SessionRows.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/refresh-check.ts, apps/desktop/src/renderer/pages/ListedSession.tsx
 import { expect, test } from '@playwright/test';
 import type { Page, Route } from '@playwright/test';
-import { add, box, button, changes, content, detail, drafted, editor, fixture, follow, kind, line, lines, list, main, message, models, notes, open, opens, picked,
-  prompts, refuseWrites, reviewer, row, runs, runsWorld, spaces, world } from './agents-fixture.ts';
+import { add, box, button, changes, content, detail, drafted, editor, fixture, follow, kind, line, lines, list, main, message, models, notes, open,
+  openMenu, opens, picked, prompts, refuseWrites, reviewer, row, runs, runsWorld, spaces, world } from './agents-fixture.ts';
 
 test.use({ viewport: { width: 1360, height: 880 } });
 
@@ -484,11 +484,7 @@ test('Esc that ends the choice of a Chinese character leaves the name as typed',
   await expect(box(page, '名字')).toHaveValue('审 PR');
 });
 
-const pick = async (page: Page, title: string, item: string) => {
-  await lines(page).filter({ hasText: title }).hover();
-  await lines(page).getByLabel(`${title} 会话菜单`).first().click();
-  await page.getByRole('menuitem', { name: item, exact: true }).click();
-};
+const pick = async (page: Page, title: string, item: string) => (await openMenu(page, title)).filter({ hasText: item }).click();
 
 test('an agent lists the sessions opened with it: at work first, then the latest, each saying where, with what and by whom', async ({ page }) => {
   await open(page, runsWorld());
@@ -572,6 +568,11 @@ test('ten sessions a page, and an agent without one says so', async ({ page }) =
   await page.reload();
   await expect(lines(page)).toHaveCount(10);
   await expect(next).toHaveCount(0);
+  await openMenu(page, '旧的 7');
+  await page.keyboard.press('Escape');
+  await row(page, '查线上日志').click();
+  await openMenu(page, '查线上报错');
+  await page.keyboard.press('Escape');
   await row(page, '整理发布说明').click();
   await expect(runs(page)).toContainText('还没有用它开过会话。');
   await button(page, '编辑').click();

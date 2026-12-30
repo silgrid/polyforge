@@ -3,8 +3,8 @@ import { resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Page, Route } from '@playwright/test';
 import { buildSync } from 'esbuild';
-import { add, box, button, changes, content, detail, editor, follow, line, lines, list, logs, lookNote, main, model, models, notes, open, picked, prepare, row,
-  runs, runsWorld, select, world } from './agents-fixture.ts';
+import { add, box, button, changes, content, detail, editor, follow, line, lines, list, logs, lookNote, main, model, models, notes, open, picked,
+  prepare, row, runs, runsWorld, select, stacked, world } from './agents-fixture.ts';
 import { signIn } from './page-fixture.ts';
 import { openPhoneApp } from './phone-fixture.ts';
 import { shot } from './run-world.ts';
@@ -243,6 +243,24 @@ test('two handover lines changed at once are both saved', async ({ page }) => {
   expect(sent.at(-1)).toEqual({ action: 'change', id: 'review', change: { handover: { auto: false, messages: 3000 } } });
 });
 
+test('the agent shown first, picked in the list while a line of it is being saved, keeps the line', async ({ page }) => {
+  await page.setViewportSize({ width: 1360, height: 900 });
+  await open(page);
+  const sent = changes(page), first = Promise.withResolvers<void>();
+  let held = false;
+  await page.route('**/api/settings/agents', async route => {
+    if (route.request().method() === 'POST' && !held) { held = true; await first.promise; }
+    await route.fallback();
+  });
+  await line(page, '消息条数').fill('3000');
+  await line(page, '消息条数').press('Enter');
+  await expect.poll(() => sent).toHaveLength(1);
+  await row(page, '代码审查').click();
+  await select(page, '自动交接').selectOption('只提醒');
+  await expect.poll(() => sent.at(-1)).toEqual({ action: 'change', id: 'review', change: { handover: { auto: false, messages: 3000 } } });
+  first.resolve();
+});
+
 test('a chosen model the catalog no longer has is still shown', async ({ page }) => {
   await open(page, { agents: [{ ...notes, models: [{ harness: 'claude', model: { id: 'claude-opus-4-1' }, effort: 'xhigh' }] }] });
   await row(page, '整理发布说明').click();
@@ -348,10 +366,6 @@ test('a started session is listed at once and stays', async ({ page }) => {
 });
 
 const part = async (page: Page, name: string) => (await detail(page).getByRole('region', { name, exact: true }).boundingBox())!;
-const inOrder = async (page: Page) => {
-  const tops = await Promise.all(['会话', '设置', '开场消息', '提示词'].map(async name => (await part(page, name)).y));
-  expect(tops).toEqual(tops.toSorted((a, b) => a - b));
-};
 
 test('the settings stand beside the sessions, below them where there is no room, and the list comes first in a narrow page', async ({ page }) => {
   await page.setViewportSize({ width: 1360, height: 900 });
@@ -392,7 +406,7 @@ test('the settings stand beside the sessions, below them where there is no room,
   await expect(detail(page)).toHaveCount(0);
   await row(page, '整理发布说明').click();
   await expect(list(page)).toBeHidden();
-  await inOrder(page);
+  await stacked(page);
   await button(page, '开始会话').click();
   await expect(page.getByRole('menu', { name: '在哪个项目干活？' })).toBeVisible();
   await page.keyboard.press('Escape');

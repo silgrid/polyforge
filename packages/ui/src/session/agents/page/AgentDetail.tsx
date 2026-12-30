@@ -16,8 +16,8 @@ import type { AgentSettingsHost } from './AgentSettings.tsx';
 
 type Edit = Extract<AgentChange, { action: 'change' }>['change'];
 
-export function AgentDetail({ agent, icon, workspaces, sessions, change, onStart, editing, onEdit, onDelete, onBack, ...host }: AgentSettingsHost & {
-  agent: Agent; icon: AgentsIcon; workspaces: Workspace[]; sessions: AgentSessions;
+export function AgentDetail({ agent, icon, workspaces, sessions, picked, change, onStart, editing, onEdit, onDelete, onBack, ...host }: AgentSettingsHost & {
+  agent: Agent; icon: AgentsIcon; workspaces: Workspace[]; sessions: AgentSessions; picked?: string;
   change: (input: AgentChange) => Promise<string | undefined>;
   onStart: (start: AgentStart) => void; editing: boolean; onEdit: () => void; onDelete: () => void; onBack: () => void;
 }) {
@@ -49,7 +49,7 @@ export function AgentDetail({ agent, icon, workspaces, sessions, change, onStart
       </div>
     </header>
     <div className="agents-cols">
-      <AgentRuns agent={id} workspaces={workspaces} {...sessions} />
+      <AgentRuns key={picked} agent={id} workspaces={workspaces} {...sessions} />
       <AgentSettings {...host} agent={agent} onPicks={picks => save({ picks })} onLines={changeLines} onShare={shared => save({ public: shared })} />
       {openings.length > 0 && <section className="agents-card agents-said" aria-label="开场消息"><header><h2>开场消息</h2></header>
         {openings.map(({ key, name, place, text }) => <details key={key}>

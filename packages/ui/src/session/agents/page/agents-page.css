@@ -65,10 +65,14 @@
 .agents-said summary:hover { background: var(--hover); }
 .agents-said summary > b { font-weight: var(--pf-ui-medium); overflow-wrap: anywhere; }
 .agents-said summary > :is(small, span) { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
-.agents-said summary > span { overflow: hidden; flex: 1; min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
+.agents-said summary > small { max-width: 30%; }
+.agents-said summary > :is(small, span) { overflow: hidden; min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
+.agents-said summary > span { flex: 1 1 30%; }
 .agents-said [open] > summary > span { visibility: hidden; }
 .agents-said .session-markdown { padding-top: 0; }
 
+.agents-runs { overflow: visible; }
+.agents-runs > ul:last-child > li:last-child { border-radius: 0 0 var(--r12) var(--r12); }
 .agents-runs > header { gap: 8px; }
 .agents-runs > header > * { flex: none; }
 .agents-runs > header > .pf-inline-segments { flex-wrap: nowrap; max-width: none; }

@@ -58,6 +58,24 @@ export const runs = (page: Page) => detail(page).getByRole('region', { name: '�
 export const lines = (page: Page) => runs(page).getByRole('listitem');
 export const kind = (page: Page, name: '我开的' | '派来的') => runs(page).getByRole('button', { name: new RegExp(`^${name}`) });
 
+/** Opens the menu of a session; every item of it can be pressed. */
+export async function openMenu(page: Page, title: string) {
+  const summary = page.locator(`summary[aria-label="${title} 会话菜单"]`), line = lines(page).filter({ has: summary }), items = lines(page).getByRole('menuitem');
+  await line.hover();
+  await line.locator(summary).click();
+  await expect(items.last()).toBeVisible();
+  expect(await items.evaluateAll(all => all.filter(item => {
+    const { left, right, top, bottom } = item.getBoundingClientRect();
+    return ![top + 2, bottom - 2].every(y => item.contains(document.elementFromPoint((left + right) / 2, y)));
+  }).map(item => item.textContent))).toEqual([]);
+  return items;
+}
+/** Each of the four parts ends above the next. */
+export async function stacked(page: Page) {
+  const parts = await Promise.all(['会话', '设置', '开场消息', '提示词'].map(async name => (await detail(page).getByRole('region', { name, exact: true }).boundingBox())!));
+  expect(parts.slice(1).map(({ y }, at) => y >= parts[at]!.y + parts[at]!.height)).toEqual([true, true, true]);
+}
+
 export function changes(page: Page) {
   const sent: AgentChange[] = [];
   page.on('request', request => {
