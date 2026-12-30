@@ -77,7 +77,7 @@ export const catalogs = {
   pi: [{ id: 'glm-5.3', name: 'GLM 5.3', provider: 'zai', efforts: ['off', 'low', 'medium', 'high'] }],
   claude: [{ id: 'claude-opus-5-5', name: 'Opus 5.5', efforts: ['low', 'medium', 'high'] }],
 };
-export type Hub = { name: string; projects: string[]; builtin?: string };
+export type Hub = { name: string; projects: string[]; builtin?: string; disabled?: true };
 export const hubs: Hub[] = [{ name: 'acme-engineering', projects: ['mobile-gateway', 'billing', 'docs-site', 'infra'] }, { name: 'lab', projects: ['billing'] },
   { name: 'default', projects: ['notes', 'home-lab'], builtin: 'unknown' }];
 export const hubRows = (list: readonly Hub[] = hubs) => list.flatMap(({ name, projects }) => projects.map(project => ({ cell: name, project, pending: [] })));
@@ -100,8 +100,10 @@ export async function openPane(page: Page, butler: Record<string, unknown>, cell
   await page.route('**/__stays-routed', route => route.continue());
   await page.context().clearCookies();
   const known = list ?? [{ name: 'default', projects: (butler.rows as { project: string }[]).map(row => row.project) }];
+  const bindings = (hubs: readonly Hub[]) => hubs.map(({ name, projects }) => ({ profile: name, projects }));
   expect((await page.request.post('/__fixture/reset', { data: { butler, settings: { cells, harnessCatalogs: catalogs },
-    workspaces: { list: [{ path: '/fixture/work', name: 'work', bindings: known.map(({ name, projects }) => ({ profile: name, projects })) }],
+    workspaces: { list: [{ path: '/fixture/work', name: 'work', bindings: bindings(known.filter(hub => !hub.disabled)) },
+      { path: '/fixture/old', name: 'old', bindings: bindings(known.filter(hub => hub.disabled)), disabled: true }].filter(row => !row.disabled || row.bindings.length),
       cells: known.map(({ name, builtin }) => ({ profile: name, state: 'serving', configHash: 'sha-1', ...(builtin && { builtin }) })) } } })).ok()).toBe(true);
   const prompts: string[] = [];
   page.on('request', request => {

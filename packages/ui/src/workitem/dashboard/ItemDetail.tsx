@@ -110,7 +110,7 @@ export function ItemDetail({ phone = false, profile, row, now, project, onBack, 
         {once?.error && <ReadError error={once.error} />}
       </div> : <p className="dash-empty">{shown.status === 'ready' ? '还没有机器认领，没有步骤可读。' : '此工单当前不在执行，没有可读的步骤。'}</p>}
     <div className="dash-detail-jumps">
-      {bound && onOpenWorkItem && <button type="button" className="dash-link" onClick={() => onOpenWorkItem(shown.id, { profile, project: shown.project })}>在「工单」中打开 ›</button>}
+      {bound && onOpenWorkItem && <button type="button" className="dash-link" onClick={() => onOpenWorkItem(shown.id, { profile, project: shown.project, slug: shown.slug })}>在「工单」中打开 ›</button>}
       {project && !bound && project.status === 'active' && <span className="dash-bind"><span className="dash-warn">本机未绑定此项目</span>
         <SettingsJump jump={{ to: 'workspaces' }} /></span>}
     </div>
