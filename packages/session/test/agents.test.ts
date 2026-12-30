@@ -1,11 +1,14 @@
 // carries: packages/session/src/agents.ts
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { execFile, execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
+import { reviewVerdict } from '@polyforge/contract/host';
 import { saveHandoverSettings } from '@polyforge/settings/host';
 import { createAgents, sessions, type Adapter } from '../index.ts';
+import { WORKTREES_DIR } from '../src/pi-extensions/subagents/worktree.ts';
 import { saveAgent } from '../../../test/fixtures/agents.ts';
 
 const idle: Adapter = { available: async () => true, start: async () => { throw new Error('no session starts here'); } };
@@ -21,10 +24,12 @@ type Home = ReturnType<typeof home>;
 const row = (rows: ReturnType<Home['agents']['read']>, id: string) => rows.find(agent => agent.id === id)!;
 const own = { name: '整理发布说明', note: '把改动写成大白话', prompt: '把上一版到现在的改动整理成发布说明。\n\n- 每条一句话。' };
 
-test('a host starts with three built-in agents, the first two on 只看, and writes nothing until one is changed', t => {
+test('a host starts with five built-in agents, those that only look on 只看, and writes nothing until one is changed', t => {
   const { state, agents } = home(t);
   assert.deepEqual(agents.read().map(({ id, builtin, name, note, access }) => [id, builtin, name, note, access]), [
+    ['coder', true, '写代码', '按要求改代码，在单独的工作副本里做', undefined],
     ['review', true, '代码审查', '只看不改，把问题列出来', 'look'],
+    ['plan-review', true, '审方案', '动工前对照最新代码挑漏洞', 'look'],
     ['debug', true, '排查问题', '查清原因，不改代码', 'look'],
     ['docs', true, '写文档', '按现有代码写说明', undefined],
   ]);
@@ -33,6 +38,39 @@ test('a host starts with three built-in agents, the first two on 只看, and wri
     assert.deepEqual([agent.harness, agent.model, agent.effort, agent.public], [undefined, undefined, undefined, undefined]);
   }
   assert.deepEqual(readdirSync(state), []);
+});
+
+test('the command in the prompt of 写代码 makes a copy of its own', async t => {
+  const { state, agents } = home(t), workspace = join(state, 'my work'), repo = join(workspace, '.repo', 'app');
+  const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-C', cwd, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { encoding: 'utf8' }).trim();
+  mkdirSync(repo, { recursive: true });
+  git(repo, 'init', '-q', '-b', 'main');
+  git(repo, 'commit', '-q', '--allow-empty', '-m', 'one');
+  const start = git(repo, 'rev-parse', 'HEAD');
+  writeFileSync(join(repo, 'a.txt'), 'two');
+  git(repo, 'add', '.');
+  git(repo, 'commit', '-q', '-m', 'two');
+  writeFileSync(join(repo, 'a.txt'), 'the user is still writing');
+  const [, command] = /`(git -C .* worktree add .*)`/.exec(row(agents.read(), 'coder').prompt)!;
+  const run = (name: string) => new Promise<boolean>(done => execFile('sh', ['-c', Object.entries({ 仓库目录: repo, 工作空间: workspace, 仓库名: 'app', 短名: name, 起点提交号: start })
+    .reduce((text, [word, value]) => text.replaceAll(`<${word}>`, value), command!)], error => done(!error)));
+
+  assert.deepEqual(await Promise.all(['7-a', '7-b'].map(run)), [true, true]);
+  for (const name of ['7-a', '7-b']) {
+    const copy = join(workspace, WORKTREES_DIR, `app-${name}`);
+    assert.deepEqual([git(copy, 'rev-parse', 'HEAD'), git(copy, 'branch', '--show-current')], [start, `coder/${name}`]);
+  }
+  assert.equal(await run('7-a'), false);
+  assert.equal(readFileSync(join(repo, 'a.txt'), 'utf8'), 'the user is still writing');
+  assert.equal(git(repo, 'status', '--porcelain'), 'M a.txt');
+});
+
+test('the form in the prompt of 审方案 is one pf file review takes', t => {
+  const [form] = /^结论：[^]*?(?=\n\n)/m.exec(row(home(t).agents.read(), 'plan-review').prompt)!;
+  assert.equal(reviewVerdict(form), null);
+  assert.deepEqual(['通过', '改后通过', '退回'].map(word => reviewVerdict(form.replace(/<[^>]*选一个>/, word))), ['pass', 'revise', 'reject']);
+  assert.match(form, /^审查方式：智能体$/m);
+  assert.doesNotMatch(form, /^#/m);
 });
 
 test('an agent made, changed, copied and deleted is the same after a restart', async t => {
@@ -56,7 +94,7 @@ test('an agent made, changed, copied and deleted is the same after a restart', a
   agents.change({ action: 'change', id, change: { picks: { access: 'ask' } } });
   assert.deepEqual(row(reopen(), id), { id, builtin: false, ...text, public: false, access: 'ask' });
   agents.change({ action: 'delete', id });
-  assert.deepEqual(reopen().map(agent => agent.id), ['review', 'debug', 'docs', copy]);
+  assert.deepEqual(reopen().map(agent => agent.id), ['coder', 'review', 'plan-review', 'debug', 'docs', copy]);
   for (const input of [{ action: 'delete', id }, { action: 'change', id, change: { public: true } }]) {
     assert.throws(() => agents.change(input), { httpStatus: 404, detail: '这个智能体已经不在了。' });
   }
@@ -224,5 +262,5 @@ test('the examples of the authoring skill save as they are', async t => {
     const { id: _id, ...saved } = reopen().at(-1)!;
     assert.deepEqual(saved, { ...JSON.parse(agent), prompt, builtin: false });
   }
-  assert.deepEqual(reopen().slice(3).map(({ name }) => name), ['开发', '代审']);
+  assert.deepEqual(reopen().filter(agent => !agent.builtin).map(({ name }) => name), ['开发', '代审']);
 });

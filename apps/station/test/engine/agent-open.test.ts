@@ -92,8 +92,8 @@ test('what cannot start an agent says why', { timeout: 30_000 }, async t => {
     assert.match(stderr, words);
   };
   await refused(undefined, ['--agent', '代码审查', '--text', '看'], /只有会话里能派智能体。/);
-  await refused(parent, ['--agent', '审查', '--text', '看'], /没有智能体「审查」。现在有：代码审查（只看不改，把问题列出来）；排查问题（.*）；写文档（.*）/);
-  for (const args of [['--text', '看'], []]) await refused(parent, args, /写明 --agent 或 --harness。现在有：代码审查（.*）；排查问题（.*）；写文档（.*）。Harness：pi、claude、antigravity、codex/);
+  await refused(parent, ['--agent', '审查', '--text', '看'], /没有智能体「审查」。现在有：写代码（.*）；代码审查（只看不改，把问题列出来）；审方案（.*）；排查问题（.*）；写文档（.*）/);
+  for (const args of [['--text', '看'], []]) await refused(parent, args, /写明 --agent 或 --harness。现在有：写代码（.*）；代码审查（.*）；审方案（.*）；排查问题（.*）；写文档（.*）。Harness：pi、claude、antigravity、codex/);
   for (const args of [['--agent', '代码审查', '--text', ' '], ['--harness', 'codex']]) await refused(parent, args, /--text 要写明任务/);
   await refused(parent, ['--harness', 'cursor', '--text', '看'], /没有这个 Harness：cursor/);
   await refused(parent, ['--agent', '代码审查', '--harness', 'pi', '--model', '没有服务商', '--text', '看'], /模型或 Effort 写得不对。/);
@@ -126,6 +126,20 @@ test('a started session is held to the stricter of both permissions and shares w
   store.update(store.sessions.get(parent)!, { access: { ...presets.look, deny: ['push'] } });
   const child = store.sessions.get(await start(parent, '--agent', 'docs', '--text', '写'))!;
   assert.deepEqual([child.access, child.public], [{ ...presets.look, deny: ['push'] }, 'host']);
+});
+
+test("写代码 is held to the host's default and to its starter, 审方案 only looks", { timeout: 60_000 }, async t => {
+  const { 'allow-all': all, guard, look } = presets;
+  for (const [access, cases] of [[undefined, [[all, all], [guard, guard], [look, look]]], [look, [[all, look]]]] as const) {
+    const { services, session, start } = await agentWorld(t, { access }), { store } = services.sessions, parent = await session();
+    for (const [starter, coder] of cases) {
+      const looks = { ...look, confirm: starter.confirm };
+      store.update(store.sessions.get(parent)!, { access: starter });
+      for (const [named, want] of [['coder', coder], ['写代码', coder], ['审方案', looks], ['plan-review', looks]] as const) {
+        assert.deepEqual(store.sessions.get(await start(parent, '--agent', named, '--text', '做'))!.access ?? all, want, `${named} from ${JSON.stringify(starter)}`);
+      }
+    }
+  }
 });
 
 test("a public session's task is an ordinary letter, and so is a later one, going by what the session is when it sends", { timeout: 30_000 }, async t => {
@@ -402,7 +416,7 @@ test('pf agent templates lists the saved agents and opens nothing', { timeout: 3
   const { services, session, pf, makeAgent } = await agentWorld(t);
   const id = await makeAgent({ name: '代审', note: '审 PR', prompt: '审。' });
   const saved = services.sessions.agents.read().agents.map(({ id, name, note }) => ({ id, name, note }));
-  assert.deepEqual(saved.map(row => row.id), ['review', 'debug', 'docs', id]);
+  assert.deepEqual(saved.map(row => row.id), ['coder', 'review', 'plan-review', 'debug', 'docs', id]);
   const skill = await readFile(new URL('../../../../skills/agent-authoring/SKILL.md', import.meta.url), 'utf8');
   const [, command] = /先用 `pf ([^`]+)` 看现有的名字/.exec(skill)!;
   const from = await session(), before = services.sessions.store.sessions.size;

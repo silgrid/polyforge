@@ -153,8 +153,10 @@ to any other.
   below 「工作空间」, and not under the workspace they work in. The line below each
   reads 「代码审查 · osp-ws」: the agent, then the workspace, and the project too
   when the workspace has several.
-- **The 「智能体」 page** in the sidebar has three built-in agents: 代码审查, 排查问题 and
-  写文档. Their name, note and prompt are fixed; 「复制一份来改」 opens a copy you can
+- **The 「智能体」 page** in the sidebar has five built-in agents: 写代码, 代码审查,
+  审方案, 排查问题 and 写文档. 写代码 changes code in a copy of its own and commits there: it leaves the
+  directory you work in alone, and merges or pushes only when you tell it to. 审方案 looks for holes in a
+  plan before the work starts. Their name, note and prompt are fixed; 「复制一份来改」 opens a copy you can
   edit. An agent's settings are chosen on its own page, where 「跟随主机设置」 takes
   what the host has at the moment a session opens. The page also lists the
   sessions opened with it, how long each worked and how large it is: open, archive
@@ -171,7 +173,7 @@ to any other.
 - **Let it start by itself.** An agent of your own can have an 开场消息: 「开始会话」 sends it
   as your first message once you pick a project. Write one for every project, and another
   for a project that needs its own. Without one the agent waits for you to speak.
-- **「只看」** is the permission 代码审查 and 排查问题 start with: the session cannot edit files but
+- **「只看」** is the permission 代码审查, 审方案 and 排查问题 start with: the session cannot edit files but
   can run commands. A command can change files too, and nothing stops that.
 - **A change is for new sessions.** A session keeps the name and prompt it was
   opened with, also when the agent is changed or deleted. The settings can be

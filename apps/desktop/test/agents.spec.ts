@@ -11,9 +11,10 @@ test('a built-in agent: only its settings, its handover lines and the sharing ch
   await open(page);
   const sent = changes(page);
   await expect(list(page).getByRole('region')).toHaveCount(2);
-  await expect(list(page).getByRole('region', { name: '内置' }).getByRole('button')).toHaveText([/^代码审查只看/, /^排查问题只看/, /^写文档按/]);
+  await expect(list(page).getByRole('region', { name: '内置' }).getByRole('button')).toHaveText([/^写代码按/, /^代码审查只看/, /^审方案只看/, /^排查问题只看/, /^写文档按/]);
   await expect(list(page).getByRole('region', { name: '自己定义的' }).getByRole('button')).toHaveText([/^整理发布说明把/, /^查线上日志只看/]);
-  await expect(row(page, '代码审查')).toHaveAttribute('aria-pressed', 'true');
+  await expect(row(page, '写代码')).toHaveAttribute('aria-pressed', 'true');
+  await row(page, '代码审查').click();
   await expect(detail(page).getByRole('heading', { name: '代码审查' })).toBeVisible();
   await expect(detail(page).getByText('你负责审查代码，只看不改。')).toBeVisible();
   for (const name of ['消息条数', '文件大小（MB）'] as const) await expect(line(page, name)).toBeVisible();
@@ -91,6 +92,7 @@ test('changing the Harness or the model puts back what no longer fits', async ({
 
 test('a change after one that was not saved keeps the one saved before it', async ({ page }) => {
   await open(page);
+  await row(page, '代码审查').click();
   const sent = changes(page), held: Route[] = [];
   await page.route('**/api/settings/agents', route => route.request().method() !== 'POST' || held.length === 2 ? route.fallback() : void held.push(route));
   await select(page, 'Harness').selectOption('Pi');
@@ -162,6 +164,7 @@ test('an agent has its own handover lines, and what is left empty follows the ho
 
 test('two handover lines changed at once are both saved', async ({ page }) => {
   await open(page);
+  await row(page, '代码审查').click();
   const sent = changes(page), first = Promise.withResolvers<void>();
   let held = false;
   await page.route('**/api/settings/agents', async route => {
@@ -203,7 +206,7 @@ test('deleting asks once', async ({ page }) => {
   await button(page, '删除').click();
   await dialog.getByRole('button', { name: '删除', exact: true }).click();
   await expect(row(page, '查线上日志')).toHaveCount(0);
-  await expect(row(page, '代码审查')).toHaveAttribute('aria-pressed', 'true');
+  await expect(row(page, '写代码')).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('the search looks in the name and the line below it', async ({ page }) => {
@@ -221,6 +224,7 @@ const started = async (page: Page) => (await (await page.request.get('/__fixture
 
 test('a session starts from the page, in a workspace or without one', async ({ page }) => {
   await open(page);
+  await row(page, '代码审查').click();
   const bodies: unknown[] = [];
   page.on('request', request => { if (new URL(request.url()).pathname === '/api/agent/new') bodies.push(request.postDataJSON()); });
   await button(page, '开始会话').click();
@@ -236,6 +240,7 @@ test('a session starts from the page, in a workspace or without one', async ({ p
   await expect(page.locator('.conversation-pane [role=textbox], .conversation-pane textarea').first()).toBeVisible();
   await page.reload();
   await expect(row(page, '代码审查')).toBeVisible({ timeout: 30_000 });
+  await row(page, '代码审查').click();
   await button(page, '开始会话').click();
   await menu.getByRole('menuitem', { name: /^不用工作空间/ }).click();
   await expect.poll(() => bodies).toEqual([expect.objectContaining({ agent: 'review', cwd: '/fixture/site' }),
@@ -245,6 +250,7 @@ test('a session starts from the page, in a workspace or without one', async ({ p
 
 test('a started session is listed at once and stays', async ({ page }) => {
   await open(page, { empty: true, harnesses: { pi: 'ready', claude: 'ready' } });
+  await row(page, '代码审查').click();
   const rail = page.getByRole('complementary', { name: '会话导航' });
   const group = rail.locator('.shell-workspace').filter({ hasText: '智能体的会话都在这里' });
   const titles = group.locator('.shell-session-title');
@@ -275,6 +281,7 @@ test('a started session is listed at once and stays', async ({ page }) => {
   await expect.poll(kept).toEqual(['fixture-2']);
 
   await page.reload();
+  await row(page, '代码审查').click();
   await expect(detail(page).getByRole('region', { name: '用它开的会话' }).getByRole('listitem')).toContainText([/^代码审查空闲 · work · polyforge · Claude Code/]);
   await group.locator('.shell-directory-toggle').click();
   await expect(titles).toHaveText(['代码审查']);

@@ -177,9 +177,10 @@ when the user names a harness or an agent (智能体, the 「智能体」 page),
 does. Not for code meant to be merged (file a ticket), not for a small errand nobody was named
 for (`verbs/task.md`), not for a session that is already open (`pf msg send`).
 
-- `--agent` is the exact name, or the id (built in: `review`, `debug`, `docs`). `pf agent templates`
-  lists the saved ones, a name, a note and an id a line, and the harnesses. A name that was
-  changed is refused with the names there are now: pick the one meant, or ask the user.
+- `--agent` is the exact name, or the id (built in: `coder`, `review`, `plan-review`, `debug`,
+  `docs`). `pf agent templates` lists the saved ones, a name, a note and an id a line, and the
+  harnesses. A name that was changed is refused with the names there are now: pick the one
+  meant, or ask the user.
 - `--project` is the name of a project bound to this workspace. Write it when several are bound
   (「这次做的项目」 in your prompt, or what the task is about): the started session keeps it and is
   listed under it. Left out, it takes the project of this session, else the only one bound here,
@@ -190,6 +191,18 @@ for (`verbs/task.md`), not for a session that is already open (`pf msg send`).
   It takes no `--effort`: its strength is part of the model's name.
 - Write the task so that it stands alone: what to look at, what to answer. The other session
   sees the files, not this conversation. How the answer comes back is added by the host.
+- Start 写代码 (`coder`) on project code only for a ticket this session has claimed with
+  `pf submit <id> --session`, also when the user names it. The task names the repository's directory, the
+  commit to start from and a short name no other job uses, such as `886-a`; paths are absolute. It sees
+  commits only: commit what the job needs in your own copy. Never commit what the user left uncommitted;
+  ask when the job needs it.
+- `coder` works in a copy of its own, `<workspace>/.polyforge-worktrees/<repo>-<name>` on the branch
+  `coder/<name>`, and its answer names the directory, the branch and the commit. Merge only what it says is
+  done, its checks passed: `git merge --no-ff <commit>` in your own copy. Otherwise keep its copy, write to
+  it to go on or take over there, and start nothing that depends on it.
+- Once merged, run `git worktree remove "<directory>"` and `git branch -d "<branch>"` from your own copy,
+  each in a call of its own, with the names its answer gave. A refusal means that something is not
+  committed or not merged yet: look, never force it.
 - Then go on. **Do not wait or poll**: its last answer comes back as a letter and wakes this
   session, also when it failed or was stopped. Ask further with the `pf msg send` line the
   command printed; that answer comes back the same way. A result needs no thanks: a reply to it

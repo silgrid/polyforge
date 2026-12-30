@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import type { TestContext } from 'node:test';
 import { Router, TokenRegistry } from '@polyforge/identity';
 import { run } from '@polyforge/pf/kernel';
-import type { Adapter, Harness } from '@polyforge/session/host';
+import type { Access, Adapter, Harness } from '@polyforge/session/host';
 import { saveAgent } from '../../../../test/fixtures/agents.ts';
 import { eventually, later } from '../../../../test/fixtures/teardown.ts';
 import { executionRoutes } from '../../src/engine/routes.ts';
@@ -17,7 +17,7 @@ export type Live = { id: string; harness: Harness; agentPrompt?: string; prompts
   background(status: 'running' | 'completed'): void; turn(): void; crash(): void; exit(): void; raw(event: Record<string, unknown> & { type: string }): void };
 
 /** The host's own socket and `pf`, over harnesses the test speaks for. */
-export async function agentWorld(t: TestContext, { antigravity, projects = [] }: { antigravity?: Adapter; projects?: string[] } = {}) {
+export async function agentWorld(t: TestContext, { antigravity, projects = [], access }: { antigravity?: Adapter; projects?: string[]; access?: Access } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'pf-agents-'));
   later(t, () => rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
   const live: Live[] = [], broken = new Set<Harness>(), stuck = new Set<string>(), slow = new Map<Harness, Promise<void>>();
@@ -47,7 +47,7 @@ export async function agentWorld(t: TestContext, { antigravity, projects = [] }:
     return true;
   } });
   const boot = () => {
-    const services = wiredServices({ state: join(root, 'state'), workspace: root, publicByDefault: () => false,
+    const services = wiredServices({ state: join(root, 'state'), workspace: root, publicByDefault: () => false, initialOptions: () => access && { access },
       workspaces: { of: () => root, projects: async () => projects, protectedPath: () => false, disabledAt: () => false, deletedAt: () => undefined },
       adapters: { pi: adapter('pi'), claude: adapter('claude'), codex: adapter('codex'), antigravity: antigravity ?? adapter('antigravity') } }, undefined, () => {});
     later(t, () => Promise.all([...services.sessions.hosts.values()].map(host => host.close())));

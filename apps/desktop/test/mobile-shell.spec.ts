@@ -294,6 +294,20 @@ test('the new-session menu closes on back, Esc and its own button with the drawe
   await expect(composer(page)).toBeVisible();
 });
 
+test('each built-in agent opens from the menu @phone-390-only', async ({ page }) => {
+  await signIn(page);
+  const menu = page.getByRole('menu', { name: '新建会话', exact: true });
+  for (const [name, agent] of [['写代码', 'coder'], ['代码审查', 'review'], ['审方案', 'plan-review'], ['排查问题', 'debug'], ['写文档', 'docs']] as const) {
+    await navButton(page).click();
+    await rail(page).getByRole('button', { name: '在 work 新建会话', exact: true }).tap();
+    const made = page.waitForRequest(request => new URL(request.url()).pathname === '/api/agent/new' && request.method() === 'POST');
+    await menu.getByRole('menuitem', { name: new RegExp(`^${name}`) }).tap();
+    expect((await made).postDataJSON()).toMatchObject({ agent });
+    await expect(menu).toBeHidden();
+    await expect(composer(page)).toBeVisible();
+  }
+});
+
 test('in the Android shell 设置 opens: the drawer\'s on its list, 设置 Polyforge at its page @phone-390-only', async ({ page, request }) => {
   expect((await request.post('/__fixture/reset', { data: { jobMode: 'ack', workspaces: {
     list: [{ path: '/fixture/work', name: 'work', bindings: [] }], cells: [{ profile: 'public', state: 'serving', configHash: 'sha-1' }],
