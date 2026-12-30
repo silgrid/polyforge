@@ -13,6 +13,7 @@ async function phoneNotices(page: Page) {
   await signIn(page);
   const width = page.viewportSize()!.width;
 
+  await expect(bell(page)).toHaveAccessibleName('系统通知，2 条没读');
   const tools = page.getByRole('group', { name: '工作区工具' }).getByRole('button');
   expect(await tools.evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-label'))))
     .toEqual(['运行态', '团队消息', '文件', '终端', '系统通知，2 条没读', '主题：跟随系统']);

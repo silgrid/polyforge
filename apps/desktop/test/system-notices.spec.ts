@@ -19,6 +19,7 @@ test('the bell counts what is not read, its list says each reason whole, and onl
   const tools = page.getByRole('group', { name: '工作区工具' }).getByRole('button');
   expect(await tools.evaluateAll(buttons => buttons.slice(-2).map(button => button.getAttribute('aria-label')))).toEqual(['系统通知，3 条没读', '主题：跟随系统']);
   await expect(popover(page)).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '团队消息', exact: true })).not.toHaveAccessibleDescription(/未读/);
 
   await bell(page).click();
   const rows = popover(page).getByRole('listitem');

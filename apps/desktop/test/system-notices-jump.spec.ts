@@ -13,7 +13,7 @@ const atEnd = (page: Page) => expect.poll(() => thread(page).evaluate(el => el.s
 const card = (page: Page) => thread(page).locator('details[data-tool-key="00000000-0000-4000-8000-000000009999"]');
 
 async function start(page: Page, sessions: object[] = [], archived: string[] = []) {
-  expect((await page.request.post('/__fixture/reset', { data: { sessions, archived } })).ok()).toBe(true);
+  expect((await page.request.post('/__fixture/reset', { data: { sessions: sessions.map(row => ({ cwd: '/fixture/work', ...row })), archived } })).ok()).toBe(true);
   const { state } = await history(page);
   const say = (n: number, change: object) => { const at = state.rows.findIndex(([entry]) => entry === rowOf(n)); state.rows[at] = [rowOf(n), { ...state.rows[at]![1], ...change }]; };
   const sent = (n: number, letter: string) => { state.rows[state.rows.findIndex(([entry]) => entry === rowOf(n)) + 1]![1] = { type: 'tool',
@@ -43,14 +43,15 @@ for (const kind of ['undelivered', 'refused']) test(`the turn that told the sess
   await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: /^Claude 历史/ }).click();
   await expect(message(page, count)).toHaveCount(0);
   await page.getByRole('tablist', { name: '会话标签' }).getByRole('tab', { name: /^Pi 历史/ }).click();
-  await expect(message(page, count)).toBeInViewport();
+  await expect(message(page, count)).toBeAttached();
+  await atEnd(page);
 });
 
 test('a letter only the command that sent it names opens that command\'s card', async ({ page }) => {
   await routeNotices(page, [unsent('seed-pi', 'msg_here')]);
-  const { say, sent } = await start(page);
-  sent(38, 'msg_here');
-  say(39, { content: [{ type: 'text', text: 'msg_here 呢？' }] });
+  const { state, sent } = await start(page);
+  sent(40, 'msg_here');
+  state.rows.at(-1)![1] = { role: 'assistant', content: [{ type: 'text', text: 'msg_here 已经发了。' }] };
   await signIn(page);
   await visit(page);
   await expect(card(page)).toHaveAttribute('open', '');

@@ -13,9 +13,9 @@ export type OlderPage = { joined: boolean; refused?: boolean };
 
 const atEnd = (el: HTMLElement) => el.scrollHeight - el.scrollTop - el.clientHeight < 80;
 
-export function useThreadScroll({ positionKey, cached, history, live, streaming, tools, loading, paging, status, offline, turns, goTo, input, older }: {
+export function useThreadScroll({ positionKey, cached, history, live, streaming, tools, loading, paging, status, offline, turns, goTo, onCard, input, older }: {
   positionKey: string; cached: boolean; history: History; live: Message[]; streaming: boolean; tools: ToolRuns; loading: boolean; paging: boolean;
-  status: Lease; offline: boolean; turns: readonly Turn[]; goTo?: GoTo; input: RefObject<HTMLTextAreaElement | null>;
+  status: Lease; offline: boolean; turns: readonly Turn[]; goTo?: GoTo; onCard: (key: string) => void; input: RefObject<HTMLTextAreaElement | null>;
   older: (from?: string) => Promise<OlderPage> | undefined;
 }) {
   const thread = useRef<HTMLElement>(null);
@@ -183,8 +183,15 @@ export function useThreadScroll({ positionKey, cached, history, live, streaming,
   useLayoutEffect(() => {
     if (!goTo || loading || went.current === goTo) return;
     went.current = goTo;
-    if (goTo.turn === undefined) return jumpToLatest();
-    const start = turns.find(({ text }) => turnGiven(text) === goTo.turn);
+    const { turn, letter } = goTo;
+    if (letter !== undefined) {
+      const told = turns.find(({ requestId }) => requestId === `refused:${letter}` || requestId === `undelivered:${letter}`);
+      if (told) return void goToTurn(told);
+      const card = [...history.tools, ...tools.previous, ...tools.current.values()].find(({ result }) => result?.includes(letter));
+      return card ? onCard(card.key) : jumpToLatest();
+    }
+    if (turn === undefined) return jumpToLatest();
+    const start = turns.find(({ text }) => turnGiven(text) === turn);
     if (start) void goToTurn(start);
   }, [goTo, loading, turns]);
 

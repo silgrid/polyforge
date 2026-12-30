@@ -8,7 +8,7 @@ import { readTicketInput } from './ticket-input.ts';
 import type { TicketMembers } from './ticket-input.ts';
 import { excerpt } from './composer-state.ts';
 
-export type Turn = { key: string; entryId?: string; text: string; message?: Message };
+export type Turn = { key: string; entryId?: string; text: string; message?: Message; requestId?: string };
 export type TrackTurn = (key?: string) => void;
 
 const margin = 40;

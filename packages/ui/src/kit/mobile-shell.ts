@@ -70,6 +70,11 @@ function closeDialog(doc: Document) {
 
 function closePopover(doc: Document) {
   const open = [...doc.querySelectorAll<HTMLElement>('[popover]')].filter(element => element.matches(':popover-open'));
+  const back = open.flatMap(element => [...element.querySelectorAll<HTMLElement>('[data-back-action]')]).filter(shown).at(-1);
+  if (back) {
+    back.click();
+    return true;
+  }
   const detail = open.findLast(element => element.matches('[role="dialog"][popover="manual"]') && shown(element));
   const close = detail?.querySelector<HTMLElement>('button[aria-label^="关闭"]');
   if (close) {

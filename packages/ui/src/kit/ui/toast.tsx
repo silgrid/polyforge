@@ -34,6 +34,10 @@ function ToastMessage({ item }: { item: Toast }) {
   useLayoutEffect(() => {
     const element = ref.current!;
     element.showPopover();
+    const at = element.getBoundingClientRect();
+    const inputs = [...document.querySelectorAll('[data-slide="input"]')].filter(input => input.checkVisibility({ visibilityProperty: true }))
+      .map(input => input.getBoundingClientRect()).filter(({ left, right, top, bottom }) => left < at.right && right > at.left && top < at.bottom && bottom > at.top);
+    if (inputs.length) element.style.marginBottom = `${at.bottom - Math.min(...inputs.map(({ top }) => top)) + 8}px`;
     return () => { if (element.matches(':popover-open')) element.hidePopover(); };
   }, []);
   useEffect(() => {

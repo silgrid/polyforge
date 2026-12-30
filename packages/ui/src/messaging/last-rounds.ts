@@ -14,6 +14,6 @@ export function withLastRounds(next: AgentIndex, before: AgentIndex | undefined,
 export function roundsAt({ groups, missing, hubs }: AgentIndex, profile: string): AgentIndex {
   const own = <T extends { profile?: string }>(rows: T[] = []) => rows.filter(row => row.profile === profile);
   const at = own(hubs);
-  return { missing: own(missing), hubs: at, notices: [], groups: Object.fromEntries((['pending', 'away', 'done'] as const)
+  return { missing: own(missing), hubs: at, groups: Object.fromEntries((['pending', 'away', 'done'] as const)
     .map(group => [group, { total: at[0]?.total[group] ?? 0, rows: own(groups[group]?.rows) }])) };
 }

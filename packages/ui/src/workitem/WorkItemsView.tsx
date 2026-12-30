@@ -446,9 +446,10 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
   const typeOptions = [...types, ...[...new Set(rows.map(workType))].filter(value => !types.includes(value)).sort((a, b) => a.localeCompare(b))];
   const inScope = (row: WorkRow) => (range.option ? [range.option] : range.options).some(({ profile, project }) =>
     profile === row.profile && (project === undefined || project === row.project));
-  const selection = visible.find(row => row.id === selected) ?? (linked && linked.id === selected && inScope(linked) ? linked : undefined);
-  const listed = visible.some(row => row.id === selection?.id);
-  const reaching = linked !== undefined && selection?.id === linked.id && !task && !rows.some(row => row.id === linked.id) &&
+  const selection = visible.find(row => rowKey(row) === selected) ?? (linked && rowKey(linked) === selected && inScope(linked) ? linked : undefined);
+  const chosen = selection && rowKey(selection);
+  const listed = visible.some(row => rowKey(row) === chosen);
+  const reaching = linked !== undefined && chosen === rowKey(linked) && !task && !rows.some(row => rowKey(row) === chosen) &&
     (every || filter.includes(statusLabel(rowStatus(linked, task))));
   useEffect(() => { if (reaching && paged.end === 'more') paged.more(); }, [reaching, paged.end, paged.more]);
   const detailRef = useRef<HTMLElement>(null);
@@ -462,19 +463,19 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
     if (detailRef.current) detailRef.current.scrollTop = 0;
     if (selection) detailRef.current?.querySelector('h2')?.focus();
     else if (returnFocus.current) {
-      const row = Array.from(listRef.current?.querySelectorAll('button') ?? []).find(button => button.dataset.id === returnFocus.current);
+      const row = Array.from(listRef.current?.querySelectorAll('button') ?? []).find(button => button.dataset.key === returnFocus.current);
       row?.focus();
       returnFocus.current = undefined;
     }
-  }, [selection?.id]);
+  }, [chosen]);
   useLayoutEffect(() => {
     if (!listed) return;
-    const row = Array.from(listRef.current?.querySelectorAll<HTMLElement>('button[data-id]') ?? []).find(button => button.dataset.id === selection?.id);
+    const row = Array.from(listRef.current?.querySelectorAll<HTMLElement>('button[data-id]') ?? []).find(button => button.dataset.key === chosen);
     const pane = listPane.current?.getBoundingClientRect();
     if (!row?.checkVisibility() || !pane) return;
     const { top, bottom } = row.getBoundingClientRect();
     if (top < Math.max(pane.top, 0) || bottom > Math.min(pane.bottom, window.innerHeight)) row.scrollIntoView({ block: 'center' });
-  }, [selection?.id, listed]);
+  }, [chosen, listed]);
   const request = referenced ?? focus;
   const handled = () => { if (referenced) setReferenced(undefined); else onFocused(); };
   useEffect(() => {
@@ -493,7 +494,7 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
       setQuery('');
       onType('');
       setLinked(found);
-      setSelected(found.id);
+      setSelected(rowKey(found));
     } else if (range.option) {
       range.selectOption('');
       return;
@@ -509,7 +510,7 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
         if (row) {
           setNotice(undefined);
           setLinked(row);
-          setSelected(row.id);
+          setSelected(rowKey(row));
         } else setNotice({ text: notFoundText(focus, range, phone, index) });
         onFocused();
       }, error => {
@@ -549,7 +550,7 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
       onFilter(statusLabels);
       onType('');
       if (range.option && range.option.key !== JSON.stringify([item.profile, item.project])) range.selectOption('');
-      setSelected(item.id);
+      setSelected(rowKey(item));
       retry();
     }} />}
     {notice && <div className="work-notice">
@@ -581,8 +582,8 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
         </div>
         <section className="work-card work-list" ref={listPane} aria-label={`${label}列表`}>
           {visible.length > 0 ? <ul ref={listRef}>{visible.map(row => <li key={rowKey(row)}>
-            <button className="pf-list-row work-row" type="button" data-id={row.id} aria-pressed={selection?.id === row.id}
-              onClick={() => { setLinked(row); setSelected(row.id); }}>
+            <button className="pf-list-row work-row" type="button" data-id={row.id} data-key={rowKey(row)} aria-pressed={chosen === rowKey(row)}
+              onClick={() => { setLinked(row); setSelected(rowKey(row)); }}>
               {task ? <span className="work-row-icon"><Icon name="terminal" /></span>
                 : <span className="work-ref" title={row.slug}>{displayRef(row)}</span>}
               <span className="work-row-text"><strong className="work-row-title" title={titleOf(row)}>{!task && <TypeTag row={row} />}{titleOf(row)}</strong>
@@ -598,10 +599,10 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
         </section>
       </div>
       <section className="work-detail" ref={detailRef} aria-label={`${label}详情`}>
-        {selection ? <WorkRefs.Provider value={refs}><ItemDetail key={selection.id} cells={index?.cells} row={selection} section={section} workspace={workspace}
+        {selection ? <WorkRefs.Provider value={refs}><ItemDetail key={chosen} cells={index?.cells} row={selection} section={section} workspace={workspace}
           onOpenRunning={onOpenRunning} catalogs={catalogs} runView={runView} decide={decide} onFileInSession={onFileInSession}
           onRead={item => setSeen(last => ({ listing, items: new Map([...(last && last.listing === listing ? last.items : []), [rowKey(item), item]]) }))}
-          onList={() => { returnFocus.current = selection.id; setSelected(undefined); }} /></WorkRefs.Provider>
+          onList={() => { returnFocus.current = chosen; setSelected(undefined); }} /></WorkRefs.Provider>
           : <div className="work-detail-empty"><Note>{task ? '从左侧选择一项任务。' : '从左侧选择一张工单。'}</Note></div>}
       </section>
     </div>}

@@ -16,7 +16,7 @@ import { phoneHosts } from './app-hosts.ts';
 import { groupRunCards, useButlers, useCards, type RunPaneFocus } from '@polyforge/ui/execution';
 import type { WorkItemFocus } from '@polyforge/ui/workitem';
 import { emptyComposer, movedDraft, unsentContent } from '@polyforge/ui/session/pane';
-import type { ComposerState } from '@polyforge/ui/session/pane';
+import type { ComposerState, GoTo } from '@polyforge/ui/session/pane';
 import { fileEdits } from '@polyforge/ui/files/model';
 import { heirOf, useSessionList } from '@polyforge/ui/session/list';
 import { useWorkspaceRead } from '@polyforge/ui/workspace';
@@ -185,6 +185,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   const mobileNavButton = useRef<HTMLButtonElement>(null);
   const [viewport, setViewport] = useState(() => window.innerWidth);
   const [workItemFocus, setWorkItemFocus] = useState<WorkItemFocus>();
+  const [letterAt, setLetterAt] = useState<{ session: string; goTo: GoTo }>();
   const [runningJobFocus, setRunningJobFocus] = useState<RunPaneFocus>();
   const [phonePanel, setPhonePanel] = useState<Drawer>('closed');
   const navFromBack = useRef(false);
@@ -739,6 +740,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
 
   function openSession(asked: Session, pane = layout.selected, text = '', letter?: HandedLetter) {
     const row = latestStretchOf(listed, asked);
+    setLetterAt(undefined);
     setCenterPage('conversation');
     if (connection && (text || letter)) {
       updateSessionComposer(connection.key, row.id, current => ({ ...current, ...letter,
@@ -844,7 +846,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     erasing, removeWorktrees, setRemoveWorktrees, addPath, dialogPane, chatSendKey, paneMinWidth, compact,
     chatShowThinking, shownTheme, stateSettled, runningJobs, keptFiles, fileReveal, setFileReveal, terminalRequest,
     setTerminalRequest, toolButtons, focusPanel, forkAttempts, busy, modalError, setMobileNav,
-    mobileNavButton, viewport, workItemFocus, setWorkItemFocus, runningJobFocus, setRunningJobFocus, navFromBack,
+    mobileNavButton, viewport, workItemFocus, setWorkItemFocus, letterAt, setLetterAt, runningJobFocus, setRunningJobFocus, navFromBack,
     setCenterPage, conversations, stationMenu, harnessOptions, startHarness, reportTeamUnread, panel, panelOpen, butlers,
     jobsOpened, attention, cards, cardProjects, leftWidth, rightMax, rightWidth, shellStyle, registered, placed, panes,
     groupLabel: (row: Session) => groupLabel(row, registered), placeLabel: (row: Session) => placeLabel(row, registered), narrow, erasingRunning, keptWorktrees, currentDirectory, dataScope, dataConnectionAction,

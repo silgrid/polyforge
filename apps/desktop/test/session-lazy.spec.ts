@@ -282,7 +282,7 @@ test('带着预填内容（在会话里聊、来信），关标签页先问', as
     to: { mine: true }, state: 'pending', lastId: 'conv_a-1', lastAt: new Date().toISOString() };
   await page.route(/\/api\/agent-rounds/, route => route.fulfill({ json: new URL(route.request().url()).pathname.endsWith('/conv_a')
     ? { letters: [{ id: 'conv_a-1', from: letter.from, text: '联调脚本报 401', at: letter.lastAt }] }
-    : { missing: [], notices: [], hubs: [{ profile: 'default', total: { pending: 1 } }], groups: { pending: { total: 1, rows: [letter] },
+    : { missing: [], hubs: [{ profile: 'default', total: { pending: 1 } }], groups: { pending: { total: 1, rows: [letter] },
       away: { total: 0, rows: [] }, local: { total: 0, rows: [] }, done: { total: 0, rows: [] } } } }));
   await page.route(/\/api\/message-drafts/, route => route.fulfill({ json: { drafts: [] } }));
   await page.route(/\/api\/team-messages/, route => route.fulfill({ json: { owner: 'me', contacts: [], conversations: [], projects: [] } }));

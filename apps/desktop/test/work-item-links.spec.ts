@@ -32,7 +32,7 @@ async function routeMessages(page: Page, { profile, wi, slug } = { profile: 'lab
   const none = { total: 0, rows: [] };
   await page.route(/\/api\/agent-rounds/, route => route.fulfill({ json: new URL(route.request().url()).pathname.endsWith('conv_1')
     ? { letters: [{ id: 'l1', from, text: `请看 ${slug} 的方案`, at }] }
-    : { missing: [], hubs: [{ profile, total: { pending: 0, away: 1, done: 0 } }], notices: [], groups: { pending: none, away: { total: 1, rows: [round] }, local: none, done: none } } }));
+    : { missing: [], hubs: [{ profile, total: { pending: 0, away: 1, done: 0 } }], groups: { pending: none, away: { total: 1, rows: [round] }, local: none, done: none } } }));
 }
 
 test('the ticket that was clicked opens, of its own AIHub', async ({ page }) => {

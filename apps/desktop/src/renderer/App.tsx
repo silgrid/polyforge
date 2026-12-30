@@ -39,7 +39,7 @@ import { OpenWebTabContext, PreviewOriginContext } from '@polyforge/ui/kit/brows
 import { hostBackground, UnsentDraftContext, unsentKinds } from '@polyforge/ui/kit/browser';
 import type { UnsentKind } from '@polyforge/ui/kit/browser';
 import { WorkRefs } from '@polyforge/ui/kit/components';
-import { letterLeft, TeamMessages } from '@polyforge/ui/messaging';
+import { letterLeft, SystemNotices, TeamMessages } from '@polyforge/ui/messaging';
 import { WorkspaceShell } from '@polyforge/ui/files/shell';
 import { lazyView, loadCopy, LoadDialog, LoadState } from './lazy-view.tsx';
 import { Button, ConfirmActionDialog, Dialog, EmptyState, ErrorDetail, Field, toast } from '@polyforge/ui/kit/components';
@@ -147,7 +147,8 @@ export function App({ transport }: { transport: BrowserTransport }) {
     referenceTarget, openWorkItem, sessionRefs, openTask, canCreate, pickable, updateSessionComposer, moveDraft, open,
     openHostDialog, signIn, addedWorkspace, openSettings, closeMobileNav, setPanel, setTheme, togglePanel, closePanel,
     previewOrigin, webTabs, openWebTab, resizeSidebar, openSession, configure, closeConnect, refresh, readList, eraseSession,
-    recordFork, forkFrom, handOver, continueSession, newSession, switchHarness, all, dispatchFromPanes, closing, closeBlank } = state;
+    recordFork, forkFrom, handOver, continueSession, newSession, switchHarness, letterAt, setLetterAt, all, dispatchFromPanes, closing, closeBlank } = state;
+  const foldPanel = (page: 'conversation' | 'work-items') => { if (viewport <= 1000) setPanel('closed', page); };
   const [updateMark, setUpdateMark] = useState<string>();
   const outbox = sendQueue();
   const queuedBehind = useSyncExternalStore(outbox.subscribe, () => panes.flatMap(pane => pane.tabs.flatMap(tab => {
@@ -255,6 +256,10 @@ export function App({ transport }: { transport: BrowserTransport }) {
             {which === 'jobs' && attention ? <span className="shell-tool-attention-count" title={`${attention} 件待你处理`} aria-hidden="true">
               {attention > 99 ? '99+' : attention}</span> : null}
           </button>)}
+        <SystemNotices key={connection?.key} icon={Icon} blocked={dataBlocked}
+          onOpenWorkItem={openWorkItem && ((wi, at) => { openWorkItem(wi, at); foldPanel('work-items'); })}
+          findSession={id => { const heir = heirOf(all, id); return all.find(row => row.id === heir); }}
+          onOpenSession={(row, letter) => { openSession(row); setLetterAt(letter === undefined ? undefined : { session: row.id, goTo: { letter } }); foldPanel('conversation'); }} />
         <ThemeMenu value={theme} onChange={setTheme} icon={Icon} />
       </div>
     </header>
@@ -267,6 +272,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
             minPaneWidth={Number(preferences.paneMinWidth)} icon={Icon} activity={activity}
             onOpen={openSession} onAdd={panes.length > 1 ? pane => open('choose', pane) : canCreate ? newSession : undefined}
             renderContent={(pane, row) => connection && row ? <SessionView key={`${connection.key}:${row.id}`} {...paneProps(connection, row)}
+              goTo={letterAt?.session === row.id ? letterAt.goTo : undefined}
               readOnly={placed(row).deletedWorkspace ? { workspace: placed(row).deletedWorkspace!, removedWorkspaceLabel,
                 onContinue: canCreate ? draft => continueSession(pane.id, draft) : undefined } : undefined}
               onFork={entryId => forkFrom(row, pane.id, entryId)} fork={forkAttempts.get(row.id)}
@@ -405,7 +411,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
           onTakeRound={roundTaking.take} onOpenSession={id => {
             const row = all.find(item => item.id === id);
             if (!row) return void toast('这个会话已经不在列表里。');
-            if (viewport <= 1000) setPanel('closed', 'conversation');
+            foldPanel('conversation');
             void openSession(row);
           }} />
         {panelOpen && panel === 'debug' && <DebugPanel variant="side" active titleOf={sessionTitle} versions={debugVersions} wiring={debugWiring}
