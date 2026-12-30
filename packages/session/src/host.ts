@@ -1129,11 +1129,10 @@ export class SessionHost {
     const call = named?.toolName === event.toolName ? named : reported.agentId ? this.agentCallOf(id, reported.agentId) : undefined;
     if (!call) return;
     const agent = { ...reported, startedAt: reported.startedAt ?? call.startedAt };
-    const before = call.saved.agent;
-    const started = before?.agentId === undefined ? agent.agentId !== undefined : before.status !== 'running';
+    const known = call.saved.agent?.agentId !== undefined;
     call.saved = { ...call.saved, agent };
     if (agent.status === 'running') call.agentSaved = false;
-    if (call.ended && !call.agentSaved && (agent.status !== 'running' || started)) {
+    if (call.ended && (event.record === true || (!call.agentSaved && (agent.status !== 'running' || (!known && agent.agentId !== undefined))))) {
       this.store.appendTool(this.session.id, call.saved);
       call.agentSaved = agent.status !== 'running';
     }

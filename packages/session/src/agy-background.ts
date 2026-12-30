@@ -1,34 +1,42 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { object as record } from '@polyforge/contract';
 import type { Data } from './errors.ts';
 import { piTranscriptRows, transcriptContext } from './pi-background.ts';
 
-export type AgyLetter = { sender: string; timestamp: string; content: string;
-  sourceMetadata?: { tool?: { toolCall: { id: string; name: string; argumentsJson: string } } } };
+export type AgyLetter = { name: string; sender: string; at: number; content: string; call?: { id: string; role: string } };
 type Row = { step_index: number; type: string; status: string; created_at: string; content?: string; exit_code?: number; tool_calls?: { name: string; args: Record<string, string> }[] };
 
-export const agyFiles = (id: string, ...at: string[]) => join(homedir(), '.gemini', 'antigravity-cli', 'brain', id, '.system_generated', ...at);
+const filesOf = (id: string, ...at: string[]) => join(homedir(), '.gemini', 'antigravity-cli', 'brain', id, '.system_generated', ...at);
 
-export function agyFileNames(dir: string): string[] {
-  try { return readdirSync(dir).filter(name => name.endsWith('.json') && name !== 'read.json'); } catch { return []; }
+function namesIn(dir: string): string[] {
+  try { return readdirSync(dir).filter(name => name.endsWith('.json') && name !== 'read.json').map(name => name.slice(0, -5)); } catch { return []; }
+}
+
+export const agyChildren = (id: string): string[] => namesIn(filesOf(id, 'subagents'));
+
+export function agyRole(args: unknown): string {
+  const role = record(args)?.Role;
+  return typeof role === 'string' && role ? role : '子 Agent';
 }
 
 export function agyLetters(id: string, read = new Set<string>()): AgyLetter[] {
-  const dir = agyFiles(id, 'messages');
-  return agyFileNames(dir).filter(name => !read.has(name)).flatMap(name => {
+  const dir = filesOf(id, 'messages');
+  return namesIn(dir).filter(name => !read.has(name)).flatMap(name => {
     // agy may still be writing it; the next look reads it.
     try {
-      const letter = JSON.parse(readFileSync(join(dir, name), 'utf8')) as AgyLetter;
-      read.add(name);
-      return [letter];
+      const { sender, timestamp, content, sourceMetadata } = JSON.parse(readFileSync(join(dir, `${name}.json`), 'utf8')), at = Date.parse(timestamp);
+      if (typeof sender !== 'string' || typeof content !== 'string' || Number.isNaN(at)) return [];
+      const call = sourceMetadata?.tool?.toolCall;
+      return [{ name, sender, at, content, ...(call?.name === 'invoke_subagent' && { call: { id: call.id as string, role: agyRole(JSON.parse(call.argumentsJson)) } }) }];
     } catch { return []; }
-  }).sort((a, b) => a.timestamp.localeCompare(b.timestamp));
+  }).sort((a, b) => a.at - b.at);
 }
 
 const letterRow = /sender=(\S+) priority=\S+ content=([\s\S]*?)(?:\n<\/SYSTEM_MESSAGE>)?$/;
 
-function argsOf(args: Record<string, string>): Data {
+function argsOf(args: Record<string, string> = {}): Data {
   return Object.fromEntries(Object.entries(args).map(([key, value]) => {
     try { return [key, JSON.parse(value)]; } catch { return [key, value]; }
   }));
@@ -53,7 +61,7 @@ export async function agyBackgroundTranscript(agentId: string, tail = piTranscri
     };
     const later = status === 'RUNNING' ? told.get(`${agentId}/task-${step}`) : undefined;
     if (status === 'RUNNING' && !later) return;
-    return { ended: [{ id: `${step}`, isError: later ? /was canceled|exited with code [1-9]/.test(later) : status !== 'DONE' || exit_code !== 0 }] };
+    return { ended: [{ id: `${step}`, isError: later ? /^Task id "[^"]*" was canceled|^Command exited with code [1-9]/m.test(later.split('\nCommand output:')[0]!) : status !== 'DONE' || exit_code !== 0 }] };
   };
-  return { agentId, context: await transcriptContext(agyFiles(agentId, 'logs', 'transcript.jsonl'), tail, readRow) };
+  return { agentId, context: await transcriptContext(filesOf(agentId, 'logs', 'transcript.jsonl'), tail, readRow) };
 }

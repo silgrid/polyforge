@@ -124,6 +124,7 @@ function main() {
     log({ kind: 'cancel', sessionId });
     if (activePrompt?.scenario === 'ignore-cancel' || deaf) return;
     if (activePrompt?.scenario.startsWith('agents ')) {
+      for (const [step, ...args] of afterCancel.splice(0)) agentSteps[step](...args);
       for (const [id, name] of open) send(update(sessionId, { sessionUpdate: 'tool_call_update', toolCallId: id, name: 'run_command', status: 'failed', title: name }));
     }
     if (activePrompt?.scenario === 'cancel-late') {
@@ -143,7 +144,7 @@ function main() {
 
   const brain = (...at) => join(homedir(), '.gemini', 'antigravity-cli', 'brain', at[0], '.system_generated', ...at.slice(1));
   const put = (path, text) => { mkdirSync(dirname(path), { recursive: true }); appendFileSync(path, text); };
-  const open = new Map();
+  const open = new Map(), afterCancel = [];
   let deaf = false, letters = 0, answered;
 
   function letter(to, sender, content, tool, age = 0) {
@@ -162,11 +163,14 @@ function main() {
 
   const agentSteps = {
     spawn(call, role, child, prompt = 'Do it.') {
-      const rawInput = { Prompt: prompt, Role: role, TypeName: 'self' }, tool = { toolCallId: call, name: 'invoke_subagent', kind: 'other', title: 'Run invoke_subagent', rawInput };
-      send(update(sessionId, { sessionUpdate: 'tool_call', ...tool, status: 'in_progress' }));
+      agentSteps.dispatch(call, role, 'in_progress', prompt);
       if (child) spawned(sessionId, call, role, child, prompt);
-      send(update(sessionId, { sessionUpdate: 'tool_call_update', ...tool, status: 'completed' }));
+      agentSteps.dispatched(call);
     },
+    dispatch: (call, role, status = 'in_progress', prompt = 'Do it.') => send(update(sessionId, { sessionUpdate: 'tool_call', toolCallId: call, name: 'invoke_subagent', kind: 'other',
+      title: 'Run invoke_subagent', status, rawInput: { Prompt: prompt, Role: role, TypeName: 'self' } })),
+    dispatched: (call, status = 'completed') => send(update(sessionId, { sessionUpdate: 'tool_call_update', toolCallId: call, name: 'invoke_subagent', kind: 'other', title: 'Run invoke_subagent', status })),
+    files: (call, role, child) => spawned(sessionId, call, role, child, 'Do it.'),
     below: (parent, child) => spawned(parent, `call_${child}`, 'Worker', child, 'Do its part.'),
     run(child, call, command) {
       const id = `${child}:${call}`, tool = { toolCallId: id, name: 'run_command', kind: 'execute', title: command, rawInput: { CommandLine: command } };
@@ -196,6 +200,8 @@ function main() {
     wait: ms => pause(ms),
     hold: () => new Promise(() => {}),
     deaf() { deaf = true; },
+    late(...steps) { afterCancel.push(...steps); },
+    die: () => process.exit(3),
   };
 
   async function play(prompt) {

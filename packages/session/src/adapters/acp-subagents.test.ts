@@ -31,7 +31,6 @@ async function world(t: TestContext, access: RuntimeInput['access'] = presets['a
       play: (...steps: Step[]) => runtime.prompt(`agents ${JSON.stringify(steps)}`),
       idle: () => eventually(() => assert.equal(runtime.options!().busy, false)),
       shows: (call: string, expected: object) => eventually(() => assert.partialDeepStrictEqual(card(call) ?? {}, expected)),
-      states: (call: string) => events.flatMap(event => event.type === 'subagent_update' && event.toolCallId === call ? [event.agent.status] : []),
       calls: () => events.flatMap(event => event.type === 'tool_execution_start' ? [[event.toolCallId, event.toolName, event.args?.description]] : []),
       tasks: () => new Map(events.flatMap(event => event.type === 'background_task' ? [[event.taskId, [event.label, event.status]]] : [])),
       said: () => events.flatMap(event => event.type === 'message_end' && event.message.role === 'assistant' ? [event.message.content.map((block: Event) => block.text).join('')] : []),
@@ -66,7 +65,7 @@ test('the one that reports first is done first, while the main model says nothin
 });
 
 test('a second letter replaces the first, whether or not it worked in between; one without a letter ends with the turn', opts, async t => {
-  const { play, idle, shows, states, card } = await world(t);
+  const { play, idle, shows, card, events } = await world(t);
   await play(['spawn', 'call_1', 'Twice', a], ['spawn', 'call_2', 'Silent', b], ['letter', a, 'halfway'], ['wait', 1200], ['run', a, 'x', 'ls'], ['ran', a, 'x'], ['wait', 300],
     ['letter', a, 'one'], ['wait', 5], ['letter', a, 'two'], ['wait', 1200], ['letter', a, 'three']);
   await shows('call_1', { status: 'completed', result: 'halfway' });
@@ -74,8 +73,9 @@ test('a second letter replaces the first, whether or not it worked in between; o
   await shows('call_1', { status: 'completed', result: 'two' });
   await idle();
   assert.partialDeepStrictEqual(card('call_1'), { status: 'completed', result: 'three' });
-  assert.ok(states('call_1').every((status, at, all) => status !== 'completed' || all[at - 1] === 'running'));
-  assert.partialDeepStrictEqual(card('call_2'), { status: 'completed', result: undefined });
+  const last = events.filter(event => event.type === 'subagent_update' && event.toolCallId === 'call_1').slice(-2);
+  assert.deepEqual(last.map(({ agent, record }) => [agent.status, agent.result, record]), [['completed', 'two', true], ['completed', 'three', true]]);
+  assert.deepEqual([card('call_2').status, card('call_2').result], ['completed', undefined]);
 });
 
 test('a card to confirm names the sub-agent that asks, and one that is refused is stopped', opts, async t => {
@@ -116,6 +116,30 @@ test('a process that dies leaves its sub-agents stopped', opts, async t => {
   await shows('call_1', { toolCount: 1 });
   await runtime.close();
   assert.equal(card('call_1').status, 'stopped');
+});
+
+test('once stopped, a turn takes no more cards and changes none; what the main model says last stays', opts, async t => {
+  const { play, idle, runtime, events, card, calls, said } = await world(t);
+  await play(['spawn', 'call_1', 'Busy', a], ['dispatch', 'call_2', 'Half'], ['late', ['dispatched', 'call_2', 'failed'], ['dispatch', 'call_3', 'Late'], ['say', 'last words']], ['hold']);
+  await eventually(() => assert.equal(calls().length, 2));
+  await runtime.abort();
+  assert.deepEqual([card('call_1').status, card('call_2').status, card('call_3')], ['stopped', 'stopped', undefined]);
+  assert.deepEqual([calls().at(-1)![1], said()], ['Run invoke_subagent', ['last words']]);
+  const from = events.length;
+  await play(['dispatched', 'call_1', 'failed'], ['say', 'next']);
+  await idle();
+  assert.deepEqual(events.slice(from).filter(event => event.type === 'subagent_update'), []);
+});
+
+test('a start that fails at once has failed, and one the process died in is over', opts, async t => {
+  const { play, idle, card, events, runtime } = await world(t);
+  await play(['dispatch', 'call_1', 'Refused', 'failed'], ['dispatch', 'call_2', 'Refused later'], ['dispatched', 'call_2', 'failed']);
+  await idle();
+  assert.deepEqual([card('call_1').status, card('call_2').status], ['failed', 'failed']);
+  await play(['dispatch', 'call_3', 'Cut off'], ['wait', 50], ['die']);
+  await eventually(() => assert.equal(runtime.access!(), undefined));
+  const rest = events.filter(event => event.toolCallId === 'call_3').map(event => [event.type, event.agent?.status]);
+  assert.deepEqual(rest, [['tool_execution_start', undefined], ['subagent_update', 'running'], ['tool_execution_end', undefined], ['subagent_update', 'stopped']]);
 });
 
 test('one that ended goes on with its own card in a later turn, and after a restart', opts, async t => {

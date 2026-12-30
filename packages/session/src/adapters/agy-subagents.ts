@@ -1,4 +1,4 @@
-import { agyFileNames, agyFiles, agyLetters } from '../agy-background.ts';
+import { agyChildren, agyLetters, agyRole } from '../agy-background.ts';
 import type { AcpAgents } from './acp.ts';
 
 type Status = 'running' | 'completed' | 'failed' | 'stopped';
@@ -7,87 +7,105 @@ type Agent = { toolCallId: string; name: string; status: Status; toolCount: numb
 const lookMs = 1_000;
 
 export function agyAgents(sessionId: string, emit: (event: Record<string, unknown>) => void): AcpAgents {
-  const cards = new Map<string, Agent>(), children = new Map<string, Agent>(), below = new Map<string, Agent>();
-  const counted = new Set<string>(), read = new Set<string>(), taken = new Set<string>();
+  const cards = new Map<string, Agent>(), children = new Map<string, Agent>(), owners = new Map<string, Agent | undefined>();
+  const live = new Set<Agent>(), read = new Set<string>(), taken = new Set<string>();
   let since: number | undefined;
   let watch: ReturnType<typeof setInterval> | undefined;
 
-  function named(role: string): string {
+  function card(toolCallId: string, role: string): Agent {
+    let agent = cards.get(toolCallId);
+    if (agent) return agent;
     let name = role;
     for (let at = 2; taken.has(name); at++) name = `${role} ${at}`;
     taken.add(name);
-    return name;
+    agent = { toolCallId, name, status: 'stopped', toolCount: 0 };
+    cards.set(toolCallId, agent);
+    return agent;
   }
 
-  function show(agent: Agent, change: Partial<Agent> = {}): void {
+  function show(agent: Agent, change: Partial<Agent>, record = true): void {
     const { toolCallId, name, ...run } = Object.assign(agent, change);
-    emit({ type: 'subagent_update', toolCallId, toolName: 'Agent', agent: { ...run, tools: [], background: true } });
+    emit({ type: 'subagent_update', toolCallId, toolName: 'Agent', agent: { ...run, tools: [], background: true }, record });
     if (run.agentId) emit({ type: 'background_task', taskId: run.agentId, kind: 'agent', label: name, status: run.status, startedAt: run.startedAt, toolCallId, detail: 'transcript' });
   }
 
-  function end(agent: Agent, status: Status, result = agent.result): void {
-    if (agent.status !== 'running') show(agent, { status: 'running' });
-    show(agent, { status, result });
+  function join(agent: Agent): void {
+    if (!live.has(agent)) agent.result = undefined;
+    live.add(agent);
+    watch ??= setInterval(look, lookMs).unref();
   }
 
   function claim(): void {
-    const found = agyFileNames(agyFiles(sessionId, 'subagents')).map(name => name.slice(0, -5)).filter(id => !children.has(id)).flatMap(id => {
-      const letter = agyLetters(id).find(({ sourceMetadata }) => sourceMetadata?.tool?.toolCall.name === 'invoke_subagent');
-      return letter ? [{ id, at: letter.timestamp, call: letter.sourceMetadata!.tool!.toolCall }] : [];
-    });
-    for (const { id, call } of found.sort((a, b) => a.at.localeCompare(b.at))) {
-      const card = cards.get(call.id);
-      children.set(id, card ?? { toolCallId: call.id, name: named(JSON.parse(call.argumentsJson).Role), status: 'stopped', toolCount: 0, agentId: id });
-      if (card) show(card, { agentId: id });
+    const found = agyChildren(sessionId).filter(id => !children.has(id)).flatMap(id => agyLetters(id).filter(({ call }) => call).slice(0, 1).map(letter => ({ id, ...letter })));
+    for (const { id, call } of found.sort((a, b) => a.at - b.at)) {
+      const agent = card(call!.id, call!.role);
+      children.set(id, agent);
+      agent.agentId = id;
+      if (live.has(agent)) show(agent, {});
     }
-    for (const [parent, agent] of [...children, ...below]) for (const name of agyFileNames(agyFiles(parent, 'subagents'))) below.set(name.slice(0, -5), agent);
+  }
+
+  function claimBelow(): void {
+    const above = [...children].filter(([, agent]) => live.has(agent));
+    for (const [parent, agent] of above) for (const id of agyChildren(parent)) if (!children.has(id)) {
+      children.set(id, agent);
+      above.push([id, agent]);
+    }
   }
 
   function look(): void {
-    claim();
-    for (const { sender, timestamp, content } of agyLetters(sessionId, read)) {
-      if (since === undefined || Date.parse(timestamp) < since) continue;
+    if ([...live].some(({ agentId }) => !agentId)) claim();
+    for (const { name, sender, at, content } of agyLetters(sessionId, read)) {
       const refused = sender === 'system' ? /^Subagent "([^"]+)" has been explicitly canceled/.exec(content)?.[1] : undefined;
       const agent = children.get(refused ?? sender);
-      if (agent) refused ? end(agent, 'stopped') : end(agent, 'completed', content);
+      if (!agent && sender !== 'system' && at >= since!) continue;
+      read.add(name);
+      if (at < since! || !agent || !live.has(agent) || agent.agentId !== (refused ?? sender)) continue;
+      show(agent, refused ? { status: 'stopped' } : { status: 'completed', result: content });
     }
   }
 
-  claim();
   return {
     begin() { since = Date.now(); },
     called({ name, toolCallId, rawInput }) {
-      if (name !== 'invoke_subagent' && name !== 'send_message') return;
-      watch ??= setInterval(look, lookMs).unref();
-      if (name === 'send_message') return;
-      const { Role, Prompt, TypeName } = rawInput as Record<string, string>;
-      const agent: Agent = { toolCallId: toolCallId as string, name: named(Role!), status: 'running', toolCount: 0, startedAt: Date.now() };
-      cards.set(agent.toolCallId, agent);
-      return { args: { description: agent.name, prompt: Prompt, subagent_type: TypeName }, show: () => show(agent) };
+      if (since === undefined || (name !== 'invoke_subagent' && name !== 'send_message')) return;
+      claim();
+      const { Recipient, Prompt, TypeName } = (rawInput ?? {}) as Record<string, string>;
+      if (name === 'send_message') {
+        const woken = children.get(Recipient!);
+        if (woken?.agentId === Recipient) join(woken!);
+        return;
+      }
+      const agent = card(toolCallId as string, agyRole(rawInput));
+      join(agent);
+      return { args: { description: agent.name, prompt: Prompt, subagent_type: TypeName }, show: () => show(agent, { status: 'running', startedAt: Date.now() }) };
     },
     failed(id) {
       const agent = cards.get(id);
-      if (agent) end(agent, 'failed');
+      if (agent && live.has(agent)) show(agent, { status: 'failed' });
     },
-    takeCall(id) {
+    takeCall(id, begins) {
+      if (owners.has(id)) return owners.get(id)?.name;
       const [child, call] = id.split(':') as [string, string?];
       if (!call) return;
-      const fresh = !counted.has(id);
-      if (fresh) look();
+      if (!children.has(child)) claim();
+      if (!children.has(child)) claimBelow();
       const agent = children.get(child);
-      if (agent && fresh) {
-        counted.add(id);
-        if (since !== undefined) show(agent, { status: 'running', toolCount: agent.toolCount + 1 });
+      owners.set(id, agent);
+      if (agent?.agentId === child && begins && since !== undefined) {
+        join(agent);
+        look();
+        show(agent, { status: 'running', toolCount: agent.toolCount + 1 }, agent.status !== 'running');
       }
-      return (agent ?? below.get(child))?.name;
+      return agent?.name;
     },
     settle(status) {
       clearInterval(watch);
       watch = undefined;
-      if (since === undefined) return;
-      look();
+      if (live.size) look();
+      for (const agent of live) if (agent.status === 'running') show(agent, { status });
+      live.clear();
       since = undefined;
-      for (const agent of new Set([...cards.values(), ...children.values()])) if (agent.status === 'running') end(agent, status);
     },
   };
 }

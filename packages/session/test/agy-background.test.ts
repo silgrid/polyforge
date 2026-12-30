@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { later } from '../../../test/fixtures/teardown.ts';
 import { agyBackgroundTranscript } from '../src/agy-background.ts';
 
-type Recorded = { id: string; rows: object[]; letters: { id: string }[] };
+type Recorded = { id: string; rows: object[]; letters: { id: string; content: string }[] };
 const recorded = JSON.parse(readFileSync(new URL('./fixtures/agy-subagents.json', import.meta.url), 'utf8')) as Record<string, Recorded>;
 
 test('what a sub-agent of agy was told, said and ran is read from what agy wrote down', async t => {
@@ -34,6 +34,11 @@ test('what a sub-agent of agy was told, said and ran is read from what agy wrote
   assert.deepEqual((await read('parent')).slice(1), [['invoke_subagent', true], ['seq 1 4000', true], 'assistant: Waiting for Worker to report back.', ['send_message', true], 'assistant: Reported results back to parent.']);
   assert.deepEqual((await read('woken')).slice(1), [['sleep 60; echo survived', false], 'user: Please run `echo back-again` now and report the output back to me.', ['echo back-again', true], ['send_message', true], 'assistant: Done.']);
 
+  const { rows, letters } = recorded.background!, said = letters.find(({ content }) => content.startsWith('Task id'))!;
+  for (const [name, content, ok] of [['quotes a failure', said.content.replace('a-done', 'The task was canceled.\r\nCommand exited with code 1.'), true], ['failed', said.content.replace('code 0', 'code 3'), false]] as const) {
+    recorded[name] = { id: recorded.background!.id, rows, letters: [{ ...said, content }] };
+    assert.deepEqual((await read(name))[1], ['sleep 12; echo a-done', ok], name);
+  }
   recorded.running = { id: 'eeeeeeee-0000-4000-8000-000000000000', rows: recorded.background!.rows.slice(0, 4), letters: [] };
   assert.deepEqual((await read('running')).slice(1), [['sleep 12; echo a-done', undefined], 'assistant: Waiting for the background command to finish.']);
   assert.deepEqual((await agyBackgroundTranscript('dddddddd-0000-4000-8000-000000000000')).context, { messages: [], hasMore: false });
