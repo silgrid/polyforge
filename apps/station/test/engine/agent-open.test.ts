@@ -270,6 +270,12 @@ test('from a public session a task has the authorization of its user only in a t
   assert.ok((await sent(theirs)).includes(`${letter}再看测试`), 'nor does its answer make it one');
   done(parent); done(theirs, '丙又做完了。'); await wakes('丙又做完了。'); done(parent);
 
+  mailbox.accept({ id: 'user', from: 'agent:0b7e2f3c-9d54-4c1e-8a35-6f0d1b2c3d4e@aihub', to: `session:${parent}`, text: '请改首页', at: new Date().toISOString(),
+    source: 'agent', sender: { own: false, name: '李四' } });
+  await wakes('请改首页');
+  assert.ok((await start())[1].includes(`${letter}看改动`), 'a letter whose id is the word user');
+  done(parent);
+
   w.latest(parent).turn();
   assert.ok((await start())[1].includes(`${letter}看改动`), 'a timer or background work');
   done(parent);

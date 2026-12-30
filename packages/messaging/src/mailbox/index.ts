@@ -34,8 +34,8 @@ export interface MailboxPorts {
   /** Of a step or a ticket butler; an ordinary session belongs to every project of its workspace. */
   projectOf(session: string): Project | undefined;
   inProject?(session: string, scope: Project): boolean;
-  /** Who opened the turn it is in: `user`, or the id of a letter; nothing for its harness, for the host, and between turns. */
-  openedBy?(session: string): string | undefined;
+  /** Who opened the turn it is in: its user, or the letter of this id; nothing for its harness, for the host, and between turns. */
+  openedBy?(session: string): { user?: true; letter?: string } | undefined;
   agent?(session: string): { name?: string; gone?: boolean; startedBy?: string; public?: boolean } | undefined;
   admitMail(input: { address: LocalAddress; message: Message; stopped(): boolean; onBoundary?: () => void }): Promise<MailAdmitResult> | MailAdmitResult;
   echoed?(input: { address: LocalAddress; message: Message }): Promise<boolean> | boolean;
@@ -656,8 +656,8 @@ export function createMailbox({ state, bus, projectOf, inProject, openedBy, agen
 
   /** Whether the turn a session is in goes back to its user: they opened it, or the answer to a task of theirs did. */
   function forUser(session: string): boolean {
-    const by = openedBy?.(session), answered = by && store.get(`session:${session}`, by)?.replyTo;
-    return by === 'user' || (answered !== undefined && store.locate(answered)?.message.task === 'own');
+    const { user, letter } = openedBy?.(session) ?? {}, answered = letter && store.get(`session:${session}`, letter)?.replyTo;
+    return user === true || (answered !== undefined && store.locate(answered)?.message.task === 'own');
   }
 
   async function sendLocal(actor: { address: LocalAddress; source: MailSource; dispatch?: MailDispatch; generation?: number; concrete?: string },

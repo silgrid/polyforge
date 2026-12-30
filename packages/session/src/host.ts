@@ -159,8 +159,8 @@ export class SessionHost {
 
   get gone(): boolean { return !this.slot || this.slot.retiring === true; }
 
-  /** Who opened the turn that runs: `user`, or what was sent to it; nothing for its harness. */
-  get openedBy(): string | undefined { return !this.turn || this.opener === 'own' ? undefined : this.turn.source === 'user' ? 'user' : this.opener; }
+  /** Who opened the turn that runs: its user, or what was sent to it (`letter`); nothing for its harness. */
+  get openedBy(): { user?: true; letter?: string } { return !this.turn || this.opener === 'own' ? {} : this.turn.source === 'user' ? { user: true } : { letter: this.opener }; }
 
   get held(): boolean { return this.holds().length > 0; }
 
