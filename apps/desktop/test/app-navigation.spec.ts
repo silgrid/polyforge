@@ -271,6 +271,34 @@ test('a reload reopens the last panes and tabs of this workstation and skips ses
   await expect(selected(page).getByRole('tab')).toHaveText(['未知会话']);
 });
 
+test('an empty page keeps the tabs another page saved, and closing the last tab is still saved', async ({ page, request }) => {
+  await signIn(page);
+  expect(await savedState(page)).not.toHaveProperty('paneLayout');
+  const layouts: unknown[] = [];
+  page.on('request', sent => {
+    if (sent.method() !== 'PATCH' || new URL(sent.url()).pathname !== '/api/client-state') return;
+    const patch = sent.postDataJSON() as Record<string, unknown>;
+    if ('paneLayout' in patch) layouts.push(patch.paneLayout);
+  });
+  const savedTabs = async () => JSON.stringify((await savedState(page)).paneLayout);
+
+  const other = await page.context().newPage();
+  await signIn(other);
+  await rail(other).getByRole('button', { name: 'Pi 历史', exact: false }).click();
+  await expect.poll(savedTabs).toContain('"tabs":["seed-pi"]');
+
+  expect((await request.post('/__fixture/row', { data: { id: 'seed-pi', name: '改过名的会话' } })).ok()).toBe(true);
+  await expect(rail(page).getByRole('button', { name: '改过名的会话', exact: false })).toBeVisible({ timeout: 15_000 });
+  await page.waitForTimeout(1_000);
+  expect(layouts).toEqual([]);
+  expect(await savedTabs()).toContain('"tabs":["seed-pi"]');
+
+  await page.reload();
+  await expect(selected(page)).toHaveAttribute('data-session', 'seed-pi');
+  await selected(page).getByRole('button', { name: '关闭 改过名的会话', exact: true }).click();
+  await expect.poll(savedTabs).toContain('"tabs":[]');
+});
+
 test('a reload with an unsent draft asks first: staying keeps the draft, an emptied box reloads unasked', async ({ page }) => {
   await signIn(page);
   await rail(page).getByRole('button', { name: 'Pi 历史', exact: false }).click();

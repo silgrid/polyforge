@@ -111,7 +111,9 @@ export function reducePanes(layout: PaneLayout, action: PaneAction): PaneLayout 
   const { tree, selected, nextId, reveal } = layout;
   if (action.type === 'reset') return initialPaneLayout;
   if (action.type === 'restore') return { ...action.layout, reveal: reveal + 1 };
-  if (action.type === 'refresh') return { ...layout, tree: refreshTabs(tree, action.rows) };
+  if (action.type === 'refresh') {
+    return listPanes(tree).some(pane => pane.tabs.length) ? { ...layout, tree: refreshTabs(tree, action.rows) } : layout;
+  }
   if (action.type === 'web-page') {
     const updated = updateWebTab(tree, action);
     return updated === tree ? layout : { ...layout, tree: updated };

@@ -55,6 +55,21 @@ test('sessions that are gone are skipped and the selection falls back', () => {
   assert.equal(restored.selected, 0);
 });
 
+test('a list refresh leaves a page without tabs as it is', () => {
+  const renamed = { type: 'refresh' as const, rows: new Map([['a', { ...row('a'), title: 'renamed' }]]) };
+  const opened = reducePanes(initialPaneLayout, { type: 'open', row: row('a') });
+  const closed = reducePanes(opened, { type: 'close-tab', pane: 0, id: 'a' });
+  const split = reducePanes(initialPaneLayout, { type: 'split', pane: 0, axis: 'columns' });
+  assert.notEqual(closed, initialPaneLayout);
+  for (const [name, layout] of Object.entries({ initial: initialPaneLayout, closed, split })) {
+    assert.equal(reducePanes(layout, renamed), layout, name);
+  }
+  const titles = (layout: PaneLayout) => listPanes(reducePanes(layout, renamed).tree).map(pane => pane.tabs.map(tab => tab.title));
+  assert.deepEqual(titles(opened), [['renamed']]);
+  assert.deepEqual(titles(reducePanes(opened, { type: 'split', pane: 0, axis: 'columns' })), [['renamed'], []]);
+  assert.deepEqual(titles(reducePanes(split, { type: 'open', row: row('a') })), [[], ['renamed']]);
+});
+
 const web = (port: number, path = '/', title = `端口 ${port}`) =>
   ({ kind: 'web' as const, id: `web:${port}`, base: `/preview/${port}`, path, title, loads: 0 });
 const pageTab = (base: string, path: string, title: string) => ({ kind: 'web' as const, id: `web:${base}`, base, path, title, loads: 0 });
