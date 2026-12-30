@@ -28,7 +28,7 @@ var pf286TSActions = map[string]map[string]bool{
 	},
 	"fleet":    {"live": true},
 	"feedback": {"preview": true, "issue": true},
-	"agent":    {"start": true, "stop": true, "self": true, "list": true, "show": true, "draft": true},
+	"agent":    {"start": true, "stop": true, "self": true, "list": true, "show": true, "draft": true, "templates": true},
 }
 
 func pf286SkillFiles(t *testing.T) []string {
