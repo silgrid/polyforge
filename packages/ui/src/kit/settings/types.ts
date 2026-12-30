@@ -77,6 +77,7 @@ export type SettingsViewProps = {
   onNavigate?: (page: SettingsPage) => void;
   onShown?: (page: SettingsPage | undefined) => void;
   debugPanel?: (active: boolean) => ReactNode;
+  liaisonModels?: ReactNode;
   workstation?: SettingsWorkstation;
   device?: boolean;
   preferences?: SettingsPreferences;
