@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import type { AihubClient } from '@polyforge/hub';
 import { WrapType } from '@polyforge/memory';
 import { handoffs } from './records.ts';
-import { project as replayRun } from '../guard/index.ts';
+import { project as replayRun, scriptEnd, startsStep } from '../guard/index.ts';
 import { fileEncodeCheck, EncodeCheckAt } from '../step/stepfollowup.ts';
 import { wrapsUp } from '../station/completion.ts';
 import { BatchAttr, LandingRecordAttr, KnownRedAttr, latestBatch, knownRedVerdict, type GateWorkItem } from '@polyforge/contract/host';
@@ -124,9 +124,9 @@ export function projectTools(options: ToolOptions) {
       for (const entry of options.guard.ledger(wi)) {
         current = replayRun(wi, current, entry);
         const change = entry.change;
-        if (change.kind === 'step.handed_off' && change.session === last.session &&
+        if ((change.kind === 'step.handed_off' ? change.session === last.session : scriptEnd(change)) &&
             current.step === last.step && current.round === last.round) recorded = true;
-        else if (recorded && change.kind === 'step.started') return false;
+        else if (recorded && startsStep(change)) return false;
       }
       return recorded;
     })();

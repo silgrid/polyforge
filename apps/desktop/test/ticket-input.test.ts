@@ -55,6 +55,15 @@ test('an event reads as a sentence, several as several, one the page does not kn
   assert.deepEqual(shown(read(events({ kind: 'run.moved', data: {} }))), [['system', '系统 · 事件', 'run.moved']]);
 });
 
+test('a script that ended says how, a program step cut short says why', () => {
+  const line = (data: object) => read(events({ kind: 'tool.done', data: { step: 'build', ...data } }))[0]!.line;
+  assert.equal(line({ tool: 'script', result: 'done', reason: '整理了 3 条' }), '构建跑完了：整理了 3 条。');
+  assert.equal(line({ tool: 'script', result: 'fail', reason: '连不上' }), '构建没做成：连不上。');
+  assert.equal(line({ tool: 'script', result: 'ask', reason: '用哪个仓库？' }), '构建停下来问：用哪个仓库？');
+  assert.equal(line({ tool: 'script', result: 'fail', cause: 'step.overtime' }), '构建没跑完：超过了时长上限。');
+  assert.equal(line({ tool: 'sync', cause: 'station_restart' }), '构建没跑完：主机重启。');
+});
+
 test('the owner\'s formal answer that wakes the butler is said in the owner\'s words', () => {
   const text = `${events({ kind: 'run.recovered', wi: 'wi_7x', data: { step: 'build' } })}\n\n# wi_7x — /runs/LANE.md\n\n# 正式答复 wi_7x — m-9\n跑一遍。\n再交。\n冻结车道：{"lane":"develop"}`;
   assert.deepEqual(shown(read(text)), [['system', '系统 · 你的正式答复', '你的正式答复：跑一遍。\n再交。']]);
@@ -115,6 +124,7 @@ test('every reason the host ends a step with reads in Chinese', () => {
     ...written('packages/session/src/service/turns.ts', /cause \?\? '([^']+)'/g, /\? '(aborted)'/g, /exitCause \?\? '([^']+)'/g),
     ...written('packages/workflow/src/engine/start.ts', /cause: '([^']+)'/g, /startupExit \?\? '([^']+)'/g),
     ...written('packages/workflow/src/engine/guard.ts', /cause: '([^']+)'/g),
+    ...written('packages/workflow/src/engine/script.ts', /cause: '([^']+)'/g, /stopJob\(job, '([^']+)'\)/g),
     ...written('packages/execution/src/station/ticket-mail.ts', /\.ended\([^']*'([^']+)'\)/g),
     ...written('apps/station/src/services.ts', /cause \?\? '([^']+)'/g),
     'step.overtime', 'step.stalled', 'exit_0',

@@ -1,8 +1,8 @@
 import { PfError } from '@polyforge/kernel';
 import { ERROR_CODES } from '@polyforge/contract/host';
-import type { LaneStep } from '@polyforge/contract';
+import { scriptOf, type LaneStep } from '@polyforge/contract';
 import { oweKey } from '../model/header.ts';
-import { project as replay, type Run } from '../model/run.ts';
+import { lastRound, type Run } from '../model/run.ts';
 import { checkKey, hasFile, isFresh, oweParts, owesOf } from './check.ts';
 import type { Guard } from './guard.ts';
 import { evidence, handoffs, passed, type Evidence, type Heads } from './records.ts';
@@ -22,7 +22,7 @@ function red({ run }: Facts, e: Evidence): string {
 export function running(guard: Guard, wi: string): string[] {
   const { session, tool, step } = guard.get(wi);
   return [
-    ...(session ? [`步骤 ${step} 还在跑`] : []), ...(tool ? [`工具 ${tool} 还在跑`] : []),
+    ...(session ? [`步骤 ${step} 还在跑`] : []), ...(tool ? [tool === 'script' ? `脚本 ${step} 还在跑` : `工具 ${tool} 还在跑`] : []),
     ...Object.entries(guard.members(wi).woken).filter(([, woken]) => woken.live).map(([id]) => `步骤 ${id} 还醒着`),
   ];
 }
@@ -47,11 +47,7 @@ async function planEvidence(facts: Facts, key: string, step: string, planned: Pl
 }
 
 function roundEvidence(facts: Facts, key: string, step: string, owing: Set<string>): Item {
-  let replayed: Run | undefined, round = 0;
-  for (const entry of facts.ledger) {
-    replayed = replay(facts.run.wi, replayed, entry);
-    if (entry.change.kind === 'step.started' && owing.has(replayed.step)) round = replayed.round;
-  }
+  const round = lastRound(facts.run.wi, facts.ledger, id => owing.has(id));
   const ran = facts.rows.filter(e => e.label === oweParts(key).name && owing.has(e.step) && e.round === round);
   const fresh = ran.filter(e => isFresh(facts.current, e.heads));
   if (!fresh.length) return { key, why: ran.length ? stale(facts, ran.at(-1)!) : `步骤 ${step} 最后一轮没有跑过` };
@@ -70,7 +66,8 @@ async function declared({ plan }: Pick<RunParts, 'plan'>, facts: Facts, key: str
   const step = taken.map(s => s.id).join('、');
   const ids = new Set(taken.map(s => s.id));
   if (kind === 'handoff') {
-    const last = handoffs(dir).findLast(h => ids.has(h.step));
+    const programs = new Set(taken.filter(scriptOf).map(s => s.id));
+    const last = handoffs(dir).findLast(h => ids.has(h.step) && (!programs.has(h.step) || h.round === lastRound(run.wi, facts.ledger, id => id === h.step)));
     const why = !last ? `步骤 ${step} 没有交接` : last.status !== 'done' ? `步骤 ${last.step} 最后一次交接是 ${last.status}`
       : !last.header[name] ? `步骤 ${last.step} 最后一次交接没写 ${name}`
       : name === 'verdict' && last.header[name] === 'redo' ? '评审结论是 redo' : undefined;

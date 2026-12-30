@@ -167,7 +167,7 @@ the owner or other tickets only queues. A tool step
 (sync, publish, merge) stops all awake members before running and queues mail
 until it ends; `pf run stop` also stops them for that moment only, so later
 mail still wakes them (already queued letters may wake them immediately) —
-pause or park the ticket to keep it stopped. After a station restart or kill
+pause or park the ticket to keep it stopped. A script step stops nobody. After a station restart or kill
 -9 the current step is recorded as interrupted and waits for the ticket
 butler's `--resume`; live woken steps are not restarted automatically, their
 wake mark is cleared and the ticket butler receives `member.failed`.
@@ -181,6 +181,8 @@ once) and the repository's own rules; the global `AGENTS.md` in Settings is
 for interactive sessions and is not read by Pi/Claude/Codex steps or tasks, while
 Antigravity's shared HOME makes `~/.gemini/AGENTS.md` visible to its steps too. The agent uses its own shell with a
 restricted environment. A tool step calls sync, publish or merge directly.
+A [script step](reference/workflow-contract.md#your-own-script) has no agent either: the host runs a TypeScript
+file of the lane and hands off what it returns.
 If sync needs help with a conflict, the butler can open its conflict brief
 as a session.
 

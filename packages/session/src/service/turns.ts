@@ -2,7 +2,7 @@ import { mkdir } from 'node:fs/promises';
 import { errorText, failure as refused, GoRawJSON, PfError } from '@polyforge/kernel';
 import { RunsScope, handoverPrompt, object, reasonCode, type BackgroundTask } from '@polyforge/contract';
 import { claudeStepEnv } from '@polyforge/contract/host';
-import { cleanup, cleanupBoundMs, commitTrailer, harnessDir, linkStepTMP, stepPath, stepTMPDir, stepTMPLink } from '../runtime/proc/index.ts';
+import { cleanup, cleanupBoundMs, commitTrailer, harnessDir, stepPath, stepTMP } from '../runtime/proc/index.ts';
 import { claudeConfigDir, readClaudeSettingsEnv } from '@polyforge/settings/host';
 import { codexStepHome } from '../codex-rpc.ts';
 import { claudeBashTimeoutEnv, nodeCompileCacheDir, refreshStepAgentDir, stepAgentDir } from '../runtime/spawn/index.ts';
@@ -366,11 +366,7 @@ export function createTurns(options: SessionOptions, store: SessionStore, harnes
       } : profile.env });
       const env: Record<string, string> = { ...profile.env, NODE_COMPILE_CACHE: nodeCompileCacheDir(options.state) };
       if (env.PF_STEP) env.PF_COMMIT_TRAILER = commitTrailer(item.requested?.model?.id ?? '', item.harness);
-      if (profile.capsuleDir) {
-        const tmp = stepTMPDir(profile.capsuleDir);
-        await mkdir(tmp, { recursive: true });
-        env.TMPDIR = await linkStepTMP(profile.capsuleDir) ? stepTMPLink(profile.capsuleDir) : tmp;
-      }
+      if (profile.capsuleDir) env.TMPDIR = await stepTMP(profile.capsuleDir);
       const { commandPath, stationPath, stepAgent } = profile;
       if (commandPath) {
         const pfDir = await harnessDir('pf', stationPath);

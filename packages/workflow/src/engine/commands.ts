@@ -11,6 +11,15 @@ export type CommandInput = {
   wait?: number;
 } | { phase: 'end'; id: string; exit: number };
 
+export function nextLog(dir: string) {
+  const logs = join(dir, 'artifacts/runs');
+  mkdirSync(logs, { recursive: true });
+  const n = readdirSync(logs).reduce((max, f) => Math.max(max, Number(/^(\d+)\.log$/.exec(f)?.[1] ?? 0)), 0) + 1;
+  const id = String(n), log = `artifacts/runs/${n}.log`;
+  closeSync(openSync(join(dir, log), 'wx'));
+  return { id, log };
+}
+
 type Pending = Omit<Evidence, 'ended' | 'sha256' | 'exit'>;
 export function commands(options: RunOptions, { dir: dirOf, heads }: RunParts) {
   const { guard, hub } = options;
@@ -34,11 +43,7 @@ export function commands(options: RunOptions, { dir: dirOf, heads }: RunParts) {
       const target = reposOf(run.lane).find(r => r.name === repo);
       if (repo && !target) throw new Error(`Unknown repository: ${repo}`);
       const cwd = target?.dir ?? input.cwd ?? dir;
-      const logs = join(dir, 'artifacts/runs');
-      mkdirSync(logs, { recursive: true });
-      const n = readdirSync(logs).reduce((max, f) => Math.max(max, Number(/^(\d+)\.log$/.exec(f)?.[1] ?? 0)), 0) + 1;
-      const id = String(n), log = `artifacts/runs/${n}.log`;
-      closeSync(openSync(join(dir, log), 'wx'));
+      const { id, log } = nextLog(dir);
       const row = { id, log, cwd, argv, label, unit, expect, repo, ...stamp(run, {}), started: '' };
       pending.set(key(id), row);
       const late = new AbortController();

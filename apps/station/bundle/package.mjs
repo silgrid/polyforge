@@ -4,7 +4,7 @@ import { lstat, readdir, readFile, realpath, writeFile } from 'node:fs/promises'
 import { isBuiltin } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, posix, resolve } from 'node:path';
-import { service, session, STATION_ENTRIES } from './build-station.mjs';
+import { engine, service, session, STATION_ENTRIES } from './build-station.mjs';
 const entryName = /^[A-Za-z0-9_][A-Za-z0-9_.-]*$/;
 const webAsset = /\.(?:avif|css|gif|ico|jpe?g|js|json|mjs|otf|png|svg|ttf|wasm|webp|woff2?)$/;
 const artifactSkills = Object.freeze(['polyforge', 'output-format', 'lane-authoring', 'ticket-talk', 'polyforge-feedback', 'project-onboarding', 'agent-authoring']);
@@ -65,7 +65,7 @@ async function piExtensionEntries() {
 }
 
 const STATION_FILES = Object.freeze(['pi-extensions/bg-tasks/index.ts', 'pi-extensions/subagents/index.ts',
-  'pi-extensions/policy/index.ts']);
+  'pi-extensions/policy/index.ts', 'engine/script-run.ts']);
 
 export async function stationEntries(built) {
   const entries = [await fileEntry(join(service, '..', 'package.json'), 'station/package.json', 0o644)];
@@ -77,6 +77,7 @@ export async function stationEntries(built) {
       runtime.push(await fileEntry(join(adapters, name), `station/adapters/${name}`, 0o644));
     }
   }
+  entries.push(await fileEntry(join(engine, 'script-run.ts'), 'station/engine/script-run.ts', 0o644));
   await checkImports(runtime, new Set(runtime.map(entry => entry[1])), 'Adapter');
   entries.push(...runtime, ...await piExtensionEntries());
   for (const name of STATION_FILES) {

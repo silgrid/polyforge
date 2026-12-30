@@ -37,7 +37,7 @@ export {
   Store as TaskStore, type Runner as TaskRunner, type SpawnSpec as TaskSpawnSpec,
 } from './src/task/index.ts';
 export { type Defaults as TaskDefaults } from './src/supervise/index.ts';
-export { reapOrphans } from './src/runtime/proc/index.ts';
+export { programEnv, reapOrphans } from './src/runtime/proc/index.ts';
 export { stepAgentDir, syncStepAgentDir } from './src/runtime/spawn/stepagentdir.ts';
 export type { TurnLimits } from './src/service/watch.ts';
 export { parseCandidate, conciseRule, taskProhibitedActions } from './src/harness/index.ts';

@@ -20,7 +20,7 @@ node apps/station/bundle/native-package.mjs --unsigned --arch amd64 \
 | 路径 | 消费方 |
 |---|---|
 | `bin/pf`、`bin/pf.mjs`、`runtime/bin/node` | 安装后的 pf 入口用绝对路径调用包的 pf wrapper，wrapper 始终用同包 Node；`pf aihub` 找 `station/aihub/aihub` |
-| `station/station.mjs`、`package.json`、`aihub/`、`adapters/`、`pi-extensions/`、`skills/` | station 直接用包内 Node 启动；适配器、Pi 扩展与 skill 保持相对路径，不依赖 `node_modules` |
+| `station/station.mjs`、`package.json`、`aihub/`、`adapters/`、`engine/`、`pi-extensions/`、`skills/` | station 直接用包内 Node 启动；适配器、Pi 扩展与 skill 保持相对路径，不依赖 `node_modules` |
 | `hostop/hostop.mjs` | 客户端用版本目录的 `runtime/bin/node` 运行，不能从 station 拉起 |
 | `tailscale/tailscale`、`tailscale/tailscaled`、`tailscale/LICENSE` | 主机自带的 Tailscale 节点程序：Mac 本机主机的看管器运行 `tailscaled`，`tailscale` CLI 做 Serve 与登录；Linux 主机不运行节点，包里仍带这三个文件（hostop 预检要求它们都在，将来需要时再用）。发布工具对 Linux 按 `tailscale.json` 的钉值取官方发布，对 darwin 用同版本模块源码构建（`tools/release/lib/common.sh` 的 `tailscale_source_dir`） |
 | `web/`、`workflows/` | station 的页面资源和内置工作流；`workflows/_butler/{common,ticket}.md` 是票管家的两份手册 |
@@ -72,7 +72,7 @@ Node 的版本和各平台归档的 sha256 钉在 `runtime.json`；Tailscale 的
 - `pf`：不能是 ELF，必须通过 `node --check`；打包器运行一次 `pf --json version`，取它的 version 和 commit 给 station 盖戳。`bin/pf` 不来自制品：打包器写入固定的 sh 包装（`PF_WRAPPER`），按 `$0` 找到版本目录，用同包的 `runtime/bin/node` 运行旁边的 `pf.mjs`；`$0` 不是以 `/bin/pf` 结尾的绝对路径时退出 70。
 - 内置工作流直接从 Bundle 的 `workflows/` 读，只读；换包重启就是新的。
 - station 由打包器当场构建（`build-station.mjs`）：esbuild 把 `apps/station/src/src.ts` 连同引擎和全部 `@polyforge/*` 包打成 `station/station.mjs`，只依赖 `node:` 内置模块。也可以单独构建：`node apps/station/bundle/build-station.mjs --out DIR [--version V] [--commit C]`。产物与在哪个目录构建无关：esbuild 以仓库根为工作目录，模块注释只写相对仓库根的路径。
-- station 旁的文件（`stationEntries`）：`station/package.json`（取自 `apps/station/package.json`，`type: module` 给 Pi 扩展的 TypeScript 用）；`packages/session/src/adapters/*.{mjs,py}`（station 按路径交给 node 或 pi 加载，只能 import `node:` 模块或彼此）；`station/pi-extensions/`：`packages/session/src/pi-extensions/` 整棵树，去掉 `test/` 目录和 `*.test.ts`/`*.spec.ts`，其余文件只能是 `.ts` 或 `.md`。`station.mjs` 里每个 service 或 session 适配器模块的 `import.meta.url` 仍指向它在 `station/` 下原来的位置，所以这些按路径打开的文件留在原处。
+- station 旁的文件（`stationEntries`）：`station/package.json`（取自 `apps/station/package.json`，`type: module` 给 Pi 扩展的 TypeScript 用）；`packages/session/src/adapters/*.{mjs,py}`（station 按路径交给 node 或 pi 加载，只能 import `node:` 模块或彼此）；`station/engine/script-run.ts`（station 另起一个 node 用它跑工作流的脚本步骤）；`station/pi-extensions/`：`packages/session/src/pi-extensions/` 整棵树，去掉 `test/` 目录和 `*.test.ts`/`*.spec.ts`，其余文件只能是 `.ts` 或 `.md`。`station.mjs` 里每个 service、session 适配器或工作流引擎模块的 `import.meta.url` 仍指向它在 `station/` 下原来的位置，所以这些按路径打开的文件留在原处。
 - 页面：`web/index.html` 和 `web/assets/` 下的 Vite 资源（扩展名白名单，必须有 JavaScript）。
 
 pf 的 skill（polyforge、output-format、lane-authoring、ticket-talk、polyforge-feedback、project-onboarding、agent-authoring）和 Pi 扩展只在包里。station 每次启动时，把 `station/skills/<名字>` 链接到 `~/.claude/skills/<名字>`、`~/.pi/agent/skills/<名字>` 和 `~/.agents/skills/<名字>`：目标已经是运维自己的目录，或者是指向别处的链接时，不替换，并在设置 → Polyforge → Cells 给出提示；新包不再带某个 skill 时，station 删掉自己为它建的链接，运维自己的不动。Pi 扩展只在原生 Pi 会话里用 `pi -e station/pi-extensions/<id>/index.ts` 加载，随版本一起切换和回退。

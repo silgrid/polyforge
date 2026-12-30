@@ -146,7 +146,7 @@ test('the package carries pf, its Node, the station, the skills, the page and th
   ]) assert.ok(stationNames.includes(expected), expected);
   assert.deepEqual(stationNames.filter(name => name.startsWith('station/pi-extensions/')).sort(), (await piExtensionSources()).sort());
   assert.ok(names.every(name => !/\.test\.(?:ts|mjs)$|\.d\.mts$|(?:^|\/)(?:fixtures|test)\/|unrelated\.txt$/.test(name)));
-  assert.deepEqual(stationNames.filter(name => name.endsWith('.ts') && !name.startsWith('station/pi-extensions/')), []);
+  assert.deepEqual(stationNames.filter(name => name.endsWith('.ts') && !name.startsWith('station/pi-extensions/')), ['station/engine/script-run.ts']);
   assert.deepEqual(stationNames.filter(name => name.startsWith('station/adapters/')), []);
   assert.deepEqual(names.filter(name => name.startsWith('workflows/')).sort(), ['workflows/_butler/common.md', 'workflows/_butler/ticket.md',
     'workflows/_shared/scripts/step.py', 'workflows/sample/LANE.md', 'workflows/sample/run.sh']);

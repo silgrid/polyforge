@@ -1,5 +1,5 @@
 import {
-  movesRun, project, returnedToDraft, runOpen, type Run, type LedgerEntry, type DecisionComment, type Expect, type Change,
+  clearsSteps, movesRun, project, returnedToDraft, runOpen, scriptEnd, type Run, type ToolDone, type LedgerEntry, type DecisionComment, type Expect, type Change,
   type FrozenSettings, type LaneSnapshot,
 } from '../model/run.ts';
 import { type GuardBus, Slots } from './slots.ts';
@@ -94,13 +94,14 @@ export class Guard<T extends Turnstile = Turnstile, C extends Copy = Copy> {
   #closed = false;
   readonly #retries = new Set<NodeJS.Timeout>();
   #progress?: (run: Run) => Promise<void> | void;
-  #change?: (run: Run | { wi: string; removed: true }) => void;
+  readonly #changes: ((run: Run | { wi: string; removed: true }) => void)[] = [];
   onProgress(write: (run: Run) => Promise<void> | void) { this.#progress = write; }
-  onChange(listener: (run: Run | { wi: string; removed: true }) => void) { this.#change = listener; }
+  onChange(listener: (run: Run | { wi: string; removed: true }) => void) { this.#changes.push(listener); }
   #changed(event: Run | { wi: string; removed: true }) {
-    if (!this.#change) return;
-    try { this.#change(event); }
-    catch (error) { (this.#options.log ?? this.#parts.log)?.(`guard change listener: ${error instanceof Error ? error.stack ?? error.message : String(error)}`); }
+    for (const change of this.#changes) {
+      try { change(event); }
+      catch (error) { (this.#options.log ?? this.#parts.log)?.(`guard change listener: ${error instanceof Error ? error.stack ?? error.message : String(error)}`); }
+    }
   }
 
   get(wi: string): Run {
@@ -182,7 +183,7 @@ export class Guard<T extends Turnstile = Turnstile, C extends Copy = Copy> {
       const run = this.get(wi);
       if (!memberSteps(run.lane.header).includes(step)) throw new Error(`Unknown member step: ${step}`);
       const live = entry.live ?? true;
-      if (live && (run.status !== 'active' || run.tool)) throw new Error('Cannot wake a member while the run is not running');
+      if (live && (run.status !== 'active' || clearsSteps(run))) throw new Error('Cannot wake a member while the run is not running');
       const members = this.#landed(wi);
       const woken: Woken = {
         session: entry.session, seq: entry.seq ?? run.seq, at: entry.at ?? new Date().toISOString(),
@@ -244,6 +245,9 @@ export class Guard<T extends Turnstile = Turnstile, C extends Copy = Copy> {
   readonly #dispatches = new Map<string, { session: string; firstRound: number; ended: boolean }>();
   #expire?: (session: string) => Promise<unknown> | void;
   onExpire(expire: (session: string) => Promise<unknown> | void) { this.#expire = expire; }
+
+  #script?: { settle(run: Run): Promise<ToolDone | undefined>; leave(wi: string): Promise<void> };
+  onScript(script: { settle(run: Run): Promise<ToolDone | undefined>; leave(wi: string): Promise<void> }) { this.#script = script; }
 
   restartDispatch(wi: string, session: string, round: number) {
     const chain = this.#dispatches.get(wi);
@@ -331,8 +335,15 @@ export class Guard<T extends Turnstile = Turnstile, C extends Copy = Copy> {
       const run = this.get(wi);
       if (cas && (cas.step !== run.step || cas.round !== run.round)) throw new Error('Stale step@round');
       if (input.kind === 'decision' && !cas) throw new Error('Decision requires expect');
-      precondition?.(run);
-      return this.#commit(wi, input);
+      return this.#commit(wi, input, () => precondition?.(run));
+    });
+  }
+
+  endTool(wi: string, { step, round, tool }: Run, settle: (run: Run) => ToolDone | Promise<ToolDone | undefined>): Promise<unknown> {
+    return this.#turn(wi, async () => {
+      const run = this.get(wi);
+      const done = run.tool === tool && run.step === step && run.round === round && await settle(run);
+      if (done) await this.#commit(wi, done);
     });
   }
 
@@ -349,7 +360,7 @@ export class Guard<T extends Turnstile = Turnstile, C extends Copy = Copy> {
     this.#options.bus.publish(`run/${this.#options.hub}/${wi}`, kind, data);
   }
 
-  async #commit(wi: string, change: LedgerEntry['change']): Promise<Run> {
+  async #commit(wi: string, change: LedgerEntry['change'], precondition?: () => void): Promise<Run> {
     const prev = this.#runs.get(wi);
     const entry = { seq: (prev?.seq ?? 0) + 1, at: new Date().toISOString(), change };
     const run = project(wi, prev, entry);
@@ -365,6 +376,7 @@ export class Guard<T extends Turnstile = Turnstile, C extends Copy = Copy> {
     const interrupted = this.#dispatches.get(wi);
     const next = this.#nextDispatch(run, prev, change);
     if (interrupted?.ended && interrupted.firstRound !== next?.firstRound) await this.#expire?.(interrupted.session);
+    precondition?.();
     point('beforeAppend');
     this.#store.append(wi, entry);
     if (next) this.#dispatches.set(wi, next);
@@ -374,7 +386,7 @@ export class Guard<T extends Turnstile = Turnstile, C extends Copy = Copy> {
     this.#runs.set(wi, run);
     this.#index = undefined;
     this.#changed(structuredClone(run));
-    if (leaving || change.kind === 'tool.started') await this.#stopMembers(wi);
+    if (leaving || (change.kind === 'tool.started' && clearsSteps(run))) await this.#stopMembers(wi);
     this.#store.snapshot(run);
     point('afterSnapshot');
     if (movesRun(change)) {
@@ -383,8 +395,10 @@ export class Guard<T extends Turnstile = Turnstile, C extends Copy = Copy> {
       if (run.session && !this.#closed) this.#watch(run, timeout);
     }
     const kind = change.kind === 'decision' ? 'run.decided' : change.kind;
+    const script = scriptEnd(change);
     this.#emit(wi, kind, { wi, seq: run.seq, status: run.status, step: run.step, round: run.round,
-      ...('cause' in change && { cause: change.cause }) });
+      ...('cause' in change && { cause: change.cause }),
+      ...(script && { tool: 'script', result: script.status, ...(!('cause' in change) && { reason: script.text.split('\n', 1)[0]!.slice(0, 200) }) }) });
     point('afterEvent');
     if (change.kind === 'step.started') this.#clearWoken(wi, [change.step]);
     else if (change.kind === 'run.resumed' && change.settings !== undefined) this.#clearWoken(wi);
@@ -478,6 +492,7 @@ export class Guard<T extends Turnstile = Turnstile, C extends Copy = Copy> {
         const last = this.ledger(wi).findLast(e => e.change.kind === 'step.started')?.change;
         if (last?.kind === 'step.started') await this.#expire(last.session);
       }
+      await this.#script?.leave(wi);
       await this.#stopMembers(wi);
       await this.landing.leave(wi);
       quarantine();
@@ -505,6 +520,7 @@ export class Guard<T extends Turnstile = Turnstile, C extends Copy = Copy> {
         await this.#options.stop(wi, session);
         await this.copy(wi)?.publish(this.get(wi), session, true);
       }
+      await this.#script?.leave(wi);
       for (const woken of Object.values(this.#members.read(wi).woken)) {
         if (woken.live) await this.#options.stop(wi, woken.session);
       }
@@ -554,7 +570,7 @@ export class Guard<T extends Turnstile = Turnstile, C extends Copy = Copy> {
       this.#options.crashpoint?.('afterStop', wi, 'step.ended');
       run = await this.#commit(wi, { kind: 'step.ended', session: run.session, cause: 'station_restart' });
     } else if (run.tool) {
-      run = await this.#commit(wi, { kind: 'tool.done', tool: run.tool, cause: 'station_restart' });
+      run = await this.#commit(wi, (run.tool === 'script' && await this.#script?.settle(run)) || { kind: 'tool.done', tool: run.tool, cause: 'station_restart' });
     } else if (takeover && run.status === 'needs_owner') {
       const settings = pending?.seq === run.seq ? pending.settings : undefined;
       run = await this.#commit(wi, { kind: 'run.resumed', ...(settings && { settings }) });

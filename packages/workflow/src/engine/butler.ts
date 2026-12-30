@@ -164,7 +164,7 @@ export function runButler(options: ButlerOptions, parts: ButlerParts) {
     }
     listen(topics.run(hub, wi), event => {
       const { kind, data } = event;
-      const change = data as { status?: string; cause?: string };
+      const change = data as { status?: string; cause?: string; tool?: string };
       if (['step.started', 'step.handed_off', 'step.ended', 'step.overtime'].includes(kind)) session(event);
       if (kind === 'run.decided' && (change.status === 'done' || change.status === 'fail')) {
         unlisten(topics.run(hub, wi));
@@ -177,7 +177,7 @@ export function runButler(options: ButlerOptions, parts: ButlerParts) {
         if (!opened) wakeOpened(data);
       } else if (['step.handed_off', 'step.ended', 'step.overtime', 'step.stalled', 'step.model_wait',
         'landing.lost', 'landing.granted', 'run.recovered', 'run.resumed', 'member.failed'].includes(kind) ||
-        (kind === 'tool.done' && change.cause === 'station_restart')) {
+        (kind === 'tool.done' && (change.tool === 'script' || change.cause === 'station_restart'))) {
         wake(stepAlerts.includes(kind) ? wakeKey(kind, data) : `${kind}:${wi}`, { kind, wi, data });
       }
     });

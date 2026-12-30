@@ -3,7 +3,9 @@
 A workflow bundle is a directory, not a program. Write the decisions for
 the ticket butler in `LANE.md`. Write the work for each session in a
 brief such as `steps/check.md`. A tool step needs no agent unless you want
-a session to handle a case such as a sync conflict.
+a session to handle a case such as a sync conflict. A step that only has to be
+run, not judged, can be [your own
+script](reference/workflow-contract.md#your-own-script): `run: scripts/collect.ts`.
 
 ## Write and edit
 
