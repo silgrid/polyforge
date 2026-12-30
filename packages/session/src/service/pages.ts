@@ -137,7 +137,18 @@ export function createPages(options: SessionOptions, store: SessionStore,
   const handOver = handover({ store, hostFor, sessionBusy, drop, calledOf, moved: options.onHandover,
     deliver: input => deliver({ kind: 'user' }, input), picksOn: async (harness, replaces) => (await harnessStart(harness, replaces)).start });
 
-  const auto = autoHandover({ store, sizes: transcripts, settings: () => { const host = readHandoverSettings(options.state); return () => host; },
+  /** Both dates add up: `since` then changes with either side, and when the agent goes. */
+  function handoverSettings() {
+    const host = readHandoverSettings(options.state);
+    let own: ReturnType<typeof agents.handovers> | undefined;
+    try { own = agents.handovers(); } catch { /* The page of the agents says why; the sessions go by the host. */ }
+    return ({ agent }: Session) => {
+      const { handover, handoverSince = 0 } = (agent && own?.get(agent.id)) ?? {};
+      return { ...host, ...handover, since: host.since + handoverSince };
+    };
+  }
+
+  const auto = autoHandover({ store, sizes: transcripts, settings: handoverSettings,
     handOver, hostFor, hostOf, holdSession, writeNote, onFork: options.onFork });
 
   const templates = () => ({ agents: agents.read().map(({ id, name, note }) => ({ id, name, note })), harnesses: candidateHarnesses });

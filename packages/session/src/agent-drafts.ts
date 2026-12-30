@@ -5,6 +5,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { object as record, type Agent, type AgentDraft, type AgentPicks, type AgentsReply } from '@polyforge/contract';
 import { errorText, failure, PfError } from '@polyforge/kernel';
 import { writeFileAtomic } from '@polyforge/settings';
+import { readHandoverSettings } from '@polyforge/settings/host';
 import { AGENT_DRAFT_RULES } from './adapters/session-rules.ts';
 import { agentFields, editOf, type createAgents } from './agents.ts';
 import type { Harness, Session, SessionStore } from './store.ts';
@@ -50,8 +51,8 @@ function parseSettings(text: string | undefined): Settings {
   return settingsOf(raw);
 }
 
-function settingsOf({ name = '', note = '', opening = '', openings = {}, harness, model, effort, access, public: shared }: Record<string, unknown>): Settings {
-  return { ...fields.name(name), ...fields.note(note), ...fields.opening(opening), ...fields.openings(openings), ...picksOf({ harness, model, effort }, 'harness、model 或 effort 写得不对。'),
+function settingsOf({ name = '', note = '', opening = '', openings = {}, handover = {}, harness, model, effort, access, public: shared }: Record<string, unknown>): Settings {
+  return { ...fields.name(name), ...fields.note(note), ...fields.opening(opening), ...fields.openings(openings), ...fields.handover(handover), ...picksOf({ harness, model, effort }, 'harness、model 或 effort 写得不对。'),
     ...picksOf({ access }, `没有这个权限档：${access}。`), ...(shared === undefined ? {} : fields.public(shared)) };
 }
 
@@ -99,7 +100,10 @@ export function createAgentDrafts<Principal>({ state, agents, store, start, arch
   }
 
   const list = () => ids().sort((a, b) => statSync(join(at, a)).birthtimeMs - statSync(join(at, b)).birthtimeMs).map(draftOf);
-  const read = (): AgentsReply => ({ agents: agents.read(), drafts: list() });
+  const read = (): AgentsReply => {
+    const { auto, messages, megabytes } = readHandoverSettings(state);
+    return { agents: agents.read(), drafts: list(), handover: { auto, messages, megabytes } };
+  };
   const put = (id: string, name: string, content: string) => writeFileAtomic(join(at, id, name), content);
   const putSettings = (id: string, settings: Settings) => put(id, files.settings, `${JSON.stringify(settings, null, 2)}\n`);
 

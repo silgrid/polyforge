@@ -1,7 +1,7 @@
 // carries: packages/ui/src/session/agents/*, packages/ui/src/session/agents/page/*, packages/ui/src/kit/Pager.tsx, packages/ui/src/kit/pager.css, packages/ui/src/kit/page-range.ts, packages/ui/src/kit/SplitEditor.tsx, packages/ui/src/kit/split-editor.css, packages/ui/src/kit/mobile-shell.ts, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/pages/ListedSession.tsx, apps/desktop/src/renderer/app-shell.css
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { box, changes, content, detail, drafted, editor, list, main, message, opens, prepare, refuseWrites, row, runsWorld, spaces, world } from './agents-fixture.ts';
+import { box, changes, content, detail, drafted, editor, line, list, main, message, opens, prepare, refuseWrites, row, runsWorld, spaces, world } from './agents-fixture.ts';
 import { openPhoneApp } from './phone-fixture.ts';
 
 const side = (page: Page, name: string) => editor(page).getByRole('tab', { name });
@@ -128,6 +128,34 @@ test('the opening message fits @phone-390-only', async ({ page }) => {
     await expect(row).toBeInViewport({ ratio: 1 });
   }
   await fits(page);
+});
+
+test('on a phone an agent has its own handover lines @phone-390-only', async ({ page }) => {
+  await open(page, { ...drafted, hostHandover: { megabytes: 0 } });
+  const sent = changes(page), out = '请输入 100 到 100000 之间的整数，填 0 就不看这一条。';
+  async function lines(within: typeof detail, refusal: string, saved: object) {
+    const messages = line(page, '消息条数', within), size = line(page, '文件大小（MB）', within);
+    await expect(messages).toHaveAttribute('placeholder', '跟随主机（1800）');
+    await expect(size).toHaveAttribute('placeholder', '跟随主机（不看）');
+    await expect(within(page).getByRole('combobox', { name: '会话自动交接' }).locator('option:checked')).toHaveText('跟随主机设置');
+    await messages.fill('99');
+    await messages.press('Enter');
+    await expect(within(page).getByRole('alert')).toHaveText(refusal);
+    await fits(page);
+    const [left, right] = await within(page).locator('.agents-lines input').evaluateAll(fields => fields.map(field => field.getBoundingClientRect().toJSON()));
+    expect([left!.y, right!.right <= 390]).toEqual([right!.y, true]);
+    await messages.fill('3000');
+    await messages.press('Enter');
+    await expect.poll(() => sent.at(-1)).toEqual(saved);
+    await expect(messages).toHaveValue('3000');
+    await fits(page);
+  }
+  await row(page, '代码审查').click();
+  await lines(detail, out, { action: 'change', id: 'review', change: { handover: { messages: 3000 } } });
+  await detail(page).getByRole('button', { name: '返回列表' }).click();
+  await list(page).getByRole('button', { name: '继续编辑' }).click();
+  await side(page, '智能体内容').click();
+  await lines(content, `没存上：${out}`, { action: 'draft-change', id: 'reviewer', change: { handover: { messages: 3000 } } });
 });
 
 test('the project filter fits @phone-390-only', async ({ page }) => {

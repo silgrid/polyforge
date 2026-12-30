@@ -47,6 +47,7 @@ export const editor = (page: Page) => main(page).getByRole('region', { name: '�
 export const content = (page: Page) => editor(page).getByRole('article', { name: '智能体内容' });
 export const box = (page: Page, name: string) => content(page).getByRole('textbox', { name, exact: true });
 export const message = (page: Page) => editor(page).getByRole('textbox', { name: '消息', exact: true });
+export const line = (page: Page, name: '消息条数' | '文件大小（MB）', within = detail) => within(page).getByRole('textbox', { name, exact: true });
 export const button = (page: Page, name: string) => detail(page).getByRole('button', { name, exact: true });
 export const picked = (page: Page, name: string) => select(page, name).locator('option:checked');
 

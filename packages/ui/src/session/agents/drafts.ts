@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import type { AgentDraft } from '@polyforge/contract';
 
-export type DraftField = 'name' | 'note' | 'prompt' | 'opening' | `openings/${string}`;
+export type DraftField = 'name' | 'note' | 'prompt' | 'opening' | 'messages' | 'megabytes' | `openings/${string}`;
 type Held = { id: string; field: DraftField; text: string; known: string[] };
 
 const held = new Map<string, Held>();
@@ -9,6 +9,7 @@ const listeners = new Set<() => void>();
 let version = 0;
 export const openingProject = (field: DraftField) => field.startsWith('openings/') ? field.slice('openings/'.length) : undefined;
 function savedText(draft: AgentDraft, field: DraftField) {
+  if (field === 'messages' || field === 'megabytes') return String(draft.handover?.[field] ?? '');
   const project = openingProject(field);
   return (project === undefined ? draft[field as 'opening'] : draft.openings?.[project]) ?? '';
 }

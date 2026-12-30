@@ -23,7 +23,7 @@ export function AgentsPage({ client, icon: Icon, onStart, sessions, ensureSessio
   sessions: AgentSessions;
   onStart: (start: AgentStart) => void;
 }) {
-  const { agents, drafts, error, change, reload } = useAgents(client);
+  const { agents, drafts, handover, error, change, reload } = useAgents(client);
   const narrow = useNarrow();
   const [selected, setSelected] = useState<string>();
   const [query, setQuery] = useState('');
@@ -42,7 +42,7 @@ export function AgentsPage({ client, icon: Icon, onStart, sessions, ensureSessio
 
   return <main className="agents-page" aria-label="智能体">
     {draft ? <div className="agents-content agents-content-editor">
-      <AgentEditor key={draft.id} draft={draft} change={change} reload={reload} {...settings} ensureSession={ensureSession} renderSession={renderSession}
+      <AgentEditor key={draft.id} draft={draft} change={change} reload={reload} {...settings} hostHandover={handover} ensureSession={ensureSession} renderSession={renderSession}
         sessionShare={sessionShare} onSessionShare={onSessionShare} onDrop={() => dropping.ask(draft)}
         onSaved={id => {
           setEditing(undefined);
@@ -75,7 +75,7 @@ export function AgentsPage({ client, icon: Icon, onStart, sessions, ensureSessio
           </section>)}
           {!kinds.length && <p className="agents-empty">没有匹配的智能体。</p>}
         </nav>
-        {agent && <AgentDetail key={agent.id} {...settings} agent={agent} icon={Icon} change={change} sessions={sessions} onStart={onStart}
+        {agent && <AgentDetail key={agent.id} {...settings} hostHandover={handover} agent={agent} icon={Icon} change={change} sessions={sessions} onStart={onStart}
           editing={opening.busy} onEdit={() => edit(agent.id)}
           onDelete={() => deleting.ask(agent)} onBack={narrow ? back : undefined} />}
       </div>}

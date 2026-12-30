@@ -1,10 +1,10 @@
-// carries: packages/session/src/service/auto-handover.ts packages/session/src/service/handover.ts packages/session/src/service/pages.ts packages/session/src/service/turns.ts packages/session/src/transcript-size.ts packages/contract/src/handover.ts
+// carries: packages/session/src/agents.ts packages/session/src/service/auto-handover.ts packages/session/src/service/handover.ts packages/session/src/service/pages.ts packages/session/src/service/turns.ts packages/session/src/transcript-size.ts packages/contract/src/handover.ts
 import assert from 'node:assert/strict';
 import { truncateSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { describe, test, type TestContext } from 'node:test';
-import { handoverPrompt, readHandover } from '@polyforge/contract';
+import { handoverPrompt, readHandover, type AgentHandover } from '@polyforge/contract';
 import { owner } from '../../src/services.ts';
 import { letterWorld } from './letter-world.ts';
 
@@ -423,6 +423,127 @@ describe('a session that got too long', { concurrency: 30, timeout: 60_000 }, ()
     const closed = [...hosts.values()].map(host => host.close());
     go(); await Promise.all(closed); await sleep(300);
     assert.equal(store.sessions.size, 1); advised(old);
+  });
+
+  async function agents(t: TestContext, host: { messages?: number; megabytes?: number }) {
+    const { w, row, ...rest } = await world(t);
+    Object.assign(w.lines, { messages: 0, ...host });
+    const { sessions } = w.services;
+    return { w, row, ...rest,
+      make: () => w.makeAgent({ name: '开发', prompt: '改代码。', harness: 'pi' }),
+      set: (id: string, handover: AgentHandover) => sessions.agents.change(owner, { action: 'change', id, change: { handover } }),
+      open: async (agent: string) => {
+        const { sessionId: id } = await sessions.ensure(owner, { agent, cwd: w.root });
+        await sessions.resume(owner, { id });
+        return id;
+      },
+      size: (id: string, megabytes: number) => {
+        const file = join(sessions.store.runtimeDir(id), 'a.jsonl');
+        writeFileSync(file, 'x'); truncateSync(file, megabytes * 1024 * 1024);
+      },
+      /** One turn after which the host has seen it below the lines it has now. */
+      short: async (id: string) => {
+        const before = row(id).shortSince;
+        await rest.say(id);
+        await w.eventually(() => assert.notEqual(row(id).shortSince, before));
+      } };
+  }
+
+  test('a session of an agent hands over by the lines of that agent', async t => {
+    const { w, row, shown, say, asked, writing, note, handed, make, set, open, size, short } = await agents(t, { megabytes: 300 });
+    const agent = await make(), plain = await w.session('pi', '普通的');
+    await set(agent, { megabytes: 10 });
+    const first = await open(agent);
+    for (const id of [plain, first]) { size(id, 1); await short(id); size(id, 12); await say(id); }
+    await writing(first);
+    assert.deepEqual(shown(first)!.over, { megabytes: 10 });
+    note(first);
+    const next = await handed(first);
+    assert.equal(row(next).agent!.id, agent);
+    note(next, '接上了');
+    size(next, 1); await short(next); size(next, 12); await say(next);
+    await writing(next);
+    assert.deepEqual([shown(next)!.over, asked(plain), shown(plain)], [{ megabytes: 10 }, 0, undefined]);
+  });
+
+  test('an agent may only be advised where the host does it, and the other way round; what it leaves open follows the host', async t => {
+    const { w, shown, say, asked, writing, make, set, open, short } = await agents(t, { messages: 6 });
+    const advised = await make(), itself = await make();
+    await set(advised, { auto: false });
+    await set(itself, { auto: true });
+    const one = await open(advised), two = await open(itself);
+    await short(one); await say(one); await say(one); await sleep(quiet);
+    assert.deepEqual([asked(one), shown(one)], [0, { over: { messages: 6 } }]);
+    w.lines.auto = false;
+    await short(two); await say(two); await say(two); await writing(two);
+    w.lines.messages = 5;
+    assert.deepEqual([shown(one), shown(two)!.over], [{ over: { messages: 5 } }, { messages: 5 }]);
+    w.lines.messages = 0; w.lines.megabytes = 0;
+    assert.equal(shown(one), undefined);
+  });
+
+  test('new lines of an agent only offer it to a session already past them', async t => {
+    const { shown, say, asked, make, set, open, size, short } = await agents(t, { megabytes: 300 }), agent = await make(), id = await open(agent);
+    size(id, 12); await short(id);
+    await set(agent, { megabytes: 10 });
+    await say(id); await sleep(quiet);
+    assert.deepEqual([asked(id), shown(id)], [0, { over: { megabytes: 10 } }]);
+  });
+
+  test('lines made smaller in the draft of an agent, then saved, only offer it to a session already past them', async t => {
+    const { w, shown, say, asked, make, set, open, size, short } = await agents(t, { megabytes: 300 }), agent = await make(), { agents: { change } } = w.services.sessions;
+    await set(agent, { megabytes: 100 });
+    const id = await open(agent);
+    size(id, 12); await short(id);
+    await change(owner, { action: 'draft', id: agent });
+    await change(owner, { action: 'draft-change', id: agent, change: { handover: { megabytes: 10 } } });
+    await change(owner, { action: 'draft-save', id: agent });
+    await say(id); await sleep(quiet);
+    assert.deepEqual([asked(id), shown(id)], [0, { over: { megabytes: 10 } }]);
+  });
+
+  test('an agent whose lines are emptied leaves its sessions to those of the host, which only offer it', async t => {
+    const { shown, say, asked, make, set, open, size, short } = await agents(t, { megabytes: 10 }), agent = await make();
+    await set(agent, { megabytes: 100 });
+    const id = await open(agent);
+    size(id, 12); await short(id);
+    assert.equal(shown(id), undefined);
+    await set(agent, {});
+    await say(id); await sleep(quiet);
+    assert.deepEqual([asked(id), shown(id)], [0, { over: { megabytes: 10 } }]);
+  });
+
+  test('an agent saved with a new name and the same lines still hands over by itself', async t => {
+    const { w, say, writing, make, set, open, size, short } = await agents(t, { megabytes: 300 }), agent = await make(), { agents: { change } } = w.services.sessions;
+    await set(agent, { megabytes: 10 });
+    const id = await open(agent);
+    size(id, 1); await short(id);
+    await change(owner, { action: 'draft', id: agent });
+    await change(owner, { action: 'draft-change', id: agent, change: { name: '开发二号' } });
+    await change(owner, { action: 'draft-save', id: agent });
+    size(id, 12); await say(id); await writing(id);
+  });
+
+  test('an agent deleted leaves its sessions to the lines of the host, which only offer it', async t => {
+    const { w, shown, say, asked, make, set, open, size, short } = await agents(t, { megabytes: 300 }), agent = await make();
+    await set(agent, { megabytes: 100 });
+    w.lines.megabytes = 10; w.lines.since = Date.now() + 1;
+    const id = await open(agent);
+    size(id, 12); await short(id);
+    assert.equal(shown(id), undefined);
+    await w.services.sessions.agents.change(owner, { action: 'delete', id: agent });
+    assert.deepEqual(shown(id), { over: { megabytes: 10 } });
+    await say(id); await sleep(quiet);
+    assert.deepEqual([asked(id), shown(id)], [0, { over: { megabytes: 10 } }]);
+  });
+
+  test('with the file of the agents unreadable the list still answers, by the lines of the host', async t => {
+    const { w, shown, make, set, open, size, short } = await agents(t, { megabytes: 300 }), agent = await make(), id = await open(agent);
+    size(id, 12); await short(id);
+    await set(agent, { megabytes: 10 });
+    assert.deepEqual(shown(id), { over: { megabytes: 10 } });
+    writeFileSync(join(w.root, 'state', 'agents.json'), '{');
+    assert.equal(shown(id), undefined);
   });
 
   for (const harness of ['pi', 'claude', 'codex', 'antigravity'] as const) test(`every harness goes by the same line, and a timer holds it back: ${harness}`, async t => {

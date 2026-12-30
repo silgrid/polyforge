@@ -4,6 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSy
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
+import { saveHandoverSettings } from '@polyforge/settings/host';
 import { createAgents, sessions, type Adapter } from '../index.ts';
 import { saveAgent } from '../../../test/fixtures/agents.ts';
 
@@ -61,13 +62,16 @@ test('an agent made, changed, copied and deleted is the same after a restart', a
   }
 });
 
-test('a built-in agent takes its four settings as one set and 公开 on its own, and nothing else', t => {
+test('a built-in agent takes its four settings as one set, 公开 and its handover lines on their own, and nothing else', t => {
   const { agents, reopen } = home(t);
   agents.change({ action: 'change', id: 'review', change: { public: false } });
   assert.deepEqual([row(reopen(), 'review').public, row(reopen(), 'review').access], [false, 'look']);
   agents.change({ action: 'change', id: 'review', change: { picks: { harness: 'pi' } } });
   const review = row(reopen(), 'review');
   assert.deepEqual([review.harness, review.access, review.public, review.name], ['pi', undefined, false, '代码审查']);
+  agents.change({ action: 'change', id: 'review', change: { handover: { auto: false } } });
+  assert.deepEqual(row(reopen(), 'review'), { ...review, handover: { auto: false } });
+  agents.change({ action: 'change', id: 'review', change: { handover: {} } });
   agents.change({ action: 'change', id: 'debug', change: { picks: {} } });
   assert.equal(row(reopen(), 'debug').access, undefined);
   assert.throws(() => agents.change({ action: 'delete', id: 'review' }), { httpStatus: 400, detail: '内置的智能体不能删除。' });
@@ -75,6 +79,50 @@ test('a built-in agent takes its four settings as one set and 公开 on its own,
     assert.throws(() => agents.change({ action: 'change', id: 'review', change }), { httpStatus: 400, detail: '智能体请求无效。' });
   }
   assert.deepEqual(row(reopen(), 'review'), review);
+});
+
+test('an agent keeps its own handover lines, each on its own', async t => {
+  const { state, file, agents, drafts, reopen, save } = home(t), made = await save({ ...own, harness: 'pi' });
+  const set = (id: string, handover: object) => agents.change({ action: 'change', id, change: { handover } });
+  for (const id of ['review', made]) {
+    const before = row(reopen(), id);
+    for (const handover of [{ auto: false }, { auto: true }, { messages: 3000 }, { megabytes: 0 }, { auto: false, messages: 100, megabytes: 100_000 }]) {
+      set(id, handover);
+      assert.deepEqual(row(reopen(), id), { ...before, handover });
+    }
+    for (const change of [{ picks: { harness: 'claude', access: 'look' } }, { public: false }]) agents.change({ action: 'change', id, change });
+    const { handover, harness, public: shared } = row(reopen(), id);
+    assert.deepEqual([handover, harness, shared], [{ auto: false, messages: 100, megabytes: 100_000 }, 'claude', false]);
+    set(id, { megabytes: 100_000 });
+    assert.deepEqual(row(reopen(), id).handover, { megabytes: 100_000 });
+  }
+  const { saved: copy } = await drafts().change({ kind: 'user' }, { action: 'draft', id: 'review' });
+  await drafts().change({ kind: 'user' }, { action: 'draft-save', id: copy });
+  assert.deepEqual(row(reopen(), copy!).handover, { megabytes: 100_000 });
+  await save({ ...own, name: '改名', harness: 'claude' }, made);
+  assert.deepEqual([row(reopen(), made).name, row(reopen(), made).handover], ['改名', { megabytes: 100_000 }]);
+
+  const kept = readFileSync(file, 'utf8'), range = (max: number, min: number) => `请输入 ${min} 到 ${max} 之间的整数，填 0 就不看这一条。`;
+  for (const [handover, detail] of [
+    [{ messages: 99 }, `消息条数（handover.messages）不对。${range(100_000, 100)}`], [{ messages: 100_001 }, `消息条数（handover.messages）不对。${range(100_000, 100)}`],
+    [{ messages: '3000' }, `消息条数（handover.messages）不对。${range(100_000, 100)}`], [{ megabytes: 9 }, `文件大小（handover.megabytes）不对。${range(100_000, 10)}`],
+    [{ auto: true, megabytes: 10.5 }, `文件大小（handover.megabytes）不对。${range(100_000, 10)}`], [{ auto: 'yes' }, '会话自动交接（handover.auto）只能写 true 或 false。'],
+    ['3000', '交接条件要写成 {"auto": false, "messages": 3000, "megabytes": 0}，三项都可以不写。'],
+  ] as const) {
+    assert.throws(() => set('review', handover as object), { httpStatus: 400, detail });
+    assert.throws(() => drafts().place({ prompt: '写', agent: JSON.stringify({ name: '写', handover }) }), { httpStatus: 400, detail });
+  }
+  assert.equal(readFileSync(file, 'utf8'), kept);
+
+  for (const id of ['review', made, copy!]) {
+    set(id, {});
+    assert.ok(!Object.hasOwn(row(reopen(), id), 'handover'));
+  }
+  assert.ok(!readFileSync(file, 'utf8').includes('"handover"'));
+
+  assert.deepEqual(drafts().read().handover, { auto: true, messages: 1800, megabytes: 300 });
+  saveHandoverSettings(state, { messages: 0 });
+  assert.deepEqual(drafts().read().handover, { auto: true, messages: 0, megabytes: 300 });
 });
 
 test('an agent past its limits, or with settings that do not go together, is refused and nothing is written', async t => {

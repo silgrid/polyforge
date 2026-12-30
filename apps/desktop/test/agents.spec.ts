@@ -1,13 +1,13 @@
 // carries: packages/ui/src/session/agents/*, packages/ui/src/session/agents/page/*, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/reload-place.ts
 import { resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
-import type { Page } from '@playwright/test';
+import type { Page, Route } from '@playwright/test';
 import { buildSync } from 'esbuild';
-import { box, button, changes, content, detail, editor, follow, list, logs, lookNote, main, notes, open, picked, prepare, row, select, world } from './agents-fixture.ts';
+import { box, button, changes, content, detail, editor, follow, line, list, logs, lookNote, main, notes, open, picked, prepare, row, select, world } from './agents-fixture.ts';
 import { signIn } from './page-fixture.ts';
 import { openPhoneApp } from './phone-fixture.ts';
 
-test('a built-in agent: only its four settings and the sharing change; a copy can be edited', async ({ page }) => {
+test('a built-in agent: only its settings, its handover lines and the sharing change; a copy can be edited', async ({ page }) => {
   await open(page);
   const sent = changes(page);
   await expect(list(page).getByRole('region')).toHaveCount(2);
@@ -16,7 +16,8 @@ test('a built-in agent: only its four settings and the sharing change; a copy ca
   await expect(row(page, '代码审查')).toHaveAttribute('aria-pressed', 'true');
   await expect(detail(page).getByRole('heading', { name: '代码审查' })).toBeVisible();
   await expect(detail(page).getByText('你负责审查代码，只看不改。')).toBeVisible();
-  await expect(detail(page).getByRole('textbox')).toHaveCount(0);
+  for (const name of ['消息条数', '文件大小（MB）'] as const) await expect(line(page, name)).toBeVisible();
+  await expect(detail(page).getByRole('textbox')).toHaveCount(2);
   await expect(detail(page).getByRole('button', { name: /^(保存|删除)$/ })).toHaveCount(0);
   for (const name of ['Harness', '模型', 'Effort']) await expect(picked(page, name)).toHaveText(follow);
   await expect(select(page, '模型')).toBeDisabled();
@@ -86,6 +87,93 @@ test('changing the Harness or the model puts back what no longer fits', async ({
   await expect.poll(last).toEqual(picks({ harness: 'antigravity', access: 'guard' }));
   await expect(select(page, 'Effort')).toBeDisabled();
   await expect(detail(page).getByText('Antigravity 没有单独的 Effort，强弱在模型名里选。')).toBeVisible();
+});
+
+test('a change after one that was not saved keeps the one saved before it', async ({ page }) => {
+  await open(page);
+  const sent = changes(page), held: Route[] = [];
+  await page.route('**/api/settings/agents', route => route.request().method() !== 'POST' || held.length === 2 ? route.fallback() : void held.push(route));
+  await select(page, 'Harness').selectOption('Pi');
+  await select(page, '权限').selectOption('按需确认');
+  await expect.poll(() => held.length).toBe(2);
+  await held[0]!.fallback();
+  await expect(select(page, '模型')).toBeEnabled();
+  await held[1]!.fulfill({ status: 503, json: { error: '主机没有回应。' } });
+  await expect(detail(page).getByRole('alert')).toHaveText('主机没有回应。');
+  await select(page, '权限').selectOption('全部放行');
+  await expect.poll(() => sent.at(-1)).toEqual({ action: 'change', id: 'review', change: { picks: { harness: 'pi', access: 'allow-all' } } });
+});
+
+test('an agent has its own handover lines, and what is left empty follows the host', async ({ page }) => {
+  await open(page, { hostHandover: { megabytes: 0 }, agentDrafts: [{ ...notes, prompt: '分三组写。' }] });
+  const sent = changes(page), auto = select(page, '会话自动交接');
+  const messages = line(page, '消息条数'), size = line(page, '文件大小（MB）');
+  const set = (handover: object, action = 'change') => ({ action, id: 'notes', change: { handover } });
+  await row(page, '整理发布说明').click();
+  await expect(picked(page, '会话自动交接')).toHaveText(follow);
+  await expect(auto.locator('option')).toHaveText([follow, '自动换到新会话', '只提醒']);
+  await expect(messages).toHaveValue('');
+  await expect(messages).toHaveAttribute('placeholder', '跟随主机（1800）');
+  await expect(size).toHaveAttribute('placeholder', '跟随主机（不看）');
+
+  for (const value of ['99', '100001', '12.5', '很多']) {
+    await messages.fill(value);
+    await messages.press('Enter');
+    await expect(detail(page).getByRole('alert')).toHaveText('请输入 100 到 100000 之间的整数，填 0 就不看这一条。');
+  }
+  expect(sent).toEqual([]);
+  await messages.fill('3000');
+  await messages.press('Enter');
+  await expect.poll(() => sent).toEqual([set({ messages: 3000 })]);
+  await size.fill('0');
+  await size.press('Enter');
+  await auto.selectOption('只提醒');
+  await expect.poll(() => sent.at(-1)).toEqual(set({ auto: false, messages: 3000, megabytes: 0 }));
+  await page.reload();
+  await row(page, '整理发布说明').click();
+  await expect(messages).toHaveValue('3000');
+  await expect(size).toHaveValue('0');
+  await expect(picked(page, '会话自动交接')).toHaveText('只提醒');
+
+  await button(page, '编辑').click();
+  await expect(line(page, '消息条数', content)).toHaveValue('3000');
+  await expect(line(page, '文件大小（MB）', content)).toHaveValue('0');
+  expect((await line(page, '文件大小（MB）', content).boundingBox())!.width, 'room for the words of the host').toBeGreaterThanOrEqual(150);
+  const draftAuto = content(page).getByRole('combobox', { name: '会话自动交接' });
+  await expect(draftAuto.locator('option:checked')).toHaveText('只提醒');
+  await line(page, '消息条数', content).fill('');
+  await line(page, '消息条数', content).press('Enter');
+  await draftAuto.selectOption('自动换到新会话');
+  await expect.poll(() => sent.at(-1)).toEqual(set({ auto: true, megabytes: 0 }, 'draft-change'));
+  await editor(page).getByRole('button', { name: '返回列表' }).click();
+  await expect(messages).toHaveValue('3000');
+
+  await messages.fill('');
+  await messages.press('Enter');
+  await size.fill('');
+  await size.press('Enter');
+  await auto.selectOption(follow);
+  await expect.poll(() => sent.at(-1)).toEqual(set({}));
+  await page.reload();
+  await row(page, '整理发布说明').click();
+  await expect(messages).toHaveValue('');
+  await expect(picked(page, '会话自动交接')).toHaveText(follow);
+});
+
+test('two handover lines changed at once are both saved', async ({ page }) => {
+  await open(page);
+  const sent = changes(page), first = Promise.withResolvers<void>();
+  let held = false;
+  await page.route('**/api/settings/agents', async route => {
+    if (route.request().method() === 'POST' && !held) { held = true; await first.promise; }
+    await route.fallback();
+  });
+  await line(page, '消息条数').fill('3000');
+  await line(page, '消息条数').press('Enter');
+  await select(page, '会话自动交接').selectOption('只提醒');
+  await expect.poll(() => sent).toHaveLength(2);
+  first.resolve();
+  expect(sent.at(-1)).toEqual({ action: 'change', id: 'review', change: { handover: { auto: false, messages: 3000 } } });
 });
 
 test('a chosen model the catalog no longer has is still shown', async ({ page }) => {

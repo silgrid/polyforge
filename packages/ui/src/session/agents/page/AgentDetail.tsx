@@ -1,21 +1,22 @@
 import { Fragment, useState } from 'react';
 import { errorText } from '@polyforge/contract';
-import type { Agent, AgentChange, Workspace } from '@polyforge/contract';
+import type { Agent, AgentChange, AgentsReply, Workspace } from '@polyforge/contract';
 import { BackIcon, Button, toast, useClosed } from '@polyforge/ui/kit/components';
 import type { SettingsHarnessCatalogs, SettingsHarnessDefaults } from '../../../models/index.ts';
 import { projectName } from '../../model/session-groups.ts';
 import type { AgentsIcon } from '../agents.ts';
 import { MenuPopup } from '../MenuPopup.tsx';
 import { AgentPlaces, placeOf, type AgentStart } from '../ProjectRows.tsx';
-import { AgentPicks, ShareSwitch } from './AgentPicks.tsx';
+import { AgentHandover } from './AgentHandover.tsx';
+import { AgentPicks, ShareSwitch, useWhole } from './AgentPicks.tsx';
 import { AgentRuns } from './AgentRuns.tsx';
 import type { AgentSessions } from './AgentRuns.tsx';
 
 type Edit = Extract<AgentChange, { action: 'change' }>['change'];
 
-export function AgentDetail({ agent, icon, workspaces, harnessCatalogs, sessionDefaults, publicSessions, sessions, change, onStart, editing, onEdit, onDelete, onBack }: {
+export function AgentDetail({ agent, icon, workspaces, harnessCatalogs, sessionDefaults, hostHandover, publicSessions, sessions, change, onStart, editing, onEdit, onDelete, onBack }: {
   agent: Agent; icon: AgentsIcon; workspaces: Workspace[];
-  harnessCatalogs?: SettingsHarnessCatalogs; sessionDefaults?: readonly SettingsHarnessDefaults[]; publicSessions: boolean; sessions: AgentSessions;
+  harnessCatalogs?: SettingsHarnessCatalogs; sessionDefaults?: readonly SettingsHarnessDefaults[]; hostHandover?: AgentsReply['handover']; publicSessions: boolean; sessions: AgentSessions;
   change: (input: AgentChange) => Promise<string | undefined>;
   onStart: (start: AgentStart) => void; editing: boolean; onEdit: () => void; onDelete: () => void; onBack?: () => void;
 }) {
@@ -29,6 +30,7 @@ export function AgentDetail({ agent, icon, workspaces, harnessCatalogs, sessionD
       throw error;
     }
   };
+  const changeLines = useWhole(own.handover ?? {}, handover => save({ handover }));
   const openings = Object.entries(own.openings ?? {});
   return <section className="agents-detail pf-inline-scope" aria-label="智能体详情">
     <header className="agents-detail-head">
@@ -43,6 +45,7 @@ export function AgentDetail({ agent, icon, workspaces, harnessCatalogs, sessionD
     </header>
     <p className="agents-note">{own.note}</p>
     <AgentPicks agent={agent} harnessCatalogs={harnessCatalogs} sessionDefaults={sessionDefaults} onChange={picks => save({ picks })} />
+    <AgentHandover own={own.handover} host={hostHandover} change={changeLines} />
     <ShareSwitch checked={own.public ?? publicSessions} onChange={shared => save({ public: shared })} />
     <AgentRuns agent={id} workspaces={workspaces} {...sessions} />
     {(own.opening || openings.length > 0) && <section aria-label="开场消息"><h2>开场消息</h2><dl className="agents-prompt agents-opening-list">

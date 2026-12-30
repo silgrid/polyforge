@@ -381,7 +381,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
   let projectsHub;
   let settingsRead;
   let rows, streams, calls, next, reject, eventFailures, offline, outageRejected, losePrompt, loseAnswer, startFails, lagEcho;
-  let agents, agentSerial, agentDrafts;
+  let agents, agentSerial, agentDrafts, hostHandover;
   let butler, codex, job, jobMode, harnesses, harnessRegistry, clientState, spaces, deleteRefusals, background, detachable;
   let debugOptions;
   let resourcesLayout, resourcesReads, resourcesUsage, resourcesStartedAt, resourcesClockAhead;
@@ -451,6 +451,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     harnessRegistry = { choice: 'npmmirror', url: 'https://registry.npmmirror.com/' };
     agents = structuredClone([...builtinAgents, ...(options.agents ?? []).map(row => ({ builtin: false, note: '', prompt: '', ...row }))]);
     agentSerial = 0;
+    hostHandover = { auto: true, messages: 1800, megabytes: 300, ...options.hostHandover };
     agentDrafts = structuredClone(options.agentDrafts ?? []).map(row => ({ name: '', note: '', prompt: '', ...row }));
     reject = options.reject ?? false;
     deleteRefusals = options.deleteRefusals ?? 0;
@@ -666,6 +667,8 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     const { harness: _harness, model: _model, effort: _effort, access: _access, ...rest } = row;
     return { ...rest, ...(harness && { harness }), ...(model && { model }), ...(effort && { effort }), ...(access && { access }) };
   };
+  const agentHandover = ({ handover: _handover, ...row }, handover) => ({ ...row, ...(Object.keys(handover).length && { handover }) });
+  const editAgent = (row, { picks, handover, public: shared }) => picks ? agentPicks(row, picks) : handover ? agentHandover(row, handover) : { ...row, public: shared };
   const openings = ({ opening, openings, ...row }) => {
     const written = Object.entries(openings ?? {}).filter(([, text]) => text.trim());
     return { ...row, ...(opening?.trim() && { opening }), ...(written.length && { openings: Object.fromEntries(written) }) };
@@ -681,7 +684,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     const base = saved ?? { id: draft.id, builtin: false, name: '', note: '', prompt: '' };
     return { ...content, ...(fresh && { fresh }), ...(isDeepStrictEqual({ ...content, builtin: false }, base) && { untouched: true }) };
   }
-  const agentsReply = saved => ({ agents, drafts: agentDrafts.map(draftView), ...(saved && { saved }) });
+  const agentsReply = saved => ({ agents, drafts: agentDrafts.map(draftView), handover: hostHandover, ...(saved && { saved }) });
   function changeDraft(input) {
     if (input.action === 'draft') {
       const source = agents.find(row => row.id === input.id);
@@ -698,7 +701,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     if (at < 0) return [{ error: '这份草稿已经不在了。' }, 404];
     if (input.action === 'draft-change') {
       if (agentDrafts[at].problem && input.change.prompt === undefined) return [{ error: `设置读不出来：${agentDrafts[at].problem}。` }, 400];
-      agentDrafts[at] = input.change.picks ? agentPicks(agentDrafts[at], input.change.picks)
+      agentDrafts[at] = input.change.picks || input.change.handover ? editAgent(agentDrafts[at], input.change)
         : openings({ ...agentDrafts[at], ...input.change, openings: { ...agentDrafts[at].openings, ...input.change.openings } });
       return [agentsReply()];
     }
@@ -1248,7 +1251,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
         if (pathname === '/api/inbox' && method === 'GET') return json(response, []);
         if (method === 'GET' && (pathname === '/api/host/update' || pathname === '/api/host/update/candidate')) return json(response, null);
         if (pathname === '/api/local-agents' || pathname === '/api/aihub-agents') return json(response, { agents: [] });
-        if (pathname === '/api/butler' && method === 'GET') return json(response, { rows: [], handoverThreshold: 600_000, auto: true, messages: 1800, megabytes: 300 });
+        if (pathname === '/api/butler' && method === 'GET') return json(response, { rows: [], handoverThreshold: 600_000, ...hostHandover });
         if (pathname === '/api/polyforge/cards' && method === 'GET') {
           const project = job?.slug?.replace(/#\d+$/, '') ?? 'polyforge';
           return json(response, { cards: job ? [{
@@ -1286,11 +1289,10 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
             if (draft >= 0) changeDraft({ action: 'draft-drop', id: input.id });
             agents.splice(at, 1);
           } else {
-            const { picks, public: shared } = input.change;
-            if (!picks && shared === undefined) return json(response, { error: '智能体请求无效。' }, 400);
-            const edit = row => picks ? agentPicks(row, picks) : { ...row, public: shared };
-            agents[at] = edit(agents[at]);
-            if (draft >= 0 && !agentDrafts[draft].problem) agentDrafts[draft] = edit(agentDrafts[draft]);
+            const { picks, handover, public: shared } = input.change;
+            if (!picks && !handover && shared === undefined) return json(response, { error: '智能体请求无效。' }, 400);
+            agents[at] = editAgent(agents[at], input.change);
+            if (draft >= 0 && !agentDrafts[draft].problem) agentDrafts[draft] = editAgent(agentDrafts[draft], input.change);
           }
           return json(response, agentsReply());
         }
