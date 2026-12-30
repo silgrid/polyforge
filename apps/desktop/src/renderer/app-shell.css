@@ -178,6 +178,12 @@
 .shell-session-pin .shell-icon { width: 12px; height: 12px; }
 @media (hover: hover) { .shell-session-item:is(:hover, :has(:focus-visible), :has(> .shell-group-menu[open])) > .shell-session-pin { display: none; } }
 @media (hover: none) { .shell-session-pin { width: 16px; } }
+/* The pin and the menu stand beside the title only: the line below keeps its place when the pointer comes. */
+@media (hover: hover) {
+  .shell-session-item > :is(.shell-session-pin, .shell-group-menu) { position: absolute; inset: 0 0 auto auto; height: 22px; }
+  .shell-session-item > .shell-group-menu summary { min-height: 22px; }
+  .shell-session-item:is(:hover, :has(:focus-visible, > .shell-session-pin, > .shell-group-menu[open])) .shell-session-title { margin-inline-end: 24px; }
+}
 .shell-pins-line { width: calc(100% - 12px); margin: 3px 6px; border: 0; border-top: var(--hair) solid var(--line); }
 .shell-session-restore { flex: none; min-height: 24px; padding: 2px 7px; color: var(--blue); font-size: calc(11px * var(--pf-ui-scale, 1)); }
 .shell-list-note { padding: 8px 6px; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); overflow-wrap: anywhere; }

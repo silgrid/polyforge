@@ -1,8 +1,8 @@
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { effortLabel, effortNote, harnessFacts, harnessLabel } from '@polyforge/contract';
-import type { AgentPicks as Picks, ModelRef } from '@polyforge/contract';
-import { InlineSelect, InlineSwitch } from '@polyforge/ui/kit/components';
+import { effortLabel, effortNote, harnessFacts, harnessLabel, sameModel } from '@polyforge/contract';
+import type { AgentModel, AgentPicks as Picks, ModelRef } from '@polyforge/contract';
+import { Button, ErrorDetail, InlineSelect, InlineSwitch, useAction } from '@polyforge/ui/kit/components';
 import type { SettingsChoice } from '@polyforge/ui/kit/components';
 import { claudeModelName, connectionName } from '../../../models/index.ts';
 import type { SettingsHarnessCatalogs, SettingsHarnessDefaults } from '../../../models/index.ts';
@@ -30,15 +30,62 @@ export function useWhole<T>(value: T, save: (value: T) => Promise<unknown>) {
   };
 }
 
-export function AgentPicks({ agent, harnessCatalogs, sessionDefaults, onChange }: {
-  agent: Picks; harnessCatalogs?: SettingsHarnessCatalogs; sessionDefaults?: readonly SettingsHarnessDefaults[];
-  onChange: (picks: Picks) => Promise<unknown>;
-}) {
-  const { harness, model, effort, access } = agent;
-  const change = useWhole<Picks>({ harness, model, effort, access }, onChange);
+type Host = { harnessCatalogs?: SettingsHarnessCatalogs; sessionDefaults?: readonly SettingsHarnessDefaults[] };
 
-  const models = (harness && harnessCatalogs?.[harness]) ?? [];
+export function AgentPicks({ agent, harnessCatalogs, sessionDefaults, onChange }: Host & { agent: Picks; onChange: (picks: Picks) => Promise<unknown> }) {
+  const { models = [], access } = agent, harness = models[0]?.harness;
+  const change = useWhole({ models, access }, picks => onChange({ ...picks, models: picks.models.length ? picks.models : undefined }));
+  const [adding, setAdding] = useState<number>();
+  const listing = useAction();
+  const rows: Partial<AgentModel>[] = adding === models.length ? [...models, {}] : models;
+  const list = (next: (models: AgentModel[]) => AgentModel[]) => change(picks => ({ ...picks, models: next(picks.models) }));
+  async function choose(at: number, harness: AgentModel['harness']) {
+    const taken = models.filter((row, other) => other !== at && row.harness === harness);
+    const model = [undefined, ...harnessCatalogs?.[harness] ?? []].find(item => !taken.some(row => sameModel(row.model, item)));
+    await list(models => models.toSpliced(at, 1, { harness, ...(model && { model: JSON.parse(valueOf(model)) as ModelRef }) }));
+    setAdding(undefined);
+  }
+  function remove(at: number) {
+    setAdding(undefined);
+    if (at < models.length) void listing.run(() => list(models => models.toSpliced(at, 1)));
+  }
+
   const defaults = sessionDefaults?.find(row => harness ? row.harness === harness : harnesses.some(id => id === row.harness) && row.permission?.presets.length);
+  const presets = defaults?.permission?.presets ?? [];
+  const refused = harness ? presets.filter(preset => !preset.available) : [];
+  const accessOptions = [follow, ...presets.map(preset => refused.includes(preset)
+    ? { value: preset.id, label: `${preset.label}（本机不可用）`, disabled: true } : { value: preset.id, label: preset.label })];
+  if (access && !sessionDefaults) accessOptions.push({ value: access, label: '正在读取…' });
+
+  return <><Setting title="用哪个模型">
+    {rows.length > 0 && <ol className="agents-models">{rows.map((row, at) => {
+      const rank = at ? `备用 ${at}` : '首选';
+      return <li key={at} aria-label={rank}>
+        <header><small>{rank}</small>
+          {at > 0 && at < models.length && <Button kind="plain" size="small" aria-label={`上移${rank}`}
+            onClick={() => void listing.run(() => list(models => models.toSpliced(at - 1, 2, models[at]!, models[at - 1]!)))}>上移</Button>}
+          <Button kind="plain" size="small" aria-label={`删除${rank}`} onClick={() => remove(at)}>删除</Button></header>
+        <ModelPicks row={row} harnessCatalogs={harnessCatalogs} sessionDefaults={sessionDefaults} onHarness={harness => choose(at, harness)}
+          onChange={next => list(models => models.with(at, next(models[at]!)))} />
+      </li>;
+    })}</ol>}
+    {!rows.length && <p className="agents-note">跟随主机：用第一个装好的 Harness 和它的默认模型。</p>}
+    {rows.length === models.length && <Button kind="plain" size="small" className="agents-add" onClick={() => setAdding(models.length)}>{rows.length ? '＋ 加一个备用' : '＋ 选一个模型'}</Button>}
+    {listing.error && <ErrorDetail className="desktop-form-error">{listing.error}</ErrorDetail>}
+    {rows.length > 0 && <small>起不来、没登录、额度用完或出错停下，就换下一个。不会换账号。</small>}
+  </Setting><Setting title="能做什么">
+    <Pick label="权限" value={access} options={accessOptions}
+      hint={[presets.find(preset => preset.id === access)?.description, ...refused.map(preset => `${preset.label}：${preset.reason}`)]
+        .filter(Boolean).map(line => <span key={line}>{line}</span>)}
+      onChange={value => change(picks => ({ ...picks, access: value || undefined }))} />
+  </Setting></>;
+}
+
+function ModelPicks({ row: { harness, model, effort }, harnessCatalogs, sessionDefaults, onHarness, onChange }: Host & {
+  row: Partial<AgentModel>; onHarness: (harness: AgentModel['harness']) => Promise<void>; onChange: (next: (row: AgentModel) => AgentModel) => Promise<void>;
+}) {
+  const models = (harness && harnessCatalogs?.[harness]) ?? [];
+  const defaults = sessionDefaults?.find(row => row.harness === harness);
   const effortsOf = (value?: string) => !harness ? []
     : value ? models.find(row => valueOf(row) === value)?.efforts?.filter(level => harnessFacts[harness].efforts.includes(level)) ?? []
       : defaults?.effortOptions?.flatMap(option => option.value || []) ?? [];
@@ -49,34 +96,27 @@ export function AgentPicks({ agent, harnessCatalogs, sessionDefaults, onChange }
     modelOptions.push({ value: valueOf(model), label: `${nameOf(claudeModelName(model.id) ?? model.id, model.provider)}${harnessCatalogs ? '（已保存，目录未报告）' : ''}` });
   }
   const levels = effort && !efforts.includes(effort) ? [...efforts, effort] : efforts;
-  const presets = defaults?.permission?.presets ?? [];
-  const refused = harness ? presets.filter(preset => !preset.available) : [];
-  const accessOptions = [follow, ...presets.map(preset => refused.includes(preset)
-    ? { value: preset.id, label: `${preset.label}（本机不可用）`, disabled: true } : { value: preset.id, label: preset.label })];
-  if (access && !sessionDefaults) accessOptions.push({ value: access, label: '正在读取…' });
-
-  return <div className="agents-picks">
-    <Pick label="Harness" value={harness} options={[follow, ...harnesses.map(value => ({ value, label: harnessLabel(value) }))]}
-      hint={!harness && '先选定 Harness，才能选模型和 Effort。'}
-      onChange={value => change(({ access }) => ({ harness: harnesses.find(item => item === value), access }))} />
+  return <div className="agents-model">
+    <Pick label="Harness" value={harness} placeholder="选一个" options={harnesses.map(value => ({ value, label: harnessLabel(value) }))}
+      hint={!harness && '先选定 Harness，才能选模型和 Effort。'} onChange={value => onHarness(value as AgentModel['harness'])} />
     <Pick label="模型" value={chosen} options={modelOptions} disabled={!harness}
-      onChange={value => change(picks => ({ ...picks, model: value ? JSON.parse(value) as ModelRef : undefined,
-        effort: picks.effort && effortsOf(value).includes(picks.effort) ? picks.effort : undefined }))} />
+      onChange={value => onChange(row => ({ ...row, model: value ? JSON.parse(value) as ModelRef : undefined,
+        effort: row.effort && effortsOf(value).includes(row.effort) ? row.effort : undefined }))} />
     <Pick label="Effort" value={effort} options={[follow, ...levels.map(value => ({ value, label: effortLabel(value) }))]} disabled={!levels.length}
       hint={effort && effortNote(effort) || (harness && !harnessFacts[harness].efforts.length ? `${harnessLabel(harness)} 没有单独的 Effort，强弱在模型名里选。` : model ? !effort && '选了模型时，由 Harness 自己定。' : harness && !levels.length && '先选定模型，才能选 Effort。')}
-      onChange={value => change(picks => ({ ...picks, effort: value || undefined }))} />
-    <Pick label="权限" value={access} options={accessOptions}
-      hint={[presets.find(preset => preset.id === access)?.description, ...refused.map(preset => `${preset.label}：${preset.reason}`)]
-        .filter(Boolean).map(line => <span key={line}>{line}</span>)}
-      onChange={value => change(picks => ({ ...picks, access: value || undefined }))} />
+      onChange={value => onChange(row => ({ ...row, effort: value || undefined }))} />
   </div>;
 }
 
-export function Pick({ label, value = '', options, hint, disabled, onChange }: {
-  label: string; value?: string; options: SettingsChoice[]; hint?: ReactNode; disabled?: boolean; onChange: (value: string) => Promise<void>;
+export function Setting({ title, children }: { title: string; children: ReactNode }) {
+  return <section aria-label={title}><h3>{title}</h3>{children}</section>;
+}
+
+export function Pick({ label, value = '', options, placeholder, hint, disabled, onChange }: {
+  label: string; value?: string; placeholder?: string; options: SettingsChoice[]; hint?: ReactNode; disabled?: boolean; onChange: (value: string) => Promise<void>;
 }) {
   return <Field label={label}>
-    <InlineSelect layout="bare" label={label} value={value} options={options} disabled={disabled} onChange={onChange} />
+    <InlineSelect layout="bare" label={label} value={value} options={options} placeholder={placeholder} disabled={disabled} onChange={onChange} />
     {hint && <small className="desktop-field-hint">{hint}</small>}
   </Field>;
 }

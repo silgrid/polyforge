@@ -3,6 +3,7 @@ import { expect, test } from '@playwright/test';
 import type { Page, Route } from '@playwright/test';
 import { parent, review, spawnWorld, tests } from './agent-spawn-fixture.ts';
 import { signIn } from './page-fixture.ts';
+import { factProblems } from './row-facts.ts';
 
 const rail = (page: Page) => page.getByRole('complementary', { name: '会话导航' });
 const row = (page: Page, name: string) => rail(page).getByRole('button', { name, exact: true });
@@ -41,10 +42,73 @@ test('started sessions are one line below the one that started them, and open to
   await expect(rail(page).getByRole('button', { name: /智能体的会话都在这里/ })).toContainText('0');
   await fold(page).click();
   await expect(items(page)).toHaveText(['修登录超时', '手机宽度跑测试', '看登录超时的改动', '价格表支持多币种']);
-  await expect(row(page, '看登录超时的改动 Pi').locator('.shell-session-meta')).toHaveText('代码审查 · Pi');
-  await expect(row(page, '手机宽度跑测试 Codex').locator('.shell-session-meta')).toHaveText('Codex');
+  await expect(row(page, '看登录超时的改动 Pi').locator('.shell-session-meta')).toHaveText(/^代码审查\d分钟前pi$/);
+  await expect(row(page, '手机宽度跑测试 Codex').locator('.shell-session-meta')).toHaveText(/^普通会话\d分钟前Codex$/);
   await fold(page).click();
   await expect(items(page)).toHaveText(['修登录超时', '价格表支持多币种']);
+});
+
+test('a started session shows its agent, the time and its Harness', async ({ page }) => {
+  test.setTimeout(90_000);
+  const minute = 60_000, long = '按来信审查合并请求的代审智能体', started = page.locator('.shell-started .shell-session-item');
+  const show = async (width: number, font: string, agent: string, group?: { id: string; name: string }) => {
+    const world = spawnWorld({ reviewing: true }), now = Date.now();
+    const [from, reviewing, testing] = world.sessions as (typeof world.sessions[number] & { agent?: object; pinnedAt?: number; harness: string })[];
+    Object.assign(from!, { agent: group });
+    Object.assign(reviewing!, { agent: { id: 'review', name: agent }, pinnedAt: 1 });
+    testing!.harness = 'claude';
+    Object.assign(world.lastMessageAt, { [review]: now - 13 * minute, [tests]: now - 58 * minute });
+    expect((await page.request.post('/__fixture/reset', { data: { ...world, clientState: { leftSidebarWidth: width, uiFontSizeStandard: font } } })).ok()).toBe(true);
+    await signIn(page);
+    if (group) await rail(page).getByRole('button', { name: /智能体的会话都在这里/ }).click();
+    await fold(page).click();
+    await expect(started).toHaveCount(2);
+  };
+  for (const font of ['13', '18']) for (const width of [176, 224, 340]) for (const name of ['代码审查', long]) {
+    await show(width, font, name);
+    const at = `${width} wide, font ${font}, ${name}`, ends = name === long ? /^按来信/ : /^$/;
+    await expect(started.first().locator('.session-facts')).toHaveText(new RegExp(`^${name}13分钟前pi$`));
+    await expect(started.last().locator('.session-facts')).toHaveText('普通会话58分钟前Claude Code');
+    expect(await factProblems(started, ends), at).toEqual([]);
+    for (const one of await started.all()) {
+      const { height } = (await one.boundingBox())!;
+      await one.hover();
+      expect(await factProblems(started, ends), `${at}, pointed at`).toEqual([]);
+      expect((await one.boundingBox())!.height, `${at}, pointed at`).toBe(height);
+    }
+    await page.mouse.move(700, 400);
+  }
+  await expect(row(page, '看登录超时的改动 Pi')).toHaveAccessibleDescription(`智能体 ${long} · 13分钟前 · 2 条消息 · pi · 运行中 · 已固定`);
+  await expect(row(page, '手机宽度跑测试 Claude Code')).toHaveAccessibleDescription('普通会话 · 58分钟前 · 1 条消息 · Claude Code · 运行中');
+
+  await show(224, '13', '代码审查', { id: 'docs', name: '写文档' });
+  await expect(rail(page).getByRole('region', { name: '智能体', exact: true })).toHaveCount(0);
+  await expect(started.locator('.session-facts')).toHaveText(['代码审查13分钟前pi', '普通会话58分钟前Claude Code']);
+  expect(await factProblems(started, /^$/)).toEqual([]);
+
+  await show(224, '18', '代码审查');
+  await row(page, '修登录超时 Claude Code').click();
+  await button(page).click();
+  const listed = page.locator('.session-running-started');
+  for (const width of [1280, 700]) {
+    await page.setViewportSize({ width, height: 860 });
+    await expect(listed).toHaveCount(2);
+    await expect(work(page).getByRole('button', { name: '停止「手机宽度跑测试」' })).toBeInViewport({ ratio: 1 });
+    expect(await factProblems(listed, /^$/), `the list at ${width}`).toEqual([]);
+    for (const title of await listed.locator('.session-running-name').all()) {
+      expect(await title.evaluate(element => element.scrollWidth - element.clientWidth)).toBe(0);
+    }
+  }
+});
+
+test('the time of a started session goes on by itself', async ({ page }) => {
+  await page.clock.install();
+  await open(page);
+  await fold(page).click();
+  const time = row(page, '手机宽度跑测试 Codex').locator('time');
+  await expect(time).toHaveText('1分钟前');
+  await page.clock.runFor(3 * 60_000);
+  await expect(time).toHaveText('4分钟前');
 });
 
 test('an open started session keeps its line and its workspace unfolded, over a reload too', async ({ page }) => {
@@ -110,7 +174,7 @@ test('what still works is in 后台 N, with the session\'s own tasks, and leads 
   await expect(button(page)).toHaveText('后台 3');
   await expect(button(page)).toHaveAccessibleName('后台：3 个子 Agent、任务或派出的会话在运行');
   await button(page).click();
-  await expect(work(page).getByRole('listitem')).toHaveText([/^手机宽度跑测试Codex在跑停止$/, /npm test/, /看时间/]);
+  await expect(work(page).getByRole('listitem')).toHaveText([/^手机宽度跑测试在跑普通会话\d分钟前Codex停止$/, /npm test/, /看时间/]);
   await work(page).getByRole('button', { name: /^手机宽度跑测试/ }).click();
   await expect(from(page)).toHaveText('由「修登录超时」派出，做完把结论交回去回到那个会话');
   expect((await from(page).boundingBox())!.height).toBeLessThanOrEqual(44);
@@ -128,7 +192,7 @@ test('one that waits for an answer is said before one that runs, is stopped from
   await expect(button(page)).toHaveText('后台 2 · 1 个待确认');
   await expect(button(page)).toHaveAccessibleName('后台：2 个子 Agent、任务或派出的会话在运行，1 个待确认');
   await button(page).click();
-  await expect(work(page).getByRole('listitem')).toHaveText(['看登录超时的改动代码审查 · Pi在跑停止', '手机宽度跑测试Codex待确认停止']);
+  await expect(work(page).getByRole('listitem')).toHaveText([/^看登录超时的改动在跑代码审查\d分钟前Pi停止$/, /^手机宽度跑测试待确认普通会话\d分钟前Codex停止$/]);
   await expect(work(page).locator('[data-activity="awaiting"]')).toHaveCount(1);
   await work(page).getByRole('button', { name: '停止「看登录超时的改动」' }).click();
   await expect(button(page)).toHaveText('后台 1 · 1 个待确认');
@@ -150,7 +214,7 @@ test('one that has only background work left still runs, with nothing to stop, a
   await expect(button(page)).toHaveCount(0);
   await background(page, tests, { taskId: 'job', kind: 'bash', label: 'npm test' });
   await button(page).click();
-  await expect(work(page).getByRole('listitem')).toHaveText(['手机宽度跑测试Codex在跑']);
+  await expect(work(page).getByRole('listitem')).toHaveText([/^手机宽度跑测试在跑普通会话\d分钟前Codex$/]);
   await expect(fold(page)).toHaveText('派出 2 个 · 1 个在跑');
   await page.keyboard.press('Escape');
   await menu(page, '修登录超时', '归档');
