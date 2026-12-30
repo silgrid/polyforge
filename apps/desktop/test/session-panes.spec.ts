@@ -90,8 +90,8 @@ test('1440×980 split geometry, pane selection and tab ownership survive merge',
   await expect.poll(() => viewport.evaluate(node => node.scrollLeft)).toBeGreaterThan(0);
 
   // Selecting the sliver of the left pane must not move its button before pointerup.
-  await left.getByRole('button', { name: '总结', exact: true }).click();
-  await expect(left.getByRole('button', { name: '收起总结', exact: true })).toBeVisible();
+  await left.getByRole('button', { name: '反馈', exact: true }).click();
+  await expect(left.getByRole('button', { name: '反馈', exact: true })).toHaveAttribute('aria-expanded', 'true');
   await expect(selected(page)).toHaveAttribute('data-session', 'seed-pi');
   await expect.poll(() => viewport.evaluate(node => node.scrollLeft)).toBeGreaterThan(0);
 
@@ -234,7 +234,7 @@ test('distinct panes stream simultaneously while focusing and splitting retain l
   await expect(right.locator('[data-streaming]')).toBeVisible();
   await expect(left.locator('[data-streaming]')).toBeVisible();
   await message(right).fill('等待发出的右侧草稿');
-  await left.getByRole('button', { name: '总结', exact: true }).focus();
+  await left.getByRole('button', { name: '反馈', exact: true }).focus();
   await expect(selected(page)).toHaveAttribute('data-session', 'seed-pi');
   await expect(message(right)).toHaveValue('等待发出的右侧草稿');
   for (const id of ['seed-pi', 'seed-claude']) {
