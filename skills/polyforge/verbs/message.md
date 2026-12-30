@@ -5,7 +5,8 @@ agents. Inside a session you are an agent: you never speak in a chat (`--convers
 refused, 「聊天由人发」), and `--to <user>` is a letter that waits until that person picks a
 session to answer it from. To find another agent, `pf agent list`; to write to it, `pf msg send`.
 Keep a letter, and a chat reply you draft, short: the conclusion in one sentence, then the
-points as a list, the details as a link or a number. Both show as Markdown.
+points as a list, the details as a link or a number. Both show as Markdown. `--text @file`
+sends what is in the file; words that begin with `@` go into a file too.
 
 `pf agent` and an agent's own mailbox (`send` to an agent, `reply`, `status`, `done`,
 `draft`, `inbox --agent`) are the local station's, and need no AIHub for agents of this
@@ -45,15 +46,15 @@ pf agent templates
 pf agent self
 pf agent list [--wi …] [--project …] [--workspace …] [--cell …] [--role …] [--name …] [--all]
 pf agent show (--to … | --member … [--wi …] [--project …] [--workspace …])
-pf msg send (--to <address> | --member <name> [--wi <id>] [--project <name>] [--workspace <path>]) --text <text> [--about-wi <wi>]
+pf msg send (--to <address> | --member <name> [--wi <id>] [--project <name>] [--workspace <path>]) --text <text|@file> [--about-wi <wi>]
 pf msg send --to owner --title <question> [--option <label>]... [--about-wi <wi>] [--project <name>]
-pf msg reply <id> --text <text> | pf msg status <id>
+pf msg reply <id> --text <text|@file> | pf msg status <id>
 pf msg done <id> [--undo]
 pf msg inbox --agent [--since <id>] [--unread]
 pf msg inbox [--since <id>] [--unread] [--project <name>]   # one line per letter; --json: the letters in full
 pf msg ack --id <id> [--reply <text>] [--project <name>]
-pf msg draft <draft id> --text <text>
-pf msg send (--to <user> | --conversation <id>) --text <text> [--about-wi <wi>] [--reply-to <msg>]
+pf msg draft <draft id> --text <text|@file>
+pf msg send (--to <user> | --conversation <id>) --text <text|@file> [--about-wi <wi>] [--reply-to <msg>]
 pf msg list [--conversation <id>] [--after <seq>] [--before <seq>] [--limit N]
 pf msg members <conversation>
 pf msg group create --name <name> --member <user> [--member <user> ...]
@@ -195,8 +196,9 @@ for (`verbs/task.md`), not for a session that is already open (`pf msg send`).
   is a new task.
 - To call it off, `pf agent stop <address|name>`: it ends the turn that runs and its background
   work and prints the last words written; no letter comes for that task. Only a session this one
-  started can be stopped. It stays: a new letter starts it again, and one that was still waiting
-  is delivered then.
+  started can be stopped. It stays: a new letter starts it again, and so do words of the user in
+  it. Letters that were still waiting are kept until then, and the command says how many
+  (「还有 2 封信没送，…」); a stop on its page keeps them too.
 - When it starts it may do no more than this session may; a later change of either permission
   does not reach the other. It cannot start others. When it needs the user's confirmation the
   user sees it in the list and answers there. One that waits for that during a host update does
@@ -261,7 +263,7 @@ members only, an admin who is not one included.
   human user id, or `--conversation` the id of a conversation you are a member of. `--text` is
   the body (at most 16 KB); `--about-wi` anchors it to a work item (below) and `--reply-to`
   quotes a message of the same conversation.
-- `draft <draft id> --text <text>`: hands in the chat reply the owner asked this
+- `draft <draft id> --text <text|@file>`: hands in the chat reply the owner asked this
   session for; the request names the draft id. It only fills the owner's
   composer — never send that reply yourself with `pf msg send`. Run it again to
   replace the text. Only the chosen session may (`AUTH-403`); once the owner sent

@@ -25,12 +25,12 @@ const msgVerb: Verb = {
   usage: 'pf msg send --to <address> --title <text> [--option <label>]... [--about-wi <wi>] [--project NAME]\n' +
     '       pf msg inbox [--since <id>] [--unread] [--project NAME] | pf msg ack --id <id> [--reply <text>] [--project NAME]\n' +
     '       pf msg send [--to <agent address> | --member <name> [--wi <id>] [--project <name>] [--workspace <path>]]\n' +
-    '                   --text <text> [--about-wi <wi>]\n' +
-    '       pf msg reply <id> --text <text> | pf msg status <id>\n' +
+    '                   --text <text|@file> [--about-wi <wi>]\n' +
+    '       pf msg reply <id> --text <text|@file> | pf msg status <id>\n' +
     '       pf msg done <id> [--undo]\n' +
     '       pf msg inbox --agent [--since <id>] [--unread]\n' +
-    '       pf msg draft <draft id> --text <text>\n' +
-    '       pf msg send (--to <user> | --conversation <id>) --text <text> [--about-wi <wi>] [--reply-to <msg>]\n' +
+    '       pf msg draft <draft id> --text <text|@file>\n' +
+    '       pf msg send (--to <user> | --conversation <id>) --text <text|@file> [--about-wi <wi>] [--reply-to <msg>]\n' +
     '       pf msg list [--conversation <id>] [--after <seq>] [--before <seq>] [--limit N]\n' +
     '       pf msg members <conversation>\n' +
     '       pf msg group create --name <name> --member <user> [--member <user> ...]\n' +
@@ -52,7 +52,7 @@ const msgVerb: Verb = {
         const wi = f.string('wi', '', 'with --member: only members of this work item');
         const workspace = f.string('workspace', '', 'with --member: only members in this workspace');
         const conv = f.string('conversation', '', 'conversation id you are a member of (a group\'s address)');
-        const text = f.string('text', '', 'message text (at most 16 KB)');
+        const given = f.string('text', '', 'message text, or @file (at most 16 KB)');
         const about = f.string('about-wi', '', 'work item the message is about; with --to butler, the running ticket whose butler gets it (a step\'s letter always goes to its own ticket\'s butler)');
         const replyTo = f.string('reply-to', '', 'optional message id in the same conversation');
         const title = f.string('title', '', 'question for the owner');
@@ -67,6 +67,7 @@ const msgVerb: Verb = {
         if (parsedTarget && !parsedTarget.ok) throw new Error(`msg send: ${parsedTarget.message}`);
         if (member.value !== '' && conv.value !== '') throw new Error('msg send: --member and --conversation are exclusive');
         const inSession = (cli.env.PF_STATION_SESSION ?? '').trim() !== '' || isButler(cli.env);
+        const text = textOf(given.value);
         const route = sendRoute({ to: to.value, member: member.value, conversation: conv.value, inStep: Boolean(cli.step), inSession });
         if (route.via === 'refused' && route.why === 'step') throw stepAccessRefusal('msg', cli.env);
         if (to.value !== '' && conv.value !== '') throw new Error('msg send: --to and --conversation are exclusive');
@@ -74,12 +75,12 @@ const msgVerb: Verb = {
           throw new PfError('AUTH-403', '聊天由人发，会话里不能在单聊和群里说话。写给某个人的 AI 用 --to <用户>，等他选一个会话来回。');
         }
         if (route.via === 'person') {
-          if (left.length !== 0 || replyTo.value || title.value || options.items.length || text.value === '') {
+          if (left.length !== 0 || replyTo.value || title.value || options.items.length || text === '') {
             throw new Error('msg send: team send expects --text and one user target');
           }
           if (project.value !== '') cli.bindProject(project.value);
           const raw = await stationClient(withStationSession(await cli.engine(), cli.env))(socket.msgSend, { body: {
-            to: `user:${route.user}@aihub`, text: text.value, ...(project.value !== '' && { project: project.value }),
+            to: `user:${route.user}@aihub`, text, ...(project.value !== '' && { project: project.value }),
             ...(about.value !== '' && { ref: { wi: about.value } }),
           } });
           finishRead(cli, raw, JSON.parse, (m: { id: string; state: string }) =>
@@ -90,32 +91,32 @@ const msgVerb: Verb = {
           throw new Error('msg send: user:<uid>@aihub is only available to an active interactive session');
         }
         if (route.via === 'local') {
-          if (left.length !== 0 || replyTo.value || title.value || options.items.length || text.value === '') {
+          if (left.length !== 0 || replyTo.value || title.value || options.items.length || text === '') {
             throw new Error('msg send: local send expects --text and one local target');
           }
           const raw = await (await localClient(cli))(socket.msgLocalSend, { body: {
             ...(to.value !== '' && { to: to.value }), ...(member.value !== '' && { member: member.value }),
             ...(wi.value !== '' && { wi: wi.value }), ...(project.value !== '' && { project: project.value }),
-            ...(workspace.value !== '' && { workspace: workspace.value }), text: text.value,
+            ...(workspace.value !== '' && { workspace: workspace.value }), text,
             ...(about.value !== '' && { aboutWi: about.value }),
           } });
           return finishRead(cli, raw, JSON.parse, (r: { id: string; to: string; state: string }) =>
             cli.stdout.write(`sent ${r.id} to ${r.to} (${r.state})\n`));
         }
         if (route.via === 'mailbox') {
-          if (left.length || replyTo.value || !(text.value || title.value)) throw new Error('msg send: expected a message or question');
+          if (left.length || replyTo.value || !(text || title.value)) throw new Error('msg send: expected a message or question');
           cli.bindProject(project.value);
           cli.bindRef(about.value);
           const raw = await stationClient(withStationSession(await cli.engine(), cli.env))(socket.msgSend, { body: {
-            to: to.value, text: [title.value, text.value].filter(Boolean).join('\n'), project: project.value || undefined,
+            to: to.value, text: [title.value, text].filter(Boolean).join('\n'), project: project.value || undefined,
             ref: about.value ? { wi: about.value } : undefined,
             options: options.items.length ? options.items.map((label, i) => ({ id: String(i + 1), label })) : undefined,
           } });
           return finishRead(cli, raw, JSON.parse, m => cli.stdout.write(`sent ${m.id} to ${m.to ?? to.value}\n`));
         }
         if (title.value || project.value || options.items.length) throw new Error('msg send: mailbox options need an address');
-        if (left.length !== 0 || (to.value === '' && conv.value === '') || text.value === '') throw new Error('msg send: --to (or --conversation) and --text are required');
-        const raw = await msgSend(await cli.opContext(), { to: to.value, conversation_id: conv.value, text: text.value, about_wi: about.value, reply_to: replyTo.value });
+        if (left.length !== 0 || (to.value === '' && conv.value === '') || text === '') throw new Error('msg send: --to (or --conversation) and --text are required');
+        const raw = await msgSend(await cli.opContext(), { to: to.value, conversation_id: conv.value, text, about_wi: about.value, reply_to: replyTo.value });
         finishRead(cli, raw, source => decode(api.Message, source), (m) => {
           if (conv.value !== '') cli.stdout.write(`sent ${m.id ?? ''} to conversation ${m.conversation_id ?? ''}\n`);
           else cli.stdout.write(`sent ${m.id ?? ''} to ${to.value} (conversation ${m.conversation_id ?? ''})\n`);
@@ -168,20 +169,20 @@ const msgVerb: Verb = {
       }
       case 'reply': {
         const f = subFlags(cli, 'msg reply');
-        const text = f.string('text', '', 'reply text');
+        const text = f.string('text', '', 'reply text, or @file');
         const left = parseCommandArgs(f, rest);
         if (left.length !== 1 || text.value === '') throw new Error('msg reply: expected <id> and --text');
-        const raw = await (await localClient(cli))(socket.msgLocalReply, { body: { id: left[0]!, text: text.value } });
+        const raw = await (await localClient(cli))(socket.msgLocalReply, { body: { id: left[0]!, text: textOf(text.value) } });
         finishRead(cli, raw, JSON.parse, (r: { id: string; to: string; state: string }) =>
           cli.stdout.write(`sent ${r.id} to ${r.to} (${r.state})\n`));
         return;
       }
       case 'draft': {
         const f = subFlags(cli, 'msg draft');
-        const text = f.string('text', '', 'the reply, as the owner may send it');
+        const text = f.string('text', '', 'the reply, as the owner may send it, or @file');
         const left = parseCommandArgs(f, rest);
         if (left.length !== 1 || text.value === '') throw new Error('msg draft: expected <draft id> and --text');
-        const raw = await (await localClient(cli))(socket.msgLocalDraft, { body: { id: left[0]!, text: text.value } });
+        const raw = await (await localClient(cli))(socket.msgLocalDraft, { body: { id: left[0]!, text: textOf(text.value) } });
         return finishLine(cli, raw, `drafted ${left[0]!}; the owner sends it\n`);
       }
       case 'status': {
@@ -338,8 +339,9 @@ async function stopAgent(cli: CliContext, args: readonly string[]): Promise<void
   const [session, ...more] = parseCommandArgs(subFlags(cli, 'agent stop'), args);
   if (!session || more.length) throw new Error('agent stop: expected one address or name');
   const raw = await (await localClient(cli))(socket.agentStop, { body: { session } });
-  finishRead(cli, raw, JSON.parse, (r: { address: string; name: string; stopped: boolean; text: string }) =>
+  finishRead(cli, raw, JSON.parse, (r: { address: string; name: string; stopped: boolean; text: string; waiting?: number }) =>
     cli.stdout.write(`${r.stopped ? '停下了' : '本来就没在跑'}：${r.name} ${r.address}。会话还在，写信就接着用。\n${
+      r.waiting ? `还有 ${r.waiting} 封信没送，等下次接着做时一起送。\n` : ''}${
       r.text && `${r.stopped ? '停下前' : '最后'}写到：\n\n${r.text}\n`}`));
 }
 

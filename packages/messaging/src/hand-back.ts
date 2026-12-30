@@ -49,7 +49,7 @@ const report = (words: string, why?: string) => why ? `${why}${words && `\n\n停
 /** Sees when a session stopped, and replies to the tasks of those other sessions started. The reply is keyed by the last letter it answers, so a
  *  letter is answered once. */
 export function createHandBack({ mailbox, session, letters, log }: {
-  mailbox(): Pick<ReturnType<typeof createMailbox>, 'local' | 'lettersIn' | 'repliedBy'>; session(id: string): SessionNow | undefined;
+  mailbox(): Pick<ReturnType<typeof createMailbox>, 'local' | 'lettersIn' | 'repliedBy' | 'halt'>; session(id: string): SessionNow | undefined;
   letters(): Pick<Progress, 'failed' | 'over'>; log(line: string): void;
 }) {
   const states = new Map<string, State>();
@@ -138,20 +138,20 @@ export function createHandBack({ mailbox, session, letters, log }: {
       } else later(id);
     },
     /** Its starter stops it: the answer to that is the result, and stands in the letters as one already read. */
-    async stop(id: string, halt: () => Promise<unknown>): Promise<{ stopped: boolean; text: string }> {
+    async stop(id: string, halt: () => Promise<unknown>): Promise<{ stopped: boolean; text: string; waiting?: number }> {
       const child = session(id)!, state = stateOf(id), stopped = child.running || child.background.length > 0 || state.timer !== undefined;
       const tasks = unanswered(id), asked = tasks.at(-1);
       state.halting = true;
       try {
+        const waiting = await mailbox().halt(id, async () => { if (stopped) await halt(); });
         if (stopped) {
-          await halt();
           letters().failed(id, stoppedWords);
           if (asked) state.why.set(asked.id, stoppedWords);
         }
         clearTimeout(state.timer);
         state.timer = undefined;
         if (asked) await reply(id, asked, result(tasks, child, state.why), true);
-        return { stopped, text: said(asked ? tasks : tasksOf(id).slice(-1), child).filter(Boolean).join('\n\n') };
+        return { stopped, text: said(asked ? tasks : tasksOf(id).slice(-1), child).filter(Boolean).join('\n\n'), ...(waiting && { waiting }) };
       } finally {
         state.halting = false;
         attempt(id);

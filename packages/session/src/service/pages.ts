@@ -466,6 +466,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
           if (result.outcome === 'deferred') throw admissionDeferredFailure(result);
           if (result.outcome === 'refused') throw admissionFailure(result);
         } else throw refused(400, 'Invalid prompt delivery mode.', { accepted: false });
+        options.onPrompt?.(session.id);
         return { success: true };
       }
       case 'resume': await host.resume(); return { success: true };
@@ -473,7 +474,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
         if (session.kind || !reloadable(session.harness)) throw refused(400, '此会话不能重新加载插件和 MCP。', { accepted: false });
         await host.reload(verify);
         return { success: true };
-      case 'abort': await host.abort(); return { success: true };
+      case 'abort': await (options.onAbort?.(session, () => host.abort()) ?? host.abort()); return { success: true };
       case 'extension_ui_response':
         if (!validId(input.id)) throw refused(400, 'Invalid input request ID.');
         await host.answer(input.id as string, input);

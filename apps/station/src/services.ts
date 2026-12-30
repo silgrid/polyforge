@@ -54,6 +54,8 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     hubs, cellFor, service: () => service, mailbox: () => mailbox, workspaceState, protocolOf, log });
   const service: Sessions = sessions({ ...options, limits: sessionLimits,
     onChange() { options.onChange?.(); office.sessionsChanged(); },
+    onAbort: ({ id, startedBy }, abort) => startedBy ? mailbox.halt(id, abort) : abort(),
+    onPrompt(id) { void mailbox.goOn(id).catch(error => log(errorText(error))); },
     onHandover(from) { void mailbox.flush(`session:${from}`).catch(error => log(errorText(error))); },
     onBackground(session, task) {
       options.onBackground?.(session, task);

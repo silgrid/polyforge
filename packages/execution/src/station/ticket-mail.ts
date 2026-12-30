@@ -264,7 +264,7 @@ export function ticketMail({ hubs, cellFor, service, mailbox, workspaceState, pr
       if (!scope) throw new PfError('CORE-500', 'Cannot persist the owner answer without its project.');
       return persistFormal({ scope, message, reason });
     },
-    async admitMail({ address, message, onBoundary }) {
+    async admitMail({ address, message, stopped, onBoundary }) {
       const formal = formalOwner(message);
       const failed = (reason: string) => ({ outcome: 'failed' as const, reason });
       const later = (reason: string) => ({ outcome: 'deferred' as const, reason, wait: false });
@@ -366,6 +366,7 @@ export function ticketMail({ hubs, cellFor, service, mailbox, workspaceState, pr
         try { await service().resume(owner, { id }); }
         catch (error) { return { outcome: 'failed', reason: errorText(error) }; }
       }
+      if (stopped()) return later('session-stopped');
       try {
         const source = message.source === 'user' ? 'user' : 'agent';
         const result = await service().admit({ id, text: deliveryText(message), sendId: message.id, source });

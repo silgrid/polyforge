@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { presets } from '@polyforge/session/host';
 import { owner } from '../../src/services.ts';
@@ -213,6 +213,121 @@ test('a session stops what it started: by address or name, only its own, and the
   assert.equal(hosts.get(twin)!.status().running && hosts.get(elsewhere)!.status().running, true);
   await ask(parent, id, '接着看');
   await eventually(() => assert.match(latest(id).prompts.at(-1)!, /接着看/));
+});
+
+async function stopWorld(t: TestContext) {
+  const w = await agentWorld(t), parent = await w.session(), at = new Date().toISOString();
+  const turns = (id: string) => w.live.filter(row => row.id === id).flatMap(({ prompts }) => prompts).map(text => /第.封|自己说|开始/.exec(text)![0]);
+  async function quiet(id: string, ...after: string[]) {
+    await w.services.reconcile();
+    await delay(100);
+    assert.deepEqual(turns(id), ['开始', ...after]);
+  }
+  return { ...w, parent, turns, quiet,
+    child: () => w.start(parent, '--harness', 'codex', '--text', '开始'),
+    send: (id: string, text: string) => w.services.mailbox.local({ kind: 'agent', address: `session:${parent}` }).send({ to: `session:${id}`, text, at }),
+    command: (id: string, input: { type: string; message?: string }) => w.services.sessions.command(owner,
+      { session: w.services.sessions.store.sessions.get(id)!, input, images: [], verify() {}, admitWrite() {} }),
+    stop: async (id: string) => JSON.parse((await w.pf(parent, ['agent', 'stop', id, '--json'])).stdout) as { stopped: boolean; waiting?: number },
+    /** Its harness starts once the answer is called. */
+    startsLate() {
+      const { promise, resolve } = Promise.withResolvers<void>();
+      w.slow.set('codex', promise);
+      return resolve;
+    },
+    async go(id: string, ...next: string[]) {
+      for (const at of next.keys()) {
+        await w.eventually(() => assert.deepEqual(turns(id), ['开始', ...next.slice(0, at + 1)]));
+        await delay(50);
+        w.latest(id).settle();
+      }
+      await quiet(id, ...next);
+    } };
+}
+
+test('a stop keeps what still waits until the session goes on', { timeout: 60_000 }, async t => {
+  const { session, pf, latest, parent, child, send, command, stop, quiet, go } = await stopWorld(t);
+  const stopped = await child();
+  for (const text of ['第一封', '第二封']) await send(stopped, text);
+  assert.match((await pf(parent, ['agent', 'stop', stopped])).stdout, /会话还在，写信就接着用。\n还有 2 封信没送，等下次接着做时一起送。\n/);
+  await quiet(stopped);
+  assert.equal((await stop(stopped)).waiting, 2);
+  await send(stopped, '第三封');
+  await go(stopped, '第一封', '第二封', '第三封');
+  assert.ok(!('waiting' in await stop(stopped)));
+
+  const byHand = await child();
+  latest(byHand).background('running');
+  for (const text of ['第一封', '第二封']) await send(byHand, text);
+  await command(byHand, { type: 'abort' });
+  await quiet(byHand);
+  latest(byHand).background('completed');
+  latest(byHand).turn();
+  latest(byHand).settle();
+  await quiet(byHand);
+  await command(byHand, { type: 'prompt', message: '自己说' });
+  await go(byHand, '自己说', '第一封', '第二封');
+
+  const plain = await session('codex');
+  await command(plain, { type: 'prompt', message: '开始' });
+  for (const text of ['第一封', '第二封']) await send(plain, text);
+  await command(plain, { type: 'abort' });
+  await go(plain, '第一封', '第二封');
+});
+
+test('a stop while the session comes up again keeps the letter that woke it', { timeout: 30_000 }, async t => {
+  const { restart, latest, child, send, stop, startsLate, quiet, go, eventually, live } = await stopWorld(t), id = await child();
+  latest(id).settle();
+  await restart();
+  const open = startsLate(), started = live.length, first = send(id, '第一封');
+  await eventually(() => assert.equal(live.length, started + 1));
+  assert.equal((await stop(id)).waiting, 1);
+  open();
+  await first;
+  await quiet(id);
+  await send(id, '第二封');
+  await go(id, '第一封', '第二封');
+});
+
+test('a letter stopped before its turn was written is kept, not failed', { timeout: 30_000 }, async t => {
+  const { live, child, send, command, stop, startsLate, quiet, go, eventually } = await stopWorld(t);
+  for (const halt of [(id: string) => command(id, { type: 'abort' }), stop]) {
+    const id = await child();
+    await stop(id);
+    const open = startsLate(), started = live.length, first = send(id, '第一封');
+    await eventually(() => assert.equal(live.length, started + 1));
+    const halted = halt(id);
+    await delay(100);
+    open();
+    await halted;
+    assert.equal((await first).state, 'pending');
+    await quiet(id);
+    await send(id, '第二封');
+    await go(id, '第一封', '第二封');
+  }
+});
+
+test('a stop that fails keeps what waits all the same', { timeout: 30_000 }, async t => {
+  const { services, latest, child, send, quiet, go } = await stopWorld(t), id = await child();
+  await send(id, '第一封');
+  await assert.rejects(services.mailbox.halt(id, async () => { throw new Error('busy'); }), /busy/);
+  latest(id).settle();
+  await quiet(id);
+  await send(id, '第二封');
+  await go(id, '第一封', '第二封');
+});
+
+test('what a stop kept goes to the owner once the session is archived or deleted', { timeout: 30_000 }, async t => {
+  const { services, child, send, stop, eventually } = await stopWorld(t), { sessions, mailbox } = services;
+  const texts = ['第一封', '第二封'], ends = [(id: string) => sessions.patch(owner, { id, archived: true }), (id: string) => sessions.erase(owner, { id, removeWorktrees: false })];
+  for (const [at, end] of ends.entries()) {
+    const id = await child();
+    await send(id, texts[at]!);
+    assert.equal((await stop(id)).waiting, 1);
+    await end(id);
+    await services.reconcile();
+    await eventually(() => assert.deepEqual(mailbox.lettersIn('user:owner@localhost').map(({ text }) => text), texts.slice(0, at + 1)));
+  }
 });
 
 test('archiving a session archives the ones it started and stops them, and bringing it back brings back only it', { timeout: 30_000 }, async t => {
