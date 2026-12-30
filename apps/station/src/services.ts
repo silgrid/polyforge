@@ -127,7 +127,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     return (options.stepAdapters?.[session.harness] ?? options.adapters[session.harness])?.protocol ?? session.harness;
   }
   function waitsFor(id: string): string[] { return service.waited(id, handBack.open); }
-  const stopStarted = (id: string, whenItCan?: true) => service.stopStarted(id, stopAgent, whenItCan);
+  const stopStarted = (id: string, whenItCan?: true) => service.stopStarted(id, stopAgent, whenItCan && handBack.open);
   const mailbox: ReturnType<typeof createMailbox> = createMailbox({ ...rules,
     taskFailed: ({ address, message, reason }) => handBack.undelivered(address.slice('session:'.length), message, reason), state: options.state, bus, projectOf,
     inProject: (id, { hub, project }) => projectsOf(id).some(own => own.hub === hub && own.project === project),

@@ -350,18 +350,19 @@ export function createPages(options: SessionOptions, store: SessionStore,
     if (store.sessions.get(id)!.startedBy) throw refused(403, '你是别的会话派出来的，不能再开工作流。自己做，或者在回答里写明要开什么。');
   }
 
-  const started = (id: string) => [...store.sessions.values()].filter(row => row.startedBy === id && !row.archived);
-  const archiving = new Set<string>();
-  const waited = (id: string, open: (id: string) => boolean) => [...store.sessions.values()]
-    .filter(row => row.startedBy === id && (!row.archived || archiving.has(row.id)) && open(row.id)).map(calledOf);
+  const archiving = new Map<string, Promise<unknown>>();
+  const started = (id: string) => [...store.sessions.values()].filter(row => row.startedBy === id && (!row.archived || archiving.has(row.id)));
+  type OpenTask = (id: string) => string | undefined;
+  const waited = (id: string, openTask: OpenTask) => started(id).filter(row => openTask(row.id)).map(calledOf);
 
-  async function stopStarted(id: string, stop: (id: string) => Promise<unknown>, whenItCan?: true): Promise<void> {
-    const again = (row: Session): Promise<unknown> => stop(row.id).catch(error => {
+  async function stopStarted(id: string, stopOne: (id: string) => Promise<unknown>, whenItCan?: OpenTask): Promise<void> {
+    const stop = ({ id }: Session) => archiving.get(id) ?? stopOne(id);
+    const again = (row: Session, task = whenItCan!(row.id)): Promise<unknown> => stop(row).catch(error => {
       process.stderr.write(`${row.id}: ${errorText(error)}\n`);
-      setTimeout(() => void (store.sessions.has(row.id) && again(row)), 1_000).unref();
+      setTimeout(() => void (task && whenItCan!(row.id) === task && again(row, task)), 1_000).unref();
     });
-    if (whenItCan) return void await Promise.all(started(id).map(again));
-    const left = await Promise.all(started(id).map(row => stop(row.id).then(() => [],
+    if (whenItCan) return void await Promise.all(started(id).map(row => again(row)));
+    const left = await Promise.all(started(id).map(row => stop(row).then(() => [],
       (error: unknown) => [`「${calledOf(row)}」没停下：${error instanceof PfError ? error.detail : errorText(error)}`])));
     if (left.flat().length) throw refused(409, left.flat().join('\n'));
   }
@@ -381,12 +382,13 @@ export function createPages(options: SessionOptions, store: SessionStore,
 
   async function archive(item: Session): Promise<void> {
     refuseChanging(item.id, '归档');
-    archiving.add(item.id);
     store.update(item, { archived: true });
-    await ending(item, () => stopFor(item.id, '归档').catch(error => {
+    const archived = archiving.get(item.id) ?? ending(item, () => stopFor(item.id, '归档').catch(error => {
       store.update(item, { archived: undefined });
       throw error;
     }), '会话已归档，没做完。').finally(() => archiving.delete(item.id));
+    archiving.set(item.id, archived);
+    await archived;
   }
 
   function removeUnused(_principal: Principal, { id }: Ref) {

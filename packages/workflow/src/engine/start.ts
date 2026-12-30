@@ -31,7 +31,7 @@ export function steps(options: RunOptions, parts: RunParts, cleanup: (session: s
     wi: string; step: string; dispatch: Issued; pending?: string; stopBrief?: () => void; brief?: { text: string; dispatch: string };
     notes: Set<string>;
   };
-  const issued = new Map<string, Entry>(), stopping = new Set<string>();
+  const issued = new Map<string, Entry>(), stopping = new Map<string, Promise<void>>();
   const stepTails = new Map<string, Promise<unknown>>();
   const stopEpoch = new Map<string, number>();
   const script = scripts(options, parts);
@@ -138,14 +138,15 @@ export function steps(options: RunOptions, parts: RunParts, cleanup: (session: s
     stopEpoch.set(wi, (stopEpoch.get(wi) ?? 0) + 1);
     look(wi);
     if (session) {
-      stopping.add(session);
-      try {
+      const stopped = stopping.get(session) ?? (async () => {
         await options.stopStarted?.(session);
         const held = guard.held(wi);
         await close(session, 'stopped', true);
         if (guard.get(wi).session === session) await guard.apply(wi, { kind: 'step.ended', session, cause: 'stopped', ...held })
           .catch(error => { if (guard.get(wi).session === session) throw error; });
-      } finally { stopping.delete(session); }
+      })().finally(() => stopping.delete(session));
+      stopping.set(session, stopped);
+      await stopped;
     } else {
       const last = guard.ledger(wi).findLast(({ change }) => change.kind === 'step.started' || (change.kind === 'step.ended' && change.cause === 'station_restart'))?.change;
       if (last?.kind === 'step.ended') await options.stopStarted?.(last.session);

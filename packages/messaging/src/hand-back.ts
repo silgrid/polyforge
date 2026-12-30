@@ -123,7 +123,7 @@ export function createHandBack({ mailbox, session, letters, log, takesOver }: {
   }
 
   return {
-    attempt, open: (id: string) => open(id).length > 0,
+    attempt, open: (id: string) => open(id)[0]?.id,
     undelivered: (id: string, message: Message, why: string) => reply(id, message, `任务没送进去：${why}`),
     passOn(id: string, to: string, more: string): void { for (const task of unanswered(id)) mailbox().passOn(task, boxOf(to), more); },
     /** No model is left: the tasks go back before the session takes another letter. */

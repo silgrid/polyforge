@@ -228,6 +228,50 @@ test('an agent too busy to stop when its step fails is stopped once it can be', 
   await eventually(() => assert.equal(w.latest(id)!.closed, true));
 });
 
+test('two stops at once are one: both fail, and the step may send out agents again', T, async t => {
+  const { w, wi, start, up } = await run(t), step = await w.step(wi, 'write'), id = await start(step);
+  await up(id, '看改动');
+  const { taken, free } = await interject(w, id), stop = () => w.pf(undefined, 'workflow', 'stop', wi), first = stop();
+  await new Promise(done => setTimeout(done, 3_000));
+  const second = stop();
+  assert.match((await first).stderr, /「看改动」没停下/);
+  const other = await start(step, '看测试');
+  free();
+  await taken;
+  assert.match((await second).stderr, /「看改动」没停下/);
+  assert.deepEqual([w.latest(other)!.closed, step.closed], [false, false]);
+});
+
+test('an agent that was too busy to stop keeps the task it gets once the first is answered', T, async t => {
+  const { w, wi, start, up, concludes, next, write } = await ticket(t), step = await w.step(wi, 'write'), id = await start(step), child = await up(id, '看改动');
+  const { taken, free } = await interject(w, id);
+  step.exit();
+  await eventually(() => next('write'));
+  free();
+  await taken;
+  child.say('没有问题。');
+  child.settle();
+  const again = await w.step(wi, 'write');
+  assert.equal((await write(again, id, '再看测试')).code, 0);
+  await up(id, '再看测试');
+  await new Promise(done => setTimeout(done, 1_500));
+  assert.equal(child.closed, false);
+  await concludes(id, '测试也没问题。', again);
+});
+
+test('a stop waits for an agent that is being archived, and fails when that does', T, async t => {
+  const { w, wi, start, up } = await run(t), step = await w.step(wi, 'write'), id = await start(step);
+  await up(id, '看改动');
+  const { promise, resolve } = Promise.withResolvers<void>();
+  w.held.closing = promise;
+  const archiving = assert.rejects(w.services.sessions.patch(owner, { id, archived: true }), /10 秒内停止/);
+  await eventually(() => assert.equal(w.latest(id)!.closed, true));
+  assert.match((await w.pf(undefined, 'workflow', 'stop', wi)).stderr, /「看改动」没停下：.*10 秒内停止/);
+  await archiving;
+  assert.deepEqual([step.closed, (await w.show(wi)).state], [false, 'running']);
+  resolve();
+});
+
 test('a step waits for an agent being archived until that has stopped and is answered for', T, async t => {
   const { w, wi, start, up, waits } = await run(t), step = await w.step(wi, 'write'), id = await start(step);
   await up(id, '看改动');
