@@ -47,9 +47,11 @@ const invalid = (message: string) => new PfError(ERROR_CODES.ErrDaemonBadInput, 
 export function checkHandoff({ status, body }: HandoffInput, fields: Record<string, unknown> = {}, metric?: LaneStep['metric']) {
   if (!['done', 'fail', 'ask'].includes(status) || typeof body !== 'string' || !body.trim()) throw invalid('Invalid status or empty handoff');
   const header: Record<string, string> = {};
+  if (!fields || typeof fields !== 'object' || Array.isArray(fields)) throw invalid('Invalid handoff header');
   for (const [name, value] of Object.entries(fields)) {
-    if (!/^[\w-]+$/.test(name) || !['string', 'number', 'boolean'].includes(typeof value) || !/^.*\S.*$/.test(String(value))) throw invalid('Invalid handoff header');
-    header[name] = String(value).trim();
+    const line = String(value).trim();
+    if (!/^[\w-]+$/.test(name) || !['string', 'number', 'boolean'].includes(typeof value) || !line || /[\r\n]/.test(line)) throw invalid('Invalid handoff header');
+    header[name] = line;
   }
   if (metric === 'review' && header.verdict && !(LANE_VERDICTS as readonly string[]).includes(header.verdict)) throw invalid('Invalid verdict');
   return header;

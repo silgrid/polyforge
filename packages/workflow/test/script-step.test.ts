@@ -88,6 +88,8 @@ for (const [name, body, status, reason, cause] of [
   ['returns an object as a field', "export default () => ({ status: 'done', text: 'x', fields: { count: {} } });", 'fail', /^返回的结果不能当交接/, undefined],
   ['returns a field of another name', "export default () => ({ status: 'done', text: 'x', fields: { 'count:unit': 3 } });", 'fail', /^返回的结果不能当交接/, undefined],
   ['returns an empty field', "export default () => ({ status: 'done', text: 'x', fields: { count: null } });", 'fail', /^返回的结果不能当交接/, undefined],
+  ['returns a list for its fields', "export default () => ({ status: 'done', text: 'x', fields: ['3'] });", 'fail', /^返回的结果不能当交接/, undefined],
+  ['returns a word for its fields', "export default () => ({ status: 'done', text: 'x', fields: 'count' });", 'fail', /^返回的结果不能当交接/, undefined],
   ['exits by itself', 'export default () => process.exit(4);', 'fail', /^没跑完：没交结果就退出了（退出码 4）/, 'no_result'],
   ['asks', "export default () => ({ status: 'ask', text: 'Which one?' });", 'ask', /^Which one\?$/, undefined],
 ] as const) {

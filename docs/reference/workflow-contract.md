@@ -104,7 +104,7 @@ files under `scripts/`, with the extension written out, and Node's own modules
 under their `node:` names; it calls anything else the project has installed with
 `run`. Node only removes the types: import a type with `import type`, and use no
 `enum`. Saving and `pf workflows validate` only look for the file that `run`
-names; a script that breaks these rules fails when its step runs.
+names; an import Node cannot load fails when its step runs.
 
 A script may be stopped halfway and run again, so write it to be repeatable. Do
 not call `pf` in it, not to file tickets, not to send letters: nothing stops
