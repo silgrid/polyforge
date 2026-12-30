@@ -3,7 +3,13 @@ import type { CSSProperties, KeyboardEvent, PointerEvent } from 'react';
 import { backgroundId } from '@polyforge/contract';
 import type { BackgroundTask, ToolArgs } from '@polyforge/contract';
 import { CommandOutcomeUnknown, errorText } from '@polyforge/contract';
-import type { BackgroundOutput, BackgroundTranscript, Transport } from '@polyforge/contract';
+import type { BackgroundOutput, Transport } from '@polyforge/contract';
+import { harnessLabel } from '@polyforge/contract';
+import { HarnessIcon } from './HarnessIcon.tsx';
+import { startedState } from './StartedSessions.tsx';
+import type { StartedWork } from './StartedSessions.tsx';
+import { readSession, tellSession } from './started-session.ts';
+import type { SessionTranscript } from './started-session.ts';
 import { SafeSessionMarkdown } from '../kit/SafeSessionMarkdown.tsx';
 import { SessionIcon } from '../kit/SessionIcon.tsx';
 import { agentLabel, ToolCard } from './SessionTools.tsx';
@@ -112,17 +118,19 @@ function TaskLog({ read, running }: { read: (before?: number) => Promise<Backgro
 
 const stepPage = 25;
 
-function AgentBody({ read, running, prompt, result, waiting, onProfile, onTranscript }: {
-  read: () => Promise<BackgroundTranscript>; running: boolean;
+function AgentBody({ read, running, live, prompt, result, waiting, onProfile, onTranscript }: {
+  read: () => Promise<SessionTranscript>; running: boolean;
+  /** Read on after it ended: it may be told more. */
+  live?: boolean;
   waiting?: BackgroundTask['waiting'];
   prompt?: string;
   result?: string;
   onProfile: (profile: string) => void;
-  onTranscript?: (transcript: BackgroundTranscript) => void;
+  onTranscript?: (transcript: SessionTranscript) => void;
 }) {
-  const [transcript, setTranscript] = useState<BackgroundTranscript>();
+  const [transcript, setTranscript] = useState<SessionTranscript>();
   const [all, setAll] = useState(false);
-  const error = useTaskRead(read, running, transcriptPollMs, (next: BackgroundTranscript) => {
+  const error = useTaskRead(read, running || Boolean(live), transcriptPollMs, (next: SessionTranscript) => {
     setTranscript(next);
     onTranscript?.(next);
     if (next.subagentType) onProfile(next.subagentType);
@@ -131,7 +139,7 @@ function AgentBody({ read, running, prompt, result, waiting, onProfile, onTransc
   const rows = transcript?.rows ?? [];
   const first = transcript && !transcript.hasMore ? rows.findIndex(row => row.kind === 'message' && row.message.role === 'user') : -1;
   const firstRow = rows[first];
-  const task = firstRow?.kind === 'message' ? firstRow.message.text : prompt;
+  const task = firstRow?.kind === 'message' ? firstRow.message.text : prompt ?? transcript?.prompt;
   const steps = rows.filter((_, index) => index !== first);
   const shown = all ? steps : steps.slice(0, stepPage);
   return <div className="session-running-detail-scroll" ref={view.box} onScroll={view.onScroll}>
@@ -155,7 +163,7 @@ function AgentBody({ read, running, prompt, result, waiting, onProfile, onTransc
             再显示 {steps.length - shown.length} 条</button>}
         </div> : <p className="session-running-detail-muted">{running ? '还没有过程。' : '没有记录的过程。'}</p>}
       </section>}
-    {!running && <section className="session-running-detail-part" aria-label="结果">
+    {!running && (!live || transcript) && <section className="session-running-detail-part" aria-label="结果">
       <h3>结果</h3>
       {result?.trim() ? <div className="session-running-detail-result"><SafeSessionMarkdown text={result} /></div>
         : <p className="session-running-detail-muted">没有结果</p>}
@@ -179,7 +187,7 @@ function WaitingTasks({ waiting }: { waiting: NonNullable<BackgroundTask['waitin
   </section>;
 }
 
-const promptsWith = (transcript: BackgroundTranscript | undefined, text: string) =>
+const promptsWith = (transcript: SessionTranscript | undefined, text: string) =>
   transcript?.rows.filter(row => row.kind === 'message' && row.message.role === 'user' && row.message.text.includes(text)).length ?? 0;
 
 type SentSteer = { id: number; text: string; state: 'sending' | 'queued' | 'delivered' | 'failed' | 'unknown'; seen: number; error?: string };
@@ -193,10 +201,11 @@ const steerStateLabel = { sending: '正在发送…', queued: '已排队', deliv
 const steerTone = { sending: undefined, queued: undefined, delivered: 'green', failed: 'red', unknown: 'red' } as const;
 const steerLimit = 8 * 1024;
 
-function SteerBox({ held: { draft, sent }, update, send, transcript, reason, hint = '当前这一步（含正在运行的命令）结束后送达，不会打断它' }: {
+function SteerBox({ held: { draft, sent }, update, send, transcript, reason, placeholder = '给子 Agent 补充说明…', hint = '当前这一步（含正在运行的命令）结束后送达，不会打断它' }: {
   held: Steering; update: UpdateSteering;
-  send: (message: string) => Promise<void>; transcript?: BackgroundTranscript;
+  send: (message: string) => Promise<void>; transcript?: SessionTranscript;
   reason?: string;
+  placeholder?: string;
   hint?: string;
 }) {
   const phone = usePhone();
@@ -249,7 +258,7 @@ function SteerBox({ held: { draft, sent }, update, send, transcript, reason, hin
     <div className="session-composer-box">
       <div className="session-input-row">
         <textarea ref={continueMarkdownLists} aria-label="插话内容" rows={1} value={draft} disabled={Boolean(reason)}
-          placeholder="给子 Agent 补充说明…" onChange={event => { const { value } = event.target; setDraft(() => value); }} onKeyDown={event => {
+          placeholder={placeholder} onChange={event => { const { value } = event.target; setDraft(() => value); }} onKeyDown={event => {
             if (phone || event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
             event.preventDefault();
             submit();
@@ -345,13 +354,15 @@ function placeDetail(box: HTMLElement, list?: Element | null) {
   clipToPanes(box);
 }
 
-export function SessionRunningDetail({ transport, connectionKey, sessionId, harness, readOnly, task, args, result, relay, steering = noSteering, onSteering, onClose, onOpenCard }: {
+export function SessionRunningDetail({ transport, connectionKey, sessionId, harness, readOnly, task, started, args, result, relay, steering = noSteering, onSteering, onClose, onOpenCard, onOpenSession, onActivity }: {
   transport: Transport;
   connectionKey: string;
   sessionId: string;
   harness: string;
   readOnly: boolean;
   task: BackgroundTask;
+  /** Not a task but a session this one started: `task` is made of it. */
+  started?: StartedWork;
   args?: ToolArgs;
   result?: string;
   relay?: { send: (message: string) => string | undefined; ready: () => string | undefined; foreground?: true };
@@ -359,6 +370,8 @@ export function SessionRunningDetail({ transport, connectionKey, sessionId, harn
   onSteering: UpdateSteering;
   onClose: () => void;
   onOpenCard?: (key: string) => void;
+  onOpenSession?: () => void;
+  onActivity?: () => void;
 }) {
   const running = task.status === 'running';
   const agent = task.kind === 'agent';
@@ -366,7 +379,7 @@ export function SessionRunningDetail({ transport, connectionKey, sessionId, harn
   const now = useNow(1_000, running);
   const [endedAt, setEndedAt] = useState<number>();
   const [profile, setProfile] = useState<string>();
-  const [transcript, setTranscript] = useState<BackgroundTranscript>();
+  const [transcript, setTranscript] = useState<SessionTranscript>();
   const [confirming, setConfirming] = useState(false);
   const [stop, setStop] = useState<'idle' | 'sending' | 'sent'>('idle');
   const [stopError, setStopError] = useState('');
@@ -449,16 +462,20 @@ export function SessionRunningDetail({ transport, connectionKey, sessionId, harn
     setConfirming(false);
   }
 
+  const own = { key: connectionKey, id: task.taskId };
+  const said = started ? transcript?.rows.flatMap(row => row.kind === 'message' ? [row.message] : []) ?? [] : [];
+  const from = task.startedAt ?? said.findLast(message => message.role === 'user' && message.timestamp)?.timestamp;
   const kindProfile = profile ?? (typeof args?.subagent_type === 'string' && args.subagent_type ? args.subagent_type : args ? 'general-purpose' : undefined);
   const prompt = typeof args?.prompt === 'string' ? args.prompt : undefined;
-  const relayed = harness === 'claude' && relay !== undefined;
-  const steerReason = relayed ? (backgroundId(task.taskId) ? undefined : '还没拿到这个子 Agent 的 id，暂不能转话。')
+  const relayed = !started && harness === 'claude' && relay !== undefined;
+  const steerReason = started ? started.activity === 'awaiting' ? '它在等你答复，答复后再发。' : undefined
+    : relayed ? (backgroundId(task.taskId) ? undefined : '还没拿到这个子 Agent 的 id，暂不能转话。')
     : !running ? '本次运行已结束，不能再发送消息。'
       : task.steerable ? undefined : harness === 'claude' ? '暂不能从这里给 Claude 的子 Agent 发消息。' : '主机不能给这个子 Agent 发消息。';
   const relayText = (message: string) =>
     `请用 SendMessage 把下面这段话原样转给 subagent ${task.taskId}（${task.label || task.taskId}），不要做别的：\n${message}`;
   const jump = task.toolKey && onOpenCard ? task.toolKey : undefined;
-  return <section ref={root} popover="manual" className="session-running-detail" role="dialog" aria-label={agent ? '子 Agent 详情' : '后台任务详情'}
+  return <section ref={root} popover="manual" className="session-running-detail" role="dialog" aria-label={started ? '派出的会话详情' : agent ? '子 Agent 详情' : '后台任务详情'}
     data-kind={task.kind} data-status={task.status} data-phone={phone || undefined} tabIndex={-1} style={panel.style} onBlur={event => {
       const next = event.relatedTarget;
       if (next instanceof Element && !event.currentTarget.contains(next) && !inList(next) && !confirming) dismiss();
@@ -472,18 +489,22 @@ export function SessionRunningDetail({ transport, connectionKey, sessionId, harn
     {!phone && <div className="session-running-detail-resize" role="separator" aria-orientation="horizontal" aria-label="调整详情高度"
       aria-valuemin={minHeight} {...panel.height === undefined ? {} : { 'aria-valuenow': panel.height }} tabIndex={0} {...panel.handle} />}
     <header className="session-running-detail-head">
-      {agent && kindProfile ? <code className="session-running-detail-kind" title="Profile">{kindProfile}</code>
+      {started ? <span className="session-running-detail-kind">{started.row.harness !== 'unknown' && <HarnessIcon harness={started.row.harness} />}
+        {started.row.agent?.name ?? harnessLabel(started.row.harness)}</span>
+        : agent && kindProfile ? <code className="session-running-detail-kind" title="Profile">{kindProfile}</code>
         : <span className="session-running-detail-kind"><SessionIcon name={agent ? 'spark' : 'terminal'} />{agent ? '子 Agent' : '任务'}</span>}
       <h2 className={agent ? undefined : 'session-running-detail-command'} title={task.label}>{task.label || task.taskId}</h2>
       <div className="session-running-detail-state">
-        <span className="session-running-detail-status" data-status={task.status}>{agentLabel[task.status]}</span>
-        <span className="session-running-detail-time">{elapsed(task.startedAt, endedAt ?? now)}</span>
-        {(jump || running && !agent && !readOnly) && <span className="session-running-detail-actions">
+        <span className="session-running-detail-status" data-status={started && !running ? undefined : task.status} data-activity={started?.activity}>
+          {started ? startedState(started.activity) : agentLabel[task.status]}</span>
+        <span className="session-running-detail-time">{elapsed(from, started && !running ? said.at(-1)?.timestamp ?? now : endedAt ?? now)}</span>
+        {(jump || onOpenSession || running && !agent && !readOnly) && <span className="session-running-detail-actions">
           {running && !agent && !readOnly && <button type="button" className="session-running-detail-action" title="停止任务"
             disabled={stop !== 'idle' || confirming} onClick={() => { setStopError(''); setConfirming(true); }}>
             <SessionIcon name="stop" />停止</button>}
           {jump && <button type="button" className="session-running-detail-action" title="定位到卡片" onClick={() => onOpenCard?.(jump)}>
             {phone && <SessionIcon name="locate" />}定位</button>}
+          {onOpenSession && <button type="button" className="session-running-detail-action" onClick={onOpenSession}>打开完整会话</button>}
         </span>}
       </div>
       <button type="button" className="session-running-detail-icon" aria-label="关闭详情" title="关闭详情" onClick={onClose}>
@@ -501,7 +522,8 @@ export function SessionRunningDetail({ transport, connectionKey, sessionId, harn
     {agent && task.worktree && <WorktreePanel worktree={task.worktree} running={running}
       {...readOnly ? {} : { read: () => call(transport, 'subagentWorktree', target), remove: () => call(transport, 'removeSubagentWorktree', target) }} />}
     {agent
-      ? <AgentBody read={() => call(transport, 'backgroundTranscript', target)} running={running} prompt={prompt} result={result}
+      ? <AgentBody read={() => started ? readSession(transport, own) : call(transport, 'backgroundTranscript', target)} running={running} live={Boolean(started)} prompt={prompt}
+        result={started ? said.findLast(message => message.role === 'assistant')?.text : result}
         waiting={running ? task.waiting : undefined}
         onProfile={setProfile} onTranscript={setTranscript} />
       : <TaskLog read={before => call(transport, 'backgroundOutput', before === undefined ? target : { ...target, before })} running={running} />}
@@ -520,6 +542,7 @@ export function SessionRunningDetail({ transport, connectionKey, sessionId, harn
         if (refused) throw new Error(relay.foreground ? `已转到后台，但转话没有发出：${refused}` : refused);
       }} />}
     {agent && !readOnly && !relayed && <SteerBox held={steering} update={onSteering} transcript={transcript} reason={steerReason}
-      send={message => call(transport, 'steerBackground', { ...target, message })} />}
+      {...started && { placeholder: '给它发话…', hint: running ? '当前这一步结束后送达' : '接着它原来的会话做' }}
+      send={message => started ? tellSession(transport, own, message).then(onActivity) : call(transport, 'steerBackground', { ...target, message })} />}
   </section>;
 }

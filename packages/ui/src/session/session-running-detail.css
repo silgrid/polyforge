@@ -161,7 +161,10 @@ code.session-running-detail-kind {
 
 .session-running-detail-status[data-status='completed'] { color: var(--green); }
 .session-running-detail-status[data-status='failed'] { color: var(--red); }
-.session-running-detail-status[data-status='stopped'] { color: var(--amber); }
+.session-running-detail-status:is([data-status='stopped'], [data-activity='awaiting']) { color: var(--amber); }
+
+.session-running-detail-status[data-activity='awaiting'] { animation: none; }
+.session-running-detail-kind svg[data-harness] { width: 12px; height: 12px; }
 
 @media (prefers-reduced-motion: reduce) {
   .session-running-detail-status[data-status='running'] { animation: none; }

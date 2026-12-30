@@ -8,9 +8,9 @@ import { ModelOut } from './ModelOut.tsx';
 import { DialogCard } from './SessionDialog.tsx';
 import { SessionPermissionPicker } from './SessionPermissions.tsx';
 import { SessionBackground, SessionState } from './SessionRunningList.tsx';
+import { StartedDialogs } from './StartedSessions.tsx';
 import { SessionPopover } from './SessionPopover.tsx';
 import { runningWork } from './session-running.ts';
-import { call } from '../kit/transport.ts';
 import { SessionIcon } from '../kit/SessionIcon.tsx';
 import { ModelControls } from '../models/model-controls.tsx';
 import { SendQueueList } from './SendQueueList.tsx';
@@ -24,10 +24,10 @@ import { QuotedCard } from './QuotedCard.tsx';
 
 type Pane = ReturnType<typeof useSessionPane>;
 
-export function Composer({ state: pane, panel: { transport, connection, onActivity, onOpenSession } }: { state: Pane; panel: PanelProps }) {
+export function Composer({ state: pane, panel: { transport, connection, onActivity } }: { state: Pane; panel: PanelProps }) {
   const { session, updateComposer, onForgetFork, pickHarness, onManageConnections, readOnly, record,
     showLocation, unavailable, history, tools, status, loading, ready, letter, letterCount, attachments, references, mentions, attaching, editing,
-    pending, sending, stopPending, stopOverdue, dialogs, tasks, setDetail, reveal, setReveal, error, fileLinks, usage, input,
+    pending, sending, stopPending, stopOverdue, dialogs, tasks, setDetail, setGiven, reveal, setReveal, error, fileLinks, usage, input,
     feedback, sessionOptions, noModels, permissions, queuedMessages,
     queuePanel, offline, canOperate, submit, dropQueued, retryQueued, cancelEdit, addAttachments, stop, canRefresh,
     refreshHistory, answer, messages, harness, state, needsConfirmation, summaryRefusal, summarize, forkPhase, showStop, stopDisabled,
@@ -35,9 +35,10 @@ export function Composer({ state: pane, panel: { transport, connection, onActivi
   const actions = <SendActions pane={pane} />;
   const embedded = landmark !== 'main' || record;
   const onGone = () => (input.current ?? pane.scroll.thread.current?.closest('dialog'))?.focus({ preventScroll: true });
-  const background = <SessionBackground items={runningWork(tools, history.tools, tasks)} started={started} onOpenSession={onOpenSession}
-    onStopSession={async ({ id }) => { await call(transport, 'stop', { key: connection.key, id }); onActivity?.(); }} onOpen={key => { setDetail(undefined); setReveal({ key }); }}
-    reveal={reveal} asked={dialogs.at(-1)?.dialog.id} onDetail={taskId => setDetail(tasks.find(task => task.taskId === taskId))} onGone={onGone} />;
+  const asking = started.filter(({ activity }) => activity === 'awaiting');
+  const background = <SessionBackground items={runningWork(tools, history.tools, tasks)} started={started} onStarted={id => { setDetail(undefined); setGiven(id); }}
+    onOpen={key => { setDetail(undefined); setGiven(undefined); setReveal({ key }); }} reveal={reveal} asked={asking.at(-1)?.row.id ?? dialogs.at(-1)?.dialog.id}
+    onDetail={taskId => { setGiven(undefined); setDetail(tasks.find(task => task.taskId === taskId)); }} onGone={onGone} />;
   if (record) return <div className="session-dock"><div className="session-dock-column">
     <div className="session-notices">{error && <p className="session-notice" role="alert">{error}</p>}</div>
     <div className="session-meta">
@@ -65,6 +66,7 @@ export function Composer({ state: pane, panel: { transport, connection, onActivi
         {stopPending && showStop && <p className="session-notice" role="status">已发起停止，等待主机确认。</p>}
         {stopOverdue && status.running && <p className="session-notice" role="status">主机尚未确认停止，会话仍在运行。</p>}
         {dialogs.map(request => <DialogCard key={`${request.watch}:${request.dialog.id}`} request={request} onAnswer={value => answer(request, value)} />)}
+        {asking.map(({ row }) => <StartedDialogs key={row.id} transport={transport} connectionKey={connection.key} row={row} onActivity={onActivity} />)}
         {status.awaiting && !dialogs.length && <p className="session-notice" role="status">正在等待输入请求；未显示时可在此停止。</p>}
         {modelOut && <ModelOut key={modelOut.tried.length} out={modelOut} harness={session.harness} models={catalogModels} onNext={nextModel} />}
         {unavailable && <p className="muted">{unavailable}</p>}

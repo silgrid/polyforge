@@ -3,7 +3,7 @@ import { letterText } from '@polyforge/contract';
 const minute = 60_000;
 export const parent = '0b4e9e5d-6a0e-4e2d-8c44-fb791e6a0d00', review = '1c5f0f6e-7a1f-4f3e-9d55-0c8a2f7b1e01', tests = '2d6a1a7f-8b20-4a4f-8e66-1d9b308c2f02';
 const text = (role: 'user' | 'assistant', words: string) => ({ role, content: [{ type: 'text', text: words }], timestamp: Date.now() - minute });
-const letter = (id: string, from: string, name: string, words: string) =>
+export const letter = (id: string, from: string, name: string, words: string) =>
   text('user', letterText({ id, from: `session:${from}`, source: 'agent', sender: { own: true, name } }, words));
 const findings = '有一个要改的问题：重试 3 次以后没有结束，页面会一直转圈。';
 

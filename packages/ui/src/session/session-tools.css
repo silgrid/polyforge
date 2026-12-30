@@ -179,9 +179,6 @@
 
 /* 16px in the 13px place of a sub-agent's icon, so the titles line up. */
 .session-running .session-running-started svg { flex: none; width: 16px; height: 16px; margin-inline: -1.5px; }
-.session-running-started { display: flex; }
-.session-view .session-running-started > button:first-child { flex: 1; min-width: 0; }
-.session-view .session-running-started > button + button { flex: none; justify-content: center; width: auto; color: var(--red); }
 
 .session-view .session-running button:not(:disabled):hover {
   background: var(--hover);
@@ -232,7 +229,8 @@
   font-variant-numeric: tabular-nums;
 }
 
-.session-running-state[data-activity='awaiting'] { color: var(--amber); animation: none; }
+.session-running-state[data-activity='awaiting'] { color: var(--amber); }
+.session-running-state:is([data-activity='awaiting'], [data-activity='done']) { animation: none; }
 
 @keyframes session-running-pulse {
   50% { opacity: .5; }

@@ -729,6 +729,10 @@
   transform: rotate(180deg);
 }
 
+.session-view .session-notice-open { flex: 0 1 auto; width: auto; }
+.session-notice-open + .session-notice-toggle { margin-inline-start: 6px; }
+.session-notice-said { max-height: 60dvh; overflow: auto; user-select: text; }
+
 .session-notice-title {
   min-width: 0;
   overflow: hidden;

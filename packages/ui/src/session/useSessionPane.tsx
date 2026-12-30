@@ -46,6 +46,8 @@ import { toast } from '../kit/ui/index.ts';
 import { FeedbackContext } from '../kit/feedback/context.ts';
 import type { Handover, HandoverChange } from './Handover.tsx';
 import { useStartedWork } from './StartedSessions.tsx';
+import { heirOf } from './list/index.ts';
+import { resultNotice, startedTitles } from './started-session.ts';
 import { reportPrompt } from './session-report.ts';
 import { onSessionReloaded, reloadSession } from './session-reload.ts';
 import { appendedDraft, composeMessage, messageLimit } from './composer-state.ts';
@@ -61,7 +63,7 @@ const noTasks: readonly BackgroundTask[] = [];
 
 export function useSessionPane({ transport, session, connection, onSettled, onActivity, onToolEnd, onBeforeSend, composer, updateComposer, onFork, fork, onForgetFork, onHandover,
   sendKey = 'enter', showThinking = true, location, harnessChoice, onManageConnections, onLetterLeft, onNewSession, readOnly, record = false, landmark = 'region',
-  label = '当前会话', showLocation = true, onAnswer, placeholder, ticketInputs = false, goTo }: PanelProps) {
+  label = '当前会话', showLocation = true, onAnswer, placeholder, ticketInputs = false, goTo, onOpenSession }: PanelProps) {
   const { id } = session;
   const { key } = connection;
   const workflow = session.kind === 'workflow';
@@ -120,6 +122,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   const [dialogs, setDialogs] = useState<OpenDialog[]>([]);
   const tasks = useSyncExternalStore(onHostBackground, () => hostBackground().sessions.get(id)) ?? noTasks;
   const [detail, setDetail] = useState<BackgroundTask>();
+  const [given, setGiven] = useState<string>();
   useEffect(() => {
     setDetail(open => open && (tasks.find(task => task.taskId === open.taskId) ?? open));
   }, [tasks]);
@@ -503,20 +506,26 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   const messages = useMemo(() => [...history.messages, ...live], [history.messages, live]);
   const known = session.harness === 'unknown' ? harnessOf?.(id) ?? 'unknown' : session.harness;
   const harness = known === 'pi' ? 'pi' : harnessLabel(known);
+  const started = useStartedWork(id, connection);
   const state = status.awaiting ? '等待权限或输入' : status.running ? '运行中' : paused ? '已暂停' : '空闲';
   const needsConfirmation = status.awaiting && dialogs.some(({ dialog }) => dialog.method === 'confirm');
   const working = status.running && !status.awaiting;
   const forkPhase = fork?.phase;
   const showStop = status.running || stopping || changing;
   const stopDisabled = stopping || stopPending;
+  const titles = JSON.stringify(startedTitles(connection.list.sessions, id).sort()), openable = started.map(({ row }) => row.id).sort().join();
+  const startedSessions = useMemo(() => ({ titles: new Map<string, string>(JSON.parse(titles)), open(from: string) {
+    const now = heirOf(connection.list.sessions, from);
+    return openable.includes(now) && from ? () => { setDetail(undefined); setGiven(now); } : undefined;
+  } }), [titles, openable]);
   const members = useTicketMembers(messages, ticketInputs);
   const turns = useMemo<Turn[]>(() => [...new Map<string, Turn>([
-    ...(history.turns ?? []).map(({ entryId, text }): [string, Turn] => [`entry-${entryId}`, { key: `entry-${entryId}`, entryId, text }]),
+    ...(history.turns ?? []).filter(turn => !resultNotice({ role: 'user', ...turn }, startedSessions.titles)).map(({ entryId, text }): [string, Turn] => [`entry-${entryId}`, { key: `entry-${entryId}`, entryId, text }]),
     ...messages.flatMap((message, index): [string, Turn][] => {
       const key = messageKey(message, index);
-      return message.role === 'user' ? [[key, { key, entryId: message.entryId, text: message.text, message }]] : [];
+      return message.role === 'user' && !resultNotice(message, startedSessions.titles) ? [[key, { key, entryId: message.entryId, text: message.text, message }]] : [];
     }),
-  ]).values()], [history.turns, messages]);
+  ]).values()], [history.turns, messages, startedSessions]);
   const scroll = useThreadScroll({ positionKey, cached: Boolean(cached), history, live, streaming, tools, loading, paging, status, offline, turns,
     goTo, input, older: from => api.current?.older(from) });
   const { thread, follow } = scroll;
@@ -553,7 +562,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   const editWhy = composer.harness ? `已选了换到 ${harnessLabel(composer.harness)}，先选回来再编辑。` : busyWhy('从此处编辑', true);
   const forkWhy = busyWhy('新开会话') ?? (fork ? forkUnknownText : undefined);
   const messageLocks = useMemo(() => ({ edit: editWhy, fork: forkWhy }), [editWhy, forkWhy]);
-  const started = useStartedWork(id, connection);
+  const givenNow = given && heirOf(connection.list.sessions, given), shownStarted = started.find(({ row }) => row.id === givenNow);
   const [ownNote, setOwnNote] = useState(false);
   const change = (wanted: HandoverChange) => void onHandover!(wanted).catch(failure => toast(errorText(failure), { tone: 'error' }));
   const handover: Handover | undefined = !onHandover || loading || session.archived || session.startedBy || unavailable || !messages.length ? undefined : {
@@ -626,7 +635,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   }
 
   return { transport, session, label, ticketInputs, members, id, key, cached, history, readFailure, live, arrivals, reply, activity,
-    waitingSince, replying, tools, status, loading, paging, ready, pending, paused, setDetail, backgroundAgents, openAgent,
+    waitingSince, replying, tools, status, loading, paging, ready, pending, paused, setDetail, setGiven, shownStarted, startedSessions, onOpenSession, onActivity, backgroundAgents, openAgent,
     reveal, setReveal, locateCard, worktreeActions, setError, fileLinks, turnFailed, refreshing, scroll, phone, positionKey, runtimeModel,
     relayRefusal, relay, historyPull, historyPullUp, historyConnecting, retryHistory, streaming, speaking,
     messages, catalogModels, editable, forkable, fork, messageActions, canRetry, retry, restore, harness, working, turns, detailCard,

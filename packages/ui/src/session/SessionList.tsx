@@ -1,13 +1,13 @@
 import { useCallback, useLayoutEffect, useMemo } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import { harnessLabel, readLetter } from '@polyforge/contract';
-import type { Harness, Message, ModelRef } from '@polyforge/contract';
+import type { BackgroundTask, Harness, Message, ModelRef } from '@polyforge/contract';
 import { FileLinkProvider } from '../kit/FileLinks.tsx';
 import { MessageLocks, MessageRow, StreamingMessage, StreamRate } from './SessionMessage.tsx';
 import { TurnRail } from './TurnRail.tsx';
 import { WorkingLine } from './TurnActivity.tsx';
 import { HistoryFailure, HistorySkeleton } from './HistorySkeleton.tsx';
-import { AgentDetailContext, runningCall, SessionTools } from './SessionTools.tsx';
+import { AgentDetailContext, runningCall, SessionTools, StartedContext } from './SessionTools.tsx';
 import type { MessageLook } from './SessionTools.tsx';
 import { TicketInputRow } from './TicketInput.tsx';
 import { pendingStatus } from './pending-send.ts';
@@ -30,7 +30,9 @@ export function SessionList({ state, end }: { state: ReturnType<typeof useSessio
     phone, positionKey, runtimeModel, ticketInputs, members,
     relayRefusal, relay, historyPull, historyPullUp, historyConnecting, retryHistory, streaming, speaking,
     messages, catalogModels, editable, forkable, fork, editing, messageActions, canRefresh, refreshHistory, canRetry, retry, restore, harness, working,
-    turns, detailCard, shownDetail, messageLocks } = state;
+    turns, detailCard, shownDetail, shownStarted, startedSessions, setGiven, onOpenSession, onActivity, messageLocks } = state;
+  const panel: BackgroundTask | undefined = shownStarted ? { taskId: shownStarted.row.id, kind: 'agent', label: shownStarted.row.title,
+    status: shownStarted.activity ? 'running' : 'completed', ...(shownStarted.activity && { startedAt: shownStarted.since }) } : shownDetail;
   const { thread, rail, distant, unseen, turnPrefix, turnTarget, followReply, stayAtEnd } = scroll;
   const quiet = useMemo(() => phone ? quietTimes(messages) : undefined, [phone, messages]);
   const pendingText = pending?.text;
@@ -111,6 +113,7 @@ export function SessionList({ state, end }: { state: ReturnType<typeof useSessio
               && (history.tools.length || history.hasMore
                 ? <p className="history-note">暂无文本消息</p>
                 : <EmptyState className="session-empty-note" icon={<SessionIcon name="prompt" />}>开启一段新对话。</EmptyState>)}
+          <StartedContext.Provider value={startedSessions}>
           <AgentDetailContext.Provider value={openAgent}>
           <WorktreeActionsContext.Provider value={state.record ? undefined : worktreeActions}>
           <MessageLocks.Provider value={messageLocks}>
@@ -131,6 +134,7 @@ export function SessionList({ state, end }: { state: ReturnType<typeof useSessio
           </MessageLocks.Provider>
           </WorktreeActionsContext.Provider>
           </AgentDetailContext.Provider>
+          </StartedContext.Provider>
           {ended && <div className="session-transcript-end">{end}</div>}
         </div>
       </section>
@@ -144,11 +148,13 @@ export function SessionList({ state, end }: { state: ReturnType<typeof useSessio
         <SessionIcon name="output" />{unseen && <span className="session-jump-unseen" aria-hidden="true" />}</button>
       {turns.length > 0 && <TurnRail turns={turns} seeking={scroll.seeking} targetPrefix={turnPrefix} rail={rail} thread={thread} follow={scroll.follow} track={scroll.trackTurn}
         ticketInputs={ticketInputs} members={members} onJump={scroll.goToTurn} />}
-      {shownDetail && <SessionRunningDetail key={shownDetail.taskId} transport={transport} connectionKey={key} sessionId={id}
-        harness={session.harness} readOnly={state.record} task={shownDetail} args={detailCard?.args} result={detailCard?.agent?.result}
-        steering={state.composer.steering?.[shownDetail.taskId]} onSteering={update => state.updateComposer(current => ({ ...current,
-          steering: { ...current.steering, [shownDetail.taskId]: update(current.steering?.[shownDetail.taskId] ?? noSteering) } }))}
-        relay={session.harness === 'claude' ? { send: relay, ready: relayRefusal, ...(shownDetail.status === 'running' && detailCard?.agent
-          && detailCard.agent.background !== true ? { foreground: true as const } : {}) } : undefined} onClose={() => setDetail(undefined)} onOpenCard={card => { setDetail(undefined); setReveal({ key: card }); }} />}
+      {panel && <SessionRunningDetail key={panel.taskId} transport={transport} connectionKey={key} sessionId={id}
+        harness={session.harness} readOnly={state.record} task={panel} args={shownStarted ? undefined : detailCard?.args} result={detailCard?.agent?.result}
+        steering={state.composer.steering?.[panel.taskId]} onSteering={update => state.updateComposer(current => ({ ...current,
+          steering: { ...current.steering, [panel.taskId]: update(current.steering?.[panel.taskId] ?? noSteering) } }))}
+        {...shownStarted && { started: shownStarted, onActivity, ...(onOpenSession && { onOpenSession: () => { setGiven(undefined); onOpenSession(shownStarted.row); } }) }}
+        relay={session.harness === 'claude' ? { send: relay, ready: relayRefusal, ...(panel.status === 'running' && detailCard?.agent
+          && detailCard.agent.background !== true ? { foreground: true as const } : {}) } : undefined} onClose={() => { setDetail(undefined); setGiven(undefined); }}
+        onOpenCard={card => { setDetail(undefined); setReveal({ key: card }); }} />}
     </div>;
 }

@@ -6,8 +6,9 @@ import { SessionQuestions } from './SessionQuestions.tsx';
 
 export type OpenDialog = { dialog: Dialog; watch: string; attempted?: true };
 
-export function DialogCard({ request: { dialog, attempted }, onAnswer }: {
-  request: OpenDialog; onAnswer: (value: Answer) => Promise<void>;
+/** `from`: the started session that asks, when it is not the one open. */
+export function DialogCard({ request: { dialog, attempted }, from, onAnswer }: {
+  request: OpenDialog; from?: string; onAnswer: (value: Answer) => Promise<void>;
 }) {
   const titleId = useId();
   const [text, setText] = useState(dialog.method === 'editor' ? dialog.prefill ?? '' : '');
@@ -50,7 +51,7 @@ export function DialogCard({ request: { dialog, attempted }, onAnswer }: {
     <div className="session-dialog-body">
       <SessionIcon name={dialog.method === 'confirm' ? 'shield' : 'prompt'} />
       <div className="session-dialog-content">
-        {dialog.agent && <p className="session-dialog-source">子 Agent「{dialog.agent}」</p>}
+        {(from || dialog.agent) && <p className="session-dialog-source">{from && `派出的会话「${from}」`}{from && dialog.agent && ' · '}{dialog.agent && `子 Agent「${dialog.agent}」`}</p>}
         {dialog.method === 'questions' ? <SessionQuestions id={dialog.id} titleId={titleId} questions={dialog.questions} onAnswer={submit} /> : <>
           <p className="session-dialog-title" id={titleId}>{dialog.title}</p>
           {dialog.method === 'confirm' && dialog.note && <p>{dialog.note}</p>}

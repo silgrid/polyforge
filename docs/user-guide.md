@@ -236,15 +236,21 @@ strength is part of the model's name. It cannot be kept off the network.
 
 **A session can hand work to another one.** Say who should do it, such as 「让 Pi 的代码审查看一下这次改动」
 or 「换 Codex 跑一遍测试」. The session opens another one in the same directory, with the agent you named or
-an ordinary one, and goes on without waiting. The result comes back by itself as a letter, which wakes the
+an ordinary one, and goes on without waiting. The result comes back by itself, which wakes the
 session if it is idle. You can ask it to follow up.
 
 - **Where they are.** In the sidebar they are folded below the session that started them, as 「派出 2 个 · 1 个在跑」.
   Each shows the agent that does it, or 「普通会话」, when it last had a message and its harness.
   Those not done yet also count in 「后台 N」 above its message box, with its own sub-agents and tasks. Open the list to
-  see each on one line: the mark of its harness, its name and how long it has been running, or 「待确认」. Click one to go
-  to it; the red icon stops one that runs or waits for you. On top of a started session, 「回到那个会话」 leads back.
-- **They ask you, not the session.** 「1 个待确认」 in either place means that one waits for your answer: open it.
+  see each on one line: the mark of its harness, its name and how long it has been running, or 「待确认」. Those done come
+  last, as 「已结束」; when no other work is left the button reads 「派出 N」.
+- **Look in and talk to one** without leaving: click it in that list. A panel shows its task, its steps so far and, once it is
+  done, its result. What you write at the bottom goes to it directly, while it works or after. It has no stop button:
+  「打开完整会话」 goes to the session itself, where you can stop it, and 「回到那个会话」 on top of it leads back.
+- **They ask you, not the session.** The card appears in the session that started it, with the name of the one that asks,
+  within a few seconds. Answer it there; several at once each have their own. Answered elsewhere, it disappears.
+- **The result** is one line on the left, like that of a sub-agent: which one, and 「已完成」, 「失败」 or 「已停止」. Click the state for
+  all of it, the name for the panel. Results from before look the same. If the session is deleted, they show as letters.
 - **Permissions** are the agent's, never wider than those of the session that started it. From one that is
   public to teammates, what you asked for yourself is done without asking you again. What a teammate's letter or a
   timer brought about asks you before it changes anything.
