@@ -4,7 +4,7 @@ import { expect, test } from '@playwright/test';
 import type { Page, Route } from '@playwright/test';
 import { buildSync } from 'esbuild';
 import { add, box, button, changes, content, detail, editor, follow, line, lines, list, logs, lookNote, main, model, models, notes, open, picked,
-  prepare, row, runs, runsWorld, select, stacked, world } from './agents-fixture.ts';
+  prepare, row, runs, runsWorld, select, shown, stacked, world } from './agents-fixture.ts';
 import { signIn } from './page-fixture.ts';
 import { openPhoneApp } from './phone-fixture.ts';
 import { shot } from './run-world.ts';
@@ -53,10 +53,6 @@ test('an agent has a first model and others behind it', async ({ page }) => {
   const sonnet = { harness: 'claude', model: { id: 'claude-sonnet-4-5' }, effort: 'high' }, antigravity = { harness: 'antigravity' };
   const saved = (...models: object[]) => expect.poll(() => sent.at(-1)).toEqual({ action: 'change', id: 'logs', change: { picks: { models, access: 'look' } } });
   const pick = (rank: string, name: string, option: string) => model(page, rank).getByRole('combobox', { name, exact: true }).selectOption(option);
-  const shown = async (rows: [rank: string, ...picks: string[]][], within = detail) => {
-    await expect(models(page, within).getByRole('listitem')).toHaveCount(rows.length);
-    for (const [rank, ...picks] of rows) await expect(model(page, rank, within).locator('option:checked')).toHaveText(picks);
-  };
   await row(page, '查线上日志').click();
   await expect(models(page)).toContainText(hosts);
   await shot(page, '电脑-跟随主机');
@@ -69,7 +65,7 @@ test('an agent has a first model and others behind it', async ({ page }) => {
   expect(sent).toEqual([]);
   await pick('首选', 'Harness', 'Claude Code');
   await saved(claude);
-  await shown([['首选', 'Claude Code', follow, follow]]);
+  await shown(page, [['首选', 'Claude Code', follow, follow]]);
   await expect(models(page).getByText('起不来、没登录、额度用完或出错停下，就换下一个。不会换账号。')).toBeVisible();
 
   await add(page, '加一个备用').click();
@@ -89,29 +85,98 @@ test('an agent has a first model and others behind it', async ({ page }) => {
 
   await page.reload();
   await row(page, '查线上日志').click();
-  await shown([['首选', 'Antigravity', follow, follow], ['备用 1', 'Claude Code', follow, follow], ['备用 2', 'Claude Code', 'Sonnet 4.5', '高']]);
+  await shown(page, [['首选', 'Antigravity', follow, follow], ['备用 1', 'Claude Code', follow, follow], ['备用 2', 'Claude Code', 'Sonnet 4.5', '高']]);
   await shot(page, '电脑-智能体页');
   await button(page, '编辑').click();
-  await shown([['首选', 'Antigravity', follow, follow], ['备用 1', 'Claude Code', follow, follow], ['备用 2', 'Claude Code', 'Sonnet 4.5', '高']], content);
+  await shown(page, [['首选', 'Antigravity', follow, follow], ['备用 1', 'Claude Code', follow, follow], ['备用 2', 'Claude Code', 'Sonnet 4.5', '高']], content);
   await models(page, content).scrollIntoViewIfNeeded();
   await shot(page, '电脑-编辑页');
-  await models(page, content).getByRole('button', { name: '删除首选' }).click();
-  await shown([['首选', 'Claude Code', follow, follow], ['备用 1', 'Claude Code', 'Sonnet 4.5', '高']], content);
-  expect(sent.at(-1)).toEqual({ action: 'draft-change', id: 'logs', change: { picks: { models: [claude, sonnet], access: 'look' } } });
+  const inContent = (name: string) => models(page, content).getByRole('button', { name });
+  await add(page, '加一个备用', content).click();
+  await model(page, '备用 3', content).getByRole('combobox', { name: 'Harness' }).selectOption('Codex');
+  await shown(page, [['首选', 'Antigravity', follow, follow], ['备用 1', 'Claude Code', follow, follow], ['备用 2', 'Claude Code', 'Sonnet 4.5', '高'], ['备用 3', 'Codex', follow, follow]], content);
+  await inContent('删除备用 1').click();
+  await shown(page, [['首选', 'Antigravity', follow, follow], ['备用 1', 'Claude Code', 'Sonnet 4.5', '高'], ['备用 2', 'Codex', follow, follow]], content);
+  await inContent('上移备用 1').click();
+  const left: Parameters<typeof shown>[1] = [['首选', 'Claude Code', 'Sonnet 4.5', '高'], ['备用 1', 'Antigravity', follow, follow], ['备用 2', 'Codex', follow, follow]];
+  await shown(page, left, content);
+  expect(sent.at(-1)).toEqual({ action: 'draft-change', id: 'logs', change: { picks: { models: [sonnet, antigravity, { harness: 'codex' }], access: 'look' } } });
   await editor(page).getByRole('button', { name: '保存', exact: true }).click();
-  await shown([['首选', 'Claude Code', follow, follow], ['备用 1', 'Claude Code', 'Sonnet 4.5', '高']]);
+  await shown(page, left);
+  await page.reload();
+  await row(page, '查线上日志').click();
+  await shown(page, left);
 
   const refuse = (route: Route) => route.fulfill({ status: 503, json: { error: '主机没有回应。' } });
   await page.route('**/api/settings/agents', refuse);
   await button(page, '删除首选').click();
   await expect(models(page).getByRole('alert')).toHaveText('主机没有回应。');
   await page.unroute('**/api/settings/agents', refuse);
-  for (const left of [1, 0]) {
+  for (const count of [2, 1, 0]) {
     await button(page, '删除首选').click();
-    await expect(models(page).getByRole('listitem')).toHaveCount(left);
+    await expect(models(page).getByRole('listitem')).toHaveCount(count);
   }
   await expect(models(page)).toContainText(hosts);
   await expect(models(page).getByRole('alert')).toHaveCount(0);
+});
+
+test('while a change of the models is on its way they cannot be changed again', async ({ page }) => {
+  const opus = { harness: 'claude', model: { id: 'claude-opus-5-5' }, effort: 'xhigh' }, sonnet = { harness: 'claude', model: { id: 'claude-sonnet-4-5' }, effort: 'low' };
+  await open(page, { agents: [{ ...logs, models: [opus, sonnet] }] });
+  await row(page, '查线上日志').click();
+  const held: Route[] = [], last = () => (held.at(-1)!.request().postDataJSON() as { change: { picks: { models: unknown } } }).change.picks.models;
+  await page.route('**/api/settings/agents', route => route.request().method() === 'POST' ? void held.push(route) : route.fallback());
+  const effort = (rank: string, level: string) => model(page, rank).getByRole('combobox', { name: 'Effort' }).selectOption(level);
+  async function during(change: () => Promise<unknown>, name: string) {
+    const count = held.length + 1, { x, y, width, height } = (await button(page, name).boundingBox())!;
+    await change();
+    await expect.poll(() => held.length).toBe(count);
+    await page.mouse.click(x + width / 2, y + height / 2);
+    await expect(detail(page).locator('section[aria-label="用哪个模型"]')).toHaveAttribute('inert');
+    expect(held).toHaveLength(count);
+    await held.at(-1)!.fallback();
+  }
+  await during(() => button(page, '上移备用 1').click(), '删除首选');
+  await shown(page, [['首选', 'Claude Code', 'Sonnet 4.5', '低'], ['备用 1', 'Claude Code', 'Opus 5.5', '极高']]);
+  await during(() => effort('首选', '高'), '上移备用 1');
+  expect(last()).toEqual([{ ...sonnet, effort: 'high' }, opus]);
+  await during(() => button(page, '上移备用 1').click(), '上移备用 1');
+  expect(last()).toEqual([opus, { ...sonnet, effort: 'high' }]);
+  await shown(page, [['首选', 'Claude Code', 'Opus 5.5', '极高'], ['备用 1', 'Claude Code', 'Sonnet 4.5', '高']]);
+  await add(page, '加一个备用').click();
+  await during(() => model(page, '备用 2').getByRole('combobox', { name: 'Harness' }).selectOption('Codex'), '删除备用 2');
+  await shown(page, [['首选', 'Claude Code', 'Opus 5.5', '极高'], ['备用 1', 'Claude Code', 'Sonnet 4.5', '高'], ['备用 2', 'Codex', follow, follow]]);
+});
+
+test('a backup of the same Harness is another model than the default of the host', async ({ page }) => {
+  const claude = { harness: 'claude' }, sonnet = { harness: 'claude', model: { id: 'claude-sonnet-4-5' } }, pi = { harness: 'pi' };
+  await open(page, { agents: [{ ...logs, models: [claude] }] });
+  await page.route('**/api/settings/session-defaults', route => route.fulfill({ json: { harnessDefaults: [
+    { harness: 'claude', model: 'claude-opus-5-5' }, { harness: 'pi', model: '["gw","glm-5.3"]' }] } }));
+  await page.reload();
+  await row(page, '查线上日志').click();
+  const sent = changes(page), models = () => sent.map(input => 'change' in input && 'picks' in input.change && input.change.picks?.models);
+  const backup = (rank: string, name: string) => model(page, rank).getByRole('combobox', { name: 'Harness' }).selectOption(name);
+  const full = async (rank: string, name: string) => {
+    const count = sent.length;
+    await backup(rank, name);
+    await expect(model(page, rank).getByRole('alert')).toHaveText(`${name} 没有别的模型可加了。`);
+    await expect(model(page, rank).getByRole('combobox', { name: 'Harness' })).toHaveValue('');
+    expect(sent).toHaveLength(count);
+  };
+  await add(page, '加一个备用').click();
+  await backup('备用 1', 'Claude Code');
+  await expect.poll(models).toEqual([[claude, sonnet]]);
+  await add(page, '加一个备用').click();
+  await full('备用 2', 'Claude Code');
+  await backup('备用 2', 'Pi');
+  await expect.poll(() => models().at(-1)).toEqual([claude, sonnet, pi]);
+  await add(page, '加一个备用').click();
+  await full('备用 3', 'Pi');
+  await backup('备用 3', 'Codex');
+  await expect.poll(() => models().at(-1)).toEqual([claude, sonnet, pi, { harness: 'codex' }]);
+  await add(page, '加一个备用').click();
+  await full('备用 4', 'Codex');
 });
 
 test('changing the Harness or the model puts back what no longer fits', async ({ page }) => {
