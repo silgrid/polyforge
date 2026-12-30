@@ -225,11 +225,13 @@ test('a leave to stop the tasks is for the stretch it was given for', T, async t
   const { w, old, refused, task } = await world(t);
   task(old, 'b1', 'bash', '旧任务');
   const next = await w.switched(old, '先换', 'codex', { stops: true });
+  assert.match(w.latest(next).carried!, /停掉了下面这些[^\n]*\n旧任务\n\n/);
   w.latest(next).settle();
   task(next, 'b2', 'bash', '新任务');
   refused(await w.send(old, '接着做', 'pi', { stops: true }), /新任务/, 'background-tasks');
   assert.equal(w.services.sessions.hosts.get(next)!.backgroundTasks().length, 1);
-  await w.switched(next, '接着做', 'pi', { stops: true });
+  const last = await w.switched(next, '接着做', 'pi', { stops: true });
+  assert.match(w.latest(last).carried!, /停掉了下面这些[^\n]*\n新任务\n旧任务\n\n/);
 });
 
 test('what is at work is told apart: a started session first, then the tasks, which stop only when asked to', T, async t => {

@@ -8,7 +8,7 @@ export function handover({ store, hostFor, sessionBusy, admit, deliver, drop, ho
   store: SessionStore; deliver(input: { id: string; text: string; source: 'agent' }): Promise<unknown>; calledOf(session: Session): string;
   startAgain(old: Session, harness: Harness, chosen?: Session['requested']): Promise<{ harness: Harness; start: SessionInitialOptions & Pick<Session, 'agent'>; place?: Place }>; moved?(from: string): unknown;
   began(session: Session, place?: Place): void;
-  unfit(harness: Harness, session: Session): Promise<string | undefined>; takingFrom(old: Session, harness: Harness): SessionStartOptions;
+  unfit(harness: Harness, session: Session): Promise<string | undefined>; takingFrom(old: Session, harness: Harness, stopped: string[]): SessionStartOptions;
 }) {
   const changing = new Map<string, Promise<void>>();
   const childAtWork = (old: Session) => [...store.sessions.values()].find(({ id, startedBy }) => startedBy === old.id && sessionBusy(id));
@@ -77,7 +77,7 @@ export function handover({ store, hostFor, sessionBusy, admit, deliver, drop, ho
     try {
       await host.stopFor('停下');
       return await host.fork(async unchanged => {
-        next = store.create(harness, old.cwd, takingFrom(old, harness));
+        next = store.create(harness, old.cwd, takingFrom(old, harness, stopped));
         const taken = hostFor(next), result = await admit({ ...words, id: next.id, source: 'user' });
         if (result.outcome !== 'accepted') throw failure(409, result.detail ?? result.reason);
         await result.turn.submitted;
