@@ -171,6 +171,19 @@ to any other.
 - **Let it start by itself.** An agent of your own can have an 开场消息: 「开始会话」 sends it
   as your first message once you pick a project. Write one for every project, and another
   for a project that needs its own. Without one the agent waits for you to speak.
+- **Backups.** An agent can have several models: 「首选」, then 「备用 1」, 「备用 2」 and so on, each with its own Harness,
+  model and Effort. 「加一个备用」 adds one, 「上移」 moves it up, 「删除」 takes it off. When one does not start, is not
+  signed in, has used up its allowance or stops with an error, the next goes on. Only the model changes, never the
+  account. A stop, a refusal by the model, a conversation that is too long and a full disk change nothing.
+  - *A session you talk in* asks first: a card above the message box says why and what comes next, and one press goes on
+    with it. On the same Harness you stay in the session and it remembers everything; on another one a new session reads
+    the record and goes on, and this one is archived. To stay with the model, ignore the card and send your next message.
+  - *A session another one started* changes by itself, in a new session with the same task, and its result comes back
+    once. It leaves the old record where the new one can read it, and work done in the folder stays. Background work of the
+    old one is stopped. When no model is left, the result that comes back says why for each.
+  - A new session begins with 「首选」 again, unless that has used up its allowance and said when it is back: until then the
+    next one is used, and a line in the session says so.
+  - A model you pick in the session yourself, one that is not in the list, stays.
 - **「只看」** is the permission 代码审查 and 排查问题 start with: the session cannot edit files but
   can run commands. A command can change files too, and nothing stops that.
 - **A change is for new sessions.** A session keeps the name and prompt it was

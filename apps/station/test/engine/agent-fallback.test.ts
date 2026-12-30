@@ -4,6 +4,8 @@ import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { AgentModel } from '@polyforge/contract';
+import { createClaudeAdapter } from '@polyforge/session/host';
+import { claudeAccounts } from '../../../../test/fixtures/claude-accounts.mts';
 import { sessionPages } from '../../src/faces/sessions.ts';
 import { owner } from '../../src/services.ts';
 import { agentWorld, type Live } from './agent-world.ts';
@@ -202,7 +204,7 @@ test('a model out of its allowance is passed over until the date it gave', { tim
   w.broken.add('small').add('pi');
   await w.send();
   await w.eventually(() => assert.equal(w.results(w.parent).length, 2));
-  assert.match(w.results(w.parent)[1]!, /^几个模型都用不了：\nbig（Codex）：额度用完了\nsmall（Codex）：Could not.*\nglm（Pi）：Could not/);
+  assert.match(w.results(w.parent)[1]!, /^几个模型都用不了：\nbig（Codex）：额度用完了，约 60 分钟后恢复\nsmall（Codex）：Could not.*\nglm（Pi）：Could not/);
 });
 
 test('--harness names where to begin; a model outside the chain is never changed', { timeout: 20_000 }, async t => {
@@ -382,4 +384,43 @@ test('the page sees a changing session as running, so its stop reaches the sessi
   assert.equal(w.results(w.parent).length, 1);
   assert.equal((await status(first.id)).running, false);
   assert.deepEqual(sessions.rows(owner).runningSessionIds, [w.parent]);
+});
+
+test('stopped while the model changes, what still waits is kept and counted where the task went', { timeout: 20_000 }, async t => {
+  const w = await world(t, codex, pi);
+  await w.send();
+  const first = await w.born(0);
+  await w.ask(w.parent, first.id, '再看测试');
+  await w.ask(w.parent, first.id, '再看文档');
+  fail(first);
+  const stopped = await w.services.stopAgent(first.id), next = w.row(first.id).handedTo!;
+  assert.equal(stopped.waiting, 2);
+  await w.services.reconcile();
+  await delay(1_500);
+  assert.deepEqual(w.kids().filter(l => l.id === next).flatMap(l => l.prompts).length, 1, 'only the task it was stopped at');
+  assert.deepEqual(w.services.sessions.rows(owner).runningSessionIds, []);
+  await w.ask(w.parent, first.id, '接着做');
+  for (const word of ['再看测试', '再看文档', '接着做']) {
+    await w.eventually(() => assert.ok(w.latest(next).prompts.at(-1)!.includes(word)));
+    done(w.latest(next), `${word}好了。`);
+  }
+  const all = w.kids().flatMap(l => l.prompts);
+  for (const word of ['再看测试', '再看文档', '接着做']) assert.equal(all.filter(text => text.split('\n')[2] === word).length, 1);
+  assert.equal(w.kids().filter(l => l.id === first.id).flatMap(l => l.prompts).length, 1, 'none went to the old session');
+});
+
+test('no account changes with the model', { timeout: 40_000 }, async t => {
+  const h = claudeAccounts(t);
+  await h.add('B');
+  await h.use('default');
+  h.limit('login of default', Math.ceil(Date.now() / 1000) * 1000 + 3_600_000);
+  const claude = createClaudeAdapter(() => h.binary, h.state), used = claude.account!();
+  const w = await agentWorld(t, { claude }), parent = await w.session('codex');
+  await w.makeAgent({ name: '查错', prompt: '查。', models: [{ harness: 'claude', model: { id: 'opus' } }, { harness: 'claude', model: { id: 'sonnet' } }, pi] });
+  await w.start(parent, '--agent', '查错', '--text', '看改动');
+  await w.eventually(() => assert.equal(w.live.at(-1)?.prompts.length, 1), 20_000);
+  assert.equal(w.live.at(-1)!.harness, 'pi');
+  assert.match(w.live.at(-1)!.prompts[0]!, /opus（Claude Code） 停下了：额度用完了[\s\S]*sonnet（Claude Code） 停下了：额度用完了/);
+  assert.deepEqual(h.prompts().map(([, signIn]) => signIn), ['login of default', 'login of default']);
+  assert.deepEqual(claude.account!(), used);
 });

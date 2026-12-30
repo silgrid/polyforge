@@ -15,8 +15,14 @@ export const helps = (error: string) => !ownFault.test(error) && classifyExitFac
 export const modelName = ({ harness, requested }: Choice) => `${requested?.model?.id ?? '默认模型'}（${harnessLabel(harness)}）`;
 /** Whichever effort they have. */
 export const same = (a: Choice, b: Choice) => a.harness === b.harness && sameModel(a.requested?.model, b.requested?.model);
+const spent = '额度用完了';
 const words = (error: unknown) => error instanceof PfError ? error.detail : errorText(error);
-const lines = (tried: Tried) => tried.map(({ model, why }) => `${model}：${why}`).join('\n');
+const away = (until: number) => {
+  const minutes = Math.ceil((until - Date.now()) / 60_000);
+  return minutes < 90 ? `约 ${minutes} 分钟后恢复` : `约 ${Math.round(minutes / 60)} 小时后恢复`;
+};
+/** How long, not when: the host does not know the time where it is read. */
+export const lines = (tried: Tried) => tried.map(({ model, why, until = 0 }) => `${model}：${why}${until > Date.now() ? `，${away(until)}` : ''}`).join('\n');
 
 export function modelChain({ store, hostFor, holdSession, choices, refusal, account, fit, start, passOn, moved, over, changed }: Pick<Turns, 'hostFor' | 'holdSession'> & {
   store: SessionStore; choices(session: Session): Choice[]; refusal(choice: Choice, session: Pick<Session, 'access'>): Promise<string | undefined>;
@@ -32,7 +38,7 @@ export function modelChain({ store, hostFor, holdSession, choices, refusal, acco
   async function pick(among: Choice[], session: Pick<Session, 'access'>): Promise<{ next?: Choice; behind: Choice[]; skipped: Tried }> {
     const skipped: Tried = [];
     for (const [at, choice] of among.entries()) {
-      const until = rests.get(key(choice)) ?? 0, why = until > Date.now() ? '额度用完了' : await refusal(choice, session);
+      const until = rests.get(key(choice)) ?? 0, why = until > Date.now() ? spent : await refusal(choice, session);
       if (!why) return { next: await fit(choice), behind: among.slice(at + 1), skipped };
       skipped.push({ model: modelName(choice), why, ...(until > Date.now() && { until }) });
     }
@@ -44,7 +50,7 @@ export function modelChain({ store, hostFor, holdSession, choices, refusal, acco
     const chain = choices(session), at = chain.findIndex(choice => same(choice, session)), kept = places.get(session.id), place = kept && same(kept.at, session) ? kept : undefined;
     if (!helps(error) || (!place && (chain.length < 2 || at < 0))) return undefined;
     if (resetsAt) rests.set(key(session), resetsAt);
-    return { behind: place?.behind ?? chain.slice(at + 1), tried: [...place?.tried ?? [], { model: modelName(session), why: error, ...(resetsAt && { until: resetsAt }) }] };
+    return { behind: place?.behind ?? chain.slice(at + 1), tried: [...place?.tried ?? [], { model: modelName(session), why: resetsAt ? spent : error, ...(resetsAt && { until: resetsAt }) }] };
   }
 
   async function move(old: Session, { behind, tried: before }: { behind: Choice[]; tried: Tried }): Promise<string | undefined> {
