@@ -40,8 +40,9 @@ export async function agentWorld(t: TestContext, { antigravity }: { antigravity?
         async deliver() {}, async abort() { session.settle({ aborted: true }); }, close() { if (!stuck.has(id)) setImmediate(() => onExit()); },
       };
     } }) as Adapter;
+  const lines = { handoverThreshold: 600_000, auto: true, messages: 0, megabytes: 0, since: 0 };
   const boot = () => {
-    const services = wiredServices({ state: join(root, 'state'), workspace: root, publicByDefault: () => false,
+    const services = wiredServices({ state: join(root, 'state'), workspace: root, publicByDefault: () => false, handover: () => () => lines,
       adapters: { pi: adapter('pi'), claude: adapter('claude'), codex: adapter('codex'), antigravity: antigravity ?? adapter('antigravity') } }, undefined, () => {});
     later(t, () => Promise.all([...services.sessions.hosts.values()].map(host => host.close())));
     return services;
@@ -63,7 +64,7 @@ export async function agentWorld(t: TestContext, { antigravity }: { antigravity?
     return { code, stdout, stderr };
   };
   const latest = (id: string) => live.findLast(session => session.id === id)!;
-  return { root, live, broken, stuck, slow, pf, latest, eventually,
+  return { root, lines, live, broken, stuck, slow, pf, latest, eventually,
     makeAgent: (agent: Parameters<typeof saveAgent>[1]) => saveAgent(input => services.sessions.agents.change(owner, input), agent),
     get services() { return services; },
     async session(harness: Harness = 'claude', name = '修登录超时') {

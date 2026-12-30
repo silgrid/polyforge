@@ -1139,6 +1139,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
         emit(input.id, { type: 'background_task', ...input.task });
         return json(response, { ok: true });
       }
+      if (pathname === '/__fixture/row' && method === 'POST') { Object.assign(rows.get(input.id), input); return json(response, { ok: true }); }
       if (pathname === '/__fixture/projects' && method === 'POST') {
         projectsHub.mutate(input ?? {});
         return json(response, { ok: true });
@@ -1242,7 +1243,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
         if (pathname === '/api/inbox' && method === 'GET') return json(response, []);
         if (method === 'GET' && (pathname === '/api/host/update' || pathname === '/api/host/update/candidate')) return json(response, null);
         if (pathname === '/api/local-agents' || pathname === '/api/aihub-agents') return json(response, { agents: [] });
-        if (pathname === '/api/butler' && method === 'GET') return json(response, { rows: [], handoverThreshold: 600_000 });
+        if (pathname === '/api/butler' && method === 'GET') return json(response, { rows: [], handoverThreshold: 600_000, auto: true, messages: 1800, megabytes: 300 });
         if (pathname === '/api/polyforge/cards' && method === 'GET') {
           const project = job?.slug?.replace(/#\d+$/, '') ?? 'polyforge';
           return json(response, { cards: job ? [{
@@ -1332,7 +1333,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
           }
           return json(response, {
             sessions: [...rows.values()].filter(row => !row.kind && !row.draft)
-              .map(({ id, cwd, name, context, harness, modified, lastMessageAt, messages, seenAt, archived, pinnedAt, agent, startedBy, handedTo, age }) => ({ id, cwd, harness, agent, startedBy, handedTo, age,
+              .map(({ id, cwd, name, context, harness, modified, lastMessageAt, messages, seenAt, archived, pinnedAt, agent, startedBy, handedTo, handover, age }) => ({ id, cwd, harness, agent, startedBy, handedTo, handover, age,
                 name: name ?? context[0]?.content[0].text ?? agent?.name ?? '新会话', archived, lastMessageAt, seenAt, pinnedAt,
                 ...(name === undefined && !context.length && !agent && { blank: true }),
                 ...(messages !== null && { messageCount: messages ?? context.filter(row => row.role === 'user' || row.role === 'assistant').length }),
@@ -1598,12 +1599,19 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
             { name: 'skill:dataviz', description: 'Charts that read as one system', source: 'skill' },
           ] });
         }
+        if (input?.type === 'cancel_handover') { row.handover = row.advised; return json(response, { success: true }); }
+        if (input?.type === 'handover' && input.text === undefined) {
+          row.advised = row.handover;
+          row.handover = { ...(row.advised?.over && { over: row.advised.over }), step: 'waiting', byUser: true };
+          return json(response, { success: true });
+        }
         if (input?.type === 'handover') {
           const name = row.name ?? row.context[0].content[0].text, at = Date.now();
           const next = { ...row, id: `handed-${at}`, name, harness: input.harness ?? row.harness, contextUsage: undefined, usageStats: undefined, lastMessageAt: at, counted: 1, seenAt: at, running: false,
             context: [user(handoverText({ from: id, note: input.text, session: { name, history: `/state/sessions/${id}/history.jsonl` } }))], age: { rounds: 1, worked: 0 } };
           rows.set(next.id, next);
-          Object.assign(row, { archived: true, handedTo: next.id });
+          Object.assign(row, { archived: true, handedTo: next.id, handover: undefined, running: false });
+          next.handover = next.messages = undefined;
           return json(response, { success: true, sessionId: next.id, harness: next.harness, cwd: next.cwd });
         }
         if (input?.type === 'extension_ui_response') {

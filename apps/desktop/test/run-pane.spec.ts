@@ -1024,7 +1024,18 @@ test('票管家换代：没发出的字和附件搬到新会话；新会话已�
   await conversation(page).locator('input[type=file]').setInputFiles({ name: 'shot.png', mimeType: 'image/png',
     buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64') });
   await expect(files.getByRole('listitem')).toHaveCount(1);
+  await page.route('**/api/agent/butler-wi_a', route => route.request().postDataJSON()?.type === 'prompt'
+    ? route.fulfill({ status: 409, json: { accepted: false, error: '会话正在切换，暂不受理普通输入。', reason: 'lifecycle' } }) : route.fallback());
+  const typed = await composer(page).inputValue();
+  await conversation(page).getByRole('button', { name: /^发送/ }).click();
+  await expect(conversation(page)).toContainText('待发送 1 条消息');
+  await composer(page).fill('打了一半');
+  await conversation(page).locator('input[type=file]').setInputFiles({ name: 'shot.png', mimeType: 'image/png',
+    buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64') });
+  await expect(files.getByRole('listitem')).toHaveCount(1);
   await butlerIs(page, state, { generation: 2, sessionId: 'butler-wi_b' });
+  await expect(conversation(page)).toContainText(typed);
+  await expect(conversation(page)).not.toContainText('待发送 1 条消息');
   await expect(composer(page)).toHaveValue('打了一半');
   await expect(files.getByRole('listitem')).toHaveCount(1);
   await cardOf(page, 'docs#700').click();

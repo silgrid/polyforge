@@ -25,7 +25,7 @@ test('a saved layout comes back with its splits, tabs and selection', () => {
   assert.equal(new Set(listPanes(split.tree).map(pane => pane.id)).size, 3);
 });
 
-test('replace puts a session in the place of a tab and selects it; without that tab it opens in the pane', () => {
+test('replace puts a session in the place of a tab and leaves the view where it is; without that tab it opens in the pane', () => {
   let layout = reducePanes(initialPaneLayout, { type: 'open', row: row('a') });
   layout = reducePanes(layout, { type: 'open', row: row('b') });
   layout = reducePanes(layout, { type: 'split', pane: 0, axis: 'columns' });
@@ -33,11 +33,13 @@ test('replace puts a session in the place of a tab and selects it; without that 
   const tabs = (value: typeof layout) => listPanes(value.tree).map(pane => [pane.tabs.map(tab => tab.id), pane.active]);
   assert.deepEqual(tabs(layout), [[['a', 'b'], 'b'], [['c'], 'c']]);
   const replaced = reducePanes(layout, { type: 'replace', id: 'a', row: row('a2'), pane: layout.selected });
-  assert.deepEqual(tabs(replaced), [[['a2', 'b'], 'a2'], [['c'], 'c']]);
-  assert.equal(replaced.selected, 0);
-  assert.equal(replaced.reveal, layout.reveal + 1);
+  assert.deepEqual(tabs(replaced), [[['a2', 'b'], 'b'], [['c'], 'c']]);
+  assert.deepEqual([replaced.selected, replaced.reveal], [layout.selected, layout.reveal]);
+  const shown = reducePanes(replaced, { type: 'replace', id: 'b', row: row('b2'), pane: 1 });
+  assert.deepEqual(tabs(shown), [[['a2', 'b2'], 'b2'], [['c'], 'c']]);
+  assert.equal(shown.reveal, layout.reveal + 1);
   const reopened = reducePanes(replaced, { type: 'replace', id: 'gone', row: row('d'), pane: 1 });
-  assert.deepEqual(tabs(reopened), [[['a2', 'b'], 'a2'], [['c', 'd'], 'd']]);
+  assert.deepEqual(tabs(reopened), [[['a2', 'b'], 'b'], [['c', 'd'], 'd']]);
 });
 
 test('sessions that are gone are skipped and the selection falls back', () => {

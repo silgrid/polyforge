@@ -13,7 +13,7 @@ export function sessions(options: SessionOptions) {
   store.onChange = () => options.onChange?.();
   const harnessRegistry = createHarnessRegistry(options.adapters, options.stepAdapters, options.facts);
   const sharing = createSharing(options, store);
-  const turns = createTurns(options, store, harnessRegistry, sharing.lastButler, id => pages.forgetSeen(id));
+  const turns = createTurns(options, store, harnessRegistry, sharing.lastButler, id => pages.forgetSeen(id), { quiet: (id, well) => pages.handovers.quiet(id, well), idle: id => pages.handovers.idle(id) });
   const pages = createPages(options, store, turns, sharing, harnessAvailable);
   const workflows = createWorkflowSessions(options, store, turns, harnessAvailable);
   const { session, active } = turns;
@@ -51,7 +51,7 @@ export function sessions(options: SessionOptions) {
   }
 
   return {
-    start: turns.start, stop: turns.stop, resume: turns.resume, history, turn: turns.turn, lifecycleTurn: turns.lifecycleTurn,
+    start: turns.start, stop: turns.stop, resume: turns.resume, history, turn: turns.turn, writeNote: turns.writeNote,
     admit: turns.admit, onAvailable: turns.onAvailable, state: options.state, store, hosts: turns.hosts, hostFor: turns.hostFor,
     deadlineCause: turns.deadlineCause, progress: turns.progress, quotaUntil: turns.quotaUntil, heldMs: turns.heldMs,
     retryQuota: turns.retryQuota, endQuotaWait: turns.endQuotaWait, deliver: turns.deliver,
@@ -59,7 +59,7 @@ export function sessions(options: SessionOptions) {
     tasks: { run: (...args: Parameters<typeof run>) => run(...args).catch(refusal) },
     list: (_principal: Principal): Session[] => Array.from(store.sessions.values())
       .filter(item => item.kind !== 'workflow' || _principal.kind === 'user').map(item => ({ ...item })),
-    agents: pages.agents, busyHolds: pages.busyHolds, stopInside: pages.stopInside, rows: pages.rows, ensure: pages.ensure, startFrom: pages.startFrom, startedNamed: pages.startedNamed, removeUnused: pages.removeUnused,
+    agents: pages.agents, busyHolds: pages.busyHolds, stopInside: pages.stopInside, rows: pages.rows, ensure: pages.ensure, startFrom: pages.startFrom, startedNamed: pages.startedNamed, removeUnused: pages.removeUnused, tooLong: (id: string) => pages.handovers.due(session(id)),
     patch: pages.patch, erase: pages.erase, background: pages.background, worktrees: pages.worktrees, command: pages.command,
     ...workflows, publicSessions: sharing.publicSessions, butlerPublic: sharing.butlerPublic,
     contextUsage: (_principal: Principal, { id }: Ref) => {

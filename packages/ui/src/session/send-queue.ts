@@ -117,6 +117,13 @@ export function createSendQueue(storage: Store | undefined, count: (pending: num
       }
       changed();
     },
+    /** What has not gone yet waits for the session that took over; a change of an earlier message goes as a message. */
+    follow(from: string, to: string) {
+      if (!messages.some(item => item.session === from && item.state === 'held')) return;
+      messages = messages.map(({ editOf, afterTurn, went, ...item }) => item.session === from && item.state === 'held' ? { ...item, session: to }
+        : { ...item, ...(editOf !== undefined && { editOf }), ...(afterTurn && { afterTurn }), ...(went && { went }) });
+      changed();
+    },
     remove(session: string, requestId: string) {
       const left = messages.filter(item => item.session !== session || item.requestId !== requestId);
       if (left.length === messages.length) return;

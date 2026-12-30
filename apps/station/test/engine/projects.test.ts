@@ -30,7 +30,7 @@ async function setup(t: TestContext, models: string[], ready = false, butler: { 
     piAvailable?: boolean; antigravityAvailable?: boolean;
     antigravityCatalog?: Catalog | null | (() => Promise<Catalog | null>); codexCatalog?: Catalog;
     reply?: (text: string) => string | undefined; failWrite?: (text: string, count: number) => boolean;
-    handbook?: () => { text: string } | undefined;
+    handbook?: () => { text: string } | undefined; usedTokens?: number; messages?: (prompts: number) => number;
     ticket?: false;
     ownerBox?: string; queue?: () => unknown[]; submitted?: string[] }) {
   const root = mkdtempSync(join(tmpdir(), 'projects-'));
@@ -76,7 +76,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
           await extra?.beforeSettle?.(text, prompts.length);
           const reply = extra?.reply?.(text);
           if (reply !== undefined) input.onEvent({ type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text: reply }] } });
-          if (prompts.length === 1) input.onEvent({ type: 'context_usage', usedTokens: 900, contextWindow: 1000 });
+          if (prompts.length === 1) input.onEvent({ type: 'context_usage', usedTokens: extra?.usedTokens ?? 900, contextWindow: 1000 });
           input.onEvent({ type: 'agent_settled' });
         },
         async abort() {}, async close() {
@@ -102,6 +102,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
       PF_STATION_WORKSPACE: cwd, PF_STATION_PF: join(root, 'absent-pf'),
     }), adapters }), served.services)
     : stationServices({ state: root, workspace: cwd, adapters,
+      ...(extra?.messages && { handover: () => () => ({ handoverThreshold: 600_000, auto: true, messages: extra.messages!(prompts.length), megabytes: 0, since: 0 }) }),
       ...(extra?.facts ? { facts: extra.facts } : {}) }, undefined, line => logs.push(line));
   const guard = new Guard({ root, hub: 'local', bus: station.bus, slots: station.slots, stepTimeoutMs: 60_000,
     async stop() {}, pendingwrites: { async enqueue() {} } });
@@ -560,7 +561,7 @@ test(`a direct session private mail handover pauses ordinary admission while a s
   assert.match(prompts[1], /请写一份交接说明/);
   const during = station.sessions.admit({ id: oldId, text: 'during switch', source: 'agent' });
   assert.equal(during instanceof Promise, false);
-  assert.deepEqual(during, { outcome: 'deferred', reason: 'lifecycle', detail: '管家换代中，暂不受理普通输入。' });
+  assert.deepEqual(during, { outcome: 'deferred', reason: 'lifecycle', detail: '会话正在切换，暂不受理普通输入。' });
   const pending = await station.mailbox.local({ kind: 'user' }).send({
     to: `session:${oldId}`, text: 'pending before handover', scope,
   });
@@ -1202,4 +1203,18 @@ test('ticket butler opening preface carries the member address book from the rea
   assert.ok(prompt.includes(`| work | agent:${members.agents.work}@localhost | work |`), prompt);
   assert.ok(prompt.includes(`| butler | agent:${members.butler}@localhost | 票管家 |`), prompt);
   assert.match(prompt, /票管家手册/);
+});
+
+test('a ticket butler hands over by the number of messages alone', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { row, prompts, wake } = await setup(t, ['pi:local/small'], false, undefined, { usedTokens: 10, messages: prompts => prompts === 2 ? 2 : 0,
+    echoUser: true, reply: text => text.includes('请写一份交接说明') ? '说明' : '好' });
+  for (const times of [1, 2]) {
+    wake();
+    t.mock.timers.tick(1_000);
+    await t.waitFor(() => assert.ok(prompts.length >= times), { timeout: 5_000 });
+    for (let turn = 0; turn < 50; turn++) await setImmediate();
+  }
+  await t.waitFor(() => assert.equal(row.view().generation, 2), { timeout: 5_000 });
+  assert.match(prompts[2]!, /请写一份交接说明/);
 });

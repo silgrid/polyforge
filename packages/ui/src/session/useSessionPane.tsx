@@ -2,7 +2,7 @@ import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, us
 import type { BackgroundTask, ContextUsage } from '@polyforge/contract';
 import { hostBackground, onHostBackground } from '../kit/background-store.ts';
 import { connectionSnapshot, subscribeConnection } from '../kit/connection-status.ts';
-import { childUnfinishedText, errorText, handoverPrompt, harnessFacts, harnessLabel, reloadable, runtimeCapability, sessionBusyText } from '@polyforge/contract';
+import { errorText, harnessFacts, harnessLabel, reloadable, runtimeCapability, sessionBusyText } from '@polyforge/contract';
 import type { Answer, DeliveryMode, History, ImageAttachment, Lease, Message } from '@polyforge/contract';
 import { connectionLink } from '../kit/connection-status.ts';
 import type { ConnectionLink } from '../kit/connection-status.ts';
@@ -16,7 +16,7 @@ import type { MessageActions } from './SessionMessage.tsx';
 import { TicketWordsContext, useTicketMembers } from './TicketInput.tsx';
 import type { Turn } from './TurnRail.tsx';
 import { TurnActivity } from './TurnActivity.tsx';
-import { answerTo, recentHistory } from './session-history.ts';
+import { recentHistory } from './session-history.ts';
 import { cachedHistory, keepHistory } from './history-cache.ts';
 import { useSessionPermissions } from './SessionPermissions.tsx';
 import { emptyToolRuns, reduceToolRuns } from './tool-runs.ts';
@@ -43,7 +43,7 @@ import { emptyQueue, openLink } from './live/link.ts';
 import type { SessionLink } from './live/link.ts';
 import { toast } from '../kit/ui/index.ts';
 import { FeedbackContext } from '../kit/feedback/context.ts';
-import type { Handover } from './Handover.tsx';
+import type { Handover, HandoverChange } from './Handover.tsx';
 import { useStartedWork } from './StartedSessions.tsx';
 import { reportPrompt } from './session-report.ts';
 import { onSessionReloaded, reloadSession } from './session-reload.ts';
@@ -553,17 +553,12 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   const forkWhy = busyWhy('新开会话') ?? (fork ? forkUnknownText : undefined);
   const messageLocks = useMemo(() => ({ edit: editWhy, fork: forkWhy }), [editWhy, forkWhy]);
   const started = useStartedWork(id, connection);
-  const [handoverNote, setHandoverNote] = useState<string>();
-  const asked = messages.findLastIndex(message => message.role === 'user');
-  const told = !pending && messages[asked]?.text === handoverPrompt ? answerTo(messages[asked], messages.slice(asked + 1), history) : undefined;
-  const written = !told || told.failed || (!told.woken && (paused || turnFailed)) ? undefined : told.text;
+  const [ownNote, setOwnNote] = useState(false);
+  const change = (wanted: HandoverChange) => void onHandover!(wanted).catch(failure => toast(errorText(failure), { tone: 'error' }));
   const handover: Handover | undefined = !onHandover || loading || session.archived || session.startedBy || unavailable || !messages.length ? undefined : {
-    why: busyWhy('交接', true) ?? (started[0] && childUnfinishedText(started[0].row.title)),
-    step: (pending ?? messages[asked])?.text !== handoverPrompt ? undefined
-      : sending || pending?.phase === 'sent' || (status.running && !told?.woken) ? 'writing' : written ? 'written' : 'failed',
-    written, note: handoverNote, choice: harnessChoice,
-    timers: tasks.filter(task => task.kind === 'cron').map(task => task.label),
-    start: () => noModels ? setHandoverNote('') : sendOutsideDraft(randomUuid(), handoverPrompt), edit: setHandoverNote, confirm: onHandover,
+    now: session.handover, said: session.messageCount, bytes: session.age?.bytes, own: ownNote, choice: harnessChoice, timers: tasks.filter(task => task.kind === 'cron').map(task => task.label),
+    start: () => noModels ? setOwnNote(true) : change({ type: 'handover' }), cancel: () => change({ type: 'cancel_handover' }), write: setOwnNote,
+    confirm: (text, harness) => onHandover({ type: 'handover', text, ...(harness && { harness }) }),
   };
   const composerOpen = !record && !unavailable && (!session.archived || status.running);
   const composerForm = useRef<HTMLFormElement>(null);

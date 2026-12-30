@@ -22,6 +22,34 @@ test('candidatePicks reads a chain candidate as session picks', () => {
   assert.equal(candidatePicks('pi:'), undefined);
 });
 
+const caller = (route: ReturnType<typeof signedIn>) => async (method: string, path: string, body?: unknown, origin: string | null = 'https://host.test') => {
+  const req = Object.assign(Readable.from(body ? [Buffer.from(JSON.stringify(body))] : []),
+    { method, url: path, headers: { ...(origin ? { origin } : {}), 'content-type': 'application/json' } });
+  const answer: { status: number; body: any } = { status: 0, body: {} };
+  const res = { writeHead(status: number) { answer.status = status; return res; }, setHeader() {}, end(text: string) { answer.body = JSON.parse(text); } };
+  assert.ok(await route(req as never, res as never, new URL(path, 'https://host.test'), { token: 't', verify() {}, origin: new URL('https://host.test') }));
+  return answer;
+};
+
+test('each handover setting is saved alone, and a wrong one is refused', async t => {
+  const state = mkdtempSync(join(tmpdir(), 'handover-settings-'));
+  t.after(() => rmSync(state, { recursive: true, force: true }));
+  const call = caller(signedIn(butlerPages({ hubs: new Map(), mailbox: { ownerInbox: () => [] } } as never, state, undefined as never)));
+  const read = async () => {
+    const { handoverThreshold, auto, messages, megabytes } = (await call('GET', '/api/butler')).body;
+    return [handoverThreshold, auto, messages, megabytes];
+  };
+  assert.deepEqual(await read(), [600_000, true, 1800, 300]);
+  for (const change of [{ handoverThreshold: 300_000 }, { auto: false }, { messages: 0 }, { megabytes: 50 }]) {
+    assert.equal((await call('PUT', '/api/butler/settings', change)).status, 200);
+  }
+  assert.deepEqual(await read(), [300_000, false, 0, 50]);
+  for (const wrong of [{}, { handoverThreshold: 0 }, { messages: 99 }, { megabytes: 1.5 }, { auto: 1 }, { since: 0 }]) {
+    assert.equal((await call('PUT', '/api/butler/settings', wrong)).status, 400);
+  }
+  assert.deepEqual(await read(), [300_000, false, 0, 50]);
+});
+
 test('a station keeps project drivers, decisions and mailbox replies in their own hub across restarts', async t => {
   const root = mkdtempSync(join(tmpdir(), 'butler-pages-'));
   const state = join(root, 'state'), factory = join(root, 'factory');
@@ -65,14 +93,7 @@ test('a station keeps project drivers, decisions and mailbox replies in their ow
   const custom = join(root, 'data/custom-workflows');
   const { lanes, handbook } = workflow({ factory, custom });
   const route = signedIn({ ...butlerPages(services, state, handbook), ...executionPages(services, { lanes, custom }) });
-  const call = async (method: string, path: string, body?: unknown, origin: string | null = 'https://host.test') => {
-    const req = Object.assign(Readable.from(body ? [Buffer.from(JSON.stringify(body))] : []),
-      { method, url: path, headers: { ...(origin ? { origin } : {}), 'content-type': 'application/json' } });
-    const answer: { status: number; body: any } = { status: 0, body: {} };
-    const res = { writeHead(status: number) { answer.status = status; return res; }, setHeader() {}, end(text: string) { answer.body = JSON.parse(text); } };
-    assert.ok(await route(req as never, res as never, new URL(path, 'https://host.test'), { token: 't', verify() {}, origin: new URL('https://host.test') }));
-    return answer;
-  };
+  const call = caller(route);
   const scope = { hub: 'default', project: 'alpha' }, address = butlerAddress(scope);
   const box = services.mailbox.for({ kind: 'butler' }, scope);
   const { id } = await box.send(address, 'owner', { text: '要继续吗？', options: [{ id: 'yes', label: '继续' }] });

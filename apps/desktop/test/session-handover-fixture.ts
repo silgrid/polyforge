@@ -28,12 +28,13 @@ export const notice = (source: string, words: string) => ({ ...say('user', words
 export const letter = handoverText({ from: old, note, session: { name: title, history: `/var/lib/polyforge/sessions/${old}/history.jsonl` } });
 const talk = [say('user', '手机宽度的测试还差哪几条？'), say('assistant', '还差 `login-phone.spec.ts` 一条：390 宽时，键盘弹出来会挡住「重试」按钮。')];
 export const asked = [...talk, say('user', handoverPrompt)], answered = [...asked, say('assistant', note)];
+export const past = { over: { messages: 1800 } }, over = '已有 1,856 条消息，建议换到新会话接着聊。', byItself = '满 1,800 条消息，自动换到新会话。';
 
 type Scene = { context?: object[]; used?: number; autoCompact?: number | false; timers?: string[]; first?: object; more?: object[]; archived?: string[] };
 export function handoverWorld({ context = talk, used = 104_000, autoCompact = 167_000, timers = [], first = {}, more = [], archived = [] }: Scene = {}) {
   const now = Date.now(), cwd = '/fixture/work';
   return {
-    empty: true, archived, harnesses: { pi: 'ready', claude: 'ready', codex: 'ready' },
+    empty: true, archived, messageCounts: { [old]: 1856 }, harnesses: { pi: 'ready', claude: 'ready', codex: 'ready' },
     backgrounds: timers.map((label, at) => ({ session: old, task: { taskId: `cron-${at}`, kind: 'cron', label, status: 'running', nextAt: now + 16 * hour } })),
     workspaces: { list: [{ path: cwd, name: 'web-app', bindings: [{ profile: 'default', projects: ['web-app'] }] }] },
     sessions: [{ id: old, name: title, harness: 'claude', cwd, context, age: { rounds: 46, worked: 200 * minute, bytes: 12 * mb },
@@ -50,12 +51,21 @@ export const handedOver = { archived: [old], first: { handedTo: next, context: a
 
 export const ring = (page: Page) => page.getByRole('button', { name: /^(?:上下文用量|主机未报告上下文用量)/ });
 export const age = (page: Page) => page.getByRole('region', { name: '这个会话' });
-export const notices = (page: Page) => page.locator('.session-notices');
-export const dialog = (page: Page) => page.getByRole('dialog', { name: '交接给新会话' });
+export const chip = (page: Page, going = false) => page.locator('.session-meta').getByRole('button', { name: going ? '交接中' : '交接', exact: true });
+export const pop = (page: Page) => page.locator('.session-handover-pop').getByRole('dialog', { name: '交接给新会话' });
+export const dialog = (page: Page) => page.locator('dialog[open]');
 export const link = (page: Page) => page.locator('.session-started-by');
-export const body = (page: Page) => dialog(page).getByRole('textbox', { name: '交接说明（可以改）' });
+export const body = (page: Page) => dialog(page).getByRole('textbox', { name: '交接说明' });
 export const post = async (page: Page, path: string, data: object) =>
   expect((await page.request.post(`/__fixture/${path}`, { data: { id: old, ...data } })).ok(), path).toBe(true);
 export const emit = (page: Page, event: object) => post(page, 'emit', { event });
 export const calls = async (page: Page, type: string) =>
   (await (await page.request.get('/__fixture/trace')).json() as { type?: string; pathname: string }[]).filter(call => call.type === type);
+/** As the host does it, with no page asking. */
+export const handsOver = async (page: Page) => expect((await page.request.post(`/api/agent/${old}`,
+  { headers: { origin: new URL(page.url()).origin }, data: { type: 'handover', text: note } })).ok()).toBe(true);
+/** What the host answers while the session is being handed over, and afterwards. */
+export const refusesWords = (page: Page) => page.route(`**/api/agent/${old}`, route => route.request().postDataJSON()?.type === 'prompt'
+  ? route.fulfill({ status: 409, json: { accepted: false, error: '会话正在切换，暂不受理普通输入。', reason: 'lifecycle' } }) : route.fallback());
+export const picture = { name: 'shot.png', mimeType: 'image/png',
+  buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64') };

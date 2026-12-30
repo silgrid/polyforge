@@ -1219,7 +1219,7 @@ test('only a running tool keeps a paused host busy: no step, woken step, butler 
 
   const summary = Promise.withResolvers<void>();
   t.mock.method(sessions, 'contextUsage', () => ({ usedTokens: 1e9, contextWindow: 1e9 }));
-  const handover = t.mock.method(sessions, 'lifecycleTurn', () => summary.promise);
+  const handover = t.mock.method(sessions, 'writeNote', async () => { await summary.promise; return ''; });
   t.mock.method(sessions.store, 'history', () => ({ messages: [], entryIds: [] }));
   sessions.store.sessions.set('sess_butler', { id: 'sess_butler', butler: { cell: 'default', project: 'p', wi: 'wi_run', generation: 1 } } as never);
   const { lifecycle } = start.mock.calls[0].arguments[1];

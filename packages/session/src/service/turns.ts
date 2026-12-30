@@ -1,6 +1,7 @@
 import { mkdir } from 'node:fs/promises';
+import type { HandoverSettings } from '@polyforge/settings/host';
 import { failure as refused, GoRawJSON, PfError } from '@polyforge/kernel';
-import { object, reasonCode, type BackgroundTask } from '@polyforge/contract';
+import { handoverPrompt, object, reasonCode, type BackgroundTask } from '@polyforge/contract';
 import { claudeStepEnv } from '@polyforge/contract/host';
 import { cleanup, cleanupBoundMs, commitTrailer, harnessDir, linkStepTMP, stepPath, stepTMPDir, stepTMPLink } from '../runtime/proc/index.ts';
 import { claudeConfigDir, readClaudeSettingsEnv } from '@polyforge/settings/host';
@@ -23,6 +24,8 @@ export type SessionOptions = {
   adapters: Partial<Record<Harness, Adapter>> & { pi: Adapter; claude: Adapter };
   takeNextForDispatch?(input: { id: string; token: string; dispatch?: string }): Promise<NextDispatchInput | undefined>;
   stepAdapters?: Partial<Record<Harness, Adapter>>;
+  /** Reads the settings once, for all the sessions asked about. */
+  handover?(): (session: Session) => HandoverSettings;
   limits?: TurnLimits | ((id: string) => TurnLimits);
   stayRound?(id: string): boolean;
   workspaceFor?(session: Session): string;
@@ -117,7 +120,7 @@ const goOnText = '订阅额度恢复了，从停下的地方接着做；已经�
 const resetSlackMs = 60_000;
 
 export function createTurns(options: SessionOptions, store: SessionStore, harnessRegistry: ReturnType<typeof createHarnessRegistry>,
-  lastButler: Sharing['lastButler'], forgetSeen: (id: string) => void) {
+  lastButler: Sharing['lastButler'], forgetSeen: (id: string) => void, handovers: { quiet(id: string, well?: boolean): void; idle(id: string): void }) {
   const live = new Map<string, SessionHost>();
   const stopping = new Map<string, { closed: Promise<void>; cause?: string }>();
   const watches = new Map<string, ReturnType<typeof watchTurn>>();
@@ -403,6 +406,7 @@ export function createTurns(options: SessionOptions, store: SessionStore, harnes
       const current = rounds.get(id);
       const native = spontaneous.has(id);
       const pending = waiting.get(id);
+      if (!host.closed) handovers.quiet(id, cause === undefined && !error);
       if (!current && !native && pending && cause === undefined && !error) return;
       if (error && resetsAt && (current || native) && (watches.has(id) || butler)) {
         error = undefined;
@@ -447,6 +451,7 @@ export function createTurns(options: SessionOptions, store: SessionStore, harnes
       if (task.status === 'running' || live.get(id) !== host) return;
       if (host.status().running) backgroundEndedDuringRound.add(id);
       delayReconsider(id);
+      if (!host.closed) handovers.quiet(id);
     }, undefined, event => {
       if (live.get(id) !== host) return;
       if (event.type === 'agent_start' && waiting.has(id) && !rounds.has(id) && !spontaneous.has(id)) {
@@ -460,7 +465,7 @@ export function createTurns(options: SessionOptions, store: SessionStore, harnes
       }
       if (settled(event)) finish(event, event.interrupted ? exitCause ?? 'exit_other' : event.aborted ? 'aborted'
         : error ? classifyExitFacts({ stderrTail: '', lastErrors: [watches.get(id)?.failure() || error], turnError: true }) : undefined);
-    }, () => { notifyLifecycle(id); notifyAvailable(id); }, boundary, () => notifySteer(id));
+    }, () => { notifyLifecycle(id); notifyAvailable(id); handovers.idle(id); }, boundary, () => notifySteer(id));
     live.set(id, host);
     host.watchExit(() => {
       if (live.get(id) !== host) return;
@@ -554,7 +559,7 @@ export function createTurns(options: SessionOptions, store: SessionStore, harnes
     if (!host) return { outcome: 'refused', reason: 'not-running', detail: 'Session is not running.', status: 409 };
     const source = input.source ?? 'user';
     if (!internal && paused.has(input.id)) {
-      return { outcome: 'deferred', reason: 'lifecycle', detail: '管家换代中，暂不受理普通输入。' };
+      return { outcome: 'deferred', reason: 'lifecycle', detail: '会话正在切换，暂不受理普通输入。' };
     }
     if (source !== 'user' && holds.has(input.id) && !holds.get(input.id)!.due) {
       return { outcome: 'deferred', reason: 'session-busy', detail: '在等订阅额度，恢复后再送。' };
@@ -696,6 +701,17 @@ export function createTurns(options: SessionOptions, store: SessionStore, harnes
     finally { signal?.removeEventListener('abort', cancel); }
   }
 
+  /** Has the session write its handover note, and gives what it said. */
+  async function writeNote(id: string, signal?: AbortSignal): Promise<string> {
+    const mark = store.history(id, 1).entryIds.at(-1);
+    await lifecycleTurn({ kind: 'user' }, { id, text: handoverPrompt }, signal);
+    let page = store.history(id, 100);
+    if (mark && !page.entryIds.includes(mark)) page = store.history(id, Number.MAX_SAFE_INTEGER);
+    const at = mark ? page.entryIds.lastIndexOf(mark) : -1;
+    const said = page.messages.slice(at + 1).flatMap(message => message && 'role' in message && message.role === 'assistant' ? message.content : []);
+    return said.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n\n');
+  }
+
   function sessionBusy(id: string): boolean {
     const host = live.get(id);
     const status = host?.status();
@@ -718,7 +734,7 @@ export function createTurns(options: SessionOptions, store: SessionStore, harnes
   }
 
   return {
-    start, stop, resume, turn, lifecycleTurn, admit, onAvailable, hosts: live, hostFor, session, active, sessionBusy, drop,
+    start, stop, resume, turn, writeNote, holdSession, admit, onAvailable, hosts: live, hostFor, session, active, sessionBusy, drop,
     hostOf: (id: string) => live.get(id),
     deadlineCause: (id: string, budgetMs: number) => stopping.get(id)?.cause ?? supervisionCause(id, watches.get(id)?.deadlineCause(budgetMs)),
     progress: (id: string) => watches.get(id)?.progress(),

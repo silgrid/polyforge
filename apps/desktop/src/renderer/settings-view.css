@@ -446,7 +446,7 @@ html:has(> body > #root > .app-shell > .pf-settings[open]) { overflow: hidden; }
 }
 .pf-settings[data-phone] .pf-set-row-control .pf-inline-input,
 .pf-settings[data-phone] .pf-set-row-control .pf-inline-select { width: 180px; }
-.pf-settings .pf-set-row-control :is(.pf-set-number, .pf-inline-input[inputmode='numeric'], .pf-inline-input[inputmode='decimal']) { width: 84px; text-align: right; }
+.pf-settings .pf-set-row-control :is(.pf-set-number, .pf-inline-input[inputmode='numeric'], .pf-inline-input[inputmode='decimal']) { width: 96px; text-align: right; }
 .pf-settings[data-phone] .pf-set-row-control :is(.pf-set-number, .pf-inline-input[inputmode='numeric'], .pf-inline-input[inputmode='decimal']) { width: 96px; }
 .pf-settings .pf-terminal-themes-block { display: grid; gap: 8px; }
 .pf-settings .pf-set-row-control .pf-set-select {

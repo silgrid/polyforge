@@ -1,18 +1,13 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { write } from '@polyforge/kernel';
+import { readHandoverSettings, saveHandoverSettings } from '@polyforge/settings/host';
 import { maxHandbookBytes } from '@polyforge/execution';
 import { butlerHandbookParts, isButlerHandbookPart, type workflow } from '@polyforge/workflow/host';
 import { owner, type StationServices } from '../services.ts';
+import { handoverRanges, inRange, rangeText } from '@polyforge/contract';
 import { HttpError, json, readJson, type Data } from '../http.ts';
 import type { PageBindings, PageCall, PageHandler } from './page.ts';
 
 export function butlerPages(services: StationServices, state: string, handbook: ReturnType<typeof workflow>['handbook']): PageBindings {
-  const file = join(state, 'butler', 'settings.json');
-  services.threshold = () => {
-    try { return JSON.parse(readFileSync(file, 'utf8')).handoverThreshold; }
-    catch { return 600_000; }
-  };
+  services.threshold = () => readHandoverSettings(state).handoverThreshold;
   const post = (run: (input: Data, params: PageCall['params']) => Promise<Data>): PageHandler => async call => {
     if (call.req.headers.origin !== call.origin.origin) throw new HttpError(403, '需要主机页面发起的请求（Origin）。');
     const input = await readJson(call.req, maxHandbookBytes + 1024);
@@ -72,12 +67,13 @@ export function butlerPages(services: StationServices, state: string, handbook: 
       const rows = [...services.hubs.values()].flatMap(({ projects }) =>
         [...new Map<string, Mapped>([...projects.rows, ...projects.unread]).values()].map(item => view(item, questions, wanted)));
       call.verify();
-      json(call.res, 200, { handoverThreshold: services.threshold(), rows });
+      json(call.res, 200, { ...readHandoverSettings(state), rows });
     },
-    'PUT /api/butler/settings': post(async ({ handoverThreshold: value }) => {
-      if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 50_000 || value > 2_000_000) throw new HttpError(400, '交接阈值须是 50000 到 2000000 之间的整数。');
-      write(file, Buffer.from(JSON.stringify({ handoverThreshold: value })), 0o600);
-      return { handoverThreshold: value };
+    'PUT /api/butler/settings': post(async input => {
+      const [[key, value] = []] = Object.entries(input), range = handoverRanges[key as keyof typeof handoverRanges];
+      if (key !== 'auto' && !range) throw new HttpError(400, '没有这个设置。');
+      if (range ? !inRange(range, value) : typeof value !== 'boolean') throw new HttpError(400, range ? rangeText(range) : '开关只能开或关。');
+      return saveHandoverSettings(state, { [key!]: value });
     }),
     'GET /api/butler/handbook': async call => {
       const query = call.url.searchParams;

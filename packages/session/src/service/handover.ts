@@ -7,11 +7,14 @@ export function handover({ store, hostFor, sessionBusy, deliver, drop, calledOf,
   store: SessionStore; deliver(input: { id: string; text: string; source: 'agent' }): Promise<unknown>; calledOf(session: Session): string;
   picksOn(harness: Harness, replaces: string): Promise<SessionInitialOptions>; moved?(from: string): void;
 }) {
-  return async (old: Session, text: string, harness: Harness): Promise<Session> => {
+  function refusal(old: Session): string | undefined {
+    const atWork = [...store.sessions.values()].find(({ id, startedBy }) => startedBy === old.id && sessionBusy(id));
+    return old.archived ? '会话已归档，不能交接。' : hostFor(old).stopRefusal('交接')?.text ?? (atWork && childUnfinishedText(calledOf(atWork)));
+  }
+  async function run(old: Session, text: string, harness: Harness): Promise<Session> {
     const { requested, access, agent, public: shared, pinnedAt } = old, name = calledOf(old).replace(/\s+/gu, ' ');
     const host = hostFor(old), started = [...store.sessions.values()].filter(row => row.startedBy === old.id);
-    const atWork = started.find(({ id }) => sessionBusy(id));
-    const why = old.archived ? '会话已归档，不能交接。' : host.stopRefusal('交接')?.text ?? (atWork && childUnfinishedText(calledOf(atWork)));
+    const why = refusal(old);
     if (why) throw failure(409, why, { accepted: false });
     const next = await host.fork(async verify => {
       const picks = harness === old.harness ? { requested } : await picksOn(harness, old.id);
@@ -30,5 +33,6 @@ export function handover({ store, hostFor, sessionBusy, deliver, drop, calledOf,
     });
     await host.stopFor('归档').catch(error => process.stderr.write(`${old.id}: ${errorText(error)}\n`));
     return next;
-  };
+  }
+  return { run, refusal };
 }

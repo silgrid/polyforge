@@ -15,10 +15,10 @@ import type { AppHost } from '../shared/client-app-bridge.ts';
 import { phoneHosts } from './app-hosts.ts';
 import { groupRunCards, useButlers, useCards, type RunPaneFocus } from '@polyforge/ui/execution';
 import type { WorkItemFocus } from '@polyforge/ui/workitem';
-import { emptyComposer, unsentContent } from '@polyforge/ui/session/pane';
+import { emptyComposer, movedDraft, unsentContent } from '@polyforge/ui/session/pane';
 import type { ComposerState } from '@polyforge/ui/session/pane';
 import { fileEdits } from '@polyforge/ui/files/model';
-import { useSessionList } from '@polyforge/ui/session/list';
+import { heirOf, useSessionList } from '@polyforge/ui/session/list';
 import { useWorkspaceRead } from '@polyforge/ui/workspace';
 import type { ScopeWorkspaces } from '@polyforge/ui/kit/components';
 import { harnessChoice, useWorkstationSettings } from '@polyforge/ui/settings/read';
@@ -559,6 +559,23 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     });
   }
 
+  function moveDraft(from: string, to: string) {
+    setComposers(current => {
+      const sessions = current && movedDraft(current.sessions, from, to);
+      return sessions ? { ...current, sessions } : current;
+    });
+    sendQueue().follow(from, to);
+  }
+  const handedOver = connection?.list.sessions;
+  useEffect(() => {
+    const follow = () => { for (const id of new Set([...composers?.sessions.keys() ?? [], ...sendQueue().all().map(({ session }) => session)])) {
+      const next = heirOf(handedOver ?? [], id);
+      if (next !== id) moveDraft(id, next);
+    } };
+    follow();
+    return sendQueue().subscribe(follow);
+  }, [composers, handedOver]);
+
   function dropComposer(id: string) {
     setComposers(current => {
       if (!current?.sessions.has(id)) return current;
@@ -792,14 +809,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
       dispatchPanes({ type: 'replace', id: previous.id, row, pane });
       sessionReplaced(previous.id, row.id);
       focusNewSession.current = row.id;
-      setComposers(current => {
-        const composer = current?.key === key ? current.sessions.get(previous.id) : undefined;
-        if (!current || !composer) return current;
-        const sessions = new Map(current.sessions);
-        sessions.delete(previous.id);
-        sessions.set(row.id, { ...composer, pending: undefined });
-        return { ...current, sessions };
-      });
+      moveDraft(previous.id, row.id);
       return deleteUnused(key, previous);
     }, undefined, previous.id);
   }
@@ -828,7 +838,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     groupLabel: (row: Session) => groupLabel(row, registered), placeLabel: (row: Session) => placeLabel(row, registered), narrow, erasingRunning, keptWorktrees, currentDirectory, dataScope, dataConnectionAction,
     addWorkspaceAction, dataBlocked, teamUnreadLabel, runningJobsLabel, filesVisible, filePlaces, fileRoots, filesKey,
     openInFiles, referenceTarget, openWorkItem, sessionRefs, openTask, pickable,
-    updateSessionComposer, openHostDialog, signIn, addedWorkspace, closeMobileNav, setPanel, togglePanel, closePanel,
+    updateSessionComposer, moveDraft, openHostDialog, signIn, addedWorkspace, closeMobileNav, setPanel, togglePanel, closePanel,
     previewOrigin, resizeSidebar, configure, closeConnect, readList, eraseSession, recordFork, forkFrom, handOver, continueSession,
     switchHarness, dispatchFromPanes, closing, closeBlank };
 }

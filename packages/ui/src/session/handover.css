@@ -1,0 +1,88 @@
+.session-view .session-meta .session-handover-chip,
+.session-view .session-meta .session-handover-chip:is(:hover, [aria-expanded='true']) {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  margin-inline-start: 4px;
+  padding-inline: 9px;
+  background: var(--amber-bg);
+  color: var(--amber);
+}
+
+.session-view .session-meta .session-handover-chip[data-step],
+.session-view .session-meta .session-handover-chip[data-step]:is(:hover, [aria-expanded='true']) {
+  background: var(--green-bg);
+  color: var(--green);
+}
+
+.session-handover-chip > i,
+.session-handover-pop li[data-state='now'] > i {
+  box-sizing: border-box;
+  width: 10px;
+  height: 10px;
+  border: 2px solid currentColor;
+  border-top-color: transparent;
+  border-radius: 50%;
+  corner-shape: round;
+  animation: pf-spin .8s linear infinite;
+}
+
+.session-handover-pop p:first-child {
+  margin-top: 0;
+}
+
+.session-handover-pop ol {
+  display: grid;
+  gap: 9px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.session-handover-pop li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+}
+
+.session-handover-pop li > i {
+  flex: none;
+  box-sizing: border-box;
+  width: 14px;
+  height: 14px;
+  border: 1.5px solid var(--line);
+  border-radius: 50%;
+  corner-shape: round;
+}
+
+.session-handover-pop li[data-state='now'] {
+  color: var(--text);
+  font-weight: var(--pf-ui-medium);
+}
+
+.session-handover-pop li[data-state='now'] > i {
+  width: 14px;
+  height: 14px;
+  color: var(--green);
+}
+
+.session-handover-pop li[data-state='done'] > i {
+  border: 0;
+  background: var(--green);
+  clip-path: polygon(14% 52%, 26% 40%, 42% 56%, 76% 20%, 88% 32%, 42% 80%);
+}
+
+.session-handover-pop small {
+  margin-inline-start: auto;
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.session-handover-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 12px;
+}

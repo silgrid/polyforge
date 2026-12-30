@@ -48,6 +48,8 @@ export type Session = {
   startedBy?: string;
   /** The session that took over. */
   handedTo?: string;
+  /** `over`: the line it passed. `step`: it is being handed over, else it had better be. `since`: when its note was begun. */
+  handover?: { over?: { messages: number } | { megabytes: number }; step?: 'waiting' | 'writing' | 'moving'; since?: number; byUser?: true; failed?: string };
   age?: SessionAge;
 };
 export type SessionStart = { harness: Harness; agent?: undefined } | { agent: string; harness?: undefined };

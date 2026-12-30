@@ -1477,7 +1477,7 @@
   margin-inline-start: auto;
 }
 
-.session-location > .session-icon {
+:is(.session-location, .session-started-by) > .session-icon {
   flex: none;
   width: 13px;
   height: 13px;
@@ -1507,6 +1507,9 @@
 .session-view .session-started-by > .session-link {
   flex: none;
   min-height: 36px;
+}
+
+.session-view .session-started-by > span + .session-link {
   margin-inline-start: auto;
 }
 
@@ -2190,19 +2193,8 @@
 
 .session-context-detail .session-handover-button {
   min-height: 36px;
-  margin-top: 8px;
   padding: 5px 10px;
   border: var(--hair) solid var(--line);
-}
-
-.session-handover-button[aria-disabled],
-.session-notice .session-link[aria-disabled] {
-  opacity: .55;
-}
-
-.session-notice.session-handover {
-  background: var(--hover);
-  color: var(--text);
 }
 
 .session-handover-timers {
