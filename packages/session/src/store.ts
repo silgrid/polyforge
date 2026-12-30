@@ -423,8 +423,9 @@ export class SessionStore {
         process.stderr.write(`${row.id}: ${errorText(error)}\n`);
       }
     };
-    for (const row of this.sessions.values()) if (row.startedBy === old.id) put(row, { startedBy: next.id });
     if (old.handedTo !== next.id) put(old, { archived: true, handedTo: next.id });
+    const last = this.heir(next.id);
+    for (const row of this.sessions.values()) if (row.startedBy === old.id) put(row, { startedBy: last });
   }
 
   historyFile(id: string): string { return join(this.root, id, 'history.jsonl'); }

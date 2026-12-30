@@ -16,7 +16,6 @@ import { steerMessage, steerPiSubagent } from '../pi-steer.ts';
 import { piSessionWorktrees, piSubagentWorktree, removePiSubagentWorktree } from '../pi-worktree.ts';
 import { forkSession, rewindSession } from '../fork.ts';
 import { TranscriptSizes } from '../transcript-size.ts';
-import { sessionRules } from '../adapters/session-rules.ts';
 import { autoHandover } from './auto-handover.ts';
 import { carry } from './carry.ts';
 import { handover } from './handover.ts';
@@ -223,7 +222,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
 
   const handOver = handover({ store, hostFor, sessionBusy, admit, drop, holdSession, switching, calledOf, moved: options.onHandover, unfit,
     takingFrom: (old, harness) => ({ ...options.initialOptions?.(harness), access: old.access, agent: old.agent, taking: old.id,
-      carried: carry(store, old, sessionRules(undefined, old.agent?.prompt, undefined, agentsFor(old))) }),
+      carried: carry(store, old, harness, agentsFor(old)) }),
     deliver: input => deliver({ kind: 'user' }, input), startAgain, began });
 
   /** Its user goes on with the next model: here in the same harness, else in a session that takes over. */
@@ -261,6 +260,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
   /** On duty nobody is asked. What cannot be changed now, as a session it started is at work, stays as the card. */
   async function pressAll(session: Session): Promise<void> {
     await new Promise(resolve => setImmediate(resolve));
+    await handOver.changing(session.id);
     for (let last, next; !session.archived && (next = chain.offer(session.id)?.next) && next !== last; last = next) await press(session).catch(() => undefined);
   }
 
@@ -558,7 +558,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
     if (input.type === 'prompt' && input.harness !== undefined && (session.kind || session.dispatch || session.startedBy || editsAgent(session))) {
       throw refused(409, '只有你自己开的会话能换 Harness。', { accepted: false, reason: 'not-switched' });
     }
-    if (handOver.changing(session.id) && input.harness === undefined && !['get_harness_options', 'get_commands', 'abort', 'extension_ui_response'].includes(String(input.type))) {
+    if (handOver.changing(session.id) && (input.type !== 'prompt' || input.harness === undefined) && !['get_harness_options', 'get_commands', 'abort', 'extension_ui_response'].includes(String(input.type))) {
       throw refused(409, '会话正在换 Harness，请稍后再试。', { accepted: false, reason: 'lifecycle' });
     }
     const host = hostFor(session);
@@ -616,7 +616,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
             if (input.editOf !== undefined) throw refused(409, '正在编辑旧消息，不能换 Harness，先取消编辑。', { accepted: false, reason: 'not-switched' });
             const pending = handOver.change(session, input.harness, input.stops === true, { text: message, images, sendId }, verify);
             options.onFork?.(pending);
-            const next = await pending;
+            const next = await pending.catch(error => { auto.idle(session.id); throw error; });
             auto.forget(session.id);
             chain.withdraw(session.id);
             options.onPrompt?.(next.id);
@@ -672,6 +672,6 @@ export function createPages(options: SessionOptions, store: SessionStore,
     return reply;
   }
 
-  return { agents: { ...agentDrafts, change: changeAgent }, busyHolds, stopInside, rows, ensure, templates, startFrom, startedNamed, removeUnused, patch, erase, background, worktrees, command, chain, handovers: auto,
+  return { agents: { ...agentDrafts, change: changeAgent }, busyHolds, stopInside, rows, ensure, templates, startFrom, startedNamed, removeUnused, patch, erase, background, worktrees, command, chain, handovers: auto, changing: handOver.changing,
     agentsFor, forgetSeen: (id: string) => { seenSince.delete(id); } };
 }

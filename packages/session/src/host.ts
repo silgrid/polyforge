@@ -1071,10 +1071,10 @@ export class SessionHost {
   }
 
   /** The words that opened a new session, unless the harness has said them back by now, as Pi does after it took them. */
-  recordOpening(text: string, images: readonly ImageAttachment[] = []): void {
+  recordOpening(text: string, images: readonly ImageAttachment[] = [], requestId?: string): void {
     if (this.store.turns(this.session.id).length) return;
     const content = [...(text ? [{ type: 'text', text }] : []), ...images.map(image => this.store.saveImage(this.session.id, image))];
-    this.publish(this.recordMessage(this.stamp({ type: 'message_end', message: { role: 'user', content, timestamp: Date.now() } }, randomUUID())));
+    this.publish(this.recordMessage(this.stamp({ type: 'message_end', message: { role: 'user', content, timestamp: Date.now(), ...(requestId && { requestId }) } }, randomUUID())));
     if (this.turn) this.turn.recorded = true;
   }
 

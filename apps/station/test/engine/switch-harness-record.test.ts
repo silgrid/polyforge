@@ -112,6 +112,22 @@ test('a restart removes a stretch that never took over and finishes one that had
   assert.equal(store().now(third), next.id);
 });
 
+test('a started session left with an early stretch goes to the last one, in whatever order a restart reads them', T, async t => {
+  const { w, store, row } = await world(t), id = (first: string, at: number) => `${first.repeat(8)}-0000-4000-8000-00000000000${at}`;
+  const helpers = [];
+  for (const [at, order] of ['abc', 'acb', 'bac', 'bca', 'cab', 'cba'].entries()) {
+    const line = [...order].map(first => id(first, at)), helper = await w.session('pi', order);
+    line.forEach((id, at) => {
+      mkdirSync(join(w.root, 'state', 'sessions', id));
+      writeFileSync(join(w.root, 'state', 'sessions', id, 'meta.json'), JSON.stringify({ id, harness: 'claude', cwd: w.root, createdAt: at, inFlight: false, ...(at && { continues: line[at - 1] }) }));
+    });
+    store().update(row(helper), { startedBy: line[0] });
+    helpers.push({ helper, last: line[2] });
+  }
+  await w.restart();
+  assert.deepEqual(helpers.map(({ helper }) => row(helper).startedBy), helpers.map(({ last }) => last));
+});
+
 test('a session begun from a message after the line knows what was carried and stands by itself', T, async t => {
   const { w, store, row, heard, first, second, third, rounds, follow } = await world(t);
   const pi = follow(third, 'pi', 'pi', 2), timestamp = '2026-12-29T00:00:00.000Z';

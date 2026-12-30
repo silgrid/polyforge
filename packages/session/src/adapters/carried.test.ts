@@ -27,8 +27,11 @@ const harnesses: Record<string, { file: string; vars?(binary: string, log: strin
     resumed: rows => rows.some(({ method }) => method === 'thread/resume') },
   Pi: { file: 'pi.mjs', vars: (_, log) => ({ PF_STATION_PI_FIXTURE_ARGS: log, PF_STATION_PI_FIXTURE_TRANSCRIPT: '1' }), adapter: binary => createPiAdapter(() => binary),
     given: ({ args = [] }) => args[args.indexOf('--append-system-prompt') + 1],
-    resumed: (_, state) => readFileSync(join(state, 'runtime', 'native.jsonl'), 'utf8').trim().split('\n').slice(1).map(line => JSON.parse(line))
-      .every(({ parentId }, at, all) => parentId === (all[at - 1]?.id ?? null) && all.length === 2) },
+    resumed(_, state) {
+      const messages = readFileSync(join(state, 'runtime', 'native.jsonl'), 'utf8').trim().split('\n').slice(1).map(line => JSON.parse(line));
+      assert.equal(messages.length, 2);
+      return messages.every(({ parentId }, at) => parentId === (messages[at - 1]?.id ?? null));
+    } },
   Antigravity: { file: 'acp.mjs', adapter: (binary, _, log) => createAcpAdapter(() => binary, { env: { S4_ACP_FIXTURE_LOG: log }, policy: antigravityPolicy }),
     given: ({ message }) => message?.params?._meta?.antigravity?.systemPrompt?.append,
     resumed: rows => rows.some(({ message }) => message?.method === 'session/resume') },
