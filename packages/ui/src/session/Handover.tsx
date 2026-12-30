@@ -9,7 +9,7 @@ import type { HarnessChoice } from '../models/model-controls.tsx';
 import { SessionPopover } from './SessionPopover.tsx';
 import './handover.css';
 
-export type HandoverChange = { type: 'handover'; text?: string; harness?: Harness } | { type: 'cancel_handover' };
+export type HandoverChange = { type: 'handover'; text?: string; harness?: Harness } | { type: 'cancel_handover' } | { type: 'next_model' };
 export type Handover = {
   now?: Session['handover']; said?: number; bytes?: number; own: boolean; timers: string[]; choice?: HarnessChoice;
   start: () => void; cancel: () => void; write: (own: boolean) => void; keep: (text: string) => void; confirm: (text: string, harness?: Harness) => Promise<void>;

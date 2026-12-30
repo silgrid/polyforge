@@ -1,4 +1,4 @@
-import type { ImageAttachment } from '@polyforge/contract';
+import type { ImageAttachment, Message } from '@polyforge/contract';
 import type { ComposerAttachment } from './SessionAttachments.tsx';
 import type { QueuedMessage, SendKind } from './send-queue.ts';
 import { addMention } from './session-mentions.ts';
@@ -20,7 +20,18 @@ export type PendingSend = {
   error?: string;
   restore: PendingDraft;
   direct?: true;
+  /** Where the next model was asked for, and what the host had told the one before: it may say this again itself. */
+  asked?: { in: string; after?: string };
 };
+
+const told = /(?:做完的不要重做|这份说明是主机写的)。\n\n(?:最后的要求：\n\n([^]*))?/u;
+/** The host's last word to a next model. */
+export const lastTold = (messages: readonly Message[]) => messages.findLast(({ role, text }) => role === 'user' && told.test(text));
+/** Whether that word asks for exactly this. */
+export function tellsOf({ text }: Message, said: string): boolean {
+  const asks = told.exec(text)?.[1];
+  return Boolean(asks?.startsWith(said)) && /^(?:$|\n\n(?:没做完的来信：\n\n|最后说到：\n\n|交接说明到这里。))/u.test(asks!.slice(said.length));
+}
 
 export function draftOf(entry: Pick<QueuedMessage, 'text' | 'images' | 'editOf'>): PendingDraft {
   return {

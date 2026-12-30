@@ -1340,7 +1340,8 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
           }
           return json(response, {
             sessions: [...rows.values()].filter(row => !row.kind && !row.draft)
-              .map(({ id, cwd, name, context, harness, modified, lastMessageAt, messages, seenAt, archived, pinnedAt, agent, startedBy, handedTo, handover, age }) => ({ id, cwd, harness, agent, startedBy, handedTo, handover, age,
+              .map(({ id, cwd, name, context, harness, modified, lastMessageAt, messages, seenAt, archived, pinnedAt, agent, startedBy, handedTo, handover, modelOut, running, age }) => ({ id, cwd, harness, agent, startedBy, handedTo, handover, age,
+                ...(!running && { modelOut }),
                 name: name ?? context[0]?.content[0].text ?? agent?.name ?? '新会话', archived, lastMessageAt, seenAt, pinnedAt,
                 ...(name === undefined && !context.length && !agent && { blank: true }),
                 ...(messages !== null && { messageCount: messages ?? context.filter(row => row.role === 'user' || row.role === 'assistant').length }),
@@ -1612,13 +1613,26 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
           row.handover = { ...(row.advised?.over && { over: row.advised.over }), step: 'waiting', byUser: true };
           return json(response, { success: true });
         }
+        if (input?.type === 'next_model') {
+          const { harness } = row.modelOut.next;
+          if (harness === row.harness) {
+            const turn = user(`换了模型，从停下的地方接着做；做完的不要重做。\n\n最后的要求：\n\n${row.asked}\n\n没做完的来信：\n\n看一眼「先看登录页」。`);
+            Object.assign(row, { modelOut: undefined, running: !row.quick });
+            row.context.push(turn, ...row.quick ? [assistant('备用已经答完')] : []);
+            emit(id, { type: 'agent_start' });
+            emit(id, { type: 'message_end', message: turn });
+            if (row.quick) end(row);
+            return json(response, { success: true, sessionId: id, harness, cwd: row.cwd });
+          }
+          Object.assign(input, { type: 'handover', harness, text: `claude-opus-5-6（Claude Code） 用不了了（额度用完了），换你接着做。这份说明是主机写的。\n\n最后的要求：\n\n${row.asked}\n\n最后说到：\n\n再跑一遍测试\n\n还差一条。` });
+        }
         if (input?.type === 'handover') {
           const name = row.name ?? row.context[0].content[0].text, at = Date.now();
           const next = { ...row, id: `handed-${at}`, name, harness: input.harness ?? row.harness, contextUsage: undefined, usageStats: undefined, lastMessageAt: at, counted: 1, seenAt: at, running: false,
             context: [user(handoverText({ from: id, note: input.text, session: { name, history: `/state/sessions/${id}/history.jsonl` } }))], age: { rounds: 1, worked: 0 } };
           rows.set(next.id, next);
           Object.assign(row, { archived: true, handedTo: next.id, handover: undefined, running: false });
-          next.handover = next.messages = undefined;
+          next.handover = next.modelOut = next.messages = undefined;
           return json(response, { success: true, sessionId: next.id, harness: next.harness, cwd: next.cwd });
         }
         if (input?.type === 'extension_ui_response') {
@@ -1666,6 +1680,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
           const entryId = row.promptRows?.shift();
           const turn = { ...sent, ...(typeof requestId === 'string' ? { requestId } : {}), ...(entryId ? { entryId } : {}) };
           row.running = true;
+          row.modelOut = undefined;
           row.awaiting = input.message.includes('权限');
           row.context.push(turn);
           emit(id, { type: 'agent_start' });
