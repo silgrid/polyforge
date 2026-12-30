@@ -159,6 +159,7 @@ test('a reply streaming through a 20 s outage keeps what it showed, catches up f
   await control(page, 'blackhole', { on: false });
   await control(page, 'emit', { id, text: '戊' });
   await expect(pane.locator('[data-streaming]')).toContainText('甲乙丙丁戊', { timeout: 40_000 });
+  expect(await reopened(page, id, before)).toEqual({ stream: true, watch: true });
   expect(await page.evaluate(() => (window as Window & { __pfShrunk?: string[] }).__pfShrunk), 'the reply never showed less than before').toEqual([]);
   const history = (await hostLog(page)).slice(before).filter(row => row.method === 'GET' && row.url.startsWith(`/api/sessions/${id}`));
   expect(history).toEqual([]);
@@ -166,9 +167,24 @@ test('a reply streaming through a 20 s outage keeps what it showed, catches up f
   await expect(pane.getByText('甲乙丙丁戊', { exact: true })).toHaveCount(1);
 });
 
+async function reopened(page: Page, id: string, from: number) {
+  const rows = (await hostLog(page)).slice(from);
+  return { stream: rows.some(row => row.url === '/api/stream'), watch: rows.some(row => row.session === id) };
+}
+async function watchBar(page: Page) {
+  await page.addInitScript(() => {
+    const seen = window as Window & { __pfBarSeen?: number };
+    new MutationObserver(() => {
+      if (seen.__pfBarSeen === undefined && document.querySelector('.connection-bar[data-phase="down"]')) seen.__pfBarSeen = performance.now();
+    }).observe(document, { subtree: true, childList: true, attributes: true });
+  });
+  return () => page.evaluate(() => (window as Window & { __pfBarSeen?: number }).__pfBarSeen ?? null);
+}
+
 test('a stream quiet for 10 s goes on without being made again', async ({ page }) => {
   test.setTimeout(90_000);
   await page.clock.install();
+  const barSeen = await watchBar(page);
   const { id } = await control(page, 'session', { name: '安静十秒' }) as { id: string };
   await signIn(page);
   const pane = await open(page, '安静十秒');
@@ -179,11 +195,12 @@ test('a stream quiet for 10 s goes on without being made again', async ({ page }
   const before = (await hostLog(page)).length;
   await control(page, 'blackhole', { on: true });
   await control(page, 'emit', { id, text: '乙' });
-  await page.clock.runFor(8_000); // with the time since the last heartbeat, up to 10 s
-  await expect(page.locator('.connection-bar')).toHaveCount(0);
+  await page.clock.runFor(10_000);
+  await expect(pane.locator('[data-streaming]')).not.toContainText('乙');
   await control(page, 'blackhole', { on: false });
   await expect(pane.locator('[data-streaming]')).toContainText('甲乙');
-  expect((await hostLog(page)).slice(before).filter(row => row.url === '/api/stream')).toEqual([]);
+  expect(await barSeen(), 'the bar never showed').toBeNull();
+  expect(await reopened(page, id, before)).toEqual({ stream: false, watch: false });
   await control(page, 'settle', { id });
   await expect(pane.getByText('甲乙', { exact: true })).toHaveCount(1);
 });
@@ -212,6 +229,7 @@ test('a reply that ends during a 20 s outage stays on screen, then shows whole a
       seen.__pfMost = Math.max(seen.__pfMost!, parts);
     }, 50);
   });
+  const before = (await hostLog(page)).length;
   await control(page, 'blackhole', { on: true });
   await page.clock.runFor(8_000);
   await control(page, 'emit', { id, text: '丙丁' });
@@ -219,6 +237,7 @@ test('a reply that ends during a 20 s outage stays on screen, then shows whole a
   await page.clock.runFor(12_000);
   await control(page, 'blackhole', { on: false });
   await expect(pane.getByText('甲乙丙丁', { exact: true })).toHaveCount(1, { timeout: 40_000 });
+  expect(await reopened(page, id, before)).toEqual({ stream: true, watch: true });
   await expect(pane.locator('[data-streaming]')).toHaveCount(0);
   await page.clock.runFor(2_000);
   expect(await page.evaluate(() => [...new Set((window as Window & { __pfWrong?: string[] }).__pfWrong)]), 'what showed wrong meanwhile').toEqual([]);
@@ -288,12 +307,7 @@ test('a 10 s stall that only short requests meet shows no connection bar, and th
   test.setTimeout(90_000);
   await control(page, 'session', { name: '短暂停顿甲' });
   await control(page, 'session', { name: '短暂停顿乙' });
-  await page.addInitScript(() => {
-    const seen = window as Window & { __pfBarSeen?: number };
-    new MutationObserver(() => {
-      if (seen.__pfBarSeen === undefined && document.querySelector('.connection-bar[data-phase="down"]')) seen.__pfBarSeen = performance.now();
-    }).observe(document, { subtree: true, childList: true, attributes: true });
-  });
+  const barSeen = await watchBar(page);
   await signIn(page);
   await open(page, '短暂停顿甲');
   await control(page, 'stall', { on: true });
@@ -304,7 +318,7 @@ test('a 10 s stall that only short requests meet shows no connection bar, and th
   await pane.getByRole('button', { name: '发送', exact: true }).click();
   await expect(pane.getByText('回复：停顿之后', { exact: true })).toBeVisible({ timeout: 20_000 });
   await page.waitForTimeout(8_000);
-  expect(await page.evaluate(() => (window as Window & { __pfBarSeen?: number }).__pfBarSeen ?? null), 'the bar never showed').toBeNull();
+  expect(await barSeen(), 'the bar never showed').toBeNull();
   await expect(networkNotices(page)).toHaveCount(0);
 });
 
