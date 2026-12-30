@@ -59,8 +59,8 @@ function engine(on: ReturnType<typeof stage>) {
   const it = workflowRuns({ root: on.root, bus, slots: new Slots({ job: 4, task: 1, heavy: 1 }), stepTimeoutMs: () => 3_600_000, sessionMessages: session => [session],
     sessions, lanes, home: workspace => join(workspace, 'capsules'), dispatch: () => ({ env: {}, revoke() {} }),
     mailbox: { async resume() {}, async migrate() {}, async migrateSession() {} },
-    async tell(letter) {
-      await hangs('result', () => {});
+    tell(letter) {
+      if (on.hang === 'result') return void hangs('result', () => {});
       if (host.dead || on.letters.has(letter.id)) return;
       on.letters.set(letter.id, letter);
       on.sent.push(letter.id);

@@ -226,6 +226,7 @@ test('a session that takes a run over leaves its step running, and hears its end
   assert.equal(after.id, before.id);
   await w.services.sessions.resume(owner, { id: next });
   assert.match(await w.ok(next, 'workflow', 'stop', wi), /run_1 停住了/);
+  await eventually(() => assert.match(w.heard(next).at(-1)!, /source=system\]\nnote（run_1）停住了：用户停住/));
   await eventually(() => assert.equal(after.closed, true));
   await w.restart();
   assert.equal((await w.show(wi)).state, 'stopped');

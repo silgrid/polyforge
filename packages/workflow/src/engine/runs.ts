@@ -33,7 +33,7 @@ export type WorkflowRunsOptions = Pick<GuardOptions, 'root' | 'slots' | 'deadlin
   bus: Bus;
   sessions: NonNullable<RunOptions['sessions']> & SessionOptions['sessions'];
   mailbox: NonNullable<RunOptions['mailbox']> & SessionOptions['mailbox'];
-  tell(letter: RunLetter): Promise<unknown>;
+  tell(letter: RunLetter): void;
   lanes: { read(name: string): Promise<LaneRead>; snapshot(name: string, dir: string, pin: LanePin): Promise<unknown> };
   steps: Pick<RunParts, 'candidate' | 'prepare' | 'opening' | 'background' | 'cleanup'>;
   executor: Pick<SessionParts, 'pass' | 'threshold'> & {
@@ -116,10 +116,10 @@ export function workflowRuns(options: WorkflowRunsOptions) {
     return [`${lane}（${wi}）${held ? '停住了' : status === 'done' ? '做完了' : '没做成'}：${last.kind === 'decision' ? last.why : ''}`, `目录：${dir(wi)}`,
       said && `最后一次交接（${said.step}）：\n${said.body}`].filter(Boolean).join('\n\n');
   }
-  async function tell(run: Run) {
+  function tell(run: Run) {
     const { wi } = run, to = openerOf(run);
     if (!to || !run.held && runOpen(run)) return;
-    await options.tell({ id: run.held ? `stopped:${wi}:${lastMove(wi).seq}` : `result:${wi}`, from: guard.members(wi).butler, to, wi, text: result(run) });
+    options.tell({ id: run.held ? `stopped:${wi}:${lastMove(wi).seq}` : `result:${wi}`, from: guard.members(wi).butler, to, wi, text: result(run) });
   }
   function ensure({ wi, lane }: Run) {
     if (rows.has(wi)) return;
@@ -144,7 +144,7 @@ export function workflowRuns(options: WorkflowRunsOptions) {
   function settle(run: Run) {
     if (runOpen(run)) ensure(run);
     else rows.get(run.wi)?.remove();
-    if (run.status !== 'active') void tell(run).catch(onError);
+    if (run.status !== 'active') tell(run);
   }
   guard.onChange(event => {
     if (!started || 'removed' in event) return;

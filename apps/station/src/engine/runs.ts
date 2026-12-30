@@ -41,9 +41,7 @@ export function assembleRuns(services: StationServices, tokens: TokenRegistry, c
           ...(env.POLYFORGE_CONFIG_DIR && { POLYFORGE_CONFIG_DIR: env.POLYFORGE_CONFIG_DIR }), ...(toolWindowMs > 0 && { PF_TOOL_WINDOW_MS: String(toolWindowMs) }) },
         bind: id => tokens.bindSession(token, id), revoke: () => tokens.revoke(token) };
     },
-    async tell({ id, from, to, wi, text }) {
-      if (sessions.store.sessions.has(to)) await mailbox.local({ kind: 'butler', address: `session:${from}` }).send({ inputId: id, to: `session:${to}`, text, scope: RunsScope, workItem: wi });
-    },
+    tell: ({ id, from, to, wi, text }) => mailbox.tell(`session:${to}`, { id, from: `session:${from}`, text, workItem: wi }),
     steps: { ...sessionStepParts(run => String(run.lane.workspace)), candidate: (_, __, explicit) => namedCandidate(explicit ?? live().getDefaultModels()[0]),
       background: async ({ wi }) => [runAddressBook(runs.guard, root, wi, '执行者'), await stepHeader('run-step.md')] },
     executor: { handbook: runHandbook, threshold: () => services.threshold(), preface: wi => runAddressBook(runs.guard, root, wi, '执行者'),
