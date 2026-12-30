@@ -10,8 +10,9 @@ const row = (id: string, fields: Partial<Session> = {}): Session => ({
 const workspaces: Workspace[] = [
   { id: 'workspace-a', path: '/w/a', name: 'A', bindings: [] }, { id: 'workspace-off', path: '/w/off', name: 'Off', bindings: [], disabled: true },
 ];
-const group = (sessions: Session[], { rules = [], term = '', inUse = [], days = 0 }: { rules?: string[]; term?: string; inUse?: string[]; days?: number } = {}) =>
-  groupSessions({ sessions, workspaces, filter: { rules, showFiltered: false, days }, inUse: new Set(inUse), term });
+const group = (sessions: Session[], { rules = [], term = '', inUse = [], days = 0, spaces = workspaces }:
+  { rules?: string[]; term?: string; inUse?: string[]; days?: number; spaces?: Workspace[] } = {}) =>
+  groupSessions({ sessions, workspaces: spaces, filter: { rules, showFiltered: false, days }, inUse: new Set(inUse), term });
 const talk = { workspace: null, general: true, cwd: '/w' };
 const ids = (rows: readonly Session[]) => rows.map(item => item.id);
 
@@ -64,6 +65,23 @@ test('a hide rule leaves a session in use listed', () => {
 test('a search lists only the groups it matches', () => {
   const groups = group([row('one'), row('loose', { workspace: null, cwd: '/tmp/x' })], { term: 'loose' });
   assert.deepEqual(groups.groupKeys, ['d:/tmp/x']);
+});
+
+test("a project's name finds the sessions of its workspace", () => {
+  const spaces: Workspace[] = [
+    { id: 'workspace-shop', path: '/w/shop', name: '商城', bindings: [{ profile: 'team', projects: ['Admin', 'api'] }, { profile: 'lab', projects: ['web'] }] },
+    { id: 'workspace-a', path: '/w/a', name: 'A', bindings: [{ profile: 'lab', projects: ['notes'] }] },
+  ];
+  const sessions = [row('one', { workspace: '/w/shop', cwd: '/w/shop' }), row('two', { workspace: '/w/shop', cwd: '/w/shop', archived: true }),
+    row('three'), row('talk', talk), row('loose', { workspace: null, cwd: '/tmp/x' })];
+  for (const term of ['admin', 'web']) {
+    const found = group(sessions, { term, spaces });
+    assert.deepEqual(found.groupKeys, ['w:/w/shop'], term);
+    assert.deepEqual(ids(found.workspaceGroups[0].rows), ['one'], term);
+    assert.deepEqual(found.archivedGroups.map(item => ids(item.rows)), [['two']], term);
+    assert.equal(found.shownCount, 1, term);
+  }
+  assert.equal(group(sessions, { term: 'team', spaces }).shownCount, 0);
 });
 
 test('pinned sessions come first in their group, the earliest pin on top, whatever their latest message', () => {

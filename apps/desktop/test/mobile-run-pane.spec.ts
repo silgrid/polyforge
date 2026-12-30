@@ -322,6 +322,7 @@ test('队列：开聊把话填进会话，确认只提交一次；按钮高 32�
   await page.keyboard.press('Escape');
   await expect(choice).toBeHidden();
   await queueCard(page, 'polyforge#634').getByRole('button', { name: '开聊 polyforge#634' }).tap();
+  await expect(choice.getByText('要聊的工单：polyforge#634。只列工作空间「work」的会话；新会话用主机默认模型。', { exact: true })).toBeVisible();
   await choice.getByRole('button', { name: /Pi 历史/ }).tap();
   await expect(pane(page)).toBeHidden();
   await expect(page.getByLabel('消息', { exact: true })).toHaveValue(/^用聊票技能和我聊 polyforge#634：/);

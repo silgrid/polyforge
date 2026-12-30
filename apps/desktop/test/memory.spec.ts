@@ -227,6 +227,35 @@ test('a comment that did not go and a memory that cannot be read again leave the
   await expect(box).toHaveValue('还对。');
 });
 
+test('the project picked in a workspace is kept while the page is open', async ({ page }) => {
+  const index = workspaceIndex();
+  index.workspaces[1]!.bindings.push({ profile: 'public', projects: ['Sandbox'] });
+  await page.route('**/api/workspaces', route => route.fulfill({ json: index }));
+  await signIn(page, host);
+  await memoryNav(page).click();
+  await expect(scopeButton(page)).toHaveText('Polyforge');
+  const away = async () => {
+    await rail(page).getByRole('button', { name: '工单入口', exact: true }).click();
+    await expect(memoryList(page)).toHaveCount(0);
+    await memoryNav(page).click();
+  };
+  await pickScope(page, 'public.Sandbox', { workspace: 'polyforge' });
+  await away();
+  await expect(scopeButton(page)).toHaveAttribute('title', 'polyforge · public.Sandbox');
+  await expect(memoryList(page).getByRole('button', { name: /干净环境验收清单/ })).toBeVisible();
+
+  await pickScope(page, 'public.Sandbox', { workspace: 'web' });
+  await away();
+  await expect(scopeButton(page)).toHaveAttribute('title', 'web · public.Sandbox');
+  await openSession(page, 'Pi 历史');
+  await memoryNav(page).click();
+  await expect(scopeButton(page)).toHaveAttribute('title', 'polyforge · public.Sandbox');
+
+  await page.reload();
+  await memoryNav(page).click();
+  await expect(scopeButton(page)).toHaveAttribute('title', 'polyforge · public.Polyforge');
+});
+
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   test('刷新页面 asks before it loses an unsent comment, also after its memory was left', async ({ page }) => {

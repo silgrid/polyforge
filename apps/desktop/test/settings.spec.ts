@@ -1466,6 +1466,24 @@ test('a workspace\'s projects of an AIHub that cannot be read, and a mapped dire
   await expect(deep).toBeVisible();
 });
 
+test('a same-named project cannot be put in a workspace: it is greyed and says whose is there', async ({ page }) => {
+  expect((await page.request.post(`${origin}/__fixture/reset`, { data: { workspaces: {
+    list: [{ path: '/fixture/shop', name: '商城', bindings: [{ profile: 'team', projects: ['admin'] }] }],
+    cells: [{ profile: 'team', state: 'serving', configHash: 'sha-1' }, { profile: 'lab', state: 'serving', configHash: 'sha-2' }],
+    candidates: { team: [{ name: 'admin' }, { name: 'api' }], lab: [{ name: 'admin' }, { name: 'web' }] }, known: ['admin', 'api', 'web'],
+  } } })).ok()).toBe(true);
+  await signIn(page, { origin });
+  await openSettings(page);
+  await goToSettings(page, '连接');
+  await goToSettings(page, '工作空间');
+  await settingsPage(page).getByRole('tab', { name: '项目', exact: true }).click();
+  const take = settingsPage(page).getByRole('combobox', { name: '放一个项目进来', exact: true }), options = take.locator('option');
+  await expect(options).toHaveText(['放一个项目进来', 'api（team）', 'admin（lab），已有 team 的同名项目', 'web（lab）']);
+  await expect(options.nth(2)).toBeDisabled();
+  await take.selectOption({ label: 'web（lab）' });
+  await expect(settingsPage(page).getByRole('button', { name: '移出 web', exact: true })).toBeVisible();
+});
+
 test('设置里配好项目后记忆页与工单页可用', async ({ page }) => {
   await signIn(page, { origin });
   let loads = 0;
