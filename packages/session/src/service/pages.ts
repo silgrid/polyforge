@@ -196,7 +196,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
   async function startAgain(old: Session, harness: Harness, chosen?: Session['requested']) {
     if (!onDuty().has(old.id)) return { harness, start: { agent: old.agent, ...(chosen ? { requested: chosen } : harness === old.harness ? { requested: old.requested } : (await harnessStart(harness, old.id)).start) } };
     const now = agents.read().find(row => row.id === old.agent!.id)!;
-    return await agentStart(chosen || harness !== old.harness ? { ...now, models: [{ harness, ...chosen }] } : now, old.agent!.project);
+    return await agentStart(chosen || harness !== old.harness ? { ...now, models: [{ harness, ...chosen }] } : now, old.agent!.project, old.access);
   }
 
   function began(session: Session, place?: Place): void {
@@ -561,8 +561,8 @@ export function createPages(options: SessionOptions, store: SessionStore,
         if (!messageText(text) || !text.trim() || !isHarness(harness)) throw refused(400, '交接说明是空的或太长，或没有这个 Harness。', { accepted: false });
         const pending = auto.own(session, text, harness);
         options.onFork?.(pending);
-        const { id: sessionId, cwd } = await pending;
-        return { success: true, sessionId, harness, cwd };
+        const { id: sessionId, harness: on, cwd } = await pending;
+        return { success: true, sessionId, harness: on, cwd };
       }
       case 'cancel_handover': await auto.cancel(session); return { success: true };
       case 'prompt': {
@@ -614,6 +614,13 @@ export function createPages(options: SessionOptions, store: SessionStore,
     }
   }
 
-  return { agents: agentDrafts, busyHolds, stopInside, rows, ensure, templates, startFrom, startedNamed, removeUnused, patch, erase, background, worktrees, command, chain, handovers: auto,
+  /** One found too long when 长期值守 is switched on may be at rest already. */
+  async function changeAgent(principal: Principal, input: Record<string, unknown>) {
+    const before = onDuty(), reply = await agentDrafts.change(principal, input);
+    for (const id of onDuty()) if (!before.has(id)) auto.idle(id);
+    return reply;
+  }
+
+  return { agents: { ...agentDrafts, change: changeAgent }, busyHolds, stopInside, rows, ensure, templates, startFrom, startedNamed, removeUnused, patch, erase, background, worktrees, command, chain, handovers: auto,
     forgetSeen: (id: string) => { seenSince.delete(id); } };
 }
