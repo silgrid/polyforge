@@ -3,6 +3,7 @@ import { join, normalize } from 'node:path';
 import { isRepoClone } from '@polyforge/workspace';
 import { asPfError, errorText } from '@polyforge/kernel';
 import type { AihubClient } from '@polyforge/hub';
+import { DefaultProfile, workspacePlan } from '@polyforge/settings';
 import { missing, readDir } from './gofs.ts';
 import { proxyClient, type DoctorRun, type Env } from './ladder.ts';
 import { probeGit } from './proc.ts';
@@ -110,26 +111,26 @@ export function repoDeliveryBranchFace(branch: string): { proj: string; seq: str
   return { proj, seq };
 }
 
+type Owned = { proj: string; ws: string; client: AihubClient };
+
 export class RepoRegistry {
   #read = false;
   answer: Error | null = null;
-  #all: Map<string, string[]> | null = null;
-  readonly client: AihubClient;
-  readonly projects: readonly string[];
-  constructor(client: AihubClient, projects: readonly string[]) {
-    this.client = client;
+  #all: Map<string, Owned[]> | null = null;
+  readonly projects: readonly Owned[];
+  constructor(projects: readonly Owned[]) {
     this.projects = projects;
   }
 
-  async assigned(name: string): Promise<string[]> {
+  async assigned(name: string, ws: string): Promise<string[]> {
     if (!this.#read) {
       this.#read = true;
       this.answer = null;
       this.#all = new Map();
-      for (const proj of this.projects) {
+      for (const own of this.projects) {
         let raw: Buffer | null;
         try {
-          raw = await this.client.getProject(proj);
+          raw = await own.client.getProject(own.proj);
         } catch (e) {
           if (this.answer === null) this.answer = e as Error;
           continue;
@@ -143,26 +144,26 @@ export class RepoRegistry {
         if (rec === null || typeof rec !== 'object' || !Array.isArray(rec.repos)) continue;
         for (const repo of rec.repos as unknown[]) {
           const n = typeof repo === 'object' && repo !== null && typeof (repo as { name?: unknown }).name === 'string' ? (repo as { name: string }).name : '';
-          if (n !== '') this.#all.set(n, [...(this.#all.get(n) ?? []), proj]);
+          if (n !== '') this.#all.set(n, [...(this.#all.get(n) ?? []), own]);
         }
       }
     }
-    return this.#all?.get(name) ?? [];
+    return (this.#all?.get(name) ?? []).filter(own => own.ws === ws).map(own => own.proj);
   }
 }
 
-async function cloneRemediation(name: string, reg: RepoRegistry): Promise<string> {
+async function cloneRemediation(name: string, ws: string, reg: RepoRegistry): Promise<string> {
   let rem = 'file a WI first (`pf file create';
-  const ps = await reg.assigned(name);
+  const ps = await reg.assigned(name, ws);
   const tail = ', then carry the dirty work on its `polyforge/<project>-<seq>` delivery branch, or discard it';
   if (ps.length === 1) rem += ` --project ${ps[0]} --repo ${name}\`` + tail;
   else if (ps.length > 1) rem += ` --project ${ps[0]} --repo ${name}\` (also registered by projects ${ps.slice(1).join(', ')})` + tail;
-  else if (reg.answer === null) rem += ` --repo ${name}\` (${name} is not registered in any mapped project)` + tail;
+  else if (reg.answer === null) rem += ` --repo ${name}\` (${name} is not registered in any project of this workspace)` + tail;
   else rem += ` --repo ${name}\`` + tail;
   return rem;
 }
 
-async function cloneUnitVerdict(u: RepoUnit, aihub: AihubClient, reg: RepoRegistry): Promise<CloneEntry> {
+async function cloneUnitVerdict(u: RepoUnit, ws: string, aihub: AihubClient, reg: RepoRegistry): Promise<CloneEntry> {
   if (u.checked !== '') return { kind: 'skip', note: u.dir + ': git facts not checked: ' + u.checked + ' (skipped without a faked green)' };
   if (!u.dirty && !u.unpushed) return { kind: '', note: '' };
   const facts: string[] = [];
@@ -173,13 +174,14 @@ async function cloneUnitVerdict(u: RepoUnit, aihub: AihubClient, reg: RepoRegist
     const slug = face.proj + '#' + face.seq;
     let status: string;
     try {
-      status = (await aihub.getWorkItem(slug)).status ?? '';
+      const owner = reg.projects.find(own => own.ws === ws && own.proj === face.proj)?.client ?? aihub;
+      status = (await owner.getWorkItem(slug)).status ?? '';
     } catch (err) {
       const ae = asPfError(err);
       if (ae !== null && ae.httpStatus === 404) {
         return {
           kind: 'warn',
-          note: `${u.dir}: branch ${u.branch} names work item ${slug} (aihub answers 404: it does not exist — the delivery face covers nothing) with ${facts.join(' and ')}; ${await cloneRemediation(u.cloneName, reg)}`,
+          note: `${u.dir}: branch ${u.branch} names work item ${slug} (aihub answers 404: it does not exist — the delivery face covers nothing) with ${facts.join(' and ')}; ${await cloneRemediation(u.cloneName, ws, reg)}`,
         };
       }
       return { kind: 'skip', note: `${u.dir}: branch ${u.branch} names work item ${slug} (the delivery face): WI state not decidable — aihub answered: ${errorText(err)} (skipped without a faked green)` };
@@ -187,23 +189,26 @@ async function cloneUnitVerdict(u: RepoUnit, aihub: AihubClient, reg: RepoRegist
     if (inFlightWI.includes(status)) return { kind: '', note: '' };
     return {
       kind: 'warn',
-      note: `${u.dir}: branch ${u.branch} names work item ${slug} (status ${status} — a terminal state never covers) with ${facts.join(' and ')}; ${await cloneRemediation(u.cloneName, reg)}`,
+      note: `${u.dir}: branch ${u.branch} names work item ${slug} (status ${status} — a terminal state never covers) with ${facts.join(' and ')}; ${await cloneRemediation(u.cloneName, ws, reg)}`,
     };
   }
   const branch = u.branch === '' ? 'a detached HEAD' : u.branch;
-  return { kind: 'warn', note: `${u.dir}: branch ${branch} with ${facts.join(' and ')}; ${await cloneRemediation(u.cloneName, reg)}` };
+  return { kind: 'warn', note: `${u.dir}: branch ${branch} with ${facts.join(' and ')}; ${await cloneRemediation(u.cloneName, ws, reg)}` };
 }
 
 export async function repoClonesCheck(r: DoctorRun): Promise<Row> {
   const aihub = proxyClient(r);
-  const reg = new RepoRegistry(aihub, r.cfg.mapping.projects());
+  const reg = new RepoRegistry(Object.keys(r.cfg.document.hub).flatMap(cell => {
+    const plan = workspacePlan(r.cfg.document, cell), client = proxyClient({ ...r, profile: cell === DefaultProfile ? '' : cell });
+    return r.present.flatMap(ws => (plan.projectsOf(ws) ?? []).map(proj => ({ proj, ws, client })));
+  }));
   const warnNotes: string[] = [];
   const skipNotes: string[] = [];
   let scanned = 0;
   for (const ws of r.present) {
     for (const u of await workspaceRepoUnits(r.env, ws)) {
       scanned++;
-      const e = await cloneUnitVerdict(u, aihub, reg);
+      const e = await cloneUnitVerdict(u, ws, aihub, reg);
       if (e.kind === 'warn') warnNotes.push(e.note);
       else if (e.kind === 'skip') skipNotes.push(e.note);
     }
