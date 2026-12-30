@@ -8,7 +8,6 @@ export function frozenLane(lane: LaneSnapshot): Snapshot {
   return lane as Snapshot;
 }
 
-/** A run without repositories may leave them out. */
 export function reposOf(lane: LaneSnapshot): Repo[] {
   return (lane as Partial<Snapshot>).repos ?? [];
 }

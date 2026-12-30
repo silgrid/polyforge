@@ -17,7 +17,6 @@ export type GuardOptions = EngineOptions & { landing?: LandingOptions; capsule?:
 const apart = (run: Run, other: Run) => other.lane.project === run.lane.project &&
   (run.lane.header.exclusive || other.lane.header.exclusive) ? '同项目有一张独占的票在跑，等它跑完再答一次' : undefined;
 
-/** The engine's guard over tickets: it lands behind AIHub's lock and keeps each ticket's capsule repository. */
 export class Guard extends Engine<Landing, Capsule> {
   constructor(options: GuardOptions) {
     const { root, landing, capsule } = options;

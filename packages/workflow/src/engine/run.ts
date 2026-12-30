@@ -14,7 +14,6 @@ import { activeStep, type Choice, type RunOptions, type RunParts, type RunPrinci
 type Id = { wi: string };
 export type DecideInput = Id & Omit<Decision, 'kind' | 'released'> & { expect: Expect; question?: string; options?: Choice[] };
 
-/** What the butler and the steps do to a run, whatever the run is for. */
 export function runs(options: RunOptions, parts: RunParts) {
   const { guard } = options, { dir } = parts;
   const { command, cleanup } = commands(options, parts);
@@ -105,7 +104,6 @@ export function runs(options: RunOptions, parts: RunParts) {
   return { handlers, life, decide, decideStopped, pause, resume };
 }
 
-/** A step's own paths serve it while it is dispatched or awake, the others the user and the butler. */
 export function serve<H extends Record<string, (input: never, p: RunPrincipal, signal?: AbortSignal) => unknown>>(options: RunOptions, handlers: H) {
   return async function call<K extends keyof H & string>(principal: RunPrincipal, path: K, input: Parameters<H[K]>[0], signal?: AbortSignal): Promise<Awaited<ReturnType<H[K]>>> {
     signal?.throwIfAborted();

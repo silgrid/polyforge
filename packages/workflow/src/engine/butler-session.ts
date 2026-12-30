@@ -34,10 +34,8 @@ export type SessionOptions = Pick<ButlerOptions, 'hub' | 'project' | 'wi' | 'par
     migrate(scope: { hub: string; project: string }, to: { session: string; generation: number }, wi: string): Promise<unknown>;
   };
 };
-/** Which model it runs on, what it reads first and who it may act as: a run's own. */
 export type SessionParts = ButlerParts & {
   select(): Promise<{ harness: CandidateHarness; requested: Picks | undefined } | undefined>;
-  /** Takes the settings as they are now, for a restart. */
   reread(): void;
   books(): Promise<{ handbooks: string; book: string | undefined }>;
   preface(handbooks: string): string;
@@ -45,7 +43,6 @@ export type SessionParts = ButlerParts & {
   threshold(): number;
 };
 
-/** The one session that runs a run: opened, stopped, taken over when it is too long, put away when the run ends. */
 export function butlerSession({ hub, project, wi, cwd, bus, guard, sessions, mailbox, park, onError, ending }: SessionOptions, parts: SessionParts,
   onRemoved: () => void) {
   const scope = { hub, project };

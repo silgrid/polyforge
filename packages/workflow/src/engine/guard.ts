@@ -32,22 +32,17 @@ export interface GuardOptions {
   log?(line: string): void;
 }
 
-/** What a run waits its turn for outside itself: a ticket's landing lock. */
 export interface Turnstile { queues(wi: string): boolean; leave(wi: string): Promise<void>; recover(): Promise<void> }
-/** Where a run's directory is copied to as it goes: a ticket's capsule repository. */
 export interface Copy {
   publish(run: Run, session?: string, closing?: boolean): Promise<{ pushed: boolean; retryMs: number } | undefined>;
   clearLocks(): Promise<void>;
 }
 type Tell = (wi: string, kind: string, data: unknown) => void;
-/** What the engine does not know about its runs; whoever starts them hands it in. */
 export interface GuardParts<T extends Turnstile, C extends Copy> {
   dir(wi: string): string;
   landing(tell: Tell): T;
   copy(wi: string, tell: Tell): C | undefined;
-  /** Why the two may not run side by side. */
   apart(run: Run, other: Run): string | undefined;
-  /** The report did not arrive, and is worth sending again. */
   unreachable(error: unknown): boolean;
   history?(session: string): readonly unknown[];
   log?(line: string): void;

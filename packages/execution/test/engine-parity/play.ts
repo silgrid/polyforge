@@ -11,7 +11,6 @@ import { errorText, PfError } from '@polyforge/kernel';
 import { conciseRule } from '@polyforge/session/host';
 import { contentHash, formatLane, workflow } from '@polyforge/workflow/host';
 
-/** One call the engine made, or one state it was in, in the order they happened. */
 export type Row = [channel: Channel, name: string, value: unknown];
 export type Channel = 'state' | 'events' | 'reports' | 'locks' | 'sessions' | 'letters' | 'forge' | 'butler';
 type Reply = { status: string; key?: string; token?: string };
@@ -53,7 +52,6 @@ async function until(ready: () => boolean, what: string) {
   }
 }
 
-/** The world outside the host. `kept` takes up the one another process left in the same place. */
 export function stage(root: string, kept?: { harness: [string, 'pi' | 'claude'][]; attrs: Record<string, unknown>; forge: { published: string; merged: string } }) {
   const rows: Row[] = [];
   const note = (channel: Channel, name: string, value?: unknown) => {
@@ -86,7 +84,6 @@ export function stage(root: string, kept?: { harness: [string, 'pi' | 'claude'][
 }
 type Stage = ReturnType<typeof stage>;
 
-/** One life of the host: everything it calls outside itself is written down, and nothing once it is dead. */
 export async function host(on: Stage) {
   let dead = false;
   const note = (channel: Channel, name: string, value?: unknown) => { if (!dead) on.note(channel, name, value); };
@@ -247,7 +244,6 @@ export async function host(on: Stage) {
     },
     letter: (from: string, step: string) => attempt(`${from} writes to ${step}`, () => tools.wake({ wi, step, from })),
     leaves: (step: string, cause: string) => attempt(`${step} leaves`, () => tools.ended(session(step)!, cause)),
-    /** Waits for the butler's next turn, does what it would do in it, and ends the turn. */
     async turn(kind: string, act: () => Promise<unknown> = async () => {}) {
       await until(() => turns.length > 0, `the butler to hear ${kind}`);
       const { input, done } = turns.shift()!;
@@ -458,7 +454,6 @@ export const plays: Record<string, { filled: Channel[]; play(on: Stage): Promise
   } },
 };
 
-/** Times, places and random ids become their order of appearance; what is left has to be the same every time. */
 function settle(rows: Row[], root: string): Row[] {
   const names = new Map<string, string>();
   const named = (kind: string) => (found: string) => {

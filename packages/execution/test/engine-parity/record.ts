@@ -1,4 +1,3 @@
-// Writes the samples from the code as it stands: node --conditions=source packages/execution/test/engine-parity/record.ts [out dir]
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { perform, plays } from './play.ts';

@@ -85,7 +85,6 @@ function sessionAccess(access: LaneStep['access']): StepAccess | undefined {
   return { files, network, deny };
 }
 
-/** How a ticket's step is opened: on which model, under which rules, and what it is told besides its workflow. */
 export function stepParts(options: ToolOptions): Pick<RunParts, 'candidate' | 'prepare' | 'opening' | 'background' | 'cleanup'> {
   return {
     candidate: (run, step, explicit) => stepCandidate(options, run, step, explicit),

@@ -66,7 +66,6 @@ export function draftReason(ledger: readonly LedgerEntry[]): string | undefined 
   if (change?.kind === 'decision' && change.action === 'park' && change.target && isReplanBlock(change.why)) return change.why;
 }
 
-/** What the engine asks of a ticket. */
 function ticketParts(options: ToolOptions): RunParts {
   return {
     ...stepParts(options), dir: wi => capsuleDir(options.root, wi), heads, plan: planFor, owed: ticketOwes(options),

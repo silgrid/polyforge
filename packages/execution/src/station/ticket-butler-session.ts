@@ -25,7 +25,6 @@ export type TicketButlerPorts = {
   ending: Set<Promise<unknown>>;
 };
 
-/** A ticket's butler: the engine's session, with the project handbook, the project's models and a butler's token. */
 export function ticketButlerSession({ c, station, guard, tokens, root, handbook, park, settingsNow, ending }: TicketButlerPorts,
   { project, wi, cwd, config }: { project: string; wi: string; cwd: string; config: Partial<ProjectSettings> }, onRemoved: () => void) {
   const { bus, sessions, mailbox, log } = station;
