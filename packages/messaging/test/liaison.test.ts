@@ -186,6 +186,48 @@ test('a session that is archived gives what was passed to it back to the list, a
   assert.deepEqual([row!.title, row!.returned, one.woken().length], ['分享链接的权限改好了吗', { name: '分享权限', why: 'gone' }, 1]);
 });
 
+test('a letter comes back also from a session that is deleted, whose name nobody knows', async t => {
+  const { one, turn, write } = world(t);
+  await turn();
+  const { id } = await write('谁在管部署');
+  await turn();
+  await one.liaison.pass({ id, to: D });
+  one.gone.add(D);
+  const name = names[D]!;
+  delete names[D];
+  t.after(() => { names[D] = name; });
+  assert.deepEqual((await one.waiting()).groups.pending!.rows.map(({ returned }) => returned), [{ name: '', why: 'gone' }]);
+});
+
+test('what was chosen for a letter as it was seen is refused once a session has it, or another came after it; without that a passed one is passed on', async t => {
+  const { hub, one, mate, turn, write } = world(t);
+  await turn();
+  const { id } = await write('登录接口 502');
+  await turn();
+  const { id: matter, lastId } = (await one.waiting()).groups.pending!.rows[0]!;
+  const seen = { id: matter, profile: 'red', lastId };
+  const both = await Promise.allSettled([one.liaison.pass({ id: matter, profile: 'red', to: A }), one.liaison.pass({ ...seen, to: C })]);
+  assert.deepEqual(both.map(({ status }) => status), ['fulfilled', 'rejected']);
+  await assert.rejects(one.liaison.pass({ ...seen, to: C }), /已经转给别的会话了/);
+  await assert.rejects(one.liaison.mark(matter, true, 'red', lastId), /已经转给别的会话了/);
+  assert.deepEqual([one.texts(A).length, one.texts(C).length], [1, 0]);
+  await one.liaison.pass({ id, to: C });
+  assert.equal(one.texts(C).length, 1);
+
+  one.gone.add(C);
+  await mate.office.reply(actor(MATE), id, { text: '还在等' });
+  await turn();
+  await assert.rejects(one.liaison.pass({ ...seen, to: D }), /又来了一封新信/);
+  await assert.rejects(one.liaison.mark(matter, true, 'red', lastId), /又来了一封新信/);
+  const newer = (await one.waiting()).groups.pending!.rows[0]!.lastId;
+  await one.liaison.mark(matter, true, 'red', newer);
+  assert.deepEqual([one.texts(D).length, await one.titles()], [0, []]);
+  await assert.rejects(one.liaison.mark(matter, true, 'red', newer), /可能已经有人回了，或者办完了/);
+  for (const _ of [1, 2]) await one.liaison.mark(matter, false, 'red');
+  assert.equal((await one.titles()).length, 1);
+  assert.equal(hub.letters.length, 2);
+});
+
 test('a row says that the liaison is at it, from the letter that wakes it till the turn that took it ends', async t => {
   const { one, turn, write } = world(t);
   await turn();

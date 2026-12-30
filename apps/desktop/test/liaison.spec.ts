@@ -83,14 +83,14 @@ test('a letter chosen for a session goes to it at once, with the note, and leave
   await expect(chooser(page)).toHaveCount(0);
   await expect(toast(page)).toHaveText('已转给「旧部署」，它会直接回张三。打开');
   await expect(letterRow(page, '张三的「接口联调」')).toHaveCount(0);
-  expect(host.passed).toEqual([{ id: 'conv_502', profile: 'public', session: 'deploy', note: '端口是你换的' }]);
+  expect(host.passed).toEqual([{ id: 'conv_502', profile: 'public', session: 'deploy', note: '端口是你换的', lastId: 'conv_502-last' }]);
 
   await letterRow(page, '李四的「周报整理」').getByRole('button', { name: '选会话处理' }).click();
   await chooser(page).getByRole('button', { name: '新建会话' }).click();
   await chooser(page).getByRole('button', { name: /^web-app/ }).click();
   await expect(toast(page)).toHaveText('已转给「回复李四的「周报整理」」，它会直接回李四。打开');
   await expect(letterRow(page, '李四的「周报整理」')).toHaveCount(0);
-  expect(host.passed[1]).toEqual({ id: 'conv_week', profile: 'public', session: expect.stringMatching(/^fixture-/) });
+  expect(host.passed[1]).toEqual({ id: 'conv_week', profile: 'public', session: expect.stringMatching(/^fixture-/), lastId: 'conv_week-last' });
   await expect(rail(page).getByRole('button', { name: /^回复李四的「周报整理」/ })).toBeVisible();
 
   host.refuses = '这个会话的工作空间没有绑定 AIHub「public」，回不了信。';
@@ -111,7 +111,7 @@ test('the notice of a passed letter opens the session that has it', async ({ pag
   await expect(page.locator('.conversation-pane[data-selected="true"]')).toHaveAttribute('data-session', 'deploy');
 });
 
-const changed = '这封信有变化：转走了、办完了，或又来了一封。先看一眼「未处理」。';
+const settled = '这封信已经转走了，或者办完了。', followed = '又来了一封新信，先看一眼再处理。';
 test('an open chooser closes and says so once its letter is gone, or another came after it', async ({ page }) => {
   await liaisonHost(page);
   const host = await routeLetters(page, pending);
@@ -122,14 +122,38 @@ test('an open chooser closes and says so once its letter is gone, or another cam
   host.letters = pending.slice(1);
   await readAgain(page);
   await expect(chooser(page)).toHaveCount(0);
-  await expect(toast(page)).toHaveText(changed);
+  await expect(toast(page)).toHaveText(settled);
 
   await letterRow(page, '李四的「数据导出」').getByRole('button', { name: '选会话处理' }).click();
   await expect(chooser(page)).toBeVisible();
   host.letters = [{ ...pending[1]!, lastId: 'conv_export-2' }];
   await readAgain(page);
   await expect(chooser(page)).toHaveCount(0);
+  await expect(toast(page)).toHaveText(followed);
   expect(host.passed).toEqual([]);
+});
+
+test('a chooser stays open with its note while the AIHub of its letter cannot be read', async ({ page }) => {
+  await liaisonHost(page);
+  const host = await routeLetters(page, pending);
+  await openLiaison(page);
+  await head(page).click();
+  await letterRow(page, '李四的「周报整理」').getByRole('button', { name: '选会话处理' }).click();
+  await chooser(page).getByRole('textbox', { name: '附言' }).fill('写了一半');
+  const place = await chooser(page).boundingBox();
+  host.letters = [];
+  host.index = { hubs: [], missing: [{ profile: 'public', reason: '读取超时。' }] };
+  await readAgain(page);
+  await expect(talk(page)).toContainText('AIHub「public」没有列全：读取超时。');
+  await page.evaluate(() => { dispatchEvent(new Event('resize')); });
+  await expect(chooser(page).getByRole('textbox', { name: '附言' })).toHaveValue('写了一半');
+  expect(await chooser(page).boundingBox()).toEqual(place);
+  await expect(toast(page)).toHaveCount(0);
+
+  host.letters = pending;
+  await chooser(page).getByRole('button', { name: /^旧部署/ }).click();
+  await expect(toast(page)).toContainText('已转给「旧部署」');
+  expect(host.passed).toEqual([{ id: 'conv_week', profile: 'public', session: 'deploy', note: '写了一半', lastId: 'conv_week-last' }]);
 });
 
 test('a letter that is gone by the time the new session is there is not passed to it', async ({ page }) => {
@@ -141,7 +165,7 @@ test('a letter that is gone by the time the new session is there is not passed t
   await letterRow(page, '张三的「接口联调」').getByRole('button', { name: '选会话处理' }).click();
   await chooser(page).getByRole('button', { name: '新建会话' }).click();
   await chooser(page).getByRole('button', { name: /^web-app/ }).click();
-  await expect(toast(page)).toHaveText(changed);
+  await expect(toast(page)).toHaveText(settled);
   await expect(chooser(page)).toHaveCount(0);
   expect(host.passed).toEqual([]);
 });
@@ -160,14 +184,14 @@ test('a letter marked done leaves the list, and undoing brings it back', async (
   await toast(page).getByRole('button', { name: '撤销' }).click();
   await expect(zhang).toBeVisible();
   await expect(toast(page)).toHaveCount(0);
-  expect(host.marked).toEqual([{ id: 'conv_502', profile: 'public', done: true }, { id: 'conv_502', profile: 'public', done: false }]);
+  expect(host.marked).toEqual([{ id: 'conv_502', profile: 'public', done: true, lastId: 'conv_502-last' }, { id: 'conv_502', profile: 'public', done: false }]);
   host.letters = [];
   await panel(page).getByRole('button', { name: '刷新团队消息' }).click();
   await expect(unhandled(page)).toHaveCount(0);
   await expect(contact(page)).toHaveAccessibleDescription('都处理完了');
 });
 
-test('taking the mark back is offered again when the host refuses it; one whose answer is lost says nothing, and the list tells', async ({ page }) => {
+test('taking the mark back is offered again when the host refuses it or its answer is lost; a mark whose answer is lost says nothing, and the list tells', async ({ page }) => {
   await liaisonHost(page);
   const host = await routeLetters(page, pending);
   await openLiaison(page);
@@ -181,6 +205,14 @@ test('taking the mark back is offered again when the host refuses it; one whose 
   await toast(page).getByRole('button', { name: '重试' }).click();
   await expect(zhang).toBeVisible();
 
+  await zhang.getByRole('button', { name: '办完了' }).click();
+  await expect(zhang).toHaveCount(0);
+  await page.route(/\/api\/agent-rounds\/conv_502\/done/, route => route.abort(), { times: 1 });
+  await toast(page).getByRole('button', { name: '撤销' }).click();
+  await toast(page).getByRole('button', { name: '重试' }).click();
+  await expect(zhang).toBeVisible();
+  await expect(toast(page)).toHaveCount(0);
+
   await page.route(/\/api\/agent-rounds\/conv_502\/done/, async route => {
     host.letters = pending.slice(1);
     await route.abort();
@@ -190,13 +222,32 @@ test('taking the mark back is offered again when the host refuses it; one whose 
   await expect(toast(page)).toHaveCount(0);
 });
 
+test('trying a failed mark again leaves the letter that came meanwhile', async ({ page }) => {
+  await liaisonHost(page);
+  const host = await routeLetters(page, pending);
+  await openLiaison(page);
+  await head(page).click();
+  const zhang = letterRow(page, '张三的「接口联调」');
+  host.refuses = '现在标不了。';
+  await zhang.getByRole('button', { name: '办完了' }).click();
+  await expect(toast(page)).toHaveText('没有标上：现在标不了。重试');
+  host.refuses = undefined;
+  host.letters = [{ ...pending[0]!, lastId: 'conv_502-2', texts: ['又断了'] }];
+  await toast(page).getByRole('button', { name: '重试' }).click();
+  await expect(toast(page)).toContainText(`没有标上：${followed}`);
+  await expect(zhang).toContainText('又断了');
+  expect(host.marked).toEqual([]);
+});
+
 test('a letter says that the liaison is at it, or which session it came back from', async ({ page }) => {
   await liaisonHost(page);
   await routeLetters(page, [{ ...pending[0]!, reading: true }, { ...pending[1]!, returned: { name: '导出脚本', why: 'gone' } }, { ...pending[2]!, gone: '' },
-    { ...pending[1]!, id: 'conv_a', returned: { name: '导出脚本', why: 'undelivered' } }, { ...pending[1]!, id: 'conv_b', returned: { name: '导出脚本', why: 'unbound' } }]);
+    { ...pending[1]!, id: 'conv_a', returned: { name: '导出脚本', why: 'undelivered' } }, { ...pending[1]!, id: 'conv_b', returned: { name: '导出脚本', why: 'unbound' } },
+    { ...pending[1]!, id: 'conv_c', returned: { name: '', why: 'gone' } }, { ...pending[1]!, id: 'conv_d', returned: { name: '', why: 'undelivered' } }]);
   await openLiaison(page);
   await head(page).click();
-  await expect(unhandled(page).locator('li small')).toHaveText(['联络员正在看', '「导出脚本」归档或删除了，退了回来', '原来的会话归档或删除了，退了回来', '没送进「导出脚本」，退了回来', '「导出脚本」不再做这个 AIHub 的项目，退了回来']);
+  await expect(unhandled(page).locator('li small')).toHaveText(['联络员正在看', '「导出脚本」归档或删除了，退了回来', '原来的会话归档或删除了，退了回来', '没送进「导出脚本」，退了回来', '「导出脚本」不再做这个 AIHub 的项目，退了回来',
+    '原来的会话归档或删除了，退了回来', '没送进原来的会话，退了回来']);
 });
 
 test('the liaison is there on a host with no project of an AIHub', async ({ page }) => {
@@ -208,7 +259,7 @@ test('the liaison is there on a host with no project of an AIHub', async ({ page
   await expect(letterRow(page, '分享权限')).toContainText('要不要保留旧字段？');
   await letterRow(page, '分享权限').getByRole('button', { name: '办完了' }).click();
   await expect(contact(page)).toHaveAccessibleDescription('都处理完了');
-  expect(host.marked).toEqual([{ id: 'msg_here', profile: null, done: true }]);
+  expect(host.marked).toEqual([{ id: 'msg_here', profile: null, done: true, lastId: 'msg_here-last' }]);
 });
 
 test('the liaison is there while the team chat cannot be read', async ({ page }) => {
@@ -339,5 +390,21 @@ test('a liaison just opened is there though the list of sessions cannot be read'
   await openPanel(page);
   await page.route(/\/api\/sessions(\?|$)/, route => route.fulfill({ status: 500, json: { error: '读不到。' } }));
   await contact(page).click();
+  await expect(talk(page).getByRole('textbox', { name: '消息', exact: true })).toBeVisible();
+});
+
+test('a liaison opened from here and archived later gives way to a new one', async ({ page }) => {
+  await liaisonHost(page, { open: false });
+  await routeLetters(page, []);
+  const made: string[] = [];
+  await page.route('**/api/agent/new', async route => {
+    const response = await route.fetch();
+    made.push((await response.json() as { sessionId: string }).sessionId);
+    await route.fulfill({ response });
+  });
+  await openLiaison(page);
+  await expect(talk(page).getByRole('textbox', { name: '消息', exact: true })).toBeVisible();
+  expect((await page.request.patch(`/api/sessions/${made[0]}`, { data: { archived: true } })).ok()).toBe(true);
+  await expect.poll(() => made.length).toBe(2);
   await expect(talk(page).getByRole('textbox', { name: '消息', exact: true })).toBeVisible();
 });

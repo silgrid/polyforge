@@ -39,7 +39,7 @@ async function phoneLiaison(page: Page, name = '') {
   await li.getByRole('button', { name: '办完了' }).tap();
   await expect(li).toHaveCount(0);
   await expect(page.locator('.desktop-toast').getByRole('button', { name: '撤销' })).toBeInViewport({ ratio: 1 });
-  expect(host.marked).toEqual([{ id: 'conv_week', profile: 'public', done: true }]);
+  expect(host.marked).toEqual([{ id: 'conv_week', profile: 'public', done: true, lastId: 'conv_week-last' }]);
   await letterRow(page, '张三的「接口联调」').getByRole('button', { name: '选会话处理' }).tap();
   await expect(chooser(page).getByRole('button', { name: '新建会话' })).toBeInViewport({ ratio: 1 });
   if (name) await shot(page, `${name}-选会话`);

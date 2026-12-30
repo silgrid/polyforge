@@ -27,11 +27,12 @@ test('a paired phone reads a letter of this host that nobody has, marks it done 
   assert.deepEqual([await rows(), await status(unread.id)], [[], 403]);
   assert.equal(await status(unread.id, '/done', post({ done: false })), 200);
   assert.deepEqual((await rows()).length, 1);
-  assert.equal(await status(unread.id, '/done', post({ done: false })), 403);
-  assert.equal(await status(unread.id, '/pass', post({ session: busy, note: '你看过日志' })), 200);
+  assert.equal(await status(unread.id, '/done', post({ done: false })), 200);
+  assert.deepEqual([await status(unread.id, '/done', post({ done: true, lastId: 'msg_older' })), await status(unread.id, '/pass', post({ session: busy, lastId: 'msg_older' }))], [409, 409]);
+  assert.equal(await status(unread.id, '/pass', post({ session: busy, note: '你看过日志', lastId: unread.id })), 200);
   assert.deepEqual(await rows(), []);
   await w.reads(busy, '附言：\n| 你看过日志');
-  assert.equal(await status(unread.id, '/pass', post({ session: 7 })), 400);
+  assert.deepEqual([await status(unread.id, '/pass', post({ session: 7 })), await status(unread.id, '/pass', post({ session: busy, lastId: 7 }))], [400, 400]);
 });
 
 test('a letter over AIHub is passed from the page to a session made a moment ago', { timeout: 30_000 }, async t => {

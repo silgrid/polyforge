@@ -37,14 +37,18 @@ export async function routeLetters(page: Page, letters: Waiting[], index: Partia
     const { pathname, searchParams } = new URL(route.request().url()), [, , , id, action] = pathname.split('/');
     if (!action && id) return route.fulfill({ json: { letters: host.letters.find(row => row.id === id)!.texts.map((text, n) => ({ id: `${id}-${n}`, from: host.letters.find(row => row.id === id)!.from, text })) } });
     if (action && host.refuses) return route.fulfill({ status: 409, json: { error: host.refuses } });
+    const asked = action ? route.request().postDataJSON() as { done?: boolean; lastId?: string } : {}, now = host.letters.find(row => row.id === id);
+    if (asked.lastId && (!now || (now.lastId ?? `${id}-last`) !== asked.lastId)) {
+      return route.fulfill({ status: 409, json: { error: now ? '又来了一封新信，先看一眼再处理。' : '这封信已经转给别的会话了。' } });
+    }
     if (action === 'done') {
-      const { done: on } = route.request().postDataJSON() as { done: boolean };
-      host.marked.push({ id, profile: searchParams.get('profile'), done: on });
+      const { done: on } = asked;
+      host.marked.push({ id, profile: searchParams.get('profile'), ...asked });
       if (on) done.add(id!); else done.delete(id!);
       return route.fulfill({ json: { ok: true } });
     }
     if (action === 'pass') {
-      host.passed.push({ id, profile: searchParams.get('profile'), ...route.request().postDataJSON() as object });
+      host.passed.push({ id, profile: searchParams.get('profile'), ...asked });
       host.letters = host.letters.filter(row => row.id !== id);
       return route.fulfill({ json: { ok: true } });
     }

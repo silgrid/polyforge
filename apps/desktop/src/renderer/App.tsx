@@ -406,7 +406,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
           contactsWidth={clientState.contactsWidth} onContactsWidth={width => clientStore.update({ contactsWidth: width })}
           onAsk={connection?.device ? undefined : chatAsking.ask} onOpenWorkItem={openWorkItem}
           liaison={{
-            session: all.find(row => row.agent?.id === 'liaison' && !row.archived),
+            sessions: all.filter(row => row.agent?.id === 'liaison'),
             create: () => call(transport, 'create', { key: connection!.key, cwd: root, agent: 'liaison' }),
             render: (session, onSettled) => connection && <SessionPanel {...editingSession(connection, session)} sessionId={session.id} label="联络员" showLocation={false}
               placeholder="和联络员说，比如「这封给旧部署」" onActivity={() => void readList(connection.key)} onSettled={() => { onSettled(); void refresh(connection.key); }}

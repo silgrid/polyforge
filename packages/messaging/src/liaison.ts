@@ -24,7 +24,7 @@ export type LiaisonPorts = {
   log(line: string): void;
 };
 type Matter = { key: string; row: AgentRound; direct: boolean; pass?: Pass; taker?: LocalAddress };
-export type PassInput = { id: string; to: string; note?: string; profile?: string; byLiaison?: true };
+export type PassInput = { id: string; to: string; note?: string; profile?: string; lastId?: string; byLiaison?: true };
 export type Passed = Pick<LetterResult, 'id' | 'from' | 'to' | 'state'>;
 
 const here = '';
@@ -66,6 +66,12 @@ export function createLiaison({ state, mailbox, office, rounds, overviews, sessi
   const mattersAt = async (key: string) => matters(await rounds.open(key || undefined));
   const waits = async (key: string, id: string, { letters }: Unanswered) =>
     (await mattersAt(key)).some(({ row }) => row.id === id && row.lastId === letters.at(-1)!.id) && !elsewhere(key);
+  async function asSeen(key: string, id: string, lastId: string): Promise<void> {
+    const now = (await mattersAt(key)).find(({ row }) => row.id === id);
+    if (!now) throw settledMeanwhile();
+    if (now.taker) throw new PfError('CORE-409', '这封信已经转给别的会话了。');
+    if (now.row.lastId !== lastId) throw new PfError('CORE-409', '又来了一封新信，先看一眼再处理。');
+  }
 
   function give(key: string, id: string, to: LocalAddress, { letters, writer, sender, byStarter }: Unanswered, note = ''): string {
     const [pass] = mailbox.passes(key, id, byStarter), fresh = has(key, pass) === to ? letters.filter(letter => !mailbox.has(to, key, letter.id)) : letters;
@@ -153,8 +159,8 @@ export function createLiaison({ state, mailbox, office, rounds, overviews, sessi
         .filter(({ key, taker }) => !taker && (key === here || receives(key)));
       const at = new Set([...own?.running ? [own.opener] : [], ...own ? mailbox.pending([boxOf(own.id)]).map(({ message }) => message.id) : []]);
       const rows = open.map(({ key, row, pass }): AgentRound => {
-        const had = pass && idOf(pass.reader), called = had && name(had);
-        return { ...row, ...(called && { returned: { name: called, why: pass!.failed ? 'undelivered' : reader(had) ? 'unbound' : 'gone' } as const }), ...((at.has(cameId(key, row.lastId)) || at.has(row.lastId)) && { reading: true as const }) };
+        const had = pass && idOf(pass.reader);
+        return { ...row, ...(had && { returned: { name: name(had) ?? '', why: pass!.failed ? 'undelivered' : reader(had) ? 'unbound' : 'gone' } as const }), ...((at.has(cameId(key, row.lastId)) || at.has(row.lastId)) && { reading: true as const }) };
       }).sort((a, b) => Date.parse(b.lastAt) - Date.parse(a.lastAt));
       const moved = new Set(open.flatMap(({ key, direct, row }) => direct ? [`${key}/${row.id}`] : []));
       const left = ({ total, rows }: AgentIndex['groups'][AgentRoundGroup] & {}, count: number) => {
@@ -169,12 +175,15 @@ export function createLiaison({ state, mailbox, office, rounds, overviews, sessi
     },
     waitsHere,
     finished: (id: string): boolean => finished.has(id),
-    async mark(id: string, done: boolean, profile?: string): Promise<void> {
-      if (done && profile === undefined && await waitsHere(id)) finished.add(id);
-      await rounds.done(id, done, profile);
-      if (!done && profile === undefined) finished.delete(id);
+    async mark(id: string, done: boolean, profile?: string, lastId?: string): Promise<void> {
+      await inTurn(profile ?? here, async () => {
+        if (lastId !== undefined) await asSeen(profile ?? here, id, lastId);
+        if (done && profile === undefined && await waitsHere(id)) finished.add(id);
+        await rounds.done(id, done, profile);
+        if (!done && profile === undefined) finished.delete(id);
+      });
     },
-    async pass({ id, to, note, profile, byLiaison }: PassInput): Promise<Passed> {
+    async pass({ id, to, note, profile, lastId, byLiaison }: PassInput): Promise<Passed> {
       const projects = reader(to);
       if (!projects) throw new PfError('CORE-409', '转不过去：它不是本机的普通会话，或者已经归档了。');
       const { key, id: matter } = await find(id, profile);
@@ -187,6 +196,7 @@ export function createLiaison({ state, mailbox, office, rounds, overviews, sessi
       }
       const { letter, writer } = await inTurn(key, async () => {
         const read = await rounds.unanswered(matter, key || undefined);
+        if (lastId !== undefined) await asSeen(key, matter, lastId);
         if (!await waits(key, matter, read)) throw elsewhere(key) ?? settledMeanwhile();
         return { letter: give(key, matter, mailbox.now(boxOf(to)), read, note), writer: read.writer };
       });

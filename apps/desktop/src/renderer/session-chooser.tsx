@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { errorText, harnessLabel, partyName, type Session, type Workspace } from '@polyforge/contract';
-import { askForDraft, letterChanged, passLetter, type ChatAsk, type Passing } from '@polyforge/ui/messaging';
+import { askForDraft, passLetter, type ChatAsk, type Passing } from '@polyforge/ui/messaging';
 import { relativeTime, useNow } from '@polyforge/ui/kit/browser';
 import type { AgentContact } from '@polyforge/ui/workitem/dashboard';
 import { Dialog, toast, useClosed } from '@polyforge/ui/kit/components';
@@ -145,7 +145,7 @@ function AgentWriting({ state, anchor, to, onClose }: { state: Desktop; anchor: 
     disabled={!chosen.canCreate} onOpen={(row, wish) => chosen.open(row, wish.trim(), letter)} onCreate={(path, wish) => chosen.create(path, wish.trim(), undefined, letter)} />;
 }
 
-export function LetterPassing({ state, round, anchor, waits, onChanged, onClose }: Passing & { state: Desktop }) {
+export function LetterPassing({ state, round, anchor, changed, onChanged, onClose }: Passing & { state: Desktop }) {
   const writer = partyName(round.from);
   const { busy, ...giving } = useGiving(state, `回复${writer}`, onClose, async (session, note) => {
     await passLetter(round, session.id, note.trim()).finally(onChanged);
@@ -155,10 +155,10 @@ export function LetterPassing({ state, round, anchor, waits, onChanged, onClose 
     } } });
   });
   useEffect(() => {
-    if (waits || busy) return;
+    if (!changed || busy) return;
     onClose();
-    toast(letterChanged);
-  }, [waits, busy]);
+    toast(changed);
+  }, [changed, busy]);
   return <SessionPickPopover {...useBoundChoices(state, onClose, round.profile, '回不了这封信')} {...giving} anchor={anchor} head={`转交${writer}`} asks="附言"
     title="转给哪个会话？选了就转过去" />;
 }

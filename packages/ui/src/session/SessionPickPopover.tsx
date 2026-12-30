@@ -40,6 +40,7 @@ export function SessionPickPopover({ anchor, title, head, asks = '想说什么',
       const seen = window.visualViewport, keyboard = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--pf-keyboard-inset')) || 0;
       const top = (seen?.offsetTop ?? 0) + edge, bottom = Math.min((seen?.offsetTop ?? 0) + (seen?.height ?? innerHeight), innerHeight - keyboard) - edge;
       box.style.maxHeight = `${Math.min(Math.max(innerHeight * .7, lowScreen), bottom - top)}px`;
+      if (!anchor.isConnected) return;
       const button = anchor.getBoundingClientRect(), { width, height } = box.getBoundingClientRect();
       above ??= button.bottom + gap + height > bottom && button.top - gap - height >= top;
       const wanted = above ? button.top - gap - height : button.bottom + gap;

@@ -5,7 +5,7 @@ import { errorText, partyName } from '@polyforge/contract';
 import type { AgentIndex, AgentRound, AgentRoundLetter, Session } from '@polyforge/contract';
 import { useReadAgain, useScopedRead } from '../kit/after-outage.ts';
 import { FoldedMarkdown } from '../kit/FoldedMarkdown.tsx';
-import { connectionLost, hostJson, outcomeUnknown } from '../kit/host-login.ts';
+import { connectionLost, failedText, hostJson, outcomeUnknown } from '../kit/host-login.ts';
 import { plainTitle } from '../kit/plain-lines.ts';
 import { usePoll } from '../kit/poll.ts';
 import { WorkRefs } from '../kit/SafeSessionMarkdown.tsx';
@@ -25,17 +25,18 @@ const write = (round: Pick<AgentRound, 'id' | 'profile'>, action: string, body: 
 
 const read = async (pending: number, signal: AbortSignal) => await hostJson(`${endpoint}?pending=${pending}`, { signal, timeoutMs: 30_000 }) as AgentIndex;
 
-export type Passing = { round: AgentRound; anchor: HTMLElement; waits: boolean; onChanged: () => void; onClose: () => void };
+export type Passing = { round: AgentRound; anchor: HTMLElement; changed?: string; onChanged: () => void; onClose: () => void };
 export type LiaisonHost = {
-  session?: Session; create: () => Promise<Session>; render: (session: Session, onSettled: () => void) => ReactNode;
+  sessions: Session[]; create: () => Promise<Session>; render: (session: Session, onSettled: () => void) => ReactNode;
   onModels: () => void; pass: (passing: Passing) => ReactNode;
 };
-export const letterChanged = '这封信有变化：转走了、办完了，或又来了一封。先看一眼「未处理」。';
-const waitsStill = (round: AgentRound, rows: AgentRound[]) => rows.some(({ id, profile, lastId }) => id === round.id && profile === round.profile && lastId === round.lastId);
-export async function passLetter(round: AgentRound, session: string, note: string) {
-  if (!waitsStill(round, (await read(mostRows, new AbortController().signal)).groups.pending!.rows)) throw new Error(letterChanged);
-  return write(round, '/pass', { session, ...(note && { note }) });
+function changedSince(round: AgentRound, { rows, data }: Pick<ReturnType<typeof useUnhandled>, 'rows' | 'data'>): string | undefined {
+  const now = rows.find(({ id, profile }) => id === round.id && profile === round.profile);
+  if (now) return now.lastId === round.lastId ? undefined : '又来了一封新信，先看一眼再处理。';
+  return data?.missing.some(({ profile }) => profile === round.profile) ? undefined : '这封信已经转走了，或者办完了。';
 }
+export const passLetter = (round: AgentRound, session: string, note: string) =>
+  write(round, '/pass', { session, lastId: round.lastId, ...(note && { note }) });
 
 export function useUnhandled(enabled: boolean, open: boolean) {
   const [data, setData] = useState<AgentIndex>();
@@ -63,7 +64,7 @@ const readLetters = (url: string) => async (signal: AbortSignal) =>
   (await hostJson(url, { signal, timeoutMs: 30_000 }) as { letters: AgentRoundLetter[] }).letters;
 
 const backFrom = {
-  gone: (name: string) => `${name ? `「${name}」` : '原来的会话'}归档或删除了，退了回来`, undelivered: (name: string) => `没送进「${name}」，退了回来`, unbound: (name: string) => `「${name}」不再做这个 AIHub 的项目，退了回来`,
+  gone: (name: string) => `${name}归档或删除了，退了回来`, undelivered: (name: string) => `没送进${name}，退了回来`, unbound: (name: string) => `${name}不再做这个 AIHub 的项目，退了回来`,
 };
 
 function Letter({ round, onOpenWorkItem, onPass, onChanged }: {
@@ -76,10 +77,10 @@ function Letter({ round, onOpenWorkItem, onPass, onChanged }: {
   async function mark(done: boolean) {
     setMarking(true);
     try {
-      await write(round, '/done', { done });
+      await write(round, '/done', { done, ...(done && { lastId: round.lastId }) });
       if (done) toast(`标成办完了，${round.from.mine ? partyName(round.from) : round.from.person}那边不会收到回信。`, { durationMs: 7000, action: { label: '撤销', run: () => void mark(false) } });
     } catch (caught) {
-      if (!outcomeUnknown(caught)) toast(`没有${done ? '标上' : '撤销'}：${errorText(caught)}`, { tone: 'error', durationMs: 7000, action: { label: '重试', run: () => void mark(done) } });
+      if (!done || !outcomeUnknown(caught)) toast(failedText(`没有${done ? '标上' : '撤销'}`, caught), { tone: 'error', durationMs: done ? 7000 : 60_000, action: { label: '重试', run: () => void mark(done) } });
     }
     onChanged();
     if (!closed.current) setMarking(false);
@@ -94,17 +95,18 @@ function Letter({ round, onOpenWorkItem, onPass, onChanged }: {
       {current?.failure !== undefined ? <p role="alert">{current.failure}</p> : !current && <p role="status">正在读取…</p>}
     </div></WorkRefs.Provider>}
     <div className="liaison-letter-actions">
-      {back ? <small>{backFrom[back.why](back.name)}</small> : round.reading && <small>联络员正在看</small>}
+      {back ? <small>{backFrom[back.why](back.name ? `「${back.name}」` : '原来的会话')}</small> : round.reading && <small>联络员正在看</small>}
       <Button kind="plain" size="small" busy={marking} onClick={() => void mark(true)}>办完了</Button>
       <Button size="small" onClick={event => onPass(event.currentTarget)}>选会话处理</Button>
     </div>
   </li>;
 }
 
-function Talk({ host: { session, create, render }, onSettled }: { host: LiaisonHost; onSettled: () => void }) {
+function Talk({ host: { sessions, create, render }, onSettled }: { host: LiaisonHost; onSettled: () => void }) {
   const [made, setMade] = useState<Session>(), [error, setError] = useState<string>();
-  const shown = session ?? made, missing = !shown && error === undefined;
+  const shown = sessions.find(({ archived }) => !archived) ?? made, listed = sessions.some(({ id }) => id === made?.id), missing = !shown && error === undefined;
   useEffect(() => { if (missing) create().then(setMade).catch(caught => setError(errorText(caught))); }, [missing]);
+  useEffect(() => { if (listed) setMade(undefined); }, [listed]);
   if (shown) return render(shown, onSettled);
   return error === undefined ? <EmptyState busy>正在打开联络员…</EmptyState>
     : <EmptyState tone="alert" title="联络员没有起来" actions={<Button size="small" onClick={() => setError(undefined)}>重试</Button>}>{error}</EmptyState>;
@@ -131,6 +133,6 @@ export function Liaison({ unhandled: { data, error, reload, total, rows }, host,
         onPass={anchor => setPassing({ round, anchor })} />)}</ul>}
     </section>}
     <WorkRefs.Provider value={refs}><Talk host={host} onSettled={reload} /></WorkRefs.Provider>
-    {passing && createPortal(host.pass({ ...passing, waits: waitsStill(passing.round, rows), onChanged: reload, onClose: () => setPassing(undefined) }), document.body)}
+    {passing && createPortal(host.pass({ ...passing, changed: changedSince(passing.round, { rows, data }), onChanged: reload, onClose: () => setPassing(undefined) }), document.body)}
   </section>;
 }

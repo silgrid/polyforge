@@ -121,14 +121,15 @@ export function localPages(svc: LocalServices & LocalPagePorts): PageBindings {
     },
     'GET /api/agent-rounds/{id}': call => round(call, async (id, profile) => ({ letters: await svc.rounds.letters(id, profile) })),
     'POST /api/agent-rounds/{id}/done': async call => {
-      const { done } = await readJson(call.req, 1024);
-      if (typeof done !== 'boolean') throw new HttpError(400, '请写明办完了没有。');
-      return round(call, async (id, profile) => { await svc.liaison.mark(id, done, profile); return { ok: true }; }, done ? undefined : svc.liaison.finished);
+      const { done, lastId } = await readJson(call.req, 1024);
+      if (typeof done !== 'boolean' || (lastId !== undefined && typeof lastId !== 'string')) throw new HttpError(400, '请写明办完了没有。');
+      return round(call, async (id, profile) => { await svc.liaison.mark(id, done, profile, lastId); return { ok: true }; },
+        id => (!done && svc.liaison.finished(id)) || svc.liaison.waitsHere(id));
     },
     'POST /api/agent-rounds/{id}/pass': async call => {
-      const { session, note } = await readJson(call.req);
-      if (typeof session !== 'string' || (note !== undefined && typeof note !== 'string')) throw new HttpError(400, '请写明转给哪个会话。');
-      return round(call, (id, profile) => svc.liaison.pass({ id, to: session, note, profile }));
+      const { session, note, lastId } = await readJson(call.req);
+      if (typeof session !== 'string' || (note !== undefined && typeof note !== 'string') || (lastId !== undefined && typeof lastId !== 'string')) throw new HttpError(400, '请写明转给哪个会话。');
+      return round(call, (id, profile) => svc.liaison.pass({ id, to: session, note, profile, lastId }));
     },
     'GET /api/notices': call => answer(call, () => ({ notices: svc.notices.list(call.principal.kind === 'user') })),
     'POST /api/notices/{id}/read': call => answer(call, async () => { await svc.notices.read(call.params.id!); return { ok: true }; }),
