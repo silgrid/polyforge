@@ -107,6 +107,22 @@ test('handover lines written and emptied again leave the draft untouched', async
   assert.deepEqual(draft(await change('change', {}), id), { id, ...dev, untouched: true });
 });
 
+test('a switch turned on and off again leaves the draft untouched', async t => {
+  const { act, made, json } = world(t), id = await made();
+  await act({ action: 'draft', id });
+  const before = json(id), change = (action: 'change' | 'draft-change', callable: boolean) => act({ action, id, change: { callable } });
+  assert.deepEqual(draft(await change('draft-change', true), id), { id, ...dev, callable: true });
+  assert.deepEqual(json(id), { ...before, callable: true });
+  await act({ action: 'draft-change', id, change: { picks: { models: [{ harness: 'claude' }] } } });
+  assert.equal(json(id).callable, true);
+  assert.deepEqual(draft(await change('draft-change', false), id), { id, ...dev, untouched: true });
+  assert.deepEqual(json(id), before);
+
+  const both = await change('change', true);
+  assert.deepEqual([saved(both, id)!.callable, draft(both, id)], [true, { id, ...dev, callable: true, untouched: true }]);
+  assert.deepEqual(draft(await change('change', false), id), { id, ...dev, untouched: true });
+});
+
 test('a broken agent.json says why, is not saved, and leaves the saved agent and its settings alone', async t => {
   const { act, made, read, write, file } = world(t);
   const own = await made(), fresh = (await act({ action: 'draft' })).saved!;

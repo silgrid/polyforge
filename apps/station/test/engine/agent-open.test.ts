@@ -4,7 +4,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import { presets } from '@polyforge/session/host';
+import { presets, SESSION_RULES, sessionRules, type Harness } from '@polyforge/session/host';
 import { owner } from '../../src/services.ts';
 import { agentWorld } from './agent-world.ts';
 
@@ -81,6 +81,72 @@ test('the agent is found by name or id, what the command names wins, and --harne
   assert.deepEqual([moved.harness, moved.requested], ['codex', undefined]);
   const plain = rows.get(await start(parent, '--harness', 'codex', '--text', '四'))!;
   assert.deepEqual([plain.harness, plain.agent, plain.startedBy], ['codex', undefined, parent]);
+});
+
+test('a session is told which agents it may start by itself', { timeout: 60_000 }, async t => {
+  const w = await agentWorld(t), { root, latest, live, makeAgent, session, start } = w, sessions = () => w.services.sessions, row = (id: string) => sessions().store.sessions.get(id)!;
+  const ids = (id: string) => (latest(id).agents ?? []).map(agent => agent.id), all = ['coder', 'review', 'plan-review', 'debug'];
+  const wake = async (id: string) => {
+    sessions().hostFor(row(id));
+    await sessions().deliver(owner, { id, text: '开始' });
+    latest(id).settle();
+    return id;
+  };
+  const opened = async (agent: string) => await wake((await sessions().ensure(owner, { agent, cwd: root })).sessionId);
+  const set = (id: string, change: object) => sessions().agents.change(owner, { action: 'change', id, change } as never);
+
+  const plain = await wake(await session()), reviewer = await opened('review');
+  assert.deepEqual([ids(plain), ids(reviewer)], [all, ['coder', 'plan-review', 'debug']]);
+  const { saved: draft } = await sessions().agents.change(owner, { action: 'draft' });
+  const editing = await wake((await sessions().ensure(owner, { draft })).sessionId);
+  const flow = await wake(sessions().store.create('pi', root, undefined, { kind: 'workflow', workflow: { id: 'wf_0123456789abcdef' } }).id);
+  const { id: butler } = await sessions().start(owner, { cwd: root, harness: 'pi', profile: { kind: 'interactive', env: { PF_BUTLER_TOKEN: 't' } },
+    butler: { cell: 'default', project: 'p', generation: 1, wi: 'wi_1' } });
+  await sessions().deliver(owner, { id: butler, text: '开始' });
+  for (const id of [await start(plain, '--agent', 'review', '--text', '看'), await start(plain, '--harness', 'codex', '--text', '看'), editing, flow, butler]) assert.deepEqual(ids(id), []);
+
+  const starts = live.length;
+  await set('debug', { callable: false });
+  await set('coder', { picks: { models: [{ harness: 'codex' }, { harness: 'pi' }] } });
+  assert.equal(live.length, starts, 'no process starts again for it');
+  assert.deepEqual(ids(await wake(await session())), ['coder', 'review', 'plan-review']);
+  assert.match(sessionRules(undefined, undefined, undefined, latest(await wake(await session())).agents), /\n +- `coder` 写代码 \[codex\]: 按要求改代码/);
+  const { sessionId: next } = await sessions().command(owner, { session: row(reviewer), input: { type: 'handover', text: '说明' }, images: [], verify() {}, admitWrite() {} }) as { sessionId: string };
+  assert.deepEqual(latest(next).agents!.map(({ id, models }) => [id, models?.[0]!.harness]), [['coder', 'codex'], ['plan-review', undefined]]);
+  await w.restart({ stop: true });
+  assert.deepEqual(ids(await wake(plain)), ['coder', 'review', 'plan-review']);
+
+  for (const id of all) await set(id, { callable: id === 'debug' });
+  assert.deepEqual(ids(await opened('debug')), []);
+  await set('debug', { callable: false });
+  const none = await wake(await session());
+  assert.equal(sessionRules(undefined, undefined, undefined, latest(none).agents), SESSION_RULES);
+
+  const one = await makeAgent({ name: '同名', prompt: '一。' }), two = await makeAgent({ name: '同名', prompt: '二。', callable: true });
+  const asker = await wake(await session());
+  assert.deepEqual(ids(asker), [two]);
+  assert.equal(row(await start(asker, '--agent', two, '--text', '做')).agent!.prompt, '二。');
+  await makeAgent({ name: '改了名', prompt: '二。', callable: true });
+  await sessions().agents.change(owner, { action: 'draft', id: two });
+  await sessions().agents.change(owner, { action: 'draft-change', id: two, change: { name: '新名字' } });
+  await sessions().agents.change(owner, { action: 'draft-save', id: two });
+  assert.equal(row(await start(asker, '--agent', two, '--text', '做')).agent!.name, '新名字');
+  assert.notEqual(one, two);
+
+  for (const damaged of ['{"own": [', '{"builtin": {"coder": {"picks": {"models": [null]}}}, "own": []}', '{"builtin": {"docs": {"callable": "false"}}, "own": []}']) {
+    await writeFile(join(root, 'state', 'agents.json'), damaged);
+    assert.deepEqual(ids(await wake(await session())), [], damaged);
+  }
+  await writeFile(join(root, 'state', 'agents.json'), '{"own": [');
+  await w.restart({ stop: true });
+  assert.deepEqual(ids(await wake(plain)), []);
+  await assert.rejects(sessions().ensure(owner, { agent: 'review', cwd: root }), /智能体的文件读不出来/);
+});
+
+test("an id goes before a name that is another agent's id", { timeout: 30_000 }, async t => {
+  const { services, makeAgent, session, start } = await agentWorld(t), parent = await session();
+  const own = await makeAgent({ name: 'review', prompt: '另一个。' }), named = async (agent: string) => services.sessions.store.sessions.get(await start(parent, '--agent', agent, '--text', '看'))!.agent!.id;
+  assert.deepEqual([await named('review'), await named(own), await named('代码审查')], ['review', own, 'review']);
 });
 
 test('what cannot start an agent says why', { timeout: 30_000 }, async t => {

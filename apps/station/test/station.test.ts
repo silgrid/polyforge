@@ -3136,6 +3136,8 @@ test('an agent\'s session starts on a Harness that is ready, and says which one 
   const second = await serve(t, config, missing(), fakeAdapter().adapter);
   await second.api.authenticate(authorization);
   assert.equal((await second.api.create({ agent: 'review' }, workspace)).harness, 'claude');
+  await second.api.changeAgent({ action: 'change', id: 'docs', change: { picks: { models: [{ harness: 'pi' }] } } });
+  await assert.rejects(second.api.create({ agent: 'docs' }, workspace), { status: 409, message: 'Pi 尚未就绪，请查看模型设置中的安装状态。现在能用的：Claude Code。' });
   const damaged = '{"own": [';
   await writeFile(join(state, 'agents.json'), damaged);
   const message = `智能体的文件读不出来，没有改动它：${join(state, 'agents.json')}`;

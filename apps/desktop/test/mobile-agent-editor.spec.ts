@@ -268,3 +268,42 @@ test('the sessions heading keeps one line at the largest font, and the four part
   await row(page, '代审').tap();
   await stacked(page);
 });
+
+test('sessions may start it by themselves @phone-390-only', async ({ page }) => {
+  await open(page, drafted);
+  const apart = async (within: typeof detail) => {
+    await fits(page);
+    const region = within(page).getByRole('region', { name: '怎么用', exact: true }), rows = region.locator('.agents-share');
+    expect(await region.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
+    const box = (await region.boundingBox())!;
+    for (const toggle of await region.getByRole('switch').all()) {
+      const { x, width } = (await toggle.boundingBox())!;
+      expect(x).toBeGreaterThanOrEqual(box.x);
+      expect(x + width).toBeLessThanOrEqual(box.x + box.width);
+    }
+    const bounds = await rows.evaluateAll(all => all.map(row => [row, ...row.querySelectorAll('*')].map(element => element.getBoundingClientRect())
+      .reduce((all, { top, bottom }) => ({ top: Math.min(all.top, top), bottom: Math.max(all.bottom, bottom) }), { top: Infinity, bottom: -Infinity })));
+    expect(bounds.length).toBeGreaterThan(1);
+    for (const [at, { top }] of bounds.slice(1).entries()) expect(bounds[at]!.bottom).toBeLessThanOrEqual(top);
+  };
+  await fits(page);
+  await shot(page, '手机-列表');
+  await row(page, '代码审查').tap();
+  const toggle = (within: typeof detail) => within(page).getByRole('switch', { name: /^会话可以自己派它/ });
+  await expect(toggle(detail)).toBeChecked();
+  await apart(detail);
+  await toggle(detail).scrollIntoViewIfNeeded();
+  await shot(page, '手机-详情');
+  await toggle(detail).tap();
+  await expect(toggle(detail)).not.toBeChecked();
+
+  await detail(page).getByRole('button', { name: '返回列表' }).tap();
+  await list(page).getByRole('button', { name: '继续编辑' }).tap();
+  await side(page, '智能体内容').tap();
+  await expect(toggle(content)).not.toBeChecked();
+  await apart(content);
+  await toggle(content).scrollIntoViewIfNeeded();
+  await shot(page, '手机-编辑页');
+  await toggle(content).tap();
+  await expect(toggle(content)).toBeChecked();
+});

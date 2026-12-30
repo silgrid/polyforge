@@ -115,6 +115,11 @@ test('a session starts with the first model that can be used', T, async t => {
   await assert.rejects(w.open(), { httpStatus: 409, detail: /^Antigravity 尚未就绪.*Codex 尚未就绪.*Pi 尚未就绪/ });
   w.missing.clear();
 
+  const alone = await world(t, big);
+  alone.missing.add('codex');
+  await assert.rejects(alone.first(), { httpStatus: 409, detail: /尚未就绪.*。现在能用的：Pi、Claude Code、Antigravity。$/ });
+  await assert.rejects(alone.first({ ...allowAll, network: 'off' }), { httpStatus: 409, detail: /尚未就绪.*。现在能用的：Pi、Claude Code。$/ });
+
   const rest = await world(t, big), only = await rest.open();
   await rest.ask(only);
   rest.fail(only, '402: usage limit', { resetsAt: Date.now() + hour });

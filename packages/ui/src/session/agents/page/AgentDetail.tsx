@@ -50,7 +50,7 @@ export function AgentDetail({ agent, icon, workspaces, sessions, picked, change,
     </header>
     <div className="agents-cols">
       <AgentRuns key={picked} agent={id} workspaces={workspaces} {...sessions} />
-      <AgentSettings {...host} agent={agent} onPicks={picks => save({ picks })} onLines={changeLines} onShare={shared => save({ public: shared })} onDuty={onDuty => save({ onDuty })} />
+      <AgentSettings {...host} agent={agent} onPicks={picks => save({ picks })} onLines={changeLines} onCall={callable => save({ callable })} onShare={shared => save({ public: shared })} onDuty={onDuty => save({ onDuty })} />
       {openings.length > 0 && <section className="agents-card agents-said" aria-label="开场消息"><header><h2>开场消息</h2></header>
         {openings.map(({ key, name, place, text }) => <details key={key}>
           <summary className="pf-disclosure"><b>{name}</b>{place && <small>{place}</small>}<span>{text.split('\n', 1)}</span></summary>

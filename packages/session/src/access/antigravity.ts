@@ -77,8 +77,8 @@ export const antigravityPolicy: AcpPolicy = {
   sessionRefusal: agySessionRefusal,
   stepRefusal: agyStepRefusal,
   defaultMode: 'default',
-  sessionParams: ({ dispatch, kind, agentPrompt }) => ({ _meta: { antigravity: { systemPrompt: {
-    append: dispatch ? 'Follow the instructions in the prompt.' : sessionRules(kind, agentPrompt, ASK_IN_REPLY_RULES),
+  sessionParams: ({ dispatch, kind, agentPrompt, agents }) => ({ _meta: { antigravity: { systemPrompt: {
+    append: dispatch ? 'Follow the instructions in the prompt.' : sessionRules(kind, agentPrompt, ASK_IN_REPLY_RULES, agents),
   } } } }),
   launch: () => ({ env: { ...agyManagedEnv } }),
   permission: agyPermission,

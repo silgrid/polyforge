@@ -494,7 +494,7 @@ async function start(input: RuntimeInput, binary: string, accountEnv: Record<str
     await once(child, 'spawn');
     await codexHandshake(rpc, { timeoutMs: startMs });
     const options = { cwd: input.cwd, sandbox: 'danger-full-access', ...approval, ...(input.requested?.model && { model: input.requested.model.id }),
-      ...(!dispatch && { developerInstructions: sessionRules(input.kind, input.agentPrompt, ASK_IN_REPLY_RULES) }) };
+      ...(!dispatch && { developerInstructions: sessionRules(input.kind, input.agentPrompt, ASK_IN_REPLY_RULES, input.agents) }) };
     const opened = await rpc.call<{ thread: { id: string; path: string | null }; model: string; reasoningEffort: string | null }>(threadId ? 'thread/resume' : 'thread/start',
       threadId ? { ...options, threadId, excludeTurns: true } : options, { timeoutMs: startMs });
     threadId = opened.thread.id;

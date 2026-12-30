@@ -46,6 +46,8 @@ async function fixture(t: TestContext) {
   return { dir, events, exit: exit.promise, input };
 }
 
+const agents = [{ id: 'coder', name: '写代码', note: '按要求改代码' }];
+
 test('a step reports a real Pi exit before the first command, not a failed spawn', async t => {
   const { dir, input } = await fixture(t);
   const binary = join(dir, 'fakepi');
@@ -823,4 +825,18 @@ test("a compaction that ended without a new round leaves the session's options u
   assert.deepEqual(runtime.options!().model, { provider: 'fixture', id: 'pi-fast' });
   runtime.close();
   assert.equal(await exit, undefined);
+});
+
+test("the list of agents goes between the rules and the agent's prompt", { timeout: 10_000 }, async t => {
+  const { dir, input } = await fixture(t), log = join(dir, 'args.jsonl');
+  process.env.PF_STATION_PI_FIXTURE_ARGS = log;
+  const binary = join(dir, 'step'), session = { ...input, agentPrompt: '只看不改。', agents };
+  for (let run = 0; run < 2; run++) (await pi.start(session)).close();
+  await writeFile(binary, `#!/bin/sh\nprintf '%s\\n' "$@" > '${binary}.txt'\nexit 7\n`, { mode: 0o700 });
+  await assert.rejects(createPiAdapter(() => binary).start({ ...session, dispatch: { kind: 'step', env: {} } }));
+  const given = (await readFile(log, 'utf8')).trim().split('\n').map(line => JSON.parse(line).args as string[]).map(args => args[args.indexOf('--append-system-prompt') + 1]);
+  const rules = sessionRules(undefined, '只看不改。', undefined, agents);
+  assert.deepEqual(given, [rules, rules]);
+  const step = await readFile(`${binary}.txt`, 'utf8');
+  assert.ok(step.includes('--session-id') && !step.includes('`coder`'));
 });

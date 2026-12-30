@@ -13,7 +13,7 @@ export function sessions(options: SessionOptions) {
   store.onChange = () => options.onChange?.();
   const harnessRegistry = createHarnessRegistry(options.adapters, options.stepAdapters, options.facts);
   const sharing = createSharing(options, store);
-  const turns = createTurns(options, store, harnessRegistry, sharing.lastButler, id => pages.forgetSeen(id), { quiet: (id, well) => pages.handovers.quiet(id, well), idle: id => pages.handovers.idle(id),
+  const turns = createTurns(options, store, harnessRegistry, sharing.lastButler, id => pages.forgetSeen(id), session => pages.agentsFor(session), { quiet: (id, well) => pages.handovers.quiet(id, well), idle: id => pages.handovers.idle(id),
     ended: (...args) => pages.chain.ended(...args) });
   const pages = createPages(options, store, turns, sharing, harnessAvailable);
   const workflows = createWorkflowSessions(options, store, turns, harnessAvailable);
