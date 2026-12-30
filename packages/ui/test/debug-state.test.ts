@@ -158,7 +158,7 @@ test('requests stuck, the link down, the stream retrying or silent: each by its 
 
   const silent = issue(quiet({ page: page(value => { value.stream!.lastFrameAt = now - 4_000; }) }), 'stream-silent');
   assert.equal(silent?.tone, 'warning');
-  assert.equal(silent!.text, '事件流 4 秒没有收到数据（主机每 2 秒发一次心跳，12 秒无数据页面就会重连）');
+  assert.equal(silent!.text, '事件流 4 秒没有收到数据（主机每 2 秒发一次心跳，最多 12 秒无数据页面就会重连）');
   assert.equal(issue(quiet({ page: page(value => { value.stream!.lastFrameAt = now - 3_999; }) }), 'stream-silent'), undefined);
   assert.equal(issue(quiet({ page: page(value => { value.stream = { ...value.stream!, id: null, openedAt: null, lastFrameAt: now - 25_000 }; }) }),
     'stream-silent'), undefined, 'a stream still connecting is not silent');

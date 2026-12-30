@@ -4,7 +4,7 @@ import test from 'node:test';
 import { ConnectionStatus } from '@polyforge/ui/kit/browser';
 import { probeMs, probeTimeoutMs, RequestLinks } from '@polyforge/ui/kit/browser';
 import { hiddenBar, nextBar, requestShowAfterMs, showAfterMs } from '../src/renderer/connection-bar-state.ts';
-import { idleTimeoutMs, PageStream, stallGraceMs, wakeStaleMs } from '@polyforge/ui/kit/browser';
+import { idleTimeoutMs, openTimeoutMs, PageStream, stallGraceMs, wakeStaleMs } from '@polyforge/ui/kit/browser';
 import { noteConnection, readPageDebug } from '@polyforge/ui/kit/browser';
 import type { PageClient } from '@polyforge/ui/kit/requests';
 
@@ -130,7 +130,7 @@ test('a stream still opening from the outage (no first frame for longer than one
   assert.deepEqual(ended, ['等待主机事件超时。']);
 });
 
-test('coming back within one missed heartbeat, a stream is given three heartbeats from its last frame; a frame gives it its usual time back', { timeout: 5_000 }, async t => {
+test('coming back within one missed heartbeat, a stream is given three heartbeats from its last frame; a frame gives it its usual time back, and one still opening keeps its own', { timeout: 5_000 }, async t => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 });
   const pass = async (ms: number) => {
     t.mock.timers.tick(ms);
@@ -150,8 +150,13 @@ test('coming back within one missed heartbeat, a stream is given three heartbeat
   assert.deepEqual(ended(), [false, false, false]);
   await pass(100);
   await pass(stallGraceMs);
+  assert.deepEqual(ended(), [true, false, false]);
+  await pass(openTimeoutMs - 6_100);
+  assert.deepEqual(ended(), [true, false, false], 'a slow handshake is let through');
+  await pass(50);
+  await pass(stallGraceMs);
   assert.deepEqual(ended(), [true, false, true]);
-  await pass(idleTimeoutMs - 1_100);
+  await pass(idleTimeoutMs + 5_000 - openTimeoutMs - 100);
   assert.deepEqual(ended(), [true, false, true]);
   await pass(1_100);
   await pass(stallGraceMs);
