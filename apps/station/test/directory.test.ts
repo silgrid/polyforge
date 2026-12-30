@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { existsSync, rmSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -50,4 +51,16 @@ test('a list of sessions asks once for each directory', async t => {
   asked.length = 0;
   assert.deepEqual(station.sessions.rows(owner).sessions.map(row => row.workspace), [state, state, state]);
   assert.deepEqual(asked.sort(), ['deleted', 'of']);
+});
+
+test('a host starts on the sessions an older one started and left public, and closes them', async t => {
+  const state = await mkdtemp(join(tmpdir(), 'station-directory-'));
+  t.after(() => rm(state, { recursive: true, force: true }));
+  const adapter: Adapter = { available: async () => true, start: async () => assert.fail('nothing starts') };
+  const open = () => stationServices({ state, workspace: state, adapters: { pi: adapter, claude: adapter } }).sessions.store;
+  const store = open(), { id } = store.create('pi', state);
+  store.update(store.sessions.get(id)!, { startedBy: 'starter', public: true });
+  rmSync(join(state, 'started-private'));
+  assert.equal(open().sessions.get(id)!.public, false);
+  assert.equal(existsSync(join(state, 'started-private')), true);
 });
