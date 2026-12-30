@@ -23,9 +23,9 @@ export function nextBar(bar: BarState, connection: { down: boolean; since: numbe
   return { state: hiddenBar };
 }
 
-export function barCopy(phase: BarPhase, pending: number): { text: string; retry: string; pending: string } {
-  if (phase === 'restored') return { text: '已重新连接', retry: '', pending: '' };
-  return { text: '网络断开，正在重连…', retry: '立即重试', pending: pending > 0 ? `${pending} 条消息待发送` : '' };
+export function barCopy(phase: BarPhase, pending: number): { text: string; pending: string } {
+  if (phase === 'restored') return { text: '已重新连接', pending: '' };
+  return { text: '网络断开，正在重连…', pending: pending > 0 ? `${pending} 条消息待发送` : '' };
 }
 
 export const http1Connections = 6;

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { clientApp } from './client-workstations.ts';
-import { connectionLink, connectionSnapshot, retryConnections, subscribeConnection, usePhone } from '@polyforge/ui/kit/browser';
+import { connectionLink, connectionSnapshot, retryConnections, subscribeConnection } from '@polyforge/ui/kit/browser';
 import { loginStreams, onLoginStreams } from '@polyforge/ui/kit/browser';
 import { barCopy, hiddenBar, nextBar, poolHint, protocolOf } from './connection-bar-state.ts';
 import type { BarState } from './connection-bar-state.ts';
@@ -18,7 +18,6 @@ export function ConnectionBar({ onCheck }: { onCheck?(): void } = {}) {
   const [protocol] = useState(pageProtocol);
   const [hintClosed, setHintClosed] = useState(false);
   const [bar, setBar] = useState<BarState>(hiddenBar);
-  const phone = usePhone();
   const [woken, setWoken] = useState(0);
   useEffect(() => {
     const next = nextBar(bar, connection, performance.now());
@@ -49,7 +48,6 @@ export function ConnectionBar({ onCheck }: { onCheck?(): void } = {}) {
     title={connection.detail || undefined}>
     <span>{copy.text}</span>
     {copy.pending && <button type="button" className="connection-bar-pending" onClick={revealSendQueue}>{copy.pending}</button>}
-    {copy.retry && !phone && <Button size="small" onClick={retryConnections}>{copy.retry}</Button>}
     {bar.phase === 'down' && onCheck && <Button size="small" kind="plain" onClick={onCheck}>{WORKSTATION_COPY.offline.check}</Button>}
   </div>;
 }
