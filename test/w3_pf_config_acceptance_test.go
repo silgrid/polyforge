@@ -292,7 +292,7 @@ func TestConfigReloadRemovalInFlightRefused(t *testing.T) {
 	}
 	engineReloadOK(t, d.sock, "default")
 	before := w3SHA(t, d.config)
-	if code, out := check("w3other"); code != http.StatusConflict || !strings.Contains(out, wi) {
+	if code, out := check("w3other"); code != http.StatusConflict || !strings.Contains(out, w161Slug(t, inst, wi)+" ") {
 		t.Fatalf("stranding edit: %d %s", code, out)
 	}
 	if w3SHA(t, d.config) != before || boundaryStatus(t, dir) != "active" {

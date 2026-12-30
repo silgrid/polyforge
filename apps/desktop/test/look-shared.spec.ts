@@ -213,7 +213,7 @@ const lists: Record<string, [open: (page: Page) => Promise<unknown>, rows: strin
   '智能体': [page => openPage(page, '智能体'), '.agents-list section > button'],
   'AIHub › 项目': [page => openDashboard(page, '项目'), '.dash-project-list li > button'],
   'AIHub › 需要关注': [page => openDashboard(page, '运行态势'), '.dash-rows li > button'],
-  '团队': [page => openTeam(page, '团队'), '.team-messages-list > .team-messages-row'],
+  '团队': [page => openTeam(page, '团队'), '.team-messages-list[aria-label="单聊"] > .team-messages-row'],
   '团队 › Agent': [page => openTeam(page, 'Agent'), '.agent-group .team-messages-row'],
 };
 const rowLook = (row: Locator) => row.evaluate(node => {
