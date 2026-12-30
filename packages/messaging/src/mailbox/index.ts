@@ -632,7 +632,7 @@ export function createMailbox({ state, bus, projectOf, inProject, openedBy, agen
     const original = located.message;
     if (original.notice || original.source === 'system') throw new PfError('CORE-409', 'Cannot reply to a delivery notice.');
     const own = (address: string) => canonical(address as LocalAddress) === actorAddress, fromMatch = own(original.from);
-    const round = rounds.find(original.id)?.round, passed = passes('', round?.id, round?.from.address === canonical(original.from as LocalAddress)), [last] = passed;
+    const found = rounds.find(original.id), passed = passes('', found?.round.id, found?.messages.find(({ id }) => id === original.id)!.fromStart === true), [last] = passed;
     const takes = !fromMatch && source === 'agent' && (original.to === OwnerLocalAddress || passed.some(({ reader }) => reader === actorAddress) || isGone(original.to, original.toName !== undefined));
     const toMatch = own(original.to) || takes;
     if (!fromMatch && !toMatch) deny();

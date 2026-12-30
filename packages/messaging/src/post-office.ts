@@ -27,7 +27,7 @@ export type PostOfficePorts = {
   log(line: string): void;
   agents(profile: string): api.AgentRow[] | undefined;
   butler(profile: string, wi: string): LocalAddress | 'ended' | undefined;
-  handed?(profile: string, conversation: string, reader: LocalAddress): LocalAddress | undefined;
+  handed?(profile: string, conversation: string, reader: LocalAddress, byStarter: boolean): LocalAddress | undefined;
   now?(): number;
   answerMs?: number;
 };
@@ -327,7 +327,7 @@ export function createPostOffice({ state, mailbox, log, agents, butler, handed, 
     }
     const wi = mail.to_agent.startsWith('butler:') ? mail.to_agent.slice('butler:'.length) : undefined;
     if (wi && mailbox.letter(mail.id)) return 'stored';
-    const taker = handed?.(line.profile, mail.conversation_id, reader), to = taker ?? reader;
+    const taker = handed?.(line.profile, mail.conversation_id, reader, mail.from_start === true), to = taker ?? reader;
     if (mailbox.has(to, line.profile, mail.id)) return 'stored';
     if (mail.id.startsWith(stoppedLetterPrefix)) {
       mailbox.tell(to, { id: mail.id, from: `${mail.from_agent}@aihub` as HubAddress, text: mail.text, ...(wi && { workItem: wi }) });

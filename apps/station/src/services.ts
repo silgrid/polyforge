@@ -177,7 +177,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
           last_active_at: new Date(service.store.lastMessageAt(session)).toISOString() }];
       });
     },
-    handed: (profile, conversation, reader) => liaison.handed(profile, conversation, reader),
+    handed: (...asked) => liaison.handed(...asked),
     butler(profile, wi) {
       const connection = hubs.get(profile), run = connection && runOf(connection, wi);
       if (!connection) return undefined;

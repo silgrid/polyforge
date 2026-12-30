@@ -130,8 +130,8 @@ export function createLiaison({ state, mailbox, office, rounds, overviews, sessi
     speaks: (id: string): boolean => session()?.id === id,
     receives,
     registers: (profile: string, id: string): boolean => receives(profile) && session()?.id === id,
-    handed: (profile: string, conversation: string, reader: LocalAddress): LocalAddress | undefined =>
-      reader === boxOf(session()?.id ?? '') ? has(profile, mailbox.passes(profile, conversation, true)[0]) : undefined,
+    handed: (profile: string, conversation: string, reader: LocalAddress, byStarter: boolean): LocalAddress | undefined =>
+      reader === boxOf(session()?.id ?? '') ? has(profile, mailbox.passes(profile, conversation, byStarter)[0]) : undefined,
     async settle(profile: string): Promise<void> {
       try { receivers.set(profile, await office.receiver(profile)); }
       catch (error) { return log(`${profile}: 联络员：${errorText(error)}`); }

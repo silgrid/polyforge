@@ -8,8 +8,8 @@ import { createMailbox, type LocalAddress, type Message } from '@polyforge/messa
 import { createAgentIndex, createLiaison, createPostOffice, type SessionNow } from '@polyforge/messaging/host';
 import { FakeAihub } from '../../../test/fixtures/fake-aihub.ts';
 
-const [LIAISON, A, C, MATE, B, D] = [1, 2, 3, 4, 5, 6].map(n => `${n}faf1898-ea66-41bb-8a09-6fa48381bdee`) as [string, string, string, string, string, string];
-const names: Record<string, string> = { [LIAISON]: '联络员', [A]: '分享权限', [C]: '旧部署', [MATE]: '接口联调', [B]: '另一台的', [D]: '接班的' };
+const [LIAISON, A, C, MATE, B, D, E] = [1, 2, 3, 4, 5, 6, 7].map(n => `${n}faf1898-ea66-41bb-8a09-6fa48381bdee`) as [string, string, string, string, string, string, string];
+const names: Record<string, string> = { [LIAISON]: '联络员', [A]: '分享权限', [C]: '旧部署', [MATE]: '接口联调', [B]: '另一台的', [D]: '接班的', [E]: '后来的' };
 const actor = (id: string) => ({ kind: 'agent' as const, address: `session:${id}` });
 const idle: SessionNow = { running: false, awaiting: false, background: [], away: false, closed: false, gone: false, stopped: false, answers: () => [] };
 type Host = ReturnType<typeof host>;
@@ -51,7 +51,7 @@ function world(t: TestContext) {
   hub.machines.set('m-one', 'usr_1').set('m-spare', 'usr_1').set('m-two', 'usr_2');
   hub.primary.set('usr_1', 'm-one');
   hub.projects.set('demo', ['usr_1', 'usr_2']);
-  const one = host(t, [LIAISON, A, C, D]), mate = host(t, [MATE]);
+  const one = host(t, [LIAISON, A, C, D, E]), mate = host(t, [MATE]);
   one.office.attach('red', hub.line('m-one'));
   mate.office.attach('red', hub.line('m-two'));
   async function turn(on: Host = one, machine = 'm-one') {
@@ -484,4 +484,41 @@ test('passing a letter is for what its writer writes: what the session that has 
   await turn();
   await turn();
   assert.deepEqual([(await one.waiting()).groups.pending!.total, one.texts(C, 'passed:').length], [1, 2]);
+});
+
+test('the side of a letter is its own mark, whoever speaks for that side by now', async t => {
+  const { one, mate, turn } = world(t);
+  one.now.opened = true;
+  await turn();
+  const say = (id: string) => one.mailbox.local(actor(id));
+  const { id } = await say(A).send({ to: `session:${LIAISON}`, text: '谁管登录' });
+  await one.liaison.pass({ id, to: C });
+  one.gone.add(A);
+  const answer = await say(C).reply(id, { text: '我管' });
+  await one.liaison.pass({ id: answer.id, to: D });
+  await say(D).reply(answer.id, { text: '我替它收' });
+  assert.equal((await say(C).reply(id, { text: '再补一句' })).to, `session:${D}`);
+
+  const both = await say(D).send({ to: `session:${LIAISON}`, text: '谁管部署' });
+  await one.liaison.pass({ id: both.id, to: C });
+  await one.liaison.pass({ id: both.id, to: E });
+  one.gone.add(D);
+  await say(C).reply(both.id, { text: '甲答' });
+  const last = await say(E).reply(both.id, { text: '乙答' });
+  one.gone.delete(A);
+  await one.liaison.pass({ id: last.id, to: A });
+  assert.ok(['甲答', '乙答'].every(words => one.texts(A).at(-1)!.includes(words)), one.texts(A).at(-1));
+
+  const asked = await one.office.send(actor(A), { to: `agent:${MATE}@aihub`, text: '接口什么时候好' });
+  await turn();
+  one.gone.add(A);
+  await turn();
+  const { id: first } = await mate.office.reply(actor(MATE), asked.id, { text: '接口答一' });
+  await turn();
+  await one.liaison.pass({ id: first, to: C });
+  await one.office.reply(actor(LIAISON), first, { text: '联络员先回一句' });
+  await turn();
+  await mate.office.reply(actor(MATE), asked.id, { text: '接口答二' });
+  await turn();
+  assert.deepEqual([LIAISON, C].map(reader => one.got.filter(({ to, message }) => to === names[reader] && message.text === '接口答二').length), [0, 1]);
 });

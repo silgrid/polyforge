@@ -54,7 +54,7 @@ export type Message = Content & {
   more?: string;
   aihub?: string;
   conversation?: string;
-  /** A letter over AIHub: written by the side that opened the matter. */
+  /** Written by the side that opened the matter: AIHub says it of its letters, `round` of those here. */
   fromStart?: boolean;
 };
 export type Pass = NonNullable<Message['passed']> & { id: string; reader: LocalAddress; failed: boolean };
