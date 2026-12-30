@@ -247,7 +247,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
             aria-description={which === 'messages' ? teamUnreadLabel : which === 'jobs' ? runningJobsLabel : undefined}
             aria-expanded={panelOpen && panel === which}
             aria-controls="workstation-panels" onClick={() => togglePanel(which)}><Icon name={panelIcons[which]} />
-            {which === 'messages' && teamUnreadLabel && <span className="team-messages-tool-unread" title={teamUnreadLabel} aria-hidden="true">
+            {which === 'messages' && teamUnreadLabel && <span className="shell-tool-attention-count" title={teamUnreadLabel} aria-hidden="true">
               {teamUnread > 99 ? '99+' : teamUnread}</span>}
             {which === 'jobs' && runningJobs ? <span className="shell-tool-count" title={runningJobsLabel} aria-hidden="true">
               {runningJobs > 99 ? '99+' : runningJobs}</span> : null}
