@@ -1,7 +1,7 @@
 // carries: packages/ui/src/session/agents/*, packages/ui/src/session/agents/page/*, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/reload-place.ts
 import { resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
-import type { Page, Route } from '@playwright/test';
+import type { Locator, Page, Route } from '@playwright/test';
 import { buildSync } from 'esbuild';
 import { box, button, changes, content, detail, editor, follow, line, lines, list, logs, lookNote, main, notes, open, picked, prepare, row, runs, runsWorld, select, stacked, world } from './agents-fixture.ts';
 import { signIn } from './page-fixture.ts';
@@ -109,6 +109,12 @@ test('an agent has its own handover lines, and what is left empty follows the ho
   const sent = changes(page), auto = select(page, '自动交接');
   const messages = line(page, '消息条数'), size = line(page, '文件大小（MB）');
   const set = (handover: object, action = 'change') => ({ action, id: 'notes', change: { handover } });
+  const save = async (field: Locator, value: string) => {
+    const saved = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/settings/agents');
+    await field.fill(value);
+    await field.press('Enter');
+    await saved;
+  };
   await row(page, '整理发布说明').click();
   await expect(picked(page, '自动交接')).toHaveText(follow);
   await expect(auto.locator('option')).toHaveText([follow, '自动换到新会话', '只提醒']);
@@ -122,11 +128,9 @@ test('an agent has its own handover lines, and what is left empty follows the ho
     await expect(detail(page).getByRole('alert')).toHaveText('请输入 100 到 100000 之间的整数，填 0 就不看这一条。');
   }
   expect(sent).toEqual([]);
-  await messages.fill('3000');
-  await messages.press('Enter');
-  await expect.poll(() => sent).toEqual([set({ messages: 3000 })]);
-  await size.fill('0');
-  await size.press('Enter');
+  await save(messages, '3000');
+  expect(sent).toEqual([set({ messages: 3000 })]);
+  await save(size, '0');
   await auto.selectOption('只提醒');
   await expect.poll(() => sent.at(-1)).toEqual(set({ auto: false, messages: 3000, megabytes: 0 }));
   await page.reload();
@@ -148,10 +152,8 @@ test('an agent has its own handover lines, and what is left empty follows the ho
   await editor(page).getByRole('button', { name: '返回列表' }).click();
   await expect(messages).toHaveValue('3000');
 
-  await messages.fill('');
-  await messages.press('Enter');
-  await size.fill('');
-  await size.press('Enter');
+  await save(messages, '');
+  await save(size, '');
   await auto.selectOption(follow);
   await expect.poll(() => sent.at(-1)).toEqual(set({}));
   await page.reload();
@@ -160,23 +162,7 @@ test('an agent has its own handover lines, and what is left empty follows the ho
   await expect(picked(page, '自动交接')).toHaveText(follow);
 });
 
-test('two handover lines changed at once are both saved', async ({ page }) => {
-  await open(page);
-  const sent = changes(page), first = Promise.withResolvers<void>();
-  let held = false;
-  await page.route('**/api/settings/agents', async route => {
-    if (route.request().method() === 'POST' && !held) { held = true; await first.promise; }
-    await route.fallback();
-  });
-  await line(page, '消息条数').fill('3000');
-  await line(page, '消息条数').press('Enter');
-  await select(page, '自动交接').selectOption('只提醒');
-  await expect.poll(() => sent).toHaveLength(2);
-  first.resolve();
-  expect(sent.at(-1)).toEqual({ action: 'change', id: 'review', change: { handover: { auto: false, messages: 3000 } } });
-});
-
-test('the agent shown first, picked in the list while a line of it is being saved, keeps the line', async ({ page }) => {
+test('a handover line is saved before the next can be changed, also when the agent is picked again, and both are kept', async ({ page }) => {
   await page.setViewportSize({ width: 1360, height: 900 });
   await open(page);
   const sent = changes(page), first = Promise.withResolvers<void>();
@@ -189,9 +175,14 @@ test('the agent shown first, picked in the list while a line of it is being save
   await line(page, '消息条数').press('Enter');
   await expect.poll(() => sent).toHaveLength(1);
   await row(page, '代码审查').click();
-  await select(page, '自动交接').selectOption('只提醒');
-  await expect.poll(() => sent.at(-1)).toEqual({ action: 'change', id: 'review', change: { handover: { auto: false, messages: 3000 } } });
+  await expect(detail(page).locator('section[aria-label="会话太长时"]')).toHaveAttribute('inert');
   first.resolve();
+  const saved = page.waitForResponse(response => response.request().postDataJSON()?.change?.handover?.auto === false);
+  await select(page, '自动交接').selectOption('只提醒');
+  await saved;
+  await page.reload();
+  await expect(line(page, '消息条数')).toHaveValue('3000');
+  await expect(picked(page, '自动交接')).toHaveText('只提醒');
 });
 
 test('a chosen model the catalog no longer has is still shown', async ({ page }) => {

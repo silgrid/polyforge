@@ -73,8 +73,8 @@ export function AgentPicks({ agent, harnessCatalogs, sessionDefaults, onChange }
   </Setting></>;
 }
 
-export function Setting({ title, children }: { title: string; children: ReactNode }) {
-  return <section aria-label={title}><h3>{title}</h3>{children}</section>;
+export function Setting({ title, busy, children }: { title: string; busy?: boolean; children: ReactNode }) {
+  return <section aria-label={title} inert={busy}><h3>{title}</h3>{children}</section>;
 }
 
 export function Pick({ label, value = '', options, hint, disabled, onChange }: {
