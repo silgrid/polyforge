@@ -55,7 +55,7 @@ export function contentHash(files: LaneFiles) {
 export async function loadLane(dir: string, name: string, shared?: string): Promise<LaneFiles> {
   const md = await readFile(join(dir, 'LANE.md'), 'utf8');
   const header = parseHeader(md, name);
-  const files: LaneFiles = { 'LANE.md': md, ...await readTreeFiles(join(dir, 'scripts'), 'scripts') };
+  const files: LaneFiles = { 'LANE.md': md, ...(header.steps.some(scriptOf) && await readTreeFiles(join(dir, 'scripts'), 'scripts')) };
   for (const { brief } of header.steps) {
     if (!brief) continue;
     const local = join(dir, brief);
@@ -72,7 +72,7 @@ export function laneFiles({ steps }: LaneHeader, all: LaneFiles): LaneFiles {
     path === 'LANE.md' || briefs.includes(path) || (scripted && path.startsWith('scripts/'))));
 }
 
-const importOf = /\/\*[\s\S]*?\*\/|\/\/.*|`(?:\\[\s\S]|[^\\`])*`|(?:^|;)[ \t]*(?:import\b(?!\s*[(.])|export(?=\s*[*{]))(?:[^'"`;()=]*?\bfrom)?\s*(['"])(.*?)\1|\bimport\s*\(\s*(['"])(.*?)\3/gm;
+const importOf = /\/\*[\s\S]*?\*\/|\/\/.*|`(?:\\[\s\S]|[^\\`])*`|(?:^|;)[ \t]*(?:import\b(?!\s*[(.])|export(?=\s*[*{]))(?:[^'"`;()=]*?\bfrom)?\s*(['"])(.*?)\1|\bimport\s*\(\s*(['"])(.*?)\3|'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"/gm;
 
 function checkScript(path: string, files: LaneFiles) {
   let code: string;

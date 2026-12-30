@@ -34,7 +34,7 @@ test('a script gets its inputs, another file, a program and the log, and its res
       setInterval(() => {}, 1000);
       return { status: 'done', text: [params.since, dir === workspace, last.fields.count, context, process.cwd() === out.trim()].join(), fields: { count: 3, last: true } };
     };`, { params: { since: 'monday' }, last: { step: 'a', status: 'done', text: 't', fields: { count: '2' } }, context: 'again' });
-  assert.deepEqual(result, { status: 'done', text: 'monday,true,2,again,true', fields: { count: '3', last: 'true' } }, dir);
+  assert.deepEqual(result, { value: { status: 'done', text: 'monday,true,2,again,true', fields: { count: 3, last: true } } }, dir);
   assert.equal(exit, 0);
   assert.match(log, /aside/);
   assert.match(log, /one TWO/);
@@ -43,7 +43,7 @@ test('a script gets its inputs, another file, a program and the log, and its res
 test('ask and fail are results of their own, and only done exits 0', async t => {
   for (const status of ['ask', 'fail']) {
     const { exit, result } = await play(t, `export default () => ({ status: '${status}', text: 'why' });`);
-    assert.deepEqual([exit, result], [1, { status, text: 'why', fields: {} }]);
+    assert.deepEqual([exit, result], [1, { value: { status, text: 'why' } }]);
   }
 });
 
@@ -53,21 +53,23 @@ const failing: [string, string, RegExp][] = [
   ['a program that fails', "export default ({ run }) => run(process.execPath, ['-e', 'process.exit(3)']);", /没有成功：退出码 3$/],
   ['a program that is not there', "export default ({ run }) => run('no-such-program');", /no-such-program/],
   ['no function', 'export const other = 1;', /export default/],
-  ['nothing returned', 'export default () => {};', /status/],
-  ['another status', "export default () => ({ status: 'ok', text: 'x' });", /status/],
-  ['no text', "export default () => ({ status: 'done', text: ' ' });", /text/],
-  ['a field of two lines', "export default () => ({ status: 'done', text: 'x', fields: { a: '1\\n2' } });", /fields 里 a /],
 ];
 
 for (const [name, body, message] of failing) {
   test(`${name} is a failure with its reason`, async t => {
     const { exit, log, result } = await play(t, body);
     assert.equal(exit, 1);
-    assert.equal(result.status, 'fail');
-    assert.match(result.text, message);
+    assert.equal(result.value.status, 'fail');
+    assert.match(result.value.text, message);
     assert.match(log, /Error/);
   });
 }
+
+test('a result that came first stays', async t => {
+  const { result } = await play(t, `import { writeFileSync } from 'node:fs'; import { join } from 'node:path';
+    export default ({ dir }) => { writeFileSync(join(dir, 'result.json'), '{"cause":"stopped"}'); return { status: 'done', text: 'x' }; };`);
+  assert.deepEqual(result, { cause: 'stopped' });
+});
 
 test('a script that exits by itself leaves no result', async t => {
   const { exit, result } = await play(t, 'export default () => process.exit(0);');

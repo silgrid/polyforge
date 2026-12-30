@@ -94,13 +94,14 @@ export class Guard<T extends Turnstile = Turnstile, C extends Copy = Copy> {
   #closed = false;
   readonly #retries = new Set<NodeJS.Timeout>();
   #progress?: (run: Run) => Promise<void> | void;
-  #change?: (run: Run | { wi: string; removed: true }) => void;
+  readonly #changes: ((run: Run | { wi: string; removed: true }) => void)[] = [];
   onProgress(write: (run: Run) => Promise<void> | void) { this.#progress = write; }
-  onChange(listener: (run: Run | { wi: string; removed: true }) => void) { this.#change = listener; }
+  onChange(listener: (run: Run | { wi: string; removed: true }) => void) { this.#changes.push(listener); }
   #changed(event: Run | { wi: string; removed: true }) {
-    if (!this.#change) return;
-    try { this.#change(event); }
-    catch (error) { (this.#options.log ?? this.#parts.log)?.(`guard change listener: ${error instanceof Error ? error.stack ?? error.message : String(error)}`); }
+    for (const change of this.#changes) {
+      try { change(event); }
+      catch (error) { (this.#options.log ?? this.#parts.log)?.(`guard change listener: ${error instanceof Error ? error.stack ?? error.message : String(error)}`); }
+    }
   }
 
   get(wi: string): Run {
@@ -245,8 +246,8 @@ export class Guard<T extends Turnstile = Turnstile, C extends Copy = Copy> {
   #expire?: (session: string) => Promise<unknown> | void;
   onExpire(expire: (session: string) => Promise<unknown> | void) { this.#expire = expire; }
 
-  #script?: { settle(run: Run): ToolDone | undefined; leave(wi: string): Promise<void> };
-  onScript(script: { settle(run: Run): ToolDone | undefined; leave(wi: string): Promise<void> }) { this.#script = script; }
+  #script?: { settle(run: Run): Promise<ToolDone | undefined>; leave(wi: string): Promise<void> };
+  onScript(script: { settle(run: Run): Promise<ToolDone | undefined>; leave(wi: string): Promise<void> }) { this.#script = script; }
 
   restartDispatch(wi: string, session: string, round: number) {
     const chain = this.#dispatches.get(wi);
@@ -339,10 +340,11 @@ export class Guard<T extends Turnstile = Turnstile, C extends Copy = Copy> {
     });
   }
 
-  endTool(wi: string, { step, round, tool }: Run, settle: (run: Run) => ToolDone): Promise<unknown> {
-    return this.#turn(wi, () => {
+  endTool(wi: string, { step, round, tool }: Run, settle: (run: Run) => ToolDone | Promise<ToolDone | undefined>): Promise<unknown> {
+    return this.#turn(wi, async () => {
       const run = this.get(wi);
-      if (run.tool === tool && run.step === step && run.round === round) return this.#commit(wi, settle(run));
+      const done = run.tool === tool && run.step === step && run.round === round && await settle(run);
+      if (done) await this.#commit(wi, done);
     });
   }
 
@@ -568,7 +570,7 @@ export class Guard<T extends Turnstile = Turnstile, C extends Copy = Copy> {
       this.#options.crashpoint?.('afterStop', wi, 'step.ended');
       run = await this.#commit(wi, { kind: 'step.ended', session: run.session, cause: 'station_restart' });
     } else if (run.tool) {
-      run = await this.#commit(wi, (run.tool === 'script' && this.#script?.settle(run)) || { kind: 'tool.done', tool: run.tool, cause: 'station_restart' });
+      run = await this.#commit(wi, (run.tool === 'script' && await this.#script?.settle(run)) || { kind: 'tool.done', tool: run.tool, cause: 'station_restart' });
     } else if (takeover && run.status === 'needs_owner') {
       const settings = pending?.seq === run.seq ? pending.settings : undefined;
       run = await this.#commit(wi, { kind: 'run.resumed', ...(settings && { settings }) });

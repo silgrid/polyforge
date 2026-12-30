@@ -2,7 +2,7 @@ import { PfError } from '@polyforge/kernel';
 import { ERROR_CODES } from '@polyforge/contract/host';
 import { scriptOf, type LaneStep } from '@polyforge/contract';
 import { oweKey } from '../model/header.ts';
-import { project as replay, startsStep, type Run } from '../model/run.ts';
+import { lastRound, type Run } from '../model/run.ts';
 import { checkKey, hasFile, isFresh, oweParts, owesOf } from './check.ts';
 import type { Guard } from './guard.ts';
 import { evidence, handoffs, passed, type Evidence, type Heads } from './records.ts';
@@ -46,17 +46,8 @@ async function planEvidence(facts: Facts, key: string, step: string, planned: Pl
   return { key, ...(why.length && { why: why.join('；') }) };
 }
 
-function lastRound({ ledger, run }: Facts, of: (step: string) => boolean): number {
-  let replayed: Run | undefined, round = 0;
-  for (const entry of ledger) {
-    replayed = replay(run.wi, replayed, entry);
-    if (startsStep(entry.change) && of(replayed.step)) round = replayed.round;
-  }
-  return round;
-}
-
 function roundEvidence(facts: Facts, key: string, step: string, owing: Set<string>): Item {
-  const round = lastRound(facts, id => owing.has(id));
+  const round = lastRound(facts.run.wi, facts.ledger, id => owing.has(id));
   const ran = facts.rows.filter(e => e.label === oweParts(key).name && owing.has(e.step) && e.round === round);
   const fresh = ran.filter(e => isFresh(facts.current, e.heads));
   if (!fresh.length) return { key, why: ran.length ? stale(facts, ran.at(-1)!) : `步骤 ${step} 最后一轮没有跑过` };
@@ -76,7 +67,7 @@ async function declared({ plan }: Pick<RunParts, 'plan'>, facts: Facts, key: str
   const ids = new Set(taken.map(s => s.id));
   if (kind === 'handoff') {
     const programs = new Set(taken.filter(scriptOf).map(s => s.id));
-    const last = handoffs(dir).findLast(h => ids.has(h.step) && (!programs.has(h.step) || h.round === lastRound(facts, id => id === h.step)));
+    const last = handoffs(dir).findLast(h => ids.has(h.step) && (!programs.has(h.step) || h.round === lastRound(run.wi, facts.ledger, id => id === h.step)));
     const why = !last ? `步骤 ${step} 没有交接` : last.status !== 'done' ? `步骤 ${last.step} 最后一次交接是 ${last.status}`
       : !last.header[name] ? `步骤 ${last.step} 最后一次交接没写 ${name}`
       : name === 'verdict' && last.header[name] === 'redo' ? '评审结论是 redo' : undefined;

@@ -108,7 +108,7 @@ test('a ticket goes through its scripts: stopping it ends one, and its closing a
   await begin('kept', 'briefly');
   await rest();
   const { handoff } = await call('/run/show', { wi });
-  assert.deepEqual([handoff.body, handoff.header], [`monday|${root}|plain|briefly`, { count: '3' }]);
+  assert.deepEqual([handoff.body, handoff.header], [`---\ncount: 3\n---\nmonday|${root}|plain|briefly`, { count: '3' }]);
   await call('/run/wrap', { wi });
   const sent = (end: string) => hub.seen.filter(({ uri }) => uri.endsWith(end)).map(({ body }) => JSON.parse(body.toString()));
   assert.equal(sent('/attrs').find(({ key }) => key === 'wrap_report').value.summary, handoff.body);

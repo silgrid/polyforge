@@ -11,7 +11,7 @@ import { git } from '../taskrepo/index.ts';
 import { check, planFor } from '../tools/check.ts';
 import { checkDone, checkMerge } from '../tools/done.ts';
 import type { ToolOptions } from '../tools/index.ts';
-import { append, handoff, validateHandoff } from '../tools/records.ts';
+import { append, handoff, headed, validateHandoff } from '../tools/records.ts';
 import { heads } from '../tools/snapshot.ts';
 
 const wi = 'trial', session = 'trial', repo = 'code';
@@ -77,12 +77,14 @@ async function walk(header: LaneHeader, { items, end }: { items: TrialItem[]; en
       }
     }
     const fields = { ...Object.fromEntries(names('handoff').map(name => [name, name === 'verdict' ? 'merge' : 'trial'])), ...says.handoff };
-    const lines = Object.entries(fields).map(([key, value]) => `${key}: ${value}`);
-    const input = { status: says.status ?? 'done' as const, body: lines.length ? ['---', ...lines, '---', 'trial'].join('\n') : 'trial' };
+    const input = { status: says.status ?? 'done' as const, body: '' };
     let read: Record<string, string>;
-    try { read = validateHandoff(input, step.metric); } catch (error) {
+    try {
+      input.body = headed('trial', fields);
+      read = validateHandoff(input, step.metric);
+    } catch (error) {
       if (!(error instanceof PfError)) throw error;
-      return stop('extra', `${step.id} 的交接不合格式：${error.detail}（${lines.join('，')}）`);
+      return stop('extra', `${step.id} 的交接不合格式：${error.detail}（${Object.entries(fields).map(([key, value]) => `${key}: ${value}`).join('，')}）`);
     }
     const hand = (active: Run) => handoff(dir, active, now, input, read);
     if (script) {
@@ -92,7 +94,7 @@ async function walk(header: LaneHeader, { items, end }: { items: TrialItem[]; en
       });
     } else await guard.handoff(wi, session, async active => hand(active));
     if (says.status) return true;
-    const short = (await check(guard.get(wi), dir, step.id)).filter(({ status }) => status !== 'ok').map(({ owe }) => owe);
+    const short = (await check(guard.get(wi), guard.ledger(wi), dir, step.id)).filter(({ status }) => status !== 'ok').map(({ owe }) => owe);
     return !short.length || stop('extra', `${step.id} 少交了 ${short.join('、')}，票管家按手册会退回去补`);
   }
 

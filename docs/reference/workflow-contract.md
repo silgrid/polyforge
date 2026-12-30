@@ -81,21 +81,22 @@ that become the handoff's header fields. A script that throws, or returns
 anything else, has failed.
 
 The host writes the result as the step's handoff and as one row of evidence,
-labelled with the step's id: exit 0 for `done`, 1 for `fail` and `ask`. So
-`owes` and `done` name a script step's `handoff` fields and
-`{evidence: <step id>}` as they name a session's. A script that runs past its
-`budget`, is stopped, or exits without a result is handed off as `fail` with
-the reason and the last lines of its log. One the host's own restart cut short
-has no handoff and no evidence, unless its result was already whole: then the
-host records it when it is back and does not run the script again. Only what
-the step's latest round brought counts.
+labelled with the step's id: exit 0 for `done`, 1 for `fail` and `ask`. The
+handoff is checked as a session's is. So `owes` and `done` name a script step's
+`handoff` fields and `{evidence: <step id>}` as they name a session's. A script
+that runs past its `budget`, counted from the record of its start, is stopped,
+or exits without a result is handed off as `fail` with the reason and the last
+lines of its log; what it returns after that does not count. One the host's own
+restart cut short has no handoff and no evidence, unless its result was already
+whole: then the host records it when it is back and does not run the script
+again. Only what the step's latest round brought counts.
 
 The butler starts it with `pf agent start --role step`, as it starts a session,
 without `--model`; it takes one of the host's running slots, and its end wakes
 the butler as `tool.done` with `tool: script` and the `result`. While it runs
 no other step can be dispatched; steps that are awake stay awake, and letters
 wake the others. The script's environment is a session step's without any
-token, so `pf` refuses to act there.
+token.
 
 With a script step in the lane, every text file under `scripts/` is part of the
 lane: it is saved, versioned and frozen with it. A script imports only `.ts`
@@ -105,8 +106,9 @@ under their `node:` names; it calls anything else the project has installed with
 `enum`. Saving a lane, `pf workflows validate` and starting a run all refuse a
 script that breaks these rules and name the file.
 
-A script may be stopped halfway and run again, so write it to be repeatable. It
-does not file tickets or send letters with `pf`: it returns what it found, and
+A script may be stopped halfway and run again, so write it to be repeatable. Do
+not call `pf` in it, not to file tickets, not to send letters: nothing stops
+such a call and nothing promises what it does. Return what the script found, and
 the butler acts on it. A script's `done` counts as proof that the commits it ran
 on are verified, as a session's does, so do not put one that only sends word
 between a code change and its verification.

@@ -49,7 +49,7 @@ export function runs(options: RunOptions, parts: RunParts) {
     '/agent/start': life.step,
     '/run/stop': life.stop,
     '/step/run': command,
-    '/run/check': ({ wi, step }: Id & { step: string }) => check(parts, present(guard.get(wi)), dir(wi), step),
+    '/run/check': ({ wi, step }: Id & { step: string }) => check(parts, present(guard.get(wi)), guard.ledger(wi), dir(wi), step),
     '/run/show': async ({ wi }: Id) => {
       const { lane, ...run } = guard.get(wi);
       const last = handoffs(dir(wi)).at(-1);

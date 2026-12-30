@@ -124,7 +124,7 @@ test('every reason the host ends a step with reads in Chinese', () => {
     ...written('packages/session/src/service/turns.ts', /cause \?\? '([^']+)'/g, /\? '(aborted)'/g, /exitCause \?\? '([^']+)'/g),
     ...written('packages/workflow/src/engine/start.ts', /cause: '([^']+)'/g, /startupExit \?\? '([^']+)'/g),
     ...written('packages/workflow/src/engine/guard.ts', /cause: '([^']+)'/g),
-    ...written('packages/workflow/src/engine/script.ts', /cause \?\?=? '([^']+)'/g),
+    ...written('packages/workflow/src/engine/script.ts', /cause: '([^']+)'/g, /stopJob\(job, '([^']+)'\)/g),
     ...written('packages/execution/src/station/ticket-mail.ts', /\.ended\([^']*'([^']+)'\)/g),
     ...written('apps/station/src/services.ts', /cause \?\? '([^']+)'/g),
     'step.overtime', 'step.stalled', 'exit_0',

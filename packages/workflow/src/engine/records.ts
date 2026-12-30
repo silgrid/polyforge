@@ -42,8 +42,16 @@ export function stamp(run: Run, heads: Heads): Stamp {
   return { step: run.step, round: run.round, session: run.session, heads };
 }
 
+const invalid = (message: string) => new PfError(ERROR_CODES.ErrDaemonBadInput, message);
+
+export function headed(text: unknown, fields: Record<string, unknown> = {}) {
+  if (typeof text !== 'string' || !text.trim()) return '';
+  const rows = Object.entries(fields);
+  if (rows.some(([, value]) => !['string', 'number', 'boolean'].includes(typeof value) || /[\r\n]/.test(String(value)))) throw invalid('Invalid handoff header');
+  return rows.length ? ['---', ...rows.map(([key, value]) => `${key}: ${value}`), '---', text].join('\n') : text;
+}
+
 export function validateHandoff({ status, body }: HandoffInput, metric?: LaneStep['metric']) {
-  const invalid = (message: string) => new PfError(ERROR_CODES.ErrDaemonBadInput, message);
   if (!['done', 'fail', 'ask'].includes(status) || typeof body !== 'string' || !body.trim()) throw invalid('Invalid status or empty handoff');
   const header: Record<string, string> = {};
   const lines = body.split(/\r?\n/);

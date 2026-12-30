@@ -179,3 +179,12 @@ export function project(wi: string, previous: Run | undefined, entry: LedgerEntr
   }
   return run;
 }
+
+export function lastRound(wi: string, ledger: readonly LedgerEntry[], of: (step: string) => boolean): number {
+  let run: Run | undefined, round = 0;
+  for (const entry of ledger) {
+    run = project(wi, run, entry);
+    if (startsStep(entry.change) && of(run.step)) round = run.round;
+  }
+  return round;
+}

@@ -1,6 +1,7 @@
 // carries: packages/workflow/src/engine/script.ts, packages/workflow/src/engine/start.ts, packages/workflow/src/engine/guard.ts, packages/workflow/src/engine/done.ts
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
@@ -22,7 +23,7 @@ const waits = (after = '') => `${once}
     await new Promise(() => setInterval(() => {}, 1000));
   };`;
 
-function place(t: TestContext, body: string, { budget = '1m' }: { budget?: string } = {}) {
+function place(t: TestContext, body: string, { budget = '1m', ...more }: { budget?: string; interrupt?: 'never'; metric?: 'review' } = {}) {
   const on = stage(t), scripts = join(on.dir, 'lane', 'scripts');
   mkdirSync(join(scripts, 'lib'), { recursive: true });
   writeFileSync(join(on.root, 'package.json'), '{"type":"commonjs"}');
@@ -30,8 +31,8 @@ function place(t: TestContext, body: string, { budget = '1m' }: { budget?: strin
   writeFileSync(join(scripts, 'collect.ts'), body);
   const header = freezeHeader({ lane: 'note', params: { since: 'monday', by: 'me' }, done: [{ evidence: 'collect' }, { handoff: 'count' }],
     steps: [{ id: 'write', run: 'session', brief: 'write.md' },
-      { id: 'collect', run: 'scripts/collect.ts', budget, owes: [{ handoff: 'count' }, { evidence: 'collect' }] },
-      { id: 'check', run: 'session', brief: 'check.md' }] } as unknown as Parameters<typeof freezeHeader>[0]);
+      { id: 'collect', run: 'scripts/collect.ts', budget, ...more, owes: [{ handoff: 'count' }, { evidence: 'collect' }] },
+      { id: 'check', run: 'session', brief: 'check.md' }, { id: 'sync', run: 'tool:sync' }] } as unknown as Parameters<typeof freezeHeader>[0]);
   return Object.assign(on, { lane: { project, repos: [], header } as unknown as LaneSnapshot });
 }
 type Engine = ReturnType<typeof engine>;
@@ -42,6 +43,9 @@ const ran = (on: World) => readFileSync(join(on.dir, 'artifacts', 'ran'), 'utf8'
 const pids = (on: World) => until(() => existsSync(join(on.dir, 'artifacts', 'ran')) && readFileSync(join(on.dir, 'artifacts', 'pids'), 'utf8').split(' ').map(Number));
 const alive = (pid: number) => spawnSync('ps', ['-o', 'stat=', '-p', String(pid)], { encoding: 'utf8' }).stdout.trim().replace(/^Z.*/, '');
 const gone = (all: number[]) => until(() => !all.some(alive));
+const late = (after = '') => waits(`${after}
+    await new Promise(resolve => process.once('SIGTERM', resolve));
+    return { status: 'done', text: 'Tidied up.', fields: { count: 1 } };`);
 const done = (body = "status: 'done', text: 'Collected.', fields: { count: 3 }") => `${once}\nexport default ({ dir }) => { ran(dir); return { ${body} }; };`;
 
 test('a script gets its inputs, and its result is handed off, kept as evidence and told to the butler once', async t => {
@@ -64,8 +68,8 @@ test('a script gets its inputs, and its result is handed off, kept as evidence a
   assert.match(told.text, /"tool":"script","result":"done","reason":"monday\|you\|true\|/);
   const text = `monday|you|true|${on.root}|write|Notes are in.|briefly|42`;
   const row = rows(on, 'handoffs.jsonl').at(-1);
-  assert.deepEqual([row.step, row.round, row.status, row.session, row.header, row.body, row.heads], ['collect', 2, 'done', undefined, { count: '3' }, text, heads('aaa')]);
-  assert.match(readFileSync(join(on.dir, 'handoff.md'), 'utf8'), /## write@1 done · s1 · [\s\S]*## collect@2 done · 脚本 · /);
+  assert.deepEqual([row.step, row.round, row.status, row.session, row.header, row.body, row.heads], ['collect', 2, 'done', undefined, { count: '3' }, `---\ncount: 3\n---\n${text}`, heads('aaa')]);
+  assert.match(readFileSync(join(on.dir, 'handoff.md'), 'utf8'), /## write@1 done · s1 · [\s\S]*## collect@2 done · 脚本 · [^\n]*\n\n---\ncount: 3\n---\nmonday/);
   const [proof] = rows(on, 'evidence.jsonl');
   assert.deepEqual([proof.label, proof.step, proof.round, proof.exit, proof.session], ['collect', 'collect', 2, 0, undefined]);
   assert.match(readFileSync(join(on.dir, proof.log), 'utf8'), /seen IT/);
@@ -77,7 +81,12 @@ test('a script gets its inputs, and its result is handed off, kept as evidence a
 
 for (const [name, body, status, reason, cause] of [
   ['throws', "export default () => { console.log('half way'); throw new Error('no network'); };", 'fail', /^no network\n\n日志 artifacts\/runs\/1\.log 的最后几行：\n\nhalf way/, undefined],
-  ['returns something else', "export default () => ({ status: 'ok' });", 'fail', /^返回的 status 要写/, undefined],
+  ['returns another status', "export default () => ({ status: 'ok', text: 'x' });", 'fail', /^返回的结果不能当交接/, undefined],
+  ['returns nothing', 'export default () => {};', 'fail', /^返回的结果不能当交接/, undefined],
+  ['returns no text', "export default () => ({ status: 'done', text: ' ', fields: { count: 3 } });", 'fail', /^返回的结果不能当交接/, undefined],
+  ['returns a field of two lines', "export default () => ({ status: 'done', text: 'x', fields: { count: '1\\nother: 2' } });", 'fail', /^返回的结果不能当交接/, undefined],
+  ['returns an object as a field', "export default () => ({ status: 'done', text: 'x', fields: { count: {} } });", 'fail', /^返回的结果不能当交接/, undefined],
+  ['returns an empty field', "export default () => ({ status: 'done', text: 'x', fields: { count: null } });", 'fail', /^返回的结果不能当交接/, undefined],
   ['exits by itself', 'export default () => process.exit(4);', 'fail', /^没跑完：没交结果就退出了（退出码 4）/, 'no_result'],
   ['asks', "export default () => ({ status: 'ask', text: 'Which one?' });", 'ask', /^Which one\?$/, undefined],
 ] as const) {
@@ -95,6 +104,114 @@ for (const [name, body, status, reason, cause] of [
     await e.die();
   });
 }
+
+test('a verdict that is none of the known ones fails a review script', async t => {
+  const on = place(t, done("status: 'done', text: 'Read it.', fields: { verdict: 'reject', count: 1 }"), { metric: 'review' }), e = engine(on);
+  await e.guard.open(id, on.lane, {});
+  await e.dispatch('collect');
+  await rest(e);
+  assert.match(rows(on, 'handoffs.jsonl')[0].body, /Invalid verdict/);
+  await assert.rejects(e.decide('done', 'try'), /缺/);
+  await e.die();
+});
+
+for (const [how, cause] of [['is stopped', 'stopped'], ['runs past its budget', 'step.overtime']] as const) {
+  test(`a script that ${how} has failed, whatever it returns while it tidies up`, async t => {
+    const on = place(t, late(), { budget: cause === 'stopped' ? '1m' : '1s' }), e = engine(on);
+    await e.guard.open(id, on.lane, {});
+    await e.dispatch('collect');
+    await pids(on);
+    if (cause === 'stopped') await e.life.stop({ wi: id });
+    await rest(e);
+    assert.deepEqual([last(e).cause, last(e).result.status, rows(on, 'handoffs.jsonl')[0].status, rows(on, 'evidence.jsonl')[0].exit], [cause, 'fail', 'fail', 1]);
+    await assert.rejects(e.decide('done', 'try'), /缺/);
+    await e.die();
+  });
+}
+
+test('a script the host interrupts on its way down has no result, whatever it returns while it tidies up', async t => {
+  const on = place(t, late());
+  let e = engine(on);
+  await e.guard.open(id, on.lane, {});
+  await e.dispatch('collect');
+  await pids(on);
+  await e.guard.close();
+  await e.die();
+  e = engine(on);
+  await e.guard.recover();
+  assert.deepEqual(last(e), { kind: 'tool.done', tool: 'script', cause: 'station_restart' });
+  assert.deepEqual(rows(on, 'handoffs.jsonl'), []);
+  await e.die();
+});
+
+test('a script that cannot be prepared is refused and the run stays free', async t => {
+  const on = place(t, done()), e = engine(on);
+  await e.guard.open(id, on.lane, {});
+  writeFileSync(join(on.dir, 'artifacts', 'scripts'), 'in the way');
+  await assert.rejects(e.dispatch('collect'), /EEXIST|ENOTDIR/);
+  assert.deepEqual([e.guard.get(id).tool, last(e).kind], [undefined, 'run.opened']);
+  rmSync(join(on.dir, 'artifacts', 'scripts'));
+  await e.dispatch('collect');
+  assert.equal((await rest(e) as Run).round, 1);
+  await e.die();
+});
+
+test('a script that cannot be started once it is on record ends as failed with the reason', async t => {
+  const on = place(t, done()), e = engine(on, { program: async () => ({ workspace: on.root, env: { BAD: 'a\0b' } }) });
+  await e.guard.open(id, on.lane, {});
+  await e.dispatch('collect');
+  await rest(e);
+  assert.deepEqual([last(e).cause, rows(on, 'handoffs.jsonl')[0].status], ['no_result', 'fail']);
+  assert.match(rows(on, 'handoffs.jsonl')[0].body, /^没跑完：没交结果就退出了（[^）]*null bytes/);
+  await e.die();
+});
+
+test('a script is not started once the host was paused or its request was taken back', async t => {
+  const on = place(t, done(), { interrupt: 'never' }), jobs = new Slots({ job: 1, task: 1, heavy: 1 });
+  const at = { reached: Promise.withResolvers<void>(), go: Promise.withResolvers<void>() };
+  const e = engine(on, { jobs, program: async () => { at.reached.resolve(); await at.go.promise; return { workspace: on.root, env: {} }; } });
+  await e.guard.open(id, on.lane, {});
+  let starting = e.dispatch('collect');
+  await at.reached.promise;
+  jobs.pause();
+  at.go.resolve();
+  await assert.rejects(starting, /Host is paused/);
+  jobs.resume();
+  Object.assign(at, { reached: Promise.withResolvers<void>(), go: Promise.withResolvers<void>() });
+  const gone = new AbortController();
+  starting = e.call(butler, '/agent/start', { wi: id, role: 'step', step: 'collect' }, gone.signal);
+  await at.reached.promise;
+  gone.abort(new Error('went away'));
+  at.go.resolve();
+  await assert.rejects(starting, /went away/);
+  assert.deepEqual([e.guard.get(id).tool, existsSync(join(on.dir, 'artifacts', 'ran'))], [undefined, false]);
+  await e.die();
+});
+
+test('the budget counts from the record of the start, not from when the program began', async t => {
+  const on = place(t, done(), { budget: '250ms' });
+  const e = engine(on, { copy: { async clearLocks() {}, async publish({ tool }) {
+    if (tool) await new Promise(resolve => setTimeout(resolve, 400));
+    return undefined;
+  } } });
+  await e.guard.open(id, on.lane, {});
+  await e.dispatch('collect');
+  await rest(e);
+  assert.deepEqual([last(e).cause, existsSync(join(on.dir, 'artifacts', 'ran'))], ['step.overtime', false]);
+  await e.die();
+});
+
+test('of a long log only the end is kept, and the evidence is of all of it', async t => {
+  const on = place(t, "export default ({ log }) => { log('x'.repeat(1 << 20)); log('the end'); throw new Error('no'); };"), e = engine(on);
+  await e.guard.open(id, on.lane, {});
+  await e.dispatch('collect');
+  await rest(e);
+  const { output, log } = last(e).result, whole = readFileSync(join(on.dir, log));
+  assert.ok(output.length <= 8192 && output.length > 1000, String(output.length));
+  assert.ok(whole.length > 1 << 20);
+  assert.equal(rows(on, 'evidence.jsonl')[0].sha256, createHash('sha256').update(whole).digest('hex'));
+  await e.die();
+});
 
 test('a script past its budget is stopped with what it started, and a step that is awake stays', async t => {
   const on = place(t, waits(), { budget: '1s' }), e = engine(on);
@@ -151,16 +268,33 @@ test('a step that waited is not started once the run was stopped or moved on', a
   for (const step of ['collect', 'write']) {
     await jobs.acquire('job', 'another');
     const waiting = e.dispatch(step);
+    const woken = e.life.wake({ wi: id, step: 'check', from: 'write' });
     await e.life.stop({ wi: id });
-    jobs.release('job', 'another');
     await assert.rejects(waiting, /已经不是这一轮了/);
-    e.life.release(id);
+    assert.deepEqual(await woken, { state: 'queued', step: 'check' });
+    assert.deepEqual(jobs.waitingJobs('here'), []);
+    jobs.release('job', 'another');
+    assert.equal(jobs.snapshot().job, 0);
   }
   await jobs.acquire('job', 'another');
   const waiting = e.dispatch('collect');
+  const awake = e.life.wake({ wi: id, step: 'check', from: 'write' });
   await e.decide('rework', 'first the notes', { target: 'write' });
-  jobs.release('job', 'another');
   await assert.rejects(waiting, /已经不是这一轮了/);
+  assert.deepEqual(jobs.waitingJobs('here'), [id]);
+  jobs.release('job', 'another');
+  assert.equal((await awake).state, 'started');
+
+  await e.life.stop({ wi: id });
+  e.life.release(id);
+  await jobs.acquire('job', 'another');
+  const [script, session] = [e.dispatch('collect'), e.dispatch('write')];
+  await e.guard.apply(id, { kind: 'tool.started', tool: 'sync', step: 'sync' });
+  await assert.rejects(script, /已经不是这一轮了/);
+  await e.guard.apply(id, { kind: 'tool.done', tool: 'sync' });
+  jobs.release('job', 'another');
+  assert.equal((await session as { round: number }).round, 3);
+  await e.life.stop({ wi: id });
 
   const held = Promise.withResolvers<void>();
   const queue = e.life.withSteps(id, () => held.promise), queued = e.dispatch('write');
@@ -169,11 +303,11 @@ test('a step that waited is not started once the run was stopped or moved on', a
   await queue;
   await assert.rejects(queued, /已经不是这一轮了/);
   assert.equal(existsSync(join(on.dir, 'artifacts', 'ran')), false);
-  assert.ok(!on.calls.some(call => call.startsWith('start ')));
+  assert.equal(on.calls.filter(call => call.startsWith('start ')).length, 2);
 
   await e.dispatch('write');
-  assert.equal((await e.dispatch('write', { context: 'Shorter.' }) as { session: string }).session, 's1');
-  assert.equal(on.texts.get('s1'), '执行者附言：Shorter.');
+  assert.equal((await e.dispatch('write', { context: 'Shorter.' }) as { session: string }).session, 's3');
+  assert.equal(on.texts.get('s3'), '执行者附言：Shorter.');
   await e.die();
 });
 
@@ -216,6 +350,33 @@ for (const how of ['overtime', 'restart'] as const) {
     await e.die();
   });
 }
+
+test('what a script brought counts the same once the run is over or another step had its turn', async t => {
+  const on = place(t, done());
+  let e = engine(on);
+  const owed = async () => (await e.call(butler, '/run/check', { wi: id, step: 'collect' }) as { status: string }[]).map(({ status }) => status);
+  await e.guard.open(id, on.lane, {});
+  await e.dispatch('collect');
+  await rest(e);
+  assert.deepEqual(await owed(), ['ok', 'ok']);
+  await e.decide('rework', 'again', { target: 'collect' });
+  writeFileSync(join(on.dir, 'lane', 'scripts', 'collect.ts'), waits());
+  await e.dispatch('collect');
+  await until(() => existsSync(join(on.dir, 'artifacts', 'pids')));
+  await e.guard.close();
+  await e.die();
+  e = engine(on);
+  await e.guard.recover();
+  await e.dispatch('write');
+  assert.deepEqual(await owed(), ['missing', 'missing']);
+  await e.handoff('write', 'done', 'Notes are in.');
+  writeFileSync(join(on.dir, 'lane', 'scripts', 'collect.ts'), done());
+  await e.dispatch('collect');
+  await rest(e);
+  await e.decide('done', 'all there');
+  assert.deepEqual(await owed(), ['ok', 'ok']);
+  await e.die();
+});
 
 const cut = (on: World, file: string, keep: (row: any) => boolean) =>
   writeFileSync(join(on.dir, file), rows(on, file).filter(keep).map(row => `${JSON.stringify(row)}\n`).join(''));
