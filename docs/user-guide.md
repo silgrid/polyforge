@@ -236,6 +236,11 @@ never public by itself: teammates do not find it unless you open it in its 「�
 Claude Code, Pi, Codex and Antigravity can run an agent. Antigravity has no Effort of its own: its
 strength is part of the model's name. It cannot be kept off the network.
 
+**The sub-agents Antigravity starts by itself** each have a card, as with Claude Code: what it was asked, whether it is
+still running, how many commands it has run and what it reported. 「查看详情」 shows its steps. Two of one name are told apart by a number,
+also on the card that asks you to confirm. Refusing what one asks stops that one. You cannot stop only one or write to
+it: 「停止」 stops them all with the session. If a sub-agent starts others, their steps are not shown.
+
 **A session can hand work to another one.** Say who should do it, such as 「让 Pi 的代码审查看一下这次改动」
 or 「换 Codex 跑一遍测试」. The session opens another one in the same directory, with the agent you named or
 an ordinary one, and goes on without waiting. The result comes back by itself, which wakes the
