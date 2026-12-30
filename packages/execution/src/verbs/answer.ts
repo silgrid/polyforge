@@ -41,11 +41,13 @@ export interface AnswerPayload {
   wake?: string;
 }
 
-function answerRoute(ctx: AnswerCtx, wi: string, payload: AnswerPayload, user: string): Promise<RawJSON> {
+async function answerRoute(ctx: AnswerCtx, wi: string, payload: AnswerPayload, user: string): Promise<RawJSON> {
   const { answer_text, answered_by, wake } = payload;
-  return ctx.station(socket.postJobsAnswer, { params: { wi }, body: {
+  const raw = await ctx.station(socket.postJobsAnswer, { params: { wi }, body: {
     answer_text, answered_by, wake: wake || undefined, origin: wake && user ? { owner: user } : undefined,
   } });
+  const ack = decodeLoose(source => decode(protocol.OwnerMessageAck, source), raw);
+  return ack.status === ackParked && ack.wake && !ack.park ? answerRoute(ctx, wi, { ...payload, wake: ack.wake }, user) : raw;
 }
 
 const ackParked = 'parked';

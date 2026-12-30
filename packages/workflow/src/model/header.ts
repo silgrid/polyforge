@@ -3,8 +3,8 @@ import { parse, stringify } from 'yaml';
 export type { LaneHeader, LaneFiles, LaneStep, LanePin } from '@polyforge/contract';
 
 export function splitHead(md: string) {
-  const match = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(md);
-  return match ? { yaml: match[1], body: md.slice(match[0].length) } : undefined;
+  const match = /^---\r?\n(?:([\s\S]*?)\r?\n)??---(?:\r?\n|$)/.exec(md);
+  return match ? { yaml: match[1] ?? '', body: md.slice(match[0].length) } : undefined;
 }
 
 export function splitLane(md: string) {

@@ -21,6 +21,8 @@ test('AGENT.md reads as models, access and a prompt, each of them optional, and 
   assert.throws(() => parseAgent('---\nmodel: pi:a/b\n---\n'), /AGENT\.md\.model \(allowed: models, access\)/);
   assert.throws(() => parseAgent('---\n- look\n---\n'), /AGENT\.md 格式错误: AGENT\.md/);
   for (const open of ['---\naccess: look\n先问清给谁看。', '---\r\naccess: look\r\n', '---']) assert.throws(() => parseAgent(open), /AGENT\.md 格式错误：开头的 --- 没有结束的 ---/);
+  for (const empty of ['---\n---\n正文\n\n---\n尾', '---\r\n---\r\n正文\n\n---\n尾']) assert.deepEqual(parseAgent(empty), { prompt: '正文\n\n---\n尾' });
+  assert.deepEqual(parseAgent('---\n---'), { prompt: '' });
   assert.equal(parseAgent('先问清。\n\n---\n\n再动手。').prompt, '先问清。\n\n---\n\n再动手。');
 });
 

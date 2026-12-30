@@ -74,8 +74,8 @@ export function ticketAnswers({ c, station, root, guard, claims, manual, tools, 
   const answerTicket = (wi: string, text: string, by: string, wake: unknown) => inTurn(wi, async () => {
     if (!guard.list().some(run => run.wi === wi)) return answerMore(wi, text, by);
     const run = guard.get(wi);
-    const park = parkOf(run);
-    if (park && !wake) return { status: 'parked', at: '', kind: '', step: run.step, spawn_n: run.round, delivered: false, park, wake: String(stoodAt(wi)) };
+    const stood = stoodAt(wi);
+    if (stood !== undefined && !wake) return { status: 'parked', at: '', kind: '', step: run.step, spawn_n: run.round, delivered: false, park: parkOf(run), wake: String(stood) };
     return answer(run, text, by);
   }, wake === undefined ? undefined : Number(wake));
   async function resumePaused(wi: string) {

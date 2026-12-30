@@ -132,7 +132,9 @@ test('submit, start, park and answer keep the same ticket, dispatch and watch cu
   const mail = station.services.mailbox.for({ kind: 'butler' }, scope);
   await call('/jobs/demo%231/answer', { answer_text: 'try again', other: true }, 400);
   for (const answered_by of [undefined, ' ', 42]) await call('/jobs/demo%231/answer', { answer_text: 'try again', answered_by }, 400);
-  const answer = await call('/jobs/demo%231/answer', { answer_text: 'try again', answered_by: 'usr_root' });
+  const again = { answer_text: 'try again', answered_by: 'usr_root' }, asking = await call('/jobs/demo%231/answer', again);
+  assert.deepEqual([asking.status, asking.park, asking.delivered], ['parked', undefined, false]);
+  const answer = await call('/jobs/demo%231/answer', { ...again, wake: asking.wake });
   assert.equal(answer.status, 'recorded');
   const [message] = await mail.inbox(address);
   assert.equal(message.text, 'try again');
