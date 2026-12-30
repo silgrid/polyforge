@@ -325,8 +325,8 @@ wakes it once with `run.recovered`.
 
 `pf run sync` takes the landing lock. While another ticket has it, the tool
 answers `waiting` at once, touches no repository and stays in the queue:
-`landing.granted` wakes the butler, which runs sync again. A pause, a merge
-call or a restart of the host withdraws the ticket from the queue. After a
+`landing.granted` wakes the butler, which runs sync again. A pause or
+a restart of the host withdraws the ticket from the queue. After a
 conflict use the brief and `--continue`. `pf run publish` pushes forward and opens or updates the PR.
 A new PR is titled `<ticket>: <first line of the goal>`; an existing PR keeps
 its title.
@@ -384,7 +384,7 @@ merged, it checks by the rules of [completing a run](#completing-a-run):
    this: a merge commit that sync made has no proof until the owner waives it.
 
 A failure to read a pull request for this check is recorded like any failed
-merge call, but keeps the landing lock: the merge can run again without a sync.
+merge call.
 
 With no repository left to merge neither is checked, so a repeated call can
 finish recording a landing; `--done` still checks it. In human mode the check
@@ -406,8 +406,10 @@ evidence at all it takes the head of the last handoff that ended `done`.
 
 For either merge route, check `merged` and the returned `commit` for each
 changed repository before reporting a landing. Confirmed landings enter
-the next integration batch. Merge, parking or going back to a step before
-sync releases the landing lock.
+the next integration batch. A merge that returns a result, parking,
+ending, going back to a step before sync or on to a step after merge releases
+the landing lock. A merge that fails keeps it: call it again without a sync, and
+it records what the failed call already merged.
 `pf run wrap` records close-out attributes and follow-ups. The shipped
 lanes have no closing session step: the ticket butler writes
 `artifacts/wrap.md` and `artifacts/wrap/wrap.json` and runs it once. It

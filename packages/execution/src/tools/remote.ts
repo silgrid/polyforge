@@ -1,5 +1,5 @@
 import { redactedTail, runFile, spawnGrouped, urlCredentials } from '@polyforge/kernel';
-import { ExitError, keptAliveSsh, runGit, stallLimits } from '../taskrepo/index.ts';
+import { keptAliveSsh, runGit, stallLimits } from '../taskrepo/index.ts';
 import type { Repo } from './snapshot.ts';
 
 const ANSWER_MS = 60_000;
@@ -25,11 +25,12 @@ async function userEnv(repo: Repo, signal: AbortSignal) {
 }
 
 export async function hardenedRemote(repo: Repo, signal: AbortSignal | undefined, ...args: string[]) {
-  const began = Date.now();
-  const result = await runGit(repo.dir, { signal, timeoutMs: answerLimit('git', args) }, ...args);
+  const began = Date.now(), limit = answerLimit('git', args);
+  const late = limit === undefined ? undefined : AbortSignal.timeout(limit);
+  const result = await runGit(repo.dir, { signal: AbortSignal.any([signal, late].filter(s => s !== undefined)) }, ...args);
   if (!result.err) return;
   signal?.throwIfAborted();
-  throw failure(repo, 'git', args, began, result.err instanceof ExitError && result.err.signalCode !== null, result.stderr, result.err.message);
+  throw failure(repo, 'git', args, began, !!late?.aborted, result.stderr, result.err.message);
 }
 
 export async function userRemote(repo: Repo, command: 'git' | 'gh', args: string[], signal: AbortSignal) {
@@ -38,17 +39,23 @@ export async function userRemote(repo: Repo, command: 'git' | 'gh', args: string
   const began = Date.now();
   const run = spawnGrouped(command, command === 'git' ? [...stallLimits, ...args] : args,
     { cwd: repo.dir, env, stdio: ['ignore', 'pipe', 'pipe'], timeoutMs: answerLimit(command, args), killMs: 2000 });
-  let stdout = '', stderr = '', overflow = false;
-  const take = (add: (chunk: string) => void) => (chunk: string) => {
-    overflow ||= stdout.length + stderr.length + chunk.length > MAX_OUTPUT;
-    if (overflow) run.stop(); else add(chunk);
-  };
-  run.child.stdout!.setEncoding('utf8').on('data', take(chunk => { stdout += chunk; }));
-  run.child.stderr!.setEncoding('utf8').on('data', take(chunk => { stderr += chunk; }));
+  let overflow = false;
+  const [out, err] = [run.child.stdout!, run.child.stderr!].map(stream => {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    stream.on('data', (chunk: Buffer) => {
+      size += chunk.length;
+      if (size <= MAX_OUTPUT) return void chunks.push(chunk);
+      overflow = true;
+      run.stop();
+    });
+    return () => Buffer.concat(chunks).toString();
+  });
   signal.addEventListener('abort', run.stop, { once: true });
-  const { code, error } = await run.ended;
+  const { code, signal: killed, error } = await run.ended;
   signal.removeEventListener('abort', run.stop);
+  const stdout = out!(), stderr = err!();
   if (code === 0 && !overflow) return stdout.trim();
   signal.throwIfAborted();
-  throw Object.assign(failure(repo, command, args, began, run.timedOut, overflow ? '输出超过 1 MiB，已停下' : stderr, error?.message ?? `exit ${code}`), { code, stdout, stderr });
+  throw Object.assign(failure(repo, command, args, began, run.timedOut, overflow ? '输出超过 1 MiB，已停下' : stderr, error?.message ?? `exit ${code ?? killed}`), { code, stdout, stderr });
 }

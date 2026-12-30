@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type AddressInfo, type Socket } from 'node:net';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -61,7 +61,8 @@ async function ticket(t: TestContext, names = ['app']) {
   t.after(() => { process.env.PATH = path; });
   await connection.guard.open(wi, { project: 'demo', repos,
     lane_pin: { source: 'factory', name: 'lane', version: 0, hash: 'x' }, header: { lane: 'lane', steps } } as never, {});
-  const github = (more = '') => program('gh', `at='${root}'/$(basename "$PWD"); echo "$1 $2" >> $at.calls
+  const github = (more = '', first = '') => program('gh', `at='${root}'/$(basename "$PWD"); echo "$1 $2" >> $at.calls
+${first}
 g() { '${realGit}' -c user.name=fixture -c user.email=fixture@example.invalid -C $at.git "$@"; }
 pr() { printf '[{"number":1,"url":"pr","state":"%s","headRefOid":"%s"%s}]' "$1" $(g rev-parse work) "$2" > $at.json; }
 case "$1 $2" in
@@ -168,17 +169,20 @@ test('stopping the host does not wait for the ssh setting to be read', T, async 
 });
 
 test('a hook that refuses the push is no silent remote, and one that writes without end is stopped', T, async t => {
-  const { repo, github, failed } = await ticket(t);
+  const { repo, github, call, failed } = await ticket(t);
   const hook = (body: string) => writeFileSync(join(repo, '.git/hooks/pre-push'), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
   github();
   hook('echo "validation failed in tests/timeout.spec.ts" >&2; exit 1');
   await failed('publish', /仓库 app 推送失败（git push）：validation failed in tests\/timeout\.spec\.ts/);
-  hook('yes "still checking" | head -c 3000000 >&2; exit 1');
+  hook('yes 还在检查 | head -c 1200000 >&2; exit 1');
   await failed('publish', /仓库 app 推送失败（git push）：输出超过 1 MiB，已停下/);
+  rmSync(join(repo, '.git/hooks/pre-push'));
+  github('', 'printf %650000s >&2; printf %650000s');
+  assert.equal((await call('publish')).status, 'published');
 });
 
 test('a merge that cannot read the pull request says so on the ticket and runs again as it is; a refused one leaves the ticket alone', T, async t => {
-  const { connection, wi, git, origin, program, github, prove, call, failed } = await ticket(t);
+  const { connection, wi, git, origin, github, asked, prove, call, failed } = await ticket(t);
   github();
   await call('sync');
   await call('publish');
@@ -186,24 +190,30 @@ test('a merge that cannot read the pull request says so on the ticket and runs a
   await assert.rejects(call('merge'), /没有验证过/);
   assert.equal(connection.guard.ledger(wi).length, before);
   prove();
-  program('gh', 'echo "error connecting to api.github.com" >&2; exit 1');
-  await failed('merge', /仓库 app 访问 GitHub 失败（gh pr list）：error connecting to api\.github\.com/);
-  github();
+  const reads = asked().filter(line => line === 'pr list').length;
+  for (const nth of [1, 4]) {
+    github('', `[ "$1 $2" = "pr list" ] && [ $(grep -c 'pr list' $at.calls) = ${reads + nth} ] && { echo "error connecting to api.github.com" >&2; exit 1; }`);
+    await failed('merge', /仓库 app 访问 GitHub 失败（gh pr list）：error connecting to api\.github\.com/);
+  }
   const { status, repos } = await call('merge');
   assert.deepEqual([status, repos[0]!.commit], ['merged', git(origin, 'rev-parse', 'main')]);
 });
 
-test('a merge whose answer was lost is found and recorded by the next run', T, async t => {
-  const { git, origin, github, asked, prove, call, failed } = await ticket(t);
+test('a merge whose answer was lost is found by the next run, which merges and records the rest too', T, async t => {
+  const { git, originOf, github, asked, prove, call, failed } = await ticket(t, ['app', 'web']);
   github('[ "$2" = merge ] && { echo "connection reset" >&2; exit 1; }; exit 0');
   await call('sync');
   await call('publish');
   prove();
   await failed('merge', /仓库 app 访问 GitHub 失败（gh pr merge）：connection reset/);
+  github();
   const { status, repos } = await call('merge');
-  assert.deepEqual([status, repos[0]!.commit], ['merged', git(origin, 'rev-parse', 'main')]);
-  assert.equal(asked().filter(line => line === 'pr merge').length, 1);
-  assert.equal(git(origin, 'branch', '--list', 'work'), '');
+  assert.equal(status, 'merged');
+  assert.deepEqual(repos.map(({ name, commit }) => [name, commit]), ['app', 'web'].map(name => [name, git(originOf(name), 'rev-parse', 'main')]));
+  for (const name of ['app', 'web']) {
+    assert.equal(asked(name).filter(line => line === 'pr merge').length, 1);
+    assert.equal(git(originOf(name), 'branch', '--list', 'work'), '');
+  }
 });
 
 test('a merged repository whose branch cannot be deleted stays merged, and the next one is merged too', T, async t => {
@@ -218,6 +228,12 @@ test('a merged repository whose branch cannot be deleted stays merged, and the n
   assert.deepEqual(repos.map(({ name, commit }) => [name, commit]), ['app', 'web'].map(name => [name, git(originOf(name), 'rev-parse', 'main')]));
   assert.match(repos[0]!.cleanup!, /仓库 app 推送失败（git push）/);
   assert.equal(repos[1]!.cleanup, undefined);
+});
+
+test('a fetch ended from outside keeps its own reason', T, async t => {
+  const { program, realGit, failed } = await ticket(t);
+  program('git', `case " $* " in *" fetch "*) kill -TERM $$;; esac; exec '${realGit}' "$@"`);
+  await failed('sync', /仓库 app 拉代码失败（git fetch）：signal: SIGTERM/);
 });
 
 test('ssh gives up on a silent server, and a push keeps the ssh command the user set', T, async t => {

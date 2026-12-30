@@ -219,8 +219,7 @@ export interface GitRun {
 export async function runGit(dir: string, options: GitRun & { error: (r: CmdResult, args: readonly string[]) => Error }, ...args: string[]): Promise<string>;
 export async function runGit(dir: string, options: GitRun, ...args: string[]): Promise<CmdResult>;
 export async function runGit(dir: string, options: GitRun, ...args: string[]): Promise<string | CmdResult> {
-  const signals = [options.signal, options.timeoutMs !== undefined && AbortSignal.timeout(options.timeoutMs)].filter(signal => !!signal);
-  const cmd = command(signals.length ? AbortSignal.any(signals) : null, options.env ?? null, dir, ...(options.flags ?? []), ...args);
+  const cmd = command(options.timeoutMs !== undefined ? AbortSignal.timeout(options.timeoutMs) : options.signal ?? null, options.env ?? null, dir, ...(options.flags ?? []), ...args);
   if (cmd.signal) { cmd.setpgid = true; cmd.waitDelayMs = 5000; }
   const r = await cmd.run();
   if (r.err !== null && options.error !== undefined) throw options.error(r, args);

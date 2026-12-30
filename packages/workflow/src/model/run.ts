@@ -26,7 +26,7 @@ export type StepEnded = {
 };
 export type Tool = 'sync' | 'publish' | 'merge';
 export type ToolStarted = { kind: 'tool.started'; tool: Tool; step?: string };
-export type ToolDone = { kind: 'tool.done'; tool: Tool; cause?: string; result?: unknown; keepsLanding?: true };
+export type ToolDone = { kind: 'tool.done'; tool: Tool; cause?: string; result?: unknown };
 export type Change = Decision | StepStarted | StepEnded | ToolStarted | ToolDone | { kind: 'run.resumed'; settings?: FrozenSettings } | { kind: 'run.settings'; settings: FrozenSettings };
 export type FrozenSettings = Record<string, unknown>;
 type Opened = { kind: 'run.opened'; lane: LaneSnapshot; settings: FrozenSettings };

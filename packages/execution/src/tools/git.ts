@@ -218,12 +218,12 @@ export function gitTool(options: ToolOptions, tool: Tool, locks: { withSteps<T>(
       stopped = Object.entries(guard.members(wi).woken).filter(([, woken]) => woken.live).map(([id]) => id);
       return guard.apply(wi, { kind: 'tool.started', tool, step }, start);
     });
-    const fail = async (error: unknown, before?: { keepsLanding: true }): Promise<never> => {
-      await guard.apply(wi, { kind: 'tool.done', tool, cause: errorText(error), ...before });
+    const fail = async (error: unknown): Promise<never> => {
+      await guard.apply(wi, { kind: 'tool.done', tool, cause: errorText(error) });
       throw error;
     };
     const waived = tool === 'merge' ? await checkMerge(options, start, { step, perOwner: input.perOwner,
-      repos: await unmerged(options, start).catch(async error => { await begin(); return fail(error, { keepsLanding: true }); }) }) : [];
+      repos: await unmerged(options, start).catch(async error => { await begin(); return fail(error); }) }) : [];
     const run = await begin();
     const repos: Outcome[] = [];
     let queued = false;

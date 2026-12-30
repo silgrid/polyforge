@@ -388,8 +388,10 @@ export class Guard<T extends Turnstile = Turnstile, C extends Copy = Copy> {
     else if (change.kind === 'run.resumed' && change.settings !== undefined) this.#clearWoken(wi);
     if (prev) this.#comment(prev, entry);
     const at = (hit: (s: LaneSnapshot['header']['steps'][number]) => boolean) => run.lane.header.steps.findIndex(hit);
-    const rolledBeforeLock = change.kind === 'decision' && at(s => s.id === run.step) < at(s => s.run === 'tool:sync');
-    if (run.status !== 'active' || (change.kind === 'tool.done' && change.tool === 'merge' && !change.keepsLanding) || rolledBeforeLock) {
+    const here = at(s => s.id === run.step), merge = at(s => s.run === 'tool:merge');
+    const rolledBeforeLock = change.kind === 'decision' && here < at(s => s.run === 'tool:sync');
+    const landed = (change.kind === 'tool.done' && change.tool === 'merge' && change.cause === undefined) || (merge >= 0 && here > merge);
+    if (run.status !== 'active' || landed || rolledBeforeLock) {
       await this.landing.leave(wi);
     }
     await this.#publish(run, run.session ?? prev?.session);
