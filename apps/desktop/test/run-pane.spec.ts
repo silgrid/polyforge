@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 import type { Locator, Page, TestInfo } from '@playwright/test';
 import { signIn } from './page-fixture.ts';
 import { outage } from './page-requests.ts';
-import { broadcast, cardOf, composer, conversation, expectCountCorners, filterOf, headOf, hubRows, hubs, hubTab, hubWorld, longHistory, openPane as openWorld, pane, pickProject, queueCard, queueCards, queueWorld, shot as themes, stepCell, stepFlyout,
+import { at, broadcast, cardOf, composer, conversation, expectCountCorners, filterOf, headOf, hubRows, hubs, hubTab, hubWorld, inHub, longHistory, openPane as openWorld, pane, pickProject, queueCard, queueCards, queueWorld, shot as themes, stepCell, stepFlyout,
   thread, tool, toQueue, toRunning, wokenRun, world } from './run-world.ts';
 import type { Ticket } from './run-world.ts';
 
@@ -230,20 +230,20 @@ test('筛选：「全部」加每个 AIHub 一个下拉，按显示的名字排�
   await expect(refs(cards)).toHaveCount(6);
   await radios.nth(1).click();
   await expect(radios).toHaveCount(0);
-  await expect(refs(cards)).toHaveText(['billing#14']);
+  await expect(refs(cards)).toHaveText(['billing#14 · acme-engineering']);
   await expect(filter.getByRole('button')).toHaveText(['全部 6', 'acme-engineering · billing 1', 'lab 1', '内置 AIHub 0']);
   await expect(acme).toHaveAttribute('aria-pressed', 'true');
   await expect(acme).toHaveCSS('color', await acme.evaluate(node => getComputedStyle(node).borderTopColor));
   await toRunning(page);
   await expect(filterOf(runCards(page)).getByRole('button')).toHaveText(['全部 3', 'acme-engineering · billing 1', 'lab 1', '内置 AIHub 0']);
-  await expect(refs(runCards(page))).toHaveText(['billing#2']);
+  await expect(refs(runCards(page))).toHaveText(['billing#2 · acme-engineering']);
   await toQueue(page);
   await acme.click();
   await expect(filter.getByRole('radio', { name: /^billing/ })).toBeChecked();
   await radios.first().click();
   await expect(acme).toHaveText('acme-engineering 5');
   await expect(acme).toHaveAttribute('aria-pressed', 'true');
-  await expect(refs(cards)).toHaveText(['mobile-gateway#11', 'mobile-gateway#12', 'mobile-gateway#13', 'billing#14', 'docs-site#15']);
+  await expect(refs(cards)).toHaveText(['mobile-gateway#11', 'mobile-gateway#12', 'mobile-gateway#13', 'billing#14 · acme-engineering', 'docs-site#15']);
   await acme.click();
   await expect(radios.first()).toBeChecked();
 });
@@ -258,7 +258,26 @@ test('只有一个项目的 AIHub 没有下拉，点一下就筛选', async ({ p
   await expect(lab.locator('svg')).toHaveCount(0);
   await lab.click();
   await expect(lab).toHaveAttribute('aria-pressed', 'true');
-  await expect(refs(region(page))).toHaveText(['billing#16']);
+  await expect(refs(region(page))).toHaveText(['billing#16 · lab']);
+});
+
+test('cards of same-named projects name their AIHub', async ({ page }) => {
+  const twins = [{ name: 'acme', projects: ['billing', 'infra'] }, { name: 'default', projects: ['billing'], builtin: 'unknown' as const }];
+  const queued = { status: 'draft', group: 'queue', step: undefined, createdAt: at(0) };
+  const [acme, ...rest] = hubRows(twins);
+  await openWorld(page, { ...world(), rows: [{ ...acme, pending: [{ id: 'ask-1', at: at(0), title: '留不留旧字段', options: [], cell: 'acme', project: 'billing', slug: 'billing#9' }] }, ...rest],
+    cards: [inHub('acme', 'billing#1'), inHub('default', 'billing#2'), inHub('acme', 'infra#3'),
+      { key: 'task:default:t1', taskId: 't1', profile: 'default', workspace: '/fixture/work', project: 'billing', goal: '核对一次账单', status: 'running', group: 'running' },
+      inHub('acme', 'billing#11', queued), inHub('default', 'billing#12', queued), inHub('acme', 'infra#13', queued)] }, [], twins);
+  await toRunning(page);
+  await expect(refs(runCards(page))).toHaveText(['billing · acme', 'billing#1 · acme', 'billing#2 · 内置 AIHub', 'infra#3', '任务 · 内置 AIHub']);
+  const title = pane(page).locator('.run-conv-who b');
+  await cardOf(page, 'billing#2 ').click();
+  await expect(title).toHaveText('billing#2 · 内置 AIHub');
+  await cardOf(page, 'infra#3').click();
+  await expect(title).toHaveText('infra#3');
+  await toQueue(page);
+  await expect(refs(region(page))).toHaveText(['billing#11 · acme', 'billing#12 · 内置 AIHub', 'infra#13']);
 });
 
 test('AIHub 下拉的键盘：方向键打开，焦点在选中的那项，回车选定；Esc 只关下拉，焦点回到标签', async ({ page }) => {

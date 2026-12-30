@@ -115,8 +115,8 @@ export function useCards(transport: Transport, connectionKey: string | undefined
 }
 
 export type WaitingLine =
-  | { kind: 'card'; key: string; row: CardRow }
-  | { kind: 'ask'; key: string; row: ButlerRow; item: ButlerPending };
+  | { kind: 'card'; key: string; row: CardRow & { hub?: string } }
+  | { kind: 'ask'; key: string; row: ButlerRow & { hub?: string }; item: ButlerPending };
 export type CardGroups = {
   waiting: WaitingLine[]; running: CardRow[]; queue: CardRow[];
   queueAsks: number;

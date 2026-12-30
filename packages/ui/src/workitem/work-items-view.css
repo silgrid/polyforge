@@ -192,3 +192,4 @@
 @media (pointer: coarse) { .work-prep-actions .desktop-button:is(.work-prep-run, .work-prep-chat) { min-height: 44px; } }
 .work-workspace[data-phone] .work-prep-actions .desktop-button:is(.work-prep-run, .work-prep-chat) { min-height: var(--phone-button); }
 .work-blocker-parked strong { margin-right: 6px; }
+.work-notice-choices { flex: none; display: flex; gap: 12px; }

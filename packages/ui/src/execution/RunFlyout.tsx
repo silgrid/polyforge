@@ -3,6 +3,7 @@ import type { CSSProperties } from 'react';
 import { errorText, taskElapsed, workRow } from '@polyforge/contract';
 import type { CardRow, TaskRow } from '@polyforge/contract';
 import { hostJson, dateMinute, formatDuration, useScopedRead } from '@polyforge/ui/kit/browser';
+import type { OpenWorkItem } from '@polyforge/ui/kit/browser';
 import type { SettingsHarnessCatalogs } from '@polyforge/ui/models';
 import type { ReactNode } from 'react';
 import { cardRef, cardTitle } from './RunCards.tsx';
@@ -49,7 +50,7 @@ function TaskDetail({ row, catalogs, onOpenTask, labels }: {
 
 export function RunFlyout({ row, anchor, phone, catalogs, onClose, onOpenWorkItem, onOpenTask, labels, asks, onAnswered, renderStep }: {
   row: CardRow; anchor: React.RefObject<HTMLElement | null>; phone: boolean; catalogs?: SettingsHarnessCatalogs; onClose: () => void;
-  onOpenWorkItem?: (wi: string) => void; onOpenTask?: (task: TaskRow) => void;
+  onOpenWorkItem?: OpenWorkItem; onOpenTask?: (task: TaskRow) => void;
   labels: WorkLabels;
   asks?: readonly ButlerPending[];
   onAnswered: () => unknown;
@@ -74,7 +75,7 @@ export function RunFlyout({ row, anchor, phone, catalogs, onClose, onOpenWorkIte
   }, [anchor, phone]);
   useEffect(() => { box.current?.focus({ preventScroll: true }); }, [key]);
   const ref = cardRef(row), title = cardTitle(row) || ref;
-  const openTicket = wi && onOpenWorkItem ? <button type="button" className="shell-button run-flyout-open" data-tap onClick={() => onOpenWorkItem(wi)}>打开工单</button> : undefined;
+  const openTicket = wi && onOpenWorkItem ? <button type="button" className="shell-button run-flyout-open" data-tap onClick={() => onOpenWorkItem(wi, row)}>打开工单</button> : undefined;
   return <div ref={box} className="run-flyout" role="dialog" aria-label={`运行详情 ${ref}`} tabIndex={-1}
     data-phone={phone || undefined} style={place}
     onKeyDown={event => {

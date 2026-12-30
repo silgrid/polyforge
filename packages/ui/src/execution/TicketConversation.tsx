@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import type { ReactNode, RefObject } from 'react';
 import type { CardRow } from '@polyforge/contract';
-import { formatDuration } from '@polyforge/ui/kit/browser';
+import { formatDuration, type OpenWorkItem } from '@polyforge/ui/kit/browser';
 import { Icon, RailMenu } from '@polyforge/ui/kit/components';
 import { ButlerAsk, type WorkLabels } from './ButlerAsk.tsx';
 import { restartButler, type ButlerPending } from './butler-client.ts';
@@ -94,7 +94,7 @@ export function TicketConversation({ row, asks, onAnswered, onBack, onOpenWorkIt
   row: CardRow; asks: readonly ButlerPending[];
   onAnswered: () => void;
   onBack?: () => void;
-  onOpenWorkItem?: (wi: string) => void;
+  onOpenWorkItem?: OpenWorkItem;
   ticketButler?: RunTicketButler;
 }) {
   const { profile, project } = row, wi = row.wi!, { labels } = steps;
@@ -131,7 +131,7 @@ export function TicketConversation({ row, asks, onAnswered, onBack, onOpenWorkIt
           disabled={!running || down || starting || opening || butler.restarting.busy} onClick={() => void butler.restart().then(() => requestAnimationFrame(settle))}>
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"
             strokeLinejoin="round" aria-hidden="true"><path d="M13.2 8A5.2 5.2 0 1 1 11.4 4.1M11.6 1.6v2.7H8.9" /></svg></button>
-        {onOpenWorkItem && <button type="button" className="shell-button" data-tap onClick={() => onOpenWorkItem(wi)}>打开工单</button>}
+        {onOpenWorkItem && <button type="button" className="shell-button" data-tap onClick={() => onOpenWorkItem(wi, row)}>打开工单</button>}
         <RailMenu button label="更多操作" icon={MoreIcon} onOpen={() => void butler.reload()} items={[{ label: '公开给队友', checked: running?.public === true, disabled: !running?.sessionId,
           run: () => void butler.publish(running!.sessionId!, !running!.public) }]} />
       </div>

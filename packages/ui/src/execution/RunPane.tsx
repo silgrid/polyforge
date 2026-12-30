@@ -2,10 +2,10 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import type { ReactNode } from 'react';
 import { cardGroups, errorText } from '@polyforge/contract';
 import type { CardRow, CellRef } from '@polyforge/contract';
-import { cellLabel, useBackLayer, usePhone } from '@polyforge/ui/kit/browser';
+import { cellLabel, useBackLayer, usePhone, type OpenWorkItem } from '@polyforge/ui/kit/browser';
 import { Button, EmptyState, ListNote, SidePanelTabs, sidePanelTabId, toast } from '@polyforge/ui/kit/components';
 import { QueueTab } from './QueueTab.tsx';
-import { CardGroup, cardRef, hasConversation } from './RunCards.tsx';
+import { CardGroup, cardRef, hasConversation, hubName } from './RunCards.tsx';
 import { inScope, RunFilter, type RunScope } from './RunFilter.tsx';
 import { RunFlyout } from './RunFlyout.tsx';
 import { stepCell, TicketConversation } from './TicketConversation.tsx';
@@ -49,7 +49,7 @@ type Props = {
   cards: CardsRead;
   focusRequest?: RunPaneFocus;
   onFocusDone?: () => void;
-  onOpenWorkItem?: (wi: string) => void;
+  onOpenWorkItem?: OpenWorkItem;
   onChat?: OpenTicketChat;
   onOpenTask?: (task: { id: string; profile: string; project: string; status: string; goal: string }) => void;
   models?: StepModels;
@@ -66,7 +66,12 @@ export function RunPane({ connectionKey, open, opened, onClose, butlers, cells, 
   const phone = usePhone();
   const panelId = useId();
   const pane = useRef<HTMLElement>(null);
-  const groups = useMemo(() => groupRunCards(cards.rows, butlers.view?.rows), [cards.rows, butlers.view]);
+  const projects = useMemo(() => {
+    const all = [...butlers.view?.rows ?? []].sort((a, b) => a.project.localeCompare(b.project) || a.cell.localeCompare(b.cell));
+    return all.map(item => ({ ...item, ...(all.some(other => other.project === item.project && other.cell !== item.cell) && { hub: cellLabel(cells, item.cell) }) }));
+  }, [butlers.view, cells]);
+  const rows = useMemo(() => cards.rows?.map(row => ({ ...row, hub: projects.find(item => item.cell === row.profile && item.project === row.project)?.hub })), [cards.rows, projects]);
+  const groups = useMemo(() => groupRunCards(rows, projects), [rows, projects]);
   const [picked, setScope] = useState<RunScope>({});
   const scope = butlers.view?.rows.some(item => inScope(picked, { profile: item.cell, project: item.project })) ? picked : {};
   const [tab, setTab] = useState<'run' | 'queue'>('run');
@@ -82,7 +87,7 @@ export function RunPane({ connectionKey, open, opened, onClose, butlers, cells, 
   const last = useRef<CardRow>(undefined);
   const kept = last.current?.key === chosen?.key ? last.current : undefined;
   const unread = kept && (!cards.rows || unreadIn(cards.failures, kept));
-  const own = cards.rows?.find(row => row.key === chosen?.key && hasConversation(row)) ?? (unread ? kept : undefined);
+  const own = rows?.find(row => row.key === chosen?.key && hasConversation(row)) ?? (unread ? kept : undefined);
   const row = own ?? (phone ? undefined : first);
   useLayoutEffect(() => {
     last.current = row;
@@ -129,8 +134,7 @@ export function RunPane({ connectionKey, open, opened, onClose, butlers, cells, 
   const all = Object.values(lines).flat();
   const at = (line: WaitingLine) => [line.kind === 'card' ? line.row.profile : line.row.cell, line.row.project] as const;
   const shown = (list: readonly WaitingLine[]) => list.filter(line => matchesProject(...at(line)));
-  const projects = useMemo(() => [...butlers.view?.rows ?? []].sort((a, b) => a.project.localeCompare(b.project) || a.cell.localeCompare(b.cell)), [butlers.view]);
-  const detailRow = cards.rows?.find(item => item.key === detail && (item.status === 'queued' || !item.wi));
+  const detailRow = rows?.find(item => item.key === detail && (item.status === 'queued' || !item.wi));
   useEffect(() => { if (detail && cards.rows && !detailRow) setDetail(undefined); }, [detail, detailRow, cards.rows]);
   useEffect(() => {
     if (!open || !connectionKey) return;
@@ -152,7 +156,7 @@ export function RunPane({ connectionKey, open, opened, onClose, butlers, cells, 
   const cardButton = (key: string) => pane.current?.querySelector<HTMLElement>(`[data-card="${CSS.escape(key)}"]`);
   function openCard(item: CardRow) {
     placed.current = true;
-    if (item.wi && item.group === 'queue' && item.status !== 'queued') return onOpenWorkItem?.(item.wi);
+    if (item.wi && item.group === 'queue' && item.status !== 'queued') return onOpenWorkItem?.(item.wi, item);
     if (!hasConversation(item)) { setStep(undefined); setDetail(current => current === item.key ? undefined : item.key); return; }
     if (item.key !== row?.key) setStep(undefined);
     setDetail(undefined);
@@ -160,7 +164,7 @@ export function RunPane({ connectionKey, open, opened, onClose, butlers, cells, 
     setChosen({ key: item.key, own: true });
     setInside(phone);
   }
-  const cardOf = (ref: string, of?: ButlerRow) => cards.rows?.find(item => item.wi !== undefined && (item.wi === ref || item.slug === ref)
+  const cardOf = (ref: string, of?: ButlerRow) => rows?.find(item => item.wi !== undefined && (item.wi === ref || item.slug === ref)
     && (!of || (item.profile === of.cell && item.project === of.project)));
   function show(found: CardRow) {
     goTo(found.group === 'queue' ? 'queue' : 'run');
@@ -172,7 +176,7 @@ export function RunPane({ connectionKey, open, opened, onClose, butlers, cells, 
     if (line.kind === 'card') return openCard(line.row);
     const { slug } = line.item, asked = cardOf(slug, line.row);
     if (asked && hasConversation(asked)) show(asked);
-    else onOpenWorkItem?.(slug);
+    else onOpenWorkItem?.(slug, { profile: line.row.cell });
   }
   function back() {
     setStep(undefined);
@@ -186,7 +190,6 @@ export function RunPane({ connectionKey, open, opened, onClose, butlers, cells, 
     const head = `${failure.profile}${failure.project ? `·${failure.project}` : ''}`;
     return failure.reason.startsWith(`${head}：`) ? failure.reason : `${head}：${failure.reason}`;
   }).join('；');
-  const nameOf = (item: ButlerRow) => projects.filter(other => other.project === item.project).length > 1 ? `${item.project} · ${cellLabel(cells, item.cell)}` : item.project;
   const broken = projects.flatMap(item => item.unread ? [{ ...item, unread: item.unread }] : []);
   const pairs = projects.map(item => ({ profile: item.cell, project: item.project }));
   const chips = (own: readonly CardProject[]) => <>
@@ -195,7 +198,7 @@ export function RunPane({ connectionKey, open, opened, onClose, butlers, cells, 
       const { reason, unknown = [], invalid, file } = item.unread;
       const wrong = [...unknown.length ? [`有不认识的项 ${unknown.join('、')}`] : [], ...invalid === undefined ? [] : [`${invalid} 没有写或值不合法`]];
       return <p key={rowKey(item)} className="run-unread" role="status">
-        {nameOf(item)}：{wrong.length ? `项目设置里${wrong.join('，')}` : reason}。修好之前它的工单不会开跑。
+        {hubName(item.project, item.hub)}：{wrong.length ? `项目设置里${wrong.join('，')}` : reason}。修好之前它的工单不会开跑。
         {phone && unknown.length > 0 && invalid === undefined && '请在电脑上打开项目设置清掉。'}
         {file && `文件：${file}`}
         {!phone && wrong.length > 0 && onOpenProjectSettings && <button type="button" className="run-link" onClick={() => onOpenProjectSettings(item.cell, item.project)}>打开项目设置</button>}

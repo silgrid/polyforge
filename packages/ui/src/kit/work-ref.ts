@@ -3,6 +3,8 @@ import type { Parent, PhrasingContent, Root, RootContent } from 'mdast';
 const project = '[A-Za-z0-9][A-Za-z0-9_.-]{0,127}';
 const inProse = new RegExp(`(?<![\\w#/&@:.-])(${project})?#([1-9][0-9]{0,8})(?![\\w#])`, 'g');
 
+export type WorkItemPlace = { profile?: string; project?: string; slug?: string };
+export type OpenWorkItem = (wi: string, at?: WorkItemPlace) => void;
 export type WorkRefPiece = { text: string; ref?: never } | { text: string; ref: string };
 
 export function splitWorkRefs(text: string, home?: string): WorkRefPiece[] {

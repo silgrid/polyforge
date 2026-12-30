@@ -12,6 +12,7 @@ import { ListEnd } from '../kit/PagedList.tsx';
 import { plainTitle } from '../kit/plain-lines.ts';
 import { usePoll } from '../kit/poll.ts';
 import { WorkRefs } from '../kit/SafeSessionMarkdown.tsx';
+import type { OpenWorkItem } from '../kit/work-ref.ts';
 import { BackIcon } from '../kit/ui/icons.tsx';
 import { Button, toast, useClosed } from '../kit/ui/index.ts';
 import { endDraft } from './message-drafts.ts';
@@ -134,7 +135,7 @@ function reminderCards(notices: AgentNotice[]) {
   });
 }
 
-function ReminderCards({ cards, onOpenWorkItem }: { cards: ReturnType<typeof reminderCards>; onOpenWorkItem?: (id: string) => void }) {
+function ReminderCards({ cards, onOpenWorkItem }: { cards: ReturnType<typeof reminderCards>; onOpenWorkItem?: OpenWorkItem }) {
   const undelivered = (rows: AgentNotice[]) => {
     const counts = Map.groupBy(rows, ({ session }) => session ? `会话「${session}」没有收到` : '一个已经不在的会话');
     return [...counts].map(([line, { length }]) => <li key={line}><span>{line}{length > 1 && `（${length} 条）`}</span></li>);
@@ -142,7 +143,7 @@ function ReminderCards({ cards, onOpenWorkItem }: { cards: ReturnType<typeof rem
   return cards.map(({ kind, title, at, rows }, index) => <details key={kind} className="team-messages-card" open={index === 0}>
     <summary><strong>{title}</strong><time dateTime={at} title={at}>{timeLabel(at, true)}</time></summary>
     <ul>{kind === 'failure:' ? undelivered(rows) : rows.map(({ id, wi, slug, reason, text }) => <li key={id}>
-      {wi && (onOpenWorkItem ? <WorkItemLink id={wi} label={slug} open={onOpenWorkItem} inline /> : <b>{slug ?? wi}</b>)}
+      {wi && (onOpenWorkItem ? <WorkItemLink id={wi} label={slug} open={id => onOpenWorkItem(id, { slug })} inline /> : <b>{slug ?? wi}</b>)}
       <span>{reason ?? text}</span></li>)}</ul>
   </details>);
 }
@@ -193,7 +194,7 @@ function useLetters(round: OpenRound | undefined) {
 const reminders = 'reminders';
 
 export function AgentRounds({ open, rounds, hubName, listWidth, onOpenWorkItem, onOpenSession, onTake }: {
-  open: boolean; rounds: Rounds; hubName: (profile: string) => string; listWidth: number; onOpenWorkItem?: (id: string) => void;
+  open: boolean; rounds: Rounds; hubName: (profile: string) => string; listWidth: number; onOpenWorkItem?: OpenWorkItem;
   onOpenSession: (id: string) => void; onTake: (taken: TakenRound, anchor: HTMLElement) => void;
 }) {
   const { data, hubs, hub, error, loading, shown, unfinished } = rounds;
@@ -223,7 +224,8 @@ export function AgentRounds({ open, rounds, hubName, listWidth, onOpenWorkItem, 
   const read = useLetters(open ? round : undefined);
   const { letters } = read ?? {};
   useStreamEnd(stream, letters && `${read!.key} ${letters.at(-1)?.id}`);
-  const refs = useWorkRefs(onOpenWorkItem);
+  const openTicket = onOpenWorkItem && ((id: string) => onOpenWorkItem(id, round));
+  const refs = useWorkRefs(openTicket);
 
   const unseen = open && reminding ? notices.filter(notice => !notice.read).map(notice => notice.id).join('\n') : '';
   useEffect(() => {
@@ -303,7 +305,7 @@ export function AgentRounds({ open, rounds, hubName, listWidth, onOpenWorkItem, 
           <div className="team-messages-thread-head">{backButton}<h3 title={plainTitle(round.title)}>{plainTitle(round.title)}</h3>
             {round.state !== 'pending' && <span className="agent-round-actions">
               {target?.session ? <Button size="small" onClick={() => onOpenSession(target.session!)}>打开会话</Button>
-                : target?.wi && onOpenWorkItem && <Button size="small" onClick={() => onOpenWorkItem(target.wi!)}>打开工单</Button>}
+                : target?.wi && openTicket && <Button size="small" onClick={() => openTicket(target.wi!)}>打开工单</Button>}
               {(!round.draft || waiting(round)) && <Button size="small" busy={marking} onClick={() => void mark(round, round.state !== 'done')}>
                 {round.draft ? round.state === 'working' ? '停止' : '不要了' : round.state === 'done' ? '还没完' : '办完了'}</Button>}
             </span>}

@@ -18,11 +18,11 @@ import { useTopic } from '@polyforge/ui/kit';
 import { ScopePicker, ScopeState, useScope, useSessionOpening } from '@polyforge/ui/kit/components';
 import { Button, Dialog, EmptyState, ErrorDetail, Field, toast, useClosed } from '@polyforge/ui/kit/components';
 import { BackIcon, CloseIcon, NextIcon } from '@polyforge/ui/kit/components';
-import { usePhone } from '@polyforge/ui/kit/browser';
+import { cellLabel, usePhone, type WorkItemPlace } from '@polyforge/ui/kit/browser';
 import { WorkRefs } from '@polyforge/ui/kit/components';
 import type { DataScope, Scope, ScopeOption, ScopeWorkspaces } from '@polyforge/ui/kit/components';
 import type { SettingsHarnessCatalogs } from '@polyforge/ui/models';
-import type { LaneEntry, ProjectSettings } from '@polyforge/contract';
+import type { LaneEntry, ProjectSettings, Workspace, WorkspaceIndex } from '@polyforge/contract';
 import { candidateLabel, endedStatus, relativeTime, statusLabel, stepLabel, WorkStatus } from './labels.tsx';
 import { api, request } from './WorkItemParts.tsx';
 import { connectionLost, HostError, writeRefused } from '@polyforge/ui/kit/browser';
@@ -46,9 +46,10 @@ type Props = {
   projectSettings?: (profile: string, project: string, signal: AbortSignal) => Promise<ProjectSettings>;
 };
 type Section = 'work-items' | 'tasks';
-export type WorkItemFocus = { wi: string } | { task: string; profile: string };
+export type TicketFocus = { wi: string } & WorkItemPlace;
+export type WorkItemFocus = TicketFocus | { task: string; profile: string; project: string };
 type Read<T> = { value?: T; error?: string };
-type Notice = { text: string; refresh?: true };
+type Notice = { text: string; refresh?: true; choices?: { label: string; focus: TicketFocus }[] };
 
 const runningStatuses = ['running', 'in_progress'];
 const statusChoices: readonly { value: string; label: string }[] = workItemDisplayStatuses.map(s => ({ value: s.value, label: s.label }));
@@ -93,13 +94,17 @@ async function readDetail(path: string, signal: AbortSignal): Promise<WorkRow> {
   return workRow(task ? data.task : data.item, task);
 }
 
-async function lookupWork(ref: string, place: Pick<Scope, 'workspace' | 'options'>, signal: AbortSignal): Promise<WorkRow | undefined> {
-  const owner = ref.match(/^(.+)#\d+$/)?.[1];
+const projectOf = (slug?: string) => slug?.match(/^(.+)#\d+$/)?.[1];
+const ownerOf = (focus: WorkItemFocus) => focus.project ?? ('task' in focus ? undefined : projectOf(focus.slug ?? focus.wi));
+const pairsOf = (row: Workspace) => row.bindings.flatMap(({ profile, projects }) => projects.map(project => ({ profile, project })));
+const holds = (options: readonly { profile: string; project?: string }[], focus: WorkItemFocus, owner = ownerOf(focus)) => options.filter(option =>
+  option.project !== undefined && (!owner || option.project === owner) && (!focus.profile || option.profile === focus.profile));
+
+async function lookupWork(focus: TicketFocus, place: Pick<Scope, 'workspace' | 'options'>, signal: AbortSignal): Promise<WorkRow | undefined> {
   const workspace = place.workspace?.path;
-  const profiles = [...new Set(place.options.filter(option => option.project !== undefined && (!owner || option.project === owner))
-    .map(option => option.profile))];
+  const profiles = [...new Set(holds(place.options, focus).map(option => option.profile))];
   for (const profile of profiles) {
-    const path = `${api}/work-items/${encodeURIComponent(ref)}?${new URLSearchParams({ profile, ...(workspace ? { workspace } : {}) })}`;
+    const path = `${api}/work-items/${encodeURIComponent(focus.wi)}?${new URLSearchParams({ profile, ...(workspace ? { workspace } : {}) })}`;
     let data: Record<string, unknown>;
     try { data = await request(path, { signal }); } catch (error) {
       if (error instanceof HostError && (error.status === 404 || error.status === 403)) continue;
@@ -109,12 +114,12 @@ async function lookupWork(ref: string, place: Pick<Scope, 'workspace' | 'options
   }
 }
 
-async function findWork(ref: string, range: Scope, signal: AbortSignal): Promise<{ row?: WorkRow; elsewhere?: string }> {
-  const row = await lookupWork(ref, range, signal);
+async function findWork(focus: TicketFocus, range: Scope, signal: AbortSignal): Promise<{ row?: WorkRow; elsewhere?: string }> {
+  const row = await lookupWork(focus, range, signal);
   if (row) return { row };
   for (const group of range.groups) {
     const path = group.workspace?.path;
-    if (path && path !== range.workspace?.path && await lookupWork(ref, group, signal)) return { elsewhere: path };
+    if (path && path !== range.workspace?.path && await lookupWork(focus, group, signal)) return { elsewhere: path };
   }
   return {};
 }
@@ -382,16 +387,19 @@ function CreateWorkItem({ workspace, pairs, initial, lanes: readLanes, projectSe
   </Dialog>;
 }
 
-function notFoundText(wi: string, range: Scope) {
-  const owner = wi.match(/^(.+)#\d+$/)?.[1];
+function notFoundText(focus: WorkItemFocus, range: Scope, phone: boolean, index?: WorkspaceIndex) {
+  const owner = ownerOf(focus), task = 'task' in focus;
+  const ref = task ? focus.task : focus.slug ?? focus.wi;
+  const off = owner && index?.workspaces.find(row => row.disabled && holds(pairsOf(row), focus).length);
+  if (off) return `${task ? '任务' : '工单'} ${ref} 在已停用的工作空间「${off.name}」里。先${phone ? '在电脑上' : ''}到「设置 › 工作空间」启用它，再打开。`;
   const where = range.workspace ? `工作空间「${range.workspace.name}」` : '已添加的工作空间';
-  return owner && !range.options.some(option => option.project === owner)
-    ? `${wi} 属于项目 ${owner}，${where}未配置此项目。`
-    : `${where}中没有工单 ${wi}。`;
+  return owner && !holds(range.options, focus).length
+    ? `${ref} 属于项目 ${owner}，${where}未配置此项目。`
+    : `${where}中没有${task ? '任务' : '工单'} ${ref}。`;
 }
 
-function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, onType, catalogs, runView, decide, lanes, projectSettings, focus, onFocused, actions, onFileInSession }: {
-  section: Section; onOpenRunning?: Props['onOpenRunning']; range: Scope; onFileInSession?: Props['onFileInSession'];
+function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, onType, catalogs, runView, decide, lanes, projectSettings, focus, onFocused, actions, onFileInSession, index }: {
+  section: Section; onOpenRunning?: Props['onOpenRunning']; range: Scope; index?: WorkspaceIndex; onFileInSession?: Props['onFileInSession'];
   actions: HTMLElement | null;
   filter: readonly string[]; onFilter: (value: readonly string[]) => void;
   type: string; onType: (value: string) => void;
@@ -469,12 +477,17 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
   const request = referenced ?? focus;
   const handled = () => { if (referenced) setReferenced(undefined); else onFocused(); };
   useEffect(() => {
-    const focus = request;
     const onFocused = handled;
-    if (!focus || task !== 'task' in focus || !listing) return;
-    const found = 'task' in focus ? rows.find(row => row.id === focus.task && row.profile === focus.profile)
-      : rows.find(row => row.id === focus.wi || row.slug === focus.wi);
-    if (found) {
+    if (!request || task !== 'task' in request || !listing) return;
+    const focus = 'task' in request || holds(index?.workspaces.flatMap(pairsOf) ?? [], request).length ? request : { ...request, profile: undefined };
+    const twins = 'task' in focus || focus.profile || !projectOf(focus.wi) ? []
+      : [...new Set(holds(range.groups.flatMap(group => group.options), focus).map(option => option.profile))];
+    const found = rows.find(row => 'task' in focus ? row.id === focus.task && row.profile === focus.profile
+      : (row.id === focus.wi || row.slug === focus.wi) && (!focus.profile || row.profile === focus.profile));
+    if (twins.length > 1 && !('task' in focus)) {
+      setNotice({ text: `有 ${twins.length} 个 AIHub 都有项目 ${projectOf(focus.wi)}，打开哪一个的 ${focus.wi}？`,
+        choices: twins.map(profile => ({ label: cellLabel(index?.cells, profile), focus: { ...focus, profile } })) });
+    } else if (found) {
       setNotice(undefined);
       setQuery('');
       onType('');
@@ -484,32 +497,31 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
       range.selectOption('');
       return;
     } else if ('task' in focus) {
-      if (listing.unavailable === undefined) {
-        setNotice({ text: `${range.workspace ? `工作空间「${range.workspace.name}」` : '已添加的工作空间'}中没有任务 ${focus.task}。` });
-      }
+      const home = range.groups.find(group => holds(group.options, focus).length)?.workspace?.path;
+      if (home && home !== workspace) return range.select(home, '');
+      if (listing.unavailable === undefined) setNotice({ text: notFoundText(focus, range, phone, index) });
     } else {
       const controller = new AbortController();
-      const wanted = focus.wi;
-      void findWork(wanted, range, controller.signal).then(({ row, elsewhere }) => {
+      void findWork(focus, range, controller.signal).then(({ row, elsewhere }) => {
         if (controller.signal.aborted) return;
         if (elsewhere) return range.select(elsewhere, '');
         if (row) {
           setNotice(undefined);
           setLinked(row);
           setSelected(row.id);
-        } else setNotice({ text: notFoundText(wanted, range) });
+        } else setNotice({ text: notFoundText(focus, range, phone, index) });
         onFocused();
       }, error => {
         if (controller.signal.aborted) return;
-        setNotice({ text: `无法读取工单 ${wanted}：${errorText(error)}` });
+        setNotice({ text: `无法读取工单 ${focus.slug ?? focus.wi}：${errorText(error)}` });
         onFocused();
       });
       return () => controller.abort();
     }
     onFocused();
   }, [request, listing]);
-  const project = !task ? selection?.project : undefined;
-  const refs = useMemo(() => project === undefined ? undefined : { project, open: (wi: string) => setReferenced({ wi }) }, [project]);
+  const project = !task ? selection?.project : undefined, hub = selection?.profile;
+  const refs = useMemo(() => project === undefined ? undefined : { project, open: (wi: string) => setReferenced({ wi, profile: hub }) }, [project, hub]);
 
   return <>
     {actions && !task && listing && workspace && pairs.length > 0 && createPortal(phone
@@ -536,6 +548,8 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
     }} />}
     {notice && <div className="work-notice">
       <p role="alert">{notice.text}</p>
+      {notice.choices && <span className="work-notice-choices">{notice.choices.map(({ label, focus }) =>
+        <button key={label} type="button" className="shell-button work-link" onClick={() => { setNotice(undefined); setReferenced(focus); }}>{label}</button>)}</span>}
       {notice.refresh && <button type="button" className="shell-button work-link" disabled={!read} onClick={retry}>刷新列表</button>}
     </div>}
     {rows.length > 0 && partials.map(partial => <div className="work-notice" key={partial.unavailable}>
@@ -620,7 +634,7 @@ export function WorkItemsView({ onOpenRunning, blocked, connectionAction, onAddW
         : <WorkSection key={section} section={section} onOpenRunning={onOpenRunning} range={range}
           filter={filter} onFilter={setFilter} type={type} onType={setType} catalogs={catalogs} runView={runView} decide={decide}
           lanes={lanes} projectSettings={projectSettings}
-          focus={focusRequest} onFocused={() => onFocusDone?.()} actions={actions} onFileInSession={onFileInSession} />}
+          focus={focusRequest} onFocused={() => onFocusDone?.()} actions={actions} onFileInSession={onFileInSession} index={workspaces.index} />}
     </div>
   </main>;
 }

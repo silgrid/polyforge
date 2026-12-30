@@ -71,7 +71,7 @@ function PaneFixture({ transport, connection }: { transport: ReturnType<typeof w
           models={models} ticketButler={ticketButler}
           labels={{ stepLabel, workStatus: WorkStatus, candidateLabel }}
           cards={cards} butlers={butlers} renderStep={renderStep}
-          onOpenWorkItem={wi => setFocus({ wi })} onOpenTask={task => setFocus({ task: task.id, profile: task.profile })}
+          onOpenWorkItem={(wi, at) => setFocus({ ...at, wi })} onOpenTask={task => setFocus({ task: task.id, profile: task.profile, project: task.project })}
           closeIcon={<Icon name="back" />} />
       </div>
     </div>

@@ -4,7 +4,7 @@ import type { DashboardLens, DashboardOverview, DashboardStatus, Row } from '@po
 import { aihubName, cellLabel } from '@polyforge/ui/kit/browser';
 import type { ClientState } from '@polyforge/ui/kit/state';
 import { menuClosing } from '@polyforge/ui/kit/browser';
-import { usePhone } from '@polyforge/ui/kit/browser';
+import { usePhone, type OpenWorkItem } from '@polyforge/ui/kit/browser';
 import { FailureReason } from '@polyforge/ui/kit/components';
 import type { SettingsPage, SettingsTarget } from '@polyforge/ui/kit/state';
 import { Button, EmptyState, ErrorDetail } from '@polyforge/ui/kit/components';
@@ -28,7 +28,7 @@ type Props = {
   blocked?: string; connectionAction?: { label: string; run: () => void };
   cells?: readonly CellRef[]; cellsError?: string;
   openSettings: (page: SettingsPage, target?: SettingsTarget) => void;
-  onOpenWorkItem?: (wi: string) => void;
+  onOpenWorkItem?: OpenWorkItem;
   onWrite: (to: AgentContact, anchor: HTMLElement) => void;
   saved: Pick<ClientState, 'dashboardAihub' | 'dashboardTab' | 'dashboardLens'>;
   save: (patch: Partial<Pick<ClientState, 'dashboardAihub' | 'dashboardTab' | 'dashboardLens'>>) => void;
