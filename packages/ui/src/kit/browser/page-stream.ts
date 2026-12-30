@@ -112,7 +112,7 @@ export class PageStream {
     if (this.ended) return;
     const quiet = now - (this.lastFrameAt ?? this.createdAt);
     if (quiet > wakeStaleMs) this.expire();
-    else this.expireIn(wokenTimeoutMs - quiet);
+    else if (this.lastFrameAt) this.expireIn(wokenTimeoutMs - quiet);
   }
 
   private expire() {

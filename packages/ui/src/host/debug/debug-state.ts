@@ -170,7 +170,7 @@ export function debugIssues(input: DebugInput, name: (id: string) => string): De
   const live = connectedStream(page);
   if (live && live.lastFrameAt !== null && now - live.lastFrameAt >= silentMs(wiring)) {
     add('stream-silent', 'warning', `事件流 ${formatDuration(now - live.lastFrameAt)}没有收到数据` +
-      `（主机每 ${wiring.hostHeartbeatMs / 1000} 秒发一次心跳，${wiring.idleTimeoutMs / 1000} 秒无数据页面就会重连）`);
+      `（主机每 ${wiring.hostHeartbeatMs / 1000} 秒发一次心跳，最多 ${wiring.idleTimeoutMs / 1000} 秒无数据页面就会重连）`);
   }
 
   const snapshot = server.snapshot;
