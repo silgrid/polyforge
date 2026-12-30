@@ -1587,7 +1587,7 @@ test('the sessions on duty stay in the sidebar', async ({ page, request }) => {
     workspaces: { list: [{ path: '/fixture/work', name: 'work', bindings: [] }, { path: '/fixture/site', name: 'site', bindings: [] }] },
     sessions: [{ id: 'duty-work', name: '审登录页', cwd: '/fixture/work', ...watch }, { id: 'duty-site', name: 'EXECUTE 审首页', cwd: '/fixture/site', ...watch },
       { id: 'review', name: '审一次', cwd: '/fixture/work', agent: { id: 'review', name: '代码审查' } }, { id: 'plain', name: '普通闲聊', cwd: '/fixture/work' }],
-    lastMessageAt: { 'duty-work': now - 40 * day, 'duty-site': now - 30 * day } } })).ok()).toBe(true);
+    lastMessageAt: { 'duty-work': now - 40 * day, 'duty-site': now - 30 * day }, modified: { 'duty-work': now - 40 * day, 'duty-site': now - 30 * day } } })).ok()).toBe(true);
   await signIn(page);
   const titles = agentsGroup(page).locator('.shell-session-title'), duty = ['EXECUTE 审首页', '审登录页'];
   const work = project(page, '/fixture/work'), plain = rail(page).getByRole('button', { name: /^普通闲聊/ });
@@ -1630,6 +1630,31 @@ test('the sessions on duty stay in the sidebar', async ({ page, request }) => {
     await page.reload();
     await expect(titles).toHaveText([...left]);
   }
+});
+
+test('going to a session on duty leaves the workspace open that was open', async ({ page, request }) => {
+  const agent = { id: 'watch', name: '代审' };
+  expect((await request.post('/__fixture/reset', { data: { empty: true, agents: [{ ...agent, onDuty: true }],
+    workspaces: { list: [{ path: '/fixture/work', name: 'work', bindings: [] }, { path: '/fixture/site', name: 'site', bindings: [] }] },
+    sessions: [{ id: 'duty', name: '审登录页', cwd: '/fixture/work', agent }, { id: 'one', name: '普通闲聊', cwd: '/fixture/work' },
+      { id: 'two', name: '看首页', cwd: '/fixture/site' }] } })).ok()).toBe(true);
+  await signIn(page);
+  await project(page, '/fixture/site').click();
+  await rail(page).getByRole('button', { name: /^看首页/ }).click();
+  await expect(selected(page)).toHaveAttribute('data-session', 'two');
+  await page.reload();
+  await expect(project(page, '/fixture/site')).toHaveAttribute('aria-expanded', 'true');
+  await agentRow(page, '审登录页').locator('.shell-session-row').click();
+  await expect(selected(page)).toHaveAttribute('data-session', 'duty');
+  await expect(project(page, '/fixture/site')).toHaveAttribute('aria-expanded', 'true');
+  await rail(page).getByRole('button', { name: /^看首页/ }).click();
+  await rail(page).getByRole('button', { name: '筛选会话', exact: true }).click();
+  const filter = rail(page).getByRole('textbox', { name: '筛选会话' });
+  await filter.fill('审登录页');
+  await agentRow(page, '审登录页').locator('.shell-session-row').click();
+  await expect(selected(page)).toHaveAttribute('data-session', 'duty');
+  await filter.fill('');
+  await expect(project(page, '/fixture/site')).toHaveAttribute('aria-expanded', 'true');
 });
 
 test('智能体 lists its pinned sessions first, is searched by the agent, and stands apart in 已归档', async ({ page, request }) => {

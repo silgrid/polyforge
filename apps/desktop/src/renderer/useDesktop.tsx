@@ -727,6 +727,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     const key = groupKey(place);
     if (!key) setGeneralExpanded(true);
     else if (!place.onDuty) setExpandedGroup(key);
+    else if (expandedGroup === undefined) setExpandedGroup(openGroup);
     if (place.workspace || key === agentsKey) setWorkspacesExpanded(true);
     if (place.deletedWorkspace) clientStore.update({ deletedWorkspacesFolded: false });
   }

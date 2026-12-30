@@ -320,6 +320,20 @@ test('a session on duty is not taken back', async ({ page }) => {
   await expect(link(page)).toHaveText('已交接给「第二个」，写给它的信也转过去了去新会话换回去', { timeout: 15_000 });
 });
 
+test('started again before the page knows it was handed over, a session on duty is open once', async ({ page }) => {
+  const agent = { id: 'watch', name: '代审' };
+  await open(page, { agents: [{ ...agent, onDuty: true }], first: { agent } });
+  const reading = Promise.withResolvers<void>(), pane = page.locator('.conversation-pane[data-selected="true"]');
+  await page.route('**/api/sessions', async route => { await reading.promise; await route.fallback(); });
+  await handsOver(page);
+  await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: '在 web-app 新建会话', exact: true }).click();
+  await page.getByRole('menuitem', { name: /^代审/ }).click();
+  await expect(pane).toHaveAttribute('data-session', /^handed-/);
+  reading.resolve();
+  await expect(link(page)).toContainText('交接来', { timeout: 15_000 });
+  await expect(page.getByRole('tab', { name: new RegExp(title) })).toHaveCount(1);
+});
+
 test('taken back out of the archive, a session no longer says where it went', async ({ page }) => {
   await open(page, handedOver);
   await link(page).getByRole('button', { name: '看原来的' }).click();

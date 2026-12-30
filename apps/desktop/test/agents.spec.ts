@@ -426,7 +426,8 @@ test('a session starts from the page, in a workspace or without one', async ({ p
 
 test('an agent on duty has one session in each workspace', async ({ page }) => {
   const agent = { id: 'opens', name: '代审' }, now = Date.now(), minute = 60_000;
-  await open(page, { empty: true, workspaces: spaces, agents: [opens], harnesses: { pi: 'ready', claude: 'ready' }, sessions: [
+  const both = { ...opens, openings: { ...opens.openings, 'gmi/polyforge': '看网关这边。' } };
+  await open(page, { empty: true, workspaces: spaces, agents: [both], harnesses: { pi: 'ready', claude: 'ready' }, sessions: [
     { id: 'older', name: '更早的', cwd: '/fixture/work', agent }, { id: 'latest', name: '最近的', cwd: '/fixture/work', agent }],
   lastMessageAt: { older: now - 60 * minute, latest: now - 5 * minute } });
   const sent = changes(page), said = prompts(page), auto = select(page, '自动交接'), fixed = '自动换到新会话';
@@ -486,12 +487,21 @@ test('an agent on duty has one session in each workspace', async ({ page }) => {
   await expect(onDuty).toHaveCount(0, { timeout: 15_000 });
   await duty().check();
   await expect(row(page, '代审').locator('.pf-tag')).toBeVisible();
-  expect((await page.request.patch('/api/sessions/latest', { headers: { origin: new URL(page.url()).origin }, data: { archived: true } })).ok()).toBe(true);
-  await page.reload();
-  await row(page, '代审').click();
+  await expect(onDuty).toHaveCount(2, { timeout: 15_000 });
+  const reading = Promise.withResolvers<void>();
+  await page.route('**/api/sessions', async route => { await reading.promise; await route.fallback(); });
+  await rail.locator('.shell-session-item').filter({ hasText: '最近的' }).hover();
+  await rail.locator('summary[aria-label="最近的 会话菜单"]').click();
+  await rail.getByRole('menuitem', { name: '归档', exact: true }).click();
+  await expect(rail.getByRole('button', { name: /^最近的/ })).toHaveCount(0);
   await button(page, '开始会话').click();
   await expect(menu.first()).toHaveText('gmi-ws用默认的开场消息');
-  await menu.first().click();
+  await page.keyboard.press('Escape');
+  const made = page.waitForRequest('**/api/agent/new');
+  await rail.getByRole('button', { name: '在 gmi-ws 新建会话', exact: true }).click();
+  await plus.click();
+  expect((await made).postDataJSON()).toEqual({ type: 'ensure_session', agent: 'opens', cwd: '/fixture/work' });
+  reading.resolve();
   await expect(pane).toHaveAttribute('data-session', 'fixture-3');
   await expect.poll(() => said).toEqual(['和 main 比，重点看 Go。', opens.opening]);
 });

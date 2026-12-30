@@ -66,10 +66,10 @@ export function groupSessions({ sessions: rows, workspaces, filter, inUse, term 
     || `${row.title} ${row.cwd} ${placeLabel(row, workspaces)} ${projects.get(row.workspace ?? '') ?? ''} ${harnessLabel(row.harness)}`.toLowerCase().includes(term);
 
   const pickable = sessions.filter(row => !row.archived && shown(row)), current = sessions.filter(row => !row.archived && !row.onDuty);
-  const dutyRows = pickable.filter(row => row.onDuty && matches(row)).sort((a, b) =>
+  const onDuty = pickable.filter(row => row.onDuty), dutyRows = onDuty.filter(matches).sort((a, b) =>
     a.agent!.name.localeCompare(b.agent!.name) || groupLabel(a, workspaces).localeCompare(groupLabel(b, workspaces)));
   const filtered = (rows: readonly Session[]) => filterSessions(rows, filter, new Set([...inUse, ...rows.filter(isPinned).map(row => row.id)]));
-  const listed = new Set([...dutyRows, ...filtered(current).visible].map(row => row.id));
+  const listed = new Set([...onDuty, ...filtered(current).visible].map(row => row.id));
   const isUnder = (row: Session) => row.startedBy !== undefined && !row.deletedWorkspace && listed.has(row.startedBy);
   const under = current.filter(isUnder);
   const { visible, filtered: filteredCount, aged: agedCount } = filtered(current.filter(row => !isUnder(row)));

@@ -42,6 +42,18 @@ test('replace puts a session in the place of a tab and leaves the view where it 
   assert.deepEqual(tabs(reopened), [[['a2', 'b'], 'b'], [['c', 'd'], 'd']]);
 });
 
+test('replace by a session already open leaves one tab of it, and shows it where the old one was looked at', () => {
+  const build = (...actions: Parameters<typeof reducePanes>[1][]) => actions.reduce(reducePanes, initialPaneLayout);
+  const tabs = (value: ReturnType<typeof build>) => [value.selected, ...listPanes(value.tree).map(pane => [pane.tabs.map(tab => tab.id), pane.active])];
+  const open = (id: string) => ({ type: 'open', row: row(id) }) as const, replace = { type: 'replace', id: 'a', row: row('b'), pane: 0 } as const;
+  const split = { type: 'split', pane: 0, axis: 'columns' } as const, select = { type: 'select', pane: 0 } as const;
+  assert.deepEqual(tabs(build(open('a'), open('b'), open('c'), replace)), [0, [['b', 'c'], 'c']]);
+  assert.deepEqual(tabs(build(open('b'), open('c'), open('a'), replace)), [0, [['b', 'c'], 'b']]);
+  assert.deepEqual(tabs(build(open('d'), open('a'), split, open('b'), open('c'), replace)), [1, [['d'], 'd'], [['b', 'c'], 'c']]);
+  assert.deepEqual(tabs(build(open('d'), open('a'), split, open('b'), open('c'), select, replace)), [1, [['d'], 'd'], [['b', 'c'], 'b']]);
+  assert.deepEqual(tabs(build(open('b'), open('a'), split, open('c'), replace)), [1, [['b'], 'b'], [['c'], 'c']]);
+});
+
 test('sessions that are gone are skipped and the selection falls back', () => {
   const saved = {
     tree: { kind: 'split', id: 2, axis: 'columns', ratio: 50, even: true,
