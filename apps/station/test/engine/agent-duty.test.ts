@@ -4,6 +4,7 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { handoverPrompt, readHandover } from '@polyforge/contract';
+import { presets } from '@polyforge/session/host';
 import { owner } from '../../src/services.ts';
 import { letterWorld } from './letter-world.ts';
 
@@ -70,6 +71,7 @@ test('it is handed over by itself with the present prompt, timers or not, and th
   const { w, s, row, agent, set, start, say, texts, asked, listed, archived } = await world(t);
   w.lines.auto = false; await set({ handover: { auto: false } }); await set({ onDuty: true }); await set({ public: true });
   const { sessionId: a } = await start(); await say(a); await say(a);
+  const kept = { title: '盯着主干', access: { ...presets.look, network: 'off' as const }, public: false }; s().store.update(row(a), kept);
   w.latest(a).raw({ type: 'background_task', taskId: 'c1', kind: 'cron', status: 'running', label: '看一下 PR' });
   w.lines.since = 5; await say(a);
   await w.eventually(() => assert.equal(asked(a), 1));
@@ -84,9 +86,9 @@ test('it is handed over by itself with the present prompt, timers or not, and th
   w.latest(a).say('做到一半'); w.latest(a).settle();
   await w.eventually(() => assert.ok(row(a).handedTo));
   const b = row(a).handedTo!;
-  assert.deepEqual(listed(), [b]); assert.equal(w.latest(b).agentPrompt, '新提示词'); assert.equal(row(b).harness, 'pi'); assert.equal(row(b).title, '代审');
+  assert.deepEqual(listed(), [b]); assert.equal(w.latest(b).agentPrompt, '新提示词'); assert.equal(row(b).harness, 'pi');
   assert.equal(readHandover(texts(b)[0]!)!.note, '做到一半');
-  assert.deepEqual([row(b).public, row(b).access], [row(a).public, row(a).access]);
+  assert.deepEqual({ title: row(b).title, access: row(b).access, public: row(b).public }, kept);
   w.latest(b).settle();
   await archived(a, false);
   assert.deepEqual([listed(), row(a).archived, row(b).archived], [[b], undefined, undefined]);
@@ -146,12 +148,49 @@ test('out of its allowance it stops and says why, and the next letter wakes it',
   for (const resetsAt of [undefined, Date.now() + 3_600_000]) {
     await w.ask(from, id, '请审一'); await w.eventually(() => assert.match(texts(id).at(-1)!, /请审一/));
     const before = texts(id).length;
-    w.latest(id).raw({ type: 'prompt_error', errorMessage: 'hit your limit', ...(resetsAt && { resetsAt }) }); w.latest(id).settle();
-    await sleep(200); assert.equal(s().quotaUntil(id), undefined);
+    const why = resetsAt ? 'hit your limit, resets in 1 hour' : 'hit your limit';
+    w.latest(id).raw({ type: 'message_end', message: { role: 'custom', customType: 'polyforge.turn-error-notification', content: [{ type: 'text', text: why }], display: true } });
+    w.latest(id).raw({ type: 'prompt_error', errorMessage: why, recorded: true, ...(resetsAt && { resetsAt }) }); w.latest(id).settle();
+    await sleep(200); assert.equal(s().quotaUntil(id), undefined); assert.equal(s().busy(id), false);
+    assert.ok(JSON.stringify(s().store.history(id, 1).messages).includes(`"${why}"`), 'its page says why');
+    assert.ok(w.notices(from).at(-1)!.includes(`对方没有回：出错停下了：${why}\n`), 'and the one who wrote is told');
     await w.ask(from, id, '请审二'); await w.eventually(() => assert.match(texts(id).at(-1)!, /请审二/));
     assert.equal(texts(id).length, before + 1);
     w.latest(id).say('好'); w.latest(id).settle();
   }
+});
+
+test('too long and out of its allowance, no note is asked of it, though its harness ends the round twice', T, async t => {
+  const { w, s, set, start, say, asked } = await world(t); await set({ picks: { models: [{ harness: 'pi' }] } }); await set({ onDuty: true });
+  const { sessionId: id } = await start(); for (let n = 0; n < 3; n++) await say(id);
+  await s().deliver(owner, { id, text: '看' });
+  w.latest(id).raw({ type: 'prompt_error', errorMessage: 'hit your limit' }); w.latest(id).settle(); w.latest(id).raw({ type: 'prompt_done' });
+  await sleep(3500); assert.equal(asked(id), 0);
+  await say(id); await w.eventually(() => assert.equal(asked(id), 1));
+});
+
+test('switched on for one already too long and at rest, it is handed over', T, async t => {
+  for (const by of ['a click', 'a draft']) {
+    const { w, s, agent, set, start, say, asked, shown } = await world(t); w.lines.auto = false;
+    const { sessionId: id } = await start(); for (let n = 0; n < 3; n++) await say(id);
+    await sleep(3500); assert.equal(asked(id), 0);
+    if (by === 'a click') await set({ onDuty: true });
+    else for (const step of [{ action: 'draft' }, { action: 'draft-change', change: { onDuty: true } }, { action: 'draft-save' }]) await s().agents.change(owner, { ...step, id: agent } as never);
+    assert.equal((shown(id) as { step?: string }).step, 'waiting');
+    await w.eventually(() => assert.equal(asked(id), 1, by));
+  }
+});
+
+test('a handover goes on with the first model that may do what the old one may, and says on which', T, async t => {
+  const { w, s, row, set, start, say, passOver } = await world(t); await set({ onDuty: true });
+  const { sessionId: a } = await start(); s().store.update(row(a), { access: { ...presets.look, network: 'off' } });
+  await set({ picks: { models: [{ harness: 'antigravity' }, { harness: 'pi', model: { provider: 'z', id: 'glm' } }] } });
+  const b = await passOver(a); assert.equal(row(b).harness, 'pi', 'Antigravity cannot be kept off the network');
+  w.latest(b).settle(); await set({ picks: { models: [{ harness: 'codex' }] } });
+  const reply = await s().command(owner, { session: row(b), input: { type: 'handover', text: '接着做' }, images: [], verify() {}, admitWrite() {} } as never) as { sessionId: string; harness: string };
+  assert.deepEqual([reply.harness, row(reply.sessionId).harness], ['codex', 'codex']);
+  w.latest(reply.sessionId).settle(); await set({ picks: {} }); w.absent.add('pi').add('claude');
+  const c = await passOver(reply.sessionId); assert.equal(row(c).harness, 'codex', 'also for an agent without a model');
 });
 
 const big = { harness: 'claude', model: { id: 'big' } }, small = { harness: 'claude', model: { id: 'small' } }, pi = { harness: 'pi', model: { provider: 'z', id: 'glm' } }, limit = '402: usage limit';
