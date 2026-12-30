@@ -194,7 +194,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   useEffect(() => {
     if (lastListed.current === listed) return;
     lastListed.current = listed;
-    api.current?.listChanged();
+    void api.current?.listChanged();
   }, [listed]);
   useEffect(() => { api.current?.placed(pending); }, [pending]);
   useEffect(() => onSessionReloaded(reloaded => { if (reloaded === id) void api.current?.reloaded(); }), [id]);

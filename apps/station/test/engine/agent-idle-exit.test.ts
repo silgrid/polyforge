@@ -18,8 +18,13 @@ async function world(t: TestContext) {
     w.latest(id).settle();
     return id;
   }
+  async function leaving() {
+    const id = await atRest();
+    w.stuck.add(id);
+    return id;
+  }
   const gone = (id: string) => w.eventually(() => assert.equal(runtime(id), 'none'));
-  return { ...w, parent, runtime, texts, atRest, gone };
+  return { ...w, parent, runtime, texts, atRest, leaving, gone, folder: w.gone };
 }
 
 test('a started session at rest gives up its process and stays; the next letter goes on in it, each answer handed back once', T, async t => {
@@ -70,8 +75,11 @@ test('a session at work keeps its process, whatever it is at, and gives it up af
     letter: [async id => { await w.services.mailbox.hold(id); void w.ask(w.parent, id, '等着'); }, id => w.services.mailbox.resume(id)],
   };
   const ids = new Map<string, string>();
-  for (const name of Object.keys(work)) ids.set(name, await w.atRest());
-  for (const [name, [begin]] of Object.entries(work)) void begin(ids.get(name)!);
+  for (const [name, [begin]] of Object.entries(work)) {
+    const id = await w.atRest();
+    ids.set(name, id);
+    void begin(id);
+  }
   await delay(after * 3);
   for (const [name, id] of ids) assert.equal(w.runtime(id), 'ready', name);
   for (const [name, [, end]] of Object.entries(work)) await end(ids.get(name)!);
@@ -94,8 +102,7 @@ test("a user's own session, one on duty among them, keeps its process", T, async
 
 test('what comes while the process is on its way out is taken once it is gone, once each', T, async t => {
   const w = await world(t), { ask, latest, results, texts, eventually } = w;
-  const [byLetter, byUser] = [await w.atRest(), await w.atRest()];
-  for (const id of [byLetter, byUser]) w.stuck.add(id);
+  const [byLetter, byUser] = [await w.leaving(), await w.leaving()];
   await eventually(() => { for (const id of [byLetter, byUser]) assert.equal(w.runtime(id), 'retiring'); });
   const handed = results(w.parent).length;
   void ask(w.parent, byLetter, '再看测试');
@@ -113,6 +120,51 @@ test('what comes while the process is on its way out is taken once it is gone, o
   latest(byUser).settle();
   await w.gone(byUser);
   assert.equal(results(w.parent).length, handed);
+});
+
+test('what the user says while the process is on its way out does not start a session archived meanwhile, or one whose workspace is gone', T, async t => {
+  const w = await world(t), [archived, removed] = [await w.leaving(), await w.leaving()];
+  await w.eventually(() => { for (const id of [archived, removed]) assert.equal(w.runtime(id), 'retiring'); });
+  const leave = (id: string) => { w.stuck.delete(id); w.latest(id).exit(); };
+  const first = w.send(archived, '你看了哪些文件？', undefined, {}, 'r1');
+  const archiving = w.page('PATCH', '/api/sessions/{id}', { id: archived, body: { archived: true } });
+  await w.eventually(() => assert.equal(w.row(archived).archived, true));
+  leave(archived);
+  assert.deepEqual([(await archiving).status, (await first).status, w.runtime(archived), w.texts(archived).length], [200, 409, 'none', 1]);
+  const second = w.send(removed, '你看了哪些文件？', undefined, {}, 'r2');
+  await delay(50);
+  w.folder.at = new Date().toISOString();
+  leave(removed);
+  assert.deepEqual([(await second).status, w.runtime(removed), w.texts(removed).length], [409, 'none', 1]);
+});
+
+test('a change of permissions while the process is on its way out waits for it and is taken', T, async t => {
+  const w = await world(t), id = await w.leaving();
+  await w.eventually(() => assert.equal(w.runtime(id), 'retiring'));
+  const changed = w.page('POST', '/api/sessions/{id}/permissions', { id, body: { access: presets.look } });
+  await delay(50);
+  w.stuck.delete(id);
+  w.latest(id).exit();
+  const { status, value } = await changed;
+  assert.equal(status, 200, JSON.stringify(value));
+  assert.deepEqual(w.row(id).access, presets.look);
+});
+
+test('a mailbox that cannot be read keeps the process, says so once a check, and is asked for the one session', T, async t => {
+  const w = await world(t), said: string[] = [], { write } = process.stderr;
+  await w.pf(w.parent, ['msg', 'send', '--to', `agent:${await w.session('pi', '别的会话')}@localhost`, '--text', '在吗']);
+  const asked: string[] = [], { mailbox } = w.services, { awaits } = mailbox;
+  let broken = true;
+  mailbox.awaits = address => { asked.push(address); if (broken) throw new Error('EMFILE: too many open files'); return awaits(address); };
+  process.stderr.write = ((text: string) => { said.push(text); return true; }) as typeof write;
+  t.after(() => { process.stderr.write = write; });
+  const id = await w.atRest();
+  await delay(after * 3);
+  assert.equal(w.runtime(id), 'ready');
+  assert.ok(said.some(line => line.includes('EMFILE')));
+  broken = false;
+  await w.gone(id);
+  assert.deepEqual([...new Set(asked)], [`session:${id}`]);
 });
 
 test('the answer to a letter it sent wakes a session whose process is gone', T, async t => {

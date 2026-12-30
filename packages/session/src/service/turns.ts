@@ -739,11 +739,15 @@ export function createTurns(options: SessionOptions, store: SessionStore, harnes
   }
 
   const idleExit = options.idleExit ?? { after: 600_000, every: 60_000 };
+  function letterWaits(id: string): boolean {
+    try { return options.lettersWait?.(id) ?? false; }
+    catch (error) { process.stderr.write(`${id}: ${errorText(error)}\n`); return true; }
+  }
   setInterval(() => {
     for (const [id, host] of live) {
       const { startedBy, kind, dispatch, archived } = store.sessions.get(id)!;
       if (!startedBy || kind || dispatch || archived || host.gone) continue;
-      if (sessionBusy(id) || host.stopRefusal('交接') || host.backgroundTasks().length || options.lettersWait?.(id)) rested(id);
+      if (sessionBusy(id) || host.stopRefusal('交接') || host.backgroundTasks().length || letterWaits(id)) rested(id);
       else if (Date.now() - restedAt.get(id)! >= idleExit.after) {
         exits.set(id, host.stopFor('停下').catch(error => { process.stderr.write(`${id}: ${errorText(error)}\n`); }).finally(() => exits.delete(id)));
       }
@@ -751,7 +755,10 @@ export function createTurns(options: SessionOptions, store: SessionStore, harnes
   }, idleExit.every).unref();
   async function exited(id: string): Promise<void> {
     rested(id);
-    await exits.get(id);
+    const going = exits.get(id);
+    if (!going) return;
+    await going;
+    if (session(id).archived) throw refused(409, '会话已归档。', { accepted: false });
   }
 
   function drop(id: string): void {

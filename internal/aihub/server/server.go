@@ -1244,6 +1244,21 @@ func (s *Server) hListMachines(w http.ResponseWriter, r *http.Request, idn *iden
 	if err != nil {
 		return err
 	}
+	readable, err := s.readableProjects(idn)
+	if err != nil {
+		return err
+	}
+	var wis []string
+	for _, m := range rows {
+		wis = append(wis, m.LiveWIIDs...)
+	}
+	owners, err := s.WIs.Owners(wis)
+	if err != nil {
+		return err
+	}
+	unreadable := func(wi string) bool {
+		return readable != nil && !slices.Contains(readable, owners[wi].ProjectID)
+	}
 	staleAfter := s.machinesStaleAfter()
 	now := time.Now()
 	out := make([]api.MachineStatus, 0, len(rows))
@@ -1255,7 +1270,7 @@ func (s *Server) hListMachines(w http.ResponseWriter, r *http.Request, idn *iden
 			ID:              m.ID,
 			RuntimeVersion:  m.RuntimeVersion,
 			Mode:            m.Mode,
-			LiveWIIDs:       m.LiveWIIDs,
+			LiveWIIDs:       slices.DeleteFunc(m.LiveWIIDs, unreadable),
 			LastHeartbeatAt: m.LastHeartbeatAt,
 			PublicKey:       m.PublicKey,
 			Launcher:        m.Launcher,

@@ -17,9 +17,9 @@ async function openIdle(page: Page, request: APIRequestContext) {
   const asked = { history: 0, status: 0, watch: 0 };
   page.on('request', sent => {
     const { pathname } = new URL(sent.url());
-    if (pathname === `/api/sessions/${id}`) asked.history++;
+    if (pathname === `/api/sessions/${id}` && sent.method() === 'GET') asked.history++;
     if (pathname === `/api/agent/${id}/lease`) asked.status++;
-    if (/^\/api\/stream\/[\w-]+\/watch$/.test(pathname)) asked.watch++;
+    if (/^\/api\/stream\/[\w-]+\/watch$/.test(pathname) && sent.postDataJSON().session === id) asked.watch++;
   });
   await page.getByRole('button', { name: 'Pi 历史 Pi', exact: true }).click();
   await expect(thread(page).getByText('Pi 历史回答', { exact: true })).toBeVisible();
@@ -28,11 +28,39 @@ async function openIdle(page: Page, request: APIRequestContext) {
 }
 
 test('a turn another session\'s letter opens in an idle session shows within seconds', async ({ page, request }) => {
-  await openIdle(page, request);
+  const asked = await openIdle(page, request);
   const until = Date.now() + 8_000;
   await letter(request);
   await expect(page.locator('.session-state')).toHaveText('运行中', { timeout: until - Date.now() });
   await expect(thread(page).getByText('别的会话来信')).toBeVisible({ timeout: until - Date.now() });
+  await expect.poll(() => asked.watch).toBe(1);
+  await page.waitForTimeout(1_000);
+  expect(asked.history).toBe(2);
+});
+
+test('one that begins and ends while the page reads what an outage hid shows once it has', async ({ page, request }) => {
+  await openIdle(page, request);
+  await page.getByRole('textbox', { name: '消息', exact: true }).fill('跑一轮');
+  await page.getByRole('button', { name: '发送', exact: true }).click();
+  await expect(page.locator('.session-state')).toHaveText('运行中');
+  const gate = Promise.withResolvers<void>();
+  let held = 0;
+  await page.route(new RegExp(`/api/sessions/${id}\\?`), async route => {
+    const answer = await route.fetch();
+    held++;
+    if (held === 1) await gate.promise;
+    await route.fulfill({ response: answer });
+  });
+  await post(request, 'mute', {});
+  await post(request, 'release', { reply: says('assistant', '第一轮答完') });
+  await request.post('/__fixture/drop', { data: { failures: 1 } });
+  await expect.poll(() => held, { timeout: 20_000 }).toBe(1);
+  await letter(request);
+  await post(request, 'release', { reply: says('assistant', '断线时答完') });
+  await nextList(page);
+  await nextList(page);
+  gate.resolve();
+  await expect(thread(page).getByText('断线时答完')).toBeVisible({ timeout: 8_000 });
 });
 
 test('one that begins and ends between two reads of the list shows too', async ({ page, request }) => {

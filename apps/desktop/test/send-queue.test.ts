@@ -192,6 +192,21 @@ test('messages the browser did not take are told of till a later save takes them
   for (const { requestId } of queue.list('a')) queue.update('a', requestId, { state: 'delivered' });
   assert.equal(queue.unsaved(), false);
 
+  const images = ['r-5', 'r-6'];
+  for (const { requestId } of queue.list('a')) queue.remove('a', requestId);
+  queue.add(message('a', 'r-7'));
+  for (const id of images) queue.add(message('b', id, { ...picture(500), kind: 'steer', state: 'delivered' }));
+  assert.equal(queue.unsaved(), false, 'what went gives its place to what waits');
+  const reloaded = () => createSendQueue(storage, () => undefined).all().map(item => item.requestId);
+  assert.deepEqual(reloaded(), ['r-7']);
+  queue.remove('a', 'r-7');
+  assert.deepEqual(reloaded(), [], 'words taken back do not come back');
+  queue.add(message('a', 'r-8'));
+  for (const id of ['r-9', 'r-10']) queue.add(message('b', id, picture(500)));
+  assert.equal(queue.unsaved(), true);
+  queue.remove('a', 'r-8');
+  assert.equal(reloaded().includes('r-8'), false, 'also while pictures that wait do not fit');
+
   const nowhere = createSendQueue(undefined, () => undefined);
   assert.equal(nowhere.unsaved(), false);
   nowhere.add(message('a', 'r-1'));

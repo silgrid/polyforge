@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/silgrid/polyforge/internal/aihub/core"
 	"github.com/silgrid/polyforge/internal/common/api"
 	"github.com/silgrid/polyforge/internal/common/machinesign"
 )
@@ -175,6 +176,40 @@ func TestMachinesFaceAuth(t *testing.T) {
 	}
 	if got := listed(e.key); got != "m-mine m-ownerless m-spare m-theirs" {
 		t.Fatalf("an admin's list = %q", got)
+	}
+	if _, err := e.admin.CreateProject(core.CreateProjectRequest{Name: "beta"}, e.adminID); err != nil {
+		t.Fatalf("project: %v", err)
+	}
+	running := map[string]string{}
+	for _, project := range []string{"alpha", "beta"} {
+		if err := e.admin.AddMember(e.adminProjectID(t, project), u2.ID, "writer"); err != nil {
+			t.Fatalf("membership: %v", err)
+		}
+		var wi struct {
+			ID string `json:"id"`
+		}
+		if code, body := e.do(t, "POST", "/api/v1/work-items", e.key, map[string]any{"project": project, "goal": "g"}, &wi); code != 201 {
+			t.Fatalf("ticket in %s: %d %s", project, code, body)
+		}
+		running[project] = wi.ID
+	}
+	scoped, err := e.admin.CreateAPIKey(u2.ID, "wr-alpha", e.adminProjectID(t, "alpha"))
+	if err != nil {
+		t.Fatalf("scoped key: %v", err)
+	}
+	if _, err := e.db.Exec(`UPDATE machines SET live_wi_ids=?1 WHERE id='m-mine'`, fmt.Sprintf(`[%q,%q,"wi_unknown"]`, running["alpha"], running["beta"])); err != nil {
+		t.Fatalf("seed live tickets: %v", err)
+	}
+	for key, want := range map[string]string{scoped.Plain: running["alpha"], k2.Plain: running["alpha"] + " " + running["beta"], e.key: running["alpha"] + " " + running["beta"] + " wi_unknown"} {
+		var out machinesResp
+		if code, body := e.do(t, "GET", "/api/v1/machines", key, nil, &out); code != 200 {
+			t.Fatalf("machine list: %d %s", code, body)
+		}
+		for _, m := range out.Machines {
+			if got := strings.Join(m.LiveWIIDs, " "); m.ID == "m-mine" && got != want {
+				t.Fatalf("running tickets = %q, want %q", got, want)
+			}
+		}
 	}
 	primary := func() string {
 		var id string

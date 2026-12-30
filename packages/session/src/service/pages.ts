@@ -575,8 +575,8 @@ export function createPages(options: SessionOptions, store: SessionStore,
     if (input.type === 'get_harness_options') {
       return await host.harnessOptions(input.catalog === true, verify);
     }
-    if (registry?.deletedAt(session.cwd)) throw refused(409, removedText, { accepted: false });
     await exited(session.id);
+    if (registry?.deletedAt(session.cwd)) throw refused(409, removedText, { accepted: false });
     admitWrite();
     switch (input.type) {
       case 'get_commands':
