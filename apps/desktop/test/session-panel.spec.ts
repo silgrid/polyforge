@@ -69,7 +69,7 @@ test('embedded by session id, the panel is a named region in the page, without t
   await expect(region.locator('.session-location')).toHaveCount(0);
   await expect(region.getByText('对话 · ', { exact: false })).toHaveCount(0);
   await expect(region.locator('.session-state')).toHaveText('空闲');
-  await expect(region.getByRole('button', { name: '总结', exact: true })).toBeVisible();
+  await expect(region.getByRole('button', { name: '反馈', exact: true })).toBeVisible();
   await expect(region.getByRole('button', { name: /^(会话权限，|权限未报告$)/ })).toBeVisible();
   await expect(region.getByRole('button', { name: '从此处编辑' })).toHaveCount(1);
   await expect(region.getByRole('button', { name: '新会话' })).toHaveCount(1);
@@ -79,7 +79,7 @@ test('embedded by session id, the panel is a named region in the page, without t
   expect(await page.evaluate(() => document.scrollingElement!.scrollHeight <= innerHeight)).toBe(true);
 });
 
-test('the state is for a screen reader alone, and the row\'s buttons keep its end', async ({ page }) => {
+test('the state is for a screen reader alone, and the row\'s button keeps its end', async ({ page }) => {
   await open(page);
   const region = panel(page);
   const state = region.locator('.session-meta .session-state');
@@ -93,10 +93,8 @@ test('the state is for a screen reader alone, and the row\'s buttons keep its en
   expect(size.width).toBeLessThanOrEqual(1);
   expect(size.height).toBeLessThanOrEqual(1);
   const meta = await boxOf(region.locator('.session-meta'));
-  const summary = await boxOf(region.getByRole('button', { name: '总结', exact: true }));
   const feedback = await boxOf(region.getByRole('button', { name: '反馈', exact: true }));
-  expect(summary.x).toBeGreaterThan(meta.x + meta.width / 2);
-  expect(feedback.x).toBeGreaterThanOrEqual(summary.x + summary.width);
+  expect(feedback.x).toBeGreaterThan(meta.x + meta.width / 2);
   expect(Math.abs((feedback.x + feedback.width) - (meta.x + meta.width))).toBeLessThanOrEqual(8);
   await region.getByLabel('消息', { exact: true }).fill('并行核对');
   await region.getByRole('button', { name: '发送', exact: true }).click();
@@ -104,9 +102,8 @@ test('the state is for a screen reader alone, and the row\'s buttons keep its en
   size = await small();
   expect(size.width).toBeLessThanOrEqual(1);
   expect(size.height).toBeLessThanOrEqual(1);
-  const runningSummary = await boxOf(region.getByRole('button', { name: '总结', exact: true }));
   const runningFeedback = await boxOf(region.getByRole('button', { name: '反馈', exact: true }));
-  expect(runningSummary.x).toBeGreaterThan(meta.x + meta.width / 2);
+  expect(runningFeedback.x).toBeGreaterThan(meta.x + meta.width / 2);
   expect(Math.abs((runningFeedback.x + runningFeedback.width) - (meta.x + meta.width))).toBeLessThanOrEqual(8);
 });
 
@@ -236,7 +233,7 @@ test('record mode opens a Step session the list omits, watches once it runs, and
   await expect(region.getByText('步骤会话')).toBeVisible();
   await expect(region.locator('.session-state')).toHaveText('只读');
   await expect(region.getByLabel('消息', { exact: true })).toHaveCount(0);
-  await expect(region.getByRole('button', { name: /总结|会话权限|选择模型|发送/ })).toHaveCount(0);
+  await expect(region.getByRole('button', { name: /反馈|会话权限|选择模型|发送/ })).toHaveCount(0);
   const trace = async () => (await (await request.get(`${origin}/__fixture/trace`)).json()) as { pathname?: string; type?: string; session?: string }[];
   expect((await trace()).filter(entry => /\/permissions$/.test(entry.pathname ?? '') || entry.type === 'get_harness_options')).toEqual([]);
   const watches = async () => (await trace()).filter(entry => /\/watch$/.test(entry.pathname ?? '') && entry.session === 'step-1').length;

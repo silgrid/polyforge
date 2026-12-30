@@ -206,7 +206,7 @@ test('only an idle writable session offers 从此处编辑 and 新会话', async
   await expect(actions(page, '历史提问').getByRole('button', { name: '新会话' })).toBeDisabled();
   await expect(actions(page, '历史提问').getByRole('button', { name: '复制' })).toBeEnabled();
   const meta = page.locator('.session-meta');
-  await expect(meta.getByRole('button')).toHaveText(['总结', '反馈']);
+  await expect(meta.getByRole('button')).toHaveText(['反馈']);
   await expect(meta.locator('.session-state')).toHaveText('等待权限或输入');
 });
 

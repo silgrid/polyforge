@@ -231,8 +231,6 @@ test('a letter in the history is a card after a reload, and nowhere shows how it
   await mine(view).getByTitle('复制消息').click();
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(`${keyWords}\n\n可以换`);
   await expect.poll(() => turns(view).evaluateAll(items => items.map(item => item.getAttribute('aria-label')))).toEqual(['第 1 轮：历史提问', `第 2 轮：${fieldTitle}`, '第 3 轮：可以换']);
-  await view.getByRole('button', { name: '总结', exact: true }).click();
-  await expect(view.getByRole('region', { name: '会话总结' })).toContainText('最新请求可以换');
 
   await box(view).fill('先跑一轮');
   await send(view);
@@ -471,10 +469,6 @@ for (const width of [1440, 390]) {
 
     await expect.poll(() => turns(view).evaluateAll(items => items.map(item => item.getAttribute('aria-label'))))
       .toEqual(['第 1 轮：历史提问', '第 2 轮：收到，#507 按最新提交审。', '第 3 轮：部署好了', '第 4 轮：从手机发的一句', '第 5 轮：审完告诉 @代码审查队列 结果']);
-    await view.getByRole('button', { name: '总结', exact: true }).click();
-    await expect(view.getByRole('region', { name: '会话总结' })).toContainText('最新请求审完告诉 @代码审查队列 结果');
-    await expect(view.getByRole('region', { name: '会话总结' })).not.toContainText('引用记忆');
-    await view.getByRole('button', { name: '收起总结', exact: true }).click();
 
     await last.hover();
     await last.getByRole('button', { name: '从此处编辑' }).click();
