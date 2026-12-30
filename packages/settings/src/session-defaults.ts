@@ -6,7 +6,7 @@ import { readSmallFile, writeFileAtomic } from './state-file.ts';
 const harnesses = candidateHarnesses;
 const fileName = 'session-defaults.json';
 const saveFailure = '无法保存主机的会话默认值。';
-type SavedDefaults = Partial<Record<Harness, { requested?: HarnessPicks; access?: unknown }>>;
+type SavedDefaults = Partial<Record<Harness, { requested?: HarnessPicks; access?: unknown; context?: 'max' }>>;
 
 export function saveSessionDefaults(state: string, saved: SavedDefaults) {
   try {
@@ -33,7 +33,7 @@ export function loadSessionDefaults(state: string): SavedDefaults {
     const row = record(data[harness]);
     const requested = row?.requested === undefined ? undefined : readPicks(row.requested, harness);
     if (!row || (row.requested !== undefined && !requested)) return {};
-    saved[harness] = { requested, access: row.access };
+    saved[harness] = { requested, access: row.access, ...(row.context === 'max' && { context: row.context }) };
   }
   return saved;
 }

@@ -178,6 +178,8 @@ test('the context limit of Codex is its default until it is set to the largest; 
   await expect(section(page, '默认值').getByText(contextNote, { exact: true })).toBeVisible();
   await shot(page, '电脑-上下文上限');
   await page.reload();
+  await pickSettings(page, 'Harness', 'Codex');
+  await settingsTab(page, '默认值').click();
   await expect(limit).toHaveValue('max');
   await pickSettings(page, 'Harness', 'Claude Code');
   await settingsTab(page, '默认值').click();

@@ -533,12 +533,14 @@ function modelValueLabel(value: string) {
   return provider && !internalProvider(provider) ? `${id} · ${provider}` : id;
 }
 
+const contextOptions = [{ value: '', label: '跟随 Codex 默认' }, { value: 'max', label: '开到最大' }];
+
 function HarnessDefaults({ values, disabled, onChange }: {
   values: SettingsHarnessDefaults;
   disabled: boolean;
   onChange?: (change: SettingsHarnessChange) => Promise<void>;
 }) {
-  const phone = usePhone();
+  const phone = usePhone(), contextLabel = phone ? '新会话上下文上限' : '上下文上限';
   const fields = [
     { field: 'model', label: phone ? '新会话默认模型' : '模型', options: values.modelOptions, description: undefined, unavailable: '目录未报告可用模型。' },
     ...(harnessFacts[values.harness].efforts.length ? [{ field: 'effort' as const, label: phone ? `新会话默认${SETTINGS_TERMS.effort}` : '思考',
@@ -565,6 +567,13 @@ function HarnessDefaults({ values, disabled, onChange }: {
     {modelField}
     <DefaultPermission harness={values.harness} permission={values.permission} disabled={disabled} onChange={onChange} />
     {effortField}
+    {values.context !== undefined && <>
+      <SettingRow label={contextLabel} htmlFor="harness-default-context">
+        <InlineSelect layout="bare" label={contextLabel} value={values.context} options={contextOptions} disabled={disabled}
+          onChange={onChange && (value => onChange({ harness: values.harness, field: 'context', value }))} />
+      </SettingRow>
+      <SettingBlock><p className="pf-settings-muted" role="note">只管这台主机上新开或重启的 Codex 会话，不改你自己的 ~/.codex/config.toml；工单步骤和票管家不跟。实际上限因模型而异。对话越长，可能消耗更多额度。</p></SettingBlock>
+    </>}
   </>;
 }
 

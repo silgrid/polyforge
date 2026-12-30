@@ -483,7 +483,7 @@ test('the largest context is for sessions, not for steps and butlers', T, async 
   const dispatch = { kind: 'step' as const, env: { CODEX_HOME: join(h.root, 'step'), HOME: join(h.root, 'home'), PATH: process.env.PATH! } };
   const given = async () => {
     const before = (await h.log().catch(() => [])).length;
-    for (const input of [{}, {}, { agentPrompt: '只看不改' }, { kind: 'butler' as const }, { dispatch }]) await (await h.launch(input)).say('好');
+    for (const input of [{}, {}, { agentPrompt: '只看不改' }, { kind: 'butler' as const }, { dispatch, stateDir: h.root }]) await (await h.launch(input)).say('好');
     return (await h.log()).slice(before).filter(line => line.argv).map(line => line.argv.filter((arg: string) => arg.startsWith('model_context_window=')).join());
   };
   assert.deepEqual(await given(), ['', '', '', '', '']);

@@ -5,10 +5,11 @@ import { codexEfforts } from '@polyforge/contract';
 import type { Catalog } from '@polyforge/contract';
 import { sessionMarker } from '@polyforge/contract/host';
 import { groupStopper, PfError, withUserBin } from '@polyforge/kernel';
+import { loadSessionDefaults } from '@polyforge/settings/host';
 import { allowAll, codexAnswer, codexApproval, codexAsks, codexCommand, codexCommandAsk, codexDecision, codexFileAsk, sameAccess } from '../access/index.ts';
 import type { CodexGuard } from '../access/index.ts';
 import { codexAccount } from '../codex-account.ts';
-import { attachCodex, codexArgs, codexCall, CodexError, codexHandshake, codexNoWebSearch } from '../codex-rpc.ts';
+import { attachCodex, codexArgs, codexCall, CodexError, codexHandshake, codexLargestContext, codexNoWebSearch } from '../codex-rpc.ts';
 import type { CodexFileChange, CodexItem, CodexLimits, CodexParams } from '../codex-rpc.ts';
 import { launchEnvironment } from '../driver.ts';
 import { projectImageBlocks, toolImages } from '../history-images.ts';
@@ -90,7 +91,7 @@ function approvalCard(method: string, params: CodexParams, item: CodexItem | und
 const readModels = async (call: <T>(method: string) => Promise<T>) => (await call<{ data: ModelRow[] }>('model/list')).data;
 const effortsOf = (row: ModelRow) => codexEfforts.filter(level => row.supportedReasoningEfforts.some(({ reasoningEffort }) => reasoningEffort === level));
 
-async function start(input: RuntimeInput, binary: string, accountEnv: Record<string, string>): Promise<Omit<Runtime, 'account'>> {
+async function start(input: RuntimeInput, binary: string, accountEnv: Record<string, string>, largestContext: boolean): Promise<Omit<Runtime, 'account'>> {
   const { dispatch } = input;
   const access = input.access ?? allowAll;
   if (!sameAccess(access, allowAll)) input.authorizePermissionApplication?.();
@@ -102,7 +103,8 @@ async function start(input: RuntimeInput, binary: string, accountEnv: Record<str
 
   const env = dispatch ? launchEnvironment('codex', dispatch, process.env)
     : launchEnvironment('codex', { kind: 'interactive', env: { ...input.env, ...accountEnv, [sessionMarker]: input.id } }, withUserBin(process.env));
-  const args = dispatch ? codexArgs({ network: dispatch.access?.network ?? 'off' }) : [...codexArgs(), ...(access.network === 'off' ? codexNoWebSearch : [])];
+  const args = dispatch ? codexArgs({ network: dispatch.access?.network ?? 'off' }) : [...codexArgs(), ...(access.network === 'off' ? codexNoWebSearch : []),
+    ...(largestContext && !guard.unattended ? codexLargestContext : [])];
   const child = spawn(binary, args, { cwd: input.cwd, env, detached: true, stdio: 'pipe' });
   const stop = groupStopper(child);
 
@@ -594,7 +596,7 @@ export function createCodexAdapter(select: () => string | undefined, state: stri
       const binary = select();
       if (!binary) throw new Error('Codex executable not found.');
       const { key, env } = codexAccount(state);
-      return { ...await start(input, binary, env), account: key };
+      return { ...await start(input, binary, env, loadSessionDefaults(state).codex?.context === 'max'), account: key };
     },
   };
 }

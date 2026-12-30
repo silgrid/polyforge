@@ -30,10 +30,11 @@ export type SettingsHarnessDefaults = {
   effort?: string;
   effortOptions?: readonly SettingsChoice[];
   effortDescription?: string;
+  context?: string;
 };
 
 export type SettingsHarnessChange =
-  | { harness: Harness; field: 'model' | 'effort'; value: string }
+  | { harness: Harness; field: 'model' | 'effort' | 'context'; value: string }
   | { harness: Harness; access: AccessPoint };
 
 export type SettingsTier = { id: string; name: string; candidates?: readonly string[]; builtin?: boolean };

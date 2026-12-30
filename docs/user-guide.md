@@ -128,6 +128,11 @@ is fine; the chat path is the main road.
   go on with the next thing after each one, for a day or longer. Both can run for a long time and use up a lot of quota.
   「停止」 works at any time, for the sub-agents too, and a message you send reaches it at once. Steps, ticket butlers and
   the defaults of new sessions stop at 「最高」.
+- **「上下文上限」**, under 「默认值」 in Settings › Harness › Codex, is how long a conversation gets before Codex compacts
+  it. 「跟随 Codex 默认」 is about 270,000 tokens for GPT-6.3 Astra; 「开到最大」 is the most the model takes in Codex, about
+  870,000. It holds for new sessions on this host and for open ones once their Codex starts again; the ring shows the
+  limit in use. Steps and ticket butlers do not follow it, and your `~/.codex/config.toml` is not changed. The longer the
+  conversation, the more quota it may use.
 - **It asks in its reply**, not on a card: answer with a message. The first output of a command shows only once
   the command is done.
 - **After a change of its MCP servers open a new session**; there is no `/reload`, and they are set in
