@@ -37,7 +37,7 @@ export function projectOf(row: Session, workspaces: readonly Workspace[]) {
 export function placeLabel(row: Session, workspaces: readonly Workspace[]) {
   if (!row.agent) return groupLabel(row, workspaces);
   const { key, several } = projectOf(row, workspaces);
-  return [row.agent.name, !row.general && groupLabel(row, workspaces), several && key && projectName(key)].filter(Boolean).join(' · ');
+  return [row.agent.name, several && key && projectName(key), !row.general && groupLabel(row, workspaces)].filter(Boolean).join(' · ');
 }
 
 const latest = (row: Session) => row.lastMessageAt ?? Number.MAX_SAFE_INTEGER;

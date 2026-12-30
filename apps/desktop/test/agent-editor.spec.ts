@@ -580,7 +580,7 @@ test('the sessions of an agent are told apart by project', async ({ page }) => {
   const place = (title: string) => rail.locator('.shell-session-item').filter({ hasText: title }).locator('.shell-session-meta');
   await rail.locator('.shell-directory-toggle').click();
   await expect(place('只有一个')).toHaveText('代码审查 · osp-ws');
-  await expect(place('同名的').first()).toHaveText('代码审查 · gmi-ws · polyforge');
+  await expect(place('同名的').first()).toHaveText('代码审查 · polyforge · gmi-ws');
 
   await fixture(page, 'reset', { ...world, ...seed(at('甲', 1, '/fixture/site'), at('乙', 2, '/fixture/site', 'default/polyforge')) });
   await page.reload();
