@@ -488,6 +488,7 @@ const pick = async (page: Page, title: string, item: string) => (await openMenu(
 
 test('an agent lists the sessions opened with it: at work first, then the latest, each saying where, with what and by whom', async ({ page }) => {
   await open(page, runsWorld());
+  await row(page, '代码审查').click();
   await expect(lines(page)).toContainText([
     /^看重试的改动待确认 · site · Claude Code · 20分钟前/,
     /^看价格表的改动空闲 · 对话 · Pi · 5分钟前 · 跑了 3 小时 20 分 · 46 轮 · 12 MB/, /^看说明书已归档 · work · polyforge · Claude Code · 10分钟前/, /^旧的 1空闲/]);
@@ -522,6 +523,7 @@ test('a session whose turn is over has nothing to stop, also when a sub-agent of
   await open(page, runsWorld());
   await fixture(page, 'dialog', { id: 'idle', dialog: { id: 'ask', method: 'confirm', title: '运行这条命令？', agent: { id: 'sub', name: '查价格' } } });
   await page.reload();
+  await row(page, '代码审查').click();
   const asking = lines(page).filter({ hasText: '看价格表的改动' });
   await expect(asking).toContainText('待确认');
   await expect(asking.getByRole('button', { name: /^停止/ })).toHaveCount(0);
@@ -534,11 +536,13 @@ test('a session with a new message says so to a screen reader', async ({ page })
     await route.fulfill({ response: reply, json: { ...body, sessions: body.sessions.map((row: { id: string }) => row.id === 'idle' ? { ...row, seenAt: 1 } : row) } });
   });
   await page.reload();
+  await row(page, '代码审查').click();
   await expect(lines(page).getByRole('button', { name: '看价格表的改动 Pi' })).toHaveAccessibleDescription('空闲 · 对话 · Pi · 5分钟前 · 跑了 3 小时 20 分 · 46 轮 · 12 MB · 有新消息');
 });
 
 test('ten sessions a page, and an agent without one says so', async ({ page }) => {
   await open(page, runsWorld(24));
+  await row(page, '代码审查').click();
   const range = runs(page).getByText(/^第 .* 条$/), back = runs(page).getByRole('button', { name: '上一页' }), next = runs(page).getByRole('button', { name: '下一页' });
   await expect(lines(page)).toHaveCount(10);
   await expect(range).toHaveText('第 1–10 条，共 27 条');
@@ -553,6 +557,7 @@ test('ten sessions a page, and an agent without one says so', async ({ page }) =
 
   await fixture(page, 'reset', { ...world, ...runsWorld(18) });
   await page.reload();
+  await row(page, '代码审查').click();
   await next.click();
   await next.click();
   await expect(range).toHaveText('第 21–21 条，共 21 条');
@@ -566,6 +571,7 @@ test('ten sessions a page, and an agent without one says so', async ({ page }) =
 
   await fixture(page, 'reset', { ...world, ...runsWorld(7) });
   await page.reload();
+  await row(page, '代码审查').click();
   await expect(lines(page)).toHaveCount(10);
   await expect(next).toHaveCount(0);
   await openMenu(page, '旧的 7');
@@ -685,6 +691,7 @@ test('the sessions of an agent are told apart by project', async ({ page }) => {
     lastMessageAt: Object.fromEntries(rows.map(({ id, lastMessageAt }) => [id, lastMessageAt])) });
   await open(page, seed(at('没写项目', 1, '/fixture/work'), at('只有一个', 2, '/fixture/site'), at('同名的', 3, '/fixture/work', 'gmi/polyforge'),
     ...gateway, at('换绑前的', 50, '/fixture/site', 'gmi/网关'), at('换绑前同名的', 51, '/fixture/site', 'gmi/polyforge')));
+  await row(page, '代码审查').click();
   const filter = runs(page).getByRole('combobox', { name: '项目' }), range = runs(page).getByText(/^第 .* 条$/);
   const next = runs(page).getByRole('button', { name: '下一页' });
   await expect(filter.locator('option')).toHaveText(['全部项目', 'osp-ws · polyforge', 'gmi-ws · polyforge', 'gmi-ws · 网关', '没记项目']);
@@ -727,6 +734,7 @@ test('the sessions of an agent are told apart by project', async ({ page }) => {
 
   await fixture(page, 'reset', { ...world, ...seed(at('甲', 1, '/fixture/site'), at('乙', 2, '/fixture/site', 'default/polyforge')) });
   await page.reload();
+  await row(page, '代码审查').click();
   await expect(lines(page)).toHaveCount(2);
   await expect(filter).toHaveCount(0);
 });

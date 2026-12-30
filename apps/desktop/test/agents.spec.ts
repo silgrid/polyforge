@@ -13,9 +13,10 @@ test('a built-in agent: only its settings, its handover lines and the sharing ch
   await open(page);
   const sent = changes(page);
   await expect(list(page).getByRole('region')).toHaveCount(2);
-  await expect(list(page).getByRole('region', { name: '内置' }).getByRole('button')).toHaveText([/^代码审查只看不改/, /^排查问题/, /^写文档按/]);
+  await expect(list(page).getByRole('region', { name: '内置' }).getByRole('button')).toHaveText([/^写代码按/, /^代码审查只看不改/, /^审方案动工前/, /^排查问题/, /^写文档按/]);
   await expect(list(page).getByRole('region', { name: '自己定义的' }).getByRole('button')).toHaveText([/^整理发布说明把/, /^查线上日志找报错/]);
-  await expect(row(page, '代码审查')).toHaveAttribute('aria-pressed', 'true');
+  await expect(row(page, '写代码')).toHaveAttribute('aria-pressed', 'true');
+  await row(page, '代码审查').click();
   await expect(detail(page).getByRole('heading', { name: '代码审查' })).toBeVisible();
   await expect(detail(page).getByText('你负责审查代码，只看不改。')).toBeVisible();
   for (const name of ['消息条数', '文件大小（MB）'] as const) await expect(line(page, name)).toBeVisible();
@@ -222,6 +223,7 @@ test('changing the Harness or the model puts back what no longer fits', async ({
 
 test('the models and the permission wait for each other to be saved, and one that was not saved leaves the other', async ({ page }) => {
   await open(page);
+  await row(page, '代码审查').click();
   const sent = changes(page), held: Route[] = [];
   const locked = async () => {
     for (const title of ['用哪个模型', '能做什么']) await expect(detail(page).locator(`section[aria-label="${title}"]`)).toHaveAttribute('inert');
@@ -304,6 +306,7 @@ test('an agent has its own handover lines, and what is left empty follows the ho
 test('a handover line is saved before the next can be changed, also when the agent is picked again, and both are kept', async ({ page }) => {
   await page.setViewportSize({ width: 1360, height: 900 });
   await open(page);
+  await row(page, '代码审查').click();
   const sent = changes(page), first = Promise.withResolvers<void>();
   let held = false;
   await page.route('**/api/settings/agents', async route => {
@@ -384,7 +387,7 @@ test('deleting asks once', async ({ page }) => {
   await button(page, '删除').click();
   await dialog.getByRole('button', { name: '删除', exact: true }).click();
   await expect(row(page, '查线上日志')).toHaveCount(0);
-  await expect(row(page, '代码审查')).toHaveAttribute('aria-pressed', 'true');
+  await expect(row(page, '写代码')).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('the search looks in the name and the line below it', async ({ page }) => {
@@ -402,6 +405,7 @@ const started = async (page: Page) => (await (await page.request.get('/__fixture
 
 test('a session starts from the page, in a workspace or without one', async ({ page }) => {
   await open(page);
+  await row(page, '代码审查').click();
   const bodies: unknown[] = [];
   page.on('request', request => { if (new URL(request.url()).pathname === '/api/agent/new') bodies.push(request.postDataJSON()); });
   await button(page, '开始会话').click();
@@ -417,6 +421,7 @@ test('a session starts from the page, in a workspace or without one', async ({ p
   await expect(page.locator('.conversation-pane [role=textbox], .conversation-pane textarea').first()).toBeVisible();
   await page.reload();
   await expect(row(page, '代码审查')).toBeVisible({ timeout: 30_000 });
+  await row(page, '代码审查').click();
   await button(page, '开始会话').click();
   await menu.getByRole('menuitem', { name: /^不用工作空间/ }).click();
   await expect.poll(() => bodies).toEqual([expect.objectContaining({ agent: 'review', cwd: '/fixture/site' }),
@@ -426,6 +431,7 @@ test('a session starts from the page, in a workspace or without one', async ({ p
 
 test('a started session is listed at once and stays', async ({ page }) => {
   await open(page, { empty: true, harnesses: { pi: 'ready', claude: 'ready' } });
+  await row(page, '代码审查').click();
   const rail = page.getByRole('complementary', { name: '会话导航' });
   const group = rail.locator('.shell-workspace').filter({ hasText: '智能体的会话都在这里' });
   const titles = group.locator('.shell-session-title');
@@ -456,6 +462,7 @@ test('a started session is listed at once and stays', async ({ page }) => {
   await expect.poll(kept).toEqual(['fixture-2']);
 
   await page.reload();
+  await row(page, '代码审查').click();
   await expect(lines(page)).toContainText([/^代码审查空闲 · work · polyforge · Claude Code/]);
   await group.locator('.shell-directory-toggle').click();
   await expect(titles).toHaveText(['代码审查']);

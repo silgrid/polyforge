@@ -28,10 +28,13 @@ A task id is `task_` + 16 lowercase hex.
 
 ## Errands: the session's own sub-agent
 
-Research, analysis, a report or a pre-review the owner asks for is a
+Research, analysis or a report the owner asks for, no agent named, is a
 read-only errand: a read-only errand runs in the session's own sub-agent
 (the harness's sub-agent tool — Claude Code's Agent tool, pi's subagents),
-never through `pf task`. A sub-agent receives a brief, not the
+never through `pf task`. A second look at a change is for an agent the
+host's session rules list (rule 7, those with 「会话可以自己派它」 on), such as
+代码审查 (`verbs/message.md`), and a pre-review here when none fits; the order is
+`SKILL.md`, 「Who does a piece of work」. A sub-agent receives a brief, not the
 conversation: whatever the brief leaves out it cannot ask about. Draft it
 with these items:
 
@@ -58,8 +61,9 @@ through a ticket (`pf file create --bundle <lane>` + `pf submit`,
 `verbs/execute-intent.md`); an errand owns no work item and produces no
 deliverable.
 
-A ticket's plan review is such an errand too (`skills/ticket-talk/SKILL.md`,
-step 5): the sub-agent writes no ticket, and no task prepares one.
+A ticket's plan review goes to the agent 审方案 (`plan-review`), else to a
+sub-agent as such an errand (`skills/ticket-talk/SKILL.md`, step 5): neither
+writes the ticket, and no task prepares one.
 
 - The task process carries its scratch directories:
   the daemon creates `scratch/tasks/<task id>/` and the task's own raw

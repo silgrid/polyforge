@@ -67,7 +67,7 @@ test('an agent of one\'s own is edited in one draft and keeps its place; a built
   assert.equal(draft(await act({ action: 'draft', id }), id).name, '开发二号');
   assert.equal(saved(read(), id)!.name, '开发');
   const reply = await act({ action: 'draft-save', id });
-  assert.deepEqual(reply.agents.slice(3).map(row => [row.id, row.name]), [[id, '开发二号'], [other, '开发']]);
+  assert.deepEqual(reply.agents.filter(row => !row.builtin).map(row => [row.id, row.name]), [[id, '开发二号'], [other, '开发']]);
 
   const copy = await act({ action: 'draft', id: 'review' });
   assert.notEqual(copy.saved, 'review');

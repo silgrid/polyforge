@@ -1516,7 +1516,7 @@ test('the four ways to a new session open one menu; a session of an agent goes t
   await expect(project(page, '/fixture/work')).toContainText('3');
 
   await page.getByRole('main').getByRole('button', { name: '新建会话', exact: true }).click();
-  await expect(startMenu(page).getByRole('menuitem').locator('strong')).toHaveText(['普通会话', '代码审查', '排查问题', '写文档', '整理发布说明', '管理智能体…']);
+  await expect(startMenu(page).getByRole('menuitem').locator('strong')).toHaveText(['普通会话', '写代码', '代码审查', '审方案', '排查问题', '写文档', '整理发布说明', '管理智能体…']);
   await pick(page, '普通会话');
   await expect(selected(page)).toHaveAttribute('data-session', 'fixture-1');
   await expect(composer(page)).toBeFocused();

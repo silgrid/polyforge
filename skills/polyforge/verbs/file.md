@@ -175,8 +175,8 @@ from the wrap's evidence is this case.
 ### Plan review
 
 An execution ticket on a lane that requires acceptance stays `draft` until
-its plan is reviewed: the session's read-only sub-agent looks for holes, and
-`pf file review` records the conclusion. Passed, or waived in the owner's own
+its plan is reviewed: the agent 审方案 (`plan-review`), else the session's
+read-only sub-agent, looks for holes, and `pf file review` records the conclusion. Passed, or waived in the owner's own
 words (`--skip`), it waits on the owner in `needs_owner`; otherwise it stays
 `draft` with the points to change. The steps are `skills/ticket-talk/SKILL.md`;
 the checks and the `## 分析` section's format are defined once in

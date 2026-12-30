@@ -47,9 +47,10 @@ came from (`source`: `human`, `ai` or `butler`; older rows may say
 relations name `fixes` and `follows_up` beside `blocks`.
 
 Before it runs, an execution ticket on a lane that requires acceptance is
-talked through in a session, and its plan is reviewed there: the session's own
-read-only sub-agent looks for holes against the newest code (a harness without
-sub-agents checks itself by the same list), and `pf file review` checks the
+talked through in a session, and its plan is reviewed there: the agent
+审方案 (`plan-review`), else the session's own read-only sub-agent, looks for
+holes against the newest code (a harness without sub-agents checks itself by the
+same list), and `pf file review` checks the
 ticket and records the conclusion in its `## 方案审查` section. A passed review,
 or the owner's word to skip it, puts the ticket in `needs_owner` with three
 plain lines (what it does, why, what changes when it is done) and 「等你确认」;

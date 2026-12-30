@@ -557,7 +557,7 @@ Mac 应用可以同时保存本机和多台远程主机。整个应用只有一�
 
 ## 智能体
 
-左侧栏「工作流」下的「智能体」（`../../packages/ui/src/session/agents/page/AgentsPage.tsx`，polyforge#842）列出这台主机的智能体：内置的「代码审查」「排查问题」「写文档」和自己定义的。智能体是带着固定提示词、Harness、模型、Effort、权限和公开开关打开的会话，用户直接和它聊；定义只在这台主机上，队友看不到。Harness 可选 Claude Code、Pi、Codex 和 Antigravity；Antigravity 没有单独的 Effort，那一项不能选，下面写明强弱在模型名里选。`App` 把主机的模型目录、默认值和「会话公开给队友」传给这一页，「开始会话」和菜单走同一个 `newSession`。改了智能体，已经打开的会话不变，只有交接条件马上生效。
+左侧栏「工作流」下的「智能体」（`../../packages/ui/src/session/agents/page/AgentsPage.tsx`，polyforge#842）列出这台主机的智能体：内置的「写代码」「代码审查」「审方案」「排查问题」「写文档」和自己定义的。智能体是带着固定提示词、Harness、模型、Effort、权限和公开开关打开的会话，用户直接和它聊；定义只在这台主机上，队友看不到。Harness 可选 Claude Code、Pi、Codex 和 Antigravity；Antigravity 没有单独的 Effort，那一项不能选，下面写明强弱在模型名里选。`App` 把主机的模型目录、默认值和「会话公开给队友」传给这一页，「开始会话」和菜单走同一个 `newSession`。改了智能体，已经打开的会话不变，只有交接条件马上生效。
 
 开场消息（polyforge#864）有一条默认的，还能给每个项目单独写，按 `AIHub/项目名` 认项目。「开始会话」和「新建会话」菜单里的智能体用同一份项目列表（`../../packages/ui/src/session/agents/ProjectRows.tsx`）：每行是项目和要发的那句。选了项目，会话开在它的工作空间，建会话的请求带上 `project`，页面把那句放进「待发送」，和自己打字发送是同一条路；没写的不发。从工作空间的加号进来只列它的项目，只绑一个项目或没绑的不用再选。
 
