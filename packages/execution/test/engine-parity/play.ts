@@ -53,18 +53,21 @@ async function until(ready: () => boolean, what: string) {
   }
 }
 
-function stage(root: string) {
+/** The world outside the host. `kept` takes up the one another process left in the same place. */
+export function stage(root: string, kept?: { harness: [string, 'pi' | 'claude'][]; attrs: Record<string, unknown>; forge: { published: string; merged: string } }) {
   const rows: Row[] = [];
   const note = (channel: Channel, name: string, value?: unknown) => {
     rows.push([channel, name, value === undefined ? null : JSON.parse(JSON.stringify(value))]);
   };
   const remote = join(root, 'remote'), capsules = join(root, 'hub'), capsuleRemote = join(capsules, `${wi}.git`);
-  mkdirSync(remote);
-  mkdirSync(capsuleRemote, { recursive: true });
-  git(remote, 'init', '-q', '-b', 'main');
-  commit(remote, 'one', 'first\n');
-  git(capsuleRemote, 'init', '-q', '--bare', '-b', 'main');
-  git(capsuleRemote, 'config', 'receive.shallowUpdate', 'true');
+  if (!kept) {
+    mkdirSync(remote);
+    mkdirSync(capsuleRemote, { recursive: true });
+    git(remote, 'init', '-q', '-b', 'main');
+    commit(remote, 'one', 'first\n');
+    git(capsuleRemote, 'init', '-q', '--bare', '-b', 'main');
+    git(capsuleRemote, 'config', 'receive.shallowUpdate', 'true');
+  }
   save(root, 'workspace/AGENTS.md', 'Workspace rule.\n');
   const files: Record<string, string> = { 'LANE.md': formatLane(header, 'How this workflow runs.') };
   for (const { id, brief } of header.steps) if (brief) files[brief] = `# ${id}: the ${id} duty\n\nDo ${id}.\n`;
@@ -72,20 +75,19 @@ function stage(root: string) {
   const pin: LanePin = { source: 'workspace', name: 'parity', version: 0, hash: contentHash(files) };
   const { lanes } = workflow({ factory: join(root, 'factory'), custom: join(root, 'custom-workflows') });
 
-  const attrs: Record<string, unknown> = {};
-  const forge = { published: '', merged: '' };
+  const attrs = kept?.attrs ?? {}, forge = kept?.forge ?? { published: '', merged: '' };
   const leases: (Reply | Promise<Reply> | Error)[] = [];
   const renewals: Error[] = [];
-  const harness = new Map<string, 'pi' | 'claude'>();
+  const harness = new Map(kept?.harness);
   const unavailable = new Set<string>();
-  let last = 0;
+  let last = harness.size;
   return { root, rows, note, remote, capsules, pin, lanes, attrs, forge, leases, renewals, harness, unavailable,
     opens(kind: 'pi' | 'claude') { const id = `s${++last}`; harness.set(id, kind); return id; } };
 }
 type Stage = ReturnType<typeof stage>;
 
 /** One life of the host: everything it calls outside itself is written down, and nothing once it is dead. */
-async function host(on: Stage) {
+export async function host(on: Stage) {
   let dead = false;
   const note = (channel: Channel, name: string, value?: unknown) => { if (!dead) on.note(channel, name, value); };
   const quiet = <T>(value: T): T | Promise<never> => dead ? new Promise<never>(() => {}) : value;
@@ -263,8 +265,8 @@ async function host(on: Stage) {
 }
 type Host = Awaited<ReturnType<typeof host>>;
 
-const verdict = (word: string) => `---\nverdict: ${word}\n---\nReviewed.`;
-async function open(on: Stage) {
+export const verdict = (word: string) => `---\nverdict: ${word}\n---\nReviewed.`;
+export async function open(on: Stage) {
   const h = await host(on);
   await h.tools.call(owner, '/run/start', { wi });
   for (const [key, value] of [['user.name', 'Test'], ['user.email', 'test@example.invalid']]) git(h.repo, 'config', key, value);
@@ -272,7 +274,7 @@ async function open(on: Stage) {
   await h.begin();
   return h;
 }
-const builds = async (h: Host, content = 'work\n') => {
+export const builds = async (h: Host, content = 'work\n') => {
   commit(h.repo, 'two', content);
   await h.handoff('build', 'done', 'Built it.');
 };
