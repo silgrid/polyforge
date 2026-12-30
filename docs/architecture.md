@@ -404,7 +404,8 @@ for the butler. Each connection attaches to the office, and leaves it, with its 
   A session handed over to another one stays reported, never as public and with 「（已交接）」 after
   its name, as long as the one that has its letters now is: letters to its address still arrive.
   Sessions and ticket butlers are public as that setting says (`session-sharing.json` in the
-  host's state; public without it), except the ones set on their own. A ticket's butler is not
+  host's state; public without it), except the ones set on their own and those another session started, which are
+  private until their user opens them. A ticket's butler is not
   reported here: AIHub knows which host holds the ticket, and that host's heartbeat says, for
   each ticket it runs, whether the butler is public.
 - **Out.** A letter gets its id for good and is written to `post-office/<profile>.jsonl`

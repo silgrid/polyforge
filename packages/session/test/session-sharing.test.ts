@@ -54,6 +54,22 @@ test('a new session follows its host; one set on its own does not, until it is s
   assert.deepEqual(listed(service), { [follows]: false, [own]: false });
 });
 
+test('what an older host started and left public is made private once; what the user opens after that stays', async t => {
+  const { state, world, open, save } = host(t), file = join(state, 'started-private');
+  let service = open();
+  const [mine, follows, set, chosen] = Array.from({ length: 4 }, () => service.store.create('pi', state).id) as [string, string, string, string];
+  save(follows, { startedBy: mine }); save(set, { startedBy: mine, public: true }); save(chosen, { public: true });
+  rmSync(file);
+  service = open();
+  assert.deepEqual(listed(service), { [mine]: true, [follows]: false, [set]: false, [chosen]: true });
+  await service.patch(owner, { id: follows, public: true });
+  world.byDefault = false;
+  await service.patch(owner, { id: set, public: true });
+  world.byDefault = true;
+  service = open();
+  assert.deepEqual(listed(service), { [mine]: true, [follows]: true, [set]: true, [chosen]: true });
+});
+
 test('a session of an older host stays private, and follows the host once its menu says the same', async t => {
   const { state, world, open, save } = host(t);
   let service = open();

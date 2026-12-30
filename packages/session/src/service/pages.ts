@@ -318,7 +318,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
     const cannot = offline(on, access);
     if (cannot) throw refused(409, cannot);
     const child = store.create(on, parent.cwd, { ...start, ...((picks.model || picks.effort) && { requested: { ...(!picks.model && start.requested), ...picks } }),
-      access, public: parent.public ?? false, startedBy: id });
+      access, public: false, startedBy: id });
     began(child, place);
     const title = Array.from(text.trim().split(/[。：；！？\n]/u)[0]!).slice(0, 40).join('').trim();
     if (validTitle(title)) store.update(child, { title });

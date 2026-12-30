@@ -186,12 +186,25 @@ test('a session whose harness does not start keeps its place, and the command sa
   assert.equal(rows.length, 2);
 });
 
-test('a started session is held to the stricter of both permissions and shares what its starter shares', { timeout: 30_000 }, async t => {
+test('a started session is held to the stricter of both permissions', { timeout: 30_000 }, async t => {
   const { services, session, start } = await agentWorld(t);
   const parent = await session(), { store } = services.sessions;
   store.update(store.sessions.get(parent)!, { access: { ...presets.look, deny: ['push'] } });
   const child = store.sessions.get(await start(parent, '--agent', 'docs', '--text', '写'))!;
-  assert.deepEqual([child.access, child.public], [{ ...presets.look, deny: ['push'] }, 'host']);
+  assert.deepEqual(child.access, { ...presets.look, deny: ['push'] });
+});
+
+test('a started session is not public, whatever its starter and its agent are, until its user says so', { timeout: 30_000 }, async t => {
+  const w = await agentWorld(t), parent = await w.session(), set = (id: string, to: boolean) => w.services.sessions.patch(owner, { id, public: to });
+  const listed = () => w.services.sessions.rows(owner).sessions.filter(row => row.public).map(row => row.id).sort();
+  await w.makeAgent({ name: '公开的', prompt: '看。', public: true });
+  await set(parent, true);
+  const ids = [await w.start(parent, '--agent', '公开的', '--text', '看'), await w.start(parent, '--harness', 'codex', '--text', '看')];
+  assert.deepEqual(listed(), [parent]);
+  await set(ids[0]!, true);
+  assert.deepEqual(listed(), [parent, ids[0]!].sort());
+  await w.restart({ stop: true });
+  assert.deepEqual(listed(), [parent, ids[0]!].sort());
 });
 
 test("写代码 is held to the host's default and to its starter, 审方案 only looks", { timeout: 60_000 }, async t => {

@@ -207,7 +207,8 @@ to any other.
   changed in the session as usual. When to hand over is the exception: see "Settings" of a long session below.
 
 Agents stay on this host and teammates do not see them. Their sessions follow
-「会话公开给队友」 of the host until you move an agent's own 「公开给队友」 switch.
+「会话公开给队友」 of the host until you move an agent's own 「公开给队友」 switch. One that another session starts is
+never public by itself: teammates do not find it unless you open it in its 「⋯」 menu.
 Claude Code, Pi, Codex and Antigravity can run an agent. Antigravity has no Effort of its own: its
 strength is part of the model's name. It cannot be kept off the network.
 
@@ -649,7 +650,7 @@ Without an AIHub the tab still shows this host's own rounds. A paired phone
 shows the rounds over AIHub only. Letters between a ticket's steps are on the
 ticket, not here.
 
-Teammates find your new sessions and your ticket butlers in their address book:
+Teammates find your new sessions, except those another session starts, and your ticket butlers in their address book:
 the name, project, host, model and last activity. A session you have not named
 shows them the first 40 characters of its first message as its name; name it
 and they see the name. They also see whether it is busy, idle or waiting for
