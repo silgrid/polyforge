@@ -8,7 +8,7 @@
 ## Commands
 
 ```
-pf workflow start <lane> [--text <text|@file>] [--param NAME=VALUE]...
+pf workflow start <lane> [--text <text|@file>] [--project <project>] [--param NAME=VALUE]...
 pf workflow status [<run>]
 pf workflow stop <run>
 pf workflow continue <run> [--text <text|@file>]
@@ -28,14 +28,16 @@ once with the run's id (`run_3`, counted across the host) and its directory,
 wait or poll. A run has a session of its own that decides the next step. Its steps have fixed addresses from the start and
 write to each other: one whose turn has not come is woken by the letter and may answer, not hand off.
 
-- **Who may**: the user, and a session the user opened. A session that was started by another
-  one, a step, a ticket butler and the session that runs a run may not.
+- **Who may start one**: a session the user opened, or the user on the page. A terminal or script,
+  a session that was started by another one, a step, a ticket butler and the session that runs a run may not.
+- **Whose settings**: `--project <name>` or `<AIHub>/<name>` when the workspace has several; `--param` wins over them.
 - **What needs a ticket**: a `tool:` step, `branch`, a `hub` with verbs, and `plan-fast`,
   `plan-light` or `plan-full` evidence. `start` names every such field at once and creates
   nothing; use `pf submit`. Other evidence is recorded with `pf step run --label <label> -- <command>`.
   `exclusive` means one run of that lane at a time in a workspace.
 - **A question** is for the user and is sent to no session: the run waits, `status` shows what it asks,
-  and `continue <run> --text "<the user's answer>"` takes it on with the answer.
+  and `continue <run> --text "<the user's answer>"` takes it on with the answer. The user can also open the
+  session that runs it and say it there: while it waits or is stopped, his words answer it or take it on.
 - `stop` holds a run: no letter and no restart moves it until `continue`, whose `--text` reaches
   the session that decides, and letters to that session wait until then. A run stopped with a question
   open still needs the answer. A run that ended cannot be continued.

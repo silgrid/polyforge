@@ -53,14 +53,14 @@ export function fakeHost(on: Kept) {
       note(`butler ${row.id}`);
       return row;
     },
-    async resume(_, input) { host(input.id); lifecycles.set(input.id, input.lifecycle); note(`butler again ${input.id}`); return on.butlers.get(input.id)!; },
+    async resume(_, input) { host(input.id); if (input.lifecycle) lifecycles.set(input.id, input.lifecycle); note(`butler again ${input.id}`); return on.butlers.get(input.id)!; },
     async turn(_, { id: session, text }) {
       const lifecycle = lifecycles.get(session)!, before = await lifecycle.prepare();
       lifecycle.consumed();
       await new Promise<void>(end => turns.push({ session, text: [before?.handbooks, before?.handover, text].filter(Boolean).join('\n'), end }));
       await lifecycle.ended({ id: session });
     },
-    stop(_, { id: session }) { hosts.delete(session); }, contextUsage: () => undefined, tooLong: () => on.long, async writeNote() { on.long = false; return 'Half done.'; },
+    stop(_, { id: session }) { hosts.delete(session); }, contextUsage: () => undefined, tooLong: () => on.long, hasAccess: () => true, async writeNote() { on.long = false; return 'Half done.'; },
   };
   return { bus, steps, butlers, turns, note, get dead() { return dead; },
     die() { dead = true; listeners.clear(); for (const { end } of turns) end(); } };

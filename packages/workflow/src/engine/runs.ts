@@ -1,25 +1,24 @@
-import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
+import { mkdirSync, rmSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
-import { isRunID, RunsScope, scriptOf, type LaneHeader, type LanePin, type LaneRead, type WorkflowRun } from '@polyforge/contract';
+import { isRunID, RunsScope, scriptOf, type AgentSettings, type LaneHeader, type LanePin, type LaneRead, type WorkflowRun } from '@polyforge/contract';
 import { ERROR_CODES } from '@polyforge/contract/host';
 import type { Bus } from '@polyforge/events';
 import { errorText, PfError } from '@polyforge/kernel';
-import { oweKey, splitLane } from '../model/header.ts';
+import { oweKey } from '../model/header.ts';
 import { movesRun, project as replay, runOpen, startsStep, type LaneSnapshot, type LedgerEntry, type Run } from '../model/run.ts';
 import { butlerSession, type SessionOptions, type SessionParts } from './butler-session.ts';
 import type { ButlerParts } from './butler.ts';
 import { owesOf } from './check.ts';
-import { ownerReply } from './done.ts';
 import { Guard, type GuardOptions } from './guard.ts';
 import { handoffs } from './records.ts';
 import { runs, serve } from './run.ts';
 import { freezeHeader } from './snapshot.ts';
+import { speaking } from './speak.ts';
 import { runDir, Store } from './store.ts';
-import type { Choice, RunOptions, RunParts } from './step.ts';
+import type { Choice, RunOptions, RunParts, StepSettings } from './step.ts';
 import { runWords as words } from './words.ts';
 
-export type RunInput = { name: string; workspace: string; text?: string; params?: Record<string, string>; opener?: string };
+export type RunInput = { name: string; workspace: string; text?: string; params?: Record<string, string>; opener?: string; boundTo?: string };
 export type Unmet = { tools: string[]; branch?: string; verbs: { step: string; names: string[] }[]; evidence: { step?: string; names: string[] }[] };
 export type RunLetter = { id: string; from: string; to: string; wi: string; text: string };
 
@@ -27,7 +26,7 @@ type Lane = LaneSnapshot & Omit<RunInput, 'name' | 'params'> & { header: LaneHea
 type Row = ReturnType<typeof butlerSession>;
 const { hub, project } = RunsScope;
 const laneOf = (run: Run) => run.lane as Lane;
-const openerOf = (run: Run) => run.opener ?? laneOf(run).opener;
+export const openerOf = (run: Run) => run.opener ?? laneOf(run).opener;
 const refused = (text: string) => new PfError(ERROR_CODES.ErrDaemonConflict, text);
 
 export type WorkflowRunsOptions = Pick<GuardOptions, 'root' | 'slots' | 'deadlineCause' | 'heldMs' | 'sessionMessages' | 'crashpoint'>
@@ -39,12 +38,14 @@ export type WorkflowRunsOptions = Pick<GuardOptions, 'root' | 'slots' | 'deadlin
   lanes: { read(name: string): Promise<LaneRead>; snapshot(name: string, dir: string, pin: LanePin): Promise<unknown> };
   steps: Pick<RunParts, 'candidate' | 'program' | 'prepare' | 'opening' | 'background' | 'cleanup'>;
   executor: Pick<SessionParts, 'pass' | 'threshold'> & {
-    select(workspace: string): ReturnType<SessionParts['select']>; handbook(): Promise<string>; preface(wi: string): string;
+    select(workspace: string, models: string[] | undefined): ReturnType<SessionParts['select']>; handbook(): Promise<string>; addressBook(wi: string): string;
   };
+  projects: { freeze(name: string, project?: string): StepSettings; agent(name: string, project?: string): AgentSettings | undefined };
   elsewhere: { evidence: readonly string[]; refusal(name: string, unmet: Unmet): string };
   home(workspace: string): string;
   stepTimeoutMs(): number;
   reap(wi: string): Promise<void>;
+  admission(workspace?: string): void;
   changed?(run: Run): void;
   log(line: string): void;
 };
@@ -58,6 +59,12 @@ function unmet({ steps, done = [], branch }: LaneHeader, elsewhere: readonly str
     evidence: [...owed, { names: evidence(done.map(oweKey)).filter(name => !all.has(name)) }].filter(({ names }) => names.length),
   };
   return found.tools.length || found.branch || found.verbs.length || found.evidence.length ? found : undefined;
+}
+
+export function runResult({ wi, status, held }: Run, name: string, last: LedgerEntry['change'], dir: string) {
+  const all = handoffs(dir), said = status === 'fail' ? all.at(-1) : all.findLast(row => row.status === 'done');
+  return [`${name}（${wi}）${held ? '停住了' : status === 'done' ? '做完了' : '没做成'}：${last.kind === 'decision' ? last.why : ''}`, `目录：${dir}`,
+    said && `最后一次交接（${said.step}）：\n${said.body}`].filter(Boolean).join('\n\n');
 }
 
 export function workflowRuns(options: WorkflowRunsOptions) {
@@ -108,54 +115,44 @@ export function workflowRuns(options: WorkflowRunsOptions) {
   const heard = new Set<string>();
   const answers: ButlerParts['answers'] = {
     pending(wi) {
-      const { seq } = lastMove(wi), id = `answer:${wi}:${seq}`, text = noteAt(wi, seq);
-      return text === undefined || heard.has(id) ? [] : [{ id, wi, text }];
+      const moves = guard.ledger(wi).filter(({ change }) => movesRun(change));
+      const since = moves.findLastIndex(({ change }) => change.kind !== 'run.resumed' && !(change.kind === 'decision' && change.held));
+      return moves.slice(since + 1).flatMap(({ seq, change }) => {
+        const id = `answer:${wi}:${seq}`;
+        return change.kind === 'run.resumed' && change.note !== undefined && !heard.has(id) ? [{ id, wi, text: change.note }] : [];
+      });
     },
-    consume(wi, id) {
-      heard.add(id);
-      letters(wi);
-    },
+    consume: (_, id) => { heard.add(id); },
   };
-  function letters(wi: string) {
-    const executing = rows.get(wi)?.view().sessionId;
-    if (executing) void mailbox.resume(executing).catch(onError);
-  }
 
-  function result({ wi, status, held, lane: { header: { lane } } }: Run) {
-    const last = lastMove(wi).change, said = handoffs(dir(wi)).findLast(row => row.status === 'done');
-    return [`${lane}（${wi}）${held ? '停住了' : status === 'done' ? '做完了' : '没做成'}：${last.kind === 'decision' ? last.why : ''}`, `目录：${dir(wi)}`,
-      said && `最后一次交接（${said.step}）：\n${said.body}`].filter(Boolean).join('\n\n');
-  }
   function tell(run: Run) {
     const { wi } = run, to = openerOf(run);
     if (!to || !run.held && runOpen(run)) return;
-    options.tell({ id: run.held ? `stopped:${wi}:${lastMove(wi).seq}` : `result:${wi}`, from: guard.members(wi).butler, to, wi, text: result(run) });
+    options.tell({ id: run.held ? `stopped:${wi}:${lastMove(wi).seq}` : `result:${wi}`, from: guard.members(wi).butler, to, wi, text: runResult(run, laneOf(run).header.lane, lastMove(wi).change, dir(wi)) });
   }
   function ensure({ wi, lane }: Run) {
     if (rows.has(wi)) return;
-    const { workspace } = lane as Lane;
+    const { workspace, header, boundTo } = lane as Lane;
     const row = butlerSession({ hub, project, wi, cwd: workspace, bus, guard, sessions, mailbox, ending, onError,
       park: (run, why, question) => decide({ wi, action: 'park', why, question, expect: run }) }, {
-      dir, words, answers, reread() {}, pass: executor.pass, threshold: executor.threshold, select: () => executor.select(workspace),
-      async books() {
-        const handbooks = await executor.handbook();
-        return { handbooks, book: createHash('sha256').update(handbooks).digest('hex') };
-      },
-      preface: books => [books, brief(wi), executor.preface(wi)].join('\n\n'),
+      dir, words, answers, pass: executor.pass, threshold: executor.threshold, select: models => executor.select(workspace, models),
+      agent: async () => options.projects.agent(header.lane, boundTo), books: async () => ({ handbooks: await executor.handbook() }),
+      brief: () => brief(wi), addressBook: () => executor.addressBook(wi),
     }, () => { rows.delete(wi); });
     rows.set(wi, row);
     void row.start().catch(onError);
   }
   function brief(wi: string) {
-    const { header, text } = laneOf(guard.get(wi)), params = Object.entries(header.params ?? {});
+    const run = guard.get(wi), { header, text } = laneOf(run), params = Object.entries(header.params ?? {});
+    const skipped = Object.entries((run.settings as StepSettings).step ?? {}).flatMap(([id, { skip }]) => skip ? [id] : []);
     return [`# 这次运行：${wi}（${header.lane}）`, text && `开它的人交代：\n${text}`, params.length && `参数：\n${params.map(([key, value]) => `- ${key}：${value}`).join('\n')}`,
-      splitLane(readFileSync(join(dir(wi), 'lane', 'LANE.md'), 'utf8')).body].filter(Boolean).join('\n\n');
+      skipped.length && `这个项目跳过的步骤，不派：${skipped.join('、')}`].filter(Boolean).join('\n\n');
   }
   function settle(run: Run) {
     if (runOpen(run)) ensure(run);
     else rows.get(run.wi)?.remove();
     if (!movesRun(guard.ledger(run.wi).at(-1)!.change)) return;
-    if (run.status === 'active') return letters(run.wi);
+    if (run.status === 'active') return rows.get(run.wi)!.letters();
     try { tell(run); } catch (error) { onError(error); }
   }
   guard.onChange(event => {
@@ -184,10 +181,12 @@ export function workflowRuns(options: WorkflowRunsOptions) {
     if (missing) throw refused(elsewhere.refusal(name, missing));
     const unknown = Object.keys(params).filter(key => !Object.hasOwn(header.params ?? {}, key));
     if (unknown.length) throw refused(`${name} 没有参数 ${unknown.join('、')}；可用的：${Object.keys(header.params ?? {}).join('、') || '（没有）'}`);
+    const settings = options.projects.freeze(name, input.boundTo);
+    for (const step of Object.values(settings.step ?? {})) for (const given of Object.keys(params)) delete step.params?.[given];
     const wi = reserve(input.workspace);
     try {
       await lanes.snapshot(name, join(dir(wi), 'lane'), pin);
-      await guard.open(wi, { ...input, project, header: freezeHeader({ ...header, params: { ...header.params, ...params } }) as Lane['header'], lane_pin: pin }, {});
+      await guard.open(wi, { ...input, project, header: freezeHeader({ ...header, params: { ...header.params, ...params } }) as Lane['header'], lane_pin: pin }, settings);
     } catch (error) {
       rmSync(dir(wi), { recursive: true });
       rmSync(join(root, wi));
@@ -195,20 +194,16 @@ export function workflowRuns(options: WorkflowRunsOptions) {
     }
     return view(guard.get(wi));
   }
-  const decided: typeof handlers['/run/decide'] = async input => {
-    if (input.action === 'rework') await ownerReply(runOptions, { words }, guard.get(input.wi), input.perOwner);
-    return handlers['/run/decide'](input);
-  };
   function find(wi: string): Run {
     const run = guard.list().find(row => row.wi === wi);
     if (!run) throw new PfError(ERROR_CODES.ErrDaemonNotFound, `没有这次运行：${wi}`);
     return run;
   }
   function view(run: Run): WorkflowRun {
-    const { wi, status, held, step, round } = run, { header, workspace, text } = laneOf(run), opener = openerOf(run), ledger = guard.ledger(wi);
+    const { wi, status, held, step, round } = run, { header, workspace, text, boundTo } = laneOf(run), opener = openerOf(run), ledger = guard.ledger(wi);
     const last = lastMove(wi).change, question = questionOf(wi), executing = rows.get(wi)?.view();
     return { id: wi, workflow: header.lane, state: held ? 'stopped' : status === 'needs_owner' ? 'waiting' : status === 'fail' ? 'failed' : status === 'done' ? 'done' : 'running',
-      ...(step && { step }), round, at: ledger[0]!.at, dir: dir(wi), workspace, ...(opener && { opener }), ...(text && { text }),
+      ...(step && { step }), round, at: ledger[0]!.at, dir: dir(wi), workspace, ...(opener && { opener }), ...(text && { text }), ...(boundTo && { project: boundTo }),
       ...(last.kind === 'decision' && { why: last.why }), ...(question && { question }), ...(executing?.reason && { trouble: executing.reason }) };
   }
   async function stop(wi: string): Promise<WorkflowRun> {
@@ -232,6 +227,13 @@ export function workflowRuns(options: WorkflowRunsOptions) {
     return view(guard.get(wi));
   }
 
+  const { inTurn, speak } = speaking({ sessions, find: wi => guard.list().find(run => run.wi === wi), rowOf: wi => rows.get(wi),
+    stoodAt: wi => guard.get(wi).status === 'needs_owner' ? lastMove(wi).seq : undefined, asks: ({ wi }) => questionOf(wi) !== undefined,
+    hear: (run, note) => {
+      options.admission(laneOf(run).workspace);
+      return inTurn(run.wi, () => goOn(run.wi, { note }));
+    } });
+
   function worked(wi: string) {
     const ledger = guard.ledger(wi), since = ledger.findLastIndex(({ change }) => change.kind === 'run.opened' || change.kind === 'run.resumed');
     return ledger.slice(since).some(({ change }) => startsStep(change))
@@ -254,6 +256,6 @@ export function workflowRuns(options: WorkflowRunsOptions) {
     await Promise.all([...[...rows.values()].map(row => row.stop()), ...ending]);
     await guard.close();
   }
-  return { guard, rows, life, answering: (wi: string) => answers.pending(wi).length > 0, start, stop, goOn, recover, serve: serveRuns, close, find: (wi: string) => view(find(wi)), list: () => guard.list().map(view),
-    call: serve(runOptions, { ...handlers, '/run/decide': decided }), paths: Object.keys(handlers) as (keyof typeof handlers)[] };
+  return { guard, rows, life, answering: (wi: string) => answers.pending(wi).length > 0, start, stop, speak, admission: options.admission, goOn: (wi: string, input?: Parameters<typeof goOn>[1]) => inTurn(find(wi).wi, () => goOn(wi, input)), recover, serve: serveRuns, close, find: (wi: string) => view(find(wi)), list: () => guard.list().map(view),
+    call: serve(runOptions, handlers), paths: Object.keys(handlers) as (keyof typeof handlers)[] };
 }

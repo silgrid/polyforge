@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { parseProjectSettings, settingsProblems, type ProjectSettings, type SettingsProblems } from '@polyforge/contract';
+import { parseProjectSettings, settingsProblems, withoutButler, type ProjectSettings, type SettingsProblems } from '@polyforge/contract';
 import { errorText, PfError } from '@polyforge/kernel';
 import { writeFileAtomic } from './state-file.ts';
 import { ConfigConflict } from './store/config-file.ts';
@@ -27,8 +27,8 @@ export function readProjectSettings(configPath: string, hub: string, project: st
   } catch (error) { throw new PfError('DAEMON-414', `项目设置读不出来：${errorText(error)}（${file}）`); }
 }
 
-export function projectSettings(configPath: string, hub: string, project: string): ProjectSettings {
-  const { file, settings } = readProjectSettings(configPath, hub, project);
+export function projectSettings(configPath: string, hub: string, project: string, workflows: readonly string[] = []): ProjectSettings {
+  const { file, settings: kept } = readProjectSettings(configPath, hub, project), settings = withoutButler(kept, workflows);
   try { return parseProjectSettings(settings); }
   catch (error) { throw new InvalidSettings(error, file, settingsProblems(settings)); }
 }

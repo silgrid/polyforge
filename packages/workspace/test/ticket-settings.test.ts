@@ -48,7 +48,7 @@ test('freeze selects only the named project and workflow, copies step controls a
 
 test('a claim keeps its own memory lists across overrides and restart; only a fresh claim sees edits', () => {
   const memory_policy = { record: ['design'], skip: [] as string[] };
-  const project = { butler: { auto_run: true }, memory_policy,
+  const project = { memory_policy,
     workflows: { small: { step: { build: { models: ['pi:build'], params: { count: '2' } } } } } };
   const settings = freezeSettings(project, 'small', ['pi:host']);
   memory_policy.record[0] = 'summary';

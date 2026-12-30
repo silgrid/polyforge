@@ -16,7 +16,6 @@ func TestDriverEndToEnd(t *testing.T) {
 	wi := inst.newWI(t, "Two successful handoffs", []map[string]any{w222Env("fix"), gatePass()}, nil)
 	d := gateProject(t, inst)
 	dir := submitGatePlan(t, d, wi)
-	d.pf(t, "run", "start", wi)
 	inst.waitWIStatus(t, wi, "done", 60*time.Second)
 	checkGateRun(t, dir, "done", 0, "fix:done", "review:done")
 }

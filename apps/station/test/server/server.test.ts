@@ -223,7 +223,7 @@ test('a caller killed while it waits for its turn on the host ends the request',
 });
 
 test('any other request goes on without its caller', T, async t => {
-  for (const [path, body] of [['/run/sync', '{"wi":"wi_1"}'], ['/run/start', '{"wi":"wi_1"}'], ['/step/run', '{"phase":"end"}'], ['/step/run', '{']] as const) {
+  for (const [path, body] of [['/run/sync', '{"wi":"wi_1"}'], ['/step/run', '{"phase":"end"}'], ['/step/run', '{']] as const) {
     const w = await waitingStation(t, false, path);
     const child = await caller(w.sock, req('POST', path, w.headers, body));
     await w.arrived;

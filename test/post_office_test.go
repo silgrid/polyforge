@@ -289,7 +289,7 @@ func (h *postHost) writers(t *testing.T, round postRound) []string {
 func (h *postHost) ticket(t *testing.T, goal string) string {
 	t.Helper()
 	inst := h.seats[0].inst
-	setFixtureProject(t, h.d, map[string]any{"butler": map[string]any{"ticket": w079Models("pi:fixture/butler-model")}})
+	setFixtureProject(t, h.d, map[string]any{"workflows": map[string]any{vehicleLane: map[string]any{"agent": w079Models("pi:fixture/butler-model")}}})
 	wi := inst.newWI(t, goal, nil, nil)
 	if code, out, errText := pfAs(t, h.d, "submit", wi); code != 0 {
 		t.Fatalf("submit: %d %s %s", code, out, errText)

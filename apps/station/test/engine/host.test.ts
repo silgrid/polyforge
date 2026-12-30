@@ -7,7 +7,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defaultMaxConcurrentJobs } from '@polyforge/settings';
-import { writeProjectSettings } from '../../../../test/fixtures/project-settings.ts';
 
 const T = { timeout: 60_000 };
 const MAIN = fileURLToPath(new URL('./main.ts', import.meta.url));
@@ -100,7 +99,6 @@ test('a station answers GET /status on its socket, and SIGTERM ends it 0', T, as
     assert.equal(res.status, 200, res.body);
     const doc = JSON.parse(res.body);
     assert.equal(doc.machine_id, 'm-e6');
-    assert.equal(doc.auto, false);
     assert.equal(doc.shutting_down, false);
     assert.deepEqual(doc.workspaces, [w.workspace]);
     assert.deepEqual(doc.jobs, []);
@@ -119,7 +117,7 @@ test('a station answers GET /status on its socket, and SIGTERM ends it 0', T, as
   }
 });
 
-test('a project settings file enables project automation while explicit launch bounds win', T, async () => {
+test('explicit launch bounds win over those of the config file', T, async () => {
   const w = await world();
   const original = await readFile(w.config, 'utf8');
   await writeFile(w.config, `[host]
@@ -128,18 +126,15 @@ max_tasks = 4
 step_timeout = "45m"
 stall_window = "8m"
 ${original}`);
-  writeProjectSettings(w.config, 'default', 'p', { butler: { auto_run: true } });
   const args = flags(w);
   args.splice(args.indexOf('--config'), 2);
   const r = station(w, [...args, '--step-timeout', '10m']);
   try {
     const res = await waitStatus(r, w.sock);
     assert.equal(res.status, 200, res.body);
-    let doc = JSON.parse(res.body);
-    for (const until = Date.now() + 30_000; !doc.auto && Date.now() < until; doc = JSON.parse((await get(w.sock, '/status')).body)) await new Promise(done => setTimeout(done, 50));
+    const doc = JSON.parse(res.body);
     assert.equal(doc.queue.max_concurrent, 7);
     assert.equal(doc.tasks.limit, 4);
-    assert.equal(doc.auto, true);
     assert.equal(doc.supervision.step_timeout, '10m0s');
     assert.equal(doc.supervision.stall_window, '8m0s');
   } finally {

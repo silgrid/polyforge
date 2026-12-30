@@ -169,7 +169,7 @@ the sender's mailbox. When the ticket ends, mail still pending for its members a
 the same way and its unanswered questions are marked read.
 
 **Mail to `butler`.** With a running ticket named it goes to that ticket's butler, and waits
-while that one is not up yet; a replaced butler session's mail follows the ticket. Whatever
+while that one is not up yet, or while the ticket waits for the owner or is paused; a replaced butler session's mail follows the ticket. Whatever
 else a session sends there (no ticket named, or one not running), and a butler's letter to
 itself, goes to the owner's local messages; a person's is not sent (「这张票没在跑，请用「开聊」」).
 A letter to an ended butler's fixed address is answered 「票已结束」. A butler reads and

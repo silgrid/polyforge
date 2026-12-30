@@ -726,6 +726,8 @@ func butlerLoopWakeBytes(t *testing.T, inst *v1Install, d *v1Daemon, wi, dir str
 	if err != nil {
 		t.Fatal(err)
 	}
+	_, laneText, _ := strings.Cut(strings.TrimPrefix(string(lane), "---\n"), "\n---\n")
+	laneText = strings.TrimSpace(laneText)
 	lanePath := "# " + wi + " — " + filepath.Join(d.capsuleDir(wi), "lane", "LANE.md")
 	minBytes, maxBytes, wakes := 0, 0, 0
 	for _, row := range butlerJournal(t, d) {
@@ -733,7 +735,14 @@ func butlerLoopWakeBytes(t *testing.T, inst *v1Install, d *v1Daemon, wi, dir str
 			continue
 		}
 		text, _ := row["text"].(string)
-		wake := strings.TrimPrefix(text, book+"\n\n")
+		wake := text
+		if opening, ok := strings.CutPrefix(text, book+"\n\n"); ok {
+			body, rest, _ := strings.Cut(opening, "## 地址簿\n")
+			if strings.TrimSpace(body) != laneText {
+				t.Fatalf("the opening carries %.300q, want the lane's text %.300q", body, laneText)
+			}
+			wake = "## 地址簿\n" + rest
+		}
 		if strings.HasPrefix(wake, "## 地址簿\n") {
 			if strings.Count(text, "## 地址簿") != 1 {
 				t.Fatalf("wake prompt address book count: %d", strings.Count(text, "## 地址簿"))
@@ -747,7 +756,7 @@ func butlerLoopWakeBytes(t *testing.T, inst *v1Install, d *v1Daemon, wi, dir str
 		if !strings.HasPrefix(wake, "{\"hub\":") {
 			t.Fatalf("butler prompt is not a wake: %.200q", text)
 		}
-		if strings.Contains(wake, book) || strings.Contains(wake, string(lane)) || strings.Contains(wake, "\n## ") {
+		if strings.Contains(wake, book) || strings.Contains(wake, laneText) || strings.Contains(wake, "\n## ") {
 			t.Fatalf("wake prompt repeats handbook or lane text: %.200q", wake)
 		}
 		if !strings.Contains(wake, `"wi":"`+wi+`"`) {

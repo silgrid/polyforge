@@ -1,6 +1,6 @@
 ---
 name: lane-authoring
-description: 在 Polyforge 主机上新建、复制、修改、校验、试跑或恢复自定义工作流车道（workflow lane、LANE.md、步骤说明、交接、证据和试跑数据 trial.yaml）。Claude 与 Pi 共用。
+description: 在 Polyforge 主机上新建、复制、修改、校验、试跑或恢复自定义工作流车道（workflow lane、LANE.md、步骤说明、启动智能体 AGENT.md、交接、证据和试跑数据 trial.yaml）。Claude 与 Pi 共用。
 ---
 
 # 帮用户写一条车道
@@ -123,7 +123,7 @@ verdict: redo
 
 ### 管家：核对后决定
 
-- `pf run start <票>` 认领；`show <票>` 看当前步骤、轮次和最近交接。
+- 票提交后由主机认领；`pf run show <票>` 看当前步骤、轮次和最近交接。
   `pf agent start --role step <票> <步骤>` 开会话，也起脚本；醒着的步骤会在原会话转正，
   `--resume` 续开上一个会话（从没启动过时改为新开），退回说明用 `--context`。
   `member.failed` 说明哪个没轮到的步骤没起来或中途停了，票没停也不算返工。
@@ -380,6 +380,37 @@ empty: [{collect: {handoff: {count: 0}}}, write]
 `tool:sync` 默认是目标分支有新提交、合进来了；`{sync: {code: true}}` 是带进来的就是要合的代码；
 `{sync: {code: false}}` 是什么都没带进来。`tool:publish` 和 `tool:merge` 只能写 `status: fail`。
 走到头就是完成。这条路本来就该停下来问人或失败的，最后写 `ask` 或 `fail`。
+
+## 启动智能体：谁来跑它（`AGENT.md`）
+
+每次运行由一个智能体推进：派步骤、看交接、定下一步。车道目录里放一个 `AGENT.md`，
+就能写它怎么拿主意、用什么模型和权限；用户也能打开它的会话说话。**不需要就不建这个文件**，
+没有它时用主机的内置手册和默认设置，照样跑。
+
+- 写在这里：几步能并行时怎么安排、两份结论不一致时信谁、什么时候返工、什么时候停下来问用户。
+- 不写在这里：步骤、顺序、欠什么、硬底线写在 `LANE.md`；一步怎么做写在那一步的 brief；
+  只对某个项目的话，让用户在工作流页的「按项目单独设置」里写，克隆出去的车道不会带上它。
+- 开头可以有一段 YAML，只认两个键，都可以不写；写错了，保存、校验和试跑都会报：
+  - `models`：按顺序试的模型，写法和项目设置里的一样，如 `claude:claude-opus-5-5:high`。
+    不写就用主机的默认模型；项目单独设置了的，用项目的。它不管步骤用什么模型。
+  - `access`：`allow-all`（全部放行，不写就是它）或 `look`（只看，不能用工具改文件，
+    但拦不住在命令里写）。没有人守着它的会话，所以没有「先问再做」这一档。
+- 下面是提示词，接在内置手册后面、`LANE.md` 正文前面，不用重复那两份里有的话。
+
+上面 develop 的例子可以配这样一份：
+
+```markdown AGENT.md
+---
+models:
+  - claude:claude-opus-5-5:high
+  - pi:openai-codex/gpt-6.2-sol
+access: allow-all
+---
+单元之间互不影响就让 build 并行做，动到同一个文件的排先后。
+review 和 build 对同一处说法不同时，以能重跑出来的证据为准；都拿不出证据，让 build 先补一条检查。
+红灯先看是不是这张票引起的，说不清就停下来问，不要连着重跑碰运气。
+问用户时先写结论和你的建议，再写选项。
+```
 
 ## 校验、试跑、走读
 

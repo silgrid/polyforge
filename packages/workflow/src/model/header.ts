@@ -2,10 +2,15 @@ import { LANE_FORMAT, LANE_TOOLS, scriptOf, type LaneHeader, type LaneOwe, type 
 import { parse, stringify } from 'yaml';
 export type { LaneHeader, LaneFiles, LaneStep, LanePin } from '@polyforge/contract';
 
+export function splitHead(md: string) {
+  const match = /^---\r?\n(?:([\s\S]*?)\r?\n)??---(?:\r?\n|$)/.exec(md);
+  return match ? { yaml: match[1] ?? '', body: md.slice(match[0].length) } : undefined;
+}
+
 export function splitLane(md: string) {
-  const match = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(md);
-  if (!match) throw new Error('LANE.md 需要 --- 包围的 YAML 头');
-  return { yaml: match[1], body: md.slice(match[0].length) };
+  const split = splitHead(md);
+  if (!split) throw new Error('LANE.md 需要 --- 包围的 YAML 头');
+  return split;
 }
 
 export function formatLane(header: LaneHeader, body: string) {

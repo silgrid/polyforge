@@ -5,6 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createBus } from '@polyforge/events';
 import { TokenRegistry } from '@polyforge/identity';
+import { formatLane } from '@polyforge/workflow';
+import { contentHash } from '@polyforge/workflow/host';
 import { Slots, connect } from '../../src/index.ts';
 
 /** A connection beside a fake AIHub client; own replaces parts of its station. */
@@ -57,11 +59,15 @@ export async function connected(t: TestContext, client: object, own: (root: stri
     await connection.stop().catch(() => {});
     await rm(root, { recursive: true, force: true });
   });
-  async function ticket(wi: string) {
+  async function ticket(wi: string, step?: string) {
     const capsule = join(dataDir, 'capsules', wi);
+    const files = step && { 'LANE.md': formatLane({ format: 1, lane: 'lane', summary: 'fixture', steps: [{ id: step, run: 'session', brief: `${step}.md` }] }, 'body'), [`${step}.md`]: 'step' };
+    if (files) await mkdir(join(capsule, 'lane'), { recursive: true });
+    for (const [name, text] of Object.entries(files || {})) await writeFile(join(capsule, 'lane', name), text);
     await mkdir(join(capsule, 'artifacts'), { recursive: true });
     await mkdir(join(dataDir, 'capsules', '.claims'), { recursive: true });
-    await writeFile(join(dataDir, 'capsules', '.claims', wi), JSON.stringify({ session: 'sess-1', project: 'demo' }));
+    await writeFile(join(dataDir, 'capsules', '.claims', wi), JSON.stringify({ session: 'sess-1', project: 'demo',
+      ...(files && { pin: { source: 'factory', name: 'lane', version: 1, hash: contentHash(files) } }) }));
     for (const dir of [join(root, 'remote', `${wi}.git`), join(dataDir, 'git', `${wi}.git`)]) execFileSync('git', ['init', '-q', '--bare', '-b', 'main', dir]);
     for (const [key, value] of [['user.name', 'fixture'], ['user.email', 'fixture@example.invalid']]) execFileSync('git', ['config', '--file', join(dataDir, 'git', `${wi}.git`, 'config'), key!, value!]);
     return capsule;

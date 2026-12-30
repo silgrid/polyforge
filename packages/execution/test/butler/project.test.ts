@@ -221,7 +221,7 @@ test('a ticket held elsewhere waits with the reason and starts once it is free; 
   assert.equal(x.reads.length, end);
 });
 
-test('a submission starts at once and only that ticket; auto_run starts every claimable one', async t => {
+test('a submission starts at once and only that ticket; one nobody submitted stays in the queue', async t => {
   const x = setup(t);
   x.set(row('a'), row('b'));
   const b = await x.start();
@@ -231,10 +231,7 @@ test('a submission starts at once and only that ticket; auto_run starts every cl
   assert.deepEqual(x.opened, ['a']);
   await tick(t, 60_000);
   assert.deepEqual(x.opened, ['a']);
-  b.stop();
-  x.options.settings = { auto_run: true };
-  await x.start();
-  assert.deepEqual(x.opened, ['a', 'b']);
+  assert.deepEqual([b.claimable(), b.queue()], [['b'], { tickets: [{ wi: 'b' }] }]);
 });
 
 test('a start that waits holds back neither another submission nor runs twice', async t => {
@@ -308,12 +305,12 @@ test('a claim held or an unreachable hub is no failure: the place and the reason
   assert.deepEqual(x.changed, []);
 });
 
-test('a start refused before the claim gives up its place, says why and waits for a retry; so does an auto_run one', async t => {
+test('a start refused before the claim gives up its place, says why and waits for a retry', async t => {
   const x = setup(t);
-  x.options.settings = { auto_run: true };
   x.world.open = async () => { throw new Error('lane is not installed'); };
   x.set(row('a'), row('b'));
   x.submit('a');
+  x.submit('b');
   const b = await x.start();
   await tick(t, 60_000);
   assert.deepEqual(x.opened, ['a', 'b']);
@@ -329,9 +326,7 @@ test('a start refused before the claim gives up its place, says why and waits fo
   x.status.set('b', 'needs_owner');
   x.set();
   await b.refresh();
-  x.set(row('b'));
-  await b.refresh();
-  assert.deepEqual(x.opened, ['a', 'b', 'a', 'b']);
+  assert.deepEqual(x.store().list(), []);
 });
 
 test('a start that fails after the claim keeps the claim and opens again on a retry, not by itself', async t => {
@@ -370,13 +365,13 @@ test('a submission outside the queue goes only when its ticket is no longer read
 
 test('a ticket canceled while its start waits for a slot leaves the line without a failure', async t => {
   const x = setup(t);
-  x.options.settings = { auto_run: true };
   const left: string[] = [];
   x.world.open = (wi, signal) => new Promise((_, reject) => {
     signal!.addEventListener('abort', () => { left.push(wi); reject(signal!.reason); }, { once: true });
   });
   x.set(row('a'), row('b'));
   x.submit('a');
+  x.submit('b');
   const b = await x.start();
   for (const wi of ['a', 'b']) x.status.set(wi, 'canceled');
   x.set();
@@ -386,64 +381,39 @@ test('a ticket canceled while its start waits for a slot leaves the line without
   assert.deepEqual([x.store().list(), x.changed], [[], []]);
 });
 
-test('auto_run keeps away from a ticket being claimed for a session; one somebody submitted starts', async t => {
+test("the main session's tickets are left alone, submitted or not", async t => {
   const x = setup(t);
-  x.options.settings = { auto_run: true };
-  x.world.taking = 'a';
-  x.set(row('a'), row('b'));
-  const b = await x.start();
-  assert.deepEqual(x.opened, ['b']);
-  await tick(t, 31 * 60_000);
-  assert.deepEqual(x.reminded, [['a', '正在被会话领取，等结果']]);
-  x.submit('a');
-  await b.refresh();
-  assert.deepEqual(x.opened, ['b', 'a']);
-});
-
-test("auto_run leaves the main session's tickets alone", async t => {
-  const x = setup(t);
-  x.options.settings = { auto_run: true };
   const hand = (id: string) => { const r = row(id); return { ...r, item: { ...r.item, bundle_name: 'session' } }; };
   x.set(hand('hand'), hand('switched'), { ...row('dev'), item: { ...row('dev').item, bundle_name: 'develop' } });
   x.submit('switched');
+  x.submit('dev');
   const b = await x.start();
   await tick(t, 31 * 60_000);
   assert.deepEqual([x.opened, x.reminded], [['dev'], []]);
   assert.deepEqual([b.queue(), b.claimable(), x.store().list()], [{ tickets: [] }, [], []]);
 });
 
-test('the last read says of each ready ticket nobody submitted what holds it, and with auto_run why it has not started', async t => {
+test('the last read says of each ready ticket nobody submitted what holds it, and keeps it over a read that failed', async t => {
   const x = setup(t), taken = 'component toy:core is taken by toy#9 (running)';
-  x.options.settings = { auto_run: true };
-  x.world.paused = true;
   x.world.open = () => Promise.reject(refused('CLAIM_HELD'));
-  x.set(row('held', taken), row('next'), row('run'), row('asked', taken));
+  x.world.taking = 'taking';
+  x.set(row('held', taken), row('next'), row('taking'), row('run'), row('asked', taken));
   await x.open('run');
   x.submit('asked');
   const b = await x.start();
-  assert.deepEqual(b.queue(), { tickets: [{ wi: 'held', reason: '等 toy#9 做完：都改 core' }, { wi: 'next', reason: '主机已暂停，到「管理主机」恢复后才能开跑' }] });
+  assert.deepEqual(b.queue(), { tickets: [{ wi: 'held', reason: '等 toy#9 做完：都改 core' }, { wi: 'next' }, { wi: 'taking', reason: '正在被会话领取，等结果' }] });
   assert.deepEqual(x.store().list().map(entry => entry.wi), ['asked'], 'only what was submitted is in the line');
-  x.world.paused = false;
-  await b.refresh();
-  await setImmediate();
-  assert.deepEqual(b.queue().tickets?.at(-1), { wi: 'next', reason: 'CLAIM_HELD' });
   const ready = x.options.queue.ready;
   x.options.queue.ready = async () => { throw new Error('offline'); };
   await b.refresh();
-  assert.deepEqual([b.queue().unread, b.queue().tickets?.length], ['offline', 2], 'a read that failed keeps the one before it');
+  assert.deepEqual([b.queue().unread, b.queue().tickets?.length], ['offline', 3]);
   x.options.queue.ready = async () => undefined;
   await b.refresh();
-  assert.deepEqual([b.queue().unread, b.queue().tickets?.length], ['没有权限读这个项目的就绪队列', 2]);
+  assert.deepEqual([b.queue().unread, b.queue().tickets?.length], ['没有权限读这个项目的就绪队列', 3]);
   x.options.queue.ready = ready;
-  x.set(row('held'));
-  x.world.open = x.open;
+  x.set();
   await b.refresh();
-  await setImmediate();
-  assert.deepEqual([x.opened, b.queue()], [['next', 'held'], { tickets: [] }]);
-  b.stop();
-  x.options.settings = { auto_run: false };
-  x.set(row('later', taken), row('free'));
-  assert.deepEqual((await x.start()).queue(), { tickets: [{ wi: 'later', reason: '等 toy#9 做完：都改 core' }, { wi: 'free' }] });
+  assert.deepEqual([x.opened, b.queue()], [[], { tickets: [] }]);
 });
 
 test('until the queue is read nothing is said of its tickets; the page is told once it is, and again only when that changes', async t => {
@@ -468,25 +438,6 @@ test('until the queue is read nothing is said of its tickets; the page is told o
   x.options.queue.ready = async () => { throw new Error('offline'); };
   await program.refresh();
   assert.deepEqual([program.queue().unread, told().length], ['offline', 3]);
-});
-
-test('turning auto_run off takes the unclaimed tickets nobody submitted out of the line', async t => {
-  const x = setup(t);
-  x.options.settings = { auto_run: true };
-  const left: string[] = [];
-  x.world.open = (wi, signal) => new Promise((_, reject) => {
-    signal!.addEventListener('abort', () => { left.push(wi); reject(signal!.reason); }, { once: true });
-  });
-  x.set(row('a'), row('b'), row('c'));
-  x.submit('a');
-  x.claims.set('c', 'toy');
-  (await x.start()).stop();
-  assert.deepEqual(x.opened, ['a', 'b', 'c']);
-  x.options.settings = { auto_run: false };
-  await x.start();
-  await setImmediate();
-  assert.deepEqual([left, x.changed], [['b'], []]);
-  assert.deepEqual(x.store().list().map(entry => entry.wi).sort(), ['a', 'c']);
 });
 
 test('a queue this connection may not read is not an empty one, and neither is one it cannot reach', async t => {
@@ -529,7 +480,7 @@ test('a restart starts unclaimed work, not tickets that have a run', async t => 
   await x.guard.apply('old', { kind: 'decision', action: 'accept', why: 'ready' }, x.guard.get('old'));
   await x.guard.apply('running', { kind: 'step.started', step: 'probe', session: 'live' });
   x.set(row('idle'), row('running'), row('old'), row('new'));
-  x.options.settings = { auto_run: true };
+  for (const wi of ['idle', 'running', 'old', 'new']) x.submit(wi);
   const b = await x.start();
   assert.deepEqual(x.opened, ['new']);
   assert.deepEqual(b.claimable(), []);
@@ -640,46 +591,6 @@ test('a restart does not remind again of a ticket whose reminder is still in the
   x.status.set('b', 'canceled');
   await after.refresh();
   assert.deepEqual([...x.box], []);
-});
-
-test('turning auto_run off takes back the reminder of a ticket nobody submitted', async t => {
-  const x = setup(t);
-  x.options.settings = { auto_run: true };
-  x.set(row('a', 'held'));
-  const on = await x.start();
-  await tick(t, 31 * 60_000);
-  assert.deepEqual([...x.box], ['a']);
-  on.stop();
-  x.options.settings = { auto_run: false };
-  await x.start();
-  assert.deepEqual([...x.box], []);
-});
-
-test('only the primary files ready at threshold, respecting lane periods and stable count or UTC keys', async t => {
-  const x = setup(t);
-  let primary = 'other', count = 2;
-  const created: string[] = [], counted: string[] = [];
-  const rule = { lane: 'suite', count: ['pf', 'run', 'landings'], min: 3, goal: 'test', every_minutes: 2 };
-  x.options.settings = { file: [rule, { ...rule, lane: 'daily', count: ['daily'] }] };
-  x.options.filing = {
-    primary: async () => primary,
-    count: async argv => {
-      counted.push(argv[0]);
-      return argv[0] === 'daily' ? String(count) : JSON.stringify({ key: 'head', count });
-    },
-    createReady: async ({ idem }) => { created.push(idem); },
-  };
-  await x.start();
-  assert.deepEqual(counted, []);
-  primary = 'a';
-  await tick(t, 60_000);
-  assert.deepEqual(counted, ['pf', 'daily']);
-  count = 3;
-  await tick(t, 60_000);
-  assert.deepEqual(created, []);
-  await tick(t, 60_000);
-  assert.deepEqual(created, ['butler:suite:head', 'butler:daily:2026-01-01']);
-  assert.equal(x.turns.length, 0);
 });
 
 test('pending owner answers wake once through the recovery event with frozen lane and are consumed after success', async t => {
@@ -820,8 +731,7 @@ test('after a restart the running ticket has its slot back before a queued one g
     async sessionEnd() {}, async writeRunSummary() {},
   });
   const { guard, tools } = connection;
-  mkdirSync(join(await ticket('wi_running'), 'lane'));
-  for (const name of ['LANE.md', 'probe.md']) writeFileSync(join(connection.root, 'wi_running', 'lane', name), '');
+  await ticket('wi_running', 'probe');
   await guard.open('wi_running', { project: 'demo', repos: [], header: { lane: 'tiny', steps: [{ id: 'probe', run: 'session', brief: 'probe.md' }] } } as never, {});
   guard.slots.pause();
   const claimed: string[] = [];

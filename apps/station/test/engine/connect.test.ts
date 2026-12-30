@@ -74,7 +74,7 @@ test("a claim takes this host's settings whatever AIHub stores", async t => {
   assert.deepEqual(seen.settings, []);
 });
 
-test("a project's broken settings file refuses that project's tickets alone and names the file; the repaired one replaces its program", async t => {
+test("a project's broken settings file refuses that project's tickets alone and names the file; the repaired one is used again", async t => {
   const { engine, services, connection, seen, write } = await twoProjects(t);
   write('b', { memory_policy: { record: ['decision'] } });
   await engine.start();
@@ -88,7 +88,7 @@ test("a project's broken settings file refuses that project's tickets alone and 
   await c.reconcile();
   assert.equal(c.projects.rows.get('a'), driver);
   const invalid = { code: 'DAEMON-414', detail:
-    `项目设置不合法：Invalid project settings: settings.models (allowed: memory_policy, butler, default_workflow, workflows)（${file}）` };
+    `项目设置不合法：Invalid project settings: settings.models (allowed: memory_policy, default_workflow, workflows)（${file}）` };
   await assert.rejects(c.settings('a'), invalid);
   const submittedBefore = submitted.mock.callCount();
   await assert.rejects(c.submit('wi_a'), invalid);
@@ -107,8 +107,8 @@ test("a project's broken settings file refuses that project's tickets alone and 
   await assert.rejects(c.settings('a'), (error: { code?: string; detail?: string }) => error.code === 'DAEMON-414' && error.detail!.includes(file));
   write('a', { butler: { ticket: { models: ['pi:next'] } } });
   await c.reconcile();
-  assert.notEqual(c.projects.rows.get('a'), driver);
-  assert.deepEqual((await c.settings('a')).butler?.ticket?.models, ['pi:next']);
+  assert.equal(c.projects.rows.get('a'), driver);
+  assert.deepEqual(await c.settings('a', ['demo']), { workflows: { demo: { agent: { models: ['pi:next'] } } } });
   assert.equal((await c.claims.claim('wi_a')).project, 'a');
 });
 

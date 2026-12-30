@@ -70,7 +70,7 @@ test('task show: a stuck attempt reads stuck:, a transient one failed:', { timeo
 test('renderStatus: CANDIDATE, RETRY, VERIFY and ORIGIN appear only while some job has one; display name, reload and tasks lines; no model-health line', { timeout: 10_000 }, () => {
   const w = new Sink();
   renderStatus(w, {
-    machine_id: 'm1', display_name: 'box', auto: true, workspaces: ['/b', '/a'], queue: { pending: 0, running: 2, max_concurrent: 4 },
+    machine_id: 'm1', display_name: 'box', workspaces: ['/b', '/a'], queue: { pending: 0, running: 2, max_concurrent: 4 },
     reload: { pending: ['a', 'b'], overridden: ['c'] },
     tasks: { running: 1, limit: 2, completed: 3, capped: 4, failed: 5, interrupted: 6 },
     jobs: [
@@ -78,7 +78,7 @@ test('renderStatus: CANDIDATE, RETRY, VERIFY and ORIGIN appear only while some j
       { work_item_id: 'wi_2', status: 'queued', retry_in_sec: 7 },
     ],
   });
-  assert.equal(w.text(), 'daemon: m1 (box)  auto: on  max: 4  queue: 0 pending / 2 running\n' +
+  assert.equal(w.text(), 'daemon: m1 (box)  max: 4  queue: 0 pending / 2 running\n' +
     'reload: pending restart: a, b; overridden by flag: c\n' +
     'tasks: 1/2 running (completed 3, capped 4, failed 5, interrupted 6)\n' +
     'workspaces: /a, /b\n\n' +

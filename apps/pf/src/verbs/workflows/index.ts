@@ -88,7 +88,7 @@ async function trial(cli: CliContext, args: string[]) {
 }
 
 const workflowVerb: Verb = {
-  usage: 'pf workflow start <lane> [--text <text|@file>] [--param NAME=VALUE]...\npf workflow status [<run>] | stop <run> | continue <run> [--text <text|@file>]\n' +
+  usage: 'pf workflow start <lane> [--text <text|@file>] [--project <project>] [--param NAME=VALUE]...\npf workflow status [<run>] | stop <run> | continue <run> [--text <text|@file>]\n' +
     'pf workflow [list]\npf [--json] workflow validate [<lane-dir>…]\npf [--json] workflow trial <lane|lane-dir>\npf workflow show <lane|lane-dir>',
   setup() {},
   async run(cli, _fs, args) {

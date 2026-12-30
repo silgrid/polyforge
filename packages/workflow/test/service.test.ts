@@ -114,23 +114,12 @@ test('a custom lane keeps running when a later package ships its name; saving as
   assert.deepEqual((await lanes.list()).filter(row => row.name.startsWith('gamma')).map(row => [row.name, row.builtin]), [['gamma', true], ['gamma-mine', false]]);
 });
 
-test('each handbook part has one edited copy for the host and falls back to the shipped one', async t => {
+test('a handbook part edited on this host earlier is read before the shipped one', async t => {
   const { factory, custom, handbook } = await setup(t);
-  await mkdir(join(factory, '_butler'));
-  const parts = ['common', 'ticket'] as const;
-  for (const part of parts) await writeFile(join(factory, `_butler/${part}.md`), `factory ${part}`);
-  for (const part of parts) {
-    assert.equal(await handbook.read(part), `factory ${part}`);
-    await handbook.write(part, `custom ${part}`);
-    assert.equal(await workflow({ factory, custom }).handbook.read(part), `custom ${part}`);
-  }
-  await handbook.reset('common');
-  assert.equal(await handbook.read('common'), 'factory common');
-  assert.deepEqual([handbook.edited('common'), handbook.edited('ticket')], [false, true]);
-  assert.equal(await handbook.read('ticket'), 'custom ticket');
-  await handbook.reset('ticket');
-  await handbook.reset('ticket');
-  for (const part of parts) assert.equal(await handbook.read(part), `factory ${part}`);
+  for (const dir of [factory, custom]) await mkdir(join(dir, '_butler'), { recursive: true });
+  for (const part of ['common', 'ticket']) await writeFile(join(factory, `_butler/${part}.md`), `factory ${part}`);
+  await writeFile(join(custom, '_butler/ticket.md'), 'custom ticket');
+  assert.deepEqual([await handbook.read('common'), await handbook.read('ticket')], ['factory common', 'custom ticket']);
   await assert.rejects(handbook.read('other' as never), /未知的管家手册部分/);
 });
 

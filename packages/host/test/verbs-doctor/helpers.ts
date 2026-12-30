@@ -52,7 +52,6 @@ export function find(doc: DoctorDoc, name: string, cell?: string): { status: str
 export function statusDoc(machineID: string, opts: { workflowsDir?: string; stepPath?: string; jobs?: string[]; extra?: Record<string, unknown> } = {}): string {
   return JSON.stringify({
     machine_id: machineID,
-    auto: false,
     shutting_down: false,
     env_names: ['HOME', 'PATH'],
     command_path: process.env.PATH ?? '',

@@ -96,12 +96,13 @@ export const executionRoutes = [
     return { address: `agent:${child.id}@localhost`, session: child.id, name: child.name, ...await services.stopAgent(child.id) };
   }),
   hostRoute(socket.workflowStart, async ({ services, body, req }) => {
-    const { name, cwd, text, params } = body, { sessions } = services, opener = dispatcher(services, req.headers);
-    const workspace = services.workspaceOf(opener ? sessions.store.sessions.get(opener)!.cwd : String(cwd));
+    const { name, cwd, text, params, project } = body, { sessions } = services, opener = dispatcher(services, req.headers);
+    const from = opener ? sessions.store.sessions.get(opener)! : { cwd: String(cwd) }, workspace = services.workspaceOf(from.cwd);
     if (!workspace || services.workspaceState(workspace) !== 'active') throw new PfError('CORE-409', '工作流要在启用的工作空间里开。');
     const runs = services.runs();
     runs.admission();
-    return runs.start({ name: String(name), workspace, opener, ...(typeof text === 'string' && text.trim() && { text }), params: params as Record<string, string> | undefined });
+    const boundTo = await sessions.projectFor(from, project);
+    return runs.start({ name: String(name), workspace, opener, ...(boundTo && { boundTo }), ...(typeof text === 'string' && text.trim() && { text }), params: params as Record<string, string> | undefined });
   }),
   hostRoute(socket.workflowStatus, ({ services, query, req }) => {
     dispatcher(services, req.headers);
@@ -131,13 +132,16 @@ export const executionRoutes = [
     const { wi, session } = req.identity.claims;
     return c.tools.stepCall({ kind: 'step', wi, session }, body as Parameters<typeof c.tools.stepCall>[1], req.signal);
   }),
-  route(socket.postJobsClaim, async ({ c, req, body }) => {
+  route(socket.postJobsClaim, async ({ services, c, req, body }) => {
     c.admission();
     if (body.models !== undefined && (!Array.isArray(body.models) || !body.models.every(m => typeof m === 'string'))) throw bad('Expected model candidates');
-    const result = await c.submit(req.params.wi, body.models as string[] | undefined);
+    const result = await c.submit(req.params.wi, body.models as string[] | undefined, body.resume ? undefined : dispatcher(services, req.headers));
     return body.resume ? { resumed: true, work_item_id: result.work_item_id, deferred: true } : result;
   }),
-  route(socket.postJobsAdopt, ({ c, req, body }) => c.claims.adopt(req.params.wi, String(body.bundle))),
+  route(socket.postJobsAdopt, ({ services, c, req, body }) => {
+    dispatcher(services, req.headers);
+    return c.claims.adopt(req.params.wi, String(body.bundle));
+  }),
   jobTicket(socket.postJobsAnswer, route, async ({ c, body }, wi) => {
     if (typeof body.answer_text !== 'string' || Object.keys(body).some(k => !['answer_text', 'answered_by', 'wake', 'origin'].includes(k))) throw bad('Expected answer_text');
     if (typeof body.answered_by !== 'string' || !body.answered_by.trim()) throw bad('Expected answered_by');
@@ -147,7 +151,8 @@ export const executionRoutes = [
   jobTicket(socket.postJobsPause, route, ({ c }, wi) => c.pause(wi)),
   jobTicket(socket.postJobsResumePaused, route, ({ c }, wi) => c.resumePaused(wi)),
   jobTicket(socket.postJobsWrap, route, ({ c }, wi) => c.wrap(wi)),
-  route(socket.postJobsSessionClaim, async ({ c, req, body }) => {
+  route(socket.postJobsSessionClaim, async ({ services, c, req, body }) => {
+    dispatcher(services, req.headers);
     c.admission();
     const { work_item_id, slug, project, state, claimed_at } = await c.manual.claim(req.params.wi, body.approve === true);
     return { work_item_id, slug, project, state, claimed_at, machine_id: c.machine };

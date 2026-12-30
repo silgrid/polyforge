@@ -51,6 +51,16 @@ test('a saved lane keeps every file under scripts, and a run started earlier kee
   assert.deepEqual((await lanes.read('weekly', started.pin)).files, good);
 });
 
+test('a snapshot taken again over an older one keeps no file the new version lacks', async t => {
+  const { root, custom, lanes } = await setup(t), dir = join(root, 'run');
+  await put(join(custom, 'weekly'), good);
+  await lanes.snapshot('weekly', dir);
+  const { 'scripts/note.md': _, ...fewer } = good, other = join(root, 'other');
+  await put(join(other, 'weekly'), fewer);
+  const { pin } = await workflow({ factory: await makeFactory(t), custom: other }).lanes.snapshot('weekly', dir);
+  await lanes.frozen(dir, pin);
+});
+
 test('what a script imports is not looked at before it runs', async t => {
   const { lanes, copy } = await setup(t);
   await lanes.saveCopy(await copy({ ...good, 'scripts/lib/words.ts': `const quotes = /"/g; const demo = "import('lodash')"; import './gone.ts';` }));

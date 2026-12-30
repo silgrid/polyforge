@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { readFile, readdir, rm } from 'node:fs/promises';
-import { basename, dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, relative, resolve } from 'node:path';
 import type { LaneCopySummary, LaneCopyView, LaneEntry, LaneFiles, LaneHeader, LaneOpenCopyInput, LanePin, LaneRead, LaneVersionContentView, LaneVersionRecord, LaneVersionView } from '@polyforge/contract';
 import { LANE_TRIAL_FILE, workedBySession } from '@polyforge/contract';
 import { at, errorText, writeAsync } from '@polyforge/kernel';
@@ -66,6 +66,10 @@ async function saveSnapshot(dir: string, files: LaneFiles) {
   for (const path of Object.keys(files).sort((a, b) => Number(a === 'LANE.md') - Number(b === 'LANE.md'))) {
     if (path === 'LANE.md') at('lane.briefs-published');
     await writeAsync(join(dir, path), Buffer.from(files[path]), 0o644);
+  }
+  for (const entry of await readdir(dir, { recursive: true, withFileTypes: true })) {
+    const path = join(entry.parentPath, entry.name);
+    if (entry.isFile() && !Object.hasOwn(files, relative(dir, path))) await rm(path);
   }
 }
 
@@ -611,13 +615,6 @@ export function workflow({ factory, custom, registry, sessions }: WorkflowOption
     read: async (part: ButlerHandbookPart) => {
       const book = handbookFile(part);
       return await readFile(join(existsSync(join(custom, book)) ? custom : factory, book), 'utf8');
-    },
-    edited: (part: ButlerHandbookPart) => existsSync(join(custom, handbookFile(part))),
-    write: async (part: ButlerHandbookPart, md: string) => {
-      await writeAsync(join(custom, handbookFile(part)), Buffer.from(md), 0o644);
-    },
-    reset: async (part: ButlerHandbookPart) => {
-      await rm(join(custom, handbookFile(part)), { force: true });
     },
   };
   return {

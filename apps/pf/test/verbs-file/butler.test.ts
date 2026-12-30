@@ -1,7 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { readyLanesOf } from '@polyforge/execution';
 import { fakeStation, noIndex, runPf, scratch } from '../helpers.ts';
 
 const T = { timeout: 20_000 };
@@ -40,11 +39,6 @@ test('the butler files with source butler; anyone else files no source (the stat
     await st.close();
     sc.cleanup();
   }
-});
-
-test('a repository\'s .polyforge/butler.conf names the lanes a schedule files ready; none declared, none', () => {
-  assert.deepEqual(readyLanesOf('# lanes\nready_lanes = integrate, nightly\n'), ['integrate', 'nightly']);
-  assert.equal(readyLanesOf('other=1\n'), null);
 });
 
 test('the butler files a draft without reading host facts', T, async () => {

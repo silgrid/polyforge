@@ -83,6 +83,15 @@ test('publish is fast forward only, merge uses the supplied SHA and retry never 
   await assert.rejects(tools.call(owner, '/run/publish', { wi }), /fast.forward|branch/);
 });
 
+test('a step the settings skip is not run as a tool either', async t => {
+  const f = forge(), w = world(t, header, { forge: f.service });
+  Object.assign(w.settings.step, Object.fromEntries(header.steps.map(({ id }) => [id, { skip: true }])));
+  await w.start();
+  const before = w.guard.ledger(w.wi).length;
+  for (const [tool, step] of [['/run/sync', 'align'], ['/run/publish', 'send'], ['/run/merge', 'land']] as const) await assert.rejects(w.tools.call(w.owner, tool, { wi: w.wi, heads: { r: w.base } }), new RegExp(`设置里跳过了步骤 ${step}`));
+  assert.equal(w.guard.ledger(w.wi).length, before);
+});
+
 test('publish titles a new pull request with the ticket slug and the first goal line', async t => {
   const f = forge(), w = world(t, header, { forge: f.service });
   const claim = w.options.claim!;

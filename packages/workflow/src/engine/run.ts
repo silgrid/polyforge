@@ -5,7 +5,7 @@ import { ERROR_CODES } from '@polyforge/contract/host';
 import type { Decision, Expect, Run } from '../model/run.ts';
 import { check } from './check.ts';
 import { commands } from './commands.ts';
-import { checkDone } from './done.ts';
+import { checkDone, ownerReply } from './done.ts';
 import { evidence, handoff, handoffs, validateHandoff, type HandoffInput } from './records.ts';
 import { reposOf } from './snapshot.ts';
 import { steps } from './start.ts';
@@ -29,6 +29,7 @@ export function runs(options: RunOptions, parts: RunParts) {
       if (over) decision.target = over;
     }
     if (decision.action === 'rework' && decision.perOwner) {
+      await ownerReply(options, parts, guard.get(wi), decision.perOwner);
       decision.released = true;
     }
     if (!decision.evidence?.length) {
@@ -102,7 +103,7 @@ export function runs(options: RunOptions, parts: RunParts) {
   async function pause(wi: string) {
     const run = await life.stop({ wi });
     if (run.status === 'needs_owner') return run;
-    return decideStopped(run, { action: 'park', why: 'owner 暂停' });
+    return decideStopped(run, { action: 'park', held: true, why: 'owner 暂停' });
   }
   function resume(wi: string) { return guard.apply(wi, { kind: 'run.resumed' }); }
   return { handlers, life, decide, decideStopped, pause, resume };

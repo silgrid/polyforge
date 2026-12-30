@@ -6,11 +6,11 @@ import { createAgentIndex, createDrafts, createHandBack, createLiaison, createOv
 import { editsAgent, liaisonAgent, sessions, useRefusal, type Harness, type Session, type SessionOptions, type Sessions, type TurnLimits } from '@polyforge/session/host';
 import type { HarnessUse } from '@polyforge/contract';
 import { defaultMaxConcurrentJobs } from '@polyforge/settings';
-import { errorText, PfError } from '@polyforge/kernel';
+import { errorText, failure, PfError } from '@polyforge/kernel';
 import type { workflowRuns } from '@polyforge/workflow/host';
 import { bindEventSources } from './events.ts';
 
-export type RunsCell = MailCell & Omit<ReturnType<typeof workflowRuns>, keyof MailCell> & { admission(): void };
+export type RunsCell = MailCell & Omit<ReturnType<typeof workflowRuns>, keyof MailCell>;
 
 export const owner = { kind: 'user' } as const;
 const goOnText = '主机刚重启过，后台任务已停。先看做到哪一步，再接着做；做完的不要重做。';
@@ -65,6 +65,11 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     lettersWait: id => mailbox.awaits(`session:${id}`),
     onChange() { options.onChange?.(); office.sessionsChanged(); },
     onAbort: ({ id, startedBy }, abort) => startedBy ? mailbox.halt(id, abort) : abort(),
+    async spoken({ id, butler }, said) {
+      const cell = cells().get(butler!.cell);
+      if (!cell) throw failure(409, '主机还在启动，稍等再发。', { accepted: false });
+      return cell.speak(butler!.wi, id, said);
+    },
     onPrompt(id) { void mailbox.goOn(id).catch(error => log(errorText(error))); },
     onHandover: from => mailbox.flush(`session:${from}`).catch(error => log(errorText(error))),
     onTakeOver: (from, to, more) => handBack.passOn(from, to, more),

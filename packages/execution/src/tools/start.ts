@@ -60,7 +60,7 @@ function workspaceRules(workspace: string | undefined): WorkspaceRules | undefin
   if (!content.trim()) return undefined;
   return { path, content };
 }
-function stepCandidate(options: StartOptions, run: Run, step: string, explicit?: string): Pick<Start, 'harness' | 'requested'> {
+export function stepCandidate(options: Pick<StartOptions, 'candidate'>, run: Run, step: string, explicit?: string): Pick<Start, 'harness' | 'requested'> {
   const project: ProjectSettings = run.settings;
   const name = explicit ?? (project.step?.[step]?.models ?? project.models)?.[0];
   if (name === undefined) return options.candidate?.(name, run, step) ?? { harness: 'pi' };

@@ -35,8 +35,7 @@ var butlerChains = map[string]map[string]any{"pi": butlerChain("pi:fixture/butle
 
 func butlerChain(model string) map[string]any {
 	return map[string]any{
-		"butler": map[string]any{"auto_run": true, "ticket": w079Models(model)},
-		"workflows": map[string]any{vehicleLane: map[string]any{"step": map[string]any{
+		"workflows": map[string]any{vehicleLane: map[string]any{"agent": w079Models(model), "step": map[string]any{
 			"fix": w079Models("pi:fixture/butler-model"), "review": w079Models("pi:fixture/butler-model"),
 		}}},
 	}
@@ -380,6 +379,7 @@ func butlerMainLine(t *testing.T, harness string) {
 		defer os.Remove(hold)
 	}
 
+	h.d.pf(t, "submit", wi)
 	opening := h.waitTurn(t, "prompt", 1, 60*time.Second)[0]
 	var books []string
 	for _, name := range []string{"ticket", "common"} {
@@ -670,16 +670,10 @@ func pfAs(t *testing.T, d *v1Daemon, args ...string) (int, string, string) {
 	return code, stdout, stderr
 }
 
-func TestButlerSourceSparesOnlyBatchAndFixes(t *testing.T) {
+func TestButlerSourceSparesOnlyFixes(t *testing.T) {
 	inst, _ := newV1InstallTaskRepo(t)
 	wi := inst.newWI(t, "wake for filing", nil, nil)
-	counted := filepath.Join(t.TempDir(), "counted")
-	h := newButlerHost(t, inst, map[string]any{"butler": map[string]any{
-		"ticket": w079Models("pi:fixture/butler-model"),
-		"file": []map[string]any{{"lane": "integrate", "goal": "pf479: a batch", "min": 1, "every_minutes": 60,
-			"count": []string{"sh", "-c", `echo run >> "$1"; echo '{"count":1,"key":"b1"}'`, "count", counted}}},
-	}}, false, func(h *butlerHost) {
-		w348WriteFile(t, filepath.Join(h.d.workspace, ".repo", "demo-src", ".polyforge", "butler.conf"), "ready_lanes=integrate\n")
+	h := newButlerHost(t, inst, butlerChains["pi"], false, func(h *butlerHost) {
 		w348WriteFile(t, filepath.Join(h.control, "filing"), "")
 	})
 	d := h.d
@@ -691,39 +685,6 @@ func TestButlerSourceSparesOnlyBatchAndFixes(t *testing.T) {
 		}
 		return item
 	}
-	batches := func() (out []string) {
-		db := w11DB(t, inst)
-		defer db.Close()
-		rows, err := db.Query(`SELECT id FROM work_items WHERE bundle_name='integrate'`)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var id string
-			if err := rows.Scan(&id); err != nil {
-				t.Fatal(err)
-			}
-			out = append(out, id)
-		}
-		return out
-	}
-	t.Run("ready lanes", func(t *testing.T) {
-		runs := func() int { return strings.Count(v1ReadString(counted), "run") }
-		waitUntil(t, 60*time.Second, "the schedule to file its batch", func() bool { return len(batches()) == 1 })
-		d.stop()
-		d.start()
-		waitUntil(t, 60*time.Second, "the schedule's second count", func() bool { return runs() == 2 })
-		time.Sleep(2 * time.Second)
-		got := batches()
-		if len(got) != 1 {
-			t.Fatalf("the same key filed a second batch: %v", got)
-		}
-		inst.trackWI(got[0])
-		if item := read(t, got[0]); item["status"] != "ready" || item["source"] != "butler" {
-			t.Fatalf("the scheduled batch: status %v source %v, want ready, butler", item["status"], item["source"])
-		}
-	})
 	if code, out, errText := pfAs(t, d, "submit", wi); code != 0 {
 		t.Fatalf("submit: %d %s %s", code, out, errText)
 	}

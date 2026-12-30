@@ -1,20 +1,41 @@
 import { AihubClient, decodeAnswer, type HubTransport } from '@polyforge/hub';
-import { ENGINE_TIMEOUT_MS, StationDownError, engineHost, parseWireError, proxyBase, stationClient } from '@polyforge/execution';
-import type { EngineTransport } from '@polyforge/contract/host';
+import { ENGINE_TIMEOUT_MS, StationDownError, engineHost, parseWireError, proxyBase, stationClient, type OpContext } from '@polyforge/execution';
+import { socket } from '@polyforge/contract';
+import { ERROR_CODES, type EngineTransport } from '@polyforge/contract/host';
+import { PfError } from '@polyforge/kernel';
 
 import type { CliContext } from '../kernel/index.ts';
 import { DialError, udsExchange } from './uds.ts';
 
 export { DialError, ExchangeAbortedError, errnoText, udsExchange, type UdsAnswer, type UdsExchange } from './uds.ts';
 
-export function withStationSession(engine: EngineTransport, env: Readonly<Record<string, string | undefined>>): EngineTransport {
+type Env = Readonly<Record<string, string | undefined>>;
+
+function stationSession(env: Env): string | undefined {
   const session = (env.PF_STATION_SESSION ?? '').trim();
   const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(session);
-  if (!uuid || env.PF_WI_ID || env.PF_TASK_ID || env.PF_STEP_TOKEN || env.PF_BUTLER_TOKEN) return engine;
+  return uuid && !env.PF_WI_ID && !env.PF_TASK_ID && !env.PF_STEP_TOKEN && !env.PF_BUTLER_TOKEN ? session : undefined;
+}
+
+export function withStationSession(engine: EngineTransport, env: Env): EngineTransport {
+  const session = stationSession(env);
+  if (!session) return engine;
   return { request: req => engine.request({ ...req, headers: { ...req.headers, 'X-Pf-Station-Session': session } }) };
 }
 
+export async function sessionContext(cli: CliContext): Promise<OpContext> {
+  const ctx = await cli.opContext();
+  return { ...ctx, engine: withStationSession(ctx.engine, cli.env) };
+}
+
 export const localClient = (cli: CliContext) => stationClient(withStationSession(cli.engineFor(cli.explicitProfile(), cli.hostSocket()), cli.env));
+
+export async function requireSession(cli: CliContext): Promise<void> {
+  const refuse = (why: string) => new PfError(ERROR_CODES.ErrDaemonForbidden, `${why}在会话里让它开，或者到页面上点。`);
+  if (!stationSession(cli.env)) throw refuse('这里不能开跑：');
+  try { await localClient(cli)(socket.workflowStatus); }
+  catch (error) { throw error instanceof PfError && error.code.endsWith('-403') ? refuse(`${error.message} `) : error; }
+}
 
 export interface UdsOptions {
   socket: string;

@@ -18,6 +18,13 @@ submit as usual.
 pf submit <id> [--priority low|normal|high|urgent] [--models <harness>:<model>[:<effort>],...] [--allow-no-acceptance] [--approve] [--adopt-capsule <chain.bundle>] [--session]
 ```
 
+Run it in a session the user opened, in any of its forms: from a terminal or a
+script, a step, a ticket butler or a session another one started, `pf` refuses it
+before it changes anything, and says to use a session or the page. The session that
+submitted hears the end by one letter: done, not done, canceled, or not started. A
+`--session` claim, or a ticket canceled while still in line, sends none. A
+question in between goes to the owner alone, so do not wait or poll.
+
 AIHub claims only a `ready` work item. A ticket waiting on the owner
 (`needs_owner`) that passes the checks below is moved to `ready` first (the
 preparation door, fenced by the ticket as it was read; one changed meanwhile
@@ -44,6 +51,12 @@ one, `--models` beats step models, which beat the host default chain
 (`host.default_models` in `config.toml`). Step models, step settings and
 butler settings are this host's own for each project
 (Settings › AIHub › 项目); the step ones are frozen on claim.
+
+The session that submitted the ticket gets one letter when it ends — done,
+failed or canceled while it ran — or when it could not start; none for a
+`--session` claim or a ticket canceled while still in line. Its questions go
+to the owner, not to this session. Do not wait or poll for it. Submitting the
+ticket again from another session moves the letter there.
 
 ## Before submitting: the placement precheck
 

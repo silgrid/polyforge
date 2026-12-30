@@ -239,7 +239,6 @@ export const httpOps = [
   op('http', 'PUT /api/butler/settings', login),
   op('http', 'GET /api/butler/handbook', login),
   op('http', 'PUT /api/butler/handbook', login),
-  op('http', 'POST /api/butler/handbook/restore', login),
   op('http', 'POST /api/butler/{profile}/{project}/restart', login),
   pageStream.open,
   pageStream.watch,

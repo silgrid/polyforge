@@ -1,14 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { configChecks, configFields, defaultWorkflow, parseProjectSettings, settingsProblems, type ProjectSettings } from '../src/project-settings.ts';
+import { configChecks, configFields, defaultWorkflow, parseProjectSettings, settingsProblems, withoutButler, type ProjectSettings } from '../src/project-settings.ts';
 
 const sample: ProjectSettings = {
   memory_policy: { record: ['决定'], skip: [] },
-  butler: { auto_run: true, file: [{ lane: 'ship', goal: 'demo', count: ['pf', 'run'], min: 2, every_minutes: 30 }],
-    ticket: { models: ['pi:butler-ticket'] } },
   default_workflow: 'epic',
   workflows: {
     develop: {
+      agent: { models: ['pi:agent'] },
       step: {
         build: { models: ['pi:build-model'], params: { mode: 'strict' }, skip: false },
         merge: { by: 'human' },
@@ -36,7 +35,7 @@ test('project settings accept the closed settings shape without a hub binding', 
 test('project settings reject unknown keys and any hub binding', () => {
   assert.throws(() => parseProjectSettings({ hub: 'demo' }), (error: Error & { key?: string }) => {
     assert.equal(error.key, 'settings.hub');
-    assert.match(error.message, /Invalid project settings: settings\.hub \(allowed: memory_policy, butler, default_workflow, workflows\)/);
+    assert.match(error.message, /Invalid project settings: settings\.hub \(allowed: memory_policy, default_workflow, workflows\)/);
     return true;
   });
   refuses({ default_workflow: 'develop', extra: true }, 'settings.extra');
@@ -44,34 +43,32 @@ test('project settings reject unknown keys and any hub binding', () => {
 
 test('settingsProblems names every unknown key and leaves the rest as it was', () => {
   assert.deepEqual(settingsProblems(sample), { unknown: [], rest: sample });
-  const stored = { ...sample, old: 1, butler: { project: { models: ['pi:a'] }, ...sample.butler },
-    workflows: { develop: { step: { ...sample.workflows!.develop!.step, 'a.b': { skip: true, wait: 5 } } } } };
+  const stored = { ...sample, old: 1, memory_policy: { ...sample.memory_policy, keep: [] },
+    workflows: { develop: { ...sample.workflows!.develop!, step: { ...sample.workflows!.develop!.step, 'a.b': { skip: true, wait: 5 } } } } };
   const before = structuredClone(stored);
   const found = settingsProblems(stored);
-  assert.deepEqual(found.unknown.sort(), ['butler.project', 'old', 'workflows.develop.step.a.b.wait']);
-  assert.deepEqual(found.rest, { ...sample, workflows: { develop: { step: { ...sample.workflows!.develop!.step, 'a.b': { skip: true } } } } });
+  assert.deepEqual(found.unknown.sort(), ['memory_policy.keep', 'old', 'workflows.develop.step.a.b.wait']);
+  assert.deepEqual(found.rest, { ...sample, workflows: { develop: { ...sample.workflows!.develop!, step: { ...sample.workflows!.develop!.step, 'a.b': { skip: true } } } } });
   assert.deepEqual(stored, before);
 });
 
 test('settingsProblems drops a step or memory policy that held only unknown keys, and names an invalid value without a rest', () => {
-  assert.deepEqual(settingsProblems({ memory_policy: { keep: [] }, butler: { project: {} }, workflows: { develop: { step: { build: { wait: 5 } } } } }),
-    { unknown: ['memory_policy.keep', 'butler.project', 'workflows.develop.step.build.wait'], rest: { butler: {}, workflows: { develop: { step: {} } } } });
-  assert.deepEqual(settingsProblems({ old: 1, butler: { auto_run: 'yes' } }), { unknown: ['old'], invalid: 'butler.auto_run' });
-  assert.deepEqual(settingsProblems({ butler: { auto_run: 'yes', project: {}, file: ['x', { old: 1 }], ticket: { old: 1 } }, workflows: 1, old: 1 }),
-    { unknown: ['butler.project', 'butler.file[1].old', 'butler.ticket.old', 'old'], invalid: 'butler.auto_run' });
+  assert.deepEqual(settingsProblems({ memory_policy: { keep: [] }, butler: {}, workflows: { develop: { step: { build: { wait: 5 } } } } }),
+    { unknown: ['memory_policy.keep', 'butler', 'workflows.develop.step.build.wait'], rest: { workflows: { develop: { step: {} } } } });
+  assert.deepEqual(settingsProblems({ old: 1, default_workflow: 1 }), { unknown: ['old'], invalid: 'default_workflow' });
+  assert.deepEqual(settingsProblems({ workflows: { develop: { agent: { models: 1, old: 1 } } }, default_workflow: 1, old: 1 }),
+    { unknown: ['workflows.develop.agent.old', 'old'], invalid: 'workflows.develop.agent.models' });
   assert.deepEqual(settingsProblems([]), { unknown: [], invalid: 'settings' });
-  assert.deepEqual(settingsProblems({ butler: { ticket: {} } }), { unknown: [], invalid: 'butler.ticket.models' });
   assert.deepEqual(settingsProblems({ memory_policy: {} }), { unknown: [], invalid: 'memory_policy' });
 });
 
-test('project settings validate unique canonical model candidates on step and butler chains', () => {
+test('project settings validate unique canonical model candidates on a step', () => {
   const step = (models: unknown) => ({ workflows: { develop: { step: { build: { models } } } } });
   refuses(step(['demo']), 'settings.workflows.develop.step.build.models[0]');
   refuses(step(['opencode:demo']), 'settings.workflows.develop.step.build.models[0]');
   refuses(step(['pi:']), 'settings.workflows.develop.step.build.models[0]');
   refuses(step('pi:demo'), 'settings.workflows.develop.step.build.models');
   refuses(step(['pi:demo', 'pi: demo']), 'settings.workflows.develop.step.build.models[1]');
-  refuses({ butler: { ticket: { models: ['bad'] } } }, 'settings.butler.ticket.models[0]');
   assert.deepEqual(parseProjectSettings(step(['pi:demo', 'claude:demo'])).workflows?.develop?.step?.build?.models, ['pi:demo', 'claude:demo']);
 });
 
@@ -103,17 +100,8 @@ test('config checks apply the caller wording to every primitive rule', () => {
   assert.doesNotThrow(() => schema({ name: 'ok', enabled: true, workers: 2, tag: '@ok' }, 'demo'));
 });
 
-test('project settings validate butler filing rules and step fields', () => {
-  refuses({ butler: { auto_run: 1 } }, 'settings.butler.auto_run');
-  refuses({ butler: { auto_start: true } }, 'settings.butler.auto_start');
-  refuses({ butler: { file: [{ lane: 'ship', goal: 'demo', count: [], min: 1, every_minutes: 5 }] } }, 'settings.butler.file[0].count');
-  refuses({ butler: { file: [{ lane: 'ship', goal: 'demo', count: ['pf'], min: 0, every_minutes: 5 }] } }, 'settings.butler.file[0].min');
-  refuses({ butler: { ticket: {} } }, 'settings.butler.ticket.models');
-  refuses({ butler: { project: { models: ['pi:a'] } } }, 'settings.butler.project');
-  refuses({ butler: { ticket: { models: 'pi:a' } } }, 'settings.butler.ticket.models');
-  refuses({ butler: { ticket: { models: ['pi:a', 'pi:a'] } } }, 'settings.butler.ticket.models[1]');
-  refuses({ butler: { ticket: { models: ['pi:a'], extra: true } } }, 'settings.butler.ticket.extra');
-  assert.deepEqual(parseProjectSettings({ butler: { ticket: { models: [] } } }), { butler: { ticket: { models: [] } } });
+test('project settings validate what a workflow holds', () => {
+  refuses({ butler: { auto_run: true } }, 'settings.butler');
   assert.deepEqual(parseProjectSettings({ workflows: {} }).workflows, {});
   assert.deepEqual(parseProjectSettings({ workflows: { develop: {} } }).workflows, { develop: {} });
   assert.deepEqual(parseProjectSettings({ workflows: { develop: { step: {} } } }).workflows, { develop: { step: {} } });
@@ -138,6 +126,28 @@ test('project settings reject the old top-level step key and keep same-named ste
   } });
   assert.equal(two.workflows?.develop?.step?.build?.skip, true);
   assert.equal(two.workflows?.ship?.step?.build?.by, 'human');
+});
+
+test('a workflow has an agent of its own per project: a note, models, or both', () => {
+  const settings: ProjectSettings = { workflows: { develop: { agent: { note: '先跑冒烟\n再说', models: ['pi:p/m:high'] }, step: {} }, note: { agent: { note: '短一点' } } } };
+  assert.equal(parseProjectSettings(settings), settings);
+  refuses({ workflows: { develop: { agent: {} } } }, 'settings.workflows.develop.agent');
+  refuses({ workflows: { develop: { agent: { note: ' ' } } } }, 'settings.workflows.develop.agent.note');
+  refuses({ workflows: { develop: { agent: { models: ['nope'] } } } }, 'settings.workflows.develop.agent.models[0]');
+  refuses({ workflows: { develop: { agent: { access: 'look' } } } }, 'settings.workflows.develop.agent.access');
+});
+
+test('settings written before a workflow had an agent read as one: its models for every workflow that names none, the rest of butler gone', () => {
+  const old = { default_workflow: 'note', butler: { auto_run: true, file: 1, ticket: { models: ['pi:old'] } },
+    workflows: { develop: { step: { build: { skip: true } } }, epic: { agent: { models: ['pi:own'] } }, note: { agent: { note: '短一点' } } } };
+  const before = structuredClone(old);
+  assert.deepEqual(withoutButler(old, ['develop', 'epic', 'note', 'integrate']), { default_workflow: 'note', workflows: {
+    develop: { step: { build: { skip: true } }, agent: { models: ['pi:old'] } }, epic: { agent: { models: ['pi:own'] } },
+    note: { agent: { note: '短一点', models: ['pi:old'] } }, integrate: { agent: { models: ['pi:old'] } } } });
+  assert.deepEqual(old, before);
+  assert.deepEqual(withoutButler({ butler: { auto_run: true } }, ['develop']), {});
+  const now = { workflows: {} };
+  assert.equal(withoutButler(now, ['develop']), now);
 });
 
 test('project settings validate default_workflow and resolve it to develop when absent', () => {

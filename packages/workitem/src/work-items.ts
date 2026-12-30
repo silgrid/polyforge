@@ -771,9 +771,9 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
     const submitted = facts.submitted.find(same);
     const queue = facts.queues?.find(entry => entry.project === item.project), listed = queue?.tickets?.find(row => row.wi === item.id);
     const closed = facts.queues && !queue ? noWorkspace : queue?.closed;
-    const ready = item.status === wistatus.StatusReady ? { workflow: Boolean(item.bundle_name), ...(item.waitsOnOwner ? { waitsOnOwner: true } : {}), auto: queue?.auto ?? false, blockers: item.blockers ?? [],
+    const ready = item.status === wistatus.StatusReady ? { workflow: Boolean(item.bundle_name), ...(item.waitsOnOwner ? { waitsOnOwner: true } : {}), blockers: item.blockers ?? [],
       read: Boolean(queue?.tickets), ...(closed ? { closed } : {}), ...(queue?.unread ? { unread: queue.unread } : {}),
-      ...(listed ? { listed } : {}), ...(run && !run.returnedToDraft ? { ran: true } : {}) } : undefined;
+      ...(listed ? { listed } : {}) } : undefined;
     const runFacts = run && { status: run.status, awaiting: run.awaiting, returnedToDraft: run.returnedToDraft, claimed: run.claimed,
       ownerPaused: run.ownerPaused, ...(run.stuck ? { stuck: true } : {}), ...(run.unmappedReason ? { unmappedReason: run.unmappedReason } : {}),
       ...(run.failWhy ? { failWhy: run.failWhy } : {}), ...(run.reworkWhy ? { reworkWhy: run.reworkWhy } : {}),

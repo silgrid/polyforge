@@ -100,8 +100,8 @@ func TestSubmittedTicketSurvivesKill9BeforeClaim(t *testing.T) { // suite: kill9
 	if out := d.pf(t, "submit", wi); !strings.Contains(out, "accepted") || !strings.Contains(out, "waiting for a free execution slot") {
 		t.Fatalf("submit: %s", out)
 	}
-	if d.status(t).Auto || claims(wi) != 0 || claimIntent(t, d, wi) != "" || inst.wiStatus(t, wi) != "ready" {
-		t.Fatalf("want auto-run off and %s unclaimed (%d claims, status %s)", wi, claims(wi), inst.wiStatus(t, wi))
+	if claims(wi) != 0 || claimIntent(t, d, wi) != "" || inst.wiStatus(t, wi) != "ready" {
+		t.Fatalf("want %s unclaimed (%d claims, status %s)", wi, claims(wi), inst.wiStatus(t, wi))
 	}
 	d.crash()
 	if inst.wiStatus(t, wi) != "ready" {

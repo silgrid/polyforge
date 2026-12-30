@@ -145,7 +145,7 @@ A clone sits at `.repo/<repository name>`, so two projects of one workspace
 must not register different repositories under the same name; put such
 projects in two workspaces. Everything that reads `.repo/<name>` would read
 the same clone for both: landings and the release object, the clones a submit
-finds missing, the check declarations a plan review reads, `ready_lanes=`,
+finds missing, the check declarations a plan review reads,
 the host's capabilities, the repository rows of `pf doctor`, and a session
 reading code. A ticket's run is not affected: it clones by address.
 
@@ -181,7 +181,6 @@ repositories, members, memories and `max_running`.
 ```json
 {
   "default_workflow": "develop",
-  "butler": { "auto_run": true },
   "workflows": { "develop": { "step": { "merge": { "by": "human" } } } }
 }
 ```
@@ -189,9 +188,12 @@ repositories, members, memories and `max_running`.
 Change them in Settings › AIHub › 项目, in the parts marked 「仅此主机」; that
 needs the host's login, not a maintainer of the project. The page uses
 `GET`/`PUT /api/projects/{hub}/{project}/settings` on the station. A file
-edited by hand needs no reload: every claim and plan review reads it anew, and
-`butler.auto_run` and the filing rules follow within 60 seconds. The host's
-account must be able to read the file.
+edited by hand needs no reload: every claim, plan review and start of an agent's
+process reads it anew. The host's account must be able to read the file.
+
+A file from before v0.3.0 may still hold a `butler` section. Its `ticket.models`
+stands as `agent.models` of every workflow that names none, the rest of it is
+ignored, and the next save from the page writes the file without it.
 
 The file goes by the names of the connection and the project alone. It stays
 when the project is taken out of its workspace, moves to another one or its
@@ -210,12 +212,11 @@ unchanged).
 | --- | --- |
 | `default_workflow` | Workflow bound to a ticket that names none when its plan review passes or is waived on this host (`pf file review`). A non-empty workflow name; omit the key for the built-in `develop` (empty or invalid values are refused). A ticket's own workflow wins, and changing the setting does not move an already bound ticket. |
 | `memory_policy.record`, `memory_policy.skip` | Lists of memory types for wrap policy. Use distinct entries in each list. An absent policy uses the built-in default. |
-| `butler.auto_run` | Whether ready tickets start automatically on this project. Off, the default, only submitted ones start. A ticket being claimed for a session (`pf submit --session`), or one the main session works (its workflow is `session`), is left alone. |
-| `butler.file` | Filing rules, none by default, each with a `lane`, `goal`, nonempty `count` argument list, positive `min` and `every_minutes`. The host runs `count` on that interval, on the user's primary machine only, and files a `ready` ticket when it reaches `min`. The lane must be listed in the repository's [`.polyforge/butler.conf`](#polyforgebutlerconf--the-lanes-a-filing-rule-files-ready). When several projects share one repository, give the integration rule to one of them only: each project with the rule files its own batch, so the checks run twice and a development version may be published twice. |
-| `butler.ticket.models` | Candidate chain for a ticket butler, falling back to `host.default_models`, then Pi. A change applies to the next ticket and to a butler restarted by hand; an open conversation keeps its model. |
+| `workflows.<lane>.agent.note` | Text for the agent that runs that workflow, a built-in one too, after the prompt of its [`AGENT.md`](workflow-contract.md#the-agent-that-runs-it-agentmd). Read whenever its process starts. |
+| `workflows.<lane>.agent.models` | Candidate chain of that agent, before the `models` of `AGENT.md` and `host.default_models`. A run under way keeps its model until the agent is restarted by hand or the host restarts. |
 | `workflows.<lane>.step.<id>.models` | Candidate chain for the named session step in that workflow, falling back to `host.default_models`. Use `verify` for develop and epic verification. |
 | `workflows.<lane>.step.<id>.params` | String parameters keyed by names declared in the lane, which also gives their defaults. |
-| `workflows.<lane>.step.<id>.skip` | Boolean project skip. Cannot be combined with `by`. |
+| `workflows.<lane>.step.<id>.skip` | Boolean project skip: the step is never started, by the one that runs the workflow or by a letter. Cannot be combined with `by`. |
 | `workflows.<lane>.step.<id>.by` | `"human"` for a person's merge. Omit for the normal lane route, an automatic merge. |
 
 Only the keys in the table are accepted; a project carrying the removed
@@ -257,9 +258,10 @@ Antigravity candidates are
 `ultra` and `persistent` are for sessions and agents only, not for a candidate. Keep the order and do not repeat
 candidates. A step uses the `workflows.<lane>.step.<id>.models` this host sets
 for the project and the ticket's workflow, otherwise
-`host.default_models`. A ticket butler uses `butler.ticket.models`, otherwise
-`host.default_models`, otherwise the Pi default model. An explicitly empty chain is kept
-and does not fall back to the next chain; when it ends empty, the butler uses
+`host.default_models`. The agent that runs a workflow uses the project's `workflows.<lane>.agent.models`,
+otherwise the `models` of its `AGENT.md`, otherwise `host.default_models`,
+otherwise the Pi default model. An explicitly empty chain is kept
+and does not fall back to the next chain; when it ends empty, that agent uses
 the Pi default model.
 
 The harness accounts (`GET /api/settings/accounts/{harness}`, `GET`/`POST` of its `/sign-in`;
@@ -589,19 +591,3 @@ that repository (nothing of it is deleted, the error is in the merge
 step's result).
 Being on the branch it is read from, the setting changes the way any
 change there does, by a landing a maintainer lets through.
-
-## `.polyforge/butler.conf` — the lanes a filing rule files ready
-
-Read by the host when a filing rule of the project (`butler.file`) is due,
-from the working tree of every clone of the project under the workspace's
-`.repo/`. A rule on a listed lane files its work item `ready` with no person's
-approval; a rule on any other lane files nothing and the host logs why. No
-ticket butler files a ready work item, on any lane.
-
-| Key | Value |
-|---|---|
-| `ready_lanes=` | comma-separated lane names; several lines and several repositories add up. Nothing declared: no rule files anything |
-
-`#` lines and blank lines are ignored, and so is any other key. The check
-is a guard against slips, not a boundary: AIHub files a
-`butler` create `ready` on any lane.

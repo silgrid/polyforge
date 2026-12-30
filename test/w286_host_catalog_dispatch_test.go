@@ -27,10 +27,10 @@ func TestHostCatalogGovernsDispatchAndReloadsLive(t *testing.T) {
 	if got := modelRPCs(t, dir); !slices.Equal(got, []string{"fixture/w286-default-a"}) {
 		t.Fatalf("first dispatch %v, want host default only", got)
 	}
-	waitUntil(t, 10*time.Second, "the first dispatch never reached the ledger", func() bool { return len(d.watch(t, wi).Events) > 1 })
+	waitUntil(t, 10*time.Second, "the first dispatch never reached the ledger", func() bool { return len(d.watch(t, wi).Events) > 2 })
 	holder := inst.sessionOf(t, wi)
 	events := d.watch(t, wi).Events
-	if holder.Fingerprint == "" || len(events) != 2 || events[1].Kind != "step.started" {
+	if holder.Fingerprint == "" || len(events) != 3 || events[2].Kind != "step.started" {
 		t.Fatal("expected a claimed ticket with its first fix still in flight")
 	}
 	host, cas := fixtureSection(t, cfg, "host")

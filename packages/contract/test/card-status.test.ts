@@ -50,22 +50,16 @@ test('the three butler statuses have their words and groups, and a filter by one
     for (const read of ['running', 'paused', 'wrapping']) assert.ok(displayStatusReads[status].includes(read), `${status} ${read}`);
   }
 });
-const ready = (over: Partial<NonNullable<CardStatusFacts['ready']>> = {}): CardStatusFacts => ({ aiStatus: 'ready', ready: { workflow: true, auto: false, read: true, blockers: [], ...over } });
-test('「开跑」 is offered on a ready ticket alone that nothing blocks where auto_run is off; every other ready one says why not', () => {
+const ready = (over: Partial<NonNullable<CardStatusFacts['ready']>> = {}): CardStatusFacts => ({ aiStatus: 'ready', ready: { workflow: true, read: true, blockers: [], ...over } });
+test('「开跑」 is offered on a ready ticket alone that nothing blocks; every other ready one says why not', () => {
   const behind = [{ slug: 'p#9', status: 'running' }], held = { reason: '等 p#7 做完：都改 core' };
   const cases: [CardStatusFacts, string, string | undefined][] = [
     [ready(), 'ready', undefined], [ready({ listed: {} }), 'ready', undefined], [ready({ unread: 'offline' }), 'ready', undefined],
     [ready({ blockers: behind }), 'ready', '等 p#9 完成'], [ready({ listed: held }), 'ready', held.reason],
-    [ready({ auto: true, blockers: behind }), 'queued', '等 p#9 完成'], [ready({ auto: true, listed: held }), 'queued', held.reason],
-    [ready({ auto: true, listed: {} }), 'queued', '轮到时自动开跑'], [ready({ auto: true, unread: 'offline' }), 'queued', 'offline'],
-    [ready({ auto: true }), 'queued', '就绪队列里还没有它，主机每分钟看一次，轮到时自动开跑'],
-    [ready({ auto: true, ran: true }), 'queued', '它在这台主机上停过，不会自动开跑：在会话里提交一次就接着跑'],
-    [ready({ ran: true }), 'ready', undefined],
-    [ready({ read: false }), 'ready', '正在读就绪队列'], [ready({ read: false, auto: true }), 'queued', '正在读就绪队列'],
+    [ready({ read: false }), 'ready', '正在读就绪队列'],
     [ready({ read: false, unread: 'offline' }), 'ready', 'offline'], [ready({ read: false, blockers: behind }), 'ready', '等 p#9 完成'],
-    [ready({ read: false, closed: '项目设置不合法' }), 'ready', '项目设置不合法'], [ready({ auto: true, closed: '项目设置不合法', listed: {} }), 'ready', '项目设置不合法'],
+    [ready({ read: false, closed: '项目设置不合法' }), 'ready', '项目设置不合法'], [ready({ closed: '项目设置不合法', listed: {} }), 'ready', '项目设置不合法'],
     [ready({ workflow: false }), 'ready', '没有工作流，不能开跑：要先在会话里审查一次'],
-    [ready({ auto: true, workflow: false }), 'ready', '没有工作流，不能开跑：要先在会话里审查一次'],
   ];
   for (const [facts, status, reason] of cases) {
     for (const state of [deriveCardStatus(facts)!, deriveWorkItemState(facts), deriveWorkItemState({ ...facts, versionTicket: true })]) {
@@ -73,13 +67,13 @@ test('「开跑」 is offered on a ready ticket alone that nothing blocks where 
       assert.equal(startable(state.status, state.reason), status === 'ready' && reason === undefined);
     }
   }
-  const submitted = { ...ready({ auto: true, listed: held }), submitted: { waiting: false, failed: 'clone failed' } };
+  const submitted = { ...ready({ listed: held }), submitted: { waiting: false, failed: 'clone failed' } };
   assert.deepEqual(deriveCardStatus(submitted), { status: 'start_failed', group: 'queue', reason: 'clone failed', retry: 'submit' });
   assert.deepEqual([true, false].map(waiting => deriveWorkItemState({ submitted: { waiting } })), [{ status: 'queued', reason: '等空位' }, { status: 'queued', reason: '正在开跑' }]);
 });
 test('a ready main session\'s ticket cannot be started', () => {
   const reason = '由主会话做，在会话里说一声就开始';
-  for (const over of [{}, { auto: true, listed: {} }, { auto: true, listed: { reason: '等空位' } }, { closed: '项目设置不合法' }, { read: false }]) {
+  for (const over of [{}, { listed: {} }, { listed: { reason: '等空位' } }, { closed: '项目设置不合法' }, { read: false }]) {
     const facts: CardStatusFacts = { ...ready(over), bySession: true };
     assert.deepEqual(deriveCardStatus(facts), { status: 'ready', group: 'queue', reason });
     assert.deepEqual(deriveWorkItemState(facts), { status: 'ready', reason });
@@ -100,7 +94,7 @@ test('「等你核对」 is a ready ticket without a workflow that waits on its 
       if (checked) assert.equal(startable(state.status, state.reason), false);
     }
   }
-  for (const over of [{ auto: true }, { closed: '项目设置不合法' }, { read: false }, { blockers: [{ slug: 'p#9', status: 'failed' }] }]) {
+  for (const over of [{}, { closed: '项目设置不合法' }, { read: false }, { blockers: [{ slug: 'p#9', status: 'failed' }] }]) {
     assert.deepEqual(deriveCardStatus(ready({ workflow: false, waitsOnOwner: true, ...over })), { status: 'awaiting_check', group: 'queue', reason: words });
     assert.deepEqual(deriveCardStatus(ready({ waitsOnOwner: true, ...over })), deriveCardStatus(ready(over)));
   }

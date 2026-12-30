@@ -214,8 +214,9 @@ func TestRemoteProgressQueryRelaysSnapshot(t *testing.T) {
 
 	prepareSessionPlan(t, inst, wi)
 	t.Cleanup(func() { killOrphans(wi) })
-	holder := newSessionDaemon(t, inst, optAuto(), optMachineID("w11-holder"))
+	holder := newSessionDaemon(t, inst, optMachineID("w11-holder"))
 	holder.start()
+	holder.pf(t, "submit", wi)
 	waitUntil(t, 120*time.Second, "WI held running/blocked by the holder", func() bool {
 		st := inst.wiStatus(t, wi)
 		return st == "running" || st == "parked"

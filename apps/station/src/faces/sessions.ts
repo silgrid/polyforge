@@ -79,6 +79,7 @@ export function sessionPages({ sessions, events, workspaces, workspacePlaces, fi
     if (method === 'POST' && session.kind === 'workflow') {
       throw refused(409, '工作流会话的权限已锁定，不能更改。', { accepted: false, reason: 'workflow-permissions-locked' });
     }
+    if (method === 'POST' && session.kind === 'butler') throw refused(409, '它的权限写在工作流里，这里只能看。', { accepted: false, reason: 'workflow-permissions-locked' });
     const host = hostFor(session);
     if (method === 'GET') {
       verify();

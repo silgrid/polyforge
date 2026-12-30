@@ -15,9 +15,8 @@ function fixture(t: TestContext) {
 
 const all: ProjectSettings = {
   memory_policy: { record: ['decision'], skip: [] },
-  butler: { auto_run: true, ticket: { models: ['pi:p/m:high'] }, file: [{ lane: 'ship', goal: 'batch', count: ['pf', 'run'], min: 2, every_minutes: 30 }] },
   default_workflow: '发布',
-  workflows: { 发布: { step: { build: { models: ['claude:m'], params: { mode: '' } }, lint: { skip: true }, merge: { by: 'human' } } } },
+  workflows: { 发布: { agent: { note: '短一点', models: ['pi:p/m:high'] }, step: { build: { models: ['claude:m'], params: { mode: '' } }, lint: { skip: true }, merge: { by: 'human' } } } },
 };
 
 test("a project's settings round trip in a file of its own beside config.toml", t => {
@@ -44,13 +43,13 @@ test('a file that cannot be used is refused by its path', t => {
     catch (error) { return error as InvalidSettings; }
     assert.fail('the settings were taken');
   };
-  const broken = refused('{"butler":');
+  const broken = refused('{"workflows":');
   assert.equal(broken.code, 'DAEMON-414');
   assert.ok(broken.detail.includes(file), broken.detail);
   assert.throws(() => readProjectSettings(config, 'demo', 'lib.ts'), { code: 'DAEMON-414' });
   for (const [content, problems, key] of [
-    [{ models: ['pi:m'], butler: { project: {} } }, { unknown: ['models', 'butler.project'] }, 'settings.models'],
-    [{ butler: { auto_run: 'yes' } }, { unknown: [], invalid: 'butler.auto_run' }, 'settings.butler.auto_run'],
+    [{ models: ['pi:m'], memory_policy: { keep: [], skip: [] } }, { unknown: ['models', 'memory_policy.keep'] }, 'settings.models'],
+    [{ default_workflow: 1 }, { unknown: [], invalid: 'default_workflow' }, 'settings.default_workflow'],
   ] as const) {
     const error = refused(content);
     assert.ok(error instanceof InvalidSettings);
@@ -58,4 +57,12 @@ test('a file that cannot be used is refused by its path', t => {
     assert.ok(error.detail.startsWith('项目设置不合法：') && error.detail.includes(key) && error.detail.includes(file), error.detail);
     assert.deepEqual(readProjectSettings(config, 'demo', 'lib.ts').settings, content);
   }
+});
+
+test("the old models of a ticket's butler are those of the workflows asked about, and the file stays", t => {
+  const { config, file } = fixture(t), old = { butler: { auto_run: 'yes', ticket: { models: ['pi:old'] } } };
+  writeProjectSettings(config, 'demo', 'lib.ts', old);
+  assert.deepEqual(projectSettings(config, 'demo', 'lib.ts'), {});
+  assert.deepEqual(projectSettings(config, 'demo', 'lib.ts', ['develop']), { workflows: { develop: { agent: { models: ['pi:old'] } } } });
+  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), old);
 });
