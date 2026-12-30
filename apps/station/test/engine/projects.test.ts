@@ -128,7 +128,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
   const parked: string[] = [];
   const projects = projectDrivers(c, station, guard, tokens, root,
     workflow({ factory: root, custom: join(root, 'custom-workflows') }).handbook, settings,
-    { starts, taking: () => false, park: async (run, why) => { parked.push(`${run.wi} ${why}`); } });
+    { repos: async () => [], starts, taking: () => false, park: async (run, why) => { parked.push(`${run.wi} ${why}`); } });
   guard.onChange(event => projects.syncTicket(event));
   station.hubs.set('local', { root, guard, projects, claims: { sessionID: () => undefined }, machine: 'here', projectOf: () => 'demo' } as never);
   t.after(async () => {

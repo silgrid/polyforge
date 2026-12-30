@@ -17,7 +17,8 @@ export type UnreadProject = { pair: { profile: string; project: string; workspac
 
 export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guard, tokens: TokenRegistry,
   root: string, handbook: ReturnType<typeof workflow>['handbook'], settings: (project: string) => Promise<Partial<ProjectSettings>>,
-  { starts, taking, park }: { starts: TicketStarts; taking(wi: string): boolean; park: TicketButlerOptions['park'] }) {
+  { repos, starts, taking, park }: { repos(project: string): Promise<{ name: string }[]>; starts: TicketStarts; taking(wi: string): boolean;
+    park: TicketButlerOptions['park'] }) {
   const { bus, sessions, log } = station;
   const { profile: hub, hub: client } = c;
   const machine = c.cfg.machineID;
@@ -67,7 +68,7 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
       },
       filing: { primary, count: async ([cmd, ...args]) => (await promisify(execFile)(cmd, args, { cwd, signal: abort.signal })).stdout,
         async createReady({ project, lane, goal, idem }) {
-          if (!readyLanes(cwd).includes(lane) || await primary() !== machine) throw new PfError('AUTH-403', 'Cannot file ready');
+          if (!readyLanes(cwd, (await repos(project)).map(repo => repo.name)).includes(lane) || await primary() !== machine) throw new PfError('AUTH-403', 'Cannot file ready');
           await client.createWorkItemStamped({ project, goal, bundle_name: lane, status: 'ready', idempotency_key: idem }, 'butler');
         } }, onError });
     function onError(error: unknown) { log(`${hub}/${project}: ${errorText(error)}`); }

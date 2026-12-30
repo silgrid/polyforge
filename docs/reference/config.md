@@ -141,6 +141,14 @@ initialization from the workspace page if it fails after registration.
 Workflow lanes are the host's, not a workspace's: see
 [the workflow contract](workflow-contract.md#user-lanes).
 
+A clone sits at `.repo/<repository name>`, so two projects of one workspace
+must not register different repositories under the same name; put such
+projects in two workspaces. Everything that reads `.repo/<name>` would read
+the same clone for both: landings and the release object, the clones a submit
+finds missing, the check declarations a plan review reads, `ready_lanes=`,
+the host's capabilities, the repository rows of `pf doctor`, and a session
+reading code. A ticket's run is not affected: it clones by address.
+
 ### Project binding
 
 `[workspace."<path>".project.<project>]` binds one project to a connection;
@@ -203,7 +211,7 @@ unchanged).
 | `default_workflow` | Workflow bound to a ticket that names none when its plan review passes or is waived on this host (`pf file review`). A non-empty workflow name; omit the key for the built-in `develop` (empty or invalid values are refused). A ticket's own workflow wins, and changing the setting does not move an already bound ticket. |
 | `memory_policy.record`, `memory_policy.skip` | Lists of memory types for wrap policy. Use distinct entries in each list. An absent policy uses the built-in default. |
 | `butler.auto_run` | Whether ready tickets start automatically on this project. Off, the default, only submitted ones start. A ticket being claimed for a session (`pf submit --session`), or one the main session works (its workflow is `session`), is left alone. |
-| `butler.file` | Filing rules, none by default, each with a `lane`, `goal`, nonempty `count` argument list, positive `min` and `every_minutes`. The host runs `count` on that interval, on the user's primary machine only, and files a `ready` ticket when it reaches `min`. The lane must be listed in the repository's [`.polyforge/butler.conf`](#polyforgebutlerconf--the-lanes-a-filing-rule-files-ready). |
+| `butler.file` | Filing rules, none by default, each with a `lane`, `goal`, nonempty `count` argument list, positive `min` and `every_minutes`. The host runs `count` on that interval, on the user's primary machine only, and files a `ready` ticket when it reaches `min`. The lane must be listed in the repository's [`.polyforge/butler.conf`](#polyforgebutlerconf--the-lanes-a-filing-rule-files-ready). When several projects share one repository, give the integration rule to one of them only: each project with the rule files its own batch, so the checks run twice and a development version may be published twice. |
 | `butler.ticket.models` | Candidate chain for a ticket butler, falling back to `host.default_models`, then Pi. A change applies to the next ticket and to a butler restarted by hand; an open conversation keeps its model. |
 | `workflows.<lane>.step.<id>.models` | Candidate chain for the named session step in that workflow, falling back to `host.default_models`. Use `verify` for develop and epic verification. |
 | `workflows.<lane>.step.<id>.params` | String parameters keyed by names declared in the lane, which also gives their defaults. |
@@ -541,12 +549,22 @@ carries the pull request's title in its body), else to its author,
 marked **unticketed** — still counted, attributed to that author. A forge's own number ("Merge pull request #12")
 is never a work item.
 
+A work item of another project counts only where a line of the message starts
+with `<project>#<seq>:`, with or without `Merge ` before it, the form of a
+pull request title; it is kept as written, beside this project's own
+numbers. Nothing checks that such a project exists: a line starting
+`issue#5:` is taken as number 5 of a project `issue`. In the middle of a line
+another project's number is not read.
+
 The file is optional and read from the target branch's own tree; it adds
 patterns for numbers written without the project:
 
 | Key | Value |
 |---|---|
 | `ref=` | a regular expression matched against the subject line only; every match's one group is a work item number of the project |
+
+Do not set `ref=` in a repository several projects share: a number without a
+project is always taken as the asking project's.
 
 `#` lines and blank lines are ignored. An unknown key, a bad pattern or a
 pattern without exactly one group fails the read, so a typo never turns
