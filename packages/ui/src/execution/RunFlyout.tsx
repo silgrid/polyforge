@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { errorText, taskElapsed, workRow } from '@polyforge/contract';
-import type { CardRow, TaskRow } from '@polyforge/contract';
-import { hostJson, dateMinute, formatDuration, useScopedRead } from '@polyforge/ui/kit/browser';
+import type { CardRow, CellRef, TaskRow } from '@polyforge/contract';
+import { cellLabel, hostJson, dateMinute, formatDuration, useScopedRead } from '@polyforge/ui/kit/browser';
+import type { OpenWorkItem } from '@polyforge/ui/kit/browser';
 import type { SettingsHarnessCatalogs } from '@polyforge/ui/models';
 import type { ReactNode } from 'react';
 import { cardRef, cardTitle } from './RunCards.tsx';
@@ -10,8 +11,8 @@ import type { ButlerPending } from './butler-client.ts';
 import { RunView, type RenderStep } from './RunView.tsx';
 import type { WorkLabels } from './ButlerAsk.tsx';
 
-function TaskDetail({ row, catalogs, onOpenTask, labels }: {
-  row: CardRow; catalogs?: SettingsHarnessCatalogs; onOpenTask?: (task: TaskRow) => void; labels: WorkLabels;
+function TaskDetail({ row, cells, catalogs, onOpenTask, labels }: {
+  row: CardRow; cells?: readonly CellRef[]; catalogs?: SettingsHarnessCatalogs; onOpenTask?: (task: TaskRow) => void; labels: WorkLabels;
 }) {
   const taskId = row.taskId ?? row.key;
   const path = `/api/polyforge/tasks/${encodeURIComponent(taskId)}?${new URLSearchParams({ profile: row.profile })}`;
@@ -29,7 +30,7 @@ function TaskDetail({ row, catalogs, onOpenTask, labels }: {
     <dl className="run-kv">
       <dt>任务</dt><dd>{taskId}</dd>
       <dt>项目</dt><dd>{row.project}</dd>
-      <dt>AIHub</dt><dd>{row.profile}</dd>
+      <dt>AIHub</dt><dd>{cellLabel(cells, row.profile)}</dd>
       {model && <><dt>模型</dt><dd title={model}>{labels.candidateLabel(model, catalogs)}</dd></>}
       {detail?.startedAt && <><dt>开始时间</dt><dd>{dateMinute(detail.startedAt)}</dd></>}
       {elapsed !== undefined && <><dt>已运行</dt><dd>{formatDuration(elapsed)}</dd></>}
@@ -47,9 +48,9 @@ function TaskDetail({ row, catalogs, onOpenTask, labels }: {
   </>;
 }
 
-export function RunFlyout({ row, anchor, phone, catalogs, onClose, onOpenWorkItem, onOpenTask, labels, asks, onAnswered, renderStep }: {
-  row: CardRow; anchor: React.RefObject<HTMLElement | null>; phone: boolean; catalogs?: SettingsHarnessCatalogs; onClose: () => void;
-  onOpenWorkItem?: (wi: string) => void; onOpenTask?: (task: TaskRow) => void;
+export function RunFlyout({ row, cells, anchor, phone, catalogs, onClose, onOpenWorkItem, onOpenTask, labels, asks, onAnswered, renderStep }: {
+  row: CardRow; cells?: readonly CellRef[]; anchor: React.RefObject<HTMLElement | null>; phone: boolean; catalogs?: SettingsHarnessCatalogs; onClose: () => void;
+  onOpenWorkItem?: OpenWorkItem; onOpenTask?: (task: TaskRow) => void;
   labels: WorkLabels;
   asks?: readonly ButlerPending[];
   onAnswered: () => unknown;
@@ -74,7 +75,7 @@ export function RunFlyout({ row, anchor, phone, catalogs, onClose, onOpenWorkIte
   }, [anchor, phone]);
   useEffect(() => { box.current?.focus({ preventScroll: true }); }, [key]);
   const ref = cardRef(row), title = cardTitle(row) || ref;
-  const openTicket = wi && onOpenWorkItem ? <button type="button" className="shell-button run-flyout-open" data-tap onClick={() => onOpenWorkItem(wi)}>打开工单</button> : undefined;
+  const openTicket = wi && onOpenWorkItem ? <button type="button" className="shell-button run-flyout-open" data-tap onClick={() => onOpenWorkItem(wi, row)}>打开工单</button> : undefined;
   return <div ref={box} className="run-flyout" role="dialog" aria-label={`运行详情 ${ref}`} tabIndex={-1}
     data-phone={phone || undefined} style={place}
     onKeyDown={event => {
@@ -93,7 +94,7 @@ export function RunFlyout({ row, anchor, phone, catalogs, onClose, onOpenWorkIte
       <button type="button" className="shell-button run-flyout-close" data-tap="wide" onClick={onClose} aria-label="关闭运行详情">✕</button>
     </header>
     {row.reason && <p className="run-muted run-flyout-reason">{row.reason}</p>}
-    {!wi ? <TaskDetail row={row} catalogs={catalogs} onOpenTask={onOpenTask} labels={labels} />
+    {!wi ? <TaskDetail row={row} cells={cells} catalogs={catalogs} onOpenTask={onOpenTask} labels={labels} />
       : row.status === 'queued' && !row.waiting && !asks?.length ? undefined
       : <RunView key={key} hub={row.profile} project={row.project} wi={wi} title={title} labels={labels} renderStep={renderStep} asks={asks} onAnswered={onAnswered}
         takingOver={row.waiting} />}

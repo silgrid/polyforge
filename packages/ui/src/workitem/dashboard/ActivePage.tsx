@@ -10,7 +10,7 @@ import {
 } from './model.ts';
 import type { ActiveTag, Grouping, LiveFilter } from './model.ts';
 import { GapNote, ItemName, Loading, ReadError, Tag } from './parts.tsx';
-import { HostError } from '@polyforge/ui/kit/browser';
+import { HostError, type OpenWorkItem } from '@polyforge/ui/kit/browser';
 import { dashboardPaths, readDashboard, refreshMs, usePolledRead } from './reads.ts';
 
 export const perPage = 25;
@@ -31,7 +31,7 @@ type Props = {
   selected?: Row; onSelect: (row: Row | undefined) => void;
   bundles: readonly string[]; onRows: (rows: readonly Row[]) => void;
   projectOf: (name: string) => DashboardProject | undefined;
-  onOpenWorkItem?: (wi: string) => void;
+  onOpenWorkItem?: OpenWorkItem;
   token: number;
 };
 

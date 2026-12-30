@@ -20,7 +20,6 @@ function choicesOf(analysis: LaneAnalysis | undefined): Choices {
 
 const rate = (value: number | null) => value === null ? '—' : `${Math.round(value * 100)}%`;
 const duration = (seconds: number | null) => seconds === null ? '—' : formatDuration(seconds * 1000, true);
-const placeLabel = (place: AnalysisPlace, several: boolean) => several ? `${place.profile} · ${place.project}` : place.project;
 
 function Stats({ block }: { block: StatsBlock }) {
   const failing = block.step_failures.slice(0, 3);
@@ -62,11 +61,11 @@ function verdictText(analysis: LaneAnalysis): string | undefined {
 }
 
 export function LaneAnalysisDialog({ lane, places, readOnly, client, onClose, onImprove }: {
-  lane: string; places: readonly AnalysisPlace[]; readOnly: boolean; client?: LaneClient; onClose: () => void;
+  lane: string; places: readonly (AnalysisPlace & { label: string })[]; readOnly: boolean; client?: LaneClient; onClose: () => void;
   onImprove?: (place: AnalysisPlace, suggestions: Suggestion[]) => void;
 }) {
   const [at, setAt] = useState(0);
-  const place = places[at]!;
+  const { profile, project } = places[at]!, place = { profile, project };
   const [days, setDays] = useState(defaults.days);
   const [version, setVersion] = useState(defaults.version);
   const [allProjects, setAllProjects] = useState(defaults.allProjects);
@@ -137,7 +136,7 @@ export function LaneAnalysisDialog({ lane, places, readOnly, client, onClose, on
     <p className="wf-muted">统计这条工作流在所选时间里跑过的工单（所有主机的都算），先由程序算出发现，再请模型只就有证据的发现给改进意见。</p>
     <div className="wf-analysis-controls">
       {places.length > 1 && <Field label="项目"><select aria-label="项目" value={at} onChange={event => setAt(Number(event.target.value))}>
-        {places.map((row, i) => <option key={`${row.profile}:${row.project}`} value={i}>{placeLabel(row, new Set(places.map(item => item.profile)).size > 1)}</option>)}</select></Field>}
+        {places.map((row, i) => <option key={`${row.profile}:${row.project}`} value={i}>{new Set(places.map(item => item.profile)).size > 1 ? row.label : row.project}</option>)}</select></Field>}
       {!readOnly && <>
       <Field label="时间"><select aria-label="时间" value={days} onChange={event => setDays(Number(event.target.value))}>
         {windows.map(value => <option key={value} value={value}>最近 {value} 天</option>)}</select></Field>

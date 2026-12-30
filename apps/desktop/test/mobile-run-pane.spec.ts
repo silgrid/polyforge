@@ -1,7 +1,9 @@
 // carries: packages/ui/src/execution/RunPane.tsx, packages/ui/src/execution/TicketConversation.tsx, packages/ui/src/execution/StepFlyout.tsx, apps/desktop/test/run-world.ts, packages/ui/src/execution/RunFlyout.tsx, packages/ui/src/execution/QueueTab.tsx, packages/ui/src/execution/run-pane.css, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, apps/desktop/src/renderer/app-shell.css, apps/desktop/test/butler-fixture.mjs, packages/ui/src/workitem/WorkItemParts.tsx, packages/ui/src/execution/**
 import { expect, test } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import { button, expectFinger, expectTaps, missed } from './finger-target.ts';
 import { signIn } from './page-fixture.ts';
+import { cards as twinCards, openTwins, showSession, showTool } from './twin-world.ts';
 import { ask, at, broadcast, cardOf, catalogs, composer, conversation, expectCountCorners, filterOf, headOf, hubRows, hubs, hubTab, hubWorld, longHistory, openPane, pane, pickProject, queueCard, queueWorld, shot, stepCell, stepFlyout, tool, toQueue, toRunning, wokenRun, world, writes } from './run-world.ts';
 
 test.describe.configure({ timeout: 60_000 });
@@ -335,4 +337,42 @@ test('队列是空的 @phone-390-only', async ({ page }) => {
   await go.tap();
   await expect(pane(page).getByText('没有还没开跑的工单')).toBeVisible();
   await shot(page, 'phone-2-empty');
+});
+
+test('same-named projects fit @phone-390-only', async ({ page }) => {
+  const long = 'platform-engineering-tokyo-shared';
+  const whole = async (parts: ReturnType<Page['locator']>) => {
+    for (const part of await parts.all()) expect(await part.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+  };
+  const notice = page.locator('.work-notice');
+  await openTwins(page);
+  await showTool(page, '运行态');
+  await pane(page).getByRole('tab', { name: /^队列/ }).click();
+  const refs = pane(page).locator('.queue-card b');
+  await expect(refs).toHaveText(['shop#12 · team', 'shop#12 · lab', 'legacy#1']);
+  await whole(refs);
+  await shot(page, 'twins-queue');
+  await pane(page).getByRole('button', { name: /^legacy#1 / }).click();
+  await expect(notice.getByRole('alert')).toHaveText('工单 legacy#1 在已停用的工作空间「旧后台」里。先在电脑上到「设置 › 工作空间」启用它，再打开。');
+  await expect(pane(page)).toBeHidden();
+  await whole(notice);
+  await shot(page, 'twins-disabled');
+  await showSession(page, /elsewhere/, '随便问问');
+  await tool(page).click();
+  await page.getByRole('button', { name: 'shop#12', exact: true }).first().click();
+  await expect(notice.getByRole('button')).toHaveText(['team', 'lab']);
+  await whole(notice);
+  await shot(page, 'twins-asked');
+
+  const named = twinCards.filter(card => card.profile === 'lab').map(card => ({ ...card, key: `${card.key}:long`, profile: long }));
+  await openPane(page, { analyses: [], runs: {}, rows: hubRows([{ name: 'team', projects: ['shop'] }, { name: long, projects: ['shop'] }]),
+    cards: [...named, { ...named[0]!, key: 'running', group: 'running', status: 'running' }] }, [], [{ name: 'team', projects: ['shop'] }, { name: long, projects: ['shop'] }]);
+  for (const tab of [/^运行态/, /^队列/]) {
+    await pane(page).getByRole('tab', { name: tab }).click();
+    const names = pane(page).locator('.run-card b:visible, .queue-card b:visible');
+    await expect(names.first()).toContainText(long);
+    await whole(names);
+    await shot(page, `twins-long-${String(tab).includes('队列') ? 'queue' : 'running'}`);
+  }
 });

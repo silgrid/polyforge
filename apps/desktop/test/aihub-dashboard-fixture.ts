@@ -91,6 +91,7 @@ export type DashState = {
   issue?: DashboardIssue;
   gap?: DashboardGap;
   noProjects?: boolean;
+  alsoBound?: string;
   rows: Record<DashboardStatus, Row[]>;
   agents: DashboardAgents['agents'];
   agentsCapped?: true;
@@ -108,6 +109,7 @@ const projectRows = (state: DashState): DashboardProject[] => [
   { id: 'prj_sandbox', name: 'sandbox', status: 'active', myRole: state.admin ? null : 'viewer', memberCount: 2, repoCount: 0, canManage: state.admin,
     bound: ['/fixture/sandbox'] },
   { id: 'prj_legacy', name: 'legacy', status: 'deactivated', myRole: null, memberCount: 1, repoCount: 0, canManage: state.admin, bound: [] },
+  ...state.alsoBound ? [{ id: 'prj_also', name: state.alsoBound, status: 'active', myRole: 'writer', memberCount: 1, repoCount: 0, canManage: false, bound: ['/fixture/site'] }] : [],
 ].filter(project => !state.noProjects && (!state.projectScope || project.name === state.projectScope)) as DashboardProject[];
 
 const mine = (row: Row) => row.reporter === me.id || row.assignee === me.id;

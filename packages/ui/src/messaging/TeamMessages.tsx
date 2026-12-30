@@ -20,6 +20,7 @@ import { Button, ConfirmDialog, Dialog, ErrorDetail, Field, toast, useClosed } f
 import { connectionLost, HostError, hostJson, outcomeUnknown } from '../kit/host-login.ts';
 import { FoldedMarkdown } from '../kit/FoldedMarkdown.tsx';
 import { WorkRefs } from '../kit/SafeSessionMarkdown.tsx';
+import type { OpenWorkItem } from '../kit/work-ref.ts';
 import { continueMarkdownLists } from '../kit/markdown-list-continuation.ts';
 import '../kit/settings/inline.css';
 import './team-messages.css';
@@ -57,7 +58,7 @@ type Props = {
   onClose: () => void;
   onUnread: (count: number) => void;
   onAsk?: (ask: ChatAsk) => void;
-  onOpenWorkItem?: (id: string) => void;
+  onOpenWorkItem?: OpenWorkItem;
   contactsWidth?: number;
   onContactsWidth: (width: number) => void;
   scope?: DataScope;
@@ -449,7 +450,8 @@ function TeamInbox({ params, refreshSlot, open, icon, onUnread, onUnsent, onAsk,
   useStreamEnd(stream, open && id !== undefined ? messages.at(-1)?.id : undefined, picked !== undefined);
   const slugs = projects.map(project => escapeRegExp(project.name)).join('|');
   const named = useMemo(() => workItemPattern(slugs), [slugs]);
-  const refs = useWorkRefs(onOpenWorkItem, named);
+  const openTicket = onOpenWorkItem && ((id: string) => onOpenWorkItem(id, params));
+  const refs = useWorkRefs(openTicket, named);
   useLayoutEffect(() => {
     const target = focusAfterSelection.current;
     if (!target || !open) return;
@@ -745,8 +747,8 @@ function TeamInbox({ params, refreshSlot, open, icon, onUnread, onUnsent, onAsk,
                   {!(message.images?.length && message.text === imagesOnlyText) && <FoldedMarkdown text={message.text} asWritten />}
                   {message.images && <MessageImages message={message} params={params}
                     onDeleted={message.mine && !picked ? image => imageDeleted(message, image) : undefined} />}
-                  <div className="team-messages-actions">{message.aboutWi && (onOpenWorkItem
-                    ? <WorkItemLink id={message.aboutWi} open={onOpenWorkItem} />
+                  <div className="team-messages-actions">{message.aboutWi && (openTicket
+                    ? <WorkItemLink id={message.aboutWi} open={openTicket} />
                     : <span className="team-messages-ref">{message.aboutWi}</span>)}
                     {picked ? <label className="team-messages-pick"><input type="checkbox" checked={picked.has(message.id)}
                       onChange={event => pick(message.id, event.target.checked)} />选这条</label> : <span className="team-messages-hover">

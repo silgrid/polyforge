@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { JobDetail } from '@polyforge/contract';
 import type { DashboardItem, DashboardProject, Row } from '@polyforge/contract';
 import { jobDetail, listFailure, workflowLabel, workflowSteps } from '@polyforge/contract';
-import { dateMinute } from '@polyforge/ui/kit/browser';
+import { dateMinute, type OpenWorkItem } from '@polyforge/ui/kit/browser';
 import { HostError } from '@polyforge/ui/kit/browser';
 import { statusLabel, stepLabel } from '../labels.tsx';
 import { JiraIssue } from '../WorkDetails.tsx';
@@ -53,7 +53,7 @@ const at = (value: string | undefined) => (value && dateMinute(value)) || '—';
 export function ItemDetail({ phone = false, profile, row, now, project, onBack, onOpenWorkItem }: {
   phone?: boolean;
   profile: string; row: Row; now: number; project?: DashboardProject;
-  onBack: () => void; onOpenWorkItem?: (wi: string) => void;
+  onBack: () => void; onOpenWorkItem?: OpenWorkItem;
 }) {
   const read = usePolledRead(dashboardPaths.item(profile, row.id), readItem);
   const item = read.value?.item;
@@ -110,7 +110,7 @@ export function ItemDetail({ phone = false, profile, row, now, project, onBack, 
         {once?.error && <ReadError error={once.error} />}
       </div> : <p className="dash-empty">{shown.status === 'ready' ? '还没有机器认领，没有步骤可读。' : '此工单当前不在执行，没有可读的步骤。'}</p>}
     <div className="dash-detail-jumps">
-      {bound && onOpenWorkItem && <button type="button" className="dash-link" onClick={() => onOpenWorkItem(shown.id)}>在「工单」中打开 ›</button>}
+      {bound && onOpenWorkItem && <button type="button" className="dash-link" onClick={() => onOpenWorkItem(shown.id, { profile, project: shown.project })}>在「工单」中打开 ›</button>}
       {project && !bound && project.status === 'active' && <span className="dash-bind"><span className="dash-warn">本机未绑定此项目</span>
         <SettingsJump jump={{ to: 'workspaces' }} /></span>}
     </div>
