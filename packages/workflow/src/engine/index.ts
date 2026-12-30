@@ -7,5 +7,6 @@ export * from './records.ts';
 export * from './run.ts';
 export * from './slots.ts';
 export * from './snapshot.ts';
+export * from './start.ts';
 export * from './step.ts';
 export * from './store.ts';

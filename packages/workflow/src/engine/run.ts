@@ -4,18 +4,21 @@ import type { LaneStep } from '@polyforge/contract';
 import { ERROR_CODES } from '@polyforge/contract/host';
 import type { Decision, Expect, Run } from '../model/run.ts';
 import { check } from './check.ts';
+import { commands } from './commands.ts';
 import { checkDone } from './done.ts';
 import { evidence, handoff, handoffs, validateHandoff, type HandoffInput } from './records.ts';
 import { frozenLane } from './snapshot.ts';
+import { steps } from './start.ts';
 import { activeStep, type Choice, type RunOptions, type RunParts, type RunPrincipal } from './step.ts';
 
 type Id = { wi: string };
 export type DecideInput = Id & Omit<Decision, 'kind' | 'released'> & { expect: Expect; question?: string; options?: Choice[] };
-type Life = { release(wi: string): void; close(session: string): Promise<void>; stop(input: Id): Promise<Run> };
 
 /** What the butler and the steps do to a run, whatever the run is for. */
-export function runs(options: RunOptions, parts: RunParts, life: Life) {
+export function runs(options: RunOptions, parts: RunParts) {
   const { guard } = options, { dir } = parts;
+  const { command, cleanup } = commands(options, parts);
+  const life = steps(options, parts, cleanup);
   async function decide(input: DecideInput) {
     const { wi, expect, question, options: choices, ...rest } = input;
     const decision = { ...rest } as Omit<Decision, 'kind'>;
@@ -43,6 +46,9 @@ export function runs(options: RunOptions, parts: RunParts, life: Life) {
   }
   const present = (run: Run): Run => ({ ...run, lane: { ...run.lane, repos: frozenLane(run.lane).repos.filter(({ dir }) => existsSync(dir)) } });
   const handlers = {
+    '/agent/start': life.step,
+    '/run/stop': life.stop,
+    '/step/run': command,
     '/run/check': ({ wi, step }: Id & { step: string }) => check(parts, present(guard.get(wi)), dir(wi), step),
     '/run/show': async ({ wi }: Id) => {
       const { lane, ...run } = guard.get(wi);
@@ -96,7 +102,7 @@ export function runs(options: RunOptions, parts: RunParts, life: Life) {
     return decideStopped(run, { action: 'park', why: 'owner 暂停' });
   }
   function resume(wi: string) { return guard.apply(wi, { kind: 'run.resumed' }); }
-  return { handlers, decide, decideStopped, pause, resume };
+  return { handlers, life, decide, decideStopped, pause, resume };
 }
 
 /** A step's own paths serve it while it is dispatched or awake, the others the user and the butler. */

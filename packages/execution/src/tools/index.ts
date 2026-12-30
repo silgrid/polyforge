@@ -1,5 +1,5 @@
-import type { CandidateHarness, QuotaWait } from '@polyforge/contract';
-import { runs, serve, type DecideInput, type RunParts, type RunPrincipal } from '@polyforge/workflow/host';
+import type { QuotaWait } from '@polyforge/contract';
+import { runs, serve, type DecideInput, type RunParts, type RunPrincipal, type StepInput } from '@polyforge/workflow/host';
 import { auditEnabled, frozenLane, heads } from './snapshot.ts';
 export { auditEnabled, heads, type Repo, type Snapshot } from './snapshot.ts';
 import { stepServices, activeStep, type StepServices } from './step.ts';
@@ -7,8 +7,8 @@ import { projectTools, type ProjectServices } from './project.ts';
 import { gitTool, type ToolForge } from './git.ts';
 export { pullRequests } from './forge.ts';
 export type { ToolForge, ForgeInput } from './git.ts';
-import { commands, type CommandInput } from './commands.ts';
-import { lifecycle, type StartOptions } from './start.ts';
+import type { CommandInput } from './commands.ts';
+import { claims, stepParts, type StartOptions } from './start.ts';
 import { plan } from './plan.ts';
 export { plan, type PlanCommand } from './plan.ts';
 export { git as readGit } from '../taskrepo/index.ts';
@@ -37,7 +37,7 @@ export type ToolOptions = StartOptions & ProjectServices & {
 type Ticket = { wi: string };
 export type ToolInputs = {
   '/run/start': Ticket;
-  '/agent/start': Ticket & { role: 'step'; step: string; resume?: boolean; harness?: CandidateHarness; model?: string; effort?: string; context?: string };
+  '/agent/start': StepInput;
   '/run/show': Ticket;
   '/run/check': Ticket & { step: string };
   '/run/evidence': Ticket & { step?: string; label?: string; head?: string };
@@ -69,7 +69,7 @@ export function draftReason(ledger: readonly LedgerEntry[]): string | undefined 
 /** What the engine asks of a ticket. */
 function ticketParts(options: ToolOptions): RunParts {
   return {
-    dir: wi => capsuleDir(options.root, wi), heads, plan: planFor, owed: ticketOwes(options),
+    ...stepParts(options), dir: wi => capsuleDir(options.root, wi), heads, plan: planFor, owed: ticketOwes(options),
     over(why, run) {
       if (!isReplanBlock(why)) return;
       if (!why.slice(ReplanReasonPrefix.length).trim()) throw new Error('Replan requires a reason');
@@ -86,20 +86,15 @@ function ticketParts(options: ToolOptions): RunParts {
 export function runTools(options: ToolOptions) {
   const { guard } = options;
   const parts = ticketParts(options), { dir } = parts;
-  const { command, cleanup } = commands(options, parts);
-  const life = lifecycle(options, cleanup);
-  const { handlers: engine, decide, decideStopped, pause, resume } = runs(options, parts, life);
+  const { handlers: engine, life, decide, decideStopped, pause, resume } = runs(options, parts);
   const { register, paths } = projectTools(options);
   const handlers = {
     ...paths,
     ...engine,
-    '/run/start': life.start,
+    '/run/start': claims(options, life),
     '/run/sync': gitTool(options, 'sync', life),
     '/run/publish': gitTool(options, 'publish', life),
     '/run/merge': gitTool(options, 'merge', life),
-    '/agent/start': life.step,
-    '/run/stop': life.stop,
-    '/step/run': command,
     '/step/plan': (input: ToolInputs['/step/plan'], p: ToolPrincipal) => {
       const run = activeStep(options, p);
       return plan(frozenLane(run.lane).repos, dir(run.wi), input, auditEnabled(run, run.step));

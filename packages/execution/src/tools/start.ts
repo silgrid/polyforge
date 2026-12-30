@@ -2,13 +2,12 @@ import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } 
 import { join } from 'node:path';
 import { cloneRepo, gitStderr, runGit } from '../taskrepo/index.ts';
 import { agyStepRefusal, cleanupDispatch, conciseRule, STEP_WORKSPACE_RULES_ENV, type Dispatch, type Harness, type Start, type StepAccess } from '@polyforge/session/host';
-import { candidatePicksOf, harnessFacts, mailWait, modelRef, readCandidate, reasonCode, type LaneHeader, type LanePin, type LaneStep } from '@polyforge/contract';
-import { ERROR_CODES } from '@polyforge/contract/host';
+import { candidatePicksOf, harnessFacts, modelRef, readCandidate, type LaneHeader, type LanePin, type LaneStep } from '@polyforge/contract';
 import type { FrozenSettings } from '@polyforge/workspace';
 import type { Mailbox, MailDispatch, MailPrincipal, Message, Project as MailScope } from '@polyforge/messaging';
-import type { workflow } from '@polyforge/workflow/host';
-import { errorText, PfError, write, writeFileAtomic } from '@polyforge/kernel';
-import { capsuleDir, memberSteps, returnedToDraft, type Guard, type Run } from '../guard/index.ts';
+import type { MemberFailure, RunParts, steps, workflow } from '@polyforge/workflow/host';
+import { write, writeFileAtomic } from '@polyforge/kernel';
+import { capsuleDir, returnedToDraft, type Guard, type Run } from '../guard/index.ts';
 import { ticketAddressBook } from '../addressbook.ts';
 import { CapsuleJSON } from '../gitops/layout.ts';
 import { EventTaskWIPNotApplied } from '../gitops/index.ts';
@@ -23,9 +22,6 @@ export type Claim = {
 type Issued = Pick<Dispatch, 'env' | 'stepAgent' | 'commandPath' | 'stationPath'> & {
   language?: string; revoke(): void; bind?(session: string): void;
 };
-export type MemberFailure = { wi: string; step: string; session?: string; model?: string; reason: string };
-export type WakeInput = { wi: string; step: string; from: string; signal?: AbortSignal };
-export type WakeResult = { state: 'awake' | 'started' | 'queued'; step: string; session?: string };
 export type StartOptions = {
   claim?(wi: string, signal?: AbortSignal): Promise<Claim>;
   snapshot?: ReturnType<typeof workflow>['lanes']['snapshot'];
@@ -75,13 +71,6 @@ function workspaceRules(options: StartOptions, project: string): WorkspaceRules 
   if (!content.trim()) return undefined;
   return { path, content };
 }
-function candidateSpec(harness?: string, model?: string, effort?: string): string | undefined {
-  const any = harness !== undefined || model !== undefined || effort !== undefined;
-  if (!any) return;
-  if (!harness) throw new Error('Invalid model candidate: expected --harness with --model');
-  if (!model) throw new Error('Invalid model candidate: expected --model');
-  return `${harness}:${model}${effort ? `:${effort}` : ''}`;
-}
 function stepCandidate(options: StartOptions, run: Run, step: string, explicit?: string): Pick<Start, 'harness' | 'requested'> {
   const project: ProjectSettings = run.settings;
   const name = explicit ?? (project.step?.[step]?.models ?? project.models)?.[0];
@@ -106,6 +95,29 @@ function sessionAccess(access: LaneStep['access']): StepAccess | undefined {
   type Action = NonNullable<StepAccess['deny']>[number];
   if (deny && !deny.every((a): a is Action => ['push', 'install', 'destructive'].includes(a) || a.startsWith('cmd:'))) throw new Error('Invalid access.deny');
   return { files, network, deny };
+}
+
+/** How a ticket's step is opened: on which model, under which rules, and what it is told besides its workflow. */
+export function stepParts(options: ToolOptions): Pick<RunParts, 'candidate' | 'prepare' | 'opening' | 'background' | 'cleanup'> {
+  return {
+    candidate: (run, step, explicit) => stepCandidate(options, run, step, explicit),
+    prepare(asked, harness, project) {
+      const access = sessionAccess(asked);
+      const refusal = harness === 'antigravity' ? agyStepRefusal(access) : undefined;
+      if (refusal) throw new Error(refusal);
+      const rules = workspaceRules(options, project);
+      const ruleText = harness !== 'pi' && rules
+        ? `# Workspace rules (${rules.path})\n\n${rules.content}` : undefined;
+      return { access, ruleText, ...(harness === 'pi' && rules && { env: { [STEP_WORKSPACE_RULES_ENV]: rules.path } }) };
+    },
+    opening: () => conciseRule(),
+    async background(run, step) {
+      const { memory, childrenBranch } = frozenLane(run.lane);
+      return [ticketAddressBook(options.guard, options.root, run.wi), memory, childrenBranch && 'Children: runtime-state/children.json',
+        await options.inject?.(run, step)];
+    },
+    cleanup: cleanupDispatch,
+  };
 }
 
 type Checkout = Awaited<ReturnType<Guard['checkout']>>;
@@ -138,55 +150,10 @@ async function materialize(root: string, wi: string, claim: Claim, header: LaneH
   return { repos, childrenBranch };
 }
 
-export function lifecycle(options: ToolOptions, cleanup: (session: string) => void) {
-  const { root, hub, guard, sessions } = options;
-  type Entry = {
-    wi: string; step: string; dispatch: Issued; pending?: string; stopBrief?: () => void; brief?: { text: string; dispatch: string };
-    notes: Set<string>;
-  };
-  const issued = new Map<string, Entry>();
-  const stepTails = new Map<string, Promise<unknown>>();
-  const stopEpoch = new Map<string, number>();
-  guard.onExpire(id => options.mailbox?.expireDispatch?.(id));
-  function stepQueue<T>(wi: string, step: string, fn: () => Promise<T>): Promise<T> {
-    const key = `${wi}\0${step}`;
-    const previous = stepTails.get(key) ?? Promise.resolve();
-    const next = previous.catch(() => {}).then(fn);
-    stepTails.set(key, next);
-    return next.finally(() => { if (stepTails.get(key) === next) stepTails.delete(key); });
-  }
-  async function withSteps<T>(wi: string, fn: () => Promise<T>): Promise<T> {
-    const steps = memberSteps(frozenLane(guard.get(wi).lane).header).sort();
-    const run = (index: number): Promise<T> => index >= steps.length ? fn() : stepQueue(wi, steps[index], () => run(index + 1));
-    return run(0);
-  }
-  function takeBrief(id: string, key: string) {
-    const entry = issued.get(id);
-    if (entry?.brief?.dispatch !== key) return;
-    const brief = entry.brief;
-    entry.brief = undefined;
-    return brief;
-  }
+export function claims(options: ToolOptions, { acquireSlot, release }: Pick<ReturnType<typeof steps>, 'acquireSlot' | 'release'>) {
+  const { root, hub, guard } = options;
   const jobs = new Map<string, Promise<Run & { lane: Snapshot }>>();
   const key = (wi: string) => `${hub}/${wi}`;
-  const release = (wi: string) => guard.slots.release('job', key(wi));
-  const slotWaits = new Map<string, Promise<void>>();
-  function acquireSlot(wi: string, signal?: AbortSignal): Promise<void> {
-    signal?.throwIfAborted();
-    let wait = slotWaits.get(wi);
-    if (!wait) {
-      const next = guard.slots.acquire('job', key(wi)).finally(() => { if (slotWaits.get(wi) === next) slotWaits.delete(wi); });
-      slotWaits.set(wi, next);
-      wait = next;
-    }
-    if (!signal) return wait;
-    return new Promise<void>((resolve, reject) => {
-      const abort = () => reject(signal.reason ?? new Error('Aborted'));
-      signal.addEventListener('abort', abort, { once: true });
-      wait!.then(() => { signal.removeEventListener('abort', abort); resolve(); },
-        error => { signal.removeEventListener('abort', abort); reject(error); });
-    });
-  }
   function freezeText(dir: string, claim: Claim) {
     write(join(dir, 'work-item.md'), Buffer.from(claim.content ?? ''), 0o644);
     write(join(dir, 'work-item.goal'), Buffer.from(claim.goal ?? ''), 0o644);
@@ -259,388 +226,9 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
       return await guard.open(wi, frozen.lane, frozen.settings) as Run & { lane: Snapshot };
     } catch (err) { release(wi); throw err; }
   }
-  function start({ wi }: ToolInputs['/run/start'], _: ToolPrincipal, signal?: AbortSignal) {
+  return function start({ wi }: ToolInputs['/run/start'], _: ToolPrincipal, signal?: AbortSignal) {
     const pending = jobs.get(wi) ?? claimRun(wi, signal).finally(() => jobs.delete(wi));
     jobs.set(wi, pending);
     return pending;
-  }
-  async function close(session: string, cause?: string) {
-    const entry = issued.get(session);
-    issued.delete(session);
-    entry?.stopBrief?.();
-    entry?.dispatch.revoke();
-    try { await sessions?.stop({ kind: 'user' }, { id: session }); }
-    finally {
-      // Not before: its commands may still wind down, and the next exclusive one would start beside them.
-      cleanup(session);
-      await options.mailbox?.expireDispatch?.(session, 'dispatch-ended', undefined, { retainFormal: cause === 'station_restart' });
-      if (entry) await cleanupDispatch(entry.wi, entry.dispatch.env);
-    }
-  }
-  async function markWokenStopped(wi: string, step: string, session: string) {
-    const woken = guard.members(wi).woken[step];
-    if (woken?.session !== session || !woken.live) return;
-    try {
-      await guard.setWoken(wi, step, { session, seq: woken.seq, at: woken.at, ...(woken.model !== undefined && { model: woken.model }), live: false });
-    } catch {}
-  }
-  async function ended(session: string, cause?: string) {
-    const view = guard.view(session);
-    const entry = issued.get(session);
-    const wi = view?.wi ?? entry?.wi;
-    const step = view?.step ?? entry?.step;
-    if (!wi || !step) return;
-    await stepQueue(wi, step, async () => {
-      const current = guard.get(wi);
-      const located = guard.view(session);
-      if (current.session === session) {
-        await close(session, cause);
-        if (guard.get(wi).session === session) await guard.apply(wi, { kind: 'step.ended', session, cause });
-        return;
-      }
-      const woken = located?.round === 0 ? guard.members(wi).woken[located.step] : undefined;
-      const live = woken?.session === session && woken.live;
-      await close(session, cause);
-      if (!live) return;
-      const model = woken?.model;
-      await markWokenStopped(wi, located!.step, session);
-      if (cause && cause !== 'ended_without_result' && cause !== 'stopped' && cause !== 'aborted') {
-        options.memberFailed?.({ wi, step: located!.step, session, ...(model && { model }), reason: cause });
-      }
-    });
-  }
-  async function stop({ wi }: ToolInputs['/run/stop']) {
-    const { session } = guard.get(wi);
-    stopEpoch.set(wi, (stopEpoch.get(wi) ?? 0) + 1);
-    if (session) {
-      const held = guard.held(wi);
-      await close(session, 'stopped');
-      if (guard.get(wi).session === session) await guard.apply(wi, { kind: 'step.ended', session, cause: 'stopped', ...held })
-        .catch(error => { if (guard.get(wi).session === session) throw error; });
-    }
-    await guard.stopAll(wi, 'stopped');
-    return guard.get(wi);
-  }
-  async function step(input: ToolInputs['/agent/start'], p: ToolPrincipal, signal?: AbortSignal) {
-    if (input.role !== 'step') throw new PfError('DAEMON-400', 'Expected --role step');
-    if (!sessions || !options.dispatch) throw new Error('Step session service unavailable');
-    if (guard.get(input.wi).status === 'active') await acquireSlot(input.wi, signal);
-    return stepQueue(input.wi, input.step, () => runStep(input, p, signal));
-  }
-  function modelOf(run: Run, step: string) {
-    const settings = (run.settings as ProjectSettings).step?.[step];
-    return (settings?.models ?? (run.settings as ProjectSettings).models)?.[0];
-  }
-  function recordedModel(wi: string, run: Run, step: string, previous?: string, explicit?: string) {
-    if (!previous) return explicit ?? modelOf(run, step);
-    const woken = guard.members(wi).woken[step];
-    if (woken?.session === previous && woken.model !== undefined) return woken.model;
-    const last = guard.ledger(wi).map(e => e.change).findLast(c => c.kind === 'step.started' && c.step === step);
-    return last?.kind === 'step.started' ? last.model : modelOf(run, step);
-  }
-  function stepContext(run: Run, step: string) {
-    const { header } = frozenLane(run.lane);
-    const spec = header.steps.find(s => s.id === step);
-    if (!spec?.brief || !['session', 'tool:sync'].includes(spec.run)) throw new Error(`Unknown session step: ${step}`);
-    const cwd = capsuleDir(root, run.wi), lane = join(cwd, 'lane');
-    const settings = (run.settings as ProjectSettings).step?.[step];
-    const params = Object.entries({ ...header.params, ...settings?.params }).map(([k, v]) => [`PF_PARAM_${k.toUpperCase()}`, v]);
-    return { header, spec, cwd, lane, settings, params };
-  }
-  function prepareHarness(spec: NonNullable<ReturnType<typeof stepContext>>['spec'], harness: Harness | undefined, project: string) {
-    const access = sessionAccess(spec.access);
-    const refusal = harness === 'antigravity' ? agyStepRefusal(access) : undefined;
-    if (refusal) throw new Error(refusal);
-    const rules = workspaceRules(options, project);
-    const ruleText = harness !== 'pi' && rules
-      ? `# Workspace rules (${rules.path})\n\n${rules.content}` : undefined;
-    return { access, rules, ruleText };
-  }
-  function profileFor(run: Run, ctx: ReturnType<typeof stepContext>, step: string, dispatch: Issued,
-    harness: Harness | undefined, prep: ReturnType<typeof prepareHarness>, round: number, onStartupExit?: (cause: string) => void) {
-    const { commandPath, stationPath, stepAgent } = dispatch;
-    const profile: Dispatch = { kind: 'step', access: prep.access, capsuleDir: ctx.cwd, commandPath, stationPath, stepAgent, env: {
-      ...dispatch.env, ...(harness === 'pi' && prep.rules ? { [STEP_WORKSPACE_RULES_ENV]: prep.rules.path } : {}),
-      PF_WI_ID: run.wi, PF_CAPSULE: ctx.cwd, PF_LANE_DIR: ctx.lane, PF_STEP: step,
-      PF_ROUND: String(round), ...Object.fromEntries(ctx.params),
-    } };
-    if (onStartupExit) profile.onStartupExit = onStartupExit;
-    return profile;
-  }
-  async function stepText(run: Run, ctx: ReturnType<typeof stepContext>, step: string, round: number,
-    ruleText: string | undefined, context?: string, wakeFrom?: string, language?: string) {
-    const read = (name: string) => readFileSync(join(ctx.lane, name), 'utf8');
-    const body = [`${run.wi} · ${step}@${round}`, conciseRule(),
-      '还没轮到你时：可以读、跑检查、回信、建自己的检出目录、写自己的 `artifacts/` 记录；不改被审的代码，不提交。',
-      read('LANE.md'), read(ctx.spec.brief!), ticketAddressBook(guard, root, run.wi),
-      frozenLane(run.lane).memory, frozenLane(run.lane).childrenBranch && 'Children: runtime-state/children.json',
-      await options.inject?.(run, step), ruleText, `Handoffs: ${join(ctx.cwd, 'handoff.md')}`, context].filter(Boolean).join('\n\n');
-    const head = [wakeFrom && `还没正式轮到你，是 ${wakeFrom} 的消息叫醒了你。`,
-      language && (language === 'zh' ? 'Language: Simplified Chinese (zh-CN).' : 'Language: English.')].filter(Boolean).join('\n\n');
-    return head ? `${head}\n\n${body}` : body;
-  }
-  const deferred = (result: unknown) => result !== null && typeof result === 'object' &&
-    (result as { accepted?: unknown }).accepted === false && (result as { deferred?: unknown }).deferred === true;
-  const transient = (error: unknown) => {
-    const reason = reasonCode(error), wait = mailWait(reason);
-    return wait === 'notice' || wait === 'later' || reason === 'steer-unsupported';
   };
-  async function deliverOrWait(entry: Entry, p: ToolPrincipal, payload: { id: string; text: string; dispatch?: string },
-    signal: AbortSignal | undefined, onOk: () => Promise<unknown> | void, onFail?: (error: unknown) => void): Promise<'sent' | 'waiting'> {
-    const fail = onFail ?? (() => { void ended(payload.id, 'delivery failed').catch(() => {}); });
-    const attempt = async (): Promise<boolean> => {
-      try { return !deferred(await sessions!.deliver(p, payload, signal)); }
-      catch (error) { if (transient(error)) return false; throw error; }
-    };
-    if (await attempt()) { await onOk(); return 'sent'; }
-    if (!sessions!.onAvailable) return 'waiting';
-    let waiting = true;
-    const stop = sessions!.onAvailable(payload.id, 'user', () => {
-      if (!waiting) return;
-      void attempt().then(async ok => {
-        if (!ok || !waiting) return;
-        waiting = false;
-        stopBrief();
-        const current = issued.get(payload.id);
-        if (current) current.stopBrief = undefined;
-        try { await onOk(); } catch (error) { fail(error); }
-      }, error => {
-        if (!waiting) return;
-        waiting = false;
-        stopBrief();
-        const current = issued.get(payload.id);
-        if (current) current.stopBrief = undefined;
-        fail(error);
-      });
-    }, false, true);
-    const stopBrief = () => { waiting = false; stop(); };
-    entry.stopBrief = stopBrief;
-    return 'waiting';
-  }
-  async function sendNote({ wi, step, session, context }: { wi: string; step: string; session: string; context: string },
-    p: ToolPrincipal, signal?: AbortSignal) {
-    const entry = issued.get(session)!;
-    if (entry.notes.has(context)) return;
-    const refused = (reason: string) => new PfError(ERROR_CODES.ErrDaemonConflict,
-      `附言没送进正在跑的步骤 ${step}：${reason}。步骤照常在跑；改用 pf msg send --to agent:${guard.members(wi).agents[step]}@localhost --text '<原文>' 发给它，信会排队等到能送`);
-    if (entry.stopBrief) throw refused('本轮说明还没送到');
-    let result: unknown;
-    try { result = await sessions!.deliver(p, { id: session, text: `管家附言：${context}` }, signal); }
-    catch (error) { throw refused((error instanceof PfError ? error.detail : errorText(error)).replace(/[.。]$/, '')); }
-    const { accepted, reason } = (result ?? {}) as { accepted?: boolean; reason?: string };
-    if (accepted === false) throw refused(reason ?? '会话现在收不了');
-    entry.notes.add(context);
-  }
-  function awakeOf(wi: string, step: string, run: Run) {
-    if (run.status !== 'active') return undefined;
-    if (run.awaiting === 'session' && run.session && run.step === step && issued.has(run.session)) {
-      return { session: run.session, step, formal: true };
-    }
-    const woken = guard.members(wi).woken[step];
-    if (woken?.live && issued.has(woken.session) && guard.view(woken.session)?.round === 0) {
-      return { session: woken.session, step, formal: false, ...(woken.model !== undefined && { model: woken.model }) };
-    }
-    return undefined;
-  }
-  async function promote(wi: string, step: string, session: string, model: string | undefined, context: string | undefined,
-    p: ToolPrincipal, signal?: AbortSignal) {
-    const run = guard.get(wi);
-    if (run.awaiting !== 'butler') throw new Error('Run is busy');
-    const view = guard.view(session);
-    if (!view || view.wi !== wi || view.step !== step || view.round !== 0) throw new Error('Not the current session');
-    const selected = model ?? modelOf(run, step);
-    const active = await guard.apply(wi, { kind: 'step.started', step, session, ...(selected && { model: selected }) }, run, () => {
-      const woken = guard.members(wi).woken[step];
-      if (woken?.session !== session || !woken.live) throw new Error('Not the current session');
-    });
-    const entry = issued.get(session);
-    if (!entry) return { session, step, round: active.round };
-    entry.stopBrief?.();
-    entry.stopBrief = undefined;
-    const pending = entry.pending;
-    entry.pending = undefined;
-    if (context) entry.notes.add(context);
-    sessions?.promote?.(session);
-    const notice = `正式轮次 ${active.round}，当前步骤 ${step}${context ? `；管家附言：${context}` : ''}。`;
-    const text = pending ? `${notice}\n\n${pending}` : notice;
-    try {
-      await deliverOrWait(entry, p, { id: session, text }, signal, async () => {
-        if (pending !== undefined) await options.mailbox?.resume(session, 'ordinary');
-      });
-    } catch (error) {
-      await close(session, 'delivery failed');
-      if (guard.get(wi).session === session) await guard.apply(wi, { kind: 'step.ended', session, cause: 'delivery failed' });
-      throw error;
-    }
-    return { session, step, round: active.round };
-  }
-  async function runStep(input: ToolInputs['/agent/start'], p: ToolPrincipal, signal?: AbortSignal) {
-    const { wi, step, resume, context, harness, model, effort } = input;
-    const dispatchOf = options.dispatch;
-    if (!sessions || !dispatchOf) throw new Error('Step session service unavailable');
-    let run = guard.get(wi);
-    if (resume && (harness !== undefined || model !== undefined || effort !== undefined)) throw new Error('Cannot set --model on --resume');
-    const explicit = candidateSpec(harness, model, effort);
-    const awake = awakeOf(wi, step, run);
-    if (awake) {
-      if (awake.formal) {
-        if (context) await sendNote({ wi, step, session: awake.session, context }, p, signal);
-        return { session: awake.session, step, round: run.round };
-      }
-      if (!explicit) return promote(wi, step, awake.session, awake.model, context, p, signal);
-      await close(awake.session);
-      await markWokenStopped(wi, step, awake.session);
-      run = guard.get(wi);
-    }
-    if (run.awaiting !== 'butler') throw new Error('Run is busy');
-    const ctx = stepContext(run, step);
-    const previous = resume ? guard.previousSession(wi, step) : undefined;
-    const resumed = Boolean(resume && previous);
-    const candidate = resumed ? undefined : stepCandidate(options, run, step, explicit);
-    const selectedHarness = resumed ? (options.sessionHarness?.(previous!) ?? stepCandidate(options, run, step).harness) : candidate!.harness;
-    const prep = prepareHarness(ctx.spec, selectedHarness, run.lane.project);
-    const selected = recordedModel(wi, run, step, resumed ? previous : undefined, explicit);
-    let dispatch: Issued | undefined;
-    let id: string | undefined;
-    let startupExit: string | undefined;
-    try {
-      const round = run.round + 1;
-      dispatch = dispatchOf(wi, step, round, ctx.spec.hub ?? { verbs: [] });
-      const profile = profileFor(run, ctx, step, dispatch, selectedHarness, prep, round, resumed ? cause => { startupExit = cause; } : undefined);
-      const text = await stepText(run, ctx, step, round, prep.ruleText, context, undefined, resumed ? undefined : dispatch.language);
-      let failure: unknown;
-      if (candidate) id = (await sessions.start(p, { ...candidate, profile, cwd: ctx.cwd }, signal)).id;
-      else {
-        try { id = (await sessions.resume(p, { id: previous!, profile }, signal)).id; }
-        catch (error) {
-          if (!startupExit) throw error;
-          id = previous!;
-          failure = error;
-        }
-      }
-      dispatch.bind?.(id);
-      const entry: Entry = { wi, step, dispatch, notes: new Set(context ? [context] : []) };
-      issued.set(id, entry);
-      await options.mailbox?.hold?.(id);
-      const active = await guard.apply(wi, { kind: 'step.started', step, session: id, ...(selected && { model: selected }) }, run);
-      if (startupExit) throw failure;
-      const sessionId = id;
-      const payload = { id: sessionId, text, dispatch: `${hub}/${wi}/${step}/${active.round}/${sessionId}` };
-      let atBoundary = false;
-      if (resumed) await options.mailbox?.resume(sessionId, 'formal', () => {
-        atBoundary = true;
-        entry.brief = payload;
-      });
-      if (atBoundary) await options.mailbox?.resume(sessionId);
-      else await deliverOrWait(entry, p, payload, signal, () => options.mailbox?.resume(sessionId));
-      return { session: sessionId, step, round: active.round };
-    } catch (error) {
-      if (id && guard.get(wi).session === id) {
-        await close(id, startupExit ?? 'delivery failed');
-        if (guard.get(wi).session === id) await guard.apply(wi, { kind: 'step.ended', session: id, cause: startupExit ?? 'delivery failed' });
-      } else if (id) await close(id);
-      else dispatch?.revoke();
-      throw error;
-    }
-  }
-  async function wake(input: WakeInput, p: ToolPrincipal = { kind: 'user' }): Promise<WakeResult> {
-    const { wi, step, from, signal } = input;
-    const dispatchOf = options.dispatch;
-    if (!sessions || !dispatchOf) throw new Error('Step session service unavailable');
-    const epoch = stopEpoch.get(wi) ?? 0;
-    const initial = guard.get(wi);
-    if (initial.status !== 'active' || initial.tool) return { state: 'queued', step };
-    try { await acquireSlot(wi, signal); }
-    catch (error) {
-      if (signal?.aborted) throw error;
-      const cur = guard.get(wi);
-      if (cur.status !== 'active' || cur.tool) return { state: 'queued', step };
-      throw error;
-    }
-    return stepQueue(wi, step, async () => {
-      const run = guard.get(wi);
-      if ((stopEpoch.get(wi) ?? 0) !== epoch || run.status !== 'active' || run.tool) return { state: 'queued', step };
-      const awake = awakeOf(wi, step, run);
-      if (awake) {
-        if (!awake.formal) {
-          const entry = issued.get(awake.session);
-          if (!entry?.pending) await options.mailbox?.resume(awake.session, 'ordinary');
-        }
-        return { state: 'awake', session: awake.session, step };
-      }
-      const ctx = stepContext(run, step);
-      let id: string | undefined;
-      let dispatch: Issued | undefined;
-      let model = modelOf(run, step);
-      const abandoned = () => (stopEpoch.get(wi) ?? 0) !== epoch || guard.get(wi).status !== 'active' || !!guard.get(wi).tool;
-      const cleanup = async () => {
-        if (id) {
-          if (issued.has(id)) await close(id);
-          await markWokenStopped(wi, step, id);
-        } else dispatch?.revoke();
-      };
-      try {
-        const previous = guard.previousSession(wi, step);
-        let resumed = false;
-        let text = '';
-        if (previous) {
-          const harness = options.sessionHarness?.(previous) ?? stepCandidate(options, run, step).harness;
-          const prep = prepareHarness(ctx.spec, harness, run.lane.project);
-          const d = dispatchOf(wi, step, 0, ctx.spec.hub ?? { verbs: [] });
-          const profile = profileFor(run, ctx, step, d, harness, prep, 0);
-          try {
-            id = (await sessions.resume(p, { id: previous, profile }, signal)).id;
-            d.bind?.(id);
-            dispatch = d;
-            resumed = true;
-          } catch (error) {
-            d.revoke();
-            if (signal?.aborted) throw error;
-          }
-        }
-        if (resumed) model = recordedModel(wi, run, step, previous!);
-        if (!resumed) {
-          model = modelOf(run, step);
-          const candidate = stepCandidate(options, run, step);
-          const prep = prepareHarness(ctx.spec, candidate.harness, run.lane.project);
-          const d = dispatchOf(wi, step, 0, ctx.spec.hub ?? { verbs: [] });
-          const profile = profileFor(run, ctx, step, d, candidate.harness, prep, 0);
-          text = await stepText(run, ctx, step, 0, prep.ruleText, undefined, from, d.language);
-          try {
-            id = (await sessions.start(p, { ...candidate, profile, cwd: ctx.cwd }, signal)).id;
-            d.bind?.(id);
-            dispatch = d;
-          } catch (error) { d.revoke(); throw error; }
-        }
-        const sessionId = id!;
-        const entry: Entry = { wi, step, dispatch: dispatch!, notes: new Set(), ...(resumed ? {} : { pending: text }) };
-        issued.set(sessionId, entry);
-        if (abandoned()) { await cleanup(); return { state: 'queued', step }; }
-        await options.mailbox?.hold?.(sessionId);
-        if (abandoned()) { await cleanup(); return { state: 'queued', step }; }
-        try { await guard.setWoken(wi, step, { session: sessionId, ...(model && { model }), live: true }); }
-        catch { await cleanup(); return { state: 'queued', step }; }
-        if (abandoned()) { await cleanup(); return { state: 'queued', step }; }
-        if (resumed) {
-          await options.mailbox?.resume(sessionId, 'ordinary');
-        } else {
-          await deliverOrWait(entry, p, { id: sessionId, text }, signal, async () => {
-            entry.pending = undefined;
-            await options.mailbox?.resume(sessionId, 'ordinary');
-          });
-        }
-        if (abandoned() || !issued.has(sessionId)) return { state: 'queued', step };
-        return { state: 'started', session: sessionId, step };
-      } catch (error) {
-        await cleanup();
-        if (signal?.aborted) throw error;
-        const cur = guard.get(wi);
-        if ((stopEpoch.get(wi) ?? 0) !== epoch || cur.status !== 'active' || cur.tool) return { state: 'queued', step };
-        options.memberFailed?.({ wi, step, ...(id && { session: id }), ...(model && { model }), reason: errorText(error) });
-        throw error;
-      }
-    });
-  }
-  const undelivered = (session: string) => issued.get(session)?.stopBrief !== undefined;
-  return { undelivered, start, step, stop, ended, close, release, takeBrief, wake, withSteps };
 }
