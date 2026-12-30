@@ -341,7 +341,7 @@ export function createStation({ config, adapters: nativeAdapters, harnesses: pro
     ...hostPages(pf, workspace, workspaces.scope, state, github, health, debugSources, resourceSampler,
       { drafts: services.drafts, connection: profile => services.hubs.get(profile)?.client }, hostUpdate, resourceRoots),
     ...localPages({ directory: services.directory, mailbox: services.mailbox, office: services.office, drafts: services.drafts, sessions: services.sessions, rounds,
-      scope: workspaces.scope, workspaceOf: workspaces.workspaceOf, hubs: () => services.hubs,
+      scope: workspaces.scope, workspaceOf: workspaces.workspaceOf, hubs: () => services.hubs, defaultHub: aihub.defaultHub,
       ticketSlug,
       who: ({ profile, cwd, signal }) => teamHub(pf, profile).who({ cwd, projects: [], signal }),
       searchAgents: searchAgents(pf) }),

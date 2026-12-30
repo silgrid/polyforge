@@ -38,7 +38,7 @@ function serve(t: TestContext, change: Partial<LocalPagePorts> = {}, members: Di
     sessions: { rows: () => ({ sessions: [{ id: id(1), name: '看看这个报错', lastMessageAt: 70 }] }),
       store: { sessions: new Map(stored.map(row => [row.id, row])), lastMessageAt: () => 90 } },
     scope: stubScope(pairs).scope, workspaceOf: (cwd: string) => pairs.find(pair => cwd.startsWith(pair.workspace))?.workspace,
-    hubs: () => new Map([['default', { machine: 'm-here' }]]), ticketSlug: (_: string, wi: string) => wi === 'wi_1' ? 'polyforge#640' : undefined,
+    hubs: () => new Map([['default', { machine: 'm-here' }]]), defaultHub: async () => ({ identity: 'builtin' }), ticketSlug: (_: string, wi: string) => wi === 'wi_1' ? 'polyforge#640' : undefined,
     who: async () => ({ owner: 'u_me' }),
     searchAgents: async ({ profile, cwd }: { profile: string; cwd: string }, search: AgentSearch) => {
       asked.push({ profile, cwd, search });
@@ -178,13 +178,32 @@ test('why the other hosts\' agents cannot be read is said: no project bound, not
   const refusal = (code: string) => async () => new PfRefusal('agents list', { code, detail: 'no answer', declined: true });
   const cases: [string, Partial<LocalPagePorts>, number, RegExp][] = [
     [id(9), {}, 404, /找不到这个会话/], [id(3), {}, 409, /没有绑定 AIHub 项目/], [id(2), {}, 503, /还没连上 AIHub「second」/],
-    [id(1), { searchAgents: refusal('CORE-500') }, 502, /读不到 AIHub「default」：.*no answer/],
+    [id(1), { searchAgents: refusal('CORE-500') }, 502, /^读不到内置 AIHub：.*no answer/],
   ];
   for (const [session, change, status, words] of cases) {
     const answer = await (await serve(t, change)).raw(`/api/aihub-agents?session=${session}`);
     assert.equal(answer.status, status);
     assert.match(answer.body.error, words);
   }
+});
+
+test('one AIHub that cannot be read does not hide the next: its agents come with the reason', { timeout }, async t => {
+  const down = new Set(['default']);
+  const { raw } = await serve(t, {
+    scope: stubScope([{ workspace: '/w/a', profile: 'default', project: 'polyforge' }, { workspace: '/w/a', profile: 'second', project: 'docs' }]).scope,
+    hubs: () => new Map([['default', { machine: 'm-here' }], ['second', { machine: 'm-other' }]]),
+    searchAgents: async ({ profile }) => down.has(profile) ? new PfRefusal('agents list', { code: 'CORE-500', detail: 'no answer', declined: true }) : { agents: [entry] },
+  });
+  const { status, body: { missing, ...body } } = await raw(`/api/aihub-agents?session=${id(1)}`);
+  assert.equal(status, 200);
+  assert.deepEqual(body, { agents: [entry], me: 'u_me', profile: 'second' });
+  assert.equal(missing.length, 1);
+  assert.match(missing[0], /^读不到内置 AIHub：.*no answer/);
+  assert.doesNotMatch(missing[0], /default/);
+  down.add('second');
+  const none = await raw(`/api/aihub-agents?session=${id(1)}`);
+  assert.equal(none.status, 502);
+  assert.match(none.body.error, /^读不到 AIHub「second」：.*no answer/);
 });
 
 test('a local agent\'s row names its session, projects and latest message; butlers are listed when asked for, each by its ticket', { timeout }, async t => {
