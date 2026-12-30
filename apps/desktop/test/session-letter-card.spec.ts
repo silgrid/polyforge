@@ -435,6 +435,35 @@ const asked = `审完告诉 @代码审查队列 结果
 ［引用记忆］测试密钥放在哪
 在测试环境的密钥库里。`;
 
+test('a letter from another session is set as Markdown', async ({ page, request, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  const path = `packages/${'very-long-folder-name/'.repeat(4)}model-chain.ts:125`;
+  const words = `要改\n第二行\n\n- \`${path}\` 会记成未完成\n- **漏掉备用**\n\n<script>window.ran = true</script><img src=x onerror="window.ran = true">\n\n\`\`\`ts\nconst a = 1;\n\`\`\``;
+  const said = (from: string, source: 'agent' | 'system', text: string) => post(request, '/__fixture/emit', { id: 'seed-pi', history: { role: 'user',
+    content: [{ type: 'text', text: letterText({ id: 'm-7', from, source, ...(source === 'agent' && { sender: { own: true, name: '部署' } }) }, text) }] } });
+  await said('session:s-2', 'agent', words);
+  await said('station', 'system', '票 `polyforge#889` 还没开跑\n**等着**合并');
+  await open(page);
+  const rows = thread(pane(page)).locator('[data-role="user"]'), letter = rows.nth(1).locator('.session-message-body'), notice = rows.nth(2).locator('.session-message-body');
+  await expect(letter.getByRole('listitem')).toHaveText([`${path} 会记成未完成`, '漏掉备用']);
+  await expect(letter.locator('li code')).toHaveText(path);
+  await expect(letter.locator('strong')).toHaveText('漏掉备用');
+  await expect(letter.locator('pre')).toHaveText('const a = 1;');
+  expect(await letter.locator('p').first().evaluate(node => Math.round(node.clientHeight / parseFloat(getComputedStyle(node).lineHeight)))).toBe(2);
+  expect(await letter.innerText()).not.toMatch(/`|\*\*/);
+  await expect(letter).toContainText('<script>window.ran = true</script>');
+  await expect(letter.locator('script, img')).toHaveCount(0);
+  expect(await page.evaluate(() => 'ran' in window)).toBe(false);
+  await expect(notice).toHaveText('票 polyforge#889 还没开跑 等着合并');
+  await expect(notice.locator('br')).toHaveCount(1);
+  await rows.nth(1).hover();
+  await rows.nth(1).getByTitle('复制消息').click();
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(words);
+  await page.setViewportSize({ width: 390, height: 800 });
+  await expect(letter).toBeVisible();
+  expect(await letter.evaluate(node => [node.scrollWidth - node.clientWidth, document.documentElement.scrollWidth - innerWidth])).toEqual([0, 0]);
+});
+
 for (const width of [1440, 390]) {
   test(`a letter from another session is its writer and its words, apart from the owner's own, at ${width}`, async ({ page, request, context }) => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);

@@ -62,7 +62,7 @@ test('the owner\'s formal answer that wakes the butler is said in the owner\'s w
 
 test('a letter is from the member that wrote it', () => {
   const letter = (from: string, source?: string) => letterText({ id: 'm-1', from, ...source ? { source } : {} }, '补一条测试。');
-  assert.deepEqual(read(letter(`session:${review}`, 'step'), 'm-1'), [{ from: 'other', who: '审查', line: '补一条测试。' }]);
+  assert.deepEqual(read(letter(`session:${review}`, 'step'), 'm-1'), [{ from: 'other', who: '审查', line: '补一条测试。', letter: true }]);
   assert.deepEqual(shown(read(letter(`session:${butler}`, 'butler'), 'm-1')), [['other', '票管家', '补一条测试。']]);
   assert.deepEqual(shown(read(letter('butler:red/demo'), 'm-1')), [['other', '票管家', '补一条测试。']]);
   assert.deepEqual(shown(read(letter('user:owner@localhost', 'user'), 'm-1')), [['you', '你', '补一条测试。']]);

@@ -3,6 +3,10 @@
   --session-gutter: 16px;
   --session-rail-width: 9.1px;
   --session-user-bg: #e4efec;
+  --session-letter-bg: #e5eefc;
+  --session-letter-line: #bcd1f5;
+  --session-system-bg: #fdf3d9;
+  --session-system-line: #ecd8a4;
   position: relative;
   display: grid;
   grid-template-rows: minmax(0, 1fr) auto;
@@ -19,10 +23,18 @@
 
 [data-theme='dark'] .session-view {
   --session-user-bg: #26352f;
+  --session-letter-bg: #22304a;
+  --session-letter-line: #36507e;
+  --session-system-bg: #3a3222;
+  --session-system-line: #5e5030;
 }
 
 [data-theme='mist'] .session-view {
   --session-user-bg: #d8e8e3;
+  --session-letter-bg: #dde9fa;
+  --session-letter-line: #b3caee;
+  --session-system-bg: #f7efd3;
+  --session-system-line: #dfcf9b;
 }
 
 .session-view :focus-visible {
@@ -2596,14 +2608,23 @@ html[data-handheld] .session-dialog-last:has(.session-dialog-option) [data-tap]:
 .session-message[data-from] .session-message-body {
   max-width: 82%;
   border-end-end-radius: var(--r6);
-  background: var(--sub);
 }
 .session-message[data-from='other'] .session-message-body {
-  border: var(--hair) solid var(--line-box);
-  background: var(--surface);
+  border: var(--hair) solid var(--session-letter-line);
+  background: var(--session-letter-bg);
 }
-.session-message[data-from='you']:not([data-editing]) .session-message-body {
-  background: color-mix(in srgb, var(--blue) 16%, var(--surface));
+.session-message[data-from='system'] .session-message-body {
+  border: var(--hair) solid var(--session-system-line);
+  background: var(--session-system-bg);
+}
+.session-message[data-from] .session-markdown :not(pre) > code {
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+}
+.session-message[data-from] .session-markdown blockquote code {
+  color: var(--text);
+}
+.session-message[data-from] .session-message-body > .session-markdown p {
+  white-space: normal;
 }
 .session-message[data-from] .session-message-text {
   margin: 0;
