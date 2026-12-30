@@ -17,7 +17,8 @@ for (const [reason, expected] of [
 }
 
 test('the words of a refusal decide nothing', () => {
-  for (const error of [new PfError('', 'Session is not running.'), new Error('session-busy'), failure(409, 'turn-busy', { accepted: false }), 'lifecycle', undefined]) {
+  for (const error of [new PfError('', 'Session is not running.'), new Error('session-busy'), failure(409, 'turn-busy', { accepted: false }), 'lifecycle', undefined,
+    Object.assign(new Error('refused by another command'), { extra: { reason: 'turn-busy' } })]) {
     assert.equal(mailWait(reasonCode(error)), undefined);
   }
 });
