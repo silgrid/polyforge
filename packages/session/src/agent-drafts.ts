@@ -164,8 +164,9 @@ export function createAgentDrafts<Principal>({ state, agents, store, start, arch
     rmSync(dir(id), { recursive: true });
   }
 
+  /** The open one first: should it not stop, nothing is gone. */
   async function eraseChats(principal: Principal, id: string): Promise<void> {
-    for (let session; (session = chats(id)[0]);) await erase(principal, session.id);
+    for (let session; (session = sessionOf(id) ?? chats(id)[0]);) await erase(principal, session.id);
   }
 
   async function change(principal: Principal, input: Record<string, unknown>): Promise<AgentsReply> {
@@ -181,11 +182,10 @@ export function createAgentDrafts<Principal>({ state, agents, store, start, arch
       else edit(id as string, input.change);
       return read();
     }
+    const own = action === 'delete' && agents.read().find(row => row.id === id && !row.builtin);
+    if (own) await eraseChats(principal, own.id);
     const draft = ids().find(name => name === id);
-    if (action === 'delete') {
-      await eraseChats(principal, String(id));
-      if (draft) rmSync(dir(draft), { recursive: true });
-    }
+    if (own && draft) rmSync(dir(draft), { recursive: true });
     agents.change(input);
     if (action === 'change' && draft && !draftOf(draft).problem) edit(draft, input.change);
     return read();
@@ -199,7 +199,7 @@ export function createAgentDrafts<Principal>({ state, agents, store, start, arch
 
   /** The last conversation about this agent goes on; one that cannot stays archived. */
   async function goOn(principal: Principal, id: string): Promise<Session | undefined> {
-    const last = chats(id).filter(session => session.firstMessage !== undefined).sort((a, b) => store.lastMessageAt(b) - store.lastMessageAt(a))[0];
+    const last = chats(id).filter(session => store.turns(session.id).length > 0).sort((a, b) => store.lastMessageAt(b) - store.lastMessageAt(a))[0];
     if (!last) return undefined;
     try {
       await restore(principal, last.id);
@@ -210,16 +210,25 @@ export function createAgentDrafts<Principal>({ state, agents, store, start, arch
     }
   }
 
-  /** While it waits for the harness the draft may go, or another page may open the session. */
-  async function ensure(principal: Principal, id: unknown) {
+  const opening = new Map<string, ReturnType<typeof openChat>>();
+  /** Pages that open a draft at once get the same session. */
+  function ensure(principal: Principal, id: unknown) {
+    const draft = dir(id);
+    const pending = opening.get(draft) ?? openChat(principal, id).finally(() => opening.delete(draft));
+    opening.set(draft, pending);
+    return pending;
+  }
+
+  /** While it waits for the harness the draft may go. */
+  async function openChat(principal: Principal, id: unknown) {
     dir(id);
     let session = sessionOf(id as string) ?? await goOn(principal, id as string);
     if (!session) {
-      const opening = await start(authoring), cwd = dir(id);
-      session = sessionOf(id as string) ?? store.create(opening.harness, cwd, opening.start);
+      const picked = await start(authoring), cwd = dir(id);
+      session = store.create(picked.harness, cwd, picked.start);
     }
     return { success: true, sessionId: session.id, harness: session.harness, cwd: session.cwd };
   }
 
-  return { read, change, place, ensure };
+  return { read, change, place, ensure: async (principal: Principal, id: unknown) => await ensure(principal, id) };
 }

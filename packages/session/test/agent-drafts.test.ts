@@ -261,6 +261,7 @@ test('of several conversations, as an older host left them, the last one said so
   say(older!, '第一次');
   say(latest!, '第二次');
   say(other!, '别的会话');
+  store.update(store.sessions.get(blank!)!, { firstMessage: '没发出去的一句' });
   store.sessions.get(other!)!.agent = { id: 'review', name: '代码审查', prompt: '审。' };
   for (const session of [older, latest, blank, other]) store.update(store.sessions.get(session!)!, { archived: true });
   assert.equal(await edit(id), latest);
@@ -279,6 +280,13 @@ test('a conversation the harness does not take up again stays archived and a new
   await act({ action: 'draft-save', id });
   await act({ action: 'draft', id });
   assert.deepEqual((await Promise.all([ensure(id), ensure(id)])).map(({ sessionId }) => sessionId), [second, second]);
+
+  await act({ action: 'draft-save', id });
+  gone.add(second);
+  await act({ action: 'draft', id });
+  const [third, same] = (await Promise.all([ensure(id), ensure(id)])).map(({ sessionId }) => sessionId);
+  assert.equal(third, same);
+  assert.deepEqual([second, third].map(session => store.sessions.get(session!)!.archived), [true, undefined]);
 });
 
 test('changes discarded while the last conversation was being taken up again leave none open and keep it', async t => {
@@ -291,7 +299,7 @@ test('changes discarded while the last conversation was being taken up again lea
   }), { act, ensure, made, read } = w, id = await made(), { store } = w.service;
   await act({ action: 'draft', id });
   const { sessionId } = await ensure(id);
-  store.update(store.sessions.get(sessionId)!, { firstMessage: '审查写得短一点' });
+  store.append(sessionId, { role: 'user', content: [{ type: 'text', text: '审查写得短一点' }] });
   await act({ action: 'draft-save', id });
   await act({ action: 'draft', id });
   const opening = ensure(id).catch(() => undefined);
@@ -392,6 +400,24 @@ test('of two pages that save a draft at once one saves it and the other hears th
   const [refused, ...more] = both.filter(result => result.status === 'rejected');
   assert.equal(more.length, 0);
   assert.equal(refused!.reason.detail, '这份草稿已经不在了。');
+});
+
+test('an agent is deleted with a draft another page opens meanwhile, and not at all while its session does not stop', async t => {
+  const w = world(t), { act, made, read } = w, { store } = w.service, id = await made(), cwd = join(w.drafts, id);
+  const old = store.create('pi', cwd, { agent: authoring }).id;
+  store.update(store.sessions.get(old)!, { archived: true });
+  let stop = async (): Promise<unknown> => { throw new Error('会话没能停止'); };
+  const drafts = createAgentDrafts<typeof owner>({ state: w.state, agents: createAgents(w.state), store, restore: async () => {},
+    archive: async () => {}, erase: async (_principal, session) => { if (!store.sessions.get(session)!.archived) await stop(); store.sessions.delete(session); },
+    start: async () => ({ harness: 'pi', start: { agent: authoring } }) });
+  await act({ action: 'draft', id });
+  await drafts.ensure(owner, id);
+  await assert.rejects(drafts.change(owner, { action: 'delete', id }), { message: '会话没能停止' });
+  assert.deepEqual([store.sessions.has(old), saved(read(), id)!.name], [true, '开发']);
+  rmSync(cwd, { recursive: true });
+  stop = async () => await drafts.change(owner, { action: 'draft', id });
+  await drafts.change(owner, { action: 'delete', id });
+  assert.deepEqual([[...store.sessions.values()].filter(row => row.cwd === cwd), read().drafts, saved(read(), id)], [[], [], undefined]);
 });
 
 test('files handed over become a new draft; what is wrong is refused and nothing is left', t => {
