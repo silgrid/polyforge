@@ -639,6 +639,23 @@ test('an AIHub\'s 项目 puts each project in a workspace: another one, none, tw
   await expect(place(page, 'polyforge')).toHaveValue('');
 });
 
+test('a same-named project cannot be put in: that workspace is greyed and says whose it has', async ({ page }) => {
+  const hub = (profile: string) => ({ profile, state: 'serving', server: `https://${profile}.example.test`, me: 'usr_me', projects: [{ name: 'admin', members: [['usr_me', 'maintainer']] }] });
+  await openProjects(page, { cells: [hub('team'), hub('lab')] }, { workspaces: {
+    list: [{ path: '/fixture/shop', name: '商城', bindings: [{ profile: 'team', projects: ['admin'] }] }, { path: '/fixture/lab', name: '实验', bindings: [] }],
+    cells: [{ profile: 'team', state: 'serving', configHash: 'sha-1' }, { profile: 'lab', state: 'serving', configHash: 'sha-2' }],
+    candidates: { team: [{ name: 'admin' }], lab: [{ name: 'admin' }] }, known: ['admin'] } });
+  await showGroup(page, 'lab');
+  const options = place(page, 'admin').locator('option');
+  await expect(options).toHaveText(['不用', '商城（已有 team 的同名项目）', '实验']);
+  await expect(options.nth(1)).toBeDisabled();
+  await place(page, 'admin').selectOption({ label: '实验' });
+  await expect(place(page, 'admin')).toHaveValue('/fixture/lab');
+  await showGroup(page, 'team');
+  await expect(options).toHaveText(['不用', '商城', '实验（已有 lab 的同名项目）']);
+  await expect(place(page, 'admin')).toHaveValue('/fixture/shop');
+});
+
 test('a refused change of workspace says why under the choice, which goes back', async ({ page }) => {
   await openProjects(page, undefined, { workspaces: spaces });
   await page.route('**/api/workspaces/binding', route => route.fulfill({ status: 409,

@@ -9,7 +9,7 @@ import { InlineField, InlineSelect, InlineSwitch } from '@polyforge/ui/kit/compo
 import { Button, Empty, Icon, ObjectPage, ReadState, TabPanel, usePageTab, useSettingsAction } from '@polyforge/ui/kit/components';
 import { ScrollList, SettingBlock, SettingRow, SettingsCard, SettingsSection } from '@polyforge/ui/kit/components';
 import { Pathlike, RemoveButton } from '../kit/settings/rows.tsx';
-import { placeOf, placeProblem, useMoveProject } from '../kit/project-place.ts';
+import { placeOf, placeProblem, placeTaken, useMoveProject } from '../kit/project-place.ts';
 import type { MoveProject } from '../kit/project-place.ts';
 
 type Target = { workspace?: string; section?: string; focus?: 'key' | 'pair' | 'name' | 'enabled' };
@@ -123,7 +123,11 @@ function WorkspaceProjects({ props, index, workspace, navigate }: {
   const free = open.flatMap(({ profile }) => {
     const found = read[profile];
     return found && 'candidates' in found && found.candidates ? found.candidates.filter(({ name }) => !placeOf(index, profile, name))
-      .map(({ name }) => ({ value: JSON.stringify([profile, name]), label: `${name}（${cellLabel(index.cells, profile)}）` })) : [];
+      .map(({ name }) => {
+        const taken = placeTaken(workspace, profile, name);
+        return { value: JSON.stringify([profile, name]), disabled: !!taken,
+          label: `${name}（${cellLabel(index.cells, profile)}）${taken ? `，已有 ${cellLabel(index.cells, taken)} 的同名项目` : ''}` };
+      }) : [];
   });
   const reading = open.some(({ profile }) => !read[profile]);
   const unread = open.filter(({ profile }) => read[profile] && !('candidates' in read[profile] && read[profile].candidates));

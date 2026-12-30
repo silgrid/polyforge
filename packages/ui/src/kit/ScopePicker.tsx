@@ -52,6 +52,8 @@ function optionsOf(bindings: readonly Binding[], mode: ScopeMode, cells: readonl
   return [...options.values()];
 }
 
+const lastPair = new Map<string | undefined, string>();
+
 export function useScope(scope: DataScope | undefined, mode: ScopeMode, { index, error, revision, reload }: ScopeWorkspaces): Scope {
   const global = scope === undefined;
   const basis = scope?.workspace;
@@ -69,7 +71,8 @@ export function useScope(scope: DataScope | undefined, mode: ScopeMode, { index,
   const groups: ScopeGroup[] = global ? [{ options: optionsOf(workspaces.flatMap(row => row.bindings), mode, cells) }]
     : workspaces.map(row => ({ workspace: row, options: optionsOf(row.bindings, mode, cells) }));
   const options = global ? groups[0].options : groups.find(group => group.workspace === workspace)?.options ?? [];
-  const choice = chosen?.workspace === path ? options.find(option => option.key === chosen?.key) : undefined;
+  const kept = chosen?.workspace === path ? chosen?.key : mode === 'pair' ? lastPair.get(path) : undefined;
+  const choice = options.find(option => option.key === kept);
   const option = choice ?? (mode === 'filter' ? undefined : options[0]);
 
   let status: ScopeStatus;
@@ -90,13 +93,17 @@ export function useScope(scope: DataScope | undefined, mode: ScopeMode, { index,
   };
   const key = JSON.stringify(selection);
   const params = useMemo(() => selection, [key, revision]);
+  const choose = (path: string | undefined, key: string) => {
+    setChosen({ workspace: path, key });
+    if (mode === 'pair') lastPair.set(path, key);
+  };
   return {
     mode, global, status, workspaces, workspace, options, groups, option, params, key,
-    selectOption(key) { setChosen({ workspace: path, key }); },
+    selectOption: key => choose(path, key),
     select(next, key) {
       setPicked({ basis, path: next });
       store.update({ dataWorkspace: next });
-      setChosen({ workspace: next, key });
+      choose(next, key);
     },
     retry: reload,
   };

@@ -30,5 +30,5 @@ function TicketChat({ state, ticket, onClose }: { state: Desktop; ticket: Ticket
   };
   return <SessionChooser state={state} title="选择会话开聊" rows={rows} empty={empty} onClose={onClose} onOpen={row => chosen.open(row, words)}
     create={<Button kind="primary" disabled={!chosen.canCreate || opening.reading} onClick={start}>{opening.reading ? '正在查找工作空间…' : '新建会话'}</Button>}
-    before={<p className="muted">要聊的工单：{ticket.slug}。只列项目 {ticket.project} 的会话；新会话用主机默认模型。</p>} after={opening.notes} />;
+    before={<p className="muted">要聊的工单：{ticket.slug}。{own[0] && `只列工作空间「${own[0].name}」的会话；`}新会话用主机默认模型。</p>} after={opening.notes} />;
 }
