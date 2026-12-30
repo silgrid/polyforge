@@ -323,6 +323,7 @@ test('a handover line is saved before the next can be changed, also when the age
   await select(page, '自动交接').selectOption('只提醒');
   await saved;
   await page.reload();
+  await row(page, '代码审查').click();
   await expect(line(page, '消息条数')).toHaveValue('3000');
   await expect(picked(page, '自动交接')).toHaveText('只提醒');
 });

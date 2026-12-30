@@ -591,6 +591,7 @@ test('own sessions and those others started are two lists, each from its first p
   const more = [{ id: 'far', name: '看网关', harness: 'codex', cwd: '/fixture/work', agent: { ...agent, project: 'default/网关' }, startedBy: 'parent' },
     { id: 'only', name: '写说明', harness: 'codex', cwd: '/fixture/work', agent: { id: 'notes', name: notes.name }, startedBy: 'parent' }];
   await open(page, { ...seed, sessions: [...seed.sessions, ...more] });
+  await row(page, '代码审查').click();
   const range = runs(page).getByText(/^第 .* 条$/), next = runs(page).getByRole('button', { name: '下一页' });
   const filter = runs(page).getByRole('combobox', { name: '项目' }), pressed = (side: '我开的' | '派来的') => expect(kind(page, side)).toHaveAttribute('aria-pressed', 'true');
   const counts = async (own: number, sent: number) => {
@@ -662,6 +663,7 @@ test('a started session leads to the one that started it, archived or not, and s
   const sent = [['由归档的派来', 'done'], ['没人认领', 'gone']].map(([name, startedBy]) =>
     ({ id: `by-${startedBy}`, name: name!, harness: 'codex', cwd: '/fixture/work', agent: { id: 'review', name: '代码审查' }, startedBy }));
   await open(page, { ...seed, sessions: [...seed.sessions.map(row => row.id === 'parent' ? { ...row, name: title } : row), ...sent] });
+  await row(page, '代码审查').click();
   const line = (name: string) => lines(page).filter({ hasText: name }), current = page.getByRole('main', { name: '当前会话' });
   await kind(page, '派来的').click();
   await expect(line('没人认领')).toHaveText(/找不到派它的会话$/);
@@ -677,6 +679,7 @@ test('a started session leads to the one that started it, archived or not, and s
   await from.click();
   await expect(current).toContainText(title);
   await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: '智能体', exact: true }).click();
+  await row(page, '代码审查').click();
   await kind(page, '派来的').click();
   await short.click();
   await expect(current).toContainText('看说明书');
