@@ -731,7 +731,6 @@ test('the sessions of an agent are told apart by project', async ({ page }) => {
 
   const rail = page.getByRole('complementary', { name: '会话导航' }).locator('.shell-workspace').filter({ hasText: '智能体的会话都在这里' });
   const place = (title: string) => rail.locator('.shell-session-item').filter({ hasText: title }).locator('.shell-session-meta');
-  await rail.locator('.shell-directory-toggle').click();
   await expect(place('只有一个')).toHaveText('代码审查 · osp-ws');
   await expect(place('同名的').first()).toHaveText('代码审查 · polyforge · gmi-ws');
 

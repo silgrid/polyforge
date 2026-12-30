@@ -49,6 +49,7 @@ export type ClientState = ShellPreferences & {
   sessionRecentDays: number;
   deletedWorkspacesFolded?: boolean;
   polyforgeFolded?: boolean;
+  agentsFolded?: boolean;
   fileTrees: readonly string[];
   fileTabs: FileTabs;
 };
@@ -91,6 +92,7 @@ export function decodeClientState(raw: unknown): Partial<ClientState> {
   if (typeof saved.fileTreeHidden === 'boolean') result.fileTreeHidden = saved.fileTreeHidden;
   if (typeof saved.deletedWorkspacesFolded === 'boolean') result.deletedWorkspacesFolded = saved.deletedWorkspacesFolded;
   if (typeof saved.polyforgeFolded === 'boolean') result.polyforgeFolded = saved.polyforgeFolded;
+  if (typeof saved.agentsFolded === 'boolean') result.agentsFolded = saved.agentsFolded;
   const days = recentDays(saved.sessionRecentDays);
   if (days !== undefined) result.sessionRecentDays = days;
   const folders = strings(saved.fileTrees);
