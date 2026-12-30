@@ -16,8 +16,6 @@ export function workSummary(rows: readonly Session[], activity: Activity) {
   const most = (['待确认', '在跑'] as const).find(state => states.includes(state));
   return most && `${states.filter(state => state === most).length} 个${most}`;
 }
-export const startedSummary = (rows: readonly Session[], activity: Activity) =>
-  [`派出 ${rows.length} 个`, workSummary(rows, activity)].filter(Boolean).join(' · ');
 
 export function useStartedWork(id: string, { list }: Connection): StartedWork[] {
   const host = useSyncExternalStore(onHostBackground, hostBackground);
