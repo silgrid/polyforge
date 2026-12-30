@@ -1,9 +1,9 @@
 // carries: packages/ui/src/session/agents/*, packages/ui/src/session/agents/page/*, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/reload-place.ts
 import { resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
-import type { Page, Route } from '@playwright/test';
+import type { Locator, Page, Route } from '@playwright/test';
 import { buildSync } from 'esbuild';
-import { box, button, changes, content, detail, editor, follow, line, list, logs, lookNote, main, notes, open, picked, prepare, row, select, world } from './agents-fixture.ts';
+import { box, button, changes, content, detail, editor, follow, line, lines, list, logs, lookNote, main, notes, open, picked, prepare, row, runs, runsWorld, select, stacked, world } from './agents-fixture.ts';
 import { signIn } from './page-fixture.ts';
 import { openPhoneApp } from './phone-fixture.ts';
 
@@ -11,8 +11,8 @@ test('a built-in agent: only its settings, its handover lines and the sharing ch
   await open(page);
   const sent = changes(page);
   await expect(list(page).getByRole('region')).toHaveCount(2);
-  await expect(list(page).getByRole('region', { name: '内置' }).getByRole('button')).toHaveText([/^代码审查只看/, /^排查问题只看/, /^写文档按/]);
-  await expect(list(page).getByRole('region', { name: '自己定义的' }).getByRole('button')).toHaveText([/^整理发布说明把/, /^查线上日志只看/]);
+  await expect(list(page).getByRole('region', { name: '内置' }).getByRole('button')).toHaveText([/^代码审查只看不改/, /^排查问题/, /^写文档按/]);
+  await expect(list(page).getByRole('region', { name: '自己定义的' }).getByRole('button')).toHaveText([/^整理发布说明把/, /^查线上日志找报错/]);
   await expect(row(page, '代码审查')).toHaveAttribute('aria-pressed', 'true');
   await expect(detail(page).getByRole('heading', { name: '代码审查' })).toBeVisible();
   await expect(detail(page).getByText('你负责审查代码，只看不改。')).toBeVisible();
@@ -41,7 +41,7 @@ test('a built-in agent: only its settings, its handover lines and the sharing ch
   await expect(content(page).getByRole('switch', { name: /^公开给队友/ })).not.toBeChecked();
   expect(sent.at(-1)).toEqual({ action: 'draft', id: 'review' });
   await editor(page).getByRole('button', { name: '返回列表' }).click();
-  await expect(list(page).getByRole('region', { name: '自己定义的' }).getByRole('button')).toHaveText([/^整理发布说明把/, /^查线上日志只看/]);
+  await expect(list(page).getByRole('region', { name: '自己定义的' }).getByRole('button')).toHaveText([/^整理发布说明把/, /^查线上日志找报错/]);
   await expect(list(page).getByRole('region', { name: '没保存的' }).getByRole('group')).toHaveText(['代码审查（我的）新建继续编辑丢弃']);
 });
 
@@ -106,11 +106,17 @@ test('a change after one that was not saved keeps the one saved before it', asyn
 
 test('an agent has its own handover lines, and what is left empty follows the host', async ({ page }) => {
   await open(page, { hostHandover: { megabytes: 0 }, agentDrafts: [{ ...notes, prompt: '分三组写。' }] });
-  const sent = changes(page), auto = select(page, '会话自动交接');
+  const sent = changes(page), auto = select(page, '自动交接');
   const messages = line(page, '消息条数'), size = line(page, '文件大小（MB）');
   const set = (handover: object, action = 'change') => ({ action, id: 'notes', change: { handover } });
+  const save = async (field: Locator, value: string) => {
+    const saved = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/settings/agents');
+    await field.fill(value);
+    await field.press('Enter');
+    await saved;
+  };
   await row(page, '整理发布说明').click();
-  await expect(picked(page, '会话自动交接')).toHaveText(follow);
+  await expect(picked(page, '自动交接')).toHaveText(follow);
   await expect(auto.locator('option')).toHaveText([follow, '自动换到新会话', '只提醒']);
   await expect(messages).toHaveValue('');
   await expect(messages).toHaveAttribute('placeholder', '跟随主机（1800）');
@@ -122,24 +128,22 @@ test('an agent has its own handover lines, and what is left empty follows the ho
     await expect(detail(page).getByRole('alert')).toHaveText('请输入 100 到 100000 之间的整数，填 0 就不看这一条。');
   }
   expect(sent).toEqual([]);
-  await messages.fill('3000');
-  await messages.press('Enter');
-  await expect.poll(() => sent).toEqual([set({ messages: 3000 })]);
-  await size.fill('0');
-  await size.press('Enter');
+  await save(messages, '3000');
+  expect(sent).toEqual([set({ messages: 3000 })]);
+  await save(size, '0');
   await auto.selectOption('只提醒');
   await expect.poll(() => sent.at(-1)).toEqual(set({ auto: false, messages: 3000, megabytes: 0 }));
   await page.reload();
   await row(page, '整理发布说明').click();
   await expect(messages).toHaveValue('3000');
   await expect(size).toHaveValue('0');
-  await expect(picked(page, '会话自动交接')).toHaveText('只提醒');
+  await expect(picked(page, '自动交接')).toHaveText('只提醒');
 
   await button(page, '编辑').click();
   await expect(line(page, '消息条数', content)).toHaveValue('3000');
   await expect(line(page, '文件大小（MB）', content)).toHaveValue('0');
   expect((await line(page, '文件大小（MB）', content).boundingBox())!.width, 'room for the words of the host').toBeGreaterThanOrEqual(150);
-  const draftAuto = content(page).getByRole('combobox', { name: '会话自动交接' });
+  const draftAuto = content(page).getByRole('combobox', { name: '自动交接' });
   await expect(draftAuto.locator('option:checked')).toHaveText('只提醒');
   await line(page, '消息条数', content).fill('');
   await line(page, '消息条数', content).press('Enter');
@@ -148,19 +152,18 @@ test('an agent has its own handover lines, and what is left empty follows the ho
   await editor(page).getByRole('button', { name: '返回列表' }).click();
   await expect(messages).toHaveValue('3000');
 
-  await messages.fill('');
-  await messages.press('Enter');
-  await size.fill('');
-  await size.press('Enter');
+  await save(messages, '');
+  await save(size, '');
   await auto.selectOption(follow);
   await expect.poll(() => sent.at(-1)).toEqual(set({}));
   await page.reload();
   await row(page, '整理发布说明').click();
   await expect(messages).toHaveValue('');
-  await expect(picked(page, '会话自动交接')).toHaveText(follow);
+  await expect(picked(page, '自动交接')).toHaveText(follow);
 });
 
-test('two handover lines changed at once are both saved', async ({ page }) => {
+test('a handover line is saved before the next can be changed, also when the agent is picked again, and both are kept', async ({ page }) => {
+  await page.setViewportSize({ width: 1360, height: 900 });
   await open(page);
   const sent = changes(page), first = Promise.withResolvers<void>();
   let held = false;
@@ -170,10 +173,16 @@ test('two handover lines changed at once are both saved', async ({ page }) => {
   });
   await line(page, '消息条数').fill('3000');
   await line(page, '消息条数').press('Enter');
-  await select(page, '会话自动交接').selectOption('只提醒');
-  await expect.poll(() => sent).toHaveLength(2);
+  await expect.poll(() => sent).toHaveLength(1);
+  await row(page, '代码审查').click();
+  await expect(detail(page).locator('section[aria-label="会话太长时"]')).toHaveAttribute('inert');
   first.resolve();
-  expect(sent.at(-1)).toEqual({ action: 'change', id: 'review', change: { handover: { auto: false, messages: 3000 } } });
+  const saved = page.waitForResponse(response => response.request().postDataJSON()?.change?.handover?.auto === false);
+  await select(page, '自动交接').selectOption('只提醒');
+  await saved;
+  await page.reload();
+  await expect(line(page, '消息条数')).toHaveValue('3000');
+  await expect(picked(page, '自动交接')).toHaveText('只提醒');
 });
 
 test('a chosen model the catalog no longer has is still shown', async ({ page }) => {
@@ -275,9 +284,66 @@ test('a started session is listed at once and stays', async ({ page }) => {
   await expect.poll(kept).toEqual(['fixture-2']);
 
   await page.reload();
-  await expect(detail(page).getByRole('region', { name: '用它开的会话' }).getByRole('listitem')).toContainText([/^代码审查空闲 · work · polyforge · Claude Code/]);
+  await expect(lines(page)).toContainText([/^代码审查空闲 · work · polyforge · Claude Code/]);
   await group.locator('.shell-directory-toggle').click();
   await expect(titles).toHaveText(['代码审查']);
+});
+
+const part = async (page: Page, name: string) => (await detail(page).getByRole('region', { name, exact: true }).boundingBox())!;
+
+test('the settings stand beside the sessions, below them where there is no room, and the list comes first in a narrow page', async ({ page }) => {
+  await page.setViewportSize({ width: 1360, height: 900 });
+  const seed = runsWorld(), agent = { id: 'notes', name: notes.name };
+  const prompt = ['# 规矩', '- 先读改动', '- 工单写成 polyforge#<编号>', ...Array.from({ length: 20 }, (_, at) => `第 ${at + 1} 段。`), '最后一段。'].join('\n\n');
+  await open(page, { ...seed, agents: [{ ...notes, prompt, opening: '看一下当前分支。\n\n先看测试。', openings: { 'default/polyforge': '重点看 Go。' } }, logs],
+    sessions: [...seed.sessions, ...['甲', '乙'].map(name => ({ id: name, name, harness: 'claude', cwd: '/fixture/work', agent, running: true }))] });
+  await expect(row(page, '代码审查').getByText('1 个待确认')).toBeVisible();
+  await expect(row(page, '整理发布说明').getByText('2 个在跑')).toBeVisible();
+  await expect(row(page, '写文档')).not.toContainText('在跑');
+  await row(page, '查线上日志').click();
+  await expect(detail(page).getByText('看线上日志。')).toBeVisible();
+  await expect(detail(page).getByRole('button', { name: '展开全文' })).toHaveCount(0);
+
+  await row(page, '整理发布说明').click();
+  const [sessions, settings] = [await part(page, '会话'), await part(page, '设置')];
+  expect(settings.y).toBe(sessions.y);
+  expect(settings.x).toBeGreaterThan(sessions.x + sessions.width);
+  const text = detail(page).getByRole('region', { name: '提示词' }), said = detail(page).getByRole('region', { name: '开场消息' });
+  await expect(text.getByRole('heading', { name: '规矩' })).toBeVisible();
+  await expect(text.getByRole('listitem')).toHaveText(['先读改动', '工单写成 polyforge#<编号>']);
+  const folded = (await text.boundingBox())!.height;
+  await text.getByRole('button', { name: '展开全文' }).click();
+  expect((await text.boundingBox())!.height).toBeGreaterThan(folded + 200);
+  await expect(said.locator('summary')).toHaveText(['默认看一下当前分支。', 'polyforgework重点看 Go。']);
+  await expect(said.getByText('先看测试。')).toBeHidden();
+  await said.locator('summary').first().click();
+  await expect(said.getByText('先看测试。')).toBeVisible();
+  await button(page, '编辑').click();
+  expect(await content(page).getByRole('region', { name: '设置' }).evaluate(card => card.scrollHeight - card.clientHeight), 'nothing cut off in the editor').toBe(0);
+  await editor(page).getByRole('button', { name: '返回列表' }).click();
+  await expect(row(page, '整理发布说明')).toHaveAttribute('aria-pressed', 'true');
+  await expect(runs(page)).toBeVisible();
+
+  await page.reload();
+  await page.setViewportSize({ width: 1100, height: 900 });
+  await page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '运行态', exact: true }).click();
+  await expect(detail(page)).toHaveCount(0);
+  await row(page, '整理发布说明').click();
+  await expect(list(page)).toBeHidden();
+  await stacked(page);
+  await button(page, '开始会话').click();
+  await expect(page.getByRole('menu', { name: '在哪个项目干活？' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await select(page, '权限').selectOption('只看');
+  await expect(picked(page, '权限')).toHaveText('只看');
+  expect(await main(page).evaluate(element => element.scrollWidth - element.clientWidth)).toBe(0);
+  await button(page, '返回列表').click();
+  await expect(detail(page)).toHaveCount(0);
+  await row(page, '整理发布说明').click();
+  await button(page, '编辑').click();
+  await editor(page).getByRole('button', { name: '返回列表' }).click();
+  await expect(list(page)).toBeVisible();
+  await expect(detail(page)).toHaveCount(0);
 });
 
 test('with Antigravity alone, starting opens a session on it', async ({ page }) => {

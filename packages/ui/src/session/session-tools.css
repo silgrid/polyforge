@@ -169,20 +169,20 @@
   text-align: start;
 }
 
-.session-running-started {
-  display: flex;
-}
+.session-facts { display: flex; flex-wrap: wrap; gap: 1px 5px; line-height: 1.3; white-space: normal; overflow-wrap: anywhere; }
+.session-facts > * { max-width: 100%; }
+.session-facts > .pf-tag { padding: 0 4px; line-height: inherit; white-space: inherit; }
+.session-facts > :last-child { margin-inline-start: auto; text-align: end; }
+.session-facts:not([data-started]) { flex-wrap: nowrap; }
+.session-facts:not([data-started]) > :first-child { flex: 1; min-width: 0; }
+.session-facts > .pf-tag[data-tone], .session-facts:not([data-started]) > :first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-.session-view .session-running-started > button {
-  min-width: 0;
-}
-
-.session-view .session-running-started > button + button {
-  flex: none;
-  width: auto;
-  gap: 4px;
-  color: var(--muted);
-}
+/* The facts take the whole width, below the stop as well. */
+.session-running-started { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+.session-view .session-running-started > button:first-child { display: grid; grid-area: 1 / 1 / 3 / 3; grid-template: subgrid / subgrid; gap: 0; }
+.session-running-started > button:first-child > :first-child { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.session-running-started .session-facts { grid-column: 1 / -1; color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); }
+.session-view .session-running-started > button + button { grid-area: 1 / 2; width: auto; gap: 4px; color: var(--muted); }
 
 .session-view .session-running button:not(:disabled):hover {
   background: var(--hover);

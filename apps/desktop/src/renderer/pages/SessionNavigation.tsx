@@ -6,7 +6,7 @@ import { SettingsVersionPopover } from '../settings/SettingsVersionPopover.tsx';
 import { PortsButton, PortsPopover } from '@polyforge/ui/files/shell';
 import { RailMenu } from '@polyforge/ui/kit/components';
 import { agentsKey, agentsLabel, deletedKey, directoryKey, directoryLabel, groupKey, isPinned, workspaceKey } from '@polyforge/ui/session/model';
-import { startedSummary, startedWith } from '@polyforge/ui/session/pane';
+import { workSummary } from '@polyforge/ui/session/pane';
 import { NewSession } from '../NewSession.tsx';
 import { RailFlyout } from '../RailFlyout.tsx';
 import { BackIcon } from '@polyforge/ui/kit/components';
@@ -34,17 +34,17 @@ export function SessionNavigation({ state, hostUpdate, updateMark }: { state: Re
   function renderSessionRows(rows: Session[], under = false): ReactNode {
     return rows.map((row, at) => <Fragment key={row.id}>
       {at > 0 && isPinned(rows[at - 1]) && !isPinned(row) && <hr className="shell-pins-line" />}
-      <ListedSession state={state} row={row} place={under ? startedWith(row) : row.agent && placeLabel(row)} />
+      <ListedSession state={state} row={row} started={under} place={row.agent && placeLabel(row)} />
       {!term && started.has(row.id) && renderStarted(row.id, started.get(row.id)!)}
     </Fragment>);
   }
 
   function renderStarted(id: string, rows: Session[]) {
-    const open = unfolded.get(id) ?? (onConversationPage && rows.some(row => row.id === session?.id));
+    const open = unfolded.get(id) ?? (onConversationPage && rows.some(row => row.id === session?.id)), work = workSummary(rows, activity);
     return <div className="shell-started">
       <button type="button" className="shell-button shell-started-toggle" aria-expanded={open}
         onClick={() => setUnfolded(current => new Map(current).set(id, !open))}>
-        <Icon name={open ? 'chevron' : 'arrow'} />{startedSummary(rows, activity)}</button>
+        <Icon name={open ? 'chevron' : 'arrow'} /><span>派出 {rows.length} 个</span>{work && <span> · {work}</span>}</button>
       {open && <div className="shell-directory-rows">{renderSessionRows(rows, true)}</div>}
     </div>;
   }

@@ -55,7 +55,7 @@ export function AgentPicks({ agent, harnessCatalogs, sessionDefaults, onChange }
     ? { value: preset.id, label: `${preset.label}（本机不可用）`, disabled: true } : { value: preset.id, label: preset.label })];
   if (access && !sessionDefaults) accessOptions.push({ value: access, label: '正在读取…' });
 
-  return <div className="agents-picks">
+  return <><Setting title="用哪个模型">
     <Pick label="Harness" value={harness} options={[follow, ...harnesses.map(value => ({ value, label: harnessLabel(value) }))]}
       hint={!harness && '先选定 Harness，才能选模型和 Effort。'}
       onChange={value => change(({ access }) => ({ harness: harnesses.find(item => item === value), access }))} />
@@ -65,11 +65,16 @@ export function AgentPicks({ agent, harnessCatalogs, sessionDefaults, onChange }
     <Pick label="Effort" value={effort} options={[follow, ...levels.map(value => ({ value, label: effortLabel(value) }))]} disabled={!levels.length}
       hint={effort && effortNote(effort) || (harness && !harnessFacts[harness].efforts.length ? `${harnessLabel(harness)} 没有单独的 Effort，强弱在模型名里选。` : model ? !effort && '选了模型时，由 Harness 自己定。' : harness && !levels.length && '先选定模型，才能选 Effort。')}
       onChange={value => change(picks => ({ ...picks, effort: value || undefined }))} />
+  </Setting><Setting title="能做什么">
     <Pick label="权限" value={access} options={accessOptions}
       hint={[presets.find(preset => preset.id === access)?.description, ...refused.map(preset => `${preset.label}：${preset.reason}`)]
         .filter(Boolean).map(line => <span key={line}>{line}</span>)}
       onChange={value => change(picks => ({ ...picks, access: value || undefined }))} />
-  </div>;
+  </Setting></>;
+}
+
+export function Setting({ title, busy, children }: { title: string; busy?: boolean; children: ReactNode }) {
+  return <section aria-label={title} inert={busy}><h3>{title}</h3>{children}</section>;
 }
 
 export function Pick({ label, value = '', options, hint, disabled, onChange }: {

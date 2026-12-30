@@ -1,24 +1,25 @@
-import { Fragment, useState } from 'react';
+import { useState } from 'react';
 import { errorText } from '@polyforge/contract';
-import type { Agent, AgentChange, AgentsReply, Workspace } from '@polyforge/contract';
-import { BackIcon, Button, toast, useClosed } from '@polyforge/ui/kit/components';
-import type { SettingsHarnessCatalogs, SettingsHarnessDefaults } from '../../../models/index.ts';
+import type { Agent, AgentChange, Workspace } from '@polyforge/contract';
+import { BackIcon, Button, SafeSessionMarkdown, toast, useClosed } from '@polyforge/ui/kit/components';
+import { FoldedMarkdown } from '../../../kit/FoldedMarkdown.tsx';
 import { projectName } from '../../model/session-groups.ts';
 import type { AgentsIcon } from '../agents.ts';
 import { MenuPopup } from '../MenuPopup.tsx';
 import { AgentPlaces, placeOf, type AgentStart } from '../ProjectRows.tsx';
-import { AgentHandover } from './AgentHandover.tsx';
-import { AgentPicks, ShareSwitch, useWhole } from './AgentPicks.tsx';
+import { AgentFace } from './AgentFace.tsx';
+import { useWhole } from './AgentPicks.tsx';
 import { AgentRuns } from './AgentRuns.tsx';
 import type { AgentSessions } from './AgentRuns.tsx';
+import { AgentSettings } from './AgentSettings.tsx';
+import type { AgentSettingsHost } from './AgentSettings.tsx';
 
 type Edit = Extract<AgentChange, { action: 'change' }>['change'];
 
-export function AgentDetail({ agent, icon, workspaces, harnessCatalogs, sessionDefaults, hostHandover, publicSessions, sessions, change, onStart, editing, onEdit, onDelete, onBack }: {
-  agent: Agent; icon: AgentsIcon; workspaces: Workspace[];
-  harnessCatalogs?: SettingsHarnessCatalogs; sessionDefaults?: readonly SettingsHarnessDefaults[]; hostHandover?: AgentsReply['handover']; publicSessions: boolean; sessions: AgentSessions;
+export function AgentDetail({ agent, icon, workspaces, sessions, picked, change, onStart, editing, onEdit, onDelete, onBack, ...host }: AgentSettingsHost & {
+  agent: Agent; icon: AgentsIcon; workspaces: Workspace[]; sessions: AgentSessions; picked?: string;
   change: (input: AgentChange) => Promise<string | undefined>;
-  onStart: (start: AgentStart) => void; editing: boolean; onEdit: () => void; onDelete: () => void; onBack?: () => void;
+  onStart: (start: AgentStart) => void; editing: boolean; onEdit: () => void; onDelete: () => void; onBack: () => void;
 }) {
   const { id, builtin, ...own } = agent;
   const [anchor, setAnchor] = useState<HTMLElement>();
@@ -31,27 +32,31 @@ export function AgentDetail({ agent, icon, workspaces, harnessCatalogs, sessionD
     }
   };
   const changeLines = useWhole(own.handover ?? {}, handover => save({ handover }));
-  const openings = Object.entries(own.openings ?? {});
+  const openings = [...own.opening ? [{ key: '', name: '默认', place: '', text: own.opening }] : [],
+    ...Object.entries(own.openings ?? {}).map(([key, text]) => ({ key, name: projectName(key), place: placeOf(workspaces, key), text }))];
   return <section className="agents-detail pf-inline-scope" aria-label="智能体详情">
     <header className="agents-detail-head">
-      {onBack && <Button kind="icon" className="agents-back" data-back-action="" aria-label="返回列表" icon={<BackIcon />} onClick={onBack} />}
-      <h1>{own.name}</h1>
-      <span className="pf-tag" data-tone={builtin ? undefined : 'blue'}>{builtin ? '内置' : '自己定义的'}</span>
+      <Button kind="icon" className="agents-back" data-back-action="" aria-label="返回列表" icon={<BackIcon />} onClick={onBack} />
+      <AgentFace agent={agent} />
+      <div className="agents-who">
+        <div className="agents-row-name"><h1>{own.name}</h1><span className="pf-tag" data-tone={builtin ? undefined : 'blue'}>{builtin ? '内置' : '自己定义的'}</span></div>
+        <p className="agents-note">{own.note}</p>
+      </div>
       <div className="agents-actions">
         <Button kind="primary" aria-haspopup="menu" onClick={event => setAnchor(event.currentTarget)}>开始会话</Button>
         <Button busy={editing} onClick={onEdit}>{builtin ? '复制一份来改' : '编辑'}</Button>
         {!builtin && <Button kind="danger-outline" onClick={onDelete}>删除</Button>}
       </div>
     </header>
-    <p className="agents-note">{own.note}</p>
-    <AgentPicks agent={agent} harnessCatalogs={harnessCatalogs} sessionDefaults={sessionDefaults} onChange={picks => save({ picks })} />
-    <AgentHandover own={own.handover} host={hostHandover} change={changeLines} />
-    <ShareSwitch checked={own.public ?? publicSessions} onChange={shared => save({ public: shared })} />
-    <AgentRuns agent={id} workspaces={workspaces} {...sessions} />
-    {(own.opening || openings.length > 0) && <section aria-label="开场消息"><h2>开场消息</h2><dl className="agents-prompt agents-opening-list">
-      {own.opening && <><dt>默认</dt><dd>{own.opening}</dd></>}
-      {openings.map(([key, text]) => <Fragment key={key}><dt>{projectName(key)}<small>{placeOf(workspaces, key)}</small></dt><dd>{text}</dd></Fragment>)}</dl></section>}
-    <section aria-label="提示词"><h2>提示词</h2><div className="agents-prompt">{own.prompt}</div></section>
+    <div className="agents-cols">
+      <AgentRuns key={picked} agent={id} workspaces={workspaces} {...sessions} />
+      <AgentSettings {...host} agent={agent} onPicks={picks => save({ picks })} onLines={changeLines} onShare={shared => save({ public: shared })} />
+      {openings.length > 0 && <section className="agents-card agents-said" aria-label="开场消息"><header><h2>开场消息</h2></header>
+        {openings.map(({ key, name, place, text }) => <details key={key}>
+          <summary className="pf-disclosure"><b>{name}</b>{place && <small>{place}</small>}<span>{text.split('\n', 1)}</span></summary>
+          <SafeSessionMarkdown text={text} asWritten /></details>)}</section>}
+      <section className="agents-card" aria-label="提示词"><header><h2>提示词</h2></header><FoldedMarkdown text={own.prompt} asWritten /></section>
+    </div>
     {anchor && <MenuPopup anchor={anchor} label="在哪个项目干活？" onClose={() => setAnchor(undefined)}>
       <p aria-hidden="true">在哪个项目干活？</p>
       <AgentPlaces icon={icon} agent={agent} workspaces={workspaces.filter(item => !item.disabled)}
