@@ -2,7 +2,11 @@
   position: sticky;
   z-index: 1;
   bottom: 6px;
+  display: flex;
   flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 12px;
   margin: auto 2px 6px;
   overflow-wrap: anywhere;
   padding: 10px 12px;
@@ -59,4 +63,6 @@
   .native-host-update-progress::after { transition: none; }
   .native-host-update-progress::before { display: none; animation: none; }
 }
-.native-host-update-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.native-host-update-text { flex: 999 1 calc(116px * var(--pf-ui-scale, 1)); min-width: 0; }
+.native-host-update-actions { display: flex; flex: 1 1 auto; flex-wrap: wrap; gap: 6px; }
+.native-host-update-actions > * { flex: 1 1 0; }

@@ -862,6 +862,39 @@ test('票管家会话: 左边是 AI，右边每条输入写明是谁；系统的
   release();
 });
 
+test('a long letter shows its start until 展开全文, whoever wrote it; a short one has no such button', async ({ page }) => {
+  const long = `要改\n第二行\n\n${Array.from({ length: 20 }, (_, at) => `- \`packages/${'long-folder-name/'.repeat(4)}file-${at}.ts\` 第 ${at} 处`).join('\n')}\n\n最后一行`;
+  const letter = (head: Partial<Parameters<typeof letterText>[0]>, text: string) => ({ role: 'user', text: letterText({ id: 'm-1', from: 'session:s-2', source: 'agent', ...head }, text) });
+  await routeWorkItem(page);
+  await resetHost(page);
+  await routeHistory(page, 'seed-pi', [letter({ sender: { own: false, owner: '张三', name: '代码审查' } }, long), letter({ sender: { own: true, name: '部署' } }, long),
+    letter({ from: 'station', source: 'system' }, long), letter({ sender: { own: true, name: '部署' } }, '部署好了')]);
+  await connect(page);
+  await page.getByRole('complementary', { name: '会话导航', exact: true }).getByRole('button', { name: /^Pi 历史/ }).click();
+  const bodies = page.locator('.session-message[data-from] .session-message-body');
+  await expect(bodies).toHaveCount(4);
+  const more = (body: Locator) => body.getByRole('button', { name: '展开全文', exact: true }), end = (body: Locator) => body.getByText('最后一行');
+  const hidden = (body: Locator) => body.evaluate(node => [node, ...node.querySelectorAll('.folded-markdown-text')].map(part => part.scrollHeight - part.clientHeight > 1));
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect(bodies.nth(3).getByRole('button')).toHaveCount(0);
+    for (const at of [0, 1, 2]) {
+      const body = bodies.nth(at), before = (await body.boundingBox())!.height;
+      expect(await hidden(body)).toEqual([false, true]);
+      expect(await body.locator('.folded-markdown-text').evaluate(node => getComputedStyle(node).overflowY)).toMatch(/^(hidden|clip)$/);
+      await more(body).click();
+      await end(body).scrollIntoViewIfNeeded();
+      await expect(end(body)).toBeInViewport();
+      expect(await hidden(body)).toEqual([false, false]);
+      expect(await body.locator('p').first().evaluate(node => Math.round(node.clientHeight / parseFloat(getComputedStyle(node).lineHeight)))).toBe(2);
+      expect(await body.evaluate(node => [node.scrollWidth - node.clientWidth, document.documentElement.scrollWidth - innerWidth])).toEqual([0, 0]);
+      await body.getByRole('button', { name: '收起正文', exact: true }).click();
+      await expect(more(body)).toBeVisible();
+      expect((await body.boundingBox())!.height).toBe(before);
+    }
+  }
+});
+
 test('what the host sums up of a ticket stays as written', async ({ page }) => {
   const answers = ['改 src/*.ts 和 test/*.ts\n- 先跑 `一遍', '再跑` 一遍'];
   await routeWorkItem(page);
