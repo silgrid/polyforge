@@ -184,7 +184,7 @@ export function sessionPages({ sessions, events, workspaces, workspacePlaces, fi
     if (action === '/lease') {
       const host = readHost(session);
       if (!host) throw new HttpError(409, 'Session is not running.', { code: 'not-running' });
-      return json(res, 200, { success: true, ...host.status() });
+      return json(res, 200, { success: true, ...host.status(), ...(sessions.switching(id) && { running: true }) });
     }
     const input = await readJson(req, maxSessionCommandBytes).catch((error: unknown) => {
       if (error instanceof HttpError) throw new HttpError(error.status, error.status === 413 ? '消息太大，请减少图片后再发。' : error.message, { accepted: false });

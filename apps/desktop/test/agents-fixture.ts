@@ -23,8 +23,8 @@ const harnessCatalogs = {
     { id: 'claude-sonnet-4-5', name: 'Sonnet 4.5', efforts: ['low', 'medium', 'high'] }],
   pi: [{ id: 'glm-5.3', provider: 'gw', providerName: '网关', name: 'glm-5.3', efforts: ['high'] }],
 };
-export const notes = { id: 'notes', name: '整理发布说明', note: '把这一版的改动写成大白话', prompt: '分两组写。', harness: 'claude',
-  model: { id: 'claude-opus-5-5' }, effort: 'xhigh', access: 'guard' };
+export const notes = { id: 'notes', name: '整理发布说明', note: '把这一版的改动写成大白话', prompt: '分两组写。',
+  models: [{ harness: 'claude', model: { id: 'claude-opus-5-5' }, effort: 'xhigh' }], access: 'guard' };
 export const logs = { id: 'logs', name: '查线上日志', note: '找报错，说清影响了谁', prompt: '看线上日志。', access: 'look' };
 export const world = { agents: [notes, logs], settings: { cells: [], publicSessions: true, harnessCatalogs },
   workspaces: { list: [{ path: '/fixture/work', name: 'work', bindings: [{ profile: 'default', projects: ['polyforge'] }] },
@@ -94,7 +94,7 @@ export async function open(page: Page, reset: Record<string, unknown> = {}) {
   await expect(row(page, '代码审查')).toBeVisible({ timeout: 30_000 });
 }
 
-export const reviewer = { id: 'reviewer', fresh: true, name: '代审', note: '按来信审 PR，审完回信', prompt: '审完回信。', harness: 'pi', access: 'look' };
+export const reviewer = { id: 'reviewer', fresh: true, name: '代审', note: '按来信审 PR，审完回信', prompt: '审完回信。', models: [{ harness: 'pi' }], access: 'look' };
 export const chat = { id: 'chat', name: '编辑智能体', draft: 'reviewer', harness: 'claude', cwd: '/fixture/data/agent-drafts/reviewer', context: [
   { role: 'user', content: [{ type: 'text', text: '帮我建一个代审智能体。' }], timestamp: Date.now() - 60_000 },
   { role: 'assistant', content: [{ type: 'text', text: '写好了，全文就在这一页的智能体内容里。' }], timestamp: Date.now() - 50_000 },

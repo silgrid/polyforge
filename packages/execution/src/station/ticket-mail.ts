@@ -362,6 +362,9 @@ export function ticketMail({ hubs, cellFor, service, mailbox, workspaceState, pr
             return { outcome: 'failed', reason: errorText(error) };
           }
         }
+      } else if (message.more !== undefined || mailbox().lettersIn(target as LocalAddress).find(({ task }) => task)?.id === message.id) {
+        // Should its process not start, the next model takes the first task.
+        service().hostFor(session);
       } else if (!service().hosts.has(id)) {
         try { await service().resume(owner, { id }); }
         catch (error) { return { outcome: 'failed', reason: errorText(error) }; }

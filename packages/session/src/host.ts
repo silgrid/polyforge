@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { catalogModel, contextUsage, harnessEfforts, namedBy, pictureName, readPicks, sameModel, sessionBusyText, subagentWorktree } from '@polyforge/contract';
+import { catalogModel, contextUsage, harnessEfforts, namedBy, pictureName, readHandover, readPicks, sameModel, sessionBusyText, subagentWorktree } from '@polyforge/contract';
 import type { BackgroundTask, Catalog, DebugSessionRow, Harness, HarnessPicks, SessionBusy, SessionCommand, SessionCommands, SessionHold } from '@polyforge/contract';
 import { allowAll, compileClaudeSession, sameAccess } from './access/index.ts';
 import type { Access } from './access/index.ts';
@@ -99,6 +99,7 @@ export class SessionHost {
   /** Who opened the running turn, or the last one: the id of the message sent, `own` for the harness itself. */
   opener?: string;
   private exiting = false;
+  private firstNote?: string;
   private readonly listeners = new Set<Listener>();
   readonly epoch = randomUUID();
   private seq = 0;
@@ -466,7 +467,9 @@ export class SessionHost {
     const wasInterrupted = this.session.inFlight;
     this.stopped = false;
     this.opener = input.sendId;
-    this.store.update(this.session, { inFlight: true });
+    const { kind, dispatch, startedBy } = this.session;
+    const hostSays = input.source === 'workflow-system' || input.sendId?.startsWith('go-on:') || readHandover(input.text);
+    this.store.update(this.session, { inFlight: true, ...(!kind && !dispatch && !startedBy && !hostSays && { doing: input.text }) });
     const turn: Turn = { token: randomUUID(), started: false, abortRequested: false, tools: new Map(), since: Date.now(), clock: new WorkClock(),
       source: input.source ?? 'user', ...(input.sendId ? { sendId: input.sendId } : {}), ...(input.dispatch ? { dispatch: input.dispatch } : {}) };
     this.turn = turn;
@@ -531,7 +534,12 @@ export class SessionHost {
     else this.note(text);
   }
 
-  private note(text: string): void {
+  /** Of a session not begun yet it waits for the process: Antigravity opens none over a history it does not know. */
+  note(text: string): void {
+    if (!this.slot?.runtime && this.store.unused(this.session)) {
+      this.firstNote = text;
+      return;
+    }
     this.publish(this.recordMessage(this.stamp({ type: 'message_end', message: accountNotice(text) }, randomUUID())));
   }
 
@@ -691,6 +699,8 @@ export class SessionHost {
     }
     slot.runtime = runtime;
     this.runtimeAt = Date.now();
+    if (this.firstNote) this.note(this.firstNote);
+    this.firstNote = undefined;
     return runtime;
   }
 

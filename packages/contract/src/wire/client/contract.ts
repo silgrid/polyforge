@@ -52,9 +52,13 @@ export type Session = {
   /** `over`: the line it passed. `step`: it is being handed over, else it had better be. `since`: when its note was begun. */
   handover?: { over?: { messages: number } | { megabytes: number }; step?: 'waiting' | 'writing' | 'moving'; since?: number; byUser?: true; failed?: string };
   age?: SessionAge;
+  /** The model cannot be used; `next`: what its user may go on with. */
+  modelOut?: { tried: { model: string; why: string; until?: number }[]; next?: AgentModel };
 };
 export type SessionStart = { harness: Harness; agent?: undefined; project?: undefined } | { agent: string; project?: string; harness?: undefined };
-export type AgentPicks = { harness?: Harness; model?: ModelRef; effort?: string; access?: string };
+export type AgentModel = { harness: Harness; model?: ModelRef; effort?: string };
+/** `models`: the first one, then those to go on with when it cannot be used; none follows the host. */
+export type AgentPicks = { models?: AgentModel[]; access?: string };
 /** When a session of it is too long; what is left out follows the host, 0 leaves a line out. */
 export type AgentHandover = { auto?: boolean; messages?: number; megabytes?: number };
 export type Agent = { id: string; builtin: boolean; name: string; note: string; prompt: string; opening?: string; openings?: Record<string, string>;

@@ -31,7 +31,7 @@ function host(t: TestContext, own: string, isPublic: boolean) {
   const office = createPostOffice({ state, mailbox, log() {}, butler: () => undefined,
     agents: () => [{ id: own, projects: ['demo'], ...(isPublic && { public: true }), harness: 'claude', last_active_at: '2026-12-29T00:00:00Z' }] });
   const progress = createProgress({ state, mailbox: () => mailbox, office: () => office, session, isPublic: () => isPublic, registered: () => true });
-  const handBack = createHandBack({ log() {}, mailbox: () => mailbox, session, letters: () => progress });
+  const handBack = createHandBack({ log() {}, mailbox: () => mailbox, session, letters: () => progress, takesOver: () => false });
   function row(event: Record<string, unknown>) {
     mailbox.sessionRow(own, event);
     progress.row(own, event);

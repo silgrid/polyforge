@@ -56,7 +56,9 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     onChange() { options.onChange?.(); office.sessionsChanged(); },
     onAbort: ({ id, startedBy }, abort) => startedBy ? mailbox.halt(id, abort) : abort(),
     onPrompt(id) { void mailbox.goOn(id).catch(error => log(errorText(error))); },
-    onHandover(from) { void mailbox.flush(`session:${from}`).catch(error => log(errorText(error))); },
+    onHandover: from => mailbox.flush(`session:${from}`).catch(error => log(errorText(error))),
+    onTakeOver: (from, to, more) => handBack.passOn(from, to, more),
+    onNoModelLeft: (id, why) => handBack.noModelLeft(id, why),
     onBackground(session, task) {
       options.onBackground?.(session, task);
       if (task.status !== 'running' && task.kind !== 'cron') handBack.backgroundEnded(session.id);
@@ -104,12 +106,12 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
   function sessionNow(id: string): SessionNow | undefined {
     const { store, hosts } = service, known = store.sessions.get(id), starter = store.sessions.get(known?.startedBy ?? '');
     const host = hosts.get(id), status = host?.status();
-    return known && { away: starter?.archived === true, running: status?.running === true, awaiting: status?.awaitingInput === true,
+    return known && { away: starter?.archived === true || known.handedTo !== undefined, running: status?.running === true || service.switching(id), awaiting: status?.awaitingInput === true,
       background: (host?.backgroundTasks() ?? []).flatMap(({ kind, taskId }) => kind === 'cron' ? [] : [taskId]),
       closed: host?.closed === true, gone: host?.gone !== false, stopped: host?.stopped === true,
       opener: host?.opener, answers: since => store.answersSince(id, since) };
   }
-  const handBack = createHandBack({ log, mailbox: () => mailbox, session: sessionNow, letters: () => progress });
+  const handBack = createHandBack({ log, mailbox: () => mailbox, session: sessionNow, letters: () => progress, takesOver: service.takesOver });
   function protocolOf(session: { harness: Harness }): string {
     return (options.stepAdapters?.[session.harness] ?? options.adapters[session.harness])?.protocol ?? session.harness;
   }
@@ -263,7 +265,10 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
         at: new Date().toISOString(), source: 'system' });
     }
   }
-  const stopAgent = (id: string) => handBack.stop(id, async () => service.hosts.get(id)?.stopFor('停下'));
+  async function stopAgent(given: string) {
+    const id = await service.settled(given);
+    return handBack.stop(id, async () => service.hosts.get(id)?.stopFor('停下'));
+  }
   return { catchUp, leaveGoOn, stopAgent, recheckTicket(profile: string, wi: string) { const connection = hubs.get(profile); if (connection) recheckTicket(profile, connection, wi); },
     bus, sessions: service, slots, mailbox, directory, office, progress, drafts, sessionNamed, projectsOf, hub, hubs, sources, reconcile, log,
     bindExecutionCell(profile: string, cell: FormalCell) { formalCells.set(profile, cell); },

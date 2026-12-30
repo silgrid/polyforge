@@ -45,7 +45,9 @@ export type SessionOptions = {
   onChange?(): void;
   onEnd?(id: string): void;
   onFork?(fork: Promise<Session>): void;
-  onHandover?(from: string): void;
+  onHandover?(from: string): Promise<void>;
+  onTakeOver?(from: string, to: string, more: string): void;
+  onNoModelLeft?(id: string, why: string): Promise<void>;
   /** The user stops it on its page. */
   onAbort?(session: Session, abort: () => Promise<void>): Promise<unknown>;
   /** The user spoke in it. */
@@ -122,7 +124,8 @@ const goOnText = '订阅额度恢复了，从停下的地方接着做；已经�
 const resetSlackMs = 60_000;
 
 export function createTurns(options: SessionOptions, store: SessionStore, harnessRegistry: ReturnType<typeof createHarnessRegistry>,
-  lastButler: Sharing['lastButler'], forgetSeen: (id: string) => void, handovers: { quiet(id: string, well?: boolean): void; idle(id: string): void }) {
+  lastButler: Sharing['lastButler'], forgetSeen: (id: string) => void, handovers: { quiet(id: string, well?: boolean): void; idle(id: string): void;
+    ended(session: Session, well: boolean, fault?: { error: string; resetsAt?: number }): void }) {
   const live = new Map<string, SessionHost>();
   const stopping = new Map<string, { closed: Promise<void>; cause?: string }>();
   const watches = new Map<string, ReturnType<typeof watchTurn>>();
@@ -407,8 +410,12 @@ export function createTurns(options: SessionOptions, store: SessionStore, harnes
       const usage = ready instanceof Promise ? ready as Promise<void> : undefined;
       const current = rounds.get(id);
       const native = spontaneous.has(id);
+      if (item.startedBy && paused.has(id)) store.update(item, { inFlight: true });
       const pending = waiting.get(id);
       if (!host.closed) handovers.quiet(id, cause === undefined && !error);
+      if ((current || error || event.type === 'agent_settled') && !item.kind && !item.dispatch && !item.startedBy && !paused.has(id)) {
+        handovers.ended(item, cause === undefined && !error, error && !host.stopped ? { error, resetsAt } : undefined);
+      }
       if (!current && !native && pending && cause === undefined && !error) return;
       if (error && resetsAt && (current || native) && (watches.has(id) || butler)) {
         error = undefined;
@@ -717,7 +724,7 @@ export function createTurns(options: SessionOptions, store: SessionStore, harnes
   function sessionBusy(id: string): boolean {
     const host = live.get(id);
     const status = host?.status();
-    return Boolean(status?.running || status?.awaitingInput || host?.held || host?.backgroundRunning);
+    return Boolean(status?.running || status?.awaitingInput || host?.held || host?.backgroundRunning || paused.has(id));
   }
 
   function drop(id: string): void {
@@ -737,7 +744,12 @@ export function createTurns(options: SessionOptions, store: SessionStore, harnes
 
   return {
     start, stop, resume, turn, writeNote, holdSession, admit, onAvailable, hosts: live, hostFor, session, active, sessionBusy, drop,
-    hostOf: (id: string) => live.get(id),
+    hostOf: (id: string) => live.get(id), switching: (id: string) => paused.has(id),
+    /** Who has the session now, once no handover to it is under way. */
+    async settled(id: string): Promise<string> {
+      for (let held; (held = [...paused].find(([other]) => store.heir(other) === store.heir(id)));) await Promise.all(held[1]);
+      return store.heir(id);
+    },
     deadlineCause: (id: string, budgetMs: number) => stopping.get(id)?.cause ?? supervisionCause(id, watches.get(id)?.deadlineCause(budgetMs)),
     progress: (id: string) => watches.get(id)?.progress(),
     quotaUntil: (id: string) => holds.get(id)?.until,
