@@ -1,5 +1,5 @@
 import { HostUnavailable, randomUuid, readLetter } from '@polyforge/contract';
-import type { BackgroundTranscript, Event, HistoryNotice, Message, Session, Transport, TranscriptRow } from '@polyforge/contract';
+import type { BackgroundTranscript, Event, HistoryNotice, HistoryTool, Message, Session, Transport, TranscriptRow } from '@polyforge/contract';
 import { call } from '../kit/transport.ts';
 import { ownWords } from './quoted-message.ts';
 
@@ -36,9 +36,11 @@ export async function tellSession(transport: Transport, address: Address, text: 
 
 export async function readSession(transport: Transport, address: Address): Promise<SessionTranscript> {
   const { messages, tools, entryIds, hasMore, turns } = await call(transport, 'history', address);
+  const calls = new Map<string, HistoryTool>(); // One call is an entry where it began and one where it ended.
+  for (const tool of tools) calls.set(tool.key, { ...tool, entryId: calls.get(tool.key)?.entryId ?? tool.entryId });
   const rows = new Map<string | undefined, TranscriptRow>([
     ...messages.map(message => [message.entryId, { kind: 'message' as const, message: message.role === 'user' ? { ...message, text: ownWords(message.text) } : message }] as const),
-    ...tools.map(tool => [tool.entryId, { kind: 'tool' as const, name: tool.name, args: tool.args, status: tool.status === 'unknown' && !tool.ended ? 'running' as const : tool.status }] as const)]);
+    ...Array.from(calls.values(), tool => [tool.entryId, { kind: 'tool' as const, name: tool.name, args: tool.args, status: tool.status === 'unknown' && !tool.ended ? 'running' as const : tool.status }] as const)]);
   return { rows: entryIds.flatMap(id => rows.get(id) ?? []), hasMore, ...(turns?.[0] && { prompt: ownWords(turns[0].text) }) };
 }
 

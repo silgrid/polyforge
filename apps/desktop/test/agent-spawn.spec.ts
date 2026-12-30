@@ -286,7 +286,10 @@ test('in 后台 each started session is one line: the mark of its Harness, and h
 });
 
 test('a started session opens in a panel over the one that started it: task, steps, state and time; it is told more there, and opens whole', async ({ page }) => {
-  await open(page);
+  const world = spawnWorld(), call = { type: 'tool', toolKey: '5b1f0f6e-7a1f-4f3e-9d55-0c8a2f7b1e09', toolName: 'Bash', args: { command: 'npm ci' }, ended: true, isError: false, output: 'added 12 packages' };
+  world.sessions.find(({ id }) => id === tests)!.context.push(call, call); // The host keeps where a tool began and where it ended.
+  expect((await page.request.post('/__fixture/reset', { data: world })).ok()).toBe(true);
+  await signIn(page);
   await row(page, '修登录超时 Claude Code').click();
   await button(page).click();
   await work(page).getByRole('button', { name: /^手机宽度跑测试/ }).click();
@@ -294,6 +297,7 @@ test('a started session opens in a panel over the one that started it: task, ste
   await expect(panel(page).locator('.session-running-detail-kind')).toHaveText('Codex');
   await expect(panel(page).locator('.session-running-detail-status')).toHaveText('运行中');
   await expect(panel(page).getByRole('region', { name: '任务' })).toContainText('手机宽度跑测试：npm test -- login --width 390。');
+  await expect(panel(page).locator('details.session-tool')).toHaveText([/npm ci/]);
   await expect(panel(page).getByRole('button', { name: /停止/ })).toHaveCount(0);
   await expect(work(page).getByRole('button', { name: /停止/ })).toHaveCount(0);
   await expect(from(page)).toHaveCount(0);
