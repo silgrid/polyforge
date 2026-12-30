@@ -1,4 +1,4 @@
-import { errorText, type LaneEntry, type LaneFiles, type LaneHeader, type LaneStep } from '@polyforge/contract';
+import { errorText, scriptOf, type LaneEntry, type LaneFiles, type LaneHeader, type LaneStep } from '@polyforge/contract';
 import { HttpError } from '../kit/requests/index.ts';
 export function versionText(value: string | undefined) {
   if (!value) return '版本未知'; return /^\d+$/.test(value) ? `v${value}` : value;
@@ -54,7 +54,11 @@ export function pendingSave(error: unknown): boolean {
   return false;
 }
 export const isBuiltin = (entry: Pick<LaneEntry, 'builtin' | 'readonly'>) => entry.builtin === true || entry.readonly === true;
-export const runText: Record<LaneStep['run'], string> = { session: '会话', 'tool:sync': '工具 · 同步', 'tool:publish': '工具 · 发布', 'tool:merge': '工具 · 合入' };
+const runNames: Record<string, string> = { session: '会话', 'tool:sync': '工具 · 同步', 'tool:publish': '工具 · 发布', 'tool:merge': '工具 · 合入' };
+export function runText(step: LaneStep): string {
+  const script = scriptOf(step);
+  return script ? `脚本 · ${script.slice('scripts/'.length)}` : runNames[step.run]!;
+}
 export { stepUsesSession } from '@polyforge/contract';
 export type ContentDiff = { name?: string; summary?: string; header: LaneHeader; body?: string; files: LaneFiles };
 const text = (value: unknown) => value === undefined ? '未设置' : typeof value === 'string' ? value : JSON.stringify(value);
@@ -70,7 +74,7 @@ function lineDiff(label: string, before: string, after: string) {
   return lines;
 }
 const stepInfo = (step: LaneStep) => {
-  const parts = [`执行 ${runText[step.run]}`]; if (step.budget) parts.push(`时限 ${step.budget}`); if (step.back?.length) parts.push(`返工 ${step.back.join('、')}`); if (step.brief) parts.push(`说明路径 ${step.brief}`);
+  const parts = [`执行 ${runText(step)}`]; if (step.budget) parts.push(`时限 ${step.budget}`); if (step.back?.length) parts.push(`返工 ${step.back.join('、')}`); if (step.brief) parts.push(`说明路径 ${step.brief}`);
   const extra: Record<string, unknown> = { ...step }; for (const key of ['id', 'run', 'budget', 'back', 'brief']) delete extra[key]; for (const [key, value] of Object.entries(extra)) parts.push(`${key} ${text(value)}`); return parts.join('；');
 };
 export function diffContent(before: ContentDiff, after: ContentDiff): string[] {
@@ -80,7 +84,7 @@ export function diffContent(before: ContentDiff, after: ContentDiff): string[] {
     const prev = oldSteps.get(id);
     if (!prev) { lines.push(`新增步骤 ${id || '未命名'}：${stepInfo(step)}`); continue; }
     const parts: string[] = [], left: Record<string, unknown> = { ...prev }, right: Record<string, unknown> = { ...step };
-    if (prev.run !== step.run) parts.push(`执行 ${runText[prev.run]} → ${runText[step.run]}`);
+    if (prev.run !== step.run) parts.push(`执行 ${runText(prev)} → ${runText(step)}`);
     if ((prev.budget ?? '') !== (step.budget ?? '')) parts.push(`时限 ${prev.budget || '主机默认'} → ${step.budget || '主机默认'}`);
     if ((prev.back ?? []).join(',') !== (step.back ?? []).join(',')) parts.push(`返工 ${prev.back?.join('、') || '无'} → ${step.back?.join('、') || '无'}`);
     if ((prev.brief ?? '') !== (step.brief ?? '')) parts.push(`说明路径 ${prev.brief || '无'} → ${step.brief || '无'}`);

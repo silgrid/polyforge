@@ -113,7 +113,7 @@ export function WorkflowHistory({ client, entry, current, copies, copiesLoading,
       <h3>版本 {versionText(versionContent.label)} 内容 <small className="wf-muted">{versionContent.savedAt.slice(0, 10)}</small></h3>
       <p className="wf-summary">{versionContent.header.summary}</p>
       {versionContent.header.steps.length > 0 && <ol className="wf-version-steps">{versionContent.header.steps.map(step =>
-        <li key={step.id}><code>{step.id}</code> · {runText[step.run]}{step.budget ? ` · ${step.budget}` : ''}{step.back?.length ? ` · 返工到 ${step.back.join('、')}` : ''}</li>)}</ol>}
+        <li key={step.id}><code>{step.id}</code> · {runText(step)}{step.budget ? ` · ${step.budget}` : ''}{step.back?.length ? ` · 返工到 ${step.back.join('、')}` : ''}</li>)}</ol>}
       <div className="wf-markdown"><SafeSessionMarkdown text={laneBody(versionContent.files)}/></div>
       {briefs.map(([path, text]) => <details key={path} className="wf-brief">
         <summary className="pf-disclosure"><code>{path}</code></summary>

@@ -30,7 +30,7 @@ description: 在 Polyforge 主机上新建、复制、修改、校验、试跑�
 - `format` 是数字，不是字符串；`lane` 与目录同名，不以 `.` 或 `_` 开头，
   不含路径分隔符，也不能叫 `session`（保留给主会话做的票）；`summary` 是一句非空说明。
 - `steps` 是非空列表。每项的 `id` 唯一，匹配 `[a-z][a-z0-9-]*`；`session` 和 `butler` 是保留 id。
-  `run` 只选 `session`、`tool:sync`、`tool:publish`、`tool:merge`。
+  `run` 只选 `session`、`tool:sync`、`tool:publish`、`tool:merge`，或自己写的脚本 `scripts/<名字>.ts`（见「自己写脚本」）。
 - `session` 必须给 `brief`：相对车道目录、实际存在的文件，如 `steps/build.md`。
   `tool:sync` 也可给 `brief`，供冲突时同名会话使用。
 - **列表顺序画主路径**。`back: [build]` 从本步画返工箭头到 build，
@@ -62,7 +62,8 @@ description: 在 Polyforge 主机上新建、复制、修改、校验、试跑�
 可选的步骤字段：
 
 - `budget: 30m`：墙钟时限，正时长，单位 `ms`、`s`、`m`、`h`，可连写如 `1h15m`。
-  不写用主机默认；超时不是交接成功。
+  不写用主机默认，脚本步骤必须写；超时不是交接成功。
+- `interrupt: never`：只有脚本步骤能写，主机更新时等它跑完，最多等到 `budget`。不写就直接打断。
 - `access`：`files`、`network` 是字符串，`deny` 是字符串列表。只写任务需要的权限。
 - `hub`：允许步骤通过 `pf step hub` 写入时才列 `verbs`，如 `{verbs: [file]}`；
   可选 `attrs` 也是字符串列表。不要把账户凭据写进车道。
@@ -251,6 +252,90 @@ rework: [{build: {code: true}}, {review: {handoff: {verdict: redo}}}, {build: {c
 failed: [{build: {code: true}}, review, sync, {verify: {red: [plan-light]}}, {build: {code: true}}, review, sync, verify, publish, merge]
 empty: [build, review, sync, verify, publish, merge]
 ```
+
+## 自己写脚本
+
+照着跑就行、不需要判断的事（拉数据、整理文件、调接口）写成脚本：不开会话，快，也不费额度。
+要读懂内容、要取舍的，仍用 `session`。下面是一份完整的例子，每个代码块的文件名相对于自定义车道的目录。
+
+```markdown weekly/LANE.md
+---
+format: 1
+lane: weekly
+summary: 每周把提交整理成一份周报。
+acceptance: none
+params: {since: last monday, repo: .repo/web-app}
+done: [{file: artifacts/report.md}]
+steps:
+  - id: collect
+    run: scripts/collect.ts
+    budget: 10m
+    owes: [{handoff: count}]
+  - id: write
+    run: session
+    brief: steps/write.md
+    back: [collect]
+    owes: [{file: artifacts/report.md}]
+---
+# weekly
+
+## 目标
+artifacts/report.md 是一份能直接发出去的周报。
+
+## 正常路径
+collect → write → 完成。
+
+## 步骤
+- collect：脚本。count 是 0 就说明这周没有提交，直接去 write 写一句话。
+- write：读 artifacts/list.md 写周报，核对每一条都有出处。
+
+## 何时问人
+仓库目录不对、脚本连着失败两次时，把原因发给用户。
+
+## 硬底线
+不编没有提交支持的内容。
+
+## 返工与停票
+脚本失败先看原因：参数不对就问人，偶然失败重跑一次。
+```
+
+```ts weekly/scripts/collect.ts
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { label } from './lib/words.ts';
+
+export default async ({ params, dir, workspace, run, log }) => {
+  const out = await run('git', ['log', '--since', params.since, '--format=%s'], { cwd: join(workspace, params.repo) });
+  const rows = out.split('\n').filter(Boolean).map(label);
+  log(`读到 ${rows.length} 条`);
+  await mkdir(join(dir, 'artifacts'), { recursive: true });
+  await writeFile(join(dir, 'artifacts', 'list.md'), rows.join('\n'));
+  return { status: 'done', text: `整理了 ${rows.length} 条，在 artifacts/list.md`, fields: { count: rows.length } };
+};
+```
+
+```ts weekly/scripts/lib/words.ts
+export const label = (subject: string) => `- ${subject.trim()}`;
+```
+
+```markdown weekly/steps/write.md
+读 artifacts/list.md，把同一件事的几条并成一条，写成 artifacts/report.md。
+没有提交就写「这周没有改动」。用 pf step handoff 交接，附文件路径。
+```
+
+- **收到**：`params`（值都是字符串）、`dir`（这次运行的目录，也是当前目录）、`workspace`、
+  `last`（上一次交接 `{step, status, text, fields}`，没有就是空）、`context`（管家派这一步时用 `--context` 带的话）、
+  `run(程序, 参数, {cwd})`（不经过 shell，返回输出，退出码不是 0 就抛错）、`log(...)`（写进这一步的日志）。
+- **返回**：`status`（`done`、`fail`、`ask`）、`text`（一段话）、`fields`（交接头的字段，值写一行；没有就不写）。
+  抛错、返回的写法不对，都算没做成。
+- **字段**：必须写 `budget`；不写 `brief`、`access`、`hub`。
+- **引用**：只能引用 `scripts/` 里的 `.ts`（写全 `.ts`）和 `node:` 开头的自带模块，不能用 npm 的包；
+  项目里装好的程序用 `run` 起。类型用 `import type`，不能用 `enum`。写错了，保存和校验时会指出哪个文件。
+- **三种系统都要能跑**：路径用 `node:path` 拼，起程序用 `run`，不写 shell 命令。
+- **要能重跑**：主机更新、断电会把它打断，由管家决定重跑。写文件就整个重写，不要往后追加；
+  调外部接口先查做过没有。
+- **不在脚本里用 `pf` 建票、发信**：把结果交出来，由管家做。
+- `scripts/` 里只放文本文件，整个目录跟着车道一起保存。
 
 ## 试跑：假走四条路，看东西对不对得上
 

@@ -41,9 +41,10 @@ confirms. The review checks the lane's `fits`.
 | Key | Required | Meaning |
 | --- | --- | --- |
 | `id` | yes | Unique in the lane; matches `[a-z][a-z0-9-]*`. `session` and `butler` are reserved. Used in decisions, overrides and evidence. |
-| `run` | yes | `session` for an agent or one of `tool:sync`, `tool:publish`, `tool:merge` for a deterministic action. |
-| `brief` | for sessions | Path to an existing Markdown file relative to the lane, without empty, `.` or `..` components. Sync may carry a conflict brief. |
-| `budget` | no | Positive duration such as `1h30m` (units `h`, `m`, `s`, `ms`); otherwise the host step timeout. On expiry stop the session and notify the butler. |
+| `run` | yes | `session` for an agent, one of `tool:sync`, `tool:publish`, `tool:merge` for a deterministic action, or `scripts/<name>.ts` for [your own script](#your-own-script). |
+| `brief` | for sessions | Path to an existing Markdown file relative to the lane, without empty, `.` or `..` components. Sync may carry a conflict brief; a script step has none. |
+| `budget` | for scripts | Positive duration such as `1h30m` (units `h`, `m`, `s`, `ms`); otherwise the host step timeout. On expiry stop the session and notify the butler. |
+| `interrupt` | no | Only on a script step, and only `never`: a host update waits for the script to finish, at most its `budget`. Without it the update stops the script. |
 | `metric` | no | Summary column the step's rounds fill: `review`, `fixup` or `verification`. A `review` step's handoff `verdict` must be `merge`, `fixup` or `redo`; other steps' `verdict` is unrestricted. |
 | `back` | no | List of existing step IDs. Draw return arrows and advise the butler; **not** a guard constraint. |
 | `owes` | no | List of required files, evidence labels or handoff fields; see [Checking a result](#checking-a-result). |
@@ -54,6 +55,42 @@ Saving a lane and `pf workflows validate` refuse a header or step key that is
 not in these tables, naming the key and the ones available, and a `done` entry
 that no step owes (「没有步骤会产出它」). Reading a saved lane does not
 check either, so a lane installed earlier keeps working until its next save.
+
+### Your own script
+
+`run: scripts/collect.ts` names a TypeScript file in the lane directory. The
+host runs it with its own Node.js, so the same file works on every system the
+host does; there is no shell. A script step must state its `budget` and has no
+`brief`, `access` or `hub`.
+
+The file exports one function by default. It receives one object and returns
+the step's result:
+
+| Received | Meaning |
+| --- | --- |
+| `params` | The workflow's parameters, every value a string. |
+| `dir`, `workspace` | This run's directory, which is also the working directory, and the workspace's directory. |
+| `last` | The previous handoff, `{ step, status, text, fields }`; absent when there is none. |
+| `context` | What the butler added to this dispatch with `--context`; absent when nothing. |
+| `run(program, args, { cwd })` | Runs a program without a shell and resolves to its output; a nonzero exit throws. |
+| `log(...)` | Writes to the step's log, as `console.log` does. |
+
+It returns `{ status, text, fields }`: `status` is `done`, `fail` or `ask`,
+`text` a nonempty string, and `fields`, which may be left out, one-line values
+that become the handoff's header fields. A script that throws, or returns
+anything else, has failed.
+
+With a script step in the lane, every text file under `scripts/` is part of the
+lane: it is saved, versioned and frozen with it. A script imports only `.ts`
+files under `scripts/`, with the extension written out, and Node's own modules
+under their `node:` names; it calls anything else the project has installed with
+`run`. Node only removes the types: import a type with `import type`, and use no
+`enum`. Saving a lane, `pf workflows validate` and starting a run all refuse a
+script that breaks these rules and name the file.
+
+A script may be stopped halfway and run again, so write it to be repeatable. It
+does not file tickets or send letters with `pf`: it returns what it found, and
+the butler acts on it.
 
 ### Body
 
