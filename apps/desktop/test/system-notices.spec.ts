@@ -2,7 +2,7 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { backToList, bell, lost, popover, routeNotices, row, unreceived, unsent, waiting } from './system-notices-fixture.ts';
-import { openTwins } from './twin-world.ts';
+import { openTwins, showSession, workspaces } from './twin-world.ts';
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
@@ -55,22 +55,81 @@ test('the second of two AIHubs whose tickets share project, number and id opens 
   }
 });
 
+test('a binding this page has not read yet: the ticket opens on the AIHub the notice names, not the other one\'s of the same id', async ({ page }) => {
+  await routeNotices(page, [waiting({ place: { profile: 'lab', project: 'shop', wi: 'wi_12', slug: 'shop#12' } })]);
+  let bound = false, stale = 0;
+  await page.route(/\/api\/workspaces$/, async route => {
+    const response = await route.fetch(), index = await response.json();
+    if (!bound) stale++;
+    return route.fulfill({ json: bound ? index : { ...index, workspaces: index.workspaces.filter(({ path }: { path: string }) => path !== '/fixture/site') } });
+  });
+  const reads = await openTwins(page, { oneId: true });
+  const before = stale;
+  await page.locator('#session-navigation').getByRole('button', { name: '工单入口', exact: true }).click();
+  await expect.poll(() => stale).toBeGreaterThan(before);
+  await expect(page.locator('.work-row')).toHaveCount(1);
+  bound = true;
+  await bell(page).click();
+  await row(page, 'shop#12 没跑起来').click();
+  await expect(heading(page)).toHaveText('#12 试一种新的推荐排序');
+  await expect(page.getByRole('main', { name: '工作', exact: true }).getByRole('group', { name: '数据范围' })).toContainText('实验');
+  expect(reads).toEqual(['lab wi_12']);
+});
+
+test('from a workspace without a project the ticket of another opens there, read once', async ({ page }) => {
+  await routeNotices(page, [waiting()]);
+  const reads = await openTwins(page, { spaces: [{ path: '/fixture/elsewhere', name: '空的', bindings: [] }, ...workspaces] });
+  await showSession(page, /^空的/, '随便问问');
+  await bell(page).click();
+  await row(page, 'shop#12 没跑起来').click();
+  await expect(heading(page)).toHaveText('#12 试一种新的推荐排序');
+  await expect(popover(page)).toHaveCount(0);
+  await expect(page.locator('.work-detail')).toContainText('试一种新的推荐排序');
+  await expect(page.locator('.work-row')).toHaveCount(2);
+  expect(reads).toEqual(['lab wi_l12']);
+});
+
+test('a notice the host did not mark read stays unread, and a failed read shows over the list already there', async ({ page }) => {
+  const host = await routeNotices(page, [waiting({ place: undefined }), old]);
+  await openTwins(page);
+  await bell(page).click();
+  host.fails = '主机正在重启';
+  await row(page, 'shop#12 没跑起来').click();
+  await expect(popover(page).getByRole('heading', { name: 'shop#12 没跑起来' })).toBeVisible();
+  await expect(bell(page)).toHaveAccessibleName('系统通知，1 条没读');
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await backToList(page).click();
+  await expect(popover(page)).toContainText('没读到系统通知。');
+  await expect(popover(page)).toContainText('主机正在重启');
+  await expect(popover(page).getByRole('listitem')).toHaveCount(2);
+  host.fails = undefined;
+  await popover(page).getByRole('button', { name: '重试', exact: true }).click();
+  await expect(popover(page)).not.toContainText('没读到系统通知。');
+  await expect(popover(page).getByRole('listitem')).toHaveCount(2);
+});
+
 test('a ticket this host cannot open says why in the popover, and 回到列表 goes back', async ({ page }) => {
-  const elsewhere = waiting({ id: 'elsewhere', title: 'web#3 没跑起来', place: undefined });
-  const host = await routeNotices(page, [old, elsewhere]);
+  const unnamed = '这条旧通知没有记下是哪个 AIHub，打不开这张票。';
+  const elsewhere = waiting({ id: 'elsewhere', title: 'web#3 没跑起来', place: undefined, why: unnamed });
+  const gone = waiting({ id: 'gone', title: 'shop#99 没跑起来', place: { profile: 'lab', project: 'shop', wi: 'wi_l99', slug: 'shop#99' } });
+  const host = await routeNotices(page, [old, elsewhere, gone]);
   await openTwins(page);
   await bell(page).click();
   await row(page, 'legacy#1 你的答复没送到').click();
   await expect(popover(page).getByRole('heading', { name: 'legacy#1 你的答复没送到' })).toBeVisible();
   await expect(popover(page)).toContainText('这张票已不在等开跑，你的答复：「用方案二」。');
-  await expect(popover(page)).toContainText('这张票打不开：未找到此工单。');
+  await expect(popover(page)).toContainText('这张票打不开：项目 legacy 不在已启用的工作空间里。');
   await expect(page.getByRole('main', { name: '工作', exact: true })).toHaveCount(0);
   await backToList(page).click();
-  await expect(popover(page).getByRole('listitem')).toHaveCount(2);
+  await expect(popover(page).getByRole('listitem')).toHaveCount(3);
+  await row(page, 'shop#99 没跑起来').click();
+  await expect(popover(page)).toContainText('这张票打不开：未找到此工单。');
+  await backToList(page).click();
   await row(page, 'web#3 没跑起来').click();
   await expect(popover(page).getByRole('heading', { name: 'web#3 没跑起来' })).toBeVisible();
   await expect(popover(page)).toContainText('就绪超过 30 分钟还没开跑');
-  expect(host.marked).toEqual(['elsewhere']);
+  await expect(popover(page)).toContainText(unnamed);
+  expect(host.marked).toEqual(['gone', 'elsewhere']);
 });
 
 test('a letter that did not get in shows whole, with who wrote it, and opens the session it was for', async ({ page }) => {

@@ -22,6 +22,7 @@
 .system-notice[data-read='true'] > strong { color: var(--dim); font-weight: 400; }
 .system-notice[data-read='true'] > span { color: var(--muted); }
 .system-notices-empty { display: grid; justify-items: center; gap: 8px; margin: 0; padding: 36px 16px 40px; color: var(--muted); text-align: center; }
+.system-notices-empty:not(:last-child) { padding-block: 12px; border-bottom: var(--hair) solid var(--line); }
 .system-notices-empty p { margin: 0; }
 .system-notice-detail { display: grid; gap: 8px; min-height: 0; padding: 12px 14px 14px; overflow: auto; overscroll-behavior: contain; }
 .system-notice-detail > :is(h3, p) { margin: 0; overflow-wrap: anywhere; }

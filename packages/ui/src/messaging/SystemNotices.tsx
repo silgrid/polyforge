@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { ComponentType, ReactNode, RefObject } from 'react';
 import { errorText } from '@polyforge/contract';
-import type { Session, SystemNotice, SystemNotices as Listing } from '@polyforge/contract';
+import type { Session, SystemNotice, SystemNotices as Listing, WorkRow } from '@polyforge/contract';
 import { useReadAgain } from '../kit/after-outage.ts';
 import { connectionLost, hostJson } from '../kit/host-login.ts';
 import { placePopover, useMenu } from '../kit/menu.ts';
@@ -9,7 +9,6 @@ import { usePhone } from '../kit/mobile-shell.ts';
 import { usePoll } from '../kit/poll.ts';
 import { ListNote } from '../kit/ReadFailure.tsx';
 import { SafeSessionMarkdown } from '../kit/SafeSessionMarkdown.tsx';
-import type { OpenWorkItem } from '../kit/work-ref.ts';
 import { BackIcon } from '../kit/ui/icons.tsx';
 import { Button, useClosed } from '../kit/ui/index.ts';
 import { timeLabel } from './parts.tsx';
@@ -17,7 +16,8 @@ import './system-notices.css';
 
 const endpoint = '/api/notices';
 
-type Opening = { onOpenWorkItem?: OpenWorkItem; findSession: (id: string) => Session | undefined; onOpenSession: (row: Session, letter?: string) => void };
+type Opening = { readWorkItem: (wi: string, profile: string) => Promise<WorkRow>; onOpenWorkItem: (row: WorkRow) => void;
+  findSession: (id: string) => Session | undefined; onOpenSession: (row: Session, letter?: string) => void };
 
 export function SystemNotices({ icon: Icon, blocked, ...opening }: Opening & { icon: ComponentType<{ name: 'bell' }>; blocked?: string }) {
   const [notices, setNotices] = useState<SystemNotice[]>();
@@ -41,8 +41,9 @@ export function SystemNotices({ icon: Icon, blocked, ...opening }: Opening & { i
 
   function read({ id, read }: SystemNotice) {
     if (read) return;
-    setNotices(rows => rows?.map(row => row.id === id ? { ...row, read: true } : row));
-    void hostJson(`${endpoint}/${encodeURIComponent(id)}/read`, { method: 'POST' }).then(again, again);
+    const mark = (read: boolean) => setNotices(rows => rows?.map(row => row.id === id ? { ...row, read } : row));
+    mark(true);
+    hostJson(`${endpoint}/${encodeURIComponent(id)}/read`, { method: 'POST' }).catch(() => mark(false));
   }
 
   return <div ref={root} className="system-notices-menu">
@@ -50,14 +51,14 @@ export function SystemNotices({ icon: Icon, blocked, ...opening }: Opening & { i
       aria-label={unread ? `系统通知，${unread} 条没读` : '系统通知'}><Icon name="bell" />
       {unread > 0 && <span className="shell-tool-attention-count" aria-hidden="true">{unread > 99 ? '99+' : unread}</span>}</button>
     {open && <NoticesPopover id={id} popup={popup} anchor={root} onClose={() => setOpen(false)} onRead={read} {...opening}
-      notices={notices} note={blocked !== undefined ? <p className="system-notices-empty">{blocked}</p>
-        : notices ? !notices.length && <p className="system-notices-empty">没有通知</p>
-        : error === undefined ? <ListNote className="system-notices-empty" kind="loading">正在读取…</ListNote>
-        : <ListNote className="system-notices-empty" kind="error" failure={{ reason: error }} retry={() => { setError(undefined); again(); }}>没读到系统通知。</ListNote>} />}
+      notices={enabled ? notices : undefined} note={blocked !== undefined ? <p className="system-notices-empty">{blocked}</p>
+        : error !== undefined ? <ListNote className="system-notices-empty" kind="error" failure={{ reason: error }} retry={() => { setError(undefined); again(); }}>没读到系统通知。</ListNote>
+        : !notices ? <ListNote className="system-notices-empty" kind="loading">正在读取…</ListNote>
+        : !notices.length && <p className="system-notices-empty">没有通知</p>} />}
   </div>;
 }
 
-function NoticesPopover({ id, popup, anchor, notices, note, onClose, onRead, onOpenWorkItem, findSession, onOpenSession }: Opening & {
+function NoticesPopover({ id, popup, anchor, notices, note, onClose, onRead, readWorkItem, onOpenWorkItem, findSession, onOpenSession }: Opening & {
   id: string; popup: RefObject<HTMLDivElement | null>; anchor: RefObject<HTMLDivElement | null>;
   notices?: SystemNotice[]; note: ReactNode; onClose: () => void; onRead: (notice: SystemNotice) => void;
 }) {
@@ -79,17 +80,16 @@ function NoticesPopover({ id, popup, anchor, notices, note, onClose, onRead, onO
       onClose();
       return onOpenSession(row, place.letter);
     }
-    const { wi, profile } = place;
     setOpening(true);
-    try { await hostJson(`/api/polyforge/work-items/${encodeURIComponent(wi)}?${new URLSearchParams({ profile })}`); }
-    catch (caught) { return setShown({ notice, why: `这张票打不开：${errorText(caught)}` }); }
-    finally { setOpening(false); }
-    if (closed.current) return;
-    onClose();
-    onOpenWorkItem?.(wi, place);
+    try {
+      const row = await readWorkItem(place.wi, place.profile);
+      if (closed.current) return;
+      onClose();
+      onOpenWorkItem(row);
+    } catch (caught) { setShown({ notice, why: `这张票打不开：${errorText(caught)}` }); } finally { setOpening(false); }
   }
 
-  const { title, reason, at, letter } = shown?.notice ?? {};
+  const { title, reason, at, letter, why = shown?.why } = shown?.notice ?? {};
   const reader = letter?.reader ? findSession(letter.reader) : undefined;
   return <div ref={popup} id={id} popover="manual" role="region" className="system-notices" aria-label="系统通知" data-phone={phone || undefined}
     onToggle={event => { if (event.newState === 'closed') onClose(); }}>
@@ -98,14 +98,15 @@ function NoticesPopover({ id, popup, anchor, notices, note, onClose, onRead, onO
       <div className="system-notice-detail">
         <h3>{title}</h3>
         <p>{reason}</p>
-        {shown.why && <p>{shown.why}</p>}
+        {why && <p>{why}</p>}
         <p className="system-notice-who">{[letter && `${letter.from ?? ''}${letter.to ? `写给${letter.to}` : ''}`, timeLabel(letter?.at ?? at!)].filter(Boolean).join(' · ')}</p>
         {letter && <div className="system-notice-letter">{letter.text === undefined ? '正文在电脑上看' : <SafeSessionMarkdown text={letter.text} asWritten />}</div>}
         {reader && <Button size="small" onClick={() => { onClose(); onOpenSession(reader); }}>打开收信的会话</Button>}
       </div>
     </> : <>
       <header><h2>系统通知</h2></header>
-      {note || <ul>{notices!.map(notice => <li key={notice.id}>
+      {note}
+      {Boolean(notices?.length) && <ul>{notices!.map(notice => <li key={notice.id}>
         <button type="button" className="system-notice" data-read={notice.read} disabled={opening} autoFocus={notice.id === left.current} onClick={() => void visit(notice)}>
           <i>{!notice.read && <span className="shell-visually-hidden">没读</span>}</i>
           <strong>{notice.title}</strong><time dateTime={notice.at} title={notice.at}>{timeLabel(notice.at, true)}</time>

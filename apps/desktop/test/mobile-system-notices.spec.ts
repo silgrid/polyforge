@@ -7,6 +7,26 @@ import { backToList, bell, popover, routeNotices, row, unreceived, waiting } fro
 
 const { text: _words, ...bare } = unreceived('seed-pi').letter!;
 
+test('back closes the notices while a toast is up @phone-390-only', async ({ page }) => {
+  await fakeAndroidApp(page, () => ({
+    listHosts: async () => [{ id: 'h1', name: '开发机', origin: location.origin, current: true, status: 'online' },
+      { id: 'h2', name: '办公室', origin: 'https://office.example.ts.net', current: false, status: 'online' }],
+    async switchHost() { throw new Error('桥断开'); },
+  }));
+  await routeNotices(page, [waiting({ place: undefined })]);
+  await signIn(page, { ready: false });
+  const menu = page.getByRole('banner').locator('.shell-station-menu');
+  await menu.locator('summary').click();
+  await menu.getByRole('button', { name: /办公室/ }).click();
+  const toast = page.locator('.desktop-toast');
+  await expect(toast).toHaveText('切换主机失败：桥断开');
+  await bell(page).tap();
+  await expect(popover(page)).toBeVisible();
+  expect(await pressBack(page)).toBe(true);
+  await expect(popover(page)).toHaveCount(0);
+  await expect(toast).toBeVisible();
+});
+
 async function phoneNotices(page: Page) {
   await fakeAndroidApp(page, () => ({ listHosts: async () => [{ id: 'h1', name: 'polyforge-gcp-dev-longer-name', origin: location.origin, current: true, status: 'online' }] }));
   await routeNotices(page, [waiting({ place: undefined }), unreceived('seed-pi', { letter: bare })]);

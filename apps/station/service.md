@@ -84,7 +84,7 @@ rounds only: no `local` group, and 403 on a round of this host.
 `GET /api/notices` lists the system notices of the owner's mailbox on this host, newest first, for the
 host user and a paired device alike; it asks no AIHub (`packages/messaging/src/notices.ts`). Each has
 `title`, `reason`, `read`, and `place` when it leads somewhere: a ticket (`profile`, `project`, `wi`,
-`slug`) or a session with the `letter` it wrote; `letter` has the words of one that was not delivered,
+`slug`) or a session with the `letter` it wrote, or `why` when the ticket or the session it is about cannot be opened; `letter` has the words of one that was not delivered,
 which a paired device does not get, in `reason` neither.
 `POST /api/notices/{id}/read` marks one read, and answers 404 for a letter that is no notice.
 Steps and tasks reach none of the three. `faces/host.ts`

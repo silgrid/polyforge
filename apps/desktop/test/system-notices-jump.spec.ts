@@ -79,8 +79,23 @@ test('a session handed over opens the one that took over, and one sent out by a 
   await expect(selected(page)).toHaveAttribute('data-session', 'sent');
 });
 
+test('a session whose history cannot be read at first still goes to the letter once 重试 reads it', async ({ page }) => {
+  await routeNotices(page, [unsent('seed-pi', 'msg_lost')]);
+  const { say } = await start(page);
+  say(3, { requestId: 'undelivered:msg_lost' });
+  let fails = true;
+  await page.route(/\/api\/sessions\/seed-pi\?/, route => fails ? route.fulfill({ status: 500, json: { error: '历史文件读不出来' } }) : route.fallback());
+  await signIn(page);
+  await visit(page);
+  await expect(selected(page)).toContainText('历史文件读不出来');
+  fails = false;
+  await selected(page).getByRole('button', { name: '重试', exact: true }).click();
+  await expect(message(page, 3)).toBeInViewport();
+  await atTop(page, 3);
+});
+
 test('a session that is gone shows the letter in the popover', async ({ page }) => {
-  await routeNotices(page, [unsent('gone', 'msg_1')]);
+  await routeNotices(page, [unsent('gone', 'msg_1', { place: undefined, why: '写信的会话已经不在了，打不开。' })]);
   await start(page);
   await signIn(page);
   await visit(page);

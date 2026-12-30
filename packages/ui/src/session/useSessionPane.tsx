@@ -540,8 +540,9 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
       return message.role === 'user' && !resultNotice(message, startedSessions.titles) ? [[key, { key, entryId: message.entryId, text: message.text, message, requestId: message.requestId }]] : [];
     }),
   ]).values()], [history.turns, messages, startedSessions]);
-  const scroll = useThreadScroll({ positionKey, cached: Boolean(cached), history, live, streaming, tools, loading, paging, status, offline, turns,
-    goTo, onCard: key => setReveal({ key }), input, older: from => api.current?.older(from) });
+  const locateCard = useCallback((key: string) => setReveal({ key }), []);
+  const scroll = useThreadScroll({ positionKey, cached: Boolean(cached), history, live, streaming, tools, loading, historyFailed: readFailure !== undefined, paging, status, offline, turns,
+    goTo, onCard: locateCard, input, older: from => api.current?.older(from) });
   const { thread, follow } = scroll;
   const historyConnecting = phone && retrying && !scroll.distant;
   const detailCard = detail?.toolKey ? (tools.current.get(detail.toolKey) ?? tools.previous.findLast(run => run.key === detail.toolKey)
@@ -618,7 +619,6 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
 
   const editable = forkAllowed && !record && !unavailable && !session.archived;
   const forkable = editable && !workflow && Boolean(onFork);
-  const locateCard = useCallback((key: string) => setReveal({ key }), []);
 
   useEffect(() => {
     if (!reveal) return;

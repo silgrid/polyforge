@@ -20,13 +20,13 @@ export const cards = [card(tickets[0]!, '/fixture/work'), card(tickets[1]!, '/fi
   { key: 'task:lab:task_1', taskId: task.id, profile: task.profile, workspace: '/fixture/site', project: task.project, goal: task.goal, status: task.status, group: 'running' }];
 const asked = { id: 'ask-1', at, title: '要不要先上 10%', options: [], cell: 'lab', project: 'shop', slug: 'shop#12' };
 
-export async function openTwins(page: Page, { clientState = {}, down, oneId }: { clientState?: Record<string, unknown>; down?: string; oneId?: boolean } = {}) {
+export async function openTwins(page: Page, { clientState = {}, down, oneId, spaces = workspaces }: { clientState?: Record<string, unknown>; down?: string; oneId?: boolean; spaces?: typeof workspaces } = {}) {
   expect((await page.request.post('/__fixture/reset', { data: { clientState,
     butler: { analyses: [], runs: {}, cards, rows: [{ cell: 'team', project: 'shop', pending: [] }, { cell: 'lab', project: 'shop', pending: [asked] }] },
     sessions: [{ id: 'site', name: '调推荐排序', cwd: '/fixture/site' }, { id: 'free', name: '随便问问', cwd: '/fixture/elsewhere' }],
-    settings: { cells: [] }, workspaces: { list: workspaces, cells: [cell('team'), cell('lab')] } } })).ok()).toBe(true);
+    settings: { cells: [] }, workspaces: { list: spaces, cells: [cell('team'), cell('lab')] } } })).ok()).toBe(true);
   const reads: string[] = [], shown = oneId ? tickets.map(row => row.slug === 'shop#12' ? { ...row, id: 'wi_12' } : row) : tickets;
-  const bound = (workspace: string | null, row: { profile: string; project: string }) => workspaces.some(space => !space.disabled && (!workspace || space.path === workspace)
+  const bound = (workspace: string | null, row: { profile: string; project: string }) => workspaces.some(space => (!workspace || space.path === workspace)
     && space.bindings.some(({ profile, projects }) => profile === row.profile && projects.includes(row.project)));
   await page.route(/\/api\/polyforge\/(work-items|tasks)([/?]|$)/, route => {
     const { pathname, searchParams } = new URL(route.request().url()), workspace = searchParams.get('workspace'), profile = searchParams.get('profile');

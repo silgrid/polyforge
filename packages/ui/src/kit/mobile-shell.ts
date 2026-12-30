@@ -69,7 +69,7 @@ function closeDialog(doc: Document) {
 }
 
 function closePopover(doc: Document) {
-  const open = [...doc.querySelectorAll<HTMLElement>('[popover]')].filter(element => element.matches(':popover-open'));
+  const open = [...doc.querySelectorAll<HTMLElement>('[popover]:not(.desktop-toast)')].filter(element => element.matches(':popover-open'));
   const back = open.flatMap(element => [...element.querySelectorAll<HTMLElement>('[data-back-action]')]).filter(shown).at(-1);
   if (back) {
     back.click();

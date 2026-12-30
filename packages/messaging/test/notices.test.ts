@@ -45,7 +45,9 @@ test('a letter one of this host\'s sessions wrote leads to that session and the 
   assert.deepEqual([first!.title, first!.reason, first!.place], ['「登录页改版」信没送到', '写给「接口联调」：7 天没有送到，不再送了。', { session: A, letter: 'msg_1' }]);
   const { at, ...letter } = first!.letter!;
   assert.deepEqual([letter, at.slice(0, 10)], [{ from: '「登录页改版」', to: '「接口联调」', text: '接口联调\n端口改了吗' }, ago(8).slice(0, 10)]);
-  assert.deepEqual([second!.title, second!.reason, second!.place, second!.letter!.to], ['一个会话写的信没送到', '「在吗」：7 天没有送到，不再送了。', undefined, 'user:usr_2@aihub']);
+  assert.deepEqual([second!.title, second!.reason, second!.place, second!.why, second!.letter!.to],
+    ['一个会话写的信没送到', '「在吗」：7 天没有送到，不再送了。', undefined, '写信的会话已经不在了，打不开。', 'user:usr_2@aihub']);
+  assert.equal(first!.why, undefined);
 });
 
 test('a letter from elsewhere that did not get in has no place to go to, and brings its words and the session it was for', async t => {
@@ -82,12 +84,12 @@ test('only what is about a ticket leads to the ticket, not a letter for its butl
   assert.deepEqual(notices.list(true).map(({ place }) => place), [undefined, undefined]);
 });
 
-test('what no kind is known for is listed with its words, and a ticket without its AIHub leads nowhere', async t => {
+test('what no kind is known for is listed with its words, and a ticket without its AIHub leads nowhere and says why', async t => {
   const { notices, put } = fixture(t);
   await put({ id: 'whatever:1', text: '磁盘快满了', at: ago(1) });
   await put({ id: 'ready-wait:x:wi_1:x', ref: { wi: 'wi_1' }, reason: '没有名额', at: ago(2) });
-  assert.deepEqual(notices.list(true).map(({ title, reason, place }) => [title, reason, place]),
-    [['系统通知', '磁盘快满了', undefined], ['wi_1 没跑起来', '没有名额', undefined]]);
+  assert.deepEqual(notices.list(true).map(({ title, reason, place, why }) => [title, reason, place, why]),
+    [['系统通知', '磁盘快满了', undefined, undefined], ['wi_1 没跑起来', '没有名额', undefined, '这条旧通知没有记下是哪个 AIHub，打不开这张票。']]);
 });
 
 test('a read notice goes seven days after it was written, an unread one stays; only a notice can be marked read here', async t => {

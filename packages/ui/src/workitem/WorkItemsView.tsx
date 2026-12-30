@@ -36,7 +36,7 @@ type Props = {
   onAddWorkspace?: () => void;
   scope?: DataScope;
   workspaces: ScopeWorkspaces;
-  focusRequest?: WorkItemFocus;
+  focusRequest?: WorkItemFocus | ReadTicket;
   onFocusDone?: () => void;
   onFileInSession?: (workspace: string, draft: string) => void;
   catalogs?: SettingsHarnessCatalogs;
@@ -48,6 +48,7 @@ type Props = {
 type Section = 'work-items' | 'tasks';
 export type TicketFocus = { wi: string } & WorkItemPlace;
 export type WorkItemFocus = TicketFocus | { task: string; profile: string; project: string };
+export type ReadTicket = { row: WorkRow };
 type Read<T> = { value?: T; error?: string };
 type Notice = { text: string; refresh?: true; choices?: { label: string; focus: TicketFocus }[] };
 
@@ -114,22 +115,27 @@ async function lookupWork(focus: TicketFocus, place: Pick<Scope, 'workspace' | '
   }
 }
 
-async function findWork(focus: TicketFocus, range: Scope, signal: AbortSignal): Promise<{ row?: WorkRow; elsewhere?: string }> {
-  const row = await lookupWork(focus, range, signal);
-  if (row) return { row };
-  for (const group of range.groups) {
-    const path = group.workspace?.path;
-    if (path && path !== range.workspace?.path && await lookupWork(focus, group, signal)) return { elsewhere: path };
+async function findWork(focus: TicketFocus, range: Scope, signal: AbortSignal): Promise<WorkRow | undefined> {
+  for (const place of [range, ...range.groups.filter(({ workspace }) => workspace && workspace.path !== range.workspace?.path)]) {
+    const row = await lookupWork(focus, place, signal);
+    if (row) return row;
   }
-  return {};
 }
 
-function useRead<T>(path: string | undefined, load: (path: string, signal: AbortSignal) => Promise<T>, basis?: object) {
+function showPlace(range: Scope, { id: wi, profile, project }: WorkRow) {
+  const at = { wi, profile, project };
+  if (!holds(range.options, at).length) range.select(range.groups.find(({ options }) => holds(options, at).length)!.workspace!.path, '');
+  else if (range.option && !holds([range.option], at).length) range.selectOption('');
+}
+
+function useRead<T>(path: string | undefined, load: (path: string, signal: AbortSignal) => Promise<T>, basis?: object, first?: T) {
   const [version, setVersion] = useState(0);
-  const [result, setResult] = useState<{ path: string; version: number; read: Read<T> }>();
+  const [result, setResult] = useState<{ path: string; version: number; read: Read<T> } | undefined>(path && first ? { path, version, read: { value: first } } : undefined);
+  const given = useRef(first !== undefined);
   const outage = useAfterOutage();
   useEffect(() => {
     if (!path) return;
+    if (given.current) return void (given.current = false);
     const controller = new AbortController();
     const finish = (read: Read<T>) => {
       if (!controller.signal.aborted) setResult(previous => ({ path, version, read: previous?.path === path ? { value: previous.read.value, ...read } : read }));
@@ -181,15 +187,15 @@ function rowMeta(row: WorkRow, task: boolean, cells?: WorkspaceIndex['cells']) {
   return [row.project, row.currentStep && stepLabel(row.currentStep), row.updatedAt && relativeTime(row.updatedAt)];
 }
 
-function ItemDetail({ section, row, workspace, onList, onRead, onOpenRunning, catalogs, runView, decide, onFileInSession, cells }: {
-  section: Section; row: WorkRow; cells?: WorkspaceIndex['cells']; workspace?: string; onList: () => void; onOpenRunning?: Props['onOpenRunning'];
+function ItemDetail({ section, row, given, workspace, onList, onRead, onOpenRunning, catalogs, runView, decide, onFileInSession, cells }: {
+  section: Section; row: WorkRow; given?: WorkRow; cells?: WorkspaceIndex['cells']; workspace?: string; onList: () => void; onOpenRunning?: Props['onOpenRunning'];
   onRead: (item: WorkRow) => void;
   catalogs?: SettingsHarnessCatalogs; runView?: Props['runView']; decide?: Props['decide']; onFileInSession?: Props['onFileInSession'];
 }) {
   const phone = usePhone();
   const at = `${api}/${section}/${encodeURIComponent(row.id)}`, place = { profile: row.profile, ...(workspace ? { workspace } : {}) };
   const path = `${at}?${new URLSearchParams(place)}`;
-  const { read, retry } = useRead(path, readDetail);
+  const { read, retry } = useRead(path, readDetail, undefined, given);
   useTopic(section === 'tasks' ? undefined : topics.wi(row.profile, row.project), retry, [], false);
   const item = read?.value ?? row;
   useEffect(() => { if (read?.value) onRead(read.value); }, [read?.value]);
@@ -409,12 +415,12 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
   decide?: Props['decide'];
   lanes?: Props['lanes'];
   projectSettings?: Props['projectSettings'];
-  focus?: WorkItemFocus; onFocused: () => void;
+  focus?: WorkItemFocus | ReadTicket; onFocused: () => void;
 }) {
   const phone = usePhone();
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<string>();
-  const [linked, setLinked] = useState<WorkRow>();
+  const [linked, setLinked] = useState<{ row: WorkRow; read?: true }>();
   const [creating, setCreating] = useState<string>();
   const [notice, setNotice] = useState<Notice>();
   const [referenced, setReferenced] = useState<WorkItemFocus>();
@@ -446,11 +452,11 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
   const typeOptions = [...types, ...[...new Set(rows.map(workType))].filter(value => !types.includes(value)).sort((a, b) => a.localeCompare(b))];
   const inScope = (row: WorkRow) => (range.option ? [range.option] : range.options).some(({ profile, project }) =>
     profile === row.profile && (project === undefined || project === row.project));
-  const selection = visible.find(row => rowKey(row) === selected) ?? (linked && rowKey(linked) === selected && inScope(linked) ? linked : undefined);
+  const selection = visible.find(row => rowKey(row) === selected) ?? (linked && rowKey(linked.row) === selected && inScope(linked.row) ? linked.row : undefined);
   const chosen = selection && rowKey(selection);
   const listed = visible.some(row => rowKey(row) === chosen);
-  const reaching = linked !== undefined && chosen === rowKey(linked) && !task && !rows.some(row => rowKey(row) === chosen) &&
-    (every || filter.includes(statusLabel(rowStatus(linked, task))));
+  const reaching = linked !== undefined && chosen === rowKey(linked.row) && !task && !rows.some(row => rowKey(row) === chosen) &&
+    (every || filter.includes(statusLabel(rowStatus(linked.row, task))));
   useEffect(() => { if (reaching && paged.end === 'more') paged.more(); }, [reaching, paged.end, paged.more]);
   const detailRef = useRef<HTMLElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
@@ -480,7 +486,19 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
   const handled = () => { if (referenced) setReferenced(undefined); else onFocused(); };
   useEffect(() => {
     const onFocused = handled;
-    if (!request || task !== 'task' in request || !listing) return;
+    if (!request || task !== 'task' in request) return;
+    const open = (row: WorkRow, read?: true) => {
+      setNotice(undefined);
+      setQuery('');
+      onType('');
+      setLinked({ row, read });
+      setSelected(rowKey(row));
+    };
+    if ('row' in request) {
+      open(request.row, true);
+      return onFocused();
+    }
+    if (!listing) return;
     const focus = 'task' in request || holds(index?.workspaces.flatMap(pairsOf) ?? [], request).length ? request : { ...request, profile: undefined };
     const twins = 'task' in focus || focus.profile || !projectOf(focus.wi) ? []
       : [...new Set(holds(range.groups.flatMap(group => group.options), focus).map(option => option.profile))];
@@ -490,11 +508,7 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
       setNotice({ text: `有 ${twins.length} 个 AIHub 都有项目 ${projectOf(focus.wi)}，打开哪一个的 ${focus.wi}？`,
         choices: twins.map(profile => ({ label: cellLabel(index?.cells, profile), focus: { ...focus, profile } })) });
     } else if (found) {
-      setNotice(undefined);
-      setQuery('');
-      onType('');
-      setLinked(found);
-      setSelected(rowKey(found));
+      open(found);
     } else if (range.option) {
       range.selectOption('');
       return;
@@ -504,13 +518,11 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
       if (listing.unavailable === undefined) setNotice({ text: notFoundText(focus, range, phone, index) });
     } else {
       const controller = new AbortController();
-      void findWork(focus, range, controller.signal).then(({ row, elsewhere }) => {
+      void findWork(focus, range, controller.signal).then(row => {
         if (controller.signal.aborted) return;
-        if (elsewhere) return range.select(elsewhere, '');
         if (row) {
-          setNotice(undefined);
-          setLinked(row);
-          setSelected(rowKey(row));
+          showPlace(range, row);
+          open(row, true);
         } else setNotice({ text: notFoundText(focus, range, phone, index) });
         onFocused();
       }, error => {
@@ -583,7 +595,7 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
         <section className="work-card work-list" ref={listPane} aria-label={`${label}列表`}>
           {visible.length > 0 ? <ul ref={listRef}>{visible.map(row => <li key={rowKey(row)}>
             <button className="pf-list-row work-row" type="button" data-id={row.id} data-key={rowKey(row)} aria-pressed={chosen === rowKey(row)}
-              onClick={() => { setLinked(row); setSelected(rowKey(row)); }}>
+              onClick={() => { setLinked({ row }); setSelected(rowKey(row)); }}>
               {task ? <span className="work-row-icon"><Icon name="terminal" /></span>
                 : <span className="work-ref" title={row.slug}>{displayRef(row)}</span>}
               <span className="work-row-text"><strong className="work-row-title" title={titleOf(row)}>{!task && <TypeTag row={row} />}{titleOf(row)}</strong>
@@ -599,7 +611,7 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
         </section>
       </div>
       <section className="work-detail" ref={detailRef} aria-label={`${label}详情`}>
-        {selection ? <WorkRefs.Provider value={refs}><ItemDetail key={chosen} cells={index?.cells} row={selection} section={section} workspace={workspace}
+        {selection ? <WorkRefs.Provider value={refs}><ItemDetail key={chosen} cells={index?.cells} row={selection} given={linked?.read && rowKey(linked.row) === chosen ? linked.row : undefined} section={section} workspace={workspace}
           onOpenRunning={onOpenRunning} catalogs={catalogs} runView={runView} decide={decide} onFileInSession={onFileInSession}
           onRead={item => setSeen(last => ({ listing, items: new Map([...(last && last.listing === listing ? last.items : []), [rowKey(item), item]]) }))}
           onList={() => { returnFocus.current = chosen; setSelected(undefined); }} /></WorkRefs.Provider>
@@ -622,7 +634,11 @@ export function WorkItemsView({ onOpenRunning, blocked, connectionAction, onAddW
   const [actions, setActions] = useState<HTMLDivElement | null>(null);
   const phone = usePhone();
   useLayoutEffect(() => { page.current?.focus({ preventScroll: true }); }, []);
-  useEffect(() => { if (focusRequest) setSection('task' in focusRequest ? 'tasks' : 'work-items'); }, [focusRequest]);
+  useEffect(() => {
+    if (!focusRequest) return;
+    setSection('task' in focusRequest ? 'tasks' : 'work-items');
+    if ('row' in focusRequest) showPlace(range, focusRequest.row);
+  }, [focusRequest]);
   return <main ref={attach} className="work-workspace" aria-labelledby={label} tabIndex={-1} data-phone={phone || undefined}>
     <div className="work-content">
       <span className="shell-visually-hidden" id={label}>工作</span>
