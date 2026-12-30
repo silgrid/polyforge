@@ -147,7 +147,7 @@ export async function shot(page: Page, name: string) {
   }
 }
 
-const toolCounts = (page: Page) => tool(page).evaluate(button => {
+const toolCounts = (page: Page, button = tool(page)) => button.evaluate(button => {
   const { left, top, width, height } = button.getBoundingClientRect();
   const from = (name: string) => {
     const count = button.querySelector(`.${name}`)?.getBoundingClientRect();
@@ -171,8 +171,13 @@ export async function expectCountCorners(page: Page) {
   expect(both.attention!.bottom).toBeLessThanOrEqual(both.running!.top);
   expect((await tool(page).locator('.shell-tool-attention-count').boundingBox())!.y).toBeGreaterThanOrEqual(0);
 
+  await page.route(/\/api\/team-messages\?/, route => route.fulfill({ json: { owner: { id: 'me', name: '我' }, contacts: [], projects: [],
+    conversations: [{ id: 'c1', kind: 'direct', name: '周遥', unread: 1 }] } }));
   await openPane(page, world(waiting));
   await expect(tool(page).locator('.shell-tool-attention-count')).toHaveText('1');
   await expect(tool(page).locator('.shell-tool-count')).toHaveCount(0);
   expect((await toolCounts(page)).attention).toEqual(both.attention);
+  const mail = tool(page).locator('xpath=..').getByRole('button', { name: '团队消息', exact: true });
+  await expect(mail.locator('.shell-tool-attention-count')).toHaveText('1');
+  expect((await toolCounts(page, mail)).attention).toEqual(both.attention);
 }
