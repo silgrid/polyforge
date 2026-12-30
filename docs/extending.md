@@ -142,7 +142,7 @@ run it before each development release on the newest Codex (`.polyforge/release-
 ### Custom workflow bundles
 
 Clone or create a lane in the Workflows page, or write `LANE.md` and its
-briefs in `<custom_dir>/<lane>/` (`pf workflows list` prints `custom_dir`). Check the [format and worked
+briefs in `<custom_dir>/<lane>/` (`pf workflow list` prints `custom_dir`). Check the [format and worked
 example](reference/workflow-contract.md) before filing an item with
 `pf file create --bundle <name>`. The lane belongs to this
 host: every project on it can pick it.

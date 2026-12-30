@@ -344,6 +344,10 @@ export function createPages(options: SessionOptions, store: SessionStore,
     return child;
   }
 
+  function refuseStarted(id: string): void {
+    if (store.sessions.get(id)!.startedBy) throw refused(403, '你是别的会话派出来的，不能再开工作流。自己做，或者在回答里写明要开什么。');
+  }
+
   /** One of the sessions this one started, by address, id or name. */
   function startedNamed(id: string, wanted: string): { id: string; name: string } {
     const all = [...store.sessions.values()].filter(row => row.startedBy === id && !row.archived), known = store.heir(wanted.replace(/^agent:|@localhost$/gu, ''));
@@ -678,6 +682,6 @@ export function createPages(options: SessionOptions, store: SessionStore,
     return reply;
   }
 
-  return { agents: { ...agentDrafts, change: changeAgent }, busyHolds, stopInside, rows, ensure, templates, startFrom, startedNamed, removeUnused, patch, erase, background, worktrees, command, chain, handovers: auto, changing: handOver.changing,
+  return { agents: { ...agentDrafts, change: changeAgent }, busyHolds, stopInside, rows, ensure, templates, startFrom, refuseStarted, startedNamed, removeUnused, patch, erase, background, worktrees, command, chain, handovers: auto, changing: handOver.changing,
     agentsFor, forgetSeen: (id: string) => { seenSince.delete(id); } };
 }

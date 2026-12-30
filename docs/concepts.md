@@ -112,6 +112,14 @@ verified, and what the lane lists under `done` — and a refusal names what is
 missing and changes nothing ([completing a run](reference/workflow-contract.md#completing-a-run)).
 Finished ticket sessions are archived and can be opened read-only.
 
+A workflow also runs without a ticket: `pf workflow start <lane>` in a session,
+AIHub or none. The run has an id such as `run_3`, a directory in the workspace, and one
+session that decides the next step, as the ticket butler does for a ticket. What it cannot
+decide waits for the user; the session that opened the run is told when it is done, stopped or
+failed. A lane that needs what only a
+ticket has (branches, publishing, merging, the project's checks) cannot run this way
+([running without a ticket](reference/workflow-contract.md#running-without-a-ticket)).
+
 ### Memory
 
 A durable note stored in aihub, scoped to a project: designs, decisions,

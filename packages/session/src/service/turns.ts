@@ -1,6 +1,6 @@
 import { mkdir } from 'node:fs/promises';
 import { failure as refused, GoRawJSON, PfError } from '@polyforge/kernel';
-import { handoverPrompt, object, reasonCode, type BackgroundTask } from '@polyforge/contract';
+import { RunsScope, handoverPrompt, object, reasonCode, type BackgroundTask } from '@polyforge/contract';
 import { claudeStepEnv } from '@polyforge/contract/host';
 import { cleanup, cleanupBoundMs, commitTrailer, harnessDir, linkStepTMP, stepPath, stepTMPDir, stepTMPLink } from '../runtime/proc/index.ts';
 import { claudeConfigDir, readClaudeSettingsEnv } from '@polyforge/settings/host';
@@ -355,7 +355,7 @@ export function createTurns(options: SessionOptions, store: SessionStore, harnes
     let exitCause: string | undefined;
     const driver: Adapter = { ...adapter, async start(input) {
       if (profile.kind === 'interactive') return adapter.start({ ...input, agents: agentsFor(item), env: butler ? {
-        ...profile.env, PF_ACTOR: 'butler', PF_PROFILE: butler.cell, PF_BUTLER_PROJECT: butler.project,
+        ...profile.env, PF_ACTOR: 'butler', ...(butler.cell !== RunsScope.hub && { PF_PROFILE: butler.cell }), PF_BUTLER_PROJECT: butler.project,
         PF_BUTLER_WI: butler.wi, PF_SESSION_ID: id,
       } : profile.env });
       const env: Record<string, string> = { ...profile.env, NODE_COMPILE_CACHE: nodeCompileCacheDir(options.state) };

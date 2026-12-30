@@ -50,7 +50,7 @@ confirms. The review checks the lane's `fits`.
 | `access` | no | Dispatch permissions: `files` (`read-only`, `workspace`, `any`), `network` (`open`, `off`) and `deny` (list of `push`, `install`, `destructive` or `cmd:` rules). A harness that cannot enforce a value refuses the dispatch; Antigravity refuses the default `network: off` because its web tool requests no permission, and accepts explicit `network: open` when the Step's permissions can be met. For Claude Code and Codex `network: off` turns their web tools off; a command still reaches the network. |
 | `hub` | no | `verbs` lists the permitted `pf step hub` operations; `attrs` lists writable attribute names. No grants by default. A batch needs `batch` and the individual operations. |
 
-Saving a lane and `pf workflows validate` refuse a header or step key that is
+Saving a lane and `pf workflow validate` refuse a header or step key that is
 not in these tables, naming the key and the ones available, and a `done` entry
 that no step owes (「没有步骤会产出它」). Reading a saved lane does not
 check either, so a lane installed earlier keeps working until its next save.
@@ -452,13 +452,32 @@ check; the engine appends what was waived to the `--why` text. The first two
 checks cannot be waived. An owner's own `pf wrap <wi>` closes a ticket without
 these checks, and its decision says 「owner wrap，未检查」.
 
+## Running without a ticket
+
+`pf workflow start <lane>` runs a lane with no work item
+([the command](../../skills/polyforge/verbs/workflow.md#running-one-without-a-ticket)).
+The format is the same; these fields mean something else or refuse the run:
+
+| Field | Without a ticket |
+|---|---|
+| `run: tool:*`, `branch`, `hub` with verbs | Refused before anything is created. |
+| `evidence: plan-fast`, `plan-light`, `plan-full`, in `done` or a step's `owes` | Refused the same way. |
+| `evidence`, any other label | The rows `pf step run --label` records; there are no heads to compare. |
+| `exclusive` | One run of the lane at a time in a workspace. |
+| `params` | The lane's defaults, then `--param NAME=VALUE`. |
+| `acceptance`, `fits` | Not read. |
+
+The session that decides reads `workflows/_butler/run.md` and the body of `LANE.md`. A step reads `workflows/_shared/run-step.md` in place of the ticket's step header.
+The run lives in `<workspace>/capsules/run_N/`, with a link to it in `<data-dir>/runs/`. It survives a
+stop or a crash of the host as a ticket's run does.
+
 ## User lanes
 
 A host has one set of lanes, shared by all its workspaces and projects.
 Built-in lanes are read from the host package: they are read-only and a host
 upgrade changes them. Custom lanes live in `<custom_dir>/<lane>/`;
 `custom_dir` is `<state>/engine/custom-workflows/`, printed by
-`pf workflows list`. Under it the station manages `_versions/` (`lanes.json`
+`pf workflow list`. Under it the station manages `_versions/` (`lanes.json`
 holding each lane's id, source and version history, and the immutable content
 library), `_drafts/<wf_id>/` edit copies with `<wf_id>.json` metadata, and `_butler/`.
 A save refuses the name of a built-in. A custom lane already there when a host
@@ -469,7 +488,7 @@ A save whose content changed records its version (`YYYYMMDD.N`,
 UTC) in `_versions/lanes.json` and stores its content in the content library;
 version history, comparison and starting from an older version read those
 records. Check a copy offline with
-`pf workflows validate <custom_dir>/_drafts/<wf_id>`. The
+`pf workflow validate <custom_dir>/_drafts/<wf_id>`. The
 [authoring guide](../bundles.md) covers editing and recovery. The two butler
 handbooks are the host's too: `<custom_dir>/_butler/{common,ticket}.md` when edited,
 else the host package's. A ticket butler loads both, and the project's own handbook memory (`rule.butler-ticket`), at process start.
@@ -532,7 +551,7 @@ draft 交接正文给出说明。check 对照工单目标核对正文，列出�
 有遗漏则用 pf step handoff --status fail --body @check.txt 列出差异。
 ```
 
-Run `pf workflows validate <custom_dir>/notes`.
+Run `pf workflow validate <custom_dir>/notes`.
 To try the lane out, add [trial data](#trial-data).
 File with `pf file create --project <project> --bundle notes --goal <goal>`;
 provide acceptance and a passed `pf file review <wi>` before `pf submit <wi>`. Expect two session
@@ -540,7 +559,7 @@ records on the normal path and a checked note in the work item.
 
 ## Trial data
 
-`trial.yaml` beside `LANE.md` is optional. `pf workflows trial <lane|lane-dir>`
+`trial.yaml` beside `LANE.md` is optional. `pf workflow trial <lane|lane-dir>`
 and the page's 「试跑」 walk it with a throwaway repository and the engine's own
 merge, completion and rework checks. It is not part of the lane's content hash:
 changing it alone saves without a new version, and no ticket receives it.

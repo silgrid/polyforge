@@ -1,5 +1,6 @@
+import { setTimeout as wait } from 'node:timers/promises';
 import { errorText, PfError } from '@polyforge/kernel';
-import { mailWait, OwnerLocalAddress, parseAddress, reasonCode } from '@polyforge/contract';
+import { isRunID, mailWait, OwnerLocalAddress, parseAddress, reasonCode } from '@polyforge/contract';
 import type { protocol } from '@polyforge/contract/host';
 import { butlerAddress, formalOwner, localAddress, mailStorageAddress, sameDispatch, sameProject, sessionIDOf } from './model.ts';
 import type {
@@ -138,7 +139,7 @@ export function createMailbox({ state, bus, projectOf, inProject, openedBy, agen
   function refuseEnded(address: string) {
     const storage = mailStorageAddress(address);
     const member = storage && memberOf(storage);
-    if (member && member.kind === 'butler' && !member.target) throw new PfError('CORE-409', '票已结束');
+    if (member && member.kind === 'butler' && !member.target) throw new PfError('CORE-409', isRunID(member.wi) ? '这次运行已经结束' : '票已结束');
   }
   const deliveryKey = (address: LocalAddress): LocalAddress | undefined => {
     const member = memberOf(address);
@@ -215,6 +216,11 @@ export function createMailbox({ state, bus, projectOf, inProject, openedBy, agen
     queues.set(address, next);
     return next as Promise<T>;
   }
+  let closing = false;
+  async function close(ms = 5_000) {
+    closing = true;
+    await Promise.race([Promise.allSettled(queues.values()), wait(ms, undefined, { ref: false })]);
+  }
   const held = new Set<string>();
   const isHeld = (address: LocalAddress) => held.has(address) || held.has(deliveryKey(address) ?? address);
   const claimed = new Set<string>();
@@ -290,6 +296,7 @@ export function createMailbox({ state, bus, projectOf, inProject, openedBy, agen
     const current = store.status(address, message.id);
     if (current && current.state !== 'pending') return { outcome: current.state === 'delivered' ? 'accepted' : 'failed', reason: current.reason };
     if (message.notice) return { outcome: 'accepted' };
+    if (closing) return hostStopping;
     if (claimed.has(message.id)) return { outcome: 'deferred', reason: 'in-flight', wait: false };
     if (isHeld(address) && !formalOwner(message)) {
       return { outcome: 'deferred', reason: 'dispatch-startup', wait: false };
@@ -313,7 +320,7 @@ export function createMailbox({ state, bus, projectOf, inProject, openedBy, agen
     } catch (error) {
       result = { outcome: mailWait(reasonCode(error)) ? 'deferred' : 'failed', reason: errorText(error) };
     }
-    if (result.outcome === 'failed' && stopped()) result = stoppedFirst;
+    if (result.outcome === 'failed') result = closing ? hostStopping : stopped() ? stoppedFirst : result;
     if (result.outcome === 'failed') return fail(address, message, result.reason ?? 'delivery-failed');
     if (result.outcome === 'accepted') {
       clearWaiting(address, message.id);
@@ -330,6 +337,7 @@ export function createMailbox({ state, bus, projectOf, inProject, openedBy, agen
     .sort((a, b) => Number(b.id.startsWith('go-on:')) - Number(a.id.startsWith('go-on:')));
   /** What waited for a session when it was stopped: it stays there until the session goes on. */
   const stayed = new Set<string>();
+  const hostStopping: MailAdmitResult = { outcome: 'deferred', reason: 'host-stopping', wait: false };
   const stoppedFirst: MailAdmitResult = { outcome: 'deferred', reason: 'session-stopped', wait: false };
   const staying = (address: LocalAddress) => stayed.size ? undelivered(address).filter(({ id }) => stayed.has(id)) : [];
   const letGo = (address: LocalAddress) => staying(address).filter(({ id }) => stayed.delete(id)).length > 0;
@@ -368,6 +376,7 @@ export function createMailbox({ state, bus, projectOf, inProject, openedBy, agen
     }
   }
   async function takeForDispatch(id: string, dispatch: MailDispatch): Promise<Message | undefined> {
+    if (closing) return undefined;
     const address = keyFor(id);
     return serialized(address, async () => {
       const candidates = store.inbox(address).filter(m => !m.notice && m.source !== 'system' && !m.read &&
@@ -976,5 +985,5 @@ export function createMailbox({ state, bus, projectOf, inProject, openedBy, agen
   return { for: bind, ownerInbox, notices, retract, accept, tell, letter, lettersIn, reached, repliedBy, passOn, taken: movedOn, now: canonical, here, gone: (address: LocalAddress) => isGone(address), rounds: rounds.list, round: rounds.find,
     stepAddress: isStepAddress, ticketOf: butlerTicketOf, actor: (actor: LocalActor) => normalizeActor(actor, canonical, memberOf), resume, hold, halt, goOn, flush, sessionRow, message, ownerMessage, questions, answer, local, refuseEnded,
     takeForDispatch, expireDispatch, expireTicket, pending, failPending, handOver, migrate, migrateSession, ingest: receive, recover,
-    status: (actor: LocalActor, id: string) => Promise.resolve(statusFor(normalizeActor(actor, canonical, memberOf), id)), unread, givenBack };
+    status: (actor: LocalActor, id: string) => Promise.resolve(statusFor(normalizeActor(actor, canonical, memberOf), id)), unread, givenBack, close };
 }

@@ -122,7 +122,7 @@ export function sameProject(a: { hub?: string; project?: string }, b: { hub?: st
 }
 
 export function localAddress(value: string): value is LocalAddress {
-  return /^(?:owner|user:owner@localhost|session:[^\s/@]+|butler:[^\s/@]+\/[^\s/@]+)$/u.test(value);
+  return /^(?:owner|user:owner@localhost|session:[^\s/@]+|butler:@?[^\s/@]+\/[^\s/@]+)$/u.test(value);
 }
 
 export function mailStorageAddress(value: string): LocalAddress | undefined {

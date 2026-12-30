@@ -12,7 +12,7 @@ first time in a session. `pf <verb> -help` prints only that verb's own
 registered flags (empty for verbs whose flags live on sub-actions) and
 exits 2.
 
-Delivery has no verb (`verbs/ship.md`). Use `pf workflows` to list,
+Delivery has no verb (`verbs/ship.md`). Use `pf workflow` to list,
 inspect or validate a lane (`verbs/workflow.md`). Use the Workflows page
 to create, clone or edit a copy, discard unsaved copies or delete a custom lane. The newcomer mainline is the
 Polyforge Mac app: it brings a local host with its built-in AIHub, adds a

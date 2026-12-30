@@ -188,3 +188,12 @@ test('an ordinary session maps to the project of its workspace without an execut
   assert.deepEqual(dir.list(stepActor, { role: 'session' }), []);
   assert.equal(dir.resolve(stepActor, `agent:${idB}@localhost`).kind, 'unavailable');
 });
+
+test('the sessions of a run need no project of the host, and see only their own run', () => {
+  const run = (wi: string, step: string) => ({ cell: '@runs', project: 'runs', wi, status: 'active', workspace: wsOne, members: { agents: { write: step } } });
+  const dir = createDirectory({ executions: [run('run_1', idA), run('run_2', idB)] });
+  assert.deepEqual(dir.list(user, { role: 'step' }).map(member => member.scope.wi), ['run_1', 'run_2']);
+  const butler = { kind: 'butler', cell: '@runs', project: 'runs', wi: 'run_1' } as const;
+  assert.equal(dir.resolve(butler, `agent:${idA}@localhost`).kind, 'unique');
+  assert.equal(dir.resolve(butler, `agent:${idB}@localhost`).kind, 'unavailable');
+});

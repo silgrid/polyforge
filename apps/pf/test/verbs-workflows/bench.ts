@@ -13,6 +13,8 @@ export interface Bench {
   custom: string;
   socket: string;
   hub: string[];
+  answers: Record<string, unknown>;
+  calls: { at: string; headers: Record<string, unknown>; body?: unknown }[];
   dir: string;
   close(): Promise<void>;
 }
@@ -24,16 +26,23 @@ export async function startBench(): Promise<Bench> {
   const custom = join(dir, 'custom-workflows');
   const socket = join(dir, 'polyforge.sock');
   const b: Bench = {
-    root, custom, socket, hub: [], dir,
+    root, custom, socket, hub: [], answers: {}, calls: [], dir,
     close: async () => {
       await new Promise<void>((resolve) => server.close(() => resolve()));
       rmSync(dir, { recursive: true, force: true });
     },
   };
   const server: Server = createServer((req: IncomingMessage, res: ServerResponse) => {
-    req.resume();
+    let body = '';
+    req.on('data', (chunk: Buffer) => (body += chunk.toString()));
     req.on('end', () => {
-      const url = req.url ?? '';
+      const url = req.url ?? '', at = `${req.method} ${url}`;
+      if (at in b.answers) {
+        b.calls.push({ at, headers: req.headers, ...(body && { body: JSON.parse(body) }) });
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify(b.answers[at]));
+        return;
+      }
       if (req.method === 'GET' && url === '/status') {
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ jobs: [], machine_id: 'm', version: 'v0.3.0-test', workflows_dir: root, custom_workflows_dir: custom }));

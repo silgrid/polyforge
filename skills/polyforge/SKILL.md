@@ -13,7 +13,7 @@ user's request, decide which of the 18 routing verbs it is, and run the
 `pf` CLI verb that carries it.
 Nothing else. The split between the target faces is fixed (the architecture's routing table):
 
-- **Data-plane verbs** (`file`, `queue`, `cancel`, `recall`, `remember`, `memory`, `agent self`/`list`/`show`, `msg send`/`list`/`members`/`group`/`inbox`/`ack`/`show`/`contacts`/`reply`/`status`/`done`, `workflow` — `pf workflows`, this host's lanes, built-in and custom (read only; the host page writes them), `fleet` — `pf fleet live`, the whole fleet's running jobs as AIHub sees them, read only): pure
+- **Data-plane verbs** (`file`, `queue`, `cancel`, `recall`, `remember`, `memory`, `agent self`/`list`/`show`, `msg send`/`list`/`members`/`group`/`inbox`/`ack`/`show`/`contacts`/`reply`/`status`/`done`, `workflow list`/`show`/`validate`/`trial`, this host's lanes, built-in and custom (read only; the host page writes them), `fleet` — `pf fleet live`, the whole fleet's running jobs as AIHub sees them, read only): pure
   Core data reads/writes that do not touch any execution scene. The `pf` CLI
   sends them to the local daemon, which forwards each one through the
   resolved Cell's configured AIHub connection (`ANY /aihub/…`, the Cell's
@@ -23,7 +23,7 @@ Nothing else. The split between the target faces is fixed (the architecture's ro
   go to the local station, which needs AIHub only for agents on other hosts; paired
   devices keep human team messages only.
 - **Execution-plane verbs** (`submit`, `task` (list/show/cancel), `watch`, `answer`,
-  `pause`, `resume`, `wrap`, `override`, `ops`): semantically bound to this machine's local
+  `pause`, `resume`, `wrap`, `override`, `ops`, `workflow start`/`status`/`stop`/`continue`): semantically bound to this machine's local
   execution scene (one exception: `wrap` of a work item with no bundle,
   which no daemon ever holds, or of one parked on another host, is recorded by AIHub). The `pf` CLI talks to the **local daemon over its unix
   domain socket** (default `daemon.sock` in `$POLYFORGE_DATA_DIR`, else `~/.local/share/polyforge`); the daemon translates each
@@ -119,11 +119,12 @@ EXTENDED_GLOB and starts a comment after whitespace.
 | onboard this project / set up its checks / why does every ticket run all the checks / 接入这个项目 / 给这个仓库配检查 / 为什么每张票都跑全部检查 | `skills/project-onboarding/SKILL.md` | session |
 | create an agent / turn this into an agent / edit my agent / 帮我建个智能体 / 把刚才这套做法存成智能体 / 改一下我的智能体 | `skills/agent-authoring/SKILL.md` | session |
 | is this machine healthy / diagnose / check the mapping / why won't the daemon start / 连不上 / 诊断 / 体检 / 检查映射 | `verbs/doctor.md` | CLI (config + aihub + daemon reads) |
-| validate a workflow lane / is this bundle valid / check the lanes / 校验车道 / 检查 bundle / 车道能不能加载 | `verbs/workflow.md` (`pf workflows validate`) | CLI |
-| try a workflow out / dry-run a workflow / 试跑工作流 / 这条工作流走得通吗 | `verbs/workflow.md` (`pf workflows trial`) | CLI |
-| write or edit a workflow / clone a workflow / edit a workflow copy / 编写或修改车道 / 克隆车道 / 编辑工作流副本 | `verbs/workflow.md`, then `skills/lane-authoring/SKILL.md` | host (edit copies under `<custom_dir>/_drafts/`; `pf workflows list` prints `custom_dir`) |
+| validate a workflow lane / is this bundle valid / check the lanes / 校验车道 / 检查 bundle / 车道能不能加载 | `verbs/workflow.md` (`pf workflow validate`) | CLI |
+| try a workflow out / dry-run a workflow / 试跑工作流 / 这条工作流走得通吗 | `verbs/workflow.md` (`pf workflow trial`) | CLI |
+| write or edit a workflow / clone a workflow / edit a workflow copy / 编写或修改车道 / 克隆车道 / 编辑工作流副本 | `verbs/workflow.md`, then `skills/lane-authoring/SKILL.md` | host (edit copies under `<custom_dir>/_drafts/`; `pf workflow list` prints `custom_dir`) |
 | delete a workflow / update a built-in workflow / 删掉我的工作流 / 更新内置工作流 | `verbs/workflow.md` (工作流 page deletes custom lanes; built-ins are read-only and update with the host) | host page |
-| what workflows does this host have / 有哪些工作流 / 装了哪些工作流 | `verbs/workflow.md` (`pf workflows`) | CLI |
+| run a workflow without a ticket / where is run_3 / stop it / let it go on / 开一个工作流 / 不建票跑一遍 note / run_3 跑到哪了 / 停住这次运行 / 接着跑 | `verbs/workflow.md` (`pf workflow start`, `status`, `stop`, `continue`); a lane that delivers code needs a ticket | daemon |
+| what workflows does this host have / 有哪些工作流 / 装了哪些工作流 | `verbs/workflow.md` (`pf workflow`) | CLI |
 | install or upgrade / 装机或升级 | No verb: the Polyforge app installs a host, the host's own page offers its upgrade | app, host page |
 | register or bind a workspace / 登记工作空间、绑定项目 | Settings › Workspaces | host page |
 | help / what skills / usage / 速查 / 怎么用 | `verbs/help.md` | CLI |

@@ -7,7 +7,7 @@ export const mailboxEventKinds = ['msg.received', 'msg.ack', 'msg.status', 'msg.
 export type MailboxEventKind = (typeof mailboxEventKinds)[number];
 
 export function bindEventSources(bus: Bus, sources: {
-  guard(hub: string): Guard;
+  guard(hub: string): Pick<Guard, 'get'>;
   slots: Slots;
   sessions: Sessions;
   principal: Parameters<Sessions['history']>[0];

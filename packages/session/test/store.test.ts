@@ -231,6 +231,7 @@ test('a butler key needs its ticket id, takes an optional handbook hash and no o
   const hash = 'a'.repeat(64);
   assert.equal(validButlerKey({ cell: 'default', project: 'alpha', generation: 1, wi: 'wi_abc' }), true);
   assert.equal(validButlerKey({ cell: 'default', project: 'alpha', generation: 2, wi: 'wi_abc123', book: hash }), true);
+  assert.equal(validButlerKey({ cell: '@runs', project: 'runs', generation: 1, wi: 'run_3' }), true);
   for (const key of [
     { cell: 'default', project: 'alpha', generation: 1 },
     { cell: 'default', project: 'alpha', generation: 1, wi: 'bad' },
@@ -239,6 +240,9 @@ test('a butler key needs its ticket id, takes an optional handbook hash and no o
     { cell: 'default', project: 'alpha', generation: 1, wi: 'wi_abc', extra: true },
     { cell: 'default', project: 'alpha', generation: 1, wi: undefined },
     { cell: 'default', project: 'alpha', wi: 'wi_abc', generation: 0 },
+    { cell: 'default', project: 'runs', generation: 1, wi: 'run_3' },
+    { cell: '@runs', project: 'runs', generation: 1, wi: 'wi_abc' },
+    { cell: '@other', project: 'runs', generation: 1, wi: 'run_3' },
   ]) assert.equal(validButlerKey(key), false, JSON.stringify(key));
 });
 

@@ -69,6 +69,11 @@ function mail(call: Call): MailContext {
   return { kind: who.kind as 'step' | 'butler', address: party.address, scope, principal: party.principal, session: who.claims.session,
     ...(party.wi && { wi: party.wi }) };
 }
+function dispatcher(services: StationServices, req: RouteRequest): string | undefined {
+  const id = stationSessionID(services, req.headers);
+  if (id !== undefined) services.sessions.refuseStarted(id);
+  return id;
+}
 export const executionRoutes = [
   ...toolOps.map(op => route(op, toolCall)),
   bindSocket<Context>(socket.events, 'host', deps => async req => result(await pollEvents(deps.services.bus, new URLSearchParams(req.rawQuery), req.signal))),
@@ -94,6 +99,28 @@ export const executionRoutes = [
     if (id === undefined) throw new PfError('AUTH-403', '只有会话里能停派出去的会话。');
     const child = services.sessions.startedNamed(id, String(body.session));
     return { address: `agent:${child.id}@localhost`, session: child.id, name: child.name, ...await services.stopAgent(child.id) };
+  }),
+  hostRoute(socket.workflowStart, async ({ services, body, req }) => {
+    const { name, cwd, text, params } = body, { sessions } = services, opener = dispatcher(services, req);
+    const workspace = services.workspaceOf(opener ? sessions.store.sessions.get(opener)!.cwd : String(cwd));
+    if (!workspace || services.workspaceState(workspace) !== 'active') throw new PfError('CORE-409', '工作流要在启用的工作空间里开。');
+    const runs = services.runs();
+    runs.admission();
+    return runs.start({ name: String(name), workspace, opener, ...(typeof text === 'string' && text.trim() && { text }), params: params as Record<string, string> | undefined });
+  }),
+  hostRoute(socket.workflowStatus, ({ services, query, req }) => {
+    dispatcher(services, req);
+    const id = query.get('id');
+    return id ? services.runs().find(id) : { runs: services.runs().list() };
+  }),
+  hostRoute(socket.workflowStop, ({ services, body, req }) => {
+    dispatcher(services, req);
+    return services.runs().stop(String(body.id));
+  }),
+  hostRoute(socket.workflowContinue, ({ services, body, req }) => {
+    const opener = dispatcher(services, req);
+    services.runs().admission();
+    return services.runs().goOn(String(body.id), { opener, ...(typeof body.text === 'string' && body.text.trim() && { note: body.text }) });
   }),
   hostRoute(socket.agentDraft, ({ services, body }) => services.sessions.agents.place(body)),
   hostRoute(socket.agentTemplates, ({ services }) => services.sessions.templates()),

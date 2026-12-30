@@ -1,24 +1,55 @@
-# workflow — discovering and authoring lanes
+# workflow — running one without a ticket, discovering and authoring lanes
 
 ## Triggers
 
-- EN: list this host's lanes, inspect a workflow, try a workflow out, write or change a lane's copy, clone or delete one, or work in a workflow session
-- 中文：有哪些工作流、查看车道、试跑工作流、新建或修改工作流副本、克隆或删除工作流、编辑工作流副本
+- EN: run a workflow here and now without a ticket, see, stop or continue such a run, list this host's lanes, inspect a workflow, try a workflow out, write or change a lane's copy, clone or delete one, or work in a workflow session
+- 中文：开一个工作流（不建票）、跑到哪了、停住或接着跑、有哪些工作流、查看车道、试跑工作流、新建或修改工作流副本、克隆或删除工作流、编辑工作流副本
 
 ## Commands
 
 ```
-pf workflows list
-pf workflows show <lane|lane-dir>
-pf workflows validate [<lane-dir>...]
-pf workflows trial <lane|lane-dir>
+pf workflow start <lane> [--text <text|@file>] [--param NAME=VALUE]...
+pf workflow status [<run>]
+pf workflow stop <run>
+pf workflow continue <run> [--text <text|@file>]
+pf workflow list
+pf workflow show <lane|lane-dir>
+pf workflow validate [<lane-dir>...]
+pf workflow trial <lane|lane-dir>
 ```
+
+The old name `workflows` still works.
+
+## Running one without a ticket
+
+`start` runs a lane in the workspace of the current directory, needs no AIHub, and answers at
+once with the run's id (`run_3`, counted across the host) and its directory,
+`<workspace>/capsules/run_3/`. The session that opened it gets a letter when the run is done, stopped or failed; do not
+wait or poll. A run has a session of its own that decides the next step. Its steps have fixed addresses from the start and
+write to each other: one whose turn has not come is woken by the letter and may answer, not hand off.
+
+- **Who may**: the user, and a session the user opened. A session that was started by another
+  one, a step, a ticket butler and the session that runs a run may not.
+- **What needs a ticket**: a `tool:` step, `branch`, a `hub` with verbs, and `plan-fast`,
+  `plan-light` or `plan-full` evidence. `start` names every such field at once and creates
+  nothing; use `pf submit`. Other evidence is recorded with `pf step run --label <label> -- <command>`.
+  `exclusive` means one run of that lane at a time in a workspace.
+- **A question** is for the user and is sent to no session: the run waits, `status` shows what it asks,
+  and `continue <run> --text "<the user's answer>"` takes it on with the answer.
+- `stop` holds a run: no letter and no restart moves it until `continue`, whose `--text` reaches
+  the session that decides. A run that ended cannot be continued.
+- `continue` from another session makes that session the run's opener: later letters come to it.
+  A running step goes on undisturbed.
+- `pf run show`, `check`, `evidence` and `stop` take a run's id where a ticket's goes. `pf run stop`
+  stops only what runs now; a letter still wakes it.
+
+## Lanes
 
 For `LANE.md` use the shared [lane-authoring skill](../../lane-authoring/SKILL.md).
 A host has one set of workflows, shared by every workspace and project: the
 built-in lanes are read from the host package and change with a host upgrade;
 custom lanes live in `<custom_dir>/<lane>/`, where `custom_dir` is a field of
-`pf workflows list`. Each host picks a project's default workflow and the
+`pf workflow list`. Each host picks a project's default workflow and the
 models of its steps for itself (Settings › AIHub › 项目 › 工作流).
 Do not edit underscore entries under `<custom_dir>` by hand, except `_shared/`.
 Built-ins are read-only: clone under a new name to edit, and only
@@ -28,12 +59,12 @@ Saving refuses a built-in's name. When a host upgrade ships a built-in with the
 name of an existing custom lane, the custom one keeps running until it is renamed.
 Saving and validating refuse a key the header or a step does not have, and a
 `done:` entry no step `owes`; a lane saved earlier still reads and runs.
-`pf workflows list` prints `format`, `custom_dir` and `lanes`, each with `name`,
+`pf workflow list` prints `format`, `custom_dir` and `lanes`, each with `name`,
 `source`, `dir`, `header` and `errors`: a broken lane has a null header and does not
 hide the others; without a station `lanes` is empty and `reason` says why. Its
 `params` are the lane's defaults; one ticket's values are `pf override <wi>`.
-`pf workflows show` prints `header`, `files` (the text of `LANE.md` and of each
-brief) and `pin` (source, name, version and content hash). `pf --json workflows
+`pf workflow show` prints `header`, `files` (the text of `LANE.md` and of each
+brief) and `pin` (source, name, version and content hash). `pf --json workflow
 validate` answers `{format, lanes, ok}`, each lane with its `errors`; any defect
 exits 1.
 Pass a directory such as `./notes` for an offline check that writes nothing;
@@ -43,7 +74,7 @@ lane's own, else the one in `_shared/` of the directory that holds the lanes.
 A name selects a lane of the host through the station; validation does not run
 steps or call the registry.
 
-`pf workflows trial` walks the lane's `trial.yaml` (four paths: normal, rework,
+`pf workflow trial` walks the lane's `trial.yaml` (four paths: normal, rework,
 a step failing, nothing to do) in a few seconds with a throwaway repository,
 through the merge, completion and rework checks a real ticket meets. No
 session or model runs and no real repository or ticket is touched; a directory,

@@ -6,6 +6,7 @@ import type { CliContext, Verb } from '../../kernel/index.ts';
 import { authoringErrors, inspectLanes, readLaneDirectory, workflow } from '@polyforge/workflow/host';
 import type { LaneHeader, LaneRead } from '@polyforge/contract';
 import { readHostFacts, runTrial } from '@polyforge/execution';
+import { runActions } from './runs.ts';
 
 async function rootsOf(cli: CliContext, verb: string) {
   const roots = await cli.laneRoots();
@@ -28,13 +29,13 @@ function authoring(dir: string, header: LaneHeader) {
 async function validate(cli: CliContext, paths: string[]) {
   const lanes: { name: string; dir: string; errors: string[]; ok: boolean; note?: string }[] = [];
   if (!paths.length) {
-    const roots = await rootsOf(cli, 'workflows validate');
+    const roots = await rootsOf(cli, 'workflow validate');
     for (const { name, dir, header, errors: unreadable, sameNameAsBuiltin } of await inspectLanes(roots)) {
       const errors = header ? [...unreadable, ...authoring(dir, header)] : unreadable;
       const note = sameNameAsBuiltin ? { note: `a built-in lane is also named ${name}; this custom one is used until it is renamed` } : {};
       lanes.push({ name, dir, errors, ok: !errors.length, ...note });
     }
-    if (!lanes.length) throw new Error(`workflows validate: no lanes in ${roots.factory} or ${roots.custom}`);
+    if (!lanes.length) throw new Error(`workflow validate: no lanes in ${roots.factory} or ${roots.custom}`);
   }
   for (const path of paths) {
     const dir = resolve(cli.cwd, path);
@@ -54,7 +55,7 @@ async function validate(cli: CliContext, paths: string[]) {
     for (const e of r.errors) cli.stdout.write(`      ${e}\n`);
     if (r.note) cli.stdout.write(`      note: ${r.note}\n`);
   }
-  if (!ok) throw new Error('workflows validate: lanes with contract errors — see the report above');
+  if (!ok) throw new Error('workflow validate: lanes with contract errors — see the report above');
 }
 
 async function readLane(cli: CliContext, verb: string, args: string[]) {
@@ -67,7 +68,7 @@ async function readLane(cli: CliContext, verb: string, args: string[]) {
 }
 
 async function trial(cli: CliContext, args: string[]) {
-  const result = await runTrial(await readLane(cli, 'workflows trial', args));
+  const result = await runTrial(await readLane(cli, 'workflow trial', args));
   if (cli.json) cli.stdout.write(JSON.stringify(result) + '\n');
   else if (!result.missing) {
     const print = (line: string) => cli.stdout.write(line + '\n');
@@ -82,22 +83,24 @@ async function trial(cli: CliContext, args: string[]) {
     for (const why of result.problems) print(`试跑另查的：${why}`);
     print(`没有查：${LANE_TRIAL_UNCHECKED}`);
   }
-  if (result.missing) throw new Error('workflows trial: 还没有试跑数据：在工作流目录里写 trial.yaml');
-  if (!result.ok) throw new Error('workflows trial: 试跑没通过，见上面');
+  if (result.missing) throw new Error('workflow trial: 还没有试跑数据：在工作流目录里写 trial.yaml');
+  if (!result.ok) throw new Error('workflow trial: 试跑没通过，见上面');
 }
 
-export const workflowsVerb: Verb = {
-  usage: 'pf workflows [list]\npf [--json] workflows validate [<lane-dir>…]\npf [--json] workflows trial <lane|lane-dir>\npf workflows show <lane|lane-dir>',
+const workflowVerb: Verb = {
+  usage: 'pf workflow start <lane> [--text <text|@file>] [--param NAME=VALUE]...\npf workflow status [<run>] | stop <run> | continue <run> [--text <text|@file>]\n' +
+    'pf workflow [list]\npf [--json] workflow validate [<lane-dir>…]\npf [--json] workflow trial <lane|lane-dir>\npf workflow show <lane|lane-dir>',
   setup() {},
   async run(cli, _fs, args) {
-    const flag = args.find((arg) => arg.startsWith('-'));
-    if (flag) throw new Error(`workflows: ${flag}: pf workflows takes no flags (see \`pf help workflows\`)`);
     const [sub = 'list', ...paths] = args;
+    if (Object.hasOwn(runActions, sub)) return runActions[sub]!(cli, paths);
+    const flag = args.find((arg) => arg.startsWith('-'));
+    if (flag) throw new Error(`workflow: ${flag}: pf workflow ${sub} takes no flags (see \`pf help workflow\`)`);
     if (sub === 'validate') return validate(cli, paths);
     if (sub === 'trial') return trial(cli, paths);
-    if (sub !== 'show' && (sub !== 'list' || paths.length)) throw new Error(`workflows: unexpected arguments ${args.join(' ')}; the subcommands are \`list\`, \`validate\`, \`trial\` or \`show\``);
+    if (sub !== 'show' && (sub !== 'list' || paths.length)) throw new Error(`workflow: unexpected arguments ${args.join(' ')}; the subcommands are \`start\`, \`status\`, \`stop\`, \`continue\`, \`list\`, \`validate\`, \`trial\` or \`show\``);
     const emit = (value: unknown) => { cli.stdout.write(JSON.stringify(value) + '\n'); };
-    if (sub === 'show') return emit(shownLane(await readLane(cli, 'workflows show', paths)));
+    if (sub === 'show') return emit(shownLane(await readLane(cli, 'workflow show', paths)));
     const { reachable, laneRoots } = await readHostFacts(cli);
     if (!laneRoots) {
       const reason = reachable ? 'the daemon reports no workflows dir' :
@@ -109,4 +112,4 @@ export const workflowsVerb: Verb = {
   },
 };
 
-export const verbs: Record<string, Verb> = { workflows: workflowsVerb };
+export const verbs: Record<string, Verb> = { workflow: workflowVerb };

@@ -1,5 +1,5 @@
 import { normalize } from 'node:path';
-import { agentIdMatches, canonicalAgentAddress, parseAddress, parseSendTarget, type SendTargetInput } from '@polyforge/contract';
+import { RunsScope, agentIdMatches, canonicalAgentAddress, parseAddress, parseSendTarget, type SendTargetInput } from '@polyforge/contract';
 import type { DirectoryActor, Member, MemberFilter, MemberResolution, MemberSelector } from './mailbox/model.ts';
 
 export type DirectorySession = {
@@ -99,7 +99,7 @@ const inProject = ({ scope, projects }: Member, { cell, project }: { cell?: stri
 
 function visible(actor: DirectoryActor, member: Member): boolean {
   if (actor.kind === 'user' || actor.kind === 'session') return true;
-  return inProject(member, actor) && (actor.kind === 'butler' || member.scope.wi === actor.wi);
+  return inProject(member, actor) && (actor.kind === 'butler' && actor.cell !== RunsScope.hub || member.scope.wi === actor.wi);
 }
 
 function uniqueMembers(members: readonly Member[]): Member[] {
@@ -137,8 +137,8 @@ function buildMembers(input: DirectoryInput, includeArchived: boolean): Member[]
   for (const execution of executions) {
     if (!openRun(execution.status)) continue;
     const mapping = mappingFor(mappings, execution.cell, execution.project);
-    if (!mappingAvailable(mapping)) continue;
-    const workspace = cleanPath(execution.workspace ?? mapping.workspace);
+    if (execution.cell !== RunsScope.hub && !mappingAvailable(mapping)) continue;
+    const workspace = cleanPath(execution.workspace ?? mapping!.workspace);
     const key = `${execution.cell}\0${execution.project}`;
     const list = openByProject.get(key) ?? [];
     list.push(execution);

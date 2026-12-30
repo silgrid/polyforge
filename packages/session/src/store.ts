@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync,
   truncateSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
-import { contextUsage, firstWords, handoverPrompt, harnessLabel, isCandidateHarness, namedBy, readLetter, readPicks, usageStats, validWorkItem, workflowIdPattern } from '@polyforge/contract';
+import { RunsScope, contextUsage, firstWords, handoverPrompt, harnessLabel, isCandidateHarness, isRunID, namedBy, readLetter, readPicks, usageStats, validWorkItem, workflowIdPattern } from '@polyforge/contract';
 import type { CandidateHarness, ContextUsage, HarnessPicks, SubagentRun, SubagentWorktree, ToolArgs, ToolDiff, UsageStats, WorkflowSessionKey } from '@polyforge/contract';
 import { object as record } from '@polyforge/contract';
 import { errorText, failure, utf8Prefix } from '@polyforge/kernel';
@@ -74,8 +74,8 @@ export const validButlerKey = (value: unknown): value is ButlerSessionKey => {
   const keys = Object.keys(key);
   if (keys.some(name => !['cell', 'project', 'generation', 'wi', 'book'].includes(name))) return false;
   if (keys.length !== 4 + (key.book !== undefined ? 1 : 0)) return false;
-  return isProfile(key.cell) && isProject(key.project) && Number.isSafeInteger(key.generation) && (key.generation as number) >= 1 &&
-    validWorkItem(key.wi) &&
+  const ticket = isProfile(key.cell) && isProject(key.project) && validWorkItem(key.wi);
+  return (ticket || key.cell === RunsScope.hub && key.project === RunsScope.project && isRunID(key.wi)) && Number.isSafeInteger(key.generation) && (key.generation as number) >= 1 &&
     (key.book === undefined || (typeof key.book === 'string' && handbookHash.test(key.book)));
 };
 export const validWorkflowKey = (value: unknown): value is WorkflowSessionKey => {
