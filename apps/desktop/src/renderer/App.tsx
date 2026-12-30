@@ -51,7 +51,7 @@ import { SettingsPageView } from './pages/SettingsPageView.tsx';
 import { remoteInstallBridge } from './client-workstations.ts';
 import { hostUpdateHttp } from './host-update-http.ts';
 import { HostUpdateDot, NativeHostUpdate } from './NativeHostUpdateCard.tsx';
-import { nowOf, readableTitle, removedWorkspaceLabel, sendQueue } from '@polyforge/ui/session/model';
+import { conversationHarnesses, readableTitle, removedWorkspaceLabel, sendQueue } from '@polyforge/ui/session/model';
 import { useDesktop, deskTools, phoneTools, panelLabels, panelIcons, workspaceTags } from './useDesktop.tsx';
 import { useAgentWriting, useChatAsking, useRoundTaking } from './session-chooser.tsx';
 import { useTicketChat } from './ticket-chat.tsx';
@@ -124,9 +124,10 @@ export function App({ transport }: { transport: BrowserTransport }) {
       return [...composerRef.current?.sessions ?? []].some(([session, { steering = {} }]) =>
         Object.entries(steering).some(([taskId, held]) => unsentSteering(held) && (held.relayed || running(session, taskId))));
     } });
+    const offQueue = registerRefreshParticipant({ id: '待发送的消息', dirty: () => sendQueue().unsaved() });
     const offDrafts = unsentKinds.map(kind =>
       registerRefreshParticipant({ id: kind, dirty: () => [...unsentDrafts.current.values()].includes(kind) }));
-    return () => { offFiles(); offAgents(); offComposer(); offSteering(); for (const off of offDrafts) off(); };
+    return () => { offFiles(); offAgents(); offComposer(); offSteering(); offQueue(); for (const off of offDrafts) off(); };
   }, []);
   const workModels = useDispatchModels(state.dataBlocked ? undefined : 'page');
   const panelModels = useDispatchModelsOf(state.workstationSettings, state.settingsScope);
@@ -221,8 +222,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
         onManageConnections: () => openSettings('models', { section: 'auth' }),
       } : {})} />,
   } : undefined;
-  const listedRows = connection?.list.sessions ?? [];
-  const stretches = erasingSession ? [...new Set([erasingSession, ...listedRows.filter(row => nowOf(listedRows, row).id === erasingSession.id)].map(row => harnessLabel(row.harness)))] : [];
+  const erasedHarnesses = erasingSession ? conversationHarnesses(connection?.list.sessions ?? [], erasingSession) : [];
   const archivesStarted = `它派出去的 ${archiving.subject?.started} 个会话也会归档，在跑的会停下。`;
   return <PageStateContext.Provider value={{ state: clientState, store: clientStore, settled: stateSettled }}><UnsentDraftContext.Provider value={onUnsentDraft}><FeedbackProvider enabled={Boolean(connection)}
     clientVersion={debugVersions.client ?? (workstationSettings.bundleVersion && `${workstationSettings.bundleVersion} (page${phone ? ', phone' : ''})`)}>
@@ -473,7 +473,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
     {erasingSession && connection && <ConfirmActionDialog action={erasure} title="删除会话？" confirmLabel="删除" onConfirm={eraseSession}
       body={<>
         <p className="session-delete-name" title={erasingSession.title}>{erasingSession.title}</p>
-        <p>消息记录会永久删除，{stretches.length > 1 && '换 Harness 以前的也在内，'}包括 {stretches.join('、')} 自己保存的那份。工作目录的文件不受影响。</p>
+        <p>消息记录会永久删除，{erasedHarnesses.length > 1 && '换 Harness 以前的也在内，'}包括 {erasedHarnesses.join('、')} 自己保存的那份。工作目录的文件不受影响。</p>
         {erasingRunning ? <p>会话正在运行，会先停止再删除。</p>
           : !placed(erasingSession).deletedWorkspace && <p>只想收起，可以用「归档」。</p>}
         {keptWorktrees.length > 0 && <>

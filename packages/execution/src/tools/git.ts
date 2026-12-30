@@ -1,13 +1,14 @@
 import { gitStderr, runGit } from '../taskrepo/index.ts';
 import { existsSync, readFileSync, writeFileSync, rmSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
-import { PATTERNS } from '@polyforge/kernel';
+import { errorText, PATTERNS } from '@polyforge/kernel';
 import type { Run, Tool } from '../guard/index.ts';
 import { declarations, matches } from './scope.ts';
 import { frozenLane, type Repo } from './snapshot.ts';
 import type { ToolInputs, ToolOptions, ToolPrincipal, ProjectSettings } from './index.ts';
 import { evidence, handoffs, passed } from './records.ts';
 import { checkMerge } from './done.ts';
+import { hardenedRemote } from './remote.ts';
 
 export const MERGE_WAIT_MS = 90_000;
 export type ForgeCheck = { name: string; state: string };
@@ -33,13 +34,15 @@ async function file(repo: Repo, revision: string, path: string) {
   try { return await git(repo, 'show', `${revision}:${path}`); } catch { return ''; }
 }
 async function fetchBase(repo: Repo, signal?: AbortSignal) {
-  await runGit(repo.dir, { signal, error: gitStderr }, 'fetch', '--no-tags', 'origin', `refs/heads/${repo.target}`);
+  const target = `refs/heads/${repo.target}`;
+  await hardenedRemote(repo, signal, 'ls-remote', 'origin', target);
+  await hardenedRemote(repo, signal, 'fetch', '--no-tags', 'origin', target);
   return ref(repo, 'FETCH_HEAD');
 }
 type Conflict = { head: string; base: string; files: string[]; regen: string[] };
 type Outcome = {
   name: string; head: string; base: string; status: 'ff' | 'merged' | 'conflict' | 'published' | 'waiting' | 'base-moved' | 'unchanged';
-  files?: string[]; regen?: string[]; pr?: string; commit?: string; checks?: ForgeCheck[];
+  files?: string[]; regen?: string[]; pr?: string; commit?: string; checks?: ForgeCheck[]; cleanup?: string;
 };
 function lines(body: string) {
   const counts = new Map<string, number>();
@@ -191,14 +194,16 @@ async function land(options: ToolOptions, run: Run, repo: Repo, human: boolean, 
     commit = merged.commit;
     checks = merged.checks;
   }
-  const target = await fetchBase(repo, signal);
+  let cleanup: string | undefined;
+  const left = (error: unknown) => { cleanup ??= errorText(error); };
   if (human) {
+    const target = await fetchBase(repo, signal);
     const side = await ref(repo, `${commit}^2`).catch(() => '');
     if (side !== head || !await ancestor(repo, commit, target)) throw new Error('Merged contents differ: expected verified head as second parent on target');
-  }
+  } else await fetchBase(repo, signal).catch(left);
   await forge.record(input, commit);
-  await forge.clean(input);
-  return { name, head, base, commit, status: 'merged', ...(checks?.length ? { checks } : {}) };
+  await forge.clean(input).catch(left);
+  return { name, head, base, commit, status: 'merged', ...(checks?.length ? { checks } : {}), ...(cleanup && { cleanup }) };
 }
 export function gitTool(options: ToolOptions, tool: Tool, locks: { withSteps<T>(wi: string, fn: () => Promise<T>): Promise<T> }) {
   return async (input: ToolInputs['/run/sync'] & ToolInputs['/run/merge'], _: ToolPrincipal, signal?: AbortSignal) => {
@@ -208,12 +213,18 @@ export function gitTool(options: ToolOptions, tool: Tool, locks: { withSteps<T>(
     const specs = start.lane.header.steps.filter(s => s.run === `tool:${tool}`);
     const step = (specs.find(s => s.id === start.step) ?? specs[0])?.id;
     if (!step) throw new Error(`Missing tool:${tool} step`);
-    const waived = tool === 'merge' ? await checkMerge(options, start, { step, repos: await unmerged(options, start), perOwner: input.perOwner }) : [];
     let stopped: string[] = [];
-    const run = await locks.withSteps(wi, async () => {
+    const begin = () => locks.withSteps(wi, async () => {
       stopped = Object.entries(guard.members(wi).woken).filter(([, woken]) => woken.live).map(([id]) => id);
       return guard.apply(wi, { kind: 'tool.started', tool, step }, start);
     });
+    const fail = async (error: unknown): Promise<never> => {
+      await guard.apply(wi, { kind: 'tool.done', tool, cause: errorText(error) });
+      throw error;
+    };
+    const waived = tool === 'merge' ? await checkMerge(options, start, { step, perOwner: input.perOwner,
+      repos: await unmerged(options, start).catch(async error => { await begin(); return fail(error); }) }) : [];
+    const run = await begin();
     const repos: Outcome[] = [];
     let queued = false;
     try {
@@ -229,8 +240,7 @@ export function gitTool(options: ToolOptions, tool: Tool, locks: { withSteps<T>(
         if (result.status === 'base-moved') break;
       }
     } catch (error) {
-      await guard.apply(wi, { kind: 'tool.done', tool, cause: error instanceof Error ? error.message : String(error) });
-      throw error;
+      return fail(error);
     }
     const status = queued ? 'waiting' : ['conflict', 'base-moved', 'waiting', 'merged', 'ff', 'published'].find(s => repos.some(r => r.status === s)) ?? 'unchanged';
     const result = { status, repos, ...(stopped.length > 0 && { stopped }), ...(waived.length > 0 && { waived }) };

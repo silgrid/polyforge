@@ -19,7 +19,6 @@ export type QueuedMessage = {
   afterTurn?: true;
   went?: SendKind;
   error?: string;
-  /** Goes on in this one, which the host changes to with these words; `stops`: the background tasks its user lets it stop. */
   harness?: Harness;
   stops?: string[];
 };
@@ -55,13 +54,21 @@ export function createSendQueue(storage: Store | undefined, count: (pending: num
   const directs = new Set<string>();
   const held = new Set<string>();
   let revealed: string | undefined;
-  function others(): QueuedMessage[] {
+  let stored = true;
+  function read(): QueuedMessage[] {
     try {
       const saved: unknown = JSON.parse(storage?.getItem(storageKey) ?? '[]');
-      return (Array.isArray(saved) ? saved : []).flatMap(value => parse(value) ?? []).filter(item => !held.has(item.requestId));
+      return (Array.isArray(saved) ? saved : []).flatMap(value => parse(value) ?? []);
     } catch { return []; }
   }
-  for (const message of others()) {
+  function write(rows: QueuedMessage[]): boolean {
+    try {
+      if (rows.length) storage?.setItem(storageKey, JSON.stringify(rows));
+      else storage?.removeItem(storageKey);
+      return storage !== undefined;
+    } catch { return false; }
+  }
+  for (const message of read()) {
     if (held.has(message.requestId)) continue;
     held.add(message.requestId);
     messages.push(message);
@@ -70,11 +77,9 @@ export function createSendQueue(storage: Store | undefined, count: (pending: num
 
   function save() {
     for (const { requestId } of messages) held.add(requestId);
-    const kept = [...others(), ...messages];
-    try {
-      if (kept.length) storage?.setItem(storageKey, JSON.stringify(kept));
-      else storage?.removeItem(storageKey);
-    } catch {}
+    const saved = read(), kept = [...saved.filter(item => !held.has(item.requestId)), ...messages], left = kept.filter(waiting);
+    stored = write(kept) || write(left);
+    if (!stored) write(left.filter(({ requestId }) => saved.some(item => item.requestId === requestId)));
   }
   function changed() {
     save();
@@ -122,16 +127,14 @@ export function createSendQueue(storage: Store | undefined, count: (pending: num
       changed();
     },
     /** What did not go waits for the session that took over, as a message of its own. One the old session may have had is not sent again by itself. */
-    follow(from: string, to: string, same = false) {
+    follow(from: string, to: string, sameConversation = false) {
       const left = messages.filter(item => item.session === from && item.state !== 'sending' && item.state !== 'delivered');
       if (!left.length) return;
       messages = messages.map(item => {
         if (!left.includes(item)) return item;
-        // `stops` agreed to what ran in the stretch left behind, not to what runs in this one.
         const { editOf, afterTurn, went, harness, stops, ...kept } = item;
-        // The host changes and sends once for a request ID, whichever stretch it is asked at.
-        if (same && harness && went) return { ...kept, session: to, went, harness };
-        return went || item.state === 'unknown' ? { ...kept, session: to, state: 'unknown', error: same ? '换 Harness 时没收到结果，先看上面有没有这条'
+        if (sameConversation && harness && went) return { ...kept, session: to, went, harness };
+        return went || item.state === 'unknown' ? { ...kept, session: to, state: 'unknown', error: sameConversation ? '换 Harness 时没收到结果，先看上面有没有这条'
           : '换会话时没收到结果，先看原来的会话里有没有这条' } : { ...kept, session: to };
       });
       changed();
@@ -149,6 +152,7 @@ export function createSendQueue(storage: Store | undefined, count: (pending: num
       return () => { listeners.delete(listener); };
     },
     count: () => messages.filter(waiting).length,
+    unsaved: () => !stored && messages.some(waiting),
     reveal() {
       const first = messages.find(waiting) ?? messages[0];
       if (!first) return;

@@ -61,6 +61,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
   const { cells, viewOf, runOf, runForWi, stayRound, recheckTicket, recheckForSession, takeNextForDispatch, persistFormal, rules } = ticketMail({
     hubs, runs: () => runs, cellFor, service: () => service, mailbox: () => mailbox, workspaceState, protocolOf, log });
   const service: Sessions = sessions({ ...options, limits: sessionLimits,
+    lettersWait: id => mailbox.awaits(`session:${id}`),
     onChange() { options.onChange?.(); office.sessionsChanged(); },
     onAbort: ({ id, startedBy }, abort) => startedBy ? mailbox.halt(id, abort) : abort(),
     onPrompt(id) { void mailbox.goOn(id).catch(error => log(errorText(error))); },

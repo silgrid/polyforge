@@ -47,7 +47,7 @@ import { FeedbackContext } from '../kit/feedback/context.ts';
 import type { Handover, HandoverChange } from './Handover.tsx';
 import { useStartedWork } from './StartedSessions.tsx';
 import { heirOf } from './list/index.ts';
-import { resultNotice, startedTitles } from './started-session.ts';
+import { resultNotice } from './notice-card.ts';
 import { reportPrompt } from './session-report.ts';
 import { onSessionReloaded, reloadSession } from './session-reload.ts';
 import { appendedDraft, composeMessage, messageLimit } from './composer-state.ts';
@@ -190,6 +190,12 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     };
   }, [transport, key, id, unavailable, session.harness, reply, record]);
 
+  const listed = `${connection.list.running.includes(id)} ${session.lastMessageAt}`, lastListed = useRef(listed);
+  useEffect(() => {
+    if (lastListed.current === listed) return;
+    lastListed.current = listed;
+    void api.current?.listChanged();
+  }, [listed]);
   useEffect(() => { api.current?.placed(pending); }, [pending]);
   useEffect(() => onSessionReloaded(reloaded => { if (reloaded === id) void api.current?.reloaded(); }), [id]);
 
@@ -515,7 +521,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   const forkPhase = fork?.phase;
   const showStop = status.running || stopping || changing;
   const stopDisabled = stopping || stopPending;
-  const titles = JSON.stringify(startedTitles(connection.list.sessions, id).sort()), openable = started.map(({ row }) => row.id).sort().join();
+  const titles = JSON.stringify(connection.list.sessions.flatMap(row => row.startedBy === id ? [[row.id, row.title]] : []).sort()), openable = started.map(({ row }) => row.id).sort().join();
   const startedSessions = useMemo(() => ({ titles: new Map<string, string>(JSON.parse(titles)), open(from: string) {
     const now = heirOf(connection.list.sessions, from);
     return openable.includes(now) && from ? () => { setDetail(undefined); setGiven(now); } : undefined;
@@ -581,7 +587,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     void api.current?.wentOn();
     void sessionOptions.refresh();
   };
-  const pickHarness: HarnessChoice | undefined = !harnessChoice || session.startedBy ? undefined : unstarted ? harnessChoice : { ...harnessChoice, busy: false, next: Boolean(nextHarness),
+  const pickHarness: HarnessChoice | undefined = !harnessChoice || session.startedBy ? undefined : unstarted ? harnessChoice : { ...harnessChoice, busy: false, forNextTurn: Boolean(nextHarness),
     current: nextHarness ?? harnessChoice.current, choose: id => updateComposer(current => ({ ...current, harness: id === session.harness ? undefined : id })),
     options: harnessChoice.options.map(option => option.id === session.harness ? { ...option, blocked: undefined } : { ...option, blocked: option.blocked ?? (editing ? '先取消编辑'
       : option.id === 'antigravity' && permissions.value?.requested.access.network === 'off' ? '这个会话不能联网，它做不到' : undefined) }) };

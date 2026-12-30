@@ -11,10 +11,9 @@ import { elapsed } from './session-running.ts';
 import { DialogCard } from './SessionDialog.tsx';
 import type { OpenDialog } from './SessionDialog.tsx';
 import { watchSession } from './started-session.ts';
-import { nowOf } from './model/session-groups.ts';
+import { latestStretchOf } from './model/session-groups.ts';
 
 type Activity = (id: string) => SessionActivity | undefined;
-/** Without `activity` it is done. */
 export type StartedWork = { row: Session; activity?: SessionActivity; since?: number };
 
 export function workSummary(rows: readonly Session[], activity: Activity) {
@@ -31,7 +30,6 @@ export function useStartedWork(id: string, { list }: Connection): StartedWork[] 
 
 export const startedState = (activity?: SessionActivity) => activity === 'awaiting' ? workText(activity)! : activity ? activityText.running : '已结束';
 
-/** What a started session asks its user, answered from the session that started it. */
 export function StartedDialogs({ transport, connectionKey: key, row: { id, title }, onActivity }: { transport: Transport; connectionKey: string; row: Session; onActivity?: () => void }) {
   const [dialogs, setDialogs] = useState<OpenDialog[]>([]);
   const [tries, setTries] = useState(0);
@@ -76,8 +74,8 @@ export function RelatedSession({ session, connection, onOpen, onRestore }: { ses
   const { id, startedBy, handedTo } = session;
   const { sessions } = connection.list;
   const given = sessions.find(row => row.id === (handedTo ?? startedBy));
-  const other = handedTo || startedBy ? given && nowOf(sessions, given)
-    : sessions.find(row => row.handedTo && !row.continued && nowOf(sessions, sessions.find(({ id }) => id === row.handedTo) ?? row).id === id);
+  const other = handedTo || startedBy ? given && latestStretchOf(sessions, given)
+    : sessions.find(row => row.handedTo && !row.continued && latestStretchOf(sessions, sessions.find(({ id }) => id === row.handedTo) ?? row).id === id);
   if (!other && !startedBy) return null;
   const [text, back] = !other ? ['由已删除的会话派出']
     : handedTo ? [`已交接给「${other.title}」，写给它的信也转过去了`, '去新会话']
