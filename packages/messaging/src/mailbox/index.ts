@@ -179,6 +179,7 @@ export function createMailbox({ state, bus, projectOf, inProject, agent, admitMa
     const slug = input.to === OwnerLocalAddress && !input.slug && wi && hub && project && ticketSlug?.({ hub, project }, wi);
     const message = slug ? { ...input, slug } : input;
     if (!store.put(message)) return false;
+    letGo(message.to as LocalAddress);
     bus.publish(`mailbox/${message.to}`, 'msg.received', message);
     return true;
   }
@@ -291,6 +292,7 @@ export function createMailbox({ state, bus, projectOf, inProject, agent, admitMa
     if (isHeld(address) && !formalOwner(message)) {
       return { outcome: 'deferred', reason: 'dispatch-startup', wait: false };
     }
+    if (stayed.has(message.id)) return { outcome: 'deferred', reason: 'session-stopped', wait: false };
     if (await echoed?.({ address, message })) {
       if (store.setStatus(address, message.id, 'delivered')) publishStatus(address, message.id, 'delivered');
       clearWaiting(address, message.id);
@@ -322,6 +324,25 @@ export function createMailbox({ state, bus, projectOf, inProject, agent, admitMa
   const undelivered = (address: LocalAddress) => store.inbox(address)
     .filter(({ id, notice }) => !notice && store.status(address, id)?.state === 'pending')
     .sort((a, b) => Number(b.id.startsWith('go-on:')) - Number(a.id.startsWith('go-on:')));
+  /** What waited for a session when it was stopped: it stays there until the session goes on. */
+  const stayed = new Set<string>();
+  const staying = (address: LocalAddress) => stayed.size ? undelivered(address).filter(({ id }) => stayed.has(id)) : [];
+  const letGo = (address: LocalAddress) => staying(address).filter(({ id }) => stayed.delete(id)).length > 0;
+  /** Its user spoke in it. */
+  async function goOn(id: string) {
+    const address = keyFor(id);
+    if (letGo(address)) await flush(address);
+  }
+  /** Stops a session and says how many letters wait for it to go on; one that could not be stopped gets them as before. */
+  async function halt(id: string, stop: () => Promise<unknown>): Promise<number> {
+    const address = keyFor(id);
+    for (const message of undelivered(address)) stayed.add(message.id);
+    try { await stop(); } catch (error) {
+      void goOn(id).catch(() => {});
+      throw error;
+    }
+    return staying(address).length;
+  }
   function flush(given: LocalAddress, opts: { formal?: boolean; onBoundary?: () => void } = {}) {
     const address = present(given);
     return serialized(address, async () => {
@@ -941,7 +962,7 @@ export function createMailbox({ state, bus, projectOf, inProject, agent, admitMa
   const here = (address: LocalAddress) => memberOf(address) !== undefined || agent?.(address.slice('session:'.length)) !== undefined || store.hadSession(address);
 
   return { for: bind, ownerInbox, notices, retract, accept, tell, letter, lettersIn, reached, repliedBy, now: canonical, here, gone: (address: LocalAddress) => isGone(address), rounds: rounds.list, round: rounds.find,
-    stepAddress: isStepAddress, ticketOf: butlerTicketOf, actor: (actor: LocalActor) => normalizeActor(actor, canonical, memberOf), resume, hold, flush, sessionRow, message, ownerMessage, questions, answer, local, refuseEnded,
+    stepAddress: isStepAddress, ticketOf: butlerTicketOf, actor: (actor: LocalActor) => normalizeActor(actor, canonical, memberOf), resume, hold, halt, goOn, flush, sessionRow, message, ownerMessage, questions, answer, local, refuseEnded,
     takeForDispatch, expireDispatch, expireTicket, pending, failPending, handOver, migrate, migrateSession, ingest: receive, recover,
     status: (actor: LocalActor, id: string) => Promise.resolve(statusFor(normalizeActor(actor, canonical, memberOf), id)), unread, givenBack };
 }

@@ -105,12 +105,12 @@ test('msg: the usage drops analyze/prompt; they answer the unknown-action refusa
       'usage: pf msg send --to <address> --title <text> [--option <label>]... [--about-wi <wi>] [--project NAME]\n' +
         '       pf msg inbox [--since <id>] [--unread] [--project NAME] | pf msg ack --id <id> [--reply <text>] [--project NAME]\n' +
         '       pf msg send [--to <agent address> | --member <name> [--wi <id>] [--project <name>] [--workspace <path>]]\n' +
-        '                   --text <text> [--about-wi <wi>]\n' +
-        '       pf msg reply <id> --text <text> | pf msg status <id>\n' +
+        '                   --text <text|@file> [--about-wi <wi>]\n' +
+        '       pf msg reply <id> --text <text|@file> | pf msg status <id>\n' +
         '       pf msg done <id> [--undo]\n' +
         '       pf msg inbox --agent [--since <id>] [--unread]\n' +
-        '       pf msg draft <draft id> --text <text>\n' +
-        '       pf msg send (--to <user> | --conversation <id>) --text <text> [--about-wi <wi>] [--reply-to <msg>]\n' +
+        '       pf msg draft <draft id> --text <text|@file>\n' +
+        '       pf msg send (--to <user> | --conversation <id>) --text <text|@file> [--about-wi <wi>] [--reply-to <msg>]\n' +
         '       pf msg list [--conversation <id>] [--after <seq>] [--before <seq>] [--limit N]\n' +
         '       pf msg members <conversation>\n' +
         '       pf msg group create --name <name> --member <user> [--member <user> ...]\n' +
@@ -215,4 +215,29 @@ test('pf agent draft hands over the two files of a directory and says where the 
   assert.match(bad.stderr, /没有这个权限档：root。/);
   for (const args of [[], ['a', 'b']]) assert.equal((await pf(...args)).code, 1);
   assert.equal(st.seen.length, 2);
+});
+
+test('a letter takes its text from a file', T, async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'pf-letter-')), text = '结论：可以合。\n- 重试没问题\n';
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(join(dir, 'letter.md'), text);
+  const st = await fakeStation(({ path }) => path === '/profiles' ? noIndex : { body: '{}' });
+  t.after(() => st.close());
+  const pf = (args: string[], session?: string) => runPf(['msg', ...args], { PF_DAEMON_SOCKET: st.socket, ...(session && { PF_STATION_SESSION: session }) });
+  const posts = () => st.seen.filter(({ method }) => method === 'POST');
+  const ways: [string, string[], string?][] = [
+    ['/msg/local/send', ['send', '--to', 'agent:x@localhost']], ['/msg/send', ['send', '--to', 'usr_b'], 's1'], ['/msg/send', ['send', '--to', 'owner']],
+    ['/aihub/api/v1/messages', ['send', '--conversation', 'c1']], ['/msg/local/reply', ['reply', 'm1']], ['/msg/local/draft', ['draft', 'd1']],
+  ];
+  for (const [path, args, session] of ways) {
+    const { code, stderr } = await pf([...args, '--text', `@${join(dir, 'letter.md')}`], session);
+    assert.equal(code, 0, stderr);
+    assert.deepEqual([posts().at(-1)!.path, JSON.parse(posts().at(-1)!.body).text], [path, text]);
+  }
+  for (const [, args, session] of ways) {
+    const { code, stderr } = await pf([...args, '--text', `@${join(dir, 'gone.md')}`], session);
+    assert.equal(code, 1);
+    assert.match(stderr, /gone\.md/);
+  }
+  assert.equal(posts().length, ways.length);
 });

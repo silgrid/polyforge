@@ -46,6 +46,10 @@ export type SessionOptions = {
   onEnd?(id: string): void;
   onFork?(fork: Promise<Session>): void;
   onHandover?(from: string): void;
+  /** The user stops it on its page. */
+  onAbort?(session: Session, abort: () => Promise<void>): Promise<unknown>;
+  /** The user spoke in it. */
+  onPrompt?(id: string): void;
   workflowCopyDir?(id: string): string | undefined;
 };
 

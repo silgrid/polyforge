@@ -215,6 +215,55 @@ test('a session stops what it started: by address or name, only its own, and the
   await eventually(() => assert.match(latest(id).prompts.at(-1)!, /接着看/));
 });
 
+test('a stop keeps what still waits until the session goes on', { timeout: 60_000 }, async t => {
+  const { live, services, session, start, pf, latest, eventually } = await agentWorld(t), { sessions, mailbox } = services;
+  const parent = await session(), at = new Date().toISOString();
+  const send = (id: string, text: string) => mailbox.local({ kind: 'agent', address: `session:${parent}` }).send({ to: `session:${id}`, text, at });
+  const command = (id: string, input: { type: string; message?: string }) =>
+    sessions.command(owner, { session: sessions.store.sessions.get(id)!, input, images: [], verify() {}, admitWrite() {} });
+  const turns = (id: string) => live.filter(row => row.id === id).flatMap(({ prompts }) => prompts).map(text => /第.封|自己说|开始/.exec(text)![0]);
+  const quiet = async (id: string, ...after: string[]) => {
+    await services.reconcile();
+    await delay(100);
+    assert.deepEqual(turns(id), ['开始', ...after]);
+  };
+  const go = async (id: string, ...next: string[]) => {
+    for (const at of next.keys()) {
+      await eventually(() => assert.deepEqual(turns(id), ['开始', ...next.slice(0, at + 1)]));
+      await delay(50);
+      latest(id).settle();
+    }
+    await quiet(id, ...next);
+  };
+
+  const stopped = await start(parent, '--harness', 'codex', '--text', '开始');
+  for (const text of ['第一封', '第二封']) await send(stopped, text);
+  assert.match((await pf(parent, ['agent', 'stop', stopped])).stdout, /会话还在，写信就接着用。\n还有 2 封信没送，等下次接着做时一起送。\n/);
+  await quiet(stopped);
+  assert.equal(JSON.parse((await pf(parent, ['agent', 'stop', stopped, '--json'])).stdout).waiting, 2);
+  await send(stopped, '第三封');
+  await go(stopped, '第一封', '第二封', '第三封');
+  assert.ok(!('waiting' in JSON.parse((await pf(parent, ['agent', 'stop', stopped, '--json'])).stdout)));
+
+  const byHand = await start(parent, '--harness', 'codex', '--text', '开始');
+  latest(byHand).background('running');
+  for (const text of ['第一封', '第二封']) await send(byHand, text);
+  await command(byHand, { type: 'abort' });
+  await quiet(byHand);
+  latest(byHand).background('completed');
+  latest(byHand).turn();
+  latest(byHand).settle();
+  await quiet(byHand);
+  await command(byHand, { type: 'prompt', message: '自己说' });
+  await go(byHand, '自己说', '第一封', '第二封');
+
+  const plain = await session('codex');
+  await command(plain, { type: 'prompt', message: '开始' });
+  for (const text of ['第一封', '第二封']) await send(plain, text);
+  await command(plain, { type: 'abort' });
+  await eventually(() => assert.deepEqual(turns(plain), ['开始', '第一封']));
+});
+
 test('archiving a session archives the ones it started and stops them, and bringing it back brings back only it', { timeout: 30_000 }, async t => {
   const { services, session, start, latest, results } = await agentWorld(t);
   const parent = await session(), other = await session(), { sessions } = services;
