@@ -13,7 +13,7 @@ const megabyte = 1024 * 1024;
 const plain: Record<string, string> = { [notStarted]: '会话进程没起来', [exitedEarly]: '写说明时进程退出了' };
 
 export function autoHandover({ store, sizes, settings, handOver, hostFor, hostOf, holdSession, writeNote, onFork }: Pick<Turns, 'hostFor' | 'hostOf' | 'holdSession' | 'writeNote'> & {
-  store: SessionStore; sizes: TranscriptSizes; settings(): (session: Session) => HandoverSettings; handOver: ReturnType<typeof handover>; onFork?(fork: Promise<Session>): void;
+  store: SessionStore; sizes: TranscriptSizes; settings(): (session: Session) => HandoverSettings & { duty: boolean }; handOver: ReturnType<typeof handover>; onFork?(fork: Promise<Session>): void;
 }) {
   const waits = new Map<string, NodeJS.Timeout>(), asked = new Set<string>();
   /** Sessions whose last round ended well in the process they still have, why a handover came to nothing, and a note no new session took. */
@@ -21,7 +21,7 @@ export function autoHandover({ store, sizes, settings, handOver, hostFor, hostOf
   const running = new Map<string, { step: 'writing' | 'moving'; since: number }>();
   const handsOver = (session: Session) => !session.kind && !session.dispatch && !session.startedBy && !session.archived && !editsAgent(session);
   const hasTimers = ({ id }: Session) => hostOf(id)?.backgroundTasks().some(({ kind }) => kind === 'cron');
-  const byItself = (session: Session, { auto, since } = settings()(session)) => auto && well.has(session.id) && hostOf(session.id)?.gone === false && session.shortSince === since && !hasTimers(session);
+  const byItself = (session: Session, { auto, since, duty } = settings()(session)) => auto && well.has(session.id) && hostOf(session.id)?.gone === false && (duty || (session.shortSince === since && !hasTimers(session)));
 
   /** `undefined`: its messages are not counted yet. */
   function tooLong(session: Session, { messages, megabytes } = settings()(session)): NonNullable<Row['handover']>['over'] | false {
@@ -72,6 +72,7 @@ export function autoHandover({ store, sizes, settings, handOver, hostFor, hostOf
     } catch (error) {
       const reason = error instanceof PfError ? error.detail : errorText(error);
       if (!store.sessions.has(id) || hostOf(id)?.closed) return;
+      well.delete(id);
       if (reason !== 'aborted') failed.set(id, plain[reason] ?? reason.replace(/[。.]+$/u, ''));
       store.update(session, { shortSince: undefined });
     } finally {
@@ -107,6 +108,7 @@ export function autoHandover({ store, sizes, settings, handOver, hostFor, hostOf
     const run = running.get(session.id);
     if (run?.step === 'moving') throw failure(409, '正在换到新会话，不能取消了。', { accepted: false });
     asked.delete(session.id);
+    well.delete(session.id);
     store.update(session, { shortSince: undefined });
     if (run) await hostOf(session.id)?.abort();
   }

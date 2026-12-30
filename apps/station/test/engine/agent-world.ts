@@ -21,6 +21,7 @@ export async function agentWorld(t: TestContext, { antigravity, claude, projects
   const root = await mkdtemp(join(tmpdir(), 'pf-agents-'));
   later(t, () => rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
   const live: Live[] = [], broken = new Set<string>(), stuck = new Set<string>(), slow = new Map<Harness, Promise<void>>(), defaults: Partial<Record<Harness, { requested: { model: { id: string } } }>> = {};
+  const gone: { at?: string } = {}, places: string[] = [];
   const adapter = (harness: Harness): Adapter => ({ available: async () => true, accessCapability: async () => ({ refusal: () => undefined }),
     async start({ id, requested, agentPrompt, onEvent, onExit }: Parameters<Adapter['start']>[0]) {
       if (broken.has(harness) || broken.has(requested?.model?.id ?? '')) throw new Error('no such binary');
@@ -48,7 +49,7 @@ export async function agentWorld(t: TestContext, { antigravity, claude, projects
   } });
   const boot = () => {
     const services = wiredServices({ state: join(root, 'state'), workspace: root, publicByDefault: () => false, initialOptions: (harness: Harness) => defaults[harness],
-      workspaces: { of: () => root, projects: async () => projects, protectedPath: () => false, disabledAt: () => false, deletedAt: () => undefined },
+      workspaces: { of: (cwd: string) => gone.at ? undefined : places.find(place => cwd.startsWith(place)) ?? root, projects: async () => projects, protectedPath: () => false, disabledAt: () => false, deletedAt: () => gone.at },
       adapters: { pi: adapter('pi'), claude: claude ?? adapter('claude'), codex: adapter('codex'), antigravity: antigravity ?? adapter('antigravity') } }, undefined, () => {});
     later(t, () => Promise.all([...services.sessions.hosts.values()].map(host => host.close())));
     return services;
@@ -70,7 +71,7 @@ export async function agentWorld(t: TestContext, { antigravity, claude, projects
     return { code, stdout, stderr };
   };
   const latest = (id: string) => live.findLast(session => session.id === id)!;
-  return { root, lines, live, broken, stuck, slow, defaults, pf, latest, eventually,
+  return { root, gone, places, lines, live, broken, stuck, slow, defaults, pf, latest, eventually,
     makeAgent: (agent: Parameters<typeof saveAgent>[1]) => saveAgent(input => services.sessions.agents.change(owner, input), agent),
     get services() { return services; },
     async session(harness: Harness = 'claude', name = '修登录超时') {

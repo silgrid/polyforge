@@ -1,4 +1,4 @@
-import { harnessLabel, readLetter, sameModel, type Session as Row } from '@polyforge/contract';
+import { harnessLabel, sameModel, type Session as Row } from '@polyforge/contract';
 import { errorText, PfError } from '@polyforge/kernel';
 import { classifyExitFacts } from '../exit-cause.ts';
 import type { Harness, Session, SessionStore } from '../store.ts';
@@ -8,6 +8,7 @@ import type { Turns } from './turns.ts';
 export type Choice = { harness: Harness; requested?: Session['requested'] };
 export type Fault = { error: string; resetsAt?: number };
 type Tried = NonNullable<Row['modelOut']>['tried'];
+export type Place = { at: Choice; behind: Choice[]; tried: Tried };
 
 const ownFault = /SIGKILL|stopReason=refusal|safeguards flagged|usage policy|flagged for possible|content.?filter|too long|request_too_large|context.?(?:window|length)|token limit|too many tokens|maximum prompt length|no longer authorized|could not record runtime output/iu;
 /** Another model helps, unless the host or the task itself is at fault. */
@@ -24,27 +25,22 @@ const away = (until: number) => {
 /** How long, not when: the host does not know the time where it is read. */
 export const lines = (tried: Tried) => tried.map(({ model, why, until = 0 }) => `${model}：${why}${until > Date.now() ? `，${away(until)}` : ''}`).join('\n');
 
-/** What the next model takes up, whole: the last thing said to the session, and before a letter what its user asked. */
-function toRedo(store: SessionStore, id: string, now?: string): string {
-  const found: { text: string; letter: boolean }[] = [];
-  const hear = (text: string, requestId?: string): boolean => {
-    const source = readLetter(text)?.source, letter = source !== undefined && source !== 'user';
-    if (!requestId?.startsWith('go-on:') && !(letter && found.length)) found.push({ text, letter });
-    return found.at(-1)?.letter !== false;
-  };
-  if (now === undefined || hear(now)) store.heard(id, hear);
-  return found.reverse().map(({ text, letter }) => `${letter ? '没做完的来信' : '最后的要求'}：\n\n${text}`).join('\n\n');
-}
-
-export function modelChain({ store, hostFor, holdSession, switching, choices, refusal, account, fit, start, passOn, moved, over, changed }: Pick<Turns, 'hostFor' | 'holdSession' | 'switching'> & {
+export function modelChain({ store, hostFor, holdSession, switching, choices, refusal, account, fit, start, passOn, moved, over, changed, byItself, pressAll }: Pick<Turns, 'hostFor' | 'holdSession' | 'switching'> & {
   store: SessionStore; choices(session: Session): Choice[]; refusal(choice: Choice, session: Pick<Session, 'access'>): Promise<string | undefined>;
   account(harness: Harness): string | undefined; fit(choice: Choice): Promise<Choice>; start(old: Session, choice: Choice): Session;
   passOn(from: string, to: string, more: string): void; moved(from: string): Promise<void>; over(id: string, why: string): Promise<unknown>; changed(): void;
+  byItself(session: Session): boolean; pressAll(session: Session): Promise<void>;
 }) {
-  const rests = new Map<string, number>(), offers = new Map<string, { text: string; tried: Tried; next?: Choice; behind: Choice[] }>(), asking = new Map<string, object>();
+  const rests = new Map<string, number>(), offers = new Map<string, { tried: Tried; next?: Choice; behind: Choice[] }>(), asking = new Map<string, object>();
   /** Where a session stands in its chain: it only ever goes on from there, whatever the host's own model becomes. */
-  const places = new Map<string, { at: Choice; behind: Choice[]; tried: Tried }>();
+  const places = new Map<string, Place>();
   const key = ({ harness, requested }: Choice) => JSON.stringify([harness, account(harness), requested?.model]);
+
+  /** For the model that goes on: what its user asked last, and the letter it was at. */
+  function atWork(session: Session): string {
+    const { doing } = session, asked = store.lastAsked(session);
+    return [asked && `最后的要求：\n\n${asked}`, doing !== asked && doing && `没做完的来信：\n\n${doing}`].filter(Boolean).join('\n\n');
+  }
 
   /** The first of these that can be used, those behind it, and why those before it cannot. */
   async function pick(among: Choice[], session: Pick<Session, 'access'>): Promise<{ next?: Choice; behind: Choice[]; skipped: Tried }> {
@@ -81,23 +77,23 @@ export function modelChain({ store, hostFor, holdSession, switching, choices, re
     await moved(old.id);
   }
 
-  async function ask(session: Session, text: string, among: Choice[], before: Tried): Promise<void> {
+  async function ask(session: Session, among: Choice[], before: Tried): Promise<void> {
     const mark = {};
     asking.set(session.id, mark);
     const { next, behind, skipped } = await pick(among, session);
     if (asking.get(session.id) !== mark) return;
-    offers.set(session.id, { text, tried: [...before, ...skipped], ...(next && { next }), behind });
+    offers.set(session.id, { tried: [...before, ...skipped], ...(next && { next }), behind });
     changed();
   }
 
-  /** What was offered no longer holds, nor what is still being looked for. */
+  /** Takes back what was offered, and what is still being looked for. */
   function withdraw(id: string): void {
     offers.delete(id);
     asking.delete(id);
   }
 
   return {
-    pick, places, withdraw,
+    pick, places, withdraw, atWork,
     /** A started session failed at its task: `true` when the next model takes it. */
     takesOver(id: string, fault: Fault): boolean {
       if (switching(id)) return true;
@@ -113,17 +109,20 @@ export function modelChain({ store, hostFor, holdSession, switching, choices, re
       }));
       return true;
     },
-    /** A round of a session somebody talks in ended; its user is asked. */
-    ended(session: Session, text: string | undefined, fault?: Fault): void {
+    /** A round of a session somebody talks in ended; its user is asked, or the host goes on by itself. */
+    ended(session: Session, well: boolean, fault?: Fault): void {
       const found = fault && out(session, fault);
       withdraw(session.id);
-      if (found) void ask(session, toRedo(store, session.id, text), found.behind, found.tried);
+      if (well) store.update(session, { doing: undefined });
+      if (!found) return;
+      const asked = ask(session, found.behind, found.tried);
+      if (byItself(session)) holdSession(session.id, asked.then(() => pressAll(session)));
     },
     offer: (id: string) => offers.get(id),
     /** The offered model did not start. */
     async refused(session: Session, why: string): Promise<void> {
-      const { text, behind, tried: before, next } = offers.get(session.id)!;
-      await ask(session, text, behind, [...before, { model: modelName(next!), why }]);
+      const { behind, tried: before, next } = offers.get(session.id)!;
+      await ask(session, behind, [...before, { model: modelName(next!), why }]);
     },
     taken(from: string, to: string): void {
       const { next, behind, tried } = offers.get(from)!;
