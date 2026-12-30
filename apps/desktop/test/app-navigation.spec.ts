@@ -576,10 +576,12 @@ test('the jobs tool counts running work items; the top bar has no breadcrumb', a
   await expect(page.getByRole('main', { name: '工作', exact: true })).toBeVisible();
 });
 
-test('without a workspace the sidebar says so in one line under 智能体, which says how to begin while it is empty', async ({ page, request }) => {
+test('without a workspace the sidebar says so in one line under 智能体, which stays folded while it is empty and opened says how to begin', async ({ page, request }) => {
   expect((await request.post('/__fixture/reset', { data: { workspaces: { list: [] } } })).ok()).toBe(true);
   await signIn(page);
-  await expect(rail(page).getByRole('region', { name: '工作空间', exact: true })).toHaveText('智能体智能体的会话都在这里0还没有智能体的会话。点工作空间的加号就能开一个。暂无工作空间');
+  await expect(rail(page).getByRole('region', { name: '工作空间', exact: true })).toHaveText('智能体智能体的会话都在这里0暂无工作空间');
+  await agentsToggle(page).click();
+  await expect(agentsGroup(page)).toHaveText('智能体智能体的会话都在这里0还没有智能体的会话。点工作空间的加号就能开一个。');
   await expect(rail(page).getByText('暂无会话')).toHaveCount(0);
 });
 
@@ -668,7 +670,7 @@ test('workspace groups expand one at a time, follow the opened session, and the 
   await expect(project(page, '/fixture/alpha')).toHaveAttribute('aria-expanded', 'true');
   await expect(project(page, '/fixture/work')).toHaveAttribute('aria-expanded', 'false');
   await project(page, '/fixture/alpha').click();
-  await expect(rail(page).locator('.shell-directory-toggle[aria-expanded="true"]')).toHaveText([/^智能体/, '对话']);
+  await expect(rail(page).locator('.shell-directory-toggle[aria-expanded="true"]')).toHaveText(['对话']);
 });
 
 test('工作空间 folds every workspace group at once, as 对话 folds its rows; a search or a workspace session unfolds it', async ({ page, request }) => {
@@ -1510,7 +1512,7 @@ test('the four ways to a new session open one menu; a session of an agent goes t
   await expect(agentsGroup(page).getByRole('button')).toHaveCount(1);
   await expect(rail(page).locator('.shell-workspace').first()).toContainText('智能体的会话都在这里');
   await expect(project(page, '/fixture/work')).toHaveAttribute('aria-expanded', 'true');
-  await expect(agentsGroup(page)).toContainText('还没有智能体的会话。点工作空间的加号就能开一个。');
+  await expect(agentsToggle(page)).toHaveAttribute('aria-expanded', 'false');
   await expect(project(page, '/fixture/work')).toContainText('3');
 
   await page.getByRole('main').getByRole('button', { name: '新建会话', exact: true }).click();

@@ -73,7 +73,7 @@ export function SessionNavigation({ state, hostUpdate, updateMark }: { state: Re
     {connection && (!term || agentRows.length + dutyRows.length > 0) && <section className="shell-directory shell-workspace">
       <div className="shell-directory-head">
         <button type="button" className="shell-button shell-directory-toggle" aria-expanded={agentsExpanded}
-          data-current={onConversationPage && sessionPlace && groupKey(sessionPlace) === agentsKey} onClick={() => { if (!term) clientStore.update({ agentsFolded: !clientState.agentsFolded }); }}>
+          data-current={onConversationPage && sessionPlace && groupKey(sessionPlace) === agentsKey} onClick={() => { if (!term) clientStore.update({ agentsFolded: agentsExpanded }); }}>
           <Icon name="folder" /><span className="shell-workspace-label"><span className="shell-workspace-name">{agentsLabel}</span>
             <small className="shell-workspace-tags">智能体的会话都在这里</small></span>
           <small className="shell-group-count">{agentRows.length + dutyRows.length}</small>

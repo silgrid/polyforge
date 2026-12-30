@@ -402,7 +402,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   if (sessionGroup !== agentsKey) followed.current = sessionGroup;
   const openGroup = expandedGroup === null || (expandedGroup && groupKeys.includes(expandedGroup)) ? expandedGroup
     : groupKeys.find(key => key === followed.current) || groupKeys[workspaceGroups.findIndex(group => group.rows.length)] || groupKeys[0];
-  const agentsExpanded = !clientState.agentsFolded || Boolean(term);
+  const agentsExpanded = Boolean(term) || !(clientState.agentsFolded ?? agentRows.length + dutyRows.length === 0);
   const generalOpen = generalExpanded || Boolean(term);
   const workspacesOpen = workspacesExpanded || Boolean(term);
   const polyforgeOpen = !clientState.polyforgeFolded;
