@@ -9,7 +9,7 @@ export async function runningList(page: Page): Promise<Locator> {
   const toggle = runningButton(page);
   await expect(runningCount(page)).toBeVisible();
   if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click();
-  const list = page.getByRole('list', { name: '运行中的子 Agent 和任务' });
+  const list = page.getByRole('list', { name: '运行中的子 agent 和任务' });
   await expect(list).toBeVisible();
   return list;
 }

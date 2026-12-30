@@ -7,18 +7,12 @@ import { invalidateSessionOptions } from '../../models/useSessionOptions.ts';
 import { usePoll } from '@polyforge/ui/kit/browser';
 import { toast, useConfirmAction } from '@polyforge/ui/kit/components';
 import type { ForkAttempt, HandoverChange } from '@polyforge/ui/session/pane';
-import { unread } from '../model/index.ts';
+import { heirOf, unread } from '../model/index.ts';
 import { isSessionTab } from '../pane-layout.ts';
 import { reloadSession } from '../session-reload.ts';
 import type { Pane, PaneAction } from '../pane-layout.ts';
 
 const listPollMs = 5_000;
-
-/** The session that took over last. */
-export function heirOf(sessions: readonly Session[], id: string): string {
-  const next = sessions.find(row => row.id === id)?.handedTo;
-  return next ? heirOf(sessions, next) : id;
-}
 
 export type SessionListInput = {
   transport: Transport;
@@ -166,7 +160,7 @@ export function useSessionList({ transport, connection, panes, inView, root, dis
     const stops = [
       (awaiting || connection.list.running.includes(row.id)) && '正在跑的这一轮',
       awaiting && '待答的提问',
-      agents > 0 && `${agents} 个子 Agent`,
+      agents > 0 && `${agents} 个子 agent`,
       others > 0 && `${others} 个后台任务`,
       timers > 0 && `${timers} 个定时任务`,
     ].filter(item => item !== false);

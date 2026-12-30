@@ -50,7 +50,7 @@ export function DialogCard({ request: { dialog, attempted }, from, onAnswer }: {
     <div className="session-dialog-body">
       <SessionIcon name={dialog.method === 'confirm' ? 'shield' : 'prompt'} />
       <div className="session-dialog-content">
-        {(from || dialog.agent) && <p className="session-dialog-source">{from && `派出的会话「${from}」`}{from && dialog.agent && ' · '}{dialog.agent && `子 Agent「${dialog.agent}」`}</p>}
+        {(from || dialog.agent) && <p className="session-dialog-source">{from && `子 agent「${from}」`}{from && dialog.agent && ' · '}{dialog.agent && `子 agent「${dialog.agent}」`}</p>}
         {dialog.method === 'questions' ? <SessionQuestions id={dialog.id} titleId={titleId} questions={dialog.questions} onAnswer={submit} /> : <>
           <p className="session-dialog-title" id={titleId}>{dialog.title}</p>
           {dialog.method === 'confirm' && dialog.note && <p>{dialog.note}</p>}

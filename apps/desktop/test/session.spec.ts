@@ -158,7 +158,7 @@ test.describe('composer facts', () => {
       await expect(breakdown.getByRole('listitem')).toHaveText(['系统提示7,1053.6%', '系统工具11,3175.7%', '记忆文件1,7930.9%', '技能1,9621%', 'Later kind4000.2%']);
       await expect(breakdown).toContainText('另有延迟加载的工具定义 11,946 tokens，不占窗口');
       await expect(detail).not.toContainText(/Free space|Autocompact|剩余空间/);
-      await expect(detail.getByRole('region', { name: '本会话累计（含子 Agent）' }).locator('dl > div'))
+      await expect(detail.getByRole('region', { name: '本会话累计（含子 agent）' }).locator('dl > div'))
         .toHaveText(['输入100', '输出50', '缓存读3,000', '缓存写2,000', '缓存命中率58.8%', '估算费用（按标价）$0.0095']);
       await expect(detail).not.toContainText('未知');
       await detail.screenshot({ path: testInfo.outputPath(`context-usage-${colorScheme}.png`) });

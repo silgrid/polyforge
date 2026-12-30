@@ -3,9 +3,19 @@ import type { Session, Workspace } from '@polyforge/contract';
 import { filterSessions } from '../../kit/session-filter.ts';
 import type { SessionFilter } from '../../kit/session-filter.ts';
 
+export function heirOf(sessions: readonly Session[], id: string): string {
+  const next = sessions.find(row => row.id === id)?.handedTo;
+  return next ? heirOf(sessions, next) : id;
+}
+
 export function latestStretchOf(sessions: readonly Session[], row: Session): Session {
   const next = row.continued && sessions.find(({ id }) => id === row.handedTo);
   return next ? latestStretchOf(sessions, next) : row;
+}
+
+export function starterOf(sessions: readonly Session[], { startedBy }: Session): Session | undefined {
+  const starter = startedBy && sessions.find(({ id }) => id === startedBy);
+  return starter && !starter.archived && !starter.deletedWorkspace ? starter : undefined;
 }
 
 export const conversationHarnesses = (sessions: readonly Session[], row: Session) =>
@@ -76,11 +86,9 @@ export function groupSessions({ sessions: rows, workspaces, filter, inUse, term 
   const pickable = sessions.filter(row => !row.archived && shown(row)), current = sessions.filter(row => !row.archived && !row.onDuty);
   const onDuty = pickable.filter(row => row.onDuty), dutyRows = onDuty.filter(matches).sort((a, b) =>
     a.agent!.name.localeCompare(b.agent!.name) || groupLabel(a, workspaces).localeCompare(groupLabel(b, workspaces)));
-  const filtered = (rows: readonly Session[]) => filterSessions(rows, filter, new Set([...inUse, ...rows.filter(isPinned).map(row => row.id)]));
-  const listed = new Set([...onDuty, ...filtered(current).visible].map(row => row.id));
-  const isUnder = (row: Session) => row.startedBy !== undefined && !row.deletedWorkspace && listed.has(row.startedBy);
-  const under = current.filter(isUnder);
-  const { visible, filtered: filteredCount, aged: agedCount } = filtered(current.filter(row => !isUnder(row)));
+  const own = current.filter(row => !starterOf(sessions, row));
+  const kept = [...own.filter(isPinned).map(row => row.id), ...current.flatMap(row => row.startedBy && inUse.has(row.id) ? row.startedBy : [])];
+  const { visible, filtered: filteredCount, aged: agedCount } = filterSessions(own, filter, new Set([...inUse, ...kept]));
   const archived = sessions.filter(row => row.archived && shown(row));
   const archivedGroups = [...Map.groupBy(archived.filter(matches), groupKey)]
     .map(([key, rows]) => ({ key, label: key === agentsKey ? agentsLabel : groupLabel(rows[0], workspaces), rows: byLatest(rows) }))
@@ -91,7 +99,7 @@ export function groupSessions({ sessions: rows, workspaces, filter, inUse, term 
   const deletedRows = new Map<string, Session[]>();
   const generalRows: Session[] = [];
   const agentRows: Session[] = [];
-  for (const row of byLatest(term ? [...visible, ...under] : visible)) {
+  for (const row of byLatest(term ? [...new Set([...visible, ...current.filter(row => row.startedBy)])] : visible)) {
     if (!shown(row) || !matches(row)) continue;
     if (groupKey(row) === agentsKey) {
       agentRows.push(row);
@@ -111,7 +119,6 @@ export function groupSessions({ sessions: rows, workspaces, filter, inUse, term 
     .map(([path, rows]) => ({ path, rows: pinnedFirst(rows), workspace: workspaces.find(item => item.path === path) }));
 
   return {
-    started: Map.groupBy(pinnedFirst(byLatest(under)), row => row.startedBy!),
     pickable, dutyRows,
     workspaceGroups, directoryRows: new Map([...directoryRows].map(([cwd, rows]) => [cwd, pinnedFirst(rows)])), deletedRows,
     generalRows: pinnedFirst(generalRows), agentRows: pinnedFirst(agentRows),

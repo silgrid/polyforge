@@ -18,7 +18,7 @@ export const agyChildren = (id: string): string[] => namesIn(filesOf(id, 'subage
 
 export function agyRole(args: unknown): string {
   const role = record(args)?.Role;
-  return typeof role === 'string' && role ? role : '子 Agent';
+  return typeof role === 'string' && role ? role : '子 agent';
 }
 
 export function agyLetters(id: string, read = new Set<string>()): AgyLetter[] {

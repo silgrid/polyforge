@@ -136,15 +136,15 @@ export class PageClient {
   async list(): Promise<SessionList> {
     const { sessions: rows, runningSessionIds, awaitingSessionIds, backgroundSessionIds, workingSince, defaultCwd } = await this.json(pageSessions.list) as {
       sessions: { id: string; name?: string; cwd: string; harness: Session['harness']; archived?: boolean; public?: boolean; workspace?: string | null;
-        general?: boolean; deletedWorkspace?: string; modified?: number; lastMessageAt?: number; messageCount?: number; seenAt?: number; pinnedAt?: number; blank?: boolean; startedBy?: string;
+        general?: boolean; deletedWorkspace?: string; createdAt?: number; modified?: number; lastMessageAt?: number; messageCount?: number; seenAt?: number; pinnedAt?: number; blank?: boolean; startedBy?: string;
         agent?: Session['agent']; onDuty?: true; handedTo?: string; continued?: true; handover?: Session['handover']; modelOut?: Session['modelOut']; age?: Session['age'] }[];
       runningSessionIds?: readonly string[]; awaitingSessionIds?: readonly string[]; backgroundSessionIds?: readonly string[]; workingSince?: Record<string, number>;
       defaultCwd?: string };
-    const sessions = rows.map(({ id, name, cwd, harness, archived, public: shared, workspace, general, deletedWorkspace, modified,
+    const sessions = rows.map(({ id, name, cwd, harness, archived, public: shared, workspace, general, deletedWorkspace, createdAt, modified,
       lastMessageAt, messageCount, seenAt, pinnedAt, blank, agent, onDuty, startedBy, handedTo, continued, handover, modelOut, age }): Session => ({ id, title: name || '未命名会话', cwd,
       harness: isCandidateHarness(harness) ? harness : 'unknown', archived: archived === true, ...(shared && { public: true }),
       workspace: workspace ?? null, general: general === true,
-      ...(deletedWorkspace && { deletedWorkspace }), ...(modified !== undefined && { modified }),
+      ...(deletedWorkspace && { deletedWorkspace }), ...(createdAt !== undefined && { createdAt }), ...(modified !== undefined && { modified }),
       ...(lastMessageAt !== undefined && { lastMessageAt }), ...(messageCount !== undefined && { messageCount }),
       ...(seenAt !== undefined && { seenAt }), ...(pinnedAt !== undefined && { pinnedAt }), ...(blank && { blank }), ...(agent && { agent }), ...(startedBy && { startedBy }),
       ...(onDuty && { onDuty }), ...(handedTo && { handedTo }), ...(continued && { continued }), ...(handover && { handover }), ...(modelOut && { modelOut }), ...(age && { age }) }));
@@ -425,7 +425,7 @@ export class PageClient {
       await this.json(pageSessions.detachAgent, { params: { id, task: taskId }, timeoutMs: 15_000 });
     } catch (error) {
       // A host without this route answers 404: nothing moved.
-      if (error instanceof HttpError && error.status === 404) throw new WriteRefused('此主机版本不能转话前台运行的子 Agent，请先升级主机。');
+      if (error instanceof HttpError && error.status === 404) throw new WriteRefused('此主机版本不能转话前台运行的子 agent，请先升级主机。');
       throw writeFailure(error, '转到后台的结果未知，没有转话。');
     }
   }
@@ -443,7 +443,7 @@ export class PageClient {
   async backgroundTranscript(id: string, taskId: string): Promise<BackgroundTranscript> {
     const transcript = backgroundTranscript(await this.json(pageSessions.backgroundTranscript,
       { params: { id, task: taskId }, query: 'tail=100', timeoutMs: 15_000 }), taskId);
-    if (!transcript) throw new Error('主机未返回这个子 Agent 的会话记录。');
+    if (!transcript) throw new Error('主机未返回这个子 agent 的会话记录。');
     return transcript;
   }
 
@@ -456,7 +456,7 @@ export class PageClient {
 
   async subagentWorktree(id: string, taskId: string): Promise<SubagentWorktreeState> {
     const state = subagentWorktreeState(await this.json(pageSessions.worktree, { params: { id, task: taskId }, timeoutMs: 30_000 }), taskId);
-    if (!state) throw new Error('主机未返回这个子 Agent 的 worktree。');
+    if (!state) throw new Error('主机未返回这个子 agent 的 worktree。');
     return state;
   }
 

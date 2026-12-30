@@ -423,6 +423,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     for (const [id, modified] of Object.entries(options.modified ?? {})) if (rows.has(id)) rows.get(id).modified = modified;
     const earlier = Date.now() - 2 * 3_600_000;
     for (const row of rows.values()) {
+      row.createdAt ??= earlier;
       row.lastMessageAt = options.lastMessageAt?.[row.id] ?? earlier;
       row.counted = row.context.length;
       row.messages = options.messageCounts?.[row.id];
@@ -700,7 +701,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
   const stretches = row => row ? [row, ...stretches(rows.get(row.continues))] : [];
   function readStretches(row, search) {
     const all = stretches(row).reverse().flatMap((part, index) => [
-      ...(index ? [{ id: `from-${part.id}`, message: { role: 'notice', source: 'account', content: [{ type: 'text', text: `从这里起用 ${harnessLabel(part.harness)}` }] } }] : []),
+      ...(index ? [{ id: `from-${part.id}`, message: { role: 'notice', source: 'account', content: [{ type: 'text', text: `从这里起用 ${harnessLabel(part.harness)}` }], timestamp: part.createdAt } }] : []),
       ...part.context.map((message, at) => ({ id: part === row ? `entry-${at}` : `${part.id}-entry-${at}`,
         message: part === row || message.role === 'notice' ? message : { ...message, harness: part.harness } })),
     ]);
@@ -725,7 +726,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     row.tasks = undefined;
     if (row.switchFails) return refuse(row.switchFails);
     const at = Date.now(), name = row.name ?? row.context[0].content[0].text;
-    const next = { ...row, id: `switched-${[...rows.values()].filter(other => other.continues).length + 1}`, name, harness: input.harness, continues: row.id, switchedBy: sendId, context: [], counted: 0, lastMessageAt: at, seenAt: at, hold: undefined, reply: undefined,
+    const next = { ...row, id: `switched-${[...rows.values()].filter(other => other.continues).length + 1}`, name, harness: input.harness, continues: row.id, switchedBy: sendId, context: [], counted: 0, createdAt: at, lastMessageAt: at, seenAt: at, hold: undefined, reply: undefined,
       handover: undefined, modelOut: undefined, contextUsage: undefined, usageStats: undefined };
     rows.set(next.id, next);
     Object.assign(row, { archived: true, handedTo: next.id });
@@ -1419,7 +1420,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
           }
           return json(response, {
             sessions: [...rows.values()].filter(row => !row.kind && !row.draft)
-              .map(({ id, cwd, name, context, harness, modified, lastMessageAt, messages, seenAt, archived, pinnedAt, agent, startedBy, handedTo, handover, modelOut, running, age }) => ({ id, cwd, harness, agent, startedBy, handedTo, handover, age,
+              .map(({ id, cwd, name, context, harness, modified, lastMessageAt, messages, seenAt, archived, pinnedAt, agent, startedBy, handedTo, handover, modelOut, running, age, createdAt }) => ({ id, createdAt, cwd, harness, agent, startedBy, handedTo, handover, age,
                 ...(latestStretchOf(id) !== id && { continued: true }),
                 ...(!running && { modelOut }),
                 name: name ?? context[0]?.content[0].text ?? agent?.name ?? '新会话', archived, lastMessageAt, seenAt, pinnedAt,
@@ -1518,7 +1519,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
           const agent = chosen ? { id: chosen.id, name: chosen.name, ...(input.project && { project: input.project }) } : rows.get(input.replaces)?.agent;
           const id = `fixture-${++next}`;
           const now = Date.now();
-          rows.set(id, { id, harness, agent, cwd: input.cwd, context: [], running: false, lastMessageAt: now, counted: 0, seenAt: now, archived: false });
+          rows.set(id, { id, harness, agent, cwd: input.cwd, context: [], running: false, createdAt: now, lastMessageAt: now, counted: 0, seenAt: now, archived: false });
           if (place) duties.set(place, id);
           for (const [at, on] of duties) if (input.replaces && on === input.replaces) duties.set(at, id);
           return json(response, { success: true, sessionId: id, harness, agent, ...(isOnDuty(rows.get(id)) && { onDuty: true }) });
@@ -1550,7 +1551,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
           }
           if (part === 'steer' && method === 'POST') {
             if (item.task.status !== 'running' || item.task.steerable !== true) {
-              return json(response, { ok: false, outcome: 'refused', error: '子 Agent 已经结束或不接受插话。' }, 409);
+              return json(response, { ok: false, outcome: 'refused', error: '子 agent 已经结束或不接受插话。' }, 409);
             }
             item.steers = [...item.steers ?? [], input?.message];
             return json(response, { ok: true, disposition: 'queued' });
@@ -1558,7 +1559,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
           if (part === 'worktree' && item.worktree && method === 'GET') return json(response, item.worktree);
           if (part === 'worktree' && item.worktree && method === 'POST') {
             if (input?.action !== 'remove') return json(response, { ok: false, outcome: 'refused', error: 'Expected {"action": "remove"}.' }, 400);
-            if (item.task.status === 'running') return json(response, { ok: false, outcome: 'refused', error: '子 Agent 还在运行，结束后才能移除它的 worktree。' }, 409);
+            if (item.task.status === 'running') return json(response, { ok: false, outcome: 'refused', error: '子 agent 还在运行，结束后才能移除它的 worktree。' }, 409);
             if (item.worktreeRefusal) return json(response, { ok: false, outcome: 'refused', error: item.worktreeRefusal }, 409);
             const { changes: _changes, ...rest } = item.worktree;
             item.worktree = { ...rest, state: 'removed' };
@@ -1662,7 +1663,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
           if (row.continues) return json(response, readStretches(row, searchParams));
           const oldestEntryId = row.older ? 'fixture-tail' : undefined;
           if (resource === 'context' && row.older && new URL(request.url, 'http://localhost').searchParams.get('before') === oldestEntryId) {
-            return json(response, { before: oldestEntryId, context: { messages: row.older, entryIds: ['fixture-older'], hasMore: false } });
+            return json(response, { before: oldestEntryId, context: { messages: row.older, entryIds: row.older.map((_, at) => at ? `fixture-older-${at}` : 'fixture-older'), hasMore: false } });
           }
           return json(response, { sessionId: id, context: {
             messages: row.context, entryIds: row.context.map((_, index) => `entry-${index}`), hasMore: Boolean(row.older), oldestEntryId,
@@ -1723,7 +1724,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
         }
         if (input?.type === 'handover') {
           const name = row.name ?? row.context[0].content[0].text, at = Date.now();
-          const next = { ...row, id: `handed-${at}`, name, harness: input.harness ?? row.harness, contextUsage: undefined, usageStats: undefined, lastMessageAt: at, counted: 1, seenAt: at, running: false,
+          const next = { ...row, id: `handed-${at}`, name, harness: input.harness ?? row.harness, contextUsage: undefined, usageStats: undefined, createdAt: at, lastMessageAt: at, counted: 1, seenAt: at, running: false,
             context: [user(handoverText({ from: id, note: input.text, session: { name, history: `/state/sessions/${id}/history.jsonl` } }))], age: { rounds: 1, worked: 0 } };
           rows.set(next.id, next);
           Object.assign(row, { archived: true, handedTo: next.id, handover: undefined, running: false });

@@ -169,16 +169,13 @@
   text-align: start;
 }
 
-.session-facts { display: flex; flex-wrap: wrap; gap: 1px 5px; line-height: 1.3; white-space: normal; overflow-wrap: anywhere; }
+.session-facts { display: flex; gap: 1px 5px; line-height: 1.3; white-space: normal; overflow-wrap: anywhere; }
 .session-facts > * { max-width: 100%; }
-.session-facts > .pf-tag { padding: 0 4px; line-height: inherit; white-space: inherit; }
 .session-facts > :last-child { margin-inline-start: auto; text-align: end; }
-.session-facts:not([data-started]) { flex-wrap: nowrap; }
-.session-facts:not([data-started]) > :first-child { flex: 1; min-width: 0; }
-.session-facts > .pf-tag[data-tone], .session-facts:not([data-started]) > :first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.session-facts > :first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* 16px in the 13px place of a sub-agent's icon, so the titles line up. */
-.session-running .session-running-started svg { flex: none; width: 16px; height: 16px; margin-inline: -1.5px; }
+/* 16px in a 13px place, so the titles line up. */
+.session-running svg[data-harness] { flex: none; width: 16px; height: 16px; margin-inline: -1.5px; }
 
 .session-view .session-running button:not(:disabled):hover {
   background: var(--hover);
@@ -229,8 +226,14 @@
   font-variant-numeric: tabular-nums;
 }
 
-.session-running-state[data-activity='awaiting'] { color: var(--amber); }
-.session-running-state:is([data-activity='awaiting'], [data-activity='done']) { animation: none; }
+.session-running-state:is([data-state='awaiting'], [data-state='stopped']) { color: var(--amber); }
+.session-running-state[data-state='failed'] { color: var(--red); }
+.session-running-state[data-state]:not([data-state='running']) { animation: none; }
+.session-running-part { margin: 2px 7px 3px; color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium); }
+.session-running + .session-running-part { margin-block-start: 6px; padding-block-start: 8px; border-block-start: var(--hair) solid var(--line); }
+.session-view .session-running-more { margin: 4px 7px 2px; }
+.session-tool-label > svg[data-harness] { flex: none; align-self: center; width: 15px; height: 15px; }
+:is(.session-tool-detail, .session-notice-toggle) svg[data-harness] { flex: none; width: 13px; height: 13px; }
 
 @keyframes session-running-pulse {
   50% { opacity: .5; }
@@ -240,6 +243,11 @@
   .session-running-state {
     animation: none;
   }
+}
+
+@media (pointer: coarse) {
+  :is(.session-tool-detail, .session-running-more) { position: relative; }
+  :is(.session-tool-detail, .session-running-more)::after { content: ''; position: absolute; inset: -9px 0; }
 }
 
 @media (max-width: 400px) {

@@ -43,7 +43,7 @@ test('on a phone an idle session with two background tasks shows 空闲 and 后�
   expect((await request.post('/__fixture/release', { data: { id: 'seed-claude' } })).ok()).toBe(true);
   await expect(page.locator('.session-state')).toHaveText('空闲');
   await expect(runningButton(page)).toHaveText('后台 2');
-  await expect(page.getByRole('button', { name: '后台：2 个子 Agent、任务或派出的会话在运行', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '后台：2 个子 agent 或任务在运行', exact: true })).toBeVisible();
   await expect.poll(() => pressArea(page)).toEqual([true, true]);
   const list = await popoverFits(page);
   await expect(list.getByRole('listitem')).toHaveCount(2);
@@ -122,7 +122,7 @@ test('on a phone a detail\'s head is two lines, 关闭 over 定位, a finger tel
   await expect(runningButton(page)).toHaveText('后台 4');
   for (const { label, kind } of cases) {
     await (await runningList(page)).getByRole('button', { name: label }).tap();
-    const drawer = page.getByRole('dialog', { name: kind === 'agent' ? '子 Agent 详情' : '后台任务详情' });
+    const drawer = page.getByRole('dialog', { name: kind === 'agent' ? '子 agent 详情' : '后台任务详情' });
     const head = drawer.locator('.session-running-detail-head');
     const [name, close, jump] = [head.getByRole('heading', { level: 2 }), head.getByRole('button', { name: '关闭详情' }), head.getByRole('button', { name: '定位' })];
     const stop = head.getByRole('button', { name: '停止' });
