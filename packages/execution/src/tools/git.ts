@@ -1,7 +1,7 @@
 import { gitStderr, runGit } from '../taskrepo/index.ts';
 import { existsSync, readFileSync, writeFileSync, rmSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
-import { PATTERNS } from '@polyforge/kernel';
+import { errorText, PATTERNS } from '@polyforge/kernel';
 import type { Run, Tool } from '../guard/index.ts';
 import { declarations, matches } from './scope.ts';
 import { frozenLane, type Repo } from './snapshot.ts';
@@ -42,7 +42,7 @@ async function fetchBase(repo: Repo, signal?: AbortSignal) {
 type Conflict = { head: string; base: string; files: string[]; regen: string[] };
 type Outcome = {
   name: string; head: string; base: string; status: 'ff' | 'merged' | 'conflict' | 'published' | 'waiting' | 'base-moved' | 'unchanged';
-  files?: string[]; regen?: string[]; pr?: string; commit?: string; checks?: ForgeCheck[];
+  files?: string[]; regen?: string[]; pr?: string; commit?: string; checks?: ForgeCheck[]; cleanup?: string;
 };
 function lines(body: string) {
   const counts = new Map<string, number>();
@@ -194,14 +194,16 @@ async function land(options: ToolOptions, run: Run, repo: Repo, human: boolean, 
     commit = merged.commit;
     checks = merged.checks;
   }
-  const target = await fetchBase(repo, signal);
+  let cleanup: string | undefined;
+  const left = (error: unknown) => { cleanup ??= errorText(error); };
   if (human) {
+    const target = await fetchBase(repo, signal);
     const side = await ref(repo, `${commit}^2`).catch(() => '');
     if (side !== head || !await ancestor(repo, commit, target)) throw new Error('Merged contents differ: expected verified head as second parent on target');
-  }
+  } else await fetchBase(repo, signal).catch(left);
   await forge.record(input, commit);
-  await forge.clean(input);
-  return { name, head, base, commit, status: 'merged', ...(checks?.length ? { checks } : {}) };
+  await forge.clean(input).catch(left);
+  return { name, head, base, commit, status: 'merged', ...(checks?.length ? { checks } : {}), ...(cleanup && { cleanup }) };
 }
 export function gitTool(options: ToolOptions, tool: Tool, locks: { withSteps<T>(wi: string, fn: () => Promise<T>): Promise<T> }) {
   return async (input: ToolInputs['/run/sync'] & ToolInputs['/run/merge'], _: ToolPrincipal, signal?: AbortSignal) => {
@@ -216,12 +218,12 @@ export function gitTool(options: ToolOptions, tool: Tool, locks: { withSteps<T>(
       stopped = Object.entries(guard.members(wi).woken).filter(([, woken]) => woken.live).map(([id]) => id);
       return guard.apply(wi, { kind: 'tool.started', tool, step }, start);
     });
-    const fail = async (error: unknown): Promise<never> => {
-      await guard.apply(wi, { kind: 'tool.done', tool, cause: error instanceof Error ? error.message : String(error) });
+    const fail = async (error: unknown, before?: { keepsLanding: true }): Promise<never> => {
+      await guard.apply(wi, { kind: 'tool.done', tool, cause: errorText(error), ...before });
       throw error;
     };
     const waived = tool === 'merge' ? await checkMerge(options, start, { step, perOwner: input.perOwner,
-      repos: await unmerged(options, start).catch(async error => { await begin(); return fail(error); }) }) : [];
+      repos: await unmerged(options, start).catch(async error => { await begin(); return fail(error, { keepsLanding: true }); }) }) : [];
     const run = await begin();
     const repos: Outcome[] = [];
     let queued = false;

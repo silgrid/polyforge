@@ -389,7 +389,7 @@ export class Guard<T extends Turnstile = Turnstile, C extends Copy = Copy> {
     if (prev) this.#comment(prev, entry);
     const at = (hit: (s: LaneSnapshot['header']['steps'][number]) => boolean) => run.lane.header.steps.findIndex(hit);
     const rolledBeforeLock = change.kind === 'decision' && at(s => s.id === run.step) < at(s => s.run === 'tool:sync');
-    if (run.status !== 'active' || (change.kind === 'tool.done' && change.tool === 'merge') || rolledBeforeLock) {
+    if (run.status !== 'active' || (change.kind === 'tool.done' && change.tool === 'merge' && !change.keepsLanding) || rolledBeforeLock) {
       await this.landing.leave(wi);
     }
     await this.#publish(run, run.session ?? prev?.session);

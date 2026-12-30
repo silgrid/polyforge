@@ -369,7 +369,7 @@ ticket workflow's `settings.step` snapshot of project setting
   calling merge. Record `published`, not `landed`. An open PR does not
   enter an integration batch.
 
-The merge tool waits for the target branch's required status checks from its branch rules (legacy branch protection counts as no required checks), polling every 5 seconds within one 90-second budget shared across repositories. A required check with no record on the commit counts as pending; `pass` and `skipping` pass and other finished states fail. A failed or timed-out required check is named in the error and never merged; an aborted call stops waiting. Non-required checks neither delay nor block the merge and are listed with their states in the merge result. After waiting it rechecks the landing lock and the target branch.
+The merge tool waits for the target branch's required status checks from its branch rules (legacy branch protection counts as no required checks), polling every 5 seconds within one 90-second budget shared across repositories. A required check with no record on the commit counts as pending; `pass` and `skipping` pass and other finished states fail. A failed or timed-out required check is named in the error and never merged; an aborted call stops waiting. Non-required checks neither delay nor block the merge and are listed with their states in the merge result. After waiting it rechecks the landing lock and the target branch. A merged repository stays merged when fetching the target afterwards or deleting its branch fails: its row in the result says why in `cleanup`, and the next repository is merged.
 
 #### Before a merge
 
@@ -384,7 +384,7 @@ merged, it checks by the rules of [completing a run](#completing-a-run):
    this: a merge commit that sync made has no proof until the owner waives it.
 
 A failure to read a pull request for this check is recorded like any failed
-merge call.
+merge call, but keeps the landing lock: the merge can run again without a sync.
 
 With no repository left to merge neither is checked, so a repeated call can
 finish recording a landing; `--done` still checks it. In human mode the check

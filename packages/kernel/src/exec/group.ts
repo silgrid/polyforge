@@ -16,6 +16,7 @@ export function groupStopper(child: ChildProcess, killMs = 2000): () => void {
   let releaseTimer: NodeJS.Timeout | undefined;
   child.once('close', () => {
     closed = true;
+    if (killTimer) killGroup(child);
     clearTimeout(killTimer);
     clearTimeout(releaseTimer);
   });
