@@ -60,7 +60,7 @@ const quiet = (change: Partial<DebugInput> = {}): DebugInput => ({
   page: page(), env: { shell: 'browser', protocol: 'http/1.1', scheme: 'http', loopback: true },
   connection: { down: false, since: 0, sources: [], pending: 0 }, server: server(), wiring, ...change,
 });
-const wiring: DebugWiring = { http1Connections: 6, linkDownAfterMs: 2_000, hostHeartbeatMs: 2_000, idleTimeoutMs: 6_000,
+const wiring: DebugWiring = { http1Connections: 6, linkDownAfterMs: 2_000, hostHeartbeatMs: 2_000, idleTimeoutMs: 12_000,
   protocolOf: () => 'http/1.1' };
 const names = (id: string) => ({ s1: '修复登录', s2: '写文档' } as Record<string, string>)[id] ?? id.slice(0, 8);
 const ids = (input: DebugInput) => debugIssues(input, names).map(issue => issue.id);
@@ -158,16 +158,16 @@ test('requests stuck, the link down, the stream retrying or silent: each by its 
 
   const silent = issue(quiet({ page: page(value => { value.stream!.lastFrameAt = now - 4_000; }) }), 'stream-silent');
   assert.equal(silent?.tone, 'warning');
-  assert.equal(silent!.text, '事件流 4 秒没有收到数据（主机每 2 秒发一次心跳，6 秒无数据页面就会重连）');
+  assert.equal(silent!.text, '事件流 4 秒没有收到数据（主机每 2 秒发一次心跳，12 秒无数据页面就会重连）');
   assert.equal(issue(quiet({ page: page(value => { value.stream!.lastFrameAt = now - 3_999; }) }), 'stream-silent'), undefined);
   assert.equal(issue(quiet({ page: page(value => { value.stream = { ...value.stream!, id: null, openedAt: null, lastFrameAt: now - 25_000 }; }) }),
     'stream-silent'), undefined, 'a stream still connecting is not silent');
 });
 
 test('the bar since the last frame fills as the page opens the stream again, and warns with the silent stream', { timeout: 5_000 }, () => {
-  assert.deepEqual([0, 3_000, 3_999, 4_000, 6_000, 9_000].map(age => freshness(age, wiring)), [
-    { fill: 0, late: false }, { fill: 0.5, late: false }, { fill: 3_999 / 6_000, late: false },
-    { fill: 4_000 / 6_000, late: true }, { fill: 1, late: true }, { fill: 1, late: true }]);
+  assert.deepEqual([0, 3_000, 3_999, 4_000, 12_000, 15_000].map(age => freshness(age, wiring)), [
+    { fill: 0, late: false }, { fill: 0.25, late: false }, { fill: 3_999 / 12_000, late: false },
+    { fill: 4_000 / 12_000, late: true }, { fill: 1, late: true }, { fill: 1, late: true }]);
 });
 
 test("the cross-checks judge only what the page had before the request left", { timeout: 5_000 }, () => {

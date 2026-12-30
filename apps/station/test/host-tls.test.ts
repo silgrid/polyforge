@@ -2,11 +2,13 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, rm, unlink, writeFile } from 'node:fs/promises';
+import { Agent, get } from 'node:https';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
+import type { IncomingMessage } from 'node:http';
 import { ensureHostCert } from '@polyforge/host';
 import type { Adapter } from '@polyforge/session/host';
 import { readConfig } from '@polyforge/settings/host';
@@ -48,7 +50,7 @@ async function native(t: TestContext, withPair: boolean) {
   return { root, release, state: join(root, 'state') };
 }
 
-test('a release with a pair serves https on both listeners, all interfaces, with Secure cookies', { timeout: 60_000 }, async t => {
+async function serveBoth(t: TestContext) {
   const { release, state } = await native(t, true);
   const port = await consecutivePorts();
   const config = readConfig({ PF_STATION_STATE: state, PF_STATION_ORIGIN: `https://${address}:${port}`,
@@ -61,6 +63,11 @@ test('a release with a pair serves https on both listeners, all interfaces, with
   served.previewServer!.listen(port + 1, '0.0.0.0');
   await once(served.previewServer!, 'listening');
   t.after(() => served.close());
+  return port;
+}
+
+test('a release with a pair serves https on both listeners, all interfaces, with Secure cookies', { timeout: 60_000 }, async t => {
+  const port = await serveBoth(t);
   const login = await jsonApi(port, undefined, true)('POST', '/api/web-auth', {}, { password: key });
   assert.equal(login.status, 200);
   assert.equal(login.cookies.length, 1);
@@ -70,6 +77,18 @@ test('a release with a pair serves https on both listeners, all interfaces, with
   assert.deepEqual(page.body, { version, minClient: version });
   const frame = await jsonApi(port + 1, undefined, true)('GET', '/frame/');
   assert.equal(frame.status, 401);
+});
+
+test('both listeners keep a quiet connection for 30 s', { timeout: 60_000 }, async t => {
+  const port = await serveBoth(t), agent = new Agent({ keepAlive: true, rejectUnauthorized: false });
+  t.after(() => agent.destroy());
+  for (const listener of [port, port + 1]) {
+    const reply = await new Promise<IncomingMessage>((resolve, reject) => {
+      get({ host: '127.0.0.1', port: listener, path: '/', agent }, resolve).on('error', reject);
+    });
+    reply.resume();
+    assert.equal(reply.headers['keep-alive'], 'timeout=30');
+  }
 });
 
 test('one file of the pair fails the read', async t => {
