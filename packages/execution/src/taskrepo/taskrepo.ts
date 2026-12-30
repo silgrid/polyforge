@@ -10,11 +10,15 @@ import { compareNames } from '../repo-files.ts';
 
 const readTimeoutMs = 10_000;
 
+export const stallLimits: readonly string[] = ['-c', 'http.lowSpeedLimit=1', '-c', 'http.lowSpeedTime=60'];
+export const keptAliveSsh = 'ssh -o ConnectTimeout=30 -o ServerAliveInterval=15 -o ServerAliveCountMax=4';
+
 /** An empty diff.external makes a patch-form git diff fail closed; a caller that needs the patch passes --no-ext-diff. */
 const hardening: readonly string[] = [
   '-c', 'core.fsmonitor=false',
   '-c', 'core.hooksPath=/dev/null',
-  '-c', 'core.sshCommand=ssh',
+  '-c', `core.sshCommand=${keptAliveSsh}`,
+  ...stallLimits,
   '-c', 'diff.external=',
 ];
 
@@ -215,7 +219,8 @@ export interface GitRun {
 export async function runGit(dir: string, options: GitRun & { error: (r: CmdResult, args: readonly string[]) => Error }, ...args: string[]): Promise<string>;
 export async function runGit(dir: string, options: GitRun, ...args: string[]): Promise<CmdResult>;
 export async function runGit(dir: string, options: GitRun, ...args: string[]): Promise<string | CmdResult> {
-  const cmd = command(options.timeoutMs !== undefined ? AbortSignal.timeout(options.timeoutMs) : options.signal ?? null, options.env ?? null, dir, ...(options.flags ?? []), ...args);
+  const signals = [options.signal, options.timeoutMs !== undefined && AbortSignal.timeout(options.timeoutMs)].filter(signal => !!signal);
+  const cmd = command(signals.length ? AbortSignal.any(signals) : null, options.env ?? null, dir, ...(options.flags ?? []), ...args);
   if (cmd.signal) { cmd.setpgid = true; cmd.waitDelayMs = 5000; }
   const r = await cmd.run();
   if (r.err !== null && options.error !== undefined) throw options.error(r, args);

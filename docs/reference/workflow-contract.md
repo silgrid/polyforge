@@ -331,6 +331,15 @@ conflict use the brief and `--continue`. `pf run publish` pushes forward and ope
 A new PR is titled `<ticket>: <first line of the goal>`; an existing PR keeps
 its title.
 
+A remote that stops answering ends `sync`, `publish` and `merge` by itself. A
+fetch or push fails after about a minute without data, however long one that
+makes progress takes; a remote query (`git ls-remote`, also run before each
+fetch) and each `gh` call have 60 seconds in all. A connection that hangs only
+after its query was answered can take a few minutes, over SSH without end. The
+error, also in the run's ledger, names the repository, the command and how long it
+waited; nothing is retried, and the tool can be called again. A push keeps
+the user's git hooks and SSH command. Stopping the host ends the command at once.
+
 ### Merge policy
 
 A project setting such as `workflows.<lane>.step.merge.skip = true` is frozen on first claim.
@@ -373,6 +382,9 @@ merged, it checks by the rules of [completing a run](#completing-a-run):
    `done` handoff on its current head. A repository without changes, or whose PR
    is already merged, is not checked. Skipping the verify step does not lift
    this: a merge commit that sync made has no proof until the owner waives it.
+
+A failure to read a pull request for this check is recorded like any failed
+merge call.
 
 With no repository left to merge neither is checked, so a repeated call can
 finish recording a landing; `--done` still checks it. In human mode the check

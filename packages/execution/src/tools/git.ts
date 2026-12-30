@@ -8,6 +8,7 @@ import { frozenLane, type Repo } from './snapshot.ts';
 import type { ToolInputs, ToolOptions, ToolPrincipal, ProjectSettings } from './index.ts';
 import { evidence, handoffs, passed } from './records.ts';
 import { checkMerge } from './done.ts';
+import { hardenedRemote } from './remote.ts';
 
 export const MERGE_WAIT_MS = 90_000;
 export type ForgeCheck = { name: string; state: string };
@@ -33,7 +34,9 @@ async function file(repo: Repo, revision: string, path: string) {
   try { return await git(repo, 'show', `${revision}:${path}`); } catch { return ''; }
 }
 async function fetchBase(repo: Repo, signal?: AbortSignal) {
-  await runGit(repo.dir, { signal, error: gitStderr }, 'fetch', '--no-tags', 'origin', `refs/heads/${repo.target}`);
+  const target = `refs/heads/${repo.target}`;
+  await hardenedRemote(repo, signal, 'ls-remote', 'origin', target);
+  await hardenedRemote(repo, signal, 'fetch', '--no-tags', 'origin', target);
   return ref(repo, 'FETCH_HEAD');
 }
 type Conflict = { head: string; base: string; files: string[]; regen: string[] };
@@ -208,12 +211,18 @@ export function gitTool(options: ToolOptions, tool: Tool, locks: { withSteps<T>(
     const specs = start.lane.header.steps.filter(s => s.run === `tool:${tool}`);
     const step = (specs.find(s => s.id === start.step) ?? specs[0])?.id;
     if (!step) throw new Error(`Missing tool:${tool} step`);
-    const waived = tool === 'merge' ? await checkMerge(options, start, { step, repos: await unmerged(options, start), perOwner: input.perOwner }) : [];
     let stopped: string[] = [];
-    const run = await locks.withSteps(wi, async () => {
+    const begin = () => locks.withSteps(wi, async () => {
       stopped = Object.entries(guard.members(wi).woken).filter(([, woken]) => woken.live).map(([id]) => id);
       return guard.apply(wi, { kind: 'tool.started', tool, step }, start);
     });
+    const fail = async (error: unknown): Promise<never> => {
+      await guard.apply(wi, { kind: 'tool.done', tool, cause: error instanceof Error ? error.message : String(error) });
+      throw error;
+    };
+    const waived = tool === 'merge' ? await checkMerge(options, start, { step, perOwner: input.perOwner,
+      repos: await unmerged(options, start).catch(async error => { await begin(); return fail(error); }) }) : [];
+    const run = await begin();
     const repos: Outcome[] = [];
     let queued = false;
     try {
@@ -229,8 +238,7 @@ export function gitTool(options: ToolOptions, tool: Tool, locks: { withSteps<T>(
         if (result.status === 'base-moved') break;
       }
     } catch (error) {
-      await guard.apply(wi, { kind: 'tool.done', tool, cause: error instanceof Error ? error.message : String(error) });
-      throw error;
+      return fail(error);
     }
     const status = queued ? 'waiting' : ['conflict', 'base-moved', 'waiting', 'merged', 'ff', 'published'].find(s => repos.some(r => r.status === s)) ?? 'unchanged';
     const result = { status, repos, ...(stopped.length > 0 && { stopped }), ...(waived.length > 0 && { waived }) };
