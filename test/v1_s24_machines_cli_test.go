@@ -101,10 +101,8 @@ func TestMachinesListCLI(t *testing.T) {
 	machineOperation(t, inst, writerKey, "machinesPrimary", "m-s24", true)
 	checkPrimary(t, inst, writerKey, "")
 	pf468Primary(t, inst, "m-s24")
-	refused := string(machineOperation(t, inst, writerKey, "machinesList", "", true))
-	for _, leak := range []string{"m-s24", "alive", "STALE", `"machines"`, "last_heartbeat_at"} {
-		if strings.Contains(refused, leak) {
-			t.Fatalf("non-admin refusal leaked %q: %s", leak, refused)
-		}
+	theirs := string(machineOperation(t, inst, writerKey, "machinesList", "", false))
+	if !strings.Contains(theirs, `"count":0`) || strings.Contains(theirs, "m-s24") {
+		t.Fatalf("a member who operates no machine reads another's: %s", theirs)
 	}
 }
