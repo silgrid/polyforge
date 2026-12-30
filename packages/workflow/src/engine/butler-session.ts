@@ -1,6 +1,11 @@
-import { handoverText, sameModel, type CandidateHarness, type ContextUsage, type HarnessPicks as Picks } from '@polyforge/contract';
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { handoverText, LANE_AGENT_FILE, sameModel, type AgentSettings, type CandidateHarness, type ContextUsage, type HarnessPicks as Picks, type LaneAgent } from '@polyforge/contract';
 import { topics, type Bus } from '@polyforge/events';
 import { errorText, failure } from '@polyforge/kernel';
+import { parseAgent } from '../model/agent.ts';
+import { splitLane } from '../model/header.ts';
 import { runOpen, standsStill } from '../model/run.ts';
 import { runButler, type ButlerOptions, type ButlerParts } from './butler.ts';
 import type { Guard } from './guard.ts';
@@ -8,7 +13,7 @@ import type { Guard } from './guard.ts';
 const owner = { kind: 'user' } as const;
 type Principal = typeof owner;
 type Key = { cell: string; project: string; wi: string; generation: number; book?: string };
-type Session = { id: string; cwd: string; harness: CandidateHarness; kind?: string; butler?: Key; requested?: Picks; archived?: boolean; firstMessage?: string };
+type Session = { id: string; cwd: string; harness: CandidateHarness; kind?: string; butler?: Key; requested?: Picks; access?: unknown; archived?: boolean; firstMessage?: string };
 type Lifecycle = {
   prepare(): Promise<{ handbooks?: string; handover?: string } | undefined>;
   consumed(): boolean;
@@ -21,7 +26,7 @@ export type SessionOptions = Pick<ButlerOptions, 'hub' | 'project' | 'wi' | 'par
   sessions: {
     store: { sessions: Map<string, Session>; update(session: Session, patch: { archived?: boolean; butler?: Key }): unknown };
     hosts: Map<string, { watchExit(left: () => void): () => void; status(): { running: boolean }; held?: unknown; backgroundRunning?: unknown }>;
-    start(p: Principal, input: Open & { harness: CandidateHarness; requested?: Picks; cwd: string; butler: Key }, signal?: AbortSignal): Promise<Session>;
+    start(p: Principal, input: Open & { harness: CandidateHarness; requested?: Picks; access?: LaneAgent['access']; cwd: string; butler: Key }, signal?: AbortSignal): Promise<Session>;
     resume(p: Principal, input: Open & { id: string }, signal?: AbortSignal): Promise<Session>;
     turn(p: Principal, input: { id: string; text: string; source: 'workflow-system' }, signal?: AbortSignal): Promise<unknown>;
     stop(p: Principal, input: { id: string }): unknown;
@@ -35,10 +40,11 @@ export type SessionOptions = Pick<ButlerOptions, 'hub' | 'project' | 'wi' | 'par
   };
 };
 export type SessionParts = ButlerParts & {
-  select(): Promise<{ harness: CandidateHarness; requested: Picks | undefined } | undefined>;
-  reread(): void;
-  books(): Promise<{ handbooks: string; book: string | undefined }>;
-  preface(handbooks: string): string;
+  select(models: string[] | undefined): Promise<{ harness: CandidateHarness; requested: Picks | undefined } | undefined>;
+  agent(): Promise<AgentSettings | undefined>;
+  books(): Promise<{ handbooks: string; unread?: boolean }>;
+  brief?(): string;
+  addressBook(): string;
   pass(wi: string, generation: number): Pass;
   threshold(): number;
 };
@@ -68,6 +74,18 @@ export function butlerSession({ hub, project, wi, cwd, bus, guard, sessions, mai
     state = next;
     reason = why;
     bus.publish(topics.butler(hub, project), 'butler.state', { wi, state, ...(reason && { reason }) });
+  }
+  const laneFile = (name: string) => readFileSync(join(parts.dir(wi), 'lane', name), 'utf8');
+  const laneAgent = () => parseAgent(existsSync(join(parts.dir(wi), 'lane', LANE_AGENT_FILE)) ? laneFile(LANE_AGENT_FILE) : undefined);
+  let settings: AgentSettings | undefined, chosen: { models?: string[] } | undefined;
+  async function reread() {
+    try { settings = await parts.agent(); } catch (error) { onError(error); }
+    return settings;
+  }
+  async function books() {
+    const { handbooks, unread } = await parts.books();
+    const text = [handbooks, laneAgent().prompt, (await reread())?.note].filter(Boolean).join('\n\n');
+    return { handbooks: text, book: unread ? undefined : createHash('sha256').update(text).digest('hex') };
   }
   const currentRun = () => guard.list().find(run => run.wi === wi && run.lane.project === project);
   function detach() {
@@ -103,7 +121,9 @@ export function butlerSession({ hub, project, wi, cwd, bus, guard, sessions, mai
   async function open() {
     await detach();
     abort.signal.throwIfAborted();
-    const pick = await parts.select();
+    const { models, access } = laneAgent();
+    chosen ??= { models: (await reread())?.models ?? models };
+    const pick = await parts.select(chosen.models);
     abort.signal.throwIfAborted();
     if (!pick) {
       become('no-model', parts.words.noModel);
@@ -112,14 +132,15 @@ export function butlerSession({ hub, project, wi, cwd, bus, guard, sessions, mai
     if (state === 'no-model') become('starting');
     const previous = id ? sessions.store.sessions.get(id) : undefined;
     const resuming = Boolean(previous && previous.harness === pick.harness &&
-      sameModel(previous.requested?.model, pick.requested?.model) && previous.requested?.effort === pick.requested?.effort);
+      sameModel(previous.requested?.model, pick.requested?.model) && previous.requested?.effort === pick.requested?.effort &&
+      Boolean(previous.access) === (access === 'look'));
     if (!resuming) id = undefined;
     const expectedGeneration = resuming ? previous!.butler!.generation : maxGeneration() + 1;
     pass = parts.pass(wi, expectedGeneration);
     const profile = { kind: 'interactive' as const, env: pass.env };
     const butlerKey = { cell: hub, project, wi, generation: expectedGeneration };
     const started = resuming ? sessions.resume(owner, { id: previous!.id, profile, lifecycle: lifecycle() }, abort.signal) :
-      sessions.start(owner, { ...pick, cwd, profile, lifecycle: lifecycle(), butler: butlerKey }, abort.signal);
+      sessions.start(owner, { ...pick, access, cwd, profile, lifecycle: lifecycle(), butler: butlerKey }, abort.signal);
     coming = started;
     const session = await started;
     id = session.id;
@@ -166,15 +187,15 @@ export function butlerSession({ hub, project, wi, cwd, bus, guard, sessions, mai
     return {
       async prepare() {
         sent = undefined;
-        const { handbooks, book } = await parts.books();
+        const { handbooks, book } = await books();
         if (carried && book === undefined) return;
         const session = sessions.store.sessions.get(id!);
         const changed = session?.firstMessage !== undefined && book !== undefined && session.butler?.book !== book;
         const current = changed && handbooks ? `手册已更新：以下面这份为准，前文里的旧手册作废。\n\n${handbooks}` : handbooks;
-        const preface = parts.preface(current);
+        const preface = [current, parts.brief?.(), splitLane(laneFile('LANE.md')).body, parts.addressBook()].filter(Boolean).join('\n\n');
         sent = book;
         if (handoverNote.pending) handoverNote.consuming = true;
-        return { ...(preface ? { handbooks: preface } : {}), ...(handoverNote.pending ? { handover: handoverNote.pending } : {}) };
+        return { handbooks: preface, ...(handoverNote.pending ? { handover: handoverNote.pending } : {}) };
       },
       consumed() {
         const session = sent && id ? sessions.store.sessions.get(id) : undefined;
@@ -276,7 +297,7 @@ export function butlerSession({ hub, project, wi, cwd, bus, guard, sessions, mai
       if (guard.slots.snapshot().paused || (host && !host.held && !host.backgroundRunning)) await driver.checkStuck().catch(onError);
     },
     async restart() {
-      parts.reread();
+      chosen = undefined;
       await afresh();
       await attach();
     },

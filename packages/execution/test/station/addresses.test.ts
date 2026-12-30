@@ -9,7 +9,7 @@ import { Guard, Slots, memberIndex, type LaneSnapshot, type LedgerEntry, type Me
 import { mintStepToken } from '../../src/station/connect.ts';
 import { directoryExecution, directoryMembers, memberMailboxPort } from '../../src/station/members.ts';
 import { cleanupEndedTicket } from '../../src/station/progress.ts';
-import { ticketAddressBook, ticketPreface } from '../../src/addressbook.ts';
+import { ticketAddressBook } from '../../src/addressbook.ts';
 
 const fixedA = '0faf1898-ea66-41bb-8a09-6fa48381bdee';
 const fixedB = '1faf1898-ea66-41bb-8a09-6fa48381bdee';
@@ -134,22 +134,6 @@ test('directoryExecution carries the member file and cleanupEndedTicket expires 
   cleanupEndedTicket(mailbox, 'red', { wi: 'w', removed: true }, log);
   await Promise.resolve();
   assert.deepEqual(calls, [['demo', 'w'], ['demo', 'w']]);
-});
-
-test('ticketPreface puts the address book after the handbooks', async t => {
-  const root = mkdtempSync(join(tmpdir(), 'exec-preface-'));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  const guard = makeGuard(root);
-  await guard.open('w', lane, {});
-  const laneDir = join(root, 'w', 'lane');
-  mkdirSync(laneDir, { recursive: true });
-  writeFileSync(join(laneDir, 'alpha.md'), '# Review：独立判断\n');
-  writeFileSync(join(laneDir, 'beta.md'), 'beta body\n');
-  const members = guard.members('w');
-  const preface = ticketPreface({ handbooks: '通用手册', guard, root, wi: 'w' });
-  for (const part of ['通用手册\n\n## 地址簿', canonicalAgentAddress(members.agents.alpha!), canonicalAgentAddress(members.butler)]) {
-    assert.ok(preface.includes(part), `missing ${part}`);
-  }
 });
 
 test('the guard maps fixed step, ticket butler and woken session ids to their project', async t => {

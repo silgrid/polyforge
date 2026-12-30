@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { isRunID, type WorkflowRun } from '@polyforge/contract';
 import { run } from '@polyforge/pf/kernel';
 import type { Connection } from '@polyforge/execution';
-import type { Adapter } from '@polyforge/session/host';
+import type { Adapter, Session } from '@polyforge/session/host';
 import { eventually, later } from '../../../../test/fixtures/teardown.ts';
 import { createEngine } from '../../src/engine/index.ts';
 import { parseEngineArgs } from '../../src/engine/launch.ts';
@@ -33,7 +33,7 @@ steps:
 写好一页，审过才算完。
 `;
 type Ticket = Record<'id' | 'slug' | 'project' | 'goal' | 'content' | 'status' | 'bundle_name' | 'priority' | 'created_at', string> & { seq: number };
-export type Live = { id: string; env: Record<string, string>; prompts: string[]; seen: number; closed: boolean; settle(): void; exit(): void };
+export type Live = Pick<Session, 'requested' | 'access'> & { id: string; env: Record<string, string>; prompts: string[]; seen: number; closed: boolean; settle(): void; exit(): void };
 
 export async function world(t: TestContext) {
   const root = await mkdtemp(join(tmpdir(), 'pf-run-'));
@@ -41,7 +41,7 @@ export async function world(t: TestContext) {
   const ws = join(root, 'ws'), data = join(root, 'data'), home = join(root, 'home'), sock = join(root, 's'), bin = join(root, 'bin');
   const config = join(home, '.config', 'polyforge', 'config.toml'), custom = join(data, 'custom-workflows', 'note');
   for (const dir of [ws, join(config, '..'), join(custom, 'steps'), bin]) await mkdir(dir, { recursive: true });
-  const asked: string[] = [];
+  const asked: string[] = [], bound: string[] = [];
   const tickets = new Map<string, Ticket>(), ended: { wi: string; status: string }[] = [], refuse: { end?: number; claim?: number } = {};
   const aihub = createServer(async (req, res) => {
     const uri = decodeURIComponent(req.url!), chunks: Buffer[] = [];
@@ -81,10 +81,10 @@ export async function world(t: TestContext) {
 
   let live: Live[] = [];
   const slow: { start?: Promise<void> } = {};
-  const adapter = { available: async () => true, accessCapability: async () => ({ refusal: () => undefined }), catalog: async () => ({ models: [{ provider: 'fixture', id: 'one' }] }),
-    async start({ id, env, dispatch, onEvent, onExit }: Parameters<Adapter['start']>[0]) {
+  const adapter = { available: async () => true, accessCapability: async () => ({ refusal: () => undefined }), catalog: async () => ({ models: ['one', 'two'].map(id => ({ provider: 'fixture', id })) }),
+    async start({ id, env, dispatch, requested, access, onEvent, onExit }: Parameters<Adapter['start']>[0]) {
       if (env?.PF_BUTLER_WI) await slow.start;
-      const session: Live = { id, env: { ...env, ...dispatch?.env } as Live['env'], prompts: [], seen: 0, closed: false, settle() { onEvent({ type: 'agent_settled' }); }, exit() { onExit(); } };
+      const session: Live = { id, requested, access, env: { ...env, ...dispatch?.env } as Live['env'], prompts: [], seen: 0, closed: false, settle() { onEvent({ type: 'agent_settled' }); }, exit() { onExit(); } };
       const take = (text: string) => {
         session.prompts.push(text);
         onEvent({ type: 'message_end', message: { role: 'user', content: [{ type: 'text', text }] } });
@@ -97,7 +97,7 @@ export async function world(t: TestContext) {
     } } as unknown as Adapter;
   const boot = async () => {
     const services = stationServices({ state: join(root, 'state'), workspace: ws, publicByDefault: () => false, adapters: { pi: adapter, claude: adapter },
-      workspaces: { of: (cwd: string) => cwd.startsWith(ws) ? ws : undefined, projects: async () => [], protectedPath: () => false, disabledAt: () => false, deletedAt: () => undefined } } as never, undefined, () => {});
+      workspaces: { of: (cwd: string) => cwd.startsWith(ws) ? ws : undefined, projects: async () => bound, protectedPath: () => false, disabledAt: () => false, deletedAt: () => undefined } } as never, undefined, () => {});
     const launch = parseEngineArgs(['--config', config, '--data-dir', data, '--socket', sock, '--workflows-dir', builtins, '--machine-id', 'm', '--heartbeat-every', '0', '--git-remote-base', join(root, 'remote')]);
     const engine = await createEngine(launch, { env: { PATH: `${bin}:${process.env.PATH}` }, home, cwd: root, log() {} }, services);
     await engine.start();
@@ -126,7 +126,7 @@ export async function world(t: TestContext) {
   const latest = (id: string) => live.findLast(session => session.id === id);
   const heard = (id: string) => live.filter(session => session.id === id).flatMap(({ prompts }) => prompts);
   const cell = (wi: string) => isRunID(wi) ? host.services.runs() : host.services.hub('default');
-  return { root, ws, asked, pf, ok, latest, heard, slow, tickets, ended, refuse, cell,
+  return { root, ws, config, custom, bound, asked, pf, ok, latest, heard, slow, tickets, ended, refuse, cell,
     ticket(n = 1) {
       const id = `wi_t${n}`;
       tickets.set(id, { id, slug: `note#${n}`, seq: n, project: 'note', goal: '写一页', content: '## 验收\n- AC1 做完。\n', status: 'ready', bundle_name: 'note', priority: 'normal', created_at: '2026-12-30T00:00:00Z' });

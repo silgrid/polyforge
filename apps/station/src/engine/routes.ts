@@ -96,12 +96,13 @@ export const executionRoutes = [
     return { address: `agent:${child.id}@localhost`, session: child.id, name: child.name, ...await services.stopAgent(child.id) };
   }),
   hostRoute(socket.workflowStart, async ({ services, body, req }) => {
-    const { name, cwd, text, params } = body, { sessions } = services, opener = dispatcher(services, req.headers);
-    const workspace = services.workspaceOf(opener ? sessions.store.sessions.get(opener)!.cwd : String(cwd));
+    const { name, cwd, text, params, project } = body, { sessions } = services, opener = dispatcher(services, req.headers);
+    const from = opener ? sessions.store.sessions.get(opener)! : { cwd: String(cwd) }, workspace = services.workspaceOf(from.cwd);
     if (!workspace || services.workspaceState(workspace) !== 'active') throw new PfError('CORE-409', '工作流要在启用的工作空间里开。');
     const runs = services.runs();
     runs.admission();
-    return runs.start({ name: String(name), workspace, opener, ...(typeof text === 'string' && text.trim() && { text }), params: params as Record<string, string> | undefined });
+    const boundTo = await sessions.projectFor(from, project);
+    return runs.start({ name: String(name), workspace, opener, ...(boundTo && { boundTo }), ...(typeof text === 'string' && text.trim() && { text }), params: params as Record<string, string> | undefined });
   }),
   hostRoute(socket.workflowStatus, ({ services, query, req }) => {
     dispatcher(services, req.headers);

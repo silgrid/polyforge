@@ -16,10 +16,10 @@ async function bench(t: TestContext) {
 test('start sends what the workflow is given and says who hears the end', async t => {
   const b = await bench(t);
   b.answers['POST /workflow/start'] = { ...run, opener: session };
-  const said = await pf(b, ['workflow', 'start', 'note', '--text', '写给新人看', '--param', 'topic=a=b', '--param', 'size='], { env: { PF_STATION_SESSION: session }, cwd: b.dir });
+  const said = await pf(b, ['workflow', 'start', 'note', '--text', '写给新人看', '--project', 'team/docs', '--param', 'topic=a=b', '--param', 'size='], { env: { PF_STATION_SESSION: session }, cwd: b.dir });
   assert.deepEqual([said.code, said.stderr], [0, '']);
   assert.match(said.stdout, /^run_3（note）开跑了。\n目录：\/ws\/capsules\/run_3\n做完了它会来信叫醒这个会话/);
-  assert.deepEqual(b.calls[0]!.body, { name: 'note', cwd: b.dir, params: { topic: 'a=b', size: '' }, text: '写给新人看' });
+  assert.deepEqual(b.calls[0]!.body, { name: 'note', cwd: b.dir, params: { topic: 'a=b', size: '' }, project: 'team/docs', text: '写给新人看' });
   assert.equal(b.calls[0]!.headers['x-pf-station-session'], session);
   assert.equal(b.calls[0]!.headers['x-pf-profile'], undefined);
 

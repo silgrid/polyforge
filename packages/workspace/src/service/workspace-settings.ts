@@ -12,10 +12,6 @@ export interface Workspace {
   projects: Record<string, ProjectBinding>;
 }
 
-export function ticketButlerModels(project: ContractProjectSettings, defaultModels?: string[]) {
-  return project.butler?.ticket?.models ?? defaultModels;
-}
-
 export function staleKeys(projects: Record<string, ContractProjectSettings>, headers: readonly LaneHeader[]): string[] {
   const declared = new Map<string, Map<string, Set<string>>>();
   for (const lane of headers) {

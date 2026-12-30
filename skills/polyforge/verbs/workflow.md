@@ -8,7 +8,7 @@
 ## Commands
 
 ```
-pf workflow start <lane> [--text <text|@file>] [--param NAME=VALUE]...
+pf workflow start <lane> [--text <text|@file>] [--project <project>] [--param NAME=VALUE]...
 pf workflow status [<run>]
 pf workflow stop <run>
 pf workflow continue <run> [--text <text|@file>]
@@ -30,6 +30,7 @@ write to each other: one whose turn has not come is woken by the letter and may 
 
 - **Who may**: the user, and a session the user opened. A session that was started by another
   one, a step, a ticket butler and the session that runs a run may not.
+- **Whose settings**: `--project <name>` or `<AIHub>/<name>` when the workspace has several; `--param` wins over them.
 - **What needs a ticket**: a `tool:` step, `branch`, a `hub` with verbs, and `plan-fast`,
   `plan-light` or `plan-full` evidence. `start` names every such field at once and creates
   nothing; use `pf submit`. Other evidence is recorded with `pf step run --label <label> -- <command>`.

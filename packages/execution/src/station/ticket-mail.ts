@@ -45,7 +45,7 @@ export interface Connected {
 export type MailCell = Pick<Connected, 'memberMailbox' | 'turnLimits' | 'projectOf' | 'directory'> & {
   guard: RunGuard;
   tools: Pick<Connected['tools'], 'wake' | 'ended' | 'undelivered' | 'takeBrief'>;
-  projects: { rowFor(project: string, wi: string): Pick<ReturnType<typeof butlerSession>, 'view' | 'attach'> | undefined };
+  projects: { rowFor(project: string, wi: string): Pick<ReturnType<typeof butlerSession>, 'view' | 'attach' | 'restart'> | undefined };
   answering?(wi: string): boolean;
 };
 

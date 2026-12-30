@@ -213,9 +213,11 @@ unchanged).
 | `butler.auto_run` | Whether ready tickets start automatically on this project. Off, the default, only submitted ones start. A ticket being claimed for a session (`pf submit --session`), or one the main session works (its workflow is `session`), is left alone. |
 | `butler.file` | Filing rules, none by default, each with a `lane`, `goal`, nonempty `count` argument list, positive `min` and `every_minutes`. The host runs `count` on that interval, on the user's primary machine only, and files a `ready` ticket when it reaches `min`. The lane must be listed in the repository's [`.polyforge/butler.conf`](#polyforgebutlerconf--the-lanes-a-filing-rule-files-ready). When several projects share one repository, give the integration rule to one of them only: each project with the rule files its own batch, so the checks run twice and a development version may be published twice. |
 | `butler.ticket.models` | Candidate chain for a ticket butler, falling back to `host.default_models`, then Pi. A change applies to the next ticket and to a butler restarted by hand; an open conversation keeps its model. |
+| `workflows.<lane>.agent.note` | Text for the agent that runs that workflow, a built-in one too, after the prompt of its [`AGENT.md`](workflow-contract.md#the-agent-that-runs-it-agentmd). Read whenever its process starts. |
+| `workflows.<lane>.agent.models` | Candidate chain of that agent, before the `models` of `AGENT.md` and `host.default_models`. A run under way keeps its model until the agent is restarted by hand or the host restarts. |
 | `workflows.<lane>.step.<id>.models` | Candidate chain for the named session step in that workflow, falling back to `host.default_models`. Use `verify` for develop and epic verification. |
 | `workflows.<lane>.step.<id>.params` | String parameters keyed by names declared in the lane, which also gives their defaults. |
-| `workflows.<lane>.step.<id>.skip` | Boolean project skip. Cannot be combined with `by`. |
+| `workflows.<lane>.step.<id>.skip` | Boolean project skip: the step is never started, by the one that runs the workflow or by a letter. Cannot be combined with `by`. |
 | `workflows.<lane>.step.<id>.by` | `"human"` for a person's merge. Omit for the normal lane route, an automatic merge. |
 
 Only the keys in the table are accepted; a project carrying the removed

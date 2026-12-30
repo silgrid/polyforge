@@ -8,6 +8,7 @@ import { codexStepHome } from '../codex-rpc.ts';
 import { claudeBashTimeoutEnv, nodeCompileCacheDir, refreshStepAgentDir, stepAgentDir } from '../runtime/spawn/index.ts';
 import { SessionHost } from '../host.ts';
 import type { DispatchBoundary } from '../host.ts';
+import { presets, type Access, type PresetId } from '../access/index.ts';
 import type { Harness, Session, SessionInitialOptions, SessionStore } from '../store.ts';
 import { usageReadyMark } from '../adapters/types.ts';
 import type { Adapter, ImageAttachment, InputSource, NextDispatchInput, RuntimeInput } from '../adapters/types.ts';
@@ -71,7 +72,7 @@ export type SessionLifecycle = {
   hold?: Promise<void>;
 };
 export type Start = { harness: Harness; cwd: string; profile?: EnvPolicy; butler?: Session['butler'];
-  lifecycle?: SessionLifecycle } & SessionInitialOptions;
+  lifecycle?: SessionLifecycle; access?: Access | PresetId } & Omit<SessionInitialOptions, 'access'>;
 export type Delivery = Ref & { text: string; images?: readonly ImageAttachment[]; mode?: 'steer' | 'followUp'; sendId?: string;
   source?: InputSource; dispatch?: string };
 export type Turn = {
@@ -512,7 +513,7 @@ export function createTurns(options: SessionOptions, store: SessionStore, harnes
     const dispatch = input.profile?.kind === 'interactive' ? undefined : input.profile?.kind;
     if (dispatch && input.butler) throw new PfError('', 'A step cannot be a butler.');
     const kind = input.butler && { kind: 'butler' as const, butler: input.butler };
-    const staged = store.stage(input.harness, input.cwd, { requested: input.requested, access: dispatch ? undefined : input.access,
+    const staged = store.stage(input.harness, input.cwd, { requested: input.requested, access: dispatch ? undefined : typeof input.access === 'string' ? presets[input.access] : input.access,
       public: input.butler && lastButler(input.butler)?.public }, kind, dispatch);
     try { staged.publish(); } catch (error) { staged.discard(); throw error; }
     try { return await resume(principal, { id: staged.id, profile: input.profile, ...(input.lifecycle ? { lifecycle: input.lifecycle } : {}) }, signal); }

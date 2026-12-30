@@ -1,11 +1,9 @@
-import { createHash } from 'node:crypto';
 import type { HubEngine } from '@polyforge/hub/host';
 import type { TokenRegistry } from '@polyforge/identity';
 import { errorText } from '@polyforge/kernel';
 import type { ProjectSettings } from '@polyforge/settings';
-import { ticketButlerModels } from '@polyforge/workspace';
-import { butlerHandbookPreface, butlerSession, type workflow } from '@polyforge/workflow/host';
-import { ticketPreface } from '../addressbook.ts';
+import { butlerHandbookPreface, butlerSession, type Snapshot, type workflow } from '@polyforge/workflow/host';
+import { ticketAddressBook } from '../addressbook.ts';
 import { butlerParts, readTicketHandbook, type Guard, type TicketButlerOptions } from '../index.ts';
 import { butlerPick } from './butler-pick.ts';
 import type { StationWiring } from './connect.ts';
@@ -20,17 +18,18 @@ async function within<T>(ms: number, task: Promise<T>): Promise<T> {
 export type TicketButlerPorts = {
   c: HubEngine; station: StationWiring; guard: Guard; tokens: TokenRegistry; root: string;
   handbook: ReturnType<typeof workflow>['handbook']; park: TicketButlerOptions['park'];
-  settingsNow(project: string): Partial<ProjectSettings> | undefined;
+  settings(project: string): Promise<Partial<ProjectSettings>>;
   ending: Set<Promise<unknown>>;
 };
 
-export function ticketButlerSession({ c, station, guard, tokens, root, handbook, park, settingsNow, ending }: TicketButlerPorts,
-  { project, wi, cwd, config }: { project: string; wi: string; cwd: string; config: Partial<ProjectSettings> }, onRemoved: () => void) {
+export function ticketButlerSession({ c, station, guard, tokens, root, handbook, park, settings, ending }: TicketButlerPorts,
+  { project, wi, cwd }: { project: string; wi: string; cwd: string }, onRemoved: () => void) {
   const { bus, sessions, mailbox, log } = station;
   const { profile: hub, hub: client } = c;
   const onError = (error: unknown) => log(`${hub}/${project}/${wi}: ${errorText(error)}`);
-  async function select() {
-    return butlerPick(station, cwd, ticketButlerModels(config, c.live.getDefaultModels()));
+  async function agent() {
+    const { butler, workflows } = await settings(project), models = butler?.ticket?.models;
+    return { ...(models && { models }), ...workflows?.[(guard.get(wi).lane as Snapshot).header.lane]?.agent };
   }
   async function readBooks() {
     let unread = false;
@@ -43,13 +42,11 @@ export function ticketButlerSession({ c, station, guard, tokens, root, handbook,
       }),
     ]);
     const handbooks = [...parts, projectText?.text].filter((text): text is string => typeof text === 'string' && text.length > 0).join('\n\n');
-    const book = unread ? undefined : createHash('sha256').update(handbooks).digest('hex');
-    return { handbooks, book };
+    return { handbooks, unread };
   }
   return butlerSession({ hub, project, wi, cwd, bus, guard, sessions, mailbox, park, onError, ending }, {
-    ...butlerParts(root), select, books: readBooks, threshold: () => station.threshold(),
-    reread() { config = settingsNow(project) ?? config; },
-    preface: handbooks => ticketPreface({ handbooks, guard, root, wi }),
+    ...butlerParts(root), agent, books: readBooks, threshold: () => station.threshold(), addressBook: () => ticketAddressBook(guard, root, wi),
+    select: (models = c.live.getDefaultModels()) => butlerPick(station, cwd, models),
     pass(_, generation) {
       const token = tokens.mint({ kind: 'butler', cell: hub, project, wi, step: '', spawnN: generation, round: 0 });
       return { env: { PF_BUTLER_TOKEN: token, PF_DAEMON_SOCKET: c.cfg.socketPath },

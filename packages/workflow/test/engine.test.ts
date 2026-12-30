@@ -23,7 +23,7 @@ function stage(t: TestContext, home = 'runs') {
   const place = (run: string) => join(root, home, run), dir = place(id);
   mkdirSync(join(dir, 'lane'), { recursive: true });
   mkdirSync(join(dir, 'artifacts'));
-  for (const name of ['LANE', 'write', 'check']) writeFileSync(join(dir, 'lane', `${name}.md`), `The ${name} text.\n`);
+  for (const name of ['LANE', 'write', 'check']) writeFileSync(join(dir, 'lane', `${name}.md`), `${name === 'LANE' ? '---\nlane: note\n---\n' : ''}The ${name} text.\n`);
   mkdirSync(join(root, 'runs', id), { recursive: true });
   return { root: join(root, 'runs'), place, dir, ...kept() };
 }
@@ -46,7 +46,7 @@ function engine(on: ReturnType<typeof stage>) {
 
   const ending = new Set<Promise<unknown>>();
   const butlerParts: SessionParts = { dir: parts.dir, words: runWords, answers: { pending: () => [], consume() {} }, select: async () => ({ harness: 'pi', requested: undefined }),
-    reread() {}, books: async () => ({ handbooks: 'How to run it.', book: 'v1' }), preface: text => text,
+    agent: async () => undefined, books: async () => ({ handbooks: 'How to run it.' }), addressBook: () => '',
     pass: generation => ({ env: { GENERATION: String(generation) }, bind() {}, revoke() {} }), threshold: () => Infinity };
   const butler = butlerSession({ hub, project, wi: id, cwd: on.root, bus, guard, sessions: host.butlers, ending, async park() {},
     mailbox: { async migrate() {}, async migrateSession(_, from) { note(`letters move from ${from}`); } },
@@ -81,7 +81,7 @@ test('a run goes from its first step to done with neither ticket nor AIHub, over
   await e.guard.open(id, lane, {});
   await e.butler.start();
   const first = await e.turn('run.opened', () => e.dispatch('write'));
-  assert.match(first.text, /^How to run it\.[\s\S]*lane\/LANE\.md/);
+  assert.match(first.text, /^How to run it\.\n\nThe LANE text\.[\s\S]*lane\/LANE\.md/);
   assert.match(on.texts.get('s1')!, /^run_3 · write@1[\s\S]*Be brief\.[\s\S]*The LANE text\.[\s\S]*The write text\.[\s\S]*Known to write\./);
 
   assert.deepEqual(await e.life.wake({ wi: id, step: 'check', from: 'write' }), { state: 'started', session: 's2', step: 'check' });

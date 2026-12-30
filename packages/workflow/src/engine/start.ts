@@ -143,6 +143,9 @@ export function steps(options: RunOptions, parts: RunParts, cleanup: (session: s
     const last = guard.ledger(wi).map(e => e.change).findLast(c => c.kind === 'step.started' && c.step === step);
     return last?.kind === 'step.started' ? last.model : modelOf(run, step);
   }
+  function notSkipped(run: Run, step: string) {
+    if ((run.settings as StepSettings).step?.[step]?.skip) throw new PfError(ERROR_CODES.ErrDaemonConflict, `设置里跳过了步骤 ${step}，不派它；按跳过处理，接着往下走`);
+  }
   function stepContext(run: Run, step: string) {
     const { header } = frozenLane(run.lane);
     const spec = header.steps.find(s => s.id === step);
@@ -276,6 +279,7 @@ export function steps(options: RunOptions, parts: RunParts, cleanup: (session: s
     if (resume && (harness !== undefined || model !== undefined || effort !== undefined)) throw new Error('Cannot set --model on --resume');
     const explicit = candidateSpec(harness, model, effort);
     const awake = awakeOf(wi, step, run);
+    if (!awake?.formal) notSkipped(run, step);
     if (awake) {
       if (awake.formal) {
         if (context) await sendNote({ wi, step, session: awake.session, context }, p, signal);
@@ -362,6 +366,7 @@ export function steps(options: RunOptions, parts: RunParts, cleanup: (session: s
         }
         return { state: 'awake', session: awake.session, step };
       }
+      notSkipped(run, step);
       const ctx = stepContext(run, step);
       let id: string | undefined;
       let dispatch: Issued | undefined;

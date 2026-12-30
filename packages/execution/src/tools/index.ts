@@ -14,7 +14,7 @@ export { plan, type PlanCommand } from './plan.ts';
 export { git as readGit } from '../taskrepo/index.ts';
 import { planFor } from './check.ts';
 import { ticketOwes } from './done.ts';
-export { namedCandidate, sessionStepParts, type Claim, type ProjectSettings } from './start.ts';
+export { namedCandidate, sessionStepParts, stepCandidate, type Claim, type ProjectSettings } from './start.ts';
 export type { CommandInput } from './commands.ts';
 import { ERROR_CODES } from '@polyforge/contract/host';
 import { PfError } from '@polyforge/kernel';

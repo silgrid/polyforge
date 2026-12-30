@@ -303,10 +303,10 @@ export function createPages(options: SessionOptions, store: SessionStore,
   }
 
   /** The project a started agent works on, as `AIHub/name`; a command names it by its name alone. */
-  async function projectFor({ agent, cwd }: Session, wanted: unknown) {
+  async function projectFor({ agent, cwd }: Pick<Session, 'agent' | 'cwd'>, wanted: unknown) {
     const at = registry?.of(cwd), bound = at ? await registry!.projects(at) : [];
     if (wanted === undefined) return agent?.project ?? (bound.length === 1 ? bound[0] : undefined);
-    const names = bound.map(key => key.slice(key.indexOf('/') + 1)), found = bound[names.indexOf(String(wanted))];
+    const names = bound.map(key => key.slice(key.indexOf('/') + 1)), found = bound.find(key => key === wanted) ?? bound[names.indexOf(String(wanted))];
     if (!found) throw refused(404, `这个工作空间没绑项目「${wanted}」。绑了的：${names.join('、') || '一个都没有'}`);
     return found;
   }
@@ -687,6 +687,6 @@ export function createPages(options: SessionOptions, store: SessionStore,
     return reply;
   }
 
-  return { agents: { ...agentDrafts, change: changeAgent }, busyHolds, stopInside, rows, ensure, templates, startFrom, refuseStarted, startedNamed, removeUnused, patch, erase, background, worktrees, command, chain, handovers: auto, changing: handOver.changing,
+  return { agents: { ...agentDrafts, change: changeAgent }, busyHolds, stopInside, rows, ensure, templates, startFrom, projectFor, refuseStarted, startedNamed, removeUnused, patch, erase, background, worktrees, command, chain, handovers: auto, changing: handOver.changing,
     agentsFor, forgetSeen: (id: string) => { seenSince.delete(id); } };
 }

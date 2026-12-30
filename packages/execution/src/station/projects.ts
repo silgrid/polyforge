@@ -27,7 +27,7 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
   const ticketOwners = new Map<string, string>();
   const unread = new Map<string, UnreadProject>();
   const ending = new Set<Promise<unknown>>();
-  const butlerPorts = { c, station, guard, tokens, root, handbook, park, ending, settingsNow: (project: string) => rows.get(project)?.config };
+  const butlerPorts = { c, station, guard, tokens, root, handbook, park, ending, settings };
   let closed = false;
   const denied = new Set<string>();
   async function ready(project: string, machine: string) {
@@ -85,7 +85,7 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
     existing?.remove(true);
     const map = tickets.get(project) ?? new Map<string, ReturnType<typeof ticketButlerSession>>();
     tickets.set(project, map);
-    const row = ticketButlerSession(butlerPorts, { project, wi, cwd: projectRow.pair.workspace, config: projectRow.config }, () => {
+    const row = ticketButlerSession(butlerPorts, { project, wi, cwd: projectRow.pair.workspace }, () => {
       const current = tickets.get(project);
       if (current?.get(wi) === row) {
         current.delete(wi);

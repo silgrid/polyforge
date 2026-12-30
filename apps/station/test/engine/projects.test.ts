@@ -105,6 +105,12 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
       ...(extra?.facts ? { facts: extra.facts } : {}) }, undefined, line => logs.push(line));
   const guard = new Guard({ root, hub: 'local', bus: station.bus, slots: station.slots, stepTimeoutMs: 60_000,
     async stop() {}, pendingwrites: { async enqueue() {} } });
+  const { open } = guard;
+  t.mock.method(guard, 'open', (wi: string, ...rest: never[]) => {
+    mkdirSync(join(root, wi, 'lane'), { recursive: true });
+    writeFileSync(join(root, wi, 'lane', 'LANE.md'), '---\nlane: lane\n---\n车道正文');
+    return (open as (wi: string, ...rest: never[]) => unknown).call(guard, wi, ...rest);
+  });
   const c = { profile: 'local', live: { getDefaultModels: () => [...models] },
     cfg: { machineID: 'here', socketPath: join(root, 's') },
     hub: { searchMemories: async () => Buffer.from(JSON.stringify({ items: extra?.handbook && !extra.handbook() ? [] : [{ id: 'mem_b' }] })),
@@ -1092,7 +1098,7 @@ test('a new ticket butler that could not read the project handbook gets it with 
   const read = t.mock.method(client as unknown as { searchMemories(): Promise<Buffer> }, 'searchMemories', async () => { throw new Error('AIHub timeout'); });
   const turn = (text: string) => station.sessions.turn({ kind: 'user' }, { id, text, source: 'agent' });
   await turn('first');
-  assert.match(prompts[0]!, /^票管家手册\n\n通用手册\n\n## 地址簿/);
+  assert.match(prompts[0]!, /^票管家手册\n\n通用手册\n\n车道正文\n\n## 地址簿/);
   assert.equal(station.sessions.store.sessions.get(id)?.butler?.book, undefined);
   read.mock.restore();
   await turn('second');

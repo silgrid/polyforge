@@ -1,7 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { isPlaceholder, normalizeModels, PlaceholderPrefix } from '@polyforge/settings';
-import { ticketButlerModels } from '../src/index.ts';
 
 const errText = (fn: () => unknown): string => {
   try { fn(); } catch (e) { return (e as Error).message; }
@@ -38,12 +37,4 @@ test('placeholder prefixes are recognized only on valid model names', () => {
   assert.ok(!isPlaceholder('nope'));
   assert.ok(!isPlaceholder('pi:example'));
   assert.equal(PlaceholderPrefix, 'example-');
-});
-
-test('the ticket butler chain falls back to the host defaults; an empty chain does not', () => {
-  const host = ['pi:host/default'];
-  assert.deepEqual(ticketButlerModels({ butler: { ticket: { models: ['pi:butler-ticket'] } } }, host), ['pi:butler-ticket']);
-  assert.deepEqual(ticketButlerModels({}, host), host);
-  assert.equal(ticketButlerModels({}, undefined), undefined);
-  assert.deepEqual(ticketButlerModels({ butler: { ticket: { models: [] } } }, host), []);
 });

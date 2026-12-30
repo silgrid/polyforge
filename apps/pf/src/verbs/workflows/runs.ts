@@ -23,6 +23,7 @@ export const runActions: Record<string, (cli: CliContext, args: readonly string[
   async start(cli, args) {
     const f = subFlags(cli, 'workflow start'), given = new StringList();
     const text = f.string('text', '', 'what this run is to do, or @file');
+    const project = f.string('project', '', 'use the settings of this project; needed when the workspace has several');
     f.var(given, 'param', 'one parameter of the workflow, NAME=VALUE; repeat for more');
     const [name, ...more] = parseCommandArgs(f, args);
     if (!name || more.length) throw new Error('workflow start: expected one workflow (see `pf workflow list`)');
@@ -31,7 +32,7 @@ export const runActions: Record<string, (cli: CliContext, args: readonly string[
       if (at < 1) throw new Error(`workflow start: --param ${pair}: expected NAME=VALUE`);
       return [pair.slice(0, at), pair.slice(at + 1)];
     }));
-    const raw = await localClient(cli)(socket.workflowStart, { body: { name, cwd: cli.cwd, params, ...(text.value && { text: textOf(text.value) }) } });
+    const raw = await localClient(cli)(socket.workflowStart, { body: { name, cwd: cli.cwd, params, ...(project.value && { project: project.value }), ...(text.value && { text: textOf(text.value) }) } });
     finishRead(cli, raw, JSON.parse, ({ id, workflow, dir, opener }: WorkflowRun) => cli.stdout.write(`${id}（${workflow}）开跑了。\n目录：${dir}\n${
       opener ? '做完了它会来信叫醒这个会话：不用等，也不用查。' : ''}看进度：pf workflow status ${id}  停住：pf workflow stop ${id}\n`));
   },
