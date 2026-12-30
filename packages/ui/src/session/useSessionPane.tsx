@@ -560,7 +560,9 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   };
   const modelOut = session.archived || unavailable || !onHandover || status.running || sending ? undefined : session.modelOut;
   const nextModel = async () => {
-    await onHandover!({ type: 'next_model' });
+    const ask = (askedIn?: string) => updateComposer(current => current.pending?.phase === 'failed' ? { ...current, pending: { ...current.pending, askedIn } } : current);
+    ask(id);
+    try { await onHandover!({ type: 'next_model' }); } catch (failure) { ask(); throw failure; }
     void api.current?.wentOn();
     void sessionOptions.refresh();
   };

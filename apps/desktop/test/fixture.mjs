@@ -1616,7 +1616,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
         if (input?.type === 'next_model') {
           const { harness } = row.modelOut.next;
           if (harness === row.harness) {
-            const turn = user(`换了模型，从停下的地方接着做；做完的不要重做。最后的要求是：\n\n${row.asked}`);
+            const turn = user(`换了模型，从停下的地方接着做；做完的不要重做。\n\n最后的要求：\n\n${row.asked}\n\n没做完的来信：\n\n看一眼「先看登录页」。`);
             Object.assign(row, { modelOut: undefined, running: !row.quick });
             row.context.push(turn, ...row.quick ? [assistant('备用已经答完')] : []);
             emit(id, { type: 'agent_start' });
@@ -1624,7 +1624,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
             if (row.quick) end(row);
             return json(response, { success: true, sessionId: id, harness, cwd: row.cwd });
           }
-          Object.assign(input, { type: 'handover', harness, text: '前一个模型用不了了，换你接着做。' });
+          Object.assign(input, { type: 'handover', harness, text: `前一个模型用不了了，换你接着做。\n\n最后的要求：\n\n${row.asked}\n\n最后说到：\n\n再跑一遍测试\n\n还差一条。` });
         }
         if (input?.type === 'handover') {
           const name = row.name ?? row.context[0].content[0].text, at = Date.now();

@@ -20,6 +20,8 @@ export type PendingSend = {
   error?: string;
   restore: PendingDraft;
   direct?: true;
+  /** The session where the next model was asked for: the host may say it again itself. */
+  askedIn?: string;
 };
 
 export function draftOf(entry: Pick<QueuedMessage, 'text' | 'images' | 'editOf'>): PendingDraft {

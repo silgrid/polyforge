@@ -4,7 +4,7 @@ import type { DeliveryMode, History, ImageAttachment, Lease, Message } from '@po
 import { connectionSnapshot } from '../../kit/connection-status.ts';
 import { call } from '../../kit/transport.ts';
 import type { ComposerState } from '../composer-state.ts';
-import { deliveryFor, fromQueued, nextToSend } from '../pending-send.ts';
+import { deliveryFor, fromQueued, nextToSend, restoreDraft } from '../pending-send.ts';
 import type { PendingSend } from '../pending-send.ts';
 import { sendQueue } from '../send-queue.ts';
 import type { QueuedMessage } from '../send-queue.ts';
@@ -38,7 +38,6 @@ export function createSending(scope: Scope, { pendingNow, composerUpdate, activi
   let waitUntil = 0;
   let heardModel = true;
   let summaryAsked: SummaryAsked | undefined;
-  let leftBehind: string | undefined;
   const outbox = sendQueue();
 
   function shown(requestId: string) {
@@ -60,9 +59,14 @@ export function createSending(scope: Scope, { pendingNow, composerUpdate, activi
     const sent = pendingNow.current;
     if (!sent) return;
     const requestId = sent.requestId;
-    if (named.has(requestId) || (leftBehind === requestId && users.some(({ text }) => text.endsWith(`\n\n${sent.text}`)))) {
+    if (named.has(requestId) || (sent.askedIn && users.some(({ text }) => `${text}\n\n`.includes(`最后的要求：\n\n${sent.text}\n\n`)))) {
       settledFor = undefined;
       shown(requestId);
+      return;
+    }
+    if (sent.askedIn && sent.askedIn !== id && users.length) {
+      composerUpdate.current(current => current.pending?.requestId === requestId
+        ? { ...restoreDraft(current, { ...sent.restore, editing: undefined }), pending: undefined } : current);
       return;
     }
     if (!value || settledFor !== requestId || sent.phase !== 'sent') return;
@@ -220,8 +224,6 @@ export function createSending(scope: Scope, { pendingNow, composerUpdate, activi
         settledSeen = true;
       }
     },
-    /** The host says the last request again, at the end of its own words. */
-    wentOn() { if (pendingNow.current?.phase === 'failed') leftBehind = pendingNow.current.requestId; },
     notice(text: string) { lastNotice = text; },
     missed() { if (summaryAsked?.armed) settleSummary(undefined); },
     status({ running, awaiting }: Lease) {

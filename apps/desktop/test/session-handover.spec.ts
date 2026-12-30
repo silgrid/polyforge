@@ -372,9 +372,9 @@ test('a model that cannot be used asks to go on with the next', async ({ page })
 });
 
 test('the next model takes over what was not delivered, and only that', async ({ page }) => {
-  const go = modelOut(page).getByRole('button', { name: '换成 Sonnet 5' });
-  for (const [asked, left] of [['再跑一遍测试', 0], ['先看登录页', 1]] as const) {
-    await open(page, { first: { modelOut: outSame, asked } });
+  for (const [out, asked, left, typed] of [[outSame, '再跑一遍测试', 0, '还有手机上'], [outSame, '先看登录页', 1, '还有手机上'],
+    [outOther, '再跑一遍测试', 0, '还有手机上'], [outOther, '先看登录页', 0, '再跑一遍测试\n\n还有手机上']] as const) {
+    await open(page, { first: { modelOut: out, asked } });
     await page.route(`**/api/agent/${old}`, route => route.request().postDataJSON()?.type === 'prompt'
       ? route.fulfill({ status: 502, json: { accepted: false, error: '没有启动。' } }) : route.fallback());
     await box(page).fill('再跑一遍测试');
@@ -382,10 +382,11 @@ test('the next model takes over what was not delivered, and only that', async ({
     await expect(main(page)).toContainText(/未送达：.*没有启动。/);
     await page.unroute(`**/api/agent/${old}`);
     await box(page).fill('还有手机上');
-    await go.click();
-    await expect(main(page)).toContainText(new RegExp(`最后的要求是：\\s*${asked}`));
+    await modelOut(page).getByRole('button', { name: /^换成 / }).click();
+    if (out === outOther) await expect(link(page)).toContainText('交接来');
+    await expect(main(page)).toContainText(new RegExp(`最后的要求：\\s*${asked}`));
     await expect(main(page).getByText(/未送达：/)).toHaveCount(left);
-    await expect(box(page)).toHaveValue('还有手机上');
+    await expect(box(page)).toHaveValue(typed);
   }
 });
 
@@ -409,4 +410,11 @@ test('a session that can only be read offers no next model', async ({ page }) =>
   await open(page, { harnesses: { claude: 'missing' }, first: { modelOut: outSame } });
   await expect(main(page)).toContainText('只读');
   await expect(modelOut(page)).toHaveCount(0);
+});
+
+test('the question goes once the host takes it back, as when a model is picked by hand', async ({ page }) => {
+  await open(page, { first: { modelOut: outSame } });
+  await expect(modelOut(page)).toBeVisible();
+  await post(page, 'row', { modelOut: null });
+  await expect(modelOut(page)).toHaveCount(0, { timeout: 10_000 });
 });

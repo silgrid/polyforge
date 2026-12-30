@@ -349,7 +349,6 @@ export function openLink({ transport, address, record, unavailable, cached, repl
     },
     /** The host went on by itself, and may have ended already: the status first, then what was said. */
     async wentOn() {
-      sending.wentOn();
       await sync();
       if (!scope.closed) await history.read();
     },
