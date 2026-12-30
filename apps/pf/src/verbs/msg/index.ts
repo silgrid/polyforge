@@ -357,24 +357,29 @@ const agentVerb: Verb = {
     '       pf agent stop <address|name>\n' +
     '       pf agent start --role step <wi> <step> [--harness H --model M [--effort E]] [--resume] [--context TEXT|@file]\n' +
     '       pf agent draft <directory>\n' +
+    '       pf agent templates\n' +
     '       pf agent self\n' +
     '       pf agent list [--role <session|step|butler>] [--name <name>] [--workspace <path>]\n' +
     '                      [--project <name>] [--cell <name>] [--wi <id>] [--harness <name>] [--model <model>] [--state <state>] [--all]\n' +
     '       pf agent show (--to <address> | --member <name> [--wi <id>] [--project <name>] [--workspace <path>])',
   setup() {},
   async run(cli, _fs, args) {
-    if (args.length === 0) throw new Error('agent: expected start|stop|draft|self|list|show');
+    if (args.length === 0) throw new Error('agent: expected start|stop|draft|templates|self|list|show');
     const [sub, ...rest] = args as [string, ...string[]];
     switch (sub) {
       case 'start':
-        if (rest.includes('-h') || rest.includes('--help')) {
-          cli.stdout.write(`${agentVerb.usage}\n`);
-          return;
-        }
         if (rest.some(arg => arg === '--role' || arg.startsWith('--role='))) return dispatchTool(cli, ['agent', 'start', ...rest]);
         return startAgent(cli, rest);
       case 'stop': return stopAgent(cli, rest);
       case 'draft': return draftAgent(cli, rest);
+      case 'templates': {
+        if (rest.length !== 0) throw new Error('agent templates: takes no arguments');
+        const raw = await (await localClient(cli))(socket.agentTemplates);
+        return finishRead(cli, raw, JSON.parse, ({ agents, harnesses }: { agents: { id: string; name: string; note: string }[]; harnesses: string[] }) => {
+          for (const { id, name, note } of agents) cli.stdout.write(`${name}  ${note || '-'}  ${id}\n`);
+          cli.stdout.write(`Harness：${harnesses.join('、')}\n`);
+        });
+      }
       case 'self': {
         if (rest.length !== 0) throw new Error('agent self: no positional arguments');
         const raw = await (await localClient(cli))(socket.agentSelf);
@@ -430,7 +435,7 @@ const agentVerb: Verb = {
         return;
       }
       default:
-        throw new Error('agent: unknown action (expected start|stop|draft|self|list|show)');
+        throw new Error('agent: unknown action (expected start|stop|draft|templates|self|list|show)');
     }
   },
 };

@@ -140,12 +140,15 @@ export function createPages(options: SessionOptions, store: SessionStore,
   const auto = autoHandover({ store, sizes: transcripts, settings: () => { const host = readHandoverSettings(options.state); return () => host; },
     handOver, hostFor, hostOf, holdSession, writeNote, onFork: options.onFork });
 
+  const templates = () => ({ agents: agents.read().map(({ id, name, note }) => ({ id, name, note })), harnesses: candidateHarnesses });
+
   function agentNamed(wanted: unknown): Agent {
     const all = agents.read(), found = all.filter(({ id, name }) => id === wanted || name === wanted);
     if (found.length === 1) return found[0]!;
     if (found.length) throw refused(409, `有几个「${wanted}」，写编号。${found.map(({ id, name }) => `${name}（${id}）`).join('；')}`);
+    const { agents: listed, harnesses } = templates();
     throw refused(404, `${wanted === undefined ? '写明 --agent 或 --harness' : `没有智能体「${wanted}」`}。现在有：${
-      all.map(({ id, name, note }) => `${name}（${note || id}）`).join('；')}${wanted === undefined ? `。Harness：${candidateHarnesses.join('、')}` : ''}`);
+      listed.map(({ id, name, note }) => `${name}（${note || id}）`).join('；')}${wanted === undefined ? `。Harness：${harnesses.join('、')}` : ''}`);
   }
 
   /** The project a started agent works on, as `AIHub/name`; a command names it by its name alone. */
@@ -464,6 +467,6 @@ export function createPages(options: SessionOptions, store: SessionStore,
     }
   }
 
-  return { agents: agentDrafts, busyHolds, stopInside, rows, ensure, startFrom, startedNamed, removeUnused, patch, erase, background, worktrees, command, handovers: auto,
+  return { agents: agentDrafts, busyHolds, stopInside, rows, ensure, templates, startFrom, startedNamed, removeUnused, patch, erase, background, worktrees, command, handovers: auto,
     forgetSeen: (id: string) => { seenSince.delete(id); } };
 }

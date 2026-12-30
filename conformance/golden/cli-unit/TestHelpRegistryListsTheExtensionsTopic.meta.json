@@ -1,7 +1,7 @@
 {
-  "commit": "96c11c1fb93b7929332fcf33fbd81f91a31969b5",
-  "describe": "v0.3.0-dev.20261229.5-18-g96c11c1fb",
-  "pf_under_test": "one host's bindings pick the Cell of a named project",
-  "command": "node apps/pf/test/replay/record.ts --pf '<pf>' --only TestVerbFileCreateProjectContract,TestVerbRecallRememberMappingValidated,TestW286BoundCellKeepsTheMappingRule,TestW17DefaultOnlyProjectRoutedToItsOwnCell,TestHelpRegistryListsTheExtensionsTopic,TestUsageErrors",
-  "recorded_at": "2026-12-30T01:05:09.494Z"
+  "commit": "97cf02ff69a1d73e61f1094fed4a394c4701d042",
+  "describe": "v0.3.0-dev.20261229.5-51-g97cf02ff6",
+  "pf_under_test": "this tree's pf",
+  "command": "node apps/pf/test/replay/record.ts --pf '<pf>' --only TestStepSubactionHelpReachesNoDaemon,TestHelpRegistryListsTheExtensionsTopic,TestPF233HelpFileNamesRedo",
+  "recorded_at": "2026-12-30T03:46:55.790Z"
 }

@@ -150,10 +150,7 @@ export class FlagSet {
     const rest = args.slice(t.index + (next ? 2 : 1));
     const flag = this.#formal.get(name);
     if (!flag) {
-      if (name === 'help' || name === 'h') {
-        this.printUsage();
-        throw new FlagHelpError();
-      }
+      if (name === 'help' || name === 'h') throw new FlagHelpError();
       throw this.#fail(`flag provided but not defined: -${name}`, rest);
     }
     const bool = flag.kind === 'bool';

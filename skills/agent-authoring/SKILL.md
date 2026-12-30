@@ -69,7 +69,7 @@ description: 写智能体：和用户聊清楚想让它做什么，写好它的�
 pf agent start --agent 代码审查 --harness pi --text "<要做的事：改了什么、在哪个分支、看什么、结论写成什么样>"
 ```
 
-- `--agent` 写智能体的名字，要一字不差；名字记不准，就运行不带参数的 `pf agent start`，它会列出现有的。
+- `--agent` 写智能体的名字，要一字不差；名字记不准，就运行 `pf agent templates`，它会列出现有的。
 - 工作空间绑了几个项目时，加上 `--project <项目名>`：派出去的会话记着它，也归在这个项目下面。不写就跟着派它的会话；
   那个会话也没记的，工作空间只绑一个项目就算那个。只开普通会话的不能写。
 - `--harness` 可以不写，不写就用那个智能体自己的设置；只写 `--harness`、不写 `--agent`，开的是普通会话。
@@ -133,7 +133,7 @@ pf remember --project <项目> --type experience.debug @<写好的文件>
 
 写进 `agent.json`。能跟随主机就不写，少写一项就少一处以后要改的。
 
-- `name`：先用不带参数的 `pf agent start` 看现有的名字，别重名：重了，按名字派它时会被拒绝。
+- `name`：先用 `pf agent templates` 看现有的名字，别重名：重了，按名字派它时会被拒绝。
 - `harness`：`claude`、`pi`、`codex` 或 `antigravity`。用户点名，或它的用处就是换一双眼睛看时才写。
   `antigravity` 没有 `effort`（强弱在模型名里），写了会被拒绝；它禁不了联网，要求不联网的智能体不能选它。
 - `model`、`effort`：不写。用户要指定，请他在「智能体内容」里选，选单里是这台主机真有的。

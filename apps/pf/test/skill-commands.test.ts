@@ -11,6 +11,7 @@ const skill = readFileSync(join(repoRoot, 'skills/agent-authoring/SKILL.md'), 'u
 const commands = [...new Set(Array.from(skill.matchAll(/(?:^|`)(pf [^`\n]+)/gm), ([, command]) => command!.trim()))];
 const asks: Record<string, string> = {
   'pf agent start': 'POST /agent/open', 'pf agent stop': 'POST /agent/stop', 'pf agent draft': 'POST /agent/draft', 'pf agent list': 'GET /agent/list',
+  'pf agent templates': 'GET /agent/templates',
   'pf msg send': 'POST /msg/local/send', 'pf msg reply': 'POST /msg/local/reply', 'pf msg done': 'POST /msg/local/done',
   'pf queue': 'GET /aihub/api/v1/work-items', 'pf file create': 'POST /aihub/api/v1/work-items', 'pf ops exclusive': 'POST /ops/exclusive',
   'pf recall': 'GET /aihub/api/v1/memories/search', 'pf remember': 'POST /aihub/api/v1/memories', 'pf step plan': 'git rev-parse',
