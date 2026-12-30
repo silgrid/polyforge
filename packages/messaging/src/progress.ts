@@ -17,6 +17,7 @@ export type ProgressPorts = {
   session(id: string): SessionNow | undefined;
   isPublic(id: string): boolean;
   registered(profile: string, id: string): boolean;
+  passesOn(id: string): boolean;
 };
 
 const boxOf = (id: string): LocalAddress => `session:${id}`;
@@ -24,7 +25,7 @@ const idOf = (box: LocalAddress) => box.slice('session:'.length);
 const lastWords = (text: string) => clip(mask(text).trim().split(/\n\s*\n/u).at(-1)!.replace(/\s+/gu, ' '), 200);
 
 /** What each session does about the letter that opened its turn, until it stops; its writer is told once when that was without an answer. */
-export function createProgress({ state, mailbox, office, session, isPublic, registered }: ProgressPorts) {
+export function createProgress({ state, mailbox, office, session, isPublic, registered, passesOn }: ProgressPorts) {
   const file = join(state, 'letters-in-hand.json');
   const states = new Map<string, SessionState>();
   const works = new Map<string, Work>((existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) as [string, string, string][] : [])
@@ -77,7 +78,7 @@ export function createProgress({ state, mailbox, office, session, isPublic, regi
     }
     if (message?.role === 'user' && opener !== undefined && message.requestId === opener) {
       const letter = mailbox().letter(opener, boxOf(id));
-      if (letter && asks(letter)) {
+      if (letter && asks(letter) && !passesOn(id)) {
         works.set(id, { letter: letter.id, since: now, earlier: current.background, tools: 0, commands: new Map() });
         keep();
       }

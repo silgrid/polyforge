@@ -29,12 +29,15 @@ function serve(t: TestContext, change: Partial<LocalPagePorts> = {}, members: Di
   const stored = [{ id: id(1), cwd: '/w/a/sub' }, { id: id(2), cwd: '/w/b' }, { id: id(3), cwd: '/home/me' },
     { id: id(4), cwd: '/w/a', butler: { cell: 'default', project: 'polyforge', wi: 'wi_1', generation: 2 } }];
   const rounds = {
-    list: async (...args: unknown[]) => { read.push(['list', ...args]); return { groups: {}, notices: [], missing: [] }; },
     letters: async (...args: unknown[]) => { read.push(['letters', ...args]); return []; },
     done: async (...args: unknown[]) => { read.push(['done', ...args]); },
   };
+  const liaison = {
+    list: async (...args: unknown[]) => { read.push(['list', ...args]); return { groups: {}, notices: [], missing: [] }; },
+    waitsHere: () => false,
+  };
   const svc = {
-    directory: createDirectory(members), rounds,
+    liaison, directory: createDirectory(members), rounds,
     sessions: { rows: () => ({ sessions: [{ id: id(1), name: '看看这个报错', lastMessageAt: 70 }] }),
       store: { sessions: new Map(stored.map(row => [row.id, row])), lastMessageAt: () => 90 } },
     scope: stubScope(pairs).scope, workspaceOf: (cwd: string) => pairs.find(pair => cwd.startsWith(pair.workspace))?.workspace,

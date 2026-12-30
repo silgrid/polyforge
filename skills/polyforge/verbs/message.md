@@ -49,6 +49,7 @@ pf agent show (--to … | --member … [--wi …] [--project …] [--workspace �
 pf msg send (--to <address> | --member <name> [--wi <id>] [--project <name>] [--workspace <path>]) --text <text|@file> [--about-wi <wi>]
 pf msg send --to owner --title <question> [--option <label>]... [--about-wi <wi>] [--project <name>]
 pf msg reply <id> --text <text|@file> | pf msg status <id>
+pf msg pass <id> --to <session address> [--text <text|@file>]
 pf msg done <id> [--undo]
 pf msg inbox --agent [--since <id>] [--unread]
 pf msg inbox [--since <id>] [--unread] [--project <name>]   # one line per letter; --json: the letters in full
@@ -100,7 +101,7 @@ pf msg contacts
 | `butler` with `--about-wi <wi>` | the butler of that running ticket, on this host |
 | `agent:<uuid>@aihub` | a session wherever it is; one of this host is reached here, without AIHub |
 | `butler:<work item id>@aihub` | the butler of a running ticket, on whichever host runs it |
-| `user:<user id>@aihub`, or the bare user id | only the person: the letter waits until they pick a session to answer from |
+| `user:<user id>@aihub`, or the bare user id | only the person: their host's liaison passes it to the session it is for, or they pick one |
 | `user:owner@localhost` | the owner of this host, the same way |
 | `owner` | the formal question path (`--title`), for a ticket butler |
 
@@ -151,7 +152,13 @@ pf msg contacts
   change anything, run what has effects, or give out a secret or something private.
 - When a matter you started has its result, say so with `pf msg done <id>` (any letter of it;
   `--undo` takes it back, a new letter opens it again). Only the side that started it may: the
-  other one just answers. Until then it stands in the owner's 「Agent」 list as unfinished.
+  other one just answers.
+- `pf [--profile <AIHub>] msg pass <id> --to <session address>` is the liaison's alone: it gives a
+  letter nobody has to a session of this host, which then answers the writer itself. `--text` adds
+  a word for it. It is refused when the session is archived, its workspace is not bound to that
+  AIHub, it works on no project the writer is in, or the letter waits no more. Name the AIHub
+  the letter came over; leave `--profile` out for a letter of this host.
+- `pf --profile <AIHub> msg reply <id>` answers the letter of that id at that AIHub.
 
 **Delivery inside a ticket.** Mail between ticket members is bound to no dispatch round and
 survives a replaced session. A letter from a same-ticket member or the ticket butler wakes a

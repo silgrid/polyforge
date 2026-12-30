@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import type { api } from '@polyforge/contract/host';
 import { AihubError, AihubTransportError } from '@polyforge/hub';
 import { GoRawJSON } from '@polyforge/kernel';
-import type { HubLine } from '../src/post-office.ts';
+import type { HubLine } from '@polyforge/messaging/host';
 
 type Side = { user: string; agent?: string };
 type Round = { id: string; from: Side; to: Side; done?: number };
@@ -12,6 +12,8 @@ type Agent = api.AgentRow & { machine: string; closed: boolean };
 
 export class FakeAihub {
   readonly machines = new Map<string, string>();
+  /** By user; without one, the host that asks is it. */
+  readonly primary = new Map<string, string>();
   readonly projects = new Map<string, string[]>();
   readonly tickets = new Map<string, { project: string; machine?: string }>();
   readonly agents = new Map<string, Agent>();
@@ -151,6 +153,11 @@ export class FakeAihub {
     return {
       version, builtin, machine, user: () => this.machines.get(machine)!,
       client: {
+        me: async () => {
+          this.#reach();
+          const id = this.machines.get(machine)!;
+          return Buffer.from(JSON.stringify({ id, primary_machine_id: this.primary.get(id) ?? machine }));
+        },
         reportAgents: async ({ agents }) => {
           this.#signed(machine);
           if (this.refuseReport) throw this.refuseReport;

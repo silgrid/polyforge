@@ -10,6 +10,15 @@ export type AgentParty = {
   session?: string;
 };
 
+export function partyName({ mine, person = '', chat, agent, name, workItem, host }: AgentParty, letter = false): string {
+  if (chat !== undefined) return `和${chat}的聊天`;
+  const whose = mine ? '' : `${person}的`;
+  if (!agent) return mine ? '你' : person;
+  if (agent === 'butler') return `${whose}${mine || !workItem ? '' : ' '}${workItem ? `#${workItem.slice(workItem.lastIndexOf('#') + 1)} 的` : ''}票管家`;
+  if (!mine) return name ? `${whose}${letter ? '会话' : ''}「${name}」` : `${whose}会话`;
+  return `${name ?? '未命名会话'}${host ? `（${host}）` : ''}`;
+}
+
 /** What is done about a letter, for the side that waits for its answer; `busy` and `idle` once it stopped without one. */
 export type AgentProgress = {
   state: 'queued' | 'working' | 'awaiting' | 'lost' | 'busy' | 'idle'; since: string;
@@ -41,7 +50,7 @@ export function progressWords({ state, since, command }: AgentProgress, now: num
 
 export type AgentRound = {
   id: string; profile?: string; draft?: true; title: string; from: AgentParty; to: AgentParty; state: AgentRoundState;
-  gone?: string; lastId: string; lastAt: string; progress?: AgentProgress;
+  gone?: string; returned?: string; reading?: true; lastId: string; lastAt: string; progress?: AgentProgress;
 };
 export type AgentRoundLetter = { id: string; at?: string; text: string; from: AgentParty; undelivered?: true };
 
@@ -53,5 +62,5 @@ export type AgentNotice = { id: string; at: string; text: string; read: boolean;
 export type AgentIndex = {
   groups: Partial<Record<AgentRoundGroup, { total: number; rows: AgentRound[] }>>;
   notices: AgentNotice[]; missing: { profile: string; reason: string }[];
-  hubs: { profile: string; total: Partial<Record<AgentRoundGroup, number>> }[];
+  hubs: { profile: string; total: Partial<Record<AgentRoundGroup, number>>; receiver?: string }[];
 };

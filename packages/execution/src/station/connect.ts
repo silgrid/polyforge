@@ -7,7 +7,7 @@ import type { api } from '@polyforge/contract/host';
 import { topics, type Bus } from '@polyforge/events';
 import { pendingwrites } from '@polyforge/hub';
 import { drainRefusal, isBuiltinServer, type HubEngine, type HostServices } from '@polyforge/hub/host';
-import type { PostOffice, Progress } from '@polyforge/messaging/host';
+import type { Liaison, PostOffice, Progress } from '@polyforge/messaging/host';
 import { type TokenRegistry } from '@polyforge/identity';
 import { asPfError, errorText, PfError } from '@polyforge/kernel';
 import type { createMailbox } from '@polyforge/messaging';
@@ -59,6 +59,7 @@ export interface StationWiring {
   answerQuestion(hub: string, id: string, text: string): Promise<unknown>;
   office?: Pick<PostOffice, 'attach' | 'detach' | 'faces' | 'starting' | 'receive' | 'sync'>;
   progress?: Pick<Progress, 'agents' | 'letters'>;
+  liaison?: Pick<Liaison, 'scan'>;
   threshold(): number;
 }
 
@@ -399,9 +400,10 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     agents: () => station.progress?.agents(hub) ?? [], letters: () => station.progress?.letters(hub) ?? [],
     max: () => slots.hubMax(hub), setMax(n: number) { slots.setHubMax(hub, n); },
     startQueries() {
-      const { office } = station;
+      const { office, liaison } = station;
       queries ??= inboxLoop(client, machine, root, guard, controller.signal, log, office && {
-        faces: () => office.faces(hub), starting: () => office.starting(hub), receive: inbox => office.receive(hub, inbox), sync: () => office.sync(hub) },
+        faces: () => office.faces(hub), starting: () => office.starting(hub), receive: inbox => office.receive(hub, inbox),
+        async sync() { await office.sync(hub); await liaison?.scan(hub); } },
         (id, text) => station.answerQuestion(hub, id, text));
     },
   };

@@ -17,7 +17,7 @@ import { stepAccessRefusal } from '../../kernel/stepctx.ts';
 import type { Writer } from '../../kernel/flag.ts';
 import { padRunes } from '../../render/index.ts';
 
-const actions = 'send|list|members|group|inbox|ack|show|contacts|reply|status|done|draft';
+const actions = 'send|list|members|group|inbox|ack|show|contacts|reply|pass|status|done|draft';
 
 const localClient = async (cli: CliContext) => stationClient(withStationSession(cli.engineFor(cli.explicitProfile(), cli.hostSocket()), cli.env));
 
@@ -30,6 +30,7 @@ const msgVerb: Verb = {
     '       pf msg send [--to <agent address> | --member <name> [--wi <id>] [--project <name>] [--workspace <path>]]\n' +
     '                   --text <text|@file> [--about-wi <wi>]\n' +
     '       pf msg reply <id> --text <text|@file> | pf msg status <id>\n' +
+    '       pf msg pass <id> --to <session address> [--text <text|@file>]\n' +
     '       pf msg done <id> [--undo]\n' +
     '       pf msg inbox --agent [--since <id>] [--unread]\n' +
     '       pf msg draft <draft id> --text <text|@file>\n' +
@@ -75,7 +76,7 @@ const msgVerb: Verb = {
         if (route.via === 'refused' && route.why === 'step') throw stepAccessRefusal('msg', cli.env);
         if (to.value !== '' && conv.value !== '') throw new Error('msg send: --to and --conversation are exclusive');
         if (route.via === 'refused' && route.why === 'conversation') {
-          throw new PfError('AUTH-403', '聊天由人发，会话里不能在单聊和群里说话。写给某个人的 AI 用 --to <用户>，等他选一个会话来回。');
+          throw new PfError('AUTH-403', '聊天由人发，会话里不能在单聊和群里说话。写给某个人的 AI 用 --to <用户>，由他的联络员转给对的会话。');
         }
         if (route.via === 'person') {
           if (left.length !== 0 || replyTo.value || title.value || options.items.length || text === '') {
@@ -179,6 +180,15 @@ const msgVerb: Verb = {
         finishRead(cli, raw, JSON.parse, (r: { id: string; to: string; state: string }) =>
           cli.stdout.write(`sent ${r.id} to ${r.to} (${r.state})\n`));
         return;
+      }
+      case 'pass': {
+        const f = subFlags(cli, 'msg pass');
+        const to = f.string('to', '', 'the session of this host that takes the letter');
+        const text = f.string('text', '', 'a word to it, or @file');
+        const left = parseCommandArgs(f, rest);
+        if (left.length !== 1 || to.value === '') throw new Error('msg pass: expected <id> and --to');
+        const raw = await (await localClient(cli))(socket.msgLocalSend, { body: { pass: left[0]!, to: to.value, ...(text.value !== '' && { text: letterOf(text.value) }) } });
+        return finishRead(cli, raw, JSON.parse, (r: { to: string }) => cli.stdout.write(`passed ${left[0]!} to ${r.to}\n`));
       }
       case 'draft': {
         const f = subFlags(cli, 'msg draft');

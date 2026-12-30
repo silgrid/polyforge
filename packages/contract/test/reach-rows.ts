@@ -159,6 +159,7 @@ const http = [
     'GET /api/agent-rounds',
     'GET /api/agent-rounds/{id}',
     'POST /api/agent-rounds/{id}/done',
+    'POST /api/agent-rounds/{id}/pass',
     'GET /api/notices',
     'POST /api/notices/{id}/read',
     'GET|POST /api/team-messages',

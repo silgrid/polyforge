@@ -107,6 +107,7 @@ test('msg: the usage drops analyze/prompt; they answer the unknown-action refusa
         '       pf msg send [--to <agent address> | --member <name> [--wi <id>] [--project <name>] [--workspace <path>]]\n' +
         '                   --text <text|@file> [--about-wi <wi>]\n' +
         '       pf msg reply <id> --text <text|@file> | pf msg status <id>\n' +
+        '       pf msg pass <id> --to <session address> [--text <text|@file>]\n' +
         '       pf msg done <id> [--undo]\n' +
         '       pf msg inbox --agent [--since <id>] [--unread]\n' +
         '       pf msg draft <draft id> --text <text|@file>\n' +
@@ -124,9 +125,9 @@ test('msg: the usage drops analyze/prompt; they answer the unknown-action refusa
     );
     for (const sub of ['analyze', 'prompt']) {
       const r = await pf('msg', sub, 'msg_1');
-      assert.deepEqual(r, { code: 1, stdout: '', stderr: 'pf: msg: unknown action (expected send|list|members|group|inbox|ack|show|contacts|reply|status|done|draft)\n' });
+      assert.deepEqual(r, { code: 1, stdout: '', stderr: 'pf: msg: unknown action (expected send|list|members|group|inbox|ack|show|contacts|reply|pass|status|done|draft)\n' });
     }
-    assert.deepEqual(await pf('msg'), { code: 1, stdout: '', stderr: 'pf: msg: expected send|list|members|group|inbox|ack|show|contacts|reply|status|done|draft\n' });
+    assert.deepEqual(await pf('msg'), { code: 1, stdout: '', stderr: 'pf: msg: expected send|list|members|group|inbox|ack|show|contacts|reply|pass|status|done|draft\n' });
     assert.deepEqual(st.seen, []);
   } finally {
     await st.close();

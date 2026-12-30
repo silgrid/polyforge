@@ -25,7 +25,7 @@ type Home = ReturnType<typeof home>;
 const row = (rows: ReturnType<Home['agents']['read']>, id: string) => rows.find(agent => agent.id === id)!;
 const own = { name: '整理发布说明', note: '把改动写成大白话', prompt: '把上一版到现在的改动整理成发布说明。\n\n- 每条一句话。' };
 
-test('a host starts with five built-in agents, those that only look on 只看, and writes nothing until one is changed', t => {
+test('a host starts with five built-in agents and the liaison, those that only look on 只看, and writes nothing until one is changed', t => {
   const { state, agents } = home(t);
   assert.deepEqual(agents.read().map(({ id, builtin, name, note, access, callable }) => [id, builtin, name, note, access, callable]), [
     ['coder', true, '写代码', '按要求改代码，在单独的工作副本里做', undefined, true],
@@ -33,10 +33,11 @@ test('a host starts with five built-in agents, those that only look on 只看, a
     ['plan-review', true, '审方案', '动工前对照最新代码挑漏洞', 'look', true],
     ['debug', true, '排查问题', '查清原因，不改代码', 'look', true],
     ['docs', true, '写文档', '按现有代码写说明', undefined, undefined],
+    ['liaison', true, '联络员', '收下队友没写给哪个会话的信，转给对的会话', 'look', undefined],
   ]);
   for (const agent of agents.read()) {
     assert.ok(agent.prompt.length > 0);
-    assert.deepEqual([agent.models, agent.public], [undefined, undefined]);
+    assert.deepEqual([agent.models, agent.public, agent.onDuty], agent.id === 'liaison' ? [undefined, true, true] : [undefined, undefined, undefined]);
   }
   assert.deepEqual(readdirSync(state), []);
 });
@@ -95,7 +96,7 @@ test('an agent made, changed, copied and deleted is the same after a restart', a
   agents.change({ action: 'change', id, change: { picks: { access: 'ask' } } });
   assert.deepEqual(row(reopen(), id), { id, builtin: false, ...text, public: false, access: 'ask' });
   agents.change({ action: 'delete', id });
-  assert.deepEqual(reopen().map(agent => agent.id), ['coder', 'review', 'plan-review', 'debug', 'docs', copy]);
+  assert.deepEqual(reopen().map(agent => agent.id), ['coder', 'review', 'plan-review', 'debug', 'docs', 'liaison', copy]);
   for (const input of [{ action: 'delete', id }, { action: 'change', id, change: { public: true } }]) {
     assert.throws(() => agents.change(input), { httpStatus: 404, detail: '这个智能体已经不在了。' });
   }

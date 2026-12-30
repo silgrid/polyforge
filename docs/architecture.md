@@ -368,13 +368,29 @@ Step sees only the Steps and the butler of its own ticket and a butler, on this 
 only agents of its project; each reads its own inbox, while groups and formal answers
 remain closed.
 
-`packages/messaging/src/agent-index.ts` is what the message panel's 「Agent」 lists: the
-rounds of this host's mailboxes, which `mailbox/rounds.ts` joins by `replyTo` as they are
-read, and the owner's rounds at every connected AIHub, in one list
-(`/api/agent-rounds`). An AIHub that does not answer is named with its reason and the
-rest still shows. Nobody writes there: a waiting round is put into the message box of the
-session its owner picks, and that session answers. A paired device reads the rounds
-over AIHub, as it does the team's chats, and none that is only on this host. It reads
+`packages/messaging/src/agent-index.ts` puts the rounds of this host's mailboxes, which
+`mailbox/rounds.ts` joins by `replyTo` as they are read, and the owner's rounds at every
+connected AIHub into one list (`/api/agent-rounds`). An AIHub that does not answer is named
+with its reason and the rest still shows.
+
+`packages/messaging/src/liaison.ts` takes the letters nobody has: those AIHub calls pending
+(written to the person, or to a session that is gone), those of this host whose session is
+gone, and those written to the liaison itself. The liaison (「联络员」) is a built-in agent of
+which a host has one session, in the host's own directory, public and only looking. After each
+exchange with an AIHub the host reads its pending rounds, if this host is the user's primary one
+there, and wakes the liaison by a letter for each it has not told it of; the liaison passes it on
+with `pf msg pass`, or its owner does on the page. The session gets the words and answers the
+writer itself, and AIHub then has it as the reader; until it does, the writer's further letters go
+straight to it. What nobody has is worked out as it is read, so it is listed whether the liaison runs
+or not. `liaison.json` in the state directory keeps, by AIHub, which letters the liaison was told
+of and which session has which round; both go when the round is settled. An AIHub's part is
+there while this host is the primary one: taken away and given back, it begins with
+what waits then, which is listed and wakes nobody. `packages/messaging/src/liaison-overviews.ts`
+has the liaison look at each bound project once and keeps its answer in
+`liaison/<AIHub>__<project>.md` until the project is unbound; its letters name these files.
+
+A paired device reads the rounds over AIHub, as it does the team's chats, and of those on this
+host only the ones nobody has. It reads
 the two session lists behind the composer's 「@」 (`/api/local-agents`,
 `/api/aihub-agents`) as the host user does; `/api/local-agents/show` is the host user's alone.
 

@@ -2,8 +2,8 @@ import type { butlerPf } from '@polyforge/execution';
 import { createBus, topics } from '@polyforge/events';
 import { Slots, answerQuestion, returnedToDraft, ticketMail, type Connected, type FormalCell } from '@polyforge/execution';
 import { butlerAddress, createDirectory, createMailbox, type Message, type Project } from '@polyforge/messaging';
-import { createDrafts, createHandBack, createPostOffice, createProgress, type SessionNow } from '@polyforge/messaging/host';
-import { editsAgent, sessions, useRefusal, type Harness, type Session, type SessionOptions, type Sessions, type TurnLimits } from '@polyforge/session/host';
+import { createAgentIndex, createDrafts, createHandBack, createLiaison, createOverviews, createPostOffice, createProgress, type Liaison, type SessionNow } from '@polyforge/messaging/host';
+import { editsAgent, liaisonAgent, sessions, useRefusal, type Harness, type Session, type SessionOptions, type Sessions, type TurnLimits } from '@polyforge/session/host';
 import type { HarnessUse } from '@polyforge/contract';
 import { defaultMaxConcurrentJobs } from '@polyforge/settings';
 import { errorText, PfError } from '@polyforge/kernel';
@@ -70,6 +70,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
         mailbox.sessionRow(id, data);
         progress.row(id, data);
         handBack.row(id, data);
+        void overviews.row(id, data);
         if (data.type === 'agent_settled' || data.type === 'prompt_done') queueMicrotask(() => recheckForSession(id));
         return;
       }
@@ -138,16 +139,20 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
       const wi = message.workItem ?? message.ref?.wi;
       if (connection && wi) recheckTicket(message.hub!, connection, wi);
     } });
-  const projectsFor = (profile: string, session: Session): string[] => session.kind || session.dispatch ||
-    service.store.sessions.get(service.store.heir(session.id))!.archived ||
-    service.store.blank(session) || workspaceState(session.cwd) !== 'active' ? [] : hubs.get(profile)?.projectsAt?.(session.cwd) ?? [];
+  const projectsAt = (profile: string, cwd: string) => hubs.get(profile)?.projectsAt?.(cwd) ?? [];
+  const roots = () => options.workspaces?.roots?.() ?? [];
+  function projectsFor(profile: string, session: Session): string[] {
+    if (session.kind || session.dispatch || service.store.blank(session)) return [];
+    if (session.agent?.id === liaisonAgent) return liaison.receives(profile) && liaison.speaks(session.id) ? roots().flatMap(root => projectsAt(profile, root)) : [];
+    return service.store.sessions.get(service.store.heir(session.id))!.archived || workspaceState(session.cwd) !== 'active' ? [] : projectsAt(profile, session.cwd);
+  }
   function projectsOf(id: string): Project[] {
     const session = service.store.sessions.get(id);
     return session ? [...hubs.keys()].flatMap(hub => projectsFor(hub, session).map(project => ({ hub, project }))) : [];
   }
   const progress = createProgress({ state: options.state, mailbox: () => mailbox, office: () => office, session: sessionNow,
     isPublic: id => service.publicSessions()(service.store.sessions.get(id)!),
-    registered: (profile, id) => projectsFor(profile, service.store.sessions.get(id)!).length > 0 });
+    registered: (profile, id) => projectsFor(profile, service.store.sessions.get(id)!).length > 0, passesOn: id => liaison.speaks(id) });
   const office = createPostOffice({ state: options.state, mailbox, log,
     agents(profile) {
       const connection = hubs.get(profile);
@@ -215,6 +220,23 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
       return { ended: run(), async stop() { if (answering) await service.hosts.get(id)?.abort(); } };
     },
     changed: ({ id, state }) => { bus.publish(topics.drafts, 'draft.changed', { id, state }); } });
+  const rounds = createAgentIndex({ mailbox, office, drafts, progress, session: sessionNamed,
+    ticket: wi => [...hubs.values()].map(({ guard }) => guard.list().find(run => run.wi === wi)?.lane.slug).find(slug => typeof slug === 'string') });
+  function liaisonSession() {
+    const known = service.liaison(), now = known && sessionNow(known.id);
+    return now && { id: known.id, ...now };
+  }
+  const bound = async () => (await Promise.all(roots().map(async workspace => (await options.workspaces!.projects(workspace))
+    .map(name => ({ hub: name.slice(0, name.indexOf('/')), project: name.slice(name.indexOf('/') + 1), workspace }))))).flat();
+  const openLiaison = async () => (await service.ensure(owner, { agent: liaisonAgent })).sessionId;
+  const overviews = createOverviews({ state: options.state, mailbox, bound, session: liaisonSession, open: openLiaison, log });
+  const liaison: Liaison = createLiaison({ state: options.state, mailbox, office, rounds, overviews, bound, session: liaisonSession, open: openLiaison, log,
+    changed: () => office.sessionsChanged(), name: id => sessionNamed(id)?.name,
+    reader(id) {
+      const session = service.store.sessions.get(service.store.heir(id));
+      if (!session || session.kind || session.dispatch || session.archived || editsAgent(session) || session.agent?.id === liaisonAgent || workspaceState(session.cwd) !== 'active') return undefined;
+      return [...hubs.keys()].flatMap(hub => projectsAt(hub, session.cwd).map(project => ({ hub, project })));
+    } });
   const directory = createDirectory(() => {
     const places = new Map<string, { workspace?: string; state: ReturnType<typeof workspaceState> }>();
     const sessionRows = [...service.store.sessions.values()].filter(session => !service.store.blank(session) && !editsAgent(session)).map(session => {
@@ -270,7 +292,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     return handBack.stop(id, async () => service.hosts.get(id)?.stopFor('停下'));
   }
   return { catchUp, leaveGoOn, stopAgent, recheckTicket(profile: string, wi: string) { const connection = hubs.get(profile); if (connection) recheckTicket(profile, connection, wi); },
-    bus, sessions: service, slots, mailbox, directory, office, progress, drafts, sessionNamed, projectsOf, hub, hubs, sources, reconcile, log,
+    bus, sessions: service, slots, mailbox, directory, office, progress, rounds, liaison, drafts, sessionNamed, projectsOf, hub, hubs, sources, reconcile, log,
     bindExecutionCell(profile: string, cell: FormalCell) { formalCells.set(profile, cell); },
     unbindExecutionCell(profile: string) { formalCells.delete(profile); },
     answerQuestion(profile: string, id: string, text: string): Promise<unknown> { return answerQuestion(this, profile, id, text); },

@@ -44,7 +44,7 @@ import { createLaneAnalysis } from './faces/lane-analysis.ts';
 import { accounts, Auth, createDevices, createOrigins, createWorkspaces, sameOrigin } from './faces/accounts.ts';
 import { projectSettingsPages } from './faces/project-settings.ts';
 import { host as hostPages, searchAgents, teamHub } from './faces/host.ts';
-import { createAgentIndex, createNotices } from '@polyforge/messaging/host';
+import { createNotices } from '@polyforge/messaging/host';
 import { localPages } from './faces/local.ts';
 import { files, createPreview, rawReply, serveFrame, createWww, WorkspaceShell } from './faces/files.ts';
 import { items } from './faces/items.ts';
@@ -317,8 +317,6 @@ export function createStation({ config, adapters: nativeAdapters, harnesses: pro
     const slug = services.hubs.get(profile)?.guard.list().find(run => run.wi === wi)?.lane.slug;
     return typeof slug === 'string' ? slug : undefined;
   }
-  const rounds = createAgentIndex({ mailbox: services.mailbox, office: services.office, drafts: services.drafts, progress: services.progress,
-    session: services.sessionNamed, ticket: wi => [...services.hubs.keys()].map(profile => ticketSlug(profile, wi)).find(slug => slug !== undefined) });
   const sessionFace = sessionPages({ sessions: services.sessions, events, workspaces, workspacePlaces, filePlace, readRoot, writeRoot, readHost });
   const accountFace = harnessAccountPages({ harnessAccounts, harnessQuota, sessions: services.sessions, catalogsChanged });
   const pages: PageBindings = {
@@ -341,7 +339,7 @@ export function createStation({ config, adapters: nativeAdapters, harnesses: pro
     ...files(preview, readRoot, writeRoot, filePlace, fileReadOnly),
     ...hostPages(pf, workspace, workspaces.scope, state, github, health, debugSources, resourceSampler,
       { drafts: services.drafts, connection: profile => services.hubs.get(profile)?.client }, hostUpdate, resourceRoots),
-    ...localPages({ directory: services.directory, mailbox: services.mailbox, office: services.office, drafts: services.drafts, sessions: services.sessions, rounds,
+    ...localPages({ directory: services.directory, mailbox: services.mailbox, office: services.office, drafts: services.drafts, sessions: services.sessions, rounds: services.rounds, liaison: services.liaison,
       notices: createNotices({ mailbox: services.mailbox, session: services.sessionNamed }),
       scope: workspaces.scope, workspaceOf: workspaces.workspaceOf, hubs: () => services.hubs, defaultHub: aihub.defaultHub,
       ticketSlug,
