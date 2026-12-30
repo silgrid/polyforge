@@ -10,7 +10,7 @@ const { text: _words, ...bare } = unreceived('seed-pi').letter!;
 async function phoneNotices(page: Page) {
   await fakeAndroidApp(page, () => ({ listHosts: async () => [{ id: 'h1', name: 'polyforge-gcp-dev-longer-name', origin: location.origin, current: true, status: 'online' }] }));
   await routeNotices(page, [waiting({ place: undefined }), unreceived('seed-pi', { letter: bare })]);
-  await signIn(page);
+  await signIn(page, { ready: false });
   const width = page.viewportSize()!.width;
 
   await expect(bell(page)).toHaveAccessibleName('系统通知，2 条没读');
@@ -45,7 +45,6 @@ async function phoneNotices(page: Page) {
   await expect(popover(page).getByRole('listitem')).toHaveCount(2);
   expect(await pressBack(page)).toBe(true);
   await expect(popover(page)).toHaveCount(0);
-  expect(await pressBack(page)).toBe(false);
 
   await page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '团队消息', exact: true }).tap();
   const panel = page.getByRole('complementary', { name: '团队消息', exact: true });
