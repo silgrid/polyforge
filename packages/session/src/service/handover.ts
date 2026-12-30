@@ -11,7 +11,8 @@ export function handover({ store, hostFor, sessionBusy, deliver, drop, calledOf,
     const atWork = [...store.sessions.values()].find(({ id, startedBy }) => startedBy === old.id && sessionBusy(id));
     return old.archived ? '会话已归档，不能交接。' : hostFor(old).stopRefusal('交接')?.text ?? (atWork && childUnfinishedText(calledOf(atWork)));
   }
-  async function run(old: Session, text: string, harness: Harness, chosen?: SessionInitialOptions, doing?: string): Promise<Session> {
+  /** `chosen`: another model goes on with what the old one was doing; else that is the note. */
+  async function run(old: Session, text: string, harness: Harness, chosen?: SessionInitialOptions): Promise<Session> {
     const { requested, access, agent, public: shared, pinnedAt } = old, name = calledOf(old).replace(/\s+/gu, ' ');
     const host = hostFor(old), started = [...store.sessions.values()].filter(row => row.startedBy === old.id);
     const why = refusal(old);
@@ -22,7 +23,7 @@ export function handover({ store, hostFor, sessionBusy, deliver, drop, calledOf,
       verify();
       const session = store.create(harness, old.cwd, { ...picks, access, agent, public: shared ?? false });
       try {
-        store.update(session, { title: name, pinnedAt, doing: doing ?? letter, asked: store.lastAsked(old) });
+        store.update(session, { title: name, pinnedAt, doing: chosen ? old.doing : letter, asked: store.lastAsked(old) });
         hostFor(session);
         await deliver({ id: session.id, source: 'agent', text: letter });
         verify();
