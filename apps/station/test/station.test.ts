@@ -3170,7 +3170,7 @@ test('an agent runs on Codex: alone it is picked, an empty session switches to i
   assert.deepEqual([moved.harness, (await meta(moved.id)).access, (await meta(moved.id)).agent], ['codex', presets.look, agent]);
 });
 
-test('an agent that follows the host\'s model drops an Effort it lacks', { timeout: 20_000 }, async t => {
+test("an agent that follows the host's model drops an Effort it lacks", { timeout: 20_000 }, async t => {
   const { config, state, workspace } = await setup(t);
   const missing = () => fakeAdapter({ available: false }).adapter;
   const codex = fakeAdapter();
