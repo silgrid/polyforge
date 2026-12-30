@@ -98,7 +98,7 @@ export function SessionList({ state, end }: { state: ReturnType<typeof useSessio
             : <p className="history-note">仅显示最近历史，更早记录暂不可见。</p>)}
           {readFailure !== undefined ? <HistoryFailure reason={readFailure} onRetry={retryHistory} />
             : loading && !cached ? <HistorySkeleton />
-            : loading ? null
+            : loading || pending ? null
             : !messages.length && !streaming && !history.wake && !history.notices?.some(notice => notice.source !== 'compaction' && notice.source !== 'error')
               && (history.tools.length || history.hasMore
                 ? <p className="history-note">暂无文本消息</p>

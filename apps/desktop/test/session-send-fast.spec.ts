@@ -151,6 +151,28 @@ test('an outcome the host never answered says so under the message; 刷新核对
   expect((await request.post('/__fixture/release', { data: { id: 'seed-pi' } })).ok()).toBe(true);
 });
 
+test('the hint of an empty session goes with the first message, and stays away when that does not arrive', async ({ page }) => {
+  await page.route(/\/api\/sessions\/seed-pi\?/, route => route.fulfill({ json: { sessionId: 'seed-pi', context: { hasMore: false, entryIds: [], messages: [] } } }));
+  await signIn(page);
+  await page.getByRole('button', { name: 'Pi 历史 Pi', exact: true }).click();
+  const hint = thread(page).getByText('开启一段新对话。', { exact: true });
+  await expect(hint).toBeVisible();
+  const { promise: held, resolve: refuse } = Promise.withResolvers<void>();
+  await page.route(/\/api\/agent\/seed-pi$/, async route => {
+    if (!isPrompt(route)) return route.fallback();
+    await held;
+    return route.fulfill({ status: 409, json: { error: '运行时正忙，请稍后再发。', accepted: false } });
+  });
+  await composer(page).fill('你好');
+  await sendButton(page).click();
+  const sent = message(page, '你好');
+  await expect(sent.getByRole('status')).toHaveText('正在发送…');
+  await expect(hint).toHaveCount(0);
+  refuse();
+  await expect(sent.getByRole('alert')).toContainText('运行时正忙');
+  await expect(hint).toHaveCount(0);
+});
+
 test('a picture sent with the message shows in it at once and once after the echo', async ({ page }) => {
   await openPi(page);
   const release = await holdPrompts(page);
