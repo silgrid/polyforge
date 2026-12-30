@@ -91,6 +91,11 @@ back. `src/hand-back.ts` does that: it replies to the last task delivered, under
 itself. Which turns work on a letter is decided there in one place (`worksOn`). When the starter
 stops the session, the reply is stored as read and wakes nobody.
 
+What the dispatched step of a run writes to an agent it started is an `own` task too, saved in the same turn of the
+guard as the handoff (`inTurn`), so neither slips past the other. `open(id)` tells whether such a session still owes an
+answer, letters on their way included, and holds the handoff back. `settle(id, words)` answers for one that is stopped, archived
+or deleted, and gives up the letters it never got; `undelivered` does it for a letter that fails later.
+
 A letter that asks something is followed instead (`src/progress.ts`, `createProgress`): one the side that
 opened the matter wrote last, from a session or ticket butler, and no task. From the turn it opened on, by the
 same `worksOn`, the reading host keeps in memory the tools used, the command that runs and since when, and reads

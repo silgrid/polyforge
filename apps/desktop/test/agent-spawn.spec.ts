@@ -86,6 +86,19 @@ test('a search finds started sessions by themselves, says who started each, and 
   await expect(rail(page).getByRole('button', { name: '已归档 1', exact: true })).toBeVisible();
 });
 
+test('what a step of a run started is not in the sidebar either; a search finds it, and it says which step that was', async ({ page }) => {
+  const world = spawnWorld();
+  world.sessions.push({ ...world.sessions[1]!, id: 'by-step', name: '核对两处说法', startedBy: 'step-1', fromStep: { run: 'note · run_8', step: 'write' } } as never);
+  expect((await page.request.post('/__fixture/reset', { data: world })).ok()).toBe(true);
+  await signIn(page);
+  await expect(items(page)).toHaveText(['修登录超时', '价格表支持多币种']);
+  await rail(page).getByRole('button', { name: '筛选会话' }).click();
+  await rail(page).getByRole('textbox', { name: '筛选会话' }).fill('两处说法');
+  await expect(row(page, '核对两处说法 Pi').locator('.shell-session-meta')).toHaveText('由 note · run_8 的步骤 write 派出');
+  await row(page, '核对两处说法 Pi').click();
+  await expect(from(page)).toHaveText('由 note · run_8 的步骤 write 派出');
+});
+
 test('without the session that started them they are listed at their own place, and say it is archived', async ({ page }) => {
   await open(page, { archived: [parent], testing: 'done' });
   await expect(items(page)).toHaveText(['看登录超时的改动', '手机宽度跑测试', '价格表支持多币种']);

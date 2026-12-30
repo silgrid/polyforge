@@ -44,7 +44,7 @@ export interface Connected {
 }
 export type MailCell = Pick<Connected, 'memberMailbox' | 'turnLimits' | 'projectOf' | 'directory'> & {
   guard: RunGuard;
-  tools: Pick<Connected['tools'], 'wake' | 'ended' | 'undelivered' | 'takeBrief'>;
+  tools: Pick<Connected['tools'], 'wake' | 'ended' | 'undelivered' | 'dispatched' | 'takeBrief'>;
   projects: { rowFor(project: string, wi: string): Pick<ReturnType<typeof butlerSession>, 'view' | 'attach'> | undefined };
   answering?(wi: string): boolean;
 };
@@ -56,12 +56,13 @@ function restartResume(guard: RunGuard, run: Run, message: Message, session: str
   return dispatch.round <= run.round ? guard.restartDispatch(run.wi, session, dispatch.round) : undefined;
 }
 
-export function ticketMail({ hubs, runs, cellFor, service, mailbox, workspaceState, protocolOf, log }: {
+export function ticketMail({ hubs, runs, cellFor, service, mailbox, waitsFor, workspaceState, protocolOf, log }: {
   hubs: ReadonlyMap<string, Connected>;
   runs(): MailCell | undefined;
   cellFor(profile: string): FormalCell | undefined;
   service(): Sessions;
   mailbox(): ReturnType<typeof createMailbox>;
+  waitsFor(session: string): string[];
   workspaceState(cwd: string): 'active' | 'disabled' | 'deleted';
   protocolOf(session: Session): string;
   log(line: string): void;
@@ -103,6 +104,9 @@ export function ticketMail({ hubs, runs, cellFor, service, mailbox, workspaceSta
   const memberSessions = (connection: MailCell, run: Run) => [run.session,
     ...Object.values(connection.guard.members(run.wi).woken).filter(woken => woken.live).map(woken => woken.session)]
     .filter((id): id is string => id !== undefined);
+  const startedBy = (id: string, from: string) => service().store.sessions.get(sessionIDOf(from) ?? '')?.startedBy === id;
+  const formalTurn = (id: string) => { const found = viewOf(id); return found?.connection.tools.dispatched(id) ? found : undefined; };
+  const refusedTurn = () => new PfError('AUTH-403', '还没轮到你，不能派。先用 pf msg send 说。');
   function stayRound(id: string): boolean {
     const found = viewOf(id);
     const run = found && runOf(found.connection, found.view.wi);
@@ -112,6 +116,7 @@ export function ticketMail({ hubs, runs, cellFor, service, mailbox, workspaceSta
       return waking.has(`${found.profile}\0${run.wi}\0${view.step}`) ||
         mailbox().pending([`session:${connection.guard.members(run.wi).agents[view.step]}` as LocalAddress]).length > 0;
     }
+    if (waitsFor(id).length || mailbox().pending([`session:${id}`]).some(({ message }) => startedBy(id, String(message.from)))) return true;
     const butler = connection.projects.rowFor(run.lane.project, run.wi)?.view().sessionId;
     return connection.tools.undelivered(id) || [...waking].some(key => key.startsWith(`${found.profile}\0${run.wi}\0`)) ||
       [...memberSessions(connection, run), butler].some(other => other && other !== id && (service().hosts.get(other)?.status().running || service().quotaUntil(other))) ||
@@ -248,6 +253,14 @@ export function ticketMail({ hubs, runs, cellFor, service, mailbox, workspaceSta
     finally { if (keeping.get(key) === next) keeping.delete(key); }
   }
   const rules = {
+    async inTurn(session, save) {
+      const found = formalTurn(session);
+      if (!found) throw refusedTurn();
+      return found.connection.guard.withStep(found.view.wi, session, () => {
+        if (!formalTurn(session)) throw refusedTurn();
+        return save();
+      });
+    },
     members: { fixedStep: session => firstOf(connection => connection.memberMailbox?.fixedStep?.(session)), resolve: memberFor },
     ticketOpen: ticketIsOpen,
     dispatchOf(id) {
@@ -430,5 +443,5 @@ export function ticketMail({ hubs, runs, cellFor, service, mailbox, workspaceSta
       if (session?.kind === 'workflow') throw new PfError('CORE-404', 'Reply target instance not found.');
     },
   } satisfies Partial<MailboxPorts>;
-  return { cells, viewOf, runOf, runForWi, stayRound, recheckTicket, recheckForSession, takeNextForDispatch, persistFormal, rules };
+  return { cells, viewOf, runOf, runForWi, stayRound, formalTurn, refusedTurn, recheckTicket, recheckForSession, takeNextForDispatch, persistFormal, rules };
 }

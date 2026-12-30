@@ -23,6 +23,8 @@ function candidateSpec(harness?: string, model?: string, effort?: string): strin
   return `${harness}:${model}${effort ? `:${effort}` : ''}`;
 }
 
+const keepsStarted = new Set<string | undefined>(['handed_off', 'station_restart', 'host_closing']);
+
 export function steps(options: RunOptions, parts: RunParts, cleanup: (session: string) => void) {
   const { hub, guard, sessions } = options;
   type Entry = {
@@ -90,6 +92,7 @@ export function steps(options: RunOptions, parts: RunParts, cleanup: (session: s
     issued.delete(session);
     entry?.stopBrief?.();
     entry?.dispatch.revoke();
+    if (!keepsStarted.has(cause)) await options.stopStarted?.(session);
     try { await sessions?.stop({ kind: 'user' }, { id: session }); }
     finally {
       // Not before: its commands may still wind down, and the next exclusive one would start beside them.
@@ -139,6 +142,9 @@ export function steps(options: RunOptions, parts: RunParts, cleanup: (session: s
       await close(session, 'stopped');
       if (guard.get(wi).session === session) await guard.apply(wi, { kind: 'step.ended', session, cause: 'stopped', ...held })
         .catch(error => { if (guard.get(wi).session === session) throw error; });
+    } else {
+      const last = guard.ledger(wi).findLast(({ change }) => change.kind === 'step.started' || (change.kind === 'step.ended' && change.cause === 'station_restart'))?.change;
+      if (last?.kind === 'step.ended') await options.stopStarted?.(last.session);
     }
     await script.stop(wi);
     await guard.stopAll(wi, 'stopped');
@@ -468,5 +474,6 @@ export function steps(options: RunOptions, parts: RunParts, cleanup: (session: s
     });
   }
   const undelivered = (session: string) => issued.get(session)?.stopBrief !== undefined;
-  return { undelivered, step, stop, ended, close, release, acquireSlot, takeBrief, wake, withSteps };
+  const dispatched = (session: string) => issued.has(session) && (guard.view(session)?.round ?? 0) > 0;
+  return { undelivered, dispatched, step, stop, ended, close, release, acquireSlot, takeBrief, wake, withSteps };
 }

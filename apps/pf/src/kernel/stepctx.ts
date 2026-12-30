@@ -26,11 +26,11 @@ export function stepModeNote(env: Env): string {
   return `step mode: ${stepMarkerEnv}=${env[stepMarkerEnv] ?? ''} and ${stepDaemonIDEnv}=${env[stepDaemonIDEnv] ?? ''} are set — unset both if this is not a workflow step`;
 }
 
-const stepRefused = new Set(['doctor', 'run']);
+const stepRefused = new Set(['doctor', 'run']), stepAgent = new Set(['self', 'list', 'show', 'start', 'stop']);
 
 export function stepRefusal(cmd: Command, env: Env, args: readonly string[] = []): PfError | null {
   const action = args[0] ?? '';
-  if (cmd.name === 'agent') return action === 'self' || action === 'list' || action === 'show' ? null : stepAccessRefusal(cmd.name, env);
+  if (cmd.name === 'agent') return stepAgent.has(action) ? null : stepAccessRefusal(cmd.name, env);
   if (cmd.name === 'msg') {
     if (action === 'send' || action === 'reply' || action === 'status') return null;
     if (action === 'inbox' && args.some(arg => arg === '--agent' || arg.startsWith('--agent='))) return null;

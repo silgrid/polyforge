@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Session, Workspace } from '@polyforge/contract';
-import { agentsKey, groupSessions, placeLabel } from '../src/session/model/session-groups.ts';
+import { agentsKey, groupSessions, placeLabel, stepStarter } from '../src/session/model/session-groups.ts';
 
 const row = (id: string, fields: Partial<Session> = {}): Session => ({
   id, title: id, cwd: '/w/a', harness: 'pi', archived: false, workspace: '/w/a', general: false, lastMessageAt: 1, ...fields,
@@ -193,4 +193,12 @@ test('the place of a session names its project too, where its workspace has seve
   assert.equal(place(bound('polyforge', '网关'), 'gmi/网关'), '代码审查 · 网关 · A');
   assert.equal(place(bound('polyforge', '网关')), '代码审查 · A');
   assert.equal(place(bound('polyforge'), 'gmi/polyforge'), '代码审查 · A');
+});
+
+test('what a step sent out is left out of the list, a search still finds it, and it says which step that was', () => {
+  const sent = row('look it over', { startedBy: 'gone', fromStep: { run: 'note · run_8', step: 'write' } }), sessions = [row('plain'), sent];
+  assert.deepEqual(ids(group(sessions).workspaceGroups[0]!.rows), ['plain']);
+  assert.deepEqual(ids(group(sessions, { term: 'look' }).workspaceGroups[0]!.rows), ['look it over']);
+  assert.deepEqual([stepStarter(sent), stepStarter({ ...sent, fromStep: {} }), stepStarter(row('plain'))],
+    ['由 note · run_8 的步骤 write 派出', '派它的步骤已经不在了', undefined]);
 });

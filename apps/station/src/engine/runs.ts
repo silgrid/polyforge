@@ -34,6 +34,7 @@ export function assembleRuns(services: StationServices, tokens: TokenRegistry, c
       services.recheckTicket(hub, run.wi);
     },
     home: workspace => join(workspace, CapsulesDir), reap: wi => reapOrphans({ wi, daemonID }),
+    waitsFor: services.waitsFor, stopStarted: services.stopStarted,
     memberFailed: failure => { bus.publish(topics.run(hub, failure.wi), 'member.failed', failure); },
     dispatch(wi, step) {
       const token = tokens.mint({ kind: 'step', cell: hub, project, wi, step, round: 0, spawnN: runs.guard.get(wi).seq });

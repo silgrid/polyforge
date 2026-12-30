@@ -31,7 +31,7 @@ const openerOf = (run: Run) => run.opener ?? laneOf(run).opener;
 const refused = (text: string) => new PfError(ERROR_CODES.ErrDaemonConflict, text);
 
 export type WorkflowRunsOptions = Pick<GuardOptions, 'root' | 'slots' | 'deadlineCause' | 'heldMs' | 'sessionMessages' | 'crashpoint'>
-  & Pick<RunOptions, 'sessionHarness' | 'dispatch' | 'memberFailed'> & {
+  & Pick<RunOptions, 'sessionHarness' | 'dispatch' | 'memberFailed' | 'waitsFor' | 'stopStarted'> & {
   bus: Bus;
   sessions: NonNullable<RunOptions['sessions']> & SessionOptions['sessions'];
   mailbox: NonNullable<RunOptions['mailbox']> & SessionOptions['mailbox'];

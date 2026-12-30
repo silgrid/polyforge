@@ -231,13 +231,16 @@ only as said below for `coder`.
   does not reach the other. It cannot start others. When it needs the user's confirmation, the
   card appears in this session and the user answers it here. One that waits for that during a host update does
   not go on by itself: the letter that comes says it was cut off.
+- A workflow step may start one while it is its turn, and cannot hand off before each has answered; the refusal
+  names those still open. One that it stops counts as answered, and its waiting letters are not kept.
 - From a session that is public to teammates the other one changes things without asking when the
   user's own words opened this turn, or the answer to a task from such a turn did. In any other turn,
   as one a letter opened, the task is an ordinary letter: it asks the user before it changes anything.
 
 | Refusal | What to do |
 |---|---|
-| 「只有会话里能派智能体。」 | A terminal cannot start one: run it in a session. |
+| 「只有会话里能派智能体、停派出去的会话。」 | A terminal cannot: run it in a session, to stop one in the session that started it. |
+| 「还没轮到你，不能派。…」 | You are a workflow step that was only woken: say what you need with `pf msg send`. |
 | 「没有智能体「…」。现在有：…」, 「写明 --agent 或 --harness。…」 | Named by the user: take the one meant from the list. Your own choice: take none of these, go on in the order. |
 | 「… 尚未就绪…现在能用的：…」 | Rule 7 lists the agent without a harness and the user named no harness: `--harness` with one of these. Any other: change nothing by yourself, tell the user when they named it, else go on in the order. |
 | 「有几个「…」，写编号。…」 | Use the id beside the one meant. |
@@ -245,7 +248,6 @@ only as said below for `coder`.
 | 「--project 要和 --agent 一起写。」 | Name an agent, or leave `--project` out. |
 | 「你是别的会话派出来的，不能再派别人。…」 | Do it yourself, or say in the answer what should be started. |
 | 「这个会话不能联网，派出去的也不能，Antigravity 做不到。…」 | As for 「… 尚未就绪…」 above, with Pi, Claude Code or Codex to choose from. |
-| 「只有会话里能停派出去的会话。」 | Run it in the session that started it. |
 | 「你派出去的会话里没有「…」。现在有：…」, 「有几个「…」，写地址。…」 | Take the address from the list. |
 | 「你没有派出去的会话。」 | There is nothing of this session's to stop; the user can stop another in its page. |
 | 「会话开了，任务没送进去：…」 | The session is there: send the task again with `pf msg send`. |

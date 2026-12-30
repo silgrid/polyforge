@@ -36,11 +36,12 @@ export function Composer({ state: pane, panel: { transport, connection, onActivi
   const embedded = landmark !== 'main' || record;
   const onGone = () => (input.current ?? pane.scroll.thread.current?.closest('dialog'))?.focus({ preventScroll: true });
   const asking = started.filter(({ state }) => state === 'awaiting');
+  const asked = asking.map(({ row }) => <StartedDialogs key={row.id} transport={transport} connectionKey={connection.key} row={row} onActivity={onActivity} />);
   const background = <SessionBackground harness={pane.known} items={runningWork(tools, history.tools, tasks)} started={started} onStarted={id => { setDetail(undefined); setGiven(id); }}
     onOpen={key => { setDetail(undefined); setGiven(undefined); setReveal({ key }); }} reveal={reveal} asked={asking.at(-1)?.row.id ?? dialogs.at(-1)?.dialog.id}
     onDetail={taskId => { setGiven(undefined); setDetail(tasks.find(task => task.taskId === taskId)); }} onGone={onGone} />;
   if (record) return <div className="session-dock"><div className="session-dock-column">
-    <div className="session-notices">{error && <p className="session-notice" role="alert">{error}</p>}</div>
+    <div className="session-notices">{error && <p className="session-notice" role="alert">{error}</p>}{asked}</div>
     <div className="session-meta">
       <span className="session-sr-only">{ready ? '实时事件已连接' : '主机 API'}</span>
       <ContextMeter usage={usage} harness={session.harness} showUnknown />
@@ -66,7 +67,7 @@ export function Composer({ state: pane, panel: { transport, connection, onActivi
         {stopPending && showStop && <p className="session-notice" role="status">已发起停止，等待主机确认。</p>}
         {stopOverdue && status.running && <p className="session-notice" role="status">主机尚未确认停止，会话仍在运行。</p>}
         {dialogs.map(request => <DialogCard key={`${request.watch}:${request.dialog.id}`} request={request} onAnswer={value => answer(request, value)} />)}
-        {asking.map(({ row }) => <StartedDialogs key={row.id} transport={transport} connectionKey={connection.key} row={row} onActivity={onActivity} />)}
+        {asked}
         {status.awaiting && !dialogs.length && <p className="session-notice" role="status">正在等待输入请求；未显示时可在此停止。</p>}
         {modelOut && <ModelOut key={modelOut.tried.length} out={modelOut} harness={session.harness} models={catalogModels} onNext={nextModel} />}
         {unavailable && <p className="muted">{unavailable}</p>}

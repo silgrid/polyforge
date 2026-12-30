@@ -293,6 +293,22 @@ test('票管家输入框: 输入只发到票管家会话；步骤浮框只读，
   await expect(runningRow).toBeFocused();
 });
 
+test('步骤浮框: 它派出去的子 agent 要你确认时，在只读的浮框里答', async ({ page }) => {
+  await routeWorkItem(page);
+  await resetHost(page, true, { sessions: [{ id: 'by-step', name: '核对两处说法', harness: 'pi', cwd: '/fixture/work', context: [], startedBy: 'step-review',
+    fromStep: { run: 'polyforge#473', step: 'review' }, running: true }] });
+  await connect(page);
+  expect((await page.request.post('/__fixture/dialog', { data: { id: 'by-step', dialog: { id: 'lint', method: 'confirm', title: '运行这条命令？', message: 'npm run lint' } } })).ok()).toBe(true);
+  await (await openWorkItem(page)).getByRole('button', { name: /正在运行的步骤/ }).click();
+  const popover = page.locator('.run-step-popover:visible'), asked = popover.locator('.session-dialog').filter({ hasText: '子 agent「核对两处说法」' });
+  await expect(asked).toContainText('npm run lint', { timeout: 15_000 });
+  await expect(popover.locator('textarea')).toHaveCount(0);
+  const answered = page.waitForRequest(request => request.method() === 'POST' && request.url().includes('by-step'));
+  await asked.getByRole('button', { name: '允许' }).click();
+  await answered;
+  await expect(asked).toHaveCount(0);
+});
+
 test('票管家输入框: 没有票管家会话时写明尚未开始且无输入框；工具步骤的运行行不可点', async ({ page }) => {
   const runs = {
     wi_run473: {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { normalize, permit, presets, type Access, type StepAccess, type ToolAsk } from '../../src/access/index.ts';
+import { normalize, permit, presets, stepAccess, type Access, type StepAccess, type ToolAsk } from '../../src/access/index.ts';
 
 const cwd = '/work/proj';
 const session = (tool: ToolAsk, access: Access, unattended = false) => permit(tool, { access, unattended, cwd });
@@ -53,4 +53,10 @@ test('a step goes by its own files and deny, never by the session\'s permission'
   assert.equal(step(write('artifacts/plan.md'), { files: 'read-only' }), 'allow');
   assert.equal(step(write('repos/polyforge/a.ts'), { files: 'read-only' }), 'deny');
   assert.equal(step({ kind: 'unknown' }, {}), 'deny');
+});
+
+test('a step that says nothing of its files may write them, and one that says nothing of the network has none', () => {
+  assert.deepEqual(stepAccess(), { autonomy: 'full', files: 'any', network: 'off', confirm: [], deny: [] });
+  assert.deepEqual(stepAccess({ files: 'read-only', network: 'open', deny: ['push'] }), { autonomy: 'full', files: 'read-only', network: 'open', confirm: [], deny: ['push'] });
+  assert.equal(step({ kind: 'web' }, {}), 'deny');
 });

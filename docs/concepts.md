@@ -167,7 +167,9 @@ the owner or other tickets only queues. A tool step
 (sync, publish, merge) stops all awake members before running and queues mail
 until it ends; `pf run stop` also stops them for that moment only, so later
 mail still wakes them (already queued letters may wake them immediately) —
-pause or park the ticket to keep it stopped. A script step stops nobody. After a station restart or kill
+pause or park the ticket to keep it stopped. A script step stops nobody. The
+dispatched step may [send out agents](reference/workflow-contract.md#sending-out-agents) of its own, one
+level deep, with no more permission than it has, and hands off once each has answered. After a station restart or kill
 -9 the current step is recorded as interrupted and waits for the ticket
 butler's `--resume`; live woken steps are not restarted automatically, their
 wake mark is cleared and the ticket butler receives `member.failed`.

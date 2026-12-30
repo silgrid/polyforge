@@ -18,6 +18,8 @@ export function starterOf(sessions: readonly Session[], { startedBy }: Session):
   return starter && !starter.archived && !starter.deletedWorkspace ? starter : undefined;
 }
 
+export const stepStarter = ({ fromStep }: Session) => fromStep && (fromStep.step ? `由 ${fromStep.run} 的步骤 ${fromStep.step} 派出` : '派它的步骤已经不在了');
+
 export const conversationHarnesses = (sessions: readonly Session[], row: Session) =>
   [...new Set([row, ...sessions.filter(other => latestStretchOf(sessions, other).id === row.id)].map(({ harness }) => harnessLabel(harness)))];
 
@@ -86,7 +88,7 @@ export function groupSessions({ sessions: rows, workspaces, filter, inUse, term 
   const pickable = sessions.filter(row => !row.archived && shown(row)), current = sessions.filter(row => !row.archived && !row.onDuty);
   const onDuty = pickable.filter(row => row.onDuty), dutyRows = onDuty.filter(matches).sort((a, b) =>
     a.agent!.name.localeCompare(b.agent!.name) || groupLabel(a, workspaces).localeCompare(groupLabel(b, workspaces)));
-  const own = current.filter(row => !starterOf(sessions, row));
+  const own = current.filter(row => !row.fromStep && !starterOf(sessions, row));
   const kept = [...own.filter(isPinned).map(row => row.id), ...current.flatMap(row => row.startedBy && inUse.has(row.id) ? row.startedBy : [])];
   const { visible, filtered: filteredCount, aged: agedCount } = filterSessions(own, filter, new Set([...inUse, ...kept]));
   const archived = sessions.filter(row => row.archived && shown(row));

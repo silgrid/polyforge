@@ -25,7 +25,7 @@ import { mayBePublic, type Sharing } from './sharing.ts';
 import { admissionDeferredFailure, admissionFailure, requireWorkflowHostSession, type Principal, type Ref, type SessionOptions, type Turns } from './turns.ts';
 
 export function createPages(options: SessionOptions, store: SessionStore,
-  { admit, deliver, drop, holdSession, hostFor, hostOf, sessionBusy, exited, switching, settled, writeNote, say }: Pick<Turns, 'admit' | 'deliver' | 'drop' | 'holdSession' | 'hostFor' | 'hostOf' | 'sessionBusy' | 'exited' | 'switching' | 'settled' | 'writeNote' | 'say'>,
+  { admit, deliver, drop, holdSession, hostFor, hostOf, sessionBusy, exited, switching, settled, writeNote, say, accessOf }: Pick<Turns, 'admit' | 'deliver' | 'drop' | 'holdSession' | 'hostFor' | 'hostOf' | 'sessionBusy' | 'exited' | 'switching' | 'settled' | 'writeNote' | 'say' | 'accessOf'>,
   { publicByDefault, publicSessions }: Sharing,
   harnessAvailable: (harness: Harness) => Promise<boolean>) {
   const harnessFact = (harness: Harness) => options.facts?.[harness] ?? harnessFacts[harness];
@@ -85,7 +85,8 @@ export function createPages(options: SessionOptions, store: SessionStore,
     const own = [...store.sessions.values()].filter(row => row.agent?.id === id && !row.startedBy && !row.archived);
     return Object.fromEntries(own.sort((a, b) => store.lastMessageAt(a) - store.lastMessageAt(b)).map(row => [placeOf(row.cwd), row.id]));
   }
-  const named = ({ agent, startedBy, handedTo }: Session) => ({ ...(agent && { agent: { id: agent.id, name: agent.name, ...(agent.project && { project: agent.project }) } }), ...(startedBy && { startedBy }),
+  const fromStep = (startedBy = '') => store.sessions.get(startedBy)?.dispatch === 'step' && { fromStep: options.stepOf?.(startedBy) ?? {} };
+  const named = ({ agent, startedBy, handedTo }: Session) => ({ ...(agent && { agent: { id: agent.id, name: agent.name, ...(agent.project && { project: agent.project }) } }), ...(startedBy && { startedBy }), ...fromStep(startedBy),
     ...(handedTo && { handedTo }) });
   const tallyOf = (session: Session) => store.stretches(session.id).map(id => store.tally(store.sessions.get(id)!))
     .reduce((sum, own) => sum && own && { ...own, messages: sum.messages + own.messages, rounds: sum.rounds + own.rounds, worked: sum.worked + own.worked });
@@ -313,7 +314,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
 
   /** A session another one starts, in its directory. `--harness` with no agent opens an ordinary one. */
   async function startFrom(_principal: Principal, id: string, { agent: wanted, harness, model, effort, project, text }: Record<string, unknown> & { text: string }) {
-    const parent = store.sessions.get(id)!;
+    const parent = store.sessions.get(id)!, above = accessOf(parent);
     if (parent.startedBy) throw refused(403, '你是别的会话派出来的，不能再派别人。自己做，或者在回答里写明要派什么。');
     if (harness !== undefined && !isHarness(harness)) throw refused(400, `没有这个 Harness：${harness}`);
     const agent = wanted === undefined && harness ? undefined : agentNamed(wanted);
@@ -331,10 +332,10 @@ export function createPages(options: SessionOptions, store: SessionStore,
       const [head = { harness: first }, ...behind] = at < 0 ? [] : models.slice(at);
       models = [{ ...head, ...picks }, ...behind];
     }
-    const { harness: on, start, place } = agent ? await agentStart({ ...agent, models }, await projectFor(parent, project), parent.access)
+    const { harness: on, start, place } = agent ? await agentStart({ ...agent, models }, await projectFor(parent, project), above)
       : { ...await harnessStart(harness!, undefined), place: undefined };
     const picks = models.length ? {} : picksFor(on);
-    const access = strictest(start.access ?? allowAll, parent.access ?? allowAll);
+    const access = strictest(start.access ?? allowAll, above ?? allowAll);
     const cannot = offline(on, access);
     if (cannot) throw refused(409, cannot);
     const child = store.create(on, parent.cwd, { ...start, ...((picks.model || picks.effort) && { requested: { ...(!picks.model && start.requested), ...picks } }),
@@ -363,6 +364,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
   async function archive(item: Session): Promise<void> {
     refuseChanging(item.id, '归档');
     store.update(item, { archived: true });
+    await options.onLeaving?.(item, '它被归档了，没做完。');
     try { await stopFor(item.id, '归档'); }
     catch (error) { store.update(item, { archived: undefined }); throw error; }
   }
@@ -442,6 +444,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
     const item = store.sessions.get(id);
     if (!item) throw refused(404, 'Session not found.', { ok: false, outcome: 'refused' });
     requireWorkflowHostSession(_principal, item);
+    await options.onLeaving?.(item, '它被删掉了，没做完。');
     await stopFor(id, '删除');
     if (removeWorktrees && item.harness === 'pi') {
       const roots = worktreeRoots();

@@ -20,7 +20,7 @@ export type Claim = {
   project: string; lane: string; slug?: string; pin?: LanePin; settings: ProjectSettings; seq?: number; content?: string; goal?: string;
   repos: { name: string; source: string; target: string; branch?: string; adopt?: string; wip?: string }[];
 };
-export type StartOptions = Pick<RunOptions, 'dispatch' | 'memberFailed' | 'sessionHarness'> & {
+export type StartOptions = Pick<RunOptions, 'dispatch' | 'memberFailed' | 'sessionHarness' | 'waitsFor' | 'stopStarted'> & {
   claim?(wi: string, signal?: AbortSignal): Promise<Claim>;
   snapshot?: ReturnType<typeof workflow>['lanes']['snapshot'];
   pin?(wi: string, pin: LanePin): Promise<void>;
@@ -93,6 +93,8 @@ export function namedCandidate(name?: string): Pick<Start, 'harness' | 'requeste
   return pick;
 }
 
+const startedRule = '轮到你时，可以把一块活派给子 agent：`pf agent start --agent <智能体>` 或 `--harness <Harness>`，加 `--text "<任务>"`；它们在同一个目录里做，权限不比你宽，做完把结论写信给你。都有结论了才能交接，不用查、不用轮询；不要了就 `pf agent stop <名字或地址>`。';
+
 export function sessionStepParts(workspaceOf: (run: Run) => string | undefined): Pick<RunParts, 'prepare' | 'opening' | 'cleanup'> {
   return {
     prepare(asked, harness, run) {
@@ -104,7 +106,7 @@ export function sessionStepParts(workspaceOf: (run: Run) => string | undefined):
         ? `# Workspace rules (${rules.path})\n\n${rules.content}` : undefined;
       return { access, ruleText, ...(harness === 'pi' && rules && { env: { [STEP_WORKSPACE_RULES_ENV]: rules.path } }) };
     },
-    opening: () => conciseRule(),
+    opening: () => `${conciseRule()}\n\n${startedRule}`,
     cleanup: cleanupDispatch,
   };
 }

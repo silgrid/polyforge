@@ -80,12 +80,14 @@ export function runs(options: RunOptions, parts: RunParts) {
       const run = guard.get(p.wi!);
       const current = await parts.heads(run);
       const row = await guard.handoff(run.wi, p.session!, async active => {
+        const waits = options.waitsFor?.(p.session!) ?? [];
+        if (waits.length) throw new PfError(ERROR_CODES.ErrDaemonConflict, `还在等${waits.map(name => `「${name}」`).join('、')}的结论，不能交接。等它来信，或者先停掉它：pf agent stop <名字或地址>`);
         const metric = (run.lane.header.steps as readonly LaneStep[]).find(s => s.id === run.step)?.metric;
         const header = validateHandoff(input, metric);
         if (input.status === 'done') await options.stepServices?.flush?.(active);
         return handoff(dir(run.wi), active, current, input, header);
       });
-      await life.close(p.session!);
+      await life.close(p.session!, 'handed_off');
       return row;
     },
   };

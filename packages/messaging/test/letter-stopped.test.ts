@@ -222,3 +222,40 @@ test('an AIHub hears of its own letters alone', async t => {
   await two.settle();
   assert.deepEqual([told('red'), told('blue')], [[], ['msg_blue']]);
 });
+
+test('a task of a step is open from the moment it is saved until it is answered, by the agent or for it', async t => {
+  const state = mkdtempSync(join(tmpdir(), 'step-tasks-')), [step, child] = [`session:${A}`, `session:${B}`] as LocalAddress[];
+  t.after(() => rmSync(state, { recursive: true, force: true }));
+  const dispatch = { session: A, step: 'write', round: 1 };
+  let busy = false, mine = true;
+  const now: SessionNow = { running: false, awaiting: false, background: [], away: false, closed: false, gone: false, stopped: false, answers: () => [] };
+  const mailbox: ReturnType<typeof createMailbox> = createMailbox({ state, bus: { publish() {}, snapshotOf() {} }, projectOf: () => undefined, dispatchOf: id => id === A ? dispatch : undefined,
+    agent: id => id === B ? { name: 'B', startedBy: A } : undefined,
+    admitMail({ message }) {
+      if (busy) return { outcome: 'deferred', reason: 'busy', wait: false };
+      mailbox.sessionRow(B, { type: 'message_end', message: { role: 'user', requestId: message.id } });
+      return { outcome: 'accepted' };
+    },
+    async inTurn(_, save) { if (!mine) throw new Error('not its turn'); return save(); } });
+  const handBack = createHandBack({ log() {}, mailbox: () => mailbox, session: id => id === B ? now : undefined, letters: () => ({ failed() {}, over() {} }), takesOver: () => false });
+  const send = (text: string) => mailbox.local({ kind: 'step', address: step, dispatch }).send({ to: child!, text });
+  const said = () => mailbox.lettersIn(step!).map(({ text, read }) => [text, read]);
+
+  assert.equal(handBack.open(B), false);
+  await send('one');
+  assert.equal(handBack.open(B), true);
+  handBack.attempt(B);
+  await delay(5);
+  assert.deepEqual([handBack.open(B), said()], [false, [['做完了，没有写结论。', false]]]);
+  busy = true;
+  await send('two');
+  await send('three');
+  assert.equal(handBack.open(B), true);
+  assert.equal(await handBack.settle(B, '它被归档了，没做完。'), 2);
+  assert.deepEqual([handBack.open(B), said().length, mailbox.pending([child!])], [false, 2, []]);
+  assert.match(String(said()[1]![0]), /第 1 件：它被归档了，没做完。[\s\S]*第 2 件：它被归档了，没做完。/);
+  assert.equal(await handBack.settle(B, 'again'), undefined);
+  mine = false;
+  await assert.rejects(send('four'), /not its turn/);
+  assert.equal(handBack.open(B), false);
+});

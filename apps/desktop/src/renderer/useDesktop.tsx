@@ -43,7 +43,7 @@ import type { ClientState, SidePanelChoice } from '@polyforge/ui/kit/state';
 import { call, hostBackground, onHostBackground } from '@polyforge/ui/kit/browser';
 import { useAgents, type AgentsClient, type AgentStart } from '@polyforge/ui/session/agents';
 import { backgroundSessions, sessionActivity, sessionsInView, withStarted } from '@polyforge/ui/session/model';
-import { agentsKey, directoryLabel, groupKey, groupLabel, groupSessions, heirOf, placeLabel, removedWorkspaceLabel, starterOf, workspaceKey } from '@polyforge/ui/session/model';
+import { agentsKey, directoryLabel, groupKey, groupLabel, groupSessions, heirOf, placeLabel, removedWorkspaceLabel, starterOf, stepStarter, workspaceKey } from '@polyforge/ui/session/model';
 import { invalidateSessionOptions, useHarnessSetup } from '@polyforge/ui/models';
 import { sessionReplaced } from '@polyforge/ui/messaging';
 import { onPhone, phoneShell, useBackLayer, usePhone } from '@polyforge/ui/kit/browser';
@@ -398,7 +398,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   const listedPlace = (row: Session) => placed(starterOf(all, row) ?? row);
   const sessionPlace = session && listedPlace(session);
   const activity = sessionActivity(all, connection?.list, inView, background), railActivity = withStarted(activity, all);
-  const railPlace = (row: Session) => { const starter = starterOf(all, row); return starter ? `由「${starter.title}」派出` : row.agent && placeLabel(row, registered); };
+  const railPlace = (row: Session) => { const starter = starterOf(all, row); return stepStarter(row) ?? (starter ? `由「${starter.title}」派出` : row.agent && placeLabel(row, registered)); };
   const archiveOpen = showArchived && archivedCount > 0;
   useEffect(() => { if (!archivedCount) setShowArchived(false); }, [archivedCount]);
   const sessionGroup = sessionPlace && groupKey(sessionPlace), followed = useRef<string>(undefined);

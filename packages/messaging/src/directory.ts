@@ -18,6 +18,7 @@ export type DirectorySession = {
   dispatch?: 'step';
   kind?: string;
   nonSession?: boolean;
+  startedBy?: string;
 };
 export type DirectoryMapping = {
   cell: string;
@@ -98,7 +99,7 @@ const inProject = ({ scope, projects }: Member, { cell, project }: { cell?: stri
   (!cell && !project) || (projects ?? [scope]).some(own => (!project || own.project === project) && (!cell || own.cell === cell));
 
 function visible(actor: DirectoryActor, member: Member): boolean {
-  if (actor.kind === 'user' || actor.kind === 'session') return true;
+  if (actor.kind === 'user' || actor.kind === 'session' || (actor.kind === 'step' && member.startedBy === actor.id)) return true;
   return inProject(member, actor) && (actor.kind === 'butler' && actor.cell !== RunsScope.hub || member.scope.wi === actor.wi);
 }
 
@@ -191,6 +192,7 @@ function buildMembers(input: DirectoryInput, includeArchived: boolean): Member[]
       ...(session.model && { model: session.model }),
       state: session.state ?? (session.inFlight ? 'running' : 'idle'),
       ...(session.lastActiveAt && { lastActiveAt: session.lastActiveAt }),
+      ...(session.startedBy && { startedBy: session.startedBy }),
       scope: {},
       projects: mappings.filter(({ workspace }) => cleanPath(workspace) === ws).flatMap(({ cell, projects }) => projects.map(project => ({ cell, project }))),
     });

@@ -20,13 +20,12 @@ function hit(command: string, actions: readonly Action[]) {
   return matchCommand(command, expandActions(actions))[0];
 }
 
+export const stepAccess = ({ files = 'any', network = 'off', deny = [] }: StepAccess = {}): Access => ({ autonomy: 'full', files, network, confirm: [], deny });
+
 /** For a harness that asks the host before it acts: what the session's or the step's permission says. */
 export function permit(tool: ToolAsk, ctx: PermitContext): PermitDecision {
   const ask = (): PermitDecision => ctx.unattended ? 'deny' : 'confirm';
-  const access = ctx.step
-    ? { autonomy: 'full' as const, files: ctx.step.files ?? 'any', network: ctx.step.network ?? 'off',
-        confirm: [] as readonly Action[], deny: ctx.step.deny ?? [] }
-    : ctx.access;
+  const access = ctx.step ? stepAccess(ctx.step) : ctx.access;
   const write = (target: string): boolean => {
     if (access.files === 'any') return true;
     if (!insideWorkspace(ctx.cwd, target)) return false;

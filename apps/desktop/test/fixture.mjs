@@ -1420,7 +1420,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
           }
           return json(response, {
             sessions: [...rows.values()].filter(row => !row.kind && !row.draft)
-              .map(({ id, cwd, name, context, harness, modified, lastMessageAt, messages, seenAt, archived, pinnedAt, agent, startedBy, handedTo, handover, modelOut, running, age, createdAt }) => ({ id, createdAt, cwd, harness, agent, startedBy, handedTo, handover, age,
+              .map(({ id, cwd, name, context, harness, modified, lastMessageAt, messages, seenAt, archived, pinnedAt, agent, startedBy, fromStep, handedTo, handover, modelOut, running, age, createdAt }) => ({ id, createdAt, cwd, harness, agent, startedBy, fromStep, handedTo, handover, age,
                 ...(latestStretchOf(id) !== id && { continued: true }),
                 ...(!running && { modelOut }),
                 name: name ?? context[0]?.content[0].text ?? agent?.name ?? '新会话', archived, lastMessageAt, seenAt, pinnedAt,

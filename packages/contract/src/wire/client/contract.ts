@@ -48,6 +48,7 @@ export type Session = {
   /** `project` is `AIHub/name`, and so is a key of an agent's `openings`. */
   agent?: { id: string; name: string; project?: string };
   startedBy?: string;
+  fromStep?: { run?: string; step?: string };
   /** The one session of its agent in its workspace. */
   onDuty?: true;
   /** The session that took over. */

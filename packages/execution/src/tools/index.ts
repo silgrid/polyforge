@@ -120,5 +120,5 @@ export function runTools(options: ToolOptions) {
   }
   if (options.progress) guard.onProgress(run => options.progress!(run, returnedToDraft(run) ? draftReason(guard.ledger(run.wi)) : undefined));
   return { call: serve(options, handlers), stepCall: stepServices(options), pause, resume, cancel, ownerWrap, ended: life.ended, close: life.close,
-    takeBrief: life.takeBrief, undelivered: life.undelivered, wake: life.wake, paths: Object.keys(handlers) as (keyof typeof handlers)[] };
+    takeBrief: life.takeBrief, undelivered: life.undelivered, dispatched: life.dispatched, wake: life.wake, paths: Object.keys(handlers) as (keyof typeof handlers)[] };
 }

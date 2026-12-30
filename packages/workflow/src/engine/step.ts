@@ -39,6 +39,8 @@ export type RunOptions = {
   stepServices?: { flush?(run: Run): Promise<void> };
   questions?(wi: string): Promise<unknown[]>;
   quota?(run: Run): unknown;
+  waitsFor?(session: string): string[];
+  stopStarted?(session: string): Promise<unknown>;
   log?(line: string): void;
 };
 export type RunParts = {

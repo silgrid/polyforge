@@ -55,6 +55,8 @@ export interface MailboxPorts {
   formalUndelivered?(input: { message: Message; reason: string }): Promise<boolean | void> | boolean | void;
   members?: MemberMailboxPort;
   heir?(session: string): string;
+  inTurn?(session: string, save: () => boolean): Promise<boolean>;
+  taskFailed?(input: { address: LocalAddress; message: Message; reason: string }): Promise<unknown>;
 }
 
 function deny(): never { throw new PfError('AUTH-403', 'Mailbox out of scope.'); }
@@ -108,7 +110,7 @@ function targetAddress(value: string): LocalAddress {
 }
 
 export function createMailbox({ state, bus, projectOf, inProject, openedBy, agent, admitMail, echoed, validateReply, notifyFailure,
-  available, dispatchOf, resolveButler, butlerTicket, ticketOpen = () => true, ticketClaimed = () => true, ticketSlug, formalRoute, recordFormal, formalState, formalUndelivered, members, heir = id => id }: MailboxPorts) {
+  available, dispatchOf, resolveButler, butlerTicket, ticketOpen = () => true, ticketClaimed = () => true, ticketSlug, formalRoute, recordFormal, formalState, formalUndelivered, members, heir = id => id, inTurn, taskFailed }: MailboxPorts) {
   const fixedStep = (session: string) => members?.fixedStep?.(session);
   const memberOf = (address: LocalAddress) => members?.resolve?.(address);
   const canonical = (address: LocalAddress): LocalAddress => {
@@ -292,6 +294,7 @@ export function createMailbox({ state, bus, projectOf, inProject, openedBy, agen
     if (formalOwner(message) && !recorded && await formalUndelivered?.({ message, reason }) === false) {
       return { outcome: 'deferred', reason: 'execution-cell-not-ready', wait: false };
     }
+    if (message.task && message.source === 'step' && !sending.has(message.id)) await taskFailed?.({ address, message, reason });
     if (store.setStatus(address, message.id, 'failed', reason)) {
       publishStatus(address, message.id, 'failed', reason);
       if (!formalOwner(message)) await noticeFailure(address, message, reason);
@@ -425,6 +428,11 @@ export function createMailbox({ state, bus, projectOf, inProject, openedBy, agen
   function giveUp(address: LocalAddress, id: string) {
     store.giveBack(address, id);
     publishStatus(address, id, 'delivered');
+  }
+  function takeBack(address: LocalAddress, id: string) {
+    claimed.delete(id);
+    clearWaiting(address, id);
+    giveUp(address, id);
   }
   function relay(from: LocalAddress, make: (message: Message) => Message | undefined, leave = movedOn): boolean {
     let any = false;
@@ -745,13 +753,14 @@ export function createMailbox({ state, bus, projectOf, inProject, openedBy, agen
     const bound = !fresh && !toButlerBox && !moved;
     const toDispatch = bound ? targetDispatch : stepSender ? undefined : freshDispatch;
     const toGeneration = bound ? targetGeneration : stepSender ? undefined : freshDispatch?.generation;
-    const writer = actor.source === 'agent' && actorSession ? agent?.(actorSession) : undefined;
+    const byStep = actor.source === 'step', writer = actor.source === 'agent' && actorSession ? agent?.(actorSession) : undefined;
     const reader = target.startsWith('session:') && !stepSender ? agent?.(target.slice('session:'.length)) : undefined;
-    const called = gone && (agent?.(gone.slice('session:'.length))?.name ?? goneName);
+    const starts = actorSession !== undefined && reader?.startedBy === actorSession, called = gone && (agent?.(gone.slice('session:'.length))?.name ?? goneName);
     const msg: Message = {
       id, from: actor.address, to: target, text: input.text, at, read: input.read === true, status: input.read ? 'delivered' : 'pending',
       ...(writer && { sender: { own: true, ...(writer.name && { name: writer.name }) } }),
-      ...(writer && reader?.startedBy === actorSession && { task: writer.public && !forUser(actorSession!) ? 'shared' as const : 'own' as const }),
+      ...(writer && starts && { task: writer.public && !forUser(actorSession) ? 'shared' as const : 'own' as const }),
+      ...(byStep && starts && { task: 'own' as const, sender: { own: true, ...(dispatch?.step && { name: dispatch.step }) } }),
       ...(reader && { toName: reader.name ?? '' }), ...(stepSender && { toStep: true as const }),
       ...(gone && { was: { address: gone, ...(called && { name: called }) } }),
       ...(input.by && { by: input.by }), ...(input.ref && { ref: input.ref }), ...(input.options && { options: input.options }),
@@ -765,7 +774,8 @@ export function createMailbox({ state, bus, projectOf, inProject, openedBy, agen
       ...(toDispatch && { toDispatch }),
       ...(toGeneration !== undefined && { toGeneration }),
     };
-    if (!save(msg)) {
+    const saved = byStep && starts && inTurn ? await inTurn(actorSession, () => save(msg)) : save(msg);
+    if (!saved) {
       return { id, ...standing(target, id), from: actor.address, to: target };
     }
     if (target.startsWith('session:')) {
@@ -994,6 +1004,6 @@ export function createMailbox({ state, bus, projectOf, inProject, openedBy, agen
 
   return { for: bind, ownerInbox, notices, retract, unsent, accept, tell, letter, lettersIn, reached, repliedBy, passOn, taken: movedOn, now: canonical, here, gone: (address: LocalAddress) => isGone(address), rounds: rounds.list, round: rounds.find,
     stepAddress: isStepAddress, ticketOf: butlerTicketOf, actor: (actor: LocalActor) => normalizeActor(actor, canonical, memberOf), resume, hold, halt, goOn, flush, sessionRow, message, ownerMessage, questions, answer, local, refuseEnded,
-    takeForDispatch, expireDispatch, expireTicket, pending, awaits, failPending, handOver, migrate, migrateSession, ingest: receive, recover,
+    takeForDispatch, expireDispatch, expireTicket, pending, awaits, failPending, handOver, migrate, migrateSession, ingest: receive, recover, takeBack,
     status: (actor: LocalActor, id: string) => Promise.resolve(statusFor(normalizeActor(actor, canonical, memberOf), id)), unread, givenBack, close };
 }

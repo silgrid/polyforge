@@ -8,23 +8,28 @@ import type { TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import type { WorkflowRun } from '@polyforge/contract';
 import { run } from '@polyforge/pf/kernel';
-import type { Adapter } from '@polyforge/session/host';
+import type { Access, Adapter } from '@polyforge/session/host';
 import { eventually, later } from '../../../../test/fixtures/teardown.ts';
 import { createEngine } from '../../src/engine/index.ts';
 import { parseEngineArgs } from '../../src/engine/launch.ts';
 import { owner, stationServices } from '../../src/services.ts';
 
 const builtins = fileURLToPath(new URL('../../../../workflows', import.meta.url));
-export type Live = { id: string; env: Record<string, string>; prompts: string[]; seen: number; closed: boolean; settle(): void; exit(): void };
+export type Live = { id: string; env: Record<string, string>; prompts: string[]; seen: number; closed: boolean; access?: Access; say(text: string): void; settle(): void; exit(): void };
+export type Answer = (uri: string, body: string) => unknown;
 
-export async function world(t: TestContext, name: string, files: Record<string, string>, given: Record<string, string> = {}) {
+export async function world(t: TestContext, name: string, files: Record<string, string>, given: Record<string, string> = {}, answer: Answer = () => undefined) {
   const root = await mkdtemp(join(tmpdir(), 'pf-run-'));
   later(t, () => rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
   const ws = join(root, 'ws'), data = join(root, 'data'), home = join(root, 'home'), sock = join(root, 's'), bin = join(root, 'bin');
   const config = join(home, '.config', 'polyforge', 'config.toml'), custom = join(data, 'custom-workflows', name);
   for (const dir of [ws, join(config, '..'), custom, bin]) await mkdir(dir, { recursive: true });
   const asked: string[] = [];
-  const aihub = createServer((req, res) => { asked.push(req.url!); res.writeHead(404, { 'content-type': 'application/json' }).end('{"code":"CORE-404","error":"no such ticket"}'); });
+  const aihub = createServer(async (req, res) => {
+    asked.push(req.url!);
+    const found = answer(req.url!, Buffer.concat(await req.toArray()).toString());
+    res.writeHead(found ? 200 : 404, { 'content-type': 'application/json' }).end(found ? JSON.stringify(found) : '{"code":"CORE-404","error":"no such ticket"}');
+  });
   await new Promise<void>(resolve => aihub.listen(0, '127.0.0.1', resolve));
   later(t, () => aihub.close());
   const server = `http://127.0.0.1:${(aihub.address() as AddressInfo).port}`;
@@ -36,9 +41,12 @@ export async function world(t: TestContext, name: string, files: Record<string, 
   }
 
   let live: Live[] = [];
-  const adapter = { available: async () => true, accessCapability: async () => ({ refusal: () => undefined }), catalog: async () => ({ models: [{ provider: 'fixture', id: 'one' }] }),
-    async start({ id, env, dispatch, onEvent, onExit }: Parameters<Adapter['start']>[0]) {
-      const session: Live = { id, env: { ...env, ...dispatch?.env } as Live['env'], prompts: [], seen: 0, closed: false, settle() { onEvent({ type: 'agent_settled' }); }, exit() { onExit(); } };
+  const ends: string[] = [], held: { opening?: Promise<void>; broken?: string } = {};
+  const adapter = { available: async () => { await held.opening; return true; }, accessCapability: async () => ({ refusal: () => undefined }), catalog: async () => ({ models: [{ provider: 'fixture', id: 'one' }] }),
+    async start({ id, env, access, dispatch, onEvent, onExit }: Parameters<Adapter['start']>[0]) {
+      if (id === held.broken) throw new Error('no such binary');
+      const session: Live = { id, env: { ...env, ...dispatch?.env } as Live['env'], access, prompts: [], seen: 0, closed: false,
+        say(text) { onEvent({ type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text }] } }); }, settle() { onEvent({ type: 'agent_settled' }); }, exit() { onExit(); } };
       const take = (text: string) => {
         session.prompts.push(text);
         onEvent({ type: 'message_end', message: { role: 'user', content: [{ type: 'text', text }] } });
@@ -46,7 +54,7 @@ export async function world(t: TestContext, name: string, files: Record<string, 
       live.push(session);
       return {
         async prompt(text: string) { onEvent({ type: 'agent_start' }); take(text); }, async deliver(text: string) { take(text); },
-        permissionsBusy: () => false, async abort() { session.settle(); }, close() { session.closed = true; setImmediate(() => onExit()); },
+        permissionsBusy: () => false, async abort() { session.settle(); }, close() { ends.push(id); session.closed = true; setImmediate(() => onExit()); },
       };
     } } as unknown as Adapter;
   const boot = async () => {
@@ -79,7 +87,7 @@ export async function world(t: TestContext, name: string, files: Record<string, 
   };
   const latest = (id: string) => live.findLast(session => session.id === id);
   const heard = (id: string) => live.filter(session => session.id === id).flatMap(({ prompts }) => prompts);
-  return { root, ws, asked, pf, ok, latest, heard,
+  return { root, ws, asked, ends, held, pf, ok, latest, heard,
     get live() { return live; }, get engine() { return host.engine; }, get services() { return host.services; }, get runs() { return host.services.runs(); },
     async session(name = '开它的会话') {
       const { id } = await host.services.sessions.start(owner, { cwd: ws, harness: 'pi' });
