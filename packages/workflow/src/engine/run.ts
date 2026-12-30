@@ -85,14 +85,17 @@ export function runs(options: RunOptions, parts: RunParts) {
         if (input.status === 'done') await options.stepServices?.flush?.(active);
         return handoff(dir(run.wi), active, current, input, header);
       });
-      await life.close(row.session);
+      await life.close(p.session!);
       return row;
     },
   };
   async function decideStopped(run: Run, decision: { action: 'park' | 'fail'; why: string; held?: true }) {
     for (let left = 5; ; left--) {
       try { return (await decide({ wi: run.wi, ...decision, expect: run })).run; }
-      catch (error) { if (!left || !guard.get(run.wi).session) throw error; }
+      catch (error) {
+        const now = guard.get(run.wi);
+        if (!left || !(now.session || now.tool === 'script')) throw error;
+      }
       run = await life.stop({ wi: run.wi });
     }
   }

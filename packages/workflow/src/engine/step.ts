@@ -39,6 +39,7 @@ export type RunOptions = {
   stepServices?: { flush?(run: Run): Promise<void> };
   questions?(wi: string): Promise<unknown[]>;
   quota?(run: Run): unknown;
+  log?(line: string): void;
 };
 export type RunParts = {
   words: Words;
@@ -51,6 +52,7 @@ export type RunParts = {
   ask(run: Run, question: string, options?: Choice[]): Promise<unknown>;
   candidate(run: Run, step: string, explicit?: string): Candidate;
   prepare(access: LaneStep['access'], harness: CandidateHarness | undefined, run: Run): Prepared;
+  program(run: Run, step: string): Promise<{ workspace: string; env: Record<string, string> }>;
   opening(): string;
   background(run: Run, step: string): Promise<(string | undefined)[]>;
   cleanup(wi: string, env: Readonly<Record<string, string>>): unknown;

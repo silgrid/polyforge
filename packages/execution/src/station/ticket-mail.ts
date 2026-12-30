@@ -4,7 +4,7 @@ import { errorText, PfError } from '@polyforge/kernel';
 import { deliveryText, formalOwner, sameDispatch, sessionIDOf, type DirectoryContribution, type LocalAddress, type MailboxPorts,
   type MailDispatch, type MemberMailboxPort, type Message, type Project, type createMailbox } from '@polyforge/messaging';
 import type { Session, Sessions, TurnLimits } from '@polyforge/session/host';
-import type { Guard as RunGuard, butlerSession } from '@polyforge/workflow/host';
+import { clearsSteps, type Guard as RunGuard, type butlerSession } from '@polyforge/workflow/host';
 import type { Guard, LedgerEntry, Run, runTools } from '../index.ts';
 import { ownerAnswers, recordOwnerAnswer } from './owner-answers.ts';
 import type { projectDrivers } from './projects.ts';
@@ -154,7 +154,7 @@ export function ticketMail({ hubs, runs, cellFor, service, mailbox, workspaceSta
   }
   function recheckTicket(profile: string, connection: MailCell, wi: string) {
     const run = runOf(connection, wi);
-    if (!run || run.status !== 'active' || run.tool) return;
+    if (!run || run.status !== 'active' || clearsSteps(run)) return;
     const { agents, woken } = connection.guard.members(wi);
     for (const step of Object.keys(agents)) {
       const session = run.step === step && run.session ? run.session : woken[step]?.live ? woken[step].session : undefined;
@@ -185,7 +185,7 @@ export function ticketMail({ hubs, runs, cellFor, service, mailbox, workspaceSta
     const located = viewOf(input.id);
     const run = located ? runOf(located.connection, located.view.wi) : undefined;
     const woken = located?.view.round === 0;
-    if (!located || !run || run.status !== 'active' || (woken ? !!run.tool : run.awaiting !== 'session' || run.session !== input.id)) {
+    if (!located || !run || run.status !== 'active' || (woken ? clearsSteps(run) : run.awaiting !== 'session' || run.session !== input.id)) {
       const stale = located && run ? { step: located.view.step, round: located.view.round, session: input.id } : undefined;
       await mailbox().expireDispatch(input.id, 'dispatch-ended', stale);
       return undefined;
@@ -200,7 +200,7 @@ export function ticketMail({ hubs, runs, cellFor, service, mailbox, workspaceSta
     const after = viewOf(input.id);
     const afterRun = after ? runOf(after.connection, after.view.wi) : undefined;
     if (!after || !afterRun || afterRun.status !== 'active' || after.view.round !== current.round || after.view.step !== current.step ||
-        (woken && (!!afterRun.tool || after.view.session !== input.id))) {
+        (woken && (clearsSteps(afterRun) || after.view.session !== input.id))) {
       await mailbox().expireDispatch(input.id, 'dispatch-ended', current);
       return undefined;
     }
@@ -289,7 +289,7 @@ export function ticketMail({ hubs, runs, cellFor, service, mailbox, workspaceSta
       if (member?.kind === 'step' && run && entry && !formal) {
         const [profile, connection] = entry;
         if (run.status !== 'active') return later('ticket-not-active');
-        if (run.tool) return later('tool-running');
+        if (clearsSteps(run)) return later('tool-running');
         const id = target?.slice('session:'.length);
         const step = connection.guard.view(sessionIDOf(address) ?? '')?.step ??
           Object.entries(connection.guard.members(run.wi).agents).find(([, fixed]) => address === `session:${fixed}`)![0];

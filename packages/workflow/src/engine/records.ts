@@ -1,12 +1,12 @@
 import { appendFileSync, existsSync, readFileSync, truncateSync } from 'node:fs';
 import { join } from 'node:path';
-import { PfError } from '@polyforge/kernel';
+import { PfError, write } from '@polyforge/kernel';
 import { LANE_VERDICTS, type LaneStep } from '@polyforge/contract';
 import { ERROR_CODES } from '@polyforge/contract/host';
 import type { Run } from '../model/run.ts';
 
 export type Heads = Record<string, { head: string; clean: boolean }>;
-export type Stamp = { step: string; round: number; session: string; heads: Heads };
+export type Stamp = { step: string; round: number; session?: string; heads: Heads };
 export type Evidence = Stamp & {
   id: string; label?: string; unit?: string; expect?: 'pass' | 'fail'; repo?: string;
   argv: string[]; cwd: string; exit: number; started: string; ended: string; log: string; sha256: string;
@@ -39,7 +39,7 @@ export const passed = (e: Evidence) => e.expect === 'fail' ? e.exit !== 0 : e.ex
 export function handoffs(dir: string) { return rows<Handoff>(join(dir, 'handoffs.jsonl')); }
 
 export function stamp(run: Run, heads: Heads): Stamp {
-  return { step: run.step, round: run.round, session: run.session!, heads };
+  return { step: run.step, round: run.round, session: run.session, heads };
 }
 
 export function validateHandoff({ status, body }: HandoffInput, metric?: LaneStep['metric']) {
@@ -63,6 +63,11 @@ export function validateHandoff({ status, body }: HandoffInput, metric?: LaneSte
 export function handoff(dir: string, run: Run, heads: Heads, { status, body }: HandoffInput, header: Record<string, string>) {
   const row: Handoff = { ...stamp(run, heads), at: new Date().toISOString(), status, header, body };
   append(join(dir, 'handoffs.jsonl'), row);
-  appendFileSync(join(dir, 'handoff.md'), `## ${run.step}@${run.round} ${status} · ${row.session} · ${row.at}\n\n${body}\n\n`, { flush: true });
+  writeHandoffs(dir);
   return row;
+}
+
+export function writeHandoffs(dir: string) {
+  const text = handoffs(dir).map(({ step, round, status, session = '脚本', at, body }) => `## ${step}@${round} ${status} · ${session} · ${at}\n\n${body}\n\n`);
+  write(join(dir, 'handoff.md'), Buffer.from(text.join('')), 0o644);
 }

@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import type { LaneStep } from '@polyforge/contract';
+import { scriptOf, type LaneStep } from '@polyforge/contract';
 import type { Run } from '../model/run.ts';
 import { oweKey } from '../model/header.ts';
 import { evidence, handoffs, type Evidence, type Heads } from './records.ts';
@@ -21,8 +21,9 @@ export async function check({ heads, plan }: Pick<RunParts, 'heads' | 'plan'>, r
   const spec = frozenLane(run.lane).header.steps.find(s => s.id === step);
   if (!spec) throw new Error(`Unknown step: ${step}`);
   const current = await heads(run);
-  const last = handoffs(dir).findLast(h => h.step === step);
-  const rows = evidence(dir, { step });
+  const counts = ({ round }: { round: number }) => run.step !== step || !scriptOf(spec) || round === run.round;
+  const last = handoffs(dir).findLast(h => h.step === step && counts(h));
+  const rows = evidence(dir, { step }).filter(counts);
   return Promise.all(owesOf(spec).map(async owe => {
     const { kind, name } = oweParts(owe);
     let status: 'missing' | 'ok' | 'stale' = 'missing';
