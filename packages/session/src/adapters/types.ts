@@ -25,7 +25,6 @@ export interface RuntimeInput {
   stateDir: string;
   kind?: 'butler' | 'workflow';
   agentPrompt?: string;
-  /** The conversation before it, had with another harness. */
   carried?: string;
   /** The agents the session may start by itself. */
   agents?: readonly Pick<Agent, 'id' | 'name' | 'note' | 'models'>[];

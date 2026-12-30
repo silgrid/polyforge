@@ -134,6 +134,7 @@ button.dash-metric-value:hover { color: var(--blue); }
 .dash-row-link { display: inline-flex; gap: 8px; align-items: baseline; padding: 0; border: 0; background: transparent; color: var(--text); text-align: start; }
 .dash-row-link:hover .dash-title { color: var(--blue); text-decoration: underline; }
 .dash-table-card { overflow: auto hidden; }
+.dash-table .dash-row-act { position: sticky; inset-inline-end: 0; padding-block: 4px; background: var(--surface); text-align: end; }
 
 .dash-active { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-items: start; }
 .dash-active[data-detail] { grid-template-columns: minmax(0, 1fr) minmax(260px, 340px); }
@@ -218,6 +219,8 @@ button.dash-metric-value:hover { color: var(--blue); }
   .dash-table td small { display: inline; margin-inline-start: 6px; }
   .dash-table tr > td[data-label='工单'] { padding-inline-start: 16px; }
   .dash-table td[data-label='工单']::before { content: none; }
+  .dash-table td:not([data-label]):empty { display: none; }
+  .dash-table tr > .dash-row-act { text-align: start; }
   .dash-table td[data-label='标记']:not(:has(.pf-tag)) { display: none; }
   .dash-table .dash-row-tags { justify-content: flex-start; }
   .dash-compact tr { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 14px; padding-inline: 16px; }

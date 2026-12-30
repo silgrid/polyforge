@@ -24,7 +24,6 @@ export type ComposerState = {
   paused?: boolean;
   turnFailed?: boolean;
   editing?: string;
-  /** The one the next words go to, when it is another. */
   harness?: Harness;
   steering?: Readonly<Record<string, Steering>>;
 };

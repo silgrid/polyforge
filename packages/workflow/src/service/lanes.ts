@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { workedBySession, type LaneHeader, type LanePin } from '@polyforge/contract';
 import { wistatus } from '@polyforge/contract/host';
 import type { cli as wire } from '@polyforge/contract/host';
-import { laneRegistry, workflow, type LaneRoots } from './index.ts';
+import { workflow, type LaneRegistry, type LaneRoots } from './index.ts';
 import { isBuiltinName } from './installed.ts';
 
 export type InspectedLane = {
@@ -19,7 +19,7 @@ export type InspectedLane = {
 
 export interface LaneOfSource {
   laneRoots(): Promise<LaneRoots | null>;
-  aihub(): Promise<{ doRaw(method: string, path: string, body?: unknown): Promise<Buffer | null> }>;
+  registry?(): Promise<LaneRegistry>;
 }
 
 export async function inspectLanes(roots: LaneRoots): Promise<InspectedLane[]> {
@@ -50,7 +50,7 @@ export async function laneOf(c: LaneOfSource, bundle: string, pin?: LanePin): Pr
   const roots = await c.laneRoots();
   if (!roots || !pin) return laneFor(roots, bundle);
   try {
-    const registry = pin.source === 'registry' ? laneRegistry(await c.aihub()) : undefined;
+    const registry = pin.source === 'registry' ? await c.registry?.() : undefined;
     return (await workflow({ ...roots, registry }).lanes.read(bundle, pin)).header;
   } catch { return null; }
 }

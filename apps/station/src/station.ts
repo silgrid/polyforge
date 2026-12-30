@@ -22,7 +22,7 @@ import { configFile, defaultConfigPath } from '@polyforge/settings';
 import { customWorkflowsDir, workflow } from '@polyforge/workflow/host';
 import { refreshNotes, registeredWorkspacePaths, workspacePlaceId } from '@polyforge/workspace';
 import type { EngineLaunch, EngineOptions } from './engine/index.ts';
-import { createHostAihub } from '@polyforge/hub/host';
+import { createHostAihub, machineRemovals } from '@polyforge/hub/host';
 import { emptyLocalCardFacts } from '@polyforge/contract';
 import { errorText } from '@polyforge/kernel';
 import { HttpError, json, readJson } from './http.ts';
@@ -133,6 +133,7 @@ export function createStation({ config, adapters: nativeAdapters, harnesses: pro
   const harnessQuota = createHarnessQuota(accountsOf, harnessAccounts, join(state, 'harness-quota.json'));
   const devices = createDevices({ state, password: config.password, auth, primary: config.origin,
     ...(config.native?.tls && { ownCertPem: () => readFileSync(config.native!.tls!.cert, 'utf8') }), revoked: () => { revokeInactive(); } });
+  const removals = machineRemovals();
   const github = createGitHub({ state, workspace, registeredWorkspaces: roots });
   const workspaceShell = new WorkspaceShell(workspace, token => auth.active(token), {
     ...darwinPty ? { darwinPty } : {},
@@ -334,8 +335,8 @@ export function createStation({ config, adapters: nativeAdapters, harnesses: pro
     'HEAD /files/{path...}': redirectFiles,
     '* /preview/{path...}': proxy,
     'GET /api/version': ({ res }) => json(res, 200, config.native!.release),
-    ...accounts(pf, workspace, aihub.defaultHub, workspaces, devices),
-    ...items(pf, workspace, workspaces.scope, aihub.defaultHub, { localCards: profile => services.hubs.get(profile)?.cardFacts?.() ?? emptyLocalCardFacts(),
+    ...accounts(pf, workspace, aihub.defaultHub, workspaces, devices, removals.add),
+    ...items(pf, workspace, workspaces.scope, aihub.defaultHub, { machinesRevision: removals.count, localCards: profile => services.hubs.get(profile)?.cardFacts?.() ?? emptyLocalCardFacts(),
       retryClaimed: (profile, wi) => services.hubs.get(profile)?.retryClaimed?.(wi), closed: services.sources.closed }),
     ...files(preview, readRoot, writeRoot, filePlace, fileReadOnly),
     ...hostPages(pf, workspace, workspaces.scope, state, github, health, debugSources, resourceSampler,

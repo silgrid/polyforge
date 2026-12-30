@@ -39,7 +39,7 @@ export function memorySource(pf: Pf): MemorySource & MemoryWriter {
 }
 
 export function items(pf: Pf, cwd: string, scope: WorkspaceScope, builtin: (() => Promise<DefaultHub>) | undefined,
-  { now, localCards, retryClaimed, closed, ...limits }: { now?: () => number; jobsShareMs?: number; listTimeoutMs?: number;
+  { now, machinesRevision, localCards, retryClaimed, closed, ...limits }: { now?: () => number; machinesRevision?: (profile: string) => number; jobsShareMs?: number; listTimeoutMs?: number;
     localCards?: (profile: string) => Promise<LocalCardFacts> | LocalCardFacts;
     retryClaimed?: (profile: string, wi: string) => unknown;
     closed?: (profile: string, project: string, wi: string) => unknown } = {}): PageBindings {
@@ -52,7 +52,7 @@ export function items(pf: Pf, cwd: string, scope: WorkspaceScope, builtin: (() =
     status: at => call('ops status', at, async ctx => jsonOf(await opsStatus(ctx))),
     watch: (at, wi) => call('watch', at, async ctx => wire(protocol.WatchSnapshot, await watchOnce(ctx, { wi, after: 0 }))),
   };
-  const board = createDashboardService({ cwd, scope, builtin, now, source: {
+  const board = createDashboardService({ cwd, scope, builtin, now, machinesRevision, source: {
     ...reads,
     registry: () => readRegistry(pf, cwd),
     whoami: at => readWhoami(pf, at, at.timeoutMs),

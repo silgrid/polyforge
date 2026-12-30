@@ -1,1 +1,5 @@
-export * from '../guard/model.ts';
+export {
+  startsOf, returnedToDraft, ticketOpen, project, type LaneSnapshot, type Expect, type Decision, type StepStarted,
+  type StepEnded, type Tool, type ToolStarted, type ToolDone, type Change, type FrozenSettings, type LedgerEntry,
+  type DecisionComment, type Run,
+} from '@polyforge/workflow/model';
