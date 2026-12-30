@@ -100,7 +100,13 @@ function writeInput(value: unknown): UserWrite {
   return { action: 'create', profile: input.profile, displayName: name, ...(email ? { email: email as string } : {}), kind, role };
 }
 
-export function createUsers({ pf, cwd, registry: registryRead, builtin }: Accounts) {
+export function machineRemovals() {
+  const counts = new Map<string, number>();
+  const count = (profile: string) => counts.get(profile) ?? 0;
+  return { count, add(profile: string) { counts.set(profile, count(profile) + 1); } };
+}
+
+export function createUsers({ pf, cwd, registry: registryRead, builtin, machineRemoved }: Accounts) {
   const writing = new Set<string>();
 
   async function access(verify: Verify): Promise<Data> {
@@ -204,6 +210,7 @@ export function createUsers({ pf, cwd, registry: registryRead, builtin }: Accoun
       if (input.action === 'machine-remove') {
         const result = await settled(pf.hub('machines remove', at, ({ hub }) => hub.removeMachine(input.machine), { timeoutMs: writeTimeoutMs }));
         if (result instanceof PfRefusal) throw removalFailure(result);
+        machineRemoved?.(input.profile);
         return { ok: true };
       }
       if (input.action === 'primary' || input.action === 'revoke') {

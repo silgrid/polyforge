@@ -85,9 +85,8 @@ export const agentRows = (): Agent[] => [
   agentRow('agent:old', '两天前的会话', 2 * 24 * 60 + 5, ['sandbox'], ['usr_lin', '林', 'old-box']),
 ];
 
-/** `holds`: tickets its last report names though another machine runs them now. */
-type LostMachine = { id: string; minutes: number; heartbeatAt: string; holds?: string[] };
-const lost = (id: string, minutes: number, holds?: string[]): LostMachine => ({ id, minutes, heartbeatAt: minutesAgo(minutes), ...(holds && { holds }) });
+type LostMachine = { id: string; minutes: number; heartbeatAt: string; alsoReported?: string[] };
+const lost = (id: string, minutes: number, alsoReported?: string[]): LostMachine => ({ id, minutes, heartbeatAt: minutesAgo(minutes), ...(alsoReported && { alsoReported }) });
 export const macTest = () => lost('mac-test', 18);
 export const oldBox = (minutes = 87 * 24 * 60) => lost('old-box', minutes, ['wi_r312']);
 
@@ -102,8 +101,6 @@ export type DashState = {
   agents: DashboardAgents['agents'];
   agentsCapped?: true;
   lost: LostMachine[];
-  /** The host's kept list after a removal, answered until a test clears it. */
-  keptLost?: LostMachine[];
   removal?: { status: number; json: Record<string, unknown> };
   jira?: DashboardItem['item']['jira'];
 };
@@ -123,9 +120,8 @@ const projectRows = (state: DashState): DashboardProject[] => [
 ].filter(project => !state.noProjects && (!state.projectScope || project.name === state.projectScope)) as DashboardProject[];
 
 const mine = (row: Row) => row.reporter === me.id || row.assignee === me.id;
-const lostNow = (state: DashState) => state.keptLost ?? state.lost;
 const reportedBy = (state: DashState, machine: LostMachine) =>
-  state.rows.running.filter(row => row.machine === machine.id || machine.holds?.includes(row.id));
+  state.rows.running.filter(row => row.machine === machine.id || machine.alsoReported?.includes(row.id));
 
 function overview(state: DashState, url: URL): DashboardOverview {
   const profile = url.searchParams.get('profile')!;
@@ -152,8 +148,8 @@ function overview(state: DashState, url: URL): DashboardOverview {
     ...rows.length < 14 ? [] : [{ ...rows[13]!, reasons: ['throttled'] }] satisfies AttentionRow[],
     { ...state.rows.paused[1], reasons: ['paused'] },
   ] satisfies AttentionRow[]).filter(keep);
-  const stale = state.admin && !state.projectScope ? { machines: lostNow(state).map(machine => machine.id),
-    items: lostNow(state).flatMap(machine => reportedBy(state, machine).map(row => row.id)) } : undefined;
+  const stale = state.admin && !state.projectScope ? { machines: state.lost.map(machine => machine.id),
+    items: state.lost.flatMap(machine => reportedBy(state, machine).map(row => row.id)) } : undefined;
   return {
     profile, lens, readAt, me: answerMe, projects: projectRows(state),
     counts: { running: of('running').length, paused: of('paused').length, parked: of('parked').length, ready: of('ready').length,
@@ -192,7 +188,7 @@ function machinesOf(state: DashState, url: URL): DashboardMachines {
   return { profile, readAt, admin: true, staleAfter: 300, machines: [
     { id: 'dev-1', operator: 'usr_lin', role: 'interactive', launcher: 'workstation', version: '0.3.0-dev.31', heartbeatAt: minutesAgo(0.2), heartbeatAgeSeconds: 12, stale: false, items: held('dev-1'),
       ...live(1, 4) },
-    ...lostNow(state).map(machine => ({ id: machine.id, operator: 'usr_chen', role: 'interactive', launcher: 'workstation', version: '0.3.0-dev.29',
+    ...state.lost.map(machine => ({ id: machine.id, operator: 'usr_chen', role: 'interactive', launcher: 'workstation', version: '0.3.0-dev.29',
       heartbeatAt: machine.heartbeatAt, heartbeatAgeSeconds: machine.minutes * 60, stale: true, items: reportedBy(state, machine).map(row => row.slug) })),
     ...['ci-1', 'ci-2', 'gcp-a'].map((id, index) => ({ id, operator: 'usr_wang', role: 'runner', launcher: 'daemon', version: '0.3.0-dev.31', heartbeatAt: minutesAgo(0.4), heartbeatAgeSeconds: 25,
       stale: false, items: held(id), ...live(index === 0 ? 28 : 27, index === 0 ? 28 : 40, index === 2 ? 'upgrade' : '') })),
@@ -257,7 +253,6 @@ export async function routeDashboard(page: Page, state: DashState) {
     if (body?.action !== 'machine-remove') return route.fallback();
     requests.push({ method: 'POST', path: '/api/settings/users', params: {}, body });
     if (state.removal) return route.fulfill(state.removal);
-    state.keptLost = state.lost;
     state.lost = state.lost.filter(machine => machine.id !== body.machine);
     return route.fulfill({ json: { ok: true } });
   });

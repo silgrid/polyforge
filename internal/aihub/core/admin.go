@@ -353,6 +353,9 @@ func (m *AdminManager) HeartbeatAuthorized(req MachineHeartbeat, proof Heartbeat
 	if req.Role != "" && req.Role != api.MachineRoleInteractive && req.Role != api.MachineRoleRunner {
 		return nil, Fail(api.ErrCoreBadInput, "", "role must be interactive or runner")
 	}
+	if req.Mode == MachineRemoved {
+		return nil, Fail(api.ErrCoreBadInput, "", "mode %q is not one a machine may report", req.Mode)
+	}
 	live := nullableJSON(req.LiveWIIDs)
 	tx, err := m.db.Begin()
 	if err != nil {
@@ -623,7 +626,6 @@ func (m *AdminManager) Rekey(machineID, publicKey string) error {
 	return nil
 }
 
-// RemoveMachine keeps the row: its sessions, letters and key hang on it, and the next heartbeat overwrites the mode.
 func (m *AdminManager) RemoveMachine(id string, lost func(lastHeartbeatAt string) bool) error {
 	tx, err := m.db.Begin()
 	if err != nil {

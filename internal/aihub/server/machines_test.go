@@ -812,3 +812,23 @@ func TestRemoveMachineRefusesOneThatHoldsWork(t *testing.T) {
 		t.Fatalf("history %v", p)
 	}
 }
+
+func TestHeartbeatCannotReportARemovedMode(t *testing.T) {
+	e := newSrvEnv(t)
+	pub, priv := machineKey(t)
+	beat := func(mode string) (int, []byte) {
+		return e.doSigned(t, "POST", hbPath, e.key, "m-mode", priv, 0, map[string]any{"machine_id": "m-mode", "public_key": pub, "mode": mode})
+	}
+	if code, raw := beat("removed"); code != http.StatusBadRequest || errCodeOf(raw) != api.ErrCoreBadInput {
+		t.Fatalf("registering with it = %d %s, want 400", code, raw)
+	}
+	if code, raw := beat("running"); code != http.StatusOK {
+		t.Fatalf("register = %d %s", code, raw)
+	}
+	if code, raw := beat("removed"); code != http.StatusBadRequest || errCodeOf(raw) != api.ErrCoreBadInput {
+		t.Fatalf("reporting it = %d %s, want 400", code, raw)
+	}
+	if _, listed := e.listedStale(t, "m-mode"); !listed {
+		t.Fatal("a refused report took the machine off the list")
+	}
+}

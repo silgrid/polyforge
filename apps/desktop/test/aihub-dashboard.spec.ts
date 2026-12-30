@@ -309,7 +309,6 @@ const machineReads = (requests: DashRequest[]) => requests.filter(call => call.p
 test('an admin removes a lost machine from 执行池: asked first, gone at once, back once it reports', async ({ page }) => {
   const state = dashState({ lost: [macTest(), oldBox()] });
   const requests = await openDashboard(page, state);
-  const refresh = () => dash(page).getByRole('button', { name: '刷新', exact: true }).click();
   const marks = list(page).getByRole('row', { name: /#312/ }).locator('td[data-label="标记"]');
   await expect(metric(page, '机器失联').locator('.dash-metric-value')).toHaveText('2');
   await tab(page, '执行').click();
@@ -329,25 +328,25 @@ test('an admin removes a lost machine from 执行池: asked first, gone at once,
   await expect(asked).toHaveCount(0);
   expect(removals(requests)).toHaveLength(0);
 
+  const before = machineReads(requests);
   await row.getByRole('button', { name: '移除 old-box' }).click();
   await asked.getByRole('button', { name: '移除', exact: true }).click();
   await expect(asked).toHaveCount(0);
+  await expect.poll(() => machineReads(requests)).toBe(before + 1);
   await expect(row).toHaveCount(0);
   await expect(summary).toContainText('5 台机器 · 失联 1');
   expect(removals(requests).map(call => call.body)).toEqual([{ action: 'machine-remove', profile: 'default', machine: 'old-box' }]);
 
-  const before = machineReads(requests);
-  await refresh();
-  await expect.poll(() => machineReads(requests)).toBeGreaterThan(before);
-  await expect(dash(page).getByRole('button', { name: '刷新', exact: true })).toBeEnabled();
-  await expect(summary).toContainText('5 台机器 · 失联 1');
   await tab(page, '项目').click();
   await tab(page, '执行池').click();
   await expect(summary).toContainText('5 台机器 · 失联 1');
   await expect(row).toHaveCount(0);
+  await rail(page).getByRole('button', { name: '智能体', exact: true }).click();
+  await expect(dash(page)).toHaveCount(0);
+  await rail(page).getByRole('button', { name: 'AIHub', exact: true }).click();
+  await expect(summary).toContainText('5 台机器 · 失联 1');
+  await expect(row).toHaveCount(0);
 
-  state.keptLost = undefined;
-  await refresh();
   await tab(page, '运行态势').click();
   await expect(metric(page, '机器失联').locator('.dash-metric-value')).toHaveText('1');
   await tab(page, '执行').click();
@@ -358,6 +357,18 @@ test('an admin removes a lost machine from 执行池: asked first, gone at once,
   await tab(page, '执行池').click();
   await expect(row).toContainText('失联 6 分钟');
   await expect(summary).toContainText('6 台机器 · 失联 2');
+});
+
+test('a long list of held tickets is told whole, with what to do; the buttons stay in reach', async ({ page }) => {
+  const held = Array.from({ length: 50 }, (_, index) => `${'long-project-name-'.repeat(2)}abcd#${1000 + index}`).join('、');
+  const error = `这台机器手上还有工单：${held}。先强制接管（在会话里让 AI 做），再来移除。`;
+  await openDashboard(page, dashState({ lost: [oldBox()], removal: { status: 409, json: { ok: false, outcome: 'refused', code: 'CORE-409', error } } }),
+    { clientState: { dashboardTab: 'pools' } });
+  await dash(page).getByRole('button', { name: '移除 old-box' }).click();
+  const asked = page.getByRole('dialog', { name: '移除 old-box？' });
+  await asked.getByRole('button', { name: '移除', exact: true }).click();
+  await expect(asked.getByRole('alert').locator('p')).toHaveText(error);
+  await expect(asked.getByRole('button', { name: '取消' })).toBeInViewport({ ratio: 1 });
 });
 
 test('a machine that cannot be removed stays, with the reason; the button is in reach at any width', async ({ page }) => {
