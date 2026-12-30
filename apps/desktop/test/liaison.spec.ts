@@ -148,6 +148,10 @@ test('a chooser stays open with its note while the AIHub of its letter cannot be
   await page.evaluate(() => { dispatchEvent(new Event('resize')); });
   await expect(chooser(page).getByRole('textbox', { name: '附言' })).toHaveValue('写了一半');
   expect(await chooser(page).boundingBox()).toEqual(place);
+  const { width, height } = page.viewportSize()!;
+  await page.setViewportSize({ width: 390, height });
+  await expect(chooser(page)).toBeInViewport({ ratio: 1 });
+  await page.setViewportSize({ width, height });
   await expect(toast(page)).toHaveCount(0);
 
   host.letters = pending;
