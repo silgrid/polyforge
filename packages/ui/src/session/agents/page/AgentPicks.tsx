@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { effortLabel, effortNote, harnessFacts, harnessLabel, sameModel } from '@polyforge/contract';
+import { effortLabel, effortNote, harnessFacts, harnessLabel } from '@polyforge/contract';
 import type { AgentModel, AgentPicks as Picks, ModelRef } from '@polyforge/contract';
 import { Button, ErrorDetail, InlineSelect, InlineSwitch, useAction } from '@polyforge/ui/kit/components';
 import type { SettingsChoice } from '@polyforge/ui/kit/components';
@@ -36,13 +36,22 @@ export function AgentPicks({ agent, harnessCatalogs, sessionDefaults, onChange }
   const { models = [], access } = agent, harness = models[0]?.harness;
   const change = useWhole({ models, access }, picks => onChange({ ...picks, models: picks.models.length ? picks.models : undefined }));
   const [adding, setAdding] = useState<number>();
+  const [saving, setSaving] = useState(false);
   const listing = useAction();
   const rows: Partial<AgentModel>[] = adding === models.length ? [...models, {}] : models;
-  const list = (next: (models: AgentModel[]) => AgentModel[]) => change(picks => ({ ...picks, models: next(picks.models) }));
+  async function list(next: (models: AgentModel[]) => AgentModel[]) {
+    setSaving(true);
+    try { await change(picks => ({ ...picks, models: next(picks.models) })); }
+    finally { setSaving(false); }
+  }
   async function choose(at: number, harness: AgentModel['harness']) {
-    const taken = models.filter((row, other) => other !== at && row.harness === harness);
-    const model = [undefined, ...harnessCatalogs?.[harness] ?? []].find(item => !taken.some(row => sameModel(row.model, item)));
-    await list(models => models.toSpliced(at, 1, { harness, ...(model && { model: JSON.parse(valueOf(model)) as ModelRef }) }));
+    const usual = sessionDefaults?.find(row => row.harness === harness)?.model ?? '';
+    const used = ({ model }: AgentModel) => !model ? usual : model.provider ? JSON.stringify([model.provider, model.id]) : model.id;
+    const taken = models.filter((row, other) => other !== at && row.harness === harness).map(used);
+    const offered: AgentModel[] = [{ harness }, ...(harnessCatalogs?.[harness] ?? []).map(row => ({ harness, model: JSON.parse(valueOf(row)) as ModelRef }))];
+    const free = offered.find(row => !taken.includes(used(row)));
+    if (!free) throw new Error(`${harnessLabel(harness)} 没有别的模型可加了。`);
+    await list(models => models.toSpliced(at, 1, free));
     setAdding(undefined);
   }
   function remove(at: number) {
@@ -57,7 +66,7 @@ export function AgentPicks({ agent, harnessCatalogs, sessionDefaults, onChange }
     ? { value: preset.id, label: `${preset.label}（本机不可用）`, disabled: true } : { value: preset.id, label: preset.label })];
   if (access && !sessionDefaults) accessOptions.push({ value: access, label: '正在读取…' });
 
-  return <><Setting title="用哪个模型">
+  return <><Setting title="用哪个模型" busy={saving}>
     {rows.length > 0 && <ol className="agents-models">{rows.map((row, at) => {
       const rank = at ? `备用 ${at}` : '首选';
       return <li key={at} aria-label={rank}>

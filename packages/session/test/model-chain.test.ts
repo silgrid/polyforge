@@ -19,10 +19,12 @@ async function world(t: TestContext, ...models: AgentModel[]) {
   later(t, () => rmSync(root, { recursive: true, force: true, maxRetries: 5 }));
   const missing = new Set<Harness>(), live = new Map<string, RuntimeInput['onEvent']>();
   let account = 'one';
-  const adapter = (harness: Harness): Adapter => ({ available: async () => !missing.has(harness), account: () => ({ key: account, name: account }),
+  const w = { ready: Promise.resolve(true) };
+  const adapter = (harness: Harness): Adapter => ({ available: async () => !missing.has(harness) && await w.ready, account: () => ({ key: account, name: account }),
     accessCapability: async () => ({ refusal: () => undefined }),
+    catalog: async () => ({ models: ['big', 'small', 'other'].map(id => ({ id, name: id, efforts: ['high'] })) }),
     async start({ id, onEvent, onExit }) {
-      return { async prompt() { onEvent({ type: 'agent_start' }); live.set(id, onEvent); }, async deliver() {}, close() { setImmediate(() => onExit()); },
+      return { async prompt() { onEvent({ type: 'agent_start' }); live.set(id, onEvent); }, async deliver() {}, async configure() {}, close() { setImmediate(() => onExit()); },
         async abort() { onEvent({ type: 'prompt_error', errorMessage: 'Request was aborted.' }); onEvent({ type: 'agent_settled', aborted: true }); } };
     } }) as Adapter;
   const service = sessions({ state: join(root, 'state'), workspace: root,
@@ -30,9 +32,9 @@ async function world(t: TestContext, ...models: AgentModel[]) {
   later(t, () => Promise.all([...service.hosts.values()].map(host => host.close())));
   const agent = await saveAgent(input => service.agents.change(user, input), { name: '查错', prompt: '查。', models });
   const row = (id: string) => service.rows(user).sessions.find(session => session.id === id)!;
-  const command = (id: string, input: { type: string; message?: string }) =>
+  const command = (id: string, input: { type: string; message?: string; change?: object }) =>
     service.command(user, { session: service.store.sessions.get(id)!, input, images: [], verify() {}, admitWrite() {} });
-  return { service, missing, row, command, use(name: string) { account = name; },
+  return Object.assign(w, { service, missing, row, command, use(name: string) { account = name; },
     async open() { return (await service.ensure(user, { agent, cwd: root })).sessionId; },
     async ask(id: string) { await command(id, { type: 'prompt', message: '看改动' }); await eventually(() => assert.ok(live.has(id))); },
     fail(id: string, errorMessage: string, more = {}) { live.get(id)!({ type: 'prompt_error', errorMessage, ...more }); live.get(id)!({ type: 'agent_settled' }); },
@@ -41,7 +43,7 @@ async function world(t: TestContext, ...models: AgentModel[]) {
       const parent = service.store.create('claude', root, { access });
       const { harness, requested } = await service.startFrom(user, parent.id, { agent, text: '看改动' });
       return [harness, requested?.model];
-    } };
+    } });
 }
 
 /** Each as its harness, or the host in its place, says it. */
@@ -125,4 +127,24 @@ test('a session starts with the first model that can be used', T, async t => {
     await eventually(() => assert.equal(both.row(spent).modelOut?.tried.at(-1)!.model, `${model.model.id}（Codex）`));
   }
   assert.deepEqual(await both.first(), ['codex', big.model], 'with every one at rest the first is tried');
+});
+
+test('a model the user picks takes back what was offered, also what is still being looked for', T, async t => {
+  const w = await world(t, big, small, glm('a')), other = { type: 'set_harness_options', change: { model: { id: 'other' } } };
+  const id = await w.open();
+  await w.ask(id);
+  w.fail(id, '402: usage limit');
+  await eventually(() => assert.ok(w.row(id).modelOut?.next));
+  await w.command(id, other);
+  assert.equal(w.row(id).modelOut, undefined);
+  await assert.rejects(w.command(id, { type: 'next_model' }), { httpStatus: 409, detail: '没有可以换的模型了。' });
+
+  const slow = Promise.withResolvers<boolean>(), next = await w.open();
+  await w.ask(next);
+  w.ready = slow.promise;
+  w.fail(next, '402: usage limit');
+  await w.command(next, other);
+  slow.resolve(true);
+  await delay(50);
+  assert.equal(w.row(next).modelOut, undefined);
 });
