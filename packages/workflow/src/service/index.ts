@@ -48,16 +48,6 @@ export interface LaneRegistry {
   archive(name: string, version: number): Promise<LaneFiles>;
 }
 
-export function laneRegistry(hub: { doRaw(method: string, path: string, body?: unknown): Promise<Buffer | null> }): LaneRegistry {
-  return {
-    async archive(name, version) {
-      const raw = await hub.doRaw('GET', `/api/v1/workflows/${encodeURIComponent(name)}/versions/${version}`);
-      if (!raw) throw new Error('AIHub 注册表无响应');
-      return JSON.parse(raw.toString());
-    },
-  };
-}
-
 export async function readLaneDirectory(path: string): Promise<LaneRead> {
   const dir = resolve(path), parent = dirname(dir);
   const draft = basename(parent) === '_drafts' && isCopyId(basename(dir));

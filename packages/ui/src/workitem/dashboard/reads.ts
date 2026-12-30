@@ -23,6 +23,14 @@ export async function readDashboard(path: string, signal: AbortSignal): Promise<
   return hostJson(path, { signal });
 }
 
+export async function removeMachine(profile: string, machine: string) {
+  try {
+    await hostJson('/api/settings/users', { method: 'POST', body: { action: 'machine-remove', profile, machine } });
+  } catch (error) {
+    throw error instanceof HostError && typeof error.body.error === 'string' ? error.reworded(error.body.error) : error;
+  }
+}
+
 type ReadState<T> = { key: string; value?: T; error?: HostError; reading: boolean };
 
 export function usePolledRead<T>(key: string | undefined, read: (key: string, signal: AbortSignal) => Promise<T>, everyMs?: number,

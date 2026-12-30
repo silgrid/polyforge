@@ -338,7 +338,7 @@ export function openLink({ transport, address, record, unavailable, cached, repl
       else if (!history.opening) void sync();
     },
     async stop() {
-      if (sending.halted()) return 'idle';
+      if (sending.takeBackUnsentSwitch()) return 'idle';
       try { return await call(transport, 'stop', address); }
       finally { if (!scope.closed) void sync(false); }
     },

@@ -7,7 +7,7 @@ export type UserWrite =
   | ({ action: 'create' } & UserCreate)
   | { action: 'key'; profile: string; user: string }
   | { action: 'revoke'; profile: string; id: string }
-  | { action: 'primary'; profile: string; machine: string }
+  | { action: 'primary'; profile: string; machine: string } | { action: 'machine-remove'; profile: string; machine: string }
   | { action: 'slack-connect'; profile: string; botToken: string; appToken: string }
   | { action: 'slack-disconnect'; profile: string } | { action: 'slack-code'; profile: string } | { action: 'slack-unbind'; profile: string }
   | { action: 'jira-connect'; profile: string; url: string; clientId: string; clientSecret: string }

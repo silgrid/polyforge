@@ -17,7 +17,7 @@ import { CodexFailures, type CodexTurnError } from '../parse/index.ts';
 import { noteStepProcesses } from '../runtime/proc/procinfo_darwin.ts';
 import { boundToolResult, toolTexts } from '../tool-projection.ts';
 import { codexThread, saveCodexThread } from './codex-threads.ts';
-import { ASK_IN_REPLY_RULES, sessionRules } from './session-rules.ts';
+import { rulesOf, sessionRules } from './session-rules.ts';
 import { compactionNotice, DeliveryRefused, markTurn, roundMark, turnErrorNotice } from './types.ts';
 import type { Adapter, ImageAttachment, Runtime, RuntimeInput } from './types.ts';
 
@@ -494,7 +494,7 @@ async function start(input: RuntimeInput, binary: string, accountEnv: Record<str
     await once(child, 'spawn');
     await codexHandshake(rpc, { timeoutMs: startMs });
     const options = { cwd: input.cwd, sandbox: 'danger-full-access', ...approval, ...(input.requested?.model && { model: input.requested.model.id }),
-      ...(!dispatch && { developerInstructions: sessionRules(input.kind, input.agentPrompt, ASK_IN_REPLY_RULES, input.agents, input.carried) }) };
+      ...(!dispatch && { developerInstructions: sessionRules(input.kind, input.agentPrompt, rulesOf('codex'), input.agents, input.carried) }) };
     const opened = await rpc.call<{ thread: { id: string; path: string | null }; model: string; reasoningEffort: string | null }>(threadId ? 'thread/resume' : 'thread/start',
       threadId ? { ...options, threadId, excludeTurns: true } : options, { timeoutMs: startMs });
     threadId = opened.thread.id;

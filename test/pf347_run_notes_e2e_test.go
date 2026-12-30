@@ -1,6 +1,6 @@
-package test
+// carries: packages/execution/src/step/stepnote.ts, apps/pf/src/verbs/step/verbs_step.ts, apps/pf/src/verbs/file/note.ts, packages/workitem/src/verbs/file/note.ts, packages/execution/src/station/connect.ts, packages/execution/src/station/progress.ts, packages/execution/src/guard/*, packages/workflow/src/engine/*, packages/workflow/src/model/run.ts, internal/aihub/core/notes.go, internal/aihub/server/notes.go
 
-// carries: packages/execution/src/step/stepnote.ts, apps/pf/src/verbs/step/verbs_step.ts, apps/pf/src/verbs/file/note.ts, packages/workitem/src/verbs/file/note.ts, packages/execution/src/station/connect.ts, packages/execution/src/station/progress.ts, packages/execution/src/guard/*, internal/aihub/core/notes.go, internal/aihub/server/notes.go
+package test
 
 import (
 	"encoding/json"

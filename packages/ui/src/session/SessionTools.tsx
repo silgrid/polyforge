@@ -6,10 +6,9 @@ import { CopyButton } from '../kit/CopyButton.tsx';
 import { parseCheck } from './check-card.ts';
 import type { CheckResult } from './check-card.ts';
 import { HistoryImages } from './HistoryImages.tsx';
-import { noticeState, noticeTime, parseNotice } from './notice-card.ts';
+import { noticeState, noticeTime, parseNotice, resultNotice } from './notice-card.ts';
+import type { StartedNotice } from './notice-card.ts';
 import { SafeSessionMarkdown } from '../kit/SafeSessionMarkdown.tsx';
-import { resultNotice } from './started-session.ts';
-import type { StartedNotice } from './started-session.ts';
 import { isRecord } from '@polyforge/contract';
 import { SessionIcon } from '../kit/SessionIcon.tsx';
 import { WorkingLine } from './TurnActivity.tsx';
@@ -317,7 +316,6 @@ const noticeFailed = ({ source, text }: HistoryNotice) => {
   return parsed?.kind !== 'compaction' && parsed?.status === 'failed';
 };
 
-/** `titles`: of the sessions this one started; `open` shows one of them that is not archived. */
 export const StartedContext = createContext<{ titles: ReadonlyMap<string, string>; open(id: string): (() => void) | undefined }>({ titles: new Map(), open: () => undefined });
 
 function noticeTitle(text: string, target?: NoticeTarget): { title: string; label?: string; card?: ToolRun } {

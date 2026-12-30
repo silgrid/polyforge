@@ -1,0 +1,284 @@
+import { handoverText, sameModel, type CandidateHarness, type ContextUsage, type HarnessPicks as Picks } from '@polyforge/contract';
+import { topics, type Bus } from '@polyforge/events';
+import { errorText } from '@polyforge/kernel';
+import { ticketOpen } from '../model/run.ts';
+import { runButler, type ButlerOptions, type ButlerParts } from './butler.ts';
+import type { Guard } from './guard.ts';
+
+const owner = { kind: 'user' } as const;
+type Principal = typeof owner;
+type Key = { cell: string; project: string; wi: string; generation: number; book?: string };
+type Session = { id: string; cwd: string; harness: CandidateHarness; kind?: string; butler?: Key; requested?: Picks; archived?: boolean; firstMessage?: string };
+type Lifecycle = {
+  prepare(): Promise<{ handbooks?: string; handover?: string } | undefined>;
+  consumed(): boolean;
+  ended(round: { id: string; error?: string; usage?: Promise<void> }): Promise<void> | void;
+};
+type Open = { profile: { kind: 'interactive'; env: Record<string, string> }; lifecycle: Lifecycle };
+type Pass = { env: Record<string, string>; bind(session: string): void; revoke(): void };
+export type SessionOptions = Pick<ButlerOptions, 'hub' | 'project' | 'wi' | 'park' | 'onError'> & {
+  cwd: string; bus: Bus; guard: Guard; ending: Set<Promise<unknown>>;
+  sessions: {
+    store: { sessions: Map<string, Session>; update(session: Session, patch: { archived?: boolean; butler?: Key }): unknown };
+    hosts: Map<string, { watchExit(left: () => void): () => void; status(): { running: boolean }; held?: unknown; backgroundRunning?: unknown }>;
+    start(p: Principal, input: Open & { harness: CandidateHarness; requested?: Picks; cwd: string; butler: Key }, signal?: AbortSignal): Promise<Session>;
+    resume(p: Principal, input: Open & { id: string }, signal?: AbortSignal): Promise<Session>;
+    turn(p: Principal, input: { id: string; text: string; source: 'workflow-system' }, signal?: AbortSignal): Promise<unknown>;
+    stop(p: Principal, input: { id: string }): unknown;
+    contextUsage(p: Principal, input: { id: string }): ContextUsage | undefined;
+    tooLong(id: string): boolean;
+    writeNote(id: string, signal?: AbortSignal): Promise<string>;
+  };
+  mailbox: {
+    migrateSession(scope: { hub: string; project: string }, from: string, wi: string): Promise<unknown>;
+    migrate(scope: { hub: string; project: string }, to: { session: string; generation: number }, wi: string): Promise<unknown>;
+  };
+};
+export type SessionParts = ButlerParts & {
+  select(): Promise<{ harness: CandidateHarness; requested: Picks | undefined } | undefined>;
+  reread(): void;
+  books(): Promise<{ handbooks: string; book: string | undefined }>;
+  preface(handbooks: string): string;
+  pass(generation: number): Pass;
+  threshold(): number;
+};
+
+export function butlerSession({ hub, project, wi, cwd, bus, guard, sessions, mailbox, park, onError, ending }: SessionOptions, parts: SessionParts,
+  onRemoved: () => void) {
+  const scope = { hub, project };
+  const pair = { profile: hub, project, workspace: cwd };
+  const matches = (session: { kind?: string; butler?: { cell: string; project: string; wi: string } }) =>
+    session.kind === 'butler' && session.butler?.cell === hub && session.butler?.project === project &&
+    session.butler?.wi === wi;
+  const allMatching = () => [...sessions.store.sessions.values()].filter(matches);
+  const maxGeneration = () => allMatching().reduce((max, session) => Math.max(max, session.butler!.generation), 0);
+  const activeSaved = () => allMatching().filter(session => !session.archived)
+    .sort((a, b) => b.butler!.generation - a.butler!.generation)[0];
+  const saved = activeSaved();
+  let generation = saved ? saved.butler!.generation : maxGeneration() + 1;
+  let id = saved?.cwd === cwd ? saved.id : undefined;
+  let pass: Pass | undefined;
+  let state = 'starting', reason: string | undefined;
+  let opening: Promise<string> | undefined, coming: Promise<unknown> | undefined, retry: NodeJS.Timeout | undefined;
+  let unwatch: (() => void) | undefined, failures = 0;
+  let switching: Promise<void> | undefined;
+  let pendingRemoval = false, removed = false;
+  const abort = new AbortController();
+  function become(next: string, why?: string) {
+    state = next;
+    reason = why;
+    bus.publish(topics.butler(hub, project), 'butler.state', { wi, state, ...(reason && { reason }) });
+  }
+  const currentRun = () => guard.list().find(run => run.wi === wi && run.lane.project === project);
+  function detach() {
+    unwatch?.();
+    unwatch = undefined;
+    const stopped = id ? sessions.stop(owner, { id }) : undefined;
+    pass?.revoke();
+    pass = undefined;
+    return stopped;
+  }
+  function failed(error: unknown) {
+    if (abort.signal.aborted || retry || state === 'stopped') return;
+    detach();
+    const why = errorText(error);
+    if (++failures >= 5) { become('stopped', `连续 ${failures} 次没能拉起：${why}`); return; }
+    become('restarting', why);
+    retry = setTimeout(() => { retry = undefined; void attach().catch(onError); }, 5000 * 2 ** (failures - 1));
+    retry.unref?.();
+  }
+  async function attach() {
+    if (retry || state === 'stopped') throw new Error(reason);
+    if (removed) throw new Error('票行已撤下');
+    if (opening) return opening;
+    if (id && pass && sessions.hosts.has(id)) return id;
+    opening = open().catch(error => {
+      if (state !== 'no-model') failed(error);
+      throw error;
+    }).finally(() => { opening = undefined; });
+    return opening;
+  }
+  async function open() {
+    await detach();
+    abort.signal.throwIfAborted();
+    const pick = await parts.select();
+    abort.signal.throwIfAborted();
+    if (!pick) {
+      become('no-model', '票管家的模型链里没有本机可用的模型');
+      throw new Error(reason);
+    }
+    if (state === 'no-model') become('starting');
+    const previous = id ? sessions.store.sessions.get(id) : undefined;
+    const resuming = Boolean(previous && previous.harness === pick.harness &&
+      sameModel(previous.requested?.model, pick.requested?.model) && previous.requested?.effort === pick.requested?.effort);
+    if (!resuming) id = undefined;
+    const expectedGeneration = resuming ? previous!.butler!.generation : maxGeneration() + 1;
+    pass = parts.pass(expectedGeneration);
+    const profile = { kind: 'interactive' as const, env: pass.env };
+    const butlerKey = { cell: hub, project, wi, generation: expectedGeneration };
+    const started = resuming ? sessions.resume(owner, { id: previous!.id, profile, lifecycle: lifecycle() }, abort.signal) :
+      sessions.start(owner, { ...pick, cwd, profile, lifecycle: lifecycle(), butler: butlerKey }, abort.signal);
+    coming = started;
+    const session = await started;
+    id = session.id;
+    generation = session.butler!.generation;
+    pass.bind(id);
+    unwatch = sessions.hosts.get(id)!.watchExit(() => failed(new Error('会话进程退出了')));
+    become('running');
+    if (previous && previous.id !== id) await mailbox.migrateSession(scope, previous.id, wi).catch(onError);
+    await mailbox.migrate(scope, { session: id, generation }, wi).catch(onError);
+    return id;
+  }
+  function waitUsage(ready: Promise<void>, ms = 2_000): Promise<void> {
+    return new Promise(resolve => {
+      let done = false;
+      const finish = () => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        resolve();
+      };
+      const timer = setTimeout(finish, ms);
+      timer.unref?.();
+      ready.then(finish, finish);
+    });
+  }
+  const handoverDue = (id: string, usage: ContextUsage | undefined = sessions.contextUsage(owner, { id })) =>
+    Boolean(sessions.tooLong(id) || usage?.usedTokens && usage.usedTokens >= Math.min(parts.threshold(), (usage.contextWindow || Infinity) * 0.8));
+  const handoverNote = {
+    pending: undefined as string | undefined,
+    consuming: false,
+    lastAt: undefined as string | undefined,
+    async summaryOf(from: string, captured: number) {
+      const bound = sessions.store.sessions.get(from);
+      if (!bound || bound.id !== id || bound.butler?.generation !== captured) return undefined;
+      return handoverText({ from, note: await sessions.writeNote(from, abort.signal) });
+    },
+  };
+  function lifecycle(): Lifecycle {
+    let sent: string | undefined, carried = false;
+    return {
+      async prepare() {
+        sent = undefined;
+        const { handbooks, book } = await parts.books();
+        if (carried && book === undefined) return;
+        const session = sessions.store.sessions.get(id!);
+        const changed = session?.firstMessage !== undefined && book !== undefined && session.butler?.book !== book;
+        const current = changed && handbooks ? `手册已更新：以下面这份为准，前文里的旧手册作废。\n\n${handbooks}` : handbooks;
+        const preface = parts.preface(current);
+        sent = book;
+        if (handoverNote.pending) handoverNote.consuming = true;
+        return { ...(preface ? { handbooks: preface } : {}), ...(handoverNote.pending ? { handover: handoverNote.pending } : {}) };
+      },
+      consumed() {
+        const session = sent && id ? sessions.store.sessions.get(id) : undefined;
+        if (session && session.butler!.book !== sent) sessions.store.update(session, { butler: { ...session.butler!, book: sent! } });
+        if (handoverNote.consuming) {
+          handoverNote.consuming = false;
+          handoverNote.pending = undefined;
+          handoverNote.lastAt = new Date().toISOString();
+        }
+        carried = true;
+        return sent !== undefined;
+      },
+      ended(round) {
+        const run = currentRun();
+        if (pendingRemoval || (run && !ticketOpen(run))) { finishRemove(); return; }
+        if (round.error || abort.signal.aborted) return;
+        const decide = async () => {
+          if (abort.signal.aborted) return;
+          const bound = sessions.store.sessions.get(round.id);
+          if (!bound || bound.id !== id || bound.butler?.generation !== generation) return;
+          const captured = bound.butler.generation;
+          if (handoverDue(round.id)) {
+            await handover(round.id, captured);
+            if (currentRun()?.status === 'needs_owner' && !abort.signal.aborted) await detach();
+            return;
+          }
+          if (currentRun()?.status === 'needs_owner') await detach();
+        };
+        if (!round.usage) {
+          if (!handoverDue(round.id) && currentRun()?.status !== 'needs_owner') return;
+          const work = decide();
+          switching = work;
+          return work.finally(() => { if (switching === work) switching = undefined; });
+        }
+        const work = waitUsage(round.usage).then(decide);
+        switching = work;
+        return work.finally(() => { if (switching === work) switching = undefined; });
+      },
+    };
+  }
+  async function handover(from: string, captured: number) {
+    try {
+      const summary = await handoverNote.summaryOf(from, captured);
+      if (!summary) return;
+      handoverNote.pending = summary;
+      handoverNote.consuming = false;
+      await detach();
+      const replaced = id;
+      id = undefined;
+      await attach();
+      if (replaced) await mailbox.migrateSession(scope, replaced, wi).catch(onError);
+    } catch (error) {
+      if (!abort.signal.aborted && state !== 'no-model' && state !== 'restarting' && state !== 'stopped') failed(error);
+    }
+  }
+  const driver = runButler({ ...scope, wi, bus, guard, park,
+    async turn({ prompt }) {
+      if (switching) await switching;
+      let current = await attach();
+      if (switching) { await switching; current = await attach(); }
+      const runtime = sessions.hosts.get(current);
+      try {
+        await sessions.turn(owner, { id: current, text: prompt, source: 'workflow-system' }, abort.signal);
+        failures = 0;
+      } catch (error) {
+        if (runtime && sessions.hosts.get(current) === runtime) failed(error);
+        throw error;
+      }
+    }, onError }, parts);
+  function end() {
+    clearTimeout(retry); retry = undefined;
+    abort.abort();
+    driver.stop();
+    return Promise.all([detach(), coming?.catch(() => {})]);
+  }
+  function finishRemove() {
+    if (removed) return;
+    removed = true;
+    pendingRemoval = false;
+    const ended = end().catch(onError).finally(() => ending.delete(ended));
+    ending.add(ended);
+    for (const session of allMatching()) {
+      if (!session.archived) sessions.store.update(session, { archived: true });
+    }
+    onRemoved();
+    bus.publish(topics.run(hub, wi), 'ticket.removed', { wi });
+  }
+  function requestRemove(force = false) {
+    if (removed || (pendingRemoval && !force)) return;
+    if (!force && id && sessions.hosts.get(id)?.status().running) { pendingRemoval = true; return; }
+    finishRemove();
+  }
+  return { pair, driver, wi, attach: () => attach(), start: () => driver.start(),
+    async checkStuck() {
+      const host = id && state === 'running' && !switching ? sessions.hosts.get(id) : undefined;
+      if (guard.slots.snapshot().paused || (host && !host.held && !host.backgroundRunning)) await driver.checkStuck().catch(onError);
+    },
+    async restart() {
+      parts.reread();
+      clearTimeout(retry); retry = undefined; failures = 0; become('starting');
+      await detach();
+      await attach();
+    },
+    stop: end,
+    remove: (force = false) => requestRemove(force),
+    get leaving() { return pendingRemoval; },
+    view() {
+      const session = id && state !== 'no-model' ? sessions.store.sessions.get(id) : undefined;
+      const model = session?.requested?.model;
+      return { cell: hub, project, wi, state, reason, generation, sessionId: session?.id, cwd, lastHandoverAt: handoverNote.lastAt,
+        harness: session?.harness, model: model?.provider ? `${model.provider}/${model.id}` : model?.id };
+    } };
+}

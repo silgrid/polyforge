@@ -1,8 +1,9 @@
 import type { DashboardMachine, DashboardMachines } from '@polyforge/contract';
 import { formatDuration } from '../../kit/format.ts';
 import { HostError } from '@polyforge/ui/kit/browser';
+import { Button, ConfirmActionDialog, useConfirmAction } from '@polyforge/ui/kit/components';
 import { GapNote, Loading, ReadError, SettingsJump } from './parts.tsx';
-import { dashboardPaths, readDashboard, refreshMs, usePolledRead } from './reads.ts';
+import { dashboardPaths, readDashboard, refreshMs, removeMachine, usePolledRead } from './reads.ts';
 
 const roles: Readonly<Record<string, string>> = { interactive: '收消息', runner: 'runner' };
 
@@ -21,6 +22,7 @@ function heartbeat(machine: DashboardMachine) {
 }
 
 export function PoolsPage({ profile, onMachine, token }: { profile: string; onMachine: (machine: string) => void; token: number }) {
+  const removal = useConfirmAction<string>();
   const read = usePolledRead(dashboardPaths.machines(profile), readDashboard, refreshMs.machines, token);
   const answer = read.value as DashboardMachines | undefined;
   if (!answer) return <div className="dash-pools">{read.error
@@ -38,7 +40,8 @@ export function PoolsPage({ profile, onMachine, token }: { profile: string; onMa
             reporting.reduce((sum, machine) => sum + machine.live!.slots.max, 0)} · 已暂停接活 ${reporting.filter(machine => machine.live!.drain).length}` : '';
         })()}</p>
       <div className="dash-card dash-table-card">{answer.machines.length ? <table className="dash-table" aria-label="机器">
-        <thead><tr>{['机器', '操作者', '角色', '启动方式', '版本', '心跳', '槽位', '状态', '正在执行'].map(column => <th key={column} scope="col">{column}</th>)}</tr></thead>
+        <thead><tr>{['机器', '操作者', '角色', '启动方式', '版本', '心跳', '槽位', '状态', '正在执行'].map(column => <th key={column} scope="col">{column}</th>)}
+          <th scope="col" aria-label="操作" /></tr></thead>
         <tbody>{answer.machines.map(machine => <tr key={machine.id} data-stale={machine.stale || undefined}>
           <th scope="row" data-label="机器">{machine.id}</th>
           <td data-label="操作者">{machine.operator ?? '—'}</td>
@@ -51,9 +54,17 @@ export function PoolsPage({ profile, onMachine, token }: { profile: string; onMa
             ? <span className="dash-warn">{drains[machine.live.drain] ?? machine.live.drain}</span> : machine.live ? '正常' : '—'}</td>
           <td data-label="正在执行">{machine.items.length ? <button type="button" className="dash-link" onClick={() => onMachine(machine.id)}>
             {machine.items.length} 张 ›</button> : '—'}</td>
+          <td className={machine.stale ? 'dash-row-act' : undefined}>{machine.stale && <Button size="small" aria-label={`移除 ${machine.id}`}
+            onClick={() => removal.ask(machine.id)}>移除</Button>}</td>
         </tr>)}</tbody>
       </table> : <p className="dash-empty">还没有机器向此 AIHub 报到。</p>}</div>
       <p className="dash-foot">用户与机器用户的密钥在设置里管理 <SettingsJump jump={{ to: 'users' }} /></p>
+      <ConfirmActionDialog action={removal} title={`移除 ${removal.subject}？`} confirmLabel="移除" danger={false}
+        points={['从执行池的列表和失联计数里去掉。', '它跑过的工单和历史都留着。', '它再上线，会自己回到列表。']}
+        onConfirm={async machine => {
+          await removeMachine(profile, machine);
+          read.refresh();
+        }} />
     </> : <>
       <p className="dash-banner" data-tone="note">执行池、心跳与槽位仅 AIHub 管理员可见；这里列出正在执行你可见工单的机器。</p>
       <div className="dash-card dash-table-card">{answer.holders.length ? <table className="dash-table" aria-label="机器">

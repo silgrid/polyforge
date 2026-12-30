@@ -19,7 +19,6 @@ export type QueuedMessage = {
   afterTurn?: true;
   went?: SendKind;
   error?: string;
-  /** Goes on in this one, which the host changes to with these words; `stops`: the background tasks its user lets it stop. */
   harness?: Harness;
   stops?: string[];
 };
@@ -124,16 +123,14 @@ export function createSendQueue(storage: Store | undefined, count: (pending: num
       changed();
     },
     /** What did not go waits for the session that took over, as a message of its own. One the old session may have had is not sent again by itself. */
-    follow(from: string, to: string, same = false) {
+    follow(from: string, to: string, sameConversation = false) {
       const left = messages.filter(item => item.session === from && item.state !== 'sending' && item.state !== 'delivered');
       if (!left.length) return;
       messages = messages.map(item => {
         if (!left.includes(item)) return item;
-        // `stops` agreed to what ran in the stretch left behind, not to what runs in this one.
         const { editOf, afterTurn, went, harness, stops, ...kept } = item;
-        // The host changes and sends once for a request ID, whichever stretch it is asked at.
-        if (same && harness && went) return { ...kept, session: to, went, harness };
-        return went || item.state === 'unknown' ? { ...kept, session: to, state: 'unknown', error: same ? '换 Harness 时没收到结果，先看上面有没有这条'
+        if (sameConversation && harness && went) return { ...kept, session: to, went, harness };
+        return went || item.state === 'unknown' ? { ...kept, session: to, state: 'unknown', error: sameConversation ? '换 Harness 时没收到结果，先看上面有没有这条'
           : '换会话时没收到结果，先看原来的会话里有没有这条' } : { ...kept, session: to };
       });
       changed();
