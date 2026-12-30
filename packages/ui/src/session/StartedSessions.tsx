@@ -24,10 +24,10 @@ export function workSummary(rows: readonly Session[], activity: ActivityOf) {
   return most && `${states.filter(state => state === most).length} 个${most}`;
 }
 
-export function useStartedWork(id: string, { list }: Connection, messages: readonly Message[]): StartedWork[] {
+export function useStartedWork(id: string, { list }: Connection, titles: ReadonlyMap<string, string>, messages: readonly Message[]): StartedWork[] {
   const host = useSyncExternalStore(onHostBackground, hostBackground);
-  return useMemo(() => startedCards(id, list.sessions, messages, sessionActivity([], list, new Set(), backgroundSessions(list, host)))
-    .map(card => ({ ...card, since: list.workingSince?.[card.row.id] })), [id, list, messages, host]);
+  return useMemo(() => startedCards(id, list.sessions, titles, messages, sessionActivity([], list, new Set(), backgroundSessions(list, host)))
+    .map(card => ({ ...card, since: list.workingSince?.[card.row.id] })), [id, list, titles, messages, host]);
 }
 
 const cardStates = { awaiting: 'unknown', running: 'running', completed: 'success', failed: 'error', stopped: 'unknown', ended: 'success', archived: 'success' } as const;
@@ -76,7 +76,7 @@ export function StartedDialogs({ transport, connectionKey: key, row: { id, title
 
 export function StartedItem({ now, onOpen, ...work }: StartedWork & { now: number; onOpen: () => void }) {
   const { row, state, since } = work, word = startedStates[state];
-  const time = state === 'awaiting' ? undefined : atWork(work) ? since !== undefined && elapsed(since, now) : row.age?.worked && formatDuration(row.age.worked);
+  const time = state === 'awaiting' ? undefined : atWork(work) ? since !== undefined && elapsed(since, now) : row.age?.worked !== undefined && formatDuration(row.age.worked);
   return <li className="session-running-started">
     <button type="button" title={[kindOf(row), row.title, harnessLabel(row.harness), word].join(' · ')} aria-haspopup="dialog" onClick={event => {
       event.currentTarget.focus(); // WebKit's click does not focus a button.

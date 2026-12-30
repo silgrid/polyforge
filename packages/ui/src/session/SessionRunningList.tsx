@@ -23,7 +23,7 @@ function RunningItems({ harness, items, started, reveal, asked, onOpen, onStarte
   const known = useRef(asked);
   useEffect(() => {
     if (!asked || asked === known.current) return;
-    if (document.activeElement?.closest('.session-running')) focusToggle();
+    if (document.activeElement?.closest('.session-running-popover')) focusToggle();
     close();
   }, [asked, close, focusToggle]);
   const now = useNow(1_000, items.some(item => item.startedAt !== undefined || item.waiting) || started.some(work => atWork(work) && work.since !== undefined));

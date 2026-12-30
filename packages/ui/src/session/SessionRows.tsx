@@ -34,7 +34,6 @@ type SessionRowActions =
 
 const shortHarness = ({ harness }: Session) => harness === 'pi' ? 'pi' : harnessLabel(harness);
 
-/** The Harness keeps the right edge. */
 function RowFacts({ row }: { row: Session }) {
   const now = useNow(), { lastMessageAt: at, messageCount } = row;
   return <span className="session-facts">

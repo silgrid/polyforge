@@ -383,6 +383,13 @@ const folded = (rows: Row[], options = settled) => layoutTurns(rows, options).fl
   : [turn.anchor, ...turn.process.filter(row => turn.shown.includes(row)), ...turn.current, turn.final, ...turn.after, ...turn.wake?.shown ?? []]
     .flatMap(row => row?.id ?? []));
 
+test('of sub-agents at the end of a wake the whole group shows beside its line while one is not done; then only a notice that failed does', () => {
+  const agent = (id: string, more: Partial<Row> = {}): Row => ({ id, agent: true, ...more }), failed: Row = { ...wakeUp('n2'), failed: true };
+  const woken = (held: boolean) => [user('u'), reply('a'), wakeUp('n1'), tool('t'), agent('g1', { held }), agent('g2', { held, failed: true }), failed];
+  assert.deepEqual(wakes(woken(true)).map(line => line.shown), [['g1', 'g2', 'n2']]);
+  assert.deepEqual(wakes(woken(false)).map(line => line.shown), [['n2']]);
+});
+
 test('a turn that failed ends in its error row, live and read back: it starts no round, counts as none and stays outside the fold', () => {
   for (const options of [settled, { running: false, interrupted: true }]) {
     assert.deepEqual(shape([user('u'), failure('e')], options), [{ flat: ['u', 'e'] }]);

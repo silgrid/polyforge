@@ -45,6 +45,7 @@ import type { SessionLink } from './live/link.ts';
 import { toast } from '../kit/ui/index.ts';
 import { FeedbackContext } from '../kit/feedback/context.ts';
 import type { Handover, HandoverChange } from './Handover.tsx';
+import { startedTitles } from './started-session.ts';
 import { useStartedWork } from './StartedSessions.tsx';
 import { heirOf } from './model/session-groups.ts';
 import { resultNotice } from './notice-card.ts';
@@ -514,18 +515,19 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   const messages = useMemo(() => [...history.messages, ...live], [history.messages, live]);
   const known: Session['harness'] = session.harness === 'unknown' ? harnessOf?.(id) ?? 'unknown' : session.harness;
   const harness = known === 'pi' ? 'pi' : harnessLabel(known);
-  const cards = useStartedWork(id, connection, messages), started = cards.filter(({ row }) => !row.archived);
+  const titles = useMemo(() => startedTitles(id, connection.list.sessions), [id, connection.list.sessions]);
+  const cards = useStartedWork(id, connection, titles, messages), started = cards.filter(({ row }) => !row.archived);
   const state = status.awaiting ? '等待权限或输入' : status.running ? '运行中' : paused ? '已暂停' : '空闲';
   const needsConfirmation = status.awaiting && dialogs.some(({ dialog }) => dialog.method === 'confirm');
   const working = status.running && !status.awaiting;
   const forkPhase = fork?.phase;
   const showStop = status.running || stopping || changing;
   const stopDisabled = stopping || stopPending;
-  const startedShown = JSON.stringify([connection.list.sessions.flatMap(row => row.startedBy === id ? [[row.id, row.title]] : []),
+  const startedShown = JSON.stringify([[...titles],
     cards.map(({ row: { id, harness, agent }, at, state, conclusion }) => [id, harness, agent?.name, at, state, conclusion])]);
   const startedSessions = useMemo(() => {
     const cardOf = (from: string) => { const latest = heirOf(connection.list.sessions, from); return cards.find(({ row }) => row.id === latest); };
-    return { cards, cardOf, titles: new Map(connection.list.sessions.flatMap(row => row.startedBy === id ? [[row.id, row.title] as const] : [])), open(from: string) {
+    return { cards, cardOf, titles, open(from: string) {
       const card = cardOf(from);
       return card && !card.row.archived ? () => { setDetail(undefined); setGiven(card.row.id); } : undefined;
     } };

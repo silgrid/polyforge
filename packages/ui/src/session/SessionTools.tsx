@@ -501,7 +501,7 @@ export const SessionTools = memo(function SessionTools({ runs, history, live, ar
       .map(run => ({ seq: run.seq ?? unknown, row: toolRow(run) })),
   ].sort((a, b) => a.seq - b.seq);
   for (const { row } of pending) rows.push(row);
-  rows = placeStarted(rows, startedOnes, history.hasMore, card => ({ started: card, agent: true, key: cardKey(card), ...(card.state === 'failed' && { failed: true }) }));
+  rows = placeStarted(rows, startedOnes, history.hasMore, card => ({ started: card, agent: true, key: cardKey(card) }));
   const shownCards = new Set(rows.flatMap(row => row.started ? row.key : []));
   let group: Row[] = [];
   for (const row of rows) {

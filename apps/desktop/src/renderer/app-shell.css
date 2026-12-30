@@ -494,4 +494,3 @@
 .shell-tool-attention-count { position: absolute; inset: -1px -5px auto auto; min-width: 14px; height: 14px; padding-inline: 3px; border-radius: 999px; corner-shape: round;
   background: var(--red); color: var(--surface); font-size: max(var(--pf-ui-min-font, 0px), calc(9px * var(--pf-ui-scale, 1))); font-weight: var(--pf-ui-medium);
   line-height: 14px; text-align: center; box-shadow: 0 0 0 2px var(--surface); }
-

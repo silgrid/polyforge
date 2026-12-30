@@ -146,7 +146,7 @@ function wakeLayout<T extends TurnRow>(rounds: T[][], since: number, { anchor, h
   const earlier = rounds.slice(0, since).flat();
   const [before] = layoutTurns(anchor ? [anchor, ...earlier] : earlier, { running: false, interrupted: false });
   const rows = rounds.slice(since).flat();
-  const shown = rows.filter(row => row.failed || row.held || (isReply(row) && !row.pending));
+  const shown = rows.filter(row => (row.failed && !row.agent) || row.held || (isReply(row) && !row.pending));
   const { final } = before ?? {};
   const base = before?.kind === 'turn' && final ? before : {
     process: final ? [] : earlier.filter(row => !row.error), final, after: final ? earlier.slice(earlier.indexOf(final) + 1) : [], shown: [], durationMs: undefined,

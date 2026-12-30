@@ -527,7 +527,7 @@ export function SessionRunningDetail({ transport, connectionKey, sessionId, harn
       {...readOnly ? {} : { read: () => call(transport, 'subagentWorktree', target), remove: () => call(transport, 'removeSubagentWorktree', target) }} />}
     {agent
       ? <AgentBody read={() => started ? readSession(transport, own) : call(transport, 'backgroundTranscript', target)} running={running} resumable={Boolean(started)} prompt={prompt}
-        result={started ? said.findLast(message => message.role === 'assistant')?.text : result}
+        result={started ? said.slice(said.findLastIndex(({ role }) => role === 'user') + 1).findLast(({ role }) => role === 'assistant')?.text : result}
         waiting={running ? task.waiting : undefined}
         onProfile={setProfile} onTranscript={setTranscript} />
       : <TaskLog read={before => call(transport, 'backgroundOutput', before === undefined ? target : { ...target, before })} running={running} />}

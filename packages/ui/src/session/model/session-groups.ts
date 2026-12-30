@@ -3,7 +3,6 @@ import type { Session, Workspace } from '@polyforge/contract';
 import { filterSessions } from '../../kit/session-filter.ts';
 import type { SessionFilter } from '../../kit/session-filter.ts';
 
-/** The session that took over last. */
 export function heirOf(sessions: readonly Session[], id: string): string {
   const next = sessions.find(row => row.id === id)?.handedTo;
   return next ? heirOf(sessions, next) : id;

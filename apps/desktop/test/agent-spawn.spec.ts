@@ -119,13 +119,22 @@ test('what still works is in 后台 N, with the session\'s own tasks, and leads 
 });
 
 test('one that waits for an answer is said before one that runs, and is asked about before it is archived', async ({ page }) => {
-  await open(page, { testing: 'awaiting', reviewing: true });
+  const clientState = { leftSidebarWidth: 224, uiFontSizeStandard: '18' };
+  expect((await page.request.post('/__fixture/reset', { data: { ...spawnWorld({ testing: 'awaiting', reviewing: true }), clientState } })).ok()).toBe(true);
+  await signIn(page);
   await row(page, '修登录超时 Claude Code').click();
   await expect(button(page)).toHaveText('后台 2 · 1 个待确认');
   await expect(button(page)).toHaveAccessibleName('后台：2 个子 agent 或任务在运行，1 个待确认');
   await button(page).click();
   await expect(work(page).getByRole('listitem')).toHaveText(['看登录超时的改动运行中', '手机宽度跑测试待确认']);
   await expect(work(page).locator('[data-state="awaiting"]')).toHaveCount(1);
+  for (const width of [700, 1280]) {
+    await page.setViewportSize({ width, height: 860 });
+    await expect(page.locator('.session-running-started')).toHaveCount(2);
+    for (const title of await page.locator('.session-running-name').all()) {
+      expect(await title.evaluate(element => element.scrollWidth - element.clientWidth)).toBe(0);
+    }
+  }
   await settle(page, review);
   await expect(button(page)).toHaveText('后台 1 · 1 个待确认', afterListPoll);
   await expect(work(page).getByRole('listitem')).toHaveText(['手机宽度跑测试待确认']);
@@ -245,6 +254,18 @@ test('a started session opens in a panel over the one that started it: task, ste
   await panel(page).getByRole('button', { name: '打开完整会话' }).click();
   await expect(panel(page)).toHaveCount(0);
   await expect(from(page)).toContainText('由「修登录超时」派出');
+});
+
+test('the panel gives as result what was said since the last words to the session, not what came before them', async ({ page }) => {
+  const world = spawnWorld({ testing: 'done' });
+  world.sessions[1]!.context.push({ role: 'user', content: [{ type: 'text', text: '再看一遍提示' }], timestamp: Date.now() });
+  expect((await page.request.post('/__fixture/reset', { data: world })).ok()).toBe(true);
+  await signIn(page);
+  await row(page, '修登录超时 Claude Code').click();
+  await button(page).click();
+  await done(page).getByRole('button', { name: /^看登录超时的改动/ }).click();
+  await expect(panel(page).getByRole('region', { name: '过程' })).toContainText('再看一遍提示');
+  await expect(panel(page).getByRole('region', { name: '结果' })).toContainText('没有结果');
 });
 
 async function openPanelToTell(page: Page, answer: (route: Route, sends: Request[]) => Promise<void>) {
@@ -459,6 +480,7 @@ test('when all are done their number is said, and each still opens', async ({ pa
 test('the done ones are listed ten at first, the latest first; the rest comes at once and the focus stays in the list', async ({ page }) => {
   const world = spawnWorld(), more = Array.from({ length: 11 }, (_, at) => ({ ...world.sessions[1]!, id: `3e7b2b8a-9c31-4b5a-8f77-2eac419d3a${10 + at}`, name: `第 ${at + 1} 份` }));
   world.sessions.push(...more);
+  Object.assign(more[0]!, { age: { rounds: 1, worked: 0 } });
   Object.assign(world.lastMessageAt, Object.fromEntries(more.map(({ id }, at) => [id, Date.now() - (at + 4) * 60_000])));
   expect((await page.request.post('/__fixture/reset', { data: world })).ok()).toBe(true);
   await signIn(page);
@@ -466,7 +488,14 @@ test('the done ones are listed ten at first, the latest first; the rest comes at
   await button(page).click();
   await expect(work(page).getByRole('listitem')).toHaveCount(1);
   await expect(done(page).locator('.session-running-name')).toHaveText(['看登录超时的改动', ...more.slice(0, 9).map(({ name }) => name)]);
+  await expect(done(page).getByRole('listitem').nth(1)).toHaveText('第 1 份已结束0 秒');
   const rest = page.getByRole('button', { name: '再看 2 个' });
+  await rest.focus();
+  await asks(page, tests, lint);
+  await expect(card(page, '手机宽度跑测试')).toBeVisible(afterListPoll);
+  await expect(done(page)).toHaveCount(0);
+  await expect(button(page)).toBeFocused();
+  await button(page).click();
   await rest.focus();
   await page.keyboard.press('Enter');
   await expect(rest).toHaveCount(0);

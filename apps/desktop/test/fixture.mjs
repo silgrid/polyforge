@@ -701,7 +701,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
   const stretches = row => row ? [row, ...stretches(rows.get(row.continues))] : [];
   function readStretches(row, search) {
     const all = stretches(row).reverse().flatMap((part, index) => [
-      ...(index ? [{ id: `from-${part.id}`, message: { role: 'notice', source: 'account', content: [{ type: 'text', text: `从这里起用 ${harnessLabel(part.harness)}` }] } }] : []),
+      ...(index ? [{ id: `from-${part.id}`, message: { role: 'notice', source: 'account', content: [{ type: 'text', text: `从这里起用 ${harnessLabel(part.harness)}` }], timestamp: part.createdAt } }] : []),
       ...part.context.map((message, at) => ({ id: part === row ? `entry-${at}` : `${part.id}-entry-${at}`,
         message: part === row || message.role === 'notice' ? message : { ...message, harness: part.harness } })),
     ]);

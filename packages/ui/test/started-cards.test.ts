@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { letterText } from '@polyforge/contract';
 import type { Message, Session } from '@polyforge/contract';
 import type { SessionActivity } from '../src/session/session-activity.ts';
-import { placeStarted, startedCards, startedStates } from '../src/session/started-session.ts';
+import { placeStarted, startedCards, startedStates, startedTitles } from '../src/session/started-session.ts';
 
 const row = (id: string, fields: Partial<Session> = {}): Session => ({
   id, title: id, cwd: '/w/a', harness: 'pi', archived: false, workspace: '/w/a', general: false, createdAt: 0, lastMessageAt: 0, ...fields });
@@ -12,9 +12,9 @@ const child = (id: string, createdAt: number, fields: Partial<Session> = {}) => 
 const result = (from: string, timestamp: number | undefined, words = '看完了，没有问题。'): Message =>
   ({ role: 'user', timestamp, text: letterText({ id: `result:${from}-${timestamp}`, from: `session:${from}`, source: 'agent', sender: { own: true } }, words) });
 const cards = (sessions: Session[], messages: Message[] = [], activity: Record<string, SessionActivity> = {}) =>
-  startedCards('own', sessions, messages, id => activity[id]);
+  startedCards('own', sessions, startedTitles('own', sessions), messages, id => activity[id]);
 
-type Row = { key: string; timestamp?: number; account?: boolean };
+type Row = { key: string; timestamp?: number };
 const said = (key: string, timestamp?: number): Row => ({ key, timestamp }), call = (key: string): Row => ({ key });
 const placed = (rows: Row[], sessions: Session[], hasMore = false) =>
   placeStarted<Row>(rows, cards(sessions), hasMore, ({ row }) => ({ key: `[${row.id}]` })).map(({ key }) => key).join(' ');
@@ -51,8 +51,9 @@ test('what was started before the conversation was handed over has no card, but 
 
 test('what was started before the harness was changed keeps its card, above the line of the change', () => {
   const sessions = [child('a', 30), child('b', 70), row('own', { createdAt: 50 }), row('old', { archived: true, handedTo: 'own', continued: true, createdAt: 5 })];
-  const line = { key: 'line', account: true };
+  const line = said('line', 50);
   assert.equal(placed([said('ask', 10), call('start'), line, said('go on', 52), said('answer', 80)], sessions), 'ask start [a] line go on [b] answer');
+  assert.equal(placed([said('ask', 10), call('start'), line, said('edited', 90), said('answer', 95)], sessions), 'ask start [a] line [b] edited answer');
   assert.equal(placed([said('go on', 52), said('answer', 80)], sessions, true), 'go on [b] answer');
 });
 
@@ -86,6 +87,8 @@ test('a letter counts no more once its session was given more to do, though that
     return [card!.state, card!.conclusion];
   };
   assert.deepEqual(sent(40), ['completed', '看完了，没有问题。']);
+  assert.deepEqual(sent(40, 'running'), ['running', undefined]);
+  assert.deepEqual(sent(40, 'awaiting'), ['awaiting', undefined]);
   assert.deepEqual(sent(50, 'running'), ['running', undefined]);
   assert.deepEqual(sent(60), ['ended', undefined]);
 });

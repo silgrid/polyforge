@@ -58,26 +58,29 @@ export type StartedCard = { row: Session; at?: number; state: keyof typeof start
 export const atWork = ({ state }: StartedCard) => state === 'awaiting' || state === 'running';
 export const cardKey = ({ row }: StartedCard) => `started:${row.id}`;
 
-export function startedCards(id: string, sessions: readonly Session[], messages: readonly Message[], activityOf: ActivityOf): StartedCard[] {
-  const started = sessions.filter(row => row.startedBy === id), titles = new Map(started.map(row => [row.id, row.title]));
+export const startedTitles = (id: string, sessions: readonly Session[]): ReadonlyMap<string, string> =>
+  new Map(sessions.flatMap(row => row.startedBy === id ? [[row.id, row.title]] : []));
+
+export function startedCards(id: string, sessions: readonly Session[], titles: ReadonlyMap<string, string>, messages: readonly Message[], activityOf: ActivityOf): StartedCard[] {
   const stretches = sessions.filter(row => latestStretchOf(sessions, row).id === id);
   const began = stretches.length ? Math.min(...stretches.map(row => row.createdAt!)) : 0;
   const letters = new Map(messages.flatMap(message => {
     const letter = resultNotice(message, titles);
     return letter ? [[heirOf(sessions, letter.session!), letter] as const] : [];
   }));
-  return [...Map.groupBy(started, row => heirOf(sessions, row.id))].flatMap(([latest, line]) => {
+  return [...Map.groupBy(sessions.filter(row => titles.has(row.id)), row => heirOf(sessions, row.id))].flatMap(([latest, line]) => {
     const row = line.find(({ id }) => id === latest);
     if (!row) return [];
     const at = Math.min(...line.map(({ createdAt }) => createdAt!)), activity = activityOf(latest), letter = letters.get(latest);
-    const parsed = letter && letter.timestamp! >= row.lastMessageAt! ? parseNotice(letter.text) : undefined;
+    const working = activity === 'awaiting' ? 'awaiting' : activity === 'running' || activity === 'background' ? 'running' : undefined;
+    const parsed = !working && letter && letter.timestamp! >= row.lastMessageAt! ? parseNotice(letter.text) : undefined;
     const result = parsed?.kind === 'agent' ? parsed : undefined;
     return [{ row, ...(at >= began && { at }), ...(result?.more && { conclusion: result.more }),
-      state: row.archived ? 'archived' : activity === 'awaiting' ? 'awaiting' : activity === 'running' || activity === 'background' ? 'running' : result?.status ?? 'ended' }];
+      state: row.archived ? 'archived' : working ?? result?.status ?? 'ended' }];
   });
 }
 
-export function placeStarted<Row extends { timestamp?: number; account?: boolean }>(rows: readonly Row[], cards: readonly StartedCard[], hasMore: boolean, rowOf: (card: StartedCard) => Row): Row[] {
+export function placeStarted<Row extends { timestamp?: number }>(rows: readonly Row[], cards: readonly StartedCard[], hasMore: boolean, rowOf: (card: StartedCard) => Row): Row[] {
   const placed = new Map<number, Row[]>();
   for (const card of cards.filter(({ at }) => at !== undefined).sort((a, b) => a.at! - b.at!)) {
     const later = rows.findIndex(({ timestamp }) => timestamp !== undefined && timestamp > card.at!);
@@ -86,7 +89,6 @@ export function placeStarted<Row extends { timestamp?: number; account?: boolean
       if (hasMore) continue;
       place = 0;
     }
-    while (rows[place - 1]?.account && rows[place - 1]!.timestamp === undefined) place--;
     placed.set(place, [...placed.get(place) ?? [], rowOf(card)]);
   }
   return [...rows, undefined].flatMap((row, at) => [...placed.get(at) ?? [], ...(row ? [row] : [])]);

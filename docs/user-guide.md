@@ -254,7 +254,7 @@ session if it is idle. You can ask it to follow up.
   done ones are left the button reads 「子 agent N」.
 - **In the sidebar** they are not listed. The row of the session that started them shows a question mark while one waits
   for you, and a slow ring while one runs. To rename, pin, archive or delete one, search for it there: its second line says
-  「由「…」派出」. Once the session that started it is archived or deleted, one is listed at its own place.
+  「由「…」派出」. One restored by itself, or left when the session that started it is deleted, is listed at its own place.
 - **Look in and talk to one** without leaving: click it in that list. A panel shows its task, its steps so far and, once it is
   done, its result. What you write at the bottom goes to it directly, while it works or after. When it
   cannot take your words now, they stay in the box with the reason; send them again later. One that has done nothing for ten minutes gives its memory

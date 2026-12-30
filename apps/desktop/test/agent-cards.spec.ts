@@ -43,6 +43,8 @@ test('each session started has a card below the commands that did it: mark, name
   await expect(fold(page)).toHaveAccessibleName(/2 次工具调用 · 2 个子 agent/);
   await expect(cards(page)).toHaveCount(2);
   await expect(pane(page).locator('details.session-tool .session-tool-label')).toHaveText([/pf agent start 代码审查/, /pf agent start --harness codex/, '看登录超时的改动', '手机宽度跑测试']);
+  await cards(page).first().locator('summary').click();
+  await expect(cards(page).first()).toContainText('还没有结论。');
   const card = cards(page).last();
   await card.locator('summary').click();
   await expect(card).toContainText('普通会话 · Codex');
@@ -92,6 +94,31 @@ test('cards of what is not loaded yet come with the older page, once; until then
   await expect(pane(page).getByRole('button', { name: '定位' })).toHaveCount(2);
   await pane(page).getByRole('button', { name: '定位' }).last().click();
   await expect(cards(page).first().locator('summary')).toBeFocused();
+});
+
+test('a wake that started two, one of which failed, and was not answered keeps only the line that failed outside its fold', async ({ page }) => {
+  const world = spawnWorld({ testing: 'done' }), from = world.sessions[0]!, [asked, first, second, said] = from.context;
+  Object.assign(from, { context: [asked, said, letter('result:letter-0', 'price', '价格表支持多币种', '看完了。', 5.8), first, second,
+    letter('result:letter-1', review, '看登录超时的改动', '没有问题。', 0.9), letter('result:letter-2', tests, '手机宽度跑测试', '出错停下了：额度用完了', 0.8)] });
+  Object.assign(asked!, { timestamp: Date.now() - 8 * 60_000 });
+  Object.assign(said!, { timestamp: Date.now() - 7 * 60_000 });
+  Object.assign(world.sessions[3]!, { startedBy: parent, createdAt: Date.now() - 3 * 3_600_000 });
+  await open(page, world);
+  await expect(line(page, '手机宽度跑测试')).toContainText('失败');
+  await expect(cards(page)).toHaveCount(0);
+  await pane(page).getByRole('button', { name: /等 3 项/ }).click();
+  await expect(states(page)).toHaveText(['已完成', '失败']);
+});
+
+test('after a change of the Harness and an edit of the first message since, each card is on its side of the line', async ({ page }) => {
+  const world = spawnWorld({ reviewing: true, archived: ['before'] }), [from, reviewing] = world.sessions, ago = (minutes: number) => Date.now() - minutes * 60_000;
+  const say = (role: string, text: string, minutes: number) => ({ role, content: [{ type: 'text', text }], timestamp: ago(minutes) });
+  world.sessions.push({ ...from!, id: 'before', harness: 'pi', handedTo: parent, createdAt: ago(20), context: [say('user', '先看改动', 19), say('assistant', '两个都派出去了', 17)] } as typeof from & object);
+  Object.assign(from!, { continues: 'before', createdAt: ago(10), context: [say('user', '改成只看提示', 1), say('assistant', '好。', 0.5)] });
+  Object.assign(reviewing!, { createdAt: ago(18) });
+  await open(page, world);
+  const tops = await Promise.all([cards(page).first(), pane(page).getByText('从这里起用 Claude Code'), cards(page).last(), pane(page).getByText('改成只看提示')].map(async part => (await part.boundingBox())!.y));
+  expect(tops).toEqual(tops.toSorted((a, b) => a - b));
 });
 
 test('after the first message is edited, which cuts all before it, the cards stay on top', async ({ page }) => {

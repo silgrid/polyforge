@@ -96,7 +96,7 @@ export type MessageProjection = {
   model?: string;
   provider?: string;
 };
-export type NoticeProjection = { role: 'notice'; source: 'background_task' | 'subagent' | 'compaction' | 'wake' | 'error' | 'account'; content: { type: 'text'; text: string }[] };
+export type NoticeProjection = { role: 'notice'; source: 'background_task' | 'subagent' | 'compaction' | 'wake' | 'error' | 'account'; content: { type: 'text'; text: string }[]; timestamp?: number };
 /** `opener`: on an answer, who opened its turn. `worked`: on an answer, the milliseconds since the one before it in its turn. */
 type Entry = { id: string } & ({ message: MessageProjection | NoticeProjection; at?: number; requestId?: string; opener?: string; worked?: number } | { tool: ToolProjection });
 
@@ -620,9 +620,9 @@ export class SessionStore {
     let at = 0, page = this.page(all[at]!, tail, before, from);
     while (!page.found && ++at < all.length) page = this.page(all[at]!, tail, before, from);
     while (at < all.length - 1 && !page.hasMore && (from === undefined ? page.messages.length < tail : !page.reached)) {
-      const later = all[at]!, line = `从这里起用 ${harnessLabel(this.sessions.get(later)!.harness)}`;
+      const later = all[at]!, { harness, createdAt } = this.sessions.get(later)!, line = `从这里起用 ${harnessLabel(harness)}`;
       const more = this.page(all[++at]!, tail - page.messages.length, undefined, from);
-      page = { ...more, messages: [...more.messages, { role: 'notice', source: 'account', content: [{ type: 'text', text: line }] }, ...page.messages],
+      page = { ...more, messages: [...more.messages, { role: 'notice', source: 'account', content: [{ type: 'text', text: line }], timestamp: createdAt }, ...page.messages],
         entryIds: [...more.entryIds, `from-${later}`, ...page.entryIds] };
     }
     if (!page.found || !page.reached) throw failure(404, 'History cursor was not found.');
