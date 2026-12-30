@@ -4,7 +4,7 @@ import type { DeliveryMode, History, ImageAttachment, Lease, Message } from '@po
 import { connectionSnapshot } from '../../kit/connection-status.ts';
 import { call } from '../../kit/transport.ts';
 import type { ComposerState } from '../composer-state.ts';
-import { deliveryFor, fromQueued, nextToSend } from '../pending-send.ts';
+import { deliveryFor, fromQueued, lastTold, nextToSend, restoreDraft, tellsOf } from '../pending-send.ts';
 import type { PendingSend } from '../pending-send.ts';
 import { sendQueue } from '../send-queue.ts';
 import type { QueuedMessage } from '../send-queue.ts';
@@ -59,9 +59,15 @@ export function createSending(scope: Scope, { pendingNow, composerUpdate, activi
     const sent = pendingNow.current;
     if (!sent) return;
     const requestId = sent.requestId;
-    if (named.has(requestId)) {
+    const word = sent.asked && lastTold(echo ? [echo] : value?.messages ?? []);
+    if (named.has(requestId) || (word && !(word.entryId && word.entryId === sent.asked!.after) && tellsOf(word, sent.text))) {
       settledFor = undefined;
       shown(requestId);
+      return;
+    }
+    if (sent.asked && sent.asked.in !== id && users.length) {
+      composerUpdate.current(current => current.pending?.requestId === requestId
+        ? { ...restoreDraft(current, { ...sent.restore, editing: undefined }), pending: undefined } : current);
       return;
     }
     if (!value || settledFor !== requestId || sent.phase !== 'sent') return;

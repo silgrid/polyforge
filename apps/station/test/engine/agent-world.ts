@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import type { TestContext } from 'node:test';
 import { Router, TokenRegistry } from '@polyforge/identity';
 import { run } from '@polyforge/pf/kernel';
-import type { Adapter, Harness } from '@polyforge/session/host';
+import type { Access, Adapter, Harness } from '@polyforge/session/host';
 import { saveAgent } from '../../../../test/fixtures/agents.ts';
 import { eventually, later } from '../../../../test/fixtures/teardown.ts';
 import { executionRoutes } from '../../src/engine/routes.ts';
@@ -20,7 +20,7 @@ export type Live = { id: string; harness: Harness; requested?: { model?: { id: s
 export async function agentWorld(t: TestContext, { antigravity, claude, projects = [] }: { antigravity?: Adapter; claude?: Adapter; projects?: string[] } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'pf-agents-'));
   later(t, () => rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
-  const live: Live[] = [], broken = new Set<string>(), absent = new Set<Harness>(), stuck = new Set<string>(), slow = new Map<Harness, Promise<void>>(), defaults: Partial<Record<Harness, { requested: { model: { id: string } } }>> = {};
+  const live: Live[] = [], broken = new Set<string>(), absent = new Set<Harness>(), stuck = new Set<string>(), slow = new Map<Harness, Promise<void>>(), defaults: Partial<Record<Harness, { requested?: { model: { id: string } }; access?: Access }>> = {};
   const gone: { at?: string } = {}, places: string[] = [];
   const adapter = (harness: Harness): Adapter => ({ available: async () => !absent.has(harness), accessCapability: async () => ({ refusal: () => undefined }),
     async start({ id, requested, agentPrompt, onEvent, onExit }: Parameters<Adapter['start']>[0]) {

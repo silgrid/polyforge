@@ -266,8 +266,8 @@ export function useSessionList({ transport, connection, panes, inView, root, dis
 
   async function handOver(session: Session, change: HandoverChange) {
     if (!connection) return;
-    await hostJson(`/api/agent/${encodeURIComponent(session.id)}`, { method: 'POST', body: change, requestId: randomUuid(), timeoutMs: 125_000 });
-    await readList(connection.key);
+    try { await hostJson(`/api/agent/${encodeURIComponent(session.id)}`, { method: 'POST', body: change, requestId: randomUuid(), timeoutMs: 125_000 }); }
+    finally { await readList(connection.key); }
   }
 
   async function startSession(cwd: string, start: SessionStart, run: (row: Session, key: string, existing?: boolean) => void | Promise<void>, picks: HarnessPicks = {},

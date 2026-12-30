@@ -34,7 +34,7 @@ import { continueMarkdownLists } from '../kit/markdown-list-continuation.ts';
 import { usePhone } from '../kit/mobile-shell.ts';
 import { sendQueue } from './send-queue.ts';
 import type { QueuedMessage } from './send-queue.ts';
-import { draftOf, restoreDraft, takeBack } from './pending-send.ts';
+import { draftOf, lastTold, restoreDraft, takeBack } from './pending-send.ts';
 import type { PendingDraft, PendingSend } from './pending-send.ts';
 import { call } from '../kit/transport.ts';
 import { emptyHistory } from './live/history.ts';
@@ -558,6 +558,14 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     keep: text => updateComposer(current => ({ ...current, draft: appendedDraft(current.draft, text) })),
     confirm: (text, harness) => onHandover({ type: 'handover', text, ...(harness && { harness }) }),
   };
+  const modelOut = session.archived || unavailable || !onHandover || status.running || sending ? undefined : session.modelOut;
+  const nextModel = async () => {
+    const ask = (asked?: PendingSend['asked']) => updateComposer(current => current.pending?.phase === 'failed' ? { ...current, pending: { ...current.pending, asked } } : current);
+    ask({ in: id, after: lastTold(messages)?.entryId });
+    try { await onHandover!({ type: 'next_model' }); } catch (failure) { ask(); throw failure; }
+    void api.current?.wentOn();
+    void sessionOptions.refresh();
+  };
   const composerOpen = !record && !unavailable && (!session.archived || status.running);
   const composerForm = useRef<HTMLFormElement>(null);
   const menus = useComposerMenus({ transport, connectionKey: key, sessionId: id, draft, input, enabled: composerOpen && !session.archived,
@@ -614,7 +622,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     reveal, setReveal, locateCard, worktreeActions, setError, fileLinks, turnFailed, refreshing, scroll, phone, positionKey, runtimeModel,
     relayRefusal, relay, historyPull, historyPullUp, historyConnecting, retryHistory, streaming, speaking,
     messages, catalogModels, editable, forkable, fork, messageActions, canRetry, retry, restore, harness, working, turns, detailCard,
-    shownDetail, messageLocks, started, handover, composer, updateComposer, onForgetFork, harnessChoice, onManageConnections,
+    shownDetail, messageLocks, started, handover, modelOut, nextModel, composer, updateComposer, onForgetFork, harnessChoice, onManageConnections,
     readOnly, showLocation, unavailable, letter, letterCount, attachments, references, mentions, attaching, editing, sending, stopPending, stopOverdue,
     dialogs, tasks, error, usage, input, feedback, sessionOptions,
     noModels, permissions, queuedMessages, queuePanel, offline, canOperate, submit, dropQueued, retryQueued, cancelEdit,
