@@ -129,6 +129,10 @@ export function Field({ label, children }: { label: string; children: ReactNode 
   return <div className="desktop-field"><span className="desktop-field-label" aria-hidden="true">{label}</span>{children}</div>;
 }
 
+export function CallSwitch(props: { checked: boolean; onChange: (callable: boolean) => Promise<void> }) {
+  return <InlineSwitch {...props} className="agents-share" label="会话可以自己派它" description="别的会话看它的一句说明，遇到合适的活不问你就能派给它，做完交回结论。" />;
+}
+
 export function ShareSwitch(props: { checked: boolean; onChange: (shared: boolean) => Promise<void> }) {
   return <InlineSwitch {...props} className="agents-share" label="公开给队友" description="用它开的会话，队友能找到、能写信，也看得到它在不在忙。给它写信的人还能看到处理那封信时的最新一句话，别的对话看不到。" />;
 }

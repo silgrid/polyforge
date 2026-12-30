@@ -22,11 +22,11 @@ const seeds = [
 const baseRows = structuredClone(seeds);
 
 const builtinAgents = [
-  { id: 'coder', builtin: true, name: '写代码', note: '按要求改代码，在单独的工作副本里做', prompt: '你负责按交代改代码：在单独的工作副本里改完、提交，把提交交回去。' },
-  { id: 'review', builtin: true, name: '代码审查', note: '只看不改，把问题列出来', access: 'look',
+  { id: 'coder', builtin: true, name: '写代码', note: '按要求改代码，在单独的工作副本里做', callable: true, prompt: '你负责按交代改代码：在单独的工作副本里改完、提交，把提交交回去。' },
+  { id: 'review', builtin: true, name: '代码审查', note: '只看不改，把问题列出来', callable: true, access: 'look',
     prompt: '你负责审查代码，只看不改。\n\n1. 先看改了哪些文件，再看改动前后的代码和测试。\n2. 只报真的会出错的问题：结果不对、漏掉的情况、破坏了原来的功能。\n3. 每个问题写清楚在哪个文件哪一行、什么情况下会出错、建议怎么改。\n4. 没有问题就直接说没有，不要凑数。\n\n不要修改、新建或删除文件，命令只用来查看。' },
-  { id: 'plan-review', builtin: true, name: '审方案', note: '动工前对照最新代码挑漏洞', access: 'look', prompt: '你负责在动工前审方案，对照最新代码挑漏洞，只看不改。' },
-  { id: 'debug', builtin: true, name: '排查问题', note: '查清原因，不改代码', access: 'look', prompt: '你负责查清问题的原因，不改代码。' },
+  { id: 'plan-review', builtin: true, name: '审方案', note: '动工前对照最新代码挑漏洞', callable: true, access: 'look', prompt: '你负责在动工前审方案，对照最新代码挑漏洞，只看不改。' },
+  { id: 'debug', builtin: true, name: '排查问题', note: '查清原因，不改代码', callable: true, access: 'look', prompt: '你负责查清问题的原因，不改代码。' },
   { id: 'docs', builtin: true, name: '写文档', note: '按现有代码写说明', prompt: '你负责写文档。先读代码，再写说明。' },
 ];
 
@@ -670,7 +670,8 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     return { ...rest, ...(models?.length && { models }), ...(access && { access }) };
   };
   const agentHandover = ({ handover: _handover, ...row }, handover) => ({ ...row, ...(Object.keys(handover).length && { handover }) });
-  const editAgent = (row, { picks, handover, public: shared }) => picks ? agentPicks(row, picks) : handover ? agentHandover(row, handover) : { ...row, public: shared };
+  const agentCallable = ({ callable: _callable, ...row }, callable) => ({ ...row, ...((callable || row.builtin) && { callable }) });
+  const editAgent = (row, { picks, handover, callable, public: shared }) => callable !== undefined ? agentCallable(row, callable) : picks ? agentPicks(row, picks) : handover ? agentHandover(row, handover) : { ...row, public: shared };
   const openings = ({ opening, openings, ...row }) => {
     const written = Object.entries(openings ?? {}).filter(([, text]) => text.trim());
     return { ...row, ...(opening?.trim() && { opening }), ...(written.length && { openings: Object.fromEntries(written) }) };
@@ -695,7 +696,8 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
       const open = agentDrafts.find(row => own ? row.id === source.id : !source && row.fresh && draftView(row).untouched);
       if (open) return [agentsReply(open.id)];
       const { builtin: _builtin, ...content } = structuredClone(source ?? { name: '', note: '', prompt: '' });
-      const draft = own ? content : { ...content, ...(source && { name: `${source.name}（我的）` }), id: `agent-${++agentSerial}`, fresh: true };
+      const { callable: _callable, ...copied } = content;
+      const draft = own ? content : { ...copied, ...(source && { name: `${source.name}（我的）` }), id: `agent-${++agentSerial}`, fresh: true };
       agentDrafts.push(draft);
       return [agentsReply(draft.id)];
     }
@@ -703,7 +705,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     if (at < 0) return [{ error: '这份草稿已经不在了。' }, 404];
     if (input.action === 'draft-change') {
       if (agentDrafts[at].problem && input.change.prompt === undefined) return [{ error: `设置读不出来：${agentDrafts[at].problem}。` }, 400];
-      agentDrafts[at] = input.change.picks || input.change.handover ? editAgent(agentDrafts[at], input.change)
+      agentDrafts[at] = input.change.picks || input.change.handover || input.change.callable !== undefined ? editAgent(agentDrafts[at], input.change)
         : openings({ ...agentDrafts[at], ...input.change, openings: { ...agentDrafts[at].openings, ...input.change.openings } });
       return [agentsReply()];
     }
@@ -1291,8 +1293,8 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
             if (draft >= 0) changeDraft({ action: 'draft-drop', id: input.id });
             agents.splice(at, 1);
           } else {
-            const { picks, handover, public: shared } = input.change;
-            if (!picks && !handover && shared === undefined) return json(response, { error: '智能体请求无效。' }, 400);
+            const { picks, handover, callable, public: shared } = input.change;
+            if (!picks && !handover && callable === undefined && shared === undefined) return json(response, { error: '智能体请求无效。' }, 400);
             agents[at] = editAgent(agents[at], input.change);
             if (draft >= 0 && !agentDrafts[draft].problem) agentDrafts[draft] = editAgent(agentDrafts[draft], input.change);
           }

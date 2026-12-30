@@ -164,7 +164,7 @@ export function AgentEditor({ draft, workspaces, change, reload, ensureSession, 
           {error('prompt')}
         </section>
         {!problem && <AgentSettings {...host} agent={draft} onPicks={picks => write({ picks })} onLines={changeLines}
-          onShare={async shared => { await write({ public: shared }); }}
+          onCall={async callable => { await write({ callable }); }} onShare={async shared => { await write({ public: shared }); }}
           input={(name, label, placeholder) => input(name, label, { placeholder, inputMode: 'numeric' })} />}
       </article>} />
   </section>;

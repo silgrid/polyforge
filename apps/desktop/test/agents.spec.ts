@@ -13,7 +13,7 @@ test('a built-in agent: only its settings, its handover lines and the sharing ch
   await open(page);
   const sent = changes(page);
   await expect(list(page).getByRole('region')).toHaveCount(2);
-  await expect(list(page).getByRole('region', { name: '内置' }).getByRole('button')).toHaveText([/^写代码按/, /^代码审查只看不改/, /^审方案动工前/, /^排查问题查清/, /^写文档按/]);
+  await expect(list(page).getByRole('region', { name: '内置' }).getByRole('button')).toHaveText([/^写代码AI 可派按/, /^代码审查AI 可派只看不改/, /^审方案AI 可派动工前/, /^排查问题AI 可派查清/, /^写文档按/]);
   await expect(list(page).getByRole('region', { name: '自己定义的' }).getByRole('button')).toHaveText([/^整理发布说明把/, /^查线上日志找报错/]);
   await expect(row(page, '写代码')).toHaveAttribute('aria-pressed', 'true');
   await row(page, '代码审查').click();
@@ -30,7 +30,7 @@ test('a built-in agent: only its settings, its handover lines and the sharing ch
   await expect(select(page, '权限').locator('option:disabled')).toHaveCount(0);
 
   await select(page, '权限').selectOption('按需确认');
-  await expect(row(page, '代码审查')).toHaveText('代码审查只看不改，把问题列出来');
+  await expect(row(page, '代码审查')).toHaveText('代码审查AI 可派只看不改，把问题列出来');
   await detail(page).getByRole('switch', { name: /^公开给队友/ }).uncheck();
   await expect.poll(() => sent).toEqual([{ action: 'change', id: 'review', change: { picks: { access: 'ask' } } },
     { action: 'change', id: 'review', change: { public: false } }]);
@@ -44,6 +44,48 @@ test('a built-in agent: only its settings, its handover lines and the sharing ch
   await editor(page).getByRole('button', { name: '返回列表' }).click();
   await expect(list(page).getByRole('region', { name: '自己定义的' }).getByRole('button')).toHaveText([/^整理发布说明把/, /^查线上日志找报错/]);
   await expect(list(page).getByRole('region', { name: '没保存的' }).getByRole('group')).toHaveText(['代码审查（我的）新建继续编辑丢弃']);
+});
+
+test('sessions may start it by themselves: a switch on both pages, and a tag in the list', async ({ page }) => {
+  await open(page);
+  const sent = changes(page), toggle = (within = detail) => within(page).getByRole('switch', { name: /^会话可以自己派它/ }), tag = (name: string) => row(page, name).getByText('AI 可派', { exact: true });
+  const last = (action: string, id: string, callable: boolean) => expect.poll(() => sent.at(-1)).toEqual({ action, id, change: { callable } });
+  for (const [name, on] of [['写代码', true], ['代码审查', true], ['审方案', true], ['排查问题', true], ['写文档', false], ['整理发布说明', false]] as const) {
+    await row(page, name).click();
+    await expect(toggle()).toBeChecked({ checked: on });
+    await expect(tag(name)).toHaveCount(on ? 1 : 0);
+  }
+  const [call, share] = await Promise.all([/^会话可以自己派它/, /^公开给队友/].map(async name => (await detail(page).getByRole('region', { name: '怎么用', exact: true }).getByRole('switch', { name }).boundingBox())!));
+  expect(call!.y + call!.height).toBeLessThanOrEqual(share!.y);
+  await row(page, '代码审查').click();
+  await shot(page, '电脑-详情');
+  await toggle().uncheck();
+  await last('change', 'review', false);
+  await expect(tag('代码审查')).toHaveCount(0);
+
+  await row(page, '整理发布说明').click();
+  await button(page, '编辑').click();
+  await expect(toggle(content)).not.toBeChecked();
+  await editor(page).getByRole('button', { name: '返回列表' }).click();
+  await toggle().check();
+  await last('change', 'notes', true);
+  await expect(tag('整理发布说明')).toHaveCount(1);
+  await page.reload();
+  await expect(tag('整理发布说明')).toHaveCount(1);
+  await expect(tag('代码审查')).toHaveCount(0);
+  await row(page, '整理发布说明').click();
+  await button(page, '编辑').click();
+  await expect(toggle(content)).toBeChecked();
+  await toggle(content).scrollIntoViewIfNeeded();
+  await shot(page, '电脑-编辑页-开关');
+  await toggle(content).uncheck();
+  await last('draft-change', 'notes', false);
+  await editor(page).getByRole('button', { name: '保存', exact: true }).click();
+  await expect(tag('整理发布说明')).toHaveCount(0);
+
+  await row(page, '审方案').click();
+  await button(page, '复制一份来改').click();
+  await expect(toggle(content)).not.toBeChecked();
 });
 
 const hosts = '跟随主机：用第一个装好的 Harness 和它的默认模型。';
