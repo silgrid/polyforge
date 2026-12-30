@@ -80,6 +80,12 @@ AIHub's rounds alone: no `local` group and no reminders. `GET /api/agent-rounds/
 letters and `POST /api/agent-rounds/{id}/done` with `{"done": true|false}` marks
 it, both with `?profile=` for one at an AIHub. A paired device reads the AIHubs'
 rounds only: no `local` group, no reminders, and 403 on a round of this host.
+
+`GET /api/notices` lists the system notices of the owner's mailbox on this host, newest first, for the
+host user and a paired device alike; it asks no AIHub (`packages/messaging/src/notices.ts`). Each has
+`title`, `reason`, `read`, and `place` when it leads somewhere: a ticket (`profile`, `project`, `wi`,
+`slug`) or a session with the `letter` it wrote; `letter` has the words of one that was not delivered.
+`POST /api/notices/{id}/read` marks one read, and answers 404 for a letter that is no notice.
 Steps and tasks reach none of the three. `faces/host.ts`
 passes direct `reply_to` through the team-message send path without forcing an
 empty value.

@@ -219,6 +219,7 @@ export function createMailbox({ state, bus, projectOf, inProject, openedBy, agen
   const isHeld = (address: LocalAddress) => held.has(address) || held.has(deliveryKey(address) ?? address);
   const claimed = new Set<string>();
   const waiting = new Map<string, () => void>();
+  const sending = new Set<string>();
 
   function waitingKey(address: LocalAddress, id: string) { return `${address}\0${id}`; }
   function clearWaiting(address: LocalAddress, id: string) {
@@ -239,6 +240,10 @@ export function createMailbox({ state, bus, projectOf, inProject, openedBy, agen
     waiting.set(key, stop);
   }
 
+  function unsent(id: string, writer: LocalAddress, text: string, reason: string, toName?: string) {
+    save({ id: `unsent:${id}`, from: writer, to: OwnerLocalAddress, text, reason, ...(toName && { toName }),
+      at: new Date().toISOString(), read: false, status: 'delivered', source: 'system', notice: true });
+  }
   async function noticeFailure(address: LocalAddress, message: Message, reason: string) {
     if (message.source === 'system') return;
     const elsewhere = parseAddress(message.from)?.domain === 'aihub';
@@ -250,11 +255,12 @@ export function createMailbox({ state, bus, projectOf, inProject, openedBy, agen
       store.claimFailureNotice(address, message.id);
       return;
     }
+    if (message.source === 'agent' && !elsewhere && !sending.has(message.id)) unsent(message.id, sender, message.text, reason, message.toName);
     const project = message.hub !== undefined && message.project !== undefined ? { hub: message.hub, project: message.project } : undefined;
     const notice: Message = {
       id: noticeID, from: address, to: sender,
       text: elsewhere ? `别处的来信没能送进会话${message.toName ? `「${message.toName}」` : ''}：${reason}` : `Delivery failed for ${message.id}: ${reason}`,
-      at: new Date().toISOString(), read: false, status: 'delivered', source: 'system', notice: true,
+      reason, at: new Date().toISOString(), read: false, status: 'delivered', source: 'system', notice: true,
       ...(project && { hub: project.hub, project: project.project, scope: project }),
       ...(ticketOf(message) && { workItem: ticketOf(message) }),
     };
@@ -753,7 +759,8 @@ export function createMailbox({ state, bus, projectOf, inProject, openedBy, agen
       return { id, state, from: actor.address, to: target };
     }
     if (target.startsWith('session:')) {
-      await flush(target);
+      sending.add(id);
+      try { await flush(target); } finally { sending.delete(id); }
     } else if (!target.startsWith('butler:') && store.setStatus(target, id, 'delivered')) {
       publishStatus(target, id, 'delivered');
     }
@@ -973,7 +980,7 @@ export function createMailbox({ state, bus, projectOf, inProject, openedBy, agen
   const repliedBy = (from: LocalAddress, id: string) => store.all().some(({ message }) => message.replyTo === id && message.from === from);
   const here = (address: LocalAddress) => memberOf(address) !== undefined || agent?.(address.slice('session:'.length)) !== undefined || store.hadSession(address);
 
-  return { for: bind, ownerInbox, notices, retract, accept, tell, letter, lettersIn, reached, repliedBy, passOn, taken: movedOn, now: canonical, here, gone: (address: LocalAddress) => isGone(address), rounds: rounds.list, round: rounds.find,
+  return { for: bind, ownerInbox, notices, retract, unsent, accept, tell, letter, lettersIn, reached, repliedBy, passOn, taken: movedOn, now: canonical, here, gone: (address: LocalAddress) => isGone(address), rounds: rounds.list, round: rounds.find,
     stepAddress: isStepAddress, ticketOf: butlerTicketOf, actor: (actor: LocalActor) => normalizeActor(actor, canonical, memberOf), resume, hold, halt, goOn, flush, sessionRow, message, ownerMessage, questions, answer, local, refuseEnded,
     takeForDispatch, expireDispatch, expireTicket, pending, failPending, handOver, migrate, migrateSession, ingest: receive, recover,
     status: (actor: LocalActor, id: string) => Promise.resolve(statusFor(normalizeActor(actor, canonical, memberOf), id)), unread, givenBack };

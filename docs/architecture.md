@@ -415,7 +415,8 @@ for the butler. Each connection attaches to the office, and leaves it, with its 
   AIHub's queries and the letters together. A letter is stored in its reader's mailbox before
   it is reported `stored`, once per id; for a session that is no longer here `agent_gone` is
   reported, and AIHub keeps the letter for its owner. A letter AIHub gave up after seven days
-  comes back the same way; the host tells the writer and reports `sender_told`.
+  comes back the same way; the host tells the writer and its owner
+  (`packages/messaging/src/notices.ts`) and reports `sender_told`.
 - **How far.** The heartbeat's `live` carries `agents`, the state of each registered session and since when,
   and `letters`, what is done about each letter from another host that waits for an answer
   (`packages/messaging/src/progress.ts`); a changed state brings the next heartbeat forward. AIHub keeps both in memory and
@@ -511,7 +512,8 @@ formal answer retries once the running turn can steer; ordinary mail remains hel
 until the brief is accepted. A pending read-but-unconfirmed input is still rechecked
 on recovery, and migrated copies resolve their concrete session instance before the
 old logical box, preserving sender and target generations. A letter from another host that
-cannot get into its session leaves one notice in the owner's local inbox. The socket message route derives sender
+cannot get into its session leaves one notice in the owner's local inbox, and so does one that a
+session of this host wrote and that was not delivered, unless its `pf msg send` said so at once. The socket message route derives sender
 identity from the verified active interactive session, step or butler dispatch, or the
 local CLI user, so ordinary mail cannot carry the formal `owner` address. Unread
 logical-butler mail moves by source with its original id, persisting the destination

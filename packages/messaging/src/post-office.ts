@@ -93,16 +93,18 @@ export function createPostOffice({ state, mailbox, log, agents, butler, now = Da
     return line.registering;
   }
 
-  function tellWriter(line: Line, from: string, box: LocalAddress | undefined, notice: { id: string; from: HubAddress; text: string }) {
-    if (notice.id.includes(`:${stoppedLetterPrefix}`)) return;
+  function tellWriter(line: Line, { id, from, to, box, text, replyTo }: Omit<Outgoing, 'at'>, kind: 'refused' | 'undelivered', reason: string) {
+    if (id.startsWith(stoppedLetterPrefix)) return;
     const wi = from.startsWith('butler:') ? from.slice('butler:'.length) : undefined;
+    if (!wi) mailbox.unsent(id, box, text, reason, replyTo && mailbox.letter(replyTo)?.sender?.name);
     const reader = wi ? butler(line.profile, wi) : box;
-    if (reader && reader !== 'ended') mailbox.tell(reader, { ...notice, ...(wi && { workItem: wi }) });
+    if (reader && reader !== 'ended') mailbox.tell(reader, { id: `${kind}:${id}`, from: to,
+      text: `你写给 ${to} 的信（${id}）${kind === 'refused' ? `没有发出去：${reason}` : reason}`, ...(wi && { workItem: wi }) });
   }
   function refuse(line: Line, letter: Outgoing, error: unknown) {
-    const { id, box, from, to } = letter, refused = refusalOf(error, letter), reason = refused.detail;
+    const { id } = letter, refused = refusalOf(error, letter), reason = refused.detail;
     const caller = awaited.get(id);
-    if (!caller) tellWriter(line, from, box, { id: `refused:${id}`, from: to, text: `你写给 ${to} 的信（${id}）没有发出去：${reason}` });
+    if (!caller) tellWriter(line, letter, 'refused', reason);
     line.box.failed(id, reason);
     caller?.(refused);
   }
@@ -338,10 +340,9 @@ export function createPostOffice({ state, mailbox, log, agents, butler, now = Da
       agent: lastFrom(line, conversation, address) ?? `agent:${first.slice('session:'.length)}` })));
     for (const letter of letters) await mailbox.givenBack(letter);
   }
-  function giveBack(line: Line, { id, from_agent, to_agent }: api.AgentMail) {
-    const own = line.box.get(id)?.letter, to = own?.to ?? (`${to_agent}@aihub` as HubAddress);
-    tellWriter(line, from_agent, own?.box ?? `session:${from_agent.slice('agent:'.length)}`, { id: `undelivered:${id}`, from: to,
-      text: `你写给 ${to} 的信（${id}）7 天没有送到，不再送了。` });
+  function giveBack(line: Line, { id, from_agent: from, to_agent: to, text, reply_to: replyTo }: api.AgentMail) {
+    tellWriter(line, line.box.get(id)?.letter ?? { id, from, to: `${to}@aihub` as HubAddress, box: `session:${from.slice('agent:'.length)}`, text, replyTo },
+      'undelivered', '7 天没有送到，不再送了。');
   }
 
   return {
