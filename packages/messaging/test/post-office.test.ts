@@ -9,7 +9,7 @@ import { AihubError } from '@polyforge/hub';
 import { createMailbox, deliveryText, type LocalAddress, type Message } from '@polyforge/messaging';
 import type { MessageDraft } from '@polyforge/contract/host';
 import { createAgentIndex, createPostOffice, type AgentIndexPorts } from '@polyforge/messaging/host';
-import { FakeAihub } from './fake-aihub.ts';
+import { FakeAihub } from '../../../test/fixtures/fake-aihub.ts';
 
 const id = (n: number) => `${n}faf1898-ea66-41bb-8a09-6fa48381bdee`;
 const [A, B, C, X, STEP, BUTLER] = [1, 2, 3, 4, 5, 6].map(id) as [string, string, string, string, string, string];

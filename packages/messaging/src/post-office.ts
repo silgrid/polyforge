@@ -14,7 +14,7 @@ const firstRetryMs = 1_000, lastRetryMs = 60_000;
 const settleMs = 300;
 
 export type HubLine = {
-  client: Pick<AihubClient, 'reportAgents' | 'sendAgentLetter' | 'reportMail' | 'getMessage' | 'projectContacts' | 'getWorkItem' | 'setRoundDone' | 'listAgents' |
+  client: Pick<AihubClient, 'me' | 'reportAgents' | 'sendAgentLetter' | 'reportMail' | 'getMessage' | 'projectContacts' | 'getWorkItem' | 'setRoundDone' | 'listAgents' |
     'agentConversations' | 'listMessages'>;
   machine: string;
   version(): number | null;
@@ -27,6 +27,7 @@ export type PostOfficePorts = {
   log(line: string): void;
   agents(profile: string): api.AgentRow[] | undefined;
   butler(profile: string, wi: string): LocalAddress | 'ended' | undefined;
+  handed?(profile: string, conversation: string, reader: LocalAddress, byStarter: boolean): LocalAddress | undefined;
   now?(): number;
   answerMs?: number;
 };
@@ -71,7 +72,7 @@ export const progressOf = ({ id: _id, ...progress }: api.LetterProgress) => prog
 export const stoppedOf = (letter: string) => `${stoppedLetterPrefix}${letter.slice('msg_'.length)}`;
 
 /** A letter is on disk before AIHub hears of it, and stored in the reader's mailbox before AIHub is told so. */
-export function createPostOffice({ state, mailbox, log, agents, butler, now = Date.now, answerMs = 10_000 }: PostOfficePorts) {
+export function createPostOffice({ state, mailbox, log, agents, butler, handed, now = Date.now, answerMs = 10_000 }: PostOfficePorts) {
   const lines = new Map<string, Line>();
   const awaited = new Map<string, (error: PfError) => void>();
   let changing: NodeJS.Timeout | undefined;
@@ -192,13 +193,21 @@ export function createPostOffice({ state, mailbox, log, agents, butler, now = Da
     }
     return usable;
   }
+  async function shared(line: Line, person: string, projects: Iterable<string>): Promise<string[]> {
+    const found = await Promise.all([...new Set(projects)].map(async project => {
+      try { return (await line.client.projectContacts(project))?.some(({ id }) => id === person) ? [project] : []; }
+      catch (error) {
+        if (passing(error)) throw error;
+        return [];
+      }
+    }));
+    return found.flat();
+  }
   async function finds(line: Line, writer: Writer, to: ParsedAddress): Promise<boolean | undefined> {
     try {
       if (to.kind === 'user') {
         if (to.id === line.user()) return true;
-        const projects = new Set(agents(line.profile)?.flatMap(row => writer.wi || `agent:${row.id}` === writer.from ? row.projects ?? [] : []));
-        for (const project of projects) if ((await line.client.projectContacts(project))?.some(contact => contact.id === to.id)) return true;
-        return false;
+        return (await shared(line, to.id, agents(line.profile)?.flatMap(row => writer.wi || `agent:${row.id}` === writer.from ? row.projects ?? [] : []) ?? [])).length > 0;
       }
       return to.kind === 'butler' ? Boolean((await line.client.getWorkItem(to.id)).id) : undefined;
     } catch (error) { return passing(error) ? undefined : false; }
@@ -281,13 +290,13 @@ export function createPostOffice({ state, mailbox, log, agents, butler, now = Da
     return line;
   }
 
-  function trace(id: string, prefer?: LocalAddress) {
+  function trace(id: string, prefer?: LocalAddress, named?: string) {
     for (const { profile, box } of lines.values()) {
-      const own = box.get(id);
+      const own = named === undefined || named === profile ? box.get(id) : undefined;
       if (own) return { profile, peer: own.letter.to, ...(own.state.state === 'sent' && { conversation: own.state.conversation }) };
     }
     const kept = mailbox.letter(id, prefer);
-    if (kept?.aihub) return { profile: kept.aihub, conversation: kept.conversation, peer: kept.from as HubAddress };
+    if (kept?.aihub && (named === undefined || named === kept.aihub)) return { profile: kept.aihub, conversation: kept.conversation, peer: kept.from as HubAddress };
   }
   async function fetched(writer: Writer, id: string, named: string | undefined) {
     const able = linesFor(writer, named);
@@ -311,18 +320,20 @@ export function createPostOffice({ state, mailbox, log, agents, butler, now = Da
     return box === undefined || box === 'ended' ? 'user:owner@localhost' : box;
   };
   function store(line: Line, mail: api.AgentMail): string {
-    const to = readerOf(line.profile, mail.to_agent);
-    if (!to) {
+    const reader = readerOf(line.profile, mail.to_agent);
+    if (!reader) {
       line.known = undefined;
       return 'agent_gone';
     }
     const wi = mail.to_agent.startsWith('butler:') ? mail.to_agent.slice('butler:'.length) : undefined;
     if (wi && mailbox.letter(mail.id)) return 'stored';
+    const taker = handed?.(line.profile, mail.conversation_id, reader, mail.from_start === true), to = taker ?? reader;
+    if (mailbox.has(to, line.profile, mail.id)) return 'stored';
     if (mail.id.startsWith(stoppedLetterPrefix)) {
       mailbox.tell(to, { id: mail.id, from: `${mail.from_agent}@aihub` as HubAddress, text: mail.text, ...(wi && { workItem: wi }) });
       return 'stored';
     }
-    mailbox.accept({ id: mail.id, from: `${mail.from_agent}@aihub` as HubAddress, to, text: mail.text, at: mail.created_at,
+    mailbox.accept({ id: mail.id, from: `${mail.from_agent}@aihub` as HubAddress, to, ...(taker && { first: reader }), text: mail.text, at: mail.created_at,
       source: mail.from_agent.startsWith('butler:') ? 'butler' : 'agent', ...(wi && { workItem: wi }),
       ...(mail.reply_to && { replyTo: mail.reply_to }), aihub: line.profile, conversation: mail.conversation_id, fromStart: mail.from_start === true,
       sender: { own: mail.sender_id === line.user(), owner: mail.sender_name,
@@ -418,8 +429,8 @@ export function createPostOffice({ state, mailbox, log, agents, butler, now = Da
     },
     async reply(actor: LocalActor, id: string, { text, profile, ...rest }: Omit<PostInput, 'to'>): Promise<PostResult> {
       const { address, source } = mailbox.actor(actor);
-      const known = trace(id, address);
-      if (!known && (mailbox.letter(id, address) || !id.startsWith('msg_') || source === 'user' || source === 'step')) {
+      const known = trace(id, address, profile);
+      if (!known && ((profile === undefined && mailbox.letter(id, address)) || !id.startsWith('msg_') || source === 'user' || source === 'step')) {
         return mailbox.local(actor).reply(id, { ...rest, text });
       }
       const writer = writerOf(actor);
@@ -428,8 +439,8 @@ export function createPostOffice({ state, mailbox, log, agents, butler, now = Da
       return post(lineOf(over), writer, peer, text, id);
     },
     async done(actor: LocalActor, id: string, done = true, profile?: string): Promise<void> {
-      const { address } = mailbox.actor(actor), known = trace(id, address);
-      if (!known && (mailbox.letter(id, address) || !id.startsWith('msg_'))) return mailbox.local(actor).done(id, done);
+      const { address } = mailbox.actor(actor), known = trace(id, address, profile);
+      if (!known && ((profile === undefined && mailbox.letter(id, address)) || !id.startsWith('msg_'))) return mailbox.local(actor).done(id, done);
       const writer = writerOf(actor);
       const { profile: over, conversation } = known ?? await fetched(writer, id, profile);
       if (!conversation) throw new PfError('CORE-409', '这封信还没有发到 AIHub，不能标。');
@@ -486,6 +497,19 @@ export function createPostOffice({ state, mailbox, log, agents, butler, now = Da
     async markThere(profile: string, conversation: string, done: boolean): Promise<void> {
       const line = lineOf(profile);
       await answered(line, line.client.setRoundDone(conversation, done));
+    },
+    async receiver(profile: string): Promise<string | undefined> {
+      const line = lineOf(profile), { primary_machine_id: primary = '' } = JSON.parse(String(await answered(line, line.client.me()))) as { primary_machine_id?: string };
+      return primary === line.machine ? undefined : primary.replace(/^m-/, '');
+    },
+    shared: (profile: string, person: string, projects: string[]) => shared(lineOf(profile), person, projects),
+    async conversationOf(profile: string, id: string): Promise<string | undefined> {
+      const line = lineOf(profile);
+      try { return decodeStruct(api.Message, await answered(line, line.client.getMessage(id))).conversation_id; }
+      catch (error) {
+        if (error instanceof AihubError && error.code === 'CORE-404') return undefined;
+        throw error;
+      }
     },
     serving: () => [...lines.values()].filter(carries).map(line => line.profile),
   };

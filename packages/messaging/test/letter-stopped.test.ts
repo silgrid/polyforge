@@ -9,7 +9,7 @@ import { stoppedLetterPrefix } from '@polyforge/contract';
 import { AihubError } from '@polyforge/hub';
 import { createMailbox, deliveryText, type LocalAddress, type Message } from '@polyforge/messaging';
 import { createAgentIndex, createHandBack, createPostOffice, createProgress, localSessionContext, localStatus, type SessionNow } from '@polyforge/messaging/host';
-import { FakeAihub } from './fake-aihub.ts';
+import { FakeAihub } from '../../../test/fixtures/fake-aihub.ts';
 
 const [A, B] = ['1faf1898-ea66-41bb-8a09-6fa48381bdee', '2faf1898-ea66-41bb-8a09-6fa48381bdee'];
 
@@ -30,7 +30,7 @@ function host(t: TestContext, own: string, isPublic: boolean) {
     } });
   const office = createPostOffice({ state, mailbox, log() {}, butler: () => undefined,
     agents: () => [{ id: own, projects: ['demo'], ...(isPublic && { public: true }), harness: 'claude', last_active_at: '2026-12-29T00:00:00Z' }] });
-  const progress = createProgress({ state, mailbox: () => mailbox, office: () => office, session, isPublic: () => isPublic, registered: () => true });
+  const progress = createProgress({ state, mailbox: () => mailbox, office: () => office, session, isPublic: () => isPublic, passesOn: () => false, registered: () => true });
   const handBack = createHandBack({ log() {}, mailbox: () => mailbox, session, letters: () => progress, takesOver: () => false });
   function row(event: Record<string, unknown>) {
     mailbox.sessionRow(own, event);

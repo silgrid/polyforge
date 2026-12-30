@@ -34,7 +34,6 @@ export type SessionPanelProps = {
   location?: SessionLocation;
   harnessChoice?: HarnessChoice;
   onManageConnections?: () => void;
-  onLetterLeft?: (signal: string) => void;
   onNewSession?: () => void;
   onOpenSession?: (row: Session) => void;
   onRestoreSession?: (row: Session) => void;

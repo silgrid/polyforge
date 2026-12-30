@@ -27,7 +27,7 @@ type Navigate = (page: SettingsPage, target?: SettingsTarget) => void;
 
 const hostTabs = [
   { id: 'overview', label: '概况', sections: ['versions', 'key'] }, { id: 'run', label: '运行', sections: ['capacity'] },
-  { id: 'models', label: '默认模型', sections: ['default-chain'] }, { id: 'advanced', label: '高级', sections: ['advanced'] },
+  { id: 'models', label: '默认模型', sections: ['default-chain', 'liaison-models'] }, { id: 'advanced', label: '高级', sections: ['advanced'] },
 ] as const;
 
 export function SettingsWorkstations({ props, target = {}, navigate }: { props: SettingsProps; target?: SettingsTarget; navigate?: Navigate }) {
@@ -90,7 +90,7 @@ function ShownHost({ props, target, navigate, hosts }: {
       </SettingsSection>}
       {workstation && phone && <PhoneHandover connected={connected} />}
     </TabPanel>
-    <TabPanel id="models">{workstation && <DefaultChainSection props={props} onOpenConnections={navigate && (() => navigate('models', { section: 'auth' }))} />}</TabPanel>
+    <TabPanel id="models">{workstation && <DefaultChainSection props={props} onOpenConnections={navigate && (() => navigate('models', { section: 'auth' }))} />}{props.liaisonModels}</TabPanel>
     <TabPanel id="advanced">{workstation && <HostAdvanced folded={phone} defaultOpen={target.section === 'advanced'} />}</TabPanel>
     {phone && signOut && <SettingsSection title={copy.signIn} actions={<ScopeTag scope="device" />}>{signOut}</SettingsSection>}
   </ObjectPage>;

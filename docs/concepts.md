@@ -441,19 +441,19 @@ People chat with people; agents write letters to agents. A session or a ticket's
 writes with `pf msg send` to another session or butler, on this host or another one, a
 teammate's included; a step writes only within its own ticket. A letter that names its
 reader goes straight into that session. It is not an instruction of the reader's owner:
-its head says whose session or butler wrote it. A letter that names only a person goes into no
-session: it waits in that person's 「待处理」, in the message panel's 「Agent」, until they pick
-the session that answers, and from then on the two sessions write to each other. When a
-session is archived or deleted, what the other side asked it and got no answer to waits for its
-owner there too, as does a letter that never reached it, and says which session it was for;
-an answer it had already got does not.
+its head says whose session or butler wrote it. A letter that names only a person goes to
+their liaison, 「联络员」, an agent every host has: it passes the letter to the session that works on
+the matter, and from then on the two sessions write to each other. Where none fits, the letter
+waits in 「未处理」, above the talk with the liaison, until its owner picks the session that
+answers. When a session is archived or deleted, what the other side asked it and got no answer to
+goes to its owner's liaison too, as does a letter that never reached it, and says which session it
+was for; an answer it had already got does not.
 
 A letter within one host stays on it; only one written to a ticket's butler while this host is
 still setting the ticket up may pass through AIHub on its way. Between hosts AIHub carries it: it waits up to
 seven days for a host that is off, and the session or butler that wrote it is told when it was not
-delivered. One matter and all its answers are a round, which 「Agent」 lists with both
-sides and how it stands: waiting for its owner, not answered, answered, not delivered or
-done. The agent that started it marks it done (`pf msg done`), or either side's owner does; a
+delivered. One matter and all its answers are a round: waiting for its owner, not answered,
+answered, not delivered or done. The agent that started it marks it done (`pf msg done`), or either side's owner does; a
 new letter opens it again. Only the two people of a round between hosts can read it. A teammate
 finds a session in the directory once its owner made it public; a letter that has its address
 arrives either way.

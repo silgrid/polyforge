@@ -10,7 +10,7 @@ import { HistoryImages } from './HistoryImages.tsx';
 import { noticeState, noticeTime, parseNotice, resultNotice } from './notice-card.ts';
 import type { StartedNotice } from './notice-card.ts';
 import { SafeSessionMarkdown } from '../kit/SafeSessionMarkdown.tsx';
-import { isRecord } from '@polyforge/contract';
+import { isRecord, learnedProject, passedTo, readLetter } from '@polyforge/contract';
 import { SessionIcon } from '../kit/SessionIcon.tsx';
 import { WorkingLine } from './TurnActivity.tsx';
 import type { RunningCall, TurnActivity } from './TurnActivity.tsx';
@@ -18,6 +18,7 @@ import { CardWorktree } from './SubagentWorktree.tsx';
 import { ShowThinking } from './SessionMessage.tsx';
 import { atWork, cardKey, placeStarted } from './started-session.ts';
 import type { StartedCard } from './started-session.ts';
+import { LiaisonContext, PassedRow, type LiaisonSessions } from './LiaisonRows.tsx';
 import { StartedAgentCard } from './StartedSessions.tsx';
 import { isAnchor, layoutTurns, processLabel, wakeLabel } from './session-turns.ts';
 import type { WakeCause } from './session-turns.ts';
@@ -293,8 +294,22 @@ function ProcessFold({ id, label, wake, defaultOpen, reveal, children, after }: 
 type Row = {
   node?: ReactNode; message?: { value: Message; index: number }; run?: ToolRun; started?: StartedCard; notice?: StartedNotice; role?: Message['role'] | 'notice'; key?: string;
   timestamp?: number; tool?: boolean; agent?: boolean; held?: boolean; model?: ModelRef; compaction?: boolean; error?: boolean; account?: boolean; silent?: boolean; thinking?: boolean;
-  pending?: boolean; failed?: boolean;
+  pending?: boolean; failed?: boolean; overview?: string;
 };
+
+function liaisonRows(rows: Row[], sessions: LiaisonSessions, open: boolean): Row[] {
+  const passed = rows.flatMap((row): Row[] => {
+    const to = passedTo(row.run?.result ?? '');
+    return to.length ? to.map((id, at) => ({ node: <PassedRow key={`passed:${row.run!.key}:${at}`} to={id} sessions={sessions} />, tool: true, held: true })) : [row];
+  });
+  const starts = passed.flatMap((row, at) => row.role === 'user' ? [at] : []);
+  return [...passed.slice(0, starts[0]), ...starts.flatMap((from, at): Row[] => {
+    const turn = passed.slice(from, starts[at + 1]), letter = readLetter(turn[0]!.message!.value.text);
+    const last = turn.findLast(row => row.tool || row.agent || row.error || row.role === 'assistant');
+    if (!learnedProject(letter?.id ?? '') || !last?.message || last.silent || (open && at === starts.length - 1)) return turn;
+    return [{ ...turn[0]!, overview: last.message.value.text }];
+  })];
+}
 
 const answerViews = new WeakMap<Message, { answer: Message; thought: Message }>();
 function answerView(value: Message) {
@@ -307,7 +322,7 @@ function answerView(value: Message) {
   return views;
 }
 
-export type MessageLook = { switched: boolean; final: boolean };
+export type MessageLook = { switched: boolean; final: boolean; overview?: string };
 
 const noticeSource = { background_task: '后台任务', subagent: '子 agent', compaction: '上下文', wake: '', error: '模型错误', account: '账号' };
 
@@ -460,7 +475,7 @@ export const SessionTools = memo(function SessionTools({ runs, history, live, ar
   const reporting = new Set([...runs.live ? Array.from(runs.current.values(), run => run.key) : [], ...background ?? []]);
   const failed = (run: ToolRun) => run.status === 'error' || run.agent?.status === 'failed' || Boolean(parseCheck(run.result));
   const toolRow = (run: ToolRun): Row => ({ run, ...(run.agent ? { agent: true } : { tool: true }), ...(failed(run) ? { failed: true } : {}) });
-  const { titles, cards: startedOnes, open: openStarted } = useContext(StartedContext);
+  const { titles, cards: startedOnes, open: openStarted } = useContext(StartedContext), liaison = useContext(LiaisonContext);
   const noticeRow = (notice: StartedNotice): Row => ({
     notice, role: 'notice' as const, key: notice.entryId, timestamp: notice.timestamp,
     ...(noticeFailed(notice) ? { failed: true } : {}),
@@ -509,6 +524,7 @@ export const SessionTools = memo(function SessionTools({ runs, history, live, ar
     const unfinished = row.started ? atWork(row.started) : row.run?.agent?.status === 'running' && reporting.has(row.run.key);
     if (row.agent && (unfinished || group[0]!.held)) for (const one of group) one.held = true;
   }
+  if (liaison) rows = liaisonRows(rows, liaison, running || interrupted);
   if (streamed || replying) rows.push({ node: streamed, role: 'assistant', pending: !speaking });
 
   const latestPlan = rows.findLast(row => row.run && planItems(row.run))?.run?.key;
@@ -528,7 +544,7 @@ export const SessionTools = memo(function SessionTools({ runs, history, live, ar
         </div>);
       } else if (message) {
         const value = row === final && row.thinking ? answerView(message.value).answer : message.value;
-        const look = { switched: Boolean(switched?.has(row)), final: row === final };
+        const look = { switched: Boolean(switched?.has(row)), final: row === final, overview: row.overview };
         nodes.push(renderMessage(value, message.index, look));
       } else if (row.agent) {
         const group: Row[] = [];

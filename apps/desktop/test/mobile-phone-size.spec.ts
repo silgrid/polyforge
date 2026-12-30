@@ -6,6 +6,7 @@ import { fakeAndroidApp } from './fake-bridges.ts';
 import { editableHost } from './file-edit-fixture.ts';
 import { button, expectFinger, expectTaps, iconButton } from './finger-target.ts';
 import { ok, long, serveQuota } from './harness-quota-fixture.ts';
+import { contact, letterRow, pending, routeLetters, talk, unhandled } from './liaison-fixture.ts';
 import { signIn } from './page-fixture.ts';
 import { drawer, fromDrawer, openPhoneApp, phoneReset, tool } from './phone-fixture.ts';
 import { ask, at, cardOf, composer, conversation, headOf, hubRows, longHistory, openPane, pane, queueCard, queueWorld, stepCell, stepFlyout, toQueue, world } from './run-world.ts';
@@ -259,19 +260,17 @@ test('设置: rows, fields, segments and buttons; a button on a drop-down\'s lin
 });
 
 async function openMessages(page: Page) {
-  const last = { text: '收到，谢谢。', createdAt: at(2), mine: true }, you = { mine: true };
-  const round = { id: 'msg-1', title: '先做第 1、3 块', state: 'pending', lastId: 'msg-1-1', lastAt: at(3), from: { mine: true, agent: 'butler', wi: 'wi_640', workItem: 'polyforge#640' }, to: you };
+  const last = { text: '收到，谢谢。', createdAt: at(2), mine: true };
   await page.route('**/api/team-messages?*', route => route.fulfill({ json: { owner: 'me', contacts: [{ id: 'zhou', name: '周遥' }], projects: [],
     conversations: [{ id: 'c1', kind: 'direct', peer: 'zhou', name: '周遥', unread: 0, last }] } }));
   await page.route('**/api/team-messages/c1?*', route => route.fulfill({ json: { messages: [{ id: 'm1', ...last }], unread: 0, newestSeq: 1 } }));
-  const group = (rows: object[]) => ({ total: rows.length, rows });
-  await page.route('**/api/agent-rounds?*', route => route.fulfill({ json: { missing: [], hubs: [], groups: { pending: group([round]), away: group([]), local: group([]), done: group([]) } } }));
+  await routeLetters(page, pending);
   await openPhoneApp(page);
   await tool(page, '团队消息').click();
   return page.getByRole('complementary', { name: '团队消息', exact: true });
 }
 
-test('消息: 「发送」 and the picture button of a chat; the agents\' group heads and rows', async ({ page }) => {
+test('消息: 「发送」 and the picture button of a chat; the liaison\'s row, and the letters above its talk', async ({ page }) => {
   const panel = await openMessages(page);
   await name(panel, '周遥').click();
   const chat = panel.getByRole('region', { name: '消息对话', exact: true });
@@ -281,9 +280,14 @@ test('消息: 「发送」 and the picture button of a chat; the agents\' group 
   await expectFinger(album, iconButton);
   await expectTaps([send, album], 44);
   await fits(page);
-  await panel.getByRole('tab', { name: /^Agent/ }).click();
-  await expectFinger(panel.locator('.agent-group > h3 > button').first(), { box: 36, font: '13px' });
-  await expectFinger(panel.locator('.agent-group .team-messages-row').first(), { box: 50 });
+  await name(panel, '返回列表').click();
+  await expectFinger(contact(page), { box: 48 });
+  await contact(page).click();
+  const head = unhandled(page).getByRole('button', { name: /^未处理/ });
+  await expectFinger(head, { box: 44, font: '13px' });
+  await head.click();
+  const letter = letterRow(page, '张三');
+  await expectTaps([letter.getByRole('button', { name: /^张三/ }), name(letter, '办完了'), name(letter, '选会话处理'), name(talk(page), '设置模型')], 44);
   await fits(page);
 });
 

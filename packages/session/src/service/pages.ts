@@ -5,7 +5,7 @@ import { authorizedCwd, claudeConfigDir, readHandoverSettings } from '@polyforge
 import { isHarness, maxSessionTitle, validId, validTitle, type Harness, type Session, type SessionStore } from '../store.ts';
 import { agyNetworkRefusal, allowAll, presets, strictest, type PresetId } from '../access/index.ts';
 import { createAgentDrafts, editsAgent, settingsOf } from '../agent-drafts.ts';
-import { createAgents } from '../agents.ts';
+import { createAgents, liaisonAgent } from '../agents.ts';
 import { readCatalog } from '../session-defaults.ts';
 import { claudeTranscript } from '../adapters/claude-fork.ts';
 import { codexThread, deleteCodexThread } from '../adapters/codex-threads.ts';
@@ -190,8 +190,9 @@ export function createPages(options: SessionOptions, store: SessionStore,
 
   async function ensure(_principal: Principal, input: Record<string, unknown>) {
     if (input.draft !== undefined) return await agentDrafts.ensure(_principal, input.draft);
+    if (store.sessions.get(input.replaces as string)?.agent?.id === liaisonAgent) throw refused(409, '联络员只有一个，不能另开一个来替它。');
     if (input.agent === undefined && !isHarness(input.harness)) throw refused(400, 'Expected ensure_session and a supported harness.');
-    const cwd = authorizedCwd('/', input.cwd);
+    const cwd = input.agent === liaisonAgent ? workspaceRoot() : authorizedCwd('/', input.cwd);
     if (!cwd) throw refused(403, 'Working directory must resolve inside the workstation workspace.');
     const root = workspaceRoot();
     if (cwd !== root && (!registry?.of(cwd) || registry.protectedPath(cwd))) {
@@ -284,7 +285,8 @@ export function createPages(options: SessionOptions, store: SessionStore,
   const auto = autoHandover({ store, sizes: transcripts, settings: handoverSettings,
     handOver, hostFor, hostOf, holdSession, writeNote, onFork: options.onFork });
 
-  const templates = () => ({ agents: agents.read().map(({ id, name, note }) => ({ id, name, note })), harnesses: candidateHarnesses });
+  const offered = () => agents.read().filter(({ id }) => id !== liaisonAgent);
+  const templates = () => ({ agents: offered().map(({ id, name, note }) => ({ id, name, note })), harnesses: candidateHarnesses });
 
   /** The agents a session may start by itself; a file that does not read is told on the page of the agents. */
   function agentsFor(session: Session): Agent[] {
@@ -294,7 +296,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
   }
 
   function agentNamed(wanted: unknown): Agent {
-    const all = agents.read(), known = all.find(({ id }) => id === wanted), found = known ? [known] : all.filter(({ name }) => name === wanted);
+    const all = offered(), known = all.find(({ id }) => id === wanted), found = known ? [known] : all.filter(({ name }) => name === wanted);
     if (found.length === 1) return found[0]!;
     if (found.length) throw refused(409, `有几个「${wanted}」，写编号。${found.map(({ id, name }) => `${name}（${id}）`).join('；')}`);
     const { agents: listed, harnesses } = templates();
@@ -376,6 +378,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
     if (status?.running || status?.awaitingInput || host?.held || handOver.changing(id)) {
       throw refused(409, '会话正在运行，不能删除。', { ok: false, outcome: 'refused' });
     }
+    if (item.agent?.id === liaisonAgent) throw refused(409, '联络员不能删除。', { ok: false, outcome: 'refused' });
     if (!store.unused(item)) throw refused(409, '会话已有消息，不能删除。', { ok: false, outcome: 'refused' });
     drop(id);
     return { ok: true, sessionId: id };
@@ -416,6 +419,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
       }
     } else if (key === 'public') {
       if (typeof input.public !== 'boolean') throw refused(400, '公开状态无效。', { ok: false, outcome: 'refused' });
+      if (item.agent?.id === liaisonAgent) throw refused(409, '联络员一直公开给队友，不能改。', { ok: false, outcome: 'refused' });
       if (!mayBePublic(item)) throw refused(409, '步骤会话和工作流会话不能公开。', { ok: false, outcome: 'refused' });
       const next = input.public === publicByDefault() ? 'host' : input.public;
       if (next !== item.public) store.update(item, { public: next });
@@ -433,6 +437,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
   }
 
   async function erase(principal: Principal, { id, removeWorktrees }: Ref & { removeWorktrees: boolean }) {
+    if (store.sessions.get(id)?.agent?.id === liaisonAgent) throw refused(409, '联络员不能删除。', { ok: false, outcome: 'refused' });
     for (const stretch of store.stretches(id)) await eraseStretch(principal, { id: stretch, removeWorktrees });
     return { ok: true, sessionId: id };
   }
@@ -687,6 +692,13 @@ export function createPages(options: SessionOptions, store: SessionStore,
     return reply;
   }
 
-  return { agents: { ...agentDrafts, change: changeAgent }, busyHolds, stopInside, rows, ensure, templates, startFrom, refuseStarted, startedNamed, removeUnused, patch, erase, background, worktrees, command, chain, handovers: auto, changing: handOver.changing,
+  const liaison = () => present(postOf({ agent: { id: liaisonAgent, name: '', prompt: '' }, cwd: workspaceRoot() }));
+  function reader(id: string): Session | undefined {
+    const session = store.sessions.get(store.heir(id));
+    if (!session || session.kind || session.dispatch || session.archived || editsAgent(session) || session.agent?.id === liaisonAgent) return undefined;
+    return registry?.disabledAt(session.cwd) || registry?.deletedAt(session.cwd) ? undefined : session;
+  }
+
+  return { liaison, reader, agents: { ...agentDrafts, change: changeAgent }, busyHolds, stopInside, rows, ensure, templates, startFrom, refuseStarted, startedNamed, removeUnused, patch, erase, background, worktrees, command, chain, handovers: auto, changing: handOver.changing,
     agentsFor, forgetSeen: (id: string) => { seenSince.delete(id); } };
 }

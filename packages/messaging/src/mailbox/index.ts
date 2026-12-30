@@ -5,7 +5,7 @@ import type { protocol } from '@polyforge/contract/host';
 import { butlerAddress, formalOwner, localAddress, mailStorageAddress, sameDispatch, sameProject, sessionIDOf } from './model.ts';
 import type {
   Address, Content, LocalActor, LocalAddress, LocalMailbox, LocalMessageStatus, LocalSendInput, LocalSendResult,
-  MailDispatch, MailSource, Mailbox, MailPrincipal, Message, MessageState, Project, Query,
+  MailDispatch, MailSource, Mailbox, MailPrincipal, Message, MessageState, Pass, Project, Query,
 } from './model.ts';
 import { mailboxStore } from './store.ts';
 import { localRounds, notStarter } from './rounds.ts';
@@ -615,6 +615,15 @@ export function createMailbox({ state, bus, projectOf, inProject, openedBy, agen
     return { state, ...(state === 'failed' && { reason }) };
   }
 
+  function passes(hub: string, matter: string | undefined, byStarter: boolean): Pass[] {
+    return store.all().filter(({ address, message: { id, passed } }) =>
+      passed?.hub === hub && passed.matter === matter && passed.byStarter === byStarter && !store.movedOn(address, id))
+      .sort((a, b) => a.message.at < b.message.at ? 1 : -1)
+      .map(({ address, message: { id, passed } }) => ({ ...passed!, id, reader: canonical(address), failed: store.status(address, id)?.state === 'failed' }));
+  }
+  const has = (reader: LocalAddress, hub: string, id: string) => store.all(address => canonical(address) === canonical(reader)).some(({ address, message }) =>
+    message.status !== 'failed' && !store.movedOn(address, message.id) && (message.passed ? message.passed.hub === hub && message.passed.covers.includes(id) : message.id === id && (message.aihub ?? '') === hub));
+
   type Reply = { original: Message; target: LocalAddress; ticket?: string; targetDispatch?: MailDispatch; targetGeneration?: number;
     fresh?: boolean; gone?: LocalAddress; goneName?: string };
   async function prepareReply(actorAddress: LocalAddress, originalId: string, source: MailSource): Promise<Reply> {
@@ -623,9 +632,11 @@ export function createMailbox({ state, bus, projectOf, inProject, openedBy, agen
     const original = located.message;
     if (original.notice || original.source === 'system') throw new PfError('CORE-409', 'Cannot reply to a delivery notice.');
     const own = (address: string) => canonical(address as LocalAddress) === actorAddress, fromMatch = own(original.from);
-    const takes = !fromMatch && source === 'agent' && (original.to === OwnerLocalAddress || isGone(original.to, original.toName !== undefined));
+    const found = rounds.find(original.id), passed = passes('', found?.round.id, found?.messages.find(({ id }) => id === original.id)!.fromStart === true), [last] = passed;
+    const takes = !fromMatch && source === 'agent' && (original.to === OwnerLocalAddress || passed.some(({ reader }) => reader === actorAddress) || isGone(original.to, original.toName !== undefined));
     const toMatch = own(original.to) || takes;
     if (!fromMatch && !toMatch) deny();
+    if (fromMatch && source === 'agent' && last && !last.failed && !isGone(last.reader)) return { original, target: last.reader, fresh: true };
     const rawTarget = toMatch ? original.from : original.to;
     const rawStorage = mailStorageAddress(String(rawTarget));
     if (!rawStorage) throw new PfError('CORE-409', 'Reply target is not a local mailbox.');
@@ -671,10 +682,11 @@ export function createMailbox({ state, bus, projectOf, inProject, openedBy, agen
     return { original, target: targetStorage, targetDispatch, targetGeneration };
   }
 
-  /** Whether the turn a session is in goes back to its user: they opened it, or the answer to a task of theirs did. */
-  function forUser(session: string): boolean {
-    const { user, letter } = openedBy?.(session) ?? {}, answered = letter && store.get(`session:${session}`, letter)?.replyTo;
-    return user === true || (answered !== undefined && store.locate(answered)?.message.task === 'own');
+  /** Whose word the turn a session is in carries; an answer goes on with the task it answers. */
+  function wordOf(session: string): 'own' | 'mate' | undefined {
+    const { user, letter } = openedBy?.(session) ?? {}, opener = letter ? store.get(`session:${session}`, letter) : undefined;
+    const asked = opener?.replyTo ? store.locate(opener.replyTo)?.message : undefined;
+    return user || asked?.task === 'own' ? 'own' : opener?.sender?.own === false || asked?.forMate ? 'mate' : undefined;
   }
 
   async function sendLocal(actor: { address: LocalAddress; source: MailSource; dispatch?: MailDispatch; generation?: number; concrete?: string },
@@ -747,11 +759,12 @@ export function createMailbox({ state, bus, projectOf, inProject, openedBy, agen
     const toGeneration = bound ? targetGeneration : stepSender ? undefined : freshDispatch?.generation;
     const writer = actor.source === 'agent' && actorSession ? agent?.(actorSession) : undefined;
     const reader = target.startsWith('session:') && !stepSender ? agent?.(target.slice('session:'.length)) : undefined;
+    const word = writer && reader?.startedBy === actorSession ? wordOf(actorSession!) ?? (writer.public ? 'shared' : 'own') : undefined;
     const called = gone && (agent?.(gone.slice('session:'.length))?.name ?? goneName);
     const msg: Message = {
       id, from: actor.address, to: target, text: input.text, at, read: input.read === true, status: input.read ? 'delivered' : 'pending',
       ...(writer && { sender: { own: true, ...(writer.name && { name: writer.name }) } }),
-      ...(writer && reader?.startedBy === actorSession && { task: writer.public && !forUser(actorSession!) ? 'shared' as const : 'own' as const }),
+      ...(word && { task: word === 'own' ? 'own' as const : 'shared' as const, ...(word === 'mate' && { forMate: true as const }) }),
       ...(reader && { toName: reader.name ?? '' }), ...(stepSender && { toStep: true as const }),
       ...(gone && { was: { address: gone, ...(called && { name: called }) } }),
       ...(input.by && { by: input.by }), ...(input.ref && { ref: input.ref }), ...(input.options && { options: input.options }),
@@ -985,14 +998,22 @@ export function createMailbox({ state, bus, projectOf, inProject, openedBy, agen
   function tell(address: LocalAddress, notice: Pick<Message, 'id' | 'from' | 'text' | 'workItem'>) {
     if (!store.locate(notice.id) && !isGone(address, true)) accept({ ...notice, to: address, at: new Date().toISOString(), source: 'system' });
   }
+  function failure(address: LocalAddress, id: string): string | undefined {
+    const { state, reason } = store.status(targetKey(address), id) ?? {};
+    return state === 'failed' ? reason : undefined;
+  }
+  function acceptAgain(letter: Omit<Message, 'read' | 'status'>): void {
+    if (failure(letter.to, letter.id)) store.giveBack(targetKey(letter.to), letter.id);
+    accept(letter);
+  }
   const lettersIn = (address: LocalAddress) => store.inbox(address);
   /** With those that came to the sessions it took over from. */
-  const reached = (to: LocalAddress) => store.all().filter(({ address }) => canonical(address) === canonical(to)).map(({ message }) => message);
+  const reached = (to: LocalAddress) => store.all(address => canonical(address) === canonical(to)).map(({ message }) => message);
   const letter = (id: string, prefer?: LocalAddress) => store.locate(id, prefer)?.message;
   const repliedBy = (from: LocalAddress, id: string) => store.all().some(({ message }) => message.replyTo === id && message.from === from);
   const here = (address: LocalAddress) => memberOf(address) !== undefined || agent?.(address.slice('session:'.length)) !== undefined || store.hadSession(address);
 
-  return { for: bind, ownerInbox, notices, retract, unsent, accept, tell, letter, lettersIn, reached, repliedBy, passOn, taken: movedOn, now: canonical, here, gone: (address: LocalAddress) => isGone(address), rounds: rounds.list, round: rounds.find,
+  return { for: bind, ownerInbox, notices, retract, unsent, accept, acceptAgain, failure, tell, letter, lettersIn, reached, repliedBy, passes, has, passOn, taken: movedOn, now: canonical, here, gone: (address: LocalAddress) => isGone(address), rounds: rounds.list, round: rounds.find,
     stepAddress: isStepAddress, ticketOf: butlerTicketOf, actor: (actor: LocalActor) => normalizeActor(actor, canonical, memberOf), resume, hold, halt, goOn, flush, sessionRow, message, ownerMessage, questions, answer, local, refuseEnded,
     takeForDispatch, expireDispatch, expireTicket, pending, awaits, failPending, handOver, migrate, migrateSession, ingest: receive, recover,
     status: (actor: LocalActor, id: string) => Promise.resolve(statusFor(normalizeActor(actor, canonical, memberOf), id)), unread, givenBack, close };

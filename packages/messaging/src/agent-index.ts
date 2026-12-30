@@ -1,9 +1,9 @@
-import type { AgentIndex, AgentParty, AgentRound, AgentRoundGroup, AgentRoundLetter, AgentRoundState } from '@polyforge/contract';
+import type { AgentIndex, AgentParty, AgentRound, AgentRoundGroup, AgentRoundLetter, AgentRoundState, LetterSender } from '@polyforge/contract';
 import { OwnerLocalAddress, stoppedLetterPrefix } from '@polyforge/contract';
 import type { api, DraftState, MessageDraft } from '@polyforge/contract/host';
 import { PfError } from '@polyforge/kernel';
 import type { Drafts } from './drafts.ts';
-import type { createMailbox, LocalAddress, LocalRound, RoundParty } from './mailbox/index.ts';
+import type { Address, createMailbox, HubAddress, LocalAddress, LocalRound, Message, RoundParty } from './mailbox/index.ts';
 import { progressOf, type PostOffice, type RoundFilter, type RoundThere } from './post-office.ts';
 import type { Progress } from './progress.ts';
 
@@ -15,6 +15,7 @@ export type AgentIndexPorts = {
   session(id: string): { name?: string } | undefined;
   ticket(wi: string): string | undefined;
 };
+export type Unanswered = { writer: Address; sender?: LetterSender; letters: AgentRoundLetter[]; byStarter: boolean; person?: string };
 export type RoundsWanted = Record<AgentRoundGroup, number>;
 type Waiting = Pick<AgentRound, 'from' | 'to' | 'gone'>;
 
@@ -39,7 +40,7 @@ export function createAgentIndex({ mailbox, office, drafts, progress: here, sess
   function roundHere({ id, title, state, lastId, lastAt, writer, ...sides }: LocalRound): AgentRound {
     const from = partyHere(sides.from), to = partyHere(sides.to);
     const { answer, progress } = state === 'waiting' && sides.to.address.startsWith('session:') ? here.standing(lastId, sides.to.address) : {};
-    return { id, title, state: answer === 'stopped' ? 'stopped' : state, lastId, lastAt, from, to, ...(progress && { progress }),
+    return { id, title, state: answer === 'stopped' ? 'stopped' : state, lastId, lastAt, from, to, ...(progress && { progress }), ...(writer === 'from' && { byStarter: true }),
       ...(state === 'pending' && (writer === 'from' ? waiting(from, to, sides.to.gone) : waiting(to, from, sides.from.gone))) };
   }
 
@@ -63,8 +64,22 @@ export function createAgentIndex({ mailbox, office, drafts, progress: here, sess
     const state = row.state === 'answered' && row.last_id.startsWith(stoppedLetterPrefix) ? 'stopped' : row.state as AgentRoundState;
     const last = row.writer ?? ((from.mine !== to.mine ? to.mine : !to.agent || row.to.closed) ? 'from' : 'to');
     return { id: row.id, profile: at.profile, title: row.title, state, lastId: row.last_id, lastAt: row.last_at, from, to,
-      ...(progress && { progress: progressOf(progress) }),
+      ...(progress && { progress: progressOf(progress) }), ...((state === 'waiting' || state === 'working' || (state === 'pending' && last === 'from')) && { byStarter: true }),
       ...(state === 'pending' && (last === 'from' ? waiting(from, to, row.to.closed) : waiting(to, from, row.from.closed))) };
+  }
+
+  const letterThere = (at: Seat, row: api.Message): AgentRoundLetter => ({ id: row.id, at: row.created_at, text: row.text, ...(row.undelivered_at && { undelivered: true as const }),
+    from: partyThere(at, { user_id: row.sender_id, user_name: row.sender_name ?? '', agent: row.from_agent, agent_name: row.from_agent_name }) });
+  function letterHere(message: Message): AgentRoundLetter {
+    const { from, sender } = message, address = from as LocalAddress;
+    const wi = address.startsWith('butler:') ? message.workItem ?? message.ref?.wi : mailbox.ticketOf(address);
+    return { id: message.id, at: message.at, text: message.text, from: partyHere({ address, name: sender?.name, wi }),
+      ...(message.status === 'failed' && { undelivered: true as const }) };
+  }
+  function messagesHere(id: string): Message[] {
+    const found = mailbox.round(id);
+    if (!found) throw new PfError('CORE-404', '找不到这件事。');
+    return found.messages;
   }
 
   const latest = (rows: AgentRound[], count: number) =>
@@ -89,25 +104,34 @@ export function createAgentIndex({ mailbox, office, drafts, progress: here, sess
         hubs: there.flatMap(({ profile, missing, total: { pending, open: away, done } }) => missing ? [] : [{ profile, total: { pending, away, done } }]),
       };
     },
+    async open(profile?: string): Promise<AgentRound[]> {
+      if (profile === undefined) return mailbox.rounds().filter(({ state }) => state !== 'done').map(roundHere);
+      const [at] = await office.roundsThere({ pending: Infinity, open: Infinity, done: 0 }, profile);
+      if (at?.missing) throw new PfError('CORE-409', at.missing);
+      return at ? [...at.rows.pending, ...at.rows.open].map(row => roundThere(at, row)) : [];
+    },
     async letters(id: string, profile?: string): Promise<AgentRoundLetter[]> {
       if (profile !== undefined) {
         const { letters, ...seat } = await office.roundThere(profile, id);
-        return letters.map(row => ({ id: row.id, at: row.created_at, text: row.text, ...(row.undelivered_at && { undelivered: true as const }),
-          from: partyThere({ profile, ...seat }, { user_id: row.sender_id, user_name: row.sender_name ?? '', agent: row.from_agent, agent_name: row.from_agent_name }) }));
+        return letters.map(row => letterThere({ profile, ...seat }, row));
       }
       const draft = drafts.list().find(row => row.id === id);
       if (draft) {
         return [...drafts.messages(id)!.map(({ id, from, text }) => ({ id, text, from: from === '我' ? you : { mine: false, person: from } })),
           ...(draft.text === undefined ? [] : [{ id, text: draft.text, from: drafting(draft) }])];
       }
-      const found = mailbox.round(id);
-      if (!found) throw new PfError('CORE-404', '找不到这件事。');
-      return found.messages.map(message => {
-        const { from, sender } = message, address = from as LocalAddress;
-        const wi = address.startsWith('butler:') ? message.workItem ?? message.ref?.wi : mailbox.ticketOf(address);
-        return { id: message.id, at: message.at, text: message.text, from: partyHere({ address, name: sender?.name, wi }),
-          ...(message.status === 'failed' && { undelivered: true as const }) };
-      });
+      return messagesHere(id).map(letterHere);
+    },
+    async unanswered(id: string, profile?: string): Promise<Unanswered> {
+      const since = <Row>(rows: Row[], start: (row: Row) => boolean) => rows.slice(rows.findLastIndex(row => start(row) !== start(rows.at(-1)!)) + 1);
+      if (profile === undefined) {
+        const rows = since(messagesHere(id), row => row.fromStart === true), last = rows.at(-1)!;
+        return { writer: last.from, sender: last.sender, byStarter: last.fromStart === true, letters: rows.map(letterHere) };
+      }
+      const { letters, ...seat } = await office.roundThere(profile, id), rows = since(letters, row => row.from_start === true), last = rows.at(-1)!;
+      return { writer: `${last.from_agent}@aihub` as HubAddress, sender: { own: last.sender_id === seat.user, owner: last.sender_name, ...(last.from_agent_name && { name: last.from_agent_name }) },
+        byStarter: last.from_start === true, letters: rows.map(row => letterThere({ profile, ...seat }, row)),
+        ...(last.sender_id !== seat.user && { person: last.sender_id }) };
     },
     async done(id: string, done: boolean, profile?: string): Promise<void> {
       await (profile !== undefined ? office.markThere(profile, id, done) : mailbox.local({ kind: 'user' }).done(id, done));

@@ -53,7 +53,7 @@ import { reportPrompt } from './session-report.ts';
 import { onSessionReloaded, reloadSession } from './session-reload.ts';
 import { appendedDraft, composeMessage, messageLimit } from './composer-state.ts';
 import type { ComposerState } from './composer-state.ts';
-import { readQuoted, splitLetter } from './quoted-message.ts';
+import { splitLetter } from './quoted-message.ts';
 import { messageKey, readingPositions } from './reading-position.ts';
 import { useThreadScroll } from './useThreadScroll.ts';
 import { forkUnknownText } from './session-panel-props.ts';
@@ -63,7 +63,7 @@ const noCatalog: readonly never[] = [];
 const noTasks: readonly BackgroundTask[] = [];
 
 export function useSessionPane({ transport, session, connection, onSettled, onActivity, onToolEnd, onBeforeSend, composer, updateComposer, onFork, fork, onForgetFork, onHandover,
-  sendKey = 'enter', showThinking = true, location, harnessChoice, onManageConnections, onLetterLeft, onNewSession, readOnly, record = false, landmark = 'region',
+  sendKey = 'enter', showThinking = true, location, harnessChoice, onManageConnections, onNewSession, readOnly, record = false, landmark = 'region',
   label = '当前会话', showLocation = true, onAnswer, placeholder, ticketInputs = false, goTo, onOpenSession }: PanelProps) {
   const { id } = session;
   const { key } = connection;
@@ -106,7 +106,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   const [loading, setLoading] = useState(true);
   const [paging, setPaging] = useState(false);
   const [ready, setReady] = useState(false);
-  const { draft, letter, letterCount, attachments, references, mentions, attaching, editing, pending } = composer;
+  const { draft, letter, attachments, references, mentions, attaching, editing, pending } = composer;
   const sending = pending?.phase === 'sending';
   const pendingNow = useRef(pending);
   const paused = Boolean(composer.paused), turnFailed = Boolean(composer.turnFailed);
@@ -305,7 +305,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     updateComposer(current => ({
       ...current,
       draft: current.draft === sent.draft ? '' : current.draft,
-      ...(current.letter === sent.letter && { letter: undefined, letterCount: undefined }),
+      ...(current.letter === sent.letter && { letter: undefined }),
       attachments: current.attachments === sent.attachments ? [] : current.attachments,
       references: current.references === sent.references ? [] : current.references,
       mentions: current.mentions === sent.mentions ? undefined : current.mentions,
@@ -322,12 +322,6 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     const direct = message.kind === 'prompt' && !offline && canSubmit && (free || again);
     outbox.add({ ...message, session: id, state: 'held' }, again, restore, direct);
     void api.current?.flush();
-  }
-
-  function letterOut(left?: string, next?: string) {
-    const signalOf = (text?: string) => text && readQuoted(text)!.signal;
-    const signal = signalOf(left);
-    if (signal && signal !== signalOf(next)) onLetterLeft?.(signal);
   }
 
   function relayRefusal(): string | undefined {
@@ -365,7 +359,6 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
 
   function restore(stay = false) {
     if (!pending) return;
-    if (letter) letterOut(pending.restore.letter, letter);
     clearPending(pending, current => ({ ...restoreDraft(current, pending.restore, pending.phase === 'unknown'), harness: stay ? undefined : pending.harness ?? current.harness }));
     outbox.remove(id, pending.requestId);
     setError('');
@@ -381,7 +374,6 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     }
     const draft = outbox.draft(entry.requestId) ?? draftOf(entry);
     outbox.remove(id, entry.requestId);
-    if (letter || !recall) letterOut(draft.letter, letter);
     if (recall) {
       updateComposer(current => ({ ...restoreDraft(current, draft, entry.state === 'unknown' || Boolean(entry.went)), harness: entry.harness ?? current.harness }));
       input.current?.focus({ preventScroll: true });
@@ -399,8 +391,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     if (!message.entryId) return;
     const entryId = message.entryId;
     const words = splitLetter(message.text);
-    letterOut(letter, words.letter);
-    updateComposer(current => ({ ...current, letter: undefined, letterCount: undefined, ...words, editing: entryId }));
+    updateComposer(current => ({ ...current, letter: undefined, ...words, editing: entryId }));
     setError('');
     input.current?.focus({ preventScroll: true });
   }
@@ -639,8 +630,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     input.current?.focus({ preventScroll: true });
   }
   function removeLetter() {
-    letterOut(letter);
-    updateComposer(current => ({ ...current, letter: undefined, letterCount: undefined }));
+    updateComposer(current => ({ ...current, letter: undefined }));
     input.current?.focus({ preventScroll: true });
   }
   function removeMention(address: string) {
@@ -654,7 +644,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     relayRefusal, relay, historyPull, historyPullUp, historyConnecting, retryHistory, streaming, speaking,
     messages, catalogModels, editable, forkable, fork, messageActions, canRetry, retry, restore, harness, working, turns, detailCard,
     shownDetail, messageLocks, started, handover, modelOut, nextModel, composer, updateComposer, onForgetFork, pickHarness, onManageConnections,
-    readOnly, showLocation, unavailable, letter, letterCount, attachments, references, mentions, attaching, editing, sending, stopPending, stopOverdue,
+    readOnly, showLocation, unavailable, letter, attachments, references, mentions, attaching, editing, sending, stopPending, stopOverdue,
     dialogs, tasks, error, usage, input, feedback, sessionOptions,
     noModels, permissions, queuedMessages, queuePanel, offline, canOperate, submit, dropQueued, retryQueued, cancelEdit,
     addAttachments, stop, canRefresh, refreshHistory, answer, state, needsConfirmation, summaryRefusal, summarize, forkPhase, showStop,

@@ -373,7 +373,7 @@ test('only the starting agent marks it done', { timeout: 20_000 }, async t => {
   const state = () => services.mailbox.round(id)!.round.state;
   for (const env of [as(b), {}, stepEnv]) assert.equal((await pf(['msg', 'done', id], env)).code, 1);
   assert.match((await pf(['msg', 'done', id], as(b))).stderr, /AUTH-403: 只有发起这件事的会话能标/);
-  assert.match((await pf(['msg', 'done', id])).stderr, /AUTH-403: .*「Agent」/);
+  assert.match((await pf(['msg', 'done', id])).stderr, /AUTH-403: .*「未处理」/);
   assert.match((await pf(['msg', 'done', id], stepEnv)).stderr, /refused inside a workflow step/);
   assert.equal(state(), 'answered');
   assert.deepEqual(await json(['msg', 'done', answer.id], as(a)), { id: answer.id, done: true });

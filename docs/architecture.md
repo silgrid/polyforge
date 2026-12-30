@@ -310,7 +310,7 @@ canonical local agents are `agent:<uuid>@localhost`, input may use a unique
 short prefix, and the host's owner has the `user:owner@localhost` ordinary inbox.
 Everybody else is reached through AIHub: `agent:<uuid>@aihub` is a session,
 `butler:<work item id>@aihub` a running ticket's butler and
-`user:<uid>@aihub` a person, who picks the session that answers; none of them
+`user:<uid>@aihub` a person, whose liaison passes it to the session that answers; none of them
 names a host. Dispatch tokens and claim credentials are
 rejected as addresses, and `--to` / `--member` entry parsing is mutually
 exclusive. Local mail keeps concrete `session:<id>` JSONL boxes, separates
@@ -368,13 +368,36 @@ Step sees only the Steps and the butler of its own ticket and a butler, on this 
 only agents of its project; each reads its own inbox, while groups and formal answers
 remain closed.
 
-`packages/messaging/src/agent-index.ts` is what the message panel's 「Agent」 lists: the
-rounds of this host's mailboxes, which `mailbox/rounds.ts` joins by `replyTo` as they are
-read, and the owner's rounds at every connected AIHub, in one list
-(`/api/agent-rounds`). An AIHub that does not answer is named with its reason and the
-rest still shows. Nobody writes there: a waiting round is put into the message box of the
-session its owner picks, and that session answers. A paired device reads the rounds
-over AIHub, as it does the team's chats, and none that is only on this host. It reads
+`packages/messaging/src/agent-index.ts` puts the rounds of this host's mailboxes, which
+`mailbox/rounds.ts` joins by `replyTo` as they are read, and the owner's rounds at every
+connected AIHub into one list (`/api/agent-rounds`). An AIHub that does not answer is named
+with its reason and the rest still shows.
+
+`packages/messaging/src/liaison.ts` takes the letters nobody has: those AIHub calls pending (written
+to the person, or to a session that is gone), those of this host whose session is gone, and those
+written to the liaison itself. The liaison (「联络员」) is a built-in agent of which a host has one
+session, in the host's own directory, public and only looking. After each exchange with an AIHub the
+host reads its pending rounds, if this host is the user's primary one there (it asks before it takes
+that AIHub's mail, so another host's letters wake nobody), and wakes the liaison by a letter for
+each it has not told it of; the liaison passes it on with `pf msg pass`, or its owner does on the
+page. The session gets the words and answers the writer itself, and AIHub then has it as the reader;
+until it does, the writer's further letters go into its mailbox, before AIHub is told that they are
+stored. What nobody has is worked out as it is read, so it is listed whether the liaison runs or
+not. Who has a round is read from the mailboxes alone (`passes`): the session the last passed letter
+came to, or the one that took over from it, while the letter got in, the session is open and its
+workspace is bound to that AIHub; else the round waits again. That decides where it is counted and
+who reads the next letter. A letter is passed for the side that wrote it: what the other side writes
+goes to the writer, and waits when that one is gone. `liaison.json` in the state directory keeps, by
+AIHub, only which of the waiting letters the liaison was told of. An AIHub's part is there while
+this host is the primary one: taken away and given back, it begins with what waits then, which is
+listed and wakes nobody. `packages/messaging/src/liaison-overviews.ts` has the liaison look at each
+bound project once and keeps its answer in `liaison/<AIHub>__<project>.md` until the project is
+unbound; its letters name these files. `packages/contract/src/liaison-letter.ts` writes and reads the
+letters the host gives the liaison and passes on, and the receipt of `pf msg pass`: the page shows the
+writer's words and to whom a letter went from these alone.
+
+A paired device reads the rounds over AIHub, as it does the team's chats, and of those on this
+host only the ones nobody has. It reads
 the two session lists behind the composer's 「@」 (`/api/local-agents`,
 `/api/aihub-agents`) as the host user does; `/api/local-agents/show` is the host user's alone.
 

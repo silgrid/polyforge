@@ -64,7 +64,7 @@ const controlPages: Record<string, (page: Page) => Promise<unknown>> = {
   '智能体': async page => { await openPage(page, '智能体'); await expect(page.getByRole('region', { name: '智能体详情' })).toBeVisible(); },
   'AIHub › 执行': async page => { await openDashboard(page, '执行'); await expect(page.getByRole('table')).toBeVisible(); },
   'AIHub › Agent': async page => { await openDashboard(page, 'Agent'); await expect(page.getByRole('table')).toBeVisible(); },
-  '团队': page => openTeam(page, '团队'),
+  '团队': page => openTeam(page),
   '设置 › 外观': page => openSettings(page, '外观'),
   '设置 › 终端': page => openSettings(page, '终端'),
   '设置 › 此主机': page => openSettings(page, '此主机'),
@@ -213,8 +213,7 @@ const lists: Record<string, [open: (page: Page) => Promise<unknown>, rows: strin
   '智能体': [page => openPage(page, '智能体'), '.agents-list section > button'],
   'AIHub › 项目': [page => openDashboard(page, '项目'), '.dash-project-list li > button'],
   'AIHub › 需要关注': [page => openDashboard(page, '运行态势'), '.dash-rows li > button'],
-  '团队': [page => openTeam(page, '团队'), '.team-messages-list[aria-label="单聊"] > .team-messages-row'],
-  '团队 › Agent': [page => openTeam(page, 'Agent'), '.agent-group .team-messages-row'],
+  '团队': [page => openTeam(page), '.team-messages-list[aria-label="单聊"] > .team-messages-row'],
 };
 const rowLook = (row: Locator) => row.evaluate(node => {
   const style = getComputedStyle(node), title = getComputedStyle((node.querySelector('strong, .dash-title') ?? node.querySelector('span'))!);
