@@ -10,7 +10,7 @@ import type { Turns } from './turns.ts';
 
 const quietMs = 3_000;
 const megabyte = 1024 * 1024;
-const plain: Record<string, string> = { [notStarted]: '新会话没起来', [exitedEarly]: '写说明时进程退出了' };
+const plain: Record<string, string> = { [notStarted]: '会话进程没起来', [exitedEarly]: '写说明时进程退出了' };
 
 export function autoHandover({ store, sizes, settings, handOver, hostFor, hostOf, holdSession, writeNote, onFork }: Pick<Turns, 'hostFor' | 'hostOf' | 'holdSession' | 'writeNote'> & {
   store: SessionStore; sizes: TranscriptSizes; settings(): (session: Session) => HandoverSettings; handOver: ReturnType<typeof handover>; onFork?(fork: Promise<Session>): void;
@@ -119,5 +119,5 @@ export function autoHandover({ store, sizes, settings, handOver, hostFor, hostOf
   }
   return { quiet, states, start, cancel, own,
     idle(id: string) { if (asked.has(id)) go(id); else if (well.has(id)) quiet(id); },
-    forget: (id: string) => { asked.delete(id); }, goOn: (id: string) => { failed.delete(id); }, due: (session: Session) => settings()(session).auto && Boolean(tooLong(session)) };
+    forget: (id: string) => { asked.delete(id); }, goOn: (session: Session) => { if (!tooLong(session)) failed.delete(session.id); }, due: (session: Session) => settings()(session).auto && Boolean(tooLong(session)) };
 }

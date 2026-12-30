@@ -261,7 +261,7 @@ describe('a session that got too long', { concurrency: 30, timeout: 60_000 }, ()
   for (const [name, end, reason] of [
     ['nothing said', (w: any, id: string) => w.latest(id).settle(), /^什么都没写$/],
     ['an error', (w: any, id: string) => { w.latest(id).raw({ type: 'prompt_error', errorMessage: 'API Error: 500' }); w.latest(id).settle(); }, /^API Error: 500$/],
-    ['no new session', (w: any, id: string) => { w.broken.add('claude'); w.latest(id).say('说明'); w.latest(id).settle(); }, /^新会话没起来$/],
+    ['no new session', (w: any, id: string) => { w.broken.add('claude'); w.latest(id).say('说明'); w.latest(id).settle(); }, /^会话进程没起来$/],
     ['its process gone', (w: any, id: string) => w.latest(id).crash(), /^写说明时进程退出了$/],
   ] as const) test(`tried once, then only advised with the reason: ${name}`, async t => {
     const { w, old, row, shown, say, asked, crossed, writing, command, note, handed } = await world(t);
@@ -270,8 +270,11 @@ describe('a session that got too long', { concurrency: 30, timeout: 60_000 }, ()
     await w.eventually(() => assert.match(shown(old)!.failed ?? '', reason));
     assert.deepEqual([shown(old)!.step, row(old).archived, w.services.sessions.store.sessions.size], [undefined, undefined, 1]);
     w.broken.clear();
-    await say(old); await sleep(quiet);
+    await command(old, { type: 'prompt', message: '接着改' });
+    await w.eventually(() => assert.equal(w.latest(old).prompts.at(-1), '接着改'));
+    w.latest(old).say('好'); w.latest(old).settle(); await sleep(quiet);
     assert.equal(asked(old), 1);
+    assert.match(shown(old)!.failed ?? '', reason, 'the button still says why');
     await command(old, { type: 'handover' });
     await writing(old, 2); note(old); await handed(old);
   });

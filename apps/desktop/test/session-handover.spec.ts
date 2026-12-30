@@ -213,6 +213,22 @@ test('a note half written by hand goes into the box of the session that took ove
   await expect(box(page)).toHaveValue('先放着\n\n还差一条手机宽度的测试。');
 });
 
+test('a note handed over with its answer lost does not come back in the box of the new session', async ({ page }) => {
+  await open(page);
+  await ring(page).click();
+  await age(page).getByRole('button', { name: '自己写说明' }).click();
+  await body(page).fill('还差一条手机宽度的测试。');
+  await page.route(`**/api/agent/${old}`, async route => {
+    if (route.request().postDataJSON()?.type !== 'handover') return route.fallback();
+    await route.fetch();
+    await route.abort();
+  });
+  await dialog(page).getByRole('button', { name: '交接', exact: true }).click();
+  await expect(link(page)).toContainText('交接来', { timeout: 15_000 });
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(box(page)).toHaveValue('');
+});
+
 test('a tab behind changes without taking the view, and its files go along', async ({ page }) => {
   await open(page, { more: [other] });
   await box(page).fill('先放着');

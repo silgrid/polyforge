@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { harnessLabel } from '@polyforge/contract';
 import type { Harness, Session } from '@polyforge/contract';
 import { formatBytes, formatDuration } from '../kit/format.ts';
+import { outcomeUnknown } from '../kit/host-login.ts';
 import { useNow } from '../kit/session-time.ts';
 import { Button, Dialog, ErrorDetail, Field, useAction } from '../kit/ui/index.ts';
 import type { HarnessChoice } from '../models/model-controls.tsx';
@@ -46,12 +47,16 @@ export function HandoverDialog({ handover: { timers, choice, write, keep, confir
   const [harness, setHarness] = useState(choice?.current);
   const handing = useAction();
   const other = harness !== choice?.current ? harness : undefined;
-  const left = useRef('');
-  left.current = handing.busy ? '' : text;
+  const left = useRef(''), unanswered = useRef('');
+  left.current = handing.busy || text === unanswered.current ? '' : text;
   useEffect(() => () => { if (left.current.trim()) keep(left.current); }, []);
   const close = () => { left.current = ''; write(false); };
+  const send = () => confirm(text, other).catch(failure => {
+    if (outcomeUnknown(failure)) unanswered.current = text;
+    throw failure;
+  });
   return <Dialog title="交接给新会话" size="large" onClose={() => { if (!handing.busy) close(); }}
-    onSubmit={() => void handing.run(() => confirm(text, other))}
+    onSubmit={() => void handing.run(send)}
     footer={<><Button size="small" disabled={handing.busy} onClick={close}>取消</Button>
       <Button kind="primary" size="small" type="submit" busy={handing.busy} disabled={!text.trim()}>交接</Button></>}>
     {handing.error && <ErrorDetail>{handing.error}</ErrorDetail>}

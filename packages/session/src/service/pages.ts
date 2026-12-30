@@ -427,7 +427,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
       case 'cancel_handover': await auto.cancel(session); return { success: true };
       case 'prompt': {
         if (session.handedTo) throw refused(409, '会话已交接给新会话。', { accepted: false, reason: 'lifecycle' });
-        auto.goOn(session.id);
+        auto.goOn(session);
         const message = input.message;
         if (!messageText(message) || (!message.trim() && !images.length)) {
           throw refused(400, 'Prompt is empty or invalid.', { accepted: false });
