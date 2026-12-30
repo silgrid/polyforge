@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { hide, outage } from './page-requests.ts';
 import { aihubRows, settingsPage as shownPage, settingsTabs } from './settings-nav.ts';
-import { cursorOf, dashState, routeDashboard, stepRows } from './aihub-dashboard-fixture.ts';
+import { cursorOf, dashState, macTest, oldBox, routeDashboard, stepRows } from './aihub-dashboard-fixture.ts';
 import type { DashRequest, DashState } from './aihub-dashboard-fixture.ts';
 import { bare, ink } from './finger-target.ts';
 import { expectArrows } from './scope-picker.ts';
@@ -300,6 +300,103 @@ test('执行池 for a member: only the machines that run what they may read, and
   await openDashboard(page, dashState({ admin: false }), { clientState: { dashboardTab: 'pools' } });
   await expect(dash(page).getByText('执行池、心跳与槽位仅 AIHub 管理员可见；这里列出正在执行你可见工单的机器。')).toBeVisible();
   await expect(dash(page).getByRole('table', { name: '机器' }).locator('tbody tr')).toHaveCount(2);
+  await expect(dash(page).getByRole('button', { name: /移除/ })).toHaveCount(0);
+});
+
+const removals = (requests: DashRequest[]) => requests.filter(call => call.method === 'POST');
+const machineReads = (requests: DashRequest[]) => requests.filter(call => call.path === '/api/dashboard/machines').length;
+
+test('an admin removes a lost machine from 执行池: asked first, gone at once, back once it reports', async ({ page }) => {
+  const state = dashState({ lost: [macTest(), oldBox()] });
+  const requests = await openDashboard(page, state);
+  const marks = list(page).getByRole('row', { name: /#312/ }).locator('td[data-label="标记"]');
+  await expect(metric(page, '机器失联').locator('.dash-metric-value')).toHaveText('2');
+  await tab(page, '执行').click();
+  await expect(marks).toContainText('失联');
+
+  await tab(page, '执行池').click();
+  const machines = dash(page).getByRole('table', { name: '机器' });
+  const row = machines.getByRole('row', { name: /^old-box/ });
+  const summary = dash(page).locator('.dash-summary');
+  await expect(summary).toContainText('6 台机器 · 失联 2');
+  await expect(machines.getByRole('button', { name: /移除/ })).toHaveCount(2);
+  await expect(machines.locator('tr[data-stale]').getByRole('button', { name: /移除/ })).toHaveCount(2);
+  const asked = page.getByRole('dialog', { name: '移除 old-box？' });
+  await row.getByRole('button', { name: '移除 old-box' }).click();
+  await expect(asked.locator('li')).toHaveText(['从执行池的列表和失联计数里去掉。', '它跑过的工单和历史都留着。', '它再上线，会自己回到列表。']);
+  await asked.getByRole('button', { name: '取消' }).click();
+  await expect(asked).toHaveCount(0);
+  expect(removals(requests)).toHaveLength(0);
+
+  const before = machineReads(requests);
+  await row.getByRole('button', { name: '移除 old-box' }).click();
+  await asked.getByRole('button', { name: '移除', exact: true }).click();
+  await expect(asked).toHaveCount(0);
+  await expect.poll(() => machineReads(requests)).toBe(before + 1);
+  await expect(row).toHaveCount(0);
+  await expect(summary).toContainText('5 台机器 · 失联 1');
+  expect(removals(requests).map(call => call.body)).toEqual([{ action: 'machine-remove', profile: 'default', machine: 'old-box' }]);
+
+  await tab(page, '项目').click();
+  await tab(page, '执行池').click();
+  await expect(summary).toContainText('5 台机器 · 失联 1');
+  await expect(row).toHaveCount(0);
+  await rail(page).getByRole('button', { name: '智能体', exact: true }).click();
+  await expect(dash(page)).toHaveCount(0);
+  await rail(page).getByRole('button', { name: 'AIHub', exact: true }).click();
+  await expect(summary).toContainText('5 台机器 · 失联 1');
+  await expect(row).toHaveCount(0);
+
+  await tab(page, '运行态势').click();
+  await expect(metric(page, '机器失联').locator('.dash-metric-value')).toHaveText('1');
+  await tab(page, '执行').click();
+  await expect(list(page).getByRole('row', { name: /#312/ })).toBeVisible();
+  await expect(marks).not.toContainText('失联');
+
+  state.lost = [macTest(), oldBox(6)];
+  await tab(page, '执行池').click();
+  await expect(row).toContainText('失联 6 分钟');
+  await expect(summary).toContainText('6 台机器 · 失联 2');
+});
+
+test('a long list of held tickets is told whole, with what to do; the buttons stay in reach', async ({ page }) => {
+  const held = Array.from({ length: 50 }, (_, index) => `${'long-project-name-'.repeat(2)}abcd#${1000 + index}`).join('、');
+  const error = `这台机器手上还有工单：${held}。先强制接管（在会话里让 AI 做），再来移除。`;
+  await openDashboard(page, dashState({ lost: [oldBox()], removal: { status: 409, json: { ok: false, outcome: 'refused', code: 'CORE-409', error } } }),
+    { clientState: { dashboardTab: 'pools' } });
+  await dash(page).getByRole('button', { name: '移除 old-box' }).click();
+  const asked = page.getByRole('dialog', { name: '移除 old-box？' });
+  await asked.getByRole('button', { name: '移除', exact: true }).click();
+  await expect(asked.getByRole('alert').locator('p')).toHaveText(error);
+  await expect(asked.getByRole('button', { name: '取消' })).toBeInViewport({ ratio: 1 });
+});
+
+test('a machine that cannot be removed stays, with the reason; the button is in reach at any width', async ({ page }) => {
+  const error = '这台机器手上还有工单：web#212、web#214。先强制接管（在会话里让 AI 做），再来移除。';
+  const requests = await openDashboard(page, dashState({ lost: [macTest(), oldBox()], removal: { status: 409, json: { ok: false, outcome: 'refused', code: 'CORE-409', error } } }),
+    { clientState: { dashboardTab: 'pools' } });
+  const button = dash(page).getByRole('button', { name: '移除 old-box' });
+  await button.click();
+  const asked = page.getByRole('dialog', { name: '移除 old-box？' });
+  await asked.getByRole('button', { name: '移除', exact: true }).click();
+  await expect(asked.getByRole('alert')).toContainText(error);
+  expect(removals(requests)).toHaveLength(1);
+  await asked.getByRole('button', { name: '取消' }).click();
+  await expect(dash(page).locator('.dash-summary')).toContainText('6 台机器 · 失联 2');
+
+  const card = dash(page).locator('.dash-table-card');
+  await page.setViewportSize({ width: 1100, height: 900 });
+  expect(await card.evaluate(element => element.scrollWidth - element.clientWidth)).toBeGreaterThan(0);
+  const [inner, outer] = await Promise.all([button, card].map(locator => locator.evaluate(element => element.getBoundingClientRect().right)));
+  expect(inner).toBeLessThanOrEqual(outer!);
+  const state = dash(page).getByRole('row', { name: /^ci-1/ }).locator('td').last();
+  expect(await state.evaluate(element => getComputedStyle(element).position)).toBe('static');
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(button).toBeVisible();
+  for (const element of [dash(page), card, page.locator('html')]) {
+    expect(await element.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(0);
+  }
 });
 
 test('a work item\'s detail is read-only: this host\'s steps, another machine\'s read once on request, and the jumps out', async ({ page }) => {

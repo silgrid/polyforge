@@ -3,12 +3,14 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { join } from 'node:path';
 import type { TestContext } from 'node:test';
+import { hubPages } from '../../src/faces/accounts.ts';
+import { serveRoute, stubScope } from '../data-routes.ts';
+import { signedIn } from './accounts-page.ts';
 import { serveItems } from './items-fixture.ts';
 import type { AttentionRow, DashboardStatus, Row, RowLive } from '@polyforge/contract';
 import type { api } from '@polyforge/contract/host';
-import { stubScope } from '../data-routes.ts';
 import { builtinLanes, fakeStation, ok, refuse, type FakeReply } from '../station-fake.ts';
-import type { DefaultHub } from '@polyforge/hub/host';
+import { machineRemovals, type DefaultHub } from '@polyforge/hub/host';
 
 const now = Date.parse('2026-12-05T12:00:00Z');
 const ago = (seconds: number) => new Date(now - seconds * 1000).toISOString().replace('.000Z', 'Z');
@@ -41,7 +43,7 @@ type World = {
 };
 
 async function fixture(t: TestContext, world: World,
-  options: { pairs?: { workspace: string; profile: string; project: string }[]; builtin?: () => Promise<DefaultHub> } = {}) {
+  options: { pairs?: { workspace: string; profile: string; project: string }[]; builtin?: () => Promise<DefaultHub>; machinesRevision?: (profile: string) => number } = {}) {
   const s = fakeStation({ cells: { default: {}, public: { server: 'http://public-hub.invalid:1' } } });
   t.after(() => s.close());
   const fault = (op: string) => world.faults?.[op];
@@ -105,7 +107,7 @@ async function fixture(t: TestContext, world: World,
     { work_item: req.params.wi, known: false, hub_status: 'running', events: [], last_seq: 0 }));
   let clock = now;
   const { scope } = stubScope(options.pairs ?? [{ workspace: '/workspace/pf', profile: 'public', project: 'polyforge' }]);
-  const served = await serveItems(t, s.pf, s.root, scope, { now: () => clock, builtin: options.builtin });
+  const served = await serveItems(t, s.pf, s.root, scope, { now: () => clock, builtin: options.builtin, machinesRevision: options.machinesRevision });
   const hubCalls = () => {
     const lines = s.seen.filter(line => line.includes(' /aihub/'));
     for (const line of lines) assert.match(line, /^[a-z0-9-]*\|GET \/aihub\//, line);
@@ -369,6 +371,36 @@ test('执行池: an admin reads every machine, its operator by name; anyone else
   assert.equal(derived.admin, false);
   assert.deepEqual(derived.holders, [{ machine: 'm-1', items: [parked.slug, held.slug] }, { machine: 'm-2', items: [items[2]!.slug] }]);
   assert.equal(member.hubCalls().some(call => call.path === '/api/v1/machines'), false);
+});
+
+test('a removed machine is gone from the next read of 执行池 and 运行态势, on that AIHub only; a refused removal reads nothing again', async t => {
+  const machine = (id: string) => ({ id, operator_id: 'usr_lin', live_wi_ids: [], last_heartbeat_at: ago(9000), heartbeat_age_seconds: 9000, stale: true });
+  const world: World = { me: admin, projects: projects(), items: [], machines: [machine('m-old'), machine('m-kept')] };
+  const removals = machineRemovals();
+  const f = await fixture(t, world, { machinesRevision: removals.count });
+  let refused = true;
+  f.s.hub('DELETE', '/api/v1/machines/m-old', () => {
+    if (refused) return refuse('CORE-409', 'online', { reason: 'MACHINE_ONLINE' });
+    world.machines = [machine('m-kept')];
+    return ok({ ok: true });
+  });
+  const settings = await serveRoute(t, signedIn(hubPages(f.s.pf, f.s.root, undefined, removals.add)));
+  const remove = () => settings.raw('/api/settings/users', { method: 'POST', headers: { origin: 'https://station.test' },
+    body: { action: 'machine-remove', profile: 'public', machine: 'm-old' } });
+  const listed = async (profile: string) => (await f.get(`/api/dashboard/machines?profile=${profile}`)).body.machines.map((row: Item) => row.id);
+  const stale = async () => (await f.get('/api/dashboard?profile=public')).body.stale.machines;
+  const reads = () => f.s.seen.filter(line => line.endsWith('GET /aihub/api/v1/machines')).length;
+  assert.deepEqual([await listed('public'), await listed('default'), await stale()], Array(3).fill(['m-old', 'm-kept']));
+  assert.equal(reads(), 2);
+  assert.equal((await remove()).status, 409);
+  assert.deepEqual(await listed('public'), ['m-old', 'm-kept']);
+  assert.equal(reads(), 2);
+  refused = false;
+  assert.equal((await remove()).status, 200);
+  assert.deepEqual([await listed('public'), await stale()], [['m-kept'], ['m-kept']]);
+  assert.equal(reads(), 3);
+  assert.deepEqual(await listed('default'), ['m-old', 'm-kept']);
+  assert.equal(reads(), 3);
 });
 
 test('a failed read leaves its count null and says why; a refused key, or an AIHub that lists nothing, is an issue', async t => {

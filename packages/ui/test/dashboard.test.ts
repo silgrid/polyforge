@@ -157,10 +157,13 @@ test('no sentence of the dashboard says 工作站, 客户端, 宿主机 or Cell'
   assert.deepEqual(found, []);
 });
 
-test('the dashboard only reads: no request of its own names a method, none bypasses hostJson', { timeout: 10_000 }, () => {
+test('the dashboard writes one thing, a machine\'s removal: no other request names a method, none bypasses hostJson', { timeout: 10_000 }, () => {
   const dir = new URL('../src/workitem/dashboard/', import.meta.url);
   for (const file of sources(dir)) {
-    const text = readFileSync(new URL(file, dir), 'utf8');
+    const source = readFileSync(new URL(file, dir), 'utf8');
+    const removal = "{ method: 'POST', body: { action: 'machine-remove', profile, machine } }";
+    assert.equal(source.split(removal).length - 1, file === 'reads.ts' ? 1 : 0, file);
+    const text = source.replace(removal, '');
     assert.doesNotMatch(text, /\bmethod\s*:/, file);
     assert.doesNotMatch(text, /\bfetch\(/, file);
   }

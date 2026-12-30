@@ -788,6 +788,10 @@ export class AihubClient {
     return this.#raw('PUT', '/api/v1/machines/' + p(machineID) + '/primary');
   }
 
+  async removeMachine(machineID: string): Promise<void> {
+    await this.#raw('DELETE', '/api/v1/machines/' + p(machineID));
+  }
+
   rekeyMachine(machineID: string, publicKey: string): Promise<Buffer | null> {
     return this.#raw('POST', '/api/v1/machines/' + p(machineID) + '/rekey', new GoTypedBody(api.RekeyRequest, { public_key: publicKey }));
   }
