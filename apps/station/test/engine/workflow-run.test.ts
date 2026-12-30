@@ -32,7 +32,7 @@ steps:
 ---
 写好一页，审过才算完。
 `;
-type Live = { id: string; env: Record<string, string>; prompts: string[]; seen: number; closed: boolean; settle(): void };
+type Live = { id: string; env: Record<string, string>; prompts: string[]; seen: number; closed: boolean; settle(): void; exit(): void };
 
 async function world(t: TestContext) {
   const root = await mkdtemp(join(tmpdir(), 'pf-run-'));
@@ -53,7 +53,7 @@ async function world(t: TestContext) {
   let live: Live[] = [];
   const adapter = { available: async () => true, accessCapability: async () => ({ refusal: () => undefined }), catalog: async () => ({ models: [{ provider: 'fixture', id: 'one' }] }),
     async start({ id, env, dispatch, onEvent, onExit }: Parameters<Adapter['start']>[0]) {
-      const session: Live = { id, env: { ...env, ...dispatch?.env } as Live['env'], prompts: [], seen: 0, closed: false, settle() { onEvent({ type: 'agent_settled' }); } };
+      const session: Live = { id, env: { ...env, ...dispatch?.env } as Live['env'], prompts: [], seen: 0, closed: false, settle() { onEvent({ type: 'agent_settled' }); }, exit() { onExit(); } };
       const take = (text: string) => {
         session.prompts.push(text);
         onEvent({ type: 'message_end', message: { role: 'user', content: [{ type: 'text', text }] } });
@@ -300,6 +300,42 @@ test('a letter to the one that runs a stopped run waits until it goes on', T, as
   assert.equal(w.latest(own), undefined);
   await w.ok(opener, 'workflow', 'continue', wi);
   await eventually(() => assert.equal(w.heard(own).filter(prompt => prompt.includes('停着时的信')).length, 1));
+});
+
+for (const [when, restarts] of [['', false], [' after a restart', true]] as const) {
+  test(`the answer is heard before the letters that waited${when}`, T, async t => {
+    const w = await world(t), opener = await w.session(), wi = 'run_1';
+    await w.ok(opener, 'workflow', 'start', 'note');
+    await w.turn(wi, 'run.opened', decide(w, wi, '--park', '--question', '写给谁看？', '--why', '不知道'));
+    const executor = w.runs.guard.members(wi).butler, own = w.runs.rows.get(wi)!.view().sessionId!;
+    const letters = () => w.heard(own).filter(prompt => prompt.includes('积压的信')).length;
+    await w.ok(opener, 'workflow', 'stop', wi);
+    await w.ok(opener, 'msg', 'send', '--to', `agent:${executor}@localhost`, '--text', '积压的信');
+    await w.ok(opener, 'workflow', 'continue', wi, '--text', '写给新人');
+    if (restarts) await w.restart();
+    const text = await w.turn(wi, restarts ? 'run.recovered' : 'run.resumed', async it => {
+      assert.equal(letters(), 0);
+      await dispatch(w, wi, 'write')(it);
+    });
+    assert.match(text, /# 正式答复[^\n]*\n写给新人/);
+    await eventually(() => assert.equal(letters(), 1));
+  });
+}
+
+test('a run stopped while its executor waits to be started again keeps the letters for it', T, async t => {
+  const w = await world(t), opener = await w.session();
+  await w.ok(opener, 'workflow', 'start', 'note');
+  const wi = 'run_1';
+  await w.turn(wi, 'run.opened', async () => {});
+  const executor = w.runs.guard.members(wi).butler, own = w.runs.rows.get(wi)!.view().sessionId!;
+  w.latest(own)!.exit();
+  await eventually(() => assert.equal(w.runs.rows.get(wi)!.view().state, 'restarting'));
+  await w.ok(opener, 'workflow', 'stop', wi);
+  await w.ok(opener, 'msg', 'send', '--to', `agent:${executor}@localhost`, '--text', '等重试时的信');
+  await new Promise(resolve => setTimeout(resolve, 500));
+  assert.deepEqual(w.services.mailbox.pending().map(({ message }) => message.text), ['等重试时的信']);
+  await w.ok(opener, 'workflow', 'continue', wi);
+  await eventually(() => assert.equal(w.heard(own).filter(prompt => prompt.includes('等重试时的信')).length, 1));
 });
 
 test('the end of a run reaches its opener once, whoever took over from it', T, async t => {

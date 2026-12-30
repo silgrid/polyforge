@@ -46,6 +46,7 @@ export type MailCell = Pick<Connected, 'memberMailbox' | 'turnLimits' | 'project
   guard: RunGuard;
   tools: Pick<Connected['tools'], 'wake' | 'ended' | 'undelivered' | 'takeBrief'>;
   projects: { rowFor(project: string, wi: string): Pick<ReturnType<typeof butlerSession>, 'view' | 'attach'> | undefined };
+  answering?(wi: string): boolean;
 };
 
 function restartResume(guard: RunGuard, run: Run, message: Message, session: string) {
@@ -365,6 +366,7 @@ export function ticketMail({ hubs, runs, cellFor, service, mailbox, workspaceSta
         const row = connection.projects.rowFor(session.butler.project, session.butler.wi);
         if (!row) return { outcome: 'deferred', reason: 'butler-not-ready', wait: false };
         if (row.view().sessionId !== id) return { outcome: 'failed', reason: 'stale-generation' };
+        if (connection.answering?.(session.butler.wi)) return later('session-stopped');
         if (!service().hosts.has(id)) {
           try {
             if (await row.attach() !== id) return { outcome: 'failed', reason: 'stale-generation' };

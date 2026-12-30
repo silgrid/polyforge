@@ -104,13 +104,21 @@ export function workflowRuns(options: WorkflowRunsOptions) {
     const change = guard.list().some(run => run.wi === wi) ? guard.ledger(wi).find(entry => entry.seq === seq)?.change : undefined;
     return change?.kind === 'run.resumed' ? change.note : undefined;
   }
+  const heard = new Set<string>();
   const answers: ButlerParts['answers'] = {
     pending(wi) {
-      const { seq } = lastMove(wi), text = noteAt(wi, seq);
-      return text === undefined ? [] : [{ id: `answer:${wi}:${seq}`, wi, text }];
+      const { seq } = lastMove(wi), id = `answer:${wi}:${seq}`, text = noteAt(wi, seq);
+      return text === undefined || heard.has(id) ? [] : [{ id, wi, text }];
     },
-    consume() {},
+    consume(wi, id) {
+      heard.add(id);
+      letters(wi);
+    },
   };
+  function letters(wi: string) {
+    const executing = rows.get(wi)?.view().sessionId;
+    if (executing) void mailbox.resume(executing).catch(onError);
+  }
 
   function result({ wi, status, held, lane: { header: { lane } } }: Run) {
     const last = lastMove(wi).change, said = handoffs(dir(wi)).findLast(row => row.status === 'done');
@@ -145,7 +153,8 @@ export function workflowRuns(options: WorkflowRunsOptions) {
   function settle(run: Run) {
     if (runOpen(run)) ensure(run);
     else rows.get(run.wi)?.remove();
-    if (run.status === 'active' || !movesRun(guard.ledger(run.wi).at(-1)!.change)) return;
+    if (!movesRun(guard.ledger(run.wi).at(-1)!.change)) return;
+    if (run.status === 'active') return letters(run.wi);
     try { tell(run); } catch (error) { onError(error); }
   }
   guard.onChange(event => {
@@ -219,8 +228,6 @@ export function workflowRuns(options: WorkflowRunsOptions) {
     }
     if (waits) throw refused(`${wi} 在等答复：\n${question}\n带着答复接着跑：pf workflow continue ${wi} --text "…"`);
     await guard.apply(wi, { kind: 'run.resumed', ...(note !== undefined && { note }) }, run);
-    const executing = rows.get(wi)?.view().sessionId;
-    if (executing) void mailbox.resume(executing).catch(onError);
     return view(guard.get(wi));
   }
 
@@ -246,6 +253,6 @@ export function workflowRuns(options: WorkflowRunsOptions) {
     await Promise.all([...[...rows.values()].map(row => row.stop()), ...ending]);
     await guard.close();
   }
-  return { guard, rows, life, start, stop, goOn, recover, serve: serveRuns, close, find: (wi: string) => view(find(wi)), list: () => guard.list().map(view),
+  return { guard, rows, life, answering: (wi: string) => answers.pending(wi).length > 0, start, stop, goOn, recover, serve: serveRuns, close, find: (wi: string) => view(find(wi)), list: () => guard.list().map(view),
     call: serve(runOptions, { ...handlers, '/run/decide': decided }), paths: Object.keys(handlers) as (keyof typeof handlers)[] };
 }

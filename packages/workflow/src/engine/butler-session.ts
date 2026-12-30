@@ -88,9 +88,9 @@ export function butlerSession({ hub, project, wi, cwd, bus, guard, sessions, mai
     retry.unref?.();
   }
   async function attach() {
-    if (retry || state === 'stopped') throw new Error(reason);
     if (removed) throw new Error(parts.words.removed);
     if (standsStill(currentRun())) throw failure(409, '停住了，接着跑它才会动', { reason: 'session-stopped' });
+    if (retry || state === 'stopped') throw new Error(reason);
     if (opening) return opening;
     if (id && pass && sessions.hosts.has(id)) return id;
     opening = open().catch(error => {
@@ -239,6 +239,10 @@ export function butlerSession({ hub, project, wi, cwd, bus, guard, sessions, mai
         throw error;
       }
     }, onError }, parts);
+  function afresh() {
+    clearTimeout(retry); retry = undefined; failures = 0; become('starting');
+    return detach();
+  }
   function end() {
     clearTimeout(retry); retry = undefined;
     abort.abort();
@@ -268,12 +272,11 @@ export function butlerSession({ hub, project, wi, cwd, bus, guard, sessions, mai
     },
     async restart() {
       parts.reread();
-      clearTimeout(retry); retry = undefined; failures = 0; become('starting');
-      await detach();
+      await afresh();
       await attach();
     },
     stop: end,
-    rest: () => detach(),
+    rest: afresh,
     remove: (force = false) => requestRemove(force),
     get leaving() { return pendingRemoval; },
     view() {
