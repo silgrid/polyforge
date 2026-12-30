@@ -5,19 +5,19 @@ import type { Turns } from './turns.ts';
 
 export function handover({ store, hostFor, sessionBusy, deliver, drop, calledOf, picksOn, moved }: Pick<Turns, 'hostFor' | 'sessionBusy' | 'drop'> & {
   store: SessionStore; deliver(input: { id: string; text: string; source: 'agent' }): Promise<unknown>; calledOf(session: Session): string;
-  picksOn(harness: Harness, replaces: string): Promise<SessionInitialOptions>; moved?(from: string): void;
+  picksOn(harness: Harness, replaces: string): Promise<SessionInitialOptions>; moved?(from: string): unknown;
 }) {
   function refusal(old: Session): string | undefined {
     const atWork = [...store.sessions.values()].find(({ id, startedBy }) => startedBy === old.id && sessionBusy(id));
     return old.archived ? '会话已归档，不能交接。' : hostFor(old).stopRefusal('交接')?.text ?? (atWork && childUnfinishedText(calledOf(atWork)));
   }
-  async function run(old: Session, text: string, harness: Harness): Promise<Session> {
+  async function run(old: Session, text: string, harness: Harness, chosen?: SessionInitialOptions): Promise<Session> {
     const { requested, access, agent, public: shared, pinnedAt } = old, name = calledOf(old).replace(/\s+/gu, ' ');
     const host = hostFor(old), started = [...store.sessions.values()].filter(row => row.startedBy === old.id);
     const why = refusal(old);
     if (why) throw failure(409, why, { accepted: false });
     const next = await host.fork(async verify => {
-      const picks = harness === old.harness ? { requested } : await picksOn(harness, old.id);
+      const picks = chosen ?? (harness === old.harness ? { requested } : await picksOn(harness, old.id));
       verify();
       const session = store.create(harness, old.cwd, { ...picks, access, agent, public: shared ?? false });
       try {

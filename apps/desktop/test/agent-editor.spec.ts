@@ -73,7 +73,7 @@ test('the content follows as soon as one tool ends, is locked while the AI repli
   await say(page, '再加一条');
   await expect(content(page)).toHaveAttribute('inert');
   for (const name of ['保存', '丢弃']) await expect(head(page, name)).toBeDisabled();
-  await fixture(page, 'agent-draft', { id: 'reviewer', draft: { name: '代审 PR', prompt: '审完回信。\n没有问题就直接说。', harness: 'codex' } });
+  await fixture(page, 'agent-draft', { id: 'reviewer', draft: { name: '代审 PR', prompt: '审完回信。\n没有问题就直接说。', models: [{ harness: 'codex' }] } });
   await expect(box(page, '提示词')).toHaveValue('审完回信。\n没有问题就直接说。');
   await expect(box(page, '名字')).toHaveValue('代审 PR');
   await expect(content(page).getByRole('combobox', { name: 'Harness' }).locator('option:checked')).toHaveText('Codex');

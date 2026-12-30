@@ -187,7 +187,7 @@ test('the context limit of Codex is its default until it is set to the largest; 
   await expect(limit).toHaveCount(0);
 });
 
-const nightly = { id: 'night', name: '夜里优化性能', note: '', prompt: '一直优化。', harness: 'codex', model: { id: 'gpt-6.3-astra' }, effort: 'persistent' };
+const nightly = { id: 'night', name: '夜里优化性能', note: '', prompt: '一直优化。', models: [{ harness: 'codex', model: { id: 'gpt-6.3-astra' }, effort: 'persistent' }] };
 
 async function sessionEffort(page: Page, name: string) {
   await plainSession(page.getByRole('button', { name: '在 work 新建会话', exact: true }));

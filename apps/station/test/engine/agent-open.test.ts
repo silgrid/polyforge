@@ -72,7 +72,7 @@ test('an agent started from a session keeps the project: the one named, else tha
 test('the agent is found by name or id, what the command names wins, and --harness alone opens an ordinary session', { timeout: 30_000 }, async t => {
   const { services, makeAgent, session, start } = await agentWorld(t);
   const parent = await session(), rows = services.sessions.store.sessions;
-  const saved = await makeAgent({ name: '写测试', prompt: '补测试。', harness: 'claude', model: { id: 'opus' }, effort: 'high' });
+  const saved = await makeAgent({ name: '写测试', prompt: '补测试。', models: [{ harness: 'claude', model: { id: 'opus' }, effort: 'high' }] });
   const own = rows.get(await start(parent, '--agent', saved, '--text', '一'))!;
   assert.deepEqual([own.harness, own.agent!.name, own.requested], ['claude', '写测试', { model: { id: 'opus' }, effort: 'high' }]);
   const chosen = rows.get(await start(parent, '--agent', '写测试', '--model', 'sonnet', '--effort', 'low', '--text', '二'))!;

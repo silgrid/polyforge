@@ -430,7 +430,7 @@ describe('a session that got too long', { concurrency: 30, timeout: 60_000 }, ()
     Object.assign(w.lines, { messages: 0, ...host });
     const { sessions } = w.services;
     return { w, row, ...rest,
-      make: () => w.makeAgent({ name: '开发', prompt: '改代码。', harness: 'pi' }),
+      make: () => w.makeAgent({ name: '开发', prompt: '改代码。', models: [{ harness: 'pi' }] }),
       set: (id: string, handover: AgentHandover) => sessions.agents.change(owner, { action: 'change', id, change: { handover } }),
       open: async (agent: string) => {
         const { sessionId: id } = await sessions.ensure(owner, { agent, cwd: w.root });

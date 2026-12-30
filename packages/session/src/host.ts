@@ -531,7 +531,7 @@ export class SessionHost {
     else this.note(text);
   }
 
-  private note(text: string): void {
+  note(text: string): void {
     this.publish(this.recordMessage(this.stamp({ type: 'message_end', message: accountNotice(text) }, randomUUID())));
   }
 
