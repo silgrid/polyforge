@@ -86,20 +86,18 @@ test('a started session shows its agent, the time and its Harness', async ({ pag
   await expect(started.locator('.session-facts')).toHaveText(['代码审查13分钟前pi', '普通会话58分钟前Claude Code']);
   expect(await factProblems(started, /^$/)).toEqual([]);
 
+  await show(224, '18', '代码审查');
+  await row(page, '修登录超时 Claude Code').click();
+  await button(page).click();
+  const listed = page.locator('.session-running-started');
   for (const width of [1280, 700]) {
-    await page.setViewportSize({ width: 1280, height: 860 });
-    await show(224, '18', '代码审查');
-    await row(page, '修登录超时 Claude Code').click();
     await page.setViewportSize({ width, height: 860 });
-    await button(page).click();
-    const listed = page.locator('.session-running-started');
     await expect(listed).toHaveCount(2);
     await expect(work(page).getByRole('button', { name: '停止「手机宽度跑测试」' })).toBeInViewport({ ratio: 1 });
     expect(await factProblems(listed, /^$/), `the list at ${width}`).toEqual([]);
     for (const title of await listed.locator('.session-running-name').all()) {
       expect(await title.evaluate(element => element.scrollWidth - element.clientWidth)).toBe(0);
     }
-    await pane(page).getByRole('button', { name: /关闭/ }).first().click();
   }
 });
 

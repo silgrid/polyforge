@@ -51,6 +51,10 @@ export const line = (page: Page, name: '消息条数' | '文件大小（MB）', 
 export const button = (page: Page, name: string) => detail(page).getByRole('button', { name, exact: true });
 export const picked = (page: Page, name: string) => select(page, name).locator('option:checked');
 
+export const runs = (page: Page) => detail(page).getByRole('region', { name: '会话', exact: true });
+export const lines = (page: Page) => runs(page).getByRole('listitem');
+export const kind = (page: Page, name: '我开的' | '派来的') => runs(page).getByRole('button', { name: new RegExp(`^${name}`) });
+
 export function changes(page: Page) {
   const sent: AgentChange[] = [];
   page.on('request', request => {
@@ -101,9 +105,11 @@ export async function refuseWrites(page: Page, error = '主机没有回应。') 
 }
 
 const minute = 60_000;
-export function runsWorld(count = 1) {
+/** Two of one's own and an archived one, one started by another; `count` more of one's own, `sent` more started by another. */
+export function runsWorld(count = 1, sent = 0) {
   const agent = { id: 'review', name: '代码审查' }, now = Date.now(), cwd = '/fixture/work';
   const more = Array.from({ length: count }, (_, at) => ({ id: `old-${at}`, name: `旧的 ${at + 1}`, harness: 'claude', cwd, agent }));
+  const others = Array.from({ length: sent }, (_, at) => ({ id: `sent-${at}`, name: `派来 ${at + 1}`, harness: 'codex', cwd: at % 2 ? cwd : '/fixture/site', agent, startedBy: 'parent' }));
   return {
     empty: true, harnesses: { pi: 'ready', claude: 'ready', codex: 'ready' }, archived: ['done'], sessions: [
       { id: 'parent', name: '修登录超时', harness: 'claude', cwd },
@@ -111,8 +117,8 @@ export function runsWorld(count = 1) {
       { id: 'busy', name: '看登录超时的改动', harness: 'codex', cwd, agent, running: true, startedBy: 'parent', age: { rounds: 2, worked: 6 * minute } },
       { id: 'waits', name: '看重试的改动', harness: 'claude', cwd: '/fixture/site', agent, running: true, awaiting: true },
       { id: 'done', name: '看说明书', harness: 'claude', cwd, agent },
-      { id: 'other', name: '查线上报错', harness: 'claude', cwd, agent: { id: 'logs', name: '查线上日志' } }, ...more],
+      { id: 'other', name: '查线上报错', harness: 'claude', cwd, agent: { id: 'logs', name: '查线上日志' } }, ...more, ...others],
     lastMessageAt: { idle: now - 5 * minute, busy: now - 30 * minute, waits: now - 20 * minute, done: now - 10 * minute,
-      ...Object.fromEntries(more.map(({ id }, at) => [id, now - (60 + at) * minute])) },
+      ...Object.fromEntries([...more.map(({ id }, at) => [id, now - (60 + at) * minute]), ...others.map(({ id }, at) => [id, now - (1 + at) * minute])]) },
   };
 }
