@@ -36,6 +36,7 @@ export const fileUsage =
   followupUsage + '\n' +
   releaseUsage + '\n\n' +
   'Other flags of create and edit:\n' +
+  '  --goal TEXT         edit: the new goal\n' +
   '  --content TEXT      markdown background; - reads stdin, @file reads a file\n' +
   '  --label LABEL       label (repeatable; edit replaces the whole set)\n' +
   '  --priority P        low|normal|high|urgent\n' +
