@@ -54,8 +54,10 @@ test('ledgers written before the move are read and projected as they were then',
     assert.deepEqual(new host.MemberStore(root).read(wi), JSON.parse(members));
     assert.deepEqual(store.pending(wi), override && JSON.parse(override));
 
-    store.append(`${wi}-again`, JSON.parse(ledger[1]));
-    assert.equal(readFileSync(join(root, `${wi}-again`, 'ledger.jsonl'), 'utf8'), ledger[1] + '\n');
+    for (const line of ledger) store.append(`${wi}-again`, JSON.parse(line));
+    assert.equal(readFileSync(join(root, `${wi}-again`, 'ledger.jsonl'), 'utf8'), ledger.join('\n') + '\n');
+    const again = store.ledger(`${wi}-again`).reduce<model.Run | undefined>((run, entry) => model.project(wi, run, entry), undefined);
+    assert.deepEqual({ ...again, lane: undefined }, { ...states.at(-1), lane: undefined });
   }
 });
 
