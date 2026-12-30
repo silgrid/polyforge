@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
+import type { InputHTMLAttributes, ReactNode } from 'react';
 import { errorText } from '@polyforge/contract';
 import type { AgentChange, AgentDraft, AgentsReply, Session, Workspace } from '@polyforge/contract';
 import { BackIcon, Button, ErrorDetail, RemoveButton, SplitEditor, toast, useAction, useClosed } from '@polyforge/ui/kit/components';
@@ -9,8 +9,8 @@ import type { DraftField } from '../drafts.ts';
 import { MenuPopup } from '../MenuPopup.tsx';
 import { projectName, projectsIn } from '../../model/session-groups.ts';
 import { placeOf, ProjectRows } from '../ProjectRows.tsx';
-import { AgentHandover } from './AgentHandover.tsx';
-import { AgentPicks, ShareSwitch } from './AgentPicks.tsx';
+import { AgentHandover, lineProblem, withLine } from './AgentHandover.tsx';
+import { AgentPicks, ShareSwitch, useWhole } from './AgentPicks.tsx';
 
 const promptLimit = 20_000;
 const promptRest = 500;
@@ -59,6 +59,7 @@ export function AgentEditor({ draft, workspaces, change, reload, harnessCatalogs
     last.current = sent.catch(() => undefined);
     return sent;
   }
+  const changeLines = useWhole(draft.handover ?? {}, handover => write({ handover }));
   const flush = () => flushing.current ??= writeAll().finally(() => { flushing.current = undefined; });
   async function writeAll() {
     clearTimeout(rest.current);
@@ -67,6 +68,10 @@ export function AgentEditor({ draft, workspaces, change, reload, harnessCatalogs
       await writeHeld(id, (next, text) => {
         field = next;
         if (next === 'prompt' && text.length > promptLimit) fail(new Error(`提示词最多 ${promptLimit} 字，现在 ${text.length} 字。`));
+        if (next === 'messages' || next === 'megabytes') {
+          const value = text.trim(), wrong = lineProblem(next, value);
+          return wrong ? fail(new Error(wrong)) : changeLines(withLine(next, value));
+        }
         const project = openingProject(next);
         return write(project === undefined ? { [next]: text } as Edit : { openings: { [project]: text } });
       });
@@ -91,14 +96,15 @@ export function AgentEditor({ draft, workspaces, change, reload, harnessCatalogs
     onChange: (event: { target: { value: string } }) => holdText(draft, name, event.target.value),
   });
   const error = (name: DraftField) => unsaved && failed?.field === name && <ErrorDetail className="desktop-form-error">{failed.text}</ErrorDetail>;
-  const line = (name: 'name' | 'note', label: string, maxLength: number) => <section><h2>{label}</h2>
-    <input {...field(name, label)} placeholder={label} maxLength={maxLength} autoComplete="off" onKeyDown={({ key, keyCode, nativeEvent }) => {
+  const input = (name: DraftField, label: string, more: InputHTMLAttributes<HTMLInputElement>) => <>
+    <input {...field(name, label)} {...more} autoComplete="off" onKeyDown={({ key, keyCode, nativeEvent }) => {
       if (nativeEvent.isComposing || keyCode === 229) return;
       if (key === 'Enter') void flush();
       if (key === 'Escape') takeTextBack(id, name);
     }} />
     {error(name)}
-  </section>;
+  </>;
+  const line = (name: 'name' | 'note', label: string, maxLength: number) => <section><h2>{label}</h2>{input(name, label, { placeholder: label, maxLength })}</section>;
   const prompt = field('prompt', '提示词');
   const written = [...Object.keys(draft.openings ?? {}).filter(key => !added.includes(key)), ...added];
   const dropOpening = (key: string) => {
@@ -159,7 +165,8 @@ export function AgentEditor({ draft, workspaces, change, reload, harnessCatalogs
         </section>
         {!problem && <>
           <AgentPicks agent={draft} harnessCatalogs={harnessCatalogs} sessionDefaults={sessionDefaults} onChange={picks => write({ picks })} />
-          <AgentHandover own={draft.handover} host={hostHandover} onChange={handover => write({ handover })} />
+          <AgentHandover own={draft.handover} host={hostHandover} change={changeLines}
+            input={(name, label, placeholder) => input(name, label, { placeholder, inputMode: 'numeric' })} />
           <ShareSwitch checked={draft.public ?? publicSessions} onChange={async shared => { await write({ public: shared }); }} />
         </>}
       </article>} />

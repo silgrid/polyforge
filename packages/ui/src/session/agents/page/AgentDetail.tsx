@@ -8,7 +8,7 @@ import type { AgentsIcon } from '../agents.ts';
 import { MenuPopup } from '../MenuPopup.tsx';
 import { AgentPlaces, placeOf, type AgentStart } from '../ProjectRows.tsx';
 import { AgentHandover } from './AgentHandover.tsx';
-import { AgentPicks, ShareSwitch } from './AgentPicks.tsx';
+import { AgentPicks, ShareSwitch, useWhole } from './AgentPicks.tsx';
 import { AgentRuns } from './AgentRuns.tsx';
 import type { AgentSessions } from './AgentRuns.tsx';
 
@@ -30,6 +30,7 @@ export function AgentDetail({ agent, icon, workspaces, harnessCatalogs, sessionD
       throw error;
     }
   };
+  const changeLines = useWhole(own.handover ?? {}, handover => save({ handover }));
   const openings = Object.entries(own.openings ?? {});
   return <section className="agents-detail pf-inline-scope" aria-label="智能体详情">
     <header className="agents-detail-head">
@@ -44,7 +45,7 @@ export function AgentDetail({ agent, icon, workspaces, harnessCatalogs, sessionD
     </header>
     <p className="agents-note">{own.note}</p>
     <AgentPicks agent={agent} harnessCatalogs={harnessCatalogs} sessionDefaults={sessionDefaults} onChange={picks => save({ picks })} />
-    <AgentHandover own={agent.handover} host={hostHandover} onChange={handover => save({ handover })} />
+    <AgentHandover own={own.handover} host={hostHandover} change={changeLines} />
     <ShareSwitch checked={own.public ?? publicSessions} onChange={shared => save({ public: shared })} />
     <AgentRuns agent={id} workspaces={workspaces} {...sessions} />
     {(own.opening || openings.length > 0) && <section aria-label="开场消息"><h2>开场消息</h2><dl className="agents-prompt agents-opening-list">

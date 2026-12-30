@@ -13,13 +13,18 @@ const valueOf = ({ id, provider }: ModelRef) => JSON.stringify(provider ? { id, 
 const nameOf = (name: string, provider?: string, providerName?: string) =>
   provider ? `${name} · ${connectionName(provider, providerName)}` : name;
 
-/** Changes a value saved as a whole: the next change starts from the one still on its way. */
+/** Changes a value saved as a whole: the next change starts from the last one sent, also after the page is left. */
 export function useWhole<T>(value: T, save: (value: T) => Promise<unknown>) {
-  const saving = useRef<{ value: T }>(undefined);
+  const latest = useRef(value), sending = useRef(0);
+  if (!sending.current) latest.current = value;
   return async (next: (value: T) => T) => {
-    const mine = saving.current = { value: next(saving.current ? saving.current.value : value) };
-    try { await save(mine.value); }
-    finally { if (saving.current === mine) saving.current = undefined; }
+    const mine = latest.current = next(latest.current);
+    sending.current++;
+    try { await save(mine); }
+    catch (error) {
+      if (latest.current === mine) latest.current = value;
+      throw error;
+    } finally { sending.current--; }
   };
 }
 

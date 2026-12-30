@@ -185,6 +185,40 @@ test('the name and the line below it keep their titles, are written by Enter or 
   expect(sent).toHaveLength(2);
 });
 
+test('a handover line is written on leaving it, 保存 included; one out of range stays, says the range and holds back 保存 and a message', async ({ page }) => {
+  await open(page, drafted);
+  await resume(page);
+  const sent = changes(page), said = prompts(page), messages = line(page, '消息条数', content);
+  await messages.fill('99');
+  await head(page, '保存').click();
+  await expect(content(page).getByRole('alert')).toHaveText('没存上：请输入 100 到 100000 之间的整数，填 0 就不看这一条。');
+  await expect(head(page, '保存')).toBeEnabled();
+  await message(page).fill('看看我改的');
+  await message(page).press('Enter');
+  await expect(editor(page).getByRole('alert').filter({ hasText: '智能体内容还没存上，没有发送' })).toBeVisible();
+  await expect(messages).toHaveValue('99');
+  expect([sent, said]).toEqual([[], []]);
+
+  await messages.fill('3000');
+  await head(page, '保存').click();
+  await expect(page.locator('.desktop-toast')).toHaveText('已保存。');
+  expect(sent).toEqual([change({ handover: { messages: 3000 } }), { action: 'draft-save', id: 'reviewer' }]);
+  await expect(line(page, '消息条数')).toHaveValue('3000');
+});
+
+test('handover lines changed one after another are all written after 返回列表', async ({ page }) => {
+  await open(page, drafted);
+  await resume(page);
+  const held = await hold(page, 'draft-change');
+  await content(page).getByRole('combobox', { name: '会话自动交接' }).selectOption('只提醒');
+  await line(page, '消息条数', content).fill('3000');
+  await line(page, '文件大小（MB）', content).fill('20');
+  await head(page, '返回列表').click();
+  await expect(editor(page)).toHaveCount(0);
+  await held.route!.fallback();
+  await expect.poll(async () => (await drafts(page))[0].handover).toEqual({ auto: false, messages: 3000, megabytes: 20 });
+});
+
 test('the prompt: Enter is a line break, it is written once typing stops, and one too long says so', async ({ page }) => {
   await open(page, drafted);
   await resume(page);

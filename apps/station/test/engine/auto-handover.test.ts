@@ -490,6 +490,29 @@ describe('a session that got too long', { concurrency: 30, timeout: 60_000 }, ()
     assert.deepEqual([asked(id), shown(id)], [0, { over: { megabytes: 10 } }]);
   });
 
+  test('lines made smaller in the draft of an agent, then saved, only offer it to a session already past them', async t => {
+    const { w, shown, say, asked, make, set, open, size, short } = await agents(t, { megabytes: 300 }), agent = await make(), { agents: { change } } = w.services.sessions;
+    await set(agent, { megabytes: 100 });
+    const id = await open(agent);
+    size(id, 12); await short(id);
+    await change(owner, { action: 'draft', id: agent });
+    await change(owner, { action: 'draft-change', id: agent, change: { handover: { megabytes: 10 } } });
+    await change(owner, { action: 'draft-save', id: agent });
+    await say(id); await sleep(quiet);
+    assert.deepEqual([asked(id), shown(id)], [0, { over: { megabytes: 10 } }]);
+  });
+
+  test('an agent whose lines are emptied leaves its sessions to those of the host, which only offer it', async t => {
+    const { shown, say, asked, make, set, open, size, short } = await agents(t, { megabytes: 10 }), agent = await make();
+    await set(agent, { megabytes: 100 });
+    const id = await open(agent);
+    size(id, 12); await short(id);
+    assert.equal(shown(id), undefined);
+    await set(agent, {});
+    await say(id); await sleep(quiet);
+    assert.deepEqual([asked(id), shown(id)], [0, { over: { megabytes: 10 } }]);
+  });
+
   test('an agent saved with a new name and the same lines still hands over by itself', async t => {
     const { w, say, writing, make, set, open, size, short } = await agents(t, { megabytes: 300 }), agent = await make(), { agents: { change } } = w.services.sessions;
     await set(agent, { megabytes: 10 });
