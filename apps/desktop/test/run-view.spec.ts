@@ -3,8 +3,10 @@ import { letterText } from '@polyforge/contract';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { bare, ink } from './finger-target.ts';
+import { contrasts } from './contrast.ts';
 import { signIn } from './page-fixture.ts';
 import { cardOf, conversation, longHistory, pane, queueCard, routeHistory, shot, stepCell, stepFlyout, steps as panelSteps, tool, toQueue, toRunning, wake, wokenRun } from './run-world.ts';
+import { chooseTheme } from './theme-mist-fixture.ts';
 
 const catalogs = {
   pi: [
@@ -821,12 +823,12 @@ test('票管家会话: 左边是 AI，右边每条输入写明是谁；系统的
   await connect(page);
   const butler = await openConversation(page);
   const event = from(butler, '系统 · 步骤交接');
-  await expect(event.locator('.session-message-text')).toHaveText('构建第 1 轮交接完成。');
+  await expect(event.locator('.session-markdown')).toHaveText('构建第 1 轮交接完成。');
   await expect(event.locator('time')).toHaveText(/^\d\d:\d\d$/);
   await expect(from(butler, '系统 · 票管家手册')).toContainText('手册和通讯录');
-  await expect(from(butler, '审查').locator('.session-message-text')).toHaveText('缺一条测试，已退回。');
+  await expect(from(butler, '审查').locator('.session-markdown')).toHaveText('缺一条测试，已退回。');
   await expect(from(butler, '你').locator('.session-message-text')).toHaveText('审查还要多久？');
-  await expect(from(butler, '系统 · 输入').locator('.session-message-text')).toHaveText('主机换了写法的内容');
+  await expect(from(butler, '系统 · 输入').locator('.session-markdown')).toHaveText('主机换了写法的内容');
   await expect(from(butler, '系统 · 输入').locator('time')).toHaveCount(0);
   await expect(butler.getByText(/系统通知|派发说明/)).toHaveCount(0);
 
@@ -858,6 +860,34 @@ test('票管家会话: 左边是 AI，右边每条输入写明是谁；系统的
   await expect(pending).toContainText('还没回的提问');
   await expect(pending.getByRole('heading', { name: '你', exact: true })).toBeVisible();
   release();
+});
+
+test('what you, another session and the system say each have their own colour', async ({ page }) => {
+  await routeWorkItem(page);
+  await resetHost(page);
+  await routeHistory(page, 'ticket-butler-473', [
+    { role: 'user', text: `---\nname: butler-ticket\n---\n\n${addresses}\n\n${wake('step.handed_off', { step: 'build', round: 1, seq: 3, status: 'active' })}` },
+    { role: 'user', requestId: 'm-1', text: letterText({ id: 'm-1', from: `session:${reviewer}`, source: 'step' }, '缺一条测试，`login.ts` 已退回。\n\n> 见 [说明](https://example.com)') },
+    { role: 'user', requestId: 'r-1', text: '审查还要多久？' },
+  ]);
+  await connect(page);
+  const filled = (target: Locator) => target.evaluate(node => getComputedStyle(node).backgroundColor);
+  const themes = ['浅色', '雾青', '深色'] as const, plain: string[] = [];
+  await page.getByRole('complementary', { name: '会话导航', exact: true }).getByRole('button', { name: /^Pi 历史/ }).click();
+  const own = page.locator('.session-message[data-role="user"] .session-message-body').first();
+  for (const theme of themes) {
+    await chooseTheme(page, theme);
+    plain.push(await filled(own));
+  }
+  const butler = await openConversation(page);
+  for (const [at, theme] of themes.entries()) {
+    await chooseTheme(page, theme);
+    const bubbles = ['你', '审查', '系统 · 步骤交接'].map(who => from(butler, who).locator('.session-message-body'));
+    const colours = await Promise.all([...bubbles, butler.locator('.session-view')].map(filled));
+    expect(colours[0], theme).toBe(plain[at]);
+    expect(new Set(colours).size, `${theme} ${colours}`).toBe(4);
+    for (const bubble of bubbles) for (const { text, ratio } of await contrasts(bubble)) expect(ratio, `${theme}：${text}`).toBeGreaterThanOrEqual(4.5);
+  }
 });
 
 test('步骤浮框: 三个入口位置相同、和运行详情同宽且至少 320 高，Esc 归还焦点', async ({ page }) => {
@@ -1254,7 +1284,7 @@ test('步骤会话: 派活只写步骤、轮次和票的标题，点开看全文
   await detail.getByRole('button', { name: /正在运行的步骤/ }).click();
   const popover = page.locator('.run-step-popover:visible');
   const dispatch = from(popover, '系统 · 派发任务');
-  await expect(dispatch.locator('.session-message-text')).toHaveText('构建 · 第 1 轮：车道改到本地');
+  await expect(dispatch.locator('.session-markdown')).toHaveText('构建 · 第 1 轮：车道改到本地');
   await expect(popover).not.toContainText('主机派发的说明原文');
   await dispatch.getByRole('button', { name: '看全文' }).click();
   await expect(dispatch.getByRole('button', { name: '收起' })).toHaveAttribute('aria-expanded', 'true');
@@ -1291,7 +1321,7 @@ test('票管家会话: 地址簿不在读到的那一页里，步骤的来信照
   await routeHistory(page, 'step-review', [letter('m-2', butlerId, 'agent'), { role: 'assistant', text: '正在补测试。' }]);
   await connect(page);
   const butler = await openConversation(page);
-  await expect(from(butler, '审查').locator('.session-message-text')).toHaveText('缺一条测试，已退回。');
+  await expect(from(butler, '审查').locator('.session-markdown')).toHaveText('缺一条测试，已退回。');
   await stepCell(page, '审查').click();
   const box = stepFlyout(page);
   await expect(from(box, '票管家')).toBeVisible();
