@@ -220,16 +220,23 @@ test('changing the Harness or the model puts back what no longer fits', async ({
   await expect(detail(page).getByText('Antigravity 没有单独的 Effort，强弱在模型名里选。')).toBeVisible();
 });
 
-test('a change after one that was not saved keeps the one saved before it', async ({ page }) => {
+test('the models and the permission wait for each other to be saved, and one that was not saved leaves the other', async ({ page }) => {
   await open(page);
   const sent = changes(page), held: Route[] = [];
+  const locked = async () => {
+    for (const title of ['用哪个模型', '能做什么']) await expect(detail(page).locator(`section[aria-label="${title}"]`)).toHaveAttribute('inert');
+    expect(sent).toHaveLength(held.length);
+  };
   await page.route('**/api/settings/agents', route => route.request().method() !== 'POST' || held.length === 2 ? route.fallback() : void held.push(route));
   await add(page, '选一个模型').click();
   await select(page, 'Harness').selectOption('Pi');
-  await select(page, '权限').selectOption('按需确认');
-  await expect.poll(() => held.length).toBe(2);
+  await expect.poll(() => held.length).toBe(1);
+  await locked();
   await held[0]!.fallback();
   await expect(select(page, '模型')).toBeEnabled();
+  await select(page, '权限').selectOption('按需确认');
+  await expect.poll(() => held.length).toBe(2);
+  await locked();
   await held[1]!.fulfill({ status: 503, json: { error: '主机没有回应。' } });
   await expect(detail(page).getByRole('alert')).toHaveText('主机没有回应。');
   await select(page, '权限').selectOption('全部放行');
@@ -315,6 +322,39 @@ test('a handover line is saved before the next can be changed, also when the age
   await page.reload();
   await expect(line(page, '消息条数')).toHaveValue('3000');
   await expect(picked(page, '自动交接')).toHaveText('只提醒');
+});
+
+test('settings on their way stay locked when another agent is shown and this one again', async ({ page }) => {
+  await page.setViewportSize({ width: 1360, height: 900 });
+  const opus = { harness: 'claude', model: { id: 'claude-opus-5-5' } }, sonnet = { harness: 'claude', model: { id: 'claude-sonnet-4-5' } };
+  await open(page, { agents: [notes, { ...logs, models: [opus, sonnet] }] });
+  const sent = changes(page), held: Route[] = [];
+  await page.route('**/api/settings/agents', route => route.request().method() === 'POST' && held.length < 2 ? void held.push(route) : route.fallback());
+  await row(page, '查线上日志').click();
+  for (const [at, change] of [() => button(page, '上移备用 1').click(), () => select(page, '自动交接').selectOption('只提醒')].entries()) {
+    await change();
+    await expect.poll(() => held.length).toBe(at + 1);
+    await row(page, '整理发布说明').click();
+    await expect(select(page, 'Harness')).toBeEnabled();
+    await row(page, '查线上日志').click();
+    for (const title of ['用哪个模型', '能做什么', '会话太长时']) await expect(detail(page).locator(`section[aria-label="${title}"]`)).toHaveAttribute('inert');
+    await held[at]!.fallback();
+    await expect(select(page, '自动交接')).toBeEnabled();
+  }
+  await expect(picked(page, '自动交接')).toHaveText('只提醒');
+  await select(page, '权限').selectOption('全部放行');
+  await expect.poll(() => sent.at(-1)).toEqual({ action: 'change', id: 'logs', change: { picks: { models: [sonnet, opus], access: 'allow-all' } } });
+});
+
+test('a backup can be added once the defaults of the host are known', async ({ page }) => {
+  await open(page, { agents: [{ ...logs, models: [{ harness: 'claude' }] }] });
+  const read = Promise.withResolvers<void>();
+  await page.route('**/api/settings/session-defaults', async route => { await read.promise; await route.fallback(); });
+  await page.reload();
+  await row(page, '查线上日志').click();
+  await expect(add(page, '加一个备用')).toBeDisabled();
+  read.resolve();
+  await expect(add(page, '加一个备用')).toBeEnabled();
 });
 
 test('a chosen model the catalog no longer has is still shown', async ({ page }) => {
