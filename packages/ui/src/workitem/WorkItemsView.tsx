@@ -528,7 +528,7 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
         <section className="work-card work-list" ref={listPane} aria-label={`${label}列表`}>
           {visible.length > 0 ? <ul ref={listRef}>{visible.map(row => <li key={rowKey(row)}>
             <button className="pf-list-row work-row" type="button" data-id={row.id} data-key={rowKey(row)} aria-pressed={chosen === rowKey(row)}
-              onClick={() => { setLinked({ row }); setSelected(rowKey(row)); }}>
+              onClick={() => { onFocus(); setLinked({ row }); setSelected(rowKey(row)); }}>
               {task ? <span className="work-row-icon"><Icon name="terminal" /></span>
                 : <span className="work-ref" title={row.slug}>{displayRef(row)}</span>}
               <span className="work-row-text"><strong className="work-row-title" title={titleOf(row)}>{!task && <TypeTag row={row} />}{titleOf(row)}</strong>

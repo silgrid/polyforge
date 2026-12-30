@@ -161,3 +161,22 @@ test('a ticket of a disabled workspace says so', async ({ page }) => {
   await team(page).getByRole('button', { name: '打开工单', exact: true }).click();
   await expect(notice(page).getByRole('alert')).toHaveText('工单 legacy#1 在已停用的工作空间「旧后台」里。先到「设置 › 工作空间」启用它，再打开。');
 });
+
+test('a ticket chosen in the list while a number is still being read keeps its place', async ({ page }) => {
+  await openTwins(page);
+  await showSession(page, /^实验/, '调推荐排序');
+  const answer = page.locator('.conversation-pane:visible');
+  await answer.getByRole('button', { name: 'shop#12', exact: true }).click();
+  await opened(page, 'lab');
+  await showSession(page, /^实验/, '调推荐排序');
+  const slow = Promise.withResolvers<void>();
+  let asked = 0;
+  await page.route(/\/api\/polyforge\/work-items\/blog%233\?/, async route => { asked++; await slow.promise; await route.fallback(); });
+  await answer.getByRole('button', { name: 'blog#3', exact: true }).click();
+  await expect.poll(() => asked).toBe(1);
+  await page.locator('.work-list [data-id="wi_l12"]').click();
+  await opened(page, 'lab');
+  slow.resolve();
+  await page.waitForTimeout(500);
+  await opened(page, 'lab');
+});
