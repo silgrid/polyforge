@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { setTimeout as pause } from 'node:timers/promises';
 import { promisify } from 'node:util';
-import type { AccountAction, HarnessAccounts, SignInAction, SignInStatus } from '@polyforge/contract';
+import type { AccountAction, HarnessAccounts, HarnessPicks, SignInAction, SignInStatus } from '@polyforge/contract';
 import { accountProviders, allowAll, createCodexAdapter, createHarnessAccounts, forkSession, presets, rewindSession, sessions, SessionStore, type Access } from '@polyforge/session/host';
 import { later } from '../../../../test/fixtures/teardown.ts';
 import { fakeCodexApi, said, usersOf, type Request } from './fake-codex-api.ts';
@@ -52,13 +52,13 @@ async function setup(t: TestContext) {
   const session = store.create('codex', cwd);
   let rows = 0;
 
-  async function open(access: Access = allowAll, { id = session.id, resumeAt, agentPrompt }: { id?: string; resumeAt?: string; agentPrompt?: string } = {}) {
+  async function open(access: Access = allowAll, { id = session.id, resumeAt, agentPrompt, requested }: { id?: string; resumeAt?: string; agentPrompt?: string; requested?: HarnessPicks } = {}) {
     const events: Row[] = [];
     let answer: Row | undefined = { confirmed: true };
     const stateDir = store.runtimeDir(id);
     await mkdir(stateDir, { recursive: true });
     const exit = Promise.withResolvers<Error | undefined>();
-    const runtime = await adapter.start({ id, cwd, stateDir, access, resumeAt, agentPrompt, onExit: exit.resolve, onEvent: event => {
+    const runtime = await adapter.start({ id, cwd, stateDir, access, resumeAt, agentPrompt, requested, onExit: exit.resolve, onEvent: event => {
       events.push(event);
       if (event.type === 'extension_ui_request' && answer) void runtime.answer!(event.id as string, answer);
     } });
@@ -134,6 +134,47 @@ test('Codex: tells where it keeps the record of a thread when it starts, goes on
   s = await h.open(allowAll, { resumeAt });
   await s.say('重来');
   assert.equal((await seen()).path, first.path);
+});
+
+const reaches = async (requests: Request[], match: (request: Request) => boolean) => {
+  for (const deadline = Date.now() + 40_000; !requests.some(match); await pause(20)) if (Date.now() > deadline) assert.fail(`not among ${requests.length} requests`);
+};
+
+test('Codex: persistent sleeps, wakes and stops', T, async t => {
+  const h = await setup(t);
+  const s = await h.open(allowAll, { requested: { model: { id: 'gpt-6.3-astra' }, effort: 'persistent' } });
+  const said = (text: string) => s.until(event => event.type === 'message_end' && event.message.role === 'assistant' && JSON.stringify(event.message.content).includes(`收到 ${text}`));
+  await s.runtime.prompt('PERSIST 一');
+  await said('PERSIST 一');
+  assert.deepEqual([h.requests[0]!.model, h.requests[0]!.reasoning?.effort], ['gpt-6.3-astra', 'disabled']);
+  await reaches(h.requests, () => h.requests.length === 2);
+  await pause(1000);
+  assert.equal(s.events.some(event => event.type === 'agent_settled'), false);
+  await s.runtime.deliver!('PERSIST 二', 'steer', []);
+  await said('PERSIST 二');
+  await reaches(h.requests, () => h.requests.length === 4);
+  await pause(1000);
+  const at = Date.now();
+  await s.runtime.abort();
+  assert.equal((await s.until(event => event.type === 'agent_settled')).aborted, true);
+  assert.ok(Date.now() - at < 5000);
+  await pause(1000);
+  assert.equal(h.requests.length, 4);
+});
+
+test('Codex: a stop reaches the third layer of sub-agents', T, async t => {
+  const h = await setup(t);
+  const s = await h.open(allowAll, { requested: { model: { id: 'gpt-6.3-astra' }, effort: 'ultra' } });
+  await s.runtime.prompt('LAYERS');
+  await reaches(h.requests, ({ input }) => input.some(item => item.type === 'agent_message' && JSON.stringify(item).includes('LAYER 3')));
+  assert.deepEqual([h.requests[0]!.model, h.requests[0]!.reasoning?.effort], ['gpt-6.3-astra', 'xhigh']);
+  await s.runtime.abort();
+  await s.until(event => event.type === 'agent_settled');
+  await pause(500);
+  const stopped = h.requests.length;
+  await pause(10_000);
+  assert.equal(h.requests.length, stopped);
+  assert.equal(s.runtime.permissionsBusy!(), false);
 });
 
 const gone = (pid: number) => { try { process.kill(pid, 0); return false; } catch { return true; } };

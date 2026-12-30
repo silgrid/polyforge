@@ -160,6 +160,20 @@ test('standalone Effort follows the catalog default in settings and is checked a
   assert.equal(service.initialOptions('pi')?.requested, undefined);
 });
 
+test('ultra and persistent are offered to agents, not saved as a default', async t => {
+  const state = await mkdtemp(join(tmpdir(), 'station-defaults-codex-'));
+  t.after(() => rm(state, { recursive: true, force: true }));
+  const astra = { id: 'astra', name: 'Astra', efforts: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'] };
+  const adapter: Adapter = { available: async () => true, start: async () => assert.fail('defaults must not start a session'),
+    catalog: async () => ({ models: [astra], defaultModel: { id: astra.id } }) };
+  const service = createSessionDefaults({ state, cwd: state, adapters: { pi: adapter, claude: adapter, codex: adapter } });
+  const save = (value: string) => service.write({ harness: 'codex', field: 'effort', value }, noop);
+  for (const effort of ['ultra', 'persistent']) await assert.rejects(save(effort), { httpStatus: 409, code: 'HTTP-409' });
+  await save('max');
+  const row = (await service.read(noop)).harnessDefaults.find(({ harness }) => harness === 'codex')!;
+  assert.deepEqual([row.effort, row.effortOptions.map(({ value }) => value)], ['max', ['', ...astra.efforts]]);
+});
+
 test('Claude rechecks saved Effort against the catalog in the session directory before launching', async t => {
   const state = await mkdtemp(join(tmpdir(), 'station-defaults-claude-'));
   t.after(() => rm(state, { recursive: true, force: true }));

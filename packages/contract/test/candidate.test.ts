@@ -24,7 +24,7 @@ test('harness facts cover every closed id and every use', { timeout: 5_000 }, ()
     assert.equal(isCandidateHarness(id), true);
     assert.equal(harnessFacts[id].displayName.length > 0, true);
     assert.equal(Object.values(harnessFacts[id].uses).length, 4);
-    assert.deepEqual([...harnessEfforts[id]], [...harnessFacts[id].efforts]);
+    if (id !== 'codex') assert.deepEqual([...harnessEfforts[id]], [...harnessFacts[id].efforts]);
   }
   assert.equal(isCandidateHarness('opencode'), false);
   assert.equal(harnessFacts.antigravity.install, 'agy');
@@ -36,7 +36,12 @@ test('harness facts cover every closed id and every use', { timeout: 5_000 }, ()
   assert.deepEqual([...harnessEfforts.antigravity], []);
   assert.deepEqual([harnessFacts.codex.install, harnessFacts.codex.effortFlag], ['npm', null]);
   assert.deepEqual(harnessFacts.codex.account, { signOut: true, ownerOnly: false, several: true, ways: ['link', 'code', 'key'] });
-  assert.deepEqual([...harnessEfforts.codex], ['low', 'medium', 'high', 'xhigh', 'max']);
+});
+
+test("ultra and persistent are a session's, not a candidate's", { timeout: 5_000 }, () => {
+  const five = ['low', 'medium', 'high', 'xhigh', 'max'];
+  assert.deepEqual([...harnessEfforts.codex], five);
+  assert.deepEqual([...harnessFacts.codex.efforts], [...five, 'ultra', 'persistent']);
 });
 
 test('pf\'s reading, the butler\'s and the lenient one give each shared case its pinned parts', { timeout: 5_000 }, () => {

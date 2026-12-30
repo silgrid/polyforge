@@ -2,6 +2,7 @@
 // A Codex that speaks from a script: a prompt that is a JSON list is played step by step, `die` kills it before the turn begins,
 // any other is answered 收到.
 // Steps: { note, params } and { ask, params } are sent with the turn's ids; { wait } holds until that method was called;
+// { stop: { before, after } } are notes it sends right before and right after a stop ends the turn; a sub-agent's turn has this one as its root;
 // a stop of a thread it does not keep, a sub-agent's, ends that one's turn; { end, error } ends the turn, and the steps after it are played once it is over.
 import { randomUUID } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -48,12 +49,17 @@ async function play(threadId, turnId, steps) {
     if (turn?.id === turnId) turn = undefined;
     send({ method: 'turn/completed', params: { threadId, turn: { id: turnId, status, error, items: [] } } });
   };
+  const say = ({ note, params }) => send({ method: note, params: { threadId, turnId, ...params, ...(params?.turn && { turn: { rootTurnId: turnId, ...params.turn } }) } });
+  let around = { before: [], after: [] };
   turn.stop = () => {
+    around.before.forEach(say);
     send({ method: 'thread/tokenUsage/updated', params: { threadId, turnId, tokenUsage } });
     end('interrupted');
+    around.after.forEach(say);
   };
   for (const step of steps) {
-    if (step.note) send({ method: step.note, params: { threadId, turnId, ...step.params } });
+    if (step.stop) around = step.stop;
+    if (step.note) say(step);
     if (step.ask) {
       const id = serial++;
       const answer = new Promise(resolve => asked.set(id, resolve));

@@ -1,14 +1,14 @@
-import { codexEfforts } from '@polyforge/contract';
-
 const prompts = {
   link: { link: 'https://auth.openai.com/oauth/authorize?response_type=code&client_id=app_fixture&redirect_uri=http%3A%2F%2F127.0.0.1%3A1455%2Fauth%2Fcallback&state=fixture',
     input: true, message: '点链接登录。登录后网页会打不开，这是正常的：复制它的整条网址，贴到下面。' },
   code: { link: 'https://auth.openai.com/codex/device', code: 'ABCD-12345',
     message: '打开下面的网页，输入设备码。\n网页要你联系管理员的话，改选「打开链接」。' },
 };
+const five = ['low', 'medium', 'high', 'xhigh', 'max'];
 export const codexModels = [
-  { id: 'gpt-6.1-sol', name: 'GPT-6.1 Sol', efforts: [...codexEfforts] },
+  { id: 'gpt-6.1-sol', name: 'GPT-6.1 Sol', efforts: [...five, 'ultra'] },
   { id: 'gpt-6.1-luna', name: 'GPT-6.1 Luna', efforts: ['low', 'medium', 'high'] },
+  { id: 'gpt-6.3-astra', name: 'GPT-6.3 Astra', efforts: [...five, 'ultra', 'persistent'] },
 ];
 
 /** `ready` says whether Codex is installed; options: account 'chatgpt' | 'api-key', others (more accounts, { id, name, account, organization }), noCode (why there is no device code), models (null: unreadable). */

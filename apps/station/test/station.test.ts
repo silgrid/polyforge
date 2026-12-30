@@ -3170,6 +3170,32 @@ test('an agent runs on Codex: alone it is picked, an empty session switches to i
   assert.deepEqual([moved.harness, (await meta(moved.id)).access, (await meta(moved.id)).agent], ['codex', presets.look, agent]);
 });
 
+test('an agent that follows the host\'s model drops an Effort it lacks', { timeout: 20_000 }, async t => {
+  const { config, state, workspace } = await setup(t);
+  const missing = () => fakeAdapter({ available: false }).adapter;
+  const codex = fakeAdapter();
+  const five = ['low', 'medium', 'high', 'xhigh', 'max'];
+  codex.adapter.catalog = async () => ({ defaultModel: { id: 'astra' },
+    models: [{ id: 'astra', name: 'Astra', efforts: [...five, 'ultra', 'persistent'] }, { id: 'luna', name: 'Luna', efforts: five }] });
+  const { api, raw } = await serve(t, config, missing(), missing(), undefined, codex.adapter);
+  await api.authenticate(authorization);
+  const cookie = await stationCookie(raw);
+  const save = async (field: string, value: string) => (await raw('/api/settings/session-defaults', { method: 'POST',
+    headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify({ harness: 'codex', field, value }) })).status;
+  const agent = await saveAgent(input => api.changeAgent(input), { name: '夜里跑', prompt: agentPrompt, harness: 'codex', effort: 'persistent' });
+  const requested = async () => {
+    const { id } = await api.create({ agent }, workspace);
+    return JSON.parse(await readFile(join(state, 'sessions', id, 'meta.json'), 'utf8')).requested;
+  };
+  assert.deepEqual(await requested(), { effort: 'persistent' });
+  assert.equal(await save('model', 'astra'), 200);
+  assert.deepEqual(await requested(), { model: { id: 'astra' }, effort: 'persistent' });
+  assert.equal(await save('model', 'luna'), 200);
+  assert.deepEqual(await requested(), { model: { id: 'luna' } });
+  assert.equal(await save('effort', 'high'), 200);
+  assert.deepEqual(await requested(), { model: { id: 'luna' }, effort: 'high' });
+});
+
 test('an agent runs on Antigravity: picked before Codex, saved with a model and no effort', { timeout: 20_000 }, async t => {
   const { config, state, workspace } = await setup(t);
   const missing = () => fakeAdapter({ available: false }).adapter;
