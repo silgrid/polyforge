@@ -55,6 +55,7 @@ export function createSendQueue(storage: Store | undefined, count: (pending: num
   const directs = new Set<string>();
   const held = new Set<string>();
   let revealed: string | undefined;
+  let stored = true;
   function others(): QueuedMessage[] {
     try {
       const saved: unknown = JSON.parse(storage?.getItem(storageKey) ?? '[]');
@@ -74,7 +75,8 @@ export function createSendQueue(storage: Store | undefined, count: (pending: num
     try {
       if (kept.length) storage?.setItem(storageKey, JSON.stringify(kept));
       else storage?.removeItem(storageKey);
-    } catch {}
+      stored = storage !== undefined;
+    } catch { stored = false; }
   }
   function changed() {
     save();
@@ -149,6 +151,7 @@ export function createSendQueue(storage: Store | undefined, count: (pending: num
       return () => { listeners.delete(listener); };
     },
     count: () => messages.filter(waiting).length,
+    unsaved: () => !stored && messages.some(waiting),
     reveal() {
       const first = messages.find(waiting) ?? messages[0];
       if (!first) return;

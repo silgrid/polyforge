@@ -1,5 +1,5 @@
 import { mkdir } from 'node:fs/promises';
-import { failure as refused, GoRawJSON, PfError } from '@polyforge/kernel';
+import { errorText, failure as refused, GoRawJSON, PfError } from '@polyforge/kernel';
 import { handoverPrompt, object, reasonCode, type BackgroundTask } from '@polyforge/contract';
 import { claudeStepEnv } from '@polyforge/contract/host';
 import { cleanup, cleanupBoundMs, commitTrailer, harnessDir, linkStepTMP, stepPath, stepTMPDir, stepTMPLink } from '../runtime/proc/index.ts';
@@ -25,6 +25,8 @@ export type SessionOptions = {
   stepAdapters?: Partial<Record<Harness, Adapter>>;
   limits?: TurnLimits | ((id: string) => TurnLimits);
   stayRound?(id: string): boolean;
+  idleExit?: { after: number; every: number };
+  lettersWait?(id: string): boolean;
   workspaceFor?(session: Session): string;
   onKilled?(): void;
   onBackground?(session: Session, task: BackgroundTask): void;
@@ -143,6 +145,8 @@ export function createTurns(options: SessionOptions, store: SessionStore, harnes
   const lifecycles = new Map<string, SessionLifecycle>();
   const paused = new Map<string, Set<Promise<void>>>();
   const prefaces = new Set<string>();
+  const restedAt = new Map<string, number>(), exits = new Map<string, Promise<void>>();
+  const rested = (id: string) => { restedAt.set(id, Date.now()); };
   const watchStops = new Map<string, { promise: Promise<void>; stop(): void; stopped: boolean }>();
   const boundary: DispatchBoundary = {
     beforeSettle(id, turn) {
@@ -247,6 +251,7 @@ export function createTurns(options: SessionOptions, store: SessionStore, harnes
     }
   }
   function notifyAvailable(id: string) {
+    rested(id);
     if (holds.get(id)?.due) return goOn(id);
     if (rounds.has(id) || live.get(id)?.openingAvailable() === false || paused.has(id)) return;
     notifyWaiters(id, () => true);
@@ -465,6 +470,7 @@ export function createTurns(options: SessionOptions, store: SessionStore, harnes
       if (!host.closed) handovers.quiet(id);
     }, undefined, event => {
       if (live.get(id) !== host) return;
+      rested(id);
       if (event.type === 'agent_start' && waiting.has(id) && !rounds.has(id) && !spontaneous.has(id)) {
         spontaneous.add(id);
         watches.get(id)?.requestStarted();
@@ -732,6 +738,22 @@ export function createTurns(options: SessionOptions, store: SessionStore, harnes
     return Boolean(status?.running || status?.awaitingInput || host?.held || host?.backgroundRunning || paused.has(id));
   }
 
+  const idleExit = options.idleExit ?? { after: 600_000, every: 60_000 };
+  setInterval(() => {
+    for (const [id, host] of live) {
+      const { startedBy, kind, dispatch, archived } = store.sessions.get(id)!;
+      if (!startedBy || kind || dispatch || archived || host.gone) continue;
+      if (sessionBusy(id) || host.stopRefusal('交接') || host.backgroundTasks().length || options.lettersWait?.(id)) rested(id);
+      else if (Date.now() - restedAt.get(id)! >= idleExit.after) {
+        exits.set(id, host.stopFor('停下').catch(error => { process.stderr.write(`${id}: ${errorText(error)}\n`); }).finally(() => exits.delete(id)));
+      }
+    }
+  }, idleExit.every).unref();
+  async function exited(id: string): Promise<void> {
+    rested(id);
+    await exits.get(id);
+  }
+
   function drop(id: string): void {
     live.get(id)?.close();
     live.delete(id);
@@ -741,6 +763,7 @@ export function createTurns(options: SessionOptions, store: SessionStore, harnes
     waiting.delete(id);
     paused.delete(id);
     waiters.delete(id);
+    restedAt.delete(id);
     clearWatchStops(id);
     options.onEnd?.(id);
     forgetSeen(id);
@@ -748,7 +771,7 @@ export function createTurns(options: SessionOptions, store: SessionStore, harnes
   }
 
   return {
-    start, stop, resume, turn, writeNote, say, holdSession, admit, onAvailable, hosts: live, hostFor, session, active, sessionBusy, drop,
+    start, stop, resume, turn, writeNote, say, holdSession, admit, onAvailable, hosts: live, hostFor, session, active, sessionBusy, exited, drop,
     hostOf: (id: string) => live.get(id), switching: (id: string) => paused.has(id),
     /** Who has the session now, once no handover to it is under way. */
     async settled(id: string): Promise<string> {

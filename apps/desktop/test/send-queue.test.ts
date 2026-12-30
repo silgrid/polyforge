@@ -169,3 +169,31 @@ test('words that change the harness keep their request ID into the next stretch 
   queue.follow('b', 'c');
   assert.deepEqual(facts(queue, 'c')[0], ['r-1', undefined, undefined, undefined, 'unknown'], 'a plain handover starts another conversation');
 });
+
+test('messages the browser did not take are told of till a later save takes them, or they went', { timeout: 5_000 }, () => {
+  const storage = memoryStorage(), { setItem } = storage;
+  storage.setItem = (key, value) => {
+    if (value.length > 1_000) throw new DOMException('full', 'QuotaExceededError');
+    setItem(key, value);
+  };
+  const picture = (size: number) => ({ images: [{ type: 'image' as const, mimeType: 'image/png' as const, data: 'A'.repeat(size) }] });
+  const queue = createSendQueue(storage, () => undefined);
+  assert.equal(queue.unsaved(), false);
+  queue.add(message('a', 'r-1', picture(500)));
+  assert.equal(queue.unsaved(), false);
+  queue.add(message('a', 'r-2', picture(500)));
+  assert.equal(queue.unsaved(), true);
+  queue.add(message('a', 'r-3'));
+  assert.equal(queue.unsaved(), true, 'plain words after it are not saved either');
+  queue.remove('a', 'r-1');
+  assert.equal(queue.unsaved(), false, 'what still waits is saved');
+  queue.add(message('a', 'r-4', picture(500)));
+  assert.equal(queue.unsaved(), true);
+  for (const { requestId } of queue.list('a')) queue.update('a', requestId, { state: 'delivered' });
+  assert.equal(queue.unsaved(), false);
+
+  const nowhere = createSendQueue(undefined, () => undefined);
+  assert.equal(nowhere.unsaved(), false);
+  nowhere.add(message('a', 'r-1'));
+  assert.equal(nowhere.unsaved(), true);
+});

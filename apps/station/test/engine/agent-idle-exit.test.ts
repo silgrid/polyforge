@@ -1,0 +1,138 @@
+// carries: packages/session/src/service/turns.ts packages/session/src/service/pages.ts apps/station/src/services.ts
+import assert from 'node:assert/strict';
+import { test, type TestContext } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
+import { presets } from '@polyforge/session/host';
+import { owner } from '../../src/services.ts';
+import { switchWorld } from './switch-world.ts';
+
+const after = 400, T = { timeout: 60_000 };
+
+async function world(t: TestContext) {
+  const w = await switchWorld(t, { idleExit: { after, every: 20 } }), parent = await w.session();
+  const runtime = (id: string) => w.services.sessions.hosts.get(id)!.debug().runtime;
+  const texts = (id: string) => w.live.filter(row => row.id === id).flatMap(({ prompts }) => prompts);
+  async function atRest(...args: string[]) {
+    const id = await w.start(parent, ...(args.length ? args : ['--harness', 'codex']), '--text', '看改动');
+    w.latest(id).say('没有问题。');
+    w.latest(id).settle();
+    return id;
+  }
+  const gone = (id: string) => w.eventually(() => assert.equal(runtime(id), 'none'));
+  return { ...w, parent, runtime, texts, atRest, gone };
+}
+
+test('a started session at rest gives up its process and stays; the next letter goes on in it, each answer handed back once', T, async t => {
+  const w = await world(t), { parent, row, ask, latest, results, eventually } = w;
+  await w.makeAgent({ name: '只看', prompt: '只看不改', models: [{ harness: 'claude', model: { id: 'opus' }, effort: 'high' }], access: 'look' });
+  const id = await w.atRest('--agent', '只看'), first = latest(id);
+  await eventually(() => assert.deepEqual(results(parent), ['没有问题。']));
+  await w.gone(id);
+  latest(parent).settle();
+  assert.equal(row(id).archived, undefined);
+  assert.equal(row(id).inFlight, false);
+  await ask(parent, id, '再看测试');
+  await eventually(() => assert.match(latest(id).prompts.at(-1) ?? '', /再看测试/));
+  assert.notEqual(latest(id), first);
+  assert.deepEqual([latest(id).requested, latest(id).access], [{ model: { id: 'opus' }, effort: 'high' }, presets.look]);
+  latest(id).say('测试没问题。');
+  latest(id).settle();
+  await eventually(() => assert.deepEqual(results(parent), ['没有问题。', '测试没问题。']));
+  await w.gone(id);
+  assert.deepEqual(results(parent), ['没有问题。', '测试没问题。']);
+  assert.equal(w.store().history(id, 50).messages.filter(message => message && 'role' in message && message.role === 'assistant').length, 2);
+});
+
+test('the wait begins anew with the last thing that ended', T, async t => {
+  const w = await world(t), id = await w.atRest();
+  for (let round = 0; round < 3; round++) {
+    await delay(after / 2);
+    w.latest(id).background('running');
+    w.latest(id).background('completed');
+  }
+  const ended = Date.now();
+  assert.equal(w.runtime(id), 'ready');
+  await w.gone(id);
+  assert.ok(Date.now() - ended >= after - 20, `${Date.now() - ended}`);
+});
+
+test('a session at work keeps its process, whatever it is at, and gives it up after that', T, async t => {
+  const w = await world(t);
+  const timer = (status: string) => ({ type: 'background_task', taskId: 'c1', kind: 'cron', status, label: '每天看一次' });
+  const { promise, resolve } = Promise.withResolvers<void>();
+  const work: Record<string, [(id: string) => unknown, (id: string) => unknown]> = {
+    turn: [id => w.latest(id).turn(), id => w.latest(id).settle()],
+    background: [id => w.latest(id).background('running'), id => w.latest(id).background('completed')],
+    timer: [id => w.latest(id).raw(timer('running')), id => w.latest(id).raw(timer('completed'))],
+    question: [id => w.latest(id).raw({ type: 'extension_ui_request', id: 'q', method: 'confirm', title: '删掉吗', message: 'rm' }), id => w.latest(id).raw({ type: 'extension_ui_closed', id: 'q' })],
+    'unseen work': [id => { w.latest(id).busy = true; }, id => { w.latest(id).busy = false; }],
+    change: [id => w.services.sessions.hosts.get(id)!.fork(() => promise), () => resolve()],
+    letter: [async id => { await w.services.mailbox.hold(id); void w.ask(w.parent, id, '等着'); }, id => w.services.mailbox.resume(id)],
+  };
+  const ids = new Map<string, string>();
+  for (const name of Object.keys(work)) ids.set(name, await w.atRest());
+  for (const [name, [begin]] of Object.entries(work)) void begin(ids.get(name)!);
+  await delay(after * 3);
+  for (const [name, id] of ids) assert.equal(w.runtime(id), 'ready', name);
+  for (const [name, [, end]] of Object.entries(work)) await end(ids.get(name)!);
+  await w.eventually(() => assert.match(w.latest(ids.get('letter')!).prompts.at(-1)!, /等着/));
+  w.latest(ids.get('letter')!).settle();
+  for (const [name, id] of ids) await w.eventually(() => assert.equal(w.runtime(id), 'none', name));
+});
+
+test("a user's own session, one on duty among them, keeps its process", T, async t => {
+  const w = await world(t), { sessions } = w.services;
+  const agent = await w.makeAgent({ name: '值守', prompt: '看家', models: [{ harness: 'claude' }] });
+  await sessions.agents.change(owner, { action: 'change', id: agent, change: { onDuty: true } });
+  const { sessionId } = await sessions.ensure(owner, { agent, cwd: w.root }) as { sessionId: string };
+  assert.equal(w.listed().find(row => row.id === sessionId)?.onDuty, true);
+  await w.round(sessionId, '看', '好');
+  await w.round(w.parent, '看', '好');
+  await delay(after * 3);
+  for (const id of [sessionId, w.parent]) assert.equal(w.runtime(id), 'ready');
+});
+
+test('what comes while the process is on its way out is taken once it is gone, once each', T, async t => {
+  const w = await world(t), { ask, latest, results, texts, eventually } = w;
+  const [byLetter, byUser] = [await w.atRest(), await w.atRest()];
+  for (const id of [byLetter, byUser]) w.stuck.add(id);
+  await eventually(() => { for (const id of [byLetter, byUser]) assert.equal(w.runtime(id), 'retiring'); });
+  const handed = results(w.parent).length;
+  void ask(w.parent, byLetter, '再看测试');
+  const said = w.send(byUser, '你看了哪些文件？', undefined, {}, 'r1');
+  await delay(100);
+  for (const id of [byLetter, byUser]) {
+    assert.equal(texts(id).length, 1);
+    w.stuck.delete(id);
+    latest(id).exit();
+  }
+  assert.equal((await said).status, 200);
+  await eventually(() => assert.match(texts(byLetter).at(-1)!, /再看测试/));
+  assert.deepEqual([texts(byLetter).length, texts(byUser).length], [2, 2]);
+  latest(byUser).say('三个。');
+  latest(byUser).settle();
+  await w.gone(byUser);
+  assert.equal(results(w.parent).length, handed);
+});
+
+test('the answer to a letter it sent wakes a session whose process is gone', T, async t => {
+  const w = await world(t), other = await w.session('pi', '别的会话'), id = await w.atRest();
+  await w.ask(id, other, '接口定了吗');
+  const letter = /^\[local message id=(\S+)/.exec(w.latest(other).prompts.at(-1)!)![1]!;
+  await w.gone(id);
+  assert.equal((await w.pf(other, ['msg', 'reply', letter, '--text', '定了'])).code, 0);
+  await w.eventually(() => assert.match(w.latest(id).prompts.at(-1) ?? '', /定了/));
+});
+
+test('its answer goes to the session its starter goes on in, in another harness', T, async t => {
+  const w = await world(t), id = await w.atRest();
+  await w.gone(id);
+  w.latest(w.parent).settle();
+  const next = await w.switched(w.parent, '接着做', 'codex');
+  w.latest(next).settle();
+  await w.ask(next, id, '再看测试');
+  await w.eventually(() => assert.match(w.latest(id).prompts.at(-1) ?? '', /再看测试/));
+  w.latest(id).say('测试没问题。');
+  w.latest(id).settle();
+  await w.eventually(() => assert.ok(w.results(next).includes('测试没问题。')));
+});

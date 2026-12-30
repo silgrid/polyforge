@@ -190,6 +190,12 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     };
   }, [transport, key, id, unavailable, session.harness, reply, record]);
 
+  const listed = `${connection.list.running.includes(id)} ${session.lastMessageAt}`, lastListed = useRef(listed);
+  useEffect(() => {
+    if (lastListed.current === listed) return;
+    lastListed.current = listed;
+    api.current?.listChanged();
+  }, [listed]);
   useEffect(() => { api.current?.placed(pending); }, [pending]);
   useEffect(() => onSessionReloaded(reloaded => { if (reloaded === id) void api.current?.reloaded(); }), [id]);
 

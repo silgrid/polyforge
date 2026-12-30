@@ -30,6 +30,7 @@ export type SessionLink = {
   stop: () => Promise<'requested' | 'idle'>;
   resume: () => Promise<void>;
   wentOn: () => Promise<void>;
+  listChanged: () => void;
   reloaded: () => Promise<void>;
   refresh: () => Promise<boolean>;
   older: (from?: string) => Promise<OlderPage>;
@@ -353,6 +354,7 @@ export function openLink({ transport, address, record, unavailable, cached, repl
       await sync();
       if (!scope.closed) await history.read();
     },
+    listChanged() { if (!watch.token && !watch.down) void this.wentOn(); },
     async reloaded() {
       await watch.open().catch(() => undefined);
       if (!scope.closed) await history.read();
