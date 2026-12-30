@@ -336,15 +336,11 @@ export function createMailbox({ state, bus, projectOf, inProject, agent, admitMa
     const address = keyFor(id);
     if (letGo(address)) await flush(address);
   }
-  /** Stops a session and says how many letters wait for it to go on; one that could not be stopped gets them as before. */
+  /** Stops a session and says how many letters wait for it to go on. */
   async function halt(id: string, stop: () => Promise<unknown>): Promise<number> {
     const address = keyFor(id);
-    const added = undelivered(address).filter(message => !stayed.has(message.id) && stayed.add(message.id));
-    try { await stop(); } catch (error) {
-      for (const message of added) stayed.delete(message.id);
-      void flush(address).catch(() => {});
-      throw error;
-    }
+    for (const message of undelivered(address)) stayed.add(message.id);
+    await stop();
     return staying(address).length;
   }
   function flush(given: LocalAddress, opts: { formal?: boolean; onBoundary?: () => void } = {}) {

@@ -307,11 +307,11 @@ test('a letter stopped before its turn was written is kept, not failed', { timeo
   }
 });
 
-test('a stop that fails lets go only of what it kept itself', { timeout: 30_000 }, async t => {
-  const { services, child, send, command, quiet, go } = await stopWorld(t), id = await child();
+test('a stop that fails keeps what waits all the same', { timeout: 30_000 }, async t => {
+  const { services, latest, child, send, quiet, go } = await stopWorld(t), id = await child();
   await send(id, '第一封');
-  await command(id, { type: 'abort' });
   await assert.rejects(services.mailbox.halt(id, async () => { throw new Error('busy'); }), /busy/);
+  latest(id).settle();
   await quiet(id);
   await send(id, '第二封');
   await go(id, '第一封', '第二封');
