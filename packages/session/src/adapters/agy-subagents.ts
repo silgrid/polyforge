@@ -7,8 +7,8 @@ type Agent = { toolCallId: string; name: string; status: Status; toolCount: numb
 const lookMs = 1_000;
 
 export function agyAgents(sessionId: string, emit: (event: Record<string, unknown>) => void): AcpAgents {
-  const cards = new Map<string, Agent>(), children = new Map<string, Agent>(), owners = new Map<string, Agent | undefined>();
-  const live = new Set<Agent>(), read = new Set<string>(), taken = new Set<string>();
+  const cards = new Map<string, Agent>(), children = new Map<string, Agent>(), owners = new Map<string, Pick<Agent, 'name'> | undefined>();
+  const live = new Map<Agent, number>(), read = new Set<string>(), taken = new Set<string>();
   let since: number | undefined;
   let watch: ReturnType<typeof setInterval> | undefined;
 
@@ -29,9 +29,11 @@ export function agyAgents(sessionId: string, emit: (event: Record<string, unknow
     if (run.agentId) emit({ type: 'background_task', taskId: run.agentId, kind: 'agent', label: name, status: run.status, startedAt: run.startedAt, toolCallId, detail: 'transcript' });
   }
 
-  function join(agent: Agent): void {
-    if (!live.has(agent)) agent.result = undefined;
-    live.add(agent);
+  function join(agent: Agent, from = Date.now()): void {
+    if (!live.has(agent)) {
+      agent.result = undefined;
+      live.set(agent, from);
+    }
     watch ??= setInterval(look, lookMs).unref();
   }
 
@@ -46,7 +48,7 @@ export function agyAgents(sessionId: string, emit: (event: Record<string, unknow
   }
 
   function claimBelow(): void {
-    const above = [...children].filter(([, agent]) => live.has(agent));
+    const above = [...children];
     for (const [parent, agent] of above) for (const id of agyChildren(parent)) if (!children.has(id)) {
       children.set(id, agent);
       above.push([id, agent]);
@@ -54,13 +56,14 @@ export function agyAgents(sessionId: string, emit: (event: Record<string, unknow
   }
 
   function look(): void {
-    if ([...live].some(({ agentId }) => !agentId)) claim();
+    const waiting = [...live.keys()].some(({ agentId }) => !agentId);
+    if (waiting) claim();
     for (const { name, sender, at, content } of agyLetters(sessionId, read)) {
       const refused = sender === 'system' ? /^Subagent "([^"]+)" has been explicitly canceled/.exec(content)?.[1] : undefined;
-      const agent = children.get(refused ?? sender);
-      if (!agent && sender !== 'system' && at >= since!) continue;
+      const about = refused ?? sender, agent = children.get(about);
+      if (!agent && waiting && at >= since! && about !== 'system' && !about.includes('/')) continue;
       read.add(name);
-      if (at < since! || !agent || !live.has(agent) || agent.agentId !== (refused ?? sender)) continue;
+      if (agent?.agentId !== about || at < (live.get(agent) ?? Infinity)) continue;
       show(agent, refused ? { status: 'stopped' } : { status: 'completed', result: content });
     }
   }
@@ -73,18 +76,19 @@ export function agyAgents(sessionId: string, emit: (event: Record<string, unknow
       const { Recipient, Prompt, TypeName } = (rawInput ?? {}) as Record<string, string>;
       if (name === 'send_message') {
         const woken = children.get(Recipient!);
-        if (woken?.agentId === Recipient) join(woken!);
+        if (woken && woken.agentId === Recipient) join(woken);
         return;
       }
       const agent = card(toolCallId as string, agyRole(rawInput));
-      join(agent);
+      join(agent, since);
       return { args: { description: agent.name, prompt: Prompt, subagent_type: TypeName }, show: () => show(agent, { status: 'running', startedAt: Date.now() }) };
     },
     failed(id) {
       const agent = cards.get(id);
       if (agent && live.has(agent)) show(agent, { status: 'failed' });
     },
-    takeCall(id, begins) {
+    takeCall(id, begins, name) {
+      if (since === undefined && name === 'invoke_subagent' && !owners.has(id)) owners.set(id, { name });
       if (owners.has(id)) return owners.get(id)?.name;
       const [child, call] = id.split(':') as [string, string?];
       if (!call) return;
@@ -103,7 +107,10 @@ export function agyAgents(sessionId: string, emit: (event: Record<string, unknow
       clearInterval(watch);
       watch = undefined;
       if (live.size) look();
-      for (const agent of live) if (agent.status === 'running') show(agent, { status });
+      for (const agent of live.keys()) {
+        owners.set(agent.toolCallId, agent);
+        if (agent.status === 'running') show(agent, { status });
+      }
       live.clear();
       since = undefined;
     },

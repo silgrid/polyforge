@@ -77,7 +77,7 @@ test('one cut off by a restart goes on in the card it had', T, async t => {
   await w.eventually(async () => assert.deepEqual((await w.cards(id)).map(card => card[1]), ['running', 'completed']));
   const before = w.store().agentTool(id, a)!;
   await w.restart();
-  await w.play(id, ['tell', a, 'Go on.'], ['run', a, 'y', 'ls'], ['ran', a, 'y'], ['letter', a, 'Back again.']);
+  await w.play(id, ['tell', a, 'Go on.'], ['wait', 300], ['run', a, 'y', 'ls'], ['ran', a, 'y'], ['letter', a, 'Back again.']);
   await w.idle(id);
   assert.deepEqual(await w.cards(id), [['Runner', 'completed', 'Back again.', a], ['Other', 'completed', 'Done.', b]]);
   assert.equal(w.store().agentTool(id, a)!.toolKey, before.toolKey);

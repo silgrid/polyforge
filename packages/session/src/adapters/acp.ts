@@ -65,7 +65,7 @@ export interface AcpAgents {
   begin(): void;
   called(update: Record<string, unknown>): { args: Record<string, unknown>; show(): void } | undefined;
   failed(toolCallId: string): void;
-  takeCall(toolCallId: string, begins: boolean): string | undefined;
+  takeCall(toolCallId: string, begins: boolean, name?: unknown): string | undefined;
   settle(status: 'completed' | 'stopped'): void;
 }
 
@@ -388,7 +388,7 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
   function handleUpdate(update: AcpUpdate): void {
     if (update.sessionId && sessionId && update.sessionId !== sessionId) return;
     const value = update.update;
-    if (agents?.takeCall(str(value.toolCallId), update.type === 'tool_call')) return;
+    if (agents?.takeCall(str(value.toolCallId), update.type === 'tool_call', value.name)) return;
     switch (update.type) {
       case 'agent_message_chunk':
         if (isRecord(value.content) && value.content.type === 'image') streamImage(value.content);

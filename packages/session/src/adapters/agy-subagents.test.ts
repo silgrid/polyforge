@@ -96,9 +96,21 @@ test('a letter counts only for those started or woken in this turn, and the end 
   again.wake(b);
   letter(main, b, 'Here it is.');
   letter(main, a, 'Still too late.');
+  assert.doesNotThrow(() => again.agents.called({ name: 'send_message', toolCallId: 'tell' }));
   again.agents.settle('completed');
   assert.deepEqual(again.events.flatMap(event => event.type === 'subagent_update' ? [[event.toolCallId, event.agent.status, event.agent.result, event.agent.toolCount]] : []),
     [['call_2', 'completed', 'Here it is.', 0]]);
+});
+
+test('after a restart the end of an old call of the one below is nobody\'s news', t => {
+  const { files, start } = world(t);
+  files(main, a, 'call_1', 'One');
+  files(a, c, 'call_c', 'Below');
+  const { agents, events } = start();
+  agents.begin();
+  assert.equal(agents.takeCall(`${c}:x`, false), 'One');
+  agents.settle('completed');
+  assert.deepEqual(events, []);
 });
 
 test('files that come late lose no letter, and a call stays where it began', async t => {
@@ -116,6 +128,32 @@ test('files that come late lose no letter, and a call stays where it began', asy
   assert.partialDeepStrictEqual(card('call_1'), { result: 'Quick answer.', agentId: a, toolCount: 1 });
 });
 
+test('a letter from before a sub-agent is woken is not its answer', async t => {
+  const { letter, files, agents, dispatch, wake, card } = world(t);
+  agents.begin();
+  dispatch('call_1', 'One');
+  files(main, a, 'call_1', 'One');
+  agents.settle('stopped');
+  await pause(20);
+  agents.begin();
+  letter(main, a, 'Too late.');
+  await pause(50);
+  wake(a);
+  agents.settle('completed');
+  assert.deepEqual([card('call_1').status, card('call_1').result], ['stopped', undefined]);
+});
+
+test('a refusal that comes before the files stops the one it names', async t => {
+  const { letter, files, agents, dispatch, card } = world(t);
+  agents.begin();
+  dispatch('call_1', 'One');
+  letter(main, 'system', `Subagent "${a}" has been explicitly canceled by the user.`);
+  await pause(1_100);
+  files(main, a, 'call_1', 'One');
+  agents.settle('completed');
+  assert.equal(card('call_1').status, 'stopped');
+});
+
 test('what it said last turn is not what it says after new work', t => {
   const { letter, files, agents, dispatch, card } = world(t);
   agents.begin();
@@ -131,8 +169,8 @@ test('what it said last turn is not what it says after new work', t => {
   assert.deepEqual([card('call_1').status, card('call_1').result], ['completed', undefined]);
 });
 
-test('sub-agents of earlier turns cost a later one nothing', t => {
-  const { files, start } = world(t);
+test('what is over is not read again', async t => {
+  const { letter, files, start } = world(t);
   for (let at = 10; at < 60; at++) files(main, uuid(at), `call_${at}`, 'Old');
   const { agents, dispatch } = start();
   agents.begin();
@@ -145,11 +183,25 @@ test('sub-agents of earlier turns cost a later one nothing', t => {
   fs.readdirSync = ((...given: Parameters<typeof readdirSync>) => { read++; return readdirSync(...given); }) as typeof readdirSync;
   syncBuiltinESMExports();
   t.after(() => { fs.readdirSync = readdirSync; syncBuiltinESMExports(); });
-  for (const begins of [true, false, false, false]) assert.equal(agents.takeCall(`${c}:x`, begins), 'New');
-  assert.ok(read <= 4, `${read} directories for a call of the one below`);
+  assert.equal(agents.takeCall(`${c}:x`, true), 'New');
+  read = 0;
+  for (const [call, begins] of [['x', false], ['x', false], ['y', true], ['y', false]] as const) assert.equal(agents.takeCall(`${c}:${call}`, begins), 'New');
+  assert.equal(read, 0);
   agents.settle('completed');
   read = 0;
   agents.begin();
   agents.settle('completed');
   assert.equal(read, 0);
+
+  const { readFileSync } = fs;
+  agents.begin();
+  dispatch('call_2', 'Unknown');
+  for (let at = 0; at < 20; at++) letter(main, `${main}/task-${at}`, 'Task finished.');
+  agents.takeCall(`${a}:y`, true);
+  let opened = 0;
+  fs.readFileSync = ((...given: Parameters<typeof readFileSync>) => { opened++; return readFileSync(...given); }) as typeof readFileSync;
+  syncBuiltinESMExports();
+  t.after(() => { fs.readFileSync = readFileSync; syncBuiltinESMExports(); });
+  agents.takeCall(`${a}:z`, true);
+  assert.equal(opened, 0);
 });

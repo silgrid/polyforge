@@ -124,11 +124,12 @@ test('once stopped, a turn takes no more cards and changes none; what the main m
   await eventually(() => assert.equal(calls().length, 2));
   await runtime.abort();
   assert.deepEqual([card('call_1').status, card('call_2').status, card('call_3')], ['stopped', 'stopped', undefined]);
-  assert.deepEqual([calls().at(-1)![1], said()], ['Run invoke_subagent', ['last words']]);
+  assert.deepEqual([calls().map(([id]) => id), said()], [['call_1', 'call_2'], ['last words']]);
   const from = events.length;
-  await play(['dispatched', 'call_1', 'failed'], ['say', 'next']);
+  await play(['tell', a, 'Go on.'], ['run', a, 'x', 'ls'], ['dispatched', 'call_1', 'failed'], ['dispatched', 'call_2', 'failed'], ['dispatched', 'call_3', 'failed'], ['say', 'next']);
   await idle();
-  assert.deepEqual(events.slice(from).filter(event => event.type === 'subagent_update'), []);
+  assert.deepEqual(events.slice(from).flatMap(event => event.type.startsWith('tool_execution') ? [event.toolName] : []), ['Run send_message', 'Run send_message']);
+  assert.equal(card('call_1').status, 'completed');
 });
 
 test('a start that fails at once has failed, and one the process died in is over', opts, async t => {
@@ -146,13 +147,13 @@ test('one that ended goes on with its own card in a later turn, and after a rest
   const h = await world(t);
   await h.play(['spawn', 'call_1', 'Sleeper', a], ['wait', 5], ['spawn', 'call_2', 'Sleeper', b], ['letter', a, 'one'], ['letter', b, 'one']);
   await h.idle();
-  await h.play(['tell', b, 'Once more.'], ['wait', 50], ['letter', b, 'two'], ['wait', 1500], ['hold']);
+  await h.play(['tell', b, 'Once more.'], ['wait', 300], ['letter', b, 'two'], ['wait', 1500], ['hold']);
   await h.shows('call_2', { status: 'completed', result: 'two' });
   assert.equal(h.card('call_1').result, 'one');
   await h.runtime.close();
 
   const again = await h.start();
-  await again.play(['tell', b, 'And again.'], ['run', b, 'z', 'echo'], ['ran', b, 'z'], ['spawn', 'call_3', 'Sleeper', c], ['letter', b, 'three']);
+  await again.play(['tell', b, 'And again.'], ['wait', 300], ['run', b, 'z', 'echo'], ['ran', b, 'z'], ['spawn', 'call_3', 'Sleeper', c], ['letter', b, 'three']);
   await again.idle();
   assert.equal(again.card('call_1'), undefined);
   assert.partialDeepStrictEqual(again.card('call_2'), { status: 'completed', result: 'three', agentId: b, toolCount: 1 });
