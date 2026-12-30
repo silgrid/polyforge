@@ -131,12 +131,21 @@ const start = async (cookie = host) => { await mark(); const r = await post('/ap
 
 async function twoDevices() {
   const v = release(); channel.state.behaviour = { mode: 'ok', bytesPerSec: 45e6 };
-  const idle = await web.open(origin, host); tabs.push(idle);
-  await idle.page.getByText('升级前的话').first().click({ timeout: 20_000 }).catch(() => {});
-  const say1 = async (text: string) => { const pane = idle.page.locator('.conversation-pane'), box = pane.getByRole('textbox', { name: '消息', exact: true }), answers = await pane.getByText('收到。', { exact: true }).count();
-    await box.fill(text, { timeout: 15_000 }); await box.press('Enter'); return until(`页面里发「${text}」`, async () => await pane.getByText(text, { exact: true }).count() > 0 && await pane.getByText('收到。', { exact: true }).count() > answers, 40_000); };
+  const savedTabs = async () => JSON.stringify((await get('/api/client-state')).body.state.paneLayout ?? null);
+  await L.https(origin, 'PATCH', '/api/client-state', { cookie: host, body: { paneLayout: null } });
+  const pcTab = await web.open(origin, host), row = (tab: Tab) => tab.page.getByText('升级前的话').first(), lists = '**/api/sessions';
+  await row(pcTab).waitFor({ timeout: 20_000 }); const [read] = pcTab.stateReads, state = read.ok() ? (await read.json()).state : undefined; check('空页面自己读到主机上没存过标签', !!state && !state.paneLayout, { status: read.status(), state });
+  // The empty page's list polls wait until the other page's tabs are saved.
+  let pass = () => {}; const saved = new Promise<void>(ok => { pass = ok; }); await pcTab.page.route(lists, async (x: any) => { await saved; await x.continue(); });
+  const idle = await web.open(origin, host); tabs.push(idle); await row(idle).click({ timeout: 20_000 });
+  await until('另一个页面的标签存到主机', async () => (await savedTabs()).includes(chat)); pass(); await pcTab.page.unroute(lists);
+  const say1 = async (text: string) => { const pane = idle.page.locator('.conversation-pane'), box = pane.getByRole('textbox', { name: '消息', exact: true }), said = pane.getByText('收到。', { exact: true });
+    await said.first().waitFor({ timeout: 15_000 }); const answers = await said.count();
+    await box.fill(text, { timeout: 15_000 }); await box.press('Enter'); return until(`页面里发「${text}」`, async () => await pane.getByText(text, { exact: true }).count() > 0 && await said.count() > answers, 40_000); };
   const watched = await say1('更新前从页面发的话');
-  const pcTab = await web.open(origin, host), phoneTab = await web.open(origin, phone, { phone: true });
+  const lastMessage = (body: any) => body.sessions.find((x: any) => x.id === chat).lastMessageAt, sent = lastMessage((await get('/api/sessions')).body);
+  await pcTab.page.waitForResponse(async (r: any) => new URL(r.url()).pathname === '/api/sessions' && lastMessage(await r.json()) === sent, { timeout: 20_000 }); await sleep(1000);
+  const phoneTab = await web.open(origin, phone, { phone: true });
   const [a, c] = [await pcTab.showCard(), await phoneTab.showCard()];
   check('电脑和手机的浮框都提示更高一版', a.includes(v) && c.includes(v), c); await pcTab.shot(join(raw, '2-浮框-电脑.png')); await phoneTab.shot(join(raw, '2-浮框-手机.png'));
   const before = h.ops().length, hits = channel.hits.length, idleLoads = idle.loads(), outage = L.watchOutage(origin), t = Date.now(); let over = false;
@@ -153,6 +162,7 @@ async function twoDevices() {
   check('两台设备同时点只跑一次', h.ops().length === before + 1 && downloads === 1 && new Set(all.map(p => p.op.id)).size === 1, { 新增操作: h.ops().length - before, 下载次数: downloads });
   await logins('自己更新后'); await sleep(2500); check('更新完不再提示', await candidate() === null && await pcTab.card.count() === 0);
   await until('一直开着的页面更新后自动刷新', () => idle.loads() > idleLoads, 60_000);
+  const kept = await savedTabs(); check('空页面收到列表变化、主机更新后，主机上的标签还在', kept.includes(chat), kept);
   const live = watched && await say1(`更新后从页面发的话`);
   check('一直开着的页面自动刷新一次，回到原会话，能接着发话、收到回答', live && idle.loads() === idleLoads + 1, { 会话打开了: watched, 刷新次数: idle.loads() - idleLoads, 事件流: idle.streams.length }); await idle.shot(join(raw, '4-一直开着的页面.png'));
   for (const x of [idle, pcTab, phoneTab]) await x.close();
