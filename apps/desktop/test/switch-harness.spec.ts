@@ -209,7 +209,7 @@ test('the page reloaded while it changes, the words are there once', async ({ pa
   await page.reload();
   await expect(main(page)).toBeVisible();
   await expect.poll(async () => (await asked(page)).length).toBe(2);
-  await page.waitForTimeout(500);
+  await expect(status(page)).toHaveText('正在换到 Codex…');
   await post(page, 'switch-go', {});
   await switched(page, 'switched-1');
   await page.waitForTimeout(3_000);
@@ -217,7 +217,7 @@ test('the page reloaded while it changes, the words are there once', async ({ pa
   await expect(box(page)).toHaveValue('');
   await expect(status(page)).toHaveCount(0);
   await expect(main(page).locator('.session-send-queue')).toHaveCount(0);
-  expect(new Set((await asked(page)).map(({ key }) => key)).size).toBe(1);
+  expect(new Set((await asked(page)).map(({ key, pathname }) => `${pathname} ${key}`)).size).toBe(1);
 });
 
 test('another page open at the old stretch goes on in the new one, reads all of it and hears what comes', async ({ page }) => {

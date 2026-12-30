@@ -715,13 +715,15 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
   /** `hold`: the new harness takes until /__fixture/switch-go; `switchFails`: it does not start. */
   async function switchHarness(row, input, sendId) {
     const refuse = (error, more = {}) => ({ refused: { accepted: false, reason: 'not-switched', error, ...more } });
+    // As the host's own requests do: the same one again waits for the first.
+    while (row.switching && row.switching.by === sendId) await row.switching.promise;
     const done = [...rows.values()].find(other => other.switchedBy === sendId);
     if (done) return { next: done, again: true };
     if (row.switching) return refuse('会话正在换，请稍后再试。');
     const late = input.stops && row.late;
     if (late) { row.tasks = [...row.tasks, late]; row.late = undefined; }
     if (row.tasks?.length && (!input.stops || late)) return refuse(`换 Harness 会停掉后台任务和定时任务：${row.tasks.map(({ label }) => label).join('、')}`, { reason: 'background-tasks', tasks: row.tasks });
-    row.switching = Promise.withResolvers();
+    row.switching = { ...Promise.withResolvers(), by: sendId };
     if (!row.hold) row.switching.resolve();
     await row.switching.promise;
     row.switching = undefined;
