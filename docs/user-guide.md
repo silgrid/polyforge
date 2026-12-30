@@ -220,8 +220,9 @@ session if it is idle. You can ask it to follow up.
 
 - **Where they are.** In the sidebar they are folded below the session that started them, as 「派出 2 个 · 1 个在跑」.
   Each shows the agent that does it, or 「普通会话」, when it last had a message and its harness.
-  Those not done yet also count in 「后台 N」 above its message box, with its own sub-agents and tasks: open the list to
-  go to one, or to stop one that runs or waits for you. On top of a started session, 「回到那个会话」 leads back.
+  Those not done yet also count in 「后台 N」 above its message box, with its own sub-agents and tasks. Open the list to
+  see each on one line: the mark of its harness, its name and how long it has been running, or 「待确认」. Click one to go
+  to it; the red icon stops one that runs or waits for you. On top of a started session, 「回到那个会话」 leads back.
 - **They ask you, not the session.** 「1 个待确认」 in either place means that one waits for your answer: open it.
 - **Permissions** are the agent's, never wider than those of the session that started it. From one that is
   public to teammates, what you asked for yourself is done without asking you again. What a teammate's letter or a

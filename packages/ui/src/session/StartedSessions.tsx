@@ -1,15 +1,16 @@
 import { useState, useSyncExternalStore } from 'react';
-import { errorText } from '@polyforge/contract';
+import { errorText, harnessLabel } from '@polyforge/contract';
 import type { Connection, Session } from '@polyforge/contract';
 import { hostBackground, onHostBackground } from '../kit/background-store.ts';
 import { SessionIcon } from '../kit/SessionIcon.tsx';
 import { toast } from '../kit/ui/index.ts';
-import { ActivityMark, RowFacts } from './SessionRows.tsx';
-import { backgroundSessions, sessionActivity, workText } from './session-activity.ts';
+import { HarnessIcon } from './HarnessIcon.tsx';
+import { activityText, backgroundSessions, sessionActivity, workText } from './session-activity.ts';
 import type { SessionActivity } from './session-activity.ts';
+import { elapsed } from './session-running.ts';
 
 type Activity = (id: string) => SessionActivity | undefined;
-export type StartedWork = { row: Session; activity: SessionActivity; running: boolean };
+export type StartedWork = { row: Session; activity: SessionActivity; running: boolean; since?: number };
 
 export function workSummary(rows: readonly Session[], activity: Activity) {
   const states = rows.map(row => workText(activity(row.id)));
@@ -22,11 +23,11 @@ export function useStartedWork(id: string, { list }: Connection): StartedWork[] 
   const activityOf = sessionActivity([], list, new Set(), backgroundSessions(list, host));
   return list.sessions.filter(row => row.startedBy === id && !row.archived).flatMap(row => {
     const activity = activityOf(row.id);
-    return activity ? [{ row, activity, running: list.running.includes(row.id) }] : [];
+    return activity ? [{ row, activity, running: list.running.includes(row.id), since: activity === 'awaiting' ? undefined : list.workingSince?.[row.id] }] : [];
   });
 }
 
-export function StartedItem({ row, activity, running, onOpen, onStop }: StartedWork & { onOpen: () => void; onStop: () => Promise<unknown> }) {
+export function StartedItem({ row, activity, running, since, now, onOpen, onStop }: StartedWork & { now: number; onOpen: () => void; onStop: () => Promise<unknown> }) {
   const [stopping, setStopping] = useState(false);
   async function stop() {
     setStopping(true);
@@ -34,14 +35,17 @@ export function StartedItem({ row, activity, running, onOpen, onStop }: StartedW
     catch (error) { toast(`没能停止「${row.title}」：${errorText(error)}`, { tone: 'error' }); }
     finally { setStopping(false); }
   }
+  const state = activity === 'awaiting' ? workText(activity) : activityText.running;
   return <li className="session-running-started">
-    <button type="button" onClick={onOpen}>
-      <span><ActivityMark activity={activity} /><span className="session-running-name">{row.title}</span>
-        <span className="session-running-time">{workText(activity)}</span></span>
-      <RowFacts row={row} started />
+    <button type="button" title={[row.agent?.name ?? '普通会话', row.title, harnessLabel(row.harness), state].join(' · ')} onClick={onOpen}>
+      {row.harness === 'unknown' ? <SessionIcon name="prompt" /> : <HarnessIcon harness={row.harness} />}
+      <span className="session-running-name">{row.title}</span>
+      <span className="session-running-state" data-activity={activity}>{state}</span>
+      {since !== undefined && <span className="session-running-time">{elapsed(since, now)}</span>}
     </button>
-    {running && <button type="button" aria-label={`停止「${row.title}」`} disabled={stopping} onClick={() => void stop()}>
-      <SessionIcon name="stop" />停止</button>}
+    {running && <button type="button" title="停止" aria-label={`停止「${row.title}」`} disabled={stopping} onClick={() => void stop()}>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" strokeWidth="2.2" />
+        <rect x="8" y="8" width="8" height="8" rx="1.2" fill="currentColor" /></svg></button>}
   </li>;
 }
 

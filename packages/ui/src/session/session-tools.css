@@ -177,12 +177,11 @@
 .session-facts:not([data-started]) > :first-child { flex: 1; min-width: 0; }
 .session-facts > .pf-tag[data-tone], .session-facts:not([data-started]) > :first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* The facts take the whole width, below the stop as well. */
-.session-running-started { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
-.session-view .session-running-started > button:first-child { display: grid; grid-area: 1 / 1 / 3 / 3; grid-template: subgrid / subgrid; gap: 0; }
-.session-running-started > button:first-child > :first-child { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.session-running-started .session-facts { grid-column: 1 / -1; color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); }
-.session-view .session-running-started > button + button { grid-area: 1 / 2; width: auto; gap: 4px; color: var(--muted); }
+/* 16px in the 13px place of a sub-agent's icon, so the titles line up. */
+.session-running .session-running-started svg { flex: none; width: 16px; height: 16px; margin-inline: -1.5px; }
+.session-running-started { display: flex; }
+.session-view .session-running-started > button:first-child { flex: 1; min-width: 0; }
+.session-view .session-running-started > button + button { flex: none; justify-content: center; width: auto; color: var(--red); }
 
 .session-view .session-running button:not(:disabled):hover {
   background: var(--hover);
@@ -232,6 +231,8 @@
   font-size: calc(11px * var(--pf-ui-scale, 1));
   font-variant-numeric: tabular-nums;
 }
+
+.session-running-state[data-activity='awaiting'] { color: var(--amber); animation: none; }
 
 @keyframes session-running-pulse {
   50% { opacity: .5; }

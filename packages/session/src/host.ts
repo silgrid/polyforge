@@ -198,7 +198,12 @@ export class SessionHost {
 
   get cutShort(): boolean { return !this.stopped && !this.dialogs.size && (this.turn !== undefined || this.working > 0); }
 
-  private get working(): number { return [...this.background.values()].filter(task => task.kind !== 'cron').length; }
+  private get work(): BackgroundTask[] { return this.backgroundTasks().filter(task => task.kind !== 'cron'); }
+
+  private get working(): number { return this.work.length; }
+
+  /** When its turn began, else its oldest background work. */
+  get workingSince(): number | undefined { return this.turn?.since ?? (this.working ? Math.min(...this.work.map(task => task.startedAt!)) : undefined); }
 
   debug(): DebugSessionRow {
     const { slot, turn } = this;

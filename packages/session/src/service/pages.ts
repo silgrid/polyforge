@@ -83,12 +83,14 @@ export function createPages(options: SessionOptions, store: SessionStore,
     const runningSessionIds: string[] = [];
     const awaitingSessionIds: string[] = [];
     const backgroundSessionIds: string[] = [];
+    const workingSince: Record<string, number> = {};
     const sessions = [...store.sessions.values()].filter(session => !session.kind && session.dispatch !== 'step' && !editsAgent(session)).sort((a, b) => b.createdAt - a.createdAt).map(session => {
-      const status = hostOf(session.id)?.status();
+      const host = hostOf(session.id), status = host?.status(), since = host?.workingSince;
       const offer = status?.running || switching(session.id) ? undefined : chain.offer(session.id);
       if (status?.running || switching(session.id)) runningSessionIds.push(session.id);
       if (status?.awaitingInput) awaitingSessionIds.push(session.id);
       if (status?.background) backgroundSessionIds.push(session.id);
+      if (since !== undefined) workingSince[session.id] = since;
       let place = places.get(session.cwd);
       if (!place) places.set(session.cwd, place = { workspace: registry?.of(session.cwd) ?? null, deleted: registry?.deletedAt(session.cwd) });
       const { workspace, deleted } = place;
@@ -104,7 +106,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
         ...(deleted && { deletedWorkspace: deleted }),
       };
     });
-    return { sessions, runningSessionIds, awaitingSessionIds, backgroundSessionIds, defaultCwd: root };
+    return { sessions, runningSessionIds, awaitingSessionIds, backgroundSessionIds, workingSince, defaultCwd: root };
   }
 
   function choiceOf({ harness, model: own, effort: level }: AgentModel): Choice {

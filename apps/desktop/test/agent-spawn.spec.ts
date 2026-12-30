@@ -1,7 +1,7 @@
-// carries: packages/ui/src/session/StartedSessions.tsx, packages/ui/src/session/SessionView.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionPopover.tsx, packages/ui/src/session/SessionRunningList.tsx, packages/ui/src/session/model/session-groups.ts, packages/ui/src/session/list/index.ts, packages/ui/src/session/session-view.css, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, apps/desktop/src/renderer/app-shell.css
+// carries: packages/ui/src/session/StartedSessions.tsx, packages/ui/src/session/HarnessIcon.tsx, packages/ui/src/session/SessionView.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionPopover.tsx, packages/ui/src/session/SessionRunningList.tsx, packages/ui/src/session/model/session-groups.ts, packages/ui/src/session/list/index.ts, packages/ui/src/session/session-view.css, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, apps/desktop/src/renderer/app-shell.css
 import { expect, test } from '@playwright/test';
 import type { Page, Route } from '@playwright/test';
-import { parent, review, spawnWorld, tests } from './agent-spawn-fixture.ts';
+import { eachHarnessWorld, parent, review, spawnWorld, tests } from './agent-spawn-fixture.ts';
 import { signIn } from './page-fixture.ts';
 import { factProblems } from './row-facts.ts';
 
@@ -94,7 +94,6 @@ test('a started session shows its agent, the time and its Harness', async ({ pag
     await page.setViewportSize({ width, height: 860 });
     await expect(listed).toHaveCount(2);
     await expect(work(page).getByRole('button', { name: '停止「手机宽度跑测试」' })).toBeInViewport({ ratio: 1 });
-    expect(await factProblems(listed, /^$/), `the list at ${width}`).toEqual([]);
     for (const title of await listed.locator('.session-running-name').all()) {
       expect(await title.evaluate(element => element.scrollWidth - element.clientWidth)).toBe(0);
     }
@@ -173,7 +172,7 @@ test('what still works is in 后台 N, with the session\'s own tasks, and leads 
   await expect(button(page)).toHaveText('后台 3');
   await expect(button(page)).toHaveAccessibleName('后台：3 个子 Agent、任务或派出的会话在运行');
   await button(page).click();
-  await expect(work(page).getByRole('listitem')).toHaveText([/^手机宽度跑测试在跑普通会话\d分钟前Codex停止$/, /npm test/, /看时间/]);
+  await expect(work(page).getByRole('listitem')).toHaveText(['手机宽度跑测试运行中', /npm test/, /看时间/]);
   await work(page).getByRole('button', { name: /^手机宽度跑测试/ }).click();
   await expect(from(page)).toHaveText('由「修登录超时」派出，做完把结论交回去回到那个会话');
   expect((await from(page).boundingBox())!.height).toBeLessThanOrEqual(44);
@@ -191,7 +190,7 @@ test('one that waits for an answer is said before one that runs, is stopped from
   await expect(button(page)).toHaveText('后台 2 · 1 个待确认');
   await expect(button(page)).toHaveAccessibleName('后台：2 个子 Agent、任务或派出的会话在运行，1 个待确认');
   await button(page).click();
-  await expect(work(page).getByRole('listitem')).toHaveText([/^看登录超时的改动在跑代码审查\d分钟前pi停止$/, /^手机宽度跑测试待确认普通会话\d分钟前Codex停止$/]);
+  await expect(work(page).getByRole('listitem')).toHaveText(['看登录超时的改动运行中', '手机宽度跑测试待确认']);
   await expect(work(page).locator('[data-activity="awaiting"]')).toHaveCount(1);
   await work(page).getByRole('button', { name: '停止「看登录超时的改动」' }).click();
   await expect(button(page)).toHaveText('后台 1 · 1 个待确认');
@@ -213,11 +212,60 @@ test('one that has only background work left still runs, with nothing to stop, a
   await expect(button(page)).toHaveCount(0);
   await background(page, tests, { taskId: 'job', kind: 'bash', label: 'npm test' });
   await button(page).click();
-  await expect(work(page).getByRole('listitem')).toHaveText([/^手机宽度跑测试在跑普通会话\d分钟前Codex$/]);
+  await expect(work(page).getByRole('listitem')).toHaveText(['手机宽度跑测试运行中']);
   await expect(fold(page)).toHaveText('派出 2 个 · 1 个在跑');
   await page.keyboard.press('Escape');
   await menu(page, '修登录超时', '归档');
   await expect(asked(page)).toHaveText([along]);
+});
+
+test('in 后台 each started session is one line: the mark of its Harness, how long its turn runs or that it waits, and a red stop', async ({ page }) => {
+  expect((await page.request.post('/__fixture/reset', { data: eachHarnessWorld() })).ok()).toBe(true);
+  await signIn(page);
+  await row(page, '修登录超时 Claude Code').click();
+  await background(page, parent, { taskId: 'agent', kind: 'agent', label: '查一下重试', startedAt: Date.now() });
+  await button(page).click();
+  const item = (name: string) => work(page).getByRole('listitem').filter({ hasText: name });
+  for (const [name, harness, says, title] of [
+    ['看登录超时的改动', 'pi', /^看登录超时的改动运行中\d+ 秒$/, '代码审查 · 看登录超时的改动 · Pi · 运行中'],
+    ['手机宽度跑测试', 'codex', /^手机宽度跑测试运行中3 分 \d+ 秒$/, '普通会话 · 手机宽度跑测试 · Codex · 运行中'],
+    ['把这次改动', 'claude', /说明运行中1 小时 2 分 \d+ 秒$/, /^普通会话 · 把这次改动.* · Claude Code · 运行中$/],
+    ['选发布渠道', 'antigravity', '选发布渠道待确认', '普通会话 · 选发布渠道 · Antigravity · 待确认'],
+  ] as const) {
+    await expect(item(name).locator('[data-harness]')).toHaveAttribute('data-harness', harness);
+    await expect(item(name)).toHaveText(says);
+    await expect(item(name).getByRole('button').first()).toHaveAttribute('title', title);
+  }
+  const time = item('手机宽度跑测试').locator('.session-running-time'), before = await time.textContent();
+  await expect(time).not.toHaveText(before!);
+
+  const middle = (box: { y: number; height: number } | null) => box!.y + box!.height / 2;
+  const own = await item('查一下重试').boundingBox(), ownName = await item('查一下重试').locator('.session-running-name').boundingBox();
+  const colour = (name: string) => page.locator('.session-view').first().evaluate((view, value) => {
+    const probe = view.appendChild(Object.assign(document.createElement('i'), { style: `color:var(${value})` }));
+    const { color } = getComputedStyle(probe);
+    probe.remove();
+    return color;
+  }, name);
+  await expect(item('选发布渠道').locator('.session-running-state')).toHaveCSS('color', await colour('--amber'));
+  const started = page.locator('.session-running-started');
+  await expect(started).toHaveCount(4);
+  for (const one of await started.all()) {
+    const line = await one.boundingBox(), mark = await one.locator('svg').first().boundingBox(), stop = one.getByRole('button', { name: /^停止「/ });
+    expect(line!.height).toBe(own!.height);
+    for (const part of await one.locator('svg, .session-running-name, .session-running-state').all()) expect(Math.abs(middle(await part.boundingBox()) - middle(line))).toBeLessThan(1.5);
+    const name = await one.locator('.session-running-name').boundingBox();
+    expect(Math.abs((name!.x - line!.x) - (ownName!.x - own!.x))).toBeLessThan(1);
+    await expect(stop).toHaveText('');
+    await expect(stop).toHaveAttribute('title', '停止');
+    await expect(stop).toHaveCSS('color', await colour('--red'));
+    expect((await stop.locator('svg').boundingBox())!.height).toBe(mark!.height);
+  }
+
+  await item('选发布渠道').getByRole('button', { name: '停止「选发布渠道」' }).click();
+  await expect(started).toHaveCount(3);
+  await expect(from(page)).toHaveCount(0);
+  await expect(row(page, '修登录超时 Claude Code')).toHaveAttribute('aria-current', 'true');
 });
 
 test('stopping a started session from the list says when it fails, then ends it, and the button goes', async ({ page }) => {

@@ -323,6 +323,37 @@ test('archive rechecks the session after awaiting close, so a turn restarted mea
   await running;
 });
 
+test('the list says since when a session works: this turn, the next one anew, then its oldest background work', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+  const { workspace, control, service } = await fixture(t);
+  const { id } = await service.start(owner, { harness: 'pi', cwd: workspace });
+  const since = () => service.rows(owner).workingSince;
+  const turn = async () => {
+    await service.deliver(owner, { id, text: 'hold' });
+    await new Promise(resolve => setImmediate(resolve));
+  };
+  assert.deepEqual(since(), {});
+  await turn();
+  t.mock.timers.tick(5_000);
+  assert.deepEqual(since(), { [id]: 1_000_000 });
+  control.release!();
+  assert.deepEqual(since(), {});
+  await turn();
+  assert.deepEqual(since(), { [id]: 1_005_000 });
+  const task = (taskId: string, startedAt: number, status: string, kind = 'bash') =>
+    control.starts.at(-1)!.onEvent({ type: 'background_task', taskId, kind, label: taskId, status, startedAt });
+  task('timer', 1, 'running', 'cron');
+  task('late', 1_003_000, 'running');
+  task('early', 1_002_000, 'running');
+  assert.deepEqual(since(), { [id]: 1_005_000 });
+  control.release!();
+  assert.deepEqual(since(), { [id]: 1_002_000 });
+  task('early', 1_002_000, 'completed');
+  assert.deepEqual(since(), { [id]: 1_003_000 });
+  task('late', 1_003_000, 'completed');
+  assert.deepEqual(since(), {});
+});
+
 test('rows and each status list omit step sessions while the step transcript stays open', async t => {
   const { workspace, service } = await fixture(t);
   const ordinary = await service.start(owner, { harness: 'pi', cwd: workspace });

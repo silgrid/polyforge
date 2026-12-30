@@ -120,6 +120,15 @@ Other third-party material
     @primer/primitives 7.10.0 (https://github.com/primer/primitives),
     dist/json/colors/light.json, MIT License; Copyright (c) 2018 GitHub Inc.
 
+- packages/ui/src/session/HarnessIcon.tsx holds the marks of Claude Code,
+  Codex and Antigravity from Lobe Icons
+  (https://github.com/lobehub/lobe-icons, @lobehub/icons-static-svg
+  1.107.0: icons/claudecode.svg, codex.svg and antigravity.svg), their paths
+  unchanged, each with a fill colour added, MIT License; Copyright (c) 2023
+  LobeHub; and the mark of Pi (https://pi.dev) in three colours. The names
+  and marks belong to their owners and only say which harness a session runs
+  on.
+
   Each MIT-licensed source above is used under its copyright line as given
   there and this permission notice, which every one of them carries:
 

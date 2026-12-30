@@ -552,6 +552,7 @@ code.session-running-detail-kind {
 
 @media (max-width: 700px), (any-pointer: coarse) {
   .session-view :is(.session-popover, .session-running-popover) .session-running button {
+    min-width: 44px;
     min-height: 44px;
   }
 }
