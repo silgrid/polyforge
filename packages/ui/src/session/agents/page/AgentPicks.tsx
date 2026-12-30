@@ -7,24 +7,28 @@ import type { SettingsChoice } from '@polyforge/ui/kit/components';
 import { claudeModelName, connectionName } from '../../../models/index.ts';
 import type { SettingsHarnessCatalogs, SettingsHarnessDefaults } from '../../../models/index.ts';
 
-const follow: SettingsChoice = { value: '', label: '跟随主机设置' };
+export const follow: SettingsChoice = { value: '', label: '跟随主机设置' };
 const harnesses = ['claude', 'pi', 'codex', 'antigravity'] as const;
 const valueOf = ({ id, provider }: ModelRef) => JSON.stringify(provider ? { id, provider } : { id });
 const nameOf = (name: string, provider?: string, providerName?: string) =>
   provider ? `${name} · ${connectionName(provider, providerName)}` : name;
+
+/** Changes a value saved as a whole: the next change starts from the one still on its way. */
+export function useWhole<T>(value: T, save: (value: T) => Promise<unknown>) {
+  const saving = useRef<{ value: T }>(undefined);
+  return async (next: (value: T) => T) => {
+    const mine = saving.current = { value: next(saving.current ? saving.current.value : value) };
+    try { await save(mine.value); }
+    finally { if (saving.current === mine) saving.current = undefined; }
+  };
+}
 
 export function AgentPicks({ agent, harnessCatalogs, sessionDefaults, onChange }: {
   agent: Picks; harnessCatalogs?: SettingsHarnessCatalogs; sessionDefaults?: readonly SettingsHarnessDefaults[];
   onChange: (picks: Picks) => Promise<unknown>;
 }) {
   const { harness, model, effort, access } = agent;
-  const saving = useRef<Picks>(undefined);
-  async function change(next: (picks: Picks) => Picks) {
-    const picks = next(saving.current ?? { harness, model, effort, access });
-    saving.current = picks;
-    try { await onChange(picks); }
-    finally { if (saving.current === picks) saving.current = undefined; }
-  }
+  const change = useWhole<Picks>({ harness, model, effort, access }, onChange);
 
   const models = (harness && harnessCatalogs?.[harness]) ?? [];
   const defaults = sessionDefaults?.find(row => harness ? row.harness === harness : harnesses.some(id => id === row.harness) && row.permission?.presets.length);
@@ -61,14 +65,17 @@ export function AgentPicks({ agent, harnessCatalogs, sessionDefaults, onChange }
   </div>;
 }
 
-function Pick({ label, value = '', options, hint, disabled, onChange }: {
+export function Pick({ label, value = '', options, hint, disabled, onChange }: {
   label: string; value?: string; options: SettingsChoice[]; hint?: ReactNode; disabled?: boolean; onChange: (value: string) => Promise<void>;
 }) {
-  return <div className="desktop-field">
-    <span className="desktop-field-label" aria-hidden="true">{label}</span>
+  return <Field label={label}>
     <InlineSelect layout="bare" label={label} value={value} options={options} disabled={disabled} onChange={onChange} />
     {hint && <small className="desktop-field-hint">{hint}</small>}
-  </div>;
+  </Field>;
+}
+
+export function Field({ label, children }: { label: string; children: ReactNode }) {
+  return <div className="desktop-field"><span className="desktop-field-label" aria-hidden="true">{label}</span>{children}</div>;
 }
 
 export function ShareSwitch(props: { checked: boolean; onChange: (shared: boolean) => Promise<void> }) {

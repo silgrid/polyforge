@@ -165,7 +165,7 @@ to any other.
   can run commands. A command can change files too, and nothing stops that.
 - **A change is for new sessions.** A session keeps the name and prompt it was
   opened with, also when the agent is changed or deleted. The settings can be
-  changed in the session as usual.
+  changed in the session as usual. When to hand over is the exception: see "Settings" of a long session below.
 
 Agents stay on this host and teammates do not see them. Their sessions follow
 「会话公开给队友」 of the host until you move an agent's own 「公开给队友」 switch.
@@ -216,6 +216,8 @@ session opened with it.
   themselves, and its letters are its own again.
 - **Settings.** 「设置 › 此主机 › 运行」 has 「会话自动交接」, 「消息条数」 and 「记录文件大小（MB）」 for all sessions of the host, the
   ticket butlers too. Switched off, a session that long only gets the yellow button; 0 leaves a line out.
+  An agent can have its own three, below 「权限」 on its page: what you leave at 「跟随主机」 follows the host. They hold at
+  once for all sessions opened with it, also those already open; one already past a new line only gets the yellow button.
 - A started session has no button: it hands its result back when it is done.
 
 ## Core concepts

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { errorText } from '@polyforge/contract';
-import type { AgentChange, AgentDraft, Session, Workspace } from '@polyforge/contract';
+import type { AgentChange, AgentDraft, AgentsReply, Session, Workspace } from '@polyforge/contract';
 import { BackIcon, Button, ErrorDetail, RemoveButton, SplitEditor, toast, useAction, useClosed } from '@polyforge/ui/kit/components';
 import type { SettingsHarnessCatalogs, SettingsHarnessDefaults } from '../../../models/index.ts';
 import { holdText, openingProject, takeTextBack, useDraftText, writeHeld } from '../drafts.ts';
@@ -9,6 +9,7 @@ import type { DraftField } from '../drafts.ts';
 import { MenuPopup } from '../MenuPopup.tsx';
 import { projectName, projectsIn } from '../../model/session-groups.ts';
 import { placeOf, ProjectRows } from '../ProjectRows.tsx';
+import { AgentHandover } from './AgentHandover.tsx';
 import { AgentPicks, ShareSwitch } from './AgentPicks.tsx';
 
 const promptLimit = 20_000;
@@ -28,10 +29,10 @@ export type AgentEditorProps = {
 export const draftName = ({ name }: AgentDraft) => name.trim() || '未命名';
 export const dropLabel = ({ fresh }: AgentDraft) => fresh ? '丢弃' : '放弃修改';
 
-export function AgentEditor({ draft, workspaces, change, reload, harnessCatalogs, sessionDefaults, publicSessions, ensureSession, renderSession,
+export function AgentEditor({ draft, workspaces, change, reload, harnessCatalogs, sessionDefaults, hostHandover, publicSessions, ensureSession, renderSession,
   sessionShare, onSessionShare, onSaved, onDrop, onBack }: AgentEditorProps & {
   draft: AgentDraft; workspaces: Workspace[]; change: (input: AgentChange) => Promise<string | undefined>; reload: () => void;
-  harnessCatalogs?: SettingsHarnessCatalogs; sessionDefaults?: readonly SettingsHarnessDefaults[]; publicSessions: boolean;
+  harnessCatalogs?: SettingsHarnessCatalogs; sessionDefaults?: readonly SettingsHarnessDefaults[]; hostHandover?: AgentsReply['handover']; publicSessions: boolean;
   onSaved: (id?: string) => void; onDrop: () => void; onBack: () => void;
 }) {
   const { id, fresh, problem } = draft;
@@ -158,6 +159,7 @@ export function AgentEditor({ draft, workspaces, change, reload, harnessCatalogs
         </section>
         {!problem && <>
           <AgentPicks agent={draft} harnessCatalogs={harnessCatalogs} sessionDefaults={sessionDefaults} onChange={picks => write({ picks })} />
+          <AgentHandover own={draft.handover} host={hostHandover} onChange={handover => write({ handover })} />
           <ShareSwitch checked={draft.public ?? publicSessions} onChange={async shared => { await write({ public: shared }); }} />
         </>}
       </article>} />

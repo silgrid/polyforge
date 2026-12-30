@@ -9,7 +9,7 @@ export type AgentsClient = { agents(): Promise<AgentsReply>; changeAgent(input: 
 
 export type AgentsIcon = ComponentType<{ name: 'session' | 'agent' | 'folder' | 'settings' | 'search' }>;
 
-type Read = { agents: Agent[]; drafts: AgentDraft[]; error?: string };
+type Read = { agents: Agent[]; drafts: AgentDraft[]; handover?: AgentsReply['handover']; error?: string };
 const none: Read = { agents: [], drafts: [] };
 
 function createStore(client: AgentsClient) {
@@ -30,8 +30,8 @@ function createStore(client: AgentsClient) {
     async read(lost: () => void) {
       const mine = ++turn;
       try {
-        const { agents, drafts } = await client.agents();
-        if (turn === mine) publish({ agents, drafts });
+        const { agents, drafts, handover } = await client.agents();
+        if (turn === mine) publish({ agents, drafts, handover });
       } catch (error) {
         if (connectionLost(error)) lost();
         else publish({ ...state, error: errorText(error) });
@@ -40,8 +40,8 @@ function createStore(client: AgentsClient) {
     async change(input: AgentChange) {
       turn++;
       try {
-        const { agents, drafts, saved } = await client.changeAgent(input);
-        publish({ agents, drafts });
+        const { agents, drafts, handover, saved } = await client.changeAgent(input);
+        publish({ agents, drafts, handover });
         return saved;
       } finally { turn++; }
     },
@@ -58,8 +58,8 @@ function storeOf(client: AgentsClient) {
 
 const still = () => () => {};
 
-export function useAgents(client: AgentsClient | undefined): {
-  agents: Agent[]; drafts: AgentDraft[]; error?: string; change(input: AgentChange): Promise<string | undefined>; reload(): void;
+export function useAgents(client: AgentsClient | undefined): Read & {
+  change(input: AgentChange): Promise<string | undefined>; reload(): void;
 } {
   const store = client && storeOf(client);
   const state = useSyncExternalStore(store?.subscribe ?? still, store?.snapshot ?? (() => none));

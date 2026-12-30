@@ -1,11 +1,13 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { isCandidateHarness, object as record, readPicks, type Agent, type AgentPicks } from '@polyforge/contract';
+import { isDeepStrictEqual } from 'node:util';
+import { handoverRanges, inRange, isCandidateHarness, object as record, rangeText, readPicks, type Agent, type AgentHandover, type AgentPicks } from '@polyforge/contract';
 import { failure } from '@polyforge/kernel';
 import { writeFileAtomic } from '@polyforge/settings';
 import { presetIds } from './access/index.ts';
 
-type Settings = { picks?: AgentPicks; public?: boolean };
+/** `handoverSince`: when `handover` last changed. */
+type Settings = { picks?: AgentPicks; public?: boolean; handover?: AgentHandover; handoverSince?: number };
 type Saved = { builtin: Record<string, Settings>; own: (Pick<Agent, 'id' | 'name' | 'note' | 'prompt' | 'opening' | 'openings'> & Settings)[] };
 
 export const maxAgentRequestBytes = 256 * 1024;
@@ -44,6 +46,12 @@ function said(value: unknown): value is string {
   return value.trim() !== '';
 }
 
+function line(name: 'messages' | 'megabytes', label: string, value: unknown) {
+  if (value === undefined) return {};
+  if (!inRange(handoverRanges[name], value)) throw failure(400, `${label}（handover.${name}）不对。${rangeText(handoverRanges[name])}`);
+  return { [name]: value };
+}
+
 export const agentFields = {
   name(value: unknown) {
     const name = typeof value === 'string' ? value.trim() : '';
@@ -69,6 +77,14 @@ export const agentFields = {
   public(value: unknown) {
     if (typeof value !== 'boolean') throw failure(400, '公开状态无效。');
     return { public: value };
+  },
+  handover(value: unknown): Pick<Agent, 'handover'> {
+    const written = record(value);
+    if (!written) throw failure(400, '交接条件要写成 {"auto": false, "messages": 3000, "megabytes": 0}，三项都可以不写。');
+    const { auto, messages, megabytes } = written;
+    if (auto !== undefined && typeof auto !== 'boolean') throw failure(400, '会话自动交接（handover.auto）只能写 true 或 false。');
+    const handover = { ...(auto !== undefined && { auto }), ...line('messages', '消息条数', messages), ...line('megabytes', '文件大小', megabytes) };
+    return Object.keys(handover).length ? { handover } : {};
   },
   picks(value: unknown) {
     const { harness, model, effort, access } = record(value) ?? {};
@@ -101,31 +117,41 @@ export function createAgents(state: string) {
   const list = ({ builtin, own }: Saved): Agent[] => [
     ...builtins.map(agent => ({ ...agent, ...builtin[agent.id], builtin: true })),
     ...own.map(agent => ({ ...agent, builtin: false })),
-  ].map(({ picks, ...agent }) => ({ ...agent, ...picks }));
+  ].map(({ picks, handoverSince: _since, ...agent }) => ({ ...agent, ...picks }));
 
   function write(saved: Saved): void {
     try { writeFileAtomic(file, `${JSON.stringify(saved, null, 2)}\n`); }
     catch { throw failure(503, '无法保存智能体。'); }
   }
 
-  function put({ id, name, note, prompt, opening, openings, public: shared, ...picks }: Omit<Agent, 'builtin'>): void {
-    const saved = load(), at = saved.own.findIndex(row => row.id === id);
-    saved.own[at < 0 ? saved.own.length : at] = { id, name, note, prompt, opening, openings, picks, public: shared };
+  function put({ id, name, note, prompt, opening, openings, handover, public: shared, ...picks }: Omit<Agent, 'builtin'>): void {
+    const saved = load(), at = saved.own.findIndex(row => row.id === id), before = saved.own[at];
+    saved.own[at < 0 ? saved.own.length : at] = { id, name, note, prompt, opening, openings, picks, public: shared,
+      handover, handoverSince: isDeepStrictEqual(before?.handover, handover) ? before?.handoverSince : Date.now() };
     write(saved);
   }
 
   function change({ action, id, change: setting }: Record<string, unknown>): void {
     if (action !== 'change' && action !== 'delete') throw failure(400, '智能体请求无效。');
-    const edited = action === 'change' ? editOf({ picks: agentFields.picks, public: agentFields.public }, setting) : undefined;
+    const edited = action === 'change' ? editOf({ picks: agentFields.picks, public: agentFields.public, handover: agentFields.handover }, setting) : undefined;
     const saved = load();
     const builtin = builtins.find(agent => agent.id === id);
     const at = saved.own.findIndex(agent => agent.id === id);
     if (builtin && !edited) throw failure(400, '内置的智能体不能删除。');
     if (!builtin && at < 0) throw failure(404, '这个智能体已经不在了。');
-    if (edited) Object.assign(builtin ? saved.builtin[builtin.id] ??= {} : saved.own[at]!, edited);
-    else saved.own.splice(at, 1);
+    if (edited) {
+      const row = builtin ? saved.builtin[builtin.id] ??= {} : saved.own[at]!, { handover } = row;
+      if (record(setting)!.handover) delete row.handover;
+      Object.assign(row, edited);
+      if (!isDeepStrictEqual(row.handover, handover)) row.handoverSince = Date.now();
+    } else saved.own.splice(at, 1);
     write(saved);
   }
 
-  return { read: () => list(load()), change, put };
+  function handovers(): Map<string, Settings> {
+    const { builtin, own } = load();
+    return new Map([...Object.entries(builtin), ...own.map((row): [string, Settings] => [row.id, row])]);
+  }
+
+  return { read: () => list(load()), handovers, change, put };
 }

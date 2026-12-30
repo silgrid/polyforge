@@ -1,7 +1,7 @@
 // carries: packages/ui/src/session/agents/*, packages/ui/src/session/agents/page/*, packages/ui/src/kit/Pager.tsx, packages/ui/src/kit/pager.css, packages/ui/src/kit/page-range.ts, packages/ui/src/kit/SplitEditor.tsx, packages/ui/src/kit/split-editor.css, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/SessionRows.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/refresh-check.ts, apps/desktop/src/renderer/pages/ListedSession.tsx
 import { expect, test } from '@playwright/test';
 import type { Page, Route } from '@playwright/test';
-import { box, button, changes, content, detail, drafted, editor, fixture, follow, list, main, message, notes, open, opens, picked, prompts, refuseWrites,
+import { box, button, changes, content, detail, drafted, editor, fixture, follow, line, list, main, message, notes, open, opens, picked, prompts, refuseWrites,
   reviewer, row, runsWorld, spaces, world } from './agents-fixture.ts';
 
 test.use({ viewport: { width: 1360, height: 880 } });
@@ -250,7 +250,8 @@ test('an agent of one\'s own is changed in its draft, which 编辑 opens again; 
   await open(page);
   const sent = changes(page);
   await row(page, '整理发布说明').click();
-  await expect(detail(page).getByRole('textbox')).toHaveCount(0);
+  for (const name of ['消息条数', '文件大小（MB）'] as const) await expect(line(page, name)).toBeVisible();
+  await expect(detail(page).getByRole('textbox')).toHaveCount(2);
   await button(page, '编辑').click();
   await expect(editor(page).getByRole('heading', { name: '编辑「整理发布说明」' })).toBeVisible();
   await expect(tag(page)).toHaveText('还没改动');

@@ -51,6 +51,9 @@
 .agents-note { margin: 0; overflow-wrap: anywhere; }
 
 .agents-picks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }
+.agents-picks.agents-handover { grid-template-columns: repeat(auto-fit, minmax(min(100%, 314px * var(--pf-ui-scale, 1)), 1fr)); }
+.agents-lines { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }
+.agents-detail .agents-lines .pf-inline-input:placeholder-shown { padding-inline-end: 8px; }
 .agents-picks .desktop-field .pf-inline-select { flex: 1; padding-block: 0; }
 .agents-picks .pf-inline-instant > .pf-inline-status { inset-inline: auto 28px; }
 .agents-picks .desktop-field-hint > span { display: block; }
