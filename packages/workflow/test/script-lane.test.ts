@@ -106,8 +106,8 @@ test('the example of the authoring skill can be saved and validated', async t =>
   const { custom, lanes, copy } = await setup(t);
   const skill = await readFile(new URL('../../../skills/lane-authoring/SKILL.md', import.meta.url), 'utf8');
   const files = Object.fromEntries([...skill.matchAll(/^```\w+ weekly\/(\S+)\n([\s\S]*?)^```$/gm)].map(match => [match[1]!, match[2]!]));
-  assert.deepEqual(Object.keys(files).sort(), ['LANE.md', 'scripts/collect.ts', 'scripts/lib/words.ts', 'steps/write.md']);
-  const saved = await lanes.saveCopy(await copy(files));
-  assert.deepEqual(saved.files, files);
+  assert.deepEqual(Object.keys(files).sort(), ['LANE.md', 'scripts/collect.ts', 'scripts/lib/words.ts', 'steps/write.md', 'trial.yaml']);
+  const saved = await lanes.saveCopy(await copy(files)), { 'trial.yaml': trial, ...kept } = files;
+  assert.deepEqual([saved.files, saved.trial], [kept, trial]);
   assert.equal((await readLaneDirectory(join(custom, 'weekly'))).hash, saved.hash);
 });

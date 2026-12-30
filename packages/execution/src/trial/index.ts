@@ -2,11 +2,11 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { LANE_TRIAL_PATHS, type LaneHeader, type LaneStep, type LaneTrial, type LaneTrialPath, type LaneTrialRow } from '@polyforge/contract';
+import { LANE_TRIAL_PATHS, scriptOf, type LaneHeader, type LaneStep, type LaneTrial, type LaneTrialPath, type LaneTrialRow } from '@polyforge/contract';
 import { ERROR_CODES } from '@polyforge/contract/host';
 import { PfError } from '@polyforge/kernel';
-import { oweKey, parseTrial, type TrialItem, type TrialSays, type TrialScript } from '@polyforge/workflow/host';
-import { Guard, Slots, type Tool } from '../guard/index.ts';
+import { freezeHeader, oweKey, parseTrial, type TrialItem, type TrialSays, type TrialScript } from '@polyforge/workflow/host';
+import { Guard, Slots, type Run, type ScriptEnd, type Tool } from '../guard/index.ts';
 import { git } from '../taskrepo/index.ts';
 import { check, planFor } from '../tools/check.ts';
 import { checkDone, checkMerge } from '../tools/done.ts';
@@ -62,16 +62,18 @@ async function walk(header: LaneHeader, { items, end }: { items: TrialItem[]; en
   }
 
   async function work(step: LaneStep, says: TrialSays) {
-    const run = await guard.apply(wi, { kind: 'step.started', step: step.id, session });
+    const script = scriptOf(step);
+    const run = await guard.apply(wi, script ? { kind: 'tool.started', tool: 'script', step: step.id } : { kind: 'step.started', step: step.id, session });
     if (says.code) await commit('code.txt', `${versions.length}`);
     const now = await heads(run);
     const owed = (step.owes ?? []).map(oweKey).filter(key => !says.missing?.includes(key));
     const names = (kind: string) => owed.filter(key => key.startsWith(`${kind}:`)).map(key => key.slice(kind.length + 1));
     for (const file of names('file')) put(dir, file, file.endsWith('.json') ? '{}' : 'trial\n');
-    for (const label of new Set([...names('evidence'), ...says.red ?? []])) {
+    const red = script && says.status ? [step.id] : says.red ?? [];
+    for (const label of new Set([...script ? [step.id] : names('evidence'), ...red])) {
       const planned = await planFor(run, dir, step.id, label);
       for (const { argv, cwd } of planned?.commands.length ? planned.commands : [{ argv: ['true'], cwd: code }]) {
-        append(join(dir, 'evidence.jsonl'), { id: `${step.id}@${run.round}`, step: step.id, round: run.round, session, heads: now, label, repo, argv, cwd, exit: says.red?.includes(label) ? 1 : 0 });
+        append(join(dir, 'evidence.jsonl'), { id: `${step.id}@${run.round}`, step: step.id, round: run.round, ...(!script && { session }), heads: now, label, repo, argv, cwd, exit: red.includes(label) ? 1 : 0 });
       }
     }
     const fields = { ...Object.fromEntries(names('handoff').map(name => [name, name === 'verdict' ? 'merge' : 'trial'])), ...says.handoff };
@@ -82,7 +84,13 @@ async function walk(header: LaneHeader, { items, end }: { items: TrialItem[]; en
       if (!(error instanceof PfError)) throw error;
       return stop('extra', `${step.id} 的交接不合格式：${error.detail}（${lines.join('，')}）`);
     }
-    await guard.handoff(wi, session, async active => handoff(dir, active, now, input, read));
+    const hand = (active: Run) => handoff(dir, active, now, input, read);
+    if (script) {
+      await guard.endTool(wi, run, active => {
+        hand(active);
+        return { kind: 'tool.done', tool: 'script', result: { status: input.status, exit: says.status ? 1 : 0, text: 'trial', fields: read, log: '', output: '' } satisfies ScriptEnd };
+      });
+    } else await guard.handoff(wi, session, async active => hand(active));
     if (says.status) return true;
     const short = (await check(guard.get(wi), dir, step.id)).filter(({ status }) => status !== 'ok').map(({ owe }) => owe);
     return !short.length || stop('extra', `${step.id} 少交了 ${short.join('、')}，票管家按手册会退回去补`);
@@ -114,7 +122,7 @@ async function walk(header: LaneHeader, { items, end }: { items: TrialItem[]; en
       const step = header.steps.find(s => s.id === id)!;
       if (!await move(step)) return;
       row.steps.push(id);
-      if (!await (step.run === 'session' ? work(step, says) : use(step, says))) return;
+      if (!await (step.run === 'session' || scriptOf(step) ? work(step, says) : use(step, says))) return;
     }
     row.end = end;
     if (end === 'done') await passes(() => checkDone(options, { wi, why: 'trial' }));
@@ -130,7 +138,7 @@ async function walk(header: LaneHeader, { items, end }: { items: TrialItem[]; en
     await git(code, 'init', '-q', '-b', 'trial');
     await commit('.polyforge/verify-scope.conf', conf);
     base = tip();
-    await guard.open(wi, { project: 'trial', header, repos: [{ name: repo, dir: code, branch: 'trial', target: 'main', base }], lane_pin: {} }, {});
+    await guard.open(wi, { project: 'trial', header: freezeHeader(header), repos: [{ name: repo, dir: code, branch: 'trial', target: 'main', base }], lane_pin: {} }, {});
     await play();
   } finally {
     await guard.close();

@@ -1,4 +1,5 @@
-import type { LedgerEntry, ToolDone } from '@polyforge/execution/model';
+import { scriptEnd, type LedgerEntry, type ToolDone } from '@polyforge/execution/model';
+import { causeWords, scriptWords } from '@polyforge/ui/session/model';
 
 export function stepTool(ledger: readonly LedgerEntry[], step: string): ToolDone | undefined {
   let open = false, done: ToolDone | undefined;
@@ -23,6 +24,7 @@ export const queues = ({ tool, result }: ToolDone) => tool === 'sync' && (result
 
 export function toolLines(done: ToolDone | undefined): ToolLine[] {
   if (!done) return [{ text: '正在执行，还没有结果。' }];
+  if (done.tool === 'script') return [{ text: `${scriptWords(scriptEnd(done)?.status, done.cause)}${done.cause ? `：${causeWords(done.cause)}` : ''}。` }];
   if (done.cause) return [{ text: done.cause === 'station_restart' ? '主机重启，这次没跑完。' : `没有成功：${done.cause}` }];
   if (queues(done)) return [{ text: '别的票正在合并，排队等合并锁，轮到了自动接着跑。' }];
   const repos = (done.result as { repos?: RepoResult[] } | undefined)?.repos ?? [];

@@ -43,7 +43,7 @@ confirms. The review checks the lane's `fits`.
 | `id` | yes | Unique in the lane; matches `[a-z][a-z0-9-]*`. `session` and `butler` are reserved. Used in decisions, overrides and evidence. |
 | `run` | yes | `session` for an agent, one of `tool:sync`, `tool:publish`, `tool:merge` for a deterministic action, or `scripts/<name>.ts` for [your own script](#your-own-script). |
 | `brief` | for sessions | Path to an existing Markdown file relative to the lane, without empty, `.` or `..` components. Sync may carry a conflict brief; a script step has none. |
-| `budget` | for scripts | Positive duration such as `1h30m` (units `h`, `m`, `s`, `ms`); otherwise the host step timeout. On expiry stop the session and notify the butler. |
+| `budget` | for scripts | Positive duration such as `1h30m` (units `h`, `m`, `s`, `ms`); otherwise the host step timeout. On expiry the session or the script is stopped and the butler notified. |
 | `interrupt` | no | Only on a script step, and only `never`: a host update waits for the script to finish, at most its `budget`. Without it the update stops the script. |
 | `metric` | no | Summary column the step's rounds fill: `review`, `fixup` or `verification`. A `review` step's handoff `verdict` must be `merge`, `fixup` or `redo`; other steps' `verdict` is unrestricted. |
 | `back` | no | List of existing step IDs. Draw return arrows and advise the butler; **not** a guard constraint. |
@@ -80,6 +80,23 @@ It returns `{ status, text, fields }`: `status` is `done`, `fail` or `ask`,
 that become the handoff's header fields. A script that throws, or returns
 anything else, has failed.
 
+The host writes the result as the step's handoff and as one row of evidence,
+labelled with the step's id: exit 0 for `done`, 1 for `fail` and `ask`. So
+`owes` and `done` name a script step's `handoff` fields and
+`{evidence: <step id>}` as they name a session's. A script that runs past its
+`budget`, is stopped, or exits without a result is handed off as `fail` with
+the reason and the last lines of its log. One the host's own restart cut short
+has no handoff and no evidence, unless its result was already whole: then the
+host records it when it is back and does not run the script again. Only what
+the step's latest round brought counts.
+
+The butler starts it with `pf agent start --role step`, as it starts a session,
+without `--model`; it takes one of the host's running slots, and its end wakes
+the butler as `tool.done` with `tool: script` and the `result`. While it runs
+no other step can be dispatched; steps that are awake stay awake, and letters
+wake the others. The script's environment is a session step's without any
+token, so `pf` refuses to act there.
+
 With a script step in the lane, every text file under `scripts/` is part of the
 lane: it is saved, versioned and frozen with it. A script imports only `.ts`
 files under `scripts/`, with the extension written out, and Node's own modules
@@ -90,7 +107,9 @@ script that breaks these rules and name the file.
 
 A script may be stopped halfway and run again, so write it to be repeatable. It
 does not file tickets or send letters with `pf`: it returns what it found, and
-the butler acts on it.
+the butler acts on it. A script's `done` counts as proof that the commits it ran
+on are verified, as a session's does, so do not put one that only sends word
+between a code change and its verification.
 
 ### Body
 
@@ -237,12 +256,14 @@ only queue; letters queued while a tool step runs, or while the ticket is parked
 
 A tool step (`tool:sync`, `tool:publish`, `tool:merge`) stops every awake member before it
 starts and queues incoming mail until `tool.done`; its output lists the members it stopped.
+A script step stops nobody and holds no mail back.
 `pf run stop <wi>` also stops every awake member, but only for that moment: the ticket stays
 active and later mail wakes members again (letters already queued and undelivered are
 delivered and may wake them immediately). Pause or park the ticket to keep members stopped.
 
 On a station restart or kill -9 the guard records the interrupted current step as
 `station_restart` and waits for the ticket butler's `pf agent start --role step <wi> <step> --resume`.
+What an interrupted script left running is ended first.
 Live woken members are not started again automatically: their `live` mark is cleared and the
 guard sends `member.failed` (cause `station_restart`) to the ticket butler once. Undelivered
 letters stay `pending` and are redelivered after the station connects, waking their recipient
@@ -302,7 +323,7 @@ minute after the reset the host tells the same session to go on, on the account
 in use then, and `quota` says until when. The wait counts against no budget and
 adds nothing to the ledger; pausing, stopping or canceling the ticket ends it.
 `pf agent start --role step <wi> <step> [--context TEXT] [--resume] [--harness H --model M [--effort E]]` starts or
-promotes a step session asynchronously: an awake step is promoted in the same session (an
+promotes a step session asynchronously, or starts the step's script: an awake step is promoted in the same session (an
 explicit model replaces it), `--resume` continues its previous session (a step
 that never started opens a new one), and without `--resume` a step that has already replied
 and exited may open a new session. With `--context`, a step already running its formal round gets the
@@ -320,7 +341,7 @@ Step was not directly resumed are not forwarded; they keep their ordinary
 failure or execution `formalUndelivered` handling, and neither `--per-owner` nor
 `sameDispatch` is relaxed. Ordinary mail waits until the brief is accepted and
 never opens the first round ahead of it. On wake, reread the run and check the handoff.
-`pf run stop <wi>` stops the current session and every awake member; the ticket stays active
+`pf run stop <wi>` stops the current session or script and every awake member; the ticket stays active
 and later mail can wake members again (letters already queued may wake them immediately), so
 pause or park the ticket to keep it stopped.
 
@@ -355,7 +376,7 @@ A paused host (`pf pause --host`, an upgrade) refuses the next step, and
 turn there: no park, no question, no rework. The step that runs goes on, its
 `--heavy` commands too, but the host does not wait for it: an upgrade interrupts
 it, and the butler resumes it afterwards. Only a sync, publish or merge that
-already runs is waited for. Until the host
+already runs, and a script with `interrupt: never`, is waited for. Until the host
 goes on, only `step.stalled`, `step.overtime`, `step.model_wait` and
 `member.failed` wake the butler; then every ticket that waits for its butler
 wakes it once with `run.recovered`.
@@ -629,17 +650,17 @@ everything it owes is there and passed; a mapping states what differs:
 | Key | For | Meaning |
 | --- | --- | --- |
 | `code` | session, `tool:sync` | On a session, `true` commits a code change. A sync brings in new commits of the target by default; `true` means it brings in the code to merge, `false` that it brings in nothing. |
-| `handoff` | session | Handoff fields to replace, such as `{verdict: redo}`. |
+| `handoff` | session, script | Handoff fields to replace, such as `{verdict: redo}`. |
 | `red` | session | Evidence labels that ran and failed. |
 | `missing` | session | Entries of the step's `owes` not delivered, such as `file:artifacts/a.md`. |
-| `status` | session, tools | `fail`, or `ask` on a session: hands off that way instead of `done`. |
+| `status` | session, script, tools | `fail`, or `ask` on a session or a script: hands off that way instead of `done`. |
 
 The end of the list means the run completes; a last item `ask` or `fail` means
 it stops there. The result has two kinds of findings:
 
 - **真票的检查** — what the engine refuses on a real ticket: before a merge, at
   completion, and a return beyond `max_rework`. Going back to a session step
-  counts as rework; going back to a tool step does not.
+  counts as rework; going back to a tool step or a script does not.
 - **试跑另查的** — what only the trial checks: a step handed off as done without
   something it owes; a return the step's `back` does not list; a step no path
   reaches; and that each path is a real one. `normal` and `rework` must complete,

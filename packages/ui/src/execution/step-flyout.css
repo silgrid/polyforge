@@ -21,6 +21,8 @@
 .step-flyout-note p + p { margin-top: 8px; }
 .step-flyout-note b { font-weight: var(--pf-ui-medium); }
 .step-flyout-note code { padding: 1px 5px; border-radius: var(--r6); background: var(--hover); font: calc(12px * var(--pf-ui-scale, 1)) var(--pf-font-mono); }
+.step-flyout-note .step-flyout-text { white-space: pre-wrap; }
+.step-flyout-note pre { margin: 6px 0 0; padding: 8px 10px; overflow-x: auto; border-radius: var(--r6); background: var(--hover); font: calc(12px * var(--pf-ui-scale, 1))/1.6 var(--pf-font-mono); }
 .step-flyout-note .step-flyout-who { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .step-flyout-note .step-flyout-none { padding: 16px 0; color: var(--muted); text-align: center; }
 

@@ -21,7 +21,7 @@ description: 在 Polyforge 主机上新建、复制、修改、校验、试跑�
    引用的 `_shared/…` 说明也要一起复制，让新目录内的相对路径成立。
    `<custom_dir>` 下以 `_` 开头的目录由主机管理，不要手改；只有 `_shared/` 可以自己放共用说明。
 4. 自定义车道是独立的一份，内置车道更新不会并进来。
-5. 不建票也能跑（`pf workflow start <车道>`）的车道，步骤全用 `run: session`，不写 `branch`、`hub`，
+5. 不建票也能跑（`pf workflow start <车道>`）的车道，步骤只用 `run: session` 和脚本，不写 `branch`、`hub`，
    也不欠 `plan-fast`、`plan-light`、`plan-full` 这三种检查；步骤要用的东西由它们自己写进 `artifacts/`。
 
 ## 头只写工具要读的事实
@@ -124,7 +124,7 @@ verdict: redo
 ### 管家：核对后决定
 
 - `pf run start <票>` 认领；`show <票>` 看当前步骤、轮次和最近交接。
-  `pf agent start --role step <票> <步骤>` 开会话；醒着的步骤会在原会话转正，
+  `pf agent start --role step <票> <步骤>` 开会话，也起脚本；醒着的步骤会在原会话转正，
   `--resume` 续开上一个会话（从没启动过时改为新开），退回说明用 `--context`。
   `member.failed` 说明哪个没轮到的步骤没起来或中途停了，票没停也不算返工。
 - `pf run check <票> <步骤>` 逐项看 `owes` 的 `ok`、`missing`、`stale`。
@@ -325,6 +325,13 @@ export const label = (subject: string) => `- ${subject.trim()}`;
 没有提交就写「这周没有改动」。用 pf step handoff 交接，附文件路径。
 ```
 
+```yaml weekly/trial.yaml
+normal: [collect, write]
+rework: 写得不对就让 write 自己改，不退回会话步骤
+failed: [{collect: {status: fail}}, collect, write]
+empty: [{collect: {handoff: {count: 0}}}, write]
+```
+
 - **收到**：`params`（值都是字符串）、`dir`（这次运行的目录，也是当前目录）、`workspace`、
   `last`（上一次交接 `{step, status, text, fields}`，没有就是空）、`context`（管家派这一步时用 `--context` 带的话）、
   `run(程序, 参数, {cwd})`（不经过 shell，返回输出，退出码不是 0 就抛错）、`log(...)`（写进这一步的日志）。
@@ -337,6 +344,8 @@ export const label = (subject: string) => `- ${subject.trim()}`;
 - **要能重跑**：主机更新、断电会把它打断，由管家决定重跑。写文件就整个重写，不要往后追加；
   调外部接口先查做过没有。
 - **不在脚本里用 `pf` 建票、发信**：把结果交出来，由管家做。
+- **不要放在改代码和验证之间**：脚本交 `done`，也算「这个提交验证过」。发通知这类脚本放在验证之后。
+- 超时、叫停、没交结果就退出，主机替它交接成 `fail`，写明原因和日志最后几行；主机重启打断的没有交接。
 - `scripts/` 里只放文本文件，整个目录跟着车道一起保存。
 
 ## 试跑：假走四条路，看东西对不对得上
@@ -366,7 +375,7 @@ export const label = (subject: string) => `- ${subject.trim()}`;
 | `handoff: {verdict: redo}` | 交接里的字段换成这个值 |
 | `red: [plan-light]` | 这几项证据没通过 |
 | `missing: ['file:artifacts/a.md']` | 这几项没交，只能写这一步 `owes` 里有的 |
-| `status: fail` 或 `ask` | 交接写的是失败，或停下来问人；问完接着做，就把这一步再写一次。工具步骤只能写 `fail` |
+| `status: fail` 或 `ask` | 交接写的是失败，或停下来问人；问完接着做，就把这一步再写一次。工具步骤只能写 `fail`，脚本步骤只能写它和 `handoff` |
 
 `tool:sync` 默认是目标分支有新提交、合进来了；`{sync: {code: true}}` 是带进来的就是要合的代码；
 `{sync: {code: false}}` 是什么都没带进来。`tool:publish` 和 `tool:merge` 只能写 `status: fail`。

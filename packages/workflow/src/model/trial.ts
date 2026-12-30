@@ -1,4 +1,4 @@
-import { LANE_TRIAL_PATHS, type LaneHeader, type LaneStep, type LaneTrialPath } from '@polyforge/contract';
+import { LANE_TRIAL_PATHS, scriptOf, type LaneHeader, type LaneStep, type LaneTrialPath } from '@polyforge/contract';
 import { errorText } from '@polyforge/kernel';
 import { parse } from 'yaml';
 import { oweKey } from './header.ts';
@@ -24,9 +24,9 @@ const scalar = (value: unknown) => ['string', 'number', 'boolean'].includes(type
 type ToolKeys = Partial<Record<LaneStep['run'], readonly (keyof TrialSays)[]>>;
 
 function readSays(step: LaneStep, value: unknown, tools: ToolKeys): TrialSays {
-  const session = step.run === 'session';
+  const session = step.run === 'session', script = scriptOf(step) !== undefined;
   const fail = (what: string) => new TrialError(`${step.id} ${what}`, step.id);
-  const keys = session ? ['code', 'handoff', 'red', 'missing', 'status'] : [...tools[step.run] ?? [], 'status'];
+  const keys = session ? ['code', 'handoff', 'red', 'missing', 'status'] : script ? ['handoff', 'status'] : [...tools[step.run] ?? [], 'status'];
   if (!record(value)) throw fail(`要写成 {${step.id}: {…}}；可用的：${keys.join('、')}`);
   const unknown = Object.keys(value).find(key => !keys.includes(key));
   if (unknown) throw fail(`有不认识的写法 ${unknown}；可用的：${keys.join('、')}`);
@@ -35,7 +35,7 @@ function readSays(step: LaneStep, value: unknown, tools: ToolKeys): TrialSays {
   if (handoff !== undefined && !(record(handoff) && Object.values(handoff).every(scalar))) throw fail('的 handoff 要写成 {字段: 值}');
   if (red !== undefined && !strings(red)) throw fail('的 red 要写成证据名的列表');
   if (missing !== undefined && !strings(missing)) throw fail("的 missing 要写成列表，例如 ['file:artifacts/a.md']");
-  const statuses = session ? ['fail', 'ask'] : ['fail'];
+  const statuses = session || script ? ['fail', 'ask'] : ['fail'];
   if (status !== undefined && !statuses.includes(status as string)) throw fail(`的 status 只能写 ${statuses.join('、')}`);
   const owes = (step.owes ?? []).map(oweKey);
   const extra = missing?.find(key => !owes.includes(key));
