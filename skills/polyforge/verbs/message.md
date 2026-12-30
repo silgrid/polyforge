@@ -184,8 +184,12 @@ for (`verbs/task.md`), not for a session that is already open (`pf msg send`).
   (「这次做的项目」 in your prompt, or what the task is about): the started session keeps it and is
   listed under it. Left out, it takes the project of this session, else the only one bound here,
   else none. An ordinary session takes no `--project`.
-- With `--harness` the agent runs on that one, without its own model and effort. Alone,
-  `--harness` opens an ordinary session. `pi`, `claude`, `antigravity` and `codex` all work.
+- An agent may have several models, the first one and backups. When one cannot be used, the next
+  goes on with the task in a new session by itself, and its answer comes back as usual; the old
+  address reaches that session. When none is left, the letter that comes says why for each.
+- With `--harness` the agent begins at its first model on that one, and those behind it stay its
+  backups; `--model` and `--effort` replace what stands there. A harness or a `--model` it does not
+  have runs alone, without a backup. Without `--agent`, `--harness` opens an ordinary session. `pi`, `claude`, `antigravity` and `codex` all work.
   Antigravity cannot be kept off the network: for work that must stay offline take another.
   It takes no `--effort`: its strength is part of the model's name.
 - Write the task so that it stands alone: what to look at, what to answer. The other session
@@ -245,7 +249,7 @@ letters already queued, wake them again; pause or park the ticket to keep them s
 
 `pf agent draft <directory>` puts a new agent (智能体) on the 「智能体」 page as a draft; the user reads
 it there and saves it. The directory holds `prompt.md` (the whole prompt) and `agent.json` (`name`,
-`note`, and optionally `harness`, `model`, `effort`, `access`, `public`); what goes into them is the
+`note`, and optionally `models`, `access`, `public`); what goes into them is the
 `agent-authoring` skill's.
 
 - It never saves and never changes a saved agent: each call adds a new draft.
