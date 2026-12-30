@@ -13,7 +13,7 @@ description: 写智能体：和用户聊清楚想让它做什么，写好它的�
 - `agent.json`：名字、一句说明和设置。
 
 ```json
-{ "name": "代审", "note": "按来信审 PR，审完回信", "harness": "pi", "access": "look" }
+{ "name": "代审", "note": "按来信审 PR，审完回信", "models": [{ "harness": "pi" }], "access": "look" }
 ```
 
 `name` 一行，最多 60 字；`note` 一行，最多 120 字。其余都可以不写：设置不写就是跟随主机，写法见「选设置」；开场消息见第 4 节末尾。
@@ -72,7 +72,8 @@ pf agent start --agent 代码审查 --harness pi --text "<要做的事：改了�
 - `--agent` 写智能体的名字，要一字不差；名字记不准，就运行 `pf agent templates`，它会列出现有的。
 - 工作空间绑了几个项目时，加上 `--project <项目名>`：派出去的会话记着它，也归在这个项目下面。不写就跟着派它的会话；
   那个会话也没记的，工作空间只绑一个项目就算那个。只开普通会话的不能写。
-- `--harness` 可以不写，不写就用那个智能体自己的设置；只写 `--harness`、不写 `--agent`，开的是普通会话。
+- `--harness` 可以不写，不写就用那个智能体自己的模型，从首选开始，用不了就换备用。写了，就从它的模型里用这个 Harness 的那个开始；
+  它没有这个 Harness 的，就用这个 Harness 的默认模型，用不了也不换。只写 `--harness`、不写 `--agent`，开的是普通会话。
 - 派完就结束这一轮回复，不用等也不用查。提示词里也不用叮嘱「做完发信回来」，那是主机的事。
 - 对方看不到前面的聊天，任务要写全。
 - 派它的会话公开给队友时，对方只看只答的直接做，要改东西的会先问用户。提示词要让对方动手改的，
@@ -134,9 +135,13 @@ pf remember --project <项目> --type experience.debug @<写好的文件>
 写进 `agent.json`。能跟随主机就不写，少写一项就少一处以后要改的。
 
 - `name`：先用 `pf agent templates` 看现有的名字，别重名：重了，按名字派它时会被拒绝。
-- `harness`：`claude`、`pi`、`codex` 或 `antigravity`。用户点名，或它的用处就是换一双眼睛看时才写。
-  `antigravity` 没有 `effort`（强弱在模型名里），写了会被拒绝；它禁不了联网，要求不联网的智能体不能选它。
-- `model`、`effort`：不写。用户要指定，请他在「智能体内容」里选，选单里是这台主机真有的。
+- `models`：用哪个模型，一串，第一个是首选，后面的是备用。用户点名了 Harness，或它的用处就是换一双眼睛看时才写，
+  写一个就够：`"models": [{ "harness": "pi" }]`。`harness` 是 `claude`、`pi`、`codex` 或 `antigravity`。
+  - 用户要「备用」时才写第二个：`"models": [{ "harness": "claude" }, { "harness": "codex" }]`。前一个起不来、没登录、
+    额度用完或出错停下，就换下一个：别的会话派出去的自己换，用户正在聊的先问他。只换模型，不换账号。同一个模型不能写两次。
+  - 每一项里还能有 `model` 和 `effort`，不写。用户要指定，请他在「智能体内容」里选，选单里是这台主机真有的。
+    他已经选好的，改别的设置时原样留着。
+  - `antigravity` 没有 `effort`（强弱在模型名里），写了会被拒绝；它禁不了联网，要求不联网的智能体不能选它。
 - `access`：只看不改的写 `look`（不能改文件，能跑命令；命令也能改文件，这个拦不住）。会改代码的不写。
   另外几档是 `guard`（只能改工作空间里的，推送和删除先问）、`ask`（每件事先问）、`allow-all`。
   要跟别的智能体配合又写了 `ask` 的，告诉用户：没人点确认它就停在那里。
@@ -188,7 +193,7 @@ pf remember --project <项目> --type experience.debug @<写好的文件>
 `agent.json`
 
 ```json
-{ "name": "开发", "note": "改代码，改完让 Pi 审，按意见修好", "harness": "claude" }
+{ "name": "开发", "note": "改代码，改完让 Pi 审，按意见修好", "models": [{ "harness": "claude" }] }
 ```
 
 `prompt.md`
@@ -217,7 +222,7 @@ pf remember --project <项目> --type experience.debug @<写好的文件>
 `agent.json`
 
 ```json
-{ "name": "代审", "note": "按来信审 PR，审完回信", "harness": "pi", "access": "look" }
+{ "name": "代审", "note": "按来信审 PR，审完回信", "models": [{ "harness": "pi" }], "access": "look" }
 ```
 
 `prompt.md`
