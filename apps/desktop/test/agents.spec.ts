@@ -187,7 +187,7 @@ test('a started session is listed at once and stays', async ({ page }) => {
   await expect.poll(kept).toEqual(['fixture-2']);
 
   await page.reload();
-  await expect(detail(page).getByRole('region', { name: '用它开的会话' }).getByRole('listitem')).toContainText([/^代码审查空闲 · work · Claude Code/]);
+  await expect(detail(page).getByRole('region', { name: '用它开的会话' }).getByRole('listitem')).toContainText([/^代码审查空闲 · work · polyforge · Claude Code/]);
   await group.locator('.shell-directory-toggle').click();
   await expect(titles).toHaveText(['代码审查']);
 });

@@ -7,7 +7,8 @@ import type { SettingsHarnessCatalogs, SettingsHarnessDefaults } from '../../../
 import { holdText, openingProject, takeTextBack, useDraftText, writeHeld } from '../drafts.ts';
 import type { DraftField } from '../drafts.ts';
 import { MenuPopup } from '../MenuPopup.tsx';
-import { placeOf, projectName, ProjectRows, projectsIn } from '../ProjectRows.tsx';
+import { projectName, projectsIn } from '../../model/session-groups.ts';
+import { placeOf, ProjectRows } from '../ProjectRows.tsx';
 import { AgentPicks, ShareSwitch } from './AgentPicks.tsx';
 
 const promptLimit = 20_000;
