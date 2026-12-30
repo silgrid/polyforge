@@ -28,6 +28,7 @@ test('back closes the notices while a toast is up @phone-390-only', async ({ pag
 });
 
 async function phoneNotices(page: Page) {
+  expect((await page.request.post('/__fixture/reset', { data: {} })).ok()).toBe(true);
   await fakeAndroidApp(page, () => ({ listHosts: async () => [{ id: 'h1', name: 'polyforge-gcp-dev-longer-name', origin: location.origin, current: true, status: 'online' }] }));
   await routeNotices(page, [waiting({ place: undefined }), unreceived('seed-pi', { letter: bare })]);
   await signIn(page, { ready: false });
