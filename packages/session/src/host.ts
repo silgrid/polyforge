@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { catalogModel, contextUsage, harnessEfforts, namedBy, pictureName, readPicks, sameModel, sessionBusyText, subagentWorktree } from '@polyforge/contract';
+import { catalogModel, contextUsage, harnessEfforts, namedBy, pictureName, readHandover, readPicks, sameModel, sessionBusyText, subagentWorktree } from '@polyforge/contract';
 import type { BackgroundTask, Catalog, DebugSessionRow, Harness, HarnessPicks, SessionBusy, SessionCommand, SessionCommands, SessionHold } from '@polyforge/contract';
 import { allowAll, compileClaudeSession, sameAccess } from './access/index.ts';
 import type { Access } from './access/index.ts';
@@ -467,7 +467,9 @@ export class SessionHost {
     const wasInterrupted = this.session.inFlight;
     this.stopped = false;
     this.opener = input.sendId;
-    this.store.update(this.session, { inFlight: true });
+    const { kind, dispatch, startedBy } = this.session;
+    const hostSays = input.source === 'workflow-system' || input.sendId?.startsWith('go-on:') || readHandover(input.text);
+    this.store.update(this.session, { inFlight: true, ...(!kind && !dispatch && !startedBy && !hostSays && { doing: input.text }) });
     const turn: Turn = { token: randomUUID(), started: false, abortRequested: false, tools: new Map(), since: Date.now(), clock: new WorkClock(),
       source: input.source ?? 'user', ...(input.sendId ? { sendId: input.sendId } : {}), ...(input.dispatch ? { dispatch: input.dispatch } : {}) };
     this.turn = turn;

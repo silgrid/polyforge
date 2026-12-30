@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync,
   truncateSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
-import { contextUsage, firstWords, isCandidateHarness, namedBy, readPicks, usageStats, validWorkItem, workflowIdPattern } from '@polyforge/contract';
+import { contextUsage, firstWords, handoverPrompt, isCandidateHarness, namedBy, readLetter, readPicks, usageStats, validWorkItem, workflowIdPattern } from '@polyforge/contract';
 import type { CandidateHarness, ContextUsage, HarnessPicks, SubagentRun, SubagentWorktree, ToolArgs, ToolDiff, UsageStats, WorkflowSessionKey } from '@polyforge/contract';
 import { object as record } from '@polyforge/contract';
 import { failure, utf8Prefix } from '@polyforge/kernel';
@@ -27,6 +27,10 @@ export type Session = {
   createdAt: number;
   firstMessage?: string;
   inFlight: boolean;
+  /** What a round was opened with, whole, until one ends well: what is still to be done should its model fail. */
+  doing?: string;
+  /** What the user asked last of the session it took over from. */
+  asked?: string;
   dispatch?: 'step';
   requested?: HarnessPicks;
   access?: Access;
@@ -247,6 +251,7 @@ export class SessionStore {
         if (stats) value.usageStats = stats;
         else delete value.usageStats;
       }
+      for (const key of ['doing', 'asked']) if (typeof value[key] !== 'string') delete value[key];
       if (value.title !== undefined && !validTitle(value.title)) delete value.title;
       if (value.archived !== undefined && value.archived !== true) delete value.archived;
       if (value.public !== undefined && value.public !== 'host' && typeof value.public !== 'boolean') delete value.public;
@@ -316,7 +321,7 @@ export class SessionStore {
     return path;
   }
 
-  update(session: Session, patch: Partial<Pick<Session, 'inFlight' | 'firstMessage' | 'requested' | 'access' | 'contextUsage' |
+  update(session: Session, patch: Partial<Pick<Session, 'inFlight' | 'doing' | 'asked' | 'firstMessage' | 'requested' | 'access' | 'contextUsage' |
     'usageStats' | 'title' | 'archived' | 'public' | 'seenAt' | 'pinnedAt' | 'butler' | 'startedBy' | 'handedTo' | 'shortSince'>>): void {
     const next = { ...session, ...patch };
     if ('access' in patch) {
@@ -545,12 +550,19 @@ export class SessionStore {
     return answers;
   }
 
-  /** What was said to it, the last first and whole, until `visit` answers `false`. */
-  heard(id: string, visit: (text: string, requestId?: string) => boolean): void {
+  /** What its user asked last, whole: no letter, and nothing the host says. */
+  lastAsked({ id, doing, asked }: Session): string | undefined {
+    const byUser = (text: string) => (readLetter(text)?.source ?? 'user') === 'user';
+    if (doing !== undefined && byUser(doing)) return doing;
     withFile(this.historyFile(id), fd => fd !== undefined && linesBackward(fd, line => {
       const row = line.includes(userMark) ? parseRow(line) : undefined;
-      if (row && isRound(row)) return visit(row.message.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n'), row.requestId);
+      if (!row || !isRound(row) || row.requestId?.startsWith('go-on:')) return;
+      const text = row.message.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n');
+      if (!byUser(text) || text === handoverPrompt) return;
+      asked = text;
+      return false;
     }));
+    return asked;
   }
 
   turns(id: string): { entryId: string; text: string; requestId?: string }[] {

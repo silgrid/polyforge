@@ -1,4 +1,4 @@
-import { harnessLabel, readHandover, readLetter, sameModel, type Session as Row } from '@polyforge/contract';
+import { harnessLabel, sameModel, type Session as Row } from '@polyforge/contract';
 import { errorText, PfError } from '@polyforge/kernel';
 import { classifyExitFacts } from '../exit-cause.ts';
 import type { Harness, Session, SessionStore } from '../store.ts';
@@ -32,26 +32,14 @@ export function modelChain({ store, hostFor, holdSession, switching, choices, re
   byItself(session: Session): boolean; pressAll(session: Session): Promise<void>;
 }) {
   const rests = new Map<string, number>(), offers = new Map<string, { tried: Tried; next?: Choice; behind: Choice[] }>(), asking = new Map<string, object>();
-  /** What each session that failed was at, whole: every model after it takes up the same. */
-  const redo = new Map<string, string>();
-  /** Those whose background work goes on after the round: what it was for is not done. */
-  const unfinished = new Set<string>();
   /** Where a session stands in its chain: it only ever goes on from there, whatever the host's own model becomes. */
   const places = new Map<string, Place>();
   const key = ({ harness, requested }: Choice) => JSON.stringify([harness, account(harness), requested?.model]);
 
-  /** The last input, and before a letter what the user asked. A turn the harness opened by itself is at a letter only while that is unfinished. */
-  function atWork(id: string, text: string | undefined, opener: string | undefined): string {
-    const goesOn = opener?.startsWith('go-on:') || (text !== undefined && readHandover(text) !== undefined), own = text === undefined;
-    if ((own || goesOn) && redo.has(id)) return redo.get(id)!;
-    const found: { text: string; letter: boolean }[] = [];
-    const hear = (said: string, requestId?: string): boolean => {
-      const source = readLetter(said)?.source, letter = source !== undefined && source !== 'user';
-      if (!requestId?.startsWith('go-on:') && !(letter && ((own && !unfinished.has(id)) || found.length))) found.push({ text: said, letter });
-      return found.at(-1)?.letter !== false;
-    };
-    if (own || hear(text, opener)) store.heard(id, hear);
-    return found.reverse().map(({ text, letter }) => `${letter ? '没做完的来信' : '最后的要求'}：\n\n${text}`).join('\n\n');
+  /** For the model that goes on: what its user asked last, and the letter it was at. */
+  function atWork(session: Session): string {
+    const { doing } = session, asked = store.lastAsked(session);
+    return [asked && `最后的要求：\n\n${asked}`, doing !== asked && doing && `没做完的来信：\n\n${doing}`].filter(Boolean).join('\n\n');
   }
 
   /** The first of these that can be used, those behind it, and why those before it cannot. */
@@ -105,7 +93,7 @@ export function modelChain({ store, hostFor, holdSession, switching, choices, re
   }
 
   return {
-    pick, places, withdraw, redo,
+    pick, places, withdraw, atWork,
     /** A started session failed at its task: `true` when the next model takes it. */
     takesOver(id: string, fault: Fault): boolean {
       if (switching(id)) return true;
@@ -122,13 +110,11 @@ export function modelChain({ store, hostFor, holdSession, switching, choices, re
       return true;
     },
     /** A round of a session somebody talks in ended; its user is asked, or the host goes on by itself. */
-    ended(session: Session, text: string | undefined, opener: string | undefined, fault?: Fault): void {
-      if (text === undefined && !fault) return void unfinished.delete(session.id);
-      if (text !== undefined) unfinished[hostFor(session).backgroundRunning ? 'add' : 'delete'](session.id);
+    ended(session: Session, well: boolean, fault?: Fault): void {
       const found = fault && out(session, fault);
       withdraw(session.id);
-      if (!found) return void redo.delete(session.id);
-      redo.set(session.id, atWork(session.id, text, opener));
+      if (well) store.update(session, { doing: undefined });
+      if (!found) return;
       const asked = ask(session, found.behind, found.tried);
       if (byItself(session)) holdSession(session.id, asked.then(() => pressAll(session)));
     },
@@ -141,7 +127,6 @@ export function modelChain({ store, hostFor, holdSession, switching, choices, re
     taken(from: string, to: string): void {
       const { next, behind, tried } = offers.get(from)!;
       places.set(to, { at: next!, behind, tried });
-      redo.set(to, redo.get(from)!);
       offers.delete(from);
     },
   };
