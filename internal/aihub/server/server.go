@@ -109,7 +109,7 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /api/v1/projects/{project}/ready-queue", s.auth(s.hReadyQueue))
 	m.HandleFunc("POST /api/v1/machines/heartbeat", s.auth(s.hHeartbeat))
 	m.HandleFunc("GET /api/v1/fleet/live", s.auth(s.hFleetLive))
-	m.HandleFunc("GET /api/v1/machines", s.authAdmin(s.hListMachines))
+	m.HandleFunc("GET /api/v1/machines", s.auth(s.hListMachines))
 	m.HandleFunc("DELETE /api/v1/machines/{id}", s.authAdmin(s.hRemoveMachine))
 	m.HandleFunc("POST /api/v1/machines/{id}/rekey", s.authAdmin(s.hRekeyMachine))
 	m.HandleFunc("PUT /api/v1/machines/{id}/primary", s.auth(s.hPrimaryMachine))
@@ -1248,7 +1248,7 @@ func (s *Server) hListMachines(w http.ResponseWriter, r *http.Request, idn *iden
 	now := time.Now()
 	out := make([]api.MachineStatus, 0, len(rows))
 	for _, m := range rows {
-		if m.Mode == core.MachineRemoved {
+		if m.Mode == core.MachineRemoved || (idn.Role != "admin" && m.OperatorID != idn.UserID) {
 			continue
 		}
 		st := api.MachineStatus{

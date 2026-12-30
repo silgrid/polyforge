@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -150,8 +151,45 @@ func TestMachinesFaceAuth(t *testing.T) {
 	if err != nil {
 		t.Fatalf("key: %v", err)
 	}
-	if code, _ := e.do(t, "GET", "/api/v1/machines", k2.Plain, nil, nil); code != 403 {
-		t.Fatalf("writer key: %d", code)
+	for id, operator := range map[string]any{"m-mine": u2.ID, "m-spare": u2.ID, "m-gone": u2.ID, "m-theirs": e.adminID, "m-ownerless": nil} {
+		if _, err := e.db.Exec(`INSERT INTO machines(id, operator_id, mode, last_heartbeat_at) VALUES (?1,?2,?3,?4)`,
+			id, operator, map[bool]string{true: "removed"}[id == "m-gone"], time.Now().UTC().Format(time.RFC3339Nano)); err != nil {
+			t.Fatalf("seed %s: %v", id, err)
+		}
+	}
+	listed := func(key string) string {
+		var out machinesResp
+		code, body := e.do(t, "GET", "/api/v1/machines", key, nil, &out)
+		if code != 200 || out.Count != len(out.Machines) {
+			t.Fatalf("machine list: %d %s", code, body)
+		}
+		ids := make([]string, 0, len(out.Machines))
+		for _, m := range out.Machines {
+			ids = append(ids, m.ID)
+		}
+		slices.Sort(ids)
+		return strings.Join(ids, " ")
+	}
+	if got := listed(k2.Plain); got != "m-mine m-spare" {
+		t.Fatalf("a member's list = %q", got)
+	}
+	if got := listed(e.key); got != "m-mine m-ownerless m-spare m-theirs" {
+		t.Fatalf("an admin's list = %q", got)
+	}
+	primary := func() string {
+		var id string
+		if err := e.db.QueryRow(`SELECT COALESCE(primary_machine_id,'') FROM users WHERE id=?1`, u2.ID).Scan(&id); err != nil {
+			t.Fatalf("read the primary machine: %v", err)
+		}
+		return id
+	}
+	if code, body := e.do(t, "PUT", "/api/v1/machines/m-spare/primary", k2.Plain, nil, nil); code != 200 || primary() != "m-spare" {
+		t.Fatalf("own machine as primary: %d %s, now %q", code, body, primary())
+	}
+	for _, id := range []string{"m-theirs", "m-ownerless"} {
+		if code, body := e.do(t, "PUT", "/api/v1/machines/"+id+"/primary", k2.Plain, nil, nil); code != 403 || primary() != "m-spare" {
+			t.Fatalf("%s as primary: %d %s, now %q", id, code, body, primary())
+		}
 	}
 	if code, body := e.do(t, "GET", "/api/v1/machines", e.key, nil, nil); code != 200 {
 		t.Fatalf("admin: %d %s", code, body)
