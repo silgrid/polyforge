@@ -4,7 +4,7 @@ import { backgroundId, candidateHarnesses, candidatePicksOf, harnessEfforts, har
 import { authorizedCwd, claudeConfigDir, readHandoverSettings } from '@polyforge/settings/host';
 import { isHarness, maxSessionTitle, validId, validTitle, type Harness, type Session, type SessionStore } from '../store.ts';
 import { agyNetworkRefusal, allowAll, presets, strictest, type PresetId } from '../access/index.ts';
-import { createAgentDrafts, editsAgent } from '../agent-drafts.ts';
+import { createAgentDrafts, editsAgent, settingsOf } from '../agent-drafts.ts';
 import { createAgents } from '../agents.ts';
 import { readCatalog } from '../session-defaults.ts';
 import { claudeTranscript } from '../adapters/claude-fork.ts';
@@ -223,7 +223,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
   /** The agents a session may start by itself; a file that does not read is told on the page of the agents. */
   function agentsFor(session: Session): Agent[] {
     if (session.kind || session.dispatch || session.startedBy || editsAgent(session)) return [];
-    try { return agents.read().filter(({ id, callable }) => callable && id !== session.agent?.id); }
+    try { return agents.read().filter(agent => settingsOf(agent).callable && agent.id !== session.agent?.id); }
     catch { return []; }
   }
 

@@ -106,15 +106,15 @@ test('a session is told which agents it may start by itself', { timeout: 60_000 
   for (const id of [await start(plain, '--agent', 'review', '--text', '看'), await start(plain, '--harness', 'codex', '--text', '看'), editing, flow, butler]) assert.deepEqual(ids(id), []);
 
   const starts = live.length;
-  await set('review', { callable: false });
+  await set('debug', { callable: false });
   await set('coder', { picks: { models: [{ harness: 'codex' }, { harness: 'pi' }] } });
   assert.equal(live.length, starts, 'no process starts again for it');
-  assert.deepEqual(ids(await wake(await session())), ['coder', 'plan-review', 'debug']);
+  assert.deepEqual(ids(await wake(await session())), ['coder', 'review', 'plan-review']);
   assert.match(sessionRules(undefined, undefined, undefined, latest(await wake(await session())).agents), /\n +- `coder` 写代码 \[codex\]: 按要求改代码/);
   const { sessionId: next } = await sessions().command(owner, { session: row(reviewer), input: { type: 'handover', text: '说明' }, images: [], verify() {}, admitWrite() {} }) as { sessionId: string };
-  assert.deepEqual(ids(next), ['coder', 'plan-review', 'debug']);
+  assert.deepEqual(latest(next).agents!.map(({ id, models }) => [id, models?.[0]!.harness]), [['coder', 'codex'], ['plan-review', undefined]]);
   await w.restart({ stop: true });
-  assert.deepEqual(ids(await wake(plain)), ['coder', 'plan-review', 'debug']);
+  assert.deepEqual(ids(await wake(plain)), ['coder', 'review', 'plan-review']);
 
   for (const id of all) await set(id, { callable: id === 'debug' });
   assert.deepEqual(ids(await opened('debug')), []);
@@ -133,8 +133,11 @@ test('a session is told which agents it may start by itself', { timeout: 60_000 
   assert.equal(row(await start(asker, '--agent', two, '--text', '做')).agent!.name, '新名字');
   assert.notEqual(one, two);
 
+  for (const damaged of ['{"own": [', '{"builtin": {"coder": {"picks": {"models": [null]}}}, "own": []}', '{"builtin": {"docs": {"callable": "false"}}, "own": []}']) {
+    await writeFile(join(root, 'state', 'agents.json'), damaged);
+    assert.deepEqual(ids(await wake(await session())), [], damaged);
+  }
   await writeFile(join(root, 'state', 'agents.json'), '{"own": [');
-  assert.deepEqual(ids(await wake(await session())), []);
   await w.restart({ stop: true });
   assert.deepEqual(ids(await wake(plain)), []);
   await assert.rejects(sessions().ensure(owner, { agent: 'review', cwd: root }), /智能体的文件读不出来/);

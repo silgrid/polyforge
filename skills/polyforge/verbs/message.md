@@ -195,7 +195,7 @@ only as said below for `coder`.
   model on that one, and those behind it stay its backups; `--model` and `--effort` replace what stands
   there. A harness or a `--model` it does not have runs alone, without a backup. Without `--agent`,
   `--harness` opens an ordinary session. `pi`, `claude`, `antigravity` and `codex` all work.
-  Antigravity cannot be kept off the network: for work that must stay offline take another.
+  Antigravity cannot be kept off the network: work that must stay offline does not go there.
   It takes no `--effort`: its strength is part of the model's name.
 - Write the task so that it stands alone: what to look at, what to answer. The other session
   sees the files, not this conversation. How the answer comes back is added by the host.
@@ -235,12 +235,12 @@ only as said below for `coder`.
 |---|---|
 | 「只有会话里能派智能体。」 | A terminal cannot start one: run it in a session. |
 | 「没有智能体「…」。现在有：…」, 「写明 --agent 或 --harness。…」 | Named by the user: take the one meant from the list. Your own choice: take none of these, go on in the order. |
-| 「… 尚未就绪…现在能用的：…」 | Rule 7 lists the agent without a harness: `--harness` with one of these. Any other: change nothing by yourself, tell the user when they named it, else go on in the order. |
+| 「… 尚未就绪…现在能用的：…」 | Rule 7 lists the agent without a harness and the user named no harness: `--harness` with one of these. Any other: change nothing by yourself, tell the user when they named it, else go on in the order. |
 | 「有几个「…」，写编号。…」 | Use the id beside the one meant. |
 | 「这个工作空间没绑项目「…」。绑了的：…」 | Take a name from the list. When none is bound, leave `--project` out. |
 | 「--project 要和 --agent 一起写。」 | Name an agent, or leave `--project` out. |
 | 「你是别的会话派出来的，不能再派别人。…」 | Do it yourself, or say in the answer what should be started. |
-| 「这个会话不能联网，派出去的也不能，Antigravity 做不到。…」 | Use Pi, Claude Code or Codex. |
+| 「这个会话不能联网，派出去的也不能，Antigravity 做不到。…」 | As for 「… 尚未就绪…」 above, with Pi, Claude Code or Codex to choose from. |
 | 「只有会话里能停派出去的会话。」 | Run it in the session that started it. |
 | 「你派出去的会话里没有「…」。现在有：…」, 「有几个「…」，写地址。…」 | Take the address from the list. |
 | 「你没有派出去的会话。」 | There is nothing of this session's to stop; the user can stop another in its page. |
