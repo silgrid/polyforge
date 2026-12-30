@@ -1,6 +1,6 @@
 import { createContext, Fragment, memo, useContext, useEffect, useId, useLayoutEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import type { ModelRef, SubagentRun, ToolArgs } from '@polyforge/contract';
+import type { Harness, ModelRef, SubagentRun, ToolArgs } from '@polyforge/contract';
 import type { History, HistoryNotice, Message } from '@polyforge/contract';
 import { CopyButton } from '../kit/CopyButton.tsx';
 import { parseCheck } from './check-card.ts';
@@ -323,7 +323,7 @@ function noticeTitle(text: string, target?: NoticeTarget): { title: string; labe
 
 function NoticeRow({ notice, target, onLocate }: { notice: HistoryNotice; target?: NoticeTarget; onLocate?: (key: string) => void }) {
   const [open, setOpen] = useState(false);
-  if (notice.source === 'account') return <p className="session-account-note">{notice.text}</p>;
+  if (notice.source === 'account') return <p className="session-account-note" data-line={notice.entryId.startsWith('from-') || undefined}>{notice.text}</p>;
   const parsed = parseNotice(notice.text);
   const work = parsed && parsed.kind !== 'compaction' ? parsed : undefined;
   const { title, card } = noticeTitle(notice.text, target);
@@ -386,7 +386,7 @@ export const SessionTools = memo(function SessionTools({ runs, history, live, ar
   live: Message[];
   arrivals?: WeakMap<Message, number>;
   renderMessage: (message: Message, index: number, look: MessageLook) => ReactNode;
-  renderHead: (model?: ModelRef, streaming?: boolean) => ReactNode;
+  renderHead: (model?: ModelRef, streaming?: boolean, harness?: Harness) => ReactNode;
   streamed?: ReactNode;
   replying?: boolean;
   speaking?: boolean;
@@ -449,6 +449,7 @@ export const SessionTools = memo(function SessionTools({ runs, history, live, ar
     ...(message.role === 'assistant' && !message.text.trim() && !message.images?.length ? { silent: true } : {}),
     ...(message.role === 'assistant' && showThinking && message.thinking ? { thinking: true } : {}),
     ...(message.model ? { model: { id: message.model, ...(message.provider ? { provider: message.provider } : {}) } } : {}),
+    ...(message.harness && { harness: message.harness }),
   });
 
   const rows: Row[] = [];
@@ -546,7 +547,7 @@ export const SessionTools = memo(function SessionTools({ runs, history, live, ar
   const nodes = turns.flatMap((turn, index) => {
     const anchor = turn.kind === 'flat' ? (isAnchor(turn.rows[0]) ? turn.rows[0] : undefined) : turn.anchor;
     const streaming = Boolean(streamed || replying) && index === turns.length - 1;
-    const head = turn.head && <Fragment key={`head:${anchor?.key ?? 'start'}`}>{renderHead(turn.head.model, streaming)}</Fragment>;
+    const head = turn.head && <Fragment key={`head:${anchor?.key ?? 'start'}`}>{renderHead(turn.head.model, streaming, turn.head.harness)}</Fragment>;
     if (turn.kind === 'flat') {
       return [...renderRows(anchor ? [anchor] : []), head, ...renderRows(anchor ? turn.rows.slice(1) : turn.rows, turn)];
     }

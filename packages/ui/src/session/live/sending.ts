@@ -16,9 +16,10 @@ const echoed = new Set<string>();
 type SummaryAsked = { requestId: string; armed: boolean; started: boolean; answer: string; resolve: (value: string | undefined) => void };
 class StateChanged extends Error {}
 
-export function createSending(scope: Scope, { pendingNow, composerUpdate, activity, unavailable, session, watch, history, readStatus }: {
+export function createSending(scope: Scope, { pendingNow, composerUpdate, notify, activity, unavailable, session, watch, history, readStatus }: {
   pendingNow: RefObject<PendingSend | undefined>;
   composerUpdate: RefObject<(update: (current: ComposerState) => ComposerState) => void>;
+  notify: RefObject<{ onActivity?: () => void }>;
   activity: TurnActivity;
   unavailable: boolean;
   session: { readonly lease: Lease; readonly known: boolean };
@@ -133,10 +134,14 @@ export function createSending(scope: Scope, { pendingNow, composerUpdate, activi
     let next = true;
     try {
       await send(entry.text, entry.images, delivery, delivery ? undefined : entry.editOf,
-        { id: requestId, ...(entry.went && { retry: true as const }) });
+        { id: requestId, ...(entry.went && { retry: true as const }), ...(entry.harness && { harness: entry.harness }), ...(entry.stops && { stops: entry.stops }) });
       if (echoed.has(requestId) || !delivery) outbox.remove(id, requestId);
       else outbox.update(id, requestId, { state: 'delivered', went: undefined });
-      if (!delivery) took(requestId);
+      if (entry.harness) {
+        // The list then brings the tab to the session that took over.
+        notify.current.onActivity?.();
+        void history.read();
+      } else if (!delivery) took(requestId);
     } catch (failure) {
       if (echoed.has(requestId)) outbox.remove(id, requestId);
       else if (failure instanceof AnswerLost) requeue({ went: mode });
@@ -157,7 +162,7 @@ export function createSending(scope: Scope, { pendingNow, composerUpdate, activi
         if (delivery) outbox.update(id, requestId, { went: entry.went, ...unknown ? { state: 'unknown' } : { state: 'failed', error: errorText(failure) } });
         else {
           outbox.remove(id, requestId);
-          mark(requestId, unknown ? { phase: 'unknown' } : { phase: 'failed', error: errorText(failure) });
+          mark(requestId, unknown ? { phase: 'unknown' } : { phase: 'failed', error: errorText(failure), tasks: (failure as Pick<PendingSend, 'tasks'>).tasks });
         }
       }
     } finally { flushing = false; }
@@ -182,17 +187,18 @@ export function createSending(scope: Scope, { pendingNow, composerUpdate, activi
   }
 
   async function send(text: string, images: ImageAttachment[], delivery: DeliveryMode | undefined, editOf: string | undefined,
-    request: { id: string; retry?: true }) {
+    request: { id: string; retry?: true } & Pick<QueuedMessage, 'harness' | 'stops'>) {
     lastNotice = '';
     if (!delivery) heardModel = false;
     try { await watch.open(); } catch (failure) { throw new HostUnavailable(errorText(failure), { cause: failure }); }
     if (scope.closed || !watch.token) throw new Error('会话已切换或断开。');
     if (!request.retry && (session.lease.awaiting || session.lease.running !== Boolean(delivery))) throw new StateChanged('会话状态已变化，请核对后重试。');
+    const { id: requestId, ...how } = request;
     const putBack = editOf === undefined ? undefined : history.editFrom(editOf);
     if (request.id === summaryAsked?.requestId) summaryAsked.armed = true;
     try {
       await call(transport, 'send', { ...address, watch: watch.token, text, images, delivery, editOf,
-        requestId: request.id, ...(request.retry && { retry: true as const }) });
+        requestId, ...how });
     } catch (failure) {
       if (!scope.closed && !(failure instanceof CommandOutcomeUnknown)) putBack?.();
       throw failure;

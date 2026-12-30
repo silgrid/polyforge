@@ -1,4 +1,5 @@
 import type { FormEvent } from 'react';
+import { harnessLabel } from '@polyforge/contract';
 import { AwaitedLetters } from './AwaitedLetters.tsx';
 import { SessionAttachments } from './SessionAttachments.tsx';
 import { ContextMeter } from './SessionContextMeter.tsx';
@@ -24,13 +25,13 @@ import { QuotedCard } from './QuotedCard.tsx';
 type Pane = ReturnType<typeof useSessionPane>;
 
 export function Composer({ state: pane, panel: { transport, connection, onActivity, onOpenSession } }: { state: Pane; panel: PanelProps }) {
-  const { session, updateComposer, onForgetFork, harnessChoice, onManageConnections, readOnly, record,
+  const { session, updateComposer, onForgetFork, pickHarness, onManageConnections, readOnly, record,
     showLocation, unavailable, history, tools, status, loading, ready, letter, letterCount, attachments, references, mentions, attaching, editing,
     pending, sending, stopPending, stopOverdue, dialogs, tasks, setDetail, reveal, setReveal, error, fileLinks, usage, input,
     feedback, sessionOptions, noModels, permissions, queuedMessages,
     queuePanel, offline, canOperate, submit, dropQueued, retryQueued, cancelEdit, addAttachments, stop, canRefresh,
     refreshHistory, answer, messages, harness, state, needsConfirmation, summaryRefusal, summarize, forkPhase, showStop, stopDisabled,
-    elsewhere, place, unstarted, composerOpen, composerForm, menus, removeReference, removeMention, removeLetter, landmark, started, handover, modelOut, nextModel, catalogModels } = pane;
+    elsewhere, place, changing, nextHarness, composerOpen, composerForm, menus, removeReference, removeMention, removeLetter, landmark, started, handover, modelOut, nextModel, catalogModels } = pane;
   const actions = <SendActions pane={pane} />;
   const embedded = landmark !== 'main' || record;
   const onGone = () => (input.current ?? pane.scroll.thread.current?.closest('dialog'))?.focus({ preventScroll: true });
@@ -61,7 +62,7 @@ export function Composer({ state: pane, panel: { transport, connection, onActivi
           {onForgetFork && <button type="button" className="session-link" onClick={onForgetFork}>已核对</button>}</div>}
         {editing && !session.archived && <div className="session-notice session-notice-action" role="status">从此处编辑：发送后替换这条消息及之后的对话。
           <button type="button" className="session-link" disabled={sending} onClick={cancelEdit}>取消编辑</button></div>}
-        {stopPending && status.running && <p className="session-notice" role="status">已发起停止，等待主机确认。</p>}
+        {stopPending && showStop && <p className="session-notice" role="status">已发起停止，等待主机确认。</p>}
         {stopOverdue && status.running && <p className="session-notice" role="status">主机尚未确认停止，会话仍在运行。</p>}
         {dialogs.map(request => <DialogCard key={`${request.watch}:${request.dialog.id}`} request={request} onAnswer={value => answer(request, value)} />)}
         {status.awaiting && !dialogs.length && <p className="session-notice" role="status">正在等待输入请求；未显示时可在此停止。</p>}
@@ -94,7 +95,7 @@ export function Composer({ state: pane, panel: { transport, connection, onActivi
           void submit(status.running ? 'steer' : undefined);
         }} onKeyDown={event => {
           if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
-          if (event.key === 'Escape' && status.running && !stopDisabled && !status.awaiting && !dialogs.length) {
+          if (event.key === 'Escape' && showStop && !stopDisabled && !status.awaiting && !dialogs.length) {
             event.preventDefault();
             void stop();
           }
@@ -106,7 +107,7 @@ export function Composer({ state: pane, panel: { transport, connection, onActivi
             onRemove={index => updateComposer(current => ({ ...current, attachments: current.attachments.filter((_, position) => position !== index) }))}
             field={<MessageBox pane={pane} />} actions={actions} tools={<>
               <ModelControls options={sessionOptions} harness={harness} harnessId={session.harness} onManageConnections={onManageConnections}
-                harnessChoice={unstarted ? harnessChoice : undefined}
+                harnessChoice={pickHarness}
                 disabled={!canOperate || forkPhase === 'submitting' || Boolean(sessionOptions.value?.locked)} />
               {session.kind !== 'workflow' && <SessionPermissionPicker permissions={permissions} harness={harness} running={status.running}
                 blocked={!canOperate || forkPhase === 'submitting'} />}
@@ -130,6 +131,8 @@ export function Composer({ state: pane, panel: { transport, connection, onActivi
           </SessionAttachments>
         </>}
       </form>}
+      {nextHarness && !pending && <p className="session-composer-hint" role="status">{status.running ? `先停止这一轮，才能换到 ${harnessLabel(nextHarness)}。`
+        : `下一句起用 ${harnessLabel(nextHarness)}，模型和 Effort 用它的默认。`}</p>}
       {noModels && <p className="session-composer-hint" role="status">暂无可用模型。
         {onManageConnections && <button type="button" className="session-link" onClick={onManageConnections}>管理连接</button>}</p>}
       {handover?.own && <HandoverDialog handover={handover} />}
@@ -143,7 +146,7 @@ function stopButton({ stopping, stopDisabled, needsConfirmation, stop }: Pane, t
 }
 
 function SendActions({ pane }: { pane: Pane }) {
-  const { session, status, onAnswer, phone, sendKey, draft, hasDraft, canDeliver, canSend, noModels, switching, answering, showStop, needsConfirmation,
+  const { session, status, onAnswer, phone, sendKey, draft, hasDraft, canDeliver, canSend, noModels, switching, changing, answering, showStop, needsConfirmation,
     paused, resume, resuming, resumeFailed, loading, retrying, sending, sessionOptions, submit } = pane;
   const sendShortcut = phone ? undefined : sendKey === 'modifier' ? 'Ctrl/⌘+Enter' : 'Enter';
   const sendKeys = phone ? undefined : sendKey === 'modifier' ? 'Control+Enter Meta+Enter' : 'Enter';
@@ -151,7 +154,7 @@ function SendActions({ pane }: { pane: Pane }) {
   const followUpKeys = !phone ? 'Alt+Enter' : undefined;
   return <div className="session-send-group">
     <div className="session-actions">
-      {!session.archived && status.running && !status.awaiting && !onAnswer && <>
+      {!session.archived && status.running && !changing && !status.awaiting && !onAnswer && <>
         <button type="button" className="session-turn" data-tap title={keyed('在当前回复及其工具调用完成后送达', sendShortcut)}
           aria-keyshortcuts={sendKeys} disabled={!canDeliver || !hasDraft} onClick={() => void submit('steer')}>引导</button>
         <button type="button" className="session-turn" data-tap aria-keyshortcuts={followUpKeys}

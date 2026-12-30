@@ -32,6 +32,8 @@ const deliveryRefusals: Record<string, string> = {
   'lifecycle': '会话正在切换；可用后自动发送。',
 };
 const availabilityRefusals = new Set(['session-busy', 'lifecycle']);
+// The new harness may take a minute to start; a stop meanwhile waits for it.
+const switchTimeout = 90_000;
 
 export class HttpError extends Error {
   readonly status: number;
@@ -83,7 +85,7 @@ type PageCall = {
   stream?: boolean;
 };
 
-type Command = { type: 'prompt'; message: string; images?: ImageAttachment[]; streamingBehavior?: 'steer' | 'followUp'; editOf?: string } | { type: 'abort' | 'resume' } | ({ type: 'extension_ui_response'; id: string } & Answer);
+type Command = { type: 'prompt'; message: string; images?: ImageAttachment[]; streamingBehavior?: 'steer' | 'followUp'; editOf?: string; harness?: Harness; stops?: true } | { type: 'abort' | 'resume' } | ({ type: 'extension_ui_response'; id: string } & Answer);
 
 function harnessSnapshot(data: Record<string, unknown>): HarnessInstallations & { kind: 'snapshot' } {
   const { harnesses, registry, piExtensions, node } = data as Omit<HarnessInstallations & { kind: 'snapshot' }, 'kind'>;
@@ -136,17 +138,17 @@ export class PageClient {
     const { sessions: rows, runningSessionIds, awaitingSessionIds, backgroundSessionIds, workingSince, defaultCwd } = await this.json(pageSessions.list) as {
       sessions: { id: string; name?: string; cwd: string; harness: Session['harness']; archived?: boolean; public?: boolean; workspace?: string | null;
         general?: boolean; deletedWorkspace?: string; modified?: number; lastMessageAt?: number; messageCount?: number; seenAt?: number; pinnedAt?: number; blank?: boolean; startedBy?: string;
-        agent?: Session['agent']; onDuty?: true; handedTo?: string; handover?: Session['handover']; modelOut?: Session['modelOut']; age?: Session['age'] }[];
+        agent?: Session['agent']; onDuty?: true; handedTo?: string; continued?: true; handover?: Session['handover']; modelOut?: Session['modelOut']; age?: Session['age'] }[];
       runningSessionIds?: readonly string[]; awaitingSessionIds?: readonly string[]; backgroundSessionIds?: readonly string[]; workingSince?: Record<string, number>;
       defaultCwd?: string };
     const sessions = rows.map(({ id, name, cwd, harness, archived, public: shared, workspace, general, deletedWorkspace, modified,
-      lastMessageAt, messageCount, seenAt, pinnedAt, blank, agent, onDuty, startedBy, handedTo, handover, modelOut, age }): Session => ({ id, title: name || '未命名会话', cwd,
+      lastMessageAt, messageCount, seenAt, pinnedAt, blank, agent, onDuty, startedBy, handedTo, continued, handover, modelOut, age }): Session => ({ id, title: name || '未命名会话', cwd,
       harness: isCandidateHarness(harness) ? harness : 'unknown', archived: archived === true, ...(shared && { public: true }),
       workspace: workspace ?? null, general: general === true,
       ...(deletedWorkspace && { deletedWorkspace }), ...(modified !== undefined && { modified }),
       ...(lastMessageAt !== undefined && { lastMessageAt }), ...(messageCount !== undefined && { messageCount }),
       ...(seenAt !== undefined && { seenAt }), ...(pinnedAt !== undefined && { pinnedAt }), ...(blank && { blank }), ...(agent && { agent }), ...(startedBy && { startedBy }),
-      ...(onDuty && { onDuty }), ...(handedTo && { handedTo }), ...(handover && { handover }), ...(modelOut && { modelOut }), ...(age && { age }) }));
+      ...(onDuty && { onDuty }), ...(handedTo && { handedTo }), ...(continued && { continued }), ...(handover && { handover }), ...(modelOut && { modelOut }), ...(age && { age }) }));
     return { sessions, running: [...runningSessionIds ?? []], awaiting: [...awaitingSessionIds ?? []],
       background: [...backgroundSessionIds ?? []], ...(workingSince && { workingSince }), ...(defaultCwd && { defaultCwd }) };
   }
@@ -503,7 +505,8 @@ export class PageClient {
   async command(id: string, command: Command, requestId?: string) {
     try {
       const response = await this.json(pageAgent.command, { params: { id }, body: command, key: requestId,
-        ...(command.type === 'prompt' && command.images?.length && { timeoutMs: 300_000 }) });
+        ...(command.type === 'prompt' && command.images?.length ? { timeoutMs: 300_000 }
+          : (command.type === 'abort' || command.type === 'prompt' && command.harness) && { timeoutMs: switchTimeout }) });
       if (response.success !== true) throw new HttpError(string(response.error).slice(0, 2000) || '主机未确认命令。', 200, response);
     } catch (error) {
       if (command.type === 'prompt' && error instanceof HttpError && error.payload.accepted === false) {
@@ -511,6 +514,7 @@ export class PageClient {
         const reason = deliveryRefusals[code];
         if (reason) throw new TurnRefused(reason, availabilityRefusals.has(code));
         const words = string(error.payload.error).slice(0, 2000);
+        if (error.payload.tasks) throw Object.assign(new WriteRefused(words), { tasks: error.payload.tasks });
         throw code && words ? new WriteRefused(words) : error;
       }
       if (refusedAtLogin(error)) throw new WriteRefused(error.message);

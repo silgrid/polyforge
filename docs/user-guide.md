@@ -138,6 +138,27 @@ is fine; the chat path is the main road.
 - **After a change of its MCP servers open a new session**; there is no `/reload`, and they are set in
   `~/.codex/config.toml`.
 
+## Changing the Harness of a session
+
+You can go on with another Harness in the middle of a session. Under the message box press the name of the one it uses
+and pick another; nothing happens until you send the next message, and until then you can pick again. The title, the
+permission, the pin and the agent stay, and scrolling back shows one conversation with a line 「从这里起用 Codex」.
+
+- **What goes along** is what you and the Harness said, up to 64 KB. When it is longer, your own messages come first,
+  then the latest answers. The changed files, the last command with its result and the path of the full record always
+  go along, so it can look up the rest. Output of commands and pictures do not: it reads a file again when it needs it.
+- **Changing back** works the same way: the first Harness gets the conversation anew, also what was done in between.
+- **Model and Effort** start at the defaults of the new Harness; change them after the first message.
+- **While it is answering you cannot change**: stop it first. A session it started and that is still at work holds the
+  change up as well.
+- **Background commands and scheduled tasks stop.** The page lists them and asks; ask the new Harness to set the
+  scheduled ones up again.
+- **If the new Harness does not start** you are still with the old one, and the message says why with 「重试」 and
+  「改后重发」. Tasks that were stopped for it do not come back by themselves.
+- **Messages before the line** can be neither edited nor used to open a new session from there.
+- The address of the session changes. Letters to the old one still arrive.
+- Only sessions you opened yourself can change; steps, ticket butlers and sessions started by others cannot.
+
 ## Agents: sessions with a fixed brief
 
 An agent (智能体) is a saved way to open a session: a prompt, and the Harness,

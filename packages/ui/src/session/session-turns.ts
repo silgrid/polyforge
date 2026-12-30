@@ -1,4 +1,4 @@
-import type { ModelRef } from '@polyforge/contract';
+import type { Harness, ModelRef } from '@polyforge/contract';
 import { formatDuration } from '../kit/format.ts';
 
 export type TurnRow = {
@@ -8,6 +8,7 @@ export type TurnRow = {
   thinking?: boolean;
   timestamp?: number;
   model?: ModelRef;
+  harness?: Harness;
   compaction?: boolean;
   error?: boolean;
   account?: boolean;
@@ -15,7 +16,7 @@ export type TurnRow = {
   failed?: boolean;
 };
 
-type TurnHead = { model?: ModelRef };
+type TurnHead = { model?: ModelRef; harness?: Harness };
 
 type Heading<T> = { head?: TurnHead; switched: ReadonlySet<T> };
 
@@ -82,7 +83,7 @@ function roundAnswer<T extends TurnRow>(round: readonly T[]): T | undefined {
   return lastReply > round.findLastIndex(working) ? round[lastReply] : undefined;
 }
 
-function heading<T extends TurnRow>(body: readonly T[], runtimeModel?: ModelRef): Heading<T> {
+function heading<T extends TurnRow>(body: readonly T[], harness?: Harness, runtimeModel?: ModelRef): Heading<T> {
   const switched = new Set<T>();
   if (!body.some(row => row.tool || isReply(row))) return { switched };
   const recorded = body.find(row => isReply(row) && row.model)?.model;
@@ -92,7 +93,7 @@ function heading<T extends TurnRow>(body: readonly T[], runtimeModel?: ModelRef)
     if (shown && !sameRecordedModel(shown, row.model)) switched.add(row);
     shown = row.model;
   }
-  return { head: { model: recorded ?? runtimeModel }, switched };
+  return { head: { model: recorded ?? runtimeModel, ...(harness && { harness }) }, switched };
 }
 
 export function layoutTurns<T extends TurnRow>(rows: readonly T[], { running, interrupted, runtimeModel, inWake }: {
@@ -107,7 +108,7 @@ export function layoutTurns<T extends TurnRow>(rows: readonly T[], { running, in
     const last = index === segments.length - 1;
     const anchor = isAnchor(segment[0]) ? segment[0] : undefined;
     const body = anchor ? segment.slice(1) : segment;
-    const head = heading(body, last && running ? runtimeModel : undefined);
+    const head = heading(body, segment.find(row => row.harness)?.harness, last && running ? runtimeModel : undefined);
     const rounds = splitRounds(body);
     const wakesAt = rounds.flatMap((round, at) => (at > 0 || !anchor) && (round.some(isWake) || (inWake && !index && !at)) ? [at] : []);
     const said = (at: number, end?: number) => Boolean(roundAnswer(rounds.slice(at, end).flat()));

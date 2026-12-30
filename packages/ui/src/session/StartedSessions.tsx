@@ -8,6 +8,7 @@ import { HarnessIcon } from './HarnessIcon.tsx';
 import { activityText, backgroundSessions, sessionActivity, workText } from './session-activity.ts';
 import type { SessionActivity } from './session-activity.ts';
 import { elapsed } from './session-running.ts';
+import { nowOf } from './model/session-groups.ts';
 
 type Activity = (id: string) => SessionActivity | undefined;
 export type StartedWork = { row: Session; activity: SessionActivity; running: boolean; since?: number };
@@ -52,13 +53,15 @@ export function StartedItem({ row, activity, running, since, now, onOpen, onStop
 export function RelatedSession({ session, connection, onOpen, onRestore }: { session: Session; connection: Connection; onOpen?: (row: Session) => void; onRestore?: (row: Session) => void }) {
   const { id, startedBy, handedTo } = session;
   const { sessions } = connection.list;
-  const other = sessions.find(row => handedTo ? row.id === handedTo : startedBy ? row.id === startedBy : row.handedTo === id);
+  const given = sessions.find(row => row.id === (handedTo ?? startedBy));
+  const other = handedTo || startedBy ? given && nowOf(sessions, given)
+    : sessions.find(row => row.handedTo && !row.continued && nowOf(sessions, sessions.find(({ id }) => id === row.handedTo) ?? row).id === id);
   if (!other && !startedBy) return null;
   const [text, back] = !other ? ['由已删除的会话派出']
     : handedTo ? [`已交接给「${other.title}」，写给它的信也转过去了`, '去新会话']
     : startedBy ? [`由「${other.title}」${other.archived ? '（已归档）派出' : '派出，做完把结论交回去'}`, '回到那个会话']
     : [`从「${other.title}」交接来`, '看原来的'];
-  const old = handedTo ? session : other?.handedTo === id ? other : undefined;
+  const old = handedTo ? session : startedBy ? undefined : other;
   let last = old;
   for (let next = last; next; next = sessions.find(row => row.id === next!.handedTo)) last = next;
   return <div className="session-started-by"><SessionIcon name={startedBy ? 'spark' : 'flow'} />

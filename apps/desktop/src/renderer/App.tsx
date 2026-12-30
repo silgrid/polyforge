@@ -51,7 +51,7 @@ import { SettingsPageView } from './pages/SettingsPageView.tsx';
 import { remoteInstallBridge } from './client-workstations.ts';
 import { hostUpdateHttp } from './host-update-http.ts';
 import { HostUpdateDot, NativeHostUpdate } from './NativeHostUpdateCard.tsx';
-import { readableTitle, removedWorkspaceLabel, sendQueue } from '@polyforge/ui/session/model';
+import { nowOf, readableTitle, removedWorkspaceLabel, sendQueue } from '@polyforge/ui/session/model';
 import { useDesktop, deskTools, phoneTools, panelLabels, panelIcons, workspaceTags } from './useDesktop.tsx';
 import { useAgentWriting, useChatAsking, useRoundTaking } from './session-chooser.tsx';
 import { useTicketChat } from './ticket-chat.tsx';
@@ -221,6 +221,8 @@ export function App({ transport }: { transport: BrowserTransport }) {
         onManageConnections: () => openSettings('models', { section: 'auth' }),
       } : {})} />,
   } : undefined;
+  const listedRows = connection?.list.sessions ?? [];
+  const stretches = erasingSession ? [...new Set([erasingSession, ...listedRows.filter(row => nowOf(listedRows, row).id === erasingSession.id)].map(row => harnessLabel(row.harness)))] : [];
   const archivesStarted = `它派出去的 ${archiving.subject?.started} 个会话也会归档，在跑的会停下。`;
   return <PageStateContext.Provider value={{ state: clientState, store: clientStore, settled: stateSettled }}><UnsentDraftContext.Provider value={onUnsentDraft}><FeedbackProvider enabled={Boolean(connection)}
     clientVersion={debugVersions.client ?? (workstationSettings.bundleVersion && `${workstationSettings.bundleVersion} (page${phone ? ', phone' : ''})`)}>
@@ -471,7 +473,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
     {erasingSession && connection && <ConfirmActionDialog action={erasure} title="删除会话？" confirmLabel="删除" onConfirm={eraseSession}
       body={<>
         <p className="session-delete-name" title={erasingSession.title}>{erasingSession.title}</p>
-        <p>消息记录会永久删除，包括 {harnessLabel(erasingSession.harness)} 自己保存的那份。工作目录的文件不受影响。</p>
+        <p>消息记录会永久删除，{stretches.length > 1 && '换 Harness 以前的也在内，'}包括 {stretches.join('、')} 自己保存的那份。工作目录的文件不受影响。</p>
         {erasingRunning ? <p>会话正在运行，会先停止再删除。</p>
           : !placed(erasingSession).deletedWorkspace && <p>只想收起，可以用「归档」。</p>}
         {keptWorktrees.length > 0 && <>

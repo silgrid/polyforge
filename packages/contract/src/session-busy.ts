@@ -9,4 +9,4 @@ const why: Record<SessionBusy, (action: string) => string> = {
 
 /** Why a session cannot do it now, in the words of the host and of the page alike. */
 export const sessionBusyText = (reason: SessionBusy, action: string): string => why[reason](action);
-export const childUnfinishedText = (name: string): string => `派出去的「${name}」还没做完，等它交回结论再交接。`;
+export const childUnfinishedText = (name: string, action = '交接'): string => `派出去的「${name}」还没做完，等它交回结论再${action}。`;

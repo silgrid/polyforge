@@ -14,6 +14,7 @@ import type { Data } from './errors.ts';
 import { LiveReply, Writing } from './live-reply.ts';
 import { permissionChoice, permissionPresets, permissionRefusal } from './permissions.ts';
 import { toolResultText } from './store.ts';
+import { carriedText } from './service/carry.ts';
 import type { Session, SessionStore, ToolProjection } from './store.ts';
 import { backgroundTask, subagentProjection, toolArgs, toolDiff } from './tool-projection.ts';
 import { WorkClock } from './work-clock.ts';
@@ -34,6 +35,8 @@ type Turn = {
   token: string;
   started: boolean;
   boundary?: boolean;
+  /** Its words are on record before the harness said them back. */
+  recorded?: boolean;
   hasError?: boolean;
   writePending?: boolean;
   buffered?: Data[];
@@ -639,7 +642,7 @@ export class SessionHost {
     return failure(409, '会话正在处理另一条命令，请稍后再试。', { accepted: false, reason: 'session-busy' });
   }
 
-  stopRefusal(action: '从此处编辑' | '重新加载' | '交接'): { reason: SessionBusy; text: string } | undefined {
+  stopRefusal(action: '从此处编辑' | '重新加载' | '交接' | '换 Harness'): { reason: SessionBusy; text: string } | undefined {
     const { slot } = this;
     const reason = this.status().awaitingInput ? 'awaiting-input'
       : this.turn || this.dispatching ? 'turn-running'
@@ -675,6 +678,7 @@ export class SessionHost {
         id: this.session.id, cwd: this.session.cwd, stateDir, requested: this.session.requested,
         ...(this.session.kind ? { kind: this.session.kind } : {}),
         ...(this.session.agent ? { agentPrompt: this.session.agent.prompt } : {}),
+        ...(this.session.carried ? { carried: carriedText(this.session.carried) } : {}),
         access: this.session.access, ...(slot.resumeAt !== undefined ? { resumeAt: slot.resumeAt } : {}),
         ...(this.env ? { env: this.env } : {}),
         authorizePermissionApplication: () => this.authorizeCommand(),
@@ -938,6 +942,10 @@ export class SessionHost {
           this.backgroundEvent(event);
           return;
         case 'message_end':
+          if (this.turn?.recorded && record(event.message)?.role === 'user') {
+            this.turn.recorded = false;
+            return;
+          }
           event = this.recordMessage(this.stamp(event, randomUUID()));
           break;
         case 'agent_settled':
@@ -1065,6 +1073,14 @@ export class SessionHost {
       this.nameBy(typeof text === 'string' ? text : '');
     }
     return event;
+  }
+
+  /** The words that opened a new session, unless the harness has said them back by now, as Pi does after it took them. */
+  recordOpening(text: string, images: readonly ImageAttachment[] = [], requestId?: string): void {
+    if (this.store.turns(this.session.id).length) return;
+    const content = [...(text ? [{ type: 'text', text }] : []), ...images.map(image => this.store.saveImage(this.session.id, image))];
+    this.publish(this.recordMessage(this.stamp({ type: 'message_end', message: { role: 'user', content, timestamp: Date.now(), ...(requestId && { requestId }) } }, randomUUID())));
+    if (this.turn) this.turn.recorded = true;
   }
 
   private nameBy(text: string): void {

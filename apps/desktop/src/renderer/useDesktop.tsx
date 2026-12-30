@@ -33,7 +33,7 @@ import { useHostConnection } from './useHostConnection.ts';
 import { openInFilesFailure, probeSessionPath, resolveOpenInFiles, targetLine } from '@polyforge/ui/kit/browser';
 import type { FileReveal, FilesWorkspace, OpenInFiles, OpenWorkItem } from '@polyforge/ui/kit/browser';
 import type { SidebarSide } from '@polyforge/ui/kit/components';
-import { addMention, draftWith, initialPaneLayout, isSessionTab, isWebTab, listPanes, reducePanes, restorePaneLayout, savePaneLayout, webTab } from '@polyforge/ui/session/model';
+import { addMention, draftWith, nowOf, initialPaneLayout, isSessionTab, isWebTab, listPanes, reducePanes, restorePaneLayout, savePaneLayout, webTab } from '@polyforge/ui/session/model';
 import type { PaneAction } from '@polyforge/ui/session/model';
 import { applyDocumentPreferences, terminalPreferences } from '@polyforge/ui/kit/state';
 import { cellLabel, useHighDpi } from '@polyforge/ui/kit/browser';
@@ -139,7 +139,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     onConnected(result) {
       setComposers(current => ({ key: result.key, sessions: current?.sessions ?? new Map() }));
       setTeamUnread(0);
-      const restored = restorePaneLayout(clientStore.snapshot().paneLayout, new Map(result.list.sessions.map(row => [row.id, row])));
+      const restored = restorePaneLayout(clientStore.snapshot().paneLayout, new Map(result.list.sessions.map(row => [row.id, nowOf(result.list.sessions, row)])));
       if (restored) dispatchPanes({ type: 'restore', layout: restored });
       restoredView.current = result.key;
     },
@@ -564,19 +564,20 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     });
   }
 
-  function moveDraft(from: string, to: string) {
+  function moveDraft(from: string, to: string, same = false) {
     setComposers(current => {
       const sessions = current && movedDraft(current.sessions, from, to);
       return sessions ? { ...current, sessions } : current;
     });
-    sendQueue().follow(from, to);
+    sendQueue().follow(from, to, same);
     sessionReplaced(from, to);
   }
   const handedOver = connection?.list.sessions;
   useEffect(() => {
     const follow = () => { for (const id of new Set([...composers?.sessions.keys() ?? [], ...sendQueue().all().map(({ session }) => session)])) {
       const next = heirOf(handedOver ?? [], id);
-      if (next !== id) moveDraft(id, next);
+      const row = next !== id && handedOver!.find(row => row.id === id);
+      if (row) moveDraft(id, next, nowOf(handedOver!, row).id === next);
     } };
     follow();
     return sendQueue().subscribe(follow);
@@ -734,7 +735,8 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     if (place.deletedWorkspace) clientStore.update({ deletedWorkspacesFolded: false });
   }
 
-  function openSession(row: Session, pane = layout.selected, text = '', letter?: HandedLetter) {
+  function openSession(asked: Session, pane = layout.selected, text = '', letter?: HandedLetter) {
+    const row = nowOf(listed, asked);
     setCenterPage('conversation');
     if (connection && (text || letter)) {
       updateSessionComposer(connection.key, row.id, current => ({ ...current, ...letter,

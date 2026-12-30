@@ -3,6 +3,12 @@ import type { Session, Workspace } from '@polyforge/contract';
 import { filterSessions } from '../../kit/session-filter.ts';
 import type { SessionFilter } from '../../kit/session-filter.ts';
 
+/** The stretch that goes on with this one's conversation, its harness changed since; a plain handover starts another. */
+export function nowOf(sessions: readonly Session[], row: Session): Session {
+  const next = row.continued && sessions.find(({ id }) => id === row.handedTo);
+  return next ? nowOf(sessions, next) : row;
+}
+
 export const removedWorkspaceLabel = '已注销';
 
 export const workspaceKey = (path: string) => `w:${path}`;
@@ -57,7 +63,7 @@ type SessionGroupsInput = {
 };
 
 export function groupSessions({ sessions: rows, workspaces, filter, inUse, term }: SessionGroupsInput) {
-  const sessions = rows.filter(row => !row.blank);
+  const sessions = rows.filter(row => !row.blank && !row.continued);
   const enabled = workspaces.filter(item => !item.disabled);
   const disabledPaths = new Set(workspaces.filter(item => item.disabled).map(item => item.path));
   const shown = (row: Session) => !row.workspace || !disabledPaths.has(row.workspace);
