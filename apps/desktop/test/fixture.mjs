@@ -1373,7 +1373,11 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
             defaultCwd: workspaceRoot,
             runningSessionIds: [...rows.values()].filter(row => !row.kind && !row.draft && row.running).map(row => row.id),
             awaitingSessionIds: [...rows.values()].filter(row => !row.kind && !row.draft && row.awaiting).map(row => row.id),
-            workingSince: Object.fromEntries([...rows.values()].filter(row => row.running && row.since).map(row => [row.id, row.since])),
+            workingSince: Object.fromEntries([...rows.values()].flatMap(row => {
+              const tasks = [...background].filter(([slot, { task }]) => slot.startsWith(`${row.id}:`) && task.status === 'running' && task.kind !== 'cron');
+              const since = row.running ? row.since : Math.min(...tasks.map(([, { task }]) => task.startedAt));
+              return Number.isFinite(since) ? [[row.id, since]] : [];
+            })),
           });
         }
         if (pathname === '/api/lanes' && method === 'GET') {

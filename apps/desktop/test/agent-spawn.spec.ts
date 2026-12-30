@@ -210,20 +210,35 @@ test('one that has only background work left still runs, with nothing to stop, a
   await open(page, { testing: 'done' });
   await row(page, '修登录超时 Claude Code').click();
   await expect(button(page)).toHaveCount(0);
-  await background(page, tests, { taskId: 'job', kind: 'bash', label: 'npm test' });
+  await background(page, tests, { taskId: 'late', kind: 'bash', label: 'npm run lint', startedAt: Date.now() - 5_000 });
+  await background(page, tests, { taskId: 'job', kind: 'bash', label: 'npm test', startedAt: Date.now() - 75_000 });
   await button(page).click();
-  await expect(work(page).getByRole('listitem')).toHaveText(['手机宽度跑测试运行中']);
+  await expect(work(page).getByRole('listitem')).toHaveText([/^手机宽度跑测试运行中1 分 \d+ 秒$/], { timeout: 15_000 });
+  await expect(work(page).getByRole('button', { name: /^停止/ })).toHaveCount(0);
   await expect(fold(page)).toHaveText('派出 2 个 · 1 个在跑');
   await page.keyboard.press('Escape');
   await menu(page, '修登录超时', '归档');
   await expect(asked(page)).toHaveText([along]);
 });
 
+test('from a host that does not say since when, a started session only says that it runs', async ({ page }) => {
+  await page.route('**/api/sessions', async route => {
+    const response = await route.fetch(), { workingSince, ...list } = await response.json();
+    expect(workingSince).toHaveProperty(tests);
+    await route.fulfill({ response, json: list });
+  });
+  expect((await page.request.post('/__fixture/reset', { data: eachHarnessWorld() })).ok()).toBe(true);
+  await signIn(page);
+  await row(page, '修登录超时 Claude Code').click();
+  await button(page).click();
+  await expect(work(page).getByRole('listitem')).toHaveText(['看登录超时的改动运行中', '手机宽度跑测试运行中', /核对一遍使用说明运行中$/, '选发布渠道待确认']);
+  await expect(work(page).locator('.session-running-time')).toHaveCount(0);
+});
+
 test('in 后台 each started session is one line: the mark of its Harness, how long its turn runs or that it waits, and a red stop', async ({ page }) => {
   expect((await page.request.post('/__fixture/reset', { data: eachHarnessWorld() })).ok()).toBe(true);
   await signIn(page);
   await row(page, '修登录超时 Claude Code').click();
-  await background(page, parent, { taskId: 'agent', kind: 'agent', label: '查一下重试', startedAt: Date.now() });
   await button(page).click();
   const item = (name: string) => work(page).getByRole('listitem').filter({ hasText: name });
   for (const [name, harness, says, title] of [
@@ -238,6 +253,7 @@ test('in 后台 each started session is one line: the mark of its Harness, how l
   }
   const time = item('手机宽度跑测试').locator('.session-running-time'), before = await time.textContent();
   await expect(time).not.toHaveText(before!);
+  await background(page, parent, { taskId: 'agent', kind: 'agent', label: '查一下重试', startedAt: Date.now() });
 
   const middle = (box: { y: number; height: number } | null) => box!.y + box!.height / 2;
   const own = await item('查一下重试').boundingBox(), ownName = await item('查一下重试').locator('.session-running-name').boundingBox();
@@ -263,7 +279,8 @@ test('in 后台 each started session is one line: the mark of its Harness, how l
   }
 
   await item('选发布渠道').getByRole('button', { name: '停止「选发布渠道」' }).click();
-  await expect(started).toHaveCount(3);
+  await expect(item('选发布渠道')).toHaveCount(0);
+  await expect(started.locator('.session-running-name')).toHaveText(['看登录超时的改动', '手机宽度跑测试', /^把这次改动/]);
   await expect(from(page)).toHaveCount(0);
   await expect(row(page, '修登录超时 Claude Code')).toHaveAttribute('aria-current', 'true');
 });
