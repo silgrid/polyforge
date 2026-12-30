@@ -464,6 +464,33 @@ test('a stop ends the sub-agents of sub-agents too, also those that start after 
   assert.deepEqual((await stops(6)).slice(5).map(({ turnId }) => turnId), ['turn-later'], 'the next turn keeps its own sub-agents');
 });
 
+test('a sub-agent that ends by itself after a stop updates its card and does not wake the session', T, async t => {
+  const h = await setup(t);
+  const s = await h.launch();
+  const at = (method: string, status: string) => note(method, { threadId: 'child', turn: { id: 'turn-child', status } });
+  await s.runtime.prompt(JSON.stringify([{ stop: { before: [], after: [at('turn/started', 'inProgress'), at('turn/completed', 'completed')] } },
+    started({ type: 'subAgentActivity', id: 'a1', kind: 'started', agentThreadId: 'child', agentPath: '/root/probe' }), called, { wait: 'model/list' }]));
+  await s.until(event => event.type === 'background_task');
+  await s.runtime.abort();
+  await s.until(event => event.type === 'background_task' && event.status === 'completed');
+  await pause(200);
+  assert.equal((await h.sent('turn/start')).length, 1);
+  assert.equal(of(s.events, 'agent_settled').length, 1);
+});
+
+test('the card of a sub-agent shows how it is when its turn was told of before the card', T, async t => {
+  const h = await setup(t);
+  const s = await h.launch();
+  const at = (method: string, threadId: string, status: string) => note(method, { threadId, turn: { id: `turn-${threadId}`, status } });
+  const card = (id: string) => started({ type: 'subAgentActivity', id: `card-${id}`, kind: 'started', agentThreadId: id, agentPath: `/root/${id}` });
+  const events = await s.say([at('turn/started', 'over', 'inProgress'), at('turn/completed', 'over', 'completed'), card('over'), called]);
+  assert.deepEqual(of(events, 'background_task').map(({ taskId, status }) => [taskId, status]), [['over', 'completed']]);
+  assert.equal(s.runtime.permissionsBusy!(), false);
+  const more = await s.say([at('turn/started', 'busy', 'inProgress'), card('busy'), called]);
+  assert.deepEqual(of(more, 'background_task').map(({ taskId, status }) => [taskId, status]), [['busy', 'running']]);
+  assert.equal(s.runtime.permissionsBusy!(), true);
+});
+
 test('a session is busy while a sub-agent of a sub-agent runs', T, async t => {
   const h = await setup(t);
   const s = await h.launch();

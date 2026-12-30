@@ -12,7 +12,7 @@ import type { SessionCommand } from '@polyforge/contract';
 import type { Adapter, RuntimeInput } from '../src/adapters/types.ts';
 import { PfError } from '@polyforge/kernel';
 import { SessionHost } from '../src/host.ts';
-import { SessionStore } from '../src/store.ts';
+import { SessionStore, type SessionKind } from '../src/store.ts';
 
 async function heldStart(t: TestContext) {
   const dir = await mkdtemp(join(tmpdir(), 'station-held-start-'));
@@ -175,4 +175,24 @@ test('a butler session offers none and starts nothing to say so', { timeout: 10_
   assert.deepEqual(await host.commands(() => {}), { commands: [], unavailable: '工作流编辑会话和管家会话不提供扩展命令与技能。' });
   assert.equal(listed, 0);
   assert.equal(starts.length, 0);
+});
+
+test('a butler and a workflow session offer and take no Effort of Codex that is a session\'s alone', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'station-candidate-efforts-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const store = new SessionStore(join(dir, 'state'));
+  const five = ['low', 'medium', 'high', 'xhigh', 'max'], model = { id: 'astra', name: 'Astra', efforts: [...five, 'ultra', 'persistent'] };
+  const adapter: Adapter = { available: async () => true, start: async () => assert.fail('nothing starts'),
+    catalog: async () => ({ models: [model], defaultModel: { id: model.id } }) };
+  const open = (kind?: SessionKind) => new SessionHost(store, store.create('codex', dir, undefined, kind), adapter, dir);
+  const offered = async (host: SessionHost) => (await host.harnessOptions(true, () => {})).catalog!.models[0]!.efforts;
+  for (const kind of [{ kind: 'butler' as const, butler: { cell: 'main', project: 'demo', wi: 'wi_a', generation: 1 } }, { kind: 'workflow' as const, workflow: { id: 'wf_0123456789abcdef' } }]) {
+    const host = open(kind);
+    assert.deepEqual(await offered(host), five, kind.kind);
+    for (const effort of ['ultra', 'persistent']) await assert.rejects(host.configureHarness({ effort }, () => {}), { httpStatus: 409 }, `${kind.kind} ${effort}`);
+    assert.deepEqual((await host.configureHarness({ effort: 'max' }, () => {})).requested, { effort: 'max' });
+  }
+  const session = open();
+  assert.deepEqual(await offered(session), model.efforts);
+  assert.deepEqual((await session.configureHarness({ effort: 'persistent' }, () => {})).requested, { effort: 'persistent' });
 });

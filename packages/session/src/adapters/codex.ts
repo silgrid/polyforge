@@ -27,6 +27,7 @@ type Command = { line: string; output: string; bytes: number; startedAt: number;
   ended?: { item: CodexItem; at: number; called?: boolean } };
 type Agent = { toolCallId: string; name: string; startedAt: number; status: 'running' | 'completed' | 'failed' | 'stopped'; toolCount: number; result?: string;
   ended?: { called?: boolean } };
+type AgentTurn = { id: string; rootTurnId: string; status: keyof typeof statuses };
 type Approval = { method: string; threadId: string; answer(choice: 'allow' | 'deny' | 'session'): void };
 type Call = { id: string; name: string; args: unknown; diff?: string };
 type ModelRow = { model: string; displayName: string; isDefault: boolean; supportedReasoningEfforts: { reasoningEffort: string }[]; defaultReasoningEffort: string };
@@ -41,7 +42,7 @@ const toldOutput = 2000;
 const shownOutput = 7000;
 const allowSession = '本会话都允许';
 const seconds = (from: number, to = Date.now()) => ((to - from) / 1000).toFixed(1);
-const finals = { completed: 'completed', failed: 'failed', interrupted: 'stopped' } as const;
+const statuses = { inProgress: 'running', completed: 'completed', failed: 'failed', interrupted: 'stopped' } as const;
 
 const text = (value: string) => ({ type: 'text', text: value, text_elements: [] });
 const oneLine = (value: string) => value.replace(/\s+/g, ' ').trim();
@@ -122,8 +123,8 @@ async function start(input: RuntimeInput, binary: string, accountEnv: Record<str
   const items = new Map<string, CodexItem>();
   const commands = new Map<string, Command>();
   const agents = new Map<string, Agent>();
-  /** Every sub-agent at work and its turn, those a sub-agent started too: Codex interrupts one thread at a time. */
-  const agentTurns = new Map<string, { id: string; rootTurnId: string }>();
+  /** The last turn of every sub-agent, those a sub-agent started too: Codex interrupts one thread at a time. */
+  const agentTurns = new Map<string, AgentTurn>();
   /** The session's turns the user stopped: a sub-agent that starts late for one of them is stopped too. */
   const stoppedTurns = new Set<string>();
   const approvals = new Map<string, Approval>();
@@ -287,7 +288,7 @@ async function start(input: RuntimeInput, binary: string, accountEnv: Record<str
   }
 
   function openAgent(toolCallId: string, agentThread: string, name: string): void {
-    const agent: Agent = { toolCallId, name, startedAt: Date.now(), status: 'running', toolCount: 0 };
+    const agent: Agent = { toolCallId, name, startedAt: Date.now(), status: statuses[agentTurns.get(agentThread)?.status ?? 'inProgress'], toolCount: 0 };
     agents.set(agentThread, agent);
     startCall({ id: toolCallId, name: 'Agent', args: { description: name } });
     showAgent(agentThread, agent);
@@ -312,22 +313,20 @@ async function start(input: RuntimeInput, binary: string, accountEnv: Record<str
     const agent = agents.get(agentThread);
     const item = params.item as CodexItem | undefined;
     if (method === 'item/started' && item?.type === 'fileChange') items.set(item.id, item);
-    if (method === 'turn/started') {
-      const begun = params.turn as { id: string; rootTurnId: string };
-      agentTurns.set(agentThread, begun);
-      if (stoppedTurns.has(begun.rootTurnId)) stopAgent(agentThread);
-    }
-    if (method === 'turn/completed') { agentTurns.delete(agentThread); settleThread(agentThread); }
+    if (method === 'turn/started' || method === 'turn/completed') agentTurns.set(agentThread, params.turn as AgentTurn);
+    const stopped = stoppedTurns.has(agentTurns.get(agentThread)?.rootTurnId ?? '');
+    if (method === 'turn/started' && stopped) stopAgent(agentThread);
+    if (method === 'turn/completed') settleThread(agentThread);
     if (!agent) return;
     if (method === 'turn/started') agent.status = 'running';
-    else if (method === 'turn/completed') agent.status = finals[(params.turn as { status: keyof typeof finals }).status];
+    else if (method === 'turn/completed') agent.status = statuses[(params.turn as AgentTurn).status];
     else if (method === 'item/completed' && item?.type === 'agentMessage') agent.result = item.text as string;
     else if (method === 'item/completed' && callsOf(item!).length) agent.toolCount++;
     else return;
     showAgent(agentThread, agent);
     if (!method.startsWith('turn/')) return;
     reportAgent(agentThread, agent);
-    agent.ended = agent.status === 'running' || agent.status === 'stopped' ? undefined : {};
+    agent.ended = stopped || agent.status === 'running' || agent.status === 'stopped' ? undefined : {};
     if (agent.ended && !turn) agentEnded(agentThread, agent);
   }
 
@@ -513,7 +512,7 @@ async function start(input: RuntimeInput, binary: string, accountEnv: Record<str
   return {
     protocol: 'codex',
     access: () => closing ? undefined : access,
-    permissionsBusy: () => [...commands.values()].some(({ background, over }) => background && !over) || [...agents.values()].some(({ status }) => status === 'running') || agentTurns.size > 0,
+    permissionsBusy: () => [...commands.values()].some(({ background, over }) => background && !over) || [...agents.values()].some(({ status }) => status === 'running') || [...agentTurns.values()].some(({ status }) => status === 'inProgress'),
     options: () => ({ model: { id: model! }, ...(effort && { effort }), busy: Boolean(turn || approvals.size) }),
     async configure(picks) {
       if (picks.model) {
@@ -550,7 +549,7 @@ async function start(input: RuntimeInput, binary: string, accountEnv: Record<str
       await current.begun.promise;
       if (turn !== current || closing) return;
       stoppedTurns.add(current.id!);
-      for (const [agentThread, { rootTurnId }] of agentTurns) {
+      for (const [agentThread, { rootTurnId, status }] of agentTurns) if (status === 'inProgress') {
         stoppedTurns.add(rootTurnId);
         stopAgent(agentThread);
       }
