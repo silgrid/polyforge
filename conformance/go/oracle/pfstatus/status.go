@@ -6,7 +6,6 @@ type StatusResponse struct {
 	MachineID            string                   `json:"machine_id"`
 	Version              string                   `json:"version,omitempty"`
 	DisplayName          string                   `json:"display_name,omitempty"`
-	Auto                 bool                     `json:"auto"`
 	Workspaces           []string                 `json:"workspaces"`
 	WorkflowsDir         string                   `json:"workflows_dir,omitempty"`
 	CustomWorkflowsDir   string                   `json:"custom_workflows_dir,omitempty"`

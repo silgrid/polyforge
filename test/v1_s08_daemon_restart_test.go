@@ -16,7 +16,7 @@ func TestDaemonRestart(t *testing.T) { // suite: kill9
 	d := newSessionDaemon(t, inst)
 	capDir := submitSessionPlan(t, d, wi)
 	deadline := time.Now().Add(30 * time.Second)
-	d.pf(t, "run", "start", wi)
+	awaitRun(t, d, wi)
 	d.pf(t, "agent", "start", "--role", "step", wi, "fix")
 	spawns := recoverySpawns(t, capDir, 2, time.Until(deadline))
 	t.Cleanup(func() { killOrphans(wi) })

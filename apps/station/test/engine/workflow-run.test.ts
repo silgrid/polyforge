@@ -80,7 +80,7 @@ test('what it cannot decide waits in the run for the user, and goes to no sessio
 
 test('a session that takes a run over leaves its step running, and hears its end', T, async t => {
   const w = await world(t);
-  await w.ok(undefined, 'workflow', 'start', 'note');
+  await w.ok(await w.session(), 'workflow', 'start', 'note');
   const wi = 'run_1';
   await w.turn(wi, 'run.opened', dispatch(w, wi, 'write'));
   const before = await w.step(wi, 'write'), next = await w.session();
@@ -128,9 +128,19 @@ test('who may open a run, and what may be opened', T, async t => {
     await dispatch(w, wi, 'write')(it);
   });
   const step = await w.step(wi, 'write');
-  assert.notEqual((await w.pf(step, 'workflow', 'start', 'note')).code, 0);
+  const ticket = w.ticket();
+  for (const from of [undefined, 'terminal', child.id]) for (const argv of [['workflow', 'start', 'note'],
+    ['submit', ticket, '--allow-no-acceptance'], ['submit', ticket, '--session'], ['submit', ticket, '--adopt-capsule', 'chain.bundle']]) {
+    const { code, stderr } = await w.pf(from, ...argv);
+    assert.equal(code, 1);
+    assert.match(stderr, /在会话里让它开，或者到页面上点。/, `${argv.join(' ')}: ${stderr}`);
+  }
+  assert.match((await w.pf(step, 'workflow', 'start', 'note')).stderr, /refused inside a workflow step/);
+  assert.match((await w.pf(step, 'submit', ticket)).stderr, /在会话里让它开，或者到页面上点。/);
+  assert.equal(w.tickets.get(ticket)!.status, 'ready');
+  assert.equal(w.hub.starts.submission(ticket), undefined);
 
-  await w.ok(undefined, 'workflow', 'start', 'note');
+  await w.ok(opener, 'workflow', 'start', 'note');
   await w.turn('run_2', 'run.opened', async it => {
     assert.match((await w.pf(it, 'run', 'stop', wi)).stderr, /not the run it decides/);
     await dispatch(w, 'run_2', 'write')(it);

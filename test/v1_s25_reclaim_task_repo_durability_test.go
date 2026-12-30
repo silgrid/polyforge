@@ -33,12 +33,12 @@ func reclaimReview(t *testing.T, d *v1Daemon, wi, dir string) {
 		t.Fatalf("got %d step processes before reclaim, want fix and three review crashes", len(births))
 	}
 	events := d.watch(t, wi).Events
-	if len(events) != 11 || events[3].Kind != "decision" || events[10].Kind != "decision" {
+	if len(events) != 12 || events[4].Kind != "decision" || events[11].Kind != "decision" {
 		t.Fatalf("expected fix, three consecutive review attempts and park, got %d events", len(events))
 	}
 	seen := make(map[float64]bool)
 	for i, b := range births[1:] {
-		start, end := events[4+2*i], events[5+2*i]
+		start, end := events[5+2*i], events[6+2*i]
 		var opened, closed struct{ Step, Session, Cause string }
 		eventBody(t, start, &opened)
 		eventBody(t, end, &closed)

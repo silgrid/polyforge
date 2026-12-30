@@ -1,10 +1,16 @@
 package test
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/cookiejar"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -15,6 +21,82 @@ type hostProc struct {
 	sock, dataDir, logPath string
 	cmd                    *exec.Cmd
 	exit                   chan error
+	session                string
+}
+
+var spawnedHosts sync.Map
+
+const noSession = "00000000-0000-4000-8000-000000000000"
+
+func (p *hostProc) setting(name string) string {
+	for _, list := range [][]string{p.cmd.Args, p.cmd.Env} {
+		for _, kv := range slices.Backward(list) {
+			if v, ok := strings.CutPrefix(kv, name+"="); ok {
+				return v
+			}
+		}
+	}
+	return ""
+}
+
+func (p *hostProc) openSession(t *testing.T) string {
+	t.Helper()
+	if p.cmd == nil {
+		return noSession
+	}
+	if p.session != "" {
+		return p.session
+	}
+	jar, _ := cookiejar.New(nil)
+	pages := &http.Client{Jar: jar, Timeout: 30 * time.Second}
+	waitUntil(t, 60*time.Second, "a session on the host", func() bool {
+		at := stationPagesLine.FindStringSubmatch(v1ReadString(p.logPath))
+		if at == nil {
+			return false
+		}
+		call := func(method, path string, body any) map[string]any {
+			raw, _ := json.Marshal(body)
+			req, _ := http.NewRequest(method, "http://"+at[1]+path, bytes.NewReader(raw))
+			req.Header.Set("Origin", "http://"+at[1])
+			req.Header.Set("Content-Type", "application/json")
+			resp, err := pages.Do(req)
+			if err != nil {
+				return nil
+			}
+			defer resp.Body.Close()
+			var answer map[string]any
+			_ = json.NewDecoder(resp.Body).Decode(&answer)
+			return answer
+		}
+		call("POST", "/api/web-auth", map[string]any{"password": p.setting("PF_STATION_PASSWORD")})
+		answer := call("POST", "/api/agent/new", map[string]any{"type": "ensure_session", "harness": "pi", "cwd": p.setting("PF_STATION_WORKSPACE")})
+		id, _ := answer["sessionId"].(string)
+		if id != "" {
+			call("POST", "/api/agent/"+id, map[string]any{"type": "get_state"})
+			p.session = id
+		} else if answer != nil {
+			t.Logf("open a session: %v", answer)
+		}
+		return id != ""
+	})
+	return p.session
+}
+
+func submitInSession(t *testing.T, cmd *exec.Cmd, sock string) {
+	t.Helper()
+	if !submits(cmd.Args[1:]) || slices.ContainsFunc(cmd.Env, func(kv string) bool { return strings.HasPrefix(kv, "PF_STATION_SESSION=") }) {
+		return
+	}
+	for _, kv := range cmd.Env {
+		if v, ok := strings.CutPrefix(kv, "PF_DAEMON_SOCKET="); ok {
+			sock = v
+		}
+	}
+	session := noSession
+	if host, ok := spawnedHosts.Load(sock); ok {
+		session = host.(*hostProc).openSession(t)
+	}
+	cmd.Env = append(cmd.Env, "PF_STATION_SESSION="+session)
 }
 
 func (p *hostProc) flags(piBin, workflowsDir string, more ...string) []string {
@@ -67,7 +149,8 @@ func (p *hostProc) spawn(host engineHost, cmd *exec.Cmd) {
 		p.t.Fatal(err)
 	}
 	exit := make(chan error, 1)
-	p.cmd, p.exit = cmd, exit
+	p.cmd, p.exit, p.session = cmd, exit, ""
+	spawnedHosts.Store(p.sock, p)
 	go func() {
 		exit <- cmd.Wait()
 		close(exit)

@@ -87,7 +87,7 @@ the recovery codes in [failure codes](failure-codes.md), the settings in
 
 `run` is an execution-plane verb for a ticket butler (its own ticket only) or a
 local user. A step or task agent cannot direct a run. `pf submit` has the host
-claim the ticket; submission alone does not mean a step has started.
+claim the ticket, and like `pf workflow start` works in a session only; submission alone does not mean a step has started.
 Use `pf run show <wi>` to see the current step, round and outstanding work.
 `quota` (`{step, until}`) is there while a step, or the ticket butler as
 `butler`, waits for its subscription allowance: `until` is when the host has it

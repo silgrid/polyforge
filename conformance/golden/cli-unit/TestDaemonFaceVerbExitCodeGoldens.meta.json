@@ -1,7 +1,7 @@
 {
-  "commit": "8fdb4a5fe3943953b083385bd52f3f5a139941fa",
-  "describe": "v0.3.0-dev.20261228.2-136-g8fdb4a5fe",
+  "commit": "2cc824cc8ea2cdd2d27ba4d4b21fbcd08de7c98b",
+  "describe": "v0.3.0-dev.20261229.5-333-g2cc824cc8",
   "pf_under_test": "this tree's pf",
-  "command": "node apps/pf/test/replay/record.ts --pf '<pf>' --only TestDaemonFaceVerbExitCodeGoldens,TestHostDrainAndEventCursors,TestRetiredWatchFacesAreGone,TestDispatchAndActorBoundaries",
-  "recorded_at": "2026-12-28T06:58:49.537Z"
+  "command": "node apps/pf/test/replay/record.ts --pf '<pf>' --only TestDaemonFaceVerbExitCodeGoldens",
+  "recorded_at": "2026-12-30T21:14:21.836Z"
 }

@@ -131,6 +131,14 @@ func prepareSessionPlan(t *testing.T, inst *v1Install, wi string, steps ...strin
 	}
 }
 
+func awaitRun(t *testing.T, d *v1Daemon, wi string) {
+	t.Helper()
+	waitUntil(t, 60*time.Second, wi+" never opened its run", func() bool {
+		_, _, code := runPf(t, pfCommand(t, d.inst, d.inst.adminKey, d.sock, "run", "show", wi))
+		return code == 0
+	})
+}
+
 func submitSessionPlan(t *testing.T, d *v1Daemon, wi string) string {
 	t.Helper()
 	prepareSessionPlan(t, d.inst, wi)

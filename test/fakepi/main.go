@@ -38,8 +38,8 @@ func main() {
 		return
 	}
 	watchTestBinary()
-	if os.Getenv("PF_ACTOR") == "butler" || claudeHasFlag("--no-session") {
-		drv = &driveEnv{}
+	if os.Getenv("PF_ACTOR") == "butler" || os.Getenv("PF_WI_ID") == "" || claudeHasFlag("--no-session") {
+		drv = &driveEnv{person: os.Getenv("PF_ACTOR") != "butler"}
 		serveRPC()
 		return
 	}
@@ -193,6 +193,11 @@ func (drv *driveEnv) answerPrompt(id, message string) {
 	})
 	if os.Getenv("PF_ACTOR") == "butler" {
 		drv.ticketPrompt(message)
+		return
+	}
+	if drv.person {
+		emitUserMessage(message)
+		emitAssistantTurn(nil, "fakepi: heard.", "")
 		return
 	}
 	drv.promptsSeen++

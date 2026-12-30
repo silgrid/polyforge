@@ -38,10 +38,12 @@ const pf = (script: string) => b.sh(`cd /workspace/w1 && ${script.replaceAll('$P
 const ticket = (slug: string) => JSON.parse(pf(`$PF --json file show '${slug}'`)) as { id: string; status: string };
 const run = (slug: string) => JSON.parse(pf(`$PF --json run show '${slug}'`));
 let chat = '', tickets = 0;
-function newTicket(lane = 'drillwork') {
+async function newTicket(lane = 'drillwork') {
+  const { sessionId } = (await post('/api/agent/new', { type: 'ensure_session', harness: 'pi', cwd: '/workspace/w1' })).body;
+  await post(`/api/agent/${sessionId}`, { type: 'get_state' });
   pf(`$PF --json file create --project workstation --goal 演练工单 --bundle ${lane} --content '## 验收
 - AC1 做完。
-' >/dev/null && $PF submit 'workstation#${tickets + 1}' --allow-no-acceptance >/dev/null`);
+' >/dev/null && PF_STATION_SESSION=${sessionId} $PF submit 'workstation#${tickets + 1}' --allow-no-acceptance >/dev/null`);
   return `workstation#${++tickets}`;
 }
 async function until(what: string, ok: () => boolean | Promise<boolean>, limit = 30_000) { for (const end = Date.now() + limit; Date.now() < end; await sleep(300)) { try { if (await ok()) return true; } catch {} } check(what, false, '等不到'); return false; }
@@ -66,7 +68,7 @@ async function installOld() {
   b.sh(`chown -R ${user} ${h.home}/.local/bin/pi ${h.state}/engine/custom-workflows; chmod 755 ${h.home}/.local/bin/pi; chmod 644 /tmp/killat.cjs`, 'root');
   b.sh(`cat >> ${h.state}/config/config.toml <<'T'\n\n[host]\ndefault_models = ["pi:fixture/drill"]\n\n[workspace."/workspace/w1"]\nname = "w1"\n\n[workspace."/workspace/w1".project.workstation]\nhub = "default"\nT`);
   await restartStation(); await until('工作空间接上', () => pf('$PF watch --host').includes('/workspace/w1'));
-  b.sh('touch /tmp/drill/step-go /tmp/drill/chat-go'); const one = newTicket();
+  b.sh('touch /tmp/drill/step-go /tmp/drill/chat-go'); const one = await newTicket();
   await until('旧版上的票做完', () => ticket(one).status === 'done');
   chat = (await post('/api/agent/new', { type: 'ensure_session', harness: 'pi', cwd: '/workspace/w1' })).body.sessionId;
   await post(`/api/agent/${chat}`, { type: 'prompt', message: '升级前的话' });
@@ -208,7 +210,7 @@ async function killed() {
 const waiting = '等正在同步、合并或发布的票做完…';
 const stepStarts = () => b.sh('cat /tmp/drill/pi.jsonl').split('\n').map(l => JSON.parse(l)).filter(x => x.role === 'step' && x.start).map(x => x.start as string);
 async function busy() {
-  b.sh('rm -f /tmp/drill/step-go /tmp/drill/chat-go'); const slug = newTicket(); await until('步骤在跑', () => run(slug).awaiting === 'session');
+  b.sh('rm -f /tmp/drill/step-go /tmp/drill/chat-go'); const slug = await newTicket(); await until('步骤在跑', () => run(slug).awaiting === 'session');
   await post(`/api/agent/${chat}`, { type: 'prompt', message: 'HOLD 正在跑的这一轮' }); await until('会话在跑', async () => (await history()).includes('HOLD'));
   const v = release(), starts = stepStarts(), answers = (await history()).split('收到。').length, outage = L.watchOutage(origin), t = Date.now();
   const tab = await web.open(origin, host); await tab.showCard(); let over = false; const seen = tab.follow(() => over); await mark(); await tab.click(); const { end } = await follow(), out = await outage(); over = true; await seen; await up();
@@ -219,7 +221,7 @@ async function busy() {
   const said = async () => { const x = await talk(); return x.includes('HOLD 正在跑的这一轮') && notices(x) === 1 && x.split('收到。').length === answers + 1; };
   check('会话收到一句通知，自己接着答', await until('会话接着做', said), { 通知数: notices(await talk()) });
   b.sh('touch /tmp/drill/chat-go'); const r = await post(`/api/agent/${chat}`, { type: 'prompt', message: '接着说' }); check('会话更新后能接着用', r.status === 200 && await until('会话接着答', async () => (await history()).split('收到。').length === answers + 2), r.status);
-  b.sh('rm -f /tmp/drill/step-go'); const two = newTicket(); await until('第二张票的步骤在跑', () => run(two).awaiting === 'session'); pf(`$PF pause '${two}'`); await sleep(3000);
+  b.sh('rm -f /tmp/drill/step-go'); const two = await newTicket(); await until('第二张票的步骤在跑', () => run(two).awaiting === 'session'); pf(`$PF pause '${two}'`); await sleep(3000);
   const w = release(), t2 = Date.now(); await start(); const e = await follow(); await up(); check('票暂停着时更新直接做完，票还在', e.end.status === 'committed' && await version() === w && ticket(two).status !== 'done', { 秒: ((Date.now() - t2) / 1000).toFixed(0), 票: ticket(two).status });
   b.sh('touch /tmp/drill/step-go'); pf(`$PF resume '${two}'`); check('更新后恢复这张票，步骤接着做完', await until('第二张票做完', () => ticket(two).status === 'done', 60_000), ticket(two).status);
 }
@@ -236,7 +238,7 @@ chmod 755 /tmp/drill/upload-pack; git config --global remote.origin.uploadpack /
   if (added.status !== 200) throw new Error('项目里加不了仓库 ' + JSON.stringify(added));
 }
 async function syncing() {
-  b.sh('rm -f /tmp/drill/step-go /tmp/drill/tool-held'); const slug = newTicket('drillsync'); await until('步骤在跑', () => run(slug).awaiting === 'session');
+  b.sh('rm -f /tmp/drill/step-go /tmp/drill/tool-held'); const slug = await newTicket('drillsync'); await until('步骤在跑', () => run(slug).awaiting === 'session');
   b.sh('touch /tmp/drill/tool-hold /tmp/drill/step-go'); await until('票在同步', () => run(slug).awaiting === 'tool' && b.dx(['test', '-e', '/tmp/drill/tool-held']).code === 0); return slug;
 }
 const hostBusy = () => until('在等同步做完', async () => (await progress())?.events.at(-1)?.detail === 'host-busy');

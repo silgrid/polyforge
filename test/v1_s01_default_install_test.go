@@ -59,7 +59,7 @@ func checkSealedSession(t *testing.T, d *v1Daemon, wi, dir string, bound time.Du
 		}
 		kinds = append(kinds, e.Kind)
 	}
-	if strings.Join(kinds, ",") != "run.opened,step.started,step.handed_off,decision,step.started,step.handed_off,decision" {
+	if strings.Join(kinds, ",") != "run.opened,run.taken,step.started,step.handed_off,decision,step.started,step.handed_off,decision" {
 		t.Fatalf("unexpected run lifecycle (no recovery expected): %v", kinds)
 	}
 	if run.Rework == nil || *run.Rework != 0 {
@@ -75,12 +75,12 @@ func checkSealedSession(t *testing.T, d *v1Daemon, wi, dir string, bound time.Du
 		if err := json.Unmarshal([]byte(lines[i]), &h); err != nil {
 			t.Fatal(err)
 		}
-		start, end := snap.Events[1+3*i], snap.Events[2+3*i]
+		start, end := snap.Events[2+3*i], snap.Events[3+3*i]
 		var opened, closed struct{ Session, Step string }
 		var decision struct{ Action, Target string }
 		eventBody(t, start, &opened)
 		eventBody(t, end, &closed)
-		eventBody(t, snap.Events[3+3*i], &decision)
+		eventBody(t, snap.Events[4+3*i], &decision)
 		if step == "fix" {
 			if decision.Action != "next" || decision.Target != "review" || snap.Execution.Steps[step].Status != decision.Action {
 				t.Errorf("%s decision %+v, watch %+v", step, decision, snap.Execution.Steps[step])

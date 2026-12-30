@@ -1,7 +1,7 @@
 import { socket, type WorkflowRun } from '@polyforge/contract';
 import { parseCommandArgs, StringList, subFlags, type CliContext } from '../../kernel/index.ts';
 import { finishRead, printTable } from '../../render/index.ts';
-import { localClient } from '../../transport/index.ts';
+import { localClient, requireSession } from '../../transport/index.ts';
 import { textOf } from '../run/index.ts';
 
 const states: Record<WorkflowRun['state'], string> = { running: '在跑', waiting: '在等答复', stopped: '停住了', done: '做完了', failed: '没做成' };
@@ -32,9 +32,9 @@ export const runActions: Record<string, (cli: CliContext, args: readonly string[
       if (at < 1) throw new Error(`workflow start: --param ${pair}: expected NAME=VALUE`);
       return [pair.slice(0, at), pair.slice(at + 1)];
     }));
+    await requireSession(cli);
     const raw = await localClient(cli)(socket.workflowStart, { body: { name, cwd: cli.cwd, params, ...(project.value && { project: project.value }), ...(text.value && { text: textOf(text.value) }) } });
-    finishRead(cli, raw, JSON.parse, ({ id, workflow, dir, opener }: WorkflowRun) => cli.stdout.write(`${id}（${workflow}）开跑了。\n目录：${dir}\n${
-      opener ? '做完了它会来信叫醒这个会话：不用等，也不用查。' : ''}看进度：pf workflow status ${id}  停住：pf workflow stop ${id}\n`));
+    finishRead(cli, raw, JSON.parse, ({ id, workflow, dir }: WorkflowRun) => cli.stdout.write(`${id}（${workflow}）开跑了。\n目录：${dir}\n做完了它会来信叫醒这个会话：不用等，也不用查。看进度：pf workflow status ${id}  停住：pf workflow stop ${id}\n`));
   },
   async status(cli, args) {
     const [id, ...more] = parseCommandArgs(subFlags(cli, 'workflow status'), args);

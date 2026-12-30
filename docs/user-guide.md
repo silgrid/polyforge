@@ -338,8 +338,9 @@ The order the system actually runs:
    without `--bundle` it is a plain tracking ticket that never runs. Check the
    queue first (`pf queue --project <project>`) and file `--after <existing>`
    when the new one clearly waits on a running ticket.
-2. **Submit.** `pf submit <id>` has this host claim the ticket and start its
-   ticket butler, as soon as a slot is free; a restart of the host in between
+2. **Submit.** Say so in a session, which runs `pf submit <id>`, or press 「确认并开跑」
+   on the page; a terminal or a script cannot. This host claims the ticket and starts its
+   ticket butler as soon as a slot is free; a restart of the host in between
    loses nothing. On claim the lane and project settings are frozen for the run.
    The 「队列」 tab of the 「运行态」 panel lists every ticket that has not started:
    talk a draft through with 「开聊」, confirm a reviewed one with 「确认并开跑」. A
@@ -422,7 +423,7 @@ the session records it with `pf file review demo#7 --skip '<your words>'`.
 
 When you say 「可以跑」, or click 「确认并开跑」 in the 「队列」 tab or on the work
 item page, the ticket is confirmed and submitted in one go. A ticket an AI started also needs a
-maintainer's approval: the click is one, on the command line add `--approve`.
+maintainer's approval: the click is one, `pf submit` needs `--approve`.
 `pf file analysis confirm demo#7` confirms now and leaves the run for later.
 
 ```

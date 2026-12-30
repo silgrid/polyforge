@@ -18,6 +18,12 @@ submit as usual.
 pf submit <id> [--priority low|normal|high|urgent] [--models <harness>:<model>[:<effort>],...] [--allow-no-acceptance] [--approve] [--adopt-capsule <chain.bundle>] [--session]
 ```
 
+Run it in a session the user opened, in any of its forms: from a terminal or a
+script, a step, a ticket butler or a session another one started, `pf` refuses it
+before it changes anything, and says to use a session or the page. The session that
+submitted hears the end by one letter: done, not done, canceled, or not started. A
+question in between goes to the owner alone, so do not wait or poll.
+
 AIHub claims only a `ready` work item. A ticket waiting on the owner
 (`needs_owner`) that passes the checks below is moved to `ready` first (the
 preparation door, fenced by the ticket as it was read; one changed meanwhile

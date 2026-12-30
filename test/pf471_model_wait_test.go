@@ -51,7 +51,7 @@ func TestModelWaitSurvivesKill9(t *testing.T) { // suite: kill9
 			return item.Status == "paused" && decisions == 1
 		})
 		events := station.watch(t, wi).Events
-		want := []string{"run.opened", "step.started", "step.ended", "step.started", "step.ended", "decision"}
+		want := []string{"run.opened", "run.taken", "step.started", "step.ended", "step.started", "step.ended", "decision"}
 		if len(events) != len(want) {
 			t.Fatalf("got %d events, want exactly %v", len(events), want)
 		}

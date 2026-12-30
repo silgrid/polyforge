@@ -97,6 +97,7 @@ type driveEnv struct {
 	msgs           <-chan claudeUserMessage
 	absorbed       []string
 	stepAct        *planAction
+	person         bool
 }
 
 func newDriveEnv() *driveEnv {
@@ -346,6 +347,8 @@ func (d *driveEnv) journal(kind string, body map[string]any) {
 			return
 		}
 		path = filepath.Join(plans, journalPath)
+	} else if d.person {
+		return
 	}
 	appendJournalLine(path, withKind(body, kind))
 }

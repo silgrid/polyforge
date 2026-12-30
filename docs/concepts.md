@@ -54,7 +54,7 @@ same list), and `pf file review` checks the
 ticket and records the conclusion in its `## 方案审查` section. A passed review,
 or the owner's word to skip it, puts the ticket in `needs_owner` with three
 plain lines (what it does, why, what changes when it is done) and 「等你确认」;
-otherwise it stays `draft`. `pf submit`, or 「确认并开跑」 on the page, is the
+otherwise it stays `draft`. `pf submit` in a session, or 「确认并开跑」 on the page, is the
 owner's confirmation; a ticket an AI started needs a maintainer's approval with
 it. The host prepares no ticket by itself. A lane that requires no acceptance
 (integrate, release) becomes ready when the lane is bound. A change of scope

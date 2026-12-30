@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { join, dirname } from 'node:path';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { fakeStation, runPf } from '../helpers.ts';
+import { fakeStation, inSession, runPf } from '../helpers.ts';
 
 const step = { PF_WI_ID: 'w', PF_DAEMON_ID: 's', PF_STEP_TOKEN: 'step-test' };
 const butler = { PF_ACTOR: 'butler', PF_BUTLER_PROJECT: 'demo', PF_PROFILE: 'blue', PF_BUTLER_TOKEN: 'butler-test' };
@@ -148,7 +148,7 @@ test('submit checks acceptance and analysis against the current header before re
   const dir = join(factory, 'demo');
   mkdirSync(dir);
   const header = (mode: string) => writeFileSync(join(dir, 'LANE.md'), `---\nformat: 1\nlane: demo\nsummary: test\nacceptance: ${mode}\nsteps: [{id: sync, run: tool:sync}]\n---\n`);
-  const submit = () => runPf(['submit', 'w'], { PF_DAEMON_SOCKET: st.socket, PF_PROFILE: 'default' });
+  const submit = () => runPf(['submit', 'w'], { PF_DAEMON_SOCKET: st.socket, PF_PROFILE: 'default', ...inSession });
   header('required');
   assert.match((await submit()).stderr, /no acceptance section/);
   ticket.content = '## Acceptance\n\n- AC1 yes\n';

@@ -135,10 +135,13 @@ export const executionRoutes = [
   route(socket.postJobsClaim, async ({ services, c, req, body }) => {
     c.admission();
     if (body.models !== undefined && (!Array.isArray(body.models) || !body.models.every(m => typeof m === 'string'))) throw bad('Expected model candidates');
-    const result = await c.submit(req.params.wi, body.models as string[] | undefined, body.resume ? undefined : stationSessionID(services, req.headers));
+    const result = await c.submit(req.params.wi, body.models as string[] | undefined, body.resume ? undefined : dispatcher(services, req.headers));
     return body.resume ? { resumed: true, work_item_id: result.work_item_id, deferred: true } : result;
   }),
-  route(socket.postJobsAdopt, ({ c, req, body }) => c.claims.adopt(req.params.wi, String(body.bundle))),
+  route(socket.postJobsAdopt, ({ services, c, req, body }) => {
+    dispatcher(services, req.headers);
+    return c.claims.adopt(req.params.wi, String(body.bundle));
+  }),
   jobTicket(socket.postJobsAnswer, route, async ({ c, body }, wi) => {
     if (typeof body.answer_text !== 'string' || Object.keys(body).some(k => !['answer_text', 'answered_by', 'wake', 'origin'].includes(k))) throw bad('Expected answer_text');
     if (typeof body.answered_by !== 'string' || !body.answered_by.trim()) throw bad('Expected answered_by');
@@ -148,7 +151,8 @@ export const executionRoutes = [
   jobTicket(socket.postJobsPause, route, ({ c }, wi) => c.pause(wi)),
   jobTicket(socket.postJobsResumePaused, route, ({ c }, wi) => c.resumePaused(wi)),
   jobTicket(socket.postJobsWrap, route, ({ c }, wi) => c.wrap(wi)),
-  route(socket.postJobsSessionClaim, async ({ c, req, body }) => {
+  route(socket.postJobsSessionClaim, async ({ services, c, req, body }) => {
+    dispatcher(services, req.headers);
     c.admission();
     const { work_item_id, slug, project, state, claimed_at } = await c.manual.claim(req.params.wi, body.approve === true);
     return { work_item_id, slug, project, state, claimed_at, machine_id: c.machine };

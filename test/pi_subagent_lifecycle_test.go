@@ -411,10 +411,10 @@ func TestPiSubagentProductionHandoffCleanup(t *testing.T) {
 	}
 
 	ledger := supervisedLedger(t, capDir)
-	if len(ledger) != 7 || ledger[1].Change.Step != "solo" || ledger[4].Change.Step != "second" || ledger[2].Change.Kind != "step.handed_off" || ledger[5].Change.Kind != "step.handed_off" || ledger[6].Change.Action != "done" {
+	if len(ledger) != 8 || ledger[2].Change.Step != "solo" || ledger[5].Change.Step != "second" || ledger[3].Change.Kind != "step.handed_off" || ledger[6].Change.Kind != "step.handed_off" || ledger[7].Change.Action != "done" {
 		t.Fatalf("unexpected step lifecycle: %+v", ledger)
 	}
-	metas, _ := filepath.Glob(filepath.Join(home, ".pi", "agent", "polyforge", "subagents", ledger[1].Change.Session, "*", "agent.json"))
+	metas, _ := filepath.Glob(filepath.Join(home, ".pi", "agent", "polyforge", "subagents", ledger[2].Change.Session, "*", "agent.json"))
 	if len(metas) == 0 {
 		t.Fatalf("no subagent sidecar recorded for solo (daemon log tail below)\n%s", d.logTail())
 	}

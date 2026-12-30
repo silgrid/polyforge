@@ -44,7 +44,7 @@ func currentStepOf(t *testing.T, inst *v1Install, wi string) map[string]any {
 
 func TestSessionClaimToWrap(t *testing.T) {
 	inst := newV1Install(t)
-	d := newV1Daemon(t, inst)
+	d := newSessionDaemon(t, inst)
 	d.start()
 	wi := sessionClaimWI(t, inst, "pf358: a session works it by hand", strPtr(vehicleLane))
 	if out := d.pf(t, "submit", wi, "--session"); !strings.Contains(out, "claimed") || !strings.Contains(out, "no lane runs it") {
@@ -118,7 +118,7 @@ func TestSessionClaimToWrap(t *testing.T) {
 
 func TestSessionClaimKill9BetweenWrappingAndDone(t *testing.T) { // suite: kill9
 	inst := newV1Install(t)
-	d := armed(newV1Daemon(t, inst), "session.wrapping")
+	d := armed(newSessionDaemon(t, inst), "session.wrapping")
 	d.start()
 	wi := sessionClaimWI(t, inst, "pf358: kill -9 after wrapping", strPtr(vehicleLane))
 	d.pf(t, "submit", wi, "--session")
