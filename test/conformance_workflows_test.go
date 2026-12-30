@@ -13,7 +13,7 @@ import (
 
 func workflowsJSON(t *testing.T, verb, dir string, want int, target any) {
 	t.Helper()
-	cmd := exec.Command(filepath.Join(v1Bins(t), "pf"), "--config", hermeticConfigPath(t), "--json", "workflows", verb, dir)
+	cmd := exec.Command(filepath.Join(v1Bins(t), "pf"), "--config", hermeticConfigPath(t), "--json", "workflow", verb, dir)
 	cmd.Dir = v1Root(t)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
@@ -23,7 +23,7 @@ func workflowsJSON(t *testing.T, verb, dir string, want int, target any) {
 	}
 	diagnostic := ""
 	if want != 0 {
-		diagnostic = "pf: workflows validate: lanes with contract errors — see the report above\n"
+		diagnostic = "pf: workflow validate: lanes with contract errors — see the report above\n"
 	}
 	if stderr.String() != diagnostic {
 		t.Fatalf("%s: stderr %q, want %q", verb, stderr.String(), diagnostic)

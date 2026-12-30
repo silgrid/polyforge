@@ -11,15 +11,13 @@ import { msgAck, msgContacts, msgConversations, msgGroupAdd, msgGroupCreate, msg
 import { socket } from '@polyforge/contract';
 import { candidates } from '@polyforge/settings';
 import { isButler, stationClient } from '@polyforge/execution';
-import { withStationSession } from '../../transport/index.ts';
+import { localClient, withStationSession } from '../../transport/index.ts';
 import { diagnosticString } from '@polyforge/kernel';
 import { stepAccessRefusal } from '../../kernel/stepctx.ts';
 import type { Writer } from '../../kernel/flag.ts';
 import { padRunes } from '../../render/index.ts';
 
 const actions = 'send|list|members|group|inbox|ack|show|contacts|reply|status|done|draft';
-
-const localClient = async (cli: CliContext) => stationClient(withStationSession(cli.engineFor(cli.explicitProfile(), cli.hostSocket()), cli.env));
 
 /** A letter may begin with an @mention. */
 const letterOf = (value: string) => /\s/u.test(value) && !existsSync(value.slice(1)) ? value : textOf(value);
@@ -97,7 +95,7 @@ const msgVerb: Verb = {
           if (left.length !== 0 || replyTo.value || title.value || options.items.length || text === '') {
             throw new Error('msg send: local send expects --text and one local target');
           }
-          const raw = await (await localClient(cli))(socket.msgLocalSend, { body: {
+          const raw = await localClient(cli)(socket.msgLocalSend, { body: {
             ...(to.value !== '' && { to: to.value }), ...(member.value !== '' && { member: member.value }),
             ...(wi.value !== '' && { wi: wi.value }), ...(project.value !== '' && { project: project.value }),
             ...(workspace.value !== '' && { workspace: workspace.value }), text,
@@ -163,7 +161,7 @@ const msgVerb: Verb = {
         if (project.value) query.set('project', project.value);
         if (since.value) query.set('since', since.value);
         if (unread.value) query.set('unread', 'true');
-        const raw = agent.value ? await (await localClient(cli))(socket.msgLocalInbox, { query })
+        const raw = agent.value ? await localClient(cli)(socket.msgLocalInbox, { query })
           : await stationClient(withStationSession(await cli.engine(), cli.env))(socket.msgInbox, { query });
         finishRead(cli, raw, JSON.parse, (list: { id: string; from: string; to: string; status?: string; text: string }[]) => {
           for (const m of list) cli.stdout.write(`${m.id}  ${m.from} -> ${m.to}  [${m.status ?? 'pending'}]  ${msgText(m.text)}\n`);
@@ -175,7 +173,7 @@ const msgVerb: Verb = {
         const text = f.string('text', '', 'reply text, or @file');
         const left = parseCommandArgs(f, rest);
         if (left.length !== 1 || text.value === '') throw new Error('msg reply: expected <id> and --text');
-        const raw = await (await localClient(cli))(socket.msgLocalReply, { body: { id: left[0]!, text: letterOf(text.value) } });
+        const raw = await localClient(cli)(socket.msgLocalReply, { body: { id: left[0]!, text: letterOf(text.value) } });
         finishRead(cli, raw, JSON.parse, (r: { id: string; to: string; state: string }) =>
           cli.stdout.write(`sent ${r.id} to ${r.to} (${r.state})\n`));
         return;
@@ -185,12 +183,12 @@ const msgVerb: Verb = {
         const text = f.string('text', '', 'the reply, as the owner may send it, or @file');
         const left = parseCommandArgs(f, rest);
         if (left.length !== 1 || text.value === '') throw new Error('msg draft: expected <draft id> and --text');
-        const raw = await (await localClient(cli))(socket.msgLocalDraft, { body: { id: left[0]!, text: letterOf(text.value) } });
+        const raw = await localClient(cli)(socket.msgLocalDraft, { body: { id: left[0]!, text: letterOf(text.value) } });
         return finishLine(cli, raw, `drafted ${left[0]!}; the owner sends it\n`);
       }
       case 'status': {
         if (rest.length !== 1) throw new Error('msg status: expected exactly one message id');
-        const raw = await (await localClient(cli))(socket.msgLocalStatus, { query: new URLSearchParams({ id: rest[0]! }) });
+        const raw = await localClient(cli)(socket.msgLocalStatus, { query: new URLSearchParams({ id: rest[0]! }) });
         finishRead(cli, raw, JSON.parse, (s: { id: string; state: string; reason?: string; from: string; to: string; read: boolean } & LetterStanding) =>
           cli.stdout.write([`${s.id}  ${s.state}${s.reason ? ` (${s.reason})` : ''}  ${s.from} -> ${s.to}  ${s.read ? 'read' : 'unread'}`, ...standingLines(s)]
             .map(line => `${line}\n`).join('')));
@@ -201,7 +199,7 @@ const msgVerb: Verb = {
         const undo = f.bool('undo', false, 'take the mark back');
         const left = parseCommandArgs(f, rest);
         if (left.length !== 1) throw new Error('msg done: expected exactly one message id');
-        const raw = await (await localClient(cli))(socket.msgLocalDone, { body: { id: left[0]!, done: !undo.value } });
+        const raw = await localClient(cli)(socket.msgLocalDone, { body: { id: left[0]!, done: !undo.value } });
         return finishLine(cli, raw, undo.value ? `${left[0]!} is open again\n` : `${left[0]!} is done\n`);
       }
       case 'ack': {
@@ -332,7 +330,7 @@ async function startAgent(cli: CliContext, args: readonly string[]): Promise<voi
   const effort = f.string('effort', '', "instead of the agent's own");
   if (parseCommandArgs(f, args).length) throw new Error('agent start: no positional arguments');
   const chosen = Object.entries({ agent, project, harness, model, effort }).filter(([, flag]) => flag.value !== '').map(([key, flag]) => [key, flag.value]);
-  const raw = await (await localClient(cli))(socket.agentOpen, { body: { ...Object.fromEntries(chosen), text: textOf(text.value) } });
+  const raw = await localClient(cli)(socket.agentOpen, { body: { ...Object.fromEntries(chosen), text: textOf(text.value) } });
   finishRead(cli, raw, JSON.parse, (r: { address: string; name?: string; harness: string }) =>
     cli.stdout.write(`started ${r.name ?? '普通会话'} (${r.harness}) ${r.address}\n` +
       `它做完会自己来信，叫醒这个会话：不用等，也不用查。追问：pf msg send --to ${r.address} --text "…"  叫停：pf agent stop ${r.address}\n`));
@@ -341,7 +339,7 @@ async function startAgent(cli: CliContext, args: readonly string[]): Promise<voi
 async function stopAgent(cli: CliContext, args: readonly string[]): Promise<void> {
   const [session, ...more] = parseCommandArgs(subFlags(cli, 'agent stop'), args);
   if (!session || more.length) throw new Error('agent stop: expected one address or name');
-  const raw = await (await localClient(cli))(socket.agentStop, { body: { session } });
+  const raw = await localClient(cli)(socket.agentStop, { body: { session } });
   finishRead(cli, raw, JSON.parse, (r: { address: string; name: string; stopped: boolean; text: string; waiting?: number }) =>
     cli.stdout.write(`${r.stopped ? '停下了' : '本来就没在跑'}：${r.name} ${r.address}。会话还在，写信就接着用。\n${
       r.waiting ? `还有 ${r.waiting} 封信没送，等下次接着做时一起送。\n` : ''}${
@@ -352,7 +350,7 @@ async function draftAgent(cli: CliContext, args: readonly string[]): Promise<voi
   const [dir, ...more] = parseCommandArgs(subFlags(cli, 'agent draft'), args);
   if (!dir || more.length) throw new Error('agent draft: expected one directory, with prompt.md and agent.json');
   const file = (name: string) => readFileSync(resolve(cli.cwd, dir, name), 'utf8');
-  const raw = await (await localClient(cli))(socket.agentDraft, { body: { prompt: file('prompt.md'), agent: file('agent.json') } });
+  const raw = await localClient(cli)(socket.agentDraft, { body: { prompt: file('prompt.md'), agent: file('agent.json') } });
   finishRead(cli, raw, JSON.parse, ({ name }: { name: string }) =>
     cli.stdout.write(`草稿已放好：${name}。请用户打开左侧栏的「智能体」，在「没保存的」里点「继续编辑」，看过再点「保存」。\n`));
 }
@@ -379,7 +377,7 @@ const agentVerb: Verb = {
       case 'draft': return draftAgent(cli, rest);
       case 'templates': {
         if (rest.length !== 0) throw new Error('agent templates: takes no arguments');
-        const raw = await (await localClient(cli))(socket.agentTemplates);
+        const raw = await localClient(cli)(socket.agentTemplates);
         return finishRead(cli, raw, JSON.parse, ({ agents, harnesses }: { agents: { id: string; name: string; note: string }[]; harnesses: string[] }) => {
           for (const { id, name, note } of agents) cli.stdout.write(`${name}  ${note || '-'}  ${id}\n`);
           cli.stdout.write(`Harness：${harnesses.join('、')}\n`);
@@ -387,7 +385,7 @@ const agentVerb: Verb = {
       }
       case 'self': {
         if (rest.length !== 0) throw new Error('agent self: no positional arguments');
-        const raw = await (await localClient(cli))(socket.agentSelf);
+        const raw = await localClient(cli)(socket.agentSelf);
         const bound = cli.json || cli.step || cli.task || isButler(cli.env) ? [] : candidates(await cli.hostIndex(), cli.cwd);
         finishRead(cli, raw, JSON.parse, (s: { kind: string; role: string; address: string }) => {
           cli.stdout.write(`${s.kind} ${s.role} ${s.address}\n`);
@@ -404,7 +402,7 @@ const agentVerb: Verb = {
         const query = new URLSearchParams();
         for (const key of keys) if (flags[key].value !== '') query.set(key, flags[key].value);
         if (all.value) query.set('all', 'true');
-        const raw = await (await localClient(cli))(socket.agentList, { query });
+        const raw = await localClient(cli)(socket.agentList, { query });
         finishRead(cli, raw, JSON.parse, ({ agents, aihubs, more, missing }: Listing) => {
           for (const row of agents) {
             cli.stdout.write([row.scope.wi, row.role, row.address, row.member, row.title && msgText(row.title), row.workspace, row.state,
@@ -430,7 +428,7 @@ const agentVerb: Verb = {
         if (!parsed.ok) throw new Error(`agent show: ${parsed.message}`);
         const query = new URLSearchParams();
         for (const [key, flag] of Object.entries(flags)) if (flag.value !== '') query.set(key, flag.value);
-        const raw = await (await localClient(cli))(socket.agentShow, { query });
+        const raw = await localClient(cli)(socket.agentShow, { query });
         const res = JSON.parse(raw.toString()) as { kind: string; member?: DirectoryRow; candidates?: { address: string }[]; reason?: string };
         finish(cli, raw, () => {
           if (res.member) cli.stdout.write(`${res.member.scope.wi ?? '-'}  ${res.member.role}  ${res.member.address}  ${res.member.workspace}  ${res.member.state}\n`);

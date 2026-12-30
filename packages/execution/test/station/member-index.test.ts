@@ -31,7 +31,7 @@ function world(t: TestContext, { root = '', look = () => {} } = {}) {
   const projects = { rowFor: (_project: string, wi: string) => ({ view: () => ({ sessionId: butlerOf(wi) }) }) };
   const members = ticketMembers({ c: { profile: 'red' }, station: { sessions: { store: { sessions: new Map() } } }, guard, projects,
     workspace: () => root } as never);
-  const { rules } = ticketMail({ hubs: new Map([['red', { guard, projects, memberMailbox: members.mailbox }]]) } as never);
+  const { rules } = ticketMail({ hubs: new Map([['red', { guard, projects, memberMailbox: members.mailbox }]]), runs: () => undefined } as never);
   return { root, guard, rules, resolve: rules.members.resolve, fixedStep: rules.members.fixedStep, projectOf: members.projectOf,
     open: (wi: string) => rules.ticketOpen(scope, wi) };
 }

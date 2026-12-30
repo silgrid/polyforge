@@ -27,7 +27,7 @@ test('run: the station socket missing → the DAEMON-410 envelope under --json, 
 });
 
 test('run: inside a step every data/management verb, doctor, and --profile are refused before any wire call', { timeout: 10_000 }, async () => {
-  for (const argv of [['recall', '--project', 'polyforge', 'x'], ['file', 'create', '--goal', 'g'], ['workflows', 'list'], ['doctor'], ['run', 'show', 'wi_st'], ['fleet', 'live']]) {
+  for (const argv of [['recall', '--project', 'polyforge', 'x'], ['file', 'create', '--goal', 'g'], ['workflow', 'list'], ['doctor'], ['run', 'show', 'wi_st'], ['fleet', 'live']]) {
     const r = await runPf(argv, STEP);
     assert.deepEqual(r, { code: 1, stdout: '', stderr: `pf: DAEMON-403: ${stepRefused(argv[0]!)}\n` }, argv.join(' '));
   }
@@ -35,7 +35,7 @@ test('run: inside a step every data/management verb, doctor, and --profile are r
   assert.deepEqual(j, { code: 1, stdout: '', stderr: envelopeLine({ code: 'DAEMON-403', detail: stepRefused('queue') }) });
   const p = await runPf(['--profile', 'alpha', 'version'], STEP);
   assert.deepEqual(p, { code: 1, stdout: '', stderr: 'pf: DAEMON-403: --profile alpha refused inside a workflow step or task: an agent acts only within its owning Cell, which the daemon resolves from its own records\n' });
-  const one = await runPf(['workflows', 'list'], { PF_WI_ID: 'wi_st', PF_DAEMON_ID: '' });
+  const one = await runPf(['workflow', 'list'], { PF_WI_ID: 'wi_st', PF_DAEMON_ID: '' });
   assert.notEqual(one.stderr.includes('refused inside a workflow step'), true);
 });
 

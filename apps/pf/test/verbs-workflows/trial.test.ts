@@ -11,7 +11,7 @@ test('trial runs a lane directory with no host running: exit 0 when every path p
   t.after(() => rmSync(b.dir, { recursive: true, force: true }));
   const env = { PF_DAEMON_SOCKET: join(b.dir, 'gone.sock') };
   const dir = join(repoRoot, 'workflows', 'release');
-  const ok = await pf(b, ['workflows', 'trial', dir], { env });
+  const ok = await pf(b, ['workflow', 'trial', dir], { env });
   assert.deepEqual([ok.code, ok.stderr], [0, '']);
   const [normal, rework, failed, empty, unchecked, rest] = ok.stdout.split('\n');
   assert.deepEqual([normal, rework, failed, empty, rest], [
@@ -26,17 +26,17 @@ test('trial runs a lane directory with no host running: exit 0 when every path p
   const own = join(b.dir, 'release');
   cpSync(dir, own, { recursive: true });
   writeFileSync(join(own, 'trial.yaml'), readFileSync(join(own, 'trial.yaml'), 'utf8').replace('normal: [release, verify, deploy]', 'normal: [release, deploy]'));
-  const bad = await pf(b, ['workflows', 'trial', '.'], { env, cwd: own });
+  const bad = await pf(b, ['workflow', 'trial', '.'], { env, cwd: own });
   assert.equal(bad.code, 1);
   assert.match(bad.stdout, /^没通过  正常          停在 deploy\n        真票的检查：缺 evidence:release-verify：/);
   assert.match(bad.stderr, /试跑没通过/);
-  const json = await pf(b, ['--json', 'workflows', 'trial', own], { env });
+  const json = await pf(b, ['--json', 'workflow', 'trial', own], { env });
   const report = JSON.parse(json.stdout);
   assert.deepEqual([json.code, report.ok, report.paths[0].at], [1, false, 'deploy']);
 
   rmSync(join(own, 'trial.yaml'));
-  const none = await pf(b, ['workflows', 'trial', own], { env });
-  assert.deepEqual([none.code, none.stdout, none.stderr], [1, '', 'pf: workflows trial: 还没有试跑数据：在工作流目录里写 trial.yaml\n']);
+  const none = await pf(b, ['workflow', 'trial', own], { env });
+  assert.deepEqual([none.code, none.stdout, none.stderr], [1, '', 'pf: workflow trial: 还没有试跑数据：在工作流目录里写 trial.yaml\n']);
 });
 
 test('trial takes the name of a lane of the running host', async t => {
@@ -47,8 +47,8 @@ test('trial takes the name of a lane of the running host', async t => {
   writeFileSync(join(dir, 'LANE.md'), '---\nformat: 1\nlane: mine\nsummary: mine\nsteps: [{id: a, run: session, brief: a.md}, {id: b, run: session, brief: a.md}]\n---\n');
   writeFileSync(join(dir, 'a.md'), 'a');
   writeFileSync(join(dir, 'trial.yaml'), 'normal: [a]\nrework: 不返工\nfailed: [{a: {status: fail}}, ask]\nempty: [a]\n');
-  const r = await pf(b, ['workflows', 'trial', 'mine']);
+  const r = await pf(b, ['workflow', 'trial', 'mine']);
   assert.equal(r.code, 1);
   assert.match(r.stdout, /\n试跑另查的：没有一条路走到 b\n没有查：/);
-  assert.match((await pf(b, ['workflows', 'trial'])).stderr, /workflows trial: name one lane/);
+  assert.match((await pf(b, ['workflow', 'trial'])).stderr, /workflow trial: name one lane/);
 });

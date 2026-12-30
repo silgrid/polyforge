@@ -210,6 +210,9 @@ instead. Any of the owner's ordinary sessions may answer a
 letter in that box, or one whose reader is gone; the other side's next letter then goes
 to it, a follow-up to its own earlier letter included.
 
+`close()` stops new deliveries and waits, five seconds at most, for those under way; one that
+fails after it stays pending.
+
 ## Rounds
 
 `service.rounds()` lists the matters this host's ordinary sessions, ticket butlers and

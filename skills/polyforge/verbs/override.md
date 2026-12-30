@@ -20,7 +20,7 @@ pf override <id> --step <step-id> --clear-param <name>
 With no action this is a read. Show the effective candidates, final
 parameter values and their sources, not just the ticket overlay. In JSON
 look at `steps[].params` (`name`, `value`, `source`, and `by` for an override).
-Use one action per write. Ask which step if ambiguous. Use `pf workflows show`
+Use one action per write. Ask which step if ambiguous. Use `pf workflow show`
 to check the lane's IDs. Never change the project defaults for a ticket request.
 
 ## The next dispatch on a step that ran or is running

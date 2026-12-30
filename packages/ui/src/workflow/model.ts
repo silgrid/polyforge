@@ -55,7 +55,7 @@ export function pendingSave(error: unknown): boolean {
 }
 export const isBuiltin = (entry: Pick<LaneEntry, 'builtin' | 'readonly'>) => entry.builtin === true || entry.readonly === true;
 export const runText: Record<LaneStep['run'], string> = { session: '会话', 'tool:sync': '工具 · 同步', 'tool:publish': '工具 · 发布', 'tool:merge': '工具 · 合入' };
-export const stepUsesSession = (step: LaneStep) => step.run === 'session' || (step.run === 'tool:sync' && !!step.brief);
+export { stepUsesSession } from '@polyforge/contract';
 export type ContentDiff = { name?: string; summary?: string; header: LaneHeader; body?: string; files: LaneFiles };
 const text = (value: unknown) => value === undefined ? '未设置' : typeof value === 'string' ? value : JSON.stringify(value);
 function lineDiff(label: string, before: string, after: string) {

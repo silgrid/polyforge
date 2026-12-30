@@ -1,9 +1,10 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { topics, type Bus, type Cursor, type Event } from '@polyforge/events';
-import type { Run } from '../model/run.ts';
+import { movesRun, standsStill, type Run } from '../model/run.ts';
 import type { Guard } from './guard.ts';
-import { progressMark, stuckNote, stuckQuestion, StuckReasonPrefix } from './stuck.ts';
+import { progressMark, StuckReasonPrefix } from './stuck.ts';
+import type { Words } from './words.ts';
 
 type Wake = { kind: string; wi?: string; data: unknown };
 export interface ButlerTurn { hub: string; project: string; events: Wake[]; prompt: string }
@@ -18,6 +19,7 @@ export interface ButlerOptions {
 
 export type ButlerParts = {
   dir(wi: string): string;
+  words: Words;
   answers: { pending(wi: string): { id: string; wi: string; text: string; frozenLane?: unknown }[]; consume(wi: string, id: string): unknown };
 };
 type QueueOptions = {
@@ -66,11 +68,11 @@ function wakeQueue(options: QueueOptions) {
     busy = true;
     try {
       const events = [...batch.values()];
-      const tickets = new Set(events.map(e => e.wi));
-      const lanes = [...tickets].filter((wi): wi is string => !!wi && existsSync(join(dir(wi), 'lane', 'LANE.md')))
+      const woken = new Set(events.map(e => e.wi));
+      const lanes = [...woken].filter((wi): wi is string => !!wi && existsSync(join(dir(wi), 'lane', 'LANE.md')))
         .map(wi => `# ${wi} — ${join(dir(wi), 'lane', 'LANE.md')}`);
-      const answers = [...tickets].filter((wi): wi is string => !!wi).flatMap(wi => said.pending(wi));
-      const answerLines = answers.map(answer => `# 正式答复 ${answer.wi} — ${answer.id}\n${answer.text}\n冻结车道：${JSON.stringify(answer.frozenLane ?? null)}`);
+      const answers = [...woken].filter((wi): wi is string => !!wi).flatMap(wi => said.pending(wi));
+      const answerLines = answers.map(answer => `# 正式答复 ${answer.wi} — ${answer.id}\n${answer.text}${answer.frozenLane === undefined ? '' : `\n冻结车道：${JSON.stringify(answer.frozenLane)}`}`);
       const prompt = [JSON.stringify({ hub, project, events }), ...lanes, ...answerLines].filter(Boolean).join('\n\n');
       if (stopped) return;
       await options.turn({ hub, project, events, prompt });
@@ -104,7 +106,7 @@ export function runButler(options: ButlerOptions, parts: ButlerParts) {
   let stopped = true, opened = false;
   const paused = () => guard.slots.snapshot().paused;
   const queue = wakeQueue({ hub, project, parts, turn: options.turn, onError,
-    barred: ({ kind }) => paused() && !stepAlerts.includes(kind) });
+    barred: ({ kind }) => standsStill(current()) || (paused() && !stepAlerts.includes(kind)) });
 
   function wake(key: string, event: Wake, immediate = false) {
     if (stopped) return;
@@ -186,7 +188,7 @@ export function runButler(options: ButlerOptions, parts: ButlerParts) {
     if (!run) return;
     watch();
     if (run.status === 'active' && run.awaiting === 'butler') {
-      const fresh = guard.ledger(wi).filter(e => e.change.kind !== 'run.settings').length <= 1;
+      const fresh = guard.ledger(wi).filter(e => movesRun(e.change)).length <= 1;
       if (fresh && !opened) wakeOpened({ step: run.step, round: run.round });
       else wake(`run.recovered:${wi}`, { kind: 'run.recovered', wi, data: { step: run.step, round: run.round } });
     } else if (parts.answers.pending(wi).length > 0 && run.status !== 'done' && run.status !== 'fail') {
@@ -234,11 +236,11 @@ export function runButler(options: ButlerOptions, parts: ButlerParts) {
     const at = progressMark(run, guard.ledger(wi));
     if (at !== stuckAt) {
       stuckAt = at;
-      wake(`run.stuck:${wi}`, { kind: 'run.stuck', wi, data: { step: run.step, round: run.round, reason: stuckNote } }, true);
+      wake(`run.stuck:${wi}`, { kind: 'run.stuck', wi, data: { step: run.step, round: run.round, reason: parts.words.idle } }, true);
       return;
     }
     stuckAt = undefined;
-    await options.park(run, `${StuckReasonPrefix}叫醒过一次，仍没有进展`, stuckQuestion);
+    await options.park(run, `${StuckReasonPrefix}叫醒过一次，仍没有进展`, parts.words.stuck);
   }
   return { start, stop, ownerReady, checkStuck, get busy() { return queue.busy; } };
 }

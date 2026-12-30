@@ -1,13 +1,10 @@
-import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { Store as Ledgers } from '@polyforge/workflow/host';
+import { runDir as capsuleDir, Store as Ledgers } from '@polyforge/workflow/host';
 import { CapsulesDir } from '@polyforge/workspace';
 import { CapsuleJSON } from '../gitops/layout.ts';
 
-export function capsuleDir(root: string, wi: string): string {
-  const entry = join(root, wi);
-  return lstatSync(entry, { throwIfNoEntry: false })?.isSymbolicLink() ? readlinkSync(entry) : entry;
-}
+export { capsuleDir };
 
 function free(dir: string, wi: string): boolean {
   const found = lstatSync(dir, { throwIfNoEntry: false });

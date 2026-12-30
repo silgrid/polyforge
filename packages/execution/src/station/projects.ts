@@ -92,6 +92,7 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
         if (!current.size) tickets.delete(project);
         if (ticketOwners.get(wi) === project) ticketOwners.delete(wi);
       }
+      bus.publish(topics.run(hub, wi), 'ticket.removed', { wi });
     });
     map.set(wi, row);
     ticketOwners.set(wi, project);

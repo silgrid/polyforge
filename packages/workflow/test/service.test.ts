@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdir, writeFile, readFile, rename, rm, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
-  contentHash, customWorkflowsDir, inspectLanes, LaneError, laneFor, laneOf, missingLanes, readLaneDirectory, shortHash, workflow,
+  contentHash, customWorkflowsDir, inspectLanes, LaneError, laneFor, laneOf, readLaneDirectory, shortHash, workflow,
   type LaneFiles, type LaneRegistry,
 } from '../index.ts';
 import { laneCode, laneFiles, makeFactory, temp, writeFactoryLane, writeLane } from './write-lane.ts';
@@ -179,7 +179,7 @@ test('every reader of a host shares one set and one write queue', async t => {
   assert.deepEqual(outcomes.sort(), ['lane-conflict', 'ok']);
 });
 
-test('the lane reads of tickets: header by name or pin, none when unknown, and the queued tickets no lane fits', async t => {
+test('the lane reads of tickets: header by name or pin, none when unknown', async t => {
   const { factory, root, roots, lanes } = await setup(t);
   await writeLane(lanes, 'note', laneFiles('note', false));
   assert.equal((await laneFor(roots, 'note'))?.lane, 'note');
@@ -191,16 +191,6 @@ test('the lane reads of tickets: header by name or pin, none when unknown, and t
   assert.equal((await laneOf(source, 'alpha', pin))?.lane, 'alpha');
   assert.equal(await laneOf(source, 'alpha'), null);
   assert.equal(await laneOf({ ...source, laneRoots: async () => null }, 'beta'), null);
-  const items = [{ id: 'wi_2', bundle_name: 'gone', status: 'ready' }, { id: 'wi_1', slug: 'one', bundle_name: 'gone', status: 'draft' },
-    { id: 'wi_3', bundle_name: 'note', status: 'ready' }, { id: 'wi_4', bundle_name: 'gone', status: 'done' }];
-  assert.deepEqual((await missingLanes(roots, items))?.map(row => [row.id, row.slug, row.bundle]), [['wi_1', 'one', 'gone'], ['wi_2', '', 'gone']]);
-  assert.equal(await missingLanes(roots, items.slice(2)), null);
-});
-
-test("a main session's ticket is not missing its lane", async t => {
-  const { roots } = await setup(t);
-  const items = [{ id: 'wi_1', bundle_name: 'session', status: 'draft' }, { id: 'wi_2', bundle_name: 'gone', status: 'draft' }];
-  assert.deepEqual((await missingLanes(roots, items))?.map(row => row.id), ['wi_2']);
 });
 
 test('reconciling recovers only recognized interrupted custom replacements', async t => {

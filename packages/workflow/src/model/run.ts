@@ -1,3 +1,5 @@
+import { stepUsesSession, type LaneTool } from '@polyforge/contract';
+
 export interface LaneSnapshot {
   project: string;
   header: {
@@ -18,16 +20,20 @@ export type Decision = {
   evidence?: string[];
   perOwner?: string;
   released?: true;
+  question?: string;
+  held?: true;
 };
 export type StepStarted = { kind: 'step.started'; step: string; session: string; model?: string };
 export type StepEnded = {
   kind: 'step.ended' | 'step.handed_off' | 'step.overtime'; session: string; cause?: string;
   heldMs?: number;
 };
-export type Tool = 'sync' | 'publish' | 'merge';
+export type Tool = LaneTool;
 export type ToolStarted = { kind: 'tool.started'; tool: Tool; step?: string };
 export type ToolDone = { kind: 'tool.done'; tool: Tool; cause?: string; result?: unknown };
-export type Change = Decision | StepStarted | StepEnded | ToolStarted | ToolDone | { kind: 'run.resumed'; settings?: FrozenSettings } | { kind: 'run.settings'; settings: FrozenSettings };
+export type Change = Decision | StepStarted | StepEnded | ToolStarted | ToolDone | RunResumed | { kind: 'run.taken'; opener: string } | { kind: 'run.settings'; settings: FrozenSettings };
+export type RunResumed = { kind: 'run.resumed'; settings?: FrozenSettings; note?: string };
+export const movesRun = ({ kind }: LedgerEntry['change']) => kind !== 'run.settings' && kind !== 'run.taken';
 export type FrozenSettings = Record<string, unknown>;
 type Opened = { kind: 'run.opened'; lane: LaneSnapshot; settings: FrozenSettings };
 export type LedgerEntry = { seq: number; at: string; change: Opened | Change };
@@ -43,17 +49,21 @@ export interface Run extends Expect {
   awaiting: 'butler' | 'session' | 'tool' | 'owner' | null;
   session?: string;
   tool?: Tool;
+  held?: true;
+  opener?: string;
 }
 
 export const startsOf = (ledger: readonly LedgerEntry[], step: string): number =>
   ledger.filter(({ change }) => change.kind === 'step.started' ? change.step === step
     : change.kind === 'tool.started' && (change.step ?? change.tool) === step).length;
 
+export const standsStill = (run: Run | undefined): boolean => run?.held === true;
+
 export function returnedToDraft(run: Run): boolean {
   return run.status === 'needs_owner' && run.awaiting === null;
 }
 
-export function ticketOpen(run: Run): boolean {
+export function runOpen(run: Run): boolean {
   return run.status === 'active' || (run.status === 'needs_owner' && !returnedToDraft(run));
 }
 
@@ -68,16 +78,17 @@ export function project(wi: string, previous: Run | undefined, entry: LedgerEntr
   }
   if (!previous || previous.seq + 1 !== seq) throw new Error(`Missing ledger entry before ${seq}`);
   const run = { ...previous, seq };
-  if (change.kind === 'run.settings') {
+  if (change.kind === 'run.settings' || change.kind === 'run.taken') {
     if (run.status === 'done' || run.status === 'fail') throw new Error(`Run is ${run.status}`);
-    return { ...run, settings: change.settings };
+    return change.kind === 'run.taken' ? { ...run, opener: change.opener } : { ...run, settings: change.settings };
   }
   if (change.kind === 'run.resumed') {
     if (run.status !== 'needs_owner') throw new Error('Run is not parked');
     if (returnedToDraft(run) && !change.settings) throw new Error('A fresh claim is required');
+    delete run.held;
     return { ...run, settings: change.settings ?? run.settings, status: 'active', awaiting: 'butler', round: run.round + 1 };
   }
-  if (run.status === 'needs_owner' && change.kind === 'decision' && change.action === 'fail') run.awaiting = 'butler';
+  if (run.status === 'needs_owner' && change.kind === 'decision' && (change.action === 'fail' || change.held)) run.awaiting = 'butler';
   else if (run.status !== 'active') throw new Error(`Run is ${run.status}`);
   switch (change.kind) {
     case 'step.ended': case 'step.handed_off': case 'step.overtime':
@@ -96,7 +107,7 @@ export function project(wi: string, previous: Run | undefined, entry: LedgerEntr
       const step = session ? change.step : change.step ?? change.tool;
       const mode = session ? 'session' : `tool:${change.tool}`;
       const spec = run.lane.header.steps.find(s => s.id === step);
-      if (spec?.run !== mode && !(session && spec?.run === 'tool:sync' && spec.brief)) {
+      if (!spec || (session ? !stepUsesSession(spec) : spec.run !== mode)) {
         throw new Error(`Unknown ${mode} step: ${step}`);
       }
       run.step = step;
@@ -135,6 +146,7 @@ export function project(wi: string, previous: Run | undefined, entry: LedgerEntr
         case 'park':
           run.status = 'needs_owner';
           run.awaiting = change.target ? null : 'owner';
+          if (change.held) run.held = true;
           if (change.target) {
             run.step = change.target;
             run.rework = 0;
@@ -143,6 +155,7 @@ export function project(wi: string, previous: Run | undefined, entry: LedgerEntr
         case 'done': case 'fail':
           run.status = change.action;
           run.awaiting = null;
+          delete run.held;
           break;
         default: throw new Error('Unknown decision');
       }

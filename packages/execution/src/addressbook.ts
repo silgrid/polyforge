@@ -4,7 +4,7 @@ import { canonicalAgentAddress } from '@polyforge/contract';
 import { addressBook, stepDuty, type AddressBookEntry } from '@polyforge/messaging';
 import type { Guard } from './guard/index.ts';
 
-export function ticketAddressBook(guard: Pick<Guard, 'list' | 'members'>, root: string, wi: string): string {
+export function runAddressBook(guard: Pick<Guard, 'list' | 'members'>, root: string, wi: string, butler: string): string {
   const members = guard.members(wi);
   const run = guard.list().find(row => row.wi === wi);
   const steps = (run?.lane as { header?: { steps?: readonly { id: string; brief?: string }[] } } | undefined)?.header?.steps ?? [];
@@ -23,10 +23,12 @@ export function ticketAddressBook(guard: Pick<Guard, 'list' | 'members'>, root: 
     try { entries.push({ member: step, address: canonicalAgentAddress(id), duty }); } catch {}
   }
   if (members.butler) {
-    try { entries.push({ member: 'butler', address: canonicalAgentAddress(members.butler), duty: '票管家' }); } catch {}
+    try { entries.push({ member: 'butler', address: canonicalAgentAddress(members.butler), duty: butler }); } catch {}
   }
   return addressBook(entries);
 }
+
+export const ticketAddressBook = (guard: Pick<Guard, 'list' | 'members'>, root: string, wi: string) => runAddressBook(guard, root, wi, '票管家');
 
 export function ticketPreface(input: { handbooks: string; guard: Pick<Guard, 'list' | 'members'>; root: string; wi: string }): string {
   return [input.handbooks, ticketAddressBook(input.guard, input.root, input.wi)].filter(text => text.length > 0).join('\n\n');

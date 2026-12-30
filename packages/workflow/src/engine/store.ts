@@ -1,7 +1,12 @@
-import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, truncateSync } from 'node:fs';
+import { appendFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, rmSync, truncateSync } from 'node:fs';
 import { join } from 'node:path';
 import { write } from '@polyforge/kernel';
 import type { LedgerEntry, Run } from '../model/run.ts';
+
+export function runDir(root: string, wi: string): string {
+  const entry = join(root, wi);
+  return lstatSync(entry, { throwIfNoEntry: false })?.isSymbolicLink() ? readlinkSync(entry) : entry;
+}
 
 export class Store {
   readonly #root: string;
@@ -16,7 +21,7 @@ export class Store {
     return this.#dir(wi);
   }
 
-  tickets(): string[] {
+  runs(): string[] {
     return readdirSync(this.#root, { withFileTypes: true })
       .filter(e => (e.isDirectory() || e.isSymbolicLink()) && !e.name.includes('.quarantined.')).map(e => e.name);
   }

@@ -82,11 +82,11 @@ async function declared({ plan }: Pick<RunParts, 'plan'>, facts: Facts, key: str
   return [planned ? await planEvidence(facts, key, step, planned) : roundEvidence(facts, key, step, ids)];
 }
 
-export async function ownerReply({ mailbox, hub }: RunOptions, { wi, lane }: Run, perOwner: string | undefined) {
+export async function ownerReply({ mailbox, hub }: RunOptions, { words }: Pick<RunParts, 'words'>, { wi, lane }: Run, perOwner: string | undefined) {
   if (!perOwner) return;
   const message = await mailbox?.ownerMessage?.({ hub, project: lane.project }, perOwner);
   if (!message || (message.workItem ?? message.ref?.wi) !== wi) {
-    throw new PfError(ERROR_CODES.ErrDaemonBadInput, `不能放行：${perOwner} 不是所有者对这张票的正式答复`);
+    throw new PfError(ERROR_CODES.ErrDaemonBadInput, words.notReply(perOwner));
   }
 }
 
@@ -110,10 +110,10 @@ export function settle(items: Item[], perOwner: string | undefined) {
   return { waived: waived.map(item => item.key), lines };
 }
 
-export async function checkDone(options: RunOptions, parts: Pick<RunParts, 'dir' | 'heads' | 'plan' | 'owed'>, { wi, why, perOwner }: { wi: string; why: string; perOwner?: string }) {
+export async function checkDone(options: RunOptions, parts: Pick<RunParts, 'dir' | 'heads' | 'plan' | 'owed' | 'words'>, { wi, why, perOwner }: { wi: string; why: string; perOwner?: string }) {
   const { guard } = options;
   const run = guard.get(wi);
-  await ownerReply(options, run, perOwner);
+  await ownerReply(options, parts, run, perOwner);
   const more = await parts.owed?.(wi);
   const facts = await factsOf(options, parts, run);
   const { steps, done = [] } = frozenLane(run.lane).header;

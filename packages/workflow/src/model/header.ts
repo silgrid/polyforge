@@ -1,4 +1,4 @@
-import { LANE_FORMAT, type LaneHeader, type LaneOwe, type LaneStep } from '@polyforge/contract';
+import { LANE_FORMAT, LANE_TOOLS, type LaneHeader, type LaneOwe, type LaneStep } from '@polyforge/contract';
 import { parse, stringify } from 'yaml';
 export type { LaneHeader, LaneFiles, LaneStep, LanePin } from '@polyforge/contract';
 
@@ -75,9 +75,9 @@ function readHeader(md: string, name: string | undefined, copy: boolean): LaneHe
   for (const s of h.steps) {
     check(text(s?.id) && /^[a-z][a-z0-9-]*$/.test(s.id) && !ids.has(s.id), `steps.id ${s?.id}`);
     check(s.id !== 'session', 'steps.id session is reserved for manual claims');
-    check(s.id !== 'butler', 'steps.id butler is reserved for the ticket butler');
+    check(s.id !== 'butler', 'steps.id butler is reserved for the session that decides');
     ids.add(s.id);
-    check(['session', 'tool:sync', 'tool:publish', 'tool:merge'].includes(s.run), `${s.id}.run`);
+    check(s.run === 'session' || LANE_TOOLS.some(tool => s.run === `tool:${tool}`), `${s.id}.run`);
     if (s.run === 'session' || 'brief' in s) {
       check(text(s.brief), `${s.id}.brief`);
       relativeFile(s.brief);

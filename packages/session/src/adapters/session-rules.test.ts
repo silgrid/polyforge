@@ -52,8 +52,8 @@ test('the workflow rules name the copy, LANE.md name, user save, validate check 
   assert.match(WORKFLOW_RULES, /_drafts\/<wf_id>\//);
   assert.match(WORKFLOW_RULES, /LANE\.md 头部/);
   assert.match(WORKFLOW_RULES, /保存回正式工作流需用户确认/);
-  assert.match(WORKFLOW_RULES, /`pf workflows validate \.`/);
-  assert.match(WORKFLOW_RULES, /`trial\.yaml`.*由你写好.*`pf workflows trial \.`/);
+  assert.match(WORKFLOW_RULES, /`pf workflow validate \.`/);
+  assert.match(WORKFLOW_RULES, /`trial\.yaml`.*由你写好.*`pf workflow trial \.`/);
   assert.equal(sessionRules(), SESSION_RULES);
   assert.equal(sessionRules('butler'), SESSION_RULES);
   assert.equal(sessionRules('workflow'), `${SESSION_RULES}\n\n${WORKFLOW_RULES}`);

@@ -163,7 +163,7 @@ export function workflow({ factory, custom, registry, sessions }: WorkflowOption
       if (row.id === opts.id) continue;
       if (await copyName(row.id) === name) throw new LaneError('lane-name-conflict', `lane name ${name} is already used by another edit copy`);
     }
-    if (workedBySession(name)) throw new LaneError('lane-name-conflict', `工作流名称 ${name} 留给主会话做的票，请改名`);
+    if (workedBySession(name)) throw new LaneError('lane-name-conflict', `工作流名称 ${name} 是保留的，请改名`);
     if (isBuiltinName(factory, name)) throw new LaneError('lane-name-conflict', `工作流名称 ${name} 与内置工作流同名，请改名`);
     const formalExists = existsSync(customDir(name));
     const owner = opts.lanes.lanes[name];
@@ -601,8 +601,9 @@ export function workflow({ factory, custom, registry, sessions }: WorkflowOption
   async function reconcile(): Promise<void> {
     await withLaneWrite(custom, () => reconcileLanes(custom, sessions));
   }
-  const stepHeader = async () => {
-    const [principles, checklist] = await Promise.all(['principles.md', 'step-header.md'].map(name =>
+  const runHandbook = () => readFile(join(factory, '_butler', 'run.md'), 'utf8');
+  const stepHeader = async (name = 'step-header.md') => {
+    const [principles, checklist] = await Promise.all(['principles.md', name].map(name =>
       readFile(join(factory, '_shared', name), 'utf8').catch(() => '')));
     return [principles && `## 工作原则\n\n${principles}`, checklist].filter(Boolean).join('\n\n');
   };
@@ -625,6 +626,7 @@ export function workflow({ factory, custom, registry, sessions }: WorkflowOption
       listCopies, readCopy, writeCopy, openCopy, discardCopy, saveCopy, versions, versionContent, startFromVersion,
     },
     handbook,
+    runHandbook,
     stepHeader,
   };
 }

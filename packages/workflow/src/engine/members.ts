@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { stepUsesSession } from '@polyforge/contract';
 import { write } from '@polyforge/kernel';
 import type { LedgerEntry, LaneSnapshot, Run } from '../model/run.ts';
 
@@ -8,14 +9,13 @@ export type Woken = { session: string; seq: number; at: string; model?: string; 
 export type Members = { agents: Record<string, string>; butler: string; woken: Record<string, Woken> };
 export type LocatedView = { wi: string; step: string; round: number; session: string };
 export type SessionPlace = { wi: string; project: string; step: string; fixed: string };
-/** Whose fixed id it is: a step's, or the ticket butler's when there is no step. */
 export type FixedPlace = { wi: string; project: string; ended: boolean; step?: string; session?: string };
 export type MemberIndex = { sessions: Map<string, SessionPlace>; fixed: Map<string, FixedPlace> };
 export type InterruptedMember = { step: string; session: string; seq: number; at: string; model?: string };
 export type MemberCrashpoint = 'beforeMemberWrite' | 'afterMemberWrite';
 
 export function memberSteps(header: LaneSnapshot['header']): string[] {
-  return header.steps.filter(step => step.run === 'session' || (step.run === 'tool:sync' && !!step.brief)).map(step => step.id);
+  return header.steps.filter(stepUsesSession).map(step => step.id);
 }
 
 export class MemberStore {

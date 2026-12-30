@@ -1,5 +1,5 @@
 import { basename, dirname } from 'node:path';
-import { socket as routes } from '@polyforge/contract';
+import { isRunID, socket as routes } from '@polyforge/contract';
 import { cli, decode, ERROR_CODES, projectOfRef, protocol } from '@polyforge/contract/host';
 import type { api, EngineTransport, WorkContext } from '@polyforge/contract/host';
 import type { AihubClient } from '@polyforge/hub';
@@ -77,6 +77,7 @@ export class CallContext<Init extends CallInit = CallInit> {
   #profile?: string;
   #resolveErr: Error | null = null;
   #projectHint = '';
+  #ofRun: boolean;
   #ambiguity: AmbiguousCwdError | null = null;
   #index?: Promise<IndexEntry[]>;
 
@@ -90,6 +91,7 @@ export class CallContext<Init extends CallInit = CallInit> {
     this.cwd = init.cwd;
     this.now = init.now ?? (() => new Date());
     this.link = init.link;
+    this.#ofRun = isRunID(init.env.PF_BUTLER_WI);
   }
 
   get config(): ConfigDocument {
@@ -115,6 +117,7 @@ export class CallContext<Init extends CallInit = CallInit> {
   }
 
   bindRef(ref: string): void {
+    this.#ofRun ||= isRunID(ref);
     this.bindProject(projectOfRef(ref));
   }
 
@@ -230,7 +233,7 @@ export class CallContext<Init extends CallInit = CallInit> {
   }
 
   async #wireProfile(): Promise<string> {
-    if (this.step || this.task) return '';
+    if (this.step || this.task || this.#ofRun) return '';
     const profile = await this.cellProfile();
     return isButler(this.env) ? '' : profile;
   }

@@ -17,7 +17,7 @@ working `notes` lane with two independent sessions. In Claude or Pi you can
 also ask the agent to use the [lane-authoring skill](../skills/lane-authoring/SKILL.md).
 
 Your lanes are written under `<state>/engine/custom-workflows/<lane>/`, in the
-[host's state directory](install.md); `pf workflows list` prints that directory as
+[host's state directory](install.md); `pf workflow list` prints that directory as
 `custom_dir`, the name used below. The name in the header must match the
 directory. Edit copies live under `<custom_dir>/_drafts/<wf_id>/` with metadata in
 `_drafts/<wf_id>.json`; the copy's `LANE.md` header names the lane, not the id.
@@ -29,7 +29,7 @@ is not merged into it.
 
 A lane cannot be saved under a built-in's name. When a later host package ships
 a built-in with the name of a custom lane you already have, the custom one
-keeps running; `pf workflows validate` and `pf doctor` name it, and the
+keeps running; `pf workflow validate` and `pf doctor` name it, and the
 built-in appears once you rename yours.
 
 Copies are not claimed by work items, and per-file autosave writes only the copy. A save
@@ -37,7 +37,7 @@ requires the user's confirmation, waits while its workflow session is replying,
 and records a new version (`YYYYMMDD.N`, UTC) only when the content changed;
 version history, comparison and starting from an older version read the
 content library. A copy must carry every brief it names, `_shared/…` ones
-included: a save looks only inside the copy, though `pf workflows validate`
+included: a save looks only inside the copy, though `pf workflow validate`
 also finds the ones in `<custom_dir>/_shared/`.
 
 The common and ticket butler handbooks are separate. An edited
@@ -99,9 +99,9 @@ for the three handoff statuses and evidence checks.
 Save in the editor or run:
 
 ```sh
-pf workflows validate <custom_dir>/notes
-pf workflows trial <custom_dir>/notes
-pf --json workflows show notes
+pf workflow validate <custom_dir>/notes
+pf workflow trial <custom_dir>/notes
+pf --json workflow show notes
 ```
 
 To check an edit copy offline, pass its path under
@@ -121,7 +121,7 @@ A trial run walks the lane on paper in a few seconds: no session, no model,
 no real repository or ticket. It uses the merge, completion and rework checks
 a real ticket meets, so it finds what a format check cannot: a file one of the
 paths never delivers, or a verification that ran before the last sync. Press
-**试跑** on the Workflows page or run `pf workflows trial`; the page draws each
+**试跑** on the Workflows page or run `pf workflow trial`; the page draws each
 path on the flow chart and says where it stopped and why.
 
 It reads `trial.yaml` beside `LANE.md`. The agent that writes the lane writes

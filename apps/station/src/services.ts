@@ -1,13 +1,16 @@
 import type { butlerPf } from '@polyforge/execution';
 import { createBus, topics } from '@polyforge/events';
-import { Slots, answerQuestion, returnedToDraft, ticketMail, type Connected, type FormalCell } from '@polyforge/execution';
+import { Slots, answerQuestion, returnedToDraft, ticketMail, type Connected, type FormalCell, type MailCell } from '@polyforge/execution';
 import { butlerAddress, createDirectory, createMailbox, type Message, type Project } from '@polyforge/messaging';
 import { createDrafts, createHandBack, createPostOffice, createProgress, type SessionNow } from '@polyforge/messaging/host';
 import { editsAgent, sessions, useRefusal, type Harness, type Session, type SessionOptions, type Sessions, type TurnLimits } from '@polyforge/session/host';
 import type { HarnessUse } from '@polyforge/contract';
 import { defaultMaxConcurrentJobs } from '@polyforge/settings';
 import { errorText, PfError } from '@polyforge/kernel';
+import type { workflowRuns } from '@polyforge/workflow/host';
 import { bindEventSources } from './events.ts';
+
+export type RunsCell = MailCell & Omit<ReturnType<typeof workflowRuns>, keyof MailCell> & { admission(): void };
 
 export const owner = { kind: 'user' } as const;
 const goOnText = '主机刚重启过，后台任务已停。先看做到哪一步，再接着做；做完的不要重做。';
@@ -15,6 +18,7 @@ const goOnText = '主机刚重启过，后台任务已停。先看做到哪一�
 export function stationServices(options: SessionOptions, bus = createBus(), log: (line: string) => void = console.error, jobs = defaultMaxConcurrentJobs()) {
   const formalCells = new Map<string, FormalCell>();
   const hubs = new Map<string, Connected>();
+  let runs: RunsCell | undefined;
   const cellFor = (profile: string): FormalCell | undefined => formalCells.get(profile) ?? hubs.get(profile);
   function sessionLimits(id: string): TurnLimits {
     const found = viewOf(id);
@@ -29,10 +33,14 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     return connected;
   }
   function projectOf(id: string): Project | undefined {
-    for (const [hub, connection] of hubs) {
+    for (const [hub, connection] of cells()) {
       const project = connection.projectOf(id);
       if (project) return { hub, project };
     }
+  }
+  function startedRuns(): RunsCell {
+    if (!runs) throw new PfError('CORE-409', '主机还在启动，稍等再试。');
+    return runs;
   }
   const workspaceState = (cwd: string): 'active' | 'disabled' | 'deleted' => {
     if (options.workspaces?.deletedAt(cwd)) return 'deleted';
@@ -50,8 +58,8 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     return { ...(called && { name: called }), ...((session.archived || session.kind === 'workflow') && { gone: true }),
       ...(session.startedBy && { startedBy: session.startedBy }), public: service.publicSessions()(session) };
   }
-  const { viewOf, runOf, runForWi, stayRound, recheckTicket, recheckForSession, takeNextForDispatch, persistFormal, rules } = ticketMail({
-    hubs, cellFor, service: () => service, mailbox: () => mailbox, workspaceState, protocolOf, log });
+  const { cells, viewOf, runOf, runForWi, stayRound, recheckTicket, recheckForSession, takeNextForDispatch, persistFormal, rules } = ticketMail({
+    hubs, runs: () => runs, cellFor, service: () => service, mailbox: () => mailbox, workspaceState, protocolOf, log });
   const service: Sessions = sessions({ ...options, limits: sessionLimits,
     lettersWait: id => mailbox.awaits(`session:${id}`),
     onChange() { options.onChange?.(); office.sessionsChanged(); },
@@ -81,7 +89,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
         return;
       }
       const located = viewOf(id);
-      for (const [profile, connection] of hubs) {
+      for (const [profile, connection] of cells()) {
         if (located && located.profile !== profile) continue;
         const { guard, tools } = connection;
         const run = located ? guard.list().find(row => row.wi === located.view.wi)
@@ -127,7 +135,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     },
     butlerTicket: id => service.store.sessions.get(id)?.butler?.wi,
     resolveButler(scope, wi) {
-      const session = hubs.get(scope.hub)?.projects.rowFor(scope.project, wi)?.view().sessionId;
+      const session = cells().get(scope.hub)?.projects.rowFor(scope.project, wi)?.view().sessionId;
       return session ? `session:${session}` : undefined;
     },
     formalRoute({ run }) {
@@ -135,7 +143,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
       return run.status === 'active' && session?.dispatch === 'step' ? 'direct' : 'execution';
     },
     notifyFailure({ message }) {
-      const connection = message.hub ? hubs.get(message.hub) : undefined;
+      const connection = message.hub ? cells().get(message.hub) : undefined;
       const wi = message.workItem ?? message.ref?.wi;
       if (connection && wi) recheckTicket(message.hub!, connection, wi);
     } });
@@ -237,7 +245,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
         ...(session.kind && { kind: session.kind }),
       };
     });
-    const contributions = [...hubs.values()].map(connection => connection.directory());
+    const contributions = [...cells().values()].map(connection => connection.directory());
     return {
       sessions: sessionRows,
       mappings: contributions.flatMap(contribution => contribution.mappings ?? []),
@@ -245,7 +253,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
       butlers: contributions.flatMap(contribution => contribution.butlers ?? []),
     };
   });
-  const sources = bindEventSources(bus, { guard: profile => hub(profile).guard, slots, sessions: service, principal: owner });
+  const sources = bindEventSources(bus, { guard: profile => (cells().get(profile) ?? hub(profile)).guard, slots, sessions: service, principal: owner });
   async function reconcile() {
     await Promise.all([...hubs.values()].map(connection => connection.reconcile().catch(error => log(errorText(error)))));
     await mailbox.recover().catch(error => log(errorText(error)));
@@ -270,8 +278,8 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     const id = await service.settled(given);
     return handBack.stop(id, async () => service.hosts.get(id)?.stopFor('停下'));
   }
-  return { catchUp, leaveGoOn, stopAgent, recheckTicket(profile: string, wi: string) { const connection = hubs.get(profile); if (connection) recheckTicket(profile, connection, wi); },
-    bus, sessions: service, slots, mailbox, directory, office, progress, drafts, sessionNamed, projectsOf, hub, hubs, sources, reconcile, log,
+  return { catchUp, leaveGoOn, stopAgent, recheckTicket(profile: string, wi: string) { const connection = cells().get(profile); if (connection) recheckTicket(profile, connection, wi); },
+    bus, sessions: service, slots, mailbox, directory, office, progress, drafts, sessionNamed, projectsOf, hub, hubs, cells, runs: startedRuns, useRuns(cell: RunsCell | undefined) { runs = cell; }, sources, reconcile, log,
     bindExecutionCell(profile: string, cell: FormalCell) { formalCells.set(profile, cell); },
     unbindExecutionCell(profile: string) { formalCells.delete(profile); },
     answerQuestion(profile: string, id: string, text: string): Promise<unknown> { return answerQuestion(this, profile, id, text); },
@@ -286,7 +294,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
       await mailbox.ingest(message);
       return { id };
     },
-    disabled: (_cwd: string) => false, workspaceState, threshold: () => 600_000,
+    disabled: (_cwd: string) => false, workspaceState, workspaceOf: (cwd: string) => options.workspaces?.of(cwd), threshold: () => 600_000,
     available: async (harness: Harness, use: HarnessUse = 'butler') => {
       if (useRefusal(harness, use, options.facts)) return false;
       try { return await options.adapters[harness]?.available() ?? false; } catch { return false; }
