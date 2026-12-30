@@ -6,5 +6,6 @@ export const ticketWords: Words = {
   noModel: '票管家的模型链里没有本机可用的模型',
   removed: '票行已撤下',
   question: '停票要带上问题（question）：写明要所有者答什么',
+  note: '管家附言',
   notReply: id => `不能放行：${id} 不是所有者对这张票的正式答复`,
 };

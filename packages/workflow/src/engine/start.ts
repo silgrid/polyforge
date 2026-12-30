@@ -219,7 +219,7 @@ export function steps(options: RunOptions, parts: RunParts, cleanup: (session: s
       `附言没送进正在跑的步骤 ${step}：${reason}。步骤照常在跑；改用 pf msg send --to agent:${guard.members(wi).agents[step]}@localhost --text '<原文>' 发给它，信会排队等到能送`);
     if (entry.stopBrief) throw refused('本轮说明还没送到');
     let result: unknown;
-    try { result = await sessions!.deliver(p, { id: session, text: `管家附言：${context}` }, signal); }
+    try { result = await sessions!.deliver(p, { id: session, text: `${parts.words.note}：${context}` }, signal); }
     catch (error) { throw refused((error instanceof PfError ? error.detail : errorText(error)).replace(/[.。]$/, '')); }
     const { accepted, reason } = (result ?? {}) as { accepted?: boolean; reason?: string };
     if (accepted === false) throw refused(reason ?? '会话现在收不了');
@@ -255,7 +255,7 @@ export function steps(options: RunOptions, parts: RunParts, cleanup: (session: s
     entry.pending = undefined;
     if (context) entry.notes.add(context);
     sessions?.promote?.(session);
-    const notice = `正式轮次 ${active.round}，当前步骤 ${step}${context ? `；管家附言：${context}` : ''}。`;
+    const notice = `正式轮次 ${active.round}，当前步骤 ${step}${context ? `；${parts.words.note}：${context}` : ''}。`;
     const text = pending ? `${notice}\n\n${pending}` : notice;
     try {
       await deliverOrWait(entry, p, { id: session, text }, signal, async () => {
