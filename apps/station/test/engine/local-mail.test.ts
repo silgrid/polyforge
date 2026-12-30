@@ -4,11 +4,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { failure } from '@polyforge/kernel';
-import type { Adapter } from '@polyforge/session/host';
+import { TaskSlots, type Adapter } from '@polyforge/session/host';
 import { topics } from '@polyforge/events';
 import { mailboxEventKinds } from '../../src/events.ts';
-import { Guard, Slots, consumeOwnerAnswer, ownerAnswers, ownerReply, recordOwnerAnswer, revalidation, runTools } from '@polyforge/execution';
+import { TokenRegistry } from '@polyforge/identity';
+import { Guard, Slots, connect, consumeOwnerAnswer, ownerAnswers, ownerReply, recordOwnerAnswer, revalidation, runTools } from '@polyforge/execution';
 import { owner, stationServices } from '../../src/services.ts';
+import { engine } from './hub-engine.ts';
 import { wiredServices } from './wired.ts';
 import { localAction, localUserContext } from '@polyforge/messaging/host';
 import { executionRoutes } from '../../src/engine/routes.ts';
@@ -744,3 +746,77 @@ for (const [reason, outcome] of [
     }
   });
 }
+
+async function boundTo(t: TestContext, hubs: [string, string[]][]) {
+  const state = await mkdtemp(join(tmpdir(), 'station-bound-'));
+  const prompts: string[] = [];
+  const adapter: Adapter = { available: async () => true, async start({ onEvent }) {
+    return { async prompt(text) { prompts.push(text); onEvent({ type: 'agent_start' });
+      onEvent({ type: 'message_end', message: { role: 'user', content: [{ type: 'text', text }] } }); onEvent({ type: 'agent_settled' }); },
+    async deliver(text) { prompts.push(text); }, async abort() {}, close() {} };
+  } };
+  const station = stationServices({ state, workspace: state, adapters: { pi: adapter, claude: adapter } });
+  const connections = hubs.map(([profile, names]) => {
+    const connection = connect(engine(join(state, profile), 'claude', [], profile, names, state), station as never, new TokenRegistry(), new TaskSlots(station.slots), { env: {} });
+    for (const name of names) connection.projects.rows.set(name, { stop() {} } as never);
+    station.hubs.set(profile, connection as never);
+    return connection;
+  });
+  t.after(async () => {
+    await Promise.all(connections.map(connection => connection.stop()));
+    for (const id of station.sessions.hosts.keys()) station.sessions.stop(owner, { id });
+    await rm(state, { recursive: true, force: true });
+  });
+  return { state, station, prompts, async start(input: Record<string, unknown> = {}) {
+    const { id } = await station.sessions.start(owner, { cwd: state, harness: 'pi', ...input });
+    station.sessions.store.sessions.get(id)!.title = 'chat';
+    return id;
+  } };
+}
+
+const splits: [string, [string, string[]][]][] = [['one AIHub', [['default', ['api', 'web']]]], ['two AIHubs', [['default', ['api']], ['gmi', ['web']]]]];
+
+test("a ticket butler of a workspace's second AIHub gets its letters", async t => {
+  for (const hubs of [splits[1]![1], splits[1]![1].toReversed()]) {
+    const { station, prompts, start } = await boundTo(t, hubs);
+    const sessionId = await start({ profile: { kind: 'interactive', env: { PF_BUTLER_TOKEN: 'fixture' } }, butler: { cell: 'gmi', project: 'web', wi: 'wi_b', generation: 1 } });
+    const { guard, projects } = station.hubs.get('gmi')!;
+    projects.tickets!.set('web', new Map([['wi_b', { view: () => ({ sessionId }), attach: async () => sessionId, stop() {} }]]) as never);
+    await guard.open('wi_b', { project: 'web', slug: 'web#3', repos: [], header: { lane: 'lane', steps: [{ id: 'build', run: 'session', brief: 'build.md' }] } } as never, {});
+    const scope = { hub: 'gmi', project: 'web' };
+    await station.mailbox.ingest({ id: 'letter-1', from: 'session:11111111-1111-4111-8111-111111111111', to: 'butler:gmi/web', text: 'the step says hi',
+      at: new Date().toISOString(), read: false, status: 'pending', ...scope, scope, ref: { wi: 'wi_b' }, source: 'agent' });
+    for (let i = 0; i < 50 && !prompts.length; i++) await new Promise(resolve => setTimeout(resolve, 10));
+    assert.equal(prompts.some(prompt => prompt.includes('the step says hi')), true, hubs.map(([hub]) => hub).join());
+  }
+});
+
+test('the butlers of every project of a workspace write to its sessions', async t => {
+  for (const [label, hubs] of splits) {
+    const { state, station, start } = await boundTo(t, hubs);
+    await mkdir(join(state, 'elsewhere'));
+    const chat = await start(), away = await start({ cwd: join(state, 'elsewhere') }), ended = await start({ profile: { kind: 'step', env: {} } });
+    for (const [hub, names] of hubs) for (const project of names) {
+      const write = (id: string) => station.mailbox.for({ kind: 'butler', wi: 'wi_b' }, { hub, project }).send(`butler:${hub}/${project}`, `session:${id}`, { text: 'x' });
+      assert.ok((await write(chat)).id, `${label}: ${project}`);
+      for (const id of [away, ended]) await assert.rejects(write(id), { code: 'AUTH-403' });
+    }
+  }
+});
+
+test('a letter to butler that names no ticket names no project when the workspace has several', async t => {
+  const send = executionRoutes.find(route => route.method === 'POST' && route.path === socket.msgSend.path)!;
+  for (const [label, hubs, project] of [['one project', [['default', ['api']]], 'api'], ...splits] as [string, [string, string[]][], string?][]) {
+    const { station, start } = await boundTo(t, hubs);
+    const id = await start();
+    const letter = async (body: Record<string, unknown>) => {
+      await send.handler({ services: station, connection: () => station.hubs.get('default')! } as never)({ params: {}, rawQuery: '', identity: { kind: 'user', profile: '' },
+        headers: { 'x-pf-station-session': id }, body: Buffer.from(JSON.stringify({ to: 'butler', ...body })), hub: { profile: 'default' }, signal: new AbortController().signal } as unknown as RouteRequest);
+      return (await station.mailbox.local({ kind: 'user' }).inbox()).find(({ text }) => text === body.text);
+    };
+    const sent = await letter({ text: 'no ticket' });
+    assert.deepEqual([sent?.to, sent?.project], ['user:owner@localhost', project], label);
+    assert.equal(JSON.stringify(station.mailbox.rounds()).includes('no ticket'), true, label);
+    assert.equal((await letter({ text: 'named', project: 'api' }))?.project, 'api', label);
+  }
+});

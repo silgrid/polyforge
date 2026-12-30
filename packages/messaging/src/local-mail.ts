@@ -151,13 +151,14 @@ export function localList(svc: LocalServices, ctx: LocalActorContext, filter: Me
   return svc.directory.list(ctx.directoryActor, filter);
 }
 
-export type ListedAgent = Omit<Member, 'address' | 'workspace' | 'harness' | 'state'> & {
+export type ListedAgent = Omit<Member, 'address' | 'workspace' | 'harness' | 'state' | 'projects'> & {
   address: string; workspace?: string; harness?: string; state?: string; own: boolean; owner?: string; host?: string; projects?: string[];
 };
 export type AgentListing = { agents: ListedAgent[]; aihubs?: string[]; more?: string[]; missing?: { profile: string; reason: string }[] };
 
 export async function agentListing(svc: LocalServices, ctx: LocalActorContext, filter: MemberFilter): Promise<AgentListing> {
-  const here = localList(svc, ctx, filter).map((member): ListedAgent => ({ ...member, own: true }));
+  const here = localList(svc, ctx, filter).map(({ projects, ...member }): ListedAgent =>
+    ({ ...member, ...(projects && { projects: projects.map(({ project }) => project) }), own: true }));
   if (ctx.kind === 'step') return { agents: here };
   const { includeArchived: _all, ...narrowing } = filter, { role, harness, model } = filter;
   const name = filter.name ?? filter.member, project = filter.project ?? ctx.scope?.project;

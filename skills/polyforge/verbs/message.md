@@ -78,7 +78,8 @@ pf msg contacts
   AIHubs, a last column names the row's: the one to give `--profile`.
 - Narrow the list with `--name`, `--project`, `--wi`, `--role`, `--harness` and `--model`;
   `--cell <name>` separates projects of one name in two AIHubs; `--role butler` lists the
-  ticket butlers.
+  ticket butlers. A session is listed under every project of its workspace, with or without a
+  ticket; `--json` names them in `projects`.
 - `--member <name>` finds an agent by name: in their own ticket for a step or a ticket
   butler, among every agent for a session or a person. `--wi`, `--project` and `--workspace`
   narrow it (in a `send`, `--wi` and `--workspace` go only with `--member`; the ticket a

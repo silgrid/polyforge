@@ -112,6 +112,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     return (options.stepAdapters?.[session.harness] ?? options.adapters[session.harness])?.protocol ?? session.harness;
   }
   const mailbox: ReturnType<typeof createMailbox> = createMailbox({ ...rules, state: options.state, bus, projectOf,
+    inProject: (id, { hub, project }) => projectsOf(id).some(own => own.hub === hub && own.project === project),
     agent: sessionNamed, heir: id => service.store.heir(id),
     available: input => service.onAvailable(input.id, input.source, input.retry, false, input.steer === true),
     ticketClaimed: (scope, wi) => hubs.get(scope.hub)?.claims.sessionID(wi) !== undefined,
@@ -136,6 +137,10 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
   const projectsFor = (profile: string, session: Session): string[] => session.kind || session.dispatch ||
     service.store.sessions.get(service.store.heir(session.id))!.archived ||
     service.store.blank(session) || workspaceState(session.cwd) !== 'active' ? [] : hubs.get(profile)?.projectsAt?.(session.cwd) ?? [];
+  function projectsOf(id: string): Project[] {
+    const session = service.store.sessions.get(id);
+    return session ? [...hubs.keys()].flatMap(hub => projectsFor(hub, session).map(project => ({ hub, project }))) : [];
+  }
   const progress = createProgress({ state: options.state, mailbox: () => mailbox, office: () => office, session: sessionNow,
     isPublic: id => service.publicSessions()(service.store.sessions.get(id)!),
     registered: (profile, id) => projectsFor(profile, service.store.sessions.get(id)!).length > 0 });
@@ -258,7 +263,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
   }
   const stopAgent = (id: string) => handBack.stop(id, async () => service.hosts.get(id)?.stopFor('停下'));
   return { catchUp, leaveGoOn, stopAgent, recheckTicket(profile: string, wi: string) { const connection = hubs.get(profile); if (connection) recheckTicket(profile, connection, wi); },
-    bus, sessions: service, slots, mailbox, directory, office, progress, drafts, sessionNamed, hub, hubs, sources, reconcile, log,
+    bus, sessions: service, slots, mailbox, directory, office, progress, drafts, sessionNamed, projectsOf, hub, hubs, sources, reconcile, log,
     bindExecutionCell(profile: string, cell: FormalCell) { formalCells.set(profile, cell); },
     unbindExecutionCell(profile: string) { formalCells.delete(profile); },
     answerQuestion(profile: string, id: string, text: string): Promise<unknown> { return answerQuestion(this, profile, id, text); },

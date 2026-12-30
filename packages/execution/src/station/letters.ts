@@ -1,3 +1,4 @@
+import { OwnerLocalAddress } from '@polyforge/contract';
 import { PfError } from '@polyforge/kernel';
 import { butlerAddress, hubUserId, type Content, type LocalAddress, type MailPrincipal, type Project } from '@polyforge/messaging';
 import { sendAway, type LocalServices } from '@polyforge/messaging/host';
@@ -44,8 +45,8 @@ export async function sendLetter(call: LetterCall, ctx: MailContext) {
   let target = to;
   if (to === 'butler') {
     if (run && call.c.projects.rows.has(run.lane.project)) ctx.scope = { hub: call.c.hub, project: run.lane.project };
-    if (!ctx.scope) throw bad('Expected a mapped project');
-    target = butlerAddress(ctx.scope);
+    if (!ctx.scope && ctx.kind !== 'agent') throw bad('Expected a mapped project');
+    target = ctx.scope ? butlerAddress(ctx.scope) : OwnerLocalAddress;
   }
   if (ctx.kind === 'agent') {
     const person = target === 'owner' || target.includes(':') ? undefined : hubUserId(target);

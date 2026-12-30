@@ -94,13 +94,12 @@ function mappingAvailable(mapping: DirectoryMapping | undefined): mapping is Dir
   return mapping !== undefined && !mapping.disabled && !mapping.deleted;
 }
 
+const inProject = ({ scope, projects }: Member, { cell, project }: { cell?: string; project?: string }) =>
+  (!cell && !project) || (projects ?? [scope]).some(own => (!project || own.project === project) && (!cell || own.cell === cell));
+
 function visible(actor: DirectoryActor, member: Member): boolean {
   if (actor.kind === 'user' || actor.kind === 'session') return true;
-  if (member.scope.project === undefined || member.scope.project !== actor.project) return false;
-  if (actor.kind === 'step') {
-    return member.scope.wi === actor.wi && (actor.cell === undefined || member.scope.cell === undefined || member.scope.cell === actor.cell);
-  }
-  return member.scope.cell === actor.cell;
+  return inProject(member, actor) && (actor.kind === 'butler' || member.scope.wi === actor.wi);
 }
 
 function uniqueMembers(members: readonly Member[]): Member[] {
@@ -129,17 +128,6 @@ function buildMembers(input: DirectoryInput, includeArchived: boolean): Member[]
     if (session.workspaceState === 'disabled' || session.workspaceState === 'deleted') return true;
     const ws = sessionWorkspace(session);
     return mappings.some(mapping => (mapping.disabled || mapping.deleted) && cleanPath(mapping.workspace) === ws);
-  };
-  const projectForSession = (_session: DirectorySession, ws: string): { cell: string; project: string } | undefined => {
-    const matches = new Map<string, { cell: string; project: string }>();
-    for (const execution of executions) {
-      if (!openRun(execution.status)) continue;
-      const mapping = mappingFor(mappings, execution.cell, execution.project);
-      if (!mappingAvailable(mapping)) continue;
-      if (!mapping.projects.includes(execution.project) || !contains(mapping.workspace, ws)) continue;
-      matches.set(`${execution.cell}\0${execution.project}`, { cell: execution.cell, project: execution.project });
-    }
-    return matches.size === 1 ? [...matches.values()][0] : undefined;
   };
 
   const ticketRows: Member[] = [];
@@ -196,7 +184,6 @@ function buildMembers(input: DirectoryInput, includeArchived: boolean): Member[]
     try { address = canonicalAgentAddress(session.id); } catch { continue; }
     if (stepAddresses.has(address)) continue;
     const ws = sessionWorkspace(session);
-    const project = projectForSession(session, ws);
     rows.push({
       address, role: 'session',
       ...(session.title && { title: session.title }),
@@ -204,7 +191,8 @@ function buildMembers(input: DirectoryInput, includeArchived: boolean): Member[]
       ...(session.model && { model: session.model }),
       state: session.state ?? (session.inFlight ? 'running' : 'idle'),
       ...(session.lastActiveAt && { lastActiveAt: session.lastActiveAt }),
-      scope: { ...(project?.cell && { cell: project.cell }), ...(project?.project && { project: project.project }) },
+      scope: {},
+      projects: mappings.filter(({ workspace }) => cleanPath(workspace) === ws).flatMap(({ cell, projects }) => projects.map(project => ({ cell, project }))),
     });
   }
 
@@ -252,8 +240,7 @@ function matchesFilter(member: Member, filter: MemberFilter): boolean {
   if (filter.member && member.member !== filter.member) return false;
   if (filter.name && member.title !== filter.name && member.member !== filter.name) return false;
   if (filter.workspace && cleanPath(member.workspace) !== cleanPath(filter.workspace)) return false;
-  if (filter.project && member.scope.project !== filter.project) return false;
-  if (filter.cell && member.scope.cell !== filter.cell) return false;
+  if (!inProject(member, filter)) return false;
   if (filter.wi && member.scope.wi !== filter.wi) return false;
   if (filter.harness && member.harness !== filter.harness) return false;
   if (filter.model && member.model !== filter.model) return false;
