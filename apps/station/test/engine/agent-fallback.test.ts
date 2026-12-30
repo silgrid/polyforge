@@ -150,9 +150,14 @@ test('stopped while the model changes, the session that takes over stops', { tim
 test('a letter sent while the model changes comes after the task', { timeout: 20_000 }, async t => {
   const w = await world(t, codex, pi);
   await w.send();
-  const first = await w.born(0);
-  await w.ask(w.parent, first.id, '再看测试');
+  const first = await w.born(0), slow = Promise.withResolvers<void>();
+  w.slow.set('pi', slow.promise);
   fail(first);
+  const asked = w.ask(w.parent, first.id, '再看测试');
+  await delay(100);
+  assert.ok(w.services.sessions.switching(first.id));
+  slow.resolve();
+  await asked;
   const next = await w.born(1);
   assert.match(next.prompts[0]!, /看改动/);
   done(next, '一。');
@@ -189,9 +194,110 @@ for (const at of ['before the task is sent on', 'after it is sent on, before the
     await delay(300);
     for (const child of w.live.slice(before)) if (child.id !== w.parent && child.prompts.length) done(child, '做完了。');
     await delay(300);
-    assert.equal(w.results(w.parent).length, 1);
+    assert.deepEqual(w.results(w.parent), [at.startsWith('after the old') ? '做完了。' : '主机中途退出，没做完。\n\n停下前写到：\n\n一半。']);
   });
 }
+
+test('a host killed once the next model has the task goes on down the chain when that one does not start', { timeout: 20_000 }, async t => {
+  const w = await world(t, codex, pi, codexSmall), state = join(w.root, 'state'), snap = join(w.root, 'snap');
+  await w.send();
+  const first = await w.born(0), { store } = w.services.sessions, update = store.update.bind(store);
+  store.update = (...args: Parameters<typeof update>) => {
+    update(...args);
+    if (args[1].handedTo) cpSync(state, snap, { recursive: true });
+  };
+  fail(first);
+  await w.born(1);
+  rmSync(state, { recursive: true });
+  cpSync(snap, state, { recursive: true });
+  w.broken.add('pi');
+  await w.restart();
+  await w.eventually(() => assert.equal(w.live.at(-1)!.requested?.model?.id, 'small'), 5_000);
+  await w.eventually(() => assert.match(w.live.at(-1)!.prompts[0] ?? '', /看改动/));
+  done(w.live.at(-1)!, '做完了。');
+  await w.eventually(() => assert.deepEqual(w.results(w.parent), ['做完了。']));
+});
+
+test('a second failure before the old process is gone changes the model once', { timeout: 20_000 }, async t => {
+  const w = await world(t, codex, pi, codexSmall);
+  await w.send();
+  const first = await w.born(0);
+  first.background('running');
+  fail(first);
+  first.turn();
+  fail(first, '503: overloaded');
+  const next = await w.born(1);
+  await delay(200);
+  assert.deepEqual(w.kids().map(({ harness }) => harness), ['codex', 'pi']);
+  done(next, '好。');
+  await w.eventually(() => assert.deepEqual(w.results(w.parent), ['好。']));
+});
+
+test('a session archived while its model changes goes on nowhere, nor when its starter is', { timeout: 20_000 }, async t => {
+  for (const whose of ['its own', 'its starter'] as const) {
+    const w = await world(t, codex, pi);
+    await w.send();
+    const first = await w.born(0);
+    if (whose === 'its starter') w.stuck.add(w.parent);
+    fail(first);
+    const archived = w.services.sessions.patch(owner, { id: whose === 'its own' ? first.id : w.parent, archived: true });
+    await delay(100);
+    w.latest(w.parent).exit();
+    await archived;
+    await w.services.sessions.settled(first.id);
+    await delay(100);
+    assert.deepEqual([w.kids().length, w.row(first.id).archived, w.row(first.id).handedTo], [1, true, undefined], whose);
+    assert.equal(w.results(w.parent).length, whose === 'its own' ? 1 : 0);
+  }
+});
+
+test('stopped by either address while the next process starts, the task is there first and only what waits is counted', { timeout: 20_000 }, async t => {
+  for (const by of ['the old', 'the new'] as const) {
+    const w = await world(t, codex, pi), slow = Promise.withResolvers<void>();
+    await w.send();
+    const first = await w.born(0);
+    await w.ask(w.parent, first.id, '再看测试');
+    await w.ask(w.parent, first.id, '再看文档');
+    w.slow.set('pi', slow.promise);
+    fail(first);
+    await w.eventually(() => assert.ok(w.kids()[1]));
+    const next = w.row(first.id).handedTo!, stop = w.services.stopAgent(by === 'the old' ? first.id : next);
+    await delay(100);
+    slow.resolve();
+    assert.deepEqual([(await stop).waiting, w.kids()[1]!.prompts.length], [2, 1], by);
+    assert.match(w.kids()[1]!.prompts[0]!, /看改动/);
+  }
+});
+
+test('a chain that begins with the model of the host goes on, whatever the host makes its own then', { timeout: 20_000 }, async t => {
+  const w = await world(t, { harness: 'codex' }, pi);
+  w.defaults.codex = { requested: { model: { id: 'big' } } };
+  await w.send();
+  const first = await w.born(0);
+  w.defaults.codex = { requested: { model: { id: 'small' } } };
+  fail(first);
+  assert.equal((await w.born(1)).harness, 'pi');
+});
+
+test('after a letter the next model gets the letter as one, and whole what the user asked', { timeout: 20_000 }, async t => {
+  const long = `改好登录${'，还有这个'.repeat(400)}，完。`;
+  for (const wake of [false, true]) {
+    const w = await world(t, codex, pi), { sessionId: id } = await w.services.sessions.ensure(owner, { cwd: w.root, agent: w.agent });
+    await command(w, id, { type: 'prompt', message: long });
+    await w.eventually(() => assert.equal(w.latest(id)?.prompts.length, 1));
+    const live = w.latest(id);
+    done(live, '改好了。');
+    await w.ask(w.parent, id, '接口也看一下');
+    await w.eventually(() => assert.equal(live.prompts.length, 2));
+    if (wake) { done(live, '看着呢。'); live.turn(); }
+    fail(live);
+    await w.eventually(() => assert.ok(w.row(id).modelOut?.next));
+    const { sessionId: next } = await command(w, id, { type: 'next_model' }) as { sessionId: string };
+    const said = w.latest(next).prompts[0]!;
+    assert.ok(said.includes(`最后的要求：\n\n${long}\n\n`), 'what the user asked, whole');
+    assert.match(said, /没做完的来信：\n\n\[local message [\s\S]*接口也看一下/);
+  }
+});
 
 test('a model out of its allowance is passed over until the date it gave', { timeout: 20_000 }, async t => {
   const w = await world(t, codex, codexSmall, pi);
@@ -234,7 +340,7 @@ test('a session the user talks in waits for one press', { timeout: 20_000 }, asy
   const second = w.latest(id);
   assert.notEqual(second, first);
   assert.deepEqual(second.requested, { model: { id: 'small' } });
-  assert.match(second.prompts[0]!, /最后的要求是：\n\n改好登录/);
+  assert.match(second.prompts[0]!, /最后的要求：\n\n改好登录/);
   assert.equal(w.row(id).modelOut, undefined);
   fail(second, '503: overloaded');
   await w.eventually(() => assert.equal(w.row(id).modelOut?.next?.harness, 'pi'));
@@ -252,6 +358,11 @@ test('another harness takes over from a session the user talks in', { timeout: 2
   w.latest(id).say('一半。');
   fail(w.latest(id));
   await w.eventually(() => assert.ok(w.row(id).modelOut?.next));
+  const child = await w.start(id, '--harness', 'claude', '--text', '查');
+  await w.eventually(() => assert.equal(w.latest(child)?.prompts.length, 1));
+  await assert.rejects(command(w, id, { type: 'next_model' }), { httpStatus: 409, detail: '派出去的「查」还没做完，等它交回结论再交接。' });
+  assert.deepEqual([w.row(id).archived, w.row(id).modelOut?.next?.harness], [false, 'pi']);
+  await w.services.stopAgent(child);
   const { sessionId: next } = await command(w, id, { type: 'next_model' }) as { sessionId: string };
   assert.equal(w.row(id).handedTo, next);
   assert.match(w.latest(next).prompts[0]!, /最后的要求：\n\n改好登录\n\n最后说到：\n\n一半。/);

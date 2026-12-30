@@ -87,6 +87,22 @@ test('a started Antigravity session is stopped, and goes on when asked again', {
   assert.equal(results(parent).length, 1);
 });
 
+test('Antigravity takes over as a backup, and is begun with when the first model rests', { timeout: 30_000 }, async t => {
+  const { root, services, session, makeAgent, start, live, latest, results, eventually } = await world(t), parent = await session();
+  const agent = await makeAgent({ name: '查错', prompt: '查。', models: [{ harness: 'codex' }, { harness: 'antigravity' }] });
+  await start(parent, '--agent', '查错', '--text', '看改动');
+  await eventually(() => assert.equal(live.at(-1)!.prompts.length, 1));
+  live.at(-1)!.raw({ type: 'prompt_error', errorMessage: '402: usage limit', resetsAt: Date.now() + 3_600_000 });
+  live.at(-1)!.settle();
+  await eventually(() => assert.deepEqual(results(parent), ['fixture reply']));
+  latest(parent).settle();
+  await start(parent, '--agent', '查错', '--text', '再看');
+  await eventually(() => assert.deepEqual(results(parent), ['fixture reply', 'fixture reply']));
+  const { sessionId: id } = await services.sessions.ensure(owner, { agent, cwd: root }), { store } = services.sessions;
+  await services.sessions.command(owner, { session: store.sessions.get(id)!, input: { type: 'prompt', message: '看' }, images: [], verify() {}, admitWrite() {} });
+  await eventually(() => assert.match(JSON.stringify(store.history(id, 10).messages), /这次用备用：[^"]*Antigravity[\s\S]*fixture reply/));
+});
+
 test('without network nothing is started on Antigravity', { timeout: 30_000 }, async t => {
   const { services, session, pf } = await world(t), { store } = services.sessions, parent = await session();
   store.update(store.sessions.get(parent)!, { access: { ...presets.look, network: 'off' } });
