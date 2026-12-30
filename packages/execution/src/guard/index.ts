@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { Landing, type LandingOptions } from './landing.ts';
 import {
-  project, returnedToDraft, type Run, type LedgerEntry, type DecisionComment, type Expect, type Change,
+  project, returnedToDraft, ticketOpen, type Run, type LedgerEntry, type DecisionComment, type Expect, type Change,
   type FrozenSettings, type LaneSnapshot,
 } from './model.ts';
 import { type GuardBus, Slots } from './slots.ts';
@@ -9,8 +9,8 @@ import { capsuleDir, Store } from './store.ts';
 import { Capsule, type CapsuleOptions } from './capsule.ts';
 import { unreachable } from '../station/starts.ts';
 import {
-  MemberStore, locateSession, memberSteps, previousSession as pickPreviousSession, recoverWoken,
-  type InterruptedMember, type LocatedView, type Members, type Woken,
+  MemberStore, locateSession, memberIndex, memberSteps, previousSession as pickPreviousSession, recoverWoken,
+  type FixedPlace, type InterruptedMember, type LocatedView, type MemberIndex, type Members, type SessionPlace, type Woken,
 } from './members.ts';
 
 export * from './model.ts';
@@ -65,6 +65,7 @@ export class Guard {
   readonly #members: MemberStore;
   readonly #recovered: InterruptedRecovery[] = [];
   readonly #runs = new Map<string, Run>();
+  #index?: MemberIndex;
   readonly #tails = new Map<string, Promise<unknown>>();
   readonly #timers = new Map<string, NodeJS.Timeout>();
   readonly #heldFrom = new Map<string, number>();
@@ -75,7 +76,10 @@ export class Guard {
     this.#options = options;
     this.slots = options.slots;
     this.#store = new Store(options.root);
-    this.#members = new MemberStore(options.root, (point, wi) => options.crashpoint?.(point, wi, 'members'));
+    this.#members = new MemberStore(options.root, (point, wi) => {
+      this.#index = undefined;
+      options.crashpoint?.(point, wi, 'members');
+    });
     this.landing = new Landing(join(options.root, 'landing-leases.json'), options.landing,
       (wi, event) => this.#emit(wi, event, { wi }));
   }
@@ -100,7 +104,20 @@ export class Guard {
 
   list(): Run[] { return structuredClone([...this.#runs.values()]); }
 
+  ticket(wi: string): { project: string; open: boolean } | undefined {
+    const run = this.#runs.get(wi);
+    return run && { project: run.lane.project, open: ticketOpen(run) };
+  }
+
   ledger(wi: string): LedgerEntry[] { return this.#store.ledger(wi); }
+
+  #places(): MemberIndex {
+    return this.#index ??= memberIndex(this.#runs.values(), wi => this.#members.read(wi), wi => this.ledger(wi));
+  }
+
+  placeOfSession(session: string): Readonly<SessionPlace> | undefined { return this.#places().sessions.get(session); }
+
+  placeOfFixed(id: string): Readonly<FixedPlace> | undefined { return this.#places().fixed.get(id); }
 
   #messages(session: string): readonly unknown[] {
     return this.#options.sessionMessages?.(session) ?? this.#options.capsule?.history(session) ?? [];
@@ -355,6 +372,7 @@ export class Guard {
     point('afterAppend');
     if (change.kind === 'run.opened') this.#members.ensure(wi, run.lane.header);
     this.#runs.set(wi, run);
+    this.#index = undefined;
     this.#changed(structuredClone(run));
     if (leaving || change.kind === 'tool.started') await this.#stopMembers(wi);
     this.#store.snapshot(run);
@@ -470,6 +488,7 @@ export class Guard {
       this.#dispatches.delete(wi);
       this.#capsules.delete(wi);
       this.#runs.delete(wi);
+      this.#index = undefined;
       this.#changed({ wi, removed: true });
       this.slots.release('job', `${this.#options.hub}/${wi}`);
     });
@@ -519,6 +538,7 @@ export class Guard {
     if (!takeover) await this.#capsule(wi)?.clearLocks();
     this.#store.snapshot(run);
     this.#runs.set(wi, run);
+    this.#index = undefined;
     await this.#recoverMembers(wi, run, this.ledger(wi));
     this.#changed(structuredClone(run));
     const pending = this.#store.pending(wi);

@@ -5,9 +5,9 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { canonicalAgentAddress } from '@polyforge/contract';
 import { TokenRegistry } from '@polyforge/identity';
-import { Guard, Slots, type LaneSnapshot, type Members, type Run } from '../../src/guard/index.ts';
+import { Guard, Slots, memberIndex, type LaneSnapshot, type LedgerEntry, type Members, type Run } from '../../src/guard/index.ts';
 import { mintStepToken } from '../../src/station/connect.ts';
-import { directoryExecution, directoryMembers, memberMailboxPort, projectOfMember } from '../../src/station/members.ts';
+import { directoryExecution, directoryMembers, memberMailboxPort } from '../../src/station/members.ts';
 import { cleanupEndedTicket } from '../../src/station/progress.ts';
 import { ticketAddressBook, ticketPreface } from '../../src/addressbook.ts';
 
@@ -42,10 +42,12 @@ test('member mailbox port maps fixed step and butler addresses to current, woken
     woken: { beta: { session: sesB, seq: 1, at: '2026-01-01T00:00:00Z', live: true } } };
   let run = { wi: 'w', lane, step: 'alpha', session: sesA, status: 'active', awaiting: 'session', round: 2, seq: 2, rework: 0, settings: {} };
   let butler = butlerSes;
+  const ledger: LedgerEntry[] = [['alpha', sesA], ['beta', sesB2]].map(([step, session], n) =>
+    ({ seq: n + 1, at: '2026-01-01T00:00:00Z', change: { kind: 'step.started', step: step!, session: session! } }));
+  const index = () => memberIndex([run as never], () => members, () => ledger);
   const port = memberMailboxPort({
-    runs: () => [run as never],
-    members: () => members,
-    startedStep: (_wi, session) => session === sesA ? 'alpha' : session === sesB2 ? 'beta' : undefined,
+    ofSession: session => index().sessions.get(session),
+    ofFixed: id => index().fixed.get(id),
     butlerSession: () => butler,
     logicalButler: project => `butler:red/${project}`,
   });
@@ -150,17 +152,17 @@ test('ticketPreface puts the address book after the handbooks', async t => {
   }
 });
 
-test('projectOfMember maps fixed step, ticket butler and woken session ids to their project', async t => {
+test('the guard maps fixed step, ticket butler and woken session ids to their project', async t => {
   const root = mkdtempSync(join(tmpdir(), 'exec-projectof-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const guard = makeGuard(root);
   await guard.open('w', lane, {});
   await guard.setWoken('w', 'beta', { session: sesB });
   const members = guard.members('w');
-  assert.equal(projectOfMember(guard, members.agents.alpha!), 'demo');
-  assert.equal(projectOfMember(guard, members.butler), 'demo');
-  assert.equal(projectOfMember(guard, sesB), 'demo');
-  assert.equal(projectOfMember(guard, 'unknown'), undefined);
+  assert.equal(guard.placeOfFixed(members.agents.alpha!)?.project, 'demo');
+  assert.equal(guard.placeOfFixed(members.butler)?.project, 'demo');
+  assert.equal(guard.placeOfSession(sesB)?.project, 'demo');
+  assert.deepEqual([guard.placeOfFixed('unknown'), guard.placeOfSession('unknown')], [undefined, undefined]);
 });
 
 test('mintStepToken always issues a step credential with ledger round zero', () => {

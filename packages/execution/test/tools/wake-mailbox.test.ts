@@ -34,12 +34,8 @@ function realMail(w: ReturnType<typeof world>, order: string[]) {
   sessions.stop = (_, input) => { alive.delete(input.id); order.push('stop'); };
   sessions.deliver = async (_, input) => { order.push(`brief:${input.text.slice(0, 8)}`); return { accepted: true }; };
   const members = memberMailboxPort({
-    runs: () => w.guard.list(),
-    members: wi => w.guard.members(wi),
-    startedStep: (wi, session) => {
-      const change = w.guard.ledger(wi).findLast(({ change }) => change.kind === 'step.started' && change.session === session)?.change;
-      return change?.kind === 'step.started' ? change.step : undefined;
-    },
+    ofSession: session => w.guard.placeOfSession(session),
+    ofFixed: id => w.guard.placeOfFixed(id),
     butlerSession: () => undefined,
     logicalButler: project => `butler:test/${project}`,
   });

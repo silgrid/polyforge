@@ -33,12 +33,8 @@ function mailbox(t: TestContext, root: string, guard: Guard, members: () => Memb
   const delivered: string[] = [];
   const persisted: string[] = [];
   const port = memberMailboxPort({
-    runs: () => guard.list(),
-    members: wi => guard.members(wi),
-    startedStep: (wi, session) => {
-      const change = guard.ledger(wi).findLast(({ change }) => change.kind === 'step.started' && change.session === session)?.change;
-      return change?.kind === 'step.started' ? change.step : undefined;
-    },
+    ofSession: session => guard.placeOfSession(session),
+    ofFixed: id => guard.placeOfFixed(id),
     butlerSession: () => undefined,
     logicalButler: project => `butler:red/${project}`,
   });

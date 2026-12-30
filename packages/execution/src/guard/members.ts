@@ -7,6 +7,10 @@ import type { LedgerEntry, LaneSnapshot, Run } from './model.ts';
 export type Woken = { session: string; seq: number; at: string; model?: string; live: boolean };
 export type Members = { agents: Record<string, string>; butler: string; woken: Record<string, Woken> };
 export type LocatedView = { wi: string; step: string; round: number; session: string };
+export type SessionPlace = { wi: string; project: string; step: string; fixed: string };
+/** Whose fixed id it is: a step's, or the ticket butler's when there is no step. */
+export type FixedPlace = { wi: string; project: string; ended: boolean; step?: string; session?: string };
+export type MemberIndex = { sessions: Map<string, SessionPlace>; fixed: Map<string, FixedPlace> };
 export type InterruptedMember = { step: string; session: string; seq: number; at: string; model?: string };
 export type MemberCrashpoint = 'beforeMemberWrite' | 'afterMemberWrite';
 
@@ -121,4 +125,24 @@ export function locateSession(
     }
   }
   return undefined;
+}
+
+export function memberIndex(
+  runs: Iterable<Run>, membersOf: (wi: string) => Members, ledgerOf: (wi: string) => readonly LedgerEntry[],
+): MemberIndex {
+  const sessions: MemberIndex['sessions'] = new Map(), fixed: MemberIndex['fixed'] = new Map();
+  for (const { wi, lane: { project }, status, step: current, session: running } of runs) {
+    const { agents, butler, woken } = membersOf(wi);
+    const started = ledgerOf(wi).flatMap(({ change }) => change.kind === 'step.started' ? [[change.session, change.step] as const] : []);
+    for (const [session, step] of [...started.reverse(), [running, current] as const,
+      ...Object.entries(woken).map(([step, { session }]) => [session, step] as const)]) {
+      if (session && agents[step] && !sessions.has(session)) sessions.set(session, { wi, project, step, fixed: agents[step] });
+    }
+    const ended = status === 'done' || status === 'fail';
+    for (const [step, id] of Object.entries(agents)) {
+      if (!fixed.has(id)) fixed.set(id, { wi, project, ended, step, session: step === current && running ? running : woken[step]?.session });
+    }
+    if (butler && !fixed.has(butler)) fixed.set(butler, { wi, project, ended });
+  }
+  return { sessions, fixed };
 }
