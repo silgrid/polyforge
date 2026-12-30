@@ -570,7 +570,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
       return sessions ? { ...current, sessions } : current;
     });
     const pending = pendingOf(from);
-    if (pending && pending.phase !== 'sending') sendQueue().remove(from, pending.requestId);
+    if (pending?.phase === 'failed') sendQueue().remove(from, pending.requestId);
     sendQueue().follow(from, to, same);
     sessionReplaced(from, to);
   }

@@ -124,7 +124,7 @@ export function createSending(scope: Scope, { pendingNow, composerUpdate, notify
     if (mode === 'wait' || (end && (mode === 'prompt' || end.phase !== 'sent'))) return;
     const delivery = mode === 'prompt' ? undefined : mode;
     flushing = true;
-    outbox.update(id, requestId, { state: 'sending', went: mode });
+    outbox.update(id, requestId, { state: 'sending', went: entry.harness ? entry.went : mode });
     const sent: PendingSend = { ...fromQueued(entry, outbox.draft(requestId)), ...(direct && { direct }) };
     if (!delivery) composerUpdate.current(now => now.pending ? now : { ...now, pending: sent });
     const requeue = (change: Partial<QueuedMessage>) => {
@@ -144,7 +144,7 @@ export function createSending(scope: Scope, { pendingNow, composerUpdate, notify
         void history.read();
       } else if (!delivery) took(requestId);
     } catch (failure) {
-      if (echoed.has(requestId)) outbox.remove(id, requestId);
+      if (!outbox.list(id).some(item => item.requestId === requestId && item.state === 'sending')) { /* Seen in the history, or stopped. */ }
       else if (failure instanceof AnswerLost) requeue({ went: mode });
       else if (failure instanceof HostUnavailable) requeue({});
       else if (failure instanceof TurnRefused) {
@@ -162,7 +162,7 @@ export function createSending(scope: Scope, { pendingNow, composerUpdate, notify
         const unknown = failure instanceof CommandOutcomeUnknown;
         if (delivery) outbox.update(id, requestId, { went: entry.went, ...unknown ? { state: 'unknown' } : { state: 'failed', error: errorText(failure) } });
         else {
-          if (entry.harness && !unknown) outbox.update(id, requestId, { state: 'failed', error: errorText(failure), went: undefined, stops: undefined });
+          if (entry.harness) outbox.update(id, requestId, { state: unknown ? 'unknown' : 'failed', error: unknown ? undefined : errorText(failure), went: undefined, stops: undefined });
           else outbox.remove(id, requestId);
           mark(requestId, unknown ? { phase: 'unknown' } : { phase: 'failed', error: errorText(failure), tasks: (failure as Pick<PendingSend, 'tasks'>).tasks });
         }
@@ -234,6 +234,14 @@ export function createSending(scope: Scope, { pendingNow, composerUpdate, notify
       }
     },
     notice(text: string) { lastNotice = text; },
+    /** Whether it took back words that change the harness, which the host has not had. */
+    halted() {
+      const entry = outbox.list(id).find(item => item.harness && item.state === 'sending' && !item.went), error = '已停止，没有发出。';
+      if (!entry) return false;
+      outbox.update(id, entry.requestId, { state: 'failed', error, stops: undefined });
+      mark(entry.requestId, { phase: 'failed', error });
+      return true;
+    },
     missed() { if (summaryAsked?.armed) settleSummary(undefined); },
     status({ running, awaiting }: Lease) {
       if (running || awaiting || pendingNow.current?.phase !== 'sent' || settledFor !== undefined || !settledBeforeEcho()) return;

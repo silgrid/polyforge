@@ -262,6 +262,82 @@ test('stopped before the words went, nothing changes and they are kept', async (
   await switched(page, 'switched-1');
 });
 
+test('stopped while the page still connects, the words do not go once it does', async ({ page }) => {
+  await open(page);
+  const { promise: connects, resolve: connect } = Promise.withResolvers<void>();
+  await page.route(/\/api\/stream\/[^/]+\/watch$/, async route => { await connects; await route.fallback(); });
+  await page.reload();
+  await expect(chip(page)).toBeEnabled();
+  await ask(page);
+  await expect(status(page)).toHaveText('正在换到 Codex…');
+  await stop(page).click();
+  await expect(status(page)).toContainText('没换成：已停止，没有发出。');
+  connect();
+  await page.waitForTimeout(3_000);
+  await expect(status(page)).toContainText('没换成：已停止，没有发出。');
+  expect(await asked(page)).toEqual([]);
+  await status(page).getByRole('button', { name: '重试' }).click();
+  await switched(page, 'switched-1');
+});
+
+test('stopped before the words went and its tab left at once, they do not go', async ({ page }) => {
+  await open(page, { more: [{ id: 'beside', name: '旁边的', harness: 'claude', cwd: '/fixture/work', context: talk }] });
+  const { promise: left, resolve: leave } = Promise.withResolvers<void>();
+  await page.route(`**/api/agent/${old}/lease`, async route => { await left; await route.fallback(); });
+  await ask(page);
+  await expect(status(page)).toHaveText('正在换到 Codex…');
+  await stop(page).click();
+  await rows(page, '旁边的').click();
+  await expect(page.locator('.conversation-pane[data-selected="true"][data-session="beside"]')).toBeVisible();
+  leave();
+  await page.waitForTimeout(3_000);
+  await rows(page).first().click();
+  await expect(status(page)).toContainText('没换成：已停止，没有发出。');
+  await page.waitForTimeout(3_000);
+  expect(await asked(page)).toEqual([]);
+});
+
+test('stopped while it changes and then refused, the stop reaches no later turn', async ({ page }) => {
+  await open(page);
+  await post(page, 'row', { hold: true, switchFails: 'Codex 没接上：还没登录。' });
+  await ask(page);
+  await expect(status(page)).toHaveText('正在换到 Codex…');
+  await stop(page).click();
+  await post(page, 'switch-go', {});
+  await expect(status(page)).toContainText('没换成：Codex 没接上：还没登录。');
+  await page.waitForTimeout(1_000);
+  expect(await calls(page, 'abort')).toEqual([]);
+});
+
+test('its outcome unknown and the page reloaded, the words are kept and those behind them wait', async ({ page }) => {
+  await open(page);
+  let broken = true;
+  await page.route(`**/api/agent/${old}`, route => broken && route.request().postDataJSON()?.type === 'prompt'
+    ? route.fulfill({ status: 502, json: { error: 'Bad gateway' } }) : route.fallback());
+  await ask(page);
+  await expect(status(page)).toContainText('发送结果未知');
+  broken = false;
+  await box(page).fill('后面的一句');
+  await send(page).click();
+  const queue = main(page).getByRole('list', { name: '待发送的消息' }).getByRole('listitem');
+  await expect(queue).toHaveCount(1);
+  page.on('dialog', dialog => void dialog.accept());
+  await page.reload();
+  await rows(page).first().click();
+  await expect(queue).toHaveCount(2);
+  await expect(queue.first()).toContainText(words);
+  await expect(queue.first()).toContainText('发送结果未知');
+  await page.waitForTimeout(3_000);
+  expect(await asked(page)).toEqual([]);
+  await queue.first().getByRole('button', { name: '刷新核对' }).click();
+  await queue.first().getByRole('button', { name: '重试' }).click();
+  await switched(page, 'switched-1');
+  await release(page, 'switched-1');
+  await expect(said(page, '后面的一句')).toHaveCount(1);
+  await expect(queue).toHaveCount(0);
+  expect((await asked(page)).map(({ harness, message }) => [harness, message])).toEqual([['codex', words], [undefined, undefined]]);
+});
+
 test('stopped while the words are still on their way, the turn of the new harness stops', async ({ page }) => {
   await open(page);
   const { promise: arrives, resolve: arrive } = Promise.withResolvers<void>(), { promise: left, resolve: leave } = Promise.withResolvers<void>();
