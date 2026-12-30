@@ -587,7 +587,7 @@ const menuScript = buildSync({
       const [log, setLog] = useState([]);
       const say = text => setLog(list => [...list, text]);
       return <><button onClick={event => setAnchor(event.currentTarget)}>加号</button><output>{log.join(' ')}</output>
-        {anchor && <AgentMenu anchor={anchor} icon={() => <i />} agents={agents} workspaces={[]} bare={false} onPick={start => say('pick:' + start?.agent)} onManage={() => say('manage')}
+        {anchor && <AgentMenu anchor={anchor} icon={() => <i />} agents={agents} sessions={[]} workspaces={[]} bare={false} onPick={start => say('pick:' + start?.agent)} onManage={() => say('manage')}
           onClose={() => setAnchor(undefined)} />}</>;
     }
     function Page() {
