@@ -14,7 +14,7 @@ export type WorktreeActions = {
 
 export const WorktreeActionsContext = createContext<WorktreeActions | undefined>(undefined);
 
-const stateLabel = { active: '子 Agent 正在其中工作', kept: '已保留（有改动）', removed: '已移除' } as const;
+const stateLabel = { active: '子 agent 正在其中工作', kept: '已保留（有改动）', removed: '已移除' } as const;
 
 export function WorktreePanel({ worktree, running, read, remove }: {
   worktree: Pick<SubagentWorktree, 'path' | 'branch' | 'state'>;

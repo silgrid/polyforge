@@ -1,6 +1,7 @@
 // carries: packages/ui/src/session/Composer.tsx, packages/ui/src/models/model-controls.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/SessionMessage.tsx, packages/ui/src/session/SessionTools.tsx, packages/ui/src/session/composer-state.ts, packages/ui/src/session/send-queue.ts, packages/ui/src/session/pending-send.ts, packages/ui/src/session/live/sending.ts, packages/ui/src/session/live/link.ts, packages/ui/src/session/model/session-groups.ts, packages/ui/src/session/pane-layout.ts, packages/ui/src/session/StartedSessions.tsx, packages/ui/src/session/agents/page/AgentRuns.tsx, packages/ui/src/session/connection/index.ts, packages/ui/src/session/list/index.ts, packages/ui/src/session/session-view.css, packages/ui/src/kit/requests/page-client.ts, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/App.tsx
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { openStarted } from './agent-spawn-fixture.ts';
 import { signIn } from './page-fixture.ts';
 import { ask, asked, box, calls, chip, choose, cron, elsewhere, heads, hint, line, main, old, option, picture, post, release, rows, said, say, send, shell, status, stop, switched, talk, title, words, world } from './switch-harness-fixture.ts';
 
@@ -412,16 +413,18 @@ test('told that the change was done long ago, the page takes the next words', as
   await expect(main(page).locator('.session-send-queue')).toHaveCount(0);
 });
 
-test('a sub-agent from before the line is only read, one after it takes words', async ({ page }) => {
+test('a sub-agent from before the line has the mark of its own Harness and is only read, one after it takes words', async ({ page }) => {
   const agent = (at: number) => ({ type: 'tool', toolKey: `00000000-0000-4000-8000-00000000000${at}`, toolName: 'Agent', ended: true, isError: false, output: '看过了',
     args: { description: `核对 ${at}`, prompt: '看一遍' }, agent: { status: 'completed', toolCount: 0, tools: [], agentId: `agent-${at}` } });
   const steer = page.getByRole('form', { name: '插话' });
-  const detail = async (at: number) => {
+  const detail = async (at: number, harness: string) => {
     const card = main(page).locator(`details[data-tool-key="${agent(at).toolKey}"]`);
-    await main(page).getByText(/1 次工具调用/).nth(at - 1).click();
+    await main(page).getByText(/1 个子 agent/).nth(at - 1).click();
+    await expect(card.locator('summary [data-harness]')).toHaveAttribute('data-harness', harness);
     await card.locator('summary').click();
     await card.getByRole('button', { name: '查看详情' }).click();
-    await expect(page.getByRole('dialog', { name: '子 Agent 详情' }).getByRole('heading', { level: 2 })).toHaveText(`核对 ${at}`);
+    await expect(page.getByRole('dialog', { name: '子 agent 详情' }).getByRole('heading', { level: 2 })).toHaveText(`核对 ${at}`);
+    await expect(page.getByRole('dialog', { name: '子 agent 详情' }).locator('[data-harness]').first()).toHaveAttribute('data-harness', harness);
   };
   await open(page, { first: { harness: 'pi' }, context: [talk[0], agent(1), talk[1]] });
   await ask(page, '接着做', 'Claude Code');
@@ -430,10 +433,10 @@ test('a sub-agent from before the line is only read, one after it takes words', 
   await release(page, 'switched-1');
   await page.reload();
   await switched(page, 'switched-1', 'Claude Code');
-  await detail(2);
+  await detail(2, 'claude');
   await expect(steer).toBeVisible();
   await page.keyboard.press('Escape');
-  await detail(1);
+  await detail(1, 'pi');
   await expect(steer).toHaveCount(0);
 });
 
@@ -534,11 +537,10 @@ test('while a turn runs, and in a session another one started, there is nothing 
   await expect(chip(page)).toBeDisabled();
   await expect(() => release(page, old)).toPass();
   await expect(chip(page)).toBeEnabled();
-  await page.getByRole('button', { name: /^派出 / }).click();
-  await rows(page, '派出去的').click();
+  await openStarted(page, '派出去的');
   await expect(main(page).getByText('看一眼')).toBeVisible();
   await expect(chip(page)).toHaveCount(0);
-  await rows(page, '还没说话的').click();
+  await openStarted(page, '还没说话的');
   await expect(main(page).getByText('开启一段新对话。')).toBeVisible();
   await expect(chip(page)).toHaveCount(0);
 });

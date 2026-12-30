@@ -365,10 +365,10 @@ test('a page that starts at a wake folds it under the line alone; one that start
 });
 
 test('the wakes\' line names what woke the turn and how it ended, apart from what it only started', () => {
-  const agent = { title: '开发版频道', kind: '子 Agent ', state: '已完成' };
+  const agent = { title: '开发版频道', kind: '子 agent ', state: '已完成' };
   const task = (title: string | undefined, state: string) => ({ title, kind: '后台任务', state });
   const line = (causes: Parameters<typeof wakeLabel>[0]['causes'], started: string[] = [], tools = 0) => wakeLabel({ causes, started, tools });
-  assert.deepEqual(line([agent], ['合入检查'], 3), { title: '开发版频道', state: ' · 子 Agent 已完成', rest: ' · 合入检查 已启动 · 3 次工具调用' });
+  assert.deepEqual(line([agent], ['合入检查'], 3), { title: '开发版频道', state: ' · 子 agent 已完成', rest: ' · 合入检查 已启动 · 3 次工具调用' });
   assert.equal(line([task('合入检查', '失败（退出码 1）')]).state, ' · 后台任务失败（退出码 1）');
   assert.deepEqual(line([task(undefined, '已停止')], [], 1), { title: '', state: '后台任务已停止', rest: ' · 1 次工具调用' });
   assert.deepEqual(line([agent, task('合入检查', '已完成')], ['a', 'b']), { title: '合入检查', state: ' 等 2 项 · 已完成', rest: ' · 2 个后台任务已启动' });
@@ -382,6 +382,13 @@ const wakeUp = (id: string): Row => ({ id, role: 'notice' });
 const folded = (rows: Row[], options = settled) => layoutTurns(rows, options).flatMap(turn => turn.kind === 'flat' ? ids(turn.rows)!
   : [turn.anchor, ...turn.process.filter(row => turn.shown.includes(row)), ...turn.current, turn.final, ...turn.after, ...turn.wake?.shown ?? []]
     .flatMap(row => row?.id ?? []));
+
+test('of sub-agents at the end of a wake the whole group shows beside its line while one is not done; then only a notice that failed does', () => {
+  const agent = (id: string, more: Partial<Row> = {}): Row => ({ id, agent: true, ...more }), failed: Row = { ...wakeUp('n2'), failed: true };
+  const woken = (held: boolean) => [user('u'), reply('a'), wakeUp('n1'), tool('t'), agent('g1', { held }), agent('g2', { held, failed: true }), failed];
+  assert.deepEqual(wakes(woken(true)).map(line => line.shown), [['g1', 'g2', 'n2']]);
+  assert.deepEqual(wakes(woken(false)).map(line => line.shown), [['n2']]);
+});
 
 test('a turn that failed ends in its error row, live and read back: it starts no round, counts as none and stays outside the fold', () => {
   for (const options of [settled, { running: false, interrupted: true }]) {

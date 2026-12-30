@@ -1392,7 +1392,7 @@ test('票管家和步骤会话: 被完成通知唤醒后的过程收成一行，
   const say = (role: string, text: string, more = {}) => ({ role, content: [{ type: 'text', text }], ...more });
   const done = { role: 'notice', source: 'subagent', content: [{ type: 'text', text: 'Background agent `a41f0e22c7` completed: 核对交接' }] };
   const letter = say('user', letterText({ id: 'm-1', from: `session:${reviewer}`, source: 'step' }, '缺一条测试，已退回。'), { requestId: 'm-1' });
-  const woken = (first: object) => [first, tool(1), say('assistant', '交给子 Agent 核对。'), done, tool(2), tool(3)];
+  const woken = (first: object) => [first, tool(1), say('assistant', '交给子 agent 核对。'), done, tool(2), tool(3)];
   const sessions = { 'ticket-butler-473': woken(letter), 'step-review': woken(say('user', `wi_run473 · build@1\n\n主机派发的说明原文\n\n${addresses}`)) };
   await routeWorkItem(page);
   await resetHost(page);
@@ -1405,7 +1405,7 @@ test('票管家和步骤会话: 被完成通知唤醒后的过程收成一行，
   const patient = expect.configure({ timeout: 20_000 });
   const check = async (root: Locator, who: string, running: boolean) => {
     await patient(from(root, who)).toBeVisible();
-    await patient(root.getByText('交给子 Agent 核对。')).toBeVisible();
+    await patient(root.getByText('交给子 agent 核对。')).toBeVisible();
     const line = root.locator('.session-process[data-wake] .session-process-toggle');
     if (running) {
       await patient(line).toHaveCount(0);
@@ -1414,7 +1414,7 @@ test('票管家和步骤会话: 被完成通知唤醒后的过程收成一行，
       await patient(root.locator('.session-working')).toBeVisible();
       return;
     }
-    await patient(line).toHaveAccessibleName(/^过程详情：\s*核对交接 · 子 Agent 已完成 · 2 次工具调用$/);
+    await patient(line).toHaveAccessibleName(/^过程详情：\s*核对交接 · 子 agent 已完成 · 2 次工具调用$/);
     await patient(root.locator('details.session-tool, .session-notice-row')).toHaveCount(0);
     await line.click();
     await patient(root.locator('details.session-tool')).toHaveCount(2);

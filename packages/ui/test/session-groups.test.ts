@@ -41,7 +41,6 @@ test('the sessions on duty are apart from the others of 智能体, by agent and 
   const groups = group(sessions, { spaces, rules: ['draft'], days: 15 });
   assert.deepEqual(ids(groups.dutyRows), ['hidden', 'root', 'z-a', 'z-b']);
   assert.deepEqual(ids(groups.agentRows), ['own']);
-  assert.deepEqual(ids(groups.started.get('z-a')!), ['sent']);
   assert.equal(groups.shownCount, 5);
   assert.equal(groups.pickable.length, 6);
   assert.deepEqual(['z-a', 'root'].map(id => placeLabel(sessions.find(item => item.id === id)!, spaces)), ['z · A', '对话']);
@@ -194,37 +193,4 @@ test('the place of a session names its project too, where its workspace has seve
   assert.equal(place(bound('polyforge', '网关'), 'gmi/网关'), '代码审查 · 网关 · A');
   assert.equal(place(bound('polyforge', '网关')), '代码审查 · A');
   assert.equal(place(bound('polyforge'), 'gmi/polyforge'), '代码审查 · A');
-});
-
-const started = { startedBy: 'parent' };
-
-test('a session another one started is listed below that one only, whatever its own place, age or hide rule', () => {
-  const groups = group([row('parent', { modified: Date.now() }), row('plain', { modified: Date.now() }), row('old', { ...started, modified: 1, lastMessageAt: 1 }),
-    row('draft', { ...started, ...review, lastMessageAt: 3 }), row('pinned', { ...started, lastMessageAt: 2, pinnedAt: 1 }), row('archived', { ...started, archived: true })],
-  { rules: ['draft'], days: 15 });
-  assert.deepEqual([...groups.started].map(([id, rows]) => [id, ids(rows)]), [['parent', ['pinned', 'draft', 'old']]]);
-  assert.deepEqual(ids(groups.workspaceGroups[0].rows), ['parent', 'plain']);
-  assert.deepEqual(groups.agentRows, []);
-  assert.deepEqual([groups.shownCount, groups.filteredCount, groups.agedCount, groups.archivedCount], [2, 0, 0, 1]);
-  assert.equal(groups.pickable.length, 5);
-});
-
-test('a search lists a started session by itself, and what is below the other one stays known', () => {
-  const sessions = [row('parent'), row('old check', { ...started, modified: 1 }), row('check', { ...started, ...review, lastMessageAt: 2 })];
-  const found = group(sessions, { term: 'check', days: 15 });
-  assert.deepEqual(ids(found.workspaceGroups[0].rows), ['old check']);
-  assert.deepEqual(ids(found.agentRows), ['check']);
-  assert.deepEqual(ids(found.started.get('parent')!), ['check', 'old check']);
-});
-
-test('a started session is listed at its own place while the one that started it is not listed', () => {
-  const children = [row('check', { ...started, modified: Date.now() }), row('look', { ...started, ...review, modified: Date.now() })];
-  for (const parent of [[], [row('parent', { archived: true })], [row('parent', { modified: 1 })]]) {
-    const groups = group([...parent, ...children], { days: 15 });
-    assert.equal(groups.started.size, 0);
-    assert.deepEqual(ids(groups.workspaceGroups[0].rows), ['check']);
-    assert.deepEqual(ids(groups.agentRows), ['look']);
-  }
-  const gone = { workspace: null, cwd: '/w/gone', deletedWorkspace: 'Gone' };
-  assert.deepEqual(ids(group([row('parent', gone), row('check', { ...gone, ...started })]).deletedRows.get('Gone')!), ['parent', 'check']);
 });

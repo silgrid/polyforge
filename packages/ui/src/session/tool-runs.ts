@@ -1,4 +1,4 @@
-import type { SubagentRun, SubagentWorktree, ToolArgs, ToolDiff } from '@polyforge/contract';
+import type { Harness, SubagentRun, SubagentWorktree, ToolArgs, ToolDiff } from '@polyforge/contract';
 import type { HistoryImage, ToolEvent } from '@polyforge/contract';
 
 export type ToolRun = {
@@ -16,6 +16,7 @@ export type ToolRun = {
   startedAt?: number;
   seq?: number;
   unanchored?: true;
+  harness?: Harness;
 };
 
 export type ToolRuns = {

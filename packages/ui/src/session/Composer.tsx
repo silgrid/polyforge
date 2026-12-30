@@ -35,8 +35,8 @@ export function Composer({ state: pane, panel: { transport, connection, onActivi
   const actions = <SendActions pane={pane} />;
   const embedded = landmark !== 'main' || record;
   const onGone = () => (input.current ?? pane.scroll.thread.current?.closest('dialog'))?.focus({ preventScroll: true });
-  const asking = started.filter(({ activity }) => activity === 'awaiting');
-  const background = <SessionBackground items={runningWork(tools, history.tools, tasks)} started={started} onStarted={id => { setDetail(undefined); setGiven(id); }}
+  const asking = started.filter(({ state }) => state === 'awaiting');
+  const background = <SessionBackground harness={pane.known} items={runningWork(tools, history.tools, tasks)} started={started} onStarted={id => { setDetail(undefined); setGiven(id); }}
     onOpen={key => { setDetail(undefined); setGiven(undefined); setReveal({ key }); }} reveal={reveal} asked={asking.at(-1)?.row.id ?? dialogs.at(-1)?.dialog.id}
     onDetail={taskId => { setGiven(undefined); setDetail(tasks.find(task => task.taskId === taskId)); }} onGone={onGone} />;
   if (record) return <div className="session-dock"><div className="session-dock-column">

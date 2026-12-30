@@ -36,7 +36,7 @@ async function world(t: TestContext) {
 const rowsOf = (name: string, count: number) => Array.from({ length: count }, (_, at) => [`${name}-u${at + 1}`, `${name}-a${at + 1}`]).flat();
 
 test('from the latest page back to the first, every row comes once and in order, with a line where a harness began', T, async t => {
-  const { store, first, second, third } = await world(t);
+  const { store, row, first, second, third } = await world(t);
   const whole = [...rowsOf('one', 7), `from-${second}`, ...rowsOf('two', 5), `from-${third}`, ...rowsOf('three', 6)];
   for (let tail = 1; tail <= 50; tail++) {
     const seen: string[] = [], lines: string[] = [];
@@ -51,6 +51,7 @@ test('from the latest page back to the first, every row comes once and in order,
     assert.deepEqual(lines, ['从这里起用 Codex', '从这里起用 Claude Code']);
   }
   const { messages, entryIds } = store().history(third, 100);
+  assert.deepEqual(messages.flatMap(row => 'source' in row ? [row.timestamp] : []), [second, third].map(id => row(id).createdAt));
   assert.deepEqual(messages.flatMap((row, at) => 'source' in row ? [] : [[entryIds[at]!.split('-')[0], message(row)!.harness]]).filter((pair, at, all) => String(pair) !== String(all[at - 1])),
     [['one', 'claude'], ['two', 'codex'], ['three', undefined]]);
   assert.deepEqual(store().turns(third).map(({ entryId }) => entryId), whole.filter(id => /-u\d/.test(id)));
@@ -59,6 +60,11 @@ test('from the latest page back to the first, every row comes once and in order,
   assert.throws(() => store().history(third, 5, 'absent'), /History cursor was not found/);
   assert.throws(() => store().history(third, 5, 'three-u2', 'absent'), /History cursor was not found/);
   assert.deepEqual(store().history(first, 100).entryIds, rowsOf('one', 7));
+  store().appendTool(first, { type: 'tool', toolKey: 'k1', toolName: 'Bash' });
+  store().appendTool(first, { type: 'tool', toolKey: 'k1', toolName: 'Bash', ended: true, isError: false });
+  store().appendTool(third, { type: 'tool', toolKey: 'k2', toolName: 'Bash' });
+  assert.deepEqual(store().history(third, 100).messages.flatMap(row => 'toolKey' in row ? [[row.toolKey, 'harness' in row ? row.harness : undefined]] : []),
+    [['k1', 'claude'], ['k1', 'claude'], ['k2', undefined]]);
 });
 
 test('an image and a sub-agent of an earlier stretch are still found', T, async t => {

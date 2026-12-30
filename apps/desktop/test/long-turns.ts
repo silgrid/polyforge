@@ -49,7 +49,7 @@ export async function earlierRepliesStayPut(page: Page, request: APIRequestConte
     }
     if (turn === 1) {
       expect((await request.post('/__fixture/background', { data: { id, task: { taskId: 'agent-1', kind: 'agent',
-        label: '一直在跑的子 Agent', status: 'running', startedAt: at } } })).ok()).toBe(true);
+        label: '一直在跑的子 agent', status: 'running', startedAt: at } } })).ok()).toBe(true);
     }
     const answer = { ...say('assistant', `第 ${turn} 轮答案`), timestamp: at + 100 };
     history.push([`a${turn}`, answer]);

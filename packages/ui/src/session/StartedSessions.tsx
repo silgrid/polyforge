@@ -1,34 +1,53 @@
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { harnessLabel } from '@polyforge/contract';
-import type { Connection, Session, Transport } from '@polyforge/contract';
+import type { Connection, Message, Session, Transport } from '@polyforge/contract';
 import { hostBackground, onHostBackground } from '../kit/background-store.ts';
+import { formatDuration } from '../kit/format.ts';
+import { SafeSessionMarkdown } from '../kit/SafeSessionMarkdown.tsx';
 import { SessionIcon } from '../kit/SessionIcon.tsx';
 import { call } from '../kit/transport.ts';
-import { HarnessIcon } from './HarnessIcon.tsx';
-import { activityText, backgroundSessions, sessionActivity, workText } from './session-activity.ts';
-import type { SessionActivity } from './session-activity.ts';
+import { HarnessMark } from './HarnessIcon.tsx';
+import { backgroundSessions, sessionActivity, workText } from './session-activity.ts';
+import type { ActivityOf } from './session-activity.ts';
 import { elapsed } from './session-running.ts';
 import { DialogCard } from './SessionDialog.tsx';
 import type { OpenDialog } from './SessionDialog.tsx';
-import { watchSession } from './started-session.ts';
+import { atWork, cardKey, startedCards, startedStates, watchSession } from './started-session.ts';
+import type { StartedCard } from './started-session.ts';
 import { latestStretchOf } from './model/session-groups.ts';
 
-type Activity = (id: string) => SessionActivity | undefined;
-export type StartedWork = { row: Session; activity?: SessionActivity; since?: number };
+export type StartedWork = StartedCard & { since?: number };
 
-export function workSummary(rows: readonly Session[], activity: Activity) {
+export function workSummary(rows: readonly Session[], activity: ActivityOf) {
   const states = rows.map(row => workText(activity(row.id)));
   const most = (['待确认', '在跑'] as const).find(state => states.includes(state));
   return most && `${states.filter(state => state === most).length} 个${most}`;
 }
 
-export function useStartedWork(id: string, { list }: Connection): StartedWork[] {
+export function useStartedWork(id: string, { list }: Connection, titles: ReadonlyMap<string, string>, messages: readonly Message[]): StartedWork[] {
   const host = useSyncExternalStore(onHostBackground, hostBackground);
-  const activityOf = sessionActivity([], list, new Set(), backgroundSessions(list, host));
-  return list.sessions.filter(row => row.startedBy === id && !row.archived).map(row => ({ row, activity: activityOf(row.id), since: list.workingSince?.[row.id] }));
+  return useMemo(() => startedCards(id, list.sessions, titles, messages, sessionActivity([], list, new Set(), backgroundSessions(list, host)))
+    .map(card => ({ ...card, since: list.workingSince?.[card.row.id] })), [id, list, titles, messages, host]);
 }
 
-export const startedState = (activity?: SessionActivity) => activity === 'awaiting' ? workText(activity)! : activity ? activityText.running : '已结束';
+const cardStates = { awaiting: 'unknown', running: 'running', completed: 'success', failed: 'error', stopped: 'unknown', ended: 'success', archived: 'success' } as const;
+const kindOf = ({ agent }: Session) => agent?.name ?? '普通会话';
+
+export function StartedAgentCard({ card, onOpen }: { card: StartedCard; onOpen?: () => void }) {
+  const { row, state, conclusion } = card;
+  return <details className="session-tool" data-kind="agent" data-tool-key={cardKey(card)} data-state={cardStates[state]}>
+    <summary>
+      <span className="session-tool-label"><HarnessMark harness={row.harness} /><span title={row.title}>{row.title}</span></span>
+      <span className="session-tool-status">{startedStates[state]}</span>
+      <SessionIcon name="down" />
+    </summary>
+    <div className="session-tool-body">
+      {onOpen && <p><button type="button" className="session-tool-detail" onClick={onOpen}><HarnessMark harness={row.harness} />查看详情</button></p>}
+      <p>{kindOf(row)} · {harnessLabel(row.harness)}</p>
+      {conclusion ? <><p>结论</p><SafeSessionMarkdown text={conclusion} /></> : atWork(card) && <p>{state === 'awaiting' ? '它在等你答复，在输入框上面。' : '还没有结论。'}</p>}
+    </div>
+  </details>;
+}
 
 export function StartedDialogs({ transport, connectionKey: key, row: { id, title }, onActivity }: { transport: Transport; connectionKey: string; row: Session; onActivity?: () => void }) {
   const [dialogs, setDialogs] = useState<OpenDialog[]>([]);
@@ -55,17 +74,18 @@ export function StartedDialogs({ transport, connectionKey: key, row: { id, title
     onAnswer={answer => call(transport, 'answer', { key, id, watch: request.watch, requestId: request.dialog.id, answer })} />);
 }
 
-export function StartedItem({ row, activity, since, now, onOpen }: StartedWork & { now: number; onOpen: () => void }) {
-  const state = startedState(activity);
+export function StartedItem({ now, onOpen, ...work }: StartedWork & { now: number; onOpen: () => void }) {
+  const { row, state, since } = work, word = startedStates[state];
+  const time = state === 'awaiting' ? undefined : atWork(work) ? since !== undefined && elapsed(since, now) : row.age?.worked !== undefined && formatDuration(row.age.worked);
   return <li className="session-running-started">
-    <button type="button" title={[row.agent?.name ?? '普通会话', row.title, harnessLabel(row.harness), state].join(' · ')} aria-haspopup="dialog" onClick={event => {
+    <button type="button" title={[kindOf(row), row.title, harnessLabel(row.harness), word].join(' · ')} aria-haspopup="dialog" onClick={event => {
       event.currentTarget.focus(); // WebKit's click does not focus a button.
       onOpen();
     }}>
-      {row.harness === 'unknown' ? <SessionIcon name="prompt" /> : <HarnessIcon harness={row.harness} />}
+      <HarnessMark harness={row.harness} />
       <span className="session-running-name">{row.title}</span>
-      <span className="session-running-state" data-activity={activity ?? 'done'}>{state}</span>
-      {since !== undefined && activity !== 'awaiting' && <span className="session-running-time">{elapsed(since, now)}</span>}
+      <span className="session-running-state" data-state={state}>{word}</span>
+      {time && <span className="session-running-time">{time}</span>}
     </button>
   </li>;
 }
@@ -77,7 +97,7 @@ export function RelatedSession({ session, connection, onOpen, onRestore }: { ses
   const other = handedTo || startedBy ? given && latestStretchOf(sessions, given)
     : sessions.find(row => row.handedTo && !row.continued && latestStretchOf(sessions, sessions.find(({ id }) => id === row.handedTo) ?? row).id === id);
   if (!other && !startedBy) return null;
-  const [text, back] = !other ? ['由已删除的会话派出']
+  const [text, back] = !other ? ['派它的会话不在列表里']
     : handedTo ? [`已交接给「${other.title}」，写给它的信也转过去了`, '去新会话']
     : startedBy ? [`由「${other.title}」${other.archived ? '（已归档）派出' : '派出，做完把结论交回去'}`, '回到那个会话']
     : [`从「${other.title}」交接来`, '看原来的'];
