@@ -55,6 +55,8 @@ export async function readSession(transport: Transport, address: Address): Promi
 
 export const startedStates = { awaiting: '待确认', running: '运行中', completed: '已完成', failed: '失败', stopped: '已停止', ended: '已结束', archived: '已归档' } as const;
 export type StartedCard = { row: Session; at?: number; state: keyof typeof startedStates; conclusion?: string };
+export const atWork = ({ state }: StartedCard) => state === 'awaiting' || state === 'running';
+export const cardKey = ({ row }: StartedCard) => `started:${row.id}`;
 
 export function startedCards(id: string, sessions: readonly Session[], messages: readonly Message[], activityOf: ActivityOf): StartedCard[] {
   const started = sessions.filter(row => row.startedBy === id), titles = new Map(started.map(row => [row.id, row.title]));

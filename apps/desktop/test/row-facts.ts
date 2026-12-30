@@ -1,4 +1,4 @@
-// carries: apps/desktop/test/agent-spawn.spec.ts, apps/desktop/test/session-list.spec.ts
+// carries: apps/desktop/test/session-list.spec.ts
 import type { Locator } from '@playwright/test';
 
 /** What is wrong with a row: its title under a button; in the line of facts below it a text cut, over another or outside the row, a Harness away from the right edge. `mayEnd`: texts that may end in 「…」. */

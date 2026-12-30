@@ -208,18 +208,18 @@ test('the 后台 button lists the running sub-agents with their time and opens t
     expect((await emit(request, { type: 'subagent_update', ...identity(n), agent: running })).ok()).toBe(true);
   }
   await expect.poll(() => meta(page)).toEqual({ state: '运行中', background: ['后台 2'] });
-  await expect(toggle).toHaveAccessibleName('后台：2 个子 Agent、任务或派出的会话在运行');
+  await expect(toggle).toHaveAccessibleName('后台：2 个子 agent 或任务在运行');
   const look = () => toggle.evaluate(node => [getComputedStyle(node).backgroundColor, getComputedStyle(node).color]);
   const want = await look();
   await toggle.hover();
   await expect.poll(look).toEqual(want);
   await page.mouse.move(1, 1);
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
-  await expect(page.getByRole('list', { name: '运行中的子 Agent 和任务' })).toHaveCount(0);
+  await expect(page.getByRole('list', { name: '运行中的子 agent 和任务' })).toHaveCount(0);
   await expect(page.locator('.session-notices .session-running')).toHaveCount(0);
 
   await toggle.click();
-  const list = page.getByRole('list', { name: '运行中的子 Agent 和任务' });
+  const list = page.getByRole('list', { name: '运行中的子 agent 和任务' });
   const items = list.getByRole('button');
   await expect(items).toHaveCount(2);
   await expect(toggle).toHaveAttribute('aria-expanded', 'true');
@@ -269,7 +269,7 @@ test('the 后台 button lists the running sub-agents with their time and opens t
 });
 
 for (const [id, detail] of [['seed-claude', true], ['seed-pi', false]] as const) {
-  test(`${id}: running sub-agents of an answered turn fold with its calls, the running list shows each card in the fold`, async ({ page, request }) => {
+  test(`${id}: sub-agents of an answered turn stay outside its fold while one runs, the running list shows each card there; they go into the fold once all are done`, async ({ page, request }) => {
     await runningSubagentsFold(page, request, id, detail);
   });
 }
@@ -290,7 +290,7 @@ test('a running turn says it is writing a reply, at work, or which call it waits
   await expect(working).toHaveCount(0);
 });
 
-test('four background sub-agents and the answer: the fold counts the calls alone, the answer under it; ends shown from their notices', async ({ page, request }, info) => {
+test('four background sub-agents and the answer: the fold counts them alone, the answer under it; ends shown from their notices', async ({ page, request }, info) => {
   test.setTimeout(60_000);
   await backgroundLanes(page, request, name => info.outputPath(`${name}.png`));
 });

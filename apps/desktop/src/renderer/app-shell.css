@@ -495,13 +495,3 @@
   background: var(--red); color: var(--surface); font-size: max(var(--pf-ui-min-font, 0px), calc(9px * var(--pf-ui-scale, 1))); font-weight: var(--pf-ui-medium);
   line-height: 14px; text-align: center; box-shadow: 0 0 0 2px var(--surface); }
 
-.shell-started { min-width: 0; margin: -4px 0 0 18px; }
-.shell-started-toggle { width: 100%; gap: 0; min-height: 22px; padding-block: 1px; padding-inline-end: 0; white-space: pre; color: var(--muted); font-size: max(var(--pf-ui-min-font, 0px), calc(11px * var(--pf-ui-scale, 1))); }
-.shell-started-toggle .shell-icon { flex: none; width: 10px; height: 10px; margin-inline-end: 4px; }
-.shell-started-toggle > span { flex: none; }
-.shell-started-toggle > span:first-of-type { overflow: hidden; flex: 0 1 auto; text-overflow: ellipsis; }
-.shell-started > .shell-directory-rows { margin-inline-start: 4px; }
-@media (any-pointer: coarse) {
-  .shell-rail .shell-started-toggle { position: relative; min-height: 18px; margin-block-end: 6px; padding-block: 0; }
-  .shell-started-toggle::before { content: ''; position: absolute; inset: -6px 0; }
-}

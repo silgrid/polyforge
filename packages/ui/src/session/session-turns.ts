@@ -4,6 +4,8 @@ import { formatDuration } from '../kit/format.ts';
 export type TurnRow = {
   role?: 'user' | 'assistant' | 'notice';
   tool?: boolean;
+  agent?: boolean;
+  held?: boolean;
   silent?: boolean;
   thinking?: boolean;
   timestamp?: number;
@@ -36,6 +38,7 @@ type TurnLayout<T> = Heading<T> & { final?: T } & (
     compacted: number;
     messages: number;
     tools: number;
+    agents: number;
     durationMs?: number;
     answered: boolean;
     open: boolean;
@@ -46,7 +49,8 @@ export const isAnchor = (row: TurnRow) => row.role === 'user' || Boolean(row.acc
 const sameRecordedModel = (a: ModelRef, b: ModelRef) => a.id === b.id && (!a.provider || !b.provider || a.provider === b.provider);
 
 const isReply = (row: TurnRow) => !row.tool && !row.silent && row.role === 'assistant';
-const working = (row: TurnRow) => Boolean(row.tool);
+const working = (row: TurnRow) => Boolean(row.tool || row.agent);
+const tally = (rows: readonly TurnRow[]) => ({ tools: rows.filter(row => row.tool).length, agents: rows.filter(row => row.agent).length });
 
 function answerOf<T extends TurnRow>(rows: readonly T[]): { final?: T; after: T[] } {
   const at = rows.findLastIndex(isReply);
@@ -85,7 +89,7 @@ function roundAnswer<T extends TurnRow>(round: readonly T[]): T | undefined {
 
 function heading<T extends TurnRow>(body: readonly T[], harness?: Harness, runtimeModel?: ModelRef): Heading<T> {
   const switched = new Set<T>();
-  if (!body.some(row => row.tool || isReply(row))) return { switched };
+  if (!body.some(row => working(row) || isReply(row))) return { switched };
   const recorded = body.find(row => isReply(row) && row.model)?.model;
   let shown = recorded;
   for (const row of body) {
@@ -130,7 +134,7 @@ export function layoutTurns<T extends TurnRow>(rows: readonly T[], { running, in
       kind: 'turn', anchor, process, final, durationMs, ...head,
       finalSwitchedFolded: switchedFolded.has(final), switchedFolded, shown: [], current: [], after, woken: 0, compacted: 0,
       messages: process.filter(isReply).length,
-      tools: process.filter(row => row.tool).length,
+      ...tally(process),
       answered, open: !answered,
     };
   });
@@ -142,12 +146,12 @@ function wakeLayout<T extends TurnRow>(rounds: T[][], since: number, { anchor, h
   const earlier = rounds.slice(0, since).flat();
   const [before] = layoutTurns(anchor ? [anchor, ...earlier] : earlier, { running: false, interrupted: false });
   const rows = rounds.slice(since).flat();
-  const shown = rows.filter(row => row.failed || (isReply(row) && !row.pending));
+  const shown = rows.filter(row => row.failed || row.held || (isReply(row) && !row.pending));
   const { final } = before ?? {};
   const base = before?.kind === 'turn' && final ? before : {
     process: final ? [] : earlier.filter(row => !row.error), final, after: final ? earlier.slice(earlier.indexOf(final) + 1) : [], shown: [], durationMs: undefined,
     woken: final ? 0 : roundsStarted(rounds, isWake), compacted: final ? 0 : roundsStarted(rounds, row => Boolean(row.compaction)),
-    messages: 0, tools: final ? 0 : earlier.filter(row => row.tool).length, answered: Boolean(final), open: false,
+    messages: 0, ...tally(final ? [] : earlier), answered: Boolean(final), open: false,
   };
   const switchedFolded = switchedAmong([...base.shown, ...(final ? [final] : []), ...shown], head.head?.model);
   return { ...base, kind: 'turn', anchor, ...head, current: final ? [] : earlier.filter(row => row.error), wake: { rows, shown, open: running }, switchedFolded,
@@ -180,26 +184,27 @@ function roundsLayout<T extends TurnRow>(rounds: T[][], { anchor, segment, head,
     finalSwitchedFolded: Boolean(final && switchedFolded.has(final)), switchedFolded, shown, current, after,
     woken: roundsStarted(rounds, isWake), compacted: roundsStarted(rounds, row => Boolean(row.compaction)),
     messages: process.filter(row => isReply(row) && !shown.includes(row)).length,
-    tools: process.filter(row => row.tool).length,
+    ...tally(process),
     answered, open: false,
   };
 }
 
-export function processLabel({ messages, tools, durationMs, woken = 0, compacted = 0 }: {
-  messages: number; tools: number; durationMs?: number; woken?: number; compacted?: number;
+export function processLabel({ messages, tools, agents = 0, durationMs, woken = 0, compacted = 0 }: {
+  messages: number; tools: number; agents?: number; durationMs?: number; woken?: number; compacted?: number;
 }): string {
   return [
     woken ? `已唤醒 ${woken} 次` : '',
     compacted ? `上下文压缩 ${compacted} 次` : '',
     messages ? `${messages} 条消息` : '',
     tools ? `${tools} 次工具调用` : '',
+    agents ? `${agents} 个子 agent` : '',
     durationMs !== undefined ? `耗时 ${formatDuration(durationMs)}` : '',
   ].filter(Boolean).join(' · ') || '思考过程';
 }
 
 export type WakeCause = { title?: string; kind?: string; state?: string };
 
-export function wakeLabel({ causes, started, tools }: { causes: readonly WakeCause[]; started: readonly string[]; tools: number }): { title: string; state: string; rest: string } {
+export function wakeLabel({ causes, started, tools, agents = 0 }: { causes: readonly WakeCause[]; started: readonly string[]; tools: number; agents?: number }): { title: string; state: string; rest: string } {
   const last = causes.at(-1), several = causes.length > 1;
   const states = causes.flatMap(cause => cause.state?.replace(/（.*$/u, '') ?? []);
   const tally = [...new Set(states)].map(state => ({ state, count: states.filter(other => other === state).length }));
@@ -207,7 +212,7 @@ export function wakeLabel({ causes, started, tools }: { causes: readonly WakeCau
     : `等 ${causes.length} 项${tally.map(({ state, count }, at) => `${at ? '、' : ' · '}${count === causes.length ? '' : `${count} 项`}${state}`).join('')}`;
   const title = last?.title ?? (several ? last?.kind?.trim() ?? '' : '');
   const more = [started.length > 1 ? `${started.length} 个后台任务已启动` : started.length ? `${started[0]} 已启动` : '',
-    tools ? `${tools} 次工具调用` : ''].filter(Boolean).join(' · ');
+    tools ? `${tools} 次工具调用` : '', agents ? `${agents} 个子 agent` : ''].filter(Boolean).join(' · ');
   if (!title && !ended && !more) return { title: '处理过程', state: '', rest: '' };
   return { title, state: ended && title ? `${several ? ' ' : ' · '}${ended}` : ended, rest: more && (title || ended) ? ` · ${more}` : more };
 }

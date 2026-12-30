@@ -2,6 +2,7 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { button, open as openAgents, opens, prompts, row, spaces } from './agents-fixture.ts';
+import { openStarted } from './agent-spawn-fixture.ts';
 import { signIn } from './page-fixture.ts';
 import { age, body, byItself, calls, child, chip, dialog, emit, handedOver, handoverWorld, handsOver, letter, link, modelOut, next, old, outAll, outOther, outSame, outThird, over, past, picture, pop, post, refusesWords, ring, say, started, title } from './session-handover-fixture.ts';
 
@@ -16,8 +17,7 @@ const pick = (page: Page, name = title) => page.getByRole('complementary', { nam
 async function open(page: Page, scene: Parameters<typeof handoverWorld>[0] = {}, name = title) {
   expect((await page.request.post('/__fixture/reset', { data: handoverWorld(scene) })).ok()).toBe(true);
   await signIn(page, { ready: false });
-  if (name !== title) await page.getByRole('button', { name: /^派出 / }).click();
-  await pick(page, name);
+  await (name === title ? pick(page) : openStarted(page, name));
   await expect(main(page)).toBeVisible();
 }
 

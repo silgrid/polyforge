@@ -222,7 +222,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
       } : {})} />,
   } : undefined;
   const erasedHarnesses = erasingSession ? conversationHarnesses(connection?.list.sessions ?? [], erasingSession) : [];
-  const archivesStarted = `它派出去的 ${archiving.subject?.started} 个会话也会归档，在跑的会停下。`;
+  const archivesStarted = `它派出去的 ${archiving.subject?.started} 个子 agent 也会归档，在跑的会停下。`;
   return <PageStateContext.Provider value={{ state: clientState, store: clientStore, settled: stateSettled }}><UnsentDraftContext.Provider value={onUnsentDraft}><FeedbackProvider enabled={Boolean(connection)}
     clientVersion={debugVersions.client ?? (workstationSettings.bundleVersion && `${workstationSettings.bundleVersion} (page${phone ? ', phone' : ''})`)}>
   <div className="app-shell" data-compact={(compact && !phone) || undefined} data-phone={phone || undefined}

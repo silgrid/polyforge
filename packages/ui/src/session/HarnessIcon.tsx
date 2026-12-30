@@ -1,4 +1,5 @@
-import type { Harness } from '@polyforge/contract';
+import type { Harness, Session } from '@polyforge/contract';
+import { SessionIcon } from '../kit/SessionIcon.tsx';
 
 // NOTICE names the upstream and licence of these marks: change both together.
 const marks: Record<Harness, { box?: string; paths: [fill: string, d: string][] }> = {
@@ -14,3 +15,6 @@ export function HarnessIcon({ harness }: { harness: Harness }) {
   return <svg viewBox={box} fillRule="evenodd" clipRule="evenodd" data-harness={harness} aria-hidden="true">
     {paths.map(([fill, d]) => <path key={fill} fill={fill} d={d} />)}</svg>;
 }
+
+export const HarnessMark = ({ harness }: { harness?: Session['harness'] }) =>
+  !harness || harness === 'unknown' ? <SessionIcon name="prompt" /> : <HarnessIcon harness={harness} />;

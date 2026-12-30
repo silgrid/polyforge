@@ -252,7 +252,7 @@ prompt）；10 分钟后会话仍忙则作为 follow-up 排队。每条工作只
 | 已排队 | 200 | `{ok:true, disposition:'queued'}` |
 | 没有运行中的可插话 agent / 已结束 / 进程不在 / 没有 inbox / 扩展回 `ended`、`not-steerable` | 409 | `{error, ok:false, outcome:'refused'}` |
 | body 不对 / 扩展回 `invalid` | 400 | `{error, ok:false, outcome:'refused'}` |
-| 5 秒内请求一直没被取走：主机删掉请求（确定没送达） | 409 | `{error:'子 Agent 没有响应，插话未送达。', ok:false, outcome:'refused'}` |
+| 5 秒内请求一直没被取走：主机删掉请求（确定没送达） | 409 | `{error:'子 agent 没有响应，插话未送达。', ok:false, outcome:'refused'}` |
 | 请求已被取走但 5 秒内没有回执 | 504 | `{error}`（结果未知，页面提示去看子会话记录） |
 | 非 Pi 会话 / 会话不存在 / 路径段非法 | 404 | |
 

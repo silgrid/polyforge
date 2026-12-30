@@ -246,11 +246,15 @@ or 「换 Codex 跑一遍测试」. The session opens another one in the same di
 an ordinary one, and goes on without waiting. The result comes back by itself, which wakes the
 session if it is idle. You can ask it to follow up.
 
-- **Where they are.** In the sidebar they are folded below the session that started them, as 「派出 2 个 · 1 个在跑」.
-  Each shows the agent that does it, or 「普通会话」, when it last had a message and its harness.
-  Those not done yet also count in 「后台 N」 above its message box, with its own sub-agents and tasks. Open the list to
-  see each on one line: the mark of its harness, its name and how long it has been running, or 「待确认」. Those done come
-  last, as 「已结束」; when no other work is left the button reads 「派出 N」.
+- **Where they are.** In the session that started them, as 「子 agent」, like those the harness starts by itself. Each has a
+  card below the command that started it: the mark of its harness, its name and its state. Open the card for its result
+  and 「查看详情」. A group stays in sight until all of it is done, then goes into the folded steps.
+  Those not done yet also count in 「后台 N」 above the message box, with its other work. The list has two parts:
+  「在跑」 says how long each has been running, or 「待确认」; 「做完的」 how each ended and how long it worked. When only
+  done ones are left the button reads 「子 agent N」.
+- **In the sidebar** they are not listed. The row of the session that started them shows a question mark while one waits
+  for you, and a slow ring while one runs. To rename, pin, archive or delete one, search for it there: its second line says
+  「由「…」派出」. Once the session that started it is archived or deleted, one is listed at its own place.
 - **Look in and talk to one** without leaving: click it in that list. A panel shows its task, its steps so far and, once it is
   done, its result. What you write at the bottom goes to it directly, while it works or after. When it
   cannot take your words now, they stay in the box with the reason; send them again later. One that has done nothing for ten minutes gives its memory
@@ -258,13 +262,13 @@ session if it is idle. You can ask it to follow up.
   「打开完整会话」 goes to the session itself, where you can stop it, and 「回到那个会话」 on top of it leads back.
 - **They ask you, not the session.** The card appears in the session that started it, with the name of the one that asks,
   within a few seconds. Answer it there; several at once each have their own. Answered elsewhere, it disappears.
-- **The result** is one line on the left, like that of a sub-agent: which one, and 「已完成」, 「失败」 or 「已停止」. Click the state for
-  all of it, the name for the panel. Results from before look the same. If the session is deleted, they show as letters.
+- **The result** is one line on the left: which one, and 「已完成」, 「失败」 or 「已停止」. Click the state for
+  all of it, the name for the panel, 「定位」 for its card. Results from before look the same. If the session is deleted, they show as letters.
 - **Permissions** are the agent's, never wider than those of the session that started it. From one that is
   public to teammates, what you asked for yourself is done without asking you again. What a teammate's letter or a
   timer brought about asks you before it changes anything.
 - **Archiving** a session archives the ones it started and stops those still running; restoring brings back only
-  the one you pick. Deleting it leaves them, listed like any other session.
+  the one you pick, at its own place. Deleting it leaves them, listed like any other session.
 - **Antigravity** cannot be kept off the network, so a session that may not use the network cannot start one on it.
 - A started session cannot start others. Code that is to be merged goes through a ticket; when you have one
   worked in the session itself (「不走工作流」), the session may hand its parts to 写代码.

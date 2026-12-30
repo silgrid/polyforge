@@ -470,7 +470,7 @@ async function start(input: RuntimeInput, binary: string, accountEnv: Record<str
     const asking = params.threadId as string;
     approvals.set(id, { method, threadId: asking, answer: choice => { clearTimeout(timer); resolve(codexAnswer(method, choice)); } });
     emit({ type: 'extension_ui_request', id, method: 'confirm', expiresAt: Date.now() + approvalMs, ...approvalCard(method, params, item),
-      ...(asking !== threadId && { agent: agents.get(asking)?.name ?? '子 Agent' }) });
+      ...(asking !== threadId && { agent: agents.get(asking)?.name ?? '子 agent' }) });
     return promise;
   }
 

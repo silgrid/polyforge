@@ -34,18 +34,17 @@ type SessionRowActions =
 
 const shortHarness = ({ harness }: Session) => harness === 'pi' ? 'pi' : harnessLabel(harness);
 
-/** The Harness keeps the right edge. `started`: the tag says whether an agent does it. */
-export function RowFacts({ row, started }: { row: Session; started?: boolean }) {
+/** The Harness keeps the right edge. */
+function RowFacts({ row }: { row: Session }) {
   const now = useNow(), { lastMessageAt: at, messageCount } = row;
-  return <span className="session-facts" data-started={started || undefined}>
-    {started && <span className="pf-tag" data-tone={row.agent && 'blue'}>{row.agent?.name ?? '普通会话'}</span>}
+  return <span className="session-facts">
     <span>{at !== undefined && <time dateTime={new Date(at).toISOString()} title={`最新消息：${absoluteTime(at)}`}>{relativeTime(at, now)}</time>}
-      {!started && messageCount !== undefined && `${at === undefined ? '' : ' · '}${messageCount} 条`}</span>
+      {messageCount !== undefined && `${at === undefined ? '' : ' · '}${messageCount} 条`}</span>
     <span>{shortHarness(row)}</span></span>;
 }
 
-export function SessionRow({ row, place, started, summary, describedBy, icon: Icon, current, activity, onOpen, actions }: {
-  row: Session; place?: string; started?: boolean; summary?: string; describedBy?: string; icon: RailIcon; current: boolean; activity?: SessionActivity; onOpen: () => void; actions: SessionRowActions;
+export function SessionRow({ row, place, summary, describedBy, icon: Icon, current, activity, onOpen, actions }: {
+  row: Session; place?: string; summary?: string; describedBy?: string; icon: RailIcon; current: boolean; activity?: SessionActivity; onOpen: () => void; actions: SessionRowActions;
 }) {
   const [renaming, setRenaming] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
@@ -89,9 +88,9 @@ export function SessionRow({ row, place, started, summary, describedBy, icon: Ic
       <span className="shell-session-text">
         {row.onDuty ? <span className="shell-session-on-duty"><span className="shell-session-title">{row.title}</span><span className="pf-tag" data-tone="blue">值守</span></span>
           : <span className="shell-session-title">{row.title}</span>}
-        <small className="shell-session-meta" title={facts}>{started ? undefined : summary ?? place}{(started || (!summary && !place)) && <RowFacts row={row} started={started} />}</small>
+        <small className="shell-session-meta" title={facts}>{(summary ?? place) || <RowFacts row={row} />}</small>
       </span>
-      <span id={descriptionId} className="shell-visually-hidden">{[...summary ? [summary, activity === 'unread' && activityText.unread] : [started ? row.agent ? `智能体 ${row.agent.name}` : '普通会话' : place, facts, activity && activityText[activity]], row.onDuty && '值守', pinned && '已固定'].filter(Boolean).join(' · ')}</span>
+      <span id={descriptionId} className="shell-visually-hidden">{[...summary ? [summary, activity === 'unread' && activityText.unread] : [place, facts, activity && activityText[activity]], row.onDuty && '值守', pinned && '已固定'].filter(Boolean).join(' · ')}</span>
     </button>}
     {pinned && !renaming && <span className="shell-session-pin" title="已固定"><Icon name="pin" /></span>}
     {listed && !renaming && <RailMenu icon={Icon} label={`${row.title} 会话菜单`} items={[

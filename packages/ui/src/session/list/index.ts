@@ -160,7 +160,7 @@ export function useSessionList({ transport, connection, panes, inView, root, dis
     const stops = [
       (awaiting || connection.list.running.includes(row.id)) && '正在跑的这一轮',
       awaiting && '待答的提问',
-      agents > 0 && `${agents} 个子 Agent`,
+      agents > 0 && `${agents} 个子 agent`,
       others > 0 && `${others} 个后台任务`,
       timers > 0 && `${timers} 个定时任务`,
     ].filter(item => item !== false);

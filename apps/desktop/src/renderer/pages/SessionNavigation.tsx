@@ -1,4 +1,4 @@
-import { Fragment, useContext, useState } from 'react';
+import { Fragment, useContext } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import type { Session } from '@polyforge/contract';
 import { useRefreshAsk } from '../refresh-ask.tsx';
@@ -6,7 +6,6 @@ import { SettingsVersionPopover } from '../settings/SettingsVersionPopover.tsx';
 import { PortsButton, PortsPopover } from '@polyforge/ui/files/shell';
 import { RailMenu } from '@polyforge/ui/kit/components';
 import { agentsKey, agentsLabel, deletedKey, directoryKey, directoryLabel, groupKey, isPinned, workspaceKey } from '@polyforge/ui/session/model';
-import { workSummary } from '@polyforge/ui/session/pane';
 import { NewSession } from '../NewSession.tsx';
 import { RailFlyout } from '../RailFlyout.tsx';
 import { BackIcon } from '@polyforge/ui/kit/components';
@@ -22,31 +21,19 @@ export function SessionNavigation({ state, hostUpdate, updateMark }: { state: Re
     generalExpanded, setGeneralExpanded, workspacesExpanded, setWorkspacesExpanded, showFilter, setShowFilter, listError,
     mobileNav, filterInput, connection, loadWorkspaces, onConversationPage, memoryOpen, workItemsOpen,
     workflowsOpen, agentsOpen, aihubOpen, railFolded, foldRail, railTitle, workspaceState, workspaceIndex, removedWorkspaceTitle, root,
-    session, sessionPlace, filteredCount, agedCount, term, activity,
-    archivedGroups, archivedCount, archiveOpen, directoryRows, deletedRows, generalRows, agentRows, dutyRows, workspaceGroups, openGroup, agentsExpanded, started,
+    sessionPlace, filteredCount, agedCount, term, railActivity, railPlace,
+    archivedGroups, archivedCount, archiveOpen, directoryRows, deletedRows, generalRows, agentRows, dutyRows, workspaceGroups, openGroup, agentsExpanded,
     generalOpen, workspacesOpen, polyforgeOpen, deletedOpen, shownCount, workstationSettings, debugVersions, sessionTitle,
     canCreate, openWorkspaceAdd, configureWorkspace, openSettings, showMemory, showWorkItems, showWorkflows,
-    showAgents, showDashboard, showPreview, setPreviewOrigin, webTabs, openWebTab, toggleGroup, pulledRefresh, listPull, placeLabel } = state;
+    showAgents, showDashboard, showPreview, setPreviewOrigin, webTabs, openWebTab, toggleGroup, pulledRefresh, listPull } = state;
   const feedback = useContext(FeedbackContext);
   const { askRefresh, refreshDialog } = useRefreshAsk();
   const foldLabel = railFolded ? `展开侧栏${updateMark ? `，${updateMark}` : ''}` : '收起侧栏';
-  const [unfolded, setUnfolded] = useState<ReadonlyMap<string, boolean>>(new Map());
-  function renderSessionRows(rows: Session[], under = false): ReactNode {
+  function renderSessionRows(rows: Session[]): ReactNode {
     return rows.map((row, at) => <Fragment key={row.id}>
       {at > 0 && isPinned(rows[at - 1]) && !isPinned(row) && <hr className="shell-pins-line" />}
-      <ListedSession state={state} row={row} started={under} place={row.agent && placeLabel(row)} />
-      {!term && started.has(row.id) && renderStarted(row.id, started.get(row.id)!)}
+      <ListedSession state={state} row={row} place={railPlace(row)} activity={railActivity(row.id)} />
     </Fragment>);
-  }
-
-  function renderStarted(id: string, rows: Session[]) {
-    const open = unfolded.get(id) ?? (onConversationPage && rows.some(row => row.id === session?.id)), work = workSummary(rows, activity);
-    return <div className="shell-started">
-      <button type="button" className="shell-button shell-started-toggle" aria-expanded={open}
-        onClick={() => setUnfolded(current => new Map(current).set(id, !open))}>
-        <Icon name={open ? 'chevron' : 'arrow'} /><span>派出 {rows.length} 个</span>{work && <span> · {work}</span>}</button>
-      {open && <div className="shell-directory-rows">{renderSessionRows(rows, true)}</div>}
-    </div>;
   }
 
   const pageLinks = <>

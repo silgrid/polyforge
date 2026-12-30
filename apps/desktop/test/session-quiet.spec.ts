@@ -92,7 +92,7 @@ test('as the host writes it now — a wake with nothing to note marked, not show
 });
 
 for (const [name, turn, label] of [
-  ['with wake marks', hostReplay, /^过程详情：\s*lane 74 · 子 Agent 已完成 · 13 次工具调用$/],
+  ['with wake marks', hostReplay, /^过程详情：\s*lane 74 · 子 agent 已完成 · 13 次工具调用$/],
   ['as dev.31 wrote it', replay, wakeLabel],
 ] as const) test(`stopped in its last round before an answer (${name}), the turn reads as it ran — the rounds before folded, the last wake under its line — live and read back`, async ({ page, request }) => {
   test.setTimeout(120_000);

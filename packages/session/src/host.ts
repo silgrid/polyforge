@@ -1203,7 +1203,7 @@ export class SessionHost {
   async detachAgent(agentId: string): Promise<void> {
     const runtime = this.slot?.retiring ? undefined : this.slot?.runtime;
     const found = [...this.turn?.tools ?? []].find(([, call]) => call.saved.agent?.agentId === agentId && call.saved.agent.status === 'running');
-    if (!found || !runtime?.backgroundAgent) throw refused(409, '这个子 Agent 不在前台运行。');
+    if (!found || !runtime?.backgroundAgent) throw refused(409, '这个子 agent 不在前台运行。');
     if (found[1].saved.agent!.background) return;
     let moved;
     try { moved = await runtime.backgroundAgent(found[0]); }

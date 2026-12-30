@@ -1,7 +1,8 @@
-// carries: packages/ui/src/session/session-activity.ts
+// carries: packages/ui/src/session/session-activity.ts, packages/ui/src/session/model/session-groups.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { Session } from '@polyforge/contract';
+import type { Session, Workspace } from '@polyforge/contract';
+import { groupSessions } from '../src/session/model/session-groups.ts';
 import { withStarted } from '../src/session/session-activity.ts';
 import type { SessionActivity } from '../src/session/session-activity.ts';
 
@@ -25,4 +26,55 @@ test('those it started at rest change nothing, nor do sessions of others', () =>
   assert.equal(own({}), undefined);
   assert.equal(own({ own: 'unread', a: 'unread' }), 'unread');
   assert.equal(own({ a: 'unread', other: 'running' }), undefined);
+});
+
+const workspaces: Workspace[] = [{ id: 'workspace-a', path: '/w/a', name: 'A', bindings: [] }, { id: 'workspace-off', path: '/w/off', name: 'Off', bindings: [], disabled: true }];
+const now = Date.now(), agent = { id: 'review', name: '代码审查' }, old = { modified: 1, lastMessageAt: 1 };
+const at = (id: string, fields: Partial<Session> = {}): Session => ({ ...row(id), modified: now, lastMessageAt: now, ...fields });
+const started = (id: string, fields: Partial<Session> = {}) => at(id, { startedBy: 'parent', ...fields });
+const group = (sessions: Session[], { inUse = [], term = '' }: { inUse?: string[]; term?: string } = {}) =>
+  groupSessions({ sessions, workspaces, filter: { rules: ['draft'], showFiltered: false, days: 15 }, inUse: new Set(inUse), term });
+const listed = (groups: ReturnType<typeof group>) =>
+  [...groups.workspaceGroups.flatMap(({ rows }) => rows), ...groups.agentRows, ...[...groups.deletedRows.values()].flat()].map(({ id }) => id);
+
+test('what a listed session started is in no group and no number, pinned, by an agent, old or hidden', () => {
+  const groups = group([at('parent'), at('plain'), started('check'), started('pinned', { pinnedAt: 1 }), started('look', { agent }), started('old', old), started('draft')],
+    { inUse: ['check', 'pinned'] });
+  assert.deepEqual(listed(groups), ['parent', 'plain']);
+  assert.deepEqual([groups.shownCount, groups.filteredCount, groups.agedCount, groups.archivedCount], [2, 0, 0, 0]);
+  assert.equal(groups.pickable.length, 7);
+});
+
+test('it is listed at its own place without the one that started it: archived, deleted, or one that edits an agent', () => {
+  for (const parent of [[], [at('parent', { archived: true })]]) {
+    const groups = group([...parent, started('check'), started('look', { agent }), started('old', old), started('draft')]);
+    assert.deepEqual(groups.workspaceGroups.flatMap(({ rows }) => rows).map(({ id }) => id), ['check']);
+    assert.deepEqual(groups.agentRows.map(({ id }) => id), ['look']);
+  }
+});
+
+test('one archived is under 已归档, with the one that started it or by itself', () => {
+  const groups = group([at('parent', { archived: true }), started('check', { archived: true }), started('look')]);
+  assert.deepEqual(groups.archivedGroups.flatMap(({ rows }) => rows).map(({ id }) => id), ['parent', 'check']);
+  assert.deepEqual(listed(groups), ['look']);
+});
+
+test('where the one that started it is old or hidden neither is listed, until one of them is in use', () => {
+  for (const parent of [at('parent', old), at('parent', { title: 'draft' })]) {
+    assert.deepEqual(listed(group([parent, started('check')])), []);
+    assert.deepEqual(listed(group([parent, started('check')], { inUse: ['check'] })), ['parent']);
+    assert.deepEqual(listed(group([parent, started('check')], { inUse: ['parent'] })), ['parent']);
+  }
+});
+
+test('those of a disabled workspace are not listed, those of a deregistered one are, as before', () => {
+  const off = { cwd: '/w/off', workspace: '/w/off' }, gone = { workspace: null, cwd: '/w/gone', deletedWorkspace: 'Gone' };
+  assert.deepEqual(listed(group([at('parent', off), started('check', off)], { inUse: ['check'] })), []);
+  assert.deepEqual(listed(group([at('parent', gone), started('check', gone)])), ['parent', 'check']);
+});
+
+test('a search finds a started one by itself, whatever its age, a hide rule or the one that started it', () => {
+  const sessions = [started('old check', old), started('draft check', { agent })];
+  for (const parent of [[], [at('parent')]]) assert.deepEqual(listed(group([...parent, ...sessions], { term: 'check' })), ['old check', 'draft check']);
+  assert.deepEqual(listed(group([...sessions, started('archived check', { archived: true })], { term: 'archived' })), []);
 });
