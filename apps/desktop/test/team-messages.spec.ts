@@ -407,13 +407,13 @@ test('the contacts width and the open panel are kept across a reload, and the li
 
   await page.setViewportSize({ width: 760, height: 844 });
   const divider = panel(page).getByRole('separator', { name: '调整联系人列表宽度', exact: true });
-  await expect(divider).toHaveAttribute('aria-valuenow', '104');
+  await expect(divider).toHaveAttribute('aria-valuenow', '165');
   await divider.press('Home');
-  await expect(divider).toHaveAttribute('aria-valuenow', '88');
+  await expect(divider).toHaveAttribute('aria-valuenow', '106');
   await divider.press('ArrowLeft');
   await divider.press('ArrowLeft');
-  await expect(divider).toHaveAttribute('aria-valuenow', '120');
-  await expect.poll(async () => (await (await page.request.get(`${origin}/api/client-state`)).json()).state.contactsWidth).toBe(120);
+  await expect(divider).toHaveAttribute('aria-valuenow', '138');
+  await expect.poll(async () => (await (await page.request.get(`${origin}/api/client-state`)).json()).state.contactsWidth).toBe(138);
   await panel(page).getByRole('button', { name: '收起联系人', exact: true }).click();
   await expect(row(page, '周遥')).toBeHidden();
   await expect(reply(page, '周遥')).toBeInViewport();
@@ -424,7 +424,7 @@ test('the contacts width and the open panel are kept across a reload, and the li
   await page.reload();
   await expect(toggle(page)).toHaveAttribute('aria-expanded', 'true');
   await openRow(page, '周遥');
-  await expect(divider).toHaveAttribute('aria-valuenow', '120');
+  await expect(divider).toHaveAttribute('aria-valuenow', '138');
   const grip = () => divider.evaluate(node => getComputedStyle(node, '::before').backgroundColor);
   await reply(page, '周遥').hover();
   expect(await grip()).toBe('rgba(0, 0, 0, 0)');
