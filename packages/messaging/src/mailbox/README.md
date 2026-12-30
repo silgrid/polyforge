@@ -33,6 +33,10 @@ the matters of the old one, and a round shows it as the party. Nothing already d
 waits in an old box is put into the new one by `flush` of the old address and by `recover()`, with its done
 mark, and the old box takes it again should the handover be undone. A letter over AIHub that nobody read is
 given back under the address that last wrote in its matter, else the box it came for (`first`).
+`passOn(letter, to, more)` is the one exception to that: when the next model of an agent takes over a task,
+the letter itself, already delivered, goes into the box of the new session as a new one, under its id, and
+`more` stands below its words. The old box keeps its copy. The answer is keyed by that id, so the two
+sessions give one between them.
 `reached(address)` lists the letters of the new box and the old ones together, to tell whether an answer came.
 
 Hand the sessions' `session.row` frames, which are not on the bus, to `service.sessionRow(sessionId, event)`: only a user
