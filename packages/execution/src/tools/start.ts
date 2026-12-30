@@ -14,6 +14,7 @@ import { EventTaskWIPNotApplied } from '../gitops/index.ts';
 import { frozenLane, type Repo, type Snapshot } from './snapshot.ts';
 import type { ToolInputs, ToolOptions, ToolPrincipal } from './index.ts';
 
+export type { MemberFailure, WakeInput, WakeResult } from '@polyforge/workflow/host';
 export type ProjectSettings = FrozenSettings;
 export type Claim = {
   project: string; lane: string; slug?: string; pin?: LanePin; settings: ProjectSettings; seq?: number; content?: string; goal?: string;
