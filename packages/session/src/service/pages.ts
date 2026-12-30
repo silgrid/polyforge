@@ -189,6 +189,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
 
   async function ensure(_principal: Principal, input: Record<string, unknown>) {
     if (input.draft !== undefined) return await agentDrafts.ensure(_principal, input.draft);
+    if (store.sessions.get(input.replaces as string)?.agent?.id === liaisonAgent) throw refused(409, '联络员只有一个，不能另开一个来替它。');
     if (input.agent === undefined && !isHarness(input.harness)) throw refused(400, 'Expected ensure_session and a supported harness.');
     const cwd = input.agent === liaisonAgent ? workspaceRoot() : authorizedCwd('/', input.cwd);
     if (!cwd) throw refused(403, 'Working directory must resolve inside the workstation workspace.');
@@ -372,6 +373,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
     if (status?.running || status?.awaitingInput || host?.held || handOver.changing(id)) {
       throw refused(409, '会话正在运行，不能删除。', { ok: false, outcome: 'refused' });
     }
+    if (item.agent?.id === liaisonAgent) throw refused(409, '联络员不能删除。', { ok: false, outcome: 'refused' });
     if (!store.unused(item)) throw refused(409, '会话已有消息，不能删除。', { ok: false, outcome: 'refused' });
     drop(id);
     return { ok: true, sessionId: id };
@@ -681,7 +683,12 @@ export function createPages(options: SessionOptions, store: SessionStore,
   }
 
   const liaison = () => present(postOf({ agent: { id: liaisonAgent, name: '', prompt: '' }, cwd: workspaceRoot() }));
+  function reader(id: string): Session | undefined {
+    const session = store.sessions.get(store.heir(id));
+    if (!session || session.kind || session.dispatch || session.archived || editsAgent(session) || session.agent?.id === liaisonAgent) return undefined;
+    return registry?.disabledAt(session.cwd) || registry?.deletedAt(session.cwd) ? undefined : session;
+  }
 
-  return { liaison, agents: { ...agentDrafts, change: changeAgent }, busyHolds, stopInside, rows, ensure, templates, startFrom, startedNamed, removeUnused, patch, erase, background, worktrees, command, chain, handovers: auto, changing: handOver.changing,
+  return { liaison, reader, agents: { ...agentDrafts, change: changeAgent }, busyHolds, stopInside, rows, ensure, templates, startFrom, startedNamed, removeUnused, patch, erase, background, worktrees, command, chain, handovers: auto, changing: handOver.changing,
     agentsFor, forgetSeen: (id: string) => { seenSince.delete(id); } };
 }

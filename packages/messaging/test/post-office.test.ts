@@ -871,7 +871,7 @@ test('the agent index puts each round in one group, says who wrote whom, and cou
   assert.equal((await mine.list(all, true)).groups.away!.total, 2);
 
   const device = await mine.list(all, false);
-  assert.deepEqual([device.groups.local, device.groups.pending!.total, device.groups.done!.total, device.notices], [undefined, 1, 0, []]);
+  assert.deepEqual([device.groups.local, device.groups.pending!.total, device.groups.done!.total, device.notices], [undefined, 0, 0, []]);
   assert.equal(waits.state, 'delivered');
   hub.offline = true;
   const cut = await mine.list(all, true);

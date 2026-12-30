@@ -92,3 +92,19 @@ test('one who writes to it is not told that it did not answer, nor what it said'
   assert.deepEqual([w.hubs.red.posts.filter(row => row.from_agent !== `agent:${w.mate}`), w.services.progress.letters('red')], [[], []]);
   assert.ok((await w.unhandled()).includes('直接问你'));
 });
+
+test('an AIHub hears its name and nothing of what it was asked first', T, async t => {
+  const w = await liaisonWorld(t), { red, blue } = w.hubs;
+  await w.turn();
+  const id = w.liaison()!;
+  await w.reads(id, '去了解一下项目');
+  for (const hub of ['blue', 'red', 'blue'] as const) await w.turn(hub);
+  for (const hub of [red, blue]) assert.deepEqual([hub.agents.get(id)!.name, hub.agents.get(id)!.auto_name], ['联络员', undefined]);
+});
+
+test('no second one is made in its place, and it is not removed while it is still empty', T, async t => {
+  const w = await liaisonWorld(t), { sessions } = w.services, { sessionId: id } = await sessions.ensure(owner, { agent });
+  await assert.rejects(sessions.ensure(owner, { harness: 'claude', cwd: w.app, replaces: id }), /联络员/);
+  assert.throws(() => sessions.removeUnused(owner, { id }), /联络员不能删除/);
+  assert.equal(w.liaison(), id);
+});

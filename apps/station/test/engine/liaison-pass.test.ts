@@ -142,3 +142,38 @@ test('a letter of this host whose session is gone is passed and answered too', T
   await w.reads(deploy, '没改');
   assert.equal((await w.unhandled()).includes('端口改了吗'), false);
 });
+
+test('a private session at work on a teammate\'s letter hands out tasks without its user\'s word, whether the letter was passed or came straight to it', T, async t => {
+  const { w, share, deploy, asked, pass } = await woken(t);
+  const heads = async (id: string) => {
+    const child = await w.start(id, '--agent', 'review', '--text', '看改动');
+    return w.latest(child).prompts[0]!.split('\n', 1)[0]!;
+  };
+  await pass(asked, share);
+  await w.reads(share, '分享链接的权限改好了吗');
+  assert.match(w.latest(share).prompts.at(-1)!, /^\[local message id=passed:red:\S+ from=\S+ source=system own=no owner="[^"]+" name="接口联调"/);
+  await w.write('直接问旧部署', { to: deploy });
+  await w.turn();
+  await w.reads(deploy, '直接问旧部署');
+  for (const id of [share, deploy]) assert.match(await heads(id), / own=yes name=/);
+});
+
+test('a session of this host writes to the liaison itself: the letter waits in the list, is passed, answered, and what follows goes to who has it', T, async t => {
+  const { w, share, deploy, liaison } = await woken(t);
+  await w.services.sessions.resume(owner, { id: deploy });
+  const { id } = JSON.parse((await w.pf(deploy, ['--json', 'msg', 'send', '--to', `agent:${liaison}@localhost`, '--text', '谁管登录'])).stdout);
+  assert.ok((await w.unhandled()).includes('谁管登录'));
+  assert.deepEqual(said(await w.pf(liaison, ['msg', 'pass', id, '--to', `agent:${share}@localhost`])), [0, '']);
+  assert.equal((await w.unhandled()).includes('谁管登录'), false);
+  await w.reads(share, '谁管登录');
+  const more = JSON.parse((await w.pf(deploy, ['--json', 'msg', 'reply', id, '--text', '很急'])).stdout);
+  await w.turn();
+  await w.reads(share, '很急');
+  w.settleAll();
+  await w.turn();
+  const got = (reader: string) => w.prompts(reader).filter(text => text.includes('很急')).length;
+  assert.deepEqual([got(share), got(liaison)], [1, 0]);
+  assert.deepEqual(said(await w.pf(share, ['msg', 'reply', more.id, '--text', '我管'])), [0, '']);
+  await w.reads(deploy, '我管');
+  assert.equal((await w.unhandled()).includes('谁管登录'), false);
+});

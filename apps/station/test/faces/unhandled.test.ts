@@ -46,3 +46,21 @@ test('a letter over AIHub is passed from the page to a session made a moment ago
   const refused = await page.raw(`/api/agent-rounds/conv_none/pass?profile=red`, post({ session: sessionId }));
   assert.deepEqual([refused.status, /没有找到/.test(JSON.stringify(refused.body))], [404, true]);
 });
+
+test('a paired phone moves no letter of this host that a session has, and takes back only what it marked done in the list', { timeout: 30_000 }, async t => {
+  const w = await liaisonWorld(t), { services } = w;
+  const [writer, lost, first, second] = [await w.session(w.app, '部署'), await w.session(w.app, '走了的'), await w.session(w.app, '甲'), await w.session(w.app, '乙')] as const;
+  const mine = services.mailbox.local({ kind: 'agent', address: `session:${writer}` }), send = (to: string, text: string) => mine.send({ to: `session:${to}`, text });
+  const unread = await send(lost, '端口改了吗'), old = await send(lost, '日志在哪');
+  await w.reads(lost, '端口改了吗');
+  await w.reads(lost, '日志在哪');
+  await mine.done(old.id, true);
+  await services.sessions.patch(owner, { id: lost, archived: true });
+  await w.turn();
+  const phone = await serveRoute(t, signedIn(localPages(services as never), 'device'));
+  const status = async (id: string, rest = '', options = {}) => (await phone.raw(`/api/agent-rounds/${id}${rest}`, options)).status;
+  assert.equal(await status(unread.id, '/pass', post({ session: first })), 200);
+  for (const rest of ['', '?profile=']) assert.notEqual(await status(unread.id, `/pass${rest}`, post({ session: second })), 200, rest);
+  assert.equal(services.mailbox.lettersIn(`session:${second}`).length, 0);
+  assert.deepEqual([await status(old.id, '?profile='), await status(old.id, '/done', post({ done: false })), await status(old.id)], [400, 403, 403]);
+});

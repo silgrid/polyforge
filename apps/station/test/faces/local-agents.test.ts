@@ -30,11 +30,12 @@ function serve(t: TestContext, change: Partial<LocalPagePorts> = {}, members: Di
     { id: id(4), cwd: '/w/a', butler: { cell: 'default', project: 'polyforge', wi: 'wi_1', generation: 2 } }];
   const rounds = {
     letters: async (...args: unknown[]) => { read.push(['letters', ...args]); return []; },
-    done: async (...args: unknown[]) => { read.push(['done', ...args]); },
   };
   const liaison = {
+    mark: async (...args: unknown[]) => { read.push(['done', ...args]); },
     list: async (...args: unknown[]) => { read.push(['list', ...args]); return { groups: {}, notices: [], missing: [] }; },
-    waitsHere: () => false,
+    waitsHere: async () => false,
+    finished: () => false,
   };
   const svc = {
     liaison, directory: createDirectory(members), rounds,

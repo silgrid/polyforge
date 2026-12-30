@@ -37,6 +37,7 @@ export async function liaisonWorld(t: TestContext) {
   return { ...world, hubs, app, other, side, mate: MATE, session, connect,
     get services() { return world.services; },
     async turn(hub: 'red' | 'blue' = 'red') {
+      await world.services.liaison.settle(hub);
       await world.services.office.sync(hub);
       await world.services.office.receive(hub, hubs[hub].inbox('m-one'));
       await world.services.liaison.scan(hub);

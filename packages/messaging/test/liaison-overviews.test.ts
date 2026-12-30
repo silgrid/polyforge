@@ -13,7 +13,7 @@ type Answer = { opener: string; text: string; aside?: true };
 function host(t: TestContext, given?: string) {
   const state = given ?? mkdtempSync(join(tmpdir(), 'overviews-'));
   if (!given) t.after(() => rmSync(state, { recursive: true, force: true }));
-  const now = { bound: ['one', 'two', 'three'], ahead: 0, unread: false, started: Boolean(given) };
+  const now = { bound: ['one', 'two', 'three'], blue: [] as string[], ahead: 0, unread: false, started: Boolean(given) };
   const session = { running: false, opener: undefined as string | undefined, said: [] as Answer[] };
   const got: Message[] = [];
   const mailbox = createMailbox({ state, projectOf: () => undefined, bus: { publish() {}, snapshotOf() {} }, agent: () => ({ name: '联络员' }),
@@ -26,7 +26,7 @@ function host(t: TestContext, given?: string) {
   const overviews = createOverviews({ state, mailbox, log() {}, now: () => Date.now() + now.ahead,
     bound: async () => {
       if (now.unread) throw new Error('设置读不出来');
-      return now.bound.map(project => ({ hub: 'red', project, workspace: `/w/${project}` }));
+      return ['red', 'blue'].flatMap(hub => now[hub === 'red' ? 'bound' : 'blue'].map(project => ({ hub, project, workspace: `/w/${project}` })));
     },
     session: () => now.started ? { id: LIAISON, running: session.running, opener: session.opener, answers: () => session.said } : undefined,
     async open() { now.started = true; return LIAISON; } });
@@ -126,4 +126,12 @@ test('a project that is unbound loses its file, also when its answer comes after
   assert.deepEqual(files(), ['red__one.md']);
   await tend();
   assert.deepEqual(files(), []);
+});
+
+test('two AIHubs looked at at once have one project asked about', async t => {
+  const { overviews, mailbox, now, asked } = host(t);
+  Object.assign(now, { bound: ['one'], blue: ['four'] });
+  await Promise.all([overviews.tend('red'), overviews.tend('blue')]);
+  await mailbox.flush(`session:${LIAISON}`);
+  assert.deepEqual(asked(), ['one']);
 });

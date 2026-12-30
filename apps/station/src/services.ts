@@ -40,6 +40,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     return 'active';
   };
   function calledBy({ title, firstMessage, agent }: Session): { name?: string; auto?: string } {
+    if (agent?.id === liaisonAgent) return { name: agent.name };
     const words = (firstMessage ?? agent?.name ?? '').replace(/\s+/gu, ' ').trim();
     return { ...(title && { name: title }), ...(words && { auto: Array.from(words).slice(0, 40).join('') }) };
   }
@@ -143,7 +144,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
   const roots = () => options.workspaces?.roots?.() ?? [];
   function projectsFor(profile: string, session: Session): string[] {
     if (session.kind || session.dispatch || service.store.blank(session)) return [];
-    if (session.agent?.id === liaisonAgent) return liaison.receives(profile) && liaison.speaks(session.id) ? roots().flatMap(root => projectsAt(profile, root)) : [];
+    if (session.agent?.id === liaisonAgent) return liaison.registers(profile, session.id) ? roots().flatMap(root => projectsAt(profile, root)) : [];
     return service.store.sessions.get(service.store.heir(session.id))!.archived || workspaceState(session.cwd) !== 'active' ? [] : projectsAt(profile, session.cwd);
   }
   function projectsOf(id: string): Project[] {
@@ -167,6 +168,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
           last_active_at: new Date(service.store.lastMessageAt(session)).toISOString() }];
       });
     },
+    handed: (profile, conversation, reader) => liaison.handed(profile, conversation, reader),
     butler(profile, wi) {
       const connection = hubs.get(profile), run = connection && runOf(connection, wi);
       if (!connection) return undefined;
@@ -220,22 +222,24 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
       return { ended: run(), async stop() { if (answering) await service.hosts.get(id)?.abort(); } };
     },
     changed: ({ id, state }) => { bus.publish(topics.drafts, 'draft.changed', { id, state }); } });
+  function ticketSlug(profile: string, wi: string): string | undefined {
+    const slug = hubs.get(profile)?.guard.list().find(run => run.wi === wi)?.lane.slug;
+    return typeof slug === 'string' ? slug : undefined;
+  }
   const rounds = createAgentIndex({ mailbox, office, drafts, progress, session: sessionNamed,
-    ticket: wi => [...hubs.values()].map(({ guard }) => guard.list().find(run => run.wi === wi)?.lane.slug).find(slug => typeof slug === 'string') });
+    ticket: wi => [...hubs.keys()].map(profile => ticketSlug(profile, wi)).find(slug => slug !== undefined) });
   function liaisonSession() {
     const known = service.liaison(), now = known && sessionNow(known.id);
     return now && { id: known.id, ...now };
   }
-  const bound = async () => (await Promise.all(roots().map(async workspace => (await options.workspaces!.projects(workspace))
-    .map(name => ({ hub: name.slice(0, name.indexOf('/')), project: name.slice(name.indexOf('/') + 1), workspace }))))).flat();
+  const bound = async () => await options.workspaces?.bound?.() ?? [];
   const openLiaison = async () => (await service.ensure(owner, { agent: liaisonAgent })).sessionId;
   const overviews = createOverviews({ state: options.state, mailbox, bound, session: liaisonSession, open: openLiaison, log });
   const liaison: Liaison = createLiaison({ state: options.state, mailbox, office, rounds, overviews, bound, session: liaisonSession, open: openLiaison, log,
-    changed: () => office.sessionsChanged(), name: id => sessionNamed(id)?.name,
+    name: id => sessionNamed(id)?.name,
     reader(id) {
-      const session = service.store.sessions.get(service.store.heir(id));
-      if (!session || session.kind || session.dispatch || session.archived || editsAgent(session) || session.agent?.id === liaisonAgent || workspaceState(session.cwd) !== 'active') return undefined;
-      return [...hubs.keys()].flatMap(hub => projectsAt(hub, session.cwd).map(project => ({ hub, project })));
+      const session = service.reader(id);
+      return session && [...hubs.keys()].flatMap(hub => projectsAt(hub, session.cwd).map(project => ({ hub, project })));
     } });
   const directory = createDirectory(() => {
     const places = new Map<string, { workspace?: string; state: ReturnType<typeof workspaceState> }>();
@@ -292,7 +296,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     return handBack.stop(id, async () => service.hosts.get(id)?.stopFor('停下'));
   }
   return { catchUp, leaveGoOn, stopAgent, recheckTicket(profile: string, wi: string) { const connection = hubs.get(profile); if (connection) recheckTicket(profile, connection, wi); },
-    bus, sessions: service, slots, mailbox, directory, office, progress, rounds, liaison, drafts, sessionNamed, projectsOf, hub, hubs, sources, reconcile, log,
+    bus, sessions: service, slots, mailbox, directory, office, progress, rounds, liaison, drafts, sessionNamed, ticketSlug, projectsOf, hub, hubs, sources, reconcile, log,
     bindExecutionCell(profile: string, cell: FormalCell) { formalCells.set(profile, cell); },
     unbindExecutionCell(profile: string) { formalCells.delete(profile); },
     answerQuestion(profile: string, id: string, text: string): Promise<unknown> { return answerQuestion(this, profile, id, text); },

@@ -24,24 +24,31 @@ const askedFor = (project: Project) => `learn:${nameOf(project)}:`;
 export function createOverviews({ state, mailbox, bound, session, open, log, now = Date.now }: OverviewPorts) {
   const dir = join(state, 'liaison'), fileOf = (project: Project) => join(dir, `${nameOf(project)}.md`);
   const failing = new Set<string>();
+  let tending: Promise<unknown> = Promise.resolve();
 
   async function keep(letter: string, text: string): Promise<void> {
     const project = (await bound()).find(row => letter.startsWith(askedFor(row)));
     if (project) write(fileOf(project), Buffer.from(`${text}\n`), 0o600);
   }
 
+  async function ask(hub: string): Promise<void> {
+    const all = await bound(), names = new Set(all.map(row => `${nameOf(row)}.md`));
+    for (const file of existsSync(dir) ? readdirSync(dir) : []) if (!names.has(file)) rmSync(join(dir, file));
+    const at = session(), box: LocalAddress | undefined = at && `session:${at.id}`;
+    if (at?.running || (box && mailbox.pending([box]).length)) return;
+    const lately = (box ? mailbox.reached(box) : []).filter(row => now() - Date.parse(row.at) < retryMs);
+    const next = all.find(row => row.hub === hub && !existsSync(fileOf(row)) && !lately.some(({ id }) => id.startsWith(askedFor(row))));
+    if (!next) return;
+    mailbox.accept({ id: `${askedFor(next)}${randomUUID()}`, from: OwnerLocalAddress, to: `session:${await open()}`, at: new Date(now()).toISOString(), source: 'system',
+      text: `去了解一下项目 ${next.project}（AIHub ${next.hub}），目录 ${next.workspace}。\n看完后，这一轮的回答只写它的概览，40 行内。主机会存下来，以后来信时给你看。` });
+  }
+
   return {
     path: (hub: string, project: string): string | undefined => [fileOf({ hub, project })].find(existsSync),
-    async tend(hub: string): Promise<void> {
-      const all = await bound(), names = new Set(all.map(row => `${nameOf(row)}.md`));
-      for (const file of existsSync(dir) ? readdirSync(dir) : []) if (!names.has(file)) rmSync(join(dir, file));
-      const at = session(), box: LocalAddress | undefined = at && `session:${at.id}`;
-      if (at?.running || (box && mailbox.pending([box]).length)) return;
-      const lately = (box ? mailbox.reached(box) : []).filter(row => now() - Date.parse(row.at) < retryMs);
-      const next = all.find(row => row.hub === hub && !existsSync(fileOf(row)) && !lately.some(({ id }) => id.startsWith(askedFor(row))));
-      if (!next) return;
-      mailbox.accept({ id: `${askedFor(next)}${randomUUID()}`, from: OwnerLocalAddress, to: `session:${await open()}`, at: new Date(now()).toISOString(), source: 'system',
-        text: `去了解一下项目 ${next.project}（AIHub ${next.hub}），目录 ${next.workspace}。\n看完后，这一轮的回答只写它的概览，40 行内。主机会存下来，以后来信时给你看。` });
+    tend(hub: string): Promise<void> {
+      const turn = tending.then(() => ask(hub));
+      tending = turn.catch(() => {});
+      return turn;
     },
     async row(id: string, { type, message, aborted }: Record<string, unknown>): Promise<void> {
       if (type === 'prompt_error') failing.add(id);

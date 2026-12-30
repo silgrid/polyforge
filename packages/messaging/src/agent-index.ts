@@ -1,4 +1,4 @@
-import type { AgentIndex, AgentParty, AgentRound, AgentRoundGroup, AgentRoundLetter, AgentRoundState } from '@polyforge/contract';
+import type { AgentIndex, AgentParty, AgentRound, AgentRoundGroup, AgentRoundLetter, AgentRoundState, LetterSender } from '@polyforge/contract';
 import { OwnerLocalAddress, stoppedLetterPrefix } from '@polyforge/contract';
 import type { api, DraftState, MessageDraft } from '@polyforge/contract/host';
 import { PfError } from '@polyforge/kernel';
@@ -15,14 +15,14 @@ export type AgentIndexPorts = {
   session(id: string): { name?: string } | undefined;
   ticket(wi: string): string | undefined;
 };
-export type Unanswered = { writer: Address; letters: AgentRoundLetter[]; person?: string };
+export type Unanswered = { writer: Address; sender?: LetterSender; letters: AgentRoundLetter[]; person?: string };
 export type RoundsWanted = Record<AgentRoundGroup, number>;
 type Waiting = Pick<AgentRound, 'from' | 'to' | 'gone'>;
 
 const you: AgentParty = { mine: true };
 const draftStates: Record<DraftState, AgentRoundState> = { working: 'working', written: 'drafted', unwritten: 'unwritten', sent: 'sent', done: 'done' };
 
-export function createAgentIndex({ mailbox, office, drafts, progress: standings, session, ticket }: AgentIndexPorts) {
+export function createAgentIndex({ mailbox, office, drafts, progress: here, session, ticket }: AgentIndexPorts) {
   function waiting(writer: AgentParty, reader: AgentParty, gone = false): Waiting {
     return { from: writer, to: you, ...(gone && { gone: reader.name ?? '' }) };
   }
@@ -39,7 +39,7 @@ export function createAgentIndex({ mailbox, office, drafts, progress: standings,
   }
   function roundHere({ id, title, state, lastId, lastAt, writer, ...sides }: LocalRound): AgentRound {
     const from = partyHere(sides.from), to = partyHere(sides.to);
-    const { answer, progress } = state === 'waiting' && sides.to.address.startsWith('session:') ? standings.standing(lastId, sides.to.address) : {};
+    const { answer, progress } = state === 'waiting' && sides.to.address.startsWith('session:') ? here.standing(lastId, sides.to.address) : {};
     return { id, title, state: answer === 'stopped' ? 'stopped' : state, lastId, lastAt, from, to, ...(progress && { progress }),
       ...(state === 'pending' && (writer === 'from' ? waiting(from, to, sides.to.gone) : waiting(to, from, sides.from.gone))) };
   }
@@ -90,8 +90,8 @@ export function createAgentIndex({ mailbox, office, drafts, progress: standings,
     async list(wanted: RoundsWanted, owner: boolean, profile?: string): Promise<AgentIndex> {
       const own = owner && profile === undefined;
       const there = await office.roundsThere({ pending: wanted.pending, open: wanted.away, done: wanted.done }, profile);
-      const rounds = profile === undefined ? mailbox.rounds() : [], written = own ? drafts.list() : [];
-      const group = (state: RoundFilter, count: number, hubs = there, box = rounds, asked = written) => {
+      const here = own ? mailbox.rounds() : [], written = own ? drafts.list() : [];
+      const group = (state: RoundFilter, count: number, hubs = there, box = here, asked = written) => {
         const local = box.filter(row => state === 'open' ? row.state !== 'pending' && row.state !== 'done' : row.state === state);
         const drafted = asked.filter(draft => state !== 'pending' && (draft.state === 'sent' || draft.state === 'done') === (state === 'done'));
         return { total: hubs.reduce((sum, at) => sum + at.total[state], local.length + drafted.length),
@@ -100,7 +100,7 @@ export function createAgentIndex({ mailbox, office, drafts, progress: standings,
       };
       return {
         groups: { pending: group('pending', wanted.pending), away: group('open', wanted.away, there, [], []),
-          ...(own && { local: group('open', wanted.local, []) }), done: group('done', wanted.done, there, own ? rounds : []) },
+          ...(own && { local: group('open', wanted.local, []) }), done: group('done', wanted.done) },
         notices: !own ? [] : mailbox.notices('').map(({ id, at, text, read, ref, workItem, slug, reason, from }) => {
           const wi = ref?.wi ?? workItem, called = nameOf(from);
           return { id, at, text, read, ...(wi && { wi }), ...(slug && { slug }), ...(reason && { reason }), ...(called && { session: called }) };
@@ -108,6 +108,12 @@ export function createAgentIndex({ mailbox, office, drafts, progress: standings,
         missing: there.flatMap(({ profile, missing: reason }) => reason ? [{ profile, reason }] : []),
         hubs: there.flatMap(({ profile, missing, total: { pending, open: away, done } }) => missing ? [] : [{ profile, total: { pending, away, done } }]),
       };
+    },
+    async open(profile?: string): Promise<AgentRound[]> {
+      if (profile === undefined) return mailbox.rounds().filter(({ state }) => state !== 'done').map(roundHere);
+      const [at] = await office.roundsThere({ pending: Infinity, open: Infinity, done: 0 }, profile);
+      if (at?.missing) throw new PfError('CORE-409', at.missing);
+      return at ? [...at.rows.pending, ...at.rows.open].map(row => roundThere(at, row)) : [];
     },
     async letters(id: string, profile?: string): Promise<AgentRoundLetter[]> {
       if (profile !== undefined) {
@@ -125,10 +131,11 @@ export function createAgentIndex({ mailbox, office, drafts, progress: standings,
       const since = <Row>(rows: Row[], writer: (row: Row) => unknown) => rows.slice(rows.findLastIndex(row => writer(row) !== writer(rows.at(-1)!)) + 1);
       if (profile === undefined) {
         const rows = since(messagesHere(id), ({ from }) => mailbox.now(from as LocalAddress));
-        return { writer: rows.at(-1)!.from, letters: rows.map(letterHere) };
+        return { writer: rows.at(-1)!.from, sender: rows.at(-1)!.sender, letters: rows.map(letterHere) };
       }
       const { letters, ...seat } = await office.roundThere(profile, id), rows = since(letters, row => row.from_start === true), last = rows.at(-1)!;
-      return { writer: `${last.from_agent}@aihub` as HubAddress, letters: rows.map(row => letterThere({ profile, ...seat }, row)),
+      return { writer: `${last.from_agent}@aihub` as HubAddress, sender: { own: last.sender_id === seat.user, owner: last.sender_name, ...(last.from_agent_name && { name: last.from_agent_name }) },
+        letters: rows.map(row => letterThere({ profile, ...seat }, row)),
         ...(last.sender_id !== seat.user && { person: last.sender_id }) };
     },
     async done(id: string, done: boolean, profile?: string): Promise<void> {

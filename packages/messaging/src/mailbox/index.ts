@@ -606,6 +606,9 @@ export function createMailbox({ state, bus, projectOf, inProject, openedBy, agen
     return { state, ...(state === 'failed' && { reason }) };
   }
 
+  const handedTo = (id: string) => store.all().filter(({ message }) => message.covers?.includes(id) && message.status !== 'failed')
+    .sort((a, b) => a.message.at < b.message.at ? 1 : -1).map(({ address }) => canonical(address));
+
   type Reply = { original: Message; target: LocalAddress; ticket?: string; targetDispatch?: MailDispatch; targetGeneration?: number;
     fresh?: boolean; gone?: LocalAddress; goneName?: string };
   async function prepareReply(actorAddress: LocalAddress, originalId: string, source: MailSource): Promise<Reply> {
@@ -614,9 +617,11 @@ export function createMailbox({ state, bus, projectOf, inProject, openedBy, agen
     const original = located.message;
     if (original.notice || original.source === 'system') throw new PfError('CORE-409', 'Cannot reply to a delivery notice.');
     const own = (address: string) => canonical(address as LocalAddress) === actorAddress, fromMatch = own(original.from);
-    const takes = !fromMatch && source === 'agent' && (original.to === OwnerLocalAddress || isGone(original.to, original.toName !== undefined));
+    const handed = handedTo(original.id), takes = !fromMatch && source === 'agent' && (original.to === OwnerLocalAddress || handed.includes(actorAddress) || isGone(original.to, original.toName !== undefined));
     const toMatch = own(original.to) || takes;
     if (!fromMatch && !toMatch) deny();
+    const has = fromMatch && source === 'agent' ? handed.find(address => !isGone(address)) : undefined;
+    if (has) return { original, target: has, fresh: true };
     const rawTarget = toMatch ? original.from : original.to;
     const rawStorage = mailStorageAddress(String(rawTarget));
     if (!rawStorage) throw new PfError('CORE-409', 'Reply target is not a local mailbox.');
@@ -662,10 +667,10 @@ export function createMailbox({ state, bus, projectOf, inProject, openedBy, agen
     return { original, target: targetStorage, targetDispatch, targetGeneration };
   }
 
-  /** Whether the turn a session is in goes back to its user: they opened it, or the answer to a task of theirs did. */
-  function forUser(session: string): boolean {
-    const { user, letter } = openedBy?.(session) ?? {}, answered = letter && store.get(`session:${session}`, letter)?.replyTo;
-    return user === true || (answered !== undefined && store.locate(answered)?.message.task === 'own');
+  /** Whether the turn a session is in carries its user's word: they opened it, the answer to a task of theirs did, or only they can write to it. */
+  function forUser(session: string, shared = false): boolean {
+    const { user, letter: opener } = openedBy?.(session) ?? {}, letter = opener ? store.get(`session:${session}`, opener) : undefined;
+    return user === true || (letter?.replyTo !== undefined && store.locate(letter.replyTo)?.message.task === 'own') || (!shared && letter?.sender?.own !== false);
   }
 
   async function sendLocal(actor: { address: LocalAddress; source: MailSource; dispatch?: MailDispatch; generation?: number; concrete?: string },
@@ -742,7 +747,7 @@ export function createMailbox({ state, bus, projectOf, inProject, openedBy, agen
     const msg: Message = {
       id, from: actor.address, to: target, text: input.text, at, read: input.read === true, status: input.read ? 'delivered' : 'pending',
       ...(writer && { sender: { own: true, ...(writer.name && { name: writer.name }) } }),
-      ...(writer && reader?.startedBy === actorSession && { task: writer.public && !forUser(actorSession!) ? 'shared' as const : 'own' as const }),
+      ...(writer && reader?.startedBy === actorSession && { task: forUser(actorSession!, writer.public) ? 'own' as const : 'shared' as const }),
       ...(reader && { toName: reader.name ?? '' }), ...(stepSender && { toStep: true as const }),
       ...(gone && { was: { address: gone, ...(called && { name: called }) } }),
       ...(input.by && { by: input.by }), ...(input.ref && { ref: input.ref }), ...(input.options && { options: input.options }),
@@ -978,14 +983,13 @@ export function createMailbox({ state, bus, projectOf, inProject, openedBy, agen
     const { state, reason } = store.status(targetKey(address), id) ?? {};
     return state === 'failed' ? reason : undefined;
   }
-  function acceptAgain(letter: Omit<Message, 'read' | 'status'>): Promise<void> {
+  function acceptAgain(letter: Omit<Message, 'read' | 'status'>): void {
     if (failure(letter.to, letter.id)) store.giveBack(targetKey(letter.to), letter.id);
     accept(letter);
-    return flush(letter.to);
   }
   const lettersIn = (address: LocalAddress) => store.inbox(address);
   /** With those that came to the sessions it took over from. */
-  const reached = (to: LocalAddress) => store.all().filter(({ address }) => canonical(address) === canonical(to)).map(({ message }) => message);
+  const reached = (to: LocalAddress) => store.all(address => canonical(address) === canonical(to)).map(({ message }) => message);
   const letter = (id: string, prefer?: LocalAddress) => store.locate(id, prefer)?.message;
   const repliedBy = (from: LocalAddress, id: string) => store.all().some(({ message }) => message.replyTo === id && message.from === from);
   const here = (address: LocalAddress) => memberOf(address) !== undefined || agent?.(address.slice('session:'.length)) !== undefined || store.hadSession(address);

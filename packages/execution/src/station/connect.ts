@@ -59,7 +59,7 @@ export interface StationWiring {
   answerQuestion(hub: string, id: string, text: string): Promise<unknown>;
   office?: Pick<PostOffice, 'attach' | 'detach' | 'faces' | 'starting' | 'receive' | 'sync'>;
   progress?: Pick<Progress, 'agents' | 'letters'>;
-  liaison?: Pick<Liaison, 'scan'>;
+  liaison?: Pick<Liaison, 'settle' | 'scan'>;
   threshold(): number;
 }
 
@@ -354,7 +354,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     if (controller.signal.aborted) return;
     void station.mailbox.recover().catch(error => log(errorText(error)));
     station.office?.attach(hub, { client, machine, version: () => c.core.face.version, user: () => c.core.hb.operator, builtin: isBuiltinServer(cfg.server) });
-    void station.office?.sync(hub).catch(error => log(errorText(error)));
+    void (async () => { await station.liaison?.settle(hub); await station.office?.sync(hub); })().catch(error => log(errorText(error)));
     if (!validation) {
       validation = setInterval(() => void verify().catch(error => log(errorText(error))), 30_000);
       alignmentTimer = setInterval(() => {
@@ -402,7 +402,8 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     startQueries() {
       const { office, liaison } = station;
       queries ??= inboxLoop(client, machine, root, guard, controller.signal, log, office && {
-        faces: () => office.faces(hub), starting: () => office.starting(hub), receive: inbox => office.receive(hub, inbox),
+        faces: () => office.faces(hub), starting: () => office.starting(hub),
+        async receive(inbox) { await liaison?.settle(hub); await office.receive(hub, inbox); },
         async sync() { await office.sync(hub); await liaison?.scan(hub); } },
         (id, text) => station.answerQuestion(hub, id, text));
     },

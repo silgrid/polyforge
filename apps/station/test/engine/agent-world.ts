@@ -52,6 +52,7 @@ export async function agentWorld(t: TestContext, { antigravity, claude, codexBin
   const boot = () => {
     const services = wiredServices({ state: join(root, 'state'), workspace: root, publicByDefault: () => false, initialOptions: (harness: Harness) => defaults[harness],
       workspaces: { of: (cwd: string) => gone.at ? undefined : [...places, ...bound.keys()].find(place => cwd.startsWith(place)) ?? root, roots: () => [...bound.keys()],
+        bound: async () => [...bound].flatMap(([workspace, names]) => names.map(name => ({ hub: name.slice(0, name.indexOf('/')), project: name.slice(name.indexOf('/') + 1), workspace }))),
         projects: async (at: string) => bound.get(at) ?? projects, protectedPath: () => false, disabledAt: () => false, deletedAt: () => gone.at },
       adapters: { pi: adapter('pi'), claude: claude ?? adapter('claude'), codex: { ...adapter('codex'), ...(codexBinary && { taskLaunch: async () => ({ binary: codexBinary }) as never }) }, antigravity: antigravity ?? adapter('antigravity') } }, undefined, () => {});
     later(t, () => Promise.all([...services.sessions.hosts.values()].map(host => host.close())));

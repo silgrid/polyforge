@@ -79,12 +79,13 @@ AIHubs that gave none (`missing`). `pending` holds what no session has
 `reading` says that the liaison is at it, and `receiver` of a row of `hubs` names the host that
 takes that AIHub's letters when it is another one; then none of them is listed here. A round that waits for an answer has `progress` where the reading host
 tells it, and one whose reader stopped without an answer is `stopped`. With `?profile=` it reads and counts that
-AIHub's rounds alone: no `local` group and no reminders. `GET /api/agent-rounds/{id}` is a round's
+AIHub's rounds alone: no `local` group and no reminders; an empty one is 400. `GET /api/agent-rounds/{id}` is a round's
 letters and `POST /api/agent-rounds/{id}/done` with `{"done": true|false}` marks
 it, both with `?profile=` for one at an AIHub. `POST /api/agent-rounds/{id}/pass` with
 `{"session", "note"?}` gives a pending one to a session of this host; 409 says why it cannot take
 it, 404 that the round waits no more. A paired device gets no `local` group and no reminders, and
-of this host's rounds those nobody has; 403 on any other.
+of this host's rounds those nobody has, and the ones of them marked done since the host started, to
+take that back; 403 on any other.
 
 `GET /api/notices` lists the system notices of the owner's mailbox on this host, newest first, for the
 host user and a paired device alike; it asks no AIHub (`packages/messaging/src/notices.ts`). Each has

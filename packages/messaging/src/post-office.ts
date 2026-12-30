@@ -27,6 +27,7 @@ export type PostOfficePorts = {
   log(line: string): void;
   agents(profile: string): api.AgentRow[] | undefined;
   butler(profile: string, wi: string): LocalAddress | 'ended' | undefined;
+  handed?(profile: string, conversation: string, reader: LocalAddress): boolean;
   now?(): number;
   answerMs?: number;
 };
@@ -72,7 +73,7 @@ export const passedPrefix = (profile: string) => `passed:${profile}:`;
 export const stoppedOf = (letter: string) => `${stoppedLetterPrefix}${letter.slice('msg_'.length)}`;
 
 /** A letter is on disk before AIHub hears of it, and stored in the reader's mailbox before AIHub is told so. */
-export function createPostOffice({ state, mailbox, log, agents, butler, now = Date.now, answerMs = 10_000 }: PostOfficePorts) {
+export function createPostOffice({ state, mailbox, log, agents, butler, handed, now = Date.now, answerMs = 10_000 }: PostOfficePorts) {
   const lines = new Map<string, Line>();
   const awaited = new Map<string, (error: PfError) => void>();
   let changing: NodeJS.Timeout | undefined;
@@ -327,7 +328,7 @@ export function createPostOffice({ state, mailbox, log, agents, butler, now = Da
     }
     const wi = mail.to_agent.startsWith('butler:') ? mail.to_agent.slice('butler:'.length) : undefined;
     if (wi && mailbox.letter(mail.id)) return 'stored';
-    if (mailbox.lettersIn(mailbox.now(to)).some(({ id, covers }) => covers?.includes(mail.id) && id.startsWith(passedPrefix(line.profile)))) return 'stored';
+    if (handed?.(line.profile, mail.conversation_id, to) || mailbox.reached(to).some(({ id, covers, status }) => covers?.includes(mail.id) && id.startsWith(passedPrefix(line.profile)) && status !== 'failed')) return 'stored';
     if (mail.id.startsWith(stoppedLetterPrefix)) {
       mailbox.tell(to, { id: mail.id, from: `${mail.from_agent}@aihub` as HubAddress, text: mail.text, ...(wi && { workItem: wi }) });
       return 'stored';

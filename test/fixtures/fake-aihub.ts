@@ -12,7 +12,6 @@ type Agent = api.AgentRow & { machine: string; closed: boolean };
 
 export class FakeAihub {
   readonly machines = new Map<string, string>();
-  /** By user; without one, the host that asks is it. */
   readonly primary = new Map<string, string>();
   readonly projects = new Map<string, string[]>();
   readonly tickets = new Map<string, { project: string; machine?: string }>();

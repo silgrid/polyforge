@@ -77,8 +77,9 @@ the logical butler box where the letter names the ticket, and marks its unanswer
 owner questions read. Other tickets stay untouched.
 
 A letter to a session its writer started (`agent().startedBy`) is a task: it is stored with
-`task`, `own` or `shared`. It is `shared` when the writer is public to teammates at that moment and
-the turn it writes in does not go back to its user (`forUser`): it does when they opened the turn,
+`task`, `own` or `shared`. It is `shared` when the turn it writes in does not go back to its user
+(`forUser`) and either the writer is public to teammates at that moment or a teammate's letter opened
+that turn, one the liaison passed on included. The turn goes back to its user when they opened it,
 or when the answer to an `own` task did. A turn opened by another letter, by the harness itself (a
 timer, background work) or by the host's own words does not, and a word the user puts into a turn
 leaves it what it is. An
