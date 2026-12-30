@@ -6,8 +6,8 @@ import { failure } from '@polyforge/kernel';
 import { writeFileAtomic } from '@polyforge/settings';
 import { presetIds } from './access/index.ts';
 
-/** `handoverSince`: when `handover` last changed. */
-type Settings = { picks?: AgentPicks; public?: boolean; handover?: AgentHandover; handoverSince?: number };
+/** `handoverSince`: when `handover` last changed. `duty`: the session on duty in each workspace; there while 长期值守 is on. */
+type Settings = { picks?: AgentPicks; public?: boolean; duty?: Record<string, string>; handover?: AgentHandover; handoverSince?: number };
 type Saved = { builtin: Record<string, Settings>; own: (Pick<Agent, 'id' | 'name' | 'note' | 'prompt' | 'opening' | 'openings'> & Settings)[] };
 
 export const maxAgentRequestBytes = 256 * 1024;
@@ -132,6 +132,10 @@ export const agentFields = {
     if (typeof value !== 'boolean') throw failure(400, '公开状态无效。');
     return { public: value };
   },
+  onDuty(value: unknown): Pick<Agent, 'onDuty'> {
+    if (typeof value !== 'boolean') throw failure(400, '长期值守（onDuty）只能写 true 或 false。');
+    return value ? { onDuty: true } : {};
+  },
   handover(value: unknown): Pick<Agent, 'handover'> {
     const written = record(value);
     if (!written) throw failure(400, '交接条件要写成 {"auto": false, "messages": 3000, "megabytes": 0}，三项都可以不写。');
@@ -158,7 +162,8 @@ export function editOf<Fields extends Record<string, (value: unknown) => object>
   return fields[key]!(value) as ReturnType<Fields[keyof Fields]>;
 }
 
-export function createAgents(state: string) {
+/** `adopt`: the sessions an agent finds when 长期值守 is switched on. */
+export function createAgents(state: string, adopt: (id: string) => Record<string, string> = () => ({})) {
   const file = join(state, 'agents.json');
 
   function load(): Saved {
@@ -178,23 +183,23 @@ export function createAgents(state: string) {
   const list = ({ builtin, own }: Saved): Agent[] => [
     ...builtins.map(agent => ({ ...agent, ...builtin[agent.id], builtin: true })),
     ...own.map(agent => ({ ...agent, builtin: false })),
-  ].map(({ picks, handoverSince: _since, ...agent }) => ({ ...agent, ...picks }));
+  ].map(({ picks, handoverSince: _since, duty, ...agent }) => ({ ...agent, ...picks, ...(duty && { onDuty: true }) }));
 
   function write(saved: Saved): void {
     try { writeFileAtomic(file, `${JSON.stringify(saved, null, 2)}\n`); }
     catch { throw failure(503, '无法保存智能体。'); }
   }
 
-  function put({ id, name, note, prompt, opening, openings, handover, public: shared, ...picks }: Omit<Agent, 'builtin'>): void {
+  function put({ id, name, note, prompt, opening, openings, handover, onDuty, public: shared, ...picks }: Omit<Agent, 'builtin'>): void {
     const saved = load(), at = saved.own.findIndex(row => row.id === id), before = saved.own[at];
-    saved.own[at < 0 ? saved.own.length : at] = { id, name, note, prompt, opening, openings, picks, public: shared,
+    saved.own[at < 0 ? saved.own.length : at] = { id, name, note, prompt, opening, openings, picks, public: shared, duty: onDuty ? before?.duty ?? adopt(id) : undefined,
       handover, handoverSince: isDeepStrictEqual(before?.handover, handover) ? before?.handoverSince : Date.now() };
     write(saved);
   }
 
   function change({ action, id, change: setting }: Record<string, unknown>): void {
     if (action !== 'change' && action !== 'delete') throw failure(400, '智能体请求无效。');
-    const edited = action === 'change' ? editOf({ picks: agentFields.picks, public: agentFields.public, handover: agentFields.handover }, setting) : undefined;
+    const edited = action === 'change' ? editOf({ picks: agentFields.picks, public: agentFields.public, onDuty: agentFields.onDuty, handover: agentFields.handover }, setting) : undefined;
     const saved = load();
     const builtin = builtins.find(agent => agent.id === id);
     const at = saved.own.findIndex(agent => agent.id === id);
@@ -203,9 +208,18 @@ export function createAgents(state: string) {
     if (edited) {
       const row = builtin ? saved.builtin[builtin.id] ??= {} : saved.own[at]!, { handover } = row;
       if (record(setting)!.handover) delete row.handover;
-      Object.assign(row, edited);
+      if ('onDuty' in record(setting)!) row.duty = 'onDuty' in edited ? row.duty ?? adopt(id as string) : undefined;
+      else Object.assign(row, edited);
       if (!isDeepStrictEqual(row.handover, handover)) row.handoverSince = Date.now();
     } else saved.own.splice(at, 1);
+    write(saved);
+  }
+
+  /** `session` is the one on duty at `place` from now on. */
+  function post(id: string, place: string, session: string): void {
+    const saved = load(), duty = (saved.builtin[id] ?? saved.own.find(agent => agent.id === id))?.duty;
+    if (!duty) return;
+    duty[place] = session;
     write(saved);
   }
 
@@ -214,5 +228,5 @@ export function createAgents(state: string) {
     return new Map([...Object.entries(builtin), ...own.map((row): [string, Settings] => [row.id, row])]);
   }
 
-  return { read: () => list(load()), handovers, change, put };
+  return { read: () => list(load()), handovers, change, put, post };
 }

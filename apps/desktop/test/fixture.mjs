@@ -383,7 +383,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
   let projectsHub;
   let settingsRead;
   let rows, streams, calls, next, reject, eventFailures, offline, outageRejected, losePrompt, loseAnswer, startFails, lagEcho;
-  let agents, agentSerial, agentDrafts, hostHandover;
+  let agents, agentSerial, agentDrafts, hostHandover, duties;
   let butler, codex, job, jobMode, harnesses, harnessRegistry, clientState, spaces, deleteRefusals, background, detachable;
   let debugOptions;
   let resourcesLayout, resourcesReads, resourcesUsage, resourcesStartedAt, resourcesClockAhead;
@@ -468,6 +468,8 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     loseAnswer = options.loseAnswer ?? false;
     startFails = options.startFails ?? false;
     lagEcho = options.lagEcho ?? false;
+    duties = new Map();
+    for (const agent of agents) takeDuty(agent.id);
     butler = options.butler ? createButler(options.butler === true ? {} : options.butler, rows, publish) : undefined;
     jobMode = options.jobMode;
     job = jobMode && {
@@ -670,7 +672,21 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     return { ...rest, ...(models?.length && { models }), ...(access && { access }) };
   };
   const agentHandover = ({ handover: _handover, ...row }, handover) => ({ ...row, ...(Object.keys(handover).length && { handover }) });
-  const editAgent = (row, { picks, handover, public: shared }) => picks ? agentPicks(row, picks) : handover ? agentHandover(row, handover) : { ...row, public: shared };
+  const agentDuty = ({ onDuty: _onDuty, ...row }, onDuty) => ({ ...row, ...(onDuty && { onDuty }) });
+  const editAgent = (row, { picks, handover, onDuty, public: shared }) => picks ? agentPicks(row, picks) : handover ? agentHandover(row, handover)
+    : onDuty !== undefined ? agentDuty(row, onDuty) : { ...row, public: shared };
+  /** Each place of an agent on duty points at one session, and through those it was handed over to. */
+  const dutyPlace = (agent, cwd) => `${agent} ${matchSpace(cwd) ?? workspaceRoot}`;
+  const heir = id => { const row = rows.get(id); return row?.handedTo ? heir(row.handedTo) : row; };
+  const onDuty = place => { const row = heir(duties.get(place)); return row && !row.archived ? row : undefined; };
+  const isOnDuty = row => Boolean(row.agent) && onDuty(dutyPlace(row.agent.id, row.cwd)) === row;
+  function takeDuty(id) {
+    for (const place of duties.keys()) if (place.startsWith(`${id} `)) duties.delete(place);
+    if (agents.find(row => row.id === id)?.onDuty) for (const row of [...rows.values()].sort((a, b) => b.lastMessageAt - a.lastMessageAt)) {
+      const place = dutyPlace(id, row.cwd);
+      if (row.agent?.id === id && !row.startedBy && !row.archived && !duties.has(place)) duties.set(place, row.id);
+    }
+  }
   const openings = ({ opening, openings, ...row }) => {
     const written = Object.entries(openings ?? {}).filter(([, text]) => text.trim());
     return { ...row, ...(opening?.trim() && { opening }), ...(written.length && { openings: Object.fromEntries(written) }) };
@@ -703,7 +719,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     if (at < 0) return [{ error: '这份草稿已经不在了。' }, 404];
     if (input.action === 'draft-change') {
       if (agentDrafts[at].problem && input.change.prompt === undefined) return [{ error: `设置读不出来：${agentDrafts[at].problem}。` }, 400];
-      agentDrafts[at] = input.change.picks || input.change.handover ? editAgent(agentDrafts[at], input.change)
+      agentDrafts[at] = input.change.picks || input.change.handover || input.change.onDuty !== undefined ? editAgent(agentDrafts[at], input.change)
         : openings({ ...agentDrafts[at], ...input.change, openings: { ...agentDrafts[at].openings, ...input.change.openings } });
       return [agentsReply()];
     }
@@ -717,9 +733,10 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     if (problem) return [{ error: `设置读不出来：${problem}。` }, 400];
     if (!content.name.trim()) return [{ error: '名字须为一行文字，1 到 60 个字。' }, 400];
     if (!content.prompt.trim()) return [{ error: '提示词须有 1 到 20000 个字。' }, 400];
-    const made = { ...content, name: content.name.trim(), note: content.note.trim(), builtin: false }, place = agents.findIndex(row => row.id === made.id);
+    const made = { ...content, name: content.name.trim(), note: content.note.trim(), builtin: false }, place = agents.findIndex(row => row.id === made.id), was = agents[place]?.onDuty;
     if (place < 0) agents.push(made);
     else agents[place] = made;
+    if (made.onDuty !== was) takeDuty(made.id);
     const session = draftSession(input.id);
     agentDrafts.splice(at, 1);
     if (session) session.archived = true;
@@ -1291,9 +1308,10 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
             if (draft >= 0) changeDraft({ action: 'draft-drop', id: input.id });
             agents.splice(at, 1);
           } else {
-            const { picks, handover, public: shared } = input.change;
-            if (!picks && !handover && shared === undefined) return json(response, { error: '智能体请求无效。' }, 400);
+            const { picks, handover, onDuty, public: shared } = input.change;
+            if (!picks && !handover && onDuty === undefined && shared === undefined) return json(response, { error: '智能体请求无效。' }, 400);
             agents[at] = editAgent(agents[at], input.change);
+            if (onDuty !== undefined) takeDuty(input.id);
             if (draft >= 0 && !agentDrafts[draft].problem) agentDrafts[draft] = editAgent(agentDrafts[draft], input.change);
           }
           return json(response, agentsReply());
@@ -1347,6 +1365,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
                 name: name ?? context[0]?.content[0].text ?? agent?.name ?? '新会话', archived, lastMessageAt, seenAt, pinnedAt,
                 ...(name === undefined && !context.length && !agent && { blank: true }),
                 ...(messages !== null && { messageCount: messages ?? context.filter(row => row.role === 'user' || row.role === 'assistant').length }),
+                ...(isOnDuty(rows.get(id)) && { onDuty: true }),
                 workspace: matchSpace(cwd) ?? null, general: cwd === workspaceRoot, ...(modified ? { modified } : {}),
                 ...(deletedAt(cwd) ? { deletedWorkspace: deletedAt(cwd) } : {}) })),
             defaultCwd: workspaceRoot,
@@ -1422,6 +1441,8 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
           if (disabledAt(input.cwd)) return json(response, { error: '工作空间已停用，请先在「设置 → 工作空间」启用。' }, 409);
           const chosen = agents.find(row => row.id === input.agent);
           if (input.agent !== undefined && !chosen) return json(response, { error: '这个智能体已经不在了。' }, 404);
+          const place = chosen?.onDuty && dutyPlace(chosen.id, input.cwd), there = place && onDuty(place);
+          if (there) return json(response, { success: true, sessionId: there.id, harness: there.harness, cwd: there.cwd, agent: there.agent, existing: true, onDuty: true });
           const ready = id => !harnesses || harnesses.get(id).state === 'ready' || harnesses.get(id).updateStatus === 'updating';
           const harness = input.harness ?? chosen.models?.[0].harness ?? candidateHarnesses.find(ready);
           if (!harness) return json(response, { error: '没有可用的 Harness，请先在设置中安装' }, 409);
@@ -1432,7 +1453,9 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
           const id = `fixture-${++next}`;
           const now = Date.now();
           rows.set(id, { id, harness, agent, cwd: input.cwd, context: [], running: false, lastMessageAt: now, counted: 0, seenAt: now, archived: false });
-          return json(response, { success: true, sessionId: id, harness, agent });
+          if (place) duties.set(place, id);
+          for (const [at, on] of duties) if (input.replaces && on === input.replaces) duties.set(at, id);
+          return json(response, { success: true, sessionId: id, harness, agent, ...(isOnDuty(rows.get(id)) && { onDuty: true }) });
         }
         if (streamRoute(response, method, pathname, input)) return;
         const [, owner, taskId, part] = /^\/api\/sessions\/([^/]+)\/background\/([^/]+)\/(output|stop|detach|steer|transcript|worktree)$/.exec(pathname) ?? [];

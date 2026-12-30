@@ -121,8 +121,13 @@ export function reducePanes(layout: PaneLayout, action: PaneAction): PaneLayout 
   if (action.type === 'replace') {
     const owner = listPanes(tree).find(item => item.tabs.some(row => row.id === action.id));
     if (!owner) return reducePanes(layout, { type: 'open', row: action.row, pane: action.pane, fallbackToSelected: true });
+    const shown = owner.active === action.id, there = listPanes(tree).find(item => item.tabs.some(row => row.id === action.row.id));
+    if (there) {
+      const closed = reducePanes(layout, { type: 'close-tab', pane: owner.id, id: action.id });
+      const next = shown && (owner === there || owner.id === selected) ? reducePanes(closed, { type: 'open', row: action.row }) : closed;
+      return owner.id === selected ? next : { ...next, selected };
+    }
     const tabs = owner.tabs.map(row => row.id === action.id ? action.row : row);
-    const shown = owner.active === action.id;
     const updated = updateNode(tree, owner.id, () => ({ ...owner, tabs, active: shown ? action.row.id : owner.active }));
     return { ...layout, tree: updated, reveal: reveal + Number(shown) };
   }

@@ -187,6 +187,19 @@ to any other.
   - A new session begins with 「首选」 again, unless that has used up its allowance and said when it is back: until then the
     next one is used, and a line in the session says so.
   - A model you pick in the session yourself, one that is not in the list, stays.
+- **On duty (「长期值守」).** For an agent that is always at its post, such as one that takes feedback or watches for
+  pull requests. It has one session in each workspace: 「开始会话」 opens it the first time and leads back to it after that,
+  and the opening message is sent only once. With several projects in the workspace there is still one session, and it
+  gets the default opening message.
+  - Switched on, it takes the session you used last with the agent in each workspace; the others stay as they are.
+    Switched off, all of them stay as ordinary sessions. Archive the one on duty and 「开始会话」 opens a new one.
+  - It stays in the sidebar however long nothing happened, also while 「智能体」 is folded, and cannot be pinned.
+  - When it gets too long it goes on in a new session by itself, whatever 「会话自动交接」 says; how long is too long is
+    still set there. The new one starts with the agent's present prompt and first model, and letters to the old one
+    reach it. Set both numbers to 0 and it never changes.
+  - When its model cannot be used, the next backup goes on without asking. When none is left it stops and says why; the
+    next letter, timer or message of yours starts it again.
+  - Sessions that another one starts with this agent are not on duty: each is a new one, as before.
 - **「只看」** is the permission 代码审查, 审方案 and 排查问题 start with: the session cannot edit files but
   can run commands. A command can change files too, and nothing stops that.
 - **A change is for new sessions.** A session keeps the name and prompt it was
@@ -241,10 +254,11 @@ session opened with it.
   tab goes on in the new session with what you had typed and what waited to be sent. A message whose answer was lost is
   not sent again by itself: look in the old session whether it arrived. When the old session was waiting
   for your answer, the new one asks you the same again.
-- **Timers stop.** A session that has any is therefore never handed over by itself. The note asks the new session to set
-  them up again. Only Claude Code tells the host of its timers: those of a Pi extension of your own are not seen.
+- **Timers stop.** A session that has any is therefore never handed over by itself, unless it is on duty. The note asks the new session to set
+  them up again; on a harness without timers it says that it cannot. Only Claude Code tells the host of its timers: those of a Pi extension of your own are not seen.
 - **Take it back.** Press 「换回去」 on top of either session, or restore the old one from 「已归档」: both go on by
-  themselves, and its letters are its own again.
+  themselves, and its letters are its own again. One on duty is not taken back: tell the new session what to do
+  differently, or change the agent's prompt.
 - **Settings.** 「设置 › 此主机 › 运行」 has 「会话自动交接」, 「消息条数」 and 「记录文件大小（MB）」 for all sessions of the host, the
   ticket butlers too. Switched off, a session that long only gets the yellow button; 0 leaves a line out.
   An agent can have its own three, in 「设置」 on its page under 「会话太长时」: what you leave at 「跟随主机」 follows the host. They hold at

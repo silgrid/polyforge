@@ -136,17 +136,17 @@ export class PageClient {
     const { sessions: rows, runningSessionIds, awaitingSessionIds, backgroundSessionIds, defaultCwd } = await this.json(pageSessions.list) as {
       sessions: { id: string; name?: string; cwd: string; harness: Session['harness']; archived?: boolean; public?: boolean; workspace?: string | null;
         general?: boolean; deletedWorkspace?: string; modified?: number; lastMessageAt?: number; messageCount?: number; seenAt?: number; pinnedAt?: number; blank?: boolean; startedBy?: string;
-        agent?: Session['agent']; handedTo?: string; handover?: Session['handover']; modelOut?: Session['modelOut']; age?: Session['age'] }[];
+        agent?: Session['agent']; onDuty?: true; handedTo?: string; handover?: Session['handover']; modelOut?: Session['modelOut']; age?: Session['age'] }[];
       runningSessionIds?: readonly string[]; awaitingSessionIds?: readonly string[]; backgroundSessionIds?: readonly string[];
       defaultCwd?: string };
     const sessions = rows.map(({ id, name, cwd, harness, archived, public: shared, workspace, general, deletedWorkspace, modified,
-      lastMessageAt, messageCount, seenAt, pinnedAt, blank, agent, startedBy, handedTo, handover, modelOut, age }): Session => ({ id, title: name || '未命名会话', cwd,
+      lastMessageAt, messageCount, seenAt, pinnedAt, blank, agent, onDuty, startedBy, handedTo, handover, modelOut, age }): Session => ({ id, title: name || '未命名会话', cwd,
       harness: isCandidateHarness(harness) ? harness : 'unknown', archived: archived === true, ...(shared && { public: true }),
       workspace: workspace ?? null, general: general === true,
       ...(deletedWorkspace && { deletedWorkspace }), ...(modified !== undefined && { modified }),
       ...(lastMessageAt !== undefined && { lastMessageAt }), ...(messageCount !== undefined && { messageCount }),
       ...(seenAt !== undefined && { seenAt }), ...(pinnedAt !== undefined && { pinnedAt }), ...(blank && { blank }), ...(agent && { agent }), ...(startedBy && { startedBy }),
-      ...(handedTo && { handedTo }), ...(handover && { handover }), ...(modelOut && { modelOut }), ...(age && { age }) }));
+      ...(onDuty && { onDuty }), ...(handedTo && { handedTo }), ...(handover && { handover }), ...(modelOut && { modelOut }), ...(age && { age }) }));
     return { sessions, running: [...runningSessionIds ?? []], awaiting: [...awaitingSessionIds ?? []],
       background: [...backgroundSessionIds ?? []], ...(defaultCwd && { defaultCwd }) };
   }
@@ -313,16 +313,16 @@ export class PageClient {
     catch (error) { throw workspaceRefusal(error); }
   }
 
-  async create(start: Harness | { agent: string; project?: string }, cwd: string, replaces?: string): Promise<Session> {
+  async create(start: Harness | { agent: string; project?: string }, cwd: string, replaces?: string): Promise<Session & { existing?: true }> {
     const plain = typeof start === 'string';
     const response = await this.json(pageAgent.create, { body: { type: 'ensure_session', ...(plain ? { harness: start } : start), cwd, replaces } })
       .catch((error: unknown) => { throw plain ? error : workspaceRefusal(error); });
-    const { sessionId, harness, agent } = response;
+    const { sessionId, harness, agent, onDuty, existing } = response;
     if (response.success !== true || !validId(sessionId) || !isCandidateHarness(harness) || (plain && harness !== start)) {
       throw new Error('主机未确认新会话，请刷新列表核对。');
     }
     return { id: sessionId, harness, cwd, title: '新会话', archived: false, workspace: null, general: false,
-      ...(agent === undefined ? { blank: true } : { agent: agent as Session['agent'] }) };
+      ...(agent === undefined ? { blank: true } : { agent: agent as Session['agent'] }), ...(onDuty === true && { onDuty }), ...(existing === true && { existing }) };
   }
 
   async agentDraftSession(draft: string): Promise<Session> {

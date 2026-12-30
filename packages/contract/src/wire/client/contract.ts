@@ -47,6 +47,8 @@ export type Session = {
   /** `project` is `AIHub/name`, and so is a key of an agent's `openings`. */
   agent?: { id: string; name: string; project?: string };
   startedBy?: string;
+  /** The one session of its agent in its workspace. */
+  onDuty?: true;
   /** The session that took over. */
   handedTo?: string;
   /** `over`: the line it passed. `step`: it is being handed over, else it had better be. `since`: when its note was begun. */
@@ -62,9 +64,9 @@ export type AgentPicks = { models?: AgentModel[]; access?: string };
 /** When a session of it is too long; what is left out follows the host, 0 leaves a line out. */
 export type AgentHandover = { auto?: boolean; messages?: number; megabytes?: number };
 export type Agent = { id: string; builtin: boolean; name: string; note: string; prompt: string; opening?: string; openings?: Record<string, string>;
-  public?: boolean; handover?: AgentHandover } & AgentPicks;
+  public?: boolean; onDuty?: boolean; handover?: AgentHandover } & AgentPicks;
 export type AgentDraft = Omit<Agent, 'builtin'> & { fresh?: true; untouched?: true; problem?: string };
-type AgentSetting = { public: boolean } | { picks: AgentPicks } | { handover: AgentHandover };
+type AgentSetting = { public: boolean } | { onDuty: boolean } | { picks: AgentPicks } | { handover: AgentHandover };
 export type AgentChange =
   | { action: 'change'; id: string; change: AgentSetting }
   | { action: 'delete'; id: string }
@@ -224,7 +226,7 @@ type Operations = {
   jobDispatch: [{ key: string; wi: string; profile: string }, JobDispatchView];
   jobOverride: [{ key: string; wi: string; profile: string; step: string; change: JobDispatchChange }, JobDispatchResult];
   history: [{ key: string; id: string; before?: string; tail?: number; from?: string }, History];
-  create: [{ key: string; cwd: string; replaces?: string } & SessionStart, Session];
+  create: [{ key: string; cwd: string; replaces?: string } & SessionStart, Session & { existing?: true }];
   agents: [{ key: string }, AgentsReply];
   changeAgent: [{ key: string; input: AgentChange }, AgentsReply];
   agentDraftSession: [{ key: string; draft: string }, Session];

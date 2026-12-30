@@ -87,15 +87,16 @@ export function SessionRow({ row, place, started, summary, describedBy, icon: Ic
       aria-describedby={[descriptionId, describedBy].filter(Boolean).join(' ')} onClick={onOpen}>
       {status}
       <span className="shell-session-text">
-        <span className="shell-session-title">{row.title}</span>
+        {row.onDuty ? <span className="shell-session-on-duty"><span className="shell-session-title">{row.title}</span><span className="pf-tag" data-tone="blue">值守</span></span>
+          : <span className="shell-session-title">{row.title}</span>}
         <small className="shell-session-meta" title={facts}>{started ? undefined : summary ?? place}{(started || (!summary && !place)) && <RowFacts row={row} started={started} />}</small>
       </span>
-      <span id={descriptionId} className="shell-visually-hidden">{[...summary ? [summary, activity === 'unread' && activityText.unread] : [started ? row.agent ? `智能体 ${row.agent.name}` : '普通会话' : place, facts, activity && activityText[activity]], pinned && '已固定'].filter(Boolean).join(' · ')}</span>
+      <span id={descriptionId} className="shell-visually-hidden">{[...summary ? [summary, activity === 'unread' && activityText.unread] : [started ? row.agent ? `智能体 ${row.agent.name}` : '普通会话' : place, facts, activity && activityText[activity]], row.onDuty && '值守', pinned && '已固定'].filter(Boolean).join(' · ')}</span>
     </button>}
     {pinned && !renaming && <span className="shell-session-pin" title="已固定"><Icon name="pin" /></span>}
     {listed && !renaming && <RailMenu icon={Icon} label={`${row.title} 会话菜单`} items={[
       { label: '重命名', run: () => setRenaming(true) },
-      { label: pinned ? '取消固定' : '固定', run: () => listed.onPin(!pinned) },
+      ...(row.onDuty ? [] : [{ label: pinned ? '取消固定' : '固定', run: () => listed.onPin(!pinned) }]),
       ...(reloadable(row.harness) ? [{ label: '重新加载插件和 MCP', run: listed.onReload }] : []),
       { label: '公开给队友', checked: row.public === true, run: () => listed.onPublish(!row.public) },
       { label: '归档', run: listed.onArchive },

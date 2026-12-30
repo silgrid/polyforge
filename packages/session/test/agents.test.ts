@@ -175,7 +175,7 @@ test('an agent past its limits, or with settings that do not go together, is ref
     ...[{ harness: 'antigravity', effort: 'high' }, { model: { id: 'opus' } }, { effort: 'high' }, { harness: 'pi', model: { id: 'opus' } }, { harness: 'claude', effort: 'minimal' },
       { harness: 'codex', model: { provider: 'openai', id: 'gpt' } }].map(model => [{ models: [model] }, picks] as const),
     [{ access: 'custom' }, '没有这个权限档：custom。'],
-    [{ public: 'yes' }, '公开状态无效。'],
+    [{ public: 'yes' }, '公开状态无效。'], [{ onDuty: 'yes' }, '长期值守（onDuty）只能写 true 或 false。'],
   ] as const) {
     const { prompt, ...settings } = { ...own, ...change };
     assert.throws(() => place({ prompt, agent: JSON.stringify(settings) }), { httpStatus: 400, detail }, JSON.stringify(change).slice(0, 80));

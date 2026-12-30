@@ -3,8 +3,8 @@ import { resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page, Route } from '@playwright/test';
 import { buildSync } from 'esbuild';
-import { add, box, button, changes, content, detail, editor, follow, line, lines, list, logs, lookNote, main, model, models, notes, open, picked, prepare, row,
-  runs, runsWorld, select, shown, stacked, world } from './agents-fixture.ts';
+import { add, box, button, changes, content, detail, editor, follow, line, lines, list, logs, lookNote, main, model, models, notes, open, opens, picked,
+  prepare, prompts, row, runs, runsWorld, select, shown, spaces, stacked, world } from './agents-fixture.ts';
 import { signIn } from './page-fixture.ts';
 import { openPhoneApp } from './phone-fixture.ts';
 import { shot } from './run-world.ts';
@@ -430,6 +430,88 @@ test('a session starts from the page, in a workspace or without one', async ({ p
   expect(await started(page)).toHaveLength(2);
 });
 
+test('an agent on duty has one session in each workspace', async ({ page }) => {
+  const agent = { id: 'opens', name: '代审' }, now = Date.now(), minute = 60_000;
+  const both = { ...opens, openings: { ...opens.openings, 'gmi/polyforge': '看网关这边。' } };
+  await open(page, { empty: true, workspaces: spaces, agents: [both], harnesses: { pi: 'ready', claude: 'ready' }, sessions: [
+    { id: 'older', name: '更早的', cwd: '/fixture/work', agent }, { id: 'latest', name: '最近的', cwd: '/fixture/work', agent }],
+  lastMessageAt: { older: now - 60 * minute, latest: now - 5 * minute } });
+  const sent = changes(page), said = prompts(page), auto = select(page, '自动交接'), fixed = '自动换到新会话';
+  const duty = (within = detail) => within(page).getByRole('switch', { name: '长期值守' });
+  const rail = page.getByRole('complementary', { name: '会话导航' }), pane = page.locator('.conversation-pane[data-selected="true"]');
+  const onDuty = rail.locator('.shell-session-on-duty .shell-session-title');
+  const back = async () => { await rail.getByRole('button', { name: '智能体', exact: true }).click(); await row(page, '代审').click(); };
+  await row(page, '代审').click();
+  await auto.selectOption('只提醒');
+  await expect.poll(() => sent).toHaveLength(1);
+  await expect(auto).toBeEnabled();
+  await duty().check();
+  await expect.poll(() => sent.at(-1)).toEqual({ action: 'change', id: 'opens', change: { onDuty: true } });
+  await expect(auto).toHaveCount(0);
+  await expect(detail(page).getByText(fixed, { exact: true })).toBeVisible();
+  await expect(row(page, '代审').locator('.pf-tag')).toHaveText('值守');
+  await page.reload();
+  await row(page, '代审').click();
+  await expect(duty()).toBeChecked();
+  await expect(detail(page).getByText(fixed, { exact: true })).toBeVisible();
+  await expect(onDuty).toHaveText(['最近的']);
+
+  await button(page, '编辑').click();
+  await expect(duty(content)).toBeChecked();
+  await expect(content(page).getByText(fixed, { exact: true })).toBeVisible();
+  await duty(content).uncheck();
+  await expect.poll(() => sent.at(-1)).toEqual({ action: 'draft-change', id: 'opens', change: { onDuty: false } });
+  await expect(content(page).getByRole('combobox', { name: '自动交接' }).locator('option:checked')).toHaveText('只提醒');
+  await editor(page).getByRole('button', { name: '返回列表' }).click();
+  await expect(duty()).toBeChecked();
+
+  await button(page, '开始会话').click();
+  const menu = page.getByRole('menu', { name: '在哪个工作空间值守？' }).getByRole('menuitem'), there = '已经在值守，点了就过去';
+  await expect(menu).toHaveText([`gmi-ws${there}`, 'osp-ws和 main 比，重点看 Go。', 'notes用默认的开场消息', '不用工作空间在主机根目录打开 · 用默认的开场消息']);
+  await menu.filter({ hasText: 'osp-ws' }).click();
+  await expect(pane).toHaveAttribute('data-session', 'fixture-2');
+  await expect.poll(() => said).toEqual(['和 main 比，重点看 Go。']);
+  await back();
+  await button(page, '开始会话').click();
+  await expect(menu.filter({ hasText: there })).toHaveText([/^gmi-ws/, /^osp-ws/]);
+  await menu.filter({ hasText: 'gmi-ws' }).click();
+  await expect(pane).toHaveAttribute('data-session', 'latest');
+  const existing = page.waitForResponse('**/api/agent/new');
+  await rail.getByRole('button', { name: '在 osp-ws 新建会话', exact: true }).click();
+  const plus = page.getByRole('menu', { name: '新建会话', exact: true }).getByRole('menuitem', { name: /^代审/ });
+  await expect(plus).toHaveText(`代审${there}`);
+  await plus.click();
+  expect(await (await existing).json()).toMatchObject({ existing: true, onDuty: true });
+  await expect(pane).toHaveAttribute('data-session', 'fixture-2');
+  await expect(onDuty).toHaveCount(2);
+  await expect(pane.getByText('待发送', { exact: false })).toHaveCount(0);
+  expect(said).toEqual(['和 main 比，重点看 Go。']);
+
+  await back();
+  await duty().uncheck();
+  await expect(picked(page, '自动交接')).toHaveText('只提醒');
+  await expect(onDuty).toHaveCount(0, { timeout: 15_000 });
+  await duty().check();
+  await expect(row(page, '代审').locator('.pf-tag')).toBeVisible();
+  await expect(onDuty).toHaveCount(2, { timeout: 15_000 });
+  const reading = Promise.withResolvers<void>();
+  await page.route('**/api/sessions', async route => { await reading.promise; await route.fallback(); });
+  await rail.locator('.shell-session-item').filter({ hasText: '最近的' }).hover();
+  await rail.locator('summary[aria-label="最近的 会话菜单"]').click();
+  await rail.getByRole('menuitem', { name: '归档', exact: true }).click();
+  await expect(rail.getByRole('button', { name: /^最近的/ })).toHaveCount(0);
+  await button(page, '开始会话').click();
+  await expect(menu.first()).toHaveText('gmi-ws用默认的开场消息');
+  await page.keyboard.press('Escape');
+  const made = page.waitForRequest('**/api/agent/new');
+  await rail.getByRole('button', { name: '在 gmi-ws 新建会话', exact: true }).click();
+  await plus.click();
+  expect((await made).postDataJSON()).toEqual({ type: 'ensure_session', agent: 'opens', cwd: '/fixture/work' });
+  reading.resolve();
+  await expect(pane).toHaveAttribute('data-session', 'fixture-3');
+  await expect.poll(() => said).toEqual(['和 main 比，重点看 Go。', opens.opening]);
+});
+
 test('a started session is listed at once and stays', async ({ page }) => {
   await open(page, { empty: true, harnesses: { pi: 'ready', claude: 'ready' } });
   await row(page, '代码审查').click();
@@ -563,7 +645,7 @@ const menuScript = buildSync({
       const [log, setLog] = useState([]);
       const say = text => setLog(list => [...list, text]);
       return <><button onClick={event => setAnchor(event.currentTarget)}>加号</button><output>{log.join(' ')}</output>
-        {anchor && <AgentMenu anchor={anchor} icon={() => <i />} agents={agents} workspaces={[]} bare={false} onPick={start => say('pick:' + start?.agent)} onManage={() => say('manage')}
+        {anchor && <AgentMenu anchor={anchor} icon={() => <i />} agents={agents} sessions={[]} workspaces={[]} bare={false} onPick={start => say('pick:' + start?.agent)} onManage={() => say('manage')}
           onClose={() => setAnchor(undefined)} />}</>;
     }
     function Page() {

@@ -145,6 +145,8 @@
 .shell-session-row[aria-current] { color: var(--text); }
 .shell-session-title { color: var(--text); }
 .shell-session-row[aria-current] .shell-session-title { font-weight: var(--pf-ui-medium); }
+.shell-session-on-duty { display: flex; align-items: center; gap: 5px; min-width: 0; }
+.shell-session-on-duty > .pf-tag { flex: none; padding-block: 0; }
 .shell-session-text { display: grid; flex: 1; min-width: 0; gap: 1px; line-height: 1.3; }
 .shell-session-meta { overflow: hidden; color: var(--muted); font-size: max(var(--pf-ui-min-font, 0px), calc(11px * var(--pf-ui-scale, 1))); text-overflow: ellipsis; white-space: nowrap; }
 .shell-session-status { display: grid; place-items: center; flex: none; width: 12px; height: 12px; margin-top: 2px; }
@@ -182,7 +184,7 @@
 @media (hover: hover) {
   .shell-session-item > :is(.shell-session-pin, .shell-group-menu) { position: absolute; inset: 0 0 auto auto; height: 22px; }
   .shell-session-item > .shell-group-menu summary { min-height: 22px; }
-  .shell-session-item:is(:hover, :has(:focus-visible, > .shell-session-pin, > .shell-group-menu[open])) .shell-session-title { margin-inline-end: 24px; }
+  .shell-session-item:is(:hover, :has(:focus-visible, > .shell-session-pin, > .shell-group-menu[open])) .shell-session-text > :first-child { margin-inline-end: 24px; }
 }
 .shell-pins-line { width: calc(100% - 12px); margin: 3px 6px; border: 0; border-top: var(--hair) solid var(--line); }
 .shell-session-restore { flex: none; min-height: 24px; padding: 2px 7px; color: var(--blue); font-size: calc(11px * var(--pf-ui-scale, 1)); }
