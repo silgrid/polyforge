@@ -139,12 +139,12 @@ export function createSending(scope: Scope, { pendingNow, composerUpdate, notify
       else outbox.update(id, requestId, { state: 'delivered', went: undefined });
       if (entry.harness) {
         if (now === id) shown(requestId);
-        // The list then brings the tab to the session that took over.
         notify.current.onActivity?.();
         void history.read();
       } else if (!delivery) took(requestId);
     } catch (failure) {
-      if (!outbox.list(id).some(item => item.requestId === requestId && item.state === 'sending')) { /* Seen in the history, or stopped. */ }
+      const seenOrStopped = !outbox.list(id).some(item => item.requestId === requestId && item.state === 'sending');
+      if (seenOrStopped) {}
       else if (failure instanceof AnswerLost) requeue({ went: mode });
       else if (failure instanceof HostUnavailable) requeue({});
       else if (failure instanceof TurnRefused) {
@@ -234,8 +234,7 @@ export function createSending(scope: Scope, { pendingNow, composerUpdate, notify
       }
     },
     notice(text: string) { lastNotice = text; },
-    /** Whether it took back words that change the harness, which the host has not had. */
-    halted() {
+    takeBackUnsentSwitch() {
       const entry = outbox.list(id).find(item => item.harness && item.state === 'sending' && !item.went), error = '已停止，没有发出。';
       if (!entry) return false;
       outbox.update(id, entry.requestId, { state: 'failed', error, stops: undefined });

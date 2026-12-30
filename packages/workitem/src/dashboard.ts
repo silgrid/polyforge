@@ -190,8 +190,8 @@ function readError(problem: ReadFailure, message: string) {
   });
 }
 
-export function createDashboardService({ source, cwd, scope, builtin, now = Date.now }: {
-  source: DashboardSource; cwd: string; scope: WorkspaceScope; builtin?: () => Promise<DefaultHub>; now?: () => number;
+export function createDashboardService({ source, cwd, scope, builtin, now = Date.now, machinesRevision }: {
+  source: DashboardSource; cwd: string; scope: WorkspaceScope; builtin?: () => Promise<DefaultHub>; now?: () => number; machinesRevision?: (profile: string) => number;
 }): Service<DashboardInput, Data> {
   const shared = keptReads(now);
   const at = (profile: string, timeoutMs = readTimeoutMs) => ({ profile, cwd, timeoutMs });
@@ -262,7 +262,7 @@ export function createDashboardService({ source, cwd, scope, builtin, now = Date
         ? { failure: readFailure('机群实时数据', '读取机群实时数据', 'fleet live', at(profile), readTimeoutMs, result, '机群实时数据') } : { value: result };
     });
 
-  const machinesRead = (profile: string) => shared(['machines list', profile], keptMs, async (): Promise<Read<Data>> => {
+  const machinesRead = (profile: string) => shared(['machines list', profile, machinesRevision?.(profile)], keptMs, async (): Promise<Read<Data>> => {
     const result = await source.machines(at(profile));
     const doc = result instanceof PfRefusal ? undefined : record(result);
     return Array.isArray(doc?.machines) ? { value: doc }

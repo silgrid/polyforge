@@ -24,7 +24,6 @@ export type PendingSend = {
   /** Where the next model was asked for, and what the host had told the one before: it may say this again itself. */
   asked?: { in: string; after?: string };
   harness?: Harness;
-  /** What changing it would stop: the user is asked. */
   tasks?: readonly Pick<BackgroundTask, 'taskId' | 'kind' | 'label'>[];
 };
 

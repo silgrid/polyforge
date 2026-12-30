@@ -1,4 +1,4 @@
-// carries: packages/session/src/service/carry.ts
+// carries: packages/session/src/carry.ts
 import assert from 'node:assert/strict';
 import { mkdtemp, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { letterText, type Agent } from '@polyforge/contract';
 import { rulesOf, sessionRules } from '../src/adapters/session-rules.ts';
-import { carriedText, carry } from '../src/service/carry.ts';
+import { carriedText, carry } from '../src/carry.ts';
 import { SessionStore, type Session, type ToolProjection } from '../src/store.ts';
 
 const carried = (store: SessionStore, old: Session) => carriedText(carry(store, old, 'pi')!);

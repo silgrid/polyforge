@@ -12,7 +12,6 @@ const T = { timeout: 30_000 };
 const said = (role: string, text: string) => ({ role, content: [{ type: 'text', text }] });
 const wordsOf = (row: any) => row.content?.[0]?.text as string;
 
-/** A conversation in three stretches: Claude Code, Codex, Claude Code again. */
 async function world(t: TestContext) {
   const w = await switchWorld(t), { store, row, heard } = w, ask = async (...given: Parameters<typeof w.page>) => (await w.page(...given)).value as any;
   const rounds = (id: string, name: string, count: number) => {
@@ -116,11 +115,11 @@ test('a restart removes a stretch that never took over and finishes one that had
   store().append(lost.id, said('user', '接着做'));
   const next = store().create('codex', w.root, { taking: third });
   store().update(next, { taking: undefined, continues: third, switchedBy: 'r1' });
-  assert.equal(store().now(third), third);
+  assert.equal(store().latestStretch(third), third);
   await w.restart();
   assert.equal(row(lost.id), undefined);
   assert.deepEqual([row(third).archived, row(third).handedTo, row(helper).startedBy], [true, next.id, next.id]);
-  assert.equal(store().now(third), next.id);
+  assert.equal(store().latestStretch(third), next.id);
 });
 
 test('a started session left with an early stretch goes to the last one, in whatever order a restart reads them', T, async t => {
@@ -149,7 +148,7 @@ test('a session begun from a message after the line knows what was carried and s
   assert.deepEqual([row(child).carried?.said[0]!.text, row(child).continues, row(child).switchedBy], ['pi 带的历史', undefined, undefined]);
   assert.deepEqual(store().history(child, 50).messages.map(wordsOf), ['pi 问 1', 'pi 答 1']);
   await w.restart();
-  assert.equal(store().now(first), pi);
+  assert.equal(store().latestStretch(first), pi);
   await w.ask(await w.session('codex', '同事'), first, '还在吗');
   await heard(pi, /还在吗/);
   assert.equal(w.latest(child), undefined);

@@ -76,6 +76,38 @@ test('machine views use the machines refusal wording; user operations keep their
   assert.equal(write.body.error, '只有 AIHub 管理员能管理用户。');
 });
 
+test('an admin removes a lost machine; each refusal says why', async t => {
+  const f = await fixture(t, { cells: registryRows(['team', 'serving'], ['public', 'serving']), hubs: { team: hub('usr_admin'), public: hub('usr_zhang') } });
+  const remove = async (profile = 'team', extra: Record<string, unknown> = {}) => {
+    const { status, body } = await f.post({ action: 'machine-remove', profile, machine: 'laptop', ...extra });
+    return [status, body.error, body.outcome];
+  };
+  const answered = (code: string, reason?: string, extra: Record<string, unknown> = {}) => {
+    f.hubs.world.faults = { 'team/machine-remove': { refuse: code, detail: 'said by AIHub', ...(reason && { extra: { reason, ...extra } }) } };
+  };
+  assert.deepEqual((await f.post({ action: 'machine-remove', profile: 'team', machine: 'laptop' })).body, { ok: true });
+  assert.deepEqual(f.hubs.calls().at(-1), { profile: 'team', request: 'DELETE /api/v1/machines/laptop' });
+  assert.equal((await f.post({ action: 'machine-remove', profile: 'team', machine: 'laptop' }, {})).status, 403);
+  for (const extra of [{ machine: '' }, { machine: 7 }, { note: 1 }]) assert.equal((await remove('team', extra))[0], 400);
+
+  assert.deepEqual(await remove('public'), [403, '没有权限管理这个 AIHub 的主机。', 'refused']);
+  answered('CORE-409', 'MACHINE_ONLINE');
+  assert.deepEqual(await remove(), [409, '这台机器又上线了，没有移除。', 'refused']);
+  answered('CORE-404');
+  assert.deepEqual(await remove(), [404, 'AIHub 里没有这台机器，请刷新。', 'refused']);
+  answered('CORE-409', 'MACHINE_HOLDS_WORK', { held_slugs: 'web#212 web#214' });
+  assert.deepEqual(await remove(), [409, '这台机器手上还有工单：web#212、web#214。先强制接管（在会话里让 AI 做），再来移除。', 'refused']);
+  const many = Array.from({ length: 50 }, (_, index) => `${'long-project-name-'.repeat(2)}abcd#${1000 + index}`);
+  answered('CORE-409', 'MACHINE_HOLDS_WORK', { held_slugs: many.join(' ') });
+  const [, said] = await remove();
+  assert.ok(many.join('、').length > 2000);
+  assert.ok(said.includes(`：${many.join('、')}。`), said);
+  for (const status of [404, 405]) {
+    f.hubs.world.hubs.team.oldAihub = status;
+    assert.deepEqual(await remove(), [501, 'AIHub 还没升级到能移除机器的版本。', 'refused']);
+  }
+});
+
 test('who the key is on each serving Cell: an admin, a writer; a Cell not running is not asked', { timeout: 30_000 }, async t => {
   const f = await fixture(t, {
     cells: registryRows(['team', 'serving'], ['public', 'degraded'], ['broken', 'invalid']),
