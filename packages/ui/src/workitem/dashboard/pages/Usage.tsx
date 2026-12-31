@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { harnessName } from '@polyforge/ui/kit/browser';
+import { Loading } from '@polyforge/ui/kit/components';
 import type { DashboardPageProps } from '../board.ts';
 import { ChartLegend, ColumnsChart, DataTable, harnessTone, RankBars } from '../charts/index.ts';
 import type { LegendItem, RankBarRow } from '../charts/index.ts';
@@ -10,7 +11,7 @@ import {
   buildUsageModel,
   formatTokens,
   partsTip,
-  quotaStatus,
+  quotaReason,
   type UsageModel,
   type UsageRankItem,
 } from './usage.ts';
@@ -23,7 +24,8 @@ function SpendCard({ page, model }: { page: DashboardPageProps; model: UsageMode
   const { filter, hubs, phone, reads, onOpenDrawer } = page;
   const title = `${everyWord(filter.range)}用了多少`;
   const late = sinceText(model.since, filter.from);
-  const totalWord = `${late ? '共' : `${rangeWord(filter.range)}共`} ${formatTokens(model.total)} Token（含读缓存，包括主会话和工作流）`;
+  const totalLead = late ? '共' : `${rangeWord(filter.range)}共`;
+  const totalWord = `${totalLead} ${formatTokens(model.total)} Token（含读缓存，包括主会话和工作流）`;
   const unprojected = model.unprojectedTokens > 0
     ? `另有 ${formatTokens(model.unprojectedTokens)}没有项目，只算在全部里`
     : undefined;
@@ -71,7 +73,7 @@ function SpendCard({ page, model }: { page: DashboardPageProps; model: UsageMode
 }
 
 function QuotaCard({ page }: { page: DashboardPageProps }) {
-  const { now, reads, renderQuotaMeters } = page;
+  const { now, reads, renderQuotaMeters, quotaAge } = page;
   const accounts = reads.quota.value?.accounts ?? [];
   const note = accounts.length > 0 ? `${accounts.length} 个账号，不分项目` : '不分项目';
 
@@ -79,14 +81,15 @@ function QuotaCard({ page }: { page: DashboardPageProps }) {
     <SliceBody slice={reads.quota} what="账号额度" empty={accounts.length === 0} emptyText="还没有已登录的账号。">
       <ul className="usage-quota">
         {accounts.map(account => {
-          const status = quotaStatus(account.quota, now);
+          const age = quotaAge(account.quota, now);
+          const reason = quotaReason(account.quota);
           return <li key={`${account.harness}:${account.account}`}>
             <header className="usage-quota-head">
               <strong>{account.name}</strong>
-              <small data-stale={status.stale ? '' : undefined}>{status.text}</small>
+              <small data-stale={age.stale ? '' : undefined}>{age.text}</small>
             </header>
             {renderQuotaMeters(account.quota)}
-            {status.reason && <p className="usage-quota-note">{status.reason}</p>}
+            {reason && <p className="usage-quota-note">{reason}</p>}
           </li>;
         })}
       </ul>
@@ -119,17 +122,18 @@ function RankCard({ title, what, items, page }: {
 }
 
 function TicketsCard({ page, model }: { page: DashboardPageProps; model: UsageModel }) {
-  const rows: RankBarRow[] = model.tickets.slice(0, TOP_LIMIT).map(item => ({
-    key: item.key,
-    name: item.name,
-    value: item.parts.total,
-    tip: partsTip(item.name, item.parts),
-    onClick: () => page.onOpenDrawer({ kind: 'ticket', hub: item.hub, id: item.wi, fallback: item.entry }),
+  const rows: RankBarRow[] = model.tickets.slice(0, TOP_LIMIT).map(({ key, name, parts, entry }) => ({
+    key,
+    name,
+    value: parts.total,
+    tip: partsTip(name, parts),
+    onClick: entry && (() => page.onOpenDrawer({ kind: 'ticket', hub: entry.hub, id: entry.ticket.id, fallback: entry })),
   }));
+  const listing = page.reads.tickets.some(slice => slice.reading && !slice.value);
   return <Tile cols={4} title="哪张票用得多" note="主会话除外">
-    <SliceBody slice={page.reads.usage} what="工单用量" empty={rows.length === 0} emptyText="这段时间没有记到工单用量。">
+    {listing ? <Loading what="工单" /> : <SliceBody slice={page.reads.usage} what="工单用量" empty={rows.length === 0} emptyText="这段时间没有记到工单用量。">
       <RankBars rows={rows} stack format={formatTokens} />
-    </SliceBody>
+    </SliceBody>}
   </Tile>;
 }
 

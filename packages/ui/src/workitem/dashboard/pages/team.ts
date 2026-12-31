@@ -96,13 +96,9 @@ function buildPairs(
 
   for (const row of letters) {
     letterTotal += row.count;
-    const rankA = order.get(row.a) ?? Number.MAX_SAFE_INTEGER;
-    const rankB = order.get(row.b) ?? Number.MAX_SAFE_INTEGER;
-    const ordered = rankA !== rankB
-      ? (rankA < rankB ? [row.a, row.b] : [row.b, row.a])
-      : [row.a, row.b].sort();
-    const key = `${ordered[0]}\0${ordered[1]}`;
-    const label = `${names.get(ordered[0]!) ?? ordered[0]!} ↔ ${names.get(ordered[1]!) ?? ordered[1]!}`;
+    const [first, second] = order.get(row.a)! < order.get(row.b)! ? [row.a, row.b] : [row.b, row.a];
+    const key = `${first}\0${second}`;
+    const label = `${names.get(first)!} ↔ ${names.get(second)!}`;
     const entry = grouped.get(key) ?? { label, count: 0, byAt: new Map<number, number>() };
     entry.count += row.count;
     entry.byAt.set(row.at, (entry.byAt.get(row.at) ?? 0) + row.count);
@@ -246,7 +242,7 @@ function collectPersonWork(
   }
 
   for (const item of rawStarts) {
-    const key = item.project && hubProfile ? projectKey(hubProfile, item.project) : undefined;
+    const key = item.project ? projectKey(hubProfile, item.project) : undefined;
     if (!matchesProject(key, filter.project)) continue;
     const list = startsByPerson.get(item.person) ?? [];
     list.push(item);
@@ -267,7 +263,8 @@ export function buildTeamSummary(input: {
   const hub = hubs.find(item => item.profile === hubProfile);
   const ticketSlice = reads.tickets.find(slice => slice.profile === hubProfile);
   const { pageProblem, ticketProblem } = resolveProblems(hub, hubProfile, reads.team, ticketSlice);
-  const loading = !pageProblem && reads.team.reading && !reads.team.value;
+  const ticketsLoading = Boolean(ticketSlice && !ticketProblem && ticketSlice.reading && !ticketSlice.value);
+  const loading = !pageProblem && ((reads.team.reading && !reads.team.value) || ticketsLoading);
   const buckets = timeBuckets(filter.range, now);
 
   const rawPeople = reads.team.value?.people ?? [];

@@ -37,16 +37,18 @@ export function Tile({ cols = 12, title, note, side, rows, kind, className, sect
   </section>;
 }
 
-export function DeadTile({ label, heading, message, onRetry }: {
+export function DeadTile({ label, heading, message, onRetry, action }: {
   label: string;
   heading: string;
   message: string;
   onRetry?: () => void;
+  action?: { label: string; onClick: () => void };
 }) {
+  const button = action ?? (onRetry ? { label: '再试一次', onClick: onRetry } : undefined);
   return <section className="tile dash-dead" style={{ '--cols': 12 } as CSSProperties} aria-label={label}>
     <h2>{heading}</h2>
     <p>{message}</p>
-    {onRetry && <Button size="small" onClick={onRetry}>再试一次</Button>}
+    {button && <Button size="small" onClick={button.onClick}>{button.label}</Button>}
   </section>;
 }
 

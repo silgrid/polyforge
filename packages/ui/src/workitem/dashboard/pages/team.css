@@ -1,9 +1,3 @@
-.person-face {
-  display: grid; flex: none; place-items: center; width: 34px; height: 34px;
-  border-radius: 50%; corner-shape: round; background: var(--text); color: var(--surface);
-  font-weight: var(--pf-ui-medium);
-}
-
 .crew { display: flex; flex-wrap: wrap; overflow: hidden; border-top: var(--hair) solid var(--line); }
 .crew article {
   flex: 1 1 280px; display: flex; flex-direction: column; gap: 12px; min-width: 0;

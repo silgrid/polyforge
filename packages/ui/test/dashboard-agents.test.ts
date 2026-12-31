@@ -270,6 +270,7 @@ test('focus="live" filters the sessions card to running, awaiting, and backgroun
     openSettings: () => {},
     renderSessionMark: () => null,
     renderQuotaMeters: () => null,
+    quotaAge: () => ({ text: '额度未知', stale: false }),
     waitingAsks: [],
     waitingSessions: [],
   };

@@ -10,8 +10,8 @@ import {
   dashboardPages, followProjectFilter, hasScopeSwitch, isTicketIdle, matchesProject, pageScope, parseProjectFilter,
   projectDisplay, projectKey,
 } from '../src/workitem/dashboard/board.ts';
-import { timeRange } from '../src/workitem/dashboard/charts/buckets.ts';
-import { dashApi, usageBoundaries } from '../src/workitem/dashboard/reads.ts';
+import { timeBuckets, timeRange } from '../src/workitem/dashboard/charts/buckets.ts';
+import { bucketEdges, dashApi } from '../src/workitem/dashboard/reads.ts';
 
 const forbiddenWords = ['工作站', '客户端', '宿主机', 'Cell'];
 const HOUR = 60 * 60_000;
@@ -153,10 +153,10 @@ test('dashboard API paths carry only the parameters given', () => {
   assert.equal(dashApi.usage([100, 200, 300]), '/api/dashboard/usage?at=100,200,300');
 });
 
-test('usageBoundaries emits strictly increasing slot edges within the 32-edge API limit', () => {
+test('the usage read asks for strictly increasing slot edges within the 32-edge API limit', () => {
   const now = new Date(2026, 11, 31, 14, 30, 0).getTime();
   for (const [range, expected] of [['today', 16], ['7d', 8], ['30d', 31]] as const) {
-    const at = usageBoundaries(range, now);
+    const at = bucketEdges(timeBuckets(range, now));
     assert.equal(at.length, expected);
     assert.ok(at.length >= 2 && at.length <= 32);
     for (let i = 1; i < at.length; i++) assert.ok(at[i]! > at[i - 1]!);

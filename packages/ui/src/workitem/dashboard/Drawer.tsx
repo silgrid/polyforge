@@ -85,20 +85,23 @@ function resolveTicketEntry(open: DrawerTicket, reads: DashboardReads): DrawerTi
 }
 
 function DrawerSection<T>({
-  label, items, keyOf, render,
+  label, heading, note, items, keyOf, render,
 }: {
-  label: string;
+  label?: string;
+  heading?: string;
+  note?: string;
   items?: readonly T[];
   keyOf: (item: T, index: number) => string;
   render: (item: T) => ReactNode;
 }) {
   if (!items || items.length === 0) return null;
   return <section>
-    <h4>{label} {items.length}</h4>
+    <h4>{heading ?? `${label} ${items.length}`}</h4>
     <ul className="lines">
       {items.slice(0, LIST_LIMIT).map((item, index) => <li key={keyOf(item, index)}>{render(item)}</li>)}
     </ul>
     {items.length > LIST_LIMIT && <p className="blank">只列最近 {LIST_LIMIT} 条。</p>}
+    {note && <p className="blank">{note}</p>}
   </section>;
 }
 
@@ -258,22 +261,16 @@ export function Drawer({
                 </span>
               </button>}
             />
-            {open.records && open.records.items.length > 0 && <section>
-              <h4>{open.records.label}</h4>
-              <ul className="lines">
-                {open.records.items.slice(0, LIST_LIMIT).map((item, index) => <li key={`${item.title}-${item.detail ?? ''}-${index}`}>
-                  <div className="line">
-                    <strong>{item.title}</strong>
-                    {item.detail && <small>{item.detail}</small>}
-                  </div>
-                </li>)}
-              </ul>
-              {open.records.items.length > LIST_LIMIT && <p className="blank">只列最近 {LIST_LIMIT} 条。</p>}
-              {open.records.note && <p className="blank">{open.records.note}</p>}
-            </section>}
-            {!open.tickets?.length && !open.tasks?.length && !open.runs?.length && !open.letters?.length && !open.records?.items.length && (
-              <p className="blank">这段时间没有记录。</p>
-            )}
+            <DrawerSection
+              heading={open.records?.label}
+              note={open.records?.note}
+              items={open.records?.items}
+              keyOf={(item, index) => `${item.title}-${item.detail ?? ''}-${index}`}
+              render={item => <div className="line">
+                <strong>{item.title}</strong>
+                {item.detail && <small>{item.detail}</small>}
+              </div>}
+            />
           </>}
       </div>
     </aside>
