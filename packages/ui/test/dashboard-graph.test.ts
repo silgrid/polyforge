@@ -182,11 +182,11 @@ test('layout produces identical coordinates on repeated runs and shuffled inputs
   );
 });
 
-test('places people and timers in column 0, sessions in column 1, agents in column 2', () => {
+test('places people in column 0, sessions and timers in column 1, agents in column 2', () => {
   const layout = layoutGraph(makeMediumData(), { width: 760 });
   const byId = new Map(layout.nodes.map(n => [n.id, n]));
   assert.equal(byId.get('p:alice')?.column, 0);
-  assert.equal(byId.get('t:daily')?.column, 0);
+  assert.equal(byId.get('t:daily')?.column, 1);
   assert.equal(byId.get('s:order')?.column, 1);
   assert.equal(byId.get('a:code')?.column, 2);
   assert.ok(byId.get('p:alice')!.x < byId.get('s:order')!.x);
@@ -289,9 +289,10 @@ test('nodes never overlap and edges never cross node boxes across desktop, dense
   assertEdgesClearNodes(mediumPhone.nodes, mediumPhone.edges);
   const alicePhone = mediumPhone.nodes.find(n => n.id === 'p:alice')!;
   const timerPhone = mediumPhone.nodes.find(n => n.id === 't:daily')!;
+  const sessionPhone = mediumPhone.nodes.find(n => n.id === 's:order')!;
   assert.equal(alicePhone.w, 34);
-  assert.equal(timerPhone.w, 60);
-  assert.equal(alicePhone.x + alicePhone.w / 2, timerPhone.x + timerPhone.w / 2);
+  assert.equal(timerPhone.x, sessionPhone.x);
+  assert.equal(timerPhone.w, sessionPhone.w);
   assert.equal(timerPhone.label, '每日巡检');
 
   const threeCharPhone = layoutGraph({
