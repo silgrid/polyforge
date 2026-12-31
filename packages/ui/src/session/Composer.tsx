@@ -24,8 +24,8 @@ import { QuotedCard } from './QuotedCard.tsx';
 
 type Pane = ReturnType<typeof useSessionPane>;
 
-export function Composer({ state: pane, panel: { transport, connection, onActivity } }: { state: Pane; panel: PanelProps }) {
-  const { session, updateComposer, onForgetFork, pickHarness, onManageConnections, readOnly, record,
+export function Composer({ state: pane, panel: { transport, connection, onActivity, runs = [] } }: { state: Pane; panel: PanelProps }) {
+  const { session, closed, updateComposer, onForgetFork, pickHarness, onManageConnections, readOnly, record,
     showLocation, unavailable, history, tools, status, loading, ready, letter, attachments, references, mentions, attaching, editing,
     pending, sending, stopPending, stopOverdue, dialogs, tasks, setDetail, setGiven, reveal, setReveal, error, fileLinks, usage, input,
     feedback, sessionOptions, noModels, permissions, queuedMessages,
@@ -37,7 +37,7 @@ export function Composer({ state: pane, panel: { transport, connection, onActivi
   const onGone = () => (input.current ?? pane.scroll.thread.current?.closest('dialog'))?.focus({ preventScroll: true });
   const asking = started.filter(({ state }) => state === 'awaiting');
   const asked = asking.map(({ row }) => <StartedDialogs key={row.id} transport={transport} connectionKey={connection.key} row={row} onActivity={onActivity} />);
-  const background = <SessionBackground harness={pane.known} items={runningWork(tools, history.tools, tasks)} started={started} onStarted={id => { setDetail(undefined); setGiven(id); }}
+  const background = <SessionBackground harness={pane.known} items={runningWork(tools, history.tools, tasks)} runs={runs} started={started} onStarted={id => { setDetail(undefined); setGiven(id); }}
     onOpen={key => { setDetail(undefined); setGiven(undefined); setReveal({ key }); }} reveal={reveal} asked={asking.at(-1)?.row.id ?? dialogs.at(-1)?.dialog.id}
     onDetail={taskId => { setGiven(undefined); setDetail(tasks.find(task => task.taskId === taskId)); }} onGone={onGone} />;
   if (record) return <div className="session-dock"><div className="session-dock-column">
@@ -62,7 +62,7 @@ export function Composer({ state: pane, panel: { transport, connection, onActivi
         {forkPhase === 'submitting' && <p className="session-notice" role="status">正在创建新会话…</p>}
         {forkPhase === 'unknown' && <div className="session-notice session-notice-action" role="alert">{forkUnknownText}
           {onForgetFork && <button type="button" className="session-link" onClick={onForgetFork}>已核对</button>}</div>}
-        {editing && !session.archived && <div className="session-notice session-notice-action" role="status">从此处编辑：发送后替换这条消息及之后的对话。
+        {editing && !closed && <div className="session-notice session-notice-action" role="status">从此处编辑：发送后替换这条消息及之后的对话。
           <button type="button" className="session-link" disabled={sending} onClick={cancelEdit}>取消编辑</button></div>}
         {stopPending && showStop && <p className="session-notice" role="status">已发起停止，等待主机确认。</p>}
         {stopOverdue && status.running && <p className="session-notice" role="status">主机尚未确认停止，会话仍在运行。</p>}
@@ -71,7 +71,7 @@ export function Composer({ state: pane, panel: { transport, connection, onActivi
         {status.awaiting && !dialogs.length && <p className="session-notice" role="status">正在等待输入请求；未显示时可在此停止。</p>}
         {modelOut && <ModelOut key={modelOut.tried.length} out={modelOut} harness={session.harness} models={catalogModels} onNext={nextModel} />}
         {unavailable && <p className="muted">{unavailable}</p>}
-        {session.archived && (readOnly ? <div className="session-notice session-notice-action" role="note">
+        {closed && (readOnly ? <div className="session-notice session-notice-action" role="note">
           工作空间「{readOnly.workspace}」{readOnly.removedWorkspaceLabel}，此会话只读：可以查看、复制消息，或另起新会话继续。
           {readOnly.onContinue && <button type="button" className="session-link" disabled={loading}
             onClick={() => readOnly.onContinue!(continuation(session, readOnly.workspace, readOnly.removedWorkspaceLabel, messages))}>另起新会话继续</button>}
@@ -86,7 +86,7 @@ export function Composer({ state: pane, panel: { transport, connection, onActivi
         <SessionState word={unavailable ? '只读' : needsConfirmation ? '待你确认' : state} />
         <AwaitedLetters session={session.id} sessions={connection.list.sessions} running={status.running} onGone={onGone} />
         {background}
-        {needsConfirmation && showStop && !session.archived && stopButton(pane, false)}
+        {needsConfirmation && showStop && !closed && stopButton(pane, false)}
         {feedback && <FeedbackAction feedback={feedback} workspace={session.workspace ?? undefined}
           refusal={summaryRefusal} summarize={summarize} />}
         {handover && <HandoverPopover handover={handover} onGone={onGone} />}
@@ -95,7 +95,7 @@ export function Composer({ state: pane, panel: { transport, connection, onActivi
         data-harness={session.harness}
         onSubmit={(event: FormEvent) => {
           event.preventDefault();
-          void submit(status.running ? 'steer' : undefined);
+          void submit(status.running && !pane.asked ? 'steer' : undefined);
         }} onKeyDown={event => {
           if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
           if (event.key === 'Escape' && showStop && !stopDisabled && !status.awaiting && !dialogs.length) {
@@ -103,7 +103,7 @@ export function Composer({ state: pane, panel: { transport, connection, onActivi
             void stop();
           }
         }}>
-        {session.archived ? <div className="session-composer-box"><div className="session-input-row">{actions}</div></div> : <>
+        {closed ? <div className="session-composer-box"><div className="session-input-row">{actions}</div></div> : <>
           {menus.menu}
           <SessionAttachments value={attachments} disabled={attaching} busy={attaching}
             onAdd={files => void addAttachments(files)}
@@ -149,7 +149,7 @@ function stopButton({ stopping, stopDisabled, needsConfirmation, stop }: Pane, t
 }
 
 function SendActions({ pane }: { pane: Pane }) {
-  const { session, status, onAnswer, phone, sendKey, draft, hasDraft, canDeliver, canSend, noModels, switching, changing, answering, showStop, needsConfirmation,
+  const { closed, status, asked, phone, sendKey, draft, hasDraft, canDeliver, canSend, noModels, switching, changing, showStop, needsConfirmation,
     paused, resume, resuming, resumeFailed, loading, retrying, sending, sessionOptions, submit } = pane;
   const sendShortcut = phone ? undefined : sendKey === 'modifier' ? 'Ctrl/⌘+Enter' : 'Enter';
   const sendKeys = phone ? undefined : sendKey === 'modifier' ? 'Control+Enter Meta+Enter' : 'Enter';
@@ -157,21 +157,21 @@ function SendActions({ pane }: { pane: Pane }) {
   const followUpKeys = !phone ? 'Alt+Enter' : undefined;
   return <div className="session-send-group">
     <div className="session-actions">
-      {!session.archived && status.running && !changing && !status.awaiting && !onAnswer && <>
+      {!closed && status.running && !changing && !status.awaiting && !asked && <>
         <button type="button" className="session-turn" data-tap title={keyed('在当前回复及其工具调用完成后送达', sendShortcut)}
           aria-keyshortcuts={sendKeys} disabled={!canDeliver || !hasDraft} onClick={() => void submit('steer')}>引导</button>
         <button type="button" className="session-turn" data-tap aria-keyshortcuts={followUpKeys}
           title={keyed('这一轮结束后发送', followUpKeys)}
           disabled={!canDeliver || !hasDraft} onClick={() => void submit('followUp')}>排队</button>
       </>}
-      {onAnswer && showStop && stopButton(pane)}
-      {needsConfirmation && !session.archived && !onAnswer
+      {asked && showStop && stopButton(pane)}
+      {needsConfirmation && !closed && !asked
         ? <button type="button" className="primary session-command session-send" data-tap aria-label="发送" disabled><SessionIcon name="send" /></button>
-        : showStop && !onAnswer ? stopButton(pane)
-        : !session.archived && <button type="submit" className="primary session-command session-send" data-tap aria-label="发送"
-          title={keyed(onAnswer ? '发送正式答复' : '发送', sendShortcut)} aria-keyshortcuts={sendKeys}
-          disabled={onAnswer ? answering || !draft.trim() : !canSend || !hasDraft || noModels || switching}><SessionIcon name="send" /></button>}
-      {!session.archived && !showStop && !needsConfirmation && (paused || resumeFailed) && <button type="button"
+        : showStop && !asked ? stopButton(pane)
+        : !closed && <button type="submit" className="primary session-command session-send" data-tap aria-label="发送"
+          title={keyed('发送', sendShortcut)} aria-keyshortcuts={sendKeys}
+          disabled={!canSend || !hasDraft || noModels || switching}><SessionIcon name="send" /></button>}
+      {!closed && !showStop && !needsConfirmation && (paused || resumeFailed) && <button type="button"
         className="session-plain session-resume" data-tap title="重新连接运行时并回到空闲"
         disabled={loading || retrying || resuming || sending || status.awaiting || sessionOptions.saving}
         onClick={() => void resume()}><SessionIcon name="refresh" />{resuming ? '恢复中…' : '恢复'}</button>}
@@ -180,7 +180,7 @@ function SendActions({ pane }: { pane: Pane }) {
 }
 
 function MessageBox({ pane }: { pane: Pane }) {
-  const { session, status, onAnswer, phone, sendKey, draft, placeholder, inputRef, menus, updateComposer, addAttachments, submit } = pane;
+  const { session, status, asked, phone, sendKey, draft, placeholder, inputRef, menus, updateComposer, addAttachments, submit } = pane;
   return <textarea ref={inputRef} aria-label="消息" rows={1} value={draft} onChange={event => {
     const text = event.target.value;
     updateComposer(current => ({ ...current, draft: text }));
@@ -198,8 +198,8 @@ function MessageBox({ pane }: { pane: Pane }) {
     if (followUp ? !status.running : event.altKey || modifier !== (sendKey === 'modifier')) return;
     event.preventDefault();
     if (event.repeat) return;
-    void submit(status.running ? (followUp ? 'followUp' : 'steer') : undefined);
-  }} placeholder={placeholder ?? (onAnswer ? '输入答复…' : status.running && !status.awaiting
+    void submit(status.running && !asked ? (followUp ? 'followUp' : 'steer') : undefined);
+  }} placeholder={placeholder ?? (status.running && !status.awaiting
     ? session.harness === 'pi' ? '引导或排队消息…' : '输入以引导…'
     : phone ? '消息… / 命令，@ 会话或文件' : '消息…输入 / 使用命令，输入 @ 查找会话或文件')} maxLength={messageLimit} />;
 }

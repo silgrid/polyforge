@@ -47,16 +47,16 @@ async function walk(page: Page, size: string, phone: boolean) {
   await open(page);
   await toRunning(page);
   await expect(cardOf(page, 'polyforge#712')).toHaveText(/运行中会话在做$/);
-  await shot(page, `${size}-运行态-会话在做`);
+  await shot(page, `${size}-在跑的工作流-会话在做`);
   await toQueue(page);
   const start = (n: number) => queueCard(page, `polyforge#${n}`).getByRole('button', { name: /^(确认并)?开跑/ });
   await expect(queueCard(page, 'polyforge#711')).toContainText(reason);
   await expect(queueCard(page, 'polyforge#713')).toContainText(reason);
   await expect(queueCard(page, 'polyforge#713')).not.toContainText('确认并开跑');
   for (const [n, count] of [[711, 0], [713, 0], [714, 1]] as const) await expect(start(n)).toHaveCount(count);
-  await shot(page, `${size}-运行态队列-就绪`);
+  await shot(page, `${size}-在跑的工作流队列-就绪`);
 
-  await tool(page).click();
+  await tool(page, '票队列').click();
   await expect(pane(page)).toBeHidden();
   if (phone) await page.getByRole('button', { name: '会话导航', exact: true }).click();
   await page.getByRole('button', { name: '工单入口', exact: true }).click();

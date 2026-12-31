@@ -1,3 +1,5 @@
+import { isRunID, runCard, RunsScope } from '@polyforge/contract';
+
 const minutes = n => new Date(Date.now() - 10 * 60_000 + n * 60_000).toISOString();
 const ago = ms => new Date(Date.now() - ms).toISOString();
 const developHeader = { format: 1, lane: 'develop', summary: '开发', steps: [
@@ -45,8 +47,8 @@ export function butlerDefaults() {
     analyses: [
       { id: 'wi_ana480', slug: 'polyforge#480', project: 'polyforge', profile: 'default', status: 'needs_owner', bundle_name: 'develop',
         goal: '删掉旧的任务页', source: 'human',
-        brief: { what: '删掉旧的任务页', why: '任务页并入了运行态', after: '界面只剩一套入口' },
-        content: '# 删掉旧的任务页\n\n## 分析\n\n- 改 3 个文件，只动页面。\n- 建议：任务页的分析卡片挪进运行态。\n\n## 验收\n\n- 页面里没有旧入口。',
+        brief: { what: '删掉旧的任务页', why: '任务页并入了「在跑的工作流」', after: '界面只剩一套入口' },
+        content: '# 删掉旧的任务页\n\n## 分析\n\n- 改 3 个文件，只动页面。\n- 建议：任务页的分析卡片挪进「在跑的工作流」。\n\n## 验收\n\n- 页面里没有旧入口。',
         review: { verdict: 'pass', text: '结论：通过\n\n审查方式：子代理\n\n- 旧入口直接删，不留跳转。' } },
     ],
     handbook: { ticketMemory: { text: '# polyforge 票管家项目手册\n清理台账前先确认。', updatedAt: minutes(-90) },
@@ -86,22 +88,82 @@ export function createButler(options, sessions, publish) {
   const messages = state.rows.flatMap(row => row.pending.map(item => ({ ...item, hub:row.cell, project:row.project,
     from:`butler:${row.cell}/${row.project}`, text:item.title, ref:{wi:item.slug, step:item.step}, read:false })));
   const factory = Object.fromEntries(['common', 'ticket'].map(part => [part, state.handbook[part].text]));
-  const writes = [];
-  for (const row of state.rows) {
+  const writes = [], said = new Map(), runsTopic = `wi/${RunsScope.hub}/${RunsScope.project}`;
+  function seat(row, context = [user('开场：读项目手册，接手这张票。'), assistant('票管家正在推进。')]) {
     const now = Date.now();
-    if (row.ticket?.sessionId) {
+    if (row.ticket?.sessionId && !sessions.has(row.ticket.sessionId)) {
       sessions.set(row.ticket.sessionId, { id: row.ticket.sessionId, kind: 'butler', harness: row.ticket.harness ?? 'pi', cwd: row.ticket.cwd ?? '/fixture/work',
-        context: [user('开场：读项目手册，接手这张票。'), assistant('票管家正在推进。')], running: false, lastMessageAt: now, counted: 0,
+        context, running: false, lastMessageAt: now, counted: 0,
         seenAt: now, archived: false, public: row.ticket.public, ...(usage[row.ticket.sessionId] ? { contextUsage: usage[row.ticket.sessionId], usageStats: { model: 'fixture' } } : {}) });
     }
   }
+  for (const row of state.rows) seat(row);
   const view = row => ({ cwd: '/fixture/work', ...row });
+  function moved(wi) {
+    publish(`run/${isRunID(wi) ? RunsScope.hub : 'default'}/${wi}`, 'run.changed');
+    publish(isRunID(wi) ? runsTopic : `wi/default/${state.runs[wi]?.project}`, 'run.changed');
+  }
+  const note = (found, change) => found.ledger.push({ seq: found.ledger.length + 1, at: new Date().toISOString(), change });
   function goOn(ref) {
     const card = state.cards.find(item => item.slug === ref || item.wi === ref);
-    if (card?.group === 'waiting') { card.status = 'running'; card.group = 'running'; delete card.reason; delete card.retry; }
-    const run = state.runs?.[card?.wi ?? ref]?.run;
-    if (run?.awaiting === 'owner') Object.assign(run, { status: 'active', awaiting: 'butler' });
+    if (card?.group === 'waiting' || card?.status === 'paused') { card.status = 'running'; card.group = 'running'; delete card.reason; delete card.retry; }
+    const found = state.runs?.[card?.wi ?? ref];
+    if (found?.run.awaiting !== 'owner') return;
+    Object.assign(found.run, { status: 'active', awaiting: 'butler', held: undefined });
+    if (found.about) Object.assign(found.about, { state: 'running', question: undefined });
+    note(found, { kind: 'run.resumed' });
   }
+  const refused = (error, reason) => ({ refused: { accepted: false, error, ...(reason && { reason }) } });
+  function say(session, input, requestId) {
+    if (said.has(requestId)) return said.get(requestId);
+    const wi = state.rows.find(row => row.ticket?.sessionId === session)?.ticket.wi, found = state.runs?.[wi];
+    if (found?.run.awaiting !== 'owner') return;
+    if (input.queued) return refused('它已经停下来了，这句是之前写的，没有当成答复', 'asked-since');
+    if (input.images?.length) return refused('答复只能写字');
+    const taken = found.run.held ? 'continue' : 'answer', question = messages.filter(item => !item.read && item.ref.wi === wi).at(-1);
+    if (question) { question.read = true; publish('mailbox/owner', 'mailbox.read'); }
+    goOn(wi);
+    writes.push({ action: 'say', wi, text: input.message, taken });
+    said.set(requestId, { taken });
+    moved(wi);
+    return { taken };
+  }
+  function open({ wi, workflow = 'note', title = '周报', text, state: now = 'running', at = new Date().toISOString(), header, changes = [], members, session = `agent-${wi}`, reason, more = {}, context }) {
+    const lane = { project: 'none', header };
+    const about = { id: wi, workflow, title, state: now, round: 0, at, dir: '/fixture/runs', workspace: '/fixture/work', ...(text && { text }), ...more };
+    const ended = now === 'done' || now === 'failed', held = now === 'stopped';
+    (state.runs ??= {})[wi] = { hub: RunsScope.hub, project: RunsScope.project, about, members: { agents: {}, butler: '', woken: {}, ...members },
+      run: { wi, step: '', round: 0, lane, status: ended ? now === 'done' ? 'done' : 'fail' : held || now === 'waiting' ? 'needs_owner' : 'active',
+        awaiting: ended ? null : held || now === 'waiting' ? 'owner' : 'butler', ...(held && { held }) },
+      ledger: [{ kind: 'run.opened', lane, settings: {} }, ...changes, ...(held ? [{ kind: 'decision', action: 'park', why: '停住', held }] : [])]
+        .map((change, index) => ({ seq: index + 1, at: new Date(Date.parse(at) + index * 1_000).toISOString(), change })) };
+    const row = { cell: RunsScope.hub, project: RunsScope.project, pending: [], ticket: { wi, state: session ? 'running' : reason ? 'stopped' : 'starting', generation: 1,
+      ...(session && { sessionId: session }), harness: 'claude', cwd: '/fixture/work', ...(reason && { reason }) } };
+    state.rows.push(row);
+    seat(row, context ?? [user(`要做的：${text ?? title}`), assistant('智能体在推进。')]);
+    return about;
+  }
+  for (const run of state.open ?? []) open(run);
+  function change({ wi, about, members, ticket, decide, inbox, resume, silent }) {
+    const found = state.runs[wi], row = state.rows.find(item => item.ticket?.wi === wi);
+    if (inbox) messages.push({ ...inbox, hub: 'default', project: found.project, from: 'butler', text: inbox.title, ref: { wi }, read: false }), publish('mailbox/owner', 'mailbox.received');
+    if (about) Object.assign(found.about, about);
+    if (about?.state === 'done') Object.assign(found.run, { status: 'done', awaiting: null });
+    if (members) Object.assign(found.members, members);
+    if (ticket) { Object.assign(row.ticket, ticket); seat(row); }
+    if (resume) goOn(wi);
+    if (decide) {
+      const last = found.ledger.at(-1).change;
+      if (last.kind === 'step.started') note(found, { kind: 'step.ended', session: last.session, cause: 'stopped' });
+      note(found, { kind: 'decision', action: 'park', ...decide });
+      Object.assign(found.run, { status: 'needs_owner', awaiting: 'owner', ...(decide.held && { held: true }) });
+      if (found.about) found.about.state = decide.held ? 'stopped' : 'waiting';
+      const card = state.cards.find(item => item.wi === wi);
+      if (card) Object.assign(card, decide.held ? { status: 'paused' } : { status: 'awaiting_answer', group: 'waiting' });
+    }
+    if (!silent) moved(wi);
+  }
+  const runCards = () => Object.values(state.runs ?? {}).flatMap(({ about }) => about ? runCard(about) ?? [] : []);
   const analysisCard = row => ({ key: `wi:${row.profile}:${row.id}`, wi: row.id, profile: row.profile, workspace: '/fixture/work', project: row.project,
     slug: row.slug, goal: row.goal, status: row.status === 'ready' ? 'ready' : 'awaiting_analysis', group: 'queue',
     ...(row.status === 'ready' ? {} : { brief: row.brief, verdict: row.review?.verdict }) });
@@ -113,7 +175,7 @@ export function createButler(options, sessions, publish) {
   function route(response, method, pathname, searchParams, input) {
     if (pathname === '/api/polyforge/cards' && method === 'GET') {
       const seen = new Set(state.cards.map(card => card.key));
-      return send(response, { cards: [...state.cards, ...(state.analyses ?? []).filter(row => !row.version).map(analysisCard)
+      return send(response, { cards: [...runCards(), ...state.cards, ...(state.analyses ?? []).filter(row => !row.version).map(analysisCard)
         .filter(card => !seen.has(card.key))], failures: [] });
     }
     if (pathname === '/api/inbox' && method === 'GET' && searchParams.get('for') === 'owner') {
@@ -133,9 +195,24 @@ export function createButler(options, sessions, publish) {
       const wi = decodeURIComponent(pathname.slice('/api/polyforge/runs/'.length));
       const found = state.runs?.[wi];
       if (found && found.hub === searchParams.get('hub') && found.project === searchParams.get('project')) {
-        return send(response, { run: found.run, ledger: found.ledger, members: found.members ?? { agents: {}, butler: '' } });
+        return send(response, { run: found.run, ledger: found.ledger, members: found.members ?? { agents: {}, butler: '' }, about: found.about });
       }
       return send(response, { error: `Run not open: ${wi}` }, 404);
+    }
+    if (pathname === '/api/polyforge/workflow-runs') {
+      if (method === 'GET') return send(response, { runs: Object.values(state.runs ?? {}).flatMap(({ about }) => about?.workflow === searchParams.get('workflow') ? [about] : []) });
+      writes.push({ start: input });
+      const about = open({ wi: `run_${20 + writes.length}`, workflow: input.name, title: input.text || input.name, text: input.text, header: state.header,
+        ...state.starting, context: [user(`要做的：${input.text}\n${Object.entries(input.params).map(pair => pair.join('：')).join('\n')}`)] });
+      publish(runsTopic, 'run.changed');
+      return send(response, about);
+    }
+    const [, id, act] = /^\/api\/polyforge\/workflow-runs\/([^/]+)\/(stop|continue)$/.exec(pathname) ?? [];
+    if (id) {
+      writes.push({ action: act, wi: id });
+      if (act === 'stop') change({ wi: id, decide: { why: '停住', held: true } });
+      else { goOn(id); moved(id); }
+      return send(response, state.runs[id].about);
     }
     if (pathname === '/api/polyforge/override') {
       const wi = method === 'GET' ? searchParams.get('wi') : input?.wi;
@@ -180,7 +257,7 @@ export function createButler(options, sessions, publish) {
     if (state.refuse) return send(response, { error: state.refuse }, 503);
     if (pathname === '/api/butler' && method === 'GET') {
       const wanted = searchParams.get('wi');
-      return send(response, { rows: state.rows.map(row => {
+      return send(response, { rows: state.rows.filter(row => row.cell !== RunsScope.hub || row.ticket.wi === wanted).map(row => {
         if (!wanted) return view(row);
         return view({ ...row, ended: (row.ended ?? []).filter(item => item.wi === wanted),
           ...(row.ticket?.wi === wanted ? { ticket: { ...row.ticket, public: sessions.get(row.ticket.sessionId)?.public === true } } : { ticket: undefined }) });
@@ -204,7 +281,7 @@ export function createButler(options, sessions, publish) {
       return send(response, state.handbook);
     }
     const [, cell, project, action] = /^\/api\/butler\/([^/]+)\/([^/]+)\/(restart)$/.exec(pathname) ?? [];
-    const row = state.rows.find(item => item.cell === cell && item.project === project);
+    const row = state.rows.find(item => item.cell === decodeURIComponent(cell ?? '') && item.project === project && (item.cell !== RunsScope.hub || item.ticket.wi === input?.wi));
     if (!row || method !== 'POST') return send(response, { error: 'Not found.' }, 404);
     writes.push({ action, cell, project, ...input });
     const ticket = row.ticket?.wi === input?.wi ? row.ticket : undefined;
@@ -213,5 +290,5 @@ export function createButler(options, sessions, publish) {
     goOn(input.wi);
     return send(response, { row: view(row) });
   }
-  return { route, writes: () => writes };
+  return { route, say, change, writes: () => writes };
 }

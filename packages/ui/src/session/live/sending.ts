@@ -4,7 +4,7 @@ import type { DeliveryMode, History, ImageAttachment, Lease, Message } from '@po
 import { connectionSnapshot } from '../../kit/connection-status.ts';
 import { call } from '../../kit/transport.ts';
 import type { ComposerState } from '../composer-state.ts';
-import { deliveryFor, fromQueued, lastTold, nextToSend, restoreDraft, tellsOf } from '../pending-send.ts';
+import { deliveryFor, draftOf, fromQueued, lastTold, nextToSend, restoreDraft, tellsOf } from '../pending-send.ts';
 import type { PendingSend } from '../pending-send.ts';
 import { sendQueue } from '../send-queue.ts';
 import type { QueuedMessage } from '../send-queue.ts';
@@ -16,12 +16,13 @@ const echoed = new Set<string>();
 type SummaryAsked = { requestId: string; armed: boolean; started: boolean; answer: string; resolve: (value: string | undefined) => void };
 class StateChanged extends Error {}
 
-export function createSending(scope: Scope, { pendingNow, composerUpdate, notify, activity, unavailable, session, watch, history, readStatus }: {
+export function createSending(scope: Scope, { pendingNow, composerUpdate, notify, activity, unavailable, returns, session, watch, history, readStatus }: {
   pendingNow: RefObject<PendingSend | undefined>;
   composerUpdate: RefObject<(update: (current: ComposerState) => ComposerState) => void>;
   notify: RefObject<{ onActivity?: () => void }>;
   activity: TurnActivity;
   unavailable: boolean;
+  returns: boolean;
   session: { readonly lease: Lease; readonly known: boolean };
   watch: { open: () => Promise<unknown>; readonly token?: string; readonly down: boolean; readonly recovering: boolean };
   history: { read: () => Promise<boolean>; editFrom: (entryId: string) => () => void; readonly opening: boolean };
@@ -134,14 +135,15 @@ export function createSending(scope: Scope, { pendingNow, composerUpdate, notify
     let next = true;
     try {
       const now = await send(entry.text, entry.images, delivery, delivery ? undefined : entry.editOf,
-        { id: requestId, ...(entry.went && { retry: true as const }), ...(entry.harness && { harness: entry.harness }), ...(entry.stops && { stops: entry.stops }) });
-      if (echoed.has(requestId) || !delivery) outbox.remove(id, requestId);
+        { id: requestId, ...(entry.went && { retry: true as const }), ...(entry.queued && { queued: true as const }), ...(entry.harness && { harness: entry.harness }), ...(entry.stops && { stops: entry.stops }) });
+      if (now?.taken) shown(requestId);
+      else if (echoed.has(requestId) || !delivery) outbox.remove(id, requestId);
       else outbox.update(id, requestId, { state: 'delivered', went: undefined });
       if (entry.harness) {
-        if (now === id) shown(requestId);
+        if (now?.sessionId === id) shown(requestId);
         notify.current.onActivity?.();
         void history.read();
-      } else if (!delivery) took(requestId);
+      } else if (!delivery && !now?.taken) took(requestId);
     } catch (failure) {
       const seenOrStopped = !outbox.list(id).some(item => item.requestId === requestId && item.state === 'sending');
       if (seenOrStopped) {}
@@ -156,6 +158,13 @@ export function createSending(scope: Scope, { pendingNow, composerUpdate, notify
         }
       }
       else if (failure instanceof StateChanged) requeue({ went: undefined });
+      else if (returns && failure instanceof WriteRefused) {
+        const restore = outbox.draft(requestId) ?? draftOf(entry);
+        outbox.remove(id, requestId);
+        mark(requestId, undefined);
+        composerUpdate.current(current => restoreDraft(current, restore));
+        view.setError(errorText(failure));
+      }
       else if ((watch.down || scope.closed) && !(failure instanceof CommandOutcomeUnknown) && !(entry.harness && failure instanceof WriteRefused)) requeue({});
       else {
         next = false;
@@ -189,7 +198,7 @@ export function createSending(scope: Scope, { pendingNow, composerUpdate, notify
   }
 
   async function send(text: string, images: ImageAttachment[], delivery: DeliveryMode | undefined, editOf: string | undefined,
-    request: { id: string; retry?: true } & Pick<QueuedMessage, 'harness' | 'stops'>) {
+    request: { id: string; retry?: true; queued?: true } & Pick<QueuedMessage, 'harness' | 'stops'>) {
     lastNotice = '';
     if (!delivery) heardModel = false;
     try { await watch.open(); } catch (failure) { throw new HostUnavailable(errorText(failure), { cause: failure }); }

@@ -1,4 +1,4 @@
-import { parseAgentAddress, readHandover, readLetter, writtenWords } from '@polyforge/contract';
+import { parseAgentAddress, readHandover, readLetter, runnerName, writtenWords } from '@polyforge/contract';
 import type { Harness, Message } from '@polyforge/contract';
 
 export type TicketInput = {
@@ -9,6 +9,7 @@ export type TicketInput = {
   more?: '看原文' | '看全文';
   note?: true;
   letter?: true;
+  about?: { wi: string; run: boolean };
 };
 
 export type TicketWords = {
@@ -16,6 +17,7 @@ export type TicketWords = {
   title?: string;
   roundOf?: (step: string, turn: number) => number | undefined;
   members?: TicketMembers;
+  runner?: string;
   harnessOf?: (session: string) => Harness | undefined;
 };
 
@@ -40,33 +42,35 @@ export function membersIn(texts: readonly string[]): TicketMembers {
 
 function bookEnd(text: string): number | undefined {
   const at = text.indexOf(book);
-  const table = at < 0 ? undefined : /^(?:\|.*\n)*\| butler \| agent:\S+@localhost \| 票管家 \|(?=\n|$)/.exec(text.slice(at + book.length));
+  const table = at < 0 ? undefined : /^(?:\|.*\n)*\| butler \| agent:\S+@localhost \| (?:票管家|执行者) \|(?=\n|$)/.exec(text.slice(at + book.length));
   return table ? at + book.length + table[0].length : undefined;
 }
 
-function preface(text: string, sent: boolean): { parts: TicketInput[]; rest: string } {
+const runnerIn = ({ runner = runnerName() }: TicketWords) => runner;
+
+function preface(text: string, sent: boolean, runner: string): { parts: TicketInput[]; rest: string } {
   const parts: TicketInput[] = [];
   let rest = text;
   const take = (end: number, who: string, line: string) => {
     parts.push({ from: 'system', who: `系统 · ${who}`, line, raw: rest.slice(0, end).trimEnd(), more: '看全文' });
     rest = rest.slice(end).replace(/^\n+/, '');
   };
-  const renewed = text.startsWith(updated), opens = renewed || text.startsWith(handbook), end = bookEnd(text);
+  const renewed = text.startsWith(updated), end = bookEnd(text), opens = renewed || text.startsWith(handbook) || (runner !== runnerName() && end !== undefined);
   if (sent ? opens && end !== undefined : opens || text.startsWith(book)) {
     const next = end ?? text.search(/\n\n(?:\[local message id=handover:|\{"hub":)/);
-    take(next < 0 ? text.length : next, '票管家手册', renewed ? '手册更新了，前面的旧手册作废' : '手册和通讯录');
+    take(next < 0 ? text.length : next, `${runner}手册`, renewed ? '手册更新了，前面的旧手册作废' : '手册和通讯录');
   }
   const note = readHandover(rest);
   if (!note) return { parts, rest };
-  return { parts: [...parts, handoverInput(rest.slice(0, rest.length - note.rest.length), note)], rest: note.rest.replace(/^\n+/, '') };
+  return { parts: [...parts, handoverInput(rest.slice(0, rest.length - note.rest.length), note, runner)], rest: note.rest.replace(/^\n+/, '') };
 }
 
-const handoverInput = (raw: string, { name, note }: NonNullable<ReturnType<typeof readHandover>>): TicketInput =>
-  ({ from: 'system', who: `交接说明 · 来自${name === undefined ? '上一代票管家' : `「${name}」`}`, line: note, raw, note: true });
+const handoverInput = (raw: string, { name, note }: NonNullable<ReturnType<typeof readHandover>>, runner: string): TicketInput =>
+  ({ from: 'system', who: `交接说明 · 来自${name === undefined ? `上一代${runner}` : `「${name}」`}`, line: note, raw, note: true });
 
 export function plainInput(text: string, words: TicketWords, members: TicketMembers): TicketInput {
   const handover = readHandover(text);
-  return handover ? handoverInput(text, handover) : letterInput(readLetter(text)!, words, members);
+  return handover ? handoverInput(text, handover, runnerIn(words)) : letterInput(readLetter(text)!, words, members);
 }
 
 function parsed<T>(json: string): T | undefined {
@@ -83,13 +87,13 @@ const causes: Record<string, string> = {
 };
 export const causeWords = (cause: string) => causes[cause] ?? (/^exit_\d+$/.test(cause) ? causes.exit! : cause);
 type EventData = { step?: string; round?: number; cause?: string; reason?: string; result?: string };
-type Place = { step: string; at: string; why?: string; ended: string };
+type Place = { step: string; at: string; why?: string; ended: string; runner: string };
 export const scriptWords = (result?: string, cause?: string) => (!cause && { done: '跑完了', fail: '没做成', ask: '停下来问' }[result ?? '']) || '没跑完';
 const eventWords: Record<string, [string, (place: Place) => string]> = {
-  'run.opened': ['开票', () => '票开跑了，从第一步开始。'],
+  'run.opened': ['开跑', () => '开跑了，从第一步开始。'],
   'run.recovered': ['接着跑', ({ step }) => `主机重启后接着跑${step && `，停在${step}`}。`],
-  'run.resumed': ['接着跑', () => '票接着跑了。'],
-  'run.stuck': ['没有进展', () => '票管家上一轮已经结束，票没有新进展。'],
+  'run.resumed': ['接着跑', () => '接着跑了。'],
+  'run.stuck': ['没有进展', ({ runner }) => `${runner}上一轮已经结束，没有新进展。`],
   'step.handed_off': ['步骤交接', ({ at }) => `${at}交接完成。`],
   'step.ended': ['步骤结束', ({ at, why }) => `${at}没有交接就停了${why ? `：${why}` : ''}。`],
   'step.overtime': ['步骤超时', ({ at }) => `${at}超过了时长上限。`],
@@ -109,17 +113,19 @@ export function turnGiven(text: string): number | undefined {
 }
 
 export function readTicketInput({ text, requestId }: Pick<Message, 'text' | 'requestId'>, words: TicketWords, members: TicketMembers): TicketInput[] {
-  const { parts, rest } = preface(text, requestId !== undefined);
+  const { parts, rest } = preface(text, requestId !== undefined, runnerIn(words));
   if (parts.length && !rest) return parts;
   return [...parts, requestId === undefined ? systemInput(rest, words) : sentInput(rest, requestId, words, members)];
 }
 
-const member = (id: string, words: TicketWords) => id === 'butler' ? '票管家' : words.stepLabel(id);
+const member = (id: string, words: TicketWords) => id === 'butler' ? runnerIn(words) : words.stepLabel(id);
 
 function sentInput(text: string, requestId: string, words: TicketWords, members: TicketMembers): TicketInput {
   const early = text.startsWith('还没轮到你\n'), letter = readLetter(early ? text.slice(text.indexOf('\n') + 1) : text);
   return letter?.id === requestId ? letterInput(letter, words, members, early) : { from: 'you', who: '你', line: text };
 }
+
+const reported = /^(?:(?:result|stopped):(run_\d+)(?::\d+)?|result:([^:\s]+):\d+|start:([^:\s]+):\S+)$/u;
 
 export function letterInput(letter: Letter, words: TicketWords, members: TicketMembers, early = false): TicketInput {
   const { from, sender } = letter, text = writtenWords(letter), source = /^(?:came|passed):/.test(letter.id) ? undefined : letter.source;
@@ -127,12 +133,14 @@ export function letterInput(letter: Letter, words: TicketWords, members: TicketM
   const id = from.slice(from.indexOf(':') + 1).replace(/@(?:localhost|aihub)$/, ''), known = words.members?.get(id) ?? members.get(id);
   const whose = sender && !sender.own && sender.owner ? `${sender.owner}的` : '';
   const who = source === 'system' ? '系统 · 通知'
-    : from.startsWith('butler:') || source === 'butler' ? `${whose}票管家`
+    : from.startsWith('butler:') || source === 'butler' ? `${whose}${runnerIn(words)}`
     : known !== undefined ? member(known, words)
     : from.startsWith('user:') ? from.slice('user:'.length).replace(/@.*$/, '')
     : source === 'step' ? '别的步骤'
     : sender?.name ? `${whose}会话「${sender.name}」` : whose ? `${whose}会话` : '别的会话';
-  return { from: source === 'system' ? 'system' : 'other', who: `${who}${early ? ' · 还没轮到这一步' : ''}`, line: text, letter: true };
+  const [, run, ticket, unstarted] = source === 'system' ? reported.exec(letter.id) ?? [] : [], about = run ?? ticket ?? unstarted;
+  return { from: source === 'system' ? 'system' : 'other', who: `${who}${early ? ' · 还没轮到这一步' : ''}`, line: text, letter: true,
+    ...(about && { about: { wi: about, run: !unstarted } }) };
 }
 
 function systemInput(text: string, words: TicketWords): TicketInput {
@@ -143,7 +151,7 @@ function systemInput(text: string, words: TicketWords): TicketInput {
     ({ from: 'system', who: `系统 · ${about}`, line, ...(line === text ? {} : { raw: text, more }) });
 
   const up = /^正式轮次 (\d+)，当前步骤 ([^；。\s]+)(?:；管家附言：([\s\S]*?))?。(?=\n\n|$)/.exec(text);
-  if (up) return said('轮到这一步', `${named(up[2]!, up[1]!)}${up[3] ? `。票管家附言：${up[3].replace(/。$/, '')}` : ''}`, '看全文');
+  if (up) return said('轮到这一步', `${named(up[2]!, up[1]!)}${up[3] ? `。${runnerIn(words)}附言：${up[3].replace(/。$/, '')}` : ''}`, '看全文');
 
   const dispatch = dispatched.exec(text);
   if (dispatch) {
@@ -159,7 +167,7 @@ function systemInput(text: string, words: TicketWords): TicketInput {
       if (kind === 'run.recovered' && answers.length) return [];
       const known = eventWords[kind], step = data.step ? stepLabel(data.step) : '';
       const n = data.step ? round(data.step, data.round) : undefined, why = data.reason ?? data.cause;
-      return [known ? [known[0], known[1]({ step, at: `${step || '步骤'}${n ? `第 ${n} 轮` : ''}`, why: why && causeWords(why), ended: scriptWords(data.result, data.cause) })] : ['事件', kind]];
+      return [known ? [known[0], known[1]({ runner: runnerIn(words), step, at: `${step || '步骤'}${n ? `第 ${n} 轮` : ''}`, why: why && causeWords(why), ended: scriptWords(data.result, data.cause) })] : ['事件', kind]];
     });
     rows.push(...answers.map((answer): [string, string] => ['你的正式答复', `你的正式答复：${answer}`]));
     const about = new Set(rows.map(row => row[0]));

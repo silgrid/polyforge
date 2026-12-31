@@ -2,17 +2,23 @@ import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { signIn } from './page-fixture.ts';
 
-export const tool = (page: Page) => page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '运行态', exact: true });
-export const pane = (page: Page) => page.getByRole('complementary', { name: '运行态', exact: true });
-export const conversation = (page: Page) => pane(page).getByRole('region', { name: '票管家对话', exact: true });
+type PanelName = '在跑的工作流' | '票队列';
+export const tool = (page: Page, name: PanelName = '在跑的工作流') => page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name, exact: true });
+export const pane = (page: Page) => page.getByRole('complementary', { name: /^(在跑的工作流|票队列)$/ });
+export const panelTitle = (page: Page, name: PanelName) => pane(page).getByRole('heading', { level: 2, name: new RegExp(`^${name}`) });
+export const conversation = (page: Page) => pane(page).getByRole('region', { name: /(票管家|智能体)对话$/ });
 export const composer = (page: Page) => conversation(page).getByLabel('消息', { exact: true });
 export const thread = (page: Page) => conversation(page).getByRole('region', { name: '会话历史' });
 export const steps = (page: Page) => conversation(page).getByRole('group', { name: '步骤', exact: true });
 export const stepCell = (page: Page, name: string) => steps(page).getByRole('button', { name: new RegExp(`^${name}，`) });
 export const stepFlyout = (page: Page) => page.locator('dialog.step-flyout');
 export const ask = (root: Page | Locator, title: RegExp) => root.getByRole('article', { name: title });
-export const toQueue = (page: Page) => pane(page).getByRole('tab', { name: /^队列/ }).click();
-export const toRunning = (page: Page) => pane(page).getByRole('tab', { name: /^运行态/ }).click();
+async function toPanel(page: Page, name: PanelName) {
+  if (await tool(page, name).getAttribute('aria-expanded') !== 'true') await tool(page, name).click();
+  await expect(panelTitle(page, name)).toBeVisible();
+}
+export const toQueue = (page: Page) => toPanel(page, '票队列');
+export const toRunning = (page: Page) => toPanel(page, '在跑的工作流');
 export const queueCard = (page: Page, ref: string) => pane(page).getByRole('region', { name: '队列卡片' }).getByRole('listitem').filter({ has: page.getByRole('button', { name: new RegExp(`^${ref} `) }) });
 export const headOf = (card: Locator) => card.evaluate(node => {
   const box = (part: Element) => { const { left, right, top, bottom } = part.getBoundingClientRect(); return { left, right, top, bottom }; };
@@ -67,6 +73,30 @@ export function world(...tickets: Ticket[]) {
         ...(item.waiting ? [{ kind: 'decision', action: 'park', why: '返工次数已用完' }] : [])].map((change, index) => ({ seq: index + 1, at: at(index), change })) }])) };
 }
 
+export type FakeRun = {
+  wi: string; workflow?: string; title?: string; text?: string; state?: 'running' | 'waiting' | 'stopped' | 'done' | 'failed'; at?: string;
+  changes?: Change[]; members?: Change; session?: string | null; reason?: string; more?: Change;
+};
+export const noteHeader = { format: 1, lane: 'note', summary: '写周报', description: '收集材料，写一份周报', ticket: 'none', steps: [{ id: 'write', run: 'session', budget: '30m' }, { id: 'check', run: 'session', budget: '15m' }] };
+export const asks = (question: string, options: Change[] = []) => ({ kind: 'decision', action: 'park', why: '要你定', question, options });
+export const withRuns = (butler: Record<string, unknown>, ...runs: FakeRun[]) => ({ ...butler, header: noteHeader, open: runs.map(run => ({ header: noteHeader, ...run })) });
+const laneRow = (name: string, more: Change = {}) => ({ name, source: 'workspace', version: 1, hash: `sha256:${name}`, builtin: false, readonly: false, versionLabel: '2', header: { ...noteHeader, lane: name }, ...more });
+export async function openWorkflow(page: Page, name = 'note') {
+  await page.route('**/api/lanes/read?*', route => {
+    const lane = new URL(route.request().url()).searchParams.get('name')!;
+    return route.fulfill({ json: { files: { 'LANE.md': `# ${lane}` }, header: { ...noteHeader, lane, params: { audience: '全组' } }, pin: { source: 'workspace', name: lane, version: 1, hash: `sha256:${lane}` },
+      hash: `sha256:${lane}`, builtin: false, readonly: false, versionLabel: '2' } });
+  });
+  const flows = page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: '工作流', exact: true });
+  if (!await flows.isVisible()) await page.getByRole('button', { name: '会话导航', exact: true }).click();
+  await flows.click();
+  await page.getByRole('button', { name: new RegExp(`^${name}`) }).first().click();
+  await expect(page.getByRole('region', { name: '工作流详情' }).getByRole('heading', { level: 1, name })).toBeVisible();
+  return page.getByRole('region', { name: '工作流详情' });
+}
+export const lanes = [laneRow('note'), laneRow('ship', { ticketOnly: true })];
+export const change = (page: Page, input: Change & { wi: string }) => page.request.post('/__fixture/run', { data: input });
+
 export function wokenRun(wi: string, changes: Change[], woken: Record<string, { session: string; live: boolean; model?: string }>) {
   const lane = { project: 'polyforge', header: { ...header, steps: [{ id: 'build', run: 'session', budget: '180m' }, { id: 'review', run: 'session', budget: '60m', metric: 'review' },
     { id: 'sync', run: 'tool:sync' }, { id: 'verify', run: 'session' }, { id: 'publish', run: 'tool:publish' }, { id: 'merge', run: 'tool:merge' }] } };
@@ -95,7 +125,7 @@ export async function pickProject(cards: Locator, hub: string, project: string) 
   await hubTab(cards, hub).click();
   await filterOf(cards).getByRole('radio', { name: new RegExp(`^${project}`) }).click();
 }
-export async function openPane(page: Page, butler: Record<string, unknown>, cells: Record<string, unknown>[] = [], list?: readonly Hub[]) {
+export async function openPane(page: Page, butler: Record<string, unknown>, cells: Record<string, unknown>[] = [], list?: readonly Hub[], more: Change = {}) {
   // One route for the whole test: Chromium can lose a request in flight when the last `times: 1` route goes.
   await page.route('**/__stays-routed', route => route.continue());
   await page.context().clearCookies();
@@ -104,7 +134,7 @@ export async function openPane(page: Page, butler: Record<string, unknown>, cell
   expect((await page.request.post('/__fixture/reset', { data: { butler, settings: { cells, harnessCatalogs: catalogs },
     workspaces: { list: [{ path: '/fixture/work', name: 'work', bindings: bindings(known.filter(hub => !hub.disabled)) },
       { path: '/fixture/old', name: 'old', bindings: bindings(known.filter(hub => hub.disabled)), disabled: true }].filter(row => !row.disabled || row.bindings.length),
-      cells: known.map(({ name, builtin }) => ({ profile: name, state: 'serving', configHash: 'sha-1', ...(builtin && { builtin }) })) } } })).ok()).toBe(true);
+      cells: known.map(({ name, builtin }) => ({ profile: name, state: 'serving', configHash: 'sha-1', ...(builtin && { builtin }) })) }, ...more } })).ok()).toBe(true);
   const prompts: string[] = [];
   page.on('request', request => {
     if (request.method() !== 'POST' || !/^\/api\/agent\/[^/]+$/.test(new URL(request.url()).pathname)) return;
@@ -114,6 +144,8 @@ export async function openPane(page: Page, butler: Record<string, unknown>, cell
   await signIn(page);
   if (await tool(page).getAttribute('aria-expanded') !== 'true') await tool(page).click();
   await expect(pane(page)).toBeVisible();
+  const cards = (butler.cards ?? []) as { group?: string }[];
+  if (cards.length && cards.every(({ group }) => group === 'queue')) await toQueue(page);
   return prompts;
 }
 export const writes = async (page: Page) => (await page.request.get('/__fixture/butler')).json() as Promise<Record<string, unknown>[]>;

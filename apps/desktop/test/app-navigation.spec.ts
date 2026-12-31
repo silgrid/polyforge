@@ -9,12 +9,13 @@ import { chooseTheme } from './theme-mist-fixture.ts';
 import { expectBrandMark } from './brand-mark.ts';
 import { fontSize, fontWeight, px, screens } from './screens.ts';
 import { postedId, permissionView } from './permission-views.ts';
+import { pane as runPane, toQueue } from './run-world.ts';
 
 const rail = (page: Page) => page.getByRole('complementary', { name: '会话导航' });
 const selected = (page: Page) => page.locator('.conversation-pane[data-selected="true"]');
 const composer = (page: Page) => selected(page).getByRole('textbox', { name: '消息', exact: true });
-const topJobs = (page: Page) => page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '运行态', exact: true });
-const jobsPanel = (page: Page) => page.getByRole('complementary', { name: '运行态', exact: true });
+const topJobs = (page: Page) => page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '在跑的工作流', exact: true });
+const jobsPanel = (page: Page) => page.getByRole('complementary', { name: '在跑的工作流', exact: true });
 const tool = (page: Page, name: string) => page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name, exact: true });
 const project = (page: Page, dir: string) => rail(page).getByTitle(dir, { exact: true });
 
@@ -64,7 +65,7 @@ test('work-item navigation opens a full-width central page and the toolbar contr
 
   await topJobs(page).click();
   await expect(topJobs(page)).toHaveAttribute('aria-expanded', 'true');
-  await expect(jobsPanel(page).getByRole('tab', { name: /^运行态/ })).toHaveAttribute('aria-selected', 'true');
+  await expect(jobsPanel(page).getByRole('heading', { level: 2, name: /^在跑的工作流/ })).toBeVisible();
   await expect(workNav).toHaveAttribute('aria-current', 'page');
   await expect(workPage).toBeVisible();
   await topJobs(page).click();
@@ -554,8 +555,8 @@ test('a fresh browser profile gets the preferences, panels and panes back from t
 test('the jobs tool counts running work items; the top bar has no breadcrumb', async ({ page, request }) => {
   await signIn(page);
   await expect(page.getByRole('navigation', { name: '面包屑' })).toHaveCount(0);
-  await expect(tool(page, '运行态').locator('.shell-tool-count')).toHaveText('1');
-  await expect(tool(page, '运行态')).toHaveAccessibleDescription('1 个工单进行中');
+  await expect(tool(page, '在跑的工作流').locator('.shell-tool-count')).toHaveText('1');
+  await expect(tool(page, '在跑的工作流')).toHaveAccessibleDescription('1 个在跑');
   expect((await request.post('/__fixture/reset', { data: {} })).ok()).toBe(true);
   await expect(page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: /刷新会话|主机设置/ })).toHaveCount(0);
   const stationMenu = page.locator('.shell-station-menu summary');
@@ -569,9 +570,9 @@ test('the jobs tool counts running work items; the top bar has no breadcrumb', a
   await list.hover();
   await page.mouse.wheel(0, 30);
   await page.waitForTimeout(500);
-  await expect(tool(page, '运行态').locator('.shell-tool-count')).toHaveText('1');
+  await expect(tool(page, '在跑的工作流').locator('.shell-tool-count')).toHaveText('1');
   await page.mouse.wheel(0, -120);
-  await expect(tool(page, '运行态').locator('.shell-tool-count')).toHaveCount(0);
+  await expect(tool(page, '在跑的工作流').locator('.shell-tool-count')).toHaveCount(0);
   await rail(page).getByRole('button', { name: '工单入口', exact: true }).click();
   await expect(page.getByRole('main', { name: '工作', exact: true })).toBeVisible();
 });
@@ -1338,9 +1339,8 @@ async function shot(page: Page, name: string) {
 const draftOf = (over: Partial<typeof ticket> = {}) => ({ ...ticket, key: `wi:default:${over.wi ?? ticket.wi}`, goal: '队列页签', status: 'draft', group: 'queue', ...over });
 const drafts = [draftOf(), ...['tools', 'fresh', 'gone'].map(project => draftOf({ wi: `wi_${project}`, slug: `${project}#1`, project }))];
 async function startChat(page: Page, slug = ticket.slug) {
-  if (await topJobs(page).getAttribute('aria-expanded') !== 'true') await topJobs(page).click();
-  await jobsPanel(page).getByRole('tab', { name: /^队列/ }).click();
-  await jobsPanel(page).getByRole('button', { name: `开聊 ${slug}`, exact: true }).click();
+  await toQueue(page);
+  await runPane(page).getByRole('button', { name: `开聊 ${slug}`, exact: true }).click();
   await expect(chatDialog(page)).toBeVisible();
 }
 

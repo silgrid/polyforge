@@ -38,11 +38,11 @@ test('队列: two buttons on the ticket number\'s line, and two rows of AIHub ta
   await fits(page);
 });
 
-test('队列: with 「确认并开跑」 scrolled up against the panel\'s head, a finger on the lower edge of 「刷新运行态」 still refreshes', async ({ page }) => {
+test('队列: with 「确认并开跑」 scrolled up against the panel\'s head, a finger on the lower edge of 「刷新在跑的工作流」 still refreshes', async ({ page }) => {
   await page.setViewportSize({ width: page.viewportSize()!.width, height: 600 });
   await openPane(page, queueWorld());
   await toQueue(page);
-  const refresh = name(pane(page), '刷新运行态'), run = queueCard(page, 'polyforge#633').getByRole('button', { name: /^确认并开跑/ });
+  const refresh = name(pane(page), '刷新票队列'), run = queueCard(page, 'polyforge#633').getByRole('button', { name: /^确认并开跑/ });
   await expect(run).toBeVisible();
   const gap = () => run.evaluate(button => {
     const list = button.closest('[aria-label="队列卡片"]')!;
@@ -62,13 +62,12 @@ test('票管家对话: the head\'s buttons, the answers in two rows, the compose
   await openPane(page, world({ wi: 'wi_a', waiting: true, pending: [question] }, { wi: 'wi_b', slug: 'sandbox#600', goal: '备份提醒', ticket: null }));
   await cardOf(page, 'polyforge#500').tap();
   const answers = ask(conversation(page), /冒烟测试/).getByRole('button');
-  await expect(answers).toHaveCount(4);
+  await expect(answers).toHaveCount(3);
   await expect(answers.first()).toBeInViewport();
-  const head = [name(conversation(page), '返回卡片列表'), name(conversation(page), '重启票管家')];
+  const head = [name(conversation(page), '返回卡片列表'), conversation(page).locator('.run-conv-tools summary')];
   for (const target of head) await expectFinger(target, iconButton);
   await expectFinger(name(conversation(page), '打开工单'), { ...button, font: '12px' });
-  const more = conversation(page).locator('.run-conv-tools summary');
-  await expectFinger(more, iconButton);
+  const more = head[1]!;
   await more.tap();
   await page.screenshot({ path: test.info().outputPath('butler-menu.png') });
   await expectFinger(conversation(page).getByRole('menuitemcheckbox', { name: '公开给队友', exact: true }), { box: 44 });
@@ -82,8 +81,7 @@ test('票管家对话: the head\'s buttons, the answers in two rows, the compose
   await fits(page);
   await head[0]!.tap();
   await cardOf(page, 'sandbox#600').tap();
-  await expectFinger(conversation(page).locator('.run-conv-composer > button'), { box: 36, reach: 44 });
-  await expectFinger(conversation(page).locator('.run-conv-composer > textarea'), { box: 36, font: '16px' });
+  await expectFinger(name(conversation(page), '打开工单'), { ...button, font: '12px' });
 });
 
 test('会话: the composer\'s row, an approval, and a question\'s choices, one to a row', async ({ page, request }) => {

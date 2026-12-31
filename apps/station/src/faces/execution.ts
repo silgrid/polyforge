@@ -26,7 +26,7 @@ export function executionPages(services: StationServices, { lanes, custom, settl
       const { guard } = hub ?? services.runs(), run = runOf(guard, call.params.wi);
       if (run.lane.project !== project) throw new HttpError(404, 'Unknown run');
       const members: RunMembers = { ...guard.members(run.wi), quota: hub?.quotaOf?.(run), waits: run.session ? services.waitsFor(run.session).length : 0 };
-      json(call.res, 200, { run, ledger: guard.ledger(run.wi), members });
+      json(call.res, 200, { run, ledger: guard.ledger(run.wi), members, ...(!hub && { about: named(services.runs().find(run.wi)) }) });
     },
   };
   function bind(row: Operation, run: (call: PageCall, body: Data) => Promise<unknown>) {

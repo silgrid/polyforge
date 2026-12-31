@@ -115,7 +115,7 @@ test('what still works is in 后台 N, with the session\'s own tasks, and leads 
   await background(page, parent, { taskId: 'timer', kind: 'cron', label: '看时间' });
   await background(page, parent, { taskId: 'job', kind: 'bash', label: 'npm test', startedAt: Date.now() });
   await expect(button(page)).toHaveText('后台 3');
-  await expect(button(page)).toHaveAccessibleName('后台：3 个子 agent 或任务在运行');
+  await expect(button(page)).toHaveAccessibleName('后台：3 个子 agent、任务或工作流在运行');
   await button(page).click();
   await expect(work(page).getByRole('listitem')).toHaveText(['手机宽度跑测试运行中', /npm test/, /看时间/]);
   await expect(done(page).getByRole('listitem')).toHaveText(['看登录超时的改动已完成3 分 12 秒']);
@@ -137,7 +137,7 @@ test('one that waits for an answer is said before one that runs, and is asked ab
   await signIn(page);
   await row(page, '修登录超时 Claude Code').click();
   await expect(button(page)).toHaveText('后台 2 · 1 个待确认');
-  await expect(button(page)).toHaveAccessibleName('后台：2 个子 agent 或任务在运行，1 个待确认');
+  await expect(button(page)).toHaveAccessibleName('后台：2 个子 agent、任务或工作流在运行，1 个待确认');
   await button(page).click();
   await expect(work(page).getByRole('listitem')).toHaveText(['看登录超时的改动运行中', '手机宽度跑测试待确认']);
   await expect(work(page).locator('[data-state="awaiting"]')).toHaveCount(1);

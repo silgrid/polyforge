@@ -356,6 +356,7 @@
 .shell-top-tools .shell-side-tool { width: 30px; height: 30px; }
 .shell-theme-menu { position: relative; display: flex; }
 .shell-theme-popover { inset-block-start: calc(100% + 5px); min-width: 136px; font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.shell-rail .shell-theme-popover { inset-block: auto calc(100% + 5px); }
 .shell-theme-popover .shell-button { justify-content: flex-start; gap: 7px; min-height: 30px; }
 .shell-theme-popover .shell-button > span { flex: 1; text-align: start; }
 .shell-theme-popover .shell-icon:last-child:not(:first-child) { width: 13px; height: 13px; }

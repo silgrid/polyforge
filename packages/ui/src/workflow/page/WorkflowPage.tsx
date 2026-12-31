@@ -7,6 +7,7 @@ import { improvementPrompt, trialPrompt } from './lane-analysis-client.ts';
 import { LaneAnalysisDialog } from './workflow-analysis.tsx';
 import { WorkflowDetail, entryVersion, type DetailState } from './workflow-detail.tsx';
 import { WorkflowEditor, type EnsureWorkflowSession, type RegisterUnsaved, type RenderWorkflowSession, type WorkflowEditorPlace } from './workflow-editor.tsx';
+import type { RunsPort } from './workflow-runs.tsx';
 import './workflow-view.css';
 
 const searchIcon = <svg className="shell-icon" aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3"
@@ -17,7 +18,8 @@ type EntryDialog = { kind: 'new' | 'clone'; source?: string; name: string; summa
 type Discard = { copy: LaneCopySummary; busy?: boolean; error?: string; conflict?: boolean };
 
 export function WorkflowPage({ lanes, workspaces, blocked, registerUnsaved, ensureSession, renderSession, addToDraft, sessionShare, onSessionShare, onOpenProjectSettings,
-  configure }: Pick<ScopeActions, 'configure'> & {
+  configure, runs }: Pick<ScopeActions, 'configure'> & {
+  runs?: Omit<RunsPort, 'workspaces'>;
   lanes: LaneClient; workspaces: ScopeWorkspaces; blocked?: string;
   registerUnsaved: RegisterUnsaved;
   ensureSession?: EnsureWorkflowSession; renderSession?: RenderWorkflowSession;
@@ -318,6 +320,7 @@ export function WorkflowPage({ lanes, workspaces, blocked, registerUnsaved, ensu
               </nav>
               {selectedEntry ? <WorkflowDetail entry={selectedEntry} detail={detail} readOnly={readOnly}
                 canAnalyze={places.length > 0} analyzeNote={'message' in scope.status ? scope.status.message : undefined} showBack={readOnly} client={client} copies={copies.items}
+                runs={runs && { ...runs, workspaces: workspaces.index?.workspaces.filter(({ disabled }) => !disabled) ?? [] }}
                 onProjectOverride={onOpenProjectSettings && projectChoices.length ? openProjectOverride : undefined}
                 copiesLoading={copies.loading} copiesUnknown={Boolean(copies.error)} onEditCopy={place => openEditor(place.copyId, place.title)}
                 onBack={() => setSelectedName(undefined)}

@@ -5,8 +5,8 @@ import { fakeAndroidApp, fakeMacApp } from './fake-bridges.ts';
 import { signIn } from './page-fixture.ts';
 
 const prompt = (page: Page) => page.getByRole('dialog', { name: '登录已过期，请重新输入主机密钥' });
-const jobsPane = (page: Page) => page.getByRole('complementary', { name: '运行态', exact: true });
-const refreshJobs = (page: Page) => jobsPane(page).getByRole('button', { name: /刷新运行态/ });
+const jobsPane = (page: Page) => page.getByRole('complementary', { name: '在跑的工作流', exact: true });
+const refreshJobs = (page: Page) => jobsPane(page).getByRole('button', { name: /刷新在跑的工作流/ });
 const row = (page: Page) => jobsPane(page).getByRole('button', { name: /polyforge#999/ });
 
 async function trace(request: APIRequestContext) {
@@ -22,7 +22,7 @@ async function signInByForm(page: Page) {
 }
 
 async function openJobs(page: Page) {
-  if (!await jobsPane(page).isVisible()) await page.getByRole('button', { name: '运行态', exact: true }).click();
+  if (!await jobsPane(page).isVisible()) await page.getByRole('button', { name: '在跑的工作流', exact: true }).click();
   await expect(row(page)).toBeVisible();
 }
 
@@ -66,7 +66,7 @@ test('a browser asks once for the key when the work items read meets an expired 
   await expect(prompt(page)).toHaveCount(0);
   await expect(row(page)).toBeVisible();
   await expect(jobsPane(page).getByRole('alert')).toHaveCount(0);
-  await expect(jobsPane(page).getByRole('tabpanel')).not.toContainText(/登录|认证/);
+  await expect(jobsPane(page)).not.toContainText(/登录|认证/);
   const logins = (await trace(page.request)).filter(entry => entry.pathname === '/api/web-auth' && entry.method === 'POST');
   expect(logins).toHaveLength(3);
 });

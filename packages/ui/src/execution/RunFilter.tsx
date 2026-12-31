@@ -1,10 +1,11 @@
 import type { ReactNode, RefObject } from 'react';
-import type { CellRef } from '@polyforge/contract';
+import { RunsScope, type CellRef } from '@polyforge/contract';
 import { cellLabel } from '@polyforge/ui/kit/browser';
 import { ChoiceSelect } from '@polyforge/ui/kit/components';
 import { DownIcon } from '../kit/ui/icons.tsx';
 import type { CardProject } from './cards.ts';
 
+export const hubLabel = (cells: readonly CellRef[] | undefined, profile: string) => profile === RunsScope.hub ? '其他工作流' : cellLabel(cells, profile);
 export type RunScope = { profile?: string; project?: string };
 export const inScope = (scope: RunScope, { profile, project }: CardProject) =>
   (!scope.profile || scope.profile === profile) && (!scope.project || scope.project === project);
@@ -18,8 +19,8 @@ export function RunFilter({ projects, cells, cards, scope, onScope, pane }: {
   pane: RefObject<HTMLElement | null>;
 }) {
   const count = (of: RunScope) => cards.filter(card => inScope(of, card)).length;
-  const hubs = [...new Set(projects.map(item => item.profile))].map(profile => ({ profile, hub: cellLabel(cells, profile) }))
-    .sort((a, b) => a.hub.localeCompare(b.hub));
+  const hubs = [...new Set(projects.map(item => item.profile))].map(profile => ({ profile, hub: hubLabel(cells, profile) }))
+    .sort((a, b) => a.hub.localeCompare(b.hub)).sort((a, b) => Number(a.profile === RunsScope.hub) - Number(b.profile === RunsScope.hub));
   const look = (pressed: boolean) => ({ className: 'run-project-tab', 'data-tap': true, 'aria-pressed': pressed });
   const tab = (of: RunScope, name: ReactNode, title?: string) => <button type="button" key={of.profile} {...look(scope.profile === of.profile)} title={title}
     onClick={() => onScope(of)}>{name} <small>{count(of)}</small></button>;

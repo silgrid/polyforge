@@ -342,17 +342,19 @@ The order the system actually runs:
    on the page; a terminal or a script cannot. This host claims the ticket and starts its
    ticket butler as soon as a slot is free; a restart of the host in between
    loses nothing. On claim the lane and project settings are frozen for the run.
-   The 「队列」 tab of the 「运行态」 panel lists every ticket that has not started:
+   The 「票队列」 side panel lists every ticket that has not started:
    talk a draft through with 「开聊」, confirm a reviewed one with 「确认并开跑」. A
    ticket that cannot start yet shows why on its card there. 「没跑起来」 with a
    reason means the start failed: fix the cause and press 「重试」. A ticket
    you submitted that has not started
    after 30 minutes also leaves one system notice under the bell, until it
    starts or stops waiting; one that waits for a predecessor leaves none.
-3. **Answer.** The 「运行态」 panel shows the running tickets as cards and, under
-   them, the ticket butler's conversation of the one you choose; it opens on the
-   first ticket that waits for you. Pick an option of the question there, or type
-   your answer. On the command line, `pf answer <id> --text "<your words>"`
+3. **Answer.** The 「在跑的工作流」 side panel shows what runs as cards — tickets
+   and the runs of a workflow that needs none, side by side — and, under them,
+   the conversation with the ticket butler or the workflow's agent of the one you
+   choose; it opens on the first that waits for you. A question stands right above
+   the message box: press an option, or just write. With two questions open, only
+   the newest takes an answer. On the command line, `pf answer <id> --text "<your words>"`
    delivers your reply to the active step or the ticket butler. Once your AIHub
    is connected to Slack and your account is bound
    ([Connect a team's Slack](install.md#connect-a-teams-slack)), the question
@@ -386,6 +388,29 @@ join it instead of filing another only when they again reach 10. To change the
 threshold (default 10) or turn cleanup off, edit the project handbook for the
 ticket butler (Settings › AIHub › 项目 › 管家 › 「手册」, the 「项目手册 · 票管家」 tab)
 and write the number or say no cleanup; it is handbook text, not a setting.
+
+## Running a workflow without a ticket
+
+A workflow that needs no ticket — taking notes, a weekly report — starts from a
+session (「开 note」) or from the 工作流 page: choose it, press 「开一次」, write
+what this run is about, and choose the workspace, and the project when that
+workspace has more than one. 「开一次」 is there on a phone too; a workflow that
+only a ticket can run does not have it.
+
+The run opens in the 「在跑的工作流」 side panel with the conversation of the
+workflow's agent. Talk to it at any time, also after the run is done:
+
+- while it asks, what you write or the option you press is the answer;
+- 「停住」 holds the run where it is; 「接着跑」, or a sentence of yours, lets it
+  go on;
+- 「打开会话」 shows the same conversation in the middle of the page, with the
+  same draft.
+
+A step can hand parts of its work to child agents; the step bar says how many it
+waits for, and one that needs your confirmation moves the run to 「卡住了，等你」:
+open the step to answer it there. The result ends the conversation. A run that a
+session opened also reports back there, with 「看这次运行」 under the letter; the
+others are listed under 「运行记录」 on the workflow's page.
 
 ## A worked example on the develop lane
 
@@ -421,7 +446,7 @@ it is done, and 「等你确认」; 「改后通过」 or 「退回」 leaves it
 work item page shows what to change. For a small ticket you can say 「不用审」:
 the session records it with `pf file review demo#7 --skip '<your words>'`.
 
-When you say 「可以跑」, or click 「确认并开跑」 in the 「队列」 tab or on the work
+When you say 「可以跑」, or click 「确认并开跑」 in the 「票队列」 side panel or on the work
 item page, the ticket is confirmed and submitted in one go. A ticket an AI started also needs a
 maintainer's approval: the click is one, `pf submit` needs `--approve`.
 `pf file analysis confirm demo#7` confirms now and leaves the run for later.

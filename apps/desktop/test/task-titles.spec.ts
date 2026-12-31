@@ -16,10 +16,10 @@ test('the running task cards and flyout use the titles projected by the host', a
   expect((await page.request.post('/__fixture/reset', { data: { butler: { rows: [], cards: [], analyses: [] } } })).ok()).toBe(true);
   await page.route(url => url.pathname === '/api/polyforge/cards', route => route.fulfill({ json: { cards: tasks, failures: [] } }));
   await signIn(page);
-  const toggle = page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '运行态', exact: true });
+  const toggle = page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '在跑的工作流', exact: true });
   await expect(toggle).toBeEnabled();
   if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click();
-  const pane = page.getByRole('complementary', { name: '运行态', exact: true });
+  const pane = page.getByRole('complementary', { name: '在跑的工作流', exact: true });
   for (const { id, goal } of tasks) {
     await expect(pane.getByRole('button', { name: new RegExp(`^任务 ${id}`) })).toContainText(goal);
   }

@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ComponentProps, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps, type ReactNode } from 'react';
 import type { ClientWorkstation } from '../shared/client-app-bridge.ts';
 import type { Connection, Session, WorkRow, Workspace } from '@polyforge/contract';
-import { errorText, harnessLabel } from '@polyforge/contract';
+import { errorText, harnessLabel, isRunID, runnerName } from '@polyforge/contract';
 import { WORKSTATION_COPY } from '../shared/workstation-copy.ts';
 import type { BrowserTransport } from './browser-transport.ts';
 import { NewSession } from './NewSession.tsx';
@@ -12,7 +12,7 @@ import './lazy-styles.ts?of=@polyforge/ui/files';
 import { fileEdits } from '@polyforge/ui/files/model';
 import { registerRefreshParticipant } from './refresh-check.ts';
 import { latestRead } from './latest-read.ts';
-import { PrepDecision, ReleaseDecision, RunPane, runAsks, type RenderStep, type RunTicketButler } from '@polyforge/ui/execution';
+import { cardRef, cardTitle, PrepDecision, ReleaseDecision, RunPane, RunTalk, runAsks, type ButlerSessionSlots, type RenderStep, type RunPanel, type RunTicketButler } from '@polyforge/ui/execution';
 import { availableLanes, pageLanes, projectSettings } from './lanes.ts';
 import { useDispatchModels, useDispatchModelsOf, WorkExecution, workLabels } from './pages/work-execution.tsx';
 import { HostMemoryNotice, FeedbackProvider } from '@polyforge/ui/host';
@@ -30,7 +30,7 @@ import { SidebarResize } from '@polyforge/ui/kit/components';
 import { rightSidebarMin } from './sidebar-width.ts';
 import { OpenInFilesContext } from '@polyforge/ui/kit/browser';
 import { NewSessionMenu, SessionPicker } from '@polyforge/ui/session/pane';
-import { SessionPanes } from '@polyforge/ui/session/pane';
+import { SessionPanes, type HandoverChange } from '@polyforge/ui/session/pane';
 import { PageStateContext, terminalPreferences } from '@polyforge/ui/kit/state';
 import { WorkspaceAdd } from '@polyforge/ui/workspace';
 import { PreviewDialog } from '@polyforge/ui/files/shell';
@@ -101,6 +101,11 @@ const NativeManageWindow = lazyView(() => import('./settings/NativeManageWindow.
 const HostCheckWindow = lazyView(() => import('./settings/HostCheckWindow.tsx').then(module => module.HostCheckWindow),
   ({ onClose }, failed) => <LoadDialog view="检查主机" failed={failed} onClose={onClose} />);
 
+function Drawn({ session, onDrawn, children }: { session: Session; onDrawn: (session: Session, by: 1 | -1) => void; children: ReactNode }) {
+  useEffect(() => { onDrawn(session, 1); return () => onDrawn(session, -1); }, [session.id]);
+  return children;
+}
+
 const debugWiring = { http1Connections, linkDownAfterMs: showAfterMs, hostHeartbeatMs, idleTimeoutMs, protocolOf };
 
 export function App({ transport }: { transport: BrowserTransport }) {
@@ -108,6 +113,9 @@ export function App({ transport }: { transport: BrowserTransport }) {
   const composerRef = useRef(state.composers);
   composerRef.current = state.composers;
   const ticketSessions = useRef(new Map<string, string>());
+  const [runSessions, setRunSessions] = useState<ReadonlyMap<string, { row: Session; drawn: number }>>(new Map());
+  const onDrawn = useCallback((row: Session, by: 1 | -1) =>
+    setRunSessions(known => new Map(known).set(row.id, { row, drawn: (known.get(row.id)?.drawn ?? 0) + by })), []);
   const unsentDrafts = useRef(new Map<string, UnsentKind>());
   const onUnsentDraft = useCallback((box: string, kind?: UnsentKind) => {
     if (kind) unsentDrafts.current.set(box, kind);
@@ -138,26 +146,33 @@ export function App({ transport }: { transport: BrowserTransport }) {
     toolButtons, focusPanel, forkAttempts, currentConnectionKey, busy, modalError, mobileNav, setMobileNav,
     mobileNavButton, viewport, workItemFocus, setWorkItemFocus, runningJobFocus, setRunningJobFocus, navFromBack,
     setCenterPage, conversations, stationMenu, connection, harnessOptions, reportTeamUnread,
-    onConversationPage, memoryOpen, workItemsOpen, workflowsOpen, agentsOpen, agentsClient, aihubOpen, panel, panelOpen, jobsOpened, butlers, cards, cardProjects, attention, leftWidth,
+    onConversationPage, memoryOpen, workItemsOpen, workflowsOpen, agentsOpen, agentsClient, aihubOpen, panel, panelOpen, runPanel, confirming, butlers, cards, cardProjects, attention, leftWidth,
     railFolded, rightMax, rightWidth, shellStyle, workspaceState, workspaceIndex,
     removedWorkspaceTitle, registered, placed, panes, session, groupLabel, placeLabel, narrow,
     activity, erasingRunning, keptWorktrees, station, localStation, currentDirectory, dataScope,
     settingsScope, workstationSettings, sessionDefaults, root, sessionTitle, debugVersions, dataConnectionAction, addWorkspaceAction, dataBlocked,
-    teamUnreadLabel, runningJobsLabel, filesVisible, filePlaces, fileRoots, filesKey, openInFiles,
+    teamUnreadLabel, jobLabels, filesVisible, filePlaces, fileRoots, filesKey, openInFiles,
     referenceTarget, openWorkItem, findTicket, showWorkItem, sessionRefs, openTask, canCreate, pickable, updateSessionComposer, moveDraft, open,
     openHostDialog, signIn, addedWorkspace, openSettings, closeMobileNav, setPanel, setTheme, togglePanel, closePanel,
     previewOrigin, webTabs, openWebTab, resizeSidebar, openSession, configure, closeConnect, refresh, readList, eraseSession,
     recordFork, forkFrom, handOver, continueSession, newSession, switchHarness, letterAt, setLetterAt, all, dispatchFromPanes, closing, closeBlank } = state;
+  const lastRunPanel = useRef<RunPanel>('jobs');
+  if (runPanel) lastRunPanel.current = runPanel;
+  const openRun = (wi: string, page?: 'conversation') => { setRunningJobFocus({ wi }); setPanel('jobs', page); };
+  const runRefs = useRef<(wi: string) => void>(undefined);
+  runRefs.current = wi => isRunID(wi) || cards.rows?.some(row => row.wi === wi) ? openRun(wi) : openWorkItem?.(wi);
+  const refs = useMemo(() => sessionRefs && { ...sessionRefs, run: (wi: string) => runRefs.current?.(wi) }, [sessionRefs]);
+  const runsOf = ({ id }: Session) => cards.rows?.flatMap(row => !row.opener || heirOf(all, row.opener) !== id ? []
+    : [{ key: row.key, title: `${cardRef(row)} ${cardTitle(row)}`, state: workLabels.workStatus({ value: row.status, wi: row.wi }), open: () => openRun(row.wi!) }]);
   const foldPanel = (page: 'conversation' | 'work-items') => { if (viewport <= 1000) setPanel('closed', page); };
   const [updateMark, setUpdateMark] = useState<string>();
   const outbox = sendQueue();
-  const queuedBehind = useSyncExternalStore(outbox.subscribe, () => panes.flatMap(pane => pane.tabs.flatMap(tab => {
-    if (tab.id === pane.active) return [];
-    const next = outbox.list(tab.id).find(item => item.state !== 'delivered')?.state;
-    return next === 'held' || next === 'sending' ? [tab.id] : [];
-  })).join(' ')).split(' ');
-  const senders = connection ? all.filter(row => queuedBehind.includes(row.id) &&
-    !['failed', 'unknown'].includes(composers?.sessions.get(row.id)?.pending?.phase ?? '')) : [];
+  const behind = new Set([...panes.flatMap(pane => pane.tabs.map(({ id }) => id)), ...runSessions.keys()]
+    .filter(id => !runSessions.get(id)?.drawn && !panes.some(pane => pane.active === id)));
+  const queuedBehind = useSyncExternalStore(outbox.subscribe, () => [...behind].filter(id =>
+    ['held', 'sending'].includes(outbox.list(id).find(item => item.state !== 'delivered')?.state ?? '')).join(' ')).split(' ');
+  const senders = connection ? [...all, ...[...runSessions.values()].flatMap(({ row }) => all.some(({ id }) => id === row.id) ? [] : [row])]
+    .filter(row => queuedBehind.includes(row.id) && !['failed', 'unknown'].includes(composers?.sessions.get(row.id)?.pending?.phase ?? '')) : [];
   const editingSession = (connection: Connection, session: Session) => ({
     transport, connection, session, composer: composers?.sessions.get(session.id) ?? emptyComposer,
     updateComposer: (update: (current: ComposerState) => ComposerState) => updateSessionComposer(connection.key, session.id, update),
@@ -210,15 +225,17 @@ export function App({ transport }: { transport: BrowserTransport }) {
       if (!from || from === to) return;
       if (!unsentContent(composerRef.current?.sessions.get(to) ?? emptyComposer)) moveDraft(from, to);
     },
-    renderSession: (session, slots) => <SessionPanel {...slots} transport={transport} connection={connection}
-      sessionId={session.id} session={session} record={session.archived}
-      label={session.archived ? '票管家记录' : '票管家会话'} showLocation={false} ticketInputs
-      {...(!session.archived ? {
-        composer: composers?.sessions.get(session.id) ?? emptyComposer,
-        updateComposer: update => updateSessionComposer(connection.key, session.id, update),
-        sendKey: preferences.chatSendKey, showThinking: preferences.chatShowThinking,
-        onManageConnections: () => openSettings('models', { section: 'auth' }),
-      } : {})} />,
+    onOpen: session => { openSession(session); foldPanel('conversation'); },
+    starter: id => {
+      const row = all.find(({ id: own }) => own === heirOf(all, id));
+      return row && { title: readableTitle(row.title), open: () => { openSession(row); foldPanel('conversation'); } };
+    },
+    renderSession: (session, slots) => <Drawn key={session.id} session={session} onDrawn={onDrawn}><SessionPanel {...slots} transport={transport} connection={connection}
+      sessionId={session.id} session={session} label={`${runnerName(session.run?.wi)}会话`} showLocation={false} ticketInputs
+      composer={composers?.sessions.get(session.id) ?? emptyComposer}
+      updateComposer={update => updateSessionComposer(connection.key, session.id, update)}
+      sendKey={preferences.chatSendKey} showThinking={preferences.chatShowThinking}
+      onManageConnections={() => openSettings('models', { section: 'auth' })} /></Drawn>,
   } : undefined;
   const erasedHarnesses = erasingSession ? conversationHarnesses(connection?.list.sessions ?? [], erasingSession) : [];
   const archivesStarted = `它派出去的 ${archiving.subject?.started} 个子 agent 也会归档，在跑的会停下。`;
@@ -244,39 +261,40 @@ export function App({ transport }: { transport: BrowserTransport }) {
         {(phone ? phoneTools : deskTools).map(which =>
           <button key={which} ref={node => { toolButtons.current[which] = node ?? undefined; }} data-tool={which}
             className="shell-button shell-icon-button shell-side-tool" title={panelLabels[which]} aria-label={panelLabels[which]}
-            aria-description={which === 'messages' ? teamUnreadLabel : which === 'jobs' ? runningJobsLabel : undefined}
+            aria-description={which === 'messages' ? teamUnreadLabel : which === 'jobs' || which === 'queue' ? jobLabels[which] : undefined}
             aria-expanded={panelOpen && panel === which}
             aria-controls="workstation-panels" onClick={() => togglePanel(which)}><Icon name={panelIcons[which]} />
             {which === 'messages' && teamUnreadLabel && <span className="shell-tool-attention-count" title={teamUnreadLabel} aria-hidden="true">
               {teamUnread > 99 ? '99+' : teamUnread}</span>}
-            {which === 'jobs' && runningJobs ? <span className="shell-tool-count" title={runningJobsLabel} aria-hidden="true">
+            {which === 'jobs' && runningJobs ? <span className="shell-tool-count" title={jobLabels.jobs} aria-hidden="true">
               {runningJobs > 99 ? '99+' : runningJobs}</span> : null}
-            {which === 'jobs' && attention ? <span className="shell-tool-attention-count" title={`${attention} 件待你处理`} aria-hidden="true">
-              {attention > 99 ? '99+' : attention}</span> : null}
+            {(which === 'jobs' || which === 'queue') && attention[which] ? <span className="shell-tool-attention-count" title={jobLabels[which]} aria-hidden="true">
+              {attention[which] > 99 ? '99+' : attention[which]}</span> : null}
           </button>)}
         <SystemNotices key={connection?.key} icon={Icon} blocked={dataBlocked}
           findWorkItem={async place => { const found = await findTicket(place); return () => { showWorkItem(found); foldPanel('work-items'); }; }}
           findSession={id => { const heir = heirOf(all, id); return all.find(row => row.id === heir); }}
           onOpenSession={(row, letter) => { openSession(row); setLetterAt(letter === undefined ? undefined : { session: row.id, goTo: { letter } }); foldPanel('conversation'); }} />
-        <ThemeMenu value={theme} onChange={setTheme} icon={Icon} />
+        {!phone && <ThemeMenu value={theme} onChange={setTheme} icon={Icon} />}
       </div>
     </header>
     <OpenInFilesContext.Provider value={openInFiles}><div className="shell-main">
       <div className="shell-center" inert={mobileNav || (viewport <= 1000 && panelOpen)}>
         <div ref={conversations} className="shell-conversations" data-page-open={!onConversationPage} inert={!onConversationPage}>
           <PreviewOriginContext.Provider value={previewOrigin}>
-          <OpenWebTabContext.Provider value={webTabs ? openWebTab : undefined}><WorkRefs.Provider value={sessionRefs}>
+          <OpenWebTabContext.Provider value={webTabs ? openWebTab : undefined}><WorkRefs.Provider value={refs}>
           <SessionPanes layout={layout} dispatch={dispatchFromPanes} connected={Boolean(connection)} view={phone ? 'phone' : narrow ? 'single' : 'split'}
             minPaneWidth={Number(preferences.paneMinWidth)} icon={Icon} activity={activity}
             onOpen={openSession} onAdd={panes.length > 1 ? pane => open('choose', pane) : canCreate ? newSession : undefined}
-            renderContent={(pane, row) => connection && row ? <SessionView key={`${connection.key}:${row.id}`} {...paneProps(connection, row)}
+            renderContent={(pane, row) => { const view = (slots?: ButlerSessionSlots) => connection && row && <SessionView key={`${connection.key}:${row.id}`} {...paneProps(connection, row)} {...slots}
+              ticketInputs={row.run !== undefined} runs={runsOf(row)}
               goTo={letterAt?.session === row.id ? letterAt.goTo : undefined}
               readOnly={placed(row).deletedWorkspace ? { workspace: placed(row).deletedWorkspace!, removedWorkspaceLabel,
                 onContinue: canCreate ? draft => continueSession(pane.id, draft) : undefined } : undefined}
-              onFork={entryId => forkFrom(row, pane.id, entryId)} fork={forkAttempts.get(row.id)}
-              onForgetFork={() => recordFork(row.id)} onHandover={change => handOver(row, change)}
+              {...(!row.run && { onFork: (entryId: string) => forkFrom(row, pane.id, entryId), onHandover: (change: HandoverChange) => handOver(row, change) })}
+              fork={forkAttempts.get(row.id)} onForgetFork={() => recordFork(row.id)}
               location={{ project: placed(row).general ? undefined : groupLabel(placed(row)), workstation: station }}
-              harnessChoice={row.harness !== 'unknown' && (placed(row).workspace || placed(row).general) ? {
+              harnessChoice={!row.run && row.harness !== 'unknown' && (placed(row).workspace || placed(row).general) ? {
                 current: row.harness, options: harnessOptions,
                 busy: creating,
                 choose: harness => switchHarness(row, pane.id, harness),
@@ -288,8 +306,9 @@ export function App({ transport }: { transport: BrowserTransport }) {
                 openSession({ ...old, archived: false, handedTo: undefined }, pane.id);
                 toast('已换回。新会话还开着。');
               }, error => toast(`没能换回去：${errorText(error)}`, { tone: 'error' }))}
-              onNewSession={canCreate ? () => newSession(pane.id) : undefined} />
-              : <main className="shell-empty" data-split={panes.length > 1}>
+              onNewSession={canCreate ? () => newSession(pane.id) : undefined} />;
+              return row?.run ? <RunTalk key={row.id} session={row} slug={cards.rows?.find(({ wi }) => wi === row.run!.wi)?.slug} butlers={butlers.view?.rows}
+                labels={workLabels} onAnswered={() => { butlers.reload(); void cards.reload(); }}>{view}</RunTalk> : view() || <main className="shell-empty" data-split={panes.length > 1}>
                 <span className="shell-empty-icon"><Icon name={connection ? 'session' : 'station'} /></span>
                 <h1>{connection ? (panes.length > 1 ? '在此窗格打开会话' : '选择会话') : '连接主机'}</h1>
                 {panes.length === 1 && restoring && <p role="status">正在检查主机登录状态…</p>}
@@ -305,7 +324,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
                       path: item.path, name: item.name, projects: workspaceTags(item, workspaceIndex) }))}
                     onCreate={path => newSession(pane.id, path)} onAddWorkspace={() => openSettings('workspaces')} />}
                 </div>
-              </main>} />
+              </main>; }} />
           {connection && senders.map(row => <SessionSender key={`${connection.key}:${row.id}`} {...paneProps(connection, row)} />)}
           </WorkRefs.Provider></OpenWebTabContext.Provider>
           </PreviewOriginContext.Provider>
@@ -332,14 +351,13 @@ export function App({ transport }: { transport: BrowserTransport }) {
               renderStep={renderStep} ticketButler={ticketButler} />}
             decide={workDecision} lanes={availableLanes} projectSettings={projectSettings}
             onOpenRunning={wi => {
-            setRunningJobFocus({ wi });
             setCenterPage('conversation');
-            setPanel('jobs', 'conversation');
+            openRun(wi, 'conversation');
           }} />
         </div>}
         {workflowsOpen && <div className="shell-center-page">
           <WorkflowPage key={connection?.key} blocked={dataBlocked} lanes={pageLanes} registerUnsaved={registerRefreshParticipant}
-            workspaces={scopeWorkspaces} configure={dataConnectionAction}
+            workspaces={scopeWorkspaces} configure={dataConnectionAction} runs={{ status: workLabels.workStatus, onOpen: openRun }}
             ensureSession={connection ? request => call(transport, 'ensureWorkflowSession', { key: connection.key, ...request }) : undefined}
             onOpenProjectSettings={target => openSettings('projects', { cell: target.cell, project: target.project, section: 'workflows', ...(target.workflow ? { workflow: target.workflow } : {}) })}
             addToDraft={connection ? (sessionId, text) => updateSessionComposer(connection.key, sessionId, current =>
@@ -372,11 +390,11 @@ export function App({ transport }: { transport: BrowserTransport }) {
       <div id="workstation-panels" className="shell-panel-slot" hidden={!panelOpen} inert={mobileNav}>
         {panelOpen && <SidebarResize side="right" width={rightWidth} min={rightSidebarMin} max={rightMax} onResize={width => resizeSidebar('right', width)} />}
         <RunPane key={connection ? `jobs:${connection.key}` : 'jobs:disconnected'}
-          connectionKey={connection?.key} open={panelOpen && panel === 'jobs'} opened={jobsOpened} focusRequest={runningJobFocus}
+          connectionKey={connection?.key} open={panelOpen && runPanel !== undefined} panel={lastRunPanel.current} onPanel={setPanel} focusRequest={runningJobFocus} onSee={openRun}
           onFocusDone={() => setRunningJobFocus(undefined)} onClose={closePanel} butlers={butlers} cells={workspaceIndex?.cells}
           models={panelModels} ticketButler={ticketButler} labels={workLabels} onOpenAIHubSettings={() => openSettings('cells')}
           onOpenProjectSettings={(cell, project) => openSettings('projects', { cell, project })}
-          onOpenWorkItem={openWorkItem} onOpenTask={openTask} onChat={ticketChat.open} closeIcon={<Icon name="close" />} cards={cards} cardProjects={cardProjects}
+          onOpenWorkItem={openWorkItem} onOpenTask={openTask} onChat={ticketChat.open} closeIcon={<Icon name="close" />} cards={cards} cardProjects={cardProjects} confirming={confirming}
           renderStep={renderStep} />
         {(filesVisible || keptFiles === filesKey) && <FileExplorer key={connection?.key} hidden={!filesVisible}
           places={filePlaces} roots={fileRoots} session={connection && session}

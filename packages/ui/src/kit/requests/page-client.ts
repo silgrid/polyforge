@@ -3,7 +3,7 @@ import {
   contextUsage, harnessChange, parseHarnessOptions, sessionCommands, isCandidateHarness, AnswerLost,
   CommandOutcomeUnknown, HostUnavailable, TimedOut, TurnRefused, WriteRefused, jobDetail, jobDispatchResult,
   jobDispatchView, jobList, jobRefusal, backgroundOutput, backgroundTranscript, historyNotice, historyTool, message,
-  randomUuid, record, subagentWorktreeState, bindingResult, initResult, projectCandidates, workspaceBrowse,
+  randomUuid, record, runnerName, subagentWorktreeState, bindingResult, initResult, projectCandidates, workspaceBrowse,
   workspaceDeregistered, workspaceFolder, workspaceFolderDeleted, workspaceIndex, workspaceRegistered,
 } from '@polyforge/contract';
 import type {
@@ -84,7 +84,7 @@ type PageCall = {
   stream?: boolean;
 };
 
-type Command = { type: 'prompt'; message: string; images?: ImageAttachment[]; streamingBehavior?: 'steer' | 'followUp'; editOf?: string; harness?: Harness; stops?: string[] } | { type: 'abort' | 'resume' } | ({ type: 'extension_ui_response'; id: string } & Answer);
+type Command = { type: 'prompt'; message: string; images?: ImageAttachment[]; streamingBehavior?: 'steer' | 'followUp'; editOf?: string; harness?: Harness; stops?: string[]; queued?: true } | { type: 'abort' | 'resume' } | ({ type: 'extension_ui_response'; id: string } & Answer);
 
 function harnessSnapshot(data: Record<string, unknown>): HarnessInstallations & { kind: 'snapshot' } {
   const { harnesses, registry, piExtensions, node } = data as Omit<HarnessInstallations & { kind: 'snapshot' }, 'kind'>;
@@ -340,10 +340,10 @@ export class PageClient {
     const target = row?.ticket ? record(row.ticket) : ended;
     const harness = isCandidateHarness(target?.harness) ? target.harness : undefined;
     if (!target || !harness || !validId(target.sessionId) || typeof target.cwd !== 'string' || !target.cwd.trim()) {
-      throw new Error('主机没有这张票的管家会话。');
+      throw new Error(`主机上没有 ${wi} 的${runnerName(wi)}会话。`);
     }
-    return { id: target.sessionId, harness, cwd: target.cwd, title: `${wi} 的票管家`, archived: target === ended,
-      workspace: null, general: false };
+    return { id: target.sessionId, harness, cwd: target.cwd, title: `${wi} 的${runnerName(wi)}`, archived: target === ended,
+      workspace: null, general: false, run: { hub: cell, project, wi } };
   }
 
   async ensureWorkflowSession(input: { id: string; harness: Harness }): Promise<Session> {
@@ -507,7 +507,7 @@ export class PageClient {
         ...(command.type === 'prompt' && command.images?.length ? { timeoutMs: 300_000 }
           : (command.type === 'abort' || command.type === 'prompt' && command.harness) && { timeoutMs: switchTimeout }) });
       if (response.success !== true) throw new HttpError(string(response.error).slice(0, 2000) || '主机未确认命令。', 200, response);
-      return response.sessionId as string | undefined;
+      return response as { sessionId?: string; taken?: string };
     } catch (error) {
       if (command.type === 'prompt' && error instanceof HttpError && error.payload.accepted === false) {
         const code = string(error.payload.reason);
@@ -515,7 +515,7 @@ export class PageClient {
         if (reason) throw new TurnRefused(reason, availabilityRefusals.has(code));
         const words = string(error.payload.error).slice(0, 2000);
         if (error.payload.tasks) throw Object.assign(new WriteRefused(words), { tasks: error.payload.tasks });
-        throw code && words ? new WriteRefused(words) : error;
+        throw words ? new WriteRefused(words) : error;
       }
       if (refusedAtLogin(error)) throw new WriteRefused(error.message);
       if (error instanceof HostUnavailable || error instanceof TimedOut) throw new AnswerLost('网络中断，命令结果未知。', { cause: error });

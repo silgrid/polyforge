@@ -1,34 +1,36 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { parseCandidate } from '@polyforge/contract';
-import type { LaneHeader, RunMembers, Session, Transport } from '@polyforge/contract';
+import { parseCandidate, runnerName } from '@polyforge/contract';
+import type { LaneHeader, RunMembers, Session, Transport, WorkflowRun } from '@polyforge/contract';
 import type { LedgerEntry, Run } from '@polyforge/execution/model';
 import { clockMinute, dateMinute, formatDuration, useNow } from '@polyforge/ui/kit/browser';
 import type { SettingsHarnessCatalogs } from '@polyforge/ui/models';
 import { SessionPopover, TicketWordsContext, type GoTo, type TicketWords } from '@polyforge/ui/session/pane';
-import { ButlerAsk, type WorkLabels } from './ButlerAsk.tsx';
+import { Asks, type WorkLabels } from './ButlerAsk.tsx';
 import { RetryButton } from './RetryButton.tsx';
 import { StepSettings, useStepSettingsRead, type StepModels, type StepSettingsRead } from './StepSettings.tsx';
 import { StoppedElsewhere } from './StoppedElsewhere.tsx';
 import { butlerStateLabels, restartButler, type ButlerPending } from './butler-client.ts';
 import { dispatchClient } from './dispatch-client.ts';
 import { runSteps, stateIcon, stateText, stepWord, turnRounds, type RunDecisionView, type RunStepView, type RunSteps } from './run-steps.ts';
-import { useAnswers, type Answers } from './useAnswers.ts';
+import { useAnswers, type Asking } from './useAnswers.ts';
 import { useTicketButler } from './useTicketButler.ts';
 import './run-view.css';
 
-export type RunSnapshot = { run: Run; ledger: readonly LedgerEntry[]; header: LaneHeader; members?: RunMembers };
+export type RunSnapshot = { run: Run; ledger: readonly LedgerEntry[]; header: LaneHeader; members?: RunMembers; about?: WorkflowRun };
 export const runEnded = ({ status }: Pick<Run, 'status'>) => status === 'done' || status === 'fail';
 export type ButlerSessionSlots = {
   beforeComposer?: ReactNode; transcriptEnd?: ReactNode; placeholder?: string;
-  onAnswer?: (text: string) => Promise<void>;
+  asked?: boolean;
 };
 export type RunTicketButler = {
   transport: Transport;
   connectionKey: string;
   renderSession: (session: Session, slots: ButlerSessionSlots) => ReactNode;
   onOpened?: (ticket: string, session: string) => void;
+  onOpen?: (session: Session) => void;
+  starter?: (id: string) => { title: string; open: () => void } | undefined;
 };
 export type RenderStep = (session: string, goTo?: GoTo) => ReactNode;
 export type RunViewProps = {
@@ -69,29 +71,16 @@ export function useRunSteps({ header, ledger, members }: RunSnapshot, settings: 
 }
 
 export function RunView(props: RunViewProps) {
-  const answers = useAnswers(props);
+  const [session, setSession] = useState<string>();
+  const asking = useAnswers({ ...props, session });
   if (!props.snapshot) return <div className="run-view">
-    <TicketAsks answers={answers} labels={props.labels} alone />
+    <Asks asking={asking} />
     {props.takingOver
       ? <p className="run-taking-over" role="status">{props.takingOver === 'waiting' ? '排队中，等空位' : '正在开跑'}</p>
       : props.parked ? <StoppedElsewhere profile={props.hub} wi={props.wi} />
       : <p role="status">本机没有此工单的运行记录，没有可读的执行步骤。</p>}
   </div>;
-  return <RunBody {...props} answers={answers} snapshot={props.snapshot} />;
-}
-
-function TicketAsks({ answers, labels, alone, onSpeak }: {
-  answers: Answers; labels: WorkLabels; alone: boolean; onSpeak?: (question: string) => void;
-}) {
-  const { open, answered, give, stopped } = answers;
-  if (!open.length && !answered.length && !stopped) return null;
-  return <div className="run-attention" role="region" aria-label="需要人处理">
-    {stopped && <p className="run-state-text">票停着等你。{onSpeak && '在下面票管家的输入框里写怎么做，它就接着跑。'}</p>}
-    {open.map(item => <ButlerAsk key={item.id} item={item} alone={alone} onSpeak={onSpeak && (() => onSpeak(item.id))} stepLabel={labels.stepLabel}
-      onAnswer={({ id, label }) => give(item.id, id || undefined, { item, label })} />)}
-    {answered.map(({ item, label }) => <ButlerAsk key={item.id} item={item} answered={label} stepLabel={labels.stepLabel}
-      onAnswer={async () => undefined} />)}
-  </div>;
+  return <RunBody {...props} asking={asking} onSession={setSession} snapshot={props.snapshot} />;
 }
 
 function DecisionItems({ decisions, label }: { decisions: readonly RunDecisionView[]; label: string }) {
@@ -262,27 +251,24 @@ function RunningStepRow({ step, labels, catalogs, renderStep, place, slot }: {
     </>} />;
 }
 
-function TicketButlerSection({ cell, project, wi, ticketButler, beforeComposer, onAnswer, onComposer }: {
-  cell: string; project: string; wi: string; ticketButler?: RunTicketButler; beforeComposer: ReactNode;
-  onAnswer?: (text: string) => Promise<void>;
-  onComposer: (shown?: boolean) => void;
+function TicketButlerSection({ cell, project, wi, ticketButler, runningRows, asking, onSession }: {
+  cell: string; project: string; wi: string; ticketButler?: RunTicketButler; runningRows: ReactNode; asking: Asking; onSession: (id?: string) => void;
 }) {
   const { read, running, ended, target, session, sessionError, reload, restart, restarting } = useTicketButler(cell, project, wi, ticketButler);
+  const beforeComposer = <>{runningRows}<Asks asking={asking} session={session?.id} /></>;
   const state = running ? butlerStateLabels[running.state] : ended ? '已归档' : undefined;
   const renderSession = ticketButler?.renderSession;
   const down = running?.state === 'stopped' || running?.state === 'no-model';
   const sessionBody = !target?.sessionId ? !down && <p className="run-muted run-butler-note">票管家会话还没开始</p>
     : sessionError ? <p className="run-error" role="alert">无法打开票管家会话：{sessionError}</p>
     : !session || !renderSession ? <p className="run-muted" role="status">正在打开票管家会话…</p>
-    : <div className="ticket-butler-session">{renderSession(session, { beforeComposer, onAnswer })}</div>;
+    : <div className="ticket-butler-session">{renderSession(session, { ...asking.slots, beforeComposer })}</div>;
   const readError = read?.error && <p className="run-error" role="alert">无法读取票管家：{read.error}</p>;
   const content = !read ? <p className="run-muted" role="status">正在读取票管家…</p>
     : !read.value ? readError
     : <>{readError}{sessionBody}</>;
   const sessionShown = Boolean(read?.value && target?.sessionId && session && renderSession && !sessionError);
-  const opening = !read || (target?.sessionId ? !sessionError : running?.state === 'starting' || running?.state === 'restarting');
-  const composer = sessionShown ? !session!.archived : opening ? undefined : false;
-  useEffect(() => onComposer(composer), [composer, onComposer]);
+  useEffect(() => onSession(session?.id), [session?.id, onSession]);
   return <section className="run-ticket-butler" aria-label="票管家">
     <header className="ticket-butler-head">
       <h3>票管家</h3>
@@ -306,19 +292,20 @@ function TicketButlerSection({ cell, project, wi, ticketButler, beforeComposer, 
 export function useTicketWords(snapshot: RunSnapshot | undefined, title: string | undefined, { stepLabel }: WorkLabels): TicketWords {
   return useMemo(() => {
     if (!snapshot) return { stepLabel, title };
+    const runner = runnerName(snapshot.run.wi);
     const { ledger, members } = snapshot;
     const begun = [...ledger.flatMap(({ change }) => change.kind === 'step.started' ? [change] : []), ...Object.values(members?.woken ?? {})];
     const harnesses = new Map(begun.flatMap(({ session, model }) => {
       const harness = model ? parseCandidate(model)?.harness : undefined;
       return harness ? [[session, harness] as const] : [];
     }));
-    return { stepLabel, title, roundOf: turnRounds(ledger), harnessOf: session => harnesses.get(session),
+    return { stepLabel, title, runner, roundOf: turnRounds(ledger), harnessOf: session => harnesses.get(session),
       members: new Map([...Object.entries(members?.agents ?? {}).map(([step, id]) => [id, step] as const), ...(members?.butler ? [[members.butler, 'butler'] as const] : [])]) };
   }, [snapshot, title, stepLabel]);
 }
 
-function RunBody(props: RunViewProps & { snapshot: RunSnapshot; answers: Answers }) {
-  const { snapshot, hub, project, wi, workspace, labels, models, phone = false, renderStep, answers, ticketButler } = props;
+function RunBody(props: RunViewProps & { snapshot: RunSnapshot; asking: Asking; onSession: (id?: string) => void }) {
+  const { snapshot, hub, project, wi, workspace, labels, models, phone = false, renderStep, asking, onSession, ticketButler } = props;
   const { header } = snapshot;
   const root = useRef<HTMLDivElement>(null);
   const client = useMemo(() => dispatchClient(wi, hub, workspace), [wi, hub, workspace]);
@@ -353,17 +340,10 @@ function RunBody(props: RunViewProps & { snapshot: RunSnapshot; answers: Answers
   }, []);
   const [runningSlot, setRunningSlot] = useState<HTMLElement | null>(null);
   const runningRows = <div ref={setRunningSlot} className="run-running-rows" />;
-  const [composer, setComposer] = useState<boolean>();
-  const speak = (id: string) => {
-    answers.choose(id);
-    root.current?.querySelector<HTMLTextAreaElement>('.ticket-butler-session textarea')?.focus();
-  };
-  const { question, onAnswer, waiting } = answers;
   const words = useTicketWords(snapshot, props.title, labels);
   return <TicketWordsContext value={words}><div ref={root} className="run-view">
-    <TicketAsks answers={answers} labels={labels} alone={!ticketButler || composer === false} onSpeak={composer ? speak : undefined} />
     <StepStrip view={view} labels={labels} selectedId={selected?.id}
-      waitingId={waiting ? view.defaultStep : undefined} onSelect={id => setManual(id)} />
+      waitingId={asking.stopped && !asking.held ? view.defaultStep : undefined} onSelect={id => setManual(id)} />
     <section className="run-section run-step-detail" aria-label="选中步骤">
       <h4 className="run-sr-only">选中步骤{selected ? ` · ${labels.stepLabel(selected.id)}` : ''}</h4>
       {selected ? <StepCard key={selected.id} step={selected} sessionStep={sessionStep} labels={labels} catalogs={models?.catalogs}
@@ -374,10 +354,8 @@ function RunBody(props: RunViewProps & { snapshot: RunSnapshot; answers: Answers
         decisions={[...view.whole].reverse()} summaryRight={`${view.whole.length} 项`} defaultOpen />}
     </section>
     {ticketButler
-      ? <TicketButlerSection cell={hub} project={project} wi={wi} ticketButler={ticketButler} onAnswer={onAnswer} onComposer={setComposer}
-        beforeComposer={<>{runningRows}
-          {onAnswer && composer && <p className="run-muted run-answer-note" role="status">在这里发出的话是正式答复{question && `，答的是「${question.title}」`}。</p>}</>} />
-      : runningRows}
+      ? <TicketButlerSection cell={hub} project={project} wi={wi} ticketButler={ticketButler} runningRows={runningRows} asking={asking} onSession={onSession} />
+      : <>{runningRows}<Asks asking={asking} /></>}
     {view.steps.filter(step => step.state === 'running').map(step => <RunningStepRow key={step.id} step={step}
       labels={labels} catalogs={models?.catalogs} renderStep={renderStep} place={placePopover} slot={runningSlot} />)}
   </div></TicketWordsContext>;

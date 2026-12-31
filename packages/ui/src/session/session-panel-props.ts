@@ -40,11 +40,13 @@ export type SessionPanelProps = {
   readOnly?: { workspace: string; removedWorkspaceLabel: string; onContinue?: (draft: string) => void };
   record?: boolean;
   beforeComposer?: ReactNode;
-  onAnswer?: (text: string) => Promise<void>;
+  asked?: boolean;
   placeholder?: string;
   ticketInputs?: boolean;
+  runs?: OpenedRun[];
   goTo?: GoTo;
 };
+export type OpenedRun = { key: string; title: string; state: ReactNode; open: () => void };
 export type GoTo = { turn?: number; letter?: string };
 
 export type PanelProps = Omit<SessionPanelProps, 'sessionId' | 'session' | 'composer' | 'updateComposer'> & {

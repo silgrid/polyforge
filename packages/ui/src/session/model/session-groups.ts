@@ -18,6 +18,7 @@ export function starterOf(sessions: readonly Session[], { startedBy }: Session):
   return starter && !starter.archived && !starter.deletedWorkspace ? starter : undefined;
 }
 
+export const readOnly = ({ archived, run }: Session) => archived && !run;
 export const stepStarter = ({ fromStep }: Session) => fromStep && (fromStep.step ? `由 ${fromStep.run} 的步骤 ${fromStep.step} 派出` : '派它的步骤已经不在了');
 
 export const conversationHarnesses = (sessions: readonly Session[], row: Session) =>

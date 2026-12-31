@@ -49,6 +49,7 @@ export type Session = {
   agent?: { id: string; name: string; project?: string };
   startedBy?: string;
   fromStep?: { run?: string; step?: string; hub?: string; wi?: string };
+  run?: { hub: string; project: string; wi: string };
   /** The one session of its agent in its workspace. */
   onDuty?: true;
   /** The session that took over. */
@@ -255,7 +256,7 @@ type Operations = {
   sessionCommands: [{ key: string; id: string }, SessionCommands];
   reloadSession: [{ key: string; id: string }, void];
   send: [{ key: string; id: string; watch: string; text: string; images?: ImageAttachment[]; delivery?: DeliveryMode; editOf?: string;
-    requestId?: string; retry?: true; harness?: Harness; stops?: string[] }, string | undefined];
+    requestId?: string; retry?: true; queued?: true; harness?: Harness; stops?: string[] }, { sessionId?: string; taken?: string }];
   stop: [{ key: string; id: string }, 'requested' | 'idle'];
   backgroundOutput: [{ key: string; id: string; taskId: string; before?: number }, BackgroundOutput];
   stopBackground: [{ key: string; id: string; taskId: string }, void];

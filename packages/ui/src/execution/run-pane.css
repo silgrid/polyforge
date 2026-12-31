@@ -1,4 +1,6 @@
 .run-pane { font-size: calc(13px * var(--pf-ui-scale, 1)); }
+.run-panel-title { display: flex; flex: 1; align-items: center; gap: 6px; margin: 0; padding-inline: 10px; font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium); }
+.run-panel-title:focus { outline: none; }
 .run-panel, .run-tab { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
 .run-tab[hidden] { display: none; }
 .run-muted { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
@@ -46,19 +48,21 @@
 
 .run-butler-note { padding: 14px 12px; }
 .butler-ask { padding: 8px 10px; border: var(--hair) solid color-mix(in srgb, var(--amber) 40%, transparent); border-radius: var(--r12); background: var(--amber-bg); overflow-wrap: anywhere; }
-.butler-ask[data-done] { border: var(--hair) solid var(--line); background: var(--sub); color: var(--muted); }
-.butler-ask[data-done] > p { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .butler-ask h4 { margin: 2px 0 4px; font-size: inherit; }
-.butler-tag { display: block; color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); }
 .butler-ask-body { white-space: pre-wrap; }
 .butler-ask-options { display: flex; flex-wrap: wrap; gap: max(6px, var(--phone-tap) - var(--phone-button)) 6px; margin-top: 8px; }
 .butler-ask-options [data-recommended] { border-color: var(--blue); background: var(--blue-bg); }
-.butler-ask[data-inline]:not([data-done]) { padding: 10px 12px; }
-.run-pane .butler-ask[data-inline] h4 { margin-top: 0; font-size: calc(14px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-bold); }
+.run-asks { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; max-height: 45dvh; overflow: auto; }
+[data-sliding] .run-asks { background: var(--surface); }
+.session-view:has(> .run-asks) { grid-template-rows: minmax(36px, 1fr) minmax(0, auto) auto; }
+.session-view:has(> .session-started-by):has(> .run-asks) { grid-template-rows: auto minmax(36px, 1fr) minmax(0, auto) auto; }
+.session-view > .run-asks { --rail: 0px; --side: calc(max(0px, (100% - var(--rail) - var(--session-chat-width)) / 2) + var(--session-gutter)); margin-inline: var(--side) calc(var(--side) + var(--rail)); }
+.session-view[data-rail] > .run-asks { --rail: var(--session-rail-width); }
+.run-asks .butler-ask { padding: 10px 12px; }
+.run-asks h4 { margin-top: 0; font-size: calc(14px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-bold); }
 .butler-ask .butler-ask-options button, .run-conv-tools > .shell-button { min-height: 30px; padding: 3px 12px; border: var(--hair) solid var(--line); border-radius: var(--r8); }
 .butler-ask .butler-ask-options [data-recommended] { border-color: var(--blue); }
 .butler-ask-options:empty { display: none; }
-.run-pane .butler-ask[data-inline] h4:has(+ .butler-ask-options:empty) { margin: 0; font-weight: 400; }
 .butler-ask p { margin: 0; }
 .butler-ask:focus { outline: 2px solid var(--blue); outline-offset: 1px; }
 
@@ -81,7 +85,6 @@
 .run-kv dd { margin: 0; overflow-wrap: anywhere; }
 .run-section { margin-top: 10px; }
 .run-section h4 { margin: 0 0 4px; font-size: calc(13px * var(--pf-ui-scale, 1)); }
-.butler-ask-options textarea { width: 100%; font: inherit; color: inherit; background: var(--surface); }
 .run-log { max-height: 180px; margin: 0; padding: 6px 8px; overflow: auto; border-radius: var(--r8); background: var(--sub);
   font: calc(11px * var(--pf-ui-scale, 1)) var(--pf-font-mono); white-space: pre; }
 .run-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
@@ -99,7 +102,6 @@
 .run-pane[data-phone] .run-project-tabs { --phone-tap: 38px; row-gap: 8px; }
 .run-pane[data-phone] .run-project-tab { min-height: 30px; }
 :is(.run-pane, .run-flyout)[data-phone] :is(.run-retry button, .butler-ask-options button) { min-height: var(--phone-button); }
-.run-pane[data-phone] .butler-ask-options textarea { font-size: calc(16px * var(--pf-ui-scale, 1)); }
 .run-flyout[data-phone] .run-flyout-close { min-width: var(--phone-button); }
 .run-flyout[data-phone] :is(.run-flyout-close, .run-flyout-open) { min-height: var(--phone-button); }
 :is(.run-pane, .run-flyout) :is(b, strong, h3, h4, th) { font-weight: var(--pf-ui-bold); }

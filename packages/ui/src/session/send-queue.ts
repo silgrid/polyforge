@@ -17,6 +17,7 @@ export type QueuedMessage = {
   queuedAt: number;
   seq: number;
   afterTurn?: true;
+  queued?: true;
   went?: SendKind;
   error?: string;
   harness?: Harness;
@@ -32,14 +33,14 @@ const states = new Set<unknown>(['held', 'sending', 'delivered', 'failed', 'unkn
 
 function parse(value: unknown): QueuedMessage | undefined {
   if (typeof value !== 'object' || value === null) return;
-  const { session, requestId, text, images, editOf, kind, state, queuedAt, seq, afterTurn, went, error, harness, stops } = value as Record<string, unknown>;
+  const { session, requestId, text, images, editOf, kind, state, queuedAt, seq, afterTurn, queued, went, error, harness, stops } = value as Record<string, unknown>;
   if (!validId(session) || !validId(requestId) || typeof text !== 'string' || !Array.isArray(images) || !kinds.has(kind) ||
       !states.has(state) || (editOf !== undefined && !validId(editOf)) || typeof queuedAt !== 'number' ||
       typeof seq !== 'number' || (afterTurn !== undefined && afterTurn !== true) || (went !== undefined && !kinds.has(went)) ||
       (error !== undefined && typeof error !== 'string')) return;
   const now = state === 'sending' ? 'held' : state as SendState;
   return { session, requestId, text, images: images as ImageAttachment[], kind: kind as SendKind, state: now, queuedAt, seq,
-    ...(editOf !== undefined && { editOf }), ...(afterTurn && { afterTurn }),
+    ...(editOf !== undefined && { editOf }), ...(afterTurn && { afterTurn }), ...(queued === true && { queued }),
     ...(went !== undefined && { went: went as SendKind }),
     ...(error !== undefined && { error }), ...(isCandidateHarness(harness) && { harness, ...(Array.isArray(stops) && { stops }) }) };
 }

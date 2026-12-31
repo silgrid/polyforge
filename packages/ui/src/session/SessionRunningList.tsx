@@ -8,6 +8,7 @@ import { clockMinute } from '../kit/format.ts';
 import { HarnessMark } from './HarnessIcon.tsx';
 import { SessionPopover } from './SessionPopover.tsx';
 import type { RunningItem } from './session-running.ts';
+import type { OpenedRun } from './session-panel-props.ts';
 import { atWork } from './started-session.ts';
 import { StartedItem } from './StartedSessions.tsx';
 import type { StartedWork } from './StartedSessions.tsx';
@@ -17,7 +18,7 @@ export const kindLabel = { agent: '子 agent', bash: '后台命令', monitor: '�
 
 const doneShown = 10;
 
-function RunningItems({ harness, items, started, reveal, asked, onOpen, onStarted, onDetail, close, focusToggle }: Omit<BackgroundProps, 'onGone'>
+function RunningItems({ harness, items, runs, started, reveal, asked, onOpen, onStarted, onDetail, close, focusToggle }: Omit<BackgroundProps, 'onGone'>
   & { close: () => void; focusToggle: () => void }) {
   useEffect(() => { if (reveal) close(); }, [reveal, close]);
   const known = useRef(asked);
@@ -31,7 +32,10 @@ function RunningItems({ harness, items, started, reveal, asked, onOpen, onStarte
   const running = started.filter(atWork), done = started.filter(work => !atWork(work)).sort((a, b) => b.row.lastMessageAt! - a.row.lastMessageAt!);
   const shown = all ? done : done.slice(0, doneShown);
   const line = (work: StartedWork) => <StartedItem key={work.row.id} {...work} now={now} onOpen={() => onStarted(work.row.id)} />;
-  return <>{running.length + items.length > 0 && <><h4 className="session-running-part">在跑</h4><ul className="session-running" aria-label="运行中的子 agent 和任务">
+  return <>{runs.length + running.length + items.length > 0 && <><h4 className="session-running-part">在跑</h4><ul className="session-running" aria-label="运行中的子 agent 和任务">
+    {runs.map(({ key, title, state, open }) => <li key={key} className="session-running-started">
+      <button type="button" title={title} onClick={() => { close(); open(); }}><SessionIcon name="flow" />
+        <span className="session-running-name">{title}</span><span className="session-running-state">{state}</span></button></li>)}
     {running.map(line)}
     {items.map(item => {
       const detail = item.task && onDetail ? item.task : undefined;
@@ -66,24 +70,24 @@ export function SessionState({ word }: { word: string }) {
 }
 
 type BackgroundProps = {
-  harness: Session['harness']; items: RunningItem[]; started: StartedWork[]; onStarted: (id: string) => void; onOpen: (key: string) => void; onDetail?: (taskId: string) => void;
+  harness: Session['harness']; items: RunningItem[]; runs: OpenedRun[]; started: StartedWork[]; onStarted: (id: string) => void; onOpen: (key: string) => void; onDetail?: (taskId: string) => void;
   reveal?: { key: string };
   asked?: string;
   onGone: () => void;
 };
 
 export function SessionBackground(props: BackgroundProps) {
-  return props.items.length + props.started.length > 0 ? <BackgroundButton {...props} /> : null;
+  return props.items.length + props.runs.length + props.started.length > 0 ? <BackgroundButton {...props} /> : null;
 }
 
 export const dockPopover = { buttonClassName: 'session-background', popoverClassName: 'session-running-popover session-popover',
   wide: true, above: '.session-notices:has(> .session-dialog)' };
 
 function BackgroundButton({ items, onGone, ...list }: BackgroundProps) {
-  const count = items.length + list.started.filter(atWork).length;
+  const count = items.length + list.runs.length + list.started.filter(atWork).length;
   const awaiting = list.started.filter(({ state }) => state === 'awaiting').length;
   const asks = awaiting ? `${awaiting} 个待确认` : '';
-  return <SessionPopover {...dockPopover} label={count ? `后台：${count} 个子 agent 或任务在运行${asks && `，${asks}`}` : `子 agent：${list.started.length} 个，都做完了`}
+  return <SessionPopover {...dockPopover} label={count ? `后台：${count} 个子 agent、任务或工作流在运行${asks && `，${asks}`}` : `子 agent：${list.started.length} 个，都做完了`}
     buttonContent={count ? `后台 ${count}${asks && ` · ${asks}`}` : `子 agent ${list.started.length}`} onGone={onGone} under=".session-running-detail">
     {api => <RunningItems items={items} {...list} {...api} />}
   </SessionPopover>;

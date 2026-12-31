@@ -208,7 +208,7 @@ test('the 后台 button lists the running sub-agents with their time and opens t
     expect((await emit(request, { type: 'subagent_update', ...identity(n), agent: running })).ok()).toBe(true);
   }
   await expect.poll(() => meta(page)).toEqual({ state: '运行中', background: ['后台 2'] });
-  await expect(toggle).toHaveAccessibleName('后台：2 个子 agent 或任务在运行');
+  await expect(toggle).toHaveAccessibleName('后台：2 个子 agent、任务或工作流在运行');
   const look = () => toggle.evaluate(node => [getComputedStyle(node).backgroundColor, getComputedStyle(node).color]);
   const want = await look();
   await toggle.hover();

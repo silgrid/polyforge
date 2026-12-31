@@ -41,7 +41,7 @@ export type LocalRunFacts = {
   awaiting: 'butler' | 'session' | 'tool' | 'owner' | null;
   returnedToDraft: boolean; claimed: boolean; ownerPaused: boolean;
   stuck?: boolean;
-  unmappedReason?: string; failWhy?: string; reworkWhy?: string; finishReason?: string; step?: string;
+  unmappedReason?: string; failWhy?: string; reworkWhy?: string; finishReason?: string; step?: string; opener?: string;
   gated?: boolean;
   quota?: QuotaWait;
   butler?: { state: string; reason?: string };

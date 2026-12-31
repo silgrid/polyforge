@@ -72,7 +72,7 @@ test('the Android shell walks through sessions: list, conversation, approve, ans
   expect(await page.evaluate(() => (window as { __pfBackSubscriptions?: number }).__pfBackSubscriptions)).toBe(1);
   await expect(tool(page, '文件')).toBeVisible();
   await expect(tool(page, '终端')).toBeVisible();
-  await expect(tool(page, '运行态')).toBeVisible();
+  await expect(tool(page, '在跑的工作流')).toBeVisible();
   expect((await navButton(page).boundingBox())!.height).toBeGreaterThanOrEqual(32);
   await shot(page, info, '01-home');
   expect(await pressBack(page)).toBe(false);
@@ -319,7 +319,7 @@ test('a new session with no Harness in the Android shell says so and opens 设�
 
 test('a new session closes the panel over it', async ({ page }) => {
   await signIn(page);
-  await tool(page, '运行态').click();
+  await tool(page, '在跑的工作流').click();
   const panels = page.locator('#workstation-panels');
   await expect(panels).toBeVisible();
   await navButton(page).click();
@@ -386,7 +386,7 @@ test('in the Android shell 设置 opens: the drawer\'s on its list, 设置 Polyf
   expect(await toasts()).toEqual([]);
 });
 
-test('the Android shell\'s top bar holds six 36 px tools, the theme menu last; files and the terminal open full width and back closes them',
+test('the Android shell\'s top bar holds six 36 px tools, both run panels first; files and the terminal open full width and back closes them',
   async ({ page }, info) => {
     await routeFiles(page);
     await signIn(page);
@@ -395,7 +395,7 @@ test('the Android shell\'s top bar holds six 36 px tools, the theme menu last; f
     const tools = page.getByRole('group', { name: '工作区工具' }).getByRole('button');
     await expect(tools).toHaveCount(6);
     expect(await tools.evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-label'))))
-      .toEqual(['运行态', '团队消息', '文件', '终端', '系统通知', '主题：跟随系统']);
+      .toEqual(['在跑的工作流', '票队列', '团队消息', '文件', '终端', '系统通知']);
     const width = page.viewportSize()!.width;
     const boxes = [];
     for (const button of await tools.all()) {
@@ -453,7 +453,7 @@ test('the Android app switches hosts from the top bar: its saved hosts, a failur
     const menu = page.getByRole('banner').locator('.shell-station-menu');
     const summary = menu.locator('summary');
     await expect(summary).toBeVisible();
-    expect((await summary.boundingBox())!.x).toBeLessThan((await tool(page, '运行态').boundingBox())!.x);
+    expect((await summary.boundingBox())!.x).toBeLessThan((await tool(page, '在跑的工作流').boundingBox())!.x);
     await expect(page.getByRole('group', { name: '工作区工具' }).getByRole('button')).toHaveCount(6);
     await fitsWidth(page);
     await expect(summary).toHaveAccessibleName('切换主机，当前为 开发机');
@@ -598,17 +598,17 @@ test('at a tailnet address the top bar\'s host button shows the short name, from
     await fitsWidth(page);
   });
 
-test('the top bar\'s theme menu opens on a phone, a tap switches the theme and the choice is saved', async ({ page }) => {
+test('the theme menu sits in the drawer on a phone: a tap switches the theme and the choice is saved', async ({ page }) => {
   await signIn(page);
-  const button = page.getByRole('banner').getByRole('button', { name: '主题：跟随系统', exact: true });
-  await button.tap();
+  await navButton(page).tap();
+  await rail(page).getByRole('button', { name: '主题：跟随系统', exact: true }).tap();
   const menu = page.getByRole('menu', { name: '主题' });
   await expect(menu).toBeInViewport({ ratio: 1 });
   for (const choice of await menu.getByRole('menuitemradio').all()) expect((await choice.boundingBox())!.height).toBeGreaterThanOrEqual(40);
   await menu.getByRole('menuitemradio', { name: '深色' }).tap();
   await expect(menu).toBeHidden();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-  await expect(page.getByRole('banner').getByRole('button', { name: '主题：深色', exact: true })).toBeVisible();
+  await expect(rail(page).getByRole('button', { name: '主题：深色', exact: true })).toBeVisible();
   await expect.poll(async () => (await (await page.request.get('/api/client-state')).json()).state.theme).toBe('dark');
 });
 
@@ -634,8 +634,8 @@ test('back closes the overlays top first: dialog, menu, drawer, panel, then hist
   expect(await pressBack(page)).toBe(true);
   await expect(rail(page)).toBeHidden();
 
-  await tool(page, '运行态').click();
-  const jobs = page.getByRole('complementary', { name: '运行态', exact: true });
+  await tool(page, '在跑的工作流').click();
+  const jobs = page.getByRole('complementary', { name: '在跑的工作流', exact: true });
   await expect(jobs).toBeVisible();
   expect(await pressBack(page)).toBe(true);
   await expect(jobs).toBeHidden();

@@ -22,15 +22,15 @@ function placesFrom(key: string) {
   const cards = [...document.querySelectorAll<HTMLElement>('.queue-card-open')], at = cards.findIndex(card => card.dataset.card === key);
   const open = (card = '') => `.queue-card-open[data-card="${CSS.escape(card)}"]`;
   return [open(key), open(cards[at + 1]?.dataset.card), `.queue-section[aria-label="${cards[at]?.closest('.queue-section')?.ariaLabel}"] h3`,
-    '.run-pane [role="tab"][aria-selected="true"]'];
+    '.run-panel-title'];
 }
 
-export function QueueTab({ open, rows, truncated, shows, filtered, labels, expanded, reload, onOpen, onChat }: {
+export function QueueTab({ open, rows, truncated, shows, filtered, labels, expanded, reload, onOpen, onChat, onStarted }: {
   open: boolean; rows: readonly CardRow[]; truncated: readonly CardsTruncated[];
   shows: (profile: string, project: string) => boolean; filtered: boolean;
   labels: WorkLabels;
   expanded?: string;
-  reload: CardsRead['reload']; onOpen: (row: CardRow) => void; onChat?: OpenTicketChat;
+  reload: CardsRead['reload']; onOpen: (row: CardRow) => void; onChat?: OpenTicketChat; onStarted: (wi: string) => void;
 }) {
   const [sent, setSent] = useState<Record<string, Sent | undefined>>({});
   const busy = useRef(new Set<string>());
@@ -42,12 +42,12 @@ export function QueueTab({ open, rows, truncated, shows, filtered, labels, expan
   }, [sent]);
   useEffect(() => setSent(current => Object.fromEntries(Object.entries(current).filter(([key, value]) => !value?.error
     || (open && (!value.status || value.status === rows.find(row => row.key === key)?.status))))), [open, rows]);
-  async function decide(row: CardRow, write: typeof submitCard) {
+  async function decide(row: CardRow, write: (row: CardRow, done: Parameters<typeof submitCard>[1]) => ReturnType<typeof submitCard>) {
     const { key } = row, tell = (value?: Sent) => setSent(current => ({ ...current, [key]: value }));
     if (busy.current.has(key)) return;
     busy.current.add(key);
     tell({ busy: true });
-    const places = placesFrom(key), failure = await write(row), error = failure?.error;
+    const places = placesFrom(key), failure = await write(row, onStarted), error = failure?.error;
     if (!error) { await reload(); settled.current = places; }
     busy.current.delete(key);
     tell(error ? { error } : undefined);

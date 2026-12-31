@@ -1,7 +1,7 @@
 import { useState, type ComponentProps } from 'react';
 import { createRoot } from 'react-dom/client';
 import { PageTransport } from '@polyforge/ui/kit/requests';
-import { RunPane, runAsks, useButlers, useCards } from '@polyforge/ui/execution';
+import { RunPane, runAsks, useButlers, useCards, type RunPanel } from '@polyforge/ui/execution';
 import { candidateLabel, stepLabel, WorkStatus } from '@polyforge/ui';
 import { MemoryView } from '@polyforge/ui/memory';
 import { WorkItemsView, type WorkItemFocus } from '@polyforge/ui/workitem';
@@ -44,7 +44,7 @@ const decide: ComponentProps<typeof WorkItemsView>['decide'] = (item, workspace,
 function PaneFixture({ transport, connection }: { transport: ReturnType<typeof workstationTransport>; connection: Connection }) {
   const connectionKey = connection.key;
   const [focus, setFocus] = useState<WorkItemFocus>();
-  const [open, setOpen] = useState(true);
+  const [open, setOpen] = useState(true), [panel, setPanel] = useState<RunPanel>('jobs');
   const butlers = useButlers(true);
   const cards = useCards(transport, connectionKey, open, cardProjects);
   const models = useDispatchModels('fixture');
@@ -59,7 +59,8 @@ function PaneFixture({ transport, connection }: { transport: ReturnType<typeof w
   return <div className="app-shell" data-theme="light" style={{ '--shell-rail-width': '224px', '--shell-panel-width': '400px' } as React.CSSProperties}>
     <div className="shell-rail"><div className="shell-brand">Polyforge</div></div>
     <header className="shell-topbar"><span>本机</span>
-      {!open && <button type="button" className="shell-button" onClick={() => setOpen(true)}>打开运行态</button>}</header>
+      {(['jobs', 'queue'] as const).map(which => (!open || panel !== which) && <button key={which} type="button" className="shell-button"
+        onClick={() => { setPanel(which); setOpen(true); }}>打开{which === 'jobs' ? '在跑的工作流' : '票队列'}</button>)}</header>
     <div className="shell-main">
       <div className="shell-center"><WorkItemsView scope={scope} workspaces={workspaces} focusRequest={focus} onFocusDone={() => setFocus(undefined)}
         decide={decide} lanes={availableLanes} projectSettings={projectSettings} catalogs={models?.catalogs}
@@ -68,7 +69,7 @@ function PaneFixture({ transport, connection }: { transport: ReturnType<typeof w
           asks={runAsks(butlers.view?.rows, item.profile, item.project, [item.id, item.slug])}
           onAnswered={() => { butlers.reload(); cards.reload(); }} />} /></div>
       <div className="shell-panel-slot">
-        <RunPane connectionKey={connectionKey} open={open} onClose={() => setOpen(false)}
+        <RunPane connectionKey={connectionKey} panel={panel} onPanel={setPanel} confirming={[]} onSee={() => setPanel('jobs')} open={open} onClose={() => setOpen(false)}
           models={models} ticketButler={ticketButler}
           labels={{ stepLabel, workStatus: WorkStatus, candidateLabel }}
           cards={cards} cardProjects={cardProjects} butlers={butlers} renderStep={renderStep}

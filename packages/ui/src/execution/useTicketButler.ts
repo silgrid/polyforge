@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { errorText, type Session } from '@polyforge/contract';
+import { errorText, runnerName, type Session } from '@polyforge/contract';
 import { topics } from '@polyforge/events';
 import { call } from '@polyforge/ui/kit/browser';
 import { useTopic } from '../kit/index.ts';
@@ -53,7 +53,7 @@ export function useTicketButler(cell: string, project: string, wi: string, ticke
       setRestarting({});
       return true;
     } catch (error) {
-      setRestarting({ error: `无法重启票管家：${errorText(error)}` });
+      setRestarting({ error: `无法重启${runnerName(wi)}：${errorText(error)}` });
     }
   }
   async function publish(sessionId: string, shared: boolean) {

@@ -37,7 +37,7 @@ async function phoneNotices(page: Page) {
   await expect(bell(page)).toHaveAccessibleName('系统通知，2 条没读');
   const tools = page.getByRole('group', { name: '工作区工具' }).getByRole('button');
   expect(await tools.evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-label'))))
-    .toEqual(['运行态', '团队消息', '文件', '终端', '系统通知，2 条没读', '主题：跟随系统']);
+    .toEqual(['在跑的工作流', '票队列', '团队消息', '文件', '终端', '系统通知，2 条没读']);
   const summary = page.getByRole('banner').locator('.shell-station-menu summary');
   const boxes = [(await summary.boundingBox())!];
   for (const button of await tools.all()) {
