@@ -1,4 +1,4 @@
-// carries: packages/session/src/session-skills.ts, skills/lane-authoring/SKILL.md, skills/ticket-talk/SKILL.md, skills/polyforge-feedback/SKILL.md, skills/project-onboarding/SKILL.md, skills/agent-authoring/SKILL.md, docs/reference/config.md, skills/polyforge/SKILL.md
+// carries: packages/session/src/session-skills.ts, skills/lane-authoring/SKILL.md, skills/ticket-talk/SKILL.md, skills/polyforge-feedback/SKILL.md, skills/project-onboarding/SKILL.md, skills/agent-authoring/SKILL.md, skills/polyforge/verbs/workflow-format.md, skills/polyforge/verbs/checks-format.md, skills/polyforge/verbs/agent-format.md, skills/polyforge/verbs/file.md, skills/polyforge/verbs/submit.md, docs/reference/config.md, skills/polyforge/SKILL.md
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { lstat, mkdir, mkdtemp, readFile, readlink, readdir, rm, symlink, writeFile } from 'node:fs/promises';
@@ -238,10 +238,11 @@ test('the onboarding skill plans before it asks and submits after', async () => 
   assert.ok(submits.length > 0 && submits.every(at => at > shown), 'pf submit comes after 给用户看');
 
   const declared = new Set([...(await read('docs/reference/config.md')).matchAll(/^\| `([a-z_0-9]+)` \|/gm)].map(match => match[1]));
-  const keys = new Set([...skill.matchAll(/`([a-z_0-9]+)=/g)].map(match => match[1]));
+  const format = await read('skills/polyforge/verbs/checks-format.md');
+  const keys = new Set([...format.matchAll(/`([a-z_0-9]+)=/g)].map(match => match[1]));
   for (const key of ['fast_gate', 'scoped_command', 'full_command', 'host_requires', 'stack']) assert.ok(keys.has(key), key);
   assert.deepEqual([...keys].filter(key => !declared.has(key)), [], 'every key is in docs/reference/config.md');
-  assert.ok(skill.includes('`目录/*`'), 'how a directory is written');
+  assert.ok(format.includes('`目录/*`'), 'how a directory is written');
 });
 
 test('the agent authoring skill leaves saving to the user and says how to try the agent before that', async () => {
@@ -257,6 +258,123 @@ test('the agent authoring skill leaves saving to the user and says how to try th
   const agents = await read('polyforge/verbs/agents.md');
   assert.match(agents, /Only a session this one\s+started can be stopped\./);
   assert.match(agents, /^pf agent stop <address\|name>$/m);
+});
+
+const movedSections = [
+  {
+    skill: 'lane-authoring',
+    help: 'pf help workflow-format',
+    article: 'workflow-format.md',
+    moved: [
+      '**车道名不能和内置车道相同**',
+      '## 头只写工具要读的事实',
+      '`format` 是数字，不是字符串',
+      '`## 目标`、`## 正常路径`、`## 步骤`、`## 何时问人`、`## 硬底线`、`## 返工与停票`',
+      '### 步骤会话：留下可核对的证据',
+      '`pf step handoff --status done --body @handoff.md`',
+      'pf agent start --agent <智能体> --text "<任务>"',
+      '### 管家：核对后决定',
+      '`pf run decide <票> --next review --expect build@1',
+      '## develop 示例：一张票从实现到收尾',
+      '```markdown LANE.md',
+      '## 自己写脚本',
+      '```ts weekly/scripts/collect.ts',
+      '- **收到**：`params`',
+      '## 试跑：假走四条路，看东西对不对得上',
+      '| 名字 | 什么情况 | 最低要求 |',
+      '| 写法 | 意思 |',
+      '**试跑没有查**：说明文字、同步冲突',
+      '## 启动智能体：谁来跑它（`AGENT.md`）',
+      '```markdown AGENT.md',
+      'pf workflow validate <custom_dir>/my-develop\npf workflow trial <custom_dir>/my-develop',
+      '## 副本、报错与恢复',
+      '编辑副本位于 `<custom_dir>/_drafts/<wf_id>/`',
+    ],
+  },
+  {
+    skill: 'project-onboarding',
+    help: 'pf help checks-format',
+    article: 'checks-format.md',
+    moved: [
+      '## .polyforge/verify-scope.conf',
+      '| 键 | 什么时候跑 |',
+      '一行 `stack=<主要的那种>`',
+      'stack=none\nhost_requires=pnpm|command -v pnpm|npm install -g pnpm@10',
+      '容易错的地方：',
+      '## diagnostics',
+      '`no analyzer`：写了 `stack=none` 时是正常的',
+      '## .polyforge/release-dev.md',
+      '写清五件事：在哪台机器能做',
+      '# 发开发版',
+    ],
+  },
+  {
+    skill: 'agent-authoring',
+    help: 'pf help agent-format',
+    article: 'agent-format.md',
+    moved: [
+      '一份草稿是一个目录，里面两个文件',
+      '`prompt.md`：提示词全文，1 到 20000 字',
+      '`name` 一行，最多 60 字；`note` 一行，最多 120 字',
+      '内置的不能改名字',
+      '联络员只能改提示词、一句说明和模型',
+      '`base.json` 是主机记的',
+      'pf agent draft <目录>',
+      '`harness` 是 `claude`、`pi`、`codex` 或 `antigravity`',
+      '"handover": { "auto": false, "messages": 3000, "megabytes": 0 }',
+      '每句最多 2000 字',
+    ],
+  },
+  {
+    skill: 'ticket-talk',
+    help: 'pf help file --full',
+    article: 'file.md',
+    moved: [
+      '(proof: <command>, run in <dir>; expect: <result>) — carried by <step id>',
+      'A ticket filed without `--bundle` is a registration ticket',
+      '以前就停在「等你确认」的票，绑了车道的，用户说可以跑就直接提交',
+      '工作流是 `session` 的不补分析、不审、不改绑',
+    ],
+  },
+  {
+    skill: 'ticket-talk',
+    help: 'pf help submit --full',
+    article: 'submit.md',
+    moved: [
+      '`[人工核对: <步骤>]`',
+      '`组件：0 个`',
+      '结论：通过｜改后通过｜退回\n审查方式：智能体｜子代理｜会话自查\n- <问题>；<文件和行>；<怎么改>\n',
+      '里面不能有一级、二级标题',
+      '「改后通过」「退回」留在草稿',
+      "pf file review <id> --skip '<the owner's words>'",
+      '`pf file analysis confirm <id> [--approve]`',
+    ],
+  },
+];
+
+test('what moved out of a skill is only in the help article the skill points to', async () => {
+  const skills = fileURLToPath(new URL('../../../skills/', import.meta.url));
+  for (const { skill, help, article, moved } of movedSections) {
+    const kept = await readFile(join(skills, skill, 'SKILL.md'), 'utf8');
+    const target = await readFile(join(skills, 'polyforge', 'verbs', article), 'utf8');
+    assert.ok(kept.includes(help), `${skill} points to ${help}`);
+    for (const text of moved) {
+      assert.ok(target.includes(text), `${article} has: ${text}`);
+      assert.ok(!kept.includes(text), `${skill} still has: ${text}`);
+    }
+  }
+});
+
+test('no skill or help article cites a section of a skill by number', async () => {
+  const skills = fileURLToPath(new URL('../../../skills/', import.meta.url));
+  const skillName = /ticket-talk|lane-authoring|project-onboarding|agent-authoring|output-format|polyforge-feedback/;
+  const sectionNumber = /第\s*[\d一二三四五六七八九十]+\s*[节步]|\b(?:step|section)\s+\d/i;
+  for (const file of await readdir(skills, { recursive: true })) {
+    if (!file.endsWith('.md')) continue;
+    const lines = (await readFile(join(skills, file), 'utf8')).split('\n');
+    const cited = lines.filter(line => skillName.test(line) && sectionNumber.test(line));
+    assert.deepEqual(cited, [], file);
+  }
 });
 
 test('every skill under skills/ is listed in the runtime, packaging, build, release and test-fixture lists', async () => {

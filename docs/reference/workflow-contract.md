@@ -609,7 +609,8 @@ A save whose content changed records its version (`YYYYMMDD.N`,
 UTC) in `_versions/lanes.json` and stores its content in the content library;
 version history, comparison and starting from an older version read those
 records. Check a copy offline with
-`pf workflow validate <custom_dir>/_drafts/<wf_id>`. The
+`pf workflow validate <custom_dir>/_drafts/<wf_id>`. The format topic
+`pf help workflow-format` gives the shapes this host reads; the
 [authoring guide](../bundles.md) covers editing and recovery. The two butler
 handbooks are the host's too: `<custom_dir>/_butler/{common,ticket}.md` when edited,
 else the host package's. A ticket butler loads both, and the project's own handbook memory (`rule.butler-ticket`), at process start, before the parts listed under [`AGENT.md`](#the-agent-that-runs-it-agentmd).

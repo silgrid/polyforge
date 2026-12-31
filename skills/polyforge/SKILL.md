@@ -139,7 +139,7 @@ rule 7 of the host's session rules lists: those with 「会话可以自己派它
 no list means none. 写代码 (`coder`) works only on a ticket this session has claimed, also when it
 is named. Whether a piece of work goes to one of them, to a sub-agent of your own or stays with
 you is not for this skill to say: follow the user's own instructions, else judge. How to start
-one: `verbs/agents.md`. How a ticket's plan is reviewed: `skills/ticket-talk/SKILL.md`, step 5.
+one: `verbs/agents.md`. How a ticket's plan is reviewed: the `ticket-talk` skill (`skills/ticket-talk/SKILL.md`).
 In an Antigravity session rule 4 says what a sub-agent of your own holds up.
 
 Cells and their API keys are managed on the host page (the Host's Cells —

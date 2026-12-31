@@ -12,6 +12,9 @@ const page = (file: string) => readFileSync(join(verbs, file), 'utf8');
 const topics: readonly [string, string][] = [
   ['agents', 'agents.md'],
   ['pages', 'pages.md'],
+  ['workflow-format', 'workflow-format.md'],
+  ['checks-format', 'checks-format.md'],
+  ['agent-format', 'agent-format.md'],
 ];
 
 const fullPages: readonly [string, string, string][] = [
@@ -114,6 +117,16 @@ test('pf help resolves aliases and topics, and refuses unknown names and missing
   const listed = await runPf(['help', 'ghost'], {}, { commands: [...commands, ghost] });
   assert.equal(listed.code, 0, listed.stderr);
   assert.doesNotMatch(listed.stdout, /Full usage: pf help /);
+});
+
+test('the format topics print their complete article offline and in a step or task', { timeout: 30_000 }, async () => {
+  const dead = deadSocketPath();
+  for (const topic of ['workflow-format', 'checks-format', 'agent-format']) {
+    const base = await runPf(['help', topic], { PF_DAEMON_SOCKET: dead });
+    assert.deepEqual([base.code, base.stderr, base.stdout], [0, '', page(`${topic}.md`)], topic);
+    const step = await runPf(['help', topic], { PF_DAEMON_SOCKET: dead, PF_WI_ID: 'wi_st', PF_DAEMON_ID: 'm-test' });
+    assert.deepEqual(step, base, topic);
+  }
 });
 
 test('static help works offline without a host or config, in a workflow step and in a task', { timeout: 30_000 }, async () => {

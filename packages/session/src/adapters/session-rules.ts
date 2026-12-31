@@ -83,7 +83,7 @@ export const WORKFLOW_RULES = [
   '3. 修改保存回正式工作流需用户确认；在用户保存前不要说已经保存。',
   '4. 修改后在副本目录里用 `pf workflow validate .` 自检副本，按报告修正格式错误。',
   '5. 副本里要有 `trial.yaml`（四条路的试跑数据），由你写好，不用问用户。每次改完都运行 `pf workflow trial .`，改到适用的路都通过，',
-  '   再按 lane-authoring 技能走读一遍文字；告诉用户结果时写明试跑没有查什么。写法见该技能。',
+  '   再按 lane-authoring 技能走读一遍文字；告诉用户结果时写明试跑没有查什么。写法见 `pf help workflow-format`。',
 ].join('\n');
 
 export const AGENT_DRAFT_RULES = [

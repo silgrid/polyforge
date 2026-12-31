@@ -71,12 +71,12 @@ Where each one is described:
 | `pf override` | [override](../../skills/polyforge/verbs/override.md) |
 | `pf ops` | [ops](../../skills/polyforge/verbs/ops.md) |
 | `pf msg` | [message](../../skills/polyforge/verbs/message.md) |
-| `pf agent` | [agents](../../skills/polyforge/verbs/agents.md) |
+| `pf agent` | [agents](../../skills/polyforge/verbs/agents.md), `pf help agent-format` |
 | `pf recall`, `pf remember`, `pf memory` | [recall](../../skills/polyforge/verbs/recall.md), [remember](../../skills/polyforge/verbs/remember.md), [memory](../../skills/polyforge/verbs/memory.md) |
 | `pf fleet` | [fleet](../../skills/polyforge/verbs/fleet.md) |
 | `pf task` | [task](../../skills/polyforge/verbs/task.md) |
 | `pf feedback` | [the feedback skill](../../skills/polyforge-feedback/SKILL.md) |
-| `pf workflow start`, `status`, `stop`, `continue`, `list`, `show`, `validate`, `trial` | [workflow](../../skills/polyforge/verbs/workflow.md), [checking a custom lane](../bundles.md#checking-a-custom-lane) |
+| `pf workflow start`, `status`, `stop`, `continue`, `list`, `show`, `validate`, `trial` | [workflow](../../skills/polyforge/verbs/workflow.md), `pf help workflow-format`, [checking a custom lane](../bundles.md#checking-a-custom-lane) |
 | `pf doctor` | [doctor](../../skills/polyforge/verbs/doctor.md), its [checks](../../skills/polyforge/verbs/doctor.md#the-checks) |
 | `pf version`, `pf help`, `pf help <topic>`, `pf help here`, `pf help extensions` | [version](../../skills/polyforge/verbs/version.md), [help](../../skills/polyforge/verbs/help.md), [extensions](../../skills/polyforge/verbs/extensions.md) |
 | `pf run`, `pf step`, `pf aihub` | below |

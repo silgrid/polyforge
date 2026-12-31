@@ -169,12 +169,14 @@ test('a built host package answers pf help <topic> from the station skills it ca
   const outside = mkdtempSync(join(tmpdir(), 'pf-outside-'));
   t.after(() => rmSync(outside, { recursive: true, force: true }));
   execFileSync('tar', ['-xf', archive, '-C', outside]);
-  const answer = spawnSync(join(outside, 'bin', 'pf'), ['help', 'agents'], {
-    cwd: outside, encoding: 'utf8', env: { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: outside },
-  });
-  assert.equal(answer.status, 0, answer.stderr);
-  assert.equal(answer.stderr, '');
-  const packaged = readFileSync(join(outside, 'station', 'skills', 'polyforge', 'verbs', 'agents.md'), 'utf8');
-  assert.equal(answer.stdout, packaged);
-  assert.equal(answer.stdout, readFileSync(join(repo, 'skills/polyforge/verbs/agents.md'), 'utf8'));
+  for (const topic of ['agents', 'workflow-format', 'checks-format', 'agent-format']) {
+    const answer = spawnSync(join(outside, 'bin', 'pf'), ['help', topic], {
+      cwd: outside, encoding: 'utf8', env: { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: outside },
+    });
+    assert.equal(answer.status, 0, `${topic}: ${answer.stderr}`);
+    assert.equal(answer.stderr, '');
+    const packaged = readFileSync(join(outside, 'station', 'skills', 'polyforge', 'verbs', `${topic}.md`), 'utf8');
+    assert.equal(answer.stdout, packaged, topic);
+    assert.equal(answer.stdout, readFileSync(join(repo, `skills/polyforge/verbs/${topic}.md`), 'utf8'), topic);
+  }
 });

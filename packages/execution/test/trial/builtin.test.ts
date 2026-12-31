@@ -1,4 +1,4 @@
-// carries: workflows/*/LANE.md, workflows/*/trial.yaml, skills/lane-authoring/SKILL.md, docs/reference/workflow-contract.md
+// carries: workflows/*/LANE.md, workflows/*/trial.yaml, skills/polyforge/verbs/workflow-format.md, docs/reference/workflow-contract.md
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -55,8 +55,8 @@ for (const [name, expected] of Object.entries(walked)) {
 }
 
 for (const [file, expected, dir = ''] of [
-  ['skills/lane-authoring/SKILL.md', walked.develop!],
-  ['skills/lane-authoring/SKILL.md', [
+  ['skills/polyforge/verbs/workflow-format.md', walked.develop!],
+  ['skills/polyforge/verbs/workflow-format.md', [
     ['pass', 'collect write done', 0], ['na', '', 0], ['pass', 'collect collect write done', 0], ['pass', 'collect write done', 0],
   ], 'weekly/'],
   ['docs/reference/workflow-contract.md', [
