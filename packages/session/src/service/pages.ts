@@ -113,6 +113,8 @@ export function createPages(options: SessionOptions, store: SessionStore,
     };
   }
 
+  const running = (id: string) => hostOf(id)?.status().running === true || switching(id);
+
   function rows(_principal: Principal) {
     const isOutdated = outdatedLiaison();
     const root = workspaceRoot(), isPublic = publicSessions(), handoverOf = auto.states(), duty = onDuty();
@@ -122,9 +124,11 @@ export function createPages(options: SessionOptions, store: SessionStore,
     const backgroundSessionIds: string[] = [];
     const workingSince: Record<string, number> = {};
     const sessions = [...store.sessions.values()].filter(session => !session.kind && session.dispatch !== 'step' && !session.taking && !editsDraft(session)).sort((a, b) => b.createdAt - a.createdAt).map(session => {
-      const host = hostOf(session.id), status = host?.status(), since = host?.workingSince;
-      const offer = status?.running || switching(session.id) ? undefined : chain.offer(session.id);
-      if (status?.running || switching(session.id)) runningSessionIds.push(session.id);
+      const host = hostOf(session.id);
+      const status = host?.status();
+      const since = host?.workingSince;
+      const offer = running(session.id) ? undefined : chain.offer(session.id);
+      if (running(session.id)) runningSessionIds.push(session.id);
       if (status?.awaitingInput) awaitingSessionIds.push(session.id);
       if (status?.background) backgroundSessionIds.push(session.id);
       if (since !== undefined) workingSince[session.id] = since;
@@ -577,7 +581,12 @@ export function createPages(options: SessionOptions, store: SessionStore,
   }
   archiveUnfinishedHeirs();
 
-  return { liaison, reader, agents: { ...agentDrafts, read: readAgents, change: changeAgent }, skills, busyHolds, stopInside, rows, ensure, templates, startFrom, projectFor, refuseWorkflowStart, startedNamed, stopStarted, waited, removeUnused, patch, erase, background, worktrees, command, chain, handovers: auto, changing: handOver.changing,
-    agentsFor, agentsToName, archiveStarted, firstHarness, childAtWork: handOver.childAtWork, forgetSeen: (id: string) => { seenSince.delete(id); },
-    isOnDuty: (id: string) => onDuty().has(id), startTimers: agentTimers.start, stopTimers: agentTimers.stop, checkTimers: agentTimers.tick };
+  return {
+    liaison, reader, agents: { ...agentDrafts, read: readAgents, change: changeAgent }, skills, busyHolds, stopInside,
+    rows, running, ensure, templates, startFrom, projectFor, refuseWorkflowStart, startedNamed, stopStarted, waited,
+    removeUnused, patch, erase, background, worktrees, command, chain, handovers: auto, changing: handOver.changing,
+    agentsFor, agentsToName, archiveStarted, firstHarness, childAtWork: handOver.childAtWork,
+    forgetSeen: (id: string) => { seenSince.delete(id); }, isOnDuty: (id: string) => onDuty().has(id),
+    startTimers: agentTimers.start, stopTimers: agentTimers.stop, checkTimers: agentTimers.tick,
+  };
 }

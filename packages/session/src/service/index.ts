@@ -77,6 +77,7 @@ export function sessions(options: SessionOptions) {
       .filter(item => item.kind !== 'workflow' || _principal.kind === 'user').map(item => ({ ...item })),
     agents: pages.agents, agentsToName: pages.agentsToName, skills: pages.skills, busyHolds: pages.busyHolds, stopInside: pages.stopInside, rows: pages.rows, liaison: pages.liaison, reader: pages.reader, ensure: pages.ensure, templates: pages.templates, startFrom: pages.startFrom, projectFor: pages.projectFor, refuseWorkflowStart: pages.refuseWorkflowStart, startedNamed: pages.startedNamed, stopStarted: pages.stopStarted, waited: pages.waited, removeUnused: pages.removeUnused, tooLong: (id: string) => pages.handovers.due(session(id)),
     stopTimers: pages.stopTimers, checkTimers: pages.checkTimers,
+    running: pages.running,
     hasAccess: (id: string, access: PresetId = 'allow-all') => sameAccess(session(id).access ?? allowAll, presets[access]),
     patch: pages.patch, erase: pages.erase, background: pages.background, worktrees: pages.worktrees, command: pages.command,
     ...workflows, publicSessions: sharing.publicSessions, butlerPublic: sharing.butlerPublic,

@@ -8,14 +8,14 @@ import type { TurnEndRow, TurnLinkRow, TurnStartRow, TurnUsage } from '../turn-r
 
 export type LiveRunState = 'running' | 'awaiting' | 'background';
 export type LiveStatusSource = {
-  hosts: ReadonlyMap<string, { status(): { awaitingInput?: boolean; running?: boolean; background?: number } }>;
-  switching(id: string): boolean;
+  hosts: ReadonlyMap<string, { status(): { awaitingInput?: boolean; background?: number } }>;
+  running(id: string): boolean;
 };
 
 export function sessionLiveState(source: LiveStatusSource, id: string): LiveRunState | undefined {
   const status = source.hosts.get(id)?.status();
   if (status?.awaitingInput) return 'awaiting';
-  if (status?.running || source.switching(id)) return 'running';
+  if (source.running(id)) return 'running';
   if (status?.background) return 'background';
   return undefined;
 }

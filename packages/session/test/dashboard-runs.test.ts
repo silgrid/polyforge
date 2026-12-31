@@ -604,12 +604,13 @@ test('sessionLiveState orders awaiting over running/switching over background an
     ['s-bg', { status: () => ({ background: 2 }) }],
     ['s-idle', { status: () => ({}) }],
   ]);
-  const liveSource = { hosts, switching: (id: string) => id === 's-switch' || id === 's-bg' };
+  const switching = (id: string) => id === 's-switch' || id === 's-bg';
+  const liveSource = { hosts, running: (id: string) => hosts.get(id)?.status().running === true || switching(id) };
   assert.equal(sessionLiveState(liveSource, 's-await'), 'awaiting');
   assert.equal(sessionLiveState(liveSource, 's-run'), 'running');
   assert.equal(sessionLiveState(liveSource, 's-switch'), 'running');
   assert.equal(sessionLiveState(liveSource, 's-bg'), 'running');
-  assert.equal(sessionLiveState({ hosts, switching: () => false }, 's-bg'), 'background');
+  assert.equal(sessionLiveState({ hosts, running: (id: string) => hosts.get(id)?.status().running === true }, 's-bg'), 'background');
   assert.equal(sessionLiveState(liveSource, 's-idle'), undefined);
 
   const named = f.store.create('claude', f.cwd);

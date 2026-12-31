@@ -130,10 +130,14 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
   function sessionNow(id: string): SessionNow | undefined {
     const { store, hosts } = service, known = store.sessions.get(id), starter = store.sessions.get(known?.startedBy ?? '');
     const host = hosts.get(id), status = host?.status();
-    return known && { away: starter?.archived === true || known.handedTo !== undefined || (starter?.dispatch === 'step' && !stepOf(starter.id)), running: status?.running === true || service.switching(id), awaiting: status?.awaitingInput === true,
+    return known && {
+      away: starter?.archived === true || known.handedTo !== undefined || (starter?.dispatch === 'step' && !stepOf(starter.id)),
+      running: service.running(id),
+      awaiting: status?.awaitingInput === true,
       background: (host?.backgroundTasks() ?? []).flatMap(({ kind, taskId }) => kind === 'cron' ? [] : [taskId]),
       closed: host?.closed === true, gone: host?.gone !== false, stopped: host?.stopped === true,
-      opener: host?.opener, answers: since => store.answersSince(id, since) };
+      opener: host?.opener, answers: since => store.answersSince(id, since),
+    };
   }
   const handBack = createHandBack({ log, mailbox: () => mailbox, session: sessionNow, letters: () => progress, takesOver: service.takesOver });
   function protocolOf(session: { harness: Harness }): string {
