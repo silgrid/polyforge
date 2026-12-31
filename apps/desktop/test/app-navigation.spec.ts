@@ -94,7 +94,7 @@ test('work-item navigation opens a full-width central page and the toolbar contr
 
 test('五个页面内容一样宽: 1800px in a 2560 window, the full pane at 1440, the same edges on each', async ({ page }) => {
   await signIn(page);
-  const pages = [['工单入口', '.work-content:not(.wf-content)'], ['记忆', '.memory-content'], ['AIHub', '.dash-content'], ['工作流', '.wf-content'], ['智能体', '.agents-content']];
+  const pages = [['工单入口', '.work-content:not(.wf-content)'], ['记忆', '.memory-content'], ['AIHub', '.board'], ['工作流', '.wf-content'], ['智能体', '.agents-content']];
   for (const width of [2560, 1440]) {
     await page.setViewportSize({ width, height: 980 });
     const pane = (await page.locator('.shell-main').boundingBox())!;

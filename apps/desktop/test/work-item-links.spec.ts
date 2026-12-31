@@ -1,8 +1,7 @@
-// carries: packages/ui/src/kit/work-ref.ts, packages/ui/src/workitem/find/index.ts, packages/ui/src/workitem/WorkItemsView.tsx, packages/ui/src/workitem/dashboard/ItemDetail.tsx, packages/ui/src/execution/RunPane.tsx, packages/ui/src/execution/RunFlyout.tsx, packages/ui/src/messaging/TeamMessages.tsx, packages/ui/src/messaging/Liaison.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/test/twin-world.ts
+// carries: packages/ui/src/kit/work-ref.ts, packages/ui/src/workitem/find/index.ts, packages/ui/src/workitem/WorkItemsView.tsx, packages/ui/src/execution/RunPane.tsx, packages/ui/src/execution/RunFlyout.tsx, packages/ui/src/messaging/TeamMessages.tsx, packages/ui/src/messaging/Liaison.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/test/twin-world.ts
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import type { AgentParty } from '@polyforge/contract';
-import { dashState, routeDashboard } from './aihub-dashboard-fixture.ts';
 import { contact, letterRow, panel as team, routeLetters, unhandled } from './liaison-fixture.ts';
 import { pane, toQueue, toRunning } from './run-world.ts';
 import { openTwins, showSession, showTool } from './twin-world.ts';
@@ -38,11 +37,8 @@ async function openLetter(page: Page) {
 }
 
 test('the ticket that was clicked opens, of its own AIHub', async ({ page }) => {
-  const dashboard = dashState({ alsoBound: 'shop' });
-  dashboard.rows.running = [{ ...dashboard.rows.running[0]!, id: 'wi_l12', slug: 'shop#12', project: 'shop', goal: '试一种新的推荐排序' }];
   await routeMessages(page);
-  await openTwins(page, { clientState: { dashboardAihub: 'lab', dashboardTab: 'active' } });
-  await routeDashboard(page, dashboard);
+  await openTwins(page);
   const home = () => showSession(page, /^商城/, 'Pi 历史');
 
   await test.step('in a reply: the workspace of the session', async () => {
@@ -77,13 +73,6 @@ test('the ticket that was clicked opens, of its own AIHub', async ({ page }) => 
     await home();
     await openLetter(page);
     await team(page).getByRole('button', { name: 'shop#12', exact: true }).click();
-    await opened(page, 'lab');
-  });
-  await test.step('the AIHub page', async () => {
-    await home();
-    await page.locator('#session-navigation').getByRole('button', { name: 'AIHub', exact: true }).click();
-    await page.getByRole('row', { name: /#12/ }).getByRole('button').first().click();
-    await page.getByRole('button', { name: '在「工单」中打开 ›' }).click();
     await opened(page, 'lab');
   });
   await test.step('while the other AIHub cannot be read', async () => {

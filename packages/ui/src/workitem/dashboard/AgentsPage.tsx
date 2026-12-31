@@ -1,27 +1,42 @@
 import { agentName, agentPlace, agentStateWords } from '@polyforge/contract';
 import type { DashboardAgents } from '@polyforge/contract/host';
-import { Pager } from '@polyforge/ui/kit/components';
-import { HostError, relativeTime } from '@polyforge/ui/kit/browser';
-import { perPage } from './ActivePage.tsx';
-import { countText, modelText } from './model.ts';
-import { GapNote, Loading, Metric, ReadError } from './parts.tsx';
-import { dashboardPaths, readDashboard, refreshMs, usePolledRead } from './reads.ts';
+import { HostError, modelText, readDashboard, relativeTime, usePolledRead } from '@polyforge/ui/kit/browser';
+import { GapNote, Loading, Pager, ReadError } from '@polyforge/ui/kit/components';
+import { dashApi } from './reads.ts';
 
 type Agent = DashboardAgents['agents'][number];
 type Grouping = 'machine' | 'user' | 'none';
 export type AgentsView = { all: boolean; grouping: Grouping; paging: { of: string; page: number } };
 export type AgentContact = { address: string; profile: string; name: string; place: string };
 
+const perPage = 25;
+const refreshAgentsMs = 60_000;
 const hour = 60 * 60_000;
-const groupings: readonly { id: Grouping; label: string }[] =
-  [{ id: 'machine', label: '按主机分组' }, { id: 'user', label: '按人分组' }, { id: 'none', label: '不分组' }];
+const groupings: readonly { id: Grouping; label: string }[] = [
+  { id: 'machine', label: '按主机分组' },
+  { id: 'user', label: '按人分组' },
+  { id: 'none', label: '不分组' },
+];
 const columns = ['Agent', '项目', '主机', 'harness · 模型', '状态'];
+
+function countText(value: number | null | undefined, capped = false): string {
+  if (value === null || value === undefined) return '—';
+  return capped ? `${value}+` : String(value);
+}
+
+function Metric({ label, value, caption }: { label: string; value: string; caption?: string }) {
+  return <section className="dash-metric" aria-label={label}>
+    <h3>{label}</h3>
+    <strong className="dash-metric-value">{value}</strong>
+    {caption && <p className="dash-metric-caption">{caption}</p>}
+  </section>;
+}
 
 export function AgentsPage({ profile, project, now, token, view, onView, onWrite }: {
   profile: string; project: string; now: number; token: number; view: AgentsView; onView: (next: AgentsView) => void;
   onWrite: (to: AgentContact, anchor: HTMLElement) => void;
 }) {
-  const read = usePolledRead(dashboardPaths.agents(profile), readDashboard, refreshMs.agents, token);
+  const read = usePolledRead(dashApi.agents(profile), readDashboard, refreshAgentsMs, token);
   const answer = read.value as DashboardAgents | undefined;
   if (!answer) return read.error ? <ReadError error={read.error} retry={read.refresh} what="无法读取 Agent 名单" /> : <Loading what="Agent 名单" />;
   if (answer.issue) return <ReadError error={new HostError(answer.issue.error, { detail: answer.issue.detail })} retry={read.refresh} />;

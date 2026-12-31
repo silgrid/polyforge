@@ -1,7 +1,7 @@
 // carries: apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/useHostConnection.ts, apps/desktop/src/renderer/pages/*, packages/ui/src/kit/mobile-shell.ts, apps/desktop/src/renderer/WorkstationMenu.tsx, apps/desktop/src/renderer/SettingsView.tsx, packages/ui/src/files/FileExplorer.tsx, packages/ui/src/files/FileView.tsx, packages/ui/src/files/WorkspaceShell.tsx, packages/ui/src/files/terminal-connection.ts, packages/ui/src/session/ComposerMenus.tsx, packages/ui/src/session/SessionPanes.tsx, packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/useThreadScroll.ts, packages/ui/src/session/live/*, packages/ui/src/session/composer-state.ts, packages/ui/src/session/reading-position.ts, packages/ui/src/session/session-panel-props.ts, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/workflow/**, packages/ui/src/workitem/dashboard/*, apps/desktop/src/shared/client-app-bridge.ts, apps/android/app/src/main/kotlin/dev/polyforge/android/ShellPolicy.kt
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { dashState, routeDashboard } from './aihub-dashboard-fixture.ts';
+import { buildDashboardFixture, routeDashboardFixture } from './dashboard-fixture.ts';
 import { androidShim } from './android-shim.ts';
 import { editableHost } from './file-edit-fixture.ts';
 import { signIn } from './page-fixture.ts';
@@ -27,7 +27,7 @@ const tree = (page: Page) => explorer(page).getByRole('navigation', { name: '项
 const terminal = (page: Page) => page.getByRole('complementary', { name: '终端', exact: true });
 const composer = (page: Page) => page.getByRole('textbox', { name: '消息', exact: true });
 const workflows = (page: Page) => page.getByRole('main', { name: '工作流', exact: true });
-const dash = (page: Page) => page.getByRole('main', { name: 'AIHub', exact: true });
+const dash = (page: Page) => page.getByRole('main', { name: '大盘', exact: true });
 const sent = (page: Page) => page.evaluate(() => window.__journeySent);
 const unlessReloading = <T>(read: Promise<T>) => read.catch((error: Error) => {
   if (/Execution context was destroyed/.test(error.message)) return undefined;
@@ -107,7 +107,7 @@ async function journey(page: Page) {
   await page.route(/\/api\/sessions\/seed-pi(?:\/context)?\?/, route => route.fulfill({ json: { sessionId: 'seed-pi', context: {
     messages: history, entryIds: history.map((_, index) => `row-${index}`), hasMore: false } } }));
   const workflowWrites = await routeWorkflows(page);
-  await routeDashboard(page, dashState());
+  await routeDashboardFixture(page, buildDashboardFixture());
   const width = page.viewportSize()!.width;
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
@@ -266,18 +266,11 @@ async function journey(page: Page) {
 
   await navButton(page).tap();
   await drawer(page).getByRole('button', { name: 'AIHub', exact: true }).tap();
-  await expect(dash(page).getByRole('region', { name: '我的运行中', exact: true })).toBeVisible();
-  await fitsWidth(page, 'AIHub');
-  await dash(page).locator('summary[aria-label="更多"]').tap();
-  await dash(page).getByRole('menuitem', { name: '管理 AIHub 连接', exact: true }).tap();
-  await settingsLevel(page, 'AIHub default', '设置 › AIHub › 连接');
-  expect(await back(page)).toBe(true);
-  await settingsLevel(page, '连接', '设置 › AIHub');
-  expect(await back(page)).toBe(true);
-  await settingsLevel(page, '设置');
-  expect(await back(page)).toBe(true);
-  await expect(settings(page)).toHaveCount(0);
-  await expect(dash(page).getByRole('region', { name: '我的运行中', exact: true })).toBeVisible();
+  await expect(dash(page).getByRole('navigation', { name: '大盘', exact: true })).toBeVisible();
+  await fitsWidth(page, '大盘');
+  await dash(page).getByRole('navigation', { name: '大盘', exact: true }).getByRole('button', { name: /^工单/ }).tap();
+  await expect(dash(page).getByRole('group', { name: '看谁的', exact: true })).toBeVisible();
+  await fitsWidth(page, '大盘工单');
 
   await navButton(page).tap();
   await drawer(page).getByTitle('Pi 历史', { exact: true }).tap();

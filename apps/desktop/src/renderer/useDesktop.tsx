@@ -188,6 +188,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   const [viewport, setViewport] = useState(() => window.innerWidth);
   const [shellRoom, setShellRoom] = useState(() => ({ room: window.innerHeight, topbar: 42 }));
   const [workItemFocus, setWorkItemFocus] = useState<WorkItemFocus>();
+  const [dashboardAgent, setDashboardAgent] = useState<string>();
   const [letterAt, setLetterAt] = useState<{ session: string; goTo: GoTo }>();
   const [runningJobFocus, setRunningJobFocus] = useState<RunPaneFocus>();
   const [phonePanel, setPhonePanel] = useState<Drawer>('closed');
@@ -926,7 +927,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     shellRef, terminalButton, terminalOpen, terminalHeight, terminalMinHeight, terminalMaxHeight,
     openTerminal, toggleTerminal, closeTerminal, resizeTerminal, clearTerminalRequest,
     terminalRequest, setTerminalRequest, toolButtons, focusPanel, forkAttempts, busy, modalError, setMobileNav,
-    mobileNavButton, viewport, workItemFocus, setWorkItemFocus, letterAt, setLetterAt, runningJobFocus, setRunningJobFocus, navFromBack,
+    mobileNavButton, viewport, workItemFocus, setWorkItemFocus, dashboardAgent, setDashboardAgent, letterAt, setLetterAt, runningJobFocus, setRunningJobFocus, navFromBack,
     setCenterPage, conversations, stationMenu, harnessOptions, startHarness, reportTeamUnread, panel, panelOpen, butlers,
     runPanel, confirming, attention, cards, cardProjects, leftWidth, rightMax, rightWidth, shellStyle, registered, placed, panes,
     groupLabel: (row: Session) => groupLabel(row, registered), placeLabel: (row: Session) => placeLabel(row, registered), narrow, erasingRunning, keptWorktrees, currentDirectory, dataScope, dataConnectionAction,

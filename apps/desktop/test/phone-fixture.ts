@@ -1,7 +1,7 @@
 // carries: packages/ui/src/kit/mobile-shell.ts, apps/desktop/test/mobile-first-screen.spec.ts, apps/desktop/test/mobile-scope.spec.ts
 import { expect } from '@playwright/test';
 import type { Locator, Page, TestInfo } from '@playwright/test';
-import { dashState, routeDashboard } from './aihub-dashboard-fixture.ts';
+import { buildDashboardFixture, routeDashboardFixture } from './dashboard-fixture.ts';
 import { androidShim } from './android-shim.ts';
 import { longThread } from './turn-rail.ts';
 
@@ -74,7 +74,7 @@ export async function openPhoneApp(page: Page, reset: Record<string, unknown> = 
   await page.route(/\/api\/sessions\/seed-pi(?:\/context)?\?/, route => route.fulfill({ json: { sessionId: 'seed-pi', context: {
     messages: history, entryIds: history.map((_, index) => `row-${index}`), hasMore: false } } }));
   await routeWorkflows(page);
-  await routeDashboard(page, dashState());
+  await routeDashboardFixture(page, buildDashboardFixture());
   expect((await page.request.post('/api/web-auth', { data: { password: 'fixture-secret' } })).ok()).toBe(true);
   await page.goto('/');
   await expect(ready(page)).toBeVisible({ timeout: 30_000 });

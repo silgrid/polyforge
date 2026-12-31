@@ -1,7 +1,7 @@
 // carries: apps/desktop/test/look-shared.spec.ts
 import { expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { dashState, routeDashboard } from './aihub-dashboard-fixture.ts';
+import { buildDashboardFixture, routeDashboardFixture } from './dashboard-fixture.ts';
 import { signIn } from './page-fixture.ts';
 import { goToSettings, pickSettings, projectEntry, settingsDialog, settingsPage, settingsTab } from './settings-nav.ts';
 
@@ -64,7 +64,10 @@ export async function openLookApp(page: Page, theme = 'light', { hub = profile }
   await page.route(url => url.pathname.startsWith('/api/agent-rounds'), route => route.fulfill({ json: { missing: [], hubs: [],
     groups: { pending: { total: 0, rows: [] }, away: { total: 0, rows: [] }, local: { total: 0, rows: [] } } } }));
   await page.route('**/api/settings/harness-mcp/*', route => route.fulfill({ json: { servers: mcp } }));
-  await routeDashboard(page, dashState());
+  await routeDashboardFixture(page, buildDashboardFixture());
+  await page.route(/\/api\/dashboard\/agents(\?.*)?$/, route => route.fulfill({
+    json: { profile: 'team', readAt: now(), me: 'usr_me', agents: [] },
+  }));
   await signIn(page);
   await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
 }
@@ -89,7 +92,7 @@ export async function openWorkItems(page: Page, section: '工单' | '任务' = '
 
 export async function openDashboard(page: Page, tab: string) {
   await openPage(page, 'AIHub');
-  await page.getByRole('navigation', { name: 'AIHub 子页' }).getByRole('button', { name: tab, exact: true }).click();
+  await page.getByRole('navigation', { name: '大盘' }).getByRole('button', { name: new RegExp(`^${tab}`) }).click();
 }
 
 export async function openTeam(page: Page) {

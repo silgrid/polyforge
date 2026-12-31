@@ -4,8 +4,6 @@ import { test } from 'node:test';
 import ts from 'typescript';
 import { modelText, readDashboard, usePolledRead } from '../src/kit/browser/index.ts';
 import { readDashboard as kitReadDashboard, usePolledRead as kitUsePolledRead } from '../src/kit/polled-read.ts';
-import { modelText as dashModelText } from '../src/workitem/dashboard/model.ts';
-import { readDashboard as dashReadDashboard, usePolledRead as dashUsePolledRead } from '../src/workitem/dashboard/reads.ts';
 
 function exportedNames(relativePath: string): Set<string> {
   const path = new URL(relativePath, import.meta.url);
@@ -26,19 +24,11 @@ function exportedNames(relativePath: string): Set<string> {
 test('kit exports the shared polling reader, read notes and model text formatter', () => {
   assert.equal(readDashboard, kitReadDashboard);
   assert.equal(usePolledRead, kitUsePolledRead);
-  assert.equal(dashReadDashboard, kitReadDashboard);
-  assert.equal(dashUsePolledRead, kitUsePolledRead);
-  assert.equal(dashModelText, modelText);
 
   const kitNotes = exportedNames('../src/kit/read-notes.tsx');
   assert.ok(kitNotes.has('GapNote'));
   assert.ok(kitNotes.has('ReadError'));
   assert.ok(kitNotes.has('Loading'));
-
-  const partsExports = exportedNames('../src/workitem/dashboard/parts.tsx');
-  assert.ok(partsExports.has('GapNote'));
-  assert.ok(partsExports.has('ReadError'));
-  assert.ok(partsExports.has('Loading'));
 
   const componentsIndex = readFileSync(new URL('../src/kit/components/index.ts', import.meta.url), 'utf8');
   assert.match(componentsIndex, /export \* from '\.\.\/read-notes\.tsx';/);
