@@ -25,7 +25,7 @@ export function createSettled(state: string) {
 
   return {
     rounds: () => rows.map(({ round }) => round),
-    lastId: (which: Which) => find(which)?.round.lastId,
+    round: (which: Which) => find(which)?.round,
     undone(round: Which & Pick<AgentRound, 'lastId'>): boolean {
       const row = find(round);
       return row?.undone === true && row.round.lastId === round.lastId;

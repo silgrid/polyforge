@@ -101,9 +101,10 @@ export function createLiaison({ state, mailbox, office, rounds, overviews, sessi
     save();
   }
 
+  const passesOf = ({ id, profile = here, byStarter }: AgentRound) => mailbox.passes(profile, id, byStarter === true);
+  const onItsWay = (round: AgentRound) => passesOf(round).some(({ state }) => state === 'pending' || state === 'sent');
   function forgetArrived(): void {
-    settled.dropWhere(({ id, profile = here, byStarter }, at) =>
-      mailbox.passes(profile, id, byStarter === true).some(pass => pass.state === 'delivered' && pass.at > at));
+    settled.dropWhere((round, at) => passesOf(round).some(pass => pass.state === 'delivered' && pass.at > at));
   }
 
   async function look(key: string): Promise<void> {
@@ -159,9 +160,9 @@ export function createLiaison({ state, mailbox, office, rounds, overviews, sessi
   }
 
   async function takeBack(id: string, lastId?: string, profile?: string): Promise<void> {
-    const closed = settled.lastId({ id, profile });
+    const closed = settled.round({ id, profile });
     const last = await lastOf(id, profile);
-    if (closed !== last) settled.drop({ id, profile });
+    if (closed?.lastId !== last) settled.drop({ id, profile });
     if (lastId !== undefined && lastId !== last) throw changedMeanwhile();
     // Kept before the mark: a host that stops in between does not wake the liaison by it.
     settled.takeBack({ id, profile });
@@ -219,8 +220,10 @@ export function createLiaison({ state, mailbox, office, rounds, overviews, sessi
         return { total: total - (rows.length - kept.length), rows: kept.slice(0, count) };
       };
       const isOpen = (id: string, hub: string) => all.some(({ key, row }) => key === hub && row.id === id);
-      const closed = settled.rounds().filter(({ id, profile: hub = here }) =>
-        (hub === here || receives(hub)) && (profile === undefined || profile === hub) && !isOpen(id, hub));
+      const closed = settled.rounds().filter(round => {
+        const { id, profile: hub = here } = round;
+        return (hub === here || receives(hub)) && (profile === undefined || profile === hub) && !isOpen(id, hub) && !onItsWay(round);
+      });
       return { ...index, ...(closed.length && { settled: closed }), groups: { ...rest, pending: { total: rows.length, rows: rows.slice(0, wanted.pending) }, away: left(away!, wanted.away), ...(local && { local: left(local, wanted.local) }) },
         hubs: index.hubs.map(({ profile, total }) => {
           const mine = open.filter(({ key }) => key === profile);
@@ -229,7 +232,10 @@ export function createLiaison({ state, mailbox, office, rounds, overviews, sessi
     },
     waitsHere,
     finished: (id: string): boolean => finished.has(id),
-    closed: (id: string): boolean => settled.lastId({ id }) !== undefined,
+    closed(id: string): boolean {
+      const round = settled.round({ id });
+      return round !== undefined && !onItsWay(round);
+    },
     async mark(id: string, done: boolean, profile?: string, lastId?: string): Promise<void> {
       await inTurn(profile ?? here, () => (done ? markByUser : takeBack)(id, lastId, profile));
     },

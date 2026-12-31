@@ -169,6 +169,11 @@ test('one the user took back and passed to a busy session stays theirs until it 
   await w.services.liaison.pass({ id, to: first, profile, lastId });
   await w.turn();
   assert.deepEqual(await titles(w), [[], []]);
+  const { office } = w.services;
+  const there = office.roundsThere;
+  office.roundsThere = async () => [];
+  assert.deepEqual(await w.settled(), []);
+  office.roundsThere = there;
   w.broken.add('claude');
   await w.restart();
   w.connect();
@@ -235,5 +240,15 @@ test('only the liaison closes what nobody has, a letter of this host too', T, as
   assert.equal(await status('/done', { done: false, lastId: row!.lastId }), 200);
   await w.turn();
   assert.equal((await w.unhandled()).length, 1);
+  assert.equal(await status(), 200);
+
+  const busy = await w.session(w.app, '在忙的');
+  await sessions.resume(owner, { id: busy });
+  await sessions.deliver(owner, { id: busy, text: '先忙着' });
+  await w.services.liaison.pass({ id: row!.id, to: busy, lastId: row!.lastId });
+  assert.deepEqual([await status(), await status('/done', { done: false })], [403, 403]);
+  w.latest(busy).settle();
+  await sessions.patch(owner, { id: busy, archived: true });
+  await w.turn();
   assert.deepEqual([await status('/done', { done: true }), await status()], [200, 403]);
 });
