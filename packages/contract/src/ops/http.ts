@@ -23,6 +23,11 @@ export const pageSkills = {
   read: op('http', 'GET /api/settings/skills', login),
   write: op('http', 'POST /api/settings/skills', login),
 };
+export const pageShares = {
+  list: op('http', 'GET /api/shares', login),
+  content: op('http', 'GET /api/shares/content', login),
+  write: op('http', 'POST /api/shares', login),
+};
 export const pageWorkspaces = {
   read: op('http', 'GET /api/workspaces', login),
   patch: op('http', 'PATCH /api/workspaces', login),
@@ -190,6 +195,7 @@ export const httpOps = [
   op('http', 'GET /api/settings/users', login),
   op('http', 'POST /api/settings/users', login),
   op('http', 'GET /api/settings/users/list', login),
+  ...Object.values(pageShares),
   pageWorkspaces.read,
   pageWorkspaces.patch,
   pageWorkspaces.register,

@@ -961,6 +961,20 @@ export class AihubClient {
   #lease<T>(kind: string, verb: string, t: GoType<T>, body: T): Promise<api.LeaseGrant> {
     return this.#signedTyped(api.LeaseGrant, 'POST', '/api/v1/leases/' + p(kind) + '/' + verb, new GoTypedBody(t, body));
   }
+
+  listShares(kind?: string, opts?: CallOptions): Promise<api.SharedItems> {
+    const enc = kind ? '?kind=' + queryPart(kind) : '';
+    return this.#typed(api.SharedItems, 'GET', '/api/v1/shares' + enc, undefined, opts);
+  }
+  getShare(kind: string, user: string, item: string, opts?: CallOptions): Promise<api.SharedItem> {
+    return this.#typed(api.SharedItem, 'GET', '/api/v1/shares/' + p(kind) + '/' + p(user) + '/' + p(item), undefined, opts);
+  }
+  putShare(kind: string, item: string, req: api.ShareRequest, opts?: CallOptions): Promise<api.SharedItem> {
+    return this.#typed(api.SharedItem, 'PUT', '/api/v1/shares/' + p(kind) + '/' + p(item), new GoTypedBody(api.ShareRequest, req), opts);
+  }
+  async deleteShare(kind: string, user: string, item: string, opts?: CallOptions): Promise<void> {
+    await this.#call('DELETE', '/api/v1/shares/' + p(kind) + '/' + p(user) + '/' + p(item), undefined, opts);
+  }
 }
 
 function isDomainOrSubdomain(sub: string, parent: string): boolean {
