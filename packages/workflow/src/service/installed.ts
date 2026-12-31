@@ -2,11 +2,22 @@ import { createHash, randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, readdir, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { LANE_AGENT_FILE, LANE_TRIAL_FILE, scriptOf, type LaneFiles, type LaneHeader, type LaneVersionRecord } from '@polyforge/contract';
+import {
+  LANE_AGENT_FILE,
+  LANE_TRIAL_FILE,
+  scriptOf,
+  type LaneFiles,
+  type LaneHeader,
+  type LaneVersionRecord,
+  type ShareMark,
+  type ShareOrigin,
+} from '@polyforge/contract';
 import { errorText, writeAsync } from '@polyforge/kernel';
 import { parseAgent } from '../model/agent.ts';
 import { laneName, parseHeader, relativeFile, validateHeader } from '../model/header.ts';
 import { LaneError } from './errors.ts';
+
+export type LaneShareOrigin = ShareOrigin & { content: string };
 
 export type LaneManifestEntry = {
   id: string;
@@ -15,6 +26,7 @@ export type LaneManifestEntry = {
   using?: string;
   seen?: string;
   trial?: string;
+  origin?: LaneShareOrigin;
 };
 export type LaneManifest = { format: 1; lanes: Record<string, LaneManifestEntry> };
 
@@ -89,7 +101,7 @@ export function withTrial(files: LaneFiles, trial: string | undefined): LaneFile
   return trial === undefined ? files : { ...files, [LANE_TRIAL_FILE]: trial };
 }
 
-export function validateLaneFiles(name: string, files: LaneFiles, read = parseHeader) {
+export function validateLaneFiles(name: string | undefined, files: LaneFiles, read = parseHeader) {
   if (!files || typeof files['LANE.md'] !== 'string') throw new Error('LANE.md is missing');
   for (const path of Object.keys(files)) {
     relativeFile(path);
@@ -97,6 +109,45 @@ export function validateLaneFiles(name: string, files: LaneFiles, read = parseHe
   }
   parseAgent(files[LANE_AGENT_FILE]);
   return validateHeader(files['LANE.md'], Object.keys(files), name, read);
+}
+
+const nonEmpty = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0;
+const ORIGIN_FIELDS = ['hub', 'user', 'item', 'by', 'version', 'at', 'hash'] as const;
+
+function validateShareMarks(name: string, value: unknown): ShareMark[] | undefined {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value)) {
+    throw new LaneError('lane-invalid', `workflow lanes manifest entry ${name} has invalid shared marks`);
+  }
+  const marks: ShareMark[] = [];
+  for (const item of value) {
+    if (!isRecord(item) || !nonEmpty(item.hub) || !nonEmpty(item.hash)) {
+      throw new LaneError('lane-invalid', `workflow lanes manifest entry ${name} has an invalid shared mark`);
+    }
+    marks.push({ hub: item.hub, hash: item.hash });
+  }
+  return marks.length ? marks : undefined;
+}
+
+function validateLaneOrigin(name: string, value: unknown): LaneShareOrigin | undefined {
+  if (value === undefined) return undefined;
+  const bad = !isRecord(value)
+    || !ORIGIN_FIELDS.every(field => nonEmpty(value[field]))
+    || (value.seen !== undefined && !nonEmpty(value.seen))
+    || typeof value.content !== 'string'
+    || !VERSION_HASH.test(value.content);
+  if (bad) throw new LaneError('lane-invalid', `workflow lanes manifest entry ${name} has an invalid origin`);
+  return {
+    hub: value.hub as string,
+    user: value.user as string,
+    item: value.item as string,
+    by: value.by as string,
+    version: value.version as string,
+    at: value.at as string,
+    hash: value.hash as string,
+    content: value.content as string,
+    ...(value.seen !== undefined ? { seen: value.seen as string } : {}),
+  };
 }
 
 function validateLaneManifestEntry(name: string, entry: unknown): LaneManifestEntry {
@@ -112,7 +163,8 @@ function validateLaneManifestEntry(name: string, entry: unknown): LaneManifestEn
         || typeof row.savedAt !== 'string' || !row.savedAt) {
       throw new LaneError('lane-invalid', `workflow lanes manifest entry ${name} has an invalid version`);
     }
-    versions.push({ label: row.label, hash: row.hash, savedAt: row.savedAt });
+    const shared = validateShareMarks(name, row.shared);
+    versions.push({ label: row.label, hash: row.hash, savedAt: row.savedAt, ...(shared ? { shared } : {}) });
   }
   if (entry.using !== undefined && (typeof entry.using !== 'string' || !entry.using.trim())) {
     throw new LaneError('lane-invalid', `workflow lanes manifest entry ${name} has an invalid using version`);
@@ -123,6 +175,7 @@ function validateLaneManifestEntry(name: string, entry: unknown): LaneManifestEn
   if (entry.trial !== undefined && typeof entry.trial !== 'string') {
     throw new LaneError('lane-invalid', `workflow lanes manifest entry ${name} has an invalid trial`);
   }
+  const origin = validateLaneOrigin(name, entry.origin);
   return {
     id: entry.id,
     source: { kind: 'workspace' },
@@ -130,6 +183,7 @@ function validateLaneManifestEntry(name: string, entry: unknown): LaneManifestEn
     ...(entry.using !== undefined ? { using: entry.using } : {}),
     ...(entry.seen !== undefined ? { seen: entry.seen } : {}),
     ...(entry.trial !== undefined ? { trial: entry.trial } : {}),
+    ...(origin ? { origin } : {}),
   };
 }
 
@@ -175,9 +229,9 @@ export function versionLabelForHash(entry: LaneManifestEntry | undefined, hash: 
 
 export function resolveUsing(entry: LaneManifestEntry | undefined, dirHash: string | undefined): LaneVersionRecord | undefined {
   if (!entry || !dirHash) return undefined;
-  return entry.using !== undefined
-    ? versionByLabel(entry, entry.using)
-    : entry.versions.findLast(version => version.hash === dirHash);
+  if (entry.using !== undefined) return versionByLabel(entry, entry.using);
+  if (entry.origin) return undefined;
+  return entry.versions.findLast(version => version.hash === dirHash);
 }
 
 export function latestVersion(entry: LaneManifestEntry | undefined): LaneVersionRecord | undefined {
