@@ -310,7 +310,10 @@ export function SessionNavigation({ state, hostUpdate, updateMark }: { state: Re
         closeIcon={<Icon name="close" />}
         renderRow={row => <ListedSession state={state} row={row} place={workspaceProjectLabel(row, registered)}
           activity={activity(row.id)} showDuty={false} withTime
-          onOpened={() => { setOpenAgent(undefined); openAgent.fromFlyout?.(); }} />}
+          onOpened={() => {
+            setOpenAgent(undefined);
+            openAgent.fromFlyout?.();
+          }} />}
         onMore={() => {
           const flyout = openAgent.fromFlyout;
           setOpenAgent(undefined);

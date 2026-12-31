@@ -50,7 +50,8 @@ test('it is listed at its own place without the one that started it: archived, d
   for (const parent of [[], [at('parent', { archived: true })]]) {
     const groups = group([...parent, started('check'), started('look', { agent }), started('old', old), started('draft')]);
     assert.deepEqual(groups.workspaceGroups.flatMap(({ rows }) => rows).map(({ id }) => id), ['check']);
-    assert.deepEqual(groups.agentRows.map(({ id }) => id), ['look']);
+    assert.deepEqual(groups.agentGroups.map(g => [g.id, g.recent.map(s => s.id)]), [['review', ['look']]]);
+    assert.deepEqual(groups.agentRows, []);
   }
 });
 

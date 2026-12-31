@@ -51,6 +51,14 @@ function RowFacts({ row }: { row: Session }) {
   </>;
 }
 
+function formatRowMeta(row: Session, { summary, place, withTime, ago }: { summary?: string; place?: string; withTime: boolean; ago?: string }) {
+  if (summary) return summary;
+  if (!place) return <RowFacts row={row} />;
+  const at = row.lastMessageAt;
+  if (!withTime || at === undefined) return place;
+  return <>{place} · <time dateTime={new Date(at).toISOString()} title={`最新消息：${absoluteTime(at)}`}>{ago}</time></>;
+}
+
 export function SessionRow({ row, place, summary, describedBy, icon: Icon, current, activity, showDuty = true, withTime = false, onOpen, actions }: {
   row: Session; place?: string; summary?: string; describedBy?: string; icon: RailIcon; current: boolean; activity?: SessionActivity; showDuty?: boolean; withTime?: boolean; onOpen: () => void; actions: SessionRowActions;
 }) {
@@ -80,12 +88,7 @@ export function SessionRow({ row, place, summary, describedBy, icon: Icon, curre
   const pinned = isPinned(row);
   const listed = actions.kind === 'listed' ? actions : undefined;
   const isLiaison = row.agent?.id === 'liaison';
-  const metaContent = summary
-    ?? (place
-      ? (withTime && at !== undefined
-        ? <>{place} · <time dateTime={new Date(at).toISOString()} title={`最新消息：${absoluteTime(at)}`}>{ago}</time></>
-        : place)
-      : <RowFacts row={row} />);
+  const metaContent = formatRowMeta(row, { summary, place, withTime, ago });
   return <div className="shell-session-item" data-current={current || undefined} data-renaming={renaming || undefined}>
     {renaming && listed ? <div ref={field} className="shell-session-rename pf-inline-scope">
       <SessionMark harness={row.harness} icon={Icon} />

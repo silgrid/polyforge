@@ -91,9 +91,6 @@ export type AgentGroup = {
   live: Session[];
   recent: Session[];
   recentTotal: number;
-  hasMore: boolean;
-  total: number;
-  latestAt: number;
 };
 
 type AgentMeta = Pick<Agent, 'id' | 'name' | 'builtin' | 'onDuty'>;
@@ -112,7 +109,7 @@ function buildAgentGroups(
     row.agent && !row.blank && !row.continued && !row.archived && !row.deletedWorkspace && !row.fromStep && shown(row),
   );
   const grouped = Map.groupBy(eligible, row => row.agent!.id);
-  const result: AgentGroup[] = [];
+  const entries: { group: AgentGroup; latestAt: number }[] = [];
   for (const [id, members] of grouped) {
     const ordered = byLatest(members);
     const meta = byAgent.get(id);
@@ -129,27 +126,29 @@ function buildAgentGroups(
     const running = ordered.filter(row => isLiveActivity(activity?.(row.id))).length;
     const awaiting = ordered.some(row => activity?.(row.id) === 'awaiting');
     const onDuty = Boolean(meta?.onDuty || duty.length > 0);
-    result.push({
-      id,
-      name,
-      builtin: Boolean(meta?.builtin),
-      onDuty,
-      running,
-      awaiting,
-      duty,
-      live,
-      recent,
-      recentTotal: done.length,
-      hasMore: done.length > recentAgentLimit,
-      total: ordered.length,
+    entries.push({
       latestAt: latest(ordered[0]!),
+      group: {
+        id,
+        name,
+        builtin: Boolean(meta?.builtin),
+        onDuty,
+        running,
+        awaiting,
+        duty,
+        live,
+        recent,
+        recentTotal: done.length,
+      },
     });
   }
-  return result.sort((a, b) =>
-    Number(b.onDuty) - Number(a.onDuty)
-    || (a.onDuty ? a.name.localeCompare(b.name) : b.latestAt - a.latestAt)
-    || a.name.localeCompare(b.name),
-  );
+  return entries
+    .sort((a, b) =>
+      Number(b.group.onDuty) - Number(a.group.onDuty)
+      || (a.group.onDuty ? a.group.name.localeCompare(b.group.name) : b.latestAt - a.latestAt)
+      || a.group.name.localeCompare(b.group.name),
+    )
+    .map(entry => entry.group);
 }
 
 type SessionGroupsInput = {
@@ -175,7 +174,7 @@ export function groupSessions({ sessions: rows, workspaces, filter, inUse, term,
   const pickable = sessions.filter(row => !row.archived && shown(row)), current = sessions.filter(row => !row.archived && !row.onDuty);
   const onDuty = pickable.filter(row => row.onDuty), dutyRows = onDuty.filter(matches).sort((a, b) =>
     a.agent!.name.localeCompare(b.agent!.name) || groupLabel(a, workspaces).localeCompare(groupLabel(b, workspaces)));
-  const own = current.filter(row => !row.fromStep && !starterOf(sessions, row));
+  const own = current.filter(row => !row.fromStep && !starterOf(sessions, row) && groupKey(row) !== agentsKey);
   const kept = [...own.filter(isPinned).map(row => row.id), ...current.flatMap(row => row.startedBy && inUse.has(row.id) ? row.startedBy : [])];
   const { visible, filtered: filteredCount, aged: agedCount } = filterSessions(own, filter, new Set([...inUse, ...kept]));
   const archived = sessions.filter(row => row.archived && shown(row));

@@ -68,16 +68,14 @@ test('the agent sessions sheet slides from the bottom and back closes menu, shee
   await verifySheetAndBack(page);
 });
 
-test('at 390 px width the agent sessions sheet behaves the same and does not trigger drawer pull-to-refresh @phone-390-only', async ({ page, request }) => {
+test('at 390 px width the agent sessions sheet fits the viewport and lives outside the session list @phone-390-only', async ({ page, request }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await seed(page, request);
   await verifySheetAndBack(page);
 
   await navButton(page).click();
   await rail(page).locator('[data-rail-agent="review"]').click();
-  const sheet = page.getByRole('dialog', { name: '代码审查的会话' }).locator('.rail-agent-sheet');
-  await expect(sheet).toBeVisible();
-  const list = sheet.locator('.rail-agent-list');
-  await list.dispatchEvent('wheel', { deltaY: -200 });
-  await expect(rail(page).locator('.shell-pull[data-refreshing="true"]')).toHaveCount(0);
+  const dialog = page.getByRole('dialog', { name: '代码审查的会话' });
+  await expect(dialog).toBeVisible();
+  expect(await dialog.evaluate(node => node.closest('.shell-session-list'))).toBeNull();
 });

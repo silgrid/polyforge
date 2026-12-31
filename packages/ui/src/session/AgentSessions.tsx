@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useLayoutEffect, useRef } from 'react';
-import type { KeyboardEvent, ReactNode, SyntheticEvent } from 'react';
+import type { ReactNode } from 'react';
 import type { Session } from '@polyforge/contract';
 import { placePopoverRight } from '../kit/menu.ts';
 import { isPinned } from './model/session-groups.ts';
@@ -15,17 +15,15 @@ export type AgentSessionsProps = {
   onClose: (how: 'escape' | 'outside' | 'button') => void;
 };
 
+const agentTotal = (group: AgentGroup) => group.duty.length + group.live.length + group.recentTotal;
+
 function summaryText(group: AgentGroup) {
   const parts = [
     group.duty.length > 0 && `${group.duty.length} 个值守`,
     group.live.length > 0 && `${group.live.length} 在跑`,
     group.recentTotal > 0 && `${group.recentTotal} 做完`,
   ].filter(Boolean);
-  return parts.join(' · ') || `${group.total} 个会话`;
-}
-
-function stopPropagation(event: SyntheticEvent) {
-  event.stopPropagation();
+  return parts.join(' · ') || `${agentTotal(group)} 个会话`;
 }
 
 export function AgentSessions({ group, anchor, phone, closeIcon, renderRow, onMore, onClose }: AgentSessionsProps) {
@@ -67,13 +65,6 @@ export function AgentSessions({ group, anchor, phone, closeIcon, renderRow, onMo
     };
   }, [anchor, phone]);
 
-  function onPopupKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-    if (event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing || event.keyCode === 229) return;
-    event.preventDefault();
-    event.stopPropagation();
-    closeRef.current('escape');
-  }
-
   function renderSection(label: string, rows: readonly Session[], separatePins = false) {
     if (!rows.length) return null;
     return <section className="rail-agent-group" aria-label={label}>
@@ -84,6 +75,9 @@ export function AgentSessions({ group, anchor, phone, closeIcon, renderRow, onMo
       </Fragment>)}
     </section>;
   }
+
+  const total = agentTotal(group);
+  const hasMore = group.recentTotal > group.recent.length;
 
   const head = <header className="rail-agent-pop-head">
     <span className="rail-agent-face" data-face={[...group.name][0]} data-own={!group.builtin || undefined} aria-hidden="true" />
@@ -97,27 +91,24 @@ export function AgentSessions({ group, anchor, phone, closeIcon, renderRow, onMo
     {renderSection('值守', group.duty)}
     {renderSection('在跑', group.live)}
     {renderSection('最近', group.recent, true)}
-    {group.hasMore && <button type="button" className="rail-agent-more" onClick={onMore}>
+    {hasMore && <button type="button" className="rail-agent-more" onClick={onMore}>
       <span>更多</span>
-      <small>去大盘看全部 {group.total} 条 ›</small>
+      <small>去大盘看全部 {total} 条 ›</small>
     </button>}
   </div>;
 
-  if (phone) {
-    return <div ref={popup} popover="manual" role="dialog" aria-label={`${group.name}的会话`} className="rail-agent-sheet-layer"
-      onKeyDown={onPopupKeyDown} onTouchStart={stopPropagation} onTouchMove={stopPropagation} onWheel={stopPropagation}>
+  return <div ref={popup} popover="manual" role="dialog" aria-label={`${group.name}的会话`}
+    className={phone ? 'rail-agent-sheet-layer' : 'rail-agent-pop'}>
+    {phone ? <>
       <button type="button" className="rail-agent-scrim" aria-label="收起会话列表" onClick={() => onClose('outside')} />
       <div className="rail-agent-sheet">
         <span className="rail-agent-handle" aria-hidden="true" />
         {head}
         {body}
       </div>
-    </div>;
-  }
-
-  return <div ref={popup} popover="manual" role="dialog" aria-label={`${group.name}的会话`} className="rail-agent-pop"
-    onKeyDown={onPopupKeyDown} onTouchStart={stopPropagation} onTouchMove={stopPropagation} onWheel={stopPropagation}>
-    {head}
-    {body}
+    </> : <>
+      {head}
+      {body}
+    </>}
   </div>;
 }
