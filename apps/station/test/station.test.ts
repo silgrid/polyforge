@@ -3452,3 +3452,89 @@ test('a due timer in state opens its session when createStation starts, and clos
   await delay(50);
   assert.equal(pi2.calls.prompts.length, 0);
 });
+
+test('a session switching harnesses reports running in the list, lease, and dashboard, and hides its fallback offer', { timeout: 20_000 }, async t => {
+  const { config, workspace } = await setup(t);
+  const piBase = fakeAdapter({ exitOnClose: true });
+  const piAdapter: Adapter = {
+    ...piBase.adapter,
+    async start(input) {
+      const runtime = await piBase.adapter.start(input);
+      return {
+        ...runtime,
+        async prompt(text, images) {
+          if (text !== 'fail') return runtime.prompt(text, images);
+          input.onEvent({ type: 'agent_start' });
+          input.onEvent({ type: 'message_end', message: { role: 'user', content: [{ type: 'text', text }] } });
+          input.onEvent({ type: 'prompt_error', errorMessage: '402: You have hit your usage limit.' });
+          input.onEvent({ type: 'agent_settled' });
+        },
+      };
+    },
+  };
+  let holdAvailable: Promise<void> | undefined;
+  let onAvailableEntered: (() => void) | undefined;
+  const claudeBase = fakeAdapter({ exitOnClose: true });
+  const claudeAdapter: Adapter = {
+    ...claudeBase.adapter,
+    async available() {
+      onAvailableEntered?.();
+      if (holdAvailable) await holdAvailable;
+      return true;
+    },
+  };
+  const { api, raw } = await serve(t, config, piAdapter, claudeAdapter);
+  await api.authenticate(authorization);
+  const cookie = await stationCookie(raw);
+  const agentId = await saveAgent(
+    (input: AgentChange) => api.changeAgent(input),
+    { name: '切换检查', prompt: '看改动。', models: [{ harness: 'pi' }, { harness: 'claude' }] },
+  );
+  const { id } = await api.create({ agent: agentId }, workspace);
+  const failed = await postAgent(raw, id, cookie, { type: 'prompt', message: 'fail' });
+  assert.equal(failed.status, 200);
+  const listBefore = await eventually(
+    async () => jsonOf(await raw('/api/sessions', { headers: { cookie } })),
+    body => {
+      const row = body.sessions.find((item: { id: string }) => item.id === id);
+      return Boolean(row?.modelOut?.next?.harness === 'claude') && !body.runningSessionIds.includes(id);
+    },
+  );
+  assert.equal(listBefore.runningSessionIds.includes(id), false);
+  const leaseBefore = await raw(`/api/agent/${id}/lease`, { method: 'POST', headers: { cookie } });
+  assert.equal(leaseBefore.status, 200);
+  assert.equal((await jsonOf(leaseBefore)).running, false);
+  const runsBefore = await jsonOf(await raw(`/api/dashboard/runs?from=0&to=${Date.now() + 60_000}`, { headers: { cookie } }));
+  assert.equal(runsBefore.runs.find((item: { session: string }) => item.session === id)?.state, 'failed');
+
+  const gate = Promise.withResolvers<void>();
+  const entered = Promise.withResolvers<void>();
+  holdAvailable = gate.promise;
+  onAvailableEntered = entered.resolve;
+  const switching = postAgent(raw, id, cookie, { type: 'prompt', message: '继续', harness: 'claude' });
+  try {
+    await entered.promise;
+    const listDuring = await jsonOf(await raw('/api/sessions', { headers: { cookie } }));
+    assert.equal(listDuring.runningSessionIds.includes(id), true);
+    assert.equal(listDuring.sessions.find((item: { id: string }) => item.id === id)?.modelOut, undefined);
+    const leaseDuring = await raw(`/api/agent/${id}/lease`, { method: 'POST', headers: { cookie } });
+    assert.equal(leaseDuring.status, 200);
+    assert.equal((await jsonOf(leaseDuring)).running, true);
+    const runsDuring = await jsonOf(await raw(`/api/dashboard/runs?from=0&to=${Date.now() + 60_000}`, { headers: { cookie } }));
+    assert.equal(runsDuring.runs.find((item: { session: string }) => item.session === id)?.state, 'running');
+  } finally {
+    holdAvailable = undefined;
+    onAvailableEntered = undefined;
+    gate.resolve();
+  }
+  const switched = await switching;
+  assert.equal(switched.status, 200);
+  const switchedBody = await jsonOf(switched);
+  assert.notEqual(switchedBody.sessionId, id);
+
+  const leaseAfter = await raw(`/api/agent/${id}/lease`, { method: 'POST', headers: { cookie } });
+  assert.equal(leaseAfter.status, 409);
+  assert.deepEqual(await jsonOf(leaseAfter), { error: 'Session is not running.', code: 'not-running' });
+  const listAfter = await jsonOf(await raw('/api/sessions', { headers: { cookie } }));
+  assert.equal(listAfter.runningSessionIds.includes(id), false);
+});
