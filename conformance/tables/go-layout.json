@@ -3854,6 +3854,107 @@
         }
       ]
     },
+    "api/ShareRequest.schema.json": {
+      "title": "github.com/silgrid/polyforge/internal/common/api.ShareRequest",
+      "fields": [
+        {
+          "name": "name",
+          "go": "Name",
+          "type": "string"
+        },
+        {
+          "name": "note",
+          "go": "Note",
+          "type": "string"
+        },
+        {
+          "name": "version",
+          "go": "Version",
+          "type": "string"
+        },
+        {
+          "name": "content",
+          "go": "Content",
+          "type": "string"
+        }
+      ]
+    },
+    "api/SharedItem.schema.json": {
+      "title": "github.com/silgrid/polyforge/internal/common/api.SharedItem",
+      "fields": [
+        {
+          "name": "kind",
+          "go": "Kind",
+          "type": "string"
+        },
+        {
+          "name": "user_id",
+          "go": "UserID",
+          "type": "string"
+        },
+        {
+          "name": "user_name",
+          "go": "UserName",
+          "type": "string"
+        },
+        {
+          "name": "item",
+          "go": "Item",
+          "type": "string"
+        },
+        {
+          "name": "name",
+          "go": "Name",
+          "type": "string"
+        },
+        {
+          "name": "note",
+          "go": "Note",
+          "type": "string"
+        },
+        {
+          "name": "version",
+          "go": "Version",
+          "type": "string"
+        },
+        {
+          "name": "hash",
+          "go": "Hash",
+          "type": "string"
+        },
+        {
+          "name": "shared_at",
+          "go": "SharedAt",
+          "type": "string"
+        },
+        {
+          "name": "mine",
+          "go": "Mine",
+          "type": "bool"
+        },
+        {
+          "name": "removable",
+          "go": "Removable",
+          "type": "bool"
+        },
+        {
+          "name": "content",
+          "go": "Content",
+          "type": "string",
+          "omitempty": true
+        }
+      ]
+    },
+    "api/SharedItems.schema.json": {
+      "title": "github.com/silgrid/polyforge/internal/common/api.SharedItems",
+      "fields": [
+        {
+          "name": "items",
+          "go": "Items",
+          "type": "[]api.SharedItem"
+        }
+      ]
+    },
     "api/SlackCode.schema.json": {
       "title": "github.com/silgrid/polyforge/internal/common/api.SlackCode",
       "fields": [
