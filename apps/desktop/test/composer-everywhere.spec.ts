@@ -65,6 +65,34 @@ test('what cannot change says why, also after the model is changed', async ({ pa
   await saysWhyNotThePermission(await visit(page, workflow), reasons.workflowPermission);
 });
 
+test('the harness button stays visible and disabled until the host answers its options', async ({ page }) => {
+  await openWorld(page);
+  let releaseOptions!: () => void;
+  const holdOptions = new Promise<void>(resolve => { releaseOptions = resolve; });
+  let held = false;
+  await page.route('**/api/agent/started', async route => {
+    const body = route.request().method() === 'POST' ? route.request().postDataJSON() : undefined;
+    if (body?.type === 'get_harness_options' && !held) {
+      held = true;
+      await holdOptions;
+    }
+    await route.continue();
+  });
+  const view = await visit(page, started);
+  await expect.poll(() => held).toBe(true);
+  await expect(permission(view)).toBeEnabled();
+  await expect(chip(view)).toBeVisible();
+  await expect(chip(view)).toHaveText('Codex');
+  await expect(chip(view)).toBeDisabled();
+  const before = await chip(view).boundingBox();
+
+  releaseOptions();
+  await expect(chip(view)).toBeEnabled();
+  expect(await chip(view).boundingBox()).toEqual(before);
+  await saysWhyNotTheHarness(view, reasons.startedHarness);
+  await expect(view.locator('.session-composer-hint')).toHaveCount(0);
+});
+
 test('the workflow editor opens all four groups after an @', async ({ page }) => {
   await openWorld(page);
   const view = await visit(page, workflow);
@@ -132,9 +160,16 @@ test('words sent while an editor changes its harness, and the cursor, go along t
   await box(view).fill('再加一条');
   await box(view).press('Enter');
   await expect(view.getByRole('list', { name: '待发送的消息' })).toContainText('再加一条');
+  await box(view).fill('开头结尾');
+  await box(view).focus();
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('ArrowLeft');
   await post(page, 'switch-go', { id: 'chat' });
   await expect(view.getByText('从这里起用 Codex', { exact: true })).toBeVisible();
   await expect(box(view)).toBeFocused();
+  await expect(box(view)).toHaveValue('开头结尾');
+  await page.keyboard.type('中间');
+  await expect(box(view)).toHaveValue('开头中间结尾');
   await post(page, 'release', { id: 'switched-1' });
   await expect(said(view, '再加一条')).toHaveCount(1);
   await expect.poll(() => prompts(page)).toEqual([['chat', 'codex'], ['switched-1', undefined]]);

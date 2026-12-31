@@ -70,15 +70,25 @@ function EditingSessionSlot({ title, onBusy, onRefresh, onList, statusTick, ...p
     );
   };
   useEffect(() => { read(); }, [props.connection.key, props.session.id, statusTick]);
-  const typingIn = useRef<Element>(null);
+  const typingIn = useRef<{ host: Element; field: HTMLTextAreaElement } | null>(null);
   const onSwitched = (to: string) => {
     const at = document.activeElement;
-    typingIn.current = at?.matches('textarea') ? at.closest('aside') : null;
+    if (at instanceof HTMLTextAreaElement) {
+      const host = at.closest('aside');
+      typingIn.current = host ? { host, field: at } : null;
+    } else {
+      typingIn.current = null;
+    }
     props.onSwitched?.(to);
   };
   useEffect(() => {
-    if (document.activeElement === document.body) typingIn.current?.querySelector('textarea')?.focus({ preventScroll: true });
+    const saved = typingIn.current;
     typingIn.current = null;
+    if (!saved || document.activeElement !== document.body) return;
+    const box = saved.host.querySelector('textarea');
+    if (!box) return;
+    box.focus({ preventScroll: true });
+    box.setSelectionRange(saved.field.selectionStart, saved.field.selectionEnd, saved.field.selectionDirection);
   }, [props.session.id]);
   return <SessionPanel {...props} sessionId={props.session.id} session={{ ...props.session, title }} label={title} showLocation={false} onSwitched={onSwitched}
     onSettled={() => { read(); onRefresh(); }} onActivity={() => { read(); onList?.(); }} />;
@@ -238,28 +248,29 @@ export function App({ transport }: { transport: BrowserTransport }) {
     ['held', 'sending'].includes(outbox.list(id).find(item => item.state !== 'delivered')?.state ?? '')).join(' ')).split(' ');
   const senders = connection ? [...all, ...[...runSessions.values()].flatMap(({ row }) => all.some(({ id }) => id === row.id) ? [] : [row])]
     .filter(row => queuedBehind.includes(row.id) && !['failed', 'unknown'].includes(composers?.sessions.get(row.id)?.pending?.phase ?? '')) : [];
-  const harnessOf = ({ harness }: Session): HarnessChoice | undefined => harness === 'unknown' ? undefined : {
-    current: harness,
-    options: harnessOptions,
-    onManage: () => openSettings('models', { harness: harnessOptions.find(option => option.blocked)?.id, section: 'install' }),
-  };
-  const harnessInPane = (row: Session, pane: number): HarnessChoice | undefined => {
-    const choice = harnessOf(row);
+  const harnessOf = (row: Session, pane?: number): HarnessChoice | undefined => {
+    if (row.harness === 'unknown') return undefined;
+    const choice: HarnessChoice = {
+      current: row.harness,
+      options: harnessOptions,
+      onManage: () => openSettings('models', { harness: harnessOptions.find(option => option.blocked)?.id, section: 'install' }),
+    };
+    if (pane === undefined) return choice;
     const { workspace, general } = placed(row);
-    if (!choice || !workspace && !general) return choice;
+    if (!workspace && !general) return choice;
     return { ...choice, busy: creating, choose: harness => switchHarness(row, pane, harness) };
   };
-  const sessionProps = (connection: Connection, session: Session) => ({
+  const sessionProps = (connection: Connection, session: Session, pane?: number) => ({
     transport, connection, session,
     composer: composers?.sessions.get(session.id) ?? emptyComposer,
     updateComposer: (update: (current: ComposerState) => ComposerState) => updateSessionComposer(connection.key, session.id, update),
     sendKey: preferences.chatSendKey,
     showThinking: preferences.chatShowThinking,
     onManageConnections: () => openSettings('models', { harness: session.harness === 'unknown' ? 'pi' : session.harness, section: 'auth' }),
-    harnessChoice: harnessOf(session),
+    harnessChoice: harnessOf(session, pane),
   });
-  const paneProps = (connection: Connection, row: Session) => ({
-    ...sessionProps(connection, placed(row).deletedWorkspace ? { ...row, archived: true } : row),
+  const paneProps = (connection: Connection, row: Session, pane?: number) => ({
+    ...sessionProps(connection, placed(row).deletedWorkspace ? { ...row, archived: true } : row, pane),
     onSettled: () => void refresh(connection.key),
     onActivity: () => void readList(connection.key),
   });
@@ -362,7 +373,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
           <SessionPanes layout={layout} dispatch={dispatchFromPanes} connected={Boolean(connection)} view={phone ? 'phone' : narrow ? 'single' : 'split'}
             minPaneWidth={Number(preferences.paneMinWidth)} icon={Icon} activity={activity}
             onOpen={openSession} onAdd={panes.length > 1 ? pane => open('choose', pane) : canCreate ? newSession : undefined}
-            renderContent={(pane, row) => { const view = (slots?: ButlerSessionSlots) => connection && row && <SessionView key={`${connection.key}:${row.id}`} {...paneProps(connection, row)} {...slots}
+            renderContent={(pane, row) => { const view = (slots?: ButlerSessionSlots) => connection && row && <SessionView key={`${connection.key}:${row.id}`} {...paneProps(connection, row, pane.id)} {...slots}
               ticketInputs={row.run !== undefined} runs={runsOf(row)}
               goTo={letterAt?.session === row.id ? letterAt.goTo : undefined}
               readOnly={placed(row).deletedWorkspace ? { workspace: placed(row).deletedWorkspace!, removedWorkspaceLabel,
@@ -370,7 +381,6 @@ export function App({ transport }: { transport: BrowserTransport }) {
               {...(!row.run && { onFork: (entryId: string) => forkFrom(row, pane.id, entryId), onHandover: (change: HandoverChange) => handOver(row, change) })}
               fork={forkAttempts.get(row.id)} onForgetFork={() => recordFork(row.id)}
               location={{ project: placed(row).general ? undefined : groupLabel(placed(row)), workstation: station }}
-              harnessChoice={harnessInPane(row, pane.id)}
               onOpenSession={opened => openSession(opened, pane.id)}
               onRestoreSession={old => void setArchived(old, false).then(() => {
                 openSession({ ...old, archived: false, handedTo: undefined }, pane.id);

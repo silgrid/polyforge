@@ -1845,6 +1845,9 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
         if ((row.harness === 'codex' || row.switchRefused) && (input?.type === 'get_harness_options' || input?.type === 'set_harness_options')) {
           return json(response, { ...codex.options(row, input.change, input.catalog), switchRefused: row.switchRefused });
         }
+        if (input?.type === 'get_harness_options') {
+          return json(response, { requested: {}, runtime: {}, locked: Boolean(row.running) });
+        }
         if (input?.type === 'get_commands') {
           return json(response, { commands: row.harness === 'claude' ? [
             { name: 'compact', description: 'Clear conversation history but keep a summary in context', source: 'command' },

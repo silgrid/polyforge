@@ -82,6 +82,15 @@ export function useSessionPermissions(id: string, enabled: boolean, running: boo
 
 type SessionPermissionsState = ReturnType<typeof useSessionPermissions>;
 
+function permissionHint(value: SessionPermissions | undefined, shown: string, activeFact: string, running: boolean, saving: boolean, readable: boolean) {
+  if (!value) return '主机未报告会话权限';
+  if (!value.presets.length) return value.reason ?? '主机未报告可选权限';
+  if (running) return '运行中，停止或完成后可调整权限';
+  if (saving) return '正在请求权限…';
+  if (!readable) return '主机未报告可选权限';
+  return `会话权限，当前为${shown}${activeFact}${value.reason ? `；${value.reason}` : ''}`;
+}
+
 export function SessionPermissionPicker({ permissions, harness, running, blocked }: {
   permissions: SessionPermissionsState; harness: string; running: boolean; blocked: boolean;
 }) {
@@ -98,9 +107,7 @@ export function SessionPermissionPicker({ permissions, harness, running, blocked
   const expanded = open && !disabled;
   const isActive = (choice: PermissionChoice) => value?.active?.id === choice.id;
   const activeFact = value?.active && value.active.id !== value.requested.id ? `；当前生效 ${caption(value.active)}` : '';
-  const hint = !value ? '主机未报告会话权限' : running ? '运行中，停止或完成后可调整权限'
-    : saving ? '正在请求权限…' : !readable || !hasMenu ? '主机未报告可选权限'
-      : `会话权限，当前为${shown}${activeFact}${value.reason ? `；${value.reason}` : ''}`;
+  const hint = permissionHint(value, shown, activeFact, running, saving, readable);
 
   useLayoutEffect(() => {
     const popup = menu.current;

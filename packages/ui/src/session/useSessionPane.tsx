@@ -612,8 +612,9 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     };
   }
   function harnessToPick(): HarnessChoice | undefined {
-    const refused = sessionOptions.value?.switchRefused;
     if (!harnessChoice) return undefined;
+    if (!sessionOptions.loaded) return { ...harnessChoice, busy: true };
+    const refused = sessionOptions.value?.switchRefused;
     if (refused) return { ...harnessChoice, refused };
     return unstarted && harnessChoice.choose ? harnessChoice : forNextTurn(harnessChoice);
   }

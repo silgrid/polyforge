@@ -40,6 +40,7 @@ function readCatalog(transport: Transport, key: string, id: string, scope: strin
 
 export function useSessionOptions(transport: Transport, key: string, id: string, scope: string, enabled: boolean, leaseKnown: boolean, running: boolean) {
   const [value, setValue] = useState<HarnessOptions>();
+  const [loaded, setLoaded] = useState(false);
   const [catalogLoading, setCatalogLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -55,12 +56,18 @@ export function useSessionOptions(transport: Transport, key: string, id: string,
     const revision = ++generation.current;
     try {
       const value = await call(transport, 'harnessOptions', { key, id });
-      if (revision === generation.current) setValue(previous => ({ ...value, catalog: previous?.catalog }));
+      if (revision === generation.current) {
+        setValue(previous => ({ ...value, catalog: previous?.catalog }));
+        setLoaded(true);
+      }
     } catch {
       if (revision === generation.current) setValue(previous => previous && { ...previous, runtime: {} });
     }
   }, [transport, key, id, enabled]);
 
+  useEffect(() => {
+    setLoaded(false);
+  }, [transport, key, id, enabled]);
   useEffect(() => {
     if (leaseKnown) void refresh();
     return () => { ++generation.current; };
@@ -124,5 +131,5 @@ export function useSessionOptions(transport: Transport, key: string, id: string,
     }
   }
 
-  return { value, catalogLoading, saving, savingRef, error, noModels, refresh, loadCatalog, change };
+  return { value, loaded, catalogLoading, saving, savingRef, error, noModels, refresh, loadCatalog, change };
 }
