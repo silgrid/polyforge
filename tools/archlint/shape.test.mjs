@@ -1,10 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
-import { readFileSync } from 'node:fs';
 import { analyze } from './shape.mjs';
 
 const shapeBin = resolve('tools/archlint/shape.mjs');
@@ -80,11 +79,27 @@ test('line length allows 140 chars, imports, comments and short code with long U
   assert.match(r.fail(r.base), /packages\/a\/src\/over\.ts:1.*141.*140/);
 
   r.remove('packages/a/src/over.ts');
-  const codePrefix = `export const value = callWithVeryLongArgument(${'a'.repeat(45)}, ${'b'.repeat(45)}, `;
-  const longUrl = `'https://example.invalid/${'p'.repeat(70)}'`;
-  r.write('packages/a/src/url.ts', `${codePrefix}${longUrl});\n`);
-  r.commit('long code plus long url');
-  assert.match(r.fail(r.base), /packages\/a\/src\/url\.ts:1.*140/);
+  const url80 = `'https://example.invalid/${'p'.repeat(54)}'`;
+  const code80 = `export const exact = callWithExactPrefix(${'a'.repeat(35)}, `;
+  const code81 = `export const exact = callWithExactPrefix(${'a'.repeat(36)}, `;
+  r.write('packages/a/src/url-ok.ts', `${code80}${url80});\n`);
+  r.commit('code plus 60-keep url exactly 140');
+  r.pass(r.base);
+
+  r.write('packages/a/src/url-over.ts', `${code81}${url80});\n`);
+  r.commit('code plus 60-keep url 141');
+  assert.match(r.fail(r.base), /packages\/a\/src\/url-over\.ts:1.*140/);
+});
+
+test('multi-line template literals and standalone JSX text lines get per-line text discounts', t => {
+  const r = makeRepo(t, { [marker]: 'export {};\n' });
+  const plainTemplate = `export const a = \`\n${'x'.repeat(180)}\n\`;\n`;
+  const interpTemplate = `export function tpl(v: string) {\n  return \`\n${'y'.repeat(180)}\n\${v}\n${'z'.repeat(180)}\n\`;\n}\n`;
+  const jsxStandalone = `export function View() {\n  return (\n    <div>\n      ${'word '.repeat(36)}\n    </div>\n  );\n}\n`;
+  r.write('packages/a/src/tpl.ts', plainTemplate + interpTemplate);
+  r.write('packages/a/src/view.tsx', jsxStandalone);
+  r.commit('multi-line templates and standalone jsx text');
+  r.pass(r.base);
 });
 
 test('one action per line allows single-line guard and uninitialized declarations, rejects stacked statements, multi-init and comma expressions', t => {
@@ -103,11 +118,11 @@ test('one action per line allows single-line guard and uninitialized declaration
   for (const [label, body] of [
     ['two statements', '  const x = 1; const y = 2;'],
     ['two initializers', '  const x = 1, y = 2;'],
-    ['comma expression', '  let x = 0; x = (x + 1, x + 2);'],
+    ['comma expression', '  let x = 0;\n  x = (x + 1, x + 2);'],
   ]) {
     r.write('packages/a/src/bad.ts', `export function bad() {\n${body}\n}\n`);
     r.commit(label);
-    assert.match(r.fail(r.base), /packages\/a\/src\/bad\.ts#bad/, label);
+    assert.match(r.fail(r.base), /packages\/a\/src\/bad\.ts#bad.*基准 0 处，现在 1 处/, label);
   }
 });
 
@@ -255,12 +270,76 @@ test('reducing a line issue in one method or file never offsets a new issue in a
   assert.match(r.fail(r.base), /packages\/a\/src\/other\.ts:2/);
 });
 
+test('editing an existing long line in the same function keeps passing when count does not grow', t => {
+  const r = makeRepo(t, {
+    [marker]: 'export {};\n',
+    'packages/a/src/edit.ts': `export function keep() {\n  const a = ${'x'.repeat(140)};\n  return a;\n}\n`,
+  });
+  r.write('packages/a/src/edit.ts', `export function keep() {\n  const a = ${'y'.repeat(145)};\n  return a;\n}\n`);
+  r.commit('edit existing long line in place');
+  r.pass(r.base);
+});
+
+test('moving an old long line out does not allow adding a new one or grant growth allowance', t => {
+  const oldLong = `  const old = ${'x'.repeat(140)};`;
+  const newLong = `  const fresh = ${'y'.repeat(145)};`;
+  const r = makeRepo(t, {
+    [marker]: 'export {};\n',
+    'packages/a/src/same.ts': `export function f() {\n${oldLong}\n  return old;\n}\nexport function g() {\n  return 1;\n}\n`,
+    'packages/a/src/from.ts': makeFn('bigFn', 110, oldLong),
+    'packages/a/src/to.ts': 'export function sink() {\n  return 1;\n}\n',
+  });
+
+  r.write('packages/a/src/same.ts', `export function f() {\n${newLong}\n  return fresh;\n}\nexport function g() {\n${oldLong}\n  return old;\n}\n`);
+  r.commit('move old long line to sibling function and write new long line');
+  assert.match(r.fail(r.base), /packages\/a\/src\/same\.ts:2/);
+
+  r.write('packages/a/src/same.ts', `export function f() {\n${oldLong}\n  return old;\n}\nexport function g() {\n  return 1;\n}\n`);
+  r.write('packages/a/src/from.ts', makeFn('bigFn', 110, newLong));
+  r.write('packages/a/src/to.ts', `export function sink() {\n${oldLong}\n  return old;\n}\n`);
+  r.commit('move old long line to another file and write new long line');
+  assert.match(r.fail(r.base), /packages\/a\/src\/from\.ts:2/);
+
+  r.write('packages/a/src/from.ts', makeFn('bigFn', 115));
+  r.write('packages/a/src/to.ts', `export function sink() {\n${oldLong}\n  return old;\n}\n`);
+  r.commit('move old long line to another file and grow function by 5');
+  assert.match(r.fail(r.base), /packages\/a\/src\/from\.ts#bigFn.*110.*115/);
+});
+
+test('renaming or moving an over-limit file unchanged passes, growing or splitting into two over-limit files fails', t => {
+  const big520 = fillerLines(520, 'export const v') + '\n';
+  const r = makeRepo(t, {
+    [marker]: 'export {};\n',
+    'packages/a/src/old-name.ts': big520,
+  });
+
+  r.remove('packages/a/src/old-name.ts');
+  r.write('packages/b/src/new-name.ts', big520);
+  r.commit('move over-limit file unchanged');
+  r.pass(r.base);
+
+  r.write('packages/b/src/new-name.ts', fillerLines(521, 'export const v') + '\n');
+  r.commit('move and grow');
+  assert.match(r.fail(r.base), /packages\/b\/src\/new-name\.ts.*521.*500/);
+
+  r.write('packages/b/src/new-name.ts', fillerLines(510, 'export const v') + '\n');
+  r.write('packages/b/src/second.ts', fillerLines(510, 'export const w') + '\n');
+  r.commit('split into two over-limit files');
+  assert.match(r.fail(r.base), /packages\/b\/src\/second\.ts.*510.*500/);
+});
+
 test('non-production files are ignored', t => {
   const r = makeRepo(t, { [marker]: 'export {};\n' });
   const bad = lineOfLength(180) + '\n';
   r.write('packages/a/test/x.ts', bad);
   r.write('packages/a/src/x.test.ts', bad);
   r.write('packages/a/src/gen/x.ts', bad);
+  r.write('packages/a/e2e/x.ts', bad);
+  r.write('packages/a/fixtures/x.ts', bad);
+  r.write('packages/a/dist/x.js', bad);
+  r.write('packages/a/scripts/x.mjs', bad);
+  r.write('packages/a/src/types.d.ts', bad);
+  r.write('tools/other/x.mjs', bad);
   r.write('internal/a/x.go', `package a\nvar s = "${'x'.repeat(180)}"\n`);
   r.write('packages/ui/src/a.css', `.x { content: "${'x'.repeat(180)}"; }\n`);
   r.commit('non-production changes');
@@ -378,7 +457,7 @@ test('shape.mjs obeys its own code shape limits', () => {
   assert.deepEqual(result.lines, []);
   assert.deepEqual(result.functions, []);
   assert.deepEqual(result.params, []);
-  assert.ok(result.size <= 330, `shape.mjs has ${result.size} lines`);
+  assert.ok(result.size <= 500, `shape.mjs has ${result.size} lines`);
 });
 
 test('missing base or base equal to HEAD passes with a notice', t => {

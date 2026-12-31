@@ -6,7 +6,7 @@
 #   --release   also the groups marked release
 #   --strict    a flaky test fails the run, and flaky results are not reused
 #   --no-reuse  every group runs, whatever an earlier passing run of this host holds
-#   --base REV  the change's base for diff --check (default: the merge base with origin/main, else HEAD^1)
+#   --base REV  the change's base for diff --check and Q.code-shape (default: the merge base with origin/main, else HEAD^1)
 #   --out DIR   logs and scratch (default SCRATCH/sessions/<UTC>-gate-<commit>)
 #   --groups    only these groups (prep always first): a partial run, no record and no signature
 set -uo pipefail

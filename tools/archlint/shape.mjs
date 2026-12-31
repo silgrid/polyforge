@@ -27,25 +27,32 @@ function runGit(...args) {
 
 const tryGit = (...args) => runGit(...args)?.trim();
 const showFile = (rev, file) => runGit('show', `${rev}:${file}`) ?? '';
-const hasFile = (rev, file) => tryGit('cat-file', '-e', `${rev}:${file}`) !== undefined;
 
 function resolveBase(arg) {
   const head = tryGit('rev-parse', '--verify', 'HEAD');
   if (!head) return undefined;
   let base = tryGit('merge-base', 'HEAD', arg || 'origin/main');
-  if (!base || base === head) return undefined;
-  if (!hasFile(base, SELF) && hasFile(head, SELF)) {
-    const log = tryGit('log', '--first-parent', '-m', '--diff-filter=A', '--format=%H', '--reverse', `${base}..HEAD`, '--', SELF);
-    const added = log ? log.split('\n')[0] : '';
-    const parent = added ? tryGit('rev-parse', '--verify', `${added}^1`) : undefined;
-    if (parent) base = parent;
-  }
+  if (!base) return undefined;
+  const log = tryGit('log', '--first-parent', '-m', '--diff-filter=A', '--format=%H', '--reverse', `${base}..HEAD`, '--', SELF);
+  const added = log ? log.split('\n')[0] : '';
+  const parent = added ? tryGit('rev-parse', '--verify', `${added}^1`) : undefined;
+  if (parent) base = parent;
   return base === head ? undefined : base;
 }
 
 function isLongText(ts, node) {
   return ts.isStringLiteralLike(node) || ts.isRegularExpressionLiteral(node)
     || ts.isTemplateHead(node) || ts.isTemplateMiddle(node) || ts.isTemplateTail(node) || ts.isJsxText(node);
+}
+
+function discountText(src, node, rawLines, discount) {
+  const start = src.getLineAndCharacterOfPosition(node.getStart(src));
+  const end = src.getLineAndCharacterOfPosition(node.end);
+  for (let i = start.line; i <= end.line; i++) {
+    const from = i === start.line ? start.character : 0;
+    const to = i === end.line ? end.character : rawLines[i].length;
+    discount[i] += Math.max(0, to - from - LITERAL_KEEP);
+  }
 }
 
 function nameOf(ts, src, node) {
@@ -98,12 +105,7 @@ export function analyze(file, text) {
     if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
       for (let i = startLine; i <= endLine; i++) skip.add(i);
     }
-    if (isLongText(ts, node) && startLine === endLine) {
-      discount[startLine] += Math.max(0, node.end - node.getStart(src) - LITERAL_KEEP);
-    }
-    if (ts.isStringLiteralLike(node) && startLine !== endLine) {
-      for (let i = startLine; i <= endLine; i++) skip.add(i);
-    }
+    if (isLongText(ts, node)) discountText(src, node, rawLines, discount);
     let here = path;
     let own = holder;
     if (ts.isFunctionLike(node) && node.body) {
@@ -158,16 +160,22 @@ function countBy(items, keyOf) {
   return counts;
 }
 
-function takeMatching(items, pool) {
-  return items.filter(item => {
-    const key = `${item.rule}\t${item.text}`;
-    const count = pool.get(key) ?? 0;
-    if (count > 0) {
-      pool.set(key, count - 1);
-      return false;
-    }
-    return true;
-  });
+function pairOff(wasLeft, nowLeft, keyOf) {
+  const buckets = new Map();
+  for (const entry of wasLeft) {
+    const key = keyOf(entry);
+    const list = buckets.get(key) ?? [];
+    list.push(entry);
+    buckets.set(key, list);
+  }
+  const nextNow = [];
+  const matched = new Set();
+  for (const entry of nowLeft) {
+    const list = buckets.get(keyOf(entry));
+    if (list?.length) matched.add(list.pop());
+    else nextNow.push(entry);
+  }
+  return [wasLeft.filter(entry => !matched.has(entry)), nextNow, [...matched]];
 }
 
 function formatLineIssue(file, item, prevCount, curCount) {
@@ -175,33 +183,33 @@ function formatLineIssue(file, item, prevCount, curCount) {
     return `${file}:${item.at} 一行 ${item.len} 个字符，上限 ${LINE_MAX}。拆成几行，一行只做一件事。`;
   }
   const target = item.name ? `${file}#${item.name}:${item.at}` : `${file}:${item.at}`;
-  return `${target} 一行一件事：主线 ${prevCount} 处，现在 ${curCount} 处。拆成几行，一行只做一件事。`;
+  return `${target} 一行一件事：基准 ${prevCount} 处，现在 ${curCount} 处。拆成几行，一行只做一件事。`;
 }
 
 function diffLines(was, now) {
-  const crossPool = new Map();
-  const pending = new Map();
-  for (const [file, cur] of now) {
-    const localPool = countBy(was.get(file)?.lines ?? [], l => `${l.rule}\t${l.text}`);
-    pending.set(file, takeMatching(cur.lines, localPool));
-    for (const [key, count] of localPool) {
-      if (count > 0) crossPool.set(key, (crossPool.get(key) ?? 0) + count);
-    }
-  }
+  const allWas = [...was].flatMap(([file, shape]) => shape.lines.map(item => ({ file, item })));
+  const allNow = [...now].flatMap(([file, shape]) => shape.lines.map(item => ({ file, item })));
+  const scopeKey = e => `${e.file}\t${e.item.rule}\t${e.item.name}`;
+  let [wasLeft, nowLeft, stayed] = pairOff(allWas, allNow, e => `${scopeKey(e)}\t${e.item.text}`);
+  [wasLeft, nowLeft] = pairOff(wasLeft, nowLeft, e => `${e.file}\t${e.item.rule}\t${e.item.text}`);
+  [wasLeft, nowLeft] = pairOff(wasLeft, nowLeft, e => `${e.item.rule}\t${e.item.text}`);
+
+  const stayByScope = countBy(stayed, scopeKey);
+  const wasByScope = countBy(wasLeft, scopeKey);
   const issues = [];
-  for (const [file, cur] of now) {
-    const left = takeMatching(pending.get(file), crossPool);
-    const wasByScope = countBy(was.get(file)?.lines ?? [], l => `${l.rule}\t${l.name}`);
-    const nowByScope = countBy(cur.lines, l => `${l.rule}\t${l.name}`);
-    for (const [key, group] of Map.groupBy(left, l => `${l.rule}\t${l.name}`)) {
-      const prevCount = wasByScope.get(key) ?? 0;
-      const curCount = nowByScope.get(key) ?? 0;
-      const over = Math.min(group.length, curCount - prevCount);
-      if (over <= 0) continue;
-      for (const item of group.slice(-over)) issues.push(formatLineIssue(file, item, prevCount, curCount));
+  for (const [key, group] of Map.groupBy(nowLeft, scopeKey)) {
+    const prevUnmatched = wasByScope.get(key) ?? 0;
+    const over = group.length - prevUnmatched;
+    if (over <= 0) continue;
+    const stay = stayByScope.get(key) ?? 0;
+    for (const entry of group.slice(-over)) {
+      issues.push(formatLineIssue(entry.file, entry.item, stay + prevUnmatched, stay + group.length));
     }
   }
-  return issues;
+  const wasByFile = countBy(wasLeft, e => e.file);
+  const nowByFile = countBy(nowLeft, e => e.file);
+  const allowanceOf = file => Math.max(0, (wasByFile.get(file) ?? 0) - (nowByFile.get(file) ?? 0)) * LINES_PER_SAVED;
+  return { issues, allowanceOf };
 }
 
 function formatScopedIssue(file, key, item, prev) {
@@ -243,11 +251,22 @@ function diffScoped(was, now, key, allowanceOf) {
 }
 
 function diffFiles(was, now, allowanceOf) {
+  const gonePool = [...was]
+    .filter(([file, old]) => old.size > FILE_MAX && (now.get(file)?.size ?? 0) === 0)
+    .map(([, old]) => old.size)
+    .sort((a, b) => a - b);
   const issues = [];
   for (const [file, cur] of now) {
     const oldSize = was.get(file)?.size ?? 0;
     if (cur.size <= FILE_MAX || cur.size <= oldSize) continue;
     if (oldSize > FILE_MAX && cur.size - oldSize <= allowanceOf(file)) continue;
+    if (oldSize === 0) {
+      const idx = gonePool.findIndex(size => size >= cur.size);
+      if (idx >= 0) {
+        gonePool.splice(idx, 1);
+        continue;
+      }
+    }
     const span = oldSize > FILE_MAX ? `${oldSize} 行 → ${cur.size} 行` : `${cur.size} 行`;
     issues.push(`${file} 文件 ${span}，上限 ${FILE_MAX}。按职责拆文件。`);
   }
@@ -287,9 +306,9 @@ function main() {
   const files = diff.split('\n').filter(wanted);
   const was = new Map(files.map(file => [file, analyze(file, showFile(base, file))]));
   const now = new Map(files.map(file => [file, analyze(file, showFile('HEAD', file))]));
-  const allowanceOf = file => Math.max(0, (was.get(file)?.lines.length ?? 0) - now.get(file).lines.length) * LINES_PER_SAVED;
+  const { issues: lineIssues, allowanceOf } = diffLines(was, now);
   const issues = [
-    ...diffLines(was, now),
+    ...lineIssues,
     ...diffScoped(was, now, 'functions', allowanceOf),
     ...diffScoped(was, now, 'params', allowanceOf),
     ...diffFiles(was, now, allowanceOf),
