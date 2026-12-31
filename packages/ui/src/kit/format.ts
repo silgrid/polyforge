@@ -101,10 +101,10 @@ export function countdown(ms: number): string {
   return `${Math.floor(total / 60)}:${pad(total % 60)}`;
 }
 
+export const harnessName = (name: string) => isCandidateHarness(name) ? harnessFacts[name].displayName : name;
+
 export function modelText(live: Pick<RowLive, 'harness' | 'model'> | undefined): string | undefined {
   if (!live?.harness && !live?.model) return;
-  const harness = live.harness
-    ? isCandidateHarness(live.harness) ? harnessFacts[live.harness].displayName : live.harness
-    : '';
+  const harness = live.harness ? harnessName(live.harness) : '';
   return live.model ? [harness, live.model].filter(Boolean).join(' · ') : `${harness} · 默认模型`;
 }

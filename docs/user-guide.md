@@ -219,6 +219,23 @@ to any other.
 - **Let it start by itself.** An agent of your own can have an 开场消息: 「开始会话」 sends it
   as your first message once you pick a project. Write one for every project, and another
   for a project that needs its own. Without one the agent waits for you to speak.
+- **Start it at set times (「定时启动」).** On an agent's page (not while editing, and not for the liaison), switch on
+  「定时启动」 and add one or more timers with 「＋ 加一个」: 「每天」, 「每周几」 or 「每隔几小时」 (1, 2, 3, 4, 6, 8
+  or 12 hours), the time, the workspace, the project when that workspace has several, and the message to send (up to 2000
+  characters). Times follow the time zone of the browser that added the timer; to change zones, delete and add it again.
+  - When due, the host opens a new session with the agent's current settings and sends that message — not the agent's own
+    opening message — marked 「定时」 on the session row and 「定时发出」 under the message. Like a session another one
+    started, its process exits after ten minutes at rest while keeping the conversation, and resumes on your next message.
+  - With 「长期值守」 on, a timer takes no project and sends to the workspace's on-duty session (opening one if none is
+    there yet). If it is busy with other work, the message waits and goes in ahead of waiting letters once it is idle,
+    across handover and restart; an on-duty session does not exit at rest.
+  - A run is skipped, with the reason shown beside the timer, when the host was off for more than a minute past the due
+    time (an upgrade included), when the previous run of that timer is still unfinished (running, waiting for your answer,
+    with background work or started sessions still out; a stopped or failed one does not block), or when the workspace is
+    unregistered or disabled or the project is unbound.
+  - Turning 「定时启动」 off or pressing 「暂停」 keeps the timers without running them, and times missed meanwhile are
+    not shown as skipped. Timers stay on this host (they do not move to another host through AIHub), are deleted with the
+    agent, and are set on the page — no `pf` command creates them.
 - **Backups.** An agent can have several models: 「首选」, then 「备用 1」, 「备用 2」 and so on, each with its own Harness,
   model and Effort. An agent without one follows the host; 「选一个模型」 gives it its first. 「加一个备用」 adds a backup, 「上移」 moves it up, 「删除」 takes it off. When one does not start, is not
   signed in, has used up its allowance or stops with an error, the next goes on. Only the model changes, never the
@@ -299,7 +316,7 @@ session if it is idle. You can ask it to follow up.
   back. A question that waits for you stays in reach below it.
   What you write at the bottom goes to it directly, while it works or after. When it
   cannot take your words now, they stay in the box with the reason; send them again later. One that has done nothing for ten minutes gives its memory
-  back; what you write then starts it again, a few seconds later, where it left off. It has no stop button:
+  back (a non-on-duty session opened by a timer does the same); what you write then starts it again, a few seconds later, where it left off. It has no stop button:
   「打开完整会话」 goes to the session itself, where you can stop it, and 「回到那个会话」 on top of it leads back.
 - **From the `@` menu** you can name an agent too, and the session hands it the work. The menu shows the sessions of this
   host and of other hosts, the agents and the files; on a wide screen in two columns, where → and ← change the column.
@@ -311,10 +328,10 @@ session if it is idle. You can ask it to follow up.
 - **The result** is one line on the left: which one, and 「已完成」, 「失败」 or 「已停止」. Click the state for
   all of it, the name for the panel, 「定位」 for its card. Results from before look the same. If the session is deleted, they show as letters.
 - **Permissions** are the agent's, never wider than those of the session that started it. From one that is
-  public to teammates, what you asked for yourself, or what another session of yours on this host asked when not
-  working for a teammate, is done without asking you again; turns opened by timers, background work, handover or a
-  restart follow the previous turn. What a teammate's letter, a letter from another host of yours, or a session
-  nobody has spoken in brought about asks you before it changes anything.
+  public to teammates, what you asked for yourself, what an agent's scheduled timer (「定时启动」) opened, or what
+  another session of yours on this host asked when not working for a teammate, is done without asking you again; turns
+  opened by in-session timers, background work, handover or a restart follow the previous turn. What a teammate's letter,
+  a letter from another host of yours, or a session nobody has spoken in brought about asks you before it changes anything.
 - **Archiving** a session archives the ones it started and stops those still running; restoring brings back only
   the one you pick, at its own place. Deleting it leaves them, listed like any other session.
 - **Antigravity** cannot be kept off the network, so a session that may not use the network cannot start one on it.
@@ -347,7 +364,7 @@ session opened with it.
   tab goes on in the new session with what you had typed and what waited to be sent. A message whose answer was lost is
   not sent again by itself: look in the old session whether it arrived. When the old session was waiting
   for your answer, the new one asks you the same again.
-- **Timers stop.** A session that has any is therefore never handed over by itself, unless it is on duty. The note asks the new session to set
+- **In-session timers stop.** An agent's 「定时启动」 is kept by the host and keeps going. A session that has any is therefore never handed over by itself, unless it is on duty. The note asks the new session to set
   them up again; on a harness without timers it says that it cannot. Only Claude Code tells the host of its timers: those of a Pi extension of your own are not seen.
 - **Take it back.** Press 「换回去」 on top of either session, or restore the old one from 「已归档」: both go on by
   themselves, and its letters are its own again. One on duty is not taken back: tell the new session what to do

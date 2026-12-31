@@ -1,6 +1,6 @@
 import type { AttentionReason, DashboardLens, DashboardLiveJob, DashboardStatus, Row, RowLive } from '@polyforge/contract';
-import { harnessFacts, isCandidateHarness, workflowLabel } from '@polyforge/contract';
-import { formatDuration, modelText } from '../../kit/format.ts';
+import { workflowLabel } from '@polyforge/contract';
+import { formatDuration, harnessName, modelText } from '../../kit/format.ts';
 
 export { modelText } from '../../kit/format.ts';
 
@@ -48,8 +48,6 @@ export function stepOverdue(row: Pick<Row, 'live'>, now: number): boolean {
 export const reasonLabels: Readonly<Record<AttentionReason, string>> = {
   stale: '持有机器已失联', parked: '搁置', throttled: '限流中', paused: '暂停',
 };
-
-const harnessName = (name: string) => isCandidateHarness(name) ? harnessFacts[name].displayName : name;
 
 export function byModel(jobs: readonly DashboardLiveJob[]): { model: string; running: number; throttled: number }[] {
   const rows = new Map<string, { model: string; running: number; throttled: number }>();
