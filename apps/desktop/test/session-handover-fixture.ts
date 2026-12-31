@@ -30,7 +30,7 @@ const talk = [say('user', '手机宽度的测试还差哪几条？'), say('assis
 export const asked = [...talk, say('user', handoverPrompt)], answered = [...asked, say('assistant', note)];
 export const past = { over: { messages: 1800 } }, over = '已有 1,856 条消息，建议换到新会话接着聊。', byItself = '满 1,800 条消息，自动换到新会话。';
 
-type Scene = { context?: object[]; used?: number; autoCompact?: number | false; timers?: string[]; agents?: object[]; first?: object; more?: object[]; archived?: string[]; harnesses?: object };
+type Scene = { context?: object[]; used?: number; autoCompact?: number | false; timers?: string[]; agents?: object[]; first?: Record<string, unknown> & { agent?: { id: string } }; more?: object[]; archived?: string[]; harnesses?: object };
 export function handoverWorld({ context = talk, used = 104_000, autoCompact = 167_000, timers = [], agents = [], first = {}, more = [], archived = [], harnesses = { pi: 'ready', claude: 'ready', codex: 'ready' } }: Scene = {}) {
   const now = Date.now(), cwd = '/fixture/work';
   return {

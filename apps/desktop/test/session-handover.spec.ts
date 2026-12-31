@@ -15,10 +15,18 @@ const files = (page: Page) => page.getByRole('list', { name: '待发送附件' }
 const other = { id: next, name: '别的会话', harness: 'claude', cwd: '/fixture/work', context: [say('user', '你好'), say('assistant', '在。')] };
 const pick = (page: Page, name = title) => page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: new RegExp(`^${name} `) }).first().click();
 
+async function pickOfAgent(page: Page, agent: string, name: string) {
+  await page.locator(`[data-rail-agent="${agent}"]`).click();
+  await page.getByRole('dialog', { name: '代审的会话' }).getByRole('button', { name: new RegExp(`^${name}`) }).click();
+}
+
 async function open(page: Page, scene: Parameters<typeof handoverWorld>[0] = {}, name = title) {
   expect((await page.request.post('/__fixture/reset', { data: handoverWorld(scene) })).ok()).toBe(true);
   await signIn(page, { ready: false });
-  await (name === title ? pick(page) : openStarted(page, name));
+  const agent = scene.first?.agent?.id;
+  if (agent) await pickOfAgent(page, agent, title);
+  else if (name === title) await pick(page);
+  else await openStarted(page, name);
   await expect(main(page)).toBeVisible();
 }
 
@@ -280,7 +288,7 @@ test('the opening message of an agent does not go to the session that took over'
   await expect(main(page).locator('article')).toHaveCount(1);
   await expect(main(page).locator('article')).toContainText('修「登录超时后页面一直转圈」');
   await page.reload();
-  await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: /^看限流配置。/ }).first().click();
+  await pickOfAgent(page, 'opens', '看限流配置。');
   await expect(main(page).locator('article')).toHaveCount(1);
   expect(said).toEqual(['看限流配置。']);
   expect(await page.evaluate(() => localStorage.getItem('polyforge.sendQueue.v2'))).toBeNull();
