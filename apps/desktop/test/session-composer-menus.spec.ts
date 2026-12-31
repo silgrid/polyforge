@@ -2,7 +2,7 @@
 import { test } from '@playwright/test';
 import {
   checkCompactGuards, checkComposingKeys, checkEditedDraft, checkFileMenu, checkPaletteWithoutHostList, checkCommandlessPalette, checkSlashPalette,
-  checkAgentMention, checkAgentsRefused, checkAnsweringFileMenu, checkMentionArrows, checkMentionColumns, checkMentionGroups, checkMentionLeftOut, checkMentionMark, checkMentionOnce, checkMentionRemoved, checkMentionRestored, checkMentionSearch, checkMentionSent, checkMentionStarted,
+  checkAgentMention, checkAgentsRefused, checkAnsweringFileMenu, checkMentionArrows, checkMentionColumns, checkMentionGroups, checkMentionLeftOut, checkMentionMark, checkMentionMarkBeforeAgents, checkMentionOnce, checkMentionRemoved, checkMentionRestored, checkMentionSearch, checkMentionSent, checkMentionStarted,
   checkMentionWithoutAihub, checkTruncatedIndex,
 } from './composer-menus.ts';
 
@@ -78,6 +78,10 @@ test('mention a session: typing searches by session, host, teammate and project,
 
 test('mention a session: an answer that comes in above the marked row leaves Enter on it', async ({ page, request }) => {
   await checkMentionMark(page, request);
+});
+
+test('mention a session: a first search keeps its marked file while the agents list is still loading', async ({ page, request }) => {
+  await checkMentionMarkBeforeAgents(page, request);
 });
 
 test('mention a session: when the AIHub cannot be read its group says why and the rest can be chosen', async ({ page, request }, info) => {

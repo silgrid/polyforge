@@ -663,16 +663,10 @@ export async function checkMentionMark(page: Page, request: APIRequestContext) {
   await openComposerSession(page, request);
   let releaseEmpty = () => {};
   const heldEmpty = new Promise<void>(resolve => { releaseEmpty = resolve; });
-  let releaseChat = () => {};
-  const heldChat = new Promise<void>(resolve => { releaseChat = resolve; });
   await routeSessions(page, async search => {
-    if (!search.get('q')) {
-      await heldEmpty;
-      return { json: { agents: [remote(0, '部署')], me: 'u_me' } };
-    }
-    if (search.get('q') !== 'chat') return undefined;
-    await heldChat;
-    return { json: { agents: [remote(1, 'chat 会话')], me: 'u_me' } };
+    if (search.get('q')) return undefined;
+    await heldEmpty;
+    return { json: { agents: [remote(0, '部署')], me: 'u_me' } };
   });
   await page.route(/\/api\/local-agents(\?|$)/, route => route.fulfill({ json: { agents: [] } }));
   await page.route('**/api/sessions/seed-pi/agents', route => route.fulfill({ json: { agents: [hostAgents[1]!] } }));
@@ -685,12 +679,31 @@ export async function checkMentionMark(page: Page, request: APIRequestContext) {
   await expect(chosen(fileMenu(page))).toHaveText('代码审查');
   await page.keyboard.press('Enter');
   await expect(message).toHaveValue('@代码审查 ');
+}
 
-  await message.fill('');
+export async function checkMentionMarkBeforeAgents(page: Page, request: APIRequestContext) {
+  await openComposerSession(page, request);
+  let releaseChat = () => {};
+  const heldChat = new Promise<void>(resolve => { releaseChat = resolve; });
+  let releaseAgents = () => {};
+  const heldAgents = new Promise<void>(resolve => { releaseAgents = resolve; });
+  await routeSessions(page, async search => {
+    if (search.get('q') !== 'chat') return undefined;
+    await heldChat;
+    return { json: { agents: [remote(1, 'chat 会话')], me: 'u_me' } };
+  });
+  await page.route('**/api/sessions/seed-pi/agents', async route => {
+    await heldAgents;
+    await route.fulfill({ json: { agents: hostAgents } });
+  });
+
+  const message = box(page);
   await message.pressSequentially('@chat');
   await expect(chosen(fileMenu(page))).toHaveText('ChatInput.tsx', slow);
   releaseChat();
   await expect(group(page, '其他主机').locator('.composer-menu-name')).toHaveText(['chat 会话'], slow);
+  releaseAgents();
+  await expect(fileMenu(page).getByText('没有匹配的智能体。', { exact: true })).toBeVisible(slow);
   await expect(chosen(fileMenu(page))).toHaveText('ChatInput.tsx');
   await page.keyboard.press('Enter');
   await expect(message).toHaveValue('@src/components/ChatInput.tsx ');
