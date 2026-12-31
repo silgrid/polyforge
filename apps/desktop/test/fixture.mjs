@@ -404,7 +404,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
   let settingsRead;
   let rows, streams, shellTerms, shellReattach, termSeq, calls, next, reject, eventFailures, offline, outageRejected, losePrompt, loseAnswer, startFails, lagEcho;
   let skills;
-  let agents, agentHistories, agentSerial, agentDrafts, hostHandover, duties;
+  let agents, agentHistories, agentSerial, agentDrafts, agentTimers, hostHandover, duties;
   let butler, codex, job, jobMode, harnesses, harnessRegistry, clientState, spaces, deleteRefusals, background, detachable;
   let debugOptions;
   let resourcesLayout, resourcesReads, resourcesUsage, resourcesStartedAt, resourcesClockAhead;
@@ -489,6 +489,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     });
     hostHandover = { auto: true, messages: 1800, megabytes: 300, ...options.hostHandover };
     agentDrafts = structuredClone(options.agentDrafts ?? []).map(row => ({ name: '', note: '', prompt: '', ...row }));
+    agentTimers = structuredClone(options.agentTimers ?? {});
     reject = options.reject ?? false;
     deleteRefusals = options.deleteRefusals ?? 0;
     background = new Map();
@@ -869,7 +870,25 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     const { untouched, moved } = draftStanding(content, base, saved, version);
     return { ...content, ...(fresh && { fresh }), ...(untouched && { untouched }), ...(agent && moved && { moved }) };
   }
-  const agentsReply = saved => ({ agents, drafts: agentDrafts.map(draftView), handover: hostHandover, ...(saved && { saved }) });
+  const agentsReply = saved => ({ agents, drafts: agentDrafts.map(draftView), handover: hostHandover, timers: agentTimers, ...(saved && { saved }) });
+  function nextFixtureTimer(row) {
+    const [hour, minute] = row.at.split(':').map(Number);
+    const fmt = new Intl.DateTimeFormat('en-US', { timeZone: row.zone, year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', hourCycle: 'h23' });
+    const parts = ms => Object.fromEntries(fmt.formatToParts(ms).filter(p => p.type !== 'literal').map(p => [p.type, Number(p.value)]));
+    const now = Date.now(), base = parts(now);
+    const hours = row.every ? Array.from({ length: 24 / row.every }, (_, i) => (hour % row.every) + i * row.every) : [hour];
+    for (let offset = 0; offset <= 8; offset++) {
+      const d = new Date(Date.UTC(base.year, base.month - 1, base.day + offset));
+      if (row.days && !row.days.includes(d.getUTCDay() || 7)) continue;
+      for (const h of hours) {
+        const wall = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), h, minute);
+        const p = parts(wall);
+        const at = wall - (Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute) - wall);
+        if (at > now) return at;
+      }
+    }
+    return now + 3_600_000;
+  }
   function changeDraft(input) {
     if (input.action === 'draft') {
       const source = agents.find(row => row.id === input.id);
@@ -1503,8 +1522,21 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
           if (input.action === 'use' || input.action === 'keep') return json(response, ...changeAgentText(input.id, input));
           if (agents[at].builtin && input.action === 'delete') return json(response, { error: '内置的智能体不能删除。' }, 400);
           const draft = agentDrafts.findIndex(row => row.id === input.id);
+          if (input.action === 'timers') {
+            if (input.id === 'liaison') return json(response, { error: '联络员不能设定时启动。' }, 409);
+            const prev = new Map((agentTimers[input.id]?.timers ?? []).map(row => [row.id, row]));
+            const rows = input.timers.map(row => {
+              const old = prev.get(row.id);
+              const active = input.on && !row.paused;
+              return { ...row, ...(active && { next: nextFixtureTimer(row) }), ...(old?.last && { last: old.last }) };
+            });
+            if (!input.on && !rows.length) delete agentTimers[input.id];
+            else agentTimers[input.id] = { on: input.on, timers: rows };
+            return json(response, agentsReply());
+          }
           if (input.action === 'delete') {
             if (draft >= 0) changeDraft({ action: 'draft-drop', id: input.id });
+            delete agentTimers[input.id];
             agents.splice(at, 1);
           } else {
             const { picks, handover, onDuty, callable, public: shared } = input.change;
@@ -1566,7 +1598,8 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
           }
           return json(response, {
             sessions: [...rows.values()].filter(row => !row.kind && !row.draft)
-              .map(({ id, cwd, name, context, harness, modified, lastMessageAt, messages, seenAt, archived, pinnedAt, agent, startedBy, fromStep, handedTo, handover, modelOut, running, age, createdAt }) => ({ id, createdAt, cwd, harness, agent, startedBy, fromStep, handedTo, handover, age,
+              .map(({ id, cwd, name, context, harness, modified, lastMessageAt, messages, seenAt, archived, pinnedAt, agent, startedBy, fromStep, handedTo, handover, modelOut, running, age, createdAt, timed }) => ({ id, createdAt, cwd, harness, agent, startedBy, fromStep, handedTo, handover, age,
+                ...(timed && { timed: true }),
                 ...(latestStretchOf(id) !== id && { continued: true }),
                 ...(!running && { modelOut }),
                 name: name ?? context[0]?.content[0].text ?? agent?.name ?? '新会话', archived, lastMessageAt, seenAt, pinnedAt,

@@ -9,6 +9,42 @@ export function formatBytes(bytes: number): string {
 }
 
 const pad = (value: number) => String(value).padStart(2, '0');
+const weekdays = ['一', '二', '三', '四', '五', '六', '日'] as const;
+
+function zonedParts(at: number, zone?: string) {
+  const formatter = new Intl.DateTimeFormat('en-US', {
+    timeZone: zone || undefined,
+    year: 'numeric',
+    month: 'numeric',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: 'numeric',
+    hourCycle: 'h23',
+  });
+  const values = { year: 0, month: 0, day: 0, hour: 0, minute: 0 };
+  for (const part of formatter.formatToParts(at)) {
+    if (part.type in values) values[part.type as keyof typeof values] = Number(part.value);
+  }
+  return values;
+}
+
+export function zonedDayMinute(at: number, zone?: string, now: number = Date.now()): string {
+  const target = zonedParts(at, zone);
+  const current = zonedParts(now, zone);
+  const targetDay = Date.UTC(target.year, target.month - 1, target.day);
+  const currentDay = Date.UTC(current.year, current.month - 1, current.day);
+  const diff = Math.round((targetDay - currentDay) / 86_400_000);
+  const clock = `${pad(target.hour)}:${pad(target.minute)}`;
+  if (diff === 0) return `今天 ${clock}`;
+  if (diff === 1) return `明天 ${clock}`;
+  if (diff === -1) return `昨天 ${clock}`;
+  if (Math.abs(diff) < 7) {
+    const weekday = new Date(targetDay).getUTCDay() || 7;
+    return `周${weekdays[weekday - 1]} ${clock}`;
+  }
+  const day = `${pad(target.month)}-${pad(target.day)}`;
+  return target.year === current.year ? `${day} ${clock}` : `${target.year}-${day} ${clock}`;
+}
 
 export function absoluteTime(at: number | string | Date): string {
   const date = new Date(at);

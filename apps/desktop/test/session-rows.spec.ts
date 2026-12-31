@@ -226,3 +226,19 @@ test('an agent\'s session, an archived one, one being renamed and the list of a 
   const chatsFlyout = nav.locator('.shell-flyout');
   await expect(chatsFlyout.locator('.shell-session-mark svg[data-harness="antigravity"]')).toBeVisible();
 });
+
+test('a timed session row shows a 定时 tag beside its title and a manual session does not', async ({ page, request }) => {
+  await start(page, request, {
+    sessions: [
+      { id: 's-timed', harness: 'claude', name: '定时巡检依赖', cwd: '/fixture/work', agent: { id: 'review', name: '代码审查' }, timed: true },
+      { id: 's-manual', harness: 'claude', name: '手动巡检依赖', cwd: '/fixture/work', agent: { id: 'review', name: '代码审查' } },
+    ],
+  });
+  const nav = rail(page);
+  const timed = rowItem(page, nav, '定时巡检依赖 Claude Code');
+  await expect(timed.locator('.pf-tag')).toHaveText('定时');
+  await expect(rowButton(nav, '定时巡检依赖 Claude Code')).toHaveAccessibleDescription(/定时/);
+  const manual = rowItem(page, nav, '手动巡检依赖 Claude Code');
+  await expect(manual.locator('.pf-tag')).toHaveCount(0);
+  await expect(rowButton(nav, '手动巡检依赖 Claude Code')).not.toHaveAccessibleDescription(/定时/);
+});
