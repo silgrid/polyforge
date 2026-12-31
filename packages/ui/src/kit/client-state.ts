@@ -40,6 +40,7 @@ export type ClientState = ShellPreferences & {
   workflowsPanel?: SidePanelChoice;
   dashboardPanel?: SidePanelChoice;
   agentsPanel?: SidePanelChoice;
+  skillsPanel?: SidePanelChoice;
   dashboardAihub?: string;
   dashboardTab?: DashboardTab;
   dashboardLens?: DashboardLens;
@@ -51,6 +52,7 @@ export type ClientState = ShellPreferences & {
   sessionRecentDays: number;
   deletedWorkspacesFolded?: boolean;
   polyforgeFolded?: boolean;
+  abilitiesFolded?: boolean;
   agentsFolded?: boolean;
   fileTrees: readonly string[];
   fileTabs: FileTabs;
@@ -81,7 +83,7 @@ export function decodeClientState(raw: unknown): Partial<ClientState> {
     const share = saved[key];
     if (typeof share === 'number' && share > 0 && share < 1) result[key] = share;
   }
-  for (const key of ['conversationPanel', 'memoryPanel', 'workItemsPanel', 'workflowsPanel', 'dashboardPanel', 'agentsPanel'] as const) {
+  for (const key of ['conversationPanel', 'memoryPanel', 'workItemsPanel', 'workflowsPanel', 'dashboardPanel', 'agentsPanel', 'skillsPanel'] as const) {
     if (panelChoices.has(saved[key])) result[key] = saved[key] as SidePanelChoice;
   }
   if (isRecord(saved.paneLayout)) result.paneLayout = saved.paneLayout;
@@ -96,6 +98,7 @@ export function decodeClientState(raw: unknown): Partial<ClientState> {
   if (typeof saved.fileTreeHidden === 'boolean') result.fileTreeHidden = saved.fileTreeHidden;
   if (typeof saved.deletedWorkspacesFolded === 'boolean') result.deletedWorkspacesFolded = saved.deletedWorkspacesFolded;
   if (typeof saved.polyforgeFolded === 'boolean') result.polyforgeFolded = saved.polyforgeFolded;
+  if (typeof saved.abilitiesFolded === 'boolean') result.abilitiesFolded = saved.abilitiesFolded;
   if (typeof saved.agentsFolded === 'boolean') result.agentsFolded = saved.agentsFolded;
   const days = recentDays(saved.sessionRecentDays);
   if (days !== undefined) result.sessionRecentDays = days;

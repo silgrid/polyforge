@@ -157,8 +157,9 @@ export class Workstation {
       state.sessions.set(session.id, session);
       return session;
     }
-    if (action === 'agentDraftSession') {
-      const session = await state.api.agentDraftSession(input.draft as string);
+    if (action === 'agentDraftSession' || action === 'skillDraftSession') {
+      const session = action === 'skillDraftSession' ? await state.api.skillDraftSession(input.skill as string)
+        : await state.api.agentDraftSession(input.draft as string);
       if (this.active !== state) throw hostSwitched();
       state.sessions.set(session.id, session);
       return session;

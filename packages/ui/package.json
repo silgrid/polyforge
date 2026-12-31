@@ -14,6 +14,8 @@
     "./session/account": "./src/session/account/index.ts",
     "./session/agents": "./src/session/agents/index.ts",
     "./session/agents/page": "./src/session/agents/page/index.ts",
+    "./session/skills": "./src/session/skills/index.ts",
+    "./session/skills/page": "./src/session/skills/page/index.ts",
     "./session/connection": "./src/session/connection/index.ts",
     "./session/list": "./src/session/list/index.ts",
     "./settings": "./src/settings/index.ts",

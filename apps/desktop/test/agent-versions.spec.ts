@@ -1,4 +1,4 @@
-// carries: packages/ui/src/session/agents/*, packages/ui/src/session/agents/page/*, packages/ui/src/kit/Pager.tsx, packages/ui/src/kit/page-range.ts
+// carries: packages/ui/src/session/agents/*, packages/ui/src/session/agents/page/*, packages/ui/src/session/versions/*, packages/ui/src/kit/Pager.tsx, packages/ui/src/kit/page-range.ts
 import { expect, test } from '@playwright/test';
 import type { Page, Route } from '@playwright/test';
 import { box, button, changes, content, detail, editor, history, inUse, list, main, notes, open, row, save, saved, select, told, updated, version } from './agents-fixture.ts';

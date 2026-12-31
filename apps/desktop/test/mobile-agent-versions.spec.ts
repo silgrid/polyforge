@@ -1,4 +1,4 @@
-// carries: packages/ui/src/session/agents/*, packages/ui/src/session/agents/page/*, packages/ui/src/kit/ui/Dialog.tsx, packages/ui/src/kit/desktop-surfaces.css
+// carries: packages/ui/src/session/agents/*, packages/ui/src/session/agents/page/*, packages/ui/src/session/versions/*, packages/ui/src/kit/ui/Dialog.tsx, packages/ui/src/kit/desktop-surfaces.css
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { box, button, content, detail, editor, history, inUse, prepare, row, save, saved, stacked, told, updated, version, world } from './agents-fixture.ts';

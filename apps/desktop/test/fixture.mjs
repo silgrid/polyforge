@@ -4,11 +4,13 @@ import { createServer as httpsServer } from 'node:https';
 import { readFile } from 'node:fs/promises';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { join } from 'node:path';
-import { diff, isDeepStrictEqual } from 'node:util';
+import { isDeepStrictEqual } from 'node:util';
 import { candidateHarnesses, handoverText, harnessLabel, newProjectName, repoDescriptionProblem, repoNameProblem, repoUrlProblem } from '@polyforge/contract';
 import { LiveReply } from '@polyforge/session';
 import { createButler } from './butler-fixture.mjs';
 import { createCodex } from './codex-fixture.mjs';
+import { createSkills } from './skills-host.mjs';
+import { changedLines, savedAt, versionNames } from './versions-fixture.mjs';
 
 export const placeId = path => `workspace-${createHash('sha256').update(path).digest('hex').slice(0, 32)}`;
 
@@ -40,14 +42,9 @@ const withAgentText = ({ opening: _opening, openings: _openings, ...row }, text)
 const agentTextChanges = (before, after) => {
   const parts = ({ note, prompt, opening, openings }) => ({ note, opening, ...openings, prompt });
   const [old, next] = [parts(before), parts(after)];
-  const lines = text => text ? text.split('\n') : [];
-  const changes = { '-1': { change: 'add' }, 0: {}, 1: { change: 'remove' } };
   return [...new Set([...Object.keys(old), ...Object.keys(next)])].filter(part => (old[part] ?? '') !== (next[part] ?? ''))
-    .map(part => ({ part, lines: diff(lines(old[part]), lines(next[part])).map(([side, text]) => ({ ...changes[side], text })) }));
+    .map(part => ({ part, lines: changedLines(old[part], next[part]) }));
 };
-const agentSavedAt = '2026-12-31 14:06';
-const versionNames = versions => versions.map(({ at }, index) =>
-  `${at.slice(0, 10).replaceAll('-', '')}.${versions.slice(0, index + 1).filter(row => row.at.slice(0, 10) === at.slice(0, 10)).length}`);
 
 const workspaceRoot = '/fixture';
 function fixtureWorkspaces(options = {}) {
@@ -402,6 +399,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
   let projectsHub;
   let settingsRead;
   let rows, streams, shellTerms, shellReattach, termSeq, calls, next, reject, eventFailures, offline, outageRejected, losePrompt, loseAnswer, startFails, lagEcho;
+  let skills;
   let agents, agentHistories, agentSerial, agentDrafts, hostHandover, duties;
   let butler, codex, job, jobMode, harnesses, harnessRegistry, clientState, spaces, deleteRefusals, background, detachable;
   let debugOptions;
@@ -481,6 +479,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     agentHistories = new Map();
     for (const agent of [...agents]) rememberAgent(agent, options.agentVersions?.[agent.id]);
     agentSerial = 0;
+    skills = createSkills(options.skills, id => { const row = draftSession(`skill/${id}`); if (row) row.archived = true; });
     hostHandover = { auto: true, messages: 1800, megabytes: 300, ...options.hostHandover };
     agentDrafts = structuredClone(options.agentDrafts ?? []).map(row => ({ name: '', note: '', prompt: '', ...row }));
     reject = options.reject ?? false;
@@ -904,12 +903,12 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     if (saved) agents[place] = withAgentText({ ...made, ...(saved.version && { version: saved.version }), ...(saved.news && { news: true }) }, saved);
     else {
       agents.push(made);
-      rememberAgent(made, { versions: [{ at: agentSavedAt }] });
+      rememberAgent(made, { versions: [{ at: savedAt }] });
     }
     const textKept = saved && (sameAgentText(made, saved) || (base && sameAgentText(made, base)));
     if (saved && !textKept) {
       const { versions } = agentHistories.get(made.id);
-      versions.push({ at: agentSavedAt, ...agentText(made) });
+      versions.push({ at: savedAt, ...agentText(made) });
       switchAgent(made.id, versionNames(versions).at(-1));
     }
     if (made.onDuty !== was) takeDuty(made.id);
@@ -1230,6 +1229,14 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
         emit(row.id, { type: 'tool_execution_end', ...call, isError: false, result: { content: [{ type: 'text', text: 'ok' }] } });
         return json(response, { ok: true });
       }
+      if (pathname === '/__fixture/skill-draft' && method === 'POST') {
+        const row = draftSession(`skill/${input?.id}`);
+        if (!row || !skills.write(input.id, input.text)) return json(response, { error: 'Fixture draft not found' }, 404);
+        const call = { toolCallId: `draft-${++next}`, toolName: 'Edit' };
+        emit(row.id, { type: 'tool_execution_start', ...call, args: { file_path: 'skill.md' } });
+        emit(row.id, { type: 'tool_execution_end', ...call, isError: false, result: { content: [{ type: 'text', text: 'ok' }] } });
+        return json(response, { ok: true });
+      }
       if (pathname === '/__fixture/release' && method === 'POST') {
         const row = rows.get(input?.id);
         if (!row?.running) return json(response, { error: 'Fixture turn is idle' }, 409);
@@ -1360,7 +1367,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
       if (pathname.startsWith('/api/')) {
         if (pathname !== '/api/client-state') calls.push({ method, pathname, type: input?.type, harness: input?.harness, action: input?.action,
           ...(input?.editOf !== undefined ? { editOf: input.editOf } : {}),
-          ...(input?.type === 'ensure_session' ? { agent: input.agent, draft: input.draft } : {}),
+          ...(input?.type === 'ensure_session' ? { agent: input.agent, draft: input.draft, skill: input.skill } : {}),
           ...(input?.type === 'handover' ? { text: input.text } : {}),
           ...(input?.type === 'prompt' && input.harness ? { message: input.message, stops: input.stops, key: request.headers['idempotency-key'] } : {}),
           ...(pathname.startsWith('/api/stream/') ? { session: input?.session, topics: input?.topics, channel: input?.channel } : {}),
@@ -1503,6 +1510,8 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
           const id = decodeURIComponent(versionsRoute[1]);
           return agents.some(row => row.id === id) ? json(response, agentVersions(id)) : json(response, { error: '这个智能体已经不在了。' }, 404);
         }
+        const skillsAnswer = skills.route(method, pathname, input);
+        if (skillsAnswer) return json(response, ...skillsAnswer);
         const settingsRoute = /^\/api\/projects\/([^/]+)\/([^/]+)\/settings$/.exec(pathname);
         if (settingsRoute) return projectsHub.settingsRoute(request, response, method,
           decodeURIComponent(settingsRoute[1]), decodeURIComponent(settingsRoute[2]), input);
@@ -1619,16 +1628,18 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
             lastMessageAt: Date.now(), counted: 2, seenAt: Date.now(), archived: false, kind: 'workflow', workflowId: copyId });
           return json(response, { success: true, sessionId: id, harness: input.harness, cwd });
         }
-        if (pathname === '/api/agent/new' && input?.type === 'ensure_session' && input.draft !== undefined) {
-          if (!agentDrafts.some(row => row.id === input.draft)) return json(response, { error: '这份草稿已经不在了。' }, 404);
-          let row = draftSession(input.draft) ?? [...rows.values()].findLast(item => item.draft === input.draft && item.context.length);
+        if (pathname === '/api/agent/new' && input?.type === 'ensure_session' && (input.draft !== undefined || input.skill !== undefined)) {
+          const draft = input.draft ?? `skill/${input.skill}`;
+          const open = input.draft === undefined ? skills.editing(input.skill) : agentDrafts.some(row => row.id === draft);
+          if (!open) return json(response, { error: '这份草稿已经不在了。' }, 404);
+          let row = draftSession(draft) ?? [...rows.values()].findLast(item => item.draft === draft && item.context.length);
           if (row) row.archived = false;
           else {
             const harness = candidateHarnesses.find(id => !harnesses || harnesses.get(id).state === 'ready' || harnesses.get(id).updateStatus === 'updating');
             if (!harness) return json(response, { error: '没有可用的 Harness，请先在设置中安装' }, 409);
             const now = Date.now();
-            row = { id: `draft-session-${++next}`, harness, draft: input.draft, agent: { id: 'authoring', name: '编辑智能体' },
-              cwd: `/fixture/data/agent-drafts/${input.draft}`, context: [], running: false, lastMessageAt: now, counted: 0, seenAt: now, archived: false };
+            row = { id: `draft-session-${++next}`, harness, draft, agent: { id: 'authoring', name: input.skill ? '编辑技能' : '编辑智能体' },
+              cwd: `/fixture/data/${input.skill ? 'skill-drafts' : 'agent-drafts'}/${input.draft ?? input.skill}`, context: [], running: false, lastMessageAt: now, counted: 0, seenAt: now, archived: false };
             rows.set(row.id, row);
           }
           return json(response, { success: true, sessionId: row.id, harness: row.harness, cwd: row.cwd, agent: row.agent });

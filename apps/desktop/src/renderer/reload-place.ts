@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import type { SettingsPlace } from '@polyforge/ui/settings';
 
-export type CenterPage = 'conversation' | 'memory' | 'work-items' | 'workflows' | 'agents' | 'aihub';
+export type CenterPage = 'conversation' | 'memory' | 'work-items' | 'workflows' | 'agents' | 'skills' | 'aihub';
 type ReloadPlace = { page: CenterPage; settings?: SettingsPlace; terminal?: boolean };
 const key = 'polyforge.reload-place';
 

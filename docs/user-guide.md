@@ -337,6 +337,27 @@ session opened with it.
   once for all sessions opened with it, also those already open; one already past a new line only gets the yellow button.
 - A started session has no button: it hands its result back when it is done.
 
+## Skills: the 「技能」 page
+
+A skill tells the AI how to do one kind of work, such as talking a ticket through or writing a reply.
+Claude Code, Pi, Codex and Antigravity share the seven that come with the host. 「技能」, under 「能力」 in the
+sidebar, shows them all.
+
+- **Change one.** 聊票, 回复格式, 写工作流, 写智能体 and 接入项目 have 「编辑」. As with an agent, you talk to the AI on
+  the left and see the text on the right, or write there yourself; on a phone they are two tabs. Nothing counts until
+  you press 「保存」. What you leave is under 「没保存的」 at the top of the page.
+- **What stays.** The name and 「什么时候用」 always follow the official ones: the AI finds the skill by them.
+  用 Polyforge and 反馈问题 can only be read, and say why.
+- **Versions.** Each save that changes the text adds one to 「历史版本」, such as 「本地 20261231.1」. 「查看内容」 shows it,
+  「和官方对照」 what you changed, and 「用这个版本」 goes back to it or to 「官方」. No version is lost by that. They stay on
+  this host and cannot be deleted one by one.
+- **An update of the host.** A skill you never changed takes the new text by itself. One you changed keeps yours and says
+  「官方有更新」: 「看改了什么」 shows the difference, then choose 「改用官方」 or 「继续用我的」.
+- **When it takes effect.** A new session uses the version in use. An open one keeps what it has already read; in Claude Code
+  and Pi, `/reload` makes it read again.
+- **A skill of your own by the same name** in `~/.claude/skills`, `~/.pi/agent/skills` or `~/.agents/skills` is left alone. The
+  page names which Harness uses it. Move it away and restart the host to use the one from this page.
+
 ## Core concepts
 
 A **work item** tracks a goal. An execution ticket names a workflow bundle
