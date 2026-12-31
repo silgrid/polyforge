@@ -70,6 +70,11 @@ export function createVersions<Text extends object>({ pick, changes }: TextParts
   return { sameText, addVersion, versionText, withPresent, withOfficial, versionsReply };
 }
 
+export function checkedText(field: string, value: unknown): string {
+  if (typeof value !== 'string' || !value.trim() || Array.from(value).length > 20_000) throw failure(400, `${field}须有 1 到 20000 个字。`);
+  return value;
+}
+
 const unnumbered = (line: string) => line.replace(/^(\s*)\d+\. /, '$1#. ');
 const linesOf = (text: string | undefined) => text ? text.split('\n') : [];
 

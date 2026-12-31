@@ -53,7 +53,7 @@ not a request. No new network operation is mounted here. Session refusals are
   keeps editing drafts under `<state>/skill-drafts/<id>/` (`skill.md` the body alone, `base.json` what
   it began with), and `ensure(principal, {skill})` opens the draft's editing session with
   `SKILL_DRAFT_RULES`, off the session lists and archived on save or drop. `src/session-skills.ts`
-  links the three harness directories, to the release for an unchanged skill or to
+  links the three harness directories (nothing is written or linked when the service carries no release), to the release for an unchanged skill or to
   `<state>/skills/<id>` for a local version; links into the state directory count as the
   workstation's own, an operator's same-name entry stays untouched and is reported in `places`, a
   failed link in `unlinked` with its reason, and health reads the latest link result. Session

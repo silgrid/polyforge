@@ -316,15 +316,15 @@ test('the host certificate row: a warning pointing at the rotation entry through
   assert.equal(expiry(undefined), undefined);
 });
 
-test('the built-in skills row: an own copy in use is 提醒 with the skill, its places and the way back; one the host could not link is 需要处理; none otherwise', () => {
-  const skills = (...found: [skill: string, place: string, outcome: 'kept' | 'failed'][]) =>
-    byId(healthRows({ skills: found.map(([skill, place, outcome]) => ({ skill, place, outcome })) }), 'session-skills');
+test('the built-in skills row: an own copy in use is 提醒 with the skill, its places and the way back; one the host could not link is 需要处理 and says why; none otherwise', () => {
+  const skills = (...found: [skill: string, place: string, outcome: 'kept' | 'failed', why?: string][]) =>
+    byId(healthRows({ skills: found.map(([skill, place, outcome, why]) => ({ skill, place, outcome, why })) }), 'session-skills');
   const own = skills(['polyforge', '~/.claude/skills', 'kept'], ['polyforge', '~/.pi/agent/skills', 'kept'], ['output-format', '~/.pi/agent/skills', 'kept'])!;
   assert.deepEqual([own.title, own.group, own.status, own.summary], ['内置 skill', 'host', 'warn',
     '会话用的是你自己的，不是内置的：polyforge（~/.claude/skills、~/.pi/agent/skills）、output-format（~/.pi/agent/skills）。移走后重启主机，就会用内置的。']);
-  const both = skills(['polyforge', '~/.claude/skills', 'kept'], ['polyforge', '~/.agents/skills', 'failed'])!;
+  const both = skills(['polyforge', '~/.claude/skills', 'kept'], ['polyforge', '~/.agents/skills', 'failed', 'ENOTDIR: not a directory'])!;
   assert.equal(both.status, 'fail');
-  assert.match(both.summary, /^会话用不了内置的：polyforge（~\/\.agents\/skills）。请检查这些文件夹能否写入，再重启主机。会话用的是你自己的，不是内置的：polyforge（~\/\.claude\/skills）。/);
+  assert.match(both.summary, /^会话用不了内置的：polyforge（~\/\.agents\/skills：ENOTDIR: not a directory）。请检查这些文件夹能否写入，再重启主机。会话用的是你自己的，不是内置的：polyforge（~\/\.claude\/skills）。/);
   assert.equal(skills(), undefined);
   assert.equal(byId(healthRows({}), 'session-skills'), undefined);
 });

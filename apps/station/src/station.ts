@@ -29,7 +29,6 @@ import { HttpError, json, readJson } from './http.ts';
 import type { Data } from './http.ts';
 import { createHarnessInstructions, createHarnessMcp } from '@polyforge/session/host';
 import { createRequestIds } from './request-ids.ts';
-import { skillProblems } from '@polyforge/session/host';
 import { polyforgeDataRoot } from '@polyforge/session/host';
 import type { Bus } from '@polyforge/events';
 import { createEventStreams } from './event-stream.ts';
@@ -143,9 +142,8 @@ export function createStation({ config, adapters: nativeAdapters, harnesses: pro
       return writeRoot(cwd);
     },
   });
-  let currentSkillProblems: () => Promise<unknown[]> = async () => [];
   const health = createHostHealth({ state, pf: config.pf, env: pfEnv(), harnessNode: () => harnesses.nodeView(),
-    skills: async () => await currentSkillProblems(),
+    skills: () => services.sessions.skills.problems(),
     async origins() {
       return [{ id: 'npm', url: savedRegistry(state) }, { id: 'github', url: 'https://github.com/' }];
     },
@@ -210,10 +208,6 @@ export function createStation({ config, adapters: nativeAdapters, harnesses: pro
     onFork: fork => { forks.add(fork); void fork.finally(() => forks.delete(fork)).catch(() => {}); },
   }, bus, runtime?.log, launch?.maxConcurrentJobs || undefined);
   const { store, hosts, hostFor } = services.sessions;
-  currentSkillProblems = async () => {
-    await services.sessions.skills.ready();
-    return skillProblems(services.sessions.skills.links(), home);
-  };
   const { lanes, handbook } = workflow({ factory, custom, sessions: laneSessionPort(services.sessions) });
   const settled = lanes.reconcile()
     .catch(error => runtime?.log?.(`workflows ${custom}: ${errorText(error)}`));

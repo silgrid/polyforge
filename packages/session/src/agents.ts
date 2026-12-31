@@ -5,7 +5,7 @@ import { handoverRanges, inRange, isCandidateHarness, object as record, rangeTex
 import { failure } from '@polyforge/kernel';
 import { writeFileAtomic } from '@polyforge/settings';
 import { presetIds } from './access/index.ts';
-import { createVersions, linesBetween, type Versions } from './versions.ts';
+import { checkedText, createVersions, linesBetween, type Versions } from './versions.ts';
 
 /** `handoverSince`: when `handover` last changed. `duty`: the session on duty in each workspace; there while 长期值守 is on. */
 type Settings = { picks?: AgentPicks; callable?: boolean; public?: boolean; duty?: Record<string, string>; handover?: AgentHandover; handoverSince?: number };
@@ -195,10 +195,7 @@ export const agentFields = {
     if (note === undefined || length(note) > 120 || /\p{Cc}/u.test(note)) throw failure(400, '说明须为一行文字，最多 120 个字。');
     return { note };
   },
-  prompt(value: unknown) {
-    if (typeof value !== 'string' || !value.trim() || length(value) > 20_000) throw failure(400, '提示词须有 1 到 20000 个字。');
-    return { prompt: value };
-  },
+  prompt: (value: unknown) => ({ prompt: checkedText('提示词', value) }),
   opening: (value: unknown): Pick<Agent, 'opening'> => said(value) ? { opening: value } : {},
   openings(value: unknown): Pick<Agent, 'openings'> {
     const rows = record(value);
