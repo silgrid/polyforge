@@ -188,8 +188,10 @@ test('a message whose answer was lost waits in the new session for the user, and
   await installFakeClock(page);
   await open(page);
   await page.route(`**/api/agent/${old}`, route => route.request().postDataJSON()?.type === 'prompt' ? route.abort() : route.fallback());
+  const failed = page.waitForEvent('requestfailed', req => new URL(req.url()).pathname === `/api/agent/${old}`);
   await box(page).fill('再跑一遍测试');
   await page.getByRole('button', { name: /^发送/ }).first().click();
+  await failed;
   await expect(main(page)).toContainText('再跑一遍测试');
   await handsOver(page);
   await stepListPoll(page);

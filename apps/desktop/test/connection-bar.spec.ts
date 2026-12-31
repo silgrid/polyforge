@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Page, Request } from '@playwright/test';
 import { fakeMacApp } from './fake-bridges.ts';
 import { signIn } from './page-fixture.ts';
-import { advanceClock, flushPage, installFakeClock, stepUntil } from './page-requests.ts';
+import { advanceClock, flushPage, installFakeClock, sendHeartbeat, stepUntil } from './page-requests.ts';
 import { emit, open } from './session-quiet.ts';
 
 const shots = process.env.CONN_BAR_SHOTS;
@@ -198,16 +198,18 @@ const lost = {
 for (const [how, { answer, lose, giveBack }] of Object.entries(lost)) {
   test(`a lost session tries every 10 s, no more often, until the host is back: ${how}`, async ({ page, request }) => {
     test.setTimeout(90_000);
-    await page.clock.install();
+    await installFakeClock(page);
     await runningSession(page);
     await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1_000));
     let answers = 0;
     const done = (req: Request) => { if (new URL(req.url()).pathname.endsWith(answer)) answers++; };
     page.on('requestfinished', done);
     page.on('requestfailed', done);
+    const keepStream = async () => { if (answer === '/watch') await sendHeartbeat(page); };
     const pass = async (ms: number) => {
       const tries = await leases(request);
       const answered = answers;
+      await keepStream();
       await page.clock.runFor(ms);
       await expect.poll(() => leases(request), { message: 'a new try' }).toBeGreaterThan(tries);
       await expect.poll(() => answers).toBeGreaterThan(answered);
@@ -222,10 +224,12 @@ for (const [how, { answer, lose, giveBack }] of Object.entries(lost)) {
     for (let n = 0; n < 8; n++) await pass(10_500);
     let tries = await leases(request);
     const beforeAlign = answers;
+    await keepStream();
     await stepUntil(page, async () => await leases(request) > tries, { stepMs: 500, maxSteps: 30 });
     await expect.poll(() => answers).toBeGreaterThan(beforeAlign);
     await flushPage(page);
     tries = await leases(request);
+    await keepStream();
     await page.clock.runFor(9_000);
     await flushPage(page);
     expect(await leases(request), 'no try within 9 s').toBe(tries);

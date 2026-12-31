@@ -13,6 +13,19 @@ export async function installFakeClock(page: Page, { abortTimeout = false } = {}
   await page.addInitScript(() => {
     const saved = (window as Window & { __pfGetEntriesByType?: typeof performance.getEntriesByType }).__pfGetEntriesByType;
     if (saved) Object.defineProperty(performance, 'getEntriesByType', { value: saved, configurable: true });
+    const proto = ReadableStreamDefaultReader.prototype;
+    const read = proto.read;
+    const decoder = new TextDecoder();
+    const host = window as Window & { __pfHeartbeats?: number };
+    host.__pfHeartbeats = 0;
+    proto.read = function () {
+      return read.call(this).then(result => {
+        if (!result.done && result.value instanceof Uint8Array && decoder.decode(result.value).includes('"type":"heartbeat"')) {
+          host.__pfHeartbeats = (host.__pfHeartbeats ?? 0) + 1;
+        }
+        return result;
+      });
+    };
   });
   if (!abortTimeout) return;
   // Playwright's fake clock does not drive AbortSignal.timeout.
@@ -34,10 +47,18 @@ export async function flushPage(page: Page) {
 }
 
 export async function sendHeartbeat(page: Page, url = '/__fixture/heartbeat') {
-  expect((await page.request.post(url)).ok(), url).toBe(true);
+  const heartbeats = () => page.evaluate(() => (window as Window & { __pfHeartbeats?: number }).__pfHeartbeats);
+  const before = await heartbeats();
+  const response = await page.request.post(url);
+  expect(response.ok(), url).toBe(true);
+  const { count } = await response.json() as { count?: number };
+  if (before !== undefined && count) {
+    await expect.poll(heartbeats).toBeGreaterThan(before);
+    await flushPage(page);
+  }
 }
 
-export async function advanceClock(page: Page, ms: number, { heartbeat = '/__fixture/heartbeat' as string | null, stepMs = 4_000 } = {}) {
+export async function advanceClock(page: Page, ms: number, { heartbeat = '/__fixture/heartbeat' as string | null, stepMs = 2_500 } = {}) {
   for (let left = ms; left > 0; left -= stepMs) {
     if (heartbeat) await sendHeartbeat(page, heartbeat);
     await page.clock.runFor(Math.min(stepMs, left));
@@ -64,9 +85,11 @@ export async function stepUntil(
 }
 
 export async function stepListPoll(page: Page, { heartbeat = '/__fixture/heartbeat' as string | null } = {}) {
-  if (heartbeat) await sendHeartbeat(page, heartbeat);
   const response = page.waitForResponse(res => new URL(res.url()).pathname === '/api/sessions' && res.ok());
-  await page.clock.runFor(5_000);
+  for (const ms of [2_500, 2_500]) {
+    if (heartbeat) await sendHeartbeat(page, heartbeat);
+    await page.clock.runFor(ms);
+  }
   await (await response).finished();
   await flushPage(page);
 }

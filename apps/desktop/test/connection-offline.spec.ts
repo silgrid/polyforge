@@ -8,7 +8,7 @@ import { advanceClock, flushPage, hide, installFakeClock, sendHeartbeat } from '
 const port = Number(process.env.CLIENT_FIXTURE_PORT || 31866) + 7;
 const base = `http://127.0.0.1:${port}`;
 const heartbeat = `${base}/__conn/heartbeat`;
-const advance = (page: Page, ms: number, stepMs = 4_000) => advanceClock(page, ms, { heartbeat, stepMs });
+const advance = (page: Page, ms: number) => advanceClock(page, ms, { heartbeat });
 let server: ChildProcess | undefined;
 
 test.describe.configure({ mode: 'serial' });
