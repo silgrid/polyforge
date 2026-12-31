@@ -5,8 +5,8 @@ unix-socket face. A task is ONE fresh harness agent the daemon itself
 starts from a free-text prompt — today only the page's analysis of a lane's
 past runs — running under a hard wall-clock and token budget in a mapped
 project's workspace; no session reuse, no resume. The session reads, and may
-cancel, the tasks the daemon runs; it starts none: a read-only errand goes to
-a sub-agent or an agent (below), never through `pf task`.
+cancel, the tasks the daemon runs; it starts none: a read-only errand never
+goes through `pf task` (below).
 
 ## Triggers
 
@@ -26,15 +26,15 @@ pf task cancel <id>
 
 A task id is `task_` + 16 lowercase hex.
 
-## Errands: a sub-agent or an agent
+## Errands
 
 Research, analysis or a report the owner asks for is a read-only errand: a
-read-only errand goes to a sub-agent or an agent, never through `pf task`. A
-sub-agent is started with the harness's own tool (Claude Code's Agent tool,
+read-only errand never goes through `pf task`. Do it yourself or hand it out:
+a sub-agent is started with the harness's own tool (Claude Code's Agent tool,
 pi's subagents), an agent as `verbs/message.md` says; which agents you may
-start: `SKILL.md`, 「Which agents a session may start」. Either receives a
-brief, not the conversation: whatever the brief leaves out it cannot ask
-about. Draft it with these items:
+start: `SKILL.md`, 「Which agents a session may start」. Handed out, it goes
+with a brief, not the conversation: whatever the brief leaves out cannot be
+asked about. Draft it with these items:
 
 - **目标** — the question to answer or the errand to run, in one sentence.
 - **交付物** — what "done" looks like and the shape of the answer (a report, a

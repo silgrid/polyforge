@@ -58,8 +58,8 @@ test('Antigravity is told what a sub-agent of its own holds up and what does not
   const [agy, codex] = [ANTIGRAVITY_RULES, ASK_IN_REPLY_RULES].map(rules => sessionRules(undefined, undefined, rules, agents).split(/\n(?=\d\. )/));
   assert.deepEqual(agy!.toSpliced(4, 1), codex!.toSpliced(4, 1));
   const handsOut = agy![4]!.replace(/\s+/g, ' ');
-  assert.match(handsOut, /a session takes no message, from the user or anyone; that does no harm only when another session started this one\./);
-  assert.match(handsOut, /`pf agent start --harness antigravity --text <task>`, which you may run without asking, does work beside the talk instead/);
+  assert.match(handsOut, /a session takes no message, from the user or anyone\. If another session started this one, that does no harm, and you cannot start sessions\./);
+  assert.match(handsOut, /In any other session `pf agent start --harness antigravity --text <task>`, which you may run without asking, does work beside the talk instead/);
 });
 
 test('the rules of no harness say whom to prefer for a piece of work or how to write: those are habits of the user', { timeout: 5_000 }, () => {

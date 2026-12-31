@@ -24,9 +24,10 @@ const noAgentRule = [
 ].join('\n');
 const agyNoAgentRule = [
   'While a sub-agent of',
-  '   your own (invoke_subagent) works, a session takes no message, from the user or anyone; that does no harm only when',
-  '   another session started this one. `pf agent start --harness antigravity --text <task>`, which you may run without',
-  '   asking, does work beside the talk instead: end your turn, the answer comes back by itself.',
+  '   your own (invoke_subagent) works, a session takes no message, from the user or anyone. If another session started this',
+  '   one, that does no harm, and you cannot start sessions. In any other session `pf agent start --harness antigravity',
+  '   --text <task>`, which you may run without asking, does work beside the talk instead: end your turn, the answer comes',
+  '   back by itself.',
 ].join('\n');
 
 /** The paths must stay the ones the page and the station open: file-link.ts (rule 1), preview-link.ts and preview.ts (rule 2), www.ts (rule 3). */

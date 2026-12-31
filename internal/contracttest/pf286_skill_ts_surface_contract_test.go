@@ -99,7 +99,7 @@ func TestSkillRoutesTheReplacementPaths(t *testing.T) {
 	skill := w68Flat(t, "skills/polyforge/SKILL.md")
 	for _, want := range []string{
 		"| what needs me / anything waiting on me / 有什么要我处理的 / 有哪些在等我 | `verbs/watch.md` (「What needs the human」: `pf queue --status`, one status at a time, then `pf run show <wi>`) |",
-		"a read-only errand goes to a sub-agent or an agent",
+		"a read-only errand never goes through `pf task`",
 		"Cells and their API keys are managed on the host page",
 		"the host's own supervisor (on Linux) or the Mac app keeps the station running",
 	} {
@@ -108,7 +108,7 @@ func TestSkillRoutesTheReplacementPaths(t *testing.T) {
 		}
 	}
 	task := w68Flat(t, "skills/polyforge/verbs/task.md")
-	if !strings.Contains(task, "a read-only errand goes to a sub-agent or an agent") {
-		t.Errorf("skills/polyforge/verbs/task.md must route an errand to a sub-agent or an agent")
+	if !strings.Contains(task, "a read-only errand never goes through `pf task`") {
+		t.Errorf("skills/polyforge/verbs/task.md must keep an errand out of `pf task`")
 	}
 }
