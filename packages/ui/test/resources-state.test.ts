@@ -2,15 +2,15 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { HostResourcePoint, HostResources } from '@polyforge/contract';
 import {
-  addHistory, addReading, emptySeries, formatClock, limitNote, linePath, readFailed, sinceNote,
+  addHistory, addReading, emptySeries, formatClock, linePath, readFailed, sinceNote,
 } from '../src/host/debug/resources-state.ts';
 
 const now = 1_764_900_000_000;
+const gib = 2 ** 30;
 const read = (change: Partial<HostResources> = {}): HostResources => ({
-  version: 1, now,
-  cpu: { limitCores: 2.8, limitSource: 'cgroup', usageUsec: 10_000_000, throttledUsec: 0, throttledPeriods: 0 },
-  memory: { limitBytes: 8 * 2 ** 30, limitSource: 'cgroup', currentBytes: 3 * 2 ** 30, anonBytes: 2 ** 30, kernelBytes: 2 ** 20,
-    fileBytes: 2 * 2 ** 30, oomKills: 0 },
+  version: 1, now, inContainer: true,
+  cpu: { totalCores: 16, limitCores: 4, usageMs: 10_000 },
+  memory: { totalBytes: 64 * gib, limitBytes: 6 * gib, usedBytes: 24 * gib, reclaimableBytes: 12 * gib, freeBytes: 28 * gib, oomKills: 0 },
   network: { rxBytes: 1000, txBytes: 2000, interfaces: ['eth0'] },
   io: { readBytes: 0, writeBytes: 0 },
   disks: [{ mount: '/', also: [], fs: 'overlay', totalBytes: 100, usedBytes: 40, availableBytes: 60 },
@@ -21,10 +21,10 @@ const read = (change: Partial<HostResources> = {}): HostResources => ({
 test('two reads make a point per second on the host clock; a counter that went back is a gap; 5 minutes kept', { timeout: 5_000 }, () => {
   let series = addReading(emptySeries, read());
   assert.deepEqual(series.points, []);
-  series = addReading(series, read({ now: now + 5_000, cpu: { ...read().cpu, usageUsec: 17_500_000 },
+  series = addReading(series, read({ now: now + 5_000, cpu: { ...read().cpu, usageMs: 17_500 },
     network: { rxBytes: 6000, txBytes: 2000, interfaces: ['eth0'] }, io: { readBytes: 50_000, writeBytes: 10_000 } }));
   assert.deepEqual(series.points, [{ at: now + 5_000, seconds: 5, cpuCores: 1.5, rxPerSec: 1000, txPerSec: 0, readPerSec: 10_000, writePerSec: 2_000 }]);
-  series = addReading(series, read({ now: now + 10_000, cpu: { ...read().cpu, usageUsec: 5 }, network: null }));
+  series = addReading(series, read({ now: now + 10_000, cpu: { ...read().cpu, usageMs: 5 }, network: null }));
   assert.deepEqual(series.points.at(-1), { at: now + 10_000, seconds: 5, cpuCores: null, rxPerSec: null, txPerSec: null, readPerSec: null, writePerSec: null });
   assert.equal(addReading(series, series.last!).points.length, 2);
   for (let index = 3; index < 80; index++) series = addReading(series, read({ now: now + index * 5_000 }));
@@ -40,19 +40,14 @@ test('a failed read keeps the curves and says why', { timeout: 5_000 }, () => {
   assert.equal(addReading(readFailed(series, null, 'network'), read({ now: now + 10_000 })).failure, null);
 });
 
-test('limits', { timeout: 5_000 }, () => {
-  assert.equal(limitNote('cgroup'), undefined);
-  assert.equal(limitNote('kernel'), '未设上限，按整台服务器');
-});
-
 test('a long gap (a hidden page, a lost connection) is a break in the curves, not one point averaged over it', { timeout: 5_000 }, () => {
-  let series = addReading(addReading(emptySeries, read()), read({ now: now + 5_000, cpu: { ...read().cpu, usageUsec: 15_000_000 } }));
+  let series = addReading(addReading(emptySeries, read()), read({ now: now + 5_000, cpu: { ...read().cpu, usageMs: 15_000 } }));
   assert.equal(series.points.length, 1);
-  series = addReading(series, read({ now: now + 17_000, cpu: { ...read().cpu, usageUsec: 27_000_000 } }));
+  series = addReading(series, read({ now: now + 17_000, cpu: { ...read().cpu, usageMs: 27_000 } }));
   assert.deepEqual(series.points.at(-1)?.cpuCores, 1);
-  series = addReading(series, read({ now: now + 37_000, cpu: { ...read().cpu, usageUsec: 47_000_000 } }));
+  series = addReading(series, read({ now: now + 37_000, cpu: { ...read().cpu, usageMs: 47_000 } }));
   assert.equal(series.points.length, 2);
-  series = addReading(series, read({ now: now + 42_000, cpu: { ...read().cpu, usageUsec: 52_000_000 } }));
+  series = addReading(series, read({ now: now + 42_000, cpu: { ...read().cpu, usageMs: 52_000 } }));
   assert.equal(series.points.at(-1)?.cpuCores, 1);
   assert.equal(linePath(series.points, 'cpuCores', at => (at - now) / 1000, value => value).match(/M/g)?.length, 2);
 });
@@ -79,7 +74,7 @@ test("a window's history replaces the curves; later reads append and the window'
   let series = addHistory(readFailed(emptySeries, null, 'network'), history('5m', now - 3_600_000, points));
   assert.equal(series.last?.history, undefined);
   assert.deepEqual([series.window, series.since, series.points.length, series.failure], ['5m', now - 3_600_000, 60, null]);
-  series = addReading(series, read({ now: now + 5_000, cpu: { ...read().cpu, usageUsec: 20_000_000 } }));
+  series = addReading(series, read({ now: now + 5_000, cpu: { ...read().cpu, usageMs: 20_000 } }));
   assert.equal(series.points.length, 60);
   assert.deepEqual([series.points.at(-1)?.at, series.points.at(-1)?.cpuCores, series.points[0].at], [now + 5_000, 2, now - 290_000]);
   const day = [...Array.from({ length: 1380 }, (_, index) => point(now - 86_340_000 + index * 60_000, 60, 1)),

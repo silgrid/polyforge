@@ -2,11 +2,10 @@ import { useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { hostResourceWindowMs, hostResourceWindows } from '@polyforge/contract';
 import type { HostDisk, HostResourceHistory, HostResources as Resources, HostResourceWindow } from '@polyforge/contract';
-import { formatBytes } from '@polyforge/ui/kit/browser';
+import { formatBytes, usePoll } from '@polyforge/ui/kit/browser';
 import { pageFetch } from '@polyforge/ui/kit/requests';
-import { usePoll } from '@polyforge/ui/kit/browser';
 import {
-  addHistory, addReading, defaultWindow, emptySeries, formatClock, formatCores, formatRate, isWindow, limitNote, linePath, readFailed,
+  addHistory, addReading, defaultWindow, emptySeries, formatClock, formatCores, formatRate, isWindow, linePath, readFailed,
   resourcesCopy as copy, resourcesGapSeconds, resourcesPollMs, resourcesPollTimeoutMs, sinceNote,
 } from './resources-state.ts';
 import type { ResourcePoint, ResourceSeries } from './resources-state.ts';
@@ -58,6 +57,7 @@ export function HostResources({ active }: HostResourcesProps) {
   const range = read ? { from: read.now - hostResourceWindowMs[window], to: read.now, window } : undefined;
   const points = range ? series.points.filter(item => item.at > range.from) : [];
   const note = sinceNote(series, window);
+  const networkTitle = read?.inContainer ? copy.networkContainer : copy.network;
   return <section className="debug-resources" aria-label={copy.title}>
     <div className="debug-resources-head">
       <h3>{copy.title}</h3>
@@ -73,15 +73,16 @@ export function HostResources({ active }: HostResourcesProps) {
     {read && range && <div className="debug-resources-grid">
       <Cpu read={read} points={points} point={point} range={range} />
       <Memory read={read} />
-      {read.network && <Tile title={copy.network}
+      {read.network && <Tile title={networkTitle}
         value={`${copy.receive} ${formatRate(point?.rxPerSec ?? null)} · ${copy.send} ${formatRate(point?.txPerSec ?? null)}`}
         sub={read.network.interfaces.join('、') || undefined}>
-        <Lines label={copy.network} points={points} range={range} lines={[{ key: 'rxPerSec', name: copy.receive }, { key: 'txPerSec', name: copy.send }]} />
+        <Lines label={networkTitle} points={points} range={range} lines={[{ key: 'rxPerSec', name: copy.receive }, { key: 'txPerSec', name: copy.send }]} />
       </Tile>}
       <Disks disks={read.disks} />
-      {read.io && <Tile title="读写" value={`${copy.read} ${formatRate(point?.readPerSec ?? null)} · ${copy.write} ${formatRate(point?.writePerSec ?? null)}`}
-        sub="整个容器合计">
-        <Lines label="读写" points={points} range={range} lines={[{ key: 'readPerSec', name: copy.read }, { key: 'writePerSec', name: copy.write }]} />
+      {read.io && <Tile title={copy.io}
+        value={`${copy.read} ${formatRate(point?.readPerSec ?? null)} · ${copy.write} ${formatRate(point?.writePerSec ?? null)}`}
+        sub={copy.ioSub}>
+        <Lines label={copy.io} points={points} range={range} lines={[{ key: 'readPerSec', name: copy.read }, { key: 'writePerSec', name: copy.write }]} />
       </Tile>}
     </div>}
   </section>;
@@ -96,32 +97,43 @@ function Tile({ title, value, sub, tone, children }: { title: string; value: str
 }
 
 function Cpu({ read, points, point, range }: { read: Resources; points: ResourcePoint[]; point?: ResourcePoint; range: Range }) {
-  const { limitCores, limitSource, throttledPeriods } = read.cpu;
+  const { totalCores, limitCores, usageMs } = read.cpu;
+  if (totalCores === null && usageMs === null) return <Tile title={copy.cpu} value={copy.unreadable} />;
   const used = point?.cpuCores ?? null;
   const value = used === null ? '—' : formatCores(used);
-  const note = limitNote(limitSource);
-  const sub = [limitCores === null ? copy.noCpuLimit : `上限 ${formatCores(limitCores)}${note ? `（${note}）` : ''}`,
-    throttledPeriods ? `累计被限流 ${throttledPeriods} 次` : ''].filter(Boolean).join(' · ');
-  if (read.cpu.usageUsec === null) return <Tile title={copy.cpu} value={value} sub={sub} />;
+  const sub = [
+    totalCores === null ? copy.unreadable : `共 ${formatCores(totalCores)}`,
+    limitCores === null ? '' : `主机最多能用 ${formatCores(limitCores)}`,
+  ].filter(Boolean).join(' · ');
+  if (usageMs === null) return <Tile title={copy.cpu} value={value} sub={sub} />;
   return <Tile title={copy.cpu} value={value} sub={sub}>
-    <Lines label={copy.cpu} points={points} range={range} lines={[{ key: 'cpuCores', name: '已用' }]} max={limitCores ?? undefined} format={formatCores} />
+    <Lines label={copy.cpu} points={points} range={range} lines={[{ key: 'cpuCores', name: copy.used }]} max={totalCores ?? undefined} format={formatCores} />
   </Tile>;
 }
 
 function Memory({ read }: { read: Resources }) {
-  const { limitBytes, limitSource, currentBytes, anonBytes, kernelBytes, fileBytes, oomKills } = read.memory;
-  const note = limitNote(limitSource);
-  const limitText = limitBytes === null ? copy.noMemoryLimit : `上限 ${formatBytes(limitBytes)}${note ? `（${note}）` : ''}`;
-  const used = anonBytes !== null || kernelBytes !== null ? (anonBytes ?? 0) + (kernelBytes ?? 0) : null;
-  const sub = [limitText, oomKills ? `累计因内存不足结束 ${oomKills} 次进程` : ''].filter(Boolean).join(' · ');
-  const value = used !== null ? `${copy.used} ${formatBytes(used)}` : currentBytes === null ? '—' : `${formatBytes(currentBytes)}${copy.withCache}`;
-  if (limitBytes === null || used === null) return <Tile title={copy.memory} value={value} sub={sub} tone={oomKills ? 'warning' : undefined} />;
-  const cache = Math.min(fileBytes ?? 0, Math.max(0, limitBytes - used));
-  const free = Math.max(0, limitBytes - used - cache);
-  const parts = [{ name: copy.used, bytes: used, kind: 'used' }, { name: copy.cache, bytes: cache, kind: 'cache' }, { name: copy.free, bytes: free, kind: 'free' }];
+  const { totalBytes, limitBytes, usedBytes, reclaimableBytes, freeBytes, oomKills } = read.memory;
+  const oom = oomKills ? `累计因内存不足结束 ${oomKills} 次进程` : '';
+  if (totalBytes === null && usedBytes === null) {
+    return <Tile title={copy.memory} value={copy.unreadable} sub={oom || undefined} tone={oomKills ? 'warning' : undefined} />;
+  }
+  const sub = [
+    totalBytes === null ? copy.unreadable : `共 ${formatBytes(totalBytes)}`,
+    limitBytes === null ? '' : `主机最多能用 ${formatBytes(limitBytes)}`,
+    oom,
+  ].filter(Boolean).join(' · ');
+  const value = usedBytes === null ? '—' : `${copy.used} ${formatBytes(usedBytes)}`;
+  if (totalBytes === null || usedBytes === null || reclaimableBytes === null || freeBytes === null) {
+    return <Tile title={copy.memory} value={value} sub={sub} tone={oomKills ? 'warning' : undefined} />;
+  }
+  const parts = [
+    { name: copy.used, bytes: usedBytes, kind: 'used' },
+    { name: copy.reclaimable, bytes: reclaimableBytes, kind: 'reclaimable' },
+    { name: copy.free, bytes: freeBytes, kind: 'free' },
+  ];
   return <Tile title={copy.memory} value={value} sub={sub} tone={oomKills ? 'warning' : undefined}>
     <div className="debug-ring-row">
-      <Ring parts={parts} total={limitBytes} label={`${copy.memory}：${parts.map(part => `${part.name} ${formatBytes(part.bytes)}`).join('，')}`} />
+      <Ring parts={parts} total={totalBytes} label={`${copy.memory}：${parts.map(part => `${part.name} ${formatBytes(part.bytes)}`).join('，')}`} />
       <ul className="debug-legend">{parts.map(part => <li key={part.kind} data-kind={part.kind}><i aria-hidden="true" />{part.name}
         <span>{formatBytes(part.bytes)}</span></li>)}</ul>
     </div>

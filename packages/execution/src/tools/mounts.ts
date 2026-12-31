@@ -1,15 +1,15 @@
 import { execFile } from 'node:child_process';
-import { existsSync } from 'node:fs';
 import { realpath } from 'node:fs/promises';
 import { hostname } from 'node:os';
 import { join, relative } from 'node:path';
 import { promisify } from 'node:util';
+import { inContainer } from '@polyforge/kernel';
 
 export type Mount = { Source: string; Destination: string };
 export type SelfMounts = () => Promise<Mount[] | undefined>;
 
 export const selfMounts: SelfMounts = async () => {
-  if (!existsSync('/.dockerenv')) return undefined;
+  if (!inContainer()) return undefined;
   const { stdout } = await promisify(execFile)('docker', ['inspect', '--type', 'container', '--format', '{{json .Mounts}}', hostname()], { timeout: 10_000 });
   return JSON.parse(stdout);
 };
