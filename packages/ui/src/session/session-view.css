@@ -390,6 +390,9 @@
   padding: 0;
   list-style: none;
 }
+.session-pending-images:has(+ .session-message-body) {
+  margin-block-end: 4px;
+}
 
 .session-pending-images img {
   display: block;

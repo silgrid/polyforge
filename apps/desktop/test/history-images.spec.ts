@@ -28,6 +28,13 @@ async function expectLoaded(trigger: Locator, width: number) {
   await expect.poll(() => image.evaluate(element => (element as HTMLImageElement).naturalWidth)).toBe(width);
 }
 
+async function expectAbove(above: Locator, below: Locator) {
+  const [top, bottom] = [await above.boundingBox(), await below.boundingBox()];
+  expect(top).not.toBeNull();
+  expect(bottom).not.toBeNull();
+  expect(top!.y + top!.height).toBeLessThanOrEqual(bottom!.y + 1);
+}
+
 async function zoom(page: Page, trigger: Locator, label: string, natural: { width: number; height: number }) {
   await trigger.click();
   const dialog = page.getByRole('dialog', { name: `图片预览：${label}` });
@@ -48,6 +55,8 @@ test('an image sent with a message shows in the history after a reload, and zoom
   await page.getByRole('button', { name: '发送', exact: true }).click();
   const sent = thread(page).getByRole('list', { name: '消息图片' }).last();
   await expect(sent.getByRole('button', { name: '放大查看：消息图片 1', exact: true })).toBeVisible();
+  const sentRow = thread(page).locator('article.session-message[data-role="user"]').filter({ hasText: '看这张图' });
+  await expectAbove(sent, sentRow.locator('.session-message-body'));
   expect((await request.post('/__fixture/release', { data: { id: 'seed-pi' } })).ok()).toBe(true);
 
   await page.reload();
@@ -55,7 +64,9 @@ test('an image sent with a message shows in the history after a reload, and zoom
   const prompt = thread(page).locator('article.session-message[data-role="user"]').filter({ hasText: '看这张图' });
   await expect(prompt.locator('.session-message-text')).toHaveText('看这张图');
   await expect(prompt).not.toContainText('[图片]');
-  const trigger = prompt.getByRole('list', { name: '消息图片' }).getByRole('button', { name: '放大查看：消息图片 1', exact: true });
+  const historyPictures = prompt.getByRole('list', { name: '消息图片' });
+  await expectAbove(historyPictures, prompt.locator('.session-message-body'));
+  const trigger = historyPictures.getByRole('button', { name: '放大查看：消息图片 1', exact: true });
   await expectLoaded(trigger, 800);
   const thumb = (await trigger.boundingBox())!;
   const block = (await prompt.boundingBox())!;
@@ -83,6 +94,7 @@ test('a tool result\'s picture shows in its card and zooms; an older row keeps i
   await expect(old.getByRole('list', { name: '消息图片' })).toHaveCount(0);
   const prompt = thread(page).locator('article.session-message[data-role="user"]').filter({ hasText: '看这张图' });
   const list = prompt.getByRole('list', { name: '消息图片' });
+  await expectAbove(list, prompt.locator('.session-message-body'));
   await expect(list.getByRole('listitem')).toHaveCount(2);
   await expect(list.getByRole('listitem').nth(1)).toHaveText('图片未保存：超过单张 5 MB');
   await expectLoaded(list.getByRole('button', { name: '放大查看：消息图片 1', exact: true }), 800);
