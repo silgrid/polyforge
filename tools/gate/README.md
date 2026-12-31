@@ -21,7 +21,7 @@ node tools/gate/result.mjs verify --public-key tools/gate/release-public.pem --c
 - 门禁主机本身就是 polyforge 主机：开跑前去掉本机 station 的设置（全部 `PF_STATION_*` 与 `PF_DAEMON_SOCKET`），`PF_STATION_STATE` 指向本次 `--out` 下的空目录 `inherited-station-state/`。测试起的 station 若用了继承来的状态目录，只会写到那里；跑完它不空就失败、不写记录（Go 测试另有 `internal/testenv` 给每个测试进程自己的状态目录）。
 - 退出码：这次跑的每一项都是 0 时为 0；`--strict` 还要求没有偶发项（`--release` 只管跑哪些组）。日志在 `--out`（默认 `<发布 scratch>/sessions/<UTC>-gate-<提交>`），每项一份 `<组>.<项>.log`，终端每项一行。通过后结束前一律删掉中间文件（`g8/` 下的 `source`、`desktop`、`precheck`，以及 `e2e-*.shards`、`cache`、`bin`、`rerun-results` 和 `g8/verify` 里的 Vite 缓存，约 4 GB）；没有新的偶发时连 `g8/verify/test-results` 也删，只留日志和结果；有新的偶发时保留其中的失败截图、录像、trace 和日志；没通过的全留着查。
 - `--groups` 只跑列出的组（prep 总在最前）：部分运行，不写记录、不签名。合入后的快检就是 `--groups Q`。
-- `--base`：`git diff --check` 的基准，默认与 `origin/main` 的 merge-base（没有就是 `HEAD^1`）。
+- `--base`：`git diff --check` 和 `Q.code-shape` 的基准，默认与 `origin/main` 的 merge-base（没有就是 `HEAD^1`）。
 
 ## 组（groups.tsv）
 
@@ -30,7 +30,7 @@ node tools/gate/result.mjs verify --public-key tools/gate/release-public.pem --c
 | 组 | 跑什么 | 复用 |
 |---|---|---|
 | prep | 根 `npm ci`、构建 pf / aihub / fakepi | 每次 |
-| Q | 快检：[模块边界与测试名](../archlint/README.md)检查器自测、knob-audit、发布工具脚本语法与扫描器自测、comment-lint-all（全树 `-all-check`，判失败）、文档钉值、已发布 SQL 目录冻结（`lib/sql-frozen.sh`，调用发布工具的 `sql_frozen`）、`git diff --check`、门禁自己的测试、发布工具里只读仓库文件的几项（`repo-checks`：`tools/release/test/repo-checks.sh`） | 每次 |
+| Q | 快检：[模块边界、测试名与代码写法](../archlint/README.md)（`arch-lint`、`arch-test`、`code-shape`）、knob-audit、发布工具脚本语法与扫描器自测、comment-lint-all（全树 `-all-check`，判失败）、文档钉值、已发布 SQL 目录冻结（`lib/sql-frozen.sh`，调用发布工具的 `sql_frozen`）、`git diff --check`、门禁自己的测试、发布工具里只读仓库文件的几项（`repo-checks`：`tools/release/test/repo-checks.sh`） | 每次 |
 | G0 | `make build vet fmt xrefs`、AIHub 数据升级失败能退回（`testsql`：带 `aihub_testsql` 编译标记，只有这一项编译它）、Go 单元包（`make test` 的单元命令）、fragments-composed（拼好升级说明后，只重跑会读它的测试） | 整棵树相同 |
 | AU | govulncheck 版本对钉值、`tools/audit-deps` 依赖审计（要联网，结果随公告变） | 每次 |
 | G2 | pi 不低于钉值、真 Pi 的会话测试（`real-pi`：netns，模型是本地假服务）、`test/e2e-parallel.sh`（netns，开发入口；崩溃集归 G3、正式入口集归 G6、文档几条归 Q.docs-pins，这里跳过）、要联网的两例另跑 | 整棵树相同 |

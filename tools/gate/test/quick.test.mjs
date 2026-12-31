@@ -10,9 +10,9 @@ const items = groupsTsv.split('\n').map(line => line.split('\t')).filter(f => f[
 test('quick.sh picks the same checks for each kind of change', () => {
   const picked = (...paths) => execFileSync('bash', [join(gateDir, 'quick.sh'), '--list', ...paths], { encoding: 'utf8' }).split('\n').filter(Boolean);
   for (const [path, want] of Object.entries({
-    'packages/ui/src/kit/format.ts': ['arch-lint', 'knob-audit', 'comment-lint-all', 'diff-check'],
-    'apps/desktop/package.json': ['arch-lint', 'knob-audit', 'comment-lint-all', 'diff-check', 'gate-selftest', 'repo-checks'],
-    'apps/desktop/test/launcher-row-actions.spec.ts': ['arch-lint', 'knob-audit', 'comment-lint-all', 'diff-check', 'repo-checks'],
+    'packages/ui/src/kit/format.ts': ['arch-lint', 'code-shape', 'knob-audit', 'comment-lint-all', 'diff-check'],
+    'apps/desktop/package.json': ['arch-lint', 'code-shape', 'knob-audit', 'comment-lint-all', 'diff-check', 'gate-selftest', 'repo-checks'],
+    'apps/desktop/test/launcher-row-actions.spec.ts': ['arch-lint', 'code-shape', 'knob-audit', 'comment-lint-all', 'diff-check', 'repo-checks'],
     'internal/aihub/server.go': ['arch-lint', 'comment-lint-all', 'diff-check'],
     'conformance/go/handbook/handbook_test.go': ['arch-lint', 'diff-check'],
     'skills/polyforge/SKILL.md': ['comment-lint-all', 'docs-pins', 'diff-check'],
@@ -29,7 +29,7 @@ test('quick.sh picks the same checks for each kind of change', () => {
   })) {
     assert.deepEqual(picked(path).map(line => line.split('\t')[0].slice(2)), want, path);
   }
-  assert.deepEqual(picked('.polyforge/arch.tsv', 'deploy/sql/v0.9.0/upgrade.sql', 'tools/release/lib/knobs.tsv', 'docs/install.md'),
+  assert.deepEqual(picked('.polyforge/arch.tsv', 'packages/ui/src/kit/format.ts', 'deploy/sql/v0.9.0/upgrade.sql', 'tools/release/lib/knobs.tsv', 'docs/install.md'),
     items.map(f => `Q.${f[2]}\t${f[5]}`));
 });
 

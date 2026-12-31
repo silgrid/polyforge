@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path/posix';
 
 export const git = (...args) => execFileSync('git', args, { encoding: 'utf8', maxBuffer: 16 << 20 });
@@ -7,15 +8,28 @@ export const read = path => readFileSync(path, 'utf8');
 export const lines = text => text.split('\n').filter(line => line && !line.startsWith('#'));
 export const tracked = () => new Set(git('ls-files', '-z').split('\0').filter(Boolean));
 export const code = /\.[cm]?[jt]sx?$/;
-export const rules = new Map();
-for (const line of lines(read('.polyforge/arch.tsv'))) {
-  const [name, glob, layer, allowed] = line.split('\t');
-  if (!allowed || rules.has(name) || !glob.endsWith('/**')) throw Error(line);
-  rules.set(name, { prefix: glob.slice(0, -2), layer: Number(layer), allowed: allowed.split(' ') });
+let typescript;
+export function loadTs() {
+  typescript ??= createRequire(import.meta.url)('typescript');
+  return typescript;
 }
-for (const { allowed } of rules.values()) {
-  for (const dep of allowed) {
-    if (!['-', '*', 'ui-*'].includes(dep) && !rules.has(dep.split('/')[0])) throw Error(`unknown module: ${dep}`);
+
+export function parseSource(file, text, setParentNodes = false) {
+  const ts = loadTs();
+  return ts.createSourceFile(file, text, ts.ScriptTarget.Latest, setParentNodes);
+}
+
+export const rules = new Map();
+if (existsSync('.polyforge/arch.tsv')) {
+  for (const line of lines(read('.polyforge/arch.tsv'))) {
+    const [name, glob, layer, allowed] = line.split('\t');
+    if (!allowed || rules.has(name) || !glob.endsWith('/**')) throw Error(line);
+    rules.set(name, { prefix: glob.slice(0, -2), layer: Number(layer), allowed: allowed.split(' ') });
+  }
+  for (const { allowed } of rules.values()) {
+    for (const dep of allowed) {
+      if (!['-', '*', 'ui-*'].includes(dep) && !rules.has(dep.split('/')[0])) throw Error(`unknown module: ${dep}`);
+    }
   }
 }
 
