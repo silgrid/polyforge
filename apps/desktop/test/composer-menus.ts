@@ -4,7 +4,7 @@ import type { APIRequestContext, Locator, Page, Request, TestInfo } from '@playw
 import { createDirectory } from '@polyforge/messaging';
 import { localPages } from '../../station/src/faces/local.ts';
 import type { PageCall } from '../../station/src/faces/page.ts';
-import { idlePlaceholder, openComposerSession, phoneIdlePlaceholder, text } from './composer-layout.ts';
+import { idlePlaceholder, openComposerSession, text } from './composer-layout.ts';
 
 export type Kind = 'keys' | 'touch';
 const box = (page: Page) => page.getByRole('textbox', { name: '消息', exact: true });
@@ -47,7 +47,7 @@ async function checkPlaced(page: Page, menu: Locator) {
 export async function checkSlashPalette(page: Page, request: APIRequestContext, kind: Kind, info: TestInfo) {
   await openComposerSession(page, request);
   const message = box(page);
-  await expect(message).toHaveAttribute('placeholder', kind === 'touch' ? phoneIdlePlaceholder : idlePlaceholder);
+  await expect(message).toHaveAttribute('placeholder', idlePlaceholder);
   await expect(palette(page)).toHaveCount(0);
 
   await message.pressSequentially('/');

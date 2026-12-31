@@ -7,7 +7,7 @@ import type { PendingSend } from './pending-send.ts';
 import type { ComposerAttachment } from './SessionAttachments.tsx';
 import type { Steering } from './SessionRunningDetail.tsx';
 import { mentionBlock } from './session-mentions.ts';
-import type { SessionMention } from './session-mentions.ts';
+import type { Mention } from './session-mentions.ts';
 import { letterInput } from './ticket-input.ts';
 
 export type MemoryReference = { id: string; title: string; text: string; truncated?: true };
@@ -17,7 +17,7 @@ export type ComposerState = {
   letter?: string;
   attachments: ComposerAttachment[];
   references: MemoryReference[];
-  mentions?: SessionMention[];
+  mentions?: Mention[];
   attaching?: boolean;
   pending?: PendingSend;
   paused?: boolean;
@@ -55,7 +55,7 @@ const truncationNote = '\n[记忆正文已截断]';
 const referenceBlock = ({ title, text }: Pick<MemoryReference, 'title' | 'text'>) => `${referenceMark}${title}\n${text}`;
 
 export function composeMessage(draft: string, attachments: readonly ComposerAttachment[], references: readonly MemoryReference[],
-  mentions: readonly SessionMention[] = []) {
+  mentions: readonly Mention[] = []) {
   const files = attachments.flatMap(item => item.kind === 'file' ? [`@${item.path}`] : []);
   const extra = [files.join('\n'), mentionBlock(mentions), ...references.map(referenceBlock)].filter(Boolean);
   if (!extra.length) return draft;

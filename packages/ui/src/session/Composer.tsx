@@ -1,5 +1,5 @@
 import type { FormEvent } from 'react';
-import { harnessLabel } from '@polyforge/contract';
+import { harnessLabel, markWords } from '@polyforge/contract';
 import { AwaitedLetters } from './AwaitedLetters.tsx';
 import { SessionAttachments } from './SessionAttachments.tsx';
 import { ContextMeter } from './SessionContextMeter.tsx';
@@ -20,6 +20,8 @@ import { continuation, messageLimit } from './composer-state.ts';
 import { pastedFiles } from '../kit/image-attachments.ts';
 import { type PanelProps, forkUnknownText } from './session-panel-props.ts';
 import { readQuoted } from './quoted-message.ts';
+import { mentionKey, mentionLabel, mentionLists } from './session-mentions.ts';
+import type { MentionList } from './session-mentions.ts';
 import { QuotedCard } from './QuotedCard.tsx';
 
 type Pane = ReturnType<typeof useSessionPane>;
@@ -117,13 +119,7 @@ export function Composer({ state: pane, panel: { transport, connection, onActivi
               <ContextMeter usage={usage} harness={session.harness} showUnknown={embedded} age={session.age} handover={handover} />
             </>}>
             {letter && <QuotedCard key={letter} quoted={readQuoted(letter)!} onRemove={removeLetter} />}
-            {mentions && mentions.length > 0 && <ul className="session-references" aria-label="要联系的会话">
-              {mentions.map(({ address, name, place }) => <li key={address}>
-                <button type="button" aria-label={`移除要联系的会话 ${name}`} title="移除要联系的会话"
-                  onClick={() => removeMention(address)}><SessionIcon name="close" /></button>
-                <span>要联系的会话 · {name}（{place}）</span>
-              </li>)}
-            </ul>}
+            {mentionLists(mentions ?? []).map(list => <MentionChips key={list.mark} list={list} onRemove={removeMention} />)}
             {references.length > 0 && <ul className="session-references" aria-label="已附上的记忆">
               {references.map(item => <li key={item.id} title={item.truncated ? '正文超过 100,000 字符，只附上开头部分。' : undefined}>
                 <button type="button" aria-label={`移除记忆引用 ${item.title}`} title="移除记忆引用"
@@ -179,6 +175,17 @@ function SendActions({ pane }: { pane: Pane }) {
   </div>;
 }
 
+function MentionChips({ list, onRemove }: { list: MentionList; onRemove: (key: string) => void }) {
+  const title = markWords(list.mark);
+  return <ul className="session-references" aria-label={title}>
+    {list.mentions.map(mention => <li key={mentionKey(mention)}>
+      <button type="button" aria-label={`移除${title} ${mention.name}`} title={`移除${title}`}
+        onClick={() => onRemove(mentionKey(mention))}><SessionIcon name="close" /></button>
+      <span>{mentionLabel(mention)}</span>
+    </li>)}
+  </ul>;
+}
+
 function MessageBox({ pane }: { pane: Pane }) {
   const { session, status, asked, phone, sendKey, draft, placeholder, inputRef, menus, updateComposer, addAttachments, submit } = pane;
   return <textarea ref={inputRef} aria-label="消息" rows={1} value={draft} onChange={event => {
@@ -201,7 +208,7 @@ function MessageBox({ pane }: { pane: Pane }) {
     void submit(status.running && !asked ? (followUp ? 'followUp' : 'steer') : undefined);
   }} placeholder={placeholder ?? (status.running && !status.awaiting
     ? session.harness === 'pi' ? '引导或排队消息…' : '输入以引导…'
-    : phone ? '消息… / 命令，@ 会话或文件' : '消息…输入 / 使用命令，输入 @ 查找会话或文件')} maxLength={messageLimit} />;
+    : '消息… / 命令，@ 会话、智能体或文件')} maxLength={messageLimit} />;
 }
 
 function FeedbackAction({ feedback, workspace, refusal, summarize }: {

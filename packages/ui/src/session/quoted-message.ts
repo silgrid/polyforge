@@ -1,8 +1,8 @@
-import { readLetter, referenceMark, writtenWords } from '@polyforge/contract';
+import { readLetter, referenceMark, turnTextLimit, writtenWords } from '@polyforge/contract';
 import { sentAttachments } from '../kit/session-upload.ts';
 import type { MemoryReference } from './composer-state.ts';
-import { mentionsAtEnd, mentionsCut, readMentions } from './session-mentions.ts';
-import type { SessionMention } from './session-mentions.ts';
+import { beforeCutList, mentionsTitle, splitMentions } from './session-mentions.ts';
+import type { Mention } from './session-mentions.ts';
 
 export type QuotedCardContent = { title: string; body: string };
 export type QuotedMessage = { title: string; body: string; own: string; letter?: string; signal?: string };
@@ -26,16 +26,17 @@ export function readQuoted(text: string): QuotedMessage | undefined {
 
 const memoryAtEnd = new RegExp(`(?:^|\\n\\n)${referenceMark}(.*)\\n([\\s\\S]*)$`, 'u');
 
-export type Appended = { mentions?: SessionMention[]; references?: MemoryReference[] };
+export type Appended = { mentions?: Mention[]; references?: MemoryReference[] };
 
 export function splitAppended(text: string): { own: string; cards: QuotedCardContent[] } & Appended {
   const memory = memoryAtEnd.exec(text), before = memory ? text.slice(0, memory.index) : text;
-  const rows = mentionsAtEnd.exec(before), mentions = rows && readMentions(rows[1]!);
+  const { own, lists } = splitMentions(before);
+  const mentions = lists.flatMap(list => list.mentions);
   return {
-    own: rows ? before.slice(0, rows.index) : before,
-    cards: [...mentions ? [{ title: `要联系的会话 · ${mentions.map(({ name, place }) => `${name}（${place}）`).join('、')}`, body: rows[1]! }] : [],
+    own,
+    cards: [...lists.map(list => ({ title: mentionsTitle(list), body: list.rows })),
       ...memory ? [{ title: `记忆 · ${memory[1]}`, body: memory[2]! }] : []],
-    ...(mentions && { mentions }), ...(memory && { references: [{ id: '', title: memory[1]!, text: memory[2]! }] }),
+    ...(mentions.length && { mentions }), ...(memory && { references: [{ id: '', title: memory[1]!, text: memory[2]! }] }),
   };
 }
 
@@ -48,6 +49,6 @@ export function ownWords(text: string): string {
   const letter = readLetter(text);
   if (letter) return writtenWords(letter);
   const { own, cards } = splitAppended(text), quoted = readQuoted(own), whole = quoted?.own ?? own;
-  const said = whole.replace(mentionsCut, '');
-  return sentAttachments(said).text || quoted?.title || cards[0]?.title || (said === whole ? text : '要联系的会话');
+  const cut = text.length === turnTextLimit ? beforeCutList(whole) : undefined;
+  return sentAttachments(cut?.own ?? whole).text || quoted?.title || cards[0]?.title || cut?.title || text;
 }

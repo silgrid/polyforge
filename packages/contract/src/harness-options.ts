@@ -9,6 +9,7 @@ export type HarnessOptions = {
   requested: HarnessPicks;
   runtime: HarnessPicks & { efforts?: string[] };
   locked: boolean;
+  switchRefused?: string;
   catalog?: Catalog | null;
 };
 const effortNames = new Map(Object.entries({ off: '关闭', minimal: '最低', low: '低', medium: '中', high: '高', xhigh: '极高', max: '最高', ultra: '极限', persistent: '持续' }));
@@ -91,6 +92,7 @@ export function parseHarnessOptions(value: unknown): HarnessOptions {
     runtime: { model: modelRef(runtime.model), effort: label(runtime.effort), efforts: levels(runtime.efforts) },
     locked: row.locked,
   };
+  if (typeof row.switchRefused === 'string') result.switchRefused = row.switchRefused;
   if (row.catalog !== undefined) result.catalog = Array.isArray(catalog.models) ? {
     defaultModel: modelRef(catalog.defaultModel),
     models: catalog.models.flatMap(value => {

@@ -133,7 +133,7 @@ export interface LaneClient {
   startFromVersion(name: string, version: string): Promise<LaneCopyView>;
   trial(name: string): Promise<LaneTrial>;
   trialCopy(id: string): Promise<LaneTrial>;
-  ensureWorkflowSession(input: { id: string; harness: string }): Promise<{ success: boolean; sessionId: string; harness: string; cwd: string }>;
+  ensureWorkflowSession(input: { id: string; harness?: string }): Promise<{ success: boolean; sessionId: string; harness: string; cwd: string }>;
   workflowSessions(options?: { id?: string }): Promise<WorkflowSessionView[]>;
 }
 export type LanePin = {

@@ -25,6 +25,7 @@ export type AccessPoint = { autonomy: string; files: string; network: string; co
 export type PermissionChoice = { id: string; label: string; tag?: string; description: string; access: AccessPoint };
 export type PermissionPreset = PermissionChoice & { available: boolean; reason?: string; strengths: Readonly<Record<string, string>> };
 export type SessionPermissions = { requested: PermissionChoice; active: PermissionChoice | null; presets: PermissionPreset[]; reason?: string };
+export type SessionAgents = { agents: { id: string; name: string; note: string }[]; refused?: string };
 export type DeliveryMode = 'steer' | 'followUp';
 export type ImageAttachment = { type: 'image'; mimeType: 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp'; data: string };
 type AuthMode = 'none' | 'cookie';

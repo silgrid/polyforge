@@ -898,7 +898,7 @@ test('before its first message a new tab switches Harness in the composer, delet
   await expect(tabs.nth(1)).toHaveAttribute('aria-selected', 'true');
   await expect(chip).toHaveText('Claude Code');
   await expect(composer(page)).toHaveValue('先写好的草稿');
-  await expect(composer(page)).toHaveAttribute('placeholder', '消息…输入 / 使用命令，输入 @ 查找会话或文件');
+  await expect(composer(page)).toHaveAttribute('placeholder', '消息… / 命令，@ 会话、智能体或文件');
   await expect(rail(page).getByRole('button', { name: /^新会话 / })).toHaveCount(0);
   const deletes = async () => (await trace(page)).filter(row => row.method === 'DELETE').map(row => row.pathname);
   await expect.poll(deletes).toEqual(['/api/sessions/fixture-1']);

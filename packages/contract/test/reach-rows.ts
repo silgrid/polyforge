@@ -211,6 +211,7 @@ const http = [
     'GET|PATCH|DELETE /api/sessions/{id}',
     'GET /api/sessions/{id}/context',
     'POST /api/sessions/{id}/delete',
+    'GET /api/sessions/{id}/agents',
     'GET|POST /api/sessions/{id}/permissions',
     'GET /api/sessions/{id}/background/{task}/output',
     'GET /api/sessions/{id}/background/{task}/transcript',

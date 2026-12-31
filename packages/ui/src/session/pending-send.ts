@@ -3,13 +3,13 @@ import type { BackgroundTask, Harness, ImageAttachment, Message } from '@polyfor
 import type { ComposerAttachment } from './SessionAttachments.tsx';
 import type { QueuedMessage, SendKind } from './send-queue.ts';
 import { addMention } from './session-mentions.ts';
-import type { SessionMention } from './session-mentions.ts';
+import type { Mention } from './session-mentions.ts';
 import { splitLetter } from './quoted-message.ts';
 import type { MemoryReference } from './composer-state.ts';
 
 export type PendingPhase = 'sending' | 'sent' | 'unknown' | 'failed';
 
-export type PendingDraft = { draft: string; letter?: string; attachments: ComposerAttachment[]; references: MemoryReference[]; mentions?: SessionMention[]; editing?: string };
+export type PendingDraft = { draft: string; letter?: string; attachments: ComposerAttachment[]; references: MemoryReference[]; mentions?: Mention[]; editing?: string };
 
 export type PendingSend = {
   requestId: string;

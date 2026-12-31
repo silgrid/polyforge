@@ -27,8 +27,8 @@ import type { HarnessChoice } from '../models/model-controls.tsx';
 import { uploadSessionFile } from '../kit/session-upload.ts';
 import { sessionPlace } from './session-place.ts';
 import { useComposerMenus } from './ComposerMenus.tsx';
-import { addMention } from './session-mentions.ts';
-import type { SessionMention } from './session-mentions.ts';
+import { addMention, mentionKey } from './session-mentions.ts';
+import type { Mention } from './session-mentions.ts';
 import { builtinDraft, paletteCommands } from './slash-commands.ts';
 import type { BuiltinCommand } from './slash-commands.ts';
 import { continueMarkdownLists } from '../kit/markdown-list-continuation.ts';
@@ -284,7 +284,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
         return;
       }
       if (attached) {
-        setError(`压缩上下文不能带${letter ? '来信、' : ''}${mentions?.length ? '附件、记忆引用或要联系的会话' : '附件或记忆引用'}：请先移除它们，或改成普通消息发送。`);
+        setError(`压缩上下文不能带${letter ? '来信、' : ''}${mentions?.length ? '附件、记忆引用、要联系的会话或智能体' : '附件或记忆引用'}：请先移除它们，或改成普通消息发送。`);
         return;
       }
       const refused = await menus.compactRefusal();
@@ -604,8 +604,8 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   const composerForm = useRef<HTMLFormElement>(null);
   const menus = useComposerMenus({ transport, connectionKey: key, sessionId: id, draft, input, enabled: composerOpen && !closed,
     canCreate: Boolean(onNewSession), canReload: reloadable(session.harness), slashes: !letter, phone, run: runCommand,
-    ...(!workflow && !answering && { mention: (session: SessionMention) =>
-      updateComposer(current => ({ ...current, mentions: addMention(current.mentions, session) })) }) });
+    ...(!workflow && !answering && { mention: (mention: Mention) =>
+      updateComposer(current => ({ ...current, mentions: addMention(current.mentions, mention) })) }) });
   const latestActions = useRef({ editFrom, cancelEdit, onFork });
   useLayoutEffect(() => { latestActions.current = { editFrom, cancelEdit, onFork }; });
   const [messageActions] = useState<MessageActions>(() => ({
@@ -644,8 +644,8 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     updateComposer(current => ({ ...current, letter: undefined }));
     input.current?.focus({ preventScroll: true });
   }
-  function removeMention(address: string) {
-    updateComposer(current => ({ ...current, mentions: current.mentions?.filter(item => item.address !== address) }));
+  function removeMention(key: string) {
+    updateComposer(current => ({ ...current, mentions: current.mentions?.filter(item => mentionKey(item) !== key) }));
     input.current?.focus({ preventScroll: true });
   }
 

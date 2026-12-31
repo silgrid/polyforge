@@ -7,8 +7,7 @@ import { permissionView } from './permission-views.ts';
 const model = { id: 'glm-5.3', provider: 'fixture' };
 const catalog = { models: [{ ...model, name: 'glm-5.3', efforts: ['low', 'medium', 'high'] },
   { id: 'kimi-k2', provider: 'fixture', name: 'kimi-k2' }] };
-export const idlePlaceholder = '消息…输入 / 使用命令，输入 @ 查找会话或文件';
-export const phoneIdlePlaceholder = '消息… / 命令，@ 会话或文件';
+export const idlePlaceholder = '消息… / 命令，@ 会话、智能体或文件';
 export const text = (role: 'user' | 'assistant', value: string, extra: Record<string, unknown> = {}) =>
   ({ role, content: [{ type: 'text', text: value }], ...extra });
 
@@ -216,7 +215,7 @@ export async function checkCompactBox(page: Page, kind: Kind, names: string[]) {
 export async function checkCompactComposer(page: Page, request: APIRequestContext, info: TestInfo, kind: Kind) {
   await checkShortHost(page);
   await checkNoRule(page);
-  expect(await placeholderFit(page)).toEqual({ text: kind === 'touch' ? phoneIdlePlaceholder : idlePlaceholder, lines: 1, fits: true });
+  expect(await placeholderFit(page)).toEqual({ text: idlePlaceholder, lines: 1, fits: true });
   expect((await placeholderFit(page, '输入消息以引导当前回复，或排队一条在 Agent 完成后送达的后续消息'.repeat(3))).lines).toBe(1);
   await checkCompactBox(page, kind, ['发送']);
   await composerShots(page, info, 'composer-idle');

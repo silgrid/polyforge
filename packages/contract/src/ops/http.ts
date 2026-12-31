@@ -268,6 +268,7 @@ export const httpOps = [
   pageSessions.remove,
   pageSessions.context,
   pageSessions.erase,
+  op('http', 'GET /api/sessions/{id}/agents', login),
   op('http', 'GET /api/sessions/{id}/permissions', login),
   op('http', 'POST /api/sessions/{id}/permissions', login),
   pageSessions.backgroundOutput,
