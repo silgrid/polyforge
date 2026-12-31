@@ -1,11 +1,11 @@
 // carries: packages/ui/src/session/quoted-message.ts, packages/ui/src/session/session-mentions.ts, packages/ui/src/session/composer-state.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { letterText } from '@polyforge/contract';
+import { letterText, turnTextLimit } from '@polyforge/contract';
 import type { Message, Session } from '@polyforge/contract';
 import { composeMessage, continuation } from '../src/session/composer-state.ts';
 import { ownWords, readQuoted, splitAppended, splitLetter } from '../src/session/quoted-message.ts';
-import type { SessionMention } from '../src/session/session-mentions.ts';
+import type { AgentMention, SessionMention } from '../src/session/session-mentions.ts';
 
 const theirs = { name: '张三的「登录（二）」', writer: '张三的会话「登录（二）」', own: false }, own = { name: '部署（pf-dev）', writer: '部署（pf-dev）', own: true };
 const letter = (from: typeof theirs, texts: string[], profile?: string) => [
@@ -47,6 +47,7 @@ const mentions: SessionMention[] = [
   { address: 'agent:1@aihub', profile: 'public', name: '登录（二）', place: '张三 · pf-dev' },
   { address: 'agent:2@localhost', name: '部署', place: '本机' },
 ];
+const agents: AgentMention[] = [{ agent: 'review', name: '代码审查' }, { agent: '5d1e7c52-0b1c-4f3a-8b9c-0d1e2f3a4b5c', name: '整理（发布）说明' }];
 const memory = { id: 'm1', title: '测试密钥（旧）放在哪', text: '在密钥库里。\n\n［引用记忆］另一条\n\n［要联系的会话］\n- 部署（本机），地址 agent:2@localhost：用 `pf msg send --to agent:2@localhost` 联系' };
 const file = { kind: 'file' as const, path: '.polyforge-attachments/0b5f1a2c-1d2e-4f3a-8b9c-0d1e2f3a4b5c-log.txt', name: 'log.txt', size: 3 };
 
@@ -70,6 +71,47 @@ test('the sessions and the memory put after a message part from it, and put back
   }
 });
 
+test('named agents and sessions go along together, read back as their labels and are sent again the same', () => {
+  const rows = ['［提到的智能体］',
+    '- 代码审查，智能体编号 review：派它用 `pf agent start --agent review --text "任务"`；写进提示词或工作流时也写这个编号。'].join('\n');
+  assert.equal(composeMessage('让 @代码审查 看一遍', [], [], agents.slice(0, 1)), `让 @代码审查 看一遍\n\n${rows}`);
+  for (const typed of ['', '让 @代码审查 看一遍']) {
+    for (const to of [[], mentions]) {
+      for (const references of [[], [memory]]) {
+        const text = composeMessage(typed, [], references, [...agents, ...to]);
+        const name = JSON.stringify([typed, to.length, references.length]);
+        const { draft, ...appended } = splitLetter(text);
+        assert.equal(draft, typed, name);
+        assert.deepEqual(appended.mentions, [...to, ...agents], name);
+        assert.equal(composeMessage(draft, [], appended.references ?? [], appended.mentions), text, name);
+        const titles = splitAppended(text).cards.map(({ title }) => title);
+        assert.deepEqual(titles, [...to.length ? ['要联系的会话 · 登录（二）（张三 · pf-dev）、部署（本机）'] : [],
+          '提到的智能体 · 代码审查、整理（发布）说明', ...references.length ? [`记忆 · ${memory.title}`] : []], name);
+        assert.equal(ownWords(text), typed || titles[0], name);
+      }
+    }
+  }
+});
+
+test('a list of agents cut off inside its first row does not show how it was sent', () => {
+  const block = composeMessage('', [], [], agents);
+  const cutAt = (kept: number, before = '') => {
+    const said = '长'.repeat(turnTextLimit - kept - before.length - 2);
+    return { said: said + before, text: `${said}${before}\n\n${block}`.slice(0, turnTextLimit) };
+  };
+  for (const kept of ['［提到的智能体］'.length, 12, 40, 100, block.length - 5]) {
+    const { said, text } = cutAt(kept);
+    assert.equal(ownWords(text), said, String(kept));
+  }
+  const both = composeMessage('一起看下', [], [], [...mentions, ...agents]);
+  const padding = '长'.repeat(turnTextLimit - both.length + 30);
+  assert.equal(ownWords(`${padding}${both}`.slice(0, turnTextLimit)), `${padding}一起看下`);
+  const many = Array.from({ length: 9 }, (_, n) => ({ agent: `5d1e7c52-0b1c-4f3a-8b9c-0d1e2f3a4b5${n}`, name: `智能体 ${n}` }));
+  assert.equal(ownWords(composeMessage('', [], [], many).slice(0, turnTextLimit)), '提到的智能体');
+  const { text } = cutAt(40);
+  assert.equal(ownWords(text.slice(1)), text.slice(1));
+});
+
 test('a list of sessions written by hand is the owner\'s own words', () => {
   const [row] = composeMessage('', [], [], mentions.slice(1)).split('\n').slice(1);
   for (const text of ['［要联系的会话］', '［要联系的会话］\n- 部署', '问下\n\n［要联系的会话］\n- 张三（本机）', `问下\n［要联系的会话］\n${row}`,
@@ -78,6 +120,16 @@ test('a list of sessions written by hand is the owner\'s own words', () => {
     assert.deepEqual(splitLetter(text), { draft: text });
   }
   assert.equal(ownWords('问下\n\n［要联系的会话］\n- 张三（本机）'), '问下\n\n［要联系的会话］\n- 张三（本机）');
+});
+
+test('a row whose id is not the one in its command is the owner\'s own words', () => {
+  const agent = composeMessage('', [], [], agents.slice(0, 1)).replace('--agent review', '--agent docs');
+  const session = composeMessage('', [], [], mentions.slice(1)).replace('--to agent:2@localhost', '--to agent:3@localhost');
+  for (const text of [agent, session, `看下\n\n${agent}`]) {
+    assert.deepEqual(splitAppended(text), { own: text, cards: [] });
+    assert.deepEqual(splitLetter(text), { draft: text });
+    assert.equal(ownWords(text), text);
+  }
 });
 
 test('a list of many sessions cut off as the list of turns has it does not show how it was sent', () => {

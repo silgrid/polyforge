@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync,
   truncateSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
-import { RunsScope, contextUsage, firstWords, handoverPrompt, harnessLabel, isCandidateHarness, isRunID, namedBy, readLetter, readPicks, usageStats, validWorkItem, workflowIdPattern } from '@polyforge/contract';
+import { RunsScope, contextUsage, firstWords, handoverPrompt, harnessLabel, isCandidateHarness, isRunID, namedBy, readLetter, readPicks, turnTextLimit, usageStats, validWorkItem, workflowIdPattern } from '@polyforge/contract';
 import type { AgentModel, CandidateHarness, ContextUsage, HarnessPicks, ModelRef, SubagentRun, SubagentWorktree, ToolArgs, ToolDiff, UsageStats, WorkflowSessionKey } from '@polyforge/contract';
 import { object as record } from '@polyforge/contract';
 import { errorText, failure, utf8Prefix } from '@polyforge/kernel';
@@ -184,7 +184,6 @@ const roundOpener = (row: Entry) => 'message' in row && (isRound(row) ||
   (row.message.role === 'notice' && row.message.source !== 'compaction' && row.message.source !== 'error')) ? row.message : undefined;
 const rowModel = (row: Entry): ModelRef | undefined => 'message' in row && row.message.role === 'assistant' && row.message.model
   ? { id: row.message.model, provider: row.message.provider } : undefined;
-const turnTextLimit = 800;
 const toolKeyMark = Buffer.from('"tool":{"type":"tool","toolKey":"');
 function toolKeyOf(line: Buffer): string | undefined {
   const at = line.indexOf(toolKeyMark);

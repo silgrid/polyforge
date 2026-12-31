@@ -149,7 +149,7 @@ export function WorkflowPage({ lanes, workspaces, blocked, registerUnsaved, ensu
 
   function openEditor(copyId: string, title?: string) {
     setPageError('');
-    setEditor({ copyId, ...(title ? { title } : {}), harness: 'pi' });
+    setEditor({ copyId, ...(title ? { title } : {}) });
   }
 
   function freshName(base: string) {
@@ -201,7 +201,7 @@ export function WorkflowPage({ lanes, workspaces, blocked, registerUnsaved, ensu
       const copy = isBuiltin(entry)
         ? await client.openCopy({ kind: 'clone', name: freshName(`${entry.name}-copy`), source: entry.name })
         : await client.openCopy({ kind: 'edit', name: entry.name, source: entry.name });
-      const session = await ensureSession({ id: copy.id, harness: 'pi' });
+      const session = await ensureSession({ id: copy.id });
       addToDraft(session.id, prompt);
       reload();
       openEditor(copy.id, copy.name ?? entry.name);
@@ -265,7 +265,7 @@ export function WorkflowPage({ lanes, workspaces, blocked, registerUnsaved, ensu
       {improving && <p className="wf-muted" role="status">正在打开编辑副本…</p>}
       {!client ? <EmptyState actions={configure && <Button onClick={configure.run}>{configure.label}</Button>}>{blocked}</EmptyState>
         : editing ? <WorkflowEditor key={editing.copyId} title={editing.title} copyId={editing.copyId}
-              harness={editing.harness} sessionShare={sessionShare} onSessionShare={onSessionShare}
+              sessionShare={sessionShare} onSessionShare={onSessionShare}
               registerUnsaved={registerUnsaved} ensureSession={ensureSession} renderSession={renderSession} client={client}
               settings={settings}
               onSaved={read => {

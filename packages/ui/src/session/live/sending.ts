@@ -19,7 +19,7 @@ class StateChanged extends Error {}
 export function createSending(scope: Scope, { pendingNow, composerUpdate, notify, activity, unavailable, returns, session, watch, history, readStatus }: {
   pendingNow: RefObject<PendingSend | undefined>;
   composerUpdate: RefObject<(update: (current: ComposerState) => ComposerState) => void>;
-  notify: RefObject<{ onActivity?: () => void }>;
+  notify: RefObject<{ onActivity?: () => void; onSwitched?: (to: string) => void }>;
   activity: TurnActivity;
   unavailable: boolean;
   returns: boolean;
@@ -141,6 +141,7 @@ export function createSending(scope: Scope, { pendingNow, composerUpdate, notify
       else outbox.update(id, requestId, { state: 'delivered', went: undefined });
       if (entry.harness) {
         if (now?.sessionId === id) shown(requestId);
+        else if (now?.sessionId) notify.current.onSwitched?.(now.sessionId);
         notify.current.onActivity?.();
         void history.read();
       } else if (!delivery && !now?.taken) took(requestId);

@@ -46,6 +46,10 @@ const agentTextChanges = (before, after) => {
     .map(part => ({ part, lines: changedLines(old[part], next[part]) }));
 };
 
+const workflowPermission = { id: 'custom', label: '自定义', tag: '软约束', description: '只在项目内改文件，直接运行命令；不能用联网工具。',
+  access: { autonomy: 'full', files: 'workspace', network: 'off', confirm: [], deny: [] } };
+const workflowPermissions = { requested: workflowPermission, active: null, presets: [], reason: '工作流编辑会话只能改自己的副本，权限不能换。' };
+
 const workspaceRoot = '/fixture';
 function fixtureWorkspaces(options = {}) {
   const protectedRows = options.protected === undefined ? []
@@ -804,7 +808,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     ]);
     const before = search.get('before'), end = before ? all.findIndex(({ id }) => id === before) : all.length;
     let start = Math.max(0, end - Number(search.get('tail') ?? 50));
-    if (all[start]?.id.startsWith('from-')) start--;
+    if (start > 0 && all[start]?.id.startsWith('from-')) start--;
     const page = all.slice(start, end);
     return { ...(before ? { before } : { sessionId: row.id }), context: { messages: page.map(({ message }) => message), entryIds: page.map(({ id }) => id),
       hasMore: start > 0, ...(start > 0 && { oldestEntryId: page[0].id }) } };
@@ -822,7 +826,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     row.switching = undefined;
     row.tasks = undefined;
     if (row.switchFails) return refuse(row.switchFails);
-    const at = Date.now(), name = row.name ?? row.context[0].content[0].text;
+    const at = Date.now(), name = row.name ?? row.context[0]?.content[0].text;
     const next = { ...row, id: `switched-${[...rows.values()].filter(other => other.continues).length + 1}`, name, harness: input.harness, continues: row.id, switchedBy: sendId, context: [], counted: 0, createdAt: at, lastMessageAt: at, seenAt: at, hold: undefined, reply: undefined,
       handover: undefined, modelOut: undefined, contextUsage: undefined, usageStats: undefined };
     rows.set(next.id, next);
@@ -830,6 +834,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     for (const child of rows.values()) if (child.startedBy === row.id) child.startedBy = next.id;
     return { next };
   }
+  const isReady = id => !harnesses || harnesses.get(id).state === 'ready' || harnesses.get(id).updateStatus === 'updating';
   const heir = id => { const row = rows.get(id); return row?.handedTo ? heir(row.handedTo) : row; };
   const onDuty = place => { const row = heir(duties.get(place)); return row && !row.archived ? row : undefined; };
   const isOnDuty = row => Boolean(row.agent) && onDuty(dutyPlace(row.agent.id, row.cwd)) === row;
@@ -1620,16 +1625,15 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
         }
         if (pathname === '/api/lanes/sessions' && method === 'POST') {
           const copyId = input?.id;
-          if (typeof copyId !== 'string' || !/^wf_[0-9a-f]{16}$/.test(copyId) || !['pi', 'claude'].includes(input?.harness)) {
-            return json(response, { error: 'Expected workflow copy id and harness.' }, 400);
-          }
-          const existing = [...rows.values()].find(row => row.kind === 'workflow' && row.workflowId === copyId);
+          if (typeof copyId !== 'string' || !/^wf_[0-9a-f]{16}$/.test(copyId)) return json(response, { error: 'Expected workflow copy id.' }, 400);
+          const existing = [...rows.values()].find(row => row.kind === 'workflow' && row.workflowId === copyId && !row.handedTo);
           if (existing) return json(response, { success: true, sessionId: existing.id, harness: existing.harness, cwd: existing.cwd });
+          const harness = input.harness ?? candidateHarnesses.find(isReady);
           const id = `workflow-${++next}`;
           const cwd = `/fixture/data/custom-workflows/_drafts/${copyId}`;
-          rows.set(id, { id, harness: input.harness, cwd, context: [user('工作流问题'), assistant('工作流历史回答')], running: false,
+          rows.set(id, { id, harness, cwd, context: [user('工作流问题'), assistant('工作流历史回答')], running: false,
             lastMessageAt: Date.now(), counted: 2, seenAt: Date.now(), archived: false, kind: 'workflow', workflowId: copyId });
-          return json(response, { success: true, sessionId: id, harness: input.harness, cwd });
+          return json(response, { success: true, sessionId: id, harness, cwd });
         }
         if (pathname === '/api/agent/new' && input?.type === 'ensure_session' && (input.draft !== undefined || input.skill !== undefined)) {
           const draft = input.draft ?? `skill/${input.skill}`;
@@ -1638,7 +1642,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
           let row = draftSession(draft) ?? [...rows.values()].findLast(item => item.draft === draft && item.context.length);
           if (row) row.archived = false;
           else {
-            const harness = candidateHarnesses.find(id => !harnesses || harnesses.get(id).state === 'ready' || harnesses.get(id).updateStatus === 'updating');
+            const harness = candidateHarnesses.find(isReady);
             if (!harness) return json(response, { error: '没有可用的 Harness，请先在设置中安装' }, 409);
             const now = Date.now();
             row = { id: `draft-session-${++next}`, harness, draft, agent: { id: 'authoring', name: input.skill ? '编辑技能' : '编辑智能体' },
@@ -1653,10 +1657,9 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
           if (input.agent !== undefined && !chosen) return json(response, { error: '这个智能体已经不在了。' }, 404);
           const place = chosen?.onDuty && dutyPlace(chosen.id, input.cwd), there = place && onDuty(place);
           if (there) return json(response, { success: true, sessionId: there.id, harness: there.harness, cwd: there.cwd, agent: there.agent, existing: true, onDuty: true });
-          const ready = id => !harnesses || harnesses.get(id).state === 'ready' || harnesses.get(id).updateStatus === 'updating';
-          const harness = input.harness ?? chosen.models?.[0].harness ?? candidateHarnesses.find(ready);
+          const harness = input.harness ?? chosen.models?.[0].harness ?? candidateHarnesses.find(isReady);
           if (!harness) return json(response, { error: '没有可用的 Harness，请先在设置中安装' }, 409);
-          if (!ready(harness)) {
+          if (!isReady(harness)) {
             return json(response, { error: chosen ? `${harnessLabel(harness)} 尚未就绪，请查看模型设置中的安装状态。` : 'Fixture harness is not ready' }, 409);
           }
           const agent = chosen ? { id: chosen.id, name: chosen.name, ...(input.project && { project: input.project }) } : rows.get(input.replaces)?.agent;
@@ -1802,7 +1805,13 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
           return json(response, { ok: true, sessionId: id });
         }
         if (!row) return json(response, { error: 'Session not found' }, 404);
-        if (resource === 'permissions') return json(response, { error: 'Not found' }, 404);
+        if (resource === 'permissions') {
+          const shown = row.kind === 'workflow' ? workflowPermissions : row.permissions;
+          return shown ? json(response, shown) : json(response, { error: 'Not found' }, 404);
+        }
+        if (row.kind === 'workflow' && resource === 'agents' && method === 'GET') {
+          return json(response, { agents: agents.filter(({ id }) => id !== 'liaison').map(({ id, name, note }) => ({ id, name, note })) });
+        }
         if (family === 'sessions' && method === 'GET') {
           if (row.continues) return json(response, readStretches(row, searchParams));
           const oldestEntryId = row.older ? 'fixture-tail' : undefined;
@@ -1833,8 +1842,11 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
           else setTimeout(note, 300, '已重新加载插件和 MCP：docs 3 个工具，files 5 个工具。要登录：jira，在终端运行 claude mcp login --no-browser jira ，登录好再加载一次。');
           return json(response, { success: true });
         }
-        if (row.harness === 'codex' && (input?.type === 'get_harness_options' || input?.type === 'set_harness_options')) {
-          return json(response, codex.options(row, input.change, input.catalog));
+        if ((row.harness === 'codex' || row.switchRefused) && (input?.type === 'get_harness_options' || input?.type === 'set_harness_options')) {
+          return json(response, { ...codex.options(row, input.change, input.catalog), switchRefused: row.switchRefused });
+        }
+        if (input?.type === 'get_harness_options') {
+          return json(response, { requested: {}, runtime: {}, locked: Boolean(row.running) });
         }
         if (input?.type === 'get_commands') {
           return json(response, { commands: row.harness === 'claude' ? [

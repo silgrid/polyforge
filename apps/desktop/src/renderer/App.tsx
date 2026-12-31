@@ -55,6 +55,7 @@ import { hostUpdateHttp } from './host-update-http.ts';
 import { HostUpdateDot, NativeHostUpdate } from './NativeHostUpdateCard.tsx';
 import { conversationHarnesses, heirOf, readableTitle, removedWorkspaceLabel, runQueueKey, sendQueue } from '@polyforge/ui/session/model';
 import { useDesktop, deskTools, phoneTools, panelLabels, panelIcons, workspaceTags } from './useDesktop.tsx';
+import type { HarnessChoice } from '@polyforge/ui/models';
 import { LetterPassing, useAgentWriting, useChatAsking } from './session-chooser.tsx';
 import { useTicketChat } from './ticket-chat.tsx';
 import { Icon } from './pages/ShellIcon.tsx';
@@ -69,7 +70,27 @@ function EditingSessionSlot({ title, onBusy, onRefresh, onList, statusTick, ...p
     );
   };
   useEffect(() => { read(); }, [props.connection.key, props.session.id, statusTick]);
-  return <SessionPanel {...props} sessionId={props.session.id} session={{ ...props.session, title }} label={title} showLocation={false}
+  const typingIn = useRef<{ host: Element; field: HTMLTextAreaElement } | null>(null);
+  const onSwitched = (to: string) => {
+    const at = document.activeElement;
+    if (at instanceof HTMLTextAreaElement) {
+      const host = at.closest('aside');
+      typingIn.current = host ? { host, field: at } : null;
+    } else {
+      typingIn.current = null;
+    }
+    props.onSwitched?.(to);
+  };
+  useEffect(() => {
+    const saved = typingIn.current;
+    typingIn.current = null;
+    if (!saved || document.activeElement !== document.body) return;
+    const box = saved.host.querySelector('textarea');
+    if (!box) return;
+    box.focus({ preventScroll: true });
+    box.setSelectionRange(saved.field.selectionStart, saved.field.selectionEnd, saved.field.selectionDirection);
+  }, [props.session.id]);
+  return <SessionPanel {...props} sessionId={props.session.id} session={{ ...props.session, title }} label={title} showLocation={false} onSwitched={onSwitched}
     onSettled={() => { read(); onRefresh(); }} onActivity={() => { read(); onList?.(); }} />;
 }
 const workDecision: ComponentProps<typeof WorkItemsView>['decide'] = (item, workspace, onDecided, chat) => !item.version
@@ -227,19 +248,35 @@ export function App({ transport }: { transport: BrowserTransport }) {
     ['held', 'sending'].includes(outbox.list(id).find(item => item.state !== 'delivered')?.state ?? '')).join(' ')).split(' ');
   const senders = connection ? [...all, ...[...runSessions.values()].flatMap(({ row }) => all.some(({ id }) => id === row.id) ? [] : [row])]
     .filter(row => queuedBehind.includes(row.id) && !['failed', 'unknown'].includes(composers?.sessions.get(row.id)?.pending?.phase ?? '')) : [];
-  const editingSession = (connection: Connection, session: Session) => ({
-    transport, connection, session, composer: composers?.sessions.get(session.id) ?? emptyComposer,
+  const harnessOf = (row: Session, pane?: number): HarnessChoice | undefined => {
+    if (row.harness === 'unknown') return undefined;
+    const choice: HarnessChoice = {
+      current: row.harness,
+      options: harnessOptions,
+      onManage: () => openSettings('models', { harness: harnessOptions.find(option => option.blocked)?.id, section: 'install' }),
+    };
+    if (pane === undefined) return choice;
+    const { workspace, general } = placed(row);
+    if (!workspace && !general) return choice;
+    return { ...choice, busy: creating, choose: harness => switchHarness(row, pane, harness) };
+  };
+  const sessionProps = (connection: Connection, session: Session, pane?: number) => ({
+    transport, connection, session,
+    composer: composers?.sessions.get(session.id) ?? emptyComposer,
     updateComposer: (update: (current: ComposerState) => ComposerState) => updateSessionComposer(connection.key, session.id, update),
-    sendKey: preferences.chatSendKey, showThinking: preferences.chatShowThinking,
+    sendKey: preferences.chatSendKey,
+    showThinking: preferences.chatShowThinking,
     onManageConnections: () => openSettings('models', { harness: session.harness === 'unknown' ? 'pi' : session.harness, section: 'auth' }),
+    harnessChoice: harnessOf(session, pane),
   });
-  const paneProps = (connection: Connection, row: Session) => ({
-    transport, connection,
-    session: placed(row).deletedWorkspace ? { ...row, archived: true } : row,
-    sendKey: preferences.chatSendKey, showThinking: preferences.chatShowThinking,
-    onSettled: () => void refresh(connection.key), onActivity: () => void readList(connection.key),
-    composer: composers?.sessions.get(row.id) ?? emptyComposer,
-    updateComposer: (update: (current: ComposerState) => ComposerState) => updateSessionComposer(connection.key, row.id, update),
+  const paneProps = (connection: Connection, row: Session, pane?: number) => ({
+    ...sessionProps(connection, placed(row).deletedWorkspace ? { ...row, archived: true } : row, pane),
+    onSettled: () => void refresh(connection.key),
+    onActivity: () => void readList(connection.key),
+  });
+  const editingProps = (connection: Connection, session: Session, reopen: () => Promise<void>) => ({
+    ...sessionProps(connection, session),
+    onSwitched: (to: string) => void reopen().then(() => moveDraft(session.id, to, true)),
   });
   const ticketChat = useTicketChat(state);
   const agentWriting = useAgentWriting(state);
@@ -284,12 +321,8 @@ export function App({ transport }: { transport: BrowserTransport }) {
       const row = all.find(({ id: own }) => own === heirOf(all, id));
       return row && { title: readableTitle(row.title), open: () => { openSession(row); foldPanel(); } };
     },
-    renderSession: (session, slots) => <Drawn key={session.id} session={session} onDrawn={onDrawn}><SessionPanel {...slots} transport={transport} connection={connection}
-      sessionId={session.id} session={session} label={`${runnerName(session.run?.wi)}会话`} showLocation={false} ticketInputs
-      composer={composers?.sessions.get(session.id) ?? emptyComposer}
-      updateComposer={update => updateSessionComposer(connection.key, session.id, update)}
-      sendKey={preferences.chatSendKey} showThinking={preferences.chatShowThinking}
-      onManageConnections={() => openSettings('models', { section: 'auth' })} /></Drawn>,
+    renderSession: (session, slots) => <Drawn key={session.id} session={session} onDrawn={onDrawn}><SessionPanel {...sessionProps(connection, session)} {...slots}
+      sessionId={session.id} label={`${runnerName(session.run?.wi)}会话`} showLocation={false} ticketInputs /></Drawn>,
   } : undefined;
   const erasedHarnesses = erasingSession ? conversationHarnesses(connection?.list.sessions ?? [], erasingSession) : [];
   const archivesStarted = `它派出去的 ${archiving.subject?.started} 个子 agent 也会归档，在跑的会停下。`;
@@ -340,7 +373,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
           <SessionPanes layout={layout} dispatch={dispatchFromPanes} connected={Boolean(connection)} view={phone ? 'phone' : narrow ? 'single' : 'split'}
             minPaneWidth={Number(preferences.paneMinWidth)} icon={Icon} activity={activity}
             onOpen={openSession} onAdd={panes.length > 1 ? pane => open('choose', pane) : canCreate ? newSession : undefined}
-            renderContent={(pane, row) => { const view = (slots?: ButlerSessionSlots) => connection && row && <SessionView key={`${connection.key}:${row.id}`} {...paneProps(connection, row)} {...slots}
+            renderContent={(pane, row) => { const view = (slots?: ButlerSessionSlots) => connection && row && <SessionView key={`${connection.key}:${row.id}`} {...paneProps(connection, row, pane.id)} {...slots}
               ticketInputs={row.run !== undefined} runs={runsOf(row)}
               goTo={letterAt?.session === row.id ? letterAt.goTo : undefined}
               readOnly={placed(row).deletedWorkspace ? { workspace: placed(row).deletedWorkspace!, removedWorkspaceLabel,
@@ -348,13 +381,6 @@ export function App({ transport }: { transport: BrowserTransport }) {
               {...(!row.run && { onFork: (entryId: string) => forkFrom(row, pane.id, entryId), onHandover: (change: HandoverChange) => handOver(row, change) })}
               fork={forkAttempts.get(row.id)} onForgetFork={() => recordFork(row.id)}
               location={{ project: placed(row).general ? undefined : groupLabel(placed(row)), workstation: station }}
-              harnessChoice={!row.run && row.harness !== 'unknown' && (placed(row).workspace || placed(row).general) ? {
-                current: row.harness, options: harnessOptions,
-                busy: creating,
-                choose: harness => switchHarness(row, pane.id, harness),
-                onManage: () => openSettings('models', { harness: harnessOptions.find(option => option.blocked)?.id, section: 'install' }),
-              } : undefined}
-              onManageConnections={() => openSettings('models', { harness: row.harness === 'unknown' ? 'pi' : row.harness, section: 'auth' })}
               onOpenSession={opened => openSession(opened, pane.id)}
               onRestoreSession={old => void setArchived(old, false).then(() => {
                 openSession({ ...old, archived: false, handedTo: undefined }, pane.id);
@@ -420,7 +446,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
             addToDraft={connection ? (sessionId, text) => updateSessionComposer(connection.key, sessionId, current =>
               ({ ...current, draft: appendedDraft(current.draft, text) })) : undefined}
             sessionShare={clientState.workflowSessionShare} onSessionShare={share => clientStore.update({ workflowSessionShare: share })}
-            renderSession={(session, _copyId, onBusy, statusTick) => connection && <EditingSessionSlot title="工作流编辑会话" {...editingSession(connection, session)} statusTick={statusTick} onBusy={onBusy}
+            renderSession={(session, _copyId, { onBusy, statusTick, reopen }) => connection && <EditingSessionSlot title="工作流编辑会话" {...editingProps(connection, session, reopen)} statusTick={statusTick} onBusy={onBusy}
               onRefresh={() => void refresh(connection.key)} onList={() => void readList(connection.key)} />} />
         </div>}
         {agentsOpen && <div className="shell-center-page">
@@ -431,7 +457,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
               onOpen: openSession, onStop: async row => { await call(transport, 'stop', { key: connection!.key, id: row.id }); await readList(connection!.key); }, handOver }}
             sessionShare={clientState.workflowSessionShare} onSessionShare={share => clientStore.update({ workflowSessionShare: share })}
             ensureSession={draft => call(transport, 'agentDraftSession', { key: connection!.key, draft })}
-            renderSession={(session, { onBusy, onChanged, onBeforeSend }) => connection && <EditingSessionSlot title="智能体编辑会话" {...editingSession(connection, session)}
+            renderSession={(session, { onBusy, onChanged, onBeforeSend, reopen }) => connection && <EditingSessionSlot title="智能体编辑会话" {...editingProps(connection, session, reopen)}
               onBusy={onBusy} onToolEnd={onChanged} onRefresh={onChanged} onBeforeSend={onBeforeSend} />}
             onTalk={() => { talkToLiaison(true); setPanel('messages'); }} asked={askedAgent} onAsked={() => setAskedAgent(undefined)}
             onStart={start => newSession(layout.selected, start.cwd ?? root, undefined, start)} />
@@ -442,7 +468,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
           {connection ? <SkillsPage key={connection.key} icon={Icon}
             sessionShare={clientState.workflowSessionShare} onSessionShare={share => clientStore.update({ workflowSessionShare: share })}
             ensureSession={skill => call(transport, 'skillDraftSession', { key: connection.key, skill })}
-            renderSession={(session, { onBusy, onChanged, onBeforeSend }) => <EditingSessionSlot title="技能编辑会话" {...editingSession(connection, session)}
+            renderSession={(session, { onBusy, onChanged, onBeforeSend, reopen }) => <EditingSessionSlot title="技能编辑会话" {...editingProps(connection, session, reopen)}
               onBusy={onBusy} onToolEnd={onChanged} onRefresh={onChanged} onBeforeSend={onBeforeSend} />} />
             : <EmptyState actions={dataConnectionAction && <Button onClick={dataConnectionAction.run}>{dataConnectionAction.label}</Button>}>
               {dataBlocked}</EmptyState>}
@@ -494,7 +520,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
             restart: <LiaisonRestart session={onDutyRow(all, 'liaison')} handOver={handOver} />,
             sessions: all.filter(row => row.agent?.id === 'liaison'),
             create: () => call(transport, 'create', { key: connection!.key, cwd: root, agent: 'liaison' }),
-            render: (session, onSettled) => connection && <SessionPanel {...editingSession(connection, session)} sessionId={session.id} label="联络员" showLocation={false}
+            render: (session, onSettled) => connection && <SessionPanel {...sessionProps(connection, session)} sessionId={session.id} label="联络员" showLocation={false}
               placeholder="和联络员说，比如「这封给旧部署」" onActivity={() => void readList(connection.key)} onSettled={() => { onSettled(); void refresh(connection.key); }}
               onOpenSession={row => { foldPanel(); openSession(row); }} />,
             onEdit: editLiaison,

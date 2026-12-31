@@ -10,7 +10,11 @@ test('on a phone @ opens the file menu inside the screen and a tap writes the pa
   await checkFileMenu(page, request, 'touch', info);
 });
 
-test('on a phone mention a session: the three groups fit the screen and … adds five', async ({ page, request }, info) => {
+test('on a phone the four groups are one column inside the screen', async ({ page, request }, info) => {
+  await checkMentionGroups(page, request, 'touch', info);
+});
+
+test('on a phone the four groups are one column inside the screen @phone-390-only', async ({ page, request }, info) => {
   await checkMentionGroups(page, request, 'touch', info);
 });
 

@@ -49,6 +49,28 @@
   padding: 4px;
 }
 
+.composer-menu[data-columns='2'] .composer-menu-head { padding-bottom: 6px; }
+
+.composer-menu[data-columns='2'] .composer-menu-body {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  overflow: hidden;
+  padding: 0;
+  border-top: var(--hair) solid var(--line);
+}
+
+.composer-menu-column { container-type: inline-size; }
+
+.composer-menu[data-columns='2'] .composer-menu-column {
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px;
+}
+
+.composer-menu[data-columns='2'] .composer-menu-column + .composer-menu-column { border-inline-start: var(--hair) solid var(--line); }
+
 .composer-menu-empty, .composer-menu-note {
   margin: 0;
   padding: 6px 8px;
@@ -113,7 +135,7 @@
   white-space: nowrap;
 }
 
-.composer-menu-file {
+.composer-menu-file, .composer-menu-agent {
   display: flex;
   flex: 1;
   align-items: center;
@@ -122,6 +144,12 @@
 }
 
 .composer-menu-file > .composer-menu-name { flex: none; max-width: 70%; }
+
+.composer-menu-agent > .composer-menu-name {
+  flex: none;
+  max-width: 60%;
+  font-family: inherit;
+}
 
 .composer-menu-session {
   display: flex;
@@ -154,6 +182,12 @@
   flex: none;
   max-width: 35%;
   margin-inline-start: auto;
+}
+
+@container (max-width: 300px) {
+  .composer-menu-session > .composer-menu-name:has(+ .composer-menu-place) { flex: none; max-width: 40%; }
+  .composer-menu-place ~ .composer-menu-folder { display: none; }
+  .composer-menu-place ~ .composer-menu-time { margin-inline-start: auto; }
 }
 
 .composer-menu-time {

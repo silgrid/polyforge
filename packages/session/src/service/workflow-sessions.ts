@@ -2,7 +2,9 @@ import { failure as refused } from '@polyforge/kernel';
 import type { WorkflowSessionView } from '@polyforge/contract';
 import { authorizedCwd } from '@polyforge/settings/host';
 import { agyNetworkRefusal } from '../access/antigravity.ts';
+import type { Access } from '../access/index.ts';
 import { isHarness, validWorkflowKey, type Harness, type Session, type SessionStore } from '../store.ts';
+import { workflowAccess } from '../workflow.ts';
 import type { Principal, SessionOptions, Turns } from './turns.ts';
 
 function requireWorkflowHost(principal: Principal): void {
@@ -10,9 +12,12 @@ function requireWorkflowHost(principal: Principal): void {
 }
 
 export function createWorkflowSessions(options: SessionOptions, store: SessionStore,
-  { close, hostOf, sessionBusy }: Pick<Turns, 'close' | 'hostOf' | 'sessionBusy'>, harnessAvailable: (harness: Harness) => Promise<boolean>) {
+  { close, hostOf, sessionBusy }: Pick<Turns, 'close' | 'hostOf' | 'sessionBusy'>, harnessAvailable: (harness: Harness) => Promise<boolean>,
+  { firstHarness, archiveStarted }: { firstHarness(access: Access): Promise<Harness | undefined>; archiveStarted(item: Session): Promise<void> }) {
   function workflowSessionBy(id: string): Session | undefined {
-    for (const item of store.sessions.values()) if (item.kind === 'workflow' && item.workflow!.id === id) return item;
+    for (const item of store.sessions.values()) {
+      if (item.workflow?.id === id && !item.taking && !item.handedTo) return item;
+    }
   }
   function workflowInfo(item: Session) {
     return { success: true, sessionId: item.id, harness: item.harness, cwd: item.cwd };
@@ -31,10 +36,21 @@ export function createWorkflowSessions(options: SessionOptions, store: SessionSt
     if (reason) throw refused(409, reason, { ok: false, outcome: 'refused' });
   }
 
+  async function harnessFor(wanted: Harness | undefined): Promise<Harness> {
+    if (wanted) {
+      if (!await harnessAvailable(wanted)) throw refused(503, 'Session harness is unavailable.');
+      return wanted;
+    }
+    const first = await firstHarness(workflowAccess());
+    if (!first) throw refused(409, '没有可用的 Harness，请先在设置中安装', { ok: false, outcome: 'refused' });
+    return first;
+  }
+
   async function ensureWorkflowSession(principal: Principal, input: Record<string, unknown>) {
     requireWorkflowHost(principal);
-    if (!isHarness(input.harness)) throw refused(400, 'Expected a supported harness.');
-    refuseWorkflowHarness(input.harness);
+    const { harness: wanted } = input;
+    if (wanted !== undefined && !isHarness(wanted)) throw refused(400, 'Expected a supported harness.');
+    if (wanted) refuseWorkflowHarness(wanted);
     const key = { id: input.id };
     if (!validWorkflowKey(key)) throw refused(400, 'Invalid workflow session binding.');
     const copyDir = () => {
@@ -49,7 +65,7 @@ export function createWorkflowSessions(options: SessionOptions, store: SessionSt
       if (existing.archived) throw refused(409, '工作流会话已归档，不能继续使用。', { ok: false, outcome: 'refused' });
       return workflowInfo(existing);
     }
-    if (!await harnessAvailable(input.harness)) throw refused(503, 'Session harness is unavailable.');
+    const harness = await harnessFor(wanted);
     const cwd = copyDir();
     const again = workflowSessionBy(key.id);
     if (again) {
@@ -57,7 +73,7 @@ export function createWorkflowSessions(options: SessionOptions, store: SessionSt
       if (again.archived) throw refused(409, '工作流会话已归档，不能继续使用。', { ok: false, outcome: 'refused' });
       return workflowInfo(again);
     }
-    const created = store.create(input.harness, cwd, options.initialOptions?.(input.harness),
+    const created = store.create(harness, cwd, options.initialOptions?.(harness),
       { kind: 'workflow', workflow: key });
     return workflowInfo(created);
   }
@@ -91,6 +107,7 @@ export function createWorkflowSessions(options: SessionOptions, store: SessionSt
     if (!current) throw refused(404, 'Workflow session not found.', { ok: false, outcome: 'refused' });
     if (sessionBusy(current.id)) throw refused(409, '会话正在运行，不能归档。', { ok: false, outcome: 'refused' });
     if (!current.archived) store.update(current, { archived: true });
+    await archiveStarted(current);
     return { ok: true, sessionId: current.id };
   }
 

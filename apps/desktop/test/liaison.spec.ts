@@ -290,7 +290,6 @@ test('the liaison is there while the team chat cannot be read', async ({ page })
   await expect(contacts(page)).toContainText('团队消息现在连不上。');
   await expect(talk(page)).toContainText('AIHub「public」没有列全：404 Not Found');
   await expect(history(page)).toBeVisible();
-  await expect(talk(page).getByRole('button', { name: /^权限/ })).toHaveCount(0);
 });
 
 test('on a host that does not take the teammates\' letters, the talk says which one does', async ({ page }) => {

@@ -56,10 +56,10 @@ function Fixture() {
         ensureSession={async request => {
           ensureCalls.push(request);
           return { id: 'wf-session-1', title: '', cwd: `/data/custom-workflows/_drafts/${request.id}`,
-            harness: request.harness, archived: false, workspace: null, general: false, kind: 'workflow' };
+            harness: 'pi', archived: false, workspace: null, general: false, kind: 'workflow' };
         }}
         addToDraft={addToDraft} sessionShare={sessionShare} onSessionShare={setSessionShare}
-        renderSession={(_session, copyId, onBusy, tick) => <FixtureSession copyId={copyId} onBusy={onBusy} draft={composers['wf-session-1'] ?? ''} tick={tick} />} />
+        renderSession={(_session, copyId, { onBusy, statusTick }) => <FixtureSession copyId={copyId} onBusy={onBusy} draft={composers['wf-session-1'] ?? ''} tick={statusTick} />} />
     </div></div></div>
     <ToastHost />
   </div>;

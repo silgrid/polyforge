@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
-import { letterText } from '@polyforge/contract';
+import { letterText, namedBy, turnTextLimit } from '@polyforge/contract';
 import { allowAll, presets } from '../src/access/index.ts';
 import { SessionHost } from '../src/host.ts';
 import { SessionStore, validButlerKey } from '../src/store.ts';
@@ -246,10 +246,10 @@ test('a butler key needs its ticket id, takes an optional handbook hash and no o
   ]) assert.equal(validButlerKey(key), false, JSON.stringify(key));
 });
 
-test('a session is named by the owner\'s words, not by what the page appended', async t => {
+async function naming(t: TestContext) {
   const state = await stateDir(t);
   const store = new SessionStore(state);
-  const named = async (text: string) => {
+  return async (text: string) => {
     const started = store.create('pi', state);
     const host = new SessionHost(store, started, {
       available: async () => true,
@@ -269,7 +269,11 @@ test('a session is named by the owner\'s words, not by what the page appended', 
     assert.equal(forked.firstMessage, started.firstMessage);
     return started.firstMessage;
   };
-  const mention = '［要联系的会话］\n- 部署（张三 · pf-dev），地址 agent:1@aihub：用 `pf msg send` 联系。';
+}
+
+test('a session is named by the owner\'s words, not by what the page appended', async t => {
+  const named = await naming(t);
+  const mention = '［要联系的会话］\n- 部署（张三 · pf-dev），地址 agent:1@aihub：用 `pf msg send --to agent:1@aihub --text "要说的话"` 联系，回信会送到本会话。';
   const memory = '［引用记忆］验收清单\n第一步\n第二步';
   assert.equal(await named(`看下这个 @部署\n\n${mention}\n\n${memory}`), '看下这个 @部署');
   assert.equal(await named(`看下这个\n\n@docs/a.md\n\n${memory}`), '看下这个\n\n@docs/a.md');
@@ -278,6 +282,27 @@ test('a session is named by the owner\'s words, not by what the page appended', 
   assert.equal(await named('长'.repeat(200)), '长'.repeat(160));
   const letter = letterText({ id: 'm-1', from: 'owner' }, `请看\n${memory}`);
   assert.equal(await named(letter), '请看');
+});
+
+test('a message of labels alone is named by them, one of a memory alone as before', async t => {
+  const named = await naming(t);
+  const session = '［要联系的会话］\n- 部署（本机），地址 agent:1@localhost：用 `pf msg send --to agent:1@localhost --text "要说的话"` 联系，回信会送到本会话。';
+  const agent = '［提到的智能体］\n- 代码审查，智能体编号 review：派它用 `pf agent start --agent review --text "任务"`；写进提示词或工作流时也写这个编号。';
+  const memory = '［引用记忆］验收清单\n第一步';
+  assert.equal(await named(`让 @代码审查 看一遍\n\n${agent}\n\n${memory}`), '让 @代码审查 看一遍');
+  assert.equal(await named(agent), '提到的智能体');
+  assert.equal(await named(`${agent}\n\n${memory}`), '提到的智能体');
+  assert.equal(await named(`${session}\n\n${agent}`), '要联系的会话');
+  assert.equal(await named(memory), memory);
+  const cut = `${agent}\n${agent.split('\n')[1]!.repeat(10)}`.slice(0, turnTextLimit);
+  assert.equal(namedBy(cut), '提到的智能体');
+});
+
+test('words of the owner\'s that begin like a list of labels are the title as written', async t => {
+  const named = await naming(t);
+  for (const said of ['［提到的智能体］为什么不是我选的那个？', '［要联系的会话］\n- 部署', '看下\n［提到的智能体］\n这一段是哪来的']) {
+    assert.equal(await named(said), said);
+  }
 });
 
 test('a session opened by a letter, its name stored as the letter came, is named by the letter\'s words when read again', async t => {

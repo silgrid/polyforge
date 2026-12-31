@@ -2,7 +2,7 @@ import {
   indexSessionFiles, maxSessionCommandBytes, maxUploadBytes, readImages, readSessionFiles, searchSessionFiles, searchWorkspaces, storeUpload,
   type WorkspacePlace,
 } from '@polyforge/files';
-import { postedAccess, validId, type Session, type Sessions } from '@polyforge/session/host';
+import { permissionsLocked, postedAccess, validId, type Session, type Sessions } from '@polyforge/session/host';
 import type { createEventStreams } from '../event-stream.ts';
 import { compressedJson, HttpError, json, readBody, readJson, refused } from '../http.ts';
 import type { createWorkspaces } from './accounts.ts';
@@ -76,10 +76,8 @@ export function sessionPages({ sessions, events, workspaces, workspacePlaces, fi
     const method = call.operation.method;
     const session = store.sessions.get(method === 'POST' ? store.latestStretch(params.id) : params.id);
     if (!session) throw new HttpError(404, 'Session not found.');
-    if (method === 'POST' && session.kind === 'workflow') {
-      throw refused(409, '工作流会话的权限已锁定，不能更改。', { accepted: false, reason: 'workflow-permissions-locked' });
-    }
-    if (method === 'POST' && session.kind === 'butler') throw refused(409, '它的权限写在工作流里，这里只能看。', { accepted: false, reason: 'workflow-permissions-locked' });
+    const locked = method === 'POST' ? permissionsLocked(session) : undefined;
+    if (locked) throw refused(409, locked, { accepted: false, reason: 'permissions-locked' });
     const host = hostFor(session);
     if (method === 'GET') {
       verify();
@@ -88,6 +86,13 @@ export function sessionPages({ sessions, events, workspaces, workspacePlaces, fi
     const access = postedAccess(await readJson(req, 4096), ['access']);
     await sessions.exited(session.id);
     return json(res, 200, await host.configurePermissions(access, verify));
+  }
+
+  async function agentsToName({ res, verify, params }: PageCall) {
+    const session = store.sessions.get(params.id);
+    if (!session) throw new HttpError(404, 'Session not found.');
+    verify();
+    return json(res, 200, sessions.agentsToName(session));
   }
 
   async function background(call: PageCall) {
@@ -220,6 +225,7 @@ export function sessionPages({ sessions, events, workspaces, workspacePlaces, fi
     'POST /api/stream/{id}/watch': streamAction,
     'POST /api/stream/{id}/shell': streamAction,
     'POST /api/stream/{id}/close': streamAction,
+    'GET /api/sessions/{id}/agents': agentsToName,
     'GET /api/sessions/{id}/permissions': permissions,
     'POST /api/sessions/{id}/permissions': permissions,
     'GET /api/sessions/{id}/background/{task}/output': background,

@@ -6,7 +6,7 @@ import { BackIcon, Button, ErrorDetail, SplitEditor, useAction } from '@polyforg
 import type { DraftEditing } from './draft-editing.tsx';
 
 export type DraftSessionPane = (session: Session, wiring: {
-  onBusy: (busy: boolean) => void; onChanged: () => void; onBeforeSend: () => Promise<string | undefined>;
+  onBusy: (busy: boolean) => void; onChanged: () => void; onBeforeSend: () => Promise<string | undefined>; reopen: () => Promise<void>;
 }) => ReactNode;
 export type DraftEditorHost = {
   ensureSession: (draft: string) => Promise<Session>; renderSession: DraftSessionPane;
@@ -28,7 +28,8 @@ export function DraftEditor({ draft, kind, title, untouchedLabel, dropLabel, edi
   const saving = useAction();
   const unready = busy || !ready;
 
-  useEffect(() => { ensureSession(id).then(row => setSession({ row }), error => setSession({ error: errorText(error) })); }, [id]);
+  const openSession = () => ensureSession(id).then(row => setSession({ row }), error => setSession({ error: errorText(error) }));
+  useEffect(() => { void openSession(); }, [id]);
   useEffect(() => { if (busy) void flush(); else reload(); }, [busy]);
 
   const save = (anyway?: true) => void saving.run(async () => {
@@ -62,7 +63,7 @@ export function DraftEditor({ draft, kind, title, untouchedLabel, dropLabel, edi
     </section>}
     <SplitEditor share={sessionShare} onShare={onSessionShare} tabs={{ label: '看哪边', session: '和 AI 聊', main: `${kind}内容`, leaveMain: flush }}
       session={<aside aria-label={`编辑${kind}的会话`}>
-        {session.row ? renderSession(session.row, { onBusy: setBusy, onChanged: reload, onBeforeSend })
+        {session.row ? renderSession(session.row, { onBusy: setBusy, onChanged: reload, onBeforeSend, reopen: openSession })
           : session.error ? <ErrorDetail className="desktop-form-error">{session.error}</ErrorDetail>
           : <p className="agents-empty" role="status">正在打开会话…</p>}
       </aside>}

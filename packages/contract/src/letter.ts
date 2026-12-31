@@ -1,4 +1,4 @@
-import { mentionMark, referenceMark } from './message-marks.ts';
+import { beforeCutList, markWords, referenceMark, splitLists, turnTextLimit } from './message-marks.ts';
 
 export type LetterSender = { own: boolean; owner?: string; name?: string; host?: string };
 export type LetterHead = { id: string; from: string; source?: string; sender?: LetterSender };
@@ -38,11 +38,15 @@ export function readLetter(input: string): LetterHead & { text: string } | undef
   return { id, from, ...(source ? { source } : {}), ...(sender && { sender }), text: text.slice(0, text.length - (end?.length ?? 0)) };
 }
 
-const appended = new RegExp(`^(?:${mentionMark}|${referenceMark})`, 'mu');
+const memoryStart = new RegExp(`^${referenceMark}`, 'mu');
 
 export function firstWords(message: string): string {
-  const said = readLetter(message)?.text ?? message, at = said.search(appended);
-  return ((at < 0 ? '' : said.slice(0, at).trim()) || said.trim()).slice(0, 160);
+  const said = readLetter(message)?.text ?? message;
+  const { own, lists } = splitLists(said.slice(0, memoryStart.exec(said)?.index).trimEnd());
+  const cut = message.length === turnTextLimit ? beforeCutList(own) : undefined;
+  const mark = lists[0]?.mark ?? cut?.mark;
+  const written = (cut?.own ?? own).trim();
+  return (written || (mark ? markWords(mark) : said.trim())).slice(0, 160);
 }
 
 export const pictureName = '图片';

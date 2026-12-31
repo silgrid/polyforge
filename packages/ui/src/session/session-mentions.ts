@@ -1,8 +1,12 @@
-import { agentName, agentPlace, butlerName, mentionMark } from '@polyforge/contract';
+import { agentName, agentPlace, agentsMark, butlerName, markWords, mentionMark, splitLists } from '@polyforge/contract';
+import type { SessionAgents } from '@polyforge/contract';
 import type { AihubAgents, LocalAgent } from '@polyforge/contract/host';
 
 export type SessionMention = { address: string; profile?: string; name: string; place: string };
+export type AgentMention = { agent: string; name: string };
+export type Mention = SessionMention | AgentMention;
 export type MentionRow = SessionMention & { projects: string[]; at?: number; workItem?: string; started?: true };
+export type AgentRow = AgentMention & { note: string };
 
 const autoName = 40;
 const oneLine = (name: string) => name.replace(/\s+/g, ' ').trim();
@@ -35,31 +39,67 @@ export function aihubWord(query: string): string {
   return butler ? butler[1] ?? '#' : query;
 }
 
+const has = (text: string, part: string) => text.toLowerCase().includes(part.toLowerCase());
+
 /** Must match as the AIHub's own search does. */
 export function mentionMatches(row: MentionRow, query: string): boolean {
   const word = aihubWord(query);
-  const has = (text: string, part: string) => text.toLowerCase().includes(part.toLowerCase());
   return [row.name, row.workItem ?? '', row.place, ...row.projects].some(text => has(text, query)) ||
     (word !== query && row.workItem !== undefined && has(row.workItem, word));
+}
+
+export function agentMentions(agents: SessionAgents['agents'], query: string): AgentRow[] {
+  const found = agents.filter(({ id, name, note }) => [name, id, note].some(text => has(text, query)));
+  return found.map(({ id, name, note }) => ({ agent: id, name, note }));
 }
 
 /** A quote after an @ would open a file token (file-fuzzy.ts). */
 export const mentionText = (name: string) => `@${name.replace(/["\s]+/g, ' ').trim()} `;
 
-export const addMention = (mentions: readonly SessionMention[] = [], { address, profile, name, place }: SessionMention): SessionMention[] =>
-  mentions.some(item => item.address === address) ? [...mentions] : [...mentions, { address, ...(profile && { profile }), name, place }];
+const isAgent = (mention: Mention): mention is AgentMention => 'agent' in mention;
+const isSession = (mention: Mention): mention is SessionMention => !isAgent(mention);
 
-const mentionRow = '- .+（.+），地址 \\S+?：用 `pf (?:--profile \\S+ )?msg send --to \\S+ --text "要说的话"` 联系，回信会送到本会话。';
-/** A turn's text is cut to its first 800 characters, which can end inside the list. */
-export const mentionsCut = new RegExp(`(?:^|\\n\\n)${mentionMark}\\n${mentionRow}\\n[\\s\\S]*$`, 'u');
-export const mentionsAtEnd = new RegExp(`(?:^|\\n\\n)${mentionMark}\\n(${mentionRow}(?:\\n${mentionRow})*)$`, 'u');
+export const mentionKey = (mention: Mention): string => isAgent(mention) ? mention.agent : mention.address;
+const shownName = (mention: Mention): string => isAgent(mention) ? mention.name : `${mention.name}（${mention.place}）`;
+export const mentionLabel = (mention: Mention): string => `${isAgent(mention) ? '智能体' : markWords(mentionMark)} · ${shownName(mention)}`;
 
-export const readMentions = (rows: string): SessionMention[] =>
+function carried(mention: Mention): Mention {
+  if (isAgent(mention)) return { agent: mention.agent, name: mention.name };
+  const { address, profile, name, place } = mention;
+  return { address, ...(profile && { profile }), name, place };
+}
+
+export const addMention = (mentions: readonly Mention[] = [], mention: Mention): Mention[] =>
+  mentions.some(item => mentionKey(item) === mentionKey(mention)) ? [...mentions] : [...mentions, carried(mention)];
+
+const sessionLine = ({ name, place, address, profile }: SessionMention) =>
+  `- ${name}（${place}），地址 ${address}：用 \`pf ${profile ? `--profile ${profile} ` : ''}msg send --to ${address} --text "要说的话"\` 联系，回信会送到本会话。`;
+const agentLine = ({ name, agent }: AgentMention) =>
+  `- ${name}，智能体编号 ${agent}：派它用 \`pf agent start --agent ${agent} --text "任务"\`；写进提示词或工作流时也写这个编号。`;
+
+export type MentionList = { mark: string; mentions: Mention[] };
+export function mentionLists(mentions: readonly Mention[]): MentionList[] {
+  const lists = [
+    { mark: mentionMark, mentions: mentions.filter(isSession) },
+    { mark: agentsMark, mentions: mentions.filter(isAgent) },
+  ];
+  return lists.filter(list => list.mentions.length);
+}
+export const mentionsTitle = ({ mark, mentions }: MentionList): string => `${markWords(mark)} · ${mentions.map(shownName).join('、')}`;
+
+export function mentionBlock(mentions: readonly Mention[]): string {
+  const line = (mention: Mention) => isAgent(mention) ? agentLine(mention) : sessionLine(mention);
+  const block = (list: MentionList) => [list.mark, ...list.mentions.map(line)].join('\n');
+  return mentionLists(mentions).map(block).join('\n\n');
+}
+
+const readSessions = (rows: string): SessionMention[] =>
   [...rows.matchAll(/^- (.+)（(.+)），地址 (\S+?)：用 `pf (?:--profile (\S+) )?/gmu)]
     .map(([, name, place, address, profile]) => ({ address: address!, ...(profile && { profile }), name: name!, place: place! }));
+const readAgents = (rows: string): AgentMention[] =>
+  [...rows.matchAll(/^- (.+)，智能体编号 (\S+?)：派它用 /gmu)].map(([, name, agent]) => ({ agent: agent!, name: name! }));
 
-export function mentionBlock(mentions: readonly SessionMention[]): string {
-  if (!mentions.length) return '';
-  return [mentionMark, ...mentions.map(({ name, place, address, profile }) =>
-    `- ${name}（${place}），地址 ${address}：用 \`pf ${profile ? `--profile ${profile} ` : ''}msg send --to ${address} --text "要说的话"\` 联系，回信会送到本会话。`)].join('\n');
+export function splitMentions(text: string): { own: string; lists: (MentionList & { rows: string })[] } {
+  const { own, lists } = splitLists(text);
+  return { own, lists: lists.map(list => ({ ...list, mentions: list.mark === agentsMark ? readAgents(list.rows) : readSessions(list.rows) })) };
 }

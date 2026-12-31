@@ -2,9 +2,11 @@
 import { test } from '@playwright/test';
 import {
   checkCompactGuards, checkComposingKeys, checkEditedDraft, checkFileMenu, checkPaletteWithoutHostList, checkCommandlessPalette, checkSlashPalette,
-  checkMentionGroups, checkMentionLeftOut, checkMentionMark, checkMentionOnce, checkMentionRemoved, checkMentionRestored, checkMentionSearch, checkMentionSent, checkMentionStarted,
+  checkAgentMention, checkAgentsRefused, checkAnsweringFileMenu, checkMentionArrows, checkMentionColumns, checkMentionGroups, checkMentionLeftOut, checkMentionMark, checkMentionMarkBeforeAgents, checkMentionOnce, checkMentionRemoved, checkMentionRestored, checkMentionSearch, checkMentionSent, checkMentionStarted,
   checkMentionWithoutAihub, checkTruncatedIndex,
 } from './composer-menus.ts';
+
+test.use({ viewport: { width: 1440, height: 900 } });
 
 test('typing / opens the command palette: it filters, a skill completes into the message, /compact completes, /model and /new run', async ({ page, request }, info) => {
   await checkSlashPalette(page, request, 'keys', info);
@@ -38,8 +40,28 @@ test('an input method composing text keeps Enter, Tab and the arrows while a men
   await checkComposingKeys(page, request);
 });
 
-test('mention a session: an empty @ lists eight of this host\'s, the other hosts\' and the files, and … adds eight', async ({ page, request }, info) => {
+test('the menu has two columns from 420 px and one below', async ({ page, request }, info) => {
+  await checkMentionColumns(page, request, info);
+});
+
+test('a group lists five in two columns and three in one, and … adds five', async ({ page, request }, info) => {
   await checkMentionGroups(page, request, 'keys', info);
+});
+
+test('when answering on a wide screen, the one-column file menu starts with three rows', async ({ page }) => {
+  await checkAnsweringFileMenu(page);
+});
+
+test('the arrow keys go down one column and on to the other', async ({ page, request }) => {
+  await checkMentionArrows(page, request);
+});
+
+test('an agent is picked, shown, sent with its id and taken off again', async ({ page, request }) => {
+  await checkAgentMention(page, request);
+});
+
+test('a session that starts no agent says why in the agents\' place, and the rest can be chosen', async ({ page, request }) => {
+  await checkAgentsRefused(page, request);
 });
 
 test('mention a session: one that two AIHubs know is listed once, and the arrows go on past it', async ({ page, request }) => {
@@ -56,6 +78,10 @@ test('mention a session: typing searches by session, host, teammate and project,
 
 test('mention a session: an answer that comes in above the marked row leaves Enter on it', async ({ page, request }) => {
   await checkMentionMark(page, request);
+});
+
+test('mention a session: a first search keeps its marked file while the agents list is still loading', async ({ page, request }) => {
+  await checkMentionMarkBeforeAgents(page, request);
 });
 
 test('mention a session: when the AIHub cannot be read its group says why and the rest can be chosen', async ({ page, request }, info) => {

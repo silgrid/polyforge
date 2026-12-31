@@ -47,7 +47,7 @@ export function openLink({ transport, address, record, returns, unavailable, cac
   cached?: History; reply: StreamedReply; activity: TurnActivity;
   pendingNow: RefObject<PendingSend | undefined>;
   composerUpdate: RefObject<(update: (current: ComposerState) => ComposerState) => void>;
-  notify: RefObject<Pick<SessionPanelProps, 'onSettled' | 'onActivity' | 'onToolEnd'>>;
+  notify: RefObject<Pick<SessionPanelProps, 'onSettled' | 'onActivity' | 'onToolEnd' | 'onSwitched'>>;
   toolRuns: RefObject<ToolRuns>;
   arrivals: RefObject<Arrivals>;
   keepPlace: () => void;

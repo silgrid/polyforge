@@ -171,6 +171,24 @@ test('running split pane locks permission writes and preserves its native approv
   expect(writes).toBe(0);
 });
 
+test('a session with fixed permissions keeps the host reason while running', async ({ page, request }) => {
+  const reason = '工作流编辑会话只能改自己的副本，权限不能换。';
+  const fixed = { ...permissionView({ requested: 'allow-all', active: 'allow-all', reason }), presets: [] };
+  await page.route(endpoint(), route => route.fulfill({ json: fixed }));
+  await signIn(page);
+  await openSession(page);
+  const chip = permissions(page);
+  await expect(chip).toBeEnabled();
+  await expect(chip).toHaveAttribute('title', reason);
+  await page.getByRole('textbox', { name: '消息' }).fill('运行中看权限说明');
+  await page.getByRole('button', { name: '发送', exact: true }).click();
+  await expect(chip).toBeDisabled();
+  await expect(chip).toHaveAttribute('title', reason);
+  expect((await request.post('/__fixture/release', { data: { id: 'seed-pi' } })).ok()).toBe(true);
+  await expect(chip).toBeEnabled();
+  await expect(chip).toHaveAttribute('title', reason);
+});
+
 test('resuming a paused session rereads the active point', async ({ page }) => {
   let resumed = false;
   const reads: boolean[] = [];

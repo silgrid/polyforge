@@ -82,6 +82,15 @@ export function useSessionPermissions(id: string, enabled: boolean, running: boo
 
 type SessionPermissionsState = ReturnType<typeof useSessionPermissions>;
 
+function permissionHint(value: SessionPermissions | undefined, shown: string, activeFact: string, running: boolean, saving: boolean, readable: boolean) {
+  if (!value) return '主机未报告会话权限';
+  if (!value.presets.length) return value.reason ?? '主机未报告可选权限';
+  if (running) return '运行中，停止或完成后可调整权限';
+  if (saving) return '正在请求权限…';
+  if (!readable) return '主机未报告可选权限';
+  return `会话权限，当前为${shown}${activeFact}${value.reason ? `；${value.reason}` : ''}`;
+}
+
 export function SessionPermissionPicker({ permissions, harness, running, blocked }: {
   permissions: SessionPermissionsState; harness: string; running: boolean; blocked: boolean;
 }) {
@@ -93,14 +102,12 @@ export function SessionPermissionPicker({ permissions, harness, running, blocked
   const title = `${harness} · 会话权限`;
   const shown = value ? caption(value.requested) : '权限 —';
   const custom = value && !value.presets.some(preset => preset.id === value.requested.id) ? value.requested : undefined;
-  const hasMenu = Boolean(value?.presets.length);
+  const hasMenu = Boolean(value?.presets.length || value?.reason);
   const disabled = blocked || running || saving || !readable || !hasMenu;
   const expanded = open && !disabled;
   const isActive = (choice: PermissionChoice) => value?.active?.id === choice.id;
   const activeFact = value?.active && value.active.id !== value.requested.id ? `；当前生效 ${caption(value.active)}` : '';
-  const hint = !value ? '主机未报告会话权限' : running ? '运行中，停止或完成后可调整权限'
-    : saving ? '正在请求权限…' : !readable || !hasMenu ? '主机未报告可选权限'
-      : `会话权限，当前为${shown}${activeFact}${value.reason ? `；${value.reason}` : ''}`;
+  const hint = permissionHint(value, shown, activeFact, running, saving, readable);
 
   useLayoutEffect(() => {
     const popup = menu.current;
@@ -165,7 +172,7 @@ export function SessionPermissionPicker({ permissions, harness, running, blocked
     {value && hasMenu && <div ref={menu} id={menuId} className="session-permission-menu" popover="auto"
       role="menu" aria-label={title} onToggle={event => { if (event.newState === 'closed') setOpen(false); }} onKeyDown={navigate}
       onBlur={event => { if (event.relatedTarget !== chip.current && !event.currentTarget.contains(event.relatedTarget)) setOpen(false); }}>
-      <div className="session-permission-heading" aria-hidden="true">{title}（下次启动生效）</div>
+      <div className="session-permission-heading" aria-hidden="true">{value.presets.length ? `${title}（下次启动生效）` : title}</div>
       {value.reason && <p className="session-permission-note">{value.reason}</p>}
       {custom && <button type="button" role="menuitemradio" tabIndex={-1} aria-checked="true"
         aria-label={`${caption(custom)}${isActive(custom) ? '，当前生效' : ''}`} aria-description={custom.description} onClick={close}>

@@ -244,7 +244,7 @@ test('workflow permissions stay locked in the host, fork is refused, and edit-fr
   const metaFile = join(state, 'sessions', made.sessionId, 'meta.json');
   const before = readFileSync(metaFile, 'utf8');
   await assert.rejects(host.configurePermissions(presets.guard, () => {}),
-    (error: unknown) => error instanceof PfError && error.httpStatus === 409 && /权限已锁定/.test(error.detail));
+    (error: unknown) => error instanceof PfError && error.httpStatus === 409 && /权限不能换/.test(error.detail));
   assert.equal(readFileSync(metaFile, 'utf8'), before);
 
   await assert.rejects(command(service, owner, session, { type: 'fork', entryId: 'row-1' }),

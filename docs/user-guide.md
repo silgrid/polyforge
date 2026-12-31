@@ -161,7 +161,10 @@ permission, the pin and the agent stay, and scrolling back shows one conversatio
   「改后重发」. Tasks that were stopped for it do not come back by themselves.
 - **Messages before the line** can be neither edited nor used to open a new session from there.
 - The address of the session changes. Letters to the old one still arrive.
-- Only sessions you opened yourself can change; steps, ticket butlers and sessions started by others cannot.
+- **Where it works.** Every message box has the Harness, the permission, 「/」 and 「@」: also those of the liaison and of
+  the pages where you edit a workflow, an agent or a skill. The text you are editing stays as it is, saved or not.
+- **Where it does not.** A step and a ticket butler use what the workflow says, and a session another one started keeps
+  its own. Press the name of the Harness: it says why. A permission that is fixed says so the same way.
 
 ## Agents: sessions with a fixed brief
 
@@ -208,6 +211,7 @@ to any other.
   「编辑」 goes on with the conversation of the last time, also after a save, so you can ask why something was
   written as it is. 「放弃修改」 keeps it; 「丢弃」 on an agent never saved deletes it, and so does deleting the agent, with its versions.
   Do not type in one draft on two devices at once: the later text replaces the earlier.
+  The conversation can go on with another Harness, as [any session can](#changing-the-harness-of-a-session); that changes nothing in the agent.
 - **Let it start by itself.** An agent of your own can have an 开场消息: 「开始会话」 sends it
   as your first message once you pick a project. Write one for every project, and another
   for a project that needs its own. Without one the agent waits for you to speak.
@@ -285,6 +289,9 @@ session if it is idle. You can ask it to follow up.
   cannot take your words now, they stay in the box with the reason; send them again later. One that has done nothing for ten minutes gives its memory
   back; what you write then starts it again, a few seconds later, where it left off. It has no stop button:
   「打开完整会话」 goes to the session itself, where you can stop it, and 「回到那个会话」 on top of it leads back.
+- **From the `@` menu** you can name an agent too, and the session hands it the work. The menu shows the sessions of this
+  host and of other hosts, the agents and the files; on a wide screen in two columns, where → and ← change the column.
+  You can pick several. Where no agent can be started, the menu says why.
 - **In the `@` menu** a session another one started is left out of 本机会话, including the ones this session started,
   until what you type after the `@` finds it. They stay on their cards and in 「后台」.
 - **They ask you, not the session.** The card appears in the session that started it, with the name of the one that asks,
@@ -345,7 +352,7 @@ sidebar, shows them all.
 
 - **Change one.** 聊票, 回复格式, 写工作流, 写智能体 and 接入项目 have 「编辑」. As with an agent, you talk to the AI on
   the left and see the text on the right, or write there yourself; on a phone they are two tabs. Nothing counts until
-  you press 「保存」. What you leave is under 「没保存的」 at the top of the page.
+  you press 「保存」. What you leave is under 「没保存的」 at the top of the page. The conversation can go on with another Harness here too.
 - **What stays.** The name and 「什么时候用」 always follow the official ones: the AI finds the skill by them.
   用 Polyforge and 反馈问题 can only be read, and say why.
 - **Versions.** Each save that changes the text adds one to 「历史版本」, such as 「本地 20261231.1」. 「查看内容」 shows it,

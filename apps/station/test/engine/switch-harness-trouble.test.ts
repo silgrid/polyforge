@@ -325,12 +325,12 @@ test('a session that cannot change says why', T, async t => {
   w.store().update(row, { access: { ...presets.look, network: 'off' } });
   refused(await w.send(old, '接着做', 'antigravity'), /不能联网/);
   const helper = await w.start(old, '--harness', 'pi', '--text', '看改动');
-  refused(await w.send(helper, '接着做', 'codex'), /只有你自己开的会话/);
+  refused(await w.send(helper, '接着做', 'codex'), /这个会话是派出来的，不能换 Harness。/);
   w.latest(helper).settle();
-  for (const own of [{ dispatch: 'step' as const }, { kind: 'workflow' as const, workflow: { id: 'wf' } }, { kind: 'butler' as const, butler: { cell: 'c', project: 'p', generation: 1, wi: 'w' } }]) {
+  for (const own of [{ dispatch: 'step' as const }, { kind: 'butler' as const, butler: { cell: 'c', project: 'p', generation: 1, wi: 'w' } }]) {
     const other = await w.session('claude', '别的');
     Object.assign(w.row(other), own);
-    refused(await w.send(other, '接着做', 'codex'), /只有你自己开的会话/);
+    refused(await w.send(other, '接着做', 'codex'), /它用哪个 Harness 写在工作流里，这里不能换。/);
   }
   await w.services.sessions.patch(owner, { id: old, archived: true });
   refused(await w.send(old, '接着做', 'codex'), /已归档/);
