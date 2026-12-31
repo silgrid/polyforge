@@ -1,144 +1,165 @@
-// carries: packages/ui/src/kit/page-range.ts, packages/ui/src/workitem/dashboard/model.ts, packages/ui/src/workitem/dashboard/reads.ts, packages/ui/src/workitem/dashboard/*.tsx
+// carries: packages/ui/src/kit/page-range.ts, packages/ui/src/session/model/dashboard-sessions.ts, packages/ui/src/workitem/dashboard/board.ts, packages/ui/src/workitem/dashboard/reads.ts, packages/ui/src/workitem/dashboard/*.tsx, packages/ui/src/workitem/dashboard/pages/*.tsx
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import ts from 'typescript';
-import type { DashboardLiveJob, Row, RowLive } from '@polyforge/contract';
-import {
-  byModel, countText, filtered, groupPage, groupValue, itemNumber, modelText, sinceText, sortPage,
-  stepOverdue, stepOverdueMinutes, stepStartOf, stepText, tagged,
-} from '../src/workitem/dashboard/model.ts';
-import { formatDuration } from '../src/kit/format.ts';
+import type { Session, Workspace } from '@polyforge/contract';
 import { rangeText } from '../src/kit/page-range.ts';
-import { shownLens } from '../src/workitem/dashboard/model.ts';
-import { dashboardPaths } from '../src/workitem/dashboard/reads.ts';
+import { countLiveAgentSessions, waitingDashboardSessions } from '../src/session/model/dashboard-sessions.ts';
+import {
+  dashboardPages, followProjectFilter, isTicketIdle, matchesProject, pageScope, parseProjectFilter,
+  projectDisplay, projectKey,
+} from '../src/workitem/dashboard/board.ts';
+import { timeRange } from '../src/workitem/dashboard/charts/buckets.ts';
+import { dashApi } from '../src/workitem/dashboard/reads.ts';
 
 const forbiddenWords = ['工作站', '客户端', '宿主机', 'Cell'];
-const row = (id: string, extra: Partial<Row> = {}): Row => ({ id, slug: `polyforge#${id.slice(3)}`, project: 'polyforge', goal: id, status: 'running', ...extra });
+const HOUR = 60 * 60_000;
 
-test('the lens: an admin opens on 运维视角, anyone else on 只看我的, until a choice is saved', { timeout: 10_000 }, () => {
-  assert.equal(shownLens(undefined, true), 'ops');
-  assert.equal(shownLens(undefined, false), 'mine');
-  assert.equal(shownLens(undefined, undefined), undefined);
-  assert.equal(shownLens('mine', true), 'mine');
-  assert.equal(shownLens('ops', false), 'ops');
+test('the five pages are overview, tickets, tasks, agents and links; only tickets and links switch between mine and team', () => {
+  assert.deepEqual(dashboardPages.map(page => [page.id, page.label]), [
+    ['overview', '总览'],
+    ['tickets', '工单'],
+    ['tasks', '任务'],
+    ['agents', '智能体'],
+    ['links', '协作'],
+  ]);
+  assert.equal(pageScope('overview', 'team'), 'mine');
+  assert.equal(pageScope('tasks', 'team'), 'mine');
+  assert.equal(pageScope('agents', 'team'), 'mine');
+  assert.equal(pageScope('tickets', 'team'), 'team');
+  assert.equal(pageScope('links', 'team'), 'team');
+  assert.equal(pageScope('tickets', 'mine'), 'mine');
 });
 
-test('a count reads — when unknown and 200+ when its read stopped at 200', { timeout: 10_000 }, () => {
-  assert.equal(countText(null), '—');
-  assert.equal(countText(undefined), '—');
-  assert.equal(countText(0), '0');
-  assert.equal(countText(200, true), '200+');
-  assert.equal(countText(37), '37');
+test('project keys and filters match all, a whole AIHub, or one project, keeping unprojected rows only under all', () => {
+  assert.equal(projectKey('team', '商城前端'), 'team/商城前端');
+  assert.deepEqual(parseProjectFilter(''), { kind: 'all' });
+  assert.deepEqual(parseProjectFilter('hub:team'), { kind: 'hub', profile: 'team' });
+  assert.deepEqual(parseProjectFilter('team/商城前端'), { kind: 'project', profile: 'team', project: '商城前端' });
+
+  assert.equal(matchesProject('team/商城前端', ''), true);
+  assert.equal(matchesProject(undefined, ''), true);
+  assert.equal(matchesProject('team/商城前端', 'hub:team'), true);
+  assert.equal(matchesProject('out/会员小程序', 'hub:team'), false);
+  assert.equal(matchesProject(undefined, 'hub:team'), false);
+  assert.equal(matchesProject('team/商城前端', 'team/商城前端'), true);
+  assert.equal(matchesProject('team/订单服务', 'team/商城前端'), false);
+  assert.equal(matchesProject(undefined, 'team/商城前端'), false);
 });
 
-test('spans of time are coarse and Chinese', { timeout: 10_000 }, () => {
-  const spanText = (seconds: number) => formatDuration(seconds * 1000, true);
-  assert.equal(spanText(45), '45 秒');
-  assert.equal(spanText(39 * 60 + 5), '39 分钟');
-  assert.equal(spanText(2 * 3600 + 34 * 60), '2 小时 34 分');
-  assert.equal(spanText(3 * 86_400 + 2 * 3600), '3 天 2 小时');
-  assert.equal(spanText(-5), '0 秒');
-  assert.equal(formatDuration(3 * 60_000 + 5_000), '3 分 5 秒');
-  assert.equal(sinceText('2026-12-05T10:00:00Z', Date.parse('2026-12-05T10:25:00Z')), '25 分钟');
-  assert.equal(sinceText(undefined, 0), undefined);
+test('switching to team follows the chosen project to its AIHub, clearing a built-in project', () => {
+  const hubs = [
+    { profile: 'team', name: '团队', builtin: false, projects: ['商城前端'] },
+    { profile: 'out', name: '外包', builtin: false, projects: ['会员小程序'] },
+    { profile: 'own', name: '内置 AIHub', builtin: true, projects: ['个人笔记'] },
+  ];
+  assert.deepEqual(followProjectFilter('out/会员小程序', 'team', hubs, 'team'), { hub: 'out', project: 'out/会员小程序' });
+  assert.deepEqual(followProjectFilter('hub:out', 'team', hubs, 'team'), { hub: 'out', project: '' });
+  assert.deepEqual(followProjectFilter('own/个人笔记', 'team', hubs, 'team'), { hub: 'team', project: '' });
+  assert.deepEqual(followProjectFilter('hub:own', 'team', hubs, 'team'), { hub: 'team', project: '' });
+  assert.deepEqual(followProjectFilter('team/商城前端', 'mine', hubs, 'out'), { hub: 'out', project: 'team/商城前端' });
 });
 
-const live = (extra: Partial<RowLive> = {}): RowLive =>
-  ({ state: 'running', step: 'build', round: 1, harness: 'pi', model: 'glm-5.3', stepStartedAt: '', throttled: false, ...extra });
+test('timeRange aligns today, 7d and 30d to calendar days and compares today against yesterday up to the same time', () => {
+  const now = new Date(2026, 11, 31, 14, 30, 0).getTime();
+  const today = timeRange('today', now);
+  assert.equal(today.from, new Date(2026, 11, 31, 0, 0, 0).getTime());
+  assert.equal(today.to, now);
+  assert.equal(today.before, new Date(2026, 11, 30, 0, 0, 0).getTime());
+  assert.equal(today.beforeTo, new Date(2026, 11, 30, 14, 30, 0).getTime());
 
-test('a current step past 60 minutes is overdue, exactly 60 is not; its start is its host\'s live summary\'s (v2 §18-Q4)', { timeout: 10_000 }, () => {
-  assert.equal(stepOverdueMinutes, 60);
-  const now = Date.parse('2026-12-05T12:00:00Z');
-  const at = (startedAt: string) => row('wi_1', { live: live({ stepStartedAt: startedAt }) });
-  assert.equal(stepOverdue(at('2026-12-05T11:00:00Z'), now), false);
-  assert.equal(stepOverdue(at('2026-12-05T10:59:59Z'), now), true);
-  assert.equal(stepOverdue(at('2026-12-05T11:00:00.001Z'), now), false);
-  assert.equal(stepOverdue(at('2026-12-05T10:59:59.999Z'), now), true);
-  assert.equal(stepOverdue(row('wi_2', { startedAt: '2026-12-05T01:00:00Z' }), now), false);
-  assert.equal(stepOverdue(row('wi_3', { live: live() }), now), false);
-  assert.equal(stepStartOf(row('wi_3', { live: live() })), undefined);
-  assert.equal(stepOverdue(row('wi_4', { local: {}, live: live({ stepStartedAt: '2026-12-05T10:00:00Z' }) }), now), true);
+  const week = timeRange('7d', now);
+  assert.equal(week.days, 7);
+  assert.equal(week.from, new Date(2026, 11, 25, 0, 0, 0).getTime());
+  assert.equal(week.before, new Date(2026, 11, 18, 0, 0, 0).getTime());
+
+  const month = timeRange('30d', now);
+  assert.equal(month.days, 30);
+  assert.equal(month.from, new Date(2026, 11, 2, 0, 0, 0).getTime());
 });
 
-test('dev.31 live faces: model and step words, and 现在在跑 per model', { timeout: 10_000 }, () => {
-  assert.equal(modelText(live({ harness: 'claude', model: 'claude-opus-5-5' })), 'Claude Code · claude-opus-5-5');
-  assert.equal(modelText(live({ harness: 'antigravity', model: 'gemini-4-neon-low' })), 'Antigravity · gemini-4-neon-low');
-  assert.equal(modelText(live({ model: '' })), 'Pi · 默认模型');
-  assert.equal(modelText(undefined), undefined);
-  assert.equal(stepText(live({ step: 'build', round: 2 }), step => `「${step}」`), '「build」（第 2 轮）');
-  assert.equal(stepText(live({ step: '' }), step => step), undefined);
-  const job = (wi: string, extra: Partial<RowLive>): DashboardLiveJob => ({ ...live(extra), wi, slug: wi, project: 'polyforge', machine: 'm' });
-  assert.deepEqual(byModel([job('a', {}), job('b', { throttled: true }), job('c', { harness: 'claude', model: 'opus' }), job('d', { harness: '', model: '' })]), [
-    { model: 'Pi · glm-5.3', running: 2, throttled: 1 },
-    { model: 'Claude Code · opus', running: 1, throttled: 0 },
-    { model: '未上报', running: 1, throttled: 0 },
+test('live agent session count and waiting sessions apply the session rules and project attribution', () => {
+  const workspaces: Workspace[] = [
+    { id: 'w1', path: '/ws/one', name: 'one', bindings: [{ profile: 'team', projects: ['商城前端'] }] },
+    { id: 'w2', path: '/ws/multi', name: 'multi', bindings: [{ profile: 'team', projects: ['商城前端', '订单服务'] }] },
+  ];
+  const base: Omit<Session, 'id' | 'title'> = {
+    cwd: '/ws/one', harness: 'claude', archived: false, workspace: '/ws/one', general: false,
+  };
+  const sessions: Session[] = [
+    { ...base, id: 's-agent', title: '审代码', agent: { id: 'review', name: '审代码', project: 'team/订单服务' } },
+    { ...base, id: 's-started', title: '派出去的', startedBy: 's-main' },
+    { ...base, id: 's-step', title: '步骤', agent: { id: 'code', name: '改代码' }, fromStep: { run: 'r1' } },
+    { ...base, id: 's-butler', title: '管家', run: { hub: 'team', project: '移动端', wi: 'wi_1' } },
+    { ...base, id: 's-multi', title: '多项目', cwd: '/ws/multi', workspace: '/ws/multi' },
+    { ...base, id: 's-liaison', title: '联络官', agent: { id: 'liaison', name: '联络官', project: 'team/商城前端' } },
+  ];
+  assert.equal(countLiveAgentSessions(sessions, ['s-agent', 's-step', 's-butler'], ['s-started']), 2);
+  const waiting = waitingDashboardSessions(sessions, ['s-agent', 's-started', 's-butler', 's-multi', 's-liaison'], workspaces);
+  assert.deepEqual(waiting.map(item => [item.id, item.project]), [
+    ['s-agent', 'team/订单服务'],
+    ['s-started', 'team/商城前端'],
+    ['s-butler', 'team/移动端'],
+    ['s-multi', undefined],
+    ['s-liaison', undefined],
   ]);
 });
 
-test('dev.31 running rows filter and group by step, harness, model and machine over all of them; 仅看 rate-limited', { timeout: 10_000 }, () => {
-  const rows = [row('wi_1', { machine: 'm-a', live: live({ step: 'build' }) }), row('wi_2', { machine: 'm-b', live: live({ step: 'review', harness: 'claude', model: 'opus', throttled: true }) }),
-    row('wi_3', { machine: 'm-a'}), row('wi_4', { machine: 'm-b', local: {}, live: live({}) })];
-  assert.equal(groupValue(rows[1]!, 'harness'), 'Claude Code');
-  assert.equal(groupValue(rows[2]!, 'step'), undefined);
-  assert.deepEqual(filtered(rows, { model: 'Pi · glm-5.3' }).map(item => item.id), ['wi_1', 'wi_4']);
-  assert.deepEqual(filtered(rows, { machine: 'm-b', step: 'review' }).map(item => item.id), ['wi_2']);
-  assert.deepEqual(filtered(rows, {}).length, 4);
-  assert.deepEqual(groupPage(rows, 'step').map(group => [group.label, group.rows.length]), [['步骤：build', 2], ['步骤：review', 1], ['步骤：未上报', 1]]);
-  assert.deepEqual(groupPage(rows, 'model').map(group => group.label), ['模型：Pi · glm-5.3', '模型：Claude Code · opus', '模型：未上报']);
-  assert.deepEqual(tagged(rows, { kind: 'throttled' }, undefined).map(item => item.id), ['wi_2']);
+test('a doing ticket idle for over a day is flagged, while 23 hours or waiting tickets are not', () => {
+  const now = Date.UTC(2026, 11, 31, 12, 0, 0);
+  assert.equal(isTicketIdle(now - 25 * HOUR, 'doing', now), true);
+  assert.equal(isTicketIdle(now - 23 * HOUR, 'doing', now), false);
+  assert.equal(isTicketIdle(now - 48 * HOUR, 'waiting', now), false);
+  assert.equal(isTicketIdle(now - 48 * HOUR, 'done', now), false);
 });
 
-test('a page of 执行: the longest running first, the longest queued first, within the page', { timeout: 10_000 }, () => {
-  const running = [row('wi_1', { startedAt: '2026-12-05T10:20:00Z' }), row('wi_2', { startedAt: '2026-12-05T09:00:00Z' }), row('wi_3'),
-    row('wi_4', { startedAt: '2026-12-05T10:00:00Z' })];
-  assert.deepEqual(sortPage(running, 'running').map(item => item.id), ['wi_2', 'wi_4', 'wi_1', 'wi_3']);
-  const queued = [row('wi_5', { status: 'ready', updatedAt: '2026-12-05T10:00:00Z' }), row('wi_6', { status: 'ready', updatedAt: '2026-12-05T08:00:00Z' })];
-  assert.deepEqual(sortPage(queued, 'ready').map(item => item.id), ['wi_6', 'wi_5']);
+test('project display prefixes the AIHub name only when more than one AIHub is connected', () => {
+  const two = [
+    { profile: 'team', name: '团队', builtin: false, projects: ['商城前端'] },
+    { profile: 'out', name: '外包', builtin: false, projects: ['会员小程序'] },
+  ];
+  assert.equal(projectDisplay('team/商城前端', two), '团队·商城前端');
+  assert.equal(projectDisplay('team/商城前端', two.slice(0, 1)), '商城前端');
 });
 
-test('grouping a page by project, workflow or machine keeps the first appearance order and names the group', { timeout: 10_000 }, () => {
-  const rows = [row('wi_1', { bundle: 'develop', machine: 'm-a' }), row('wi_2', { project: 'sandbox', slug: 'sandbox#2', local: {} }),
-    row('wi_3', { bundle: 'develop', machine: 'm-a' })];
-  assert.deepEqual(groupPage(rows, 'none').map(group => [group.label, group.rows.length]), [['', 3]]);
-  assert.deepEqual(groupPage(rows, 'project').map(group => [group.label, group.rows.map(item => item.id)]),
-    [['项目：polyforge', ['wi_1', 'wi_3']], ['项目：sandbox', ['wi_2']]]);
-  assert.deepEqual(groupPage(rows, 'bundle').map(group => group.label), ['工作流：develop', '工作流：无']);
-  assert.deepEqual(groupPage(rows, 'machine').map(group => group.label), ['机器：m-a', '机器：本机']);
-  assert.equal(itemNumber(rows[1]), '#2');
-});
-
-test('「仅看」 narrows the page: the work items stale machines hold, or one machine', { timeout: 10_000 }, () => {
-  const rows = [row('wi_1', { machine: 'm-old' }), row('wi_2', { machine: 'm-ok' }), row('wi_3', { machine: 'm-ok' })];
-  const stale = { machines: ['m-old'], items: ['wi_3'] };
-  assert.deepEqual(tagged(rows, { kind: 'stale' }, stale).map(item => item.id), ['wi_1', 'wi_3']);
-  assert.deepEqual(tagged(rows, { kind: 'machine', machine: 'm-ok' }, stale).map(item => item.id), ['wi_2', 'wi_3']);
-  assert.equal(tagged(rows, undefined, stale).length, 3);
-});
-
-test('the range line: 第 26–50 条，共 112 条; without a total only the range', { timeout: 10_000 }, () => {
+test('the range line: 第 26–50 条，共 112 条; without a total only the range', () => {
   assert.equal(rangeText(1, 25, 25, '112'), '第 26–50 条，共 112 条');
   assert.equal(rangeText(0, 7, 25, '200+'), '第 1–7 条，共 200+ 条');
   assert.equal(rangeText(2, 3, 25), '第 51–53 条');
   assert.equal(rangeText(0, 0, 25, '0'), '共 0 条');
 });
 
-test('the host paths carry only the parameters given, the cursor as it came', { timeout: 10_000 }, () => {
-  assert.equal(dashboardPaths.overview('team', 'ops'), '/api/dashboard?profile=team&lens=ops');
-  assert.equal(dashboardPaths.active('team', 'running', 'mine', { project: 'polyforge', bundle: 'develop', cursor: 'c/2+=' }),
-    '/api/dashboard/active?profile=team&status=running&project=polyforge&bundle=develop&lens=mine&cursor=c%2F2%2B%3D');
-  assert.equal(new URL(dashboardPaths.active('team', 'ready', 'ops', { cursor: 'c/2+=' }), 'http://x').searchParams.get('cursor'), 'c/2+=');
-  assert.equal(dashboardPaths.machines('team'), '/api/dashboard/machines?profile=team');
-  assert.equal(dashboardPaths.agents('team'), '/api/dashboard/agents?profile=team');
+test('dashboard API paths carry only the parameters given', () => {
+  assert.equal(dashApi.runs({ from: 10, to: 20, before: 0 }), '/api/dashboard/runs?from=10&to=20&before=0');
+  assert.equal(dashApi.runs({ agent: 'code:v2' }), '/api/dashboard/runs?agent=code%3Av2');
+  assert.equal(dashApi.turns(10, 20), '/api/dashboard/turns?from=10&to=20');
+  assert.equal(dashApi.quota(), '/api/dashboard/quota');
+  assert.equal(dashApi.tasks(10, 20, 0), '/api/dashboard/tasks?from=10&to=20&before=0');
+  assert.equal(dashApi.links(10, 20), '/api/dashboard/links?from=10&to=20');
+  assert.equal(dashApi.tickets('team', 10, 20, 0, 'mine'), '/api/dashboard/tickets?profile=team&from=10&to=20&before=0&scope=mine');
+  assert.equal(dashApi.work(10, 20), '/api/dashboard/work?from=10&to=20');
+  assert.equal(dashApi.ticket('team', 'wi_501'), '/api/dashboard/ticket?hub=team&wi=wi_501');
+  assert.equal(dashApi.team('team', 10, 20), '/api/dashboard/team?profile=team&from=10&to=20');
+  assert.equal(dashApi.agents('team'), '/api/dashboard/agents?profile=team');
+  assert.equal(dashApi.item('team', 'wi_501'), '/api/dashboard/item?profile=team&wi=wi_501');
 });
 
-const sources = (dir: URL) => readdirSync(dir).filter(name => /\.tsx?$/.test(name));
+function collectSources(dir: URL, prefix = ''): { file: string; url: URL }[] {
+  const out: { file: string; url: URL }[] = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const next = new URL(entry.name + (entry.isDirectory() ? '/' : ''), dir);
+    if (entry.isDirectory()) out.push(...collectSources(next, `${prefix}${entry.name}/`));
+    else if (/\.tsx?$/.test(entry.name)) out.push({ file: `${prefix}${entry.name}`, url: next });
+  }
+  return out;
+}
 
-function sourceTexts() {
+test('no sentence of the dashboard says 工作站, 客户端, 宿主机 or Cell', () => {
   const dir = new URL('../src/workitem/dashboard/', import.meta.url);
   const texts: { file: string; text: string }[] = [];
-  for (const file of sources(dir)) {
-    const source = ts.createSourceFile(file, readFileSync(new URL(file, dir), 'utf8'), ts.ScriptTarget.Latest, true,
+  for (const { file, url } of collectSources(dir)) {
+    const source = ts.createSourceFile(file, readFileSync(url, 'utf8'), ts.ScriptTarget.Latest, true,
       file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
     const visit = (node: ts.Node) => {
       if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node) || ts.isTemplateHead(node) || ts.isTemplateMiddle(node)
@@ -147,24 +168,16 @@ function sourceTexts() {
     };
     visit(source);
   }
-  return texts;
-}
-
-test('no sentence of the dashboard says 工作站, 客户端, 宿主机 or Cell', { timeout: 10_000 }, () => {
-  const texts = sourceTexts();
-  assert.ok(texts.some(({ text }) => text.includes('只看我的')), 'the scan reads the sources');
+  assert.ok(texts.some(({ text }) => text.includes('总览')), 'the scan reads the sources');
   const found = texts.filter(({ text }) => forbiddenWords.some(word => text.includes(word)));
   assert.deepEqual(found, []);
 });
 
-test('the dashboard writes one thing, a machine\'s removal: no other request names a method, none bypasses hostJson', { timeout: 10_000 }, () => {
+test('the dashboard is read-only and never bypasses hostJson', () => {
   const dir = new URL('../src/workitem/dashboard/', import.meta.url);
-  for (const file of sources(dir)) {
-    const source = readFileSync(new URL(file, dir), 'utf8');
-    const removal = "{ method: 'POST', body: { action: 'machine-remove', profile, machine } }";
-    assert.equal(source.split(removal).length - 1, file === 'reads.ts' ? 1 : 0, file);
-    const text = source.replace(removal, '');
-    assert.doesNotMatch(text, /\bmethod\s*:/, file);
-    assert.doesNotMatch(text, /\bfetch\(/, file);
+  for (const { file, url } of collectSources(dir)) {
+    const source = readFileSync(url, 'utf8');
+    assert.doesNotMatch(source, /\bmethod\s*:/, file);
+    assert.doesNotMatch(source, /\bfetch\(/, file);
   }
 });

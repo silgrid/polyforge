@@ -48,30 +48,18 @@ test('the top bar: the host, four tools, the system notices and the theme menu, 
   await expect(drawer(page).getByRole('button', { name: '在 work 新建会话', exact: true })).toBeVisible();
 });
 
-test('大盘 on a phone: 运行态势 and 我的工单 only, its actions under 「⋯」; no ops view, no filters, no 「去设置 ›」', async ({ page }) => {
+test('dashboard on a phone: all five pages, same range and project filters as desktop, mine/team on 工单 and 协作 only', async ({ page }) => {
   await fromDrawer(page, '大盘');
   const dash = page.getByRole('main', { name: '大盘', exact: true });
-  await expect(dash.getByRole('navigation', { name: 'AIHub 子页' }).getByRole('button')).toHaveText(['运行态势', '我的工单']);
-  await expect(dash.locator('.dash-overview > .dash-metrics > .dash-metric')).toHaveCount(4);
-  expect(await dash.locator('.dash-overview > .dash-metrics > .dash-metric').evaluateAll(cards => cards.map(card => card.getAttribute('aria-label'))))
-    .toEqual(['我的运行中', '我的就绪', '失联', '限流中']);
-  await expect(dash.getByRole('group', { name: '视角' })).toHaveCount(0);
-  await expect(dash.getByRole('combobox', { name: '项目' })).toHaveCount(0);
-  await expect(dash.getByRole('button', { name: /去设置/ })).toHaveCount(0);
-  await dash.locator('summary[aria-label="更多"]').click();
-  const menu = page.getByRole('menu');
-  await expect(menu.getByRole('menuitem')).toHaveText(['刷新', '管理 AIHub 连接']);
-  for (const item of await menu.getByRole('menuitem').all()) expect((await item.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-  await expect(menu).toContainText('以 林 身份');
-  await page.keyboard.press('Escape');
-  await dash.getByRole('navigation', { name: 'AIHub 子页' }).getByRole('button', { name: '我的工单', exact: true }).click();
-  await expect(dash.getByRole('group', { name: '状态' }).getByRole('button')).toHaveCount(4);
-  expect(await dash.getByRole('combobox').evaluateAll(boxes => boxes.map(box => box.getAttribute('aria-label')))).toEqual(['AIHub']);
-  const card = dash.locator('.dash-phone-card').first();
-  expect((await card.boundingBox())!.height).toBeLessThanOrEqual(80);
-  await card.getByRole('button').click();
-  await expect(dash.getByRole('button', { name: '返回列表', exact: true })).toBeVisible();
-  await expect(dash.getByRole('navigation', { name: 'AIHub 子页' })).toBeHidden();
+  const nav = dash.getByRole('navigation', { name: '大盘', exact: true });
+  await expect(nav.getByRole('button')).toHaveCount(5);
+  await expect(dash.getByRole('group', { name: '看多久', exact: true })).toBeVisible();
+  await expect(dash.getByRole('combobox', { name: '项目', exact: true })).toBeVisible();
+  await expect(dash.getByRole('group', { name: '看谁的', exact: true })).toHaveCount(0);
+  await nav.getByRole('button', { name: /^工单/ }).click();
+  await expect(dash.getByRole('group', { name: '看谁的', exact: true })).toBeVisible();
+  await dash.getByRole('group', { name: '看谁的', exact: true }).getByRole('button', { name: '全队', exact: true }).click();
+  await expect(dash.getByRole('combobox', { name: 'AIHub', exact: true })).toBeVisible();
 });
 
 test('设置 lists no desktop page; 外观, 连接 and Git 与 GitHub show no desktop row @phone-390-only', async ({ page }) => {

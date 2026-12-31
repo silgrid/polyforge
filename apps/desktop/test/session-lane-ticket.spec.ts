@@ -1,7 +1,6 @@
-// carries: packages/ui/src/workitem/WorkItemsView.tsx, packages/ui/src/workitem/labels.tsx, packages/ui/src/workitem/dashboard/*, packages/ui/src/execution/PrepReady.tsx, packages/ui/src/execution/QueueTab.tsx, packages/contract/src/session-lane.ts
+// carries: packages/ui/src/workitem/WorkItemsView.tsx, packages/ui/src/workitem/labels.tsx, packages/ui/src/execution/PrepReady.tsx, packages/ui/src/execution/QueueTab.tsx, packages/contract/src/session-lane.ts
 import { expect, test } from '@playwright/test';
 import type { Browser, Page } from '@playwright/test';
-import { dashState, routeDashboard } from './aihub-dashboard-fixture.ts';
 import { at, cardOf, openPane, pane, queueCard, tool, toQueue, toRunning } from './run-world.ts';
 
 test.describe.configure({ timeout: 60_000 });
@@ -106,27 +105,3 @@ async function onPhone(browser: Browser, baseURL: string | undefined, run: (page
   try { await run(await context.newPage()); } finally { await context.close(); }
 }
 test('主会话的票在 412 宽的手机上一样', ({ browser, baseURL }) => onPhone(browser, baseURL, page => walk(page, '412', true)));
-
-test('AIHub 页上主会话的票：列表、按工作流筛选和分组、详情都写「主会话」，筛选发的仍是 session', async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
-  const state = dashState();
-  state.rows.running[0] = { ...state.rows.running[0]!, id: 'wi_h712', slug: 'polyforge#712', goal: '安装说明补一句', bundle: 'session', live: undefined,
-    startedAt: '2026-12-01T00:00:00Z' };
-  const requests = await routeDashboard(page, state);
-  const cell = { id: 'default', name: 'default', state: 'serving', server: 'https://aihub.example.test/', limit: 0, effectiveLimit: 8, workspaces: [] };
-  expect((await page.request.post('/__fixture/reset', { data: { settings: { cells: [cell], canAddCells: true, canWriteCells: true },
-    workspaces: { cells: [{ profile: 'default', state: 'serving', configHash: 'sha-1' }] } } })).ok()).toBe(true);
-  expect((await page.request.post('/api/web-auth', { data: { password: 'fixture-secret' } })).ok()).toBe(true);
-  await page.goto('/');
-  await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: '大盘', exact: true }).click();
-  const dash = page.getByRole('main', { name: '大盘', exact: true });
-  await dash.getByRole('navigation', { name: 'AIHub 子页' }).getByRole('button', { name: '执行', exact: true }).click();
-  const line = dash.getByRole('table', { name: '执行列表' }).locator('tbody tr', { hasText: '#712' });
-  await expect(line.locator('td[data-label="项目 · 工作流"] small')).toHaveText('主会话');
-  await dash.getByRole('combobox', { name: '分组' }).selectOption('bundle');
-  await expect(dash.locator('.dash-group').filter({ hasText: '主会话' })).toHaveCount(1);
-  await dash.getByRole('combobox', { name: '工作流', exact: true }).selectOption({ label: '主会话' });
-  await expect.poll(() => requests.some(({ path, params }) => path === '/api/dashboard/active' && params.bundle === 'session')).toBe(true);
-  await line.getByRole('button').click();
-  await expect(dash.getByRole('region', { name: '工单详情' }).locator('.dash-fields')).toContainText('工作流主会话');
-});

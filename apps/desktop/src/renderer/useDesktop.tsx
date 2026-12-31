@@ -34,7 +34,7 @@ import { useHostConnection } from './useHostConnection.ts';
 import { openInFilesFailure, probeSessionPath, resolveOpenInFiles, targetLine } from '@polyforge/ui/kit/browser';
 import type { FileReveal, FilesWorkspace, OpenInFiles, OpenWorkItem } from '@polyforge/ui/kit/browser';
 import type { SidebarSide } from '@polyforge/ui/kit/components';
-import { addMention, draftWith, latestStretchOf, initialPaneLayout, isSessionTab, isWebTab, listPanes, reducePanes, restorePaneLayout, savePaneLayout, webTab } from '@polyforge/ui/session/model';
+import { addMention, countLiveAgentSessions, draftWith, latestStretchOf, initialPaneLayout, isSessionTab, isWebTab, listPanes, reducePanes, restorePaneLayout, savePaneLayout, waitingDashboardSessions, webTab } from '@polyforge/ui/session/model';
 import type { PaneAction } from '@polyforge/ui/session/model';
 import { applyDocumentPreferences, terminalPreferences } from '@polyforge/ui/kit/state';
 import { cellLabel, useHighDpi } from '@polyforge/ui/kit/browser';
@@ -780,9 +780,19 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
 
   function showDashboard(agent?: string) {
     setDashboardAgent(agent);
+    if (agent) clientStore.update({ dashboardTab: 'agents' });
     setMobileNav(false);
     setCenterPage('aihub');
   }
+
+  const dashboardLiveAgents = useMemo(
+    () => countLiveAgentSessions(all, connection?.list.running ?? [], connection?.list.awaiting ?? []),
+    [all, connection?.list.running, connection?.list.awaiting],
+  );
+  const dashboardWaitingSessions = useMemo(
+    () => waitingDashboardSessions(all, connection?.list.awaiting ?? [], registered),
+    [all, connection?.list.awaiting, registered],
+  );
 
   function showPreview() {
     setMobileNav(false);
@@ -915,7 +925,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     workflowsOpen, agentsOpen, skillsOpen, agentsClient, aihubOpen, railFolded, foldRail, railTitle, workspaceState, workspaceIndex, removedWorkspaceTitle, root,
     listed, selected, session, sessionPlace, filteredCount, agedCount, term, activity,
     archivedGroups, archivedCount, archiveOpen, directoryRows, deletedRows, generalRows, agentRows, dutyRows, agentGroups, workspaceGroups, openGroup, agentsExpanded, railActivity, railPlace,
-    generalOpen, workspacesOpen, abilitiesOpen, deletedOpen, shownCount, workstationSettings, sessionTitle, dashboardAgent,
+    generalOpen, workspacesOpen, abilitiesOpen, deletedOpen, shownCount, workstationSettings, sessionTitle, dashboardAgent, dashboardLiveAgents, dashboardWaitingSessions,
     canCreate, open, openWorkspaceAdd, configureWorkspace, openSettings, showMemory, showWorkItems, showWorkflows,
     showAgents, showSkills, showDashboard, showPreview, setPreviewOrigin, webTabs, openWebTab, toggleGroup, openSession, renameSession,
     askArchive, setArchived, archiveSession, publishSession, pinSession, reload, pulledRefresh, listPull, newSession,
@@ -929,7 +939,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     shellRef, terminalButton, terminalOpen, terminalHeight, terminalMinHeight, terminalMaxHeight,
     openTerminal, toggleTerminal, closeTerminal, resizeTerminal, clearTerminalRequest,
     terminalRequest, setTerminalRequest, toolButtons, focusPanel, forkAttempts, busy, modalError, setMobileNav,
-    mobileNavButton, viewport, workItemFocus, setWorkItemFocus, letterAt, setLetterAt, runningJobFocus, setRunningJobFocus, navFromBack,
+    mobileNavButton, viewport, workItemFocus, setWorkItemFocus, setDashboardAgent, letterAt, setLetterAt, runningJobFocus, setRunningJobFocus, navFromBack,
     setCenterPage, conversations, stationMenu, harnessOptions, startHarness, reportTeamUnread, panel, panelOpen, butlers,
     runPanel, confirming, attention, cards, cardProjects, leftWidth, rightMax, rightWidth, shellStyle, registered, placed, panes,
     groupLabel: (row: Session) => groupLabel(row, registered), placeLabel: (row: Session) => placeLabel(row, registered), narrow, erasingRunning, keptWorktrees, currentDirectory, dataScope, dataConnectionAction,

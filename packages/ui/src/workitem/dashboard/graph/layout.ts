@@ -58,8 +58,8 @@ function compareText(a: string, b: string): number {
 }
 
 function columnOf(kind: LinkNode['kind']): Column {
-  if (kind === 'person' || kind === 'timer') return 0;
-  if (kind === 'session') return 1;
+  if (kind === 'person') return 0;
+  if (kind === 'session' || kind === 'timer') return 1;
   return 2;
 }
 
@@ -338,7 +338,7 @@ function computeColumnGeometry(
   if (activeCols.length === 3) {
     const tier = small ? 'small' : width < 760 ? 'mid' : 'wide';
     const [baseW0, w1, w2] = THREE_COL_WIDTHS[tier];
-    const wideCol0 = small && columns[0]!.some(node => node.kind === 'timer' || Boolean(node.grouped));
+    const wideCol0 = small && columns[0]!.some(node => Boolean(node.grouped));
     const w0 = wideCol0 ? 60 : baseW0;
     const gap01 = Math.round((innerW - w0 - w1 - w2) * 0.48);
     x[0] = leftArcRoom;

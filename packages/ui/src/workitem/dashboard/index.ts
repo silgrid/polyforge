@@ -1,2 +1,20 @@
 export type { AgentContact } from './AgentsPage.tsx';
-export { DashboardView } from './DashboardView.tsx';
+export type {
+  DashboardFilter,
+  DashboardNavigateIntent,
+  DashboardPage,
+  DashboardPageProps,
+  DashboardRange,
+  DashboardReads,
+  DashboardScope,
+  DashboardWaitingAsk,
+  DashboardWaitingSession,
+  DrawerContent,
+  DrawerList,
+  DrawerTicket,
+  DrawerTicketEntry,
+  HubOption,
+  HubTicketsSlice,
+  ReadSlice,
+} from './board.ts';
+export { DashboardView, type DashboardViewProps } from './DashboardView.tsx';
