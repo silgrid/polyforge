@@ -6,7 +6,7 @@ import type {
   DrawerTicketEntry, HubOption,
 } from '../board.ts';
 import {
-  collectHubProblems, collectTicketEntries, failReasonLabels, hasWaitingAsk, isDoneInRange,
+  collectHubProblems, collectTicketEntries, failReasonLabels, hasWaitingAsk, hubsUnread, isDoneInRange,
   isLiveRun, matchesProject, parseProjectFilter, projectKey, ticketEffectiveAt, ticketMovedAt, turnEnd, waitingAskKeys,
   waitingSince,
 } from '../board.ts';
@@ -136,11 +136,7 @@ function collectTicketsOverview(
   const relevantHubs = parsed.kind === 'all' ? hubs : hubs.filter(hub => hub.profile === parsed.profile);
   const missedHubs = collectHubProblems(relevantHubs, reads.tickets);
   const ticketsGone = relevantHubs.length > 0 && missedHubs.length === relevantHubs.length;
-  const relevantProfiles = new Set(relevantHubs.map(hub => hub.profile));
-  const relevantSlices = reads.tickets.filter(slice => relevantProfiles.has(slice.profile));
-  const ticketsPending = !ticketsGone
-    && relevantHubs.length > 0
-    && !relevantSlices.some(slice => slice.value !== undefined);
+  const ticketsPending = hubsUnread(relevantHubs, reads.tickets, missedHubs);
 
   const askKeys = waitingAskKeys(waitingAsks);
   const isIdle = (e: DrawerTicketEntry) => {

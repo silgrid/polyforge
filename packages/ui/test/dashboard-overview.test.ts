@@ -22,6 +22,7 @@ import type {
   HubTicketsSlice,
   ReadSlice,
 } from '../src/workitem/dashboard/board.ts';
+import { HostError } from '../src/kit/host-login.ts';
 import { timeRange } from '../src/workitem/dashboard/charts/buckets.ts';
 import { buildOverviewModel, collectAlerts, openTicketsAt } from '../src/workitem/dashboard/pages/overview-data.ts';
 
@@ -401,4 +402,16 @@ test('activeBefore counts tickets open at filter.from, waiting tickets with work
   });
   assert.equal(loadingModel.ticketsPending, true);
   assert.equal(loadingModel.ticketsGone, false);
+
+  const secondHub: HubOption = { profile: 'second', name: '第二个', builtin: false, projects: [] };
+  const halfRead = (second: Partial<HubTicketsSlice>) => buildOverviewModel({
+    filter,
+    now: NOW,
+    hubs: [...hubs, secondHub],
+    reads: { ...reads, tickets: [...reads.tickets, { profile: 'second', name: '第二个', builtin: false, reading: false, refresh: () => {}, ...second }] },
+    waitingAsks: [],
+    waitingSessions: [],
+  });
+  assert.equal(halfRead({ reading: true }).ticketsPending, true);
+  assert.equal(halfRead({ error: new HostError('连不上') }).ticketsPending, false);
 });

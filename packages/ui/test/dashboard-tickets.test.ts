@@ -209,4 +209,16 @@ test('distinguishes waiting for you from waiting for another owner, handles work
   assert.equal(mateInTeam.work, undefined);
   assert.equal(mateInTeam.hasTrack, false);
   assert.deepEqual(team.mains, []);
+
+  const read = sliceOf('team', '团队', { profile: 'team', people, projects: ['商城前端'], tickets, before: {} });
+  const unread = { profile: hubs[1]!.profile, name: hubs[1]!.name, builtin: hubs[1]!.builtin, reading: true, refresh: () => {} };
+  const loadingOf = (scope: 'mine' | 'team', slices: HubTicketsSlice[]) => buildTicketsSummary({
+    filter: filterOf(scope === 'team' ? { scope, hub: 'team' } : { scope }),
+    now: NOW,
+    hubs,
+    reads: { tickets: slices, work: { value: undefined, reading: false, refresh: () => {} } },
+    waitingAsks: [],
+  }).loading;
+  assert.equal(loadingOf('mine', [read, unread]), true);
+  assert.equal(loadingOf('team', [read, unread]), false);
 });

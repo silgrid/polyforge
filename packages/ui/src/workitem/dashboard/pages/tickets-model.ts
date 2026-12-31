@@ -9,7 +9,7 @@ import type {
   HubTicketsSlice,
 } from '../board.ts';
 import {
-  collectHubProblems, hasWaitingAsk, isDoneInRange, matchesProject, parseProjectFilter,
+  collectHubProblems, hasWaitingAsk, hubsUnread, isDoneInRange, matchesProject, parseProjectFilter,
   projectDisplay, projectKey, stepMeta, uniqueAgents, waitingAskKeys,
 } from '../board.ts';
 import { bucketItems, timeBuckets, type TimeBucket } from '../charts/buckets.ts';
@@ -232,8 +232,7 @@ export function buildTicketsSummary(input: {
   const madeGroups = bucketItems(buckets, allRows, row => row.ticket.created);
   const doneGroups = bucketItems(buckets, done, row => row.ticket.closed);
   const { spanBuckets, medianTookMs } = buildSpanBuckets(done);
-  const loading = reads.tickets.length > 0
-    && reads.tickets.every(slice => slice.reading && slice.value === undefined && slice.error === undefined);
+  const loading = hubsUnread(relevantHubs, reads.tickets, missedHubs);
 
   return {
     buckets,

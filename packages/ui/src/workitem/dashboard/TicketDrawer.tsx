@@ -1,13 +1,13 @@
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 import type { Harness, RunState, TrailRow } from '@polyforge/contract';
-import { formatDuration, relativeTime, usePolledRead, type OpenWorkItem } from '@polyforge/ui/kit/browser';
+import { formatDuration, usePolledRead, type OpenWorkItem } from '@polyforge/ui/kit/browser';
 import { Button, SafeSessionMarkdown } from '@polyforge/ui/kit/components';
 import type { DashboardWaitingAsk, DrawerTicketEntry, HubOption } from './board.ts';
 import { failReasonLabels, isLiveRun, projectDisplay, projectKey, ticketEffectiveAt, ticketMovedAt, turnEnd } from './board.ts';
 import { SliceBody } from './parts/index.ts';
 import { readTicketItem, readTrail } from './reads.ts';
-import { idleText } from './words.ts';
+import { idleText, whenText } from './words.ts';
 
 export function ticketIdleNote(entry: Pick<DrawerTicketEntry, 'ticket' | 'work'>, now: number, hasAsk = false): string | undefined {
   const effectiveAt = ticketEffectiveAt(entry.ticket, entry.work, hasAsk);
@@ -71,7 +71,7 @@ function OrderTrail({ rows, now, onOpenSession }: { rows: readonly TrailRow[]; n
       const mark = trailMark(row);
       const sub = trailSubtitle(row, now);
       const body = <>
-        <time>{relativeTime(row.at, now, 'page')}</time>
+        <time>{whenText(row.at, now)}</time>
         <i data-tone={tone} />
         <span>
           <strong>{trailHeading(row)}</strong>
@@ -105,7 +105,7 @@ function TimeTrail({ rows, now, onOpenSession, renderSessionMark }: {
           {row.harness ? renderSessionMark(row.harness, row.state) : <span />}
           <span className="story-text">
             <strong>{row.to ?? row.step ?? '智能体'}</strong>
-            <small>{relativeTime(row.at, now, 'page')}</small>
+            <small>{whenText(row.at, now)}</small>
           </span>
           <span className="story-bar">
             {hasSpan && <i data-state={row.state ?? 'done'} style={{ width: `${pct}%` }} />}

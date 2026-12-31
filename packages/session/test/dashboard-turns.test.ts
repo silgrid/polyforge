@@ -412,7 +412,7 @@ test('dashboardQuota reads saved quotas and account names without querying CLI p
     {
       harness: 'claude',
       account: 'work',
-      name: 'Claude 工作号',
+      name: 'Claude Code · Claude 工作号',
       quota: quotaByHarness.claude!.accounts.work,
     },
     {
@@ -424,7 +424,7 @@ test('dashboardQuota reads saved quotas and account names without querying CLI p
     {
       harness: 'codex',
       account: 'backup',
-      name: 'backup',
+      name: 'Codex · backup',
       quota: quotaByHarness.codex!.accounts.backup,
     },
   ]);
