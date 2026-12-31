@@ -1,8 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { errorText, type Harness, type LaneClient, type LaneRead, type LaneTrial, type Session } from '@polyforge/contract';
+import { LANE_AGENT_FILE, errorText, type Harness, type LaneClient, type LaneRead, type LaneTrial, type Session } from '@polyforge/contract';
 import { WorkflowCopyEditor } from '../index.ts';
 import { BackIcon, Button, SplitEditor } from '@polyforge/ui/kit/components';
+import { WorkflowAgent } from './workflow-agent.tsx';
+import type { OwnSettings } from './workflow-projects.tsx';
 
 export type WorkflowEditorPlace = { copyId: string; title?: string; harness: Harness };
 export type WorkflowSessionRequest = { id: string; harness: Harness };
@@ -11,12 +13,12 @@ export type RegisterUnsaved = (part: { id: string; dirty: () => boolean }) => ()
 export type RenderWorkflowSession = (session: Session, copyId: string, onBusy: (busy: boolean) => void, statusTick?: number) => ReactNode;
 
 export function WorkflowEditor({ copyId, title, harness, registerUnsaved, ensureSession, renderSession,
-  sessionShare, onSessionShare, client, onSaved, onDiscarded, onBack, onAskTrial }: {
+  sessionShare, onSessionShare, client, onSaved, onDiscarded, onBack, onAskTrial, settings, projects }: {
   copyId: string; title?: string; harness: Harness; registerUnsaved: RegisterUnsaved;
   ensureSession?: EnsureWorkflowSession; renderSession?: RenderWorkflowSession; client?: LaneClient;
   sessionShare?: number; onSessionShare?: (share: number) => void;
   onSaved?: (read: LaneRead) => void; onDiscarded?: () => void; onBack?: () => void;
-  onAskTrial?: (sessionId: string, trial: LaneTrial) => void;
+  onAskTrial?: (sessionId: string, trial: LaneTrial) => void; settings: OwnSettings; projects?: ReactNode;
 }) {
   const [state, setState] = useState<{ busy: boolean; session?: Session; error?: string }>({ busy: true });
   const [sessionBusy, setSessionBusy] = useState(false);
@@ -62,6 +64,8 @@ export function WorkflowEditor({ copyId, title, harness, registerUnsaved, ensure
         {client ? <WorkflowCopyEditor client={client} copyId={copyId} busy={sessionBusy}
           onDirty={dirty => { copyDirtyRef.current = dirty; }} onRunning={() => setStatusTick(value => value + 1)}
           onSaved={read => onSavedRef.current?.(read)} onDiscarded={() => onDiscardedRef.current?.()}
+          renderOwn={(files, edit, locked) => <>
+            <WorkflowAgent md={files[LANE_AGENT_FILE]} settings={settings} locked={locked} onChange={md => edit(LANE_AGENT_FILE, md)} />{projects}</>}
           onAskTrial={session && onAskTrial && (trial => onAskTrial(session.id, trial))} />
           : <p className="wf-muted" role="status">副本编辑器不可用。</p>}
       </article>} />

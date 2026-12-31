@@ -19,7 +19,7 @@ ui-models	packages/ui/src/models/**	6	ui-kit
 ui-session	packages/ui/src/session/**	6	ui-kit ui-models
 ui-workitem	packages/ui/src/workitem/**	6	ui-kit ui-models
 ui-memory	packages/ui/src/memory/**	6	ui-kit
-ui-workflow	packages/ui/src/workflow/**	6	ui-kit workflow/model
+ui-workflow	packages/ui/src/workflow/**	6	ui-kit ui-models workflow/model
 ui-workspace	packages/ui/src/workspace/**	6	ui-kit ui-models
 ui-settings	packages/ui/src/settings/**	6	ui-kit ui-models settings/model
 ui-host	packages/ui/src/host/**	6	ui-kit

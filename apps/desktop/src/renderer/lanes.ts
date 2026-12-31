@@ -1,6 +1,5 @@
 import { laneClient } from '@polyforge/contract';
-import { readProjectSettings } from '@polyforge/ui/hub';
-import { sceneRequest } from '@polyforge/ui/kit/browser';
+import { readProjectSettings, sceneRequest } from '@polyforge/ui/kit/browser';
 
 export const pageLanes = laneClient(sceneRequest);
 

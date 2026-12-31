@@ -73,7 +73,7 @@ test('a failed read says why', async ({ page }) => {
 test('手册断网时打开，恢复后自己接着读；主机拒绝的照旧写原因', async ({ page }) => {
   await open(page, true, { workspaces: { list: [{ path: '/fixture/work', name: 'work', bindings: [{ profile: 'default', projects: ['polyforge'] }] }],
     cells: [{ profile: 'default', state: 'serving', configHash: 'sha-1' }] } });
-  const butler = settingsPage(page).getByRole('region', { name: /^票管家/ });
+  const butler = settingsPage(page).getByRole('region', { name: '项目共用', exact: true });
   const book = butler.getByRole('group', { name: '手册内容', exact: true });
   const openBook = async () => {
     await (await projectEntry(page, 'polyforge')).click();

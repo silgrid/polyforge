@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import type { InitResult, LaneStep, WorkspaceIndex } from '@polyforge/contract';
+import type { InitResult, WorkspaceIndex } from '@polyforge/contract';
 import type { BindingResult, Harness, ListFailure, ProjectCandidates, UsersAccess, WorkspaceBinding,
   WorkspaceDeregistered } from '@polyforge/contract';
 import type { SettingsPreferences } from '../shell-preferences.ts';
@@ -20,7 +20,6 @@ export type SettingsTarget = {
   harness?: Harness;
   focus?: SettingsFocus;
   section?: string;
-  workflow?: string;
 };
 export type SettingsPlace = SettingsTarget & { page?: SettingsPage };
 export type SettingsAction<T = void> = (input: T) => void | Promise<void>;
@@ -120,6 +119,4 @@ export type SettingsViewProps = {
   publicSessions?: boolean;
   onSetPublicSessions?: SettingsAction<boolean>;
   renderHandbook?: (props: { cell: string; project: string }) => ReactNode;
-  renderLaneGraph?: (props: { steps: LaneStep[]; marked: boolean[]; selected?: number; onSelect: (index: number) => void }) => ReactNode;
-  stepUsesSession?: (step: LaneStep) => boolean;
 };

@@ -1,9 +1,11 @@
-import { useState } from 'react';
-import { errorText, type LaneClient, type LaneCopySummary, type LaneEntry, type LaneHeader, type LaneRead, type LaneStep, type LaneTrial } from '@polyforge/contract';
-import { LaneGraph, TrialResult, isBuiltin, laneBody, runText, shortHash, useTrial, versionText } from '../index.ts';
+import { useState, type ReactNode } from 'react';
+import { LANE_AGENT_FILE, errorText, type LaneClient, type LaneCopySummary, type LaneEntry, type LaneHeader, type LaneRead, type LaneStep, type LaneTrial } from '@polyforge/contract';
+import { LaneGraph, TrialResult, briefFiles, isBuiltin, laneBody, runText, shortHash, useTrial, versionText } from '../index.ts';
 import { failedText, usePhone } from '@polyforge/ui/kit/browser';
 import { BackIcon, Button, Dialog, ErrorDetail, SafeSessionMarkdown } from '@polyforge/ui/kit/components';
 import { WorkflowHistory } from './workflow-history.tsx';
+import { WorkflowAgent } from './workflow-agent.tsx';
+import type { OwnSettings } from './workflow-projects.tsx';
 import { RunHistory, StartRun, type RunsPort } from './workflow-runs.tsx';
 import type { WorkflowEditorPlace } from './workflow-editor.tsx';
 export type DetailState = { loading: boolean; read?: LaneRead; error?: string };
@@ -27,13 +29,13 @@ function Props({ header }: { header: LaneHeader }) {
   ]; return <p className="wf-rules">{parts.join(' · ')}</p>;
 }
 export function WorkflowDetail({ entry, detail, readOnly, canAnalyze, analyzeNote, showBack, client, copies, copiesLoading, copiesUnknown, onEditCopy,
-  onBack, onRetry, onReloadList, onAnalyze, onAskTrial, onEdit, onClone, onDelete, onProjectOverride, runs }: {
+  onBack, onRetry, onReloadList, onAnalyze, onAskTrial, onEdit, onClone, onDelete, settings, projects, runs }: {
   entry: LaneEntry; detail: DetailState; readOnly: boolean; canAnalyze: boolean; analyzeNote?: string; showBack: boolean;
   client: LaneClient; copies: readonly LaneCopySummary[]; copiesLoading: boolean; copiesUnknown: boolean;
   onEditCopy: (place: WorkflowEditorPlace) => void;
   onBack: () => void; onRetry: () => void; onReloadList: () => void;
   onAnalyze: () => void; onAskTrial?: (trial: LaneTrial) => void; onEdit?: () => void; onClone?: () => void; onDelete: () => Promise<void>;
-  onProjectOverride?: () => void; runs?: RunsPort;
+  settings: OwnSettings; projects: ReactNode; runs?: RunsPort;
 }) {
   const phone = usePhone();
   const [confirming, setConfirming] = useState(false); const [busy, setBusy] = useState(false);
@@ -43,7 +45,7 @@ export function WorkflowDetail({ entry, detail, readOnly, canAnalyze, analyzeNot
   const label = versionText(detail.read?.versionLabel || entry.versionLabel
     || (entry.hash ? `sha256:${shortHash(entry.hash)}` : ''));
   const header = detail.read?.header; const files = detail.read?.files ?? {};
-  const error = detail.error ?? entry.error; const briefs = Object.entries(files).filter(([path]) => path !== 'LANE.md');
+  const error = detail.error ?? entry.error; const briefs = Object.entries(briefFiles(files));
   function open() { setConfirming(true); setActionError(''); setConflict(false); }
   async function remove() {
     if (busy) return; setBusy(true); setActionError(''); setConflict(false);
@@ -102,7 +104,6 @@ export function WorkflowDetail({ entry, detail, readOnly, canAnalyze, analyzeNot
             </table>
           </div>
         </section>
-        {onProjectOverride && <button type="button" className="wf-project-link" onClick={onProjectOverride}>在项目设置里选模型 ›</button>}
         <section aria-label="工作流说明">
           <details className="wf-brief">
             <summary className="pf-disclosure">正文</summary>
@@ -116,8 +117,10 @@ export function WorkflowDetail({ entry, detail, readOnly, canAnalyze, analyzeNot
             <div className="wf-markdown"><SafeSessionMarkdown text={text}/></div>
           </details>)}
         </section>}
+        <WorkflowAgent md={files[LANE_AGENT_FILE]} settings={settings} />
+        {projects}
         {!builtin && <WorkflowHistory client={client} entry={entry} current={detail.read} copies={copies} copiesLoading={copiesLoading}
-          copiesUnknown={copiesUnknown} readOnly={readOnly} onEditCopy={onEditCopy}/>}
+          copiesUnknown={copiesUnknown} readOnly={readOnly} settings={settings} onEditCopy={onEditCopy}/>}
       </>}
     {confirming && <Dialog size="small" onClose={() => { setConfirming(false); setActionError(''); }} footer={<>
       <Button onClick={() => { setConfirming(false); setActionError(''); }} disabled={busy}>取消</Button>

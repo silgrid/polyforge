@@ -185,8 +185,10 @@ repositories, members, memories and `max_running`.
 }
 ```
 
-Change them in Settings › AIHub › 项目, in the parts marked 「仅此主机」; that
-needs the host's login, not a maintainer of the project. The page uses
+`default_workflow` and `memory_policy` are changed in Settings › AIHub › 项目, in
+the parts marked 「仅此主机」; `workflows.<lane>` on the 工作流 page, under
+「按项目单独设置」 of that workflow. Either needs the host's login, not a maintainer
+of the project. The pages use
 `GET`/`PUT /api/projects/{hub}/{project}/settings` on the station. A file
 edited by hand needs no reload: every claim, plan review and start of an agent's
 process reads it anew. The host's account must be able to read the file.

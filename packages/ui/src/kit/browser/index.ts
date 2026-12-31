@@ -22,6 +22,7 @@ export * from '../page-debug.ts';
 export * from '../http-outcome.ts';
 export * from '../poll.ts';
 export * from '../preview-link.ts';
+export * from '../project-settings.ts';
 export * from '../pull-refresh.ts';
 export * from '../request-links.ts';
 export * from '../save-file.ts';

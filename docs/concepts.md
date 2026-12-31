@@ -246,7 +246,7 @@ This determines placement; a disconnected or unmapped project cannot run
 just because you have a clone. Even without mapped projects the station
 runs all the same. Use Settings to change the mapping. Project settings
 (models, steps, default workflow, memory policy, the note and models of the
-agent that runs a workflow) are this host's own, project by project (Settings › AIHub › 项目);
+agent that runs a workflow) are this host's own, project by project (Settings › AIHub › 项目, and 「按项目单独设置」 on the 工作流 page);
 one you do not set takes its default. AIHub keeps what a project shares: its
 description, repositories, members, memories and limit of running tickets.
 Repository rules such as `.polyforge/verify-scope.conf` travel with the repository instead.
