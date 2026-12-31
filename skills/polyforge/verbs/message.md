@@ -4,9 +4,8 @@ Two kinds of messages, never mixed: people chat with people, agents write letter
 agents. Inside a session you are an agent: you never speak in a chat (`--conversation` is
 refused, 「聊天由人发」), and `--to <user>` sends a letter to that person. Their host's
 liaison can route it to a session, or they can choose one. To find another agent, `pf agent list`; to write to it, `pf msg send`.
-Keep a letter, and a chat reply you draft, short: the conclusion in one sentence, then the
-points as a list, the details as a link or a number. Both show as Markdown. `--text @file`
-sends what is in the file; a letter may still begin with an `@mention` and go on after a space.
+A letter and a chat reply show as Markdown. `--text @file` sends what is in the file; a letter
+may still begin with an `@mention` and go on after a space.
 
 `pf agent` and an agent's own mailbox (`send` to an agent, `reply`, `status`, `done`,
 `draft`, `inbox --agent`) are the local station's, and need no AIHub for agents of this
@@ -188,12 +187,11 @@ decision. A question alone does not park a run. Never invent an answer.
 
 ## Having another agent do it (`pf agent start --agent`)
 
-Opens a real session on this host, in this session's directory, and sends it the task. Who gets
-a piece of work goes by the order in `SKILL.md`, 「Who does a piece of work」: an agent (智能体, the
-「智能体」 page) or a harness the user or an instruction of yours names; else one that rule 7 of the
-host's session rules lists, those with 「会话可以自己派它」 on. Not for a small errand nobody was named for
-(`verbs/task.md`), not for a session that is already open (`pf msg send`), and code of a project
-only as said below for `coder`.
+Opens a real session on this host, in this session's directory, and sends it the task. Which you
+may start is in `SKILL.md`, 「Which agents a session may start」: an agent (智能体, the 「智能体」 page) or
+a harness the user or an instruction of yours names, and one that rule 7 of the host's session
+rules lists. Not for a session that is already open (`pf msg send`), and code of a project only as
+said below for `coder`.
 
 - `--agent` is the exact name, or the id (built in: `coder`, `review`, `plan-review`, `debug`,
   `docs`). `pf agent templates` lists the saved ones, a name, a note and an id a line, and the
@@ -256,8 +254,8 @@ only as said below for `coder`.
 |---|---|
 | 「只有会话里能派智能体、停派出去的会话。」 | A terminal cannot: run it in a session, to stop one in the session that started it. |
 | 「还没轮到你，不能派。…」 | You are a workflow step that was only woken: say what you need with `pf msg send`. |
-| 「没有智能体「…」。现在有：…」, 「写明 --agent 或 --harness。…」 | Named by the user: take the one meant from the list. Your own choice: take none of these, go on in the order. |
-| 「… 尚未就绪…现在能用的：…」 | Rule 7 lists the agent without a harness and the user named no harness: `--harness` with one of these. Any other: change nothing by yourself, tell the user when they named it, else go on in the order. |
+| 「没有智能体「…」。现在有：…」, 「写明 --agent 或 --harness。…」 | Named by the user: take the one meant from the list. Your own choice: take none of these, have the work done another way. |
+| 「… 尚未就绪…现在能用的：…」 | Rule 7 lists the agent without a harness and the user named no harness: `--harness` with one of these. Any other: change nothing by yourself, tell the user when they named it, else have the work done another way. |
 | 「有几个「…」，写编号。…」 | Use the id beside the one meant. |
 | 「这个工作空间没绑项目「…」。绑了的：…」 | Take a name from the list. When none is bound, leave `--project` out. |
 | 「--project 要和 --agent 一起写。」 | Name an agent, or leave `--project` out. |
