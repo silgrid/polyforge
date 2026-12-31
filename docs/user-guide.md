@@ -754,6 +754,13 @@ with your unread messages. Press a letter for all of its words, then:
 - 「办完了」 takes it off the list, and the writer gets no answer. 「撤销」, for a few
   seconds, puts it back.
 
+**它替你了结的**, under it, lists the letters the liaison marked done by itself: those that
+only tell you something and ask for nothing. It says in one line who wrote what, and the
+letter stays here for 7 days. Press it for all of its words. 「撤销」 puts it back under
+「未处理」, where the liaison leaves it alone: you mark it done or pass it on yourself. A new
+letter on the same matter is read as usual. What counts as only telling stands in the
+part of its prompt you can change; a letter it is not sure about stays under 「未处理」.
+
 A letter that came back says why: the session was archived or deleted, the letter did not
 get into it, or the session no longer works on a project of that AIHub.
 

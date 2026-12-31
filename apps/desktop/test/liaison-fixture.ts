@@ -12,17 +12,32 @@ export const pending = [
   { id: 'conv_export', profile: 'public', from: person('李四', '数据导出'), ago: 77, texts: ['导出的超时能放宽到 5 分钟吗？\n\n我们这边一次要导出五万行，现在 1 分钟就断了。'] },
   { id: 'conv_week', profile: 'public', from: person('李四', '周报整理'), ago: 8_640, texts: ['周报模板能不能加一栏「风险」？'] },
 ];
+export const told = [
+  { id: 'conv_merged', profile: 'public', from: person('monte', 'PR 评审'), ago: 3, texts: ['datachain#744 已经合并，不用再看。\n\n目前没有别的 PR 要评审。'] },
+  { id: 'conv_docs', profile: 'public', from: person('王五', '权限梳理'), ago: 140, texts: ['附件权限的说明已经写进文档站，跟你们说一声，不用回。'] },
+];
 type Waiting = Partial<AgentRound> & { id: string; from: AgentParty; ago: number; texts: string[] };
 
-export async function routeLetters(page: Page, letters: Waiting[], index: Partial<AgentIndex> = {}) {
-  const host = { letters, index, passed: [] as object[], marked: [] as object[], refuses: undefined as string | undefined };
+export async function routeLetters(page: Page, letters: Waiting[], index: Partial<AgentIndex> = {}, settled: Waiting[] = []) {
+  const host = { letters, settled, index, passed: [] as object[], marked: [] as object[], refuses: undefined as string | undefined };
   const done = new Set<string>();
   const waits = () => host.letters.filter(({ id }) => !done.has(id));
   await page.route(/\/api\/agent-rounds/, route => {
     const { pathname, searchParams } = new URL(route.request().url()), [, , , id, action] = pathname.split('/');
-    if (!action && id) return route.fulfill({ json: { letters: host.letters.find(row => row.id === id)!.texts.map((text, n) => ({ id: `${id}-${n}`, from: host.letters.find(row => row.id === id)!.from, text })) } });
+    if (!action && id) {
+      const { from, texts } = [...host.letters, ...host.settled].find(row => row.id === id)!;
+      return route.fulfill({ json: { letters: texts.map((text, n) => ({ id: `${id}-${n}`, from, text })) } });
+    }
     if (action && host.refuses) return route.fulfill({ status: 409, json: { error: host.refuses } });
     const asked = action ? route.request().postDataJSON() as { done?: boolean; lastId?: string } : {}, now = host.letters.find(row => row.id === id);
+    const closed = asked.done === false && host.settled.find(row => row.id === id);
+    if (closed) {
+      host.marked.push({ id, profile: searchParams.get('profile'), ...asked });
+      if (asked.lastId !== (closed.lastId ?? `${id}-last`)) return route.fulfill({ status: 409, json: { error: '这件事后来又有变化，先看一眼。' } });
+      host.settled = host.settled.filter(row => row !== closed);
+      host.letters = [{ ...closed, undone: true }, ...host.letters];
+      return route.fulfill({ json: { ok: true } });
+    }
     if (asked.lastId && (!now || (now.lastId ?? `${id}-last`) !== asked.lastId)) {
       return route.fulfill({ status: 409, json: { error: now ? '又来了一封新信，先看一眼再处理。' : '这封信已经转给别的会话了。' } });
     }
@@ -37,8 +52,9 @@ export async function routeLetters(page: Page, letters: Waiting[], index: Partia
       host.letters = host.letters.filter(row => row.id !== id);
       return route.fulfill({ json: { ok: true } });
     }
-    const rows = waits().map(({ ago, texts, ...row }): AgentRound => ({ title: texts[0]!.split('\n')[0]!, to: { mine: true }, state: 'pending', byStarter: true, lastId: `${row.id}-last`, lastAt: at(ago), ...row }));
-    return route.fulfill({ json: { missing: [], hubs: [{ profile: 'public', total: {} }], ...host.index,
+    const shown = ({ ago, texts, ...row }: Waiting): AgentRound => ({ title: texts[0]!.split('\n')[0]!, to: { mine: true }, state: 'pending', byStarter: true, lastId: `${row.id}-last`, lastAt: at(ago), ...row });
+    const rows = waits().map(shown);
+    return route.fulfill({ json: { missing: [], hubs: [{ profile: 'public', total: {} }], settled: host.settled.map(shown), ...host.index,
       groups: { pending: { total: rows.length, rows: rows.slice(0, Number(searchParams.get('pending'))) }, away: { total: 0, rows: [] }, local: { total: 0, rows: [] } } } satisfies AgentIndex });
   });
   return host;
@@ -90,6 +106,7 @@ export const contacts = (page: Page) => panel(page).getByRole('region', { name: 
 export const contact = (page: Page) => contacts(page).getByRole('button', { name: '联络员', exact: true });
 export const talk = (page: Page) => panel(page).getByRole('region', { name: '和联络员的对话', exact: true });
 export const unhandled = (page: Page) => talk(page).getByRole('region', { name: '未处理', exact: true });
+export const settledList = (page: Page) => talk(page).getByRole('region', { name: '它替你了结的', exact: true });
 export const letterRow = (page: Page, writer: string) => unhandled(page).getByRole('listitem').filter({ has: page.getByRole('button', { name: new RegExp(`^${writer}`) }) });
 export const chooser = (page: Page) => page.getByRole('dialog', { name: '转给哪个会话？选了就转过去', exact: true });
 

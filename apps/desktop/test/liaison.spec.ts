@@ -1,7 +1,7 @@
 // carries: packages/ui/src/messaging/Liaison.tsx, packages/ui/src/messaging/liaison.css, packages/ui/src/messaging/TeamMessages.tsx, packages/ui/src/messaging/parts.tsx, packages/ui/src/messaging/team-messages.css, packages/ui/src/session/LiaisonRows.tsx, packages/contract/src/liaison-letter.ts, packages/ui/src/session/SessionTools.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/TurnRail.tsx, packages/ui/src/session/SessionView.tsx, packages/ui/src/session/SessionPickPopover.tsx, packages/ui/src/session/ticket-input.ts, packages/ui/src/session/model/session-groups.ts, packages/ui/src/kit/ui/toast.tsx, apps/desktop/src/renderer/session-chooser.tsx, apps/desktop/src/renderer/App.tsx
 import { expect as quick, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { chooser, contact, contacts, learn, letterRow, liaisonHost, panel, pending, ran, routeLetters, said, share, talk, unhandled } from './liaison-fixture.ts';
+import { chooser, contact, contacts, learn, letterRow, liaisonHost, panel, pending, ran, routeLetters, said, settledList, share, talk, told, unhandled } from './liaison-fixture.ts';
 import { passedLine } from '@polyforge/contract';
 import { signIn } from './page-fixture.ts';
 import { shot } from './run-world.ts';
@@ -331,6 +331,40 @@ test('contacts folded on a wide screen are there on a phone, where nothing can u
   await expect(contact(page)).toBeHidden();
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(contact(page)).toBeVisible();
+});
+
+test('what the liaison closed can be read and taken back', async ({ page }) => {
+  await liaisonHost(page);
+  const host = await routeLetters(page, pending, {}, told);
+  await openLiaison(page);
+  const closed = settledList(page).getByRole('button', { name: /^它替你了结的/ }), rows = settledList(page).getByRole('listitem');
+  await expect(contact(page)).toHaveAccessibleDescription('3 封未处理');
+  await expect(closed).toHaveText('它替你了结的 2 封只是告知，已标办完了');
+  await expect(closed).toHaveAttribute('aria-expanded', 'false');
+  await closed.click();
+  await expect(rows).toHaveText([/^monte的「PR 评审」/, /^王五的「权限梳理」/]);
+  await expect(rows.first().getByRole('button')).toHaveText([/^monte/, '撤销']);
+  await rows.first().getByRole('button', { name: /^monte/ }).click();
+  await expect(rows.first()).toContainText('目前没有别的 PR 要评审。');
+  await shot(page, '电脑-它替你了结的');
+
+  host.settled = [{ ...told[0]!, lastId: 'conv_merged-newer' }, told[1]!];
+  await rows.first().getByRole('button', { name: '撤销' }).click();
+  await expect(toast(page)).toContainText('没有撤销');
+  await expect(toast(page)).toContainText('这件事后来又有变化，先看一眼。');
+  await expect(toast(page).getByRole('button', { name: '重试' })).toHaveCount(0);
+  await expect(rows).toHaveCount(2);
+  await rows.first().getByRole('button', { name: '撤销' }).click();
+  await expect(rows).toHaveCount(1);
+  expect(host.marked).toEqual([{ id: 'conv_merged', profile: 'public', done: false, lastId: 'conv_merged-last' },
+    { id: 'conv_merged', profile: 'public', done: false, lastId: 'conv_merged-newer' }]);
+  const back = letterRow(page, 'monte的「PR 评审」');
+  await expect(back).toContainText('你撤销的，联络员不再动');
+  await expect(letterRow(page, '张三的「接口联调」')).not.toContainText('你撤销的');
+  await expect(head(page)).toHaveText('未处理 4');
+  await shot(page, '电脑-撤销过的');
+  await rows.first().getByRole('button', { name: '撤销' }).click();
+  await expect(settledList(page)).toHaveCount(0);
 });
 
 test('a chat and the liaison take turns, and a word typed in either is kept', async ({ page }) => {
