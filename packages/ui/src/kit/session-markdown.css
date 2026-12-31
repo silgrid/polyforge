@@ -45,6 +45,10 @@
   white-space: pre-line;
 }
 
+.session-markdown[data-as-written] p {
+  white-space: normal;
+}
+
 .session-markdown :is(h1, h2, h3, h4, h5, h6) {
   color: var(--text);
   font-weight: 600;

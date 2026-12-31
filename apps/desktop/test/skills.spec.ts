@@ -45,6 +45,17 @@ test('the page lists the skills that can be changed and those that cannot, which
   await expect(list(page)).toContainText('没有匹配的技能。');
 });
 
+test('the text of a skill keeps its line breaks and adds no blank line', async ({ page }) => {
+  await open(page);
+  await button(page, '编辑').click();
+  await text(page).fill('# 聊票\n\n先问清楚。\n一轮问完。');
+  await head(page, '保存').click();
+  await expect(detail(page).locator('h1 + .pf-tag')).toHaveText('本地 20261231.1');
+  const paragraph = body(page).locator('.session-markdown p');
+  await expect(paragraph).toHaveText(/一轮问完。/);
+  expect(await paragraph.evaluate(node => (node as HTMLElement).innerText)).toBe('先问清楚。\n一轮问完。');
+});
+
 test('each save is a version, and any of them or the official one is used again', async ({ page }) => {
   await open(page);
   const sent = changes(page), kind = detail(page).locator('h1 + .pf-tag');
