@@ -36,7 +36,7 @@ function stopJob({ result, kill }: Job, cause: Cut['cause']) {
 export function scripts({ guard, log }: RunOptions, { dir: dirOf, heads, program }: Pick<RunParts, 'dir' | 'heads' | 'program'>) {
   const jobs = new Map<string, Job>();
   const files = ({ wi, step, round }: Run) => {
-    const base = join(dirOf(wi), 'artifacts', 'scripts', `${step}@${round}`);
+    const base = join(dirOf(wi), 'scripts', `${step}@${round}`);
     return { launch: `${base}.json`, result: `${base}.result.json` };
   };
 
@@ -126,7 +126,7 @@ export function scripts({ guard, log }: RunOptions, { dir: dirOf, heads, program
     const { id, log, started, heads, script }: Launched = JSON.parse(readFileSync(launch, 'utf8'));
     const hash = createHash('sha256');
     let tail = Buffer.alloc(0);
-    for await (const chunk of createReadStream(join(dir, log))) {
+    if (existsSync(join(dir, log))) for await (const chunk of createReadStream(join(dir, log))) {
       hash.update(chunk);
       tail = Buffer.concat([tail, chunk]).subarray(-tailBytes);
     }

@@ -180,6 +180,33 @@ test('a letter to the one that runs a stopped run waits until it goes on', T, as
   await eventually(() => assert.equal(w.heard(own).filter(prompt => prompt.includes('停着时的信')).length, 1));
 });
 
+test('a letter that waits while the one that runs a run hands over is kept through a stop, and the next one hears it', T, async t => {
+  const w = await world(t), opener = await w.session(), wi = 'run_1', { sessions } = w.services;
+  const asked = Promise.withResolvers<void>(), written = Promise.withResolvers<string>();
+  let long = false;
+  t.mock.method(sessions, 'tooLong', () => long);
+  t.mock.method(sessions, 'writeNote', () => {
+    long = false;
+    asked.resolve();
+    return written.promise;
+  });
+  await w.ok(opener, 'workflow', 'start', 'note');
+  await w.turn(wi, 'run.opened', async it => {
+    await dispatch(w, wi, 'write')(it);
+    long = true;
+    await w.ok(opener, 'msg', 'send', '--to', `agent:${w.runs.guard.members(wi).butler}@localhost`, '--text', '交接时的信');
+  });
+  await asked.promise;
+  const first = w.runs.rows.get(wi)!.view().sessionId!;
+  await w.ok(opener, 'workflow', 'stop', wi);
+  written.resolve('还差 write 的交接。');
+  await w.ok(opener, 'workflow', 'continue', wi);
+  await eventually(() => assert.notEqual(w.runs.rows.get(wi)!.view().sessionId ?? first, first));
+  const next = w.runs.rows.get(wi)!.view().sessionId!;
+  await eventually(() => assert.equal(w.heard(next).filter(prompt => prompt.includes('交接时的信')).length, 1));
+  assert.equal(w.heard(first).some(prompt => prompt.includes('交接时的信')), false);
+});
+
 for (const [when, restarts] of [['', false], [' after a restart', true]] as const) {
   test(`the answer is heard before the letters that waited${when}`, T, async t => {
     const w = await world(t), opener = await w.session(), wi = 'run_1';

@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react';
 import { errorText, isRunID, randomUuid } from '@polyforge/contract';
 import { project as replay, stoodAt, type LedgerEntry, type Run } from '@polyforge/execution/model';
 import { sendQueue } from '@polyforge/ui/session/model';
-import { readButlers, runAsks, type ButlerPending } from './butler-client.ts';
+import { answerQuestion, readButlers, runAsks, type ButlerPending } from './butler-client.ts';
 import type { RunSnapshot } from './RunView.tsx';
 
 type Place = { hub: string; project: string; wi: string; slug?: string };
@@ -39,12 +39,18 @@ export function useAnswers({ asks = [], snapshot, session, onAnswered, ...place 
       return '问题已经换了，这句没有发出。';
     } catch (error) { return `无法核对提问，这句没有发出。${errorText(error)}`; }
   }
+  const onAnswer = isRunID(wi) || stopped || !question ? undefined : async (text: string) => {
+    try {
+      await answerQuestion(question.id, text);
+    } finally { onAnswered?.(); }
+  };
   async function pick(to: string, text: string) {
     const refused = await checkQuestion();
     if (refused) throw new Error(refused);
+    if (onAnswer) return onAnswer(text);
     outbox.add({ session: to, requestId: randomUuid(), text, images: [], kind: 'prompt', state: 'held', ...(asked !== undefined && { asked }) });
   }
-  const slots = { asked, onBeforeSend: !isRunID(wi) && (stopped || question) ? checkQuestion : undefined,
+  const slots = { asked, onAnswer, onBeforeSend: !isRunID(wi) && (stopped || question) ? checkQuestion : undefined,
     placeholder: question ? '或者直接写你的回答…' : stopped ? '说一句就接着跑…' : undefined };
   return { wi, open, question, stopped, held: snapshot?.run.held, slots, sending, pick, onAnswered };
 }

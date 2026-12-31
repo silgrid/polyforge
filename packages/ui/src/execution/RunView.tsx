@@ -23,6 +23,7 @@ export const runEnded = ({ status }: Pick<Run, 'status'>) => status === 'done' |
 export type ButlerSessionSlots = {
   beforeComposer?: ReactNode; transcriptEnd?: ReactNode; placeholder?: string;
   asked?: number; onBeforeSend?: () => Promise<string | undefined>;
+  onAnswer?: (text: string) => Promise<void>;
 };
 export type RunTicketButler = {
   transport: Transport;

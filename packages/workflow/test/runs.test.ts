@@ -347,6 +347,17 @@ test('a run whose ledger does not read stays out of the way of the others', asyn
   e.die();
 });
 
+test('a run whose directory was deleted by hand is gone, and the others are read and opened as before', async t => {
+  const on = stage(t), e = await up(on);
+  const [deleted, other] = [await begin(e, on), await begin(e, on)];
+  await e.decide(deleted.id, 'fail', '不写了');
+  rmSync(deleted.dir, { recursive: true });
+  assert.deepEqual(e.it.list().map(({ id }) => id), [other.id]);
+  assert.throws(() => e.it.find(deleted.id), /没有这次运行：run_1/);
+  assert.equal((await begin(e, on)).id, 'run_3');
+  e.die();
+});
+
 test('a restart gives a place back only to the run that had one', async t => {
   const on = stage(t);
   on.jobs = 1;

@@ -1,4 +1,4 @@
-import { mkdirSync, rmSync, symlinkSync } from 'node:fs';
+import { existsSync, mkdirSync, rmSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { isRunID, RunsScope, scriptOf, type AgentSettings, type LaneHeader, type LanePin, type LaneRead, type WorkflowRun } from '@polyforge/contract';
 import { ERROR_CODES } from '@polyforge/contract/host';
@@ -84,6 +84,7 @@ export function workflowRuns(options: WorkflowRunsOptions) {
     },
     broken: (wi, error) => log(`workflow ${wi}: ${errorText(error)}`) });
   const store = new Store(root, dir);
+  const present = () => guard.list().filter(({ wi }) => existsSync(join(dir(wi), 'ledger.jsonl')));
 
   function questionOf(wi: string): string | undefined {
     let run: Run | undefined, asked: LedgerEntry['change'] | undefined;
@@ -195,7 +196,7 @@ export function workflowRuns(options: WorkflowRunsOptions) {
     return view(guard.get(wi));
   }
   function find(wi: string): Run {
-    const run = guard.list().find(row => row.wi === wi);
+    const run = seek(wi);
     if (!run) throw new PfError(ERROR_CODES.ErrDaemonNotFound, `没有这次运行：${wi}`);
     return run;
   }
@@ -230,7 +231,7 @@ export function workflowRuns(options: WorkflowRunsOptions) {
     return view(guard.get(wi));
   }
 
-  const seek = (wi: string) => guard.list().find(run => run.wi === wi);
+  const seek = (wi: string) => present().find(run => run.wi === wi);
   const { inTurn, speak } = speaking({ sessions, find: seek, rowOf: wi => rows.get(wi), stoodAt: wi => stoodAt(seek(wi), guard.ledger(wi)), asks: ({ wi }) => questionOf(wi) !== undefined,
     hear: ({ wi }, note) => resumed(wi, { note }) });
   async function resumed(wi: string, input?: Parameters<typeof goOn>[1]) {
@@ -260,6 +261,6 @@ export function workflowRuns(options: WorkflowRunsOptions) {
     await Promise.all([...[...rows.values()].map(row => row.stop()), ...ending]);
     await guard.close();
   }
-  return { guard, rows, life, answering: (wi: string) => answers.pending(wi).length > 0, start, stop, speak, admission: options.admission, goOn: resumed, recover, serve: serveRuns, close, find: (wi: string) => view(find(wi)), list: () => guard.list().map(view),
+  return { guard, rows, life, answering: (wi: string) => answers.pending(wi).length > 0, start, stop, speak, admission: options.admission, goOn: resumed, recover, serve: serveRuns, close, find: (wi: string) => view(find(wi)), list: () => present().map(view),
     call: serve(runOptions, handlers), paths: Object.keys(handlers) as (keyof typeof handlers)[] };
 }

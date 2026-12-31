@@ -59,10 +59,12 @@ import { useThreadScroll } from './useThreadScroll.ts';
 import { forkUnknownText } from './session-panel-props.ts';
 import type { PanelProps } from './session-panel-props.ts';
 
+type SentDraft = Pick<ComposerState, 'draft' | 'letter' | 'attachments' | 'references' | 'mentions' | 'editing' | 'harness'>;
+
 const noCatalog: readonly never[] = [];
 const noTasks: readonly BackgroundTask[] = [];
 
-export function useSessionPane({ transport, session, connection, onSettled, onActivity, onToolEnd, onBeforeSend, composer, updateComposer, onFork, fork, onForgetFork, onHandover,
+export function useSessionPane({ transport, session, connection, onSettled, onActivity, onToolEnd, onBeforeSend, onAnswer, composer, updateComposer, onFork, fork, onForgetFork, onHandover,
   sendKey = 'enter', showThinking = true, location, harnessChoice, onManageConnections, onNewSession, readOnly, record = false, landmark = 'region',
   label = '当前会话', showLocation = true, asked, placeholder, ticketInputs = false, goTo, onOpenSession }: PanelProps) {
   const { id } = session;
@@ -232,7 +234,8 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     !stopPending && !resuming && !sessionOptions.saving;
   const canSubmit = canCompose && !retrying && !streamError;
   const free = !pending && !queuedMessages.length;
-  const canSend = canCompose && (asked || !status.running);
+  const answering = asked !== undefined || onAnswer !== undefined;
+  const canSend = canCompose && (answering || !status.running);
   const canOperate = canSubmit && !status.running && leaseKnown && !dialogs.length && free;
   const forkAllowed = session.harness !== 'unknown' && harnessFacts[session.harness].features.fork;
   const canDeliver = canCompose && status.running;
@@ -247,6 +250,28 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     const picker = composerForm.current?.querySelector<HTMLButtonElement>('[data-picker="model"]');
     if (!picker || picker.disabled) toast('现在不能切换模型，请等会话空闲后再试。');
     else picker.click();
+  }
+  function clearSent(sent: SentDraft) {
+    updateComposer(current => ({
+      ...current,
+      draft: current.draft === sent.draft ? '' : current.draft,
+      ...(current.letter === sent.letter && { letter: undefined }),
+      attachments: current.attachments === sent.attachments ? [] : current.attachments,
+      references: current.references === sent.references ? [] : current.references,
+      mentions: current.mentions === sent.mentions ? undefined : current.mentions,
+      editing: current.editing === sent.editing ? undefined : current.editing,
+      refused: undefined,
+      harness: sent.harness ? undefined : current.harness,
+    }));
+  }
+  async function giveAnswer(text: string, sent: SentDraft) {
+    setError('');
+    setPreparing(true);
+    try {
+      await onAnswer!(text);
+      clearSent(sent);
+    } catch (failure) { setError(errorText(failure)); }
+    finally { setPreparing(false); }
   }
   async function submit(delivery?: DeliveryMode, command?: string) {
     const body = command ?? draft;
@@ -271,7 +296,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     if (!(delivery ? canDeliver : canSend && !noModels && !switching) || (command === undefined && !hasDraft) || !api.current || sessionOptions.savingRef.current) return;
     const sent = { draft, letter, attachments, references, mentions, editing: delivery ? undefined : editing, harness: delivery || own ? undefined : composer.harness };
     const text = composeMessage((letter ?? '') + body, attachments, references, mentions);
-    if (asked && attachments.some(({ kind }) => kind === 'image')) {
+    if (answering && attachments.some(({ kind }) => kind === 'image')) {
       setError('答复只能写字，请先移除图片。');
       return;
     }
@@ -286,21 +311,12 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
       if (refused) setError(refused);
       if (refused || !api.current) return;
     }
+    if (onAnswer && !own) return giveAnswer(text, sent);
     const images: ImageAttachment[] = attachments.flatMap(item => item.kind === 'image' ? [item.image] : []);
     const requestId = randomUuid();
     const restore: PendingDraft = { draft: sent.draft, attachments: sent.attachments, references: sent.references,
       ...(sent.letter && { letter: sent.letter }), ...(sent.mentions && { mentions: sent.mentions }), ...(sent.editing !== undefined && { editing: sent.editing }) };
-    updateComposer(current => ({
-      ...current,
-      draft: current.draft === sent.draft ? '' : current.draft,
-      ...(current.letter === sent.letter && { letter: undefined }),
-      attachments: current.attachments === sent.attachments ? [] : current.attachments,
-      references: current.references === sent.references ? [] : current.references,
-      mentions: current.mentions === sent.mentions ? undefined : current.mentions,
-      editing: current.editing === sent.editing ? undefined : current.editing,
-      refused: undefined,
-      harness: sent.harness ? undefined : current.harness,
-    }));
+    clearSent(sent);
     scroll.followEnd();
     setError('');
     setPaused(false);
@@ -397,7 +413,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
 
   async function addAttachments(files: File[]) {
     if (closed || !files.length) return;
-    if (asked) {
+    if (answering) {
       setError('答复只能写字，附件没有加入。');
       return;
     }
@@ -544,7 +560,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   const switching = unstarted && Boolean(harnessChoice?.busy);
   const backgroundWork = tasks.some(task => task.kind !== 'cron');
   const busyWhy = (action: string, stopsWork = false) =>
-    status.awaiting || dialogs.length || asked ? sessionBusyText('awaiting-input', action)
+    status.awaiting || dialogs.length || answering ? sessionBusyText('awaiting-input', action)
     : offline ? '连接断了，连上后再试。'
     : status.running ? sessionBusyText('turn-running', action)
     : forkPhase === 'submitting' ? '正在创建新会话…'
@@ -588,7 +604,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   const composerForm = useRef<HTMLFormElement>(null);
   const menus = useComposerMenus({ transport, connectionKey: key, sessionId: id, draft, input, enabled: composerOpen && !closed,
     canCreate: Boolean(onNewSession), canReload: reloadable(session.harness), slashes: !letter, phone, run: runCommand,
-    ...(!workflow && !asked && { mention: (session: SessionMention) =>
+    ...(!workflow && !answering && { mention: (session: SessionMention) =>
       updateComposer(current => ({ ...current, mentions: addMention(current.mentions, session) })) }) });
   const latestActions = useRef({ editFrom, cancelEdit, onFork });
   useLayoutEffect(() => { latestActions.current = { editFrom, cancelEdit, onFork }; });
@@ -644,6 +660,6 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     noModels, permissions, queuedMessages, queuePanel, offline, canOperate, submit, dropQueued, retryQueued, cancelEdit,
     addAttachments, stop, canRefresh, refreshHistory, answer, state, needsConfirmation, summaryRefusal, summarize, forkPhase, showStop,
     known, stopping, stopDisabled, resume, resuming, resumeFailed, retrying, elsewhere, place, unstarted, switching, changing, nextHarness, composerOpen, composerForm, menus,
-    draft, hasDraft, canSend, canDeliver, asked, closed, sendKey, placeholder, inputRef,
+    draft, hasDraft, canSend, canDeliver, asked: answering, closed, sendKey, placeholder, inputRef,
     removeReference, removeMention, removeLetter, showThinking, landmark, record };
 }

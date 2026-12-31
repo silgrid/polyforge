@@ -25,6 +25,7 @@ export type SessionPanelProps = {
   onActivity?: () => void;
   onToolEnd?: (tool: ToolEnd) => void;
   onBeforeSend?: () => Promise<string | undefined>;
+  onAnswer?: (text: string) => Promise<void>;
   onFork?: (entryId: string) => Promise<void>;
   fork?: ForkAttempt;
   onHandover?: (change: HandoverChange) => Promise<void>;

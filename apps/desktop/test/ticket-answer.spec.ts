@@ -55,6 +55,33 @@ test('打字也是答复：答的是最新的一条，焦点留在输入框', as
   expect(await writes(page)).toEqual([say('叫「重试」')]);
 });
 
+test('票没停着时的提问：点选项和打字都是对那一条的答复，不当插话', async ({ page }) => {
+  const prompts = await openPane(page, world({ pending: [wording, smoke].map((item, index) => ({ ...item, at: at(index + 1) })), waiting: false }));
+  const detail = await openTicket(page);
+  await ask(detail, /冒烟测试/).getByRole('button', { name: '按建议：跑一遍' }).click();
+  await expect(ask(detail, /冒烟测试/)).toHaveCount(0);
+  await expect(composer(page)).toHaveAttribute('placeholder', '或者直接写你的回答…');
+  await composer(page).fill('叫「重试」');
+  await composer(page).press('Enter');
+  await expect(answers(detail)).toHaveCount(0);
+  await expect(composer(page)).toHaveValue('');
+  await expect(composer(page)).toBeFocused();
+  await expect(tool(page).locator('.shell-tool-attention-count')).toHaveCount(0);
+  expect(await writes(page)).toEqual([{ action: 'ack', id: 'q1', reply: '跑一遍' }, { action: 'ack', id: 'q2', reply: '叫「重试」' }]);
+  expect(prompts).toEqual([]);
+});
+
+test('票没停着时答复没送到：写明原因，字留在输入框，提问还在', async ({ page }) => {
+  await openPane(page, world({ pending: [wording], waiting: false }));
+  const detail = await openTicket(page);
+  await page.route('**/api/inbox/ack', route => route.fulfill({ status: 503, json: { error: '主机正忙，没有收下' } }));
+  await composer(page).fill('叫「重试」');
+  await composer(page).press('Enter');
+  await expect(detail.getByRole('alert').filter({ hasText: '主机正忙，没有收下' })).toBeVisible();
+  await expect(composer(page)).toHaveValue('叫「重试」');
+  await expect(ask(detail, /新按钮叫什么/)).toBeVisible();
+});
+
 test('两条没答的提问：只有最新的能点选项，早的那条只读，写明先答最新的', async ({ page }) => {
   await openPane(page, world({ pending: [smoke, { ...wording, options: [{ id: 'again', label: '重试' }] }] }));
   const detail = await openTicket(page), old = ask(detail, /冒烟测试/), now = ask(detail, /新按钮叫什么/);

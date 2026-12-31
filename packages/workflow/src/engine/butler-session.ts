@@ -248,8 +248,11 @@ export function butlerSession({ hub, project, wi, cwd, bus, guard, sessions, mai
       await detach();
       const replaced = id;
       id = undefined;
-      await attach();
-      if (replaced) await mailbox.migrateSession(scope, replaced, wi).catch(onError);
+      try {
+        await attach();
+      } finally {
+        if (replaced) await mailbox.migrateSession(scope, replaced, wi).catch(onError);
+      }
     } catch (error) {
       if (!abort.signal.aborted && state !== 'no-model' && state !== 'restarting' && state !== 'stopped') failed(error);
     }

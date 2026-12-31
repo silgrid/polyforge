@@ -162,13 +162,33 @@ test('a script the host interrupts on its way down has no result, whatever it re
   await e.die();
 });
 
+for (const cleaned of ['artifacts', 'artifacts/runs']) test(`a script that clears ${cleaned} still ends its step, also after a restart`, async t => {
+  const on = place(t, `import { mkdirSync, rmSync } from 'node:fs';
+    import { join } from 'node:path';
+    export default ({ dir }) => {
+      rmSync(join(dir, '${cleaned}'), { recursive: true });
+      mkdirSync(join(dir, '${cleaned}'));
+      return { status: 'done', text: 'Collected.', fields: { count: 3 } };
+    };`);
+  let e = engine(on);
+  await e.guard.open(id, on.lane, {});
+  await e.dispatch('collect');
+  await rest(e);
+  assert.deepEqual([last(e).kind, last(e).result.status], ['tool.done', 'done']);
+  await e.die();
+  e = engine(on);
+  await e.guard.recover();
+  assert.equal(e.guard.get(id).tool, undefined);
+  await e.die();
+});
+
 test('a script that cannot be prepared is refused and the run stays free', async t => {
   const on = place(t, done()), e = engine(on);
   await e.guard.open(id, on.lane, {});
-  writeFileSync(join(on.dir, 'artifacts', 'scripts'), 'in the way');
+  writeFileSync(join(on.dir, 'scripts'), 'in the way');
   await assert.rejects(e.dispatch('collect'), /EEXIST|ENOTDIR/);
   assert.deepEqual([e.guard.get(id).tool, last(e).kind], [undefined, 'run.opened']);
-  rmSync(join(on.dir, 'artifacts', 'scripts'));
+  rmSync(join(on.dir, 'scripts'));
   await e.dispatch('collect');
   assert.equal((await rest(e) as Run).round, 1);
   await e.die();
@@ -457,7 +477,7 @@ test('a host that went down with the result half written counts the script as in
   await e.dispatch('collect');
   await rest(e);
   await down(e, on);
-  const result = join(on.dir, 'artifacts', 'scripts', 'collect@1.result.json');
+  const result = join(on.dir, 'scripts', 'collect@1.result.json');
   renameSync(result, `${result}.tmp`);
   for (const file of ['handoffs.jsonl', 'evidence.jsonl', 'handoff.md']) rmSync(join(on.dir, file));
   e = engine(on);
