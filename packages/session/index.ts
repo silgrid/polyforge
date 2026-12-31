@@ -72,11 +72,11 @@ export { cleanupDispatch } from './src/service/turns.ts';
 export type { AdmitResult, Delivery, DeliveryResult, LifecycleRound, SessionLifecycle, SessionOptions, SessionPreface, Start, Task, Turn } from './src/service/turns.ts';
 export { sessionProject, type SessionProjectContext, type SessionProjectTarget } from './src/dashboard/project.ts';
 export {
-  buildSessionChains, failureReasonOf, readSessionSnapshot, readTurnRecords, turnOutcome,
-  type LiveRunState, type RecordedTurn, type SessionChain, type SessionChains, type SessionSnapshot, type TurnRecords,
+  buildSessionChains, failureReasonOf, readSessionSnapshot, readTurnRecords, sessionLiveState, turnOutcome,
+  type LiveRunState, type LiveStatusSource, type RecordedTurn, type SessionChain, type SessionChains, type SessionSnapshot, type TurnRecords,
 } from './src/dashboard/records.ts';
 export {
-  collectAgentRuns, dashboardRuns, resolveAgent, sessionLabel,
+  collectAgentRuns, dashboardRuns, resolveAgent, sessionLabel, sessionSummary,
   type DashboardSessionSource, type RunsQuery,
 } from './src/dashboard/runs.ts';
 export { dashboardTurns, type TurnsQuery } from './src/dashboard/turns.ts';

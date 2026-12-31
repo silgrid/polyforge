@@ -1,23 +1,22 @@
 import { RunsScope, validWorkItem, type TasksReply } from '@polyforge/contract';
 import { settled, type Pf } from '@polyforge/contract/host';
-import { dashboardTicketTrail, dashboardWork, type DashboardWorkSource } from '@polyforge/execution';
+import { dashboardTicketTrail, dashboardWork, runPlaceOf, waitingTickets, type DashboardWorkSource } from '@polyforge/execution';
 import { readRegistry, type DefaultHub } from '@polyforge/hub/host';
 import { createTeamLinks, dashboardLinks } from '@polyforge/messaging/host';
 import {
   collectAgentRuns, dashboardQuota, dashboardRuns, dashboardTimers, dashboardTurns, dashboardUsage,
-  failureReasonOf, readSessionSnapshot, sessionProject,
-  type DashboardQuotaSource, type DashboardSessionSource, type DashboardTimersSource, type LiveRunState,
+  failureReasonOf, readSessionSnapshot, sessionLiveState, sessionSummary,
+  type DashboardQuotaSource, type DashboardSessionSource, type DashboardTimersSource,
 } from '@polyforge/session/host';
 import { workflowTasks } from '@polyforge/workflow/host';
 import { createDashboardTickets, type TicketsScope } from '@polyforge/workitem/host';
-import { isProfile, scopePairs, type WorkspaceScope } from '@polyforge/workspace';
+import { isProfile } from '@polyforge/workspace';
 import { compressedJson, HttpError, queryKeys, verifyRefusal, type Data } from '../http.ts';
 import type { StationServices } from '../services.ts';
 import type { PageBindings, PageCall, PageHandler } from './page.ts';
 
 const maxMs = 8_640_000_000_000_000;
 const maxUsageBoundaries = 32;
-const hubTimeoutMs = 30_000;
 const msPattern = /^\d+$/;
 const agentIdPattern = /^[^\s\x00-\x1f\x7f]{1,128}$/;
 
@@ -25,7 +24,6 @@ export type DashboardPorts = {
   pf: Pf;
   cwd: string;
   state: string;
-  scope: WorkspaceScope;
   builtin?: () => Promise<DefaultHub>;
   services: StationServices;
   harnessAccounts: DashboardQuotaSource['accounts'];
@@ -108,46 +106,11 @@ function mergeTasks(workflow: TasksReply, timers: TasksReply): TasksReply {
 }
 
 export function dashboardPages({
-  pf, cwd, state, scope, builtin, services, harnessAccounts, harnessQuota, now = Date.now,
+  pf, cwd, state, builtin, services, harnessAccounts, harnessQuota, now = Date.now,
 }: DashboardPorts): PageBindings {
-  const { store, hosts } = services.sessions;
-
-  function liveState(id: string): LiveRunState | undefined {
-    const status = hosts.get(id)?.status();
-    if (status?.awaitingInput) return 'awaiting';
-    if (status?.running || services.sessions.switching(id)) return 'running';
-    if (status?.background) return 'background';
-    return undefined;
-  }
-
-  function stepOf(id: string): { hub: string; wi: string } | undefined {
-    for (const [hub, { guard }] of services.cells()) {
-      const place = guard.placeOfSession(id);
-      if (place) return { hub, wi: place.wi };
-    }
-    return undefined;
-  }
-
-  function placeOf(hub: string, wi: string): string | undefined {
-    const cell = services.cells().get(hub);
-    if (!cell) return undefined;
-    if (hub === RunsScope.hub) {
-      const bound = cell.guard.list().find(row => row.wi === wi)?.lane.boundTo;
-      return typeof bound === 'string' && bound ? bound : undefined;
-    }
-    const project = cell.guard.placeOf(wi)?.project;
-    return project ? `${hub}/${project}` : undefined;
-  }
-
-  async function workspaceProjectsReader(): Promise<(dir: string) => readonly string[]> {
-    const byRoot = new Map<string, string[]>();
-    for (const { workspace, profile, project } of await scopePairs(scope, undefined) ?? []) {
-      const list = byRoot.get(workspace) ?? [];
-      list.push(`${profile}/${project}`);
-      byRoot.set(workspace, list);
-    }
-    return dir => byRoot.get(services.workspaceOf(dir) ?? dir) ?? [];
-  }
+  const { store } = services.sessions;
+  const liveState = (id: string) => sessionLiveState(services.sessions, id);
+  const placeOf = (hub: string, wi: string) => runPlaceOf(services.cells(), hub, wi);
 
   function agentMeta() {
     const agentNames = new Map<string, string>();
@@ -168,8 +131,8 @@ export function dashboardPages({
     };
   }
 
-  async function sessionSource(): Promise<DashboardTimersSource> {
-    const workspaceProjects = await workspaceProjectsReader();
+  function sessionSource(): DashboardTimersSource {
+    const workspaceProjects = services.workspaceProjects();
     const { agentName, timerName } = agentMeta();
     return {
       state,
@@ -177,7 +140,7 @@ export function dashboardPages({
       liveState,
       workspaceOf: dir => services.workspaceOf(dir),
       workspaceProjects,
-      stepOf,
+      stepOf: services.stepOf,
       placeOf,
       agentName,
       timerName,
@@ -206,20 +169,12 @@ export function dashboardPages({
       registry: () => readRegistry(pf, cwd),
       workItems: (at, params) => settled(pf.hub('dashboard work-items', { profile: at.profile, cwd: at.cwd },
         ({ hub }) => hub.dashboardWorkItems(params), { timeoutMs: at.timeoutMs, signal: at.signal })),
-      async waiting(profile) {
-        const facts = await services.hubs.get(profile)?.cardFacts?.();
-        if (!facts) return new Set<string>();
-        const ids = new Set<string>(facts.questions);
-        for (const run of facts.runs) {
-          if (run.status === 'needs_owner' || run.awaiting === 'owner') ids.add(run.wi);
-        }
-        return ids;
-      },
+      waiting: async profile => waitingTickets(await services.hubs.get(profile)?.cardFacts?.()),
     },
   });
 
-  const readTeam = createTeamLinks((profile, params) => pf.hub('dashboard links', { profile, cwd },
-    ({ hub }) => hub.dashboardLinks(params), { timeoutMs: hubTimeoutMs }), now);
+  const readTeam = createTeamLinks((profile, params, timeoutMs) => pf.hub('dashboard links', { profile, cwd },
+    ({ hub }) => hub.dashboardLinks(params), { timeoutMs }), now);
 
   function handle(allowed: readonly string[], run: (call: PageCall) => Promise<Data> | Data): PageHandler {
     return async call => {
@@ -232,29 +187,29 @@ export function dashboardPages({
   }
 
   return {
-    'GET /api/dashboard/runs': handle(['from', 'to', 'before', 'agent'], async ({ url }) => {
+    'GET /api/dashboard/runs': handle(['from', 'to', 'before', 'agent'], ({ url }) => {
       const q = url.searchParams;
       if (q.has('agent')) {
         if (q.has('from') || q.has('to') || q.has('before')) {
           throw new HttpError(400, 'agent 不能和时间参数一起传。');
         }
         const agent = parseAgent(q);
-        return dashboardRuns(await sessionSource(), { agent });
+        return dashboardRuns(sessionSource(), { agent });
       }
       const range = parseRange(q, true);
-      return dashboardRuns(await sessionSource(), range);
+      return dashboardRuns(sessionSource(), range);
     }),
 
-    'GET /api/dashboard/turns': handle(['from', 'to'], async ({ url }) => {
+    'GET /api/dashboard/turns': handle(['from', 'to'], ({ url }) => {
       const range = parseRange(url.searchParams);
-      return dashboardTurns(await sessionSource(), range);
+      return dashboardTurns(sessionSource(), range);
     }),
 
     'GET /api/dashboard/quota': handle([], () => dashboardQuota({ accounts: harnessAccounts, quota: harnessQuota })),
 
-    'GET /api/dashboard/tasks': handle(['from', 'to', 'before'], async ({ url }) => {
+    'GET /api/dashboard/tasks': handle(['from', 'to', 'before'], ({ url }) => {
       const range = parseRange(url.searchParams, true);
-      const source = await sessionSource();
+      const source = sessionSource();
       const snapshot = readSessionSnapshot(state, store);
       const runsCell = services.cells().get(RunsScope.hub);
       const wf: TasksReply = runsCell
@@ -272,9 +227,9 @@ export function dashboardPages({
       return mergeTasks(wf, timers);
     }),
 
-    'GET /api/dashboard/links': handle(['from', 'to'], async ({ url }) => {
+    'GET /api/dashboard/links': handle(['from', 'to'], ({ url }) => {
       const { from, to } = parseRange(url.searchParams);
-      const source: DashboardSessionSource & Pick<DashboardTimersSource, 'timerName'> = await sessionSource();
+      const source: DashboardSessionSource & Pick<DashboardTimersSource, 'timerName'> = sessionSource();
       const snapshot = readSessionSnapshot(state, store);
       const { runs } = collectAgentRuns(source, snapshot, now());
       return dashboardLinks({
@@ -284,17 +239,7 @@ export function dashboardPages({
         to,
         heir: snapshot.chains.tailOf,
         timerName: id => source.timerName(id),
-        session: id => {
-          const row = store.sessions.get(id);
-          if (!row) return undefined;
-          const title = row.title ?? row.firstMessage ?? row.agent?.name;
-          const project = sessionProject(row, source);
-          return {
-            ...(title && { title }),
-            harness: row.harness,
-            ...(project && { project }),
-          };
-        },
+        session: id => sessionSummary(store.sessions.get(id), source),
       });
     }),
 
@@ -323,9 +268,9 @@ export function dashboardPages({
       return readTeam(profile, from, to);
     }),
 
-    'GET /api/dashboard/usage': handle(['at'], async ({ url }) => {
+    'GET /api/dashboard/usage': handle(['at'], ({ url }) => {
       const boundaries = parseUsageBoundaries(url.searchParams);
-      return dashboardUsage(await sessionSource(), boundaries);
+      return dashboardUsage(sessionSource(), boundaries);
     }),
   };
 }

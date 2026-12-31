@@ -20,6 +20,7 @@ export function createHarnessAccounts(providers: Readonly<Record<string, Account
   };
   return {
     list: async (harness: string): Promise<HarnessAccounts> => of(harness).accounts(),
+    names: (harness: string): Readonly<Record<string, string>> => of(harness).names(),
     signIn: (harness: string, owner: string, id: unknown): SignInStatus => of(harness).get(owner, id),
     act: async (harness: string, owner: string, body: Data): Promise<SignInStatus | HarnessAccounts> => of(harness).action(owner, body),
     onChanged(listener: (harness: string, ...change: Parameters<AccountsChanged>) => void) { listeners.add(listener); },

@@ -167,6 +167,18 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     } });
   const projectsAt = (profile: string, cwd: string) => hubs.get(profile)?.projectsAt?.(cwd) ?? [];
   const roots = () => options.workspaces?.roots?.() ?? [];
+  function workspaceProjects(): (dir: string) => readonly string[] {
+    if (!options.workspaces?.pairs) {
+      return dir => [...hubs.keys()].flatMap(hubName => projectsAt(hubName, dir).map(project => `${hubName}/${project}`));
+    }
+    const byRoot = new Map<string, string[]>();
+    for (const { workspace, profile, project } of options.workspaces.pairs()) {
+      const list = byRoot.get(workspace) ?? [];
+      list.push(`${profile}/${project}`);
+      byRoot.set(workspace, list);
+    }
+    return dir => byRoot.get(options.workspaces!.of(dir) ?? dir) ?? [];
+  }
   function projectsFor(profile: string, session: Session): string[] {
     if (session.kind || session.dispatch || service.store.blank(session)) return [];
     if (session.agent?.id === liaisonAgent) return liaison.registers(profile, session.id) ? roots().flatMap(root => projectsAt(profile, root)) : [];
@@ -186,15 +198,14 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
       const isPublic = service.publicSessions();
       const { agentChains } = buildSessionChains(service.store, { turns: [], bySession: new Map(), links: [] });
       const agentHeads = new Set(agentChains.map(chain => chain.headId));
-      const workspaceProjects = (cwd: string) =>
-        [...hubs.keys()].flatMap(hubName => projectsAt(hubName, cwd).map(project => `${hubName}/${project}`));
+      const projectsByDir = workspaceProjects();
       return [...service.store.sessions.values()].flatMap(session => {
         const projects = projectsFor(profile, session);
         if (!projects.length) return [];
         const { name, auto } = calledBy(session), model = session.requested?.model, called = session.handedTo ? `${name ?? auto}（已交接）` : name;
         let startMeta: { started_at: string; starter: string; agent?: string; project?: string } | undefined;
         if (agentHeads.has(session.id)) {
-          const resolved = sessionProject(session, { workspaceProjects });
+          const resolved = sessionProject(session, { workspaceProjects: projectsByDir });
           if (!resolved || resolved.startsWith(`${profile}/`)) {
             const starter = session.timer
               ? 'timer'
@@ -345,7 +356,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     return handBack.stop(id, async () => service.hosts.get(id)?.stopFor('停下'));
   }
   return { catchUp, handBackAll, leaveGoOn, stopAgent, stopStarted, waitsFor, formalTurn, refusedTurn, recheckTicket(profile: string, wi: string) { const connection = cells().get(profile); if (connection) recheckTicket(profile, connection, wi); },
-    bus, sessions: service, slots, mailbox, directory, office, progress, rounds, liaison, drafts, sessionNamed, ticketSlug, projectsOf, hub, hubs, cells, runs: startedRuns, useRuns(cell: RunsCell | undefined) { runs = cell; }, sources, reconcile, log,
+    bus, sessions: service, slots, mailbox, directory, office, progress, rounds, liaison, drafts, sessionNamed, ticketSlug, projectsOf, stepOf, workspaceProjects, hub, hubs, cells, runs: startedRuns, useRuns(cell: RunsCell | undefined) { runs = cell; }, sources, reconcile, log,
     bindExecutionCell(profile: string, cell: FormalCell) { formalCells.set(profile, cell); },
     unbindExecutionCell(profile: string) { formalCells.delete(profile); },
     answerQuestion(profile: string, id: string, text: string): Promise<unknown> { return answerQuestion(this, profile, id, text); },

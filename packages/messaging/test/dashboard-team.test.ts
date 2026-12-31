@@ -55,11 +55,11 @@ test('projectTeamLinks converts timestamps, keeps busy=0, and omits empty option
   });
 });
 
-test('createTeamLinks shares reads for 10 seconds via keptReads and passes ISO bounds', async () => {
+test('createTeamLinks shares reads for 10 seconds via keptReads and passes ISO bounds and timeout', async () => {
   let now = 100_000;
-  const calls: { profile: string; from: string; to: string }[] = [];
-  const read = createTeamLinks(async (profile, params) => {
-    calls.push({ profile, ...params });
+  const calls: { profile: string; from: string; to: string; timeoutMs: number }[] = [];
+  const read = createTeamLinks(async (profile, params, timeoutMs) => {
+    calls.push({ profile, ...params, timeoutMs });
     return sampleWire();
   }, () => now);
 
@@ -73,6 +73,7 @@ test('createTeamLinks shares reads for 10 seconds via keptReads and passes ISO b
     profile: 'team',
     from: '2026-12-25T00:00:00.000Z',
     to: '2026-12-31T12:00:00.000Z',
+    timeoutMs: 30_000,
   });
 
   now += 9_999;

@@ -44,6 +44,7 @@ export type SessionOptions = {
     deletedAt(cwd: string): string | undefined;
     roots?(): readonly string[];
     bound?(): Promise<{ hub: string; project: string; workspace: string }[]>;
+    pairs?(): readonly { workspace: string; profile: string; project: string }[];
   };
   busyOutside?(path: string): number;
   initialOptions?(harness: Harness): SessionInitialOptions | undefined;

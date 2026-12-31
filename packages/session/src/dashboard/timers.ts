@@ -64,7 +64,7 @@ export function dashboardTimers(
   }
 
   all.sort((a, b) => b.at - a.at);
-  const runs = all.filter(item => item.at >= query.from && item.at <= query.to);
+  const runs = all.filter(item => item.state === 'running' || item.state === 'waiting' || (item.at >= query.from && item.at <= query.to));
   const recent: Record<string, TaskRun[]> = {};
   for (const item of all) {
     const list = recent[item.def] ?? [];

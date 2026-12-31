@@ -512,3 +512,60 @@ test('tasks merges standalone workflow runs with timer runs, and turns, work, an
   const trail = trailRes.body as TrailReply;
   assert.deepEqual(trail.rows.map(row => row.kind), ['claimed', 'start']);
 });
+
+test('agent reporting and dashboard agree on projectless workspaces when one bound AIHub is disconnected', async t => {
+  const f = await bootDashboardStation(t);
+  const { services } = f.station;
+  const { store } = services.sessions;
+
+  const teamReports: api.AgentRow[][] = [];
+  services.hubs.set('team', {
+    projectOf: () => undefined,
+    projectsAt: (cwd: string) => cwd === f.wsOne ? ['mall'] : cwd === f.wsTwo ? ['checkout'] : [],
+    directory: () => ({}),
+    reconcile: async () => {},
+    guard: { list: () => [], ledger: () => [], members: () => ({ agents: {}, woken: {} }), placeOf: () => undefined, placeOfSession: () => undefined },
+  } as never);
+  services.office.attach('team', {
+    version: () => 2, machine: 'm-1', user: () => 'u1', builtin: false,
+    client: { async reportAgents({ agents }: { agents: api.AgentRow[] }) { teamReports.push(agents); return { refused: [] }; } },
+  } as never);
+  t.after(() => services.office.detach('team'));
+
+  const sharedAgent = store.create('claude', f.wsTwo, {
+    agent: { id: 'coder', name: '写代码', prompt: '' },
+  });
+  store.update(sharedAgent, { title: '跨 AIHub 排查', firstMessage: 'start' });
+
+  const now = Date.now() + 60_000;
+  const runsRes = await f.get(`/api/dashboard/runs?from=${now - 3600_000}&to=${now}`);
+  assert.equal(runsRes.status, 200);
+  const dashRow = (runsRes.body as RunsReply).runs.find(row => row.session === sharedAgent.id);
+  assert.ok(dashRow);
+  assert.equal(dashRow.project, undefined);
+
+  await services.office.sync('team');
+  const reported = teamReports.at(-1)?.find(row => row.id === sharedAgent.id);
+  assert.ok(reported);
+  assert.equal(reported.starter, 'user');
+  assert.equal(reported.project, dashRow.project);
+});
+
+test('local dashboard routes still return 200 when agents.json cannot be parsed', async t => {
+  const f = await bootDashboardStation(t);
+  await writeFile(join(f.state, 'agents.json'), '{not-json');
+
+  const now = Date.now();
+  const from = now - 3600_000;
+  const routes = [
+    `/api/dashboard/runs?from=${from}&to=${now}`,
+    `/api/dashboard/tasks?from=${from}&to=${now}`,
+    `/api/dashboard/links?from=${from}&to=${now}`,
+    `/api/dashboard/work?from=${from}&to=${now}`,
+    `/api/dashboard/usage?at=${from},${now}`,
+  ];
+  for (const route of routes) {
+    const res = await f.get(route);
+    assert.equal(res.status, 200, route);
+  }
+});

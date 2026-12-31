@@ -3,7 +3,7 @@ import type { api, DashboardAgents } from '@polyforge/contract/host';
 import { keptReads } from '@polyforge/hub';
 import { hubRows, count, whoamiOf, type DefaultHub } from '@polyforge/hub/host';
 import type {
-  DashboardGap, DashboardIssue, DashboardItem, DashboardLens, DashboardLive, DashboardLiveJob,
+  DashboardGap, DashboardIssue, DashboardItem, DashboardLive, DashboardLiveJob,
   DashboardLiveMachine, DashboardMachine, DashboardMachines, DashboardSlots, ProjectsMe, Row, RowLive, WorkJira,
 } from '@polyforge/contract';
 import { isProfile, isProject } from '@polyforge/workspace';
@@ -37,7 +37,6 @@ const listTimeoutMs = 30_000;
 const readTimeoutMs = 15_000;
 const contentCap = 256 * 1024;
 const machineId = /^[A-Za-z0-9][A-Za-z0-9_.:@-]{0,127}$/;
-const lenses: readonly DashboardLens[] = ['ops', 'mine'];
 const statusWhere: Record<HeldStatus, string> = { running: '运行中的工单', paused: '暂停的工单' };
 
 const text = {
@@ -45,7 +44,6 @@ const text = {
   profile: '请指定有效的 AIHub。',
   unknownProfile: '未找到此 AIHub。',
   project: '项目名称无效。',
-  lens: '视角无效。',
   workItem: '工单 ID 无效。',
   registry: '无法读取 AIHub 列表。',
   inactive: (state: string) => `此 AIHub 当前不可用：${state}。`,
@@ -202,9 +200,9 @@ export function createDashboardService({ source, cwd, builtin, now = Date.now, m
     return { value: jobs };
   });
 
-  const liveRead = (profile: string, project: string, lens: DashboardLens, machine = '') =>
-    shared(['fleet live', profile, project, lens, machine], keptMs, async (): Promise<Read<api.FleetLive>> => {
-      const result = await source.live(at(profile), { project, mine: lens === 'mine' ? 'any' : '', machine });
+  const liveRead = (profile: string, project: string, machine = '') =>
+    shared(['fleet live', profile, project, machine], keptMs, async (): Promise<Read<api.FleetLive>> => {
+      const result = await source.live(at(profile), { project, mine: '', machine });
       return result instanceof PfRefusal
         ? { failure: readFailure('机群实时数据', '读取机群实时数据', 'fleet live', at(profile), readTimeoutMs, result, '机群实时数据') } : { value: result };
     });
@@ -238,7 +236,7 @@ export function createDashboardService({ source, cwd, builtin, now = Date.now, m
 
   async function item(target: Target, wi: string, verify: Verify): Promise<DashboardItem> {
     if (target.issue) throw failure(503, target.issue.error, { issue: target.issue });
-    const [read, local, live] = await Promise.all([itemRead(target.profile, wi), localRead(target.profile), liveRead(target.profile, '', 'ops')]);
+    const [read, local, live] = await Promise.all([itemRead(target.profile, wi), localRead(target.profile), liveRead(target.profile, '')]);
     verify();
     if (read.failure) {
       if (read.failure.refusal?.code === 'CORE-404') throw failure(404, text.itemMissing);
@@ -263,7 +261,7 @@ export function createDashboardService({ source, cwd, builtin, now = Date.now, m
     if (who.failure) failures.push(who.failure);
     if (listed?.value) {
       const [running, paused, live, names] = await Promise.all([wideRead(profile, 'running', false), wideRead(profile, 'paused', false),
-        liveRead(profile, '', 'ops'), userNamesRead(profile)]);
+        liveRead(profile, ''), userNamesRead(profile)]);
       verify();
       const slugs = new Map([...running.value?.rows ?? [], ...paused.value?.rows ?? []].map(row => [row.id, row.slug]));
       const reported = new Map(live.value ? liveOf(live.value).machines.flatMap(machine =>
@@ -303,10 +301,10 @@ export function createDashboardService({ source, cwd, builtin, now = Date.now, m
     return { ...base, admin: false, holders, ...(running.value?.next || paused.value?.next ? { capped: true as const } : {}), ...gapOf(failures) };
   }
 
-  async function liveView(target: Target, q: { project: string; lens: DashboardLens; machine: string }, verify: Verify): Promise<DashboardLive> {
-    const base = { profile: target.profile, lens: q.lens, readAt: new Date(now()).toISOString(), machines: [], jobs: [] };
+  async function liveView(target: Target, q: { project: string; machine: string }, verify: Verify): Promise<DashboardLive> {
+    const base = { profile: target.profile, readAt: new Date(now()).toISOString(), machines: [], jobs: [] };
     if (target.issue) return { ...base, issue: target.issue };
-    const read = await liveRead(target.profile, q.project, q.lens, q.machine);
+    const read = await liveRead(target.profile, q.project, q.machine);
     verify();
     if (read.failure) return { ...base, issue: issueOf([read.failure], true) };
     const live = read.value;
@@ -324,12 +322,10 @@ export function createDashboardService({ source, cwd, builtin, now = Date.now, m
   }
 
   return async (_, { part, query, verify }) => {
-    const allowed = { item: ['profile', 'wi'], machines: ['profile'], live: ['profile', 'project', 'lens', 'machine'], agents: ['profile'] }[part]!;
+    const allowed = { item: ['profile', 'wi'], machines: ['profile'], live: ['profile', 'project', 'machine'], agents: ['profile'] }[part]!;
     const q = params(query, allowed);
     if (!isProfile(q.profile)) throw failure(400, text.profile);
     if (q.project !== undefined && !isProject(q.project)) throw failure(400, text.project);
-    if (q.lens !== undefined && !lenses.includes(q.lens as DashboardLens)) throw failure(400, text.lens);
-    const lens = (q.lens ?? 'ops') as DashboardLens;
     if (part === 'item' && !validWorkItem(q.wi)) throw failure(400, text.workItem);
     if (q.machine !== undefined && !machineId.test(q.machine)) throw failure(400, text.machine);
     verify();
@@ -337,7 +333,7 @@ export function createDashboardService({ source, cwd, builtin, now = Date.now, m
     let body: Data;
     if (part === 'item') body = await item(found, q.wi!, verify);
     else if (part === 'machines') body = await machines(found, verify);
-    else if (part === 'live') body = await liveView(found, { project: q.project ?? '', lens, machine: q.machine ?? '' }, verify);
+    else if (part === 'live') body = await liveView(found, { project: q.project ?? '', machine: q.machine ?? '' }, verify);
     else body = await agents(found, verify);
     verify();
     return body;

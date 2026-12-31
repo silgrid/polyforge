@@ -59,7 +59,6 @@ function adminState(overrides: Partial<PoolState> = {}): PoolState {
     },
     live: {
       profile: 'team',
-      lens: 'ops',
       readAt,
       asOf: readAt,
       admin: true,
@@ -93,7 +92,6 @@ function memberState(extra: Partial<Extract<DashboardMachines, { admin: false }>
     },
     live: {
       profile: 'default',
-      lens: 'ops',
       readAt,
       asOf: readAt,
       admin: false,
@@ -276,7 +274,7 @@ test('empty states show clear messages for admin and member; many machines use r
   const readAt = new Date().toISOString();
   await openPools(page, {
     machines: { profile: 'team', readAt, admin: true, staleAfter: 300, machines: [] },
-    live: { profile: 'team', lens: 'ops', readAt, machines: [], jobs: [] },
+    live: { profile: 'team', readAt, machines: [], jobs: [] },
   }, 'team');
   const panel = settingsPage(page);
   await expect(panel.getByText('还没有机器向此 AIHub 报到。')).toBeVisible();
@@ -296,7 +294,7 @@ test('empty states show clear messages for admin and member; many machines use r
   }));
   await openPools(page, {
     machines: { profile: 'team', readAt, admin: true, staleAfter: 300, machines: many },
-    live: { profile: 'team', lens: 'ops', readAt, machines: [], jobs: [] },
+    live: { profile: 'team', readAt, machines: [], jobs: [] },
   }, 'team');
   await expect(panel.getByRole('table', { name: '机器', exact: true }).locator('tbody tr')).toHaveCount(18);
   const cardHeight = (await panel.locator('.pf-pools-table-card').first().boundingBox())!.height;

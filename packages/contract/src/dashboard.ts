@@ -2,8 +2,6 @@ import type { AccountQuota } from './harness-quota.ts';
 import type { Harness } from './wire/client/contract.ts';
 import type { WorkJira } from './wire/client/jobs-wire.ts';
 
-export type DashboardLens = 'ops' | 'mine';
-
 export type RowLive = {
   step: string; round: number; harness: string; model: string; stepStartedAt: string; throttled: boolean;
   state: string;
@@ -47,7 +45,7 @@ export type DashboardLiveJob = RowLive & { wi: string; slug: string; project: st
 export type DashboardLiveMachine = { id: string; ageSeconds: number; stale: boolean; operator?: string; slots?: DashboardSlots; drain?: string };
 
 export type DashboardLive = DashboardGap & {
-  profile: string; lens: DashboardLens; readAt: string;
+  profile: string; readAt: string;
   issue?: DashboardIssue;
   asOf?: string; admin?: boolean; staleAfter?: number;
   machines: DashboardLiveMachine[]; jobs: DashboardLiveJob[];

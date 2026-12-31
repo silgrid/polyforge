@@ -265,6 +265,7 @@ function hubAnswer(hubs, cell, method, path, query, body) {
   if (method === 'GET' && path === '/api/v1/dashboard/links') {
     return [200, { people: [{ id: owner, name: 'E2E', busy: 0 }], nodes: [], starts: [], letters: [] }];
   }
+  if (method === 'GET' && path === '/api/v1/agents') return [200, { agents: [] }];
   if (method === 'GET' && path === '/api/v1/conversations') return [200, { conversations: [] }];
   if (method === 'PUT' && path === '/api/v1/machines/agents') return [200, { refused: [] }];
   if (method === 'GET' && path === '/api/v1/agent-conversations') return [200, { conversations: [] }];
@@ -1363,6 +1364,14 @@ async function run() {
     await check(dashNav('智能体')).toHaveAttribute('aria-current', 'page');
     await dashNav('协作').click();
     await check(dashNav('协作')).toHaveAttribute('aria-current', 'page');
+    await dash.getByRole('button', { name: '全队', exact: true }).click();
+    await expect.poll(() => dashReads.includes('GET /api/dashboard/team')).toBe(true);
+    await expect.poll(() => dashReads.includes('GET /api/dashboard/agents')).toBe(true);
+    await dashNav('团队').click();
+    await check(dashNav('团队')).toHaveAttribute('aria-current', 'page');
+    await dashNav('用量').click();
+    await check(dashNav('用量')).toHaveAttribute('aria-current', 'page');
+    await expect.poll(() => dashReads.includes('GET /api/dashboard/usage')).toBe(true);
     await expectCleanDash();
 
     await rail.getByRole('button', { name: '设置', exact: true }).click();
@@ -1380,7 +1389,8 @@ async function run() {
     const readPaths = new Set(dashReads);
     for (const expected of ['GET /api/dashboard/runs', 'GET /api/dashboard/turns', 'GET /api/dashboard/quota',
       'GET /api/dashboard/tasks', 'GET /api/dashboard/links', 'GET /api/dashboard/tickets', 'GET /api/dashboard/work',
-      'GET /api/dashboard/ticket', 'GET /api/dashboard/item', 'GET /api/dashboard/machines', 'GET /api/dashboard/live']) {
+      'GET /api/dashboard/ticket', 'GET /api/dashboard/team', 'GET /api/dashboard/usage', 'GET /api/dashboard/agents',
+      'GET /api/dashboard/item', 'GET /api/dashboard/machines', 'GET /api/dashboard/live']) {
       assert.ok(readPaths.has(expected), `missing ${expected} in ${[...readPaths].sort().join(', ')}`);
     }
     assert.deepEqual(hubWrites(), []);

@@ -6,9 +6,11 @@ import { errorText } from '@polyforge/kernel';
 export type TeamLinksReader = (
   profile: string,
   params: { from: string; to: string },
+  timeoutMs: number,
 ) => Promise<api.DashboardLinks>;
 
 const keptMs = 10_000;
+const readTimeoutMs = 30_000;
 
 function emptyReply(issue: DashboardIssue | { reason: 'old' }): TeamReply {
   return { people: [], nodes: [], starts: [], letters: [], issue };
@@ -64,7 +66,7 @@ export function createTeamLinks(read: TeamLinksReader, now: () => number = Date.
     const toIso = new Date(to).toISOString();
     return shared(['dashboard links', profile, fromIso, toIso], keptMs, async () => {
       try {
-        return projectTeamLinks(await read(profile, { from: fromIso, to: toIso }));
+        return projectTeamLinks(await read(profile, { from: fromIso, to: toIso }, readTimeoutMs));
       } catch (error) {
         return emptyReply(issueFromFailure(error));
       }

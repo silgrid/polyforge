@@ -194,7 +194,7 @@ test('GET only, listed parameters once each, a known AIHub; no answer names a fo
   for (const path of ['/api/dashboard/machines', '/api/dashboard/machines?profile=Public', '/api/dashboard/machines?profile=public&extra=1',
     '/api/dashboard/machines?profile=public&profile=public', '/api/dashboard/item?profile=public&wi=nope',
     '/api/dashboard/machines?profile=public&status=running', '/api/dashboard/live?profile=public&machine=-x',
-    '/api/dashboard/live?profile=public&lens=all', '/api/dashboard/live?profile=public&status=running']) {
+    '/api/dashboard/live?profile=public&status=running']) {
     assert.equal((await f.get(path)).status, 400, path);
   }
   assert.equal((await f.get('/api/dashboard/machines?profile=nowhere')).status, 404);
@@ -225,7 +225,7 @@ test('an AIHub that is not serving reads nothing and says why; the placeholder d
 const liveJob = (item: Item, extra: Item = {}) => ({ wi: item.id, state: 'running', step: 'build', round: 1, harness: 'pi', model: 'glm-5.3',
   step_started_at: ago(60), throttled: false, project: item.project, slug: item.slug, ...extra });
 
-test('one fleet read every 10 s at most, shared by every route and request; lens=mine is mine=any', async t => {
+test('one fleet read every 10 s at most, shared by every route and request', async t => {
   const run = wi('running', { session_machine: 'm-a', reporter: 'usr_lin' });
   const f = await fixture(t, { me: admin, items: [run],
     fleet: [{ machine_id: 'm-a', operator_id: 'usr_lin', slots: { max: 4, busy: 1, pending: 0, tasks_max: 2, tasks_busy: 0 }, jobs: [liveJob(run)] }] });
@@ -244,8 +244,8 @@ test('one fleet read every 10 s at most, shared by every route and request; lens
   f.advance(10_000);
   await f.get('/api/dashboard/live?profile=public');
   assert.equal(fleetCalls().length, 1);
-  await f.get('/api/dashboard/live?profile=public&lens=mine&project=polyforge&machine=m-a');
-  assert.deepEqual(fleetCalls(), [{ path: '/api/v1/fleet/live', query: { project: 'polyforge', mine: 'any', machine: 'm-a' } }]);
+  await f.get('/api/dashboard/live?profile=public&project=polyforge&machine=m-a');
+  assert.deepEqual(fleetCalls(), [{ path: '/api/v1/fleet/live', query: { project: 'polyforge', machine: 'm-a' } }]);
 });
 
 const agent = (n: number, extra: Partial<api.AgentEntry> = {}): api.AgentEntry => ({ address: `agent:${n}`, name: `会话 ${n}`, projects: ['polyforge'],
