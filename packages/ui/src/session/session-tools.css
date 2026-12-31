@@ -149,7 +149,7 @@
   position: absolute;
   inset-block: 5px;
   inset-inline-start: -5px;
-  border-inline-start: 1px solid var(--line-box);
+  border-inline-start: var(--hair) solid color-mix(in srgb, var(--muted) 60%, transparent);
   content: '';
 }
 
