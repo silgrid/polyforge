@@ -7,6 +7,8 @@ import { advanceClock, flushPage, hide, installFakeClock, sendHeartbeat } from '
 
 const port = Number(process.env.CLIENT_FIXTURE_PORT || 31866) + 7;
 const base = `http://127.0.0.1:${port}`;
+const heartbeat = `${base}/__conn/heartbeat`;
+const advance = (page: Page, ms: number, stepMs = 4_000) => advanceClock(page, ms, { heartbeat, stepMs });
 let server: ChildProcess | undefined;
 
 test.describe.configure({ mode: 'serial' });
@@ -284,7 +286,7 @@ test('a request whose time runs out is said by the connection bar alone, and the
   });
   await control(page, 'stall', { on: true });
   const pane = await open(page, '请求超时');
-  await advanceClock(page, 28_000, { heartbeat: `${base}/__conn/heartbeat`, stepMs: 4_000 });
+  await advance(page, 28_000);
   expect(timedOut, 'the stalled request timed out').toBe(true);
   expect((await reopened(page, id, before)).stream, 'the event stream stayed open').toBe(false);
   await expect(page.locator('.connection-bar')).toContainText('网络断开，正在重连…', { timeout: 45_000 });
@@ -293,7 +295,7 @@ test('a request whose time runs out is said by the connection bar alone, and the
   await expect(pane.locator('.session-notice')).toHaveCount(0);
   await control(page, 'stall', { on: false });
   for (let step = 0; step < 15 && await page.locator('.connection-bar').count() > 0; step++) {
-    await advanceClock(page, 2_000, { heartbeat: `${base}/__conn/heartbeat`, stepMs: 2_000 });
+    await advance(page, 2_000);
   }
   await expect(page.locator('.connection-bar')).toHaveCount(0, { timeout: 40_000 });
   await pane.getByRole('textbox', { name: '消息', exact: true }).fill('超时之后');
@@ -309,7 +311,7 @@ test('a refusal the host answered is still shown in place, and the connection ba
   await control(page, 'refuse', { path: `/api/sessions/${id}`, status: 403, error: '主机不允许读取这个会话。' });
   const pane = await open(page, '主机拒绝');
   await expect(pane.getByText(/主机不允许读取这个会话。/)).toBeVisible();
-  await advanceClock(page, 3_500, { heartbeat: `${base}/__conn/heartbeat` });
+  await advance(page, 3_500);
   await expect(page.locator('.connection-bar')).toHaveCount(0);
 });
 
@@ -324,12 +326,12 @@ test('a 10 s stall that only short requests meet shows no connection bar, and th
   const before = (await hostLog(page)).length;
   await control(page, 'stall', { on: true });
   const pane = await open(page, '短暂停顿乙');
-  await advanceClock(page, 10_000, { heartbeat: `${base}/__conn/heartbeat`, stepMs: 4_000 });
+  await advance(page, 10_000);
   await control(page, 'stall', { on: false });
   await pane.getByRole('textbox', { name: '消息', exact: true }).fill('停顿之后');
   await pane.getByRole('button', { name: '发送', exact: true }).click();
   await expect(pane.getByText('回复：停顿之后', { exact: true })).toBeVisible({ timeout: 20_000 });
-  await advanceClock(page, 8_000, { heartbeat: `${base}/__conn/heartbeat`, stepMs: 4_000 });
+  await advance(page, 8_000);
   expect(await barSeen(), 'the bar never showed').toBeNull();
   expect((await reopened(page, id, before)).stream, 'the event stream stayed open').toBe(false);
   await expect(networkNotices(page)).toHaveCount(0);
@@ -375,7 +377,7 @@ async function asked(page: Page, id: string, from: number) {
 }
 async function laterWhileHidden(page: Page, ms: number) {
   await page.clock.setSystemTime(await page.evaluate(() => Date.now()) + ms);
-  await sendHeartbeat(page, `${base}/__conn/heartbeat`);
+  await sendHeartbeat(page, heartbeat);
   await flushPage(page);
 }
 
@@ -419,7 +421,7 @@ test('back after more than 20 s away, a watch that looks connected is made again
   await hide(page, true);
   await laterWhileHidden(page, 10_000);
   await hide(page, false);
-  await advanceClock(page, 1_000, { heartbeat: `${base}/__conn/heartbeat` });
+  await advance(page, 1_000);
   expect((await asked(page, id, before)).watches, 'a short absence').toBe(0);
   await hide(page, true);
   await laterWhileHidden(page, 21_000);
@@ -450,7 +452,7 @@ test('a stopped session with background work has its state read but is not watch
     await expect(pane.getByRole('button', { name: '恢复', exact: true })).toBeVisible({ timeout: 20_000 });
     await flushPage(page);
     const from = (await hostLog(page)).length;
-    await advanceClock(page, 31_000, { heartbeat: `${base}/__conn/heartbeat`, stepMs: 4_000 });
+    await advance(page, 31_000);
     await expect.poll(async () => (await asked(page, id, from)).states, { timeout: 20_000 }).toBeGreaterThan(0);
     await flushPage(page);
     expect((await asked(page, id, from)).watches).toBe(0);

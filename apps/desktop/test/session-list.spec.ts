@@ -4,7 +4,7 @@ import type { APIRequestContext, Page, Request } from '@playwright/test';
 import { letterText } from '@polyforge/contract';
 import { plainSession } from './new-session.ts';
 import { signIn } from './page-fixture.ts';
-import { advanceClock, flushPage, installFakeClock, sendHeartbeat } from './page-requests.ts';
+import { advanceClock, installFakeClock } from './page-requests.ts';
 import { factProblems } from './row-facts.ts';
 
 const rail = (page: Page) => page.getByRole('complementary', { name: '会话导航' });
@@ -483,20 +483,13 @@ async function openPi(page: Page, request: APIRequestContext, running: boolean) 
   await page.getByRole('button', { name: '发送', exact: true }).click();
   await expect(state(page)).toHaveText('运行中');
 }
-async function pass(page: Page, ms: number, step = 3_000) {
-  for (let left = ms; left > 0; left -= step) {
-    await sendHeartbeat(page);
-    await page.clock.runFor(Math.min(step, left));
-    await flushPage(page);
-  }
-}
 
 for (const running of [false, true]) {
   test(`a host that refuses the status of a session deleted elsewhere, ${running ? 'running' : 'idle'}: the session says so, and no connection bar`, async ({ page, request }) => {
     await page.clock.install();
     await openPi(page, request, running);
     await deleteElsewhere(page);
-    await pass(page, 48_000);
+    await advanceClock(page, 48_000, { stepMs: 3_000 });
     await expect(bar(page)).toHaveCount(0);
     await expect(selected(page).getByText(/Session not found/).first()).toBeVisible();
   });
@@ -506,13 +499,13 @@ test('a host that refuses the status once: the session says so until it answers,
   await page.clock.install();
   await openPi(page, request, false);
   await page.route(lease, route => route.fulfill({ status: 403, json: { error: '主机现在不让读。' } }));
-  await pass(page, 42_000);
+  await advanceClock(page, 42_000, { stepMs: 3_000 });
   const notice = selected(page).getByText(/主机现在不让读/);
   await expect(notice).toBeVisible();
   await expect(bar(page)).toHaveCount(0);
   expect((await request.post('/__fixture/outage', { data: { offline: false, id: 'seed-pi', missedText: '期间写的' } })).ok()).toBe(true);
   await page.unroute(lease);
-  await pass(page, 33_000);
+  await advanceClock(page, 33_000, { stepMs: 3_000 });
   await expect(notice).toHaveCount(0);
   await expect(selected(page).getByText('期间写的')).toBeVisible();
 });
@@ -546,7 +539,7 @@ for (const [when, running, wait] of [['idle', false, 0], ['running', true, 0], [
     if (!running) return;
     let reads = 0;
     page.on('request', sent => { if (lease.test(sent.url())) reads++; });
-    await pass(page, 22_000, 2_500);
+    await advanceClock(page, 22_000, { stepMs: 2_500 });
     expect(reads).toBeLessThanOrEqual(1);
   });
 }
@@ -555,12 +548,12 @@ test('a host that answers the status with a 503, in its own words, is a lost con
   await page.clock.install();
   await openPi(page, request, false);
   await page.route(lease, route => route.fulfill({ status: 503, json: { error: '主机正在升级。' } }));
-  await pass(page, 33_000);
-  await pass(page, 6_000, 1_500);
+  await advanceClock(page, 33_000, { stepMs: 3_000 });
+  await advanceClock(page, 6_000, { stepMs: 1_500 });
   await expect(bar(page)).toContainText('网络断开');
   await expect(selected(page).locator('.session-notice').filter({ hasText: '主机正在升级' })).toHaveCount(0);
   await page.unroute(lease);
-  await pass(page, 24_000);
+  await advanceClock(page, 24_000, { stepMs: 3_000 });
   await expect(bar(page)).toHaveCount(0);
 });
 

@@ -6,10 +6,8 @@ export RELEASE_HEAVY_LOCK=${RELEASE_HEAVY_LOCK:-$GATE_OUT/heavy.lock}
 export VERIFY_PARALLEL_MAX_LOAD=${VERIFY_PARALLEL_MAX_LOAD:-$(( $(nproc) * 3 / 2 ))}
 # in that fallback Playwright would count the CPUs the other lanes leave idle, and take one worker
 export VERIFY_BROWSER_WORKERS=${VERIFY_BROWSER_WORKERS:-16}
-late_override=${CLIENT_BROWSER_LATE_AFTER+x}
-late_preset=${CLIENT_BROWSER_LATE_AFTER-}
 export CLIENT_BROWSER_LATE_AFTER="$GATE_OUT/results/.lane.g2:$GATE_OUT/results/.lane.g365"
-if [[ ${GATE_BROWSER_LATE_LANES+x} ]]; then
+if [[ -n ${GATE_BROWSER_LATE_LANES:-} ]]; then
   late=''
   if [[ $GATE_BROWSER_LATE_LANES != none ]]; then
     for lane in ${GATE_BROWSER_LATE_LANES//[:,]/ }; do
@@ -17,8 +15,6 @@ if [[ ${GATE_BROWSER_LATE_LANES+x} ]]; then
     done
   fi
   export CLIENT_BROWSER_LATE_AFTER="$late"
-elif [[ -n $late_override ]]; then
-  export CLIENT_BROWSER_LATE_AFTER="$late_preset"
 fi
 # shellcheck source=../../release/lib/env-settings.sh
 . tools/release/lib/env-settings.sh

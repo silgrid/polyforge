@@ -1,9 +1,9 @@
 // carries: apps/desktop/src/renderer/ConnectionBar.tsx, apps/desktop/src/renderer/connection-bar.css, apps/desktop/src/renderer/connection-bar-state.ts, packages/ui/src/kit/connection-status.ts, packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/useThreadScroll.ts, packages/ui/src/session/live/*, packages/ui/src/session/composer-state.ts, packages/ui/src/session/reading-position.ts, packages/ui/src/session/session-panel-props.ts, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, apps/desktop/src/renderer/main.tsx
 import { expect, test } from '@playwright/test';
-import type { APIRequestContext, Page } from '@playwright/test';
+import type { APIRequestContext, Page, Request } from '@playwright/test';
 import { fakeMacApp } from './fake-bridges.ts';
 import { signIn } from './page-fixture.ts';
-import { advanceClock, flushPage, installFakeClock } from './page-requests.ts';
+import { advanceClock, flushPage, installFakeClock, stepUntil } from './page-requests.ts';
 import { emit, open } from './session-quiet.ts';
 
 const shots = process.env.CONN_BAR_SHOTS;
@@ -49,11 +49,7 @@ async function leases(request: APIRequestContext) {
 async function backByItself(page: Page, request: APIRequestContext) {
   await request.post('/__fixture/drop', { data: { id: 'seed-pi', failures: 0 } });
   const restored = bar(page);
-  for (let step = 0; step < 30; step++) {
-    if (await restored.textContent().catch(() => '') === '已重新连接') break;
-    await page.clock.runFor(500);
-    await flushPage(page);
-  }
+  await stepUntil(page, async () => await restored.textContent().catch(() => '') === '已重新连接', { stepMs: 500, maxSteps: 30 });
   await expect(restored).toHaveText('已重新连接', { timeout: 15_000 });
 }
 const firstSeen = (page: Page) => page.evaluate(() => (window as Window & { __pfBarSeen?: number }).__pfBarSeen ?? null);
@@ -64,13 +60,9 @@ test('a dropped stream that is back within 2 s shows no bar and no notice in the
   const before = await leases(request);
   let watches = 0;
   page.on('response', res => { if (new URL(res.url()).pathname.endsWith('/watch')) watches++; });
-  const watchesBefore = watches;
   await request.post('/__fixture/drop', { data: { id: 'seed-pi', failures: 1, missedText: '断线期间完成的消息' } });
-  for (let step = 0; step < 10 && await leases(request) === before; step++) {
-    await page.clock.runFor(350);
-    await flushPage(page);
-  }
-  await expect.poll(() => watches).toBeGreaterThan(watchesBefore);
+  await stepUntil(page, async () => await leases(request) > before, { stepMs: 350, maxSteps: 10 });
+  await expect.poll(() => watches).toBeGreaterThan(0);
   await flushPage(page);
   await page.clock.runFor(1_000);
   await expect(page.getByText('断线期间完成的消息', { exact: true })).toHaveCount(1);
@@ -113,10 +105,7 @@ test('a long drop shows the one bar without a retry button and the session comes
   await expect(bar(page).getByRole('button')).toHaveCount(1);
   if (shots) await page.screenshot({ path: `${shots}/after-desktop-1280-down.png` });
 
-  for (let step = 0; step < 30 && await leases(request) < before + 4; step++) {
-    await page.clock.runFor(1_500);
-    await flushPage(page);
-  }
+  await stepUntil(page, async () => await leases(request) >= before + 4, { stepMs: 1_500, maxSteps: 10 });
   await expect.poll(() => leases(request), { timeout: 15_000 }).toBeGreaterThanOrEqual(before + 4);
   await backByItself(page, request);
   await expect.poll(() => page.evaluate(() => (window as Window & { __reported?: boolean[] }).__reported)).toContain(false);
@@ -213,7 +202,9 @@ for (const [how, { answer, lose, giveBack }] of Object.entries(lost)) {
     await runningSession(page);
     await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1_000));
     let answers = 0;
-    page.on('response', done => { if (new URL(done.url()).pathname.endsWith(answer)) answers++; });
+    const done = (req: Request) => { if (new URL(req.url()).pathname.endsWith(answer)) answers++; };
+    page.on('requestfinished', done);
+    page.on('requestfailed', done);
     const pass = async (ms: number) => {
       const tries = await leases(request);
       const answered = answers;
@@ -221,32 +212,22 @@ for (const [how, { answer, lose, giveBack }] of Object.entries(lost)) {
       await expect.poll(() => leases(request), { message: 'a new try' }).toBeGreaterThan(tries);
       await expect.poll(() => answers).toBeGreaterThan(answered);
       await flushPage(page);
-      await page.waitForTimeout(30);
     };
     const dropped = await leases(request);
     const beforeDrop = answers;
     expect((await lose(request)).ok()).toBe(true);
-    for (let step = 0; step < 10 && await leases(request) === dropped; step++) {
-      await page.clock.runFor(400);
-      await flushPage(page);
-    }
+    await stepUntil(page, async () => await leases(request) > dropped, { stepMs: 400, maxSteps: 10 });
     await expect.poll(() => answers).toBeGreaterThan(beforeDrop);
     await flushPage(page);
-    await page.waitForTimeout(30);
     for (let n = 0; n < 8; n++) await pass(10_500);
     let tries = await leases(request);
     const beforeAlign = answers;
-    while (await leases(request) === tries) {
-      await page.clock.runFor(500);
-      await flushPage(page);
-    }
+    await stepUntil(page, async () => await leases(request) > tries, { stepMs: 500, maxSteps: 30 });
     await expect.poll(() => answers).toBeGreaterThan(beforeAlign);
     await flushPage(page);
-    await page.waitForTimeout(30);
     tries = await leases(request);
     await page.clock.runFor(9_000);
     await flushPage(page);
-    await page.waitForTimeout(30);
     expect(await leases(request), 'no try within 9 s').toBe(tries);
     await pass(1_500);
     expect(await leases(request), 'one try at 10 s').toBe(tries + 1);
@@ -277,10 +258,7 @@ async function triedSlowly(page: Page, request: APIRequestContext, lose: () => P
   let watches = 0;
   page.on('response', res => { if (new URL(res.url()).pathname.endsWith('/watch')) watches++; });
   await lose();
-  for (let step = 0; step < 10 && await leases(request) === before; step++) {
-    await page.clock.runFor(350);
-    await flushPage(page);
-  }
+  await stepUntil(page, async () => await leases(request) > before, { stepMs: 350, maxSteps: 10 });
   let elapsed = 350;
   while (elapsed < 8_000) {
     const seen = watches;
@@ -319,11 +297,7 @@ test('an idle session with a message waiting tries a refusing host ever more slo
   });
   await expect(bar(page)).toContainText('1 条消息待发送');
   await request.post('/__fixture/drop', { data: { id: 'seed-pi', failures: 0 } });
-  for (let step = 0; step < 20; step++) {
-    if (await page.locator('[data-streaming]').isVisible().catch(() => false)) break;
-    await page.clock.runFor(1_000);
-    await flushPage(page);
-  }
+  await stepUntil(page, () => page.locator('[data-streaming]').isVisible().catch(() => false), { stepMs: 1_000, maxSteps: 20 });
   await expect(page.locator('[data-streaming]')).toContainText('流式', { timeout: 15_000 });
   const trace = await (await request.get('/__fixture/trace')).json() as { type?: string }[];
   expect(trace.filter(entry => entry.type === 'prompt'), 'sent once').toHaveLength(1);

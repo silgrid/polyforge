@@ -14,7 +14,7 @@ test('the page offers the new version, follows the update through the host\'s re
   await installFakeClock(page);
   const host = await fakeHostUpdate(page, { candidate });
   await openHostPage(page);
-  await followUpdate(page, host, unfold(page), () => page.getByRole('button', { name: '收起侧栏', exact: true }).click(), true);
+  await followUpdate(page, host, unfold(page), () => page.getByRole('button', { name: '收起侧栏', exact: true }).click());
 });
 
 test('an interrupted update shows when the page is opened, each time', async ({ page }) => {
@@ -144,11 +144,11 @@ test('newer host refreshes once', async ({ page }) => {
   const update = await fakeHostUpdate(page), host = await replaceableHost(page);
   await openHostPage(page);
   const { loads } = host;
-  await restartHost(page, () => { host.version = newer; }, true);
+  await restartHost(page, () => { host.version = newer; });
   await expect.poll(() => host.loads, slow).toBe(loads + 1);
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible(slow);
   const asked = update.calls.length;
-  await restartHost(page, undefined, true);
+  await restartHost(page);
   await expect.poll(() => update.calls.slice(asked), slow).toContain('GET /api/host/update/candidate');
   expect(host.loads).toBe(loads + 1);
 });
@@ -159,15 +159,15 @@ test('newer host waits for the update: one that goes back does not refresh, the 
   const update = await fakeHostUpdate(page), host = await replaceableHost(page);
   await openHostPage(page);
   const { loads } = host;
-  await restartHost(page, () => { host.version = newer; update.progress = at('verify'); }, true);
+  await restartHost(page, () => { host.version = newer; update.progress = at('verify'); });
   await expect(summary(page)).toHaveText('正在确认新版本运行正常…', slow);
   expect(host.loads).toBe(loads);
-  await restartHost(page, () => { host.version = '0.3.0-rc.5'; update.progress = progress('rolled-back'); }, true);
+  await restartHost(page, () => { host.version = '0.3.0-rc.5'; update.progress = progress('rolled-back'); });
   await expect(summary(page)).toHaveText('更新未完成，已回到原版本。', slow);
   expect(host.loads).toBe(loads);
 
   const op = { id: 'op_next', kind: 'upgrade', to: '0.3.0-rc.7' } as const;
-  await restartHost(page, () => { host.version = op.to; update.progress = { ...at('verify'), op }; }, true);
+  await restartHost(page, () => { host.version = op.to; update.progress = { ...at('verify'), op }; });
   await expect(summary(page)).toHaveText('正在确认新版本运行正常…', slow);
   expect(host.loads).toBe(loads);
   update.progress = progress('committed', { op });
@@ -188,7 +188,7 @@ test('newer host keeps an unsent message: 手动刷新 says what goes, 取消 ke
   const box = page.getByRole('textbox', { name: '消息', exact: true });
   await box.fill('没发出的一句');
   const { loads } = host;
-  await restartHost(page, () => { host.version = newer; }, true);
+  await restartHost(page, () => { host.version = newer; });
   await expect(summary(page)).toHaveText('主机已更新。', slow);
   await expect(blocked(page)).toHaveText('以下内容影响刷新：会话输入，未刷新，请手动刷新。');
   const refresh = updating(page).getByRole('button', { name: '手动刷新', exact: true });
@@ -213,7 +213,7 @@ test('newer host keeps an unsent message: 手动刷新 says what goes, 取消 ke
   await expect(page.locator('.native-host-update-card')).toHaveCount(0);
 
   await box.fill('又写了一句');
-  await restartHost(page, () => { host.version = '0.3.0-rc.7'; }, true);
+  await restartHost(page, () => { host.version = '0.3.0-rc.7'; });
   await expect(blocked(page)).toBeVisible(slow);
   await box.fill('');
   await refresh.click();
@@ -233,10 +233,10 @@ test('newer host held once follows the next update and refreshes once', async ({
   const box = page.getByRole('textbox', { name: '消息', exact: true });
   await box.fill('没发出的一句');
   const { loads } = host;
-  await restartHost(page, () => { host.version = newer; }, true);
+  await restartHost(page, () => { host.version = newer; });
   await expect(blocked(page)).toBeVisible(slow);
   await box.fill('');
-  await restartHost(page, () => { host.version = '0.3.0-rc.7'; update.progress = at('verify'); }, true);
+  await restartHost(page, () => { host.version = '0.3.0-rc.7'; update.progress = at('verify'); });
   await expect(summary(page)).toHaveText('正在确认新版本运行正常…', slow);
   await expect(blocked(page)).toHaveCount(0);
   expect(host.loads).toBe(loads);
@@ -261,7 +261,7 @@ test('newer host keeps a new key', async ({ page }) => {
   await user.getByRole('button', { name: '发密钥', exact: true }).click();
   await expect(user).toContainText('pf_fixture_secret_1');
   const { loads } = host;
-  await restartHost(page, () => { host.version = newer; }, true);
+  await restartHost(page, () => { host.version = newer; });
   await expect(blocked(page)).toHaveText('以下内容影响刷新：设置，未刷新，请手动刷新。', slow);
   await expect(user).toContainText('pf_fixture_secret_1');
   expect(host.loads).toBe(loads);
@@ -282,7 +282,7 @@ for (const settings of [false, true]) {
       await goToSettings(page, '终端');
     }
     const { loads } = host;
-    await restartHost(page, () => { host.version = newer; }, true);
+    await restartHost(page, () => { host.version = newer; });
     await expect.poll(() => host.loads, slow).toBe(loads + 1);
     await expect(work).toBeVisible(slow);
     await expect(settingsDialog(page)).toHaveCount(settings ? 1 : 0);

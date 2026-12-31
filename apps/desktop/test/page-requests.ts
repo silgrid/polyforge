@@ -45,11 +45,29 @@ export async function advanceClock(page: Page, ms: number, { heartbeat = '/__fix
   }
 }
 
-export async function stepListPoll(page: Page, { heartbeat = '/__fixture/heartbeat' as string | null, intervalMs = 5_000 } = {}) {
+export async function stepUntil(
+  page: Page,
+  done: () => Promise<boolean> | boolean,
+  { stepMs = 500, maxSteps = 20, ignoreNavigation = false } = {},
+) {
+  for (let step = 0; step < maxSteps; step++) {
+    try {
+      if (await done()) return;
+      await page.clock.runFor(stepMs);
+      if (await done()) return;
+      await flushPage(page);
+    } catch (error) {
+      if (!ignoreNavigation) throw error;
+      return;
+    }
+  }
+}
+
+export async function stepListPoll(page: Page, { heartbeat = '/__fixture/heartbeat' as string | null } = {}) {
   if (heartbeat) await sendHeartbeat(page, heartbeat);
   const response = page.waitForResponse(res => new URL(res.url()).pathname === '/api/sessions' && res.ok());
-  await page.clock.runFor(intervalMs);
-  await response;
+  await page.clock.runFor(5_000);
+  await (await response).finished();
   await flushPage(page);
 }
 

@@ -24,7 +24,7 @@ if (slot !== undefined && slot >= workers) {
   throw new Error(`Playwright worker slot ${slot} has no fixture server (CLIENT_BROWSER_WORKERS=${workers}): raise CLIENT_BROWSER_WORKERS, not --workers`);
 }
 function waitForLanes(slot: number, paths: string, deadline: number) {
-  const files = paths.split(delimiter).filter(Boolean);
+  const files = paths.split(delimiter);
   const timer = new Int32Array(new SharedArrayBuffer(4));
   for (;;) {
     const missing = files.filter(file => !existsSync(file));
@@ -37,11 +37,9 @@ function waitForLanes(slot: number, paths: string, deadline: number) {
   }
 }
 const lateAfter = process.env.CLIENT_BROWSER_LATE_AFTER;
-const lateFromRaw = process.env.CLIENT_BROWSER_LATE_FROM?.trim();
-const lateFrom = lateFromRaw ? Number(lateFromRaw) : 8;
 if (lateAfter) {
   if (slot === undefined) process.env.CLIENT_BROWSER_LATE_DEADLINE = String(Date.now() + 600_000);
-  else if (slot >= lateFrom) waitForLanes(slot, lateAfter, Number(process.env.CLIENT_BROWSER_LATE_DEADLINE));
+  else if (slot >= 8) waitForLanes(slot, lateAfter, Number(process.env.CLIENT_BROWSER_LATE_DEADLINE));
 }
 const port = slotPorts[slot ?? 0];
 if (slot !== undefined) process.env.CLIENT_FIXTURE_PORT = String(port);

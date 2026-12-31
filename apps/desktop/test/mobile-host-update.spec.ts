@@ -21,7 +21,7 @@ test('a phone updates the host from the drawer: download, steps, the host\'s res
   await openHostPage(page);
   await expectMark(navButton(page), '主机可更新');
   await navButton(page).tap();
-  await followUpdate(page, host, navButton(page), () => closeDrawer(page), true);
+  await followUpdate(page, host, navButton(page), () => closeDrawer(page));
 });
 
 test('the card is in the drawer only, over its foot, and a dot on the closed drawer\'s button tells of it', async ({ page }) => {
@@ -67,7 +67,7 @@ test('newer host: the phone keeps an unsent message, and the closed drawer\'s bu
   const box = page.getByRole('textbox', { name: '消息', exact: true });
   await box.fill('没发出的一句');
   const { loads } = host;
-  await restartHost(page, () => { host.version = '0.3.0-rc.6'; }, true);
+  await restartHost(page, () => { host.version = '0.3.0-rc.6'; });
   await expectMark(navButton(page), '主机已更新，请手动刷新');
   await expect(box).toHaveValue('没发出的一句');
   expect(host.loads).toBe(loads);
@@ -77,7 +77,7 @@ test('newer host: the phone keeps an unsent message, and the closed drawer\'s bu
   await expect.poll(() => host.loads, slow).toBe(loads + 1);
 
   await box.fill('又写了一句');
-  await restartHost(page, () => { host.version = '0.3.0-rc.7'; }, true);
+  await restartHost(page, () => { host.version = '0.3.0-rc.7'; });
   await expectMark(navButton(page), '主机已更新，请手动刷新');
   await navButton(page).tap();
   await updating(page).getByRole('button', { name: '手动刷新', exact: true }).tap();

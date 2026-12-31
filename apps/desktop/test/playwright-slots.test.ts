@@ -9,13 +9,7 @@ import { test, type TestContext } from 'node:test';
 
 const here = import.meta.dirname;
 
-function listWorker(
-  t: TestContext,
-  slot: number,
-  ready: number[],
-  deadline = Date.now() + 45_000,
-  extraEnv: Record<string, string | undefined> = {},
-) {
+function listWorker(t: TestContext, slot: number, ready: number[], deadline = Date.now() + 45_000) {
   const dir = mkdtempSync(join(tmpdir(), 'slots-'));
   const files = ['g2', 'g365', 'others-done'].map(name => join(dir, name));
   const mark = (index: number) => writeFileSync(files[index], '');
@@ -33,7 +27,6 @@ function listWorker(
       TEST_PARALLEL_INDEX: String(slot),
       CLIENT_BROWSER_LATE_AFTER: files.join(':'),
       CLIENT_BROWSER_LATE_DEADLINE: String(deadline),
-      ...extraEnv,
     },
   });
   closeSync(fd);
@@ -61,15 +54,6 @@ test('a browser worker past the eighth waits for every file it is given', { time
     worker.files.forEach((_, index) => worker.mark(index));
   }
   await Promise.all(late.map(worker => worker.listed()));
-});
-
-test('CLIENT_BROWSER_LATE_FROM shifts which slots wait, and empty CLIENT_BROWSER_LATE_AFTER lets all slots start at once', { timeout: 60_000 }, async t => {
-  const waiting = listWorker(t, 6, [], Date.now() + 45_000, { CLIENT_BROWSER_LATE_FROM: '6' });
-  await listWorker(t, 5, [], Date.now() + 45_000, { CLIENT_BROWSER_LATE_FROM: '6' }).listed();
-  await listWorker(t, 8, [], Date.now() + 45_000, { CLIENT_BROWSER_LATE_AFTER: '' }).listed();
-  assert.equal(waiting.child.exitCode, null);
-  waiting.files.forEach((_, index) => waiting.mark(index));
-  await waiting.listed();
 });
 
 test('a browser worker that waits too long fails and names the missing files', async t => {
