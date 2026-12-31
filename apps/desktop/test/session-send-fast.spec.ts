@@ -1,8 +1,8 @@
 // carries: packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/useThreadScroll.ts, packages/ui/src/session/live/*, packages/ui/src/session/composer-state.ts, packages/ui/src/session/reading-position.ts, packages/ui/src/session/session-panel-props.ts, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/SessionMessage.tsx, packages/ui/src/session/pending-send.ts, packages/ui/src/session/session-view.css
 import { expect, test } from '@playwright/test';
-import type { APIRequestContext, Page, Route } from '@playwright/test';
+import type { APIRequestContext, Locator, Page, Route } from '@playwright/test';
 import { openComposerSession } from './composer-layout.ts';
-import { expectAbove } from './history-images-fixture.ts';
+import { expectAbove, sentPhoto } from './history-images-fixture.ts';
 import { signIn } from './page-fixture.ts';
 
 const thread = (page: Page) => page.getByRole('region', { name: '会话历史' });
@@ -12,7 +12,12 @@ const composer = (page: Page) => page.getByRole('textbox', { name: '消息', exa
 const sendButton = (page: Page) => page.getByRole('button', { name: '发送', exact: true });
 const isPrompt = (route: Route) => route.request().method() === 'POST' && route.request().postDataJSON()?.type === 'prompt';
 
-const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+async function bodyOffset(sent: Locator) {
+  const row = (await sent.boundingBox())!;
+  const body = (await sent.locator('.session-message-body').boundingBox())!;
+  return body.y - row.y;
+}
+
 const notePath = '.polyforge-attachments/0b5f1a2c-1d2e-4f3a-8b9c-0d1e2f3a4b5c-note.txt';
 async function routeUpload(page: Page) {
   await page.route(/\/api\/sessions\/seed-pi\/uploads\?/, route => route.fulfill({ json: { path: notePath } }));
@@ -187,7 +192,7 @@ test('a picture sent with the message stays above the words and a file below the
   await routeUpload(page);
   const release = await holdPrompts(page);
   await page.locator('.session-attachments input[type=file]').setInputFiles([
-    { name: 'dot.png', mimeType: 'image/png', buffer: png },
+    { name: 'dot.png', mimeType: 'image/png', buffer: sentPhoto },
     { name: 'note.txt', mimeType: 'text/plain', buffer: Buffer.from('记录') },
   ]);
   await composer(page).fill('看这个点');
@@ -201,6 +206,7 @@ test('a picture sent with the message stays above the words and a file below the
   await expect(files).toHaveCount(1);
   await expectAbove(pendingImages, body);
   await expectAbove(body, files);
+  const offset = await bodyOffset(sent);
   await expect(sent.getByRole('status')).toHaveText('正在发送…');
   await expect(page.locator('.session-attachments').getByRole('listitem')).toHaveCount(0);
   release();
@@ -209,12 +215,13 @@ test('a picture sent with the message stays above the words and a file below the
   await expect(pendingImages).toHaveCount(0);
   await expectAbove(historyImages, body);
   await expectAbove(body, files);
+  expect(await bodyOffset(sent)).toBeCloseTo(offset, 0);
 });
 
 test('a message with only a picture has no empty text card before or after the echo', async ({ page }) => {
   await openPi(page);
   const release = await holdPrompts(page);
-  await page.locator('.session-attachments input[type=file]').setInputFiles({ name: 'dot.png', mimeType: 'image/png', buffer: png });
+  await page.locator('.session-attachments input[type=file]').setInputFiles({ name: 'dot.png', mimeType: 'image/png', buffer: sentPhoto });
   await sendButton(page).click();
   const pending = thread(page).locator('article[data-pending]');
   await expect(pending.getByRole('list', { name: '待发送的图片' })).toHaveCount(1);
@@ -233,7 +240,7 @@ test.describe('on a phone', () => {
     await routeUpload(page);
     const release = await holdPrompts(page);
     await page.locator('.session-attachments input[type=file]').setInputFiles([
-      { name: 'dot.png', mimeType: 'image/png', buffer: png },
+      { name: 'dot.png', mimeType: 'image/png', buffer: sentPhoto },
       { name: 'note.txt', mimeType: 'text/plain', buffer: Buffer.from('记录') },
     ]);
     await composer(page).fill('手机上看图');
@@ -243,10 +250,12 @@ test.describe('on a phone', () => {
     const files = sent.getByRole('list', { name: '消息附件' });
     await expectAbove(sent.getByRole('list', { name: '待发送的图片' }), body);
     await expectAbove(body, files);
+    const offset = await bodyOffset(sent);
     release();
     await expect(sent.getByRole('list', { name: '消息图片' })).toHaveCount(1);
     await expectAbove(sent.getByRole('list', { name: '消息图片' }), body);
     await expectAbove(body, files);
+    expect(await bodyOffset(sent)).toBeCloseTo(offset, 0);
   });
 });
 

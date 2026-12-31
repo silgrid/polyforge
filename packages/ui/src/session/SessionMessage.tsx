@@ -317,9 +317,9 @@ export const MessageRow = memo(function MessageRow({ value, switchedName, switch
     data-pending={pending?.phase} onClick={tap}>
     {named && <InputSender who="你" at={value.timestamp} />}
     {!assistant && value.images && <HistoryImages images={value.images} kind="消息图片" sessionId={sessionId} />}
-    {pending && pending.images.length > 0 && <ul className="session-pending-images" aria-label="待发送的图片">
+    {pending && pending.images.length > 0 && <ul className="history-images" aria-label="待发送的图片">
       {pending.images.map((image, index) => <li key={index}>
-        <img src={`data:${image.mimeType};base64,${image.data}`} alt={`图片 ${index + 1}`} /></li>)}
+        <span className="history-image"><img src={`data:${image.mimeType};base64,${image.data}`} alt={`图片 ${index + 1}`} /></span></li>)}
     </ul>}
     {(assistant || sent?.text || quoted || cards.length > 0) && <div className="session-message-body">
       {!assistant && !named && <h2 className="session-sr-only">你</h2>}
