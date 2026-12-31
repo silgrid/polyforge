@@ -1,4 +1,4 @@
-import type { AgentRun, DashTicket, Harness, LinksReply, QuotaReply, TasksReply } from '@polyforge/contract';
+import type { AgentRun, DashTicket, QuotaReply, TasksReply } from '@polyforge/contract';
 import { zonedDayMinute } from '../../../kit/format.ts';
 import { relativeTime } from '../../../kit/session-time.ts';
 import type {
@@ -13,13 +13,14 @@ import { bucketCounts, bucketItems, timeBuckets, timeRange } from '../charts/buc
 import type { ChartSeries } from '../charts/buckets.ts';
 import type { ConcurrencyItem } from '../charts/ConcurrencyChart.tsx';
 import { HOUR_MS } from '../words.ts';
+import { linkOwnSessions } from './links-data.ts';
 
 export type OverviewAlert = {
   id: string;
   head: string;
   sub: string;
   go: string;
-  target: { kind: 'account'; harness: Harness } | { kind: 'task'; def: string };
+  target: { kind: 'account' } | { kind: 'task'; def: string };
 };
 
 export type MissedHub = HubProblem;
@@ -52,7 +53,7 @@ export function collectAlerts(quota: QuotaReply | undefined, tasks: TasksReply |
       head: `${account.name}快用完了`,
       sub: `${low.label}还剩 ${left}%${resetNote}`,
       go: '看账号',
-      target: { kind: 'account', harness: account.harness },
+      target: { kind: 'account' },
     });
   }
   for (const [def, list] of Object.entries(tasks?.recent ?? {})) {
@@ -155,11 +156,9 @@ export function buildOverviewModel({ filter, now, hubs, reads, waitingAsks, wait
   const oldestWaitMs = waitTimes.length > 0 ? Math.max(0, now - Math.min(...waitTimes)) : undefined;
 
   const todayFrom = timeRange('today', now).from;
-  const todayGraph: LinksReply = {
-    nodes: reads.links.value?.nodes ?? [],
-    starts: (reads.links.value?.starts ?? []).filter(start => matchesProject(start.project, filter.project) && (start.live || start.at >= todayFrom)),
-    letters: [],
-  };
+  const todayStarts = (reads.links.value?.starts ?? [])
+    .filter(start => matchesProject(start.project, filter.project) && (start.live || start.at >= todayFrom));
+  const todayGraph = linkOwnSessions({ nodes: reads.links.value?.nodes ?? [], starts: todayStarts, letters: [] });
   const liveRuns = collectLiveRuns(reads, filter.project);
   const runningCount = liveRuns.filter(run => run.state === 'running').length;
 
@@ -194,6 +193,7 @@ export function buildOverviewModel({ filter, now, hubs, reads, waitingAsks, wait
     waitingTotal: filteredAsks.length + filteredSessions.length,
     oldestWaitMs,
     todayGraph,
+    todayStartCount: todayStarts.length,
     liveRuns,
     runningCount,
     doneTasks,

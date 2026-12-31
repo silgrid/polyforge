@@ -158,15 +158,17 @@ test('shows headline counts matching independent fixture math, counts 2 doing + 
   await expect(figures(page).locator('.ov-figure').nth(3)).toContainText('0件');
 });
 
-test('shows quota alert at 9% left and hides it at 11% left', async ({ page }) => {
+test('no quota alert at 11% left; at 9% left it shows and opens 用量', async ({ page }) => {
+  await openOverview(page, { quotaUsedPercent: 89 });
+  await expect(board(page).getByRole('list', { name: '要留意的' })).toHaveCount(0);
+
   await openOverview(page, { quotaUsedPercent: 91 });
   const alerts = board(page).getByRole('list', { name: '要留意的' });
   await expect(alerts).toBeVisible();
   await expect(alerts).toContainText('Claude 工作号快用完了');
   await expect(alerts).toContainText('还剩 9%');
-
-  await openOverview(page, { quotaUsedPercent: 89 });
-  await expect(board(page).getByRole('list', { name: '要留意的' })).toHaveCount(0);
+  await alerts.getByRole('button', { name: /Claude 工作号快用完了/ }).click();
+  await expect(page.getByRole('navigation', { name: '大盘' }).getByRole('button', { name: /^用量/ })).toHaveAttribute('aria-current', 'page');
 });
 
 test('shows timer alert after 3 consecutive failures and hides it after 2', async ({ page }) => {

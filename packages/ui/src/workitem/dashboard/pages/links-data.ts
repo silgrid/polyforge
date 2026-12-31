@@ -16,6 +16,20 @@ import type { ChartSeries } from '../charts/buckets.ts';
 import { round1 } from '../charts/scale.ts';
 import type { GraphLayout, LayoutEdge, LayoutNode } from '../graph/types.ts';
 
+const me: LinkNode = { id: 'p:me', kind: 'person', name: '你' };
+
+export function linkOwnSessions({ nodes, starts, letters }: LinksReply): LinksReply {
+  const own = starts
+    .filter(start => start.from.startsWith('s:'))
+    .map(start => ({ ...start, from: me.id, to: start.from }));
+  if (own.length === 0) return { nodes, starts, letters };
+  return {
+    nodes: [me, ...nodes.filter(node => node.id !== me.id)],
+    starts: [...starts, ...own],
+    letters,
+  };
+}
+
 export function buildMineLinks(reply: LinksReply | undefined, project: string) {
   const rawStarts = reply?.starts ?? [];
   const rawLetters = reply?.letters ?? [];
@@ -23,7 +37,7 @@ export function buildMineLinks(reply: LinksReply | undefined, project: string) {
   const letters = rawLetters.filter(item => matchesProject(item.project, project));
   const unscopedStarts = project ? rawStarts.filter(item => !item.project).length : 0;
   return {
-    data: { nodes: reply?.nodes ?? [], starts, letters } satisfies LinksReply,
+    data: linkOwnSessions({ nodes: reply?.nodes ?? [], starts, letters }),
     starts,
     letters,
     unscopedStarts,

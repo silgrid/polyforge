@@ -39,6 +39,10 @@ test('buildMineLinks filters starts and letters by project and counts unprojecte
 
   const all = buildMineLinks(reply, '');
   assert.equal(all.starts.length, 3);
+  assert.deepEqual(all.data.starts.filter(start => start.to.startsWith('s:')).map(start => [start.from, start.to]), [
+    ['p:me', 's:m1'],
+    ['p:me', 's:m2'],
+  ]);
   assert.equal(all.letters.length, 2);
   assert.equal(all.unscopedStarts, 0);
 

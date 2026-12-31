@@ -99,7 +99,7 @@ test('quota alerts appear at 10% or less remaining before reset and stay silent 
   assert.equal(at9.length, 1);
   assert.equal(at9[0]!.head, 'Claude 工作号快用完了');
   assert.match(at9[0]!.sub, /5 小时窗口还剩 9%/);
-  assert.deepEqual(at9[0]!.target, { kind: 'account', harness: 'claude' });
+  assert.deepEqual(at9[0]!.target, { kind: 'account' });
 
   const at10 = collectAlerts(quotaOf(90), undefined, NOW);
   assert.equal(at10.length, 1);

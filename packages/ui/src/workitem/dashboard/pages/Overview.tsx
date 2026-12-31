@@ -123,7 +123,7 @@ function CooperationCard({ page, model }: CardCtx) {
     <ChartLegend items={[{ label: '在跑', color: 'c1', kind: 'line' }, { label: '做完或在等', color: 'c1-soft', kind: 'line' }]} />
     <button type="button" className="go" onClick={() => onNavigate('links', { scope: 'mine' })}>全部<ChevronRight /></button>
   </>;
-  return <Tile cols={8} title="谁在和谁配合" note={`今天 ${model.todayGraph.starts.length} 次，${model.runningCount} 个在跑`} side={side}>
+  return <Tile cols={8} title="谁在和谁配合" note={`今天 ${model.todayStartCount} 次，${model.runningCount} 个在跑`} side={side}>
     <RelationGraph
       data={model.todayGraph}
       compact
@@ -232,7 +232,7 @@ function ActiveTicketsCard({ page, model }: CardCtx) {
   const shownQueued = page.phone ? [] : model.queuedTickets.slice(0, Math.max(0, limit - shownActive.length));
   const shownRows = [...shownActive, ...shownQueued];
   const note = `${model.activeTickets.length} 张${shownQueued.length > 0 ? `，排队 ${model.queuedTickets.length} 张` : ''}`;
-  const side = <button type="button" className="go" onClick={() => page.onNavigate('tickets', { scope: 'mine', focus: 'doing' })}>全部<ChevronRight /></button>;
+  const side = <button type="button" className="go" onClick={() => page.onNavigate('tickets', { scope: 'mine' })}>全部<ChevronRight /></button>;
   const items = shownRows.map(entry => toDoingItem(
     entry,
     page.now,
@@ -259,7 +259,7 @@ export function Overview(page: DashboardPageProps) {
     [page.filter, page.now, page.hubs, page.reads, page.waitingAsks, page.waitingSessions],
   );
   const openAlert = (alert: OverviewAlert) => {
-    if (alert.target.kind === 'account') page.openSettings('models', { harness: alert.target.harness, section: 'auth' });
+    if (alert.target.kind === 'account') page.onNavigate('usage');
     else page.onNavigate('tasks', { project: '', focus: alert.target.def });
   };
 
