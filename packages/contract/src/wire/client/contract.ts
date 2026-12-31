@@ -79,9 +79,11 @@ export type AgentText = Pick<Agent, 'note' | 'prompt' | 'opening' | 'openings'>;
 /** `part`: `note`, `opening`, `prompt`, or the `AIHub/project` of an opening message. */
 export type AgentTextChange = { part: string; lines: { change?: 'add' | 'remove'; text: string }[] };
 /** `at`: `YYYY-MM-DD HH:MM` in the host's time zone. `changes`: from the official text to this one; for an agent of one's own, from this one to the one in use. */
-export type AgentVersion = { version: string; at: string; text: AgentText; changes: AgentTextChange[] };
+export type Version<Text> = { version: string; at: string; text: Text; changes: AgentTextChange[] };
 /** `versions`: the oldest first. `news`: what the official update changed. */
-export type AgentVersions = { versions: AgentVersion[]; official?: { at: string; text: AgentText }; news?: AgentTextChange[] };
+export type Versions<Text> = { versions: Version<Text>[]; official?: { at: string; text: Text }; news?: AgentTextChange[] };
+export type AgentVersion = Version<AgentText>;
+export type AgentVersions = Versions<AgentText>;
 export type AgentDraft = Omit<Agent, 'builtin' | 'version' | 'news' | 'fixed'> & { fresh?: true; untouched?: true; moved?: true; problem?: string };
 type AgentSetting = { callable: boolean } | { public: boolean } | { onDuty: boolean } | { picks: AgentPicks } | { handover: AgentHandover };
 export type AgentChange =
