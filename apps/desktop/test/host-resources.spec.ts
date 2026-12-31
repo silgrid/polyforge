@@ -46,6 +46,9 @@ test('container host with limits: whole-machine axis, ring and totals stay whole
   await expect(tile(page, '内存')).toContainText('累计因内存不足结束 1 次进程');
   await expect(tile(page, '内存').locator('.debug-tile-head > span')).toHaveText('已用 24 GB');
   await expect(tile(page, '内存').getByRole('img')).toHaveAccessibleName(/^内存：已用 24 GB，可回收 12 GB，空闲 28 GB$/);
+  const usedArc = await tile(page, '内存').locator('.debug-ring circle').nth(1).evaluate(arc =>
+    -Number(arc.getAttribute('stroke-dashoffset')) / Number(arc.getAttribute('pathLength')));
+  expect(usedArc, 'the used arc is a share of the whole machine').toBeCloseTo(24 / 64, 3);
   await expect(tile(page, '网络（只算主机自己）')).toContainText('eth0、tailscale0');
   const disks = tile(page, '磁盘');
   await expect(disks).toContainText('/data');
