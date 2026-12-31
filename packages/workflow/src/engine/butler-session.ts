@@ -37,8 +37,8 @@ export type SessionOptions = Pick<ButlerOptions, 'hub' | 'project' | 'wi' | 'par
   };
   mailbox: {
     resume(id: string): Promise<unknown>;
-    migrateSession(scope: { hub: string; project: string }, from: string, wi: string): Promise<unknown>;
-    migrate(scope: { hub: string; project: string }, to: { session: string; generation: number }, wi: string): Promise<unknown>;
+    migrateSession(scope: { hub: string; project: string }, from: string, runId: string): Promise<unknown>;
+    migrate(scope: { hub: string; project: string }, to: { session: string; generation: number }, runId: string): Promise<unknown>;
   };
 };
 export type SessionParts = ButlerParts & {
@@ -47,17 +47,17 @@ export type SessionParts = ButlerParts & {
   books(): Promise<{ handbooks: string; unread?: boolean }>;
   brief?(): string;
   addressBook(): string;
-  pass(wi: string, generation: number): Pass;
+  pass(runId: string, generation: number): Pass;
   threshold(): number;
 };
 
-export function butlerSession({ hub, project, wi, cwd, bus, guard, sessions, mailbox, park, onError, ending }: SessionOptions, parts: SessionParts,
+export function butlerSession({ hub, project, wi: runId, cwd, bus, guard, sessions, mailbox, park, onError, ending }: SessionOptions, parts: SessionParts,
   onRemoved: () => void) {
   const scope = { hub, project };
   const pair = { profile: hub, project, workspace: cwd };
   const matches = (session: { kind?: string; butler?: { cell: string; project: string; wi: string } }) =>
     session.kind === 'butler' && session.butler?.cell === hub && session.butler?.project === project &&
-    session.butler?.wi === wi;
+    session.butler?.wi === runId;
   const allMatching = () => [...sessions.store.sessions.values()].filter(matches);
   const maxGeneration = () => allMatching().reduce((max, session) => Math.max(max, session.butler!.generation), 0);
   const activeSaved = () => allMatching().filter(session => !session.archived)
@@ -75,10 +75,10 @@ export function butlerSession({ hub, project, wi, cwd, bus, guard, sessions, mai
   function become(next: string, why?: string) {
     state = next;
     reason = why;
-    bus.publish(topics.butler(hub, project), 'butler.state', { wi, state, ...(reason && { reason }) });
+    bus.publish(topics.butler(hub, project), 'butler.state', { wi: runId, state, ...(reason && { reason }) });
   }
-  const laneFile = (name: string) => readFileSync(join(parts.dir(wi), 'lane', name), 'utf8');
-  const laneAgent = () => parseAgent(existsSync(join(parts.dir(wi), 'lane', LANE_AGENT_FILE)) ? laneFile(LANE_AGENT_FILE) : undefined);
+  const laneFile = (name: string) => readFileSync(join(parts.dir(runId), 'lane', name), 'utf8');
+  const laneAgent = () => parseAgent(existsSync(join(parts.dir(runId), 'lane', LANE_AGENT_FILE)) ? laneFile(LANE_AGENT_FILE) : undefined);
   let settings: AgentSettings | undefined, chosen: { models?: string[] } | undefined;
   async function reread() {
     try { settings = await parts.agent(); } catch (error) { onError(error); }
@@ -89,7 +89,7 @@ export function butlerSession({ hub, project, wi, cwd, bus, guard, sessions, mai
     const text = [handbooks, laneAgent().prompt, (await reread())?.note].filter(Boolean).join('\n\n');
     return { handbooks: text, book: unread ? undefined : createHash('sha256').update(text).digest('hex') };
   }
-  const currentRun = () => guard.list().find(run => run.wi === wi && run.lane.project === project);
+  const currentRun = () => guard.list().find(run => run.wi === runId && run.lane.project === project);
   function detach() {
     unwatch?.();
     unwatch = undefined;
@@ -139,9 +139,9 @@ export function butlerSession({ hub, project, wi, cwd, bus, guard, sessions, mai
       sessions.hasAccess(previous.id, access));
     if (!resuming) id = undefined;
     const expectedGeneration = resuming ? previous!.butler!.generation : maxGeneration() + 1;
-    pass = parts.pass(wi, expectedGeneration);
+    pass = parts.pass(runId, expectedGeneration);
     const profile = { kind: 'interactive' as const, env: pass.env };
-    const butlerKey = { cell: hub, project, wi, generation: expectedGeneration };
+    const butlerKey = { cell: hub, project, wi: runId, generation: expectedGeneration };
     const started = resuming ? sessions.resume(owner, { id: previous!.id, profile, lifecycle: lifecycle() }, abort.signal) :
       sessions.start(owner, { ...pick, access, cwd, profile, lifecycle: lifecycle(), butler: butlerKey }, abort.signal);
     coming = started;
@@ -155,8 +155,8 @@ export function butlerSession({ hub, project, wi, cwd, bus, guard, sessions, mai
     pass.bind(id);
     unwatch = sessions.hosts.get(id)!.watchExit(() => failed(new Error('会话进程退出了')));
     become('running');
-    if (previous && previous.id !== id) await mailbox.migrateSession(scope, previous.id, wi).catch(onError);
-    await mailbox.migrate(scope, { session: id, generation }, wi).catch(onError);
+    if (previous && previous.id !== id) await mailbox.migrateSession(scope, previous.id, runId).catch(onError);
+    await mailbox.migrate(scope, { session: id, generation }, runId).catch(onError);
     return id;
   }
   function waitUsage(ready: Promise<void>, ms = 2_000): Promise<void> {
@@ -251,13 +251,13 @@ export function butlerSession({ hub, project, wi, cwd, bus, guard, sessions, mai
       try {
         await attach();
       } finally {
-        if (replaced) await mailbox.migrateSession(scope, replaced, wi).catch(onError);
+        if (replaced) await mailbox.migrateSession(scope, replaced, runId).catch(onError);
       }
     } catch (error) {
       if (!abort.signal.aborted && state !== 'no-model' && state !== 'restarting' && state !== 'stopped') failed(error);
     }
   }
-  const driver = runButler({ ...scope, wi, bus, guard, park,
+  const driver = runButler({ ...scope, wi: runId, bus, guard, park,
     async turn({ prompt }) {
       if (switching) await switching;
       let current = await attach();
@@ -301,7 +301,7 @@ export function butlerSession({ hub, project, wi, cwd, bus, guard, sessions, mai
     if (!force && id && sessions.hosts.get(id)?.status().running) { pendingRemoval = true; return; }
     finishRemove();
   }
-  return { pair, driver, wi, letters, attach: () => attach(), start: () => driver.start(),
+  return { pair, driver, wi: runId, letters, attach: () => attach(), start: () => driver.start(),
     async checkStuck() {
       const host = id && state === 'running' && !switching ? sessions.hosts.get(id) : undefined;
       if (guard.slots.snapshot().paused || (host && !host.held && !host.backgroundRunning)) await driver.checkStuck().catch(onError);
@@ -318,7 +318,7 @@ export function butlerSession({ hub, project, wi, cwd, bus, guard, sessions, mai
     view() {
       const session = id && state !== 'no-model' ? sessions.store.sessions.get(id) : undefined;
       const model = session?.requested?.model;
-      return { cell: hub, project, wi, state, reason, generation, sessionId: session?.id, cwd, lastHandoverAt: handoverNote.lastAt,
+      return { cell: hub, project, wi: runId, state, reason, generation, sessionId: session?.id, cwd, lastHandoverAt: handoverNote.lastAt,
         harness: session?.harness, model: model?.provider ? `${model.provider}/${model.id}` : model?.id };
     } };
 }

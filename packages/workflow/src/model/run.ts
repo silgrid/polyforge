@@ -86,12 +86,12 @@ export function runOpen(run: Run): boolean {
   return run.status === 'active' || (run.status === 'needs_owner' && !returnedToDraft(run));
 }
 
-export function project(wi: string, previous: Run | undefined, entry: LedgerEntry): Run {
+export function project(runId: string, previous: Run | undefined, entry: LedgerEntry): Run {
   const { seq, change } = entry;
   if (change.kind === 'run.opened') {
     if (previous) throw new Error('Run already open');
     return {
-      wi, lane: change.lane, settings: change.settings, seq,
+      wi: runId, lane: change.lane, settings: change.settings, seq,
       step: '', round: 0, rework: 0, status: 'active', awaiting: 'butler',
     };
   }
@@ -185,10 +185,10 @@ export function project(wi: string, previous: Run | undefined, entry: LedgerEntr
   return run;
 }
 
-export function lastRound(wi: string, ledger: readonly LedgerEntry[], of: (step: string) => boolean): number {
+export function lastRound(runId: string, ledger: readonly LedgerEntry[], of: (step: string) => boolean): number {
   let run: Run | undefined, round = 0;
   for (const entry of ledger) {
-    run = project(wi, run, entry);
+    run = project(runId, run, entry);
     if (startsStep(entry.change) && of(run.step)) round = run.round;
   }
   return round;

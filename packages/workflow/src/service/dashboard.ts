@@ -2,7 +2,7 @@ import { isRunID, type FailReason, type RunState, type TaskRun, type TasksReply,
 import { pendingAsk, workflowRunState } from '../engine/runs.ts';
 import { project, scriptEnd, type LedgerEntry, type Run, type StepEnded, type ToolDone } from '../model/run.ts';
 
-export type WorkflowLedgerSource = { list(): readonly Run[]; ledger(wi: string): readonly LedgerEntry[] };
+export type WorkflowLedgerSource = { list(): readonly Run[]; ledger(runId: string): readonly LedgerEntry[] };
 export type RunStepState = 'next' | 'now' | 'wait' | 'done' | 'failed';
 export type RunStepProgress = { name: string; at?: number; end?: number; state: RunStepState };
 export type RunSessionRef = { session: string; step: string; at: number; live?: true };
@@ -31,7 +31,7 @@ export type WorkflowTasksOptions = DescribeRunOptions & {
   from: number;
   to: number;
   before: number;
-  sessionOf?(wi: string): string | undefined;
+  sessionOf?(runId: string): string | undefined;
 };
 
 const stoppedCauses = new Set(['stopped', 'aborted', 'host_closing', 'station_restart']);
@@ -105,7 +105,7 @@ function collectSessions(starts: readonly TrailRow[], liveSession: string | unde
 }
 
 function buildTrail(
-  wi: string,
+  runId: string,
   ledger: readonly LedgerEntry[],
   options: DescribeRunOptions,
 ): { trail: TrailRow[]; returned: number } {
@@ -122,7 +122,7 @@ function buildTrail(
   };
 
   for (const entry of ledger) {
-    const next = project(wi, prev, entry);
+    const next = project(runId, prev, entry);
     const ts = Date.parse(entry.at);
     const { change } = entry;
 
