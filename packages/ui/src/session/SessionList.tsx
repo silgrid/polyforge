@@ -129,7 +129,7 @@ export function SessionList({ state, end }: { state: ReturnType<typeof useSessio
             streamed={streamedRow}
             runtimeModel={runtimeModel} working={working && !pending} activity={pending ? undefined : activity} waitingSince={waitingSince}
             running={status.running || streaming || replying} interrupted={paused || turnFailed} foldKey={positionKey} reveal={reveal?.key}
-            background={backgroundAgents} harness={known} onLocate={locateCard} />
+            background={backgroundAgents} onLocate={locateCard} />
           {pending && <MessageRow key={`pending-${pending.requestId}`} value={pendingMessage} named={ticketInputs} sessionId={id} onError={setError}
             pending={{ phase: pending.phase, images: pending.images, status: pendingLine(pending) }} />}
           {pending?.phase === 'sent' && <WorkingLine activity={activity} working waitingSince={waitingSince}

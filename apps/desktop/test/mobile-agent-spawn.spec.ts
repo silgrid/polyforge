@@ -136,12 +136,12 @@ test('on a phone a started card, the line of its conclusion and both parts of �
 
   await page.locator('.session-meta').getByRole('button', { name: /^后台：1 个.*1 个待确认$/ }).tap();
   await expect(page.locator('.session-running-part')).toHaveText(['在跑', '做完的 13']);
-  await expect(page.locator('.session-running-started')).toHaveCount(11);
+  await expect(page.locator('.session-running-started')).toHaveCount(4);
   await whole(page.locator('.session-running-state'));
-  const more10 = page.getByRole('button', { name: '再看 3 个' });
-  await expectFinger(more10, { box: 24, reach: 42 });
-  await more10.tap();
-  await expect(more10).toHaveCount(0);
+  const rest = page.getByRole('button', { name: '再看 10 个' });
+  await expectFinger(rest, { box: 24, reach: 42 });
+  await rest.tap();
+  await expect(rest).toHaveCount(0);
   await expect(page.locator('.session-running-started')).toHaveCount(14);
   await whole(page.locator('.session-running-state'));
   await fits(page);

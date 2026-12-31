@@ -1094,6 +1094,10 @@
   height: 13px;
 }
 
+.session-tool[data-kind='agent'] .session-tool-label > .session-icon {
+  color: var(--session-agent);
+}
+
 .session-tool-label > span:last-child {
   min-width: 0;
   overflow: hidden;

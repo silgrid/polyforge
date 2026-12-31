@@ -254,11 +254,12 @@ an ordinary one, and goes on without waiting. The result comes back by itself, w
 session if it is idle. You can ask it to follow up.
 
 - **Where they are.** In the session that started them, as 「子 agent」, like those the harness starts by itself. Each has a
-  card below the command that started it: the mark of its harness, its name and its state. Open the card for its result
+  card below the command that started it: the mark of its harness, its name and its state. One that the harness started
+  by itself has a four-pointed star instead of the mark, wherever it is shown. Open the card for its result
   and 「查看详情」. A group stays in sight until all of it is done, then goes into the folded steps.
   Those not done yet also count in 「后台 N」 above the message box, with its other work. The list has two parts:
-  「在跑」 says how long each has been running, or 「待确认」; 「做完的」 how each ended and how long it worked. When only
-  done ones are left the button reads 「子 agent N」.
+  「在跑」 says how long each has been running, or 「待确认」; 「做完的」 how each ended and how long it worked, the
+  latest three first, all of them after 「再看 N 个」. When only done ones are left the button reads 「子 agent N」.
 - **In the sidebar** they are not listed. Every session row leads with its harness icon, and the row of the session that
   started them adds a small mark at the icon's bottom-right corner — an amber question mark while one waits for you, and
   a slow grey ring while one runs and the session itself is idle. To rename, pin, archive or delete one, search for it there: its second line says
@@ -266,6 +267,8 @@ session if it is idle. You can ask it to follow up.
 - **Look in and talk to one** without leaving: click it in that list. A panel shows its task, its steps so far and, once it is
   done, its result. For both started sessions and the harness's own sub-agents, the panel shows the model
   of the latest reply and, when available, the effort level. A reply that only calls a tool counts. Neither appears before the first reply.
+  On a phone the panel fills the screen below the session tabs, over the list and the message box; close it to have them
+  back. A question that waits for you stays in reach below it.
   What you write at the bottom goes to it directly, while it works or after. When it
   cannot take your words now, they stay in the box with the reason; send them again later. One that has done nothing for ten minutes gives its memory
   back; what you write then starts it again, a few seconds later, where it left off. It has no stop button:

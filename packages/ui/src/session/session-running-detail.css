@@ -57,7 +57,14 @@
 }
 
 .session-running-detail[data-phone] {
-  width: calc(var(--frame-width) - 12px);
+  inset-block-end: var(--frame-bottom);
+  width: var(--frame-width);
+  height: var(--frame-height);
+  max-height: none;
+  border: 0;
+  border-radius: 0;
+  background: var(--surface);
+  backdrop-filter: none;
 }
 
 .session-running-detail-resize {
@@ -283,6 +290,10 @@ code.session-running-detail-kind {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.session-running-detail[data-phone] code.session-running-detail-kind .session-icon {
+  margin-inline-end: 4px;
 }
 
 .session-running-detail[data-phone] .session-running-detail-time {
