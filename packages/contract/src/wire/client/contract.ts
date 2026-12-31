@@ -69,16 +69,29 @@ export type AgentPicks = { models?: AgentModel[]; access?: string };
 export type AgentHandover = { auto?: boolean; messages?: number; megabytes?: number };
 export type Agent = { id: string; builtin: boolean; name: string; note: string; prompt: string; opening?: string; openings?: Record<string, string>;
   /** Sessions may start it by themselves. */
-  callable?: boolean; public?: boolean; onDuty?: boolean; handover?: AgentHandover } & AgentPicks;
-export type AgentDraft = Omit<Agent, 'builtin'> & { fresh?: true; untouched?: true; problem?: string };
+  callable?: boolean; public?: boolean; onDuty?: boolean; handover?: AgentHandover;
+  /** The local version in use; none when it uses the official text. */
+  version?: string;
+  news?: true } & AgentPicks;
+export type AgentText = Pick<Agent, 'note' | 'prompt' | 'opening' | 'openings'>;
+/** `part`: `note`, `opening`, `prompt`, or the `AIHub/project` of an opening message. */
+export type AgentTextChange = { part: string; lines: { change?: 'add' | 'remove'; text: string }[] };
+/** `at`: `YYYY-MM-DD HH:MM` in the host's time zone. `changes`: from the official text to this one; for an agent of one's own, from this one to the one in use. */
+export type AgentVersion = { version: string; at: string; text: AgentText; changes: AgentTextChange[] };
+/** `versions`: the oldest first. `news`: what the official update changed. */
+export type AgentVersions = { versions: AgentVersion[]; official?: { at: string; text: AgentText }; news?: AgentTextChange[] };
+export type AgentDraft = Omit<Agent, 'builtin' | 'version' | 'news'> & { fresh?: true; untouched?: true; moved?: true; problem?: string };
 type AgentSetting = { callable: boolean } | { public: boolean } | { onDuty: boolean } | { picks: AgentPicks } | { handover: AgentHandover };
 export type AgentChange =
   | { action: 'change'; id: string; change: AgentSetting }
   | { action: 'delete'; id: string }
+  | { action: 'use'; id: string; version?: string }
+  | { action: 'keep'; id: string }
   | { action: 'draft'; id?: string }
   | { action: 'draft-change'; id: string; change: AgentSetting | { name: string } | { note: string } | { prompt: string }
     | { opening: string } | { openings: Record<string, string> } }
-  | { action: 'draft-save' | 'draft-drop'; id: string };
+  | { action: 'draft-save'; id: string; anyway?: true }
+  | { action: 'draft-drop'; id: string };
 /** `handover`: the lines of the host. */
 export type AgentsReply = { agents: Agent[]; drafts: AgentDraft[]; handover: Required<AgentHandover>; liaison: Pick<AgentPicks, 'models'>; saved?: string };
 /** `workingSince`: when the turn that runs, else the oldest background work, of a session began; an older host leaves it out. */
