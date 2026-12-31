@@ -267,6 +267,8 @@ session if it is idle. You can ask it to follow up.
   cannot take your words now, they stay in the box with the reason; send them again later. One that has done nothing for ten minutes gives its memory
   back; what you write then starts it again, a few seconds later, where it left off. It has no stop button:
   「打开完整会话」 goes to the session itself, where you can stop it, and 「回到那个会话」 on top of it leads back.
+- **In the `@` menu** a session another one started is left out of 本机会话, including the ones this session started,
+  until what you type after the `@` finds it. They stay on their cards and in 「后台」.
 - **They ask you, not the session.** The card appears in the session that started it, with the name of the one that asks,
   within a few seconds. Answer it there; several at once each have their own. Answered elsewhere, it disappears.
 - **The result** is one line on the left: which one, and 「已完成」, 「失败」 or 「已停止」. Click the state for

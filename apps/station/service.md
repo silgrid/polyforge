@@ -58,8 +58,9 @@ hand a chat's messages (`messages: [{id, from, text, images?}]`, `images` their 
 on the `drafts` topic as `draft.changed` with the draft's `id` and `state`.
 A row of `GET /api/local-agents` has, beside the
 directory's fields, `name` (the session's name in `GET /api/sessions`; a step or
-ticket butler goes by its member name), `session`, `workItem`,
-`projects` and `lastMessageAt`; `state` is `running` only while a turn runs now.
+ticket butler goes by its member name), `session`, `workItem`, `startedBy` of a
+session another one started, `projects` and `lastMessageAt`; `state` is `running`
+only while a turn runs now.
 Without a filter it lists sessions; the tickets' butlers come with `?role=butler`.
 `GET /api/aihub-agents?session=&q=&after=` answers eight agents of other machines
 at a time, from the directory of the AIHub that session's workspace is bound to
