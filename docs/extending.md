@@ -109,8 +109,7 @@ shapes stay compatible), unpacks the `antigravity` root binary, requires release
 1.6.1 or newer, checks SHA512, atomically switches the managed directory and
 `~/.local/bin/agy`, preserves the previous version on failure and never replaces
 an external binary. It does not use Node, npm or the npm registry. The Harness
-page and `GET`/`POST /api/harnesses` include it, with paired-device agy
-install/update refused. Managed agy commands, sessions, steps and tasks
+page and `GET`/`POST /api/harnesses` include it. Managed agy commands, sessions, steps and tasks
 carry `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1` and `AGY_CLI_DISABLE_AUTO_UPDATE=1`
 without changing the daemon allow-list or Pi/Claude environments. Sessions, the
 butler and steps run on the Antigravity account in use, picked by the host's

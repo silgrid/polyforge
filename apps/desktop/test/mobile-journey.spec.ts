@@ -27,7 +27,7 @@ const tree = (page: Page) => explorer(page).getByRole('navigation', { name: '项
 const terminal = (page: Page) => page.getByRole('complementary', { name: '终端', exact: true });
 const composer = (page: Page) => page.getByRole('textbox', { name: '消息', exact: true });
 const workflows = (page: Page) => page.getByRole('main', { name: '工作流', exact: true });
-const dash = (page: Page) => page.getByRole('main', { name: 'AIHub', exact: true });
+const dash = (page: Page) => page.getByRole('main', { name: '大盘', exact: true });
 const sent = (page: Page) => page.evaluate(() => window.__journeySent);
 const unlessReloading = <T>(read: Promise<T>) => read.catch((error: Error) => {
   if (/Execution context was destroyed/.test(error.message)) return undefined;
@@ -265,7 +265,7 @@ async function journey(page: Page) {
   expect(workflowWrites).toEqual([]);
 
   await navButton(page).tap();
-  await drawer(page).getByRole('button', { name: 'AIHub', exact: true }).tap();
+  await drawer(page).getByRole('button', { name: '大盘', exact: true }).tap();
   await expect(dash(page).getByRole('region', { name: '我的运行中', exact: true })).toBeVisible();
   await fitsWidth(page, 'AIHub');
   await dash(page).locator('summary[aria-label="更多"]').tap();

@@ -78,7 +78,6 @@ export type SettingsViewProps = {
   debugPanel?: (active: boolean) => ReactNode;
   liaisonModels?: ReactNode;
   workstation?: SettingsWorkstation;
-  device?: boolean;
   preferences?: SettingsPreferences;
   onChangePreferences?: SettingsAction<Partial<SettingsPreferences>>;
   onboarding?: Partial<Record<SettingsOnboardingStep, boolean>>;

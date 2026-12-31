@@ -793,7 +793,14 @@ export function createPages(options: SessionOptions, store: SessionStore,
       return { sessionId: opened.sessionId, onDuty: 'onDuty' in opened && opened.onDuty === true };
     },
     async sendPrompt(sessionId, text, sendId) {
-      await command({ kind: 'user' }, { session: store.sessions.get(sessionId)!, input: { type: 'prompt', message: text }, images: [], sendId, verify() {}, admitWrite() {} });
+      await command({ kind: 'user' }, {
+        session: store.sessions.get(sessionId)!,
+        input: { type: 'prompt', message: text },
+        images: [],
+        sendId,
+        verify() {},
+        admitWrite() {},
+      });
     },
     admitDuty(sessionId, text, sendId, wake) {
       const session = store.sessions.get(sessionId);
@@ -816,8 +823,12 @@ export function createPages(options: SessionOptions, store: SessionStore,
       const host = hostOf(id);
       const status = host?.status();
       return {
-        id, exists: true, archived: session.archived === true, awaiting: status?.awaitingInput === true,
-        busy: sessionBusy(id) || Boolean(handOver.childAtWork(session)), unfinished: session.doing !== undefined,
+        id,
+        exists: true,
+        archived: session.archived === true,
+        awaiting: status?.awaitingInput === true,
+        busy: sessionBusy(id) || Boolean(handOver.childAtWork(session)),
+        unfinished: session.doing !== undefined,
         runningOpener: status?.running ? host?.opener : undefined,
       };
     },
