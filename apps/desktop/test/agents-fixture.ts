@@ -74,7 +74,6 @@ export async function openMenu(page: Page, title: string) {
   }).map(item => item.textContent))).toEqual([]);
   return items;
 }
-/** Each part ends above the next. */
 export async function stacked(page: Page) {
   const parts = await Promise.all(['会话', '开场消息', '提示词', '历史版本', '设置'].map(async name => (await detail(page).getByRole('region', { name, exact: true }).boundingBox())!));
   expect(parts.slice(1).map(({ y }, at) => y >= parts[at]!.y + parts[at]!.height)).toEqual([true, true, true, true]);
@@ -110,7 +109,6 @@ export const told = (page: Page, text: string) => expect(page.getByRole('status'
 const reviewPrompt = ['你负责审查代码，只看不改。', '', '1. 先看改了哪些文件，再看改动前后的代码和测试。',
   '2. 只报真的会出错的问题：结果不对、漏掉的情况、破坏了原来的功能。', '3. 每个问题写清楚在哪个文件哪一行、什么情况下会出错、建议怎么改。',
   '4. 没有问题就直接说没有，不要凑数。', '', '不要修改、新建或删除文件，命令只用来查看。'];
-/** 代码审查 as its user changed it, before the host brought the fourth point. */
 export const updated = { agentVersions: { review: {
   versions: [{ at: '2026-12-26 10:12', prompt: reviewPrompt.toSpliced(4, 1, `${reviewPrompt[4]}最要紧的放最前面。`).join('\n') }],
   seen: { prompt: reviewPrompt.toSpliced(5, 1).join('\n') },

@@ -1,8 +1,8 @@
 // carries: packages/ui/src/session/agents/*, packages/ui/src/session/agents/page/*, packages/ui/src/kit/Pager.tsx, packages/ui/src/kit/pager.css, packages/ui/src/kit/page-range.ts, packages/ui/src/kit/SplitEditor.tsx, packages/ui/src/kit/split-editor.css, packages/ui/src/kit/mobile-shell.ts, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/pages/ListedSession.tsx, apps/desktop/src/renderer/app-shell.css
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { add, box, changes, content, detail, drafted, editor, follow, kind, line, lines, list, main, message, model, models, openMenu, opens, prepare,
-  refuseWrites, row, runs, runsWorld, shown, spaces, stacked, world } from './agents-fixture.ts';
+import { add, box, button, changes, content, detail, drafted, editor, follow, kind, line, lines, list, main, message, model, models, openMenu, opens, prepare,
+  refuseWrites, row, runs, runsWorld, shown, spaces, stacked, told, world } from './agents-fixture.ts';
 import { openPhoneApp } from './phone-fixture.ts';
 import { shot } from './run-world.ts';
 import { setScale } from './session-tabs.ts';
@@ -224,6 +224,12 @@ test('the models of an agent fit @phone-390-only', async ({ page }) => {
     await shown(page, left);
     await detail(page).getByRole('button', { name: '返回列表' }).click();
   }
+  await row(page, '审 PR').click();
+  await button(page, '编辑').tap();
+  await side(page, '智能体内容').click();
+  await models(page, content).getByRole('button', { name: '删除备用 2' }).tap();
+  await editor(page).getByRole('button', { name: '保存', exact: true }).tap();
+  await told(page, '已保存。');
 });
 
 test('the project filter fits @phone-390-only', async ({ page }) => {

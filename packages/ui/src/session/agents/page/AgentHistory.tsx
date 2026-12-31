@@ -25,7 +25,7 @@ export function useVersions(agent: Agent, send: (input: Answer) => Promise<unkno
   const [viewed, view] = useState<Viewed>();
   const choosing = useAction();
   const read = useCallback((signal: AbortSignal) => readVersions(agent.id, signal), [agent]);
-  const { current, refresh } = useScopedRead(agent.id, true, read, errorText);
+  const { current, refresh } = useScopedRead(JSON.stringify([agent.id, agent.version]), true, read, errorText);
 
   const answer = (input: Answer, key: string, said: string) => void choosing.run(async () => {
     await send(input);

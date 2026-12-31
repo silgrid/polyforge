@@ -39,7 +39,7 @@ export function AgentsPage({ client, icon: Icon, onStart, sessions, ensureSessio
   const opening = useAction();
   const deleting = useConfirmAction<Agent>();
   const dropping = useConfirmAction<AgentDraft>();
-  const restarting = useConfirmAction<AgentDraft>();
+  const restarting = useConfirmAction<AgentDraft & { writesDone: () => Promise<void> }>();
   const agent = agents.find(row => row.id === selected) ?? agents[0];
   const back = () => setSelected(undefined);
   const words = query.trim().toLowerCase();
@@ -60,7 +60,7 @@ export function AgentsPage({ client, icon: Icon, onStart, sessions, ensureSessio
   return <main ref={page} className="agents-page" aria-label="智能体">
     {draft ? <div className="agents-content agents-content-editor">
       <AgentEditor key={draft.id} draft={draft} builtin={builtin} change={change} reload={reload} {...settings} {...lock(draft.id)} hostHandover={handover} ensureSession={ensureSession} renderSession={renderSession}
-        sessionShare={sessionShare} onSessionShare={onSessionShare} onDrop={() => dropping.ask(draft)} onRestart={() => restarting.ask(draft)}
+        sessionShare={sessionShare} onSessionShare={onSessionShare} onDrop={() => dropping.ask(draft)} onRestart={writesDone => restarting.ask({ ...draft, writesDone })}
         onSaved={newVersion => {
           setEditing(undefined);
           setSelected(draft.id);
@@ -106,6 +106,9 @@ export function AgentsPage({ client, icon: Icon, onStart, sessions, ensureSessio
       onConfirm={({ id }) => change({ action: 'draft-drop', id })} />
     <ConfirmActionDialog action={restarting} title={`重新编辑「${restarting.subject && draftName(restarting.subject)}」？`} confirmLabel="重新编辑"
       points={['没保存的修改会删掉，从现在在用的内容开始。聊天留着。']}
-      onConfirm={({ id }) => change({ action: 'draft-drop', id })} done={({ id }) => edit(id)} />
+      onConfirm={async ({ id, writesDone }) => {
+        await writesDone();
+        await change({ action: 'draft-drop', id });
+      }} done={({ id }) => edit(id)} />
   </main>;
 }

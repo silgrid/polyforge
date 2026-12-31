@@ -1,6 +1,6 @@
 // carries: packages/ui/src/session/agents/*, packages/ui/src/session/agents/page/*, packages/ui/src/kit/Pager.tsx, packages/ui/src/kit/page-range.ts
 import { expect, test } from '@playwright/test';
-import type { Page } from '@playwright/test';
+import type { Page, Route } from '@playwright/test';
 import { box, button, changes, content, detail, editor, history, inUse, list, main, notes, open, row, save, saved, select, told, updated, version } from './agents-fixture.ts';
 import { shot } from './run-world.ts';
 
@@ -161,6 +161,67 @@ for (const [choice, after] of [['仍然保存', '分三组写。'], ['重新编�
     }
   });
 }
+
+test('a change still being written when 重新编辑 is confirmed does not reach the new draft', async ({ page }) => {
+  await open(page, { agentVersions: { notes: { versions: saved(2) } } });
+  await row(page, '整理发布说明').click();
+  await button(page, '编辑').click();
+  await box(page, '提示词').fill('分三组写。');
+  await elsewhere(page, '20261224.1');
+  await save(page);
+  await expect(notice(page)).toBeVisible();
+
+  const sent = changes(page);
+  const held: Route[] = [];
+  await page.route('**/api/settings/agents', route => {
+    if (route.request().postDataJSON()?.action !== 'draft-change') return route.fallback();
+    held.push(route);
+  });
+  await box(page, '一句说明').fill('不要的说明');
+  await notice(page).getByRole('button', { name: '重新编辑' }).click();
+  await press(page, '重新编辑');
+  await expect.poll(() => held.length).toBe(1);
+  await expect(dialog(page).getByRole('button', { name: '正在重新编辑…' })).toBeVisible();
+  await held[0]!.fallback();
+  await expect(notice(page)).toHaveCount(0);
+  await expect(box(page, '提示词')).toHaveValue('写成 1 组。');
+  await expect(box(page, '一句说明')).toHaveValue(notes.note);
+  expect(sent.map(({ action }) => action)).toEqual(['draft-change', 'draft-drop', 'draft']);
+});
+
+const drafts = {
+  'one that does not say what it began with': { ...notes, prompt: '分三组写。' },
+  'one begun with an official text that was updated since': { id: 'coder', name: '写代码', note: '按要求改代码', prompt: '先说结论。',
+    base: { note: '按要求改代码', prompt: '以前的官方。' } },
+};
+for (const [which, draft] of Object.entries(drafts)) {
+  test(`a draft is not saved without asking: ${which}`, async ({ page }) => {
+    await open(page, { agentDrafts: [draft] });
+    await list(page).getByRole('button', { name: '继续编辑' }).click();
+    await expect(notice(page)).toBeVisible();
+    await expect(editor(page).getByRole('button', { name: '保存', exact: true })).toBeDisabled();
+    const refused = await page.request.post('/api/settings/agents', { data: { action: 'draft-save', id: draft.id } });
+    expect(refused.status()).toBe(409);
+    await notice(page).getByRole('button', { name: '仍然保存' }).click();
+    await expect(detail(page).getByRole('region', { name: '提示词' })).toContainText(draft.prompt);
+  });
+}
+
+test('after another version is used, versions are compared only once they are read again', async ({ page }) => {
+  await open(page, { agentVersions: { notes: { versions: saved(2) } } });
+  await row(page, '整理发布说明').click();
+  await inUse(page, '20261224.2');
+  const path = '**/api/settings/agents/*/versions';
+  await page.route(path, route => route.fulfill({ status: 500, json: { error: '智能体的文件读不出来。' } }));
+  await version(page, '20261224.1').getByRole('button', { name: '用这个版本' }).click();
+  await expect(history(page).getByRole('alert')).toHaveText('智能体的文件读不出来。');
+  await expect(history(page).getByRole('button', { name: '与当前对比' })).toHaveCount(0);
+  await page.unroute(path);
+  await history(page).getByRole('button', { name: '重试' }).click();
+  await version(page, '20261224.2').getByRole('button', { name: '与当前对比' }).click();
+  await expect(changed(page, 'remove')).toHaveText(['−写成 2 组。']);
+  await expect(changed(page, 'add')).toHaveText(['＋写成 1 组。']);
+});
 
 test('versions that cannot be read say why, and are read again on request', async ({ page }) => {
   const path = '**/api/settings/agents/*/versions';
