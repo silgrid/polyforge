@@ -58,6 +58,17 @@ export type HostReservation =
   | { outcome: 'accepted'; token: string; start(onCommitted?: () => void): Promise<void> }
   | { outcome: 'deferred'; reason: string; detail: string }
   | { outcome: 'refused'; reason: string; detail: string };
+export type SessionHostOptions = {
+  onKilled?: () => void;
+  onBackground?: (task: BackgroundTask) => void;
+  env?: Readonly<Record<string, string>>;
+  onRow?: (event: Data) => void;
+  onIdle?: () => void;
+  boundaryPort?: DispatchBoundary;
+  onDeliverable?: () => void;
+  wordOf?: (letter: string) => TurnWord | 'none' | undefined;
+  turnRecord?: TurnRecordOptions;
+};
 type Listener = (event: Data, seq?: number) => void;
 export const journalEvents = 2000;
 export const journalBytes = 2 * 1024 * 1024;
@@ -114,22 +125,25 @@ export class SessionHost {
   private lastEvent?: { type: string; at: number };
   private lastExit?: { at: number; killed: boolean };
 
-  constructor(store: SessionStore, session: Session, adapter: Adapter, workspace: string | (() => string), onKilled?: () => void,
-    onBackground?: (task: BackgroundTask) => void, env?: Readonly<Record<string, string>>, onRow?: (event: Data) => void,
-    onIdle?: () => void, boundaryPort?: DispatchBoundary, onDeliverable?: () => void,
-    wordOf?: (letter: string) => TurnWord | 'none' | undefined, turnRecord?: TurnRecordOptions) {
-    this.onRow = onRow;
-    this.onIdle = onIdle;
-    this.boundaryPort = boundaryPort;
-    this.onDeliverable = onDeliverable;
-    this.wordOf = wordOf;
+  constructor(
+    store: SessionStore,
+    session: Session,
+    adapter: Adapter,
+    workspace: string | (() => string),
+    options: SessionHostOptions = {},
+  ) {
+    this.onRow = options.onRow;
+    this.onIdle = options.onIdle;
+    this.boundaryPort = options.boundaryPort;
+    this.onDeliverable = options.onDeliverable;
+    this.wordOf = options.wordOf;
     this.store = store;
     this.session = session;
     this.adapter = adapter;
     this.workspace = workspace;
-    this.onKilled = onKilled;
-    this.env = env;
-    this.turns = turnRecord ? new TurnRecorder(turnRecord, session) : undefined;
+    this.onKilled = options.onKilled;
+    this.env = options.env;
+    this.turns = options.turnRecord ? new TurnRecorder(options.turnRecord, session) : undefined;
     const activeRuntime = () => (this.slot?.retiring ? undefined : this.slot?.runtime);
     this.dialogs = new HostDialogs({
       activeRuntime,
@@ -147,7 +161,7 @@ export class SessionHost {
       activeRuntime,
       turn: () => this.turn,
       publish: event => this.publish(event),
-      onBackground,
+      onBackground: options.onBackground,
     });
     this.options = new HostOptions({
       store,

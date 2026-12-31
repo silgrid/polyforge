@@ -466,30 +466,39 @@ export function createTurns(options: SessionOptions, store: SessionStore, harnes
       }
       if (hadWatch || !settledRound) notifyAvailable(id);
     }
-    const host = new SessionHost(store, item, driver, root, options.onKilled, task => {
-      options.onBackground?.(item, task);
-      if (task.status === 'running' || live.get(id) !== host) return;
-      if (host.status().running) backgroundEndedDuringRound.add(id);
-      delayReconsider(id);
-      if (!host.closed) handovers.quiet(id);
-    }, undefined, event => {
-      if (live.get(id) !== host) return;
-      rested(id);
-      if (event.type === 'agent_start' && waiting.has(id) && !rounds.has(id) && !spontaneous.has(id)) {
-        spontaneous.add(id);
-        watches.get(id)?.requestStarted();
-      }
-      options.publish?.(topic, 'session.row', event);
-      if (event.type === 'prompt_error') {
-        error = String(event.errorMessage ?? 'Prompt failed.');
-        resetsAt = typeof event.resetsAt === 'number' ? event.resetsAt : undefined;
-      }
-      if (settled(event)) finish(event, event.interrupted ? exitCause ?? 'exit_other' : event.aborted ? 'aborted'
-        : error ? classifyExitFacts({ stderrTail: '', lastErrors: [watches.get(id)?.failure() || error], turnError: true }) : undefined);
-    }, () => { notifyLifecycle(id); notifyAvailable(id); handovers.idle(id); }, boundary, () => notifySteer(id),
-    options.wordOf ? letter => options.wordOf!(id, letter) : undefined, {
-      state: options.state,
-      stepOf: options.stepOf,
+    const host = new SessionHost(store, item, driver, root, {
+      onKilled: options.onKilled,
+      boundaryPort: boundary,
+      onDeliverable: () => notifySteer(id),
+      wordOf: options.wordOf ? letter => options.wordOf!(id, letter) : undefined,
+      turnRecord: { state: options.state, stepOf: options.stepOf },
+      onBackground(task) {
+        options.onBackground?.(item, task);
+        if (task.status === 'running' || live.get(id) !== host) return;
+        if (host.status().running) backgroundEndedDuringRound.add(id);
+        delayReconsider(id);
+        if (!host.closed) handovers.quiet(id);
+      },
+      onRow(event) {
+        if (live.get(id) !== host) return;
+        rested(id);
+        if (event.type === 'agent_start' && waiting.has(id) && !rounds.has(id) && !spontaneous.has(id)) {
+          spontaneous.add(id);
+          watches.get(id)?.requestStarted();
+        }
+        options.publish?.(topic, 'session.row', event);
+        if (event.type === 'prompt_error') {
+          error = String(event.errorMessage ?? 'Prompt failed.');
+          resetsAt = typeof event.resetsAt === 'number' ? event.resetsAt : undefined;
+        }
+        if (settled(event)) finish(event, event.interrupted ? exitCause ?? 'exit_other' : event.aborted ? 'aborted'
+          : error ? classifyExitFacts({ stderrTail: '', lastErrors: [watches.get(id)?.failure() || error], turnError: true }) : undefined);
+      },
+      onIdle() {
+        notifyLifecycle(id);
+        notifyAvailable(id);
+        handovers.idle(id);
+      },
     });
     live.set(id, host);
     if (profile.kind === 'step') stepAccesses.set(host, stepAccess(profile.access));
