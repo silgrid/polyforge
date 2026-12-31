@@ -1,24 +1,19 @@
 import type { DashTicket, TicketWork } from '@polyforge/contract';
 import type {
   DashboardFilter,
-  DashboardRange,
   DashboardReads,
   DashboardWaitingAsk,
   DrawerTicketEntry,
   HubOption,
+  HubProblem,
   HubTicketsSlice,
 } from '../board.ts';
 import {
-  isTicketIdle,
-  matchesProject,
-  parseProjectFilter,
-  projectDisplay,
-  projectKey,
+  collectHubProblems, isDoneInRange, matchesProject, parseProjectFilter,
+  projectDisplay, projectKey, ticketMovedAt, uniqueAgents,
 } from '../board.ts';
 import { bucketItems, timeBuckets, type TimeBucket } from '../charts/buckets.ts';
-
-const HOUR_MS = 60 * 60_000;
-const DAY_MS = 24 * HOUR_MS;
+import { HOUR_MS, idleDays, idleText, median } from '../words.ts';
 
 const SPAN_DEFS = [
   { label: '0–2时', title: '用了 0–2 小时', min: 0, max: 2 * HOUR_MS },
@@ -57,13 +52,6 @@ export type TicketRow = DrawerTicketEntry & {
   sessionLane: boolean;
 };
 
-export type HubProblem = {
-  profile: string;
-  name: string;
-  kind: 'down' | 'old';
-  refresh?: () => void;
-};
-
 export type TicketsSummary = {
   buckets: TimeBucket[];
   done: TicketRow[];
@@ -84,23 +72,6 @@ export type TicketsSummary = {
   teamProblem?: HubProblem;
   loading: boolean;
 };
-
-export function rangeWord(range: DashboardRange): string {
-  if (range === 'today') return '今天';
-  if (range === '30d') return '这 30 天';
-  return '这 7 天';
-}
-
-export function everyWord(range: DashboardRange): string {
-  return range === 'today' ? '每小时' : '每天';
-}
-
-function medianMs(values: readonly number[]): number | null {
-  if (values.length === 0) return null;
-  const sorted = [...values].sort((a, b) => a - b);
-  const mid = Math.floor(sorted.length / 2);
-  return sorted.length % 2 === 1 ? sorted[mid]! : Math.round((sorted[mid - 1]! + sorted[mid]!) / 2);
-}
 
 function stateRank(row: TicketRow): number {
   if (row.idleDays > 0) return 0.5;
@@ -125,20 +96,11 @@ function sortRows(rows: readonly TicketRow[]): TicketRow[] {
   });
 }
 
-function uniqueAgents(work: TicketWork | undefined): { name: string; live: boolean }[] {
-  if (!work?.sessions.length) return [];
-  const map = new Map<string, boolean>();
-  for (const item of work.sessions) {
-    map.set(item.name, Boolean(map.get(item.name) || item.live));
-  }
-  return [...map.entries()].map(([name, live]) => ({ name, live }));
-}
-
 function stepMeta(
   ticket: DashTicket,
   work: TicketWork | undefined,
   effectiveAt: DashTicket['at'],
-  idleDays: number,
+  idleLabel: string | undefined,
   ownerName: string,
   hasAsk: boolean,
   scope: DashboardFilter['scope'],
@@ -155,27 +117,9 @@ function stepMeta(
   }
   const active = work?.steps?.find(step => step.state === 'now' || step.state === 'wait' || step.state === 'failed');
   const base = ticket.lane === 'session' ? '在做' : (active?.name ?? ticket.step ?? '在做');
-  if (idleDays > 0) return { stepText: `${base} · ${idleDays} 天没动`, stepTone: 'idle' };
+  if (idleLabel) return { stepText: `${base} · ${idleLabel}`, stepTone: 'idle' };
   if (work && work.rounds > 1) return { stepText: `${base} · 第 ${work.rounds} 轮` };
   return { stepText: base };
-}
-
-function collectHubProblems(
-  relevantHubs: readonly HubOption[],
-  slices: readonly HubTicketsSlice[],
-): HubProblem[] {
-  const sliceByProfile = new Map(slices.map(slice => [slice.profile, slice]));
-  const problems: HubProblem[] = [];
-  for (const hub of relevantHubs) {
-    const slice = sliceByProfile.get(hub.profile);
-    const reason = slice?.value?.issue?.reason;
-    if (reason === 'old' || hub.problem === '还没升级') {
-      problems.push({ profile: hub.profile, name: hub.name, kind: 'old', refresh: slice?.refresh });
-    } else if (slice?.error || reason || hub.problem) {
-      problems.push({ profile: hub.profile, name: hub.name, kind: 'down', refresh: slice?.refresh });
-    }
-  }
-  return problems;
 }
 
 function buildTicketRows(
@@ -196,11 +140,12 @@ function buildTicketRows(
       const work = workMap.get(`${slice.profile}/${ticket.id}`);
       const hasAsk = askSet.has(`${slice.profile}/${ticket.id}`) || askSet.has(`${slice.profile}/${ticket.slug}`);
       const effectiveAt = ticket.at === 'doing' && (hasAsk || Boolean(work?.wait)) ? 'waiting' : ticket.at;
-      const movedAt = Math.max(ticket.moved, work?.moved ?? 0);
-      const idleDays = isTicketIdle(movedAt, effectiveAt, now) ? Math.floor((now - movedAt) / DAY_MS) : 0;
+      const movedAt = ticketMovedAt(ticket, work);
+      const idle = idleDays(movedAt, effectiveAt, now);
+      const idleLabel = idleText(movedAt, effectiveAt, now);
       const ownerName = ticket.owner ? (slice.value.people[ticket.owner] ?? ticket.owner) : '—';
       const sessionLane = ticket.lane === 'session';
-      const meta = stepMeta(ticket, work, effectiveAt, idleDays, ownerName, hasAsk, filter.scope);
+      const meta = stepMeta(ticket, work, effectiveAt, idleLabel, ownerName, hasAsk, filter.scope);
       rows.push({
         hub: slice.profile,
         ticket,
@@ -208,7 +153,7 @@ function buildTicketRows(
         people: slice.value.people,
         effectiveAt,
         movedAt,
-        idleDays,
+        idleDays: idle,
         ownerName,
         placeName: projectDisplay(key, hubs),
         agents: uniqueAgents(work),
@@ -286,7 +231,7 @@ export function buildTicketsSummary(input: {
   const allRows = buildTicketRows(reads.tickets, workMap, askSet, hubs, filter, now, missedSet);
 
   const inRange = (at: number | undefined) => at !== undefined && at >= filter.from && at <= filter.to;
-  const done = allRows.filter(row => row.effectiveAt === 'done' && inRange(row.ticket.closed));
+  const done = allRows.filter(row => isDoneInRange(row.ticket, filter.from, filter.to));
   const doing = allRows.filter(row => row.effectiveAt === 'doing');
   const waiting = allRows.filter(row => row.effectiveAt === 'waiting');
   const queued = allRows.filter(row => row.effectiveAt === 'queued');
@@ -324,7 +269,7 @@ export function buildTicketsSummary(input: {
     madeTotal: madeGroups.reduce((sum, group) => sum + group.length, 0),
     doneTotal: doneGroups.reduce((sum, group) => sum + group.length, 0),
     spanBuckets,
-    medianTookMs: medianMs(finished.map(row => row.ticket.closed! - row.ticket.started!)),
+    medianTookMs: median(finished.map(row => row.ticket.closed! - row.ticket.started!)) ?? null,
     projects: buildProjectRanks(relevantHubs, stateAll, missedSet, filter, hubs),
     mains: buildMainRanks(stateAll),
     missedHubs,

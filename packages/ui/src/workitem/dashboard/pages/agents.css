@@ -1,73 +1,10 @@
-.dash-agents-why { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px 40px; }
-.dash-agents-why > div:last-child { padding-inline-start: 40px; border-inline-start: var(--hair) solid var(--line); }
-.dash-agents-why h3 { margin-bottom: 4px; color: var(--muted); font-size: var(--s12); font-weight: 400; }
-
-.dash-agents-rows { padding-inline: 0; padding-bottom: 6px; }
-.dash-agents-rows > header,
-.dash-agents-filters,
-.dash-agents-rows :is(.pf-pager, .blank),
-.dash-agents-pad { padding-inline: 18px; }
-.dash-agents-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding-bottom: 10px; }
-
-.dash-agents-head, .dash-agents-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 116px 92px 92px 122px 88px 104px;
-  align-items: center;
-  gap: 16px;
-  width: 100%;
-  padding: 8px 18px;
-}
-.dash-agents-head {
-  padding-block: 6px;
-  border-block: var(--hair) solid var(--line);
-  background: var(--sub);
-  color: var(--muted);
-  font-size: var(--s12);
-}
-.dash-agents-row { min-height: 54px; border: 0; border-radius: 0; background: none; }
-.dash-agents-row + .dash-agents-row { border-top: var(--hair) solid var(--line); }
-.dash-agents-row:hover:not(:disabled) { background: var(--sub); }
-.dash-agents-row:disabled { cursor: default; opacity: .72; }
-.dash-agents-row > span { min-width: 0; font-variant-numeric: tabular-nums; }
+[data-cols='agents'] > * { grid-template-columns: minmax(0, 1fr) 116px 92px 92px 122px 88px 104px; }
 .dash-agents-dur { white-space: nowrap; }
 .dash-agents-session { display: flex; align-items: flex-start; gap: 8px; }
-.dash-agents-main { display: grid; min-width: 0; }
-.dash-agents-main strong { overflow: hidden; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
 .dash-agents-who { display: flex; align-items: center; gap: 8px; }
 .dash-agents-who > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dash-agents-table + .pf-pager { padding-block: 10px 6px; border-top: var(--hair) solid var(--line); }
 
-.dash-agents-face {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: calc(24px * var(--pf-ui-scale, 1));
-  aspect-ratio: 1;
-  border-radius: var(--r6);
-  background: var(--blue-bg);
-  color: var(--blue);
-  font-size: calc(12px * var(--pf-ui-scale, 1));
-  font-weight: var(--pf-ui-medium);
-}
-.dash-agents-face::before { content: attr(data-face); }
-.dash-agents-face[data-live] { background: var(--c1); color: #fff; }
-
-[data-phone] .dash-agents-why { grid-template-columns: minmax(0, 1fr); }
-[data-phone] .dash-agents-why > div:last-child { padding: 12px 0 0; border: 0; border-top: var(--hair) solid var(--line); }
-[data-phone] .dash-agents-rows { padding: 12px 0 4px; }
-[data-phone] .dash-agents-rows > header,
-[data-phone] .dash-agents-filters,
-[data-phone] .dash-agents-row,
-[data-phone] .dash-agents-rows :is(.pf-pager, .blank),
-[data-phone] .dash-agents-pad { padding-inline: 14px; }
-[data-phone] .dash-agents-head { display: none; }
-[data-phone] .dash-agents-row {
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 6px 12px;
-  padding-block: 11px;
-  border-top: var(--hair) solid var(--line);
-}
-[data-phone] .dash-agents-row > :is(:nth-child(3), :nth-child(4), :nth-child(6)) { display: none; }
-[data-phone] .dash-agents-row > .state { grid-area: 1 / 2; justify-self: end; }
-[data-phone] .dash-agents-row > .dash-agents-who { grid-area: 2 / 1; justify-self: start; width: 100%; font-size: var(--s12); color: var(--muted); }
-[data-phone] .dash-agents-row > :nth-child(7) { grid-area: 2 / 2; justify-self: end; text-align: end; font-size: var(--s12); color: var(--muted); }
+.board[data-phone] [data-cols='agents'] .gt-row > :is(:nth-child(3), :nth-child(4), :nth-child(6)) { display: none; }
+.board[data-phone] [data-cols='agents'] .gt-row > .state { grid-area: 1 / 2; justify-self: end; }
+.board[data-phone] [data-cols='agents'] .gt-row > .dash-agents-who { grid-area: 2 / 1; justify-self: start; width: 100%; }
+.board[data-phone] [data-cols='agents'] .gt-row > :nth-child(7) { grid-area: 2 / 2; justify-self: end; text-align: end; }

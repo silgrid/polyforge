@@ -10,7 +10,7 @@ import type {
   TicketWork,
 } from '@polyforge/contract';
 import type { DashboardFilter, DashboardRange, DrawerTicketEntry, HubTicketsSlice } from '../board.ts';
-import { matchesProject, projectKey } from '../board.ts';
+import { collectTicketEntries, isDoneInRange, matchesProject, projectKey, ticketMovedAt } from '../board.ts';
 import { bucketItems, timeBuckets } from '../charts/buckets.ts';
 import type { ChartSeries } from '../charts/buckets.ts';
 import { round1 } from '../charts/scale.ts';
@@ -94,26 +94,8 @@ export function buildRoundStats(
   workList: readonly TicketWork[],
   filter: DashboardFilter,
 ) {
-  const workByKey = new Map(workList.map(item => [`${item.hub}/${item.wi}`, item]));
-  const entries: DrawerTicketEntry[] = [];
-  for (const slice of slices) {
-    for (const ticket of slice.value?.tickets ?? []) {
-      if (!matchesProject(projectKey(slice.profile, ticket.project), filter.project)) continue;
-      entries.push({
-        hub: slice.profile,
-        ticket,
-        work: workByKey.get(`${slice.profile}/${ticket.id}`),
-        people: slice.value?.people,
-      });
-    }
-  }
-
-  const doneInRange = entries.filter(
-    entry => entry.ticket.at === 'done'
-      && entry.ticket.closed !== undefined
-      && entry.ticket.closed >= filter.from
-      && entry.ticket.closed <= filter.to,
-  );
+  const entries = collectTicketEntries(slices, workList, filter.project);
+  const doneInRange = entries.filter(entry => isDoneInRange(entry.ticket, filter.from, filter.to));
   const recorded = doneInRange.filter(entry => (entry.work?.rounds ?? 0) > 0);
   const hasOverFour = recorded.some(entry => (entry.work?.rounds ?? 0) > 4);
   const groups: DrawerTicketEntry[][] = [[], [], [], []];
@@ -137,8 +119,8 @@ export function buildRoundStats(
     .sort((a, b) => {
       const diff = (b.work?.rounds ?? 0) - (a.work?.rounds ?? 0);
       if (diff !== 0) return diff;
-      const timeB = b.ticket.closed ?? Math.max(b.ticket.moved, b.work?.moved ?? 0);
-      const timeA = a.ticket.closed ?? Math.max(a.ticket.moved, a.work?.moved ?? 0);
+      const timeB = b.ticket.closed ?? ticketMovedAt(b.ticket, b.work);
+      const timeA = a.ticket.closed ?? ticketMovedAt(a.ticket, a.work);
       return timeB - timeA;
     })
     .slice(0, 5);

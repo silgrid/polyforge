@@ -1,17 +1,13 @@
-import type {
-  AgentsReply, AgentTimerRow, FailReason, TaskRun, TasksReply,
-} from '@polyforge/contract';
+import type { AgentsReply, AgentTimerRow, TaskRun, TasksReply } from '@polyforge/contract';
 import { weekdays } from '../../../kit/format.ts';
 import type { DashboardFilter } from '../board.ts';
-import { matchesProject } from '../board.ts';
-import {
-  bucketCounts, bucketItems, timeBuckets, type ChartSeries,
-} from '../charts/buckets.ts';
+import { matchesProject, summarizeFailuresBy } from '../board.ts';
+import { bucketCounts, bucketItems, timeBuckets, type ChartSeries } from '../charts/buckets.ts';
+import { median } from '../words.ts';
 
 const RECENT_LIMIT = 14;
 const UPCOMING_LIMIT = 5;
 const WORST_LIMIT = 4;
-const REASON_ORDER: readonly FailReason[] = ['rate', 'quota', 'signin', 'timeout', 'other'];
 
 type TimerMeta = {
   name: string;
@@ -58,13 +54,6 @@ export function taskDurationMs(task: TaskRun, now: number): number | undefined {
   return undefined;
 }
 
-function median(values: readonly number[]): number | undefined {
-  if (!values.length) return undefined;
-  const sorted = [...values].sort((a, b) => a - b);
-  const mid = Math.floor(sorted.length / 2);
-  return sorted.length % 2 === 1 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2;
-}
-
 export function isSlowingDown(recent: readonly TaskRun[], now: number): boolean {
   const durations = recent
     .filter(run => run.state === 'done' && run.end !== undefined)
@@ -97,39 +86,13 @@ function collectTimers(agents: AgentsReply | undefined): Map<string, TimerMeta> 
   return map;
 }
 
-function topReasonOf(runs: readonly TaskRun[]): FailReason {
-  const counts = new Map<FailReason, number>();
-  for (const run of runs) {
-    const why: FailReason = run.why ?? 'other';
-    counts.set(why, (counts.get(why) ?? 0) + 1);
-  }
-  return [...counts.entries()]
-    .sort((a, b) => b[1] - a[1] || REASON_ORDER.indexOf(a[0]) - REASON_ORDER.indexOf(b[0]))[0]?.[0] ?? 'other';
-}
-
 function buildFailures(badRuns: readonly TaskRun[]) {
-  const byReason = new Map<FailReason, number>();
-  const byTaskMap = new Map<string, { name: string; runs: TaskRun[] }>();
-  for (const run of badRuns) {
-    const why: FailReason = run.why ?? 'other';
-    byReason.set(why, (byReason.get(why) ?? 0) + 1);
-    const entry = byTaskMap.get(run.def) ?? { name: run.name, runs: [] };
-    entry.runs.push(run);
-    byTaskMap.set(run.def, entry);
-  }
-  const reasons = [...byReason.entries()]
-    .map(([why, count]) => ({ why, count }))
-    .sort((a, b) => b.count - a.count || REASON_ORDER.indexOf(a.why) - REASON_ORDER.indexOf(b.why));
-  const byTask = [...byTaskMap.entries()]
-    .map(([def, entry]) => ({
-      def,
-      name: entry.name,
-      count: entry.runs.length,
-      topWhy: topReasonOf(entry.runs),
-    }))
-    .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name))
-    .slice(0, WORST_LIMIT);
-  return { total: badRuns.length, reasons, byTask };
+  const summary = summarizeFailuresBy(badRuns, run => run.why, run => ({ id: run.def, name: run.name }), { limit: WORST_LIMIT });
+  return {
+    total: summary.total,
+    reasons: summary.reasons,
+    byTask: summary.worst.map(item => ({ def: item.id, name: item.name, count: item.count, topWhy: item.topWhy })),
+  };
 }
 
 function buildReworks(inRange: readonly TaskRun[]) {
@@ -252,3 +215,5 @@ export function buildTasksModel(input: {
     reworks: buildReworks(inRange),
   };
 }
+
+export type TasksModel = ReturnType<typeof buildTasksModel>;

@@ -4,8 +4,14 @@ import type { DashboardItem, Harness, RunState, TrailRow } from '@polyforge/cont
 import { formatDuration, HostError, relativeTime, usePolledRead, type OpenWorkItem } from '@polyforge/ui/kit/browser';
 import { Button, Loading, ReadError, SafeSessionMarkdown } from '@polyforge/ui/kit/components';
 import type { DashboardWaitingAsk, DrawerTicketEntry, HubOption } from './board.ts';
-import { failReasonLabels, isTicketIdle, projectDisplay, projectKey } from './board.ts';
+import { failReasonLabels, projectDisplay, projectKey, ticketMovedAt } from './board.ts';
 import { readTicketItem, readTrail } from './reads.ts';
+import { idleText } from './words.ts';
+
+export function ticketIdleNote(entry: Pick<DrawerTicketEntry, 'ticket' | 'work'>, now: number): string | undefined {
+  const idleLabel = idleText(ticketMovedAt(entry.ticket, entry.work), entry.ticket.at, now);
+  return idleLabel ? `${idleLabel}，没有智能体接着做。` : undefined;
+}
 
 type Props = {
   entry: DrawerTicketEntry;
@@ -72,8 +78,7 @@ export function TicketDrawer({
   const startRows = rows.filter(row => row.kind === 'start');
   const longest = Math.max(1, ...startRows.map(row => (row.end ?? now) - row.at));
 
-  const movedAt = Math.max(ticket.moved, work?.moved ?? 0);
-  const idle = isTicketIdle(movedAt, ticket.at, now);
+  const idleNote = ticketIdleNote(entry, now);
   const ownerName = ticket.owner ? (people?.[ticket.owner] ?? ticket.owner) : undefined;
   const asks = waitingAsks.filter(ask => ask.profile === hub && (ask.wi === ticket.id || ask.wi === ticket.slug));
   const hubInfo = hubs.find(item => item.profile === hub);
@@ -115,9 +120,7 @@ export function TicketDrawer({
     {asks.length === 0 && work?.wait && <p className="side-note">
       {work.wait.what}（已等 {formatDuration(now - work.wait.at, true)}）
     </p>}
-    {idle && <p className="side-note" data-idle="">
-      {formatDuration(now - movedAt, true)}没动，没有智能体接着做。
-    </p>}
+    {idleNote && <p className="side-note" data-idle="">{idleNote}</p>}
     <div className="story-head">
       <h4>智能体做了什么</h4>
       <div className="pf-inline-segments" role="group" aria-label="怎么列">

@@ -1,13 +1,14 @@
-import type { AgentRun, FailReason, Harness, StartedBy, TurnsReply } from '@polyforge/contract';
+import type { AgentRun, FailReason, Harness, TurnsReply } from '@polyforge/contract';
 import { harnessName } from '../../../kit/format.ts';
-import { failReasonLabels, matchesProject, runStateLabels } from '../board.ts';
+import { matchesProject, summarizeFailuresBy } from '../board.ts';
 import { timeRange } from '../charts/buckets.ts';
 import type { TimelineGroup, TimelineItem, TimelineState } from '../charts/index.ts';
+import { HOUR_MS, median } from '../words.ts';
 
-const HOUR_MS = 3_600_000;
+export { runStatusText } from '../board.ts';
+export { starterLabel } from '../words.ts';
 
 export const harnessOrder: readonly Harness[] = ['claude', 'codex', 'pi', 'antigravity'];
-export const failReasonOrder: readonly FailReason[] = ['rate', 'quota', 'signin', 'timeout', 'other'];
 
 export type RunStateFilter = '' | 'live' | 'timer' | 'bad';
 
@@ -21,25 +22,6 @@ export function agentKey(run: Pick<AgentRun, 'agent' | 'harness'>): string {
 
 export function agentLabel(run: Pick<AgentRun, 'agent' | 'harness'>): string {
   return run.agent ? run.agent.name : `临时开的 ${harnessName(run.harness)}`;
-}
-
-export function starterLabel(by: StartedBy): string {
-  if (by.kind === 'user') return '你';
-  if (by.kind === 'timer') return '定时器';
-  return by.title;
-}
-
-export function runStatusText(run: Pick<AgentRun, 'state' | 'why'>): string {
-  if (!run.state) return '没记';
-  if (run.state === 'failed' && run.why) return `没做成 · ${failReasonLabels[run.why]}`;
-  return runStateLabels[run.state];
-}
-
-function median(values: readonly number[]): number | undefined {
-  if (!values.length) return undefined;
-  const sorted = [...values].sort((a, b) => a - b);
-  const mid = Math.floor(sorted.length / 2);
-  return sorted.length % 2 ? sorted[mid] : Math.round((sorted[mid - 1]! + sorted[mid]!) / 2);
 }
 
 function byName(a: string, b: string): number {
@@ -90,44 +72,20 @@ export function summarizeAgents(allRuns: readonly AgentRun[], project: string) {
   return { runs, noProjectCount, groups };
 }
 
-function topFailReason(counts: ReadonlyMap<FailReason, number>): FailReason {
-  let best: FailReason = 'other';
-  let max = -1;
-  for (const reason of failReasonOrder) {
-    const count = counts.get(reason) ?? 0;
-    if (count > max) {
-      max = count;
-      best = reason;
-    }
-  }
-  return best;
-}
-
 export function summarizeFailures(runs: readonly AgentRun[]) {
   const failed = runs.filter(run => run.state === 'failed');
-  const totals = new Map<FailReason, number>();
-  const byAgent = new Map<string, { id: string; name: string; count: number; counts: Map<FailReason, number> }>();
-
-  for (const run of failed) {
-    const reason: FailReason = run.why ?? 'other';
-    totals.set(reason, (totals.get(reason) ?? 0) + 1);
-    const id = agentKey(run);
-    const entry = byAgent.get(id) ?? { id, name: agentLabel(run), count: 0, counts: new Map() };
-    entry.count++;
-    entry.counts.set(reason, (entry.counts.get(reason) ?? 0) + 1);
-    byAgent.set(id, entry);
-  }
-
-  const reasons = failReasonOrder
-    .map(reason => ({ reason, count: totals.get(reason) ?? 0 }))
-    .sort((a, b) => b.count - a.count || failReasonOrder.indexOf(a.reason) - failReasonOrder.indexOf(b.reason));
-
-  const worstAgents = [...byAgent.values()]
-    .map(entry => ({ id: entry.id, name: entry.name, count: entry.count, topReason: topFailReason(entry.counts) }))
-    .sort((a, b) => b.count - a.count || byName(a.name, b.name))
-    .slice(0, 4);
-
-  return { total: failed.length, topReason: failed.length > 0 ? reasons[0]!.reason : undefined, reasons, worstAgents };
+  const summary = summarizeFailuresBy(
+    failed,
+    run => run.why,
+    run => ({ id: agentKey(run), name: agentLabel(run) }),
+    { includeZero: true, limit: 4, locale: 'zh-CN' },
+  );
+  return {
+    total: summary.total,
+    topReason: summary.topWhy,
+    reasons: summary.reasons.map(item => ({ reason: item.why, count: item.count })),
+    worstAgents: summary.worst.map(item => ({ id: item.id, name: item.name, count: item.count, topReason: item.topWhy })),
+  };
 }
 
 export function buildTimelineData(
