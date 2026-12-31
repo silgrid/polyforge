@@ -645,13 +645,97 @@ in your head or your workspace.
   no filter; its own faces stay search-only).
 - **When you learn something durable**, remember:
   `pf remember --project <project> --type experience.wrap --title "<lesson>" "<content>"`.
-- **To browse a project**, use the AIHub view in the client. Private and
+- **To browse a project**, use the Memory page (「记忆」) in the client. Private and
   admin memories remain visible only to their authorized readers.
 
 The memory model (types, visibility, how search ranks) is the design docs'
 [memory section](design/polyforge-vnext/06-memory-search.md); the verbs' shapes
 are [recall](../skills/polyforge/verbs/recall.md) and
 [remember](../skills/polyforge/verbs/remember.md).
+
+## The dashboard
+
+Open 「大盘」 at the top of the left sidebar to see your tickets, workflows,
+agent runs, collaboration, team activity and token usage. The left rail (a
+horizontally scrollable bar at the top on phones) switches between seven pages:
+
+- **总览**: top alerts appear only when an account quota has 10% or less left
+  (and has not passed its reset time) or a timer fails three times in a row.
+  Four headline counts sit below: completed tickets, 「手上的票」 (tickets
+  already started and not yet closed, including both doing and waiting tickets),
+  agent runs, and 「等你的」 (live count of pending questions and sessions
+  awaiting your reply, with no history). Cards below show today's
+  「谁在和谁配合」 graph and running sessions, 「等你的」 (answer questions
+  in place), daily/hourly completed tickets and tasks, 「今天同时在跑几个」,
+  and the 「手上的票」 list.
+- **工单**: status breakdown (「完成」「在做」「等人」「排队」 — here 「在做」
+  excludes waiting tickets), daily/hourly created vs. completed, start-to-close
+  duration, per-project counts, which main session holds the most tickets, and
+  the ticket table. A doing ticket with no activity for over 1 day is marked
+  `N 天没动` (waiting tickets are not). Click a ticket to open its drawer:
+  steps, waiting items, agent trail (「按先后」 or 「看用时」), and
+  「看票的内容」.
+- **任务**: host-local workflows not attached to a ticket, plus agent timers.
+  Shows runs per day/hour, 「在跑和接下来」, 「工作流和定时器」 (up to 14
+  recent vertical ticks: color is outcome, height is duration), 「没做成的原因」
+  (「限流」「额度用完」「没登录」「超时」「其他」), 「被打回」 (workflow
+  `rework` decisions, kept separate from failures), and 「最近的运行」. Skipped
+  timers are noted on their row rather than counted as failures.
+- **智能体**: host-local today timeline, runs per agent, Harness mix, failure
+  reasons and the full session table (including archived sessions and deleted
+  agents). Pressing 「更多」 in a sidebar agent popover opens this page
+  filtered to that agent across all time (「只看：<agent>」).
+- **协作**: three-column relation graph (people → sessions/timers → agents;
+  solid lines for starts, dashed for letters), daily/hourly starts and letters,
+  and top pairs. Under 「我的」, also shows rework rounds
+  (「写代码和审查来回几轮」) and the five tickets with the most rounds
+  (「来回最多的票」). Under 「全队」, shows team counts (letters ignore the
+  project filter) and 「队友公开的会话」 at the bottom so you can write to a
+  teammate's public session.
+- **团队**: pick one team AIHub (the built-in AIHub is excluded). Shows each
+  member's active tickets, live busy session count, starts and completed
+  tickets, a daily (or hourly for today) start-activity heatmap, and top
+  communicating pairs (ignoring the project filter).
+- **用量**: host-local only. Stacked daily/hourly token bars by Harness,
+  「账号额度」 (each signed-in account's live quota windows and reset times,
+  ignoring the project filter), and top five by model, by agent (grouping
+  non-agent turns into 「主会话」「工作流步骤」「票和工作流的管家」 and ad-hoc
+  runs as 「临时开的 <Harness>」) and by ticket (「哪张票用得多」, excluding
+  main-session turns).
+
+Top filters pick the time range (「今天」「7 天」「30 天」) and project
+(grouped by AIHub, including 「全部项目」 or one AIHub's 「全部」).
+「我的」 / 「全队」 appears only on 「工单」 and 「协作」; 「任务」「智能体」
+and 「用量」 show this host only (「这台主机」). Click any chart bar, point or
+graph link to open the detail drawer (up to 40 items); charts also switch to a
+table view. Machine pools, slots and running models/harnesses live in
+Settings › AIHub › 「执行池」.
+
+How the numbers work:
+
+- **One agent run**: opening one agent session (manual, started by another
+  session, ad-hoc Harness-only, timer or liaison). Handover chains count as one
+  run (start time and starter from the head; state and result from the tail;
+  worked duration summed across the chain). Main sessions, workflow steps,
+  ticket butlers and draft-editing sessions are excluded.
+- **Interrupted turns**: everywhere on the dashboard, a turn left without an
+  end line (for example after a host crash) is marked 「中途断了」 — it is
+  never counted as 「在跑」 and adds no duration.
+- **Team privacy**: 「协作 › 全队」 and 「团队」 show counts only (plus active
+  ticket status and step name), never message or session text and never names
+  of private sessions (private sessions appear grouped as 「没公开的会话」).
+- **Token usage and quotas**: token bars sum all four counters (input, output,
+  cache read, cache write) and note 「含读缓存」 (hover and table split all
+  four). Usage covers every session on this host — main sessions, agents,
+  workflow steps, ticket/workflow butlers and the liaison. Turns that reported
+  no usage are counted separately, not as 0. Account quotas are shown in each
+  Harness's own windows and are never converted to money.
+- **When data starts**: dates before recording began are marked 「没记」 rather
+  than drawn as 0. Turn durations, failure reasons, concurrency, timeline,
+  timers and token usage start from the day turn recording was installed;
+  main-session ticket links start from when `ticket-sessions.jsonl` began
+  recording; team agent-start counts start per person from the day their host
+  upgraded.
 
 ## When things go wrong
 
