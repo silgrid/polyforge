@@ -16,7 +16,7 @@ const settingsRead = { cells: [settingsCell('default', 'https://hub.example.test
 const cells = [{ profile: 'default', state: 'serving', configHash: 'sha-1' }, { profile: 'team', state: 'serving', configHash: 'sha-2' }];
 
 const rail = (page: Page) => page.getByRole('complementary', { name: '会话导航' });
-const dash = (page: Page) => page.getByRole('main', { name: 'AIHub', exact: true });
+const dash = (page: Page) => page.getByRole('main', { name: '大盘', exact: true });
 const tabs = (page: Page) => dash(page).getByRole('navigation', { name: 'AIHub 子页' });
 const tab = (page: Page, name: string) => tabs(page).getByRole('button', { name, exact: true });
 const metric = (page: Page, name: string) => dash(page).getByRole('region', { name, exact: true });
@@ -32,7 +32,7 @@ async function openDashboard(page: Page, state: DashState = dashState(), reset: 
   expect((await page.request.post('/api/web-auth', { data: { password: 'fixture-secret' } })).ok()).toBe(true);
   const requests = await routeDashboard(page, state);
   await page.goto('/');
-  await rail(page).getByRole('button', { name: 'AIHub', exact: true }).click();
+  await rail(page).getByRole('button', { name: '大盘', exact: true }).click();
   await expect(dash(page)).toBeVisible();
   return requests;
 }
@@ -46,15 +46,15 @@ async function expectReadOnly(page: Page) {
 
 test.use({ viewport: { width: 1440, height: 1000 } });
 
-test('the rail opens AIHub after 记忆; 运行态势 counts what it can, read-only', async ({ page }, info) => {
+test('the rail opens 大盘 first; 运行态势 counts what it can, read-only', async ({ page }, info) => {
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
   const requests = await openDashboard(page);
   const links = rail(page).locator('.shell-rail-links .shell-button');
-  await expect(links).toHaveText(['工单', '记忆', 'AIHub', '技能', '智能体', '工作流']);
+  await expect(links).toHaveText(['大盘', '工单', '记忆', '技能', '智能体', '工作流']);
   await expect(page.getByRole('link', { name: 'aihub' })).toHaveCount(0);
   await expect(page.getByRole('navigation', { name: '面包屑' })).toHaveCount(0);
-  await expect(dash(page).getByRole('heading', { level: 1 })).toHaveText('AIHub');
+  await expect(dash(page).getByRole('heading', { level: 1 })).toHaveText('大盘');
   await expect(dash(page).locator('.dash-head p')).toHaveCount(0);
   const hub = dash(page).locator('.dash-head').getByRole('combobox', { name: 'AIHub', exact: true });
   await expect(hub.locator('option')).toHaveText(['default', 'team']);
@@ -343,7 +343,7 @@ test('an admin removes a lost machine from 执行池: asked first, gone at once,
   await expect(row).toHaveCount(0);
   await rail(page).getByRole('button', { name: '智能体', exact: true }).click();
   await expect(dash(page)).toHaveCount(0);
-  await rail(page).getByRole('button', { name: 'AIHub', exact: true }).click();
+  await rail(page).getByRole('button', { name: '大盘', exact: true }).click();
   await expect(summary).toContainText('5 台机器 · 失联 1');
   await expect(row).toHaveCount(0);
 

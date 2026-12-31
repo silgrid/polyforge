@@ -266,14 +266,12 @@ otherwise the Pi default model. An explicitly empty chain is kept
 and does not fall back to the next chain; when it ends empty, that agent uses
 the Pi default model.
 
-The harness accounts (`GET /api/settings/accounts/{harness}`, `GET`/`POST` of its `/sign-in`;
-Antigravity's owner-only), Antigravity's installer (`POST /api/harnesses` with `harness: antigravity`) and Harness settings are
+The harness accounts (`GET /api/settings/accounts/{harness}`, `GET`/`POST` of its `/sign-in`), Antigravity's installer (`POST /api/harnesses` with `harness: antigravity`) and Harness settings are
 not configuration keys. Which of its accounts Claude Code or Antigravity runs on is no
 configuration key either: it is picked on the Harness page and kept in the host's state.
 Antigravity's account path queries `agy login --status`, signs out with `agy logout`,
 never reads credential files, shows only the official sign-in URL and sends the pasted code only
-to child stdin; a paired device is refused and sends no Antigravity account, sign-in, install or
-update request. Managed agy commands, sessions, steps and tasks append
+to child stdin. Managed agy commands, sessions, steps and tasks append
 `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1` and `AGY_CLI_DISABLE_AUTO_UPDATE=1` without changing the
 daemon allow-list or Pi/Claude environments. Interactive sessions, the butler
 and steps run on the Antigravity account in use without copying tokens, and the shared

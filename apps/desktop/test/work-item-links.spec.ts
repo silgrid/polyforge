@@ -81,7 +81,7 @@ test('the ticket that was clicked opens, of its own AIHub', async ({ page }) => 
   });
   await test.step('the AIHub page', async () => {
     await home();
-    await page.locator('#session-navigation').getByRole('button', { name: 'AIHub', exact: true }).click();
+    await page.locator('#session-navigation').getByRole('button', { name: '大盘', exact: true }).click();
     await page.getByRole('row', { name: /#12/ }).getByRole('button').first().click();
     await page.getByRole('button', { name: '在「工单」中打开 ›' }).click();
     await opened(page, 'lab');

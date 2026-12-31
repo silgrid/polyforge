@@ -118,8 +118,8 @@ test('AIHub 页上主会话的票：列表、按工作流筛选和分组、详�
     workspaces: { cells: [{ profile: 'default', state: 'serving', configHash: 'sha-1' }] } } })).ok()).toBe(true);
   expect((await page.request.post('/api/web-auth', { data: { password: 'fixture-secret' } })).ok()).toBe(true);
   await page.goto('/');
-  await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: 'AIHub', exact: true }).click();
-  const dash = page.getByRole('main', { name: 'AIHub', exact: true });
+  await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: '大盘', exact: true }).click();
+  const dash = page.getByRole('main', { name: '大盘', exact: true });
   await dash.getByRole('navigation', { name: 'AIHub 子页' }).getByRole('button', { name: '执行', exact: true }).click();
   const line = dash.getByRole('table', { name: '执行列表' }).locator('tbody tr', { hasText: '#712' });
   await expect(line.locator('td[data-label="项目 · 工作流"] small')).toHaveText('主会话');

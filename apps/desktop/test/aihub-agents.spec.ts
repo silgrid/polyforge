@@ -10,7 +10,7 @@ const spaces = [{ path: '/fixture/work', name: 'work', bindings: [{ profile: 'te
   { path: '/fixture/alone', name: 'alone', bindings: [] }];
 
 const rail = (page: Page) => page.getByRole('complementary', { name: '会话导航' });
-const dash = (page: Page) => page.getByRole('main', { name: 'AIHub', exact: true });
+const dash = (page: Page) => page.getByRole('main', { name: '大盘', exact: true });
 const tab = (page: Page, name: string) => dash(page).getByRole('navigation', { name: 'AIHub 子页' }).getByRole('button', { name, exact: true });
 const table = (page: Page) => dash(page).getByRole('table', { name: 'Agent 名单' });
 const rows = (page: Page) => table(page).locator('tbody tr:not(.dash-group)');
@@ -32,7 +32,7 @@ async function openAgents(page: Page, state: Partial<DashState> = {}, aihub = 't
   expect((await page.request.post('/api/web-auth', { data: { password: 'fixture-secret' } })).ok()).toBe(true);
   const requests = await routeDashboard(page, dashState(state));
   await page.goto('/');
-  await rail(page).getByRole('button', { name: 'AIHub', exact: true }).click();
+  await rail(page).getByRole('button', { name: '大盘', exact: true }).click();
   await expect(tab(page, 'Agent')).toHaveAttribute('aria-current', 'page');
   return () => requests.filter(call => call.path === '/api/dashboard/agents');
 }
@@ -130,7 +130,7 @@ test('Agent: no lens, still there after a reload; read once a minute, not while 
   await saved;
   await expect(rows(page)).toHaveCount(25);
   await page.reload();
-  await rail(page).getByRole('button', { name: 'AIHub', exact: true }).click();
+  await rail(page).getByRole('button', { name: '大盘', exact: true }).click();
   await expect(tab(page, 'Agent')).toHaveAttribute('aria-current', 'page');
   await expect(rows(page)).toHaveCount(25);
 
@@ -182,7 +182,7 @@ test('write to a teammate\'s agent: the picked session opens with them @-ed, bes
   await expect(box(page)).toHaveValue('先问一下进度');
   await expect(box(page)).toBeFocused();
 
-  await rail(page).getByRole('button', { name: 'AIHub', exact: true }).click();
+  await rail(page).getByRole('button', { name: '大盘', exact: true }).click();
   await write(page, '#12 的票管家').click();
   await chooser(page).getByRole('button', { name: /^Pi 历史/ }).click();
   await expect(chips(page)).toHaveText(['要联系的会话 · 未命名会话（王 · wang-mac）', '要联系的会话 · #12 的票管家（王 · wang-mac）']);
