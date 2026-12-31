@@ -285,7 +285,8 @@ test('erasing the middle, head, or tail of a handover chain still counts as one 
 
     const reply = dashboardRuns(makeSource(state, service.store), { from: NOW - DAY, to: NOW });
     assert.equal(reply.runs.length, 1, `erasing ${target} should still count as 1 run`);
-    assert.equal(reply.runs[0]!.session, h3.id);
+    assert.equal(reply.runs[0]!.session, target === 'h3' ? h2.id : h3.id);
+    assert.equal(reply.runs[0]!.gone, undefined);
     assert.equal(reply.runs[0]!.worked, (10 + 15 + 20) * MIN);
   }
 

@@ -78,6 +78,7 @@ function mergeTurn(start: TurnStartRow, end: TurnEndRow | undefined): RecordedTu
     ...(end.model ? { model: end.model } : {}),
   };
 }
+
 export function readTurnRecords(state: string): TurnRecords {
   const dir = join(state, 'turns');
   let names: string[];
@@ -172,13 +173,19 @@ export function buildSessionChains(store: Pick<SessionStore, 'sessions'>, record
   }
 
   for (const row of records.links) link(row.from, row.to);
-  for (const session of store.sessions.values()) if (session.continues) link(session.continues, session.id);
-  for (const session of store.sessions.values()) if (session.handedTo) link(session.id, session.handedTo);
+  for (const session of store.sessions.values()) {
+    if (session.continues) link(session.continues, session.id);
+  }
+  for (const session of store.sessions.values()) {
+    if (session.handedTo) link(session.id, session.handedTo);
+  }
 
   const tailOf = (id: string): string => {
-    let current = id;
-    while (nextOf.has(current)) current = nextOf.get(current)!;
-    return current;
+    let last = id;
+    while (nextOf.has(last)) last = nextOf.get(last)!;
+    let kept: string | undefined = last;
+    while (kept && !store.sessions.has(kept)) kept = prevOf.get(kept);
+    return kept ?? last;
   };
 
   const groups = new Map<string, string[]>();

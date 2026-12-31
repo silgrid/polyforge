@@ -143,6 +143,6 @@ export function dashboardRuns(source: DashboardSessionSource, query: RunsQuery =
   const from = query.from ?? 0;
   const to = query.to ?? Number.MAX_SAFE_INTEGER;
   const inRange = runs.filter(run => run.at >= from && run.at <= to);
-  const before = countBefore(runs, query.before, to - from, (prev = 0) => prev + 1);
+  const before = countBefore<AgentRun, number>(runs, query.before, to - from, (prev = 0) => prev + 1);
   return withSince(since, { runs: inRange, before });
 }

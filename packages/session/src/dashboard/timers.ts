@@ -8,7 +8,7 @@ import {
 import type { DashboardSessionSource } from './runs.ts';
 
 export type DashboardTimersSource = DashboardSessionSource & {
-  timerName?(timerId: string, agentId?: string): string | undefined;
+  timerName(timerId: string, agentId?: string): string | undefined;
 };
 
 export type TimersQuery = { from: number; to: number; before?: number };
@@ -27,7 +27,7 @@ function taskOutcome(turn: RecordedTurn, live: LiveRunState | undefined, isLast:
 }
 
 function timerDisplayName(source: DashboardTimersSource, turn: RecordedTurn, tail: Session | undefined): string {
-  const named = source.timerName?.(turn.timer!, turn.agent);
+  const named = source.timerName(turn.timer!, turn.agent);
   if (named) return named;
   if (tail?.agent?.name) return tail.agent.name;
   if (turn.agent) return source.agentName(turn.agent) ?? turn.agent;
@@ -72,7 +72,7 @@ export function dashboardTimers(
     recent[item.def] = list;
   }
 
-  const before = countBefore(all, query.before, query.to - query.from, (prev, item) => ({
+  const before = countBefore<TaskRun, { runs: number; done: number }>(all, query.before, query.to - query.from, (prev, item) => ({
     runs: (prev?.runs ?? 0) + 1,
     done: (prev?.done ?? 0) + (item.state === 'done' ? 1 : 0),
   }));
