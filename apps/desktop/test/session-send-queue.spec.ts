@@ -372,7 +372,10 @@ for (const [button, text, how] of [['发送', '断网时发的消息', 'prompt']
     await page.waitForTimeout(3_000);
     expect(reads).toBeLessThan(10);
     await expect(row(page, text)).toHaveAttribute('data-state', 'held');
-    await page.route(/\/api\/agent\/seed-claude\/lease$/, async route => { await page.waitForTimeout(500); await route.fallback(); });
+    await page.route(/\/api\/agent\/seed-claude\/lease$/, async route => {
+      await page.waitForTimeout(500);
+      await route.fallback();
+    }, { times: 1 });
     await context.setOffline(false);
     await page.waitForTimeout(150);
     await page.evaluate(() => window.dispatchEvent(new Event('online')));
