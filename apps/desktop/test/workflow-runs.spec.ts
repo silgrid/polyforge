@@ -52,6 +52,16 @@ test('运行和票并排，筛得出只看哪一种；在问时红色数字对�
   expect(prompts).toEqual(['按人排']);
 });
 
+test('没关联 AIHub 也看得到在跑的，不拿去关联的提示挡住它', async ({ page }) => {
+  await page.route(/\/api\/polyforge\/cards$/, async route => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), unconfigured: true } });
+  });
+  await openPane(page, withRuns(world(), { wi: 'run_7', title: '周报' }));
+  await expect(cardOf(page, 'note · run_7')).toBeVisible();
+  await expect(pane(page).getByText('尚未关联 AIHub · 项目')).toHaveCount(0);
+});
+
 test('打开会话是同一段对话，左侧栏没有它，从会话回得到这次运行', async ({ page }) => {
   await openPane(page, withRuns(world(ticket), { wi: 'run_7', title: '周报' }));
   await cardOf(page, 'note · run_7').click();

@@ -118,6 +118,7 @@ test('a run without a ticket ends only when all its workflow asks for is there, 
   assert.deepEqual([id, dir, state], ['run_1', join(on.work, 'capsules', 'run_1'), 'running']);
   const first = await e.turn('run.opened', () => e.dispatch(id, 'write'));
   for (const said of ['执行者手册。', '写给新人看', '- topic：发版', '写好一页，审过才算完。', '通讯录。']) assert.ok(first.text.includes(said), said);
+  assert.match(await until(() => on.texts.get(e.it.guard.get(id).session!)), /开它的人交代：\n写给新人看/);
   await assert.rejects(e.it.call(butler(id), '/run/stop', { wi: 'run_2' }), /not the run it decides/);
   await e.words(id, 1);
   await e.handoff(id, 'write', 'done', '写了。');

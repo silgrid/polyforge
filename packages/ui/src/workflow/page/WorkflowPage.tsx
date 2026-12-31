@@ -67,8 +67,9 @@ export function WorkflowPage({ lanes, workspaces, blocked, registerUnsaved, ensu
   const projects = selectedEntry && detail.read && <WorkflowProjects key={`own-${selectedEntry.name}`} name={selectedEntry.name} header={detail.read.header}
     models={startModels(detail.read, settings.hostModels)} lanes={list.entries} settings={settings} data={projectData} />;
 
-  const showDrafts = !readOnly && (copies.items.length > 0 || Boolean(copies.error));
   const pendingIds = new Set(list.entries.filter(entry => entry.pending && entry.id).map(entry => entry.id!));
+  const unsaved = copies.items.filter(copy => pendingIds.has(copy.id) || !copy.lastSavedName || copy.hash !== copy.baseHash);
+  const showDrafts = !readOnly && (unsaved.length > 0 || Boolean(copies.error));
   const copyName = (copy: LaneCopySummary) => copy.name || copy.lastSavedName || '未命名工作流';
   const reload = () => setReloadTick(value => value + 1);
   const reread = () => setReadTick(value => value + 1);
@@ -327,7 +328,7 @@ export function WorkflowPage({ lanes, workspaces, blocked, registerUnsaved, ensu
                     <ErrorDetail>{`未保存的工作流读取失败：${copies.error}`}</ErrorDetail>
                     <Button size="small" onClick={reload}>重试</Button>
                   </div>}
-                  {copies.items.map(copy => {
+                  {unsaved.map(copy => {
                     const pending = pendingIds.has(copy.id);
                     return <div key={copy.id} className="wf-draft-row" data-copy={copy.id}>
                       <div className="wf-copy-main">

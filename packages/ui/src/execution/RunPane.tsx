@@ -223,7 +223,7 @@ export function RunPane({ connectionKey, open, panel, onPanel, onClose, butlers,
     actions={<Button onClick={() => goTo('queue')}>去「票队列」</Button>}>在会话里说一声就能开；要跑票，到「票队列」确认一张。</EmptyState>;
   const note = cards.loading ? <ListNote className="jobs-note" kind="loading">正在读取工单列表…</ListNote>
     : cards.error ? <ListNote className="jobs-note" kind="error">{cards.error}</ListNote>
-    : cards.unconfigured ? <div className="jobs-note"><p>尚未关联 AIHub · 项目</p>
+    : cards.unconfigured && all.length === 0 ? <div className="jobs-note"><p>尚未关联 AIHub · 项目</p>
       <p>在 设置 → AIHub 添加 AIHub，并给工作空间关联项目后，这里会列出进行中的工单。</p>
       {onOpenAIHubSettings && <button type="button" className="shell-button jobs-link jobs-note-action" onClick={onOpenAIHubSettings}>打开 设置 → AIHub</button>}</div>
     : undefined;

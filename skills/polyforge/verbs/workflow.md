@@ -30,6 +30,7 @@ write to each other: one whose turn has not come is woken by the letter and may 
 
 - **Who may start one**: a session the user opened, a session started by an agent's timer, or the user on the page. A terminal or script,
   a session that was started by another one, a step, a ticket butler and the session that runs a run may not.
+- **What it is asked**: `--text` stands in the opening of the session that runs it and of every step.
 - **Whose settings**: `--project <name>` or `<AIHub>/<name>` when the workspace has several; `--param` wins over them.
 - **What needs a ticket**: a `tool:` step, `branch`, a `hub` with verbs, and `plan-fast`,
   `plan-light` or `plan-full` evidence. `start` names every such field at once and creates

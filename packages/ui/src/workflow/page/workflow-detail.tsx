@@ -273,7 +273,7 @@ export function WorkflowDetail({ entry, detail, readOnly, canAnalyze, analyzeNot
         <span className="pf-tag">来自 AIHub · {author}</span>
         <span className="pf-tag" data-tone={usingInstalledOfficial ? undefined : 'blue'}>{label}</span>
       </> : <>
-        <span className="pf-tag" data-tone="blue">本地已修改</span>
+        <span className="pf-tag">本地</span>
         <span className="pf-tag">{label}</span>
       </>}
       {currentPublished && <span className="pf-tag" data-tone="green">已公开</span>}

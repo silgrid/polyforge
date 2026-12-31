@@ -517,7 +517,7 @@ test('search, in-place detail without a model chain, built-in without delete, if
   await expect(list(page).getByRole('button', { name: /^develop/ })).toHaveCount(0);
   await list(page).getByRole('button', { name: /^team-review/ }).click();
   await expect(detail(page).getByRole('heading', { name: 'team-review' })).toBeVisible();
-  await expect(detail(page).getByText('本地已修改')).toBeVisible();
+  await expect(detail(page).getByText('本地', { exact: true })).toBeVisible();
   const notes = detail(page).getByRole('region', { name: '工作流说明' });
   const body = notes.locator('details.wf-brief');
   await expect(body).not.toHaveAttribute('open', '');
@@ -1326,15 +1326,19 @@ test('未保存的工作流 list: continue editing, pending resave, discard conf
   const copy = { id: 'wf_1111111111111111', kind: 'edit', baseHash: versionHash('0'), lastSavedName: 'team-review',
     createdAt: '2026-12-20T00:00:00Z', name: 'team-review', summary: '检查', hash: versionHash('1') };
   const fresh = { id: 'wf_2222222222222222', kind: 'new', baseHash: versionHash('2'), createdAt: '2026-12-20T01:00:00Z',
-    name: 'notes', summary: '新笔记', hash: versionHash('3') };
+    name: 'notes', summary: '新笔记', hash: versionHash('3'),
+    files: { 'LANE.md': '---\nformat: 1\nlane: notes\nsummary: 新笔记\nsteps:\n  - id: work\n    run: session\n---\n正文\n' } };
   const broken = { id: 'wf_3333333333333333', kind: 'edit', baseHash: versionHash('4'), lastSavedName: 'broken',
     createdAt: '2026-12-20T02:00:00Z', errors: ['LANE.md: missing header'] };
-  const { bodies } = await fakeHost(page, { pendingLane: true, copies: [copy, fresh, broken], discardConflictOnce: true });
+  const same = { id: 'wf_4444444444444444', kind: 'edit', baseHash: versionHash('5'), lastSavedName: 'develop',
+    createdAt: '2026-12-20T03:00:00Z', name: 'develop', summary: '开发', hash: versionHash('5') };
+  const { bodies } = await fakeHost(page, { pendingLane: true, copies: [copy, fresh, broken, same], discardConflictOnce: true });
   await page.goto(url);
   const drafts = list(page).getByRole('region', { name: '未保存的工作流' });
   await expect(drafts.locator(`[data-copy="${copy.id}"]`)).toContainText('待完成保存');
   await expect(drafts.locator(`[data-copy="${fresh.id}"]`)).toContainText('新建');
   await expect(drafts.locator(`[data-copy="${broken.id}"]`)).toContainText('不可读');
+  await expect(drafts.locator(`[data-copy="${same.id}"]`)).toHaveCount(0);
   await expect(drafts.locator(`[data-copy="${broken.id}"]`)).toContainText('LANE.md: missing header');
   await expect(list(page).getByRole('button', { name: /^team-review/ })).toContainText('待完成保存');
   await drafts.locator(`[data-copy="${fresh.id}"]`).getByRole('button', { name: '继续编辑' }).click();
@@ -1346,22 +1350,24 @@ test('未保存的工作流 list: continue editing, pending resave, discard conf
   await expect(drafts.locator(`[data-copy="${copy.id}"]`).getByRole('button', { name: '重存' })).toBeVisible();
   await drafts.locator(`[data-copy="${copy.id}"]`).getByRole('button', { name: '重存' }).click();
   await expect.poll(() => bodies.filter(item => item.path === `/api/lanes/copies/${copy.id}/save`).length).toBe(1);
-  await expect(drafts.locator(`[data-copy="${copy.id}"]`)).not.toContainText('待完成保存');
-  await drafts.locator(`[data-copy="${copy.id}"]`).getByRole('button', { name: '丢弃' }).click();
+  await expect(drafts.locator(`[data-copy="${copy.id}"]`)).toHaveCount(0);
+  await drafts.locator(`[data-copy="${fresh.id}"]`).getByRole('button', { name: '丢弃' }).click();
   let dialog = page.getByRole('dialog');
-  await expect(dialog).toContainText('丢弃后回到已保存的内容');
+  await expect(dialog).toContainText('副本和它的会话会一起移除');
   await dialog.getByRole('button', { name: '丢弃' }).click();
   await expect(dialog.getByRole('alert')).toContainText('待完成保存');
   await dialog.getByRole('button', { name: '重存' }).click();
   await expect(dialog).toHaveCount(0);
-  await expect.poll(() => bodies.filter(item => item.path === `/api/lanes/copies/${copy.id}/save`).length).toBe(2);
-  await drafts.locator(`[data-copy="${fresh.id}"]`).getByRole('button', { name: '丢弃' }).click();
+  await expect.poll(() => bodies.filter(item => item.path === `/api/lanes/copies/${fresh.id}/save`).length).toBe(1);
+  await expect(drafts.locator(`[data-copy="${fresh.id}"]`)).toHaveCount(0);
+  await drafts.locator(`[data-copy="${broken.id}"]`).getByRole('button', { name: '丢弃' }).click();
   dialog = page.getByRole('dialog');
-  await expect(dialog).toContainText('副本和它的会话会一起移除');
+  await expect(dialog).toContainText('丢弃后回到已保存的内容');
   await dialog.getByRole('button', { name: '丢弃' }).click();
   await expect(dialog).toHaveCount(0);
-  await expect(drafts.locator(`[data-copy="${fresh.id}"]`)).toHaveCount(0);
-  await expect.poll(() => bodies.filter(item => item.method === 'DELETE').map(item => item.path)).toEqual([`/api/lanes/copies/${copy.id}`, `/api/lanes/copies/${fresh.id}`]);
+  await expect(drafts).toHaveCount(0);
+  await expect.poll(() => bodies.filter(item => item.method === 'DELETE').map(item => item.path))
+    .toEqual([`/api/lanes/copies/${fresh.id}`, `/api/lanes/copies/${broken.id}`]);
 });
 
 test('a saved lane waiting to finish saving shows 待完成保存 and resaves from its list row', async ({ page }) => {
