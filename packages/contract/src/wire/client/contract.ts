@@ -87,9 +87,12 @@ export type AgentTextChange = { part: string; lines: { change?: 'add' | 'remove'
 export type Version<Text> = { version: string; at: string; text: Text; changes: AgentTextChange[]; shared?: ShareMark[] };
 /** `versions`: the oldest first. `news`: what the official update changed. */
 export type Versions<Text> = { versions: Version<Text>[]; official?: { at: string; text: Text }; news?: AgentTextChange[] };
+export type DraftSave = { next: string; overwrite?: string };
 export type AgentVersion = Version<AgentText>;
 export type AgentVersions = Versions<AgentText>;
-export type AgentDraft = Omit<Agent, 'builtin' | 'version' | 'news' | 'fixed'> & { fresh?: true; untouched?: true; moved?: true; problem?: string };
+export type AgentDraft = Omit<Agent, 'builtin' | 'version' | 'news' | 'fixed'> & {
+  fresh?: true; untouched?: true; moved?: true; problem?: string; save?: DraftSave;
+};
 type AgentSetting = { callable: boolean } | { public: boolean } | { onDuty: boolean } | { picks: AgentPicks } | { handover: AgentHandover };
 export type AgentTimer = {
   id: string;
@@ -114,21 +117,24 @@ export type AgentChange =
   | { action: 'draft'; id?: string }
   | { action: 'draft-change'; id: string; change: AgentSetting | { name: string } | { note: string } | { prompt: string }
     | { opening: string } | { openings: Record<string, string> } }
-  | { action: 'draft-save'; id: string; anyway?: true }
+  | { action: 'draft-save'; id: string; overwrite?: true; anyway?: true }
   | { action: 'draft-drop'; id: string };
 /** `handover`: the lines of the host. */
 export type AgentsReply = { agents: Agent[]; drafts: AgentDraft[]; handover: Required<AgentHandover>; timers?: Record<string, AgentTimers>; saved?: string };
-export type Skill = { id: string; name: string; note: string; when: string; text: string;
+export type SkillText = { text: string; name?: string; when?: string };
+export type Skill = { id: string; builtin: boolean; name: string; note: string; when: string; text: string;
   version?: string; news?: true; fixed?: string; places?: string[];
   unlinked?: { place: string; why: string }[];
   origin?: ShareOrigin;
   shared?: ShareMark[] };
-export type SkillDraft = { id: string; text: string; untouched?: true; moved?: true };
+export type SkillDraft = { id: string; text: string; name?: string; slug?: string; when?: string;
+  fresh?: true; untouched?: true; moved?: true; problem?: string; save?: DraftSave };
 export type SkillsReply = { skills: Skill[]; drafts: SkillDraft[]; saved?: string };
 export type SkillChange =
-  | { action: 'draft' | 'draft-drop' | 'keep'; id: string }
-  | { action: 'draft-change'; id: string; text: string }
-  | { action: 'draft-save'; id: string; anyway?: true }
+  | { action: 'draft'; id?: string }
+  | { action: 'draft-drop' | 'keep' | 'delete'; id: string }
+  | { action: 'draft-change'; id: string; text?: string; name?: string; slug?: string; when?: string }
+  | { action: 'draft-save'; id: string; overwrite?: true; anyway?: true }
   | { action: 'use'; id: string; version?: string };
 /** `workingSince`: when the turn that runs, else the oldest background work, of a session began; an older host leaves it out. */
 export type SessionList = { sessions: Session[]; running: string[]; awaiting: string[]; background: string[]; workingSince?: Record<string, number>; defaultCwd?: string };

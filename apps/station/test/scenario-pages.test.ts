@@ -138,6 +138,8 @@ test('signed-in pages answer only the owner inbox and manage the host\'s workflo
     ['DELETE', '/api/lanes/copies/wf_0000000000000000'], ['POST', '/api/lanes/copies/wf_0000000000000000/save', {}],
     ['GET', '/api/lanes/copies/wf_0000000000000000/trial'], ['GET', '/api/lanes/versions'], ['GET', '/api/lanes/versions/content'],
     ['POST', '/api/lanes/versions/start', { name: 'demo', version: '1' }],
+    ['POST', '/api/lanes/versions/use', { name: 'demo', version: '1' }],
+    ['POST', '/api/lanes/versions/keep', { name: 'demo' }],
   ];
   for (const [method, path, data] of forbidden) assert.equal((await mobile(method, path, data)).status, 403, `${method} ${path}`);
   for (const path of ['/api/lanes/copy', '/api/lanes/reset', '/api/lanes/write', '/api/lanes/drafts', '/api/lanes/drafts/dr_0000000000000000',
@@ -212,4 +214,20 @@ test('signed-in pages answer only the owner inbox and manage the host\'s workflo
   const unreadable = await request('GET', `/api/lanes/copies/${clone.id}/trial`, undefined, cookie);
   assert.deepEqual([unreadable.status, unreadable.body.code], [422, 'lane-invalid']);
   assert.deepEqual((await lanes.list()).map(row => row.name), ['demo-clone', 'seed']);
+
+  const seedEdit = await lanes.openCopy({ kind: 'edit', name: 'seed' });
+  await lanes.writeCopy(seedEdit.id, { path: 'do.md', content: 'seed local 1\n' });
+  const seedV1 = await lanes.saveCopy(seedEdit.id);
+  assert.deepEqual([seedV1.builtin, seedV1.customized], [false, true]);
+  await lanes.writeCopy(seedEdit.id, { path: 'do.md', content: 'seed local 1b\n' });
+  const seedOver = await lanes.saveCopy(seedEdit.id, { overwrite: true });
+  assert.equal(seedOver.versionLabel, seedV1.versionLabel);
+  assert.equal((await lanes.versions('seed')).length, 1);
+  const seedBack = await lanes.useVersion('seed');
+  assert.equal(seedBack.builtin, true);
+  await lanes.useVersion('seed', seedV1.versionLabel);
+  await writeFile(join(factory, 'seed/do.md'), 'seed official 2\n');
+  assert.equal((await lanes.read('seed')).news, true);
+  await lanes.keepMine('seed');
+  assert.equal((await lanes.read('seed')).news, undefined);
 });
