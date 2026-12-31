@@ -34,7 +34,7 @@ on your Mac, or a Linux remote host the app adds — the
 host-installed `pf` any more (dev.29): no install one-liner, no native
 `pf` on macOS. A host runs the host Bundle; its launcher keeps three
 components alive — the **station**, the built-in AIHub and tailscaled.
-The built-in AIHub's Settings › AIHub page (its 详情 tab) ends in its
+The built-in AIHub's Settings › AIHub page (its 连接 tab) ends in its
 danger zone (危险操作, dev.31): restore it from a snapshot (the current data moves to
 quarantine), delete its data (data and snapshots move to quarantine; an
 empty AIHub for the same administrator; type the host's name to confirm)
