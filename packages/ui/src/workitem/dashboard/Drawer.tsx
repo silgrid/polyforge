@@ -235,6 +235,19 @@ export function Drawer({
               </button>}
             />
             <DrawerSection
+              label="会话"
+              items={open.sessions}
+              keyOf={item => item.session}
+              render={item => <button type="button" className="line" disabled={item.gone} onClick={() => onOpenSession(item.session)}>
+                {renderSessionMark(item.harness)}
+                <span>
+                  <strong>{item.title}</strong>
+                  {item.meta && <small>{item.meta}</small>}
+                </span>
+                {item.value && <small>{item.value}</small>}
+              </button>}
+            />
+            <DrawerSection
               label="信"
               items={open.letters}
               keyOf={(letter, index) => `${letter.session}-${letter.at}-${index}`}
