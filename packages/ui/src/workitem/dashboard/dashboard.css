@@ -19,8 +19,8 @@
 }
 .board:focus { outline: 0; }
 .board-blocked { align-items: center; justify-content: center; padding: 24px; }
-.board :is(h1, h2, h3, h4, p, ul, ol) { margin: 0; padding: 0; font-weight: var(--pf-ui-medium); }
-.board :is(p, li) { font-weight: 400; }
+:where(.board) :is(h1, h2, h3, h4, p, ul, ol) { margin: 0; padding: 0; font-weight: var(--pf-ui-medium); }
+:where(.board) :is(p, li) { font-weight: 400; }
 :where(.board, .drawer) :is(ul, ol) { margin: 0; padding: 0; list-style: none; }
 :where(.board, .drawer) button { font: inherit; color: inherit; text-align: start; cursor: pointer; }
 :where(.board, .drawer) small { color: var(--muted); font-size: var(--s12); }
