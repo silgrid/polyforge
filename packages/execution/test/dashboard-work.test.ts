@@ -473,6 +473,7 @@ test('counts main last turn only for solo tickets, takes idle child last turn fo
 
   recordTicketSession(state, { at: BASE + 1 * MIN, hub: 'team', wi: 'wi_done_live', session: 'c_still_live', how: 'start', by: 's_done_step' }, noopLog);
   recordTicketSession(state, { at: BASE + 2 * MIN, hub: 'team', wi: 'wi_solo', session: 'm_solo', how: 'claim' }, noopLog);
+  recordTicketSession(state, { at: BASE + 2 * MIN, hub: 'team', wi: 'wi_waiting_slot', session: 'm_solo', how: 'submit' }, noopLog);
   recordTicketSession(state, { at: BASE + 2 * MIN, hub: 'team', wi: 'wi_delegated', session: 'm_solo', how: 'claim' }, noopLog);
   recordTicketSession(state, { at: BASE + 3 * MIN, hub: 'team', wi: 'wi_delegated', session: 'c_idle', how: 'start', by: 'm_solo' }, noopLog);
   recordTicketSession(state, { at: BASE + 1 * MIN, hub: 'team', wi: 'wi_handoff', session: 'm_first', how: 'claim' }, noopLog);
@@ -506,8 +507,12 @@ test('counts main last turn only for solo tickets, takes idle child last turn fo
   const all = dashboardWork(source);
   const byWi = new Map(all.work.map(item => [item.wi, item]));
   assert.equal(byWi.get('wi_solo')!.moved, BASE + 10 * HOUR);
+  assert.equal(byWi.get('wi_waiting_slot')!.moved, BASE + 2 * MIN);
   assert.equal(byWi.get('wi_delegated')!.moved, BASE + 25 * MIN);
   assert.deepEqual(byWi.get('wi_handoff')!.main, { session: 'm_second', title: '后提交的会话' });
+
+  const whileMainRuns = dashboardWork({ ...source, liveState: id => (id === 'm_solo' ? 'running' : undefined) });
+  assert.equal(whileMainRuns.work.find(item => item.wi === 'wi_solo')!.moved, now);
 
   const midWindow = dashboardWork(source, { from: BASE + 1 * DAY, to: BASE + 2 * DAY });
   assert.equal(midWindow.work.some(item => item.wi === 'wi_done_live'), false);

@@ -71,7 +71,7 @@ function collectAttached(
   progress: RunProgress | undefined,
   source: DashboardWorkSource,
   snapshot: SessionSnapshot,
-): { main?: TicketWork['main']; attached: Attached[] } {
+): { main?: TicketWork['main']; claimed: boolean; attached: Attached[] } {
   const { chains } = snapshot;
   const byId = new Map<string, Attached>();
   for (const ref of progress?.sessions ?? []) {
@@ -98,7 +98,11 @@ function collectAttached(
 
   const mainId = mainRow ? chains.tailOf(mainRow.session) : undefined;
   const main = mainId ? { session: mainId, title: sessionLabel(chains.byTail.get(mainId)?.tail, '新会话') } : undefined;
-  return { main, attached: [...byId.values()].sort((a, b) => a.at - b.at) };
+  return {
+    main,
+    claimed: mainRow?.how === 'claim',
+    attached: [...byId.values()].sort((a, b) => a.at - b.at),
+  };
 }
 
 function buildTicketWork(
@@ -110,7 +114,7 @@ function buildTicketWork(
   now: number,
 ): { item: TicketWork; moved: number; open: boolean } {
   const { chains } = snapshot;
-  const { main, attached } = collectAttached(entry.rows, progress, source, snapshot);
+  const { main, claimed, attached } = collectAttached(entry.rows, progress, source, snapshot);
   let rounds = progress?.rounds ?? 0;
   let moved = progress?.moved ?? entry.rows[0]!.at;
   for (const row of entry.rows) moved = Math.max(moved, row.at);
@@ -134,7 +138,7 @@ function buildTicketWork(
     });
   }
 
-  if (!progress && attached.length === 0 && main) {
+  if (claimed && attached.length === 0 && main) {
     const mainTurn = chains.byTail.get(main.session)?.turns.at(-1);
     if (mainTurn) moved = Math.max(moved, mainTurn.end ?? mainTurn.at);
     if (source.liveState(main.session)) moved = Math.max(moved, now);
