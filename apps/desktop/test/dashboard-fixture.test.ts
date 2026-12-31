@@ -136,6 +136,103 @@ test('dashboard fixture includes at least one row for every state, variant, and 
   assert.ok(usage.rows.some(r => r.hub !== undefined && r.wi !== undefined));
 });
 
+test('dashboard fixture stays consistent across runs, links, turns, work, trails, tasks, and usage', () => {
+  const fixture = buildDashboardFixture();
+  const runById = new Map(fixture.runs.map(run => [run.session, run]));
+  const ticketByKey = new Map(
+    fixture.hubs.flatMap(hub => hub.tickets.map(ticket => [`${hub.id}/${ticket.id}`, ticket] as const)),
+  );
+
+  for (const days of [7, 30]) {
+    const from = fixture.now - days * 86_400_000;
+    const to = fixture.now;
+    const runs = dashboardRunsReply(fixture, { from, to });
+    const links = dashboardLinksReply(fixture, { from, to });
+    assert.equal(links.starts.length, runs.runs.length);
+    assert.deepEqual(
+      links.starts.map(s => ({ session: s.session, at: s.at, project: s.project })),
+      runs.runs.map(r => ({ session: r.session, at: r.at, project: r.project })),
+    );
+    const nodeIds = new Set(links.nodes.map(n => n.id));
+    for (const start of links.starts) {
+      assert.ok(nodeIds.has(start.from), `missing start.from node ${start.from}`);
+      assert.ok(nodeIds.has(start.to), `missing start.to node ${start.to}`);
+    }
+    for (const letter of links.letters) {
+      assert.ok(nodeIds.has(letter.from), `missing letter.from node ${letter.from}`);
+      assert.ok(nodeIds.has(letter.to), `missing letter.to node ${letter.to}`);
+    }
+    for (const node of links.nodes) {
+      if (node.kind === 'person') assert.ok(node.id.startsWith('p:'), node.id);
+    }
+  }
+
+  assert.equal(runById.get('s-code-live')?.state, 'awaiting');
+
+  for (const work of fixture.work) {
+    for (const session of work.sessions) {
+      const run = runById.get(session.session);
+      assert.ok(run, `work session ${session.session} missing from runs`);
+      assert.ok(session.at >= run.at && session.at <= run.last, `${work.wi}/${session.session} at outside run`);
+    }
+    if (work.steps) {
+      let stopped = false;
+      for (const step of work.steps) {
+        if (stopped) assert.equal(step.state, 'next', `${work.wi} step ${step.name} after stopped step`);
+        if (step.state === 'now' || step.state === 'wait' || step.state === 'failed') stopped = true;
+      }
+    }
+  }
+
+  for (const [key, trail] of Object.entries(fixture.trails)) {
+    for (const row of trail.rows) {
+      if (!row.session) continue;
+      const run = runById.get(row.session);
+      if (!run) continue;
+      assert.ok(row.at >= run.at && row.at <= run.last, `${key} trail at outside ${row.session}`);
+      if (row.end !== undefined) {
+        assert.ok(row.end >= run.at && row.end <= run.last, `${key} trail end outside ${row.session}`);
+      }
+    }
+  }
+
+  const turnsBySession = new Map<string, number>();
+  for (const turn of fixture.turns) {
+    const run = runById.get(turn.session);
+    assert.ok(run, `turn session ${turn.session} missing from runs`);
+    assert.ok(turn.at >= run.at && turn.at <= run.last, `turn at outside ${turn.session}`);
+    if (turn.end !== undefined) {
+      assert.ok(turn.end >= run.at && turn.end <= run.last, `turn end outside ${turn.session}`);
+    }
+    turnsBySession.set(turn.session, (turnsBySession.get(turn.session) ?? 0) + 1);
+  }
+  for (const run of fixture.runs) {
+    if (run.worked !== undefined) {
+      assert.ok((turnsBySession.get(run.session) ?? 0) > 0, `run ${run.session} with worked has no turns`);
+    }
+  }
+
+  for (const task of fixture.tasks) {
+    if (!task.session) continue;
+    const run = runById.get(task.session);
+    if (!run) continue;
+    assert.equal(task.at, run.at, `task ${task.id} at differs from ${run.session}`);
+    assert.equal(task.project, run.project, `task ${task.id} project differs from ${run.session}`);
+  }
+
+  for (const sample of fixture.usage) {
+    const run = runById.get(sample.session);
+    if (run) {
+      assert.ok(sample.at >= run.at && sample.at <= run.last, `usage ${sample.session} at outside run`);
+    }
+    if (sample.hub && sample.wi) {
+      const ticket = ticketByKey.get(`${sample.hub}/${sample.wi}`);
+      assert.ok(ticket?.started !== undefined, `ticket ${sample.hub}/${sample.wi} missing started`);
+      assert.ok(sample.at >= ticket.started, `usage ${sample.session} precedes ticket ${sample.wi} start`);
+    }
+  }
+});
+
 test('dashboard fixture supports trouble alerts, unavailable hub and old hub responses', () => {
   const calm = buildDashboardFixture();
   const trouble = buildDashboardFixture({ lowQuota: true, failingTimer: true, downHub: 'out', oldHub: 'team' });
