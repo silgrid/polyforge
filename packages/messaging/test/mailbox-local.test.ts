@@ -650,6 +650,7 @@ test('halting a session while a letter is in flight keeps queued letters intact 
   const entered = Promise.withResolvers<void>();
   const gate = Promise.withResolvers<MailAdmitResult>();
   let mode: 'block' | 'go-on' | 'sync-fail' = 'block';
+  let inFlight = false;
   const f = fixture(t, {
     agent: id => id === idB ? { name: 'worker', startedBy: idA } : undefined,
     taskFailed: async ({ message, reason }) => {
@@ -658,6 +659,7 @@ test('halting a session while a letter is in flight keeps queued letters intact 
   });
   f.admit = ({ message }) => {
     if (mode === 'block') {
+      inFlight = true;
       entered.resolve();
       return gate.promise;
     }
@@ -674,7 +676,8 @@ test('halting a session while a letter is in flight keeps queued letters intact 
 
   const stepBox = f.service.local(stepA);
   const firstPromise = stepBox.send({ to: agentB, text: 'in flight task' });
-  await entered.promise;
+  await Promise.race([entered.promise, firstPromise]);
+  assert.equal(inFlight, true);
   const secondPromise = stepBox.send({ to: agentB, text: 'queued task' });
   const staying = await f.service.halt(idB, async () => {
     gate.resolve({ outcome: 'failed', reason: 'aborted' });
@@ -753,7 +756,8 @@ test('taking a dispatch letter during handover neither leaves it in the old box 
 
   heirs.set(idB, idC);
   const handed = f.service.flush(`session:${idB}`);
-  await entered.promise;
+  await Promise.race([entered.promise, handed]);
+  assert.deepEqual(admittedOnNew, [first.id]);
   const taking = f.service.takeForDispatch(idB, dispatch);
   gate.resolve({ outcome: 'accepted', queued: true });
   const [, picked] = await Promise.all([handed, taking]);
