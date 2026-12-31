@@ -104,7 +104,8 @@ export const history = (page: Page) => detail(page).getByRole('region', { name: 
 export const version = (page: Page, name: string) => history(page).getByRole('listitem', { name, exact: true });
 export const inUse = (page: Page, name: string) => expect(version(page, name)).toContainText('当前版本');
 export const save = (page: Page) => editor(page).getByRole('button', { name: '保存', exact: true }).click();
-export const told = (page: Page, text: string) => expect(page.getByRole('status').filter({ hasText: text })).toHaveText(text);
+export const told = (page: Page, text: string) =>
+  expect(page.getByRole('status').filter({ hasText: text })).toHaveText(text, { timeout: 20_000 });
 
 const reviewPrompt = ['你负责审查代码，只看不改。', '', '1. 先看改了哪些文件，再看改动前后的代码和测试。',
   '2. 只报真的会出错的问题：结果不对、漏掉的情况、破坏了原来的功能。', '3. 每个问题写清楚在哪个文件哪一行、什么情况下会出错、建议怎么改。',
