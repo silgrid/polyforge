@@ -94,8 +94,8 @@ test('the rules of editing an agent name its two files, the skill, reading again
   }
 });
 
-test('the rules of editing a skill name the body file, the fixed header, reading again, pf help and that only the user saves', { timeout: 5_000 }, () => {
-  for (const words of [/skill\.md 是正文全文/, /头部的名字和「什么时候用」不在这里，也不能改/, /每次动手前先重新读/, /跑 `pf help …`/, /不要把帮助抄进正文/, /保存只由用户在页面上点「保存」/]) {
+test('the rules of editing a skill name skill.md, skill.json for custom skills, the fixed header for built-ins, reading again, pf help and that only the user saves', { timeout: 5_000 }, () => {
+  for (const words of [/skill\.md 是正文全文/, /skill\.json/, /调用名（slug/, /没有 skill\.json 的是内置技能，名字和「什么时候用」跟官方，不能改/, /每次动手前先重新读/, /跑 `pf help …`/, /不要把帮助抄进正文/, /保存只由用户在页面上点「保存」/]) {
     assert.match(SKILL_DRAFT_RULES, words);
   }
 });

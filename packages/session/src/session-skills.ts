@@ -31,7 +31,7 @@ const dangling = (target: string) => stat(target).then(() => false, error => (er
 
 const reasonOf = (error: unknown) => error instanceof Error ? error.message : String(error);
 
-async function linkOne(skill: string, target: string, ours: (link: string) => boolean): Promise<Omit<SkillLink, 'target'>> {
+async function linkOne(skill: string, target: string, ours: (link: string) => boolean, replaceDangling = true): Promise<Omit<SkillLink, 'target'>> {
   let existing: string | undefined;
   try {
     const info = await lstat(target);
@@ -41,7 +41,7 @@ async function linkOne(skill: string, target: string, ours: (link: string) => bo
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') return { outcome: 'failed', why: reasonOf(error) };
   }
   if (existing === skill) return { outcome: 'current' };
-  if (existing !== undefined && !ours(existing) && !await dangling(target)) return { outcome: 'kept' };
+  if (existing !== undefined && !ours(existing) && (!replaceDangling || !await dangling(target))) return { outcome: 'kept' };
   try {
     await mkdir(dirname(target), { recursive: true, mode: 0o700 });
     if (existing === undefined) {
@@ -65,29 +65,69 @@ async function unlinkOurs(target: string, ours: (link: string) => boolean) {
   } catch {}
 }
 
+export async function findSkillConflicts(home: string, name: string): Promise<string[]> {
+  const conflicts: string[] = [];
+  for (const target of skillTargets(home, name)) {
+    try {
+      await lstat(target);
+      conflicts.push(`~/${relative(home, target)}`);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') conflicts.push(`~/${relative(home, target)}`);
+    }
+  }
+  return conflicts;
+}
+
+export async function unlinkCustomSkill(home: string, state: string, name: string): Promise<void> {
+  const source = resolve(state, 'skills', name);
+  for (const target of skillTargets(home, name)) {
+    let info;
+    try { info = await lstat(target); }
+    catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue;
+      throw error;
+    }
+    if (!info.isSymbolicLink()) continue;
+    const pointsTo = resolve(dirname(target), await readlink(target));
+    if (pointsTo === source) await unlink(target);
+  }
+}
+
 /** A service run from source has no bundled skill: it must not remove the Bundle's links either. */
-export async function linkSessionSkills({ skill, home, state, changed = [] }: {
-  skill: string;
+export async function linkSessionSkills({ skill, home, state, changed = [], custom = [] }: {
+  skill?: string;
   home: string;
   state?: string;
   changed?: string[];
+  custom?: string[];
 }): Promise<SkillLink[]> {
-  const station = resolve(skill, '..', '..');
   const results: SkillLink[] = [];
-  for (const place of bundledSkills) {
-    const name = basename(place);
-    const shippedAt = join(station, place);
-    const changedAt = state && resolve(state, 'skills', name);
-    const ours = (link: string) => bundleLink(station, place, link) || link === changedAt;
-    const targets = skillTargets(home, name);
-    let shipped = false;
-    try { shipped = (await lstat(join(shippedAt, 'SKILL.md'))).isFile(); } catch {}
-    const source = changedAt && changed.includes(name) ? changedAt : shipped && shippedAt;
-    if (!source) {
-      for (const target of targets) await unlinkOurs(target, ours);
-      continue;
+  if (skill) {
+    const station = resolve(skill, '..', '..');
+    for (const place of bundledSkills) {
+      const name = basename(place);
+      const shippedAt = join(station, place);
+      const changedAt = state && resolve(state, 'skills', name);
+      const ours = (link: string) => bundleLink(station, place, link) || link === changedAt;
+      const targets = skillTargets(home, name);
+      let shipped = false;
+      try { shipped = (await lstat(join(shippedAt, 'SKILL.md'))).isFile(); } catch {}
+      const source = changedAt && changed.includes(name) ? changedAt : shipped && shippedAt;
+      if (!source) {
+        for (const target of targets) await unlinkOurs(target, ours);
+        continue;
+      }
+      for (const target of targets) results.push({ target, ...await linkOne(source, target, ours) });
     }
-    for (const target of targets) results.push({ target, ...await linkOne(source, target, ours) });
+  }
+  if (state) {
+    for (const name of custom) {
+      const source = resolve(state, 'skills', name);
+      const ours = (link: string) => link === source;
+      for (const target of skillTargets(home, name)) {
+        results.push({ target, ...await linkOne(source, target, ours, false) });
+      }
+    }
   }
   return results;
 }

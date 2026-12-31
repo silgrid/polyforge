@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { handoverRanges, inRange, isCandidateHarness, object as record, rangeText, readPicks, sameModel, type Agent, type AgentHandover, type AgentModel, type AgentPicks, type AgentText, type AgentTextChange, type AgentVersions } from '@polyforge/contract';
+import { handoverRanges, inRange, isCandidateHarness, object as record, rangeText, readPicks, sameModel, type Agent, type AgentHandover, type AgentModel, type AgentPicks, type AgentText, type AgentTextChange, type AgentVersions, type DraftSave } from '@polyforge/contract';
 import { failure } from '@polyforge/kernel';
 import { writeFileAtomic } from '@polyforge/settings';
 import { presetIds } from './access/index.ts';
@@ -33,7 +33,7 @@ function changesBetween(before: AgentText, after: AgentText): AgentTextChange[] 
 
 const agentVersions = createVersions<AgentText>({ pick: textOf, changes: changesBetween });
 export const sameText = agentVersions.sameText;
-const { addVersion, versionText, withPresent, withOfficial, versionsReply } = agentVersions;
+const { overwriteTarget, saveChoice, addVersion, replaceVersion, versionText, withPresent, withOfficial, versionsReply } = agentVersions;
 
 export const maxAgentRequestBytes = 256 * 1024;
 
@@ -313,13 +313,41 @@ export function createAgents(state: string, adopt: (id: string) => Record<string
     catch { throw failure(503, '无法保存智能体。'); }
   }
 
-  function put({ id, name, note, prompt, opening, openings, handover, onDuty, callable, public: shared, ...picks }: AgentContent): void {
-    const saved = load(), official = officialOf(id);
+  function snapshot() {
+    const saved = load();
+    const agents = list(saved);
+    const byId = new Map(agents.map(row => [row.id, row]));
+    return {
+      agents,
+      saveChoice(id: string, began: (AgentText & { version?: string }) | undefined): DraftSave {
+        return saveChoice(saved.versions[id] ?? {}, began, byId.get(id)!);
+      },
+      overwriteTarget(id: string, began: (AgentText & { version?: string }) | undefined): string | undefined {
+        const present = byId.get(id);
+        return present ? overwriteTarget(saved.versions[id] ?? {}, began, present) : undefined;
+      },
+    };
+  }
+
+  function put({ id, name, note, prompt, opening, openings, handover, onDuty, callable, public: shared, ...picks }: AgentContent,
+    options?: { overwrite?: boolean; began?: AgentText & { version?: string } }): void {
+    const saved = load();
+    const official = officialOf(id);
     const at = saved.own.findIndex(row => row.id === id);
     const before = official ? saved.builtin[id] : saved.own[at];
     const text = textOf({ note, prompt, opening, openings });
     const present = list(saved).find(row => row.id === id);
-    if (!present || !sameText(present, text)) saved.versions[id] = addVersion(saved.versions[id] ?? {}, text);
+    const kept = saved.versions[id] ?? {};
+    const changed = !present || !sameText(present, text);
+    if (options?.overwrite) {
+      if (!present) throw failure(409, '新建的还没有版本，不能覆盖。');
+      if (!overwriteTarget(kept, options.began, present)) {
+        throw failure(409, kept.using ? '开始编辑以后，在用的内容换过了，不能覆盖。' : '现在用的是官方版本，不能覆盖。');
+      }
+      if (changed) saved.versions[id] = replaceVersion(kept, text);
+    } else if (changed) {
+      saved.versions[id] = addVersion(kept, text);
+    }
 
     const settings: Settings = {
       picks, callable, public: shared, handover,
@@ -398,5 +426,5 @@ export function createAgents(state: string, adopt: (id: string) => Record<string
 
   const settleVersions = () => write(load());
 
-  return { read: () => list(load()), versions, settleVersions, handovers, change, put, post };
+  return { read: () => list(load()), snapshot, versions, settleVersions, handovers, change, put, post };
 }
