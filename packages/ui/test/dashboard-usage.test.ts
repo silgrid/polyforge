@@ -457,8 +457,8 @@ test('Usage page renders the five cards, required notes, silent turns, and deleg
   assert.match(html, /查不到额度/);
   assert.match(html, /哪个模型用得多/);
   assert.match(html, /哪个智能体用得多/);
-  assert.match(html, /哪张票用得多/);
+  assert.match(html, /哪张工单用得多/);
   assert.match(html, /主会话除外/);
   assert.match(html, /<button type="button" class="dash-rank-row"[^>]*>.*?结算页支持叠加优惠券/);
-  assert.match(html, /<div class="dash-rank-row"[^>]*>.*?不在列表里的票/);
+  assert.match(html, /<div class="dash-rank-row"[^>]*>.*?不在列表里的工单/);
 });

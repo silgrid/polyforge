@@ -58,7 +58,7 @@ async function walk(header: LaneHeader, { items, end }: { items: TrialItem[]; en
     const backward = !!from && at(step.id) < at(from.id);
     if (backward && !from.back?.includes(step.id)) return stop('extra', `流程图上没有这条返工箭头：${from.id} 的 back 里没有 ${step.id}`);
     const next = await guard.apply(wi, { kind: 'decision', action: backward && step.run === 'session' ? 'rework' : 'next', target: step.id, why: 'trial' }, run);
-    return next.status === 'active' || stop('engine', `返工超过 ${header.max_rework ?? 2} 次，引擎停票`);
+    return next.status === 'active' || stop('engine', `返工超过 ${header.max_rework ?? 2} 次，引擎停下`);
   }
 
   async function work(step: LaneStep, says: TrialSays) {

@@ -95,7 +95,7 @@ export const commands: readonly Command[] = [
   row('doctor', GroupDiag, 'doctor', "Check this daemon's health: config, workspace mapping and layout, connectivity, harness setup", true),
   own('version', GroupDiag, 'Print the build version of this pf binary', true, async () => (await import('./version.ts')).versionVerb),
   row('workflow', GroupMgmt, 'workflows', 'Run a workflow with no work item; list, show and validate workflow lanes', true, 'workflows'),
-  own('aihub', GroupProcess, 'Run the aihub server on the service host (main.go intercepts `pf aihub` before CLI dispatch; this verb serves `pf help aihub` only)', false, async () => (await import('./aihub.ts')).aihubVerb),
+  own('aihub', GroupProcess, 'Run the aihub server on the service host (pf hands `pf aihub` to the built-in AIHub before CLI dispatch; this verb serves `pf help aihub` only)', false, async () => (await import('./aihub.ts')).aihubVerb),
 ];
 
 export function lookupCommand(name: string, table: readonly Command[] = commands): Command | undefined {

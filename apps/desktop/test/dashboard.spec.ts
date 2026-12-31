@@ -173,7 +173,7 @@ test('ticket drawer shows steps, switches between trail and duration, loads body
   await dialog.getByRole('group', { name: '怎么列', exact: true }).getByRole('button', { name: '看用时', exact: true }).click();
   await expect(dialog.locator('.story li')).toHaveCount(2);
 
-  await dialog.getByRole('button', { name: '看票的内容', exact: true }).click();
+  await dialog.getByRole('button', { name: '看工单内容', exact: true }).click();
   await expect(dialog.getByText('这是工单 #501 的正文内容。')).toBeVisible();
 
   await page.keyboard.press('Escape');
@@ -292,9 +292,9 @@ test('phone back button steps back one layer in the drawer and closes it on the 
   await rail(page).getByRole('button', { name: '大盘', exact: true }).click();
   await expect(board(page)).toBeVisible();
 
-  const trigger = board(page).getByRole('button', { name: /手上的票/ });
+  const trigger = board(page).getByRole('button', { name: /手上的工单/ });
   await trigger.click();
-  const listDialog = page.getByRole('dialog', { name: '手上的票', exact: true });
+  const listDialog = page.getByRole('dialog', { name: '手上的工单', exact: true });
   await expect(listDialog).toBeVisible();
   await expect(listDialog).toHaveAttribute('popover', 'manual');
 

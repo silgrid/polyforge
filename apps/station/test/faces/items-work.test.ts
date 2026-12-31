@@ -449,7 +449,7 @@ test('a ready ticket says what keeps it from starting, on its card, in the list 
   const same = { wi_l2: ['ready', none], wi_l6: ['draft', undefined] };
   facts = line;
   assert.deepEqual(await shown(), { ...same, wi_l1: ['ready', '等 polyforge#9 完成'], wi_l3: ['ready', undefined], wi_l4: ['ready', undefined],
-    wi_l5: ['ready', '等 polyforge#8 做完：都改 core'], wi_l7: ['ready', '前置票 polyforge#9 已失败'] });
+    wi_l5: ['ready', '等 polyforge#8 做完：都改 core'], wi_l7: ['ready', '前置工单 polyforge#9 已失败'] });
   for (const [queues, reason] of [[undefined, '正在读就绪队列'], [[{ project }], '正在读就绪队列'], [[{ project, closed: '项目设置不合法' }], '项目设置不合法'],
     [[], '这台主机上没有这个项目的工作空间，或它已停用；到「设置 › 工作空间」处理后才能开跑']] as const) {
     facts = { ...emptyLocalCardFacts(), ...(queues && { queues: [...queues] }) };
@@ -502,7 +502,7 @@ test('a finished ticket that waits on its owner reads 「等你核对」 on its 
     const filtered = async (status: string) => (await f.raw(`${prefix}/work-items?project=polyforge&status=${status}`)).body.items.map(({ id }: { id: string }) => id);
     return { shown, checks: await filtered('awaiting_check'), ready: await filtered('ready') };
   };
-  const none = '没有工作流，不能开跑：要先在会话里审查一次', check = ['awaiting_check', 'queue', '已经做完，等你核对；核对通过后关票', undefined];
+  const none = '没有工作流，不能开跑：要先在会话里审查一次', check = ['awaiting_check', 'queue', '已经做完，等你核对；核对通过后关工单', undefined];
   assert.deepEqual(await show([item(1, { waiting_on: 'owner' }), item(2, { waiting_on: 'dependency:polyforge#1' }), item(3, { waiting_on: 'owner', bundle_name: 'develop' }),
     item(4, { waiting_on: 'owner', status: 'needs_owner' })]), {
     shown: { wi_c1: check, wi_c2: ['ready', 'queue', none, true], wi_c3: ['ready', 'queue', undefined, undefined], wi_c4: ['awaiting_analysis', 'queue', undefined, true] },
@@ -704,7 +704,7 @@ test("a page's comment on a ticket reaches the AIHub's thread as the owner's own
   for (const [reply, status, code, error, outcome] of [
     [onExit('AUTH-403', 'write access required'), 403, 'AUTH-403', viewer, 'refused'],
     [{ stderr: deactivated }, 403, 'CORE-403', '这个项目已停用，不能评论。', 'refused'],
-    [onExit('CORE-404', 'reply_to comment cmt_1 is not on wi_fixture1'), 404, 'CORE-404', '这张票或要回复的评论找不到了，没有发出去。', 'refused'],
+    [onExit('CORE-404', 'reply_to comment cmt_1 is not on wi_fixture1'), 404, 'CORE-404', '这张工单或要回复的评论找不到了，没有发出去。', 'refused'],
     [onExit('CORE-422', 'comment refused: secret-shaped content'), 422, 'CORE-422', '评论里像有密码或密钥，没有发出去。删掉后再发。', 'refused'],
     [onExit('HTTP-404', '404 page not found'), 501, 'HTTP-404', 'AIHub 还没升级到能写评论的版本，没有发出去。', 'refused'],
     [onExit('CORE-500', 'database is locked'), 502, 'CORE-500', '没有收到回音，可能已经发出去了，先看看上面有没有。', 'unknown'],
@@ -942,7 +942,7 @@ test('the watch says why a work item has no steps here, from pf\'s real answers,
     ['queued registration ticket', { status: 'ready', bundle_name: null }, '登记工单只作记录，不会执行，没有执行步骤。'],
     ['wrapped registration ticket', { status: 'done', bundle_name: null }, '登记工单只作记录，不会执行，没有执行步骤。'],
     ['canceled, no capsule', { status: 'canceled', bundle_name: 'develop' }, '工单已取消，本机没有它的执行记录。'],
-    ['queued, never claimed', { status: 'ready', bundle_name: 'session' }, '这张票在会话里直接做，没有执行步骤。'],
+    ['queued, never claimed', { status: 'ready', bundle_name: 'session' }, '这张工单在会话里直接做，没有执行步骤。'],
     ['wrapped, no capsule', { status: 'done', bundle_name: 'develop' }, '本机没有此工单的执行记录：它在其他机器上执行，或本机的记录已清理。'],
   ];
   for (const [name, item, note] of cases) {
@@ -1598,7 +1598,7 @@ test('submit confirms and submits in one call: the ticket ready, an approval on 
     claim: { json: { accepted: true, state: 'queued', queued_reason: 'starting on this host' } } });
   const refused = await submit();
   assert.deepEqual([refused.status, refused.body.outcome, refused.body.stage], [409, 'refused', 'before_ready'], JSON.stringify(refused.body));
-  assert.equal(refused.body.error, '这张票是 AI 建的，要维护者同意；刷新后点「确认并开跑」');
+  assert.equal(refused.body.error, '这张工单是 AI 建的，要维护者同意；刷新后点「确认并开跑」');
   assert.deepEqual(written(f), []);
   const taken = await submit({ approve: true });
   assert.deepEqual([taken.status, taken.body], [200, { ok: true, action: 'submit', state: 'queued', queuedReason: 'starting on this host' }]);
@@ -1634,20 +1634,20 @@ test('a refused submit says whether the ticket was ready by then; an answer that
   const submit = async () => (await f.raw(`${prefix}/prep`, { method: 'POST', body: { wi, profile: 'fixture-cell', action: 'submit' } })).body;
   const door = { json: { ...waiting, status: 'ready' } };
   const cases: [name: string, replies: Record<string, unknown>, stage: string | undefined, error: RegExp][] = [
-    ['no acceptance', { 'file show': { json: { ...waiting, content: '## 分析\n\nx\n' } } }, 'before_ready', /^票里没有验收，先在会话里补上$/],
-    ['not reviewed', { 'file show': { json: { ...waiting, status: 'draft' } } }, 'before_ready', /^这张票的方案还没审过，先在会话里审查一次再开跑$/],
-    ['no permission', { 'file show': { json: waiting }, door: onExit('AUTH-403', 'requires its reporter') }, 'before_ready', /^只有工单的报告人、项目维护者或管理员能确认这张票，请他们来点$/],
-    ['edited meanwhile', { 'file show': { json: waiting }, door: onExit('CORE-409', 'changed since it was read', 'CONTENT_STALE') }, 'before_ready', /^这张票刚被别人改过，刷新后看一眼再试$/],
+    ['no acceptance', { 'file show': { json: { ...waiting, content: '## 分析\n\nx\n' } } }, 'before_ready', /^工单里没有验收，先在会话里补上$/],
+    ['not reviewed', { 'file show': { json: { ...waiting, status: 'draft' } } }, 'before_ready', /^这张工单的方案还没审过，先在会话里审查一次再开跑$/],
+    ['no permission', { 'file show': { json: waiting }, door: onExit('AUTH-403', 'requires its reporter') }, 'before_ready', /^只有工单的报告人、项目维护者或管理员能确认这张工单，请他们来点$/],
+    ['edited meanwhile', { 'file show': { json: waiting }, door: onExit('CORE-409', 'changed since it was read', 'CONTENT_STALE') }, 'before_ready', /^这张工单刚被别人改过，刷新后看一眼再试$/],
     ['a canceled predecessor', { 'file show': { json: waiting }, door: { json: waiting }, dependencies: { json: { blocked_by: [{ slug: 'polyforge#9', status: 'canceled', kind: 'blocks' }] } } },
-      'before_ready', /^前置票 polyforge#9 已取消，不会再完成；去掉这条依赖或改方案$/],
+      'before_ready', /^前置工单 polyforge#9 已取消，不会再完成；去掉这条依赖或改方案$/],
     ['a failed predecessor', { 'file show': { json: waiting }, door: { json: waiting }, dependencies: { json: { blocked_by: [{ slug: 'polyforge#9', status: 'failed', kind: 'blocks' }] } } },
-      'before_ready', /^前置票 polyforge#9 已失败，不会再完成；去掉这条依赖或改方案$/],
-    ['parked elsewhere meanwhile', { 'file show': { json: { ...waiting, status: 'parked' } }, claim: onExit('DAEMON-409', 'is parked, not ready') }, 'before_ready', /^这张票停着等人，先答复它$/],
+      'before_ready', /^前置工单 polyforge#9 已失败，不会再完成；去掉这条依赖或改方案$/],
+    ['parked elsewhere meanwhile', { 'file show': { json: { ...waiting, status: 'parked' } }, claim: onExit('DAEMON-409', 'is parked, not ready') }, 'before_ready', /^这张工单停着等人，先答复它$/],
     ['no such work item', { 'file show': onExit('CORE-404', 'work item not found') }, 'before_ready', /未找到此工单/],
     ['another workspace\'s project', { 'file show': { json: { ...waiting, project: 'other', slug: 'other#286' } } }, 'before_ready', /不属于此工作空间/],
     ['the AIHub is unreachable', { 'file show': onExit('CORE-503', 'unavailable') }, 'before_ready', /无法读取工单/],
     ['a move whose outcome is unknown', { 'file show': { json: waiting }, door: onExit('CORE-503', 'unavailable') }, undefined, /unavailable/],
-    ['an unfinished predecessor', { 'file show': { json: { ...waiting, waiting_for: [{ slug: 'polyforge#7', status: 'running' }] } }, door, claim: onExit('CORE-409', 'work item has unfinished blockers', 'DEPENDENCY_BLOCKED') }, 'after_ready', /^前置票 polyforge#7 还没完成，等它做完再开跑$/],
+    ['an unfinished predecessor', { 'file show': { json: { ...waiting, waiting_for: [{ slug: 'polyforge#7', status: 'running' }] } }, door, claim: onExit('CORE-409', 'work item has unfinished blockers', 'DEPENDENCY_BLOCKED') }, 'after_ready', /^前置工单 polyforge#7 还没完成，等它做完再开跑$/],
     ['the engine is down', { 'file show': { json: waiting }, door, claim: onExit('DAEMON-503', 'engine is starting') }, 'after_ready', /engine is starting/],
   ];
   for (const [name, replies, stage, error] of cases) {
@@ -1677,22 +1677,22 @@ test('「核对通过，关票」 closes a ticket that waits for the check with 
   const done = await close();
   assert.deepEqual([done.status, done.body], [200, { ok: true, action: 'close' }]);
   assert.equal(written(f).length, 1, written(f).join('\n'));
-  assert.match(written(f)[0]!, /POST .*\/work-items\/wi_fixture1\/wrap \{"note":"所有者核对通过"\}$/);
+  assert.match(written(f)[0]!, /POST .*\/work-items\/wi_fixture1\/wrap \{"note":"用户核对通过"\}$/);
   assert.deepEqual(told.splice(0), [['fixture-cell', 'polyforge', wi]], 'the pages that show it are told');
 
-  const changed = '这张票已经变了，不再等你核对，没有关；刷新后再看';
+  const changed = '这张工单已经变了，不再等你核对，没有关；刷新后再看';
   const cases: [string, Record<string, unknown>, unknown, number, string][] = [
-    ['with a workflow', { ...checked, bundle_name: 'develop' }, undefined, 409, '这张票带着工作流，由工作流收尾，不能在这里关'],
-    ['worked by the main session', { ...checked, bundle_name: 'session' }, undefined, 409, '这张票在会话里直接做，由会话收尾，不能在这里关'],
+    ['with a workflow', { ...checked, bundle_name: 'develop' }, undefined, 409, '这张工单带着工作流，由工作流收尾，不能在这里关'],
+    ['worked by the main session', { ...checked, bundle_name: 'session' }, undefined, 409, '这张工单在会话里直接做，由会话收尾，不能在这里关'],
     ['the mark cleared', { ...checked, waiting_on: null }, undefined, 409, changed],
     ['back to a draft', { ...checked, status: 'draft' }, undefined, 409, changed],
     ['canceled meanwhile', { ...checked, status: 'canceled', waiting_on: null }, undefined, 409, changed],
-    ['done by its workflow', { ...checked, status: 'done', bundle_name: 'develop' }, undefined, 409, '这张票带着工作流，由工作流收尾，不能在这里关'],
+    ['done by its workflow', { ...checked, status: 'done', bundle_name: 'develop' }, undefined, 409, '这张工单带着工作流，由工作流收尾，不能在这里关'],
     ['another project', { ...checked, project: 'other', slug: 'other#286' }, undefined, 403, workOutOfScope],
-    ['not its reporter', checked, onExit('AUTH-403', 'wrap requires reporter, maintainer or admin'), 403, '只有工单的报告人、项目维护者或管理员能关这张票，请他们来点'],
-    ['open children', checked, onExit('CORE-409', 'work item has 1 child ticket(s) that are not terminal', 'OPEN_CHILDREN'), 409, '这张票还有没结束的子票，子票都结束后才能关'],
+    ['not its reporter', checked, onExit('AUTH-403', 'wrap requires reporter, maintainer or admin'), 403, '只有工单的报告人、项目维护者或管理员能关这张工单，请他们来点'],
+    ['open children', checked, onExit('CORE-409', 'work item has 1 child ticket(s) that are not terminal', 'OPEN_CHILDREN'), 409, '这张工单还有没结束的子工单，子工单都结束后才能关'],
     ['a workflow bound between the read and the close', checked, onExit('CORE-409', 'work item has bundle "develop"'), 409, changed],
-    ['ended between the read and the close', checked, onExit('CORE-410', 'work item is already terminal (done)', 'TERMINAL_STATE'), 410, '这张票已经结束了，刷新后再看'],
+    ['ended between the read and the close', checked, onExit('CORE-410', 'work item is already terminal (done)', 'TERMINAL_STATE'), 410, '这张工单已经结束了，刷新后再看'],
   ];
   for (const [name, ticket, wrap, status, error] of cases) {
     f.station.reset();

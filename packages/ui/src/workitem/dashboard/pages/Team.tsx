@@ -67,7 +67,7 @@ function PersonFooter({ page, person, mostDispatches }: {
   });
   const openDone = () => page.onOpenDrawer({
     kind: 'list',
-    title: `${person.name}完成的票`,
+    title: `${person.name}完成的工单`,
     tickets: person.done,
   });
 
@@ -122,7 +122,7 @@ function PersonCard({ page, person, mostDispatches }: {
             {row.stepText}
           </small>
         </button>)
-        : <p className="blank">手上没有在做的票。</p>}
+        : <p className="blank">手上没有在做的工单。</p>}
     </div>
     <PersonFooter page={page} person={person} mostDispatches={mostDispatches} />
   </article>;

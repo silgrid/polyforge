@@ -82,7 +82,7 @@ export function createAddress({ members, heir = id => id, resolveButler, butlerT
     const storage = mailStorageAddress(address);
     const member = storage && memberOf(storage);
     if (member && member.kind === 'butler' && !member.target) {
-      throw new PfError('CORE-409', isRunID(member.wi) ? '这次运行已经结束' : '票已结束');
+      throw new PfError('CORE-409', isRunID(member.wi) ? '这次运行已经结束' : '工单已结束');
     }
   }
   const deliveryKey = (address: LocalAddress): LocalAddress | undefined => {

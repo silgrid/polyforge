@@ -63,7 +63,7 @@ const msgVerb: Verb = {
         f.var(options, 'option', 'answer label');
         const left = parseCommandArgs(f, rest);
         if (member.value.trim() === '' && (wi.value !== '' || workspace.value !== '')) {
-          throw new Error('msg send: --wi、--workspace 只和 --member 一起用；要说明是哪张票用 --about-wi');
+          throw new Error('msg send: --wi、--workspace 只和 --member 一起用；要说明是哪张工单用 --about-wi');
         }
         const parsedTarget = to.value !== '' || member.value !== '' ? parseSendTarget({ to: to.value, member: member.value }) : undefined;
         if (parsedTarget && !parsedTarget.ok) throw new Error(`msg send: ${parsedTarget.message}`);

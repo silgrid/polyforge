@@ -31,7 +31,7 @@ test('a letter that waits for its answer is above the message box: who it waits 
   for (const [progress, words] of [
     [working, '对方在做，已 12 分钟 「/login 的超时改好了，正在补两条断网重试的测试，补完就跑整套。」'],
     [command, '对方在做，已 19 分钟 · 正在运行命令，已 6 分钟 「测试补好了，现在跑网关的整套测试，大概要 10 分钟。」'],
-    [awaiting, '在等对方主人确认，已 4 分钟 「要把改动推到测试环境，等你点头。」'],
+    [awaiting, '在等对方确认，已 4 分钟 「要把改动推到测试环境，等你点头。」'],
     [lost, '对方主机失联，已 18 分钟'],
     [queued, '对方在忙别的，还没轮到，已 9 分钟'],
     [undefined, '还没回'],

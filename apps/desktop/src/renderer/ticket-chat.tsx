@@ -4,7 +4,7 @@ import { Button, useSessionOpening } from '@polyforge/ui/kit/components';
 import { projectWorkspaces } from '@polyforge/ui/session/model';
 import { SessionChooser, unreadWorkspaces, useChosenSession, type Desktop } from './session-chooser.tsx';
 
-const openingWords = (slug: string) => `用聊票技能和我聊 ${slug}：先用三句话说清这张票要做什么，再一起把没定的地方定下来。`;
+const openingWords = (slug: string) => `用聊票技能和我聊 ${slug}：先用三句话说清这张工单要做什么，再一起把没定的地方定下来。`;
 
 export function useTicketChat(state: Desktop): { open: OpenTicketChat | undefined; dialog: ReactNode } {
   const [asked, setAsked] = useState<{ key: string; ticket: TicketChatTarget }>();

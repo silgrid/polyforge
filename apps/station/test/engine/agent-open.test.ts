@@ -8,7 +8,7 @@ import { presets, SESSION_RULES, sessionRules, type Harness } from '@polyforge/s
 import { owner } from '../../src/services.ts';
 import { agentWorld } from './agent-world.ts';
 
-const ownTask = '主人的会话派给你的活。在你的权限内直接做，不用再问主人同不同意。\n', letter = '主人的会话发来的信。\n';
+const ownTask = '用户的会话派给你的活。在你的权限内直接做，不用再问用户同不同意。\n', letter = '用户的会话发来的信。\n';
 
 test('a session starts an agent in its own directory, with the agent\'s prompt and permission, and its task', { timeout: 30_000 }, async t => {
   const { root, services, session, pf, latest } = await agentWorld(t);

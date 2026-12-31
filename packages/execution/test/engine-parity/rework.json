@@ -179,7 +179,7 @@
 ["state","run",{"wi":"W1","settings":{"models":["pi:vendor/base"],"step":{"review":{"models":["claude:reviewer:high"],"params":{"depth":"full"}}}},"seq":17,"step":"review","round":10,"rework":2,"status":"active","awaiting":"butler"}],
 ["state","members",{"agents":{"build":"<member1>","review":"<member2>","sync":"<member3>","verify":"<member4>"},"butler":"<member5>","woken":{}}],
 ["letters","read","reply-9"],
-["state","/run/decide refused","DAEMON-400: 不能放行：reply-9 不是所有者对这张票的正式答复"],
+["state","/run/decide refused","DAEMON-400: 不能放行：reply-9 不是用户对这张工单的正式答复"],
 ["state","run",{"wi":"W1","settings":{"models":["pi:vendor/base"],"step":{"review":{"models":["claude:reviewer:high"],"params":{"depth":"full"}}}},"seq":17,"step":"review","round":10,"rework":2,"status":"active","awaiting":"butler"}],
 ["state","members",{"agents":{"build":"<member1>","review":"<member2>","sync":"<member3>","verify":"<member4>"},"butler":"<member5>","woken":{}}],
 ["events","run.decided",{"wi":"W1","seq":18,"status":"fail","step":"review","round":11}],

@@ -359,7 +359,7 @@ test('a submission outside the queue goes only when its ticket is no longer read
   x.status.set('gone', 'canceled'); x.status.set('claimed', 'running');
   await x.start();
   assert.deepEqual(x.store().kept('toy').sort(), ['blocked', 'claimed']);
-  assert.match(x.store().reason('blocked')!, /前置票还没完成，或它的仓库/);
+  assert.match(x.store().reason('blocked')!, /前置工单还没完成，或它的仓库/);
   assert.deepEqual(x.reads, [['toy', 'a'], ['blocked'], ['gone']]);
 });
 
@@ -533,7 +533,7 @@ test('blocked work is reminded once per uninterrupted wait, preserving the wait 
   await tick(t, 28 * 60_000);
   assert.deepEqual(x.reminded, []);
   await tick(t, 60_000);
-  assert.deepEqual(x.reminded, [['blocked', `这张票只能在执行人的主力主机上跑，到那台主机上开跑（${primary}）`]]);
+  assert.deepEqual(x.reminded, [['blocked', `这张工单只能在执行人的主力主机上跑，到那台主机上开跑（${primary}）`]]);
   await b.refresh();
   await tick(t);
   assert.equal(x.reminded.length, 1);

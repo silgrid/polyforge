@@ -351,7 +351,7 @@ test('the card shows the download, then the steps, and refreshes once', async ({
   await expect(bar).toBeVisible();
   await expect(bar).not.toHaveAttribute('aria-valuenow');
   await page.clock.fastForward(2000);
-  await expect(summary).toHaveText('等正在同步、合并或发布的票做完…');
+  await expect(summary).toHaveText('等正在同步、合并或发布的工单做完…');
   await page.clock.fastForward(2000);
   await expect(summary).toHaveText('停止服务…');
   expect(await reloads(page)).toBe(0);

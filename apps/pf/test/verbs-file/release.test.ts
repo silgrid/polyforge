@@ -61,7 +61,7 @@ test('file release check and confirm: the gate decides, the confirmation binds a
     let r = await runPf(['file', 'release', 'check', 'wi_1'], env);
     assert.equal(r.code, 1, r.stderr);
     assert.match(r.stdout, /^polyforge#1 \[needs_owner\] g\n\n检查于 /);
-    assert.match(r.stdout, /\n- 不通过 1\. 里程碑的票全部到终态\n  - polyforge#2：running\n/);
+    assert.match(r.stdout, /\n- 不通过 1\. 里程碑的工单全部到终态\n  - polyforge#2：running\n/);
     assert.match(r.stderr, /the release gate does not pass \(items 1\)/);
     r = await runPf(['file', 'release', 'confirm', 'wi_1'], env);
     assert.equal(r.code, 1);

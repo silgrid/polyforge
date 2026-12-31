@@ -84,7 +84,7 @@ export function CommentThread({ path, place, comments, reload, className = '', o
       <textarea ref={attach} rows={2} aria-label="写一条评论" placeholder="写一条评论…" value={text} readOnly={sending}
         onChange={event => keep(path, { text: event.target.value, replyTo })} />
       <div className="comment-send">
-        {onOpenRunning && <p>这张票正在跑，它看不到评论。要对它说话，去<span className="comment-running">「<button type="button" onClick={onOpenRunning}>在跑的工作流</button>」</span>里的对话。</p>}
+        {onOpenRunning && <p>这张工单正在跑，它看不到评论。要对它说话，去<span className="comment-running">「<button type="button" onClick={onOpenRunning}>在跑的工作流</button>」</span>里的对话。</p>}
         <Button kind="primary" type="submit" busy={sending} disabled={!unsent}>评论</Button>
       </div>
       {error && <ErrorDetail className="comment-error">{error}</ErrorDetail>}

@@ -108,10 +108,10 @@ test('a session that takes a run over leaves its step running, and hears its end
 test('who may open a run, and what may be opened', T, async t => {
   const w = await world(t), opener = await w.session();
   for (const name of ['develop', 'epic', 'integrate', 'release']) {
-    assert.match((await w.pf(opener, 'workflow', 'start', name)).stderr, new RegExp(`${name} 要有票才能跑：[\\s\\S]*pf submit`));
+    assert.match((await w.pf(opener, 'workflow', 'start', name)).stderr, new RegExp(`${name} 要有工单才能跑：[\\s\\S]*pf submit`));
   }
   assert.equal(existsSync(join(w.ws, 'capsules', 'run_1')), false);
-  assert.match((await w.pf(opener, 'workflow', 'start', 'develop')).stderr, /sync、publish、merge 是票的工具步骤[\s\S]*plan-/);
+  assert.match((await w.pf(opener, 'workflow', 'start', 'develop')).stderr, /sync、publish、merge 是工单的工具步骤[\s\S]*plan-/);
 
   await saveAgent(input => w.services.sessions.agents.change(owner, input), { name: '主编', prompt: '话要短。', callable: true });
   const child = await w.services.sessions.startFrom(owner, opener, { agent: '主编', text: '看一眼' });
@@ -124,7 +124,7 @@ test('who may open a run, and what may be opened', T, async t => {
   await w.turn(wi, 'run.opened', async it => {
     assert.notEqual((await w.pf(it, 'workflow', 'start', 'note')).code, 0);
     assert.notEqual((await w.pf(it, 'agent', 'start', '--harness', 'pi', '--text', '看一眼')).code, 0);
-    assert.match((await w.pf(it, 'run', 'merge', wi)).stderr, /这是票的动作/);
+    assert.match((await w.pf(it, 'run', 'merge', wi)).stderr, /这是工单的动作/);
     await dispatch(w, wi, 'write')(it);
   });
   const step = await w.step(wi, 'write');

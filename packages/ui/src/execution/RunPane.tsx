@@ -220,7 +220,7 @@ export function RunPane({ connectionKey, open, panel, onPanel, onClose, butlers,
     })}
   </>;
   const empty = <EmptyState className="run-empty" title="现在没有在跑的"
-    actions={<Button onClick={() => goTo('queue')}>去「票队列」</Button>}>在会话里说一声就能开；要跑票，到「票队列」确认一张。</EmptyState>;
+    actions={<Button onClick={() => goTo('queue')}>去「票队列」</Button>}>在会话里说一声就能开；要跑工单，到「票队列」确认一张。</EmptyState>;
   const note = cards.loading ? <ListNote className="jobs-note" kind="loading">正在读取工单列表…</ListNote>
     : cards.error ? <ListNote className="jobs-note" kind="error">{cards.error}</ListNote>
     : cards.unconfigured && all.length === 0 ? <div className="jobs-note"><p>尚未关联 AIHub · 项目</p>

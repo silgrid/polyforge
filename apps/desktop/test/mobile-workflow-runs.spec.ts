@@ -25,7 +25,7 @@ test('手机上写明要有票才能跑，去票队列再返回还是这个工�
   await back(page);
   const detail = await openWorkflow(page, 'ship');
   const title = detail.getByRole('heading', { name: 'ship' });
-  const reason = detail.getByText('要有票才能跑');
+  const reason = detail.getByText('要有工单才能跑');
   const queue = detail.getByRole('button', { name: '去票队列' });
   await expect(reason).toBeVisible();
   await expect(queue).toBeVisible();

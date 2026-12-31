@@ -81,6 +81,6 @@ export function checkableCriterion(line: string): boolean {
 
 export function acceptanceProblems(content: string): string[] {
   const { items } = acceptanceCriteria(content);
-  if (items === null) return ['票里没有验收条件'];
+  if (items === null) return ['工单里没有验收条件'];
   return items.filter((it) => !checkableCriterion(it.text)).map((it) => `${it.id} 没有写命令和预期（proof: …; expect: …），也没有标「人工核对」`);
 }

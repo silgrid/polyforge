@@ -149,7 +149,7 @@ test('要有票才能跑的工作流写明原因，「去票队列」打开右�
   await expect(detail.getByRole('button', { name: '试跑' })).toBeVisible();
   await expect(detail.getByRole('button', { name: '开一次' })).toHaveCount(0);
   await expect(history(page)).toHaveCount(0);
-  const reason = detail.getByText('要有票才能跑');
+  const reason = detail.getByText('要有工单才能跑');
   const queue = detail.getByRole('button', { name: '去票队列' });
   const close = page.getByRole('button', { name: '关闭票队列' });
   await expect(reason).toBeVisible();

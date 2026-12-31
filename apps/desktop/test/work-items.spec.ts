@@ -1124,7 +1124,7 @@ for (const [queuedReason, words] of [['本机已有 3 张票在跑', '本机已�
 test('需要同意立项的票写明点了就是同意，提交时带上同意，不另勾选', async ({ page }) => {
   const { preps } = await mock(page, { prep: 'ai' });
   await openTicket(page);
-  await expect(waiting(page)).toContainText('这张票是 AI 建的，点「确认并开跑」也表示你同意做这件事。');
+  await expect(waiting(page)).toContainText('这张工单是 AI 建的，点「确认并开跑」也表示你同意做这件事。');
   await expect(waiting(page).getByRole('checkbox')).toHaveCount(0);
   await waiting(page).getByRole('button', { name: '确认并开跑' }).click();
   await expect.poll(() => preps).toEqual([{ ...submitted, approve: true }]);
@@ -1267,7 +1267,7 @@ test('前置票失败退回来的票，确认区显示那条评论；之后又�
   const comments = { wi_291: [failed] };
   await mock(page, { prep: 'human', comments });
   await openTicket(page);
-  const why = waiting(page).getByRole('region', { name: '前置票没有完成' });
+  const why = waiting(page).getByRole('region', { name: '前置工单没有完成' });
   await expect(why).toContainText('前置票 polyforge#290（失败） 不会再完成');
   comments.wi_291 = [failed, comment('c2', '做什么：关闭遥测上报。等你确认')];
   await openTicket(page);
@@ -1278,7 +1278,7 @@ test('前置票失败退回来的票，确认区显示那条评论；之后又�
 test('没有工作流的旧票不能直接开跑，写明先在会话里审查', async ({ page }) => {
   await mock(page, { prep: 'human', noLane: true, review: null });
   await openTicket(page);
-  await expect(waiting(page)).toContainText('这张票还没有工作流，不能开跑：先在会话里审查一次，审查通过时会绑上。');
+  await expect(waiting(page)).toContainText('这张工单还没有工作流，不能开跑：先在会话里审查一次，审查通过时会绑上。');
   await expect(waiting(page).getByRole('button')).toHaveText(['在会话里聊']);
 });
 
@@ -1975,9 +1975,9 @@ test('等你核对的票：按它筛选，详情写明已经做完；「核对�
   await list(page).getByRole('button', { name: /#305/ }).click();
   const box = detail(page).getByRole('group', { name: '等你核对' });
   await expect(box.locator('p')).toHaveText([checkReason]);
-  await expect(box.getByRole('button')).toHaveText(['核对通过，关票']);
-  await box.getByRole('button', { name: '核对通过，关票' }).click();
-  await expect(page.getByText('polyforge#305 已关票')).toBeVisible();
+  await expect(box.getByRole('button')).toHaveText(['核对通过，关工单']);
+  await box.getByRole('button', { name: '核对通过，关工单' }).click();
+  await expect(page.getByText('polyforge#305 已关工单')).toBeVisible();
   await expect(detail(page).locator('.work-status')).toHaveText('已完成');
   await expect(box).toHaveCount(0);
   expect(preps).toEqual([{ wi: 'wi_305', profile: 'public', workspace: home, action: 'close' }]);
@@ -1988,13 +1988,13 @@ test('等你核对的票关不掉：按钮下写明原因，可以再点；票�
   const { setRow } = await mock(page, { displayStatuses: true, prepRefusals: [{ error: children }, { error: moved }] });
   await page.goto(url);
   await list(page).getByRole('button', { name: /#305/ }).click();
-  const box = detail(page).getByRole('group', { name: '等你核对' }), close = box.getByRole('button', { name: '核对通过，关票' });
+  const box = detail(page).getByRole('group', { name: '等你核对' }), close = box.getByRole('button', { name: '核对通过，关工单' });
   await close.click();
-  await expect(box.getByRole('alert')).toHaveText(`没有关票：${children}`);
+  await expect(box.getByRole('alert')).toHaveText(`没有关工单：${children}`);
   await expect(close).toBeFocused();
   setRow('wi_305', { displayStatus: 'ready', displayReason: '没有工作流，不能开跑：要先在会话里审查一次' });
   await close.click();
-  await expect(page.getByText(`polyforge#305 没有关票：${moved}`)).toBeVisible();
+  await expect(page.getByText(`polyforge#305 没有关工单：${moved}`)).toBeVisible();
   await expect(detail(page).getByRole('group', { name: '还不能开跑' })).toContainText('没有工作流');
 });
 
@@ -2003,10 +2003,10 @@ test('等你核对的票关票：被拒而它已经在跑，提示写明没有�
   const { setRow } = await mock(page, { displayStatuses: true, prepRefusals: [{ error }] });
   await page.goto(url);
   await list(page).getByRole('button', { name: /#305/ }).click();
-  const box = detail(page).getByRole('group', { name: '等你核对' }), close = box.getByRole('button', { name: '核对通过，关票' });
+  const box = detail(page).getByRole('group', { name: '等你核对' }), close = box.getByRole('button', { name: '核对通过，关工单' });
   setRow('wi_305', { status: 'running', displayStatus: 'running', displayReason: undefined });
   await close.click();
-  await expect(page.getByText(`polyforge#305 没有关票：${error}`)).toBeVisible();
+  await expect(page.getByText(`polyforge#305 没有关工单：${error}`)).toBeVisible();
   await expect(box).toHaveCount(0);
   setRow('wi_305', { status: 'ready', displayStatus: 'awaiting_check', displayReason: checkReason });
   await page.reload();
@@ -2015,7 +2015,7 @@ test('等你核对的票关票：被拒而它已经在跑，提示写明没有�
   setRow('wi_305', { status: 'done', displayStatus: 'done', displayReason: undefined });
   await page.route('**/api/polyforge/prep', route => route.fulfill({ status: 502, json: { ok: false, outcome: 'unknown', error: '主机没有回应。' } }));
   await close.click();
-  await expect(page.getByText('polyforge#305 已关票')).toBeVisible();
+  await expect(page.getByText('polyforge#305 已关工单')).toBeVisible();
   await expect(box).toHaveCount(0);
 });
 
@@ -3089,7 +3089,7 @@ test('票在跑时说明它看不到评论，点「在跑的工作流」打开�
   await mock(page);
   await page.goto(url);
   await list(page).getByRole('button', { name: /#286/ }).click();
-  await expect(comments(page).locator('.comment-send p')).toHaveText('这张票正在跑，它看不到评论。要对它说话，去「在跑的工作流」里的对话。');
+  await expect(comments(page).locator('.comment-send p')).toHaveText('这张工单正在跑，它看不到评论。要对它说话，去「在跑的工作流」里的对话。');
   await comments(page).getByRole('button', { name: '在跑的工作流', exact: true }).click();
   await expect(page.getByRole('status', { name: '打开的运行工单' })).toHaveText('wi_286');
   await list(page).getByRole('button', { name: /#285/ }).click();
@@ -3393,7 +3393,7 @@ test('别的主机停下的票在工单页写明主机、时间和原因；没�
   await page.getByRole('button', { name: '工单入口' }).click();
   await list(page).getByRole('button', { name: /#310/ }).click();
   const execution = detail(page).getByRole('region', { name: '执行步骤', exact: true });
-  await expect(execution.getByText('这张票 12-05 14:20 在主机 build-host-2 上停下，本机没有它的执行步骤。', { exact: true })).toBeVisible();
+  await expect(execution.getByText('这张工单 12-05 14:20 在主机 build-host-2 上停下，本机没有它的执行步骤。', { exact: true })).toBeVisible();
   await expect(execution.locator('.run-stopped-note')).toHaveText('parked:env: disk is full');
   await expect(execution.getByText(/「接着跑 polyforge#310」.*「取消 polyforge#310」/)).toBeVisible();
   const own = (wi: string) => requests.filter(request => request === `GET /api/polyforge/work-items/${wi}?profile=public`).length;

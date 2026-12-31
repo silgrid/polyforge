@@ -69,7 +69,7 @@ export function QueueTab({ open, rows, truncated, shows, filtered, labels, expan
     const confirm = status === 'awaiting_analysis', draft = status === 'draft', queued = status === 'queued', check = status === 'awaiting_check';
     const talk = onChat && wi && slug && (draft || confirm) && <Button size="small" aria-label={`${draft ? '开聊' : '再聊聊'} ${ref}`}
       onClick={() => onChat({ wi, slug, profile: row.profile, project: row.project, workspace: row.workspace })}>{draft ? '开聊' : '再聊聊'}</Button>;
-    const [label, doing] = check ? ['核对通过，关票', '正在关票…'] : confirm ? ['确认并开跑', '正在提交…'] : status === 'ready' ? ['开跑', '正在提交…'] : ['重试', '正在重试…'];
+    const [label, doing] = check ? ['核对通过，关工单', '正在关工单…'] : confirm ? ['确认并开跑', '正在提交…'] : status === 'ready' ? ['开跑', '正在提交…'] : ['重试', '正在重试…'];
     const run = (confirm ? !noWorkflow && !row.reason : check || status === 'start_failed' || startable(status, row.reason)) && <Button kind={confirm || check ? 'primary' : 'secondary'} size="small" aria-label={`${label} ${ref}`}
       aria-disabled={state?.busy} onClick={() => void decide(row, check ? closeCard : submitCard)}>{state?.busy ? doing : label}</Button>;
     const priority = priorities[row.priority as keyof typeof priorities];
@@ -94,7 +94,7 @@ export function QueueTab({ open, rows, truncated, shows, filtered, labels, expan
       {!draft && !confirm && lineNotes(row, error).map(note => <p key={note}>{note}</p>)}
       {noWorkflow && confirm && <p>没有工作流，不能开跑：要先在会话里审查一次。</p>}
       {confirm && row.reason && <p>{row.reason}</p>}
-      {confirm && row.approval && !noWorkflow && !row.reason && <p>这张票是 AI 建的，点「确认并开跑」也表示你同意做这件事。</p>}
+      {confirm && row.approval && !noWorkflow && !row.reason && <p>这张工单是 AI 建的，点「确认并开跑」也表示你同意做这件事。</p>}
       {error && <p className="run-error" role="alert">{error}</p>}
     </li>;
   }

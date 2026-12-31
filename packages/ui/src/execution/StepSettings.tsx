@@ -34,7 +34,7 @@ export type StepModels = {
 };
 
 function sourceLabel(source: string | undefined): string | undefined {
-  if (source === 'step override') return '这张票单独设的';
+  if (source === 'step override') return '这张工单单独设的';
   if (source === 'host.default_models') return '来自主机默认链';
   if (source === 'step') return '来自项目配置';
   if (source && /bundle|lane|workflow/.test(source)) return '来自车道默认';

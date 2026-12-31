@@ -10,7 +10,7 @@ import { prepareRefresh } from './refresh-check.ts';
 import './native-host-update-card.css';
 
 const steps = ['preflight', 'host-files', 'pause', 'stop', 'snapshot', 'select', 'migrate', 'start', 'publish', 'verify', 'commit'];
-const stepText: Record<string, string> = { pause: '等正在同步、合并或发布的票做完', stop: '停止服务', snapshot: '备份数据', select: '切换版本', migrate: '迁移数据', start: '启动服务', verify: '正在确认新版本运行正常', commit: '完成' };
+const stepText: Record<string, string> = { pause: '等正在同步、合并或发布的工单做完', stop: '停止服务', snapshot: '备份数据', select: '切换版本', migrate: '迁移数据', start: '启动服务', verify: '正在确认新版本运行正常', commit: '完成' };
 const done: Record<string, string> = { committed: '主机已更新。', 'rolled-back': '更新未完成，已回到原版本。', failed: '更新失败，请在电脑上查看。' };
 
 export function upgradeProgress(progress: NativeProgress): { text: string; value?: number } {

@@ -57,7 +57,7 @@ export function createProgress({ state, mailbox, office, session, isPublic, regi
       const last = lastSaid(id, work);
       const text = [`你写的信「${clip(letter.text.trim().split('\n', 1)[0]!, 40)}」对方没有回：${work.why ?? (turned ? '它转去做别的事了，没有写回信。' : '它做完了这一轮，没有写回信。')}`,
         ...(last ? [`它最后说：「${last}」`] : []),
-        `只通知这一次，不用回这条通知。先告诉主人；主人要接着问，再用 pf msg reply ${letter.id} --text "…"。`].join('\n');
+        `只通知这一次，不用回这条通知。先告诉用户；用户要接着问，再用 pf msg reply ${letter.id} --text "…"。`].join('\n');
       if (!letter.aihub) mailbox().tell(letter.from as LocalAddress, { id: `stopped:${letter.id}`, from: boxOf(id), text, ...(letter.forMate && { forMate: true as const }) });
       else if (leavesHost(id, letter)) office().stopped(letter, id, text);
     }

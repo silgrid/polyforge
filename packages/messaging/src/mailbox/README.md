@@ -17,7 +17,7 @@ member-file port: `fixedStep(session)` maps a public Step session to its fixed
 `agent:<UUID>@localhost` mailbox (`session:<UUID>` internally), and `resolve(address)`
 maps a fixed Step or ticket-butler address to its current or woken session, or the
 logical butler box when the ticket butler is down; an ended ticket's butler has no
-target, and a letter to it is refused with `票已结束`.
+target, and a letter to it is refused with `工单已结束`.
 Construct once per station, with the station events bus. `projectOf(sessionId)` looks up
 its `{hub, project}` including stopped sessions. `admitMail` is the Station's admission
 of one stored message: it resumes a stopped ordinary session through its interactive
@@ -150,7 +150,7 @@ ticket it names:
 |---|---|
 | names a running ticket, and its sender is not that ticket's butler | that ticket's butler; it waits in the logical box until the butler is up |
 | any other from a session or a butler | `user:owner@localhost`; from a session with the project it names, or the only one of its workspace |
-| any other from the owner | refused: `这张票没在跑，请用「开聊」`, or `没写是哪张票，请在会话里问` when it names none |
+| any other from the owner | refused: `这张工单没在跑，请用「开聊」`, or `没写是哪张工单，请在会话里问` when it names none |
 
 The owner's formal words (`owner`) never take this route. A step (`{kind:'step', session:id}`) sends from its fixed member
 address to its own ticket's steps and butler (whatever ticket the letter is about), and reads only its own mailbox. A fixed ticket-butler

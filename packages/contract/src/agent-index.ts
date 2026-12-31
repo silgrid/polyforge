@@ -33,7 +33,7 @@ function lasted(since: string, now: number): string {
 }
 
 export function agentStateWords(state: string | undefined, since: string | undefined, now: number): string {
-  const word = state === 'busy' ? '在忙' : state === 'awaiting' ? '在等主人确认' : state === 'lost' ? '主机失联' : '空闲';
+  const word = state === 'busy' ? '在忙' : state === 'awaiting' ? '在等你确认' : state === 'lost' ? '主机失联' : '空闲';
   return since === undefined ? word : `${word}，${lasted(since, now)}`;
 }
 
@@ -43,7 +43,7 @@ export function progressWords({ state, since, command }: AgentProgress, now: num
     case 'busy': case 'idle': return `它的会话现在${agentStateWords(state, since, now)}`;
     case 'lost': return `${short ? '失联' : '对方主机失联'}，${time}`;
     case 'queued': return `${short ? '' : '对方在忙别的，'}还没轮到，${time}`;
-    case 'awaiting': return `${short ? '等确认' : '在等对方主人确认'}，${time}`;
+    case 'awaiting': return `${short ? '等确认' : '在等对方确认'}，${time}`;
     case 'working': return `对方在做，${time}${!short && command && now - Date.parse(command) >= 60_000 ? ` · 正在运行命令，${lasted(command, now)}` : ''}`;
   }
 }

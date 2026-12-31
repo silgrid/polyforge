@@ -104,7 +104,7 @@ const eventWords: Record<string, [string, (place: Place) => string]> = {
   'step.model_wait': ['步骤在等模型', ({ at }) => `${at}被模型限流，一直没有输出。`],
   'member.failed': ['步骤没跑成', ({ at, why }) => `${at}还没轮到就停了${why ? `：${why}` : ''}。`],
   'landing.lost': ['合并锁丢了', () => '合并锁丢了，要重新同步。'],
-  'landing.granted': ['拿到合并锁', () => '轮到这张票合并了，接着同步。'],
+  'landing.granted': ['拿到合并锁', () => '轮到这张工单合并了，接着同步。'],
   'tool.done': ['步骤结束', ({ at, why, ended }) => `${at}${ended}${why ? `：${why}` : ''}`.replace(/[^。？！.?!]$/, '$&。')],
 };
 

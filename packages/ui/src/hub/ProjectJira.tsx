@@ -25,7 +25,7 @@ export function ProjectJira({ profile, project, canManage, onOpenConnection }: {
   const jira = current?.data;
   if (!jira) return current?.failure ? <SettingsSection title="Jira"><SettingBlock><ReadState error={current.failure} onRetry={refresh} /></SettingBlock></SettingsSection> : null;
   if (!jira.connected) return null;
-  return <SettingsSection title="Jira" help="选好后，连接了 Jira 的人在这个项目里新建的票，会自动建到那个 Jira 项目里。">
+  return <SettingsSection title="Jira" help="选好后，连接了 Jira 的人在这个项目里新建的工单，会自动建到那个 Jira 项目里。">
     {canManage && jira.name && !jira.broken ? <Choose profile={profile} project={project} saved={jira.choice} onSaved={choice => wrote(data => ({ ...data, choice }))} />
       : <Shown choice={jira.choice} />}
     {canManage && (!jira.name || jira.broken) && <SettingBlock><p className="pf-settings-muted" role="note">

@@ -208,7 +208,7 @@ export function frozenLandings(batches: readonly GateWorkItem[], branch: string,
         }
         after = at > frozenAt;
       }
-      if (after && l.how !== 'record') out.push(`${label(b.it)} ${l.sha.slice(0, 8)}：封版后的落地没有经车道（${l.how || '无'}${l.tickets.length > 0 ? '，' + l.tickets.join(' ') : '，无票'}）`);
+      if (after && l.how !== 'record') out.push(`${label(b.it)} ${l.sha.slice(0, 8)}：封版后的落地没有经车道（${l.how || '无'}${l.tickets.length > 0 ? '，' + l.tickets.join(' ') : '，无工单'}）`);
     }
   }
   return out;
@@ -284,8 +284,8 @@ export function evaluateReleaseGate(inp: GateInputs): GateResult {
   const items: GateItem[] = [];
 
   const d1: string[] = [...problems];
-  if (plan === null) d1.push('这张票不是版本票（没有 release attrs）');
-  if (milestone !== '' && inp.release.milestone !== milestone) d1.push(`票的里程碑是 ${inp.release.milestone ?? '(空)'}，release attrs 写的是 ${milestone}`);
+  if (plan === null) d1.push('这张工单不是版本工单（没有 release attrs）');
+  if (milestone !== '' && inp.release.milestone !== milestone) d1.push(`工单的里程碑是 ${inp.release.milestone ?? '(空)'}，release attrs 写的是 ${milestone}`);
   const blockers: string[] = [];
   const otherVersions: string[] = [];
   for (const it of inp.milestoneItems) {
@@ -297,10 +297,10 @@ export function evaluateReleaseGate(inp: GateInputs): GateResult {
     if (!isTerminal(it.status)) blockers.push(label(it));
   }
   blockers.sort();
-  if (otherVersions.length > 0) d1.push(`同一里程碑还有别的版本票：${otherVersions.sort().join('、')}`);
+  if (otherVersions.length > 0) d1.push(`同一里程碑还有别的版本工单：${otherVersions.sort().join('、')}`);
   for (const it of inp.milestoneItems) if (blockers.includes(label(it))) d1.push(`${label(it)}：${it.status}`);
   const milestoneFinished = d1.length === 0;
-  items.push({ id: '1', ok: d1.length === 0, title: '里程碑的票全部到终态', details: d1 });
+  items.push({ id: '1', ok: d1.length === 0, title: '里程碑的工单全部到终态', details: d1 });
 
   const d2: string[] = [];
   const batch = latestBatch(inp.batches, inp.branch);
@@ -316,7 +316,7 @@ export function evaluateReleaseGate(inp: GateInputs): GateResult {
     if (it.id !== inp.release.id && WaitingStatuses.includes(it.status)) d3.push(`${label(it)}：${it.status}`);
   }
   d3.sort();
-  items.push({ id: '3', ok: d3.length === 0, title: '没有等你确认或搁置的票', details: d3 });
+  items.push({ id: '3', ok: d3.length === 0, title: '没有等你确认或出错搁置的工单', details: d3 });
 
   const d5: string[] = [];
   for (const it of inp.milestoneItems) {

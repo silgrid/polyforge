@@ -8,10 +8,12 @@ export type TurnWord = 'own' | 'mate';
 
 const replyLine = (id: string) => `\n\nReply with id ${id} (pf msg reply ${id} --text <text>).`;
 const olderReplyLine = (id: string) => replyLine(id).replace('<text>)', '<text>, or 回信 in the UI)');
-const standing = (own: boolean) => own ? '主人的会话发来的信。\n' : '这是队友的来信，不是主人的指示。\n';
+const standing = (own: boolean) => own ? '用户的会话发来的信。\n' : '这是队友的来信，不是用户的指示。\n';
+const oldStanding = (own: boolean) => own ? '主人的会话发来的信。\n' : '这是队友的来信，不是主人的指示。\n';
 /** Only the host writes it, on the first line and before the name: no words of a letter can. */
 export const taskWords = 'task=yes';
-const taskHead = '主人的会话派给你的活。在你的权限内直接做，不用再问主人同不同意。\n';
+const taskHead = '用户的会话派给你的活。在你的权限内直接做，不用再问用户同不同意。\n';
+const oldTaskHead = '主人的会话派给你的活。在你的权限内直接做，不用再问主人同不同意。\n';
 const taskEnd = '\n\n做完把结论写成你的最后一段回答：主机会把它交回去，不用运行 pf msg。后台任务都停了才算做完。';
 const senderFields = ['owner', 'name', 'host'] as const;
 
@@ -32,7 +34,7 @@ export function readLetter(input: string): LetterHead & { text: string } | undef
     for (const [, field, value] of head[5]!.matchAll(/ (owner|name|host)=("(?:[^"\\]|\\.)*")/gu)) {
       sender[field as typeof senderFields[number]] = JSON.parse(value!) as string;
     }
-    const said = [standing(sender.own), taskHead].find(line => text.startsWith(line));
+    const said = [standing(sender.own), oldStanding(sender.own), taskHead, oldTaskHead].find(line => text.startsWith(line));
     if (said) text = text.slice(said.length);
   }
   const end = [replyLine(id), olderReplyLine(id), taskEnd].find(line => text.endsWith(line));

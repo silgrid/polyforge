@@ -265,7 +265,7 @@ function RoundsCard({ page, rounds, asTable, onToggleTable }: {
     ? `平均 ${rounds.average} 轮${rounds.unrecordedDone ? `，另有 ${rounds.unrecordedDone} 张没记` : ''}`
     : rounds.unrecordedDone > 0 ? '没记' : undefined;
   const side = rounds.recordedCount > 0 ? <ViewToggle table={asTable} onToggle={onToggleTable} /> : undefined;
-  const series = [{ name: '票', color: 'c1' as const, values: rounds.buckets.map(item => item.tickets.length) }];
+  const series = [{ name: '工单', color: 'c1' as const, values: rounds.buckets.map(item => item.tickets.length) }];
   const openRoundBucket = (title: string, index: number) => {
     page.onOpenDrawer({ kind: 'list', title, tickets: rounds.buckets[index]!.tickets });
   };
@@ -281,7 +281,7 @@ function RoundsCard({ page, rounds, asTable, onToggleTable }: {
           showValues
           onSelect={(row, index) => openRoundBucket(row.title ?? row.label, index)}
         />)
-      : <p className="blank">{rounds.unrecordedDone > 0 ? '这段时间做完的票没有记到轮数。' : '这段时间还没有做完的票。'}</p>}
+      : <p className="blank">{rounds.unrecordedDone > 0 ? '这段时间做完的工单没有记到轮数。' : '这段时间还没有做完的工单。'}</p>}
   </Tile>;
 }
 
@@ -304,8 +304,8 @@ function BackTicketsCard({ page, entries, missed }: {
       onOpen: () => page.onOpenDrawer({ kind: 'ticket', hub, id: ticket.id, fallback: entry, story: 'order' }),
     };
   });
-  return <Tile cols={7} title="来回最多的票" note="点一张看先后" kind="rows">
-    {items.length > 0 ? <DoingList items={items} className="links-doing" /> : missed.length === 0 && <p className="blank">没有来回超过一轮的票。</p>}
+  return <Tile cols={7} title="来回最多的工单" note="点一张看先后" kind="rows">
+    {items.length > 0 ? <DoingList items={items} className="links-doing" /> : missed.length === 0 && <p className="blank">没有来回超过一轮的工单。</p>}
     <MissedRows items={missed} />
   </Tile>;
 }

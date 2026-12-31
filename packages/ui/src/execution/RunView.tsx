@@ -352,7 +352,7 @@ function RunBody(props: RunViewProps & { snapshot: RunSnapshot; asking: Asking; 
         place={placePopover} renderStep={renderStep} settings={runEnded(snapshot.run) ? undefined
           : <StepSettings client={client} models={models} read={settings} step={selected.id} readOnly={phone} stepLabel={labels.stepLabel} sessionStep={sessionStep} />} />
         : <p className="run-muted" role="status">没有可显示的步骤</p>}
-      {view.whole.length > 0 && <DecisionFold label="整票决定" listLabel="整票决定"
+      {view.whole.length > 0 && <DecisionFold label="整张工单决定" listLabel="整张工单决定"
         decisions={[...view.whole].reverse()} summaryRight={`${view.whole.length} 项`} defaultOpen />}
     </section>
     {ticketButler

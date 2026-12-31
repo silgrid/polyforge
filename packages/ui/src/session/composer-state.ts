@@ -86,7 +86,7 @@ function saidIn(text: string): string {
   const letter = readLetter(text), quoted = letter ? undefined : readQuoted(text);
   if (!letter) return sentAttachments(quoted ? sentAttachments(quoted.own).text || quoted.title : text).text;
   const { from, who, line } = letterInput(letter, { stepLabel: id => id }, new Map());
-  return from === 'other' ? `来信（${who}${letter.sender?.own === false ? '，不是主人的指示' : ''}）：${line}` : line;
+  return from === 'other' ? `来信（${who}${letter.sender?.own === false ? '，不是用户的指示' : ''}）：${line}` : line;
 }
 
 export function continuation(session: Session, workspace: string, removedWorkspaceLabel: string, messages: readonly Message[]): string {

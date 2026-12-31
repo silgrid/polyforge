@@ -100,7 +100,7 @@ export function runsAside(services: StationServices) {
     if (!own && !isRunID(input?.wi)) return undefined;
     return async ({ path, signal, headers }) => {
       const runs = services.runs(), handler = runs.paths.find(known => known === path);
-      if (!handler) throw new PfError('DAEMON-409', '这是票的动作，没有票的运行用不了。');
+      if (!handler) throw new PfError('DAEMON-409', '这是工单的动作，没有工单的运行用不了。');
       if (identity.kind === 'user') dispatcher(services, headers);
       else if (!own) throw new PfError('AUTH-403', 'Wrong work item');
       if (handler === '/agent/start') runs.admission();

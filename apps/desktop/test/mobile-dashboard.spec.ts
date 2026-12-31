@@ -21,7 +21,7 @@ const workspaces = [
 
 const ALL_PAGES = [
   { id: 'overview', label: '总览', ready: '谁在和谁配合' },
-  { id: 'tickets', label: '工单', ready: '票都在哪一步' },
+  { id: 'tickets', label: '工单', ready: '工单都在哪一步' },
   { id: 'tasks', label: '任务', ready: '工作流和定时器' },
   { id: 'agents', label: '智能体', ready: '今天' },
   { id: 'links', label: '协作', ready: '谁和谁配合' },
@@ -95,7 +95,7 @@ async function expectActiveTabVisible(page: Page, label: string) {
 }
 
 async function expectTeamBlankAligned(page: Page) {
-  const blank = card(page, '每个人手上的活').locator('.crew article', { hasText: '手上没有在做的票。' }).first();
+  const blank = card(page, '每个人手上的活').locator('.crew article', { hasText: '手上没有在做的工单。' }).first();
   await expect(blank).toBeVisible();
   const delta = await blank.evaluate(article => {
     const face = article.querySelector<HTMLElement>('.dash-face')!;
@@ -172,10 +172,10 @@ test('at 390px opening a later page scrolls the top nav to it without highlighti
 test('Android back steps back one drawer layer, closes the drawer, then leaves the dashboard @phone-390-only', async ({ page }, info) => {
   await realHeight(page, info);
   await openPhoneDashboard(page, { dashboardTab: 'overview' });
-  const trigger = board(page).getByRole('button', { name: /手上的票/ });
+  const trigger = board(page).getByRole('button', { name: /手上的工单/ });
   await trigger.click();
 
-  const listDialog = page.getByRole('dialog', { name: '手上的票', exact: true });
+  const listDialog = page.getByRole('dialog', { name: '手上的工单', exact: true });
   await expect(listDialog).toBeVisible();
   const box = (await listDialog.boundingBox())!;
   expect(Math.round(box.width)).toBe(page.viewportSize()!.width);

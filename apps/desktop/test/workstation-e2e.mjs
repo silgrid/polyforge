@@ -1352,8 +1352,8 @@ async function run() {
     await check(dashNav('工单')).toHaveAttribute('aria-current', 'page');
     await check(dash.getByText('本机认领后暂停')).toBeVisible();
     await dash.getByRole('button', { name: /本机认领后暂停/ }).click();
-    await check(dash.getByRole('button', { name: '看票的内容', exact: true })).toBeVisible();
-    await dash.getByRole('button', { name: '看票的内容', exact: true }).click();
+    await check(dash.getByRole('button', { name: '看工单内容', exact: true })).toBeVisible();
+    await dash.getByRole('button', { name: '看工单内容', exact: true }).click();
     await check(dash.getByText('大盘端到端的工单。')).toBeVisible();
     await dash.getByRole('button', { name: '关闭', exact: true }).click();
     await expectCleanDash();

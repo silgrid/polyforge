@@ -194,7 +194,7 @@ export function Drawer({
             : <p className="blank">找不到这张工单。</p>
           : <>
             <DrawerSection
-              label="票"
+              label="工单"
               items={open.tickets}
               keyOf={entry => `${entry.hub}/${entry.ticket.id}`}
               render={entry => <button type="button" className="line" onClick={() => onOpenTicket(entry)}>

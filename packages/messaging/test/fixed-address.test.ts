@@ -321,7 +321,7 @@ test('ticket end fails what its members and its butler never got, and reads the 
   assert.equal((await ownerG.status(unnamed.id)).state, 'failed');
   assert.equal((await ownerG.status(toTicketButler.id)).state, 'failed');
   const count = (await ownerG.inbox()).length;
-  await assert.rejects(ownerG.send({ to: addressOf(fixedButler), text: 'too late' }), { code: 'CORE-409', detail: '票已结束' });
+  await assert.rejects(ownerG.send({ to: addressOf(fixedButler), text: 'too late' }), { code: 'CORE-409', detail: '工单已结束' });
   assert.equal((await ownerG.inbox()).length, count);
 });
 

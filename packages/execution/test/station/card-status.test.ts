@@ -79,6 +79,6 @@ test('a run returned to its draft is a draft, a finished old run makes no card, 
     deriveCardStatus({ aiStatus: 'ready', ready: { workflow: false, waitsOnOwner: true, read: true, blockers: [] } }),
     deriveCardStatus({ aiStatus: 'needs_owner' }), deriveCardStatus({ aiStatus: 'parked' })],
   [{ status: 'paused', group: 'running' }, { status: 'queued', group: 'queue' },
-    { status: 'awaiting_check', group: 'queue', reason: '已经做完，等你核对；核对通过后关票' },
+    { status: 'awaiting_check', group: 'queue', reason: '已经做完，等你核对；核对通过后关工单' },
     { status: 'awaiting_analysis', group: 'queue' }, { status: 'parked', group: 'waiting' }]);
 });

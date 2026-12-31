@@ -266,20 +266,20 @@ export function laneFindings(stats: LaneStatsBlock): Finding[] {
   };
   for (const status of ['parked', 'failed'] as const) {
     const verb = status === 'parked' ? '搁置' : '失败';
-    for (const k of stats[status].by_kind) push(status, k.kind, k.count, k.tickets, 'park_rate', `${k.count} 张票${verb}，原因：${reasonWords[k.kind as ReasonKind] ?? k.kind}`);
+    for (const k of stats[status].by_kind) push(status, k.kind, k.count, k.tickets, 'park_rate', `${k.count} 张工单${verb}，原因：${reasonWords[k.kind as ReasonKind] ?? k.kind}`);
   }
   if (stats.first_pass.no) {
     push('first_pass', 'review', stats.first_pass.no, stats.first_pass.failed_tickets, 'first_pass_rate',
       `首轮审查没通过 ${stats.first_pass.no} 张（有审查的 ${stats.first_pass.yes + stats.first_pass.no} 张里）`);
   }
-  for (const r of stats.rewinds) push('rewind', `${r.gate}→${r.to_step}`, r.count, r.tickets, 'rework_rounds', `${r.gate} 退回 ${r.to_step} ${r.count} 次，涉及 ${r.tickets.length} 张票`);
-  for (const f of stats.step_failures) push('step_failure', f.step, f.count, f.tickets, 'park_rate', `步骤 ${f.step} 失败或卡住 ${f.count} 次，涉及 ${f.tickets.length} 张票`);
-  for (const c of stats.review_classes) push('review_class', c.class, c.count, c.tickets, 'first_pass_rate', `审查阻断项 ${c.class} 共 ${c.count} 条，涉及 ${c.tickets.length} 张票`);
+  for (const r of stats.rewinds) push('rewind', `${r.gate}→${r.to_step}`, r.count, r.tickets, 'rework_rounds', `${r.gate} 退回 ${r.to_step} ${r.count} 次，涉及 ${r.tickets.length} 张工单`);
+  for (const f of stats.step_failures) push('step_failure', f.step, f.count, f.tickets, 'park_rate', `步骤 ${f.step} 失败或卡住 ${f.count} 次，涉及 ${f.tickets.length} 张工单`);
+  for (const c of stats.review_classes) push('review_class', c.class, c.count, c.tickets, 'first_pass_rate', `审查阻断项 ${c.class} 共 ${c.count} 条，涉及 ${c.tickets.length} 张工单`);
   if (stats.verification_first_red.yes) {
     const red = stats.verification_first_red;
     push('verification_red', 'verification', red.yes, red.tickets, 'rework_rounds', `验证首轮红 ${red.yes} 张`);
   }
-  for (const f of stats.infra) push('infra', f.cause, f.count, f.tickets, 'step_duration', `基础设施失败 ${f.cause} ${f.count} 次，涉及 ${f.tickets.length} 张票`);
+  for (const f of stats.infra) push('infra', f.cause, f.count, f.tickets, 'step_duration', `基础设施失败 ${f.cause} ${f.count} 次，涉及 ${f.tickets.length} 张工单`);
   return out.map((f, i) => ({ id: `F${i + 1}`, ...f }));
 }
 

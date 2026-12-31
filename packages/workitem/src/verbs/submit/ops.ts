@@ -47,13 +47,13 @@ export async function submitTicket(ctx: WorkContext, input: SubmitInput): Promis
   const { name, wi } = await submitPrecheck(ctx.hub, id);
   if (wi !== null) {
     if (workedBySession(wi.bundle_name)) {
-      throw worded(new Error(`submit: ${name} was not submitted: 这张票在会话里直接做，请用 --session (pf submit ${name} --session)`), '在会话里直接做，说一声就开始');
+      throw worded(new Error(`submit: ${name} was not submitted: 这张工单在会话里直接做，请用 --session (pf submit ${name} --session)`), '在会话里直接做，说一声就开始');
     }
     await submitReviewCheck(wi, name, laneRequires);
     if (!input.allowNoAcceptance) await submitAcceptanceCheck(wi, name, laneRequires);
     await submitAnalysisCheck(ctx.hub, wi, name, laneRequires);
     const missing = wi.status === wistatus.StatusNeedsOwner ? approvalMissing(wi, approve) : '';
-    if (missing !== '') throw worded(new Error(`submit: ${name}: ${missing}`), '这张票是 AI 建的，要维护者同意；刷新后点「确认并开跑」');
+    if (missing !== '') throw worded(new Error(`submit: ${name}: ${missing}`), '这张工单是 AI 建的，要维护者同意；刷新后点「确认并开跑」');
     await submitReady(ctx.hub, wi, name, approve);
     if (wistatus.PrepStatuses.includes(wi.status)) input.onReady?.();
   }
@@ -68,13 +68,13 @@ async function submitReviewCheck(wi: api.WorkItem, name: string, laneRequires: L
   const bundle = bundleOf(wi);
   if (bundle === '') {
     const [why, next, page] = releasePlanOf(wi.attrs).plan !== null
-      ? ['it is a version ticket', `Confirm its release: pf file release confirm ${name}`, '这是版本票，要维护者先在工单页点「确认发版」']
-      : ['a passed review binds one', reviewFirst(name), '这张票还没有工作流，先在会话里审查一次，审查通过时会绑上'];
+      ? ['it is a version ticket', `Confirm its release: pf file release confirm ${name}`, '这是版本工单，要维护者先在工单页点「确认发版」']
+      : ['a passed review binds one', reviewFirst(name), '这张工单还没有工作流，先在会话里审查一次，审查通过时会绑上'];
     throw worded(new Error(`submit: ${name} names no workflow (${why}), so it was not submitted.\n${next}`), page);
   }
   if (wi.status !== wistatus.StatusDraft || !(await laneRequires(wi.project ?? '', bundle, wi.lane_pin ?? null))) return;
   throw worded(new Error(`submit: ${name} is a draft whose plan is not reviewed yet, so it was not submitted.\n${reviewFirst(name)}`),
-    '这张票的方案还没审过，先在会话里审查一次再开跑');
+    '这张工单的方案还没审过，先在会话里审查一次再开跑');
 }
 
 export async function submitPrecheck(hub: AihubClient, wiID: string): Promise<{ name: string; wi: api.WorkItem | null }> {
@@ -88,23 +88,23 @@ export async function submitPrecheck(hub: AihubClient, wiID: string): Promise<{ 
   wi ??= {} as api.WorkItem;
   const name = displayName(wi.slug, wiID);
   if (wistatus.isTerminal(wi.status ?? '')) {
-    throw worded(new Error(`submit: ${name} is terminal (${wi.status}); no claim or resume can start`), '这张票已经结束，不能再开跑；要接着做就新建一张票');
+    throw worded(new Error(`submit: ${name} is terminal (${wi.status}); no claim or resume can start`), '这张工单已经结束，不能再开跑；要接着做就新建一张工单');
   }
   return { name, wi };
 }
 
 export const noWorkspace = '这台主机上没有这个项目的工作空间，或它已停用；到「设置 › 工作空间」处理后才能开跑';
 const claimWords: [code: string, match: RegExp, words: string][] = [
-  ['CORE-409', /^ALREADY_HELD /, '这张票已经在跑，不用再开'],
-  ['CORE-409', /^DEPENDENCY_BLOCKED /, '前置票还没完成，等它做完再开跑'],
+  ['CORE-409', /^ALREADY_HELD /, '这张工单已经在跑，不用再开'],
+  ['CORE-409', /^DEPENDENCY_BLOCKED /, '前置工单还没完成，等它做完再开跑'],
   ['DAEMON-409', /^ Host is paused/, '主机已暂停，到「管理主机」恢复后才能开跑'],
   ['DAEMON-409', /^ this Cell is draining/, '主机正在换 AIHub 地址，换好后才能开跑'],
-  ['DAEMON-409', /^ execution is disabled on this Cell/, '这台主机现在不接新票，先到「设置 › 工作空间」给它添加工作空间'],
+  ['DAEMON-409', /^ execution is disabled on this Cell/, '这台主机现在不接新工单，先到「设置 › 工作空间」给它添加工作空间'],
   ['DAEMON-409', /^ Workspace is disabled/, noWorkspace],
   ['DAEMON-412', /^/, noWorkspace],
-  ['DAEMON-414', /^ (WFC-123|lane_pin) /, '这台主机没有这张票的工作流，先装上它，或在会话里给票换一个工作流'],
-  ['DAEMON-409', / is (parked|paused), not ready$/, '这张票停着等人，先答复它'],
-  ['DAEMON-409', / is (running|wrapping), not ready$/, '这张票已经在跑，不用再开'],
+  ['DAEMON-414', /^ (WFC-123|lane_pin) /, '这台主机没有这张工单的工作流，先装上它，或在会话里给工单换一个工作流'],
+  ['DAEMON-409', / is (parked|paused), not ready$/, '这张工单停着等人，先答复它'],
+  ['DAEMON-409', / is (running|wrapping), not ready$/, '这张工单已经在跑，不用再开'],
 ];
 function holdWords(held: string): string {
   const [, component, holder] = /^component (?:[^\s:]+:)?(\S+) is taken by (\S+) \(\w+\)$/.exec(held) ?? [];
@@ -113,7 +113,7 @@ function holdWords(held: string): string {
   if (first) return `等 ${first} 做完：它是底层改动，先跑`;
   const max = /^project \S+ runs (\d+) work items, its max_running$/.exec(held)?.[1];
   if (max) return `项目同时最多跑 ${max} 张，等空位`;
-  return held.startsWith('waits for the primary host ') ? `这张票只能在执行人的主力主机上跑，到那台主机上开跑（${held}）` : held;
+  return held.startsWith('waits for the primary host ') ? `这张工单只能在执行人的主力主机上跑，到那台主机上开跑（${held}）` : held;
 }
 export function refusalWords(err: unknown): string | undefined {
   const ae = asPfError(err);
@@ -132,7 +132,7 @@ export async function submitRefusal(hub: AihubClient, name: string, err: unknown
   if (!ae.extra || errorReason(ae) !== 'DEPENDENCY_BLOCKED') return say(new PfError(ae.code, detail, ae.extra));
   const { guidance, blockers } = await submitBlockedGuidance(hub, name);
   const named = blockers.length > 0 ? ` ${blockers.join('、')} ` : '';
-  return worded(new PfError(ae.code, `${detail}; ${guidance}`, ae.extra), `前置票${named}还没完成，等它做完再开跑`);
+  return worded(new PfError(ae.code, `${detail}; ${guidance}`, ae.extra), `前置工单${named}还没完成，等它做完再开跑`);
 }
 
 async function submitBlockedGuidance(hub: AihubClient, name: string): Promise<{ guidance: string; blockers: string[] }> {
@@ -176,7 +176,7 @@ export async function submitAcceptanceCheck(wi: api.WorkItem, name: string, lane
     'and its lane requires one (LANE.md `acceptance`, default required), so it was not submitted.\n' +
     'This ticket needs interaction first: settle its acceptance in the session and write it into the ticket ' +
     `(pf file edit ${name} --content @file), then submit.\n` +
-    `To submit it without acceptance anyway: pf submit ${name} --allow-no-acceptance`), '票里没有验收，先在会话里补上');
+    `To submit it without acceptance anyway: pf submit ${name} --allow-no-acceptance`), '工单里没有验收，先在会话里补上');
 }
 
 export async function submitAnalysisCheck(hub: AihubClient, wi: api.WorkItem, name: string, laneRequires: LaneRequires): Promise<void> {
@@ -186,7 +186,7 @@ export async function submitAnalysisCheck(hub: AihubClient, wi: api.WorkItem, na
   if (await wiHasReleaseProgress(hub, name)) return;
   throw worded(new Error(`submit: ${name} has no analysis section (no content under \`## 分析\` or \`## Analysis\`), ` +
     'and its lane requires acceptance (LANE.md `acceptance`, default required), so it was not submitted.\n' +
-    `Write the section, then review its plan: ${reviewCommand(name)}`), '票里没有「分析」，先在会话里补上，再审查一次方案');
+    `Write the section, then review its plan: ${reviewCommand(name)}`), '工单里没有「分析」，先在会话里补上，再审查一次方案');
 }
 
 const PROGRESS_EVENTS = new Set(['session_claimed', 'session_attached', 'session_paused', 'session_ended', 'session_superseded', 'wi_resumed']);

@@ -145,7 +145,7 @@ test('shows per-account quota windows matching Settings format, update clock, an
 test('ranks tickets excluding main sessions and groups actors into main, step, butler, liaison, and ad-hoc harnesses', async ({ page }) => {
   await openUsagePage(page);
 
-  const ticketsCard = card(page, '哪张票用得多');
+  const ticketsCard = card(page, '哪张工单用得多');
   await expect(ticketsCard.locator('header > small')).toHaveText('主会话除外');
   const ticketRows = await ticketsCard.locator('.dash-rank-row').evaluateAll(nodes =>
     nodes.map(node => [

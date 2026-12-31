@@ -130,7 +130,7 @@ function TicketsCard({ page, model }: { page: DashboardPageProps; model: UsageMo
     onClick: entry && (() => page.onOpenDrawer({ kind: 'ticket', hub: entry.hub, id: entry.ticket.id, fallback: entry })),
   }));
   const listing = page.reads.tickets.some(slice => slice.reading && !slice.value);
-  return <Tile cols={4} title="哪张票用得多" note="主会话除外">
+  return <Tile cols={4} title="哪张工单用得多" note="主会话除外">
     {listing ? <Loading what="工单" /> : <SliceBody slice={page.reads.usage} what="工单用量" empty={rows.length === 0} emptyText="这段时间没有记到工单用量。">
       <RankBars rows={rows} stack format={formatTokens} />
     </SliceBody>}

@@ -79,12 +79,12 @@ export type Blocker = { slug: string; status: string };
 const ended: Record<string, string> = { failed: '已失败', canceled: '已取消' };
 export function waitingWords(blockers: readonly Blocker[]): string | undefined {
   const open = blockers.filter(({ status }) => !ended[status]).map(({ slug }) => slug);
-  return [...blockers.filter(({ status }) => ended[status]).map(({ slug, status }) => `前置票 ${slug} ${ended[status]}`),
+  return [...blockers.filter(({ status }) => ended[status]).map(({ slug, status }) => `前置工单 ${slug} ${ended[status]}`),
     ...(open.length ? [`等 ${open.join('、')} 完成`] : [])].join('；') || undefined;
 }
 export const startable = (status: string, reason?: string) => status === 'ready' && !reason;
 function readyState({ workflow, waitsOnOwner, closed, blockers, read, listed, unread }: NonNullable<CardStatusFacts['ready']>): CardState {
-  if (!workflow && waitsOnOwner) return { status: 'awaiting_check', group: 'queue', reason: '已经做完，等你核对；核对通过后关票' };
+  if (!workflow && waitsOnOwner) return { status: 'awaiting_check', group: 'queue', reason: '已经做完，等你核对；核对通过后关工单' };
   if (!workflow) return { status: 'ready', group: 'queue', reason: '没有工作流，不能开跑：要先在会话里审查一次' };
   if (closed) return { status: 'ready', group: 'queue', reason: closed };
   const held = waitingWords(blockers) ?? listed?.reason ?? (read ? undefined : unread ?? '正在读就绪队列');

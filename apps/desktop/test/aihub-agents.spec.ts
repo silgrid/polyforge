@@ -127,7 +127,7 @@ test('Agent: the last 24 hours and every running butler, or all; three numbers o
   await expect(pager(page)).toContainText('第 1–25 条，共 27 条');
   await expect(table(page).getByRole('columnheader')).toHaveText(['Agent', '项目', '主机', 'harness · 模型', '状态', '写信']);
   await expect(row(page, 'Claude 历史').getByRole('cell').nth(4)).toHaveText('在忙，已 12 分钟');
-  await expect(row(page, '#286 的启动智能体').getByRole('cell')).toHaveText(['#286 的启动智能体', 'polyforge', '我的 dev-1', '—', '在等主人确认，已 4 分钟', '写信']);
+  await expect(row(page, '#286 的启动智能体').getByRole('cell')).toHaveText(['#286 的启动智能体', 'polyforge', '我的 dev-1', '—', '在等你确认，已 4 分钟', '写信']);
   await expect(row(page, '#12 的启动智能体').getByRole('cell')).toHaveText(['#12 的启动智能体', 'web', '王 · wang-mac', '—', '在忙', '写信']);
   await expect(row(page, '未命名会话').getByRole('cell')).toHaveText(['未命名会话', 'web', '王 · wang-mac', 'Claude Code · claude-opus-5-5', '主机失联，已 18 分钟', '写信']);
   await expect(row(page, '帮我看看昨晚的构建为什么红了').getByRole('cell')).toHaveText(

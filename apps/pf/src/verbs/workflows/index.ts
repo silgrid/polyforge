@@ -75,7 +75,7 @@ async function trial(cli: CliContext, args: string[]) {
     for (const { path, status, steps, end, at, reason, engine, extra } of result.paths) {
       const shown = { pass: [...steps, ...end && end !== 'done' ? [end] : []].join(' → '), fail: at ? `停在 ${at}` : '', na: `（${reason}）` }[status];
       print(`${wide({ pass: '通过', fail: '没通过', na: '不适用' }[status], 8)}${wide(LANE_TRIAL_PATHS[path], 14)}${shown}`.trimEnd());
-      for (const why of engine) print(`${indent}真票的检查：${why}`);
+      for (const why of engine) print(`${indent}真工单的检查：${why}`);
       for (const why of extra) print(`${indent}试跑另查的：${why}`);
     }
     for (const why of result.problems) print(`试跑另查的：${why}`);

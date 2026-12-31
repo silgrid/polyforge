@@ -531,7 +531,7 @@ An AIHub admin does this once:
 
 ```json
 {
-  "display_information": { "name": "Polyforge", "description": "队友找你、你的票停下来问你、做完了，都私信告诉你", "background_color": "#1f2937" },
+  "display_information": { "name": "Polyforge", "description": "队友找你、你的工单停下来问你、做完了，都私信告诉你", "background_color": "#1f2937" },
   "features": {
     "app_home": { "home_tab_enabled": false, "messages_tab_enabled": true, "messages_tab_read_only_enabled": false },
     "bot_user": { "display_name": "Polyforge", "always_online": false },

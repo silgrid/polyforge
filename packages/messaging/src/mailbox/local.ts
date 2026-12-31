@@ -184,7 +184,7 @@ export function createLocal({
     if (toButlerBox) {
       target = butlerRoute(target, workItem, butlerTicketOf(actor.address));
       if (target === OwnerLocalAddress && actor.source === 'user') {
-        const reason = workItem === undefined ? '没写是哪张票，请在会话里问' : '这张票没在跑，请用「开聊」';
+        const reason = workItem === undefined ? '没写是哪张工单，请在会话里问' : '这张工单没在跑，请用「开聊」';
         throw new PfError('CORE-409', reason);
       }
     }

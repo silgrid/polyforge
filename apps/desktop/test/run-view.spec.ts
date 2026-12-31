@@ -381,7 +381,7 @@ const pendingAsk = [{ id: 'q473', at: new Date().toISOString(), slug: 'polyforge
 
 async function preserved(detail: Locator, page: Page) {
   const selected = detail.getByRole('region', { name: '选中步骤' });
-  await expect(selected.getByRole('list', { name: '整票决定' })).toContainText('送验');
+  await expect(selected.getByRole('list', { name: '整张工单决定' })).toContainText('送验');
   await expect(selected.getByRole('list', { name: '决定台账' })).toContainText('缺证据');
   await expect(selected.getByRole('list', { name: '决定台账' })).toContainText('report.txt');
   await expect(selected.getByRole('list', { name: '决定台账' })).toContainText('再看一遍');
@@ -803,10 +803,10 @@ test('等待管家不单独占需要人处理块，整票决定收在步骤卡�
   await expect(detail.getByRole('region', { name: '需要人处理' })).toHaveCount(0);
   await expect(detail.getByText('等待管家', { exact: true })).toHaveCount(0);
   const selected = detail.getByRole('region', { name: '选中步骤' });
-  await expect(selected.getByRole('list', { name: '整票决定' })).toContainText('送验');
+  await expect(selected.getByRole('list', { name: '整张工单决定' })).toContainText('送验');
   const [card, whole] = await Promise.all([
     selected.locator('.run-step-card').boundingBox(),
-    selected.locator('.run-step-more', { hasText: '整票决定' }).boundingBox(),
+    selected.locator('.run-step-more', { hasText: '整张工单决定' }).boundingBox(),
   ]);
   expect(whole!.y).toBeGreaterThanOrEqual(card!.y + card!.height);
 });

@@ -66,7 +66,7 @@ test('没通过：默认打开没通过的那条，两类检查分开写，点�
   await expect(result(page).getByRole('status')).toHaveText('试跑：2 条通过，1 条没通过，1 条不适用');
   await expect(path(page, '返工 没通过')).toHaveAttribute('aria-pressed', 'true');
   await expect(result(page).getByText('停在 merge', { exact: true })).toBeVisible();
-  const engine = result(page).getByRole('list', { name: '真票的检查' }), extra = result(page).getByRole('list', { name: '试跑另查的' });
+  const engine = result(page).getByRole('list', { name: '真工单的检查' }), extra = result(page).getByRole('list', { name: '试跑另查的' });
   await expect(engine.getByRole('listitem')).toHaveText(failing.paths[1]!.engine);
   await expect(extra.getByRole('listitem')).toHaveText(failing.paths[1]!.extra);
   await unchecked(page);

@@ -59,7 +59,7 @@ test('a run without progress wakes its butler once with the reason, then parks w
   const x = await setup(t);
   assert.deepEqual(x.kinds(), ['run.opened']);
   await x.check();
-  assert.deepEqual(x.stuck(), [{ kind: 'run.stuck', wi, data: { step: '', round: 0, reason: '你这一轮已经结束，票没有新进展' } }]);
+  assert.deepEqual(x.stuck(), [{ kind: 'run.stuck', wi, data: { step: '', round: 0, reason: '你这一轮已经结束，工单没有新进展' } }]);
   assert.equal(x.guard.get(wi).status, 'active');
   for (let i = 0; i < 3; i++) await x.check();
   assert.equal(x.stuck().length, 1);

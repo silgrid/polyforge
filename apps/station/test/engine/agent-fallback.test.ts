@@ -417,7 +417,7 @@ test('what goes on to a third model is what the first was at, after an update to
     fail(w.latest(second), '503: overloaded');
     const said = w.latest(await next(second)).prompts[0]!;
     assert.match(said, asked ? /主机写的。\n\n最后的要求：\n\n改好登录\n\n没做完的来信：\n\n\[local message [\s\S]*接口也看一下/ : /主机写的。\n\n没做完的来信：\n\n\[local message [\s\S]*接口也看一下/);
-    assert.equal(said.split('主人的会话发来的信。').length, 2, said);
+    assert.equal(said.split('用户的会话发来的信。').length, 2, said);
   }
 });
 

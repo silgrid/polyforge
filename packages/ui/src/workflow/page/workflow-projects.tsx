@@ -307,7 +307,7 @@ export function WorkflowProjects({ name, header, models, lanes, settings, data }
   }));
   return <section className="wf-agent" aria-label="按项目单独设置">
     <h2>按项目单独设置</h2>
-    <p className="wf-muted">没写的都用默认的。只存在这台主机上，不进工作流版本，没有票的运行也用这些。补充说明要点「保存」，别的改了马上存。</p>
+    <p className="wf-muted">没写的都用默认的。只存在这台主机上，不进工作流版本，没有工单的运行也用这些。补充说明要点「保存」，别的改了马上存。</p>
     {cells.map(cell => cell.issue && <p key={cell.profile} className="wf-muted">{cell.profile}：{cell.issue.error}</p>)}
     {!current?.data || read.length < projects.length
       ? <ReadState loading={loading || !current?.failure} error={current?.failure} what="项目设置" onRetry={refresh} />

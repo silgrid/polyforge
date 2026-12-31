@@ -346,7 +346,7 @@ test('the owner answer on this ticket lets missing items through and the result 
   await x.ready();
   const { seq } = x.guard.get(x.wi);
   for (const perOwner of ['other', 'nobody']) {
-    await assert.rejects(x.merge({ heads: x.heads, perOwner }), { code: 'DAEMON-400', detail: `不能放行：${perOwner} 不是所有者对这张票的正式答复` });
+    await assert.rejects(x.merge({ heads: x.heads, perOwner }), { code: 'DAEMON-400', detail: `不能放行：${perOwner} 不是用户对这张工单的正式答复` });
   }
   assert.equal(x.guard.get(x.wi).seq, seq);
   await x.refused(['- 缺 file:artifacts/report.md：没有这个文件', unproven('r', head)]);

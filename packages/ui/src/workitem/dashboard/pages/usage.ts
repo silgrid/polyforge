@@ -239,7 +239,7 @@ function buildUsageTickets(
     if (!ref) return undefined;
     const key = `${ref.hub}/${ref.wi}`;
     const entry = entryMap.get(key);
-    return entry ? { key, entry, name: entry.ticket.title } : { key: 'unlisted', name: '不在列表里的票' };
+    return entry ? { key, entry, name: entry.ticket.title } : { key: 'unlisted', name: '不在列表里的工单' };
   });
 }
 

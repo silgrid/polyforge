@@ -53,7 +53,7 @@ export function TrialResult({ run, onPath, onAsk, readOnly }: {
         {LANE_TRIAL_PATHS[item.path]} <span className="pf-tag" data-tone={statusTone[item.status]}>{statusText[item.status]}</span></Button>)}
     </div>}
     {row && <p>{row.status === 'na' ? row.reason : row.status === 'pass' ? endText[row.end ?? 'done'] : row.at && `停在 ${row.at}`}</p>}
-    <Reasons title="真票的检查" lines={row?.engine ?? []}/>
+    <Reasons title="真工单的检查" lines={row?.engine ?? []}/>
     <Reasons title="试跑另查的" lines={[...trial.problems, ...row?.extra ?? []]}/>
     {!trial.ok && (readOnly ? <p>{`在电脑上打开，${ask}`}</p> : onAsk && <Button kind="primary" onClick={() => onAsk(trial)}>{ask}</Button>)}
     <small>{`只查产出、证据、交接和合并、完成时的检查对不对得上。没有查：${LANE_TRIAL_UNCHECKED}。`}</small>

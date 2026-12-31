@@ -455,7 +455,7 @@ export function ticketMail({
       const { hub, project } = original;
       const wi = service().store.sessions.get(sessionIDOf(target) ?? '')?.butler?.wi;
       const run = hub !== undefined && project !== undefined ? runForWi({ hub, project }, wi)?.run : undefined;
-      if (run?.status === 'done' || run?.status === 'fail') throw new PfError('CORE-409', hub === RunsScope.hub ? '这次运行已经结束' : '票已结束');
+      if (run?.status === 'done' || run?.status === 'fail') throw new PfError('CORE-409', hub === RunsScope.hub ? '这次运行已经结束' : '工单已结束');
       if (memberFor(target)) return;
       if (!target.startsWith('session:')) return;
       const id = target.slice('session:'.length);

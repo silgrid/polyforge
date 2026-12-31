@@ -91,7 +91,7 @@ test("the owner's permission sends a run past the rework limit once", async t =>
     { wi: w.wi, action: 'rework', target: 'after', why: 'owner allowed', perOwner, expect: w.guard.get(w.wi) });
   const before = w.guard.ledger(w.wi);
   for (const perOwner of ['nobody', 'other']) {
-    await assert.rejects(permit(perOwner), { code: 'DAEMON-400', detail: `不能放行：${perOwner} 不是所有者对这张票的正式答复` });
+    await assert.rejects(permit(perOwner), { code: 'DAEMON-400', detail: `不能放行：${perOwner} 不是用户对这张工单的正式答复` });
   }
   assert.deepEqual(w.guard.ledger(w.wi), before);
   const permitted = (await permit('mine')).run;
@@ -132,7 +132,7 @@ test('a park without its question is refused and changes nothing; the owner\'s p
   const before = w.guard.get(w.wi);
   for (const question of [undefined, '', ' \n']) {
     await assert.rejects(w.tools.call(butler(w.wi), '/run/decide', { wi: w.wi, action: 'park', why: 'engine: disk full', question, expect: before }),
-      { httpStatus: 400, detail: '停票要带上问题（question）：写明要所有者答什么' });
+      { httpStatus: 400, detail: '停下要带上问题（question）：写明要用户答什么' });
   }
   assert.deepEqual(w.guard.get(w.wi), before);
   assert.equal((await w.tools.pause(w.wi)).status, 'needs_owner');

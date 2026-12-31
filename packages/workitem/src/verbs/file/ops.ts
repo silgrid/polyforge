@@ -186,7 +186,7 @@ export async function moveToReady(hub: Pick<AihubClient, 'addDependency' | 'depe
       if (ae === null) throw new WrappedError(why, err);
       const restated = new PfError(ae.code, why + ae.detail, ae.extra);
       if (ae.httpStatus >= 500 || ae.code === ERROR_CODES.ErrAuthForbidden) throw restated;
-      throw worded(restated, `正文「依赖」一行写的前置票 ${blocking} 加不上，先在会话里改正这一行`);
+      throw worded(restated, `正文「依赖」一行写的前置工单 ${blocking} 加不上，先在会话里改正这一行`);
     }
   }
   const dead = await deadPredecessors(hub, wi.id);
@@ -194,7 +194,7 @@ export async function moveToReady(hub: Pick<AihubClient, 'addDependency' | 'depe
     const name = displayName(wi.slug, wi.id);
     throw worded(new PfError(ERROR_CODES.ErrCoreConflict, `${name} waits on ${dead.map((d) => `${d.slug} (${d.status})`).join(', ')}, which will never finish, so it was not moved to ready — ` +
       `remove the edge (${dead.map((d) => `pf file dep rm ${d.slug} ${name}`).join('; ')}) or change the plan`),
-      `前置票 ${dead.map((d) => `${d.slug} ${d.status === wistatus.StatusFailed ? '已失败' : '已取消'}`).join('、')}，不会再完成；去掉这条依赖或改方案`);
+      `前置工单 ${dead.map((d) => `${d.slug} ${d.status === wistatus.StatusFailed ? '已失败' : '已取消'}`).join('、')}，不会再完成；去掉这条依赖或改方案`);
   }
   const transition = { from: wi.status, to: wistatus.StatusReady, ...(note ? { note } : {}), ...(approve ? { approve: true } : {}) };
   try {
@@ -202,9 +202,9 @@ export async function moveToReady(hub: Pick<AihubClient, 'addDependency' | 'depe
   } catch (err) {
     const ae = asPfError(err);
     if (ae?.code === ERROR_CODES.ErrAuthForbidden) {
-      throw worded(ae, approve ? '这张票是 AI 建的，只有项目维护者或管理员能同意开跑，请他们来点' : '只有工单的报告人、项目维护者或管理员能确认这张票，请他们来点');
+      throw worded(ae, approve ? '这张工单是 AI 建的，只有项目维护者或管理员能同意开跑，请他们来点' : '只有工单的报告人、项目维护者或管理员能确认这张工单，请他们来点');
     }
-    if (ae !== null && changedMeanwhile(ae)) throw worded(ae, '这张票刚被别人改过，刷新后看一眼再试');
+    if (ae !== null && changedMeanwhile(ae)) throw worded(ae, '这张工单刚被别人改过，刷新后看一眼再试');
     throw err;
   }
 }

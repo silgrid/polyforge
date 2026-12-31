@@ -57,7 +57,7 @@ export function trialPrompt({ missing, paths, problems }: LaneTrial): string {
   }
   const lines = paths.filter(item => item.status === 'fail').map(item => [
     `${LANE_TRIAL_PATHS[item.path]}：${item.at ? `停在 ${item.at}` : '没通过'}`,
-    ...item.engine.map(line => `- 真票的检查：${line}`), ...item.extra.map(line => `- 试跑另查的：${line}`),
+    ...item.engine.map(line => `- 真工单的检查：${line}`), ...item.extra.map(line => `- 试跑另查的：${line}`),
   ].join('\n'));
   if (problems.length) lines.push(`不属于哪一条路：\n${problems.map(line => `- 试跑另查的：${line}`).join('\n')}`);
   return `请按下面的试跑结果改当前编辑副本。先看清是工作流没写对，还是 ${LANE_TRIAL_FILE} 写得和工作流不一样，再改该改的那一边，不要只把数据改成正好能过。${copyRules}\n\n${lines.join('\n\n')}`;

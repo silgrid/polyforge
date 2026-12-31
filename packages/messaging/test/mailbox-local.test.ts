@@ -561,8 +561,8 @@ test('a letter to butler goes to the butler of the running ticket it names, else
   assert.equal((await f.service.message(scope, bound.id))?.to, human);
 
   const kept = (await owner.inbox()).length;
-  await assert.rejects(owner.send({ to: box, text: 'q', ref: { wi: 'wi_ended' } }), { detail: '这张票没在跑，请用「开聊」' });
-  await assert.rejects(owner.send({ to: box, text: 'q' }), { detail: '没写是哪张票，请在会话里问' });
+  await assert.rejects(owner.send({ to: box, text: 'q', ref: { wi: 'wi_ended' } }), { detail: '这张工单没在跑，请用「开聊」' });
+  await assert.rejects(owner.send({ to: box, text: 'q' }), { detail: '没写是哪张工单，请在会话里问' });
   assert.equal((await owner.inbox()).length, kept, 'a refused letter is kept nowhere');
 
   const newcomer = '4faf1898-ea66-41bb-8a09-6fa48381bdee';

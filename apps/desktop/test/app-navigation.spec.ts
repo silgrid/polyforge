@@ -1327,7 +1327,7 @@ test('a desktop window at a phone\'s width keeps the desktop: the tab bar, the t
 });
 
 const ticket = { wi: 'wi_636', slug: 'polyforge#636', profile: 'default', project: 'polyforge', workspace: '/fixture/site' };
-const words = '用聊票技能和我聊 polyforge#636：先用三句话说清这张票要做什么，再一起把没定的地方定下来。';
+const words = '用聊票技能和我聊 polyforge#636：先用三句话说清这张工单要做什么，再一起把没定的地方定下来。';
 const chatDialog = (page: Page) => page.getByRole('dialog', { name: '选择会话开聊' });
 
 async function shot(page: Page, name: string) {

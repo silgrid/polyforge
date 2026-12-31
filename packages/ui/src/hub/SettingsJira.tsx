@@ -26,7 +26,7 @@ export function SettingsJira({ profile, admin, server = '' }: { profile: string;
   if (!jira) return current?.failure ? <SettingsSection title="Jira" className="pf-aihub-jira"><SettingBlock>
     <ReadState error={current.failure} onRetry={refresh} /></SettingBlock></SettingsSection> : null;
   const changed = () => { setLink(undefined); refresh(); };
-  return <SettingsSection title="Jira" className="pf-aihub-jira" help="连好后你新建的票，会自动在 Jira 里建一条，标题和状态也跟着更新。">
+  return <SettingsSection title="Jira" className="pf-aihub-jira" help="连好后你新建的工单，会自动在 Jira 里建一条，标题和状态也跟着更新。">
     {admin && <App profile={profile} jira={jira} server={server} onChanged={changed} />}
     {jira.connected && <MyAccount profile={profile} jira={jira} link={link} onLink={setLink} onUnlinked={changed} />}
   </SettingsSection>;
@@ -65,7 +65,7 @@ function App({ profile, jira, server, onChanged }: { profile: string; jira: Jira
         : <>先在 Atlassian 登记一个应用，步骤在 <a href={steps} target="_blank" rel="noreferrer">安装说明</a>。</>}</p></SettingBlock>
     </>}
     <ConfirmActionDialog action={confirm} title="断开 Jira？" confirmLabel="断开"
-      points={['所有人的连接都会清掉，票不再同步到 Jira。', '重新接上后，每个人要再连接一次；中间建的票不会补上。']}
+      points={['所有人的连接都会清掉，工单不再同步到 Jira。', '重新接上后，每个人要再连接一次；中间建的工单不会补上。']}
       onConfirm={() => disconnectJira(profile)} done={onChanged} />
   </>;
 }

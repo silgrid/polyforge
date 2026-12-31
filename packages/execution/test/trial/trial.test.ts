@@ -91,7 +91,7 @@ test('a step that hands off as done with something missing stops there', async (
 test('sending the work back more often than max_rework is stopped by the engine; going back to a tool step is no rework', async () => {
   const again = '{review: {handoff: {verdict: redo}}}, {build: {code: true}}, ';
   const text = `[{build: {code: true}}, ${again.repeat(2)}review, sync, verify, merge]`;
-  assert.deepEqual(await failure({ ...good, max_rework: 1 }, 'rework', text), { at: 'review', extra: [], engine: ['返工超过 1 次，引擎停票'] });
+  assert.deepEqual(await failure({ ...good, max_rework: 1 }, 'rework', text), { at: 'review', extra: [], engine: ['返工超过 1 次，引擎停下'] });
   assert.equal((await row(good, 'rework', text)).status, 'pass');
   const moved = '[{build: {code: true}}, review, sync, verify, {merge: {status: fail}}, sync, verify, merge]';
   assert.equal((await row({ ...good, max_rework: 0 }, 'normal', moved)).mergeChecks, 2);

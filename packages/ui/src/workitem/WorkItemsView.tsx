@@ -290,8 +290,8 @@ function CreateWorkItem({ workspace, pairs, initial, lanes: readLanes, projectSe
   const locked = Boolean(state.sending || state.unknown);
   const close = () => onClose(Boolean(state.unknown));
 
-  const opening = (project: string, profile: string) => `我要在项目 ${project}（AIHub ${profile}）下建一张工单。请按 ticket-talk 技能聊清楚再建票；`
-    + `建好后给出票号（${project}#编号）。\n\n想做的事：${[goal.trim(), content.trim()].filter(Boolean).join('\n')}`;
+  const opening = (project: string, profile: string) => `我要在项目 ${project}（AIHub ${profile}）下建一张工单。请按 ticket-talk 技能聊清楚再建工单；`
+    + `建好后给出工单号（${project}#编号）。\n\n想做的事：${[goal.trim(), content.trim()].filter(Boolean).join('\n')}`;
   const session = useSessionOpening(onFileInSession && ((path, draft) => { onFileInSession(path, draft); onClose(false); }), '在会话里建',
     pair?.project ? opening(pair.project, pair.profile) : '');
   const unknownText = '无法确认工单是否已创建，请核对列表，勿重复创建。';
@@ -343,9 +343,9 @@ function CreateWorkItem({ workspace, pairs, initial, lanes: readLanes, projectSe
     <Field label="目标"><textarea ref={continueMarkdownLists} aria-label="目标" required rows={5} value={content} readOnly={locked}
       placeholder="要交付什么？如何验收？" onChange={event => setContent(event.target.value)} /></Field>
     <Field label="工作流" hint={local
-      ? '本地工作流只在这台主机上有：别的主机找不到它，认领过的票也只有同样内容的主机能接手。'
+      ? '本地工作流只在这台主机上有：别的主机找不到它，认领过的工单也只有同样内容的主机能接手。'
       : customized
-        ? '改过的内置工作流只在这台主机上有：还没认领的票，哪台主机先认领就用哪台当时在用的那份；认领以后，没有同样内容的主机接不了手。'
+        ? '改过的内置工作流只在这台主机上有：还没认领的工单，哪台主机先认领就用哪台当时在用的那份；认领以后，没有同样内容的主机接不了手。'
         : undefined}>
       <select aria-label="工作流" value={lane} disabled={locked} onChange={event => setChosenLane(event.target.value)}>
         <option value="">先不选，存为草稿</option>

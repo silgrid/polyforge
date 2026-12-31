@@ -45,7 +45,7 @@ function readReview(content: string, skip: string, by: string, now: Date): { ver
   if ((trimSpace(content) === '') === (trimSpace(skip) === '')) throw badInput('要么给审查结论（content），要么给免审查的原话（skip），只能给一种');
   if (trimSpace(skip) !== '') {
     const words = trimSpace(skip).replace(/\s*\n\s*/g, ' ');
-    return { verdict: 'waived', text: `免审查（${now.toISOString().slice(0, 10)}，${trimSpace(by) || 'owner'}）：${words}` };
+    return { verdict: 'waived', text: `免审查（${now.toISOString().slice(0, 10)}，${trimSpace(by) || '用户'}）：${words}` };
   }
   const lines = trimSpace(content).split('\n');
   if (trimSpace(lines[0]!) === TicketReviewHeading) lines.shift();
@@ -117,7 +117,7 @@ async function checkProblems(ports: ReviewPorts, t: Ticket, lane: string, scope:
   if (header === null) out.push(`${t.bundle_name === '' ? '默认' : '绑定的'}工作流 ${lane} 在本机不可用`);
   else out.push(...laneFitProblems(header.fits, scope.paths, (repo, key) => confPaths(ports, t.project, repo, key)).map(p => `工作流 ${lane} 不适用：${p}`));
   out.push(...acceptanceProblems(t.content), ...scope.problems);
-  for (const w of await deadPredecessors(ports.hub, t.id)) out.push(`前置票 ${w.slug} 是 ${w.status}，不会再完成：先解除依赖或改方案`);
+  for (const w of await deadPredecessors(ports.hub, t.id)) out.push(`前置工单 ${w.slug} 是 ${w.status}，不会再完成：先解除依赖或改方案`);
   return out;
 }
 
@@ -130,7 +130,7 @@ async function writeFacts(ports: ReviewPorts, wi: string, scope: ChangeScope): P
   } catch (err) {
     const known = asPfError(err);
     if (known?.code !== ERROR_CODES.ErrCoreConflict) throw err;
-    throw new PfError(known.code, `这张票正由另一次审查占着，什么都没有写；最多等 300 秒再运行一次：${known.detail}`, known.extra);
+    throw new PfError(known.code, `这张工单正由另一次审查占着，什么都没有写；最多等 300 秒再运行一次：${known.detail}`, known.extra);
   }
   try {
     await hub.writeAnalysisFacts(wi, { components: scope.components, foundational: scope.foundational });
@@ -148,14 +148,14 @@ export async function ticketReviewRoute(ports: ReviewPorts, req: RouteRequest): 
   const { hub } = ports;
   const t = await readTicket(hub, ref);
   if (t.status !== StatusDraft && t.status !== StatusNeedsOwner && t.status !== StatusReady) {
-    throw new PfError(ERROR_CODES.ErrDaemonConflict, `${t.slug} 是 ${t.status}，只有草稿、等你确认和还没被领的就绪票能审查`);
+    throw new PfError(ERROR_CODES.ErrDaemonConflict, `${t.slug} 是 ${t.status}，只有草稿、等你确认和还没被领的就绪工单能审查`);
   }
-  if (releasePlanOf(t.attrs).plan !== null) throw new PfError(ERROR_CODES.ErrDaemonConflict, `${t.slug} 是版本票，走「确认发布」，不做方案审查`);
+  if (releasePlanOf(t.attrs).plan !== null) throw new PfError(ERROR_CODES.ErrDaemonConflict, `${t.slug} 是版本工单，走「确认发布」，不做方案审查`);
   const lane = laneName(ports, t);
   const scope = changeScopeOf(t.content);
   const problems = await checkProblems(ports, t, lane, scope);
   if (problems.length > 0) {
-    throw new PfError(ERROR_CODES.ErrDaemonConflict, `${t.slug} 没有通过检查，票没有改动：\n${problems.map(p => `- ${p}`).join('\n')}`,
+    throw new PfError(ERROR_CODES.ErrDaemonConflict, `${t.slug} 没有通过检查，工单没有改动：\n${problems.map(p => `- ${p}`).join('\n')}`,
       new GoRawJSON(JSON.stringify({ reason: TicketReviewChecksFailed, problems })));
   }
   await writeFacts(ports, t.id, scope);

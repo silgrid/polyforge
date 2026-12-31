@@ -59,7 +59,7 @@ test('a cancel AIHub refuses leaves the running step alone; once paused the tick
   await w.hub.cancel(queued);
   await w.hub.pause(wi);
   await w.hub.cancel(wi);
-  assert.match((await told(w, opener)).text, /note#1（wi_t1）没做成：owner 取消/);
+  assert.match((await told(w, opener)).text, /note#1（wi_t1）没做成：用户取消/);
   await quiet();
   assert.equal(letters(w, opener).length, 1);
 });
