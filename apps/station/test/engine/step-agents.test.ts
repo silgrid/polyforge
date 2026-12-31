@@ -284,18 +284,36 @@ test('an agent that was too busy to stop is stopped while any of the tasks it ha
 });
 
 test('an agent that was too busy to stop is stopped on the model that took over', T, async t => {
-  const { w, wi, up, next } = await ticket(t), step = await w.step(wi, 'write');
+  const { w, wi, up } = await ticket(t), step = await w.step(wi, 'write');
   await switching(w);
   const id = idIn(await w.ok(step, 'agent', 'start', '--agent', '换着来', '--text', '看改动')), first = await up(id, '看改动');
   const { taken, free } = await interject(w, id);
+  const { promise: refused, resolve } = Promise.withResolvers<void>(), write = process.stderr.write.bind(process.stderr);
+  t.mock.method(process.stderr, 'write', (line: string) => {
+    if (line.startsWith(`${id}: `)) resolve();
+    return write(line);
+  });
   step.exit();
-  await eventually(() => next('write'));
+  await refused;
   free();
   await taken;
   first.fail('402: You have hit your usage limit.');
   const heir = await takenOver(w, id);
   await up(heir, '看改动');
   await stopped(w, heir);
+});
+
+test('an agent whose model runs out while a stop waits for it is stopped, and no other model takes over', T, async t => {
+  const { w, wi, up } = await run(t), step = await w.step(wi, 'write');
+  await switching(w);
+  const id = idIn(await w.ok(step, 'agent', 'start', '--agent', '换着来', '--text', '看改动')), first = await up(id, '看改动');
+  const { taken, free } = await interject(w, id), stopping = w.services.stopAgent(id);
+  free();
+  await taken;
+  first.fail('402: You have hit your usage limit.');
+  await stopping;
+  assert.equal(first.closed, true);
+  assert.equal(w.services.sessions.store.sessions.get(id)!.handedTo, undefined);
 });
 
 test('a stop waits for an agent that is being archived, and fails when that does', T, async t => {

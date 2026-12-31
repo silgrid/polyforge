@@ -151,7 +151,7 @@ export function createHandBack({ mailbox, session, letters, log, takesOver }: {
       const failed = state.error && !(aborted && child.stopped) ? `出错停下了：${state.error}` : aborted ? stoppedWords : undefined;
       const { error, resetsAt } = state, open = unanswered(id), asked = mailbox().lettersIn(boxOf(id)).find(row => row.id === opener && row.task);
       state.error = undefined;
-      if (failed && error && !child.stopped && (asked || (open.length > 0 && worksOn(open, opener))) && takesOver(id, { error, resetsAt })) {
+      if (failed && error && !child.stopped && !state.halting && (asked || (open.length > 0 && worksOn(open, opener))) && takesOver(id, { error, resetsAt })) {
         if (asked) mailbox().taken(boxOf(id), asked.id);
         return;
       }
