@@ -36,11 +36,16 @@ export function firstHarness(sessionDefaults: Host['sessionDefaults']) {
   return sessionDefaults?.find(row => harnesses.some(id => id === row.harness) && row.permission?.presets.length);
 }
 
+export function defaultsFor(models: readonly AgentModel[] | undefined, sessionDefaults: Host['sessionDefaults']) {
+  const harness = models?.[0]?.harness;
+  return harness ? sessionDefaults?.find(row => row.harness === harness) : firstHarness(sessionDefaults);
+}
+
 export function AgentPicks({ agent, busy, harnessCatalogs, sessionDefaults, onChange }: Host & { agent: Picks; busy: boolean; onChange: (picks: Picks) => Promise<unknown> }) {
   const { models = [], access } = agent, harness = models[0]?.harness;
   const change = useWhole({ models, access }, picks => onChange({ ...picks, models: picks.models.length ? picks.models : undefined }));
 
-  const defaults = harness ? sessionDefaults?.find(row => row.harness === harness) : firstHarness(sessionDefaults);
+  const defaults = defaultsFor(models, sessionDefaults);
   const presets = defaults?.permission?.presets ?? [];
   const refused = harness ? presets.filter(preset => !preset.available) : [];
   const accessOptions = [follow, ...presets.map(preset => refused.includes(preset)

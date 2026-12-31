@@ -35,7 +35,7 @@ export function AgentsPage({ client, icon: Icon, onStart, onTalk, asked, onAsked
   asked?: string;
   onAsked: () => void;
 }) {
-  const { agents, drafts, handover, error, change, reload } = useAgents(client);
+  const { agents, drafts, handover, timers, error, change, reload, refresh } = useAgents(client);
   const page = useRef<HTMLElement>(null);
   const [selected, setSelected] = useState<string>();
   const [query, setQuery] = useState('');
@@ -67,6 +67,8 @@ export function AgentsPage({ client, icon: Icon, onStart, onTalk, asked, onAsked
   }, [asked]);
 
   const restartTag = ({ id, fixed }: Agent) => fixed && onDutyRow(sessions.rows, id)?.outdated && <span className="pf-tag" data-tone="amber">重启后生效</span>;
+  const hasTimers = (id: string) => Boolean(timers?.[id]?.on && timers[id]!.timers.length);
+  const deletingTimers = Boolean(deleting.subject && timers?.[deleting.subject.id]?.timers.length);
 
   /** Kept by the page: an agent shown again is still locked while a setting of it is being saved. */
   const lock = (id: string) => ({ saving: saving.includes(id), hold: async (save: () => Promise<unknown>) => {
@@ -105,19 +107,27 @@ export function AgentsPage({ client, icon: Icon, onStart, onTalk, asked, onAsked
           </section>}
           {kinds.map(({ label, rows }) => <section key={label} aria-label={label}><h2>{label}</h2>
             {rows.map(row => <button key={row.id} type="button" className="pf-list-row" aria-pressed={row === agent} onClick={() => setSelected(row.id)}>
-              <AgentFace agent={row} /><span className="agents-row-name"><strong>{row.name}</strong>{row.onDuty && <span className="pf-tag" data-tone="blue">值守</span>}{changedTag(row)}{restartTag(row)}{row.callable && <span className="pf-tag">AI 可派</span>}</span>
+              <AgentFace agent={row} />
+              <span className="agents-row-name">
+                <strong>{row.name}</strong>
+                {row.onDuty && <span className="pf-tag" data-tone="blue">值守</span>}
+                {hasTimers(row.id) && <span className="pf-tag">定时</span>}
+                {changedTag(row)}
+                {restartTag(row)}
+                {row.callable && <span className="pf-tag">AI 可派</span>}
+              </span>
               <span className="agents-work">{workSummary(sessions.rows.filter(({ agent }) => agent?.id === row.id), sessions.activity)}</span>
               {row.note && <small>{row.note}</small>}</button>)}
           </section>)}
           {!kinds.length && <p className="agents-empty">没有匹配的智能体。</p>}
         </nav>
-        {agent && <AgentDetail key={agent.id} picked={selected} {...settings} {...lock(agent.id)} hostHandover={handover} agent={agent} icon={Icon} change={change} sessions={sessions} onStart={onStart} onTalk={onTalk}
+        {agent && <AgentDetail key={agent.id} picked={selected} {...settings} {...lock(agent.id)} hostHandover={handover} agent={agent} timers={timers?.[agent.id]} icon={Icon} change={change} onRefresh={refresh} sessions={sessions} onStart={onStart} onTalk={onTalk}
           editing={opening.busy} onEdit={() => edit(agent.id)}
           onDelete={() => deleting.ask(agent)} onBack={back} />}
       </div>}
     </div>}
     <ConfirmActionDialog action={deleting} title={`删除「${deleting.subject?.name}」？`} points={['已经打开的会话不受影响。',
-      `历史版本${drafts.some(row => row.id === deleting.subject?.id) ? '、没保存的修改' : ''}和编辑它的聊天一起删掉。`]} confirmLabel="删除"
+      `历史版本${drafts.some(row => row.id === deleting.subject?.id) ? '、没保存的修改' : ''}${deletingTimers ? '、定时器' : ''}和编辑它的聊天一起删掉。`]} confirmLabel="删除"
       onConfirm={({ id }) => change({ action: 'delete', id })} done={back} />
     <ConfirmActionDialog action={dropping} title={dropping.subject ? `${dropLabel(dropping.subject)}「${draftName(dropping.subject)}」？` : ''}
       points={[dropping.subject?.fresh ? '这份草稿和这里的聊天都会删掉。' : '没保存的修改会删掉，已保存的不受影响。聊天留着，下次编辑接着用。']} confirmLabel={dropping.subject ? dropLabel(dropping.subject) : ''}

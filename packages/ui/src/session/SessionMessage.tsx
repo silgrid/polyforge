@@ -296,19 +296,21 @@ export const MessageRow = memo(function MessageRow({ value, switchedName, switch
   const quoted = assistant ? undefined : readQuoted(own);
   const sent = assistant ? undefined : sentAttachments(quoted?.own ?? own);
   const timed = value.timestamp !== undefined && (!assistant || final) && !streaming;
+  const scheduled = !assistant && Boolean(value.requestId?.startsWith('timer:'));
   const canCopy = !streaming && Boolean(value.text.trim());
   const { row, shown, tap: press } = useTapped();
   const time = timed && !named && (!quietTime || shown)
     ? <time dateTime={new Date(value.timestamp!).toISOString()}>{dateMinute(value.timestamp!)}</time> : null;
   const tap = canCopy || edit || fork || (timed && quietTime) ? press : undefined;
   if (assistant && !value.text && !value.images && !thinking) return null;
-  const toolbar = (canCopy || time || edit || fork) && <div className="session-message-actions" role="group" aria-label="消息操作">
+  const toolbar = (canCopy || time || scheduled || edit || fork) && <div className="session-message-actions" role="group" aria-label="消息操作">
     {canCopy && <CopyButton className="session-plain" title="复制消息" text={quoted ? [quoted.body, quoted.own, value.text.slice(own.length).trim()].filter(Boolean).join('\n\n') : value.text} onFailed={() => onError('复制失败，请手动复制。')} />}
     {edit && actions && (edit === 'editing'
       ? <button className="session-plain" type="button" title="取消编辑" data-active onClick={actions.cancelEdit}><SessionIcon name="close" />取消</button>
       : <EditButton value={value} actions={actions} />)}
     {fork && actions && value.entryId !== undefined && <ForkButton entryId={value.entryId} before={Boolean(value.harness)} actions={actions} busy={fork === 'busy'} />}
     {time}
+    {scheduled && <span className="pf-tag">定时发出</span>}
   </div>;
   return <article ref={row} className="session-message" data-role={value.role} data-streaming={streaming || undefined} id={targetId}
     data-from={named ? 'you' : undefined}
