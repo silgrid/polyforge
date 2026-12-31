@@ -27,10 +27,10 @@
 
 .dash-plot-box { width: 100%; min-width: 0; }
 .dash-plot { display: block; max-width: 100%; height: auto; overflow: visible; }
-.dash-plot text { font-family: var(--font); font-size: 12px; fill: var(--muted); }
+.dash-plot text { font-family: var(--font); font-size: calc(12px * var(--pf-ui-scale, 1)); fill: var(--muted); }
 .dash-plot .ax { font-variant-numeric: tabular-nums; }
 .dash-plot .val { fill: var(--text); font-weight: 500; }
-.dash-plot .name { fill: var(--text); font-size: 13px; }
+.dash-plot .name { fill: var(--text); font-size: calc(13px * var(--pf-ui-scale, 1)); }
 .dash-plot .grid { stroke: var(--grid); }
 .dash-plot .base { stroke: var(--axis); }
 .dash-plot .now { stroke: var(--c1); stroke-width: 1.5; }
@@ -68,7 +68,7 @@
   color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1));
 }
 .dash-legend > span { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
-.dash-legend i { width: 10px; height: 10px; border-radius: 3px; }
+.dash-legend i { width: 10px; height: 10px; border-radius: var(--r4); }
 .dash-legend i[data-kind='line'] { width: 14px; height: 3px; border-radius: 2px; }
 .dash-legend i[data-kind='dots'] {
   width: 16px; height: 4px; border-radius: 0;
@@ -80,7 +80,7 @@
   display: inline-flex; align-items: center; gap: 3px;
   color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1));
 }
-.dash-scale-key i { width: 12px; height: 12px; border-radius: 3px; }
+.dash-scale-key i { width: 12px; height: 12px; border-radius: var(--r4); }
 .dash-scale-key span { padding-inline: 3px; }
 
 .dash-rank { display: grid; gap: 2px; margin: 0 -8px; padding: 0; list-style: none; }
@@ -104,7 +104,7 @@
 .dash-rank-name { display: flex; align-items: center; gap: 9px; min-width: 0; }
 .dash-rank-name > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dash-rank-bar { height: 12px; }
-.dash-rank-bar i { display: block; height: 100%; border-radius: 0 4px 4px 0; background: var(--c1); }
+.dash-rank-bar i { display: block; height: 100%; border-radius: 0 var(--r4) var(--r4) 0; background: var(--c1); }
 .dash-rank-row b { font-weight: 500; font-variant-numeric: tabular-nums; text-align: end; white-space: nowrap; }
 .dash-rank-row small { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); white-space: nowrap; }
 .dash-rank-row[data-missed='true'] { color: var(--muted); }
@@ -120,9 +120,9 @@
 }
 .dash-mix-bar { display: flex; gap: 2px; height: 12px; }
 .dash-mix-seg { min-width: 3px; height: 100%; padding: 0; border: 0; }
-.dash-mix-seg:first-child { border-radius: 4px 0 0 4px; }
-.dash-mix-seg:last-child { border-radius: 0 4px 4px 0; }
-.dash-mix-seg:only-child { border-radius: 4px; }
+.dash-mix-seg:first-child { border-radius: var(--r4) 0 0 var(--r4); }
+.dash-mix-seg:last-child { border-radius: 0 var(--r4) var(--r4) 0; }
+.dash-mix-seg:only-child { border-radius: var(--r4); }
 .dash-mix-seg[data-clickable='true'] { cursor: pointer; }
 .dash-mix-seg:hover { filter: brightness(1.1); }
 
@@ -131,7 +131,7 @@
   display: flex; align-items: baseline; gap: 8px; min-width: 74px; height: 44px; padding: 0 12px;
   border: 0; border-radius: var(--r6); font: inherit; line-height: 44px; white-space: nowrap; cursor: pointer;
 }
-.dash-share b { font-size: 19px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.dash-share b { font-size: calc(19px * var(--pf-ui-scale, 1)); font-weight: 500; font-variant-numeric: tabular-nums; }
 .dash-share [data-s='done'] { background: var(--c1); color: #fff; }
 .dash-share [data-s='doing'] { background: var(--h2); color: #0b1f3c; }
 .dash-share [data-s='wait'] { background: var(--low); color: #241a02; }
@@ -143,7 +143,7 @@
 .dash-share button:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 
 .dash-ticks { display: inline-flex; align-items: flex-end; gap: 3px; height: 26px; }
-.dash-ticks i { display: block; width: 8px; border-radius: 3px; background: var(--good); }
+.dash-ticks i { display: block; width: 8px; border-radius: var(--r4); background: var(--good); }
 .dash-ticks i[data-state='failed'] { background: var(--bad); }
 .dash-ticks i[data-state='running'],
 .dash-ticks i[data-state='stopped'],
@@ -164,16 +164,16 @@
 .dash-bubble {
   position: fixed; z-index: 60; max-width: 280px; padding: 9px 12px;
   border: var(--hair) solid var(--line); border-radius: var(--r8); background: var(--surface);
-  color: var(--text); font-family: var(--font); font-size: 13px; line-height: 1.5;
+  color: var(--text); font-family: var(--font); font-size: calc(13px * var(--pf-ui-scale, 1)); line-height: 1.5;
   box-shadow: var(--desktop-menu-shadow); pointer-events: none;
 }
-.dash-bubble strong { display: block; color: var(--muted); font-size: 12px; font-weight: 400; }
+.dash-bubble strong { display: block; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); font-weight: 400; }
 .dash-bubble-row { display: flex; align-items: center; gap: 7px; }
 .dash-bubble-row i { width: 12px; height: 3px; border-radius: 2px; }
-.dash-bubble-row b { font-weight: 600; font-variant-numeric: tabular-nums; }
-.dash-bubble :is(span, small) { color: var(--muted); font-size: 12px; }
+.dash-bubble-row b { font-weight: 500; font-variant-numeric: tabular-nums; }
+.dash-bubble :is(span, small) { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 
-[data-phone] .dash-plot .name { font-size: 12px; }
+[data-phone] .dash-plot .name { font-size: calc(12px * var(--pf-ui-scale, 1)); }
 [data-phone] .dash-share { flex-wrap: wrap; }
 [data-phone] .dash-share button { min-width: 40%; }
 [data-phone] .dash-ticks { height: 22px; }
