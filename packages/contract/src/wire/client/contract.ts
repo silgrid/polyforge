@@ -57,6 +57,7 @@ export type Session = {
   continued?: true;
   /** `over`: the line it passed. `step`: it is being handed over, else it had better be. `since`: when its note was begun. */
   handover?: { over?: { messages: number } | { megabytes: number }; step?: 'waiting' | 'writing' | 'moving'; since?: number; byUser?: true; failed?: string };
+  outdated?: true;
   age?: SessionAge;
   /** The model cannot be used; `next`: what its user may go on with. */
   modelOut?: { tried: { model: string; why: string; until?: number }[]; next?: AgentModel };
@@ -72,7 +73,8 @@ export type Agent = { id: string; builtin: boolean; name: string; note: string; 
   callable?: boolean; public?: boolean; onDuty?: boolean; handover?: AgentHandover;
   /** The local version in use; none when it uses the official text. */
   version?: string;
-  news?: true } & AgentPicks;
+  news?: true;
+  fixed?: string } & AgentPicks;
 export type AgentText = Pick<Agent, 'note' | 'prompt' | 'opening' | 'openings'>;
 /** `part`: `note`, `opening`, `prompt`, or the `AIHub/project` of an opening message. */
 export type AgentTextChange = { part: string; lines: { change?: 'add' | 'remove'; text: string }[] };
@@ -80,7 +82,7 @@ export type AgentTextChange = { part: string; lines: { change?: 'add' | 'remove'
 export type AgentVersion = { version: string; at: string; text: AgentText; changes: AgentTextChange[] };
 /** `versions`: the oldest first. `news`: what the official update changed. */
 export type AgentVersions = { versions: AgentVersion[]; official?: { at: string; text: AgentText }; news?: AgentTextChange[] };
-export type AgentDraft = Omit<Agent, 'builtin' | 'version' | 'news'> & { fresh?: true; untouched?: true; moved?: true; problem?: string };
+export type AgentDraft = Omit<Agent, 'builtin' | 'version' | 'news' | 'fixed'> & { fresh?: true; untouched?: true; moved?: true; problem?: string };
 type AgentSetting = { callable: boolean } | { public: boolean } | { onDuty: boolean } | { picks: AgentPicks } | { handover: AgentHandover };
 export type AgentChange =
   | { action: 'change'; id: string; change: AgentSetting }

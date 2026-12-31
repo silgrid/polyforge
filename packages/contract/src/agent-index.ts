@@ -50,7 +50,7 @@ export function progressWords({ state, since, command }: AgentProgress, now: num
 
 export type AgentRound = {
   id: string; profile?: string; draft?: true; title: string; from: AgentParty; to: AgentParty; state: AgentRoundState;
-  gone?: string; returned?: { name: string; why: 'gone' | 'undelivered' | 'unbound' }; reading?: true; byStarter?: true; lastId: string; lastAt: string; progress?: AgentProgress;
+  gone?: string; returned?: { name: string; why: 'gone' | 'undelivered' | 'unbound' }; reading?: true; undone?: true; byStarter?: true; lastId: string; lastAt: string; progress?: AgentProgress;
 };
 export type AgentRoundLetter = { id: string; at?: string; text: string; from: AgentParty; undelivered?: true };
 
@@ -59,6 +59,7 @@ export type AgentRoundGroup = typeof agentRoundGroups[number];
 
 export type AgentIndex = {
   groups: Partial<Record<AgentRoundGroup, { total: number; rows: AgentRound[] }>>;
+  settled?: AgentRound[];
   missing: { profile: string; reason: string }[];
   hubs: { profile: string; total: Partial<Record<AgentRoundGroup, number>>; receiver?: string }[];
 };
