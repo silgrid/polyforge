@@ -44,7 +44,6 @@ export type LayoutNode = {
   kind: LinkNode['kind'];
   name: string;
   label: string;
-  harness?: Harness;
   column: Column;
   x: number;
   y: number;
@@ -53,7 +52,6 @@ export type LayoutNode = {
   count: number;
   live: number;
   grouped?: number;
-  members?: string[];
 };
 
 export type LayoutEdge = {
@@ -70,27 +68,12 @@ export type LayoutEdge = {
   letters: LinkLetter[];
 };
 
-export type GraphTableRow = {
-  id: string;
-  kind: 'start' | 'letter';
-  fromId: string;
-  fromName: string;
-  toId: string;
-  toName: string;
-  count: number;
-  live: number;
-};
-
 export type GraphLayout = {
   width: number;
   height: number;
   small: boolean;
   nodes: LayoutNode[];
   edges: LayoutEdge[];
-  totalEdges: number;
-  faintCount: number;
-  faintableCount: number;
-  table: GraphTableRow[];
 };
 
 export type GraphPick =

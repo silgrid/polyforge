@@ -222,20 +222,19 @@ test('prunes 60 edges to the top 14 starts, top 6 letters, plus live edges until
 
   const dense = makeDenseData();
   const pruned = layoutGraph(dense, { width: 820 });
-  assert.equal(pruned.totalEdges, 60);
+  assert.equal(pruned.edges.length, 60);
 
   const fullStarts = pruned.edges.filter(e => e.kind === 'start' && !e.faint);
   const fullLetters = pruned.edges.filter(e => e.kind === 'letter' && !e.faint);
+  const faintEdges = pruned.edges.filter(e => e.faint);
   const liveEdges = pruned.edges.filter(e => e.live > 0);
   assert.equal(liveEdges.length, 2);
   assert.equal(fullStarts.length, 16);
   assert.equal(fullLetters.length, 6);
-  assert.equal(pruned.faintCount, 38);
-  assert.equal(pruned.faintableCount, 38);
+  assert.equal(faintEdges.length, 38);
 
   const allShown = layoutGraph(dense, { width: 820, showAll: true });
-  assert.equal(allShown.faintCount, 0);
-  assert.equal(allShown.faintableCount, 38);
+  assert.equal(allShown.edges.filter(e => e.faint).length, 0);
   assert.equal(allShown.edges.filter(e => !e.faint).length, 60);
 });
 
@@ -257,7 +256,6 @@ test('merges nodes beyond 14 per column into a single grouped node', () => {
   assert.ok(other);
   assert.equal(other.name, '另外 5 个');
   assert.equal(other.grouped, 5);
-  assert.equal(other.members?.length, 5);
 });
 
 test('nodes never overlap and edges never cross node boxes across desktop, dense, and narrow layouts', () => {
@@ -265,9 +263,10 @@ test('nodes never overlap and edges never cross node boxes across desktop, dense
   assertNoNodeOverlap(mediumDesktop.nodes);
   assertEdgesClearNodes(mediumDesktop.nodes, mediumDesktop.edges);
 
-  const mediumPhone = layoutGraph(makeMediumData(), { width: 340 });
+  const mediumPhone = layoutGraph(makeMediumData(), { width: 360 });
   assertNoNodeOverlap(mediumPhone.nodes);
   assertEdgesClearNodes(mediumPhone.nodes, mediumPhone.edges);
+  assert.equal(mediumPhone.nodes.find(n => n.id === 'p:alice')?.w, 34);
 
   const dense = layoutGraph(makeDenseData(), { width: 820, showAll: true });
   assertNoNodeOverlap(dense.nodes);

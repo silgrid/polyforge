@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent, PointerEvent } from 'react';
-import { layoutGraph, litIds } from './layout.ts';
+import { layoutGraph, litIds, MANY_LINES } from './layout.ts';
 import type { GraphLayout, GraphPick, LayoutEdge, LayoutNode, LinksReply } from './types.ts';
 import './graph.css';
 
@@ -10,11 +10,8 @@ export type RelationGraphProps = {
   compact?: boolean;
   pick?: string | null;
   onPick?: (pick: GraphPick) => void;
-  showAll?: boolean;
-  onShowAllChange?: (showAll: boolean) => void;
   asTable?: boolean;
   emptyText?: string;
-  label?: string;
 };
 
 type TipRow = { color: 'c1' | 'c2'; label: string; value: string };
@@ -22,6 +19,12 @@ type TipState = { title: string; rows: TipRow[]; x: number; y: number };
 
 function round1(value: number): number {
   return Math.round(value * 10) / 10;
+}
+
+function compareText(a: string, b: string): number {
+  if (a < b) return -1;
+  if (a > b) return 1;
+  return 0;
 }
 
 function edgeUnit(edge: LayoutEdge): string {
@@ -60,11 +63,14 @@ export function RelationTable({
   onPick?: (pick: GraphPick) => void;
   hidden?: boolean;
 }) {
-  const edgeById = useMemo(() => new Map(layout.edges.map(edge => [edge.id, edge])), [layout.edges]);
-  const tableClass = hidden ? 'graph-sr' : 'graph-table';
+  const nameOf = useMemo(() => new Map(layout.nodes.map(node => [node.id, node.name])), [layout.nodes]);
+  const rows = useMemo(
+    () => [...layout.edges].sort((a, b) => b.count - a.count || compareText(a.id, b.id)),
+    [layout.edges],
+  );
 
   return (
-    <table className={tableClass} aria-label="协作关系明细表">
+    <table className={hidden ? 'graph-sr' : 'graph-table'} aria-label="协作关系明细表">
       <thead>
         <tr>
           <th scope="col">来源</th>
@@ -75,27 +81,26 @@ export function RelationTable({
         </tr>
       </thead>
       <tbody>
-        {layout.table.map(row => {
-          const edge = edgeById.get(row.id);
-          const selected = pick === row.id;
+        {rows.map(edge => {
+          const selected = pick === edge.id;
           return (
-            <tr key={row.id} data-picked={selected ? '' : undefined}>
-              <td>{row.fromName}</td>
-              <td>{row.toName}</td>
-              <td>{row.kind === 'letter' ? '写信' : '派活'}</td>
-              <td>{row.kind === 'letter' ? `${row.count} 封` : `${row.count} 次`}</td>
+            <tr key={edge.id} data-picked={selected ? '' : undefined}>
+              <td>{nameOf.get(edge.from) ?? edge.from}</td>
+              <td>{nameOf.get(edge.to) ?? edge.to}</td>
+              <td>{edge.kind === 'letter' ? '写信' : '派活'}</td>
+              <td>{edgeUnit(edge)}</td>
               <td>
-                {onPick && edge && !hidden ? (
+                {onPick && !hidden ? (
                   <button
                     type="button"
                     className="graph-table-pick"
                     aria-pressed={selected}
                     onClick={() => onPick(selected ? null : { kind: 'edge', edge })}
                   >
-                    {row.live > 0 ? `${row.live} 个` : '查看'}
+                    {edge.live > 0 ? `${edge.live} 个` : '查看'}
                   </button>
                 ) : (
-                  row.live > 0 ? `${row.live} 个` : '—'
+                  edge.live > 0 ? `${edge.live} 个` : '—'
                 )}
               </td>
             </tr>
@@ -157,28 +162,23 @@ function NodeBody({ node, small }: { node: LayoutNode; small: boolean }) {
     );
   }
 
-  if (node.kind === 'timer' || node.grouped) {
-    const rx = round1(Math.min(12, node.h / 2));
-    return (
-      <>
-        <rect className="graph-box" data-soft="" width={node.w} height={node.h} rx={rx} />
-        <text className="graph-tiny" x={small ? 9 : 12} y={round1(mid + 4)}>{node.label}</text>
-        {!small && node.count > 0 && (
-          <text className="graph-tiny" x={round1(node.w - (node.live > 0 ? 22 : 12))} y={round1(mid + 4)} textAnchor="end">
-            {node.count}
-          </text>
-        )}
-        {signal}
-      </>
-    );
-  }
-
+  const soft = node.kind === 'timer' || Boolean(node.grouped);
+  const rx = soft ? round1(Math.min(12, node.h / 2)) : 8;
+  const textY = round1(mid + (soft ? 4 : 4.5));
+  const centered = small && node.column === 0;
   return (
     <>
-      <rect className="graph-box" width={node.w} height={node.h} rx="8" />
-      <text className="graph-node-name" x={small ? 9 : 12} y={round1(mid + 4.5)}>{node.label}</text>
+      <rect className="graph-box" data-soft={soft ? '' : undefined} width={node.w} height={node.h} rx={rx} />
+      <text
+        className={soft ? 'graph-tiny' : 'graph-node-name'}
+        x={centered ? round1(node.w / 2) : small ? 9 : 12}
+        y={textY}
+        textAnchor={centered ? 'middle' : undefined}
+      >
+        {node.label}
+      </text>
       {!small && node.count > 0 && (
-        <text className="graph-tiny" x={round1(node.w - (node.live > 0 ? 22 : 12))} y={round1(mid + 4.5)} textAnchor="end">
+        <text className="graph-tiny" x={round1(node.w - (node.live > 0 ? 22 : 12))} y={textY} textAnchor="end">
           {node.count}
         </text>
       )}
@@ -316,31 +316,25 @@ function TipBubble({ tip }: { tip: TipState }) {
   );
 }
 
-function orderFaintFirst(list: LayoutEdge[]): LayoutEdge[] {
-  return [...list.filter(edge => edge.faint), ...list.filter(edge => !edge.faint)];
+function orderEdges(edges: LayoutEdge[]): LayoutEdge[] {
+  const rank = (edge: LayoutEdge) => (edge.faint ? 0 : edge.kind === 'start' ? 1 : 2);
+  return [...edges].sort((a, b) => rank(a) - rank(b));
 }
 
 export function RelationGraph({
   data,
   width: fixedWidth,
   compact = false,
-  pick: controlledPick,
+  pick = null,
   onPick,
-  showAll: controlledShowAll,
-  onShowAllChange,
   asTable = false,
   emptyText = '这段时间没有派活，也没有写信。',
-  label = '谁派了谁，谁给谁写信',
 }: RelationGraphProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const [measuredWidth, setMeasuredWidth] = useState<number>(fixedWidth ?? 720);
-  const [innerPick, setInnerPick] = useState<string | null>(null);
-  const [innerShowAll, setInnerShowAll] = useState<boolean>(false);
+  const [showAll, setShowAll] = useState<boolean>(false);
   const [peekId, setPeekId] = useState<string | null>(null);
   const [tip, setTip] = useState<TipState | null>(null);
-
-  const pick = controlledPick !== undefined ? controlledPick : innerPick;
-  const showAll = controlledShowAll !== undefined ? controlledShowAll : innerShowAll;
   const activeWidth = fixedWidth ?? measuredWidth;
 
   useEffect(() => {
@@ -364,27 +358,12 @@ export function RelationGraph({
   const lit = useMemo(() => litIds(layout, pick), [layout, pick]);
   const nameOf = useMemo(() => new Map(layout.nodes.map(node => [node.id, node.name])), [layout.nodes]);
 
-  const applyPick = (next: GraphPick) => {
-    if (controlledPick === undefined) {
-      setInnerPick(next ? (next.kind === 'edge' ? next.edge.id : next.node.id) : null);
-    }
-    onPick?.(next);
-  };
-
-  const selectNode = (node: LayoutNode) => applyPick(pick === node.id ? null : { kind: 'node', node });
-  const selectEdge = (edge: LayoutEdge) => applyPick(pick === edge.id ? null : { kind: 'edge', edge });
-
-  const toggleShowAll = () => {
-    const next = !showAll;
-    if (controlledShowAll === undefined) setInnerShowAll(next);
-    onShowAllChange?.(next);
-  };
-
+  const selectNode = (node: LayoutNode) => onPick?.(pick === node.id ? null : { kind: 'node', node });
+  const selectEdge = (edge: LayoutEdge) => onPick?.(pick === edge.id ? null : { kind: 'edge', edge });
   const showPointerTip = (event: PointerEvent, title: string, rows: TipRow[]) => {
     if (event.pointerType === 'touch') return;
     setTip({ title, rows, x: event.clientX, y: event.clientY });
   };
-
   const clearHover = () => {
     setPeekId(null);
     setTip(null);
@@ -401,14 +380,15 @@ export function RelationGraph({
   if (asTable) {
     return (
       <div ref={hostRef} className="graph-root">
-        <RelationTable layout={layout} pick={pick} onPick={applyPick} />
+        <RelationTable layout={layout} pick={pick} onPick={onPick} />
       </div>
     );
   }
 
-  const starts = orderFaintFirst(layout.edges.filter(edge => edge.kind === 'start'));
-  const letters = orderFaintFirst(layout.edges.filter(edge => edge.kind === 'letter'));
-  const liveStarts = starts.filter(edge => edge.live > 0 && (!edge.faint || Boolean(lit?.has(edge.id))));
+  const ordered = orderEdges(layout.edges);
+  const liveStarts = layout.edges.filter(
+    edge => edge.kind === 'start' && edge.live > 0 && (!edge.faint || Boolean(lit?.has(edge.id))),
+  );
 
   return (
     <div ref={hostRef} className="graph-root">
@@ -418,28 +398,13 @@ export function RelationGraph({
         width={layout.width}
         height={layout.height}
         role="group"
-        aria-label={label}
+        aria-label="谁派了谁，谁给谁写信"
         data-graph=""
+        data-small={layout.small ? '' : undefined}
         data-peek={peekId ? '' : undefined}
       >
-        <g className="graph-starts">
-          {starts.map(edge => (
-            <EdgeMark
-              key={edge.id}
-              edge={edge}
-              nameOf={nameOf}
-              lit={lit}
-              pick={pick}
-              peekId={peekId}
-              onSelect={selectEdge}
-              onPeek={setPeekId}
-              onTip={showPointerTip}
-              onLeave={clearHover}
-            />
-          ))}
-        </g>
-        <g className="graph-letters">
-          {letters.map(edge => (
+        <g className="graph-edges">
+          {ordered.map(edge => (
             <EdgeMark
               key={edge.id}
               edge={edge}
@@ -489,15 +454,15 @@ export function RelationGraph({
         </g>
       </svg>
 
-      {layout.faintableCount > 0 && (
+      {layout.edges.length > MANY_LINES && (
         <div className="graph-foot">
           <button
             type="button"
             className="graph-more"
             aria-pressed={showAll}
-            onClick={toggleShowAll}
+            onClick={() => setShowAll(prev => !prev)}
           >
-            {showAll ? '只看次数多的' : `看全部 ${layout.totalEdges} 条线`}
+            {showAll ? '只看次数多的' : `看全部 ${layout.edges.length} 条线`}
           </button>
         </div>
       )}

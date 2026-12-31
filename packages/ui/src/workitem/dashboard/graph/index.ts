@@ -6,7 +6,6 @@ export type {
   GraphLayout,
   GraphOptions,
   GraphPick,
-  GraphTableRow,
   LayoutEdge,
   LayoutNode,
   LinkLetter,

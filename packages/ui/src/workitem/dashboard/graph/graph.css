@@ -162,6 +162,14 @@
   font-variant-numeric: tabular-nums;
 }
 
+.graph-plot[data-small] .graph-node-name {
+  font-size: 12px;
+}
+
+.graph-plot[data-small] .graph-tiny {
+  font-size: 11px;
+}
+
 .graph-node[data-lit='false'] {
   opacity: 0.32;
 }
