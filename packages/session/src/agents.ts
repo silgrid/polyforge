@@ -1,7 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { handoverRanges, inRange, isCandidateHarness, object as record, rangeText, readPicks, sameModel, type Agent, type AgentHandover, type AgentModel, type AgentPicks, type AgentText, type AgentTextChange, type AgentVersions } from '@polyforge/contract';
+import {
+  handoverRanges, inRange, isCandidateHarness, object as record, rangeText, readPicks, sameModel,
+  type Agent, type AgentHandover, type AgentModel, type AgentPicks, type AgentText, type AgentTextChange, type AgentVersions,
+} from '@polyforge/contract';
 import { failure } from '@polyforge/kernel';
 import { writeFileAtomic } from '@polyforge/settings';
 import { presetIds } from './access/index.ts';
@@ -33,7 +36,9 @@ function changesBetween(before: AgentText, after: AgentText): AgentTextChange[] 
 
 const agentVersions = createVersions<AgentText>({ pick: textOf, changes: changesBetween });
 export const sameText = agentVersions.sameText;
-const { addVersion, versionText, withPresent, withOfficial, versionsReply } = agentVersions;
+export const agentSaveChoice = agentVersions.saveChoice;
+export const requireAgentOverwrite = agentVersions.requireOverwrite;
+const { addVersion, replaceVersion, versionText, withPresent, withOfficial, versionsReply } = agentVersions;
 
 export const maxAgentRequestBytes = 256 * 1024;
 
@@ -313,13 +318,25 @@ export function createAgents(state: string, adopt: (id: string) => Record<string
     catch { throw failure(503, '无法保存智能体。'); }
   }
 
-  function put({ id, name, note, prompt, opening, openings, handover, onDuty, callable, public: shared, ...picks }: AgentContent): void {
-    const saved = load(), official = officialOf(id);
+  function snapshot() {
+    const saved = load();
+    return { agents: list(saved), versions: saved.versions };
+  }
+
+  function put(
+    { id, name, note, prompt, opening, openings, handover, onDuty, callable, public: shared, ...picks }: AgentContent,
+    overwrite = false,
+  ): void {
+    const saved = load();
+    const official = officialOf(id);
     const at = saved.own.findIndex(row => row.id === id);
     const before = official ? saved.builtin[id] : saved.own[at];
     const text = textOf({ note, prompt, opening, openings });
     const present = list(saved).find(row => row.id === id);
-    if (!present || !sameText(present, text)) saved.versions[id] = addVersion(saved.versions[id] ?? {}, text);
+    if (!present || !sameText(present, text)) {
+      const kept = saved.versions[id] ?? {};
+      saved.versions[id] = overwrite ? replaceVersion(kept, text) : addVersion(kept, text);
+    }
 
     const settings: Settings = {
       picks, callable, public: shared, handover,
@@ -398,5 +415,5 @@ export function createAgents(state: string, adopt: (id: string) => Record<string
 
   const settleVersions = () => write(load());
 
-  return { read: () => list(load()), versions, settleVersions, handovers, change, put, post };
+  return { read: () => list(load()), snapshot, versions, settleVersions, handovers, change, put, post };
 }

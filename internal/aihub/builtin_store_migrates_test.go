@@ -16,6 +16,8 @@ func TestV0322BuiltinStoreMigrates(t *testing.T) { builtinStoreMigrates(t, "v0.3
 
 func TestV0323BuiltinStoreMigrates(t *testing.T) { builtinStoreMigrates(t, "v0.3.23") }
 
+func TestV0324BuiltinStoreMigrates(t *testing.T) { builtinStoreMigrates(t, "v0.3.24") }
+
 // builtinStoreMigrates takes a built-in store from before ver through the migration and back to an older pf.
 func builtinStoreMigrates(t *testing.T, ver string) {
 	t.Helper()

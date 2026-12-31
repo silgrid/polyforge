@@ -2596,7 +2596,8 @@ gr_record() {
 gr_sign() { rm -f "$GR/records/$1.result"; node "$REPO/tools/gate/result.mjs" sign "$GR/records/$1.txt" "$GR/records/$1.result" < "$GR/key.pem"; }
 grc() { RELEASE_GATE_RECORDS=$GR/records bash -c '. "$1"; GATE_RECORDS=$RELEASE_GATE_RECORDS gate_result_check "$2" "$3" "${4:-}"' _ "$LIB/common.sh" "$@"; }
 no 'gate_result_check：没有签名结果 → 拒绝' grc "$FR_C2" "$GR/pub.pem"
-ok 'gate_result_check：没有结果时说出要跑 tools/gate/gate.sh --release' bash -c '[[ $1 == *"tools/gate/gate.sh --release"* ]]' _ "$(grc "$FR_C2" "$GR/pub.pem" 2>&1)"
+ok 'gate_result_check：rc/正式版没有结果时说出要跑 tools/gate/gate.sh --release --strict --no-reuse' bash -c '[[ $1 == *"tools/gate/gate.sh --release --strict --no-reuse"* ]]' _ "$(grc "$FR_C2" "$GR/pub.pem" 0.3.0-rc.6 2>&1)"
+ok 'gate_result_check：dev 版没有结果时说出要跑 tools/gate/gate.sh --release 且不带 --strict' bash -c '[[ $1 == *"tools/gate/gate.sh --release"* && $1 != *"--strict"* ]]' _ "$(grc "$FR_C2" "$GR/pub.pem" 0.3.0-dev.20261224.4 2>&1)"
 gr_record "$FR_C2" 0 && gr_sign "$FR_C2"
 ok 'gate_result_check：本提交的签名结果、全部组、全部 0 → 通过' grc "$FR_C2" "$GR/pub.pem"
 no 'gate_result_check：别的钥匙的公钥 → 拒绝' grc "$FR_C2" "$GR/other.pem"

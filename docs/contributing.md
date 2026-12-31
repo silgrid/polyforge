@@ -367,9 +367,10 @@ whole gate with `pf ops exclusive -- bash tools/gate/run.sh`.
   specs changed since the last record, the browser item runs the changed
   specs and the ones red in it, and takes the rest from it. A red browser,
   service, unit or acceptance test is rerun alone 20 times in the same run:
-  if it passes every time, its item is recorded as `flaky` and an ordinary
-  gate passes; a `--release` gate refuses it, and so does the check of the
-  result before a release, except for a dev version. More than five red
+  if it passes every time, its item is recorded as `flaky` and a gate without
+  `--strict` (including `--release`) passes; `--strict` refuses it (rc and
+  formal releases run `--release --strict --no-reuse`), and so does the check
+  of the result before a release, except for a dev version. More than five red
   tests in one item, or a log that does not account for every test, are red
   without a rerun, and reruns not done within 15 minutes are red. It writes one record per commit and signs a
   result of it with the release signing key; `tools/gate/post.sh` puts

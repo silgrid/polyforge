@@ -23,6 +23,7 @@ function fixture(t) {
   executable(join(root, 'tools', 'gate', 'gate.sh'), `#!/bin/sh
 { for a in "$@"; do printf '%s\\037' "$a"; done; printf '\\n'; } >> "$GATE_ARGS"
 [ -z "\${GATE_FLAKY:-}" ] || echo "偶发 1 条：$GATE_FLAKY"
+[ -z "\${GATE_REUSED_FLAKY:-}" ] || echo "偶发，复用自 $GATE_REUSED_FLAKY"
 exit "\${GATE_RC:-0}"
 `);
   const logs = { docker: join(root, 'docker-calls'), unshare: join(root, 'unshare-calls') };
@@ -188,10 +189,11 @@ test('a ticket that cannot be filed is printed and leaves the gate its exit code
   }
 });
 
-test('inside a workflow step, or without a flaky test, no ticket is filed', (t) => {
+test('inside a workflow step, without a flaky test, or for a reused flaky item, no ticket is filed', (t) => {
   const f = flakyGate(t);
   assert.equal(f.run({ PF_WI_ID: 'wi_1' }).status, 0);
   assert.equal(f.run({ GATE_FLAKY: '' }).status, 0);
+  assert.equal(f.run({ GATE_FLAKY: '', GATE_REUSED_FLAKY: '111111111111：G2.e2e' }).status, 0);
   assert.deepEqual(f.calls(), []);
 });
 

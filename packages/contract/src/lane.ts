@@ -1,3 +1,4 @@
+import type { ShareMark, ShareOrigin } from './shares.ts';
 import type { WorkflowSessionView } from './workflow-session.ts';
 
 export const LANE_FORMAT = 1;
@@ -54,12 +55,16 @@ export type LaneEntry = LaneVersion & {
   hash?: string;
   builtin?: boolean;
   readonly?: boolean;
+  customized?: boolean;
+  news?: boolean;
   versionLabel?: string;
   header?: LaneHeader;
   ticketOnly?: true;
   error?: string;
   id?: string;
   pending?: boolean;
+  origin?: ShareOrigin;
+  shared?: ShareMark[];
 };
 export type LaneRead = {
   files: LaneFiles;
@@ -68,6 +73,8 @@ export type LaneRead = {
   hash: string;
   builtin: boolean;
   readonly: boolean;
+  customized?: boolean;
+  news?: boolean;
   versionLabel: string;
   trial?: string;
 };
@@ -77,6 +84,11 @@ export type LaneCopyView = {
   kind: LaneCopyKind;
   baseHash: string;
   lastSavedName?: string;
+  began?: string;
+  builtin?: boolean;
+  canOverwrite?: boolean;
+  nextVersion?: string;
+  moved?: boolean;
   createdAt: string;
   files: LaneFiles;
   header: LaneHeader | null;
@@ -90,14 +102,17 @@ export type LaneCopySummary = {
   kind: LaneCopyKind;
   baseHash: string;
   lastSavedName?: string;
+  began?: string;
+  builtin?: boolean;
   createdAt: string;
   name?: string;
   summary?: string;
   hash?: string;
   errors?: string[];
 };
+export type LaneSaveOptions = { overwrite?: boolean };
 export type LaneOpenCopyInput = { kind: LaneCopyKind; name: string; source?: string; summary?: string };
-export type LaneVersionRecord = { label: string; hash: string; savedAt: string };
+export type LaneVersionRecord = { label: string; hash: string; savedAt: string; shared?: ShareMark[] };
 export type LaneVersionView = LaneVersionRecord & { current?: boolean };
 export type LaneVersionContentView = LaneVersionRecord & { files: LaneFiles; header: LaneHeader };
 
@@ -127,10 +142,12 @@ export interface LaneClient {
   readCopy(id: string): Promise<LaneCopyView>;
   writeCopy(id: string, input: { path: string; content: string; ifHash?: string }): Promise<LaneCopyView>;
   discardCopy(id: string): Promise<void>;
-  saveCopy(id: string): Promise<LaneRead>;
+  saveCopy(id: string, options?: LaneSaveOptions): Promise<LaneRead>;
   versions(name: string): Promise<LaneVersionView[]>;
   versionContent(name: string, version: string): Promise<LaneVersionContentView>;
   startFromVersion(name: string, version: string): Promise<LaneCopyView>;
+  useVersion(name: string, version?: string): Promise<LaneRead>;
+  keepMine(name: string): Promise<void>;
   trial(name: string): Promise<LaneTrial>;
   trialCopy(id: string): Promise<LaneTrial>;
   ensureWorkflowSession(input: { id: string; harness?: string }): Promise<{ success: boolean; sessionId: string; harness: string; cwd: string }>;

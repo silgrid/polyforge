@@ -11,11 +11,11 @@ gate_record_write() {
 }
 
 gate_reuse_find() {
-  local g=$1 fp=$2 release=$3 rec
+  local g=$1 fp=$2 strict=$3 rec
   while IFS=$'\t' read -r _ rec; do
-    awk -F '\t' -v g="$g" -v fp="$fp" -v release="$release" '
+    awk -F '\t' -v g="$g" -v fp="$fp" -v strict="$strict" '
       $1 == "group" && $2 == g && $3 == fp { seen = 1 }
-      $1 == "item" && index($2, g ".") == 1 { n++; if ($3 != "0" || (release && $5 == "flaky")) bad = 1 }
+      $1 == "item" && index($2, g ".") == 1 { n++; if ($3 != "0" || (strict && $5 == "flaky")) bad = 1 }
       END { exit !(seen && n > 0 && !bad) }' "$rec" && { printf '%s\n' "$rec"; return 0; }
   done < <(for rec in "$GATE_RECORDS"/*.txt; do
              [[ -f $rec ]] && printf '%s\t%s\n' "$(sed -n 's/^recorded\t//p' "$rec")" "$rec"

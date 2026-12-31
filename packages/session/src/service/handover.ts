@@ -28,7 +28,7 @@ export function handover({ store, hostFor, sessionBusy, admit, deliver, drop, ho
       verify();
       const session = store.create(on, old.cwd, { ...start, access, public: shared ?? false, startedBy: old.startedBy });
       try {
-        store.update(session, { title: name, pinnedAt, doing: chosen ? old.doing : letter, asked: store.lastAsked(old) });
+        store.update(session, { title: name, pinnedAt, doing: chosen ? old.doing : letter, asked: store.lastAsked(old), turnWord: old.turnWord });
         began(session, place);
         await deliver({ id: session.id, source: 'agent', text: letter });
         verify();

@@ -271,11 +271,13 @@ integration batch over landed work; and **release** — cutting and deploying
 a release. None of the shipped lanes has a closing session step.
 
 A host has one set of workflows for all its workspaces and projects.
-Built-in lanes are read from the host Bundle, are read-only and change with a
-host upgrade. Custom lanes are independent copies in the host's data directory
-(`custom-workflows/<lane>/`), with their edit copies under
-`_drafts/<wf_id>/` and ids and versions in `_versions/lanes.json`. Clone a
-built-in or start a new lane to edit; a custom lane takes a name of its own.
+Built-in lanes are read from the host Bundle and can be edited directly into
+local versions; a host upgrade updates the shipped built-ins without overwriting
+local edits and notices when the official version changed. Custom lanes and
+local versions of built-ins live in the host's data directory
+(`custom-workflows/<lane>/`), with their edit copies under `_drafts/<wf_id>/`
+and ids, versions and active selections in `_versions/lanes.json`. Edit a
+built-in directly, duplicate one under a new name, or start a new lane.
 Edit copies are not claimed until saved. Each host picks a project's default
 workflow and each step's models in its own settings. See [authoring a bundle](bundles.md).
 

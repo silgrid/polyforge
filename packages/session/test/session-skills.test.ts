@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { linkSessionSkills, skillProblems, skillTargets } from '../src/session-skills.ts';
+import { findSkillConflicts, linkSessionSkills, skillProblems, skillTargets, unlinkCustomSkill } from '../src/session-skills.ts';
 
 async function setup(t: TestContext) {
   const root = await mkdtemp(join(tmpdir(), 'pf-station-skills-'));
@@ -426,4 +426,30 @@ test('every skill under skills/ is listed in the runtime, skills page, packaging
     assert.ok(match, `${label} skill list present in ${rel}`);
     assert.deepEqual(values(match[1], /'([^']+)'/g).sort(), names, `${label} (${rel})`);
   }
+});
+
+test('custom skills report existing entries and dangling links, never replace a dangling link, and unlink only their own', async t => {
+  const { root, home, release } = await setup(t);
+  const skill = await release('11111111-1111-4111-8111-111111111111');
+  const state = join(root, 'state');
+  const ownSource = join(state, 'skills', 'mine');
+  await mkdir(ownSource, { recursive: true });
+  await writeFile(join(ownSource, 'SKILL.md'), '---\nname: mine\ndescription: "test"\n---\n\nbody\n');
+
+  const [claude, pi, agy] = skillTargets(home, 'mine');
+  await mkdir(join(pi, '..'), { recursive: true });
+  await symlink(join(root, 'missing-target'), pi);
+  await mkdir(claude, { recursive: true });
+  assert.deepEqual(await findSkillConflicts(home, 'mine'), ['~/.claude/skills/mine', '~/.pi/agent/skills/mine']);
+
+  const links = await linkSessionSkills({ skill, home, state, custom: ['mine'] });
+  const mine = links.filter(link => link.target.endsWith('/mine'));
+  assert.deepEqual(mine, [{ target: claude, outcome: 'kept' }, { target: pi, outcome: 'kept' }, { target: agy, outcome: 'linked' }]);
+  assert.equal(await readlink(pi), join(root, 'missing-target'));
+  assert.equal(await readlink(agy), ownSource);
+
+  await unlinkCustomSkill(home, state, 'mine');
+  assert.equal(existsSync(claude), true);
+  assert.equal(await readlink(pi), join(root, 'missing-target'));
+  await assert.rejects(lstat(agy), { code: 'ENOENT' });
 });

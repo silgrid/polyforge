@@ -251,6 +251,7 @@ export const expected: Record<'production' | 'scenario', readonly Row[]> = {
       'GET|POST /api/lanes/copies', 'GET|PUT|DELETE /api/lanes/copies/{id}',
       'POST /api/lanes/copies/{id}/save', 'GET /api/lanes/copies/{id}/trial',
       'GET /api/lanes/versions', 'GET /api/lanes/versions/content', 'POST /api/lanes/versions/start',
+      'POST /api/lanes/versions/use', 'POST /api/lanes/versions/keep',
       'GET|POST /api/lanes/sessions',
     ]),
   ],
@@ -275,6 +276,7 @@ export const expected: Record<'production' | 'scenario', readonly Row[]> = {
       'GET|POST /api/lanes/copies', 'GET|PUT|DELETE /api/lanes/copies/{id}',
       'POST /api/lanes/copies/{id}/save', 'GET /api/lanes/copies/{id}/trial',
       'GET /api/lanes/versions', 'GET /api/lanes/versions/content', 'POST /api/lanes/versions/start',
+      'POST /api/lanes/versions/use', 'POST /api/lanes/versions/keep',
     ]),
   ],
 };

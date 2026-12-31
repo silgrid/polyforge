@@ -4,6 +4,7 @@ export type LetterSender = { own: boolean; owner?: string; name?: string; host?:
 export type LetterHead = { id: string; from: string; source?: string; sender?: LetterSender };
 /** `shared`: teammates may write to the sender too, so its task carries no authorization of the owner's. */
 export type LetterTask = 'own' | 'shared';
+export type TurnWord = 'own' | 'mate';
 
 const replyLine = (id: string) => `\n\nReply with id ${id} (pf msg reply ${id} --text <text>).`;
 const olderReplyLine = (id: string) => replyLine(id).replace('<text>)', '<text>, or 回信 in the UI)');

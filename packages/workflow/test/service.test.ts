@@ -73,16 +73,23 @@ test('a new host package changes the built-ins at once; a lane frozen before it 
   await assert.rejects(next.read('beta', beta.pin), laneCode('lane-not-found'));
 });
 
-test('built-ins are read-only: no edit, save under their name, or removal', async t => {
+test('built-ins can be edited under their own name, cannot be renamed, deleted, or shadowed by new or cloned lanes', async t => {
   const { lanes } = await setup(t);
   const { hash } = await lanes.read('alpha');
-  await assert.rejects(lanes.openCopy({ kind: 'edit', name: 'alpha' }), laneCode('lane-readonly'));
   await assert.rejects(lanes.remove('alpha', { ifHash: hash }), laneCode('lane-readonly'));
   await assert.rejects(lanes.openCopy({ kind: 'new', name: 'alpha' }), laneCode('lane-name-conflict'));
   await assert.rejects(lanes.openCopy({ kind: 'clone', name: 'beta', source: 'alpha' }), laneCode('lane-name-conflict'));
-  const copy = await lanes.openCopy({ kind: 'clone', name: 'mine', source: 'alpha' });
-  await lanes.writeCopy(copy.id, { path: 'LANE.md', content: laneFiles('alpha')['LANE.md']! });
-  await assert.rejects(lanes.saveCopy(copy.id), laneCode('lane-name-conflict'));
+  const clone = await lanes.openCopy({ kind: 'clone', name: 'mine', source: 'alpha' });
+  await lanes.writeCopy(clone.id, { path: 'LANE.md', content: laneFiles('alpha')['LANE.md']! });
+  await assert.rejects(lanes.saveCopy(clone.id), laneCode('lane-name-conflict'));
+  await lanes.discardCopy(clone.id);
+  const edit = await lanes.openCopy({ kind: 'edit', name: 'alpha' });
+  assert.equal(edit.builtin, true);
+  assert.equal(edit.canOverwrite, false);
+  await assert.rejects(lanes.saveCopy(edit.id, { overwrite: true }), laneCode('lane-conflict'));
+  await lanes.writeCopy(edit.id, { path: 'LANE.md', content: edit.files['LANE.md']!.replace('lane: alpha', 'lane: alpha-renamed') });
+  await assert.rejects(lanes.saveCopy(edit.id), laneCode('lane-name-conflict'));
+  await lanes.discardCopy(edit.id);
   assert.equal((await lanes.read('alpha')).builtin, true);
 });
 
@@ -96,22 +103,23 @@ test('a custom lane cannot be named session', async t => {
   await assert.rejects(lanes.saveCopy(copy.id), refused);
 });
 
-test('a custom lane keeps running when a later package ships its name; saving asks for another name and then both are there', async t => {
+test('a custom lane with the same name as a shipped built-in acts as its local version with no warning', async t => {
   const { factory, custom, roots, lanes } = await setup(t);
   const saved = await writeLane(lanes, 'gamma', laneFiles('gamma', true, ' mine'));
   await writeFactoryLane(factory, 'gamma', true, ' shipped');
 
   const read = await lanes.read('gamma');
-  assert.deepEqual([read.hash, read.pin.source, read.builtin], [saved.hash, 'workspace', false]);
+  assert.deepEqual([read.hash, read.pin.source, read.builtin, read.customized], [saved.hash, 'workspace', false, true]);
   const rows = (await inspectLanes(roots)).filter(row => row.name === 'gamma');
-  assert.deepEqual(rows.map(row => [row.dir, row.sameNameAsBuiltin, row.errors.length]), [[join(custom, 'gamma'), true, 0]]);
-  assert.equal((await inspectLanes(roots)).find(row => row.name === 'alpha')?.sameNameAsBuiltin, undefined);
+  assert.deepEqual(rows.map(row => [row.dir, row.errors.length]), [[join(custom, 'gamma'), 0]]);
+  assert.equal('sameNameAsBuiltin' in rows[0]!, false);
 
   const edit = await lanes.openCopy({ kind: 'edit', name: 'gamma' });
-  await assert.rejects(lanes.saveCopy(edit.id), (err: unknown) => laneCode('lane-name-conflict')(err) && /同名，请改名/.test(String(err)));
-  await lanes.writeCopy(edit.id, { path: 'LANE.md', content: edit.files['LANE.md']!.replace('lane: gamma', 'lane: gamma-mine') });
-  assert.equal((await lanes.saveCopy(edit.id)).header.lane, 'gamma-mine');
-  assert.deepEqual((await lanes.list()).filter(row => row.name.startsWith('gamma')).map(row => [row.name, row.builtin]), [['gamma', true], ['gamma-mine', false]]);
+  await lanes.writeCopy(edit.id, { path: 'steps/work.md', content: 'updated mine\n' });
+  const updated = await lanes.saveCopy(edit.id);
+  assert.deepEqual([updated.header.lane, updated.builtin, updated.customized], ['gamma', false, true]);
+  assert.equal((await lanes.versions('gamma')).length, 2);
+  await assert.rejects(lanes.remove('gamma', { ifHash: updated.hash }), laneCode('lane-readonly'));
 });
 
 test('a handbook part edited on this host earlier is read before the shipped one', async t => {
@@ -335,4 +343,115 @@ test('a step opens with the shipped working principles under their heading, then
   const { stepHeader } = workflow({ factory: realFactory, custom: await temp(t, 'custom-') });
   const read = (name: string) => readFile(join(realFactory, '_shared', name), 'utf8');
   assert.equal(await stepHeader(), `## 工作原则\n\n${await read('principles.md')}\n\n${await read('step-header.md')}`);
+});
+
+test('built-in local versions support overwrite, switching, returning to official, restart persistence and official update notices', async t => {
+  const { factory, custom, lanes } = await setup(t, ['alpha']);
+  const officialV1 = await lanes.read('alpha');
+  const edit = await lanes.openCopy({ kind: 'edit', name: 'alpha' });
+  await lanes.writeCopy(edit.id, { path: 'steps/work.md', content: 'local v1\n' });
+  const v1 = await lanes.saveCopy(edit.id);
+  assert.deepEqual([v1.builtin, v1.customized, v1.news], [false, true, undefined]);
+  const [rec1] = await lanes.versions('alpha');
+  assert.ok(rec1?.current);
+
+  await lanes.writeCopy(edit.id, { path: 'steps/work.md', content: 'local v2\n' });
+  const v2 = await lanes.saveCopy(edit.id);
+  const [beforeOverwrite1, beforeOverwrite2] = await lanes.versions('alpha');
+  assert.equal(beforeOverwrite2?.current, true);
+
+  await lanes.writeCopy(edit.id, { path: 'steps/work.md', content: 'local v2 overwritten\n' });
+  const overwritten = await lanes.saveCopy(edit.id, { overwrite: true });
+  const afterOverwrite = await lanes.versions('alpha');
+  assert.equal(afterOverwrite.length, 2);
+  assert.equal(afterOverwrite[1]!.label, beforeOverwrite2!.label);
+  assert.equal(afterOverwrite[1]!.savedAt, beforeOverwrite2!.savedAt);
+  assert.equal(afterOverwrite[1]!.hash, overwritten.hash);
+  assert.equal(overwritten.versionLabel, beforeOverwrite2!.label);
+  assert.equal(afterOverwrite.some(row => row.hash === v2.hash), false);
+
+  await lanes.writeCopy(edit.id, { path: 'steps/work.md', content: 'local v3\n' });
+  await lanes.saveCopy(edit.id);
+  assert.equal((await lanes.versions('alpha')).length, 3);
+
+  const mid = await lanes.useVersion('alpha', beforeOverwrite2!.label);
+  assert.equal(mid.files['steps/work.md'], 'local v2 overwritten\n');
+  assert.equal(mid.versionLabel, beforeOverwrite2!.label);
+  const listedMid = (await lanes.list()).find(row => row.name === 'alpha');
+  assert.deepEqual([listedMid?.customized, listedMid?.pending, listedMid?.versionLabel], [true, undefined, beforeOverwrite2!.label]);
+  assert.deepEqual((await lanes.versions('alpha')).map(row => Boolean(row.current)), [false, true, false]);
+
+  const backOfficial = await lanes.useVersion('alpha');
+  assert.equal(backOfficial.builtin, true);
+  assert.equal(backOfficial.hash, officialV1.hash);
+  assert.deepEqual((await lanes.versions('alpha')).map(row => Boolean(row.current)), [false, false, false]);
+
+  const restarted = workflow({ factory, custom }).lanes;
+  await restarted.reconcile();
+  assert.equal((await restarted.versions('alpha')).length, 3);
+  const backLocal = await restarted.useVersion('alpha', beforeOverwrite1!.label);
+  assert.equal(backLocal.files['steps/work.md'], 'local v1\n');
+  assert.equal((await restarted.read('alpha')).versionLabel, beforeOverwrite1!.label);
+
+  await writeFile(join(factory, '_shared/steps/sync.md'), 'sync shared updated\n');
+  const officialV2 = await restarted.versionContent('alpha', 'official');
+  const seenOfficial = await restarted.versionContent('alpha', 'seen');
+  assert.equal(officialV2.files['_shared/steps/sync.md'], 'sync shared updated\n');
+  assert.equal(seenOfficial.files['_shared/steps/sync.md'], 'sync shared\n');
+  assert.equal((await restarted.list()).find(row => row.name === 'alpha')?.news, true);
+  assert.equal((await restarted.read('alpha')).news, true);
+
+  await restarted.keepMine('alpha');
+  assert.equal((await restarted.list()).find(row => row.name === 'alpha')?.news, undefined);
+  assert.equal((await restarted.read('alpha')).news, undefined);
+  assert.equal((await restarted.versionContent('alpha', 'seen')).hash, officialV2.hash);
+
+  await writeFactoryLane(factory, 'alpha', true, ' v3');
+  assert.equal((await restarted.list()).find(row => row.name === 'alpha')?.news, true);
+});
+
+test('removing acceptance: none from a built-in that declares it is refused on save', async t => {
+  const { factory, lanes } = await setup(t, ['alpha']);
+  const integrateFiles = laneFiles('integrate', false);
+  integrateFiles['LANE.md'] = integrateFiles['LANE.md']!.replace('summary:', 'acceptance: none\nsummary:');
+  for (const [path, body] of Object.entries(integrateFiles)) {
+    await mkdir(join(factory, 'integrate', path, '..'), { recursive: true });
+    await writeFile(join(factory, 'integrate', path), body);
+  }
+  const edit = await lanes.openCopy({ kind: 'edit', name: 'integrate' });
+  await lanes.writeCopy(edit.id, { path: 'LANE.md', content: edit.files['LANE.md']!.replace('acceptance: none\n', '') });
+  await assert.rejects(lanes.saveCopy(edit.id), (err: unknown) => laneCode('lane-invalid')(err) && /acceptance: none/.test(String(err)));
+  await lanes.writeCopy(edit.id, { path: 'LANE.md', content: integrateFiles['LANE.md']!.replace('lane integrate', 'lane integrate updated') });
+  const saved = await lanes.saveCopy(edit.id);
+  assert.equal(saved.header.acceptance, 'none');
+});
+
+test('editing from a newly upgraded official built-in updates seen only when opening fresh or refreshing untouched copies', async t => {
+  const { factory, lanes } = await setup(t, ['alpha', 'beta']);
+  const editA = await lanes.openCopy({ kind: 'edit', name: 'alpha' });
+  await lanes.writeCopy(editA.id, { path: 'steps/work.md', content: 'local v1\n' });
+  await lanes.saveCopy(editA.id);
+  await lanes.useVersion('alpha');
+  await writeFile(join(factory, 'alpha/steps/work.md'), 'official v2\n');
+
+  const refreshed = await lanes.openCopy({ kind: 'edit', name: 'alpha' });
+  assert.equal(refreshed.files['steps/work.md'], 'official v2\n');
+  await lanes.writeCopy(refreshed.id, { path: 'steps/work.md', content: 'official v2 plus mine\n' });
+  const savedRefreshed = await lanes.saveCopy(refreshed.id);
+  assert.equal(savedRefreshed.news, undefined);
+
+  await lanes.useVersion('alpha');
+  await lanes.discardCopy(refreshed.id);
+  await writeFile(join(factory, 'alpha/steps/work.md'), 'official v3\n');
+  const freshEdit = await lanes.openCopy({ kind: 'edit', name: 'alpha' });
+  assert.equal(freshEdit.files['steps/work.md'], 'official v3\n');
+  await lanes.writeCopy(freshEdit.id, { path: 'steps/work.md', content: 'official v3 plus mine\n' });
+  assert.equal((await lanes.saveCopy(freshEdit.id)).news, undefined);
+
+  const editB = await lanes.openCopy({ kind: 'edit', name: 'beta' });
+  await lanes.writeCopy(editB.id, { path: 'steps/work.md', content: 'dirty based on v1\n' });
+  await writeFile(join(factory, 'beta/steps/work.md'), 'beta official v2\n');
+  const keptDirty = await lanes.openCopy({ kind: 'edit', name: 'beta' });
+  assert.equal(keptDirty.files['steps/work.md'], 'dirty based on v1\n');
+  assert.equal((await lanes.saveCopy(keptDirty.id)).news, true);
 });

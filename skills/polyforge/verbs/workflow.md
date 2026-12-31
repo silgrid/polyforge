@@ -2,8 +2,8 @@
 
 ## Triggers
 
-- EN: run a workflow here and now without a ticket, see, stop or continue such a run, list this host's lanes, inspect a workflow, try a workflow out, write or change a lane's copy, clone or delete one, or work in a workflow session
-- 中文：开一个工作流（不建票）、跑到哪了、停住或接着跑、有哪些工作流、查看车道、试跑工作流、新建或修改工作流副本、克隆或删除工作流、编辑工作流副本
+- EN: run a workflow here and now without a ticket, see, stop or continue such a run, list this host's lanes, inspect a workflow, try a workflow out, write or change a lane's copy, duplicate or delete one, or work in a workflow session
+- 中文：开一个工作流（不建票）、跑到哪了、停住或接着跑、有哪些工作流、查看车道、试跑工作流、新建或修改工作流副本、复制一份或删除工作流、编辑工作流副本
 
 ## Commands
 
@@ -58,11 +58,16 @@ custom lanes live in `<custom_dir>/<lane>/`, where `custom_dir` is a field of
 project: the note and models of the agent that runs it, a step's models,
 parameters, human merge and skip (the 工作流 page › 「按项目单独设置」).
 Do not edit underscore entries under `<custom_dir>` by hand, except `_shared/`.
-Built-ins are read-only: clone under a new name to edit, and only
-`lane-authoring` / the 工作流 page writes the custom lane. Validate after
+Built-ins can be edited directly into local versions (the first save creates a
+new version; later saves can overwrite the active version or add a new one, and
+you can switch back to official at any time), or duplicated under a new name,
+and only `lane-authoring` / the 工作流 page writes the custom lane. Validate after
 editing; review decisions and evidence requirements separately with the user.
-Saving refuses a built-in's name. When a host upgrade ships a built-in with the
-name of an existing custom lane, the custom one keeps running until it is renamed.
+New, duplicated or renamed custom lanes cannot take a built-in's name; editing a
+built-in keeps its name, cannot be deleted, and must preserve `acceptance: none`
+if the built-in declares it. An existing custom lane with a built-in's name acts
+as its local version, and a host upgrade notices when the official version
+changed without overwriting local edits.
 Saving and validating refuse a key the header or a step does not have, and a
 `done:` entry no step `owes`; a lane saved earlier still reads and runs.
 `pf workflow list` prints `format`, `custom_dir` and `lanes`, each with `name`,
@@ -94,12 +99,13 @@ checks, the wrap registration, skipped steps, human merges, permissions or
 time limits, and never blocks a save. The agent writes `trial.yaml` with the
 lane, without asking: the format is `pf help workflow-format`.
 
-The 工作流 page opens create/edit/clone as a persistent workflow session bound
+The 工作流 page opens create/edit/duplicate as a persistent workflow session bound
 to a copy under `<custom_dir>/_drafts/<wf_id>/`: per-file autosave
-writes only the copy, saving needs explicit confirmation and a new version
-(`YYYYMMDD.N`, UTC) is recorded when content changed, history compares and can
-start from an older version, and unsaved copies are listed for discard. It also
-deletes custom lanes, tries a lane or a copy out and runs analysis for a project.
+writes only the copy, saving needs explicit confirmation (creating a new version
+`YYYYMMDD.N` UTC or overwriting the active local version when editing began),
+history compares (including official updates), switches versions, returns to
+official or starts from an older version, and unsaved copies are listed for discard.
+It also deletes custom lanes, tries a lane or a copy out and runs analysis for a project.
 Copies are not claimable until saved. A claim already in progress keeps its
 pinned snapshot, and old pins recover exact content from the ticket's own
 snapshot, the host's content library or the registry archive.

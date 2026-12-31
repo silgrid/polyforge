@@ -252,7 +252,7 @@ export async function host(on: Stage) {
       note('butler', 'turn', input);
       await act();
       done();
-      await until(() => !butler.busy, 'the turn to end');
+      await until(() => !butler.busy || turns.length > 0, 'the turn to end');
     },
     async begin() { await butler.start(); await new Promise(resolve => setTimeout(resolve, 20)); },
     async recover() { await attempt('recovers', () => guard.recover()); },

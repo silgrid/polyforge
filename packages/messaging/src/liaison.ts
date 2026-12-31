@@ -79,23 +79,23 @@ export function createLiaison({ state, mailbox, office, rounds, overviews, sessi
     return now.row;
   }
 
-  function give(key: string, id: string, to: LocalAddress, { letters, writer, sender, byStarter }: Unanswered, note = ''): string {
+  function give(key: string, id: string, to: LocalAddress, { letters, writer, sender, byStarter, forMate }: Unanswered, note = ''): string {
     const [pass] = mailbox.passes(key, id, byStarter), fresh = has(key, pass) === to ? letters.filter(letter => !mailbox.has(to, key, letter.id)) : letters;
     if (!fresh.length) return pass!.id;
     const signal = letters.at(-1)!.id, letter = passedId(key, randomUUID());
-    mailbox.accept({ id: letter, from: writer, to, at: new Date().toISOString(), source: 'system', ...(sender && { sender }), passed: { hub: key, matter: id, byStarter, covers: fresh.map(row => row.id) },
+    mailbox.accept({ id: letter, from: writer, to, at: new Date().toISOString(), source: 'system', ...(sender && { sender }), ...(forMate && { forMate }), passed: { hub: key, matter: id, byStarter, covers: fresh.map(row => row.id) },
       text: passedText({ hub: key, signal, letters: fresh }, note) });
     return letter;
   }
 
   async function wake(key: string, id: string, told: string[]): Promise<void> {
-    const read = await rounds.unanswered(id, key || undefined), { letters, writer, sender, person } = read, signal = letters.at(-1)!.id;
+    const read = await rounds.unanswered(id, key || undefined), { letters, writer, sender, person, forMate } = read, signal = letters.at(-1)!.id;
     const own = key ? (await bound()).filter(({ hub }) => hub === key).map(({ project }) => project) : [];
     const projects = key ? (person ? await office.shared(key, person, own) : own).map(project => ({ hub: key, project }))
       : reader(idOf(mailbox.now(writer as LocalAddress))) ?? [];
     const notes = projects.flatMap(({ hub, project }) => overviews.path(hub, project) ?? []), to = boxOf(await open());
     if (!await waits(key, id, read)) return;
-    mailbox.acceptAgain({ id: cameId(key, signal), from: writer, to, at: new Date().toISOString(), source: 'system', ...(sender && { sender }),
+    mailbox.acceptAgain({ id: cameId(key, signal), from: writer, to, at: new Date().toISOString(), source: 'system', ...(sender && { sender }), ...(forMate && { forMate }),
       text: cameText({ hub: key, signal, letters }, projects.map(({ project }) => project), notes) });
     told.push(signal);
     save();
