@@ -3,7 +3,7 @@ import type { ComponentType } from 'react';
 import { errorText } from '@polyforge/contract';
 import type { Agent, AgentChange, AgentDraft, AgentsReply, AgentVersions } from '@polyforge/contract';
 import { connectionLost, hostJson, useReadAgain } from '@polyforge/ui/kit/browser';
-import { dropReplaced } from './drafts.ts';
+import { agentTexts } from './drafts.ts';
 
 export type AgentsClient = { agents(): Promise<AgentsReply>; changeAgent(input: AgentChange): Promise<AgentsReply> };
 
@@ -22,7 +22,7 @@ function createStore(client: AgentsClient) {
   const listeners = new Set<() => void>();
   const publish = (next: Read) => {
     state = next;
-    dropReplaced(state.drafts);
+    agentTexts.dropReplaced(state.drafts);
     for (const listener of listeners) listener();
   };
   return {
