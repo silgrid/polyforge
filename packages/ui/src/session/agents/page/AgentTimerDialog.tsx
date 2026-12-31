@@ -34,8 +34,11 @@ function initialKind(timer?: AgentTimerRow): ScheduleKind {
 }
 
 function ClockSelects({ hour, minute, labels, onHour, onMinute }: {
-  hour: string; minute: string; labels: readonly [string, string];
-  onHour: (value: string) => void; onMinute: (value: string) => void;
+  hour: string;
+  minute: string;
+  labels: readonly [string, string];
+  onHour: (value: string) => void;
+  onMinute: (value: string) => void;
 }) {
   return <>
     <select className="pf-inline-select" aria-label={labels[0]} value={hour} onChange={event => onHour(event.target.value)}>
@@ -49,8 +52,12 @@ function ClockSelects({ hour, minute, labels, onHour, onMinute }: {
 }
 
 export function AgentTimerDialog({ agent, initial, workspaces, browserZone, onClose, onSubmit }: {
-  agent: Agent; initial?: AgentTimerRow; workspaces: Workspace[]; browserZone: string;
-  onClose: () => void; onSubmit: (timer: AgentTimer) => Promise<void>;
+  agent: Agent;
+  initial?: AgentTimerRow;
+  workspaces: Workspace[];
+  browserZone: string;
+  onClose: () => void;
+  onSubmit: (timer: AgentTimer) => Promise<void>;
 }) {
   const onDuty = Boolean(agent.onDuty);
   const enabled = workspaces.filter(item => !item.disabled);

@@ -336,7 +336,10 @@ test('detail polls every 30s silently on failure, inherits host ask permission w
   await expect(timerItems(page).first()).toContainText('已完成');
 
   pollMode = 'fail';
+  const failed = page.waitForResponse(response => response.url().endsWith('/api/settings/agents') && response.status() === 500);
   await page.clock.fastForward(30_000);
+  await (await failed).finished();
+  await page.clock.runFor(100);
   await expect(main(page).getByRole('alert')).toHaveCount(0);
   await expect(timerItems(page).first()).toContainText('巡检状态');
 
