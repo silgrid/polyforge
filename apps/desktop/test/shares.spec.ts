@@ -83,6 +83,13 @@ test('agent: publish, replace notice, multi-hub withdraw, block overwrite, insta
 
   await agentBtn(page, '编辑').click();
   await agentBox(page, '提示词').fill('改过后的提示词。');
+  await page.route('**/api/settings/agents/*/versions', route => route.fulfill({ status: 502, json: { error: '版本服务暂不可用' } }));
+  await agentSave(page);
+  await expect(agentSaveMenu(page).getByRole('menuitem')).toHaveText([/^新版本/]);
+  await expect(agentSaveMenu(page).getByRole('menuitem', { name: /^覆盖/ })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await page.unroute('**/api/settings/agents/*/versions');
+
   await agentSave(page);
   await expect(agentSaveMenu(page).getByRole('menuitem')).toHaveText([/^新版本/]);
   await expect(agentSaveMenu(page).getByRole('menuitem', { name: /^覆盖/ })).toHaveCount(0);
@@ -266,8 +273,8 @@ test('upstream news: compare upstream and local changes, block close while busy,
   await page.keyboard.press('Escape');
   await expect(dialog(page)).toBeVisible();
   releaseKeep();
-  await page.unroute('**/api/shares');
   await expect(dialog(page)).toHaveCount(0);
+  await page.unroute('**/api/shares');
   await expect(banner).toHaveCount(0);
 
   await page.request.post('/__fixture/shares', {

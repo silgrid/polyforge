@@ -78,13 +78,33 @@ test('workflow: publish, block overwrite, install, rename on conflict, clone/new
   const verRow = history(page).locator('[data-version="20261230.1"]');
   await verRow.getByRole('button', { name: '公开', exact: true }).click();
   await expect(dialog(page)).toContainText('trial.yaml');
+  let releaseVersions!: () => void;
+  let versionsHeld!: () => void;
+  const versionsGate = new Promise<void>(resolve => { releaseVersions = resolve; });
+  const versionsArrived = new Promise<void>(resolve => { versionsHeld = resolve; });
+  await page.route('**/api/lanes/versions?*', async route => {
+    versionsHeld();
+    await versionsGate;
+    await route.continue();
+  });
   await dialog(page).getByRole('button', { name: '公开', exact: true }).click();
+  await versionsArrived;
+  await expect(verRow).toBeVisible();
+  releaseVersions();
   await expect(verRow).toContainText('已公开');
+  await page.unroute('**/api/lanes/versions?*');
   await expect(nav(page).getByRole('button', { name: /^release-check/ })).toContainText('已公开');
   await expect(detail(page).locator('.wf-detail-head .pf-tag[data-tone="green"]')).toHaveText('已公开');
 
   await detail(page).getByRole('button', { name: '编辑', exact: true }).click();
   await main(page).getByRole('textbox', { name: '工作流正文 Markdown' }).fill('改过的正文。');
+  await page.route('**/api/lanes/versions?*', route => route.fulfill({ status: 502, json: { error: '版本服务暂不可用' } }));
+  await main(page).getByRole('button', { name: '保存', exact: true }).click();
+  await expect(saveMenu(page).getByRole('menuitem')).toHaveText([/^新版本/]);
+  await expect(saveMenu(page).getByRole('menuitem', { name: /^覆盖/ })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await page.unroute('**/api/lanes/versions?*');
+
   await main(page).getByRole('button', { name: '保存', exact: true }).click();
   await expect(saveMenu(page).getByRole('menuitem')).toHaveText([/^新版本/]);
   await expect(saveMenu(page).getByRole('menuitem', { name: /^覆盖/ })).toHaveCount(0);
@@ -204,8 +224,19 @@ test('workflow upstream news: keep mine, adopt newer version, and hub degradatio
   await tab(page, 'AIHub 公开').click();
   await tab(page, '本机').click();
   await expect(banner).toContainText('小满公开了新版本（20261231.3），你现在用的没有动');
+  let releaseAdopt!: () => void;
+  const adoptGate = new Promise<void>(resolve => { releaseAdopt = resolve; });
+  await page.route('**/api/shares', async route => {
+    if (route.request().method() === 'POST' && route.request().postDataJSON()?.action === 'adopt') {
+      await adoptGate;
+    }
+    await route.continue();
+  });
   await banner.getByRole('button', { name: '改用新的', exact: true }).click();
+  await expect(history(page).locator('[data-version="official"]').getByRole('button', { name: '用这个版本', exact: true })).toBeDisabled();
+  releaseAdopt();
   await expect(banner).toHaveCount(0);
+  await page.unroute('**/api/shares');
   await expect(detail(page)).toContainText('文档校对流程（三版）');
 
   await tab(page, 'AIHub 公开').click();

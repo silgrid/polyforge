@@ -21,9 +21,14 @@ const publishScopes: Record<ShareKind, ReactNode> = {
 };
 
 export function PublishShareDialog({ kind, id, name, versionLabel, hubs, rows, onPublish, onClose }: {
-  kind: ShareKind; id: string; name: string; versionLabel: string;
-  hubs: readonly ShareHubStatus[]; rows: readonly ShareRow[];
-  onPublish: (hub: string) => Promise<void>; onClose: () => void;
+  kind: ShareKind;
+  id: string;
+  name: string;
+  versionLabel: string;
+  hubs: readonly ShareHubStatus[];
+  rows: readonly ShareRow[];
+  onPublish: (hub: string) => Promise<void>;
+  onClose: () => void;
 }) {
   const [hub, setHub] = useState(hubs[0]?.hub ?? '');
   const action = useAction();
@@ -61,8 +66,10 @@ export function PublishShareDialog({ kind, id, name, versionLabel, hubs, rows, o
 }
 
 export function WithdrawShareDialog({ name, rows, onWithdraw, onClose }: {
-  name: string; rows: readonly ShareRow[];
-  onWithdraw: (row: ShareRow) => Promise<void>; onClose: () => void;
+  name: string;
+  rows: readonly ShareRow[];
+  onWithdraw: (row: ShareRow) => Promise<void>;
+  onClose: () => void;
 }) {
   const [hub, setHub] = useState(rows[0]?.hub ?? '');
   const action = useAction();
@@ -121,8 +128,12 @@ function aliasProblem(kind: ShareKind, raw: string, taken: ReadonlySet<string>):
 }
 
 export function RenameInstallDialog({ kind, row, taken, initialError, onInstall, onClose }: {
-  kind: ShareKind; row: ShareRow; taken: ReadonlySet<string>; initialError?: string;
-  onInstall: (as: string) => Promise<void>; onClose: () => void;
+  kind: ShareKind;
+  row: ShareRow;
+  taken: ReadonlySet<string>;
+  initialError?: string;
+  onInstall: (as: string) => Promise<void>;
+  onClose: () => void;
 }) {
   const [value, setValue] = useState(() => suggestAlias(kind, row, taken));
   const action = useAction();
@@ -141,7 +152,8 @@ export function RenameInstallDialog({ kind, row, taken, initialError, onInstall,
   }
 
   return <Dialog size="small" title={kind === 'skill' ? '改个调用名再安装' : '改个名字再安装'}
-    onClose={() => { if (!action.busy) onClose(); }} onSubmit={submit}
+    onClose={() => { if (!action.busy) onClose(); }}
+    onSubmit={submit}
     footer={<>
       <Button disabled={action.busy} onClick={onClose}>取消</Button>
       <Button type="submit" kind="primary" busy={action.busy} disabled={Boolean(problem)}>安装</Button>
@@ -163,8 +175,12 @@ export function RenameInstallDialog({ kind, row, taken, initialError, onInstall,
 }
 
 export function ShareNewsNotice({ news, busy, activeAction, onCompare, onAdopt, onKeep }: {
-  news: ShareRow; busy: boolean; activeAction?: string;
-  onCompare: () => void; onAdopt: () => void; onKeep: () => void;
+  news: ShareRow;
+  busy: boolean;
+  activeAction?: string;
+  onCompare: () => void;
+  onAdopt: () => void;
+  onKeep: () => void;
 }) {
   return <section className="pf-notice" aria-label="AIHub 有新版本">
     <span role="status">{news.user_name}公开了新版本（{news.version}），你现在用的没有动。</span>
@@ -176,7 +192,12 @@ export function ShareNewsNotice({ news, busy, activeAction, onCompare, onAdopt, 
   </section>;
 }
 
-export function useShareNewsActions(shares: SharesState | undefined, id: string, news: ShareRow | undefined, onDone: () => void) {
+export function useShareNewsActions(
+  shares: SharesState | undefined,
+  id: string,
+  news: ShareRow | undefined,
+  onDone: () => void,
+) {
   const action = useAction();
   const adopt = () => {
     if (!shares || !news) return;
@@ -202,7 +223,12 @@ export function useShareNewsActions(shares: SharesState | undefined, id: string,
   return { action, adopt, keep, footer, error };
 }
 
-export function useShareVersionDialogs(shares: SharesState | undefined, id: string, name: string, onChanged: () => void) {
+export function useShareVersionDialogs(
+  shares: SharesState | undefined,
+  id: string,
+  name: string,
+  onChanged: () => void,
+) {
   const [publishing, setPublishing] = useState<{ version: string; label: string; hubs: ShareHubStatus[] }>();
   const [withdrawing, setWithdrawing] = useState<ShareRow[]>();
   const dialogs = shares ? <>
@@ -223,10 +249,32 @@ export function useShareVersionDialogs(shares: SharesState | undefined, id: stri
   return { openPublish: setPublishing, openWithdraw: setWithdrawing, dialogs };
 }
 
-export function NewsCompareDialog({ title, upstreamLabel, upstream, mine, busy, loading, loadingText, loadError, onRetry, onClose, footer, error }: {
-  title: string; upstreamLabel: string; upstream?: ReactNode; mine?: ReactNode;
-  busy?: boolean; loading?: boolean; loadingText?: string; loadError?: string;
-  onRetry?: () => void; onClose: () => void; footer: ReactNode; error?: ReactNode;
+export function NewsCompareDialog({
+  title,
+  upstreamLabel,
+  upstream,
+  mine,
+  busy,
+  loading,
+  loadingText,
+  loadError,
+  onRetry,
+  onClose,
+  footer,
+  error,
+}: {
+  title: string;
+  upstreamLabel: string;
+  upstream?: ReactNode;
+  mine?: ReactNode;
+  busy?: boolean;
+  loading?: boolean;
+  loadingText?: string;
+  loadError?: string;
+  onRetry?: () => void;
+  onClose: () => void;
+  footer: ReactNode;
+  error?: ReactNode;
 }) {
   const [showingMine, setShowingMine] = useState(false);
   return <Dialog size="large" title={title} onClose={() => { if (!busy) onClose(); }} footer={footer}>
@@ -254,7 +302,11 @@ export function useShareTab(shares: SharesState) {
 }
 
 export function ShareScopeTabs({ tab, localCount, shares, className, onChange }: {
-  tab: 'local' | 'hub'; localCount: number; shares: SharesState; className?: string; onChange: (next: 'local' | 'hub') => void;
+  tab: 'local' | 'hub';
+  localCount: number;
+  shares: SharesState;
+  className?: string;
+  onChange: (next: 'local' | 'hub') => void;
 }) {
   return <PageTabs className={className ? `share-tabs ${className}` : 'share-tabs'} label="查看范围" value={tab} onChange={onChange} tabs={[
     { id: 'local', label: '本机', count: localCount },
@@ -263,8 +315,13 @@ export function ShareScopeTabs({ tab, localCount, shares, className, onChange }:
 }
 
 export function ShareStatusTags({ kind, id, origin, shared, shareRows, officialNews, modified }: {
-  kind: ShareKind; id: string; origin?: ShareOrigin; shared?: readonly ShareMark[];
-  shareRows: readonly ShareRow[]; officialNews?: boolean; modified?: boolean;
+  kind: ShareKind;
+  id: string;
+  origin?: ShareOrigin;
+  shared?: readonly ShareMark[];
+  shareRows: readonly ShareRow[];
+  officialNews?: boolean;
+  modified?: boolean;
 }) {
   const news = hasNews(kind, origin, shareRows, shared);
   const published = onlineMark(kind, shared, id, shareRows).length > 0;

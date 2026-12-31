@@ -198,12 +198,20 @@ export function VersionDialog<Text>({ subject, versions, parts, shareNews, share
 type OpenDialogProps<Text> = { subject: Versioned; versions: VersionsView<Text>; parts: VersionParts<Text>; history: Versions<Text> };
 
 function ShareNewsDialog<Text>({ subject, news, shares, versions, parts, onChanged }: {
-  subject: Versioned; news: ShareRow; shares: SharesState;
-  versions: VersionsView<Text>; parts: VersionParts<Text>; onChanged?: () => void;
+  subject: Versioned;
+  news: ShareRow;
+  shares: SharesState;
+  versions: VersionsView<Text>;
+  parts: VersionParts<Text>;
+  onChanged?: () => void;
 }) {
   const read = useCallback(
     (signal: AbortSignal) => readShareContent({
-      kind: shares.kind as 'agent' | 'skill', hub: news.hub, user: news.user_id, item: news.item, as: subject.id,
+      kind: shares.kind as 'agent' | 'skill',
+      hub: news.hub,
+      user: news.user_id,
+      item: news.item,
+      as: subject.id,
     }, signal),
     [shares.kind, news.hub, news.user_id, news.item, news.hash, subject.id],
   );

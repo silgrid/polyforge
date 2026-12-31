@@ -42,7 +42,9 @@ export function DraftEditor({ draft, builtin, origin, currentVersion, readVersio
   const kindInfo = { builtin, origin };
   async function choiceOf(save?: DraftSave): Promise<SaveChoice | undefined> {
     if (!save) return undefined;
-    const currentShared = !save.overwrite && currentVersion && readVersionShared ? await readVersionShared() : false;
+    const currentShared = !save.overwrite && currentVersion && readVersionShared
+      ? await readVersionShared().catch(() => false)
+      : false;
     const note = !save.overwrite
       ? shareOverwriteNote({ builtin, origin, hasCurrent: Boolean(currentVersion), currentShared })
       : undefined;

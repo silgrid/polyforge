@@ -109,7 +109,6 @@
 .agents-changes > small { color: var(--muted); }
 .agents-changes > .agents-changes-key { flex-wrap: wrap; padding: 0; font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .agents-changes-key > span { padding: 1px 8px; border-radius: var(--r6); }
-.agents-changes-side { margin-bottom: 10px; }
 
 .agents-runs { overflow: visible; }
 .agents-runs > ul:last-child > li:last-child { border-radius: 0 0 var(--r12) var(--r12); }

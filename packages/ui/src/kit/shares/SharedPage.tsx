@@ -13,14 +13,29 @@ import { isTakenError, readShareContent, shareKindLabels, shareRowKey } from './
 import type { SharesState } from './shares.ts';
 import './shares.css';
 
-export type ShareLocalItem = { id: string; name: string; origin?: ShareOrigin; shared?: ShareMark[] };
+export type ShareLocalItem = {
+  id: string;
+  name: string;
+  origin?: ShareOrigin;
+  shared?: ShareMark[];
+};
 
 export function SharedPage<K extends ShareKind>({
-  kind, shares, localItems, renderContent, onInstalled, onGoLocal, onOpenSettings,
+  kind,
+  shares,
+  localItems,
+  renderContent,
+  onInstalled,
+  onGoLocal,
+  onOpenSettings,
 }: {
-  kind: K; shares: SharesState; localItems: readonly ShareLocalItem[];
+  kind: K;
+  shares: SharesState;
+  localItems: readonly ShareLocalItem[];
   renderContent: (content: ShareContentByKind[K], row: ShareRow) => ReactNode;
-  onInstalled: (id: string) => void; onGoLocal: (id: string) => void; onOpenSettings: () => void;
+  onInstalled: (id: string) => void;
+  onGoLocal: (id: string) => void;
+  onOpenSettings: () => void;
 }) {
   const phone = usePhone();
   const label = shareKindLabels[kind];
@@ -36,17 +51,23 @@ export function SharedPage<K extends ShareKind>({
   const words = query.trim().toLowerCase();
   const filtered = rows.filter(row => {
     if (activeFilter !== 'all' && row.hub !== activeFilter) return false;
-    return !words || `${row.name}\n${row.note}\n${row.user_name}\n${row.item}`.toLowerCase().includes(words);
+    if (!words) return true;
+    return `${row.name}\n${row.note}\n${row.user_name}\n${row.item}`.toLowerCase().includes(words);
   });
   const shown = filtered.find(row => shareRowKey(row) === selectedKey) ?? (phone ? undefined : filtered[0]);
   const shownKey = shown ? shareRowKey(shown) : undefined;
 
   useEffect(() => {
-    if (selectedKey && !filtered.some(row => shareRowKey(row) === selectedKey)) setSelectedKey(undefined);
+    if (selectedKey && !filtered.some(row => shareRowKey(row) === selectedKey)) {
+      setSelectedKey(undefined);
+    }
   }, [selectedKey, filtered]);
 
   const readContent = useCallback(
-    (signal: AbortSignal) => readShareContent({ kind, hub: shown!.hub, user: shown!.user_id, item: shown!.item }, signal),
+    (signal: AbortSignal) => {
+      const target = shown!;
+      return readShareContent({ kind, hub: target.hub, user: target.user_id, item: target.item }, signal);
+    },
     [kind, shown?.hub, shown?.user_id, shown?.item, shown?.hash],
   );
   const contentRead = useScopedRead(shownKey ? `${shownKey}:${shown?.hash}` : undefined, Boolean(shown), readContent, errorText);
@@ -80,7 +101,9 @@ export function SharedPage<K extends ShareKind>({
     });
   }
 
-  if (loading && !shares.reply) return <p className="agents-empty" role="status">正在读取 AIHub 公开的{label}…</p>;
+  if (loading && !shares.reply) {
+    return <p className="agents-empty" role="status">正在读取 AIHub 公开的{label}…</p>;
+  }
   if (error && !shares.reply) {
     return <div className="agents-error">
       <ErrorDetail className="desktop-form-error">{error}</ErrorDetail>
@@ -97,7 +120,9 @@ export function SharedPage<K extends ShareKind>({
   const installedShown = shown ? installedAs(kind, shown, localItems) : undefined;
   const localTarget = installedShown ?? (shown ? publishedLocal(shown) : undefined);
   const renamedText = installedShown && (kind === 'skill' ? installedShown.id !== shown!.item : installedShown.name !== shown!.name)
-    ? kind === 'skill' ? `本机已安装，调用名为 ${installedShown.id}。` : `本机已安装为「${installedShown.name}」。`
+    ? kind === 'skill'
+      ? `本机已安装，调用名为 ${installedShown.id}。`
+      : `本机已安装为「${installedShown.name}」。`
     : undefined;
   const conflictText = shown && !localTarget && isTaken(shown)
     ? kind === 'skill'

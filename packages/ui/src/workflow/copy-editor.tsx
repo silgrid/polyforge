@@ -268,7 +268,10 @@ export function WorkflowCopyEditor({ client, copyId, busy, origin, onDirty, onRu
         return undefined;
       }
       const currentShared = !current.canOverwrite && current.began && current.lastSavedName
-        ? Boolean((await client.versions(current.lastSavedName)).find(row => row.label === current.began)?.shared?.length)
+        ? await client.versions(current.lastSavedName).then(
+          rows => Boolean(rows.find(row => row.label === current.began)?.shared?.length),
+          () => false,
+        )
         : false;
       const note = !current.canOverwrite
         ? shareOverwriteNote({ builtin: current.builtin, origin, hasCurrent: Boolean(current.began), currentShared })

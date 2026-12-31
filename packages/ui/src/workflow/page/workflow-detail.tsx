@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { LANE_AGENT_FILE, errorText, hasNews, onlineMark, type LaneClient, type LaneCopySummary, type LaneEntry, type LaneFiles, type LaneHeader, type LaneRead, type LaneStep, type LaneTrial, type LaneVersionView, type ShareOrigin } from '@polyforge/contract';
 import { parseHeader } from '@polyforge/workflow/model';
 import { LaneGraph, TrialResult, briefFiles, contentDiff, diffContent, isBuiltin, laneBody, laneVersionName, runText, shortHash, useTrial } from '../index.ts';
@@ -42,10 +42,17 @@ function StepsTable({ steps }: { steps: readonly LaneStep[] }) {
     <h2>步骤详情</h2>
     <div className="wf-table-wrap" role="region" aria-label="步骤表" tabIndex={0}>
       <table className="wf-steps">
-        <thead><tr><th scope="col" className="wf-step-short">#</th><th scope="col" className="wf-step-short">编号</th><th scope="col" className="wf-step-short">执行类型</th><th scope="col" className="wf-step-short">时限</th>
-          <th scope="col" className="wf-step-short">返工到</th><th scope="col" className="wf-step-wide">交付要求</th></tr></thead>
+        <thead><tr>
+          <th scope="col" className="wf-step-short">#</th>
+          <th scope="col" className="wf-step-short">编号</th>
+          <th scope="col" className="wf-step-short">执行类型</th>
+          <th scope="col" className="wf-step-short">时限</th>
+          <th scope="col" className="wf-step-short">返工到</th>
+          <th scope="col" className="wf-step-wide">交付要求</th>
+        </tr></thead>
         <tbody>{steps.map((step, index) => <tr key={`${index}-${step.id}`}>
-          <td className="wf-step-short">{index + 1}</td><td className="wf-step-short"><code>{step.id}</code></td>
+          <td className="wf-step-short">{index + 1}</td>
+          <td className="wf-step-short"><code>{step.id}</code></td>
           <td className="wf-step-short">{runText(step)}{step.run === 'tool:sync' && step.brief ? ' · 冲突时开会话' : ''}</td>
           <td className="wf-step-short">{step.budget || '主机默认'}</td>
           <td className="wf-step-short">{step.back?.join('、') || '—'}</td>
@@ -79,8 +86,11 @@ function FilesSections({ files, preview }: { files: LaneFiles; preview?: boolean
 
 export function WorkflowSharePreview({ files, settings }: { files: LaneFiles; settings: OwnSettings }) {
   let header: LaneHeader;
-  try { header = parseHeader(files['LANE.md'] ?? ''); }
-  catch (caught) { return <ErrorDetail className="desktop-form-error">{`无法解析工作流：${errorText(caught)}`}</ErrorDetail>; }
+  try {
+    header = parseHeader(files['LANE.md'] ?? '');
+  } catch (caught) {
+    return <ErrorDetail className="desktop-form-error">{`无法解析工作流：${errorText(caught)}`}</ErrorDetail>;
+  }
   return <div className="share-preview-stack">
     {header.summary && <p className="wf-summary">{header.summary}</p>}
     <section className="wf-dag" aria-label={`${header.lane} 步骤图`}>
@@ -94,14 +104,24 @@ export function WorkflowSharePreview({ files, settings }: { files: LaneFiles; se
   </div>;
 }
 
-type DiffCompareState = { loading: boolean; base?: { header: LaneHeader; files: LaneFiles }; incoming?: { header: LaneHeader; files: LaneFiles }; error?: string };
-const DiffLines = ({ lines }: { lines?: string[] }) => lines ? <ul className="wf-diff">{lines.map((line, index) => <li key={index}>{line}</li>)}</ul> : null;
+type DiffCompareState = {
+  loading: boolean;
+  base?: { header: LaneHeader; files: LaneFiles };
+  incoming?: { header: LaneHeader; files: LaneFiles };
+  error?: string;
+};
+
+function DiffLines({ lines }: { lines?: string[] }) {
+  if (!lines) return null;
+  return <ul className="wf-diff">{lines.map((line, index) => <li key={index}>{line}</li>)}</ul>;
+}
 
 export function WorkflowDetail({ entry, detail, readOnly, canAnalyze, analyzeNote, showBack, client, copies, copiesLoading, copiesUnknown, onEditCopy,
   onBack, onRetry, onReloadList, onAnalyze, onAskTrial, onEdit, onClone, onDelete, settings, projects, runs, shares }: {
   entry: LaneEntry; detail: DetailState; readOnly: boolean; canAnalyze: boolean; analyzeNote?: string; showBack: boolean;
   client: LaneClient; copies: readonly LaneCopySummary[]; copiesLoading: boolean; copiesUnknown: boolean;
-  onEditCopy: (place: WorkflowEditorPlace) => void; onBack: () => void; onRetry: () => void; onReloadList: () => void;
+  onEditCopy: (place: WorkflowEditorPlace) => void;
+  onBack: () => void; onRetry: () => void; onReloadList: () => void;
   onAnalyze: () => void; onAskTrial?: (trial: LaneTrial) => void; onEdit?: () => void; onClone?: () => void; onDelete: () => Promise<void>;
   settings: OwnSettings; projects: ReactNode; runs?: RunsPort; shares?: SharesState;
 }) {
@@ -135,10 +155,17 @@ export function WorkflowDetail({ entry, detail, readOnly, canAnalyze, analyzeNot
   const showHistory = Boolean(!error && header);
 
   const readVersions = useCallback(() => client.versions(entry.name), [client, entry.name]);
-  const versionsRead = useScopedRead(
-    showHistory ? JSON.stringify([entry.name, entry.hash, entry.versionLabel, entry.shared?.length]) : undefined,
-    showHistory, readVersions, errorText,
-  );
+  const versionsRead = useScopedRead(entry.name, showHistory, readVersions, errorText);
+  const versionSig = `${entry.hash ?? ''}\0${entry.versionLabel ?? ''}\0${entry.shared?.length ?? 0}`;
+  const lastVersion = useRef<{ name: string; sig: string } | undefined>(undefined);
+  useEffect(() => {
+    if (!showHistory) return;
+    if (lastVersion.current?.name === entry.name && lastVersion.current.sig !== versionSig) {
+      versionsRead.refresh();
+    }
+    lastVersion.current = { name: entry.name, sig: versionSig };
+  }, [showHistory, entry.name, versionSig, versionsRead.refresh]);
+
   const versions: LaneVersionsState = {
     loading: versionsRead.loading,
     rows: versionsRead.current?.data ?? [],
@@ -150,12 +177,14 @@ export function WorkflowDetail({ entry, detail, readOnly, canAnalyze, analyzeNot
     setNewsMode(undefined);
     onReloadList();
   });
+  const anyVersionBusy = versionAction.busy || shareActions.action.busy;
 
   function open() { setConfirming(true); setActionError(''); setConflict(false); }
   async function remove() {
     if (busy) return; setBusy(true); setActionError(''); setConflict(false);
-    try { await onDelete(); setConfirming(false); }
-    catch (caught) {
+    try {
+      await onDelete(); setConfirming(false);
+    } catch (caught) {
       setActionError(failedText('删除失败', caught));
       setConflict(/冲突|变化|changed|conflict/i.test(errorText(caught)));
     } finally { setBusy(false); }
@@ -192,6 +221,7 @@ export function WorkflowDetail({ entry, detail, readOnly, canAnalyze, analyzeNot
   }
 
   async function useVersion(version?: string, onError?: (text: string) => void) {
+    if (anyVersionBusy) return;
     await versionAction.run(async () => {
       try {
         await client.useVersion(entry.name, version);
@@ -213,6 +243,7 @@ export function WorkflowDetail({ entry, detail, readOnly, canAnalyze, analyzeNot
   }
 
   function keepMine() {
+    if (anyVersionBusy) return;
     void versionAction.run(async () => {
       await client.keepMine(entry.name);
       setNewsMode(undefined);
@@ -223,21 +254,35 @@ export function WorkflowDetail({ entry, detail, readOnly, canAnalyze, analyzeNot
 
   const upstreamLines = compare.base && compare.incoming ? diffContent(contentDiff(compare.base), contentDiff(compare.incoming)) : undefined;
   const mineLines = compare.incoming && detail.read ? diffContent(contentDiff(compare.incoming), contentDiff(detail.read)) : undefined;
-  const usingVersion = versionAction.busy ? (versionAction.active ?? '') : '';
+  const usingVersion = versionAction.busy
+    ? (versionAction.active ?? '')
+    : shareActions.action.busy ? 'share' : '';
 
   return <section className="wf-detail-pane" aria-label="工作流详情">
     <header className="wf-detail-head">
       {showBack && <Button kind={phone ? 'icon' : 'plain'} className="wf-back" data-back-action="" aria-label="返回列表" title={phone ? '返回列表' : undefined}
         icon={<BackIcon />} onClick={onBack}>{!phone && '返回列表'}</Button>}
       <h1>{entry.name}</h1>
-      {official ? <><span className="pf-tag">内置</span><span className="pf-tag">官方</span></>
-        : customized ? <><span className="pf-tag">内置</span><span className="pf-tag" data-tone="blue">{label}</span></>
-        : entry.origin ? <><span className="pf-tag">来自 AIHub · {author}</span><span className="pf-tag" data-tone={usingInstalledOfficial ? undefined : 'blue'}>{label}</span></>
-        : <><span className="pf-tag" data-tone="blue">本地已修改</span><span className="pf-tag">{label}</span></>}
+      {official ? <>
+        <span className="pf-tag">内置</span>
+        <span className="pf-tag">官方</span>
+      </> : customized ? <>
+        <span className="pf-tag">内置</span>
+        <span className="pf-tag" data-tone="blue">{label}</span>
+      </> : entry.origin ? <>
+        <span className="pf-tag">来自 AIHub · {author}</span>
+        <span className="pf-tag" data-tone={usingInstalledOfficial ? undefined : 'blue'}>{label}</span>
+      </> : <>
+        <span className="pf-tag" data-tone="blue">本地已修改</span>
+        <span className="pf-tag">{label}</span>
+      </>}
       {currentPublished && <span className="pf-tag" data-tone="green">已公开</span>}
       <div className="wf-detail-actions">
         {runs && header && (entry.ticketOnly
-          ? <><span className="wf-need-ticket">要有票才能跑</span><Button onClick={runs.onQueue}>去票队列</Button></>
+          ? <>
+            <span className="wf-need-ticket">要有票才能跑</span>
+            <Button onClick={runs.onQueue}>去票队列</Button>
+          </>
           : <StartRun key={entry.name} {...runs} name={entry.name} params={header.params} />)}
         {!readOnly && onEdit && <Button onClick={onEdit}>编辑</Button>}
         {!readOnly && onClone && <Button onClick={onClone}>复制一份</Button>}
@@ -249,14 +294,14 @@ export function WorkflowDetail({ entry, detail, readOnly, canAnalyze, analyzeNot
     {hasOfficialNews && <section className="pf-notice" aria-label="官方有更新">
       <span role="status">官方有更新，你改的没有动。</span>
       <div>
-        <Button kind="plain" size="small" onClick={() => openCompare('official')}>看改了什么</Button>
+        <Button kind="plain" size="small" disabled={anyVersionBusy} onClick={() => openCompare('official')}>看改了什么</Button>
         {!readOnly && <>
-          <Button size="small" disabled={versionAction.busy} busy={versionAction.isBusy('official')} onClick={() => void useVersion()}>改用官方</Button>
-          <Button size="small" disabled={versionAction.busy} busy={versionAction.isBusy('keep')} onClick={keepMine}>继续用我的</Button>
+          <Button size="small" disabled={anyVersionBusy} busy={versionAction.isBusy('official')} onClick={() => void useVersion()}>改用官方</Button>
+          <Button size="small" disabled={anyVersionBusy} busy={versionAction.isBusy('keep')} onClick={keepMine}>继续用我的</Button>
         </>}
       </div>
     </section>}
-    {shareNews && shares && <ShareNewsNotice news={shareNews} busy={shareActions.action.busy} activeAction={shareActions.action.active}
+    {shareNews && shares && <ShareNewsNotice news={shareNews} busy={anyVersionBusy} activeAction={shareActions.action.active}
       onCompare={() => openCompare('share')} onAdopt={shareActions.adopt} onKeep={shareActions.keep} />}
     {versionAction.error && newsMode !== 'official' && <ErrorDetail className="desktop-form-error">{versionAction.error}</ErrorDetail>}
     {newsMode !== 'share' && shareActions.error}
@@ -281,18 +326,19 @@ export function WorkflowDetail({ entry, detail, readOnly, canAnalyze, analyzeNot
         <WorkflowAgent md={files[LANE_AGENT_FILE]} settings={settings} />
         {projects}
         <WorkflowHistory client={client} entry={entry} current={detail.read} versions={versions} onReloadVersions={versionsRead.refresh}
-          copies={copies} copiesLoading={copiesLoading} copiesUnknown={copiesUnknown} readOnly={readOnly} settings={settings}
-          shares={shares} onEditCopy={onEditCopy} usingVersion={usingVersion} onUseVersion={useVersion} onShareChanged={onReloadList} />
+          copies={copies} copiesLoading={copiesLoading}
+          copiesUnknown={copiesUnknown} readOnly={readOnly} settings={settings} shares={shares} onEditCopy={onEditCopy}
+          usingVersion={usingVersion} onUseVersion={useVersion} onShareChanged={onReloadList} />
       </>}
     {newsMode && (newsMode === 'official' || shareNews) && <NewsCompareDialog
       title={newsMode === 'official' ? `「${entry.name}」官方有更新` : `「${entry.name}」有新版本`}
       upstreamLabel={newsMode === 'official' ? '官方改了什么' : '新版本改了什么'}
-      busy={newsMode === 'official' ? versionAction.busy : shareActions.action.busy}
+      busy={anyVersionBusy}
       loading={compare.loading} loadingText={newsMode === 'official' ? '正在读取官方版本…' : '正在读取新版本对比…'}
       loadError={compare.error} onRetry={() => void loadCompare(newsMode)} onClose={() => setNewsMode(undefined)}
       footer={newsMode === 'share' ? shareActions.footer : readOnly ? <Button onClick={() => setNewsMode(undefined)}>关闭</Button> : <>
-        <Button disabled={versionAction.busy} busy={versionAction.isBusy('keep')} onClick={keepMine}>继续用我的</Button>
-        <Button kind="primary" disabled={versionAction.busy} busy={versionAction.isBusy('official')} onClick={() => void useVersion()}>改用官方</Button>
+        <Button disabled={anyVersionBusy} busy={versionAction.isBusy('keep')} onClick={keepMine}>继续用我的</Button>
+        <Button kind="primary" disabled={anyVersionBusy} busy={versionAction.isBusy('official')} onClick={() => void useVersion()}>改用官方</Button>
       </>}
       error={newsMode === 'share' ? shareActions.error : versionAction.error && <ErrorDetail className="desktop-form-error">{versionAction.error}</ErrorDetail>}
       upstream={<DiffLines lines={upstreamLines} />}
