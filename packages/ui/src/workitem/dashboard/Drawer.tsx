@@ -245,6 +245,22 @@ export function Drawer({
                 </span>
               </button>}
             />
+            {open.records && open.records.items.length > 0 && <section>
+              <h4>{open.records.label}</h4>
+              <ul className="lines">
+                {open.records.items.slice(0, LIST_LIMIT).map((item, index) => <li key={`${item.title}-${item.detail ?? ''}-${index}`}>
+                  <div className="line">
+                    <strong>{item.title}</strong>
+                    {item.detail && <small>{item.detail}</small>}
+                  </div>
+                </li>)}
+              </ul>
+              {open.records.items.length > LIST_LIMIT && <p className="blank">只列最近 {LIST_LIMIT} 条。</p>}
+              {open.records.note && <p className="blank">{open.records.note}</p>}
+            </section>}
+            {!open.tickets?.length && !open.tasks?.length && !open.runs?.length && !open.letters?.length && !open.records?.items.length && (
+              <p className="blank">这段时间没有记录。</p>
+            )}
           </>}
       </div>
     </aside>
