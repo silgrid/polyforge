@@ -1,4 +1,5 @@
-import type { DashboardLive, DashboardMachine, DashboardMachines } from '@polyforge/contract';
+import type { ReactNode } from 'react';
+import type { DashboardGap, DashboardIssue, DashboardLive, DashboardMachine, DashboardMachines } from '@polyforge/contract';
 import { HostError, readDashboard, usePolledRead } from '@polyforge/ui/kit/browser';
 import {
   Button, ConfirmActionDialog, Empty, GapNote, Loading, ReadError, SettingBlock, SettingsCard, SettingsSection, useConfirmAction,
@@ -9,7 +10,7 @@ import './settings-pools.css';
 
 const roles: Readonly<Record<string, string>> = { interactive: '收消息', runner: 'runner' };
 const drains: Readonly<Record<string, string>> = { upgrade: '已暂停接活', connection: '正在换 AIHub 地址，暂不领新工单' };
-const machineColumns = ['机器', '操作者', '角色', '启动方式', '版本', '心跳', '槽位', '状态', '正在执行'] as const;
+const machineColumns = ['机器', '操作者', '角色', '版本', '心跳', '槽位', '状态', '正在执行'] as const;
 
 const readMachines = async (path: string, signal: AbortSignal) => await readDashboard(path, signal) as DashboardMachines;
 const readLive = async (path: string, signal: AbortSignal) => await readDashboard(path, signal) as DashboardLive;
@@ -18,6 +19,36 @@ function machineState(machine: DashboardMachine) {
   if (machine.stale) return <span className="pf-pools-bad">失联</span>;
   if (machine.live?.drain) return <span className="pf-pools-warn">{drains[machine.live.drain] ?? machine.live.drain}</span>;
   return machine.live ? '正常' : '—';
+}
+
+function machineRole(machine: DashboardMachine) {
+  const role = machine.role ? roles[machine.role] ?? machine.role : undefined;
+  if (!role && !machine.launcher) return '—';
+  return <>
+    {role ?? machine.launcher}
+    {role && machine.launcher && <small>{machine.launcher}</small>}
+  </>;
+}
+
+function PolledBody<T extends DashboardGap & { issue?: DashboardIssue }>({ read, what, children }: {
+  read: ReturnType<typeof usePolledRead<T>>;
+  what: string;
+  children: (value: T) => ReactNode;
+}) {
+  const answer = read.value;
+  if (!answer) {
+    return read.error
+      ? <ReadError error={read.error} retry={read.refresh} what={`无法读取${what}`} />
+      : <Loading what={what} />;
+  }
+  if (answer.issue) {
+    return <ReadError error={new HostError(answer.issue.error, { detail: answer.issue.detail })} retry={read.refresh} />;
+  }
+  return <>
+    <GapNote gap={answer} retry={read.refresh} />
+    {read.error && <ReadError error={read.error} retry={read.refresh} what="刷新失败" />}
+    {children(answer)}
+  </>;
 }
 
 function AdminMachines({ profile, answer, onUsers, onRemoved }: {
@@ -41,8 +72,7 @@ function AdminMachines({ profile, answer, onUsers, onRemoved }: {
           {answer.machines.map(machine => <tr key={machine.id} data-stale={machine.stale || undefined}>
             <th scope="row" data-label="机器">{machine.id}</th>
             <td data-label="操作者">{machine.operator ?? '—'}</td>
-            <td data-label="角色">{machine.role ? roles[machine.role] ?? machine.role : '—'}</td>
-            <td data-label="启动方式">{machine.launcher ?? '—'}</td>
+            <td data-label="角色">{machineRole(machine)}</td>
             <td data-label="版本"><code>{machine.version ?? '—'}</code></td>
             <td data-label="心跳"><span className={machine.stale ? 'pf-pools-bad' : undefined}>{heartbeatText(machine)}</span></td>
             <td data-label="槽位">{slotsText(machine)}</td>
@@ -91,44 +121,33 @@ function MemberMachines({ answer }: { answer: Extract<DashboardMachines, { admin
 }
 
 function ModelsCard({ read }: { read: ReturnType<typeof usePolledRead<DashboardLive>> }) {
-  const answer = read.value;
-  if (!answer) {
-    return <SettingsSection title="现在在跑">
-      <SettingBlock>
-        {read.error ? <ReadError error={read.error} retry={read.refresh} what="无法读取实时数据" /> : <Loading what="实时数据" />}
-      </SettingBlock>
-    </SettingsSection>;
-  }
-  if (answer.issue) {
-    return <SettingsSection title="现在在跑">
-      <SettingBlock>
-        <ReadError error={new HostError(answer.issue.error, { detail: answer.issue.detail })} retry={read.refresh} />
-      </SettingBlock>
-    </SettingsSection>;
-  }
-  const rows = byModel(answer.jobs);
-  return <SettingsSection title="现在在跑">
-    <GapNote gap={answer} retry={read.refresh} />
-    {read.error && <ReadError error={read.error} retry={read.refresh} what="刷新失败" />}
-    {rows.length ? <div className="pf-pools-table-card">
-      <table className="pf-pools-table" aria-label="现在在跑">
-        <thead>
-          <tr>
-            <th scope="col">harness · 模型</th>
-            <th scope="col">在跑</th>
-            <th scope="col">限流中</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map(row => <tr key={row.model}>
-            <th scope="row" data-label="harness · 模型">{row.model}</th>
-            <td data-label="在跑">{row.running}</td>
-            <td data-label="限流中"><span className={row.throttled ? 'pf-pools-bad' : undefined}>{row.throttled}</span></td>
-          </tr>)}
-        </tbody>
-      </table>
-    </div> : <SettingBlock><Empty>没有向此 AIHub 上报的机器在执行你可见的工单。</Empty></SettingBlock>}
-    <p className="pf-pools-foot pf-pools-card-foot">来自各机器的心跳实时摘要，最多每 10 秒更新。</p>
+  return <SettingsSection title="现在在跑" className="pf-pools-models">
+    <PolledBody read={read} what="实时数据">
+      {answer => {
+        const rows = byModel(answer.jobs);
+        return <>
+          {rows.length ? <div className="pf-pools-table-card">
+            <table className="pf-pools-table" aria-label="现在在跑">
+              <thead>
+                <tr>
+                  <th scope="col">harness · 模型</th>
+                  <th scope="col">在跑</th>
+                  <th scope="col">限流中</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map(row => <tr key={row.model}>
+                  <th scope="row" data-label="harness · 模型">{row.model}</th>
+                  <td data-label="在跑">{row.running}</td>
+                  <td data-label="限流中"><span className={row.throttled ? 'pf-pools-bad' : undefined}>{row.throttled}</span></td>
+                </tr>)}
+              </tbody>
+            </table>
+          </div> : <SettingBlock><Empty>没有向此 AIHub 上报的机器在执行你可见的工单。</Empty></SettingBlock>}
+          <p className="pf-pools-foot pf-pools-card-foot">来自各机器的心跳实时摘要，最多每 10 秒更新。</p>
+        </>;
+      }}
+    </PolledBody>
   </SettingsSection>;
 }
 
@@ -136,26 +155,13 @@ export function SettingsPools({ profile, revision, onUsers }: { profile: string;
   const query = new URLSearchParams({ profile }).toString();
   const machines = usePolledRead(`/api/dashboard/machines?${query}`, readMachines, 30_000, revision);
   const live = usePolledRead(`/api/dashboard/live?${query}`, readLive, 10_000, revision);
-  const answer = machines.value;
-  const refreshAll = () => {
-    machines.refresh();
-    live.refresh();
-  };
   return <div className="pf-pools" data-settings-section="pools">
-    <section className="pf-set-group" aria-label="机器">
-      {!answer ? <SettingsCard><SettingBlock>
-        {machines.error ? <ReadError error={machines.error} retry={machines.refresh} what="无法读取机器列表" /> : <Loading what="机器列表" />}
-      </SettingBlock></SettingsCard>
-        : answer.issue ? <SettingsCard><SettingBlock>
-          <ReadError error={new HostError(answer.issue.error, { detail: answer.issue.detail })} retry={machines.refresh} />
-        </SettingBlock></SettingsCard>
-        : <>
-          <GapNote gap={answer} retry={machines.refresh} />
-          {machines.error && <ReadError error={machines.error} retry={machines.refresh} what="刷新失败" />}
-          {answer.admin
-            ? <AdminMachines profile={profile} answer={answer} onUsers={onUsers} onRemoved={refreshAll} />
-            : <MemberMachines answer={answer} />}
-        </>}
+    <section className="pf-set-group pf-pools-machines" aria-label="机器">
+      <PolledBody read={machines} what="机器列表">
+        {answer => answer.admin
+          ? <AdminMachines profile={profile} answer={answer} onUsers={onUsers} onRemoved={machines.refresh} />
+          : <MemberMachines answer={answer} />}
+      </PolledBody>
     </section>
     <ModelsCard read={live} />
   </div>;

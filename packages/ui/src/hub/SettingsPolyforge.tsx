@@ -119,8 +119,10 @@ function HubPage({ props, target, navigate, projects, select, revision, onRefres
   const hub = useHub({ props, id: target.cell });
   const { cell, builtin, profile, admin, connected, writable } = hub;
   const tabs = [
-    { id: 'projects', label: '项目' }, { id: 'connection', label: '连接', sections: ['config', 'key'] },
-    { id: 'users', label: '用户', sections: ['users'], hidden: !admin }, { id: 'advanced', label: '高级' },
+    { id: 'projects', label: '项目' },
+    { id: 'connection', label: '连接', sections: ['config', 'key'] },
+    { id: 'users', label: '用户', sections: ['users'], hidden: !admin },
+    { id: 'advanced', label: '高级' },
     { id: 'pools', label: '执行池', sections: ['pools'] },
   ] as const;
   const [tab, setTab] = usePageTab('hub', tabs, target);
@@ -165,7 +167,14 @@ function HubPage({ props, target, navigate, projects, select, revision, onRefres
       </SettingsCard>
     </TabPanel>
     <TabPanel id="pools">
-      {tab === 'pools' && <SettingsPools key={profile} profile={profile} revision={revision} onUsers={admin ? () => setTab('users') : undefined} />}
+      {tab === 'pools' && (
+        <SettingsPools
+          key={profile}
+          profile={profile}
+          revision={revision}
+          onUsers={admin ? () => setTab('users') : undefined}
+        />
+      )}
     </TabPanel>
   </ObjectPage>;
 }

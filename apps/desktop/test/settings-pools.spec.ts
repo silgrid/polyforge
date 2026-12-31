@@ -1,7 +1,7 @@
-// carries: packages/ui/src/hub/SettingsPools.tsx, packages/ui/src/hub/pools-model.ts, packages/ui/src/hub/settings-pools.css, packages/ui/src/hub/SettingsPolyforge.tsx, packages/ui/src/hub/users-client.ts, packages/ui/src/kit/settings/types.ts, apps/desktop/src/renderer/settings/nav.tsx, apps/desktop/src/renderer/settings/DesktopMenu.tsx
+// carries: packages/ui/src/hub/SettingsPools.tsx, packages/ui/src/hub/pools-model.ts, packages/ui/src/hub/settings-pools.css, packages/ui/src/hub/SettingsPolyforge.tsx, packages/ui/src/hub/users-client.ts, packages/ui/src/kit/read-notes.tsx, packages/ui/src/kit/read-notes.css, packages/ui/src/kit/settings/types.ts, apps/desktop/src/renderer/settings/nav.tsx, apps/desktop/src/renderer/settings/DesktopMenu.tsx, apps/desktop/src/renderer/settings-view.css
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import type { DashboardLive, DashboardMachines } from '@polyforge/contract';
+import type { DashboardLive, DashboardMachine, DashboardMachines } from '@polyforge/contract';
 import { signIn as enter } from './page-fixture.ts';
 import { aihubRows, goToSettings, settingsDialog as settings, settingsPage, settingsTab, settingsTabs } from './settings-nav.ts';
 
@@ -19,6 +19,7 @@ type PoolRequest = { method: string; path: string; params: Record<string, string
 type PoolState = {
   machines: DashboardMachines;
   live: DashboardLive;
+  machinesFailOnce?: boolean;
   removal?: { status: number; json: Record<string, unknown> };
 };
 
@@ -77,7 +78,7 @@ function adminState(overrides: Partial<PoolState> = {}): PoolState {
   };
 }
 
-function memberState(): PoolState {
+function memberState(extra: Partial<Extract<DashboardMachines, { admin: false }>> = {}): PoolState {
   const readAt = new Date().toISOString();
   return {
     machines: {
@@ -88,6 +89,7 @@ function memberState(): PoolState {
         { machine: 'ci-1', items: ['web#301', 'web#302'] },
         { machine: 'gcp-a', items: ['polyforge#286'] },
       ],
+      ...extra,
     },
     live: {
       profile: 'default',
@@ -109,7 +111,13 @@ async function routePools(page: Page, state: PoolState) {
   await page.route(/\/api\/dashboard\/(machines|live)(\?.*)?$/, async route => {
     const url = new URL(route.request().url());
     requests.push({ method: route.request().method(), path: url.pathname, params: Object.fromEntries(url.searchParams) });
-    if (url.pathname === '/api/dashboard/machines') return route.fulfill({ json: state.machines });
+    if (url.pathname === '/api/dashboard/machines') {
+      if (state.machinesFailOnce) {
+        state.machinesFailOnce = false;
+        return route.fulfill({ status: 500, json: { error: 'hub busy' } });
+      }
+      return route.fulfill({ json: state.machines });
+    }
     return route.fulfill({ json: state.live });
   });
   await page.route('**/api/settings/users', async route => {
@@ -153,11 +161,30 @@ test('admin sees machines, slots, running models, plain-text counts and model na
   await expect(panel).toContainText('5 台机器 · 失联 2 · 心跳超过 5 分钟 算失联 · 槽位 39/72 · 已暂停接活 1');
   const machines = panel.getByRole('table', { name: '机器', exact: true });
   await expect(machines.locator('tbody tr')).toHaveCount(5);
+  await expect(machines.getByRole('row', { name: /^dev-1/ }).locator('td[data-label="角色"]')).toContainText('收消息');
+  await expect(machines.getByRole('row', { name: /^dev-1/ }).locator('td[data-label="角色"]')).toContainText('workstation');
   await expect(machines.getByRole('row', { name: /^ci-1/ }).locator('td[data-label="槽位"]')).toHaveText('28/28 · 等待 2');
   await expect(machines.getByRole('row', { name: /^gcp-a/ }).locator('td[data-label="状态"]')).toHaveText('已暂停接活');
   await expect(machines.getByRole('row', { name: /^mac-test/ })).toContainText('失联 18 分钟');
   await expect(machines.getByRole('row', { name: /^dev-1/ }).locator('td[data-label="正在执行"]')).toHaveText('1 张');
   await expect(machines.locator('td[data-label="正在执行"] button')).toHaveCount(0);
+
+  const card = panel.locator('.pf-pools-table-card').first();
+  const staleRow = machines.getByRole('row', { name: /^mac-test/ });
+  const [cardBox, stateBox, runningBox, removeBox] = await Promise.all([
+    card,
+    staleRow.locator('td[data-label="状态"]'),
+    staleRow.locator('td[data-label="正在执行"]'),
+    staleRow.getByRole('button', { name: '移除 mac-test', exact: true }),
+  ].map(locator => locator.boundingBox()));
+  expect(cardBox && stateBox && runningBox && removeBox).toBeTruthy();
+  const right = (box: { x: number; width: number }) => box.x + box.width;
+  expect(runningBox!.x).toBeGreaterThanOrEqual(cardBox!.x);
+  expect(right(runningBox!)).toBeLessThanOrEqual(right(cardBox!) + 1);
+  expect(removeBox!.x).toBeGreaterThanOrEqual(cardBox!.x);
+  expect(right(removeBox!)).toBeLessThanOrEqual(right(cardBox!) + 1);
+  expect(right(stateBox!)).toBeLessThanOrEqual(removeBox!.x + 1);
+  expect(right(runningBox!)).toBeLessThanOrEqual(removeBox!.x + 1);
 
   const models = panel.getByRole('region', { name: '现在在跑', exact: true });
   const modelTable = models.getByRole('table', { name: '现在在跑', exact: true });
@@ -211,16 +238,10 @@ test('admin removes a stale machine after confirmation; a refusal keeps it and s
   await expect(refused.getByRole('button', { name: '取消', exact: true })).toBeInViewport({ ratio: 1 });
   await refused.getByRole('button', { name: '取消', exact: true }).click();
   await expect(machines.getByRole('row', { name: /^mac-test/ })).toBeVisible();
-
-  const card = panel.locator('.pf-pools-table-card').first();
-  const removeButton = machines.getByRole('button', { name: '移除 mac-test', exact: true });
-  expect(await card.evaluate(element => element.scrollWidth - element.clientWidth)).toBeGreaterThan(0);
-  const [inner, outer] = await Promise.all([removeButton, card].map(locator => locator.evaluate(element => element.getBoundingClientRect().right)));
-  expect(inner).toBeLessThanOrEqual(outer + 1);
 });
 
-test('member sees holders with plain-text ticket slugs, no remove buttons, and plain-text running models', async ({ page }) => {
-  await openPools(page, memberState(), 'default');
+test('member sees holders with plain-text ticket slugs, capped note, no remove buttons, and plain-text running models', async ({ page }) => {
+  await openPools(page, memberState({ capped: true }), 'default');
   await expect(settingsTabs(page)).toHaveText(['项目', '连接', '高级', '执行池']);
   const panel = settingsPage(page);
   await expect(panel.getByText('执行池、心跳与槽位仅 AIHub 管理员可见；这里列出正在执行你可见工单的机器。')).toBeVisible();
@@ -229,8 +250,60 @@ test('member sees holders with plain-text ticket slugs, no remove buttons, and p
   await expect(machines.getByRole('row', { name: /^ci-1/ }).locator('td[data-label="正在执行"]')).toContainText('2 张');
   await expect(machines.getByRole('row', { name: /^ci-1/ }).locator('td[data-label="正在执行"]')).toContainText('web#301、web#302');
   await expect(machines.locator('button')).toHaveCount(0);
+  await expect(panel.getByText('运行中、暂停各只读了前 200 张，可能还有别的机器。')).toBeVisible();
 
   const models = panel.getByRole('region', { name: '现在在跑', exact: true });
   await expect(models.getByRole('row', { name: /^Pi · glm-5\.3/ }).locator('td')).toHaveText(['1', '0']);
   await expect(models.locator('button')).toHaveCount(0);
+});
+
+test('machines 500 recovers on retry, and header 刷新 re-reads machines and live once each', async ({ page }) => {
+  const requests = await openPools(page, adminState({ machinesFailOnce: true }), 'team');
+  const panel = settingsPage(page);
+  const machinesGroup = panel.getByRole('region', { name: '机器', exact: true });
+  await expect(machinesGroup.getByRole('alert')).toContainText('无法读取机器列表：hub busy');
+  await machinesGroup.getByRole('button', { name: '重试', exact: true }).click();
+  await expect(panel.getByRole('table', { name: '机器', exact: true }).locator('tbody tr')).toHaveCount(5);
+
+  const machinesBefore = requests.filter(call => call.path === '/api/dashboard/machines').length;
+  const liveBefore = requests.filter(call => call.path === '/api/dashboard/live').length;
+  await panel.getByRole('button', { name: '刷新', exact: true }).click();
+  await expect.poll(() => requests.filter(call => call.path === '/api/dashboard/machines').length).toBe(machinesBefore + 1);
+  await expect.poll(() => requests.filter(call => call.path === '/api/dashboard/live').length).toBe(liveBefore + 1);
+});
+
+test('empty states show clear messages for admin and member; many machines use remaining height without whole-page scroll', async ({ page }) => {
+  const readAt = new Date().toISOString();
+  await openPools(page, {
+    machines: { profile: 'team', readAt, admin: true, staleAfter: 300, machines: [] },
+    live: { profile: 'team', lens: 'ops', readAt, machines: [], jobs: [] },
+  }, 'team');
+  const panel = settingsPage(page);
+  await expect(panel.getByText('还没有机器向此 AIHub 报到。')).toBeVisible();
+  await expect(panel.getByText('没有向此 AIHub 上报的机器在执行你可见的工单。')).toBeVisible();
+
+  const many: DashboardMachine[] = Array.from({ length: 18 }, (_, index) => ({
+    id: `runner-${index + 1}`,
+    operator: 'usr_wang',
+    role: 'runner',
+    launcher: 'daemon',
+    version: '0.3.24',
+    heartbeatAt: readAt,
+    heartbeatAgeSeconds: 15,
+    stale: false,
+    items: ['web#1'],
+    live: { slots: { busy: 1, max: 4, pending: 0, tasksBusy: 0, tasksMax: 2 }, drain: '' },
+  }));
+  await openPools(page, {
+    machines: { profile: 'team', readAt, admin: true, staleAfter: 300, machines: many },
+    live: { profile: 'team', lens: 'ops', readAt, machines: [], jobs: [] },
+  }, 'team');
+  await expect(panel.getByRole('table', { name: '机器', exact: true }).locator('tbody tr')).toHaveCount(18);
+  const cardHeight = (await panel.locator('.pf-pools-table-card').first().boundingBox())!.height;
+  expect(cardHeight).toBeGreaterThan(300);
+  const pageOver = await settings(page).locator('.pf-settings-content').evaluate(node => node.scrollHeight - node.clientHeight);
+  expect(pageOver).toBeLessThanOrEqual(0);
+
+  await openPools(page, memberState({ holders: [] }), 'default');
+  await expect(panel.getByText('目前没有机器在执行你可见的工单。')).toBeVisible();
 });
