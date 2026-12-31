@@ -4,6 +4,7 @@ import type { Page } from '@playwright/test';
 import { button, open as openAgents, opens, prompts, row, spaces } from './agents-fixture.ts';
 import { openStarted } from './agent-spawn-fixture.ts';
 import { signIn } from './page-fixture.ts';
+import { advanceClock, installFakeClock, stepListPoll } from './page-requests.ts';
 import { age, body, byItself, calls, child, chip, dialog, emit, handedOver, handoverWorld, handsOver, letter, link, modelOut, next, old, outAll, outOther, outSame, outThird, over, past, picture, pop, post, refusesWords, ring, say, started, title } from './session-handover-fixture.ts';
 
 test.use({ viewport: { width: 1280, height: 860 }, permissions: ['clipboard-read', 'clipboard-write'] });
@@ -14,10 +15,18 @@ const files = (page: Page) => page.getByRole('list', { name: '待发送附件' }
 const other = { id: next, name: '别的会话', harness: 'claude', cwd: '/fixture/work', context: [say('user', '你好'), say('assistant', '在。')] };
 const pick = (page: Page, name = title) => page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: new RegExp(`^${name} `) }).first().click();
 
+async function pickOfAgent(page: Page, agent: string, name: string) {
+  await page.locator(`[data-rail-agent="${agent}"]`).click();
+  await page.getByRole('dialog', { name: '代审的会话' }).getByRole('button', { name: new RegExp(`^${name}`) }).click();
+}
+
 async function open(page: Page, scene: Parameters<typeof handoverWorld>[0] = {}, name = title) {
   expect((await page.request.post('/__fixture/reset', { data: handoverWorld(scene) })).ok()).toBe(true);
   await signIn(page, { ready: false });
-  await (name === title ? pick(page) : openStarted(page, name));
+  const agent = scene.first?.agent?.id;
+  if (agent) await pickOfAgent(page, agent, title);
+  else if (name === title) await pick(page);
+  else await openStarted(page, name);
   await expect(main(page)).toBeVisible();
 }
 
@@ -51,9 +60,11 @@ test('a nearly full context asks for nothing; its ring turns colour and still le
 });
 
 test('no button until one is needed; yellow advises, tells of the timers and may wait', async ({ page }) => {
+  await installFakeClock(page);
   await open(page, { timers: ['每天 9:00 跑一遍 npm test', '每小时看一眼线上报错'] });
   await expect(chip(page)).toHaveCount(0);
   await post(page, 'row', { handover: past });
+  await stepListPoll(page);
   await expect(chip(page)).toBeVisible({ timeout: 15_000 });
   await chip(page).click();
   await expect(pop(page).locator('p')).toHaveText([over, '2 个定时任务会停，由新会话重建。']);
@@ -64,6 +75,7 @@ test('no button until one is needed; yellow advises, tells of the timers and may
 });
 
 test('one press and the host does it all: each step shows, also after a reload, and it may be cancelled until the new session starts', async ({ page }) => {
+  await installFakeClock(page);
   await open(page, { first: { handover: past } });
   await chip(page).click();
   await pop(page).getByRole('button', { name: '交接', exact: true }).click();
@@ -85,9 +97,11 @@ test('one press and the host does it all: each step shows, also after a reload, 
   await page.keyboard.press('Escape');
   await chip(page, true).click();
   await post(page, 'row', { handover: { ...past, step: 'moving', since: Date.now() } });
+  await stepListPoll(page);
   await expect(step).toHaveText('换到新会话', { timeout: 15_000 });
   await expect(pop(page).getByRole('button', { name: '取消交接' })).toBeDisabled();
   await handsOver(page);
+  await stepListPoll(page);
   await expect(link(page)).toContainText('交接来', { timeout: 15_000 });
   await expect(chip(page, true)).toHaveCount(0);
 });
@@ -152,12 +166,14 @@ test('a session that has no model opens an empty note at once', async ({ page })
 });
 
 test('the open tab goes on in the new session with what was typed and what waited; a look back stays, and it can be taken back', async ({ page }) => {
+  await installFakeClock(page);
   await open(page, { more: [other], first: { running: true, handover: { ...past, step: 'writing', since: Date.now() } } });
   await refusesWords(page);
   await box(page).fill('文案改成「请稍后再试」。');
   await page.getByRole('button', { name: /^(发送|引导)/ }).first().click();
   await box(page).fill('还有，手机上再看一眼');
   await handsOver(page);
+  await stepListPoll(page);
   await expect(link(page)).toHaveText('从「修登录超时」交接来看原来的换回去', { timeout: 15_000 });
   await expect(box(page)).toHaveValue('还有，手机上再看一眼');
   await expect(box(page)).toBeFocused();
@@ -167,7 +183,8 @@ test('the open tab goes on in the new session with what was typed and what waite
   await expect(page.getByRole('tab', { name: new RegExp(title) })).toHaveCount(1);
   await link(page).getByRole('button', { name: '看原来的' }).click();
   await post(page, 'row', { age: { rounds: 47 } });
-  await page.waitForTimeout(6_000);
+  await stepListPoll(page);
+  await advanceClock(page, 1_000);
   await expect(link(page)).toHaveText('已交接给「修登录超时」，写给它的信也转过去了去新会话换回去');
   await link(page).getByRole('button', { name: '换回去' }).click();
   await expect(page.getByText('已换回。新会话还开着。')).toBeVisible();
@@ -176,19 +193,24 @@ test('the open tab goes on in the new session with what was typed and what waite
 });
 
 test('a message whose answer was lost waits in the new session for the user, and is not sent again by itself', async ({ page }) => {
+  await installFakeClock(page);
   await open(page);
   await page.route(`**/api/agent/${old}`, route => route.request().postDataJSON()?.type === 'prompt' ? route.abort() : route.fallback());
+  const failed = page.waitForEvent('requestfailed', req => new URL(req.url()).pathname === `/api/agent/${old}`);
   await box(page).fill('再跑一遍测试');
   await page.getByRole('button', { name: /^发送/ }).first().click();
+  await failed;
   await expect(main(page)).toContainText('再跑一遍测试');
   await handsOver(page);
+  await stepListPoll(page);
   await expect(link(page)).toContainText('交接来', { timeout: 15_000 });
   await expect(main(page)).toContainText('换会话时没收到结果，先看原来的会话里有没有这条。');
-  await page.waitForTimeout(3_000);
+  await advanceClock(page, 3_000);
   expect(await calls(page, 'prompt')).toEqual([]);
 });
 
 test('a message the old session refused goes back into the box, before what was typed since', async ({ page }) => {
+  await installFakeClock(page);
   await open(page);
   await page.route(`**/api/agent/${old}`, route => route.request().postDataJSON()?.type === 'prompt'
     ? route.fulfill({ status: 400, json: { accepted: false, error: '模型不可用。' } }) : route.fallback());
@@ -197,23 +219,27 @@ test('a message the old session refused goes back into the box, before what was 
   await expect(main(page)).toContainText(/未送达：.*模型不可用。/);
   await box(page).fill('还有手机上');
   await handsOver(page);
+  await stepListPoll(page);
   await expect(link(page)).toContainText('交接来', { timeout: 15_000 });
   await expect(box(page)).toHaveValue('再跑一遍测试\n\n还有手机上');
 });
 
 test('a note half written by hand goes into the box of the session that took over', async ({ page }) => {
+  await installFakeClock(page);
   await open(page);
   await box(page).fill('先放着');
   await ring(page).click();
   await age(page).getByRole('button', { name: '自己写说明' }).click();
   await body(page).fill('还差一条手机宽度的测试。');
   await handsOver(page);
+  await stepListPoll(page);
   await expect(link(page)).toContainText('交接来', { timeout: 15_000 });
   await expect(dialog(page)).toHaveCount(0);
   await expect(box(page)).toHaveValue('先放着\n\n还差一条手机宽度的测试。');
 });
 
 test('a note handed over with its answer lost does not come back in the box of the new session', async ({ page }) => {
+  await installFakeClock(page);
   await open(page);
   await ring(page).click();
   await age(page).getByRole('button', { name: '自己写说明' }).click();
@@ -224,12 +250,14 @@ test('a note handed over with its answer lost does not come back in the box of t
     await route.abort();
   });
   await dialog(page).getByRole('button', { name: '交接', exact: true }).click();
+  await stepListPoll(page);
   await expect(link(page)).toContainText('交接来', { timeout: 15_000 });
   await expect(dialog(page)).toHaveCount(0);
   await expect(box(page)).toHaveValue('');
 });
 
 test('a tab behind changes without taking the view, and its files go along', async ({ page }) => {
+  await installFakeClock(page);
   await open(page, { more: [other] });
   await box(page).fill('先放着');
   await main(page).locator('input[type=file]').setInputFiles(picture);
@@ -237,7 +265,8 @@ test('a tab behind changes without taking the view, and its files go along', asy
   await pick(page, '别的会话');
   await expect(main(page).getByText('在。', { exact: true })).toBeVisible();
   await handsOver(page);
-  await page.waitForTimeout(6_500);
+  await stepListPoll(page);
+  await advanceClock(page, 1_500);
   await expect(main(page).getByText('在。', { exact: true })).toBeVisible();
   await page.getByRole('tab', { name: new RegExp(title) }).click();
   await expect(link(page)).toContainText('交接来');
@@ -246,6 +275,7 @@ test('a tab behind changes without taking the view, and its files go along', asy
 });
 
 test('the opening message of an agent does not go to the session that took over', async ({ page }) => {
+  await installFakeClock(page);
   await openAgents(page, { empty: true, workspaces: spaces, agents: [opens], harnesses: { pi: 'ready' } });
   const said = prompts(page);
   await row(page, '代审').click();
@@ -253,11 +283,12 @@ test('the opening message of an agent does not go to the session that took over'
   await page.getByRole('menuitem', { name: /^网关/ }).click();
   await expect.poll(() => said).toEqual(['看限流配置。']);
   await handsOver(page, 'fixture-1');
+  await stepListPoll(page);
   await expect(link(page)).toContainText('交接来', { timeout: 15_000 });
   await expect(main(page).locator('article')).toHaveCount(1);
   await expect(main(page).locator('article')).toContainText('修「登录超时后页面一直转圈」');
   await page.reload();
-  await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: /^看限流配置。/ }).first().click();
+  await pickOfAgent(page, 'opens', '看限流配置。');
   await expect(main(page).locator('article')).toHaveCount(1);
   expect(said).toEqual(['看限流配置。']);
   expect(await page.evaluate(() => localStorage.getItem('polyforge.sendQueue.v2'))).toBeNull();
@@ -301,6 +332,7 @@ test('both ends lead to each other, and the note shows alone while a copy has al
 });
 
 test('a session on duty is not taken back', async ({ page }) => {
+  await installFakeClock(page);
   const agent = { id: 'watch', name: '代审' }, talk = [say('user', '看一遍')], at = { harness: 'claude', cwd: '/fixture/work', agent, context: talk };
   await open(page, { agents: [{ ...agent, onDuty: true }], archived: [old, next], first: { name: '最早的', agent, handedTo: next },
     more: [{ id: next, name: '第二个', ...at, handedTo: child }, { id: child, name: title, ...at }] });
@@ -317,6 +349,7 @@ test('a session on duty is not taken back', async ({ page }) => {
 
   expect((await page.request.post('/api/settings/agents', { headers: { origin: new URL(page.url()).origin },
     data: { action: 'change', id: 'watch', change: { onDuty: false } } })).ok()).toBe(true);
+  await stepListPoll(page);
   await expect(link(page)).toHaveText('已交接给「第二个」，写给它的信也转过去了去新会话换回去', { timeout: 15_000 });
 });
 
@@ -461,8 +494,10 @@ test('a session that can only be read offers no next model', async ({ page }) =>
 });
 
 test('the question goes once the host takes it back, as when a model is picked by hand', async ({ page }) => {
+  await installFakeClock(page);
   await open(page, { first: { modelOut: outSame } });
   await expect(modelOut(page)).toBeVisible();
   await post(page, 'row', { modelOut: null });
+  await stepListPoll(page);
   await expect(modelOut(page)).toHaveCount(0, { timeout: 10_000 });
 });

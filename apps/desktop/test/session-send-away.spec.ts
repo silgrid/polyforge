@@ -2,6 +2,7 @@
 import { expect as baseExpect, test } from '@playwright/test';
 import type { APIRequestContext, Page, Request, Route } from '@playwright/test';
 import { signIn } from './page-fixture.ts';
+import { advanceClock, installFakeClock } from './page-requests.ts';
 
 const expect = baseExpect.configure({ timeout: 20_000 });
 const thread = (page: Page) => page.getByRole('region', { name: '会话历史' });
@@ -202,6 +203,7 @@ test('the message behind one still on its way when the tab was left goes as soon
 });
 
 test('with four running sessions behind, each with a message queued, a fifth still sends, with no word of a lost connection', async ({ page, request }) => {
+  await installFakeClock(page);
   const names = ['会话甲', '会话乙', '会话丙', '会话丁', '会话戊'];
   await post(request, '/__fixture/reset', { sessions: names.map((name, index) => ({ id: `many-${index}`, name, cwd: '/fixture/work' })) });
   await signIn(page);
@@ -217,7 +219,7 @@ test('with four running sessions behind, each with a message queued, a fifth sti
     await press(page, '排队');
     await expect(row(page, `${name}排队`)).toHaveAttribute('data-state', 'held');
   }
-  await page.waitForTimeout(4_000);
+  await advanceClock(page, 4_000);
   await expect(page.locator('.connection-bar')).toHaveCount(0);
   for (const index of [0, 1, 2, 3]) await post(request, '/__fixture/release', { id: `many-${index}` });
   await expect.poll(() => received(request)).toBe(9);
@@ -245,6 +247,7 @@ test('two messages queued behind a running turn go in order, one a turn, while a
 });
 
 test('a send from behind neither takes the focus nor scrolls the session shown', async ({ page, request }) => {
+  await installFakeClock(page);
   await longHistory(page, 'seed-claude');
   await openBoth(page);
   const connect = await sendAndLeave(page, '后台发出的消息');
@@ -261,7 +264,7 @@ test('a send from behind neither takes the focus nor scrolls the session shown',
   connect();
   await expect.poll(() => received(request)).toBe(1);
   await release(request);
-  await page.waitForTimeout(1_000);
+  await advanceClock(page, 1_000);
   expect(await page.evaluate(() => (window as unknown as { moves: string[] }).moves)).toEqual([]);
   await expect(composer(page)).toBeFocused();
   await expect(composer(page)).toHaveValue('正在写的草稿');
@@ -269,15 +272,16 @@ test('a send from behind neither takes the focus nor scrolls the session shown',
 });
 
 test('once the message has gone, the status of the session behind is read no more', async ({ page, request }) => {
+  await installFakeClock(page);
   await openBoth(page);
   const connect = await sendAndLeave(page, '发完不再读状态');
   const reads = watchReads(page);
   connect();
   await expect.poll(() => received(request)).toBe(1);
   await expect.poll(() => page.evaluate(() => localStorage.getItem('polyforge.sendQueue.v2'))).toBeNull();
-  await page.waitForTimeout(500);
+  await advanceClock(page, 500);
   const then = reads.count;
-  await page.waitForTimeout(6_000);
+  await advanceClock(page, 6_000);
   expect(reads.count).toBe(then);
 });
 
@@ -306,6 +310,7 @@ test('a message refused while another tab is shown stands there with its reason 
 });
 
 test('with a message undelivered and another behind it, the status of the session left is not read', async ({ page, request }) => {
+  await installFakeClock(page);
   await openBoth(page);
   const { promise: held, resolve: refuse } = Promise.withResolvers<void>();
   await page.route(/\/api\/agent\/seed-pi$/, async route => {
@@ -321,11 +326,11 @@ test('with a message undelivered and another behind it, the status of the sessio
   await expect(row(page, '后一条')).toHaveAttribute('data-state', 'held');
   refuse();
   await expect(message(page, '前一条').getByRole('alert')).toContainText('未送达');
-  await page.waitForTimeout(500);
+  await advanceClock(page, 500);
 
   const reads = watchReads(page);
   await show(page, 'Claude 历史');
-  await page.waitForTimeout(4_000);
+  await advanceClock(page, 4_000);
   expect(reads.count).toBe(0);
   await show(page, 'Pi 历史');
   await expect(message(page, '前一条').getByRole('button', { name: '重试', exact: true })).toBeVisible();
