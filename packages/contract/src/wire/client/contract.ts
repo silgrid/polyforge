@@ -98,6 +98,16 @@ export type AgentChange =
   | { action: 'draft-drop'; id: string };
 /** `handover`: the lines of the host. */
 export type AgentsReply = { agents: Agent[]; drafts: AgentDraft[]; handover: Required<AgentHandover>; saved?: string };
+export type Skill = { id: string; name: string; note: string; when: string; text: string;
+  version?: string; news?: true; fixed?: string; places?: string[];
+  unlinked?: { place: string; why: string }[] };
+export type SkillDraft = { id: string; text: string; untouched?: true; moved?: true };
+export type SkillsReply = { skills: Skill[]; drafts: SkillDraft[]; saved?: string };
+export type SkillChange =
+  | { action: 'draft' | 'draft-drop' | 'keep'; id: string }
+  | { action: 'draft-change'; id: string; text: string }
+  | { action: 'draft-save'; id: string; anyway?: true }
+  | { action: 'use'; id: string; version?: string };
 /** `workingSince`: when the turn that runs, else the oldest background work, of a session began; an older host leaves it out. */
 export type SessionList = { sessions: Session[]; running: string[]; awaiting: string[]; background: string[]; workingSince?: Record<string, number>; defaultCwd?: string };
 export type WorkspaceDeregistered = { deregistered: true; sessions: number };
@@ -257,6 +267,7 @@ type Operations = {
   agents: [{ key: string }, AgentsReply];
   changeAgent: [{ key: string; input: AgentChange }, AgentsReply];
   agentDraftSession: [{ key: string; draft: string }, Session];
+  skillDraftSession: [{ key: string; skill: string }, Session];
   butlerSession: [{ key: string; cell: string; project: string; wi: string }, Session];
   ensureWorkflowSession: [{ key: string; id: string; harness: Harness }, Session];
   deleteSession: [{ key: string; id: string }, void];

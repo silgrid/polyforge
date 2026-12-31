@@ -5,7 +5,7 @@ import { backgroundId, candidateHarnesses, candidatePicksOf, harnessEfforts, har
 import { authorizedCwd, claudeConfigDir, readHandoverSettings } from '@polyforge/settings/host';
 import { isHarness, maxSessionTitle, validId, validTitle, type Harness, type Session, type SessionStore } from '../store.ts';
 import { agyNetworkRefusal, allowAll, presets, strictest, type PresetId } from '../access/index.ts';
-import { createAgentDrafts, editsAgent, settingsOf } from '../agent-drafts.ts';
+import { createAgentDrafts, editsDraft, settingsOf } from '../agent-drafts.ts';
 import { createAgents, liaisonAgent, promptOf } from '../agents.ts';
 import { readCatalog } from '../session-defaults.ts';
 import { claudeTranscript } from '../adapters/claude-fork.ts';
@@ -116,7 +116,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
     const awaitingSessionIds: string[] = [];
     const backgroundSessionIds: string[] = [];
     const workingSince: Record<string, number> = {};
-    const sessions = [...store.sessions.values()].filter(session => !session.kind && session.dispatch !== 'step' && !session.taking && !editsAgent(session)).sort((a, b) => b.createdAt - a.createdAt).map(session => {
+    const sessions = [...store.sessions.values()].filter(session => !session.kind && session.dispatch !== 'step' && !session.taking && !editsDraft(session)).sort((a, b) => b.createdAt - a.createdAt).map(session => {
       const host = hostOf(session.id), status = host?.status(), since = host?.workingSince;
       const offer = status?.running || switching(session.id) ? undefined : chain.offer(session.id);
       if (status?.running || switching(session.id)) runningSessionIds.push(session.id);
@@ -322,7 +322,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
 
   /** The agents a session may start by itself; a file that does not read is told on the page of the agents. */
   function agentsFor(session: Session): Agent[] {
-    if (session.kind || session.dispatch || session.startedBy || editsAgent(session) || session.agent?.id === liaisonAgent) return [];
+    if (session.kind || session.dispatch || session.startedBy || editsDraft(session) || session.agent?.id === liaisonAgent) return [];
     try { return agents.read().filter(agent => settingsOf(agent).callable && agent.id !== session.agent?.id); }
     catch { return []; }
   }
@@ -641,7 +641,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
   }) {
     const { session, input, images, sendId, verify, admitWrite } = call;
     requireWorkflowHostSession(_principal, session);
-    if (input.type === 'prompt' && input.harness !== undefined && (session.kind || session.dispatch || session.startedBy || editsAgent(session))) {
+    if (input.type === 'prompt' && input.harness !== undefined && (session.kind || session.dispatch || session.startedBy || editsDraft(session))) {
       throw refused(409, '只有你自己开的会话能换 Harness。', { accepted: false, reason: 'not-switched' });
     }
     if (handOver.changing(session.id) && (input.type !== 'prompt' || input.harness === undefined) && !['get_harness_options', 'get_commands', 'abort', 'extension_ui_response'].includes(String(input.type))) {
@@ -770,7 +770,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
   const liaison = () => present(postOf({ agent: { id: liaisonAgent, name: '', prompt: '' }, cwd: workspaceRoot() }));
   function reader(id: string): Session | undefined {
     const session = store.sessions.get(store.heir(id));
-    if (!session || session.kind || session.dispatch || session.archived || editsAgent(session) || session.agent?.id === liaisonAgent) return undefined;
+    if (!session || session.kind || session.dispatch || session.archived || editsDraft(session) || session.agent?.id === liaisonAgent) return undefined;
     return registry?.disabledAt(session.cwd) || registry?.deletedAt(session.cwd) ? undefined : session;
   }
 
