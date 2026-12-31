@@ -86,7 +86,8 @@ function tooLargeText(kind: ShareKind, bytes: number): string {
 function hubErrorText(result: PfRefusal): string {
   if (result.timedOut) return '超时未返回';
   if (result.code === 'AUTH-401') return 'AIHub 不接受此连接的密钥';
-  return shown(result.detail) || result.reason() || '连接失败';
+  if (!result.declined && !result.busy) return '连不上';
+  return shown(result.detail) || result.reason();
 }
 
 function shareFailure(

@@ -74,6 +74,7 @@ test('workflow: publish, block overwrite, install, rename on conflict, clone/new
 
   await expect(main(page).locator('.wf-head .wf-count')).toHaveCount(0);
   await nav(page).getByRole('button', { name: /^release-check/ }).click();
+  await expect(detail(page).locator('pre.wf-markdown').filter({ hasText: 'console.log("ok");' })).toHaveCount(1);
   await expect(history(page)).toContainText('自己的版本能公开到 AIHub；公开过的不能覆盖保存。');
   const verRow = history(page).locator('[data-version="20261230.1"]');
   await verRow.getByRole('button', { name: '公开', exact: true }).click();
