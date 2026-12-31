@@ -180,13 +180,22 @@ to any other.
 - **The 「智能体」 page** in the sidebar has five built-in agents: 写代码, 代码审查,
   审方案, 排查问题 and 写文档. 写代码 changes code in a copy of its own and commits there: it leaves the
   directory you work in alone, and merges or pushes only when you tell it to. 审方案 looks for holes in a
-  plan before the work starts. Their name, note and prompt are fixed; 「复制一份来改」 opens a copy you can
-  edit. An agent's settings are chosen on its own page, where 「跟随主机设置」 takes
+  plan before the work starts. An agent's settings are chosen on its own page, where 「跟随主机设置」 takes
   what the host has at the moment a session opens. The page also lists the
   sessions opened with it, how long each worked and how large it is: open, archive
   or stop one from there. 「我开的」 are your own, 「派来的」 those another session
   started; the line below each of these leads to the session that started it. When they
   are on several projects, pick one beside the heading to see only its sessions.
+  - *Edit a built-in agent* with 「编辑」, like one of your own. Only its name stays: other agents and
+    skills start it by that name. The agent is marked 「改过」 in the list, and an update of the host leaves your text alone.
+  - *「历史版本」* lists the texts an agent had: its note, opening messages and prompt, not its settings. Each save that
+    changes them adds a version named by the day of the host and its number that day, such as 「本地 20261231.1」.
+    「查看内容」 shows one, 「和官方对照」 what you changed (「与当前对比」 on an agent of your own), and 「用这个版本」 goes back to it.
+    No version is lost by that. Editing begins with the one in use.
+  - *「官方有更新」* tells that an update of the host brought a new text for a built-in agent you changed. 「看改了什么」 shows it
+    beside the old one and beside yours; then choose 「改用官方」 or 「继续用我的」. An agent you never changed takes the new text by itself.
+  - When another version came into use while you were editing, for example from your phone, 「保存」 waits for your choice:
+    「重新编辑」 drops your changes and begins with the one in use, 「仍然保存」 adds yours as a new version.
 - **Make or change one by talking.** 「新建智能体」 and 「编辑」 open a page with a
   conversation on the left and the agent on the right; on a phone they are two tabs.
   Say what it should do: the AI asks what is missing, writes the prompt and picks
@@ -195,7 +204,7 @@ to any other.
   and sessions already open keep the old prompt. What you leave unsaved is under
   「没保存的」 at the top of the page, with its conversation: 「继续编辑」 or 「丢弃」.
   「编辑」 goes on with the conversation of the last time, also after a save, so you can ask why something was
-  written as it is. 「放弃修改」 keeps it; 「丢弃」 on an agent never saved deletes it, and so does deleting the agent.
+  written as it is. 「放弃修改」 keeps it; 「丢弃」 on an agent never saved deletes it, and so does deleting the agent, with its versions.
   Do not type in one draft on two devices at once: the later text replaces the earlier.
 - **Let it start by itself.** An agent of your own can have an 开场消息: 「开始会话」 sends it
   as your first message once you pick a project. Write one for every project, and another
