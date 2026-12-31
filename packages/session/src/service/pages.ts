@@ -7,6 +7,7 @@ import { isHarness, maxSessionTitle, validId, validTitle, type Harness, type Ses
 import { agyNetworkRefusal, allowAll, presets, strictest, type PresetId } from '../access/index.ts';
 import { createAgentDrafts, editsDraft, settingsOf } from '../agent-drafts.ts';
 import { createAgents, liaisonAgent, promptOf } from '../agents.ts';
+import { createSkills } from '../skills.ts';
 import { readCatalog } from '../session-defaults.ts';
 import { claudeTranscript } from '../adapters/claude-fork.ts';
 import { codexThread, deleteCodexThread } from '../adapters/codex-threads.ts';
@@ -34,12 +35,16 @@ export function createPages(options: SessionOptions, store: SessionStore,
   const registry = options.workspaces;
   const agents = createAgents(options.state, adopt);
   try { agents.settleVersions(); } catch { /* the page of the agents says why */ }
-  const agentDrafts = createAgentDrafts<Principal>({ state: options.state, agents, store, start: agentStart,
-    archive: (principal, id) => patch(principal, { id, archived: true }),
-    async restore(principal, id) {
+  const drafts = {
+    archive: (principal: Principal, id: string) => patch(principal, { id, archived: true }),
+    async restore(principal: Principal, id: string) {
       await patch(principal, { id, archived: false });
       await hostFor(store.sessions.get(id)!).resume();
-    }, erase: (principal, id) => erase(principal, { id, removeWorktrees: false }) });
+    },
+    erase: (principal: Principal, id: string) => erase(principal, { id, removeWorktrees: false }),
+  };
+  const agentDrafts = createAgentDrafts<Principal>({ state: options.state, agents, store, start: agentStart, ...drafts });
+  const skills = createSkills<Principal>({ state: options.state, skill: options.skill, home: options.home, store, start: agentStart, ...drafts });
   const codexBinary = async () => (await options.adapters.codex?.taskLaunch?.())?.binary;
   const worktreeRoots = () => registry?.roots?.() ?? workspaceRoot();
   const removedText = '工作空间已注销，此会话只读：可以查看、复制，或另起新会话继续。';
@@ -214,6 +219,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
   }
 
   async function ensure(_principal: Principal, input: Record<string, unknown>) {
+    if (input.skill !== undefined) return await skills.ensure(_principal, input.skill);
     if (input.draft !== undefined) return await agentDrafts.ensure(_principal, input.draft);
     if (store.sessions.get(input.replaces as string)?.agent?.id === liaisonAgent) throw refused(409, '联络员只有一个，不能另开一个来替它。');
     if (input.agent === undefined && !isHarness(input.harness)) throw refused(400, 'Expected ensure_session and a supported harness.');
@@ -784,6 +790,6 @@ export function createPages(options: SessionOptions, store: SessionStore,
   }
   archiveUnfinishedHeirs();
 
-  return { liaison, reader, agents: { ...agentDrafts, change: changeAgent }, busyHolds, stopInside, rows, ensure, templates, startFrom, projectFor, refuseStarted, startedNamed, stopStarted, waited, removeUnused, patch, erase, background, worktrees, command, chain, handovers: auto, changing: handOver.changing,
+  return { liaison, reader, agents: { ...agentDrafts, change: changeAgent }, skills, busyHolds, stopInside, rows, ensure, templates, startFrom, projectFor, refuseStarted, startedNamed, stopStarted, waited, removeUnused, patch, erase, background, worktrees, command, chain, handovers: auto, changing: handOver.changing,
     agentsFor, forgetSeen: (id: string) => { seenSince.delete(id); } };
 }

@@ -1,0 +1,300 @@
+// carries: packages/session/src/skills.ts, packages/session/src/skill-drafts.ts, packages/session/src/session-skills.ts, packages/session/src/adapters/session-rules.ts, packages/session/src/service/pages.ts
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { basename, dirname, join } from 'node:path';
+import { test, type TestContext } from 'node:test';
+import type { SkillChange } from '@polyforge/contract';
+import { sessions, SKILL_DRAFT_RULES, type Adapter } from '../index.ts';
+import { bundledSkills, linkSessionSkills, skillTargets } from '../src/session-skills.ts';
+import { skillAuthoring } from '../src/skill-drafts.ts';
+
+const owner = { kind: 'user' } as const;
+const idle: Adapter = { available: async () => true, start: async () => { throw new Error('no session starts here'); } };
+const editable = ['ticket-talk', 'output-format', 'lane-authoring', 'agent-authoring', 'project-onboarding'];
+const fixed = ['polyforge', 'polyforge-feedback'];
+const all = [...editable, ...fixed];
+const bases = ['.claude/skills', '.pi/agent/skills', '.agents/skills'];
+
+function officialText(id: string, description = `${id} 的什么时候用`, body = `${id} 官方正文\n`) {
+  return `---\nname: ${id}\ndescription: ${description}\n---\n\n${body}`;
+}
+function headerOf(id: string, description = `${id} 的什么时候用`) {
+  return `---\nname: ${id}\ndescription: ${description}\n---\n`;
+}
+function makeRelease(root: string, name: string, spec: Record<string, { description?: string; body?: string }> = {}) {
+  const station = join(root, 'releases', name, 'station');
+  for (const id of all) {
+    const dir = join(station, 'skills', id);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'SKILL.md'), officialText(id, spec[id]?.description, spec[id]?.body));
+  }
+  return join(station, 'skills', 'polyforge');
+}
+
+function world(t: TestContext) {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'skills-')));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const state = join(root, 'state'), home = join(root, 'home');
+  mkdirSync(home, { recursive: true });
+  let skill = makeRelease(root, 'r1');
+  const open = () => sessions({ state, workspace: root, adapters: { pi: idle, claude: idle }, skill, home });
+  let host = open();
+  const ready = () => host.skills.ready();
+  const skillDir = () => skill;
+  const officialDir = (id: string) => join(dirname(skill), id);
+  const localFile = (id: string) => join(state, 'skills', id, 'SKILL.md');
+  const target = (id: string, base: string) => join(home, base, id);
+  const read = () => host.skills.read();
+  const row = (id: string) => read().skills.find(item => item.id === id)!;
+  return {
+    root, state, home, skillDir, officialDir, localFile, target, read, row,
+    get host() { return host; },
+    ready,
+    act: (input: SkillChange) => host.skills.change(owner, input),
+    versions: (id: string) => host.skills.versions(id),
+    ensure: (id: string) => host.ensure(owner, { type: 'ensure_session', skill: id }),
+    async restart() { host = open(); await ready(); },
+    async newRelease(name: string, spec: Record<string, { description?: string; body?: string }> = {}) {
+      skill = makeRelease(root, name, spec);
+      host = open();
+      await ready();
+    },
+    async save(id: string, text: string, anyway?: true) {
+      await this.act({ action: 'draft', id });
+      await this.act({ action: 'draft-change', id, text });
+      return this.act({ action: 'draft-save', id, ...(anyway && { anyway }) });
+    },
+  };
+}
+
+test('a saved skill is what every harness directory reads', async t => {
+  const w = world(t);
+  await w.ready();
+  const body = '我改过的正文\n';
+  const reply = await w.save('ticket-talk', body);
+  assert.equal(reply.saved, 'ticket-talk');
+  assert.equal(w.row('ticket-talk').text, body);
+  assert.match(w.row('ticket-talk').version!, /^\d{8}\.1$/);
+  for (const base of bases) {
+    const link = w.target('ticket-talk', base);
+    assert.equal(readlinkSync(link), join(w.state, 'skills', 'ticket-talk'));
+    assert.equal(readFileSync(join(link, 'SKILL.md'), 'utf8'), `${headerOf('ticket-talk')}\n${body}`);
+  }
+});
+
+test('any version can be used again and none goes', async t => {
+  const w = world(t);
+  await w.ready();
+  await w.save('ticket-talk', '一\n');
+  await w.save('ticket-talk', '二\n');
+  const [first, second] = w.versions('ticket-talk').versions.map(({ version }) => version);
+  assert.notEqual(first, second);
+  await w.act({ action: 'use', id: 'ticket-talk', version: first });
+  assert.equal(w.row('ticket-talk').text, '一\n');
+  assert.equal(readFileSync(w.localFile('ticket-talk'), 'utf8'), `${headerOf('ticket-talk')}\n一\n`);
+  await w.act({ action: 'use', id: 'ticket-talk' });
+  assert.equal(w.row('ticket-talk').text, 'ticket-talk 官方正文\n');
+  assert.equal(w.row('ticket-talk').version, undefined);
+  assert.equal(existsSync(w.localFile('ticket-talk')), false);
+  for (const base of bases) assert.equal(readlinkSync(w.target('ticket-talk', base)), w.officialDir('ticket-talk'));
+  await w.act({ action: 'use', id: 'ticket-talk', version: first });
+  for (const base of bases) assert.equal(readlinkSync(w.target('ticket-talk', base)), join(w.state, 'skills', 'ticket-talk'));
+  assert.deepEqual(w.versions('ticket-talk').versions.map(({ version }) => version), [first, second]);
+  await assert.rejects(w.act({ action: 'use', id: 'ticket-talk', version: '20200101.1' }), { httpStatus: 404, detail: '没有这个版本。' });
+  await assert.rejects(w.act({ action: 'use', id: 'gone' }), { httpStatus: 404, detail: '没有这个技能。' });
+  assert.throws(() => w.versions('gone'), { httpStatus: 404, detail: '没有这个技能。' });
+});
+
+test('a save cut off is finished when the host starts', async t => {
+  const w = world(t);
+  await w.ready();
+  await w.save('ticket-talk', '一\n');
+  rmSync(join(w.state, 'skills'), { recursive: true, force: true });
+  for (const base of bases) {
+    const link = w.target('ticket-talk', base);
+    rmSync(link, { force: true });
+    symlinkSync(w.officialDir('ticket-talk'), link);
+  }
+  await w.restart();
+  assert.equal(readFileSync(w.localFile('ticket-talk'), 'utf8'), `${headerOf('ticket-talk')}\n一\n`);
+  for (const base of bases) {
+    const link = w.target('ticket-talk', base);
+    assert.equal(readlinkSync(link), join(w.state, 'skills', 'ticket-talk'));
+    assert.equal(readFileSync(join(link, 'SKILL.md'), 'utf8'), `${headerOf('ticket-talk')}\n一\n`);
+  }
+});
+
+test('a place that could not be linked is named', async t => {
+  const w = world(t);
+  await w.ready();
+  rmSync(join(w.home, '.pi', 'agent', 'skills'), { recursive: true, force: true });
+  await mkdirSync(join(w.home, '.pi', 'agent'), { recursive: true });
+  writeFileSync(join(w.home, '.pi', 'agent', 'skills'), 'not a directory\n');
+  await w.save('ticket-talk', '一\n');
+  const one = w.row('ticket-talk');
+  assert.equal(one.text, '一\n');
+  assert.equal(one.unlinked?.length, 1);
+  assert.match(one.unlinked![0]!.place, /~\/\.pi\/agent\/skills\/ticket-talk$/);
+  assert.ok(one.unlinked![0]!.why.length > 0);
+  assert.equal(readlinkSync(w.target('ticket-talk', '.claude/skills')), join(w.state, 'skills', 'ticket-talk'));
+  rmSync(join(w.home, '.pi', 'agent', 'skills'));
+  await w.restart();
+  assert.equal(w.row('ticket-talk').unlinked, undefined);
+  assert.equal(readlinkSync(w.target('ticket-talk', '.pi/agent/skills')), join(w.state, 'skills', 'ticket-talk'));
+});
+
+test('a skill never changed follows the new release', async t => {
+  const w = world(t);
+  await w.ready();
+  await w.newRelease('r2', { 'ticket-talk': { description: '新版说明', body: '新官方正文\n' } });
+  const one = w.row('ticket-talk');
+  assert.equal(one.text, '新官方正文\n');
+  assert.equal(one.when, '新版说明');
+  assert.equal(one.version, undefined);
+  assert.equal(one.news, undefined);
+  for (const base of bases) assert.equal(readlinkSync(w.target('ticket-talk', base)), w.officialDir('ticket-talk'));
+  assert.equal(readFileSync(join(w.target('ticket-talk', '.claude/skills'), 'SKILL.md'), 'utf8'),
+    officialText('ticket-talk', '新版说明', '新官方正文\n'));
+});
+
+test('a changed one keeps its text, takes the new header and tells of the update', async t => {
+  const w = world(t);
+  await w.ready();
+  await w.save('ticket-talk', '我的正文\n');
+  await w.newRelease('r2', { 'ticket-talk': { description: '新版说明', body: '新官方正文\n' } });
+  const one = w.row('ticket-talk');
+  assert.equal(one.text, '我的正文\n');
+  assert.equal(one.when, '新版说明');
+  assert.equal(one.news, true);
+  assert.equal(readlinkSync(w.target('ticket-talk', '.claude/skills')), join(w.state, 'skills', 'ticket-talk'));
+  assert.equal(readFileSync(w.localFile('ticket-talk'), 'utf8'), `${headerOf('ticket-talk', '新版说明')}\n我的正文\n`);
+  const reply = w.versions('ticket-talk');
+  assert.ok(reply.news!.some(change => change.lines.some(line => line.change === 'remove' && line.text.includes('官方正文'))));
+  assert.deepEqual(reply.official!.text, { text: '新官方正文\n' });
+  await w.act({ action: 'keep', id: 'ticket-talk' });
+  assert.equal(w.row('ticket-talk').news, undefined);
+  assert.equal(w.versions('ticket-talk').news, undefined);
+  await w.restart();
+  assert.equal(w.row('ticket-talk').news, undefined);
+  assert.equal(w.row('ticket-talk').text, '我的正文\n');
+});
+
+test('a new header alone is no news', async t => {
+  const w = world(t);
+  await w.ready();
+  await w.save('ticket-talk', '我的正文\n');
+  await w.newRelease('r2', { 'ticket-talk': { description: '只改说明', body: 'ticket-talk 官方正文\n' } });
+  const one = w.row('ticket-talk');
+  assert.equal(one.text, '我的正文\n');
+  assert.equal(one.when, '只改说明');
+  assert.equal(one.news, undefined);
+  assert.equal(readlinkSync(w.target('ticket-talk', '.claude/skills')), join(w.state, 'skills', 'ticket-talk'));
+  assert.equal(readFileSync(w.localFile('ticket-talk'), 'utf8'), `${headerOf('ticket-talk', '只改说明')}\n我的正文\n`);
+  assert.equal(w.versions('ticket-talk').news, undefined);
+});
+
+test('the two fixed skills refuse an edit and say why', async t => {
+  const w = world(t);
+  await w.ready();
+  for (const id of fixed) {
+    const one = w.row(id);
+    assert.ok(one.fixed);
+    for (const input of [
+      { action: 'draft', id }, { action: 'draft-change', id, text: '改' }, { action: 'draft-save', id },
+      { action: 'draft-drop', id }, { action: 'use', id, version: '20260101.1' }, { action: 'keep', id },
+    ] as SkillChange[]) {
+      await assert.rejects(w.act(input), { httpStatus: 409, detail: one.fixed });
+    }
+    assert.equal(w.row(id).text, `${id} 官方正文\n`);
+    assert.equal(readlinkSync(w.target(id, '.claude/skills')), w.officialDir(id));
+  }
+  assert.deepEqual(w.read().drafts, []);
+  assert.deepEqual(w.read().skills.filter(row => !row.fixed).map(({ id }) => id), editable);
+});
+
+test('a skill of the user by the same name is left alone and named', async t => {
+  const w = world(t);
+  await w.ready();
+  const ownDir = w.target('ticket-talk', '.claude/skills');
+  rmSync(ownDir, { recursive: true, force: true });
+  mkdirSync(ownDir, { recursive: true });
+  writeFileSync(join(ownDir, 'SKILL.md'), '用户自己的\n');
+  const elsewhere = join(w.root, 'elsewhere', 'ticket-talk');
+  mkdirSync(elsewhere, { recursive: true });
+  writeFileSync(join(elsewhere, 'SKILL.md'), '别处链过来的\n');
+  rmSync(w.target('ticket-talk', '.pi/agent/skills'), { recursive: true, force: true });
+  mkdirSync(dirname(w.target('ticket-talk', '.pi/agent/skills')), { recursive: true });
+  symlinkSync(elsewhere, w.target('ticket-talk', '.pi/agent/skills'));
+  await w.restart();
+  assert.deepEqual(w.row('ticket-talk').places, ['~/.claude/skills/ticket-talk', '~/.pi/agent/skills/ticket-talk']);
+  await w.save('ticket-talk', '改过的\n');
+  assert.equal(readFileSync(join(ownDir, 'SKILL.md'), 'utf8'), '用户自己的\n');
+  assert.equal(readlinkSync(w.target('ticket-talk', '.pi/agent/skills')), elsewhere);
+  assert.equal(readlinkSync(w.target('ticket-talk', '.agents/skills')), join(w.state, 'skills', 'ticket-talk'));
+  assert.deepEqual(w.row('ticket-talk').places, ['~/.claude/skills/ticket-talk', '~/.pi/agent/skills/ticket-talk']);
+});
+
+test('the links of a changed skill stay under the rules of an older host', async t => {
+  const w = world(t);
+  await w.ready();
+  await w.save('ticket-talk', '改过的\n');
+  const links = await linkSessionSkills({ skill: w.skillDir(), home: w.home });
+  assert.deepEqual(links.filter(link => basename(link.target) === 'ticket-talk').map(({ outcome }) => outcome), ['kept', 'kept', 'kept']);
+  for (const base of bases) assert.equal(readlinkSync(w.target('ticket-talk', base)), join(w.state, 'skills', 'ticket-talk'));
+});
+
+test('the bundled skills and the page list are one set of five editable and two fixed', async t => {
+  const w = world(t);
+  await w.ready();
+  assert.deepEqual(w.read().skills.map(({ id }) => id), all);
+  assert.deepEqual(w.read().skills.filter(row => !row.fixed).map(({ id }) => id), editable);
+  assert.deepEqual(w.read().skills.filter(row => row.fixed).map(({ id }) => id), fixed);
+  assert.deepEqual(bundledSkills.map(place => place.slice('skills/'.length)).sort(), [...all].sort());
+  const repoSkills = readdirSync(new URL('../../../skills/', import.meta.url)).sort();
+  assert.deepEqual(repoSkills, [...all].sort());
+});
+
+test("a skill's editing session has its own rules, stays off lists, and closes on save", async t => {
+  const w = world(t);
+  await w.ready();
+  await w.act({ action: 'draft', id: 'ticket-talk' });
+  const { sessionId } = await w.ensure('ticket-talk') as { sessionId: string };
+  const session = w.host.store.sessions.get(sessionId)!;
+  assert.equal(session.agent!.id, skillAuthoring.id);
+  assert.equal(session.agent!.prompt, SKILL_DRAFT_RULES);
+  assert.equal(w.host.rows(owner).sessions.some(row => row.id === sessionId), false);
+  assert.deepEqual(skillTargets(w.home, 'ticket-talk').length, 3);
+  await w.act({ action: 'draft-change', id: 'ticket-talk', text: '改过的\n' });
+  await w.act({ action: 'draft-save', id: 'ticket-talk' });
+  assert.equal(w.host.store.sessions.get(sessionId)!.archived, true);
+  await assert.rejects(w.ensure('ticket-talk'), { httpStatus: 404, detail: '这份草稿已经不在了。' });
+});
+
+test('a skill draft saved after the version in use changed asks first and saves anyway', async t => {
+  const w = world(t);
+  await w.ready();
+  await w.save('ticket-talk', '一\n');
+  await w.act({ action: 'draft', id: 'ticket-talk' });
+  await w.act({ action: 'draft-change', id: 'ticket-talk', text: '二\n' });
+  await w.act({ action: 'use', id: 'ticket-talk' });
+  assert.equal(w.read().drafts[0]!.moved, true);
+  await assert.rejects(w.act({ action: 'draft-save', id: 'ticket-talk' }),
+    { httpStatus: 409, detail: '开始编辑以后，在用的内容换过了，没有保存。' });
+  assert.equal(w.row('ticket-talk').text, 'ticket-talk 官方正文\n');
+  const saved = await w.act({ action: 'draft-save', id: 'ticket-talk', anyway: true });
+  assert.equal(saved.saved, 'ticket-talk');
+  assert.equal(saved.skills.find(row => row.id === 'ticket-talk')!.text, '二\n');
+});
+
+test('a skill body is saved only when it is not empty and fits the limit', async t => {
+  const w = world(t);
+  await w.ready();
+  await w.act({ action: 'draft', id: 'ticket-talk' });
+  for (const text of ['', ' \n', '字'.repeat(20_001)]) {
+    await assert.rejects(w.act({ action: 'draft-change', id: 'ticket-talk', text }), { httpStatus: 400 });
+  }
+  await w.act({ action: 'draft-change', id: 'ticket-talk', text: '字'.repeat(20_000) });
+  const saved = await w.act({ action: 'draft-save', id: 'ticket-talk' });
+  assert.equal(saved.skills.find(row => row.id === 'ticket-talk')!.text.length, 20_000);
+});

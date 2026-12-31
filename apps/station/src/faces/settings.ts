@@ -9,7 +9,7 @@ import type { createSettingsService } from '../settings/settings-service.ts';
 import { selectPage } from './http.ts';
 import type { PageBindings, PageCall } from './page.ts';
 
-export function settingsPages({ harnesses, pi, modelConnections, harnessEnv, harnessMcp, harnessInstructions, subagentSettings, sessionDefaults, agents, settings,
+export function settingsPages({ harnesses, pi, modelConnections, harnessEnv, harnessMcp, harnessInstructions, subagentSettings, sessionDefaults, agents, skills, settings,
   clientState, native, catalogsChanged }: {
   harnesses: ReturnType<typeof createHarnesses>;
   pi: Adapter;
@@ -20,6 +20,7 @@ export function settingsPages({ harnesses, pi, modelConnections, harnessEnv, har
   subagentSettings: ReturnType<typeof createSubagentSettings>;
   sessionDefaults: Pick<ReturnType<typeof createSessionDefaults>, 'read' | 'write'>;
   agents: Sessions['agents'];
+  skills: Sessions['skills'];
   settings: ReturnType<typeof createSettingsService>;
   clientState: ReturnType<typeof createClientState>;
   native: boolean;
@@ -148,6 +149,19 @@ export function settingsPages({ harnesses, pi, modelConnections, harnessEnv, har
     return json(res, 200, agents.versions(id));
   }
 
+  async function skillsPage(call: PageCall) {
+    const { req, res, url, verify } = call;
+    if (url.search) throw new HttpError(400, 'Settings routes do not accept query parameters.');
+    if (call.operation.method === 'GET') return json(res, 200, skills.read());
+    const body = await readJson(req, maxAgentRequestBytes);
+    verify();
+    return json(res, 200, await skills.change(call.principal, body));
+  }
+
+  async function skillVersions({ res, params: { id } }: PageCall) {
+    return json(res, 200, skills.versions(id));
+  }
+
   async function settingsPage(call: PageCall) {
     const { req, res, url, origin, verify } = call;
     const method = call.operation.method;
@@ -193,6 +207,9 @@ export function settingsPages({ harnesses, pi, modelConnections, harnessEnv, har
     'GET /api/settings/agents': agentsPage,
     'POST /api/settings/agents': agentsPage,
     'GET /api/settings/agents/{id}/versions': agentVersions,
+    'GET /api/settings/skills': skillsPage,
+    'POST /api/settings/skills': skillsPage,
+    'GET /api/settings/skills/{id}/versions': skillVersions,
     'GET /api/settings': settingsPage,
     'POST /api/settings/config': settingsPage,
     'GET /api/client-state': statePage,

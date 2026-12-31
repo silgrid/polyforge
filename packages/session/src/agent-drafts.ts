@@ -9,19 +9,20 @@ import { readHandoverSettings } from '@polyforge/settings/host';
 import { AGENT_DRAFT_RULES } from './adapters/session-rules.ts';
 import { agentFields, editOf, liaisonAgent, officialOf, refuseFixed, sameText, textOf, type AgentContent, type createAgents } from './agents.ts';
 import { createDraftChats } from './draft-chat.ts';
+import { skillAuthoring } from './skill-drafts.ts';
 import type { Harness, Session, SessionStore } from './store.ts';
 
 type Settings = Omit<AgentContent, 'id' | 'prompt'>;
 type Base = AgentContent & Pick<Agent, 'version'>;
 
 export const authoring: Agent = { id: 'authoring', builtin: true, name: '编辑智能体', note: '', prompt: AGENT_DRAFT_RULES, public: false };
-export const editsDraft = ({ agent }: Session) => agent?.id === authoring.id;
+export const editsDraft = ({ agent }: Session) => agent?.id === authoring.id || agent?.id === skillAuthoring.id;
 const files = { prompt: 'prompt.md', settings: 'agent.json', base: 'base.json' };
 /** An older host lists all of `agent-drafts` and would save the draft of a built-in agent as a second one of its id. */
 const rootsIn = (state: string) => ({ own: join(state, 'agent-drafts'), builtin: join(state, 'builtin-drafts') });
 
 export function agentDraftRoot(state: string, cwd: string): string | undefined {
-  for (const root of Object.values(rootsIn(state))) {
+  for (const root of [...Object.values(rootsIn(state)), join(state, 'skill-drafts')]) {
     const [id] = relative(root, cwd).split(sep);
     if (id && id !== '..') return join(root, id);
   }
