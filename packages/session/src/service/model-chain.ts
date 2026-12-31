@@ -1,4 +1,4 @@
-import { harnessLabel, sameModel, type Session as Row } from '@polyforge/contract';
+import { harnessLabel, sameModel, taskArchived, taskModelNotSwitched, taskNoModelLeft, type Session as Row } from '@polyforge/contract';
 import { errorText, PfError } from '@polyforge/kernel';
 import { classifyExitFacts } from '../exit-cause.ts';
 import type { Harness, Session, SessionStore } from '../store.ts';
@@ -65,9 +65,11 @@ export function modelChain({ store, hostFor, holdSession, switching, choices, re
     await new Promise(resolve => setImmediate(resolve));
     const { next, behind: left, skipped } = await pick(behind, old), all = [...before, ...skipped];
     const stuck = await hostFor(old).stopFor('停下').then(() => undefined, words);
-    if (stuck) return `${lines(all)}\n没有换模型：${stuck}`;
-    if (!store.sessions.has(old.id) || [old, store.sessions.get(old.startedBy!)].some(row => row?.archived)) return '会话已归档，没做完。';
-    if (!next) return `几个模型都用不了：\n${lines(all)}`;
+    if (stuck) return taskModelNotSwitched(lines(all), stuck);
+    if (!store.sessions.has(old.id) || [old, store.sessions.get(old.startedBy!)].some(row => row?.archived)) {
+      return taskArchived;
+    }
+    if (!next) return taskNoModelLeft(lines(all));
     // No await up to `moved`: the task is in the new session before the old one points to it.
     const session = start(old, next), { model, why } = before.at(-1)!;
     places.set(session.id, { at: next, behind: left, tried: all });

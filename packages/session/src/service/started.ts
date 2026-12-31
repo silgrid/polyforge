@@ -1,3 +1,4 @@
+import { taskArchived } from '@polyforge/contract';
 import { errorText, failure as refused, PfError } from '@polyforge/kernel';
 import type { Session, SessionStore } from '../store.ts';
 import type { SessionOptions } from './turns.ts';
@@ -55,7 +56,7 @@ export function createStarted({ options, store, calledOf, refuseChanging, stopFo
     const archived = archiving.get(item.id) ?? ending(item, () => stopFor(item.id, '归档').catch(error => {
       store.update(item, { archived: undefined });
       throw error;
-    }), '会话已归档，没做完。').finally(() => archiving.delete(item.id));
+    }), taskArchived).finally(() => archiving.delete(item.id));
     archiving.set(item.id, archived);
     await archived;
   }

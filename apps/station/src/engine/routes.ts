@@ -1,4 +1,4 @@
-import { socket, toolOps, type Operation } from '@polyforge/contract';
+import { socket, taskOpenedUndelivered, toolOps, type Operation } from '@polyforge/contract';
 import { answerJSON, bindSocket, type Hub, type RouteRequest } from '@polyforge/contract/host';
 import { ackLetter, changeSettings, jobTicket, readArtifact, readLetters, recordStartTicket, recordTicketSession, remoteWatch, sendLetter, settingsView, snapshot, toolCall,
   transcript, type Connection, type MailContext, type TicketRef } from '@polyforge/execution';
@@ -101,7 +101,7 @@ export const executionRoutes = [
     });
     if (letter.state === 'failed') {
       const { reason } = await box.status(letter.id);
-      throw new PfError('CORE-409', `会话开了，任务没送进去：${reason}`);
+      throw new PfError('CORE-409', taskOpenedUndelivered(reason ?? ''));
     }
     recordStartTicket({
       state: services.sessions.state,
