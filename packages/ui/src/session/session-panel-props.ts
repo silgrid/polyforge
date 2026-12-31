@@ -40,7 +40,7 @@ export type SessionPanelProps = {
   readOnly?: { workspace: string; removedWorkspaceLabel: string; onContinue?: (draft: string) => void };
   record?: boolean;
   beforeComposer?: ReactNode;
-  asked?: boolean;
+  asked?: number;
   placeholder?: string;
   ticketInputs?: boolean;
   runs?: OpenedRun[];

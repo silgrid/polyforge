@@ -183,11 +183,51 @@ test('点的时候问题刚换掉：不发，按钮换成新问题的', async ({
   await expect(first).toBeVisible();
   await change(page, { wi, silent: true, resume: true, decide: { why: '要你定', question: '要不要附上图？', options: [{ id: 'y', label: '附上' }] } });
   await first.getByRole('button', { name: '按人排' }).click();
-  await expect(first.getByRole('alert')).toHaveText('问题已经换了，这句没有发出。');
-  await change(page, { wi });
+  await expect(conversation(page).getByRole('alert')).toHaveText('问题已经换了，这句没有发出');
   await expect(ask(conversation(page), /要不要附上图/).getByRole('button', { name: '附上' })).toBeVisible();
   await expect(first).toHaveCount(0);
-  expect(prompts).toEqual([]);
+  expect(await said(page)).toEqual([]);
+});
+
+for (const [how, put, text] of [
+  ['点的选项', async (page: Page) => ask(conversation(page), /这份周报按什么排/).getByRole('button', { name: '按人排' }).click(), '按人排'],
+  ['写的答复', async (page: Page) => { await composer(page).fill('先按人'); await composer(page).press('Enter'); }, '先按人'],
+] as const) test(`${how}还在排队时别处答了、又问了新的：不答到新问题上，放回输入框`, async ({ page }) => {
+  const { start, session, card, wi } = kinds[1]!;
+  const prompts = await start(page);
+  await openCard(page, card);
+  await busy(page);
+  await change(page, { wi, decide: { why: '要你定', question: words, options } });
+  await put(page);
+  await expect(waitingToSend(page)).toContainText(text);
+  await change(page, { wi, resume: true, decide: { why: '要你定', question: '要不要附上图？', options: [{ id: 'y', label: '附上' }] } });
+  await expect(ask(conversation(page), /要不要附上图/)).toBeVisible();
+  await post(page, 'release', { id: session });
+  await expect(conversation(page).getByRole('alert')).toHaveText('问题已经换了，这句没有发出');
+  await expect(composer(page)).toHaveValue(text);
+  await expect(waitingToSend(page)).toHaveCount(0);
+  expect(prompts).toEqual(['先做着', text]);
+  expect(await said(page)).toEqual([]);
+});
+
+test('普通的话第一次没发出去，等重发时它正在问：放回输入框，不当答复', async ({ page }) => {
+  const { start, session, card, wi } = kinds[1]!;
+  await start(page);
+  await openCard(page, card);
+  let refused = 0;
+  await page.route(`**/api/agent/${session}`, async route => {
+    if (refused || route.request().postDataJSON().type !== 'prompt') return route.continue();
+    refused++;
+    await change(page, { wi, decide: { why: '要你定', question: words, options } });
+    await route.fulfill({ status: 409, json: { accepted: false, reason: 'session-busy', error: '正忙' } });
+  });
+  await composer(page).fill('顺便写上下周的');
+  await composer(page).press('Enter');
+  await expect(composer(page)).toHaveValue('顺便写上下周的');
+  await expect(conversation(page).getByRole('alert')).toHaveText('它已经停下来了，这句是之前写的，没有当成答复');
+  await expect(ask(conversation(page), /这份周报按什么排/)).toBeVisible();
+  expect(refused).toBe(1);
+  expect(await said(page)).toEqual([]);
 });
 
 test('做完后能聊、能带图，不重新开跑', async ({ page }) => {

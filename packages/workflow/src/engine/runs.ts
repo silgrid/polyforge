@@ -5,7 +5,7 @@ import { ERROR_CODES } from '@polyforge/contract/host';
 import type { Bus } from '@polyforge/events';
 import { errorText, PfError } from '@polyforge/kernel';
 import { oweKey, splitLane } from '../model/header.ts';
-import { movesRun, project as replay, runOpen, startsStep, type Choice, type LaneSnapshot, type LedgerEntry, type Run } from '../model/run.ts';
+import { movesRun, project as replay, runOpen, startsStep, stoodAt, type Choice, type LaneSnapshot, type LedgerEntry, type Run } from '../model/run.ts';
 import { butlerSession, type SessionOptions, type SessionParts } from './butler-session.ts';
 import type { ButlerParts } from './butler.ts';
 import { owesOf } from './check.ts';
@@ -230,8 +230,8 @@ export function workflowRuns(options: WorkflowRunsOptions) {
     return view(guard.get(wi));
   }
 
-  const { inTurn, speak } = speaking({ sessions, find: wi => guard.list().find(run => run.wi === wi), rowOf: wi => rows.get(wi),
-    stoodAt: wi => guard.get(wi).status === 'needs_owner' ? lastMove(wi).seq : undefined, asks: ({ wi }) => questionOf(wi) !== undefined,
+  const seek = (wi: string) => guard.list().find(run => run.wi === wi);
+  const { inTurn, speak } = speaking({ sessions, find: seek, rowOf: wi => rows.get(wi), stoodAt: wi => stoodAt(seek(wi), guard.ledger(wi)), asks: ({ wi }) => questionOf(wi) !== undefined,
     hear: ({ wi }, note) => resumed(wi, { note }) });
   async function resumed(wi: string, input?: Parameters<typeof goOn>[1]) {
     options.admission(laneOf(find(wi)).workspace);

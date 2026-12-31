@@ -84,7 +84,7 @@ type PageCall = {
   stream?: boolean;
 };
 
-type Command = { type: 'prompt'; message: string; images?: ImageAttachment[]; streamingBehavior?: 'steer' | 'followUp'; editOf?: string; harness?: Harness; stops?: string[]; queued?: true } | { type: 'abort' | 'resume' } | ({ type: 'extension_ui_response'; id: string } & Answer);
+type Command = { type: 'prompt'; message: string; images?: ImageAttachment[]; streamingBehavior?: 'steer' | 'followUp'; editOf?: string; harness?: Harness; stops?: string[]; queued?: true; asked?: number } | { type: 'abort' | 'resume' } | ({ type: 'extension_ui_response'; id: string } & Answer);
 
 function harnessSnapshot(data: Record<string, unknown>): HarnessInstallations & { kind: 'snapshot' } {
   const { harnesses, registry, piExtensions, node } = data as Omit<HarnessInstallations & { kind: 'snapshot' }, 'kind'>;

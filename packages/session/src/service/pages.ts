@@ -666,7 +666,8 @@ export function createPages(options: SessionOptions, store: SessionStore,
         }
         if (session.butler && input.editOf === undefined) {
           refuseRetired(session);
-          const taken = await options.spoken?.(session, { text: message, images: images.length > 0, queued: input.queued === true || input.streamingBehavior !== undefined });
+          const taken = await options.spoken?.(session, { text: message, images: images.length > 0, queued: input.queued === true || input.streamingBehavior !== undefined,
+            ...(typeof input.asked === 'number' && { asked: input.asked }) });
           if (taken) return { success: true, taken };
         }
         if (input.harness !== undefined) {

@@ -135,7 +135,7 @@ export function createSending(scope: Scope, { pendingNow, composerUpdate, notify
     let next = true;
     try {
       const now = await send(entry.text, entry.images, delivery, delivery ? undefined : entry.editOf,
-        { id: requestId, ...(entry.went && { retry: true as const }), ...(entry.queued && { queued: true as const }), ...(entry.harness && { harness: entry.harness }), ...(entry.stops && { stops: entry.stops }) });
+        { id: requestId, ...(entry.went && { retry: true as const }), ...(entry.asked !== undefined && { asked: entry.asked }), ...(entry.harness && { harness: entry.harness }), ...(entry.stops && { stops: entry.stops }) });
       if (now?.taken) shown(requestId);
       else if (echoed.has(requestId) || !delivery) outbox.remove(id, requestId);
       else outbox.update(id, requestId, { state: 'delivered', went: undefined });
@@ -198,7 +198,7 @@ export function createSending(scope: Scope, { pendingNow, composerUpdate, notify
   }
 
   async function send(text: string, images: ImageAttachment[], delivery: DeliveryMode | undefined, editOf: string | undefined,
-    request: { id: string; retry?: true; queued?: true } & Pick<QueuedMessage, 'harness' | 'stops'>) {
+    request: { id: string; retry?: true; asked?: number } & Pick<QueuedMessage, 'harness' | 'stops'>) {
     lastNotice = '';
     if (!delivery) heardModel = false;
     try { await watch.open(); } catch (failure) { throw new HostUnavailable(errorText(failure), { cause: failure }); }

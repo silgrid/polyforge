@@ -22,7 +22,7 @@ export type RunSnapshot = { run: Run; ledger: readonly LedgerEntry[]; header: La
 export const runEnded = ({ status }: Pick<Run, 'status'>) => status === 'done' || status === 'fail';
 export type ButlerSessionSlots = {
   beforeComposer?: ReactNode; transcriptEnd?: ReactNode; placeholder?: string;
-  asked?: boolean;
+  asked?: number;
 };
 export type RunTicketButler = {
   transport: Transport;

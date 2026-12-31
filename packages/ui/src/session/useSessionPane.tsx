@@ -305,7 +305,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
 
   function enqueue(message: Pick<QueuedMessage, 'requestId' | 'text' | 'images' | 'kind' | 'editOf' | 'harness' | 'stops'>, restore: PendingDraft, again = false) {
     const direct = message.kind === 'prompt' && !offline && canSubmit && (free || again);
-    outbox.add({ ...message, session: id, state: 'held', ...(session.run && !direct && (offline || !asked) && { queued: true }) }, again, restore, direct);
+    outbox.add({ ...message, session: id, state: 'held', ...(asked !== undefined && { asked }) }, again, restore, direct);
     void api.current?.flush();
   }
 

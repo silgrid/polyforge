@@ -83,10 +83,10 @@ export function TicketConversation({ row: card, asks, onAnswered, onBack, onOpen
   const { profile, project } = card, wi = card.wi!, { labels } = steps, run = isRunID(wi);
   const root = useRef<HTMLElement>(null), body = useRef<HTMLDivElement>(null);
   const read = useCallback((hub: string, id: string, signal: AbortSignal) => readRun(project, hub, id, signal), [project]);
-  const { known, snapshot, error } = useRun(profile, wi, read), about = snapshot?.about;
-  const row = about && !card.goal ? runRow(about) : card, name = runnerOf(row);
   const butler = useTicketButler(profile, project, wi, ticketButler);
   const { running, target, session, sessionError } = butler;
+  const { known, snapshot, error } = useRun(profile, wi, read, session?.id), about = snapshot?.about;
+  const row = about && !card.goal ? runRow(about) : card, name = runnerOf(row);
   const asking = useAnswers({ hub: profile, project, wi, slug: row.slug, asks, snapshot, session: session?.id, onAnswered });
   const [moving, setMoving] = useState<{ busy?: true; error?: string }>({});
   useEffect(() => { if (onBack) root.current?.querySelector<HTMLElement>('.run-conv-back')?.focus(); }, []);

@@ -56,7 +56,7 @@ export type SessionOptions = {
   stepOf?(id: string): { hub: string; wi: string; run: string; step: string } | undefined;
   /** The user spoke in it. */
   onPrompt?(id: string): void;
-  spoken?(session: Session, said: { text: string; images: boolean; queued: boolean }): Promise<'answer' | 'continue' | undefined>;
+  spoken?(session: Session, said: { text: string; images: boolean; queued: boolean; asked?: number }): Promise<'answer' | 'continue' | undefined>;
   onHost?(id: string): void;
   workflowCopyDir?(id: string): string | undefined;
 };

@@ -289,7 +289,7 @@ export class Workstation {
       case 'reloadSession': return await state.api.reloadSession(session.id);
       case 'send': {
         const watch = this.watched(state, session.id, input.watch);
-        const { requestId, retry, queued, images, text, delivery, editOf, harness, stops } = input as Input<'send'>;
+        const { requestId, retry, asked, images, text, delivery, editOf, harness, stops } = input as Input<'send'>;
         if (readOnly(session) && !session.continued) throw new Error('归档会话无法发送。');
         if (state.sending.has(session.id)) throw new Error('消息正在提交。');
         state.sending.set(session.id, undefined);
@@ -307,7 +307,7 @@ export class Workstation {
           }
           const taken = state.api.command(session.id, {
             type: 'prompt', message: text, ...(images?.length ? { images } : {}),
-            ...(delivery ? { streamingBehavior: delivery } : {}), ...(editOf !== undefined ? { editOf } : {}), ...(harness && { harness }), ...(stops && { stops }), ...(session.run && (queued || retry) && { queued: true }),
+            ...(delivery ? { streamingBehavior: delivery } : {}), ...(editOf !== undefined ? { editOf } : {}), ...(harness && { harness }), ...(stops && { stops }), ...(session.run && (asked === undefined ? { queued: true } : { asked })),
           }, requestId);
           if (harness) state.sending.set(session.id, taken);
           return await taken;

@@ -62,6 +62,9 @@ export const startsOf = (ledger: readonly LedgerEntry[], step: string): number =
 
 export const standsStill = (run: Run | undefined): boolean => run?.held === true;
 
+export const stoodAt = (run: Run | undefined, ledger: readonly LedgerEntry[]) =>
+  run?.status === 'needs_owner' ? ledger.findLast(({ change }) => movesRun(change))!.seq : undefined;
+
 export function returnedToDraft(run: Run): boolean {
   return run.status === 'needs_owner' && run.awaiting === null;
 }
