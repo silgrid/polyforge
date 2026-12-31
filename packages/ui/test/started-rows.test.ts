@@ -37,10 +37,11 @@ const group = (sessions: Session[], { inUse = [], term = '' }: { inUse?: string[
 const listed = (groups: ReturnType<typeof group>) =>
   [...groups.workspaceGroups.flatMap(({ rows }) => rows), ...groups.agentRows, ...[...groups.deletedRows.values()].flat()].map(({ id }) => id);
 
-test('what a listed session started is in no group and no number, pinned, by an agent, old or hidden', () => {
+test('what a listed session started without an agent is in no group and no number, while one with an agent is in agentGroups', () => {
   const groups = group([at('parent'), at('plain'), started('check'), started('pinned', { pinnedAt: 1 }), started('look', { agent }), started('old', old), started('draft')],
     { inUse: ['check', 'pinned'] });
   assert.deepEqual(listed(groups), ['parent', 'plain']);
+  assert.deepEqual(groups.agentGroups.map(g => [g.id, g.recent.map(s => s.id)]), [['review', ['look']]]);
   assert.deepEqual([groups.shownCount, groups.filteredCount, groups.agedCount, groups.archivedCount], [2, 0, 0, 0]);
   assert.equal(groups.pickable.length, 7);
 });

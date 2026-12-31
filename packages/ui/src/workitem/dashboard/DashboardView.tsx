@@ -27,6 +27,7 @@ import './dashboard.css';
 type Props = {
   blocked?: string; connectionAction?: { label: string; run: () => void };
   cells?: readonly CellRef[]; cellsError?: string;
+  agent?: string;
   openSettings: (page: SettingsPage, target?: SettingsTarget) => void;
   onOpenWorkItem?: OpenWorkItem;
   onWrite: (to: AgentContact, anchor: HTMLElement) => void;
@@ -44,7 +45,7 @@ const readOverview = async (path: string, signal: AbortSignal) => await readDash
 
 const firstView: ActiveView = { status: 'running', bundle: '', grouping: 'none', filter: {}, paging: { of: '', page: 0, cursors: [undefined] } };
 
-export function DashboardView({ blocked, connectionAction, cells, cellsError, openSettings, onOpenWorkItem, onWrite, saved, save }: Props) {
+export function DashboardView({ blocked, connectionAction, cells, cellsError, agent, openSettings, onOpenWorkItem, onWrite, saved, save }: Props) {
   const hubs = useMemo(() => (cells ?? []).filter(cell => !cell.placeholder), [cells]);
   const hub = hubs.find(cell => cell.profile === saved.dashboardAihub)
     ?? hubs.find(cell => !cellProblem(cell, aihubName(cells, cell.profile))) ?? hubs[0];
@@ -145,6 +146,7 @@ export function DashboardView({ blocked, connectionAction, cells, cellsError, op
 
   return <SettingsJumpContext.Provider value={jumps}>
     <main ref={page} className="dash" aria-labelledby={label} tabIndex={-1} data-phone={phone || undefined}
+      data-agent={agent || undefined}
       data-detail={phone && tab === 'active' && selected ? true : undefined}>
       <div className="dash-content">
         <header className="dash-head">

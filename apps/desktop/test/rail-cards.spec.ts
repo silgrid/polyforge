@@ -142,3 +142,42 @@ test('folded, the strip shows 大盘, 工单, 记忆 as direct links followed by
   await expect(page.locator('.conversation-pane[data-selected="true"]')).toHaveAttribute('data-session', 'general-1');
   await expect(page.getByText(/普通对话/)).toHaveCount(0);
 });
+
+test('智能体 folds and remembers across reload, showing running count and awaiting dot while folded', async ({ page, request }) => {
+  const now = Date.now();
+  expect((await request.post('/__fixture/reset', {
+    data: {
+      empty: true,
+      backgrounds: [],
+      agents: [{ id: 'review', name: '代码审查', builtin: true }],
+      sessions: [
+        { id: 'a-run', harness: 'claude', name: '在跑任务', cwd: '/fixture/work', agent: { id: 'review', name: '代码审查' }, running: true },
+        { id: 'a-wait', harness: 'pi', name: '等答复任务', cwd: '/fixture/work', agent: { id: 'review', name: '代码审查' }, awaiting: true },
+      ],
+      lastMessageAt: { 'a-run': now - 60_000, 'a-wait': now - 120_000 },
+    },
+  })).ok()).toBe(true);
+
+  await signIn(page);
+  const toggle = rail(page).getByRole('button', { name: /智能体的会话都在这里/ });
+  const agentRow = rail(page).locator('[data-rail-agent="review"]');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(agentRow).toBeVisible();
+
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(agentRow).toHaveCount(0);
+  await expect(toggle.locator('.rail-agent-running')).toHaveText('2 在跑');
+  await expect(toggle.locator('.rail-agent-dot')).toBeVisible();
+  await expect.poll(async () => (await savedState(page)).agentsFolded).toBe(true);
+
+  await page.reload();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(toggle.locator('.rail-agent-running')).toHaveText('2 在跑');
+  await expect(toggle.locator('.rail-agent-dot')).toBeVisible();
+
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(agentRow).toBeVisible();
+  await expect.poll(async () => (await savedState(page)).agentsFolded).toBe(false);
+});

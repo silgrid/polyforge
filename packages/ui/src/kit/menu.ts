@@ -99,3 +99,34 @@ export function placePopover(popup: HTMLElement, anchor: Element, { within, gap,
     if (popup.matches(':popover-open')) popup.hidePopover();
   };
 }
+
+export function placePopoverRight(popup: HTMLElement, anchor: Element, { gap = 6, maxWidth = 336, maxHeight = 476 }: {
+  gap?: number; maxWidth?: number; maxHeight?: number;
+} = {}) {
+  const place = () => {
+    const at = anchor.getBoundingClientRect();
+    const right = window.innerWidth - margin;
+    const bottom = window.innerHeight - margin;
+    const width = Math.max(0, Math.min(maxWidth, right - margin));
+    popup.style.width = `${width}px`;
+    popup.style.maxHeight = `${Math.max(0, Math.min(maxHeight, bottom - margin))}px`;
+    const { offsetWidth, offsetHeight } = popup;
+    const fitsRight = right - (at.right + gap) >= offsetWidth;
+    const left = fitsRight ? at.right + gap : Math.max(margin, right - offsetWidth);
+    const top = Math.max(margin, Math.min(at.top - margin, bottom - offsetHeight));
+    popup.style.left = `${Math.round(left)}px`;
+    popup.style.top = `${Math.round(top)}px`;
+  };
+  popup.showPopover();
+  place();
+  const resize = new ResizeObserver(place);
+  for (const element of [anchor, popup]) resize.observe(element);
+  window.addEventListener('resize', place);
+  window.addEventListener('scroll', place, true);
+  return () => {
+    resize.disconnect();
+    window.removeEventListener('resize', place);
+    window.removeEventListener('scroll', place, true);
+    if (popup.matches(':popover-open')) popup.hidePopover();
+  };
+}

@@ -209,7 +209,7 @@
 .shell-rail :is(.shell-projects-heading, .shell-directory-head, .shell-session-item) :is(.shell-icon-button, summary) { border-radius: var(--r6); }
 .shell-rail :is(.shell-projects-heading, .shell-directory-head, .shell-deleted-row, .shell-session-item:not([data-current])):is(
   :hover, :has(:focus-visible), :has(> .shell-group-menu[open])) { background: var(--nav-hover); }
-.shell-rail :is(.shell-section-toggle, .shell-directory-toggle, .shell-session-row):hover:not(:disabled) { background: transparent; }
+.shell-rail :is(.shell-section-toggle, .shell-directory-toggle, .shell-session-row, .rail-agent-row):hover:not(:disabled) { background: transparent; }
 .shell-rail :is(.shell-projects-heading, .shell-directory-head, .shell-deleted-row, .shell-session-item)
   :is(.shell-icon-button, .shell-session-restore):hover:not(:disabled) { background: var(--nav-hover-layer); }
 /* Zero-width yet still in the tab order; 28px keeps the header from moving. */
@@ -545,3 +545,43 @@
 .shell-tool-attention-count { position: absolute; inset: -1px -5px auto auto; min-width: 14px; height: 14px; padding-inline: 3px; border-radius: 999px; corner-shape: round;
   background: var(--red); color: var(--surface); font-size: max(var(--pf-ui-min-font, 0px), calc(9px * var(--pf-ui-scale, 1))); font-weight: var(--pf-ui-medium);
   line-height: 14px; text-align: center; box-shadow: 0 0 0 2px var(--surface); }
+
+.rail-agent-row { display: flex; align-items: center; gap: 5px; flex: 1 1 auto; width: 100%; min-width: 0; min-height: calc(32px * var(--pf-ui-scale, 1)); padding: 4px 5px; border-radius: var(--r6); text-align: start; }
+.rail-agent-row[aria-expanded='true'], .rail-agent-row[aria-current='true'] { background: var(--nav-active); color: var(--text); }
+.rail-agent-face { display: grid; flex: none; place-items: center; width: calc(18px * var(--pf-ui-scale, 1)); aspect-ratio: 1; border-radius: var(--r6); background: var(--blue-bg); color: var(--blue); font-size: calc(11px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium); }
+.rail-agent-face[data-own] { background: var(--amber-bg); color: var(--amber); }
+.rail-agent-face::before { content: attr(data-face); }
+.rail-agent-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(13px * var(--pf-ui-scale, 1)); color: var(--text); }
+.rail-agent-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; corner-shape: round; background: var(--amber); box-shadow: 0 0 0 2px var(--amber-bg); }
+.rail-agent-running { flex: none; color: var(--blue); font-size: calc(11px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.rail-agent-duty { flex: none; padding: 0 4px; font-size: max(var(--pf-ui-min-font, 0px), calc(10px * var(--pf-ui-scale, 1))); }
+.rail-group-live { display: inline-flex; align-items: center; gap: 5px; flex: none; margin-inline-start: auto; }
+
+.rail-agent-pop { position: fixed; inset: auto; margin: 0; padding: 0; width: 336px; max-height: min(476px, calc(100dvh - 16px)); overflow: hidden; border: var(--hair) solid var(--line); border-radius: var(--desktop-menu-radius); background: var(--surface); color: var(--text); box-shadow: var(--desktop-menu-shadow); line-height: 1.55; }
+.rail-agent-pop:popover-open { display: grid; grid-template-rows: auto minmax(0, 1fr); }
+.rail-agent-sheet-layer { position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; overflow: visible; background: transparent; color: var(--text); }
+.rail-agent-sheet-layer:popover-open { display: block; }
+.rail-agent-scrim, .rail-agent-scrim:hover { position: fixed; inset: 0; border: 0; padding: 0; border-radius: 0; background: var(--desktop-scrim); cursor: default; }
+.rail-agent-sheet { position: fixed; inset: auto 0 0 0; max-height: 76dvh; display: grid; grid-template-rows: auto auto minmax(0, 1fr); overflow: hidden; padding-bottom: var(--pf-safe-bottom); border-top: var(--hair) solid var(--line); border-radius: 16px 16px 0 0; background: var(--surface); color: var(--text); box-shadow: var(--desktop-dialog-shadow); }
+.rail-agent-handle { justify-self: center; width: 36px; height: 4px; margin-top: 8px; border-radius: 999px; background: var(--line-box, var(--line)); }
+
+.rail-agent-pop-head { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 10px 10px 9px 12px; border-bottom: var(--hair) solid var(--line); }
+.rail-agent-pop-title { display: flex; align-items: center; gap: 6px; flex: 1 1 auto; min-width: 0; }
+.rail-agent-pop-title strong { font-size: calc(14px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-bold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rail-agent-pop-count { flex: none; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); white-space: nowrap; }
+
+.rail-agent-list { overflow: auto; overscroll-behavior: contain; padding: 6px; display: grid; align-content: start; gap: 8px; min-height: 0; }
+.rail-agent-group { display: grid; gap: 2px; min-width: 0; }
+.rail-agent-group > h3 { margin: 2px 6px; color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium); }
+.rail-agent-group .shell-session-item:not([data-current]):is(:hover, :has(:focus-visible), :has(> .shell-group-menu[open])) { background: var(--hover); }
+.rail-agent-group .shell-session-row:hover:not(:disabled) { background: transparent; }
+.rail-agent-more { display: flex; align-items: center; justify-content: space-between; width: 100%; padding: 7px 10px; border: 0; border-top: var(--hair) solid var(--line); border-radius: 0 0 var(--r8) var(--r8); background: none; color: var(--blue); font: inherit; font-size: calc(12px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium); cursor: pointer; }
+.rail-agent-more:hover { background: var(--hover); }
+.rail-agent-more > small { color: var(--muted); font-weight: 400; }
+
+@media (max-width: 700px) and (pointer: coarse) {
+  .rail-agent-row { min-height: 36px; padding-block: 2px; }
+  .rail-agent-sheet .shell-session-row { padding: 6px 8px; }
+  .rail-agent-sheet .shell-group-popover .shell-button { min-height: 44px; }
+  .rail-agent-more { min-height: var(--phone-button, 36px); padding-inline: 10px; }
+}

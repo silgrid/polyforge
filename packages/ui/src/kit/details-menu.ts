@@ -14,6 +14,7 @@ export const menuClosing = {
     const menu = event.currentTarget;
     if (!menu.open || roveFocus(event, [...menu.querySelectorAll<HTMLElement>('button:enabled')]) || event.key !== 'Escape') return;
     event.preventDefault();
+    event.stopPropagation();
     closeMenu(menu);
   },
 };

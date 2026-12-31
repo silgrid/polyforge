@@ -205,10 +205,15 @@ test('an agent\'s session, an archived one, one being renamed and the list of a 
 
   const nav = rail(page);
 
-  const agentItem = rowItem(page, nav, '审查登录改动 Codex');
+  const reviewBtn = nav.locator('[data-rail-agent="review"]');
+  await reviewBtn.click();
+  const agentPop = page.getByRole('dialog', { name: '代码审查的会话' });
+  const agentItem = rowItem(page, agentPop, '审查登录改动 Codex');
   await expect(agentItem.locator('.shell-session-mark svg[data-harness="codex"]')).toBeVisible();
   await expect(agentItem.locator('.shell-session-mark')).toHaveAttribute('title', 'Codex');
-  await expect(agentItem.locator('.shell-session-meta')).toHaveText('代码审查 · work');
+  await expect(agentItem.locator('.shell-session-meta')).toHaveText('work · 5分钟前');
+  await page.keyboard.press('Escape');
+  await expect(agentPop).toHaveCount(0);
 
   const chatItem = rowItem(page, nav, '随便聊聊 Antigravity');
   await expect(chatItem.locator('.shell-session-mark svg[data-harness="antigravity"]')).toBeVisible();
@@ -235,7 +240,9 @@ test('an agent\'s session, an archived one, one being renamed and the list of a 
   await nav.locator('.shell-fold-strip').getByRole('button', { name: '工作空间', exact: true }).hover();
   const spacesFlyout = nav.locator('.shell-flyout');
   await expect(spacesFlyout.locator('.shell-session-mark svg[data-harness="claude"]')).toBeVisible();
-  await expect(spacesFlyout.locator('.shell-session-mark svg[data-harness="codex"]')).toBeVisible();
+  await spacesFlyout.locator('[data-rail-agent="review"]').click();
+  await expect(page.getByRole('dialog', { name: '代码审查的会话' }).locator('.shell-session-mark svg[data-harness="codex"]')).toBeVisible();
+  await page.keyboard.press('Escape');
 
   await nav.locator('.shell-fold-strip').getByRole('button', { name: '对话', exact: true }).hover();
   const chatsFlyout = nav.locator('.shell-flyout');

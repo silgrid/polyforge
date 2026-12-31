@@ -51,8 +51,8 @@ function RowFacts({ row }: { row: Session }) {
   </>;
 }
 
-export function SessionRow({ row, place, summary, describedBy, icon: Icon, current, activity, onOpen, actions }: {
-  row: Session; place?: string; summary?: string; describedBy?: string; icon: RailIcon; current: boolean; activity?: SessionActivity; onOpen: () => void; actions: SessionRowActions;
+export function SessionRow({ row, place, summary, describedBy, icon: Icon, current, activity, showDuty = true, withTime = false, onOpen, actions }: {
+  row: Session; place?: string; summary?: string; describedBy?: string; icon: RailIcon; current: boolean; activity?: SessionActivity; showDuty?: boolean; withTime?: boolean; onOpen: () => void; actions: SessionRowActions;
 }) {
   const [renaming, setRenaming] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
@@ -79,6 +79,13 @@ export function SessionRow({ row, place, summary, describedBy, icon: Icon, curre
 
   const pinned = isPinned(row);
   const listed = actions.kind === 'listed' ? actions : undefined;
+  const isLiaison = row.agent?.id === 'liaison';
+  const metaContent = summary
+    ?? (place
+      ? (withTime && at !== undefined
+        ? <>{place} · <time dateTime={new Date(at).toISOString()} title={`最新消息：${absoluteTime(at)}`}>{ago}</time></>
+        : place)
+      : <RowFacts row={row} />);
   return <div className="shell-session-item" data-current={current || undefined} data-renaming={renaming || undefined}>
     {renaming && listed ? <div ref={field} className="shell-session-rename pf-inline-scope">
       <SessionMark harness={row.harness} icon={Icon} />
@@ -92,12 +99,12 @@ export function SessionRow({ row, place, summary, describedBy, icon: Icon, curre
       title={row.title} aria-label={`${row.title} ${harnessLabel(row.harness)}${row.archived ? ' · 已归档' : ''}`}
       aria-describedby={[descriptionId, describedBy].filter(Boolean).join(' ')} onClick={onOpen}>
       <SessionMark harness={row.harness} activity={activity} icon={Icon} />
-      {row.onDuty ? <span className="shell-session-on-duty"><span className="shell-session-title">{row.title}</span><span className="pf-tag" data-tone="blue">值守</span></span>
+      {row.onDuty && showDuty ? <span className="shell-session-on-duty"><span className="shell-session-title">{row.title}</span><span className="pf-tag" data-tone="blue">值守</span></span>
         : <span className="shell-session-title">{row.title}</span>}
       <span className="shell-session-state" title={activity ? activityText[activity] : undefined}>
         <ActivityMark activity={activity} icon={Icon} />
       </span>
-      <small className="shell-session-meta" title={facts}>{(summary ?? place) || <RowFacts row={row} />}</small>
+      <small className="shell-session-meta" title={facts}>{metaContent}</small>
       <span id={descriptionId} className="shell-visually-hidden">{[...summary ? [summary, activity === 'unread' && activityText.unread] : [place, facts, activity && activityText[activity]], row.onDuty && '值守', pinned && '已固定'].filter(Boolean).join(' · ')}</span>
     </button>}
     {pinned && !renaming && <span className="shell-session-pin" title="已固定"><Icon name="pin" /></span>}
@@ -105,9 +112,9 @@ export function SessionRow({ row, place, summary, describedBy, icon: Icon, curre
       { label: '重命名', run: () => setRenaming(true) },
       ...(row.onDuty ? [] : [{ label: pinned ? '取消固定' : '固定', run: () => listed.onPin(!pinned) }]),
       ...(reloadable(row.harness) ? [{ label: '重新加载插件和 MCP', run: listed.onReload }] : []),
-      { label: '公开给队友', checked: row.public === true, run: () => listed.onPublish(!row.public) },
+      ...(isLiaison ? [] : [{ label: '公开给队友', checked: row.public === true, run: () => listed.onPublish(!row.public) }]),
       { label: '归档', run: listed.onArchive },
-      { label: '删除', run: listed.onDelete, danger: true },
+      ...(isLiaison ? [] : [{ label: '删除', run: listed.onDelete, danger: true }]),
     ]} />}
     {actions.kind === 'archived' && <button type="button" className="shell-button shell-session-restore" aria-label={`恢复会话 ${row.title}`}
       title="取消归档，放回原来的分组" onClick={actions.onRestore}>恢复</button>}

@@ -182,7 +182,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
     toolButtons, forkAttempts, currentConnectionKey, busy, modalError, mobileNav, setMobileNav,
     mobileNavButton, viewport, workItemFocus, setWorkItemFocus, runningJobFocus, setRunningJobFocus, navFromBack,
     setCenterPage, conversations, stationMenu, connection, harnessOptions, reportTeamUnread,
-    onConversationPage, memoryOpen, workItemsOpen, workflowsOpen, agentsOpen, skillsOpen, agentsClient, aihubOpen, panel, panelOpen, runPanel, confirming, butlers, cards, cardProjects, attention, leftWidth,
+    onConversationPage, memoryOpen, workItemsOpen, workflowsOpen, agentsOpen, skillsOpen, agentsClient, aihubOpen, dashboardAgent, panel, panelOpen, runPanel, confirming, butlers, cards, cardProjects, attention, leftWidth,
     railFolded, rightMax, rightWidth, shellStyle, workspaceState, workspaceIndex,
     removedWorkspaceTitle, registered, placed, panes, session, groupLabel, placeLabel, narrow,
     activity, erasingRunning, keptWorktrees, station, localStation, currentDirectory, dataScope,
@@ -476,7 +476,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
         {aihubOpen && <div className="shell-center-page">
           <DashboardView key={connection?.key} blocked={dataBlocked} connectionAction={dataConnectionAction}
             cells={workspaceIndex?.cells} cellsError={workspaceIndex ? undefined : workspaceState?.error} openSettings={openSettings}
-            onOpenWorkItem={openWorkItem} onWrite={agentWriting.write}
+            onOpenWorkItem={openWorkItem} onWrite={agentWriting.write} agent={dashboardAgent}
             saved={clientState} save={patch => clientStore.update(patch)} />
         </div>}
       </div>
