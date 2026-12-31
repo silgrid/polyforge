@@ -1,4 +1,4 @@
-// carries: packages/ui/src/execution/RunPane.tsx, packages/ui/src/execution/TicketConversation.tsx, packages/ui/src/execution/ButlerAsk.tsx, packages/ui/src/execution/run-pane.css, packages/ui/src/execution/ticket-conversation.css, packages/ui/src/workflow/page/workflow-runs.tsx, packages/ui/src/kit/mobile-shell.ts, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/SessionNavigation.tsx, apps/desktop/test/butler-fixture.mjs, apps/desktop/test/run-world.ts
+// carries: packages/ui/src/execution/RunPane.tsx, packages/ui/src/execution/TicketConversation.tsx, packages/ui/src/execution/ButlerAsk.tsx, packages/ui/src/execution/run-pane.css, packages/ui/src/execution/ticket-conversation.css, packages/ui/src/workflow/page/workflow-runs.tsx, packages/ui/src/workflow/page/workflow-detail.tsx, packages/ui/src/workflow/page/WorkflowPage.tsx, packages/ui/src/workflow/page/workflow-view.css, packages/ui/src/kit/mobile-shell.ts, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/SessionNavigation.tsx, apps/desktop/test/butler-fixture.mjs, apps/desktop/test/run-world.ts
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { fakeAndroidApp, pressBack } from './fake-bridges.ts';
@@ -18,6 +18,37 @@ const back = async (page: Page) => expect(await pressBack(page)).toBe(true);
 const fits = async (page: Page) => expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
 const keyboard = (page: Page, height: number) => page.evaluate(value => (window as unknown as { polyforgeAndroid: { onmessage(event: { data: string }): void } })
   .polyforgeAndroid.onmessage({ data: JSON.stringify({ t: 'keyboard', height: value }) }), height);
+
+test('手机上写明要有票才能跑，去票队列再返回还是这个工作流', async ({ page }) => {
+  await fakeAndroidApp(page);
+  await openPane(page, withRuns(world(ticket)), [], undefined, { lanes });
+  await back(page);
+  const detail = await openWorkflow(page, 'ship');
+  const title = detail.getByRole('heading', { name: 'ship' });
+  const reason = detail.getByText('要有票才能跑');
+  const queue = detail.getByRole('button', { name: '去票队列' });
+  await expect(reason).toBeVisible();
+  await expect(queue).toBeVisible();
+  await expect(detail.getByRole('button', { name: '开一次' })).toHaveCount(0);
+  const view = page.locator('.wf-page');
+  expect(await view.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(0);
+  const bounds = (await view.boundingBox())!;
+  const boxes = await Promise.all([title, reason, queue].map(async item => (await item.boundingBox())!));
+  for (const [index, box] of boxes.entries()) {
+    expect(box.x).toBeGreaterThanOrEqual(bounds.x);
+    expect(box.x + box.width).toBeLessThanOrEqual(bounds.x + bounds.width);
+    for (const other of boxes.slice(index + 1)) {
+      const separate = box.x + box.width <= other.x || other.x + other.width <= box.x
+        || box.y + box.height <= other.y || other.y + other.height <= box.y;
+      expect(separate).toBe(true);
+    }
+  }
+  await queue.tap();
+  await expect(panelTitle(page, '票队列')).toBeVisible();
+  await back(page);
+  await expect(pane(page)).toBeHidden();
+  await expect(title).toBeVisible();
+});
 
 test('看卡片、步骤、子 agent，说话、停住、接着跑、打开会话，返回键一层层退 @phone-390-only', async ({ page }) => {
   await fakeAndroidApp(page);

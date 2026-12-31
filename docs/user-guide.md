@@ -408,8 +408,8 @@ A workflow that needs no ticket — taking notes, a weekly report — starts fro
 session (「开 note」) or from the 工作流 page: choose it, press 「开一次」, write
 what this run is about, and choose the workspace, and the project when that
 workspace has more than one. A parameter you leave alone follows that project's
-own settings. 「开一次」 is there on a phone too; a workflow that
-only a ticket can run does not have it.
+own settings. 「开一次」 is available on phones too. Workflows that require a ticket
+show 「要有票才能跑」. Select 「去票队列」 to open and refresh the ticket queue.
 
 The run opens in the 「在跑的工作流」 side panel with the conversation of the
 workflow's agent. Talk to it at any time, also after the run is done:

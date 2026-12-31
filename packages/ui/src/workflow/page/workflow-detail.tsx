@@ -64,7 +64,12 @@ export function WorkflowDetail({ entry, detail, readOnly, canAnalyze, analyzeNot
       {builtin ? <span className="pf-tag">内置 · 只读</span> : <span className="pf-tag" data-tone="blue">本地已修改</span>}
       <span className="pf-tag">{label}</span>
       <div className="wf-detail-actions">
-        {runs && header && !entry.ticketOnly && <StartRun key={entry.name} {...runs} name={entry.name} params={header.params} />}
+        {runs && header && (entry.ticketOnly
+          ? <>
+            <span className="wf-need-ticket">要有票才能跑</span>
+            <Button onClick={runs.onQueue}>去票队列</Button>
+          </>
+          : <StartRun key={entry.name} {...runs} name={entry.name} params={header.params} />)}
         {!readOnly && !builtin && onEdit && <Button onClick={onEdit}>编辑</Button>}
         {!readOnly && onClone && <Button onClick={onClone}>克隆并编辑</Button>}
         <Button disabled={!hash} busy={trial.run?.busy} onClick={() => { if (hash) trial.start(hash, () => client.trial(entry.name)); }}>试跑</Button>
