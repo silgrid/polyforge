@@ -4,7 +4,7 @@ import type { Skill } from '@polyforge/contract';
 import { Button, ConfirmActionDialog, ErrorDetail, ListSearch, toast, useAction, useConfirmAction } from '@polyforge/ui/kit/components';
 import type { DraftEditorHost } from '../../versions/DraftEditor.tsx';
 import { inUseText } from '../../versions/VersionHistory.tsx';
-import { useSkills } from '../skills.ts';
+import { skillTexts, useSkills } from '../skills.ts';
 import { SkillDetail } from './SkillDetail.tsx';
 import { SkillEditor } from './SkillEditor.tsx';
 import { SkillFace } from './SkillFace.tsx';
@@ -35,10 +35,11 @@ export function SkillsPage({ icon: Icon, ...session }: DraftEditorHost & { icon:
   const found = skills.filter(({ id, name, note }) => `${name}\n${id}\n${note}`.toLowerCase().includes(words));
   const kinds = [{ label: '能改', rows: found.filter(row => !row.fixed) }, { label: '只能看', rows: found.filter(row => row.fixed) }]
     .filter(({ rows }) => rows.length);
-  const unsaved = skills.filter(({ id }) => drafts.some(row => row.id === id && !row.untouched));
+  const unsavedDrafts = skillTexts.useUnsaved(drafts);
+  const unsaved = skills.filter(({ id }) => unsavedDrafts.some(row => row.id === id));
 
   const edit = (id: string) => void opening.run(async () => {
-    await change({ action: 'draft', id });
+    if (!skillTexts.holds(id)) await change({ action: 'draft', id });
     setEditing(id);
   });
   function saved({ id }: Skill, newVersion?: string) {

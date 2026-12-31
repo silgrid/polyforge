@@ -299,6 +299,7 @@ test('an agent of one\'s own is changed in its draft, which 编辑 opens again; 
   await head(page, '返回列表').click();
   await expect(unsaved(page).getByRole('group')).toHaveText(['整理发布说明修改继续编辑丢弃']);
   await expect(detail(page).getByText('分两组写。')).toBeVisible();
+  await expect.poll(async () => (await drafts(page))[0].prompt).toBe('分三组写。');
   await button(page, '编辑').click();
   await expect(box(page, '提示词')).toHaveValue('分三组写。');
   await head(page, '保存').click();

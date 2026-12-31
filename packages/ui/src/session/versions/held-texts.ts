@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 
-type Kept = { id: string };
+type Kept = { id: string; untouched?: true };
 type Held<Field> = { id: string; field: Field; text: string; known: string[] };
 export type HeldTexts<Draft extends Kept, Field extends string> = ReturnType<typeof createHeldTexts<Draft, Field>>;
 
@@ -21,12 +21,19 @@ export function createHeldTexts<Draft extends Kept, Field extends string>(
     return () => { listeners.delete(listener); };
   };
 
+  const holds = (id: string) => [...held.values()].some(row => row.id === id);
+
   return {
+    holds,
+    useUnsaved(drafts: readonly Draft[]) {
+      useSyncExternalStore(subscribe, () => version);
+      return drafts.filter(({ id, untouched }) => !untouched || holds(id));
+    },
     useDraft(draft: Draft) {
       useSyncExternalStore(subscribe, () => version);
       return {
         textOf: (field: Field) => held.get(keyOf(draft.id, field))?.text ?? savedText(draft, field),
-        unsaved: [...held.values()].some(({ id }) => id === draft.id),
+        unsaved: holds(draft.id),
       };
     },
     hold(draft: Draft, field: Field, text: string) {
