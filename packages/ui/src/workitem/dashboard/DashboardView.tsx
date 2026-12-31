@@ -148,7 +148,7 @@ export function DashboardView({ blocked, connectionAction, cells, cellsError, op
       data-detail={phone && tab === 'active' && selected ? true : undefined}>
       <div className="dash-content">
         <header className="dash-head">
-          <h1 id={label} className={phone ? 'shell-visually-hidden' : undefined}>AIHub</h1>
+          <h1 id={label} className={phone ? 'shell-visually-hidden' : undefined}>大盘</h1>
           {phone && readable && !issue && tabs}
           {!blocked && profile && (hubs.length > 1
             ? <select className="list-filter-select dash-hub" aria-label="AIHub" value={profile} onChange={event => save({ dashboardAihub: event.target.value })}>

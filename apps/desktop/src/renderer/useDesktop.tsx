@@ -433,7 +433,6 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   const agentsExpanded = Boolean(term) || !(clientState.agentsFolded ?? agentRows.length + dutyRows.length === 0);
   const generalOpen = generalExpanded || Boolean(term);
   const workspacesOpen = workspacesExpanded || Boolean(term);
-  const polyforgeOpen = !clientState.polyforgeFolded;
   const abilitiesOpen = !clientState.abilitiesFolded;
   const deletedOpen = !clientState.deletedWorkspacesFolded || Boolean(term);
   const station = hosts?.current?.name ?? appHostList?.find(row => row.current)?.name ?? stationLabel(origin);
@@ -912,7 +911,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     workflowsOpen, agentsOpen, skillsOpen, agentsClient, aihubOpen, railFolded, foldRail, railTitle, workspaceState, workspaceIndex, removedWorkspaceTitle, root,
     listed, selected, session, sessionPlace, filteredCount, agedCount, term, activity,
     archivedGroups, archivedCount, archiveOpen, directoryRows, deletedRows, generalRows, agentRows, dutyRows, workspaceGroups, openGroup, agentsExpanded, railActivity, railPlace,
-    generalOpen, workspacesOpen, polyforgeOpen, abilitiesOpen, deletedOpen, shownCount, workstationSettings, sessionTitle,
+    generalOpen, workspacesOpen, abilitiesOpen, deletedOpen, shownCount, workstationSettings, sessionTitle,
     canCreate, open, openWorkspaceAdd, configureWorkspace, openSettings, showMemory, showWorkItems, showWorkflows,
     showAgents, showSkills, showDashboard, showPreview, setPreviewOrigin, webTabs, openWebTab, toggleGroup, openSession, renameSession,
     askArchive, setArchived, archiveSession, publishSession, pinSession, reload, pulledRefresh, listPull, newSession,

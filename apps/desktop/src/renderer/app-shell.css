@@ -141,7 +141,7 @@
 .shell-general-group { border-top: var(--hair) solid var(--line); margin-top: 7px; padding-top: 3px; }
 .shell-session-item { position: relative; display: flex; align-items: center; min-width: 0; border-radius: var(--r8); }
 .shell-session-item[data-current] { background: var(--nav-active); }
-.shell-session-row { display: grid; grid-template-columns: 14px minmax(0, 1fr); column-gap: 7px; row-gap: 3px; align-items: center; align-content: center; flex: 1 1 auto; width: 100%; min-width: 0; color: var(--muted); font-weight: 400; line-height: 1.3; }
+.shell-session-row { display: grid; grid-template-columns: 14px minmax(0, 1fr); column-gap: 7px; row-gap: 2px; align-items: center; align-content: center; flex: 1 1 auto; width: 100%; min-width: 0; color: var(--muted); font-weight: 400; line-height: 1.3; }
 .shell-session-row[aria-current] { color: var(--text); }
 .shell-session-row > :is(.shell-session-title, .shell-session-on-duty) { grid-column: 2; grid-row: 1; min-width: 0; }
 .shell-session-title { color: var(--text); }
@@ -279,10 +279,11 @@
 :root[data-titlebar='inset'] .app-shell[data-rail-folded] .shell-topbar {
   padding-inline-start: max(10px, calc(var(--titlebar-inset) - var(--shell-rail-width))); }
 
+.shell-rail-top-links { padding-bottom: 6px; margin-bottom: 6px; }
 .shell-polyforge-card { flex: none; margin-bottom: 6px; padding-bottom: 6px; border-bottom: var(--hair) solid var(--line); }
 .shell-polyforge-card .shell-rail-links { padding-bottom: 0; margin-bottom: 0; border-bottom: 0; }
-.shell-rail-links .shell-button { padding-inline-start: 15px; }
-.app-shell[data-phone] .shell-polyforge-card { margin-bottom: 0; padding-block: 2px; }
+.shell-polyforge-card .shell-rail-links .shell-button { padding-inline-start: 15px; }
+.app-shell[data-phone] :is(.shell-rail-top-links, .shell-polyforge-card) { margin-bottom: 0; padding-block: 2px; }
 .shell-card-title { padding: 4px 6px 0; }
 .app-shell[data-phone] .shell-rail-links { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; }
 .app-shell[data-phone] .shell-rail-links .shell-button { flex-direction: column; justify-content: center; gap: 2px; min-height: 44px; padding: 4px 0; line-height: 1.2; white-space: nowrap; }
@@ -290,11 +291,11 @@
   padding-inline-start: 15px; }
 .shell-workspace > .shell-directory-rows { margin-inline-start: 17px; }
 .shell-general-rows { margin-inline-start: 8px; }
-.app-shell[data-rail-folded] .shell-polyforge-card { display: none; }
+.app-shell[data-rail-folded] :is(.shell-rail-top-links, .shell-polyforge-card) { display: none; }
 .shell-fold-strip { display: grid; gap: 2px; justify-items: center; }
-.shell-fold-card > .shell-icon-button { width: 36px; min-height: 32px; }
-.shell-fold-card > .shell-icon-button[aria-expanded='true'] { color: var(--text); background: var(--nav-active); }
-.shell-fold-card > .shell-icon-button .shell-icon { width: 16px; height: 16px; }
+.shell-fold-strip > .shell-icon-button, .shell-fold-card > .shell-icon-button { width: 36px; min-height: 32px; }
+.shell-fold-strip > .shell-icon-button[aria-current='page'], .shell-fold-card > .shell-icon-button[aria-expanded='true'] { color: var(--text); background: var(--nav-active); }
+.shell-fold-strip > .shell-icon-button .shell-icon, .shell-fold-card > .shell-icon-button .shell-icon { width: 16px; height: 16px; }
 .shell-flyout { position: fixed; z-index: 20; left: calc(var(--shell-rail-width) + 4px); width: 264px; max-height: calc(100dvh - 16px);
   overflow: auto; padding: 4px 6px 6px; border: var(--hair) solid var(--line); border-radius: var(--desktop-menu-radius);
   background: var(--glass); backdrop-filter: var(--glass-blur); box-shadow: var(--desktop-menu-shadow); line-height: 1.55;

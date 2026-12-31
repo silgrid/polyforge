@@ -381,7 +381,7 @@ test('收起侧栏 folds the rail to a strip of icons, kept over a reload; 展�
     await expect(page.getByRole('separator', { name: '调整会话导航宽度' })).toHaveCount(0);
     const foot = ['设置', '端口', '终端', '反馈问题', '展开侧栏'];
     const tops: number[] = [];
-    for (const name of ['polyforge', '工作空间', '对话', ...foot]) {
+    for (const name of ['大盘', '工单入口', '记忆', '能力', '工作空间', '对话', ...foot]) {
       const button = rail(page).getByRole('button', { name, exact: true });
       await expect(button).toBeVisible();
       if (foot.includes(name)) await expect(button).toHaveAttribute('title', name);
@@ -391,7 +391,7 @@ test('收起侧栏 folds the rail to a strip of icons, kept over a reload; 展�
     }
     expect(tops).toEqual([...tops].sort((a, b) => a - b));
     expect(Math.abs(tops.at(-1)! - height)).toBeLessThanOrEqual(1);
-    for (const name of ['工单入口', '记忆', '工作流', '智能体', 'AIHub']) await expect(rail(page).getByRole('button', { name, exact: true })).toHaveCount(0);
+    for (const name of ['polyforge', '技能', '工作流', '智能体', 'AIHub']) await expect(rail(page).getByRole('button', { name, exact: true })).toHaveCount(0);
     expect((await page.locator('.shell-topbar').boundingBox())!.x).toBeLessThanOrEqual(62);
   };
   await folded();

@@ -103,7 +103,7 @@ const WorkItemsView = lazyView(() => import('@polyforge/ui/workitem').then(modul
 const WorkflowPage = lazyView(() => import('@polyforge/ui/workflow/page').then(module => module.WorkflowPage), pageState('工作流'));
 const AgentsPage = lazyView(() => import('@polyforge/ui/session/agents/page').then(module => module.AgentsPage), pageState('智能体'));
 const SkillsPage = lazyView(() => import('@polyforge/ui/session/skills/page').then(module => module.SkillsPage), pageState('技能'));
-const DashboardView = lazyView(() => import('@polyforge/ui/workitem/dashboard').then(module => module.DashboardView), pageState('AIHub 大盘'));
+const DashboardView = lazyView(() => import('@polyforge/ui/workitem/dashboard').then(module => module.DashboardView), pageState('大盘'));
 const FileExplorer = lazyView(() => import('@polyforge/ui/files').then(module => module.FileExplorer),
   ({ hidden, onClose }, failed) => <aside className="shell-sidepanel lazy-panel" aria-label={loadCopy.name('文件', failed)} hidden={hidden}>
     <div className="lazy-panel-head"><Button kind="icon" size="small" aria-label="关闭文件栏" icon={<Icon name="close" />} onClick={onClose} /></div>

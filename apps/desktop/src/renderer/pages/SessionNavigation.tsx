@@ -30,7 +30,7 @@ export function SessionNavigation({ state, hostUpdate, updateMark }: { state: Re
     workflowsOpen, agentsOpen, skillsOpen, aihubOpen, railFolded, foldRail, railTitle, workspaceState, workspaceIndex, removedWorkspaceTitle, root,
     sessionPlace, filteredCount, agedCount, term, railActivity, railPlace,
     archivedGroups, archivedCount, archiveOpen, directoryRows, deletedRows, generalRows, agentRows, dutyRows, workspaceGroups, openGroup, agentsExpanded,
-    generalOpen, workspacesOpen, polyforgeOpen, abilitiesOpen, deletedOpen, shownCount, workstationSettings, debugVersions, sessionTitle,
+    generalOpen, workspacesOpen, abilitiesOpen, deletedOpen, shownCount, workstationSettings, debugVersions, sessionTitle,
     canCreate, openWorkspaceAdd, configureWorkspace, openSettings, showMemory, showWorkItems, showWorkflows,
     showAgents, showSkills, showDashboard, showPreview, setPreviewOrigin, webTabs, openWebTab, toggleGroup, pulledRefresh, listPull,
     terminalButton, terminalOpen, toggleTerminal } = state;
@@ -44,18 +44,16 @@ export function SessionNavigation({ state, hostUpdate, updateMark }: { state: Re
     </Fragment>);
   }
 
-  const cards = [
-    { name: 'polyforge', icon: 'grid', open: polyforgeOpen, fold: () => clientStore.update({ polyforgeFolded: polyforgeOpen }), pages: <>
-      <PageLink icon="jobs" label="工单" name="工单入口" current={workItemsOpen} onOpen={showWorkItems} />
-      <PageLink icon="folder" label="记忆" current={memoryOpen} onOpen={showMemory} />
-      <PageLink icon="grid" label="AIHub" current={aihubOpen} onOpen={showDashboard} />
-    </> },
-    { name: '能力', icon: 'book', open: abilitiesOpen, fold: () => clientStore.update({ abilitiesFolded: abilitiesOpen }), pages: <>
-      <PageLink icon="book" label="技能" current={skillsOpen} onOpen={showSkills} />
-      <PageLink icon="agent" label={agentsLabel} current={agentsOpen} onOpen={showAgents} />
-      <PageLink icon="flow" label="工作流" current={workflowsOpen} onOpen={showWorkflows} />
-    </> },
+  const topLinks = [
+    { icon: 'grid', label: '大盘', name: '大盘', current: aihubOpen, onOpen: showDashboard },
+    { icon: 'jobs', label: '工单', name: '工单入口', current: workItemsOpen, onOpen: showWorkItems },
+    { icon: 'folder', label: '记忆', name: '记忆', current: memoryOpen, onOpen: showMemory },
   ] as const;
+  const abilityPages = <>
+    <PageLink icon="book" label="技能" current={skillsOpen} onOpen={showSkills} />
+    <PageLink icon="agent" label={agentsLabel} current={agentsOpen} onOpen={showAgents} />
+    <PageLink icon="flow" label="工作流" current={workflowsOpen} onOpen={showWorkflows} />
+  </>;
   const workspaceTools = <>
     <button className="shell-button shell-icon-button shell-filter-toggle" aria-label="筛选会话" aria-expanded={showFilter} disabled={!connection}
       onClick={() => { if (showFilter) setFilter(''); setShowFilter(!showFilter); }}><Icon name="search" /></button>
@@ -127,9 +125,12 @@ export function SessionNavigation({ state, hostUpdate, updateMark }: { state: Re
           onClick={() => void askRefresh()}><Icon name="refresh" /></button>}</div>
       {refreshDialog}
       {railFolded && <div className="shell-fold-strip">
-        {cards.map(({ name, icon, pages }) => <RailFlyout key={name} label={name} icon={<Icon name={icon} />}>{close => <>
-          <div className="shell-flyout-head"><span>{name}</span></div>
-          <div className="shell-rail-links" onClick={close}>{pages}</div></>}</RailFlyout>)}
+        {topLinks.map(link => <button key={link.name} type="button" className="shell-button shell-icon-button"
+          aria-label={link.name} title={link.label} aria-current={link.current ? 'page' : undefined}
+          onClick={link.onOpen}><Icon name={link.icon} /></button>)}
+        <RailFlyout label="能力" icon={<Icon name="book" />}>{close => <>
+          <div className="shell-flyout-head"><span>能力</span></div>
+          <div className="shell-rail-links" onClick={close}>{abilityPages}</div></>}</RailFlyout>
         <RailFlyout label="工作空间" icon={<Icon name="workspace" />}>{close => <>
           <div className="shell-flyout-head"><span>工作空间</span>{workspaceTools}</div>
           {showFilter && filterField}
@@ -138,12 +139,17 @@ export function SessionNavigation({ state, hostUpdate, updateMark }: { state: Re
           <div className="shell-flyout-head"><span>对话</span>{generalNew(close)}</div>
           <div className="shell-flyout-list">{generalRowsView}</div></>}</RailFlyout>
       </div>}
-      {cards.map(({ name, open, fold, pages }) => <section key={name} className="shell-fold-section shell-polyforge-card" aria-label={name}>
-        <div className="shell-projects-heading">{phone ? <span className="shell-card-title">{name}</span>
-          : <button type="button" className="shell-button shell-section-toggle" aria-expanded={open} onClick={fold}>
-            <Icon name={open ? 'chevron' : 'arrow'} /><span>{name}</span></button>}</div>
-        {(phone || open) && <div className="shell-rail-links">{pages}</div>}
-      </section>)}
+      <div className="shell-rail-links shell-rail-top-links">
+        {topLinks.map(link => <PageLink key={link.name} icon={link.icon} label={link.label}
+          name={link.name !== link.label ? link.name : undefined} current={link.current} onOpen={link.onOpen} />)}
+      </div>
+      <section className="shell-fold-section shell-polyforge-card" aria-label="能力">
+        <div className="shell-projects-heading">{phone ? <span className="shell-card-title">能力</span>
+          : <button type="button" className="shell-button shell-section-toggle" aria-expanded={abilitiesOpen}
+            onClick={() => clientStore.update({ abilitiesFolded: abilitiesOpen })}>
+            <Icon name={abilitiesOpen ? 'chevron' : 'arrow'} /><span>能力</span></button>}</div>
+        {(phone || abilitiesOpen) && <div className="shell-rail-links">{abilityPages}</div>}
+      </section>
       <div className="shell-projects-heading">
         <button type="button" className="shell-button shell-section-toggle" aria-expanded={workspacesOpen}
           onClick={() => setWorkspacesExpanded(!workspacesExpanded)}><Icon name={workspacesOpen ? 'chevron' : 'arrow'} /><span>工作空间</span></button>

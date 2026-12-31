@@ -51,7 +51,6 @@ export type ClientState = ShellPreferences & {
   showFilteredSessions: boolean;
   sessionRecentDays: number;
   deletedWorkspacesFolded?: boolean;
-  polyforgeFolded?: boolean;
   abilitiesFolded?: boolean;
   agentsFolded?: boolean;
   fileTrees: readonly string[];
@@ -97,7 +96,6 @@ export function decodeClientState(raw: unknown): Partial<ClientState> {
   if (typeof saved.showFilteredSessions === 'boolean') result.showFilteredSessions = saved.showFilteredSessions;
   if (typeof saved.fileTreeHidden === 'boolean') result.fileTreeHidden = saved.fileTreeHidden;
   if (typeof saved.deletedWorkspacesFolded === 'boolean') result.deletedWorkspacesFolded = saved.deletedWorkspacesFolded;
-  if (typeof saved.polyforgeFolded === 'boolean') result.polyforgeFolded = saved.polyforgeFolded;
   if (typeof saved.abilitiesFolded === 'boolean') result.abilitiesFolded = saved.abilitiesFolded;
   if (typeof saved.agentsFolded === 'boolean') result.agentsFolded = saved.agentsFolded;
   const days = recentDays(saved.sessionRecentDays);

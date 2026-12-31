@@ -5,7 +5,7 @@ import { dashState, routeDashboard, stepRows } from './aihub-dashboard-fixture.t
 import type { DashState } from './aihub-dashboard-fixture.ts';
 import { fakeAndroidApp, pressBack } from './fake-bridges.ts';
 
-const dash = (page: Page) => page.getByRole('main', { name: 'AIHub', exact: true });
+const dash = (page: Page) => page.getByRole('main', { name: '大盘', exact: true });
 const tabs = (page: Page) => dash(page).getByRole('navigation', { name: 'AIHub 子页' });
 const rail = (page: Page) => page.getByRole('complementary', { name: '会话导航' });
 const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
@@ -30,13 +30,13 @@ async function openFromDrawer(page: Page, state: DashState = dashState()) {
   await routeDashboard(page, state);
   await page.goto('/');
   await page.getByRole('button', { name: '会话导航', exact: true }).click();
-  const entry = rail(page).getByRole('button', { name: 'AIHub', exact: true });
+  const entry = rail(page).getByRole('button', { name: '大盘', exact: true });
   await expect(entry).not.toHaveAttribute('aria-current', 'page');
   await entry.click();
   if (!state.issue) await expect(dash(page).getByRole('region', { name: '我的运行中', exact: true })).toBeVisible();
   const drawer = page.locator('#session-navigation');
   await expect(drawer).not.toHaveClass(/is-open/);
-  await expect(drawer.locator('.shell-rail-links [aria-current="page"]')).toHaveText(['AIHub']);
+  await expect(drawer.locator('.shell-rail-links [aria-current="page"]')).toHaveText(['大盘']);
   expect(new URL(page.url()).pathname).toBe('/');
 }
 
@@ -61,7 +61,7 @@ async function phoneLayout(page: Page, info: TestInfo) {
   const middles = await Promise.all([...await tabs(page).getByRole('button').all(), dash(page).locator('.dash-hub'), more(page)]
     .map(async item => { const { y, height } = await box(item); return Math.round(y + height / 2); }));
   for (const middle of middles) expect(Math.abs(middle - middles[0])).toBeLessThanOrEqual(2);
-  await expect(dash(page).getByRole('heading', { name: 'AIHub', level: 1 })).toBeAttached();
+  await expect(dash(page).getByRole('heading', { name: '大盘', level: 1 })).toBeAttached();
   await expect(dash(page).getByRole('group', { name: '视角' })).toHaveCount(0);
   await expect(dash(page).getByRole('region', { name: '项目分布' })).toHaveCount(0);
   await expect(dash(page).getByRole('button', { name: /去设置|^管理 AIHub 连接 ›$/ })).toHaveCount(0);
