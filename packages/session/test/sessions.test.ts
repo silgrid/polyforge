@@ -653,3 +653,51 @@ test('a letter waiting for a session stays through its stop and goes in once it 
   await service.turn(principal, { id, text: 'again', source: 'user' });
   assert.equal(answers.at(-1), 'accepted');
 });
+
+test('when the first waiter takes the turn on notifyAvailable, a later waiter is notified after that turn ends', { timeout: 30_000 }, async t => {
+  let finishTurn = () => {};
+  const prompts: string[] = [];
+  const { service } = await idleSession(t, {
+    async start(input) {
+      return {
+        async prompt(text) {
+          prompts.push(text);
+          if (text === 'first') input.onEvent({ type: 'prompt_done' });
+          else finishTurn = () => input.onEvent({ type: 'prompt_done' });
+        },
+        async abort() {},
+        close() { input.onExit(); },
+      };
+    },
+  });
+  const id = service.list(principal)[0]!.id;
+  const first = service.admit({ id, text: 'busy', source: 'user' });
+  assert.ok(!(first instanceof Promise) && first.outcome === 'accepted');
+  await first.turn.submitted;
+
+  const calls: string[] = [];
+  const offFirst = service.onAvailable(id, 'user', () => {
+    calls.push('first');
+    offFirst();
+    const res = service.admit({ id, text: 'from-first', source: 'user' });
+    assert.ok(!(res instanceof Promise) && res.outcome === 'accepted');
+  });
+  const offSecond = service.onAvailable(id, 'agent', () => {
+    calls.push('second');
+    offSecond();
+    const res = service.admit({ id, text: 'from-second', source: 'agent' });
+    assert.ok(!(res instanceof Promise) && res.outcome === 'accepted');
+  });
+
+  finishTurn();
+  await first.turn.done;
+  assert.deepEqual(calls, ['first']);
+  for (let i = 0; i < 50 && prompts.at(-1) !== 'from-first'; i++) await tick();
+  assert.equal(prompts.at(-1), 'from-first');
+
+  finishTurn();
+  for (let i = 0; i < 50 && prompts.at(-1) !== 'from-second'; i++) await tick();
+  assert.deepEqual(calls, ['first', 'second']);
+  assert.equal(prompts.at(-1), 'from-second');
+  finishTurn();
+});

@@ -135,7 +135,7 @@ const resetSlackMs = 60_000;
 
 export function createTurns(options: SessionOptions, store: SessionStore, harnessRegistry: ReturnType<typeof createHarnessRegistry>,
   lastButler: Sharing['lastButler'], forgetSeen: (id: string) => void, agentsFor: (session: Session) => RuntimeInput['agents'], handovers: { quiet(id: string, well?: boolean): void; idle(id: string): void;
-    ended(session: Session, well: boolean, fault?: { error: string; resetsAt?: number }): void; changing(id: string): boolean }) {
+    ended(session: Session, well: boolean, fault?: { error: string; resetsAt?: number }): void; changing(id: string): boolean; onDuty(id: string): boolean }) {
   const live = new Map<string, SessionHost>();
   const stopping = new Map<string, { closed: Promise<void>; cause?: string }>();
   const watches = new Map<string, ReturnType<typeof watchTurn>>();
@@ -250,11 +250,12 @@ export function createTurns(options: SessionOptions, store: SessionStore, harnes
     timer.unref?.();
     wakeTimers.set(id, timer);
   }
-  function notifyWaiters(id: string, select: (waiter: Waiter) => boolean) {
+  function notifyWaiters(id: string, select: (waiter: Waiter) => boolean, ready?: () => boolean) {
     const list = waiters.get(id);
     if (!list?.length) return;
     const ordered = [...list].filter(select).sort((a, b) => sourceRank[a.source] - sourceRank[b.source] || a.seq - b.seq);
     for (const waiter of ordered) {
+      if (ready && !ready()) break;
       if (!waiters.get(id)?.includes(waiter)) continue;
       try { waiter.listener(); } catch {}
     }
@@ -262,8 +263,9 @@ export function createTurns(options: SessionOptions, store: SessionStore, harnes
   function notifyAvailable(id: string) {
     rested(id);
     if (holds.get(id)?.due) return goOn(id);
-    if (rounds.has(id) || live.get(id)?.openingAvailable() === false || paused.has(id)) return;
-    notifyWaiters(id, () => true);
+    const ready = () => !rounds.has(id) && live.get(id)?.openingAvailable() !== false && !paused.has(id);
+    if (!ready()) return;
+    notifyWaiters(id, () => true, ready);
   }
   function notifyLifecycle(id: string) {
     if (rounds.has(id) || live.get(id)?.openingAvailable() === false) return;
@@ -752,8 +754,8 @@ export function createTurns(options: SessionOptions, store: SessionStore, harnes
   }
   setInterval(() => {
     for (const [id, host] of live) {
-      const { startedBy, kind, dispatch, archived } = store.sessions.get(id)!;
-      if (!(kind === 'butler' ? archived : startedBy && !kind && !dispatch && !archived) || host.gone) continue;
+      const { startedBy, timer, kind, dispatch, archived } = store.sessions.get(id)!;
+      if (!(kind === 'butler' ? archived : (startedBy || (timer && !handovers.onDuty(id))) && !kind && !dispatch && !archived) || host.gone) continue;
       if (sessionBusy(id) || host.stopRefusal('交接') || host.backgroundTasks().length || letterWaits(id)) rested(id);
       else if (Date.now() - restedAt.get(id)! >= idleExit.after) {
         exits.set(id, host.stopFor('停下').catch(error => { process.stderr.write(`${id}: ${errorText(error)}\n`); }).finally(() => exits.delete(id)));

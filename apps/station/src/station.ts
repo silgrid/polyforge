@@ -514,6 +514,7 @@ export function createStation({ config, adapters: nativeAdapters, harnesses: pro
   async function close(): Promise<void> {
     if (closing) return;
     closing = true;
+    services.sessions.stopTimers();
     const harnessesClosed = harnesses.close();
     const accountsClosed = harnessAccounts.close();
     const quotaClosed = harnessQuota.close();
