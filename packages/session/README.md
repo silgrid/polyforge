@@ -46,9 +46,11 @@ not a request. No new network operation is mounted here. Session refusals are
 - `agents` (`src/agent-drafts.ts`) reads and changes the saved agents together with their drafts, a draft being the
   directory `<state>/agent-drafts/<agent id>/`, or `<state>/builtin-drafts/<agent id>/` of a built-in one, with `prompt.md`,
   `agent.json` and `base.json`, what it began with. Saving another text adds a new local version or, with `overwrite: true`
-  when the version in use is still the local one the draft began with, replaces that version in place keeping its date and name
-  (`src/versions.ts`, read with `agents.versions(id)`); a changed draft of a saved agent carries `save: {next, overwrite?}`,
-  and the official text of a built-in one is kept apart. `ensure(principal, {draft})` opens or
+  when the version in use is still the unpublished local one the draft began with, replaces that version in place keeping its date and name
+  (`src/versions.ts`, read with `agents.versions(id)`); a version marked `shared` can never be overwritten. A changed draft of a saved agent carries `save: {next, overwrite?}`,
+  and the official text of a built-in or AIHub-installed one is kept apart. `agents.shares` (`take`, `mark`, `install`, `compare`, `adopt`, `keep`, `origin`)
+  publishes local versions (note, prompt and default opening only, never the liaison) and installs shared agents into `own` with `origin` and `official` text
+  (reusing the remote item id when ASCII alphanumeric/hyphen and free, refusing name collisions with 409 `reason: 'taken'`, switching back to official on `use` without version, and preserving `origin` on `put`). `ensure(principal, {draft})` opens or
   continues the draft's one editing session in that directory: an ordinary session whose agent is `authoring` (`editsDraft`),
   left out of `rows` and of the station's directory. Saving archives it, and so does
   dropping the draft of a saved agent; the next draft goes on with the last one something was said in, or with a new one when
@@ -59,9 +61,11 @@ not a request. No new network operation is mounted here. Session refusals are
   and `seen` versions (any key outside the bundled catalog is a custom skill). For a local version of a
   built-in skill, `<state>/skills/<id>/SKILL.md` carries the current official front matter and that body;
   for a custom skill, front matter from its slug and versioned `when` followed by `text`. Saving supports
-  both new versions and `overwrite: true` through the same `src/versions.ts` check; a built-in skill never
+  both new versions and `overwrite: true` through the same `src/versions.ts` check (refusing official and `shared`-marked versions); a built-in skill never
   changed follows the next release, while a changed one keeps its body, takes the new header and reports
-  `news` until answered (a header change alone is no news). `src/skill-drafts.ts` keeps editing drafts under
+  `news` until answered (a header change alone is no news). `skills.shares` (`take`, `mark`, `install`, `compare`, `adopt`, `keep`, `origin`)
+  runs through the same `serial` queue to publish local versions (refusing fixed skills) and manage AIHub-installed skills with `origin` and `official` text
+  through the custom-skill file and link pipeline (refusing slug collisions with 409 `reason: 'taken'`, switching back to official on `use` without version). `src/skill-drafts.ts` keeps editing drafts under
   `<state>/skill-drafts/<id>/` (`skill.md` for body, `skill.json` for `name`/`when` and a new skill's `slug`,
   `base.json` for an existing skill; a new skill uses a random UUID directory until saved), and
   `ensure(principal, {skill})` opens the draft's editing session with `SKILL_DRAFT_RULES`, off the session

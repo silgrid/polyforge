@@ -1,25 +1,27 @@
+import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import {
   handoverRanges, inRange, isCandidateHarness, object as record, rangeText, readPicks, sameModel,
   type Agent, type AgentHandover, type AgentModel, type AgentPicks, type AgentText, type AgentTextChange, type AgentVersions,
+  type SharedAgentContent, type ShareMark, type ShareOrigin,
 } from '@polyforge/contract';
 import { failure } from '@polyforge/kernel';
 import { writeFileAtomic } from '@polyforge/settings';
 import { presetIds } from './access/index.ts';
-import { checkedText, createVersions, linesBetween, type Versions } from './versions.ts';
+import { checkedShareHash, checkedText, cleanOrigin, createVersions, linesBetween, type Versions } from './versions.ts';
 
 /** `handoverSince`: when `handover` last changed. `duty`: the session on duty in each workspace; there while 长期值守 is on. */
 type Settings = { picks?: AgentPicks; callable?: boolean; public?: boolean; duty?: Record<string, string>; handover?: AgentHandover; handoverSince?: number };
-type OwnAgent = Pick<Agent, 'id' | 'name'> & AgentText & Settings;
+type OwnAgent = Pick<Agent, 'id' | 'name'> & AgentText & Settings & { origin?: ShareOrigin };
 type Official = OwnAgent & Pick<Agent, 'fixed'>;
 type BuiltinAgent = Partial<AgentText> & Settings;
 type Saved = { builtin: Record<string, BuiltinAgent>; own: OwnAgent[]; versions: Record<string, Versions<AgentText>> };
 /** `versions` lies in `builtin`: an older host keeps an entry it does not know there and nowhere else. */
 type SavedFile = { builtin: Saved['builtin'] & { versions?: Saved['versions'] }; own: OwnAgent[] };
 
-export type AgentContent = Omit<Agent, 'builtin' | 'version' | 'news' | 'fixed'>;
+export type AgentContent = Omit<Agent, 'builtin' | 'version' | 'news' | 'fixed' | 'origin' | 'shared'>;
 
 export function textOf({ note, prompt, opening, openings }: AgentText): AgentText {
   return { note, prompt, ...(opening && { opening }), ...(openings && { openings }) };
@@ -38,7 +40,10 @@ const agentVersions = createVersions<AgentText>({ pick: textOf, changes: changes
 export const sameText = agentVersions.sameText;
 export const agentSaveChoice = agentVersions.saveChoice;
 export const requireAgentOverwrite = agentVersions.requireOverwrite;
-const { addVersion, replaceVersion, versionText, withPresent, withOfficial, versionsReply } = agentVersions;
+const { addVersion, replaceVersion, markShared, sharedMarks, versionText, withPresent, withOfficial, versionsReply } = agentVersions;
+
+const reusableAgentId = /^[A-Za-z0-9][A-Za-z0-9-]{0,63}$/;
+const reservedAgentIds = new Set(['authoring', 'skill-authoring']);
 
 export const maxAgentRequestBytes = 256 * 1024;
 
@@ -261,6 +266,23 @@ function withoutOfficial(settings: Settings, official: OwnAgent): Settings {
   return Object.fromEntries(changed);
 }
 
+function parseSharedAgent(raw: unknown): SharedAgentContent {
+  const data = record(raw);
+  if (!data) throw failure(400, '智能体内容读不懂（要写成一个对象）。');
+  const { note } = agentFields.note(data.note ?? '');
+  const { prompt } = agentFields.prompt(data.prompt);
+  const { opening } = data.opening === undefined ? {} : agentFields.opening(data.opening);
+  return { note, prompt, ...(opening && { opening }) };
+}
+
+function chooseAgentId(candidate: string, saved: Saved): string {
+  const taken = officialOf(candidate)
+    || reservedAgentIds.has(candidate)
+    || saved.own.some(row => row.id === candidate)
+    || Object.hasOwn(saved.versions, candidate);
+  return reusableAgentId.test(candidate) && !taken ? candidate : randomUUID();
+}
+
 /** A host without versions would open the liaison with its user's half alone. Delete with the text in `builtin`. */
 const textForOldHosts = ({ fixed }: Official, text: Partial<AgentText>) => fixed ? {} : text;
 
@@ -271,7 +293,14 @@ export function createAgents(state: string, adopt: (id: string) => Record<string
   function withVersions({ builtin: { versions = {}, ...builtin }, own }: SavedFile): Saved {
     const present: Saved['versions'] = {};
     for (const official of officials) present[official.id] = withOfficial(versions[official.id] ?? {}, official);
-    for (const agent of own) present[agent.id] = withPresent(versions[agent.id] ?? {}, agent);
+    for (const agent of own) {
+      if (agent.origin) {
+        const kept = versions[agent.id] ?? {};
+        present[agent.id] = kept.official ? kept : { ...kept, official: { at: agent.origin.at, ...textOf(agent) } };
+      } else {
+        present[agent.id] = withPresent(versions[agent.id] ?? {}, agent);
+      }
+    }
     return { builtin, own, versions: present };
   }
 
@@ -289,8 +318,10 @@ export function createAgents(state: string, adopt: (id: string) => Record<string
     throw failure(500, `智能体的文件读不出来，没有改动它：${file}`);
   }
 
-  function shown(row: Pick<Agent, 'id' | 'name' | 'fixed'> & Settings, text: AgentText, { using, seen }: Versions<AgentText>, builtin: boolean): Agent {
-    const { id, name, fixed, picks, callable, public: shared, duty, handover } = row;
+  function shown(row: Pick<Agent, 'id' | 'name' | 'fixed' | 'origin'> & Settings, text: AgentText, kept: Versions<AgentText>, builtin: boolean): Agent {
+    const { id, name, fixed, origin, picks, callable, public: shared, duty, handover } = row;
+    const { using, seen } = kept;
+    const marks = sharedMarks(kept);
     return {
       id, builtin, name, ...textOf(text), ...picks,
       ...(callable && { callable }),
@@ -300,6 +331,8 @@ export function createAgents(state: string, adopt: (id: string) => Record<string
       ...(fixed && { fixed }),
       ...(using && { version: using }),
       ...(seen && { news: true }),
+      ...(origin && { origin }),
+      ...(marks.length && { shared: marks }),
     };
   }
 
@@ -309,7 +342,12 @@ export function createAgents(state: string, adopt: (id: string) => Record<string
       const text = kept.using ? versionText(kept, kept.using) : official;
       return shown({ ...official, ...builtin[official.id] }, text, kept, true);
     });
-    return [...present, ...own.map(agent => shown(agent, agent, versions[agent.id]!, false))];
+    const ownRows = own.map(agent => {
+      const kept = versions[agent.id]!;
+      const text = agent.origin ? (kept.using ? versionText(kept, kept.using) : kept.official!) : agent;
+      return shown(agent, text, kept, false);
+    });
+    return [...present, ...ownRows];
   }
 
   function write({ builtin, own, versions }: Saved): void {
@@ -331,6 +369,7 @@ export function createAgents(state: string, adopt: (id: string) => Record<string
     const official = officialOf(id);
     const at = saved.own.findIndex(row => row.id === id);
     const before = official ? saved.builtin[id] : saved.own[at];
+    const origin = official || at < 0 ? undefined : saved.own[at]!.origin;
     const text = textOf({ note, prompt, opening, openings });
     const present = list(saved).find(row => row.id === id);
     if (!present || !sameText(present, text)) {
@@ -344,13 +383,13 @@ export function createAgents(state: string, adopt: (id: string) => Record<string
       handoverSince: isDeepStrictEqual(before?.handover, handover) ? before?.handoverSince : Date.now(),
     };
     if (official) saved.builtin[id] = { ...(saved.versions[id]!.using && textForOldHosts(official, text)), ...withoutOfficial({ ...settings, callable: callable ?? false }, official) };
-    else saved.own[at < 0 ? saved.own.length : at] = { id, name, ...text, ...settings };
+    else saved.own[at < 0 ? saved.own.length : at] = { id, name, ...text, ...settings, ...(origin && { origin }) };
     write(saved);
   }
 
   function use(row: OwnAgent | BuiltinAgent, kept: Versions<AgentText>, official: Official | undefined, version: unknown): void {
-    const back = official && version === undefined;
-    const text = back ? {} : versionText(kept, version);
+    const back = version === undefined && Boolean(official || kept.official);
+    const text = back ? (official ? {} : textOf(kept.official!)) : versionText(kept, version);
     Object.assign(row, { note: undefined, prompt: undefined, opening: undefined, openings: undefined }, official ? textForOldHosts(official, text) : text);
     kept.using = version as string | undefined;
     if (back) delete kept.seen;
@@ -413,7 +452,98 @@ export function createAgents(state: string, adopt: (id: string) => Record<string
     return versionsReply(saved.versions[agent.id]!, agent);
   }
 
+  function installedAgent(saved: Saved, id: string): { row: OwnAgent; kept: Versions<AgentText> } {
+    const row = saved.own.find(agent => agent.id === id);
+    if (!row) throw failure(404, '这个智能体已经不在了。');
+    const kept = saved.versions[id]!;
+    if (!row.origin || !kept.official) throw failure(409, '这个智能体不是从 AIHub 安装的。');
+    return { row, kept };
+  }
+
+  function takeShare(id: string, version: string): { item: string; name: string; note: string; content: SharedAgentContent } {
+    if (id === liaisonAgent) throw failure(409, '联络员不能公开。');
+    const saved = load();
+    const agent = list(saved).find(row => row.id === id);
+    if (!agent) throw failure(404, '这个智能体已经不在了。');
+    const text = versionText(saved.versions[id]!, version);
+    const content: SharedAgentContent = {
+      note: text.note,
+      prompt: text.prompt,
+      ...(text.opening && { opening: text.opening }),
+    };
+    return { item: agent.id, name: agent.name, note: text.note, content };
+  }
+
+  function markAgentShare(id: string, version: string, mark: ShareMark): void {
+    const saved = load();
+    const exists = Boolean(officialOf(id)) || saved.own.some(row => row.id === id);
+    if (!exists) throw failure(404, '这个智能体已经不在了。');
+    saved.versions[id] = markShared(saved.versions[id] ?? {}, version, mark);
+    write(saved);
+  }
+
+  function installShare(received: { name: string; content: unknown; origin: ShareOrigin }, as?: string): { id: string } {
+    const content = parseSharedAgent(received.content);
+    const { name } = agentFields.name(as ?? received.name);
+    const saved = load();
+    if (list(saved).some(agent => agent.name === name)) {
+      throw failure(409, `已有叫「${name}」的智能体，请换一个名字。`, { reason: 'taken' });
+    }
+    const origin = cleanOrigin(received.origin);
+    const id = chooseAgentId(origin.item, saved);
+    saved.own.push({ id, name, ...content, origin });
+    saved.versions[id] = { official: { at: origin.at, ...content } };
+    write(saved);
+    return { id };
+  }
+
+  function compareShare(id: string, rawContent: unknown): { news: AgentTextChange[]; mine: AgentTextChange[] } {
+    const incoming = parseSharedAgent(rawContent);
+    const saved = load();
+    const { kept } = installedAgent(saved, id);
+    const present = kept.using ? versionText(kept, kept.using) : textOf(kept.official!);
+    return {
+      news: changesBetween(kept.official!, incoming),
+      mine: changesBetween(incoming, present),
+    };
+  }
+
+  function adoptShare(id: string, rawContent: unknown, nextOrigin: ShareOrigin): void {
+    const incoming = parseSharedAgent(rawContent);
+    const saved = load();
+    const { row, kept } = installedAgent(saved, id);
+    const origin = cleanOrigin(nextOrigin);
+    row.origin = origin;
+    Object.assign(row, { note: undefined, prompt: undefined, opening: undefined, openings: undefined }, incoming);
+    kept.official = { at: origin.at, ...incoming };
+    delete kept.using;
+    delete kept.seen;
+    write(saved);
+  }
+
+  function keepShare(id: string, hash: string): void {
+    const seen = checkedShareHash(hash);
+    const saved = load();
+    const { row } = installedAgent(saved, id);
+    row.origin = { ...row.origin!, seen };
+    write(saved);
+  }
+
+  function shareOrigin(id: string): ShareOrigin | undefined {
+    return load().own.find(agent => agent.id === id)?.origin;
+  }
+
+  const shares = {
+    take: takeShare,
+    mark: markAgentShare,
+    install: installShare,
+    compare: compareShare,
+    adopt: adoptShare,
+    keep: keepShare,
+    origin: shareOrigin,
+  };
+
   const settleVersions = () => write(load());
 
-  return { read: () => list(load()), snapshot, versions, settleVersions, handovers, change, put, post };
+  return { read: () => list(load()), snapshot, versions, settleVersions, handovers, change, put, post, shares };
 }
