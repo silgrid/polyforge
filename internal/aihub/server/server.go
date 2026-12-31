@@ -152,6 +152,7 @@ func (s *Server) routes() {
 	m.HandleFunc("POST /api/v1/conversations/{id}/leave", s.auth(s.hLeaveGroup))
 	m.HandleFunc("PUT /api/v1/conversations/{id}/slack", s.auth(s.hGroupSlack))
 	s.agentMailRoutes(m)
+	s.dashboardRoutes(m)
 	s.slackRoutes(m)
 	s.jiraRoutes(m)
 	m.HandleFunc("GET /api/v1/alerts", s.auth(s.hListAlerts))

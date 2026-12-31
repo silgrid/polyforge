@@ -93,11 +93,11 @@ test.use({ viewport: { width: 1280, height: 900 } });
 test('shown only in the Mac app, and only on an AIHub whose key is an admin\'s', async ({ page }) => {
   await fakeApp(page);
   await openAihubs(page, [writer, admin]);
-  await expect(settingsTabs(page)).toHaveText(['项目', '连接', '高级']);
+  await expect(settingsTabs(page)).toHaveText(['项目', '连接', '高级', '执行池']);
   await expect(settings(page).getByRole('heading', { name: /^default/, level: 2 })).toBeVisible();
   await expect(section(page)).toHaveCount(0);
   await aihubRow(page, 'team').click();
-  await expect(settingsTabs(page)).toHaveText(['项目', '连接', '用户', '高级']);
+  await expect(settingsTabs(page)).toHaveText(['项目', '连接', '用户', '高级', '执行池']);
   await expect(section(page)).toBeVisible();
   await expect(section(page).getByRole('note')).toHaveText('想在这台电脑上升级这个 AIHub，才需要设置 SSH 登录。平时使用不受影响。');
   await expect(section(page).getByRole('button', { name: '设置 SSH 登录…', exact: true })).toBeVisible();
@@ -107,7 +107,7 @@ test('shown only in the Mac app, and only on an AIHub whose key is an admin\'s',
 
 test('a browser shows no 「版本与升级」', async ({ page }) => {
   await openAihubs(page, [admin]);
-  await expect(settingsTabs(page)).toHaveText(['项目', '连接', '用户', '高级']);
+  await expect(settingsTabs(page)).toHaveText(['项目', '连接', '用户', '高级', '执行池']);
   await expect(section(page)).toHaveCount(0);
 });
 

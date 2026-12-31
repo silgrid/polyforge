@@ -249,6 +249,24 @@ test('an agent\'s session, an archived one, one being renamed and the list of a 
   await expect(chatsFlyout.locator('.shell-session-mark svg[data-harness="antigravity"]')).toBeVisible();
 });
 
+test('a timed session row shows a 定时 tag beside its title and a manual session does not', async ({ page, request }) => {
+  await start(page, request, {
+    sessions: [
+      { id: 's-timed', harness: 'claude', name: '定时巡检依赖', cwd: '/fixture/work', agent: { id: 'review', name: '代码审查' }, timed: true },
+      { id: 's-manual', harness: 'claude', name: '手动巡检依赖', cwd: '/fixture/work', agent: { id: 'review', name: '代码审查' } },
+    ],
+  });
+  const nav = rail(page);
+  await nav.locator('[data-rail-agent="review"]').click();
+  const agentPop = page.getByRole('dialog', { name: '代码审查的会话' });
+  const timed = rowItem(page, agentPop, '定时巡检依赖 Claude Code');
+  await expect(timed.locator('.pf-tag')).toHaveText('定时');
+  await expect(rowButton(agentPop, '定时巡检依赖 Claude Code')).toHaveAccessibleDescription(/定时/);
+  const manual = rowItem(page, agentPop, '手动巡检依赖 Claude Code');
+  await expect(manual.locator('.pf-tag')).toHaveCount(0);
+  await expect(rowButton(agentPop, '手动巡检依赖 Claude Code')).not.toHaveAccessibleDescription(/定时/);
+});
+
 test('switching a session\'s Harness updates its row icon to the new Harness', async ({ page, request }) => {
   await start(page, request, {
     harnesses: { pi: 'ready', claude: 'ready' },

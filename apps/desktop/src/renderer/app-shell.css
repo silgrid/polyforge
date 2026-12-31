@@ -562,7 +562,7 @@
 .rail-agent-sheet-layer { position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; overflow: visible; background: transparent; color: var(--text); }
 .rail-agent-sheet-layer:popover-open { display: block; }
 .rail-agent-scrim, .rail-agent-scrim:hover { position: fixed; inset: 0; border: 0; padding: 0; border-radius: 0; background: var(--desktop-scrim); cursor: default; }
-.rail-agent-sheet { position: fixed; inset: auto 0 0 0; max-height: 76dvh; display: grid; grid-template-rows: auto auto minmax(0, 1fr); overflow: hidden; padding-bottom: var(--pf-safe-bottom); border-top: var(--hair) solid var(--line); border-radius: 16px 16px 0 0; background: var(--surface); color: var(--text); box-shadow: var(--desktop-dialog-shadow); }
+.rail-agent-sheet { position: fixed; inset: auto 0 0 0; max-height: 76dvh; display: grid; grid-template-rows: auto auto minmax(0, 1fr); overflow: hidden; padding-bottom: var(--pf-safe-bottom); border-top: var(--hair) solid var(--line); border-radius: var(--r16) var(--r16) 0 0; background: var(--surface); color: var(--text); box-shadow: var(--desktop-dialog-shadow); }
 .rail-agent-handle { justify-self: center; width: 36px; height: 4px; margin-top: 8px; border-radius: 999px; background: var(--line-box, var(--line)); }
 
 .rail-agent-pop-head { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 10px 10px 9px 12px; border-bottom: var(--hair) solid var(--line); }

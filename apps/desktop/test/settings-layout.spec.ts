@@ -176,7 +176,7 @@ test('an AIHub whose key is an admin\'s has a 用户 tab, one row a user', async
   await signIn(page, { settings: settingsRead, projects: hubs('usr_root') });
   await open(page);
   await goToSettings(page, '连接');
-  await expect(settingsTabs(page)).toHaveText(['项目', '连接', '用户', '高级']);
+  await expect(settingsTabs(page)).toHaveText(['项目', '连接', '用户', '高级', '执行池']);
   await settingsTab(page, '用户').click();
   const users = settings(page).getByRole('list', { name: '用户列表', exact: true });
   const row = users.getByRole('listitem', { name: '管理员', exact: true });

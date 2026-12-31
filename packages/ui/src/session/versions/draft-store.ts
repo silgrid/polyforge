@@ -30,12 +30,13 @@ export function createDraftStore<Reply, Change>(host: Host<Reply, Change>) {
       listeners.add(listener);
       return () => { listeners.delete(listener); };
     },
-    async read(lost: () => void) {
+    async read(lost: () => void, quiet = false) {
       const mine = ++turn;
       try {
         const reply = await host.read();
         if (turn === mine) publish({ reply });
       } catch (error) {
+        if (quiet) return;
         if (connectionLost(error)) lost();
         else publish({ ...state, error: errorText(error) });
       }
@@ -59,7 +60,8 @@ export function useDraftStore<Reply, Change>(store: DraftStore<Reply, Change> | 
   const state = useSyncExternalStore(store?.subscribe ?? still, store?.snapshot ?? (() => none));
   const lost = useReadAgain(() => reload());
   const reload = useCallback(() => { void store?.read(lost); }, [store, lost]);
+  const refresh = useCallback(() => { void store?.read(lost, true); }, [store, lost]);
   useEffect(reload, [reload]);
   const change = useCallback(async (input: Change) => store?.change(input), [store]);
-  return { ...state, change, reload };
+  return { ...state, change, reload, refresh };
 }

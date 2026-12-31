@@ -49,8 +49,17 @@ func sharedProjectsSQL(projects, a, b string) string {
 		JOIN project_members sb ON sb.project_id=sj.value AND sb.user_id=` + b
 }
 
+func validStarter(s string) bool {
+	if s == "user" || s == "timer" {
+		return true
+	}
+	id, ok := strings.CutPrefix(s, api.AgentAddress)
+	return ok && strings.TrimSpace(id) != ""
+}
+
 func (m *MessageManager) ReportAgents(machineID, operatorID string, req api.AgentsReport) (*api.AgentsReported, error) {
 	active := make([]string, len(req.Agents))
+	started := make([]string, len(req.Agents))
 	for i, a := range req.Agents {
 		if strings.TrimSpace(a.ID) == "" {
 			return nil, Fail(api.ErrCoreBadInput, "", "agents[%d]: id required", i)
@@ -60,6 +69,19 @@ func (m *MessageManager) ReportAgents(machineID, operatorID string, req api.Agen
 			return nil, Fail(api.ErrCoreBadInput, "", "agent %s: last_active_at %q is not RFC3339", a.ID, a.LastActiveAt)
 		}
 		active[i] = at.UTC().Format(time.RFC3339Nano)
+		if a.StartedAt != "" || a.Starter != "" {
+			if a.StartedAt == "" || a.Starter == "" {
+				return nil, Fail(api.ErrCoreBadInput, "", "agent %s: started_at and starter must both be set", a.ID)
+			}
+			st, err := time.Parse(time.RFC3339, a.StartedAt)
+			if err != nil {
+				return nil, Fail(api.ErrCoreBadInput, "", "agent %s: started_at %q is not RFC3339", a.ID, a.StartedAt)
+			}
+			if !validStarter(a.Starter) {
+				return nil, Fail(api.ErrCoreBadInput, "", "agent %s: invalid starter %q", a.ID, a.Starter)
+			}
+			started[i] = st.UTC().Format(time.RFC3339Nano)
+		}
 	}
 	tx, err := m.db.Begin()
 	if err != nil {
@@ -68,6 +90,7 @@ func (m *MessageManager) ReportAgents(machineID, operatorID string, req api.Agen
 	defer tx.Rollback()
 	out := &api.AgentsReported{Refused: []string{}}
 	ids := make([]string, len(req.Agents))
+	recordedAt := Now()
 	for i, a := range req.Agents {
 		ids[i] = a.ID
 		var owner string
@@ -95,6 +118,14 @@ func (m *MessageManager) ReportAgents(machineID, operatorID string, req api.Agen
 				last_active_at=excluded.last_active_at, closed_at=NULL`,
 			a.ID, machineID, string(names), a.Name, auto, a.Public, a.Harness, a.Model, active[i]); err != nil {
 			return nil, err
+		}
+		if started[i] != "" {
+			if _, err := tx.Exec(`INSERT INTO agent_starts(agent_id, started_at, starter, agent, project_id, recorded_at)
+				VALUES (?1, ?2, ?3, ?4, (SELECT id FROM projects WHERE ?5<>'' AND (id=?5 OR name=?5) LIMIT 1), ?6)
+				ON CONFLICT(agent_id) DO NOTHING`,
+				a.ID, started[i], a.Starter, a.Agent, a.Project, recordedAt); err != nil {
+				return nil, err
+			}
 		}
 	}
 	kept, err := json.Marshal(ids)

@@ -16,7 +16,31 @@ func TestV0322BuiltinStoreMigrates(t *testing.T) { builtinStoreMigrates(t, "v0.3
 
 func TestV0323BuiltinStoreMigrates(t *testing.T) { builtinStoreMigrates(t, "v0.3.23") }
 
-func TestV0324BuiltinStoreMigrates(t *testing.T) { builtinStoreMigrates(t, "v0.3.24") }
+func TestV0324BuiltinStoreMigrates(t *testing.T) {
+	builtinStoreMigrates(t, "v0.3.24")
+	for _, drop := range []string{"agent_starts", "shared_items"} {
+		t.Run("partial_"+drop, func(t *testing.T) {
+			withoutVersion(t, "v0.3.24")
+			dir := initStore(t)
+			db, err := core.OpenMigration(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := db.Exec(`DROP TABLE ` + drop); err != nil {
+				db.Close()
+				t.Fatal(err)
+			}
+			db.Close()
+			embeddedSQL = deploysql.FS
+			if code, out, errb := migrateRun(t, "--data-dir", dir); code != 0 || !strings.Contains(out, "applied v0.3.24") {
+				t.Fatalf("migrate partial %s: %d\n%s%s", drop, code, out, errb)
+			}
+			if err := schemaGate(dir); err != nil {
+				t.Fatalf("gate after partial %s: %v", drop, err)
+			}
+		})
+	}
+}
 
 // builtinStoreMigrates takes a built-in store from before ver through the migration and back to an older pf.
 func builtinStoreMigrates(t *testing.T, ver string) {

@@ -1,6 +1,6 @@
 import { appendFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { RunsScope, readHandover, type UsageStats } from '@polyforge/contract';
+import { RunsScope, readHandover, type FailReason, type Harness, type UsageStats } from '@polyforge/contract';
 import { errorText } from '@polyforge/kernel';
 import type { InputSource } from './adapters/types.ts';
 import { timerIdFromSendId } from './agent-timers.ts';
@@ -8,13 +8,41 @@ import { classifyExitFacts } from './exit-cause.ts';
 import type { Session } from './store.ts';
 
 export type TurnEndHow = 'done' | 'failed' | 'stopped' | 'closed';
+export type TurnUsage = { input: number; output: number; cacheRead: number; cacheWrite: number };
+export type TurnStartRow = {
+  turn: string;
+  at: number;
+  session: string;
+  harness: Harness;
+  openedBy: 'user' | 'letter' | 'workflow' | 'timer' | 'own';
+  agent?: string;
+  project?: string;
+  startedBy?: string;
+  letter?: string;
+  timer?: string;
+  step?: string;
+  butler?: string;
+  workflow?: string;
+};
+export type TurnEndRow = {
+  turn: string;
+  at: number;
+  how: TurnEndHow;
+  reason?: FailReason;
+  model?: string;
+  usage?: TurnUsage;
+};
+export type TurnLinkRow = {
+  at: number;
+  from: string;
+  to: string;
+};
 export type TurnRecordOptions = {
   state: string;
   stepOf?(id: string): { hub: string; wi: string; run: string; step: string } | undefined;
   log?: (line: string) => void;
 };
 
-type TurnUsage = { input: number; output: number; cacheRead: number; cacheWrite: number };
 type TurnStartInput = { source?: InputSource; sendId?: string; text?: string; native?: boolean; edited?: boolean };
 type TurnEndInput = { at: number; how: TurnEndHow; error?: string; resetsAt?: number; model?: string; usageReady?: Promise<void> };
 type PendingTurn = { rebaseline: boolean; totals?: TurnUsage; model?: string };
@@ -96,6 +124,16 @@ function appendTurnRecord(state: string, row: { at: number } & Record<string, un
   } catch (error) {
     log(`turn-record: ${errorText(error)}\n`);
   }
+}
+
+export function recordTurnLink(
+  state: string,
+  from: string,
+  to: string,
+  at = Date.now(),
+  log: (line: string) => void = line => { process.stderr.write(line); },
+): void {
+  appendTurnRecord(state, { at, from, to }, log);
 }
 
 export class TurnRecorder {

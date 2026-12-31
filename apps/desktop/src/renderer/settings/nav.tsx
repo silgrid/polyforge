@@ -103,6 +103,8 @@ export const settingsNav: readonly SettingsNavGroup[] = [
       render: context => <SettingsPolyforge {...polyforgeExtras} {...context} /> },
     { id: 'users', label: '用户', icon: 'key', mount: 'aihub', desktopOnly: true, notices: engine,
       render: context => <SettingsPolyforge {...polyforgeExtras} {...context} /> },
+    { id: 'pools', label: '执行池', icon: 'computer', mount: 'aihub', desktopOnly: true, notices: engine,
+      render: context => <SettingsPolyforge {...polyforgeExtras} {...context} /> },
   ] },
   { id: 'workspaces', pages: [
     { id: 'workspaces', label: '工作空间', icon: 'folder', mount: 'aihub', desktopOnly: true, scope: 'host', notices: engine,

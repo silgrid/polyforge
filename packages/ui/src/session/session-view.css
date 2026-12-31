@@ -465,8 +465,8 @@
     pointer-events: auto;
   }
 
-  .session-transcript :not(:last-child) > .session-message > .session-message-actions:not(:has(> time)),
-  .session-transcript .session-message:not(:last-child) > .session-message-actions:not(:has(> time)) {
+  .session-transcript :not(:last-child) > .session-message > .session-message-actions:not(:has(> time, > .pf-tag)),
+  .session-transcript .session-message:not(:last-child) > .session-message-actions:not(:has(> time, > .pf-tag)) {
     position: absolute;
     z-index: 1;
     inset-block-start: 100%;
@@ -501,7 +501,7 @@
   }
 
   .app-shell[data-phone] .session-message:not([data-actions-shown], :focus-visible, :has(:focus-visible))
-    > .session-message-actions:not(:has(> time, [data-active], [data-copied])) {
+    > .session-message-actions:not(:has(> time, > .pf-tag, [data-active], [data-copied])) {
     height: 0;
     margin-block-start: -4px;
     overflow: hidden;

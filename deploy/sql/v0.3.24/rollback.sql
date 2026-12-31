@@ -5,3 +5,4 @@
 -- as ONE SQLite transaction, with the window stopped; it is also the manual
 -- rollback before an older AIHub is deployed.
 DROP TABLE IF EXISTS shared_items;
+DROP TABLE IF EXISTS agent_starts;
