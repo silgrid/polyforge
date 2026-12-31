@@ -333,6 +333,17 @@ export type DrawerTicket = {
   back?: DrawerContent;
 };
 
+export type DrawerRecord = {
+  title: string;
+  detail?: string;
+};
+
+export type DrawerRecords = {
+  label: string;
+  items: readonly DrawerRecord[];
+  note?: string;
+};
+
 export type DrawerList = {
   kind: 'list';
   title: string;
@@ -340,6 +351,7 @@ export type DrawerList = {
   tasks?: readonly TaskRun[];
   runs?: readonly AgentRun[];
   letters?: readonly LinkLetter[];
+  records?: DrawerRecords;
   nodes?: readonly LinkNode[];
   back?: DrawerContent;
 };
