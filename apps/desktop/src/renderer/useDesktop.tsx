@@ -418,34 +418,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   const inUse = new Set([...panes.flatMap(pane => pane.tabs.map(tab => tab.id)), ...running, ...awaiting, ...background]);
   const sessionFilter = { rules: clientState.sessionHideRules, showFiltered: clientState.showFilteredSessions, days: clientState.sessionRecentDays };
   const term = filter.trim().toLowerCase();
-  const { pickable, archivedGroups, archivedCount, workspaceGroups, directoryRows, deletedRows, generalRows, agentRows, dutyRows, groupKeys, shownCount,
-    filteredCount, agedCount } = groupSessions({ sessions: all, workspaces: registered, filter: sessionFilter, inUse, term });
-  const listedPlace = (row: Session) => placed(starterOf(all, row) ?? row);
-  const sessionPlace = session && listedPlace(session);
-  const activity = sessionActivity(all, connection?.list, inView, background), railActivity = withStarted(activity, all);
-  const railPlace = (row: Session) => { const starter = starterOf(all, row); return stepStarter(row) ?? (starter ? `由「${starter.title}」派出` : row.agent && placeLabel(row, registered)); };
-  const archiveOpen = showArchived && archivedCount > 0;
-  useEffect(() => { if (!archivedCount) setShowArchived(false); }, [archivedCount]);
-  const sessionGroup = sessionPlace && groupKey(sessionPlace), followed = useRef<string>(undefined);
-  if (sessionGroup !== agentsKey) followed.current = sessionGroup;
-  const openGroup = expandedGroup === null || (expandedGroup && groupKeys.includes(expandedGroup)) ? expandedGroup
-    : groupKeys.find(key => key === followed.current) || groupKeys[workspaceGroups.findIndex(group => group.rows.length)] || groupKeys[0];
-  const agentsExpanded = Boolean(term) || !(clientState.agentsFolded ?? agentRows.length + dutyRows.length === 0);
-  const generalOpen = generalExpanded || Boolean(term);
-  const workspacesOpen = workspacesExpanded || Boolean(term);
-  const polyforgeOpen = !clientState.polyforgeFolded;
-  const abilitiesOpen = !clientState.abilitiesFolded;
-  const deletedOpen = !clientState.deletedWorkspacesFolded || Boolean(term);
-  const station = hosts?.current?.name ?? appHostList?.find(row => row.current)?.name ?? stationLabel(origin);
-  const localStation = hosts?.current ? hosts.current.local : origin === LOCAL_ORIGIN;
-  const currentDirectory = session?.cwd ? directoryLabel(session.cwd) : undefined;
-  const sessionWorkspace = sessionPlace?.workspace ?? undefined;
-  const dataScope = useMemo(() => ({ workspace: sessionWorkspace }), [sessionWorkspace]);
   const settingsScope = connection?.key;
-  const workstationSettings = useWorkstationSettings(settingsScope, Boolean(connection));
-  const sessionTitle = (id: string) => all.find(row => row.id === id)?.title;
-  const debugVersions = { host: workstationSettings.bundleVersion, client: clientApp()?.version };
-  const sessionDefaults = useWorkstationSessionDefaults(settingsScope, Boolean(settings) || agentsOpen);
   const agentsClient = useMemo<AgentsClient | undefined>(() => settingsScope ? {
     agents: () => call(transport, 'agents', { key: settingsScope }),
     async changeAgent(input) {
@@ -454,9 +427,35 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
       return reply;
     },
   } : undefined, [transport, settingsScope]);
-  const { reload: rereadAgents } = useAgents(agentsClient);
+  const { agents, reload: rereadAgents } = useAgents(agentsClient);
   const liaison = onDutyRow(all, 'liaison');
   useEffect(rereadAgents, [liaison?.id, liaison?.outdated]);
+  const activity = sessionActivity(all, connection?.list, inView, background), railActivity = withStarted(activity, all);
+  const { pickable, archivedGroups, archivedCount, workspaceGroups, directoryRows, deletedRows, generalRows, agentRows, dutyRows, agentGroups, groupKeys, shownCount,
+    filteredCount, agedCount } = groupSessions({ sessions: all, workspaces: registered, filter: sessionFilter, inUse, term, agents, activity });
+  const listedPlace = (row: Session) => placed((row.agent && !row.fromStep ? row : starterOf(all, row)) ?? row);
+  const sessionPlace = session && listedPlace(session);
+  const railPlace = (row: Session) => { const starter = starterOf(all, row); return stepStarter(row) ?? (starter ? `由「${starter.title}」派出` : row.agent && placeLabel(row, registered)); };
+  const archiveOpen = showArchived && archivedCount > 0;
+  useEffect(() => { if (!archivedCount) setShowArchived(false); }, [archivedCount]);
+  const sessionGroup = sessionPlace && groupKey(sessionPlace), followed = useRef<string>(undefined);
+  if (sessionGroup !== agentsKey) followed.current = sessionGroup;
+  const openGroup = expandedGroup === null || (expandedGroup && groupKeys.includes(expandedGroup)) ? expandedGroup
+    : groupKeys.find(key => key === followed.current) || groupKeys[workspaceGroups.findIndex(group => group.rows.length)] || groupKeys[0];
+  const agentsExpanded = Boolean(term) || !(clientState.agentsFolded ?? agentGroups.length === 0);
+  const generalOpen = generalExpanded || Boolean(term);
+  const workspacesOpen = workspacesExpanded || Boolean(term);
+  const abilitiesOpen = !clientState.abilitiesFolded;
+  const deletedOpen = !clientState.deletedWorkspacesFolded || Boolean(term);
+  const station = hosts?.current?.name ?? appHostList?.find(row => row.current)?.name ?? stationLabel(origin);
+  const localStation = hosts?.current ? hosts.current.local : origin === LOCAL_ORIGIN;
+  const currentDirectory = session?.cwd ? directoryLabel(session.cwd) : undefined;
+  const sessionWorkspace = sessionPlace?.workspace ?? undefined;
+  const dataScope = useMemo(() => ({ workspace: sessionWorkspace }), [sessionWorkspace]);
+  const workstationSettings = useWorkstationSettings(settingsScope, Boolean(connection));
+  const sessionTitle = (id: string) => all.find(row => row.id === id)?.title;
+  const debugVersions = { host: workstationSettings.bundleVersion, client: clientApp()?.version };
+  const sessionDefaults = useWorkstationSessionDefaults(settingsScope, Boolean(settings) || agentsOpen);
   const managedConnections = useWorkstationConnections(settingsScope, Boolean(settings));
   const usersAccess = useUsersAccess(settingsScope, Boolean(connection) && Boolean(settings));
   const connections = managedConnections.rows;
@@ -566,6 +565,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
       // Esc during IME composition cancels the composition, not the panel.
       if (event.isComposing || event.keyCode === 229) return;
       if (event.target.closest('dialog, .shell-terminal-slot')) return;
+      if (document.querySelector('[role="dialog"][popover]:popover-open')) return;
       if (mobileNav) closeMobileNav();
       else if (panelOpen && (viewport <= 1000 || event.target.closest('#workstation-panels, .shell-topbar'))) {
         event.preventDefault();
@@ -776,7 +776,10 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     setCenterPage('skills');
   }
 
-  function showDashboard() {
+  const [dashboardAgent, setDashboardAgent] = useState<string>();
+
+  function showDashboard(agent?: string) {
+    setDashboardAgent(agent);
     setMobileNav(false);
     setCenterPage('aihub');
   }
@@ -911,8 +914,8 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     refreshing, mobileNav, filterInput, connection, loadWorkspaces, onConversationPage, memoryOpen, workItemsOpen,
     workflowsOpen, agentsOpen, skillsOpen, agentsClient, aihubOpen, railFolded, foldRail, railTitle, workspaceState, workspaceIndex, removedWorkspaceTitle, root,
     listed, selected, session, sessionPlace, filteredCount, agedCount, term, activity,
-    archivedGroups, archivedCount, archiveOpen, directoryRows, deletedRows, generalRows, agentRows, dutyRows, workspaceGroups, openGroup, agentsExpanded, railActivity, railPlace,
-    generalOpen, workspacesOpen, polyforgeOpen, abilitiesOpen, deletedOpen, shownCount, workstationSettings, sessionTitle,
+    archivedGroups, archivedCount, archiveOpen, directoryRows, deletedRows, generalRows, agentRows, dutyRows, agentGroups, workspaceGroups, openGroup, agentsExpanded, railActivity, railPlace,
+    generalOpen, workspacesOpen, abilitiesOpen, deletedOpen, shownCount, workstationSettings, sessionTitle, dashboardAgent,
     canCreate, open, openWorkspaceAdd, configureWorkspace, openSettings, showMemory, showWorkItems, showWorkflows,
     showAgents, showSkills, showDashboard, showPreview, setPreviewOrigin, webTabs, openWebTab, toggleGroup, openSession, renameSession,
     askArchive, setArchived, archiveSession, publishSession, pinSession, reload, pulledRefresh, listPull, newSession,

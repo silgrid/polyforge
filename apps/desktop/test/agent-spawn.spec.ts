@@ -43,11 +43,12 @@ async function menu(page: Page, title: string, choice: string) {
 
 test.use({ viewport: { width: 1280, height: 860 } });
 
-test('started sessions are not in the sidebar; the row of the one that started them says that they work or wait, and no number', async ({ page }) => {
+test('started agent sessions sit under their agent row while non-agent ones stay off the sidebar; the starter row also shows their work or waiting', async ({ page }) => {
   await open(page);
   await expect(items(page)).toHaveText(['修登录超时', '价格表支持多币种']);
   await expect(rail(page).getByText(/派出/)).toHaveCount(0);
-  await expect(rail(page).getByRole('button', { name: /智能体的会话都在这里/ })).toContainText('0');
+  await expect(rail(page).getByRole('button', { name: /智能体的会话都在这里/ })).toContainText('1');
+  await expect(rail(page).locator('[data-rail-agent="review"]')).toContainText('代码审查');
   await expect(rowActivity(page)).toHaveAttribute('data-activity', 'background');
   await asks(page, tests, lint);
   await expect(rowActivity(page)).toHaveAttribute('data-activity', 'awaiting', afterListPoll);
@@ -55,7 +56,7 @@ test('started sessions are not in the sidebar; the row of the one that started t
   await expect(page.getByRole('tab', { name: /修登录超时/ }).locator('[data-activity="awaiting"], [data-activity="background"]')).toHaveCount(0);
 });
 
-test('an open started session has no row; that of the one that started it stays unfolded, over a reload too', async ({ page }) => {
+test('opening a started agent session highlights its own agent row, over a reload too', async ({ page }) => {
   await open(page);
   const kept = page.waitForResponse(response => response.url().endsWith('/api/client-state') && response.request().method() === 'PATCH'
     && Boolean(response.request().postData()?.includes(review)));
@@ -65,8 +66,8 @@ test('an open started session has no row; that of the one that started it stays 
     if (again) await page.reload();
     await expect(from(page)).toContainText('由「修登录超时」派出');
     await expect(items(page)).toHaveText(['修登录超时', '价格表支持多币种']);
-    await expect(rail(page).locator('.shell-session-item [aria-current="true"]')).toHaveCount(0);
-    await expect(rail(page).locator('.shell-directory-toggle[data-current="true"]')).toContainText('web-app');
+    await expect(rail(page).locator('[data-rail-agent="review"]')).toHaveAttribute('aria-current', 'true');
+    await expect(rail(page).locator('.shell-directory-toggle[data-current="true"]')).toContainText('智能体');
   }
 });
 
@@ -102,9 +103,12 @@ test('what a step of a run started is not in the sidebar either; a search finds 
 
 test('without the session that started them they are listed at their own place, and say it is archived', async ({ page }) => {
   await open(page, { archived: [parent], testing: 'done' });
-  await expect(items(page)).toHaveText(['看登录超时的改动', '手机宽度跑测试', '价格表支持多币种']);
-  await row(page, '看登录超时的改动 Pi').click();
-  await expect(row(page, '看登录超时的改动 Pi').locator('.shell-session-meta')).toHaveText('代码审查 · web-app');
+  await expect(items(page)).toHaveText(['手机宽度跑测试', '价格表支持多币种']);
+  await rail(page).locator('[data-rail-agent="review"]').click();
+  const pop = page.getByRole('dialog', { name: '代码审查的会话' });
+  const reviewRow = pop.getByRole('button', { name: '看登录超时的改动 Pi', exact: true });
+  await expect(reviewRow.locator('.shell-session-meta')).toContainText('web-app');
+  await reviewRow.click();
   await expect(from(page)).toHaveText('由「修登录超时」（已归档）派出回到那个会话');
 });
 
@@ -622,7 +626,9 @@ test('when a started session does not stop, the host says which, the others are 
   await expect(page.locator('.desktop-toast')).toHaveText('会话已归档，但它派出去的「看登录超时的改动」没停下、没有归档，可以在列表里单独归档。');
   await expect(confirm).toHaveCount(0);
   await expect(rail(page).getByRole('button', { name: '已归档 2', exact: true })).toBeVisible();
-  await expect(items(page)).toHaveText(['看登录超时的改动', '价格表支持多币种']);
+  await expect(items(page)).toHaveText(['价格表支持多币种']);
+  await rail(page).locator('[data-rail-agent="review"]').click();
+  await expect(page.getByRole('dialog', { name: '代码审查的会话' }).locator('.shell-session-title')).toHaveText(['看登录超时的改动']);
 });
 
 test('archiving asks nothing when no started session runs', async ({ page }) => {

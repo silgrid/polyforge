@@ -87,14 +87,16 @@ function closePopover(doc: Document) {
   return true;
 }
 
-function closeMenu(doc: Document) {
+function closeDetailsMenu(doc: Document) {
   const menu = [...doc.querySelectorAll<HTMLDetailsElement>('details[open]:is(.shell-station-menu, .shell-group-menu, .pane-menu)')]
     .filter(shown).at(-1);
-  if (menu) {
-    menu.open = false;
-    menu.querySelector<HTMLElement>(':scope > summary')?.focus({ preventScroll: true });
-    return true;
-  }
+  if (!menu) return false;
+  menu.open = false;
+  menu.querySelector<HTMLElement>(':scope > summary')?.focus({ preventScroll: true });
+  return true;
+}
+
+function closeMenu(doc: Document) {
   const trigger = [...doc.querySelectorAll<HTMLElement>('[aria-haspopup][aria-expanded="true"]:not(summary)')].filter(shown).at(-1);
   if (trigger) {
     trigger.click();
@@ -124,7 +126,7 @@ function historyBack(win: Window) {
 }
 
 export function handleBack(doc: Document = document, win: Window = window) {
-  return closeDialog(doc) || closePopover(doc) || closeMenu(doc)
+  return closeDialog(doc) || closeDetailsMenu(doc) || closePopover(doc) || closeMenu(doc)
     || closeLayers(layers, 'drawer', 'detail') || closeDetail(doc) || closeLayers(layers, 'page')
     || historyBack(win);
 }
