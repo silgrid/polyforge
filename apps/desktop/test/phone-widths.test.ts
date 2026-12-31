@@ -37,7 +37,7 @@ test('state-only mobile tests run at 390; viewport-dependent ones at both ends, 
   assert.deepEqual([...domains.keys()].sort(), specs.sort());
   assert.deepEqual([...new Set(domains.values())].slice(-2), ['workspace', 'kit']);
   for (const [file, domain] of Object.entries({ 'session.spec.ts': 'session', 'mobile-files.spec.ts': 'files',
-    'settings.spec.ts': 'settings', 'work-items.spec.ts': 'workitem', 'aihub-dashboard.spec.ts': 'hub' })) {
+    'settings.spec.ts': 'settings', 'work-items.spec.ts': 'workitem', 'aihub-agents.spec.ts': 'hub' })) {
     assert.equal(domains.get(file), domain, file);
   }
   const projects = new Map<string, Set<string>>();
@@ -68,7 +68,7 @@ test('state-only mobile tests run at 390; viewport-dependent ones at both ends, 
   const geometry: [string, string][] = [
     ['mobile-first-screen', '工单: the list'],
     ['mobile-first-screen', '工作流: the list'],
-    ['mobile-first-screen', '大盘: 运行态势'],
+    ['mobile-first-screen', '大盘: 总览'],
     ['mobile-chrome-height', 'the top bar and the session tab bar'],
     ['mobile-chrome-height', "the drawer's rows:"],
     ['mobile-chrome-height', 'a session tab is at most 140 px'],

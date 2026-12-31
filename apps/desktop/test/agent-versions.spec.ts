@@ -1,7 +1,7 @@
 // carries: packages/ui/src/session/agents/*, packages/ui/src/session/agents/page/*, packages/ui/src/session/versions/*, packages/ui/src/kit/Pager.tsx, packages/ui/src/kit/page-range.ts
 import { expect, test } from '@playwright/test';
 import type { Page, Route } from '@playwright/test';
-import { box, button, changes, content, detail, editor, history, inUse, list, main, notes, open, refuseWrites, row, save, saved, select, told, updated, version } from './agents-fixture.ts';
+import { box, button, changes, content, detail, editor, history, inUse, list, main, notes, open, refuseWrites, row, save, saveAs, saveMenu, saved, select, told, updated, version } from './agents-fixture.ts';
 import { shot } from './run-world.ts';
 
 test.use({ viewport: { width: 1360, height: 900 } });
@@ -26,6 +26,9 @@ test('a built-in agent is edited: each save is a version, and any of them or the
   await expect(content(page).getByText('内置的不能改名：别的智能体和技能按这个名字派它。')).toBeVisible();
   await box(page, '提示词').fill('你负责改代码。\n先说结论。');
   await save(page);
+  await expect(saveMenu(page).getByRole('menuitem')).toHaveText(['新版本本地 20261231.1']);
+  await expect(saveMenu(page)).toContainText('保留官方原版，不能覆盖');
+  await saveMenu(page).getByRole('menuitem', { name: /^新版本/ }).click();
   await told(page, '已保存，现在用的是本地 20261231.1。');
   await expect(kind).toHaveText('内置 · 本地 20261231.1');
   await expect(tags).toHaveText(['改过', 'AI 可派']);
@@ -35,6 +38,9 @@ test('a built-in agent is edited: each save is a version, and any of them or the
   await button(page, '编辑').click();
   await box(page, '默认开场消息').fill('开工。');
   await save(page);
+  await expect(saveMenu(page).getByRole('menuitem')).toHaveText(['覆盖本地 20261231.1', '新版本本地 20261231.2']);
+  await expect(saveMenu(page)).not.toContainText('保留官方原版');
+  await saveMenu(page).getByRole('menuitem', { name: /^新版本/ }).click();
   await told(page, '已保存，现在用的是本地 20261231.2。');
   await expect(history(page).getByRole('listitem').locator('strong')).toHaveText(['官方', '本地 20261231.2', '本地 20261231.1']);
   await expect(history(page)).toContainText('以后新开的会话用当前版本，开着的不变。');
@@ -130,18 +136,20 @@ test('an agent of one\'s own has versions too: compared with the one in use, ten
   await expect(dialog(page)).toContainText('历史版本和编辑它的聊天一起删掉。');
 });
 
-for (const [choice, after] of [['仍然保存', '分三组写。'], ['重新编辑', '写成 1 组。']] as const) {
+for (const [choice, after] of [['存成新版本', '分三组写。'], ['重新编辑', '写成 1 组。']] as const) {
   test(`a version used elsewhere while editing is not replaced without asking: ${choice}`, async ({ page }) => {
     await open(page, { agentVersions: { notes: { versions: saved(2) } } });
     const sent = changes(page);
     await row(page, '整理发布说明').click();
     await button(page, '编辑').click();
     await box(page, '提示词').fill('分三组写。');
+    const written = page.waitForResponse(response => response.request().postDataJSON()?.action === 'draft-change');
     await box(page, '提示词').blur();
+    await written;
     await expect(editor(page).locator('header').getByRole('status')).toHaveText('没保存');
     await elsewhere(page, '20261224.1');
     await expect(notice(page)).toHaveCount(0);
-    await save(page);
+    await saveAs(page, '新版本');
     await expect(notice(page)).toContainText('开始编辑以后，在用的内容换过了。');
     await expect(editor(page).getByRole('alert')).toHaveCount(0);
     await expect(editor(page).getByRole('button', { name: '保存', exact: true })).toBeDisabled();
@@ -182,7 +190,7 @@ test('text the host never took is listed, and 编辑 goes on with it after anoth
   await expect(editor(page).locator('header').getByRole('status')).toHaveText('没保存');
   await save(page);
   await expect(notice(page)).toContainText('开始编辑以后，在用的内容换过了。');
-  await notice(page).getByRole('button', { name: '仍然保存' }).click();
+  await notice(page).getByRole('button', { name: '存成新版本' }).click();
   await expect(detail(page).getByRole('region', { name: '提示词' })).toContainText('没写进去的。');
   await expect(unsaved).toHaveCount(0);
 });
@@ -227,10 +235,37 @@ for (const [which, draft] of Object.entries(drafts)) {
     await expect(editor(page).getByRole('button', { name: '保存', exact: true })).toBeDisabled();
     const refused = await page.request.post('/api/settings/agents', { data: { action: 'draft-save', id: draft.id } });
     expect(refused.status()).toBe(409);
-    await notice(page).getByRole('button', { name: '仍然保存' }).click();
+    await notice(page).getByRole('button', { name: '存成新版本' }).click();
     await expect(detail(page).getByRole('region', { name: '提示词' })).toContainText(draft.prompt);
   });
 }
+
+test('the save dropdown supports keyboard navigation and overwriting the current version in place', async ({ page }) => {
+  await open(page, { agentVersions: { notes: { versions: saved(2) } } });
+  const sent = changes(page);
+  await row(page, '整理发布说明').click();
+  await button(page, '编辑').click();
+  await box(page, '提示词').fill('改成原地覆盖。');
+  await box(page, '提示词').blur();
+  const trigger = editor(page).getByRole('button', { name: '保存', exact: true });
+  await trigger.focus();
+  await page.keyboard.press('ArrowDown');
+  await expect(saveMenu(page)).toBeVisible();
+  await expect(saveMenu(page).getByRole('menuitem')).toHaveText(['覆盖20261224.2', '新版本20261231.1']);
+  await expect(saveMenu(page).getByRole('menuitem').first()).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(saveMenu(page)).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+
+  await page.keyboard.press('ArrowDown');
+  await expect(saveMenu(page).getByRole('menuitem').first()).toBeFocused();
+  await page.keyboard.press('Enter');
+  await told(page, '已覆盖 20261224.2。');
+  await expect(detail(page).getByRole('region', { name: '提示词' })).toContainText('改成原地覆盖。');
+  await expect(history(page).getByRole('listitem')).toHaveCount(2);
+  await inUse(page, '20261224.2');
+  expect(sent.at(-1)).toEqual({ action: 'draft-save', id: 'notes', overwrite: true });
+});
 
 test('after another version is used, versions are compared only once they are read again', async ({ page }) => {
   await open(page, { agentVersions: { notes: { versions: saved(2) } } });

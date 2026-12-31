@@ -165,7 +165,6 @@ test('installed workflow acts as official, keeps local versions, supports keep a
   assert.deepEqual(listedInstall?.origin, originV1);
   assert.equal(listedInstall?.versionLabel, 'AIHub 20261230.1');
   assert.equal(listedInstall?.builtin, false);
-  assert.equal(listedInstall?.readonly, false);
 
   const readInstall = await lanes.read('release');
   assert.equal(readInstall.versionLabel, 'AIHub 20261230.1');

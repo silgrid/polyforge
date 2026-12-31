@@ -152,7 +152,7 @@ test('signed-in pages answer only the owner inbox and manage the host\'s workflo
   const lanes = laneClient(transport);
   assert.deepEqual((await lanes.list()).map(row => row.name), ['seed']);
   const seed = await lanes.read('seed');
-  assert.deepEqual([seed.builtin, seed.readonly], [true, true]);
+  assert.deepEqual([seed.builtin, 'readonly' in seed], [true, false]);
   const copy = await lanes.openCopy({ kind: 'new', name: 'demo', summary: 'demo lane' });
   assert.match(copy.id, /^wf_[0-9a-f]{16}$/);
   assert.deepEqual((await lanes.readCopy(copy.id)).errors, []);
@@ -164,7 +164,7 @@ test('signed-in pages answer only the owner inbox and manage the host\'s workflo
   assert.deepEqual([staleCopy.status, staleCopy.body.code], [409, 'lane-conflict']);
   assert.ok((await lanes.copies()).some(row => row.id === copy.id && row.name === 'demo'));
   const saved = await lanes.saveCopy(copy.id);
-  assert.deepEqual([saved.header.lane, saved.builtin, saved.readonly], ['demo', false, false]);
+  assert.deepEqual([saved.header.lane, saved.builtin, 'readonly' in saved], ['demo', false, false]);
   assert.match(saved.versionLabel, /^\d{8}\.1$/);
   assert.ok((await lanes.list()).some(row => row.name === 'demo' && row.id === copy.id));
   const versions = await lanes.versions('demo');

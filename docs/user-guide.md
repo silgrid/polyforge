@@ -197,14 +197,16 @@ to any other.
   are on several projects, pick one beside the heading to see only its sessions.
   - *Edit a built-in agent* with 「编辑」, like one of your own. Only its name stays: other agents and
     skills start it by that name. The agent is marked 「改过」 in the list, and an update of the host leaves your text alone.
-  - *「历史版本」* lists the texts an agent had: its note, opening messages and prompt, not its settings. Each save that
-    changes them adds a version named by the day of the host and its number that day, such as 「本地 20261231.1」.
+  - *「历史版本」* lists the texts an agent had: its note, opening messages and prompt, not its settings. Pressing 「保存」
+    opens a menu to choose 「覆盖」 (replaces the version you started editing in place, keeping its name and date) or
+    「新版本」 (adds a version named by the day of the host and its number that day, such as 「本地 20261231.1」). When
+    using the official text, only 「新版本」 is offered; creating a new agent or changing settings alone saves directly.
     「查看内容」 shows one, 「和官方对照」 what you changed (「与当前对比」 on an agent of your own), and 「用这个版本」 goes back to it.
     No version is lost by that. 「编辑」 goes on with changes you have not saved; without any, it begins with the one in use.
   - *「官方有更新」* tells that an update of the host brought a new text for a built-in agent you changed. 「看改了什么」 shows it
     beside the old one and beside yours; then choose 「改用官方」 or 「继续用我的」. An agent you never changed takes the new text by itself.
   - When another version came into use while you were editing, for example from your phone, 「保存」 waits for your choice:
-    「重新编辑」, once confirmed, drops your changes and begins with the one in use, 「仍然保存」 adds yours as a new version.
+    「重新编辑」, once confirmed, drops your changes and begins with the one in use, 「存成新版本」 adds yours as a new version.
 - **Make or change one by talking.** 「新建智能体」 and 「编辑」 open a page with a
   conversation on the left and the agent on the right; on a phone they are two tabs.
   Say what it should do: the AI asks what is missing, writes the prompt and picks
@@ -378,23 +380,29 @@ session opened with it.
 ## Skills: the 「技能」 page
 
 A skill tells the AI how to do one kind of work, such as talking a ticket through or writing a reply.
-Claude Code, Pi, Codex and Antigravity share the seven that come with the host. 「技能」, under 「能力」 in the
-sidebar, shows them all.
+Claude Code, Pi, Codex and Antigravity share the seven that come with the host as well as any you create yourself.
+「技能」, under 「能力」 in the sidebar, shows them all.
 
-- **Change one.** 聊票, 回复格式, 写工作流, 写智能体 and 接入项目 have 「编辑」. As with an agent, you talk to the AI on
-  the left and see the text on the right, or write there yourself; on a phone they are two tabs. Nothing counts until
-  you press 「保存」. What you leave is under 「没保存的」 at the top of the page. The conversation can go on with another Harness here too.
-- **What stays.** The name and 「什么时候用」 always follow the official ones: the AI finds the skill by them.
+- **Change or create one.** 聊票, 回复格式, 写工作流, 写智能体 and 接入项目 have 「编辑」, and 「新建技能」 creates a skill of
+  your own with a display name, a fixed call name (lowercase letters, digits and hyphens), 「什么时候用」 and the body. As with
+  an agent, you talk to the AI on the left and see the text on the right, or write there yourself; on a phone they are two tabs.
+  Nothing counts until you press 「保存」. What you leave is under 「没保存的」 at the top of the page. The conversation can go on
+  with another Harness here too. A skill of your own can be deleted once confirmed (removing its history and links that point to
+  it while leaving any link you replaced alone).
+- **What stays.** On a built-in skill, the name and 「什么时候用」 always follow the official ones: the AI finds the skill by them.
+  On a skill of your own, only the call name stays fixed after the first save; name and 「什么时候用」 follow its versions.
   用 Polyforge and 反馈问题 can only be read, and say why.
-- **Versions.** Each save that changes the text adds one to 「历史版本」, such as 「本地 20261231.1」. 「查看内容」 shows it,
-  「和官方对照」 what you changed, and 「用这个版本」 goes back to it or to 「官方」. No version is lost by that. They stay on
-  this host and cannot be deleted one by one.
+- **Versions.** Pressing 「保存」 chooses 「覆盖」 (replaces the local version you began editing) or 「新版本」 (adds a version
+  such as 「本地 20261231.1」; only 「新版本」 is offered while using the official text, and creating a new skill saves directly).
+  「查看内容」 shows a version, 「和官方对照」 (or 「与当前对比」 on your own) what changed, and 「用这个版本」 goes back to it
+  or to 「官方」. No version is lost by that. They stay on this host and cannot be deleted one by one.
 - **An update of the host.** A skill you never changed takes the new text by itself. One you changed keeps yours and says
   「官方有更新」: 「看改了什么」 shows the difference, then choose 「改用官方」 or 「继续用我的」.
 - **When it takes effect.** A new session uses the version in use. An open one keeps what it has already read; in Claude Code
   and Pi, `/reload` makes it read again.
 - **A skill of your own by the same name** in `~/.claude/skills`, `~/.pi/agent/skills` or `~/.agents/skills` is left alone. The
-  page names which Harness uses it. Move it away and restart the host to use the one from this page.
+  page names which Harness uses it. Move it away and restart the host to use the one from this page. Creating a new skill
+  refuses a call name already taken by a built-in skill, another custom skill or any entry in those three directories.
 
 ## Core concepts
 
@@ -503,8 +511,8 @@ others are listed under 「运行记录」 on the workflow's page.
 ## A workflow's start agent, and its own settings per project
 
 Every run of a workflow is led by one agent. The 「启动智能体」 part of the 工作流 page
-shows its prompt, its models and its permission. Edit it with the rest of your own
-workflow: press 「编辑」, or 「克隆并编辑」 for a built-in one.
+shows its prompt, its models and its permission. Edit it with the rest of the workflow:
+press 「编辑」 (for built-in workflows too), or 「复制一份」 to make a separate copy under a new name.
 
 - **提示词** comes after the built-in handbook: what may run side by side, when to send
   work back, when to ask you. Leave it empty to use the handbook alone.

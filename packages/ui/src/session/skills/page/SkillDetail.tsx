@@ -1,26 +1,32 @@
-import { useMemo } from 'react';
 import type { ReactNode } from 'react';
 import { errorText } from '@polyforge/contract';
-import type { Skill } from '@polyforge/contract';
+import type { Skill, SkillText } from '@polyforge/contract';
 import { BackIcon, Button, toast, useClosed } from '@polyforge/ui/kit/components';
 import { FoldedMarkdown } from '../../../kit/FoldedMarkdown.tsx';
 import { ChoiceError, OfficialUpdate, useVersions, VersionDialog, VersionHistory, versionName } from '../../versions/VersionHistory.tsx';
 import type { VersionAnswer, VersionParts } from '../../versions/VersionHistory.tsx';
 import { readVersions } from '../skills.ts';
-import type { ChangeSkill, SkillText } from '../skills.ts';
+import type { ChangeSkill } from '../skills.ts';
 import { SkillFace } from './SkillFace.tsx';
 import { SkillPlaces } from './SkillPlaces.tsx';
 
-const parts: VersionParts<SkillText> = { list: ({ text }) => [{ part: 'text', text }], title: () => '正文' };
-type DetailProps = { skill: Skill; change: ChangeSkill; opening: boolean; onEdit: () => void; onBack: () => void };
+const partTitles: Record<string, string> = { name: '名字', when: '什么时候用', text: '正文' };
+const parts: VersionParts<SkillText> = {
+  list: ({ name, when, text }) => [
+    ...(name ? [{ part: 'name', text: name }] : []),
+    ...(when ? [{ part: 'when', text: when }] : []),
+    { part: 'text', text },
+  ],
+  title: part => partTitles[part] ?? part,
+};
+type DetailProps = { skill: Skill; change: ChangeSkill; opening: boolean; onEdit: () => void; onDelete: () => void; onBack: () => void };
 
 export const SkillDetail = (props: DetailProps) => props.skill.fixed
   ? <SkillSheet skill={props.skill} onBack={props.onBack} notice={<p className="skills-note">{props.skill.fixed}</p>} />
   : <OwnVersions {...props} />;
 
-function OwnVersions({ skill, change, opening, onEdit, onBack }: DetailProps) {
+function OwnVersions({ skill, change, opening, onEdit, onDelete, onBack }: DetailProps) {
   const closed = useClosed();
-  const subject = useMemo(() => ({ ...skill, builtin: true }), [skill]);
   const send = async (input: VersionAnswer) => {
     try { await change(input); }
     catch (error) {
@@ -28,7 +34,7 @@ function OwnVersions({ skill, change, opening, onEdit, onBack }: DetailProps) {
       throw error;
     }
   };
-  const versions = useVersions(subject, readVersions, send);
+  const versions = useVersions(skill, readVersions, send);
   const notice = <>
     {skill.news && <OfficialUpdate versions={versions} />}
     {!versions.viewed && <ChoiceError versions={versions} />}
@@ -36,26 +42,29 @@ function OwnVersions({ skill, change, opening, onEdit, onBack }: DetailProps) {
 
   return <>
     <SkillSheet skill={skill} onBack={onBack} notice={notice}
-      actions={<Button kind="primary" busy={opening} onClick={onEdit}>编辑</Button>}
-      history={<VersionHistory subject={subject} versions={versions} note="以后新开的会话用当前版本。开着的会话，已经读进去的不变。" />} />
-    <VersionDialog subject={subject} versions={versions} parts={parts} />
+      actions={<>
+        <Button kind="primary" busy={opening} onClick={onEdit}>编辑</Button>
+        {!skill.builtin && <Button kind="danger-outline" onClick={onDelete}>删除</Button>}
+      </>}
+      history={<VersionHistory subject={skill} versions={versions} note="以后新开的会话用当前版本。开着的会话，已经读进去的不变。" />} />
+    <VersionDialog subject={skill} versions={versions} parts={parts} />
   </>;
 }
 
 function SkillSheet({ skill, notice, actions, history, onBack }: {
   skill: Skill; notice: ReactNode; actions?: ReactNode; history?: ReactNode; onBack: () => void;
 }) {
-  const { id, name, note, when, text, version } = skill;
+  const { id, builtin, name, note, when, text, version } = skill;
   return <section className="agents-detail" aria-label="技能详情">
     <header className="agents-detail-head">
       <Button kind="icon" className="agents-back" data-back-action="" aria-label="返回列表" icon={<BackIcon />} onClick={onBack} />
-      <SkillFace name={name} />
+      <SkillFace name={name} own={!builtin} />
       <div className="agents-who">
         <div className="agents-row-name">
           <h1>{name}</h1>
-          <span className="pf-tag" data-tone={version && 'blue'}>{versionName({ builtin: true }, version)}</span>
+          <span className="pf-tag" data-tone={version && 'blue'}>{versionName(skill, version)}</span>
         </div>
-        <p className="agents-note"><code>{id}</code> · {note}</p>
+        <p className="agents-note"><code>{id}</code>{note && ` · ${note}`}</p>
       </div>
       {actions && <div className="agents-actions">{actions}</div>}
     </header>

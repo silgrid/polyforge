@@ -7,6 +7,7 @@
 .skills-note { margin: 0; padding: 8px 14px; border-radius: var(--r12); background: var(--sub); font-size: calc(13px * var(--pf-ui-scale, 1)); line-height: 1.6; overflow-wrap: anywhere; }
 .agents-list > .agents-note { font-size: calc(13px * var(--pf-ui-scale, 1)); }
 .agents-detail.pf-inline-scope .skills-text > textarea.agents-prompt { min-height: 14lh; max-height: none; }
+.agents-detail.pf-inline-scope textarea.skills-when-input { min-height: 3lh; max-height: none; }
 @container agent (max-width: 719px) {
   .skills-cols { grid-template-columns: minmax(0, 1fr); }
   .skills-cols > *, .skills-cols > .skills-body { grid-area: auto; }

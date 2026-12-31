@@ -58,7 +58,7 @@ async function open(page: Page, laneTrial: LaneTrial, phone = false) {
 test('没通过：默认打开没通过的那条，两类检查分开写，点另一条路流程图跟着变，「让 AI 改」带上原因', async ({ page }) => {
   await open(page, failing);
   const actions = detail(page).locator('.wf-detail-actions button');
-  await expect(actions).toHaveText(['开一次', '编辑', '克隆并编辑', '试跑', '分析', '删除']);
+  await expect(actions).toHaveText(['开一次', '编辑', '复制一份', '试跑', '分析', '删除']);
   await expect(result(page)).toHaveCount(0);
   await expect(graph(page).locator('[data-trial]')).toHaveCount(0);
   const plain = await graph(page).evaluate(svg => svg.outerHTML);
@@ -168,6 +168,7 @@ test('编辑副本里先写入刚打的字再试跑；再改就收起旧结果',
   await expect(editor(page).getByRole('textbox', { name: 'trial.yaml 内容' })).toHaveValue('normal: [work]\n');
   await expect(editor(page).getByRole('heading', { name: '预览' })).toHaveCount(0);
   await editor(page).getByRole('button', { name: '保存', exact: true }).click();
+  await page.getByRole('menu', { name: '保存方式', exact: true }).getByRole('menuitem', { name: /^新版本/ }).click();
   await expect(page.getByRole('list', { name: '保存差异' }).getByRole('listitem')).toHaveText(['正文 第 1 行：正文 → 又改了']);
 });
 

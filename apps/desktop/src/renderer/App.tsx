@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps, type ReactNode } from 'react';
 import type { ClientWorkstation } from '../shared/client-app-bridge.ts';
-import type { CardRow, Connection, Session, WorkRow, Workspace } from '@polyforge/contract';
+import type { CardRow, Connection, Harness, RunState, Session, WorkRow, Workspace } from '@polyforge/contract';
 import { errorText, harnessLabel, isRunID, runnerName } from '@polyforge/contract';
 import { WORKSTATION_COPY } from '../shared/workstation-copy.ts';
 import type { BrowserTransport } from './browser-transport.ts';
@@ -12,7 +12,7 @@ import './lazy-styles.ts?of=@polyforge/ui/files';
 import { fileEdits } from '@polyforge/ui/files/model';
 import { registerRefreshParticipant } from './refresh-check.ts';
 import { latestRead } from './latest-read.ts';
-import { cardRef, cardTitle, PrepDecision, ReleaseDecision, RunPane, RunTalk, runAsks, type ButlerSessionSlots, type RenderStep, type RunPanel, type RunTicketButler } from '@polyforge/ui/execution';
+import { answerQuestion, ButlerAsk, cardRef, cardTitle, markRead, PrepDecision, ReleaseDecision, RunPane, RunTalk, runAsks, type ButlerSessionSlots, type RenderStep, type RunPanel, type RunTicketButler } from '@polyforge/ui/execution';
 import { availableLanes, pageLanes, projectSettings } from './lanes.ts';
 import { useDispatchModels, useDispatchModelsOf, WorkExecution, workLabels } from './pages/work-execution.tsx';
 import { readProjects } from '@polyforge/ui/hub';
@@ -20,6 +20,7 @@ import { HostMemoryNotice, FeedbackProvider } from '@polyforge/ui/host';
 import { call, connectionSnapshot, hostHeartbeatMs, idleTimeoutMs, onHostNotice, subscribeConnection } from '@polyforge/ui/kit/browser';
 import { http1Connections, protocolOf, showAfterMs } from './connection-bar-state.ts';
 import './lazy-styles.ts?of=@polyforge/ui/workitem/dashboard';
+import type { DashboardWaitingAsk } from '@polyforge/ui/workitem/dashboard';
 import './lazy-styles.ts?of=@polyforge/ui/memory';
 import './lazy-styles.ts?of=@polyforge/ui/workitem';
 import './lazy-styles.ts?of=@polyforge/ui/workflow/page';
@@ -28,7 +29,7 @@ import './lazy-styles.ts?of=@polyforge/ui/session/agents/page';
 import './lazy-styles.ts?of=@polyforge/ui/session/skills/page';
 import { agentTextUnsaved, LiaisonRestart, onDutyRow } from '@polyforge/ui/session/agents';
 import { skillTextUnsaved } from '@polyforge/ui/session/skills';
-import { appendedDraft, emptyComposer, SessionPanel, SessionSender, SessionView, toggleReference, unsentContent, unsentSteering, type ComposerState } from '@polyforge/ui/session/pane';
+import { appendedDraft, emptyComposer, SessionMark, SessionPanel, SessionSender, SessionView, toggleReference, unsentContent, unsentSteering, type ComposerState } from '@polyforge/ui/session/pane';
 import { SidebarResize } from '@polyforge/ui/kit/components';
 import { rightSidebarMin } from './sidebar-width.ts';
 import { OpenInFilesContext } from '@polyforge/ui/kit/browser';
@@ -180,9 +181,9 @@ export function App({ transport }: { transport: BrowserTransport }) {
     shellRef, terminalOpen, terminalHeight, terminalMinHeight, terminalMaxHeight,
     openTerminal, closeTerminal, resizeTerminal, clearTerminalRequest, terminalRequest, setTerminalRequest,
     toolButtons, forkAttempts, currentConnectionKey, busy, modalError, mobileNav, setMobileNav,
-    mobileNavButton, viewport, workItemFocus, setWorkItemFocus, runningJobFocus, setRunningJobFocus, navFromBack,
+    mobileNavButton, viewport, workItemFocus, setWorkItemFocus, dashboardAgent, setDashboardAgent, dashboardLiveAgents, dashboardWaitingSessions, runningJobFocus, setRunningJobFocus, navFromBack,
     setCenterPage, conversations, stationMenu, connection, harnessOptions, reportTeamUnread,
-    onConversationPage, memoryOpen, workItemsOpen, workflowsOpen, agentsOpen, skillsOpen, agentsClient, aihubOpen, dashboardAgent, panel, panelOpen, runPanel, confirming, butlers, cards, cardProjects, attention, leftWidth,
+    onConversationPage, memoryOpen, workItemsOpen, workflowsOpen, agentsOpen, skillsOpen, agentsClient, aihubOpen, panel, panelOpen, runPanel, confirming, butlers, cards, cardProjects, attention, leftWidth,
     railFolded, rightMax, rightWidth, shellStyle, workspaceState, workspaceIndex,
     removedWorkspaceTitle, registered, placed, panes, session, groupLabel, placeLabel, narrow,
     activity, erasingRunning, keptWorktrees, station, localStation, currentDirectory, dataScope,
@@ -326,6 +327,35 @@ export function App({ transport }: { transport: BrowserTransport }) {
   } : undefined;
   const erasedHarnesses = erasingSession ? conversationHarnesses(connection?.list.sessions ?? [], erasingSession) : [];
   const archivesStarted = `它派出去的 ${archiving.subject?.started} 个子 agent 也会归档，在跑的会停下。`;
+  const saveDashboardState = useCallback(
+    (patch: Parameters<typeof clientStore.update>[0]) => clientStore.update(patch),
+    [clientStore],
+  );
+  const clearDashboardAgent = useCallback(() => setDashboardAgent(undefined), [setDashboardAgent]);
+  const openDashboardSession = useCallback((id: string) => {
+    const row = all.find(item => item.id === heirOf(all, id));
+    if (!row) return void toast('这个会话已经不在列表里。');
+    openSession(row);
+  }, [all, openSession]);
+  const renderDashboardMark = useCallback((harness: Harness, state?: RunState) => (
+    <SessionMark harness={harness} activity={state === 'running' || state === 'awaiting' ? state : undefined} icon={Icon} />
+  ), []);
+  const dashboardWaitingAsks = useMemo<DashboardWaitingAsk[]>(
+    () => (butlers.view?.rows ?? []).flatMap(row => row.pending.map(item => ({
+      id: item.id,
+      profile: row.cell,
+      project: row.project,
+      wi: item.slug,
+      title: item.title,
+      at: Date.parse(item.at) || undefined,
+      render: () => <ButlerAsk
+        item={item}
+        onPick={async text => { await answerQuestion(item.id, text); butlers.reload(); void cards.reload(); }}
+        onRead={async () => { await markRead(item.id); butlers.reload(); void cards.reload(); }}
+      />,
+    }))),
+    [butlers, cards],
+  );
   return <PageStateContext.Provider value={{ state: clientState, store: clientStore, settled: stateSettled }}><UnsentDraftContext.Provider value={onUnsentDraft}><FeedbackProvider enabled={Boolean(connection)}
     clientVersion={debugVersions.client ?? (workstationSettings.bundleVersion && `${workstationSettings.bundleVersion} (page${phone ? ', phone' : ''})`)}>
   <div ref={shellRef} className="app-shell" data-compact={(compact && !phone) || undefined} data-phone={phone || undefined}
@@ -474,10 +504,27 @@ export function App({ transport }: { transport: BrowserTransport }) {
               {dataBlocked}</EmptyState>}
         </div>}
         {aihubOpen && <div className="shell-center-page">
-          <DashboardView key={connection?.key} blocked={dataBlocked} connectionAction={dataConnectionAction}
-            cells={workspaceIndex?.cells} cellsError={workspaceIndex ? undefined : workspaceState?.error} openSettings={openSettings}
-            onOpenWorkItem={openWorkItem} onWrite={agentWriting.write} agent={dashboardAgent}
-            saved={clientState} save={patch => clientStore.update(patch)} />
+          <DashboardView
+            key={connection?.key}
+            blocked={dataBlocked}
+            connectionAction={dataConnectionAction}
+            cells={workspaceIndex?.cells}
+            cellsError={workspaceIndex ? undefined : workspaceState?.error}
+            workspaces={registered}
+            readAgents={agentsClient?.agents}
+            agent={dashboardAgent}
+            onClearAgent={clearDashboardAgent}
+            liveAgentCount={dashboardLiveAgents}
+            waitingAsks={dashboardWaitingAsks}
+            waitingSessions={dashboardWaitingSessions}
+            openSettings={openSettings}
+            onOpenWorkItem={openWorkItem}
+            onOpenSession={openDashboardSession}
+            onWrite={agentWriting.write}
+            renderSessionMark={renderDashboardMark}
+            saved={clientState}
+            save={saveDashboardState}
+          />
         </div>}
       </div>
       <div id="workstation-panels" className="shell-panel-slot" hidden={!panelOpen} inert={mobileNav}>

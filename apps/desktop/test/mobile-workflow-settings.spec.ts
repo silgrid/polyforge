@@ -27,7 +27,7 @@ test('a project\'s own settings are changed on a phone, the start agent is only 
   const agent = page.getByRole('region', { name: '启动智能体', exact: true });
   await expect(agent).toContainText('没有另外写，只用内置手册。');
   await expect(agent.locator('textarea, select, button')).toHaveCount(0);
-  await expect(page.getByRole('button', { name: /^(编辑|克隆并编辑)$/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^(编辑|复制一份)$/ })).toHaveCount(0);
   await own(page).getByRole('button', { name: /^polyforge/ }).tap();
   const note = own(page).getByRole('textbox', { name: '补充说明', exact: true });
   await expect(note).toHaveValue('先跑测试');

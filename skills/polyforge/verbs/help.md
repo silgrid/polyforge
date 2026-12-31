@@ -41,7 +41,7 @@ running: `workflow-format` (lane files, trial data, `AGENT.md`, scripts),
 
 Delivery has no verb (`verbs/ship.md`). Use `pf workflow` to list,
 inspect or validate a lane (`verbs/workflow.md`). Use the Workflows page
-to create, clone or edit a copy, discard unsaved copies or delete a custom lane. The newcomer mainline is the
+to create, copy or edit a lane (including built-ins), switch versions, discard unsaved copies or delete a custom lane. The newcomer mainline is the
 Polyforge Mac app: it brings a local host with its built-in AIHub, adds a
 Linux remote host with its wizard, binds a workspace to an AIHub project and
 sets up and upgrades hosts. Daily use — filing, submitting, watching,

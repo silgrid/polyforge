@@ -1,18 +1,19 @@
-import { useState, type ReactNode } from 'react';
-import { LANE_AGENT_FILE, errorText, type LaneClient, type LaneCopySummary, type LaneEntry, type LaneHeader, type LaneRead, type LaneStep, type LaneTrial } from '@polyforge/contract';
-import { LaneGraph, TrialResult, briefFiles, isBuiltin, laneBody, runText, shortHash, useTrial, versionText } from '../index.ts';
+import { useEffect, useState, type ReactNode } from 'react';
+import { LANE_AGENT_FILE, errorText, type LaneClient, type LaneCopySummary, type LaneEntry, type LaneHeader, type LaneRead, type LaneStep, type LaneTrial, type LaneVersionContentView } from '@polyforge/contract';
+import { LaneGraph, TrialResult, briefFiles, contentDiff, diffContent, isBuiltin, laneBody, laneVersionName, runText, shortHash, useTrial } from '../index.ts';
 import { failedText, usePhone } from '@polyforge/ui/kit/browser';
-import { BackIcon, Button, Dialog, ErrorDetail, SafeSessionMarkdown } from '@polyforge/ui/kit/components';
+import { BackIcon, Button, Dialog, ErrorDetail, SafeSessionMarkdown, toast } from '@polyforge/ui/kit/components';
 import { WorkflowHistory } from './workflow-history.tsx';
 import { WorkflowAgent } from './workflow-agent.tsx';
 import type { OwnSettings } from './workflow-projects.tsx';
 import { RunHistory, StartRun, type RunsPort } from './workflow-runs.tsx';
 import type { WorkflowEditorPlace } from './workflow-editor.tsx';
+
 export type DetailState = { loading: boolean; read?: LaneRead; error?: string };
-export function entryVersion(entry: Pick<LaneEntry, 'versionLabel' | 'hash'>) {
-  const label = entry.versionLabel || (entry.hash
-    ? `sha256:${shortHash(entry.hash)}` : '');
-  return versionText(label);
+export function entryVersion(entry: Pick<LaneEntry, 'builtin' | 'customized' | 'versionLabel' | 'hash'>) {
+  if (entry.builtin) return '官方';
+  const label = entry.versionLabel || (entry.hash ? `sha256:${shortHash(entry.hash)}` : '');
+  return laneVersionName(entry.customized, label);
 }
 function owesText(step: LaneStep) {
   if (!step.owes?.length) return '—'; return step.owes.map(item => typeof item === 'string' ? item
@@ -28,6 +29,36 @@ function Props({ header }: { header: LaneHeader }) {
     ...(keys.length ? [`可调参数：${keys.join('、')}`] : []),
   ]; return <p className="wf-rules">{parts.join(' · ')}</p>;
 }
+
+type NewsState = { loading: boolean; official?: LaneVersionContentView; seen?: LaneVersionContentView; error?: string };
+
+function OfficialNewsDialog({ name, current, readOnly, busy, action, actionError, state, onRetry, onClose, onUseOfficial, onKeepMine }: {
+  name: string; current?: LaneRead; readOnly: boolean; busy: boolean; action: string; actionError: string;
+  state: NewsState; onRetry: () => void; onClose: () => void; onUseOfficial: () => void; onKeepMine: () => void;
+}) {
+  const [mine, setMine] = useState(false);
+  const officialLines = state.seen && state.official ? diffContent(contentDiff(state.seen), contentDiff(state.official)) : undefined;
+  const mineLines = state.official && current ? diffContent(contentDiff(state.official), contentDiff(current)) : undefined;
+  const lines = mine ? mineLines : officialLines;
+  return <Dialog size="large" title={`「${name}」官方有更新`} onClose={onClose}
+    footer={readOnly ? <Button onClick={onClose}>关闭</Button> : <>
+      <Button disabled={busy} busy={action === 'keep'} onClick={onKeepMine}>继续用我的</Button>
+      <Button kind="primary" disabled={busy} busy={action === 'official'} onClick={onUseOfficial}>改用官方</Button>
+    </>}>
+    <div className="pf-inline-segments wf-news-side" role="group" aria-label="看哪份差别">
+      <button type="button" aria-pressed={!mine} onClick={() => setMine(false)}>官方改了什么</button>
+      <button type="button" aria-pressed={mine} onClick={() => setMine(true)}>和我的对照</button>
+    </div>
+    {state.loading ? <p className="wf-muted" role="status">正在读取官方版本…</p>
+      : state.error ? <div className="wf-detail-error" role="alert">
+        <ErrorDetail>{state.error}</ErrorDetail>
+        <div className="wf-detail-actions"><Button size="small" onClick={onRetry}>重试</Button></div>
+      </div>
+      : lines && <ul className="wf-diff">{lines.map((line, index) => <li key={index}>{line}</li>)}</ul>}
+    {actionError && <ErrorDetail className="desktop-form-error">{actionError}</ErrorDetail>}
+  </Dialog>;
+}
+
 export function WorkflowDetail({ entry, detail, readOnly, canAnalyze, analyzeNote, showBack, client, copies, copiesLoading, copiesUnknown, onEditCopy,
   onBack, onRetry, onReloadList, onAnalyze, onAskTrial, onEdit, onClone, onDelete, settings, projects, runs }: {
   entry: LaneEntry; detail: DetailState; readOnly: boolean; canAnalyze: boolean; analyzeNote?: string; showBack: boolean;
@@ -40,10 +71,25 @@ export function WorkflowDetail({ entry, detail, readOnly, canAnalyze, analyzeNot
   const phone = usePhone();
   const [confirming, setConfirming] = useState(false); const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState(''); const [conflict, setConflict] = useState(false);
+  const [newsOpen, setNewsOpen] = useState(false);
+  const [newsState, setNewsState] = useState<NewsState>({ loading: false });
+  const [newsAction, setNewsAction] = useState('');
+  const [newsError, setNewsError] = useState('');
+
+  useEffect(() => {
+    setNewsOpen(false);
+    setNewsState({ loading: false });
+    setNewsAction('');
+    setNewsError('');
+  }, [entry.name]);
+
   const builtin = isBuiltin(entry);
+  const official = entry.builtin === true;
+  const customized = Boolean(entry.customized || detail.read?.customized);
+  const hasNews = Boolean(entry.news || detail.read?.news);
   const hash = detail.read?.hash, trial = useTrial(hash);
-  const label = versionText(detail.read?.versionLabel || entry.versionLabel
-    || (entry.hash ? `sha256:${shortHash(entry.hash)}` : ''));
+  const rawLabel = detail.read?.versionLabel || entry.versionLabel || (entry.hash ? `sha256:${shortHash(entry.hash)}` : '');
+  const label = laneVersionName(customized, rawLabel);
   const header = detail.read?.header; const files = detail.read?.files ?? {};
   const error = detail.error ?? entry.error; const briefs = Object.entries(briefFiles(files));
   function open() { setConfirming(true); setActionError(''); setConflict(false); }
@@ -56,13 +102,77 @@ export function WorkflowDetail({ entry, detail, readOnly, canAnalyze, analyzeNot
       setConflict(/冲突|变化|changed|conflict/i.test(errorText(caught)));
     } finally { setBusy(false); }
   }
+
+  async function loadNews() {
+    setNewsState({ loading: true });
+    try {
+      const [seen, officialView] = await Promise.all([
+        client.versionContent(entry.name, 'seen'),
+        client.versionContent(entry.name, 'official'),
+      ]);
+      setNewsState({ loading: false, seen, official: officialView });
+    } catch (caught) {
+      setNewsState({ loading: false, error: errorText(caught) });
+    }
+  }
+
+  function openNews() {
+    setNewsError('');
+    setNewsOpen(true);
+    void loadNews();
+  }
+
+  async function useVersion(version?: string, onError?: (text: string) => void) {
+    if (newsAction) return;
+    setNewsAction(version ?? 'official');
+    setNewsError('');
+    try {
+      await client.useVersion(entry.name, version);
+      setNewsOpen(false);
+      toast(version
+        ? `现在用的是${builtin ? '' : ' '}${laneVersionName(builtin, version)}。`
+        : '现在用的是官方。你改的都在「历史版本」里。');
+      onReloadList();
+    } catch (caught) {
+      const message = failedText('切换版本失败', caught);
+      if (onError) onError(message);
+      else setNewsError(message);
+    } finally {
+      setNewsAction('');
+    }
+  }
+
+  async function keepMine() {
+    if (newsAction) return;
+    setNewsAction('keep');
+    setNewsError('');
+    try {
+      await client.keepMine(entry.name);
+      setNewsOpen(false);
+      toast('继续用你的。官方下次再更新，还会提示。');
+      onReloadList();
+    } catch (caught) {
+      setNewsError(errorText(caught));
+    } finally {
+      setNewsAction('');
+    }
+  }
+
   return <section className="wf-detail-pane" aria-label="工作流详情">
     <header className="wf-detail-head">
       {showBack && <Button kind={phone ? 'icon' : 'plain'} className="wf-back" data-back-action="" aria-label="返回列表" title={phone ? '返回列表' : undefined}
         icon={<BackIcon />} onClick={onBack}>{!phone && '返回列表'}</Button>}
       <h1>{entry.name}</h1>
-      {builtin ? <span className="pf-tag">内置 · 只读</span> : <span className="pf-tag" data-tone="blue">本地已修改</span>}
-      <span className="pf-tag">{label}</span>
+      {official ? <>
+        <span className="pf-tag">内置</span>
+        <span className="pf-tag">官方</span>
+      </> : customized ? <>
+        <span className="pf-tag">内置</span>
+        <span className="pf-tag" data-tone="blue">{label}</span>
+      </> : <>
+        <span className="pf-tag" data-tone="blue">本地已修改</span>
+        <span className="pf-tag">{label}</span>
+      </>}
       <div className="wf-detail-actions">
         {runs && header && (entry.ticketOnly
           ? <>
@@ -70,17 +180,28 @@ export function WorkflowDetail({ entry, detail, readOnly, canAnalyze, analyzeNot
             <Button onClick={runs.onQueue}>去票队列</Button>
           </>
           : <StartRun key={entry.name} {...runs} name={entry.name} params={header.params} />)}
-        {!readOnly && !builtin && onEdit && <Button onClick={onEdit}>编辑</Button>}
-        {!readOnly && onClone && <Button onClick={onClone}>克隆并编辑</Button>}
+        {!readOnly && onEdit && <Button onClick={onEdit}>编辑</Button>}
+        {!readOnly && onClone && <Button onClick={onClone}>复制一份</Button>}
         <Button disabled={!hash} busy={trial.run?.busy} onClick={() => { if (hash) trial.start(hash, () => client.trial(entry.name)); }}>试跑</Button>
         <Button disabled={!canAnalyze} title={!canAnalyze ? analyzeNote : undefined} onClick={onAnalyze}>分析</Button>
         {!readOnly && !builtin && <Button kind="danger-outline" onClick={open}>删除</Button>}
       </div>
     </header>
+    {hasNews && <section className="pf-notice" aria-label="官方有更新">
+      <span role="status">官方有更新，你改的没有动。</span>
+      <div>
+        <Button kind="plain" size="small" onClick={openNews}>看改了什么</Button>
+        {!readOnly && <>
+          <Button size="small" disabled={!!newsAction} busy={newsAction === 'official'} onClick={() => void useVersion()}>改用官方</Button>
+          <Button size="small" disabled={!!newsAction} busy={newsAction === 'keep'} onClick={() => void keepMine()}>继续用我的</Button>
+        </>}
+      </div>
+    </section>}
+    {newsError && !newsOpen && <ErrorDetail className="desktop-form-error">{newsError}</ErrorDetail>}
     {detail.loading && !header ? <p className="wf-muted" role="status">正在读取工作流…</p>
       : error || !header ? <div className="wf-detail-error" role="alert">
         <ErrorDetail>{error || '无法读取工作流。'}</ErrorDetail>
-        {entry.error && !builtin && !readOnly && <p className="wf-muted">点「编辑」，改好后点「保存」，就能恢复。</p>}
+        {entry.error && !official && !readOnly && <p className="wf-muted">点「编辑」，改好后点「保存」，就能恢复。</p>}
         <div className="wf-detail-actions"><Button onClick={onRetry}>重试读取</Button></div>
       </div>
       : <>
@@ -124,9 +245,13 @@ export function WorkflowDetail({ entry, detail, readOnly, canAnalyze, analyzeNot
         </section>}
         <WorkflowAgent md={files[LANE_AGENT_FILE]} settings={settings} />
         {projects}
-        {!builtin && <WorkflowHistory client={client} entry={entry} current={detail.read} copies={copies} copiesLoading={copiesLoading}
-          copiesUnknown={copiesUnknown} readOnly={readOnly} settings={settings} onEditCopy={onEditCopy}/>}
+        <WorkflowHistory client={client} entry={entry} current={detail.read} copies={copies} copiesLoading={copiesLoading}
+          copiesUnknown={copiesUnknown} readOnly={readOnly} settings={settings} onEditCopy={onEditCopy}
+          usingVersion={newsAction} onUseVersion={useVersion}/>
       </>}
+    {newsOpen && <OfficialNewsDialog name={entry.name} current={detail.read} readOnly={readOnly} busy={!!newsAction}
+      action={newsAction} actionError={newsError} state={newsState} onRetry={() => void loadNews()}
+      onClose={() => setNewsOpen(false)} onUseOfficial={() => void useVersion()} onKeepMine={() => void keepMine()} />}
     {confirming && <Dialog size="small" onClose={() => { setConfirming(false); setActionError(''); }} footer={<>
       <Button onClick={() => { setConfirming(false); setActionError(''); }} disabled={busy}>取消</Button>
       <Button kind="danger" busy={busy} onClick={() => void remove()}>删除</Button>

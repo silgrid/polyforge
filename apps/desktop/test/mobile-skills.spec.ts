@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { openPhoneApp } from './phone-fixture.ts';
 import { shot } from './run-world.ts';
-import { aiWrites, body, button, content, detail, editor, head, history, inUse, list, message, row, state, text, told, update, updated, version, world } from './skills-fixture.ts';
+import { aiWrites, body, button, content, detail, editor, head, history, inUse, list, message, row, saveMenu, state, text, told, update, updated, version, world } from './skills-fixture.ts';
 
 const fits = async (page: Page) => expect(await page.evaluate(() => [...document.querySelectorAll('html, .agents-page, .agents-content, .split-editor, .split-editor > *, dialog, .desktop-dialog-body, .agents-changes')]
   .filter(element => element.scrollWidth > element.clientWidth).map(element => element.className))).toEqual([]);
@@ -63,6 +63,9 @@ async function editAndPutBack(page: Page) {
   await fits(page);
   await shot(page, '手机-编辑');
   await head(page, '保存').tap();
+  await expect(saveMenu(page)).toBeVisible();
+  await fits(page);
+  await saveMenu(page).getByRole('menuitem', { name: /^新版本/ }).tap();
   await told(page, '已保存，现在用的是本地 20261231.1。');
   await expect(body(page)).toContainText('只说结论，再给下一步。');
   await fits(page);

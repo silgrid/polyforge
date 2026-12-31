@@ -1,25 +1,12 @@
-import { useLayoutEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
-import { placePopover, roveFocus } from '../../kit/menu.ts';
+import { MenuPopup as KitMenuPopup } from '../../kit/MenuPopup.tsx';
 import type { AgentsIcon } from './agents.ts';
-import '../session-panes.css';
 import './agent-menu.css';
 
-export function MenuPopup({ anchor, label, onClose, children }: { anchor: HTMLElement; label: string; onClose: () => void; children: ReactNode }) {
-  const popup = useRef<HTMLDivElement>(null);
-  const items = () => [...popup.current!.querySelectorAll<HTMLElement>('[role="menuitem"]:enabled')];
-  useLayoutEffect(() => {
-    const close = placePopover(popup.current!, anchor, { gap: 4, maxWidth: 260, maxHeight: 520 });
-    items()[0]?.focus({ preventScroll: true });
-    return close;
-  }, [anchor]);
-  return <div ref={popup} popover="auto" role="menu" aria-label={label} className="pane-new-session-menu agent-menu"
-    onKeyDown={event => {
-      if (event.key !== 'Escape') return void roveFocus(event, items());
-      event.preventDefault();
-      event.stopPropagation();
-      onClose();
-    }} onToggle={event => { if (event.newState === 'closed') onClose(); }}>{children}</div>;
+export function MenuPopup({ anchor, label, onClose, children }: {
+  anchor: HTMLElement; label: string; onClose: () => void; children: ReactNode;
+}) {
+  return <KitMenuPopup anchor={anchor} label={label} className="agent-menu" onClose={onClose}>{children}</KitMenuPopup>;
 }
 
 export function MenuRow({ icon: Icon, name, title, note, run, expanded }: {

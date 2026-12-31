@@ -1,8 +1,12 @@
-import { LANE_AGENT_FILE, errorText, scriptOf, type LaneAgent, type LaneEntry, type LaneFiles, type LaneHeader, type LaneStep } from '@polyforge/contract';
+import { LANE_AGENT_FILE, errorText, scriptOf, type LaneAgent, type LaneEntry, type LaneFiles, type LaneHeader, type LaneRead, type LaneStep } from '@polyforge/contract';
 import { parseAgent, splitHead } from '@polyforge/workflow/model';
 import { HttpError } from '../kit/requests/index.ts';
 export function versionText(value: string | undefined) {
   if (!value) return '版本未知'; return /^\d+$/.test(value) ? `v${value}` : value;
+}
+export function laneVersionName(builtin: boolean | undefined, label: string | undefined) {
+  if (label === 'official') return '官方';
+  return builtin ? `本地 ${versionText(label)}` : versionText(label);
 }
 export type VersionRecord = { label: string; hash: string };
 const hashHex = (value: string) => value.replace(/^sha256:/i, '').toLowerCase();
@@ -17,11 +21,6 @@ export function latestVersionForHash<T extends VersionRecord>(versions: readonly
 }
 export function versionLabelForHash(versions: readonly VersionRecord[], hash: string): string | undefined {
   return latestVersionForHash(versions, hash)?.label;
-}
-export function latestVersionRows<T extends VersionRecord>(versions: readonly T[]): T[] {
-  const last = new Map<string, number>();
-  versions.forEach((version, index) => last.set(hashHex(version.hash), index));
-  return versions.filter((version, index) => last.get(hashHex(version.hash)) === index);
 }
 export function versionKeyLabel(key: string, versions: readonly VersionRecord[]): string {
   const match = /^(?:[a-z][a-z0-9_-]*:)?([0-9a-f]{12,64})$/i.exec(key);
@@ -53,7 +52,7 @@ export function pendingSave(error: unknown): boolean {
   }
   return false;
 }
-export const isBuiltin = (entry: Pick<LaneEntry, 'builtin' | 'readonly'>) => entry.builtin === true || entry.readonly === true;
+export const isBuiltin = (entry: Pick<LaneEntry, 'builtin' | 'customized'>) => entry.builtin === true || entry.customized === true;
 const runNames: Record<string, string> = { session: '会话', 'tool:sync': '工具 · 同步', 'tool:publish': '工具 · 发布', 'tool:merge': '工具 · 合入' };
 export function runText(step: LaneStep): string {
   const script = scriptOf(step);
@@ -61,6 +60,16 @@ export function runText(step: LaneStep): string {
 }
 export { stepUsesSession } from '@polyforge/contract';
 export type ContentDiff = { name?: string; summary?: string; header: LaneHeader; body?: string; agent?: string; files: LaneFiles };
+export function contentDiff(content: Pick<LaneRead, 'header' | 'files'>): ContentDiff {
+  return {
+    name: content.header.lane,
+    summary: content.header.summary,
+    header: content.header,
+    body: laneBody(content.files),
+    agent: content.files[LANE_AGENT_FILE],
+    files: briefFiles(content.files),
+  };
+}
 export const agentAccess = { 'allow-all': '全部放行（默认）', look: '只看' } as const;
 export const piDefault = 'Pi 默认模型';
 const modelsText = (models?: readonly string[]) => {
