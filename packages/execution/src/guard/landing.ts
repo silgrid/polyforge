@@ -29,6 +29,7 @@ export class Landing {
   readonly #journal: LeaseJournal;
   readonly #tell: (wi: string, event: LandingEvent) => void;
   readonly #holds = new Map<string, Hold>();
+  readonly #dropping = new Map<string, Promise<void>>();
   readonly #unreleased = new Map<string, string>();
 
   constructor(path: string, options: LandingOptions | undefined, tell: (wi: string, event: LandingEvent) => void) {
@@ -128,18 +129,31 @@ export class Landing {
 
   async leave(wi: string): Promise<void> {
     const hold = this.#holds.get(wi);
-    if (!hold) return;
+    if (!hold) {
+      await this.#dropping.get(wi);
+      return;
+    }
     hold.abort.abort();
     await hold.ready.catch(() => {});
     await this.#drop(wi, hold);
   }
 
-  async #drop(wi: string, hold: Hold) {
-    if (this.#holds.get(wi) !== hold) return;
+  #drop(wi: string, hold: Hold): Promise<void> {
+    if (this.#holds.get(wi) !== hold) return this.#dropping.get(wi) ?? Promise.resolve();
     this.#holds.delete(wi);
     hold.abort.abort();
     clearInterval(hold.timer);
-    for (const grant of hold.grants) await this.#release(wi, grant.request_id, grant);
+    const previous = this.#dropping.get(wi);
+    const done = (async () => {
+      await previous;
+      for (const grant of hold.grants) {
+        await this.#release(wi, grant.request_id, grant);
+      }
+    })().finally(() => {
+      if (this.#dropping.get(wi) === done) this.#dropping.delete(wi);
+    });
+    this.#dropping.set(wi, done);
+    return done;
   }
 
   async #release(wi: string, request_id: string, grant?: Grant): Promise<void> {
