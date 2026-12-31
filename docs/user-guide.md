@@ -238,6 +238,11 @@ never public by itself: teammates do not find it unless you open it in its 「�
 Claude Code, Pi, Codex and Antigravity can run an agent. Antigravity has no Effort of its own: its
 strength is part of the model's name. It cannot be kept off the network.
 
+**Antigravity hands work out as sessions.** For work in parts, or beside your talk, it opens other sessions with
+`pf agent start --harness antigravity`, or with an agent that fits: see 「A session can hand work to another one」 below. Its own
+turn then ends, 「后台 N」 counts them, and it takes what you write at once. It seldom uses sub-agents of its own: while they work the session
+reads as replying, and what you write waits until they are done or you press 「停止」.
+
 **The sub-agents Antigravity starts by itself** each have a card, as with Claude Code: what it was asked, whether it is
 still running, how many commands it has run and what it reported. 「查看详情」 shows its steps. Two of one name are told apart by a number,
 also on the card that asks you to confirm. Refusing what one asks stops that one. You cannot stop only one or write to
@@ -462,8 +467,8 @@ pf file create --project demo --bundle develop --goal "Fix the login timeout und
 ```
 
 The ticket is a draft: nothing on the host prepares it. The session that
-talked it through sends the agent 审方案 (`plan-review`), else one read-only sub-agent, to look for holes in the plan
-against the newest code, fixes them with you, and hands the conclusion in:
+talked it through sends the agent 审方案 (`plan-review`), else one read-only sub-agent (from Antigravity an
+ordinary session), to look for holes in the plan against the newest code, fixes them with you, and hands the conclusion in:
 
 ```
 pf file review demo#7 --content @review.md

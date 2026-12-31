@@ -6,7 +6,7 @@ import { test, type TestContext } from 'node:test';
 import { candidateHarnesses, harnessFacts, isCandidateHarness } from '@polyforge/contract';
 import { TokenRegistry } from '@polyforge/identity';
 import { createAcpAdapter } from '../src/adapters/acp.ts';
-import { ASK_IN_REPLY_RULES, sessionRules } from '../src/adapters/session-rules.ts';
+import { ANTIGRAVITY_RULES, ASK_IN_REPLY_RULES, sessionRules } from '../src/adapters/session-rules.ts';
 import type { RuntimeInput } from '../src/adapters/types.ts';
 import { normalize, presets } from '../src/access/index.ts';
 import {
@@ -140,17 +140,22 @@ async function rulesGiven(t: TestContext) {
 
 test("a session gets the session rules and its agent's prompt, a step its one line", T, async t => {
   const { step, given } = await rulesGiven(t);
-  assert.deepEqual(await given('plain'), ['session/new', ASK_IN_REPLY_RULES]);
-  const agent = sessionRules(undefined, '只看不改', ASK_IN_REPLY_RULES);
-  assert.ok(agent.startsWith(ASK_IN_REPLY_RULES) && agent.endsWith('\n只看不改') && !agent.includes('AskUserQuestion'));
+  assert.deepEqual(await given('plain'), ['session/new', ANTIGRAVITY_RULES]);
+  const agent = sessionRules(undefined, '只看不改', ANTIGRAVITY_RULES);
+  assert.ok(agent.startsWith(ANTIGRAVITY_RULES) && agent.endsWith('\n只看不改') && !agent.includes('AskUserQuestion'));
   assert.deepEqual(await given('agent', { agentPrompt: '只看不改' }), ['session/new', agent]);
   assert.deepEqual(await given('agent', { agentPrompt: '只看不改' }), ['session/resume', agent]);
   assert.deepEqual(await given('step', step), ['session/new', 'Follow the instructions in the prompt.']);
 });
 
+test('a ticket butler, which can start no session, is not told to', T, async t => {
+  const { given } = await rulesGiven(t);
+  assert.deepEqual(await given('butler', { kind: 'butler' }), ['session/new', ASK_IN_REPLY_RULES]);
+});
+
 test("the list of agents goes between the rules and the agent's prompt", T, async t => {
   const { step, given } = await rulesGiven(t), agents = [{ id: 'coder', name: '写代码', note: '按要求改代码' }], input = { agentPrompt: '只看不改', agents };
-  const rules = sessionRules(undefined, '只看不改', ASK_IN_REPLY_RULES, agents);
+  const rules = sessionRules(undefined, '只看不改', ANTIGRAVITY_RULES, agents);
   assert.deepEqual([await given('agent', input), await given('agent', input)], [['session/new', rules], ['session/resume', rules]]);
   assert.deepEqual(await given('step', { ...input, ...step }), ['session/new', 'Follow the instructions in the prompt.']);
 });

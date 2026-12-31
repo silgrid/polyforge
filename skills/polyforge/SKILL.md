@@ -142,7 +142,8 @@ EXTENDED_GLOB and starts a comment after whitespace.
 
 The list holds the agents with 「会话可以自己派它」 on, on the 「智能体」 page; no list
 means none. A ticket's plan is reviewed as `skills/ticket-talk/SKILL.md`, step 5,
-says, whatever its size. How to start one: `verbs/message.md`.
+says, whatever its size. How to start one: `verbs/message.md`. Where a skill says
+your own sub-agent, an Antigravity session goes by rule 4 of the session rules.
 
 Cells and their API keys are managed on the host page (the Host's Cells —
 one per AIHub profile — are added, rekeyed and removed in its Settings ›
