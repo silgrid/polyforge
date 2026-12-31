@@ -28,7 +28,7 @@ const agyNoAgentRule = [
   '   one, that does no harm: use your own sub-agents or do the work yourself. In any other session use none: for work or',
   '   look-ups in parts, or beside the talk, run `pf agent start --harness antigravity --text <task>` once for each part no',
   '   agent fits, and end your turn; the answers come back by themselves. If none can be started, do it yourself and say',
-  '   so. Small things you always do yourself.',
+  '   so. Small things no agent is named for you do yourself.',
 ].join('\n');
 
 /** The paths must stay the ones the page and the station open: file-link.ts (rule 1), preview-link.ts and preview.ts (rule 2), www.ts (rule 3). */
