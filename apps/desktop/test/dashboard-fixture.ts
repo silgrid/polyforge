@@ -253,6 +253,7 @@ function makeTurns(runs: readonly AgentRun[]): TurnRow[] {
 
 function makeAccounts(now: number, lowQuota: boolean): QuotaRow[] {
   const checkedAt = new Date(now - 3 * MIN).toISOString();
+  const staleAt = new Date(now - 2 * HOUR).toISOString();
   const resetsShort = new Date(now + 3 * HOUR).toISOString();
   const resetsWeek = new Date(now + 2 * DAY).toISOString();
   return [
@@ -263,20 +264,12 @@ function makeAccounts(now: number, lowQuota: boolean): QuotaRow[] {
       quota: {
         status: 'ok',
         checkedAt,
+        dataAt: checkedAt,
         meters: [
-          { type: 'limit', id: '5h', label: '5 小时窗口', usedPercent: lowQuota ? 91 : 82, resetsAt: resetsShort },
-          { type: 'limit', id: '7d', label: '7 天窗口', usedPercent: 54, resetsAt: resetsWeek },
+          { type: 'limit', id: 'session', label: '5 小时', usedPercent: lowQuota ? 91 : 82, resetsAt: resetsShort },
+          { type: 'limit', id: 'weekly_all', label: '每周', usedPercent: 54, resetsAt: resetsWeek },
+          { type: 'limit', id: 'weekly_scoped:Opus', label: '每周 Opus', usedPercent: 32, resetsAt: resetsWeek },
         ],
-      },
-    },
-    {
-      harness: 'claude',
-      account: 'backup',
-      name: 'Claude 备用号',
-      quota: {
-        status: 'ok',
-        checkedAt,
-        meters: [{ type: 'limit', id: '5h', label: '5 小时窗口', usedPercent: 8, resetsAt: resetsShort }],
       },
     },
     {
@@ -286,20 +279,56 @@ function makeAccounts(now: number, lowQuota: boolean): QuotaRow[] {
       quota: {
         status: 'ok',
         checkedAt,
-        meters: [{ type: 'limit', id: '5h', label: '5 小时窗口', usedPercent: 37, resetsAt: resetsShort }],
+        dataAt: checkedAt,
+        meters: [{ type: 'limit', id: 'codex:secondary', label: '每周', usedPercent: 37, resetsAt: resetsWeek }],
       },
     },
     {
       harness: 'antigravity',
       account: 'main',
       name: 'Antigravity',
-      quota: { status: 'unavailable', checkedAt, meters: [] },
+      quota: {
+        status: 'ok',
+        checkedAt,
+        dataAt: checkedAt,
+        meters: [
+          { type: 'limit', id: 'gemini-pro:5h', label: 'Gemini Pro 5 小时', usedPercent: 24, resetsAt: resetsShort },
+          { type: 'limit', id: 'gemini-pro:weekly', label: 'Gemini Pro 每周', usedPercent: 18, resetsAt: resetsWeek },
+          { type: 'limit', id: 'claude-gpt:5h', label: 'Claude and GPT models 5 小时', usedPercent: 60, resetsAt: resetsShort },
+          { type: 'limit', id: 'claude-gpt:weekly', label: 'Claude and GPT models 每周', usedPercent: 45, resetsAt: resetsWeek },
+        ],
+      },
     },
     {
       harness: 'pi',
       account: 'glm',
       name: 'Pi 网关',
-      quota: { status: 'failed', checkedAt, meters: [] },
+      quota: {
+        status: 'ok',
+        checkedAt,
+        dataAt: checkedAt,
+        meters: [
+          {
+            type: 'balance',
+            label: '余额',
+            total: '110.00',
+            unit: 'CNY',
+            parts: [{ label: '充值', total: '100.00' }, { label: '赠送', total: '10.00' }],
+          },
+        ],
+      },
+    },
+    {
+      harness: 'claude',
+      account: 'backup',
+      name: 'Claude 备用号',
+      quota: { status: 'unavailable', checkedAt, meters: [] },
+    },
+    {
+      harness: 'codex',
+      account: 'backup',
+      name: 'Codex 备用号',
+      quota: { status: 'failed', checkedAt, dataAt: staleAt, meters: [] },
     },
   ];
 }
@@ -539,7 +568,7 @@ function makeTeamHub(now: number, since: number, options: DashboardFixtureOption
   const teamPeople: TeamReply['people'] = [
     { id: 'me', name: '你', since, busy: 3 },
     { id: 'lin', name: '林川', since: since + 2 * DAY, busy: 1 },
-    { id: 'he', name: '小禾', since: since + 1 * DAY },
+    { id: 'he', name: '小禾', since: now - 4 * DAY },
     { id: 'yuan', name: '阿远' },
     { id: 'qiao', name: '南乔', since, busy: 0 },
   ];
@@ -556,6 +585,7 @@ function makeTeamHub(now: number, since: number, options: DashboardFixtureOption
   const teamStarts: TeamStart[] = [
     { at: bucket15m(now - 34 * MIN), person: 'me', from: 's:pub-shop', to: 'a:code', project: '商城前端', count: 4 },
     { at: bucket15m(now - 2 * HOUR), person: 'me', from: 's:pub-shop', to: 'a:review', project: '商城前端', count: 3 },
+    { at: bucket15m(now - 5 * HOUR), person: 'me', from: 'p:me', to: 'a:code', count: 1 },
     { at: bucket15m(now - 1 * DAY), person: 'lin', from: 's:priv-lin', to: 'a:code', project: '移动端', count: 2 },
     { at: bucket15m(now - 2 * DAY), person: 'he', from: 'p:he', to: 'a:review', project: '商城前端', count: 1 },
   ];
@@ -745,6 +775,21 @@ function makeUsage(now: number): UsageSample[] {
       cacheWrite: 24_000,
     },
     {
+      at: now - 90 * MIN,
+      session: 's-code-live',
+      title: '结算页支持叠加优惠券',
+      harness: 'claude',
+      model: 'claude-opus-5-5',
+      agent: { id: 'code', name: '写代码' },
+      kind: 'agent',
+      project: 'team/商城前端',
+      turns: 3,
+      input: 24_000,
+      output: 6_400,
+      cacheRead: 165_000,
+      cacheWrite: 13_000,
+    },
+    {
       at: now - 50 * MIN,
       session: 's-rev-done',
       title: '搜索结果支持拼音匹配',
@@ -772,6 +817,48 @@ function makeUsage(now: number): UsageSample[] {
       output: 2_300,
       cacheRead: 40_000,
       cacheWrite: 3_500,
+    },
+    {
+      at: now - 1 * DAY - 2 * HOUR,
+      session: 's-adhoc-codex-2',
+      title: '临时查订单超时',
+      harness: 'codex',
+      model: 'gpt-5.3-codex',
+      kind: 'agent',
+      project: 'team/订单服务',
+      turns: 2,
+      input: 14_000,
+      output: 3_100,
+      cacheRead: 52_000,
+      cacheWrite: 4_100,
+    },
+    {
+      at: now - 3 * HOUR,
+      session: 's-adhoc-pi',
+      title: '临时开的 Pi',
+      harness: 'pi',
+      model: 'glm-5.3',
+      kind: 'agent',
+      project: 'team/运维脚本',
+      turns: 1,
+      input: 7_200,
+      output: 1_800,
+      cacheRead: 21_000,
+      cacheWrite: 1_600,
+    },
+    {
+      at: now - 3 * HOUR - 30 * MIN,
+      session: 's-liaison',
+      title: '联络员',
+      harness: 'pi',
+      model: 'glm-5.3',
+      agent: { id: 'liaison', name: '联络员' },
+      kind: 'agent',
+      turns: 2,
+      input: 6_800,
+      output: 1_400,
+      cacheRead: 19_000,
+      cacheWrite: 1_500,
     },
     {
       at: now - 405 * MIN,
@@ -818,6 +905,35 @@ function makeUsage(now: number): UsageSample[] {
       output: 1_900,
       cacheRead: 25_000,
       cacheWrite: 2_100,
+    },
+    {
+      at: now - 20 * MIN,
+      session: 'butler-rel-now',
+      title: '发版检查 管家',
+      harness: 'claude',
+      model: 'claude-sonnet-5-5',
+      kind: 'butler',
+      project: 'team/运维脚本',
+      turns: 1,
+      input: 6_200,
+      output: 1_300,
+      cacheRead: 22_000,
+      cacheWrite: 1_900,
+    },
+    {
+      at: now - 1 * DAY - 170 * MIN,
+      session: 's-stopped',
+      title: '购物车支持键盘操作',
+      harness: 'antigravity',
+      model: 'gemini-3-pro',
+      agent: { id: 'look', name: '界面走查' },
+      kind: 'agent',
+      project: 'team/商城前端',
+      turns: 2,
+      input: 16_000,
+      output: 3_600,
+      cacheRead: 48_000,
+      cacheWrite: 3_900,
     },
     {
       at: now - 4 * DAY + 18 * MIN,

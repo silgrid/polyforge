@@ -86,6 +86,8 @@ test('the dashboard keeps its AIHub, page, range and scope; unknown and retired 
   }), {
     dashboardAihub: 'team-a', dashboardTab: 'tickets', dashboardRange: '30d', dashboardScope: 'team', dashboardPanel: 'jobs',
   });
+  assert.deepEqual(decodeClientState({ dashboardTab: 'team' }), { dashboardTab: 'team' });
+  assert.deepEqual(decodeClientState({ dashboardTab: 'usage' }), { dashboardTab: 'usage' });
   assert.deepEqual(decodeClientState({
     dashboardAihub: '../x', dashboardTab: 'pools', dashboardRange: '30', dashboardScope: 'all', dashboardPanel: 'side',
   }), {});

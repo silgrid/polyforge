@@ -1,4 +1,4 @@
-import { RunsScope, validWorkItem, type TaskRun, type TasksReply } from '@polyforge/contract';
+import { RunsScope, validWorkItem, type TaskRun, type TasksReply, type UsageReply } from '@polyforge/contract';
 import { PfRefusal, settled, type Pf } from '@polyforge/contract/host';
 import { dashboardTicketTrail, dashboardWork, type DashboardWorkSource } from '@polyforge/execution';
 import { readRegistry, type DefaultHub } from '@polyforge/hub/host';
@@ -329,5 +329,7 @@ export function dashboardPages({
       const { from, to } = parseRange(url.searchParams);
       return readTeam(profile, from, to);
     }),
+
+    'GET /api/dashboard/usage': handle(['at'], (): UsageReply => ({ rows: [], silent: 0 })),
   };
 }

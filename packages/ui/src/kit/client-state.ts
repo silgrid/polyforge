@@ -15,12 +15,13 @@ const saveDelayMs = 300;
 const maxExpandedPaths = 128;
 export const maxFileTabs = 10;
 
-export type DashboardTab = 'overview' | 'tickets' | 'tasks' | 'agents' | 'links';
+export type DashboardTab = 'overview' | 'tickets' | 'tasks' | 'agents' | 'links' | 'team' | 'usage';
 export type DashboardRange = 'today' | '7d' | '30d';
 export type DashboardScope = 'mine' | 'team';
 
 export const isDashboardTab = (value: unknown): value is DashboardTab =>
-  value === 'overview' || value === 'tickets' || value === 'tasks' || value === 'agents' || value === 'links';
+  value === 'overview' || value === 'tickets' || value === 'tasks' || value === 'agents'
+  || value === 'links' || value === 'team' || value === 'usage';
 export const isDashboardRange = (value: unknown): value is DashboardRange =>
   value === 'today' || value === '7d' || value === '30d';
 export const isDashboardScope = (value: unknown): value is DashboardScope =>
