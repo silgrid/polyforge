@@ -336,7 +336,8 @@ export async function checkEditedDraft(page: Page, request: APIRequestContext) {
 
 const hour = 3_600_000;
 const sessionId = (last: number) => `00000000-0000-4000-8000-${String(last).padStart(12, '0')}`;
-const hostSessions: { id: string; ago: number; title?: string; firstMessage?: string; workspace?: string }[] = [
+type HostSession = { id: string; ago: number; title?: string; firstMessage?: string; workspace?: string; startedBy?: string };
+const hostSessions: HostSession[] = [
   ...Array.from({ length: 9 }, (_, index) => ({ id: sessionId(index + 1), ago: 40 - index, title: `旧会话 ${9 - index}` })),
   { id: sessionId(20), ago: 2, title: '登录 "改造"' },
   { id: sessionId(21), ago: 3, firstMessage: `第一行\n${'长'.repeat(60)}`, workspace: '/w/web' },
@@ -345,10 +346,10 @@ const hostSessions: { id: string; ago: number; title?: string; firstMessage?: st
 const ticket = { cell: 'default', project: 'polyforge', wi: 'wi_640' };
 const butler = { ...ticket, generation: 1 };
 const mappings = [{ cell: 'default', workspace: '/w/polyforge', projects: ['polyforge'] }, { cell: 'default', workspace: '/w/web', projects: ['web'] }];
-async function localAgents(url: URL): Promise<{ agents: Record<string, unknown>[] }> {
+async function localAgents(url: URL, extra: HostSession[]): Promise<{ agents: Record<string, unknown>[] }> {
   const now = Date.now();
-  const rows = hostSessions.map(({ id, ago, title, firstMessage, workspace = '/w/polyforge' }) => ({ id, harness: 'pi', cwd: workspace, workspace,
-    ...(title && { title }), name: title ?? firstMessage, lastMessageAt: now - ago * hour }));
+  const rows = [...hostSessions, ...extra].map(({ id, ago, title, firstMessage, workspace = '/w/polyforge', startedBy }) => ({ id, harness: 'pi', cwd: workspace, workspace,
+    ...(title && { title }), name: title ?? firstMessage, lastMessageAt: now - ago * hour, ...(startedBy && { startedBy }) }));
   const butlerRow = { id: sessionId(22), harness: 'pi', cwd: '/w/polyforge', kind: 'butler', butler };
   const pages = localPages({
     directory: createDirectory({ sessions: [...rows, butlerRow], mappings,
@@ -374,9 +375,9 @@ const remoteAgents = [
   ...Array.from({ length: 7 }, (_, index) => remote(index + 4, `远处 ${index + 1}`)), remote(11, '修 #12 的按钮'),
 ];
 type AihubAnswer = { status?: number; json: object } | undefined;
-async function routeSessions(page: Page, aihub?: (search: URLSearchParams) => AihubAnswer | Promise<AihubAnswer>) {
+async function routeSessions(page: Page, aihub?: (search: URLSearchParams) => AihubAnswer | Promise<AihubAnswer>, extra: HostSession[] = []) {
   const asked: { q: string | null; after: string | null; session: string | null }[] = [];
-  await page.route(/\/api\/local-agents(\?|$)/, async route => route.fulfill({ json: await localAgents(new URL(route.request().url())) }));
+  await page.route(/\/api\/local-agents(\?|$)/, async route => route.fulfill({ json: await localAgents(new URL(route.request().url()), extra) }));
   await page.route('**/api/aihub-agents?*', async route => {
     const search = new URL(route.request().url()).searchParams;
     const q = search.get('q');
@@ -551,6 +552,28 @@ async function pick(page: Page, name: '本机会话' | '其他主机', option: R
   await expect(row).toBeVisible(slow);
   await (kind === 'touch' ? row.tap() : row.click());
 }
+
+export async function checkMentionStarted(page: Page, request: APIRequestContext, kind: Kind) {
+  await openComposerSession(page, request);
+  const started = { id: sessionId(30), ago: 1, title: '派出去的排查', workspace: '/w/polyforge', startedBy: 'seed-pi' };
+  await routeSessions(page, undefined, [started]);
+  const message = box(page);
+  const here = group(page, '本机会话');
+  const startedName = here.locator('.composer-menu-name', { hasText: '派出去的排查' });
+  await message.pressSequentially('@');
+  await expect(here.locator('.composer-menu-name')).toHaveCount(firstRows(kind), slow);
+  await expect(startedName).toHaveCount(0);
+  await message.pressSequentially('派出去');
+  await expect(here.locator('.composer-menu-name')).toHaveText(['派出去的排查'], slow);
+  for (const _ of '派出去') await message.press('Backspace');
+  await expect(here.locator('.composer-menu-name')).toHaveCount(firstRows(kind), slow);
+  await expect(startedName).toHaveCount(0);
+  await message.pressSequentially('派出去');
+  await pick(page, '本机会话', /派出去的排查/, kind);
+  await expect(message).toHaveValue('@派出去的排查 ');
+  await expect(chips(page)).toHaveText(['要联系的会话 · 派出去的排查（本机）']);
+}
+
 const sentText = (item: Request) => item.postDataJSON().message as string;
 const line = (name: string, place: string, address: string, profile = '') =>
   `- ${name}（${place}），地址 ${address}：用 \`pf ${profile}msg send --to ${address} --text "要说的话"\` 联系，回信会送到本会话。`;

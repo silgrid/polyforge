@@ -2,7 +2,7 @@
 import { test } from '@playwright/test';
 import {
   checkCompactGuards, checkComposingKeys, checkEditedDraft, checkFileMenu, checkPaletteWithoutHostList, checkCommandlessPalette, checkSlashPalette,
-  checkMentionGroups, checkMentionLeftOut, checkMentionMark, checkMentionOnce, checkMentionRemoved, checkMentionRestored, checkMentionSearch, checkMentionSent,
+  checkMentionGroups, checkMentionLeftOut, checkMentionMark, checkMentionOnce, checkMentionRemoved, checkMentionRestored, checkMentionSearch, checkMentionSent, checkMentionStarted,
   checkMentionWithoutAihub, checkTruncatedIndex,
 } from './composer-menus.ts';
 
@@ -44,6 +44,10 @@ test('mention a session: an empty @ lists eight of this host\'s, the other hosts
 
 test('mention a session: one that two AIHubs know is listed once, and the arrows go on past it', async ({ page, request }) => {
   await checkMentionOnce(page, request);
+});
+
+test('mention a session: a started one stays out of an empty @, appears when its name is typed, and goes again when cleared', async ({ page, request }) => {
+  await checkMentionStarted(page, request, 'keys');
 });
 
 test('mention a session: typing searches by session, host, teammate and project, and a late answer is dropped', async ({ page, request }, info) => {

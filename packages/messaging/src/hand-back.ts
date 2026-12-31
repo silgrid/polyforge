@@ -22,7 +22,7 @@ export type SessionNow = {
   answers(since: string): { opener: string; text: string; aside?: true }[];
 };
 /** `why`: what cut a task off, by the id of its letter. */
-type State = { why: Map<string, string>; error?: string; resetsAt?: number; ended?: boolean; timer?: NodeJS.Timeout; halting?: boolean };
+type State = { why: Map<string, string>; error?: string; resetsAt?: number; ended?: boolean; timer?: NodeJS.Timeout; halts: number };
 
 const stoppedWords = '被停止了，没做完。';
 const afterBackgroundMs = 2_000;
@@ -51,11 +51,11 @@ const report = (words: string, why?: string) => why ? `${why}${words && `\n\n停
 export function createHandBack({ mailbox, session, letters, log, takesOver }: {
   mailbox(): Pick<ReturnType<typeof createMailbox>, 'local' | 'lettersIn' | 'repliedBy' | 'halt' | 'goOn' | 'flush' | 'passOn' | 'taken' | 'takeBack'>; session(id: string): SessionNow | undefined;
   letters(): Pick<Progress, 'failed' | 'over'>; log(line: string): void;
-  /** Whether the next model of its agent takes over from a session that failed. */
-  takesOver(id: string, fault: { error: string; resetsAt?: number }): boolean;
+  /** Whether the next model of its agent takes over from a session that failed; none does while it is `stopping`. */
+  takesOver(id: string, fault: { error: string; resetsAt?: number }, stopping: boolean): boolean;
 }) {
   const states = new Map<string, State>();
-  const stateOf = (id: string) => states.get(id) ?? states.set(id, { why: new Map() }).get(id)!;
+  const stateOf = (id: string) => states.get(id) ?? states.set(id, { why: new Map(), halts: 0 }).get(id)!;
   const boxOf = (id: string): LocalAddress => `session:${id}`;
 
   const tasksOf = (id: string) => mailbox().lettersIn(boxOf(id)).filter(row => row.task && row.status === 'delivered');
@@ -89,9 +89,9 @@ export function createHandBack({ mailbox, session, letters, log, takesOver }: {
 
   async function halted<T>(id: string, run: (state: State) => Promise<T>): Promise<T> {
     const state = stateOf(id);
-    state.halting = true;
+    state.halts += 1;
     try { return await run(state); } finally {
-      state.halting = false;
+      state.halts -= 1;
       await attempt(id);
       void mailbox().flush(boxOf(id));
     }
@@ -101,8 +101,8 @@ export function createHandBack({ mailbox, session, letters, log, takesOver }: {
   async function attempt(id: string): Promise<void> {
     const child = session(id);
     if (!child || child.running) return;
-    const { why, timer, halting } = stateOf(id);
-    if (timer || halting || mailbox().lettersIn(boxOf(id)).some(row => row.id.startsWith('go-on:') && row.status === 'pending')) return;
+    const { why, timer, halts } = stateOf(id);
+    if (timer || halts > 0 || mailbox().lettersIn(boxOf(id)).some(row => row.id.startsWith('go-on:') && row.status === 'pending')) return;
     letters().over(id);
     if (child.background.length) return;
     const tasks = unanswered(id), asked = tasks.at(-1);
@@ -151,7 +151,7 @@ export function createHandBack({ mailbox, session, letters, log, takesOver }: {
       const failed = state.error && !(aborted && child.stopped) ? `出错停下了：${state.error}` : aborted ? stoppedWords : undefined;
       const { error, resetsAt } = state, open = unanswered(id), asked = mailbox().lettersIn(boxOf(id)).find(row => row.id === opener && row.task);
       state.error = undefined;
-      if (failed && error && !child.stopped && (asked || (open.length > 0 && worksOn(open, opener))) && takesOver(id, { error, resetsAt })) {
+      if (failed && error && !child.stopped && (asked || (open.length > 0 && worksOn(open, opener))) && takesOver(id, { error, resetsAt }, state.halts > 0)) {
         if (asked) mailbox().taken(boxOf(id), asked.id);
         return;
       }

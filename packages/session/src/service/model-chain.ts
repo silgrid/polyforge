@@ -95,10 +95,10 @@ export function modelChain({ store, hostFor, holdSession, switching, choices, re
   return {
     pick, places, withdraw, atWork,
     /** A started session failed at its task: `true` when the next model takes it. */
-    takesOver(id: string, fault: Fault): boolean {
+    takesOver(id: string, fault: Fault, stopping: boolean): boolean {
       if (switching(id)) return true;
       const old = store.sessions.get(id)!, found = out(old, fault);
-      if (!found) return false;
+      if (!found || stopping) return false;
       store.update(old, { inFlight: true });
       holdSession(id, move(old, found).catch(words).then(async why => {
         if (why !== undefined) {

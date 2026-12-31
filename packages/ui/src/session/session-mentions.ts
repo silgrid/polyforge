@@ -2,7 +2,7 @@ import { agentName, agentPlace, butlerName, mentionMark } from '@polyforge/contr
 import type { AihubAgents, LocalAgent } from '@polyforge/contract/host';
 
 export type SessionMention = { address: string; profile?: string; name: string; place: string };
-export type MentionRow = SessionMention & { projects: string[]; at?: number; workItem?: string };
+export type MentionRow = SessionMention & { projects: string[]; at?: number; workItem?: string; started?: true };
 
 const autoName = 40;
 const oneLine = (name: string) => name.replace(/\s+/g, ' ').trim();
@@ -11,9 +11,15 @@ export function localMentions(agents: readonly LocalAgent[], self: string): Ment
   return agents.filter(agent => agent.session !== self).map(agent => ({
     address: agent.address, place: '本机', projects: agent.projects, ...(agent.lastMessageAt !== undefined && { at: agent.lastMessageAt }),
     ...(agent.workItem && { workItem: agent.workItem }),
+    ...(agent.startedBy && { started: true as const }),
     name: agent.role === 'butler' ? agent.workItem ? butlerName(agent.workItem) : '票管家'
       : agent.title ?? Array.from(oneLine(agent.name)).slice(0, autoName).join(''),
   })).sort((a, b) => (b.at ?? 0) - (a.at ?? 0));
+}
+
+export function visibleLocalMentions(rows: readonly MentionRow[], query: string): MentionRow[] {
+  if (query.trim() === '') return rows.filter(row => !row.started);
+  return rows.filter(row => mentionMatches(row, query));
 }
 
 export function aihubMentions({ agents, me, profile }: AihubAgents): MentionRow[] {
