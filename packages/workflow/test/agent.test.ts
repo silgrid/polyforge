@@ -15,7 +15,8 @@ test('AGENT.md reads as models, access and a prompt, each of them optional, and 
   assert.equal(formatAgent(parseAgent(agent)), agent);
   for (const nothing of [undefined, '', '\n']) assert.deepEqual(parseAgent(nothing), { prompt: '' });
   assert.deepEqual(parseAgent('只有提示词。\n'), { prompt: '只有提示词。' });
-  assert.deepEqual([formatAgent({ prompt: '' }), formatAgent({ models: [], prompt: '只有提示词。' })], ['', '只有提示词。']);
+  assert.deepEqual([formatAgent({ prompt: '' }), formatAgent({ prompt: '只有提示词。' })], ['', '只有提示词。']);
+  for (const kept of [{ models: [], prompt: '没有自己的模型。' }, { prompt: '---\n画一条线开头。' }]) assert.deepEqual(parseAgent(formatAgent(kept)), kept);
   assert.throws(() => parseAgent('---\naccess: guard\n---\n'), /AGENT\.md 格式错误（可用：allow-all、look）: AGENT\.md\.access/);
   assert.throws(() => parseAgent('---\nmodels: [nope]\n---\n'), /AGENT\.md 格式错误: AGENT\.md\.models\[0\]/);
   assert.throws(() => parseAgent('---\nmodel: pi:a/b\n---\n'), /AGENT\.md\.model \(allowed: models, access\)/);

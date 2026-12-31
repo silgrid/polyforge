@@ -23,6 +23,7 @@ const own = (page: Page) => page.getByRole('region', { name: '按项目单独设
 const projectOf = (page: Page, name = 'polyforge') => own(page).getByRole('group', { name, exact: true });
 const foldOf = (page: Page, name = 'polyforge') => projectOf(page, name).getByRole('button', { name: new RegExp(`^${name}`) });
 const note = (page: Page) => own(page).getByRole('textbox', { name: '补充说明', exact: true });
+const saveNote = (page: Page) => own(page).getByRole('button', { name: '保存', exact: true });
 const step = (page: Page, id: string) => own(page).getByRole('region', { name: `步骤 ${id}`, exact: true });
 const agentModels = (page: Page) => own(page).getByRole('group', { name: '智能体的模型', exact: true });
 
@@ -63,8 +64,8 @@ async function openAgentModels(page: Page, harnessCatalogs: Record<string, unkno
 }
 
 const agentFile = '---\nmodels:\n  - pi:fixture/swift\naccess: look\n---\n先跑测试。';
-const teamLanes = () => [workflowLane('team', 'workspace', [{ id: 'build', run: 'session', brief: 'steps/build.md' }], undefined,
-  { 'steps/build.md': '照说明做。', 'AGENT.md': agentFile }), ...stepLanes];
+const teamLanes = () => [{ ...workflowLane('team', 'workspace', [{ id: 'build', run: 'session', brief: 'steps/build.md' }], undefined,
+  { 'steps/build.md': '照说明做。', 'AGENT.md': agentFile }), id: 'wf_0123456789abcdef' }, ...stepLanes];
 const startAgent = (page: Page) => page.getByRole('region', { name: '启动智能体', exact: true });
 const rowOf = (page: Page, text: string) => startAgent(page).locator('.pf-set-row').filter({ hasText: text });
 
@@ -77,6 +78,7 @@ test('the start agent is changed in the edit page: the preview tells it alone, s
   await expect(detail(page).getByRole('region', { name: '步骤说明' })).not.toContainText('AGENT.md');
 
   await detail(page).getByRole('button', { name: '编辑', exact: true }).click();
+  await expect(own(page)).toHaveCount(0);
   const files = page.getByRole('navigation', { name: '副本文件' });
   await expect(files.getByRole('button')).toHaveText(['正文 · LANE.md', 'steps/build.md']);
   const prompt = startAgent(page).getByRole('textbox', { name: '提示词', exact: true });
@@ -112,6 +114,62 @@ test('the start agent is changed in the edit page: the preview tells it alone, s
   await expect(page.getByRole('region', { name: '与当前对比' })).toContainText('启动智能体的提示词 第 1 行');
 });
 
+const editTeam = async (page: Page, agent: string) => {
+  const files = { 'steps/build.md': '照说明做。', 'AGENT.md': agent };
+  await openFlow(page, { lanes: [workflowLane('team', 'workspace', [{ id: 'build', run: 'session', brief: 'steps/build.md' }], undefined, files)] }, 'team');
+  const written: string[] = [];
+  page.on('request', request => {
+    const body = request.method() === 'PUT' && request.url().includes('/api/lanes/copies/') ? request.postDataJSON() as { path: string; content: string } : undefined;
+    if (body?.path === 'AGENT.md') written.push(body.content);
+  });
+  return written;
+};
+const edit = (page: Page) => detail(page).getByRole('button', { name: '编辑', exact: true }).click();
+const promptBox = (page: Page) => startAgent(page).getByRole('textbox', { name: '提示词', exact: true });
+const accessBox = (page: Page) => startAgent(page).getByRole('combobox', { name: '权限', exact: true });
+
+test('a prompt with rules of its own under an empty head is shown whole and kept when only the permission changes', async ({ page }) => {
+  const prompt = '正文\n\n---\n尾';
+  const written = await editTeam(page, `---\n---\n${prompt}`);
+  await expect(startAgent(page).locator('.wf-markdown')).toContainText('正文');
+  await expect(startAgent(page).locator('.wf-markdown')).toContainText('尾');
+  await edit(page);
+  await expect(promptBox(page)).toHaveValue(prompt);
+  await accessBox(page).selectOption('look');
+  await expect.poll(() => written.at(-1)).toBe(`---\naccess: look\n---\n${prompt}`);
+});
+
+test('a start agent file that cannot be read is mended as it is written, and nothing in it turns into a default', async ({ page }) => {
+  const broken = '---\naccess: look\nmodels: nope\n---\n先跑测试。';
+  const written = await editTeam(page, broken);
+  await expect(startAgent(page).getByRole('alert')).toContainText('AGENT.md.models');
+  await expect(startAgent(page)).toContainText('access: look');
+  await expect(startAgent(page)).not.toContainText('全部放行');
+  await edit(page);
+  const whole = startAgent(page).getByRole('textbox', { name: 'AGENT.md 原文', exact: true });
+  await expect(whole).toHaveValue(broken);
+  await expect(promptBox(page)).toHaveCount(0);
+  await expect(accessBox(page)).toHaveCount(0);
+  await expect(startAgent(page).getByRole('button')).toHaveCount(0);
+  await whole.fill(broken.replace('先跑测试。', '先跑测试，再开工。'));
+  await expect.poll(() => written.at(-1)).toBe(broken.replace('先跑测试。', '先跑测试，再开工。'));
+  await whole.fill('---\naccess: look\n---\n先跑测试，再开工。');
+  await expect(promptBox(page)).toHaveValue('先跑测试，再开工。');
+  await expect(accessBox(page)).toHaveValue('look');
+});
+
+test('a start agent told to use no model of its own keeps saying so when its prompt changes, and the preview tells it from following the host', async ({ page }) => {
+  const written = await editTeam(page, '---\nmodels: []\n---\n先跑测试。');
+  await expect(rowOf(page, '模型')).toContainText('Pi 默认模型');
+  await expect(rowOf(page, '模型')).not.toContainText('跟随');
+  await edit(page);
+  await promptBox(page).fill('先跑测试，再开工。');
+  await expect.poll(() => written.at(-1)).toBe('---\nmodels: []\n---\n先跑测试，再开工。');
+  await startAgent(page).getByRole('button', { name: '改回跟随主机', exact: true }).click();
+  await page.getByRole('button', { name: '保存', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: '保存 team？' }).getByRole('listitem').first()).toHaveText('启动智能体的模型：Pi 默认模型 → 跟随主机');
+});
+
 test('a start agent that says nothing follows the host and is allowed all; a built-in workflow only shows it', async ({ page }) => {
   await openFlow(page, { tiers: [{ id: 'default', name: 'default', candidates: ['pi:gateway-fixture/swift'] }] });
   await expect(startAgent(page)).toContainText('没有另外写，只用内置手册。');
@@ -130,7 +188,7 @@ test('a project\'s own note, model and step settings are kept apart from other p
   await expect(own(page)).toContainText('只存在这台主机上');
   for (const text of ['下一次启动时生效', '新的运行', '手动重启它']) await expect(projectOf(page)).toContainText(text);
   await note(page).fill('只改 packages/ui。\n先问我。');
-  await note(page).press('Enter');
+  await saveNote(page).click();
   await expect.poll(() => puts.length).toBe(1);
   await agentModels(page).getByRole('button', { name: '单独设置', exact: true }).click();
   await agentModels(page).getByRole('button', { name: '添加模型', exact: true }).click();
@@ -141,7 +199,7 @@ test('a project\'s own note, model and step settings are kept apart from other p
   await step(page, 'build').getByLabel('audit', { exact: true }).press('Enter');
   await expect.poll(() => puts.length).toBe(3);
   await note(page).fill('只改 packages/ui。');
-  await note(page).press('Enter');
+  await saveNote(page).click();
   await expect.poll(() => puts.length).toBe(4);
   expect(puts[3]).toEqual({ settings: { default_workflow: 'demo', workflows: { ...other, develop: {
     agent: { note: '只改 packages/ui。', models: ['pi:fixture/swift'] }, step: { build: { params: { audit: 'off' } } } } } }, expected_rev: '5' });
@@ -224,6 +282,13 @@ test('a project whose settings have a problem says why and where, and opens its 
   const settings = page.getByRole('dialog', { name: '设置', exact: true });
   await expect(settings.getByRole('heading', { name: 'polyforge', exact: true })).toBeVisible();
   await expect(settings.getByRole('tab', { name: '概况', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await settings.getByRole('button', { name: '清掉', exact: true }).click();
+  await expect(settings.getByRole('button', { name: '清掉', exact: true })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(settings).toHaveCount(0);
+  await expect(own(page)).toContainText('还没有项目单独设置，都用默认的。');
+  await addProject(page);
+  await expect(note(page)).toBeVisible();
 });
 
 test('step effort is saved, shown again and cleared', async ({ page }, info) => {
@@ -704,4 +769,99 @@ test('a followed model stays on one line with 「单独设置」 where both fit,
   expect(wrapped.length).toBeGreaterThan(1);
   for (const line of wrapped.slice(0, -1)) expect(line).toMatch(/·$/);
   expect(wrapped.join(' ')).toBe(text);
+});
+
+const mergeLanes = [workflowLane('develop', 'factory', [{ id: 'build', run: 'session' }, { id: 'merge', run: 'tool:merge' }])];
+const skip = (page: Page, id: string) => step(page, id).getByRole('switch', { name: '跳过', exact: true });
+const pick = (page: Page, id: string) => own(page).getByRole('button', { name: `步骤 ${id}`, exact: true }).click();
+
+async function holdPuts(page: Page) {
+  let release = () => {};
+  const held = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/api/projects/default/polyforge/settings', async route => {
+    if (route.request().method() === 'PUT') await held;
+    await route.fallback();
+  });
+  return () => release();
+}
+
+test('two quick changes and a change from another window: neither is written over it, both are said to be unsaved, and trying again works', async ({ page }) => {
+  const puts = settingsPuts(page);
+  await openOwn(page, { lanes: mergeLanes });
+  const release = await holdPuts(page);
+  await skip(page, 'build').click();
+  await pick(page, 'merge');
+  await skip(page, 'merge').click();
+  await expect.poll(() => puts.length).toBe(1);
+  const theirs = { workflows: { develop: { step: { merge: { by: 'human' } } } } };
+  expect((await seedProject(page, theirs, 7)).ok()).toBe(true);
+  release();
+  const row = foldOf(page);
+  await expect(row).toContainText('步骤 build 没保存：项目设置已被他人修改，已重新读取，请重试。');
+  await expect(row).toContainText('步骤 merge 没保存：项目设置已被他人修改，已重新读取，请重试。');
+  await expect(step(page, 'merge').getByRole('switch', { name: '人工合并', exact: true })).toBeChecked();
+  expect(puts.map(put => put.expected_rev)).toEqual(['2']);
+
+  await pick(page, 'build');
+  await skip(page, 'build').click();
+  await expect.poll(() => puts[1]).toEqual({ settings: { workflows: { develop: { step: { merge: { by: 'human' }, build: { skip: true } } } } }, expected_rev: '7' });
+  await expect(row).not.toContainText('步骤 build 没保存');
+  await expect(row).toContainText('步骤 merge 没保存');
+});
+
+test('a change that could not be saved stays named on its project after another step is chosen and the project is folded', async ({ page }) => {
+  await openOwn(page, { lanes: mergeLanes });
+  await page.route('**/api/projects/default/polyforge/settings', route => route.request().method() === 'PUT'
+    ? route.fulfill({ status: 500, json: { error: '磁盘满了。' } }) : route.fallback());
+  await skip(page, 'build').click();
+  await pick(page, 'merge');
+  await expect(foldOf(page)).toContainText('步骤 build 没保存：磁盘满了。');
+  await foldOf(page).click();
+  await expect(note(page)).toHaveCount(0);
+  await expect(foldOf(page)).toContainText('步骤 build 没保存：磁盘满了。');
+});
+
+test('settings this host no longer has that cannot be deleted say why in the question, which can be answered again', async ({ page }) => {
+  await openFlow(page, { settings: { workflows: { gone: { agent: { note: '旧的' } } } } });
+  let fail = true;
+  await page.route('**/api/projects/default/polyforge/settings', route => fail && route.request().method() === 'PUT'
+    ? route.fulfill({ status: 500, json: { error: '磁盘满了。' } }) : route.fallback());
+  await own(page).getByRole('button', { name: '删除 polyforge：gone', exact: true }).click();
+  const ask = page.getByRole('dialog', { name: '删除 polyforge：gone 的单独设置？', exact: true });
+  await ask.getByRole('button', { name: '删除', exact: true }).click();
+  await expect(ask.getByRole('alert')).toHaveText('磁盘满了。');
+  fail = false;
+  await ask.getByRole('button', { name: '删除', exact: true }).click();
+  await expect(ask).toHaveCount(0);
+  await expect(own(page).getByRole('list', { name: '本机不可用的设置', exact: true })).toHaveCount(0);
+});
+
+test('a project told to use no model of its own keeps saying so when its note changes', async ({ page }) => {
+  const puts = settingsPuts(page);
+  await openOwn(page, { settings: { workflows: { develop: { agent: { models: [] } } } } });
+  await expect(foldOf(page)).toContainText('Pi 默认模型');
+  await note(page).fill('先问我。');
+  await saveNote(page).click();
+  await expect.poll(() => puts.map(put => put.settings)).toEqual([{ workflows: { develop: { agent: { models: [], note: '先问我。' } } } }]);
+  await expect(agentModels(page)).toContainText('没有模型：直接用 Pi 默认模型');
+});
+
+test('a note is saved by its button only, and one not saved yet is still there after folding and choosing another project', async ({ page }) => {
+  const puts = settingsPuts(page);
+  await openOwn(page);
+  await expect(saveNote(page)).toBeDisabled();
+  await note(page).fill('第一行');
+  await note(page).press('Enter');
+  await note(page).pressSequentially('第二行');
+  await foldOf(page).click();
+  await expect(foldOf(page)).toContainText('补充说明还没保存');
+  await addProject(page, 'workbench');
+  await expect(note(page)).toHaveValue('');
+  await foldOf(page).click();
+  await expect(note(page)).toHaveValue('第一行\n第二行');
+  expect(puts).toEqual([]);
+  await saveNote(page).click();
+  await expect.poll(() => puts.map(put => put.settings)).toEqual([{ workflows: { develop: { agent: { note: '第一行\n第二行' } } } }]);
+  await expect(foldOf(page)).not.toContainText('还没保存');
+  await expect(saveNote(page)).toBeDisabled();
 });

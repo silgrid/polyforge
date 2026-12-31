@@ -3,24 +3,25 @@ import type { ReactNode } from 'react';
 import { errorText } from '@polyforge/contract';
 import type { AgentSettings, LaneEntry, LaneHeader, LaneStep, ProjectsList, StepSettings, WorkflowSettings } from '@polyforge/contract';
 import { projectLabel, usePhone, useProjectSettings, useScopedRead, withoutEmpty, type ProjectSettingsState } from '@polyforge/ui/kit/browser';
-import { AddRow, ConfirmDialog, Dotted, FoldRow, GroupField, GroupSelect, InlineField, InlineGroup, InlineSwitch, ReadState, RemoveButton,
+import { AddRow, Button, ConfirmDialog, Dotted, ErrorDetail, FoldRow, GroupSelect, InlineField, InlineSwitch, ReadState, RemoveButton,
   SettingBlock, SettingRow } from '@polyforge/ui/kit/components';
 import { ChainField, chainText, type SettingsModelProps } from '@polyforge/ui/models';
-import { StepStrip, stepUsesSession } from '../index.ts';
+import { StepStrip, piDefault, stepUsesSession } from '../index.ts';
 
 export type OwnSettings = {
-  readProjects: (signal: AbortSignal) => Promise<ProjectsList>;
+  readProjects: (signal: AbortSignal) => Promise<ProjectsList>; settingsOpen?: boolean;
   catalogs: SettingsModelProps['harnessCatalogs']; hostModels?: readonly string[];
   onOpenConnections?: () => void; onOpenProject?: (cell: string, project: string) => void;
 };
 type Project = { key: string; cell: string; name: string; label: string };
+type Kept = { note?: string; failed: Record<string, string> };
 
 type FollowSource = { label: string; models?: readonly string[] };
 
 export function followText(source: FollowSource, catalogs: SettingsModelProps['harnessCatalogs']) {
   if (source.models === undefined) return `跟随${source.label}`;
   const first = source.models[0];
-  return `跟随${source.label} · ${first ? chainText(first, catalogs) : 'Pi 默认模型'}`;
+  return `跟随${source.label} · ${first ? chainText(first, catalogs) : piDefault}`;
 }
 
 export function FollowChain({ label, own, source, catalogs, pending, addLabel, removeTitle, onWrite, onOpenConnections }: {
@@ -133,12 +134,24 @@ function StepCard({ id, stepDef, laneParams, step, catalogs, saving, hostModels,
 
 function UnavailableRow({ label, saving, onRemove }: { label: string; saving: boolean; onRemove: () => Promise<void> }) {
   const [removing, setRemoving] = useState(false);
+  const [error, setError] = useState<string>();
+  function ask() {
+    setError(undefined);
+    setRemoving(true);
+  }
+  async function remove() {
+    setError(undefined);
+    try {
+      await onRemove();
+      setRemoving(false);
+    } catch (failure) { setError(errorText(failure)); }
+  }
   return <li className="wf-own-gone-row" aria-label={`本机不可用：${label}`}>
     <span>本机不可用：{label}</span>
-    <RemoveButton label={`删除 ${label}`} disabled={saving} onClick={() => setRemoving(true)} />
+    <RemoveButton label={`删除 ${label}`} disabled={saving} onClick={ask} />
     {removing && <ConfirmDialog danger busy={saving} confirmLabel="删除" title={`删除 ${label} 的单独设置？`}
-      message={<p>删除后用主机或工作流的默认值。</p>}
-      onConfirm={() => { void onRemove().then(() => setRemoving(false), () => undefined); }}
+      message={<><p>删除后用主机或工作流的默认值。</p>{error && <ErrorDetail className="wf-error">{error}</ErrorDetail>}</>}
+      onConfirm={() => void remove()}
       onCancel={() => setRemoving(false)} />}
   </li>;
 }
@@ -155,13 +168,32 @@ const saveStep = (state: ProjectSettingsState, lane: string, id: string, change:
     return { ...flow, step: withoutEmpty({ ...others, ...(next && { [id]: next }) }) };
   });
 
-function ReadSettings({ project, onState }: { project: Project; onState: (key: string, state: ProjectSettingsState) => void }) {
-  const state = useProjectSettings(project.cell, project.name, 0);
+function ReadSettings({ project, settingsOpen, onState }: { project: Project; settingsOpen?: boolean; onState: (key: string, state: ProjectSettingsState) => void }) {
+  const state = useProjectSettings(project.cell, project.name, Number(settingsOpen));
   useEffect(() => onState(project.key, state), [state.record, state.loading, state.saving, state.error]);
   return null;
 }
 
-function ProjectRow({ project, state, name, header, models, settings, open, onOpen }: {
+function NoteField({ stored, draft, saving, onDraft, onSave }: {
+  stored: string; draft?: string; saving: boolean; onDraft: (note?: string) => void; onSave: (note: string) => void;
+}) {
+  const value = draft ?? stored;
+  const change = (next: string) => onDraft(next === stored ? undefined : next);
+  return <SettingBlock>
+    <label className="pf-inline-stack">
+      <span className="pf-inline-stack-label">补充说明</span>
+      <textarea className="pf-inline-input" aria-label="补充说明" placeholder="可以不写" value={value}
+        rows={Math.min(8, Math.max(2, value.split('\n').length))} onChange={event => change(event.target.value)} />
+    </label>
+    <div className="wf-own-note-foot">
+      <span>接在提示词后面，它下一次启动时生效。</span>
+      <Button size="small" kind="primary" disabled={draft === undefined || saving} onClick={() => onSave(value)}>保存</Button>
+    </div>
+  </SettingBlock>;
+}
+
+function ProjectRow({ project, state, name, header, models, settings, open, onOpen, kept, onKeep }: {
+  kept: Kept; onKeep: (change: (held: Kept) => Kept) => void;
   project: Project; state: ProjectSettingsState; name: string; header: LaneHeader; models?: readonly string[];
   settings: OwnSettings; open: boolean; onOpen: (open: boolean) => void;
 }) {
@@ -180,23 +212,47 @@ function ProjectRow({ project, state, name, header, models, settings, open, onOp
   const flow = record.settings.workflows?.[name];
   const { note, models: own } = flow?.agent ?? {};
   const changed = header.steps.filter(({ id }) => flow?.step?.[id]).map(({ id }) => id);
-  const facts = [note && '有补充说明', own?.[0] && chainText(own[0], catalogs), changed.length && `改了 ${changed.join('、')}`].filter(Boolean).join(' · ');
-  const saveAgent = (patch: AgentSettings) => saveFlow(state, name, held => ({ ...held, agent: withoutEmpty({ ...held.agent, ...patch }) }));
+  const chain = own && (own[0] ? chainText(own[0], catalogs) : piDefault);
+  const facts = [note && '有补充说明', !open && kept.note !== undefined && '补充说明还没保存', chain, changed.length && `改了 ${changed.join('、')}`].filter(Boolean).join(' · ');
+  async function attempt(label: string, save: () => Promise<void>) {
+    try {
+      await save();
+      onKeep(({ failed: { [label]: _, ...failed }, ...held }) => ({ ...held, failed }));
+    } catch (failure) {
+      onKeep(held => ({ ...held, failed: { ...held.failed, [label]: errorText(failure) } }));
+      throw failure;
+    }
+  }
+  const saveAgent = (label: string, patch: AgentSettings) => attempt(label, () =>
+    saveFlow(state, name, held => ({ ...held, agent: withoutEmpty({ ...held.agent, ...patch }) })));
+  async function saveNote(written: string) {
+    try {
+      await saveAgent('补充说明', { note: written.trim() || undefined });
+      onKeep(held => held.note === written ? { ...held, note: undefined } : held);
+    } catch {}
+  }
+  const failures = Object.entries(kept.failed);
   const picked = header.steps.find(({ id }) => id === step) ?? header.steps[0];
   async function drop() {
     setError(undefined);
-    try { if (flow) await saveFlow(state, name, () => ({})); onOpen(false); } catch (failure) { setError(errorText(failure)); }
+    try {
+      if (flow) await saveFlow(state, name, () => ({}));
+      onKeep(() => nothingKept);
+      onOpen(false);
+    } catch (failure) { setError(errorText(failure)); }
   }
-  return <FoldRow role="group" aria-label={project.label} name={<span>{project.label}<small><Dotted text={facts || '还没改什么'} /></small></span>} open={open} onToggle={() => onOpen(!open)}>
-    <SettingBlock>
-      <InlineGroup keepOnLeave label="补充说明" values={{ note: note ?? '' }} onSave={draft => saveAgent({ note: draft.note || undefined })}>
-        <GroupField name="note" label="补充说明" multiline placeholder="可以不写" description="接在提示词后面，它下一次启动时生效。" />
-      </InlineGroup>
-    </SettingBlock>
+  const title = <span>
+    {project.label}
+    <small><Dotted text={facts || '还没改什么'} /></small>
+    {failures.map(([label, why]) => <small key={label} className="wf-own-failed" role="alert">{label} 没保存：{why}</small>)}
+  </span>;
+  return <FoldRow role="group" aria-label={project.label} name={title} open={open} onToggle={() => onOpen(!open)}>
+    <NoteField stored={note ?? ''} draft={kept.note} saving={saving} onDraft={draft => onKeep(held => ({ ...held, note: draft }))}
+      onSave={written => void saveNote(written)} />
     <div role="group" className="wf-own-model" aria-label="智能体的模型">
       <FollowChain label={<>智能体的模型<small>新的运行用它；在跑的，手动重启它才换。</small></>} own={own} source={{ label: '默认', models }}
         catalogs={catalogs} pending={saving} addLabel="添加模型" removeTitle="从智能体的模型里删除？"
-        onWrite={next => saveAgent({ models: next && [...next] })} onOpenConnections={onOpenConnections} />
+        onWrite={next => saveAgent('智能体的模型', { models: next && [...next] })} onOpenConnections={onOpenConnections} />
     </div>
     <SettingBlock className="wf-own-steps">
       <h3>步骤 <small>新的运行才用。</small></h3>
@@ -204,11 +260,14 @@ function ProjectRow({ project, state, name, header, models, settings, open, onOp
         onSelect={index => setStep(header.steps[index]?.id)} />
     </SettingBlock>
     {picked && <StepCard key={picked.id} id={picked.id} stepDef={picked} laneParams={header.params} step={flow?.step?.[picked.id] ?? {}}
-      catalogs={catalogs} saving={saving} hostModels={hostModels} onChange={change => saveStep(state, name, picked.id, change)}
+      catalogs={catalogs} saving={saving} hostModels={hostModels} onChange={change => attempt(`步骤 ${picked.id}`, () => saveStep(state, name, picked.id, change))}
       onOpenConnections={onOpenConnections} />}
     <SettingRow label={<button type="button" className="pf-set-link" disabled={saving} onClick={() => void drop()}>不再单独设置 {project.label}</button>} error={error} />
   </FoldRow>;
 }
+
+const nothingKept: Kept = { failed: {} };
+const keeps = ({ note, failed }: Kept) => note !== undefined || Object.keys(failed).length > 0;
 
 export function WorkflowProjects({ name, header, models, lanes, settings }: {
   name: string; header: LaneHeader; models?: readonly string[]; lanes: readonly LaneEntry[]; settings: OwnSettings;
@@ -217,6 +276,9 @@ export function WorkflowProjects({ name, header, models, lanes, settings }: {
   const { current, loading, refresh } = useScopedRead('projects', true, settings.readProjects, errorText);
   const [states, setStates] = useState<Record<string, ProjectSettingsState>>({});
   const [open, setOpen] = useState<string>();
+  const [kept, setKept] = useState<Record<string, Kept>>({});
+  const keptOf = (key: string) => kept[key] ?? nothingKept;
+  const keep = (key: string, change: (held: Kept) => Kept) => setKept(previous => ({ ...previous, [key]: change(previous[key] ?? nothingKept) }));
   const onState = useCallback((key: string, state: ProjectSettingsState) => setStates(previous => ({ ...previous, [key]: state })), []);
   const cells = current?.data?.cells ?? [];
   const projects = cells.flatMap(cell => (cell.projects ?? []).map(row => ({ key: `${cell.profile}/${row.name}`, cell: cell.profile, name: row.name,
@@ -225,7 +287,7 @@ export function WorkflowProjects({ name, header, models, lanes, settings }: {
     const state = states[project.key];
     return state && (state.record || state.error) ? [{ project, state, flows: state.record?.settings?.workflows ?? {} }] : [];
   });
-  const shown = read.filter(({ project, state, flows }) => !state.record?.settings || flows[name] || project.key === open);
+  const shown = read.filter(({ project, state, flows }) => !state.record?.settings || flows[name] || project.key === open || keeps(keptOf(project.key)));
   const rest = read.filter(row => !shown.includes(row));
   const gone = read.flatMap(({ project, state, flows }) => Object.entries(flows).flatMap(([lane, flow]) => {
     const label = `${project.label}：${lane}`;
@@ -235,13 +297,14 @@ export function WorkflowProjects({ name, header, models, lanes, settings }: {
   }));
   return <section className="wf-agent" aria-label="按项目单独设置">
     <h2>按项目单独设置</h2>
-    <p className="wf-muted">没写的都用默认的。只存在这台主机上，改了马上存，不进工作流版本。没有票的运行也用这些。</p>
-    {projects.map(project => <ReadSettings key={project.key} project={project} onState={onState} />)}
+    <p className="wf-muted">没写的都用默认的。只存在这台主机上，不进工作流版本，没有票的运行也用这些。补充说明要点「保存」，别的改了马上存。</p>
+    {projects.map(project => <ReadSettings key={project.key} project={project} settingsOpen={settings.settingsOpen} onState={onState} />)}
     {cells.map(cell => cell.issue && <p key={cell.profile} className="wf-muted">{cell.profile}：{cell.issue.error}</p>)}
     {!current?.data || read.length < projects.length
       ? <ReadState loading={loading || !current?.failure} error={current?.failure} what="项目设置" onRetry={refresh} />
       : <div className="wf-own-set pf-inline-scope" data-phone={phone || undefined}>
         {shown.map(({ project, state }) => <ProjectRow key={project.key} project={project} state={state} name={name} header={header} models={models}
+          kept={keptOf(project.key)} onKeep={change => keep(project.key, change)}
           settings={settings} open={project.key === open} onOpen={next => setOpen(next ? project.key : undefined)} />)}
         {rest.length > 0 && <>
           <SettingBlock><p className="pf-set-value">{shown.length ? `${rest.map(({ project }) => project.label).join('、')} 没单独设置，用默认的。`

@@ -27,6 +27,7 @@ export async function writeProjectSettings(profile: string, project: string,
   return settingsRecord(await settingsCall(pageProjectSettings.write, { params: { hub: profile, project }, body: input, signal }));
 }
 
+const changedElsewhere = '项目设置已被他人修改，已重新读取，请重试。';
 const failed = (error: unknown) => ({ error: errorText(error), detail: failureDetail(error) || undefined });
 
 export function useProjectSettings(profile: string, project: string, revision: number) {
@@ -36,6 +37,7 @@ export function useProjectSettings(profile: string, project: string, revision: n
   const [unsaved, setUnsaved] = useState<ReturnType<typeof failed>>();
   const turn = useRef(Promise.resolve());
   const newest = useRef<ProjectSettingsRecord>(undefined);
+  const conflicts = useRef(0);
   useLayoutEffect(() => { newest.current = current?.data; }, [current?.data]);
   const reload = () => { setUnsaved(undefined); refresh(); };
   const seen = useRef(revision);
@@ -47,7 +49,9 @@ export function useProjectSettings(profile: string, project: string, revision: n
 
   const save = (change: (settings: ProjectSettings) => ProjectSettings, clearing = false) => {
     const show = (record: ProjectSettingsRecord) => { newest.current = record; wrote(() => record); };
+    const asked = conflicts.current;
     const run = turn.current.then(async () => {
+      if (asked !== conflicts.current) throw new Error(changedElsewhere);
       const held = newest.current;
       const settings = clearing ? held?.problems?.rest : held?.settings;
       if (!held || !settings) throw new Error(held ? '项目设置有问题，修好后再改。' : '项目设置尚未读取。');
@@ -58,7 +62,8 @@ export function useProjectSettings(profile: string, project: string, revision: n
       } catch (failure) {
         if ((failure as { status?: number }).status === 409) {
           await readProjectSettings(profile, project).then(show, refresh);
-          throw new Error('项目设置已被他人修改，已重新读取，请重试。');
+          conflicts.current++;
+          throw new Error(changedElsewhere);
         }
         setUnsaved(failed(failure));
         throw failure;
@@ -74,6 +79,6 @@ export function useProjectSettings(profile: string, project: string, revision: n
 export type ProjectSettingsState = ReturnType<typeof useProjectSettings>;
 
 export function withoutEmpty<T extends object>(value: T): T | undefined {
-  const entries = Object.entries(value).filter(([, item]) => item !== undefined && item !== null && !(Array.isArray(item) && !item.length));
+  const entries = Object.entries(value).filter(([, item]) => item !== undefined && item !== null);
   return entries.length ? Object.fromEntries(entries) as T : undefined;
 }

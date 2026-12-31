@@ -19,6 +19,11 @@ const copyKindText: Record<LaneCopySummary['kind'], string> = { new: '新建', e
 type EntryDialog = { kind: 'new' | 'clone'; source?: string; name: string; summary: string; error?: string; busy?: boolean };
 type Discard = { copy: LaneCopySummary; busy?: boolean; error?: string; conflict?: boolean };
 
+function startModels(read: LaneRead, hostModels?: readonly string[]) {
+  const { agent } = readAgent(read.files[LANE_AGENT_FILE]);
+  return agent && (agent.models ?? hostModels);
+}
+
 export function WorkflowPage({ lanes, workspaces, blocked, registerUnsaved, ensureSession, renderSession, addToDraft, sessionShare, onSessionShare, settings,
   configure, runs }: Pick<ScopeActions, 'configure'> & {
   runs?: Omit<RunsPort, 'workspaces'>;
@@ -54,7 +59,7 @@ export function WorkflowPage({ lanes, workspaces, blocked, registerUnsaved, ensu
   const places = scope.options.flatMap(item => item.project ? [{ project: item.project, profile: item.profile, label: item.label }] : []);
   const selectedEntry = list.entries.find(entry => entry.name === selectedName);
   const projects = selectedEntry && detail.read && <WorkflowProjects key={`own-${selectedEntry.name}`} name={selectedEntry.name} header={detail.read.header}
-    models={readAgent(detail.read.files[LANE_AGENT_FILE]).agent.models ?? settings.hostModels} lanes={list.entries} settings={settings} />;
+    models={startModels(detail.read, settings.hostModels)} lanes={list.entries} settings={settings} />;
 
   const showDrafts = !readOnly && (copies.items.length > 0 || Boolean(copies.error));
   const pendingIds = new Set(list.entries.filter(entry => entry.pending && entry.id).map(entry => entry.id!));
@@ -240,7 +245,7 @@ export function WorkflowPage({ lanes, workspaces, blocked, registerUnsaved, ensu
         : editing ? <WorkflowEditor key={editing.copyId} title={editing.title} copyId={editing.copyId}
               harness={editing.harness} sessionShare={sessionShare} onSessionShare={onSessionShare}
               registerUnsaved={registerUnsaved} ensureSession={ensureSession} renderSession={renderSession} client={client}
-              settings={settings} projects={editing.copyId === selectedEntry?.id && projects}
+              settings={settings}
               onSaved={read => {
                 selectSaved(read);
                 closeEditor();

@@ -28,7 +28,13 @@ test('an analysis version key shows its version number, or the short hash when t
 
 test('laneBody strips the header and diffContent names equal content', () => {
   assert.equal(laneBody({ 'LANE.md': '---\nformat: 1\n---\n正文' }), '正文');
+  assert.equal(laneBody({ 'LANE.md': '---\n---\n正文\n\n---\n尾' }), '正文\n\n---\n尾');
   const header = { format: 1 as const, lane: 'a', summary: 's', steps: [] };
   assert.deepEqual(diffContent({ name: 'a', summary: 's', header, body: '正文', files: {} },
     { name: 'a', summary: 's', header, body: '正文', files: {} }), ['与当前内容没有内容差异']);
+});
+
+test('diffContent tells an empty model chain of the start agent from following the host', () => {
+  const content = (agent: string) => ({ header: { format: 1 as const, lane: 'a', summary: 's', steps: [] }, agent, files: {} });
+  assert.deepEqual(diffContent(content('---\nmodels: []\n---\n先问清。'), content('先问清。')), ['启动智能体的模型：Pi 默认模型 → 跟随主机']);
 });

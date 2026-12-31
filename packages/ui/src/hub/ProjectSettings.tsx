@@ -59,6 +59,7 @@ export function ProjectHandbook({ render, cell, project }: { render: NonNullable
   </>;
 }
 
+const listed = (rows: string[]) => rows.length ? rows : undefined;
 const memoryLists = [['record', '记下来'], ['skip', '不记']] as const;
 
 function MemoryTab({ state }: { state: ProjectSettingsState }) {
@@ -78,7 +79,7 @@ function MemoryTab({ state }: { state: ProjectSettingsState }) {
     <div className="pf-settings-actions">
       <Button kind="primary" disabled={action.pending || !unsaved} onClick={() => void action.run('save', async () => {
         await state.save(({ memory_policy: policy, ...rest }) => ({ ...rest, memory_policy: withoutEmpty({ ...policy,
-          ...(draft.record !== undefined && { record: lines(draft.record) }), ...(draft.skip !== undefined && { skip: lines(draft.skip) }) }) }));
+          ...(draft.record !== undefined && { record: listed(lines(draft.record)) }), ...(draft.skip !== undefined && { skip: listed(lines(draft.skip)) }) }) }));
         setDraft({});
       }, '已保存')}>保存</Button>
       {action.error ? <ErrorDetail className="pf-settings-error" detail={action.detail}>{action.error}</ErrorDetail>

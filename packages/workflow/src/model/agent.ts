@@ -8,9 +8,11 @@ const checkHead = configFields<Omit<LaneAgent, 'prompt'>>({
   access: (value, key) => configRequireValue(laneAgentAccess.some(name => name === value), key, `${reason}（可用：${laneAgentAccess.join('、')}）`),
 }, [], reason);
 
+const opensHead = /^---\r?(\n|$)/;
+
 export function parseAgent(md = ''): LaneAgent {
   const split = splitHead(md);
-  if (!split && /^---\r?(\n|$)/.test(md)) throw new Error(`${reason}：开头的 --- 没有结束的 ---`);
+  if (!split && opensHead.test(md)) throw new Error(`${reason}：开头的 --- 没有结束的 ---`);
   const { yaml, body } = split ?? { yaml: '', body: md };
   const head: Omit<LaneAgent, 'prompt'> = parse(yaml) ?? {};
   checkHead(head, 'AGENT.md');
@@ -18,6 +20,7 @@ export function parseAgent(md = ''): LaneAgent {
 }
 
 export function formatAgent({ models, access, prompt }: LaneAgent): string {
-  const head = { ...(models?.length && { models }), ...(access && { access }) };
-  return Object.keys(head).length ? `---\n${stringify(head)}---\n${prompt}` : prompt;
+  const head = { ...(models && { models }), ...(access && { access }) };
+  if (Object.keys(head).length) return `---\n${stringify(head)}---\n${prompt}`;
+  return opensHead.test(prompt) ? `---\n---\n${prompt}` : prompt;
 }

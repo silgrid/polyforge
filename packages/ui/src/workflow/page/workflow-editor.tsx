@@ -13,12 +13,12 @@ export type RegisterUnsaved = (part: { id: string; dirty: () => boolean }) => ()
 export type RenderWorkflowSession = (session: Session, copyId: string, onBusy: (busy: boolean) => void, statusTick?: number) => ReactNode;
 
 export function WorkflowEditor({ copyId, title, harness, registerUnsaved, ensureSession, renderSession,
-  sessionShare, onSessionShare, client, onSaved, onDiscarded, onBack, onAskTrial, settings, projects }: {
+  sessionShare, onSessionShare, client, onSaved, onDiscarded, onBack, onAskTrial, settings }: {
   copyId: string; title?: string; harness: Harness; registerUnsaved: RegisterUnsaved;
   ensureSession?: EnsureWorkflowSession; renderSession?: RenderWorkflowSession; client?: LaneClient;
   sessionShare?: number; onSessionShare?: (share: number) => void;
   onSaved?: (read: LaneRead) => void; onDiscarded?: () => void; onBack?: () => void;
-  onAskTrial?: (sessionId: string, trial: LaneTrial) => void; settings: OwnSettings; projects?: ReactNode;
+  onAskTrial?: (sessionId: string, trial: LaneTrial) => void; settings: OwnSettings;
 }) {
   const [state, setState] = useState<{ busy: boolean; session?: Session; error?: string }>({ busy: true });
   const [sessionBusy, setSessionBusy] = useState(false);
@@ -64,8 +64,8 @@ export function WorkflowEditor({ copyId, title, harness, registerUnsaved, ensure
         {client ? <WorkflowCopyEditor client={client} copyId={copyId} busy={sessionBusy}
           onDirty={dirty => { copyDirtyRef.current = dirty; }} onRunning={() => setStatusTick(value => value + 1)}
           onSaved={read => onSavedRef.current?.(read)} onDiscarded={() => onDiscardedRef.current?.()}
-          renderOwn={(files, edit, locked) => <>
-            <WorkflowAgent md={files[LANE_AGENT_FILE]} settings={settings} locked={locked} onChange={md => edit(LANE_AGENT_FILE, md)} />{projects}</>}
+          renderOwn={(files, edit, locked) =>
+            <WorkflowAgent md={files[LANE_AGENT_FILE]} settings={settings} locked={locked} onChange={md => edit(LANE_AGENT_FILE, md)} />}
           onAskTrial={session && onAskTrial && (trial => onAskTrial(session.id, trial))} />
           : <p className="wf-muted" role="status">副本编辑器不可用。</p>}
       </article>} />
