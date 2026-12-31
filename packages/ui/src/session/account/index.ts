@@ -1,2 +1,2 @@
 export { HarnessAccount } from '../HarnessAccount.tsx';
-export { QuotaMeters } from '../HarnessQuota.tsx';
+export { quotaAgeText, QuotaMeters } from '../HarnessQuota.tsx';

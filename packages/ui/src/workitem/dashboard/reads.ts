@@ -21,6 +21,7 @@ import type {
   HubOption,
   HubTicketsSlice,
   ReadSlice,
+  UsageReadReply,
 } from './board.ts';
 import { timeBuckets, timeRange } from './charts/buckets.ts';
 
@@ -254,13 +255,18 @@ function readTeam(key: string, signal: AbortSignal): Promise<TeamReply> {
   return readTyped<TeamReply>(dashApi.team(profile, from, to), signal);
 }
 
-export function usageBoundaries(range: DashboardRange, now: number = Date.now()): number[] {
-  const buckets = timeBuckets(range, now);
+function bucketEdges(buckets: readonly { from: number; to: number }[]): number[] {
   return [...buckets.map(bucket => bucket.from), buckets[buckets.length - 1]!.to];
 }
 
-function readUsage(key: string, signal: AbortSignal): Promise<UsageReply> {
-  return readTyped<UsageReply>(dashApi.usage(usageBoundaries(key as DashboardRange, Date.now())), signal);
+export function usageBoundaries(range: DashboardRange, now: number = Date.now()): number[] {
+  return bucketEdges(timeBuckets(range, now));
+}
+
+async function readUsage(key: string, signal: AbortSignal): Promise<UsageReadReply> {
+  const buckets = timeBuckets(key as DashboardRange, Date.now());
+  const reply = await readTyped<UsageReply>(dashApi.usage(bucketEdges(buckets)), signal);
+  return { ...reply, buckets };
 }
 
 export function useDashboardReads(input: {
@@ -302,7 +308,7 @@ export function useDashboardReads(input: {
   const links = usePolledRead<LinksReply>(linksKey, readLinks, pollEveryMs) as ReadSlice<LinksReply>;
   const work = usePolledRead<WorkReply>(workKey, readWork, pollEveryMs) as ReadSlice<WorkReply>;
   const team = usePolledRead<TeamReply>(teamKey, readTeam, pollEveryMs) as ReadSlice<TeamReply>;
-  const usage = usePolledRead<UsageReply>(usageKey, readUsage, pollEveryMs) as ReadSlice<UsageReply>;
+  const usage = usePolledRead<UsageReadReply>(usageKey, readUsage, pollEveryMs) as ReadSlice<UsageReadReply>;
   const tickets = useHubTickets(hubs, needTickets, range, scope, teamHub);
 
   return useMemo(() => ({

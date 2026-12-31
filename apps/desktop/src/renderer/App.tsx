@@ -28,7 +28,7 @@ import './lazy-styles.ts?of=@polyforge/ui/host/debug';
 import './lazy-styles.ts?of=@polyforge/ui/session/agents/page';
 import './lazy-styles.ts?of=@polyforge/ui/session/skills/page';
 import { agentTextUnsaved, LiaisonRestart, onDutyRow } from '@polyforge/ui/session/agents';
-import { QuotaMeters } from '@polyforge/ui/session/account';
+import { quotaAgeText, QuotaMeters } from '@polyforge/ui/session/account';
 import { skillTextUnsaved } from '@polyforge/ui/session/skills';
 import { appendedDraft, emptyComposer, SessionMark, SessionPanel, SessionSender, SessionView, toggleReference, unsentContent, unsentSteering, type ComposerState } from '@polyforge/ui/session/pane';
 import { SidebarResize } from '@polyforge/ui/kit/components';
@@ -527,6 +527,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
             onWrite={agentWriting.write}
             renderSessionMark={renderDashboardMark}
             renderQuotaMeters={renderDashboardQuota}
+            quotaAge={quotaAgeText}
             saved={clientState}
             save={saveDashboardState}
           />

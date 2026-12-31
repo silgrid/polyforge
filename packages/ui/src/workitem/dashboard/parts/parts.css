@@ -39,6 +39,14 @@
 }
 .dash-face::before { content: attr(data-face); }
 .dash-face[data-live] { background: var(--c1); color: #fff; }
+.dash-face[data-size='lg'] {
+  width: calc(34px * var(--pf-ui-scale, 1));
+  border-radius: 50%;
+  corner-shape: round;
+  background: var(--text);
+  color: var(--surface);
+  font-size: var(--s13);
+}
 
 .missed {
   display: flex;

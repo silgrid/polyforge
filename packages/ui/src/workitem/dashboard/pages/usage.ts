@@ -1,7 +1,7 @@
-import type { AccountQuota, Harness, TicketWork, UsageReply, UsageRow } from '@polyforge/contract';
-import { clockMinute, harnessName } from '../../../kit/format.ts';
+import type { AccountQuota, Harness, TicketWork, UsageRow } from '@polyforge/contract';
+import { harnessName } from '../../../kit/format.ts';
 import type {
-  DashboardFilter, DrawerSessionItem, DrawerTicketEntry, HubOption, HubTicketsSlice,
+  DashboardFilter, DrawerSessionItem, DrawerTicketEntry, HubOption, HubTicketsSlice, UsageReadReply,
 } from '../board.ts';
 import { collectTicketEntries, matchesProject, projectDisplay } from '../board.ts';
 import { timeBuckets } from '../charts/buckets.ts';
@@ -90,7 +90,7 @@ function latestSessionTickets(work: readonly TicketWork[] | undefined): Map<stri
       }
     }
   }
-  return new Map([...best.entries()].map(([id, ref]) => [id, { hub: ref.hub, wi: ref.wi }]));
+  return best;
 }
 
 function ticketOfRow(
@@ -155,31 +155,12 @@ export function aggregateDrawerSessions(
     }));
 }
 
-export function quotaStatus(quota: AccountQuota | undefined, now: number): {
-  text: string;
-  stale: boolean;
-  reason?: string;
-} {
-  if (!quota) return { text: '额度未知', stale: false, reason: '还没有查到额度。' };
-  if (quota.status === 'unavailable') {
-    return {
-      text: `查不到额度 · ${clockMinute(quota.checkedAt, now)} 查询`,
-      stale: false,
-      reason: quota.meters.length === 0 ? '这个账号查不到额度。' : undefined,
-    };
-  }
-  const age = quota.dataAt ? `${clockMinute(quota.dataAt, now)} 更新` : '额度未知';
-  if (quota.status === 'failed') {
-    return {
-      text: `查询失败 · ${age}`,
-      stale: true,
-      reason: quota.meters.length === 0 ? '上次查询失败，暂无额度数据。' : undefined,
-    };
-  }
-  return {
-    text: quota.dataAt ? `${clockMinute(quota.dataAt, now)} 更新` : `${clockMinute(quota.checkedAt, now)} 查询`,
-    stale: false,
-  };
+export function quotaReason(quota: AccountQuota | undefined): string | undefined {
+  if (!quota) return '还没有查到额度。';
+  if (quota.meters.length > 0) return undefined;
+  if (quota.status === 'unavailable') return '这个账号查不到额度。';
+  if (quota.status === 'failed') return '上次查询失败，暂无额度数据。';
+  return undefined;
 }
 
 export function partsTip(title: string, parts: TokenParts, extraRows: ChartTip['rows'] = []): ChartTip {
@@ -234,52 +215,61 @@ function buildUsageTable(
   };
 }
 
-export function buildUsageModel(input: {
-  filter: DashboardFilter;
-  now: number;
-  hubs: readonly HubOption[];
-  reply?: UsageReply;
-  work?: readonly TicketWork[];
-  ticketSlices: readonly HubTicketsSlice[];
-}) {
-  const { filter, now, reply, work, ticketSlices } = input;
-  const buckets = timeBuckets(filter.range, now);
-  const since = reply?.since;
-  const allRows = (reply?.rows ?? []).filter(row => row.slot >= 0 && row.slot < buckets.length);
-  const rows = allRows.filter(row => matchesProject(row.project, filter.project));
-  const unprojectedTokens = filter.project
-    ? allRows.filter(row => !row.project).reduce((sum, row) => sum + rowTotal(row), 0)
-    : 0;
-  const extraHarnesses = [...new Set(rows.map(row => row.harness))].filter(h => !HARNESS_ORDER.includes(h));
-  const harnesses: Harness[] = [...HARNESS_ORDER, ...extraHarnesses];
-  const slots = buildUsageSlots(buckets, rows, since);
-  const series: ChartSeries[] = harnesses.map(harness => ({
-    name: harnessName(harness),
-    color: harnessTone(harness),
-    values: slots.map(slot => (slot.unkept ? null : (slot.byHarness.get(harness) ?? 0))),
-  }));
-  const tipOf = (index: number): ChartTip => {
-    const slot = slots[index]!;
-    const harnessRows = harnesses
-      .filter(harness => (slot.byHarness.get(harness) ?? 0) > 0)
-      .map(harness => ({
-        tone: harnessTone(harness),
-        label: harnessName(harness),
-        value: formatTokens(slot.byHarness.get(harness)!),
-      }));
-    return partsTip(buckets[index]!.title, slot, harnessRows);
-  };
+function buildSlotTip(
+  title: string,
+  slot: ReturnType<typeof buildUsageSlots>[number],
+): ChartTip {
+  const harnessRows = HARNESS_ORDER
+    .filter(harness => (slot.byHarness.get(harness) ?? 0) > 0)
+    .map(harness => ({
+      tone: harnessTone(harness),
+      label: harnessName(harness),
+      value: formatTokens(slot.byHarness.get(harness)!),
+    }));
+  return partsTip(title, slot, harnessRows);
+}
+
+function buildUsageTickets(
+  rows: readonly UsageRow[],
+  work: readonly TicketWork[] | undefined,
+  ticketSlices: readonly HubTicketsSlice[],
+): UsageTicketRankItem[] {
   const sessionTickets = latestSessionTickets(work);
   const entryMap = new Map<string, DrawerTicketEntry>(
     collectTicketEntries(ticketSlices, work, '').map(entry => [`${entry.hub}/${entry.ticket.id}`, entry]),
   );
-  const tickets: UsageTicketRankItem[] = groupRank(rows, row => {
+  return groupRank(rows, row => {
     const ref = ticketOfRow(row, sessionTickets);
     if (!ref) return undefined;
     const key = `${ref.hub}/${ref.wi}`;
     const entry = entryMap.get(key);
     return { key, hub: ref.hub, wi: ref.wi, entry, name: entry?.ticket.title ?? ref.wi };
   });
+}
+
+export function buildUsageModel(input: {
+  filter: DashboardFilter;
+  now: number;
+  hubs: readonly HubOption[];
+  reply?: UsageReadReply;
+  work?: readonly TicketWork[];
+  ticketSlices: readonly HubTicketsSlice[];
+}) {
+  const { filter, now, reply, work, ticketSlices } = input;
+  const buckets = reply?.buckets ?? timeBuckets(filter.range, now);
+  const since = reply?.since;
+  const allRows = (reply?.rows ?? []).filter(row => row.slot < buckets.length);
+  const rows = allRows.filter(row => matchesProject(row.project, filter.project));
+  const unprojectedTokens = filter.project
+    ? allRows.filter(row => !row.project).reduce((sum, row) => sum + rowTotal(row), 0)
+    : 0;
+  const harnesses = HARNESS_ORDER;
+  const slots = buildUsageSlots(buckets, rows, since);
+  const series: ChartSeries[] = harnesses.map(harness => ({
+    name: harnessName(harness),
+    color: harnessTone(harness),
+    values: slots.map(slot => (slot.unkept ? null : (slot.byHarness.get(harness) ?? 0))),
+  }));
 
   return {
     buckets,
@@ -293,10 +283,10 @@ export function buildUsageModel(input: {
     slots,
     series,
     table: buildUsageTable(buckets, slots),
-    tipOf,
+    tipOf: (index: number) => buildSlotTip(buckets[index]!.title, slots[index]!),
     models: groupRank(rows, usageModel),
     actors: groupRank(rows, usageActor),
-    tickets,
+    tickets: buildUsageTickets(rows, work, ticketSlices),
   };
 }
 

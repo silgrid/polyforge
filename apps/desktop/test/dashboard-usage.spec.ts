@@ -207,6 +207,7 @@ test('clicking a stacked column segment lists its sessions and opens one, and pr
   await expect(drawer).toContainText('商城改版');
   await expect(drawer).toContainText('结算页支持叠加优惠券');
   await expect(drawer).not.toContainText('搜索结果支持拼音匹配');
+  await expect(drawer).not.toContainText('这段时间没有记录。');
 
   await drawer.getByRole('button', { name: /商城改版/ }).click();
   await expect(board(page)).toHaveCount(0);

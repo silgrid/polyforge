@@ -1,4 +1,4 @@
-// carries: packages/ui/src/workitem/dashboard/pages/usage.ts, packages/ui/src/workitem/dashboard/pages/Usage.tsx, packages/ui/src/workitem/dashboard/pages/usage.css
+// carries: packages/ui/src/workitem/dashboard/pages/usage.ts, packages/ui/src/workitem/dashboard/pages/Usage.tsx, packages/ui/src/workitem/dashboard/pages/usage.css, packages/ui/src/session/HarnessQuota.tsx, packages/ui/src/session/account/index.ts
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { test } from 'node:test';
@@ -6,14 +6,15 @@ import { buildSync } from 'esbuild';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { DashTicket, QuotaRow, TicketWork, UsageReply, UsageRow } from '@polyforge/contract';
+import type * as HarnessQuotaModule from '../src/session/HarnessQuota.tsx';
 import type { DashboardPageProps, HubTicketsSlice } from '../src/workitem/dashboard/board.ts';
-import { unkeptText } from '../src/workitem/dashboard/charts/buckets.ts';
+import { timeBuckets, unkeptText } from '../src/workitem/dashboard/charts/buckets.ts';
 import type * as UsageModule from '../src/workitem/dashboard/pages/Usage.tsx';
 import {
   aggregateDrawerSessions,
   buildUsageModel,
   formatTokens,
-  quotaStatus,
+  quotaReason,
   usageActor,
 } from '../src/workitem/dashboard/pages/usage.ts';
 
@@ -188,6 +189,19 @@ test('buildUsageModel builds stacked harness series, matching four-column table 
   });
   assert.equal(filtered.total, 385_800 + 125_800);
   assert.equal(filtered.unprojectedTokens, 85_400);
+
+  const afterMidnight = new Date(2027, 0, 1, 0, 0, 5, 0).getTime();
+  const readBuckets = timeBuckets('7d', NOW);
+  const crossed = buildUsageModel({
+    filter: { range: '7d', from: afterMidnight - 6 * DAY, to: afterMidnight, before: afterMidnight - 13 * DAY, beforeTo: afterMidnight - 7 * DAY, project: '', scope: 'mine' },
+    now: afterMidnight,
+    hubs: [{ profile: 'team', name: '团队', builtin: false, projects: ['商城前端'] }],
+    reply: { ...reply, buckets: readBuckets },
+    work: [],
+    ticketSlices: [],
+  });
+  assert.equal(crossed.buckets[6]!.title, readBuckets[6]!.title);
+  assert.equal(crossed.table.rows[6]![0], readBuckets[6]!.title);
 });
 
 test('buildUsageModel attributes tickets to steps, ticket butlers, and latest agent attachment while excluding main sessions and workflow butlers', () => {
@@ -317,33 +331,9 @@ test('aggregateDrawerSessions merges rows per session, sorts by total tokens, an
   assert.match(items[1]!.meta ?? '', /3 轮/);
 });
 
-test('quotaStatus describes ok, unavailable, failed, and unknown accounts consistently with Settings', () => {
-  const checkedAt = new Date(NOW - 3 * MIN).toISOString();
-  const dataAt = new Date(NOW - 2 * HOUR).toISOString();
-
-  const ok = quotaStatus({ status: 'ok', checkedAt, dataAt: checkedAt, meters: [] }, NOW);
-  assert.equal(ok.stale, false);
-  assert.match(ok.text, /更新$/);
-  assert.equal(ok.reason, undefined);
-
-  const unavailable = quotaStatus({ status: 'unavailable', checkedAt, meters: [] }, NOW);
-  assert.equal(unavailable.stale, false);
-  assert.match(unavailable.text, /查不到额度/);
-  assert.ok(unavailable.reason);
-
-  const failed = quotaStatus({ status: 'failed', checkedAt, dataAt, meters: [] }, NOW);
-  assert.equal(failed.stale, true);
-  assert.match(failed.text, /查询失败/);
-  assert.ok(failed.reason);
-
-  const missing = quotaStatus(undefined, NOW);
-  assert.equal(missing.text, '额度未知');
-  assert.ok(missing.reason);
-});
-
-test('Usage page renders the five cards, required notes, silent turns, and delegated quota meters', () => {
+function loadTsx<T>(relativePath: string): T {
   const bundled = buildSync({
-    entryPoints: [new URL('../src/workitem/dashboard/pages/Usage.tsx', import.meta.url).pathname],
+    entryPoints: [new URL(relativePath, import.meta.url).pathname],
     bundle: true,
     platform: 'node',
     format: 'cjs',
@@ -354,7 +344,40 @@ test('Usage page renders the five cards, required notes, silent turns, and deleg
   }).outputFiles[0]!.text;
   const mod = { exports: {} };
   new Function('module', 'require', bundled)(mod, createRequire(import.meta.url));
-  const { Usage } = mod.exports as typeof UsageModule;
+  return mod.exports as T;
+}
+
+test('quotaAgeText and quotaReason match Settings wording across ok, unavailable, failed, and unknown accounts', () => {
+  const { quotaAgeText } = loadTsx<typeof HarnessQuotaModule>('../src/session/HarnessQuota.tsx');
+  const checkedAt = new Date(NOW - 3 * MIN).toISOString();
+  const dataAt = new Date(NOW - 2 * HOUR).toISOString();
+
+  const ok = quotaAgeText({ status: 'ok', checkedAt, dataAt: checkedAt, meters: [] }, NOW);
+  assert.equal(ok.stale, false);
+  assert.match(ok.text, /更新$/);
+  assert.equal(quotaReason({ status: 'ok', checkedAt, dataAt: checkedAt, meters: [] }), undefined);
+
+  const okNoData = quotaAgeText({ status: 'ok', checkedAt, meters: [] }, NOW);
+  assert.deepEqual(okNoData, { text: '额度未知', stale: false });
+
+  const unavailable = quotaAgeText({ status: 'unavailable', checkedAt, meters: [] }, NOW);
+  assert.equal(unavailable.stale, false);
+  assert.match(unavailable.text, /查不到额度/);
+  assert.equal(quotaReason({ status: 'unavailable', checkedAt, meters: [] }), '这个账号查不到额度。');
+  assert.equal(quotaReason({ status: 'unavailable', checkedAt, meters: [{ type: 'limit', id: 'x', label: '每周', usedPercent: 10 }] }), undefined);
+
+  const failed = quotaAgeText({ status: 'failed', checkedAt, dataAt, meters: [] }, NOW);
+  assert.equal(failed.stale, true);
+  assert.match(failed.text, /查询失败/);
+  assert.equal(quotaReason({ status: 'failed', checkedAt, dataAt, meters: [] }), '上次查询失败，暂无额度数据。');
+
+  assert.deepEqual(quotaAgeText(undefined, NOW), { text: '额度未知', stale: false });
+  assert.equal(quotaReason(undefined), '还没有查到额度。');
+});
+
+test('Usage page renders the five cards, required notes, silent turns, and delegated quota meters', () => {
+  const { quotaAgeText } = loadTsx<typeof HarnessQuotaModule>('../src/session/HarnessQuota.tsx');
+  const { Usage } = loadTsx<typeof UsageModule>('../src/workitem/dashboard/pages/Usage.tsx');
 
   const accounts: QuotaRow[] = [
     {
@@ -396,12 +419,14 @@ test('Usage page renders the five cards, required notes, silent turns, and deleg
           rows: [
             makeRow({ slot: 6, session: 'm-shop', title: '商城改版', kind: 'main', project: 'team/商城前端', model: 'claude-opus-5-5' }),
             makeRow({ slot: 6, session: 's-other', title: '跨项目', kind: 'agent', agent: { id: 'dig', name: '排查问题' } }),
+            makeRow({ slot: 6, session: 'step-501', title: '写代码', kind: 'step', project: 'team/商城前端', hub: 'team', wi: 'wi_501', input: 40_000, output: 0, cacheRead: 0, cacheWrite: 0 }),
+            makeRow({ slot: 6, session: 'step-old', title: '旧票步骤', kind: 'step', project: 'team/商城前端', hub: 'team', wi: 'wi_old', input: 20_000, output: 0, cacheRead: 0, cacheWrite: 0 }),
           ],
         },
         reading: false,
         refresh: () => {},
       },
-      tickets: [],
+      tickets: makeTicketSlices([makeTicket('wi_501', '结算页支持叠加优惠券')]),
     },
     onClearAgent: () => {},
     onClearFocus: () => {},
@@ -412,6 +437,7 @@ test('Usage page renders the five cards, required notes, silent turns, and deleg
     openSettings: () => {},
     renderSessionMark: () => null,
     renderQuotaMeters: account => createElement('div', { 'data-meters': account?.meters.length ?? 0 }),
+    quotaAge: quotaAgeText,
     waitingAsks: [],
     waitingSessions: [],
   };
@@ -431,4 +457,6 @@ test('Usage page renders the five cards, required notes, silent turns, and deleg
   assert.match(html, /哪个智能体用得多/);
   assert.match(html, /哪张票用得多/);
   assert.match(html, /主会话除外/);
+  assert.match(html, /<button type="button" class="dash-rank-row"[^>]*>.*?结算页支持叠加优惠券/);
+  assert.match(html, /<div class="dash-rank-row"[^>]*>.*?wi_old/);
 });

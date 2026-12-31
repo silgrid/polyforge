@@ -1,8 +1,13 @@
-// carries: packages/ui/src/workitem/dashboard/pages/team.ts
+// carries: packages/ui/src/workitem/dashboard/pages/team.ts, packages/ui/src/workitem/dashboard/pages/Team.tsx, packages/ui/src/workitem/dashboard/pages/team.css
 import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
 import { test } from 'node:test';
+import { buildSync } from 'esbuild';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import type { DashTicket, TeamReply, TicketsReply } from '@polyforge/contract';
-import type { DashboardFilter, HubOption, HubTicketsSlice } from '../src/workitem/dashboard/board.ts';
+import type { DashboardFilter, DashboardPageProps, HubOption, HubTicketsSlice } from '../src/workitem/dashboard/board.ts';
+import type * as TeamModule from '../src/workitem/dashboard/pages/Team.tsx';
 import { buildTeamSummary } from '../src/workitem/dashboard/pages/team.ts';
 
 const HOUR = 60 * 60_000;
@@ -128,21 +133,23 @@ test('assigns tickets by owner then reporter, classifies active and done tickets
 });
 
 test('filters tickets and dispatches by project while keeping communication pairs unchanged and capped at 6', () => {
+  const base = baseTeamReply();
+  const people = [...base.people, { id: 'lin', name: '林川', since: NOW - 10 * DAY, busy: 1 }];
   const manyLetters = [
-    ...baseTeamReply().letters,
+    ...base.letters,
     { at: NOW - HOUR, a: 'me', b: 'he', count: 4 },
     { at: NOW - HOUR, a: 'me', b: 'yuan', count: 6 },
     { at: NOW - HOUR, a: 'qiao', b: 'he', count: 7 },
     { at: NOW - HOUR, a: 'qiao', b: 'yuan', count: 8 },
-    { at: NOW - HOUR, a: 'a1', b: 'a2', count: 9 },
-    { at: NOW - HOUR, a: 'a3', b: 'a4', count: 10 },
+    { at: NOW - HOUR, a: 'lin', b: 'me', count: 9 },
+    { at: NOW - HOUR, a: 'lin', b: 'qiao', count: 10 },
   ];
   const summary = buildTeamSummary({
     filter: filterOf({ project: 'team/商城前端' }),
     now: NOW,
     hubs,
     reads: {
-      team: { value: { ...baseTeamReply(), letters: manyLetters }, reading: false, refresh: () => {} },
+      team: { value: { ...base, people, letters: manyLetters }, reading: false, refresh: () => {} },
       tickets: [ticketSliceOf(baseTicketsReply())],
     },
   });
@@ -156,6 +163,7 @@ test('filters tickets and dispatches by project while keeping communication pair
 
   assert.equal(summary.pairs.length, 6);
   assert.equal(summary.pairs[0]!.count, 10);
+  assert.equal(summary.pairs[0]!.label, '南乔 ↔ 林川');
   assert.equal(summary.pairs.find(p => p.label === '你 ↔ 南乔')?.count, 5);
   assert.equal(summary.letterTotal, 50);
 });
@@ -207,4 +215,75 @@ test('uses hourly buckets for today range and reports old or unreachable hub sta
   });
   assert.equal(partialSummary.pageProblem, undefined);
   assert.equal(partialSummary.ticketProblem?.kind, 'down');
+  assert.equal(partialSummary.loading, false);
+
+  const waitingTickets = buildTeamSummary({
+    filter: filterOf(),
+    now: NOW,
+    hubs,
+    reads: {
+      team: { value: baseTeamReply(), reading: false, refresh: () => {} },
+      tickets: [ticketSliceOf(undefined, { reading: true })],
+    },
+  });
+  assert.equal(waitingTickets.loading, true);
+});
+
+test('Team page uses large AgentFace for teammates and DeadTile with setup action when no team AIHub exists', () => {
+  const bundled = buildSync({
+    entryPoints: [new URL('../src/workitem/dashboard/pages/Team.tsx', import.meta.url).pathname],
+    bundle: true,
+    platform: 'node',
+    format: 'cjs',
+    external: ['react', 'react-dom', 'react/jsx-runtime', '@polyforge/contract'],
+    conditions: ['source'],
+    write: false,
+    loader: { '.css': 'empty' },
+  }).outputFiles[0]!.text;
+  const mod = { exports: {} };
+  new Function('module', 'require', bundled)(mod, createRequire(import.meta.url));
+  const { Team } = mod.exports as typeof TeamModule;
+
+  const emptySlice = { reading: false, refresh: () => {} };
+  const baseProps: DashboardPageProps = {
+    filter: filterOf(),
+    now: NOW,
+    phone: false,
+    hubs,
+    reads: {
+      runs: emptySlice,
+      agentRuns: emptySlice,
+      turns: emptySlice,
+      quota: emptySlice,
+      tasks: emptySlice,
+      links: emptySlice,
+      work: emptySlice,
+      team: { value: baseTeamReply(), reading: false, refresh: () => {} },
+      usage: emptySlice,
+      tickets: [ticketSliceOf(baseTicketsReply())],
+    },
+    onClearAgent: () => {},
+    onClearFocus: () => {},
+    onNavigate: () => {},
+    onOpenDrawer: () => {},
+    onOpenSession: () => {},
+    onWrite: () => {},
+    openSettings: () => {},
+    renderSessionMark: () => null,
+    renderQuotaMeters: () => null,
+    quotaAge: () => ({ text: '额度未知', stale: false }),
+    waitingAsks: [],
+    waitingSessions: [],
+  };
+
+  const teamHtml = renderToStaticMarkup(createElement(Team, baseProps));
+  assert.match(teamHtml, /class="dash-face" data-face="你" data-size="lg"/);
+  assert.doesNotMatch(teamHtml, /person-face/);
+
+  const noHubHtml = renderToStaticMarkup(createElement(Team, {
+    ...baseProps,
+    filter: filterOf({ hub: undefined }),
+  }));
+  assert.match(noHubHtml, /连上团队的 AIHub 才有这一页/);
+  assert.match(noHubHtml, />去设置<\/button>/);
 });

@@ -1,14 +1,13 @@
 import { useMemo, useState } from 'react';
-import type { CSSProperties } from 'react';
 import { dateMinute, dayText } from '@polyforge/ui/kit/browser';
-import { Button, Loading } from '@polyforge/ui/kit/components';
+import { Loading } from '@polyforge/ui/kit/components';
 import type { DashboardPageProps, DrawerRecords } from '../board.ts';
 import {
   DataTable, interactiveProps, RankBars, round1, ScaleKey, textWidth, toneVar,
   useChartTipBind, usePlotWidth,
   type ChartTone, type TimeBucket,
 } from '../charts/index.ts';
-import { DeadTile, MissedRows, Tile, ViewToggle } from '../parts/index.ts';
+import { AgentFace, DeadTile, MissedRows, Tile, ViewToggle } from '../parts/index.ts';
 import { rangeWord, sinceText, unprojectedText } from '../words.ts';
 import {
   buildTeamSummary,
@@ -98,7 +97,7 @@ function PersonCard({ page, person, mostDispatches }: {
     records: person.starts.length > 0 ? startRecords(person.starts, page.now) : undefined,
   });
   const personHead = <>
-    <span className="person-face" aria-hidden="true">{[...person.name][0] ?? '?'}</span>
+    <AgentFace name={person.name} large />
     <span><strong>{person.name}</strong>{sub && <small>{sub}</small>}</span>
   </>;
 
@@ -151,60 +150,67 @@ function CrewCard({ page, summary }: { page: DashboardPageProps; summary: TeamSu
   </Tile>;
 }
 
-function HeatRow({ person, buckets, y, left, cell, high, top, bind, onSelectCell }: {
-  person: TeamPersonSummary;
+type HeatGrid = {
   buckets: readonly TimeBucket[];
-  y: number;
   left: number;
   cell: number;
   high: number;
   top: number;
   bind: ReturnType<typeof useChartTipBind>;
   onSelectCell: (person: TeamPersonSummary, bucketIndex: number) => void;
+};
+
+function HeatCell({ grid, person, colIndex, value, y }: {
+  grid: HeatGrid;
+  person: TeamPersonSummary;
+  colIndex: number;
+  value: number;
+  y: number;
 }) {
+  const bucket = grid.buckets[colIndex]!;
+  const lvl = value > 0 ? Math.min(5, Math.ceil((value / grid.top) * 5)) : 0;
+  const tone = `h${lvl}` as ChartTone;
+  const tip = {
+    title: `${person.name} · ${bucket.title}`,
+    rows: [{ tone: `h${Math.max(1, lvl)}` as ChartTone, label: '派活', value: `${value} 次` }],
+  };
+  const onClick = value > 0 ? () => grid.onSelectCell(person, colIndex) : undefined;
+  return <g
+    className="zone team-heat-cell"
+    data-person={person.id}
+    data-value={value}
+    {...grid.bind(tip)}
+    {...interactiveProps(`${person.name} · ${bucket.title} · 派活 ${value} 次`, onClick)}
+  >
+    <rect
+      x={round1(grid.left + colIndex * grid.cell + 1)}
+      y={y + 1}
+      width={round1(grid.cell - 2)}
+      height={grid.high - 2}
+      rx={4}
+      fill={toneVar(tone)}
+    />
+  </g>;
+}
+
+function HeatRow({ grid, person, y }: { grid: HeatGrid; person: TeamPersonSummary; y: number }) {
   const unkeptCount = person.heat.filter(value => value === null).length;
   const unkeptTip = {
     title: person.name,
     rows: [{ label: '派活', value: person.since !== undefined ? `${dayText(person.since)}前没记` : '没记' }],
   };
-  const levelOf = (value: number) => (value > 0 ? Math.min(5, Math.ceil((value / top) * 5)) : 0);
 
   return <g>
-    <text className="name" x={0} y={round1(y + high / 2 + 4)}>{person.name}</text>
-    {unkeptCount > 0 && <g className="dash-unkept" data-person={person.id} {...bind(unkeptTip)}>
-      <rect x={round1(left + 1)} y={y + 1} width={round1(cell * unkeptCount - 2)} height={high - 2} rx={4} />
-      <text className="ax" x={round1(left + (cell * unkeptCount) / 2)} y={round1(y + high / 2 + 4)} textAnchor="middle">
+    <text className="name" x={0} y={round1(y + grid.high / 2 + 4)}>{person.name}</text>
+    {unkeptCount > 0 && <g className="dash-unkept" data-person={person.id} {...grid.bind(unkeptTip)}>
+      <rect x={round1(grid.left + 1)} y={y + 1} width={round1(grid.cell * unkeptCount - 2)} height={grid.high - 2} rx={4} />
+      <text className="ax" x={round1(grid.left + (grid.cell * unkeptCount) / 2)} y={round1(y + grid.high / 2 + 4)} textAnchor="middle">
         没记
       </text>
     </g>}
-    {person.heat.map((value, colIndex) => {
-      if (value === null) return null;
-      const bucket = buckets[colIndex]!;
-      const lvl = levelOf(value);
-      const tone = `h${lvl}` as ChartTone;
-      const tip = {
-        title: `${person.name} · ${bucket.title}`,
-        rows: [{ tone: `h${Math.max(1, lvl)}` as ChartTone, label: '派活', value: `${value} 次` }],
-      };
-      const onClick = value > 0 ? () => onSelectCell(person, colIndex) : undefined;
-      return <g
-        key={colIndex}
-        className="zone team-heat-cell"
-        data-person={person.id}
-        data-value={value}
-        {...bind(tip)}
-        {...interactiveProps(`${person.name} · ${bucket.title} · 派活 ${value} 次`, onClick)}
-      >
-        <rect
-          x={round1(left + colIndex * cell + 1)}
-          y={y + 1}
-          width={round1(cell - 2)}
-          height={high - 2}
-          rx={4}
-          fill={toneVar(tone)}
-        />
-      </g>;
-    })}
+    {person.heat.map((value, colIndex) => (value === null
+      ? null
+      : <HeatCell key={colIndex} grid={grid} person={person} colIndex={colIndex} value={value} y={y} />))}
   </g>;
 }
 
@@ -227,6 +233,7 @@ function TeamHeatmap({ buckets, people, phone, label, onSelectCell }: {
   const top = Math.max(1, ...people.flatMap(person => person.heat.filter((v): v is number => v !== null)));
   const widest = Math.max(...buckets.map(col => textWidth(col.label))) + 6;
   const every = Math.max(1, Math.ceil(widest / cell));
+  const grid: HeatGrid = { buckets, left, cell, high, top, bind, onSelectCell };
 
   return <div ref={ref} className="dash-plot-box team-heat-scroll">
     <svg
@@ -237,18 +244,7 @@ function TeamHeatmap({ buckets, people, phone, label, onSelectCell }: {
       role="group"
       aria-label={label}
     >
-      {people.map((person, rowIndex) => <HeatRow
-        key={person.id}
-        person={person}
-        buckets={buckets}
-        y={rowIndex * high}
-        left={left}
-        cell={cell}
-        high={high}
-        top={top}
-        bind={bind}
-        onSelectCell={onSelectCell}
-      />)}
+      {people.map((person, rowIndex) => <HeatRow key={person.id} grid={grid} person={person} y={rowIndex * high} />)}
       {buckets.map((col, colIndex) => ((buckets.length - 1 - colIndex) % every === 0
         ? <text
           key={colIndex}
@@ -273,13 +269,10 @@ function HeatCard({ page, summary }: { page: DashboardPageProps; summary: TeamSu
     <ViewToggle table={asTable} onToggle={() => setAsTable(value => !value)} />
   </>;
   const openCell = (person: TeamPersonSummary, index: number) => {
-    const bucket = summary.buckets[index];
-    const starts = person.heatStarts[index] ?? [];
-    if (!bucket || starts.length === 0) return;
     page.onOpenDrawer({
       kind: 'list',
-      title: `${person.name} · ${bucket.title}`,
-      records: startRecords(starts, page.now),
+      title: `${person.name} · ${summary.buckets[index]!.title}`,
+      records: startRecords(person.heatStarts[index]!, page.now),
     });
   };
 
@@ -330,11 +323,12 @@ export function Team(page: DashboardPageProps) {
   );
 
   if (!filter.hub) {
-    return <section className="tile dash-dead" style={{ '--cols': 12 } as CSSProperties} aria-label="团队">
-      <h2>连上团队的 AIHub 才有这一页</h2>
-      <p>内置 AIHub 只有你自己，连上团队 AIHub 后就能看队友在做什么。</p>
-      <Button size="small" onClick={() => openSettings('cells')}>去设置</Button>
-    </section>;
+    return <DeadTile
+      label="团队"
+      heading="连上团队的 AIHub 才有这一页"
+      message="内置 AIHub 只有你自己，连上团队 AIHub 后就能看队友在做什么。"
+      action={{ label: '去设置', onClick: () => openSettings('cells') }}
+    />;
   }
   if (summary.loading) {
     return <Tile title="团队"><Loading what="团队数据" /></Tile>;

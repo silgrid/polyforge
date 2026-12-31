@@ -44,6 +44,7 @@ export type DashboardViewProps = {
   onWrite: (to: AgentContact, anchor: HTMLElement) => void;
   renderSessionMark: (harness: Harness, state?: RunState) => ReactNode;
   renderQuotaMeters: (account?: AccountQuota) => ReactNode;
+  quotaAge: (account?: AccountQuota, now?: number) => { text: string; stale: boolean };
   saved: Pick<ClientState, SavedKeys>;
   save: (patch: Partial<Pick<ClientState, SavedKeys>>) => void;
 };
@@ -80,7 +81,7 @@ function hubProblem(
 export function DashboardView({
   blocked, connectionAction, cells, cellsError, workspaces, readAgents, agent, onClearAgent,
   liveAgentCount, waitingAsks, waitingSessions, openSettings, onOpenWorkItem, onOpenSession,
-  onWrite, renderSessionMark, renderQuotaMeters, saved, save,
+  onWrite, renderSessionMark, renderQuotaMeters, quotaAge, saved, save,
 }: DashboardViewProps) {
   const phone = usePhone();
   const now = useNow(30_000);
@@ -279,6 +280,7 @@ export function DashboardView({
     openSettings,
     renderSessionMark,
     renderQuotaMeters,
+    quotaAge,
     waitingAsks,
     waitingSessions,
   };
@@ -361,7 +363,7 @@ export function DashboardView({
             {showCellsLoading && <section className="tile" style={{ '--cols': 12 } as CSSProperties}>
               <Loading what="AIHub 列表" />
             </section>}
-            {pageView}
+            {!(page === 'team' && cells === undefined) && pageView}
           </div>
         </div>
       </div>

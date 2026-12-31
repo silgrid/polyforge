@@ -25,6 +25,7 @@ import type {
 import type { HostError, OpenWorkItem } from '@polyforge/ui/kit/browser';
 import type { DashboardRange, DashboardScope, DashboardTab, SettingsPage, SettingsTarget } from '@polyforge/ui/kit/state';
 import type { AgentContact } from './AgentsPage.tsx';
+import type { TimeBucket } from './charts/buckets.ts';
 import { DAY_MS } from './words.ts';
 
 export type DashboardPage = DashboardTab;
@@ -313,6 +314,10 @@ export type HubTicketsSlice = ReadSlice<TicketsReply> & {
   builtin: boolean;
 };
 
+export type UsageReadReply = UsageReply & {
+  buckets?: readonly TimeBucket[];
+};
+
 export type DashboardReads = {
   runs: ReadSlice<RunsReply>;
   agentRuns: ReadSlice<RunsReply>;
@@ -322,7 +327,7 @@ export type DashboardReads = {
   links: ReadSlice<LinksReply>;
   work: ReadSlice<WorkReply>;
   team: ReadSlice<TeamReply>;
-  usage: ReadSlice<UsageReply>;
+  usage: ReadSlice<UsageReadReply>;
   tickets: readonly HubTicketsSlice[];
 };
 
@@ -421,6 +426,7 @@ export type DashboardPageProps = {
   openSettings: (page: SettingsPage, target?: SettingsTarget) => void;
   renderSessionMark: (harness: Harness, state?: RunState) => ReactNode;
   renderQuotaMeters: (account?: AccountQuota) => ReactNode;
+  quotaAge: (account?: AccountQuota, now?: number) => { text: string; stale: boolean };
   waitingAsks: readonly DashboardWaitingAsk[];
   waitingSessions: readonly DashboardWaitingSession[];
 };

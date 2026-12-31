@@ -210,6 +210,42 @@ test('shows upgrade notice for an old AIHub and setup action when only the built
   await expect(card(page, '团队').getByRole('button', { name: '去设置', exact: true })).toBeVisible();
 });
 
+test('team tab shows AIHub list loading while pending and avoids builtin-only notice when AIHub list fails', async ({ page }) => {
+  const fixture = buildDashboardFixture({ now: Date.now() });
+  expect((await page.request.post('/__fixture/reset', {
+    data: {
+      workspaces: { cells, list: workspaces },
+      clientState: { dashboardTab: 'team', dashboardRange: '7d', dashboardAihub: 'team' },
+    },
+  })).ok()).toBe(true);
+  expect((await page.request.post('/api/web-auth', { data: { password: 'fixture-secret' } })).ok()).toBe(true);
+  await routeDashboardFixture(page, fixture);
+
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/api/workspaces', async route => {
+    await gate;
+    await route.fallback();
+  });
+  await page.goto('/');
+  await rail(page).getByRole('button', { name: '大盘', exact: true }).click();
+  await expect(board(page)).toContainText('正在读取AIHub 列表');
+  await expect(board(page)).not.toContainText('内置 AIHub 只有你自己');
+  release();
+  await expect(card(page, '每个人手上的活')).toBeVisible();
+
+  await page.unroute('**/api/workspaces');
+  await page.route('**/api/workspaces', route => route.fulfill({
+    status: 500,
+    json: { error: '工作空间列表暂时不可用' },
+  }));
+  await page.goto('/');
+  await rail(page).getByRole('button', { name: '大盘', exact: true }).click();
+  await expect(board(page)).toContainText('工作空间列表暂时不可用');
+  await expect(board(page)).not.toContainText('内置 AIHub 只有你自己');
+  await expect(board(page)).not.toContainText('连上团队的 AIHub 才有这一页');
+});
+
 test('communication card stays unchanged under project filter with 不分项目, opens count-and-time drawer, and leaks no private session names', async ({ page }) => {
   await openTeam(page);
   const talkCard = card(page, '谁和谁在通信');

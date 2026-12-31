@@ -238,6 +238,21 @@ test('dashboard/parts renders Tile, SliceBody, ViewToggle, MissedRows, StepTrack
   assert.match(facesHtml, /data-live=""/);
   assert.match(facesHtml, /写代码，正在跑/);
 
+  const largeFaceHtml = renderToStaticMarkup(createElement(parts.AgentFace, {
+    name: '林川',
+    large: true,
+  }));
+  assert.match(largeFaceHtml, /data-face="林"/);
+  assert.match(largeFaceHtml, /data-size="lg"/);
+
+  const deadActionHtml = renderToStaticMarkup(createElement(parts.DeadTile, {
+    label: '团队',
+    heading: '连上团队的 AIHub 才有这一页',
+    message: '内置 AIHub 只有你自己',
+    action: { label: '去设置', onClick: () => {} },
+  }));
+  assert.match(deadActionHtml, />去设置<\/button>/);
+
   const deltaUp = renderToStaticMarkup(createElement(parts.Delta, { current: 5, previous: 3, label: '比前 7 天', good: true }));
   assert.match(deltaUp, /data-good="true"/);
   assert.match(deltaUp, /比前 7 天 <b>多 2<\/b>/);
@@ -302,4 +317,49 @@ test('Drawer and TicketDrawer both format idle tickets in whole days as N 天没
 
   assert.equal(ticketIdleNote(entry, now), '1 天没动，没有智能体接着做。');
   assert.equal(ticketIdleNote({ ...entry, ticket: { ...entry.ticket, moved: now - 23 * HOUR_MS } }, now), undefined);
+
+  const sessionsHtml = renderToStaticMarkup(createElement(Drawer, {
+    open: {
+      kind: 'list',
+      title: '12-31 周四 · Claude Code',
+      sessions: [{ session: 's1', title: '商城改版', harness: 'claude', meta: '主会话 · 2 轮', value: '5 万' }],
+    },
+    now,
+    phone: false,
+    hubs,
+    reads,
+    waitingAsks: [],
+    onClose: () => {},
+    onBack: () => {},
+    onOpenTicket: () => {},
+    onOpenSession: () => {},
+    renderSessionMark: () => null,
+  }));
+  assert.match(sessionsHtml, /商城改版/);
+  assert.doesNotMatch(sessionsHtml, /这段时间没有记录。/);
+
+  const recordsHtml = renderToStaticMarkup(createElement(Drawer, {
+    open: {
+      kind: 'list',
+      title: '你 ↔ 南乔',
+      records: {
+        label: '通信 42 封',
+        items: Array.from({ length: 42 }, (_, i) => ({ title: `${i + 1} 封`, detail: '12-31 12:00' })),
+        note: '只记次数，看不到内容。',
+      },
+    },
+    now,
+    phone: false,
+    hubs,
+    reads,
+    waitingAsks: [],
+    onClose: () => {},
+    onBack: () => {},
+    onOpenTicket: () => {},
+    onOpenSession: () => {},
+    renderSessionMark: () => null,
+  }));
+  assert.match(recordsHtml, /<h4>通信 42 封<\/h4>/);
+  assert.match(recordsHtml, /只列最近 40 条。/);
+  assert.match(recordsHtml, /只记次数，看不到内容。/);
 });

@@ -54,14 +54,23 @@ export function useHarnessQuota(harness: Harness, shown: boolean, revision: stri
   };
 }
 
+export function quotaAgeText(account?: AccountQuota, now?: number): { text: string; stale: boolean } {
+  if (!account) return { text: '额度未知', stale: false };
+  if (account.status === 'unavailable') {
+    return { text: `查不到额度 · ${clockMinute(account.checkedAt, now)} 查询`, stale: false };
+  }
+  const age = account.dataAt ? `${clockMinute(account.dataAt, now)} 更新` : '额度未知';
+  if (account.status === 'failed') return { text: `查询失败 · ${age}`, stale: true };
+  return { text: age, stale: false };
+}
+
 export function QuotaAge({ quota, id }: { quota?: HarnessQuota; id: string }) {
   if (!quota) return null;
   if (!quota.supported) return <small>不支持查询额度</small>;
   const account = quota.accounts[id];
   if (!account) return <small>{querying(quota, id) ? '正在查询额度…' : '额度未知'}</small>;
-  if (account.status === 'unavailable') return <small>查不到额度 · {clockMinute(account.checkedAt)} 查询</small>;
-  const age = account.dataAt ? `${clockMinute(account.dataAt)} 更新` : '额度未知';
-  return account.status === 'failed' ? <small className="pf-quota-stale">查询失败 · {age}</small> : <small>{age}</small>;
+  const { text, stale } = quotaAgeText(account);
+  return <small className={stale ? 'pf-quota-stale' : undefined}>{text}</small>;
 }
 
 function MeterRow({ meter }: { meter: QuotaMeter }) {
