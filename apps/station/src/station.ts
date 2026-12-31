@@ -316,7 +316,7 @@ export function createStation({ config, adapters: nativeAdapters, harnesses: pro
   const sessionFace = sessionPages({ sessions: services.sessions, events, workspaces, workspacePlaces, filePlace, readRoot, writeRoot, readHost });
   const accountFace = harnessAccountPages({ harnessAccounts, harnessQuota, sessions: services.sessions, catalogsChanged });
   const pages: PageBindings = {
-    ...executionPages(services, { lanes, custom, settled }), ...face?.pages,
+    ...executionPages(services, { lanes, settled }), ...face?.pages,
     'GET /': redirect,
     'HEAD /': redirect,
     'GET /app': app,
@@ -514,6 +514,7 @@ export function createStation({ config, adapters: nativeAdapters, harnesses: pro
   async function close(): Promise<void> {
     if (closing) return;
     closing = true;
+    services.sessions.stopTimers();
     const harnessesClosed = harnesses.close();
     const accountsClosed = harnessAccounts.close();
     const quotaClosed = harnessQuota.close();

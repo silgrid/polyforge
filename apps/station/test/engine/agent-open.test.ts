@@ -796,3 +796,43 @@ test('pf agent templates lists the saved agents and opens nothing', { timeout: 3
   }
   assert.equal(services.sessions.store.sessions.size, before);
 });
+
+test('a public agent started by a timer carries owner authority, after background wake and after a teammate turn on duty', { timeout: 30_000 }, async t => {
+  const w = await agentWorld(t), { sessions, mailbox } = w.services;
+  const pub = await w.makeAgent({ name: '公开定时', prompt: '定时干活。', models: [{ harness: 'claude' }], public: true });
+  await sessions.agents.change(owner, { action: 'timers', id: pub, on: true, timers: [
+    { id: 't-pub', at: '09:00', zone: 'Asia/Shanghai', workspace: w.root, text: '每天查一下' },
+  ] });
+  const due = sessions.agents.read().timers![pub]!.timers[0]!.next!;
+  await sessions.checkTimers(due + 1_000);
+  const timedId = sessions.agents.read().timers![pub]!.timers[0]!.last!.session!;
+  const firstChild = await w.start(timedId, '--agent', 'review', '--text', '看改动');
+  assert.ok(w.latest(firstChild).prompts[0]!.includes(`task=yes`), w.latest(firstChild).prompts[0]);
+
+  w.latest(timedId).background('running');
+  w.latest(timedId).settle();
+  w.latest(timedId).background('completed');
+  w.latest(timedId).turn();
+  const wokenChild = await w.start(timedId, '--agent', 'review', '--text', '后台醒来再看');
+  assert.ok(w.latest(wokenChild).prompts[0]!.includes(`task=yes`), w.latest(wokenChild).prompts[0]);
+  w.latest(timedId).settle();
+
+  const duty = await w.makeAgent({ name: '公开值守', prompt: '值守。', models: [{ harness: 'claude' }], public: true });
+  await sessions.agents.change(owner, { action: 'change', id: duty, change: { onDuty: true } });
+  const { sessionId: dutyId } = await sessions.ensure(owner, { agent: duty, cwd: w.root });
+  sessions.hostFor(sessions.store.sessions.get(dutyId)!);
+  mailbox.accept({ id: 'msg_mate_duty', from: 'agent:0b7e2f3c-9d54-4c1e-8a35-6f0d1b2c3d4e@aihub', to: `session:${dutyId}`, text: '队友问个事',
+    at: new Date().toISOString(), source: 'agent', sender: { own: false, name: '李四' } });
+  await w.eventually(() => assert.ok(w.latest(dutyId).prompts.at(-1)!.includes('队友问个事')));
+  w.latest(dutyId).settle();
+
+  await sessions.agents.change(owner, { action: 'timers', id: duty, on: true, timers: [
+    { id: 't-duty', at: '10:00', zone: 'Asia/Shanghai', workspace: w.root, text: '值守定时活' },
+  ] });
+  const dueDuty = sessions.agents.read().timers![duty]!.timers[0]!.next!;
+  await sessions.checkTimers(dueDuty + 1_000);
+  await w.eventually(() => assert.equal(w.latest(dutyId).prompts.at(-1), '值守定时活'));
+  const dutyChild = await w.start(dutyId, '--agent', 'review', '--text', '值守定时派活');
+  assert.ok(w.latest(dutyChild).prompts[0]!.includes(`task=yes`), w.latest(dutyChild).prompts[0]);
+  w.latest(dutyId).settle();
+});

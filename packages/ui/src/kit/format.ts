@@ -1,3 +1,6 @@
+import { harnessFacts, isCandidateHarness } from '@polyforge/contract';
+import type { RowLive } from '@polyforge/contract';
+
 const units = ['KB', 'MB', 'GB', 'TB'] as const;
 
 export function formatBytes(bytes: number): string {
@@ -27,6 +30,21 @@ export function clockMinute(at: number | string | Date, now: number = Date.now()
   return text.slice(0, -6) === dateMinute(now, now).slice(0, -6) ? text.slice(-5) : text;
 }
 
+export function dateText(at: number | string | Date): string {
+  const date = new Date(at);
+  return `${date.getMonth() + 1}-${pad(date.getDate())}`;
+}
+
+export function dayText(at: number | string | Date): string {
+  const date = new Date(at);
+  return `${date.getMonth() + 1} 月 ${date.getDate()} 日`;
+}
+
+export function clockText(at: number | string | Date): string {
+  const date = new Date(at);
+  return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
 export function formatDuration(ms: number, coarse = false): string {
   const total = Math.max(0, Math.floor(ms / 1000));
   if (total < 60) return `${total} 秒`;
@@ -45,4 +63,12 @@ export function formatDuration(ms: number, coarse = false): string {
 export function countdown(ms: number): string {
   const total = Math.max(0, Math.ceil(ms / 1000));
   return `${Math.floor(total / 60)}:${pad(total % 60)}`;
+}
+
+export function modelText(live: Pick<RowLive, 'harness' | 'model'> | undefined): string | undefined {
+  if (!live?.harness && !live?.model) return;
+  const harness = live.harness
+    ? isCandidateHarness(live.harness) ? harnessFacts[live.harness].displayName : live.harness
+    : '';
+  return live.model ? [harness, live.model].filter(Boolean).join(' · ') : `${harness} · 默认模型`;
 }

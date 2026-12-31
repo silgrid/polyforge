@@ -1,5 +1,6 @@
 import { object as record, validWorkItem, type Service } from '@polyforge/contract';
 import type { api, DashboardAgents } from '@polyforge/contract/host';
+import { keptReads } from '@polyforge/hub';
 import { hubRows, count, projectOf, whoamiOf, type DefaultHub } from '@polyforge/hub/host';
 import type {
   AttentionReason, AttentionRow, DashboardActive, DashboardGap, DashboardIssue, DashboardItem, DashboardLens, DashboardLive, DashboardLiveJob,
@@ -82,26 +83,6 @@ type LocalJob = { id: string; slug: string; project: string };
 type Verify = () => void;
 
 type Target = { profile: string; issue?: DashboardIssue };
-
-function keptReads(clock: () => number) {
-  const kept = new Map<string, { done?: number; ttl: number; read: Promise<Read<unknown>> }>();
-  return function shared<T>(key: unknown[], ttl: number, read: () => Promise<Read<T>>): Promise<Read<T>> {
-    const at = clock();
-    for (const [id, entry] of kept) if (entry.done !== undefined && at - entry.done >= entry.ttl) kept.delete(id);
-    const id = JSON.stringify(key);
-    const hit = kept.get(id);
-    if (hit) return hit.read as Promise<Read<T>>;
-    const entry: { done?: number; ttl: number; read: Promise<Read<unknown>> } = { ttl, read: Promise.resolve({ value: undefined }) };
-    const forget = () => { if (kept.get(id) === entry) kept.delete(id); };
-    entry.read = read().then(result => {
-      if (result.failure) forget();
-      else entry.done = clock();
-      return result;
-    }, error => { forget(); throw error; });
-    kept.set(id, entry);
-    return entry.read as Promise<Read<T>>;
-  };
-}
 
 type ItemRow = api.WorkItem & { session_machine?: string | null; session_started_at?: string | null; waiting_for?: unknown };
 

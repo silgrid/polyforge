@@ -252,7 +252,7 @@ test('submit, start, park and answer keep the same ticket, dispatch and watch cu
   assert.equal((await call('/run/show', { wi: item.id })).seq, before.run.seq + 1);
   assert.equal(hub.seen.filter(r => r.uri.endsWith('/session-attach')).length, 4);
 
-  const route = signedIn(executionPages(station.services, { lanes: {} as never, custom: '' }));
+  const route = signedIn(executionPages(station.services, { lanes: {} as never }));
   const page = async (id: string, reply: string) => {
     const req = Object.assign(Readable.from([Buffer.from(JSON.stringify({ id, reply }))]), { method: 'POST', url: '/api/inbox/ack',
       headers: { origin: 'https://host.test', 'content-type': 'application/json' } });

@@ -248,3 +248,29 @@ test('a letter takes its text from a file', T, async t => {
     assert.equal(JSON.parse(posts().at(-1)!.body).text, '@deploy 接口改了吗？', 'a mention is not a file');
   }
 });
+
+test('pf agent start carries --about-wi and documents it in help', T, async t => {
+  const st = await fakeStation(() => ({ body: '{"address":"agent:c1@localhost","session":"c1","name":"代码审查","harness":"pi"}' }));
+  t.after(() => st.close());
+  const pf = (...argv: string[]) => runPf(argv, { PF_DAEMON_SOCKET: st.socket });
+
+  const shortHelp = await pf('help', 'agent');
+  assert.equal(shortHelp.code, 0, shortHelp.stderr);
+  assert.match(shortHelp.stdout, /--about-wi <wi>/);
+
+  const fullHelp = await pf('help', 'agent', '--full');
+  assert.equal(fullHelp.code, 0, fullHelp.stderr);
+  assert.match(fullHelp.stdout, /--about-wi/);
+
+  const withTicket = await pf('agent', 'start', '--agent', 'review', '--about-wi', 'note#1', '--text', '看改动');
+  assert.equal(withTicket.code, 0, withTicket.stderr);
+  assert.deepEqual(JSON.parse(st.seen.at(-1)!.body), { agent: 'review', aboutWi: 'note#1', text: '看改动' });
+
+  const plain = await pf('agent', 'start', '--harness', 'codex', '--about-wi', 'wi_1', '--text', '跑测试');
+  assert.equal(plain.code, 0, plain.stderr);
+  assert.deepEqual(JSON.parse(st.seen.at(-1)!.body), { harness: 'codex', aboutWi: 'wi_1', text: '跑测试' });
+
+  const withoutTicket = await pf('agent', 'start', '--agent', 'review', '--text', '看文档');
+  assert.equal(withoutTicket.code, 0, withoutTicket.stderr);
+  assert.deepEqual(JSON.parse(st.seen.at(-1)!.body), { agent: 'review', text: '看文档' });
+});

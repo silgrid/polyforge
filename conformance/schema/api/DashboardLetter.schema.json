@@ -1,0 +1,26 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/api/DashboardLetter.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "a": {
+      "type": "string"
+    },
+    "at": {
+      "type": "string"
+    },
+    "b": {
+      "type": "string"
+    },
+    "count": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "a",
+    "at",
+    "b",
+    "count"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/api.DashboardLetter",
+  "type": "object"
+}
