@@ -1,13 +1,11 @@
+import type { LinkLetter, LinkNode, LinksReply, LinkStart } from '@polyforge/contract';
+import { round1, textWidth } from '../charts/scale.ts';
 import type {
   Column,
   GraphLayout,
   GraphOptions,
   LayoutEdge,
   LayoutNode,
-  LinkLetter,
-  LinkNode,
-  LinksReply,
-  LinkStart,
 } from './types.ts';
 
 export const MANY_LINES = 24;
@@ -49,10 +47,6 @@ type Placement = {
   totalHeight: number;
 };
 
-function round1(value: number): number {
-  return Math.round(value * 10) / 10;
-}
-
 function pt(x: number, y: number): string {
   return `${round1(x)} ${round1(y)}`;
 }
@@ -67,14 +61,6 @@ function columnOf(kind: LinkNode['kind']): Column {
   if (kind === 'person' || kind === 'timer') return 0;
   if (kind === 'session') return 1;
   return 2;
-}
-
-function textWidth(text: string, size: number): number {
-  let units = 0;
-  for (const ch of text) {
-    units += ch.charCodeAt(0) > 255 ? 1 : 0.58;
-  }
-  return units * size;
 }
 
 function clipText(text: string, maxWidth: number, fontSize: number): string {

@@ -1,7 +1,15 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import type { KeyboardEvent, PointerEvent } from 'react';
+import { useMemo, useState } from 'react';
+import type { LinksReply } from '@polyforge/contract';
+import {
+  DataTable,
+  interactiveProps,
+  round1,
+  useChartTipBind,
+  usePlotWidth,
+} from '../charts/index.ts';
+import type { BindTip, ChartTip, ChartTipRow, TableData } from '../charts/index.ts';
 import { layoutGraph, litIds, MANY_LINES } from './layout.ts';
-import type { GraphLayout, GraphPick, LayoutEdge, LayoutNode, LinksReply } from './types.ts';
+import type { GraphLayout, GraphPick, LayoutEdge, LayoutNode } from './types.ts';
 import './graph.css';
 
 export type RelationGraphProps = {
@@ -13,13 +21,6 @@ export type RelationGraphProps = {
   asTable?: boolean;
   emptyText?: string;
 };
-
-type TipRow = { color: 'c1' | 'c2'; label: string; value: string };
-type TipState = { title: string; rows: TipRow[]; x: number; y: number };
-
-function round1(value: number): number {
-  return Math.round(value * 10) / 10;
-}
 
 function compareText(a: string, b: string): number {
   if (a < b) return -1;
@@ -45,67 +46,63 @@ function initialOf(name: string): string {
   return Array.from(name)[0] ?? '?';
 }
 
-function activateOnKey(event: KeyboardEvent, run: () => void): void {
-  if (event.key === 'Enter' || event.key === ' ') {
-    event.preventDefault();
-    run();
-  }
+function hoverProps(
+  id: string,
+  tip: ChartTip,
+  bindTip: BindTip,
+  onPeek: (id: string | null) => void,
+) {
+  const bound = bindTip(tip);
+  const leave = bound.onPointerLeave as (() => void) | undefined;
+  return {
+    ...bound,
+    onPointerEnter: () => onPeek(id),
+    onPointerLeave: () => {
+      onPeek(null);
+      leave?.();
+    },
+  };
 }
 
-export function RelationTable({
-  layout,
-  pick,
-  onPick,
-  hidden,
-}: {
-  layout: GraphLayout;
-  pick?: string | null;
-  onPick?: (pick: GraphPick) => void;
-  hidden?: boolean;
-}) {
-  const nameOf = useMemo(() => new Map(layout.nodes.map(node => [node.id, node.name])), [layout.nodes]);
-  const rows = useMemo(
-    () => [...layout.edges].sort((a, b) => b.count - a.count || compareText(a.id, b.id)),
-    [layout.edges],
-  );
+function buildTableData(layout: GraphLayout): TableData {
+  const nameOf = new Map(layout.nodes.map(node => [node.id, node.name]));
+  const rows = [...layout.edges]
+    .sort((a, b) => b.count - a.count || compareText(a.id, b.id))
+    .map(edge => [
+      nameOf.get(edge.from) ?? edge.from,
+      nameOf.get(edge.to) ?? edge.to,
+      edge.kind === 'letter' ? '写信' : '派活',
+      edgeUnit(edge),
+      edge.live > 0 ? `${edge.live} 个` : '—',
+    ]);
+  return {
+    headers: ['来源', '去向', '类型', '次数', '正在跑'],
+    rows,
+  };
+}
 
+export function RelationTable({ layout, hidden }: { layout: GraphLayout; hidden?: boolean }) {
+  const table = useMemo(() => buildTableData(layout), [layout]);
+  if (!hidden) {
+    return <DataTable data={table} />;
+  }
   return (
-    <table className={hidden ? 'graph-sr' : 'graph-table'} aria-label="协作关系明细表">
+    <table className="graph-sr" aria-label="协作关系明细表">
       <thead>
         <tr>
-          <th scope="col">来源</th>
-          <th scope="col">去向</th>
-          <th scope="col">类型</th>
-          <th scope="col">次数</th>
-          <th scope="col">正在跑</th>
+          {table.headers.map(head => (
+            <th key={head} scope="col">{head}</th>
+          ))}
         </tr>
       </thead>
       <tbody>
-        {rows.map(edge => {
-          const selected = pick === edge.id;
-          return (
-            <tr key={edge.id} data-picked={selected ? '' : undefined}>
-              <td>{nameOf.get(edge.from) ?? edge.from}</td>
-              <td>{nameOf.get(edge.to) ?? edge.to}</td>
-              <td>{edge.kind === 'letter' ? '写信' : '派活'}</td>
-              <td>{edgeUnit(edge)}</td>
-              <td>
-                {onPick && !hidden ? (
-                  <button
-                    type="button"
-                    className="graph-table-pick"
-                    aria-pressed={selected}
-                    onClick={() => onPick(selected ? null : { kind: 'edge', edge })}
-                  >
-                    {edge.live > 0 ? `${edge.live} 个` : '查看'}
-                  </button>
-                ) : (
-                  edge.live > 0 ? `${edge.live} 个` : '—'
-                )}
-              </td>
-            </tr>
-          );
-        })}
+        {table.rows.map((row, rowIndex) => (
+          <tr key={rowIndex}>
+            {row.map((cell, colIndex) => (
+              <td key={colIndex}>{cell}</td>
+            ))}
+          </tr>
+        ))}
       </tbody>
     </table>
   );
@@ -193,20 +190,18 @@ function EdgeMark({
   lit,
   pick,
   peekId,
+  bindTip,
   onSelect,
   onPeek,
-  onTip,
-  onLeave,
 }: {
   edge: LayoutEdge;
   nameOf: Map<string, string>;
   lit: ReadonlySet<string> | null;
   pick: string | null;
   peekId: string | null;
+  bindTip: BindTip;
   onSelect: (edge: LayoutEdge) => void;
-  onPeek: (id: string) => void;
-  onTip: (event: PointerEvent, title: string, rows: TipRow[]) => void;
-  onLeave: () => void;
+  onPeek: (id: string | null) => void;
 }) {
   const isLit = lit ? lit.has(edge.id) : null;
   if (edge.faint && !isLit) {
@@ -215,11 +210,11 @@ function EdgeMark({
   const near = peekId !== null && (peekId === edge.id || peekId === edge.from || peekId === edge.to);
   const title = edgeTitle(edge, nameOf);
   const unit = edgeUnit(edge);
-  const rows: TipRow[] = [
-    { color: edge.kind === 'letter' ? 'c2' : 'c1', label: edge.kind === 'letter' ? '写信' : '派活', value: unit },
+  const rows: ChartTipRow[] = [
+    { tone: edge.kind === 'letter' ? 'c2' : 'c1', label: edge.kind === 'letter' ? '写信' : '派活', value: unit },
   ];
   if (edge.live > 0) {
-    rows.push({ color: 'c1', label: '正在跑', value: `${edge.live} 个` });
+    rows.push({ tone: 'c1', label: '正在跑', value: `${edge.live} 个` });
   }
   return (
     <g
@@ -228,18 +223,9 @@ function EdgeMark({
       data-lit={isLit === null ? undefined : String(isLit)}
       data-live={edge.live > 0 ? '' : undefined}
       data-near={near ? '' : undefined}
-      tabIndex={0}
-      role="button"
-      aria-label={`${title}，${unit}`}
       aria-pressed={pick === edge.id}
-      onClick={() => onSelect(edge)}
-      onKeyDown={event => activateOnKey(event, () => onSelect(edge))}
-      onPointerEnter={event => {
-        onPeek(edge.id);
-        onTip(event, title, rows);
-      }}
-      onPointerMove={event => onTip(event, title, rows)}
-      onPointerLeave={onLeave}
+      {...interactiveProps(`${title}，${unit}`, () => onSelect(edge))}
+      {...hoverProps(edge.id, { title, rows }, bindTip, onPeek)}
     >
       <path className="graph-edge-hit" d={edge.path} strokeWidth={round1(Math.max(12, edge.thick + 4))} />
       <path className="graph-edge-line" d={edge.path} strokeWidth={edge.thick} />
@@ -252,26 +238,23 @@ function NodeMark({
   small,
   lit,
   pick,
+  bindTip,
   onSelect,
   onPeek,
-  onTip,
-  onLeave,
 }: {
   node: LayoutNode;
   small: boolean;
   lit: ReadonlySet<string> | null;
   pick: string | null;
+  bindTip: BindTip;
   onSelect: (node: LayoutNode) => void;
-  onPeek: (id: string) => void;
-  onTip: (event: PointerEvent, title: string, rows: TipRow[]) => void;
-  onLeave: () => void;
+  onPeek: (id: string | null) => void;
 }) {
   const isLit = lit ? lit.has(node.id) : null;
   const unit = nodeUnit(node);
-  const verb = node.kind === 'agent' ? '跑了' : '派了';
-  const rows: TipRow[] = [{ color: 'c1', label: verb, value: unit }];
+  const rows: ChartTipRow[] = [{ tone: 'c1', label: node.kind === 'agent' ? '跑了' : '派了', value: unit }];
   if (node.live > 0) {
-    rows.push({ color: 'c1', label: '正在跑', value: `${node.live} 个` });
+    rows.push({ tone: 'c1', label: '正在跑', value: `${node.live} 个` });
   }
   return (
     <g
@@ -281,38 +264,12 @@ function NodeMark({
       data-lit={isLit === null ? undefined : String(isLit)}
       data-picked={pick === node.id ? '' : undefined}
       transform={`translate(${node.x} ${node.y})`}
-      tabIndex={0}
-      role="button"
-      aria-label={`${node.name}，${unit}`}
       aria-pressed={pick === node.id}
-      onClick={() => onSelect(node)}
-      onKeyDown={event => activateOnKey(event, () => onSelect(node))}
-      onPointerEnter={event => {
-        onPeek(node.id);
-        onTip(event, node.name, rows);
-      }}
-      onPointerMove={event => onTip(event, node.name, rows)}
-      onPointerLeave={onLeave}
+      {...interactiveProps(`${node.name}，${unit}`, () => onSelect(node))}
+      {...hoverProps(node.id, { title: node.name, rows }, bindTip, onPeek)}
     >
       <NodeBody node={node} small={small} />
     </g>
-  );
-}
-
-function TipBubble({ tip }: { tip: TipState }) {
-  const left = Math.max(8, tip.x + 14);
-  const top = Math.max(8, tip.y + 14);
-  return (
-    <div className="graph-bubble" style={{ left: `${left}px`, top: `${top}px` }} role="status">
-      <strong>{tip.title}</strong>
-      {tip.rows.map((row, index) => (
-        <div key={index}>
-          <i style={{ background: `var(--${row.color})` }} />
-          <b>{row.value}</b>
-          <span>{row.label}</span>
-        </div>
-      ))}
-    </div>
   );
 }
 
@@ -330,26 +287,11 @@ export function RelationGraph({
   asTable = false,
   emptyText = '这段时间没有派活，也没有写信。',
 }: RelationGraphProps) {
-  const hostRef = useRef<HTMLDivElement>(null);
-  const [measuredWidth, setMeasuredWidth] = useState<number>(fixedWidth ?? 720);
+  const plot = usePlotWidth(fixedWidth ?? 720);
+  const bindTip = useChartTipBind();
   const [showAll, setShowAll] = useState<boolean>(false);
   const [peekId, setPeekId] = useState<string | null>(null);
-  const [tip, setTip] = useState<TipState | null>(null);
-  const activeWidth = fixedWidth ?? measuredWidth;
-
-  useEffect(() => {
-    if (fixedWidth !== undefined) return;
-    const node = hostRef.current;
-    if (!node || typeof ResizeObserver === 'undefined') return;
-    const update = () => {
-      const next = Math.round(node.clientWidth);
-      if (next > 0) setMeasuredWidth(next);
-    };
-    update();
-    const observer = new ResizeObserver(update);
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [fixedWidth]);
+  const activeWidth = fixedWidth ?? plot.width;
 
   const layout = useMemo(
     () => layoutGraph(data, { width: activeWidth, showAll, compact }),
@@ -360,18 +302,10 @@ export function RelationGraph({
 
   const selectNode = (node: LayoutNode) => onPick?.(pick === node.id ? null : { kind: 'node', node });
   const selectEdge = (edge: LayoutEdge) => onPick?.(pick === edge.id ? null : { kind: 'edge', edge });
-  const showPointerTip = (event: PointerEvent, title: string, rows: TipRow[]) => {
-    if (event.pointerType === 'touch') return;
-    setTip({ title, rows, x: event.clientX, y: event.clientY });
-  };
-  const clearHover = () => {
-    setPeekId(null);
-    setTip(null);
-  };
 
   if (layout.edges.length === 0) {
     return (
-      <div ref={hostRef} className="graph-root">
+      <div ref={plot.ref} className="graph-root">
         <p className="graph-empty">{emptyText}</p>
       </div>
     );
@@ -379,8 +313,8 @@ export function RelationGraph({
 
   if (asTable) {
     return (
-      <div ref={hostRef} className="graph-root">
-        <RelationTable layout={layout} pick={pick} onPick={onPick} />
+      <div ref={plot.ref} className="graph-root">
+        <RelationTable layout={layout} />
       </div>
     );
   }
@@ -391,7 +325,7 @@ export function RelationGraph({
   );
 
   return (
-    <div ref={hostRef} className="graph-root">
+    <div ref={plot.ref} className="graph-root">
       <svg
         className="graph-plot"
         viewBox={`0 0 ${layout.width} ${layout.height}`}
@@ -412,10 +346,9 @@ export function RelationGraph({
               lit={lit}
               pick={pick}
               peekId={peekId}
+              bindTip={bindTip}
               onSelect={selectEdge}
               onPeek={setPeekId}
-              onTip={showPointerTip}
-              onLeave={clearHover}
             />
           ))}
         </g>
@@ -445,10 +378,9 @@ export function RelationGraph({
               small={layout.small}
               lit={lit}
               pick={pick}
+              bindTip={bindTip}
               onSelect={selectNode}
               onPeek={setPeekId}
-              onTip={showPointerTip}
-              onLeave={clearHover}
             />
           ))}
         </g>
@@ -468,7 +400,6 @@ export function RelationGraph({
       )}
 
       <RelationTable layout={layout} hidden />
-      {tip && <TipBubble tip={tip} />}
     </div>
   );
 }

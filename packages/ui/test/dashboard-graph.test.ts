@@ -4,8 +4,9 @@ import { test } from 'node:test';
 import { buildSync } from 'esbuild';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import type { LinkLetter, LinkNode, LinksReply, LinkStart } from '@polyforge/contract';
 import { layoutGraph, litIds, MAIN_LETTERS, MAIN_STARTS, MANY_LINES, MAX_COLUMN_NODES } from '../src/workitem/dashboard/graph/layout.ts';
-import type { LayoutEdge, LayoutNode, LinkLetter, LinkNode, LinksReply, LinkStart } from '../src/workitem/dashboard/graph/types.ts';
+import type { LayoutEdge, LayoutNode } from '../src/workitem/dashboard/graph/types.ts';
 import type * as GraphModule from '../src/workitem/dashboard/graph/Graph.tsx';
 
 type Point = { x: number; y: number };
@@ -348,6 +349,7 @@ test('RelationGraph renders SVG marks, show-all button, and screen-reader table'
   assert.match(denseHtml, /<animateMotion/);
 
   const tableHtml = renderToStaticMarkup(createElement(RelationTable, { layout: layoutGraph(makeMediumData(), { width: 780 }) }));
+  assert.match(tableHtml, /class="dash-twin"/);
   assert.match(tableHtml, /订单重构主会话/);
   assert.match(tableHtml, /写代码/);
   assert.match(tableHtml, /派活/);

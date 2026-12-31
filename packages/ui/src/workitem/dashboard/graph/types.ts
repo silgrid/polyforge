@@ -1,35 +1,4 @@
-import type { Harness } from '@polyforge/contract';
-
-export type LinkNode = {
-  id: string;
-  kind: 'person' | 'timer' | 'session' | 'agent';
-  name: string;
-  harness?: Harness;
-};
-
-export type LinkStart = {
-  from: string;
-  to: string;
-  session: string;
-  at: number;
-  project?: string;
-  live?: true;
-};
-
-export type LinkLetter = {
-  from: string;
-  to: string;
-  at: number;
-  session: string;
-  project?: string;
-  wi?: string;
-};
-
-export type LinksReply = {
-  nodes: LinkNode[];
-  starts: LinkStart[];
-  letters: LinkLetter[];
-};
+import type { LinkLetter, LinkNode, LinkStart } from '@polyforge/contract';
 
 export type Column = 0 | 1 | 2;
 

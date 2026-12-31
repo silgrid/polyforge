@@ -206,46 +206,9 @@
   background: var(--hover);
 }
 
-.graph-more:focus-visible,
-.graph-table-pick:focus-visible {
+.graph-more:focus-visible {
   outline: 2px solid var(--blue);
   outline-offset: 1px;
-}
-
-.graph-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: calc(12px * var(--pf-ui-scale, 1));
-  font-variant-numeric: tabular-nums;
-}
-
-.graph-table :is(th, td) {
-  padding: 6px 8px;
-  border-bottom: var(--hair) solid var(--line);
-  font-weight: 400;
-  text-align: start;
-}
-
-.graph-table th {
-  color: var(--muted);
-}
-
-.graph-table tr[data-picked] {
-  background: var(--blue-bg);
-}
-
-.graph-table-pick {
-  padding: 2px 6px;
-  border: 0;
-  border-radius: var(--r6);
-  background: none;
-  color: var(--blue);
-  font: inherit;
-  cursor: pointer;
-}
-
-.graph-table-pick:hover {
-  background: var(--hover);
 }
 
 .graph-sr {
@@ -255,50 +218,6 @@
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
-}
-
-.graph-bubble {
-  position: fixed;
-  z-index: 60;
-  max-width: 280px;
-  padding: 9px 12px;
-  border: var(--hair) solid var(--line);
-  border-radius: var(--r8);
-  background: var(--surface);
-  color: var(--text);
-  font-family: var(--font);
-  font-size: 13px;
-  line-height: 1.5;
-  box-shadow: var(--desktop-menu-shadow);
-  pointer-events: none;
-}
-
-.graph-bubble strong {
-  display: block;
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: 400;
-}
-
-.graph-bubble div {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-}
-
-.graph-bubble i {
-  width: 12px;
-  height: 3px;
-  border-radius: 2px;
-}
-
-.graph-bubble b {
-  font-weight: 600;
-}
-
-.graph-bubble span {
-  color: var(--muted);
-  font-size: 12px;
 }
 
 @media (prefers-reduced-motion: reduce) {

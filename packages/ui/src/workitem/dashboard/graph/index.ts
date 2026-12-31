@@ -8,8 +8,4 @@ export type {
   GraphPick,
   LayoutEdge,
   LayoutNode,
-  LinkLetter,
-  LinksReply,
-  LinkNode,
-  LinkStart,
 } from './types.ts';
