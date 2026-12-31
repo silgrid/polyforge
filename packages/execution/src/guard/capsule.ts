@@ -5,7 +5,7 @@ import { errorText, write } from '@polyforge/kernel';
 import * as gitops from '../gitops/index.ts';
 import { GitignoreContent } from '../gitops/layout.ts';
 import { git } from '../taskrepo/index.ts';
-import type { Run } from './model.ts';
+import type { Run } from '../model/index.ts';
 
 export interface CapsuleOptions {
   remoteBase: string;

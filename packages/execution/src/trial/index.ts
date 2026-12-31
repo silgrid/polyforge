@@ -5,13 +5,12 @@ import { dirname, join } from 'node:path';
 import { LANE_TRIAL_PATHS, scriptOf, type LaneHeader, type LaneStep, type LaneTrial, type LaneTrialPath, type LaneTrialRow } from '@polyforge/contract';
 import { ERROR_CODES } from '@polyforge/contract/host';
 import { PfError } from '@polyforge/kernel';
-import { freezeHeader, oweKey, parseTrial, type TrialItem, type TrialSays, type TrialScript } from '@polyforge/workflow/host';
+import { append, checkHandoff, freezeHeader, handoff, oweKey, parseTrial, type TrialItem, type TrialSays, type TrialScript } from '@polyforge/workflow/host';
 import { Guard, Slots, type Run, type ScriptEnd, type Tool } from '../guard/index.ts';
 import { git } from '../taskrepo/index.ts';
 import { check, planFor } from '../tools/check.ts';
 import { checkDone, checkMerge } from '../tools/done.ts';
 import type { ToolOptions } from '../tools/index.ts';
-import { append, checkHandoff, handoff } from '../tools/records.ts';
 import { heads } from '../tools/snapshot.ts';
 
 const wi = 'trial', session = 'trial', repo = 'code';

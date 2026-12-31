@@ -1,5 +1,5 @@
 import type { QuotaWait } from '@polyforge/contract';
-import { runs, serve, type DecideInput, type RunParts, type RunPrincipal, type StepInput } from '@polyforge/workflow/host';
+import { runs, serve, type CommandInput, type DecideInput, type HandoffInput, type RunParts, type RunPrincipal, type StepInput } from '@polyforge/workflow/host';
 import { auditEnabled, frozenLane, heads } from './snapshot.ts';
 export { auditEnabled, heads, type Repo, type Snapshot } from './snapshot.ts';
 import { stepServices, activeStep, type StepServices } from './step.ts';
@@ -7,7 +7,6 @@ import { projectTools, type ProjectServices } from './project.ts';
 import { gitTool, type ToolForge } from './git.ts';
 export { pullRequests } from './forge.ts';
 export type { ToolForge, ForgeInput } from './git.ts';
-import type { CommandInput } from './commands.ts';
 import { claims, stepParts, type StartOptions } from './start.ts';
 import { plan } from './plan.ts';
 export { plan, type PlanCommand } from './plan.ts';
@@ -15,15 +14,13 @@ export { git as readGit } from '../taskrepo/index.ts';
 import { planFor } from './check.ts';
 import { ticketOwes } from './done.ts';
 export { namedCandidate, programOf, sessionStepParts, stepCandidate, type Claim, type ProgramHost, type ProjectSettings } from './start.ts';
-export type { CommandInput } from './commands.ts';
 import { ERROR_CODES } from '@polyforge/contract/host';
 import { PfError } from '@polyforge/kernel';
 import { butlerAddress } from '@polyforge/messaging';
 import { capsuleDir, returnedToDraft, type Guard, type Run, type LedgerEntry } from '../guard/index.ts';
 import { ticketWords } from '../butler/words.ts';
-import type { HandoffInput } from './records.ts';
 
-export type { Evidence, Handoff, HandoffInput, Heads } from './records.ts';
+export type { CommandInput, Evidence, Handoff, HandoffInput, Heads } from '@polyforge/workflow/host';
 export type ToolPrincipal = RunPrincipal;
 export type ToolOptions = StartOptions & ProjectServices & {
   root: string; hub: string; guard: Guard; forge?: ToolForge; mergeRules?: string;

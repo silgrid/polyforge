@@ -24,10 +24,6 @@ export function resumeWorkItem(engine: EngineTransport, wi: string, user: string
   return stationClient(engine)(routes.postJobsResumePaused, { params: { wi }, body: withOrigin({}, user) });
 }
 
-export function overrideView(engine: EngineTransport, wi: string): Promise<RawJSON> {
-  return stationClient(engine)(routes.getJobsOverrides, { params: { wi } });
-}
-
 export function paramsView(engine: EngineTransport, wi: string): Promise<RawJSON> {
   return stationClient(engine)(routes.getJobsParams, { params: { wi } });
 }

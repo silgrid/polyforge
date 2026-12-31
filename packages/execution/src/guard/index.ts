@@ -5,12 +5,15 @@ import { Capsule, type CapsuleOptions } from './capsule.ts';
 import { Landing, type LandingOptions } from './landing.ts';
 import { capsuleDir } from './store.ts';
 
-export * from './model.ts';
-export * from './slots.ts';
-export * from './members.ts';
+export * from '../model/index.ts';
+export {
+  Gate, Slots, memberSteps, MemberStore, ledgerTakesOver, previousSession, recoverWoken, locateSession, memberIndex,
+  notTurnMessage, type SlotKind, type GuardBus, type GateRow, type Woken, type Members, type LocatedView,
+  type SessionPlace, type FixedPlace, type MemberIndex, type InterruptedMember, type MemberCrashpoint,
+  type Crashpoint, type CrashpointKind, type InterruptedRecovery,
+} from '@polyforge/workflow/host';
 export { capsuleDir, placeCapsule, quarantineCapsule } from './store.ts';
 export { Landing, type LandingOptions } from './landing.ts';
-export { notTurnMessage, type Crashpoint, type CrashpointKind, type InterruptedRecovery } from '@polyforge/workflow/host';
 
 export type GuardOptions = EngineOptions & { landing?: LandingOptions; capsule?: CapsuleOptions };
 

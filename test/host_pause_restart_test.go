@@ -1,4 +1,4 @@
-// carries: packages/execution/src/guard/slots.ts, packages/workflow/src/engine/slots.ts, packages/execution/src/butler/index.ts, packages/workflow/src/engine/butler.ts, packages/execution/src/station/recover.ts, apps/station/src/engine/status.ts
+// carries: packages/workflow/src/engine/slots.ts, packages/execution/src/butler/index.ts, packages/workflow/src/engine/butler.ts, packages/execution/src/station/recover.ts, apps/station/src/engine/status.ts
 
 package test
 

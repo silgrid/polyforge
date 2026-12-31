@@ -1,10 +1,9 @@
 import { PfError } from '@polyforge/kernel';
 import { ERROR_CODES } from '@polyforge/contract/host';
-import { checkDone as check, factsOf, laneItems, oweKey, ownerReply, settle, short, type Facts, type Item, type RunParts } from '@polyforge/workflow/host';
+import { checkDone as check, factsOf, handoffs, laneItems, oweKey, ownerReply, passed, settle, short, type Facts, type Item, type RunParts } from '@polyforge/workflow/host';
 import { ticketWords } from '../butler/words.ts';
 import { capsuleDir, type Run } from '../guard/index.ts';
 import { owesOf, planFor } from './check.ts';
-import { handoffs, passed } from './records.ts';
 import { frozenLane, heads } from './snapshot.ts';
 import type { ToolOptions } from './index.ts';
 

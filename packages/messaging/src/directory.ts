@@ -18,7 +18,6 @@ export type DirectorySession = {
   butler?: { cell: string; project: string; generation: number; wi?: string };
   dispatch?: 'step';
   kind?: string;
-  nonSession?: boolean;
   startedBy?: string;
 };
 export type DirectoryMapping = {
@@ -134,18 +133,13 @@ function buildMembers(input: DirectoryInput, listing?: MemberFilter): Member[] {
 
   const ticketRows: Member[] = [];
   const stepSessions = new Set<string>();
-  const openByProject = new Map<string, DirectoryExecution[]>();
   const openByTicket = new Map<string, DirectoryExecution>();
   for (const execution of executions) {
     if (!openRun(execution.status)) continue;
     const mapping = mappingFor(mappings, execution.cell, execution.project);
     if (execution.cell !== RunsScope.hub && !mappingAvailable(mapping)) continue;
     const workspace = cleanPath(execution.workspace ?? mapping!.workspace);
-    const key = `${execution.cell}\0${execution.project}`;
-    const list = openByProject.get(key) ?? [];
-    list.push(execution);
-    openByProject.set(key, list);
-    const ticketKey = `${key}\0${execution.wi}`;
+    const ticketKey = `${execution.cell}\0${execution.project}\0${execution.wi}`;
     if (!openByTicket.has(ticketKey)) openByTicket.set(ticketKey, execution);
     const memberFile = execution.members;
     if (!memberFile) continue;
@@ -178,7 +172,7 @@ function buildMembers(input: DirectoryInput, listing?: MemberFilter): Member[] {
   const stepAddresses = new Set(ticketRows.map(row => row.address));
 
   for (const session of sessions) {
-    if (session.nonSession || session.dispatch === 'step' || session.kind === 'butler' || session.kind === 'workflow' || session.butler) continue;
+    if (session.dispatch === 'step' || session.kind === 'butler' || session.kind === 'workflow' || session.butler) continue;
     if (stepSessions.has(session.id)) continue;
     if (session.archived && !listing?.includeArchived) continue;
     if (sessionUnavailable(session)) continue;

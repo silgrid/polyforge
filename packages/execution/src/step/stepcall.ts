@@ -7,7 +7,7 @@ import { GoRawJSON, PfError } from '@polyforge/kernel';
 import { ERROR_CODES, LandingRecordAttr, type EngineResponse } from '@polyforge/contract/host';
 import { notTurnMessage, type Guard, type Run } from '../guard/index.ts';
 import { stepArgs } from '../request.ts';
-import { append, rows } from '../tools/records.ts';
+import { append, rows } from '@polyforge/workflow/host';
 import { frozenLane } from '../tools/snapshot.ts';
 import type { ProjectSettings } from '../tools/index.ts';
 import type { StepServices } from '../tools/step.ts';

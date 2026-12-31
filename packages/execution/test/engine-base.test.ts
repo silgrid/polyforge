@@ -8,9 +8,6 @@ import * as host from '@polyforge/workflow/host';
 import * as main from '@polyforge/workflow';
 import * as model from '@polyforge/workflow/model';
 import { build } from 'esbuild';
-import * as oldMembers from '../src/guard/members.ts';
-import * as oldModel from '../src/guard/model.ts';
-import * as oldSlots from '../src/guard/slots.ts';
 import { Store } from '../src/guard/store.ts';
 import * as execution from '../src/index.ts';
 import { laneRegistry } from '../src/lane-registry.ts';
@@ -81,17 +78,11 @@ test('a ticket ledger still names the repos in the capsule its link points at', 
 });
 
 test('the old entries give the very objects of the new place', () => {
-  const { ticketOpen, ...sameNames } = { ...oldModel, ...executionModel };
+  const { ticketOpen, ...sameNames } = executionModel;
   assert.equal(ticketOpen, model.runOpen);
   for (const [name, value] of Object.entries(sameNames)) {
     for (const place of [model, main, host, execution]) assert.equal((place as Record<string, unknown>)[name], value, name);
   }
-  for (const [name, value] of Object.entries({ ...oldMembers, ...oldSlots })) {
-    for (const place of [host, execution]) assert.equal((place as Record<string, unknown>)[name], value, name);
-  }
-  assert.deepEqual(Object.keys(oldModel).sort(), ['project', 'returnedToDraft', 'scriptEnd', 'startsOf', 'startsStep', 'stoodAt', 'ticketOpen']);
-  assert.deepEqual([...Object.keys(oldMembers), ...Object.keys(oldSlots)].sort(), ['Gate', 'MemberStore', 'Slots', 'ledgerTakesOver',
-    'locateSession', 'memberIndex', 'memberSteps', 'previousSession', 'recoverWoken']);
   assert.equal(Object.getPrototypeOf(Store), host.Store);
 });
 

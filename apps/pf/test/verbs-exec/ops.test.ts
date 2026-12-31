@@ -12,17 +12,6 @@ import { hubWrap, type OpContext } from '@polyforge/execution';
 import { answer, opsStatus, override, overrideRequest, ParkError, taskList, taskShow } from '../../src/verbs/exec/index.ts';
 import * as d from '../../src/transport/daemon.ts';
 
-test('job references stay a single socket segment with the original wire escaping', async () => {
-  const path = "/jobs/p%23a%2Fb%20+@:$&=%21%27%28%29%2A/overrides";
-  const body = Buffer.from(' {"number":99999999999999999999} ');
-  const result = await d.overrideView({ async request(req) {
-    assert.equal(req.method, 'GET');
-    assert.equal(req.path, path);
-    return { status: 200, headers: {}, body };
-  } }, "p#a/b +@:$&=!'()*");
-  assert.deepEqual(result, body);
-});
-
 interface Seen {
   method: string;
   path: string;
@@ -122,8 +111,7 @@ test('answer op: WAKE_BY_CLAIM — a parked work item held elsewhere is claimed 
   const r3 = await answer(ctxOf(e3, h3.hub, 'usr_1'), { wi: 'wi_abc', text: 'go on' });
   assert.deepEqual([r3.raw, r3.continued, r3.unrecorded], [null, 'app#7 continues: the hub is unreachable right now, so its claim is queued in the daemon (retried with backoff)', 'the step does not run yet']);
 
-  const cannot = { status: 409, body: '{"code":"DAEMON-409","detail":"cannot start","extra":{"reason":"WAKE_CANNOT_START"}}' };
-  const e1 = fakeEngine({ 'POST /jobs/wi_abc/answer': [cannot, ok({ status: 'accepted', kind: 'message', step: 'fix', spawn_n: 2, delivered: true })], 'POST /jobs/wi_abc/claim': [ok({ claimed: true })] });
+  const e1 = fakeEngine({ 'POST /jobs/wi_abc/answer': [byClaim, ok({ status: 'accepted', kind: 'message', step: 'fix', spawn_n: 2, delivered: true })], 'POST /jobs/wi_abc/claim': [ok({ claimed: true })] });
   const h1 = fakeHub({ 'GET /api/v1/work-items/wi_abc': [wi, wi], 'POST /api/v1/work-items/wi_abc/resume-parked': [ok({ id: 'wi_abc' })] });
   assert.equal((await answer(ctxOf(e1, h1.hub, 'usr_1'), { wi: 'wi_abc', text: 'fixed the models' })).ack.delivered, true);
   assert.deepEqual(e1.seen.map(x => x.path), ['/jobs/wi_abc/answer', '/jobs/wi_abc/claim', '/jobs/wi_abc/answer']);
