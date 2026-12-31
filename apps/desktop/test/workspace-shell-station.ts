@@ -1,4 +1,4 @@
-import { expect } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { existsSync, readFileSync } from 'node:fs';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
@@ -24,7 +24,7 @@ export async function station(page: Page) {
   await Promise.all([mkdir(first), mkdir(second), mkdir(home)]);
   const previousHome = process.env.HOME;
   process.env.HOME = home;
-  const vite = await createServer({ configFile: false, cacheDir: `.cache/vite-workspace-shell-${process.env.CLIENT_FIXTURE_PORT}`, logLevel: 'warn',
+  const vite = await createServer({ configFile: false, cacheDir: `.cache/vite-workspace-shell-${process.env.CLIENT_FIXTURE_PORT}-${test.info().parallelIndex}`, logLevel: 'warn',
     optimizeDeps: { entries: ['test/workspace-shell-fixture.tsx'] }, server: { middlewareMode: true, ws: false, watch: null } });
   const server = await serveWorkspaceShellFixture(root, root, new Map([['one', first], ['two', second]]), (req, res) => {
     if (req.url === '/') {

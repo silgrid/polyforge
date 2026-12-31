@@ -64,7 +64,9 @@ export async function openLookApp(page: Page, theme = 'light', { hub = profile }
   await page.route(url => url.pathname.startsWith('/api/agent-rounds'), route => route.fulfill({ json: { missing: [], hubs: [],
     groups: { pending: { total: 0, rows: [] }, away: { total: 0, rows: [] }, local: { total: 0, rows: [] } } } }));
   await page.route('**/api/settings/harness-mcp/*', route => route.fulfill({ json: { servers: mcp } }));
-  await routeDashboardFixture(page, buildDashboardFixture());
+  const dashboard = buildDashboardFixture();
+  dashboard.hubs.find(({ id }) => id === 'own')!.id = profile;
+  await routeDashboardFixture(page, dashboard);
   await page.route(/\/api\/dashboard\/agents(\?.*)?$/, route => route.fulfill({
     json: { profile: 'team', readAt: now(), me: 'usr_me', agents: [] },
   }));
