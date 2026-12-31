@@ -56,7 +56,8 @@ export function PublishShareDialog({ kind, id, name, versionLabel, hubs, rows, o
           onChange={event => setHub(event.target.value)}>
           {hubs.map(item => <option key={item.hub} value={item.hub}>{item.hub}</option>)}
         </select>
-      </Field> : <p>公开到 <strong>{chosen}</strong>，同一个 AIHub 的人都能看到并安装。</p>}
+      </Field> : <p>公开到 <strong>{chosen}</strong>。</p>}
+      <p>同一个 AIHub 的人都能看到并安装。</p>
       {existing && <p className="share-dialog-replace">会换掉现在公开的 {existing.version}。</p>}
       <div className="share-dialog-list">{publishScopes[kind]}</div>
       <p className="share-dialog-muted">公开后这个版本不能覆盖保存，随时可以撤下。</p>
@@ -204,7 +205,7 @@ export function useShareNewsActions(
     void action.run(async () => {
       await shares.act({ action: 'adopt', kind: shares.kind, id });
       onDone();
-      toast(`已改用新版本（AIHub ${news.version}）。你以前的版本还在「历史版本」里。`);
+      toast(`已改用新版本（AIHub ${news.version}）。你自己存过的版本都在「历史版本」里。`);
     }, { key: 'adopt' });
   };
   const keep = () => {

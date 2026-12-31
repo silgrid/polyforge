@@ -5,6 +5,7 @@ import { LaneGraph, TrialResult, briefFiles, contentDiff, diffContent, isBuiltin
 import { failedText, hasOnlineShare, readShareContent, shareAuthor, usePhone, useScopedRead, type SharesState } from '@polyforge/ui/kit/browser';
 import { BackIcon, Button, Dialog, ErrorDetail, NewsCompareDialog, SafeSessionMarkdown, ShareNewsNotice, toast, useAction, useShareNewsActions } from '@polyforge/ui/kit/components';
 import { WorkflowHistory } from './workflow-history.tsx';
+import { LaneFileList } from './lane-files.tsx';
 import { WorkflowAgent } from './workflow-agent.tsx';
 import type { OwnSettings } from './workflow-projects.tsx';
 import { RunHistory, StartRun, type RunsPort } from './workflow-runs.tsx';
@@ -63,8 +64,7 @@ function StepsTable({ steps }: { steps: readonly LaneStep[] }) {
   </section>;
 }
 
-function FilesSections({ files, preview }: { files: LaneFiles; preview?: boolean }) {
-  const briefs = Object.entries(briefFiles(files));
+function FilesSections({ files }: { files: LaneFiles }) {
   return <>
     <section aria-label="工作流说明">
       <details className="wf-brief">
@@ -72,14 +72,9 @@ function FilesSections({ files, preview }: { files: LaneFiles; preview?: boolean
         <div className="wf-markdown"><SafeSessionMarkdown text={laneBody(files)}/></div>
       </details>
     </section>
-    {briefs.length > 0 && <section aria-label="步骤说明">
+    {Object.keys(briefFiles(files)).length > 0 && <section aria-label="步骤说明">
       <h2>说明文件</h2>
-      {briefs.map(([path, text]) => <details key={path} className="wf-brief">
-        <summary className="pf-disclosure"><code>{path}</code></summary>
-        {preview && !path.endsWith('.md')
-          ? <pre className="wf-markdown">{text}</pre>
-          : <div className="wf-markdown"><SafeSessionMarkdown text={text}/></div>}
-      </details>)}
+      <LaneFileList files={files} />
     </section>}
   </>;
 }
@@ -99,7 +94,7 @@ export function WorkflowSharePreview({ files, settings }: { files: LaneFiles; se
     </section>
     <Props header={header}/>
     <StepsTable steps={header.steps} />
-    <FilesSections files={files} preview />
+    <FilesSections files={files} />
     <WorkflowAgent md={files[LANE_AGENT_FILE]} settings={settings} />
   </div>;
 }

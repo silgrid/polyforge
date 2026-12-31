@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { LANE_AGENT_FILE, errorText, type LaneClient, type LaneCopySummary, type LaneEntry, type LaneRead, type LaneVersionContentView, type LaneVersionView } from '@polyforge/contract';
-import { briefFiles, contentDiff, diffContent, isBuiltin, laneBody, laneVersionName, runText, shortHash } from '../index.ts';
+import { contentDiff, diffContent, isBuiltin, laneBody, laneVersionName, runText, shortHash } from '../index.ts';
 import { dateMinute, failedText, publishableHubs, shareAuthor, shareHistoryNote, type SharesState } from '@polyforge/ui/kit/browser';
 import { Button, Dialog, ErrorDetail, SafeSessionMarkdown, useShareVersionDialogs } from '@polyforge/ui/kit/components';
+import { LaneFileList } from './lane-files.tsx';
 import { WorkflowAgent } from './workflow-agent.tsx';
 import type { LaneVersionsState } from './workflow-detail.tsx';
 import type { OwnSettings } from './workflow-projects.tsx';
@@ -92,7 +93,6 @@ export function WorkflowHistory({ client, entry, current, versions, onReloadVers
     : selected?.mode === 'official-diff' && versionContent && officialState?.content
       ? diffContent(contentDiff(officialState.content), contentDiff(versionContent))
       : undefined;
-  const briefs = versionContent ? Object.entries(briefFiles(versionContent.files)) : [];
   const totalCount = rows.length + (hasOfficial ? 1 : 0);
   const historyNote = totalCount > 1
     ? `新任务默认用当前版本，已经在跑的不受影响。${shareHistoryNote}`
@@ -164,10 +164,7 @@ export function WorkflowHistory({ client, entry, current, versions, onReloadVers
       {versionContent.header.steps.length > 0 && <ol className="wf-version-steps">{versionContent.header.steps.map(step =>
         <li key={step.id}><code>{step.id}</code> · {runText(step)}{step.budget ? ` · ${step.budget}` : ''}{step.back?.length ? ` · 返工到 ${step.back.join('、')}` : ''}</li>)}</ol>}
       <div className="wf-markdown"><SafeSessionMarkdown text={laneBody(versionContent.files)}/></div>
-      {briefs.map(([path, text]) => <details key={path} className="wf-brief">
-        <summary className="pf-disclosure"><code>{path}</code></summary>
-        <div className="wf-markdown"><SafeSessionMarkdown text={text}/></div>
-      </details>)}
+      <LaneFileList files={versionContent.files} />
       <WorkflowAgent md={versionContent.files[LANE_AGENT_FILE]} settings={settings} />
     </section>}
     {(selected?.mode === 'diff' || selected?.mode === 'official-diff') && lines && <section className="wf-history-body wf-version-diff"

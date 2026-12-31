@@ -187,7 +187,7 @@ test('list omits builtin and removed hubs, keeps invalid and pending hubs with e
   assert.ok(reply.hubs[1]?.error);
   assert.deepEqual(reply.hubs[2], { hub: 'old-hub', old: true });
   assert.equal(reply.hubs[3]?.hub, 'down-hub');
-  assert.match(reply.hubs[3]?.error ?? '', /ECONNREFUSED/);
+  assert.match(reply.hubs[3]?.error ?? '', /^连不上$/);
   assert.deepEqual(reply.hubs[4], { hub: 'team' });
   assert.deepEqual(reply.rows.map(row => `${row.hub}:${row.item}`), ['team:newer', 'team:older']);
 });

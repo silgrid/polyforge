@@ -335,6 +335,20 @@ test('skill upstream news: keep mine then adopt newer version', async ({ page })
   await expect(skillVersion(page, 'AIHub 20261231.3')).toContainText('当前版本');
 });
 
+test('with several AIHubs to choose from the dialog still says who sees it, and an unreachable one is not called empty', async ({ page }) => {
+  await openAgents(page, { shares: { hubs: [{ hub: 'team' }, { hub: 'lab' }], rows: [] } });
+  await agentRow(page, '整理发布说明').click();
+  await agentVersion(page, '20261224.1').getByRole('button', { name: '公开', exact: true }).click();
+  await expect(dialog(page).getByRole('combobox', { name: '公开到哪个 AIHub' })).toBeVisible();
+  await expect(dialog(page)).toContainText('同一个 AIHub 的人都能看到并安装。');
+  await dialog(page).getByRole('button', { name: '取消', exact: true }).click();
+
+  await page.request.post('/__fixture/shares', { data: { hubs: [{ hub: 'team', error: '连不上' }], rows: [] } });
+  await tab(page, 'AIHub 公开').click();
+  await expect(agentMain(page)).toContainText('读不到 AIHub team：连不上');
+  await expect(agentMain(page).getByText('还没有公开的智能体')).toHaveCount(0);
+});
+
 test('hub states: built-in only, old hub excluded from publish, and full list read failure', async ({ page }) => {
   await openAgents(page, { shares: { hubs: [], rows: [] } });
   await agentRow(page, '整理发布说明').click();
@@ -366,6 +380,7 @@ test('hub states: built-in only, old hub excluded from publish, and full list re
   await agentRow(page, '整理发布说明').click();
   await agentVersion(page, '20261224.1').getByRole('button', { name: '公开', exact: true }).click();
   await expect(dialog(page)).toContainText('公开到 team');
+  await expect(dialog(page)).toContainText('同一个 AIHub 的人都能看到并安装。');
   await expect(dialog(page)).not.toContainText('legacy-hub');
   await expect(dialog(page)).not.toContainText('offline-hub');
   await dialog(page).getByRole('button', { name: '取消', exact: true }).click();

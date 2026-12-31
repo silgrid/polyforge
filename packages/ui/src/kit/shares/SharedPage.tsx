@@ -169,7 +169,9 @@ export function SharedPage<K extends ShareKind>({
               <small>{row.note}<span className="share-list-meta">{meta}</span></small>
             </button>;
           })}
-        </section> : <p className="agents-empty">{rows.length ? `没有匹配的公开${label}。` : `这个 AIHub 还没有公开的${label}。`}</p>}
+        </section> : (rows.length > 0 || hubIssues.length === 0) && <p className="agents-empty">
+          {rows.length ? `没有匹配的公开${label}。` : `这个 AIHub 还没有公开的${label}。`}
+        </p>}
       </nav>
       {shown && <section className="agents-detail pf-inline-scope" aria-label="AIHub 内容预览">
         <header className="agents-detail-head">
