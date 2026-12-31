@@ -1,4 +1,4 @@
-// carries: packages/ui/src/session/agents/LiaisonRestart.tsx, packages/ui/src/session/agents/page/*, packages/ui/src/messaging/Liaison.tsx, packages/ui/src/messaging/TeamMessages.tsx, apps/desktop/src/renderer/App.tsx
+// carries: packages/ui/src/session/agents/LiaisonRestart.tsx, packages/ui/src/session/agents/page/*, packages/ui/src/session/versions/*, packages/ui/src/messaging/Liaison.tsx, packages/ui/src/messaging/TeamMessages.tsx, apps/desktop/src/renderer/App.tsx
 import { expect as quick, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { box, button, content, detail, editor, prepare, row, save, told } from './agents-fixture.ts';

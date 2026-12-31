@@ -1,0 +1,65 @@
+import { useCallback, useEffect, useSyncExternalStore } from 'react';
+import { errorText } from '@polyforge/contract';
+import { connectionLost, useReadAgain } from '@polyforge/ui/kit/browser';
+
+type Row = { id: string; version?: string };
+type State<Reply> = { reply: Reply; error?: string };
+type Host<Reply, Change> = {
+  none: Reply;
+  read: () => Promise<Reply>;
+  change: (input: Change) => Promise<Reply & { saved?: string }>;
+  rows: (reply: Reply) => readonly Row[];
+  shown: (reply: Reply) => void;
+};
+export type DraftStore<Reply, Change> = ReturnType<typeof createDraftStore<Reply, Change>>;
+
+export function createDraftStore<Reply, Change>(host: Host<Reply, Change>) {
+  let state: State<Reply> = { reply: host.none };
+  let turn = 0;
+  const listeners = new Set<() => void>();
+  const publish = (next: State<Reply>) => {
+    state = next;
+    host.shown(state.reply);
+    for (const listener of listeners) listener();
+  };
+  const versionOf = (reply: Reply, id?: string) => host.rows(reply).find(row => row.id === id)?.version;
+
+  return {
+    snapshot: () => state,
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
+    async read(lost: () => void) {
+      const mine = ++turn;
+      try {
+        const reply = await host.read();
+        if (turn === mine) publish({ reply });
+      } catch (error) {
+        if (connectionLost(error)) lost();
+        else publish({ ...state, error: errorText(error) });
+      }
+    },
+    async change(input: Change) {
+      turn++;
+      const { saved, ...next } = await host.change(input);
+      turn++;
+      const reply = next as Reply;
+      const before = versionOf(state.reply, saved);
+      const version = versionOf(reply, saved);
+      publish({ reply });
+      return { saved, ...(version !== before && { newVersion: version }) };
+    },
+  };
+}
+
+const still = () => () => {};
+
+export function useDraftStore<Reply, Change>(store: DraftStore<Reply, Change> | undefined, none: State<Reply>) {
+  const state = useSyncExternalStore(store?.subscribe ?? still, store?.snapshot ?? (() => none));
+  const lost = useReadAgain(() => reload());
+  const reload = useCallback(() => { void store?.read(lost); }, [store, lost]);
+  useEffect(reload, [reload]);
+  const change = useCallback(async (input: Change) => store?.change(input), [store]);
+  return { ...state, change, reload };
+}

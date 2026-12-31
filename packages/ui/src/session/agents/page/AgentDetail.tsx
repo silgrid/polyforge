@@ -4,17 +4,21 @@ import type { Agent, AgentChange, Workspace } from '@polyforge/contract';
 import { BackIcon, Button, SafeSessionMarkdown, toast, useClosed } from '@polyforge/ui/kit/components';
 import { FoldedMarkdown } from '../../../kit/FoldedMarkdown.tsx';
 import { projectName } from '../../model/session-groups.ts';
+import { ChoiceError, OfficialUpdate, useVersions, VersionDialog, VersionHistory, versionName } from '../../versions/VersionHistory.tsx';
+import { readVersions } from '../agents.ts';
 import type { AgentsIcon, ChangeAgent } from '../agents.ts';
 import { MenuPopup } from '../MenuPopup.tsx';
 import { LiaisonRestart, onDutyRow } from '../LiaisonRestart.tsx';
 import { AgentPlaces, placeOf, type AgentStart } from '../ProjectRows.tsx';
+import { agentParts } from './agent-parts.tsx';
 import { AgentFace } from './AgentFace.tsx';
-import { AgentHistory, builtinTag, ChoiceError, OfficialUpdate, useVersions, VersionDialog } from './AgentHistory.tsx';
 import { useWhole } from './AgentPicks.tsx';
 import { AgentRuns } from './AgentRuns.tsx';
 import type { AgentSessions } from './AgentRuns.tsx';
 import { AgentSettings, FixedSettings, FixedText } from './AgentSettings.tsx';
 import type { AgentSettingsHost } from './AgentSettings.tsx';
+
+const builtinTag = (agent: Agent) => agent.version ? `内置 · ${versionName(agent, agent.version)}` : '内置';
 
 type Edit = Extract<AgentChange, { action: 'change' }>['change'];
 
@@ -35,7 +39,7 @@ export function AgentDetail({ agent, icon, workspaces, sessions, picked, change,
     }
   };
   const save = (edit: Edit) => send({ action: 'change', id, change: edit });
-  const versions = useVersions(agent, send);
+  const versions = useVersions(agent, readVersions, send);
   const changeLines = useWhole(own.handover ?? {}, handover => save({ handover }));
   const openings = [...own.opening ? [{ key: '', name: '默认', place: '', text: own.opening }] : [],
     ...Object.entries(own.openings ?? {}).map(([key, text]) => ({ key, name: projectName(key), place: placeOf(workspaces, key), text }))];
@@ -65,7 +69,7 @@ export function AgentDetail({ agent, icon, workspaces, sessions, picked, change,
           <SafeSessionMarkdown text={text} asWritten /></details>)}</section>}
       <section className="agents-card" aria-label="提示词"><header><h2>提示词</h2></header><FoldedMarkdown text={own.prompt} asWritten /></section>
       {fixed && <FixedText text={fixed} />}
-      <AgentHistory agent={agent} versions={versions} />
+      <VersionHistory subject={agent} versions={versions} note={own.onDuty ? '值守的会话下次换新时才用当前版本。' : '以后新开的会话用当前版本，开着的不变。'} />
       {fixed ? <FixedSettings {...host} agent={agent} onPicks={picks => save({ picks })} />
         : <AgentSettings {...host} agent={agent} onPicks={picks => save({ picks })} onLines={changeLines} onCall={callable => save({ callable })} onShare={shared => save({ public: shared })} onDuty={onDuty => save({ onDuty })} />}
     </div>
@@ -74,6 +78,6 @@ export function AgentDetail({ agent, icon, workspaces, sessions, picked, change,
       <AgentPlaces icon={icon} agent={agent} sessions={sessions.rows} workspaces={workspaces.filter(item => !item.disabled)}
         onPick={start => { setAnchor(undefined); onStart(start); }} />
     </MenuPopup>}
-    <VersionDialog agent={agent} versions={versions} workspaces={workspaces} />
+    <VersionDialog subject={agent} versions={versions} parts={agentParts(workspaces)} />
   </section>;
 }

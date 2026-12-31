@@ -1,7 +1,7 @@
 import type { Session as Row } from '@polyforge/contract';
 import { errorText, failure, PfError } from '@polyforge/kernel';
 import type { HandoverSettings } from '@polyforge/settings/host';
-import { editsAgent } from '../agent-drafts.ts';
+import { editsDraft } from '../agent-drafts.ts';
 import { exitedEarly, notStarted } from '../host.ts';
 import type { Session, SessionStore } from '../store.ts';
 import type { TranscriptSizes } from '../transcript-size.ts';
@@ -19,7 +19,7 @@ export function autoHandover({ store, sizes, settings, handOver, hostFor, hostOf
   /** Sessions whose last round ended well in the process they still have, why a handover came to nothing, and a note no new session took. */
   const well = new Set<string>(), failed = new Map<string, string>(), notes = new Map<string, string>();
   const running = new Map<string, { step: 'writing' | 'moving'; since: number }>();
-  const handsOver = (session: Session) => !session.kind && !session.dispatch && !session.startedBy && !session.archived && !editsAgent(session);
+  const handsOver = (session: Session) => !session.kind && !session.dispatch && !session.startedBy && !session.archived && !editsDraft(session);
   const hasTimers = ({ id }: Session) => hostOf(id)?.backgroundTasks().some(({ kind }) => kind === 'cron');
   const byItself = (session: Session, { auto, since, duty } = settings()(session)) => auto && well.has(session.id) && hostOf(session.id)?.gone === false && (duty || (session.shortSince === since && !hasTimers(session)));
 

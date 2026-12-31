@@ -1,5 +1,5 @@
 import { Fragment, useContext } from 'react';
-import type { CSSProperties, ReactNode } from 'react';
+import type { ComponentProps, CSSProperties, ReactNode } from 'react';
 import type { Session } from '@polyforge/contract';
 import { useRefreshAsk } from '../refresh-ask.tsx';
 import { ThemeMenu } from '../ThemeMenu.tsx';
@@ -17,16 +17,23 @@ import { ListedSession } from './ListedSession.tsx';
 import { Icon } from './ShellIcon.tsx';
 import { type useDesktop, workspaceTags } from '../useDesktop.tsx';
 
+function PageLink({ icon, label, name, current, onOpen }: {
+  icon: ComponentProps<typeof Icon>['name']; label: string; name?: string; current: boolean; onOpen: () => void;
+}) {
+  return <button className="shell-button" aria-label={name} aria-current={current ? 'page' : undefined} onClick={onOpen}>
+    <Icon name={icon} /><span className="shell-rail-label">{label}</span></button>;
+}
+
 export function SessionNavigation({ state, hostUpdate, updateMark }: { state: ReturnType<typeof useDesktop>; hostUpdate?: ReactNode; updateMark?: string }) {
   const { restoring, layout, filter, setFilter, erasure, setShowArchived, phone, theme, setTheme, clientState, clientStore,
     generalExpanded, setGeneralExpanded, workspacesExpanded, setWorkspacesExpanded, showFilter, setShowFilter, listError,
     mobileNav, filterInput, connection, loadWorkspaces, onConversationPage, memoryOpen, workItemsOpen,
-    workflowsOpen, agentsOpen, aihubOpen, railFolded, foldRail, railTitle, workspaceState, workspaceIndex, removedWorkspaceTitle, root,
+    workflowsOpen, agentsOpen, skillsOpen, aihubOpen, railFolded, foldRail, railTitle, workspaceState, workspaceIndex, removedWorkspaceTitle, root,
     sessionPlace, filteredCount, agedCount, term, railActivity, railPlace,
     archivedGroups, archivedCount, archiveOpen, directoryRows, deletedRows, generalRows, agentRows, dutyRows, workspaceGroups, openGroup, agentsExpanded,
-    generalOpen, workspacesOpen, polyforgeOpen, deletedOpen, shownCount, workstationSettings, debugVersions, sessionTitle,
+    generalOpen, workspacesOpen, polyforgeOpen, abilitiesOpen, deletedOpen, shownCount, workstationSettings, debugVersions, sessionTitle,
     canCreate, openWorkspaceAdd, configureWorkspace, openSettings, showMemory, showWorkItems, showWorkflows,
-    showAgents, showDashboard, showPreview, setPreviewOrigin, webTabs, openWebTab, toggleGroup, pulledRefresh, listPull,
+    showAgents, showSkills, showDashboard, showPreview, setPreviewOrigin, webTabs, openWebTab, toggleGroup, pulledRefresh, listPull,
     terminalButton, terminalOpen, toggleTerminal } = state;
   const feedback = useContext(FeedbackContext);
   const { askRefresh, refreshDialog } = useRefreshAsk();
@@ -38,18 +45,18 @@ export function SessionNavigation({ state, hostUpdate, updateMark }: { state: Re
     </Fragment>);
   }
 
-  const pageLinks = <>
-    <button className="shell-button" aria-label="工单入口" aria-current={workItemsOpen ? 'page' : undefined}
-      onClick={showWorkItems}><Icon name="jobs" /><span className="shell-rail-label">工单</span></button>
-    <button className="shell-button shell-memory-nav" aria-current={memoryOpen ? 'page' : undefined}
-      onClick={showMemory}><Icon name="folder" /><span className="shell-rail-label">记忆</span></button>
-    <button className="shell-button shell-workflows-nav" aria-current={workflowsOpen ? 'page' : undefined}
-      onClick={showWorkflows}><Icon name="flow" /><span className="shell-rail-label">工作流</span></button>
-    <button className="shell-button shell-agents-nav" aria-current={agentsOpen ? 'page' : undefined}
-      onClick={showAgents}><Icon name="agent" /><span className="shell-rail-label">{agentsLabel}</span></button>
-    <button className="shell-button shell-aihub-nav" aria-current={aihubOpen ? 'page' : undefined}
-      onClick={showDashboard}><Icon name="grid" /><span className="shell-rail-label">AIHub</span></button>
-  </>;
+  const cards = [
+    { name: 'polyforge', icon: 'grid', open: polyforgeOpen, fold: () => clientStore.update({ polyforgeFolded: polyforgeOpen }), pages: <>
+      <PageLink icon="jobs" label="工单" name="工单入口" current={workItemsOpen} onOpen={showWorkItems} />
+      <PageLink icon="folder" label="记忆" current={memoryOpen} onOpen={showMemory} />
+      <PageLink icon="grid" label="AIHub" current={aihubOpen} onOpen={showDashboard} />
+    </> },
+    { name: '能力', icon: 'book', open: abilitiesOpen, fold: () => clientStore.update({ abilitiesFolded: abilitiesOpen }), pages: <>
+      <PageLink icon="book" label="技能" current={skillsOpen} onOpen={showSkills} />
+      <PageLink icon="agent" label={agentsLabel} current={agentsOpen} onOpen={showAgents} />
+      <PageLink icon="flow" label="工作流" current={workflowsOpen} onOpen={showWorkflows} />
+    </> },
+  ] as const;
   const workspaceTools = <>
     <button className="shell-button shell-icon-button shell-filter-toggle" aria-label="筛选会话" aria-expanded={showFilter} disabled={!connection}
       onClick={() => { if (showFilter) setFilter(''); setShowFilter(!showFilter); }}><Icon name="search" /></button>
@@ -121,9 +128,9 @@ export function SessionNavigation({ state, hostUpdate, updateMark }: { state: Re
           onClick={() => void askRefresh()}><Icon name="refresh" /></button>}</div>
       {refreshDialog}
       {railFolded && <div className="shell-fold-strip">
-        <RailFlyout label="polyforge" icon={<Icon name="grid" />}>{close => <>
-          <div className="shell-flyout-head"><span>polyforge</span></div>
-          <div className="shell-rail-links" onClick={close}>{pageLinks}</div></>}</RailFlyout>
+        {cards.map(({ name, icon, pages }) => <RailFlyout key={name} label={name} icon={<Icon name={icon} />}>{close => <>
+          <div className="shell-flyout-head"><span>{name}</span></div>
+          <div className="shell-rail-links" onClick={close}>{pages}</div></>}</RailFlyout>)}
         <RailFlyout label="工作空间" icon={<Icon name="workspace" />}>{close => <>
           <div className="shell-flyout-head"><span>工作空间</span>{workspaceTools}</div>
           {showFilter && filterField}
@@ -132,13 +139,12 @@ export function SessionNavigation({ state, hostUpdate, updateMark }: { state: Re
           <div className="shell-flyout-head"><span>对话</span>{generalNew(close)}</div>
           <div className="shell-flyout-list">{generalRowsView}</div></>}</RailFlyout>
       </div>}
-      <section className="shell-fold-section shell-polyforge-card" aria-label="polyforge">
-        {!phone && <div className="shell-projects-heading">
-          <button type="button" className="shell-button shell-section-toggle" aria-expanded={polyforgeOpen}
-            onClick={() => clientStore.update({ polyforgeFolded: polyforgeOpen })}><Icon name={polyforgeOpen ? 'chevron' : 'arrow'} /><span>polyforge</span></button>
-        </div>}
-        {(phone || polyforgeOpen) && <div className="shell-rail-links">{pageLinks}</div>}
-      </section>
+      {cards.map(({ name, open, fold, pages }) => <section key={name} className="shell-fold-section shell-polyforge-card" aria-label={name}>
+        <div className="shell-projects-heading">{phone ? <span className="shell-card-title">{name}</span>
+          : <button type="button" className="shell-button shell-section-toggle" aria-expanded={open} onClick={fold}>
+            <Icon name={open ? 'chevron' : 'arrow'} /><span>{name}</span></button>}</div>
+        {(phone || open) && <div className="shell-rail-links">{pages}</div>}
+      </section>)}
       <div className="shell-projects-heading">
         <button type="button" className="shell-button shell-section-toggle" aria-expanded={workspacesOpen}
           onClick={() => setWorkspacesExpanded(!workspacesExpanded)}><Icon name={workspacesOpen ? 'chevron' : 'arrow'} /><span>工作空间</span></button>

@@ -51,6 +51,7 @@ loads no extension from it: nothing runs when a session starts. There is
 no executor skill: the host claims a submitted ticket, and its **ticket butler** reads the
 frozen lane and directs the run through the station. A user harness does not run the lane. In a chat, submit the
 intent, observe progress and relay questions and the owner's answers.
+用户说「改一下聊票的做法」，请他去「技能」页点「编辑」。
 
 ## Intent mapping table
 

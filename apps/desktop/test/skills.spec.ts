@@ -1,0 +1,274 @@
+// carries: packages/ui/src/session/skills/*, packages/ui/src/session/skills/page/*, packages/ui/src/session/versions/*, packages/ui/src/kit/requests/page-client.ts, packages/ui/src/session/connection/index.ts, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/reload-place.ts, apps/desktop/src/renderer/pages/SessionNavigation.tsx
+import { expect, test } from '@playwright/test';
+import type { Page, Route } from '@playwright/test';
+import { shot } from './run-world.ts';
+import { aiWrites, body, button, changes, content, detail, editor, group, head, history, inUse, list, main, message, open, row, shorterReplies,
+  state, text, told, update, updated, useElsewhere, version } from './skills-fixture.ts';
+
+test.use({ viewport: { width: 1360, height: 900 } });
+
+const dialog = (page: Page) => page.getByRole('dialog');
+const press = (page: Page, name: string) => dialog(page).getByRole('button', { name, exact: true }).last().click();
+const changed = (page: Page, change: 'add' | 'remove') => dialog(page).locator(`p[data-change="${change}"]`);
+const notice = (page: Page) => editor(page).getByRole('region', { name: '在用的内容换过了' });
+const names = (page: Page, kind: string) => group(page, kind).getByRole('button').locator('strong');
+
+async function refuseWrites(page: Page) {
+  const refuse = (route: Route) => route.request().postDataJSON()?.action === 'draft-change'
+    ? route.fulfill({ status: 503, json: { error: '主机没有回应。' } }) : route.fallback();
+  await page.route('**/api/settings/skills', refuse);
+  return () => page.unroute('**/api/settings/skills', refuse);
+}
+
+test('the page lists the skills that can be changed and those that cannot, which say why', async ({ page }) => {
+  await open(page);
+  await expect(main(page).getByRole('heading', { level: 1, name: '技能', exact: true })).toBeVisible();
+  await expect(names(page, '能改')).toHaveText(['聊票', '回复格式', '写工作流', '写智能体', '接入项目']);
+  await expect(names(page, '只能看')).toHaveText(['用 Polyforge', '反馈问题']);
+  await expect(detail(page).locator('.agents-who h1')).toHaveText('聊票');
+  await expect(detail(page)).toContainText('ticket-talk');
+  await expect(detail(page).getByRole('region', { name: '什么时候用' })).toContainText('想改某个东西、但还没定改成什么样时就用');
+  await expect(body(page)).toContainText('用户明确同意才提交。');
+  await expect(history(page).getByRole('listitem')).toHaveCount(1);
+  await shot(page, '电脑-列表');
+
+  for (const [name, why] of [['用 Polyforge', '要和主机的版本对得上'], ['反馈问题', '它会把内容发到公开的地方']] as const) {
+    await row(page, name).click();
+    await expect(detail(page)).toContainText(why);
+    await expect(button(page, '编辑')).toHaveCount(0);
+    await expect(history(page)).toHaveCount(0);
+  }
+  const search = list(page).getByRole('searchbox', { name: '搜索技能' });
+  await search.fill('lane-auth');
+  await expect(list(page).locator('.pf-list-row strong')).toHaveText(['写工作流']);
+  await search.fill('没有这个');
+  await expect(list(page)).toContainText('没有匹配的技能。');
+});
+
+test('each save is a version, and any of them or the official one is used again', async ({ page }) => {
+  await open(page);
+  const sent = changes(page), kind = detail(page).locator('h1 + .pf-tag');
+  await expect(kind).toHaveText('官方');
+  await button(page, '编辑').click();
+  await expect(content(page)).toContainText('这两项不能改，一直跟官方');
+  await expect(content(page)).toContainText('想改某个东西、但还没定改成什么样时就用');
+  await expect(state(page)).toHaveText('还没改动');
+  await text(page).fill('# 聊票\n\n先说大概要做多久。');
+  await expect(state(page)).toHaveText('没保存');
+  await shot(page, '电脑-编辑');
+  await head(page, '保存').click();
+  await told(page, '已保存，现在用的是本地 20261231.1。');
+  await expect(kind).toHaveText('本地 20261231.1');
+  await expect(row(page, '聊票').locator('.pf-tag')).toHaveText(['改过']);
+  await expect(body(page)).toContainText('先说大概要做多久。');
+  await expect(history(page)).toContainText('以后新开的会话用当前版本。开着的会话，已经读进去的不变。');
+
+  await button(page, '编辑').click();
+  await head(page, '保存').click();
+  await told(page, '没有改动，不多一个版本。');
+  await expect(history(page).getByRole('listitem')).toHaveCount(2);
+  await button(page, '编辑').click();
+  await text(page).fill('# 聊票\n\n先说大概要做多久，再说要不要拆。');
+  await head(page, '保存').click();
+  await expect(history(page).getByRole('listitem').locator('strong')).toHaveText(['官方', '本地 20261231.2', '本地 20261231.1']);
+
+  await version(page, '本地 20261231.1').getByRole('button', { name: '和官方对照' }).click();
+  await expect(changed(page, 'add')).toHaveText(['＋先说大概要做多久。']);
+  await expect(changed(page, 'remove').first()).toHaveText('−把一件事聊到可以交给别的 AI 独立完成，再写成工单。你不写产品代码。');
+  await press(page, '用这个版本');
+  await told(page, '现在用的是本地 20261231.1。');
+  await inUse(page, '本地 20261231.1');
+  await version(page, '官方').getByRole('button', { name: '用这个版本' }).click();
+  await told(page, '现在用的是官方。你改的都在「历史版本」里。');
+  await expect(kind).toHaveText('官方');
+  await expect(history(page).getByRole('listitem')).toHaveCount(3);
+  expect(sent.filter(({ action }) => action === 'use')).toEqual([{ action: 'use', id: 'ticket-talk', version: '20261231.1' }, { action: 'use', id: 'ticket-talk' }]);
+});
+
+test('the AI changes the text beside the conversation, after what was typed is written', async ({ page }) => {
+  await open(page);
+  const asked: unknown[] = [];
+  page.on('request', request => {
+    if (new URL(request.url()).pathname === '/api/agent/new') asked.push(request.postDataJSON());
+  });
+  await button(page, '编辑').click();
+  await expect(message(page)).toBeVisible();
+  expect(asked).toEqual([{ type: 'ensure_session', skill: 'ticket-talk' }]);
+  const sent = changes(page);
+  await text(page).fill('# 聊票\n\n我写的。');
+  await message(page).fill('加一条');
+  await message(page).press('Enter');
+  await expect(content(page)).toHaveAttribute('inert');
+  expect(sent).toEqual([{ action: 'draft-change', id: 'ticket-talk', text: '# 聊票\n\n我写的。' }]);
+  await expect(head(page, '保存')).toBeDisabled();
+  await aiWrites(page, 'ticket-talk', '# 聊票\n\n我写的。\n\n- AI 加的。');
+  await expect(text(page)).toHaveValue('# 聊票\n\n我写的。\n\n- AI 加的。');
+});
+
+test('an official update is told until it is answered', async ({ page }) => {
+  await open(page, updated);
+  const tag = row(page, '回复格式').locator('.pf-tag');
+  await expect(tag).toHaveText('官方有更新');
+  await row(page, '回复格式').click();
+  await expect(update(page)).toContainText('官方有更新，你改的没有动。');
+  await button(page, '看改了什么').click();
+  await expect(changed(page, 'add')).toHaveText(['＋- 文件写路径，不把整个文件贴出来。']);
+  await press(page, '和我的对照');
+  await expect(changed(page, 'add')).toHaveText(['＋- 一条一行，最多五条，最要紧的放最前面。']);
+  await shot(page, '电脑-和我的对照');
+  await press(page, '继续用我的');
+  await told(page, '继续用你的。官方下次再更新，还会提示。');
+  await expect(update(page)).toHaveCount(0);
+  await expect(tag).toHaveText('改过');
+  await inUse(page, '本地 20261226.1');
+});
+
+test('an official update is taken', async ({ page }) => {
+  await open(page, updated);
+  await row(page, '回复格式').click();
+  await button(page, '改用官方').click();
+  await expect(update(page)).toHaveCount(0);
+  await expect(row(page, '回复格式').locator('.pf-tag')).toHaveCount(0);
+  await inUse(page, '官方');
+});
+
+test('a skill of the user by the same name and a place that could not be linked are named', async ({ page }) => {
+  await open(page, { 'output-format': { ...shorterReplies, places: ['~/.claude/skills/output-format', '~/.agents/skills/output-format'] },
+    'lane-authoring': { unlinked: [{ place: '~/.pi/agent/skills/lane-authoring', why: 'EACCES: permission denied' }] },
+    polyforge: { places: ['~/.pi/agent/skills/polyforge'] } });
+  await row(page, '回复格式').click();
+  await expect(detail(page)).toContainText('Claude Code、Codex、Antigravity 用的是你自己放的那份（~/.claude/skills/output-format、~/.agents/skills/output-format），这里改的到不了它。移走那个目录，重启主机，就用这里的。');
+  await expect(button(page, '编辑')).toBeEnabled();
+  await shot(page, '电脑-自己放的同名技能');
+  await row(page, '写工作流').click();
+  await expect(detail(page)).toContainText('Pi 还没用上当前版本（~/.pi/agent/skills/lane-authoring）：EACCES: permission denied。下次保存或主机启动时再试。');
+  await row(page, '用 Polyforge').click();
+  await expect(detail(page)).toContainText('Pi 用的是你自己放的那份（~/.pi/agent/skills/polyforge）。移走那个目录，重启主机，就用这里的。');
+});
+
+for (const [choice, after] of [['仍然保存', '我改的。'], ['重新编辑', '用户明确同意才提交。']] as const) {
+  test(`a version used elsewhere while editing is not replaced without asking: ${choice}`, async ({ page }) => {
+    await open(page, { 'ticket-talk': { versions: [{ at: '2026-12-24 08:05', text: '第一版。' }] } });
+    await button(page, '编辑').click();
+    await text(page).fill('我改的。');
+    await useElsewhere(page, 'ticket-talk');
+    await head(page, '保存').click();
+    await expect(notice(page)).toContainText('开始编辑以后，在用的内容换过了。');
+    await expect(head(page, '保存')).toBeDisabled();
+    await notice(page).getByRole('button', { name: choice }).click();
+    if (choice === '重新编辑') {
+      await press(page, '重新编辑');
+      await expect(notice(page)).toHaveCount(0);
+      await expect(text(page)).toHaveValue(new RegExp(after));
+    } else {
+      await told(page, '已保存，现在用的是本地 20261231.1。');
+      await expect(body(page)).toContainText(after);
+    }
+  });
+}
+
+test('what was not saved is listed after leaving and a reload, goes on, and is discarded once confirmed', async ({ page }) => {
+  await open(page);
+  await button(page, '编辑').click();
+  await head(page, '返回列表').click();
+  await expect(group(page, '没保存的')).toHaveCount(0);
+  await button(page, '编辑').click();
+  await text(page).fill('改到一半。');
+  await head(page, '返回列表').click();
+  await expect(group(page, '没保存的')).toContainText('聊票');
+  await expect.poll(async () => (await (await page.request.get('/api/settings/skills')).json()).drafts[0].text).toBe('改到一半。');
+  await page.reload();
+  await group(page, '没保存的').getByRole('button', { name: '继续编辑' }).click();
+  await expect(text(page)).toHaveValue('改到一半。');
+  await head(page, '放弃修改').click();
+  await expect(dialog(page)).toContainText('没保存的修改会删掉，已保存的不受影响。聊天留着，下次编辑接着用。');
+  await press(page, '放弃修改');
+  await expect(editor(page)).toHaveCount(0);
+  await expect(group(page, '没保存的')).toHaveCount(0);
+});
+
+test('text the host did not take stays, holds back 保存, and a reload asks first', async ({ page }) => {
+  await open(page);
+  await button(page, '编辑').click();
+  const allow = await refuseWrites(page);
+  await text(page).fill('没写进去的。');
+  await head(page, '保存').click();
+  await expect(content(page).getByRole('alert')).toHaveText('没存上：主机没有回应。');
+  await head(page, '返回列表').click();
+  await expect(page.locator('.desktop-toast')).toHaveText('「聊票」没存上：主机没有回应。');
+  const asked: string[] = [];
+  page.on('dialog', shown => {
+    asked.push(shown.type());
+    void shown.dismiss();
+  });
+  await page.reload({ timeout: 3000 }).catch(() => undefined);
+  expect(asked).toEqual(['beforeunload']);
+  await allow();
+  await button(page, '编辑').click();
+  await expect(text(page)).toHaveValue('没写进去的。');
+});
+
+test('text the host never took is listed, and 编辑 goes on with it after another version is used', async ({ page }) => {
+  await open(page, { 'ticket-talk': { versions: [{ at: '2026-12-24 08:05', text: '第一版。' }] } });
+  await button(page, '编辑').click();
+  const allow = await refuseWrites(page);
+  await text(page).fill('没写进去的。');
+  await head(page, '返回列表').click();
+  await expect(page.locator('.desktop-toast')).toHaveText('「聊票」没存上：主机没有回应。');
+  await expect(group(page, '没保存的')).toContainText('聊票');
+  await allow();
+  await version(page, '官方').getByRole('button', { name: '用这个版本' }).click();
+  await inUse(page, '官方');
+  await expect(group(page, '没保存的')).toContainText('聊票');
+
+  await button(page, '编辑').click();
+  await expect(text(page)).toHaveValue('没写进去的。');
+  await expect(state(page)).toHaveText('没保存');
+  await head(page, '保存').click();
+  await expect(notice(page)).toContainText('开始编辑以后，在用的内容换过了。');
+  await notice(page).getByRole('button', { name: '仍然保存' }).click();
+  await expect(body(page)).toContainText('没写进去的。');
+  await expect(group(page, '没保存的')).toHaveCount(0);
+});
+
+test('a draft without a change leaves the version used since in use', async ({ page }) => {
+  await open(page, { 'ticket-talk': { versions: [{ at: '2026-12-24 08:05', text: '第一版。' }] } });
+  await button(page, '编辑').click();
+  await expect(text(page)).toHaveValue('第一版。');
+  await useElsewhere(page, 'ticket-talk');
+  await head(page, '保存').click();
+  await told(page, '没有改动，不多一个版本。');
+  await inUse(page, '官方');
+  await expect(history(page).getByRole('listitem')).toHaveCount(2);
+});
+
+test('a text of more than 20000 characters is refused, typed or written by the AI', async ({ page }) => {
+  await open(page);
+  await button(page, '编辑').click();
+  await expect(message(page)).toBeVisible();
+  await text(page).fill('字'.repeat(20_001));
+  await expect(content(page).getByRole('alert')).toHaveText('没存上：正文须有 1 到 20000 个字。');
+  await text(page).fill('字'.repeat(20_000));
+  await expect(content(page).getByRole('alert')).toHaveCount(0);
+  const asked = page.waitForRequest(request => request.method() === 'POST' && request.postDataJSON()?.type === 'prompt');
+  await message(page).fill('写长一点');
+  await message(page).press('Enter');
+  const session = new URL((await asked).url()).pathname.split('/').at(-1);
+  await expect(content(page)).toHaveAttribute('inert');
+  await aiWrites(page, 'ticket-talk', '字'.repeat(20_001));
+  await expect(text(page)).toHaveValue('字'.repeat(20_001));
+  expect((await page.request.post('/__fixture/release', { data: { id: session } })).ok()).toBe(true);
+  await head(page, '保存').click();
+  await expect(editor(page).getByRole('alert')).toHaveText('正文须有 1 到 20000 个字。');
+});
+
+test('a list that cannot be read says why, and is read again on request', async ({ page }) => {
+  await open(page);
+  const path = '**/api/settings/skills';
+  await page.route(path, route => route.fulfill({ status: 500, json: { error: '技能的设置读不出来。' } }));
+  await page.reload();
+  await expect(main(page).getByRole('alert')).toHaveText('技能的设置读不出来。');
+  await page.unroute(path);
+  await main(page).getByRole('button', { name: '重试' }).click();
+  await expect(row(page, '聊票')).toBeVisible();
+});

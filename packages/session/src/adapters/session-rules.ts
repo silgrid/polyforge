@@ -93,6 +93,14 @@ export const AGENT_DRAFT_RULES = [
   '3. 保存只由用户在页面上点「保存」，你没有保存的办法，不要说已经保存。',
 ].join('\n');
 
+export const SKILL_DRAFT_RULES = [
+  '这是技能编辑会话，当前目录是一个技能的草稿：skill.md 是正文全文；头部的名字和「什么时候用」不在这里，也不能改。',
+  '1. 用户在页面的「技能内容」里看得到这个文件，也会自己改。每次动手前先重新读，只改要改的地方，不要整份重写他改过的。',
+  '2. 只改 skill.md。写不了文件时，请用户在输入框下面把权限换一档。',
+  '3. 命令和文件格式要写「跑 `pf help …`」，不要把帮助抄进正文。',
+  '4. 保存只由用户在页面上点「保存」，你没有保存的办法，不要说已经保存。',
+].join('\n');
+
 /** Pi reads this argument as a file name first, so the rules come first and the prompt is never an argument of its own. */
 export function sessionRules(kind?: 'butler' | 'workflow', agentPrompt?: string, session = SESSION_RULES, agents: RuntimeInput['agents'] = [], carried?: string): string {
   const listed = agents.map(({ id, name, note, models }) => `\n   - \`${id}\` ${name}${models?.length ? ` [${models[0]!.harness}]` : ''}${note && `: ${note}`}`);

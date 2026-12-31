@@ -1,0 +1,92 @@
+import { diff, isDeepStrictEqual } from 'node:util';
+import type { AgentTextChange, Versions as VersionReply } from '@polyforge/contract';
+import { failure } from '@polyforge/kernel';
+
+type Saved<Text> = Text & { at: string };
+/** `using`: a version; none is the official text. `seen`: the official text its user last knew, there until the update is answered. */
+export type Versions<Text> = { using?: string; versions?: Saved<Text>[]; official?: Saved<Text>; seen?: Text };
+
+type TextParts<Text> = {
+  pick: (text: Text) => Text;
+  changes: (before: Text, after: Text) => AgentTextChange[];
+};
+
+export function createVersions<Text extends object>({ pick, changes }: TextParts<Text>) {
+  const sameText = (one: Text, other: Text) => isDeepStrictEqual(pick(one), pick(other));
+
+  function savedNow(text: Text): Saved<Text> {
+    const at = new Date().toLocaleString('sv-SE').slice(0, 'YYYY-MM-DD HH:MM'.length);
+    return { at, ...pick(text) };
+  }
+
+  function namesOf(versions: Saved<Text>[]): string[] {
+    const counts = new Map<string, number>();
+    return versions.map(({ at }) => {
+      const day = at.slice(0, 'YYYY-MM-DD'.length).replaceAll('-', '');
+      const count = (counts.get(day) ?? 0) + 1;
+      counts.set(day, count);
+      return `${day}.${count}`;
+    });
+  }
+
+  function addVersion(kept: Versions<Text>, text: Text): Versions<Text> {
+    const versions = [...kept.versions ?? [], savedNow(text)];
+    return { ...kept, versions, using: namesOf(versions).at(-1) };
+  }
+
+  function versionText({ versions = [] }: Versions<Text>, version: unknown): Text {
+    const found = versions[namesOf(versions).findIndex(name => name === version)];
+    if (!found) throw failure(404, '没有这个版本。');
+    return pick(found);
+  }
+
+  /** A host that knows no versions may have saved an agent of one's own: delete with the first release after v0.3. */
+  function withPresent(kept: Versions<Text>, present: Text): Versions<Text> {
+    const known = kept.using !== undefined && sameText(versionText(kept, kept.using), present);
+    return known ? kept : addVersion(kept, present);
+  }
+
+  function withOfficial(kept: Versions<Text>, official: Text): Versions<Text> {
+    if (kept.official && sameText(kept.official, official)) return kept;
+    const { seen, ...rest } = kept;
+    const known = seen ?? kept.official;
+    const news = kept.using !== undefined && known !== undefined && !sameText(known, official);
+    return { ...rest, official: savedNow(official), ...(news && { seen: pick(known) }) };
+  }
+
+  function versionsReply({ versions = [], official, seen }: Versions<Text>, present: Text): VersionReply<Text> {
+    const names = namesOf(versions);
+    return {
+      versions: versions.map((saved, index) => {
+        const text = pick(saved);
+        const compared = official ? changes(pick(official), text) : changes(text, pick(present));
+        return { version: names[index]!, at: saved.at, text, changes: compared };
+      }),
+      ...(official && { official: { at: official.at, text: pick(official) } }),
+      ...(official && seen && { news: changes(pick(seen), pick(official)) }),
+    };
+  }
+
+  return { sameText, addVersion, versionText, withPresent, withOfficial, versionsReply };
+}
+
+export function checkedText(field: string, value: unknown): string {
+  if (typeof value !== 'string' || !value.trim() || Array.from(value).length > 20_000) throw failure(400, `${field}须有 1 到 20000 个字。`);
+  return value;
+}
+
+const unnumbered = (line: string) => line.replace(/^(\s*)\d+\. /, '$1#. ');
+const linesOf = (text: string | undefined) => text ? text.split('\n') : [];
+
+export function linesBetween(before: string | undefined, after: string | undefined): AgentTextChange['lines'] {
+  const old = linesOf(before);
+  const next = linesOf(after);
+  let from = 0;
+  let to = 0;
+  return diff(old.map(unnumbered), next.map(unnumbered)).map(([side]) => {
+    if (side === 1) return { change: 'remove', text: old[from++]! };
+    if (side === -1) return { change: 'add', text: next[to++]! };
+    from++;
+    return { text: next[to++]! };
+  });
+}

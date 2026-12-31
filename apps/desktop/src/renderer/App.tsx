@@ -25,7 +25,9 @@ import './lazy-styles.ts?of=@polyforge/ui/workitem';
 import './lazy-styles.ts?of=@polyforge/ui/workflow/page';
 import './lazy-styles.ts?of=@polyforge/ui/host/debug';
 import './lazy-styles.ts?of=@polyforge/ui/session/agents/page';
+import './lazy-styles.ts?of=@polyforge/ui/session/skills/page';
 import { agentTextUnsaved, LiaisonRestart, onDutyRow } from '@polyforge/ui/session/agents';
+import { skillTextUnsaved } from '@polyforge/ui/session/skills';
 import { appendedDraft, emptyComposer, SessionPanel, SessionSender, SessionView, toggleReference, unsentContent, unsentSteering, type ComposerState } from '@polyforge/ui/session/pane';
 import { SidebarResize } from '@polyforge/ui/kit/components';
 import { rightSidebarMin } from './sidebar-width.ts';
@@ -79,6 +81,7 @@ const MemoryView = lazyView(() => import('@polyforge/ui/memory').then(module => 
 const WorkItemsView = lazyView(() => import('@polyforge/ui/workitem').then(module => module.WorkItemsView), pageState('工单'));
 const WorkflowPage = lazyView(() => import('@polyforge/ui/workflow/page').then(module => module.WorkflowPage), pageState('工作流'));
 const AgentsPage = lazyView(() => import('@polyforge/ui/session/agents/page').then(module => module.AgentsPage), pageState('智能体'));
+const SkillsPage = lazyView(() => import('@polyforge/ui/session/skills/page').then(module => module.SkillsPage), pageState('技能'));
 const DashboardView = lazyView(() => import('@polyforge/ui/workitem/dashboard').then(module => module.DashboardView), pageState('AIHub 大盘'));
 const FileExplorer = lazyView(() => import('@polyforge/ui/files').then(module => module.FileExplorer),
   ({ hidden, onClose }, failed) => <aside className="shell-sidepanel lazy-panel" aria-label={loadCopy.name('文件', failed)} hidden={hidden}>
@@ -125,6 +128,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
   useEffect(() => {
     const offFiles = registerRefreshParticipant({ id: '文件栏', dirty: () => fileEdits.anyDirty() });
     const offAgents = registerRefreshParticipant({ id: '智能体内容', dirty: agentTextUnsaved });
+    const offSkills = registerRefreshParticipant({ id: '技能内容', dirty: skillTextUnsaved });
     const offComposer = registerRefreshParticipant({ id: '普通会话输入', dirty: () => [...composerRef.current?.sessions.values() ?? []].some(unsentContent) });
     const offSteering = registerRefreshParticipant({ id: '插话', dirty: () => {
       const { live, sessions } = hostBackground();
@@ -135,7 +139,15 @@ export function App({ transport }: { transport: BrowserTransport }) {
     const offQueue = registerRefreshParticipant({ id: '待发送的消息', dirty: () => sendQueue().unsaved() });
     const offDrafts = unsentKinds.map(kind =>
       registerRefreshParticipant({ id: kind, dirty: () => [...unsentDrafts.current.values()].includes(kind) }));
-    return () => { offFiles(); offAgents(); offComposer(); offSteering(); offQueue(); for (const off of offDrafts) off(); };
+    return () => {
+      offFiles();
+      offAgents();
+      offSkills();
+      offComposer();
+      offSteering();
+      offQueue();
+      for (const off of offDrafts) off();
+    };
   }, []);
   const workModels = useDispatchModels(state.dataBlocked ? undefined : 'page');
   const panelModels = useDispatchModelsOf(state.workstationSettings, state.settingsScope);
@@ -149,7 +161,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
     toolButtons, forkAttempts, currentConnectionKey, busy, modalError, mobileNav, setMobileNav,
     mobileNavButton, viewport, workItemFocus, setWorkItemFocus, runningJobFocus, setRunningJobFocus, navFromBack,
     setCenterPage, conversations, stationMenu, connection, harnessOptions, reportTeamUnread,
-    onConversationPage, memoryOpen, workItemsOpen, workflowsOpen, agentsOpen, agentsClient, aihubOpen, panel, panelOpen, runPanel, confirming, butlers, cards, cardProjects, attention, leftWidth,
+    onConversationPage, memoryOpen, workItemsOpen, workflowsOpen, agentsOpen, skillsOpen, agentsClient, aihubOpen, panel, panelOpen, runPanel, confirming, butlers, cards, cardProjects, attention, leftWidth,
     railFolded, rightMax, rightWidth, shellStyle, workspaceState, workspaceIndex,
     removedWorkspaceTitle, registered, placed, panes, session, groupLabel, placeLabel, narrow,
     activity, erasingRunning, keptWorktrees, station, localStation, currentDirectory, dataScope,
@@ -423,6 +435,15 @@ export function App({ transport }: { transport: BrowserTransport }) {
               onBusy={onBusy} onToolEnd={onChanged} onRefresh={onChanged} onBeforeSend={onBeforeSend} />}
             onTalk={() => { talkToLiaison(true); setPanel('messages'); }} asked={askedAgent} onAsked={() => setAskedAgent(undefined)}
             onStart={start => newSession(layout.selected, start.cwd ?? root, undefined, start)} />
+            : <EmptyState actions={dataConnectionAction && <Button onClick={dataConnectionAction.run}>{dataConnectionAction.label}</Button>}>
+              {dataBlocked}</EmptyState>}
+        </div>}
+        {skillsOpen && <div className="shell-center-page">
+          {connection ? <SkillsPage key={connection.key} icon={Icon}
+            sessionShare={clientState.workflowSessionShare} onSessionShare={share => clientStore.update({ workflowSessionShare: share })}
+            ensureSession={skill => call(transport, 'skillDraftSession', { key: connection.key, skill })}
+            renderSession={(session, { onBusy, onChanged, onBeforeSend }) => <EditingSessionSlot title="技能编辑会话" {...editingSession(connection, session)}
+              onBusy={onBusy} onToolEnd={onChanged} onRefresh={onChanged} onBeforeSend={onBeforeSend} />} />
             : <EmptyState actions={dataConnectionAction && <Button onClick={dataConnectionAction.run}>{dataConnectionAction.label}</Button>}>
               {dataBlocked}</EmptyState>}
         </div>}

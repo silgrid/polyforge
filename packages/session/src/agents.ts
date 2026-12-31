@@ -1,22 +1,39 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { handoverRanges, inRange, isCandidateHarness, object as record, rangeText, readPicks, sameModel, type Agent, type AgentHandover, type AgentModel, type AgentPicks, type AgentText, type AgentVersions } from '@polyforge/contract';
+import { handoverRanges, inRange, isCandidateHarness, object as record, rangeText, readPicks, sameModel, type Agent, type AgentHandover, type AgentModel, type AgentPicks, type AgentText, type AgentTextChange, type AgentVersions } from '@polyforge/contract';
 import { failure } from '@polyforge/kernel';
 import { writeFileAtomic } from '@polyforge/settings';
 import { presetIds } from './access/index.ts';
-import { addVersion, sameText, textOf, versionsReply, versionText, withOfficial, withPresent, type Versions } from './agent-versions.ts';
+import { checkedText, createVersions, linesBetween, type Versions } from './versions.ts';
 
 /** `handoverSince`: when `handover` last changed. `duty`: the session on duty in each workspace; there while 长期值守 is on. */
 type Settings = { picks?: AgentPicks; callable?: boolean; public?: boolean; duty?: Record<string, string>; handover?: AgentHandover; handoverSince?: number };
 type OwnAgent = Pick<Agent, 'id' | 'name'> & AgentText & Settings;
 type Official = OwnAgent & Pick<Agent, 'fixed'>;
 type BuiltinAgent = Partial<AgentText> & Settings;
-type Saved = { builtin: Record<string, BuiltinAgent>; own: OwnAgent[]; versions: Record<string, Versions> };
+type Saved = { builtin: Record<string, BuiltinAgent>; own: OwnAgent[]; versions: Record<string, Versions<AgentText>> };
 /** `versions` lies in `builtin`: an older host keeps an entry it does not know there and nowhere else. */
 type SavedFile = { builtin: Saved['builtin'] & { versions?: Saved['versions'] }; own: OwnAgent[] };
 
 export type AgentContent = Omit<Agent, 'builtin' | 'version' | 'news' | 'fixed'>;
+
+export function textOf({ note, prompt, opening, openings }: AgentText): AgentText {
+  return { note, prompt, ...(opening && { opening }), ...(openings && { openings }) };
+}
+
+function changesBetween(before: AgentText, after: AgentText): AgentTextChange[] {
+  const old: Record<string, string | undefined> = { ...before.openings, ...before, openings: undefined };
+  const next: Record<string, string | undefined> = { ...after.openings, ...after, openings: undefined };
+  const projects = Object.keys({ ...before.openings, ...after.openings });
+  return ['note', 'opening', ...projects, 'prompt']
+    .filter(part => (old[part] ?? '') !== (next[part] ?? ''))
+    .map(part => ({ part, lines: linesBetween(old[part], next[part]) }));
+}
+
+const agentVersions = createVersions<AgentText>({ pick: textOf, changes: changesBetween });
+export const sameText = agentVersions.sameText;
+const { addVersion, versionText, withPresent, withOfficial, versionsReply } = agentVersions;
 
 export const maxAgentRequestBytes = 256 * 1024;
 
@@ -178,10 +195,7 @@ export const agentFields = {
     if (note === undefined || length(note) > 120 || /\p{Cc}/u.test(note)) throw failure(400, '说明须为一行文字，最多 120 个字。');
     return { note };
   },
-  prompt(value: unknown) {
-    if (typeof value !== 'string' || !value.trim() || length(value) > 20_000) throw failure(400, '提示词须有 1 到 20000 个字。');
-    return { prompt: value };
-  },
+  prompt: (value: unknown) => ({ prompt: checkedText('提示词', value) }),
   opening: (value: unknown): Pick<Agent, 'opening'> => said(value) ? { opening: value } : {},
   openings(value: unknown): Pick<Agent, 'openings'> {
     const rows = record(value);
@@ -270,7 +284,7 @@ export function createAgents(state: string, adopt: (id: string) => Record<string
     throw failure(500, `智能体的文件读不出来，没有改动它：${file}`);
   }
 
-  function shown(row: Pick<Agent, 'id' | 'name' | 'fixed'> & Settings, text: AgentText, { using, seen }: Versions, builtin: boolean): Agent {
+  function shown(row: Pick<Agent, 'id' | 'name' | 'fixed'> & Settings, text: AgentText, { using, seen }: Versions<AgentText>, builtin: boolean): Agent {
     const { id, name, fixed, picks, callable, public: shared, duty, handover } = row;
     return {
       id, builtin, name, ...textOf(text), ...picks,
@@ -317,7 +331,7 @@ export function createAgents(state: string, adopt: (id: string) => Record<string
     write(saved);
   }
 
-  function use(row: OwnAgent | BuiltinAgent, kept: Versions, official: Official | undefined, version: unknown): void {
+  function use(row: OwnAgent | BuiltinAgent, kept: Versions<AgentText>, official: Official | undefined, version: unknown): void {
     const back = official && version === undefined;
     const text = back ? {} : versionText(kept, version);
     Object.assign(row, { note: undefined, prompt: undefined, opening: undefined, openings: undefined }, official ? textForOldHosts(official, text) : text);

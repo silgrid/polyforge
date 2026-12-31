@@ -103,8 +103,8 @@ const titleRow = 32;
 const footIcon = 40;
 const iconWidth = 44;
 const pageRow = 44;
-const pages = ['工单入口', '记忆', '工作流', '智能体', 'AIHub'];
-test('the drawer\'s rows: the five pages in one row, icon over name, 44 px, sessions and workspaces 36 px, section titles 32 px, the foot 40 px', async ({ page }, info) => {
+const cards = [['工单入口', '记忆', 'AIHub'], ['技能', '智能体', '工作流']];
+test('the drawer\'s rows: the pages of 「polyforge」 and 「能力」 in a row each under the title, icon over name, 44 px, sessions and workspaces 36 px, section titles 32 px, the foot 40 px', async ({ page }, info) => {
   await signInByTouch(page);
   await navButton(page).click();
   const drawer = rail(page);
@@ -112,29 +112,36 @@ test('the drawer\'s rows: the five pages in one row, icon over name, 44 px, sess
   const top = async (locator: Locator) => (await box(locator)).top;
   const brand = await box(drawer.locator('.shell-brand'));
   expect(brand.height).toBe(42);
-  await expect(drawer.getByRole('button', { name: 'polyforge', exact: true })).toHaveCount(0);
-  const links = pages.map(name => drawer.getByRole('button', { name, exact: true }));
-  const cells = await Promise.all(links.map(link => link.evaluate(element => element.getBoundingClientRect().toJSON() as DOMRect)));
-  for (const [at, cell] of cells.entries()) {
-    expect(Math.round(cell.height), pages[at]).toBe(pageRow);
-    expect(cell.top, pages[at]).toBe(cells[0].top);
-    expect(Math.abs(cell.width - cells[0].width), pages[at]).toBeLessThanOrEqual(1);
-    if (at) expect(Math.abs(cell.left - cells[at - 1].right), pages[at]).toBeLessThanOrEqual(1);
+  for (const name of ['polyforge', '能力']) {
+    await expect(drawer.getByRole('button', { name, exact: true })).toHaveCount(0);
+    await expect(drawer.getByRole('region', { name, exact: true }).getByText(name, { exact: true })).toBeVisible();
   }
+  const rows = await Promise.all(cards.map(pages => Promise.all(pages.map(name =>
+    drawer.getByRole('button', { name, exact: true }).evaluate(element => element.getBoundingClientRect().toJSON() as DOMRect)))));
+  for (const [card, cells] of rows.entries()) {
+    for (const [at, cell] of cells.entries()) {
+      const name = cards[card][at];
+      expect(Math.round(cell.height), name).toBe(pageRow);
+      expect(cell.top, name).toBe(cells[0].top);
+      expect(Math.abs(cell.width - cells[0].width), name).toBeLessThanOrEqual(1);
+      if (at) expect(Math.abs(cell.left - cells[at - 1].right), name).toBeLessThanOrEqual(1);
+    }
+  }
+  const links = cards.flat().map(name => drawer.getByRole('button', { name, exact: true }));
   for (const link of links) {
     const [icon, name] = await Promise.all([box(link.locator('svg')), box(link.locator('.shell-rail-label'))]);
     expect(icon.bottom, String(link)).toBeLessThanOrEqual(name.top);
   }
-  expect(cells[0].top - brand.bottom).toBe(2);
+  expect(await top(drawer.locator('.shell-projects-heading').first()) - brand.bottom).toBe(2);
   expect(await links[0].evaluate(element => getComputedStyle(element).fontSize)).toBe('12px');
   const glyphWidth = (locator: Locator) => locator.locator('svg').first().evaluate(element => element.getBoundingClientRect().width);
   expect(await glyphWidth(links[0])).toBe(await glyphWidth(drawer.locator('.shell-rail-footer').getByRole('button', { name: '设置', exact: true })));
   const heading = drawer.getByRole('button', { name: '工作空间', exact: true });
-  expect(await top(heading) - cells[0].bottom).toBe(3);
+  expect(await top(heading) - rows[1][0].bottom).toBe(3);
   for (const name of ['工作空间', '筛选会话', '添加工作空间', '对话', '新建对话']) {
     expect(Math.round((await box(drawer.getByRole('button', { name, exact: true }))).height), name).toBe(titleRow);
   }
-  expect(Math.round((await box(drawer.locator('.shell-projects-heading').first())).height)).toBe(titleRow);
+  expect(Math.round((await box(heading.locator('..'))).height)).toBe(titleRow);
   const footer = drawer.locator('.shell-rail-footer');
   const refresh = drawer.locator('.shell-brand').getByRole('button', { name: '刷新页面', exact: true });
   await expect(refresh).toHaveAttribute('title', '刷新页面');
@@ -198,15 +205,15 @@ test('the drawer\'s rows: the five pages in one row, icon over name, 44 px, sess
   await page.screenshot({ path: info.outputPath(`drawer-${page.viewportSize()!.width}.png`), animations: 'disabled' });
 });
 
-test('the first session starts high: at most 205 px from the top of a 390 px phone @phone-390-only', async ({ page }) => {
+test('the first session starts high: at most 295 px from the top of a 390 px phone @phone-390-only', async ({ page }) => {
   await signInByTouch(page);
   await navButton(page).click();
   const first = rail(page).locator('.shell-session-row').first();
   await expect(first).toBeVisible();
-  expect((await box(first)).top).toBeLessThanOrEqual(205);
+  expect((await box(first)).top).toBeLessThanOrEqual(295);
 });
 
-test('the page links at the largest interface font stand in two rows, none cut, inside the drawer', async ({ page, request }, info) => {
+test('the page links at the largest interface font stand in a row for each card, none cut, inside the drawer', async ({ page, request }, info) => {
   const largest = String(rangePreferences.uiFontSizeHighDpi.max) as `${number}`;
   expect((await request.post('/__fixture/reset', { data: { clientState: { uiFontSizeHighDpi: largest } } })).ok()).toBe(true);
   await signInByTouch(page);
@@ -214,6 +221,7 @@ test('the page links at the largest interface font stand in two rows, none cut, 
   const drawer = rail(page);
   await expect(drawer).toBeVisible();
   const edge = await drawer.evaluate(element => element.getBoundingClientRect().right);
+  const pages = cards.flat();
   const links = pages.map(name => drawer.getByRole('button', { name, exact: true }));
   await expect(links[0]).toHaveCSS('font-size', `${largest}px`);
   const cells = await Promise.all(links.map(link => link.evaluate(element => {
@@ -232,7 +240,9 @@ test('the page links at the largest interface font stand in two rows, none cut, 
     expect(cell.text.bottom, pages[at]).toBeLessThanOrEqual(cell.bottom);
     expect(cell.right, pages[at]).toBeLessThanOrEqual(edge);
   }
-  expect(cells.map(cell => Math.round(cell.top - cells[0].top))).toEqual([0, 0, 0, 1, 1].map(line => line * Math.round(cells[0].bottom - cells[0].top)));
+  const [upper, lower] = [cells.slice(0, 3), cells.slice(3)];
+  for (const row of [upper, lower]) expect(new Set(row.map(cell => cell.top)).size).toBe(1);
+  expect(lower[0].top).toBeGreaterThanOrEqual(upper[0].bottom);
   await page.screenshot({ path: info.outputPath(`drawer-largest-${page.viewportSize()!.width}.png`), animations: 'disabled' });
 });
 

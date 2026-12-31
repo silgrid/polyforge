@@ -1,7 +1,7 @@
-// carries: packages/ui/src/session/agents/*, packages/ui/src/session/agents/page/*, packages/ui/src/kit/Pager.tsx, packages/ui/src/kit/page-range.ts
+// carries: packages/ui/src/session/agents/*, packages/ui/src/session/agents/page/*, packages/ui/src/session/versions/*, packages/ui/src/kit/Pager.tsx, packages/ui/src/kit/page-range.ts
 import { expect, test } from '@playwright/test';
 import type { Page, Route } from '@playwright/test';
-import { box, button, changes, content, detail, editor, history, inUse, list, main, notes, open, row, save, saved, select, told, updated, version } from './agents-fixture.ts';
+import { box, button, changes, content, detail, editor, history, inUse, list, main, notes, open, refuseWrites, row, save, saved, select, told, updated, version } from './agents-fixture.ts';
 import { shot } from './run-world.ts';
 
 test.use({ viewport: { width: 1360, height: 900 } });
@@ -161,6 +161,31 @@ for (const [choice, after] of [['仍然保存', '分三组写。'], ['重新编�
     }
   });
 }
+
+test('text the host never took is listed, and 编辑 goes on with it after another version is used', async ({ page }) => {
+  await open(page, { agentVersions: { notes: { versions: saved(2) } } });
+  await row(page, '整理发布说明').click();
+  await button(page, '编辑').click();
+  const allow = await refuseWrites(page);
+  await box(page, '提示词').fill('没写进去的。');
+  await editor(page).getByRole('button', { name: '返回列表' }).click();
+  await expect(page.locator('.desktop-toast')).toHaveText('「整理发布说明」没存上：主机没有回应。');
+  const unsaved = list(page).getByRole('region', { name: '没保存的' }).getByRole('group');
+  await expect(unsaved).toHaveText(['整理发布说明修改继续编辑丢弃']);
+  await allow();
+  await version(page, '20261224.1').getByRole('button', { name: '用这个版本' }).click();
+  await inUse(page, '20261224.1');
+  await expect(unsaved).toHaveText(['整理发布说明修改继续编辑丢弃']);
+
+  await button(page, '编辑').click();
+  await expect(box(page, '提示词')).toHaveValue('没写进去的。');
+  await expect(editor(page).locator('header').getByRole('status')).toHaveText('没保存');
+  await save(page);
+  await expect(notice(page)).toContainText('开始编辑以后，在用的内容换过了。');
+  await notice(page).getByRole('button', { name: '仍然保存' }).click();
+  await expect(detail(page).getByRole('region', { name: '提示词' })).toContainText('没写进去的。');
+  await expect(unsaved).toHaveCount(0);
+});
 
 test('a change still being written when 重新编辑 is confirmed does not reach the new draft', async ({ page }) => {
   await open(page, { agentVersions: { notes: { versions: saved(2) } } });

@@ -18,3 +18,10 @@ test('duplicate registration shares one slot and unregister is idempotent', asyn
   off1(); off1(); off2();
   assert.deepEqual(await prepareRefresh(), { ok: true });
 });
+test('unsaved text of an agent and of a skill are named apart', async () => {
+  register({ id: '智能体内容', dirty: () => true });
+  register({ id: '技能内容', dirty: () => true });
+  const blocked = await prepareRefresh();
+  assert.equal(blocked.ok, false);
+  assert.deepEqual(!blocked.ok && blocked.parts, ['智能体内容', '技能内容']);
+});

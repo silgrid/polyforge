@@ -19,7 +19,7 @@ import { agentEvent, sse, TurnRefused, WriteRefused } from '@polyforge/contract'
 import type { AgentChange, AgentVersions } from '@polyforge/contract';
 import { PageTransport } from '@polyforge/ui/kit/requests';
 import {
-  AGENT_DRAFT_RULES,
+  AGENT_DRAFT_RULES, SKILL_DRAFT_RULES,
   allowAll, presets, sameAccess, DeliveryRefused, SessionStore, type Access, type Adapter, type RuntimeInput,
 } from '@polyforge/session/host';
 import { readConfig } from '@polyforge/settings/host';
@@ -2631,6 +2631,110 @@ test('the station links the Bundle skill for the harness sessions at start, and 
   assert.deepEqual(run.skills, [{ skill: 'polyforge', place: '~/.claude/skills', outcome: 'kept' }]);
   assert.equal(await fs.readlink(join(home, '.pi', 'agent', 'skills', 'polyforge')), skill);
   assert.equal((await fs.lstat(join(home, '.claude', 'skills', 'polyforge'))).isDirectory(), true);
+});
+
+const skillNames = ['ticket-talk', 'output-format', 'lane-authoring', 'agent-authoring', 'project-onboarding', 'polyforge', 'polyforge-feedback'];
+
+async function skillRelease(root: string) {
+  const station = join(root, 'components', 'releases', '11111111-1111-4111-8111-111111111111', 'station', 'skills');
+  for (const name of skillNames) {
+    await mkdir(join(station, name), { recursive: true });
+    await writeFile(join(station, name, 'SKILL.md'), await readFile(new URL(`../../../skills/${name}/SKILL.md`, import.meta.url)));
+  }
+  return join(station, 'polyforge');
+}
+
+test('skills are readable and editable only after login, with versions and an editing session that stays off lists', { timeout: 20_000 }, async t => {
+  const { root, config, state } = await setup(t);
+  const home = join(root, 'home');
+  await mkdir(home, { recursive: true });
+  const previousHome = process.env.HOME;
+  process.env.HOME = home;
+  t.after(() => {
+    if (previousHome === undefined) delete process.env.HOME;
+    else process.env.HOME = previousHome;
+  });
+  const skill = await skillRelease(root);
+  const { raw } = await serve(t, { ...config, skill }, fakeAdapter({ exitOnClose: true }).adapter);
+  const list = (cookie?: string) => raw('/api/settings/skills', { headers: cookie ? { cookie } : {} });
+  const post = (url: string, cookie: string, body: unknown) => raw(url, {
+    method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify(body),
+  });
+  assert.equal((await list()).status, 401);
+  assert.equal((await raw('/api/settings/skills/ticket-talk/versions')).status, 401);
+  const cookie = await stationCookie(raw);
+  const initial = await jsonOf(await list(cookie)) as { skills: { id: string; fixed?: string }[]; drafts: unknown[] };
+  assert.deepEqual(initial.skills.map(({ id }) => id), skillNames);
+  assert.deepEqual(initial.skills.filter(row => !row.fixed).map(({ id }) => id), skillNames.slice(0, 5));
+  const fixed = initial.skills.find(row => row.id === 'polyforge')!;
+  assert.ok(fixed.fixed);
+  const refused = await post('/api/settings/skills', cookie, { action: 'draft', id: 'polyforge' });
+  assert.equal(refused.status, 409);
+  assert.equal((await refused.json() as { error: string }).error, fixed.fixed);
+
+  const opened = await jsonOf(await post('/api/settings/skills', cookie, { action: 'draft', id: 'ticket-talk' }));
+  assert.equal(opened.saved, 'ticket-talk');
+  assert.deepEqual(opened.drafts, [{ id: 'ticket-talk', text: (await readFile(new URL('../../../skills/ticket-talk/SKILL.md', import.meta.url), 'utf8')).split('---\n\n').slice(1).join('---\n\n'), untouched: true }]);
+  const changed = await jsonOf(await post('/api/settings/skills', cookie, { action: 'draft-change', id: 'ticket-talk', text: '我改过的正文\n' }));
+  assert.equal(changed.drafts[0].text, '我改过的正文\n');
+  const saved = await jsonOf(await post('/api/settings/skills', cookie, { action: 'draft-save', id: 'ticket-talk' }));
+  assert.equal(saved.saved, 'ticket-talk');
+  assert.equal(saved.skills.find((row: { id: string }) => row.id === 'ticket-talk').text, '我改过的正文\n');
+  const versions = await jsonOf(await raw('/api/settings/skills/ticket-talk/versions', { headers: { cookie } }));
+  assert.deepEqual(versions.versions.map(({ text }: { text: { text: string } }) => text), [{ text: '我改过的正文\n' }]);
+  assert.ok(versions.versions[0].changes.length > 0);
+  assert.equal((await raw('/api/settings/skills/gone/versions', { headers: { cookie } })).status, 404);
+
+  await post('/api/settings/skills', cookie, { action: 'draft', id: 'ticket-talk' });
+  const editing = await jsonOf(await postAgent(raw, 'new', cookie, { type: 'ensure_session', skill: 'ticket-talk' }));
+  const cwd = join(state, 'skill-drafts', 'ticket-talk');
+  assert.equal(editing.cwd, cwd);
+  const meta = JSON.parse(await readFile(join(state, 'sessions', editing.sessionId as string, 'meta.json'), 'utf8'));
+  assert.deepEqual([meta.agent.id, meta.agent.prompt, meta.agent.name], ['skill-authoring', SKILL_DRAFT_RULES, '编辑技能']);
+  assert.equal((await jsonOf(await raw('/api/sessions', { headers: { cookie } }))).sessions.some((row: { id: string }) => row.id === editing.sessionId), false);
+  await post('/api/settings/skills', cookie, { action: 'draft-change', id: 'ticket-talk', text: '二\n' });
+  await post('/api/settings/skills', cookie, { action: 'draft-save', id: 'ticket-talk' });
+  assert.equal(JSON.parse(await readFile(join(state, 'sessions', editing.sessionId as string, 'meta.json'), 'utf8')).archived, true);
+
+  await post('/api/settings/skills', cookie, { action: 'draft', id: 'ticket-talk' });
+  await post('/api/settings/skills', cookie, { action: 'draft-change', id: 'ticket-talk', text: '三\n' });
+  const changedUse = await jsonOf(await post('/api/settings/skills', cookie, { action: 'use', id: 'ticket-talk' }));
+  assert.equal(changedUse.drafts[0].moved, true);
+  const refusedSave = await post('/api/settings/skills', cookie, { action: 'draft-save', id: 'ticket-talk' });
+  assert.equal(refusedSave.status, 409);
+  assert.equal((await refusedSave.json() as { error: string }).error, '开始编辑以后，在用的内容换过了，没有保存。');
+  const anyway = await jsonOf(await post('/api/settings/skills', cookie, { action: 'draft-save', id: 'ticket-talk', anyway: true }));
+  assert.equal(anyway.skills.find((row: { id: string }) => row.id === 'ticket-talk').text, '三\n');
+});
+
+test('the health check reads the latest skill link result after a save', { timeout: 20_000 }, async t => {
+  const { root, config } = await setup(t);
+  const home = join(root, 'home');
+  await mkdir(home, { recursive: true });
+  const previousHome = process.env.HOME;
+  process.env.HOME = home;
+  t.after(() => {
+    if (previousHome === undefined) delete process.env.HOME;
+    else process.env.HOME = previousHome;
+  });
+  const skill = await skillRelease(root);
+  const { raw } = await serve(t, { ...config, skill }, fakeAdapter().adapter);
+  const cookie = await stationCookie(raw);
+  const target = join(home, '.pi', 'agent', 'skills', 'ticket-talk');
+  await eventually(async () => { try { return await fs.readlink(target); } catch { return ''; } }, value => value.endsWith('station/skills/ticket-talk'));
+  await rm(join(home, '.pi', 'agent', 'skills'), { recursive: true, force: true });
+  await writeFile(join(home, '.pi', 'agent', 'skills'), 'not a directory\n');
+  const headers = { cookie, 'content-type': 'application/json' };
+  const healthHeaders = { ...headers, origin: config.origin.origin };
+  await raw('/api/settings/skills', { method: 'POST', headers, body: JSON.stringify({ action: 'draft', id: 'ticket-talk' }) });
+  await raw('/api/settings/skills', { method: 'POST', headers, body: JSON.stringify({ action: 'draft-change', id: 'ticket-talk', text: '改\n' }) });
+  await raw('/api/settings/skills', { method: 'POST', headers, body: JSON.stringify({ action: 'draft-save', id: 'ticket-talk' }) });
+  assert.equal((await raw('/api/host/health', { method: 'POST', headers: healthHeaders, body: '{"action":"run"}' })).status, 200);
+  const { run } = await eventually(async () => jsonOf(await raw('/api/host/health', { headers: { cookie } })),
+    read => Array.isArray(read.run?.skills) && read.run.skills.some((row: { skill: string }) => row.skill === 'ticket-talk'));
+  const problem = run.skills.find((row: { skill: string }) => row.skill === 'ticket-talk');
+  assert.partialDeepStrictEqual(problem, { place: '~/.pi/agent/skills', outcome: 'failed' });
+  assert.match(problem.why, /ENOTDIR/);
 });
 
 test('session rows report their last activity as modified: the later of the history and metadata times', { timeout: 10_000 }, async t => {

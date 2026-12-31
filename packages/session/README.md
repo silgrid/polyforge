@@ -39,11 +39,25 @@ not a request. No new network operation is mounted here. Session refusals are
 - `agents` (`src/agent-drafts.ts`) reads and changes the saved agents together with their drafts, a draft being the
   directory `<state>/agent-drafts/<agent id>/`, or `<state>/builtin-drafts/<agent id>/` of a built-in one, with `prompt.md`,
   `agent.json` and `base.json`, what it began with. Each save of another text is a new local version of the agent
-  (`src/agent-versions.ts`), read with `agents.versions(id)`; the official text of a built-in one is kept apart. `ensure(principal, {draft})` opens or
-  continues the draft's one editing session in that directory: an ordinary session whose agent is `authoring` (`editsAgent`),
+  (`src/versions.ts`), read with `agents.versions(id)`; the official text of a built-in one is kept apart. `ensure(principal, {draft})` opens or
+  continues the draft's one editing session in that directory: an ordinary session whose agent is `authoring` (`editsDraft`),
   left out of `rows` and of the station's directory. Saving archives it, and so does
   dropping the draft of a saved agent; the next draft goes on with the last one something was said in, or with a new one when
   its harness does not start on it. Dropping a draft never saved erases it, deleting the agent erases all of them.
+- `skills` (`src/skills.ts`) serves the seven bundled skills: five editable and two fixed
+  (`polyforge`, `polyforge-feedback`), with `<state>/skills.json` holding each one's
+  `using`, `versions[]` of body text, `official` and `seen` versions; when a local version is in
+  use `<state>/skills/<id>/SKILL.md` carries the current official front matter and that body.
+  A built-in skill never changed follows the next release; a changed one keeps its body, takes the
+  new header and reports `news` until answered; a header change alone is no news. `src/skill-drafts.ts`
+  keeps editing drafts under `<state>/skill-drafts/<id>/` (`skill.md` the body alone, `base.json` what
+  it began with), and `ensure(principal, {skill})` opens the draft's editing session with
+  `SKILL_DRAFT_RULES`, off the session lists and archived on save or drop. `src/session-skills.ts`
+  links the three harness directories (nothing is written or linked when the service carries no release), to the release for an unchanged skill or to
+  `<state>/skills/<id>` for a local version; links into the state directory count as the
+  workstation's own, an operator's same-name entry stays untouched and is reported in `places`, a
+  failed link in `unlinked` with its reason, and health reads the latest link result. Session
+  options `skill` and `home` point at the release's skill bundle and the user home.
 - Page handlers share `store`, `hosts` and `hostFor` with the service. `stepAdapters` selects step binaries independently. Step Pi loads the shared subagents and policy extensions explicitly, never the operator extension tree.
 - `await stop(principal, {id})` waits for the harness to exit, including an already requested stop. Explicit shutdown does not publish a step outcome or delete the session's rows.
 - `step.ended` reports `ended_without_result` for a settled step without a handoff only when nobody can wake it any more: a current step whose reply ends first asks `stayRound` and stays while it has its own background task or undelivered notice, another same-ticket member or the ticket butler is replying, or a same-ticket member letter is still undelivered. A woken member without such pending work settles and exits after its reply. Background-task end, member stop, delivery failure and butler reply end re-evaluate that decision; waiting is not treated as idle output and counts only against the step budget. `exit_other` is an unclassified process loss, or the provider failure class. Only the class, not native stderr, goes to subscribers.

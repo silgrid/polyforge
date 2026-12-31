@@ -5,14 +5,15 @@ import type { SettingsHarnessCatalogs, SettingsHarnessDefaults } from '../../../
 import { agentKinds } from '../AgentMenu.tsx';
 import { useAgents } from '../agents.ts';
 import type { AgentsClient, AgentsIcon } from '../agents.ts';
+import { agentTexts } from '../drafts.ts';
 import { onDutyRow } from '../LiaisonRestart.tsx';
 import { workSummary } from '../../StartedSessions.tsx';
 import type { AgentStart } from '../ProjectRows.tsx';
+import type { DraftEditorHost } from '../../versions/DraftEditor.tsx';
+import { inUseText } from '../../versions/VersionHistory.tsx';
 import { AgentDetail } from './AgentDetail.tsx';
 import { AgentEditor, draftName, dropLabel } from './AgentEditor.tsx';
-import type { AgentEditorProps } from './AgentEditor.tsx';
 import { AgentFace } from './AgentFace.tsx';
-import { inUseText } from './AgentHistory.tsx';
 import type { AgentSessions } from './AgentRuns.tsx';
 import './agents-page.css';
 
@@ -21,7 +22,7 @@ function changedTag({ builtin, version, news, fixed }: Agent) {
   return builtin && version && <span className="pf-tag">改过</span>;
 }
 
-export function AgentsPage({ client, icon: Icon, onStart, onTalk, asked, onAsked, sessions, ensureSession, renderSession, sessionShare, onSessionShare, ...settings }: AgentEditorProps & {
+export function AgentsPage({ client, icon: Icon, onStart, onTalk, asked, onAsked, sessions, ensureSession, renderSession, sessionShare, onSessionShare, ...settings }: DraftEditorHost & {
   client: AgentsClient;
   icon: AgentsIcon;
   workspaces: Workspace[];
@@ -51,8 +52,12 @@ export function AgentsPage({ client, icon: Icon, onStart, onTalk, asked, onAsked
 
   const draft = drafts.find(row => row.id === editing);
   const { builtin = false, fixed } = agents.find(row => row.id === editing) ?? {};
-  const unsaved = drafts.filter(row => !row.untouched);
-  const edit = (id?: string) => void opening.run(async () => setEditing((await change({ action: 'draft', id }))?.saved));
+  const unsaved = agentTexts.useUnsaved(drafts);
+  const edit = (id?: string) => void opening.run(async () => {
+    if (id && agentTexts.holds(id)) return setEditing(id);
+    const opened = await change({ action: 'draft', id });
+    setEditing(opened?.saved);
+  });
 
   useEffect(() => {
     if (!asked) return;
