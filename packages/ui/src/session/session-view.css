@@ -380,26 +380,6 @@
   opacity: 0.72;
 }
 
-.session-pending-images {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 4px;
-  max-width: 85%;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.session-pending-images img {
-  display: block;
-  width: 56px;
-  height: 56px;
-  border: var(--hair) solid var(--line);
-  border-radius: var(--r8);
-  object-fit: cover;
-}
-
 .session-message-status {
   display: flex;
   flex-wrap: wrap;
