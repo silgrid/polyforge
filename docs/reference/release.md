@@ -331,7 +331,7 @@ release's private key is never read, and nothing it signs verifies on a
 host), never contacts the distribution VM, reads the release state
 and artifacts through copies, writes no handoff and never resumes.
 
-The host Bundle supplies the read-only built-in lanes; a host upgrade changes them.
+The host Bundle supplies the shipped built-in lanes; a host upgrade updates them without overwriting local edits.
 
 The Bundle channel carries the shared AIHub too: the bundle and full runs build its image per
 architecture around the same `aihub` the Bundle's built-in AIHub ships

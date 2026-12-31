@@ -415,3 +415,220 @@ test('an editing session is not handed over, not with a note its user wrote eith
       { httpStatus: 400, detail: '此会话不能交接。' });
   }
 });
+
+test('overwriting an official skill is refused and its draft only offers a new version', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-31T10:00:00') });
+  const w = world(t), id = 'ticket-talk';
+  await w.ready();
+  await w.act({ action: 'draft', id });
+  await w.act({ action: 'draft-change', id, text: '一\n' });
+  assert.deepEqual(w.read().drafts[0]!.save, { next: '20261231.1' });
+  await assert.rejects(w.act({ action: 'draft-save', id, overwrite: true }), { httpStatus: 409 });
+  assert.equal(w.row(id).version, undefined);
+  await w.act({ action: 'draft-save', id });
+  assert.deepEqual([w.row(id).version, w.row(id).text], ['20261231.1', '一\n']);
+});
+
+test('overwriting a skill keeps version count, name and date and updates the linked file', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-31T10:00:00') });
+  const w = world(t), id = 'ticket-talk';
+  await w.ready();
+  await w.save(id, '一\n');
+  const beforeAt = w.versions(id).versions[0]!.at;
+  t.mock.timers.setTime(new Date('2027-01-01T12:00:00').getTime());
+  await w.act({ action: 'draft', id });
+  await w.act({ action: 'draft-change', id, text: '一改\n' });
+  assert.deepEqual(w.read().drafts[0]!.save, { next: '20270101.1', overwrite: '20261231.1' });
+  await w.act({ action: 'draft-save', id, overwrite: true });
+  assert.deepEqual(w.versions(id).versions.map(({ version }) => version), ['20261231.1']);
+  assert.deepEqual([w.row(id).version, w.row(id).text, w.versions(id).versions[0]!.at], ['20261231.1', '一改\n', beforeAt]);
+  assert.equal(readFileSync(w.localFile(id), 'utf8'), `${headerOf(id)}\n一改\n`);
+});
+
+test('overwriting a middle skill version from the same day leaves the other version names intact', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-31T10:00:00') });
+  const w = world(t), id = 'ticket-talk';
+  await w.ready();
+  await w.save(id, '一\n');
+  await w.save(id, '二\n');
+  await w.save(id, '三\n');
+  await w.act({ action: 'use', id, version: '20261231.2' });
+  const beforeAt = w.versions(id).versions[1]!.at;
+  await w.act({ action: 'draft', id });
+  await w.act({ action: 'draft-change', id, text: '二改\n' });
+  await w.act({ action: 'draft-save', id, overwrite: true });
+  assert.deepEqual(w.versions(id).versions.map(({ version }) => version), ['20261231.1', '20261231.2', '20261231.3']);
+  assert.deepEqual(w.versions(id).versions.map(({ text }) => text.text), ['一\n', '二改\n', '三\n']);
+  assert.equal(w.versions(id).versions[1]!.at, beforeAt);
+});
+
+test('overwriting a skill is refused when the version in use changed mid-edit, while saving a new version succeeds', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-31T10:00:00') });
+  const w = world(t), id = 'ticket-talk';
+  await w.ready();
+  await w.save(id, '一\n');
+  await w.save(id, '二\n');
+  await w.act({ action: 'draft', id });
+  await w.act({ action: 'draft-change', id, text: '中途换版\n' });
+  await w.act({ action: 'use', id, version: '20261231.1' });
+  assert.deepEqual(w.read().drafts[0]!.save, { next: '20261231.3' });
+  await assert.rejects(w.act({ action: 'draft-save', id, overwrite: true }), { httpStatus: 409 });
+  await assert.rejects(w.act({ action: 'draft-save', id, overwrite: true, anyway: true }), { httpStatus: 409 });
+  await w.act({ action: 'draft-save', id, anyway: true });
+  assert.deepEqual([w.row(id).version, w.row(id).text], ['20261231.3', '中途换版\n']);
+});
+
+test('a custom skill is created, linked in all three directories, versioned with name and when, and kept over restart', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-31T10:00:00') });
+  const w = world(t);
+  await w.ready();
+  const opened = await w.act({ action: 'draft' } as SkillChange);
+  const draftId = opened.saved!;
+  assert.equal((await w.act({ action: 'draft' } as SkillChange)).saved, draftId);
+  assert.partialDeepStrictEqual(w.read().drafts.find(row => row.id === draftId), { id: draftId, fresh: true, untouched: true, name: '', slug: '', when: '', text: '' });
+
+  await w.act({ action: 'draft-change', id: draftId, name: '接口核对', slug: 'api-check', when: '改动对外接口时用', text: '第一版正文\n' } as SkillChange);
+  assert.equal(w.read().drafts.find(row => row.id === draftId)!.save, undefined);
+  await assert.rejects(w.act({ action: 'draft-save', id: draftId, overwrite: true } as SkillChange), { httpStatus: 409 });
+  const saved = await w.act({ action: 'draft-save', id: draftId });
+  assert.equal(saved.saved, 'api-check');
+  assert.partialDeepStrictEqual(w.row('api-check'), { id: 'api-check', builtin: false, name: '接口核对', when: '改动对外接口时用', text: '第一版正文\n', version: '20261231.1' });
+  for (const base of bases) {
+    const link = w.target('api-check', base);
+    assert.equal(readlinkSync(link), join(w.state, 'skills', 'api-check'));
+    assert.match(readFileSync(join(link, 'SKILL.md'), 'utf8'), /^---\nname: api-check\ndescription: "改动对外接口时用"\n---\n\n第一版正文\n$/);
+  }
+
+  await w.act({ action: 'draft', id: 'api-check' });
+  await assert.rejects(w.act({ action: 'draft-change', id: 'api-check', slug: 'other' } as SkillChange), { httpStatus: 409 });
+  await w.act({ action: 'draft-change', id: 'api-check', name: '接口核对二', when: '改接口和错误码时用', text: '第二版正文\n' } as SkillChange);
+  assert.deepEqual(w.read().drafts.find(row => row.id === 'api-check')!.save, { next: '20261231.2', overwrite: '20261231.1' });
+  await w.act({ action: 'draft-save', id: 'api-check' });
+  assert.partialDeepStrictEqual(w.row('api-check'), { name: '接口核对二', when: '改接口和错误码时用', text: '第二版正文\n', version: '20261231.2' });
+
+  await w.act({ action: 'use', id: 'api-check', version: '20261231.1' });
+  assert.partialDeepStrictEqual(w.row('api-check'), { name: '接口核对', when: '改动对外接口时用', text: '第一版正文\n', version: '20261231.1' });
+  assert.match(readFileSync(w.localFile('api-check'), 'utf8'), /description: "改动对外接口时用"\n---\n\n第一版正文\n$/);
+  await assert.rejects(w.act({ action: 'use', id: 'api-check' }), { httpStatus: 404, detail: '没有这个版本。' });
+
+  await w.restart();
+  assert.partialDeepStrictEqual(w.row('api-check'), { builtin: false, name: '接口核对', when: '改动对外接口时用', text: '第一版正文\n', version: '20261231.1' });
+  for (const base of bases) assert.equal(readlinkSync(w.target('api-check', base)), join(w.state, 'skills', 'api-check'));
+});
+
+test('a custom skill refuses every slug collision without writing anything, and delete removes only its own links', async t => {
+  const w = world(t);
+  await w.ready();
+  const makeDraft = async (slug: string) => {
+    const id = (await w.act({ action: 'draft' } as SkillChange)).saved!;
+    await w.act({ action: 'draft-change', id, name: '测试技能', slug, when: '测试时用', text: '正文\n' } as SkillChange);
+    return id;
+  };
+
+  const takenFolder = w.target('folder-hit', '.claude/skills');
+  mkdirSync(takenFolder, { recursive: true });
+  writeFileSync(join(takenFolder, 'SKILL.md'), 'user folder\n');
+
+  const brokenLink = w.target('broken-hit', '.agents/skills');
+  mkdirSync(dirname(brokenLink), { recursive: true });
+  symlinkSync(join(w.root, 'no-such-dir'), brokenLink);
+
+  const firstId = await makeDraft('own-one');
+  await w.act({ action: 'draft-save', id: firstId });
+
+  const settingsBefore = readFileSync(join(w.state, 'skills.json'), 'utf8');
+  for (const [slug, match] of [
+    ['ticket-talk', /自带/],
+    ['polyforge', /自带/],
+    ['own-one', /已有/],
+    ['folder-hit', /~\/\.claude\/skills\/folder-hit/],
+    ['broken-hit', /~\/\.agents\/skills\/broken-hit/],
+  ] as const) {
+    const draftId = await makeDraft(slug);
+    await assert.rejects(w.act({ action: 'draft-save', id: draftId }), { httpStatus: 409, detail: match });
+    assert.ok(w.read().drafts.some(row => row.id === draftId));
+    assert.equal(readFileSync(join(w.state, 'skills.json'), 'utf8'), settingsBefore);
+    await w.act({ action: 'draft-drop', id: draftId });
+  }
+  assert.equal(readFileSync(join(takenFolder, 'SKILL.md'), 'utf8'), 'user folder\n');
+  assert.equal(readlinkSync(brokenLink), join(w.root, 'no-such-dir'));
+  for (const base of bases) {
+    if (base !== '.claude/skills') assert.equal(existsSync(w.target('folder-hit', base)), false);
+    if (base !== '.agents/skills') assert.equal(existsSync(w.target('broken-hit', base)), false);
+  }
+
+  const elsewhere = join(w.root, 'my-own-copy');
+  mkdirSync(elsewhere, { recursive: true });
+  const piTarget = w.target('own-one', '.pi/agent/skills');
+  rmSync(piTarget, { force: true });
+  symlinkSync(elsewhere, piTarget);
+
+  await assert.rejects(w.act({ action: 'delete', id: 'ticket-talk' } as SkillChange), { httpStatus: 400 });
+  await w.act({ action: 'delete', id: 'own-one' } as SkillChange);
+  assert.equal(w.row('own-one'), undefined);
+  assert.equal(existsSync(join(w.state, 'skills', 'own-one')), false);
+  assert.equal(existsSync(w.target('own-one', '.claude/skills')), false);
+  assert.equal(existsSync(w.target('own-one', '.agents/skills')), false);
+  assert.equal(readlinkSync(piTarget), elsewhere);
+
+  await w.restart();
+  assert.equal(w.row('own-one'), undefined);
+  assert.equal(existsSync(w.target('own-one', '.claude/skills')), false);
+  assert.equal(existsSync(w.target('own-one', '.agents/skills')), false);
+  assert.equal(readlinkSync(piTarget), elsewhere);
+});
+
+test('custom skill drafts validate fields, read AI edits to skill.json, support overwrite and erase fresh chats on drop', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-31T10:00:00') });
+  const w = world(t);
+  await w.ready();
+  const id = (await w.act({ action: 'draft' })).saved!;
+  const draftDir = join(w.state, 'skill-drafts', id);
+  const { sessionId } = await w.ensure(id) as { sessionId: string };
+  assert.equal(w.host.store.sessions.get(sessionId)!.cwd, draftDir);
+
+  await assert.rejects(w.act({ action: 'draft-save', id }), { httpStatus: 400 });
+  await w.act({ action: 'draft-change', id, name: '发布核对', when: '发版前用', text: '初版\n' });
+  for (const badSlug of ['ApiCheck', 'api_check', '-api', 'api-', 'a--b', '../x', '中文']) {
+    await w.act({ action: 'draft-change', id, slug: badSlug });
+    await assert.rejects(w.act({ action: 'draft-save', id }), { httpStatus: 400 });
+  }
+  await assert.rejects(w.act({ action: 'draft-change', id: 'ticket-talk', name: '改名' }), { httpStatus: 404 });
+  await w.act({ action: 'draft', id: 'ticket-talk' });
+  await assert.rejects(w.act({ action: 'draft-change', id: 'ticket-talk', name: '改名' }), { httpStatus: 409 });
+  await w.act({ action: 'draft-drop', id: 'ticket-talk' });
+
+  writeFileSync(join(draftDir, 'skill.json'), '{bad json');
+  assert.ok(w.read().drafts.find(row => row.id === id)!.problem);
+  await assert.rejects(w.act({ action: 'draft-save', id }), { httpStatus: 400, message: /设置读不出来/ });
+  await assert.rejects(w.act({ action: 'draft-change', id, name: '好名字' }), { httpStatus: 400, message: /设置读不出来/ });
+
+  writeFileSync(join(draftDir, 'skill.json'), JSON.stringify({ name: '发布核对', slug: 'release-check', when: '发版前用' }));
+  writeFileSync(join(draftDir, 'skill.md'), '初版\n');
+  await w.act({ action: 'draft-save', id });
+  assert.equal(w.host.store.sessions.has(sessionId), false);
+  assert.partialDeepStrictEqual(w.row('release-check'), { name: '发布核对', when: '发版前用', text: '初版\n', version: '20261231.1' });
+
+  await w.act({ action: 'draft', id: 'release-check' });
+  await w.act({ action: 'draft-change', id: 'release-check', name: '发版核对', when: '发版和回滚前用', text: '覆盖版\n' });
+  await w.act({ action: 'draft-save', id: 'release-check', overwrite: true });
+  assert.deepEqual(w.versions('release-check').versions.map(({ version }) => version), ['20261231.1']);
+  assert.partialDeepStrictEqual(w.row('release-check'), { name: '发版核对', when: '发版和回滚前用', text: '覆盖版\n', version: '20261231.1' });
+
+  await w.act({ action: 'draft', id: 'release-check' });
+  await w.act({ action: 'draft-change', id: 'release-check', text: '第二版\n' });
+  await w.act({ action: 'draft-save', id: 'release-check' });
+  const parts = w.versions('release-check').versions[0]!.changes.map(({ part }) => part);
+  assert.deepEqual(parts, ['text']);
+
+  const dropped = (await w.act({ action: 'draft' })).saved!;
+  const freshChat = (await w.ensure(dropped) as { sessionId: string }).sessionId;
+  await w.act({ action: 'draft-drop', id: dropped });
+  assert.equal(w.host.store.sessions.has(freshChat), false);
+
+  await w.act({ action: 'draft', id: 'release-check' });
+  const ownChat = (await w.ensure('release-check') as { sessionId: string }).sessionId;
+  await w.act({ action: 'delete', id: 'release-check' });
+  assert.equal(w.host.store.sessions.has(ownChat), false);
+  assert.equal(w.read().drafts.some(row => row.id === 'release-check'), false);
+});

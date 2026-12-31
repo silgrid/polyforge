@@ -1,6 +1,6 @@
 import type { CandidateHarness, WorkflowSessionView } from '@polyforge/contract';
 import type { Sessions } from '@polyforge/session/host';
-import { laneCopyDir, laneCopyExists, reconcileLanes, withLaneWrite, type LaneSessionPort } from '@polyforge/workflow/host';
+import { laneCopyDir, laneCopyExists, type LaneSessionPort } from '@polyforge/workflow/host';
 
 const owner = { kind: 'user' } as const;
 
@@ -24,8 +24,7 @@ export function laneCopyCwd(custom: string, id: string): string | undefined {
 }
 
 export type LaneSessionEnsureResult = { success: boolean; sessionId: string; harness: CandidateHarness; cwd: string };
-export async function ensureLaneSession(sessions: Sessions, custom: string, input: { id: string; harness?: CandidateHarness }): Promise<LaneSessionEnsureResult> {
-  await withLaneWrite(custom, () => reconcileLanes(custom, laneSessionPort(sessions)));
+export async function ensureLaneSession(sessions: Sessions, input: { id: string; harness?: CandidateHarness }): Promise<LaneSessionEnsureResult> {
   return await sessions.ensureWorkflowSession(owner, input);
 }
 

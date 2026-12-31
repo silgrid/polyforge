@@ -316,7 +316,7 @@ export function createStation({ config, adapters: nativeAdapters, harnesses: pro
   const sessionFace = sessionPages({ sessions: services.sessions, events, workspaces, workspacePlaces, filePlace, readRoot, writeRoot, readHost });
   const accountFace = harnessAccountPages({ harnessAccounts, harnessQuota, sessions: services.sessions, catalogsChanged });
   const pages: PageBindings = {
-    ...executionPages(services, { lanes, custom, settled }), ...face?.pages,
+    ...executionPages(services, { lanes, settled }), ...face?.pages,
     'GET /': redirect,
     'HEAD /': redirect,
     'GET /app': app,

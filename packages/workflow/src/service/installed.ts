@@ -8,7 +8,14 @@ import { parseAgent } from '../model/agent.ts';
 import { laneName, parseHeader, relativeFile, validateHeader } from '../model/header.ts';
 import { LaneError } from './errors.ts';
 
-export type LaneManifestEntry = { id: string; source: { kind: 'workspace' }; versions: LaneVersionRecord[] };
+export type LaneManifestEntry = {
+  id: string;
+  source: { kind: 'workspace' };
+  versions: LaneVersionRecord[];
+  using?: string;
+  seen?: string;
+  trial?: string;
+};
 export type LaneManifest = { format: 1; lanes: Record<string, LaneManifestEntry> };
 
 const HEX = /^[0-9a-f]{64}$/;
@@ -107,7 +114,23 @@ function validateLaneManifestEntry(name: string, entry: unknown): LaneManifestEn
     }
     versions.push({ label: row.label, hash: row.hash, savedAt: row.savedAt });
   }
-  return { id: entry.id, source: { kind: 'workspace' }, versions };
+  if (entry.using !== undefined && (typeof entry.using !== 'string' || !entry.using.trim())) {
+    throw new LaneError('lane-invalid', `workflow lanes manifest entry ${name} has an invalid using version`);
+  }
+  if (entry.seen !== undefined && (typeof entry.seen !== 'string' || !VERSION_HASH.test(entry.seen))) {
+    throw new LaneError('lane-invalid', `workflow lanes manifest entry ${name} has an invalid seen hash`);
+  }
+  if (entry.trial !== undefined && typeof entry.trial !== 'string') {
+    throw new LaneError('lane-invalid', `workflow lanes manifest entry ${name} has an invalid trial`);
+  }
+  return {
+    id: entry.id,
+    source: { kind: 'workspace' },
+    versions,
+    ...(entry.using !== undefined ? { using: entry.using } : {}),
+    ...(entry.seen !== undefined ? { seen: entry.seen } : {}),
+    ...(entry.trial !== undefined ? { trial: entry.trial } : {}),
+  };
 }
 
 export async function readLaneManifest(root: string): Promise<LaneManifest | null> {
@@ -141,10 +164,20 @@ export function emptyLaneManifest(): LaneManifest {
   return { format: 1, lanes: {} };
 }
 
+export function versionByLabel(entry: LaneManifestEntry | undefined, label: string | undefined): LaneVersionRecord | undefined {
+  if (!entry || !label) return undefined;
+  return entry.versions.find(version => version.label === label);
+}
+
 export function versionLabelForHash(entry: LaneManifestEntry | undefined, hash: string): string | undefined {
-  if (!entry) return undefined;
-  for (let i = entry.versions.length - 1; i >= 0; i--) if (entry.versions[i]!.hash === hash) return entry.versions[i]!.label;
-  return undefined;
+  return entry?.versions.findLast(version => version.hash === hash)?.label;
+}
+
+export function resolveUsing(entry: LaneManifestEntry | undefined, dirHash: string | undefined): LaneVersionRecord | undefined {
+  if (!entry || !dirHash) return undefined;
+  return entry.using !== undefined
+    ? versionByLabel(entry, entry.using)
+    : entry.versions.findLast(version => version.hash === dirHash);
 }
 
 export function latestVersion(entry: LaneManifestEntry | undefined): LaneVersionRecord | undefined {

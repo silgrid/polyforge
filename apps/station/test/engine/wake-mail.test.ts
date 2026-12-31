@@ -238,7 +238,7 @@ test("the ticket's page learns when a step is woken and when it stops", async t 
   const w = await world(t, { hold: turn => turn.step === 'beta' });
   let changes = 0;
   w.station.bus.subscribe([topics.run('demo', 'wi1')], null, event => { if (!('reset' in event) && event.kind === 'member.changed') changes++; });
-  const pages = signedIn(executionPages(w.station, { lanes: {} as never, custom: '' }));
+  const pages = signedIn(executionPages(w.station, { lanes: {} as never }));
   const read = async () => {
     let body = '';
     const url = new URL('https://host.test/api/polyforge/runs/wi1?hub=demo&project=demo');
@@ -944,7 +944,7 @@ test('a letter to butler sent through the station follows the ticket it names, a
     assert.equal((await send(person, {}, 'wi1', { project })).to, `session:${butler.id}`, `the ticket tells the project, not ${project || 'nothing'}`);
   }
   const inbox = () => station.mailbox.local({ kind: 'user' }).inbox({ unread: true });
-  const pages = executionPages(station, { lanes: {} as never, custom: '' });
+  const pages = executionPages(station, { lanes: {} as never });
   assert.ok((await inbox()).some(message => message.id === report.id));
   const req = Object.assign(Readable.from([Buffer.from(JSON.stringify({ id: report.id }))]), { method: 'POST', url: '/api/inbox/ack',
     headers: { origin: 'https://host.test', 'content-type': 'application/json' } });

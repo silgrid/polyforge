@@ -1,5 +1,5 @@
 import { diff, isDeepStrictEqual } from 'node:util';
-import type { AgentTextChange, Versions as VersionReply } from '@polyforge/contract';
+import type { AgentTextChange, DraftSave, Versions as VersionReply } from '@polyforge/contract';
 import { failure } from '@polyforge/kernel';
 
 type Saved<Text> = Text & { at: string };
@@ -11,15 +11,18 @@ type TextParts<Text> = {
   changes: (before: Text, after: Text) => AgentTextChange[];
 };
 
+function nowAt(): string {
+  return new Date().toLocaleString('sv-SE').slice(0, 'YYYY-MM-DD HH:MM'.length);
+}
+
 export function createVersions<Text extends object>({ pick, changes }: TextParts<Text>) {
   const sameText = (one: Text, other: Text) => isDeepStrictEqual(pick(one), pick(other));
 
   function savedNow(text: Text): Saved<Text> {
-    const at = new Date().toLocaleString('sv-SE').slice(0, 'YYYY-MM-DD HH:MM'.length);
-    return { at, ...pick(text) };
+    return { at: nowAt(), ...pick(text) };
   }
 
-  function namesOf(versions: Saved<Text>[]): string[] {
+  function namesOf(versions: readonly { at: string }[]): string[] {
     const counts = new Map<string, number>();
     return versions.map(({ at }) => {
       const day = at.slice(0, 'YYYY-MM-DD'.length).replaceAll('-', '');
@@ -29,9 +32,39 @@ export function createVersions<Text extends object>({ pick, changes }: TextParts
     });
   }
 
+  function nextVersion({ versions = [] }: Versions<Text>): string {
+    return namesOf([...versions, { at: nowAt() }]).at(-1)!;
+  }
+
+  type Began = (Text & { version?: string }) | undefined;
+
+  function overwriteTarget(kept: Versions<Text>, began: Began, present: Text): string | undefined {
+    if (!kept.using || !began || kept.using !== began.version || !sameText(began, present)) return undefined;
+    return kept.using;
+  }
+
+  function requireOverwrite(kept: Versions<Text>, began: Began, present: Text | undefined): void {
+    if (!present) throw failure(409, '新建的还没有版本，不能覆盖。');
+    if (overwriteTarget(kept, began, present)) return;
+    const reason = kept.using ? '开始编辑以后，在用的内容换过了，不能覆盖。' : '现在用的是官方版本，不能覆盖。';
+    throw failure(409, reason);
+  }
+
+  function saveChoice(kept: Versions<Text>, began: Began, present: Text): DraftSave {
+    const overwrite = overwriteTarget(kept, began, present);
+    return { next: nextVersion(kept), ...(overwrite && { overwrite }) };
+  }
+
   function addVersion(kept: Versions<Text>, text: Text): Versions<Text> {
     const versions = [...kept.versions ?? [], savedNow(text)];
     return { ...kept, versions, using: namesOf(versions).at(-1) };
+  }
+
+  function replaceVersion(kept: Versions<Text>, text: Text): Versions<Text> {
+    const versions = [...kept.versions ?? []];
+    const at = namesOf(versions).findIndex(name => name === kept.using);
+    versions[at] = { at: versions[at]!.at, ...pick(text) };
+    return { ...kept, versions };
   }
 
   function versionText({ versions = [] }: Versions<Text>, version: unknown): Text {
@@ -67,7 +100,7 @@ export function createVersions<Text extends object>({ pick, changes }: TextParts
     };
   }
 
-  return { sameText, addVersion, versionText, withPresent, withOfficial, versionsReply };
+  return { sameText, requireOverwrite, saveChoice, addVersion, replaceVersion, versionText, withPresent, withOfficial, versionsReply };
 }
 
 export function checkedText(field: string, value: unknown): string {

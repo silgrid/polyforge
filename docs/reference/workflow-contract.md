@@ -138,7 +138,7 @@ mapping between two `---` lines, which may be left out, then the prompt.
 
 Any other key or value fails saving, `pf workflow validate` and the trial. The
 file belongs to the lane's content like a step brief: it counts in the hash,
-is copied by a clone, kept in the history and frozen with each run. A lane
+is copied when duplicating a lane, kept in the history and frozen with each run. A lane
 without it, or with an empty one, has the hash it always had.
 
 The session that decides, with a ticket or without, opens with the built-in
@@ -595,20 +595,29 @@ stop or a crash of the host as a ticket's run does.
 ## User lanes
 
 A host has one set of lanes, shared by all its workspaces and projects.
-Built-in lanes are read from the host package: they are read-only and a host
-upgrade changes them. Custom lanes live in `<custom_dir>/<lane>/`;
-`custom_dir` is `<state>/engine/custom-workflows/`, printed by
-`pf workflow list`. Under it the station manages `_versions/` (`lanes.json`
-holding each lane's id, source and version history, and the immutable content
-library), `_drafts/<wf_id>/` edit copies with `<wf_id>.json` metadata, and `_butler/`.
-A save refuses the name of a built-in. A custom lane already there when a host
-upgrade ships a built-in of its name keeps running until it is renamed.
+Built-in lanes are read from the host package and can be edited directly: saving
+writes a local version under `<custom_dir>/<lane>/` (keeping the same name; a
+built-in cannot be renamed or deleted), and a host upgrade updates the shipped
+built-in without overwriting the local version (flagging an official update
+until the owner switches back to official or keeps their version). Custom lanes
+live in `<custom_dir>/<lane>/`; `custom_dir` is `<state>/engine/custom-workflows/`,
+printed by `pf workflow list`. Under it the station manages `_versions/`
+(`lanes.json` holding each lane's id, source, version history, active version
+`using`, last-known official hash `seen` and stashed `trial`, plus the immutable
+content library), `_drafts/<wf_id>/` edit copies with `<wf_id>.json` metadata
+(including the active version `began` when editing started), and `_butler/`.
+New, copied or renamed custom lanes cannot take the name of a built-in, and a
+built-in declaring `acceptance: none` (such as `integrate` and `release`) must
+keep it when edited. A custom lane already there with a built-in's name acts as
+that built-in's local version.
 An edit copy's `LANE.md` header lane name is authoritative (not its id), copies are never
 claimed by a work item, and only an explicit save writes the lane.
-A save whose content changed records its version (`YYYYMMDD.N`,
-UTC) in `_versions/lanes.json` and stores its content in the content library;
-version history, comparison and starting from an older version read those
-records. Check a copy offline with
+Saving either creates a new version (`YYYYMMDD.N`, UTC) or overwrites the
+version that was active when editing began (keeping its label and timestamp);
+switching versions, returning to official and keeping local versions update
+`_versions/lanes.json` before changing the formal directory. Version history,
+comparison (including `official` and `seen`) and starting from an older version
+read those records. Check a copy offline with
 `pf workflow validate <custom_dir>/_drafts/<wf_id>`. The format topic
 `pf help workflow-format` gives the shapes this host reads; the
 [authoring guide](../bundles.md) covers editing and recovery. The two butler
