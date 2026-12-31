@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { LocalAgent } from '@polyforge/contract/host';
-import * as sessionModel from '@polyforge/ui/session/model';
+import { localMentions, mentionBlock, visibleLocalMentions } from '@polyforge/ui/session/model';
 
 const pf = new URL('../../pf/src/main.ts', import.meta.url).href;
 
@@ -14,7 +14,7 @@ test('pf takes the command a message names for each chosen session, with and wit
   const home = mkdtempSync(join(tmpdir(), 'mention-pf-'));
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const id = '00000000-0000-4000-8000-000000000001';
-  const block = sessionModel.mentionBlock([{ name: 'a', place: '本机', address: `agent:${id}@localhost` },
+  const block = mentionBlock([{ name: 'a', place: '本机', address: `agent:${id}@localhost` },
     { name: 'b', place: '我的 dev', address: `agent:${id}@aihub`, profile: 'work' }]);
   const commands = [...block.matchAll(/`pf ([^`]+)`/g)].map(([, words]) => words.split(' '));
   assert.deepEqual(commands.map(words => words.at(-2)), ['--text', '--text']);
@@ -34,14 +34,13 @@ test('a local mention marks started sessions so an empty search leaves them out 
     { address: 'agent:self@localhost', role: 'session', session: 'self', name: '自己', projects: [], lastMessageAt: 20 },
     { address: 'agent:new@localhost', role: 'session', session: 'new', name: '新会话', projects: [], lastMessageAt: 40 },
   ];
-  const rows = sessionModel.localMentions(agents, 'self');
+  const rows = localMentions(agents, 'self');
   assert.deepEqual(rows.map(({ name, started }) => ({ name, started })), [
     { name: '新会话', started: undefined },
     { name: '派出去的排查', started: true },
     { name: '旧会话', started: undefined },
   ]);
-  assert.equal(typeof sessionModel.visibleLocalMentions, 'function');
-  const names = (query: string) => sessionModel.visibleLocalMentions(rows, query).map(row => row.name);
+  const names = (query: string) => visibleLocalMentions(rows, query).map(row => row.name);
   assert.deepEqual(names(''), ['新会话', '旧会话']);
   assert.deepEqual(names('   '), ['新会话', '旧会话']);
   assert.deepEqual(names('派出去'), ['派出去的排查']);
