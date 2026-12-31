@@ -264,7 +264,8 @@ session if it is idle. You can ask it to follow up.
   「由「…」派出」. One restored by itself, or left when the session that started it is deleted, is listed at its own place.
 - **Look in and talk to one** without leaving: click it in that list. A panel shows its task, its steps so far and, once it is
   done, its result. For both started sessions and the harness's own sub-agents, the panel shows the model
-  of the latest reply and, when available, the effort level. A reply that only calls a tool counts. Neither appears before the first reply.
+  of the latest reply and, when available, the effort level. A reply that only calls a tool counts. Neither appears before the first reply,
+  nor for Antigravity's own sub-agents, whose records name no model.
   What you write at the bottom goes to it directly, while it works or after. When it
   cannot take your words now, they stay in the box with the reason; send them again later. One that has done nothing for ten minutes gives its memory
   back; what you write then starts it again, a few seconds later, where it left off. It has no stop button:
