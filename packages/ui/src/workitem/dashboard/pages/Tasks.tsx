@@ -1,16 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { RefObject } from 'react';
-import type { AgentsReply, FailReason, TaskRun } from '@polyforge/contract';
+import type { AgentsReply, FailReason, RunState, TaskRun } from '@polyforge/contract';
 import { formatDuration, relativeTime, usePolledRead, zonedDayMinute } from '@polyforge/ui/kit/browser';
-import { Loading, ReadError } from '@polyforge/ui/kit/components';
 import type { DashboardPageProps, HubOption } from '../board.ts';
-import { failReasonLabels, projectDisplay } from '../board.ts';
+import { failReasonLabels, projectDisplay, runStateLabels, runStatusText } from '../board.ts';
 import { ChartLegend, ColumnsChart, DataTable, RankBars, RecentTicks, seriesTable } from '../charts/index.ts';
 import type { ChartTone, RecentTick } from '../charts/index.ts';
-import { FailuresSplit, GridTable, PickedChip, slicePage, StepTrack, TablePager, Tile, ViewToggle } from '../parts/index.ts';
+import { FailuresSplit, GridTable, PickedChip, SliceBody, slicePage, StepTrack, TablePager, Tile, ViewToggle } from '../parts/index.ts';
 import type { StepTrackItem } from '../parts/index.ts';
 import { pollEveryMs } from '../reads.ts';
-import { everyWord, sinceText, unprojectedText } from '../words.ts';
+import { everyWord, HOUR_MS, sinceText, unprojectedText } from '../words.ts';
 import { buildTasksModel, taskDurationMs } from './tasks-model.ts';
 import type { TaskDefRow, TasksModel } from './tasks-model.ts';
 import './tasks.css';
@@ -21,21 +20,23 @@ const RUN_COLUMNS = ['任务', '走到第几步', '结果', '用了多久', '什
 
 type CardCtx = { page: DashboardPageProps; model: TasksModel };
 
-const taskStateText: Readonly<Record<TaskRun['state'], string>> = {
-  running: '在跑',
-  waiting: '等回答',
-  done: '做完',
-  failed: '没做成',
-  stopped: '被停下',
-  broken: '中途断了',
-};
+function taskRunState(state: TaskRun['state']): RunState {
+  return state === 'waiting' ? 'awaiting' : state;
+}
 
 function stateLabel(task: TaskRun): string {
-  return task.state === 'failed' ? `没做成 · ${failReasonLabels[task.why ?? 'other']}` : taskStateText[task.state];
+  return runStatusText({ state: taskRunState(task.state), why: task.why });
+}
+
+function whenText(at: number, now: number): string {
+  return Math.abs(now - at) < HOUR_MS ? relativeTime(at, now, 'page') : zonedDayMinute(at, undefined, now);
 }
 
 function tickTone(state: TaskRun['state']): ChartTone {
-  return state === 'failed' ? 'bad' : state === 'waiting' ? 'low' : state === 'done' ? 'good' : 'c0';
+  if (state === 'failed') return 'bad';
+  if (state === 'waiting') return 'low';
+  if (state === 'done') return 'good';
+  return 'c0';
 }
 
 function nextLabel(row: TaskDefRow, now: number): string {
@@ -59,9 +60,10 @@ function stepMeta(task: TaskRun): { steps: StepTrackItem[]; text: string } | und
 }
 
 function activeStepName(task: TaskRun, hubs: readonly HubOption[]): string {
-  if (task.state === 'waiting') return '等回答';
+  if (task.state === 'waiting') return runStateLabels.awaiting;
   const current = task.steps?.find(step => step.state === 'now');
-  return current ? current.name : task.project ? projectDisplay(task.project, hubs) : '在跑';
+  if (current) return current.name;
+  return task.project ? projectDisplay(task.project, hubs) : runStateLabels.running;
 }
 
 function TrendCard({ page, model, since }: CardCtx & { since?: number }) {
@@ -72,8 +74,9 @@ function TrendCard({ page, model, since }: CardCtx & { since?: number }) {
     `共 ${model.inRange.length} 次，做完 ${model.goodCount} 次`,
     unprojectedText(model.unprojectedCount),
   ].filter(Boolean).join('，');
+  const legend = model.series.map(item => ({ label: item.name, color: item.color }));
   const side = <>
-    <ChartLegend items={[{ label: '做完', color: 'good' }, { label: '没做成', color: 'bad' }, { label: '还没结束', color: 'c0' }]} />
+    <ChartLegend items={legend} />
     <ViewToggle table={showTable} onToggle={() => setShowTable(value => !value)} />
   </>;
   return <Tile cols={8} title={title} note={note} side={side}>
@@ -126,7 +129,7 @@ function DefsCard({ page, model, pickedDef, onToggleDef }: CardCtx & { pickedDef
       tip: {
         title: row.name,
         rows: [{ tone: tickTone(run.state), label: stateLabel(run), value: duration !== undefined ? formatDuration(duration, true) : '没记' }],
-        foot: relativeTime(run.at, now, 'page'),
+        foot: whenText(run.at, now),
       },
     };
   });
@@ -162,8 +165,7 @@ function FailuresCard({ model, onToggleWhy, onToggleDef }: {
   onToggleDef: (def: string) => void;
 }) {
   const { failures } = model;
-  const topFail = failures.reasons[0]?.why;
-  return <Tile title="没做成的原因" note={topFail ? `出错 ${failures.total} 次，${failReasonLabels[topFail]}最多` : undefined}>
+  return <Tile title="没做成的原因" note={failures.topWhy ? `出错 ${failures.total} 次，${failReasonLabels[failures.topWhy]}最多` : undefined}>
     {failures.total > 0
       ? <FailuresSplit
         className="tasks-why"
@@ -173,37 +175,33 @@ function FailuresCard({ model, onToggleWhy, onToggleDef }: {
           name: failReasonLabels[item.why],
           value: item.count,
           color: 'bad',
-          onClick: () => onToggleWhy(item.why),
+          onClick: item.count > 0 ? () => onToggleWhy(item.why) : undefined,
         }))}
-        worst={failures.byTask.map(item => ({
-          key: item.def,
+        worst={failures.worst.map(item => ({
+          key: item.id,
           name: item.name,
           value: item.count,
           color: 'bad',
           extra: `${failReasonLabels[item.topWhy]}最多`,
-          onClick: () => onToggleDef(item.def),
+          onClick: () => onToggleDef(item.id),
         }))}
       />
       : <p className="blank">这段时间都做成了。</p>}
   </Tile>;
 }
 
-function RunsCard({ page, sectionRef, runs, listPage, pickedDefName, pickedWhy, onClearDef, onClearWhy, onTurnPage }: {
+function RunsCard({ page, sectionRef, runs, pickedDefName, state }: {
   page: DashboardPageProps;
   sectionRef: RefObject<HTMLElement | null>;
   runs: readonly TaskRun[];
-  listPage: number;
   pickedDefName?: string;
-  pickedWhy?: FailReason;
-  onClearDef: () => void;
-  onClearWhy: () => void;
-  onTurnPage: (next: number) => void;
+  state: ReturnType<typeof useTaskFilters>;
 }) {
   const { now, hubs, onOpenSession } = page;
-  const paged = slicePage(runs, listPage, RUNS_PER_PAGE);
-  const side = (pickedDefName || pickedWhy) ? <>
-    {pickedDefName && <PickedChip text={pickedDefName} onClear={onClearDef} />}
-    {pickedWhy && <PickedChip text={failReasonLabels[pickedWhy]} onClear={onClearWhy} />}
+  const paged = slicePage(runs, state.listPage, RUNS_PER_PAGE);
+  const side = (pickedDefName || state.pickedWhy) ? <>
+    {pickedDefName && <PickedChip text={pickedDefName} onClear={() => state.toggleDef()} />}
+    {state.pickedWhy && <PickedChip text={failReasonLabels[state.pickedWhy]} onClear={() => state.toggleWhy()} />}
   </> : undefined;
   return <Tile title="最近的运行" note={`${runs.length} 次`} side={side} rows sectionRef={sectionRef}>
     {paged.rows.length > 0
@@ -219,13 +217,13 @@ function RunsCard({ page, sectionRef, runs, listPage, pickedDefName, pickedWhy, 
             <span className="tasks-step">
               {step ? <><StepTrack steps={step.steps} /><small>{step.text}</small></> : <small>{run.kind === 'timer' ? '定时器' : '—'}</small>}
             </span>
-            <span className="state" data-state={run.state === 'waiting' ? 'awaiting' : run.state}>
+            <span className="state" data-state={taskRunState(run.state)}>
               <i />
               {stateLabel(run)}
               {(run.returned ?? 0) > 0 && <small className="tasks-rework-note">· 打回 {run.returned} 次</small>}
             </span>
             <span>{duration !== undefined ? formatDuration(duration, true) : '没记'}</span>
-            <span>{relativeTime(run.at, now, 'page')}</span>
+            <span>{whenText(run.at, now)}</span>
           </>;
           return run.session
             ? <button key={run.id} type="button" className="gt-row tasks-table-row" onClick={() => onOpenSession(run.session!)}>{content}</button>
@@ -233,21 +231,39 @@ function RunsCard({ page, sectionRef, runs, listPage, pickedDefName, pickedWhy, 
         })}
       </GridTable>
       : <p className="blank">这段时间没有跑过。</p>}
-    <TablePager slice={paged} onTurn={onTurnPage} />
+    <TablePager slice={paged} onTurn={state.setListPage} />
   </Tile>;
 }
 
-export function Tasks(page: DashboardPageProps) {
-  const { filter, now, reads, readAgents, focus, onClearFocus, onOpenDrawer } = page;
+function ReworksCard({ model, onOpenDrawer }: {
+  model: TasksModel;
+  onOpenDrawer: DashboardPageProps['onOpenDrawer'];
+}) {
+  const note = model.reworks.total > 0 ? `共 ${model.reworks.total} 次，涉及 ${model.reworks.runCount} 次运行` : undefined;
+  return <Tile title="被打回" note={note}>
+    {model.reworks.rows.length > 0
+      ? <RankBars wide showExtra rows={model.reworks.rows.map(item => ({
+        key: item.def,
+        name: item.name,
+        value: item.count,
+        color: 'low',
+        extra: `${item.runs.length} 次运行`,
+        onClick: () => onOpenDrawer({ kind: 'list', title: `${item.name} · 被打回`, tasks: item.runs }),
+      }))} />
+      : <p className="blank">这段时间没有被打回。</p>}
+  </Tile>;
+}
+
+function useTaskFilters(
+  page: DashboardPageProps,
+  ready: boolean,
+  runsCardRef: RefObject<HTMLElement | null>,
+) {
+  const { filter, focus, onClearFocus } = page;
   const [pickedDef, setPickedDef] = useState<string | undefined>(focus);
   const [pickedWhy, setPickedWhy] = useState<FailReason | undefined>();
   const [listPage, setListPage] = useState(0);
-  const runsCardRef = useRef<HTMLElement>(null);
   const scrolledFocus = useRef<string | undefined>(undefined);
-
-  const loadAgents = useCallback((_key: string, _signal: AbortSignal) => readAgents!(), [readAgents]);
-  const agentsRead = usePolledRead<AgentsReply>(readAgents ? 'agents' : undefined, loadAgents, pollEveryMs);
-  const reply = reads.tasks.value;
 
   useEffect(() => {
     if (!focus) {
@@ -256,72 +272,61 @@ export function Tasks(page: DashboardPageProps) {
     }
     setPickedDef(focus);
     setPickedWhy(undefined);
-    setListPage(0);
   }, [focus]);
 
   useEffect(() => {
-    if (!focus || !reply || scrolledFocus.current === focus || !runsCardRef.current) return;
+    if (!focus || !ready || scrolledFocus.current === focus || !runsCardRef.current) return;
     scrolledFocus.current = focus;
     runsCardRef.current.scrollIntoView({ block: 'start' });
-  }, [focus, reply]);
+  }, [focus, ready, runsCardRef]);
 
   useEffect(() => {
     setListPage(0);
   }, [filter.range, filter.project, pickedDef, pickedWhy]);
 
+  const toggleDef = (def?: string) => {
+    setPickedDef(current => (def && current !== def ? def : undefined));
+    if (focus !== undefined) onClearFocus();
+  };
+  const toggleWhy = (why?: FailReason) => {
+    setPickedWhy(current => (why && current !== why ? why : undefined));
+    if (why && focus !== undefined) onClearFocus();
+  };
+
+  return { pickedDef, pickedWhy, listPage, setListPage, toggleDef, toggleWhy };
+}
+
+export function Tasks(page: DashboardPageProps) {
+  const { filter, now, reads, readAgents, onOpenDrawer } = page;
+  const runsCardRef = useRef<HTMLElement>(null);
+  const reply = reads.tasks.value;
+  const state = useTaskFilters(page, Boolean(reply), runsCardRef);
+
+  const loadAgents = useCallback((_key: string, _signal: AbortSignal) => readAgents!(), [readAgents]);
+  const agentsRead = usePolledRead<AgentsReply>(readAgents ? 'agents' : undefined, loadAgents, pollEveryMs);
   const model = useMemo(
     () => buildTasksModel({ reply, agents: agentsRead.value, filter, now }),
     [reply, agentsRead.value, filter, now],
   );
 
-  if (reads.tasks.error && !reply) return <Tile title="任务"><ReadError error={reads.tasks.error} retry={reads.tasks.refresh} what="任务数据" /></Tile>;
-  if (reads.tasks.reading && !reply) return <Tile title="任务"><Loading what="任务数据" /></Tile>;
+  if (!reply && (reads.tasks.error || reads.tasks.reading)) {
+    return <Tile title="任务"><SliceBody slice={reads.tasks} what="任务数据">{null}</SliceBody></Tile>;
+  }
 
-  const toggleDef = (def: string) => {
-    setPickedDef(current => (current === def ? undefined : def));
-    if (focus !== undefined) onClearFocus();
-  };
-  const toggleWhy = (why: FailReason) => {
-    setPickedWhy(current => (current === why ? undefined : why));
-    if (focus !== undefined) onClearFocus();
-  };
-  const clearDef = () => {
-    setPickedDef(undefined);
-    if (focus !== undefined) onClearFocus();
-  };
-
-  const filteredRuns = model.inRange.filter(run =>
-    (!pickedDef || run.def === pickedDef) && (!pickedWhy || (run.state === 'failed' && (run.why ?? 'other') === pickedWhy)));
-  const pickedDefName = pickedDef ? (model.defs.find(item => item.def === pickedDef)?.name ?? pickedDef) : undefined;
-  const reworksNote = model.reworks.total > 0 ? `共 ${model.reworks.total} 次，涉及 ${model.reworks.runCount} 次运行` : undefined;
+  const filteredRuns = model.inRange.filter(run => {
+    if (state.pickedDef && run.def !== state.pickedDef) return false;
+    if (state.pickedWhy && (run.state !== 'failed' || (run.why ?? 'other') !== state.pickedWhy)) return false;
+    return true;
+  });
+  const pickedDefRow = state.pickedDef ? model.defs.find(item => item.def === state.pickedDef) : undefined;
+  const pickedDefName = state.pickedDef ? (pickedDefRow?.name ?? state.pickedDef) : undefined;
 
   return <>
     <TrendCard page={page} model={model} since={reply?.since} />
     <ComingCard page={page} model={model} />
-    <DefsCard page={page} model={model} pickedDef={pickedDef} onToggleDef={toggleDef} />
-    <FailuresCard model={model} onToggleWhy={toggleWhy} onToggleDef={toggleDef} />
-    <Tile title="被打回" note={reworksNote}>
-      {model.reworks.rows.length > 0
-        ? <RankBars wide showExtra rows={model.reworks.rows.map(item => ({
-          key: item.def,
-          name: item.name,
-          value: item.count,
-          color: 'low',
-          extra: `${item.runs.length} 次运行`,
-          onClick: () => onOpenDrawer({ kind: 'list', title: `${item.name} · 被打回`, tasks: item.runs }),
-        }))} />
-        : <p className="blank">这段时间没有被打回。</p>}
-    </Tile>
-    <RunsCard
-      page={page}
-      sectionRef={runsCardRef}
-      runs={filteredRuns}
-      listPage={listPage}
-      pickedDefName={pickedDefName}
-      pickedWhy={pickedWhy}
-      onClearDef={clearDef}
-      onClearWhy={() => setPickedWhy(undefined)}
-      onTurnPage={setListPage}
-    />
+    <DefsCard page={page} model={model} pickedDef={state.pickedDef} onToggleDef={state.toggleDef} />
+    <FailuresCard model={model} onToggleWhy={state.toggleWhy} onToggleDef={state.toggleDef} />
+    <ReworksCard model={model} onOpenDrawer={onOpenDrawer} />
+    <RunsCard page={page} sectionRef={runsCardRef} runs={filteredRuns} pickedDefName={pickedDefName} state={state} />
   </>;
 }

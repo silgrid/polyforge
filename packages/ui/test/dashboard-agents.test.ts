@@ -98,16 +98,16 @@ test('summarizeFailures counts only failed runs, ranks reasons, and ignores stop
 
   const summary = summarizeFailures(runs);
   assert.equal(summary.total, 4);
-  assert.equal(summary.topReason, 'rate');
+  assert.equal(summary.topWhy, 'rate');
   assert.deepEqual(
-    summary.reasons.map(row => [row.reason, row.count]),
+    summary.reasons.map(row => [row.why, row.count]),
     [['rate', 2], ['timeout', 1], ['other', 1], ['quota', 0], ['signin', 0]],
   );
-  assert.equal(summary.worstAgents.length, 2);
-  assert.equal(summary.worstAgents[0]!.count, 2);
+  assert.equal(summary.worst.length, 2);
+  assert.equal(summary.worst[0]!.count, 2);
 });
 
-test('buildTimelineData filters by project, maps awaiting hold bars and background runs, and counts today starts', () => {
+test('buildTimelineData filters by project, deduplicates session counts, reads awaiting time from waitingSessions, and handles today broken turns', () => {
   const runs: AgentRun[] = [
     makeRun('live-await', {
       at: NOW - 90 * MIN,
@@ -128,6 +128,28 @@ test('buildTimelineData filters by project, maps awaiting hold bars and backgrou
       project: 'team/运维脚本',
       agent: { id: 'dig', name: '排查问题' },
     }),
+    makeRun('today-broken', {
+      at: NOW - 35 * MIN,
+      last: NOW - 35 * MIN,
+      state: 'broken',
+      worked: undefined,
+      project: 'team/商城前端',
+      agent: { id: 'review', name: '代码审查' },
+    }),
+    makeRun('review-2', {
+      at: NOW - 55 * MIN,
+      last: NOW - 45 * MIN,
+      state: 'done',
+      project: 'team/商城前端',
+      agent: { id: 'review', name: '代码审查' },
+    }),
+    makeRun('review-3', {
+      at: NOW - 75 * MIN,
+      last: NOW - 65 * MIN,
+      state: 'done',
+      project: 'team/商城前端',
+      agent: { id: 'review', name: '代码审查' },
+    }),
     makeRun('old-broken', {
       at: NOW - 2 * DAY,
       last: NOW - 2 * DAY,
@@ -139,23 +161,41 @@ test('buildTimelineData filters by project, maps awaiting hold bars and backgrou
   ];
   const turns: TurnRow[] = [
     { session: 'live-await', at: NOW - 90 * MIN, end: NOW - 50 * MIN, state: 'done' },
-    { session: 'live-await', at: NOW - 30 * MIN, end: NOW - 10 * MIN, state: 'awaiting' },
+    { session: 'live-await', at: NOW - 30 * MIN, state: 'awaiting' },
+    { session: 'overnight', at: NOW - 80 * MIN, end: NOW - 60 * MIN, state: 'done' },
     { session: 'overnight', at: NOW - 40 * MIN, state: 'running' },
     { session: 'bg-other', at: NOW - 25 * MIN, state: 'background' },
+    { session: 'today-broken', at: NOW - 35 * MIN, state: 'broken' },
+    { session: 'review-2', at: NOW - 55 * MIN, end: NOW - 45 * MIN, state: 'done' },
+    { session: 'review-3', at: NOW - 75 * MIN, end: NOW - 65 * MIN, state: 'done' },
     { session: 'old-broken', at: NOW - 2 * DAY, state: 'broken' },
   ];
+  const waitingSessions = [
+    { id: 'live-await', title: '会话 live-await', harness: 'claude' as const, at: NOW - 10 * MIN, project: 'team/商城前端' },
+  ];
 
-  const data = buildTimelineData({ runs, turns }, runs, 'team/商城前端', NOW);
-  assert.equal(data.todayStarted, 1);
-  assert.equal(data.groups.length, 1);
+  const data = buildTimelineData({ runs, turns }, runs, 'team/商城前端', NOW, waitingSessions);
+  assert.equal(data.todayStarted, 4);
+  assert.equal(data.hasStopped, true);
+  assert.equal(data.groups.length, 2);
   assert.equal(data.groups.some(group => group.id === 'plan'), false);
-  assert.equal(data.groups[0]!.items.length, 3);
-  const awaitingItem = data.groups[0]!.items.find(item => item.state === 'awaiting')!;
+  assert.deepEqual(data.groups.map(group => [group.id, group.count]), [['review', 3], ['code', 2]]);
+  const codeGroup = data.groups.find(group => group.id === 'code')!;
+  assert.equal(codeGroup.items.length, 4);
+  const awaitingItem = codeGroup.items.find(item => item.state === 'awaiting')!;
   assert.equal(awaitingItem.workedEnd, NOW - 10 * MIN);
   assert.equal(awaitingItem.end, undefined);
   assert.equal(data.sessionByItemId.get(awaitingItem.id)?.session, 'live-await');
 
-  const allData = buildTimelineData({ runs, turns }, runs, '', NOW);
+  const brokenItem = data.groups[0]!.items.find(item => item.state === 'broken')!;
+  assert.equal(brokenItem.end, brokenItem.start);
+
+  const withoutWait = buildTimelineData({ runs, turns }, runs, 'team/商城前端', NOW, []);
+  const noHoldItem = withoutWait.groups.find(group => group.id === 'code')!.items.find(item => item.state === 'awaiting')!;
+  assert.equal(noHoldItem.workedEnd, undefined);
+  assert.equal(noHoldItem.end, undefined);
+
+  const allData = buildTimelineData({ runs, turns }, runs, '', NOW, waitingSessions);
   const bgItem = allData.groups.find(group => group.id === 'dig')!.items[0]!;
   assert.equal(bgItem.state, 'running');
 });
@@ -201,13 +241,24 @@ test('filterAgentRuns handles normal mode merging live runs and single-agent mod
   const single = filterAgentRuns({
     runs: allTime,
     liveTurnsRuns: [],
-    project: 'team/其他项目',
+    project: '',
     agentOnly: true,
     pickedAgent: '',
     runState: '',
     why: '',
   });
   assert.deepEqual(single.shown.map(run => run.session), ['recent', 'overnight', 'ancient']);
+
+  const singleByProject = filterAgentRuns({
+    runs: allTime,
+    liveTurnsRuns: [],
+    project: 'team/其他项目',
+    agentOnly: true,
+    pickedAgent: '',
+    runState: '',
+    why: '',
+  });
+  assert.deepEqual(singleByProject.shown.map(run => run.session), []);
 });
 
 test('runStatusText and starterLabel format unkept, failed, stopped, broken, and starters accurately', () => {
@@ -282,4 +333,13 @@ test('focus="live" filters the sessions card to running, awaiting, and backgroun
   assert.match(html, /后台跑的会话/);
   assert.doesNotMatch(html, /已做完的会话/);
   assert.doesNotMatch(html, /失败的会话/);
+  assert.doesNotMatch(html, /dash-face[^>]*data-live/);
+
+  const loadingAgentHtml = renderToStaticMarkup(createElement(Agents, {
+    ...props,
+    agent: 'agt_missing',
+    focus: undefined,
+    reads: { ...props.reads, agentRuns: { reading: true, refresh: () => {} } },
+  }));
+  assert.doesNotMatch(loadingAgentHtml, /只看：agt_missing/);
 });

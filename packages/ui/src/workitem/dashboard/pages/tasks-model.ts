@@ -1,5 +1,5 @@
 import type { AgentsReply, AgentTimerRow, TaskRun, TasksReply } from '@polyforge/contract';
-import { weekdays } from '../../../kit/format.ts';
+import { timerScheduleText } from '../../../kit/format.ts';
 import type { DashboardFilter } from '../board.ts';
 import { matchesProject, summarizeFailuresBy } from '../board.ts';
 import { bucketCounts, bucketItems, timeBuckets, type ChartSeries } from '../charts/buckets.ts';
@@ -9,15 +9,10 @@ const RECENT_LIMIT = 14;
 const UPCOMING_LIMIT = 5;
 const WORST_LIMIT = 4;
 
-type TimerMeta = {
+type TimerEntry = {
+  timer: AgentTimerRow;
   name: string;
-  project?: string;
-  schedule: string;
-  next?: number;
-  paused: boolean;
   enabled: boolean;
-  zone: string;
-  skipText?: string;
 };
 
 export type TaskDefRow = {
@@ -39,15 +34,6 @@ export type TaskDefRow = {
   live: boolean;
 };
 
-export function timerScheduleText(timer: Pick<AgentTimerRow, 'at' | 'days' | 'every'>): string {
-  if (timer.days?.length) {
-    const names = [...timer.days].sort((a, b) => a - b).map(day => weekdays[day - 1]).join('、');
-    return `每周${names} ${timer.at}`;
-  }
-  if (timer.every) return `每 ${timer.every} 小时`;
-  return `每天 ${timer.at}`;
-}
-
 export function taskDurationMs(task: TaskRun, now: number): number | undefined {
   if (task.end !== undefined) return Math.max(0, task.end - task.at);
   if (task.state === 'running' || task.state === 'waiting') return Math.max(0, now - task.at);
@@ -64,35 +50,22 @@ export function isSlowingDown(recent: readonly TaskRun[], now: number): boolean 
   return earlierMed > 0 && recentMed > earlierMed * 1.5;
 }
 
-function collectTimers(agents: AgentsReply | undefined): Map<string, TimerMeta> {
-  const map = new Map<string, TimerMeta>();
+function scheduleOf(timer: AgentTimerRow | undefined, kind: 'workflow' | 'timer'): string {
+  if (timer) return timerScheduleText(timer);
+  return kind === 'timer' ? '定时运行' : '按需运行';
+}
+
+function collectTimers(agents: AgentsReply | undefined): Map<string, TimerEntry> {
+  const map = new Map<string, TimerEntry>();
   if (!agents?.timers) return map;
   const names = new Map(agents.agents.map(agent => [agent.id, agent.name]));
   for (const [agentId, entry] of Object.entries(agents.timers)) {
-    const agentName = names.get(agentId) ?? agentId;
+    const name = names.get(agentId) ?? agentId;
     for (const timer of entry.timers) {
-      map.set(timer.id, {
-        name: agentName,
-        project: timer.project,
-        schedule: timerScheduleText(timer),
-        next: timer.next,
-        paused: Boolean(timer.paused),
-        enabled: entry.on,
-        zone: timer.zone,
-        skipText: timer.last?.skipped ? (timer.last.text || '上次已跳过') : undefined,
-      });
+      map.set(timer.id, { timer, name, enabled: entry.on });
     }
   }
   return map;
-}
-
-function buildFailures(badRuns: readonly TaskRun[]) {
-  const summary = summarizeFailuresBy(badRuns, run => run.why, run => ({ id: run.def, name: run.name }), { limit: WORST_LIMIT });
-  return {
-    total: summary.total,
-    reasons: summary.reasons,
-    byTask: summary.worst.map(item => ({ def: item.id, name: item.name, count: item.count, topWhy: item.topWhy })),
-  };
 }
 
 function buildReworks(inRange: readonly TaskRun[]) {
@@ -116,7 +89,7 @@ function buildReworks(inRange: readonly TaskRun[]) {
 function buildDefs(
   inRange: readonly TaskRun[],
   recentMap: Readonly<Record<string, TaskRun[]>>,
-  timers: ReadonlyMap<string, TimerMeta>,
+  timers: ReadonlyMap<string, TimerEntry>,
   projectFilter: string,
   now: number,
 ): TaskDefRow[] {
@@ -125,7 +98,8 @@ function buildDefs(
 
   const defs: TaskDefRow[] = [];
   for (const def of defIds) {
-    const timer = timers.get(def);
+    const entry = timers.get(def);
+    const timer = entry?.timer;
     const mine = inRange.filter(run => run.def === def);
     const recentRaw = (recentMap[def] ?? mine).filter(run => matchesProject(run.project, projectFilter));
     const sample = mine[0] ?? recentRaw[0];
@@ -138,23 +112,24 @@ function buildDefs(
       .map(run => taskDurationMs(run, now))
       .filter((value): value is number => value !== undefined);
     const kind = timer ? 'timer' : (sample?.kind ?? 'workflow');
+    const skipText = timer?.last?.skipped ? (timer.last.text || '上次已跳过') : undefined;
 
     defs.push({
       def,
       kind,
-      name: sample?.name ?? timer?.name ?? def,
+      name: sample?.name ?? entry?.name ?? def,
       project,
-      schedule: timer ? timer.schedule : (kind === 'timer' ? '定时运行' : '按需运行'),
+      schedule: scheduleOf(timer, kind),
       recent,
       runs: mine.length,
       done: doneRuns.length,
       medianMs: median(durations),
       slowing: isSlowingDown(recent, now),
       next: timer?.next,
-      paused: timer?.paused ?? false,
-      enabled: timer?.enabled ?? true,
+      paused: Boolean(timer?.paused),
+      enabled: entry?.enabled ?? true,
       zone: timer?.zone,
-      skipText: timer?.skipText,
+      skipText,
       live: mine.some(run => run.state === 'running' || run.state === 'waiting'),
     });
   }
@@ -186,13 +161,15 @@ export function buildTasksModel(input: {
   const goodRuns = inRange.filter(run => run.state === 'done');
   const badRuns = inRange.filter(run => run.state === 'failed');
   const openInRange = inRange.filter(run => run.state === 'running' || run.state === 'waiting');
+  const stoppedRuns = inRange.filter(run => run.state === 'stopped' || run.state === 'broken');
 
   const buckets = timeBuckets(filter.range, now);
   const keptSince = reply?.since;
   const series: ChartSeries[] = [
     { name: '做完', color: 'good', values: bucketCounts(buckets, goodRuns, run => run.at, keptSince) },
     { name: '没做成', color: 'bad', values: bucketCounts(buckets, badRuns, run => run.at, keptSince) },
-    { name: '还没结束', color: 'c0', values: bucketCounts(buckets, openInRange, run => run.at, keptSince) },
+    { name: '还没结束', color: 'c1', values: bucketCounts(buckets, openInRange, run => run.at, keptSince) },
+    { name: '被停下', color: 'c0', values: bucketCounts(buckets, stoppedRuns, run => run.at, keptSince) },
   ];
 
   const defs = buildDefs(inRange, reply?.recent ?? {}, collectTimers(agents), filter.project, now);
@@ -200,6 +177,12 @@ export function buildTasksModel(input: {
     .filter(item => item.kind === 'timer' && item.enabled && !item.paused && item.next !== undefined)
     .sort((a, b) => a.next! - b.next!)
     .slice(0, UPCOMING_LIMIT);
+  const failures = summarizeFailuresBy(
+    badRuns,
+    run => run.why,
+    run => ({ id: run.def, name: run.name }),
+    { includeZero: true, limit: WORST_LIMIT },
+  );
 
   return {
     inRange,
@@ -211,7 +194,7 @@ export function buildTasksModel(input: {
     open,
     upcoming,
     defs,
-    failures: buildFailures(badRuns),
+    failures,
     reworks: buildReworks(inRange),
   };
 }

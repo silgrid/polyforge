@@ -3,7 +3,7 @@ import type { RefObject } from 'react';
 import type { AgentRun, FailReason } from '@polyforge/contract';
 import { clockText, formatDuration, harnessName, relativeTime, zonedDayMinute } from '@polyforge/ui/kit/browser';
 import type { DashboardPageProps, ReadSlice } from '../board.ts';
-import { failReasonLabels, isLiveRun, projectDisplay, runStatusText } from '../board.ts';
+import { failReasonLabels, projectDisplay, runStatusText } from '../board.ts';
 import { ChartLegend, harnessTone, MixBars, RankBars, TimelineChart } from '../charts/index.ts';
 import type { LegendItem } from '../charts/index.ts';
 import {
@@ -19,9 +19,10 @@ import './agents.css';
 const AGENT_COLUMNS = ['会话', '智能体', '谁派的', 'Harness', '状态', '用了多久', '什么时候'] as const;
 
 type Summary = ReturnType<typeof summarizeAgents>;
-type Failures = ReturnType<typeof summarizeFailures>;
-type Timeline = ReturnType<typeof buildTimelineData>;
-type FilteredRuns = ReturnType<typeof filterAgentRuns>;
+type AgentFilters = ReturnType<typeof useAgentFilters>;
+type FilterState = { pickedAgent: string; runState: RunStateFilter; why: FailReason | ''; listPage: number };
+
+const EMPTY_FILTERS: FilterState = { pickedAgent: '', runState: '', why: '', listPage: 0 };
 
 function whenText(at: number, now: number): string {
   return Math.abs(now - at) < HOUR_MS ? relativeTime(at, now, 'page') : zonedDayMinute(at, undefined, now);
@@ -29,7 +30,7 @@ function whenText(at: number, now: number): string {
 
 function TimelineCard({ page, timeline, onPickAgent }: {
   page: DashboardPageProps;
-  timeline: Timeline;
+  timeline: ReturnType<typeof buildTimelineData>;
   onPickAgent: (id: string) => void;
 }) {
   const legend: LegendItem[] = [
@@ -73,7 +74,7 @@ function AgentRankCard({ page, summary, note, onPickAgent }: {
   const rows = summary.groups.map(group => ({
     key: group.id,
     name: group.name,
-    face: <AgentFace name={group.name} live={group.live > 0} />,
+    face: <AgentFace name={group.name} />,
     value: group.runs.length,
     extra: group.medianWorked !== undefined ? `一次 ${formatDuration(group.medianWorked, true)}` : group.onlyLive ? '刚开始' : '没记',
     tip: {
@@ -120,31 +121,31 @@ function HarnessMixCard({ page, summary }: { page: DashboardPageProps; summary: 
 
 function AgentFailuresCard({ page, failures, lateNote, onPickReason, onPickAgent }: {
   page: DashboardPageProps;
-  failures: Failures;
+  failures: ReturnType<typeof summarizeFailures>;
   lateNote?: string;
   onPickReason: (reason: FailReason) => void;
   onPickAgent: (id: string, state: RunStateFilter) => void;
 }) {
-  const note = failures.total > 0 && failures.topReason
-    ? [`出错 ${failures.total} 次，${failReasonLabels[failures.topReason]}最多`, lateNote].filter(Boolean).join('，')
+  const note = failures.total > 0 && failures.topWhy
+    ? [`出错 ${failures.total} 次，${failReasonLabels[failures.topWhy]}最多`, lateNote].filter(Boolean).join('，')
     : lateNote;
   return <Tile title="没做成的原因" note={note}>
     <SliceBody slice={page.reads.runs} what="没做成的原因" empty={failures.total === 0} emptyText="这段时间都做成了。">
       <FailuresSplit
         worstTitle="哪个智能体最常没做成"
         reasons={failures.reasons.map(item => ({
-          key: item.reason,
-          name: failReasonLabels[item.reason],
+          key: item.why,
+          name: failReasonLabels[item.why],
           value: item.count,
           color: 'bad',
-          onClick: item.count > 0 ? () => onPickReason(item.reason) : undefined,
+          onClick: item.count > 0 ? () => onPickReason(item.why) : undefined,
         }))}
-        worst={failures.worstAgents.map(item => ({
+        worst={failures.worst.map(item => ({
           key: item.id,
           name: item.name,
           value: item.count,
           color: 'bad',
-          extra: `${failReasonLabels[item.topReason]}最多`,
+          extra: `${failReasonLabels[item.topWhy]}最多`,
           onClick: () => onPickAgent(item.id, 'bad'),
         }))}
       />
@@ -152,24 +153,33 @@ function AgentFailuresCard({ page, failures, lateNote, onPickReason, onPickAgent
   </Tile>;
 }
 
-function SessionsCard({
-  page, sectionRef, slice, filtered, singleAgentName, pickedAgent, runState, why, listPage,
-  onPickAgent, onStateTab, onClearWhy, onTurnPage,
-}: {
+function SessionRow({ page, run }: { page: DashboardPageProps; run: AgentRun }) {
+  const label = agentLabel(run);
+  const place = run.project ? projectDisplay(run.project, page.hubs) : '没有项目';
+  const duration = run.worked !== undefined ? formatDuration(run.worked, true) : '没记';
+  return <button type="button" className="gt-row dash-agents-row" disabled={run.gone} onClick={() => page.onOpenSession(run.session)}>
+    <span className="dash-agents-session">
+      {page.renderSessionMark(run.harness, run.state)}
+      <span className="gt-main"><strong>{run.title}</strong><small>{place}</small></span>
+    </span>
+    <span className="dash-agents-who"><AgentFace name={label} /><span>{label}</span></span>
+    <span>{starterLabel(run.by)}</span>
+    <span>{harnessName(run.harness)}</span>
+    <span className="state" data-state={run.state ?? 'unkept'}><i />{runStatusText(run)}</span>
+    <span className="dash-agents-dur">{duration}</span>
+    <span>{whenText(run.at, page.now)}</span>
+  </button>;
+}
+
+function SessionsCard({ page, sectionRef, slice, filtered, singleAgentName, state }: {
   page: DashboardPageProps;
   sectionRef: RefObject<HTMLElement | null>;
   slice: ReadSlice<unknown>;
-  filtered: FilteredRuns;
+  filtered: ReturnType<typeof filterAgentRuns>;
   singleAgentName?: string;
-  pickedAgent: string;
-  runState: RunStateFilter;
-  why: FailReason | '';
-  listPage: number;
-  onPickAgent: (id: string) => void;
-  onStateTab: (next: RunStateFilter) => void;
-  onClearWhy: () => void;
-  onTurnPage: (next: number) => void;
+  state: AgentFilters;
 }) {
+  const { pickedAgent, runState, why, listPage } = state.value;
   const paged = slicePage(filtered.shown, listPage);
   const pickedName = filtered.options.find(item => item.id === pickedAgent)?.name ?? pickedAgent;
   const tabs: [RunStateFilter, string][] = [
@@ -178,9 +188,10 @@ function SessionsCard({
     ['timer', `任务派的 ${filtered.counts.timer}`],
     ['bad', `没做成 ${filtered.counts.bad}`],
   ];
-  const note = singleAgentName !== undefined ? <>
-    <PickedChip text={`只看：${singleAgentName}`} label="清除智能体筛选" onClear={page.onClearAgent} />
-    <small>全部时间 · 共 {filtered.counts.all} 次</small>
+  const singleMode = Boolean(page.agent);
+  const note = singleMode && (singleAgentName || slice.value) ? <>
+    {singleAgentName && <PickedChip text={`只看：${singleAgentName}`} label="清除智能体筛选" onClear={page.onClearAgent} />}
+    {slice.value && <small>全部时间 · 共 {filtered.counts.all} 次</small>}
   </> : undefined;
 
   return <Tile title="会话" note={note} rows sectionRef={sectionRef}>
@@ -188,43 +199,28 @@ function SessionsCard({
       <div className="filters-in">
         <div className="pf-inline-segments" role="group" aria-label="按状态筛">
           {tabs.map(([id, text]) => (
-            <button key={id || 'all'} type="button" aria-pressed={runState === id} onClick={() => onStateTab(id)}>{text}</button>
+            <button key={id || 'all'} type="button" aria-pressed={runState === id}
+              onClick={() => state.update({ runState: id, why: '' }, { keepFocus: id === 'live' })}>{text}</button>
           ))}
         </div>
-        {singleAgentName === undefined && (
+        {!singleMode && (
           <select className="list-filter-select" aria-label="按智能体筛" value={pickedAgent}
-            onChange={event => onPickAgent(event.target.value)}>
+            onChange={event => state.update({ pickedAgent: event.target.value })}>
             <option value="">全部智能体</option>
             {filtered.options.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
           </select>
         )}
-        {singleAgentName === undefined && pickedAgent && (
-          <PickedChip text={pickedName} label="清除智能体筛选" onClear={() => onPickAgent('')} />
+        {!singleMode && pickedAgent && (
+          <PickedChip text={pickedName} label="清除智能体筛选" onClear={() => state.update({ pickedAgent: '' })} />
         )}
-        {why && <PickedChip text={failReasonLabels[why]} label="清除原因筛选" onClear={onClearWhy} />}
+        {why && <PickedChip text={failReasonLabels[why]} label="清除原因筛选" onClear={() => state.update({ why: '' })} />}
       </div>
       {paged.rows.length > 0 ? (
         <GridTable cols="agents" columns={AGENT_COLUMNS}>
-          {paged.rows.map(run => {
-            const label = agentLabel(run);
-            const place = run.project ? projectDisplay(run.project, page.hubs) : '没有项目';
-            const duration = run.worked !== undefined ? formatDuration(run.worked, true) : '没记';
-            return <button key={run.session} type="button" className="gt-row dash-agents-row" disabled={run.gone} onClick={() => page.onOpenSession(run.session)}>
-              <span className="dash-agents-session">
-                {page.renderSessionMark(run.harness, run.state)}
-                <span className="gt-main"><strong>{run.title}</strong><small>{place}</small></span>
-              </span>
-              <span className="dash-agents-who"><AgentFace name={label} live={isLiveRun(run)} /><span>{label}</span></span>
-              <span>{starterLabel(run.by)}</span>
-              <span>{harnessName(run.harness)}</span>
-              <span className="state" data-state={run.state ?? 'unkept'}><i />{runStatusText(run)}</span>
-              <span className="dash-agents-dur">{duration}</span>
-              <span>{whenText(run.at, page.now)}</span>
-            </button>;
-          })}
+          {paged.rows.map(run => <SessionRow key={run.session} page={page} run={run} />)}
         </GridTable>
       ) : <p className="blank">没有符合的会话。</p>}
-      <TablePager slice={paged} onTurn={onTurnPage} />
+      <TablePager slice={paged} onTurn={state.setPage} />
     </SliceBody>
   </Tile>;
 }
@@ -234,77 +230,54 @@ function useAgentFilters(
   runsSectionRef: RefObject<HTMLElement | null>,
 ) {
   const { filter, agent, onClearAgent, focus, onClearFocus } = page;
-  const [pickedAgent, setPickedAgent] = useState('');
-  const [runState, setRunState] = useState<RunStateFilter>(() => (focus === 'live' ? 'live' : ''));
-  const [why, setWhy] = useState<FailReason | ''>('');
-  const [listPage, setListPage] = useState(0);
+  const [value, setValue] = useState<FilterState>(() => ({ ...EMPTY_FILTERS, runState: focus === 'live' ? 'live' : '' }));
   const prevAgent = useRef(agent);
+  const prevFocus = useRef<string | undefined>(undefined);
 
   useEffect(() => {
-    if (prevAgent.current === agent) return;
+    const agentChanged = prevAgent.current !== agent;
+    const focusChanged = prevFocus.current !== focus;
     prevAgent.current = agent;
-    if (focus === 'live' && !agent) return;
-    setRunState('');
-    setWhy('');
-    setListPage(0);
-    if (focus) onClearFocus();
-  }, [agent, focus, onClearFocus]);
+    prevFocus.current = focus;
+    if (agentChanged && agent) {
+      setValue(EMPTY_FILTERS);
+      if (focus) onClearFocus();
+      return;
+    }
+    if (focusChanged && focus === 'live') {
+      if (agent) onClearAgent();
+      setValue({ ...EMPTY_FILTERS, runState: 'live' });
+      runsSectionRef.current?.scrollIntoView({ block: 'start' });
+      return;
+    }
+    if (agentChanged && !agent && focus !== 'live') {
+      setValue(EMPTY_FILTERS);
+    }
+  }, [agent, focus, onClearAgent, onClearFocus, runsSectionRef]);
 
   useEffect(() => {
-    setListPage(0);
+    setValue(current => (current.listPage === 0 ? current : { ...current, listPage: 0 }));
   }, [filter.range, filter.project]);
 
-  useEffect(() => {
-    if (focus !== 'live') return;
-    if (agent) onClearAgent();
-    setPickedAgent('');
-    setRunState('live');
-    setWhy('');
-    setListPage(0);
-    runsSectionRef.current?.scrollIntoView({ block: 'start' });
-  }, [focus, agent, onClearAgent, runsSectionRef]);
-
-  const clearFocus = () => {
-    if (focus) onClearFocus();
+  const update = (patch: Partial<FilterState>, options?: { keepFocus?: boolean; scroll?: boolean }) => {
+    if (!options?.keepFocus && focus) onClearFocus();
+    setValue(current => ({ ...current, ...patch, listPage: 0 }));
+    if (options?.scroll) runsSectionRef.current?.scrollIntoView({ block: 'nearest' });
   };
-  const pickAgent = (id: string, state: RunStateFilter = '') => {
-    clearFocus();
-    setPickedAgent(id);
-    setRunState(state);
-    setWhy('');
-    setListPage(0);
-    runsSectionRef.current?.scrollIntoView({ block: 'nearest' });
+  const pickAgent = (id: string, runState: RunStateFilter = '') => {
+    update({ pickedAgent: id, runState, why: '' }, { scroll: true });
   };
   const pickReason = (reason: FailReason) => {
-    clearFocus();
-    const same = why === reason;
-    setWhy(same ? '' : reason);
-    setRunState(same ? '' : 'bad');
-    setListPage(0);
-    if (!same) runsSectionRef.current?.scrollIntoView({ block: 'nearest' });
+    const same = value.why === reason;
+    update({ why: same ? '' : reason, runState: same ? '' : 'bad' }, { scroll: !same });
   };
-  const onPickAgent = (id: string) => {
-    clearFocus();
-    setPickedAgent(id);
-    setListPage(0);
-  };
-  const onStateTab = (next: RunStateFilter) => {
-    if (next !== 'live') clearFocus();
-    setRunState(next);
-    setWhy('');
-    setListPage(0);
-  };
-  const onClearWhy = () => {
-    clearFocus();
-    setWhy('');
-    setListPage(0);
-  };
+  const setPage = (listPage: number) => setValue(current => ({ ...current, listPage }));
 
-  return { pickedAgent, runState, why, listPage, setListPage, pickAgent, pickReason, onPickAgent, onStateTab, onClearWhy };
+  return { value, update, pickAgent, pickReason, setPage };
 }
 
 export function Agents(page: DashboardPageProps) {
-  const { filter, now, reads, agent } = page;
+  const { filter, now, reads, agent, waitingSessions } = page;
   const runsSectionRef = useRef<HTMLElement>(null);
   const state = useAgentFilters(page, runsSectionRef);
 
@@ -314,19 +287,22 @@ export function Agents(page: DashboardPageProps) {
 
   const summary = useMemo(() => summarizeAgents(rawRuns, filter.project), [rawRuns, filter.project]);
   const failures = useMemo(() => summarizeFailures(summary.runs), [summary.runs]);
-  const timeline = useMemo(() => buildTimelineData(turnsReply, rawRuns, filter.project, now), [turnsReply, rawRuns, filter.project, now]);
+  const timeline = useMemo(
+    () => buildTimelineData(turnsReply, rawRuns, filter.project, now, waitingSessions),
+    [turnsReply, rawRuns, filter.project, now, waitingSessions],
+  );
   const filtered = useMemo(() => filterAgentRuns({
     runs: agent ? agentRuns : rawRuns,
     liveTurnsRuns: turnsReply?.runs ?? [],
     project: filter.project,
     agentOnly: Boolean(agent),
-    pickedAgent: state.pickedAgent,
-    runState: state.runState,
-    why: state.why,
-  }), [agent, agentRuns, rawRuns, turnsReply?.runs, filter.project, state.pickedAgent, state.runState, state.why]);
+    pickedAgent: state.value.pickedAgent,
+    runState: state.value.runState,
+    why: state.value.why,
+  }), [agent, agentRuns, rawRuns, turnsReply?.runs, filter.project, state.value.pickedAgent, state.value.runState, state.value.why]);
 
   const singleAgentName = agent
-    ? (agentRuns.find(run => run.agent?.name)?.agent?.name ?? rawRuns.find(run => run.agent?.id === agent)?.agent?.name ?? agent)
+    ? (agentRuns.find(run => run.agent?.name)?.agent?.name ?? rawRuns.find(run => run.agent?.id === agent)?.agent?.name)
     : undefined;
   const sessionsCard = <SessionsCard
     page={page}
@@ -334,14 +310,7 @@ export function Agents(page: DashboardPageProps) {
     slice={agent ? reads.agentRuns : reads.runs}
     filtered={filtered}
     singleAgentName={singleAgentName}
-    pickedAgent={state.pickedAgent}
-    runState={state.runState}
-    why={state.why}
-    listPage={state.listPage}
-    onPickAgent={state.onPickAgent}
-    onStateTab={state.onStateTab}
-    onClearWhy={state.onClearWhy}
-    onTurnPage={state.setListPage}
+    state={state}
   />;
   if (agent) return sessionsCard;
 

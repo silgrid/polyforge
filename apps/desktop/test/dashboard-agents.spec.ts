@@ -40,6 +40,25 @@ function projectMatches(key: string | undefined, filter: string): boolean {
   return key === filter;
 }
 
+const harnessDisplay: Record<string, string> = {
+  claude: 'Claude Code',
+  codex: 'Codex',
+  pi: 'Pi',
+  antigravity: 'Antigravity',
+};
+const reasonLabels: Record<string, string> = {
+  rate: '限流',
+  quota: '额度用完',
+  signin: '没登录',
+  timeout: '超时',
+  other: '其他',
+};
+const rangeLabels = { today: '今天', '7d': '这 7 天', '30d': '这 30 天' } as const;
+
+function agentDisplayName(run: AgentRun): string {
+  return run.agent ? run.agent.name : `临时开的 ${harnessDisplay[run.harness] ?? run.harness}`;
+}
+
 function independentCounts(fixture: DashboardFixture, range: 'today' | '7d' | '30d', project: string) {
   const from = spanStart(range, fixture.now);
   const todayFrom = spanStart('today', fixture.now);
@@ -48,18 +67,60 @@ function independentCounts(fixture: DashboardFixture, range: 'today' | '7d' | '3
   const noProject = project ? inRangeAll.filter(run => !run.project).length : 0;
   const todayStarted = inRange.filter(run => run.at >= todayFrom).length;
   const failed = inRange.filter(run => run.state === 'failed');
-  const isLive = (run: AgentRun) => run.state === 'running' || run.state === 'awaiting' || run.state === 'background';
+  const isLive = (run: Pick<AgentRun, 'state'>) => run.state === 'running' || run.state === 'awaiting' || run.state === 'background';
   const liveIds = new Set(inRange.map(run => run.session));
   const extraLive = fixture.runs.filter(run => isLive(run) && projectMatches(run.project, project) && !liveIds.has(run.session));
   const sessionList = [...inRange, ...extraLive];
+
+  const byAgent = new Map<string, { count: number; harnesses: Set<string> }>();
+  for (const run of inRange) {
+    const name = agentDisplayName(run);
+    const entry = byAgent.get(name) ?? { count: 0, harnesses: new Set<string>() };
+    entry.count++;
+    entry.harnesses.add(run.harness);
+    byAgent.set(name, entry);
+  }
+
+  const runById = new Map(fixture.runs.map(run => [run.session, run]));
+  const timelineSessions = new Map<string, Set<string>>();
+  for (const turn of fixture.turns) {
+    const run = runById.get(turn.session);
+    if (!run || !projectMatches(run.project, project)) continue;
+    const endedAt = turn.end ?? (isLive(turn) ? fixture.now : turn.at);
+    if (endedAt <= todayFrom && turn.at < todayFrom) continue;
+    const name = agentDisplayName(run);
+    const set = timelineSessions.get(name) ?? new Set<string>();
+    set.add(turn.session);
+    timelineSessions.set(name, set);
+  }
+  const timelineByAgent = new Map([...timelineSessions.entries()].map(([name, set]) => [name, set.size]));
+
+  const byReason = new Map<string, number>(Object.values(reasonLabels).map(label => [label, 0]));
+  for (const run of failed) {
+    const label = reasonLabels[run.why ?? 'other']!;
+    byReason.set(label, (byReason.get(label) ?? 0) + 1);
+  }
+
+  const sinceDate = new Date(fixture.since);
+  const lateNote = from < fixture.since ? `用时从 ${sinceDate.getMonth() + 1} 月 ${sinceDate.getDate()} 日起记` : undefined;
+  const countNote = [
+    `${rangeLabels[range]} ${inRange.length} 次`,
+    noProject > 0 ? `另有 ${noProject} 次没有项目` : undefined,
+    lateNote,
+  ].filter(Boolean).join('，');
+
   return {
     total: inRange.length,
     noProject,
+    countNote,
     todayStarted,
     failedTotal: failed.length,
     sessionTotal: sessionList.length,
     liveTotal: sessionList.filter(isLive).length,
     timerTotal: sessionList.filter(run => run.by.kind === 'timer').length,
+    byAgent,
+    timelineByAgent,
+    byReason,
   };
 }
 
@@ -98,13 +159,47 @@ test('changes counts across time ranges and project filters matching independent
 
   const checkAll = async (range: 'today' | '7d' | '30d', project: string) => {
     const expected = independentCounts(fixture, range, project);
-    await expect(todayCard.locator('header > small')).toContainText(`跑了 ${expected.todayStarted} 次`);
-    await expect(countCard.locator('header > small')).toContainText(`${expected.total} 次`);
-    if (expected.noProject > 0) {
-      await expect(countCard.locator('header > small')).toContainText(`另有 ${expected.noProject} 次没有项目`);
+    await expect(todayCard.locator('header > small')).toHaveText(`跑了 ${expected.todayStarted} 次`);
+    await expect(countCard.locator('header > small')).toHaveText(expected.countNote);
+
+    const rankRows = countCard.locator('.dash-rank-row');
+    await expect(rankRows).toHaveCount(expected.byAgent.size);
+    const actualRank = new Map<string, number>();
+    for (let i = 0; i < expected.byAgent.size; i++) {
+      const name = (await rankRows.nth(i).locator('.dash-rank-name').textContent())?.trim() ?? '';
+      const val = Number(await rankRows.nth(i).locator('b').textContent());
+      actualRank.set(name, val);
     }
+    expect(actualRank).toEqual(new Map([...expected.byAgent.entries()].map(([name, info]) => [name, info.count])));
+
+    const mixRows = mixCard.locator('.dash-mix-row');
+    await expect(mixRows).toHaveCount(expected.byAgent.size);
+    for (let i = 0; i < expected.byAgent.size; i++) {
+      const name = (await mixRows.nth(i).locator('> span').first().textContent())?.trim() ?? '';
+      await expect(mixRows.nth(i).locator('.dash-mix-seg')).toHaveCount(expected.byAgent.get(name)!.harnesses.size);
+    }
+
+    const timelineBands = todayCard.locator('svg.dash-plot g.band');
+    await expect(timelineBands).toHaveCount(expected.timelineByAgent.size);
+    const actualTimeline = new Map<string, number>();
+    for (let i = 0; i < expected.timelineByAgent.size; i++) {
+      const name = (await timelineBands.nth(i).locator('text.name').textContent())?.trim() ?? '';
+      const val = Number(await timelineBands.nth(i).locator('text.ax').textContent());
+      actualTimeline.set(name, val);
+    }
+    expect(actualTimeline).toEqual(expected.timelineByAgent);
+
     if (expected.failedTotal > 0) {
       await expect(whyCard.locator('header > small')).toContainText(`出错 ${expected.failedTotal} 次`);
+      const reasonRows = whyCard.locator('.dash-why > div:first-child .dash-rank-row');
+      await expect(reasonRows).toHaveCount(5);
+      const actualReasons = new Map<string, number>();
+      for (let i = 0; i < 5; i++) {
+        const name = (await reasonRows.nth(i).locator('.dash-rank-name').textContent())?.trim() ?? '';
+        const val = Number(await reasonRows.nth(i).locator('b').textContent());
+        actualReasons.set(name, val);
+      }
+      expect(actualReasons).toEqual(expected.byReason);
     } else {
       await expect(whyCard).toContainText('这段时间都做成了');
     }
@@ -117,6 +212,7 @@ test('changes counts across time ranges and project filters matching independent
 
   await checkAll('7d', '');
   await expect(todayCard.locator('svg.dash-plot')).toBeVisible();
+  await expect(todayCard.locator('.dash-run-bar .hold')).toHaveCount(0);
   await expect(mixCard.locator('.dash-mix-row').first()).toBeVisible();
 
   const marks = runsCard.locator('.shell-session-mark > svg:first-child');
@@ -179,8 +275,24 @@ test('entering from rail agent popover lists all-time sessions including >30d ag
     cwd: '/fixture/shop',
     agent: { id: 'retired', name: '旧审查员' },
   }));
-  const allRailSessions = [...reviewSessions, ...codeSessions, ...deletedSessions];
-  const lastMessageAt = Object.fromEntries(allRailSessions.map((row, i) => [row.id, FIXED_NOW - (i + 1) * MIN]));
+  const allRailSessions = [
+    {
+      id: 's-code-live',
+      harness: 'claude',
+      name: '结算页支持叠加优惠券',
+      cwd: '/fixture/shop',
+      agent: { id: 'code', name: '写代码' },
+      running: true,
+      awaiting: true,
+    },
+    ...reviewSessions,
+    ...codeSessions,
+    ...deletedSessions,
+  ];
+  const lastMessageAt = {
+    ...Object.fromEntries(allRailSessions.map((row, i) => [row.id, FIXED_NOW - (i + 1) * MIN])),
+    's-code-live': FIXED_NOW - 12 * MIN,
+  };
 
   const retiredRuns: AgentRun[] = [
     {
@@ -229,16 +341,32 @@ test('entering from rail agent popover lists all-time sessions including >30d ag
     return route.fulfill({ json: dashboardRunsReply(fixture, { agent: id }) });
   });
 
+  await filters(page).getByRole('button', { name: /个智能体在跑/ }).click();
+  await expect(nav(page).getByRole('button', { name: /^智能体/ })).toHaveAttribute('aria-current', 'page');
+  await expect(board(page).locator('section.tile[aria-label="会话"]').getByRole('button', { name: /^进行中 / })).toHaveAttribute('aria-pressed', 'true');
+  const holdBar = board(page).locator('section.tile[aria-label="今天"] .dash-run-bar[data-state="awaiting"] .hold');
+  await expect(holdBar).toHaveCount(1);
+  const holdBox = await holdBar.boundingBox();
+  expect(holdBox).not.toBeNull();
+  expect(holdBox!.width).toBeGreaterThan(5);
+
   await rail(page).locator('[data-rail-agent="review"]').click();
   await page.getByRole('dialog', { name: '代码审查的会话' }).getByRole('button', { name: /更多/ }).click();
 
   await expect(nav(page).getByRole('button', { name: /^智能体/ })).toHaveAttribute('aria-current', 'page');
   await expect(board(page).locator('.picked')).toContainText('只看：代码审查');
   await expect(board(page).locator('section.tile[aria-label="今天"]')).toHaveCount(0);
+  await expect(board(page).locator('section.tile[aria-label="会话"]').getByRole('button', { name: /^全部 / })).toHaveAttribute('aria-pressed', 'true');
   await expect(board(page).locator('.dash-agents-row', { hasText: '早期支付回调审查' })).toBeVisible();
   await expect(board(page).locator('.dash-agents-row', { hasText: '结算页支持叠加优惠券' })).toHaveCount(0);
 
   const reviewCount = fixture.runs.filter(run => run.agent?.id === 'review').length;
+  await expect(board(page).locator('.dash-agents-row')).toHaveCount(reviewCount);
+
+  await projectSelect(page).selectOption('team/商城前端');
+  const reviewShopCount = fixture.runs.filter(run => run.agent?.id === 'review' && run.project === 'team/商城前端').length;
+  await expect(board(page).locator('.dash-agents-row')).toHaveCount(reviewShopCount);
+  await projectSelect(page).selectOption('');
   await expect(board(page).locator('.dash-agents-row')).toHaveCount(reviewCount);
 
   await rail(page).locator('[data-rail-agent="code"]').click();

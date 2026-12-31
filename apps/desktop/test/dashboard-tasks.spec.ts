@@ -1,10 +1,11 @@
 // carries: packages/ui/src/workitem/dashboard/pages/Tasks.tsx, packages/ui/src/workitem/dashboard/pages/tasks-model.ts, packages/ui/src/workitem/dashboard/pages/tasks.css
-import { mkdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { mkdirSync, readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import type { AgentsReply, TaskRun } from '@polyforge/contract';
-import { buildDashboardFixture, routeDashboardFixture } from './dashboard-fixture.ts';
+import { buildSync } from 'esbuild';
+import { buildDashboardFixture, dashboardTasksReply, routeDashboardFixture } from './dashboard-fixture.ts';
 import { fakeAndroidApp } from './fake-bridges.ts';
 
 const MIN = 60_000;
@@ -156,24 +157,67 @@ function expectedRangeBounds(range: 'today' | '7d' | '30d', now: number) {
   return { from, to: now };
 }
 
+function expectedZonedDayMinute(at: number, zone: string, now: number): string {
+  const partsOf = (ts: number) => {
+    const values = { year: 0, month: 0, day: 0, hour: 0, minute: 0 };
+    const formatter = new Intl.DateTimeFormat('en-US', {
+      timeZone: zone,
+      year: 'numeric',
+      month: 'numeric',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: 'numeric',
+      hourCycle: 'h23',
+    });
+    for (const part of formatter.formatToParts(ts)) {
+      if (part.type in values) values[part.type as keyof typeof values] = Number(part.value);
+    }
+    return values;
+  };
+  const target = partsOf(at);
+  const current = partsOf(now);
+  const diff = Math.round(
+    (Date.UTC(target.year, target.month - 1, target.day) - Date.UTC(current.year, current.month - 1, current.day)) / DAY,
+  );
+  const clock = `${String(target.hour).padStart(2, '0')}:${String(target.minute).padStart(2, '0')}`;
+  if (diff === 0) return `今天 ${clock}`;
+  if (diff === 1) return `明天 ${clock}`;
+  if (diff === -1) return `昨天 ${clock}`;
+  return `${String(target.month).padStart(2, '0')}-${String(target.day).padStart(2, '0')} ${clock}`;
+}
+
+function matchProjectFilter(project: string | undefined, projectFilter: string): boolean {
+  if (!projectFilter) return true;
+  if (!project) return false;
+  if (projectFilter.startsWith('hub:')) return project.startsWith(`${projectFilter.slice(4)}/`);
+  return project === projectFilter;
+}
+
 function countExpected(
   tasks: readonly TaskRun[],
+  agentsReply: AgentsReply,
   range: 'today' | '7d' | '30d',
   projectFilter: string,
   now: number,
 ) {
   const { from, to } = expectedRangeBounds(range, now);
-  const matchProject = (project?: string) => {
-    if (!projectFilter) return true;
-    if (!project) return false;
-    if (projectFilter.startsWith('hub:')) return project.startsWith(`${projectFilter.slice(4)}/`);
-    return project === projectFilter;
-  };
-  const scoped = tasks.filter(task => task.at >= from && task.at <= to && matchProject(task.project));
+  const scoped = tasks.filter(task => task.at >= from && task.at <= to && matchProjectFilter(task.project, projectFilter));
+  const open = tasks.filter(task => (task.state === 'running' || task.state === 'waiting') && matchProjectFilter(task.project, projectFilter));
+  const upcoming = Object.values(agentsReply.timers ?? {})
+    .filter(entry => entry.on)
+    .flatMap(entry => entry.timers)
+    .filter(timer => !timer.paused && timer.next !== undefined && matchProjectFilter(timer.project, projectFilter));
   const done = scoped.filter(task => task.state === 'done').length;
   const failed = scoped.filter(task => task.state === 'failed').length;
   const returned = scoped.reduce((sum, task) => sum + (task.returned ?? 0), 0);
-  return { total: scoped.length, done, failed, returned };
+  const byDef = new Map<string, { runs: number; done: number }>();
+  for (const task of scoped) {
+    const row = byDef.get(task.def) ?? { runs: 0, done: 0 };
+    row.runs++;
+    if (task.state === 'done') row.done++;
+    byDef.set(task.def, row);
+  }
+  return { total: scoped.length, done, failed, returned, comingCount: open.length + Math.min(5, upcoming.length), byDef };
 }
 
 async function openTasksPage(page: Page) {
@@ -214,16 +258,22 @@ test('tasks page shows timer next run, 14 recent ticks, skip note, ranked failur
   await expect(cards.nth(4).locator('header h2')).toHaveText('被打回');
   await expect(cards.nth(5).locator('header h2')).toHaveText('最近的运行');
 
+  const comingCard = cards.nth(1);
+  await expect(comingCard).toContainText('等你回答');
+
   const defsCard = cards.nth(2);
   const dutyRow = defsCard.getByRole('button', { name: /值班汇总/ });
+  const expectedDutyNext = expectedZonedDayMinute(FIXED_NOW + 18 * HOUR, 'Asia/Shanghai', FIXED_NOW);
   await expect(dutyRow).toContainText('每天 08:30');
   await expect(dutyRow).toContainText('跳过了：上一次还没跑完');
-  await expect(dutyRow).toContainText(/明天|今天/);
+  await expect(dutyRow).toContainText(expectedDutyNext);
   await expect(dutyRow.locator('.dash-ticks i')).toHaveCount(14);
+  await expect(defsCard.getByRole('button', { name: /慢查询巡检/ })).toContainText('每隔 4 小时');
 
   const whyCard = cards.nth(3);
   await expect(whyCard).not.toContainText('被打回');
   const reasonNames = await whyCard.locator('.tasks-why > div:first-child .dash-rank-name').allTextContents();
+  expect(reasonNames).toHaveLength(5);
   expect(reasonNames[0]).toBe('限流');
   const reasonCounts = (await whyCard.locator('.tasks-why > div:first-child .dash-rank-row b').allTextContents()).map(Number);
   expect(reasonCounts[0]).toBe(3);
@@ -237,6 +287,9 @@ test('tasks page shows timer next run, 14 recent ticks, skip note, ranked failur
   await expect(reworkCard.locator('header small')).toContainText('共 3 次');
 
   const runsCard = cards.nth(5);
+  const depsWaitRow = runsCard.locator('.tasks-table-row', { hasText: '依赖巡检' }).first();
+  await expect(depsWaitRow.locator('.state')).toHaveText('等你回答');
+  await expect(depsWaitRow.locator('> span').last()).toHaveText(/今天 \d{2}:\d{2}/);
   await runsCard.getByRole('button', { name: '下一页', exact: true }).click();
   await expect(runsCard).toContainText('中途断了');
   await expect(runsCard.locator('.tasks-table-row', { hasText: '慢查询巡检' }).filter({ hasText: '中途断了' })).toContainText('没记');
@@ -247,17 +300,19 @@ test('tasks page shows timer next run, 14 recent ticks, skip note, ranked failur
 });
 
 test('changing time range, whole AIHub, and single project updates every count on the tasks page to match independent fixture calculations', async ({ page }) => {
-  const { fixture } = await openTasksPage(page);
+  const { fixture, agentsReply } = await openTasksPage(page);
 
   const assertCounts = async (range: 'today' | '7d' | '30d', project: string) => {
-    const expected = countExpected(fixture.tasks, range, project, FIXED_NOW);
+    const expected = countExpected(fixture.tasks, agentsReply, range, project, FIXED_NOW);
     const trendCard = board(page).locator('section.tile').nth(0);
+    const comingCard = board(page).locator('section.tile').nth(1);
     const whyCard = board(page).locator('section.tile').nth(3);
     const reworkCard = board(page).locator('section.tile').nth(4);
     const runsCard = board(page).locator('section.tile').nth(5);
 
     await expect(trendCard.locator('header h2')).toHaveText(range === 'today' ? '每小时跑了几次' : '每天跑了几次');
     await expect(trendCard.locator('header small')).toContainText(`共 ${expected.total} 次，做完 ${expected.done} 次`);
+    await expect(comingCard.locator('.tasks-coming li')).toHaveCount(expected.comingCount);
     await expect(runsCard.locator('header small')).toHaveText(`${expected.total} 次`);
     if (expected.failed > 0) {
       await expect(whyCard.locator('header small')).toContainText(`出错 ${expected.failed} 次`);
@@ -268,6 +323,14 @@ test('changing time range, whole AIHub, and single project updates every count o
       await expect(reworkCard.locator('header small')).toContainText(`共 ${expected.returned} 次`);
     } else {
       await expect(reworkCard).toContainText('这段时间没有被打回。');
+    }
+    if (range !== '30d') {
+      await trendCard.getByRole('button', { name: '看表格' }).click();
+      await expect(trendCard.locator('.dash-twin thead th')).toHaveText(['时间', '做完', '没做成', '还没结束', '被停下']);
+      const cells = await trendCard.locator('.dash-twin tbody td:not(:first-child)').allTextContents();
+      const seriesSum = cells.reduce((sum, text) => sum + Number(text), 0);
+      expect(seriesSum).toBe(expected.total);
+      await trendCard.getByRole('button', { name: '看图' }).click();
     }
   };
 
@@ -285,6 +348,10 @@ test('changing time range, whole AIHub, and single project updates every count o
 
   await projectSelect(page).selectOption('team/运维脚本');
   await assertCounts('7d', 'team/运维脚本');
+  const expectedOps = countExpected(fixture.tasks, agentsReply, '7d', 'team/运维脚本', FIXED_NOW);
+  const dutyExpected = expectedOps.byDef.get('duty')!;
+  const dutyRow = board(page).locator('section.tile').nth(2).getByRole('button', { name: /值班汇总/ });
+  await expect(dutyRow.locator('> span').nth(3)).toHaveText(`${dutyExpected.done} / ${dutyExpected.runs}`);
 
   await projectSelect(page).selectOption('out/活动页');
   await assertCounts('7d', 'out/活动页');
@@ -396,4 +463,120 @@ test('renders cleanly across light, dark, and 390px phone layouts without horizo
   } finally {
     await phoneContext.close();
   }
+});
+
+const focusHarness = buildSync({
+  write: false,
+  bundle: true,
+  jsx: 'automatic',
+  loader: { '.css': 'empty' },
+  stdin: {
+    loader: 'tsx',
+    resolveDir: resolve('test'),
+    contents: `
+      import { useState } from 'react';
+      import { createRoot } from 'react-dom/client';
+      import { ChartTipProvider } from '../../../packages/ui/src/workitem/dashboard/charts/index.ts';
+      import { Tasks } from '../../../packages/ui/src/workitem/dashboard/pages/Tasks.tsx';
+
+      function Harness() {
+        const init = window.__tasksInit;
+        const [focus, setFocus] = useState(init.focus);
+        const [clears, setClears] = useState(0);
+        const onClearFocus = () => {
+          setClears(n => n + 1);
+          setFocus(undefined);
+        };
+        return <ChartTipProvider>
+          <div className="board" style={{ height: '900px' }}>
+            <div className="board-main">
+              <div className="board-filters">
+                <span data-testid="clears">{clears}</span>
+                <span data-testid="focus-val">{focus ?? ''}</span>
+              </div>
+              <div className="board-scroll">
+                <div className="board-grid">
+                  <Tasks
+                    filter={init.filter}
+                    now={init.now}
+                    phone={false}
+                    hubs={init.hubs}
+                    reads={{
+                      runs: { reading: false, refresh: () => {} },
+                      agentRuns: { reading: false, refresh: () => {} },
+                      turns: { reading: false, refresh: () => {} },
+                      quota: { reading: false, refresh: () => {} },
+                      tasks: { value: init.tasks, reading: false, refresh: () => {} },
+                      links: { reading: false, refresh: () => {} },
+                      work: { reading: false, refresh: () => {} },
+                      team: { reading: false, refresh: () => {} },
+                      usage: { reading: false, refresh: () => {} },
+                      tickets: [],
+                    }}
+                    readAgents={() => Promise.resolve(init.agents)}
+                    onClearAgent={() => {}}
+                    focus={focus}
+                    onClearFocus={onClearFocus}
+                    onNavigate={() => {}}
+                    onOpenDrawer={() => {}}
+                    onOpenSession={() => {}}
+                    onWrite={() => {}}
+                    openSettings={() => {}}
+                    renderSessionMark={() => null}
+                    renderQuotaMeters={() => null}
+                    waitingAsks={[]}
+                    waitingSessions={[]}
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
+        </ChartTipProvider>;
+      }
+
+      createRoot(document.getElementById('root')).render(<Harness />);
+    `,
+  },
+}).outputFiles[0]!.text;
+
+const focusHarnessCss = [
+  'src/renderer/tokens.css',
+  'src/renderer/style.css',
+  '../../packages/ui/src/kit/settings/inline.css',
+  '../../packages/ui/src/workitem/dashboard/dashboard.css',
+  '../../packages/ui/src/workitem/dashboard/charts/charts.css',
+  '../../packages/ui/src/workitem/dashboard/parts/parts.css',
+  '../../packages/ui/src/workitem/dashboard/pages/tasks.css',
+].map(file => readFileSync(resolve(file), 'utf8')).join('\n');
+
+test('incoming focus filters runs to that task, scrolls to the runs card, and calls onClearFocus when cleared', async ({ page }) => {
+  const { fixture, agentsReply } = buildTasksOverlay(FIXED_NOW);
+  const { from, to } = expectedRangeBounds('7d', FIXED_NOW);
+  const tasksReply = dashboardTasksReply(fixture, { from, to });
+  const init = {
+    now: FIXED_NOW,
+    focus: 'duty',
+    filter: { range: '7d', from, to, before: from - 7 * DAY, beforeTo: to - 7 * DAY, project: '', scope: 'mine' },
+    hubs: fixture.hubs.map(h => ({ profile: h.id, name: h.name, builtin: Boolean(h.builtin), projects: h.projects })),
+    tasks: tasksReply,
+    agents: agentsReply,
+  };
+
+  await page.setContent(`<!doctype html><html><head><style>${focusHarnessCss}</style></head><body><div id="root"></div></body></html>`);
+  await page.evaluate(data => { (window as unknown as Record<string, unknown>).__tasksInit = data; }, init);
+  await page.addScriptTag({ content: focusHarness });
+
+  const runsCard = page.locator('section.tile[aria-label="最近的运行"]');
+  const expectedDuty = fixture.tasks.filter(task => task.at >= from && task.at <= to && task.def === 'duty').length;
+  const expectedAll = fixture.tasks.filter(task => task.at >= from && task.at <= to).length;
+  await expect(runsCard.locator('.picked', { hasText: '值班汇总' })).toBeVisible();
+  await expect(runsCard.locator('header small')).toHaveText(`${expectedDuty} 次`);
+  await expect(page.getByTestId('clears')).toHaveText('0');
+  await expect.poll(() => page.locator('.board-scroll').evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+
+  await runsCard.locator('.picked button[aria-label="清除筛选"]').click();
+  await expect(runsCard.locator('.picked')).toHaveCount(0);
+  await expect(runsCard.locator('header small')).toHaveText(`${expectedAll} 次`);
+  await expect(page.getByTestId('clears')).toHaveText('1');
+  await expect(page.getByTestId('focus-val')).toHaveText('');
 });
