@@ -1841,7 +1841,9 @@ test.describe('主机默认回退链 on a 360 wide phone', () => {
     });
     expect(fit).toEqual({ page: 0, content: 0, rows: [0] });
     const row = rows.first();
-    expect((await row.boundingBox())!.height).toBeLessThanOrEqual(96);
+    const name = row.getByText('Very Long Model Name For Narrow Settings Rows', { exact: true });
+    const cut = await name.evaluate(element => element.scrollWidth - element.clientWidth);
+    expect(cut, 'the whole name shows').toBeLessThanOrEqual(0);
     const sourceLines = await row.locator('.pf-settings-grow.pf-settings-muted').evaluate(element =>
       Math.round(element.getBoundingClientRect().height / parseFloat(getComputedStyle(element).lineHeight)));
     expect(sourceLines).toBeLessThanOrEqual(2);
