@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { setTimeout as sleep } from 'node:timers/promises';
+import { setImmediate, setTimeout as sleep } from 'node:timers/promises';
 import { GoRawJSON, PfError } from '@polyforge/kernel';
 import { Guard, Slots, type LandingOptions } from '../../src/guard/index.ts';
 
@@ -15,8 +15,17 @@ async function setup(t: TestContext, renewMs = 10000) {
   const queued = Promise.withResolvers<void>();
   const lost = Promise.withResolvers<void>();
   const events: string[] = [];
-  const state: { offline: boolean; denied?: Error; refuseToken: boolean; lookup?: Error; release?: Error; acquire?: Error; asked: number; renewals: number } =
-    { offline: false, refuseToken: false, asked: 0, renewals: 0 };
+  const state: {
+    offline: boolean;
+    denied?: Error;
+    refuseToken: boolean;
+    lookup?: Error;
+    release?: Error;
+    acquire?: Error;
+    beforeRelease?: () => Promise<void>;
+    asked: number;
+    renewals: number;
+  } = { offline: false, refuseToken: false, asked: 0, renewals: 0 };
   const calls: string[] = [];
   const holders = new Map<string, string>();
   const requests = new Map<string, string>();
@@ -41,6 +50,7 @@ async function setup(t: TestContext, renewMs = 10000) {
       return { status: 'held', kind, key: req.key, request_id: req.request_id };
     },
     async releaseLease(kind, req) {
+      await state.beforeRelease?.();
       if (state.release) throw state.release;
       if (state.offline || (state.refuseToken && req.token)) throw new Error('release unavailable');
       if (holders.get(req.key) === req.request_id) holders.delete(req.key);
@@ -263,6 +273,31 @@ test('AIHub away for a moment keeps the lock and its refusal ends it', { timeout
   await sleep(30);
   assert.deepEqual(events, ['run/test/a:landing.lost']);
   await assert.rejects(g.landing.check('a'), /not held/);
+});
+
+test('leave waits for a refused renewal drop to finish releasing and updating the journal', { timeout: 30_000 }, async t => {
+  const { g, state, events, root } = await setup(t, 5);
+  await g.landing.enter('a', ['r']);
+  const releasing = Promise.withResolvers<void>();
+  const finishRelease = Promise.withResolvers<void>();
+  t.after(() => finishRelease.resolve());
+  state.beforeRelease = async () => {
+    releasing.resolve();
+    await finishRelease.promise;
+  };
+  state.denied = expired();
+  await until(() => events.length > 0, 'the loss was not told');
+  await releasing.promise;
+  let left = false;
+  const leaving = g.landing.leave('a').then(() => {
+    left = true;
+  });
+  await setImmediate();
+  assert.equal(left, false);
+  finishRelease.resolve();
+  await leaving;
+  const journal = JSON.parse(await readFile(join(root, 'landing-leases.json'), 'utf8'));
+  assert.deepEqual(journal, []);
 });
 
 test('a lease that expired while the host was down does not block the next sync', async t => {

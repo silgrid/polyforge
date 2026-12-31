@@ -1,3 +1,4 @@
+import type { ShareMark, ShareOrigin } from './shares.ts';
 import type { WorkflowSessionView } from './workflow-session.ts';
 
 export const LANE_FORMAT = 1;
@@ -60,6 +61,8 @@ export type LaneEntry = LaneVersion & {
   error?: string;
   id?: string;
   pending?: boolean;
+  origin?: ShareOrigin;
+  shared?: ShareMark[];
 };
 export type LaneRead = {
   files: LaneFiles;
@@ -97,7 +100,7 @@ export type LaneCopySummary = {
   errors?: string[];
 };
 export type LaneOpenCopyInput = { kind: LaneCopyKind; name: string; source?: string; summary?: string };
-export type LaneVersionRecord = { label: string; hash: string; savedAt: string };
+export type LaneVersionRecord = { label: string; hash: string; savedAt: string; shared?: ShareMark[] };
 export type LaneVersionView = LaneVersionRecord & { current?: boolean };
 export type LaneVersionContentView = LaneVersionRecord & { files: LaneFiles; header: LaneHeader };
 
