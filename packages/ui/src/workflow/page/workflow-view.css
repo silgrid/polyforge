@@ -52,6 +52,8 @@
 .wf-own-gone { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
 .wf-own-gone-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; color: var(--muted);
   font-size: calc(12px * var(--pf-ui-scale, 1)); min-width: 0; overflow-wrap: anywhere; }
+.wf-page .wf-head { justify-content: flex-start; }
+.wf-page .wf-head > .desktop-button { margin-inline-start: auto; }
 .wf-page .wf-head > .wf-head-tabs { margin-inline-start: auto; border-bottom: 0; }
 /* On a phone the detail takes the page head's place, like a ticket. */
 html[data-handheld] .wf-page .wf-head:has(~ .wf-layout.has-selection),

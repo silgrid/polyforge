@@ -6,7 +6,7 @@
 .share-hub-issues > p { margin: 0; overflow-wrap: anywhere; }
 
 .share-hub-filter { flex: 0 0 auto; max-width: 140px; }
-.share-list-meta { display: block; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.share-list-meta { display: block; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .share-info-note { margin: 0; padding: 8px 14px; border-radius: var(--r12); background: var(--sub); font-size: calc(13px * var(--pf-ui-scale, 1)); line-height: 1.6; overflow-wrap: anywhere; }
 
 .share-layout { display: grid; grid-template-columns: minmax(220px, 290px) minmax(0, 1fr); gap: 16px 18px; align-items: start; min-width: 0; }
