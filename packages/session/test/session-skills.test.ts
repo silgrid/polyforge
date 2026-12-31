@@ -258,89 +258,108 @@ test('the agent authoring skill leaves saving to the user and says how to try th
   assert.match(agents, /^pf agent stop <address\|name>$/m);
 });
 
-const movedFormats = [
+const movedSections = [
   {
     skill: 'lane-authoring',
-    topic: 'workflow-format',
-    headings: [
+    help: 'pf help workflow-format',
+    article: 'workflow-format.md',
+    moved: [
+      '**车道名不能和内置车道相同**',
       '## 头只写工具要读的事实',
+      '`## 目标`、`## 正常路径`、`## 步骤`、`## 何时问人`、`## 硬底线`、`## 返工与停票`',
       '### 步骤会话：留下可核对的证据',
+      'pf agent start --agent <智能体> --text "<任务>"',
       '### 管家：核对后决定',
-      '## develop 示例：一张票从实现到收尾',
-      '## 自己写脚本',
-      '## 试跑：假走四条路，看东西对不对得上',
-      '## 启动智能体：谁来跑它（`AGENT.md`）',
-    ],
-    fixed: [
-      '`format` 是数字，不是字符串',
-      '| 名字 | 什么情况 | 最低要求 |',
       '```markdown LANE.md',
       '```ts weekly/scripts/collect.ts',
-      '`pf step handoff --status done --body @handoff.md`',
-      '`pf run decide <票> --next review --expect build@1',
+      '- **收到**：`params`',
+      '| 名字 | 什么情况 | 最低要求 |',
+      '| 写法 | 意思 |',
+      '**试跑没有查**：说明文字、同步冲突',
+      '```markdown AGENT.md',
+      'pf workflow validate <custom_dir>/my-develop\npf workflow trial <custom_dir>/my-develop',
+      '## 副本、报错与恢复',
+      '编辑副本位于 `<custom_dir>/_drafts/<wf_id>/`',
     ],
   },
   {
     skill: 'project-onboarding',
-    topic: 'checks-format',
-    headings: ['## .polyforge/verify-scope.conf', '## diagnostics', '## .polyforge/release-dev.md'],
-    fixed: [
+    help: 'pf help checks-format',
+    article: 'checks-format.md',
+    moved: [
       '| 键 | 什么时候跑 |',
+      '一行 `stack=<主要的那种>`',
       'stack=none\nhost_requires=pnpm|command -v pnpm|npm install -g pnpm@10',
+      '容易错的地方：',
       '`no analyzer`：写了 `stack=none` 时是正常的',
-      '文件是给代理读的文字，没有固定格式，写清五件事',
+      '写清五件事：在哪台机器能做',
       '# 发开发版',
     ],
   },
   {
     skill: 'agent-authoring',
-    topic: 'agent-format',
-    headings: ['## 草稿目录', '## 选设置', '### 开场消息'],
-    fixed: [
+    help: 'pf help agent-format',
+    article: 'agent-format.md',
+    moved: [
       '一份草稿是一个目录，里面两个文件',
-      '`prompt.md`：提示词全文，1 到 20000 字',
-      '`name` 一行，最多 60 字',
+      '`name` 一行，最多 60 字；`note` 一行，最多 120 字',
+      '内置的不能改名字',
+      '联络员只能改提示词、一句说明和模型',
       '`base.json` 是主机记的',
       'pf agent draft <目录>',
+      '`harness` 是 `claude`、`pi`、`codex` 或 `antigravity`',
+      '"handover": { "auto": false, "messages": 3000, "megabytes": 0 }',
       '每句最多 2000 字',
     ],
   },
-] as const;
+  {
+    skill: 'ticket-talk',
+    help: 'pf help file --full',
+    article: 'file.md',
+    moved: [
+      '(proof: <command>, run in <dir>; expect: <result>) — carried by <step id>',
+      'A ticket filed without `--bundle` is a registration ticket',
+      '以前就停在「等你确认」的票，绑了车道的，用户说可以跑就直接提交',
+      '工作流是 `session` 的不补分析、不审、不改绑',
+    ],
+  },
+  {
+    skill: 'ticket-talk',
+    help: 'pf help submit --full',
+    article: 'submit.md',
+    moved: [
+      '`[人工核对: <步骤>]`',
+      '`组件：0 个`',
+      '结论：通过｜改后通过｜退回\n审查方式：智能体｜子代理｜会话自查\n- <问题>；<文件和行>；<怎么改>\n',
+      '「改后通过」「退回」留在草稿',
+      "pf file review <id> --skip '<the owner's words>'",
+      '`pf file analysis confirm <id> [--approve]`',
+    ],
+  },
+];
 
-test('skills point to the format topics and keep the moved headings, table headers and fixed shapes only there', async () => {
+test('what moved out of a skill is only in the help article the skill points to', async () => {
   const skills = fileURLToPath(new URL('../../../skills/', import.meta.url));
-  const read = (rel: string) => readFile(join(skills, rel), 'utf8');
-  for (const { skill, topic, headings, fixed } of movedFormats) {
-    const text = await read(`${skill}/SKILL.md`);
-    const target = await read(`polyforge/verbs/${topic}.md`);
-    assert.match(text, new RegExp(`pf help ${topic}`), `${skill} points to pf help ${topic}`);
-    for (const heading of headings) {
-      assert.ok(target.includes(heading), `${topic} keeps ${heading}`);
-      assert.ok(!text.includes(heading), `${skill} no longer keeps ${heading}`);
-    }
-    for (const shape of fixed) {
-      assert.ok(target.includes(shape), `${topic} keeps ${shape}`);
-      assert.ok(!text.includes(shape), `${skill} no longer keeps ${shape}`);
+  for (const { skill, help, article, moved } of movedSections) {
+    const kept = await readFile(join(skills, skill, 'SKILL.md'), 'utf8');
+    const target = await readFile(join(skills, 'polyforge', 'verbs', article), 'utf8');
+    assert.ok(kept.includes(help), `${skill} points to ${help}`);
+    for (const text of moved) {
+      assert.ok(target.includes(text), `${article} has: ${text}`);
+      assert.ok(!kept.includes(text), `${skill} still has: ${text}`);
     }
   }
-  const talk = await read('ticket-talk/SKILL.md');
-  const file = await read('polyforge/verbs/file.md');
-  const submit = await read('polyforge/verbs/submit.md');
-  for (const topic of ['file', 'submit']) {
-    assert.match(talk, new RegExp(`pf help ${topic} --full`));
-  }
-  for (const shape of ['结论：通过｜改后通过｜退回', '审查方式：智能体｜子代理｜会话自查', '里面不能有一级、二级标题']) {
-    assert.ok(submit.includes(shape), `submit.md keeps ${shape}`);
-    assert.ok(!talk.includes(shape), `ticket-talk no longer keeps ${shape}`);
-  }
+});
 
-  const cited = /(?:skills\/[a-z-]+\/SKILL\.md|ticket-talk|lane-authoring|project-onboarding|agent-authoring|output-format)[^\n]{0,80}(?:第\s*\d+\s*步|step\s+\d+)|(?:第\s*\d+\s*步|step\s+\d+)[^\n]{0,80}(?:skills\/[a-z-]+\/SKILL\.md|ticket-talk|lane-authoring|project-onboarding|agent-authoring|output-format)/i;
-  for (const rel of await readdir(skills, { recursive: true })) {
-    if (!rel.endsWith('.md')) continue;
-    const lines = (await read(rel)).split('\n');
-    for (const [i, line] of lines.entries()) {
-      assert.doesNotMatch(line, cited, `${rel}:${i + 1} cites a section number: ${line}`);
-    }
+test('no skill or help article cites a section of a skill by number', async () => {
+  const skills = fileURLToPath(new URL('../../../skills/', import.meta.url));
+  const skillName = /ticket-talk|lane-authoring|project-onboarding|agent-authoring|output-format|polyforge-feedback/;
+  const sectionNumber = /第\s*[\d一二三四五六七八九十]+\s*[节步]|\b(?:step|section)\s+\d/i;
+  for (const file of await readdir(skills, { recursive: true })) {
+    if (!file.endsWith('.md')) continue;
+    const lines = (await readFile(join(skills, file), 'utf8')).split('\n');
+    const cited = lines.filter(line => skillName.test(line) && sectionNumber.test(line));
+    assert.deepEqual(cited, [], file);
   }
 });
 

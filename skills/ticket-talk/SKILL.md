@@ -105,6 +105,7 @@ pf file create --project <项目> --bundle <车道> --goal '<一句标题>' --co
 ```
 
 - 车道：不合适时看 `pf workflow list` 选一条写上。
+  不要求验收的车道，绑定的那一刻就会就绪，所以先得到用户同意再绑。
 - 想先占个号，就只写标题建票；聊清后用 `pf file edit <票> --content @<文件>` 写全。
 - 建好后读回来核对（`pf file show <票>`）。要验收的票停在草稿，等审查。
 绑定工作流、`session` 票和 `--after` 的限制见 `pf help file --full`。

@@ -48,19 +48,19 @@ export async function listAnalyses(place: AnalysisPlace, lane: string, signal?: 
   return (await hostJson(`/api/workflow-analyses?${placeQuery(place, { project: place.project, lane })}`, { signal })).analyses as AnalysisRow[];
 }
 
-const selfCheck = '改完先运行 pf help workflow-format 看格式，再在副本目录里运行 pf workflow validate . 和 pf workflow trial . 自检，没通过就接着改，直到适用的路都通过；除了这三条，不要执行别的命令、跑测试或修改已保存的工作流；保存由用户确认。';
+const copyRules = '动手前先运行 pf help workflow-format 看格式；改完在副本目录里运行 pf workflow validate . 和 pf workflow trial . 自检，没通过就接着改，直到适用的路都通过；除了这三条，不要执行别的命令、跑测试或修改已保存的工作流；保存由用户确认。';
 
 export function trialPrompt({ missing, paths, problems }: LaneTrial): string {
   if (missing) {
     const names = Object.entries(LANE_TRIAL_PATHS).map(([key, label]) => `${label}（${key}）`).join('、');
-    return `请给当前编辑副本写试跑数据 ${LANE_TRIAL_FILE}，和 LANE.md 放在一起，写法见 pf help workflow-format。四条路都要写：${names}；不适用的那条写一句原因。${selfCheck}`;
+    return `请给当前编辑副本写试跑数据 ${LANE_TRIAL_FILE}，和 LANE.md 放在一起。四条路都要写：${names}；不适用的那条写一句原因。${copyRules}`;
   }
   const lines = paths.filter(item => item.status === 'fail').map(item => [
     `${LANE_TRIAL_PATHS[item.path]}：${item.at ? `停在 ${item.at}` : '没通过'}`,
     ...item.engine.map(line => `- 真票的检查：${line}`), ...item.extra.map(line => `- 试跑另查的：${line}`),
   ].join('\n'));
   if (problems.length) lines.push(`不属于哪一条路：\n${problems.map(line => `- 试跑另查的：${line}`).join('\n')}`);
-  return `请按下面的试跑结果改当前编辑副本。先看清是工作流没写对，还是 ${LANE_TRIAL_FILE} 写得和工作流不一样，再改该改的那一边，不要只把数据改成正好能过。${selfCheck}\n\n${lines.join('\n\n')}`;
+  return `请按下面的试跑结果改当前编辑副本。先看清是工作流没写对，还是 ${LANE_TRIAL_FILE} 写得和工作流不一样，再改该改的那一边，不要只把数据改成正好能过。${copyRules}\n\n${lines.join('\n\n')}`;
 }
 
 export function improvementPrompt(suggestions: readonly Suggestion[]): string {
@@ -70,5 +70,5 @@ export function improvementPrompt(suggestions: readonly Suggestion[]): string {
     `   建议改动：${s.change}`,
     ...s.expected ? [`   预期：${s.expected}（指标 ${s.metric}）`] : [`   预期改善：${s.metric}`],
   ].join('\n'));
-  return `请基于当前编辑副本处理下面 ${suggestions.length} 条改进意见：逐条说明改动，把修改应用到当前副本即可；${selfCheck}\n\n${lines.join('\n\n')}`;
+  return `请基于当前编辑副本处理下面 ${suggestions.length} 条改进意见：逐条说明改动，把修改应用到当前副本即可；${copyRules}\n\n${lines.join('\n\n')}`;
 }

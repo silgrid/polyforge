@@ -145,7 +145,7 @@ pf file review <id> --skip '<the owner's words>'  # the owner said: no review
   body and status as they were: the three brief lines (做什么 / 为什么 /
   做完后) at the top of the body; the lane installed on this host and its
   `fits` met; every criterion under `## Acceptance` / `## 验收` naming its
-  command and expected result (`proof:` and `expect:`) or marked `人工核对`;
+  command and expected result (`proof:` and `expect:`) or marked `[人工核对: <步骤>]`;
   item 1 of `## 分析` readable (the format below); no failed or canceled
   blocker. Fix the body and run the same command again.
 - **Then it writes** the ticket's components and whether the change is
