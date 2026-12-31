@@ -22,7 +22,7 @@ export async function agentWorld(t: TestContext, { antigravity, claude, codexBin
   const root = await mkdtemp(join(tmpdir(), 'pf-agents-'));
   later(t, () => rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
   const live: Live[] = [], broken = new Set<string>(), absent = new Set<Harness>(), stuck = new Set<string>(), slow = new Map<Harness, Promise<void>>(), checking = new Map<Harness, Promise<void>>(), late = new Set<Harness>(), handled = new Set<Harness>(), defaults: Partial<Record<Harness, { requested?: { model: { id: string } }; access?: Access }>> = {};
-  const gone: { at?: string } = {}, places: string[] = [], bound = new Map<string, string[]>();
+  const gone: { at?: string; disabled?: boolean } = {}, places: string[] = [], bound = new Map<string, string[]>();
   const adapter = (harness: Harness): Adapter => ({ available: async () => { await checking.get(harness); return !absent.has(harness); }, accessCapability: async () => ({ refusal: () => undefined }), ...(catalog && { catalog: async () => catalog }),
     async start({ id, requested, access, agentPrompt, carried, agents, onEvent, onExit }: Parameters<Adapter['start']>[0]) {
       if (broken.has(harness) || broken.has(requested?.model?.id ?? '')) throw new Error('no such binary');
@@ -54,9 +54,12 @@ export async function agentWorld(t: TestContext, { antigravity, claude, codexBin
     const services = wiredServices({ ...given, home: root, state: join(root, 'state'), workspace: root, idleExit, publicByDefault: () => false, initialOptions: (harness: Harness) => defaults[harness],
       workspaces: { of: (cwd: string) => gone.at ? undefined : [...places, ...bound.keys()].find(place => cwd.startsWith(place)) ?? root, roots: () => [...bound.keys()],
         bound: async () => [...bound].flatMap(([workspace, names]) => names.map(name => ({ hub: name.slice(0, name.indexOf('/')), project: name.slice(name.indexOf('/') + 1), workspace }))),
-        projects: async (at: string) => bound.get(at) ?? projects, protectedPath: () => false, disabledAt: () => false, deletedAt: () => gone.at },
+        projects: async (at: string) => bound.get(at) ?? projects, protectedPath: () => false, disabledAt: () => gone.disabled, deletedAt: () => gone.at },
       adapters: { pi: adapter('pi'), claude: claude ?? adapter('claude'), codex: { ...adapter('codex'), ...(codexBinary && { taskLaunch: async () => ({ binary: codexBinary }) as never }) }, antigravity: antigravity ?? adapter('antigravity') } }, undefined, () => {});
-    later(t, () => Promise.all([...services.sessions.hosts.values()].map(host => host.close())));
+    later(t, async () => {
+      services.sessions.stopTimers?.();
+      await Promise.all([...services.sessions.hosts.values()].map(host => host.close()));
+    });
     return services;
   };
   let services = boot();
@@ -95,6 +98,7 @@ export async function agentWorld(t: TestContext, { antigravity, claude, codexBin
       .filter(text => text.includes(' id=result:')).map(text => text.split('\n').slice(2).join('\n').replace(/\n\nReply with id [\s\S]*$/, '')),
     /** The new host starts over what the old one left, as after `kill -9`; `stop` closes the old one first. */
     async restart({ stop = false, ready }: { stop?: boolean; ready?(next: typeof services): unknown } = {}) {
+      services.sessions.stopTimers?.();
       if (stop) await Promise.all([...services.sessions.hosts.values()].map(host => host.close()));
       services = boot();
       await ready?.(services);

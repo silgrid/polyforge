@@ -486,6 +486,30 @@
           "name": "last_active_at",
           "go": "LastActiveAt",
           "type": "string"
+        },
+        {
+          "name": "started_at",
+          "go": "StartedAt",
+          "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "starter",
+          "go": "Starter",
+          "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "agent",
+          "go": "Agent",
+          "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "project",
+          "go": "Project",
+          "type": "string",
+          "omitempty": true
         }
       ]
     },
@@ -941,6 +965,252 @@
           "name": "members",
           "go": "Members",
           "type": "[]string"
+        }
+      ]
+    },
+    "api/DashboardLetter.schema.json": {
+      "title": "github.com/silgrid/polyforge/internal/common/api.DashboardLetter",
+      "fields": [
+        {
+          "name": "at",
+          "go": "At",
+          "type": "string"
+        },
+        {
+          "name": "a",
+          "go": "A",
+          "type": "string"
+        },
+        {
+          "name": "b",
+          "go": "B",
+          "type": "string"
+        },
+        {
+          "name": "count",
+          "go": "Count",
+          "type": "int"
+        }
+      ]
+    },
+    "api/DashboardLinks.schema.json": {
+      "title": "github.com/silgrid/polyforge/internal/common/api.DashboardLinks",
+      "fields": [
+        {
+          "name": "people",
+          "go": "People",
+          "type": "[]api.DashboardPerson"
+        },
+        {
+          "name": "nodes",
+          "go": "Nodes",
+          "type": "[]api.DashboardNode"
+        },
+        {
+          "name": "starts",
+          "go": "Starts",
+          "type": "[]api.DashboardStart"
+        },
+        {
+          "name": "letters",
+          "go": "Letters",
+          "type": "[]api.DashboardLetter"
+        }
+      ]
+    },
+    "api/DashboardNode.schema.json": {
+      "title": "github.com/silgrid/polyforge/internal/common/api.DashboardNode",
+      "fields": [
+        {
+          "name": "id",
+          "go": "ID",
+          "type": "string"
+        },
+        {
+          "name": "kind",
+          "go": "Kind",
+          "type": "string"
+        },
+        {
+          "name": "name",
+          "go": "Name",
+          "type": "string"
+        },
+        {
+          "name": "harness",
+          "go": "Harness",
+          "type": "string",
+          "omitempty": true
+        }
+      ]
+    },
+    "api/DashboardPerson.schema.json": {
+      "title": "github.com/silgrid/polyforge/internal/common/api.DashboardPerson",
+      "fields": [
+        {
+          "name": "id",
+          "go": "ID",
+          "type": "string"
+        },
+        {
+          "name": "name",
+          "go": "Name",
+          "type": "string"
+        },
+        {
+          "name": "since",
+          "go": "Since",
+          "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "busy",
+          "go": "Busy",
+          "type": "*int",
+          "omitempty": true
+        }
+      ]
+    },
+    "api/DashboardStart.schema.json": {
+      "title": "github.com/silgrid/polyforge/internal/common/api.DashboardStart",
+      "fields": [
+        {
+          "name": "at",
+          "go": "At",
+          "type": "string"
+        },
+        {
+          "name": "person",
+          "go": "Person",
+          "type": "string"
+        },
+        {
+          "name": "from",
+          "go": "From",
+          "type": "string"
+        },
+        {
+          "name": "to",
+          "go": "To",
+          "type": "string"
+        },
+        {
+          "name": "project",
+          "go": "Project",
+          "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "count",
+          "go": "Count",
+          "type": "int"
+        }
+      ]
+    },
+    "api/DashboardWorkItem.schema.json": {
+      "title": "github.com/silgrid/polyforge/internal/common/api.DashboardWorkItem",
+      "fields": [
+        {
+          "name": "id",
+          "go": "ID",
+          "type": "string"
+        },
+        {
+          "name": "slug",
+          "go": "Slug",
+          "type": "string"
+        },
+        {
+          "name": "goal",
+          "go": "Goal",
+          "type": "string"
+        },
+        {
+          "name": "project",
+          "go": "Project",
+          "type": "string"
+        },
+        {
+          "name": "status",
+          "go": "Status",
+          "type": "string"
+        },
+        {
+          "name": "created_at",
+          "go": "CreatedAt",
+          "type": "string"
+        },
+        {
+          "name": "updated_at",
+          "go": "UpdatedAt",
+          "type": "string"
+        },
+        {
+          "name": "started_at",
+          "go": "StartedAt",
+          "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "closed_at",
+          "go": "ClosedAt",
+          "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "last_event_at",
+          "go": "LastEventAt",
+          "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "reporter",
+          "go": "Reporter",
+          "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "assignee",
+          "go": "Assignee",
+          "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "bundle_name",
+          "go": "BundleName",
+          "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "step",
+          "go": "Step",
+          "type": "string",
+          "omitempty": true
+        }
+      ]
+    },
+    "api/DashboardWorkItems.schema.json": {
+      "title": "github.com/silgrid/polyforge/internal/common/api.DashboardWorkItems",
+      "fields": [
+        {
+          "name": "people",
+          "go": "People",
+          "type": "map[string]string"
+        },
+        {
+          "name": "projects",
+          "go": "Projects",
+          "type": "[]string"
+        },
+        {
+          "name": "items",
+          "go": "Items",
+          "type": "[]api.DashboardWorkItem"
+        },
+        {
+          "name": "before",
+          "go": "Before",
+          "type": "map[string]int"
         }
       ]
     },
@@ -3581,6 +3851,107 @@
           "name": "clean_pause",
           "go": "CleanPause",
           "type": "bool"
+        }
+      ]
+    },
+    "api/ShareRequest.schema.json": {
+      "title": "github.com/silgrid/polyforge/internal/common/api.ShareRequest",
+      "fields": [
+        {
+          "name": "name",
+          "go": "Name",
+          "type": "string"
+        },
+        {
+          "name": "note",
+          "go": "Note",
+          "type": "string"
+        },
+        {
+          "name": "version",
+          "go": "Version",
+          "type": "string"
+        },
+        {
+          "name": "content",
+          "go": "Content",
+          "type": "string"
+        }
+      ]
+    },
+    "api/SharedItem.schema.json": {
+      "title": "github.com/silgrid/polyforge/internal/common/api.SharedItem",
+      "fields": [
+        {
+          "name": "kind",
+          "go": "Kind",
+          "type": "string"
+        },
+        {
+          "name": "user_id",
+          "go": "UserID",
+          "type": "string"
+        },
+        {
+          "name": "user_name",
+          "go": "UserName",
+          "type": "string"
+        },
+        {
+          "name": "item",
+          "go": "Item",
+          "type": "string"
+        },
+        {
+          "name": "name",
+          "go": "Name",
+          "type": "string"
+        },
+        {
+          "name": "note",
+          "go": "Note",
+          "type": "string"
+        },
+        {
+          "name": "version",
+          "go": "Version",
+          "type": "string"
+        },
+        {
+          "name": "hash",
+          "go": "Hash",
+          "type": "string"
+        },
+        {
+          "name": "shared_at",
+          "go": "SharedAt",
+          "type": "string"
+        },
+        {
+          "name": "mine",
+          "go": "Mine",
+          "type": "bool"
+        },
+        {
+          "name": "removable",
+          "go": "Removable",
+          "type": "bool"
+        },
+        {
+          "name": "content",
+          "go": "Content",
+          "type": "string",
+          "omitempty": true
+        }
+      ]
+    },
+    "api/SharedItems.schema.json": {
+      "title": "github.com/silgrid/polyforge/internal/common/api.SharedItems",
+      "fields": [
+        {
+          "name": "items",
+          "go": "Items",
+          "type": "[]api.SharedItem"
         }
       ]
     },

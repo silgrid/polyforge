@@ -204,7 +204,9 @@ test('the settings of the detail page go into an open draft too', async t => {
   await act({ action: 'draft-change', id, change: { note: '新的说明' } });
   await act({ action: 'change', id, change: { picks: { models: [{ harness: 'pi' }], access: 'ask' } } });
   const reply = await act({ action: 'change', id, change: { public: false } });
-  assert.deepEqual(draft(reply, id), { id, name: '开发', note: '新的说明', prompt: dev.prompt, models: [{ harness: 'pi' }], access: 'ask', public: false });
+  const { version } = saved(reply, id)!;
+  const next = version!.replace(/\.1$/, '.2');
+  assert.deepEqual(draft(reply, id), { id, name: '开发', note: '新的说明', prompt: dev.prompt, models: [{ harness: 'pi' }], access: 'ask', public: false, save: { next, overwrite: version } });
   assert.equal(saved(reply, id)!.note, '改代码');
 });
 

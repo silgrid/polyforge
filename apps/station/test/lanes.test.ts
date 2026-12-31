@@ -87,4 +87,24 @@ test('station startup clears what a cut-off save left, reads and writes nothing 
   assert.equal((await request('GET', `/api/lanes/copies/${open.body.id}`)).status, 404);
   assert.equal((await request('GET', '/api/lanes/catalog')).status, 404);
   assert.equal((await request('POST', '/api/lanes/install', { name: 'alpha', version: 1 })).status, 404);
+
+  const editBuiltin = await request('POST', '/api/lanes/copies', { kind: 'edit', name: 'alpha' });
+  assert.equal(editBuiltin.status, 200);
+  assert.equal(editBuiltin.body.canOverwrite, false);
+  assert.equal((await request('POST', `/api/lanes/copies/${editBuiltin.body.id}/save`, { overwrite: true })).status, 409);
+  await request('PUT', `/api/lanes/copies/${editBuiltin.body.id}`, { path: 'do.md', content: 'alpha local\n' });
+  const savedBuiltin = await request('POST', `/api/lanes/copies/${editBuiltin.body.id}/save`, {});
+  assert.deepEqual([savedBuiltin.status, savedBuiltin.body.customized], [200, true]);
+  assert.equal((await request('POST', '/api/lanes/remove', { name: 'alpha', ifHash: savedBuiltin.body.hash })).status, 403);
+  await request('PUT', `/api/lanes/copies/${editBuiltin.body.id}`, { path: 'do.md', content: 'alpha local overwritten\n' });
+  const overwrittenBuiltin = await request('POST', `/api/lanes/copies/${editBuiltin.body.id}/save`, { overwrite: true });
+  assert.deepEqual([overwrittenBuiltin.status, overwrittenBuiltin.body.versionLabel], [200, savedBuiltin.body.versionLabel]);
+  assert.equal((await request('GET', '/api/lanes/versions/content?name=alpha&version=official')).body.version.files['do.md'], 'do alpha');
+  assert.equal((await request('POST', '/api/lanes/versions/use', { name: 'alpha' })).body.builtin, true);
+  assert.equal((await request('POST', '/api/lanes/versions/use', { name: 'alpha', version: savedBuiltin.body.versionLabel })).body.files['do.md'], 'alpha local overwritten\n');
+  await writeFile(join(factory, 'alpha/do.md'), 'do alpha v2');
+  assert.equal((await request('GET', '/api/lanes/read?name=alpha')).body.news, true);
+  assert.equal((await request('GET', '/api/lanes/versions/content?name=alpha&version=seen')).body.version.files['do.md'], 'do alpha');
+  assert.equal((await request('POST', '/api/lanes/versions/keep', { name: 'alpha' })).status, 200);
+  assert.equal((await request('GET', '/api/lanes/read?name=alpha')).body.news, undefined);
 });

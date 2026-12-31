@@ -32,6 +32,6 @@
     --muted: #21312b;
     --rail-dim: #1b2a25;
   }
-  html[data-glass] .shell-rail :is(.shell-session-item[data-current], [aria-current='page']) { --muted: var(--rail-dim); }
+  html[data-glass] .shell-rail :is(.shell-session-item[data-current], [aria-current='page'], .rail-agent-row[aria-expanded='true']) { --muted: var(--rail-dim); }
   html[data-glass] .shell-rail-footer .shell-preview-count { box-shadow: none; }
 }

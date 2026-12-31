@@ -1,0 +1,26 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/api/ShareRequest.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "content": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string"
+    },
+    "note": {
+      "type": "string"
+    },
+    "version": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "content",
+    "name",
+    "note",
+    "version"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/api.ShareRequest",
+  "type": "object"
+}

@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { eventually } from '../../../../test/fixtures/teardown.ts';
 import { owner } from '../../src/services.ts';
+import { agentWorld } from './agent-world.ts';
 import { liaisonWorld } from './liaison-world.ts';
 import { world as openRunWorld } from './run-world.ts';
 
@@ -122,4 +123,60 @@ test('user, letter, workflow, and native turns record openedBy, step, butler, an
   const stored = inbox.find(item => item.id === liaisonLetter!.letter);
   assert.ok(stored);
   assert.equal(stored!.from, `agent:${lw.mate}@aihub`);
+});
+
+test('scheduled agent timers record openedBy timer and their timer id for both new and on-duty sessions', T, async t => {
+  const w = await agentWorld(t);
+  const { sessions } = w.services;
+
+  const plain = await w.makeAgent({ name: '定时巡检', prompt: '定时干活。', models: [{ harness: 'claude' }] });
+  await sessions.agents.change(owner, { action: 'timers', id: plain, on: true, timers: [
+    { id: 't-check', at: '09:00', zone: 'Asia/Shanghai', workspace: w.root, text: '每天查一次' },
+  ] });
+  const duePlain = sessions.agents.read().timers![plain]!.timers[0]!.next!;
+  await sessions.checkTimers(duePlain + 1_000);
+  const timedId = sessions.agents.read().timers![plain]!.timers[0]!.last!.session!;
+  await eventually(() => assert.equal(w.latest(timedId)?.prompts.length, 1));
+  w.latest(timedId).settle();
+  await eventually(() => assert.equal(sessions.busy(timedId), false));
+
+  const duty = await w.makeAgent({ name: '值守双定时', prompt: '长期值守。', models: [{ harness: 'claude' }] });
+  await sessions.agents.change(owner, { action: 'change', id: duty, change: { onDuty: true } });
+  await sessions.agents.change(owner, { action: 'timers', id: duty, on: true, timers: [
+    { id: 't-morning', at: '08:00', zone: 'Asia/Shanghai', workspace: w.root, text: '早间汇总' },
+    { id: 't-evening', at: '20:00', zone: 'Asia/Shanghai', workspace: w.root, text: '晚间汇总' },
+  ] });
+  const dutyTimers = sessions.agents.read().timers![duty]!.timers;
+  const dueMorning = dutyTimers.find(item => item.id === 't-morning')!.next!;
+  await sessions.checkTimers(dueMorning + 1_000);
+  const dutyId = sessions.rows(owner).sessions.find(item => item.onDuty)!.id;
+  await eventually(() => assert.equal(w.latest(dutyId)?.prompts.at(-1), '早间汇总'));
+  w.latest(dutyId).settle();
+  await eventually(() => assert.equal(sessions.busy(dutyId), false));
+
+  const dueEvening = sessions.agents.read().timers![duty]!.timers.find(item => item.id === 't-evening')!.next!;
+  await sessions.checkTimers(dueEvening + 1_000);
+  await eventually(() => assert.equal(w.latest(dutyId)?.prompts.at(-1), '晚间汇总'));
+  w.latest(dutyId).settle();
+  await eventually(() => assert.equal(sessions.busy(dutyId), false));
+
+  await sessions.deliver(owner, { id: dutyId, text: '手动问一句', source: 'user' });
+  await eventually(() => assert.equal(w.latest(dutyId)?.prompts.at(-1), '手动问一句'));
+  w.latest(dutyId).settle();
+  await eventually(() => assert.equal(sessions.busy(dutyId), false));
+
+  const rows = await readTurns(sessions.state);
+  const starts = rows.filter(row => 'openedBy' in row);
+  assert.deepEqual(
+    starts.filter(row => row.session === timedId).map(row => ({ openedBy: row.openedBy, timer: row.timer })),
+    [{ openedBy: 'timer', timer: 't-check' }],
+  );
+  assert.deepEqual(
+    starts.filter(row => row.session === dutyId).map(row => ({ openedBy: row.openedBy, timer: row.timer })),
+    [
+      { openedBy: 'timer', timer: 't-morning' },
+      { openedBy: 'timer', timer: 't-evening' },
+      { openedBy: 'user', timer: undefined },
+    ],
+  );
 });

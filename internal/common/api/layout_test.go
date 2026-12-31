@@ -32,6 +32,8 @@ var layoutChecked = []any{
 	JiraIssue{}, JiraApp{}, JiraStatus{}, JiraLink{}, JiraProject{}, JiraProjects{}, JiraOption{}, JiraOptions{}, ProjectJira{},
 	AgentRow{}, AgentsReport{}, AgentsReported{}, AgentEntry{}, AgentsList{}, AgentLetter{}, AgentMail{},
 	MailReceipt{}, MailReceipts{}, AgentParty{}, AgentConversation{}, AgentConversationsList{}, AgentDone{},
+	DashboardWorkItem{}, DashboardWorkItems{}, DashboardPerson{}, DashboardNode{}, DashboardStart{}, DashboardLetter{}, DashboardLinks{},
+	SharedItem{}, SharedItems{}, ShareRequest{},
 }
 
 func TestGoLayoutMatchesTheStructs(t *testing.T) {

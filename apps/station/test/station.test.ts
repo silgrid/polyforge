@@ -2722,8 +2722,14 @@ test('the health check reads the latest skill link result after a save', { timeo
   const cookie = await stationCookie(raw);
   const target = join(home, '.pi', 'agent', 'skills', 'ticket-talk');
   await eventually(async () => { try { return await fs.readlink(target); } catch { return ''; } }, value => value.endsWith('station/skills/ticket-talk'));
-  await rm(join(home, '.pi', 'agent', 'skills'), { recursive: true, force: true });
-  await writeFile(join(home, '.pi', 'agent', 'skills'), 'not a directory\n');
+  const linked = join(home, '.pi', 'agent', 'skills');
+  await eventually(async () => {
+    try {
+      await rm(linked, { recursive: true, force: true });
+      await writeFile(linked, 'not a directory\n');
+      return true;
+    } catch { return false; }
+  }, replaced => replaced);
   const headers = { cookie, 'content-type': 'application/json' };
   const healthHeaders = { ...headers, origin: config.origin.origin };
   await raw('/api/settings/skills', { method: 'POST', headers, body: JSON.stringify({ action: 'draft', id: 'ticket-talk' }) });
@@ -3410,4 +3416,39 @@ test('an agent\'s session keeps the name, prompt and permission it was opened wi
   assert.equal((await resume(raw, id, again)).status, 200);
   assert.equal((await resume(raw, plain.id, again)).status, 200);
   assert.deepEqual(pi.calls.starts.map(input => input.agentPrompt), [agentPrompt, undefined]);
+});
+
+test('a due timer in state opens its session when createStation starts, and closing stops timers first', { timeout: 20_000 }, async t => {
+  const { config, state, workspace } = await setup(t);
+  const projectDir = join(workspace, 'project');
+  await mkdir(projectDir, { recursive: true });
+  const due = Date.now() - 5_000;
+  await mkdir(state, { recursive: true });
+  await writeFile(join(state, 'agent-timers.json'), JSON.stringify({
+    review: {
+      on: true,
+      timers: [{ id: 't-boot', at: '09:00', zone: 'Asia/Shanghai', workspace: projectDir, text: '自动巡检', next: due }],
+    },
+  }));
+  const pi = fakeAdapter(), claude = fakeAdapter();
+  const first = await serve(t, config, pi.adapter, claude.adapter);
+  const cookie = await stationCookie(first.raw);
+  const listed = await eventually(async () => jsonOf(await first.raw('/api/sessions', { headers: { cookie } })), value => value.sessions.length === 1);
+  assert.equal(listed.sessions[0]!.agent?.id, 'review');
+  assert.equal(listed.sessions[0]!.timed, true);
+  assert.deepEqual(pi.calls.prompts, ['自动巡检']);
+
+  await first.close();
+  const nextDue = Date.now() - 2_000;
+  await writeFile(join(state, 'agent-timers.json'), JSON.stringify({
+    review: {
+      on: true,
+      timers: [{ id: 't-close', at: '09:00', zone: 'Asia/Shanghai', workspace: projectDir, text: '关机不该跑', next: nextDue }],
+    },
+  }));
+  const pi2 = fakeAdapter(), claude2 = fakeAdapter();
+  const station = createStation({ config, adapters: { pi: pi2.adapter, claude: claude2.adapter } });
+  await station.close();
+  await delay(50);
+  assert.equal(pi2.calls.prompts.length, 0);
 });

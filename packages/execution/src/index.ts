@@ -26,4 +26,5 @@ export * from './verbs/answer.ts';
 export * from './verbs/status.ts';
 export * from './verbs/wrap.ts';
 
+export * from './dashboard/ticket-sessions.ts';
 export * from './station/index.ts';

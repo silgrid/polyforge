@@ -17,7 +17,7 @@ async function saveLane(lanes: Lanes, name: string, files: LaneFiles, existing: 
 
 export async function writeLane(lanes: Lanes, name: string, files: LaneFiles, options: { ifHash?: string } = {}) {
   const existing = await findLane(lanes, name);
-  if (existing?.builtin || existing?.readonly) throw new LaneError('lane-readonly', `built-in lane ${name} is read-only; clone it under another name`);
+  if (existing?.builtin) throw new LaneError('lane-readonly', `built-in lane ${name} is read-only; clone it under another name`);
   if (existing ? options.ifHash !== existing.hash : options.ifHash !== undefined) throw new LaneError('lane-conflict', existing ? `lane ${name} changed since it was read (expected ${options.ifHash ?? 'a hash'}, found ${existing.hash})` : `lane ${name} no longer exists; refresh before creating it`);
   try { return await saveLane(lanes, name, files, existing); } catch (err) { if (err instanceof LaneError && err.code === 'lane-name-conflict') throw new LaneError('lane-conflict', err.message, { cause: err }); throw err; }
 }

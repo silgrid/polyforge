@@ -27,13 +27,12 @@ function authoring(dir: string, header: LaneHeader) {
 }
 
 async function validate(cli: CliContext, paths: string[]) {
-  const lanes: { name: string; dir: string; errors: string[]; ok: boolean; note?: string }[] = [];
+  const lanes: { name: string; dir: string; errors: string[]; ok: boolean }[] = [];
   if (!paths.length) {
     const roots = await rootsOf(cli, 'workflow validate');
-    for (const { name, dir, header, errors: unreadable, sameNameAsBuiltin } of await inspectLanes(roots)) {
+    for (const { name, dir, header, errors: unreadable } of await inspectLanes(roots)) {
       const errors = header ? [...unreadable, ...authoring(dir, header)] : unreadable;
-      const note = sameNameAsBuiltin ? { note: `a built-in lane is also named ${name}; this custom one is used until it is renamed` } : {};
-      lanes.push({ name, dir, errors, ok: !errors.length, ...note });
+      lanes.push({ name, dir, errors, ok: !errors.length });
     }
     if (!lanes.length) throw new Error(`workflow validate: no lanes in ${roots.factory} or ${roots.custom}`);
   }
@@ -53,7 +52,6 @@ async function validate(cli: CliContext, paths: string[]) {
   else for (const r of lanes) {
     cli.stdout.write(`${r.ok ? 'ok  ' : 'fail'}  ${r.name}  ${r.dir}${r.ok ? '' : ` (${r.errors.length} contract error(s))`}\n`);
     for (const e of r.errors) cli.stdout.write(`      ${e}\n`);
-    if (r.note) cli.stdout.write(`      note: ${r.note}\n`);
   }
   if (!ok) throw new Error('workflow validate: lanes with contract errors — see the report above');
 }

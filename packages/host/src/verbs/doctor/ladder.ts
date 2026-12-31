@@ -37,7 +37,7 @@ export interface DoctorPorts {
   extensionsPointer: string;
   proxy(socket: string, profile: string, timeoutMs: number): AihubClient;
   status(socket: string, profile: string, timeoutMs: number, harnesses: boolean): Promise<Uint8Array>;
-  laneInspect(roots: LaneRoots): Promise<readonly { name: string; builtin?: boolean; sameNameAsBuiltin?: boolean; errors: string[] }[]>;
+  laneInspect(roots: LaneRoots): Promise<readonly { name: string; builtin?: boolean; errors: string[] }[]>;
   laneHeaders(roots: LaneRoots): Promise<import('@polyforge/contract').LaneHeader[]>;
   laneMissingText(roots: LaneRoots, items: readonly Partial<cli.WIView>[]): Promise<string | null>;
   workItems(source: string): cli.WIView[];

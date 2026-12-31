@@ -1,6 +1,8 @@
 import type { AttentionReason, DashboardLens, DashboardLiveJob, DashboardStatus, Row, RowLive } from '@polyforge/contract';
 import { harnessFacts, isCandidateHarness, workflowLabel } from '@polyforge/contract';
-import { formatDuration } from '../../kit/format.ts';
+import { formatDuration, modelText } from '../../kit/format.ts';
+
+export { modelText } from '../../kit/format.ts';
 
 export const dashboardTabs = [
   { id: 'overview', label: '运行态势' }, { id: 'active', label: '执行' }, { id: 'pools', label: '执行池' }, { id: 'agents', label: 'Agent' },
@@ -48,11 +50,6 @@ export const reasonLabels: Readonly<Record<AttentionReason, string>> = {
 };
 
 const harnessName = (name: string) => isCandidateHarness(name) ? harnessFacts[name].displayName : name;
-export function modelText(live: Pick<RowLive, 'harness' | 'model'> | undefined): string | undefined {
-  if (!live?.harness && !live?.model) return;
-  const harness = live.harness ? harnessName(live.harness) : '';
-  return live.model ? [harness, live.model].filter(Boolean).join(' · ') : `${harness} · 默认模型`;
-}
 
 export function byModel(jobs: readonly DashboardLiveJob[]): { model: string; running: number; throttled: number }[] {
   const rows = new Map<string, { model: string; running: number; throttled: number }>();

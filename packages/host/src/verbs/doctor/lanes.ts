@@ -22,8 +22,6 @@ export async function workflowLanesCheck(r: DoctorRun): Promise<Row> {
   const ok = `${builtins} built-in lane(s) in ${roots.factory} and ${good.length - builtins} custom lane(s) in ${roots.custom} load under workflow contract ${LANE_FORMAT}`;
   const warns: string[] = [];
   if (customBad.length) warns.push(`${customBad.length} contract error(s) in the custom lanes: ${customBad.join('; ')} — only such a lane is unavailable (a claim of a work item on it is refused); \`pf workflow validate\` prints them`);
-  const sameName = lanes.filter(l => l.sameNameAsBuiltin).map(l => l.name);
-  if (sameName.length) warns.push(`custom lane(s) with the name of a built-in one: ${sameName.join(', ')} — the custom one is used until it is renamed`);
   if (!r.reachOK) {
     if (warns.length > 0) return ['warn', ok + '; ' + warns.join('; ')];
     return ['pass', ok + '; the queued work items were not read: ' + r.reachMsg];

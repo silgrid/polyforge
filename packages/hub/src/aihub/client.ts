@@ -759,6 +759,14 @@ export class AihubClient {
     const enc = query(new URLSearchParams(params));
     return this.#typed(api.AgentsList, 'GET', '/api/v1/agents' + (enc ? '?' + enc : ''));
   }
+  dashboardWorkItems(params: Record<string, string> = {}): Promise<api.DashboardWorkItems> {
+    const enc = query(new URLSearchParams(params));
+    return this.#typed(api.DashboardWorkItems, 'GET', '/api/v1/dashboard/work-items' + (enc ? '?' + enc : ''));
+  }
+  dashboardLinks(params: Record<string, string> = {}): Promise<api.DashboardLinks> {
+    const enc = query(new URLSearchParams(params));
+    return this.#typed(api.DashboardLinks, 'GET', '/api/v1/dashboard/links' + (enc ? '?' + enc : ''));
+  }
   sendAgentLetter(req: api.AgentLetter): Promise<api.Message> {
     return this.#signedTyped(api.Message, 'POST', '/api/v1/agent-messages', new GoTypedBody(api.AgentLetter, req));
   }

@@ -434,6 +434,19 @@ CREATE TABLE IF NOT EXISTS jira_comments (
   error      TEXT NOT NULL DEFAULT ''
 );
 
+CREATE TABLE IF NOT EXISTS shared_items (
+  kind      TEXT NOT NULL CHECK (kind IN ('agent','skill','workflow')),
+  user_id   TEXT NOT NULL REFERENCES users(id),
+  item      TEXT NOT NULL,
+  name      TEXT NOT NULL,
+  note      TEXT NOT NULL,
+  version   TEXT NOT NULL,
+  content   TEXT NOT NULL,
+  hash      TEXT NOT NULL,
+  shared_at TEXT NOT NULL,
+  PRIMARY KEY (kind, user_id, item)
+);
+
 CREATE VIRTUAL TABLE IF NOT EXISTS memory_fts USING fts5(
   mem_id UNINDEXED, body,
   tokenize='trigram'

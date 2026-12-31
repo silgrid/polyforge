@@ -2,7 +2,6 @@ import { statSync } from 'node:fs';
 import { join } from 'node:path';
 import type { LaneHeader, LanePin } from '@polyforge/contract';
 import { workflow, type LaneRegistry, type LaneRoots } from './index.ts';
-import { isBuiltinName } from './installed.ts';
 
 export type InspectedLane = {
   name: string;
@@ -12,7 +11,6 @@ export type InspectedLane = {
   errors: string[];
   hash?: string;
   builtin?: boolean;
-  sameNameAsBuiltin?: boolean;
 };
 
 export interface LaneOfSource {
@@ -28,7 +26,7 @@ export async function inspectLanes(roots: LaneRoots): Promise<InspectedLane[]> {
     const dir = join(builtin ? roots.factory : roots.custom, name);
     return {
       name, source, dir, header: error ? null : header ?? null, errors: error ? [`${join(dir, 'LANE.md')}: ${error}`] : [],
-      ...(hash ? { hash } : {}), ...(builtin ? { builtin } : isBuiltinName(roots.factory, name) ? { sameNameAsBuiltin: true } : {}),
+      ...(hash ? { hash } : {}), ...(builtin ? { builtin } : {}),
     };
   });
 }

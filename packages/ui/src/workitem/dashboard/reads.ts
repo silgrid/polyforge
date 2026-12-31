@@ -1,6 +1,7 @@
-import { useCallback, useState } from 'react';
 import type { DashboardLens, DashboardStatus } from '@polyforge/contract';
-import { connectionLost, HostError, hostJson, usePoll, useReadAgain } from '@polyforge/ui/kit/browser';
+import { HostError, hostJson } from '@polyforge/ui/kit/browser';
+
+export { readDashboard, usePolledRead } from '@polyforge/ui/kit/browser';
 
 export const refreshMs = { overview: 10_000, running: 10_000, live: 10_000, active: 30_000, machines: 30_000, agents: 60_000, project: 120_000, progress: 30_000 } as const;
 
@@ -19,39 +20,10 @@ export const dashboardPaths = {
   live: (profile: string, lens: DashboardLens, project?: string) => `/api/dashboard/live?${query({ profile, project, lens })}`,
 };
 
-export async function readDashboard(path: string, signal: AbortSignal): Promise<Record<string, unknown>> {
-  return hostJson(path, { signal });
-}
-
 export async function removeMachine(profile: string, machine: string) {
   try {
     await hostJson('/api/settings/users', { method: 'POST', body: { action: 'machine-remove', profile, machine } });
   } catch (error) {
     throw error instanceof HostError && typeof error.body.error === 'string' ? error.reworded(error.body.error) : error;
   }
-}
-
-type ReadState<T> = { key: string; value?: T; error?: HostError; reading: boolean };
-
-export function usePolledRead<T>(key: string | undefined, read: (key: string, signal: AbortSignal) => Promise<T>, everyMs?: number,
-  token = 0) {
-  const [revision, setRevision] = useState(0);
-  const [state, setState] = useState<ReadState<T>>();
-  const refresh = useCallback(() => setRevision(value => value + 1), []);
-  const lost = useReadAgain(refresh);
-  usePoll(useCallback(async (signal: AbortSignal) => {
-    if (key === undefined) return;
-    setState(current => current?.key === key ? { ...current, reading: true } : { key, reading: true });
-    try {
-      const value = await read(key, signal);
-      if (!signal.aborted) setState({ key, value, reading: false });
-    } catch (error) {
-      if (signal.aborted) return;
-      if (everyMs === undefined && connectionLost(error)) { lost(); return; }
-      setState(current => ({ key, value: current?.key === key ? current.value : undefined,
-        error: error instanceof HostError ? error : new HostError('无法读取主机数据。'), reading: false }));
-    }
-  }, [key, read, everyMs, lost]), everyMs, [key, revision, token]);
-  const current = key !== undefined && state?.key === key ? state : undefined;
-  return { value: current?.value, error: current?.error, reading: key !== undefined && (current?.reading ?? true), refresh };
 }
