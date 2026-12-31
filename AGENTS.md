@@ -70,6 +70,15 @@ below as a blocking finding.
   index, not its internals. Keep models independent of Node, stores and
   services; no service imports in stores, no apps or HTTP in packages.
   Do not duplicate source files or add exceptions for boundary violations.
+- **Code shape.** Keep production TS/JS readable: at most 140 characters a line
+  (the excess of a long string or URL beyond 60 characters is discounted;
+  imports and comments are exempt), one action per line (no two statements,
+  two initialized declarations or comma expressions on one line; `if (!x) return;`
+  counts as one), at most 100 lines per function (150 in `.tsx`/`.jsx`,
+  excluding nested named functions), at most 5 positional parameters and at
+  most 500 lines per file. Never pack several actions onto one line to save
+  lines. Only new or worsened violations against the baseline fail; clean up
+  existing ones when you touch them.
 - **Reuse before writing.** Look first for a function, component or pattern
   the repository already has, then the standard library or platform, then an
   installed dependency; write your own last. Extend the one source of a
@@ -218,6 +227,7 @@ keeps one row per rule and every path and test a row names real.
 | Release and deploy | test, release kit, branch rules | `test/deploy_sql_test.go` and `test/deploy_sql_ahead_test.go`; the kit's preflight refuses an edited shipped `deploy/sql` directory (`tools/release/lib/aihub-build.sh`, sql_frozen), retired v2.x excepted; the local gate's `Q.sql-frozen` runs `sql_frozen` at merge time (`tools/gate/lib/sql-frozen.sh`), and `internal/contracttest` pins the one retired-version regex in deploy.sh, aihub-build.sh and internal/aihub/migrate.go; the default branch's rules require `.github/workflows/pf-ticket-ref.yml`'s check (`TestTicketRefCIJob` pins its name); tests on GitHub: `TestOnlyTheWindowsWorkflowRunsTests`; a maintainer's direct push: review |
 | Apps change rarely | test, review | `dev-publish` ships an app only when `--apps` names it: `tools/release/test/run-tests.sh`; the ticket's reason, and an app whose interface grew: review |
 | Module boundaries | lint, test | `tools/archlint/archlint.mjs` checks `.polyforge/arch.tsv` in `Q.arch-lint` — import edges and layers, an application's production code (`src`) importing no other application (test harnesses boot the apps they test), no relative import into another package (a package is reached by its name or its declared exports); `tools/archlint/arch.test.mjs` exercises the checks |
+| Code shape | lint, test | `tools/archlint/shape.mjs` checks changed TS/JS production files against the baseline in `Q.code-shape`; `tools/archlint/shape.test.mjs` exercises the checks |
 | Reuse before writing | lint, review | `tools/archlint/archlint.mjs` fails a file copied whole; a similar function or component: review |
 | No defensive code | review | — |
 | Test names | lint, review | `tools/archlint/archlint.mjs` checks IDs; behavior: review |
@@ -231,8 +241,8 @@ keeps one row per rule and every path and test a row names real.
 
 Package unit tests: a workspace's `test:unit` script (root:
 `npm run test:unit`); the local gate: `tools/gate/gate.sh`; the lint
-entry points: `node tools/archlint/archlint.mjs` and
-`go run ./tools/commentlint`. The command tiers and their declarations:
+entry points: `node tools/archlint/archlint.mjs`,
+`node tools/archlint/shape.mjs` and `go run ./tools/commentlint`. The command tiers and their declarations:
 [Verification tiers](docs/contributing.md#verification-tiers).
 
 Contributor guide (filing work items, change coverage): docs/contributing.md.

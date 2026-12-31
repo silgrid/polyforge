@@ -1,10 +1,11 @@
 # Architecture checks
 
-Run from the repository root after `npm ci`. Q runs both commands:
+Run from the repository root after `npm ci`. Q runs all three commands:
 
 ```
 node tools/archlint/archlint.mjs
-node --test tools/archlint/arch.test.mjs
+node --test tools/archlint/*.test.mjs
+node tools/archlint/shape.mjs "$GATE_BASE"
 ```
 
 Stage new files first: the input is the tracked tree, read from disk. The
@@ -25,3 +26,9 @@ each `internal/common` package; the rest of `internal` is apps. A file under
 `--list` prints all violations by path, without line numbers. `--report`
 prints module sizes, physical roots and import counts. Q rejects every
 violation; a `.polyforge/arch-pending.tsv` is one too.
+
+`shape.mjs` checks changed TS/JS production files under `packages/` and `apps/`
+against the baseline (`Q.code-shape`): line length (140, discounting long string
+or URL excess past 60), one action per line, function length (100, or 150 in
+`.tsx`/`.jsx`, excluding nested named functions), positional parameters (5) and
+file length (500). `--all` counts the whole tracked tree without failing.

@@ -159,7 +159,10 @@ file while fragments wait.
 
 Run `node tools/archlint/archlint.mjs` after staging new files. The [architecture
 check](../tools/archlint/README.md) in Q checks dependencies, duplicate sources
-and test names. Name tests after behavior rather than work items or lanes.
+and test names (`Q.arch-lint`), and `Q.code-shape` (`node tools/archlint/shape.mjs`)
+checks changed TS/JS production files against the baseline for line length,
+one action per line, function length, positional parameters and file length.
+Name tests after behavior rather than work items or lanes.
 
 ## Comment provenance lint
 
@@ -353,7 +356,7 @@ whole gate with `pf ops exclusive -- bash tools/gate/run.sh`.
   "CI" below, is the one exception: `tools/gate/gate.sh`,
   run in a clean checkout of the commit, runs the groups of
   `tools/gate/groups.tsv` — the quick checks (`Q`, comment-lint,
-  architecture lint and the shipped SQL directory freeze among them), Go units and fast checks
+  architecture lint, code shape and the shipped SQL directory freeze among them), Go units and fast checks
   (`G0`), dependency audit (`AU`), Go acceptance (`G2`),
   the guard crash matrix, eleven real restarts and remaining kill -9 checks
   (`G3`), native recovery (`G5`), production entry (`G6`),

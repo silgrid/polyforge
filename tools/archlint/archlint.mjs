@@ -1,8 +1,10 @@
 import { existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { builtinModules } from 'node:module';
-import ts from 'typescript';
-import { read, tracked, workspaces, resolveImport, code, rules, owner } from './map.mjs';
+import { read, tracked, workspaces, resolveImport, code, rules, owner, loadTs, parseSource } from './map.mjs';
+
+if (!rules.size) throw Error('missing .polyforge/arch.tsv');
+const ts = loadTs();
 
 const files = tracked();
 const names = workspaces(files);
@@ -57,7 +59,7 @@ function checkEdge(from, to, go = false, spec = '') {
 }
 
 function scanScript(file, text) {
-  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest);
+  const source = parseSource(file, text);
   const test = /(?:^|\/)(?:test|tests|__tests__)\/|\.(?:spec|test)\./.test(file);
   function visit(node) {
     let literal;
