@@ -1,4 +1,4 @@
-// carries: packages/workflow/src/model/header.ts, packages/workflow/src/service/installed.ts, packages/workflow/src/service/index.ts, packages/workflow/src/engine/snapshot.ts, packages/contract/src/lane.ts, skills/lane-authoring/SKILL.md
+// carries: packages/workflow/src/model/header.ts, packages/workflow/src/service/installed.ts, packages/workflow/src/service/index.ts, packages/workflow/src/engine/snapshot.ts, packages/contract/src/lane.ts, skills/polyforge/verbs/workflow-format.md
 import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
@@ -118,10 +118,10 @@ test('a frozen header names the script beside a tool every engine can replay', a
   assert.deepEqual(freezeHeader(plain), plain);
 });
 
-test('the example of the authoring skill can be saved and validated', async t => {
+test('the example of the workflow format article can be saved and validated', async t => {
   const { custom, lanes, copy } = await setup(t);
-  const skill = await readFile(new URL('../../../skills/lane-authoring/SKILL.md', import.meta.url), 'utf8');
-  const files = Object.fromEntries([...skill.matchAll(/^```\w+ weekly\/(\S+)\n([\s\S]*?)^```$/gm)].map(match => [match[1]!, match[2]!]));
+  const article = await readFile(new URL('../../../skills/polyforge/verbs/workflow-format.md', import.meta.url), 'utf8');
+  const files = Object.fromEntries([...article.matchAll(/^```\w+ weekly\/(\S+)\n([\s\S]*?)^```$/gm)].map(match => [match[1]!, match[2]!]));
   assert.deepEqual(Object.keys(files).sort(), ['LANE.md', 'scripts/collect.ts', 'scripts/lib/words.ts', 'steps/write.md', 'trial.yaml']);
   const saved = await lanes.saveCopy(await copy(files)), { 'trial.yaml': trial, ...kept } = files;
   assert.deepEqual([saved.files, saved.trial], [kept, trial]);

@@ -1,12 +1,12 @@
-// carries: skills/lane-authoring/SKILL.md
+// carries: skills/polyforge/verbs/workflow-format.md
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { authoringErrors, validateHeader } from '../src/index.ts';
 
-test('the authoring skill supplies a complete develop lane and demonstrates real header errors', async () => {
-  const skill = await readFile(new URL('../../../skills/lane-authoring/SKILL.md', import.meta.url), 'utf8');
-  const files = new Map(Array.from(skill.matchAll(/^```markdown (\S+)\n([\s\S]*?)^```$/gm), m => [m[1], m[2]]));
+test('the workflow format article supplies a complete develop lane and demonstrates real header errors', async () => {
+  const article = await readFile(new URL('../../../skills/polyforge/verbs/workflow-format.md', import.meta.url), 'utf8');
+  const files = new Map(Array.from(article.matchAll(/^```markdown (\S+)\n([\s\S]*?)^```$/gm), m => [m[1], m[2]]));
   const md = files.get('LANE.md');
   assert.ok(md);
   const validate = (text: string) => validateHeader(text, files.keys(), 'develop');

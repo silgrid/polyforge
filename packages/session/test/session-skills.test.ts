@@ -1,4 +1,4 @@
-// carries: packages/session/src/session-skills.ts, skills/lane-authoring/SKILL.md, skills/ticket-talk/SKILL.md, skills/polyforge-feedback/SKILL.md, skills/project-onboarding/SKILL.md, skills/agent-authoring/SKILL.md, docs/reference/config.md, skills/polyforge/SKILL.md
+// carries: packages/session/src/session-skills.ts, skills/lane-authoring/SKILL.md, skills/ticket-talk/SKILL.md, skills/polyforge-feedback/SKILL.md, skills/project-onboarding/SKILL.md, skills/agent-authoring/SKILL.md, skills/polyforge/verbs/workflow-format.md, skills/polyforge/verbs/checks-format.md, skills/polyforge/verbs/agent-format.md, skills/polyforge/verbs/file.md, skills/polyforge/verbs/submit.md, docs/reference/config.md, skills/polyforge/SKILL.md
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { lstat, mkdir, mkdtemp, readFile, readlink, readdir, rm, symlink, writeFile } from 'node:fs/promises';
@@ -236,10 +236,11 @@ test('the onboarding skill plans before it asks and submits after', async () => 
   assert.ok(submits.length > 0 && submits.every(at => at > shown), 'pf submit comes after 给用户看');
 
   const declared = new Set([...(await read('docs/reference/config.md')).matchAll(/^\| `([a-z_0-9]+)` \|/gm)].map(match => match[1]));
-  const keys = new Set([...skill.matchAll(/`([a-z_0-9]+)=/g)].map(match => match[1]));
+  const format = await read('skills/polyforge/verbs/checks-format.md');
+  const keys = new Set([...format.matchAll(/`([a-z_0-9]+)=/g)].map(match => match[1]));
   for (const key of ['fast_gate', 'scoped_command', 'full_command', 'host_requires', 'stack']) assert.ok(keys.has(key), key);
   assert.deepEqual([...keys].filter(key => !declared.has(key)), [], 'every key is in docs/reference/config.md');
-  assert.ok(skill.includes('`目录/*`'), 'how a directory is written');
+  assert.ok(format.includes('`目录/*`'), 'how a directory is written');
 });
 
 test('the agent authoring skill leaves saving to the user and says how to try the agent before that', async () => {
@@ -255,6 +256,92 @@ test('the agent authoring skill leaves saving to the user and says how to try th
   const agents = await read('polyforge/verbs/agents.md');
   assert.match(agents, /Only a session this one\s+started can be stopped\./);
   assert.match(agents, /^pf agent stop <address\|name>$/m);
+});
+
+const movedFormats = [
+  {
+    skill: 'lane-authoring',
+    topic: 'workflow-format',
+    headings: [
+      '## 头只写工具要读的事实',
+      '### 步骤会话：留下可核对的证据',
+      '### 管家：核对后决定',
+      '## develop 示例：一张票从实现到收尾',
+      '## 自己写脚本',
+      '## 试跑：假走四条路，看东西对不对得上',
+      '## 启动智能体：谁来跑它（`AGENT.md`）',
+    ],
+    fixed: [
+      '`format` 是数字，不是字符串',
+      '| 名字 | 什么情况 | 最低要求 |',
+      '```markdown LANE.md',
+      '```ts weekly/scripts/collect.ts',
+      '`pf step handoff --status done --body @handoff.md`',
+      '`pf run decide <票> --next review --expect build@1',
+    ],
+  },
+  {
+    skill: 'project-onboarding',
+    topic: 'checks-format',
+    headings: ['## .polyforge/verify-scope.conf', '## diagnostics', '## .polyforge/release-dev.md'],
+    fixed: [
+      '| 键 | 什么时候跑 |',
+      'stack=none\nhost_requires=pnpm|command -v pnpm|npm install -g pnpm@10',
+      '`no analyzer`：写了 `stack=none` 时是正常的',
+      '文件是给代理读的文字，没有固定格式，写清五件事',
+      '# 发开发版',
+    ],
+  },
+  {
+    skill: 'agent-authoring',
+    topic: 'agent-format',
+    headings: ['## 草稿目录', '## 选设置', '### 开场消息'],
+    fixed: [
+      '一份草稿是一个目录，里面两个文件',
+      '`prompt.md`：提示词全文，1 到 20000 字',
+      '`name` 一行，最多 60 字',
+      '`base.json` 是主机记的',
+      'pf agent draft <目录>',
+      '每句最多 2000 字',
+    ],
+  },
+] as const;
+
+test('skills point to the format topics and keep the moved headings, table headers and fixed shapes only there', async () => {
+  const skills = fileURLToPath(new URL('../../../skills/', import.meta.url));
+  const read = (rel: string) => readFile(join(skills, rel), 'utf8');
+  for (const { skill, topic, headings, fixed } of movedFormats) {
+    const text = await read(`${skill}/SKILL.md`);
+    const target = await read(`polyforge/verbs/${topic}.md`);
+    assert.match(text, new RegExp(`pf help ${topic}`), `${skill} points to pf help ${topic}`);
+    for (const heading of headings) {
+      assert.ok(target.includes(heading), `${topic} keeps ${heading}`);
+      assert.ok(!text.includes(heading), `${skill} no longer keeps ${heading}`);
+    }
+    for (const shape of fixed) {
+      assert.ok(target.includes(shape), `${topic} keeps ${shape}`);
+      assert.ok(!text.includes(shape), `${skill} no longer keeps ${shape}`);
+    }
+  }
+  const talk = await read('ticket-talk/SKILL.md');
+  const file = await read('polyforge/verbs/file.md');
+  const submit = await read('polyforge/verbs/submit.md');
+  for (const topic of ['file', 'submit']) {
+    assert.match(talk, new RegExp(`pf help ${topic} --full`));
+  }
+  for (const shape of ['结论：通过｜改后通过｜退回', '审查方式：智能体｜子代理｜会话自查', '里面不能有一级、二级标题']) {
+    assert.ok(submit.includes(shape), `submit.md keeps ${shape}`);
+    assert.ok(!talk.includes(shape), `ticket-talk no longer keeps ${shape}`);
+  }
+
+  const cited = /(?:skills\/[a-z-]+\/SKILL\.md|ticket-talk|lane-authoring|project-onboarding|agent-authoring|output-format)[^\n]{0,80}(?:第\s*\d+\s*步|step\s+\d+)|(?:第\s*\d+\s*步|step\s+\d+)[^\n]{0,80}(?:skills\/[a-z-]+\/SKILL\.md|ticket-talk|lane-authoring|project-onboarding|agent-authoring|output-format)/i;
+  for (const rel of await readdir(skills, { recursive: true })) {
+    if (!rel.endsWith('.md')) continue;
+    const lines = (await read(rel)).split('\n');
+    for (const [i, line] of lines.entries()) {
+      assert.doesNotMatch(line, cited, `${rel}:${i + 1} cites a section number: ${line}`);
+    }
+  }
 });
 
 test('every skill under skills/ is listed in the runtime, packaging, build, release and test-fixture lists', async () => {

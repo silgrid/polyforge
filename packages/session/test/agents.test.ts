@@ -1,4 +1,4 @@
-// carries: packages/session/src/agents.ts
+// carries: packages/session/src/agents.ts, skills/polyforge/verbs/agent-format.md
 import assert from 'node:assert/strict';
 import { execFile, execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -307,6 +307,18 @@ test('the examples of the authoring skill save as they are', async t => {
     assert.deepEqual(saved, { ...JSON.parse(agent), prompt, builtin: false });
   }
   assert.deepEqual(reopen().filter(agent => !agent.builtin).map(({ name }) => name), ['开发', '代审']);
+});
+
+test('the settings examples of the agent format article save as they are', async t => {
+  const { drafts, reopen } = home(t), { place, change } = drafts();
+  const format = readFileSync(new URL('../../../skills/polyforge/verbs/agent-format.md', import.meta.url), 'utf8');
+  const examples = [...format.matchAll(/^```json\n([\s\S]*?)^```$/gm)].map(match => JSON.parse(match[1]!) as Record<string, unknown>);
+  assert.ok(examples.length >= 2);
+  for (const example of examples) {
+    const agent = JSON.stringify('name' in example ? example : { name: '写', ...example });
+    await change({ kind: 'user' }, { action: 'draft-save', id: place({ agent, prompt: '写' }).id });
+  }
+  assert.equal(reopen().filter(agent => !agent.builtin).length, examples.length);
 });
 
 test('an agent keeps its models in order', async t => {
