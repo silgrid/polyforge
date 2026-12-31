@@ -43,14 +43,14 @@ node tools/gate/result.mjs verify --public-key tools/gate/release-public.pem --c
 
 - 复用：一组的指纹 = 该组在 `groups.tsv` 的行 + HEAD 的已跟踪文件（减去该组排除的路径）+ 工具链与环境行（`tools/release/lib/toolchain-fingerprint.sh`）。本机以前某次记录里这组的指纹相同且各项全 0，就整组拿过来，记录写明来源；`--no-reuse` 全跑。`tools/gate/` 自己改了，指纹都变。
 - **只跑改过的 spec**（`lib/browser-part.sh`）：`G8.test-browser` 要重跑时，先看最新的一份工具链相同、改动判断得了的记录。从那次到现在，它的输入里只有 `apps/desktop/test/` 的 `*.spec.ts` 变了，就只跑变了的文件和那次红过的文件（整个文件跑），其余用那次的结果；`G8.verify.log` 里有一行「test-browser 只跑 N 个文件：…」。那次红的是哪几个，从它的日志读。下面任何一种都全跑：产品代码、共用夹具或 `playwright.config.ts` 变了，删了或改名了 spec，改过的 spec 文件名里有字母、数字、`_`、`-`、`.`、`/` 以外的字符（Playwright 把它当正则），那次红的有一条不是写在 `*.spec.ts` 里，那次是红的或偶发而日志不在了、说不清每条都跑过或没有红的，那次是偶发而这次带 `--release`，带 `--no-reuse`。命令带 `--forbid-only`：留着 `.only` 的一轮当场红，不会把没跑的当成上一轮的绿结果。
-- G8.verify 里的核心验证按负载决定并行还是串行：门禁的 `lib/g8.sh` 把 `VERIFY_PARALLEL_MAX_LOAD` 设为 CPU 数的 1.5 倍（本机 48），外部已经设的值优先；发布的 verify 仍用它自己的默认（CPU 数的 3/4）；退回串行时浏览器测试也用 8 个 worker（`VERIFY_BROWSER_WORKERS`），和并行时一样。
+- G8.verify 里的核心验证按负载决定并行还是串行：门禁的 `lib/g8.sh` 把 `VERIFY_PARALLEL_MAX_LOAD` 设为 CPU 数的 1.5 倍（本机 48），外部已经设的值优先；发布的 verify 仍用它自己的默认（CPU 数的 3/4）；门禁的 `VERIFY_BROWSER_WORKERS` 默认 16。`CLIENT_BROWSER_LATE_AFTER` 让后 8 路等 `g2` 和 `g365` 完成，并行验证时还等其余验证项。父进程按表顺序等各路退出，写 `results/.lane.<路名>`，被杀的路也写。
 - **自测看不到 `apps/desktop/test` 和 `apps/station/test`**，所以只改这两个目录时它用以前的绿结果。要读它们的检查放 `tools/release/test/repo-checks.sh`（Q 每次跑）：放进自测，读某个文件会红，先列目录再逐个检查则是空过，不会红。
 - 不在门禁里的：ELD 性能（`conformance/go/e6xval/run.sh`，只出数字，按需手测）。
 - `G8.unit-packages` 是展开入口：`lib/packages.mjs` 自己列出有 `test:unit` 的工作区，去掉 `apps/desktop`、`apps/station`（verify 的项跑它们）。它用 `.polyforge/arch.tsv` 的直接与间接依赖（含隐式底层、`ui-*`、`/model` 和尚未消除的越界边），哈希本包及闭包的 HEAD 路径、模式、对象和工具链环境。包外共享输入、未分类包保守计入，未分类的工作区看全树。只取指纹匹配且退出码为 0 的项。
 - `packages/contract/test/reach.test.ts` 只在 `G8.unit-contract` 运行；它枚举其他包的路由，指纹额外计入所有包的 `src/**/*.ts`。`G6.entry` 独立覆盖正式入口，`G3.kill9` 不由单测代替。
 - Playwright 在同一次 verify 内按领域拆为项目，共用 workers 和各自的夹具槽。单跑某领域：`npm run test:browser -- --project='*-ui-session'`。不传项目过滤即全跑，verify 的 `test-browser` 仍按整套记结果。
 - `SC.replay` 运行 `node --conditions=source tools/scenario/run.mjs --scenario all --times 3`，由场景入口核对十个场景的稳定性，降级为手动参考（owner 12-14：真模型场景回放不再作发版门禁）：只在 `gate.sh --groups SC` 手动跑，缺入口或非零退出都只进日志，不拦发版。
-- 并行：`queue` 行串行先跑（`before` 声明 prep、Q、G0、AU），之后各 `lane` 同时跑：G2、G3→G6→G5、G8.verify→G8.unit-packages、G8.typecheck-all→KIT；一路失败或中途退出时其他路照常跑完，缺失的选中项记为失败，最后按表顺序合并并列出全部失败项；中断时按进程树逐路结束子进程，不向自己的进程组发信号；`gate_run_item` 是一项的唯一入口，只在 `--groups` 选中的组上跑（prep 总是先跑），未选中的组/项不写结果与记录。
+- 并行：`queue` 行串行先跑（`before` 声明 prep、Q、G0、AU），之后各 `lane` 同时跑：G2、G3→G6→G5→G8.unit-packages、G8.verify、G8.typecheck-all→KIT、SC；一路失败或中途退出时其他路照常跑完，缺失的选中项记为失败，最后按表顺序合并并列出全部失败项；中断时按进程树逐路结束子进程，不向自己的进程组发信号；`gate_run_item` 是一项的唯一入口，只在 `--groups` 选中的组上跑（prep 总是先跑），未选中的组/项不写结果与记录。
 
 ## 偶发：红的测试单独复跑
 

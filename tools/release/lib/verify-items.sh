@@ -268,11 +268,31 @@ verify_items_run() {
   say "核心验证 ${#lanes[@]} 路并行（负载 $load ≤ $max）：$shown"
   exec {lock}>> "$HEAVY_LOCK"
   flock "$lock"
+  local browser_pid='' late
   for lane in "${lanes[@]}"; do
-    ( for name in $lane; do VERIFY_LOCK_HELD=1 VERIFY_BROWSER_WORKERS=${VERIFY_BROWSER_WORKERS:-8} verify_item "$name" "$src" "$work"; done ) &
-    pids+=($!)
+    late=''
+    if [[ $lane == test-browser && -n ${CLIENT_BROWSER_LATE_AFTER:-} ]]; then
+      late="$CLIENT_BROWSER_LATE_AFTER:$VERIFY_OUT/others-done"
+    fi
+    (
+      if [[ -n $late ]]; then
+        export CLIENT_BROWSER_LATE_AFTER="$late"
+      fi
+      for name in $lane; do
+        VERIFY_LOCK_HELD=1 VERIFY_BROWSER_WORKERS=${VERIFY_BROWSER_WORKERS:-8} verify_item "$name" "$src" "$work"
+      done
+    ) &
+    if [[ -n $late ]]; then
+      browser_pid=$!
+    else
+      pids+=($!)
+    fi
   done
   wait "${pids[@]}"
+  if [[ -n $browser_pid ]]; then
+    : > "$VERIFY_OUT/others-done"
+    wait "$browser_pid"
+  fi
   exec {lock}>&-
   return 0
 }
