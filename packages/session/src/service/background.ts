@@ -21,8 +21,11 @@ export function createBackground({ store, hostFor, hostOf, worktreeRoots }: Back
     const { session, task: taskId, part, method, verify, body } = call;
     const { id } = session;
     requireWorkflowHostSession(_principal, session);
-    if ((session.harness === 'claude' && (part === 'transcript' || part === 'detach')) || (session.harness === 'antigravity' && part === 'transcript') ||
-        ((session.harness === 'claude' || session.harness === 'codex') && (part === 'output' || part === 'stop'))) {
+    if (
+      (session.harness === 'claude' && (part === 'transcript' || part === 'detach'))
+      || (session.harness === 'antigravity' && part === 'transcript')
+      || ((session.harness === 'claude' || session.harness === 'codex') && (part === 'output' || part === 'stop'))
+    ) {
       if (part === 'detach') {
         if (method !== 'POST') throw refused(405, 'Method not allowed.');
         verify();

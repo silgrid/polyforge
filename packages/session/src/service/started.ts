@@ -12,7 +12,9 @@ type StartedDeps = {
 
 export function createStarted({ options, store, calledOf, refuseChanging, stopFor }: StartedDeps) {
   const archiving = new Map<string, Promise<unknown>>();
-  const started = (id: string) => [...store.sessions.values()].filter(row => row.startedBy === id && (!row.archived || archiving.has(row.id)));
+  const started = (id: string) => [...store.sessions.values()].filter(
+    row => row.startedBy === id && (!row.archived || archiving.has(row.id)),
+  );
   type OpenTasks = (id: string) => string[];
   const waited = (id: string, openTasks: OpenTasks) => started(id).filter(row => openTasks(row.id).length).map(calledOf);
 
@@ -31,11 +33,14 @@ export function createStarted({ options, store, calledOf, refuseChanging, stopFo
     if (left.flat().length) throw refused(409, left.flat().join('\n'));
   }
 
-  const ending = (item: Session, act: () => Promise<void>, why?: string) => item.startedBy && options.onEnding ? options.onEnding(item, act, why) : act();
+  const ending = (item: Session, act: () => Promise<void>, why?: string) => (
+    item.startedBy && options.onEnding ? options.onEnding(item, act, why) : act()
+  );
 
   /** One of the sessions this one started, by address, id or name. */
   function startedNamed(id: string, wanted: string): { id: string; name: string } {
-    const all = started(id).filter(row => !archiving.has(row.id)), known = store.heir(wanted.replace(/^agent:|@localhost$/gu, ''));
+    const all = started(id).filter(row => !archiving.has(row.id));
+    const known = store.heir(wanted.replace(/^agent:|@localhost$/gu, ''));
     const list = (rows: Session[]) => rows.map(row => `${calledOf(row)}（agent:${row.id}@localhost）`).join('；');
     if (!all.length) throw refused(404, '你没有派出去的会话。');
     const found = all.filter(row => row.id === known || calledOf(row) === wanted);
