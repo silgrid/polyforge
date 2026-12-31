@@ -3,6 +3,7 @@ import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Page } from '@playwright/test';
 import { fakeMacApp } from './fake-bridges.ts';
 import { signIn } from './page-fixture.ts';
+import { advanceClock, flushPage, installFakeClock } from './page-requests.ts';
 import { emit, open } from './session-quiet.ts';
 
 const shots = process.env.CONN_BAR_SHOTS;
@@ -47,21 +48,40 @@ async function leases(request: APIRequestContext) {
 }
 async function backByItself(page: Page, request: APIRequestContext) {
   await request.post('/__fixture/drop', { data: { id: 'seed-pi', failures: 0 } });
-  await expect(bar(page)).toHaveText('已重新连接', { timeout: 15_000 });
+  const restored = bar(page);
+  for (let step = 0; step < 30; step++) {
+    if (await restored.textContent().catch(() => '') === '已重新连接') break;
+    await page.clock.runFor(500);
+    await flushPage(page);
+  }
+  await expect(restored).toHaveText('已重新连接', { timeout: 15_000 });
 }
 const firstSeen = (page: Page) => page.evaluate(() => (window as Window & { __pfBarSeen?: number }).__pfBarSeen ?? null);
 
 test('a dropped stream that is back within 2 s shows no bar and no notice in the session', async ({ page, request }) => {
+  await installFakeClock(page);
   await runningSession(page);
+  const before = await leases(request);
+  let watches = 0;
+  page.on('response', res => { if (new URL(res.url()).pathname.endsWith('/watch')) watches++; });
+  const watchesBefore = watches;
   await request.post('/__fixture/drop', { data: { id: 'seed-pi', failures: 1, missedText: '断线期间完成的消息' } });
+  for (let step = 0; step < 10 && await leases(request) === before; step++) {
+    await page.clock.runFor(350);
+    await flushPage(page);
+  }
+  await expect.poll(() => watches).toBeGreaterThan(watchesBefore);
+  await flushPage(page);
+  await page.clock.runFor(1_000);
   await expect(page.getByText('断线期间完成的消息', { exact: true })).toHaveCount(1);
   await expect(page.getByText(/实时事件已连接/)).toBeAttached();
-  await page.waitForTimeout(3_500);
+  await advanceClock(page, 3_500);
   expect(await firstSeen(page), 'the bar never showed').toBeNull();
   await expect(page.getByText(oldNotices)).toHaveCount(0);
 });
 
 test('a long drop shows the one bar without a retry button and the session comes back by itself', async ({ page, request }) => {
+  await installFakeClock(page);
   await fakeMacApp(page, undefined, ({ rows }) => {
     const seen: boolean[] = [];
     Object.assign(window, { __reported: seen });
@@ -74,6 +94,7 @@ test('a long drop shows the one bar without a retry button and the session comes
   const dropped = await now(page);
   const before = await leases(request);
   await request.post('/__fixture/drop', { data: { id: 'seed-pi', failures: 99 } });
+  await advanceClock(page, 2_500, { heartbeat: null, stepMs: 500 });
   await expect(bar(page)).toHaveText(new RegExp(`^${barText}`));
   expect((await firstSeen(page))! - dropped, 'not before 2 s').toBeGreaterThanOrEqual(1_900);
   await expect(bar(page)).toHaveAttribute('data-sources', /\bsession\b/);
@@ -92,11 +113,16 @@ test('a long drop shows the one bar without a retry button and the session comes
   await expect(bar(page).getByRole('button')).toHaveCount(1);
   if (shots) await page.screenshot({ path: `${shots}/after-desktop-1280-down.png` });
 
+  for (let step = 0; step < 30 && await leases(request) < before + 4; step++) {
+    await page.clock.runFor(1_500);
+    await flushPage(page);
+  }
   await expect.poll(() => leases(request), { timeout: 15_000 }).toBeGreaterThanOrEqual(before + 4);
   await backByItself(page, request);
   await expect.poll(() => page.evaluate(() => (window as Window & { __reported?: boolean[] }).__reported)).toContain(false);
   await expect(page.locator('[data-streaming]')).toContainText('流式');
   if (shots) await page.screenshot({ path: `${shots}/after-desktop-1280-restored.png` });
+  await advanceClock(page, 4_000);
   await expect(bar(page)).toHaveCount(0, { timeout: 4_000 });
   await emit(request, 'seed-pi', { type: 'message_update', assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta: '，接着写' } });
   await expect(page.locator('[data-streaming]')).toContainText('接着写');
@@ -105,6 +131,7 @@ test('a long drop shows the one bar without a retry button and the session comes
 });
 
 test('the system going offline shows the bar; coming back online reconnects without a click', async ({ page, context, request }) => {
+  await installFakeClock(page);
   await runningSession(page, `http://${remoteName}:${port}`);
   // Dispatched by hand: with only loopback navigator.onLine is false from the start and setOffline fires no event.
   const system = (type: 'offline' | 'online') => page.evaluate(name => { window.dispatchEvent(new Event(name)); }, type);
@@ -114,15 +141,17 @@ test('the system going offline shows the bar; coming back online reconnects with
   await expect(bar(page)).toHaveText(new RegExp(`^${barText}`));
   await expect(bar(page)).toHaveAttribute('data-sources', /\bbrowser\b/);
   await expect(page.getByText(oldNotices)).toHaveCount(0);
-  await page.waitForTimeout(1_000);
+  await advanceClock(page, 1_000, { heartbeat: null });
   await context.setOffline(false);
   await system('online');
   await expect(bar(page)).toHaveText('已重新连接');
   await expect(page.locator('[data-streaming]')).toContainText('流式');
+  await advanceClock(page, 4_000);
   await expect(bar(page)).toHaveCount(0, { timeout: 4_000 });
 });
 
 test('a remote Mac host\'s down bar offers 检查, opening the check window with the firewall hint', async ({ page, request }) => {
+  await installFakeClock(page);
   type Fixture = Window & { __reported?: boolean[]; __checkCalls?: unknown[] };
   await fakeMacApp(page, undefined, ({ rows }) => {
     const reported: boolean[] = [], checks: unknown[] = [];
@@ -147,6 +176,7 @@ test('a remote Mac host\'s down bar offers 检查, opening the check window with
   await page.getByRole('button', { name: '发送', exact: true }).click();
   await expect(page.locator('[data-streaming]')).toContainText('流式');
   await request.post('/__fixture/drop', { data: { id: 'seed-pi', failures: 99 } });
+  await advanceClock(page, 2_500, { heartbeat: null, stepMs: 500 });
   await expect(bar(page)).toHaveText(new RegExp(`^${barText}`));
   await expect.poll(() => page.evaluate(() => (window as Fixture).__reported)).toContain(true);
   await bar(page).getByRole('button', { name: '检查', exact: true }).click();
@@ -190,19 +220,33 @@ for (const [how, { answer, lose, giveBack }] of Object.entries(lost)) {
       await page.clock.runFor(ms);
       await expect.poll(() => leases(request), { message: 'a new try' }).toBeGreaterThan(tries);
       await expect.poll(() => answers).toBeGreaterThan(answered);
-      await page.waitForTimeout(200);
+      await flushPage(page);
+      await page.waitForTimeout(30);
     };
+    const dropped = await leases(request);
+    const beforeDrop = answers;
     expect((await lose(request)).ok()).toBe(true);
-    await page.waitForTimeout(500);
+    for (let step = 0; step < 10 && await leases(request) === dropped; step++) {
+      await page.clock.runFor(400);
+      await flushPage(page);
+    }
+    await expect.poll(() => answers).toBeGreaterThan(beforeDrop);
+    await flushPage(page);
+    await page.waitForTimeout(30);
     for (let n = 0; n < 8; n++) await pass(10_500);
     let tries = await leases(request);
+    const beforeAlign = answers;
     while (await leases(request) === tries) {
       await page.clock.runFor(500);
-      await page.waitForTimeout(200);
+      await flushPage(page);
     }
+    await expect.poll(() => answers).toBeGreaterThan(beforeAlign);
+    await flushPage(page);
+    await page.waitForTimeout(30);
     tries = await leases(request);
     await page.clock.runFor(9_000);
-    await page.waitForTimeout(500);
+    await flushPage(page);
+    await page.waitForTimeout(30);
     expect(await leases(request), 'no try within 9 s').toBe(tries);
     await pass(1_500);
     expect(await leases(request), 'one try at 10 s').toBe(tries + 1);
@@ -230,8 +274,22 @@ async function triedSlowly(page: Page, request: APIRequestContext, lose: () => P
     }).observe(document, { subtree: true, childList: true, characterData: true });
   });
   const before = await leases(request);
+  let watches = 0;
+  page.on('response', res => { if (new URL(res.url()).pathname.endsWith('/watch')) watches++; });
   await lose();
-  await page.waitForTimeout(8_000);
+  for (let step = 0; step < 10 && await leases(request) === before; step++) {
+    await page.clock.runFor(350);
+    await flushPage(page);
+  }
+  let elapsed = 350;
+  while (elapsed < 8_000) {
+    const seen = watches;
+    const step = Math.min(500, 8_000 - elapsed);
+    await page.clock.runFor(step);
+    elapsed += step;
+    if (await leases(request) > before + seen) await expect.poll(() => watches).toBeGreaterThan(seen);
+    await flushPage(page);
+  }
   const tries = await leases(request) - before;
   expect(tries).toBeGreaterThanOrEqual(3);
   expect(tries).toBeLessThanOrEqual(6);
@@ -241,6 +299,7 @@ async function triedSlowly(page: Page, request: APIRequestContext, lose: () => P
 }
 
 test('a watch the host keeps refusing is tried ever more slowly, the bar never saying it is back', async ({ page, request }) => {
+  await installFakeClock(page);
   const task = { taskId: 'build', kind: 'bash', label: 'npm run build', status: 'running', startedAt: Date.now() - 5_000 };
   expect((await request.post('/__fixture/background', { data: { id: 'seed-claude', task } })).ok()).toBe(true);
   await open(page, /^Claude 历史/);
@@ -250,6 +309,7 @@ test('a watch the host keeps refusing is tried ever more slowly, the bar never s
 });
 
 test('an idle session with a message waiting tries a refusing host ever more slowly, and sends it once', async ({ page, request }) => {
+  await installFakeClock(page);
   await open(page, /^Pi 历史/);
   await expect(page.getByText('Pi 历史回答')).toBeVisible();
   await triedSlowly(page, request, async () => {
@@ -259,6 +319,11 @@ test('an idle session with a message waiting tries a refusing host ever more slo
   });
   await expect(bar(page)).toContainText('1 条消息待发送');
   await request.post('/__fixture/drop', { data: { id: 'seed-pi', failures: 0 } });
+  for (let step = 0; step < 20; step++) {
+    if (await page.locator('[data-streaming]').isVisible().catch(() => false)) break;
+    await page.clock.runFor(1_000);
+    await flushPage(page);
+  }
   await expect(page.locator('[data-streaming]')).toContainText('流式', { timeout: 15_000 });
   const trace = await (await request.get('/__fixture/trace')).json() as { type?: string }[];
   expect(trace.filter(entry => entry.type === 'prompt'), 'sent once').toHaveLength(1);

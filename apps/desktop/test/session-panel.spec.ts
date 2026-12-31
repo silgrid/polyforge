@@ -5,6 +5,7 @@ import type { Server } from 'node:http';
 import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Locator, Page } from '@playwright/test';
 import { button, expectFinger, missed } from './finger-target.ts';
+import { advanceClock, installFakeClock } from './page-requests.ts';
 import { runningButton, runningList } from './running-popover.ts';
 import { createServer as createVite } from 'vite';
 import type { ViteDevServer } from 'vite';
@@ -293,6 +294,7 @@ test('workflow editor slot opens its session: a permission that says why it is f
 });
 
 test('record mode closes its watch when the lease answers not-running, then polls less often', async ({ page, request }) => {
+  await installFakeClock(page);
   expect((await request.post(`${origin}/__fixture/reset`, { data: { sessions: [
     { id: 'step-1', name: '步骤会话', kind: 'step', harness: 'pi' } ] } })).ok()).toBe(true);
   let leaseCalls = 0;
@@ -308,12 +310,14 @@ test('record mode closes its watch when the lease answers not-running, then poll
   const watches = async () => (await trace()).filter(entry => /\/watch$/.test(entry.pathname ?? '') && entry.session === 'step-1').length;
   const closes = async () => (await trace()).filter(entry => /\/close$/.test(entry.pathname ?? '')).length;
   expect((await request.post(`${origin}/__fixture/emit`, { data: { id: 'step-1', event: { type: 'agent_start' } } })).ok()).toBe(true);
+  await advanceClock(page, 2_500, { heartbeat: `${origin}/__fixture/heartbeat`, stepMs: 1_000 });
   await expect.poll(watches, { timeout: 8_000 }).toBeGreaterThan(0);
   refused = true;
+  await advanceClock(page, 3_000, { heartbeat: `${origin}/__fixture/heartbeat`, stepMs: 1_000 });
   await expect.poll(closes, { timeout: 8_000 }).toBeGreaterThan(0);
   const count = leaseCalls;
   const opened = await watches();
-  await page.waitForTimeout(3_200);
+  await advanceClock(page, 3_200, { heartbeat: `${origin}/__fixture/heartbeat`, stepMs: 1_600 });
   expect(leaseCalls).toBe(count);
   expect(await watches()).toBe(opened);
 });

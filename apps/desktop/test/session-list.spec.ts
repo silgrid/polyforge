@@ -4,6 +4,7 @@ import type { APIRequestContext, Page, Request } from '@playwright/test';
 import { letterText } from '@polyforge/contract';
 import { plainSession } from './new-session.ts';
 import { signIn } from './page-fixture.ts';
+import { advanceClock, flushPage, installFakeClock, sendHeartbeat } from './page-requests.ts';
 import { factProblems } from './row-facts.ts';
 
 const rail = (page: Page) => page.getByRole('complementary', { name: '会话导航' });
@@ -484,8 +485,9 @@ async function openPi(page: Page, request: APIRequestContext, running: boolean) 
 }
 async function pass(page: Page, ms: number, step = 3_000) {
   for (let left = ms; left > 0; left -= step) {
+    await sendHeartbeat(page);
     await page.clock.runFor(Math.min(step, left));
-    await page.waitForTimeout(80);
+    await flushPage(page);
   }
 }
 
@@ -517,7 +519,7 @@ test('a host that refuses the status once: the session says so until it answers,
 
 for (const [when, running, wait] of [['idle', false, 0], ['running', true, 0], ['its link already lost', false, 1_500]] as const) {
   test(`a host that refuses the status of a deleted session, ${when}: a message sent there says 未送达 with the reason`, async ({ page, request }) => {
-    if (running) await page.clock.install();
+    await installFakeClock(page);
     await openPi(page, request, running);
     await page.evaluate(() => {
       const seen: string[] = [];
@@ -528,7 +530,7 @@ for (const [when, running, wait] of [['idle', false, 0], ['running', true, 0], [
       }).observe(document, { subtree: true, childList: true, characterData: true });
     });
     await deleteElsewhere(page);
-    await page.waitForTimeout(wait);
+    if (wait) await advanceClock(page, wait);
     await composer(page).fill('删掉以后发的');
     await page.getByRole('button', { name: running ? '引导' : '发送', exact: true }).click();
     const undelivered = page.getByText(/未送达：.*Session not found/);
@@ -538,7 +540,7 @@ for (const [when, running, wait] of [['idle', false, 0], ['running', true, 0], [
       await expect(undelivered).toHaveCount(0);
       await expect(undelivered).toHaveCount(1, { timeout: 5_000 });
     }
-    await page.waitForTimeout(8_000);
+    await advanceClock(page, 8_000);
     await expect(undelivered).toHaveCount(1);
     expect(await page.evaluate(() => (window as Window & { __bars?: string[] }).__bars)).toEqual([]);
     if (!running) return;

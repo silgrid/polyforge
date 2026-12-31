@@ -1,6 +1,57 @@
+import { expect } from '@playwright/test';
 import type { Page, Request } from '@playwright/test';
 
 export type PageRequest = { method: string; path: string };
+
+export async function installFakeClock(page: Page, { abortTimeout = false } = {}) {
+  // Playwright's fake clock drops performance.getEntriesByType, which reload-place.ts reads.
+  await page.addInitScript(() => {
+    const getEntriesByType = performance.getEntriesByType.bind(performance);
+    Object.defineProperty(window, '__pfGetEntriesByType', { value: getEntriesByType, configurable: true });
+  });
+  await page.clock.install();
+  await page.addInitScript(() => {
+    const saved = (window as Window & { __pfGetEntriesByType?: typeof performance.getEntriesByType }).__pfGetEntriesByType;
+    if (saved) Object.defineProperty(performance, 'getEntriesByType', { value: saved, configurable: true });
+  });
+  if (!abortTimeout) return;
+  // Playwright's fake clock does not drive AbortSignal.timeout.
+  await page.addInitScript(() => {
+    AbortSignal.timeout = ms => {
+      const controller = new AbortController();
+      setTimeout(() => controller.abort(new DOMException('timed out', 'TimeoutError')), ms);
+      return controller.signal;
+    };
+  });
+}
+
+export async function flushPage(page: Page) {
+  await page.evaluate(() => new Promise<void>(resolve => {
+    const channel = new MessageChannel();
+    channel.port1.onmessage = () => resolve();
+    channel.port2.postMessage(0);
+  }));
+}
+
+export async function sendHeartbeat(page: Page, url = '/__fixture/heartbeat') {
+  expect((await page.request.post(url)).ok(), url).toBe(true);
+}
+
+export async function advanceClock(page: Page, ms: number, { heartbeat = '/__fixture/heartbeat' as string | null, stepMs = 4_000 } = {}) {
+  for (let left = ms; left > 0; left -= stepMs) {
+    if (heartbeat) await sendHeartbeat(page, heartbeat);
+    await page.clock.runFor(Math.min(stepMs, left));
+    await flushPage(page);
+  }
+}
+
+export async function stepListPoll(page: Page, { heartbeat = '/__fixture/heartbeat' as string | null, intervalMs = 5_000 } = {}) {
+  if (heartbeat) await sendHeartbeat(page, heartbeat);
+  const response = page.waitForResponse(res => new URL(res.url()).pathname === '/api/sessions' && res.ok());
+  await page.clock.runFor(intervalMs);
+  await response;
+  await flushPage(page);
+}
 
 export function recorder(page: Page) {
   const seen: PageRequest[] = [];

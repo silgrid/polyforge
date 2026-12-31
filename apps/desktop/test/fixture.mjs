@@ -1205,6 +1205,12 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
       if (pathname === '/__fixture/streams' && method === 'GET') {
         return json(response, [...streams.values()].map(page => Object.fromEntries(page.channels)));
       }
+      if (pathname === '/__fixture/heartbeat' && method === 'POST') {
+        for (const { response: stream } of streams.values()) {
+          if (!stream.writableEnded) event(stream, { type: 'heartbeat' });
+        }
+        return json(response, { ok: true, count: streams.size });
+      }
       if (pathname === '/__fixture/harness-finish' && method === 'POST') {
         const row = harnesses?.get(input?.harness);
         if (row?.updateStatus === 'updating') {

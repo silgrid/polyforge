@@ -117,6 +117,13 @@ async function control(req, res, url) {
     case '/__conn/cut':
       for (const socket of sockets) if (socket !== req.socket) socket.destroy();
       return answer(res, 200, { ok: true });
+    case '/__conn/heartbeat':
+      if (!silent) {
+        for (const flow of streamsOpen) {
+          if (!flow.res.writableEnded) flow.res.write(`data: ${JSON.stringify({ type: 'heartbeat' })}\n\n`);
+        }
+      }
+      return answer(res, 200, { ok: true, count: streamsOpen.size });
     case '/__conn/lose':
       lose = input.path;
       return answer(res, 200, { ok: true });
