@@ -41,7 +41,7 @@ import { useClientState } from '@polyforge/ui/kit/state';
 import { usePullRefresh } from '@polyforge/ui/kit/browser';
 import type { ClientState, SidePanelChoice } from '@polyforge/ui/kit/state';
 import { call, hostBackground, onHostBackground } from '@polyforge/ui/kit/browser';
-import { useAgents, type AgentsClient, type AgentStart } from '@polyforge/ui/session/agents';
+import { onDutyRow, useAgents, type AgentsClient, type AgentStart } from '@polyforge/ui/session/agents';
 import { backgroundSessions, sessionActivity, sessionsInView, withStarted } from '@polyforge/ui/session/model';
 import { agentsKey, directoryLabel, groupKey, groupLabel, groupSessions, heirOf, placeLabel, removedWorkspaceLabel, starterOf, stepStarter, workspaceKey } from '@polyforge/ui/session/model';
 import { invalidateSessionOptions, useHarnessSetup } from '@polyforge/ui/models';
@@ -430,7 +430,9 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
       return reply;
     },
   } : undefined, [transport, settingsScope]);
-  useAgents(agentsClient);
+  const { reload: rereadAgents } = useAgents(agentsClient);
+  const liaison = onDutyRow(all, 'liaison');
+  useEffect(rereadAgents, [liaison?.id, liaison?.outdated]);
   const managedConnections = useWorkstationConnections(settingsScope, Boolean(settings));
   const usersAccess = useUsersAccess(settingsScope, Boolean(connection) && Boolean(settings));
   const connections = managedConnections.rows;

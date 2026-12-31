@@ -282,6 +282,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
     try {
       const next = await handOver.run(session, `${offer.tried.at(-1)!.model} 用不了了（${offer.tried.at(-1)!.why}），换你接着做。这份说明是主机写的。\n\n${text}${words && `\n\n最后说到：\n\n${words}`}`, harness, requested ?? {});
       chain.taken(session.id, next.id);
+      if (outdatedLiaison()(next)) auto.follow(session.id, next.id);
       return next;
     } catch (error) {
       await chain.refused(session, error instanceof PfError ? error.detail : String(error));

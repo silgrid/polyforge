@@ -63,10 +63,10 @@ export async function talkingWorld(t: TestContext) {
   const agent = 'liaison';
   const change = (input: object) => w.services.sessions.agents.change(owner, input as never);
 
-  async function handOver(id: string) {
+  async function handOver(id: string, text?: string) {
     await w.services.sessions.command(owner, {
       session: w.services.sessions.store.sessions.get(id)!,
-      input: { type: 'handover' }, images: [], verify() {}, admitWrite() {},
+      input: { type: 'handover', text }, images: [], verify() {}, admitWrite() {},
     } as never);
   }
   async function writing(id: string) {

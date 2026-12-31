@@ -1,7 +1,7 @@
 // carries: packages/ui/src/session/agents/LiaisonRestart.tsx, packages/ui/src/session/agents/AgentMenu.tsx, packages/ui/src/session/agents/page/*, packages/ui/src/session/Handover.tsx, packages/ui/src/messaging/Liaison.tsx, packages/ui/src/messaging/TeamMessages.tsx, packages/ui/src/kit/requests/page-client.ts, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx
 import { expect as quick, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { box, button, changes, content, detail, history, inUse, list, models, prepare, row, save, told, version } from './agents-fixture.ts';
+import { box, button, changes, content, detail, history, inUse, list, model, models, prepare, row, save, told, version } from './agents-fixture.ts';
 import { finishRestart, handoverOf, liaisonHost, pending, restart, routeLetters, talk } from './liaison-fixture.ts';
 import { signIn } from './page-fixture.ts';
 import { shot } from './run-world.ts';
@@ -104,6 +104,64 @@ test('a restart that comes to nothing says why and is tried again', async ({ pag
   await expect(strip).toContainText('主机没有回应。');
   await strip.getByRole('button', { name: '再试一次' }).click();
   await expect(step(page)).toHaveText('等手上的事做完');
+});
+
+test('one whose model fails is restarted with a note written by hand', async ({ page }) => {
+  await open(page);
+  await row(page, '联络员').click();
+  await changePrompt(page, '先说结论。');
+  await handoverOf(page, 'liaison-1', { failed: '402: usage limit' });
+  const strip = restart(detail(page));
+  await expect(strip.getByRole('button')).toHaveText(['自己写说明', '再试一次']);
+  await strip.getByRole('button', { name: '自己写说明' }).click();
+  const dialog = page.getByRole('dialog', { name: '交接给新会话' });
+  const note = dialog.getByRole('textbox', { name: '交接说明' });
+  await expect(note).toBeFocused();
+  await note.fill('还差一封没转。');
+  await shot(page, '电脑-联络员-自己写说明');
+  await page.route('**/api/agent/liaison-1', route => route.fulfill({ status: 409, json: { error: '新会话没起来。' } }), { times: 1 });
+  await dialog.getByRole('button', { name: '交接', exact: true }).click();
+  await expect(dialog.getByRole('alert')).toHaveText('新会话没起来。');
+  await expect(note).toHaveValue('还差一封没转。');
+  await dialog.getByRole('button', { name: '交接', exact: true }).click();
+  await told(page, '联络员换好了。');
+  await expect(dialog).toHaveCount(0);
+  await expect(strip).toHaveCount(0);
+  await expect(tags(page)).toHaveText(['值守', '改过']);
+});
+
+test('a spare that takes over before the restart is not told as restarted', async ({ page }) => {
+  await open(page);
+  await row(page, '联络员').click();
+  await button(page, '和它聊').click();
+  await changePrompt(page, '先说结论。');
+  await restart(detail(page)).getByRole('button', { name: '重启联络员' }).click();
+  await expect(step(page)).toHaveText('等手上的事做完');
+  const tried = [{ model: 'claude-opus-5-6（Claude Code）', why: '额度用完了' }];
+  await page.request.post('/__fixture/row', { data: { id: 'liaison-1', modelOut: { tried, next: { harness: 'pi' } } } });
+  const answer = await page.request.post('/api/agent/liaison-1', { data: { type: 'next_model' } });
+  const { sessionId } = await answer.json() as { sessionId: string };
+  await expect(talk(page)).toContainText('这份说明是主机写的。');
+  await expect(step(page)).toHaveText('等手上的事做完');
+  expect(await page.getByText('联络员换好了。').count()).toBe(0);
+  await finishRestart(page, sessionId);
+  await told(page, '联络员换好了。');
+  await expect(restart(detail(page))).toHaveCount(0);
+});
+
+test('a page left open shows what another device changed, at once and after its restart', async ({ page }) => {
+  await open(page);
+  await row(page, '联络员').click();
+  const elsewhere = async (...harnesses: string[]) => {
+    const change = { picks: { models: harnesses.map(harness => ({ harness })) } };
+    expect((await page.request.post('/api/settings/agents', { data: { action: 'change', id: 'liaison', change } })).ok()).toBe(true);
+  };
+  const first = model(page, '首选').getByRole('combobox', { name: 'Harness' }).locator('option:checked');
+  await elsewhere('pi');
+  await expect(first).toHaveText('Pi');
+  await elsewhere('claude');
+  await finishRestart(page, 'liaison-1');
+  await expect(first).toHaveText('Claude Code');
 });
 
 test('an update of the liaison is told on its page and not in the list', async ({ page }) => {

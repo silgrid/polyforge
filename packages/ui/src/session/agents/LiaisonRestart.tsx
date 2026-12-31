@@ -1,8 +1,8 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { Session } from '@polyforge/contract';
 import { Button, ErrorDetail, toast, useAction } from '@polyforge/ui/kit/components';
-import { HandoverSteps, type HandoverChange } from '../Handover.tsx';
+import { HandoverDialog, HandoverSteps, type HandoverChange } from '../Handover.tsx';
 
 export type HandOver = (session: Session, change: HandoverChange) => Promise<void>;
 
@@ -12,15 +12,26 @@ function useToldWhenDone(session?: Session) {
   const leaving = useRef<string>(undefined);
   useEffect(() => {
     if (!session) return;
-    if (leaving.current && leaving.current !== session.id) toast('联络员换好了。');
-    leaving.current = session.handover?.step && session.id;
+    const { id, outdated, handover } = session;
+    if (leaving.current && leaving.current !== id && !outdated) toast('联络员换好了。');
+    leaving.current = outdated || handover?.step ? id : undefined;
   }, [session]);
 }
 
 export function LiaisonRestart({ session, handOver }: { session?: Session; handOver: HandOver }) {
-  const asking = useAction();
+  const [writingFor, setWritingFor] = useState<string>();
   useToldWhenDone(session);
   if (!session) return null;
+  const { id } = session;
+  const confirm = (text: string) => handOver(session, { type: 'handover', text });
+  return <>
+    <RestartStrip session={session} handOver={handOver} onWrite={() => setWritingFor(id)} />
+    {writingFor === id && <HandoverDialog handover={{ timers: [], confirm, write: () => setWritingFor(undefined) }} />}
+  </>;
+}
+
+function RestartStrip({ session, handOver, onWrite }: { session: Session; handOver: HandOver; onWrite: () => void }) {
+  const asking = useAction();
   const { outdated, handover: { step, since, failed } = {} } = session;
   const send = (type: 'handover' | 'cancel_handover') => void asking.run(() => handOver(session, { type }));
   const strip = (state: 'stale' | 'going' | 'failed', children: ReactNode) =>
@@ -37,7 +48,10 @@ export function LiaisonRestart({ session, handOver }: { session?: Session; handO
   if (!outdated) return null;
   if (failed !== undefined) return strip('failed', <>
     <p role="alert"><strong>没换成：{failed}。</strong><span>原来的还在收信，用的是改之前的写法。</span></p>
-    <Button size="small" busy={asking.busy} onClick={() => send('handover')}>再试一次</Button>
+    <div className="session-handover-foot">
+      <Button size="small" onClick={onWrite}>自己写说明</Button>
+      <Button size="small" busy={asking.busy} onClick={() => send('handover')}>再试一次</Button>
+    </div>
   </>);
   return strip('stale', <>
     <p role="status"><strong>联络员改过了，重启后生效</strong></p>

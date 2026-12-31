@@ -1818,7 +1818,8 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
             if (row.quick) end(row);
             return json(response, { success: true, sessionId: id, harness, cwd: row.cwd });
           }
-          Object.assign(input, { type: 'handover', harness, text: `claude-opus-5-6（Claude Code） 用不了了（额度用完了），换你接着做。这份说明是主机写的。\n\n最后的要求：\n\n${row.asked}\n\n最后说到：\n\n再跑一遍测试\n\n还差一条。` });
+          const stands = isOutdated(row) && { began: row.began, handover: row.handover };
+          Object.assign(input, { type: 'handover', harness, stands, text: `claude-opus-5-6（Claude Code） 用不了了（额度用完了），换你接着做。这份说明是主机写的。\n\n最后的要求：\n\n${row.asked}\n\n最后说到：\n\n再跑一遍测试\n\n还差一条。` });
         }
         if (input?.type === 'handover') {
           const name = row.name ?? row.context[0].content[0].text, at = Date.now();
@@ -1827,6 +1828,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
           rows.set(next.id, next);
           Object.assign(row, { archived: true, handedTo: next.id, handover: undefined, running: false });
           next.handover = next.modelOut = next.messages = undefined;
+          Object.assign(next, input.stands);
           return json(response, { success: true, sessionId: next.id, harness: next.harness, cwd: next.cwd });
         }
         if (input?.type === 'extension_ui_response') {

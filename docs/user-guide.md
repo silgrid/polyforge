@@ -789,7 +789,11 @@ A change waits for a restart. Its page and its talk then say 「联络员改过�
 after a host upgrade that brings a new prompt. 「重启联络员」 lets it finish what it is at,
 write a note and go on in a new session with the new prompt; letters keep coming in, and
 those under 「未处理」 stay. 「先不换」 calls it off until the last step. If it comes to
-nothing, the old one goes on as before, and the reason stands beside 「再试一次」.
+nothing, the old one goes on as before, and the reason stands beside 「再试一次」. When its
+model works no more it cannot write that note: 「自己写说明」 lets you write it, and the new
+one starts at once on the models you chose. If a spare takes over while the restart waits,
+the restart goes on with the spare. A page left open reads the liaison again when that line
+comes or goes, and after a restart, whichever device did it.
 
 A letter that names a session goes straight into it, past the liaison. The agent that
 started a matter marks it done when it needs nothing more (`pf msg done`). What two

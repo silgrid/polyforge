@@ -44,6 +44,11 @@ async function changeAndRestart(page: Page) {
   await expect(restart(talk(page)).getByRole('alert')).toContainText('没换成：API Error: 529。');
   await fits(page);
   await shot(page, '手机-联络员-没换成');
+  await restart(talk(page)).getByRole('button', { name: '自己写说明' }).tap();
+  const dialog = page.getByRole('dialog', { name: '交接给新会话' });
+  await expect(dialog.getByRole('button', { name: '交接', exact: true })).toBeInViewport({ ratio: 1 });
+  await shot(page, '手机-联络员-自己写说明');
+  await dialog.getByRole('button', { name: '取消' }).tap();
   await restart(talk(page)).getByRole('button', { name: '再试一次' }).tap();
   await finishRestart(page, 'liaison-1');
   await expect(restart(talk(page))).toHaveCount(0);

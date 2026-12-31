@@ -48,14 +48,16 @@ export function HandoverPopover({ handover, onGone }: { handover: Handover; onGo
   </SessionPopover>;
 }
 
-export function HandoverDialog({ handover: { timers, choice, write, keep, confirm } }: { handover: Handover }) {
+export function HandoverDialog({ handover: { timers, choice, write, keep, confirm } }: {
+  handover: Pick<Handover, 'timers' | 'choice' | 'write' | 'confirm'> & Partial<Pick<Handover, 'keep'>>;
+}) {
   const [text, setText] = useState('');
   const [harness, setHarness] = useState(choice?.current);
   const handing = useAction();
   const other = harness !== choice?.current ? harness : undefined;
   const left = useRef(''), unanswered = useRef('');
   left.current = handing.busy || text === unanswered.current ? '' : text;
-  useEffect(() => () => { if (left.current.trim()) keep(left.current); }, []);
+  useEffect(() => () => { if (left.current.trim()) keep?.(left.current); }, []);
   const close = () => { left.current = ''; write(false); };
   const send = () => confirm(text, other).catch(failure => {
     if (outcomeUnknown(failure)) unanswered.current = text;

@@ -103,6 +103,12 @@ export function autoHandover({ store, sizes, settings, handOver, hostFor, hostOf
     go(session.id);
   }
 
+  function follow(from: string, to: string): void {
+    if (!asked.delete(from)) return;
+    asked.add(to);
+    go(to);
+  }
+
   /** The host does not begin again by itself until the lines change. */
   async function cancel(session: Session): Promise<void> {
     const run = running.get(session.id);
@@ -121,5 +127,5 @@ export function autoHandover({ store, sizes, settings, handOver, hostFor, hostOf
   }
   return { quiet, states, start, cancel, own,
     idle(id: string) { if (asked.has(id)) go(id); else if (well.has(id)) quiet(id); },
-    forget: (id: string) => { asked.delete(id); }, goOn: (session: Session) => { if (!tooLong(session)) failed.delete(session.id); }, due: (session: Session) => settings()(session).auto && Boolean(tooLong(session)) };
+    forget: (id: string) => { asked.delete(id); }, follow, goOn: (session: Session) => { if (!tooLong(session)) failed.delete(session.id); }, due: (session: Session) => settings()(session).auto && Boolean(tooLong(session)) };
 }

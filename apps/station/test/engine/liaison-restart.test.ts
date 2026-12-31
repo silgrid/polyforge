@@ -175,6 +175,56 @@ test('a change waits for a restart whatever goes wrong before it: on the host\'s
   assert.match(w.latest(last).agentPrompt!, /^我自己写的/);
 });
 
+test('one whose model fails at every turn is restarted on another with a note its user wrote, and no letter is lost', T, async t => {
+  const w = await talkingWorld(t);
+  await w.arrives('第一封');
+  const old = w.liaison()!;
+  w.settleAll();
+  const spare = w.row(old).harness === 'codex' ? 'pi' : 'codex';
+  await w.saveModels(spare);
+  await w.handOver(old);
+  await w.writing(old);
+  const second = await w.write('第二封');
+  await w.turn();
+  w.latest(old).raw({ type: 'prompt_error', errorMessage: '402: usage limit' });
+  w.latest(old).settle();
+  await w.eventually(() => assert.match(w.row(old).handover?.failed ?? '', /402/));
+  await w.reads(old, second);
+  w.fails(old);
+  assert.equal(w.liaison(), old);
+
+  await w.handOver(old, '还差一封没转');
+  const next = await w.heir(old);
+  assert.deepEqual([w.row(next).harness, w.row(next).outdated], [spare, undefined]);
+  assert.match(w.prompts(next)[0]!, /还差一封没转/);
+  w.settleAll();
+  await w.arrives('第三封');
+  assert.deepEqual((await w.unhandled()).sort(), ['第一封', '第三封', '第二封'].sort());
+});
+
+test('a restart asked for goes on with the spare that takes over first', T, async t => {
+  const w = await talkingWorld(t);
+  await w.saveModels('claude', 'pi');
+  await w.arrives('第一封');
+  const first = await w.restartLiaison(w.liaison()!);
+  w.settleAll();
+  await w.savePrompt('我自己写的');
+  await w.services.sessions.deliver(owner, { id: first, text: '看一下' });
+  await w.handOver(first);
+  assert.equal(w.row(first).handover?.step, 'waiting');
+  w.fails(first);
+  const spare = await w.heir(first);
+  assert.deepEqual([w.row(spare).harness, w.row(spare).outdated], ['pi', true]);
+  await w.eventually(() => assert.equal(w.row(spare).handover?.byUser, true));
+
+  w.settleAll();
+  await w.eventually(() => assert.equal(w.row(spare).handover?.step, 'writing'));
+  w.writeNote(spare);
+  const last = await w.heir(spare);
+  assert.equal(w.row(last).outdated, undefined);
+  assert.match(w.latest(last).agentPrompt!, /^我自己写的/);
+});
+
 test('a letter written to the liaison itself is read once, also when it is restarted before it is answered', T, async t => {
   const w = await talkingWorld(t);
   await w.arrives('在吗');
