@@ -6,6 +6,7 @@ import { authorizedCwd, claudeConfigDir, readHandoverSettings } from '@polyforge
 import { isHarness, maxSessionTitle, validId, validTitle, type Harness, type Session, type SessionStore } from '../store.ts';
 import { agyNetworkRefusal, allowAll, presets, strictest, type PresetId } from '../access/index.ts';
 import { createAgentDrafts, editsDraft, settingsOf } from '../agent-drafts.ts';
+import { createAgentTimers } from '../agent-timers.ts';
 import { createAgents, liaisonAgent, promptOf } from '../agents.ts';
 import { createSkills } from '../skills.ts';
 import { readCatalog } from '../session-defaults.ts';
@@ -28,7 +29,7 @@ import { mayBePublic, type Sharing } from './sharing.ts';
 import { admissionDeferredFailure, admissionFailure, requireWorkflowHostSession, type Principal, type Ref, type SessionOptions, type Turns } from './turns.ts';
 
 export function createPages(options: SessionOptions, store: SessionStore,
-  { admit, deliver, drop, holdSession, hostFor, refuseRetired, notByPage, hostOf, sessionBusy, exited, switching, settled, writeNote, say, accessOf }: Pick<Turns, 'admit' | 'deliver' | 'drop' | 'holdSession' | 'hostFor' | 'refuseRetired' | 'notByPage' | 'hostOf' | 'sessionBusy' | 'exited' | 'switching' | 'settled' | 'writeNote' | 'say' | 'accessOf'>,
+  { admit, deliver, drop, holdSession, hostFor, onAvailable, refuseRetired, notByPage, hostOf, sessionBusy, exited, switching, settled, writeNote, say, accessOf }: Pick<Turns, 'admit' | 'deliver' | 'drop' | 'holdSession' | 'hostFor' | 'onAvailable' | 'refuseRetired' | 'notByPage' | 'hostOf' | 'sessionBusy' | 'exited' | 'switching' | 'settled' | 'writeNote' | 'say' | 'accessOf'>,
   { publicByDefault, publicSessions }: Sharing,
   harnessAvailable: (harness: Harness) => Promise<boolean>) {
   const harnessFact = (harness: Harness) => options.facts?.[harness] ?? harnessFacts[harness];
@@ -139,7 +140,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
         name: calledOf(session), archived: session.archived === true,
         ...(isPublic(session) && { public: true }), lastMessageAt, messageCount: tally?.messages, age: { ...(tally && { rounds: tally.rounds, worked: tally.worked }), ...(bytes !== undefined && { bytes }) }, seenAt: session.seenAt ?? seenSince.get(session.id),
         ...(session.pinnedAt && { pinnedAt: session.pinnedAt }), interrupted: status?.interrupted ?? session.inFlight,
-        workspace, general: session.cwd === root, ...named(session), ...(store.latestStretch(session.id) !== session.id && { continued: true }), ...(duty.has(session.id) && { onDuty: true }), ...(handover && { handover }), ...(store.blank(session) && { blank: true }),
+        workspace, general: session.cwd === root, ...named(session), ...(session.timer && { timed: true as const }), ...(store.latestStretch(session.id) !== session.id && { continued: true }), ...(duty.has(session.id) && { onDuty: true }), ...(handover && { handover }), ...(store.blank(session) && { blank: true }),
         ...(isOutdated(session) && { outdated: true }),
         ...(offer && { modelOut: { tried: offer.tried, ...(offer.next && { next: { harness: offer.next.harness, ...offer.next.requested } }) } }),
         ...(deleted && { deletedWorkspace: deleted }),
@@ -178,8 +179,8 @@ export function createPages(options: SessionOptions, store: SessionStore,
     account: harness => options.adapters[harness]?.account?.().key,
     refusal: ({ harness }, session) => unfit(harness, session),
     fit,
-    start({ cwd, access, agent, public: shared, startedBy, title, pinnedAt, turnWord }, { harness, requested }) {
-      const next = store.create(harness, cwd, { requested, access, agent, public: shared ?? false, startedBy });
+    start({ cwd, access, agent, public: shared, startedBy, timer, title, pinnedAt, turnWord }, { harness, requested }) {
+      const next = store.create(harness, cwd, { requested, access, agent, public: shared ?? false, startedBy, ...(timer && { timer }) });
       store.update(next, { title, pinnedAt, turnWord });
       return next;
     },
@@ -222,10 +223,10 @@ export function createPages(options: SessionOptions, store: SessionStore,
     const replaced = validId(replaces) ? store.sessions.get(replaces) : undefined;
     if (!await harnessAvailable(harness)) throw refused(503, 'Session harness is unavailable.');
     return { harness, start: { ...options.initialOptions?.(harness), ...(replaced && { public: replaced.public ?? false }),
-      ...(replaced?.agent && { agent: replaced.agent, access: replaced.access }) } };
+      ...(replaced?.agent && { agent: replaced.agent, access: replaced.access }), ...(replaced?.timer && { timer: replaced.timer }) } };
   }
 
-  async function ensure(_principal: Principal, input: Record<string, unknown>) {
+  async function ensure(_principal: Principal, input: Record<string, unknown>, timer?: string) {
     if (input.skill !== undefined) return await skills.ensure(_principal, input.skill);
     if (input.draft !== undefined) return await agentDrafts.ensure(_principal, input.draft);
     if (store.sessions.get(input.replaces as string)?.agent?.id === liaisonAgent) throw refused(409, '联络员只有一个，不能另开一个来替它。');
@@ -243,7 +244,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
     const existing = found();
     if (existing) return { success: true, sessionId: existing.id, harness: existing.harness, cwd: existing.cwd, ...named(existing), onDuty: true, existing: true };
     const { harness, start, place } = begun!, duty = agent?.onDuty || onDuty().has(input.replaces as string);
-    const created = store.create(harness, cwd, start);
+    const created = store.create(harness, cwd, { ...start, ...(!duty && timer && { timer }) });
     if (place) chain.places.set(created.id, place);
     if (duty) {
       store.update(created, { title: created.agent!.name });
@@ -270,7 +271,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
   }
 
   const handOver = handover({ store, hostFor, sessionBusy, admit, drop, holdSession, switching, calledOf, moved: options.onHandover, unfit,
-    takingFrom: (old, harness) => ({ ...options.initialOptions?.(harness), access: old.access, agent: old.agent, taking: old.id,
+    takingFrom: (old, harness) => ({ ...options.initialOptions?.(harness), access: old.access, agent: old.agent, taking: old.id, ...(old.timer && { timer: old.timer }),
       carried: carry(store, old, harness, agentsFor(old)) }),
     deliver: input => deliver({ kind: 'user' }, input), startAgain, began });
 
@@ -782,12 +783,73 @@ export function createPages(options: SessionOptions, store: SessionStore,
     }
   }
 
+  const agentTimers = createAgentTimers(options.state, {
+    agentExists: id => agents.read().some(row => row.id === id),
+    agentOnDuty: id => agents.read().find(row => row.id === id)?.onDuty === true,
+    workspaceRegistered: path => !registry || (registry.of(path) !== undefined && !registry.deletedAt(path)),
+    resolveProject: (workspace, project) => projectFor({ cwd: workspace }, project),
+    async openSession({ agent, workspace, project, timer }) {
+      const opened = await ensure({ kind: 'user' }, { agent, cwd: workspace, ...(project && { project }) }, timer);
+      return { sessionId: opened.sessionId, onDuty: 'onDuty' in opened && opened.onDuty === true };
+    },
+    async sendPrompt(sessionId, text, sendId) {
+      await command({ kind: 'user' }, {
+        session: store.sessions.get(sessionId)!,
+        input: { type: 'prompt', message: text },
+        images: [],
+        sendId,
+        verify() {},
+        admitWrite() {},
+      });
+    },
+    admitDuty(sessionId, text, sendId) {
+      const session = store.sessions.get(sessionId);
+      if (!session) return { outcome: 'refused', detail: '值守会话已删除。' };
+      if (registry?.deletedAt(session.cwd)) return { outcome: 'refused', detail: removedText };
+      hostFor(session);
+      const result = admit({ id: sessionId, text, sendId, source: 'user' });
+      if (result instanceof Promise) return { outcome: 'deferred' };
+      if (result.outcome === 'accepted') {
+        options.onPrompt?.(sessionId);
+        return { outcome: 'accepted', submitted: result.turn.submitted };
+      }
+      if (result.outcome === 'deferred') return { outcome: 'deferred' };
+      return { outcome: 'refused', detail: result.detail ?? result.reason };
+    },
+    onAvailable: (sessionId, listener) => onAvailable(sessionId, 'user', listener),
+    heir: id => store.heir(id),
+    echoed: (sessionId, sendId) => store.turns(sessionId).some(turn => turn.requestId === sendId),
+    sessionState(sessionId) {
+      const session = store.sessions.get(sessionId);
+      if (!session) return { exists: false };
+      const host = hostOf(sessionId);
+      const status = host?.status();
+      return {
+        exists: true,
+        archived: session.archived === true,
+        awaiting: status?.awaitingInput === true,
+        busy: sessionBusy(sessionId) || Boolean(handOver.childAtWork(session)),
+        unfinished: session.doing !== undefined,
+        runningOpener: status?.running ? host?.opener : undefined,
+      };
+    },
+    onChange: () => options.onChange?.(),
+  });
+
+  const readAgents = () => ({ ...agentDrafts.read(), timers: agentTimers.view() });
+
   /** One found too long when 长期值守 is switched on may be at rest already. */
   async function changeAgent(principal: Principal, input: Record<string, unknown>) {
+    if (input.action === 'timers') {
+      agentTimers.save(input.id, input.on, input.timers);
+      options.onChange?.();
+      return readAgents();
+    }
     const before = onDuty(), reply = await agentDrafts.change(principal, input);
+    if (input.action === 'delete' && typeof input.id === 'string') agentTimers.remove(input.id);
     for (const id of onDuty()) if (!before.has(id)) auto.idle(id);
     options.onChange?.();
-    return reply;
+    return { ...reply, timers: agentTimers.view() };
   }
 
   const liaison = () => present(postOf({ agent: { id: liaisonAgent, name: '', prompt: '' }, cwd: workspaceRoot() }));
@@ -807,6 +869,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
   }
   archiveUnfinishedHeirs();
 
-  return { liaison, reader, agents: { ...agentDrafts, change: changeAgent }, skills, busyHolds, stopInside, rows, ensure, templates, startFrom, projectFor, refuseWorkflowStart, startedNamed, stopStarted, waited, removeUnused, patch, erase, background, worktrees, command, chain, handovers: auto, changing: handOver.changing,
-    agentsFor, agentsToName, archiveStarted, firstHarness, childAtWork: handOver.childAtWork, forgetSeen: (id: string) => { seenSince.delete(id); } };
+  return { liaison, reader, agents: { ...agentDrafts, read: readAgents, change: changeAgent }, skills, busyHolds, stopInside, rows, ensure, templates, startFrom, projectFor, refuseWorkflowStart, startedNamed, stopStarted, waited, removeUnused, patch, erase, background, worktrees, command, chain, handovers: auto, changing: handOver.changing,
+    agentsFor, agentsToName, archiveStarted, firstHarness, childAtWork: handOver.childAtWork, forgetSeen: (id: string) => { seenSince.delete(id); },
+    isOnDuty: (id: string) => onDuty().has(id), startTimers: agentTimers.start, stopTimers: agentTimers.stop, checkTimers: agentTimers.tick };
 }

@@ -188,3 +188,75 @@ test('its answer goes to the session its starter goes on in, in another harness'
   w.latest(id).settle();
   await w.eventually(() => assert.ok(w.results(next).includes('测试没问题。')));
 });
+
+test('a timed session gives up its process at rest and continues on the next message, even after handover, harness switch or backup model; on-duty stays', T, async t => {
+  const w = await world(t), { sessions } = w.services;
+  const agent = await w.makeAgent({
+    name: '定时闲退',
+    prompt: '定时干活。',
+    models: [{ harness: 'claude', model: { id: 'big' } }, { harness: 'pi', model: { provider: 'z', id: 'glm' } }],
+  });
+  await sessions.agents.change(owner, { action: 'timers', id: agent, on: true, timers: [
+    { id: 't-idle', at: '09:00', zone: 'Asia/Shanghai', workspace: w.root, text: '查一下' },
+  ] });
+  const due = sessions.agents.read().timers![agent]!.timers[0]!.next!;
+  await sessions.checkTimers(due + 1_000);
+  const id = sessions.agents.read().timers![agent]!.timers[0]!.last!.session!;
+  await w.eventually(() => assert.deepEqual(w.latest(id).prompts, ['查一下']));
+  w.latest(id).say('查完了');
+  w.latest(id).settle();
+  await w.gone(id);
+
+  assert.equal((await w.send(id, '接着查')).status, 200);
+  await w.eventually(() => assert.equal(w.latest(id).prompts.at(-1), '接着查'));
+  w.latest(id).say('又查完了');
+  w.latest(id).settle();
+
+  const handed = (await w.command(id, { type: 'handover', text: '接手继续' })).value.sessionId as string;
+  assert.equal(w.listed().find(row => row.id === handed)?.timed, true);
+  await w.eventually(() => assert.ok(w.latest(handed).prompts.length >= 1));
+  w.latest(handed).settle();
+  await w.gone(handed);
+
+  const switched = await w.switched(handed, '换 codex', 'codex');
+  assert.equal(w.listed().find(row => row.id === switched)?.timed, true);
+  await w.eventually(() => assert.ok(w.latest(switched).prompts.length >= 1));
+  w.latest(switched).settle();
+  await w.gone(switched);
+
+  const agent2 = await w.makeAgent({
+    name: '定时备用闲退',
+    prompt: '干活。',
+    models: [{ harness: 'claude', model: { id: 'big' } }, { harness: 'pi', model: { provider: 'z', id: 'glm' } }],
+  });
+  await sessions.agents.change(owner, { action: 'timers', id: agent2, on: true, timers: [
+    { id: 't-back', at: '10:00', zone: 'Asia/Shanghai', workspace: w.root, text: '跑备用' },
+  ] });
+  const due2 = sessions.agents.read().timers![agent2]!.timers[0]!.next!;
+  await sessions.checkTimers(due2 + 1_000);
+  const b1 = sessions.agents.read().timers![agent2]!.timers[0]!.last!.session!;
+  await w.eventually(() => assert.deepEqual(w.latest(b1).prompts, ['跑备用']));
+  w.latest(b1).raw({ type: 'prompt_error', errorMessage: '402: usage limit' });
+  w.latest(b1).settle();
+  w.latest(b1).raw({ type: 'prompt_done' });
+  await w.eventually(() => assert.ok(w.listed().find(row => row.id === b1)?.modelOut?.next));
+  const backup = (await w.command(b1, { type: 'next_model' })).value.sessionId as string;
+  assert.equal(w.listed().find(row => row.id === backup)?.timed, true);
+  await w.eventually(() => assert.ok(w.latest(backup).prompts.length >= 1));
+  w.latest(backup).settle();
+  await w.gone(backup);
+
+  const duty = await w.makeAgent({ name: '值守不退', prompt: '值守。', models: [{ harness: 'claude' }] });
+  await sessions.agents.change(owner, { action: 'change', id: duty, change: { onDuty: true } });
+  await sessions.agents.change(owner, { action: 'timers', id: duty, on: true, timers: [
+    { id: 't-duty-stay', at: '11:00', zone: 'Asia/Shanghai', workspace: w.root, text: '值守定时' },
+  ] });
+  const dueDuty = sessions.agents.read().timers![duty]!.timers[0]!.next!;
+  await sessions.checkTimers(dueDuty + 1_000);
+  const dutyId = sessions.agents.read().timers![duty]!.timers[0]!.last!.session!;
+  await w.eventually(() => assert.equal(w.latest(dutyId).prompts.at(-1), '值守定时'));
+  w.latest(dutyId).say('好了');
+  w.latest(dutyId).settle();
+  await delay(after * 3);
+  assert.equal(w.runtime(dutyId), 'ready');
+});

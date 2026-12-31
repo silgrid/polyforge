@@ -43,7 +43,7 @@ not a request. No new network operation is mounted here. Session refusals are
   and starting agents (`agentsToName(session)`, else every agent but the liaison). A `prompt` with another
   `harness` moves any other session, the three kinds of editing session too, to a new one that keeps its
   directory, permissions, agent and workflow binding.
-- `agents` (`src/agent-drafts.ts`) reads and changes the saved agents together with their drafts, a draft being the
+- `agents` (`src/agent-drafts.ts`) reads and changes the saved agents together with their drafts and scheduled timers (`src/agent-timers.ts`), a draft being the
   directory `<state>/agent-drafts/<agent id>/`, or `<state>/builtin-drafts/<agent id>/` of a built-in one, with `prompt.md`,
   `agent.json` and `base.json`, what it began with. Each save of another text is a new local version of the agent
   (`src/versions.ts`), read with `agents.versions(id)`; the official text of a built-in one is kept apart. `ensure(principal, {draft})` opens or
@@ -51,6 +51,8 @@ not a request. No new network operation is mounted here. Session refusals are
   left out of `rows` and of the station's directory. Saving archives it, and so does
   dropping the draft of a saved agent; the next draft goes on with the last one something was said in, or with a new one when
   its harness does not start on it. Dropping a draft never saved erases it, deleting the agent erases all of them.
+- `src/timer-times.ts` computes the next fire time and the latest due time for a daily, weekday or fixed-hour interval schedule in an IANA time zone using `Intl`, shifting missing DST times forward by the gap and firing repeated times once.
+- `src/agent-timers.ts` stores each agent's scheduled timers in `<state>/agent-timers.json`, validates edits, runs the 10-second check on startup (`stopTimers` halts it first on shutdown), skips late or unfinished runs with their reasons, and delivers on-duty timers ahead of letters across handover and restart.
 - `skills` (`src/skills.ts`) serves the seven bundled skills: five editable and two fixed
   (`polyforge`, `polyforge-feedback`), with `<state>/skills.json` holding each one's
   `using`, `versions[]` of body text, `official` and `seen` versions; when a local version is in

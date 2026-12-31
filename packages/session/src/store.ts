@@ -38,6 +38,7 @@ export type Session = {
   access?: Access;
   agent?: { id: string; name: string; project?: string; prompt: string; models?: AgentModel[] };
   startedBy?: string;
+  timer?: string;
   handedTo?: string;
   taking?: string;
   continues?: string;
@@ -86,7 +87,7 @@ export const validTitle = (value: unknown): value is string =>
   typeof value === 'string' && value.length > 0 && value === value.trim() && Array.from(value).length <= maxSessionTitle &&
   !/[\u0000-\u001f\u007f]/.test(value);
 export type SessionInitialOptions = Pick<Session, 'requested' | 'access'>;
-export type SessionStartOptions = SessionInitialOptions & Pick<Session, 'public' | 'agent' | 'startedBy' | 'taking' | 'carried'>;
+export type SessionStartOptions = SessionInitialOptions & Pick<Session, 'public' | 'agent' | 'startedBy' | 'timer' | 'taking' | 'carried'>;
 export type ToolProjection = { type: 'tool'; toolKey: string; toolName: string; args?: ToolArgs; agent?: SubagentRun } & (
   | { ended?: undefined }
   | { ended: true; isError?: boolean; output?: string; diff?: ToolDiff; worktree?: SubagentWorktree; images?: (StoredImage | OmittedImage)[] }
@@ -262,6 +263,7 @@ export class SessionStore {
       }
       for (const key of ['doing', 'asked']) if (typeof value[key] !== 'string') delete value[key];
       if (value.turnWord !== undefined && value.turnWord !== 'own' && value.turnWord !== 'mate') delete value.turnWord;
+      if (value.timer !== undefined && !validId(value.timer)) delete value.timer;
       if (value.title !== undefined && !validTitle(value.title)) delete value.title;
       if (value.archived !== undefined && value.archived !== true) delete value.archived;
       if (value.public !== undefined && value.public !== 'host' && typeof value.public !== 'boolean') delete value.public;
@@ -303,6 +305,7 @@ export class SessionStore {
     if (access) session.access = access;
     if (options?.agent) session.agent = options.agent;
     if (options?.startedBy) session.startedBy = options.startedBy;
+    if (options?.timer) session.timer = options.timer;
     if (options?.taking) session.taking = options.taking;
     if (options?.carried) session.carried = options.carried;
     const staging = mkdtempSync(join(this.root, '.new-'));
@@ -338,7 +341,7 @@ export class SessionStore {
   }
 
   update(session: Session, patch: Partial<Pick<Session, 'inFlight' | 'doing' | 'asked' | 'turnWord' | 'firstMessage' | 'requested' | 'access' | 'contextUsage' |
-    'usageStats' | 'title' | 'archived' | 'public' | 'seenAt' | 'pinnedAt' | 'butler' | 'startedBy' | 'handedTo' | 'shortSince' | 'stoppedTasks' | 'taking' | 'continues' | 'switchedBy'>>): void {
+    'usageStats' | 'title' | 'archived' | 'public' | 'seenAt' | 'pinnedAt' | 'butler' | 'startedBy' | 'timer' | 'handedTo' | 'shortSince' | 'stoppedTasks' | 'taking' | 'continues' | 'switchedBy'>>): void {
     const next = { ...session, ...patch };
     if ('access' in patch) {
       next.access = next.kind === 'workflow' ? workflowAccess(patch.access?.autonomy ?? 'full') : keptAccess(patch.access);
