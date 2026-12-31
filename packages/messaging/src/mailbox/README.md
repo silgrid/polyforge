@@ -1,9 +1,17 @@
 # Agent mailboxes
 
-`@polyforge/messaging` exports `createMailbox({state, bus, projectOf, agent,
+The mailbox service lives across six modules under `packages/messaging/src/mailbox/`:
+`index.ts` assembles the service and exports its ports and types, `address.ts` resolves
+addresses and actors, `delivery.ts` owns delivery, waits, retries, halts, dispatch
+take/expire, migration and all shared in-flight state, `holder.ts` answers who owns or
+still holds a letter, `formal.ts` handles formal owner answers and bound ticket mailboxes,
+and `local.ts` handles local send/reply, turn standing and rounds (backed by `model.ts`,
+`store.ts`, `rounds.ts` and `outbox.ts`).
+
+`@polyforge/messaging` exports `createMailbox({state, bus, projectOf, inProject, turnWord, agent,
 admitMail, echoed, validateReply, notifyFailure, available, dispatchOf,
 resolveButler, butlerTicket, ticketOpen, ticketClaimed, ticketSlug, formalRoute, recordFormal,
-formalState, formalUndelivered, members, heir})`. `agent(session)` names an ordinary
+formalState, formalUndelivered, members, heir, saved, inTurn, taskFailed})`. `agent(session)` names an ordinary
 session and says whether it is archived; undefined is one this host does not have. `members` is the ticket
 member-file port: `fixedStep(session)` maps a public Step session to its fixed
 `agent:<UUID>@localhost` mailbox (`session:<UUID>` internally), and `resolve(address)`
@@ -311,7 +319,7 @@ These are internal station methods, not step operations.
 
 ## The post office
 
-`createPostOffice({state, mailbox, log, agents, butler})` (`post-office.ts`, exported by
+`createPostOffice({state, mailbox, log, agents, butler})` (`../post-office.ts`, exported by
 `@polyforge/messaging/host`) carries letters to and from other hosts through AIHub.
 `attach(profile, line)` adds one AIHub connection and `detach(profile)` takes it away.
 Only an AIHub whose heartbeat answers `machine_face_version` 2 or more carries letters;
@@ -357,7 +365,7 @@ replies keep their original message link without marking it read.
 
 ## Drafts for the chat
 
-`createDrafts({state, log, session, image, ask, changed})` (`drafts.ts`, exported by
+`createDrafts({state, log, session, image, ask, changed})` (`../drafts.ts`, exported by
 `@polyforge/messaging/host`) keeps the replies sessions of this host write for the owner's
 chats in `message-drafts.jsonl`: one line when a chat is handed over, a short one per change.
 `start` stores the draft and has the station write the question into the session as its owner's
