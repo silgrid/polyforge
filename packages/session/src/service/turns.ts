@@ -8,6 +8,7 @@ import { codexStepHome } from '../codex-rpc.ts';
 import { claudeBashTimeoutEnv, nodeCompileCacheDir, refreshStepAgentDir, stepAgentDir } from '../runtime/spawn/index.ts';
 import { SessionHost } from '../host.ts';
 import type { DispatchBoundary } from '../host.ts';
+import type { TurnRecordOptions } from '../turn-record.ts';
 import { presets, stepAccess, type Access, type PresetId } from '../access/index.ts';
 import type { Harness, Session, SessionInitialOptions, SessionStore } from '../store.ts';
 import { usageReadyMark } from '../adapters/types.ts';
@@ -55,7 +56,7 @@ export type SessionOptions = {
   onTakeOver?(from: string, to: string, more: string): void;
   onNoModelLeft?(id: string, why: string): Promise<void>;
   onEnding?(session: Session, act: () => Promise<void>, why?: string): Promise<unknown>;
-  stepOf?(id: string): { hub: string; wi: string; run: string; step: string } | undefined;
+  stepOf?: TurnRecordOptions['stepOf'];
   wordOf?(session: string, letter: string): TurnWord | 'none' | undefined;
   /** The user spoke in it. */
   onPrompt?(id: string): void;
@@ -483,7 +484,10 @@ export function createTurns(options: SessionOptions, store: SessionStore, harnes
       if (settled(event)) finish(event, event.interrupted ? exitCause ?? 'exit_other' : event.aborted ? 'aborted'
         : error ? classifyExitFacts({ stderrTail: '', lastErrors: [watches.get(id)?.failure() || error], turnError: true }) : undefined);
     }, () => { notifyLifecycle(id); notifyAvailable(id); handovers.idle(id); }, boundary, () => notifySteer(id),
-    options.wordOf ? letter => options.wordOf!(id, letter) : undefined);
+    options.wordOf ? letter => options.wordOf!(id, letter) : undefined, {
+      state: options.state,
+      stepOf: options.stepOf,
+    });
     live.set(id, host);
     if (profile.kind === 'step') stepAccesses.set(host, stepAccess(profile.access));
     options.onHost?.(id);

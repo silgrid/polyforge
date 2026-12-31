@@ -293,6 +293,25 @@ only through its bound butler attach profile. A handbook change keeps the
 session: the first input after the next process start carries the new
 handbooks and says that they replace the earlier ones. No model turn runs at attach.
 
+Each turn that `packages/session/src/host.ts` opens or ends writes two
+append-only JSONL lines (`0600`) to `turns/<YYYY-MM>.jsonl` (UTC) in the host
+state directory (`packages/session/src/turn-record.ts`): a start line carrying
+identifiers only (turn token, timestamp, session, harness, opener and any
+agent, project, parent session, letter, step, butler or workflow id — no
+directories, display names or text) and an end line carrying the turn's settle
+timestamp, outcome (`done`, `failed`, `stopped`, `closed`), classified failure
+reason (when failed, without raw error text), model and four-part token delta
+(`input`, `output`, `cacheRead`, `cacheWrite`). Per-turn usage is the
+difference from the previous cumulative totals; when any counter decreases the
+whole group takes the new totals, and `usage` is omitted when no new totals
+arrive, on an edited turn, or on the first turn of a session that already has
+chat history without a known baseline (used to seed the next turn's baseline).
+When Pi's `context_usage` arrives after the next turn has begun, the host
+captures it by its turn marker before write-pending buffering without exposing
+it to the page, waits for the turn's `usageReadyMark` promise before writing
+its end line, keeps the original settle timestamp as `at`, and flushes a
+session's end lines in turn-start order.
+
 Stored sessions distinguish their kind. Ordinary sessions have none; a `butler`
 session binds a project generation with an optional ticket id and handbook hash,
 and a `workflow` session binds
