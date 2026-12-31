@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { harnessName } from '@polyforge/ui/kit/browser';
+import { Loading } from '@polyforge/ui/kit/components';
 import type { DashboardPageProps } from '../board.ts';
 import { ChartLegend, ColumnsChart, DataTable, harnessTone, RankBars } from '../charts/index.ts';
 import type { LegendItem, RankBarRow } from '../charts/index.ts';
@@ -121,19 +122,18 @@ function RankCard({ title, what, items, page }: {
 }
 
 function TicketsCard({ page, model }: { page: DashboardPageProps; model: UsageModel }) {
-  const rows: RankBarRow[] = model.tickets.slice(0, TOP_LIMIT).map(item => ({
-    key: item.key,
-    name: item.name,
-    value: item.parts.total,
-    tip: partsTip(item.name, item.parts),
-    onClick: item.entry
-      ? () => page.onOpenDrawer({ kind: 'ticket', hub: item.hub, id: item.wi, fallback: item.entry })
-      : undefined,
+  const rows: RankBarRow[] = model.tickets.slice(0, TOP_LIMIT).map(({ key, name, parts, entry }) => ({
+    key,
+    name,
+    value: parts.total,
+    tip: partsTip(name, parts),
+    onClick: entry && (() => page.onOpenDrawer({ kind: 'ticket', hub: entry.hub, id: entry.ticket.id, fallback: entry })),
   }));
+  const listing = page.reads.tickets.some(slice => slice.reading && !slice.value);
   return <Tile cols={4} title="哪张票用得多" note="主会话除外">
-    <SliceBody slice={page.reads.usage} what="工单用量" empty={rows.length === 0} emptyText="这段时间没有记到工单用量。">
+    {listing ? <Loading what="工单" /> : <SliceBody slice={page.reads.usage} what="工单用量" empty={rows.length === 0} emptyText="这段时间没有记到工单用量。">
       <RankBars rows={rows} stack format={formatTokens} />
-    </SliceBody>
+    </SliceBody>}
   </Tile>;
 }
 

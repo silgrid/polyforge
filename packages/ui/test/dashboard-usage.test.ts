@@ -5,9 +5,9 @@ import { test } from 'node:test';
 import { buildSync } from 'esbuild';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import type { DashTicket, QuotaRow, TicketWork, UsageReply, UsageRow } from '@polyforge/contract';
+import type { DashTicket, QuotaRow, TicketWork, UsageRow } from '@polyforge/contract';
 import type * as HarnessQuotaModule from '../src/session/HarnessQuota.tsx';
-import type { DashboardPageProps, HubTicketsSlice } from '../src/workitem/dashboard/board.ts';
+import type { DashboardPageProps, HubTicketsSlice, UsageReadReply } from '../src/workitem/dashboard/board.ts';
 import { timeBuckets, unkeptText } from '../src/workitem/dashboard/charts/buckets.ts';
 import type * as UsageModule from '../src/workitem/dashboard/pages/Usage.tsx';
 import {
@@ -94,7 +94,8 @@ test('usageActor separates main, step, butler, named agents including liaison, a
 
 test('buildUsageModel builds stacked harness series, matching four-column table and tooltips, and unkept days before since', () => {
   const since = new Date(2026, 11, 31, 9, 0, 0, 0).getTime();
-  const reply: UsageReply = {
+  const reply: UsageReadReply = {
+    buckets: timeBuckets('7d', NOW),
     since,
     silent: 3,
     rows: [
@@ -274,7 +275,7 @@ test('buildUsageModel attributes tickets to steps, ticket butlers, and latest ag
     filter: { range: '7d', from: NOW - 6 * DAY, to: NOW, before: NOW - 13 * DAY, beforeTo: NOW - 7 * DAY, project: '', scope: 'mine' },
     now: NOW,
     hubs: [{ profile: 'team', name: '团队', builtin: false, projects: ['商城前端', '订单服务', '运维脚本'] }],
-    reply: { rows, silent: 0 },
+    reply: { rows, silent: 0, buckets: timeBuckets('7d', NOW) },
     work,
     ticketSlices: makeTicketSlices([
       makeTicket('wi_501', '结算页支持叠加优惠券'),
@@ -284,7 +285,7 @@ test('buildUsageModel attributes tickets to steps, ticket butlers, and latest ag
   });
 
   assert.deepEqual(
-    model.tickets.map(item => [item.wi, item.name, item.parts.total]),
+    model.tickets.map(item => [item.entry?.ticket.id, item.name, item.parts.total]),
     [
       ['wi_501', '结算页支持叠加优惠券', 70_000],
       ['wi_503', '搜索结果支持拼音匹配', 25_000],
@@ -415,6 +416,7 @@ test('Usage page renders the five cards, required notes, silent turns, and deleg
       team: emptySlice,
       usage: {
         value: {
+          buckets: timeBuckets('7d', NOW),
           silent: 3,
           rows: [
             makeRow({ slot: 6, session: 'm-shop', title: '商城改版', kind: 'main', project: 'team/商城前端', model: 'claude-opus-5-5' }),
@@ -458,5 +460,5 @@ test('Usage page renders the five cards, required notes, silent turns, and deleg
   assert.match(html, /哪张票用得多/);
   assert.match(html, /主会话除外/);
   assert.match(html, /<button type="button" class="dash-rank-row"[^>]*>.*?结算页支持叠加优惠券/);
-  assert.match(html, /<div class="dash-rank-row"[^>]*>.*?wi_old/);
+  assert.match(html, /<div class="dash-rank-row"[^>]*>.*?不在列表里的票/);
 });

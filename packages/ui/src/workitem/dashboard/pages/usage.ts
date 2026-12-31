@@ -30,11 +30,7 @@ export type UsageRankItem = {
   rows: UsageRow[];
 };
 
-export type UsageTicketRankItem = UsageRankItem & {
-  hub: string;
-  wi: string;
-  entry?: DrawerTicketEntry;
-};
+export type UsageTicketRankItem = UsageRankItem & { entry?: DrawerTicketEntry };
 
 function emptyParts(): TokenParts {
   return { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0, turns: 0 };
@@ -243,7 +239,7 @@ function buildUsageTickets(
     if (!ref) return undefined;
     const key = `${ref.hub}/${ref.wi}`;
     const entry = entryMap.get(key);
-    return { key, hub: ref.hub, wi: ref.wi, entry, name: entry?.ticket.title ?? ref.wi };
+    return entry ? { key, entry, name: entry.ticket.title } : { key: 'unlisted', name: '不在列表里的票' };
   });
 }
 
@@ -258,7 +254,7 @@ export function buildUsageModel(input: {
   const { filter, now, reply, work, ticketSlices } = input;
   const buckets = reply?.buckets ?? timeBuckets(filter.range, now);
   const since = reply?.since;
-  const allRows = (reply?.rows ?? []).filter(row => row.slot < buckets.length);
+  const allRows = reply?.rows ?? [];
   const rows = allRows.filter(row => matchesProject(row.project, filter.project));
   const unprojectedTokens = filter.project
     ? allRows.filter(row => !row.project).reduce((sum, row) => sum + rowTotal(row), 0)

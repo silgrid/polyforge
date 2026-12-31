@@ -255,12 +255,8 @@ function readTeam(key: string, signal: AbortSignal): Promise<TeamReply> {
   return readTyped<TeamReply>(dashApi.team(profile, from, to), signal);
 }
 
-function bucketEdges(buckets: readonly { from: number; to: number }[]): number[] {
+export function bucketEdges(buckets: readonly { from: number; to: number }[]): number[] {
   return [...buckets.map(bucket => bucket.from), buckets[buckets.length - 1]!.to];
-}
-
-export function usageBoundaries(range: DashboardRange, now: number = Date.now()): number[] {
-  return bucketEdges(timeBuckets(range, now));
 }
 
 async function readUsage(key: string, signal: AbortSignal): Promise<UsageReadReply> {

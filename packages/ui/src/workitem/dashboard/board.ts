@@ -315,7 +315,7 @@ export type HubTicketsSlice = ReadSlice<TicketsReply> & {
 };
 
 export type UsageReadReply = UsageReply & {
-  buckets?: readonly TimeBucket[];
+  buckets: readonly TimeBucket[];
 };
 
 export type DashboardReads = {
