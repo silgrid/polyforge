@@ -1,7 +1,7 @@
 import { harnessLabel, isRunID, RunsScope, type Harness, type TicketWork, type WorkReply } from '@polyforge/contract';
 import { sessionDispatches, type StoredLetter } from '@polyforge/messaging/host';
 import {
-  failureReasonOf, readSessionSnapshot,
+  failureReasonOf, readSessionSnapshot, resolveAgent, sessionLabel,
   type LiveRunState, type SessionChain, type SessionSnapshot, type SessionStore,
 } from '@polyforge/session/host';
 import { describeRun, type LedgerEntry, type Run, type RunProgress, type WorkflowLedgerSource } from '@polyforge/workflow/host';
@@ -25,7 +25,7 @@ export type DashboardWorkSource = {
 
 export type WorkQuery = { from?: number; to?: number };
 
-type Attached = { session: string; at: number; step?: string; live: boolean; starts: number };
+type Attached = { session: string; at: number; step?: string; live: boolean; started: boolean };
 
 type TicketEntry = {
   hub: string;
@@ -36,25 +36,20 @@ type TicketEntry = {
   held: boolean;
 };
 
-export function sessionTitle(chain: SessionChain | undefined, fallback?: string): string {
-  const tail = chain?.tail;
-  if (!tail) return fallback ?? '已删的会话';
-  return tail.title ?? tail.firstMessage ?? tail.agent?.name ?? '新会话';
-}
-
 export function sessionHarness(chain: SessionChain | undefined): Harness | undefined {
   return chain?.tail?.harness ?? chain?.head?.harness ?? chain?.turns.at(-1)?.harness;
 }
 
-export function sessionAgentName(source: DashboardWorkSource, chain: SessionChain | undefined, step?: string): string {
-  const own = chain?.tail?.agent ?? chain?.head?.agent;
-  if (own) return own.name;
+export function sessionAgentName(
+  source: DashboardWorkSource,
+  chain: SessionChain | undefined,
+  step?: string,
+): string {
+  const agent = chain && resolveAgent(chain, source);
+  if (agent) return agent.name;
   if (step) return step;
-  const agentId = chain?.turns.findLast(turn => turn.agent)?.agent;
-  if (agentId) return source.agentName?.(agentId) ?? agentId;
-  const tail = chain?.tail;
-  if (tail) return tail.title ?? tail.firstMessage ?? `临时开的 ${harnessLabel(tail.harness)}`;
-  return '已删的会话';
+  const harness = sessionHarness(chain);
+  return harness ? `临时开的 ${harnessLabel(harness)}` : '已删的会话';
 }
 
 export function describeTicketRun(
@@ -76,7 +71,7 @@ function collectAttached(
   progress: RunProgress | undefined,
   source: DashboardWorkSource,
   snapshot: SessionSnapshot,
-): { main?: TicketWork['main']; attached: Attached[] } {
+): { main?: TicketWork['main']; claimed: boolean; attached: Attached[] } {
   const { chains } = snapshot;
   const byId = new Map<string, Attached>();
   for (const ref of progress?.sessions ?? []) {
@@ -85,7 +80,7 @@ function collectAttached(
       at: ref.at,
       step: ref.step,
       live: Boolean(ref.live || source.liveState(ref.session)),
-      starts: 0,
+      started: false,
     });
   }
 
@@ -96,20 +91,18 @@ function collectAttached(
       continue;
     }
     const tailId = chains.tailOf(row.session);
-    const prev = byId.get(tailId);
-    const live = Boolean(prev?.live || source.liveState(tailId));
-    if (!prev) {
-      byId.set(tailId, { session: tailId, at: row.at, live, starts: 1 });
-    } else {
-      prev.at = Math.min(prev.at, row.at);
-      prev.live = live;
-      prev.starts++;
+    if (!byId.has(tailId)) {
+      byId.set(tailId, { session: tailId, at: row.at, live: Boolean(source.liveState(tailId)), started: true });
     }
   }
 
   const mainId = mainRow ? chains.tailOf(mainRow.session) : undefined;
-  const main = mainId ? { session: mainId, title: sessionTitle(chains.byTail.get(mainId)) } : undefined;
-  return { main, attached: [...byId.values()].sort((a, b) => a.at - b.at) };
+  const main = mainId ? { session: mainId, title: sessionLabel(chains.byTail.get(mainId)?.tail, '新会话') } : undefined;
+  return {
+    main,
+    claimed: mainRow?.how === 'claim',
+    attached: [...byId.values()].sort((a, b) => a.at - b.at),
+  };
 }
 
 function buildTicketWork(
@@ -119,27 +112,20 @@ function buildTicketWork(
   snapshot: SessionSnapshot,
   dispatches: ReadonlyMap<string, number>,
   now: number,
-): { item: TicketWork; open: boolean } {
+): { item: TicketWork; moved: number; open: boolean } {
   const { chains } = snapshot;
-  const { main, attached } = collectAttached(entry.rows, progress, source, snapshot);
+  const { main, claimed, attached } = collectAttached(entry.rows, progress, source, snapshot);
   let rounds = progress?.rounds ?? 0;
-  let moved = progress?.moved;
-  let anyLive = false;
-  const touch = (ts: number) => {
-    moved = moved === undefined ? ts : Math.max(moved, ts);
-  };
-  for (const row of entry.rows) touch(row.at);
+  let moved = progress?.moved ?? entry.rows[0]!.at;
+  for (const row of entry.rows) moved = Math.max(moved, row.at);
 
   const sessions: TicketWork['sessions'] = [];
   for (const ref of attached) {
-    if (ref.starts > 0) rounds = Math.max(rounds, ref.starts, dispatches.get(ref.session) ?? 0);
+    if (ref.started) rounds = Math.max(rounds, 1, dispatches.get(ref.session) ?? 0);
     const chain = chains.byTail.get(ref.session);
     const lastTurn = chain?.turns.at(-1);
-    if (lastTurn) touch(lastTurn.end ?? lastTurn.at);
-    if (ref.live) {
-      anyLive = true;
-      touch(now);
-    }
+    if (lastTurn) moved = Math.max(moved, lastTurn.end ?? lastTurn.at);
+    if (ref.live) moved = Math.max(moved, now);
     const harness = sessionHarness(chain);
     if (!harness) continue;
     sessions.push({
@@ -152,8 +138,15 @@ function buildTicketWork(
     });
   }
 
-  const open = (progress !== undefined && progress.end === undefined) || entry.held || anyLive;
+  if (claimed && attached.length === 0 && main) {
+    const mainTurn = chains.byTail.get(main.session)?.turns.at(-1);
+    if (mainTurn) moved = Math.max(moved, mainTurn.end ?? mainTurn.at);
+    if (source.liveState(main.session)) moved = Math.max(moved, now);
+  }
+
+  const open = (progress !== undefined && progress.end === undefined) || entry.held;
   return {
+    moved,
     open,
     item: {
       hub: entry.hub,
@@ -161,7 +154,7 @@ function buildTicketWork(
       ...(main ? { main } : {}),
       ...(progress ? { steps: progress.steps.map(step => ({ name: step.name, state: step.state })) } : {}),
       ...(progress?.wait ? { wait: progress.wait } : {}),
-      ...(moved !== undefined ? { moved } : {}),
+      moved,
       rounds,
       returned: progress?.returned ?? 0,
       sessions,
@@ -207,16 +200,13 @@ export function dashboardWork(
   const dispatches = sessionDispatches(source.letters(), snapshot.chains.tailOf);
   const from = query.from ?? 0;
   const to = query.to ?? Number.MAX_SAFE_INTEGER;
-  const unbounded = query.from === undefined && query.to === undefined;
   const work: TicketWork[] = [];
 
   for (const entry of entries.values()) {
     const { progress } = describeTicketRun(entry.guard, entry.run, snapshot);
     if (!progress && entry.rows.length === 0) continue;
-    const { item, open } = buildTicketWork(entry, progress, source, snapshot, dispatches, now);
-    if (open || unbounded || (item.moved !== undefined && item.moved >= from && item.moved <= to)) {
-      work.push(item);
-    }
+    const { item, moved, open } = buildTicketWork(entry, progress, source, snapshot, dispatches, now);
+    if (open || (moved >= from && moved <= to)) work.push(item);
   }
 
   work.sort((a, b) => (b.moved ?? 0) - (a.moved ?? 0) || a.hub.localeCompare(b.hub) || a.wi.localeCompare(b.wi));
