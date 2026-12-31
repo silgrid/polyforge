@@ -165,6 +165,31 @@ test('on-duty timer reuses the duty session, queues ahead of letters, follows ha
   w.latest(duty2).settle();
 });
 
+test('deleting or archiving a busy duty session with a waiting timer succeeds without restarting it', T, async t => {
+  const { w, sessions, timersOf, saveTimers } = await timerWorld(t);
+  const peer = await w.session('pi', '来信方');
+
+  for (const mode of ['erase', 'archive'] as const) {
+    const agent = await w.makeAgent({ name: `值守-${mode}`, prompt: '值守。', models: [{ harness: 'claude' }] });
+    await sessions().agents.change(owner, { action: 'change', id: agent, change: { onDuty: true } });
+    const { sessionId: dutyId } = await sessions().ensure(owner, { agent, cwd: w.root });
+    await w.write(peer, dutyId, '正忙着');
+    await saveTimers(agent, true, [{ id: `t-${mode}`, at: '09:00', zone: 'Asia/Shanghai', workspace: w.root, text: '定时任务' }]);
+    const due = timersOf(agent)!.timers[0]!.next!;
+    await sessions().checkTimers(due + 1_000);
+    assert.deepEqual(timersOf(agent)!.timers[0]!.last, { at: due, text: '等值守会话忙完再发', session: dutyId });
+
+    if (mode === 'erase') {
+      await sessions().erase(owner, { id: dutyId, removeWorktrees: false });
+      assert.equal(sessions().store.sessions.get(dutyId), undefined);
+    } else {
+      await sessions().patch(owner, { id: dutyId, archived: true });
+      assert.equal(sessions().store.sessions.get(dutyId)?.archived, true);
+    }
+    assert.equal(w.live.filter(x => x.id === dutyId).flatMap(x => x.prompts).includes('定时任务'), false);
+  }
+});
+
 test('unfinished previous run skips across all four busy states, while error, abort and duty busy elsewhere do not skip', T, async t => {
   const { w, sessions, row, timersOf, saveTimers } = await timerWorld(t);
   const agent = await w.makeAgent({ name: '巡检', prompt: '做巡检。', models: [{ harness: 'claude' }] });

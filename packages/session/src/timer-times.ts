@@ -11,14 +11,8 @@ function formatterOf(zone: string): Intl.DateTimeFormat {
   let formatter = formatters.get(zone);
   if (!formatter) {
     formatter = new Intl.DateTimeFormat('en-US', {
-      timeZone: zone,
-      year: 'numeric',
-      month: 'numeric',
-      day: 'numeric',
-      hour: 'numeric',
-      minute: 'numeric',
-      second: 'numeric',
-      hourCycle: 'h23',
+      timeZone: zone, year: 'numeric', month: 'numeric', day: 'numeric',
+      hour: 'numeric', minute: 'numeric', second: 'numeric', hourCycle: 'h23',
     });
     formatters.set(zone, formatter);
   }
@@ -27,12 +21,8 @@ function formatterOf(zone: string): Intl.DateTimeFormat {
 
 export function validZone(zone: string): boolean {
   if (!zone) return false;
-  try {
-    formatterOf(zone);
-    return true;
-  } catch {
-    return false;
-  }
+  try { formatterOf(zone); return true; }
+  catch { return false; }
 }
 
 function partsIn(ms: number, zone: string) {
@@ -59,14 +49,12 @@ function zonedTime(year: number, month: number, day: number, hour: number, minut
   const before = wall - offsetOf(mid - 3 * hourMs, zone);
   if (matchesWall(before, zone, year, month, day, hour, minute)) return before;
   const after = wall - offsetOf(mid + 3 * hourMs, zone);
-  if (matchesWall(after, zone, year, month, day, hour, minute)) return after;
-  return before;
+  return matchesWall(after, zone, year, month, day, hour, minute) ? after : before;
 }
 
 function hoursFor(hour: number, every?: number): number[] {
   if (!every) return [hour];
-  const base = hour % every;
-  return Array.from({ length: 24 / every }, (_, index) => base + index * every);
+  return Array.from({ length: 24 / every }, (_, index) => (hour % every) + index * every);
 }
 
 export function nextTimerAt(schedule: TimerSchedule, after: number): number {
@@ -77,11 +65,8 @@ export function nextTimerAt(schedule: TimerSchedule, after: number): number {
     const date = new Date(Date.UTC(start.year, start.month - 1, start.day + offset));
     const weekday = date.getUTCDay() || 7;
     if (schedule.days && !schedule.days.includes(weekday)) continue;
-    const year = date.getUTCFullYear();
-    const month = date.getUTCMonth() + 1;
-    const day = date.getUTCDate();
-    for (const candidateHour of hours) {
-      const candidate = zonedTime(year, month, day, candidateHour, minute, schedule.zone);
+    for (const h of hours) {
+      const candidate = zonedTime(date.getUTCFullYear(), date.getUTCMonth() + 1, date.getUTCDate(), h, minute, schedule.zone);
       if (candidate > after) return candidate;
     }
   }
@@ -90,8 +75,6 @@ export function nextTimerAt(schedule: TimerSchedule, after: number): number {
 
 export function latestDue(schedule: TimerSchedule, start: number, now: number): { due: number; next: number } {
   let due = now - start > 8 * dayMs ? nextTimerAt(schedule, now - 8 * dayMs) : start;
-  for (let next = nextTimerAt(schedule, due); next <= now; next = nextTimerAt(schedule, due)) {
-    due = next;
-  }
+  for (let next = nextTimerAt(schedule, due); next <= now; next = nextTimerAt(schedule, due)) due = next;
   return { due, next: nextTimerAt(schedule, due) };
 }

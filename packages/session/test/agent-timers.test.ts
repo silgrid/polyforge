@@ -1,10 +1,12 @@
 // carries: packages/session/src/agent-timers.ts
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import type { AgentTimer } from '@polyforge/contract';
+import { sessions, type Adapter } from '../index.ts';
+import { saveAgent } from '../../../test/fixtures/agents.ts';
 import { createAgentTimers, type TimerHooks } from '../src/agent-timers.ts';
 
 function setup(t: TestContext, startAt = Date.parse('2026-12-31T00:00:00Z')) {
@@ -16,11 +18,8 @@ function setup(t: TestContext, startAt = Date.parse('2026-12-31T00:00:00Z')) {
   const agents = new Set(['review', 'custom', 'liaison']);
   let seq = 0;
   const hooks: TimerHooks = {
-    agentExists: id => agents.has(id),
-    agentOnDuty: () => false,
-    workspaceRegistered: () => true,
-    resolveProject: async (_workspace, project) => project,
-    async openSession(input) {
+    agent: id => agents.has(id) ? {} : undefined,
+    async open(input) {
       const sessionId = `s-${++seq}`;
       opened.push({ ...input, sessionId });
       return { sessionId, onDuty: false };
@@ -30,9 +29,8 @@ function setup(t: TestContext, startAt = Date.parse('2026-12-31T00:00:00Z')) {
     },
     admitDuty: () => ({ outcome: 'accepted', submitted: Promise.resolve() }),
     onAvailable: () => () => {},
-    heir: id => id,
     echoed: () => false,
-    sessionState: () => ({ exists: true }),
+    sessionState: id => ({ id, exists: true }),
   };
   const timers = createAgentTimers(state, hooks, { now: () => clock });
   t.after(() => timers.stop());
@@ -108,7 +106,7 @@ test('invalid timer inputs and liaison or missing agents are refused without wri
     { ...sample, every: 5 },
     { ...sample, days: [1], every: 4 },
     { ...sample, zone: 'Mars/Olympus' },
-    { ...sample, workspace: 'relative/path' },
+    { ...sample, workspace: '' },
     { ...sample, text: '   ' },
     { ...sample, text: '字'.repeat(2001) },
     { ...sample, id: '' },
@@ -129,4 +127,93 @@ test('Shanghai timer runs at Shanghai 09:00 regardless of host timezone', async 
   assert.equal(opened.length, 1);
   assert.equal(sent[0]!.sendId, `timer:t1:${Date.parse('2026-12-31T01:00:00Z')}`);
   assert.equal(timers.view().review!.timers[0]!.next, Date.parse('2027-01-01T01:00:00Z'));
+});
+
+test('tick write errors, startup resume errors and submission callback errors are logged and isolated', async t => {
+  const state = mkdtempSync(join(tmpdir(), 'agent-timers-err-'));
+  t.after(() => rmSync(state, { recursive: true, force: true }));
+  const file = join(state, 'agent-timers.json');
+  const due = Date.parse('2026-12-31T01:00:00Z');
+  writeFileSync(file, JSON.stringify({
+    broken: {
+      on: true,
+      timers: [{ id: 't-bad', at: '09:00', zone: 'Asia/Shanghai', workspace: '/work/a', text: '坏的', next: due + 86_400_000, going: { at: due, session: 's-bad', sent: false } }],
+    },
+    healthy: {
+      on: true,
+      timers: [{ id: 't-ok', at: '09:00', zone: 'Asia/Shanghai', workspace: '/work/a', text: '好的', next: due + 86_400_000, going: { at: due, session: 's-ok', sent: false } }],
+    },
+    lateFail: {
+      on: true,
+      timers: [{ id: 't-sub', at: '09:00', zone: 'Asia/Shanghai', workspace: '/work/a', text: '提交失败', next: due + 86_400_000, going: { at: due, session: 's-sub', sent: false } }],
+    },
+  }));
+  const delivered: string[] = [];
+  const hooks: TimerHooks = {
+    agent: () => ({ onDuty: true }),
+    open: async () => ({ sessionId: 's-new', onDuty: false }),
+    sendPrompt: async () => {},
+    admitDuty(sessionId, text) {
+      if (sessionId === 's-bad') throw new Error('harness unavailable');
+      if (sessionId === 's-sub') return { outcome: 'accepted', submitted: Promise.reject(new Error('submit boom')) };
+      delivered.push(`${sessionId}:${text}`);
+      return { outcome: 'accepted', submitted: Promise.resolve() };
+    },
+    onAvailable: () => () => {},
+    echoed: () => false,
+    sessionState: id => ({ id, exists: true }),
+  };
+  const timers = createAgentTimers(state, hooks, { now: () => due + 5_000 });
+  t.after(() => timers.stop());
+  timers.start();
+  await new Promise(resolve => setTimeout(resolve, 40));
+  assert.deepEqual(delivered, ['s-ok:好的']);
+  assert.equal(timers.view().broken!.timers[0]!.last?.text, '跳过了：harness unavailable');
+  assert.equal(timers.view().healthy!.timers[0]!.last?.text, '已发给值守会话');
+  assert.equal(timers.view().lateFail!.timers[0]!.last?.text, '跳过了：submit boom');
+
+  const unwritable = mkdtempSync(join(tmpdir(), 'agent-timers-ro-'));
+  t.after(() => rmSync(unwritable, { recursive: true, force: true }));
+  const roFile = join(unwritable, 'agent-timers.json');
+  const initialJson = JSON.stringify({ review: { on: true, timers: [{ ...sample, next: due }] } });
+  writeFileSync(roFile, initialJson);
+  const logged: string[] = [];
+  const { write } = process.stderr;
+  process.stderr.write = ((chunk: string) => { logged.push(String(chunk)); return true; }) as typeof write;
+  t.after(() => { process.stderr.write = write; });
+
+  const opened: string[] = [];
+  const roTimers = createAgentTimers(unwritable, {
+    ...hooks,
+    open: async ({ timer }) => { opened.push(timer); return { sessionId: 's1', onDuty: false }; },
+  }, { now: () => due + 5_000 });
+  t.after(() => roTimers.stop());
+  roTimers.view();
+  rmSync(roFile);
+  mkdirSync(roFile);
+  await assert.doesNotReject(() => roTimers.tick(due + 5_000));
+  assert.equal(opened.length, 0);
+  assert.ok(logged.some(line => line.includes('agent-timers')));
+
+  rmSync(roFile, { recursive: true });
+  writeFileSync(roFile, initialJson);
+  await roTimers.tick(due + 10_000);
+  assert.deepEqual(opened, ['t1']);
+});
+
+test('deleting an agent through agents.change removes its timers from agent-timers.json', async t => {
+  const state = mkdtempSync(join(tmpdir(), 'agent-timers-del-'));
+  t.after(() => rmSync(state, { recursive: true, force: true }));
+  const idle: Adapter = { available: async () => true, start: async () => { throw new Error('unused'); } };
+  const service = sessions({ state, workspace: state, adapters: { pi: idle, claude: idle } });
+  t.after(() => service.stopTimers());
+  const user = { kind: 'user' } as const;
+  const id = await saveAgent(input => service.agents.change(user, input), { name: '可删智能体', prompt: '干活。' });
+  await service.agents.change(user, { action: 'timers', id, on: true, timers: [{ ...sample, workspace: state }] });
+  const file = join(state, 'agent-timers.json');
+  assert.equal(Object.hasOwn(JSON.parse(readFileSync(file, 'utf8')), id), true);
+
+  await service.agents.change(user, { action: 'delete', id });
+  assert.equal(Object.hasOwn(JSON.parse(readFileSync(file, 'utf8')), id), false);
+  assert.equal(service.agents.read().timers?.[id], undefined);
 });
