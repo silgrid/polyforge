@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { LANE_AGENT_FILE, errorText, type LaneClient, type LaneRead, type LaneTrial, type Session } from '@polyforge/contract';
+import { LANE_AGENT_FILE, errorText, type LaneClient, type LaneRead, type LaneTrial, type Session, type ShareOrigin } from '@polyforge/contract';
 import { WorkflowCopyEditor } from '../index.ts';
 import { BackIcon, Button, SplitEditor } from '@polyforge/ui/kit/components';
 import { WorkflowAgent } from './workflow-agent.tsx';
@@ -12,9 +12,9 @@ export type EnsureWorkflowSession = (request: WorkflowSessionRequest) => Promise
 export type RegisterUnsaved = (part: { id: string; dirty: () => boolean }) => () => void;
 export type RenderWorkflowSession = (session: Session, copyId: string, wiring: { onBusy: (busy: boolean) => void; statusTick: number; reopen: () => Promise<void> }) => ReactNode;
 
-export function WorkflowEditor({ copyId, title, registerUnsaved, ensureSession, renderSession,
+export function WorkflowEditor({ copyId, title, origin, registerUnsaved, ensureSession, renderSession,
   sessionShare, onSessionShare, client, onSaved, onDiscarded, onBack, onRestart, onAskTrial, settings }: {
-  copyId: string; title?: string; registerUnsaved: RegisterUnsaved;
+  copyId: string; title?: string; origin?: ShareOrigin; registerUnsaved: RegisterUnsaved;
   ensureSession?: EnsureWorkflowSession; renderSession?: RenderWorkflowSession; client?: LaneClient;
   sessionShare?: number; onSessionShare?: (share: number) => void;
   onSaved?: (read: LaneRead) => void; onDiscarded?: (error?: string) => void; onBack?: () => void; onRestart?: (nextCopyId: string) => void;
@@ -60,7 +60,7 @@ export function WorkflowEditor({ copyId, title, registerUnsaved, ensureSession, 
           : state.session && renderSession ? renderSession(state.session, copyId, { onBusy: setSessionBusy, statusTick, reopen: openSession }) : null}
       </aside>}
       main={<article className="wf-editor-main" aria-label="编辑内容">
-        {client ? <WorkflowCopyEditor client={client} copyId={copyId} busy={sessionBusy}
+        {client ? <WorkflowCopyEditor client={client} copyId={copyId} busy={sessionBusy} origin={origin}
           onDirty={dirty => { copyDirtyRef.current = dirty; }} onRunning={() => setStatusTick(value => value + 1)}
           onSaved={read => onSavedRef.current?.(read)} onDiscarded={error => onDiscardedRef.current?.(error)}
           onBack={onBack} onRestart={onRestart}

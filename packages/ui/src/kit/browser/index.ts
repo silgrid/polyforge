@@ -28,6 +28,7 @@ export * from '../pull-refresh.ts';
 export * from '../request-links.ts';
 export * from '../save-file.ts';
 export * from '../screen-density.ts';
+export * from '../shares/shares.ts';
 export * from '../session-filter.ts';
 export * from '../session-time.ts';
 export * from '../transport.ts';

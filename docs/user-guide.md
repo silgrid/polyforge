@@ -207,6 +207,21 @@ to any other.
     beside the old one and beside yours; then choose 「改用官方」 or 「继续用我的」. An agent you never changed takes the new text by itself.
   - When another version came into use while you were editing, for example from your phone, 「保存」 waits for your choice:
     「重新编辑」, once confirmed, drops your changes and begins with the one in use, 「存成新版本」 adds yours as a new version.
+  - *Share to AIHub and install from AIHub.* The page has two tabs: 「本机」 and 「AIHub 公开」 (the same rules apply to skills
+    and workflows). Only shared team AIHubs appear — the built-in AIHub is left out (when only it is connected, 「AIHub 公开」
+    asks you to connect a shared AIHub and 「公开」 does not appear in version history). An outdated AIHub says it has not upgraded
+    yet and cannot be published to; an unreachable one shows its error without affecting other AIHubs or the local list.
+    In 「历史版本」, each of your own versions has 「公开」 (except 联络员): for an agent, only the name, one-line note, default
+    opening message and prompt are uploaded — never models, permissions, timers or project-specific openings (content over 1 MiB
+    or matching secret patterns is refused, and project-scoped keys can browse and install but cannot publish or withdraw). Each
+    person keeps one latest version per item on an AIHub; publishing again replaces it, and the publisher or an AIHub admin can
+    「撤下」 it without affecting hosts that already installed it. Any version that was ever published can no longer be overwritten
+    by 「保存」 — even after withdrawal or replacement — and must be saved as a new version; deleting a local item warns that the
+    copy on AIHub stays until withdrawn. From 「AIHub 公开」, search (and filter by AIHub when two or more are connected), preview
+    the content and press 「安装」 (if a local item has the same name, rename the installed copy first). Installed items sit under
+    「来自 AIHub」 with their author, treat the installed version as official (`AIHub <version>`), start with host defaults and
+    「会话可以自己派它」 off, and notify 「有新版本」 when the author publishes a newer hash so you can 「看改了什么」, 「改用新的」
+    or 「继续用我的」. Publishing, installing, renaming and withdrawing all work on phones too.
 - **Make or change one by talking.** 「新建智能体」 and 「编辑」 open a page with a
   conversation on the left and the agent on the right; on a phone they are two tabs.
   Say what it should do: the AI asks what is missing, writes the prompt and picks
@@ -403,6 +418,11 @@ Claude Code, Pi, Codex and Antigravity share the seven that come with the host a
 - **A skill of your own by the same name** in `~/.claude/skills`, `~/.pi/agent/skills` or `~/.agents/skills` is left alone. The
   page names which Harness uses it. Move it away and restart the host to use the one from this page. Creating a new skill
   refuses a call name already taken by a built-in skill, another custom skill or any entry in those three directories.
+- **Share and install on AIHub.** Follows the same 「本机」 / 「AIHub 公开」 rules as [agents](#agents-sessions-with-a-fixed-brief).
+  Publishing a skill uploads its name, 「什么时候用」 and body (the two read-only skills, 用 Polyforge and 反馈问题, cannot be
+  published). When installing a skill whose call name is already taken on this host, the rename dialog asks for a new call name
+  (lowercase letters, digits and hyphens) while keeping its display name, and notes that when two skills share the same
+  「什么时候用」, the AI may pick either one.
 
 ## Core concepts
 
@@ -536,6 +556,12 @@ workflow's versions. If one could not be saved, the project's row says which and
 ticket use these settings too. 「不再单独设置」 puts the project back on the defaults. A
 phone changes these as well; it only reads the start agent. A project whose settings
 have a mistake is mended on its own page: 「到概况里修」.
+
+- **Share and install on AIHub.** Follows the same 「本机」 / 「AIHub 公开」 rules as [agents](#agents-sessions-with-a-fixed-brief).
+  Publishing a workflow version uploads all files of that version (`LANE.md`, step briefs, `AGENT.md` and `scripts/`, but not
+  `trial.yaml` and not per-project host settings). You can preview steps, body, briefs, scripts and start agent before
+  installing; an installed workflow cannot be renamed in place (use 「复制一份」 instead). Publishing, installing, renaming and
+  withdrawing work on phones too, while editing a workflow still stays desktop-only.
 
 ## A worked example on the develop lane
 

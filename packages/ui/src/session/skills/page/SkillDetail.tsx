@@ -1,9 +1,11 @@
 import type { ReactNode } from 'react';
-import { errorText } from '@polyforge/contract';
+import { errorText, hasNews } from '@polyforge/contract';
 import type { Skill, SkillText } from '@polyforge/contract';
+import { shareAuthor } from '@polyforge/ui/kit/browser';
+import type { SharesState } from '@polyforge/ui/kit/browser';
 import { BackIcon, Button, toast, useClosed } from '@polyforge/ui/kit/components';
 import { FoldedMarkdown } from '../../../kit/FoldedMarkdown.tsx';
-import { ChoiceError, OfficialUpdate, useVersions, VersionDialog, VersionHistory, versionName } from '../../versions/VersionHistory.tsx';
+import { ChoiceError, OfficialUpdate, ShareUpdate, useVersions, VersionDialog, VersionHistory, versionName } from '../../versions/VersionHistory.tsx';
 import type { VersionAnswer, VersionParts } from '../../versions/VersionHistory.tsx';
 import { readVersions } from '../skills.ts';
 import type { ChangeSkill } from '../skills.ts';
@@ -19,13 +21,13 @@ const parts: VersionParts<SkillText> = {
   ],
   title: part => partTitles[part] ?? part,
 };
-type DetailProps = { skill: Skill; change: ChangeSkill; opening: boolean; onEdit: () => void; onDelete: () => void; onBack: () => void };
+type DetailProps = { skill: Skill; shares?: SharesState; change: ChangeSkill; onReload?: () => void; opening: boolean; onEdit: () => void; onDelete: () => void; onBack: () => void };
 
 export const SkillDetail = (props: DetailProps) => props.skill.fixed
-  ? <SkillSheet skill={props.skill} onBack={props.onBack} notice={<p className="skills-note">{props.skill.fixed}</p>} />
+  ? <SkillSheet skill={props.skill} shares={props.shares} onBack={props.onBack} notice={<p className="skills-note">{props.skill.fixed}</p>} />
   : <OwnVersions {...props} />;
 
-function OwnVersions({ skill, change, opening, onEdit, onDelete, onBack }: DetailProps) {
+function OwnVersions({ skill, shares, change, onReload, opening, onEdit, onDelete, onBack }: DetailProps) {
   const closed = useClosed();
   const send = async (input: VersionAnswer) => {
     try { await change(input); }
@@ -35,26 +37,31 @@ function OwnVersions({ skill, change, opening, onEdit, onDelete, onBack }: Detai
     }
   };
   const versions = useVersions(skill, readVersions, send);
+  const shareNews = hasNews('skill', skill.origin, shares?.rows ?? [], skill.shared);
   const notice = <>
     {skill.news && <OfficialUpdate versions={versions} />}
+    {shareNews && shares && <ShareUpdate subject={skill} news={shareNews} shares={shares} versions={versions} onChanged={() => onReload?.()} />}
     {!versions.viewed && <ChoiceError versions={versions} />}
   </>;
 
   return <>
-    <SkillSheet skill={skill} onBack={onBack} notice={notice}
+    <SkillSheet skill={skill} shares={shares} onBack={onBack} notice={notice}
       actions={<>
         <Button kind="primary" busy={opening} onClick={onEdit}>编辑</Button>
         {!skill.builtin && <Button kind="danger-outline" onClick={onDelete}>删除</Button>}
       </>}
-      history={<VersionHistory subject={skill} versions={versions} note="以后新开的会话用当前版本。开着的会话，已经读进去的不变。" />} />
-    <VersionDialog subject={skill} versions={versions} parts={parts} />
+      history={<VersionHistory subject={skill} versions={versions} shares={shares} onShareChanged={onReload}
+        note="以后新开的会话用当前版本。开着的会话，已经读进去的不变。" />} />
+    <VersionDialog subject={skill} versions={versions} parts={parts} shareNews={shareNews} shares={shares} onShareChanged={onReload} />
   </>;
 }
 
-function SkillSheet({ skill, notice, actions, history, onBack }: {
-  skill: Skill; notice: ReactNode; actions?: ReactNode; history?: ReactNode; onBack: () => void;
+function SkillSheet({ skill, shares, notice, actions, history, onBack }: {
+  skill: Skill; shares?: SharesState; notice: ReactNode; actions?: ReactNode; history?: ReactNode; onBack: () => void;
 }) {
-  const { id, builtin, name, note, when, text, version } = skill;
+  const { id, builtin, name, note, when, text, version, origin } = skill;
+  const author = origin ? shareAuthor(origin, shares?.rows ?? [], 'skill') : undefined;
+  const showHub = Boolean(origin && (shares?.hubs.length ?? 0) > 1);
   return <section className="agents-detail" aria-label="技能详情">
     <header className="agents-detail-head">
       <Button kind="icon" className="agents-back" data-back-action="" aria-label="返回列表" icon={<BackIcon />} onClick={onBack} />
@@ -62,9 +69,10 @@ function SkillSheet({ skill, notice, actions, history, onBack }: {
       <div className="agents-who">
         <div className="agents-row-name">
           <h1>{name}</h1>
+          {origin && <span className="pf-tag">来自 AIHub · {author}</span>}
           <span className="pf-tag" data-tone={version && 'blue'}>{versionName(skill, version)}</span>
         </div>
-        <p className="agents-note"><code>{id}</code>{note && ` · ${note}`}</p>
+        <p className="agents-note">{showHub ? `${origin!.hub} · ` : ''}<code>{id}</code>{note && ` · ${note}`}</p>
       </div>
       {actions && <div className="agents-actions">{actions}</div>}
     </header>

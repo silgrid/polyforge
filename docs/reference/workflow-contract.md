@@ -748,3 +748,13 @@ lane of the same name. Cross-machine adoption without the content fails
 explicitly. Execution always uses
 the frozen claim snapshot, and changing or deleting the installed lane cannot
 change a running item. Neither can a host upgrade.
+
+A lane installed from a shared AIHub is stored under `custom-workflows/<name>/`
+with its origin metadata and official content hash recorded in
+`_versions/lanes.json`. Until a local version is saved, claims and reads use
+that installed official content; after local edits are saved as new versions,
+switching back to official restores the recorded official content from the
+content library. When a name conflict occurs at install time and the user
+chooses another name, the host rewrites `lane:` in `LANE.md` to the new name,
+and applies the same rewrite before comparing or adopting any newer version
+published by the author.

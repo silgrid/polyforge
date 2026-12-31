@@ -6,8 +6,9 @@ import { projectsIn } from '../model/session-groups.ts';
 import { AgentPlaces, onDutyAt, onDutyNow, onlyProject, startOf, type AgentStart } from './ProjectRows.tsx';
 
 export const agentKinds = (agents: readonly Agent[]) => [
+  { label: '来自 AIHub', rows: agents.filter(agent => !agent.builtin && Boolean(agent.origin)) },
   { label: '内置', rows: agents.filter(agent => agent.builtin) },
-  { label: '自己定义的', rows: agents.filter(agent => !agent.builtin) },
+  { label: '自己定义的', rows: agents.filter(agent => !agent.builtin && !agent.origin) },
 ].filter(kind => kind.rows.length > 0);
 
 export function AgentMenu({ anchor, icon, agents, sessions, workspaces, bare, onPick, onManage, onClose }: {

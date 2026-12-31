@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { AgentChange, AgentDraft, Workspace } from '@polyforge/contract';
+import type { AgentChange, AgentDraft, ShareOrigin, Workspace } from '@polyforge/contract';
 import { Button, ErrorDetail, RemoveButton } from '@polyforge/ui/kit/components';
 import { projectName, projectsIn } from '../../model/session-groups.ts';
 import { DraftEditor } from '../../versions/DraftEditor.tsx';
@@ -24,9 +24,9 @@ export const dropLabel = ({ fresh }: AgentDraft) => fresh ? '丢弃' : '放弃�
 
 export type AgentSaved = { overwrite?: true; version?: string; newVersion?: string };
 
-export function AgentEditor({ draft, builtin, fixed, workspaces, change, reload, latestDraft, ensureSession, renderSession,
+export function AgentEditor({ draft, builtin, origin, currentVersion, fixed, workspaces, change, reload, latestDraft, ensureSession, renderSession,
   sessionShare, onSessionShare, onSaved, onDrop, onRestart, onBack, ...host }: DraftEditorHost & AgentSettingsHost & {
-  draft: AgentDraft; builtin: boolean; fixed?: string; workspaces: Workspace[]; change: ChangeAgent; reload: () => void;
+  draft: AgentDraft; builtin: boolean; origin?: ShareOrigin; currentVersion?: string; fixed?: string; workspaces: Workspace[]; change: ChangeAgent; reload: () => void;
   latestDraft: () => AgentDraft | undefined;
   onSaved: (saved: AgentSaved) => void; onDrop: () => void; onRestart: (writesDone: () => Promise<void>) => void; onBack: () => void;
 }) {
@@ -63,7 +63,7 @@ export function AgentEditor({ draft, builtin, fixed, workspaces, change, reload,
     void flush();
   };
 
-  return <DraftEditor draft={draft} builtin={builtin} kind="智能体" title={fresh ? '新建智能体' : `编辑「${draft.name}」`} untouchedLabel={fresh ? '还是空的' : '还没改动'} dropLabel={dropLabel(draft)}
+  return <DraftEditor draft={draft} builtin={builtin} origin={origin} currentVersion={currentVersion} kind="智能体" title={fresh ? '新建智能体' : `编辑「${draft.name}」`} untouchedLabel={fresh ? '还是空的' : '还没改动'} dropLabel={dropLabel(draft)}
     editing={editing} ready={!problem && Boolean(textOf('name').trim() && textOf('prompt').trim())} reload={reload} latestDraft={latestDraft}
     ensureSession={ensureSession} renderSession={renderSession} sessionShare={sessionShare} onSessionShare={onSessionShare}
     onSave={save} onDrop={onDrop} onRestart={onRestart} onBack={onBack}>

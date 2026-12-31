@@ -1,0 +1,182 @@
+// carries: packages/ui/src/kit/shares/*, packages/ui/src/workflow/page/*, packages/ui/src/workflow/copy-editor.tsx, packages/ui/src/workflow/model.ts
+import { expect, test } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { signIn } from './page-fixture.ts';
+
+test.use({ viewport: { width: 1360, height: 900 } });
+
+const main = (page: Page) => page.getByRole('main', { name: '工作流', exact: true });
+const nav = (page: Page) => main(page).getByRole('navigation', { name: '工作流列表' });
+const detail = (page: Page) => main(page).getByRole('region', { name: '工作流详情' });
+const history = (page: Page) => detail(page).getByRole('region', { name: '历史版本' });
+const dialog = (page: Page) => page.getByRole('dialog');
+const tab = (page: Page, name: '本机' | 'AIHub 公开') => main(page).getByRole('tab', { name, exact: true });
+const saveMenu = (page: Page) => page.getByRole('menu', { name: '保存方式', exact: true });
+
+const stepDefs = [
+  { id: 'build', run: 'session', brief: 'steps/build.md', budget: '30m' },
+  { id: 'check', run: 'scripts/check.ts', budget: '5m' },
+];
+const makeFiles = (lane: string, summary: string, body: string) => ({
+  'LANE.md': `---\nformat: 1\nlane: ${JSON.stringify(lane)}\nsummary: ${JSON.stringify(summary)}\nsteps: ${JSON.stringify(stepDefs)}\n---\n${body}\n`,
+  'steps/build.md': `构建说明：${body}`,
+  'scripts/check.ts': 'console.log("ok");\n',
+});
+
+const localLane = {
+  name: 'release-check',
+  source: 'workspace',
+  version: 0,
+  builtin: false,
+  hash: 'sha256:1111111111111111111111111111111111111111111111111111111111111111',
+  versionLabel: '20261230.1',
+  header: { format: 1, lane: 'release-check', summary: '本地发版检查', steps: stepDefs },
+  files: makeFiles('release-check', '本地发版检查', '核对发版清单。'),
+  versions: [{ label: '20261230.1', hash: 'sha256:1111111111111111111111111111111111111111111111111111111111111111', savedAt: '2026-12-30T08:00:00Z' }],
+};
+const sharedWorkflow = {
+  hub: '研发协作站',
+  kind: 'workflow',
+  user_id: 'usr_xiaoman',
+  user_name: '小满',
+  item: 'docs-review',
+  name: 'docs-review',
+  note: '文档校对流程',
+  version: '20261230.1',
+  shared_at: '2026-12-30T10:00:00Z',
+  content: { files: makeFiles('docs-review', '文档校对流程', '检查链接和措辞。') },
+};
+const conflictWorkflow = {
+  hub: '外部伙伴站',
+  kind: 'workflow',
+  user_id: 'usr_xiaoman',
+  user_name: '小满',
+  item: 'release-check',
+  name: 'release-check',
+  note: '队友的发版检查流程',
+  version: '20261230.2',
+  shared_at: '2026-12-30T09:00:00Z',
+  content: { files: makeFiles('release-check', '队友的发版检查流程', '先跑集成验证。') },
+};
+
+async function openWorkflows(page: Page, reset: Record<string, unknown>) {
+  expect((await page.request.post('/__fixture/reset', { data: reset })).ok()).toBe(true);
+  await signIn(page);
+  await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: '工作流', exact: true }).click();
+  await expect(main(page).getByRole('heading', { level: 1, name: '工作流', exact: true })).toBeVisible({ timeout: 30_000 });
+}
+
+test('workflow: publish, block overwrite, install, rename on conflict, and withdraw', async ({ page }) => {
+  await openWorkflows(page, {
+    lanes: [localLane],
+    shares: { hubs: [{ hub: '研发协作站' }, { hub: '外部伙伴站' }], rows: [sharedWorkflow, conflictWorkflow] },
+  });
+
+  await nav(page).getByRole('button', { name: /^release-check/ }).click();
+  const verRow = history(page).locator('[data-version="20261230.1"]');
+  await verRow.getByRole('button', { name: '公开', exact: true }).click();
+  await expect(dialog(page)).toContainText('trial.yaml');
+  await dialog(page).getByRole('button', { name: '公开', exact: true }).click();
+  await expect(verRow).toContainText('已公开');
+  await expect(nav(page).getByRole('button', { name: /^release-check/ })).toContainText('已公开');
+
+  await detail(page).getByRole('button', { name: '编辑', exact: true }).click();
+  await main(page).getByRole('textbox', { name: '工作流正文 Markdown' }).fill('改过的正文。');
+  await main(page).getByRole('button', { name: '保存', exact: true }).click();
+  await expect(saveMenu(page).getByRole('menuitem')).toHaveText([/^新版本/]);
+  await expect(saveMenu(page).getByRole('menuitem', { name: /^覆盖/ })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await main(page).getByRole('button', { name: '放弃改动', exact: true }).click();
+  await dialog(page).getByRole('button', { name: '放弃改动', exact: true }).click();
+
+  await detail(page).getByRole('button', { name: '删除', exact: true }).click();
+  await expect(dialog(page)).toContainText('AIHub 上公开的那份还在，要撤下请到「AIHub 公开」');
+  await dialog(page).getByRole('button', { name: '取消', exact: true }).click();
+
+  await tab(page, 'AIHub 公开').click();
+  const hubNav = main(page).getByRole('navigation', { name: 'AIHub 公开的工作流' });
+  await expect(hubNav.getByRole('button', { name: /^docs-review/ })).toBeVisible();
+  await hubNav.getByRole('button', { name: /^docs-review/ }).click();
+  await expect(main(page)).toContainText('文档校对流程');
+  await expect(main(page)).toContainText('steps/build.md');
+  await main(page).getByRole('button', { name: '安装', exact: true }).click();
+
+  await hubNav.getByRole('button', { name: /^release-check/ }).last().click();
+  await main(page).getByRole('button', { name: '安装', exact: true }).click();
+  const input = dialog(page).getByRole('textbox', { name: '安装后的名字' });
+  await input.fill('');
+  await expect(dialog(page).getByRole('button', { name: '安装', exact: true })).toBeDisabled();
+  await input.fill('release-check');
+  await expect(dialog(page).getByRole('button', { name: '安装', exact: true })).toBeDisabled();
+  await input.fill('release-check-team');
+  await dialog(page).getByRole('button', { name: '安装', exact: true }).click();
+
+  await tab(page, '本机').click();
+  const hubGroup = nav(page).getByRole('region', { name: '来自 AIHub', exact: true });
+  await expect(hubGroup).toContainText('docs-review');
+  await expect(hubGroup).toContainText('小满公开');
+  await expect(hubGroup).toContainText('release-check-team');
+
+  await hubGroup.getByRole('button', { name: /^docs-review/ }).click();
+  await expect(history(page).locator('[data-version="official"]')).toContainText('AIHub 20261230.1');
+  await detail(page).getByRole('button', { name: '编辑', exact: true }).click();
+  await expect(main(page).getByRole('textbox', { name: '工作流名称' })).toBeDisabled();
+  await main(page).getByRole('textbox', { name: '工作流正文 Markdown' }).fill('本地修改。');
+  await main(page).getByRole('button', { name: '保存', exact: true }).click();
+  await expect(saveMenu(page).getByRole('menuitem')).toHaveText([/^新版本/]);
+  await expect(saveMenu(page).getByRole('menuitem', { name: /^覆盖/ })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await main(page).getByRole('button', { name: '放弃改动', exact: true }).click();
+  await dialog(page).getByRole('button', { name: '放弃改动', exact: true }).click();
+
+  await nav(page).getByRole('region', { name: '已保存的工作流', exact: true }).getByRole('button', { name: /^release-check/ }).click();
+  await history(page).locator('[data-version="20261230.1"]').getByRole('button', { name: '撤下', exact: true }).click();
+  await dialog(page).getByRole('button', { name: '撤下', exact: true }).click();
+  await expect(history(page).locator('[data-version="20261230.1"]')).not.toContainText('已公开');
+});
+
+test('workflow upstream news and hub degradation states', async ({ page }) => {
+  const installedFiles = makeFiles('docs-review', '文档校对流程', '检查链接和措辞。');
+  const localEditedFiles = makeFiles('docs-review', '文档校对流程', '检查链接、措辞和目录。');
+  await openWorkflows(page, {
+    lanes: [{
+      name: 'docs-review',
+      source: 'workspace',
+      version: 0,
+      builtin: false,
+      hash: 'sha256:2222222222222222222222222222222222222222222222222222222222222222',
+      versionLabel: '20261230.2',
+      header: { format: 1, lane: 'docs-review', summary: '文档校对流程', steps: stepDefs },
+      files: localEditedFiles,
+      officialFiles: installedFiles,
+      officialHeader: { format: 1, lane: 'docs-review', summary: '文档校对流程', steps: stepDefs },
+      origin: { hub: '研发协作站', user: 'usr_xiaoman', item: 'docs-review', by: '小满', version: '20261230.1', at: '2026-12-30T10:00:00Z', hash: 'old-wf-hash' },
+      versions: [{ label: '20261230.2', hash: 'sha256:2222222222222222222222222222222222222222222222222222222222222222', savedAt: '2026-12-30T12:00:00Z', files: localEditedFiles }],
+    }],
+    shares: {
+      hubs: [{ hub: '旧版站', old: true }, { hub: '离线站', error: '网络不通' }, { hub: '研发协作站' }],
+      rows: [{ ...sharedWorkflow, version: '20261231.2', hash: 'new-wf-hash', content: { files: makeFiles('docs-review', '文档校对流程（新版）', '检查链接、措辞和示例。') } }],
+    },
+  });
+
+  await nav(page).getByRole('button', { name: /^docs-review/ }).click();
+  const banner = detail(page).getByRole('region', { name: 'AIHub 有新版本' });
+  await expect(banner).toContainText('小满公开了新版本（20261231.2），你现在用的没有动');
+  await banner.getByRole('button', { name: '看改了什么', exact: true }).click();
+  await expect(dialog(page)).toContainText('文档校对流程（新版）');
+  await dialog(page).getByRole('button', { name: '和我的对照', exact: true }).click();
+  await expect(dialog(page)).toContainText('目录');
+  await dialog(page).getByRole('button', { name: '改用新的', exact: true }).click();
+  await expect(banner).toHaveCount(0);
+  await expect(detail(page)).toContainText('文档校对流程（新版）');
+
+  await tab(page, 'AIHub 公开').click();
+  await expect(main(page)).toContainText('AIHub 旧版站 还没升级到能公开的版本');
+  await expect(main(page)).toContainText('读不到 AIHub 离线站：网络不通');
+
+  await page.request.post('/__fixture/shares', { data: { hubs: [], rows: [] } });
+  await tab(page, '本机').click();
+  await tab(page, 'AIHub 公开').click();
+  await expect(main(page)).toContainText('要先连接一个和队友共用的 AIHub');
+  await expect(main(page).getByRole('button', { name: '去设置', exact: true })).toBeVisible();
+});

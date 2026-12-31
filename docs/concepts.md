@@ -119,6 +119,12 @@ failed. A lane that needs what only a
 ticket has (branches, publishing, merging, the project's checks) cannot run this way
 ([running without a ticket](reference/workflow-contract.md#running-without-a-ticket)).
 
+A saved workflow version can be published to a shared team AIHub (`LANE.md`,
+briefs, `AGENT.md` and `scripts/`, excluding `trial.yaml`) and installed on
+other hosts. An installed workflow keeps the shared copy as its official
+version: local changes save as new versions, and newer shared versions prompt
+the user to adopt or keep their own.
+
 ### Memory
 
 A durable note stored in aihub, scoped to a project: designs, decisions,

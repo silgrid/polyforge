@@ -11,6 +11,8 @@ export * from '../SafeSessionMarkdown.tsx';
 export * from '../SaveMenu.tsx';
 export * from '../ScopePicker.tsx';
 export * from '../SessionIcon.tsx';
+export * from '../shares/ShareDialogs.tsx';
+export * from '../shares/SharedPage.tsx';
 export * from '../SidePanelTabs.tsx';
 export * from '../SidebarResize.tsx';
 export * from '../SplitEditor.tsx';

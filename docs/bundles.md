@@ -33,6 +33,15 @@ them by hand. `_shared/` is yours: a brief `_shared/…` a lane names but does n
 carry is read there. A custom lane is an independent copy: a changed built-in
 is not merged into it.
 
+Any saved local version of a workflow can also be published to a shared team
+AIHub and installed on other hosts from the shared AIHub tab. Publishing
+uploads the version's `LANE.md`, step briefs, `AGENT.md` and `scripts/` (never
+`trial.yaml` or per-project settings), and locks that version against
+overwriting. A workflow installed from AIHub is managed like a built-in: its
+installed copy is the official version (`AIHub <version>`), its name cannot be
+changed in place, edits save as local versions, and upstream updates notify you
+to inspect the diff and choose whether to adopt the new version or keep yours.
+
 New, duplicated or renamed custom lanes cannot take a built-in's name; editing
 a built-in keeps its name and writes its local version (and must keep
 `acceptance: none` when the built-in declares it). A custom lane already there

@@ -34,8 +34,16 @@ export function createSkills(options = {}, putAway) {
     return [id, { builtin: true, versions, seen, places, unlinked, using: versionNames(versions).at(-1) }];
   }));
   for (const row of custom) {
-    const versions = row.versions ?? [{ at: savedAt, name: row.name, when: row.when, text: row.text }];
-    kept.set(row.id, { builtin: false, versions, using: row.using ?? versionNames(versions).at(-1), places: row.places, unlinked: row.unlinked });
+    const versions = row.versions ?? (row.origin ? [] : [{ at: savedAt, name: row.name, when: row.when, text: row.text }]);
+    const official = row.origin ? { at: row.origin.at, name: row.name, when: row.when, text: row.text } : undefined;
+    kept.set(row.id, {
+      builtin: false,
+      versions,
+      using: row.origin ? row.using : (row.using ?? versionNames(versions).at(-1)),
+      places: row.places,
+      unlinked: row.unlinked,
+      ...(row.origin && { origin: row.origin, official }),
+    });
   }
   const drafts = new Map();
   let freshSerial = 0;
@@ -43,14 +51,21 @@ export function createSkills(options = {}, putAway) {
   const officialEntry = id => official.find(row => row.id === id);
   function contentOf(id, version = kept.get(id).using) {
     const skill = kept.get(id);
-    if (!version) return { text: officialEntry(id).text };
+    if (!version) {
+      if (skill.official) return { name: skill.official.name, when: skill.official.when, text: skill.official.text };
+      return { text: officialEntry(id).text };
+    }
     const found = skill.versions[versionNames(skill.versions).indexOf(version)];
     return skill.builtin ? { text: found.text } : { name: found.name, when: found.when, text: found.text };
+  }
+  function sharedMarksOf(skill) {
+    return skill.versions.flatMap(v => v.shared ?? []);
   }
   function skillView(id) {
     const skill = kept.get(id);
     const cur = contentOf(id);
     const base = skill.builtin ? officialEntry(id) : { id, name: cur.name, note: '', when: cur.when };
+    const shared = sharedMarksOf(skill);
     return {
       id, builtin: skill.builtin, name: base.name, note: base.note, when: base.when, text: cur.text,
       ...(skill.using && { version: skill.using }),
@@ -58,7 +73,14 @@ export function createSkills(options = {}, putAway) {
       ...(base.fixed && { fixed: base.fixed }),
       ...(skill.places && { places: skill.places }),
       ...(skill.unlinked && { unlinked: skill.unlinked }),
+      ...(skill.origin && { origin: skill.origin }),
+      ...(shared.length && { shared }),
     };
+  }
+  function isSharedVersion(skill, ver) {
+    if (!ver) return false;
+    const idx = versionNames(skill.versions).indexOf(ver);
+    return Boolean(idx >= 0 && skill.versions[idx].shared?.length);
   }
   function draftView([id, draft]) {
     if (draft.fresh) {
@@ -72,7 +94,7 @@ export function createSkills(options = {}, putAway) {
     if (sameSkill(cur, present) || sameSkill(cur, draft.base)) return { ...shown, untouched: true };
     const began = draft.base.version === skill.using && sameSkill(draft.base, present);
     const next = versionNames([...skill.versions, { at: savedAt }]).at(-1);
-    const overwrite = skill.using && began ? skill.using : undefined;
+    const overwrite = skill.using && began && !isSharedVersion(skill, skill.using) ? skill.using : undefined;
     return { ...shown, ...(!began && { moved: true }), save: { next, ...(overwrite && { overwrite }) } };
   }
   const reply = saved => [{ skills: [...kept.keys()].map(skillView), drafts: [...drafts].map(draftView), ...(saved && { saved }) }];
@@ -80,7 +102,7 @@ export function createSkills(options = {}, putAway) {
   function use(id, version) {
     const skill = kept.get(id);
     if (version && !versionNames(skill.versions).includes(version)) return [{ error: '没有这个版本。' }, 404];
-    if (!skill.builtin && !version) return [{ error: '没有这个版本。' }, 404];
+    if (!skill.builtin && !skill.official && !version) return [{ error: '没有这个版本。' }, 404];
     skill.using = version;
     if (!version) skill.seen = undefined;
     return reply();
@@ -124,6 +146,9 @@ export function createSkills(options = {}, putAway) {
     const skill = kept.get(id);
     const view = draftView([id, draft]);
     if (overwrite === true) {
+      if (isSharedVersion(skill, skill.using)) {
+        return [{ error: '公开过的版本不能覆盖，请存成新版本。' }, 409];
+      }
       if (!skill.using || view.moved) {
         return [{ error: skill.using ? '开始编辑以后，在用的内容换过了，不能覆盖。' : '现在用的是官方版本，不能覆盖。' }, 409];
       }
@@ -195,21 +220,91 @@ export function createSkills(options = {}, putAway) {
     if (skill.builtin) {
       const base = { text: officialEntry(id).text };
       return {
-        versions: skill.versions.map(({ at, text }, index) => ({
+        versions: skill.versions.map(({ at, text, shared }, index) => ({
           version: names[index], at, text: { text }, changes: changesBetween(base, { text }),
+          ...(shared?.length && { shared }),
         })),
         official: { at: officialAt, text: base },
         ...(skill.seen && { news: changesBetween({ text: skill.seen }, base) }),
       };
     }
+    if (skill.official) {
+      const base = { name: skill.official.name, when: skill.official.when, text: skill.official.text };
+      return {
+        versions: skill.versions.map(({ at, name, when, text, shared }, index) => ({
+          version: names[index], at, text: { name, when, text }, changes: changesBetween(base, { name, when, text }),
+          ...(shared?.length && { shared }),
+        })),
+        official: { at: skill.official.at, text: base },
+      };
+    }
     return {
-      versions: skill.versions.map(({ at, name, when, text }, index) => ({
+      versions: skill.versions.map(({ at, name, when, text, shared }, index) => ({
         version: names[index], at, text: { name, when, text }, changes: changesBetween({ name, when, text }, present),
+        ...(shared?.length && { shared }),
       })),
     };
   }
+  const sharePort = {
+    take(id, version) {
+      const entry = officialEntry(id);
+      if (entry?.fixed) return { error: { error: entry.fixed }, status: 409 };
+      const skill = kept.get(id);
+      if (!skill) return { error: { error: '没有这个技能。' }, status: 404 };
+      const idx = versionNames(skill.versions).indexOf(version);
+      if (idx < 0) return { error: { error: '没有这个版本。' }, status: 404 };
+      const row = skill.versions[idx];
+      const name = skill.builtin ? entry.name : row.name;
+      const when = skill.builtin ? entry.when : row.when;
+      const note = skill.builtin ? entry.note : when;
+      return { item: id, name, note, version, content: { name, when, text: row.text } };
+    },
+    mark(id, version, mark) {
+      const skill = kept.get(id);
+      const idx = versionNames(skill.versions).indexOf(version);
+      const row = skill.versions[idx];
+      row.shared = [...(row.shared ?? []).filter(m => !(m.hub === mark.hub && m.hash === mark.hash)), mark];
+    },
+    install({ content, origin }, as) {
+      const slug = (as ?? origin.item).trim();
+      if (!slug || slug.length > 64 || !slugPattern.test(slug)) {
+        return { error: { error: '调用名只能用小写字母、数字和连字符，1 到 64 个字符，不能以连字符开头或结尾。' }, status: 400 };
+      }
+      if (officialIds.has(slug) || kept.has(slug) || conflicts[slug]?.length) {
+        return { error: { error: `调用名「${slug}」已被占用，请换一个。`, reason: 'taken' }, status: 409 };
+      }
+      kept.set(slug, {
+        builtin: false,
+        versions: [],
+        using: undefined,
+        origin,
+        official: { at: origin.at, name: content.name, when: content.when, text: content.text },
+      });
+      return { id: slug };
+    },
+    compare(id, incoming) {
+      const skill = kept.get(id);
+      return {
+        news: changesBetween(skill.official, incoming),
+        mine: changesBetween(incoming, contentOf(id)),
+      };
+    },
+    adopt(id, incoming, origin) {
+      const skill = kept.get(id);
+      skill.origin = origin;
+      skill.official = { at: origin.at, name: incoming.name, when: incoming.when, text: incoming.text };
+      skill.using = undefined;
+      skill.seen = undefined;
+    },
+    keep(id, hash) {
+      const skill = kept.get(id);
+      skill.origin = { ...skill.origin, seen: hash };
+    },
+    origin: id => kept.get(id)?.origin,
+  };
   return {
     write,
+    sharePort,
     editing: id => drafts.has(id),
     route(method, pathname, input) {
       if (pathname === '/api/settings/skills') return method === 'GET' ? reply() : change(input);

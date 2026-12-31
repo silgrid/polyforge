@@ -34,7 +34,7 @@ export function SkillEditor({ skill, draft, change, reload, latestDraft, onSaved
     ? Boolean(textOf('text').trim())
     : Boolean(textOf('name').trim() && (!fresh || textOf('slug').trim()) && textOf('when').trim() && textOf('text').trim()));
 
-  return <DraftEditor {...session} draft={draft} builtin={builtin} kind="技能"
+  return <DraftEditor {...session} draft={draft} builtin={builtin} origin={skill?.origin} currentVersion={skill?.version} kind="技能"
     title={fresh ? '新建技能' : `编辑「${titleName}」`}
     untouchedLabel={fresh ? '还是空的' : '还没改动'}
     dropLabel={skillDropLabel(draft)}

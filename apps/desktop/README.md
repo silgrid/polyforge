@@ -12,7 +12,7 @@ Electron 安装包提供窗口和启动页：启动页列出本机（Mac 原生�
 
 在「设置 → AIHub」选中一个连接（内置 AIHub 除外），展开「主主机」查看当前主机、将其它主机设为主主机，只列自己名下的主机，普通成员也能换；内置 AIHub 不显示「主主机」和「用户」。在「项目」里选项目管理成员和角色。在「用户」里展开「API 密钥」，按标识、用户和项目核对，点「吊销」再「确认吊销」。此处不显示密钥正文。用户页仍要求管理员身份，操作以所选 AIHub 的权限为准。
 
-`App` 从「工作流」打开 `packages/ui/src/workflow/page/WorkflowPage.tsx`，用 `laneClient` 读写主机的这一份工作流。「在跑的工作流」读取运行的台账和会话，通过 `ownerInbox.list` 读取票的提问，`ownerInbox.ack` 只用来标成已读；答复发到会话里。页面只调用已登录的 HTTP 操作，不直接连接主机套接字。
+`App` 从「工作流」打开 `packages/ui/src/workflow/page/WorkflowPage.tsx`，用 `laneClient` 读写主机的这一份工作流。智能体、技能和工作流三页均带「本机」「AIHub 公开」两标签，通过 `packages/ui/src/kit/shares/` 访问主机的 `/api/shares` 与 `/api/shares/content` 完成公开、预览、安装、重名改名、更新对照和撤下（手机上同样可用；对应浏览器测试为 `test/shares.spec.ts`、`test/workflow-shares.spec.ts`、`test/mobile-shares.spec.ts`）。「在跑的工作流」读取运行的台账和会话，通过 `ownerInbox.list` 读取票的提问，`ownerInbox.ack` 只用来标成已读；答复发到会话里。页面只调用已登录的 HTTP 操作，不直接连接主机套接字。
 
 ### 界面样式
 

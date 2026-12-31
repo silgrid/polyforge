@@ -170,7 +170,7 @@ export function Empty({ children }: { children: ReactNode }) {
   return <p className="pf-settings-empty">{children}</p>;
 }
 
-export type PageTab<T extends string> = { id: T; label: string; sections?: readonly string[]; hidden?: boolean };
+export type PageTab<T extends string> = { id: T; label: string; count?: number; sections?: readonly string[]; hidden?: boolean };
 
 const tabMemory = createContext(new Map<string, string>());
 export const TabMemory = tabMemory.Provider;
@@ -206,8 +206,8 @@ export function TabPanel({ id, children }: { id: string; children: ReactNode }) 
   return shown === undefined ? <>{children}</> : <div role="tabpanel" hidden={shown !== id}>{children}</div>;
 }
 
-export function PageTabs<T extends string>({ label, tabs, value, disabled, onChange }: {
-  label: string; tabs: readonly PageTab<T>[]; value: T; disabled?: boolean; onChange: (tab: T) => void;
+export function PageTabs<T extends string>({ label, tabs, value, disabled, className, onChange }: {
+  label: string; tabs: readonly PageTab<T>[]; value: T; disabled?: boolean; className?: string; onChange: (tab: T) => void;
 }) {
   function keyDown(event: KeyboardEvent<HTMLDivElement>) {
     const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
@@ -217,9 +217,9 @@ export function PageTabs<T extends string>({ label, tabs, value, disabled, onCha
     event.currentTarget.querySelectorAll<HTMLElement>('[role="tab"]')[next].focus();
     onChange(tabs[next].id);
   }
-  return <div className="desktop-tabs" role="tablist" aria-label={label} onKeyDown={keyDown}>
+  return <div className={className ? `desktop-tabs ${className}` : 'desktop-tabs'} role="tablist" aria-label={label} onKeyDown={keyDown}>
     {tabs.map(tab => <button key={tab.id} type="button" role="tab" aria-selected={tab.id === value} tabIndex={tab.id === value ? 0 : -1}
-      disabled={disabled} onClick={() => onChange(tab.id)}>{tab.label}</button>)}
+      disabled={disabled} onClick={() => onChange(tab.id)}>{tab.label}{tab.count !== undefined && <span className="agents-count" aria-hidden="true">{tab.count}</span>}</button>)}
   </div>;
 }
 

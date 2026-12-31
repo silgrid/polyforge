@@ -1,7 +1,10 @@
 import { useRef, useState } from 'react';
 import type { ComponentType } from 'react';
-import type { Skill, SkillDraft } from '@polyforge/contract';
-import { Button, ConfirmActionDialog, ErrorDetail, ListSearch, toast, useAction, useConfirmAction } from '@polyforge/ui/kit/components';
+import { hasNews, onlineMark } from '@polyforge/contract';
+import type { ShareRow, Skill, SkillDraft } from '@polyforge/contract';
+import { hasOnlineShare, shareAuthor, useShares } from '@polyforge/ui/kit/browser';
+import { Button, ConfirmActionDialog, ErrorDetail, ListSearch, PageTabs, SharedPage, toast, useAction, useConfirmAction } from '@polyforge/ui/kit/components';
+import { FoldedMarkdown } from '../../../kit/FoldedMarkdown.tsx';
 import type { DraftEditorHost } from '../../versions/DraftEditor.tsx';
 import { savedToast } from '../../versions/VersionHistory.tsx';
 import { skillTexts, useSkills } from '../skills.ts';
@@ -14,14 +17,22 @@ import './skills-page.css';
 
 const listWidth = 760;
 
-function ChangedTag({ skill: { builtin, version, news } }: { skill: Skill }) {
-  if (news) return <span className="pf-tag" data-tone="blue">官方有更新</span>;
-  return builtin && version && <span className="pf-tag">改过</span>;
+function SkillTags({ skill, shareRows }: { skill: Skill; shareRows: readonly ShareRow[] }) {
+  const news = hasNews('skill', skill.origin, shareRows, skill.shared);
+  const published = onlineMark('skill', skill.shared, skill.id, shareRows).length > 0;
+  return <>
+    {news ? <span className="pf-tag" data-tone="blue">有新版本</span>
+      : skill.news ? <span className="pf-tag" data-tone="blue">官方有更新</span>
+      : (skill.builtin || skill.origin) && skill.version ? <span className="pf-tag">改过</span> : null}
+    {published && <span className="pf-tag" data-tone="green">已公开</span>}
+  </>;
 }
 
 export function SkillsPage({ icon: Icon, ...session }: DraftEditorHost & { icon: ComponentType<{ name: 'search' }> }) {
   const { skills, drafts, error, change, reload, latestDraft } = useSkills();
+  const shares = useShares('skill');
   const page = useRef<HTMLElement>(null);
+  const [tab, setTab] = useState<'local' | 'hub'>('local');
   const [selected, setSelected] = useState<string>();
   const [query, setQuery] = useState('');
   const [editing, setEditing] = useState<string>();
@@ -34,9 +45,13 @@ export function SkillsPage({ icon: Icon, ...session }: DraftEditorHost & { icon:
   const edited = skills.find(row => row.id === editing);
   const draft = drafts.find(row => row.id === editing);
   const words = query.trim().toLowerCase();
-  const found = skills.filter(({ id, name, note, when }) => `${name}\n${id}\n${note}\n${when}`.toLowerCase().includes(words));
+  const found = skills.filter(row => {
+    const author = row.origin ? shareAuthor(row.origin, shares.rows, 'skill') : '';
+    return `${row.name}\n${row.id}\n${row.note}\n${row.when}\n${author}`.toLowerCase().includes(words);
+  });
   const kinds = [
-    { label: '自己建的', rows: found.filter(row => !row.builtin) },
+    { label: '来自 AIHub', rows: found.filter(row => !row.builtin && Boolean(row.origin)) },
+    { label: '自己建的', rows: found.filter(row => !row.builtin && !row.origin) },
     { label: '能改', rows: found.filter(row => row.builtin && !row.fixed) },
     { label: '只能看', rows: found.filter(row => row.fixed) },
   ].filter(({ rows }) => rows.length);
@@ -48,10 +63,10 @@ export function SkillsPage({ icon: Icon, ...session }: DraftEditorHost & { icon:
     setEditing(opened?.saved);
   });
 
-  function saved(builtin: boolean, result: SkillSaved) {
+  function saved(target: Skill | undefined, result: SkillSaved) {
     setEditing(undefined);
     if (result.id) setSelected(result.id);
-    toast(savedToast({ builtin }, result, '没有改动，不多一个版本。'));
+    toast(savedToast({ builtin: target?.builtin ?? false, origin: target?.origin }, result, '没有改动，不多一个版本。'));
   }
 
   function leave() {
@@ -59,6 +74,17 @@ export function SkillsPage({ icon: Icon, ...session }: DraftEditorHost & { icon:
     if (page.current!.clientWidth < listWidth) setSelected(undefined);
   }
 
+  const switchTab = (next: 'local' | 'hub') => {
+    setTab(next);
+    if (next === 'hub') shares.reload();
+  };
+
+  const deletingShared = Boolean(deleting.subject && hasOnlineShare('skill', deleting.subject.id, deleting.subject.shared, shares.rows, shares.error));
+  const deletePoints = [
+    '已经打开的会话不受影响。',
+    `历史版本${drafts.some(row => row.id === deleting.subject?.id) ? '、没保存的修改' : ''}、编辑它的聊天和各工具里的链接一起删掉；你自己换过的链接不动。`,
+    ...(deletingShared ? ['AIHub 上公开的那份还在，要撤下请到「AIHub 公开」。'] : []),
+  ];
   const dropTitle = dropping.subject ? `${skillDropLabel(dropping.subject)}「${skillDraftName(dropping.subject, skills)}」？` : '';
   const dropPoints = [dropping.subject?.fresh
     ? '这份草稿和这里的聊天都会删掉。'
@@ -68,7 +94,7 @@ export function SkillsPage({ icon: Icon, ...session }: DraftEditorHost & { icon:
     {draft ? <div className="agents-content agents-content-editor">
       <SkillEditor key={draft.id} {...session} skill={edited} draft={draft} change={change} reload={reload}
         latestDraft={() => latestDraft(draft.id)}
-        onSaved={result => saved(edited?.builtin ?? false, result)}
+        onSaved={result => saved(edited, result)}
         onDrop={() => dropping.ask(draft)}
         onRestart={writesDone => restarting.ask({ ...draft, writesDone })}
         onBack={leave} />
@@ -80,6 +106,20 @@ export function SkillsPage({ icon: Icon, ...session }: DraftEditorHost & { icon:
           <Button kind="primary" busy={opening.busy} onClick={() => edit()}>新建技能</Button>
         </>}
       </header>
+      <PageTabs className="share-tabs" label="查看范围" value={tab} onChange={switchTab} tabs={[
+        { id: 'local', label: '本机', count: skills.length },
+        { id: 'hub', label: 'AIHub 公开', count: shares.hubs.length ? shares.rows.length : undefined },
+      ]} />
+      {tab === 'hub' ? <SharedPage kind="skill" shares={shares} localItems={skills}
+        onInstalled={() => reload()}
+        onGoLocal={id => {
+          setTab('local');
+          setSelected(id);
+        }}
+        renderContent={content => <div className="skills-cols">
+          <section className="agents-card skills-when" aria-label="什么时候用"><header><h2>什么时候用</h2></header><p>{content.when}</p></section>
+          <section className="agents-card skills-body" aria-label="正文"><header><h2>正文</h2></header><FoldedMarkdown text={content.text} asWritten /></section>
+        </div>} /> : <>
       {opening.error && <ErrorDetail className="desktop-form-error">{opening.error}</ErrorDetail>}
       {error ? <div className="agents-error"><ErrorDetail className="desktop-form-error">{error}</ErrorDetail><Button onClick={reload}>重试</Button></div>
         : !skills.length && <p className="agents-empty" role="status">正在读取技能…</p>}
@@ -98,23 +138,25 @@ export function SkillsPage({ icon: Icon, ...session }: DraftEditorHost & { icon:
             })}
           </section>}
           {kinds.map(({ label, rows }) => <section key={label} aria-label={label}><h2>{label}</h2>
-            {rows.map(row => <button key={row.id} type="button" className="pf-list-row" aria-pressed={row === skill} onClick={() => setSelected(row.id)}>
-              <SkillFace name={row.name} own={!row.builtin} />
-              <span className="agents-row-name"><strong>{row.name}</strong><ChangedTag skill={row} /></span>
-              <small>{row.note || row.when}</small>
-            </button>)}
+            {rows.map(row => {
+              const desc = row.note || row.when;
+              const sub = row.origin ? `${shareAuthor(row.origin, shares.rows, 'skill')}公开${desc ? ` · ${desc}` : ''}` : desc;
+              return <button key={row.id} type="button" className="pf-list-row" aria-pressed={row === skill} onClick={() => setSelected(row.id)}>
+                <SkillFace name={row.name} own={!row.builtin} />
+                <span className="agents-row-name"><strong>{row.name}</strong><SkillTags skill={row} shareRows={shares.rows} /></span>
+                <small>{sub}</small>
+              </button>;
+            })}
           </section>)}
           {!kinds.length && <p className="agents-empty">没有匹配的技能。</p>}
         </nav>
-        <SkillDetail key={skill.id} skill={skill} change={change} opening={opening.busy}
+        <SkillDetail key={skill.id} skill={skill} shares={shares} change={change} onReload={reload} opening={opening.busy}
           onEdit={() => edit(skill.id)} onDelete={() => deleting.ask(skill)} onBack={() => setSelected(undefined)} />
       </div>}
+      </>}
     </div>}
     <ConfirmActionDialog action={deleting} title={`删除「${deleting.subject?.name}」？`}
-      points={[
-        '已经打开的会话不受影响。',
-        `历史版本${drafts.some(row => row.id === deleting.subject?.id) ? '、没保存的修改' : ''}、编辑它的聊天和各工具里的链接一起删掉；你自己换过的链接不动。`,
-      ]}
+      points={deletePoints}
       confirmLabel="删除"
       onConfirm={({ id }) => change({ action: 'delete', id })} done={() => setSelected(undefined)} />
     <ConfirmActionDialog action={dropping} title={dropTitle} confirmLabel={dropping.subject ? skillDropLabel(dropping.subject) : ''}

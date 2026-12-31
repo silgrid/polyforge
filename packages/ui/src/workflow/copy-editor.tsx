@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { ChangeEvent, ReactNode } from 'react';
-import { LANE_AGENT_FILE, LANE_TRIAL_FILE, errorText, type LaneClient, type LaneCopyView, type LaneFiles, type LaneHeader, type LaneRead, type LaneTrial } from '@polyforge/contract';
+import { LANE_AGENT_FILE, LANE_TRIAL_FILE, errorText, type LaneClient, type LaneCopyView, type LaneFiles, type LaneHeader, type LaneRead, type LaneTrial, type ShareOrigin } from '@polyforge/contract';
 import { formatLane, parseCopyHeader, parseHeader, splitLane } from '@polyforge/workflow/model';
 import { Button, Dialog, ErrorDetail, Field, SafeSessionMarkdown, SaveMenu, type SaveChoice } from '../kit/components/index.ts';
 import { failedText } from '../kit/host-login.ts';
@@ -36,8 +36,8 @@ function savePrompt(info: SaveInfo) {
   return '新建工作流：当前还没有正式版本，保存后将创建新版本。';
 }
 
-export function WorkflowCopyEditor({ client, copyId, busy, onDirty, onRunning, onSaved, onDiscarded, onBack, onRestart, onAskTrial, renderOwn }: {
-  client: LaneClient; copyId: string; busy: boolean;
+export function WorkflowCopyEditor({ client, copyId, busy, origin, onDirty, onRunning, onSaved, onDiscarded, onBack, onRestart, onAskTrial, renderOwn }: {
+  client: LaneClient; copyId: string; busy: boolean; origin?: ShareOrigin;
   onDirty?: (dirty: boolean) => void; onRunning?: () => void;
   onSaved?: (read: LaneRead) => void; onDiscarded?: (error?: string) => void; onBack?: () => void; onRestart?: (nextCopyId: string) => void;
   onAskTrial?: (trial: LaneTrial) => void;
@@ -256,8 +256,9 @@ export function WorkflowCopyEditor({ client, copyId, busy, onDirty, onRunning, o
       const { info, read, local } = await prepareDiff();
       const onlyTrial = Boolean(read && current.canOverwrite && sameNonTrial(read.files, local));
       const direct = !current.lastSavedName || !read || onlyTrial;
-      const nextLabel = current.nextVersion ? laneVersionName(current.builtin, current.nextVersion) : undefined;
-      const overwriteLabel = current.canOverwrite && current.began ? laneVersionName(current.builtin, current.began) : undefined;
+      const hasBase = Boolean(current.builtin || origin);
+      const nextLabel = current.nextVersion ? laneVersionName(hasBase, current.nextVersion) : undefined;
+      const overwriteLabel = current.canOverwrite && current.began ? laneVersionName(hasBase, current.began) : undefined;
       preparedRef.current = { ...info, overwriteLabel, nextLabel };
       if (direct) {
         const version = onlyTrial || !current.lastSavedName ? undefined : nextLabel;
@@ -265,10 +266,15 @@ export function WorkflowCopyEditor({ client, copyId, busy, onDirty, onRunning, o
         setSaveOpen(true);
         return undefined;
       }
+      const note = !current.canOverwrite
+        ? current.builtin && !current.began ? '保留官方原版，不能覆盖'
+        : origin && !current.began ? '保留装来的版本，不能覆盖'
+        : current.began ? '公开过的版本不能覆盖' : undefined
+        : undefined;
       return {
-        next: nextLabel ?? laneVersionName(current.builtin, current.nextVersion),
+        next: nextLabel ?? laneVersionName(hasBase, current.nextVersion),
         ...(overwriteLabel && { overwrite: overwriteLabel }),
-        ...(!current.canOverwrite && current.builtin && { note: '保留官方原版，不能覆盖' }),
+        ...(note && { note }),
       };
     });
   }
@@ -380,6 +386,9 @@ export function WorkflowCopyEditor({ client, copyId, busy, onDirty, onRunning, o
   const markdown = active.endsWith('.md');
   const locked = busy || saving || discardBusy || restarting || Boolean(conflict);
   const dropdown = Boolean(copy.lastSavedName && dirty && !copy.moved && !invalidHeader);
+  const fixedName = Boolean(copy.builtin || origin);
+  const nameHint = copy.builtin ? '内置工作流不能改名；要换名字请点「复制一份」。'
+    : origin ? '从 AIHub 安装的工作流不能改名；要换名字请点「复制一份」。' : undefined;
   const onFileInput = (path: string) => (event: ChangeEvent<HTMLTextAreaElement | HTMLInputElement>) => edit(path, event.target.value);
   const editHeader = (field: 'lane' | 'summary', value: string) => { const base = headerOf(laneMd) ?? headerDraft.current ?? copyRef.current?.header; if (base) { headerDraft.current = { ...base, [field]: value }; edit('LANE.md', formatLane(headerDraft.current, laneBodyText(laneMd))); } };
 
@@ -420,8 +429,8 @@ export function WorkflowCopyEditor({ client, copyId, busy, onDirty, onRunning, o
 
     {!invalidHeader && <>
       <section className="wf-copy-head-form" aria-label="工作流头部">
-        <Field label="名称" hint={copy.builtin ? '内置工作流不能改名；要换名字请点「复制一份」。' : undefined}>
-          <input aria-label="工作流名称" disabled={locked || copy.builtin} value={header?.lane ?? ''}
+        <Field label="名称" hint={nameHint}>
+          <input aria-label="工作流名称" disabled={locked || fixedName} value={header?.lane ?? ''}
             onChange={event => editHeader('lane', event.target.value)} />
         </Field>
         <Field label="说明">

@@ -9,6 +9,7 @@ import { candidateHarnesses, handoverText, harnessLabel, newProjectName, repoDes
 import { LiveReply } from '@polyforge/session';
 import { createButler } from './butler-fixture.mjs';
 import { createCodex } from './codex-fixture.mjs';
+import { createSharesHost } from './shares-host.mjs';
 import { createSkills } from './skills-host.mjs';
 import { changedLines, savedAt, versionNames } from './versions-fixture.mjs';
 
@@ -403,7 +404,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
   let projectsHub;
   let settingsRead;
   let rows, streams, shellTerms, shellReattach, termSeq, calls, next, reject, eventFailures, offline, outageRejected, losePrompt, loseAnswer, startFails, lagEcho;
-  let skills;
+  let skills, sharesHost;
   let agents, agentHistories, agentSerial, agentDrafts, agentTimers, hostHandover, duties;
   let butler, codex, job, jobMode, harnesses, harnessRegistry, clientState, spaces, deleteRefusals, background, detachable;
   let debugOptions;
@@ -421,16 +422,24 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     pin: { source: lane.source, name: lane.name, version: lane.version, hash: lane.hash }, hash: lane.hash,
     builtin: lane.builtin, versionLabel: lane.versionLabel, trial: fixtureLaneTrialFile() });
   const fixtureLaneTrialFile = () => fixtureLaneTrial.missing ? undefined : 'normal: [work]\n';
-  const fixtureCopyView = () => fixtureLaneCopy && (({ name, header, builtin, versionLabel }) => ({
-    ...fixtureLaneCopy,
-    header,
-    errors: [],
-    name,
-    summary: header.summary,
-    ...(builtin ? { builtin: true } : { began: versionLabel }),
-    canOverwrite: !builtin,
-    nextVersion: String(Number(versionLabel) + 1),
-  }))(fixtureLane(fixtureLaneCopy.lastSavedName));
+  const fixtureCopyView = () => fixtureLaneCopy && (({ name, header, builtin, origin, versionLabel }) => {
+    const ver = fixtureLaneVersions.find(v => v.name === name && v.label === versionLabel);
+    const usingOfficial = builtin || (origin && versionLabel === `AIHub ${origin.version}`);
+    const canOverwrite = Boolean(!usingOfficial && !ver?.shared?.length);
+    const nextNum = fixtureLaneVersions.filter(v => v.name === name).length + 1;
+    const nextVersion = /^\d+$/.test(versionLabel) ? String(Number(versionLabel) + 1) : `20261231.${nextNum}`;
+    return {
+      ...fixtureLaneCopy,
+      header,
+      errors: [],
+      name,
+      summary: header.summary,
+      ...(builtin ? { builtin: true } : {}),
+      ...(!usingOfficial ? { began: versionLabel } : {}),
+      canOverwrite,
+      nextVersion,
+    };
+  })(fixtureLane(fixtureLaneCopy.lastSavedName));
   let previewPorts;
   let previewDown;
   let previewDenied;
@@ -505,11 +514,132 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     detachable = new Map();
     clientState = structuredClone(options.clientState ?? {});
     fixtureLaneCopy = null;
-    fixtureLanes = options.lanes ?? null;
-    fixtureLaneVersions = (fixtureLanes ?? []).filter(lane => lane.header && !lane.builtin).map(lane => ({ name: lane.name, label: lane.versionLabel, hash: lane.hash,
-      savedAt: '2026-12-01T00:00:00Z', files: lane.files, header: lane.header }));
+    fixtureLanes = options.lanes ? structuredClone(options.lanes) : null;
+    fixtureLaneVersions = (fixtureLanes ?? []).flatMap(lane => {
+      if (!lane.header || lane.builtin) return [];
+      if (lane.versions) return lane.versions.map(v => ({ name: lane.name, files: lane.files, header: lane.header, ...v }));
+      if (lane.origin) return [];
+      return [{ name: lane.name, label: lane.versionLabel, hash: lane.hash, savedAt: '2026-12-01T00:00:00Z', files: lane.files, header: lane.header }];
+    });
     fixtureLaneSteps = options.laneSteps ?? [{ id: 'work', run: 'session' }];
     fixtureLaneTrial = options.laneTrial ?? { ok: false, missing: true, paths: [], problems: [] };
+    sharesHost = createSharesHost(options.shares, {
+      agent: {
+        take(id, version) {
+          if (id === 'liaison') return { error: { error: '联络员不能公开。' }, status: 409 };
+          const agent = agents.find(row => row.id === id);
+          const history = agentHistories.get(id);
+          if (!agent || !history) return { error: { error: '这个智能体已经不在了。' }, status: 404 };
+          const idx = versionNames(history.versions).indexOf(version);
+          if (idx < 0) return { error: { error: '没有这个版本。' }, status: 404 };
+          const text = history.versions[idx];
+          return {
+            item: agent.id,
+            name: agent.name,
+            note: text.note ?? '',
+            version,
+            content: { note: text.note ?? '', prompt: text.prompt, ...(text.opening && { opening: text.opening }) },
+          };
+        },
+        mark(id, version, mark) {
+          const history = agentHistories.get(id);
+          const idx = versionNames(history.versions).indexOf(version);
+          const row = history.versions[idx];
+          row.shared = [...(row.shared ?? []).filter(m => !(m.hub === mark.hub && m.hash === mark.hash)), mark];
+          syncAgentShared(id);
+        },
+        install({ name, content, origin }, as) {
+          const finalName = (as ?? name).trim();
+          if (!finalName) return { error: { error: '名字不能为空。' }, status: 400 };
+          if (agents.some(a => a.name === finalName)) {
+            return { error: { error: `已有叫「${finalName}」的智能体，请换一个名字。`, reason: 'taken' }, status: 409 };
+          }
+          const reusable = /^[a-z0-9][a-z0-9-]{0,63}$/.test(origin.item) && !agents.some(a => a.id === origin.item);
+          const id = reusable ? origin.item : `agent-inst-${++agentSerial}`;
+          const row = { id, builtin: false, name: finalName, note: content.note ?? '', prompt: content.prompt, ...(content.opening && { opening: content.opening }), origin };
+          agents.push(row);
+          agentHistories.set(id, { versions: [], official: { at: origin.at, ...agentText(row) } });
+          return { id };
+        },
+        compare(id, incoming) {
+          const agent = agents.find(row => row.id === id);
+          const history = agentHistories.get(id);
+          return {
+            news: agentTextChanges(history.official, incoming),
+            mine: agentTextChanges(incoming, agentText(agent)),
+          };
+        },
+        adopt(id, incoming, origin) {
+          const at = agents.findIndex(row => row.id === id);
+          const history = agentHistories.get(id);
+          history.official = { at: origin.at, ...agentText(incoming) };
+          const { version: _v, news: _n, ...rest } = agents[at];
+          agents[at] = { ...withAgentText(rest, incoming), origin };
+        },
+        keep(id, hash) {
+          const agent = agents.find(row => row.id === id);
+          agent.origin = { ...agent.origin, seen: hash };
+        },
+        origin: id => agents.find(row => row.id === id)?.origin,
+      },
+      skill: skills.sharePort,
+      workflow: {
+        take(name, version) {
+          const lane = fixtureLanes?.find(l => l.name === name);
+          const rec = fixtureLaneVersions.find(v => v.name === name && v.label === version);
+          if (!lane || !rec) return { error: { error: '没有这个版本。' }, status: 404 };
+          const files = rec.files ?? fixtureLaneFilesOf(lane);
+          const header = rec.header ?? lane.header;
+          return { item: name, name: header.lane, note: header.summary ?? '', version: rec.label, content: { files } };
+        },
+        mark(name, version, mark) {
+          const rec = fixtureLaneVersions.find(v => v.name === name && v.label === version);
+          if (rec) rec.shared = [...(rec.shared ?? []).filter(m => !(m.hub === mark.hub && m.hash === mark.hash)), mark];
+          const lane = fixtureLanes?.find(l => l.name === name);
+          if (lane) lane.shared = fixtureLaneVersions.filter(v => v.name === name).flatMap(v => v.shared ?? []);
+        },
+        install({ content, origin }, as) {
+          fixtureLanes ??= [fixtureLane()];
+          const target = (as ?? origin.item).trim();
+          if (!target) return { error: { error: '名称不能为空。' }, status: 400 };
+          if (fixtureLanes.some(l => l.name === target)) {
+            return { error: { error: `工作流「${target}」已存在。`, reason: 'taken' }, status: 409 };
+          }
+          const files = rewriteLaneName(content.files, target);
+          const header = parseFixtureLaneHeader(files['LANE.md'], target);
+          const hash = fixtureLaneHash(files);
+          fixtureLanes.push({
+            name: target,
+            source: 'workspace',
+            version: 0,
+            builtin: false,
+            hash,
+            versionLabel: `AIHub ${origin.version}`,
+            header,
+            files,
+            origin,
+            officialFiles: files,
+            officialHeader: header,
+          });
+          return { id: target };
+        },
+        compare(name, content) {
+          return { files: rewriteLaneName(content.files, name) };
+        },
+        adopt(name, content, origin) {
+          const lane = fixtureLanes?.find(l => l.name === name);
+          const files = rewriteLaneName(content.files, name);
+          const header = parseFixtureLaneHeader(files['LANE.md'], name);
+          const hash = fixtureLaneHash(files);
+          Object.assign(lane, { files, header, hash, origin, officialFiles: files, officialHeader: header, versionLabel: `AIHub ${origin.version}` });
+        },
+        keep(name, hash) {
+          const lane = fixtureLanes?.find(l => l.name === name);
+          lane.origin = { ...lane.origin, seen: hash };
+        },
+        origin: name => fixtureLanes?.find(l => l.name === name)?.origin,
+      },
+    });
     losePrompt = options.losePrompt ?? false;
     loseAnswer = options.loseAnswer ?? false;
     startFails = options.startFails ?? false;
@@ -777,15 +907,60 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
   const editAgent = (row, { picks, handover, onDuty, callable, public: shared }) => callable !== undefined ? agentCallable(row, callable) : picks ? agentPicks(row, picks) : handover ? agentHandover(row, handover)
     : onDuty !== undefined ? agentDuty(row, onDuty) : { ...row, public: shared };
   /** `versions`: the texts saved before, each as what differs from the text of `agent`; the last is in use. `seen`: an official text not answered yet. */
-  function rememberAgent(agent, { versions = agent.builtin ? [] : [{ at: '2026-12-24 11:05' }], seen } = {}) {
+  function rewriteLaneName(files, target) {
+    const out = structuredClone(files);
+    if (typeof out['LANE.md'] === 'string') {
+      out['LANE.md'] = out['LANE.md'].replace(/^lane:.*$/m, `lane: ${JSON.stringify(target)}`);
+    }
+    return out;
+  }
+  function parseFixtureLaneHeader(md, fallbackName) {
+    const match = /^---\n([\s\S]*?)\n---/.exec(md);
+    const block = match ? match[1] : '';
+    const line = key => {
+      const m = new RegExp(`^${key}:\\s*(.+)$`, 'm').exec(block);
+      if (!m) return undefined;
+      try { return JSON.parse(m[1]); } catch { return m[1].trim(); }
+    };
+    const steps = line('steps');
+    return {
+      format: 1,
+      lane: line('lane') || fallbackName,
+      summary: line('summary') || '',
+      steps: Array.isArray(steps) ? steps : fixtureLaneSteps,
+    };
+  }
+  function syncAgentShared(id) {
+    const agent = agents.find(row => row.id === id);
+    const history = agentHistories.get(id);
+    if (!agent || !history) return;
+    const shared = history.versions.flatMap(row => row.shared ?? []);
+    if (shared.length) agent.shared = shared;
+    else delete agent.shared;
+  }
+  function isAgentVersionShared(id, version) {
+    if (!version) return false;
+    const history = agentHistories.get(id);
+    if (!history) return false;
+    const idx = versionNames(history.versions).indexOf(version);
+    return Boolean(idx >= 0 && history.versions[idx].shared?.length);
+  }
+  function rememberAgent(agent, { versions = agent.builtin || agent.origin ? [] : [{ at: '2026-12-24 11:05' }], seen } = {}) {
     const text = agentText(agent);
-    agentHistories.set(agent.id, { versions: versions.map(row => ({ ...text, ...row })), ...(agent.builtin && { official: { at: '2026-12-20 09:30', ...text } }), ...(seen && { seen: { ...text, ...seen } }) });
+    const hasOfficial = agent.builtin || Boolean(agent.origin);
+    agentHistories.set(agent.id, {
+      versions: versions.map(row => ({ ...text, ...row })),
+      ...(hasOfficial && { official: { at: agent.origin?.at ?? '2026-12-20 09:30', ...text } }),
+      ...(seen && { seen: { ...text, ...seen } }),
+    });
     if (versions.length) switchAgent(agent.id, versionNames(versions).at(-1));
+    syncAgentShared(agent.id);
   }
   function switchAgent(id, version) {
     const at = agents.findIndex(row => row.id === id), { versions, official, seen } = agentHistories.get(id);
     const { version: _version, news: _news, ...row } = agents[at];
     agents[at] = { ...withAgentText(row, version ? versions[versionNames(versions).indexOf(version)] : official), ...(version && { version }), ...(version && seen && { news: true }) };
+    syncAgentShared(id);
   }
   function changeAgentText(id, { action, version }) {
     const history = agentHistories.get(id);
@@ -800,7 +975,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     const present = agents.find(row => row.id === id);
     const listed = versions.map((row, index) => {
       const changes = official ? agentTextChanges(official, row) : agentTextChanges(row, present);
-      return { version: names[index], at: row.at, text: agentText(row), changes };
+      return { version: names[index], at: row.at, text: agentText(row), changes, ...(row.shared?.length && { shared: row.shared }) };
     });
     return {
       versions: listed,
@@ -874,7 +1049,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
   function draftSaveChoice(id, base, saved, version) {
     const history = agentHistories.get(id);
     const next = versionNames([...(history?.versions ?? []), { at: savedAt }]).at(-1);
-    const overwrite = version && base && base.version === version && sameAgentText(base, saved) ? version : undefined;
+    const overwrite = version && base && base.version === version && sameAgentText(base, saved) && !isAgentVersionShared(id, version) ? version : undefined;
     return { next, ...(overwrite && { overwrite }) };
   }
   function draftView(draft) {
@@ -941,6 +1116,9 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     const saved = agents[place];
     if (input.overwrite === true) {
       if (!saved) return [{ error: '新建的还没有版本，不能覆盖。' }, 409];
+      if (isAgentVersionShared(saved.id, saved.version)) {
+        return [{ error: '公开过的版本不能覆盖，请存成新版本。' }, 409];
+      }
       if (!saved.version || !base || base.version !== saved.version || !sameAgentText(base, saved)) {
         return [{ error: saved.version ? '开始编辑以后，在用的内容换过了，不能覆盖。' : '现在用的是官方版本，不能覆盖。' }, 409];
       }
@@ -951,6 +1129,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     const made = {
       ...content, name: content.name.trim(), note: content.note.trim(), builtin: saved?.builtin ?? false,
       ...(saved?.fixed && { fixed: saved.fixed }),
+      ...(saved?.origin && { origin: saved.origin }),
     };
     if (saved) agents[place] = withAgentText({ ...made, ...(saved.version && { version: saved.version }), ...(saved.news && { news: true }) }, saved);
     else {
@@ -1295,6 +1474,10 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
         emit(row.id, { type: 'tool_execution_end', ...call, isError: false, result: { content: [{ type: 'text', text: 'ok' }] } });
         return json(response, { ok: true });
       }
+      if (pathname === '/__fixture/shares' && method === 'POST') {
+        sharesHost.setState(input);
+        return json(response, { ok: true });
+      }
       if (pathname === '/__fixture/release' && method === 'POST') {
         const row = rows.get(input?.id);
         if (!row?.running) return json(response, { error: 'Fixture turn is idle' }, 409);
@@ -1583,6 +1766,8 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
         }
         const skillsAnswer = skills.route(method, pathname, input);
         if (skillsAnswer) return json(response, ...skillsAnswer);
+        const sharesAnswer = sharesHost.route(method, pathname, searchParams, input);
+        if (sharesAnswer) return json(response, ...sharesAnswer);
         const settingsRoute = /^\/api\/projects\/([^/]+)\/([^/]+)\/settings$/.exec(pathname);
         if (settingsRoute) return projectsHub.settingsRoute(request, response, method,
           decodeURIComponent(settingsRoute[1]), decodeURIComponent(settingsRoute[2]), input);
@@ -1656,8 +1841,31 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
         if ((pathname === '/api/lanes/trial' || /^\/api\/lanes\/copies\/wf_[0-9a-f]+\/trial$/.test(pathname)) && method === 'GET') return json(response, fixtureLaneTrial);
         if (pathname.startsWith('/api/lanes/versions') && method === 'GET') {
           const lane = fixtureLane(searchParams.get('name'));
+          if (pathname.endsWith('/content') && searchParams.get('version') === 'official') {
+            const files = lane.officialFiles ?? fixtureLaneFilesOf(lane);
+            const header = lane.officialHeader ?? lane.header;
+            return json(response, { version: { label: 'official', hash: fixtureLaneHash(files), savedAt: lane.origin?.at ?? '', files, header } });
+          }
           const versions = fixtureLaneVersions.filter(row => row.name === lane.name).map(row => ({ files: fixtureLaneFilesOf(lane), ...row, current: row.label === lane.versionLabel }));
           return json(response, pathname.endsWith('/content') ? { version: versions.find(row => row.label === searchParams.get('version')) } : { versions });
+        }
+        if (pathname === '/api/lanes/use-version' && method === 'POST') {
+          const lane = fixtureLane(input?.name);
+          if (!input?.version && lane.origin) {
+            const files = lane.officialFiles ?? fixtureLaneFilesOf(lane);
+            const header = lane.officialHeader ?? lane.header;
+            Object.assign(lane, { files, header, hash: fixtureLaneHash(files), versionLabel: `AIHub ${lane.origin.version}` });
+            return json(response, fixtureLaneRead(lane));
+          }
+          const rec = fixtureLaneVersions.find(v => v.name === lane.name && v.label === input?.version);
+          if (!rec) return json(response, { error: '没有这个版本。' }, 404);
+          Object.assign(lane, { files: rec.files ?? fixtureLaneFilesOf(lane), header: rec.header ?? lane.header, hash: rec.hash, versionLabel: rec.label });
+          return json(response, fixtureLaneRead(lane));
+        }
+        if (pathname === '/api/lanes/remove' && method === 'POST') {
+          const idx = fixtureLanes?.findIndex(l => l.name === input?.name) ?? -1;
+          if (idx >= 0) fixtureLanes.splice(idx, 1);
+          return json(response, { ok: true });
         }
         if (pathname === '/api/lanes/copies' && method === 'GET') return json(response, { copies: fixtureLaneCopy ? [fixtureLaneCopy] : [] });
         if (pathname === '/api/lanes/copies' && method === 'POST') {
@@ -1682,9 +1890,12 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
         if (/^\/api\/lanes\/copies\/wf_[0-9a-f]+\/save$/.test(pathname) && method === 'POST') {
           const lane = fixtureLane(fixtureLaneCopy?.lastSavedName);
           const { files, hash } = fixtureLaneCopy ?? { files: fixtureLaneFilesOf(lane), hash: lane.hash };
-          const label = input?.overwrite ? lane.versionLabel : String(Number(lane.versionLabel) + 1);
-          Object.assign(lane, { files, hash, versionLabel: label });
-          if (!input?.overwrite) fixtureLaneVersions.push({ name: lane.name, label, hash, savedAt: new Date().toISOString(), files, header: lane.header });
+          const nextNum = fixtureLaneVersions.filter(v => v.name === lane.name).length + 1;
+          const nextLabel = /^\d+$/.test(lane.versionLabel) ? String(Number(lane.versionLabel) + 1) : `20261231.${nextNum}`;
+          const label = input?.overwrite ? lane.versionLabel : nextLabel;
+          const header = parseFixtureLaneHeader(files['LANE.md'] ?? '', lane.name);
+          Object.assign(lane, { files, header, hash, versionLabel: label });
+          if (!input?.overwrite) fixtureLaneVersions.push({ name: lane.name, label, hash, savedAt: new Date().toISOString(), files, header });
           fixtureLaneCopy = null;
           return json(response, fixtureLaneRead(lane));
         }
