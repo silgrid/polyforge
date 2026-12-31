@@ -221,6 +221,155 @@ export function ticketMail({
     }
     return { text: stepMailText(picked, current.round!), sendId: picked.id, dispatch: key };
   }
+  const failedMail = (reason: string) => ({ outcome: 'failed' as const, reason });
+  const deferMail = (reason: string) => ({ outcome: 'deferred' as const, reason, wait: false });
+  async function deliverAdmitted(id: string, message: Message) {
+    try {
+      const source = message.source === 'user' ? 'user' : 'agent';
+      const result = await service().admit({ id, text: deliveryText(message), sendId: message.id, source });
+      if (result.outcome === 'accepted') {
+        try {
+          await result.turn.submitted;
+        } catch (error) {
+          if (mailWait(reasonCode(error)) === 'stopped') return { outcome: 'deferred' as const, reason: 'session-stopped' };
+          return failedMail(error instanceof PfError ? error.detail : errorText(error));
+        }
+        return { outcome: 'accepted' as const };
+      }
+      if (result.outcome === 'deferred') {
+        return {
+          outcome: 'deferred' as const,
+          reason: result.reason,
+          wait: result.reason === 'session-busy' || result.reason === 'lifecycle',
+        };
+      }
+      return failedMail(result.reason);
+    } catch (error) {
+      const detail = error instanceof PfError ? error.detail : errorText(error);
+      if (mailWait(reasonCode(error))) return { outcome: 'deferred' as const, reason: detail };
+      return failedMail(detail);
+    }
+  }
+  async function admitStepMail({ id, session, message, formal, onBoundary }: {
+    id: string;
+    session: Session;
+    message: Message;
+    formal: boolean;
+    onBoundary?: () => void;
+  }) {
+    const found = viewOf(id);
+    const active = found && runOf(found.connection, found.view.wi);
+    const starting = message.hub !== undefined ? !cells().has(message.hub) : hubs.size === 0;
+    if (!found && !service().hosts.has(id) && starting) return deferMail('connections-starting');
+    if (!found || active?.status !== 'active' || (found.view.round > 0 && active.awaiting !== 'session')) {
+      const scope = message.hub !== undefined && message.project !== undefined
+        ? { hub: message.hub, project: message.project }
+        : message.scope;
+      const waiting = formal && message.toDispatch && scope
+        ? runForWi(scope, message.workItem ?? message.ref?.wi)
+        : undefined;
+      return waiting?.run.status === 'active' && waiting.run.awaiting === 'butler' &&
+        restartResume(waiting.connection.guard, waiting.run, message, id)?.ended
+        ? deferMail('dispatch-restart')
+        : failedMail('dispatch-ended');
+    }
+    if (!service().hosts.has(id)) return failedMail('dispatch-ended');
+    const { view } = found;
+    const boundaryOnly = protocolOf(session) === 'acp';
+    if (message.toDispatch && !sameDispatch(message.toDispatch, { step: view.step, round: view.round, session: id })) {
+      const chain = restartResume(found.connection.guard, active, message, id);
+      if (!chain || chain.ended) return failedMail('dispatch-ended');
+      if (boundaryOnly && onBoundary) {
+        const dispatch = dispatchKey(found.profile, active.wi, view.step, view.round, id);
+        const opening = service().admit({ id, text: message.text, sendId: message.id, source: 'user', dispatch });
+        const result = opening instanceof Promise ? await opening : opening;
+        if (result.outcome === 'accepted') {
+          onBoundary();
+          await result.turn.submitted;
+          return { outcome: 'accepted' as const };
+        }
+        if (result.outcome === 'refused') return failedMail(result.reason);
+      }
+    }
+    const host = service().hosts.get(id)!;
+    if (boundaryOnly && !host.openingAvailable()) return deferMail('dispatch-boundary');
+    const source = message.source === 'user' ? 'user' as const : 'agent' as const;
+    const text = stepMailText(message, view.round);
+    try {
+      const result = !formal && host.status().running
+        ? await service().admit({ id, text, sendId: message.id, source, mode: 'steer' })
+        : await service().deliver(owner, { id, text, sendId: message.id, source: formal ? 'user' : source });
+      if (result === 'queued') return { outcome: 'accepted' as const, queued: true };
+      if ('accepted' in result) {
+        return result.accepted ? { outcome: 'accepted' as const } : { outcome: 'deferred' as const, reason: result.reason };
+      }
+      if (result.outcome === 'accepted') return { outcome: 'accepted' as const, queued: true };
+      return {
+        outcome: (result.outcome === 'deferred' || mailWait(result.reason) ? 'deferred' : 'failed') as 'deferred' | 'failed',
+        reason: result.reason,
+      };
+    } catch (error) {
+      const reason = reasonCode(error);
+      const wait = mailWait(reason);
+      if (wait === 'stopped') return formal ? failedMail('dispatch-ended') : deferMail('member-not-awake');
+      return wait
+        ? { outcome: 'deferred' as const, reason, wait: wait === 'notice' }
+        : failedMail(error instanceof PfError ? error.detail : errorText(error));
+    }
+  }
+  async function admitButlerMail({ id, session, message, stopped }: {
+    id: string;
+    session: Session;
+    message: Message;
+    stopped(): boolean;
+  }) {
+    const butler = session.butler!;
+    const connection = cells().get(butler.cell);
+    const quiet = () => {
+      const its = connection && runOf(connection, butler.wi);
+      return Boolean(its && (its.held || ownerPaused(connection.guard, its) || connection.answering?.(its.wi)));
+    };
+    if (!connection) return deferMail('connections-starting');
+    const targetGeneration = message.toGeneration ?? message.toDispatch?.generation ?? message.generation;
+    if (targetGeneration !== undefined && targetGeneration !== butler.generation) {
+      return failedMail('stale-generation');
+    }
+    const row = connection.projects.rowFor(butler.project, butler.wi);
+    if (!row) return deferMail('butler-not-ready');
+    if (row.view().sessionId !== id) return failedMail('stale-generation');
+    if (quiet()) return deferMail('session-stopped');
+    if (!service().hosts.has(id)) {
+      try {
+        if (await row.attach() !== id) return failedMail('stale-generation');
+      } catch (error) {
+        if (cells().get(butler.cell) !== connection) return deferMail('connections-starting');
+        if (mailWait(reasonCode(error)) === 'stopped') return deferMail('session-stopped');
+        return failedMail(errorText(error));
+      }
+    }
+    if (stopped() || quiet()) return deferMail('session-stopped');
+    return deliverAdmitted(id, message);
+  }
+  async function admitSessionMail({ id, session, target, message, stopped }: {
+    id: string;
+    session: Session;
+    target: LocalAddress;
+    message: Message;
+    stopped(): boolean;
+  }) {
+    if (message.more !== undefined || mailbox().lettersIn(target).find(({ task }) => task)?.id === message.id) {
+      // Should its process not start, the next model takes the first task.
+      service().hostFor(session);
+    } else if (!service().hosts.has(id)) {
+      try {
+        await service().resume(owner, { id });
+      } catch (error) {
+        return failedMail(errorText(error));
+      }
+    }
+    if (stopped()) return deferMail('session-stopped');
+    return deliverAdmitted(id, message);
+  }
   const rules = {
     saved({ from, to }) {
       const sent = [from, to].flatMap(address => service().store.sessions.get(sessionIDOf(address) ?? '')?.startedBy ?? [])[0], place = sent && stepOf(sent);
@@ -252,135 +401,43 @@ export function ticketMail({
     },
     async admitMail({ address, message, stopped, onBoundary }) {
       const formal = formalOwner(message);
-      const failed = (reason: string) => ({ outcome: 'failed' as const, reason });
-      const later = (reason: string) => ({ outcome: 'deferred' as const, reason, wait: false });
       const member = memberFor(address);
-      if (!member && address.startsWith('session:') && !service().store.sessions.has(address.slice('session:'.length)) && (message.toStep || message.hub === RunsScope.hub ? !runs() : message.hub !== undefined && !hubs.size)) return later('connections-starting');
+      const cellsStarting = message.toStep || message.hub === RunsScope.hub
+        ? !runs()
+        : message.hub !== undefined && !hubs.size;
+      if (!member && address.startsWith('session:') &&
+          !service().store.sessions.has(address.slice('session:'.length)) && cellsStarting) {
+        return deferMail('connections-starting');
+      }
       let target: LocalAddress | undefined = member?.kind === 'butler' ? member.target : address;
       if (member?.kind === 'step') target = member.session;
       const entry = member && [...cells()].find(([, connection]) => runOf(connection, member.wi));
       const run = member && entry && runOf(entry[1], member.wi);
-      if (run?.status === 'done' || run?.status === 'fail') return failed(formal ? 'dispatch-ended' : 'ticket-ended');
+      if (run?.status === 'done' || run?.status === 'fail') return failedMail(formal ? 'dispatch-ended' : 'ticket-ended');
       if (member?.kind === 'step' && run && entry && !formal) {
         const [profile, connection] = entry;
-        if (run.status !== 'active') return later('ticket-not-active');
-        if (clearsSteps(run)) return later('tool-running');
+        if (run.status !== 'active') return deferMail('ticket-not-active');
+        if (clearsSteps(run)) return deferMail('tool-running');
         const id = target?.slice('session:'.length);
         const step = connection.guard.view(sessionIDOf(address) ?? '')?.step ??
           Object.entries(connection.guard.members(run.wi).agents).find(([, fixed]) => address === `session:${fixed}`)![0];
         if (!id || !service().hosts.has(id)) {
-          if (id && run.session === id) return later('member-not-awake');
+          if (id && run.session === id) return deferMail('member-not-awake');
           const from = senderLabel(connection, run, String(message.from));
           if (from) startWake(connection, profile, run.wi, step, from);
-          return later(from ? 'member-wake' : 'member-not-awake');
+          return deferMail(from ? 'member-wake' : 'member-not-awake');
         }
       }
-      if (!target?.startsWith('session:')) return later(target ? 'butler-not-ready' : 'member-not-awake');
+      if (!target?.startsWith('session:')) return deferMail(target ? 'butler-not-ready' : 'member-not-awake');
       const id = target.slice('session:'.length);
       const session = service().store.sessions.get(id);
-      if (!session) return failed('session-not-found');
-      if (session.archived) return failed('session-archived');
+      if (!session) return failedMail('session-not-found');
+      if (session.archived) return failedMail('session-archived');
       const workspace = session.dispatch === 'step' ? 'active' : workspaceState(session.cwd);
-      if (workspace !== 'active') return failed(`workspace-${workspace}`);
-      if (session.dispatch === 'step') {
-        const found = viewOf(id);
-        const active = found && runOf(found.connection, found.view.wi);
-        if (!found && !service().hosts.has(id) && (message.hub !== undefined ? !cells().has(message.hub) : hubs.size === 0)) return later('connections-starting');
-        if (!found || active?.status !== 'active' || (found.view.round > 0 && active.awaiting !== 'session')) {
-          const scope = message.hub !== undefined && message.project !== undefined ? { hub: message.hub, project: message.project } : message.scope;
-          const waiting = formal && message.toDispatch && scope ? runForWi(scope, message.workItem ?? message.ref?.wi) : undefined;
-          return waiting?.run.status === 'active' && waiting.run.awaiting === 'butler' &&
-            restartResume(waiting.connection.guard, waiting.run, message, id)?.ended ? later('dispatch-restart') : failed('dispatch-ended');
-        }
-        if (!service().hosts.has(id)) return failed('dispatch-ended');
-        const { view } = found;
-        const boundaryOnly = protocolOf(session) === 'acp';
-        if (message.toDispatch && !sameDispatch(message.toDispatch, { step: view.step, round: view.round, session: id })) {
-          const chain = restartResume(found.connection.guard, active, message, id);
-          if (!chain || chain.ended) return failed('dispatch-ended');
-          if (boundaryOnly && onBoundary) {
-            const dispatch = dispatchKey(found.profile, active.wi, view.step, view.round, id);
-            const opening = service().admit({ id, text: message.text, sendId: message.id, source: 'user', dispatch });
-            const result = opening instanceof Promise ? await opening : opening;
-            if (result.outcome === 'accepted') {
-              onBoundary();
-              await result.turn.submitted;
-              return { outcome: 'accepted' };
-            }
-            if (result.outcome === 'refused') return failed(result.reason);
-          }
-        }
-        const host = service().hosts.get(id)!;
-        if (boundaryOnly && !host.openingAvailable()) return later('dispatch-boundary');
-        const source = message.source === 'user' ? 'user' as const : 'agent' as const;
-        const text = stepMailText(message, view.round);
-        try {
-          const result = !formal && host.status().running
-            ? await service().admit({ id, text, sendId: message.id, source, mode: 'steer' })
-            : await service().deliver(owner, { id, text, sendId: message.id, source: formal ? 'user' : source });
-          if (result === 'queued') return { outcome: 'accepted', queued: true };
-          if ('accepted' in result) return result.accepted ? { outcome: 'accepted' } : { outcome: 'deferred', reason: result.reason };
-          if (result.outcome === 'accepted') return { outcome: 'accepted', queued: true };
-          return { outcome: result.outcome === 'deferred' || mailWait(result.reason) ? 'deferred' : 'failed', reason: result.reason };
-        } catch (error) {
-          const reason = reasonCode(error), wait = mailWait(reason);
-          if (wait === 'stopped') return formal ? failed('dispatch-ended') : later('member-not-awake');
-          return wait ? { outcome: 'deferred', reason, wait: wait === 'notice' }
-            : failed(error instanceof PfError ? error.detail : errorText(error));
-        }
-      }
-      const connection = session.butler && cells().get(session.butler.cell);
-      const quiet = () => {
-        const its = connection && runOf(connection, session.butler!.wi);
-        return its && (its.held || ownerPaused(connection.guard, its) || connection.answering?.(its.wi));
-      };
-      if (session.butler) {
-        if (!connection) return { outcome: 'deferred', reason: 'connections-starting', wait: false };
-        const targetGeneration = message.toGeneration ?? message.toDispatch?.generation ?? message.generation;
-        if (targetGeneration !== undefined && targetGeneration !== session.butler.generation) {
-          return { outcome: 'failed', reason: 'stale-generation' };
-        }
-        const row = connection.projects.rowFor(session.butler.project, session.butler.wi);
-        if (!row) return { outcome: 'deferred', reason: 'butler-not-ready', wait: false };
-        if (row.view().sessionId !== id) return { outcome: 'failed', reason: 'stale-generation' };
-        if (quiet()) return later('session-stopped');
-        if (!service().hosts.has(id)) {
-          try {
-            if (await row.attach() !== id) return { outcome: 'failed', reason: 'stale-generation' };
-          } catch (error) {
-            if (cells().get(session.butler.cell) !== connection) return { outcome: 'deferred', reason: 'connections-starting', wait: false };
-            if (mailWait(reasonCode(error)) === 'stopped') return later('session-stopped');
-            return { outcome: 'failed', reason: errorText(error) };
-          }
-        }
-      } else if (message.more !== undefined || mailbox().lettersIn(target as LocalAddress).find(({ task }) => task)?.id === message.id) {
-        // Should its process not start, the next model takes the first task.
-        service().hostFor(session);
-      } else if (!service().hosts.has(id)) {
-        try { await service().resume(owner, { id }); }
-        catch (error) { return { outcome: 'failed', reason: errorText(error) }; }
-      }
-      if (stopped() || quiet()) return later('session-stopped');
-      try {
-        const source = message.source === 'user' ? 'user' : 'agent';
-        const result = await service().admit({ id, text: deliveryText(message), sendId: message.id, source });
-        if (result.outcome === 'accepted') {
-          try { await result.turn.submitted; } catch (error) {
-            if (mailWait(reasonCode(error)) === 'stopped') return { outcome: 'deferred', reason: 'session-stopped' };
-            return { outcome: 'failed', reason: error instanceof PfError ? error.detail : errorText(error) };
-          }
-          return { outcome: 'accepted' };
-        }
-        if (result.outcome === 'deferred') {
-          return { outcome: 'deferred', reason: result.reason,
-            wait: result.reason === 'session-busy' || result.reason === 'lifecycle' };
-        }
-        return { outcome: 'failed', reason: result.reason };
-      } catch (error) {
-        const detail = error instanceof PfError ? error.detail : errorText(error);
-        if (mailWait(reasonCode(error))) return { outcome: 'deferred', reason: detail };
-        return { outcome: 'failed', reason: detail };
-      }
+      if (workspace !== 'active') return failedMail(`workspace-${workspace}`);
+      if (session.dispatch === 'step') return admitStepMail({ id, session, message, formal, onBoundary });
+      if (session.butler) return admitButlerMail({ id, session, message, stopped });
+      return admitSessionMail({ id, session, target, message, stopped });
     },
     async echoed({ address, message }) {
       const member = memberFor(address);
