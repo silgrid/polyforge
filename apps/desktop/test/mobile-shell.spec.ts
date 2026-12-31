@@ -78,7 +78,7 @@ test('the Android shell walks through sessions: list, conversation, approve, ans
 
   await navButton(page).click();
   await expect(rail(page)).toBeVisible();
-  for (const name of ['工单入口', '记忆', 'AIHub', '技能', '智能体', '工作流']) await expect(rail(page).getByRole('button', { name, exact: true })).toBeVisible();
+  for (const name of ['大盘', '工单入口', '记忆', '技能', '智能体', '工作流']) await expect(rail(page).getByRole('button', { name, exact: true })).toBeVisible();
   await expect(rail(page).getByRole('link', { name: 'aihub' })).toHaveCount(0);
   await expect(rail(page).getByRole('button', { name: '设置', exact: true })).toBeVisible();
   await expect(rail(page).getByRole('button', { name: '终端', exact: true })).toBeVisible();
@@ -151,13 +151,13 @@ test('one tap opens the model menu again after back closed it @phone-390-only', 
   await expect(menu).toBeVisible();
 });
 
-test('a session on duty keeps its tag @phone-390-only', async ({ page, request }) => {
-  const name = '每天早上看一遍所有没合的改动，审完把结论写成一封信寄给提交的人';
-  expect((await request.post('/__fixture/reset', { data: { empty: true, agents: [{ id: 'watch', name: '代审', onDuty: true }],
-    sessions: [{ id: 'duty', name, cwd: '/fixture/work', agent: { id: 'watch', name: '代审' } }] } })).ok()).toBe(true);
+test('an agent on duty keeps its tag @phone-390-only', async ({ page, request }) => {
+  const name = '每天早上看一遍所有没合的改动并把结论写信寄给提交的人';
+  expect((await request.post('/__fixture/reset', { data: { empty: true, agents: [{ id: 'watch', name, onDuty: true }],
+    sessions: [{ id: 'duty', name: '审登录页', cwd: '/fixture/work', agent: { id: 'watch', name } }] } })).ok()).toBe(true);
   await signIn(page);
   await navButton(page).click();
-  const row = rail(page).locator('.shell-session-row').filter({ hasText: name }), title = row.locator('.shell-session-title'), tag = row.locator('.pf-tag');
+  const row = rail(page).locator('[data-rail-agent="watch"]'), title = row.locator('.rail-agent-name'), tag = row.locator('.pf-tag');
   await expect(tag).toHaveText('值守');
   const cut = (element: HTMLElement) => element.scrollWidth > element.clientWidth;
   expect([await title.evaluate(cut), await tag.evaluate(cut)]).toEqual([true, false]);
@@ -174,13 +174,14 @@ test('智能体 folds away with one tap, and the workspaces do not move it @phon
     sessions: [{ id: 'duty', name: '审登录页', cwd: '/fixture/work', agent }, { id: 'plain', name: '普通闲聊', cwd: '/fixture/work' }] } })).ok()).toBe(true);
   await signIn(page);
   await navButton(page).click();
-  const agents = rail(page).getByRole('button', { name: /智能体的会话都在这里/ }), duty = rail(page).getByRole('button', { name: /^审登录页/ });
+  const agents = rail(page).getByRole('button', { name: /智能体的会话都在这里/ }), watchRow = rail(page).locator('[data-rail-agent="watch"]');
+  const duty = rail(page).getByRole('button', { name: /^审登录页/ });
   const site = rail(page).locator('.shell-directory-toggle[title="/fixture/site"]'), work = rail(page).locator('.shell-directory-toggle[title="/fixture/work"]');
-  await expect(duty).toBeVisible();
+  await expect(watchRow).toBeVisible();
   await site.tap();
-  await expect(duty).toBeVisible();
+  await expect(watchRow).toBeVisible();
   await agents.tap();
-  await expect(duty).toHaveCount(0);
+  await expect(watchRow).toHaveCount(0);
   await expect(site).toHaveAttribute('aria-expanded', 'true');
   await work.tap();
   await expect(agents).toHaveAttribute('aria-expanded', 'false');
@@ -188,7 +189,7 @@ test('智能体 folds away with one tap, and the workspaces do not move it @phon
   await page.reload();
   await navButton(page).click();
   await expect(agents).toHaveAttribute('aria-expanded', 'false');
-  await expect(duty).toHaveCount(0);
+  await expect(watchRow).toHaveCount(0);
 
   await site.tap();
   await rail(page).getByRole('button', { name: '筛选会话', exact: true }).tap();
@@ -196,21 +197,22 @@ test('智能体 folds away with one tap, and the workspaces do not move it @phon
   await filter.fill('审登录页');
   await expect(duty).toBeVisible();
   await filter.fill('');
-  await expect(duty).toHaveCount(0);
+  await expect(watchRow).toHaveCount(0);
   await expect(site).toHaveAttribute('aria-expanded', 'true');
   await agents.tap();
-  await duty.tap();
+  await watchRow.tap();
+  await page.getByRole('dialog', { name: '代审的会话' }).getByRole('button', { name: /^审登录页/ }).tap();
   await expect(rail(page)).toBeHidden();
   await navButton(page).click();
-  await expect(duty).toBeVisible();
+  await expect(watchRow).toBeVisible();
   await expect(site).toHaveAttribute('aria-expanded', 'true');
 });
 
-test('the page links show on a phone though folded on a computer, where they stay folded @phone-390-only', async ({ page, request, browser }) => {
-  expect((await request.post('/__fixture/reset', { data: { clientState: { polyforgeFolded: true, abilitiesFolded: true } } })).ok()).toBe(true);
+test('the page links show on a phone though 能力 is folded on a computer, where it stays folded @phone-390-only', async ({ page, request, browser }) => {
+  expect((await request.post('/__fixture/reset', { data: { clientState: { abilitiesFolded: true } } })).ok()).toBe(true);
   await signIn(page);
   await navButton(page).click();
-  for (const name of ['工单入口', '记忆', 'AIHub', '技能', '智能体', '工作流']) await expect(rail(page).getByRole('button', { name, exact: true })).toBeVisible();
+  for (const name of ['大盘', '工单入口', '记忆', '技能', '智能体', '工作流']) await expect(rail(page).getByRole('button', { name, exact: true })).toBeVisible();
   await rail(page).getByRole('button', { name: '记忆', exact: true }).click();
   await expect(rail(page)).toBeHidden();
 
@@ -218,9 +220,10 @@ test('the page links show on a phone though folded on a computer, where they sta
   try {
     const desk = await computer.newPage();
     await signIn(desk);
-    await expect(rail(desk).getByRole('button', { name: 'polyforge', exact: true })).toHaveAttribute('aria-expanded', 'false');
+    await expect(rail(desk).getByRole('button', { name: 'polyforge', exact: true })).toHaveCount(0);
     await expect(rail(desk).getByRole('button', { name: '能力', exact: true })).toHaveAttribute('aria-expanded', 'false');
-    for (const name of ['记忆', '技能']) await expect(rail(desk).getByRole('button', { name, exact: true })).toHaveCount(0);
+    await expect(rail(desk).getByRole('button', { name: '记忆', exact: true })).toBeVisible();
+    await expect(rail(desk).getByRole('button', { name: '技能', exact: true })).toHaveCount(0);
   } finally {
     await computer.close();
   }

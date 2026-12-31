@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import type { Agent, DraftSave, SkillDraft, SkillText } from '@polyforge/contract';
+import type { Agent, DraftSave, SharedSkillContent, SkillDraft, SkillText } from '@polyforge/contract';
 import { failure, PfError } from '@polyforge/kernel';
 import { writeFileAtomic } from '@polyforge/settings';
 import { SKILL_DRAFT_RULES } from './adapters/session-rules.ts';
@@ -33,7 +33,7 @@ function checkedLine(field: string, value: unknown, max: number): string {
   return text;
 }
 
-function checkedSlug(value: unknown): string {
+export function checkedSlug(value: unknown): string {
   const slug = typeof value === 'string' ? value.trim() : '';
   if (!slug || slug.length > 64 || !slugPattern.test(slug)) {
     throw failure(400, '调用名只能用小写字母、数字和连字符，1 到 64 个字符，不能以连字符开头或结尾。');
@@ -41,10 +41,14 @@ function checkedSlug(value: unknown): string {
   return slug;
 }
 
+export function checkedSkillContent(input: { name?: unknown; when?: unknown; text?: unknown }): SharedSkillContent {
+  const name = checkedLine('名字', input.name, 60);
+  const when = checkedLine('「什么时候用」', input.when, 1024);
+  return { name, when, text: checkedText('正文', input.text) };
+}
+
 function checkedCustom(draft: SkillDraft): SkillText {
-  const name = checkedLine('名字', draft.name, 60);
-  const when = checkedLine('「什么时候用」', draft.when, 1024);
-  return { name, when, text: checkedText('正文', draft.text) };
+  return checkedSkillContent(draft);
 }
 
 function readString(field: string, value: unknown): string {

@@ -333,7 +333,7 @@ export function SettingsModels({ props, active, harness: initial, place, account
       <SettingsSection id="install" title="安装状态" className="pf-set-untitled">
         <SettingBlock>
           <HarnessInstallation harness={harness} setup={setup} connected={Boolean(workstation?.connected)}
-            device={Boolean(props.device)} extensions={harness === 'pi' ? setup?.piExtensions : undefined} />
+            extensions={harness === 'pi' ? setup?.piExtensions : undefined} />
         </SettingBlock>
       </SettingsSection>
       {!bare && <SettingsSection id="auth" title="授权状态（登录）">
@@ -442,8 +442,8 @@ function extensionLine(extensions: PiExtensionsState) {
   return `子代理、后台任务 · ${extensions.state === 'degraded' ? `降级：${extensions.reason}` : extensionStates[extensions.state]}`;
 }
 
-function HarnessInstallation({ harness, setup, connected, device, extensions }: {
-  harness: Harness; setup: SettingsModelProps['harnessSetup']; connected: boolean; device: boolean; extensions?: PiExtensionsState;
+function HarnessInstallation({ harness, setup, connected, extensions }: {
+  harness: Harness; setup: SettingsModelProps['harnessSetup']; connected: boolean; extensions?: PiExtensionsState;
 }) {
   const phone = usePhone();
   const anti = harness === 'antigravity';
@@ -457,7 +457,6 @@ function HarnessInstallation({ harness, setup, connected, device, extensions }: 
   const tone = updating ? undefined : state === 'ready' ? 'green' : state === 'failed' ? 'red' : state === 'missing' ? 'amber' : undefined;
   const registry = useNpmRegistry(setup, connected,
     harnesses.filter(id => id !== 'antigravity').some(id => installationState(setup, id).state === 'installing') || Boolean(setup?.updating?.length), !anti);
-  const localInstall = !(anti && device);
   return <>
     <div className="pf-settings-harness-line">
       <div className="pf-settings-harness-install-copy">
@@ -470,7 +469,7 @@ function HarnessInstallation({ harness, setup, connected, device, extensions }: 
           {updating ? '正在更新' : '正在安装'}… 已用 {elapsed} 秒
         </span>}
       </div>
-      {localInstall && (registry.select || update || updating || install) && <div className="pf-settings-actions pf-settings-harness-actions">
+      {(registry.select || update || updating || install) && <div className="pf-settings-actions pf-settings-harness-actions">
         <span className="pf-settings-harness-download">
           {registry.select}
           {(update || updating) && <Button icon={<Icon name="download" />} disabled={!connected || updating || setup?.checking} onClick={() => update?.(harness)}>

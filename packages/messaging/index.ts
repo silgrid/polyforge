@@ -8,3 +8,5 @@ export { createLiaison, type Liaison } from './src/liaison.ts';
 export { createOverviews, type Overviews } from './src/liaison-overviews.ts';
 export { createNotices, type Notices } from './src/notices.ts';
 export * from './src/progress.ts';
+export * from './src/dashboard/links.ts';
+export * from './src/dashboard/team.ts';

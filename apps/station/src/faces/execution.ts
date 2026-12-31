@@ -9,7 +9,7 @@ import { LaneRequestError, laneAnswer, laneErrorCode, laneErrorStatus, parseLane
 import type { PageBindings, PageCall } from './page.ts';
 
 export function executionPages(services: StationServices, { lanes, settled }: {
-  lanes: ReturnType<typeof workflow>['lanes']; custom?: string; settled?: Promise<unknown>;
+  lanes: ReturnType<typeof workflow>['lanes']; settled?: Promise<unknown>;
 }): PageBindings {
   function runOf(guard: RunsCell['guard'], wi: string) {
     try { return guard.get(wi); } catch { throw new HttpError(404, `Run not open: ${wi}`); }

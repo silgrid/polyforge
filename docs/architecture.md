@@ -166,8 +166,7 @@ each harness says how it reads its state, signs in and, where it can, signs out;
 the service, the routes and the page ask what a harness can do (`account` in
 `harnessFacts`), never which one it is. Only a validated official URL leaves a
 command's output, a pasted code goes only to its stdin, credential files are not
-read, and answers and logs carry neither. Antigravity's accounts are the host
-owner's alone: a paired device is refused and its page sends no request for it.
+read, and answers and logs carry neither.
 Claude Code and Antigravity can keep several accounts (`several`), of which the
 owner puts one in use by hand. Each further one has a directory for its login,
 and what the conversations and settings are kept in is linked to the default
@@ -296,9 +295,10 @@ handbooks and says that they replace the earlier ones. No model turn runs at att
 Each turn that `packages/session/src/host.ts` opens or ends writes two
 append-only JSONL lines (`0600`) to `turns/<YYYY-MM>.jsonl` (UTC) in the host
 state directory (`packages/session/src/turn-record.ts`): a start line carrying
-identifiers only (turn token, timestamp, session, harness, opener and any
-agent, project, parent session, letter, step, butler or workflow id — no
-directories, display names or text) and an end line carrying the turn's settle
+identifiers only (turn token, timestamp, session, harness, opener — `user`,
+`letter`, `workflow`, `timer` or `own` — and any agent, project, parent
+session, letter, timer, step, butler or workflow id — no directories, display
+names or text) and an end line carrying the turn's settle
 timestamp, outcome (`done`, `failed`, `stopped`, `closed`), classified failure
 reason (when failed, without raw error text), model and four-part token delta
 (`input`, `output`, `cacheRead`, `cacheWrite`). Per-turn usage is the

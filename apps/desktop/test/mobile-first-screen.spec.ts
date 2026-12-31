@@ -24,9 +24,9 @@ test('工作流: the list, then a workflow\'s step graph under its title row', a
   await expectFirstScreen(page, '.wf-dag, [aria-label$="步骤图"]', '工作流详情');
 });
 
-test('AIHub: 运行态势, 我的工单, then a work item\'s detail', async ({ page }) => {
-  await fromDrawer(page, 'AIHub');
-  const dash = page.getByRole('main', { name: 'AIHub', exact: true });
+test('大盘: 运行态势, 我的工单, then a work item\'s detail', async ({ page }) => {
+  await fromDrawer(page, '大盘');
+  const dash = page.getByRole('main', { name: '大盘', exact: true });
   await expectFirstScreen(page, '.dash-metric', 'AIHub 运行态势');
   await dash.getByRole('navigation', { name: 'AIHub 子页' }).getByRole('button', { name: '我的工单', exact: true }).click();
   await expectFirstScreen(page, '.dash-phone-card', 'AIHub 我的工单');

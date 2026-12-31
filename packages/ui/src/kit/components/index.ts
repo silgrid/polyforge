@@ -6,6 +6,7 @@ export * from '../PagedList.tsx';
 export * from '../Pager.tsx';
 export * from '../RailMenu.tsx';
 export * from '../ReadFailure.tsx';
+export * from '../read-notes.tsx';
 export * from '../SafeSessionMarkdown.tsx';
 export * from '../SaveMenu.tsx';
 export * from '../ScopePicker.tsx';

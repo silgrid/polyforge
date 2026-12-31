@@ -177,10 +177,14 @@ to any other.
   works in that workspace. When several projects are bound to it, pick the one to work on. 「+」 on 「对话」 and 「新建会话」 on the 「选择会话」 page open the
   same menu; from 「对话」 the session has no workspace. The 「+」 of the tab bar
   opens an ordinary session at once.
-- **Find it again.** Its sessions are listed under 「智能体」, the first entry
-  below 「工作空间」, and not under the workspace they work in. The line below each
-  reads 「代码审查 · osp-ws」: the agent, then the workspace, and the project too
-  when the workspace has several. Click the entry to fold them all away, and again to show them; it stays as you
+- **Find it again.** Its sessions are grouped under 「智能体」, the first entry
+  below 「工作空间」, one row per agent (including ones another session started,
+  and the liaison), and not under the workspace they work in. Click an agent's row
+  to open its sessions on the right (from the bottom on a phone): 「值守」, 「在跑」
+  and 「最近」 (up to 8 recent finished sessions, then 「更多」 to view all in 「大盘」).
+  The line below each session reads 「work · polyforge」 (or 「对话」) followed by time.
+  Click the 「智能体」 heading to fold them all away and again to show them; while
+  folded, running counts and any waiting dot stay on the heading, and it stays as you
   left it, whichever workspace you open.
 - **The 「智能体」 page** in the sidebar has five built-in agents: 写代码, 代码审查,
   审方案, 排查问题 and 写文档. 写代码 changes code in a copy of its own and commits there: it leaves the
@@ -217,6 +221,23 @@ to any other.
 - **Let it start by itself.** An agent of your own can have an 开场消息: 「开始会话」 sends it
   as your first message once you pick a project. Write one for every project, and another
   for a project that needs its own. Without one the agent waits for you to speak.
+- **Start it at set times (「定时启动」).** On an agent's page (not while editing, and not for the liaison), switch on
+  「定时启动」 and add one or more timers with 「＋ 加一个」: 「每天」, 「每周几」 or 「每隔几小时」 (1, 2, 3, 4, 6, 8
+  or 12 hours), the time, the workspace, the project when that workspace has several, and the message to send (up to 2000
+  characters). Times follow the time zone of the browser that added the timer; to change zones, delete and add it again.
+  - When due, the host opens a new session with the agent's current settings and sends that message — not the agent's own
+    opening message — marked 「定时」 on the session row and 「定时发出」 under the message. Like a session another one
+    started, its process exits after ten minutes at rest while keeping the conversation, and resumes on your next message.
+  - With 「长期值守」 on, a timer takes no project and sends to the workspace's on-duty session (opening one if none is
+    there yet). If it is busy with other work, the message waits and goes in ahead of waiting letters once it is idle,
+    across handover and restart; an on-duty session does not exit at rest.
+  - A run is skipped, with the reason shown beside the timer, when the host was off for more than a minute past the due
+    time (an upgrade included), when the previous run of that timer is still unfinished (running, waiting for your answer,
+    with background work or started sessions still out; a stopped or failed one does not block), or when the workspace is
+    unregistered or disabled or the project is unbound.
+  - Turning 「定时启动」 off or pressing 「暂停」 keeps the timers without running them, and times missed meanwhile are
+    not shown as skipped. Timers stay on this host (they do not move to another host through AIHub), are deleted with the
+    agent, and are set on the page — no `pf` command creates them.
 - **Backups.** An agent can have several models: 「首选」, then 「备用 1」, 「备用 2」 and so on, each with its own Harness,
   model and Effort. An agent without one follows the host; 「选一个模型」 gives it its first. 「加一个备用」 adds a backup, 「上移」 moves it up, 「删除」 takes it off. When one does not start, is not
   signed in, has used up its allowance or stops with an error, the next goes on. Only the model changes, never the
@@ -236,7 +257,9 @@ to any other.
   gets the default opening message.
   - Switched on, it takes the session you used last with the agent in each workspace; the others stay as they are.
     Switched off, all of them stay as ordinary sessions. Archive the one on duty and 「开始会话」 opens a new one.
-  - It stays first under 「智能体」 in the sidebar however long nothing happened, and cannot be pinned.
+  - On-duty agents stay first under 「智能体」 in the sidebar, and all of their
+    on-duty sessions stay listed at the top of the popover under 「值守」 however long
+    nothing happened, without being pinned.
   - When it gets too long it goes on in a new session by itself, whatever 「会话自动交接」 says; how long is too long is
     still set there. The new one starts with the agent's present prompt and first model, and letters to the old one
     reach it. Set both numbers to 0 and it never changes.
@@ -277,10 +300,16 @@ session if it is idle. You can ask it to follow up.
   Those not done yet also count in 「后台 N」 above the message box, with its other work. The list has two parts:
   「在跑」 says how long each has been running, or 「待确认」; 「做完的」 how each ended and how long it worked, the
   latest three first, all of them after 「再看 N 个」. When only done ones are left the button reads 「子 agent N」.
-- **In the sidebar** they are not listed. Every session row leads with its harness icon, and the row of the session that
-  started them adds a small mark at the icon's bottom-right corner — an amber question mark while one waits for you, and
-  a slow grey ring while one runs and the session itself is idle. To rename, pin, archive or delete one, search for it there: its second line says
-  「由「…」派出」. One restored by itself, or left when the session that started it is deleted, is listed at its own place.
+- **In the sidebar**, sessions started with an agent are grouped under that agent's
+  row in 「智能体」, while plain sessions started without an agent stay out of the
+  sidebar. Every session row places its 12 px harness icon on top and its status
+  icon directly below on the second line's midline — an amber question mark while
+  waiting for you, a blue ring while running, a slow grey ring for background work
+  or a running child, a green dot for unread messages, or a speech bubble when idle.
+  The row of the session that started a child still shows the child's waiting or
+  background mark too. Searching lists matched sessions directly with 「由「…」派出」
+  on the second line. One restored by itself, or left when the session that started
+  it is deleted, is listed at its own place.
 - **Look in and talk to one** without leaving: click it in that list. A panel shows its task, its steps so far and, once it is
   done, its result. For both started sessions and the harness's own sub-agents, the panel shows the model
   of the latest reply and, when available, the effort level. A reply that only calls a tool counts. Neither appears before the first reply,
@@ -289,7 +318,7 @@ session if it is idle. You can ask it to follow up.
   back. A question that waits for you stays in reach below it.
   What you write at the bottom goes to it directly, while it works or after. When it
   cannot take your words now, they stay in the box with the reason; send them again later. One that has done nothing for ten minutes gives its memory
-  back; what you write then starts it again, a few seconds later, where it left off. It has no stop button:
+  back (a non-on-duty session opened by a timer does the same); what you write then starts it again, a few seconds later, where it left off. It has no stop button:
   「打开完整会话」 goes to the session itself, where you can stop it, and 「回到那个会话」 on top of it leads back.
 - **From the `@` menu** you can name an agent too, and the session hands it the work. The menu shows the sessions of this
   host and of other hosts, the agents and the files; on a wide screen in two columns, where → and ← change the column.
@@ -301,10 +330,10 @@ session if it is idle. You can ask it to follow up.
 - **The result** is one line on the left: which one, and 「已完成」, 「失败」 or 「已停止」. Click the state for
   all of it, the name for the panel, 「定位」 for its card. Results from before look the same. If the session is deleted, they show as letters.
 - **Permissions** are the agent's, never wider than those of the session that started it. From one that is
-  public to teammates, what you asked for yourself, or what another session of yours on this host asked when not
-  working for a teammate, is done without asking you again; turns opened by timers, background work, handover or a
-  restart follow the previous turn. What a teammate's letter, a letter from another host of yours, or a session
-  nobody has spoken in brought about asks you before it changes anything.
+  public to teammates, what you asked for yourself, what an agent's scheduled timer (「定时启动」) opened, or what
+  another session of yours on this host asked when not working for a teammate, is done without asking you again; turns
+  opened by in-session timers, background work, handover or a restart follow the previous turn. What a teammate's letter,
+  a letter from another host of yours, or a session nobody has spoken in brought about asks you before it changes anything.
 - **Archiving** a session archives the ones it started and stops those still running; restoring brings back only
   the one you pick, at its own place. Deleting it leaves them, listed like any other session.
 - **Antigravity** cannot be kept off the network, so a session that may not use the network cannot start one on it.
@@ -337,7 +366,7 @@ session opened with it.
   tab goes on in the new session with what you had typed and what waited to be sent. A message whose answer was lost is
   not sent again by itself: look in the old session whether it arrived. When the old session was waiting
   for your answer, the new one asks you the same again.
-- **Timers stop.** A session that has any is therefore never handed over by itself, unless it is on duty. The note asks the new session to set
+- **In-session timers stop.** An agent's 「定时启动」 is kept by the host and keeps going. A session that has any is therefore never handed over by itself, unless it is on duty. The note asks the new session to set
   them up again; on a harness without timers it says that it cannot. Only Claude Code tells the host of its timers: those of a Pi extension of your own are not seen.
 - **Take it back.** Press 「换回去」 on top of either session, or restore the old one from 「已归档」: both go on by
   themselves, and its letters are its own again. One on duty is not taken back: tell the new session what to do
