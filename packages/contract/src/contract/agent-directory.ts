@@ -5,6 +5,7 @@ export type LocalAgent = {
   address: string; role: 'session' | 'step' | 'butler'; session?: string; name: string; title?: string;
   workItem?: string;
   projects: string[];
+  startedBy?: string;
   lastMessageAt?: number;
 };
 

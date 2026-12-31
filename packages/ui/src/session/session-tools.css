@@ -169,11 +169,6 @@
   text-align: start;
 }
 
-.session-facts { display: flex; gap: 1px 5px; line-height: 1.3; white-space: normal; overflow-wrap: anywhere; }
-.session-facts > * { max-width: 100%; }
-.session-facts > :last-child { margin-inline-start: auto; text-align: end; }
-.session-facts > :first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-
 /* 16px in a 13px place, so the titles line up. */
 .session-running svg[data-harness] { flex: none; width: 16px; height: 16px; margin-inline: -1.5px; }
 
