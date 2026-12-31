@@ -23,11 +23,7 @@ export function stationSessionID(services: StationServices, headers: Readonly<Re
 
 export function dispatcher(services: StationServices, headers: Readonly<Record<string, string>>): string | undefined {
   const id = stationSessionID(services, headers);
-  if (id === undefined) return undefined;
-  if (services.sessions.store.sessions.get(id)!.kind === 'workflow') {
-    throw new PfError('AUTH-403', '工作流编辑会话不能开工作流，也不能认领工单。');
-  }
-  services.sessions.refuseStarted(id);
+  if (id !== undefined) services.sessions.refuseWorkflowStart(id);
   return id;
 }
 

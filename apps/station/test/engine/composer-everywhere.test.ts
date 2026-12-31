@@ -53,16 +53,24 @@ test('a workflow session writes a letter and reads the answer', T, async t => {
   await w.heard(flow, /我在改/);
 });
 
-test('no other session finds a workflow session', T, async t => {
-  const w = await world(t), friend = await w.session('claude', '同事'), flow = await w.workflow();
-  await w.round(flow, '开始', '好');
-  const listed = await w.pf(friend, ['agent', 'list']);
-  assert.equal(listed.code, 0, listed.stderr);
-  assert.ok(!listed.stdout.includes(flow), listed.stdout);
-  const direct = await w.ask(friend, flow, '直接写');
-  assert.notEqual(direct.code, 0);
-  assert.match(direct.stderr, /404/);
-  assert.equal(w.latest(flow).prompts.length, 1);
+async function runningWorkflowSession(w: Awaited<ReturnType<typeof runWorld>>) {
+  const { sessions } = w.services;
+  const { id } = sessions.store.create('pi', w.ws, undefined, { kind: 'workflow', workflow: { id: copyId } });
+  await sessions.resume(owner, { id });
+  return id;
+}
+
+test('no other session finds a workflow session', { timeout: 120_000 }, async t => {
+  const w = await runWorld(t), friend = await w.session('同事'), flow = await runningWorkflowSession(w);
+  assert.ok(!(await w.ok(friend, 'agent', 'list')).includes(flow));
+  for (const from of [friend, undefined]) {
+    for (const to of [`agent:${flow}@localhost`, `session:${flow}`]) {
+      const { code, stderr } = await w.pf(from, 'msg', 'send', '--to', to, '--text', '直接写');
+      assert.notEqual(code, 0, to);
+      assert.match(stderr, /CORE-404: No local agent matches the selector\./, to);
+    }
+  }
+  assert.deepEqual(w.heard(flow), []);
 });
 
 test('a workflow session starts an agent and hears its result', T, async t => {
@@ -76,14 +84,12 @@ test('a workflow session starts an agent and hears its result', T, async t => {
 });
 
 test('a workflow session neither starts a workflow nor claims a ticket', { timeout: 120_000 }, async t => {
-  const w = await runWorld(t), { sessions } = w.services, ticket = w.ticket();
-  const flow = sessions.store.create('pi', w.ws, undefined, { kind: 'workflow', workflow: { id: copyId } }).id;
-  await sessions.resume(owner, { id: flow });
+  const w = await runWorld(t), ticket = w.ticket(), flow = await runningWorkflowSession(w);
   for (const args of [['workflow', 'start', 'note'], ['workflow', 'stop', 'run_1'],
     ['submit', ticket, '--allow-no-acceptance'], ['submit', ticket, '--session', '--allow-no-acceptance']]) {
     const { code, stderr } = await w.pf(flow, ...args);
     assert.notEqual(code, 0, args.join(' '));
-    assert.match(stderr, /AUTH-403.*工作流编辑会话不能开工作流，也不能认领工单。/s, args.join(' '));
+    assert.match(stderr, /403.*工作流编辑会话不能开工作流，也不能认领工单。/s, args.join(' '));
   }
   assert.equal(w.tickets.get(ticket)!.status, 'ready');
   assert.deepEqual(w.runs.list(), []);

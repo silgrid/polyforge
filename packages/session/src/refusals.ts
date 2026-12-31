@@ -14,6 +14,12 @@ export function permissionsLocked({ kind, agent }: Session): string | undefined 
   return undefined;
 }
 
+export function workflowRefusal({ kind, startedBy }: Session): string | undefined {
+  if (kind === 'workflow') return '工作流编辑会话不能开工作流，也不能认领工单。';
+  if (startedBy) return '你是别的会话派出来的，不能再开工作流。自己做，或者在回答里写明要开什么。';
+  return undefined;
+}
+
 export function startRefusal({ kind, agent, startedBy }: Session): string | undefined {
   if (kind === 'butler') return '这里的活由工作流派，不能另派智能体。';
   if (startedBy) return '这个会话是别的会话派出来的，不能再派别人。自己做，或者在回答里写明要派什么。';

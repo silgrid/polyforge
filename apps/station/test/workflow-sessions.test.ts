@@ -139,7 +139,7 @@ test('workflow sessions stay out of the ordinary list and directory, take letter
   await service.sessions.resume(owner, { id: made.sessionId });
   const marker = { 'x-pf-station-session': made.sessionId };
   assert.equal(stationSessionID(service, marker), made.sessionId);
-  assert.throws(() => dispatcher(service, marker), { code: 'AUTH-403' });
+  assert.throws(() => dispatcher(service, marker), { httpStatus: 403, detail: '工作流编辑会话不能开工作流，也不能认领工单。' });
   await service.sessions.resume(owner, { id: ordinary.id });
   assert.equal(stationSessionID(service, { 'x-pf-station-session': ordinary.id }), ordinary.id);
 });

@@ -9,7 +9,7 @@ import { createAgentDrafts, editsDraft, settingsOf } from '../agent-drafts.ts';
 import { createAgents, liaisonAgent, promptOf } from '../agents.ts';
 import { createSkills } from '../skills.ts';
 import { readCatalog } from '../session-defaults.ts';
-import { startRefusal, switchRefusal } from '../refusals.ts';
+import { startRefusal, switchRefusal, workflowRefusal } from '../refusals.ts';
 import { claudeTranscript } from '../adapters/claude-fork.ts';
 import { codexThread, deleteCodexThread } from '../adapters/codex-threads.ts';
 import type { ImageAttachment } from '../adapters/types.ts';
@@ -399,8 +399,9 @@ export function createPages(options: SessionOptions, store: SessionStore,
     return child;
   }
 
-  function refuseStarted(id: string): void {
-    if (store.sessions.get(id)!.startedBy) throw refused(403, '你是别的会话派出来的，不能再开工作流。自己做，或者在回答里写明要开什么。');
+  function refuseWorkflowStart(id: string): void {
+    const why = workflowRefusal(store.sessions.get(id)!);
+    if (why) throw refused(403, why);
   }
 
   const archiving = new Map<string, Promise<unknown>>();
@@ -806,6 +807,6 @@ export function createPages(options: SessionOptions, store: SessionStore,
   }
   archiveUnfinishedHeirs();
 
-  return { liaison, reader, agents: { ...agentDrafts, change: changeAgent }, skills, busyHolds, stopInside, rows, ensure, templates, startFrom, projectFor, refuseStarted, startedNamed, stopStarted, waited, removeUnused, patch, erase, background, worktrees, command, chain, handovers: auto, changing: handOver.changing,
+  return { liaison, reader, agents: { ...agentDrafts, change: changeAgent }, skills, busyHolds, stopInside, rows, ensure, templates, startFrom, projectFor, refuseWorkflowStart, startedNamed, stopStarted, waited, removeUnused, patch, erase, background, worktrees, command, chain, handovers: auto, changing: handOver.changing,
     agentsFor, agentsToName, archiveStarted, firstHarness, childAtWork: handOver.childAtWork, forgetSeen: (id: string) => { seenSince.delete(id); } };
 }
