@@ -423,4 +423,3 @@ test('incoming focus filters the ticket list, scrolls to it, and clears focus wh
   await expect(listCard.locator('.gt-row')).toHaveCount(3);
   await expect(listCard.locator('.picked')).toContainText('只看：在做');
 });
-
