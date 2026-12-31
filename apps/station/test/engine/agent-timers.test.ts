@@ -263,9 +263,9 @@ test('missed fires while host is off record only the latest skip, within-one-min
   const timer: AgentTimer = { id: 't-off', at: '09:00', every: 4, zone: 'Asia/Shanghai', workspace: w.root, text: '定时检查' };
   await saveTimers(agent, true, [timer]);
 
-  const first = Date.parse('2026-12-31T01:00:00Z');
-  const third = Date.parse('2026-12-31T09:00:00Z');
-  const fourth = Date.parse('2026-12-31T13:00:00Z');
+  const first = Date.parse('2099-12-31T01:00:00Z');
+  const third = Date.parse('2099-12-31T09:00:00Z');
+  const fourth = Date.parse('2099-12-31T13:00:00Z');
   setNext(agent, 't-off', first);
   await w.restart({ stop: true });
   await sessions().checkTimers(third + 120_000);
