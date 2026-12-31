@@ -170,9 +170,8 @@ button.line:hover { background: var(--hover); }
 .dash-table tbody tr:last-child > * { border-bottom: 0; }
 .dash-link { padding: 0; border: 0; background: transparent; color: var(--blue); font-size: var(--s12); white-space: nowrap; }
 .dash-link:hover { text-decoration: underline; }
-.dash-empty, .dash-loading { padding: 14px 16px; color: var(--muted); font-size: var(--s13); }
+.dash-empty { padding: 14px 16px; color: var(--muted); font-size: var(--s13); }
 .dash-foot { color: var(--muted); font-size: var(--s12); }
-.dash-note { display: grid; justify-items: start; gap: 6px; padding: 8px 10px; border-inline-start: 2px solid var(--red); border-radius: var(--r8); background: var(--red-bg); font-size: var(--s12); }
 
 .board[data-phone] { flex-direction: column; }
 .board[data-phone] .board-nav { width: auto; padding: 0; border-inline-end: 0; border-bottom: var(--hair) solid var(--line); }
