@@ -78,15 +78,17 @@ this host's mailboxes and the owner's rounds at every AIHub but the built-in one
 AIHubs that gave none (`missing`). `pending` holds what no session has
 (`packages/messaging/src/liaison.ts`): `returned` names the session it was passed to (empty when that one is deleted) and says why it came back (`gone`, `undelivered` or `unbound`),
 `reading` says that the liaison is at it, and `receiver` of a row of `hubs` names the host that
-takes that AIHub's letters when it is another one; then none of them is listed here. A round that waits for an answer has `progress` where the reading host
+takes that AIHub's letters when it is another one; then none of them is listed here. `settled` (absent when
+empty) has the rounds the liaison marked done itself in the last seven days, the last first, and a `pending` one its user took back from there has `undone`. A round that waits for an answer has `progress` where the reading host
 tells it, and one whose reader stopped without an answer is `stopped`. With `?profile=` it reads and counts that
 AIHub's rounds alone: no `local` group; an empty one is 400. `GET /api/agent-rounds/{id}` is a round's
 letters and `POST /api/agent-rounds/{id}/done` with `{"done": true|false, "lastId"?}` marks
 it, both with `?profile=` for one at an AIHub. `POST /api/agent-rounds/{id}/pass` with
 `{"session", "note"?, "lastId"?}` gives a pending one to a session of this host; 409 says why it cannot take
 it, 404 that the round waits no more. With `lastId`, the round's as it was listed, either is refused (409) once a session has the round
-or another letter came; `pf msg pass` gives none, and moves one that was passed. A paired device gets no `local` group, and
-of this host's rounds those nobody has, and the ones of them marked done since the host started, to
+or another letter came; `pf msg pass` gives none, and moves one that was passed. `done: false` with `lastId` takes back a round of `settled`,
+409 when a letter came after that one. A paired device gets no `local` group, and
+of this host's rounds those nobody has, those of `settled`, to read and to take back, and the ones marked done since the host started, to
 take that back, more than once if need be; 403 on any other.
 
 `GET /api/notices` lists the system notices of the owner's mailbox on this host, newest first, for the

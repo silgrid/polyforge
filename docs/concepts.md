@@ -454,7 +454,8 @@ A letter within one host stays on it; only one written to a ticket's butler whil
 still setting the ticket up may pass through AIHub on its way. Between hosts AIHub carries it: it waits up to
 seven days for a host that is off, and the session or butler that wrote it is told when it was not
 delivered. One matter and all its answers are a round: waiting for its owner, not answered,
-answered, not delivered or done. The agent that started it marks it done (`pf msg done`), or either side's owner does; a
+answered, not delivered or done. The agent that started it marks it done (`pf msg done`), or either side's owner does; the
+liaison does for a letter nobody has that only tells something, and its owner can take that back. A
 new letter opens it again. Only the two people of a round between hosts can read it. A teammate
 finds a session in the directory once its owner made it public; a letter that has its address
 arrives either way.

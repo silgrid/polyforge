@@ -392,7 +392,13 @@ who reads the next letter. A letter is passed for the side that wrote it: what t
 goes to the writer, and waits when that one is gone. `liaison.json` in the state directory keeps, by
 AIHub, only which of the waiting letters the liaison was told of. An AIHub's part is there while
 this host is the primary one: taken away and given back, it begins with what waits then, which is
-listed and wakes nobody. `packages/messaging/src/liaison-overviews.ts` has the liaison look at each
+listed and wakes nobody. A letter that only tells something the liaison marks done itself with
+`pf msg done`, on the way its owner's 「办完了」 goes: the id it gives is the last letter it has seen,
+so one that came since refuses the mark, and one that came while AIHub wrote it opens the round
+again. `liaison-settled.json` (`packages/messaging/src/liaison-settled.ts`) keeps each such round as
+it was listed for seven days, because AIHub does not say who marked it. Taken back by the owner, the
+round waits again with `undone`, and until another letter comes the liaison is neither woken by it
+nor may mark or pass it, a new session of it either. `packages/messaging/src/liaison-overviews.ts` has the liaison look at each
 bound project once and keeps its answer in `liaison/<AIHub>__<project>.md` until the project is
 unbound; its letters name these files. `packages/contract/src/liaison-letter.ts` writes and reads the
 letters the host gives the liaison and passes on, and the receipt of `pf msg pass`: the page shows the

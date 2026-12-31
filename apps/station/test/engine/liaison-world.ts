@@ -87,6 +87,8 @@ export async function talkingWorld(t: TestContext) {
     change, handOver, writing, writeNote, heir,
     list: () => w.services.liaison.list({ pending: 50, away: 0, local: 0, done: 0 }, true),
     row: (id = w.liaison()!) => w.services.sessions.rows(owner).sessions.find(row => row.id === id)!,
+    settled: async () => ((await w.services.liaison.list({ pending: 0, away: 0, local: 0, done: 0 }, true)).settled ?? []),
+    done: (id: string, ...hub: string[]) => w.pf(w.liaison()!, [...hub, 'msg', 'done', id]),
     told: (id: string) => w.prompts(id).filter(text => text.includes('id=came:')),
     atWork: () => w.services.sessions.rows(owner).sessions.filter(row => row.agent?.id === agent && !row.archived).map(({ id }) => id),
     async arrives(text: string) {
