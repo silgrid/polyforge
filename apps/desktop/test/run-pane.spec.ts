@@ -1078,7 +1078,7 @@ test('票管家在跑、还没有会话编号：写正在启动，不报打不�
   await openWorld(page, state);
   await expect(composer(page)).toBeEnabled();
   await butlerIs(page, state, { sessionId: undefined });
-  await expect(conversation(page).getByRole('status').filter({ hasText: '正在启动启动智能体…' })).toBeVisible();
+  await expect(conversation(page).getByRole('status').filter({ hasText: '启动智能体正在启动…' })).toBeVisible();
   await expect(conversation(page).getByRole('alert')).toHaveCount(0);
   await butlerIs(page, state, {});
   await expect(composer(page)).toBeEnabled();
@@ -1121,7 +1121,7 @@ test('a ticket butler is made public to teammates, and private again, in the men
   await more.click();
 
   await butlerIs(page, state, { state: 'starting', sessionId: undefined });
-  await expect(conversation(page).getByRole('status').filter({ hasText: '正在启动启动智能体…' })).toBeVisible();
+  await expect(conversation(page).getByRole('status').filter({ hasText: '启动智能体正在启动…' })).toBeVisible();
   await more.click();
   await expect(toggle).toBeDisabled();
 });

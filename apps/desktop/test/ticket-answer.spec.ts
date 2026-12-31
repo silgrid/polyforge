@@ -272,14 +272,14 @@ test('票管家没起来：卡片写原因，会话上面写原因和「重试�
   await expect(retry).toHaveText('正在重试…');
   await retry.click({ force: true });
   release();
-  await expect(detail.getByRole('status').filter({ hasText: '正在启动启动智能体…' })).toBeVisible();
+  await expect(detail.getByRole('status').filter({ hasText: '启动智能体正在启动…' })).toBeVisible();
   await expect(detail.locator('.run-conv-body')).toBeFocused();
   await shot(page, 'desktop-butler-starting');
   expect(await writes(page)).toEqual([{ action: 'restart', cell: 'default', project: 'polyforge', wi: 'wi_a' }]);
   const up = world({ waiting: false }).rows;
   await page.route('**/api/butler?wi=*', route => route.fulfill({ json: { rows: up, handoverThreshold: 1 } }));
   await broadcast(page);
-  await expect(detail.getByRole('status').filter({ hasText: '正在启动启动智能体…' })).toHaveCount(0);
+  await expect(detail.getByRole('status').filter({ hasText: '启动智能体正在启动…' })).toHaveCount(0);
   await expect(composer(page)).toHaveValue('写了一半');
 });
 
