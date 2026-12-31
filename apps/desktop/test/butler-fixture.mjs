@@ -116,7 +116,7 @@ export function createButler(options, sessions, publish) {
   }
   const refused = (error, reason) => ({ refused: { accepted: false, error, ...(reason && { reason }) } });
   function say(session, input, requestId) {
-    if (said.has(requestId)) return said.get(requestId);
+    if (said.has(requestId)) return { ...said.get(requestId), again: true };
     const wi = state.rows.find(row => row.ticket?.sessionId === session)?.ticket.wi, found = state.runs?.[wi];
     const stood = found && stoodAt(found.run, found.ledger);
     if (input.asked !== undefined && input.asked !== stood) return refused(stood === undefined ? '已经答过了，这句没有发出' : '问题已经换了，这句没有发出', 'answered');

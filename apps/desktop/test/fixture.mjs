@@ -1753,7 +1753,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
           const heard = butler?.say(id, input, request.headers['idempotency-key']);
           if (heard?.refused) return json(response, heard.refused, 409);
           if (heard) {
-            if (!row.running) {
+            if (!row.running && !heard.again) {
               emit(id, { type: 'connected', sessionId: id, isStreaming: false });
               startTurn(row, { message: `你说：${input.message}` });
               row.context.push(assistant(`收到「${input.message}」，接着做。`));
