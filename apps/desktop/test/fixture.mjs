@@ -422,24 +422,38 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     pin: { source: lane.source, name: lane.name, version: lane.version, hash: lane.hash }, hash: lane.hash,
     builtin: lane.builtin, versionLabel: lane.versionLabel, trial: fixtureLaneTrialFile() });
   const fixtureLaneTrialFile = () => fixtureLaneTrial.missing ? undefined : 'normal: [work]\n';
-  const fixtureCopyView = () => fixtureLaneCopy && (({ name, header, builtin, origin, versionLabel }) => {
-    const ver = fixtureLaneVersions.find(v => v.name === name && v.label === versionLabel);
-    const usingOfficial = builtin || (origin && versionLabel === `AIHub ${origin.version}`);
-    const canOverwrite = Boolean(!usingOfficial && !ver?.shared?.length);
-    const nextNum = fixtureLaneVersions.filter(v => v.name === name).length + 1;
-    const nextVersion = /^\d+$/.test(versionLabel) ? String(Number(versionLabel) + 1) : `20261231.${nextNum}`;
-    return {
-      ...fixtureLaneCopy,
-      header,
-      errors: [],
-      name,
-      summary: header.summary,
-      ...(builtin ? { builtin: true } : {}),
-      ...(!usingOfficial ? { began: versionLabel } : {}),
-      canOverwrite,
-      nextVersion,
-    };
-  })(fixtureLane(fixtureLaneCopy.lastSavedName));
+  const fixtureCopyView = () => {
+    if (!fixtureLaneCopy) return null;
+    if (!fixtureLaneCopy.lastSavedName) {
+      const header = parseFixtureLaneHeader(fixtureLaneCopy.files['LANE.md'] ?? '', fixtureLaneCopy.name ?? 'demo');
+      return {
+        ...fixtureLaneCopy,
+        header,
+        errors: [],
+        name: header.lane,
+        summary: header.summary,
+        canOverwrite: false,
+      };
+    }
+    return (({ name, header, builtin, origin, versionLabel }) => {
+      const ver = fixtureLaneVersions.find(v => v.name === name && v.label === versionLabel);
+      const usingOfficial = builtin || (origin && versionLabel === `AIHub ${origin.version}`);
+      const canOverwrite = Boolean(!usingOfficial && !ver?.shared?.length);
+      const nextNum = fixtureLaneVersions.filter(v => v.name === name).length + 1;
+      const nextVersion = /^\d+$/.test(versionLabel) ? String(Number(versionLabel) + 1) : `20261231.${nextNum}`;
+      return {
+        ...fixtureLaneCopy,
+        header,
+        errors: [],
+        name,
+        summary: header.summary,
+        ...(builtin ? { builtin: true } : {}),
+        ...(!usingOfficial ? { began: versionLabel } : {}),
+        canOverwrite,
+        nextVersion,
+      };
+    })(fixtureLane(fixtureLaneCopy.lastSavedName));
+  };
   let previewPorts;
   let previewDown;
   let previewDenied;
@@ -1869,10 +1883,16 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
         }
         if (pathname === '/api/lanes/copies' && method === 'GET') return json(response, { copies: fixtureLaneCopy ? [fixtureLaneCopy] : [] });
         if (pathname === '/api/lanes/copies' && method === 'POST') {
+          const kind = input?.kind ?? 'edit';
           const name = String(input?.name ?? 'demo'), summary = typeof input?.summary === 'string' ? input.summary : '演示流程';
-          const files = { ...(fixtureLanes ? fixtureLaneFilesOf(fixtureLane(input.source)) : fixtureLaneFiles(name, summary)), ...(fixtureLaneTrialFile() && { 'trial.yaml': fixtureLaneTrialFile() }) };
-          fixtureLaneCopy = { id: 'wf_0123456789abcdef', kind: input?.kind ?? 'edit', baseHash: fixtureLaneHash(files),
-            createdAt: new Date().toISOString(), lastSavedName: input?.kind === 'edit' ? fixtureLane(name).name : undefined, files, hash: fixtureLaneHash(files) };
+          const baseFiles = kind === 'new'
+            ? fixtureLaneFiles(name, summary)
+            : kind === 'clone' && input?.source
+              ? rewriteLaneName(fixtureLaneFilesOf(fixtureLane(input.source)), name)
+              : fixtureLanes ? fixtureLaneFilesOf(fixtureLane(input.source)) : fixtureLaneFiles(name, summary);
+          const files = { ...baseFiles, ...(fixtureLaneTrialFile() && { 'trial.yaml': fixtureLaneTrialFile() }) };
+          fixtureLaneCopy = { id: 'wf_0123456789abcdef', kind, name, baseHash: fixtureLaneHash(files),
+            createdAt: new Date().toISOString(), lastSavedName: kind === 'edit' ? fixtureLane(name).name : undefined, files, hash: fixtureLaneHash(files) };
           return json(response, fixtureCopyView());
         }
         const fixtureCopyMatch = /^\/api\/lanes\/copies\/(wf_[0-9a-f]+)$/.exec(pathname);

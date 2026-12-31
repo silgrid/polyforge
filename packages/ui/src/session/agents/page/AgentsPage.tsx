@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { hasNews, onlineMark } from '@polyforge/contract';
-import type { Agent, AgentDraft, ShareRow, Workspace } from '@polyforge/contract';
+import type { Agent, AgentDraft, Workspace } from '@polyforge/contract';
 import { hasOnlineShare, shareAuthor, useShares } from '@polyforge/ui/kit/browser';
-import { Button, ConfirmActionDialog, ErrorDetail, ListSearch, PageTabs, SafeSessionMarkdown, SharedPage, toast, useAction, useConfirmAction } from '@polyforge/ui/kit/components';
+import { Button, ConfirmActionDialog, ErrorDetail, ListSearch, SafeSessionMarkdown, ShareScopeTabs, ShareStatusTags, SharedPage, toast, useAction, useConfirmAction, useShareTab } from '@polyforge/ui/kit/components';
 import { FoldedMarkdown } from '../../../kit/FoldedMarkdown.tsx';
 import type { SettingsHarnessCatalogs, SettingsHarnessDefaults } from '../../../models/index.ts';
 import { agentKinds } from '../AgentMenu.tsx';
@@ -19,17 +18,6 @@ import { AgentEditor, draftName, dropLabel } from './AgentEditor.tsx';
 import { AgentFace } from './AgentFace.tsx';
 import type { AgentSessions } from './AgentRuns.tsx';
 import './agents-page.css';
-
-function statusTags(row: Agent, shareRows: readonly ShareRow[]) {
-  const news = hasNews('agent', row.origin, shareRows, row.shared);
-  const published = onlineMark('agent', row.shared, row.id, shareRows).length > 0;
-  return <>
-    {news ? <span className="pf-tag" data-tone="blue">有新版本</span>
-      : row.news && !row.fixed ? <span className="pf-tag" data-tone="blue">官方有更新</span>
-      : (row.builtin || row.origin) && row.version ? <span className="pf-tag">改过</span> : null}
-    {published && <span className="pf-tag" data-tone="green">已公开</span>}
-  </>;
-}
 
 export function AgentsPage({ client, icon: Icon, onStart, onTalk, asked, onAsked, onOpenHubs, sessions, ensureSession, renderSession, sessionShare, onSessionShare, ...settings }: DraftEditorHost & {
   client: AgentsClient;
@@ -48,7 +36,7 @@ export function AgentsPage({ client, icon: Icon, onStart, onTalk, asked, onAsked
   const { agents, drafts, handover, timers, error, change, reload, refresh, latestDraft } = useAgents(client);
   const shares = useShares('agent');
   const page = useRef<HTMLElement>(null);
-  const [tab, setTab] = useState<'local' | 'hub'>('local');
+  const [tab, switchTab] = useShareTab(shares);
   const [selected, setSelected] = useState<string>();
   const [query, setQuery] = useState('');
   const [editing, setEditing] = useState<string>();
@@ -61,7 +49,7 @@ export function AgentsPage({ client, icon: Icon, onStart, onTalk, asked, onAsked
   const back = () => setSelected(undefined);
   const words = query.trim().toLowerCase();
   const kinds = agentKinds(agents.filter(row => {
-    const author = row.origin ? shareAuthor(row.origin, shares.rows, 'agent') : '';
+    const author = row.origin ? shareAuthor(row.origin, shares) : '';
     return `${row.name}\n${row.note}\n${author}`.toLowerCase().includes(words);
   }));
 
@@ -91,10 +79,6 @@ export function AgentsPage({ client, icon: Icon, onStart, onTalk, asked, onAsked
     `历史版本${drafts.some(row => row.id === deleting.subject?.id) ? '、没保存的修改' : ''}${deletingTimers ? '、定时器' : ''}和编辑它的聊天一起删掉。`,
     ...(deletingShared ? ['AIHub 上公开的那份还在，要撤下请到「AIHub 公开」。'] : []),
   ];
-  const switchTab = (next: 'local' | 'hub') => {
-    setTab(next);
-    if (next === 'hub') shares.reload();
-  };
 
   /** Kept by the page: an agent shown again is still locked while a setting of it is being saved. */
   const lock = (id: string) => ({ saving: saving.includes(id), hold: async (save: () => Promise<unknown>) => {
@@ -116,17 +100,13 @@ export function AgentsPage({ client, icon: Icon, onStart, onTalk, asked, onAsked
           if (page.current!.clientWidth < 760) back();
         }} />
     </div> : <div className="agents-content">
-      <header className="agents-head"><h1>智能体</h1>{agents.length > 0 && <>
-        <span className="agents-count">{agents.length}</span>
-        <Button kind="primary" busy={opening.busy} onClick={() => edit()}>新建智能体</Button></>}</header>
-      <PageTabs className="share-tabs" label="查看范围" value={tab} onChange={switchTab} tabs={[
-        { id: 'local', label: '本机', count: agents.length },
-        { id: 'hub', label: 'AIHub 公开', count: shares.hubs.length ? shares.rows.length : undefined },
-      ]} />
+      <header className="agents-head"><h1>智能体</h1>{agents.length > 0 &&
+        <Button kind="primary" busy={opening.busy} onClick={() => edit()}>新建智能体</Button>}</header>
+      <ShareScopeTabs tab={tab} localCount={agents.length} shares={shares} onChange={switchTab} />
       {tab === 'hub' ? <SharedPage kind="agent" shares={shares} onOpenSettings={onOpenHubs} localItems={agents}
         onInstalled={() => reload()}
         onGoLocal={id => {
-          setTab('local');
+          switchTab('local');
           setSelected(id);
         }}
         renderContent={content => <div className="share-preview-stack">
@@ -157,14 +137,15 @@ export function AgentsPage({ client, icon: Icon, onStart, onTalk, asked, onAsked
           </section>}
           {kinds.map(({ label, rows }) => <section key={label} aria-label={label}><h2>{label}</h2>
             {rows.map(row => {
-              const sub = row.origin ? `${shareAuthor(row.origin, shares.rows, 'agent')}公开${row.note ? ` · ${row.note}` : ''}` : row.note;
+              const sub = row.origin ? `${shareAuthor(row.origin, shares)}公开${row.note ? ` · ${row.note}` : ''}` : row.note;
               return <button key={row.id} type="button" className="pf-list-row" aria-pressed={row === agent} onClick={() => setSelected(row.id)}>
                 <AgentFace agent={row} />
                 <span className="agents-row-name">
                   <strong>{row.name}</strong>
                   {row.onDuty && <span className="pf-tag" data-tone="blue">值守</span>}
                   {hasTimers(row.id) && <span className="pf-tag">定时</span>}
-                  {statusTags(row, shares.rows)}
+                  <ShareStatusTags kind="agent" id={row.id} origin={row.origin} shared={row.shared} shareRows={shares.rows}
+                    officialNews={Boolean(row.news && !row.fixed)} modified={Boolean((row.builtin || row.origin) && row.version)} />
                   {restartTag(row)}
                   {row.callable && <span className="pf-tag">AI 可派</span>}
                 </span>

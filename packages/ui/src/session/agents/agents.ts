@@ -13,7 +13,7 @@ export type ChangeAgent = (input: AgentChange) => Promise<{ saved?: string; vers
 const none: Read = { agents: [], drafts: [] };
 const unread = { reply: none };
 
-export const readVersions = (id: string, signal: AbortSignal) =>
+export const readVersions = (id: string, signal?: AbortSignal) =>
   hostJson(`/api/settings/agents/${encodeURIComponent(id)}/versions`, { signal }) as Promise<AgentVersions>;
 
 const createStore = (client: AgentsClient) => createDraftStore<Read, AgentChange>({

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import type { Agent, DraftSave, SharedSkillContent, SkillDraft, SkillText } from '@polyforge/contract';
+import { skillSlugPattern, type Agent, type DraftSave, type SharedSkillContent, type SkillDraft, type SkillText } from '@polyforge/contract';
 import { failure, PfError } from '@polyforge/kernel';
 import { writeFileAtomic } from '@polyforge/settings';
 import { SKILL_DRAFT_RULES } from './adapters/session-rules.ts';
@@ -14,7 +14,6 @@ export const skillAuthoring: Agent = {
 export const skillDraftRoot = (state: string) => join(state, 'skill-drafts');
 
 const files = { text: 'skill.md', meta: 'skill.json', base: 'base.json' };
-const slugPattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 export type SkillInUse = SkillText & { version?: string };
 type DraftKind = 'builtin' | 'custom' | 'fresh';
@@ -35,7 +34,7 @@ function checkedLine(field: string, value: unknown, max: number): string {
 
 export function checkedSlug(value: unknown): string {
   const slug = typeof value === 'string' ? value.trim() : '';
-  if (!slug || slug.length > 64 || !slugPattern.test(slug)) {
+  if (!slug || slug.length > 64 || !skillSlugPattern.test(slug)) {
     throw failure(400, '调用名只能用小写字母、数字和连字符，1 到 64 个字符，不能以连字符开头或结尾。');
   }
   return slug;

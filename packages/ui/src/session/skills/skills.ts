@@ -29,5 +29,5 @@ export function useSkills() {
   return { ...reply, ...rest };
 }
 
-export const readVersions = (id: string, signal: AbortSignal) =>
+export const readVersions = (id: string, signal?: AbortSignal) =>
   hostJson(`${path}/${encodeURIComponent(id)}/versions`, { signal }) as Promise<Versions<SkillText>>;

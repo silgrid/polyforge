@@ -3,6 +3,7 @@ import type { ChangeEvent, ReactNode } from 'react';
 import { LANE_AGENT_FILE, LANE_TRIAL_FILE, errorText, type LaneClient, type LaneCopyView, type LaneFiles, type LaneHeader, type LaneRead, type LaneTrial, type ShareOrigin } from '@polyforge/contract';
 import { formatLane, parseCopyHeader, parseHeader, splitLane } from '@polyforge/workflow/model';
 import { Button, Dialog, ErrorDetail, Field, SafeSessionMarkdown, SaveMenu, type SaveChoice } from '../kit/components/index.ts';
+import { shareOverwriteNote } from '../kit/browser/index.ts';
 import { failedText } from '../kit/host-login.ts';
 import { HttpError } from '../kit/requests/index.ts';
 import { LaneGraph } from './graph.tsx';
@@ -266,10 +267,11 @@ export function WorkflowCopyEditor({ client, copyId, busy, origin, onDirty, onRu
         setSaveOpen(true);
         return undefined;
       }
+      const currentShared = !current.canOverwrite && current.began && current.lastSavedName
+        ? Boolean((await client.versions(current.lastSavedName)).find(row => row.label === current.began)?.shared?.length)
+        : false;
       const note = !current.canOverwrite
-        ? current.builtin && !current.began ? '保留官方原版，不能覆盖'
-        : origin && !current.began ? '保留装来的版本，不能覆盖'
-        : current.began ? '公开过的版本不能覆盖' : undefined
+        ? shareOverwriteNote({ builtin: current.builtin, origin, hasCurrent: Boolean(current.began), currentShared })
         : undefined;
       return {
         next: nextLabel ?? laneVersionName(hasBase, current.nextVersion),

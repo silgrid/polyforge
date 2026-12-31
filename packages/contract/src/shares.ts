@@ -5,6 +5,7 @@ export const shareKinds = ['agent', 'skill', 'workflow'] as const;
 export type ShareKind = (typeof shareKinds)[number];
 
 export const SHARE_CONTENT_MAX_BYTES = 1 << 20;
+export const skillSlugPattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 export const isShareKind = (value: unknown): value is ShareKind =>
   shareKinds.includes(value as ShareKind);
@@ -103,6 +104,10 @@ export type SharePublishReply = { ok: true; row: ShareRow };
 export type ShareInstallReply = { ok: true; id: string };
 export type ShareOkReply = { ok: true };
 export type ShareWriteReply = SharePublishReply | ShareInstallReply | ShareOkReply;
+export type ShareWriteReplyFor<A extends ShareAction> =
+  A extends { action: 'install' } ? ShareInstallReply
+  : A extends { action: 'publish' } ? SharePublishReply
+  : ShareOkReply;
 
 export function installedAs<T extends { origin?: ShareOrigin }>(
   kind: ShareKind,

@@ -35,7 +35,7 @@ const localLane = {
   versions: [{ label: '20261230.1', hash: 'sha256:1111111111111111111111111111111111111111111111111111111111111111', savedAt: '2026-12-30T08:00:00Z' }],
 };
 const sharedWorkflow = {
-  hub: '研发协作站',
+  hub: 'team',
   kind: 'workflow',
   user_id: 'usr_xiaoman',
   user_name: '小满',
@@ -47,7 +47,7 @@ const sharedWorkflow = {
   content: { files: makeFiles('docs-review', '文档校对流程', '检查链接和措辞。') },
 };
 const conflictWorkflow = {
-  hub: '外部伙伴站',
+  hub: 'partner',
   kind: 'workflow',
   user_id: 'usr_xiaoman',
   user_name: '小满',
@@ -66,25 +66,29 @@ async function openWorkflows(page: Page, reset: Record<string, unknown>) {
   await expect(main(page).getByRole('heading', { level: 1, name: '工作流', exact: true })).toBeVisible({ timeout: 30_000 });
 }
 
-test('workflow: publish, block overwrite, install, rename on conflict, and withdraw', async ({ page }) => {
+test('workflow: publish, block overwrite, install, rename on conflict, clone/new editable, and withdraw', async ({ page }) => {
   await openWorkflows(page, {
     lanes: [localLane],
-    shares: { hubs: [{ hub: '研发协作站' }, { hub: '外部伙伴站' }], rows: [sharedWorkflow, conflictWorkflow] },
+    shares: { hubs: [{ hub: 'team' }, { hub: 'partner' }], rows: [sharedWorkflow, conflictWorkflow] },
   });
 
+  await expect(main(page).locator('.wf-head .wf-count')).toHaveCount(0);
   await nav(page).getByRole('button', { name: /^release-check/ }).click();
+  await expect(history(page)).toContainText('自己的版本能公开到 AIHub；公开过的不能覆盖保存。');
   const verRow = history(page).locator('[data-version="20261230.1"]');
   await verRow.getByRole('button', { name: '公开', exact: true }).click();
   await expect(dialog(page)).toContainText('trial.yaml');
   await dialog(page).getByRole('button', { name: '公开', exact: true }).click();
   await expect(verRow).toContainText('已公开');
   await expect(nav(page).getByRole('button', { name: /^release-check/ })).toContainText('已公开');
+  await expect(detail(page).locator('.wf-detail-head .pf-tag[data-tone="green"]')).toHaveText('已公开');
 
   await detail(page).getByRole('button', { name: '编辑', exact: true }).click();
   await main(page).getByRole('textbox', { name: '工作流正文 Markdown' }).fill('改过的正文。');
   await main(page).getByRole('button', { name: '保存', exact: true }).click();
   await expect(saveMenu(page).getByRole('menuitem')).toHaveText([/^新版本/]);
   await expect(saveMenu(page).getByRole('menuitem', { name: /^覆盖/ })).toHaveCount(0);
+  await expect(saveMenu(page)).toContainText('公开过的版本不能覆盖，改动会存成新版本。');
   await page.keyboard.press('Escape');
   await main(page).getByRole('button', { name: '放弃改动', exact: true }).click();
   await dialog(page).getByRole('button', { name: '放弃改动', exact: true }).click();
@@ -117,6 +121,10 @@ test('workflow: publish, block overwrite, install, rename on conflict, and withd
   await expect(hubGroup).toContainText('小满公开');
   await expect(hubGroup).toContainText('release-check-team');
 
+  await nav(page).getByRole('region', { name: '已保存的工作流', exact: true }).getByRole('button', { name: /^release-check/ }).click();
+  await expect(detail(page)).toContainText('本地发版检查');
+  await expect(detail(page)).not.toContainText('队友的发版检查流程');
+
   await hubGroup.getByRole('button', { name: /^docs-review/ }).click();
   await expect(history(page).locator('[data-version="official"]')).toContainText('AIHub 20261230.1');
   await detail(page).getByRole('button', { name: '编辑', exact: true }).click();
@@ -125,7 +133,23 @@ test('workflow: publish, block overwrite, install, rename on conflict, and withd
   await main(page).getByRole('button', { name: '保存', exact: true }).click();
   await expect(saveMenu(page).getByRole('menuitem')).toHaveText([/^新版本/]);
   await expect(saveMenu(page).getByRole('menuitem', { name: /^覆盖/ })).toHaveCount(0);
+  await expect(saveMenu(page)).toContainText('装来的版本不能覆盖，改动会存成你的新版本。');
   await page.keyboard.press('Escape');
+  await main(page).getByRole('button', { name: '放弃改动', exact: true }).click();
+  await dialog(page).getByRole('button', { name: '放弃改动', exact: true }).click();
+
+  await detail(page).getByRole('button', { name: '复制一份', exact: true }).click();
+  await dialog(page).getByRole('button', { name: '创建副本', exact: true }).click();
+  await expect(main(page).getByRole('textbox', { name: '工作流名称' })).toBeEnabled();
+  await expect(main(page)).not.toContainText('从 AIHub 安装的工作流不能改名');
+  await main(page).getByRole('button', { name: '放弃改动', exact: true }).click();
+  await dialog(page).getByRole('button', { name: '放弃改动', exact: true }).click();
+
+  await main(page).getByRole('button', { name: '新建', exact: true }).click();
+  await dialog(page).getByRole('textbox', { name: '名称', exact: true }).fill('fresh-lane');
+  await dialog(page).getByRole('button', { name: '创建副本', exact: true }).click();
+  await expect(main(page).getByRole('textbox', { name: '工作流名称' })).toBeEnabled();
+  await expect(main(page)).not.toContainText('从 AIHub 安装的工作流不能改名');
   await main(page).getByRole('button', { name: '放弃改动', exact: true }).click();
   await dialog(page).getByRole('button', { name: '放弃改动', exact: true }).click();
 
@@ -133,9 +157,10 @@ test('workflow: publish, block overwrite, install, rename on conflict, and withd
   await history(page).locator('[data-version="20261230.1"]').getByRole('button', { name: '撤下', exact: true }).click();
   await dialog(page).getByRole('button', { name: '撤下', exact: true }).click();
   await expect(history(page).locator('[data-version="20261230.1"]')).not.toContainText('已公开');
+  await expect(detail(page).locator('.wf-detail-head .pf-tag[data-tone="green"]')).toHaveCount(0);
 });
 
-test('workflow upstream news and hub degradation states', async ({ page }) => {
+test('workflow upstream news: keep mine, adopt newer version, and hub degradation states', async ({ page }) => {
   const installedFiles = makeFiles('docs-review', '文档校对流程', '检查链接和措辞。');
   const localEditedFiles = makeFiles('docs-review', '文档校对流程', '检查链接、措辞和目录。');
   await openWorkflows(page, {
@@ -150,11 +175,11 @@ test('workflow upstream news and hub degradation states', async ({ page }) => {
       files: localEditedFiles,
       officialFiles: installedFiles,
       officialHeader: { format: 1, lane: 'docs-review', summary: '文档校对流程', steps: stepDefs },
-      origin: { hub: '研发协作站', user: 'usr_xiaoman', item: 'docs-review', by: '小满', version: '20261230.1', at: '2026-12-30T10:00:00Z', hash: 'old-wf-hash' },
+      origin: { hub: 'team', user: 'usr_xiaoman', item: 'docs-review', by: '小满', version: '20261230.1', at: '2026-12-30T10:00:00Z', hash: 'old-wf-hash' },
       versions: [{ label: '20261230.2', hash: 'sha256:2222222222222222222222222222222222222222222222222222222222222222', savedAt: '2026-12-30T12:00:00Z', files: localEditedFiles }],
     }],
     shares: {
-      hubs: [{ hub: '旧版站', old: true }, { hub: '离线站', error: '网络不通' }, { hub: '研发协作站' }],
+      hubs: [{ hub: 'legacy-hub', old: true }, { hub: 'offline-hub', error: '网络不通' }, { hub: 'team' }],
       rows: [{ ...sharedWorkflow, version: '20261231.2', hash: 'new-wf-hash', content: { files: makeFiles('docs-review', '文档校对流程（新版）', '检查链接、措辞和示例。') } }],
     },
   });
@@ -166,13 +191,26 @@ test('workflow upstream news and hub degradation states', async ({ page }) => {
   await expect(dialog(page)).toContainText('文档校对流程（新版）');
   await dialog(page).getByRole('button', { name: '和我的对照', exact: true }).click();
   await expect(dialog(page)).toContainText('目录');
-  await dialog(page).getByRole('button', { name: '改用新的', exact: true }).click();
+  await dialog(page).getByRole('button', { name: '继续用我的', exact: true }).click();
   await expect(banner).toHaveCount(0);
-  await expect(detail(page)).toContainText('文档校对流程（新版）');
+  await expect(detail(page)).toContainText('文档校对流程');
+  await expect(detail(page)).not.toContainText('文档校对流程（新版）');
+
+  await page.request.post('/__fixture/shares', {
+    data: {
+      upsert: { ...sharedWorkflow, version: '20261231.3', hash: 'new-wf-hash-3', content: { files: makeFiles('docs-review', '文档校对流程（三版）', '检查链接、措辞和样例。') } },
+    },
+  });
+  await tab(page, 'AIHub 公开').click();
+  await tab(page, '本机').click();
+  await expect(banner).toContainText('小满公开了新版本（20261231.3），你现在用的没有动');
+  await banner.getByRole('button', { name: '改用新的', exact: true }).click();
+  await expect(banner).toHaveCount(0);
+  await expect(detail(page)).toContainText('文档校对流程（三版）');
 
   await tab(page, 'AIHub 公开').click();
-  await expect(main(page)).toContainText('AIHub 旧版站 还没升级到能公开的版本');
-  await expect(main(page)).toContainText('读不到 AIHub 离线站：网络不通');
+  await expect(main(page)).toContainText('AIHub legacy-hub 还没升级到能公开的版本');
+  await expect(main(page)).toContainText('读不到 AIHub offline-hub：网络不通');
 
   await page.request.post('/__fixture/shares', { data: { hubs: [], rows: [] } });
   await tab(page, '本机').click();

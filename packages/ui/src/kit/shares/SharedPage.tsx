@@ -8,37 +8,19 @@ import { useScopedRead } from '../after-outage.ts';
 import { ListSearch } from '../CheckboxSelect.tsx';
 import { BackIcon } from '../ui/icons.tsx';
 import { Button, EmptyState, ErrorDetail, toast, useAction } from '../ui/index.ts';
-import { RenameInstallDialog, WithdrawShareDialog } from './ShareDialogs.tsx';
+import { RenameInstallDialog, shareSearchIcon, WithdrawShareDialog } from './ShareDialogs.tsx';
 import { isTakenError, readShareContent, shareKindLabels, shareRowKey } from './shares.ts';
 import type { SharesState } from './shares.ts';
 import './shares.css';
 
-export type ShareLocalItem = {
-  id: string;
-  name: string;
-  origin?: ShareOrigin;
-  shared?: ShareMark[];
-};
-
-const searchIcon = <svg className="shell-icon" aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3"
-  strokeLinecap="round"><path d="M11 11l3 3M12 7.4a4.6 4.6 0 1 1-9.2 0 4.6 4.6 0 0 1 9.2 0Z" /></svg>;
+export type ShareLocalItem = { id: string; name: string; origin?: ShareOrigin; shared?: ShareMark[] };
 
 export function SharedPage<K extends ShareKind>({
-  kind,
-  shares,
-  localItems,
-  renderContent,
-  onInstalled,
-  onGoLocal,
-  onOpenSettings,
+  kind, shares, localItems, renderContent, onInstalled, onGoLocal, onOpenSettings,
 }: {
-  kind: K;
-  shares: SharesState;
-  localItems: readonly ShareLocalItem[];
+  kind: K; shares: SharesState; localItems: readonly ShareLocalItem[];
   renderContent: (content: ShareContentByKind[K], row: ShareRow) => ReactNode;
-  onInstalled: (id: string) => void;
-  onGoLocal: (id: string) => void;
-  onOpenSettings: () => void;
+  onInstalled: (id: string) => void; onGoLocal: (id: string) => void; onOpenSettings: () => void;
 }) {
   const phone = usePhone();
   const label = shareKindLabels[kind];
@@ -54,23 +36,17 @@ export function SharedPage<K extends ShareKind>({
   const words = query.trim().toLowerCase();
   const filtered = rows.filter(row => {
     if (activeFilter !== 'all' && row.hub !== activeFilter) return false;
-    if (!words) return true;
-    return `${row.name}\n${row.note}\n${row.user_name}\n${row.item}`.toLowerCase().includes(words);
+    return !words || `${row.name}\n${row.note}\n${row.user_name}\n${row.item}`.toLowerCase().includes(words);
   });
   const shown = filtered.find(row => shareRowKey(row) === selectedKey) ?? (phone ? undefined : filtered[0]);
   const shownKey = shown ? shareRowKey(shown) : undefined;
 
   useEffect(() => {
-    if (selectedKey && !filtered.some(row => shareRowKey(row) === selectedKey)) {
-      setSelectedKey(undefined);
-    }
+    if (selectedKey && !filtered.some(row => shareRowKey(row) === selectedKey)) setSelectedKey(undefined);
   }, [selectedKey, filtered]);
 
   const readContent = useCallback(
-    (signal: AbortSignal) => {
-      const target = shown!;
-      return readShareContent({ kind, hub: target.hub, user: target.user_id, item: target.item }, signal);
-    },
+    (signal: AbortSignal) => readShareContent({ kind, hub: shown!.hub, user: shown!.user_id, item: shown!.item }, signal),
     [kind, shown?.hub, shown?.user_id, shown?.item, shown?.hash],
   );
   const contentRead = useScopedRead(shownKey ? `${shownKey}:${shown?.hash}` : undefined, Boolean(shown), readContent, errorText);
@@ -81,8 +57,7 @@ export function SharedPage<K extends ShareKind>({
     localItems.find(item => item.id === row.item && onlineMark(kind, item.shared, item.id, [row]).length > 0);
 
   async function doInstall(row: ShareRow, as?: string) {
-    const reply = await act({ action: 'install', kind, hub: row.hub, user: row.user_id, item: row.item, ...(as ? { as } : {}) });
-    const id = 'id' in reply ? reply.id : as ?? row.item;
+    const { id } = await act({ action: 'install', kind, hub: row.hub, user: row.user_id, item: row.item, ...(as ? { as } : {}) });
     onInstalled(id);
   }
 
@@ -105,9 +80,7 @@ export function SharedPage<K extends ShareKind>({
     });
   }
 
-  if (loading && !shares.reply) {
-    return <p className="agents-empty" role="status">正在读取 AIHub 公开的{label}…</p>;
-  }
+  if (loading && !shares.reply) return <p className="agents-empty" role="status">正在读取 AIHub 公开的{label}…</p>;
   if (error && !shares.reply) {
     return <div className="agents-error">
       <ErrorDetail className="desktop-form-error">{error}</ErrorDetail>
@@ -122,12 +95,9 @@ export function SharedPage<K extends ShareKind>({
 
   const hubIssues = hubs.filter(hub => hub.old || hub.error);
   const installedShown = shown ? installedAs(kind, shown, localItems) : undefined;
-  const publishedShown = shown ? publishedLocal(shown) : undefined;
-  const localTarget = installedShown ?? publishedShown;
+  const localTarget = installedShown ?? (shown ? publishedLocal(shown) : undefined);
   const renamedText = installedShown && (kind === 'skill' ? installedShown.id !== shown!.item : installedShown.name !== shown!.name)
-    ? kind === 'skill'
-      ? `本机已安装，调用名为 ${installedShown.id}。`
-      : `本机已安装为「${installedShown.name}」。`
+    ? kind === 'skill' ? `本机已安装，调用名为 ${installedShown.id}。` : `本机已安装为「${installedShown.name}」。`
     : undefined;
   const conflictText = shown && !localTarget && isTaken(shown)
     ? kind === 'skill'
@@ -148,7 +118,7 @@ export function SharedPage<K extends ShareKind>({
     <div className="agents-layout share-layout" data-detail={shown && selectedKey === shownKey ? '' : undefined}>
       <nav className="agents-list" aria-label={`AIHub 公开的${label}`}>
         <div className="list-toolbar">
-          <ListSearch label={`搜索公开的${label}`} value={query} onChange={setQuery} icon={searchIcon} />
+          <ListSearch label={`搜索公开的${label}`} value={query} onChange={setQuery} icon={shareSearchIcon} />
           {hubs.length > 1 && <select className="pf-inline-select share-hub-filter" aria-label="按 AIHub 筛选"
             value={activeFilter} onChange={event => setHubFilter(event.target.value)}>
             <option value="all">全部 AIHub</option>

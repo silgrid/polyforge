@@ -7,7 +7,7 @@ import type { DraftEditorHost, DraftSaveOptions } from '../../versions/DraftEdit
 import { useDraftEditing, useDraftWrites } from '../../versions/draft-editing.tsx';
 import { agentTexts, openingProject } from '../drafts.ts';
 import type { DraftField } from '../drafts.ts';
-import type { ChangeAgent } from '../agents.ts';
+import { readVersions, type ChangeAgent } from '../agents.ts';
 import { MenuPopup } from '../MenuPopup.tsx';
 import { placeOf, ProjectRows } from '../ProjectRows.tsx';
 import { lineProblem, withLine } from './AgentHandover.tsx';
@@ -63,7 +63,11 @@ export function AgentEditor({ draft, builtin, origin, currentVersion, fixed, wor
     void flush();
   };
 
-  return <DraftEditor draft={draft} builtin={builtin} origin={origin} currentVersion={currentVersion} kind="智能体" title={fresh ? '新建智能体' : `编辑「${draft.name}」`} untouchedLabel={fresh ? '还是空的' : '还没改动'} dropLabel={dropLabel(draft)}
+  const readVersionShared = currentVersion
+    ? () => readVersions(id).then(reply => Boolean(reply.versions.find(row => row.version === currentVersion)?.shared?.length))
+    : undefined;
+
+  return <DraftEditor draft={draft} builtin={builtin} origin={origin} currentVersion={currentVersion} readVersionShared={readVersionShared} kind="智能体" title={fresh ? '新建智能体' : `编辑「${draft.name}」`} untouchedLabel={fresh ? '还是空的' : '还没改动'} dropLabel={dropLabel(draft)}
     editing={editing} ready={!problem && Boolean(textOf('name').trim() && textOf('prompt').trim())} reload={reload} latestDraft={latestDraft}
     ensureSession={ensureSession} renderSession={renderSession} sessionShare={sessionShare} onSessionShare={onSessionShare}
     onSave={save} onDrop={onDrop} onRestart={onRestart} onBack={onBack}>

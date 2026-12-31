@@ -3,7 +3,7 @@ import { ErrorDetail } from '@polyforge/ui/kit/components';
 import { DraftEditor } from '../../versions/DraftEditor.tsx';
 import type { DraftEditorHost, DraftSaveOptions } from '../../versions/DraftEditor.tsx';
 import { useDraftEditing, useDraftWrites } from '../../versions/draft-editing.tsx';
-import { skillTexts } from '../skills.ts';
+import { readVersions, skillTexts } from '../skills.ts';
 import type { ChangeSkill, SkillDraftField } from '../skills.ts';
 
 export type SkillSaved = { id?: string; overwrite?: true; version?: string; newVersion?: string };
@@ -34,7 +34,11 @@ export function SkillEditor({ skill, draft, change, reload, latestDraft, onSaved
     ? Boolean(textOf('text').trim())
     : Boolean(textOf('name').trim() && (!fresh || textOf('slug').trim()) && textOf('when').trim() && textOf('text').trim()));
 
-  return <DraftEditor {...session} draft={draft} builtin={builtin} origin={skill?.origin} currentVersion={skill?.version} kind="技能"
+  const readVersionShared = skill?.version
+    ? () => readVersions(id).then(reply => Boolean(reply.versions.find(row => row.version === skill.version)?.shared?.length))
+    : undefined;
+
+  return <DraftEditor {...session} draft={draft} builtin={builtin} origin={skill?.origin} currentVersion={skill?.version} readVersionShared={readVersionShared} kind="技能"
     title={fresh ? '新建技能' : `编辑「${titleName}」`}
     untouchedLabel={fresh ? '还是空的' : '还没改动'}
     dropLabel={skillDropLabel(draft)}

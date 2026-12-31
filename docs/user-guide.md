@@ -215,13 +215,18 @@ to any other.
     opening message and prompt are uploaded — never models, permissions, timers or project-specific openings (content over 1 MiB
     or matching secret patterns is refused, and project-scoped keys can browse and install but cannot publish or withdraw). Each
     person keeps one latest version per item on an AIHub; publishing again replaces it, and the publisher or an AIHub admin can
-    「撤下」 it without affecting hosts that already installed it. Any version that was ever published can no longer be overwritten
-    by 「保存」 — even after withdrawal or replacement — and must be saved as a new version; deleting a local item warns that the
-    copy on AIHub stays until withdrawn. From 「AIHub 公开」, search (and filter by AIHub when two or more are connected), preview
-    the content and press 「安装」 (if a local item has the same name, rename the installed copy first). Installed items sit under
-    「来自 AIHub」 with their author, treat the installed version as official (`AIHub <version>`), start with host defaults and
-    「会话可以自己派它」 off, and notify 「有新版本」 when the author publishes a newer hash so you can 「看改了什么」, 「改用新的」
-    or 「继续用我的」. Publishing, installing, renaming and withdrawing all work on phones too.
+    「撤下」 it without affecting hosts that already installed it. The same item publishes independently to each AIHub, and
+    installing from one AIHub does not count as installed on another. On a second host signed in with the same account, items
+    you published show 「我公开的」 and can be installed or withdrawn there as well. Any version that was ever published can no
+    longer be overwritten by 「保存」 — even after withdrawal or replacement — and must be saved as a new version; deleting a
+    local item warns that the copy on AIHub stays until withdrawn. From 「AIHub 公开」, search (and filter by AIHub when two or
+    more are connected), preview the content and press 「安装」 (if a local item has the same name, rename the installed copy
+    first). Installed items sit under 「来自 AIHub」 with their author, can be deleted like your own, treat the installed version
+    as official (`AIHub <version>`, which cannot be published again until you save a version of your own), start with host
+    defaults and 「会话可以自己派它」 off, and check for updates only when you open the page, switch tabs, or publish/install
+    (never polled in the background). When the author publishes a newer hash, 「有新版本」 lets you 「看改了什么」, 「改用新的」
+    or 「继续用我的」 (which silences only that hash until a newer version is published). Publishing, installing, renaming and
+    withdrawing all work on phones too.
 - **Make or change one by talking.** 「新建智能体」 and 「编辑」 open a page with a
   conversation on the left and the agent on the right; on a phone they are two tabs.
   Say what it should do: the AI asks what is missing, writes the prompt and picks

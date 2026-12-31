@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { errorText } from '@polyforge/contract';
 import type { DraftSave, Session, ShareOrigin } from '@polyforge/contract';
+import { shareOverwriteNote } from '@polyforge/ui/kit/browser';
 import { BackIcon, Button, ErrorDetail, SaveMenu, SplitEditor, useAction } from '@polyforge/ui/kit/components';
 import type { SaveChoice } from '@polyforge/ui/kit/components';
 import type { DraftEditing } from './draft-editing.tsx';
@@ -17,13 +18,14 @@ export type DraftEditorHost = {
 export type DraftSaveOptions = { overwrite?: true; anyway?: true };
 type DraftShape = { id: string; fresh?: true; untouched?: true; moved?: true; save?: DraftSave };
 type DraftEditorProps = DraftEditorHost & {
-  draft: DraftShape; builtin: boolean; origin?: ShareOrigin; currentVersion?: string; kind: string; title: string; untouchedLabel: string; dropLabel: string;
+  draft: DraftShape; builtin: boolean; origin?: ShareOrigin; currentVersion?: string; readVersionShared?: () => Promise<boolean>;
+  kind: string; title: string; untouchedLabel: string; dropLabel: string;
   editing: DraftEditing; ready: boolean; children: ReactNode; reload: () => void;
   latestDraft: () => Pick<DraftShape, 'moved' | 'save'> | undefined;
   onSave: (options?: DraftSaveOptions) => Promise<void>; onDrop: () => void; onRestart: (writesDone: () => Promise<void>) => void; onBack: () => void;
 };
 
-export function DraftEditor({ draft, builtin, origin, currentVersion, kind, title, untouchedLabel, dropLabel, editing, ready, children, reload, latestDraft,
+export function DraftEditor({ draft, builtin, origin, currentVersion, readVersionShared, kind, title, untouchedLabel, dropLabel, editing, ready, children, reload, latestDraft,
   ensureSession, renderSession, sessionShare, onSessionShare, onSave, onDrop, onRestart, onBack }: DraftEditorProps) {
   const { id, fresh, moved } = draft;
   const { unsaved, flush, writesDone } = editing;
@@ -38,17 +40,18 @@ export function DraftEditor({ draft, builtin, origin, currentVersion, kind, titl
   useEffect(() => { if (busy) void flush(); else reload(); }, [busy]);
 
   const kindInfo = { builtin, origin };
-  const cannotOverwriteNote = () => {
-    if (builtin && !currentVersion) return '保留官方原版，不能覆盖';
-    if (origin && !currentVersion) return '保留装来的版本，不能覆盖';
-    if (currentVersion) return '公开过的版本不能覆盖';
-    return undefined;
-  };
-  const choiceOf = (save?: DraftSave): SaveChoice | undefined => save && {
-    next: versionName(kindInfo, save.next),
-    ...(save.overwrite && { overwrite: versionName(kindInfo, save.overwrite) }),
-    ...(!save.overwrite && { note: cannotOverwriteNote() }),
-  };
+  async function choiceOf(save?: DraftSave): Promise<SaveChoice | undefined> {
+    if (!save) return undefined;
+    const currentShared = !save.overwrite && currentVersion && readVersionShared ? await readVersionShared() : false;
+    const note = !save.overwrite
+      ? shareOverwriteNote({ builtin, origin, hasCurrent: Boolean(currentVersion), currentShared })
+      : undefined;
+    return {
+      next: versionName(kindInfo, save.next),
+      ...(save.overwrite && { overwrite: versionName(kindInfo, save.overwrite) }),
+      ...(note && { note }),
+    };
+  }
 
   const save = (options?: DraftSaveOptions) => void saving.run(async () => {
     if (!await flush()) return;

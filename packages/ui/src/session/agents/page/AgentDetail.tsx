@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { errorText, hasNews } from '@polyforge/contract';
+import { errorText, hasNews, onlineMark } from '@polyforge/contract';
 import type { Agent, AgentChange, AgentTimers as AgentTimersState, Workspace } from '@polyforge/contract';
 import { shareAuthor } from '@polyforge/ui/kit/browser';
 import type { SharesState } from '@polyforge/ui/kit/browser';
@@ -37,7 +37,7 @@ export function AgentDetail({ agent, timers, icon, workspaces, sessions, picked,
   const closed = useClosed(), where = own.onDuty ? '在哪个工作空间值守？' : '在哪个项目干活？';
   const shareRows = shares?.rows ?? [];
   const shareNews = hasNews('agent', agent.origin, shareRows, agent.shared);
-  const author = agent.origin ? shareAuthor(agent.origin, shareRows, 'agent') : undefined;
+  const author = agent.origin ? shareAuthor(agent.origin, shares) : undefined;
   const showHub = Boolean(agent.origin && (shares?.hubs.length ?? 0) > 1);
   useEffect(() => {
     if (fixed) return;
@@ -53,6 +53,8 @@ export function AgentDetail({ agent, timers, icon, workspaces, sessions, picked,
   };
   const save = (edit: Edit) => send({ action: 'change', id, change: edit });
   const versions = useVersions(agent, readVersions, send);
+  const currentShared = versions.history?.versions.find(row => row.version === agent.version)?.shared;
+  const currentPublished = onlineMark('agent', currentShared, agent.id, shareRows).length > 0;
   const changeLines = useWhole(own.handover ?? {}, handover => save({ handover }));
   const openings = [...own.opening ? [{ key: '', name: '默认', place: '', text: own.opening }] : [],
     ...Object.entries(own.openings ?? {}).map(([key, text]) => ({ key, name: projectName(key), place: placeOf(workspaces, key), text }))];
@@ -68,6 +70,7 @@ export function AgentDetail({ agent, timers, icon, workspaces, sessions, picked,
               <span className="pf-tag">来自 AIHub · {author}</span>
               <span className="pf-tag" data-tone={agent.version ? 'blue' : undefined}>{versionName(agent, agent.version)}</span>
             </> : <span className="pf-tag" data-tone="blue">自己定义的</span>}
+          {currentPublished && <span className="pf-tag" data-tone="green">已公开</span>}
         </div>
         <p className="agents-note">{showHub ? `${agent.origin!.hub} · ` : ''}{own.note}</p>
       </div>

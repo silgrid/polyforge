@@ -1,9 +1,8 @@
 import { useRef, useState } from 'react';
 import type { ComponentType } from 'react';
-import { hasNews, onlineMark } from '@polyforge/contract';
-import type { ShareRow, Skill, SkillDraft } from '@polyforge/contract';
+import type { Skill, SkillDraft } from '@polyforge/contract';
 import { hasOnlineShare, shareAuthor, useShares } from '@polyforge/ui/kit/browser';
-import { Button, ConfirmActionDialog, ErrorDetail, ListSearch, PageTabs, SharedPage, toast, useAction, useConfirmAction } from '@polyforge/ui/kit/components';
+import { Button, ConfirmActionDialog, ErrorDetail, ListSearch, ShareScopeTabs, ShareStatusTags, SharedPage, toast, useAction, useConfirmAction, useShareTab } from '@polyforge/ui/kit/components';
 import { FoldedMarkdown } from '../../../kit/FoldedMarkdown.tsx';
 import type { DraftEditorHost } from '../../versions/DraftEditor.tsx';
 import { savedToast } from '../../versions/VersionHistory.tsx';
@@ -17,22 +16,11 @@ import './skills-page.css';
 
 const listWidth = 760;
 
-function SkillTags({ skill, shareRows }: { skill: Skill; shareRows: readonly ShareRow[] }) {
-  const news = hasNews('skill', skill.origin, shareRows, skill.shared);
-  const published = onlineMark('skill', skill.shared, skill.id, shareRows).length > 0;
-  return <>
-    {news ? <span className="pf-tag" data-tone="blue">有新版本</span>
-      : skill.news ? <span className="pf-tag" data-tone="blue">官方有更新</span>
-      : (skill.builtin || skill.origin) && skill.version ? <span className="pf-tag">改过</span> : null}
-    {published && <span className="pf-tag" data-tone="green">已公开</span>}
-  </>;
-}
-
 export function SkillsPage({ icon: Icon, onOpenHubs, ...session }: DraftEditorHost & { icon: ComponentType<{ name: 'search' }>; onOpenHubs: () => void }) {
   const { skills, drafts, error, change, reload, latestDraft } = useSkills();
   const shares = useShares('skill');
   const page = useRef<HTMLElement>(null);
-  const [tab, setTab] = useState<'local' | 'hub'>('local');
+  const [tab, switchTab] = useShareTab(shares);
   const [selected, setSelected] = useState<string>();
   const [query, setQuery] = useState('');
   const [editing, setEditing] = useState<string>();
@@ -46,7 +34,7 @@ export function SkillsPage({ icon: Icon, onOpenHubs, ...session }: DraftEditorHo
   const draft = drafts.find(row => row.id === editing);
   const words = query.trim().toLowerCase();
   const found = skills.filter(row => {
-    const author = row.origin ? shareAuthor(row.origin, shares.rows, 'skill') : '';
+    const author = row.origin ? shareAuthor(row.origin, shares) : '';
     return `${row.name}\n${row.id}\n${row.note}\n${row.when}\n${author}`.toLowerCase().includes(words);
   });
   const kinds = [
@@ -74,11 +62,6 @@ export function SkillsPage({ icon: Icon, onOpenHubs, ...session }: DraftEditorHo
     if (page.current!.clientWidth < listWidth) setSelected(undefined);
   }
 
-  const switchTab = (next: 'local' | 'hub') => {
-    setTab(next);
-    if (next === 'hub') shares.reload();
-  };
-
   const deletingShared = Boolean(deleting.subject && hasOnlineShare('skill', deleting.subject.id, deleting.subject.shared, shares.rows, shares.error));
   const deletePoints = [
     '已经打开的会话不受影响。',
@@ -101,19 +84,13 @@ export function SkillsPage({ icon: Icon, onOpenHubs, ...session }: DraftEditorHo
     </div> : <div className="agents-content">
       <header className="agents-head">
         <h1>技能</h1>
-        {skills.length > 0 && <>
-          <span className="agents-count">{skills.length}</span>
-          <Button kind="primary" busy={opening.busy} onClick={() => edit()}>新建技能</Button>
-        </>}
+        {skills.length > 0 && <Button kind="primary" busy={opening.busy} onClick={() => edit()}>新建技能</Button>}
       </header>
-      <PageTabs className="share-tabs" label="查看范围" value={tab} onChange={switchTab} tabs={[
-        { id: 'local', label: '本机', count: skills.length },
-        { id: 'hub', label: 'AIHub 公开', count: shares.hubs.length ? shares.rows.length : undefined },
-      ]} />
+      <ShareScopeTabs tab={tab} localCount={skills.length} shares={shares} onChange={switchTab} />
       {tab === 'hub' ? <SharedPage kind="skill" shares={shares} onOpenSettings={onOpenHubs} localItems={skills}
         onInstalled={() => reload()}
         onGoLocal={id => {
-          setTab('local');
+          switchTab('local');
           setSelected(id);
         }}
         renderContent={content => <div className="skills-cols">
@@ -140,10 +117,13 @@ export function SkillsPage({ icon: Icon, onOpenHubs, ...session }: DraftEditorHo
           {kinds.map(({ label, rows }) => <section key={label} aria-label={label}><h2>{label}</h2>
             {rows.map(row => {
               const desc = row.note || row.when;
-              const sub = row.origin ? `${shareAuthor(row.origin, shares.rows, 'skill')}公开${desc ? ` · ${desc}` : ''}` : desc;
+              const sub = row.origin ? `${shareAuthor(row.origin, shares)}公开${desc ? ` · ${desc}` : ''}` : desc;
               return <button key={row.id} type="button" className="pf-list-row" aria-pressed={row === skill} onClick={() => setSelected(row.id)}>
                 <SkillFace name={row.name} own={!row.builtin} />
-                <span className="agents-row-name"><strong>{row.name}</strong><SkillTags skill={row} shareRows={shares.rows} /></span>
+                <span className="agents-row-name"><strong>{row.name}</strong>
+                  <ShareStatusTags kind="skill" id={row.id} origin={row.origin} shared={row.shared} shareRows={shares.rows}
+                    officialNews={Boolean(row.news)} modified={Boolean((row.builtin || row.origin) && row.version)} />
+                </span>
                 <small>{sub}</small>
               </button>;
             })}

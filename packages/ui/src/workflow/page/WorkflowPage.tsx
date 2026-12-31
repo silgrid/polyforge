@@ -1,19 +1,17 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { LANE_AGENT_FILE, errorText, hasNews, onlineMark, type LaneClient, type LaneCopySummary, type LaneEntry, type LaneRead } from '@polyforge/contract';
+import { LANE_AGENT_FILE, errorText, type LaneClient, type LaneCopySummary, type LaneEntry, type LaneRead } from '@polyforge/contract';
 import { connectionLost, failedText, shareAuthor, useNarrow, usePhone, useReadAgain, useShares } from '@polyforge/ui/kit/browser';
-import { Button, Dialog, EmptyState, ErrorDetail, Field, ListSearch, PageTabs, SharedPage, useScope, type ScopeActions, type ScopeWorkspaces } from '@polyforge/ui/kit/components';
+import { Button, Dialog, EmptyState, ErrorDetail, Field, ListSearch, ShareScopeTabs, shareSearchIcon, ShareStatusTags, SharedPage, useScope, useShareTab, type ScopeActions, type ScopeWorkspaces } from '@polyforge/ui/kit/components';
 import { isBuiltin, pendingSave } from '../index.ts';
 import { improvementPrompt, trialPrompt } from './lane-analysis-client.ts';
 import { LaneAnalysisDialog } from './workflow-analysis.tsx';
 import { readAgent } from './workflow-agent.tsx';
 import { useWorkflowProjects, WorkflowProjects, type OwnSettings } from './workflow-projects.tsx';
-import { WorkflowDetail, WorkflowSharePreview, entryVersion, type DetailState } from './workflow-detail.tsx';
+import { WorkflowDetail, WorkflowSharePreview, entryVersion, isInstalledVersion, type DetailState } from './workflow-detail.tsx';
 import { WorkflowEditor, type EnsureWorkflowSession, type RegisterUnsaved, type RenderWorkflowSession, type WorkflowEditorPlace } from './workflow-editor.tsx';
 import type { RunsPort } from './workflow-runs.tsx';
 import './workflow-view.css';
 
-const searchIcon = <svg className="shell-icon" aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3"
-  strokeLinecap="round"><path d="M11 11l3 3M12 7.4a4.6 4.6 0 1 1-9.2 0 4.6 4.6 0 0 1 9.2 0Z" /></svg>;
 const copyKindText: Record<LaneCopySummary['kind'], string> = { new: '新建', edit: '编辑副本', clone: '复制一份' };
 
 type EntryDialog = { kind: 'new' | 'clone'; source?: string; name: string; summary: string; error?: string; busy?: boolean };
@@ -42,9 +40,9 @@ export function WorkflowPage({ lanes, workspaces, blocked, registerUnsaved, ensu
   const readOnly = phone || narrow;
   const readOnlyRef = useRef(readOnly);
   readOnlyRef.current = readOnly;
-  const [tab, setTab] = useState<'local' | 'hub'>('local');
   const [query, setQuery] = useState('');
   const shares = useShares('workflow', Boolean(client));
+  const [tab, switchTab] = useShareTab(shares);
   const [reloadTick, setReloadTick] = useState(0);
   const lost = useReadAgain(() => setReloadTick(value => value + 1));
   const [list, setList] = useState<{ loading: boolean; entries: LaneEntry[]; error?: string }>({ loading: true, entries: [] });
@@ -150,9 +148,9 @@ export function WorkflowPage({ lanes, workspaces, blocked, registerUnsaved, ensu
     return () => { active = false; };
   }, [client, selectedName, reloadTick, readTick, lost]);
 
-  function openEditor(copyId: string, title?: string) {
+  function openEditor(copyId: string, title?: string, lastSavedName?: string) {
     setPageError('');
-    setEditor({ copyId, ...(title ? { title } : {}) });
+    setEditor({ copyId, ...(title ? { title } : {}), ...(lastSavedName ? { lastSavedName } : {}) });
   }
 
   function freshName(base: string) {
@@ -205,7 +203,7 @@ export function WorkflowPage({ lanes, workspaces, blocked, registerUnsaved, ensu
       const session = await ensureSession({ id: copy.id });
       addToDraft(session.id, prompt);
       reload();
-      openEditor(copy.id, copy.name ?? entry.name);
+      openEditor(copy.id, copy.name ?? entry.name, copy.lastSavedName ?? entry.name);
     } catch (error) {
       setPageError(failedText('无法打开编辑副本', error));
     } finally { setImproving(false); }
@@ -235,7 +233,7 @@ export function WorkflowPage({ lanes, workspaces, blocked, registerUnsaved, ensu
     setPageError('');
     try {
       const copy = await client.openCopy({ kind: 'edit', name, source: name });
-      openEditor(copy.id, `编辑 ${name}`);
+      openEditor(copy.id, `编辑 ${name}`, copy.lastSavedName ?? name);
     } catch (error) { setPageError(errorText(error)); }
   }
 
@@ -260,24 +258,17 @@ export function WorkflowPage({ lanes, workspaces, blocked, registerUnsaved, ensu
 
   const editing = client && !readOnly ? editor : undefined;
   const editingCopy = editing ? copies.items.find(item => item.id === editing.copyId) : undefined;
-  const editingEntry = editingCopy?.lastSavedName ? list.entries.find(entry => entry.name === editingCopy.lastSavedName) : selectedEntry;
-  const switchTab = (next: 'local' | 'hub') => {
-    setTab(next);
-    if (next === 'hub') shares.reload();
-  };
+  const savedName = editing?.lastSavedName ?? editingCopy?.lastSavedName;
+  const editingEntry = savedName ? list.entries.find(entry => entry.name === savedName) : undefined;
   const renderEntryRow = (entry: LaneEntry) => {
-    const shareNews = hasNews('workflow', entry.origin, shares.rows, entry.shared);
-    const published = onlineMark('workflow', entry.shared, entry.name, shares.rows).length > 0;
-    const modifiedInstalled = Boolean(entry.origin && entry.versionLabel && !entry.versionLabel.startsWith('AIHub '));
-    const author = entry.origin ? shareAuthor(entry.origin, shares.rows, 'workflow') : undefined;
+    const modifiedInstalled = Boolean(entry.origin && entry.versionLabel && !isInstalledVersion(entry.origin, entry.versionLabel));
+    const author = entry.origin ? shareAuthor(entry.origin, shares) : undefined;
     return <div key={entry.name} className="wf-item-row">
       <button type="button" className="pf-list-row wf-item" aria-pressed={selectedName === entry.name} onClick={() => selectWorkflow(entry.name)}>
         <span className="wf-item-top"><strong>{entry.name}</strong>
-          <span className="pf-tag">{entry.origin ? '来自 AIHub' : isBuiltin(entry) ? '内置' : '本地'}</span>
-          {shareNews ? <span className="pf-tag" data-tone="blue">有新版本</span>
-            : entry.news ? <span className="pf-tag" data-tone="blue">官方有更新</span>
-            : entry.customized || modifiedInstalled ? <span className="pf-tag">改过</span> : null}
-          {published && <span className="pf-tag" data-tone="green">已公开</span>}
+          {!entry.origin && <span className="pf-tag">{isBuiltin(entry) ? '内置' : '本地'}</span>}
+          <ShareStatusTags kind="workflow" id={entry.name} origin={entry.origin} shared={entry.shared} shareRows={shares.rows}
+            officialNews={Boolean(entry.news)} modified={Boolean(entry.customized || modifiedInstalled)} />
           {entry.pending && <span className="pf-tag" data-tone="amber">待完成保存</span>}</span>
         <span className="wf-item-meta">{author ? `${author}公开 · ` : ''}{entryVersion(entry)} · {entry.error ? '不可读' : `${entry.header?.steps.length ?? 0} 步`}
           {entry.header?.summary ? ` · ${entry.header.summary}` : ''}</span>
@@ -306,32 +297,25 @@ export function WorkflowPage({ lanes, workspaces, blocked, registerUnsaved, ensu
                 closeEditor();
                 if (error) setPageError(error);
               }} onBack={closeEditor}
-              onRestart={nextCopyId => openEditor(nextCopyId, editing.title)}
+              onRestart={nextCopyId => openEditor(nextCopyId, editing.title, editing.lastSavedName)}
               onAskTrial={addToDraft && ((sessionId, trial) => addToDraft(sessionId, trialPrompt(trial)))} />
           : <>
             <header className="work-page-head wf-head">
               <h1>工作流</h1>
-              {!phone && <span className="wf-count" aria-label={`共 ${list.entries.length} 条`}>{list.entries.length}</span>}
-              {phone && <PageTabs className="share-tabs wf-head-tabs" label="查看范围" value={tab} onChange={switchTab} tabs={[
-                { id: 'local', label: '本机', count: list.entries.length },
-                { id: 'hub', label: 'AIHub 公开', count: shares.hubs.length ? shares.rows.length : undefined },
-              ]} />}
+              {phone && <ShareScopeTabs className="wf-head-tabs" tab={tab} localCount={list.entries.length} shares={shares} onChange={switchTab} />}
               {!readOnly && <Button kind="primary" onClick={() => openEntryDialog('new')}>新建</Button>}
             </header>
-            {!phone && <PageTabs className="share-tabs" label="查看范围" value={tab} onChange={switchTab} tabs={[
-              { id: 'local', label: '本机', count: list.entries.length },
-              { id: 'hub', label: 'AIHub 公开', count: shares.hubs.length ? shares.rows.length : undefined },
-            ]} />}
+            {!phone && <ShareScopeTabs tab={tab} localCount={list.entries.length} shares={shares} onChange={switchTab} />}
             {tab === 'hub' ? <SharedPage kind="workflow" shares={shares} onOpenSettings={onOpenHubs}
               localItems={list.entries.map(entry => ({ id: entry.name, name: entry.name, origin: entry.origin, shared: entry.shared }))}
               onInstalled={() => reload()}
               onGoLocal={id => {
-                setTab('local');
+                switchTab('local');
                 selectWorkflow(id);
               }}
               renderContent={content => <WorkflowSharePreview files={content.files} settings={settings} />} /> : <div data-folded={folded || undefined} className={`wf-layout${selectedName && !browsing ? ' has-selection' : ''}`}>
               <nav className="wf-list" aria-label="工作流列表">
-                <div className="list-toolbar"><ListSearch label="搜索工作流" value={query} onChange={setQuery} icon={searchIcon} /></div>
+                <div className="list-toolbar"><ListSearch label="搜索工作流" value={query} onChange={setQuery} icon={shareSearchIcon} /></div>
                 {list.error && <div className="wf-list-error" role="alert">
                   <ErrorDetail>{list.error}</ErrorDetail>
                   <Button size="small" onClick={reload}>重试</Button>
@@ -355,7 +339,7 @@ export function WorkflowPage({ lanes, workspaces, blocked, registerUnsaved, ensu
                       </div>
                       <div className="wf-version-actions">
                         {pending && <Button size="small" busy={resaveBusy === copy.id} disabled={!!resaveBusy} onClick={() => void resaveCopy(copy.id)}>重存</Button>}
-                        <Button size="small" onClick={() => openEditor(copy.id, copyName(copy))}>继续编辑</Button>
+                        <Button size="small" onClick={() => openEditor(copy.id, copyName(copy), copy.lastSavedName)}>继续编辑</Button>
                         <Button size="small" kind="danger-outline" disabled={discard?.busy} onClick={() => setDiscard({ copy })}>丢弃</Button>
                       </div>
                     </div>;
@@ -364,7 +348,7 @@ export function WorkflowPage({ lanes, workspaces, blocked, registerUnsaved, ensu
                 {(() => {
                   const needle = query.trim().toLowerCase();
                   const filtered = list.entries.filter(entry => {
-                    const author = entry.origin ? shareAuthor(entry.origin, shares.rows, 'workflow') : '';
+                    const author = entry.origin ? shareAuthor(entry.origin, shares) : '';
                     return `${entry.name} ${entry.header?.summary ?? ''} ${author}`.toLowerCase().includes(needle);
                   });
                   const fromHub = filtered.filter(entry => Boolean(entry.origin));
@@ -391,7 +375,7 @@ export function WorkflowPage({ lanes, workspaces, blocked, registerUnsaved, ensu
                   ...runs,
                   workspaces: workspaces.index?.workspaces.filter(({ disabled }) => !disabled) ?? [],
                 }}
-                copiesLoading={copies.loading} copiesUnknown={Boolean(copies.error)} onEditCopy={place => openEditor(place.copyId, place.title)}
+                copiesLoading={copies.loading} copiesUnknown={Boolean(copies.error)} onEditCopy={place => openEditor(place.copyId, place.title, place.lastSavedName)}
                 onBack={() => {
                   if (readOnly) setSelectedName(undefined);
                   else setBrowsing(true);

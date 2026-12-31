@@ -6,7 +6,7 @@ import { BackIcon, Button, SplitEditor } from '@polyforge/ui/kit/components';
 import { WorkflowAgent } from './workflow-agent.tsx';
 import type { OwnSettings } from './workflow-projects.tsx';
 
-export type WorkflowEditorPlace = { copyId: string; title?: string };
+export type WorkflowEditorPlace = { copyId: string; title?: string; lastSavedName?: string };
 export type WorkflowSessionRequest = { id: string };
 export type EnsureWorkflowSession = (request: WorkflowSessionRequest) => Promise<Session>;
 export type RegisterUnsaved = (part: { id: string; dirty: () => boolean }) => () => void;

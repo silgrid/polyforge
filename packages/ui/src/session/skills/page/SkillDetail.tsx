@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { errorText, hasNews } from '@polyforge/contract';
+import { errorText, hasNews, onlineMark } from '@polyforge/contract';
 import type { Skill, SkillText } from '@polyforge/contract';
 import { shareAuthor } from '@polyforge/ui/kit/browser';
 import type { SharesState } from '@polyforge/ui/kit/browser';
@@ -38,6 +38,8 @@ function OwnVersions({ skill, shares, change, onReload, opening, onEdit, onDelet
   };
   const versions = useVersions(skill, readVersions, send);
   const shareNews = hasNews('skill', skill.origin, shares?.rows ?? [], skill.shared);
+  const currentShared = versions.history?.versions.find(row => row.version === skill.version)?.shared;
+  const published = onlineMark('skill', currentShared, skill.id, shares?.rows ?? []).length > 0;
   const notice = <>
     {skill.news && <OfficialUpdate versions={versions} />}
     {shareNews && shares && <ShareUpdate subject={skill} news={shareNews} shares={shares} versions={versions} onChanged={() => onReload?.()} />}
@@ -45,7 +47,7 @@ function OwnVersions({ skill, shares, change, onReload, opening, onEdit, onDelet
   </>;
 
   return <>
-    <SkillSheet skill={skill} shares={shares} onBack={onBack} notice={notice}
+    <SkillSheet skill={skill} shares={shares} published={published} onBack={onBack} notice={notice}
       actions={<>
         <Button kind="primary" busy={opening} onClick={onEdit}>编辑</Button>
         {!skill.builtin && <Button kind="danger-outline" onClick={onDelete}>删除</Button>}
@@ -56,11 +58,11 @@ function OwnVersions({ skill, shares, change, onReload, opening, onEdit, onDelet
   </>;
 }
 
-function SkillSheet({ skill, shares, notice, actions, history, onBack }: {
-  skill: Skill; shares?: SharesState; notice: ReactNode; actions?: ReactNode; history?: ReactNode; onBack: () => void;
+function SkillSheet({ skill, shares, published, notice, actions, history, onBack }: {
+  skill: Skill; shares?: SharesState; published?: boolean; notice: ReactNode; actions?: ReactNode; history?: ReactNode; onBack: () => void;
 }) {
   const { id, builtin, name, note, when, text, version, origin } = skill;
-  const author = origin ? shareAuthor(origin, shares?.rows ?? [], 'skill') : undefined;
+  const author = origin ? shareAuthor(origin, shares) : undefined;
   const showHub = Boolean(origin && (shares?.hubs.length ?? 0) > 1);
   return <section className="agents-detail" aria-label="技能详情">
     <header className="agents-detail-head">
@@ -71,6 +73,7 @@ function SkillSheet({ skill, shares, notice, actions, history, onBack }: {
           <h1>{name}</h1>
           {origin && <span className="pf-tag">来自 AIHub · {author}</span>}
           <span className="pf-tag" data-tone={version && 'blue'}>{versionName(skill, version)}</span>
+          {published && <span className="pf-tag" data-tone="green">已公开</span>}
         </div>
         <p className="agents-note">{showHub ? `${origin!.hub} · ` : ''}<code>{id}</code>{note && ` · ${note}`}</p>
       </div>

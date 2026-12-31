@@ -1,48 +1,35 @@
 import { useEffect, useRef, useState } from 'react';
-import { LANE_AGENT_FILE, errorText, type LaneClient, type LaneCopySummary, type LaneEntry, type LaneRead, type LaneVersionContentView, type LaneVersionView, type ShareHubStatus, type ShareRow } from '@polyforge/contract';
+import { LANE_AGENT_FILE, errorText, type LaneClient, type LaneCopySummary, type LaneEntry, type LaneRead, type LaneVersionContentView, type LaneVersionView } from '@polyforge/contract';
 import { briefFiles, contentDiff, diffContent, isBuiltin, laneBody, laneVersionName, runText, shortHash } from '../index.ts';
-import { dateMinute, failedText, publishableHubs, shareAuthor, type SharesState } from '@polyforge/ui/kit/browser';
-import { Button, Dialog, ErrorDetail, PublishShareDialog, SafeSessionMarkdown, WithdrawShareDialog } from '@polyforge/ui/kit/components';
+import { dateMinute, failedText, publishableHubs, shareAuthor, shareHistoryNote, type SharesState } from '@polyforge/ui/kit/browser';
+import { Button, Dialog, ErrorDetail, SafeSessionMarkdown, useShareVersionDialogs } from '@polyforge/ui/kit/components';
 import { WorkflowAgent } from './workflow-agent.tsx';
+import type { LaneVersionsState } from './workflow-detail.tsx';
 import type { OwnSettings } from './workflow-projects.tsx';
 import type { WorkflowEditorPlace } from './workflow-editor.tsx';
 
 type ContentState = { loading?: true; content?: LaneVersionContentView; error?: string };
-type VersionsState = { loading: boolean; rows: LaneVersionView[]; error?: string };
 const OFFICIAL = 'official';
 
-export function WorkflowHistory({ client, entry, current, copies, copiesLoading, copiesUnknown, readOnly, settings, shares, onEditCopy, usingVersion, onUseVersion, onShareChanged }: {
-  client: LaneClient; entry: LaneEntry; current?: LaneRead; copies: readonly LaneCopySummary[]; copiesLoading: boolean; copiesUnknown: boolean;
+export function WorkflowHistory({ client, entry, current, versions, onReloadVersions, copies, copiesLoading, copiesUnknown, readOnly, settings, shares, onEditCopy, usingVersion, onUseVersion, onShareChanged }: {
+  client: LaneClient; entry: LaneEntry; current?: LaneRead; versions: LaneVersionsState; onReloadVersions: () => void;
+  copies: readonly LaneCopySummary[]; copiesLoading: boolean; copiesUnknown: boolean;
   readOnly: boolean; settings: OwnSettings; shares?: SharesState; onEditCopy: (place: WorkflowEditorPlace) => void;
   usingVersion: string; onUseVersion: (version?: string, onError?: (text: string) => void) => void; onShareChanged?: () => void;
 }) {
-  const [tick, setTick] = useState(0);
-  const [versions, setVersions] = useState<VersionsState>({ loading: true, rows: [] });
   const [selected, setSelected] = useState<{ label: string; mode: 'view' | 'diff' | 'official-diff' }>();
   const [loaded, setLoaded] = useState<Record<string, ContentState>>({});
   const [confirming, setConfirming] = useState<LaneVersionView>();
-  const [publishing, setPublishing] = useState<{ version: string; label: string; hubs: ShareHubStatus[] }>();
-  const [withdrawing, setWithdrawing] = useState<ShareRow[]>();
   const [starting, setStarting] = useState('');
   const [actionError, setActionError] = useState('');
   const alive = useRef(true);
   useEffect(() => () => { alive.current = false; }, []);
-
-  useEffect(() => {
-    let active = true;
-    setVersions(previous => ({ ...previous, loading: true, error: undefined }));
-    (async () => {
-      try {
-        const rows = await client.versions(entry.name);
-        if (active) setVersions({ loading: false, rows });
-      } catch (error) {
-        if (active) setVersions(previous => ({ ...previous, loading: false, error: errorText(error) }));
-      }
-    })();
-    return () => { active = false; };
-  }, [client, entry.name, entry.hash, entry.versionLabel, entry.shared?.length, tick]);
-
   useEffect(() => { setSelected(undefined); setLoaded({}); setActionError(''); setConfirming(undefined); }, [client, entry.name]);
+
+  const shareDialogs = useShareVersionDialogs(shares, entry.name, entry.name, () => {
+    onReloadVersions();
+    onShareChanged?.();
+  });
 
   const builtin = isBuiltin(entry);
   const hasOfficial = builtin || Boolean(entry.origin);
@@ -50,7 +37,7 @@ export function WorkflowHistory({ client, entry, current, copies, copiesLoading,
   const usingOfficial = entry.builtin === true || (Boolean(entry.origin) && !rows.some(row => row.current));
   const officialTitle = entry.origin ? `AIHub ${entry.origin.version}` : '官方';
   const officialMeta = entry.origin
-    ? `${dateMinute(entry.origin.at)} ${shareAuthor(entry.origin, shares?.rows ?? [], 'workflow')}公开`
+    ? `${dateMinute(entry.origin.at)} ${shareAuthor(entry.origin, shares)}公开`
     : '随主机更新';
   const displayLabel = (label: string) => label === OFFICIAL ? officialTitle : laneVersionName(hasOfficial, label);
 
@@ -80,7 +67,7 @@ export function WorkflowHistory({ client, entry, current, copies, copiesLoading,
     setStarting(version.label); setActionError('');
     try {
       const opened = await client.startFromVersion(entry.name, version.label);
-      if (alive.current) onEditCopy({ copyId: opened.id, title: opened.name ?? opened.lastSavedName ?? entry.name });
+      if (alive.current) onEditCopy({ copyId: opened.id, title: opened.name ?? opened.lastSavedName ?? entry.name, lastSavedName: opened.lastSavedName ?? entry.name });
     } catch (error) {
       if (alive.current) setActionError(failedText('无法以此版本开始编辑', error));
     } finally { if (alive.current) setStarting(''); }
@@ -107,12 +94,15 @@ export function WorkflowHistory({ client, entry, current, copies, copiesLoading,
       : undefined;
   const briefs = versionContent ? Object.entries(briefFiles(versionContent.files)) : [];
   const totalCount = rows.length + (hasOfficial ? 1 : 0);
+  const historyNote = totalCount > 1
+    ? `新任务默认用当前版本，已经在跑的不受影响。${shareHistoryNote}`
+    : totalCount === 1 ? shareHistoryNote : undefined;
 
   return <section className="wf-history" aria-label="历史版本">
     <header><h2>历史版本</h2></header>
     {versions.error ? <div className="wf-history-body wf-detail-error">
       <ErrorDetail>{`历史版本读取失败：${versions.error}`}</ErrorDetail>
-      <div className="wf-detail-actions"><Button size="small" onClick={() => setTick(value => value + 1)}>重试</Button></div>
+      <div className="wf-detail-actions"><Button size="small" onClick={onReloadVersions}>重试</Button></div>
     </div> : versions.loading && !rows.length && !hasOfficial ? <p className="wf-history-body wf-muted" role="status">正在读取历史版本…</p>
       : !totalCount ? <p className="wf-history-body wf-muted">还没有历史版本：保存有内容的变更后会在这里列出。</p>
         : <ol className="wf-versions">
@@ -152,13 +142,13 @@ export function WorkflowHistory({ client, entry, current, copies, copiesLoading,
                 {!readOnly && <Button size="small" busy={starting === version.label} disabled={!!starting || copiesLoading}
                   title={copiesLoading ? '正在核对未保存的改动…' : undefined}
                   onClick={() => askStartFrom(version)}>以此版本开始编辑</Button>}
-                {available.length > 0 && <Button size="small" onClick={() => setPublishing({ version: version.label, label: displayLabel(version.label), hubs: available })}>公开</Button>}
-                {online.length > 0 && <Button size="small" kind="danger-outline" onClick={() => setWithdrawing(online)}>撤下</Button>}
+                {available.length > 0 && <Button size="small" onClick={() => shareDialogs.openPublish({ version: version.label, label: displayLabel(version.label), hubs: available })}>公开</Button>}
+                {online.length > 0 && <Button size="small" kind="danger-outline" onClick={() => shareDialogs.openWithdraw(online)}>撤下</Button>}
               </div>
             </li>;
           })}
         </ol>}
-    {totalCount > 1 && <p className="wf-history-note">新任务默认用当前版本，已经在跑的不受影响。</p>}
+    {historyNote && <p className="wf-history-note">{historyNote}</p>}
     {actionError && <p className="wf-history-body wf-error" role="alert">{actionError}</p>}
     {selected && (state?.loading || officialState?.loading) && <p className="wf-history-body wf-muted" role="status">正在读取版本 {displayLabel(selected.label)}…</p>}
     {selected && (state?.error || officialState?.error) && <div className="wf-history-body wf-detail-error">
@@ -191,20 +181,6 @@ export function WorkflowHistory({ client, entry, current, copies, copiesLoading,
     </>}>
       <p>当前有未保存的编辑副本改动；以此版本开始编辑会覆盖副本里尚未保存的改动。</p>
     </Dialog>}
-    {publishing && shares && <PublishShareDialog kind="workflow" id={entry.name} name={entry.name}
-      version={publishing.version} versionLabel={publishing.label} hubs={publishing.hubs} rows={shares.rows}
-      onPublish={async hub => {
-        await shares.act({ action: 'publish', kind: 'workflow', hub, id: entry.name, version: publishing.version });
-        setTick(value => value + 1);
-        onShareChanged?.();
-      }}
-      onClose={() => setPublishing(undefined)} />}
-    {withdrawing && shares && <WithdrawShareDialog name={entry.name} rows={withdrawing}
-      onWithdraw={async row => {
-        await shares.act({ action: 'withdraw', kind: 'workflow', hub: row.hub, user: row.user_id, item: row.item });
-        setTick(value => value + 1);
-        onShareChanged?.();
-      }}
-      onClose={() => setWithdrawing(undefined)} />}
+    {shareDialogs.dialogs}
   </section>;
 }

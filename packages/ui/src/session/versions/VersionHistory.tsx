@@ -2,9 +2,9 @@ import { Fragment, useCallback, useState } from 'react';
 import type { ReactNode } from 'react';
 import { errorText } from '@polyforge/contract';
 import type { AgentTextChange, ShareHubStatus, ShareMark, ShareOrigin, ShareRow, ShareTextCompare, Version, Versions } from '@polyforge/contract';
-import { dateMinute, publishableHubs, readShareContent, shareAuthor, useScopedRead } from '@polyforge/ui/kit/browser';
+import { dateMinute, publishableHubs, readShareContent, shareAuthor, shareHistoryNote, useScopedRead } from '@polyforge/ui/kit/browser';
 import type { SharesState } from '@polyforge/ui/kit/browser';
-import { Button, Dialog, ErrorDetail, Pager, PublishShareDialog, SafeSessionMarkdown, ShareNewsNotice, toast, useAction, WithdrawShareDialog } from '@polyforge/ui/kit/components';
+import { Button, Dialog, ErrorDetail, NewsCompareDialog, Pager, SafeSessionMarkdown, ShareNewsNotice, toast, useAction, useShareNewsActions, useShareVersionDialogs } from '@polyforge/ui/kit/components';
 
 type Kind = { builtin: boolean; origin?: ShareOrigin };
 export type Versioned = Kind & { id: string; name: string; version?: string; fixed?: string; shared?: ShareMark[] };
@@ -80,18 +80,10 @@ export function ShareUpdate({ subject, news, shares, versions, onChanged }: {
   versions: VersionsView;
   onChanged: () => void;
 }) {
-  const action = useAction();
-  const adopt = () => void action.run(async () => {
-    await shares.act({ action: 'adopt', kind: shares.kind, id: subject.id });
+  const { action, adopt, keep } = useShareNewsActions(shares, subject.id, news, () => {
     onChanged();
     versions.refresh();
-    toast(`已改用新版本（AIHub ${news.version}）。你以前的版本还在「历史版本」里。`);
-  }, { key: 'adopt' });
-  const keep = () => void action.run(async () => {
-    await shares.act({ action: 'keep', kind: shares.kind, id: subject.id, hash: news.hash });
-    onChanged();
-    toast('继续用你的。对方下次再公开新版本，还会提醒。');
-  }, { key: 'keep' });
+  });
 
   return <>
     <ShareNewsNotice news={news} busy={action.busy} activeAction={action.active}
@@ -106,7 +98,7 @@ function rowsOf(subject: Versioned, { official, versions }: Versions<unknown>, s
   const local = versions.map(({ version, at, shared }: Version<unknown>) => ({ version, saved: `${at.slice(-5)} 保存`, shared })).reverse();
   if (!official) return local;
   const saved = subject.origin
-    ? `${dateMinute(subject.origin.at)} ${shareAuthor(subject.origin, shares?.rows ?? [], shares?.kind ?? 'agent')}公开`
+    ? `${dateMinute(subject.origin.at)} ${shareAuthor(subject.origin, shares)}公开`
     : `${dateMinute(official.at)} 随主机更新`;
   return [{ saved }, ...local];
 }
@@ -119,36 +111,27 @@ export function VersionHistory({ subject, note, versions, shares, onShareChanged
   onShareChanged?: () => void;
 }) {
   const [page, setPage] = useState(0);
-  const [publishing, setPublishing] = useState<{ version: string; label: string; hubs: ShareHubStatus[] }>();
-  const [withdrawing, setWithdrawing] = useState<ShareRow[]>();
   const { history, unread, refresh } = versions;
+  const shareDialogs = useShareVersionDialogs(shares, subject.id, subject.name, () => {
+    onShareChanged?.();
+    refresh();
+  });
   const rows = history ? rowsOf(subject, history, shares) : [];
   const shown = rows.slice(page * perPage, (page + 1) * perPage);
+  const footerNote = rows.length > 1
+    ? `${note}${subject.fixed ? '' : ` ${shareHistoryNote}`}`
+    : rows.length === 1 && !subject.fixed ? shareHistoryNote : undefined;
 
   return <section className="agents-card agents-history" aria-label="历史版本">
     <header><h2>历史版本</h2></header>
     {unread && <div className="agents-error"><ErrorDetail className="desktop-form-error">{unread}</ErrorDetail><Button size="small" onClick={refresh}>重试</Button></div>}
     {!history && !unread && <p className="agents-empty" role="status">正在读取…</p>}
     <ol>{shown.map(entry => <VersionRow key={entry.version ?? official} subject={subject} entry={entry} versions={versions}
-      shares={shares} onPublish={setPublishing} onWithdraw={setWithdrawing} />)}</ol>
+      shares={shares} onPublish={shareDialogs.openPublish} onWithdraw={shareDialogs.openWithdraw} />)}</ol>
     {rows.length > perPage && <Pager page={page} shown={shown.length} perPage={perPage} total={String(rows.length)}
       more={(page + 1) * perPage < rows.length} onTurn={setPage} />}
-    {rows.length > 1 && <p className="agents-note">{note}</p>}
-    {publishing && shares && <PublishShareDialog kind={shares.kind} id={subject.id} name={subject.name}
-      version={publishing.version} versionLabel={publishing.label} hubs={publishing.hubs} rows={shares.rows}
-      onPublish={async hub => {
-        await shares.act({ action: 'publish', kind: shares.kind, hub, id: subject.id, version: publishing.version });
-        onShareChanged?.();
-        refresh();
-      }}
-      onClose={() => setPublishing(undefined)} />}
-    {withdrawing && shares && <WithdrawShareDialog name={subject.name} rows={withdrawing}
-      onWithdraw={async row => {
-        await shares.act({ action: 'withdraw', kind: shares.kind, hub: row.hub, user: row.user_id, item: row.item });
-        onShareChanged?.();
-        refresh();
-      }}
-      onClose={() => setWithdrawing(undefined)} />}
+    {footerNote && <p className="agents-note">{footerNote}</p>}
+    {shareDialogs.dialogs}
   </section>;
 }
 
@@ -215,78 +198,41 @@ export function VersionDialog<Text>({ subject, versions, parts, shareNews, share
 type OpenDialogProps<Text> = { subject: Versioned; versions: VersionsView<Text>; parts: VersionParts<Text>; history: Versions<Text> };
 
 function ShareNewsDialog<Text>({ subject, news, shares, versions, parts, onChanged }: {
-  subject: Versioned;
-  news: ShareRow;
-  shares: SharesState;
-  versions: VersionsView<Text>;
-  parts: VersionParts<Text>;
-  onChanged?: () => void;
+  subject: Versioned; news: ShareRow; shares: SharesState;
+  versions: VersionsView<Text>; parts: VersionParts<Text>; onChanged?: () => void;
 }) {
-  const [mine, setMine] = useState(false);
-  const action = useAction();
-  const editedLocally = Boolean(subject.version);
   const read = useCallback(
     (signal: AbortSignal) => readShareContent({
-      kind: shares.kind as 'agent' | 'skill',
-      hub: news.hub,
-      user: news.user_id,
-      item: news.item,
-      as: subject.id,
+      kind: shares.kind as 'agent' | 'skill', hub: news.hub, user: news.user_id, item: news.item, as: subject.id,
     }, signal),
     [shares.kind, news.hub, news.user_id, news.item, news.hash, subject.id],
   );
   const { current, refresh } = useScopedRead(`${news.hash}:${subject.id}:${subject.version ?? ''}`, true, read, errorText);
   const compare = current?.data?.compare as ShareTextCompare | undefined;
   const close = () => versions.view(undefined);
-
-  const adopt = () => void action.run(async () => {
-    await shares.act({ action: 'adopt', kind: shares.kind, id: subject.id });
+  const shareActions = useShareNewsActions(shares, subject.id, news, () => {
     onChanged?.();
     versions.refresh();
     close();
-    toast(`已改用新版本（AIHub ${news.version}）。你以前的版本还在「历史版本」里。`);
-  }, { key: 'adopt' });
+  });
 
-  const keep = () => void action.run(async () => {
-    await shares.act({ action: 'keep', kind: shares.kind, id: subject.id, hash: news.hash });
-    onChanged?.();
-    close();
-    toast('继续用你的。对方下次再公开新版本，还会提醒。');
-  }, { key: 'keep' });
-
-  return <Dialog size="large" title={`「${subject.name}」有新版本`} onClose={close}
-    footer={<>
-      <Button disabled={action.busy} busy={action.isBusy('keep')} onClick={keep}>继续用我的</Button>
-      <Button kind="primary" disabled={action.busy} busy={action.isBusy('adopt')} onClick={adopt}>改用新的</Button>
-    </>}>
-    {editedLocally && <div className="pf-inline-segments agents-changes-side" role="group" aria-label="看哪份差别">
-      <button type="button" aria-pressed={!mine} onClick={() => setMine(false)}>新版本改了什么</button>
-      <button type="button" aria-pressed={mine} onClick={() => setMine(true)}>和我的对照</button>
-    </div>}
-    {current?.failure ? <div className="agents-error">
-      <ErrorDetail className="desktop-form-error">{current.failure}</ErrorDetail>
-      <Button size="small" onClick={refresh}>重试</Button>
-    </div> : !compare ? <p className="agents-empty" role="status">正在读取对比…</p>
-      : mine && editedLocally
-        ? <Changes before={`新版本 ${news.version}`} after={versionName(subject, subject.version)} changes={compare.mine} title={parts.title} />
-        : <Changes before={`已装的 ${subject.origin!.version}`} after={`新版本 ${news.version}`} changes={compare.news} title={parts.title} />}
-    {action.error && <ErrorDetail className="desktop-form-error" detail={action.detail}>{action.error}</ErrorDetail>}
-  </Dialog>;
+  return <NewsCompareDialog title={`「${subject.name}」有新版本`} upstreamLabel="新版本改了什么"
+    busy={shareActions.action.busy} loading={!compare && !current?.failure} loadError={current?.failure}
+    onRetry={refresh} onClose={close} footer={shareActions.footer} error={shareActions.error}
+    upstream={compare && <Changes before={`已装的 ${subject.origin!.version}`} after={`新版本 ${news.version}`} changes={compare.news} title={parts.title} />}
+    mine={subject.version
+      ? compare && <Changes before={`新版本 ${news.version}`} after={versionName(subject, subject.version)} changes={compare.mine} title={parts.title} />
+      : undefined} />;
 }
 
 function NewsDialog<Text>({ subject, news, history, versions, parts }: OpenDialogProps<Text> & { news: AgentTextChange[] }) {
-  const [mine, setMine] = useState(false);
   const own = history.versions.find(({ version }) => version === subject.version);
-  return <Dialog size="large" title={`「${subject.name}」官方有更新`} onClose={() => versions.view(undefined)}
-    footer={<><KeepButton versions={versions} /><UseButton primary versions={versions}>改用官方</UseButton></>}>
-    <div className="pf-inline-segments agents-changes-side" role="group" aria-label="看哪份差别">
-      <button type="button" aria-pressed={!mine} onClick={() => setMine(false)}>官方改了什么</button>
-      <button type="button" aria-pressed={mine} onClick={() => setMine(true)}>和我的对照</button>
-    </div>
-    {mine ? <Changes before="现在的官方" after={versionName(subject, subject.version)} changes={own?.changes ?? []} title={parts.title} />
-      : <Changes before="以前的官方" after="现在的官方" changes={news} title={parts.title} />}
-    <ChoiceError versions={versions} />
-  </Dialog>;
+  return <NewsCompareDialog title={`「${subject.name}」官方有更新`} upstreamLabel="官方改了什么"
+    busy={versions.choosing.busy} onClose={() => versions.view(undefined)}
+    footer={<><KeepButton versions={versions} /><UseButton primary versions={versions}>改用官方</UseButton></>}
+    error={<ChoiceError versions={versions} />}
+    upstream={<Changes before="以前的官方" after="现在的官方" changes={news} title={parts.title} />}
+    mine={<Changes before="现在的官方" after={versionName(subject, subject.version)} changes={own?.changes ?? []} title={parts.title} />} />;
 }
 
 function OneVersionDialog<Text>({ subject, as, version, history, versions, parts }: OpenDialogProps<Text> & { as: 'text' | 'changes'; version?: string }) {
