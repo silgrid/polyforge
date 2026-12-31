@@ -73,6 +73,7 @@ export class Guard<T extends Turnstile = Turnstile, C extends Copy = Copy> {
   readonly #recovered: InterruptedRecovery[] = [];
   readonly #runs = new Map<string, Run>();
   #index?: MemberIndex;
+  readonly #pauses = new Map<string, Promise<Run>>();
   readonly #tails = new Map<string, Promise<unknown>>();
   readonly #timers = new Map<string, NodeJS.Timeout>();
   readonly #heldFrom = new Map<string, number>();
@@ -346,6 +347,16 @@ export class Guard<T extends Turnstile = Turnstile, C extends Copy = Copy> {
       const done = run.tool === tool && run.step === step && run.round === round && await settle(run);
       if (done) await this.#commit(wi, done);
     });
+  }
+
+  pendingPause(wi: string) { return this.#pauses.get(wi); }
+
+  pause(wi: string, act: () => Promise<Run>): Promise<Run> {
+    const pending = this.#pauses.get(wi);
+    if (pending) return pending;
+    const pause = Promise.resolve().then(act).finally(() => this.#pauses.delete(wi));
+    this.#pauses.set(wi, pause);
+    return pause;
   }
 
   async #turn<T>(wi: string, fn: () => Promise<T> | T): Promise<T> {

@@ -11,7 +11,7 @@ export interface ButlerTurn { hub: string; project: string; events: Wake[]; prom
 export interface ButlerOptions {
   hub: string; project: string; wi: string;
   bus: Pick<Bus, 'subscribe'>;
-  guard: Pick<Guard, 'list' | 'ledger' | 'members' | 'slots' | 'landing'> & Partial<Pick<Guard, 'view' | 'takeInterrupted'>>;
+  guard: Pick<Guard, 'list' | 'ledger' | 'members' | 'slots' | 'landing' | 'pendingPause'> & Partial<Pick<Guard, 'view' | 'takeInterrupted'>>;
   park(run: Run, why: string, question: string): Promise<unknown>;
   turn(input: ButlerTurn): Promise<void>;
   onError(error: unknown): void;
@@ -164,7 +164,7 @@ export function runButler(options: ButlerOptions, parts: ButlerParts) {
     }
     listen(topics.run(hub, wi), event => {
       const { kind, data } = event;
-      const change = data as { status?: string; cause?: string; tool?: string };
+      const change = data as { seq?: number; status?: string; cause?: string; tool?: string };
       if (['step.started', 'step.handed_off', 'step.ended', 'step.overtime'].includes(kind)) session(event);
       if (kind === 'run.decided' && (change.status === 'done' || change.status === 'fail')) {
         unlisten(topics.run(hub, wi));
@@ -178,7 +178,13 @@ export function runButler(options: ButlerOptions, parts: ButlerParts) {
       } else if (['step.handed_off', 'step.ended', 'step.overtime', 'step.stalled', 'step.model_wait',
         'landing.lost', 'landing.granted', 'run.recovered', 'run.resumed', 'member.failed'].includes(kind) ||
         (kind === 'tool.done' && (change.tool === 'script' || change.cause === 'station_restart'))) {
-        wake(stepAlerts.includes(kind) ? wakeKey(kind, data) : `${kind}:${wi}`, { kind, wi, data });
+        const notify = () => wake(stepAlerts.includes(kind) ? wakeKey(kind, data) : `${kind}:${wi}`, { kind, wi, data });
+        const pause = change.cause === 'stopped' && guard.pendingPause(wi);
+        if (!pause) return notify();
+        void pause.catch(() => {
+          const run = current();
+          if (run?.status === 'active' && run.awaiting === 'butler' && run.seq === change.seq) notify();
+        }).catch(onError);
       }
     });
     session();
@@ -229,7 +235,7 @@ export function runButler(options: ButlerOptions, parts: ButlerParts) {
   }
   let stuckAt: string | undefined;
   async function checkStuck() {
-    if (paused() || guard.landing.queues(wi)) { stuckAt = undefined; return; }
+    if (paused() || guard.pendingPause(wi) || guard.landing.queues(wi)) { stuckAt = undefined; return; }
     const run = current();
     if (stopped || !queue.idle || run?.status !== 'active' || run.awaiting !== 'butler' ||
         Object.values(guard.members(wi).woken).some(woken => woken.live)) return;

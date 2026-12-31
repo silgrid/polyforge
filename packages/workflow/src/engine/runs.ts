@@ -212,7 +212,7 @@ export function workflowRuns(options: WorkflowRunsOptions) {
   async function stop(wi: string): Promise<WorkflowRun> {
     const run = find(wi);
     if (!runOpen(run)) throw refused(`${wi} 已经结束`);
-    if (!run.held) await decideStopped(await life.stop({ wi }), { action: 'park', held: true, why: '用户停住' });
+    if (!run.held) await guard.pause(wi, async () => decideStopped(await life.stop({ wi }), { action: 'park', held: true, why: '用户停住' }));
     await rows.get(wi)?.rest();
     return view(guard.get(wi));
   }

@@ -12,7 +12,7 @@ import * as records from '../src/tools/records.ts';
 import * as snapshot from '../src/tools/snapshot.ts';
 import * as step from '../src/tools/step.ts';
 import { Guard, notTurnMessage, progressMark, runTools, Slots } from '../src/index.ts';
-import { perform, plays, type Row } from './engine-parity/play.ts';
+import { open, perform, plays, stage, type Row } from './engine-parity/play.ts';
 
 const dir = join(import.meta.dirname, 'engine-parity');
 const names = ['smooth', 'rework', 'side-by-side', 'ask', 'queue', 'restart'];
@@ -48,6 +48,33 @@ test('a replan without a reason is refused before the run is looked up', async t
   const park = (why: string) => call({ kind: 'user' }, '/run/decide', { wi: 'W0', action: 'park', why, question: 'Replan?', expect: { step: 'build', round: 1 } });
   await assert.rejects(park('replan: '), /Replan requires a reason/);
   await assert.rejects(park('replan: new goal'), /Run not open: W0/);
+});
+
+test('a slow pause stays quiet and a plain stop or a failed pause wakes the butler', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'parity-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const h = await open(stage(root));
+  try {
+    await h.turn('run.opened', () => h.step('build'));
+    h.guard.onProgress(async run => {
+      if (run.awaiting === 'butler' && run.status === 'active') await new Promise(resolve => setTimeout(resolve, 1_100));
+    });
+    await Promise.all([h.tools.pause('W1'), h.tools.pause('W1')]);
+    assert.equal(h.butler.busy, false);
+    await h.tools.resume('W1');
+    await h.turn('run.resumed', () => h.step('build', { resume: true }));
+    await h.run('/run/stop', {});
+    await h.turn('step.ended', () => h.step('build', { resume: true }));
+    h.guard.onProgress(() => {});
+    t.mock.method(h.guard, 'stopAll', async () => { throw new Error('stop failed'); });
+    await assert.rejects(h.tools.pause('W1'), /stop failed/);
+    assert.equal(h.guard.get('W1').status, 'active');
+    assert.equal(h.guard.pendingPause('W1'), undefined);
+    await h.turn('step.ended');
+  } finally {
+    h.kill();
+    await h.guard.close();
+  }
 });
 
 describe('a ticket goes as it did before the engine moved', { concurrency: true }, () => {

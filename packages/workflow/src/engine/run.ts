@@ -102,10 +102,12 @@ export function runs(options: RunOptions, parts: RunParts) {
       run = await life.stop({ wi: run.wi });
     }
   }
-  async function pause(wi: string) {
-    const run = await life.stop({ wi });
-    if (run.status === 'needs_owner') return run;
-    return decideStopped(run, { action: 'park', held: true, why: 'owner 暂停' });
+  function pause(wi: string) {
+    return guard.pause(wi, async () => {
+      const run = await life.stop({ wi });
+      if (run.status === 'needs_owner') return run;
+      return decideStopped(run, { action: 'park', held: true, why: 'owner 暂停' });
+    });
   }
   function resume(wi: string) { return guard.apply(wi, { kind: 'run.resumed' }); }
   return { handlers, life, decide, decideStopped, pause, resume };
