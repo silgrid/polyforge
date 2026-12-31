@@ -105,7 +105,7 @@ test('save publishes a version, unchanged content adds none, and version labels 
   const first = await lanes.saveCopy(copy.id);
   assert.equal(first.header.lane, 'fresh');
   assert.equal(first.pin.source, 'workspace');
-  assert.equal(first.readonly, false);
+  assert.equal('readonly' in first, false);
   const laneManifest = JSON.parse(await readFile(manifestPath, 'utf8'));
   const entry = laneManifest.lanes.fresh;
   assert.equal(entry.id, copy.id);

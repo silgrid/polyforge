@@ -171,7 +171,7 @@ test('右侧栏把页面挤窄时先收起工作流列表，「返回列表」�
   await expect(title).toBeVisible();
   expect(await detail.evaluate(node => node.clientWidth === node.parentElement!.clientWidth)).toBe(true);
   await expect(page.locator('.wf-page').getByRole('button', { name: '新建' })).toBeVisible();
-  await expect(detail.getByRole('button', { name: '克隆并编辑' })).toBeVisible();
+  await expect(detail.getByRole('button', { name: '复制一份' })).toBeVisible();
   await detail.getByRole('button', { name: '返回列表' }).click();
   await expect(list).toBeVisible();
   await expect(detail).toBeHidden();

@@ -38,7 +38,7 @@ export const seedProject = (page: Page, settings: Record<string, unknown>, setti
 
 export const workflowLane = (name: string, source: 'factory' | 'workspace', steps: { id: string; run: string; brief?: string }[],
   params?: Record<string, string>, files?: Record<string, string>) => ({
-  name, source, version: source === 'factory' ? 1 : 0, builtin: source === 'factory', readonly: source === 'factory',
+  name, source, version: source === 'factory' ? 1 : 0, builtin: source === 'factory',
   versionLabel: '1', hash: `sha256:${'a'.repeat(64)}`,
   header: { format: 1, lane: name, summary: `${name} 流程`, steps, ...(params ? { params } : {}) },
   ...(files ? { files: { 'LANE.md': `---\n${JSON.stringify({ format: 1, lane: name, summary: `${name} 流程`, steps, ...(params ? { params } : {}) })}\n---\n正文\n`, ...files } } : {}),

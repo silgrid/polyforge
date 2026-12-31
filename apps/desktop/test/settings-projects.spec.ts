@@ -684,13 +684,26 @@ test('a stored default workflow missing on this host shows its name as unavailab
 
 test('a stored default workflow whose lane cannot be read shows as unavailable', async ({ page }) => {
   const lanes = [workflowLane('develop', 'factory', [{ id: 'build', run: 'session' }]),
-    { name: 'broken', source: 'workspace', version: 0, builtin: false, readonly: false, versionLabel: '1', error: 'LANE.md 格式错误' }];
+    { name: 'broken', source: 'workspace', version: 0, builtin: false, versionLabel: '1', error: 'LANE.md 格式错误' }];
   await openProjects(page, undefined, { workspaces: boundWork, lanes });
   expect((await seedProject(page, { default_workflow: 'broken' }, 2)).ok()).toBe(true);
   await pickProject(page, 'polyforge');
   const select = detail(page).getByRole('combobox', { name: '默认工作流', exact: true });
   await expect(select.locator('option')).toHaveText(['默认（内置 develop）', 'develop · 内置', 'broken · 本机不可用']);
   await expect(select).toHaveValue('broken');
+});
+
+test('a customized built-in workflow appears once as develop（改过） in the default workflow select', async ({ page }) => {
+  const lanes = [
+    { ...workflowLane('develop', 'workspace', [{ id: 'build', run: 'session' }]), customized: true },
+    workflowLane('epic', 'factory', [{ id: 'build', run: 'session' }]),
+    workflowLane('demo', 'workspace', [{ id: 'build', run: 'session' }]),
+  ];
+  await openProjects(page, undefined, { workspaces: boundWork, lanes });
+  expect((await seedProject(page, {}, 2)).ok()).toBe(true);
+  await pickProject(page, 'polyforge');
+  const select = detail(page).getByRole('combobox', { name: '默认工作流', exact: true });
+  await expect(select.locator('option')).toHaveText(['默认（develop（改过））', 'develop（改过）', 'epic · 内置', 'demo · 本地']);
 });
 
 const scope = (page: Page, name: '仅此主机' | '项目共用') => detail(page).getByRole('region', { name, exact: true });

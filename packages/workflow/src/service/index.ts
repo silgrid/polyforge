@@ -110,7 +110,7 @@ export async function readLaneDirectory(path: string): Promise<LaneRead> {
   const hash = contentHash(files), trial = await loadTrial(dir);
   return {
     files, header, pin: draft ? { name, source: 'workspace', version: 0, hash } : { name, source: 'factory', version: 1, hash },
-    hash, builtin: false, readonly: false, versionLabel: shortHash(hash), ...(trial !== undefined ? { trial } : {}),
+    hash, builtin: false, versionLabel: shortHash(hash), ...(trial !== undefined ? { trial } : {}),
   };
 }
 
@@ -187,7 +187,7 @@ export function workflow({ factory, custom, registry, sessions }: WorkflowOption
     if (pin && pin.hash !== hash) throw new LaneError('lane-invalid', `lane_pin hash 不匹配：${meta.name}`);
     return {
       files, header, pin: pin ?? { ...meta, hash }, hash,
-      builtin: extra.builtin, readonly: extra.builtin,
+      builtin: extra.builtin,
       ...(extra.customized ? { customized: true } : {}),
       ...(extra.news ? { news: true } : {}),
       versionLabel: extra.versionLabel,
@@ -475,7 +475,7 @@ export function workflow({ factory, custom, registry, sessions }: WorkflowOption
       const customized = isBuiltinName(factory, name);
       const news = customized ? await officialNews(name, laneEntry) : false;
       const base = {
-        source: 'workspace', version: 0, builtin: false, readonly: false,
+        source: 'workspace', version: 0, builtin: false,
         ...(customized ? { customized: true } : {}),
         ...(news ? { news: true } : {}),
         ...(laneEntry ? { id: laneEntry.id } : {}),
@@ -514,7 +514,6 @@ export function workflow({ factory, custom, registry, sessions }: WorkflowOption
           source: 'workspace',
           version: 0,
           builtin: false,
-          readonly: false,
           versionLabel: '待完成保存',
           pending: true,
           id: entry.id,
@@ -528,7 +527,7 @@ export function workflow({ factory, custom, registry, sessions }: WorkflowOption
       if (entries.has(name)) continue;
       const laneEntry = laneManifest?.lanes[name];
       const facts = {
-        source: 'factory', version: 1, builtin: true, readonly: true,
+        source: 'factory', version: 1, builtin: true,
         ...(laneEntry ? { id: laneEntry.id } : {}),
         ...shareMeta(laneEntry),
       } as const;

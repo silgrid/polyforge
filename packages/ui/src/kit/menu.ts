@@ -85,8 +85,8 @@ function followPopover(popup: HTMLElement, observed: readonly (Element | null | 
   };
 }
 
-export function placePopover(popup: HTMLElement, anchor: Element, { within, gap, shift = 0, maxWidth, maxHeight = Infinity }: {
-  within?: Element | null; gap: number; shift?: number; maxWidth: number; maxHeight?: number;
+export function placePopover(popup: HTMLElement, anchor: Element, { within, gap, shift = 0, maxWidth, maxHeight = Infinity, prefer, align }: {
+  within?: Element | null; gap: number; shift?: number; maxWidth: number; maxHeight?: number; prefer?: 'below'; align?: 'end';
 }) {
   const place = () => {
     const area = within?.getBoundingClientRect();
@@ -97,10 +97,11 @@ export function placePopover(popup: HTMLElement, anchor: Element, { within, gap,
     popup.style.maxWidth = `${Math.max(0, Math.min(maxWidth, right - left))}px`;
     const above = at.top - gap - top, below = bottom - at.bottom - gap;
     const content = Math.min(maxHeight, popup.scrollHeight + popup.offsetHeight - popup.clientHeight);
-    const up = above >= content || above >= below;
+    const up = prefer === 'below' ? below < content && above > below : above >= content || above >= below;
     popup.style.maxHeight = `${Math.max(0, Math.min(maxHeight, up ? above : below))}px`;
     const { offsetWidth: width, offsetHeight: height } = popup;
-    popup.style.left = `${Math.round(Math.max(left, Math.min(at.left + shift, right - width)))}px`;
+    const ideal = align === 'end' && at.right - width >= left ? at.right - width : at.left + shift;
+    popup.style.left = `${Math.round(Math.max(left, Math.min(ideal, right - width)))}px`;
     popup.style.top = `${Math.round(Math.max(top, Math.min(up ? at.top - gap - height : at.bottom + gap, bottom - height)))}px`;
   };
   return followPopover(popup, [anchor, popup, within], place);

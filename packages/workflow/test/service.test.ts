@@ -34,7 +34,7 @@ test('every shipped lane is read from the host package, with its shared briefs, 
   const list = await lanes.list();
   assert.deepEqual(list.map(l => l.name), names);
   for (const row of list) {
-    assert.deepEqual([row.builtin, row.readonly, row.source, row.version], [true, true, 'factory', 1]);
+    assert.deepEqual([row.builtin, 'readonly' in row, row.source, row.version], [true, false, 'factory', 1]);
     assert.ok(row.header);
     assert.equal(row.versionLabel, shortHash(row.hash!));
   }

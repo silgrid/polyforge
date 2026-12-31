@@ -277,13 +277,14 @@ function CreateWorkItem({ workspace, pairs, initial, lanes: readLanes, projectSe
   }, [pairId, profile, project, readSettings]);
   const current = settingsRead?.key === pairId ? settingsRead : undefined;
   const boundSettings = current?.value;
-  const builtin = lanes.value?.filter(row => row.source === 'factory') ?? [];
-  const locals = lanes.value?.filter(row => row.source === 'workspace') ?? [];
+  const builtin = lanes.value?.filter(row => row.source === 'factory' || row.customized) ?? [];
+  const locals = lanes.value?.filter(row => row.source === 'workspace' && !row.customized) ?? [];
   const bound = boundSettings ? defaultWorkflow(boundSettings) : undefined;
   const boundLabel = boundSettings?.default_workflow ? '项目绑定的工作流' : '默认工作流';
   const boundUnavailable = Boolean(lanes.value && bound && ![...builtin, ...locals].some(row => row.name === bound));
   const lane = chosenLane ?? (lanes.value && bound && !boundUnavailable ? bound : '');
   const local = locals.some(row => row.name === lane);
+  const customized = builtin.some(row => row.name === lane && row.customized);
   const noLanes = Boolean(lanes.value) && !builtin.length && !locals.length;
   const valid = pair?.project !== undefined && goal.trim() !== '' && !/[\r\n]/.test(goal) && [...goal.trim()].length <= 500 && content.trim() !== '';
   const locked = Boolean(state.sending || state.unknown);
@@ -341,11 +342,15 @@ function CreateWorkItem({ workspace, pairs, initial, lanes: readLanes, projectSe
       placeholder="例如 检查发布说明" onChange={event => setGoal(event.target.value.replace(/[\r\n]+/g, ' '))} /></Field>
     <Field label="目标"><textarea ref={continueMarkdownLists} aria-label="目标" required rows={5} value={content} readOnly={locked}
       placeholder="要交付什么？如何验收？" onChange={event => setContent(event.target.value)} /></Field>
-    <Field label="工作流" hint={local ? '本地工作流仅本主机可执行：工单被别的主机认领时找不到它，会卡在队列里。' : undefined}>
+    <Field label="工作流" hint={local
+      ? '本地工作流只在这台主机上有：别的主机找不到它，认领过的票也只有同样内容的主机能接手。'
+      : customized
+        ? '改过的内置工作流只在这台主机上有：还没认领的票，哪台主机先认领就用哪台当时在用的那份；认领以后，没有同样内容的主机接不了手。'
+        : undefined}>
       <select aria-label="工作流" value={lane} disabled={locked} onChange={event => setChosenLane(event.target.value)}>
         <option value="">先不选，存为草稿</option>
         {builtin.length + locals.length > 0 && <optgroup label="工作流">
-          {builtin.map(row => <option key={row.name} value={row.name}>{`${row.name} · 内置`}</option>)}
+          {builtin.map(row => <option key={row.name} value={row.name}>{row.customized ? `${row.name}（改过）` : `${row.name} · 内置`}</option>)}
           {locals.map(row => <option key={row.name} value={row.name}>{`${row.name} · 本地`}</option>)}</optgroup>}
       </select></Field>
     {boundUnavailable && <p className="desktop-field-hint" role="note">{boundLabel} {bound} 在本机不可用。</p>}

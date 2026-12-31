@@ -1,7 +1,7 @@
 // carries: packages/ui/src/session/agents/LiaisonRestart.tsx, packages/ui/src/session/agents/AgentMenu.tsx, packages/ui/src/session/agents/page/*, packages/ui/src/session/versions/*, packages/ui/src/session/Handover.tsx, packages/ui/src/messaging/Liaison.tsx, packages/ui/src/messaging/TeamMessages.tsx, packages/ui/src/kit/requests/page-client.ts, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx
 import { expect as quick, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { box, button, changes, content, detail, history, inUse, list, model, models, prepare, row, save, told, version } from './agents-fixture.ts';
+import { box, button, changes, content, detail, history, inUse, list, model, models, prepare, row, saveAs, told, version } from './agents-fixture.ts';
 import { finishRestart, handoverOf, liaisonHost, pending, restart, routeLetters, talk } from './liaison-fixture.ts';
 import { signIn } from './page-fixture.ts';
 import { shot } from './run-world.ts';
@@ -21,7 +21,7 @@ async function open(page: Page, more: object = {}) {
 async function changePrompt(page: Page, text: string) {
   await button(page, '编辑').click();
   await box(page, '提示词').fill(text);
-  await save(page);
+  await saveAs(page, '新版本');
 }
 
 test.use({ viewport: { width: 1920, height: 1000 } });
@@ -47,7 +47,7 @@ test('the liaison is changed, saved and restarted, and says how far it is', asyn
   await expect(box(page, '名字')).toHaveCount(0);
   await shot(page, '电脑-联络员-编辑');
   await box(page, '提示词').fill('提到价格表的信，一律先告诉我。');
-  await save(page);
+  await saveAs(page, '新版本');
   await told(page, '已保存，现在用的是本地 20261231.1。');
   await expect(tags(page)).toHaveText(['值守', '改过', '重启后生效']);
   for (const within of [detail(page), talk(page)]) await expect(restart(within).getByRole('status')).toHaveText('联络员改过了，重启后生效');

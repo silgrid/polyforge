@@ -1,2 +1,2 @@
-export const SkillFace = ({ name }: { name: string }) =>
-  <span className="agents-face" data-face={[...name][0]} aria-hidden="true" />;
+export const SkillFace = ({ name, own }: { name: string; own?: boolean }) =>
+  <span className="agents-face" data-face={[...name][0]} data-own={own || undefined} aria-hidden="true" />;

@@ -1,32 +1,73 @@
 import type { Skill, SkillDraft } from '@polyforge/contract';
+import { ErrorDetail } from '@polyforge/ui/kit/components';
 import { DraftEditor } from '../../versions/DraftEditor.tsx';
-import type { DraftEditorHost } from '../../versions/DraftEditor.tsx';
+import type { DraftEditorHost, DraftSaveOptions } from '../../versions/DraftEditor.tsx';
 import { useDraftEditing, useDraftWrites } from '../../versions/draft-editing.tsx';
 import { skillTexts } from '../skills.ts';
-import type { ChangeSkill } from '../skills.ts';
+import type { ChangeSkill, SkillDraftField } from '../skills.ts';
 
-export function SkillEditor({ skill, draft, change, reload, onSaved, onDrop, onRestart, onBack, ...session }: DraftEditorHost & {
-  skill: Skill; draft: SkillDraft; change: ChangeSkill; reload: () => void; onSaved: (newVersion?: string) => void;
-  onDrop: () => void; onRestart: (writesDone: () => Promise<void>) => void; onBack: () => void;
+export type SkillSaved = { id?: string; overwrite?: true; version?: string; newVersion?: string };
+
+export const skillDraftName = (draft: SkillDraft, skills: readonly Skill[]) =>
+  skills.find(row => row.id === draft.id)?.name || draft.name?.trim() || '未命名';
+export const skillDropLabel = ({ fresh }: SkillDraft) => fresh ? '丢弃' : '放弃修改';
+
+export function SkillEditor({ skill, draft, change, reload, latestDraft, onSaved, onDrop, onRestart, onBack, ...session }: DraftEditorHost & {
+  skill?: Skill; draft: SkillDraft; change: ChangeSkill; reload: () => void;
+  latestDraft: () => SkillDraft | undefined;
+  onSaved: (saved: SkillSaved) => void; onDrop: () => void; onRestart: (writesDone: () => Promise<void>) => void; onBack: () => void;
 }) {
-  const { id, name, when } = skill;
-  const writes = useDraftWrites(name);
-  const writeText = (_field: 'text', text: string) => writes.send(() => change({ action: 'draft-change', id, text }));
+  const { id, fresh, problem } = draft;
+  const builtin = skill?.builtin ?? false;
+  const titleName = skill?.name ?? (draft.name?.trim() || '未命名');
+  const writes = useDraftWrites(titleName);
+  const writeText = (field: SkillDraftField, value: string) => writes.send(() => change({ action: 'draft-change', id, [field]: value }));
   const editing = useDraftEditing({ draft, texts: skillTexts, writes, writeText });
-  const save = async (anyway?: true) => {
-    const saved = await change({ action: 'draft-save', id, anyway });
-    onSaved(saved?.newVersion);
+  const { textOf, input, longText } = editing;
+
+  const save = async (options?: DraftSaveOptions) => {
+    const saved = await change({ action: 'draft-save', id, ...options });
+    onSaved({ id: saved?.saved, overwrite: options?.overwrite, version: saved?.version, newVersion: saved?.newVersion });
   };
 
-  return <DraftEditor {...session} draft={draft} kind="技能" title={`编辑「${name}」`} untouchedLabel="还没改动" dropLabel="放弃修改"
-    editing={editing} ready={Boolean(editing.textOf('text').trim())} reload={reload}
+  const ready = !problem && (builtin
+    ? Boolean(textOf('text').trim())
+    : Boolean(textOf('name').trim() && (!fresh || textOf('slug').trim()) && textOf('when').trim() && textOf('text').trim()));
+
+  return <DraftEditor {...session} draft={draft} builtin={builtin} kind="技能"
+    title={fresh ? '新建技能' : `编辑「${titleName}」`}
+    untouchedLabel={fresh ? '还是空的' : '还没改动'}
+    dropLabel={skillDropLabel(draft)}
+    editing={editing} ready={ready} reload={reload} latestDraft={latestDraft}
     onSave={save} onDrop={onDrop} onRestart={onRestart} onBack={onBack}>
-    <section className="agents-fixed-name">
-      <h2>名字和什么时候用</h2>
-      <p>{name}（<code>{id}</code>）</p>
-      <p>{when}</p>
-      <small>这两项不能改，一直跟官方：AI 靠它们找到这个技能。</small>
+    {problem ? <ErrorDetail className="desktop-form-error">{`设置读不出来：${problem}。让 AI 改好，或者放弃这份草稿。`}</ErrorDetail>
+      : builtin && skill ? <section className="agents-fixed-name">
+        <h2>名字和什么时候用</h2>
+        <p>{skill.name}（<code>{skill.id}</code>）</p>
+        <p>{skill.when}</p>
+        <small>这两项不能改，一直跟官方：AI 靠它们找到这个技能。</small>
+      </section>
+      : <>
+        <section><h2>名字</h2>{input('name', '名字', { placeholder: '比如：接口变更核对', maxLength: 60 })}</section>
+        {fresh ? <section>
+          <h2>调用名</h2>
+          {input('slug', '调用名', { placeholder: '小写字母、数字、连字符，比如 api-check', maxLength: 64 })}
+          <small className="agents-note">存了以后不能改；AI 和技能目录都按它识别。</small>
+        </section> : <section className="agents-fixed-name">
+          <h2>调用名</h2>
+          <p><code>{id}</code></p>
+          <small>保存以后不能改。</small>
+        </section>}
+        <section>
+          <h2>什么时候用</h2>
+          {longText('when', '什么时候用', '遇到什么情况时，AI 要照这个技能做', {
+            className: 'pf-inline-input skills-when-input', rows: 2, maxLength: 1024,
+          })}
+        </section>
+      </>}
+    <section className="skills-text">
+      <h2>正文</h2>
+      {longText('text', '正文', fresh ? '按先后写清怎么做、交出什么' : undefined)}
     </section>
-    <section className="skills-text"><h2>正文</h2>{editing.longText('text', '正文')}</section>
   </DraftEditor>;
 }

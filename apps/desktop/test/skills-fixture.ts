@@ -22,6 +22,11 @@ export const content = (page: Page) => editor(page).getByRole('article', { name:
 export const text = (page: Page) => content(page).getByRole('textbox', { name: '正文', exact: true });
 export const message = (page: Page) => editor(page).getByRole('textbox', { name: '消息', exact: true });
 export const head = (page: Page, name: string) => editor(page).locator('header').getByRole('button', { name, exact: true });
+export const saveMenu = (page: Page) => page.getByRole('menu', { name: '保存方式', exact: true });
+export async function saveAs(page: Page, choice: '覆盖' | '新版本') {
+  await head(page, '保存').click();
+  await saveMenu(page).getByRole('menuitem', { name: new RegExp(`^${choice}`) }).click();
+}
 export const state = (page: Page) => editor(page).locator('header').getByRole('status');
 export const told = (page: Page, said: string) => expect(page.getByRole('status').filter({ hasText: said })).toHaveText(said);
 

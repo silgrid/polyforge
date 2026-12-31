@@ -54,7 +54,6 @@ export type LaneEntry = LaneVersion & {
   source: LaneSource;
   hash?: string;
   builtin?: boolean;
-  readonly?: boolean;
   customized?: boolean;
   news?: boolean;
   versionLabel?: string;
@@ -72,7 +71,6 @@ export type LaneRead = {
   pin: LanePin;
   hash: string;
   builtin: boolean;
-  readonly: boolean;
   customized?: boolean;
   news?: boolean;
   versionLabel: string;
