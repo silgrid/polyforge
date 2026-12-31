@@ -10,7 +10,7 @@ import { onDutyRow } from '../LiaisonRestart.tsx';
 import { workSummary } from '../../StartedSessions.tsx';
 import type { AgentStart } from '../ProjectRows.tsx';
 import type { DraftEditorHost } from '../../versions/DraftEditor.tsx';
-import { inUseText, versionName } from '../../versions/VersionHistory.tsx';
+import { savedToast } from '../../versions/VersionHistory.tsx';
 import { AgentDetail } from './AgentDetail.tsx';
 import { AgentEditor, draftName, dropLabel } from './AgentEditor.tsx';
 import { AgentFace } from './AgentFace.tsx';
@@ -79,11 +79,10 @@ export function AgentsPage({ client, icon: Icon, onStart, onTalk, asked, onAsked
     {draft ? <div className="agents-content agents-content-editor">
       <AgentEditor key={draft.id} draft={draft} builtin={builtin} fixed={fixed} change={change} reload={reload} latestDraft={() => latestDraft(draft.id)} {...settings} {...lock(draft.id)} hostHandover={handover} ensureSession={ensureSession} renderSession={renderSession}
         sessionShare={sessionShare} onSessionShare={onSessionShare} onDrop={() => dropping.ask(draft)} onRestart={writesDone => restarting.ask({ ...draft, writesDone })}
-        onSaved={({ overwrite, version, newVersion }) => {
+        onSaved={saved => {
           setEditing(undefined);
           setSelected(draft.id);
-          toast(overwrite && version ? `已覆盖 ${versionName({ builtin }, version)}。`
-            : newVersion ? `已保存，${inUseText({ builtin }, newVersion)}` : '已保存。');
+          toast(savedToast({ builtin }, saved, '已保存。'));
         }} onBack={() => {
           setEditing(undefined);
           if (page.current!.clientWidth < 760) back();

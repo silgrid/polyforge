@@ -11,11 +11,11 @@ const home = '/workspace/polyforge';
 type Json = Record<string, unknown>;
 const phoneAgent = 'Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36';
 
-type FakeLane = { id?: string; name: string; builtin: boolean; customized?: boolean; news?: boolean; versionLabel: string; hash: string; header: any; files: Record<string, string>; pending?: boolean; error?: string };
+type FakeLane = { id?: string; name: string; builtin: boolean; customized?: boolean; news?: boolean; versionLabel: string; hash: string; header: any; files: Record<string, string>; trial?: string; pending?: boolean; error?: string };
 type FakeCopy = { id: string; kind: 'new' | 'edit' | 'clone'; baseHash: string; lastSavedName?: string; began?: string; builtin?: boolean; canOverwrite?: boolean; nextVersion?: string; moved?: boolean; createdAt: string;
   files: Record<string, string>; hash: string; headerHint?: any; name?: string; summary?: string; errors?: string[] };
 type FakeOptions = { noLanes?: boolean; workspaces?: Json[] | 'unreadable'; defaultModels?: string[]; buildModels?: string[]; bareLane?: boolean; noneAcceptanceLane?: boolean; brokenLanes?: boolean;
-  customizedDevelop?: { news?: boolean };
+  customizedDevelop?: { news?: boolean }; teamPublished?: boolean; teamTrial?: string;
   removeConflictOnce?: boolean;
   writeConflictTimes?: number; writeBusyTimes?: number; discardPendingOnce?: boolean; saveConflictOnce?: boolean;
   copies?: Json[]; versions?: Record<string, Json[]>; versionContent?: Record<string, Json>; pendingLane?: boolean;
@@ -68,6 +68,10 @@ async function fakeHost(page: Page, options: FakeOptions = {}) {
     }
     const local = seedLane('team-review', false, '检查', teamSteps, '3', 'c');
     local.id = 'wf_1111111111111111';
+    if (options.teamTrial !== undefined) {
+      local.trial = options.teamTrial;
+      local.files['LANE.md'] = `---\nformat: 1\nlane: "team-review"\nsummary: "检查"\nsteps: ${JSON.stringify(teamSteps)}\n---\n正文内容`;
+    }
     if (options.pendingLane) { local.pending = true; local.versionLabel = '待完成保存'; }
     lanes.set('team-review', local);
     if (options.bareLane) lanes.set('bare', { name: 'bare', builtin: false, versionLabel: '1', hash: `sha256:${'d'.repeat(64)}`,
@@ -87,6 +91,7 @@ async function fakeHost(page: Page, options: FakeOptions = {}) {
   const readOf = (lane: FakeLane) => ({ files: lane.files, header: lane.header,
     pin: { source: lane.builtin ? 'factory' : 'workspace', name: lane.name, version: lane.builtin ? 1 : 0, hash: lane.hash },
     hash: lane.hash, builtin: lane.builtin, ...(lane.customized ? { customized: true } : {}), ...(lane.news ? { news: true } : {}),
+    ...(lane.trial !== undefined ? { trial: lane.trial } : {}),
     versionLabel: lane.versionLabel });
   const control = { versionsError: false, versionContentError: false };
   let conflictDone = false, discardConflictDone = false, startConflictDone = false;
@@ -129,18 +134,26 @@ async function fakeHost(page: Page, options: FakeOptions = {}) {
       steps: noSteps ? [] : prev?.steps?.length ? prev.steps : [{ id: 'work', run: 'session' }] };
     return { header, errors, name: lane || undefined, summary: summary || undefined };
   };
+  const isCopyMoved = (copy: FakeCopy) => {
+    if (copy.moved) return true;
+    if (copy.kind !== 'edit' || !copy.lastSavedName) return false;
+    const lane = lanes.get(copy.lastSavedName);
+    if (!lane || lane.error) return false;
+    return copy.began !== undefined ? lane.builtin || lane.versionLabel !== copy.began : !lane.builtin;
+  };
   const copyView = (copy: FakeCopy) => {
     const parsed = parseCopy(copy);
     const errors = copy.errors ?? parsed.errors;
     const name = copy.name ?? parsed.name;
     const summary = copy.summary ?? parsed.summary;
+    const moved = isCopyMoved(copy);
     return { id: copy.id, kind: copy.kind, baseHash: copy.baseHash,
       ...(copy.lastSavedName !== undefined ? { lastSavedName: copy.lastSavedName } : {}),
       ...(copy.began !== undefined ? { began: copy.began } : {}),
       ...(copy.builtin ? { builtin: true } : {}),
-      ...(copy.canOverwrite !== undefined ? { canOverwrite: copy.canOverwrite } : {}),
+      ...(copy.canOverwrite !== undefined ? { canOverwrite: moved ? false : copy.canOverwrite } : {}),
       ...(copy.nextVersion !== undefined ? { nextVersion: copy.nextVersion } : {}),
-      ...(copy.moved ? { moved: true } : {}),
+      ...(moved ? { moved: true } : {}),
       createdAt: copy.createdAt,
       files: copy.files, header: parsed.header, errors,
       ...(name !== undefined ? { name } : {}), ...(summary !== undefined ? { summary } : {}), hash: copy.hash };
@@ -184,13 +197,17 @@ async function fakeHost(page: Page, options: FakeOptions = {}) {
         const existing = [...copies.values()].find(copy => copy.kind === 'edit' && (copy.lastSavedName === sourceName || (lane.id !== undefined && copy.id === lane.id)));
         if (existing) return send(copyView(existing));
         const id = lane.id && !copies.has(lane.id) ? lane.id : `wf_${(++copySerial).toString(16).padStart(16, '0')}`;
-        const files = lane.error ? { ...lane.files } : { ...lane.files, 'LANE.md': laneMd(sourceName, lane.header.summary, lane.files['LANE.md']) };
+        const keepMd = lane.error || /^steps:/m.test(lane.files['LANE.md'] ?? '');
+        const files = keepMd
+          ? { ...lane.files, ...(lane.trial !== undefined ? { 'trial.yaml': lane.trial } : {}) }
+          : { ...lane.files, 'LANE.md': laneMd(sourceName, lane.header.summary, lane.files['LANE.md']), ...(lane.trial !== undefined ? { 'trial.yaml': lane.trial } : {}) };
         const hash = hashFiles(files);
         const isBuilt = Boolean(lane.builtin || lane.customized);
-        const canOverwrite = !lane.builtin && !lane.error;
+        const began = !lane.builtin && !lane.error ? lane.versionLabel : undefined;
+        const canOverwrite = !lane.builtin && !lane.error && !(options.teamPublished && sourceName === 'team-review');
         const nextVersion = lane.builtin ? '20261231.1' : /^\d+$/.test(lane.versionLabel) ? String(Number(lane.versionLabel) + 1) : '20261231.2';
         const copy: FakeCopy = { id, kind: 'edit', baseHash: hash,
-          lastSavedName: sourceName, ...(canOverwrite ? { began: lane.versionLabel } : {}),
+          lastSavedName: sourceName, ...(began ? { began } : {}),
           ...(isBuilt ? { builtin: true } : {}), canOverwrite, nextVersion,
           createdAt: new Date().toISOString(), files, hash, headerHint: lane.header };
         copies.set(copy.id, copy); return send(copyView(copy));
@@ -273,6 +290,9 @@ async function fakeHost(page: Page, options: FakeOptions = {}) {
         return send({ error: `工作流副本 ${copy.id} 待完成保存，请先重跑保存或删除`, code: 'lane-conflict' }, 409);
       }
       if (options.saveCopyError) return send({ error: options.saveCopyError, code: 'lane-conflict' }, 409);
+      if (body.overwrite && (!copy.canOverwrite || isCopyMoved(copy))) {
+        return send({ error: '当前不能覆盖，请存成新版本或重新编辑', code: 'lane-conflict' }, 409);
+      }
       const parsed = parseCopy(copy);
       const pendingLane = (copy.lastSavedName ? lanes.get(copy.lastSavedName) : undefined) ?? [...lanes.values()].find(item => item.id === copy.id);
       if (!parsed.header && pendingLane) {
@@ -394,7 +414,23 @@ async function fakeHost(page: Page, options: FakeOptions = {}) {
     }
     return send({error:pathname},404);
   });
-  return { bodies, requests, lanes, copies, control };
+  const useElsewhere = (name: string, versionKey?: string) => {
+    if (versionKey === undefined && officialDevelop && name === 'develop') {
+      lanes.set(name, { ...officialDevelop });
+      for (const row of versionsMap.get(name) ?? []) row.current = false;
+      return;
+    }
+    const content = versionContentMap.get(`${name}@${versionKey}`);
+    if (!content) throw new Error(`missing version ${name}@${versionKey}`);
+    const prev = lanes.get(name);
+    const customized = Boolean(prev?.builtin || prev?.customized);
+    lanes.set(name, {
+      name, builtin: false, ...(customized ? { customized: true } : {}), versionLabel: versionKey!,
+      hash: content.hash, header: content.header, files: content.files, ...(prev?.id ? { id: prev.id } : {}),
+    });
+    for (const row of versionsMap.get(name) ?? []) row.current = row.label === versionKey;
+  };
+  return { bodies, requests, lanes, copies, control, useElsewhere };
 }
 let vite: Awaited<ReturnType<typeof viteHarness>>;
 let url: string;
@@ -1347,7 +1383,7 @@ test('history refreshes when resave changes the lane entry', async ({ page }) =>
   await expect.poll(reads).toBeGreaterThan(before);
 });
 
-test('历史版本: latest label for a repeated hash, view content, compare with current and start editing', async ({ page }) => {
+test('历史版本: lists every version even for a repeated hash, view content, compare with current and start editing', async ({ page }) => {
   const hashA = versionHash('a'), hashB = versionHash('b');
   const versions = [
     { label: '20261219.1', hash: hashA, savedAt: versionDate('20261219.1') },
@@ -1553,6 +1589,133 @@ test('built-in workflow official update shows diff, keeps mine, or switches to o
   await expect(notice).toHaveCount(0);
   await expect(group(page).getByRole('button', { name: /^develop/ })).toContainText('改过');
 });
+
+test('a version switched elsewhere while editing is detected on save, and 重新编辑 confirms before resetting', async ({ page }) => {
+  const hashA = versionHash('a');
+  const host = await fakeHost(page, {
+    versions: { 'team-review': [{ label: '20261219.1', hash: hashA, savedAt: versionDate('20261219.1') }] },
+    versionContent: { 'team-review@20261219.1': oldVersionContent('20261219.1', hashA) },
+  });
+  await page.goto(url);
+  await group(page).getByRole('button', { name: /^team-review/ }).click();
+  await detailPane(page).getByRole('button', { name: '编辑', exact: true }).click();
+  const written = page.waitForResponse(response => response.request().method() === 'PUT' && response.url().includes('/api/lanes/copies/'));
+  await editor(page).getByRole('textbox', { name: '工作流说明' }).fill('改过的检查');
+  await written;
+  host.useElsewhere('team-review', '20261219.1');
+  const movedNotice = editor(page).getByRole('region', { name: '在用的内容换过了' });
+  await expect(movedNotice).toHaveCount(0);
+  await editor(page).getByRole('button', { name: '保存', exact: true }).click();
+  await expect(movedNotice).toContainText('开始编辑以后，在用的内容换过了。');
+  await expect(editor(page).getByRole('button', { name: '保存', exact: true })).toBeDisabled();
+
+  await movedNotice.getByRole('button', { name: '重新编辑' }).click();
+  const ask = page.getByRole('dialog');
+  await expect(ask).toContainText('没保存的修改会删掉，从现在在用的内容开始');
+  await ask.getByRole('button', { name: '取消' }).click();
+  await expect(ask).toHaveCount(0);
+  await expect(editor(page).getByRole('textbox', { name: '工作流说明' })).toHaveValue('改过的检查');
+
+  await movedNotice.getByRole('button', { name: '重新编辑' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: '重新编辑' }).click();
+  await expect(movedNotice).toHaveCount(0);
+  await expect(editor(page).getByRole('textbox', { name: '工作流说明' })).toHaveValue('旧检查');
+});
+
+test('a version switched elsewhere supports 存成新版本 and lane-conflict during confirmSave refreshes copy', async ({ page }) => {
+  const hashA = versionHash('a');
+  const host = await fakeHost(page, {
+    versions: { 'team-review': [{ label: '20261219.1', hash: hashA, savedAt: versionDate('20261219.1') }] },
+    versionContent: { 'team-review@20261219.1': oldVersionContent('20261219.1', hashA) },
+  });
+  await page.goto(url);
+  await group(page).getByRole('button', { name: /^team-review/ }).click();
+  await detailPane(page).getByRole('button', { name: '编辑', exact: true }).click();
+  const written = page.waitForResponse(response => response.request().method() === 'PUT' && response.url().includes('/api/lanes/copies/'));
+  await editor(page).getByRole('textbox', { name: '工作流说明' }).fill('改过的检查');
+  await written;
+
+  await editor(page).getByRole('button', { name: '保存', exact: true }).click();
+  const menu = page.getByRole('menu', { name: '保存方式', exact: true });
+  await menu.getByRole('menuitem', { name: /^覆盖/ }).click();
+  const ask = page.getByRole('dialog', { name: '保存 team-review？' });
+  await expect(ask).toContainText('覆盖 v3');
+  host.useElsewhere('team-review', '20261219.1');
+  await ask.getByRole('button', { name: '确认保存' }).click();
+  const movedNotice = editor(page).getByRole('region', { name: '在用的内容换过了' });
+  await expect(movedNotice).toContainText('开始编辑以后，在用的内容换过了。');
+
+  await movedNotice.getByRole('button', { name: '存成新版本' }).click();
+  const nextAsk = page.getByRole('dialog', { name: '保存 team-review？' });
+  await expect(nextAsk).toContainText('存成新版本 v4');
+  await nextAsk.getByRole('button', { name: '确认保存' }).click();
+  await expect(editor(page)).toHaveCount(0);
+  await expect(detailPane(page)).toContainText('改过的检查');
+  expect(host.bodies.filter(item => item.path.endsWith('/save')).at(-1)?.body).toEqual({});
+});
+
+test('saving with no changes leaves the editor directly without menu or diff dialog', async ({ page }) => {
+  const { bodies } = await fakeHost(page);
+  await page.goto(url);
+  await group(page).getByRole('button', { name: /^team-review/ }).click();
+  await detailPane(page).getByRole('button', { name: '编辑', exact: true }).click();
+  await editor(page).getByRole('button', { name: '保存', exact: true }).click();
+  await expect(editor(page)).toHaveCount(0);
+  await expect(page.getByRole('menu', { name: '保存方式', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(bodies.filter(item => item.path.endsWith('/save'))).toEqual([]);
+});
+
+test('editing only trial.yaml on a local workflow skips the save dropdown', async ({ page }) => {
+  await fakeHost(page, { teamTrial: 'normal: [build]\n' });
+  await page.goto(url);
+  await group(page).getByRole('button', { name: /^team-review/ }).click();
+  await detailPane(page).getByRole('button', { name: '编辑', exact: true }).click();
+  await editor(page).getByRole('button', { name: 'trial.yaml', exact: true }).click();
+  await editor(page).getByRole('textbox', { name: 'trial.yaml 内容' }).fill('normal: [build, review]\n');
+  await editor(page).getByRole('button', { name: '保存', exact: true }).click();
+  await expect(page.getByRole('menu', { name: '保存方式', exact: true })).toHaveCount(0);
+  const ask = page.getByRole('dialog', { name: '保存 team-review？' });
+  await expect(ask).toContainText('说明 trial.yaml 第 1 行');
+  await ask.getByRole('button', { name: '确认保存' }).click();
+  await expect(editor(page)).toHaveCount(0);
+});
+
+test('a custom workflow that cannot overwrite still opens the save dropdown with 新版本 only', async ({ page }) => {
+  await fakeHost(page, { teamPublished: true });
+  await page.goto(url);
+  await group(page).getByRole('button', { name: /^team-review/ }).click();
+  await detailPane(page).getByRole('button', { name: '编辑', exact: true }).click();
+  await editor(page).getByRole('textbox', { name: '工作流说明' }).fill('公开发布后修改');
+  await editor(page).getByRole('button', { name: '保存', exact: true }).click();
+  const menu = page.getByRole('menu', { name: '保存方式', exact: true });
+  await expect(menu.getByRole('menuitem')).toHaveText(['新版本v4']);
+  await expect(menu).not.toContainText('保留官方原版');
+  await menu.getByRole('menuitem', { name: /^新版本/ }).click();
+  const ask = page.getByRole('dialog', { name: '保存 team-review？' });
+  await expect(ask).toContainText('存成新版本 v4');
+  await ask.getByRole('button', { name: '确认保存' }).click();
+  await expect(editor(page)).toHaveCount(0);
+});
+
+for (const from of ['notice', 'dialog'] as const) {
+  test(`built-in workflow official update 改用官方 works from ${from}`, async ({ page }) => {
+    await fakeHost(page, { customizedDevelop: { news: true } });
+    await page.goto(url);
+    await group(page).getByRole('button', { name: /^develop/ }).click();
+    const notice = detailPane(page).getByRole('region', { name: '官方有更新' });
+    if (from === 'notice') {
+      await notice.getByRole('button', { name: '改用官方' }).click();
+    } else {
+      await notice.getByRole('button', { name: '看改了什么' }).click();
+      await page.getByRole('dialog', { name: '「develop」官方有更新' }).getByRole('button', { name: '改用官方' }).click();
+    }
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(notice).toHaveCount(0);
+    await expect(detailPane(page).locator('.wf-detail-head .pf-tag')).toHaveText(['内置', '官方']);
+    await expect(page.locator('.desktop-toast')).toContainText('现在用的是官方。你改的都在「历史版本」里。');
+  });
+}
 
 test.describe('on a phone, history is readable but copies and edit entries are absent', () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, userAgent: phoneAgent });

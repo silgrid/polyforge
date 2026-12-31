@@ -57,8 +57,7 @@
   font-size: calc(12px * var(--pf-ui-scale, 1));
   line-height: 1.4;
 }
-html[data-handheld] .pf-save-menu { min-width: 224px; padding: 6px; }
-html[data-handheld] .pf-save-item { min-height: 48px; padding: 9px 12px; align-content: center; }
 @media (pointer: coarse) {
+  .pf-save-menu { min-width: 224px; padding: 6px; }
   .pf-save-item { min-height: 48px; padding: 9px 12px; align-content: center; }
 }

@@ -55,12 +55,18 @@ export function createDraftStore<Reply, Change>(host: Host<Reply, Change>) {
 
 const still = () => () => {};
 
-export function useDraftStore<Reply, Change>(store: DraftStore<Reply, Change> | undefined, none: State<Reply>) {
+export function useDraftStore<Reply extends { drafts: readonly { id: string }[] }, Change>(
+  store: DraftStore<Reply, Change> | undefined,
+  none: State<Reply>,
+) {
   const state = useSyncExternalStore(store?.subscribe ?? still, store?.snapshot ?? (() => none));
   const lost = useReadAgain(() => reload());
   const reload = useCallback(() => { void store?.read(lost); }, [store, lost]);
   useEffect(reload, [reload]);
   const change = useCallback(async (input: Change) => store?.change(input), [store]);
-  const snapshot = useCallback(() => store?.snapshot().reply, [store]);
-  return { ...state, change, reload, snapshot };
+  const latestDraft = useCallback(
+    (id: string) => store?.snapshot().reply.drafts.find(row => row.id === id) as Reply['drafts'][number] | undefined,
+    [store],
+  );
+  return { ...state, change, reload, latestDraft };
 }

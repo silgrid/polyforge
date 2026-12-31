@@ -3,7 +3,7 @@ import type { ComponentType } from 'react';
 import type { Skill, SkillDraft } from '@polyforge/contract';
 import { Button, ConfirmActionDialog, ErrorDetail, ListSearch, toast, useAction, useConfirmAction } from '@polyforge/ui/kit/components';
 import type { DraftEditorHost } from '../../versions/DraftEditor.tsx';
-import { inUseText, versionName } from '../../versions/VersionHistory.tsx';
+import { savedToast } from '../../versions/VersionHistory.tsx';
 import { skillTexts, useSkills } from '../skills.ts';
 import { SkillDetail } from './SkillDetail.tsx';
 import { SkillEditor, skillDraftName, skillDropLabel } from './SkillEditor.tsx';
@@ -48,11 +48,10 @@ export function SkillsPage({ icon: Icon, ...session }: DraftEditorHost & { icon:
     setEditing(opened?.saved);
   });
 
-  function saved(builtin: boolean, { id, overwrite, version, newVersion }: SkillSaved) {
+  function saved(builtin: boolean, result: SkillSaved) {
     setEditing(undefined);
-    if (id) setSelected(id);
-    toast(overwrite && version ? `已覆盖 ${versionName({ builtin }, version)}。`
-      : newVersion ? `已保存，${inUseText({ builtin }, newVersion)}` : '没有改动，不多一个版本。');
+    if (result.id) setSelected(result.id);
+    toast(savedToast({ builtin }, result, '没有改动，不多一个版本。'));
   }
 
   function leave() {

@@ -421,7 +421,16 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     pin: { source: lane.source, name: lane.name, version: lane.version, hash: lane.hash }, hash: lane.hash,
     builtin: lane.builtin, versionLabel: lane.versionLabel, trial: fixtureLaneTrialFile() });
   const fixtureLaneTrialFile = () => fixtureLaneTrial.missing ? undefined : 'normal: [work]\n';
-  const fixtureCopyView = () => fixtureLaneCopy && (({ name, header }) => ({ ...fixtureLaneCopy, header, errors: [], name, summary: header.summary }))(fixtureLane(fixtureLaneCopy.lastSavedName));
+  const fixtureCopyView = () => fixtureLaneCopy && (({ name, header, builtin, versionLabel }) => ({
+    ...fixtureLaneCopy,
+    header,
+    errors: [],
+    name,
+    summary: header.summary,
+    ...(builtin ? { builtin: true } : { began: versionLabel }),
+    canOverwrite: !builtin,
+    nextVersion: String(Number(versionLabel) + 1),
+  }))(fixtureLane(fixtureLaneCopy.lastSavedName));
   let previewPorts;
   let previewDown;
   let previewDenied;
@@ -1640,8 +1649,9 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
         if (/^\/api\/lanes\/copies\/wf_[0-9a-f]+\/save$/.test(pathname) && method === 'POST') {
           const lane = fixtureLane(fixtureLaneCopy?.lastSavedName);
           const { files, hash } = fixtureLaneCopy ?? { files: fixtureLaneFilesOf(lane), hash: lane.hash };
-          Object.assign(lane, { files, hash, versionLabel: String(Number(lane.versionLabel) + 1) });
-          fixtureLaneVersions.push({ name: lane.name, label: lane.versionLabel, hash, savedAt: new Date().toISOString(), files, header: lane.header });
+          const label = input?.overwrite ? lane.versionLabel : String(Number(lane.versionLabel) + 1);
+          Object.assign(lane, { files, hash, versionLabel: label });
+          if (!input?.overwrite) fixtureLaneVersions.push({ name: lane.name, label, hash, savedAt: new Date().toISOString(), files, header: lane.header });
           fixtureLaneCopy = null;
           return json(response, fixtureLaneRead(lane));
         }

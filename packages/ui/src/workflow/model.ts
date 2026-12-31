@@ -1,8 +1,12 @@
-import { LANE_AGENT_FILE, errorText, scriptOf, type LaneAgent, type LaneEntry, type LaneFiles, type LaneHeader, type LaneStep } from '@polyforge/contract';
+import { LANE_AGENT_FILE, errorText, scriptOf, type LaneAgent, type LaneEntry, type LaneFiles, type LaneHeader, type LaneRead, type LaneStep } from '@polyforge/contract';
 import { parseAgent, splitHead } from '@polyforge/workflow/model';
 import { HttpError } from '../kit/requests/index.ts';
 export function versionText(value: string | undefined) {
   if (!value) return '版本未知'; return /^\d+$/.test(value) ? `v${value}` : value;
+}
+export function laneVersionName(builtin: boolean | undefined, label: string | undefined) {
+  if (label === 'official') return '官方';
+  return builtin ? `本地 ${versionText(label)}` : versionText(label);
 }
 export type VersionRecord = { label: string; hash: string };
 const hashHex = (value: string) => value.replace(/^sha256:/i, '').toLowerCase();
@@ -56,6 +60,16 @@ export function runText(step: LaneStep): string {
 }
 export { stepUsesSession } from '@polyforge/contract';
 export type ContentDiff = { name?: string; summary?: string; header: LaneHeader; body?: string; agent?: string; files: LaneFiles };
+export function contentDiff(content: Pick<LaneRead, 'header' | 'files'>): ContentDiff {
+  return {
+    name: content.header.lane,
+    summary: content.header.summary,
+    header: content.header,
+    body: laneBody(content.files),
+    agent: content.files[LANE_AGENT_FILE],
+    files: briefFiles(content.files),
+  };
+}
 export const agentAccess = { 'allow-all': '全部放行（默认）', look: '只看' } as const;
 export const piDefault = 'Pi 默认模型';
 const modelsText = (models?: readonly string[]) => {

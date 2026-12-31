@@ -87,7 +87,7 @@ export function DraftEditor({ draft, builtin, kind, title, untouchedLabel, dropL
       </div>
     </header>
     {saving.error && (!moved || saving.failed === 'anyway') && <ErrorDetail className="desktop-form-error">{saving.error}</ErrorDetail>}
-    {moved && <section className="agents-notice" aria-label="在用的内容换过了">
+    {moved && <section className="pf-notice" aria-label="在用的内容换过了">
       <span role="status">开始编辑以后，在用的内容换过了。</span>
       <div>
         <Button size="small" disabled={busy || saving.busy} onClick={() => onRestart(writesDone)}>重新编辑</Button>

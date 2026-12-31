@@ -55,14 +55,16 @@ export function SaveMenu({ dropdown, busy, disabled, 'aria-describedby': describ
   }
 
   return <>
-    {dropdown ? <Button ref={trigger} kind="primary" className="pf-save-trigger" busy={busy} disabled={disabled}
-      aria-describedby={describedBy} aria-haspopup="menu" aria-expanded={Boolean(menu)} aria-controls={menu ? menuId : undefined}
-      onPointerDown={() => { wasOpen.current = Boolean(menu); }}
-      onKeyDown={onKeyDown}
+    <Button ref={trigger} kind="primary" className={dropdown ? 'pf-save-trigger' : undefined} busy={busy} disabled={disabled}
+      aria-describedby={describedBy}
+      aria-haspopup={dropdown ? 'menu' : undefined}
+      aria-expanded={dropdown ? Boolean(menu) : undefined}
+      aria-controls={dropdown && menu ? menuId : undefined}
+      onPointerDown={dropdown ? () => { wasOpen.current = Boolean(menu); } : undefined}
+      onKeyDown={dropdown ? onKeyDown : undefined}
       onClick={() => void open()}>
-      <span>保存</span><DownIcon className="shell-icon pf-save-caret" strokeWidth={1.5} />
-    </Button> : <Button ref={trigger} kind="primary" busy={busy} disabled={disabled}
-      aria-describedby={describedBy} onClick={() => void open()}>保存</Button>}
+      {dropdown ? <><span>保存</span><DownIcon className="shell-icon pf-save-caret" strokeWidth={1.5} /></> : '保存'}
+    </Button>
     {menu && trigger.current && <MenuPopup id={menuId} anchor={trigger.current} label="保存方式" prefer="below" align="end"
       className="pf-save-menu" onClose={close}>
       {menu.overwrite && <button type="button" role="menuitem" className="pf-save-item" onClick={() => choose(true)}>

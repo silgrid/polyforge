@@ -25,9 +25,8 @@ const store = createDraftStore<SkillsReply, SkillChange>({
 });
 
 export function useSkills() {
-  const { reply, snapshot, ...rest } = useDraftStore(store, store.snapshot());
-  const latestDraft = (id: string) => snapshot()?.drafts.find(row => row.id === id);
-  return { ...reply, ...rest, latestDraft };
+  const { reply, ...rest } = useDraftStore(store, store.snapshot());
+  return { ...reply, ...rest };
 }
 
 export const readVersions = (id: string, signal: AbortSignal) =>

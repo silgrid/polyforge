@@ -168,6 +168,7 @@ test('编辑副本里先写入刚打的字再试跑；再改就收起旧结果',
   await expect(editor(page).getByRole('textbox', { name: 'trial.yaml 内容' })).toHaveValue('normal: [work]\n');
   await expect(editor(page).getByRole('heading', { name: '预览' })).toHaveCount(0);
   await editor(page).getByRole('button', { name: '保存', exact: true }).click();
+  await page.getByRole('menu', { name: '保存方式', exact: true }).getByRole('menuitem', { name: /^新版本/ }).click();
   await expect(page.getByRole('list', { name: '保存差异' }).getByRole('listitem')).toHaveText(['正文 第 1 行：正文 → 又改了']);
 });
 

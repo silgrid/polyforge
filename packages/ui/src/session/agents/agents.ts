@@ -35,7 +35,6 @@ function storeOf(client: AgentsClient) {
 export function useAgents(client: AgentsClient | undefined): Read & {
   error?: string; change: ChangeAgent; reload(): void; latestDraft: (id: string) => AgentDraft | undefined;
 } {
-  const { reply, snapshot, ...rest } = useDraftStore(client && storeOf(client), unread);
-  const latestDraft = (id: string) => snapshot()?.drafts.find(row => row.id === id);
-  return { ...reply, ...rest, latestDraft };
+  const { reply, ...rest } = useDraftStore(client && storeOf(client), unread);
+  return { ...reply, ...rest };
 }

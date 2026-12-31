@@ -97,6 +97,7 @@ test('the start agent is changed in the edit page: the preview tells it alone, s
   await expect(startAgent(page).locator('.pf-settings-candidates > li')).toHaveCount(2);
 
   await page.getByRole('button', { name: '保存', exact: true }).click();
+  await page.getByRole('menu', { name: '保存方式', exact: true }).getByRole('menuitem', { name: /^新版本/ }).click();
   const ask = page.getByRole('dialog', { name: '保存 team？' });
   await expect(ask.getByRole('listitem')).toHaveText(['启动智能体的模型：pi:fixture/swift → pi:fixture/swift，再 pi:gateway-fixture/swift',
     '启动智能体的权限：只看 → 全部放行（默认）', '启动智能体的提示词 第 1 行：先跑测试。 → 先跑测试，再开工 。']);
@@ -167,6 +168,7 @@ test('a start agent told to use no model of its own keeps saying so when its pro
   await expect.poll(() => written.at(-1)).toBe('---\nmodels: []\n---\n先跑测试，再开工。');
   await startAgent(page).getByRole('button', { name: '改回跟随主机', exact: true }).click();
   await page.getByRole('button', { name: '保存', exact: true }).click();
+  await page.getByRole('menu', { name: '保存方式', exact: true }).getByRole('menuitem', { name: /^新版本/ }).click();
   await expect(page.getByRole('dialog', { name: '保存 team？' }).getByRole('listitem').first()).toHaveText('启动智能体的模型：Pi 默认模型 → 跟随主机');
 });
 

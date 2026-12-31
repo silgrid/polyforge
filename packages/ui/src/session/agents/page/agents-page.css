@@ -83,10 +83,6 @@
 .liaison-restart > ol { display: flex; flex: 1 1 100%; flex-wrap: wrap; gap: 4px 14px; margin: 0; font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .liaison-restart > .desktop-form-error { flex: 1 1 100%; }
 
-.agents-notice { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 8px 8px 8px 14px; border-radius: var(--r12); background: var(--blue-bg); font-size: calc(13px * var(--pf-ui-scale, 1)); }
-.agents-notice > span { flex: 1 1 180px; min-width: 0; }
-.agents-notice > div { display: flex; flex-wrap: wrap; gap: 6px; margin-inline-start: auto; }
-
 .agents-history > ol { margin: 0; padding: 0; list-style: none; }
 .agents-history li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-width: 0; padding: 8px 14px; }
 .agents-history li + li { border-top: var(--hair) solid var(--line); }

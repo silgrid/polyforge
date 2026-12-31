@@ -270,7 +270,10 @@ export function WorkflowPage({ lanes, workspaces, blocked, registerUnsaved, ensu
                 selectSaved(read);
                 closeEditor();
               }}
-              onDiscarded={closeEditor} onBack={closeEditor}
+              onDiscarded={error => {
+                closeEditor();
+                if (error) setPageError(error);
+              }} onBack={closeEditor}
               onRestart={nextCopyId => openEditor(nextCopyId, editing.title)}
               onAskTrial={addToDraft && ((sessionId, trial) => addToDraft(sessionId, trialPrompt(trial)))} />
           : <>

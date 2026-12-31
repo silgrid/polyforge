@@ -6,7 +6,7 @@ import { Button, Dialog, ErrorDetail, Field, SafeSessionMarkdown, SaveMenu, type
 import { failedText } from '../kit/host-login.ts';
 import { HttpError } from '../kit/requests/index.ts';
 import { LaneGraph } from './graph.tsx';
-import { briefFiles, diffContent, laneBodyText, pendingSave, runningConflict, versionText, type ContentDiff } from './model.ts';
+import { briefFiles, diffContent, laneBodyText, laneVersionName, pendingSave, runningConflict, type ContentDiff } from './model.ts';
 import { TrialResult, useTrial } from './trial.tsx';
 
 const SAVE_DELAY_MS = 500;
@@ -23,16 +23,23 @@ function sameNonTrial(a: LaneFiles, b: LaneFiles) {
   const keysB = Object.keys(b).filter(path => path !== LANE_TRIAL_FILE);
   return keysA.length === keysB.length && keysA.every(path => a[path] === b[path]);
 }
-const saveLabel = (builtin: boolean | undefined, label: string) => builtin ? `本地 ${versionText(label)}` : versionText(label);
 const laneConflict = (caught: unknown) => caught instanceof HttpError && caught.status === 409 && caught.payload.code === 'lane-conflict' && !runningConflict(caught);
 const laneBroken = (caught: unknown) => caught instanceof HttpError && caught.payload.code === 'lane-invalid';
 
-type PreparedSave = { name: string; formal: boolean; diff?: string[] };
+type PreparedSave = { name: string; formal: boolean; diff?: string[]; overwriteLabel?: string; nextLabel?: string };
+type SaveInfo = PreparedSave & { overwrite: boolean; version?: string };
+
+function savePrompt(info: SaveInfo) {
+  const action = info.version ? (info.overwrite ? `覆盖 ${info.version}。` : `存成新版本 ${info.version}。`) : '';
+  if (info.diff) return `${action}保存前确认副本相对正式版本的差异：`;
+  if (info.formal) return `${action}正式版本现在打不开，没法列出差异；保存后换成这一份。`;
+  return '新建工作流：当前还没有正式版本，保存后将创建新版本。';
+}
 
 export function WorkflowCopyEditor({ client, copyId, busy, onDirty, onRunning, onSaved, onDiscarded, onBack, onRestart, onAskTrial, renderOwn }: {
   client: LaneClient; copyId: string; busy: boolean;
   onDirty?: (dirty: boolean) => void; onRunning?: () => void;
-  onSaved?: (read: LaneRead) => void; onDiscarded?: () => void; onBack?: () => void; onRestart?: (nextCopyId: string) => void;
+  onSaved?: (read: LaneRead) => void; onDiscarded?: (error?: string) => void; onBack?: () => void; onRestart?: (nextCopyId: string) => void;
   onAskTrial?: (trial: LaneTrial) => void;
   renderOwn?: (files: LaneFiles, edit: (path: string, content: string) => void, locked: boolean) => ReactNode;
 }) {
@@ -44,15 +51,15 @@ export function WorkflowCopyEditor({ client, copyId, busy, onDirty, onRunning, o
   const [error, setError] = useState('');
   const [conflict, setConflictState] = useState('');
   const [saving, setSaving] = useState(false);
+  const [restartOpen, setRestartOpen] = useState(false);
+  const [restartError, setRestartError] = useState('');
   const [restarting, setRestarting] = useState(false);
   const [reloadTick, setReloadTick] = useState(0);
   const [saveOpen, setSaveOpen] = useState(false);
-  const [saveInfo, setSaveInfo] = useState<PreparedSave & { overwrite: boolean }>();
-  const [saveError, setSaveError] = useState('');
-  const [savePending, setSavePending] = useState(false);
+  const [saveInfo, setSaveInfo] = useState<SaveInfo>();
+  const [saveError, setSaveError] = useState(''); const [savePending, setSavePending] = useState(false);
   const [discardOpen, setDiscardOpen] = useState(false);
-  const [discardError, setDiscardError] = useState('');
-  const [discardPending, setDiscardPending] = useState(false);
+  const [discardError, setDiscardError] = useState(''); const [discardPending, setDiscardPending] = useState(false);
   const [discardBusy, setDiscardBusy] = useState(false);
   const saveNote = useId();
   const alive = useRef(true);
@@ -207,33 +214,28 @@ export function WorkflowCopyEditor({ client, copyId, busy, onDirty, onRunning, o
     return { info, read, local };
   }
 
-  async function openSave(): Promise<SaveChoice | undefined> {
+  async function refreshCopy() {
+    const fresh = await client.readCopy(copyId);
+    copyRef.current = fresh;
+    if (alive.current) {
+      setCopy(fresh);
+      if (!pendingRef.current.size) {
+        filesRef.current = fresh.files;
+        setFiles(fresh.files);
+      }
+    }
+    return fresh;
+  }
+
+  async function runSaveStep<T>(work: () => Promise<T>): Promise<T | undefined> {
     if (busy || saving) return undefined;
-    setSaving(true); setSaveError(''); setSavePending(false); setError('');
+    setSaving(true);
+    setSaveError('');
+    setSavePending(false);
+    setError('');
     try {
       if (!await written('保存')) return undefined;
-      const current = copyRef.current;
-      if (!current || current.moved) return undefined;
-      const untouched = Boolean(current.lastSavedName && current.hash === current.baseHash && !pendingRef.current.size && current.header !== null);
-      if (untouched) {
-        onBack?.();
-        return undefined;
-      }
-      const { info, read, local } = await prepareDiff();
-      preparedRef.current = info;
-      const onlyTrial = Boolean(read && current.canOverwrite && sameNonTrial(read.files, local));
-      const direct = !current.lastSavedName || !read || onlyTrial || (!current.canOverwrite && !current.builtin);
-      if (direct) {
-        setSaveInfo({ ...info, overwrite: false });
-        setSaveOpen(true);
-        return undefined;
-      }
-      const next = current.nextVersion ?? versionText(current.began ?? '');
-      return {
-        next: saveLabel(current.builtin, next),
-        ...(current.canOverwrite && current.began && { overwrite: saveLabel(current.builtin, current.began) }),
-        ...(!current.canOverwrite && current.builtin && { note: '保留官方原版，不能覆盖' }),
-      };
+      return await work();
     } catch (caught) {
       setError(errorText(caught));
       return undefined;
@@ -242,55 +244,107 @@ export function WorkflowCopyEditor({ client, copyId, busy, onDirty, onRunning, o
     }
   }
 
+  async function openSave(): Promise<SaveChoice | undefined> {
+    return runSaveStep(async () => {
+      const current = await refreshCopy();
+      if (!current || current.moved) return undefined;
+      const untouched = Boolean(current.lastSavedName && current.hash === current.baseHash && !pendingRef.current.size && current.header !== null);
+      if (untouched) {
+        onBack?.();
+        return undefined;
+      }
+      const { info, read, local } = await prepareDiff();
+      const onlyTrial = Boolean(read && current.canOverwrite && sameNonTrial(read.files, local));
+      const direct = !current.lastSavedName || !read || onlyTrial;
+      const nextLabel = current.nextVersion ? laneVersionName(current.builtin, current.nextVersion) : undefined;
+      const overwriteLabel = current.canOverwrite && current.began ? laneVersionName(current.builtin, current.began) : undefined;
+      preparedRef.current = { ...info, overwriteLabel, nextLabel };
+      if (direct) {
+        const version = onlyTrial || !current.lastSavedName ? undefined : nextLabel;
+        setSaveInfo({ ...info, overwrite: false, ...(version ? { version } : {}) });
+        setSaveOpen(true);
+        return undefined;
+      }
+      return {
+        next: nextLabel ?? laneVersionName(current.builtin, current.nextVersion),
+        ...(overwriteLabel && { overwrite: overwriteLabel }),
+        ...(!current.canOverwrite && current.builtin && { note: '保留官方原版，不能覆盖' }),
+      };
+    });
+  }
+
   async function saveAsNewVersion() {
-    if (busy || saving) return;
-    setSaving(true); setSaveError(''); setSavePending(false); setError('');
-    try {
-      if (!await written('保存')) return;
+    await runSaveStep(async () => {
+      const current = await refreshCopy();
       const { info } = await prepareDiff();
-      setSaveInfo({ ...info, overwrite: false });
+      const version = current.nextVersion ? laneVersionName(current.builtin, current.nextVersion) : undefined;
+      setSaveInfo({ ...info, overwrite: false, ...(version ? { version } : {}) });
       setSaveOpen(true);
-    } catch (caught) {
-      setError(errorText(caught));
-    } finally {
-      setSaving(false);
-    }
+    });
   }
 
   function chooseSave(overwrite: boolean) {
-    if (!preparedRef.current) return;
-    setSaveInfo({ ...preparedRef.current, overwrite });
+    const prepared = preparedRef.current;
+    if (!prepared) return;
+    const version = overwrite ? prepared.overwriteLabel : prepared.nextLabel;
+    setSaveInfo({ ...prepared, overwrite, ...(version ? { version } : {}) });
     setSaveOpen(true);
   }
 
   async function confirmSave() {
     if (!copyRef.current || !saveInfo || saving) return;
-    setSaving(true); setSaveError(''); setSavePending(false);
+    setSaving(true);
+    setSaveError('');
+    setSavePending(false);
     try {
       const read = await client.saveCopy(copyRef.current.id, saveInfo.overwrite ? { overwrite: true } : undefined);
       if (!alive.current) return;
       setSaveOpen(false);
       onSaved?.(read);
     } catch (caught) {
-      if (alive.current) { setSavePending(pendingSave(caught)); setSaveError(failedText('保存失败', caught)); }
+      if (laneConflict(caught)) {
+        const fresh = await refreshCopy().catch(() => undefined);
+        if (!alive.current) return;
+        if (fresh?.moved) {
+          setSaveOpen(false);
+          return;
+        }
+      }
+      if (alive.current) {
+        setSavePending(pendingSave(caught));
+        setSaveError(failedText('保存失败', caught));
+      }
     } finally {
       if (alive.current) setSaving(false);
     }
   }
 
-  async function restartCopy() {
+  async function confirmRestart() {
     const current = copyRef.current;
     if (!current || !current.lastSavedName || restarting || busy) return;
-    setRestarting(true); setError('');
+    setRestarting(true);
+    setRestartError('');
     try {
-      clearTimer(); pendingRef.current.clear();
+      clearTimer();
+      pendingRef.current.clear();
+      await flushingRef.current;
       await client.discardCopy(current.id);
+    } catch (caught) {
+      if (alive.current) setRestartError(failedText('重新编辑失败', caught));
+      if (alive.current) setRestarting(false);
+      return;
+    }
+    try {
       const reopened = await client.openCopy({ kind: 'edit', name: current.lastSavedName, source: current.lastSavedName });
       if (!alive.current) return;
+      setRestartOpen(false);
       if (reopened.id !== current.id && onRestart) onRestart(reopened.id);
       else reloadLatest();
     } catch (caught) {
-      if (alive.current) setError(failedText('重新编辑失败', caught));
+      if (alive.current) {
+        setRestartOpen(false);
+        onDiscarded?.(failedText('重新编辑失败', caught));
+      }
     } finally {
       if (alive.current) setRestarting(false);
     }
@@ -325,15 +379,9 @@ export function WorkflowCopyEditor({ client, copyId, busy, onDirty, onRunning, o
   const paths = Object.keys(files).filter(path => path !== LANE_AGENT_FILE).sort((a, b) => a === 'LANE.md' ? -1 : b === 'LANE.md' ? 1 : a.localeCompare(b));
   const markdown = active.endsWith('.md');
   const locked = busy || saving || discardBusy || restarting || Boolean(conflict);
-  const dropdown = Boolean(copy.lastSavedName && dirty && !copy.moved && !invalidHeader && (copy.canOverwrite || copy.builtin));
+  const dropdown = Boolean(copy.lastSavedName && dirty && !copy.moved && !invalidHeader);
   const onFileInput = (path: string) => (event: ChangeEvent<HTMLTextAreaElement | HTMLInputElement>) => edit(path, event.target.value);
-  const editHeader = (field: 'lane' | 'summary', value: string) => {
-    const base = headerOf(laneMd) ?? headerDraft.current ?? copyRef.current?.header;
-    if (base) {
-      headerDraft.current = { ...base, [field]: value };
-      edit('LANE.md', formatLane(headerDraft.current, laneBodyText(laneMd)));
-    }
-  };
+  const editHeader = (field: 'lane' | 'summary', value: string) => { const base = headerOf(laneMd) ?? headerDraft.current ?? copyRef.current?.header; if (base) { headerDraft.current = { ...base, [field]: value }; edit('LANE.md', formatLane(headerDraft.current, laneBodyText(laneMd))); } };
 
   return <section className="wf-copy-editor" aria-label="副本编辑">
     <div className="wf-copy-status">
@@ -350,10 +398,10 @@ export function WorkflowCopyEditor({ client, copyId, busy, onDirty, onRunning, o
       </div>
     </div>
     {busy && <p className="wf-muted" role="status">会话回复中，表单只读，保存与放弃已禁用；回复结束后会重新读取副本。</p>}
-    {copy.moved && <section className="wf-notice" aria-label="在用的内容换过了">
+    {copy.moved && <section className="pf-notice" aria-label="在用的内容换过了">
       <span role="status">开始编辑以后，在用的内容换过了。</span>
       <div>
-        <Button size="small" disabled={busy || saving} busy={restarting} onClick={() => void restartCopy()}>重新编辑</Button>
+        <Button size="small" disabled={busy || saving} busy={restarting} onClick={() => { setRestartError(''); setRestartOpen(true); }}>重新编辑</Button>
         <Button size="small" busy={saving} disabled={locked || noSteps} onClick={() => void saveAsNewVersion()}>存成新版本</Button>
       </div>
     </section>}
@@ -377,13 +425,13 @@ export function WorkflowCopyEditor({ client, copyId, busy, onDirty, onRunning, o
             onChange={event => editHeader('lane', event.target.value)} />
         </Field>
         <Field label="说明">
-          <input aria-label="工作流说明" disabled={locked} value={header?.summary ?? ''} onChange={event => editHeader('summary', event.target.value)} />
+          <input aria-label="工作流说明" disabled={locked} value={header?.summary ?? ''} onChange={event => editHeader('summary', event.target.value)}/>
         </Field>
       </section>
-      <TrialResult run={trial.run} onPath={trial.choose} onAsk={onAskTrial} />
+      <TrialResult run={trial.run} onPath={trial.choose} onAsk={onAskTrial}/>
       <section className="wf-copy-graph" aria-label="步骤图编辑">
         <h2>步骤图</h2>
-        {noSteps ? <p className="wf-empty">还没有步骤，在左边告诉 AI 你想要什么流程</p> : <LaneGraph steps={steps} trial={trial.row} />}
+        {noSteps ? <p className="wf-empty">还没有步骤，在左边告诉 AI 你想要什么流程</p> : <LaneGraph steps={steps} trial={trial.row}/>}
       </section>
     </>}
 
@@ -398,25 +446,25 @@ export function WorkflowCopyEditor({ client, copyId, busy, onDirty, onRunning, o
       {invalidHeader ? <>
         <h2>LANE.md 原文</h2>
         <Field label="LANE.md 原文" error={copy.errors.join('；') || '头部解析失败'}>
-          <textarea aria-label="LANE.md 原文" rows={16} disabled={locked} value={laneMd} onChange={onFileInput('LANE.md')} />
+          <textarea aria-label="LANE.md 原文" rows={16} disabled={locked} value={laneMd} onChange={onFileInput('LANE.md')}/>
         </Field>
       </> : <>
         <h2>正文 Markdown</h2>
         <Field label="正文 Markdown">
           <textarea aria-label="工作流正文 Markdown" rows={12} disabled={locked} value={laneBodyText(laneMd)}
-            onChange={event => edit('LANE.md', replaceBody(laneMd, event.target.value))} />
+            onChange={event => edit('LANE.md', replaceBody(laneMd, event.target.value))}/>
         </Field>
         <h2>正文预览</h2>
-        <div className="wf-markdown"><SafeSessionMarkdown text={laneBodyText(laneMd)} /></div>
+        <div className="wf-markdown"><SafeSessionMarkdown text={laneBodyText(laneMd)}/></div>
       </>}
     </section> : <section className="wf-copy-pane" aria-label={`${active} 编辑`}>
       <h2>{active}</h2>
       <Field label={`${active} 内容${markdown ? '（Markdown）' : ''}`}>
-        <textarea aria-label={`${active} 内容`} rows={14} disabled={locked} value={files[active] ?? ''} onChange={onFileInput(active)} />
+        <textarea aria-label={`${active} 内容`} rows={14} disabled={locked} value={files[active] ?? ''} onChange={onFileInput(active)}/>
       </Field>
       {markdown && <>
         <h2>预览</h2>
-        <div className="wf-markdown"><SafeSessionMarkdown text={files[active] ?? ''} /></div>
+        <div className="wf-markdown"><SafeSessionMarkdown text={files[active] ?? ''}/></div>
       </>}
     </section>}
 
@@ -427,12 +475,21 @@ export function WorkflowCopyEditor({ client, copyId, busy, onDirty, onRunning, o
         <Button disabled={saving} onClick={() => setSaveOpen(false)}>取消</Button>
         <Button kind="primary" disabled={saving || busy} busy={saving} onClick={() => void confirmSave()}>确认保存</Button>
       </>}>
-      <p>{saveInfo.diff ? '保存前确认副本相对正式版本的差异：' : saveInfo.formal ? '正式版本现在打不开，没法列出差异；保存后换成这一份。' : '新建工作流：当前还没有正式版本，保存后将创建新版本。'}</p>
+      <p>{savePrompt(saveInfo)}</p>
       {saveInfo.diff && <ul className="wf-copy-diff" aria-label="保存差异">{saveInfo.diff.map((line, index) => <li key={index}>{line}</li>)}</ul>}
       {saveError && <div role="alert" className="wf-error">
         <p>{saveError}</p>
         {savePending && <p>存在待完成保存，请先重存或处理冲突。</p>}
       </div>}
+    </Dialog>}
+
+    {restartOpen && <Dialog title={`重新编辑「${copy.lastSavedName}」？`} size="small" onClose={() => { if (!restarting) setRestartOpen(false); }}
+      footer={<>
+        <Button disabled={restarting} onClick={() => setRestartOpen(false)}>取消</Button>
+        <Button kind="danger" busy={restarting} onClick={() => void confirmRestart()}>重新编辑</Button>
+      </>}>
+      <p>没保存的修改会删掉，从现在在用的内容开始。</p>
+      {restartError && <div role="alert" className="wf-error"><p>{restartError}</p></div>}
     </Dialog>}
 
     {discardOpen && <Dialog title="放弃改动？" size="small" onClose={() => { if (!discardBusy) setDiscardOpen(false); }}
