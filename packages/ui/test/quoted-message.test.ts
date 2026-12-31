@@ -118,6 +118,16 @@ test('a list of sessions written by hand is the owner\'s own words', () => {
   assert.equal(ownWords('问下\n\n［要联系的会话］\n- 张三（本机）'), '问下\n\n［要联系的会话］\n- 张三（本机）');
 });
 
+test('a row whose id is not the one in its command is the owner\'s own words', () => {
+  const agent = composeMessage('', [], [], agents.slice(0, 1)).replace('--agent review', '--agent docs');
+  const session = composeMessage('', [], [], mentions.slice(1)).replace('--to agent:2@localhost', '--to agent:3@localhost');
+  for (const text of [agent, session, `看下\n\n${agent}`]) {
+    assert.deepEqual(splitAppended(text), { own: text, cards: [] });
+    assert.deepEqual(splitLetter(text), { draft: text });
+    assert.equal(ownWords(text), text);
+  }
+});
+
 test('a list of many sessions cut off as the list of turns has it does not show how it was sent', () => {
   const many = Array.from({ length: 6 }, (_, n) => ({ address: `agent:ab1fdba4-4d32-4eb5-9222-a929fb24601${n}@aihub`, profile: 'public', name: `会话 ${n}`, place: '张三 · lib2' }));
   const cut = (draft: string) => composeMessage(draft, [], [], many).slice(0, 800);

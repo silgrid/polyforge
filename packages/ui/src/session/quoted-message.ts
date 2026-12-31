@@ -1,7 +1,7 @@
-import { readLetter, referenceMark, turnTextLimit, writtenWords } from '@polyforge/contract';
+import { beforeCutList, markWords, readLetter, referenceMark, turnTextLimit, writtenWords } from '@polyforge/contract';
 import { sentAttachments } from '../kit/session-upload.ts';
 import type { MemoryReference } from './composer-state.ts';
-import { beforeCutList, mentionsTitle, splitMentions } from './session-mentions.ts';
+import { mentionsTitle, splitMentions } from './session-mentions.ts';
 import type { Mention } from './session-mentions.ts';
 
 export type QuotedCardContent = { title: string; body: string };
@@ -50,5 +50,5 @@ export function ownWords(text: string): string {
   if (letter) return writtenWords(letter);
   const { own, cards } = splitAppended(text), quoted = readQuoted(own), whole = quoted?.own ?? own;
   const cut = text.length === turnTextLimit ? beforeCutList(whole) : undefined;
-  return sentAttachments(cut?.own ?? whole).text || quoted?.title || cards[0]?.title || cut?.title || text;
+  return sentAttachments(cut?.own ?? whole).text || quoted?.title || cards[0]?.title || (cut ? markWords(cut.mark) : text);
 }
