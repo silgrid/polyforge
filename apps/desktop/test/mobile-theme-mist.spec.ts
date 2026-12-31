@@ -42,7 +42,6 @@ test('on a phone 雾青 sits beside the other swatches and repaints the page; a 
   expect(await colour(page.locator('.shell-main'))).toBe(mist('--surface'));
   expect(await themeColours(page)).toEqual(['#f4f8f7', '#f4f8f7']);
   await expect.poll(() => savedTheme(page)).toBe('mist');
-  await page.getByRole('button', { name: '会话导航', exact: true }).click();
   await themeButton(page).click();
   await expect(themeMenu(page)).toBeVisible();
   await expectOneCheck(page, '雾青');

@@ -362,7 +362,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
           findWorkItem={async place => { const found = await findTicket(place); return () => showWorkItem(found); }}
           findSession={id => { const heir = heirOf(all, id); return all.find(row => row.id === heir); }}
           onOpenSession={(row, letter) => { openSession(row); setLetterAt(letter === undefined ? undefined : { session: row.id, goTo: { letter } }); foldPanel(); }} />
-        {!phone && <ThemeMenu value={theme} onChange={setTheme} icon={Icon} />}
+        <ThemeMenu value={theme} onChange={setTheme} icon={Icon} />
       </div>
     </header>
     <OpenInFilesContext.Provider value={openInFiles}><div className="shell-main">
