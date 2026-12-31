@@ -1,0 +1,53 @@
+.pf-pools { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; min-width: 0; }
+.pf-pools > .pf-set-group { margin: 0; min-width: 0; }
+.pf-pools-summary, .pf-pools-foot { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.pf-pools-summary { margin-bottom: 8px; }
+.pf-pools-foot { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; margin-top: 8px; }
+.pf-pools-card-foot { margin-top: 0; padding: 6px 16px 10px; }
+.pf-pools-banner {
+  margin-bottom: 8px;
+  padding: 6px 10px;
+  border-inline-start: 2px solid var(--line);
+  border-radius: var(--r8);
+  background: var(--sub);
+  color: var(--muted);
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+  overflow-wrap: anywhere;
+}
+.pf-pools .dash-note {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+  margin-bottom: 8px;
+  padding: 6px 10px;
+  border-inline-start: 2px solid var(--red);
+  border-radius: var(--r8);
+  background: var(--red-bg);
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+  overflow-wrap: anywhere;
+}
+.pf-pools .dash-note .desktop-error { margin: 0; }
+.pf-pools .dash-loading { padding: 6px 0; color: var(--muted); font-size: calc(13px * var(--pf-ui-scale, 1)); }
+
+.pf-pools-table-card { overflow: auto; max-height: min(260px, 32dvh); overscroll-behavior: contain; }
+.pf-pools-table { width: 100%; border-collapse: collapse; font-size: calc(13px * var(--pf-ui-scale, 1)); }
+.pf-pools-table th, .pf-pools-table td {
+  padding: 8px 10px;
+  border-bottom: var(--hair) solid var(--line);
+  text-align: start;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+.pf-pools-table tr > :first-child { padding-inline-start: 16px; }
+.pf-pools-table tr > :last-child { padding-inline-end: 16px; }
+.pf-pools-table thead th { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); font-weight: 400; white-space: nowrap; }
+.pf-pools-table tbody th { font-weight: var(--pf-ui-medium); }
+.pf-pools-table tbody tr:last-child > * { border-bottom: 0; }
+.pf-pools-table :is(th[data-label='机器'], td[data-label='操作者'], td[data-label='角色'], td[data-label='启动方式'], td[data-label='版本'],
+  td[data-label='心跳'], td[data-label='槽位'], td[data-label='状态'], td[data-label='正在执行']) { white-space: nowrap; }
+.pf-pools-table td[data-label='正在执行'] small { display: block; white-space: normal; }
+.pf-pools-table tr[data-stale] th { color: var(--red); }
+.pf-pools-bad { color: var(--red); }
+.pf-pools-warn { color: var(--amber); }
+.pf-pools-table .pf-pools-row-act { position: sticky; inset-inline-end: 0; padding-block: 4px; background: var(--surface); text-align: end; }
+.pf-settings[data-theme='dark'] .pf-pools-table .pf-pools-row-act { background: #262629; }

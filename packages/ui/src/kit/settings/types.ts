@@ -8,7 +8,7 @@ export type SettingsPage =
   | 'appearance' | 'preferences' | 'terminal'
   | 'workstation' | 'health' | 'github' | 'remote'
   | 'models'
-  | 'cells' | 'projects' | 'users'
+  | 'cells' | 'projects' | 'users' | 'pools'
   | 'workspaces'
   | 'debug';
 export type SettingsFocus = 'key' | 'pair' | 'name' | 'enabled';

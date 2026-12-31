@@ -72,6 +72,7 @@ export function desktopPlace(page: SettingsPage, target: SettingsTarget, menu: D
   switch (page) {
     case 'models': return { page, target: { ...target, harness: target.harness ?? harnesses[0] } };
     case 'users': return desktopPlace('cells', { ...target, cell: target.cell ?? hubs.find(hub => hub.admin)?.cell, section: 'users' }, menu);
+    case 'pools': return desktopPlace('cells', { ...target, section: 'pools' }, menu);
     case 'workspaces': {
       if (target.section === 'add') return { page, target };
       const listed = workspaces.some(item => item.path === target.workspace) || (target.workspace === unregistered && menu.unregistered > 0);
