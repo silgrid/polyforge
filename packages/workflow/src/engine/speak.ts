@@ -11,27 +11,27 @@ const refused = (text: string, reason?: string) => failure(409, text, { accepted
 
 export function speaking({ sessions, find, stoodAt, rowOf, asks, hear, elsewhere }: {
   sessions: Pick<SessionOptions['sessions'], 'hosts' | 'resume'>;
-  find(wi: string): Run | undefined;
-  stoodAt(wi: string): number | undefined;
-  rowOf(wi: string): Pick<ReturnType<typeof butlerSession>, 'attach'> | undefined;
+  find(runId: string): Run | undefined;
+  stoodAt(runId: string): number | undefined;
+  rowOf(runId: string): Pick<ReturnType<typeof butlerSession>, 'attach'> | undefined;
   asks(run: Run): boolean;
   hear(run: Run, text: string): Promise<unknown>;
-  elsewhere?(wi: string): string | undefined;
+  elsewhere?(runId: string): string | undefined;
 }) {
   const queues = new Map<string, Promise<unknown>>();
-  function inTurn<T>(wi: string, act: () => Promise<T>, asked = stoodAt(wi)): Promise<T> {
-    const mine = (queues.get(wi) ?? Promise.resolve()).then(() => {
-      if (stoodAt(wi) !== asked) throw refused('已经答过了，这句没有发出', 'answered');
+  function inTurn<T>(runId: string, act: () => Promise<T>, asked = stoodAt(runId)): Promise<T> {
+    const mine = (queues.get(runId) ?? Promise.resolve()).then(() => {
+      if (stoodAt(runId) !== asked) throw refused('已经答过了，这句没有发出', 'answered');
       return act();
     });
-    const done = mine.catch(() => {}).then(() => { if (queues.get(wi) === done) queues.delete(wi); });
-    queues.set(wi, done);
+    const done = mine.catch(() => {}).then(() => { if (queues.get(runId) === done) queues.delete(runId); });
+    queues.set(runId, done);
     return mine;
   }
-  async function speak(wi: string, session: string, { text, images, queued, asked }: Said): Promise<Taken | undefined> {
-    const run = find(wi), row = rowOf(wi), gone = elsewhere?.(wi);
+  async function speak(runId: string, session: string, { text, images, queued, asked }: Said): Promise<Taken | undefined> {
+    const run = find(runId), row = rowOf(runId), gone = elsewhere?.(runId);
     if (gone) throw refused(gone);
-    const stood = stoodAt(wi);
+    const stood = stoodAt(runId);
     if (asked !== undefined && asked !== stood) throw refused(stood === undefined ? '已经答过了，这句没有发出' : '问题已经换了，这句没有发出', 'answered');
     if (!run || !runOpen(run)) {
       if (row) throw refused('它刚做完，正在收尾，稍等再发');
@@ -44,7 +44,7 @@ export function speaking({ sessions, find, stoodAt, rowOf, asks, hear, elsewhere
       const now = await row.attach().catch(error => { throw refused(errorText(error)); });
       if (now !== session) throw refused('管家会话已退役。');
     }
-    if (find(wi)?.status !== 'active' && (queued || active)) throw refused('它已经停下来了，这句是之前写的，没有当成答复', 'asked-since');
+    if (find(runId)?.status !== 'active' && (queued || active)) throw refused('它已经停下来了，这句是之前写的，没有当成答复', 'asked-since');
     if (active) return;
     if (images) throw refused('答复只能写字');
     const taken = asks(run) ? 'answer' : 'continue';

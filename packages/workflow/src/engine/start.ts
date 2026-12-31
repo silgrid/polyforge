@@ -28,7 +28,7 @@ const keepsStarted = new Set<string | undefined>(['handed_off', 'station_restart
 export function steps(options: RunOptions, parts: RunParts, cleanup: (session: string) => void) {
   const { hub, guard, sessions } = options;
   type Entry = {
-    wi: string; step: string; dispatch: Issued; pending?: string; stopBrief?: () => void; brief?: { text: string; dispatch: string };
+    runId: string; step: string; dispatch: Issued; pending?: string; stopBrief?: () => void; brief?: { text: string; dispatch: string };
     notes: Set<string>;
   };
   const issued = new Map<string, Entry>(), stopping = new Map<string, Promise<void>>();
@@ -36,16 +36,16 @@ export function steps(options: RunOptions, parts: RunParts, cleanup: (session: s
   const stopEpoch = new Map<string, number>();
   const script = scripts(options, parts);
   guard.onExpire(id => options.mailbox?.expireDispatch?.(id));
-  function stepQueue<T>(wi: string, step: string, fn: () => Promise<T>): Promise<T> {
-    const key = `${wi}\0${step}`;
+  function stepQueue<T>(runId: string, step: string, fn: () => Promise<T>): Promise<T> {
+    const key = `${runId}\0${step}`;
     const previous = stepTails.get(key) ?? Promise.resolve();
     const next = previous.catch(() => {}).then(fn);
     stepTails.set(key, next);
     return next.finally(() => { if (stepTails.get(key) === next) stepTails.delete(key); });
   }
-  async function withSteps<T>(wi: string, fn: () => Promise<T>): Promise<T> {
-    const steps = memberSteps(frozenLane(guard.get(wi).lane).header).sort();
-    const run = (index: number): Promise<T> => index >= steps.length ? fn() : stepQueue(wi, steps[index], () => run(index + 1));
+  async function withSteps<T>(runId: string, fn: () => Promise<T>): Promise<T> {
+    const steps = memberSteps(frozenLane(guard.get(runId).lane).header).sort();
+    const run = (index: number): Promise<T> => index >= steps.length ? fn() : stepQueue(runId, steps[index], () => run(index + 1));
     return run(0);
   }
   function takeBrief(id: string, key: string) {
@@ -55,14 +55,14 @@ export function steps(options: RunOptions, parts: RunParts, cleanup: (session: s
     entry.brief = undefined;
     return brief;
   }
-  const key = (wi: string) => `${hub}/${wi}`;
-  const release = (wi: string) => guard.slots.release('job', key(wi));
+  const key = (runId: string) => `${hub}/${runId}`;
+  const release = (runId: string) => guard.slots.release('job', key(runId));
   const slotWaits = new Map<string, { granted: Promise<void>; waiting: number; off: AbortController }>();
-  async function acquireSlot(wi: string, signal?: AbortSignal): Promise<void> {
+  async function acquireSlot(runId: string, signal?: AbortSignal): Promise<void> {
     signal?.throwIfAborted();
     const off = new AbortController();
-    const wait = slotWaits.get(wi) ?? { granted: guard.slots.acquire('job', key(wi), off.signal), waiting: 0, off };
-    slotWaits.set(wi, wait);
+    const wait = slotWaits.get(runId) ?? { granted: guard.slots.acquire('job', key(runId), off.signal), waiting: 0, off };
+    slotWaits.set(runId, wait);
     wait.waiting++;
     const { promise, resolve, reject } = Promise.withResolvers<void>();
     const abort = () => reject(signal!.reason);
@@ -72,19 +72,19 @@ export function steps(options: RunOptions, parts: RunParts, cleanup: (session: s
     finally {
       signal?.removeEventListener('abort', abort);
       if (!--wait.waiting) {
-        slotWaits.delete(wi);
+        slotWaits.delete(runId);
         wait.off.abort();
       }
     }
   }
-  const turns = new Set<{ wi: string; look(): void }>();
-  const look = (wi: string) => { for (const turn of turns) if (turn.wi === wi) turn.look(); };
-  guard.onChange(({ wi }) => look(wi));
-  async function slotWhile(wi: string, still: () => void, signal?: AbortSignal) {
+  const turns = new Set<{ runId: string; look(): void }>();
+  const look = (runId: string) => { for (const turn of turns) if (turn.runId === runId) turn.look(); };
+  guard.onChange(({ wi: runId }) => look(runId));
+  async function slotWhile(runId: string, still: () => void, signal?: AbortSignal) {
     const over = new AbortController();
-    const turn = { wi, look() { try { still(); } catch (error) { over.abort(error); } } };
+    const turn = { runId, look() { try { still(); } catch (error) { over.abort(error); } } };
     turns.add(turn);
-    try { await acquireSlot(wi, signal ? AbortSignal.any([signal, over.signal]) : over.signal); }
+    try { await acquireSlot(runId, signal ? AbortSignal.any([signal, over.signal]) : over.signal); }
     finally { turns.delete(turn); }
   }
   async function close(session: string, cause?: string, startedStopped = false) {
@@ -98,66 +98,66 @@ export function steps(options: RunOptions, parts: RunParts, cleanup: (session: s
       // Not before: its commands may still wind down, and the next exclusive one would start beside them.
       cleanup(session);
       await options.mailbox?.expireDispatch?.(session, 'dispatch-ended', undefined, { retainFormal: cause === 'station_restart' });
-      if (entry) await parts.cleanup(entry.wi, entry.dispatch.env);
+      if (entry) await parts.cleanup(entry.runId, entry.dispatch.env);
     }
   }
-  async function markWokenStopped(wi: string, step: string, session: string) {
-    const woken = guard.members(wi).woken[step];
+  async function markWokenStopped(runId: string, step: string, session: string) {
+    const woken = guard.members(runId).woken[step];
     if (woken?.session !== session || !woken.live) return;
     try {
-      await guard.setWoken(wi, step, { session, seq: woken.seq, at: woken.at, ...(woken.model !== undefined && { model: woken.model }), live: false });
+      await guard.setWoken(runId, step, { session, seq: woken.seq, at: woken.at, ...(woken.model !== undefined && { model: woken.model }), live: false });
     } catch {}
   }
   async function ended(session: string, cause?: string) {
     const view = guard.view(session);
     const entry = issued.get(session);
-    const wi = view?.wi ?? entry?.wi;
+    const runId = view?.wi ?? entry?.runId;
     const step = view?.step ?? entry?.step;
-    if (!wi || !step) return;
-    await stepQueue(wi, step, async () => {
-      const current = guard.get(wi);
+    if (!runId || !step) return;
+    await stepQueue(runId, step, async () => {
+      const current = guard.get(runId);
       const located = guard.view(session);
       if (current.session === session) {
         await close(session, cause);
-        if (guard.get(wi).session === session) await guard.apply(wi, { kind: 'step.ended', session, cause });
+        if (guard.get(runId).session === session) await guard.apply(runId, { kind: 'step.ended', session, cause });
         return;
       }
-      const woken = located?.round === 0 ? guard.members(wi).woken[located.step] : undefined;
+      const woken = located?.round === 0 ? guard.members(runId).woken[located.step] : undefined;
       const live = woken?.session === session && woken.live;
       await close(session, cause);
       if (!live) return;
       const model = woken?.model;
-      await markWokenStopped(wi, located!.step, session);
+      await markWokenStopped(runId, located!.step, session);
       if (cause && cause !== 'ended_without_result' && cause !== 'stopped' && cause !== 'aborted') {
-        options.memberFailed?.({ wi, step: located!.step, session, ...(model && { model }), reason: cause });
+        options.memberFailed?.({ wi: runId, step: located!.step, session, ...(model && { model }), reason: cause });
       }
     });
   }
-  async function stop({ wi }: { wi: string }) {
-    const { session } = guard.get(wi);
-    stopEpoch.set(wi, (stopEpoch.get(wi) ?? 0) + 1);
-    look(wi);
+  async function stop({ wi: runId }: { wi: string }) {
+    const { session } = guard.get(runId);
+    stopEpoch.set(runId, (stopEpoch.get(runId) ?? 0) + 1);
+    look(runId);
     if (session) {
       const stopped = stopping.get(session) ?? (async () => {
         await options.stopStarted?.(session);
-        const held = guard.held(wi);
+        const held = guard.held(runId);
         await close(session, 'stopped', true);
-        if (guard.get(wi).session === session) await guard.apply(wi, { kind: 'step.ended', session, cause: 'stopped', ...held })
-          .catch(error => { if (guard.get(wi).session === session) throw error; });
+        if (guard.get(runId).session === session) await guard.apply(runId, { kind: 'step.ended', session, cause: 'stopped', ...held })
+          .catch(error => { if (guard.get(runId).session === session) throw error; });
       })().finally(() => stopping.delete(session));
       stopping.set(session, stopped);
       await stopped;
     } else {
-      const last = guard.ledger(wi).findLast(({ change }) => change.kind === 'step.started' || (change.kind === 'step.ended' && change.cause === 'station_restart'))?.change;
+      const last = guard.ledger(runId).findLast(({ change }) => change.kind === 'step.started' || (change.kind === 'step.ended' && change.cause === 'station_restart'))?.change;
       if (last?.kind === 'step.ended') await options.stopStarted?.(last.session);
     }
-    await script.stop(wi);
-    await guard.stopAll(wi, 'stopped');
-    return guard.get(wi);
+    await script.stop(runId);
+    await guard.stopAll(runId, 'stopped');
+    return guard.get(runId);
   }
-  function sameRound(wi: string, step: string) {
-    const spec = frozenLane(guard.get(wi).lane).header.steps.find(({ id }) => id === step), strict = spec && scriptOf(spec);
-    const turn = () => `${stopEpoch.get(wi)}@${guard.ledger(wi).findLast(({ change }) => movesRun(change) && (strict || !('tool' in change) || change.tool === 'script'))?.seq}`;
+  function sameRound(runId: string, step: string) {
+    const spec = frozenLane(guard.get(runId).lane).header.steps.find(({ id }) => id === step), strict = spec && scriptOf(spec);
+    const turn = () => `${stopEpoch.get(runId)}@${guard.ledger(runId).findLast(({ change }) => movesRun(change) && (strict || !('tool' in change) || change.tool === 'script'))?.seq}`;
     const before = turn();
     return () => { if (turn() !== before) throw new PfError(ERROR_CODES.ErrDaemonConflict, '已经不是这一轮了'); };
   }
@@ -172,11 +172,11 @@ export function steps(options: RunOptions, parts: RunParts, cleanup: (session: s
     const settings: StepSettings = run.settings;
     return (settings.step?.[step]?.models ?? settings.models)?.[0];
   }
-  function recordedModel(wi: string, run: Run, step: string, previous?: string, explicit?: string) {
+  function recordedModel(runId: string, run: Run, step: string, previous?: string, explicit?: string) {
     if (!previous) return explicit ?? modelOf(run, step);
-    const woken = guard.members(wi).woken[step];
+    const woken = guard.members(runId).woken[step];
     if (woken?.session === previous && woken.model !== undefined) return woken.model;
-    const last = guard.ledger(wi).map(e => e.change).findLast(c => c.kind === 'step.started' && c.step === step);
+    const last = guard.ledger(runId).map(e => e.change).findLast(c => c.kind === 'step.started' && c.step === step);
     return last?.kind === 'step.started' ? last.model : modelOf(run, step);
   }
   function notSkipped(run: Run, step: string) {
@@ -251,12 +251,12 @@ export function steps(options: RunOptions, parts: RunParts, cleanup: (session: s
     entry.stopBrief = stopBrief;
     return 'waiting';
   }
-  async function sendNote({ wi, step, session, context }: { wi: string; step: string; session: string; context: string },
+  async function sendNote({ runId, step, session, context }: { runId: string; step: string; session: string; context: string },
     p: RunPrincipal, signal?: AbortSignal) {
     const entry = issued.get(session)!;
     if (entry.notes.has(context)) return;
     const refused = (reason: string) => new PfError(ERROR_CODES.ErrDaemonConflict,
-      `附言没送进正在跑的步骤 ${step}：${reason}。步骤照常在跑；改用 pf msg send --to agent:${guard.members(wi).agents[step]}@localhost --text '<原文>' 发给它，信会排队等到能送`);
+      `附言没送进正在跑的步骤 ${step}：${reason}。步骤照常在跑；改用 pf msg send --to agent:${guard.members(runId).agents[step]}@localhost --text '<原文>' 发给它，信会排队等到能送`);
     if (entry.stopBrief) throw refused('本轮说明还没送到');
     let result: unknown;
     try { result = await sessions!.deliver(p, { id: session, text: `${parts.words.note}：${context}` }, signal); }
@@ -265,26 +265,26 @@ export function steps(options: RunOptions, parts: RunParts, cleanup: (session: s
     if (accepted === false) throw refused(reason ?? '会话现在收不了');
     entry.notes.add(context);
   }
-  function awakeOf(wi: string, step: string, run: Run) {
+  function awakeOf(runId: string, step: string, run: Run) {
     if (run.status !== 'active') return undefined;
     if (run.awaiting === 'session' && run.session && run.step === step && issued.has(run.session)) {
       return { session: run.session, step, formal: true };
     }
-    const woken = guard.members(wi).woken[step];
+    const woken = guard.members(runId).woken[step];
     if (woken?.live && issued.has(woken.session) && guard.view(woken.session)?.round === 0) {
       return { session: woken.session, step, formal: false, ...(woken.model !== undefined && { model: woken.model }) };
     }
     return undefined;
   }
-  async function promote(wi: string, step: string, session: string, model: string | undefined, context: string | undefined,
+  async function promote(runId: string, step: string, session: string, model: string | undefined, context: string | undefined,
     p: RunPrincipal, still: () => void, signal?: AbortSignal) {
-    const run = guard.get(wi);
+    const run = guard.get(runId);
     const view = guard.view(session);
-    if (!view || view.wi !== wi || view.step !== step || view.round !== 0) throw new Error('Not the current session');
+    if (!view || view.wi !== runId || view.step !== step || view.round !== 0) throw new Error('Not the current session');
     const selected = model ?? modelOf(run, step);
-    const active = await guard.apply(wi, { kind: 'step.started', step, session, ...(selected && { model: selected }) }, run, now => {
+    const active = await guard.apply(runId, { kind: 'step.started', step, session, ...(selected && { model: selected }) }, run, now => {
       still();
-      const woken = guard.members(wi).woken[step];
+      const woken = guard.members(runId).woken[step];
       if (woken?.session !== session || !woken.live) throw new Error('Not the current session');
     });
     const entry = issued.get(session);
@@ -303,21 +303,21 @@ export function steps(options: RunOptions, parts: RunParts, cleanup: (session: s
       });
     } catch (error) {
       await close(session, 'delivery failed');
-      if (guard.get(wi).session === session) await guard.apply(wi, { kind: 'step.ended', session, cause: 'delivery failed' });
+      if (guard.get(runId).session === session) await guard.apply(runId, { kind: 'step.ended', session, cause: 'delivery failed' });
       throw error;
     }
     return { session, step, round: active.round };
   }
   async function runStep(input: StepInput, p: RunPrincipal, still: () => void, signal?: AbortSignal): Promise<StartedStep> {
-    const { wi, step, resume, context, harness, model, effort } = input;
+    const { wi: runId, step, resume, context, harness, model, effort } = input;
     const dispatchOf = options.dispatch;
     if (!sessions || !dispatchOf) throw new Error('Step session service unavailable');
-    let run = guard.get(wi);
+    let run = guard.get(runId);
     if (resume && (harness !== undefined || model !== undefined || effort !== undefined)) throw new Error('Cannot set --model on --resume');
     const explicit = candidateSpec(harness, model, effort);
-    const awake = awakeOf(wi, step, run);
+    const awake = awakeOf(runId, step, run);
     if (awake?.formal) {
-      if (context) await sendNote({ wi, step, session: awake.session, context }, p, signal);
+      if (context) await sendNote({ runId, step, session: awake.session, context }, p, signal);
       return { session: awake.session, step, round: run.round };
     }
     still();
@@ -329,24 +329,24 @@ export function steps(options: RunOptions, parts: RunParts, cleanup: (session: s
       return script.start(run, step, path, { params: paramsOf(run, step), context }, still, signal);
     }
     if (awake) {
-      if (!explicit) return promote(wi, step, awake.session, awake.model, context, p, still, signal);
+      if (!explicit) return promote(runId, step, awake.session, awake.model, context, p, still, signal);
       await close(awake.session);
-      await markWokenStopped(wi, step, awake.session);
-      run = guard.get(wi);
+      await markWokenStopped(runId, step, awake.session);
+      run = guard.get(runId);
     }
     const ctx = stepContext(run, step);
-    const previous = resume ? guard.previousSession(wi, step) : undefined;
+    const previous = resume ? guard.previousSession(runId, step) : undefined;
     const resumed = Boolean(resume && previous);
     const candidate = resumed ? undefined : parts.candidate(run, step, explicit);
     const selectedHarness = resumed ? (options.sessionHarness?.(previous!) ?? parts.candidate(run, step).harness) : candidate!.harness;
     const prep = parts.prepare(ctx.spec.access, selectedHarness, run);
-    const selected = recordedModel(wi, run, step, resumed ? previous : undefined, explicit);
+    const selected = recordedModel(runId, run, step, resumed ? previous : undefined, explicit);
     let dispatch: Issued | undefined;
     let id: string | undefined;
     let startupExit: string | undefined;
     try {
       const round = run.round + 1;
-      dispatch = dispatchOf(wi, step, round, ctx.spec.hub ?? { verbs: [] });
+      dispatch = dispatchOf(runId, step, round, ctx.spec.hub ?? { verbs: [] });
       const profile = profileFor(run, ctx, step, dispatch, prep, round, resumed ? cause => { startupExit = cause; } : undefined);
       const text = await stepText(run, ctx, step, round, prep.ruleText, context, undefined, resumed ? undefined : dispatch.language);
       let failure: unknown;
@@ -360,13 +360,18 @@ export function steps(options: RunOptions, parts: RunParts, cleanup: (session: s
         }
       }
       dispatch.bind?.(id);
-      const entry: Entry = { wi, step, dispatch, notes: new Set(context ? [context] : []) };
+      const entry: Entry = { runId, step, dispatch, notes: new Set(context ? [context] : []) };
       issued.set(id, entry);
       await options.mailbox?.hold?.(id);
-      const active = await guard.apply(wi, { kind: 'step.started', step, session: id, ...(selected && { model: selected }) }, run, still);
+      const active = await guard.apply(
+        runId,
+        { kind: 'step.started', step, session: id, ...(selected && { model: selected }) },
+        run,
+        still,
+      );
       if (startupExit) throw failure;
       const sessionId = id;
-      const payload = { id: sessionId, text, dispatch: `${hub}/${wi}/${step}/${active.round}/${sessionId}` };
+      const payload = { id: sessionId, text, dispatch: `${hub}/${runId}/${step}/${active.round}/${sessionId}` };
       let atBoundary = false;
       if (resumed) await options.mailbox?.resume(sessionId, 'formal', () => {
         atBoundary = true;
@@ -376,33 +381,33 @@ export function steps(options: RunOptions, parts: RunParts, cleanup: (session: s
       else await deliverOrWait(entry, p, payload, signal, () => options.mailbox?.resume(sessionId));
       return { session: sessionId, step, round: active.round };
     } catch (error) {
-      if (id && guard.get(wi).session === id) {
+      if (id && guard.get(runId).session === id) {
         await close(id, startupExit ?? 'delivery failed');
-        if (guard.get(wi).session === id) await guard.apply(wi, { kind: 'step.ended', session: id, cause: startupExit ?? 'delivery failed' });
+        if (guard.get(runId).session === id) await guard.apply(runId, { kind: 'step.ended', session: id, cause: startupExit ?? 'delivery failed' });
       } else if (id) await close(id);
       else dispatch?.revoke();
       throw error;
     }
   }
   async function wake(input: WakeInput, p: RunPrincipal = { kind: 'user' }): Promise<WakeResult> {
-    const { wi, step, from, signal } = input;
+    const { wi: runId, step, from, signal } = input;
     const dispatchOf = options.dispatch;
     if (!sessions || !dispatchOf) throw new Error('Step session service unavailable');
-    const epoch = stopEpoch.get(wi) ?? 0;
-    const initial = guard.get(wi);
+    const epoch = stopEpoch.get(runId) ?? 0;
+    const initial = guard.get(runId);
     if (initial.status !== 'active' || clearsSteps(initial)) return { state: 'queued', step };
-    const stopped = () => (stopEpoch.get(wi) ?? 0) !== epoch;
-    try { await slotWhile(wi, () => { if (stopped()) throw new Error('Run stopped'); }, signal); }
+    const stopped = () => (stopEpoch.get(runId) ?? 0) !== epoch;
+    try { await slotWhile(runId, () => { if (stopped()) throw new Error('Run stopped'); }, signal); }
     catch (error) {
       if (signal?.aborted) throw error;
-      const cur = guard.get(wi);
+      const cur = guard.get(runId);
       if (stopped() || cur.status !== 'active' || clearsSteps(cur)) return { state: 'queued', step };
       throw error;
     }
-    return stepQueue(wi, step, async () => {
-      const run = guard.get(wi);
+    return stepQueue(runId, step, async () => {
+      const run = guard.get(runId);
       if (stopped() || run.status !== 'active' || clearsSteps(run)) return { state: 'queued', step };
-      const awake = awakeOf(wi, step, run);
+      const awake = awakeOf(runId, step, run);
       if (awake) {
         if (!awake.formal) {
           const entry = issued.get(awake.session);
@@ -415,21 +420,21 @@ export function steps(options: RunOptions, parts: RunParts, cleanup: (session: s
       let id: string | undefined;
       let dispatch: Issued | undefined;
       let model = modelOf(run, step);
-      const abandoned = () => stopped() || guard.get(wi).status !== 'active' || clearsSteps(guard.get(wi));
+      const abandoned = () => stopped() || guard.get(runId).status !== 'active' || clearsSteps(guard.get(runId));
       const cleanup = async () => {
         if (id) {
           if (issued.has(id)) await close(id);
-          await markWokenStopped(wi, step, id);
+          await markWokenStopped(runId, step, id);
         } else dispatch?.revoke();
       };
       try {
-        const previous = guard.previousSession(wi, step);
+        const previous = guard.previousSession(runId, step);
         let resumed = false;
         let text = '';
         if (previous) {
           const harness = options.sessionHarness?.(previous) ?? parts.candidate(run, step).harness;
           const prep = parts.prepare(ctx.spec.access, harness, run);
-          const d = dispatchOf(wi, step, 0, ctx.spec.hub ?? { verbs: [] });
+          const d = dispatchOf(runId, step, 0, ctx.spec.hub ?? { verbs: [] });
           const profile = profileFor(run, ctx, step, d, prep, 0);
           try {
             id = (await sessions.resume(p, { id: previous, profile }, signal)).id;
@@ -441,12 +446,12 @@ export function steps(options: RunOptions, parts: RunParts, cleanup: (session: s
             if (signal?.aborted) throw error;
           }
         }
-        if (resumed) model = recordedModel(wi, run, step, previous!);
+        if (resumed) model = recordedModel(runId, run, step, previous!);
         if (!resumed) {
           model = modelOf(run, step);
           const candidate = parts.candidate(run, step);
           const prep = parts.prepare(ctx.spec.access, candidate.harness, run);
-          const d = dispatchOf(wi, step, 0, ctx.spec.hub ?? { verbs: [] });
+          const d = dispatchOf(runId, step, 0, ctx.spec.hub ?? { verbs: [] });
           const profile = profileFor(run, ctx, step, d, prep, 0);
           text = await stepText(run, ctx, step, 0, prep.ruleText, undefined, from, d.language);
           try {
@@ -456,12 +461,12 @@ export function steps(options: RunOptions, parts: RunParts, cleanup: (session: s
           } catch (error) { d.revoke(); throw error; }
         }
         const sessionId = id!;
-        const entry: Entry = { wi, step, dispatch: dispatch!, notes: new Set(), ...(resumed ? {} : { pending: text }) };
+        const entry: Entry = { runId, step, dispatch: dispatch!, notes: new Set(), ...(resumed ? {} : { pending: text }) };
         issued.set(sessionId, entry);
         if (abandoned()) { await cleanup(); return { state: 'queued', step }; }
         await options.mailbox?.hold?.(sessionId);
         if (abandoned()) { await cleanup(); return { state: 'queued', step }; }
-        try { await guard.setWoken(wi, step, { session: sessionId, ...(model && { model }), live: true }); }
+        try { await guard.setWoken(runId, step, { session: sessionId, ...(model && { model }), live: true }); }
         catch { await cleanup(); return { state: 'queued', step }; }
         if (abandoned()) { await cleanup(); return { state: 'queued', step }; }
         if (resumed) {
@@ -477,9 +482,9 @@ export function steps(options: RunOptions, parts: RunParts, cleanup: (session: s
       } catch (error) {
         await cleanup();
         if (signal?.aborted) throw error;
-        const cur = guard.get(wi);
+        const cur = guard.get(runId);
         if (stopped() || cur.status !== 'active' || clearsSteps(cur)) return { state: 'queued', step };
-        options.memberFailed?.({ wi, step, ...(id && { session: id }), ...(model && { model }), reason: errorText(error) });
+        options.memberFailed?.({ wi: runId, step, ...(id && { session: id }), ...(model && { model }), reason: errorText(error) });
         throw error;
       }
     });

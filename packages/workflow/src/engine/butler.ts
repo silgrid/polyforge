@@ -18,9 +18,9 @@ export interface ButlerOptions {
 }
 
 export type ButlerParts = {
-  dir(wi: string): string;
+  dir(runId: string): string;
   words: Words;
-  answers: { pending(wi: string): { id: string; wi: string; text: string; frozenLane?: unknown }[]; consume(wi: string, id: string): unknown };
+  answers: { pending(runId: string): { id: string; wi: string; text: string; frozenLane?: unknown }[]; consume(runId: string, id: string): unknown };
 };
 type QueueOptions = {
   hub: string; project: string; parts: ButlerParts;
@@ -69,9 +69,9 @@ function wakeQueue(options: QueueOptions) {
     try {
       const events = [...batch.values()];
       const woken = new Set(events.map(e => e.wi));
-      const lanes = [...woken].filter((wi): wi is string => !!wi && existsSync(join(dir(wi), 'lane', 'LANE.md')))
-        .map(wi => `# ${wi} — ${join(dir(wi), 'lane', 'LANE.md')}`);
-      const answers = [...woken].filter((wi): wi is string => !!wi).flatMap(wi => said.pending(wi));
+      const lanes = [...woken].filter((runId): runId is string => !!runId && existsSync(join(dir(runId), 'lane', 'LANE.md')))
+        .map(runId => `# ${runId} — ${join(dir(runId), 'lane', 'LANE.md')}`);
+      const answers = [...woken].filter((runId): runId is string => !!runId).flatMap(runId => said.pending(runId));
       const answerLines = answers.map(answer => `# 正式答复 ${answer.wi} — ${answer.id}\n${answer.text}${answer.frozenLane === undefined ? '' : `\n冻结车道：${JSON.stringify(answer.frozenLane)}`}`);
       const prompt = [JSON.stringify({ hub, project, events }), ...lanes, ...answerLines].filter(Boolean).join('\n\n');
       if (stopped) return;
@@ -100,7 +100,7 @@ function wakeQueue(options: QueueOptions) {
 }
 
 export function runButler(options: ButlerOptions, parts: ButlerParts) {
-  const { hub, project, guard, bus, onError, wi } = options;
+  const { hub, project, guard, bus, onError, wi: runId } = options;
   const listeners = new Map<string, () => void>();
   const sessions = new Map<string, string>();
   let stopped = true, opened = false;
@@ -115,12 +115,12 @@ export function runButler(options: ButlerOptions, parts: ButlerParts) {
   function wakeKey(kind: string, data: unknown) {
     const value = data as { step?: string; id?: string } | undefined;
     const step = value?.step || (value?.id && guard.view?.(value.id)?.step);
-    return step ? `${kind}:${wi}:${step}` : `${kind}:${wi}`;
+    return step ? `${kind}:${runId}:${step}` : `${kind}:${runId}`;
   }
   function wakeOpened(data: unknown) {
     if (opened || stopped) return;
     opened = true;
-    queue.wake(`run.opened:${wi}`, { kind: 'run.opened', wi, data }, 0);
+    queue.wake(`run.opened:${runId}`, { kind: 'run.opened', wi: runId, data }, 0);
   }
   function listen(topic: string, receive: (event: Event) => void, since: Cursor | null = null) {
     if (listeners.has(topic) || stopped) return;
@@ -143,34 +143,34 @@ export function runButler(options: ButlerOptions, parts: ButlerParts) {
     listeners.delete(topic);
   }
   function current() {
-    return guard.list().find(run => run.wi === wi && run.lane.project === project);
+    return guard.list().find(run => run.wi === runId && run.lane.project === project);
   }
   function watch() {
     const run = () => current();
     function session(after: Cursor | null = null) {
       const id = run()?.session;
-      const prev = sessions.get(wi);
+      const prev = sessions.get(runId);
       if (prev && prev !== id) {
         unlisten(topics.session(prev));
-        sessions.delete(wi);
+        sessions.delete(runId);
       }
       if (!id) return;
-      sessions.set(wi, id);
+      sessions.set(runId, id);
       listen(topics.session(id), ({ kind, data }) => {
         if (['step.stalled', 'step.model_wait', 'step.overtime'].includes(kind) && run()?.session === id) {
-          wake(wakeKey(kind, data), { kind, wi, data });
+          wake(wakeKey(kind, data), { kind, wi: runId, data });
         }
       }, after);
     }
-    listen(topics.run(hub, wi), event => {
+    listen(topics.run(hub, runId), event => {
       const { kind, data } = event;
       const change = data as { seq?: number; status?: string; cause?: string; tool?: string };
       if (['step.started', 'step.handed_off', 'step.ended', 'step.overtime'].includes(kind)) session(event);
       if (kind === 'run.decided' && (change.status === 'done' || change.status === 'fail')) {
-        unlisten(topics.run(hub, wi));
-        const id = sessions.get(wi);
+        unlisten(topics.run(hub, runId));
+        const id = sessions.get(runId);
         if (id) unlisten(topics.session(id));
-        sessions.delete(wi);
+        sessions.delete(runId);
         return;
       }
       if (kind === 'run.opened') {
@@ -178,8 +178,8 @@ export function runButler(options: ButlerOptions, parts: ButlerParts) {
       } else if (['step.handed_off', 'step.ended', 'step.overtime', 'step.stalled', 'step.model_wait',
         'landing.lost', 'landing.granted', 'run.recovered', 'run.resumed', 'member.failed'].includes(kind) ||
         (kind === 'tool.done' && (change.tool === 'script' || change.cause === 'station_restart'))) {
-        const notify = () => wake(stepAlerts.includes(kind) ? wakeKey(kind, data) : `${kind}:${wi}`, { kind, wi, data });
-        const pause = change.cause === 'stopped' && guard.pendingPause(wi);
+        const notify = () => wake(stepAlerts.includes(kind) ? wakeKey(kind, data) : `${kind}:${runId}`, { kind, wi: runId, data });
+        const pause = change.cause === 'stopped' && guard.pendingPause(runId);
         if (!pause) return notify();
         void pause.catch(() => {
           const run = current();
@@ -194,11 +194,11 @@ export function runButler(options: ButlerOptions, parts: ButlerParts) {
     if (!run) return;
     watch();
     if (run.status === 'active' && run.awaiting === 'butler') {
-      const fresh = guard.ledger(wi).filter(e => movesRun(e.change)).length <= 1;
+      const fresh = guard.ledger(runId).filter(e => movesRun(e.change)).length <= 1;
       if (fresh && !opened) wakeOpened({ step: run.step, round: run.round });
-      else wake(`run.recovered:${wi}`, { kind: 'run.recovered', wi, data: { step: run.step, round: run.round } });
-    } else if (parts.answers.pending(wi).length > 0 && run.status !== 'done' && run.status !== 'fail') {
-      wake(`run.recovered:${wi}`, { kind: 'run.recovered', wi, data: { step: run.step, round: run.round } });
+      else wake(`run.recovered:${runId}`, { kind: 'run.recovered', wi: runId, data: { step: run.step, round: run.round } });
+    } else if (parts.answers.pending(runId).length > 0 && run.status !== 'done' && run.status !== 'fail') {
+      wake(`run.recovered:${runId}`, { kind: 'run.recovered', wi: runId, data: { step: run.step, round: run.round } });
     }
   }
   async function start() {
@@ -215,8 +215,8 @@ export function runButler(options: ButlerOptions, parts: ButlerParts) {
   }
   async function catchUp() {
     await restore();
-    for (const member of guard.takeInterrupted?.(wi) ?? []) {
-      wake(wakeKey('member.failed', member), { kind: 'member.failed', wi, data: member });
+    for (const member of guard.takeInterrupted?.(runId) ?? []) {
+      wake(wakeKey('member.failed', member), { kind: 'member.failed', wi: runId, data: member });
     }
   }
   function stop() {
@@ -231,18 +231,22 @@ export function runButler(options: ButlerOptions, parts: ButlerParts) {
     const run = current();
     if (!run) return;
     watch();
-    wake(`run.recovered:${wi}`, { kind: 'run.recovered', wi, data: { step: run.step, round: run.round } });
+    wake(`run.recovered:${runId}`, { kind: 'run.recovered', wi: runId, data: { step: run.step, round: run.round } });
   }
   let stuckAt: string | undefined;
   async function checkStuck() {
-    if (paused() || guard.pendingPause(wi) || guard.landing.queues(wi)) { stuckAt = undefined; return; }
+    if (paused() || guard.pendingPause(runId) || guard.landing.queues(runId)) { stuckAt = undefined; return; }
     const run = current();
     if (stopped || !queue.idle || run?.status !== 'active' || run.awaiting !== 'butler' ||
-        Object.values(guard.members(wi).woken).some(woken => woken.live)) return;
-    const at = progressMark(run, guard.ledger(wi));
+        Object.values(guard.members(runId).woken).some(woken => woken.live)) return;
+    const at = progressMark(run, guard.ledger(runId));
     if (at !== stuckAt) {
       stuckAt = at;
-      wake(`run.stuck:${wi}`, { kind: 'run.stuck', wi, data: { step: run.step, round: run.round, reason: parts.words.idle } }, true);
+      wake(
+        `run.stuck:${runId}`,
+        { kind: 'run.stuck', wi: runId, data: { step: run.step, round: run.round, reason: parts.words.idle } },
+        true,
+      );
       return;
     }
     stuckAt = undefined;

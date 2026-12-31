@@ -19,11 +19,11 @@ function red({ run }: Facts, e: Evidence): string {
   return `${command(e.argv)} 没通过（${repo ? `仓 ${repo}，` : ''}退出码 ${e.exit}，证据 ${e.id}）`;
 }
 
-export function running(guard: Guard, wi: string): string[] {
-  const { session, tool, step } = guard.get(wi);
+export function running(guard: Guard, runId: string): string[] {
+  const { session, tool, step } = guard.get(runId);
   return [
     ...(session ? [`步骤 ${step} 还在跑`] : []), ...(tool ? [tool === 'script' ? `脚本 ${step} 还在跑` : `工具 ${tool} 还在跑`] : []),
-    ...Object.entries(guard.members(wi).woken).filter(([, woken]) => woken.live).map(([id]) => `步骤 ${id} 还醒着`),
+    ...Object.entries(guard.members(runId).woken).filter(([, woken]) => woken.live).map(([id]) => `步骤 ${id} 还醒着`),
   ];
 }
 
@@ -79,10 +79,10 @@ async function declared({ plan }: Pick<RunParts, 'plan'>, facts: Facts, key: str
   return [planned ? await planEvidence(facts, key, step, planned) : roundEvidence(facts, key, step, ids)];
 }
 
-export async function ownerReply({ mailbox, hub }: RunOptions, { words }: Pick<RunParts, 'words'>, { wi, lane }: Run, perOwner: string | undefined) {
+export async function ownerReply({ mailbox, hub }: RunOptions, { words }: Pick<RunParts, 'words'>, { wi: runId, lane }: Run, perOwner: string | undefined) {
   if (!perOwner) return;
   const message = await mailbox?.ownerMessage?.({ hub, project: lane.project }, perOwner);
-  if (!message || (message.workItem ?? message.ref?.wi) !== wi) {
+  if (!message || (message.workItem ?? message.ref?.wi) !== runId) {
     throw new PfError(ERROR_CODES.ErrDaemonBadInput, words.notReply(perOwner));
   }
 }
@@ -107,15 +107,15 @@ export function settle(items: Item[], perOwner: string | undefined) {
   return { waived: waived.map(item => item.key), lines };
 }
 
-export async function checkDone(options: RunOptions, parts: Pick<RunParts, 'dir' | 'heads' | 'plan' | 'owed' | 'words'>, { wi, why, perOwner }: { wi: string; why: string; perOwner?: string }) {
+export async function checkDone(options: RunOptions, parts: Pick<RunParts, 'dir' | 'heads' | 'plan' | 'owed' | 'words'>, { wi: runId, why, perOwner }: { wi: string; why: string; perOwner?: string }) {
   const { guard } = options;
-  const run = guard.get(wi);
+  const run = guard.get(runId);
   await ownerReply(options, parts, run, perOwner);
-  const more = await parts.owed?.(wi);
+  const more = await parts.owed?.(runId);
   const facts = await factsOf(options, parts, run);
   const { steps, done = [] } = frozenLane(run.lane).header;
   const items = [...await laneItems(parts, facts, done.map(oweKey), steps), ...more?.(facts) ?? []];
-  const busy = running(guard, wi);
+  const busy = running(guard, runId);
   if (busy.length) items.unshift({ key: 'idle', why: busy.join('；') });
   const { waived, lines } = settle(items, perOwner);
   return { why: waived.length ? `${why}（所有者放行：${waived.join('、')}）` : why, checks: lines };

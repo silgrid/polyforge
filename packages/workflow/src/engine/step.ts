@@ -27,7 +27,7 @@ export type RunOptions = {
     promote?(id: string): void;
   };
   sessionHarness?(id: string): CandidateHarness | undefined;
-  dispatch?(wi: string, step: string, round: number, hub: NonNullable<LaneStep['hub']>): Issued;
+  dispatch?(runId: string, step: string, round: number, hub: NonNullable<LaneStep['hub']>): Issued;
   memberFailed?(failure: MemberFailure): void;
   mailbox?: {
     hold?(id: string): Promise<unknown> | void;
@@ -36,7 +36,7 @@ export type RunOptions = {
     ownerMessage?(scope: { hub: string; project: string }, id: string): Promise<{ workItem?: string; ref?: { wi?: string } } | undefined>;
   };
   stepServices?: { flush?(run: Run): Promise<void> };
-  questions?(wi: string): Promise<unknown[]>;
+  questions?(runId: string): Promise<unknown[]>;
   quota?(run: Run): unknown;
   waitsFor?(session: string): string[];
   stopStarted?(session: string, whenItCan?: true): Promise<unknown>;
@@ -44,11 +44,11 @@ export type RunOptions = {
 };
 export type RunParts = {
   words: Words;
-  dir(wi: string): string;
+  dir(runId: string): string;
   heads(run: Run, cwd?: string): Promise<Heads>;
   plan(run: Run, dir: string, step: string, label: string): Promise<Planned | undefined>;
-  owed?(wi: string): Promise<(facts: Facts) => Item[]>;
-  over?(why: string, wi: string): string | undefined;
+  owed?(runId: string): Promise<(facts: Facts) => Item[]>;
+  over?(why: string, runId: string): string | undefined;
   keepsQuestion?: true;
   ask(run: Run, question: string, options?: Choice[]): Promise<unknown>;
   candidate(run: Run, step: string, explicit?: string): Candidate;
@@ -56,7 +56,7 @@ export type RunParts = {
   program(run: Run, step: string): Promise<{ workspace: string; env: Record<string, string> }>;
   opening(): string;
   background(run: Run, step: string): Promise<(string | undefined)[]>;
-  cleanup(wi: string, env: Readonly<Record<string, string>>): unknown;
+  cleanup(runId: string, env: Readonly<Record<string, string>>): unknown;
 };
 
 export function forbidden(reason: string): never {
@@ -64,10 +64,10 @@ export function forbidden(reason: string): never {
 }
 
 export function activeStep(options: RunOptions, principal: RunPrincipal): Run {
-  const { kind, session, wi } = principal;
-  if (kind !== 'step' || !session || !wi) forbidden('/step/call: serves step agents only');
+  const { kind, session, wi: runId } = principal;
+  if (kind !== 'step' || !session || !runId) forbidden('/step/call: serves step agents only');
   const view = options.guard.view(session);
-  if (!view || view.wi !== wi) forbidden('not the current dispatch');
-  const run = options.guard.get(wi);
+  if (!view || view.wi !== runId) forbidden('not the current dispatch');
+  const run = options.guard.get(runId);
   return view.round === 0 ? { ...run, step: view.step, round: 0, session } : run;
 }

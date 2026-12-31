@@ -19,30 +19,30 @@ export function runs(options: RunOptions, parts: RunParts) {
   const { command, cleanup } = commands(options, parts);
   const life = steps(options, parts, cleanup);
   async function decide(input: DecideInput) {
-    const { wi, expect, question, options: choices, ...rest } = input;
+    const { wi: runId, expect, question, options: choices, ...rest } = input;
     const decision = { ...rest } as Omit<Decision, 'kind'>;
     // Only decide sets released, from perOwner: a caller's value must not become the permission record.
     delete decision.released;
     if (decision.action === 'park') {
       delete decision.target;
-      const over = parts.over?.(decision.why, wi);
+      const over = parts.over?.(decision.why, runId);
       if (over) decision.target = over;
     }
     if (decision.action === 'rework' && decision.perOwner) {
-      await ownerReply(options, parts, guard.get(wi), decision.perOwner);
+      await ownerReply(options, parts, guard.get(runId), decision.perOwner);
       decision.released = true;
     }
     if (!decision.evidence?.length) {
-      const latest = evidence(dir(wi)).findLast(e => e.step === guard.get(wi).step);
+      const latest = evidence(dir(runId)).findLast(e => e.step === guard.get(runId).step);
       if (latest) decision.evidence = [latest.id];
     }
     if (question !== undefined && parts.keepsQuestion) Object.assign(decision, { question, ...(choices && { options: choices }) });
     try {
-      const run = await guard.apply(wi, { ...decision, kind: 'decision' }, expect);
+      const run = await guard.apply(runId, { ...decision, kind: 'decision' }, expect);
       if (question !== undefined) await parts.ask(run, question, choices);
       return { run, ledgerSeq: run.seq };
     } finally {
-      if (guard.get(wi).status !== 'active') life.release(wi);
+      if (guard.get(runId).status !== 'active') life.release(runId);
     }
   }
   const present = (run: Run): Run => ({ ...run, lane: { ...run.lane, repos: reposOf(run.lane).filter(({ dir }) => existsSync(dir)) } });
@@ -50,14 +50,15 @@ export function runs(options: RunOptions, parts: RunParts) {
     '/agent/start': life.step,
     '/run/stop': life.stop,
     '/step/run': command,
-    '/run/check': ({ wi, step }: Id & { step: string }) => check(parts, present(guard.get(wi)), guard.ledger(wi), dir(wi), step),
-    '/run/show': async ({ wi }: Id) => {
-      const { lane, ...run } = guard.get(wi);
-      const last = handoffs(dir(wi)).at(-1);
-      const show = { ...run, lane: lane.header.lane, quota: options.quota?.(guard.get(wi)), heads: await parts.heads(present(guard.get(wi))),
+    '/run/check': ({ wi: runId, step }: Id & { step: string }) =>
+      check(parts, present(guard.get(runId)), guard.ledger(runId), dir(runId), step),
+    '/run/show': async ({ wi: runId }: Id) => {
+      const { lane, ...run } = guard.get(runId);
+      const last = handoffs(dir(runId)).at(-1);
+      const show = { ...run, lane: lane.header.lane, quota: options.quota?.(guard.get(runId)), heads: await parts.heads(present(guard.get(runId))),
         handoff: last && { ...last, body: last.body.slice(0, 2000) },
-        evidence: evidence(dir(wi)).slice(-10).map(({ id, label, exit }) => ({ id, label, exit })),
-        questions: [...await options.questions?.(wi) ?? []] };
+        evidence: evidence(dir(runId)).slice(-10).map(({ id, label, exit }) => ({ id, label, exit })),
+        questions: [...await options.questions?.(runId) ?? []] };
       const length = () => JSON.stringify(show).length;
       while (show.evidence.length && length() > 4000) show.evidence.shift();
       if (show.handoff && length() > 4000) show.handoff = undefined;
@@ -66,9 +67,9 @@ export function runs(options: RunOptions, parts: RunParts) {
       while (show.questions.length && length() > 4000) show.questions.pop();
       return show;
     },
-    '/run/evidence': ({ wi, ...filter }: Id & { step?: string; label?: string; head?: string }) => {
-      guard.get(wi);
-      return evidence(dir(wi), filter);
+    '/run/evidence': ({ wi: runId, ...filter }: Id & { step?: string; label?: string; head?: string }) => {
+      guard.get(runId);
+      return evidence(dir(runId), filter);
     },
     '/run/decide': async (input: DecideInput) => {
       if (input.action === 'accept') throw new Error('Unknown decision');
@@ -102,14 +103,14 @@ export function runs(options: RunOptions, parts: RunParts) {
       run = await life.stop({ wi: run.wi });
     }
   }
-  function pause(wi: string) {
-    return guard.pause(wi, async () => {
-      const run = await life.stop({ wi });
+  function pause(runId: string) {
+    return guard.pause(runId, async () => {
+      const run = await life.stop({ wi: runId });
       if (run.status === 'needs_owner') return run;
       return decideStopped(run, { action: 'park', held: true, why: 'owner 暂停' });
     });
   }
-  function resume(wi: string) { return guard.apply(wi, { kind: 'run.resumed' }); }
+  function resume(runId: string) { return guard.apply(runId, { kind: 'run.resumed' }); }
   return { handlers, life, decide, decideStopped, pause, resume };
 }
 
@@ -119,8 +120,8 @@ export function serve<H extends Record<string, (input: never, p: RunPrincipal, s
     if (path.startsWith('/step/')) {
       activeStep(options, principal);
     } else if (!['user', 'butler'].includes(principal.kind)) throw new Error('Forbidden');
-    const { wi } = input as { wi?: string };
-    if (principal.kind === 'butler' && principal.wi && wi !== undefined && wi !== principal.wi) forbidden('not the run it decides');
+    const { wi: runId } = input as { wi?: string };
+    if (principal.kind === 'butler' && principal.wi && runId !== undefined && runId !== principal.wi) forbidden('not the run it decides');
     return await handlers[path](input, principal, signal) as Awaited<ReturnType<H[K]>>;
   };
 }

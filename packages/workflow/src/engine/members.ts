@@ -20,34 +20,34 @@ export function memberSteps(header: LaneSnapshot['header']): string[] {
 
 export class MemberStore {
   readonly #root: string;
-  readonly #point?: (point: MemberCrashpoint, wi: string) => void;
+  readonly #point?: (point: MemberCrashpoint, runId: string) => void;
 
-  constructor(root: string, point?: (point: MemberCrashpoint, wi: string) => void) {
+  constructor(root: string, point?: (point: MemberCrashpoint, runId: string) => void) {
     this.#root = root;
     this.#point = point;
   }
 
-  file(wi: string): string {
-    return join(this.#root, '.members', `${wi}.json`);
+  file(runId: string): string {
+    return join(this.#root, '.members', `${runId}.json`);
   }
 
-  read(wi: string): Members {
-    const file = this.file(wi);
+  read(runId: string): Members {
+    const file = this.file(runId);
     if (!existsSync(file)) return { agents: {}, butler: '', woken: {} };
     const parsed = JSON.parse(readFileSync(file, 'utf8')) as Partial<Members>;
     return { agents: { ...(parsed.agents ?? {}) }, butler: parsed.butler ?? '', woken: { ...(parsed.woken ?? {}) } };
   }
 
-  write(wi: string, members: Members) {
-    const file = this.file(wi);
+  write(runId: string, members: Members) {
+    const file = this.file(runId);
     mkdirSync(dirname(file), { recursive: true });
-    this.#point?.('beforeMemberWrite', wi);
+    this.#point?.('beforeMemberWrite', runId);
     write(file, Buffer.from(JSON.stringify(members)), 0o600);
-    this.#point?.('afterMemberWrite', wi);
+    this.#point?.('afterMemberWrite', runId);
   }
 
-  ensure(wi: string, header: LaneSnapshot['header']): Members {
-    const members = this.read(wi);
+  ensure(runId: string, header: LaneSnapshot['header']): Members {
+    const members = this.read(runId);
     let changed = false;
     for (const step of memberSteps(header)) {
       if (!members.agents[step]) {
@@ -59,7 +59,7 @@ export class MemberStore {
       members.butler = randomUUID();
       changed = true;
     }
-    if (changed) this.write(wi, members);
+    if (changed) this.write(runId, members);
     return members;
   }
 }
@@ -113,7 +113,7 @@ export function recoverWoken(
 }
 
 export function locateSession(
-  runs: Iterable<Run>, membersOf: (wi: string) => Members, session: string,
+  runs: Iterable<Run>, membersOf: (runId: string) => Members, session: string,
 ): LocatedView | undefined {
   const list = [...runs];
   for (const run of list) {
@@ -128,21 +128,21 @@ export function locateSession(
 }
 
 export function memberIndex(
-  runs: Iterable<Run>, membersOf: (wi: string) => Members, ledgerOf: (wi: string) => readonly LedgerEntry[],
+  runs: Iterable<Run>, membersOf: (runId: string) => Members, ledgerOf: (runId: string) => readonly LedgerEntry[],
 ): MemberIndex {
   const sessions: MemberIndex['sessions'] = new Map(), fixed: MemberIndex['fixed'] = new Map();
-  for (const { wi, lane: { project }, status, step: current, session: running } of runs) {
-    const { agents, butler, woken } = membersOf(wi);
-    const started = ledgerOf(wi).flatMap(({ change }) => change.kind === 'step.started' ? [[change.session, change.step] as const] : []);
+  for (const { wi: runId, lane: { project }, status, step: current, session: running } of runs) {
+    const { agents, butler, woken } = membersOf(runId);
+    const started = ledgerOf(runId).flatMap(({ change }) => change.kind === 'step.started' ? [[change.session, change.step] as const] : []);
     for (const [session, step] of [...started.reverse(), [running, current] as const,
       ...Object.entries(woken).map(([step, { session }]) => [session, step] as const)]) {
-      if (session && agents[step] && !sessions.has(session)) sessions.set(session, { wi, project, step, fixed: agents[step] });
+      if (session && agents[step] && !sessions.has(session)) sessions.set(session, { wi: runId, project, step, fixed: agents[step] });
     }
     const ended = status === 'done' || status === 'fail';
     for (const [step, id] of Object.entries(agents)) {
-      if (!fixed.has(id)) fixed.set(id, { wi, project, ended, step, session: step === current && running ? running : woken[step]?.session });
+      if (!fixed.has(id)) fixed.set(id, { wi: runId, project, ended, step, session: step === current && running ? running : woken[step]?.session });
     }
-    if (butler && !fixed.has(butler)) fixed.set(butler, { wi, project, ended });
+    if (butler && !fixed.has(butler)) fixed.set(butler, { wi: runId, project, ended });
   }
   return { sessions, fixed };
 }

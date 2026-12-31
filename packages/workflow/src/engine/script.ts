@@ -35,8 +35,8 @@ function stopJob({ result, kill }: Job, cause: Cut['cause']) {
 
 export function scripts({ guard, log }: RunOptions, { dir: dirOf, heads, program }: Pick<RunParts, 'dir' | 'heads' | 'program'>) {
   const jobs = new Map<string, Job>();
-  const files = ({ wi, step, round }: Run) => {
-    const base = join(dirOf(wi), 'scripts', `${step}@${round}`);
+  const files = ({ wi: runId, step, round }: Run) => {
+    const base = join(dirOf(runId), 'scripts', `${step}@${round}`);
     return { launch: `${base}.json`, result: `${base}.result.json` };
   };
 
@@ -51,41 +51,41 @@ export function scripts({ guard, log }: RunOptions, { dir: dirOf, heads, program
   }
 
   async function start(before: Run, step: string, script: string, input: Pick<ScriptInput, 'params' | 'context'>, still: () => void, signal?: AbortSignal) {
-    const { wi } = before;
+    const { wi: runId } = before;
     const [at, { workspace, env }] = await Promise.all([heads(before), program(before, step)]);
     let job: Job | undefined, run: Run;
     const finish = () => {
       if (!job) return;
-      if (jobs.get(wi) === job) jobs.delete(wi);
+      if (jobs.get(runId) === job) jobs.delete(runId);
       job.gone.resolve();
       job.ended.resolve();
     };
     try {
-      run = await guard.apply(wi, { kind: 'tool.started', tool: 'script', step }, before, now => {
+      run = await guard.apply(runId, { kind: 'tool.started', tool: 'script', step }, before, now => {
         still();
         signal?.throwIfAborted();
         if (guard.slots.snapshot().paused) throw new PfError(ERROR_CODES.ErrDaemonConflict, 'Host is paused');
         const result = prepare({ ...now, step, round: now.round + 1 }, script, { ...input, workspace }, at);
         job = { result, gone: Promise.withResolvers(), ended: Promise.withResolvers() };
-        jobs.set(wi, job);
+        jobs.set(runId, job);
       });
     } catch (error) {
       // Refused by what follows the ledger, the start is on record all the same.
-      const now = guard.list().find(row => row.wi === wi);
-      if (!job || jobs.get(wi) !== job || now?.tool !== 'script') {
+      const now = guard.list().find(row => row.wi === runId);
+      if (!job || jobs.get(runId) !== job || now?.tool !== 'script') {
         finish();
         throw error;
       }
       run = now;
     }
-    void work(job!, run, env).catch(error => log?.(`script ${step}@${run.round} of ${wi}: ${errorText(error)}`)).finally(finish);
+    void work(job!, run, env).catch(error => log?.(`script ${step}@${run.round} of ${runId}: ${errorText(error)}`)).finally(finish);
     return { step, round: run.round };
   }
 
   async function work(job: Job, run: Run, env: Record<string, string>) {
-    const { wi, step } = run, dir = dirOf(wi), { launch } = files(run);
+    const { wi: runId, step } = run, dir = dirOf(runId), { launch } = files(run);
     const { log: name, started }: Launched = JSON.parse(readFileSync(launch, 'utf8'));
-    const left = guard.budgetOf(wi, step) - (Date.now() - Date.parse(started));
+    const left = guard.budgetOf(runId, step) - (Date.now() - Date.parse(started));
     if (left <= 0) stopJob(job, 'step.overtime');
     let end = '';
     if (!existsSync(job.result)) {
@@ -103,7 +103,7 @@ export function scripts({ guard, log }: RunOptions, { dir: dirOf, heads, program
       claim(job.result, { cause: 'no_result', text: end });
     }
     job.gone.resolve();
-    if (!job.left) await guard.endTool(wi, run, settle);
+    if (!job.left) await guard.endTool(runId, run, settle);
   }
 
   function read(run: Run, result: string): Pick<ScriptEnd, 'status' | 'text' | 'fields'> & { cause?: Cut['cause'] } {
@@ -139,14 +139,14 @@ export function scripts({ guard, log }: RunOptions, { dir: dirOf, heads, program
     return { kind: 'tool.done', tool: 'script', ...(cause && { cause }), result: end };
   }
 
-  async function stop(wi: string) {
-    const job = jobs.get(wi);
+  async function stop(runId: string) {
+    const job = jobs.get(runId);
     if (!job) return;
     stopJob(job, 'stopped');
     await job.ended.promise;
   }
-  async function leave(wi: string) {
-    const job = jobs.get(wi);
+  async function leave(runId: string) {
+    const job = jobs.get(runId);
     if (!job) return;
     job.left = true;
     stopJob(job, 'station_restart');
