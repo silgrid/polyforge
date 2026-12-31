@@ -948,6 +948,9 @@ INSERT INTO thread_comments(id, work_item_id, author, body, created_at) VALUES (
 	if cols := dbTableCols(t, d.dbPath(), "shared_items"); len(cols) != 0 {
 		t.Errorf("the rollback left shared_items: %v", cols)
 	}
+	if cols := dbTableCols(t, d.dbPath(), "agent_starts"); len(cols) != 0 {
+		t.Errorf("the rollback left agent_starts: %v", cols)
+	}
 	if got := threadBodies(t, d.dbPath()); got != "first" {
 		t.Errorf("comments after the rollback: %q", got)
 	}
@@ -957,6 +960,9 @@ INSERT INTO thread_comments(id, work_item_id, author, body, created_at) VALUES (
 	}
 	if cols := dbTableCols(t, d.dbPath(), "shared_items"); !hasCol(cols, "kind") || !hasCol(cols, "hash") {
 		t.Errorf("shared_items columns after the deploy: %v", cols)
+	}
+	if cols := dbTableCols(t, d.dbPath(), "agent_starts"); !hasCol(cols, "agent_id") || !hasCol(cols, "recorded_at") {
+		t.Errorf("agent_starts columns after the deploy: %v", cols)
 	}
 	if got := threadBodies(t, d.dbPath()); got != "first" {
 		t.Errorf("comments after the deploy: %q", got)

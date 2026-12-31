@@ -39,6 +39,7 @@ async function setup(t: TestContext, delayMs = 200) {
     root: state,
     guard: { list: () => run ? [run] : [],
       view: (id: string) => run && run.session === id ? { wi: run.wi, step: run.step, round: run.round, session: id } : undefined,
+      placeOfSession: (id: string) => id === a.id ? { wi: 'wi1', step: 'build', project: 'demo' } : undefined,
       members: () => ({ agents: { build: a.id }, butler: '', woken: {} }), ledger: () => [] },
     tools: { takeBrief() {}, async ended() { ended++; } },
     turnLimits: () => ({ stepTimeoutMs: 5000 }), projectOf: () => 'demo',

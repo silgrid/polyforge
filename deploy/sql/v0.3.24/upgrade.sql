@@ -15,3 +15,12 @@ CREATE TABLE IF NOT EXISTS shared_items (
   shared_at TEXT NOT NULL,
   PRIMARY KEY (kind, user_id, item)
 );
+
+CREATE TABLE IF NOT EXISTS agent_starts (
+  agent_id    TEXT PRIMARY KEY REFERENCES agents(id) ON DELETE CASCADE,
+  started_at  TEXT NOT NULL,
+  starter     TEXT NOT NULL,
+  agent       TEXT NOT NULL DEFAULT '',
+  project_id  TEXT REFERENCES projects(id) ON DELETE SET NULL,
+  recorded_at TEXT NOT NULL
+);
