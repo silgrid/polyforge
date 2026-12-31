@@ -1,5 +1,5 @@
-import { RunsScope, validWorkItem, type TaskRun, type TasksReply } from '@polyforge/contract';
-import { PfRefusal, settled, type Pf } from '@polyforge/contract/host';
+import { RunsScope, validWorkItem, type TasksReply } from '@polyforge/contract';
+import { settled, type Pf } from '@polyforge/contract/host';
 import { dashboardTicketTrail, dashboardWork, type DashboardWorkSource } from '@polyforge/execution';
 import { readRegistry, type DefaultHub } from '@polyforge/hub/host';
 import { createTeamLinks, dashboardLinks } from '@polyforge/messaging/host';
@@ -16,7 +16,6 @@ import type { StationServices } from '../services.ts';
 import type { PageBindings, PageCall, PageHandler } from './page.ts';
 
 const maxMs = 8_640_000_000_000_000;
-const recentCap = 14;
 const maxUsageBoundaries = 32;
 const hubTimeoutMs = 30_000;
 const msPattern = /^\d+$/;
@@ -92,24 +91,20 @@ function parseUsageBoundaries(query: URLSearchParams): number[] {
 }
 
 function mergeTasks(workflow: TasksReply, timers: TasksReply): TasksReply {
-  const runs = [...workflow.runs, ...timers.runs]
-    .sort((a, b) => b.at - a.at || b.id.localeCompare(a.id));
-  const recent: Record<string, TaskRun[]> = {};
-  for (const group of [workflow.recent, timers.recent]) {
-    for (const [def, list] of Object.entries(group)) {
-      recent[def] = [...(recent[def] ?? []), ...list]
-        .sort((a, b) => b.at - a.at || b.id.localeCompare(a.id))
-        .slice(0, recentCap);
-    }
+  const before = { ...workflow.before };
+  for (const [project, counts] of Object.entries(timers.before)) {
+    const other = before[project];
+    before[project] = {
+      runs: counts.runs + (other?.runs ?? 0),
+      done: counts.done + (other?.done ?? 0),
+    };
   }
-  const before: Record<string, { runs: number; done: number }> = {};
-  for (const group of [workflow.before, timers.before]) {
-    for (const [key, counts] of Object.entries(group)) {
-      const prev = before[key] ?? { runs: 0, done: 0 };
-      before[key] = { runs: prev.runs + counts.runs, done: prev.done + counts.done };
-    }
-  }
-  return { ...(timers.since !== undefined && { since: timers.since }), runs, recent, before };
+  return {
+    ...timers,
+    runs: [...workflow.runs, ...timers.runs].sort((a, b) => b.at - a.at || b.id.localeCompare(a.id)),
+    recent: { ...workflow.recent, ...timers.recent },
+    before,
+  };
 }
 
 export function dashboardPages({
@@ -145,19 +140,13 @@ export function dashboardPages({
   }
 
   async function workspaceProjectsReader(): Promise<(dir: string) => readonly string[]> {
-    let pairs: readonly { workspace: string; profile: string; project: string }[] | undefined;
-    try { pairs = await scopePairs(scope, undefined); } catch { pairs = undefined; }
-    if (pairs) {
-      const byRoot = new Map<string, string[]>();
-      for (const { workspace, profile, project } of pairs) {
-        const list = byRoot.get(workspace) ?? [];
-        list.push(`${profile}/${project}`);
-        byRoot.set(workspace, list);
-      }
-      return dir => byRoot.get(services.workspaceOf(dir) ?? dir) ?? [];
+    const byRoot = new Map<string, string[]>();
+    for (const { workspace, profile, project } of await scopePairs(scope, undefined) ?? []) {
+      const list = byRoot.get(workspace) ?? [];
+      list.push(`${profile}/${project}`);
+      byRoot.set(workspace, list);
     }
-    return dir => [...services.hubs.entries()].flatMap(([hub, conn]) =>
-      (conn.projectsAt?.(dir) ?? []).map(project => `${hub}/${project}`));
+    return dir => byRoot.get(services.workspaceOf(dir) ?? dir) ?? [];
   }
 
   function agentMeta() {
@@ -229,15 +218,8 @@ export function dashboardPages({
     },
   });
 
-  const readTeam = createTeamLinks(async (profile, params) => {
-    try {
-      return await pf.hub('dashboard links', { profile, cwd },
-        ({ hub }) => hub.dashboardLinks(params), { timeoutMs: hubTimeoutMs });
-    } catch (error) {
-      if (error instanceof PfRefusal && error.cause instanceof Error) throw error.cause;
-      throw error;
-    }
-  }, now);
+  const readTeam = createTeamLinks((profile, params) => pf.hub('dashboard links', { profile, cwd },
+    ({ hub }) => hub.dashboardLinks(params), { timeoutMs: hubTimeoutMs }), now);
 
   function handle(allowed: readonly string[], run: (call: PageCall) => Promise<Data> | Data): PageHandler {
     return async call => {

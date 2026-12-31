@@ -1,6 +1,6 @@
 import type { DashboardIssue, Harness, LinkNode, TeamLetter, TeamReply, TeamStart } from '@polyforge/contract';
-import type { api } from '@polyforge/contract/host';
-import { AihubError, keptReads } from '@polyforge/hub';
+import { PfRefusal, type api } from '@polyforge/contract/host';
+import { keptReads } from '@polyforge/hub';
 import { errorText } from '@polyforge/kernel';
 
 export type TeamLinksReader = (
@@ -15,7 +15,7 @@ function emptyReply(issue: DashboardIssue | { reason: 'old' }): TeamReply {
 }
 
 function issueFromFailure(error: unknown): DashboardIssue | { reason: 'old' } {
-  const code = error instanceof AihubError ? error.code : '';
+  const code = error instanceof PfRefusal ? error.code : '';
   if (code === 'HTTP-404' || code === 'HTTP-405') return { reason: 'old' };
   const rejected = /^[A-Z]+-401$/.test(code);
   const detail = errorText(error);
