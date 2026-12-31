@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { letterText, taskWords } from '@polyforge/contract';
-import { AGENT_DRAFT_RULES, ASK_IN_REPLY_RULES, SESSION_RULES, SHELL_RULE, WORKFLOW_RULES, sessionRules } from './session-rules.ts';
+import { AGENT_DRAFT_RULES, ANTIGRAVITY_RULES, ASK_IN_REPLY_RULES, SESSION_RULES, SHELL_RULE, WORKFLOW_RULES, sessionRules } from './session-rules.ts';
 
 test('the session rules name the static page folder and its bare /files/ link beside the preview rule', { timeout: 5_000 }, () => {
   assert.match(SESSION_RULES, /\/preview\/<port>\//);
@@ -42,6 +42,17 @@ test('a harness whose questions do not reach the page is told to write the quest
   assert.match(rule, /^5\. .*write the question in your reply, its options one to a line, end the turn, and go on in this session once the user has answered; do not write a hand-off and stop/);
   assert.doesNotMatch(rule, /tool/);
   assert.equal(sessionRules('workflow', '只看不改', ASK_IN_REPLY_RULES), sessionRules('workflow', '只看不改').replace(SESSION_RULES, ASK_IN_REPLY_RULES));
+});
+
+test('Antigravity hands work out as sessions, not to sub-agents of its own; every other rule is the one of Codex', { timeout: 5_000 }, () => {
+  const agents = [{ id: 'coder', name: '写代码', note: '按要求改代码' }];
+  const [agy, codex] = [ANTIGRAVITY_RULES, ASK_IN_REPLY_RULES].map(rules => sessionRules(undefined, undefined, rules, agents).split(/\n(?=\d\. )/));
+  assert.deepEqual(agy!.toSpliced(7, 1).toSpliced(4, 1), codex!.toSpliced(7, 1).toSpliced(4, 1));
+  const [handsOut, order] = [agy![4]!, agy![7]!].map(rule => rule.replace(/\s+/g, ' '));
+  assert.match(handsOut!, /While a sub-agent of your own \(invoke_subagent\) works, this session takes no message, .* use none, unless another session started this one/);
+  assert.match(handsOut!, /`pf agent start --harness antigravity --text <task>` once for each part no agent fits, and end your turn/);
+  assert.match(order!, /one below that fits, else a session as rule 4 says, else do it yourself/);
+  assert.doesNotMatch(order!, /sub-agent/);
 });
 
 test('the session rules end with the shell rule', { timeout: 5_000 }, () => {

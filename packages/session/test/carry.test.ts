@@ -76,8 +76,8 @@ test('when even the words of its user are too long, the first and the latest sta
 test('a long prompt and a list of agents take their room from it: by the rules of each harness the argument stays under 120 KB', async t => {
   const { store, say } = await world(t), most = 120 * 1024, given: Record<number, string[]> = {}, over: object[] = [];
   const agents = Array.from({ length: 40 }, (_, at) => ({ id: `agent-${at}`, name: `智能体 ${at}`, note: '说明'.repeat(60) })) as Agent[];
-  const free = most - bytes(sessionRules(undefined, 'x', rulesOf('pi'), agents));
   for (const to of ['codex', 'antigravity', 'pi', 'claude'] as const) for (const room of [40_000, 1_000, 300, 10]) {
+    const free = most - bytes(sessionRules(undefined, 'x', rulesOf(to), agents));
     const prompt = 'x'.repeat(free - room), old = store.create('claude', '/work', { agent: { id: 'a', name: '智能体', prompt } });
     for (let at = 1; at <= 60; at++) { say(old, 'user', `要求 ${at}。`); say(old, 'assistant', 'y'.repeat(997)); }
     const kept = carry(store, old, to, agents), text = kept && carriedText(kept), total = bytes(sessionRules(undefined, prompt, rulesOf(to), agents, text));

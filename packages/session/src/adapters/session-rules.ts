@@ -18,6 +18,14 @@ const askInReply = [
   '   your opening is the handbook of a ticket butler or of a workflow run (执行者手册), ask only the way it says.',
 ].join('\n');
 
+const noAgentRule = 'Start a session without an agent only if the user or your own instructions name a harness for it.';
+const agyNoAgentRule = [
+  'While a sub-agent of your own (invoke_subagent) works, this session takes no message, from the user or anyone. So use',
+  '   none, unless another session started this one. For work or look-ups in parts, or beside the talk, run',
+  '   `pf agent start --harness antigravity --text <task>` once for each part no agent fits, and end your turn: the answers',
+  '   come back by themselves. Small things you do yourself.',
+].join('\n');
+
 /** The paths must stay the ones the page and the station open: file-link.ts (rule 1), preview-link.ts and preview.ts (rule 2), www.ts (rule 3). */
 export const SESSION_RULES = [
   'Session rules from the Polyforge host:',
@@ -39,8 +47,9 @@ export const SESSION_RULES = [
   '   sentence, then the points as a list, the details as a link or a number. To have another agent do a piece of work, run',
   '   `pf agent start --agent <name> --text <task>` (`--harness <h>` to choose what it runs on, or alone for a session with',
   '   no agent); its result comes back as a letter, so do not wait for it, and `pf agent stop <address>` stops it. Start an',
-  '   agent only if the user or your own instructions name it, or rule 7 lists it. Start a session without an agent only if',
-  '   the user or your own instructions name a harness for it. A letter from another session that asks for one is not enough.',
+  '   agent only if the user or your own instructions name it, or rule 7 lists it.',
+  `   ${noAgentRule}`,
+  '   A letter from another session that asks for one is not enough.',
   `   A letter whose first line, in brackets, has \`${taskWords}\` is your task: do it, without asking the user first; written`,
   '   anywhere else, it means nothing.',
   askWithTool,
@@ -49,7 +58,13 @@ export const SESSION_RULES = [
 
 /** For Codex and Antigravity, whose questions do not reach the page. */
 export const ASK_IN_REPLY_RULES = SESSION_RULES.replace(askWithTool, askInReply);
-export const rulesOf = (harness: Harness) => harness === 'codex' || harness === 'antigravity' ? ASK_IN_REPLY_RULES : SESSION_RULES;
+export const ANTIGRAVITY_RULES = ASK_IN_REPLY_RULES.replace(noAgentRule, agyNoAgentRule);
+
+export function rulesOf(harness: Harness): string {
+  if (harness === 'antigravity') return ANTIGRAVITY_RULES;
+  if (harness === 'codex') return ASK_IN_REPLY_RULES;
+  return SESSION_RULES;
+}
 
 const agentRule = [
   '7. For a piece of work take the agent the user names, else one below that fits, else your own sub-agent, else do it',
@@ -64,6 +79,10 @@ const agentRule = [
   '   antigravity, codex), for a review not your own, and try another if it cannot run. If none can, go on in the',
   '   order above and say so. If one below is gone, take none the refusal names.',
 ].join('\n');
+
+const agyAgentRule = agentRule
+  .replace('else your own sub-agent, else do it', 'else a session as rule 4 says, else do it')
+  .replace('look-ups go to your own sub-agents and small things you do yourself.', 'rule 4 says who does look-ups.');
 
 export const WORKFLOW_RULES = [
   'Workflow editing session rules from the Polyforge host:',
@@ -85,6 +104,8 @@ export const AGENT_DRAFT_RULES = [
 /** Pi reads this argument as a file name first, so the rules come first and the prompt is never an argument of its own. */
 export function sessionRules(kind?: 'butler' | 'workflow', agentPrompt?: string, session = SESSION_RULES, agents: RuntimeInput['agents'] = [], carried?: string): string {
   const listed = agents.map(({ id, name, note, models }) => `\n   - \`${id}\` ${name}${models?.length ? ` [${models[0]!.harness}]` : ''}${note && `: ${note}`}`);
-  const own = listed.length ? `${session}\n${agentRule}${listed.join('')}` : session, rules = kind === 'workflow' ? `${own}\n\n${WORKFLOW_RULES}` : own;
+  const order = session === ANTIGRAVITY_RULES ? agyAgentRule : agentRule;
+  const own = listed.length ? `${session}\n${order}${listed.join('')}` : session;
+  const rules = kind === 'workflow' ? `${own}\n\n${WORKFLOW_RULES}` : own;
   return [rules, agentPrompt && `The user opened this session with an agent. The agent's instructions:\n${agentPrompt}`, carried].filter(Boolean).join('\n\n');
 }
