@@ -21,6 +21,7 @@ export type PendingSend = {
   error?: string;
   restore: PendingDraft;
   direct?: true;
+  answerTo?: number;
   /** Where the next model was asked for, and what the host had told the one before: it may say this again itself. */
   asked?: { in: string; after?: string };
   harness?: Harness;
@@ -48,6 +49,7 @@ export function draftOf(entry: Pick<QueuedMessage, 'text' | 'images' | 'editOf'>
 
 export function fromQueued(entry: QueuedMessage, restore = draftOf(entry)): PendingSend {
   return { requestId: entry.requestId, text: entry.text, images: entry.images, phase: 'sending', restore,
+    ...(entry.asked !== undefined && { answerTo: entry.asked }),
     ...(entry.editOf !== undefined && { editOf: entry.editOf }), ...(entry.harness && { harness: entry.harness }) };
 }
 

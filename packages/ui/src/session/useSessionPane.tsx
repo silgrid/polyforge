@@ -301,12 +301,17 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     scroll.followEnd();
     setError('');
     setPaused(false);
-    enqueue({ requestId, text, images, kind: delivery ?? 'prompt', ...(sent.editing !== undefined && { editOf: sent.editing }), ...(sent.harness && { harness: sent.harness }) }, restore);
+    enqueue({
+      requestId, text, images, kind: delivery ?? 'prompt',
+      ...(asked !== undefined && { asked }),
+      ...(sent.editing !== undefined && { editOf: sent.editing }),
+      ...(sent.harness && { harness: sent.harness }),
+    }, restore);
   }
 
-  function enqueue(message: Pick<QueuedMessage, 'requestId' | 'text' | 'images' | 'kind' | 'editOf' | 'harness' | 'stops'>, restore: PendingDraft, again = false) {
+  function enqueue(message: Pick<QueuedMessage, 'requestId' | 'text' | 'images' | 'kind' | 'editOf' | 'harness' | 'stops' | 'asked'>, restore: PendingDraft, again = false) {
     const direct = message.kind === 'prompt' && !offline && canSubmit && (free || again);
-    outbox.add({ ...message, session: id, state: 'held', ...(asked !== undefined && { asked }) }, again, restore, direct);
+    outbox.add({ ...message, session: id, state: 'held' }, again, restore, direct);
     void api.current?.flush();
   }
 
@@ -338,6 +343,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     const { text, images, editOf, harness } = pending;
     clearPending(pending);
     enqueue({ requestId: randomUuid(), text, images, kind: status.running ? 'steer' : 'prompt',
+      ...(pending.answerTo !== undefined && { asked: pending.answerTo }),
       ...(!status.running && editOf !== undefined && { editOf }), ...(harness && { harness, stops }) }, pending.restore, true);
     outbox.remove(id, pending.requestId);
   }

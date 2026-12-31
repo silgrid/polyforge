@@ -1,6 +1,7 @@
 // carries: packages/ui/src/execution/TicketConversation.tsx, packages/ui/src/execution/RunTalk.tsx, packages/ui/src/execution/useAnswers.ts, packages/ui/src/execution/ButlerAsk.tsx, packages/ui/src/execution/RunPane.tsx, packages/ui/src/session/live/*, packages/ui/src/session/connection/*, packages/ui/src/session/send-queue.ts, packages/ui/src/session/composer-state.ts, packages/ui/src/session/Composer.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/SessionSender.tsx, apps/desktop/src/renderer/App.tsx, packages/ui/src/kit/requests/page-client.ts, apps/desktop/test/butler-fixture.mjs, apps/desktop/test/run-world.ts
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { runningList } from './running-popover.ts';
 import { ask, asks, at, cardOf, change, composer, conversation, openPane, pane, thread, tool, withRuns, world, writes } from './run-world.ts';
 
 test.use({ viewport: { width: 1440, height: 900 } });
@@ -53,6 +54,25 @@ async function foldAndReload(page: Page) {
   await expect(tool(page).locator('.shell-tool-count')).toBeVisible();
   await expect(pane(page)).toBeHidden();
 }
+
+test('票管家在等答复时，给 Claude 子 agent 的插话不能代替答复', async ({ page }) => {
+  const { start, session, card } = kinds[0]!;
+  const sent = bodies(page, session);
+  await start(page, 'waiting');
+  await openCard(page, card);
+  const task = { taskId: 'a7b6c5d4e3f2a1b0c', kind: 'agent', label: '查周报', status: 'running', startedAt: Date.now(), detail: 'transcript' };
+  await post(page, 'background', { id: session, task, transcript: { subagentType: 'general-purpose', messages: [] } });
+  await (await runningList(page)).getByRole('button', { name: /查周报/ }).click();
+  const input = page.getByRole('form', { name: '插话' }).getByLabel('插话内容');
+  await input.fill('也查一下上周的');
+  await input.press('Enter');
+  const relay = () => sent.find(({ message }) => message?.includes('SendMessage'));
+  await expect.poll(relay).toBeDefined();
+  expect(relay()).toMatchObject({ queued: true });
+  expect(relay()).not.toHaveProperty('asked');
+  await expect(ask(conversation(page), /这份周报按什么排/)).toBeVisible();
+  expect(await said(page)).toEqual([]);
+});
 
 for (const { kind, wi, session, card, who, start, ask: question } of kinds) {
   test(`${kind}在问：自己写一句、点一个选项，发的都是文字，走会话那条路；它起来以后不刷新就看得到新的回复`, async ({ page }) => {
