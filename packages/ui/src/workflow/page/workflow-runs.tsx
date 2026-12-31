@@ -6,7 +6,12 @@ import { dateMinute, formatDuration } from '@polyforge/ui/kit/browser';
 import { Button, Dialog, ErrorDetail, Field, useAction } from '@polyforge/ui/kit/components';
 import { listRuns, startRun } from '../index.ts';
 
-export type RunsPort = { workspaces: readonly Workspace[]; status: (of: { value: string; wi: string }) => ReactNode; onOpen: (wi: string) => void };
+export type RunsPort = {
+  workspaces: readonly Workspace[];
+  status: (of: { value: string; wi: string }) => ReactNode;
+  onOpen: (wi: string) => void;
+  onQueue: () => void;
+};
 
 export function StartRun({ name, params = {}, workspaces, onOpen }: Pick<RunsPort, 'workspaces' | 'onOpen'> & { name: string; params?: Record<string, string> }) {
   const [open, setOpen] = useState(false), [cwd, setCwd] = useState<string>(), [given, setGiven] = useState<Record<string, string>>({});

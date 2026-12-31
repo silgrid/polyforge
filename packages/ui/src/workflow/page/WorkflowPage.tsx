@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { LANE_AGENT_FILE, errorText, type LaneClient, type LaneCopySummary, type LaneEntry, type LaneRead } from '@polyforge/contract';
 import { connectionLost, failedText, useNarrow, usePhone, useReadAgain } from '@polyforge/ui/kit/browser';
 import { Button, Dialog, EmptyState, ErrorDetail, Field, ListSearch, useScope, type ScopeActions, type ScopeWorkspaces } from '@polyforge/ui/kit/components';
@@ -46,6 +46,9 @@ export function WorkflowPage({ lanes, workspaces, blocked, registerUnsaved, ensu
   const lost = useReadAgain(() => setReloadTick(value => value + 1));
   const [list, setList] = useState<{ loading: boolean; entries: LaneEntry[]; error?: string }>({ loading: true, entries: [] });
   const [selectedName, setSelectedName] = useState<string>();
+  const [browsing, setBrowsing] = useState(false);
+  const [folded, setFolded] = useState(false);
+  const page = useRef<HTMLElement>(null);
   const [detail, setDetail] = useState<DetailState>({ loading: false });
   const [readTick, setReadTick] = useState(0);
   const [analysisName, setAnalysisName] = useState<string>();
@@ -67,9 +70,26 @@ export function WorkflowPage({ lanes, workspaces, blocked, registerUnsaved, ensu
   const copyName = (copy: LaneCopySummary) => copy.name || copy.lastSavedName || '未命名工作流';
   const reload = () => setReloadTick(value => value + 1);
   const reread = () => setReadTick(value => value + 1);
+  function selectWorkflow(name: string) {
+    setBrowsing(false);
+    setSelectedName(name);
+  }
+
+  useLayoutEffect(() => {
+    const observer = new ResizeObserver(([entry]) => {
+      const width = entry.contentRect.width;
+      if (!width) return;
+      const fold = width < 700;
+      setFolded(fold);
+      if (!fold) setBrowsing(false);
+    });
+    observer.observe(page.current!);
+    return () => observer.disconnect();
+  }, []);
+
   const selectSaved = (read: LaneRead) => {
     const saved = read?.header?.lane ?? read?.pin?.name;
-    if (saved) setSelectedName(saved);
+    if (saved) selectWorkflow(saved);
   };
   const closeEditor = () => {
     setEditor(undefined);
@@ -238,7 +258,7 @@ export function WorkflowPage({ lanes, workspaces, blocked, registerUnsaved, ensu
   }
 
   const editing = client && !readOnly ? editor : undefined;
-  return <main className="work-workspace wf-page" aria-label="工作流" tabIndex={-1} data-phone={phone || undefined}>
+  return <main ref={page} className="work-workspace wf-page" aria-label="工作流" tabIndex={-1} data-phone={phone || undefined}>
     {projectData.readers}
     <div className={`work-content wf-content${editing ? ' wf-content-editor' : ''}`}>
       {pageError && <p className="wf-error wf-page-error" role="alert">{pageError}</p>}
@@ -260,7 +280,7 @@ export function WorkflowPage({ lanes, workspaces, blocked, registerUnsaved, ensu
               <span className="wf-count" aria-label={`共 ${list.entries.length} 条`}>{list.entries.length}</span>
               {!readOnly && <Button kind="primary" onClick={() => openEntryDialog('new')}>新建</Button>}
             </header>
-            <div className={`wf-layout${selectedName ? ' has-selection' : ''}`}>
+            <div data-folded={folded || undefined} className={`wf-layout${selectedName && !browsing ? ' has-selection' : ''}`}>
               <nav className="wf-list" aria-label="工作流列表">
                 <div className="list-toolbar"><ListSearch label="搜索工作流" value={query} onChange={setQuery} icon={searchIcon} /></div>
                 {list.error && <div className="wf-list-error" role="alert">
@@ -301,7 +321,7 @@ export function WorkflowPage({ lanes, workspaces, blocked, registerUnsaved, ensu
                     if (!list.entries.length) return <p className="wf-empty">还没有工作流。</p>;
                     if (!filtered.length) return <p className="wf-empty">没有匹配的工作流。</p>;
                     return filtered.map(entry => <div key={entry.name} className="wf-item-row">
-                      <button type="button" className="pf-list-row wf-item" aria-pressed={selectedName === entry.name} onClick={() => setSelectedName(entry.name)}>
+                      <button type="button" className="pf-list-row wf-item" aria-pressed={selectedName === entry.name} onClick={() => selectWorkflow(entry.name)}>
                         <span className="wf-item-top"><strong>{entry.name}</strong>
                           <span className="pf-tag">{isBuiltin(entry) ? '内置' : '本地'}</span>
                           {entry.pending && <span className="pf-tag" data-tone="amber">待完成保存</span>}</span>
@@ -317,11 +337,21 @@ export function WorkflowPage({ lanes, workspaces, blocked, registerUnsaved, ensu
                 </section>
               </nav>
               {selectedEntry ? <WorkflowDetail entry={selectedEntry} detail={detail} readOnly={readOnly}
-                canAnalyze={places.length > 0} analyzeNote={'message' in scope.status ? scope.status.message : undefined} showBack={readOnly} client={client} copies={copies.items}
+                canAnalyze={places.length > 0} analyzeNote={'message' in scope.status ? scope.status.message : undefined} showBack={readOnly || folded} client={client} copies={copies.items}
                 settings={settings} projects={projects}
-                runs={runs && { ...runs, workspaces: workspaces.index?.workspaces.filter(({ disabled }) => !disabled) ?? [] }}
+                runs={runs && {
+                  ...runs,
+                  workspaces: workspaces.index?.workspaces.filter(({ disabled }) => !disabled) ?? [],
+                  onQueue: () => {
+                    setBrowsing(false);
+                    runs.onQueue();
+                  },
+                }}
                 copiesLoading={copies.loading} copiesUnknown={Boolean(copies.error)} onEditCopy={place => openEditor(place.copyId, place.title)}
-                onBack={() => setSelectedName(undefined)}
+                onBack={() => {
+                  if (readOnly) setSelectedName(undefined);
+                  else setBrowsing(true);
+                }}
                 onRetry={reread}
                 onReloadList={() => {
                   reload();
