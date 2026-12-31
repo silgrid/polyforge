@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import type { AgentsReply, FailReason, TaskRun } from '@polyforge/contract';
 import {
@@ -97,22 +97,35 @@ export function Tasks({
   const [pickedDef, setPickedDef] = useState<string | undefined>(focus);
   const [pickedWhy, setPickedWhy] = useState<FailReason | undefined>();
   const [page, setPage] = useState(0);
+  const runsCardRef = useRef<HTMLElement>(null);
+  const scrolledFocus = useRef<string | undefined>(undefined);
 
   const loadAgents = useCallback((_key: string, _signal: AbortSignal) => readAgents!(), [readAgents]);
   const agentsRead = usePolledRead<AgentsReply>(readAgents ? 'agents' : undefined, loadAgents, pollEveryMs);
 
+  const reply = reads.tasks.value;
+
   useEffect(() => {
-    if (focus !== undefined) {
-      setPickedDef(focus);
-      setPage(0);
+    if (!focus) {
+      scrolledFocus.current = undefined;
+      return;
     }
+    setPickedDef(focus);
+    setPickedWhy(undefined);
+    setPage(0);
   }, [focus]);
+
+  useEffect(() => {
+    if (!focus || !reply || scrolledFocus.current === focus) return;
+    if (!runsCardRef.current) return;
+    scrolledFocus.current = focus;
+    runsCardRef.current.scrollIntoView({ block: 'start' });
+  }, [focus, reply]);
 
   useEffect(() => {
     setPage(0);
   }, [filter.range, filter.project, pickedDef, pickedWhy]);
 
-  const reply = reads.tasks.value;
   const model = useMemo(() => buildTasksModel({
     reply,
     agents: agentsRead.value,
@@ -132,9 +145,13 @@ export function Tasks({
   }
 
   const toggleDef = (def: string) => {
-    const next = pickedDef === def ? undefined : def;
-    setPickedDef(next);
-    if (!next && focus !== undefined) onClearFocus();
+    setPickedDef(current => current === def ? undefined : def);
+    if (focus !== undefined) onClearFocus();
+  };
+
+  const toggleWhy = (why: FailReason) => {
+    setPickedWhy(current => current === why ? undefined : why);
+    if (focus !== undefined) onClearFocus();
   };
 
   const clearDef = () => {
@@ -298,7 +315,7 @@ export function Tasks({
                 name: failReasonLabels[item.why],
                 value: item.count,
                 color: 'bad',
-                onClick: () => setPickedWhy(current => current === item.why ? undefined : item.why),
+                onClick: () => toggleWhy(item.why),
               }))} />
             </div>
             <div>
@@ -340,7 +357,7 @@ export function Tasks({
       </div>
     </section>
 
-    <section className="tile tasks-tile-rows" style={{ '--cols': 12 } as CSSProperties} aria-label="最近的运行">
+    <section ref={runsCardRef} className="tile tasks-tile-rows" style={{ '--cols': 12 } as CSSProperties} aria-label="最近的运行">
       <header>
         <h2>最近的运行</h2>
         <small>{filteredRuns.length} 次</small>
