@@ -145,7 +145,7 @@ test('shows per-account quota windows matching Settings format, update clock, an
 test('ranks tickets excluding main sessions and groups actors into main, step, butler, liaison, and ad-hoc harnesses', async ({ page }) => {
   await openUsagePage(page);
 
-  const ticketsCard = card(page, '哪张票用得多');
+  const ticketsCard = card(page, '哪张工单用得多');
   await expect(ticketsCard.locator('header > small')).toHaveText('主会话除外');
   const ticketRows = await ticketsCard.locator('.dash-rank-row').evaluateAll(nodes =>
     nodes.map(node => [
@@ -170,7 +170,7 @@ test('ranks tickets excluding main sessions and groups actors into main, step, b
 
   await projectSelect(page).selectOption('team/运维脚本');
   await expect(actorsCard).toContainText('临时开的 Pi');
-  await expect(actorsCard).toContainText('票和工作流的管家');
+  await expect(actorsCard).toContainText('启动智能体');
 
   await openUsagePage(page, {
     mutate: fixture => {
@@ -184,7 +184,7 @@ test('ranks tickets excluding main sessions and groups actors into main, step, b
     },
   });
   const specialNames = await card(page, '哪个智能体用得多').locator('.dash-rank-name').allTextContents();
-  expect(specialNames).toEqual(['主会话', '工作流步骤', '临时开的 Pi', '票和工作流的管家', '联络员']);
+  expect(specialNames).toEqual(['主会话', '工作流步骤', '临时开的 Pi', '启动智能体', '联络员']);
 });
 
 test('clicking a stacked column segment lists its sessions and opens one, and pre-upgrade days show the unkept label', async ({ page }) => {

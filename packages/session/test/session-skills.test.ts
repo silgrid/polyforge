@@ -298,7 +298,7 @@ const movedSections = [
       '### 步骤会话：留下可核对的证据',
       '`pf step handoff --status done --body @handoff.md`',
       'pf agent start --agent <智能体> --text "<任务>"',
-      '### 管家：核对后决定',
+      '### 启动智能体：核对后决定',
       '`pf run decide <票> --next review --expect build@1',
       '## develop 示例：一张票从实现到收尾',
       '```markdown LANE.md',

@@ -18,6 +18,7 @@ export type TicketWords = {
   roundOf?: (step: string, turn: number) => number | undefined;
   members?: TicketMembers;
   runner?: string;
+  run?: boolean;
   harnessOf?: (session: string) => Harness | undefined;
 };
 
@@ -42,20 +43,22 @@ export function membersIn(texts: readonly string[]): TicketMembers {
 
 function bookEnd(text: string): number | undefined {
   const at = text.indexOf(book);
-  const table = at < 0 ? undefined : /^(?:\|.*\n)*\| butler \| agent:\S+@localhost \| (?:票管家|执行者) \|(?=\n|$)/.exec(text.slice(at + book.length));
+  const table = at < 0 ? undefined : /^(?:\|.*\n)*\| butler \| agent:\S+@localhost \| (?:启动智能体|票管家|执行者) \|(?=\n|$)/.exec(text.slice(at + book.length));
   return table ? at + book.length + table[0].length : undefined;
 }
 
 const runnerIn = ({ runner = runnerName() }: TicketWords) => runner;
 
-function preface(text: string, sent: boolean, runner: string): { parts: TicketInput[]; rest: string } {
+function preface(text: string, sent: boolean, runner: string, run = false): { parts: TicketInput[]; rest: string } {
   const parts: TicketInput[] = [];
   let rest = text;
   const take = (end: number, who: string, line: string) => {
     parts.push({ from: 'system', who: `系统 · ${who}`, line, raw: rest.slice(0, end).trimEnd(), more: '看全文' });
     rest = rest.slice(end).replace(/^\n+/, '');
   };
-  const renewed = text.startsWith(updated), end = bookEnd(text), opens = renewed || text.startsWith(handbook) || (runner !== runnerName() && end !== undefined);
+  const renewed = text.startsWith(updated);
+  const end = bookEnd(text);
+  const opens = renewed || text.startsWith(handbook) || (run && end !== undefined);
   if (sent ? opens && end !== undefined : opens || text.startsWith(book)) {
     const next = end ?? text.search(/\n\n(?:\[local message id=handover:|\{"hub":)/);
     take(next < 0 ? text.length : next, `${runner}手册`, renewed ? '手册更新了，前面的旧手册作废' : '手册和通讯录');
@@ -101,7 +104,7 @@ const eventWords: Record<string, [string, (place: Place) => string]> = {
   'step.model_wait': ['步骤在等模型', ({ at }) => `${at}被模型限流，一直没有输出。`],
   'member.failed': ['步骤没跑成', ({ at, why }) => `${at}还没轮到就停了${why ? `：${why}` : ''}。`],
   'landing.lost': ['合并锁丢了', () => '合并锁丢了，要重新同步。'],
-  'landing.granted': ['拿到合并锁', () => '轮到这张票合并了，接着同步。'],
+  'landing.granted': ['拿到合并锁', () => '轮到这张工单合并了，接着同步。'],
   'tool.done': ['步骤结束', ({ at, why, ended }) => `${at}${ended}${why ? `：${why}` : ''}`.replace(/[^。？！.?!]$/, '$&。')],
 };
 
@@ -113,7 +116,7 @@ export function turnGiven(text: string): number | undefined {
 }
 
 export function readTicketInput({ text, requestId }: Pick<Message, 'text' | 'requestId'>, words: TicketWords, members: TicketMembers): TicketInput[] {
-  const { parts, rest } = preface(text, requestId !== undefined, runnerIn(words));
+  const { parts, rest } = preface(text, requestId !== undefined, runnerIn(words), Boolean(words.run));
   if (parts.length && !rest) return parts;
   return [...parts, requestId === undefined ? systemInput(rest, words) : sentInput(rest, requestId, words, members)];
 }
@@ -150,7 +153,7 @@ function systemInput(text: string, words: TicketWords): TicketInput {
   const said = (about: string, line: string, more: TicketInput['more']): TicketInput =>
     ({ from: 'system', who: `系统 · ${about}`, line, ...(line === text ? {} : { raw: text, more }) });
 
-  const up = /^正式轮次 (\d+)，当前步骤 ([^；。\s]+)(?:；管家附言：([\s\S]*?))?。(?=\n\n|$)/.exec(text);
+  const up = /^正式轮次 (\d+)，当前步骤 ([^；。\s]+)(?:；(?:启动智能体|管家|执行者)附言：([\s\S]*?))?。(?=\n\n|$)/.exec(text);
   if (up) return said('轮到这一步', `${named(up[2]!, up[1]!)}${up[3] ? `。${runnerIn(words)}附言：${up[3].replace(/。$/, '')}` : ''}`, '看全文');
 
   const dispatch = dispatched.exec(text);

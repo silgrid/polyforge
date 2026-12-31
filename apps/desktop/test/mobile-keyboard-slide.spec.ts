@@ -307,7 +307,7 @@ test('a ticket\'s conversation with its butler slides the same @phone-390-only',
   const { rows } = world({ wi: 'wi_a', waiting: true, ticket: { state: 'starting' } });
   await page.route('**/api/butler?wi=*', route => route.fulfill({ json: { rows, handoverThreshold: 1 } }));
   await broadcast(page);
-  await expect(conversation(page).getByText('正在启动票管家…')).toBeVisible();
+  await expect(conversation(page).getByText('正在启动启动智能体…')).toBeVisible();
   await say(page, 0);
   await atRest(page);
 });

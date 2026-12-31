@@ -47,5 +47,5 @@ test('checkable acceptance: a command and an expected result, or marked for a pe
 });
 test('each criterion that is not checkable is named; no criterion at all is one problem', () => {
   assert.deepEqual(acceptanceProblems('## 验收\n\n- AC1 a (proof: `t`; expect: ok)\n- AC2 b\n- c\n').map(p => p.split(' ')[0]), ['AC2', 'AC3']);
-  assert.deepEqual(acceptanceProblems('## 背景\n\nx\n'), ['票里没有验收条件']);
+  assert.deepEqual(acceptanceProblems('## 背景\n\nx\n'), ['工单里没有验收条件']);
 });

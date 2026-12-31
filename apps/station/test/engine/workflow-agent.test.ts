@@ -28,7 +28,7 @@ for (const kind of ['a run', 'a ticket'] as const) test(`${kind} is driven the w
     await agent(w, '改过的提示词。');
     await decide(w, wi, '--park', '--question', '给谁看', '--why', '不清楚')(it);
   });
-  assert.match(opening, /# (执行者|票管家)手册[^]*先问清给谁看。\n\n这个项目写给新人。[^]*\n\n写好一页，审过才算完。[^]*## 地址簿/);
+  assert.match(opening, /# 启动智能体手册[^]*先问清给谁看。\n\n这个项目写给新人。[^]*\n\n写好一页，审过才算完。[^]*## 地址簿/);
   assert.deepEqual([model(first), first.access?.files], ['two:high', 'read-only']);
   await eventually(() => assert.equal(first.closed, true));
 

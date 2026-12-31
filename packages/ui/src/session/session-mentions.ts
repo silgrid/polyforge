@@ -16,7 +16,7 @@ export function localMentions(agents: readonly LocalAgent[], self: string): Ment
     address: agent.address, place: '本机', projects: agent.projects, ...(agent.lastMessageAt !== undefined && { at: agent.lastMessageAt }),
     ...(agent.workItem && { workItem: agent.workItem }),
     ...(agent.startedBy && { started: true as const }),
-    name: agent.role === 'butler' ? agent.workItem ? butlerName(agent.workItem) : '票管家'
+    name: agent.role === 'butler' ? agent.workItem ? butlerName(agent.workItem) : '启动智能体'
       : agent.title ?? Array.from(oneLine(agent.name)).slice(0, autoName).join(''),
   })).sort((a, b) => (b.at ?? 0) - (a.at ?? 0));
 }
@@ -35,7 +35,7 @@ export function aihubMentions({ agents, me, profile }: AihubAgents): MentionRow[
 }
 
 export function aihubWord(query: string): string {
-  const butler = /^(\S*#\d+)?\s*的?票管家$/.exec(query.trim());
+  const butler = /^(\S*#\d+)?\s*的?(?:启动智能体|票管家)$/.exec(query.trim());
   return butler ? butler[1] ?? '#' : query;
 }
 

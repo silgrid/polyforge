@@ -19,7 +19,7 @@
 
 不建票也能跑（`pf workflow start <车道>`）的车道，步骤只用 `run: session` 和脚本，不写 `branch`、`hub`，
 也不欠 `plan-fast`、`plan-light`、`plan-full` 这三种检查；步骤要用的东西由它们自己写进 `artifacts/`。
-无票运行的会话步骤只用 `pf step run` 和 `pf step handoff` 这两条步骤命令。执行者结束运行用 `pf run decide`，无需 `pf run wrap`。
+无票运行的会话步骤只用 `pf step run` 和 `pf step handoff` 这两条步骤命令。启动智能体结束运行用 `pf run decide`，无需 `pf run wrap`。
 
 ## 头只写工具要读的事实
 
@@ -27,13 +27,13 @@
 最少写 `format: 1`、`lane`、`summary`、`steps`。不要把决策写成脚本。
 
 - `format` 是数字，不是字符串；`lane` 与目录同名，不以 `.` 或 `_` 开头，
-  不含路径分隔符，也不能叫 `session`（保留给主会话做的票）；`summary` 是一句非空说明。
+  不含路径分隔符，也不能叫 `session`（保留给会话直接做的票）；`summary` 是一句非空说明。
 - `steps` 是非空列表。每项的 `id` 唯一，匹配 `[a-z][a-z0-9-]*`；`session` 和 `butler` 是保留 id。
   `run` 只选 `session`、`tool:sync`、`tool:publish`、`tool:merge`，或自己写的脚本 `scripts/<名字>.ts`（见「自己写脚本」）。
 - `session` 必须给 `brief`：相对车道目录、实际存在的文件，如 `steps/build.md`。
   `tool:sync` 也可给 `brief`，供冲突时同名会话使用。
 - **列表顺序画主路径**。`back: [build]` 从本步画返工箭头到 build，
-  目标必须是已有 id。两者供展示和管家参考；`back` 不是跳转指令或守卫的许可表。
+  目标必须是已有 id。两者供展示和启动智能体参考；`back` 不是跳转指令或守卫的许可表。
   何时跳过、回退或停票由正文写明。
 
 用得到才加的车道选项：
@@ -44,7 +44,7 @@
 - `fits: {conf_paths: "docs_path"}`：适用范围，方案审查时核对。
 - `params: {audit: "on"}`：参数默认值都用字符串，派发时供 `PF_PARAM_*` 使用。
 - `done`：完成时必须有的东西，和 `steps` 并列，写法同下面的 `owes`，如
-  `done: [{handoff: verdict}, {evidence: plan-light}]`。票管家执行 `pf run decide --done` 时引擎逐项核对，
+  `done: [{handoff: verdict}, {evidence: plan-light}]`。启动智能体执行 `pf run decide --done` 时引擎逐项核对，
   缺一项就拒绝；不写只查通用三项：没有步骤或工具在跑、收尾已登记、合入的是验证过的提交。
   - 每一项都要有步骤在 `owes` 里写了它，否则保存和校验时报「没有步骤会产出它」。
   - 由 merge 之前的步骤欠的条目，合并前就查一遍，缺了不合；merge 之后的步骤才产出的，只在 `--done` 时查。
@@ -110,15 +110,15 @@ verdict: redo
 `metric: review` 的步骤交接头写 `verdict`，只取 `merge`、`fixup`、`redo`；其他步骤的 `verdict` 不限。它不是 `--status`。
 交接正文列明实际结果、产物路径、证据号和未解决项；不要让步骤自行决定下一步。
 需要上下文时可用 `pf step recall`、`remember`、`memory`；记录事项用 `note`、
-`followup`，向管家发消息用 `pf msg send --to butler`。同票步骤有固定地址，
-地址簿在每份步骤说明和票管家开场里；同票成员或票管家的信会叫醒没在跑的步骤，
+`followup`，向启动智能体发消息用 `pf msg send --to butler`。同票步骤有固定地址，
+地址簿在每份步骤说明和启动智能体开场里；同票成员或启动智能体的信会叫醒没在跑的步骤，
 被叫醒的步骤轮次为 0，可以读、跑检查、回信、写自己的 `artifacts/`，不改被审的
-代码、不提交，也不能交接，只有管家正式派发的那一步能交接。这些都不替代正式交接。
+代码、不提交，也不能交接，只有启动智能体正式派发的那一步能交接。这些都不替代正式交接。
 
 步骤派子 agent 用 `pf agent start --agent <智能体> --text "<任务>"`。它们的权限不比这一步宽，要联网就在这一步的
 `access` 里写 `network: open`；都有结论了才能交接，等的时间算在 `budget` 里。子 agent 不能再派。
 
-### 管家：核对后决定
+### 启动智能体：核对后决定
 
 - 票提交后由主机认领；`pf run show <票>` 看当前步骤、轮次和最近交接。
   `pf agent start --role step <票> <步骤>` 开会话，也起脚本；醒着的步骤会在原会话转正，
@@ -129,9 +129,9 @@ verdict: redo
   在场不等于通过：还要对照正文查退出码、提交、单元和命令覆盖。
 - `pf run decide <票> --next review --expect build@1 --why "快检通过" --evidence <证据号>`
   是一条决定的形状。用实际步骤和轮次；写清证据和理由，决定会记到工单。
-  返工用 `--rework <步骤>`，停票用 `--park --question '<一句话问题>' --option '<选项>'`（有现成的选项就写出来，每个一个 `--option`；停票与提问是同一操作，工具把问题和选项作为唯一一条消息发到 owner 信箱），结束用 `--done` 或 `--fail`。
+  返工用 `--rework <步骤>`，停票用 `--park --question '<一句话问题>' --option '<选项>'`（有现成的选项就写出来，每个一个 `--option`；停票与提问是同一操作，工具把问题和选项作为唯一一条消息发到用户信箱），结束用 `--done` 或 `--fail`。
   先用 `pf run wrap` 登记收尾，再 `--done`：引擎核对通用三项和 `done`，没过就逐行列出缺什么，票的状态不变，补齐后再执行一次。
-  `done` 的缺项和「合入的提交没验证过」可以引用 owner 的正式答复放行；还有东西在跑、收尾没登记不能放行。
+  `done` 的缺项和「合入的提交没验证过」可以引用用户的正式答复放行；还有东西在跑、收尾没登记不能放行。
   `pf run merge` 动手前也按同样的规则查：merge 之前的步骤欠的 `done` 条目，和每个要合入的提交有没有通过的证据或 done 交接。没过就不合，放行用 `pf run merge <票> --heads … --per-owner <消息号>`。
   `pf msg send --to owner` 只提问，不替代停票；停票等答复用 decide 的 `--park --question` 一步完成。引用放行原话用 `--per-owner <消息号>`。
 - 同步、发布、合入、收尾用 `pf run sync|publish|merge|wrap`，不是让步骤手工代做。
@@ -190,7 +190,7 @@ steps:
 把满足验收条件的提交合入目标分支；若项目跳过合并，交付已发布的 PR。
 
 ## 正常路径
-build → review → sync → verify → publish → merge，由票管家收尾。
+build → review → sync → verify → publish → merge，由启动智能体收尾。
 
 ## 步骤
 每次会话交接后用 pf run check 核对本步。缺项退回补，过期先核对提交。
@@ -202,15 +202,15 @@ build → review → sync → verify → publish → merge，由票管家收尾�
 - publish：验证通过后用 pf run publish；若项目跳过合并则直接收尾。
 - merge：再核对 verify 与提交，用 pf run merge；引擎先查 done 的条目和提交有没有验证过，
   缺项补齐再跑，补不上问人；人工模式等人合入再核实。
-- 收尾：不派会话。由票管家写 artifacts/wrap.md 与 artifacts/wrap/wrap.json，
+- 收尾：不派会话。由启动智能体写 artifacts/wrap.md 与 artifacts/wrap/wrap.json，
   用 pf run wrap 登记结果与跟进事项，再用 pf run decide --done 完成。
 
 ## 何时问人
 红灯归因不清、验收有歧义、需要放宽检查或人工合入内容不符时，
-给 owner 发证据和选项，停票等回复。
+给用户发证据和选项，停票等回复。
 
 ## 硬底线
-只合并验证过的 head。任何红灯只有 owner 对该项明确放行才可接受，
+只合并验证过的 head。任何红灯只有用户对该项明确放行才可接受，
 决定附证据号与 --per-owner 消息号。不得替会话补产物或改写提交历史。
 
 ## 返工与停票
@@ -236,7 +236,7 @@ artifacts/review.md；复审只核对旧问题和修复引入的问题，其余�
 
 ```markdown steps/sync.md
 读冲突两侧的改动，保留双方意图，解决后跑受影响快检并交接。
-有歧义用 ask，交给管家继续同步。
+有歧义用 ask，交给启动智能体继续同步。
 ```
 
 ```markdown steps/verify.md
@@ -329,7 +329,7 @@ empty: [{collect: {handoff: {count: 0}}}, write]
 ```
 
 - **收到**：`params`（值都是字符串）、`dir`（这次运行的目录，也是当前目录）、`workspace`、
-  `last`（上一次交接 `{step, status, text, fields}`，没有就是空）、`context`（管家派这一步时用 `--context` 带的话）、
+  `last`（上一次交接 `{step, status, text, fields}`，没有就是空）、`context`（启动智能体派这一步时用 `--context` 带的话）、
   `run(程序, 参数, {cwd})`（不经过 shell，返回输出，退出码不是 0 就抛错）、`log(...)`（写进这一步的日志）。
 - **返回**：`status`（`done`、`fail`、`ask`）、`text`（一段话）、`fields`（交接头的字段，值写一行；没有就不写）。
   抛错、返回的写法不对，都算没做成。
@@ -337,9 +337,9 @@ empty: [{collect: {handoff: {count: 0}}}, write]
 - **引用**：只能引用 `scripts/` 里的 `.ts`（写全 `.ts`）和 `node:` 开头的自带模块，不能用 npm 的包；
   项目里装好的程序用 `run` 起。类型用 `import type`，不能用 `enum`。保存和校验只看 `run` 写的文件在不在，引用写错了，跑到这一步才报错。
 - **三种系统都要能跑**：路径用 `node:path` 拼，起程序用 `run`，不写 shell 命令。
-- **要能重跑**：主机更新、断电会把它打断，由管家决定重跑。写文件就整个重写，不要往后追加；
+- **要能重跑**：主机更新、断电会把它打断，由启动智能体决定重跑。写文件就整个重写，不要往后追加；
   调外部接口先查做过没有。
-- **不在脚本里用 `pf`**（建票、发信都不行）：没有东西拦着它，结果也没有保证。把结果交出来，由管家做。
+- **不在脚本里用 `pf`**（建票、发信都不行）：没有东西拦着它，结果也没有保证。把结果交出来，由启动智能体做。
 - **不要放在改代码和验证之间**：脚本交 `done`，也算「这个提交验证过」。发通知这类脚本放在验证之后。
 - 超时、叫停、没交结果就退出，主机替它交接成 `fail`，写明原因和日志最后几行；主机重启打断的没有交接。
 - `scripts/` 里只放文本文件，整个目录跟着车道一起保存。

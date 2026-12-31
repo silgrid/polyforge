@@ -6,8 +6,8 @@ import { signIn } from './page-fixture.ts';
 const polyforge = [{ profile: 'default', projects: ['polyforge'] }];
 const one = { list: [{ path: '/fixture/work', name: 'work', bindings: polyforge }] };
 const two = { list: [{ path: '/fixture/work', name: 'work', bindings: polyforge }, { path: '/fixture/site', name: 'site', bindings: polyforge }] };
-const opening = '我要在项目 polyforge（AIHub default）下建一张工单。请按 ticket-talk 技能聊清楚再建票；'
-  + '建好后给出票号（polyforge#编号）。\n\n想做的事：';
+const opening = '我要在项目 polyforge（AIHub default）下建一张工单。请按 ticket-talk 技能聊清楚再建工单；'
+  + '建好后给出工单号（polyforge#编号）。\n\n想做的事：';
 
 test.use({ viewport: { width: 1440, height: 980 } });
 

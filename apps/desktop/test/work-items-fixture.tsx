@@ -54,7 +54,7 @@ function PaneFixture({ transport, connection }: { transport: ReturnType<typeof w
     transport, connectionKey: connection.key,
     renderSession: (session: ContractSession, slots: ButlerSessionSlots) => <SessionPanel {...slots} transport={transport}
       connection={connection} sessionId={session.id} session={session} record={session.archived}
-      label={session.archived ? '票管家记录' : '票管家会话'} showLocation={false} />,
+      label={session.archived ? '启动智能体记录' : '启动智能体会话'} showLocation={false} />,
   };
   return <div className="app-shell" data-theme="light" style={{ '--shell-rail-width': '224px', '--shell-panel-width': '400px' } as React.CSSProperties}>
     <div className="shell-rail"><div className="shell-brand">Polyforge</div></div>

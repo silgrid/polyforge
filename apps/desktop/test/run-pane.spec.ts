@@ -542,7 +542,7 @@ test('做完的票在「等你核对」：写明已经做完，没有「开跑�
   const card = section(page, '等你核对').getByRole('listitem');
   await expect(card).toHaveCount(1);
   await expect(card.locator('p')).toHaveText(['已经做完，等你核对；核对通过后关票']);
-  await expect(card.locator('.desktop-button')).toHaveText(['核对通过，关票']);
+  await expect(card.locator('.desktop-button')).toHaveText(['核对通过，关工单']);
 });
 
 test('「核对通过，关票」：连点只发一次，关掉后卡片消失', async ({ page }) => {
@@ -550,12 +550,12 @@ test('「核对通过，关票」：连点只发一次，关掉后卡片消失',
   let release: () => void = () => undefined;
   const gate = new Promise<void>(resolve => { release = resolve; });
   await page.route('**/api/polyforge/prep', async route => { await gate; await route.continue(); });
-  const card = queueCard(page, 'polyforge#654'), button = card.getByRole('button', { name: '核对通过，关票 polyforge#654' });
+  const card = queueCard(page, 'polyforge#654'), button = card.getByRole('button', { name: '核对通过，关工单 polyforge#654' });
   await button.click();
-  await expect(button).toHaveText('正在关票…');
+  await expect(button).toHaveText('正在关工单…');
   await button.click({ force: true });
   release();
-  await expect(page.getByText('polyforge#654 已关票')).toBeVisible();
+  await expect(page.getByText('polyforge#654 已关工单')).toBeVisible();
   await expect(card).toHaveCount(0);
   await expect(section(page, '等你核对')).toHaveCount(0);
   await expect(tool(page, '票队列').locator('.shell-tool-attention-count')).toHaveText('3');
@@ -579,13 +579,13 @@ test('「核对通过，关票」：在工单页关掉，队列里的卡片和�
   await expect(box).toBeVisible();
   await toQueue(page);
   await expect(queueCard(page, 'polyforge#654')).toBeVisible();
-  await box.getByRole('button', { name: '核对通过，关票' }).click();
+  await box.getByRole('button', { name: '核对通过，关工单' }).click();
   await expect(detail.locator('.work-status')).toHaveText('已完成');
   await expect(queueCard(page, 'polyforge#654')).toHaveCount(0, { timeout: 5_000 });
   await expect(red).toHaveText('4');
   await queueCard(page, 'polyforge#660').getByRole('button', { name: /^polyforge#660/ }).click();
   await expect(box).toBeVisible();
-  await queueCard(page, 'polyforge#660').getByRole('button', { name: /^核对通过，关票/ }).click();
+  await queueCard(page, 'polyforge#660').getByRole('button', { name: /^核对通过，关工单/ }).click();
   await expect(detail.locator('.work-status')).toHaveText('已完成', { timeout: 5_000 });
   await expect(box).toHaveCount(0);
 });
@@ -596,8 +596,8 @@ for (const [status, group] of [['queued', 'queue'], ['running', 'running']] as c
     await openWorld(page, queueWorld());
     await page.route('**/api/polyforge/prep', route => route.fulfill({ status: 409, json: { ok: false, outcome: 'refused', error } }));
     await page.route('**/api/polyforge/cards', route => route.fulfill({ json: { failures: [], cards: queueCards().map(item => item.wi === 'wi_check' ? { ...item, status, group } : item) } }));
-    await queueCard(page, 'polyforge#654').getByRole('button', { name: /^核对通过，关票/ }).click();
-    await expect(page.getByText(`polyforge#654 没有关票：${error}`, { exact: true })).toBeVisible();
+    await queueCard(page, 'polyforge#654').getByRole('button', { name: /^核对通过，关工单/ }).click();
+    await expect(page.getByText(`polyforge#654 没有关工单：${error}`, { exact: true })).toBeVisible();
     await expect(section(page, '等你核对')).toHaveCount(0);
   });
 }
@@ -606,8 +606,8 @@ test('「核对通过，关票」没收到结果而票已经关掉：当作关�
   await openWorld(page, queueWorld());
   await page.route('**/api/polyforge/prep', route => route.fulfill({ status: 502, json: { ok: false, outcome: 'unknown', error: '主机没有回应。' } }));
   await page.route('**/api/polyforge/cards', route => route.fulfill({ json: { failures: [], cards: queueCards().filter(item => item.wi !== 'wi_check') } }));
-  await queueCard(page, 'polyforge#654').getByRole('button', { name: /^核对通过，关票/ }).press('Enter');
-  await expect(page.getByText('polyforge#654 已关票')).toBeVisible();
+  await queueCard(page, 'polyforge#654').getByRole('button', { name: /^核对通过，关工单/ }).press('Enter');
+  await expect(page.getByText('polyforge#654 已关工单')).toBeVisible();
   await expect(page.getByText('没有收到结果')).toHaveCount(0);
   await expect(queueCard(page, 'polyforge#633').getByRole('button', { name: /^polyforge#633/ })).toBeFocused();
 });
@@ -618,9 +618,9 @@ for (const [what, failure] of [['这个项目', { profile: 'default', project: '
     await page.route('**/api/polyforge/prep', route => route.fulfill({ status: 502, json: { ok: false, outcome: 'unknown', error: 'AIHub 没有回应。' } }));
     await page.route('**/api/polyforge/cards', route => route.fulfill({ json: { failures: [{ ...failure, reason: 'AIHub 没有回应' }],
       cards: queueCards().filter(item => 'project' in failure && item.project !== failure.project) } }));
-    await queueCard(page, 'polyforge#654').getByRole('button', { name: /^核对通过，关票/ }).click();
+    await queueCard(page, 'polyforge#654').getByRole('button', { name: /^核对通过，关工单/ }).click();
     await expect(page.getByText('polyforge#654 没有收到结果，可能已经关掉：AIHub 没有回应。可以再点一次。')).toBeVisible();
-    await expect(page.getByText('已关票')).toHaveCount(0);
+    await expect(page.getByText('已关工单')).toHaveCount(0);
   });
 }
 
@@ -628,7 +628,7 @@ test('用键盘关票：焦点到下一张卡片，没有下一张就到这一�
   const check = (n: number) => ({ ...queueCards().find(card => card.wi === 'wi_check')!, key: `wi:default:wi_${n}`, wi: `wi_${n}`, slug: `polyforge#${n}` });
   await openWorld(page, { ...queueWorld(), cards: [check(1), check(2), check(3)] });
   const close = async (n: number) => {
-    await queueCard(page, `polyforge#${n}`).getByRole('button', { name: /^核对通过，关票/ }).press('Enter');
+    await queueCard(page, `polyforge#${n}`).getByRole('button', { name: /^核对通过，关工单/ }).press('Enter');
     await expect(queueCard(page, `polyforge#${n}`)).toHaveCount(0);
   };
   await close(1);
@@ -642,15 +642,15 @@ test('用键盘关票：焦点到下一张卡片，没有下一张就到这一�
 test('「核对通过，关票」被拒：卡片上写明原因，可以再点；没收到结果的不说没关', async ({ page }) => {
   await openWorld(page, queueWorld());
   const answer = (status: number, json: object) => page.route('**/api/polyforge/prep', route => route.fulfill({ status, json }), { times: 1 });
-  const card = queueCard(page, 'polyforge#654'), button = card.getByRole('button', { name: '核对通过，关票 polyforge#654' }), alert = card.getByRole('alert');
+  const card = queueCard(page, 'polyforge#654'), button = card.getByRole('button', { name: '核对通过，关工单 polyforge#654' }), alert = card.getByRole('alert');
   await answer(409, { ok: false, outcome: 'refused', error: '这张票还有没结束的子票，子票都结束后才能关' });
   await button.click();
-  await expect(alert).toHaveText('没有关票：这张票还有没结束的子票，子票都结束后才能关');
+  await expect(alert).toHaveText('没有关工单：这张票还有没结束的子票，子票都结束后才能关');
   await expect(card.locator('p').first()).toHaveText('已经做完，等你核对；核对通过后关票');
   await themes(page, 'desktop-check-refused');
   await answer(403, { ok: false, outcome: 'refused', error: '只有工单的报告人、项目维护者或管理员能关这张票，请他们来点', code: 'AUTH-403' });
   await button.click();
-  await expect(alert).toHaveText('没有关票：只有工单的报告人、项目维护者或管理员能关这张票，请他们来点');
+  await expect(alert).toHaveText('没有关工单：只有工单的报告人、项目维护者或管理员能关这张票，请他们来点');
   await answer(502, { ok: false, outcome: 'unknown', error: '主机没有回应。' });
   await button.click();
   await expect(alert).toHaveText('没有收到结果，可能已经关掉：主机没有回应。可以再点一次。');
@@ -843,7 +843,7 @@ test('a host whose butlers\' questions cannot be read says so in the panel and c
   expect((await page.request.post('/__fixture/reset', { data: { butler: { refuse: '管家服务未启动。', cards: [], analyses: [] } } })).ok()).toBe(true);
   await signIn(page);
   if (await tool(page).getAttribute('aria-expanded') !== 'true') await tool(page).click();
-  await expect(pane(page).getByRole('alert').filter({ hasText: '无法读取票管家的提问：管家服务未启动。' })).toBeVisible();
+  await expect(pane(page).getByRole('alert').filter({ hasText: '无法读取启动智能体的提问：管家服务未启动。' })).toBeVisible();
   await expect(tool(page).locator('.shell-tool-attention-count')).toHaveCount(0);
 });
 
@@ -939,16 +939,16 @@ test('别的主机停下的票写明主机、时间、原因原文和接下来�
   await openPane(page, butler, 2);
   await cardOf(page, 'polyforge#491').click();
   const detail = conversation(page);
-  await expect(detail.getByText('这张票 12-05 14:20 在主机 build-host-2 上停下，本机没有它的执行步骤。', { exact: true })).toBeVisible();
+  await expect(detail.getByText('这张工单 12-05 14:20 在主机 build-host-2 上停下，本机没有它的执行步骤。', { exact: true })).toBeVisible();
   await expect(detail.getByText('停下的原因（原文）：', { exact: true })).toBeVisible();
   const reason = detail.locator('.run-stopped-note');
   expect(await reason.innerText()).toBe(note);
   expect(await reason.evaluate(node => node.scrollWidth - node.clientWidth)).toBe(0);
-  await expect(detail.getByText('要接着做，在会话里说「接着跑 polyforge#491」，由这台主机领过来；活已经做完，就说「把 polyforge#491 关成完成」，等它的票会接着跑；不做了，就说「取消 polyforge#491」。', { exact: true })).toBeVisible();
+  await expect(detail.getByText('要接着做，在会话里说「接着跑 polyforge#491」，由这台主机领过来；活已经做完，就说「把 polyforge#491 关成完成」，等它的工单会接着跑；不做了，就说「取消 polyforge#491」。', { exact: true })).toBeVisible();
   await expect(detail.getByRole('button', { name: '打开工单' })).toBeVisible();
   await themes(page, 'stopped-elsewhere');
   await cardOf(page, 'polyforge#492').click();
-  await expect(detail.getByText('这张票 12-05 14:20 停下，本机没有它的执行步骤。', { exact: true })).toBeVisible();
+  await expect(detail.getByText('这张工单 12-05 14:20 停下，本机没有它的执行步骤。', { exact: true })).toBeVisible();
   await expect(detail.getByText('没有记下原因。', { exact: true })).toBeVisible();
   await expect(detail.getByText(/停下的原因/)).toHaveCount(0);
   await expect(detail.getByText(/「接着跑 polyforge#492」/)).toBeVisible();
@@ -1078,7 +1078,7 @@ test('票管家在跑、还没有会话编号：写正在启动，不报打不�
   await openWorld(page, state);
   await expect(composer(page)).toBeEnabled();
   await butlerIs(page, state, { sessionId: undefined });
-  await expect(conversation(page).getByRole('status').filter({ hasText: '正在启动票管家…' })).toBeVisible();
+  await expect(conversation(page).getByRole('status').filter({ hasText: '正在启动启动智能体…' })).toBeVisible();
   await expect(conversation(page).getByRole('alert')).toHaveCount(0);
   await butlerIs(page, state, {});
   await expect(composer(page)).toBeEnabled();
@@ -1121,7 +1121,7 @@ test('a ticket butler is made public to teammates, and private again, in the men
   await more.click();
 
   await butlerIs(page, state, { state: 'starting', sessionId: undefined });
-  await expect(conversation(page).getByRole('status').filter({ hasText: '正在启动票管家…' })).toBeVisible();
+  await expect(conversation(page).getByRole('status').filter({ hasText: '正在启动启动智能体…' })).toBeVisible();
   await more.click();
   await expect(toggle).toBeDisabled();
 });

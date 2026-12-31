@@ -504,7 +504,7 @@ test('项目手册 opens under its row, whole in view and nothing above it moved
   await expect(book.getByRole('status')).toHaveText('正在保存…');
   await expect(text).not.toBeEditable();
   release();
-  await expect(book.getByRole('status')).toHaveText('已保存，票管家下次启动时生效');
+  await expect(book.getByRole('status')).toHaveText('已保存，启动智能体下次启动时生效');
   const saved = await (await page.request.get('/__fixture/butler')).json() as Record<string, unknown>[];
   expect(saved.flatMap(write => write.handbook ? [write.handbook] : [])).toEqual([
     { cell: 'default', project: 'polyforge', part: 'ticketMemory', text: '# polyforge 票管家项目手册\n清理前先列编号。' }]);

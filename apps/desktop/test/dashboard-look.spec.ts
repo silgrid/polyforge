@@ -62,7 +62,7 @@ for (const [theme, label] of lookThemes) {
     await expectReadable(card(page, '今天同时在跑几个').locator('svg.dash-plot'), `${label} 总览同时在跑`, 3);
 
     await nav(page).getByRole('button', { name: /^工单/ }).click();
-    await expectReadable(card(page, '票都在哪一步').locator('.dash-share'), `${label} 工单状态柱`, 6);
+    await expectReadable(card(page, '工单都在哪一步').locator('.dash-share'), `${label} 工单状态柱`, 6);
     await expectReadable(card(page, '每天新建和完成').locator('svg.dash-plot'), `${label} 工单新建完成`, 4);
     await expectReadable(card(page, '从开工到完成要多久').locator('svg.dash-plot'), `${label} 工单用时柱`, 4);
 

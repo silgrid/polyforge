@@ -383,11 +383,11 @@ test('步骤浮框：一步的事实、下一轮和会话；Esc 和 ✕ 关掉�
   await expect(next(page)).toHaveText('下一轮 Opus 5.5 · 思考 高 备用 1');
   await expect(flyout(page).getByRole('group', { name: '看哪一轮' })).toHaveCount(0);
   await expect(flyout(page).getByText('会话 step-build-1')).toBeVisible();
-  await expect(flyout(page).getByText(/决定台账|整票决定|历次会话/)).toHaveCount(0);
+  await expect(flyout(page).getByText(/决定台账|整张工单决定|历次会话/)).toHaveCount(0);
   await expect(flyout(page).getByRole('button', { name: '关闭步骤浮框' })).toBeFocused();
   await step(page, '验证').click();
   await expect(flyout(page)).toHaveAccessibleName('验证 · 第 1 轮');
-  await expect(state(page)).toHaveText('停下等你');
+  await expect(state(page)).toHaveText('等你答复');
   await expect(facts(page)).toHaveText('用时 22 分钟 · 00:23 开始 · 最多 150 分钟');
   await flyout(page).getByRole('button', { name: '关闭步骤浮框' }).click();
   await expect(flyout(page)).toHaveCount(0);
@@ -570,7 +570,7 @@ test('步骤浮框：下一轮的面板改首选、备用和跳过，按钮上�
   await page.getByRole('option', { name: '低', exact: true }).click();
   await expect(nextPanel(page).getByRole('status')).toHaveText('已保存，下一次派发起生效');
   await expect(next(page)).toHaveText('下一轮 Opus 5.5 · 思考 低 备用 1');
-  await expect(rows.first()).toContainText('这张票单独设的');
+  await expect(rows.first()).toContainText('这张工单单独设的');
   await nextPanel(page).getByRole('switch', { name: '跳过 构建' }).check();
   await expect(next(page)).toHaveText('下一轮 跳过');
   await expect(page.getByLabel('已保存')).toHaveText('build:models:claude-opus-5-5,fixture/swift build:skip');

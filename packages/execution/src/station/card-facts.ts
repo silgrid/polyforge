@@ -1,10 +1,10 @@
-import type { LocalRunFacts, QuotaWait } from '@polyforge/contract';
+import { ownerPausedWhy, type LocalRunFacts, type QuotaWait } from '@polyforge/contract';
 import { returnedToDraft, type Guard, type LedgerEntry, type Run } from '../guard/index.ts';
 import { openerOf, StuckReasonPrefix } from '@polyforge/workflow/host';
 export function ownerPaused(guard: Pick<Guard, 'ledger'>, run: Run): boolean {
   if (run.status !== 'needs_owner') return false;
   const change = guard.ledger(run.wi).findLast(entry => entry.change.kind === 'decision')?.change;
-  return change?.kind === 'decision' && change.action === 'park' && change.why === 'owner 暂停';
+  return change?.kind === 'decision' && change.action === 'park' && change.why === ownerPausedWhy;
 }
 export const unmappedReason = (project: string) => `项目 ${project} 在这台机器上没有对应的工作空间`;
 export function localRunFacts(run: Run, ledger: readonly LedgerEntry[], options: {

@@ -27,10 +27,10 @@ type Props = {
 };
 
 function trailHeading(row: TrailRow): string {
-  if (row.kind === 'filed') return '建票';
-  if (row.kind === 'claimed') return row.from ? `${row.from} 领票` : '领票';
-  if (row.kind === 'closed') return '关票';
-  if (row.kind === 'wait') return row.from ? `${row.from} 等你` : '等你回答';
+  if (row.kind === 'filed') return '建工单';
+  if (row.kind === 'claimed') return row.from ? `${row.from} 领工单` : '领工单';
+  if (row.kind === 'closed') return '关工单';
+  if (row.kind === 'wait') return row.from ? `${row.from} 等你` : '等你答复';
   if (row.kind === 'returned') return `${row.from ?? '审查'} → ${row.to ?? '执行'}`;
   return [row.from, row.to].filter(Boolean).join(' → ') || '派活';
 }
@@ -48,7 +48,7 @@ function trailMark(row: TrailRow): string {
   if (row.kind === 'returned') return row.round ? `第 ${row.round} 轮被打回` : '被打回';
   if (row.state === 'failed') return `没做成${row.why ? ` · ${failReasonLabels[row.why]}` : ''}`;
   if (row.state === 'running') return '在跑';
-  if (row.state === 'awaiting') return '等你回答';
+  if (row.state === 'awaiting') return '等你答复';
   if (row.state === 'stopped') return '被停下';
   if (row.state === 'broken') return '中途断了';
   return '';
@@ -130,13 +130,13 @@ function TicketBodyFoot({ hub, ticket, hubs, onOpenWorkItem }: Pick<Props, 'hubs
   const canOpen = Boolean(onOpenWorkItem && boundProjects.includes(ticket.project));
   return <section className="drawer-content-foot">
     {!wantBody
-      ? <Button size="small" onClick={() => setBodyKey(key)}>看票的内容</Button>
+      ? <Button size="small" onClick={() => setBodyKey(key)}>看工单内容</Button>
       : <SliceBody slice={body} what="工单正文">
         <div className="drawer-ticket-body">
           <h4>正文</h4>
           {body.value?.item.content?.trim()
             ? <SafeSessionMarkdown text={body.value.item.content} />
-            : <p className="blank">这张票没有写正文。</p>}
+            : <p className="blank">这张工单没有写正文。</p>}
         </div>
       </SliceBody>}
     {canOpen && onOpenWorkItem && <button
@@ -182,7 +182,7 @@ export function TicketDrawer({
       slice={trail}
       what="执行先后"
       empty={rows.length === 0}
-      emptyText={ticket.started === undefined ? '还没开工，前面还有票在做。' : '没有记到派活记录。'}
+      emptyText={ticket.started === undefined ? '还没开工，前面还有工单在做。' : '没有记到派活记录。'}
     >
       {story === 'order'
         ? <OrderTrail rows={rows} now={now} onOpenSession={onOpenSession} />

@@ -434,8 +434,8 @@ export async function checkMentionGroups(page: Page, request: APIRequestContext,
     await expect(groupTitles(page)).toHaveText(oneColumn);
   }
   await expect(fileMenu(page).getByRole('status')).toHaveText('文件 · 20 个匹配项');
-  expect(await names(here)).toEqual(['#640 的票管家', '登录 "改造"', `第一行 ${'长'.repeat(36)}`, '旧会话 1', '旧会话 2'].slice(0, first));
-  expect(await names(there)).toEqual(['部署', '登录改造', '登录改造', '#652 的票管家', '远处 1'].slice(0, first));
+  expect(await names(here)).toEqual(['#640 的启动智能体', '登录 "改造"', `第一行 ${'长'.repeat(36)}`, '旧会话 1', '旧会话 2'].slice(0, first));
+  expect(await names(there)).toEqual(['部署', '登录改造', '登录改造', '#652 的启动智能体', '远处 1'].slice(0, first));
   const same = there.getByRole('option', { name: /^登录改造/ });
   await expect(same).toHaveText(['登录改造张三 · zhang-macpolyforge1小时前', '登录改造我的 pf-devpolyforge2小时前']);
   await expect(here.getByRole('option').nth(1)).toHaveText('登录 "改造"polyforge2小时前');
@@ -499,7 +499,7 @@ export async function checkMentionArrows(page: Page, request: APIRequestContext)
   const [left, right] = [menu.locator('.composer-menu-column').nth(0), menu.locator('.composer-menu-column').nth(1)];
   const press = async (key: string, times = 1) => { for (let n = 0; n < times; n++) await page.keyboard.press(key); };
   const top = async (list: Locator) => (await list.boundingBox())!.y;
-  await expect(row).toContainText('#640 的票管家');
+  await expect(row).toContainText('#640 的启动智能体');
   await press('ArrowRight');
   await expect(row).toContainText('写代码');
   await press('ArrowDown', 2);
@@ -516,7 +516,7 @@ export async function checkMentionArrows(page: Page, request: APIRequestContext)
   await press('ArrowDown');
   await expect(row).toContainText('写代码');
   await press('ArrowDown', await right.getByRole('option').count());
-  await expect(row).toContainText('#640 的票管家');
+  await expect(row).toContainText('#640 的启动智能体');
   await press('ArrowUp');
   await expect(right.getByRole('option').last()).toHaveAttribute('aria-selected', 'true');
   await expect(message).toHaveValue('@');
@@ -527,7 +527,7 @@ export async function checkMentionArrows(page: Page, request: APIRequestContext)
   await message.pressSequentially('@ 后面');
   await press('ArrowLeft', 3);
   await press('ArrowDown');
-  await expect(row).toContainText('#640 的票管家');
+  await expect(row).toContainText('#640 的启动智能体');
   await press('ArrowRight');
   expect(await caret()).toBe(2);
   await press('ArrowLeft', 2);
@@ -536,7 +536,7 @@ export async function checkMentionArrows(page: Page, request: APIRequestContext)
   await message.fill('');
   await setComposerWidth(page, 419);
   await message.pressSequentially('@');
-  await expect(row).toContainText('#640 的票管家');
+  await expect(row).toContainText('#640 的启动智能体');
   await press('ArrowLeft');
   expect(await caret()).toBe(0);
 }
@@ -626,12 +626,12 @@ export async function checkMentionSearch(page: Page, request: APIRequestContext,
   await expect(there.locator('.composer-menu-name')).toHaveText(['登录改造', '登录改造']);
   await expect(here.locator('.composer-menu-name')).toHaveText(['登录 "改造"']);
   await page.screenshot({ path: info.outputPath(`mention-search-${page.viewportSize()!.width}.png`), animations: 'disabled' });
-  await found('张三', [], ['登录改造', '#652 的票管家']);
-  await found('zhang', [], ['登录改造', '#652 的票管家']);
+  await found('张三', [], ['登录改造', '#652 的启动智能体']);
+  await found('zhang', [], ['登录改造', '#652 的启动智能体']);
   await found('web', [`第一行 ${'长'.repeat(36)}`], []);
-  for (const word of ['#640', 'polyforge#640', '#640的票管家']) await found(word, ['#640 的票管家'], []);
-  for (const word of ['#652', 'polyforge#652', '#652的票管家']) await found(word, [], ['#652 的票管家']);
-  await found('票管家', ['#640 的票管家'], ['#652 的票管家']);
+  for (const word of ['#640', 'polyforge#640', '#640的启动智能体', '#640的票管家']) await found(word, ['#640 的启动智能体'], []);
+  for (const word of ['#652', 'polyforge#652', '#652的启动智能体', '#652的票管家']) await found(word, [], ['#652 的启动智能体']);
+  for (const word of ['启动智能体', '票管家']) await found(word, ['#640 的启动智能体'], ['#652 的启动智能体']);
   await expect.poll(() => asked.at(-1)?.q, slow).toBe('#');
   const before = asked.length;
   await message.fill('');
@@ -721,9 +721,9 @@ export async function checkMentionWithoutAihub(page: Page, request: APIRequestCo
   await group(page, '文件').getByRole('option', { name: /README\.md/ }).click();
   await expect(message).toHaveValue('@README.md ');
   await message.pressSequentially('@640');
-  await group(page, '本机会话').getByRole('option', { name: /#640 的票管家/ }).click();
-  await expect(message).toHaveValue('@README.md @#640 的票管家 ');
-  await expect(chips(page)).toContainText('#640 的票管家（本机）');
+  await group(page, '本机会话').getByRole('option', { name: /#640 的启动智能体/ }).click();
+  await expect(message).toHaveValue('@README.md @#640 的启动智能体 ');
+  await expect(chips(page)).toContainText('#640 的启动智能体（本机）');
 }
 
 export async function checkMentionLeftOut(page: Page, request: APIRequestContext, info: TestInfo) {
@@ -821,16 +821,16 @@ export async function checkMentionRemoved(page: Page, request: APIRequestContext
   await routeSessions(page, () => ({ json: { agents: [remote(0, '部署'), remoteAgents[3]], me: 'u_me', profile: 'work' } }));
   const message = box(page);
   await message.pressSequentially('@');
-  await pick(page, '其他主机', /#652 的票管家/);
+  await pick(page, '其他主机', /#652 的启动智能体/);
   await message.pressSequentially('@');
   await pick(page, '其他主机', /部署/);
   await expect(chips(page)).toHaveCount(2);
   await page.getByRole('button', { name: '移除要联系的会话 部署', exact: true }).click();
-  await expect(chips(page)).toHaveText(['要联系的会话 · #652 的票管家（张三 · zhang-mac）']);
+  await expect(chips(page)).toHaveText(['要联系的会话 · #652 的启动智能体（张三 · zhang-mac）']);
   await expect(message).toBeFocused();
   const [prompt] = await Promise.all([page.waitForRequest(isPrompt), page.getByRole('button', { name: '发送', exact: true }).click()]);
-  expect(sentText(prompt)).toBe(['@#652 的票管家 @部署', '', '［要联系的会话］',
-    line('#652 的票管家', '张三 · zhang-mac', 'butler:wi_652@aihub', '--profile work ')].join('\n'));
+  expect(sentText(prompt)).toBe(['@#652 的启动智能体 @部署', '', '［要联系的会话］',
+    line('#652 的启动智能体', '张三 · zhang-mac', 'butler:wi_652@aihub', '--profile work ')].join('\n'));
   await release(page, request);
   await message.pressSequentially('@');
   await pick(page, '其他主机', /部署/);

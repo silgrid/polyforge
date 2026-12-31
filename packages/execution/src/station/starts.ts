@@ -109,7 +109,7 @@ export function ticketStarts(options: StartOptions) {
     }
     if (starting.has(wi)) return;
     const blockers = (item.waiting_for ?? []).flatMap(({ slug, status = '' }) => slug ? [{ slug, status }] : []);
-    wait(wi, waitingWords(blockers) ?? '前置票还没完成，或它的仓库已不在项目里');
+    wait(wi, waitingWords(blockers) ?? '前置工单还没完成，或它的仓库已不在项目里');
   }
 
   function kept(project: string) {

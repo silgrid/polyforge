@@ -1,7 +1,7 @@
 import { candidateName, candidateText } from '@polyforge/ui/models';
 import { relativeTime as formattedRelativeTime } from '../kit/session-time.ts';
 import type { SettingsHarnessCatalogs } from '@polyforge/ui/models';
-import { runnerName, sessionLane, terminalWorkItemStatuses, workItemDisplayStatuses, workItemStatuses } from '@polyforge/contract';
+import { sessionLane, terminalWorkItemStatuses, workItemDisplayStatuses, workItemStatuses } from '@polyforge/contract';
 import './labels.css';
 
 const stepLabels = new Map([
@@ -16,7 +16,7 @@ export const stepLabel = (name: string) => stepLabels.get(name) ?? name;
 const statuses = new Map<string, string>([
   ...workItemStatuses.map(s => [s.value, s.label] as [string, string]),
   ...workItemDisplayStatuses.map(s => [s.value, s.label] as [string, string]),
-  ['pending', '待执行'], ['in_progress', '运行中'], ['completed', '已完成'], ['blocked', '搁置'],
+  ['pending', '待执行'], ['in_progress', '运行中'], ['completed', '已完成'], ['blocked', '出错搁置'],
   ['failed_gate', '门禁失败'], ['skipped', '已跳过'], ['cancelled', '已取消'],
   ['capped', '已达上限'], ['interrupted', '已中断'],
 ]);
@@ -27,6 +27,6 @@ export const candidateLabel = (value: string, catalogs?: SettingsHarnessCatalogs
 
 export const relativeTime = (at: string, now = Date.now()) => formattedRelativeTime(Date.parse(at), now, 'page');
 
-export function WorkStatus({ value, wi }: { value: string; wi?: string }) {
-  return <span className="pf-tag work-status" data-status={value}>{statusLabel(value).replace(runnerName(), runnerName(wi))}</span>;
+export function WorkStatus({ value }: { value: string; wi?: string }) {
+  return <span className="pf-tag work-status" data-status={value}>{statusLabel(value)}</span>;
 }

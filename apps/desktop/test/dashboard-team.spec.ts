@@ -81,7 +81,7 @@ test('shows each teammate with active tickets, busy status, dispatches, done cou
   const he = members.nth(2);
   await expect(he).toContainText('小禾');
   await expect(he).toContainText('没联系上');
-  await expect(he).toContainText('手上没有在做的票。');
+  await expect(he).toContainText('手上没有在做的工单。');
   await expect(he).toContainText('1 次');
 
   const yuan = members.nth(3);
@@ -102,7 +102,7 @@ test('shows each teammate with active tickets, busy status, dispatches, done cou
   await expect(ticketDialog).toHaveCount(0);
 
   await me.getByRole('button', { name: /完成.*1 张/ }).click();
-  const doneDialog = page.getByRole('dialog', { name: '你完成的票', exact: true });
+  const doneDialog = page.getByRole('dialog', { name: '你完成的工单', exact: true });
   await expect(doneDialog).toBeVisible();
   await expect(doneDialog).toContainText('收货地址改成分批加载');
   await page.keyboard.press('Escape');

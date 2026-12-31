@@ -6,9 +6,9 @@ const evidence = ['plan-fast', 'plan-light', 'plan-full'];
 export const ticketOnly = {
   evidence, needs: (header: LaneHeader) => unmet(header, evidence) !== undefined,
   refusal(name: string, { tools, branch, verbs, evidence }: Unmet): string {
-    const why = [tools.length && `${tools.join('、')} 是票的工具步骤`, branch && `branch（${branch}）是票的代码分支`,
+    const why = [tools.length && `${tools.join('、')} 是工单的工具步骤`, branch && `branch（${branch}）是工单的代码分支`,
       ...verbs.map(({ step, names }) => `${step} 要改工单（${names.join('、')}）`),
       ...evidence.map(({ step = 'done', names }) => `${step} 欠 ${names.join('、')} 证据`)].filter(Boolean);
-    return `${name} 要有票才能跑：${why.join('，')}。请用 pf submit。`;
+    return `${name} 要有工单才能跑：${why.join('，')}。请用 pf submit。`;
   },
 };

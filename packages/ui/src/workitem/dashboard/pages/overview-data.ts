@@ -207,7 +207,7 @@ export function buildOverviewModel(input: OverviewInput) {
   const doneTasks = (reads.tasks.value?.runs ?? []).filter(isDoneTask);
   const tasksSince = reads.tasks.value?.since;
   const doneSeries: ChartSeries[] = [
-    { name: '票', color: 'c1', values: bucketCounts(buckets, ticketPart.doneTickets, e => e.ticket.closed) },
+    { name: '工单', color: 'c1', values: bucketCounts(buckets, ticketPart.doneTickets, e => e.ticket.closed) },
     { name: '任务', color: 'c3', values: bucketCounts(buckets, doneTasks, task => task.end, tasksSince) },
   ];
   const { concurrencyFrom, concurrencyRuns } = buildConcurrency(

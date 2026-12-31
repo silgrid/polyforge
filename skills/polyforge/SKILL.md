@@ -114,7 +114,7 @@ EXTENDED_GLOB and starts a comment after whitespace.
 | host activity / 看主机运行情况 | `verbs/watch.md` (`pf watch --host`) | daemon |
 | run the whole test gate by hand / who holds the machine for tests / 手动跑全套门禁 / 谁占着机器跑测试 | `verbs/ops.md` (`pf ops exclusive -- <command>`, `pf ops status`) | daemon |
 | have Pi review this / get the review agent to look at it / let Codex run the tests / hand this to another agent / ask that reviewer again / stop that reviewer / 让 Pi 看一下这次改动 / 叫代码审查查一遍 / 换 Codex 跑一遍测试 / 派个智能体去查 / 再问问刚才那个审查 / 叫停刚才那个审查 | `verbs/agents.md` (「Having another agent do it」: `pf agent start --agent`, `pf agent stop`; which: 「Which agents a session may start」 below; code meant to be merged goes through a ticket's workflow, and to `coder` only for a ticket this session has claimed, also when it is named) | daemon |
-| agent mailbox / 给管家或会话发消息 / 找谁的 AI / 这件事办完了 | `verbs/agents.md` (`pf agent list`), `verbs/message.md` (`done` by the agent that started the matter) | daemon |
+| agent mailbox / 给启动智能体或会话发消息 / 找谁的 AI / 这件事办完了 | `verbs/agents.md` (`pf agent list`), `verbs/message.md` (`done` by the agent that started the matter) | daemon |
 | what's running across the team / which machines are busy / who is waiting for an answer anywhere / which jobs are rate-limited / which models run now / 全队在跑什么 / 哪些机器在忙 / 谁在等答复 / 哪些在限流 / 现在都在用什么模型 | `verbs/fleet.md` (`pf fleet live`, read only; this machine alone is `verbs/ops.md`) | AIHub |
 | report this to the maintainers / send feedback / file a bug with the harness / where are my reports / 反馈一下 / 报给维护者 / 我的反馈在哪 | `skills/polyforge-feedback/SKILL.md` | session |
 | onboard this project / set up its checks / why does every ticket run all the checks / 接入这个项目 / 给这个仓库配检查 / 为什么每张票都跑全部检查 | `skills/project-onboarding/SKILL.md` | session |
@@ -124,7 +124,7 @@ EXTENDED_GLOB and starts a comment after whitespace.
 | try a workflow out / dry-run a workflow / 试跑工作流 / 这条工作流走得通吗 | `verbs/workflow.md` (`pf workflow trial`) | CLI |
 | write or edit a workflow / duplicate a workflow / edit a workflow copy / 编写或修改车道 / 复制一份车道 / 编辑工作流副本 | `verbs/workflow.md`, then `skills/lane-authoring/SKILL.md` | host (edit copies under `<custom_dir>/_drafts/`; `pf workflow list` prints `custom_dir`) |
 | delete a workflow / update a built-in workflow / 删掉我的工作流 / 更新内置工作流 | `verbs/workflow.md` (工作流 page deletes custom lanes; built-ins can be edited into local versions, switched back to official, and notify on host updates) | host page |
-| run a workflow without a ticket / where is run_3 / stop it / let it go on / 开一个工作流 / 不建票跑一遍 note / run_3 跑到哪了 / 停住这次运行 / 接着跑 | `verbs/workflow.md` (`pf workflow start`, `status`, `stop`, `continue`); a lane that delivers code needs a ticket | daemon |
+| run a workflow without a ticket / where is run_3 / stop it / let it go on / 开一个工作流 / 不建票跑一遍 note / run_3 跑到哪了 / 暂停这次运行 / 接着跑 | `verbs/workflow.md` (`pf workflow start`, `status`, `stop`, `continue`); a lane that delivers code needs a ticket | daemon |
 | run an agent or workflow every morning / weekly / on a schedule / 每天早上跑一遍 / 每周定时跑 / 定时启动智能体 | `verbs/workflow.md` (At a set time; no CLI command — write the four fields for the user to turn on 「定时启动」 on the 「智能体」 page; do not edit the workflow or set an in-session timer) | host page |
 | what workflows does this host have / 有哪些工作流 / 装了哪些工作流 | `verbs/workflow.md` (`pf workflow`) | CLI |
 | install or upgrade / 装机或升级 | No verb: the Polyforge app installs a host, the host's own page offers its upgrade | app, host page |

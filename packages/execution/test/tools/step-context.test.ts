@@ -43,11 +43,11 @@ test('a note for a running step goes into its session once, in the same round an
   assert.equal(w.sent.length, 1, 'no note, nothing to send');
 
   assert.deepEqual(await w.step({ resume: true, context: 'keep the old name' }), first);
-  assert.deepEqual(w.sent.slice(1), [{ id: first.session, text: '管家附言：keep the old name' }]);
+  assert.deepEqual(w.sent.slice(1), [{ id: first.session, text: '启动智能体附言：keep the old name' }]);
   assert.deepEqual(await w.step({ resume: true, context: 'keep the old name' }), first);
   assert.equal(w.sent.length, 2, 'the same note is sent once');
   assert.deepEqual(await w.step({ context: 'drop the old name' }), first);
-  assert.deepEqual(w.sent.slice(2), [{ id: first.session, text: '管家附言：drop the old name' }]);
+  assert.deepEqual(w.sent.slice(2), [{ id: first.session, text: '启动智能体附言：drop the old name' }]);
 
   assert.deepEqual(w.guard.ledger(w.wi), ledger);
   assert.equal(w.guard.get(w.wi).round, first.round);

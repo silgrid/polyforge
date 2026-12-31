@@ -57,7 +57,7 @@ async function walk(header: LaneHeader, { items, end }: { items: TrialItem[]; en
     const backward = !!from && at(step.id) < at(from.id);
     if (backward && !from.back?.includes(step.id)) return stop('extra', `流程图上没有这条返工箭头：${from.id} 的 back 里没有 ${step.id}`);
     const next = await guard.apply(wi, { kind: 'decision', action: backward && step.run === 'session' ? 'rework' : 'next', target: step.id, why: 'trial' }, run);
-    return next.status === 'active' || stop('engine', `返工超过 ${header.max_rework ?? 2} 次，引擎停票`);
+    return next.status === 'active' || stop('engine', `返工超过 ${header.max_rework ?? 2} 次，引擎停下`);
   }
 
   async function work(step: LaneStep, says: TrialSays) {
@@ -92,7 +92,7 @@ async function walk(header: LaneHeader, { items, end }: { items: TrialItem[]; en
     } else await guard.handoff(wi, session, async active => hand(active));
     if (says.status) return true;
     const short = (await check(guard.get(wi), guard.ledger(wi), dir, step.id)).filter(({ status }) => status !== 'ok').map(({ owe }) => owe);
-    return !short.length || stop('extra', `${step.id} 少交了 ${short.join('、')}，票管家按手册会退回去补`);
+    return !short.length || stop('extra', `${step.id} 少交了 ${short.join('、')}，启动智能体按手册会退回去补`);
   }
 
   let base = '';

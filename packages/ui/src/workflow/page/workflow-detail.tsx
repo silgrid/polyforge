@@ -31,8 +31,8 @@ function Props({ header }: { header: LaneHeader }) {
   const keys = Object.keys(header.params ?? {}); const parts = [
     `最多返工 ${header.max_rework ?? 2} 次`,
     header.acceptance === 'none' ? '不需要验收' : '需要验收',
-    header.exclusive ? '同项目一次只跑一张票' : '同项目可同时跑多张票',
-    ...(header.branch ? [`子票分支 ${header.branch}`] : []),
+    header.exclusive ? '同项目一次只跑一张工单' : '同项目可同时跑多张工单',
+    ...(header.branch ? [`子工单分支 ${header.branch}`] : []),
     ...(header.fits?.conf_paths ? [`只用于 ${header.fits.conf_paths} 声明的路径`] : []),
     ...(keys.length ? [`可调参数：${keys.join('、')}`] : []),
   ]; return <p className="wf-rules">{parts.join(' · ')}</p>;
@@ -275,7 +275,7 @@ export function WorkflowDetail({ entry, detail, readOnly, canAnalyze, analyzeNot
       <div className="wf-detail-actions">
         {runs && header && (entry.ticketOnly
           ? <>
-            <span className="wf-need-ticket">要有票才能跑</span>
+            <span className="wf-need-ticket">要有工单才能跑</span>
             <Button onClick={runs.onQueue}>去票队列</Button>
           </>
           : <StartRun key={entry.name} {...runs} name={entry.name} params={header.params} />)}

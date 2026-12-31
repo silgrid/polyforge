@@ -17,8 +17,8 @@ import {
 } from './tickets-model.ts';
 import './tickets.css';
 
-const TICKET_COLUMNS = ['票', '走到哪一步', '智能体', '谁的', '用了多久'] as const;
-const OLD_HUB_REASON = '还没升级，看不到票的统计。请管理员升级这个 AIHub。';
+const TICKET_COLUMNS = ['工单', '走到哪一步', '智能体', '谁的', '用了多久'] as const;
+const OLD_HUB_REASON = '还没升级，看不到工单统计。请管理员升级这个 AIHub。';
 
 type CardCtx = { page: DashboardPageProps; summary: TicketsSummary };
 
@@ -37,7 +37,7 @@ function StatesCard({ page, summary, stateFilter, onPickState }: CardCtx & {
     pressed: stateFilter === item.key,
     tip: {
       title: item.label,
-      rows: [{ label: '票', value: `${item.count} 张` }, { label: '占', value: `${Math.round((item.count / shareTotal) * 100)}%` }],
+      rows: [{ label: '工单', value: `${item.count} 张` }, { label: '占', value: `${Math.round((item.count / shareTotal) * 100)}%` }],
     },
     onClick: () => onPickState(item.key as TicketStateFilter, true),
   }));
@@ -49,8 +49,8 @@ function StatesCard({ page, summary, stateFilter, onPickState }: CardCtx & {
     missedNames ? `不含${missedNames}` : '',
   ].filter(Boolean).join('，');
 
-  return <Tile title="票都在哪一步" note={note}>
-    {summary.stateAll.length > 0 ? <ShareBar items={shareItems} /> : <p className="blank">这段时间没有符合条件的票。</p>}
+  return <Tile title="工单都在哪一步" note={note}>
+    {summary.stateAll.length > 0 ? <ShareBar items={shareItems} /> : <p className="blank">这段时间没有符合条件的工单。</p>}
   </Tile>;
 }
 
@@ -97,13 +97,13 @@ function SpanCard({ page, summary }: CardCtx) {
     {summary.medianTookMs !== null
       ? <ColumnsChart
         rows={summary.spanBuckets}
-        series={[{ name: '票', color: 'c1', values: summary.spanBuckets.map(bucket => bucket.tickets.length) }]}
+        series={[{ name: '工单', color: 'c1', values: summary.spanBuckets.map(bucket => bucket.tickets.length) }]}
         label="用时分布"
         height={230}
         showValues
         onSelect={(row, i) => openSpanBucket(row.title ?? row.label, i)}
       />
-      : <p className="blank">{summary.done.length === 0 ? '这段时间还没有做完的票。' : '完成的票都没记开工时间。'}</p>}
+      : <p className="blank">{summary.done.length === 0 ? '这段时间还没有做完的工单。' : '完成的工单都没记开工时间。'}</p>}
   </Tile>;
 }
 
@@ -116,7 +116,7 @@ function ProjectsCard({ page, summary }: CardCtx) {
       title: item.name,
       rows: [{ tone: 'c1', label: '完成', value: `${item.done} 张` }, { tone: 'c1', label: '没做完', value: `${item.open} 张` }],
     },
-    onClick: item.count === null ? undefined : () => page.onOpenDrawer({ kind: 'list', title: `${item.name}的票`, tickets: item.tickets }),
+    onClick: item.count === null ? undefined : () => page.onOpenDrawer({ kind: 'list', title: `${item.name}的工单`, tickets: item.tickets }),
   }));
   return <Tile cols={4} title="各项目各多少">
     {rows.length > 0 ? <RankBars rows={rows} wide /> : <p className="blank">这里没有项目。</p>}
@@ -130,9 +130,9 @@ function MainsCard({ page, summary }: CardCtx) {
     name: item.title,
     value: item.tickets.length,
     extra: item.owner,
-    onClick: () => page.onOpenDrawer({ kind: 'list', title: `${item.title}的票`, tickets: item.tickets }),
+    onClick: () => page.onOpenDrawer({ kind: 'list', title: `${item.title}的工单`, tickets: item.tickets }),
   }));
-  return <Tile cols={8} title="哪个会话的票多" note={sinceText(workSince, page.filter.from, '主会话')}>
+  return <Tile cols={8} title="哪个会话的工单多" note={sinceText(workSince, page.filter.from, '主会话')}>
     {rows.length > 0
       ? <RankBars rows={rows} showExtra />
       : <p className="blank">{page.filter.scope === 'team' ? '全队视角不显示队友的主会话。' : '还没有记到对应的主会话。'}</p>}
@@ -155,7 +155,7 @@ function TicketListRow({ row, scope, now, onOpen }: {
   return <button type="button" className="gt-row" onClick={onOpen}>
     <span className="gt-main">
       <strong>{row.ticket.title}</strong>
-      <small>{row.ticket.slug} · {row.placeName}{row.sessionLane ? ' · 主会话' : ''}</small>
+      <small>{row.ticket.slug} · {row.placeName}{row.sessionLane ? ' · 会话直接做' : ''}</small>
     </span>
     <span className="doing-step">
       {row.hasTrack && <StepTrack steps={row.work?.steps} idle={row.idleDays > 0} />}
@@ -192,7 +192,7 @@ function TicketListCard({ page, summary, cardRef, stateFilter, focused, listPage
     ? <PickedChip text={`只看：${stateLabels[stateFilter]}`} onClear={() => onSelectState('')} />
     : undefined;
 
-  return <Tile title="票" note={`${shown.length} 张`} side={side} kind="rows" sectionRef={cardRef}>
+  return <Tile title="工单" note={`${shown.length} 张`} side={side} kind="rows" sectionRef={cardRef}>
     <div className="filters-in">
       <div className="pf-inline-segments" role="group" aria-label="按状态筛">
         {tabs.map(([value, label]) => (
@@ -219,7 +219,7 @@ function TicketListCard({ page, summary, cardRef, stateFilter, focused, listPage
           />
         ))}
       </GridTable>
-      : summary.missedHubs.length === 0 && <p className="blank">这里没有票。</p>}
+      : summary.missedHubs.length === 0 && <p className="blank">这里没有工单。</p>}
     <MissedRows items={missed} />
     <TablePager slice={paged} onTurn={onTurnPage} />
   </Tile>;
@@ -257,7 +257,7 @@ export function Tickets(page: DashboardPageProps) {
 
   if (summary.loading) return <Tile title="工单"><Loading what="工单" /></Tile>;
   if (filter.scope === 'team' && !filter.hub) {
-    return <DeadTile label="工单" heading="没有可查看全队数据的 AIHub" message="内置 AIHub 只有你自己，连上团队 AIHub 后就能看全队的票。" />;
+    return <DeadTile label="工单" heading="没有可查看全队数据的 AIHub" message="内置 AIHub 只有你自己，连上团队 AIHub 后就能看全队的工单。" />;
   }
   const teamProblem = filter.scope === 'team' ? summary.missedHubs[0] : undefined;
   if (teamProblem) {

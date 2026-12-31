@@ -57,7 +57,7 @@ const notConnected = (profile: string) => new PfError('CORE-409', `AIHub「${pro
 function refusalOf(error: unknown, { to, replyTo }: Outgoing): PfError {
   const refused = asPfError(error) ?? new PfError('', errorText(error));
   const words = refused.code === 'CORE-404' && !replyTo ? `没有找到收信人 ${to}。`
-    : refused.extra && (JSON.parse(refused.extra.text) as { reason?: string }).reason === 'TICKET_NOT_RUNNING' ? `票没在跑，${to} 收不了信。`
+    : refused.extra && (JSON.parse(refused.extra.text) as { reason?: string }).reason === 'TICKET_NOT_RUNNING' ? `工单没在跑，${to} 收不了信。`
     : refused.detail;
   return new PfError(refused.code, words, refused.extra, { cause: error });
 }
@@ -175,7 +175,7 @@ export function createPostOffice({ state, mailbox, log, agents, butler, handed, 
   function writerOf(actor: LocalActor): Writer {
     const { address, source } = mailbox.actor(actor);
     if (source === 'user') throw new PfError('CORE-409', '给别的主机的会话写信，要在会话里写；人之间的聊天用 pf msg send --to <用户>。');
-    if (source === 'step' || mailbox.stepAddress(address)) throw new PfError('AUTH-403', '步骤只能给本票的步骤和票管家写信。');
+    if (source === 'step' || mailbox.stepAddress(address)) throw new PfError('AUTH-403', '步骤只能给本工单的步骤和启动智能体写信。');
     const wi = mailbox.ticketOf(address);
     return { from: wi ? `butler:${wi}` : `agent:${address.slice('session:'.length)}`, box: address, ...(wi && { wi }) };
   }
@@ -309,7 +309,7 @@ export function createPostOffice({ state, mailbox, log, agents, butler, handed, 
     if (writer.wi === undefined) return;
     const kept = mailbox.letter(id);
     if (!known || (kept ? kept.workItem !== writer.wi : !lines.get(known.profile)?.box.get(id)?.letter.from.endsWith(`:${writer.wi}`))) {
-      throw new PfError('AUTH-403', '票管家只能回写给它的信。');
+      throw new PfError('AUTH-403', '启动智能体只能回写给它的信。');
     }
   }
 
@@ -415,16 +415,16 @@ export function createPostOffice({ state, mailbox, log, agents, butler, handed, 
       if (reader.kind === 'butler') {
         for (const line of lines.values()) {
           const box = profile === undefined || line.profile === profile ? butler(line.profile, reader.id) : undefined;
-          if (box === 'ended') throw new PfError('CORE-409', '票已结束');
+          if (box === 'ended') throw new PfError('CORE-409', '工单已结束');
           if (box?.startsWith('butler:')) {
             if (!line.builtin) break;
-            throw new PfError('CORE-409', '票刚领到，还在准备，稍后再写。');
+            throw new PfError('CORE-409', '工单刚领到，还在准备，稍后再写。');
           }
           if (box) return here(box);
         }
       }
       if (rest.ref?.wi || rest.options?.length) {
-        throw new PfError('CORE-400', '跨主机的信不带 --about-wi 和 --option：把票号和选项写进正文再发。');
+        throw new PfError('CORE-400', '跨主机的信不带 --about-wi 和 --option：把工单号和选项写进正文再发。');
       }
       return post(await pick(writer, reader, profile), writer, reader.canonical, text);
     },

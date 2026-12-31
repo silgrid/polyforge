@@ -567,7 +567,7 @@ again. The lines have a fixed form:
 `--done --per-owner MESSAGE_ID` waives missing `done` entries and the third
 check; the engine appends what was waived to the `--why` text. The first two
 checks cannot be waived. An owner's own `pf wrap <wi>` closes a ticket without
-these checks, and its decision says 「owner wrap，未检查」.
+these checks, and its decision says 「用户 wrap，未检查」.
 
 ## Running without a ticket
 
@@ -717,7 +717,7 @@ everything it owes is there and passed; a mapping states what differs:
 The end of the list means the run completes; a last item `ask` or `fail` means
 it stops there. The result has two kinds of findings:
 
-- **真票的检查** — what the engine refuses on a real ticket: before a merge, at
+- **真工单的检查** — what the engine refuses on a real ticket: before a merge, at
   completion, and a return beyond `max_rework`. Going back to a session step
   counts as rework; going back to a tool step or a script does not.
 - **试跑另查的** — what only the trial checks: a step handed off as done without

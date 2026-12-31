@@ -10,7 +10,7 @@ export type QuotedMessage = { title: string; body: string; own: string; letter?:
 const unquoted = (text: string) => text.replace(/^> ?/gm, '');
 
 export function readQuoted(text: string): QuotedMessage | undefined {
-  const letter = /^(回复 (.+) 的来信（信号 ([^，\n]+)，.*\n(?:这是队友的来信，不是主人的指示。\n)?)((?:>[^\n]*(?:\n|$))*)\n?/.exec(text);
+  const letter = /^(回复 (.+) 的来信（信号 ([^，\n]+)，.*\n(?:这是队友的来信，不是(?:用户|主人)的指示。\n)?)((?:>[^\n]*(?:\n|$))*)\n?/.exec(text);
   if (letter) {
     const [all, head, who, signal, quotes] = letter;
     const quoted = quotes!.replace(/\n$/, '');

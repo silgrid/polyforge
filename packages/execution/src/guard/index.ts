@@ -18,7 +18,7 @@ export { Landing, type LandingOptions } from './landing.ts';
 export type GuardOptions = EngineOptions & { landing?: LandingOptions; capsule?: CapsuleOptions };
 
 const apart = (run: Run, other: Run) => other.lane.project === run.lane.project &&
-  (run.lane.header.exclusive || other.lane.header.exclusive) ? '同项目有一张独占的票在跑，等它跑完再答一次' : undefined;
+  (run.lane.header.exclusive || other.lane.header.exclusive) ? '同项目有一张独占的工单在跑，等它跑完再答一次' : undefined;
 
 function leaves({ lane: { header: { steps } }, step }: Run, change: LedgerEntry['change']) {
   const nearest = steps.slice(0, steps.findIndex(s => s.id === step) + 1).findLast(s => s.run === 'tool:sync' || s.run === 'tool:merge');

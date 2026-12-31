@@ -15,7 +15,7 @@ test('a letter left unanswered is told once', { timeout }, async t => {
   const [notice] = w.latest(a).prompts;
   assert.ok(notice!.includes(`你写的信「登录页断网时会一直转圈」对方没有回：它做完了这一轮，没有写回信。
 它最后说：「/login 的超时改好了，整套测试过了。」
-只通知这一次，不用回这条通知。先告诉主人；主人要接着问，再用 pf msg reply ${letter} --text "…"。`), notice);
+只通知这一次，不用回这条通知。先告诉用户；用户要接着问，再用 pf msg reply ${letter} --text "…"。`), notice);
   assert.ok(!notice!.includes('Reply with id'), 'it is not a letter to answer');
   assert.equal((await w.standing(a, letter)).answer, 'stopped');
   w.latest(a).say('知道了。');

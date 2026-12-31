@@ -142,7 +142,7 @@ test('mine view counts match independently calculated fixture totals across time
     .sort((a, b) => (b.work!.rounds - a.work!.rounds)
       || ((b.ticket.closed ?? Math.max(b.ticket.moved, b.work?.moved ?? 0)) - (a.ticket.closed ?? Math.max(a.ticket.moved, a.work?.moved ?? 0))))
     .slice(0, 5);
-  const backCard = card(page, '来回最多的票');
+  const backCard = card(page, '来回最多的工单');
   await expect(backCard.locator('.links-doing li')).toHaveCount(expectedBack.length);
   for (let i = 0; i < expectedBack.length; i++) {
     await expect(backCard.locator('.links-doing li').nth(i)).toContainText(expectedBack[i]!.ticket.title);
@@ -221,7 +221,7 @@ test('recorded done-ticket rounds render distribution, average, and open matchin
   const roundsCard = card(page, '写代码和审查来回几轮');
   await expect(roundsCard.locator('header small')).toContainText('平均 2.5 轮');
   await roundsCard.locator('.zone[data-clickable="true"]').first().click();
-  const dialog = page.getByRole('dialog', { name: '来回 2 轮的票', exact: true });
+  const dialog = page.getByRole('dialog', { name: '来回 2 轮的工单', exact: true });
   await expect(dialog).toBeVisible();
   await expect(dialog).toContainText('收货地址改成分批加载');
   await page.keyboard.press('Escape');

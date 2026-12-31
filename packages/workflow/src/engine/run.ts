@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { PfError } from '@polyforge/kernel';
-import type { LaneStep } from '@polyforge/contract';
+import { ownerPausedWhy, type LaneStep } from '@polyforge/contract';
 import { ERROR_CODES } from '@polyforge/contract/host';
 import type { Decision, Expect, Run } from '../model/run.ts';
 import { check } from './check.ts';
@@ -107,7 +107,7 @@ export function runs(options: RunOptions, parts: RunParts) {
     return guard.pause(runId, async () => {
       const run = await life.stop({ wi: runId });
       if (run.status === 'needs_owner') return run;
-      return decideStopped(run, { action: 'park', held: true, why: 'owner 暂停' });
+      return decideStopped(run, { action: 'park', held: true, why: ownerPausedWhy });
     });
   }
   function resume(runId: string) { return guard.apply(runId, { kind: 'run.resumed' }); }

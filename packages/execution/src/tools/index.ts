@@ -99,13 +99,13 @@ export function runTools(options: ToolOptions) {
   };
   async function ownerWrap(wi: string) {
     const run = guard.get(wi);
-    if (returnedToDraft(run)) throw new PfError(ERROR_CODES.ErrDaemonConflict, '票已退回草稿，不能关成完成；不做了就取消它');
-    if (run.status === 'needs_owner') throw new PfError(ERROR_CODES.ErrDaemonConflict, '票停着等你，先答复它再关');
-    if (run.status === 'fail') throw new PfError(ERROR_CODES.ErrDaemonConflict, '票已失败，不能关成完成');
+    if (returnedToDraft(run)) throw new PfError(ERROR_CODES.ErrDaemonConflict, '工单已退回草稿，不能关成完成；不做了就取消它');
+    if (run.status === 'needs_owner') throw new PfError(ERROR_CODES.ErrDaemonConflict, '工单停着等你，先答复它再关');
+    if (run.status === 'fail') throw new PfError(ERROR_CODES.ErrDaemonConflict, '工单已失败，不能关成完成');
     // Closing stops the steps still awake, so they must not refuse the registration before it.
     if (run.awaiting === 'butler') await guard.stopAll(wi);
-    await register(wi, '所有者直接关票，没有写收尾摘要。');
-    if (run.status !== 'done') await decide({ wi, action: 'done', why: 'owner wrap，未检查', expect: run });
+    await register(wi, '用户直接关工单，没有写收尾摘要。');
+    if (run.status !== 'done') await decide({ wi, action: 'done', why: '用户 wrap，未检查', expect: run });
   }
   async function cancel(wi: string) {
     if (!options.cancel) throw new Error('Cancel service unavailable');
@@ -114,7 +114,7 @@ export function runTools(options: ToolOptions) {
     if (now.status === 'done') throw new Error('Cannot cancel this run');
     await options.cancel(wi);
     const run = await life.stop({ wi });
-    return decideStopped(run, { action: 'fail', why: 'owner 取消' });
+    return decideStopped(run, { action: 'fail', why: '用户取消' });
   }
   if (options.progress) guard.onProgress(run => options.progress!(run, returnedToDraft(run) ? draftReason(guard.ledger(run.wi)) : undefined));
   return { call: serve(options, handlers), stepCall: stepServices(options), pause, resume, cancel, ownerWrap, ended: life.ended, close: life.close,

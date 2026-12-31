@@ -34,7 +34,7 @@ test('运行和票并排，筛得出只看哪一种；在问时红色数字对�
   await expect(asked.getByRole('button')).toHaveText(['按建议：按时间排', '按人排']);
   const [box, input] = await Promise.all([asked.boundingBox(), composer(page).boundingBox()]);
   expect(box!.y + box!.height).toBeLessThanOrEqual(input!.y);
-  const moves = conversation(page).getByRole('button', { name: /^(停住|接着跑)$/ });
+  const moves = conversation(page).getByRole('button', { name: /^(暂停|接着跑)$/ });
   await expect(moves).toHaveCount(0);
   await change(page, { wi: 'run_7', decide: { why: '停住', held: true } });
   await expect(red(page)).toHaveText('1');
@@ -43,11 +43,11 @@ test('运行和票并排，筛得出只看哪一种；在问时红色数字对�
   await asked.getByRole('button', { name: '按人排' }).click();
   await expect(red(page)).toHaveCount(0);
   const stop = page.waitForRequest('**/api/polyforge/workflow-runs/run_7/stop');
-  await conversation(page).getByRole('button', { name: '停住' }).click();
+  await conversation(page).getByRole('button', { name: '暂停' }).click();
   expect((await stop).headers()['content-type']).toContain('application/json');
   expect((await stop).postDataJSON()).toEqual({});
   await conversation(page).getByRole('button', { name: '接着跑' }).click();
-  await expect(conversation(page).getByRole('button', { name: '停住' })).toBeVisible();
+  await expect(conversation(page).getByRole('button', { name: '暂停' })).toBeVisible();
   expect((await writes(page)).map(({ action }) => action)).toEqual(['say', 'stop', 'continue']);
   expect(prompts).toEqual(['按人排']);
 });
@@ -123,7 +123,7 @@ test('开一次：右侧打开它，先写正在启动，起来后进它的会�
   await dialog(page).getByRole('button', { name: '开始' }).click();
   await expect(dialog(page)).toHaveCount(0);
   await expect(conversation(page).getByRole('heading', { name: '写第 52 周的周报' })).toBeVisible();
-  await expect(conversation(page).getByRole('status').filter({ hasText: '正在启动「note」的智能体…' })).toBeVisible();
+  await expect(conversation(page).getByRole('status').filter({ hasText: '正在启动「note」的启动智能体…' })).toBeVisible();
   const [{ start }] = await writes(page) as [{ start: { name: string; cwd: string } }];
   expect(start).toEqual({ name: 'note', cwd: '/fixture/docs', text: '写第 52 周的周报', params: { audience: '全组' } });
   await change(page, { wi: 'run_21', ticket: { state: 'running', sessionId: 'agent-new' } });
@@ -139,7 +139,7 @@ test('开一次：绑了两个项目的多出「哪个项目」，选了就带�
   await expect(dialog(page).getByText('没改的参数，按这个项目单独设过的来')).toBeVisible();
   await project.selectOption('lab/site');
   await dialog(page).getByRole('button', { name: '开始' }).click();
-  await expect(conversation(page).getByRole('alert').filter({ hasText: '「note」的智能体没起来' })).toContainText('没有可用的模型');
+  await expect(conversation(page).getByRole('alert').filter({ hasText: '「note」的启动智能体没起来' })).toContainText('没有可用的模型');
   expect(await writes(page)).toEqual([{ start: { name: 'note', cwd: '/fixture/docs', text: '', project: 'lab/site', params: {} } }]);
 });
 
@@ -149,7 +149,7 @@ test('要有票才能跑的工作流写明原因，「去票队列」打开右�
   await expect(detail.getByRole('button', { name: '试跑' })).toBeVisible();
   await expect(detail.getByRole('button', { name: '开一次' })).toHaveCount(0);
   await expect(history(page)).toHaveCount(0);
-  const reason = detail.getByText('要有票才能跑');
+  const reason = detail.getByText('要有工单才能跑');
   const queue = detail.getByRole('button', { name: '去票队列' });
   const close = page.getByRole('button', { name: '关闭票队列' });
   await expect(reason).toBeVisible();

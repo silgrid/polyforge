@@ -28,7 +28,7 @@ test('trial runs a lane directory with no host running: exit 0 when every path p
   writeFileSync(join(own, 'trial.yaml'), readFileSync(join(own, 'trial.yaml'), 'utf8').replace('normal: [release, verify, deploy]', 'normal: [release, deploy]'));
   const bad = await pf(b, ['workflow', 'trial', '.'], { env, cwd: own });
   assert.equal(bad.code, 1);
-  assert.match(bad.stdout, /^没通过  正常          停在 deploy\n        真票的检查：缺 evidence:release-verify：/);
+  assert.match(bad.stdout, /^没通过  正常          停在 deploy\n        真工单的检查：缺 evidence:release-verify：/);
   assert.match(bad.stderr, /试跑没通过/);
   const json = await pf(b, ['--json', 'workflow', 'trial', own], { env });
   const report = JSON.parse(json.stdout);

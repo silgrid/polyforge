@@ -1,3 +1,4 @@
+export const ownerPausedWhy = 'owner 暂停';
 export type CardGroupValue = 'waiting' | 'running' | 'queue';
 export type CardStatusValue = 'awaiting_answer' | 'stuck' | 'butler_down' | 'awaiting_check' | 'awaiting_analysis' | 'parked' | 'running'
   | 'butler_starting' | 'wrapping' | 'paused' | 'start_failed' | 'queued' | 'ready' | 'draft';
@@ -6,11 +7,11 @@ export const cardGroups = [
   { value: 'waiting', label: '卡住了，等你' }, { value: 'running', label: '运行中' }, { value: 'queue', label: '队列' },
 ] as const satisfies readonly { value: CardGroupValue; label: string }[];
 export const cardStatuses = [
-  { value: 'awaiting_answer', label: '等你回答', group: 'waiting' }, { value: 'stuck', label: '停票等你', group: 'waiting' },
-  { value: 'butler_down', label: '票管家没起来', group: 'waiting' }, { value: 'awaiting_check', label: '等你核对', group: 'queue' },
+  { value: 'awaiting_answer', label: '等你答复', group: 'waiting' }, { value: 'stuck', label: '没有进展，等你答复', group: 'waiting' },
+  { value: 'butler_down', label: '启动智能体没起来', group: 'waiting' }, { value: 'awaiting_check', label: '等你核对', group: 'queue' },
   { value: 'awaiting_analysis', label: '等你确认', group: 'queue' },
   { value: 'parked', label: '出错搁置', group: 'waiting' }, { value: 'running', label: '运行中', group: 'running' },
-  { value: 'butler_starting', label: '票管家启动中', group: 'running' },
+  { value: 'butler_starting', label: '启动智能体启动中', group: 'running' },
   { value: 'wrapping', label: '收尾中', group: 'running' }, { value: 'paused', label: '已暂停', group: 'running' },
   { value: 'start_failed', label: '没跑起来', group: 'queue' }, { value: 'queued', label: '排队中', group: 'queue' },
   { value: 'ready', label: '就绪', group: 'queue' }, { value: 'draft', label: '草稿', group: 'queue' },
@@ -78,12 +79,12 @@ export type Blocker = { slug: string; status: string };
 const ended: Record<string, string> = { failed: '已失败', canceled: '已取消' };
 export function waitingWords(blockers: readonly Blocker[]): string | undefined {
   const open = blockers.filter(({ status }) => !ended[status]).map(({ slug }) => slug);
-  return [...blockers.filter(({ status }) => ended[status]).map(({ slug, status }) => `前置票 ${slug} ${ended[status]}`),
+  return [...blockers.filter(({ status }) => ended[status]).map(({ slug, status }) => `前置工单 ${slug} ${ended[status]}`),
     ...(open.length ? [`等 ${open.join('、')} 完成`] : [])].join('；') || undefined;
 }
 export const startable = (status: string, reason?: string) => status === 'ready' && !reason;
 function readyState({ workflow, waitsOnOwner, closed, blockers, read, listed, unread }: NonNullable<CardStatusFacts['ready']>): CardState {
-  if (!workflow && waitsOnOwner) return { status: 'awaiting_check', group: 'queue', reason: '已经做完，等你核对；核对通过后关票' };
+  if (!workflow && waitsOnOwner) return { status: 'awaiting_check', group: 'queue', reason: '已经做完，等你核对；核对通过后关工单' };
   if (!workflow) return { status: 'ready', group: 'queue', reason: '没有工作流，不能开跑：要先在会话里审查一次' };
   if (closed) return { status: 'ready', group: 'queue', reason: closed };
   const held = waitingWords(blockers) ?? listed?.reason ?? (read ? undefined : unread ?? '正在读就绪队列');
@@ -119,7 +120,7 @@ export function deriveCardStatus(facts: CardStatusFacts): CardState | undefined 
   if (facts.manualState === 'paused') return { status: 'paused', group: 'running' };
   if (facts.submitted?.failed) return { status: 'start_failed', group: 'queue', reason: facts.submitted.failed, retry: 'submit' };
   if (facts.submitted) return { status: 'queued', group: 'queue', ...(facts.submitted.reason ? { reason: facts.submitted.reason } : {}) };
-  const talk = facts.bySession ? { reason: '由主会话做，在会话里说一声就开始' } : undefined;
+  const talk = facts.bySession ? { reason: '在会话里直接做，说一声就开始' } : undefined;
   if (facts.ready) return talk ? { status: 'ready', group: 'queue', ...talk } : readyState(facts.ready);
   if (facts.aiStatus === 'needs_owner') return { status: 'awaiting_analysis', group: 'queue', ...talk };
   if (facts.aiStatus === 'ready' || facts.aiStatus === 'draft') return { status: facts.aiStatus, group: 'queue' };

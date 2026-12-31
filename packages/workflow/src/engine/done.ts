@@ -118,5 +118,5 @@ export async function checkDone(options: RunOptions, parts: Pick<RunParts, 'dir'
   const busy = running(guard, runId);
   if (busy.length) items.unshift({ key: 'idle', why: busy.join('；') });
   const { waived, lines } = settle(items, perOwner);
-  return { why: waived.length ? `${why}（所有者放行：${waived.join('、')}）` : why, checks: lines };
+  return { why: waived.length ? `${why}（用户放行：${waived.join('、')}）` : why, checks: lines };
 }

@@ -68,7 +68,7 @@ export function SessionNavigation({ state, hostUpdate, updateMark }: { state: Re
         <span className="rail-agent-face" data-face={[...group.name][0]} data-own={!group.builtin || undefined} aria-hidden="true" />
         <span className="rail-agent-name">{group.name}</span>
         {group.onDuty && <span className="pf-tag rail-agent-duty" data-tone="blue">值守</span>}
-        {group.awaiting && <span className="rail-agent-dot" title="有会话等你回答" aria-label="有会话等你回答" />}
+        {group.awaiting && <span className="rail-agent-dot" title="有会话等你答复" aria-label="有会话等你答复" />}
         {group.running > 0 && <small className="rail-agent-running">{group.running} 在跑</small>}
       </button>
     </div>;
@@ -104,7 +104,7 @@ export function SessionNavigation({ state, hostUpdate, updateMark }: { state: Re
     value={filter} onChange={event => setFilter(event.target.value)} disabled={!connection} /></label>;
   const agentsBadge = !term && !agentsExpanded && (totalAgentRunning > 0 || anyAgentAwaiting)
     ? <span className="rail-group-live">
-      {anyAgentAwaiting && <span className="rail-agent-dot" title="有会话等你回答" aria-label="有会话等你回答" />}
+      {anyAgentAwaiting && <span className="rail-agent-dot" title="有会话等你答复" aria-label="有会话等你答复" />}
       {totalAgentRunning > 0 && <small className="rail-agent-running">{totalAgentRunning} 在跑</small>}
     </span>
     : <small className="shell-group-count">{term ? agentRows.length + dutyRows.length : agentGroups.length}</small>;

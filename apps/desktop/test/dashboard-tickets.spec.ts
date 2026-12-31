@@ -129,7 +129,7 @@ test('tickets counts follow time range, project, AIHub and mine/team scope and m
 
   const checkSummary = async (opts: { range: 'today' | '7d' | '30d'; scope: 'mine' | 'team'; hub?: string; project: string }) => {
     const want = expectedCounts(fixture, opts);
-    const statesCard = card(page, '票都在哪一步');
+    const statesCard = card(page, '工单都在哪一步');
     await expect(statesCard).toContainText(`共 ${want.stateTotal} 张`);
     if (want.otherClosed > 0) await expect(statesCard).toContainText(`另有 ${want.otherClosed} 张取消或失败`);
     else await expect(statesCard).not.toContainText('取消或失败');
@@ -142,7 +142,7 @@ test('tickets counts follow time range, project, AIHub and mine/team scope and m
     const flowTitle = opts.range === 'today' ? '每小时新建和完成' : '每天新建和完成';
     await expect(card(page, flowTitle)).toContainText(`新建 ${want.created}，完成 ${want.done}`);
 
-    const listCard = card(page, '票');
+    const listCard = card(page, '工单');
     const tabs = listCard.getByRole('group', { name: '按状态筛' });
     await expect(tabs.getByRole('button', { name: `全部 ${want.listTotal}`, exact: true })).toBeVisible();
     await expect(tabs.getByRole('button', { name: `在做 ${want.doing}`, exact: true })).toBeVisible();
@@ -156,7 +156,7 @@ test('tickets counts follow time range, project, AIHub and mine/team scope and m
   await expect(card(page, '从开工到完成要多久')).toContainText('一半在 23 小时 30 分内');
   await expect(card(page, '各项目各多少')).toContainText('商城前端');
   await expect(card(page, '各项目各多少')).toContainText('订单服务');
-  await expect(card(page, '哪个会话的票多')).toContainText('商城改版');
+  await expect(card(page, '哪个会话的工单多')).toContainText('商城改版');
 
   await rangeGroup(page).getByRole('button', { name: '今天', exact: true }).click();
   await checkSummary({ range: 'today', scope: 'mine', project: '' });
@@ -176,7 +176,7 @@ test('tickets counts follow time range, project, AIHub and mine/team scope and m
   await expect(hubSelect(page)).toHaveValue('team');
   await checkSummary({ range: '7d', scope: 'team', hub: 'team', project: '' });
 
-  const listCard = card(page, '票');
+  const listCard = card(page, '工单');
   await expect(listCard.getByRole('button', { name: /扫码页旧机型兼容/ })).toContainText('已取消');
   await expect(listCard.getByRole('button', { name: /对账脚本并发锁修复/ })).toContainText('失败');
   const ownRow = listCard.getByRole('button', { name: /结算页支持叠加优惠券/ });
@@ -221,12 +221,12 @@ test('doing excludes waiting, 等人 filters list, 25h idle flags 1 天没动 wh
 
   await projectSelect(page).selectOption('hub:team');
 
-  const statesCard = card(page, '票都在哪一步');
+  const statesCard = card(page, '工单都在哪一步');
   const share = statesCard.getByRole('group', { name: '状态分布' });
   await expect(share.getByRole('button', { name: /^2\s*在做$/ })).toBeVisible();
   await expect(share.getByRole('button', { name: /^1\s*等人$/ })).toBeVisible();
 
-  const listCard = card(page, '票');
+  const listCard = card(page, '工单');
   const idleRow = listCard.getByRole('button', { name: /订单导出改成后台生成/ });
   const freshRow = listCard.getByRole('button', { name: /搜索结果支持拼音匹配/ });
   await expect(idleRow).toContainText('1 天没动');
@@ -255,10 +255,10 @@ test('doing excludes waiting, 等人 filters list, 25h idle flags 1 天没动 wh
 test('unreachable AIHub shows 没读到 with padding and keeps healthy counts', async ({ page }) => {
   const { fixture } = await openTickets(page, { fixtureOptions: { downHub: 'out' } });
   const want = expectedCounts(fixture, { range: '7d', scope: 'mine', project: '' });
-  await expect(card(page, '票都在哪一步')).toContainText(`共 ${want.stateTotal} 张`);
-  await expect(card(page, '票都在哪一步')).toContainText('不含out');
-  await expect(card(page, '票').getByRole('button', { name: /结算页支持叠加优惠券/ })).toBeVisible();
-  const missed = card(page, '票').locator('.missed');
+  await expect(card(page, '工单都在哪一步')).toContainText(`共 ${want.stateTotal} 张`);
+  await expect(card(page, '工单都在哪一步')).toContainText('不含out');
+  await expect(card(page, '工单').getByRole('button', { name: /结算页支持叠加优惠券/ })).toBeVisible();
+  const missed = card(page, '工单').locator('.missed');
   await expect(missed).toContainText('out');
   await expect(missed).toContainText('没读到');
   await expect(missed.getByRole('button', { name: '再试一次' })).toBeVisible();
@@ -277,15 +277,15 @@ test('unreachable AIHub shows 没读到 with padding and keeps healthy counts', 
 test('old AIHub shows 还没升级 and keeps healthy counts', async ({ page }) => {
   const { fixture } = await openTickets(page, { fixtureOptions: { oldHub: 'out' } });
   const want = expectedCounts(fixture, { range: '7d', scope: 'mine', project: '' });
-  await expect(card(page, '票都在哪一步')).toContainText(`共 ${want.stateTotal} 张`);
-  await expect(card(page, '票都在哪一步')).toContainText('不含out');
-  await expect(card(page, '票').getByRole('button', { name: /结算页支持叠加优惠券/ })).toBeVisible();
-  await expect(card(page, '票').locator('.missed')).toContainText('out');
-  await expect(card(page, '票').locator('.missed')).toContainText('还没升级');
+  await expect(card(page, '工单都在哪一步')).toContainText(`共 ${want.stateTotal} 张`);
+  await expect(card(page, '工单都在哪一步')).toContainText('不含out');
+  await expect(card(page, '工单').getByRole('button', { name: /结算页支持叠加优惠券/ })).toBeVisible();
+  await expect(card(page, '工单').locator('.missed')).toContainText('out');
+  await expect(card(page, '工单').locator('.missed')).toContainText('还没升级');
 
   await scopeGroup(page).getByRole('button', { name: '全队', exact: true }).click();
   await hubSelect(page).selectOption('out');
-  await expect(board(page)).toContainText('out 还没升级，看不到票的统计。请管理员升级这个 AIHub。');
+  await expect(board(page)).toContainText('out 还没升级，看不到工单统计。请管理员升级这个 AIHub。');
 });
 
 test('broken turn in drawer is not timed to now, waiting ticket with work.wait shows no idle warning, and unstarted done ticket notes 没记开工', async ({ page }) => {
@@ -323,10 +323,10 @@ test('broken turn in drawer is not timed to now, waiting ticket with work.wait s
   await projectSelect(page).selectOption('hub:team');
   const spanCard = card(page, '从开工到完成要多久');
   await expect(spanCard).toContainText('1 张没记开工');
-  await expect(spanCard).not.toContainText('这段时间还没有做完的票');
+  await expect(spanCard).not.toContainText('这段时间还没有做完的工单');
 
-  const row = card(page, '票').getByRole('button', { name: /结算页支持叠加优惠券/ });
-  await expect(row).toContainText('等你回答');
+  const row = card(page, '工单').getByRole('button', { name: /结算页支持叠加优惠券/ });
+  await expect(row).toContainText('等你答复');
   await expect(row).not.toContainText('没动');
   await row.click();
 
@@ -367,10 +367,10 @@ test('same-slug tickets on two AIHubs open their own hub, session-lane tickets s
     },
   });
 
-  const listCard = card(page, '票');
+  const listCard = card(page, '工单');
   const teamRow = listCard.getByRole('button', { name: /结算页加稍后付款/ });
   const outRow = listCard.getByRole('button', { name: /试一种新的推荐排序/ });
-  await expect(teamRow).toContainText('主会话');
+  await expect(teamRow).toContainText('会话直接做');
   await expect(teamRow).toContainText('在做');
   await expect(teamRow.locator('.track')).toHaveCount(0);
   await expect(teamRow).toContainText('没记');
@@ -378,14 +378,14 @@ test('same-slug tickets on two AIHubs open their own hub, session-lane tickets s
   await teamRow.click();
   const teamDialog = page.getByRole('dialog', { name: '结算页加稍后付款', exact: true });
   await expect(teamDialog.locator('.trail')).toContainText('商城改版');
-  await teamDialog.getByRole('button', { name: '看票的内容', exact: true }).click();
+  await teamDialog.getByRole('button', { name: '看工单内容', exact: true }).click();
   await expect(teamDialog).toContainText('正文来自 team/wi_same');
   await page.keyboard.press('Escape');
 
   await outRow.click();
   const outDialog = page.getByRole('dialog', { name: '试一种新的推荐排序', exact: true });
   await expect(outDialog.locator('.trail')).toContainText('外包主会话');
-  await outDialog.getByRole('button', { name: '看票的内容', exact: true }).click();
+  await outDialog.getByRole('button', { name: '看工单内容', exact: true }).click();
   await expect(outDialog).toContainText('正文来自 out/wi_same');
   expect(requests.some(req => req.path === '/api/dashboard/ticket' && req.params.hub === 'team' && req.params.wi === 'wi_same')).toBe(true);
   expect(requests.some(req => req.path === '/api/dashboard/ticket' && req.params.hub === 'out' && req.params.wi === 'wi_same')).toBe(true);
@@ -493,7 +493,7 @@ test('incoming focus filters the ticket list, scrolls to it, and clears focus wh
   await page.evaluate(data => { (window as unknown as Record<string, unknown>).__ticketsInit = data; }, init);
   await page.addScriptTag({ content: focusHarness });
 
-  const listCard = page.locator('section.tile[aria-label="票"]');
+  const listCard = page.locator('section.tile[aria-label="工单"]');
   await expect(listCard.locator('.gt-row')).toHaveCount(1);
   await expect(listCard.getByRole('button', { name: /结算页支持叠加优惠券/ })).toBeVisible();
   await expect(listCard.locator('.picked')).toContainText('只看：等人');

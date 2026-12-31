@@ -30,12 +30,12 @@ function useHandover(connected: boolean) {
 
 export function SettingsButler({ connected = true }: { connected?: boolean }) {
   const phone = usePhone(), { read, number, lines } = useHandover(connected);
-  const label = phone ? '交接阈值' : '票管家换会话（tokens）';
-  const row = <SettingRow label={label} error={phone ? undefined : read?.error} help={phone && '上下文约到这个值（tokens）时，票管家交接给新会话。'}>
+  const label = phone ? '交接阈值' : '启动智能体换会话（tokens）';
+  const row = <SettingRow label={label} error={phone ? undefined : read?.error} help={phone && '上下文约到这个值（tokens）时，启动智能体交接给新会话。'}>
     {number('handoverThreshold', label, phone)}
   </SettingRow>;
   return !phone ? <>{row}{lines}</> : <SettingsSection title="自动运行" id="butlers"
-    help="每张在跑的工单有一个票管家；需要你定的事会在「在跑的工作流」问你。">
+    help="每张在跑的工单有一个启动智能体；需要你定的事会在「在跑的工作流」问你。">
     {!read ? <SettingBlock><p className="pf-settings-muted" role="status">正在读取交接阈值…</p></SettingBlock>
       : read.error !== undefined ? <SettingBlock><p className="pf-settings-error" role="alert">无法读取交接阈值：{read.error}</p></SettingBlock> : row}
   </SettingsSection>;

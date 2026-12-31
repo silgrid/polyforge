@@ -7,7 +7,7 @@ import { sceneRequest } from '@polyforge/ui/kit/browser';
 
 export type ButlerState = 'running' | 'starting' | 'restarting' | 'stopped' | 'no-model';
 export const butlerStateLabels: Record<ButlerState, string> = {
-  running: '管家运行中', starting: '管家启动中', restarting: '管家重启中', stopped: '管家已停止', 'no-model': '没有可用模型',
+  running: '启动智能体运行中', starting: '启动智能体启动中', restarting: '启动智能体重启中', stopped: '启动智能体已停止', 'no-model': '没有可用模型',
 };
 export type ButlerOption = { id: string; label: string; recommended?: boolean };
 export type ButlerPending = {

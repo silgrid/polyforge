@@ -6,8 +6,8 @@ import { cameId, cameText, handoverText, letterText, passedId, passedText, type 
 import { membersIn, readTicketInput, turnGiven, type TicketInput } from '@polyforge/ui/session/model';
 
 const review = '0faf1898-ea66-41bb-8a09-6fa48381bdee', butler = '1faf1898-ea66-41bb-8a09-6fa48381bdee';
-const book = `## 地址簿\n\n| 成员 | 地址 | 职责 |\n| --- | --- | --- |\n| review | agent:${review}@localhost | 审查代码 |\n| butler | agent:${butler}@localhost | 票管家 |`;
-const handbook = `---\nname: butler-ticket\ndescription: 票管家的执行与交接手册。\n---\n\n# 票管家手册\n\n按车道推进。\n\n${book}`;
+const book = `## 地址簿\n\n| 成员 | 地址 | 职责 |\n| --- | --- | --- |\n| review | agent:${review}@localhost | 审查代码 |\n| butler | agent:${butler}@localhost | 启动智能体 |`;
+const handbook = `---\nname: butler-ticket\ndescription: 启动智能体的执行与交接手册。\n---\n\n# 启动智能体手册\n\n按车道推进。\n\n${book}`;
 const labels: Record<string, string> = { build: '构建', review: '审查' };
 const words = { stepLabel: (id: string) => labels[id] ?? id, title: '把完整门禁改成跑本地全套门禁',
   roundOf: (step: string, turn: number) => step === 'build' && turn === 5 ? 2 : undefined };
@@ -23,11 +23,14 @@ test('a dispatch says its step, its round and the ticket; its whole text stays r
   }
   assert.equal(read('wi_7x · build@9\n\n说明')[0]!.line, '构建：把完整门禁改成跑本地全套门禁');
   assert.equal(read('还没正式轮到你，是 butler 的消息叫醒了你。\n\nLanguage: English.\n\nwi_7x · review@0\n\n说明')[0]!.line,
-    '审查 · 还没轮到，票管家的消息先叫醒了它：把完整门禁改成跑本地全套门禁');
+    '审查 · 还没轮到，启动智能体的消息先叫醒了它：把完整门禁改成跑本地全套门禁');
 });
 
 test('a step woken ahead of its turn is told when it is up', () => {
-  assert.deepEqual(shown(read('正式轮次 5，当前步骤 build；管家附言：先看审查意见。')), [['system', '系统 · 轮到这一步', '构建 · 第 2 轮。票管家附言：先看审查意见']]);
+  for (const label of ['启动智能体附言', '管家附言', '执行者附言']) {
+    assert.deepEqual(shown(read(`正式轮次 5，当前步骤 build；${label}：先看审查意见。`)),
+      [['system', '系统 · 轮到这一步', '构建 · 第 2 轮。启动智能体附言：先看审查意见']], label);
+  }
   const rows = read('正式轮次 5，当前步骤 build。\n\nwi_7x · build@0\n\n说明');
   assert.deepEqual(shown(rows), [['system', '系统 · 轮到这一步', '构建 · 第 2 轮']]);
   assert.match(rows[0]!.raw!, /说明$/);
@@ -72,8 +75,8 @@ test('the owner\'s formal answer that wakes the butler is said in the owner\'s w
 test('a letter is from the member that wrote it', () => {
   const letter = (from: string, source?: string) => letterText({ id: 'm-1', from, ...source ? { source } : {} }, '补一条测试。');
   assert.deepEqual(read(letter(`session:${review}`, 'step'), 'm-1'), [{ from: 'other', who: '审查', line: '补一条测试。', letter: true }]);
-  assert.deepEqual(shown(read(letter(`session:${butler}`, 'butler'), 'm-1')), [['other', '票管家', '补一条测试。']]);
-  assert.deepEqual(shown(read(letter('butler:red/demo'), 'm-1')), [['other', '票管家', '补一条测试。']]);
+  assert.deepEqual(shown(read(letter(`session:${butler}`, 'butler'), 'm-1')), [['other', '启动智能体', '补一条测试。']]);
+  assert.deepEqual(shown(read(letter('butler:red/demo'), 'm-1')), [['other', '启动智能体', '补一条测试。']]);
   assert.deepEqual(shown(read(letter('user:owner@localhost', 'user'), 'm-1')), [['you', '你', '补一条测试。']]);
   assert.deepEqual(shown(read(letter('owner', 'agent'), 'm-1')), [['you', '你', '补一条测试。']]);
   assert.deepEqual(shown(read(letter('session:2faf1898-ea66-41bb-8a09-6fa48381bdee', 'step'), 'm-1')), [['other', '别的步骤', '补一条测试。']]);
@@ -88,7 +91,7 @@ test('a letter that says who stands behind it is named by its session, a teammat
   assert.deepEqual(who(other, 'agent', { own: false, owner: '王五', name: '排查 401', host: 'lib2' }), ['王五的会话「排查 401」', '看下']);
   assert.deepEqual(who(other, 'agent', { own: false, owner: '王五' }), ['王五的会话', '看下']);
   assert.deepEqual(who(other, 'agent', { own: true, owner: '我', name: '排查 401' }), ['会话「排查 401」', '看下']);
-  assert.deepEqual(who('butler:wi_9@aihub', 'butler', { own: false, owner: '王五' }), ['王五的票管家', '看下']);
+  assert.deepEqual(who('butler:wi_9@aihub', 'butler', { own: false, owner: '王五' }), ['王五的启动智能体', '看下']);
 });
 
 test('what the owner types, and a formal answer to a step, are the owner\'s', () => {
@@ -109,7 +112,7 @@ test('the run names the members of a letter whose address book the page has not 
   const letter = (from: string, source: string) => readTicketInput({ text: letterText({ id: 'm-1', from, source }, '在吗'), requestId: 'm-1' },
     { ...words, members: new Map([[review, 'review'], [butler, 'butler']]) }, membersIn([]))[0]!.who;
   assert.equal(letter(`session:${review}`, 'step'), '审查');
-  assert.equal(letter(`session:${butler}`, 'agent'), '票管家');
+  assert.equal(letter(`session:${butler}`, 'agent'), '启动智能体');
   assert.equal(letter('session:2faf1898-ea66-41bb-8a09-6fa48381bdee', 'step'), '别的步骤');
 });
 
@@ -140,13 +143,13 @@ test('every reason the host ends a step with reads in Chinese', () => {
 test('a butler\'s first input parts from the handbook and the handover ahead of it', () => {
   const handover = handoverText({ from: butler, note: '第一行\n\n第二行' });
   const event = events({ kind: 'run.opened', data: { step: '', round: 0 } });
-  assert.deepEqual(shown(read(`${handbook}\n\n${event}`)), [['system', '系统 · 票管家手册', '手册和通讯录'], ['system', '系统 · 开跑', '开跑了，从第一步开始。']]);
+  assert.deepEqual(shown(read(`${handbook}\n\n${event}`)), [['system', '系统 · 启动智能体手册', '手册和通讯录'], ['system', '系统 · 开跑', '开跑了，从第一步开始。']]);
   const typed = read(`手册已更新：以下面这份为准，前文里的旧手册作废。\n\n${handbook}\n\n${handover}\n\n审查还要多久？`, 'r-1');
-  assert.deepEqual(shown(typed), [['system', '系统 · 票管家手册', '手册更新了，前面的旧手册作废'], ['system', '交接说明 · 来自上一代票管家', '第一行\n\n第二行'], ['you', '你', '审查还要多久？']]);
+  assert.deepEqual(shown(typed), [['system', '系统 · 启动智能体手册', '手册更新了，前面的旧手册作废'], ['system', '交接说明 · 来自上一代启动智能体', '第一行\n\n第二行'], ['you', '你', '审查还要多久？']]);
   assert.equal(typed[0]!.raw, `手册已更新：以下面这份为准，前文里的旧手册作废。\n\n${handbook}`);
   assert.equal(typed[1]!.raw, handover);
   assert.deepEqual(shown(read(`${handbook}\n\n${letterText({ id: 'm-1', from: `session:${review}`, source: 'step' }, '在吗')}`, 'm-1')).at(-1), ['other', '审查', '在吗']);
-  assert.deepEqual(shown(read(handbook)), [['system', '系统 · 票管家手册', '手册和通讯录']]);
+  assert.deepEqual(shown(read(handbook)), [['system', '系统 · 启动智能体手册', '手册和通讯录']]);
 });
 
 test('a system text of no known shape shows its first line', () => {
@@ -172,8 +175,11 @@ test('the host\'s word of how a run or a ticket ended leads to it, a session\'s 
   assert.deepEqual([about('result:run_7', 'agent'), about('result:0faf1898-ea66-41bb-8a09-6fa48381bdee'), about('stopped:m-1')], [undefined, undefined, undefined]);
 });
 
-test('the agent of a workflow is named so where a ticket has its butler', () => {
-  const of = { ...words, runner: '智能体' }, own = book.replace('票管家', '执行者');
-  const parts = readTicketInput({ text: `工作流的提示词。\n\n${own}\n\n${events({ kind: 'run.resumed' })}` }, of, membersIn([own]));
-  assert.deepEqual(shown(parts), [['system', '系统 · 智能体手册', '手册和通讯录'], ['system', '系统 · 接着跑', '接着跑了。']]);
+test('the agent of a workflow is named so where a ticket has its butler, and old address book roles still match', () => {
+  const of = { ...words, run: true };
+  for (const role of ['启动智能体', '票管家', '执行者']) {
+    const own = book.replace('启动智能体', role);
+    const parts = readTicketInput({ text: `工作流的提示词。\n\n${own}\n\n${events({ kind: 'run.resumed' })}` }, of, membersIn([own]));
+    assert.deepEqual(shown(parts), [['system', '系统 · 启动智能体手册', '手册和通讯录'], ['system', '系统 · 接着跑', '接着跑了。']], role);
+  }
 });

@@ -1,7 +1,7 @@
 ---
 lane: develop
 format: 1
-summary: 默认开发车道：build ⇄ review → sync → verify → publish → merge，票管家收尾；每张票自己合入默认分支。
+summary: 默认开发车道：build ⇄ review → sync → verify → publish → merge，启动智能体收尾；每张票自己合入默认分支。
 max_rework: 2
 params:
   audit: "on"
@@ -55,12 +55,12 @@ steps:
 
 ## 正常路径
 
-build → review → sync → verify → publish → merge → 票管家收尾。
+build → review → sync → verify → publish → merge → 启动智能体收尾。
 每一步开始前，先用 `pf run check <票> <上一步>` 核对上一步欠的产物与证据。各步是否完成，以「步骤」里写的完成条件为准。缺什么就退回去补，不要自己补。
 
 ## build 与 review 怎么配合
 
-- 票里有「执行表」且单元不止一个时，build 每做完一个单元就发信给 review，review 审完直接回信。两边自己配合，票管家不转发、不审代码。
+- 票里有「执行表」且单元不止一个时，build 每做完一个单元就发信给 review，review 审完直接回信。两边自己配合，启动智能体不转发、不审代码。
 - 没有执行表，或只有一个单元：不发送审信，等 review 正式轮一次审完。
 - 单元审的往来不算返工，也不算结论。结论只认 review 正式轮的 `verdict`。
 - review 整张票只用一个会话，所以派 review **总带 `--resume`**。
@@ -95,30 +95,30 @@ build → review → sync → verify → publish → merge → 票管家收尾�
 - 交接后 `pf run check <票> verify`：每条计划命令在当前 head 上都有记录。
   - 全部 exit 0 → publish。
   - 有红：读 `artifacts/verify/report.md` 和对应日志。能定位到本票的改动 → 退回 build：`pf run decide <票> --rework build --why … --expect …`，再 `pf agent start --role step <票> build --resume --context '<证据号>'`。
-    定位不到 → 按「硬底线」2–4 判断是偶发还是早就红；都不是 → 问 owner。
-  - 同一 head、同一 units.json、同一 change-analysis 的上一轮已经红过：不要再跑一遍，直接问 owner（重跑 / 接受红 / 取消）。
+    定位不到 → 按「硬底线」2–4 判断是偶发还是早就红；都不是 → 问用户。
+  - 同一 head、同一 units.json、同一 change-analysis 的上一轮已经红过：不要再跑一遍，直接问用户（重跑 / 接受红 / 取消）。
 
 build 修完要重新过 review：复审只看这次修复，再回到 sync。
 
 ### publish（工具）
-- `pf run publish <票>`：推分支（只快进），开或更新 PR。工具扫推送内容里的密钥形状，有就拒绝 → 退回 build。计划或交接声明 `owner-review:` 时列出产物与 PR，停票等 owner 原话确认过目，再回 sync 重新拿锁，提交没变就直接合并。
+- `pf run publish <票>`：推分支（只快进），开或更新 PR。工具扫推送内容里的密钥形状，有就拒绝 → 退回 build。计划或交接声明 `owner-review:` 时列出产物与 PR，停票等用户原话确认过目，再回 sync 重新拿锁，提交没变就直接合并。
 
 ### merge（工具）
-- 合并前再 `pf run check <票> verify`，并确认 sync 之后票的 head 没变。工具自己也会查 `done` 的三项，和每个要合入的提交有没有通过的证据或 done 交接；没过就拒绝并逐项列出，不改任何东西。补齐后直接再跑一次；补不上就看 owner 有没有正式答复放行过这几项：有就直接带那条消息号，不再停票问一次；没有才问。放行时 `--heads` 和 `--per-owner <消息号>` 一起带。
+- 合并前再 `pf run check <票> verify`，并确认 sync 之后票的 head 没变。工具自己也会查 `done` 的三项，和每个要合入的提交有没有通过的证据或 done 交接；没过就拒绝并逐项列出，不改任何东西。补齐后直接再跑一次；补不上就看用户有没有正式答复放行过这几项：有就直接带那条消息号，不再停票问一次；没有才问。放行时 `--heads` 和 `--per-owner <消息号>` 一起带。
 - `pf run merge <票> --heads '{"<仓名>":"<已验证的完整提交号>"}'`：在落地锁内把 PR 按「验证过的 head」合入；工具自己等目标分支规则要求的必要检查（多仓合计最多 90 秒），不要另外等全部检查。非必要检查不等不拦，只在结果里列出。结果是 `base-moved`（锁外有人推了目标分支）→ 回 sync（不算返工）；等检查超时或网络断开 → 直接再跑一次，不用回 sync；必要检查失败 → 不重试合并，按车道返工或问人（报错带检查名）。
-- 项目设了 `merge.by = "human"`：工具不合并，只等人合入后核对内容并登记：返回 `waiting` 就停票请 owner 合入，他回复后再跑一次；只有合并提交才能落地：选择 Create a merge commit，拒绝 Rebase and merge 和 Squash and merge。合并提交须在目标分支历史中，第二父提交须为验证过的 head。确认落地后与自动合入一样进入下一集成批次。PR 被关或内容不符 → 问 owner。
+- 项目设了 `merge.by = "human"`：工具不合并，只等人合入后核对内容并登记：返回 `waiting` 就停票请用户合入，他回复后再跑一次；只有合并提交才能落地：选择 Create a merge commit，拒绝 Rebase and merge 和 Squash and merge。合并提交须在目标分支历史中，第二父提交须为验证过的 head。确认落地后与自动合入一样进入下一集成批次。PR 被关或内容不符 → 问用户。
 - 项目设了跳过 merge：publish 之后直接收尾，票的结果是 `published`。未落地的 PR 不进入集成批次。
 
 ## 收尾
 
-merge（或跳过合并时的 publish）成功后，由票管家按手册「收尾」一节做，不派会话。`artifacts/wrap.md` 除通用内容外，还要写：
+merge（或跳过合并时的 publish）成功后，由启动智能体按手册「收尾」一节做，不派会话。`artifacts/wrap.md` 除通用内容外，还要写：
 - 每个单元的提交、谁审过、最终合入的提交；
 - review 正式结论和 verify 报告的证据号；
 - review 记下但没拦的问题，逐条进 `wrap.json` 的 `followups`。
 
 ## 何时问人
 
-（`pf run decide <票> --park --question '<一句话问题>'`，工具同一操作把问题发给 owner 并停票）
+（`pf run decide <票> --park --question '<一句话问题>'`，工具同一操作把问题发给用户并停票）
 
 - 红灯定位不到、又不是偶发或早就红；
 - 要削弱任何保证：跳过、删除、放宽测试或检查；
@@ -131,7 +131,7 @@ merge（或跳过合并时的 publish）成功后，由票管家按手册「收�
 （每条都要在 `pf run decide` 的 `--why` 里点名你依据的证据号）
 
 1. **只合并验证过的 head**：`fast`、`plan-*` 和最终验证都必须用各自检查时的当前 head，不能沿用历史结果。merge 前，verify 的计划命令在当前 head 上全部有记录且 exit 0；head 变了就回 sync。
-2. **红灯只有 owner 能放行**：接受任何红，`pf run decide` 必须带 `--per-owner <owner 消息号>`，并且那条消息说的就是这几个红。
+2. **红灯只有用户能放行**：接受任何红，`pf run decide` 必须带 `--per-owner <用户消息号>`，并且那条消息说的就是这几个红。
 3. **偶发**：一个失败的检查在同一 head 上用同一命令重跑一次通过，才算偶发；两次运行的证据号都写进决定。
    同一张票同一个检查第二次偶发，当真红处理。
 4. **早就红**：只有在目标分支的基线 head 上用同一命令复现出同样的失败（有证据号），才算早就红；否则算本票的红。
@@ -142,6 +142,6 @@ merge（或跳过合并时的 publish）成功后，由票管家按手册「收�
 
 ## 返工与停票
 
-- 「返工」= 把票退回到它已经走过的一步（`pf run decide --rework <步>`）。守卫层计数，超过 `max_rework` 直接停票等 owner。所有者放行后用 `--rework <步> --per-owner <消息号>`，不再停第二次。
+- 「返工」= 把票退回到它已经走过的一步（`pf run decide --rework <步>`）。守卫层计数，超过 `max_rework` 直接停票等用户。用户放行后用 `--rework <步> --per-owner <消息号>`，不再停第二次。
 - merge 报 `base-moved`、等必要检查超时、sync 冲突后的续开、偶发重跑：不算返工，用 `--next`。
-- 步骤会话没交接就结束（崩溃、超时、模型不可用）：同一原因续开一次（`--resume`）；第二次还这样就问 owner。build 因 review 没起来而停下的不算，按「build 与 review 怎么配合」办。
+- 步骤会话没交接就结束（崩溃、超时、模型不可用）：同一原因续开一次（`--resume`）；第二次还这样就问用户。build 因 review 没起来而停下的不算，按「build 与 review 怎么配合」办。

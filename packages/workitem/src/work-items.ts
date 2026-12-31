@@ -391,7 +391,7 @@ export function watchNote(raw: Data | undefined, item: WorkRow): string | undefi
   if (raw.known) return raw.execution === undefined ? '工单已开始执行，还没有步骤记录。' : undefined;
   if (raw.queued === true) return '工单已提交到本机，等待开始执行。';
   if (!item.bundle_name) return '登记工单只作记录，不会执行，没有执行步骤。';
-  if (workedBySession(item.bundle_name)) return '这张票由主会话做，没有执行步骤。';
+  if (workedBySession(item.bundle_name)) return '这张工单在会话里直接做，没有执行步骤。';
   switch (line(raw.hub_status, 64) ?? item.status) {
     case 'draft': case 'needs_owner': case 'ready': return '还没有开始执行。';
     case 'running': case 'paused': case 'parked': case 'wrapping': return '此工单由其他机器执行，本机看不到它的执行步骤。';
@@ -465,24 +465,24 @@ export async function prepareWork(ctx: OpContext, cli: CliContext, { wi, action,
   const r = await fileReleaseConfirm(ctx, { ref: wi, now: Date.now() });
   if (r.raw !== null) return r.raw;
   throw new PfError('CORE-409', r.check.result.pass
-    ? `版本票在 ${r.check.ticket.status}，不在等你确认：发版门禁交给维护者之后才能确认`
+    ? `版本工单在 ${r.check.ticket.status}，不在等你确认：发版门禁交给维护者之后才能确认`
     : `发版门禁没有通过，什么都没有改：\n${renderGateSection(r.check.result, new Date().toISOString())}`);
 }
 
 async function closeChecked({ hub }: OpContext, wi: string) {
-  const changed = '这张票已经变了，不再等你核对，没有关；刷新后再看';
+  const changed = '这张工单已经变了，不再等你核对，没有关；刷新后再看';
   const { project, status, bundle_name, waiting_on } = await hub.getWorkItem(wi);
   if (status === wistatus.StatusDone && !bundle_name) return project;
   if (status !== wistatus.StatusReady || bundle_name || waiting_on !== 'owner') {
     throw worded(new PfError('CORE-409', 'the ticket does not wait for its owner\'s check'),
-      workedBySession(bundle_name) ? '这张票由主会话做，由会话收尾，不能在这里关' : bundle_name ? '这张票带着工作流，由工作流收尾，不能在这里关' : changed);
+      workedBySession(bundle_name) ? '这张工单在会话里直接做，由会话收尾，不能在这里关' : bundle_name ? '这张工单带着工作流，由工作流收尾，不能在这里关' : changed);
   }
-  try { await hub.wrapWorkItem(wi, { note: '所有者核对通过' }); } catch (error) {
+  try { await hub.wrapWorkItem(wi, { note: '用户核对通过' }); } catch (error) {
     const refusal = asPfError(error);
-    if (refusal?.code === 'AUTH-403') throw worded(refusal, '只有工单的报告人、项目维护者或管理员能关这张票，请他们来点');
-    if (refusal?.code === 'CORE-410') throw worded(refusal, '这张票已经结束了，刷新后再看');
+    if (refusal?.code === 'AUTH-403') throw worded(refusal, '只有工单的报告人、项目维护者或管理员能关这张工单，请他们来点');
+    if (refusal?.code === 'CORE-410') throw worded(refusal, '这张工单已经结束了，刷新后再看');
     if (refusal?.code !== 'CORE-409') throw error;
-    throw worded(refusal, errorReason(refusal) === 'OPEN_CHILDREN' ? '这张票还有没结束的子票，子票都结束后才能关' : changed);
+    throw worded(refusal, errorReason(refusal) === 'OPEN_CHILDREN' ? '这张工单还有没结束的子工单，子工单都结束后才能关' : changed);
   }
   return project;
 }
@@ -1002,7 +1002,7 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
     await writable(cell, wi, verify);
     const result = await source.comment(at(cell, writeTimeout), wi, input);
     verifyWritten(verify);
-    return commentAnswer(result, '这张票');
+    return commentAnswer(result, '这张工单');
   }
 
   async function create(pair: Scoped, input: Data, verify: Verify) {

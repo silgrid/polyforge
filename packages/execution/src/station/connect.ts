@@ -265,7 +265,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     gone({ wi, project, slug }) {
       const words = answers.keptAnswers(wi, project).map(({ text }) => `「${text}」`).join('');
       if (!words) return;
-      const at = new Date().toISOString(), reason = `这张票已不在等开跑，可能被别的主机领走了。你的答复没有送到：${words}`;
+      const at = new Date().toISOString(), reason = `这张工单已不在等开跑，可能被别的主机领走了。你的答复没有送到：${words}`;
       void mailbox.ingest({ id: `answer-lost:${hub}:${wi}:${at}`, from: 'user:owner@localhost', to: 'user:owner@localhost',
         text: `${slug || wi} ${reason}`, at, read: false, status: 'delivered', source: 'system',
         notice: true, hub, project, ref: { wi }, ...(slug && { slug }), reason }).catch(error => log(errorText(error)));

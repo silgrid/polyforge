@@ -11,7 +11,7 @@ type Said = Omit<SystemNotice, 'id' | 'at' | 'read'>;
 const readKeptMs = 7 * 24 * 60 * 60_000;
 export const reasons: Record<string, string> = {
   'session-not-found': '收信的会话已经不在了。', 'session-archived': '收信的会话已经归档了。',
-  'ticket-ended': '那张票已经结束了。', 'dispatch-ended': '那一步已经结束了。', 'stale-generation': '票管家已经换了一个。', 'delivery-failed': '没有写明原因。',
+  'ticket-ended': '那张工单已经结束了。', 'dispatch-ended': '那一步已经结束了。', 'stale-generation': '启动智能体已经换了一个。', 'delivery-failed': '没有写明原因。',
 };
 const quoted = (name: string | undefined) => name ? `「${name}」` : undefined;
 
@@ -41,7 +41,7 @@ export function createNotices({ mailbox, session }: NoticePorts) {
     const about = { 'ready-wait': '没跑起来', 'answer-lost': '你的答复没送到' }[kind];
     return !about ? { title: '系统通知', reason }
       : { title: `${slug ?? wi} ${about}`, reason,
-        ...(wi && hub && project ? { place: { profile: hub, project, wi, ...(slug && { slug }) } } : { why: '这条旧通知没有记下是哪个 AIHub，打不开这张票。' }) };
+        ...(wi && hub && project ? { place: { profile: hub, project, wi, ...(slug && { slug }) } } : { why: '这条旧通知没有记下是哪个 AIHub，打不开这张工单。' }) };
   }
 
   return {

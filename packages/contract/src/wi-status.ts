@@ -4,7 +4,7 @@ export const workItemStatuses = [
   { value: 'ready', label: '就绪' },
   { value: 'running', label: '运行中' },
   { value: 'paused', label: '已暂停' },
-  { value: 'parked', label: '搁置' },
+  { value: 'parked', label: '出错搁置' },
   { value: 'wrapping', label: '收尾中' },
   { value: 'done', label: '已完成', terminal: true },
   { value: 'canceled', label: '已取消', terminal: true },

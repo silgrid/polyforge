@@ -57,7 +57,7 @@ test('the ticket that was clicked opens, of its own AIHub', async ({ page }) => 
     await opened(page, 'lab');
     await home();
     await toRunning(page);
-    await card(page, /^票管家提问/).click();
+    await card(page, /^启动智能体提问/).click();
     await opened(page, 'lab');
   });
   await test.step('a message of the team', async () => {

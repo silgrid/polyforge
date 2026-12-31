@@ -335,7 +335,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   }
 
   function relayRefusal(): string | undefined {
-    return !api.current || !(status.running ? canDeliver : canSend && !modelless && !switching) ? '主会话现在不能发送消息。' : undefined;
+    return !api.current || !(status.running ? canDeliver : canSend && !modelless && !switching) ? '父会话现在不能发送消息。' : undefined;
   }
 
   function sendOutsideDraft(requestId: string, text: string, delivery?: DeliveryMode) {

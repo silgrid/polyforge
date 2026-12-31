@@ -58,10 +58,10 @@ export function assembleRuns(services: StationServices, tokens: TokenRegistry, c
     tell: ({ id, from, to, wi, text }) => mailbox.tell(`session:${to}`, { id, from: `session:${from}`, text, workItem: wi }),
     steps: { ...sessionStepParts(run => String(run.lane.workspace)), candidate: (run, step, explicit) => stepCandidate({ candidate: namedCandidate }, run, step, explicit),
       program: async ({ wi, lane }) => ({ workspace: String(lane.workspace), env: await programOf(programs, wi, runDir(root, wi)) }),
-      background: async ({ wi }) => [runAddressBook(runs.guard, root, wi, '执行者'), await stepHeader('run-step.md')] },
+      background: async ({ wi }) => [runAddressBook(runs.guard, root, wi, '启动智能体'), await stepHeader('run-step.md')] },
     projects: { freeze: (name, key) => freezeSettings(boundSettings(name, key), name, live().getDefaultModels()),
       agent: (name, key) => boundSettings(name, key).workflows?.[name]?.agent },
-    executor: { handbook: runHandbook, threshold: () => services.threshold(), addressBook: wi => runAddressBook(runs.guard, root, wi, '执行者'),
+    executor: { handbook: runHandbook, threshold: () => services.threshold(), addressBook: wi => runAddressBook(runs.guard, root, wi, '启动智能体'),
       select: (cwd, models = live().getDefaultModels()) => butlerPick(services, cwd, models),
       pass(wi, generation) {
         const token = tokens.mint({ kind: 'butler', cell: hub, project, wi, step: '', spawnN: generation, round: 0 });
@@ -100,7 +100,7 @@ export function runsAside(services: StationServices) {
     if (!own && !isRunID(input?.wi)) return undefined;
     return async ({ path, signal, headers }) => {
       const runs = services.runs(), handler = runs.paths.find(known => known === path);
-      if (!handler) throw new PfError('DAEMON-409', '这是票的动作，没有票的运行用不了。');
+      if (!handler) throw new PfError('DAEMON-409', '这是工单的动作，没有工单的运行用不了。');
       if (identity.kind === 'user') dispatcher(services, headers);
       else if (!own) throw new PfError('AUTH-403', 'Wrong work item');
       if (handler === '/agent/start') runs.admission();

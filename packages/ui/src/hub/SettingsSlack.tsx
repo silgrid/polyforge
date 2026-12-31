@@ -25,7 +25,7 @@ export function SettingsSlack({ profile, admin }: { profile: string; admin: bool
   if (!admin && !slack?.connected) return null;
   if (!slack) return current?.failure ? <SettingsSection title="Slack" className="pf-aihub-slack"><SettingBlock>
     <ReadState error={current.failure} onRetry={refresh} /></SettingBlock></SettingsSection> : null;
-  return <SettingsSection title="Slack" className="pf-aihub-slack" help="接上后，队友发来的消息、停下来问你的票、票的结果，都会私信到你的 Slack。">
+  return <SettingsSection title="Slack" className="pf-aihub-slack" help="接上后，队友发来的消息、停下来问你的工单、工单的结果，都会私信到你的 Slack。">
     {!slack.connected ? <Connect profile={profile} onDone={refresh} /> : <>
       {admin && <Workspace profile={profile} slack={slack} onChanged={() => { setCode(undefined); refresh(); }} />}
       {admin || slack.online || !slack.reason

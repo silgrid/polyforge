@@ -112,7 +112,7 @@ test('the ticket butler opening booking lists every member step and the butler f
     `| alpha | ${canonicalAgentAddress(members.agents.alpha!)} | Review：独立判断，不改实现 |`,
     `| beta | ${canonicalAgentAddress(members.agents.beta!)} | beta |`,
     `| gamma | ${canonicalAgentAddress(members.agents.gamma!)} | gamma |`,
-    `| butler | ${canonicalAgentAddress(members.butler)} | 票管家 |`,
+    `| butler | ${canonicalAgentAddress(members.butler)} | 启动智能体 |`,
   ]) assert.ok(book.includes(line), `missing line: ${line}\n${book}`);
   assert.ok(book.indexOf('| alpha |') < book.indexOf('| beta |'));
   assert.ok(book.indexOf('| gamma |') < book.indexOf('| butler |'));

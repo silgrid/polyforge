@@ -69,18 +69,18 @@ test('a ready ticket is only claimed; so is a draft whose lane requires no accep
 
 const refusals: [name: string, over: Record<string, unknown>, want: RegExp, page: string][] = [
   ['a draft whose lane requires acceptance', { status: 'draft' }, /alpha#1 is a draft whose plan is not reviewed yet[^]*pf file review alpha#1 --content/,
-    '这张票的方案还没审过，先在会话里审查一次再开跑'],
+    '这张工单的方案还没审过，先在会话里审查一次再开跑'],
   ['a draft with no workflow', { status: 'draft', bundle_name: null }, /names no workflow[^]*pf file review alpha#1 --content/,
-    '这张票还没有工作流，先在会话里审查一次，审查通过时会绑上'],
+    '这张工单还没有工作流，先在会话里审查一次，审查通过时会绑上'],
   ['a waiting ticket with no workflow', { bundle_name: null }, /names no workflow[^]*pf file review alpha#1 --content/,
-    '这张票还没有工作流，先在会话里审查一次，审查通过时会绑上'],
+    '这张工单还没有工作流，先在会话里审查一次，审查通过时会绑上'],
   ['a version ticket not confirmed yet', { bundle_name: null, attrs: { release: { milestone: 'v2' } } }, /version ticket[^]*pf file release confirm alpha#1/,
-    '这是版本票，要维护者先在工单页点「确认发版」'],
-  ['no acceptance', { content: analysis }, /has no acceptance section/, '票里没有验收，先在会话里补上'],
-  ['no analysis', { content: acceptance }, /has no analysis section[^]*pf file review alpha#1/, '票里没有「分析」，先在会话里补上，再审查一次方案'],
+    '这是版本工单，要维护者先在工单页点「确认发版」'],
+  ['no acceptance', { content: analysis }, /has no acceptance section/, '工单里没有验收，先在会话里补上'],
+  ['no analysis', { content: acceptance }, /has no analysis section[^]*pf file review alpha#1/, '工单里没有「分析」，先在会话里补上，再审查一次方案'],
   ['an AI-started ticket without the approval', { source: 'ai' }, /started by an AI \(source ai\)[^]*--approve/,
-    '这张票是 AI 建的，要维护者同意；刷新后点「确认并开跑」'],
-  ['a finished ticket', { status: 'done' }, /is terminal \(done\)/, '这张票已经结束，不能再开跑；要接着做就新建一张票'],
+    '这张工单是 AI 建的，要维护者同意；刷新后点「确认并开跑」'],
+  ['a finished ticket', { status: 'done' }, /is terminal \(done\)/, '这张工单已经结束，不能再开跑；要接着做就新建一张工单'],
 ];
 for (const [name, over, want, page] of refusals) {
   test(`refused before anything is written: ${name}`, async () => {
@@ -94,8 +94,8 @@ for (const [name, over, want, page] of refusals) {
 test("a main session's ticket is refused without --session", async () => {
   for (const status of ['draft', 'needs_owner', 'ready', 'running']) {
     const w = world({ status, bundle_name: 'session', content: acceptance });
-    await assert.rejects(w.submit({ allowNoAcceptance: true, approve: true }), /^Error: submit: alpha#1 .*这张票由主会话做，请用 --session.*pf submit alpha#1 --session/);
-    assert.equal(await onPage(w.submit()), '这张票由主会话做，在会话里说一声就开始');
+    await assert.rejects(w.submit({ allowNoAcceptance: true, approve: true }), /^Error: submit: alpha#1 .*这张工单在会话里直接做，请用 --session.*pf submit alpha#1 --session/);
+    assert.equal(await onPage(w.submit()), '在会话里直接做，说一声就开始');
     assert.deepEqual(w.calls, []);
   }
 });
@@ -154,10 +154,10 @@ test('a ticket that cannot be read is left to the claim, not called ready', asyn
 const conflict = (reason: string) => new PfError(ERROR_CODES.ErrCoreConflict, 'refused', new GoRawJSON(JSON.stringify({ reason })));
 test("a refused move reads the same on the page whether it was submitted or confirmed; pf's own text stays", async () => {
   const cases: [Parameters<typeof world>[1], RegExp, string][] = [
-    [{ edge: new PfError(ERROR_CODES.ErrCoreNotFound, 'no such ticket') }, /依赖 line names alpha#7/, '正文「依赖」一行写的前置票 alpha#7 加不上，先在会话里改正这一行'],
-    [{ move: new PfError(ERROR_CODES.ErrAuthForbidden, 'not yours') }, /not yours/, '只有工单的报告人、项目维护者或管理员能确认这张票，请他们来点'],
-    [{ move: conflict('CONTENT_STALE') }, /refused/, '这张票刚被别人改过，刷新后看一眼再试'],
-    [{ move: conflict('STATUS_CHANGED') }, /refused/, '这张票刚被别人改过，刷新后看一眼再试'],
+    [{ edge: new PfError(ERROR_CODES.ErrCoreNotFound, 'no such ticket') }, /依赖 line names alpha#7/, '正文「依赖」一行写的前置工单 alpha#7 加不上，先在会话里改正这一行'],
+    [{ move: new PfError(ERROR_CODES.ErrAuthForbidden, 'not yours') }, /not yours/, '只有工单的报告人、项目维护者或管理员能确认这张工单，请他们来点'],
+    [{ move: conflict('CONTENT_STALE') }, /refused/, '这张工单刚被别人改过，刷新后看一眼再试'],
+    [{ move: conflict('STATUS_CHANGED') }, /refused/, '这张工单刚被别人改过，刷新后看一眼再试'],
   ];
   for (const [refuse, want, page] of cases) {
     const { submit, ctx } = world({}, refuse);
@@ -176,7 +176,7 @@ test('an edge that fails for another reason than the line itself is not blamed o
 
 test('an approval AIHub refuses names who may give it: the reporter may not', async () => {
   const { submit } = world({ source: 'ai' }, { move: new PfError(ERROR_CODES.ErrAuthForbidden, 'an approval requires admin or project maintainer') });
-  assert.equal(await onPage(submit({ approve: true })), '这张票是 AI 建的，只有项目维护者或管理员能同意开跑，请他们来点');
+  assert.equal(await onPage(submit({ approve: true })), '这张工单是 AI 建的，只有项目维护者或管理员能同意开跑，请他们来点');
 });
 
 test("a claim's refusal keeps the page's words through the restated error; an unknown one has none", async () => {
@@ -186,14 +186,14 @@ test("a claim's refusal keeps the page's words through the restated error; an un
   const claimed = async (reason: string, detail: string) =>
     onPage(world({}, { claim: new PfError(ERROR_CODES.ErrCoreConflict, detail, new GoRawJSON(JSON.stringify({ reason }))) }).submit());
   assert.equal(await claimed('CLAIM_HELD', 'waits for the primary host mac of its executor Ann (usr_a)'),
-    '这张票只能在执行人的主力主机上跑，到那台主机上开跑（waits for the primary host mac of its executor Ann (usr_a)）');
+    '这张工单只能在执行人的主力主机上跑，到那台主机上开跑（waits for the primary host mac of its executor Ann (usr_a)）');
   for (const [detail, words] of [
     ['component polyforge:client-renderer is taken by polyforge#653 (running)', '等 polyforge#653 做完：都改 client-renderer'],
     ['foundational polyforge#643 goes first on component polyforge:execution', '等 polyforge#643 做完：它是底层改动，先跑'],
     ['project polyforge runs 3 work items, its max_running', '项目同时最多跑 3 张，等空位'],
     ['a hold no host knows yet', 'a hold no host knows yet'],
   ]) assert.equal(await claimed('CLAIM_HELD', detail), words);
-  assert.equal(await claimed('ALREADY_HELD', 'the work item is already held by session s'), '这张票已经在跑，不用再开');
+  assert.equal(await claimed('ALREADY_HELD', 'the work item is already held by session s'), '这张工单已经在跑，不用再开');
   const unknown = world({}, { claim: new PfError(ERROR_CODES.ErrCoreConflict, 'not claimable') });
   assert.equal(await onPage(unknown.submit()), undefined);
 });

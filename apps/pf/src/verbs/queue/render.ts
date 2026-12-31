@@ -10,7 +10,7 @@ export type WIView = Partial<cli.WIView>;
 
 const acceptanceMissingLabel = '需要交互：缺验收';
 const analysisMissingLabel = '需要交互：未分析';
-const childFailedLabel = '需要交互：子票失败';
+const childFailedLabel = '需要交互：子工单失败';
 const blockerParkedLabel = '前置被搁置';
 
 export function markNeedsInteraction(items: WIView[], laneOf: (bundle: string) => Promise<Lane | null> | null): Promise<void> {

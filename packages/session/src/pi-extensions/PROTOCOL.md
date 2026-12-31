@@ -13,7 +13,7 @@
 - `--tools` 白名单会挡掉扩展工具，所以原生会话的白名单必须加上这 7 个名字：
   `bg_run,bg_status,bg_output,bg_stop,Agent,steer_subagent,get_subagent_result`。
 - `ask_question`（向用户提问）由 `bg-tasks` 在 `session_start` 时注册，不在加载时：操作者自己的扩展也有同名工具时，加载时注册会让
-  Pi 报冲突并退出，`session_start` 时注册则用主机自带的这个。工单管家（环境里 `PF_ACTOR=butler`）没有它，管家按手册用正式的
+  Pi 报冲突并退出，`session_start` 时注册则用主机自带的这个。启动智能体（环境里 `PF_ACTOR=butler`）没有它，启动智能体按手册用正式的
   owner 问题问人。它的名字已在内置工具清单里，所以不在上面 7 个里，也不进握手的 `tools`。
   Pi 的对话框只能带文字，所以它只发一个 `ui.input`，`placeholder` 是 `{"polyforgeQuestions":[{question,header?,multiSelect?,options:[{label,description?}]}]}`；
   主机（`pi-extensions.ts` 的 `piQuestions`）认出这个开头，换成 `questions` 请求给页面，答案以 JSON 字符串数组交回，按问题顺序每题一个。

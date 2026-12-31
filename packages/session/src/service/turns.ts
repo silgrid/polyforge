@@ -349,9 +349,9 @@ export function createTurns(options: SessionOptions, store: SessionStore, harnes
     const error = watches.get(id)?.failure();
     return cause === 'model_error' && error ? classifyExitFacts({ stderrTail: '', lastErrors: [error], turnError: true }) : cause;
   }
-  const notByPage = () => refused(409, '管家会话只能由主机启动。', { accepted: false });
+  const notByPage = () => refused(409, '启动智能体会话只能由主机启动。', { accepted: false });
   function refuseRetired({ id, butler }: Session): void {
-    if (butler && lastButler(butler)!.id !== id) throw refused(409, '管家会话已退役。', { accepted: false });
+    if (butler && lastButler(butler)!.id !== id) throw refused(409, '启动智能体会话已退役。', { accepted: false });
   }
   function hostFor(item: Session, profile: EnvPolicy = { kind: 'interactive' }): SessionHost {
     const { id, butler } = item;

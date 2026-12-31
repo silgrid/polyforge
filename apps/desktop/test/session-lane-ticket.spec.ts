@@ -5,7 +5,7 @@ import { at, cardOf, openPane, pane, queueCard, tool, toQueue, toRunning } from 
 
 test.describe.configure({ timeout: 60_000 });
 
-const reason = '由主会话做，在会话里说一声就开始';
+const reason = '在会话里直接做，说一声就开始';
 const brief = { what: '把设置页上写错的开关名字改对。', why: '用户看到会以为是另一个开关。', after: '设置页显示正确的名字。' };
 const ticket = (n: number, goal: string, more: Record<string, unknown>) => ({ id: `wi_h${n}`, slug: `polyforge#${n}`, project: 'polyforge', profile: 'default',
   goal, bundle_name: 'session', updatedAt: new Date().toISOString(), ...more });
@@ -59,22 +59,22 @@ async function walk(page: Page, size: string, phone: boolean) {
   await expect(pane(page)).toBeHidden();
   if (phone) await page.getByRole('button', { name: '会话导航', exact: true }).click();
   await page.getByRole('button', { name: '工单入口', exact: true }).click();
-  await expect(row(page, 711)).toContainText('主会话');
+  await expect(row(page, 711)).toContainText('会话直接做');
   await expect(row(page, 711).locator('.work-status')).toHaveText('就绪');
   await expect(row(page, 712)).toContainText('会话在做');
   await expect(row(page, 712).locator('.work-status')).toHaveText('运行中');
-  await expect(row(page, 714)).not.toContainText('主会话');
+  await expect(row(page, 714)).not.toContainText('会话直接做');
   await shot(page, `${size}-工单列表`);
 
   const back = async () => { if (phone) await detail(page).getByRole('button', { name: '返回列表' }).click(); };
   await row(page, 711).click();
-  await expect(field(page, '工作流')).toHaveText('主会话');
+  await expect(field(page, '工作流')).toHaveText('会话直接做');
   await expect(detail(page).locator('.work-prep-decision')).toHaveText(`已经就绪${reason}`);
   await expect(starts(page)).toHaveCount(0);
   await shot(page, `${size}-详情-就绪`);
   await back();
   await row(page, 712).click();
-  await expect(field(page, '工作流')).toHaveText('主会话');
+  await expect(field(page, '工作流')).toHaveText('会话直接做');
   await expect(field(page, '当前步骤')).toHaveText('会话在做');
   await expect(starts(page)).toHaveCount(0);
   await expect(detail(page).locator('.work-run-note-meta')).toHaveText([/^会话记的 · /, /^步骤 build · 第 2 轮 · /]);

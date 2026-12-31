@@ -121,7 +121,7 @@ function HeadlineFigures({ page, model, onJumpAsks }: CardCtx & { onJumpAsks: ()
     <TicketFigure
       name={`${rangeWord(filter.range)}完成`}
       value={model.doneTickets.length}
-      unit="张票"
+      unit="张工单"
       sub={<Delta current={model.doneTickets.length} previous={model.doneBefore} label={beforeWord(filter.range)} good />}
       spark={model.doneSpark}
       onClick={() => onNavigate('tickets', { scope: 'mine', focus: 'done' })}
@@ -130,12 +130,12 @@ function HeadlineFigures({ page, model, onJumpAsks }: CardCtx & { onJumpAsks: ()
       partNote={partNote}
     />
     <TicketFigure
-      name="手上的票"
+      name="手上的工单"
       value={model.activeTickets.length}
       unit="张"
       sub={<Delta current={model.activeTickets.length} previous={model.activeBefore} label={thenWord(filter.range)} />}
       spark={model.activeSpark}
-      onClick={() => onOpenDrawer({ kind: 'list', title: '手上的票', tickets: model.activeTickets })}
+      onClick={() => onOpenDrawer({ kind: 'list', title: '手上的工单', tickets: model.activeTickets })}
       emptyStatus={ticketEmptyStatus}
       partNote={partNote}
     />
@@ -215,7 +215,7 @@ function WaitingCard({ page, model, sectionRef }: CardCtx & { sectionRef: RefObj
         {model.waitingSessions.map(item => {
           const project = item.project && projectDisplay(item.project, hubs);
           const when = item.at !== undefined && relativeTime(item.at, now, 'page');
-          const detail = [project, when].filter(Boolean).join(' · ') || '等你回答';
+          const detail = [project, when].filter(Boolean).join(' · ') || '等你答复';
           return <li key={`session:${item.id}`} className="ov-ask-session">
             <button type="button" className="line" onClick={() => onOpenSession(item.id)}>
               {renderSessionMark(item.harness, 'awaiting')}
@@ -223,7 +223,7 @@ function WaitingCard({ page, model, sectionRef }: CardCtx & { sectionRef: RefObj
                 <strong>{item.title}</strong>
                 <small>{detail}</small>
               </span>
-              <span className="state" data-state="awaiting"><i />等你回答</span>
+              <span className="state" data-state="awaiting"><i />等你答复</span>
             </button>
           </li>;
         })}
@@ -238,7 +238,7 @@ function DoneCard({ page, model }: CardCtx) {
   const title = `${everyWord(page.filter.range)}完成`;
   const table = useMemo(() => seriesTable(model.buckets, model.doneSeries), [model.buckets, model.doneSeries]);
   const side = <>
-    <ChartLegend items={[{ label: '票', color: 'c1' }, { label: '任务', color: 'c3' }]} />
+    <ChartLegend items={[{ label: '工单', color: 'c1' }, { label: '任务', color: 'c3' }]} />
     <ViewToggle table={asTable} onToggle={() => setAsTable(prev => !prev)} />
   </>;
   const doneSlice = model.ticketsPending && !page.reads.tasks.error
@@ -306,10 +306,10 @@ function ActiveTicketsCard({ page, model }: CardCtx) {
     page.hubs,
     () => page.onOpenDrawer({ kind: 'ticket', hub: entry.hub, id: entry.ticket.id, fallback: entry }),
   ));
-  return <Tile cols={7} title="手上的票" note={note} side={side} kind="rows">
+  return <Tile cols={7} title="手上的工单" note={note} side={side} kind="rows">
     {model.ticketsPending
       ? <div className="dash-pad"><Loading what="工单" /></div>
-      : items.length > 0 ? <DoingList items={items} /> : model.missedHubs.length === 0 ? <p className="blank">现在没有手上的票。</p> : null}
+      : items.length > 0 ? <DoingList items={items} /> : model.missedHubs.length === 0 ? <p className="blank">现在没有手上的工单。</p> : null}
     <MissedRows items={model.missedHubs} />
   </Tile>;
 }

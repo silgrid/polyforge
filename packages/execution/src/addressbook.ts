@@ -28,4 +28,4 @@ export function runAddressBook(guard: Pick<Guard, 'list' | 'members'>, root: str
   return addressBook(entries);
 }
 
-export const ticketAddressBook = (guard: Pick<Guard, 'list' | 'members'>, root: string, wi: string) => runAddressBook(guard, root, wi, '票管家');
+export const ticketAddressBook = (guard: Pick<Guard, 'list' | 'members'>, root: string, wi: string) => runAddressBook(guard, root, wi, '启动智能体');

@@ -84,14 +84,14 @@ test('what done asks for and no step of a path delivers fails at the end', async
 
 test('a step that hands off as done with something missing stops there', async () => {
   assert.deepEqual(await failure(good, 'normal', "[{build: {code: true, missing: ['file:artifacts/plan.md']}}, review, sync, verify, merge]"),
-    { at: 'build', engine: [], extra: ['build 少交了 file:artifacts/plan.md，票管家按手册会退回去补'] });
+    { at: 'build', engine: [], extra: ['build 少交了 file:artifacts/plan.md，启动智能体按手册会退回去补'] });
   assert.equal((await row(good, 'normal', "[{build: {status: ask, missing: ['file:artifacts/plan.md']}}, {build: {code: true}}, review, sync, verify, merge]")).status, 'pass');
 });
 
 test('sending the work back more often than max_rework is stopped by the engine; going back to a tool step is no rework', async () => {
   const again = '{review: {handoff: {verdict: redo}}}, {build: {code: true}}, ';
   const text = `[{build: {code: true}}, ${again.repeat(2)}review, sync, verify, merge]`;
-  assert.deepEqual(await failure({ ...good, max_rework: 1 }, 'rework', text), { at: 'review', extra: [], engine: ['返工超过 1 次，引擎停票'] });
+  assert.deepEqual(await failure({ ...good, max_rework: 1 }, 'rework', text), { at: 'review', extra: [], engine: ['返工超过 1 次，引擎停下'] });
   assert.equal((await row(good, 'rework', text)).status, 'pass');
   const moved = '[{build: {code: true}}, review, sync, verify, {merge: {status: fail}}, sync, verify, merge]';
   assert.equal((await row({ ...good, max_rework: 0 }, 'normal', moved)).mergeChecks, 2);

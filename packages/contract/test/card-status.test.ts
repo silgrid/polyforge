@@ -44,8 +44,8 @@ test('a ticket that waits for an allowance is running and says until when; one t
 });
 test('the three butler statuses have their words and groups, and a filter by one reads the tickets that can hold it', () => {
   const row = (value: string) => cardStatuses.find(status => status.value === value);
-  assert.deepEqual([row('stuck'), row('butler_down'), row('butler_starting')], [{ value: 'stuck', label: '停票等你', group: 'waiting' },
-    { value: 'butler_down', label: '票管家没起来', group: 'waiting' }, { value: 'butler_starting', label: '票管家启动中', group: 'running' }]);
+  assert.deepEqual([row('stuck'), row('butler_down'), row('butler_starting')], [{ value: 'stuck', label: '没有进展，等你答复', group: 'waiting' },
+    { value: 'butler_down', label: '启动智能体没起来', group: 'waiting' }, { value: 'butler_starting', label: '启动智能体启动中', group: 'running' }]);
   for (const status of ['stuck', 'butler_down', 'butler_starting'] as const) {
     for (const read of ['running', 'paused', 'wrapping']) assert.ok(displayStatusReads[status].includes(read), `${status} ${read}`);
   }
@@ -72,7 +72,7 @@ test('「开跑」 is offered on a ready ticket alone that nothing blocks; every
   assert.deepEqual([true, false].map(waiting => deriveWorkItemState({ submitted: { waiting } })), [{ status: 'queued', reason: '等空位' }, { status: 'queued', reason: '正在开跑' }]);
 });
 test('a ready main session\'s ticket cannot be started', () => {
-  const reason = '由主会话做，在会话里说一声就开始';
+  const reason = '在会话里直接做，说一声就开始';
   for (const over of [{}, { listed: {} }, { listed: { reason: '等空位' } }, { closed: '项目设置不合法' }, { read: false }]) {
     const facts: CardStatusFacts = { ...ready(over), bySession: true };
     assert.deepEqual(deriveCardStatus(facts), { status: 'ready', group: 'queue', reason });
@@ -84,7 +84,7 @@ test('a ready main session\'s ticket cannot be started', () => {
   assert.deepEqual(deriveCardStatus({ aiStatus: 'running', bySession: true, manualState: 'executing' }), { status: 'running', group: 'running' });
 });
 test('「等你核对」 is a ready ticket without a workflow that waits on its owner; without any one of the three it is not', () => {
-  const words = '已经做完，等你核对；核对通过后关票';
+  const words = '已经做完，等你核对；核对通过后关工单';
   for (const isReady of [true, false]) for (const workflow of [true, false]) for (const waitsOnOwner of [true, false]) {
     const facts: CardStatusFacts = isReady ? ready({ workflow, waitsOnOwner }) : { aiStatus: 'needs_owner' };
     const checked = isReady && !workflow && waitsOnOwner;
@@ -104,7 +104,7 @@ test('「等你核对」 is a ready ticket without a workflow that waits on its 
 test('what a ticket waits for names its predecessors, apart from the ones that ended without being done', () => {
   assert.equal(waitingWords([]), undefined);
   assert.equal(waitingWords([{ slug: 'p#1', status: 'failed' }, { slug: 'p#2', status: 'ready' }, { slug: 'p#3', status: 'canceled' }, { slug: 'p#4', status: 'parked' }]),
-    '前置票 p#1 已失败；前置票 p#3 已取消；等 p#2、p#4 完成');
+    '前置工单 p#1 已失败；前置工单 p#3 已取消；等 p#2、p#4 完成');
 });
 test('version tickets, old runs and tickets another host runs make no card', () => {
   for (const facts of [{ aiStatus: 'needs_owner', versionTicket: true }, { aiStatus: 'done', run: run({ status: 'done', awaiting: null, claimed: false }) },

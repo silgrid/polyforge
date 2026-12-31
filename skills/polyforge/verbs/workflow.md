@@ -3,7 +3,7 @@
 ## Triggers
 
 - EN: run a workflow here and now without a ticket, run a workflow on a schedule, see, stop or continue such a run, list this host's lanes, inspect a workflow, try a workflow out, write or change a lane's copy, duplicate or delete one, or work in a workflow session
-- 中文：开一个工作流（不建票）、每天早上或每周定时跑工作流、跑到哪了、停住或接着跑、有哪些工作流、查看车道、试跑工作流、新建或修改工作流副本、复制一份或删除工作流、编辑工作流副本
+- 中文：开一个工作流（不建票）、每天早上或每周定时跑工作流、跑到哪了、暂停或接着跑、有哪些工作流、查看车道、试跑工作流、新建或修改工作流副本、复制一份或删除工作流、编辑工作流副本
 
 ## Commands
 

@@ -123,7 +123,7 @@ export function buildRoundStats(
   const buckets = groups.map((tickets, index) => {
     const num = index + 1;
     const suffix = num === 4 && hasOverFour ? '+' : '';
-    return { label: `${num} 轮${suffix}`, title: `来回 ${num}${suffix} 轮的票`, tickets };
+    return { label: `${num} 轮${suffix}`, title: `来回 ${num}${suffix} 轮的工单`, tickets };
   });
 
   const activeAndDone = entries.filter(

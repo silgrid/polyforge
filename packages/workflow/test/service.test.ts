@@ -128,7 +128,7 @@ test('a handbook part edited on this host earlier is read before the shipped one
   for (const part of ['common', 'ticket']) await writeFile(join(factory, `_butler/${part}.md`), `factory ${part}`);
   await writeFile(join(custom, '_butler/ticket.md'), 'custom ticket');
   assert.deepEqual([await handbook.read('common'), await handbook.read('ticket')], ['factory common', 'custom ticket']);
-  await assert.rejects(handbook.read('other' as never), /未知的管家手册部分/);
+  await assert.rejects(handbook.read('other' as never), /未知的启动智能体手册部分/);
 });
 
 test('registry pins read the archive by version; workspace pins survive edits and removal', async t => {

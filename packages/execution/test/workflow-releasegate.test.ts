@@ -198,7 +198,7 @@ test('release gate 2d: after the freeze every landing came through a lane', { ti
     l('dddddddd1', 'none', '2026-12-07T11:30:00Z', []),
   ])], 'main', frozen), [
     'wi_b cccccccc：封版后的落地没有经车道（message，p#2）',
-    'wi_b dddddddd：封版后的落地没有经车道（none，无票）',
+    'wi_b dddddddd：封版后的落地没有经车道（none，无工单）',
   ]);
   assert.deepEqual(frozenLandings([batch('wi_b', '2026-12-07T12:00:00Z', [l('aaaaaaaa1', 'message', '')]), batch('wi_a', '2026-12-07T09:00:00Z', [l('eeeeeeee1', 'message', '')])], 'main', frozen),
     ['wi_b aaaaaaaa：封版后的落地没有经车道（message，p#2）']);

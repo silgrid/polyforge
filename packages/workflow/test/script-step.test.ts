@@ -364,7 +364,7 @@ test('a step that waited is not started once the run was stopped or moved on', a
 
   await e.dispatch('write');
   assert.equal((await e.dispatch('write', { context: 'Shorter.' }) as { session: string }).session, 's3');
-  assert.equal(on.texts.get('s3'), '执行者附言：Shorter.');
+  assert.equal(on.texts.get('s3'), '启动智能体附言：Shorter.');
   await e.die();
 });
 

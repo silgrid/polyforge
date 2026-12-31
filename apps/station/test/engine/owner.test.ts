@@ -284,14 +284,14 @@ test('submit, start, park and answer keep the same ticket, dispatch and watch cu
     { kind: 'butler', claims: { kind: 'butler', cell: 'default', project: 'demo', wi: item.id, step: '', round: 0, session: 'x', spawnN: 1 } });
   assert.equal(forged.status, 403, 'a butler cannot write the words that waive its own checks');
   const early = await page(item.id, '再说一句');
-  assert.deepEqual([early.status, early.body], [409, { error: '这张票没在等你，没有发出' }]);
+  assert.deepEqual([early.status, early.body], [409, { error: '这张工单没在等你，没有发出' }]);
   assert.equal((await page('wi_unknown', '放行')).status, 404);
   await stopped('env: the hub is down');
   failClaim = true;
   assert.equal((await page(item.id, '再来')).status, 200, 'the words are kept whether or not the start succeeds');
   await t.waitFor(() => assert.throws(() => (station.services.hub('default') as Connection).guard.get(item.id), /not open/), { timeout: 20_000 });
   const between = await page(item.id, '再来');
-  assert.deepEqual([between.status, between.body], [409, { error: '这张票正在重新开跑，这句没有发出' }]);
+  assert.deepEqual([between.status, between.body], [409, { error: '这张工单正在重新开跑，这句没有发出' }]);
   failClaim = false;
   station.services.hub('default').retryClaimed!(item.id);
   await started();

@@ -63,7 +63,7 @@ step's brief.
 
 A workflow runs a work item unless the owner says otherwise. One the owner
 wants worked by hand in a session is still a work item in the same lifecycle.
-Its workflow field holds the reserved name `session` (「主会话」 on the pages), so
+Its workflow field holds the reserved name `session` (「会话直接做」 on the pages), so
 no host starts it by itself, and it needs acceptance but no plan review:
 `pf submit <id> --session` claims it for that session
 (running, its current step `session`, no lane run), the session records

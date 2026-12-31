@@ -29,7 +29,7 @@ export function toolLines(done: ToolDone | undefined): ToolLine[] {
     return [{ text: `${done.cause && end ? end.text : `${scriptWords(end?.status, done.cause)}${done.cause ? `：${causeWords(done.cause)}` : ''}`}。` }];
   }
   if (done.cause) return [{ text: done.cause === 'station_restart' ? '主机重启，这次没跑完。' : `没有成功：${done.cause}` }];
-  if (queues(done)) return [{ text: '别的票正在合并，排队等合并锁，轮到了自动接着跑。' }];
+  if (queues(done)) return [{ text: '别的工单正在合并，排队等合并锁，轮到了自动接着跑。' }];
   const repos = (done.result as { repos?: RepoResult[] } | undefined)?.repos ?? [];
   if (!repos.length) return [{ text: '已执行，没有写下结果。' }];
   return repos.map(({ name, head, status, files, pr, commit }) => ({

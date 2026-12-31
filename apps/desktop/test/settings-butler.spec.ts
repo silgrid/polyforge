@@ -28,7 +28,7 @@ test.describe.configure({ timeout: 60_000 });
 test('票管家换会话 writes to the host; a value out of range or refused says why', async ({ page }, info) => {
   const section = await open(page, true);
   await shot(page, info, 'settings-butlers');
-  const threshold = section.getByRole('textbox', { name: '票管家换会话（tokens）', exact: true });
+  const threshold = section.getByRole('textbox', { name: '启动智能体换会话（tokens）', exact: true });
   await expect(threshold).toHaveValue('600000');
   await threshold.fill('10');
   await threshold.press('Enter');

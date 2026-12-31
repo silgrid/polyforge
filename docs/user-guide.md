@@ -516,13 +516,13 @@ session (「开 note」) or from the 工作流 page: choose it, press 「开一�
 what this run is about, and choose the workspace, and the project when that
 workspace has more than one. A parameter you leave alone follows that project's
 own settings. 「开一次」 is available on phones too. Workflows that require a ticket
-show 「要有票才能跑」. Select 「去票队列」 to open and refresh the ticket queue.
+show 「要有工单才能跑」. Select 「去票队列」 to open and refresh the ticket queue.
 
 The run opens in the 「在跑的工作流」 side panel with the conversation of the
 workflow's agent. Talk to it at any time, also after the run is done:
 
 - while it asks, what you write or the option you press is the answer;
-- 「停住」 holds the run where it is; 「接着跑」, or a sentence of yours, lets it
+- 「暂停」 holds the run where it is; 「接着跑」, or a sentence of yours, lets it
   go on; a run that asks has neither button until you answer it;
 - 「打开会话」 shows the same conversation in the middle of the page, with the
   same draft.
@@ -692,20 +692,20 @@ horizontally scrollable bar at the top on phones) switches between seven pages:
 
 - **总览**: top alerts appear only when an account quota has 10% or less left
   (and has not passed its reset time) or a timer fails three times in a row.
-  Four headline counts sit below: completed tickets, 「手上的票」 (tickets
+  Four headline counts sit below: completed tickets, 「手上的工单」 (tickets
   already started and not yet closed, including both doing and waiting tickets),
   agent runs, and 「等你的」 (live count of pending questions and sessions
   awaiting your reply, with no history). Cards below show today's
   「谁在和谁配合」 graph and running sessions, 「等你的」 (answer questions
   in place), daily/hourly completed tickets and tasks, 「今天同时在跑几个」,
-  and the 「手上的票」 list.
+  and the 「手上的工单」 list.
 - **工单**: status breakdown (「完成」「在做」「等人」「排队」 — here 「在做」
   excludes waiting tickets), daily/hourly created vs. completed, start-to-close
   duration, per-project counts, which main session holds the most tickets, and
   the ticket table. A doing ticket with no activity for over 1 day is marked
   `N 天没动` (waiting tickets are not). Click a ticket to open its drawer:
   steps, waiting items, agent trail (「按先后」 or 「看用时」), and
-  「看票的内容」.
+  「看工单内容」.
 - **任务**: host-local workflows not attached to a ticket, plus agent timers.
   Shows runs per day/hour, 「在跑和接下来」, 「工作流和定时器」 (up to 14
   recent vertical ticks: color is outcome, height is duration), 「没做成的原因」
@@ -720,7 +720,7 @@ horizontally scrollable bar at the top on phones) switches between seven pages:
   solid lines for starts, dashed for letters), daily/hourly starts and letters,
   and top pairs. Under 「我的」, also shows rework rounds
   (「写代码和审查来回几轮」) and the five tickets with the most rounds
-  (「来回最多的票」). Under 「全队」, shows team counts (letters ignore the
+  (「来回最多的工单」). Under 「全队」, shows team counts (letters ignore the
   project filter) and 「队友公开的会话」 at the bottom so you can write to a
   teammate's public session.
 - **团队**: pick one team AIHub (the built-in AIHub is excluded). Shows each
@@ -730,8 +730,8 @@ horizontally scrollable bar at the top on phones) switches between seven pages:
 - **用量**: host-local only. Stacked daily/hourly token bars by Harness,
   「账号额度」 (each signed-in account's live quota windows and reset times,
   ignoring the project filter), and top five by model, by agent (grouping
-  non-agent turns into 「主会话」「工作流步骤」「票和工作流的管家」 and ad-hoc
-  runs as 「临时开的 <Harness>」) and by ticket (「哪张票用得多」, excluding
+  non-agent turns into 「主会话」「工作流步骤」「启动智能体」 and ad-hoc
+  runs as 「临时开的 <Harness>」) and by ticket (「哪张工单用得多」, excluding
   main-session turns).
 
 Top filters pick the time range (「今天」「7 天」「30 天」) and project

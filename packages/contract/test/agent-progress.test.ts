@@ -10,7 +10,7 @@ const says = (progress: AgentProgress) => progressWords(progress, now);
 test('the words for what the other side does about a letter', () => {
   assert.equal(says({ state: 'queued', since: ago(9) }), '对方在忙别的，还没轮到，已 9 分钟');
   assert.equal(says({ state: 'working', since: ago(12), said: '在看', tools: 3 }), '对方在做，已 12 分钟');
-  assert.equal(says({ state: 'awaiting', since: ago(4) }), '在等对方主人确认，已 4 分钟');
+  assert.equal(says({ state: 'awaiting', since: ago(4) }), '在等对方确认，已 4 分钟');
   assert.equal(says({ state: 'lost', since: ago(88) }), '对方主机失联，已 1 小时 28 分');
 });
 
@@ -35,9 +35,9 @@ test('once it stopped, only what its session does now is said', () => {
 
 test('the words for a session in the directory', () => {
   assert.equal(agentStateWords('busy', ago(12), now), '在忙，已 12 分钟');
-  assert.equal(agentStateWords('awaiting', ago(4), now), '在等主人确认，已 4 分钟');
+  assert.equal(agentStateWords('awaiting', ago(4), now), '在等你确认，已 4 分钟');
   assert.equal(agentStateWords('lost', ago(18), now), '主机失联，已 18 分钟');
   assert.equal(agentStateWords(undefined, ago(120), now), '空闲，已 2 小时 0 分');
-  assert.equal(agentStateWords('awaiting', undefined, now), '在等主人确认');
+  assert.equal(agentStateWords('awaiting', undefined, now), '在等你确认');
   assert.equal(agentStateWords('idle', ago(-2), now), '空闲，不到 1 分钟');
 });

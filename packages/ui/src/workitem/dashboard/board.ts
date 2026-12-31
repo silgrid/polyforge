@@ -70,7 +70,7 @@ export const failReasonLabels: Readonly<Record<FailReason, string>> = {
 
 export const runStateLabels: Readonly<Record<RunState, string>> = {
   running: '在跑',
-  awaiting: '等你回答',
+  awaiting: '等你答复',
   background: '后台运行',
   done: '做完',
   failed: '没做成',
@@ -126,7 +126,7 @@ export function stepMeta(
   if (effectiveAt === 'waiting') {
     const owner = ticket.owner ? (people?.[ticket.owner] ?? ticket.owner) : undefined;
     const mine = me !== undefined && (ticket.owner ?? ticket.reporter) === me;
-    const stepText = hasAsk || work?.wait || mine ? '等你回答' : owner ? `等${owner}` : '等人';
+    const stepText = hasAsk || work?.wait || mine ? '等你答复' : owner ? `等${owner}` : '等人';
     return { effectiveAt, idleDays: 0, stepText, stepTone: 'wait' };
   }
   const active = work?.steps?.find(step => step.state === 'now' || step.state === 'wait' || step.state === 'failed');

@@ -5,18 +5,18 @@ is a terminal outcome: the session moves to `wrapping` and then `done`,
 the capsule is sealed read-only and pushed, and no re-claim happens
 automatically. A lane's own run is closed by its ticket butler with `pf run
 decide --done`, which is checked first; this verb is the owner's close, skips
-that check, and the decision it records says 「owner wrap，未检查」.
+that check, and the decision it records says 「用户 wrap，未检查」.
 
 It registers the close-out first (the summary, the follow-ups, the wrap
 report) and closes the run after. An error therefore means the run is not
 closed: fix the cause and run it again, nothing is registered twice. The one
 exception is AIHub refusing its own close: the run is closed on this host then,
-and its card says 「关票失败：…」 with the reason. An AIHub that cannot be
+and its card says 「关工单失败：…」 with the reason. An AIHub that cannot be
 reached is no error: the command succeeds, and the host tells AIHub again every
-5 seconds until it answers, with 「推送失败：…」 or 「关票失败：…」 on the card
+5 seconds until it answers, with 「推送失败：…」 or 「关工单失败：…」 on the card
 meanwhile. A step that is only awake to talk to another is stopped by the wrap; a
 step or tool the run is on still refuses it. When nobody
-wrote a wrap summary it registers 「所有者直接关票，没有写收尾摘要。」 and
+wrote a wrap summary it registers 「用户直接关工单，没有写收尾摘要。」 and
 closes all the same.
 
 Before wrapping a work item whose close restates a repo's state, sync that clone first:
@@ -63,8 +63,8 @@ pf file edit <id> --bundle '' --waiting-on owner
 
 It has no workflow then, so nothing starts it again, and the queue shows it
 under 「等你核对」. When the owner says the check passed, they press
-「核对通过，关票」 on its card or page, or you run `pf wrap <id> --note
-"所有者核对通过"`; both close it as `done` and clear the mark. When the check
+「核对通过，关工单」 on its card or page, or you run `pf wrap <id> --note
+"用户核对通过"`; both close it as `done` and clear the mark. When the check
 fails, `pf file edit <id> --waiting-on ''` clears the mark, and the ticket
 goes on from the session. A parent whose children all finished is closed by
 AIHub all the same, without waiting for a check.
@@ -114,14 +114,14 @@ list is empty).
 | Code | When | What to tell the user |
 |---|---|---|
 | `DAEMON-404` | No local run, and AIHub does not close it either: it has a bundle and is not parked. One this host is still claiming has no run yet | It is not running here — check `pf watch <id> --once`; if it runs elsewhere, wrap it there. |
-| `DAEMON-409` `票停着等你，先答复它再关` | The run waits for its owner (a question, a pause, a park); nothing was registered | `pf answer <id> --text "<words>"` first, then wrap; or `pf cancel <id>` to abandon it. |
-| `DAEMON-409` `票已退回草稿，不能关成完成；不做了就取消它` | The run went back to draft for a new plan; nothing was registered | Settle the new plan and submit it again, or `pf cancel <id>`; an answer is refused too. |
-| `DAEMON-409` `票已失败，不能关成完成` | The run failed; nothing was registered | It is already ended as failed; new work needs a new ticket. |
+| `DAEMON-409` `工单停着等你，先答复它再关` | The run waits for its owner (a question, a pause, a park); nothing was registered | `pf answer <id> --text "<words>"` first, then wrap; or `pf cancel <id>` to abandon it. |
+| `DAEMON-409` `工单已退回草稿，不能关成完成；不做了就取消它` | The run went back to draft for a new plan; nothing was registered | Settle the new plan and submit it again, or `pf cancel <id>`; an answer is refused too. |
+| `DAEMON-409` `工单已失败，不能关成完成` | The run failed; nothing was registered | It is already ended as failed; new work needs a new ticket. |
 | `DAEMON-500` `Cannot wrap while a step or tool is running` | The step or tool the run is on has not ended; nothing was registered | Wrap again once it has ended (`pf watch <id> --once`). |
 | `DAEMON-409` `… is paused: resume it first …` | A session claim that is paused | `pf resume <id>`, then wrap. |
 | `DAEMON-409` `… its claim's answer was lost and is not confirmed yet …` | A session claim AIHub has not confirmed | Run `pf submit <id> --session` again, then wrap. |
 | `DAEMON-409` `… AIHub no longer holds this session claim …` | A session claim that was ended elsewhere; this host dropped it | Nothing to wrap here; read the work item with `pf file show <id>`. |
-| `CORE-*` passthrough (e.g. `CORE-403`, `CORE-409`) | AIHub refused the registration, or the close itself (the card then says 「关票失败：…」) | The typed Core verdict arrives verbatim — typically the session is no longer this daemon's to end; act per its detail. |
+| `CORE-*` passthrough (e.g. `CORE-403`, `CORE-409`) | AIHub refused the registration, or the close itself (the card then says 「关工单失败：…」) | The typed Core verdict arrives verbatim — typically the session is no longer this daemon's to end; act per its detail. |
 | `DAEMON-500` (other) | The registration failed: `artifacts/wrap/wrap.json` cannot be read as it is, or AIHub did not answer; the run is not closed | Fix what the detail names and run it again. |
 | `AUTH-403` | A close at AIHub, and you are not the work item's reporter, a project maintainer or an admin | Ask one of them to wrap it. |
 | `CORE-409` `OPEN_CHILDREN` | A close at AIHub of a parent with child tickets not yet terminal | Wrap or cancel the children first, then wrap the parent. |

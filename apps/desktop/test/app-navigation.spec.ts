@@ -629,7 +629,7 @@ test('Esc that ends an input method composition in a panel text box keeps the pa
   expect((await request.post('/__fixture/reset', { data: { jobMode: 'ack', butler: true } })).ok()).toBe(true);
   await signIn(page);
   await jobsPanel(page).getByRole('button', { name: /^polyforge#473/ }).click();
-  const reply = jobsPanel(page).getByRole('region', { name: '票管家对话' }).getByRole('textbox', { name: '消息' });
+  const reply = jobsPanel(page).getByRole('region', { name: '启动智能体对话' }).getByRole('textbox', { name: '消息' });
   await reply.fill('选第二个方案');
   // Chromium reports isComposing; some input methods only send keyCode 229.
   for (const init of [{ isComposing: true }, { keyCode: 229 }]) {
@@ -1327,7 +1327,7 @@ test('a desktop window at a phone\'s width keeps the desktop: the tab bar, the t
 });
 
 const ticket = { wi: 'wi_636', slug: 'polyforge#636', profile: 'default', project: 'polyforge', workspace: '/fixture/site' };
-const words = '用聊票技能和我聊 polyforge#636：先用三句话说清这张票要做什么，再一起把没定的地方定下来。';
+const words = '用聊票技能和我聊 polyforge#636：先用三句话说清这张工单要做什么，再一起把没定的地方定下来。';
 const chatDialog = (page: Page) => page.getByRole('dialog', { name: '选择会话开聊' });
 
 async function shot(page: Page, name: string) {

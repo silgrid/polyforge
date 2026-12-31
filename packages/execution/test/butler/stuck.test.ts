@@ -59,14 +59,14 @@ test('a run without progress wakes its butler once with the reason, then parks w
   const x = await setup(t);
   assert.deepEqual(x.kinds(), ['run.opened']);
   await x.check();
-  assert.deepEqual(x.stuck(), [{ kind: 'run.stuck', wi, data: { step: '', round: 0, reason: '你这一轮已经结束，票没有新进展' } }]);
+  assert.deepEqual(x.stuck(), [{ kind: 'run.stuck', wi, data: { step: '', round: 0, reason: '你这一轮已经结束，工单没有新进展' } }]);
   assert.equal(x.guard.get(wi).status, 'active');
   for (let i = 0; i < 3; i++) await x.check();
   assert.equal(x.stuck().length, 1);
   assert.deepEqual([x.guard.get(wi).status, x.guard.get(wi).awaiting], ['needs_owner', 'owner']);
   const last = x.guard.ledger(wi).at(-1)!.change;
   assert.ok(last.kind === 'decision' && last.action === 'park' && last.why.startsWith('stuck: '));
-  assert.deepEqual(x.asked, ['owner: 叫醒过一次，仍没有进展，已停票等你。告诉票管家怎么做，它就接着跑。']);
+  assert.deepEqual(x.asked, ['owner: 叫醒过一次，仍没有进展，已停下等你答复。告诉启动智能体怎么做，它就接着跑。']);
   await x.apply({ kind: 'run.resumed' });
   await x.check();
   assert.equal(x.stuck().length, 2);

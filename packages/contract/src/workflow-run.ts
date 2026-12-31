@@ -2,7 +2,7 @@ import type { CardRow } from './wire/client/contract.ts';
 
 export const RunsScope = { hub: '@runs', project: 'runs' } as const;
 export const isRunID = (value: unknown): value is string => typeof value === 'string' && /^run_[1-9]\d*$/.test(value);
-export const runnerName = (wi?: string): string => isRunID(wi) ? '智能体' : '票管家';
+export const runnerName = (_wi?: string): string => '启动智能体';
 
 export type WorkflowRunState = 'running' | 'waiting' | 'stopped' | 'done' | 'failed';
 export type WorkflowRun = {

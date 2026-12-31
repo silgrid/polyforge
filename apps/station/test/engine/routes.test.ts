@@ -411,7 +411,7 @@ test('a ticket submitted behind a child that ended without being done says so in
   for (const [status, words] of [['failed', '已失败'], ['canceled', '已取消']] as const) {
     hub.state.blocker = status;
     await refresh();
-    assert.deepEqual([(await card('wi_parent')).status, (await card('wi_parent')).reason], ['queued', `前置票 p#9 ${words}`]);
+    assert.deepEqual([(await card('wi_parent')).status, (await card('wi_parent')).reason], ['queued', `前置工单 p#9 ${words}`]);
   }
 });
 
@@ -432,7 +432,7 @@ test("a ticket for its executor's primary host only is refused elsewhere and lea
   await assert.rejects(c.submit('wi_away'), (error: any) => error.code === 'CORE-409' && error.detail === hub.held.wi_away && refusalReason(error) === 'CLAIM_HELD');
   await refresh();
   assert.deepEqual([c.starts.submission('wi_away'), c.starts.list(), (await card('wi_away')).status, (await card('wi_away')).reason],
-    [undefined, [], 'ready', '这张票只能在执行人的主力主机上跑，到那台主机上开跑（waits for the primary host mac of its executor Ann (usr_a)）']);
+    [undefined, [], 'ready', '这张工单只能在执行人的主力主机上跑，到那台主机上开跑（waits for the primary host mac of its executor Ann (usr_a)）']);
 });
 
 test('a ticket submitted while held still waits after a restart and starts once free, without another submit', T, async t => {
@@ -481,7 +481,7 @@ test('a held claim or an unreachable AIHub keeps the place with its reason; a re
   await eventually(async () => assert.equal((await card('wi_race')).status, 'start_failed'));
   const failed = await card('wi_race');
   assert.deepEqual([failed.group, failed.retry], ['queue', 'submit']);
-  assert.equal(failed.reason, '前置票还没完成，等它做完再开跑');
+  assert.equal(failed.reason, '前置工单还没完成，等它做完再开跑');
   assert.match(await readFile(events, 'utf8'), /"kind":"submit_rejected"/);
   hub.state.claim = undefined;
   await refresh();
@@ -711,7 +711,7 @@ test('a second pf answer before the ticket runs is kept with the first; one to a
   const { wake: first } = (await answer('磁盘清好了')).json();
   hub.tickets.wi_stop.status = 'running';
   const taken = await answer('磁盘清好了', first);
-  assert.deepEqual([taken.status, taken.json().detail], [409, '这张票已不在等开跑，可能被别的主机领走了，这句没有发出']);
+  assert.deepEqual([taken.status, taken.json().detail], [409, '这张工单已不在等开跑，可能被别的主机领走了，这句没有发出']);
   hub.tickets.wi_stop.status = 'ready';
   slots.setMax('job', 0);
   for (const [text, wake] of [['磁盘清好了', first], ['顺便看下日志']] as const) {
@@ -735,7 +735,7 @@ for (const how of ['while it waits for a slot', 'after its claim is refused'] as
   assert.deepEqual([told(), c.starts.list().length], [[], 1]);
   hub.tickets.wi_stop.status = 'running';
   await refresh();
-  const notice = ['wi_stop', 'p#1', '这张票已不在等开跑，可能被别的主机领走了。你的答复没有送到：「磁盘清好了」'];
+  const notice = ['wi_stop', 'p#1', '这张工单已不在等开跑，可能被别的主机领走了。你的答复没有送到：「磁盘清好了」'];
   await t.waitFor(() => assert.deepEqual(told(), [notice]), { timeout: 20_000 });
   await refresh();
   assert.deepEqual([told(), c.starts.list(), prompts], [[notice], [], []]);
@@ -802,7 +802,7 @@ test('a project this host takes no ticket of says why on its ready ones instead 
   assert.deepEqual(await said(), ['ready', unmappedWords]);
 });
 
-const laneWords = '这台主机没有这张票的工作流，先装上它，或在会话里给票换一个工作流';
+const laneWords = '这台主机没有这张工单的工作流，先装上它，或在会话里给工单换一个工作流';
 const unmappedWords = '这台主机上没有这个项目的工作空间，或它已停用；到「设置 › 工作空间」处理后才能开跑';
 
 test('what refuses a submit on the host has its words for the page: each one met for real, pf\'s text unchanged', T, async t => {
@@ -827,14 +827,14 @@ test('what refuses a submit on the host has its words for the page: each one met
   await refused(/^DAEMON-414: /, laneWords);
   hub.tickets.wi_say.lane_pin = undefined;
   hub.tickets.wi_say.status = 'parked';
-  await refused(/^DAEMON-409: wi_say is parked, not ready$/, '这张票停着等人，先答复它');
+  await refused(/^DAEMON-409: wi_say is parked, not ready$/, '这张工单停着等人，先答复它');
   hub.tickets.wi_say.status = 'running';
-  await refused(/^DAEMON-409: wi_say is running, not ready$/, '这张票已经在跑，不用再开');
+  await refused(/^DAEMON-409: wi_say is running, not ready$/, '这张工单已经在跑，不用再开');
   Object.assign(hub.tickets.wi_say, { project: 'q', status: 'ready' });
   await refused(/^DAEMON-412: /, unmappedWords);
   await w.file.update({ workspace: ws }, null, w.file.read({ workspace: ws }));
   assert.equal((await w.call('POST', '/config/reload', user())).status, 200);
-  await refused(/^DAEMON-409: execution is disabled on this Cell/, '这台主机现在不接新票，先到「设置 › 工作空间」给它添加工作空间', () => c.admission());
+  await refused(/^DAEMON-409: execution is disabled on this Cell/, '这台主机现在不接新工单，先到「设置 › 工作空间」给它添加工作空间', () => c.admission());
   assert.deepEqual(hub.claims, []);
 });
 
@@ -1014,7 +1014,7 @@ test('cards keep 收尾中 with push and close failure reasons until the ticket 
   const close = cards.find((entry: any) => entry.wi === 'wi_close');
   assert.deepEqual([push.status, push.group, close.status, close.group], ['wrapping', 'running', 'wrapping', 'running']);
   assert.match(push.reason, /^推送失败：/);
-  assert.match(close.reason, /^关票失败：/);
+  assert.match(close.reason, /^关工单失败：/);
 });
 
 test('a successful push clears an earlier push failure reason on a completed run', T, async t => {
@@ -1087,7 +1087,7 @@ test('a run closes only complete: refused with the fixed lines, let through by a
   assert.equal((await w.call('POST', '/msg/ack', user(), JSON.stringify({ project: 'p', id: ask.id, reply: '放行' }))).status, 200);
   assert.equal((await done({ perOwner: `reply:${ask.id}` })).status, 200);
   const last = (wi: string) => c.guard.ledger(wi).at(-1)!.change;
-  assert.deepEqual(last('wi_check'), { kind: 'decision', action: 'done', why: '完成（所有者放行：file:artifacts/report.md）', perOwner: `reply:${ask.id}` });
+  assert.deepEqual(last('wi_check'), { kind: 'decision', action: 'done', why: '完成（用户放行：file:artifacts/report.md）', perOwner: `reply:${ask.id}` });
   delete attrs.wrap_report;
   const human = w.services.mailbox.local({ kind: 'user' }), box = butlerAddress(scope);
   const waiting = await human.send({ to: box, text: '还在吗？', ref: { wi: 'wi_owner' } });
@@ -1099,7 +1099,7 @@ test('a run closes only complete: refused with the fixed lines, let through by a
   await writeFile(join(c.root, 'wi_owner', 'artifacts', 'wrap.md'), 'closed by hand');
   const wrapped = await w.call('POST', '/jobs/wi_owner/wrap', user(), '{}');
   assert.deepEqual([wrapped.status, wrapped.json()], [200, { work_item_id: 'wi_owner', outcome: 'sealed', status: 'done' }]);
-  assert.deepEqual(last('wi_owner'), { kind: 'decision', action: 'done', why: 'owner wrap，未检查' });
+  assert.deepEqual(last('wi_owner'), { kind: 'decision', action: 'done', why: '用户 wrap，未检查' });
   await eventually(async () => assert.deepEqual([(await human.status(waiting.id)).reason, await open()], ['ticket-ended', []]));
   assert.ok((await human.inbox()).some(message => message.id === `failure:${waiting.id}`));
 });

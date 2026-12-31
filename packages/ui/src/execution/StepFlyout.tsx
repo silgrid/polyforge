@@ -76,7 +76,7 @@ export function StepFlyout({ step, run, ledger, waiting = false, labels, catalog
   const shown = !past && step.woken || (past || !idle ? step.sessions.find(row => row.round === round) : undefined);
   const model = shown?.model;
   const limit = step.budgetMs === undefined ? '未设上限' : `最多 ${Math.round(step.budgetMs / 60_000)} 分钟`;
-  const state = past ? '已结束' : waiting ? '停下等你' : stepWord(step) ?? stateText[step.state];
+  const state = past ? '已结束' : waiting ? '等你答复' : stepWord(step) ?? stateText[step.state];
   const facts = past ? '' : [...(step.quotaUntil ? [`预计 ${clockMinute(step.quotaUntil)} 恢复后自动继续`] : []),
     ...(idle || step.durationMs === undefined ? [] : [`用时 ${formatDuration(step.durationMs, true)}`]),
     ...(idle || !step.startedAt ? [] : [`${clockMinute(step.startedAt)} 开始`]), limit].join(' · ');

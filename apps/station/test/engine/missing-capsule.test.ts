@@ -239,7 +239,7 @@ for (const how of ['parked', 'held elsewhere', 'given up before the crash', 'ref
       const { mailbox } = restarted.services;
       await t.waitFor(() => assert.equal(mailbox.notices('failure:').length, 1), { timeout: 20_000 });
       assert.deepEqual((await mailbox.local({ kind: 'user' }).inbox()).map(row => [row.id, row.notice, row.workItem, row.text]), [['failure:msg_early', true, wi,
-        '别处的来信没能送进会话：这张票在这台主机上没能开跑；它再在这里跑时，信会交给票管家']]);
+        '别处的来信没能送进会话：这张工单在这台主机上没能开跑；它再在这里跑时，信会交给启动智能体']]);
       assert.deepEqual(mailbox.pending(['butler:default/demo']), []);
     } finally { await restarted.close(); }
   });

@@ -79,7 +79,7 @@ function describeChain(chain: SessionChain, source: DashboardUsageSource): Chain
 
 function fallbackTitle(kind: UsageRow['kind'], harness: Harness): string {
   if (kind === 'step') return '工作流步骤';
-  if (kind === 'butler') return '管家';
+  if (kind === 'butler') return '启动智能体';
   if (kind === 'agent') return `临时开的 ${harnessLabel(harness)}`;
   return '新会话';
 }

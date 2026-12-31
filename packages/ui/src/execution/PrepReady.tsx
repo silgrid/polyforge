@@ -33,7 +33,7 @@ function submitFailure(error: unknown): Failure {
 }
 
 function closeFailure(error: unknown): Failure {
-  return writeRefused(error) ? { error: `没有关票：${error.message}`, close: 'refused' }
+  return writeRefused(error) ? { error: `没有关工单：${error.message}`, close: 'refused' }
     : { error: `没有收到结果，可能已经关掉：${errorText(error).replace(/。$/, '')}。可以再点一次。`, close: 'unknown' };
 }
 
@@ -45,7 +45,7 @@ async function sendSubmit(target: PrepTarget, name: string, approve?: boolean, o
   else toast(`${name} 已提交，在排队${queuedReason ? `：${queuedWords[queuedReason] ?? queuedReason}` : ''}`);
 }
 
-export const toastClosed = (name: string) => toast(`${name} 已关票`);
+export const toastClosed = (name: string) => toast(`${name} 已关工单`);
 
 async function sendClose(target: PrepTarget, name: string) {
   await prepRequest(target, 'close');
@@ -107,7 +107,7 @@ function Review({ review }: { review: TicketReview }) {
 
 function predecessorComment(item: WorkRow): string | undefined {
   const comments = item.comments ?? [];
-  const at = comments.findLastIndex(({ body }) => /^前置票 .*不会再完成/.test(body));
+  const at = comments.findLastIndex(({ body }) => /^前置(?:工单|票) .*不会再完成/.test(body));
   if (at >= 0 && !comments.slice(at + 1).some(({ body }) => body.includes('等你确认'))) return comments[at].body;
 }
 
@@ -151,7 +151,7 @@ export function PrepDecision({ item, workspace, chat, onDecided }: {
   }
   const accepted = state.accepted && !reread;
   const run = (label: string) => <Button kind="primary" size="small" className="work-prep-run" disabled={Boolean(state.sending) || accepted} onClick={() => void decide()}>
-    {state.sending ? check ? '正在关票…' : '正在提交…' : accepted ? check ? '已关票' : '已提交' : label}</Button>;
+    {state.sending ? check ? '正在关工单…' : '正在提交…' : accepted ? check ? '已关工单' : '已提交' : label}</Button>;
   const { review } = item;
 
   if (!asks && display === 'ready' && reason) return <div className="work-callout work-prep-decision" role="group" aria-label="还不能开跑">
@@ -164,11 +164,11 @@ export function PrepDecision({ item, workspace, chat, onDecided }: {
   </div>;
   if (check) return <div className="work-callout work-prep-decision" role="group" aria-label="等你核对">
     <p>{reason}</p>
-    <div ref={box} className="work-prep-actions">{run('核对通过，关票')}<PrepFailure state={failure} /></div>
+    <div ref={box} className="work-prep-actions">{run('核对通过，关工单')}<PrepFailure state={failure} /></div>
   </div>;
   if (item.status === 'draft') return <div className="work-callout work-prep-decision" role="group" aria-label="还没聊清楚">
     <strong>还没聊清楚</strong>
-    <p>{bySession ? '由主会话做，在会话里说一声就开始。' : '先在会话里说清要做什么、怎么算做完，审查一遍后再由你确认开跑。'}</p>
+    <p>{bySession ? '在会话里直接做，说一声就开始。' : '先在会话里说清要做什么、怎么算做完，审查一遍后再由你确认开跑。'}</p>
     {review && (review.verdict === 'revise' || review.verdict === 'reject') && <Review review={review} />}
     <div ref={box} className="work-prep-actions">{chat ?? <span>现在还不能新建会话，稍后这里会出现「在会话里聊」。</span>}
       <PrepFailure state={failure} /></div>
@@ -178,12 +178,12 @@ export function PrepDecision({ item, workspace, chat, onDecided }: {
     return <div className="work-callout work-prep-decision" role="group" aria-label="等你确认">
       <Brief brief={item.brief} title={item.goal || name} />
       <strong>等你确认</strong>
-      {predecessor && <section className="work-prep-review" aria-label="前置票没有完成">
-        <strong>前置票没有完成</strong><SafeSessionMarkdown text={predecessor} /></section>}
+      {predecessor && <section className="work-prep-review" aria-label="前置工单没有完成">
+        <strong>前置工单没有完成</strong><SafeSessionMarkdown text={predecessor} /></section>}
       {review && <Review review={review} />}
-      {!item.bundle && <p>这张票还没有工作流，不能开跑：先在会话里审查一次，审查通过时会绑上。</p>}
+      {!item.bundle && <p>这张工单还没有工作流，不能开跑：先在会话里审查一次，审查通过时会绑上。</p>}
       {bySession && <p>{reason}</p>}
-      {item.bundle && !bySession && item.approval && <p>这张票是 AI 建的，点「确认并开跑」也表示你同意做这件事。</p>}
+      {item.bundle && !bySession && item.approval && <p>这张工单是 AI 建的，点「确认并开跑」也表示你同意做这件事。</p>}
       <div ref={box} className="work-prep-actions">
         {item.bundle && !bySession && run('确认并开跑')}
         {chat}

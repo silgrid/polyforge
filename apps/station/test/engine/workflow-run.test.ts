@@ -16,9 +16,9 @@ test('steps write and check side by side, letters wake whoever is not up yet, an
   assert.match(said, /^run_1（note）开跑了。\n目录：/);
   const wi = 'run_1', { dir } = await w.show(wi);
   const first = await w.turn(wi, 'run.opened', dispatch(w, wi, 'write'));
-  for (const part of ['# 执行者手册', '写给新人看', '- topic：发版', '写好一页，审过才算完。', 'agent:']) assert.ok(first.includes(part), part);
+  for (const part of ['# 启动智能体手册', '写给新人看', '- topic：发版', '写好一页，审过才算完。', 'agent:']) assert.ok(first.includes(part), part);
   const write = await w.step(wi, 'write'), text = write.prompts[0]!;
-  for (const part of ['# 步骤会话速查', 'write 的说明。', '执行者']) assert.ok(text.includes(part), part);
+  for (const part of ['# 步骤会话速查', 'write 的说明。', '启动智能体']) assert.ok(text.includes(part), part);
   assert.equal(write.env.PF_PARAM_TOPIC, '发版');
 
   await w.ok(write, 'msg', 'send', '--to', address(text, 'check'), '--text', '先看看开头');
@@ -93,8 +93,8 @@ test('a session that takes a run over leaves its step running, and hears its end
   const after = await w.step(wi, 'write');
   assert.equal(after.id, before.id);
   await w.services.sessions.resume(owner, { id: next });
-  assert.match(await w.ok(next, 'workflow', 'stop', wi), /run_1 停住了/);
-  await eventually(() => assert.match(w.heard(next).at(-1)!, /source=system\]\nnote（run_1）停住了：用户停住/));
+  assert.match(await w.ok(next, 'workflow', 'stop', wi), /run_1 已暂停/);
+  await eventually(() => assert.match(w.heard(next).at(-1)!, /source=system\]\nnote（run_1）已暂停：用户暂停/));
   await eventually(() => assert.equal(after.closed, true));
   await w.restart();
   assert.equal((await w.show(wi)).state, 'stopped');
@@ -108,10 +108,10 @@ test('a session that takes a run over leaves its step running, and hears its end
 test('who may open a run, and what may be opened', T, async t => {
   const w = await world(t), opener = await w.session();
   for (const name of ['develop', 'epic', 'integrate', 'release']) {
-    assert.match((await w.pf(opener, 'workflow', 'start', name)).stderr, new RegExp(`${name} 要有票才能跑：[\\s\\S]*pf submit`));
+    assert.match((await w.pf(opener, 'workflow', 'start', name)).stderr, new RegExp(`${name} 要有工单才能跑：[\\s\\S]*pf submit`));
   }
   assert.equal(existsSync(join(w.ws, 'capsules', 'run_1')), false);
-  assert.match((await w.pf(opener, 'workflow', 'start', 'develop')).stderr, /sync、publish、merge 是票的工具步骤[\s\S]*plan-/);
+  assert.match((await w.pf(opener, 'workflow', 'start', 'develop')).stderr, /sync、publish、merge 是工单的工具步骤[\s\S]*plan-/);
 
   await saveAgent(input => w.services.sessions.agents.change(owner, input), { name: '主编', prompt: '话要短。', callable: true });
   const child = await w.services.sessions.startFrom(owner, opener, { agent: '主编', text: '看一眼' });
@@ -124,7 +124,7 @@ test('who may open a run, and what may be opened', T, async t => {
   await w.turn(wi, 'run.opened', async it => {
     assert.notEqual((await w.pf(it, 'workflow', 'start', 'note')).code, 0);
     assert.notEqual((await w.pf(it, 'agent', 'start', '--harness', 'pi', '--text', '看一眼')).code, 0);
-    assert.match((await w.pf(it, 'run', 'merge', wi)).stderr, /这是票的动作/);
+    assert.match((await w.pf(it, 'run', 'merge', wi)).stderr, /这是工单的动作/);
     await dispatch(w, wi, 'write')(it);
   });
   const step = await w.step(wi, 'write');
@@ -293,7 +293,7 @@ test('the end of a run reaches its opener once, whoever took over from it', T, a
     w.latest(opener)!.settle();
   };
   await w.ok(opener, 'workflow', 'stop', 'run_1');
-  await told('run_1）停住了');
+  await told('run_1）已暂停');
   await w.ok(opener, 'workflow', 'start', 'note');
   await w.turn('run_2', 'run.opened', decide(w, 'run_2', '--fail', '--why', '不写了'));
   await told('run_2）没做成');

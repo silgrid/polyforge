@@ -86,7 +86,7 @@ test('waking a sleeping member starts one woken session with the wake brief, add
   assert.ok(text.includes(`| alpha | agent:${members.agents.alpha}@localhost | Alpha：写实现 |`));
   assert.ok(text.includes(`| beta | agent:${members.agents.beta}@localhost | Beta：独立检查 |`));
   assert.ok(text.includes(`| gamma | agent:${members.agents.gamma}@localhost | gamma |`));
-  assert.ok(text.includes(`| butler | agent:${members.butler}@localhost | 票管家 |`));
+  assert.ok(text.includes(`| butler | agent:${members.butler}@localhost | 启动智能体 |`));
   assert.deepEqual(rec.holds, ['w1']);
   assert.deepEqual(rec.mailResumes, [{ id: 'w1', kind: 'ordinary' }]);
   const book = ticketAddressBook(w.guard, w.options.root, w.wi);

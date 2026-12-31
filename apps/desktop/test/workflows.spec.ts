@@ -741,7 +741,7 @@ test('workflow rules render as one line of effective values without unset cards'
   await fakeHost(page); await page.goto(url);
   await list(page).getByRole('button', { name: /^develop/ }).click();
   const rules = detail(page).locator('.wf-rules');
-  await expect(rules).toHaveText('最多返工 2 次 · 需要验收 · 同项目一次只跑一张票 · 子票分支 work/wf · 只用于 docs_path 声明的路径 · 可调参数：slug、note');
+  await expect(rules).toHaveText('最多返工 2 次 · 需要验收 · 同项目一次只跑一张工单 · 子工单分支 work/wf · 只用于 docs_path 声明的路径 · 可调参数：slug、note');
   await expect(detail(page)).not.toContainText('未设置');
   const lines = await rules.evaluate(el => new Set([...(() => {
     const range = document.createRange(); range.selectNodeContents(el); return [...range.getClientRects()];
@@ -753,14 +753,14 @@ test('a lane without rework limit or acceptance shows the effective defaults', a
   await fakeHost(page, { bareLane: true }); await page.goto(url);
   await list(page).getByRole('button', { name: /^bare/ }).click();
   const rules = detail(page).locator('.wf-rules');
-  await expect(rules).toHaveText('最多返工 2 次 · 需要验收 · 同项目可同时跑多张票');
+  await expect(rules).toHaveText('最多返工 2 次 · 需要验收 · 同项目可同时跑多张工单');
   await expect(detail(page)).not.toContainText('未设置');
 });
 
 test('a lane with acceptance none says it needs no acceptance', async ({ page }) => {
   await fakeHost(page, { noneAcceptanceLane: true }); await page.goto(url);
   await list(page).getByRole('button', { name: /^no-acceptance/ }).click();
-  await expect(detail(page).locator('.wf-rules')).toHaveText('最多返工 2 次 · 不需要验收 · 同项目可同时跑多张票');
+  await expect(detail(page).locator('.wf-rules')).toHaveText('最多返工 2 次 · 不需要验收 · 同项目可同时跑多张工单');
 });
 
 test('a step card shows its run type and budget without a model chain, and keeps its geometry', async ({ page }, info) => {

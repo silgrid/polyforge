@@ -319,7 +319,7 @@ test('what narrows a member is refused without one, and nothing is sent', { time
   for (const args of [['--to', to, '--wi', 'wi_2'], ['--to', to, '--workspace', root], ['--to', 'butler', '--wi', 'wi_2'], ['--to', 'alice', '--wi', 'wi_2'], ['--wi', 'wi_2']]) {
     const refused = await pf(['msg', 'send', ...args, '--text', 'stray']);
     assert.equal(refused.code, 1);
-    assert.match(refused.stderr, /msg send: --wi、--workspace 只和 --member 一起用；要说明是哪张票用 --about-wi/);
+    assert.match(refused.stderr, /msg send: --wi、--workspace 只和 --member 一起用；要说明是哪张工单用 --about-wi/);
   }
   assert.equal(await serviceInbox(services, a.id, 'stray'), undefined);
 });

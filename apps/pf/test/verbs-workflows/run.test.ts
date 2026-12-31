@@ -45,7 +45,7 @@ test('status, stop and continue say where a run stands and how to answer it', as
   assert.match(all.stdout, /run_3 +note +在跑 +write[\s\S]*run_4 +note +做完了/);
   const one = await pf(b, ['workflow', 'status', 'run_3']);
   assert.equal(one.stdout, 'run_3（note）在等答复\n目录：/ws/capsules/run_3\n原因：定不了\n它在等答复：\n读者是谁\n带着答复接着跑：pf workflow continue run_3 --text "…"\n');
-  assert.match((await pf(b, ['workflow', 'stop', 'run_3'])).stdout, /run_3 停住了/);
+  assert.match((await pf(b, ['workflow', 'stop', 'run_3'])).stdout, /run_3 已暂停/);
   assert.equal((await pf(b, ['workflow', 'continue', 'run_3', '--text', '写短一点'])).stdout, one.stdout);
   assert.deepEqual(b.calls.slice(2).map(({ at, body }) => [at, body]), [['POST /workflow/stop', { id: 'run_3' }], ['POST /workflow/continue', { id: 'run_3', text: '写短一点' }]]);
 });

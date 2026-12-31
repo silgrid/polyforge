@@ -100,7 +100,7 @@ export function commentInput(body: unknown, replyTo: unknown): CommentInput | un
   return { body, ...(replyTo !== undefined && { reply_to: replyTo }) };
 }
 
-export function commentAnswer(result: StoredThreadComment | PfRefusal, on: '这张票' | '这条记忆'): { ok: true; comment: ThreadComment } {
+export function commentAnswer(result: StoredThreadComment | PfRefusal, on: '这张工单' | '这条记忆'): { ok: true; comment: ThreadComment } {
   if (!(result instanceof PfRefusal)) return { ok: true, comment: threadComment(result) };
   const extra = { ...(result.code && { code: result.code }), ok: false };
   if (!result.busy && !/-4\d\d$/.test(result.code)) {

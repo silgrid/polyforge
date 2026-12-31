@@ -170,9 +170,9 @@ test('shows headline counts matching independent fixture math, counts 2 doing + 
   await expect(figures(page).locator('.ov-figure').nth(1).locator('strong')).toHaveText('3');
   await expect(figures(page).locator('.ov-figure').nth(2).locator('strong')).toHaveText(String(team7d.runs));
   await expect(figures(page).locator('.ov-figure').nth(3).locator('strong')).toHaveText('1');
-  const activeCard = board(page).locator('section[aria-label="手上的票"]');
+  const activeCard = board(page).locator('section[aria-label="手上的工单"]');
   await expect(activeCard.locator('.doing-step small[data-wait]')).toHaveCount(1);
-  await expect(activeCard.locator('.doing-step small[data-wait]')).toHaveText('等你回答');
+  await expect(activeCard.locator('.doing-step small[data-wait]')).toHaveText('等你答复');
   await expect(activeCard.locator('.doing-list li')).toHaveCount(4);
 
   const asksTile = board(page).locator('section[aria-label="等你的"]');
@@ -280,14 +280,14 @@ test('shows 不含某 AIHub on partial outage, — on total outage or local erro
   });
 
   await expect(figures(page).locator('.ov-figure').nth(0)).toContainText('不含out');
-  const activeCard = board(page).locator('section[aria-label="手上的票"]');
+  const activeCard = board(page).locator('section[aria-label="手上的工单"]');
   await expect(activeCard.locator('.missed')).toContainText('out');
   await expect(activeCard.locator('.missed')).toContainText('没读到');
 
   const firstRow = activeCard.locator('.doing-list li').first();
   await expect(firstRow).toContainText('订单导出改成后台生成');
   const waitRow = activeCard.locator('.doing-list li', { hasText: '结算页支持叠加优惠券' });
-  await expect(waitRow.locator('.doing-step small[data-wait]')).toHaveText('等你回答');
+  await expect(waitRow.locator('.doing-step small[data-wait]')).toHaveText('等你答复');
   await expect(waitRow.locator('.doing-step small[data-idle]')).toHaveCount(0);
   await expect(waitRow.locator('.track i[data-s="idle"]')).toHaveCount(0);
 
@@ -323,7 +323,7 @@ test('outgoing links follow navigation conventions: timer alert clears project t
   await expect(scopeGroup.getByRole('button', { name: '我的', exact: true })).toHaveAttribute('aria-pressed', 'true');
 
   await nav.getByRole('button', { name: /^总览/ }).click();
-  await board(page).locator('section[aria-label="手上的票"]').getByRole('button', { name: '全部' }).click();
+  await board(page).locator('section[aria-label="手上的工单"]').getByRole('button', { name: '全部' }).click();
   await expect(nav.getByRole('button', { name: /^工单/ })).toHaveAttribute('aria-current', 'page');
   await expect(scopeGroup.getByRole('button', { name: '我的', exact: true })).toHaveAttribute('aria-pressed', 'true');
 
