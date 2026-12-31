@@ -139,6 +139,7 @@ test('a skill of the user by the same name and a place that could not be linked 
   await row(page, '回复格式').click();
   await expect(detail(page)).toContainText('Claude Code、Codex、Antigravity 用的是你自己放的那份（~/.claude/skills/output-format、~/.agents/skills/output-format），这里改的到不了它。移走那个目录，重启主机，就用这里的。');
   await expect(button(page, '编辑')).toBeEnabled();
+  await shot(page, '电脑-自己放的同名技能');
   await row(page, '写工作流').click();
   await expect(detail(page)).toContainText('Pi 还没用上当前版本（~/.pi/agent/skills/lane-authoring）：EACCES: permission denied。下次保存或主机启动时再试。');
   await row(page, '用 Polyforge').click();
