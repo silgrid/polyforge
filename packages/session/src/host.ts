@@ -19,6 +19,7 @@ import { toolResultText } from './store.ts';
 import { carriedText } from './carry.ts';
 import type { Session, SessionStore, ToolProjection } from './store.ts';
 import { backgroundTask, subagentProjection, toolArgs, toolDiff } from './tool-projection.ts';
+import { TurnRecorder, type TurnEndHow, type TurnRecordOptions } from './turn-record.ts';
 import { WorkClock } from './work-clock.ts';
 
 type RuntimeSlot = {
@@ -39,6 +40,8 @@ type Turn = {
   boundary?: boolean;
   openingRecorded?: boolean;
   hasError?: boolean;
+  error?: string;
+  resetsAt?: number;
   writePending?: boolean;
   buffered?: Data[];
   abortRequested: boolean;
@@ -76,6 +79,14 @@ const killedMessage = '会话运行时被系统强制结束（SIGKILL），本�
 const noHarnessCommands = '工作流编辑会话和管家会话不提供扩展命令与技能。';
 export const notStarted = 'Could not start the session runtime.', exitedEarly = 'Runtime exited before the prompt completed.';
 const startFailure = () => failure(502, notStarted, { accepted: false });
+const markOf = (event: Data) => {
+  const mark = (event as Record<symbol, unknown>)[turnMark];
+  return typeof mark === 'string' ? mark : undefined;
+};
+const usageReadyOf = (event: Data) => {
+  const ready = (event as Record<symbol, unknown>)[usageReadyMark];
+  return ready instanceof Promise ? ready as Promise<void> : undefined;
+};
 
 function selection(value: unknown, harness: Harness): HarnessPicks {
   const picks = readPicks(value, harness);
@@ -122,7 +133,7 @@ export class SessionHost {
   constructor(store: SessionStore, session: Session, adapter: Adapter, workspace: string | (() => string), onKilled?: () => void,
     onBackground?: (task: BackgroundTask) => void, env?: Readonly<Record<string, string>>, onRow?: (event: Data) => void,
     onIdle?: () => void, boundaryPort?: DispatchBoundary, onDeliverable?: () => void,
-    wordOf?: (letter: string) => TurnWord | 'none' | undefined) {
+    wordOf?: (letter: string) => TurnWord | 'none' | undefined, turnRecord?: TurnRecordOptions) {
     this.onRow = onRow;
     this.onIdle = onIdle;
     this.boundaryPort = boundaryPort;
@@ -135,6 +146,7 @@ export class SessionHost {
     this.onKilled = onKilled;
     this.onBackground = onBackground;
     this.env = env;
+    this.turns = turnRecord ? new TurnRecorder(turnRecord, session) : undefined;
   }
 
   private readonly store: SessionStore;
@@ -149,6 +161,7 @@ export class SessionHost {
   private readonly onDeliverable?: () => void;
   private readonly wordOf?: (letter: string) => TurnWord | 'none' | undefined;
   private readonly env?: Readonly<Record<string, string>>;
+  private readonly turns?: TurnRecorder;
   private readonly exitWatchers = new Set<() => void>();
 
   watchExit(listener: () => void): () => void {
@@ -358,7 +371,7 @@ export class SessionHost {
     this.controlling = true;
     try {
       if (!sameAccess(requested, access)) this.store.update(this.session, { access });
-      if (runtime && slot && !(active && sameAccess(active, access))) this.interrupt(slot, 'The permission profile will apply on the next launch.');
+      if (runtime && slot && !(active && sameAccess(active, access))) this.interrupt(slot, 'The permission profile will apply on the next launch.', false, 'closed');
     } finally {
       this.controlling = false;
       this.onIdle?.();
@@ -468,7 +481,7 @@ export class SessionHost {
   /** Synchronous, before any I/O: an accepted reservation must be started by the caller. */
   reserve(input: {
     text: string; images?: readonly ImageAttachment[]; rewound?: { resumeAt: string; cut: string }; sendId?: string;
-    source?: InputSource; dispatch?: string;
+    source?: InputSource; dispatch?: string; edited?: boolean;
     preface?: () => Promise<string>;
   }): HostReservation {
     this.authorizeCommand();
@@ -491,9 +504,14 @@ export class SessionHost {
     const turnWord = word === undefined ? this.session.turnWord : word === 'none' ? undefined : word;
     this.store.update(this.session, { inFlight: true, turnWord,
       ...(!kind && !dispatch && !startedBy && !hostSays && { doing: input.text }) });
-    const turn: Turn = { token: randomUUID(), started: false, abortRequested: false, tools: new Map(), since: Date.now(), clock: new WorkClock(),
-      source: input.source ?? 'user', ...(input.sendId ? { sendId: input.sendId } : {}), ...(input.dispatch ? { dispatch: input.dispatch } : {}) };
-    this.turn = turn;
+    const turn = this.beginTurn({
+      started: false,
+      source: input.source ?? 'user',
+      sendId: input.sendId,
+      dispatch: input.dispatch,
+      text: input.text,
+      edited: input.edited,
+    });
     this.dispatching = true;
     return { outcome: 'accepted', token: turn.token,
       start: onCommitted => this.dispatch(slot, turn, input.text, input.images ?? [], stateDir, wasInterrupted, onCommitted, input.preface) };
@@ -519,7 +537,15 @@ export class SessionHost {
     verify: () => void, sendId?: string): Promise<void> {
     const { resumeAt } = await this.stopIdle('从此处编辑', verify, rewind);
     this.controlling = false;
-    void this.prompt(text, images, resumeAt === undefined ? undefined : { resumeAt, cut: rowId }, sendId).catch(() => undefined);
+    const reservation = this.reserve({
+      text,
+      images,
+      ...(resumeAt === undefined ? {} : { rewound: { resumeAt, cut: rowId } }),
+      ...(sendId ? { sendId } : {}),
+      edited: true,
+    });
+    if (reservation.outcome !== 'accepted') throw this.reservationFailure(reservation);
+    void reservation.start().catch(() => undefined);
   }
 
   /** Returns still holding `controlling`, so that nothing comes between the stop and what the caller starts. */
@@ -574,7 +600,7 @@ export class SessionHost {
     stopFailure = failure(502, 'The runtime did not stop.', { accepted: false })): Promise<void> {
     const exited = this.exitOf(slot, stopFailure);
     this.stopped = true;
-    this.interrupt(slot, message);
+    this.interrupt(slot, message, false, 'closed');
     await exited;
   }
 
@@ -748,7 +774,7 @@ export class SessionHost {
       if (turn.abortRequested) {
         turn.writePending = false;
         turn.buffered = [];
-        this.finish(wasInterrupted);
+        this.finish(wasInterrupted, 'stopped');
         this.publish({ type: 'prompt_done', aborted: true });
         return Promise.reject(failure(409, 'Prompt was cancelled before it was written.', { accepted: false, reason: 'cancelled-before-write' }));
       }
@@ -771,9 +797,10 @@ export class SessionHost {
         : !(error instanceof PfError) ? failure(502, detail)
           : error.httpStatus < 500 ? error : failure(error.httpStatus, detail);
       if (this.turn === turn) {
-        if (turn.started) this.interrupt(slot, detail);
+        if (turn.started) this.interrupt(slot, detail, false, 'failed');
         else {
-          try { this.finish(wasInterrupted); } catch { this.turn = undefined; }
+          try { this.finish(wasInterrupted, 'failed', { error: detail }); }
+          catch { this.endTurn('failed', { error: detail }); }
           this.publish({ type: 'prompt_error', errorMessage: detail });
           this.publish({ type: 'prompt_done', aborted: true, interrupted: wasInterrupted });
         }
@@ -849,6 +876,7 @@ export class SessionHost {
 
   async close(): Promise<void> {
     this.closed = true;
+    if (this.turn) this.recordEnd(this.turn, 'closed');
     clearTimeout(this.holding);
     this.holding = undefined;
     this.progress.clear();
@@ -867,6 +895,28 @@ export class SessionHost {
 
   private onEvent(slot: RuntimeSlot, event: Data): void {
     if (this.slot !== slot || slot.retiring || typeof event.type !== 'string') return;
+    if (event.type === 'context_usage') {
+      const token = markOf(event);
+      const parsed = contextUsage(event);
+      if (parsed?.stats) this.turns?.usage(token ?? this.turn?.token, parsed.stats);
+      if (token !== undefined && this.turn && this.turn.token !== token) return;
+      if (this.turn?.writePending) {
+        (this.turn.buffered ??= []).push(event);
+        return;
+      }
+      if (this.delivering) {
+        this.echoBuffered.push(event);
+        return;
+      }
+      const { stats, ...counts } = parsed ?? {};
+      const usage = Object.keys(counts).length ? counts : undefined;
+      if (!usage && !stats) return;
+      if (JSON.stringify([usage, stats]) !== JSON.stringify([this.session.contextUsage, this.session.usageStats])) {
+        this.store.update(this.session, { contextUsage: usage, usageStats: stats });
+      }
+      this.publish({ type: 'context_usage', ...usage, ...(stats ? { stats } : {}) });
+      return;
+    }
     if (this.turn?.writePending) {
       (this.turn.buffered ??= []).push(event);
       return;
@@ -902,8 +952,18 @@ export class SessionHost {
             this.stopped = false;
             this.opener = 'own';
             const queued = this.turn;
+            if (queued) {
+              this.endTurn(queued.abortRequested ? 'stopped' : 'failed', {
+                error: queued.abortRequested ? undefined : 'A native turn is already running. The prompt was not sent.',
+              });
+            }
             if (!this.session.inFlight) this.store.update(this.session, { inFlight: true });
-            this.turn = { token: randomUUID(), started: true, abortRequested: false, tools: new Map(), since: Date.now(), clock: new WorkClock(), source: 'user' };
+            this.beginTurn({
+              token: markOf(event),
+              started: true,
+              source: 'user',
+              native: true,
+            });
             if (queued && !queued.abortRequested) {
               this.publish({ type: 'prompt_error', errorMessage: 'A native turn is already running. The prompt was not sent.' });
             }
@@ -932,20 +992,12 @@ export class SessionHost {
           return;
         }
         case 'prompt_error':
-          if (this.turn) this.turn.hasError = true;
-          break;
-        case 'context_usage': {
-          const marker = (event as Record<symbol, unknown>)[turnMark];
-          if (typeof marker === 'string' && this.turn && this.turn.token !== marker) return;
-          const { stats, ...counts } = contextUsage(event) ?? {};
-          const usage = Object.keys(counts).length ? counts : undefined;
-          if (!usage && !stats) return;
-          if (JSON.stringify([usage, stats]) !== JSON.stringify([this.session.contextUsage, this.session.usageStats])) {
-            this.store.update(this.session, { contextUsage: usage, usageStats: stats });
+          if (this.turn) {
+            this.turn.hasError = true;
+            if (typeof event.errorMessage === 'string') this.turn.error = event.errorMessage;
+            if (typeof event.resetsAt === 'number') this.turn.resetsAt = event.resetsAt;
           }
-          this.publish({ type: 'context_usage', ...usage, ...(stats ? { stats } : {}) });
-          return;
-        }
+          break;
         case 'tool_execution_start':
         case 'tool_execution_update':
         case 'tool_execution_end':
@@ -976,8 +1028,7 @@ export class SessionHost {
   }
 
   private settlementFor(slot: RuntimeSlot, event: Data): boolean {
-    const marker = (event as Record<symbol, unknown>)[turnMark];
-    const token = typeof marker === 'string' ? marker : undefined;
+    const token = markOf(event);
     const turn = this.turn;
     if (token !== undefined) {
       if (turn) {
@@ -993,7 +1044,8 @@ export class SessionHost {
 
   private settleEvent(slot: RuntimeSlot, turn: Turn, event: Data): boolean {
     const aborted = event.aborted === true || event.interrupted === true;
-    if (turn.abortRequested && !aborted) { this.settleAborted(slot, turn); return false; }
+    const usageReady = usageReadyOf(event);
+    if (turn.abortRequested && !aborted) { this.settleAborted(slot, turn, usageReady); return false; }
     const settled = turn.abortRequested || aborted;
     if (turn.boundary && !settled) return false;
     const continuable = this.session.dispatch === 'step' && slot.runtime?.continuable === true && this.boundaryPort !== undefined &&
@@ -1004,7 +1056,8 @@ export class SessionHost {
       return false;
     }
     turn.boundary = false;
-    if (turn.started) this.finish();
+    const how: TurnEndHow = settled ? 'stopped' : turn.hasError ? 'failed' : 'done';
+    if (turn.started) this.finish(false, how, { usageReady });
     return true;
   }
 
@@ -1016,7 +1069,7 @@ export class SessionHost {
     const finish = () => {
       turn.boundary = false;
       if (!this.turnCurrent(slot, turn)) return;
-      if (turn.started) this.finish();
+      if (turn.started) this.finish(false, turn.hasError ? 'failed' : 'done', { usageReady: usageReadyOf(event) });
       this.publish(event);
     };
     let next: NextDispatchInput | undefined;
@@ -1051,11 +1104,11 @@ export class SessionHost {
     }
   }
 
-  private settleAborted(slot: RuntimeSlot, turn: Turn): boolean {
+  private settleAborted(slot: RuntimeSlot, turn: Turn, usageReady?: Promise<void>): boolean {
     if (!this.turnCurrent(slot, turn) || this.turn !== turn) return false;
     turn.boundary = false;
     const token = turn.token;
-    if (turn.started) this.finish();
+    if (turn.started) this.finish(false, 'stopped', { usageReady });
     this.settledBoundaryToken = token;
     this.publish({ type: 'prompt_done', aborted: true });
     return true;
@@ -1228,16 +1281,67 @@ export class SessionHost {
     if (!moved) throw refused(409, 'Claude 没有把它转到后台，没有转话。');
   }
 
-  private finish(inFlight = false): void {
+  private beginTurn(input: {
+    token?: string;
+    started: boolean;
+    source: InputSource;
+    sendId?: string;
+    dispatch?: string;
+    text?: string;
+    native?: boolean;
+    edited?: boolean;
+  }): Turn {
+    const since = Date.now();
+    const turn: Turn = {
+      token: input.token ?? randomUUID(),
+      started: input.started,
+      abortRequested: false,
+      tools: new Map(),
+      since,
+      clock: new WorkClock(),
+      source: input.source,
+      ...(input.sendId ? { sendId: input.sendId } : {}),
+      ...(input.dispatch ? { dispatch: input.dispatch } : {}),
+    };
+    this.turn = turn;
+    this.turns?.start(turn.token, since, input.native
+      ? { native: true }
+      : { source: input.source, sendId: input.sendId, text: input.text, edited: input.edited });
+    return turn;
+  }
+
+  private recordEnd(turn: Turn, how: TurnEndHow, detail?: { error?: string; resetsAt?: number; usageReady?: Promise<void> }): void {
+    const error = turn.error ?? detail?.error;
+    const resetsAt = turn.resetsAt ?? detail?.resetsAt;
+    const observed = this.slot?.runtime?.options?.().model;
+    const model = observed ? (observed.provider ? `${observed.provider}/${observed.id}` : observed.id) : undefined;
+    this.turns?.end(turn.token, {
+      at: Date.now(),
+      how,
+      ...(how === 'failed' ? { error, resetsAt } : {}),
+      ...(model ? { model } : {}),
+      ...(detail?.usageReady ? { usageReady: detail.usageReady } : {}),
+    });
+  }
+
+  private endTurn(how: TurnEndHow, detail?: { error?: string; resetsAt?: number; usageReady?: Promise<void> }): Turn | undefined {
+    const turn = this.turn;
+    if (!turn) return undefined;
+    this.lastTurnToken = turn.token;
+    this.turn = undefined;
+    this.recordEnd(turn, how, detail);
+    return turn;
+  }
+
+  private finish(inFlight = false, how: TurnEndHow = 'done', detail?: { error?: string; resetsAt?: number; usageReady?: Promise<void> }): void {
     this.store.update(this.session, { inFlight });
-    if (this.turn) this.lastTurnToken = this.turn.token;
-    for (const [id, call] of this.turn?.tools ?? []) {
+    const turn = this.endTurn(how, detail);
+    for (const [id, call] of turn?.tools ?? []) {
       const agent = call.saved.agent;
       if (!agent?.agentId && !(agent?.background && agent.status === 'running')) continue;
       this.agentCalls.set(id, call);
       if (this.agentCalls.size > agentCallMemory) this.agentCalls.delete(this.agentCalls.keys().next().value!);
     }
-    this.turn = undefined;
     if (!this.delivering) this.sends = [];
     for (const [id, dialog] of this.dialogs) if (!dialog.event.agent) this.closeDialog(id);
     const { slot } = this;
@@ -1245,10 +1349,11 @@ export class SessionHost {
     if (slot) slot.note = undefined;
   }
 
-  private interrupt(slot: RuntimeSlot, message: string, exited = false): void {
+  private interrupt(slot: RuntimeSlot, message: string, exited = false, how: TurnEndHow = 'failed'): void {
     if (this.slot !== slot) return;
     if (this.forkLock) this.forkLock.changed = true;
     const retiring = !exited && !slot.retiring && slot.runtime;
+    const running = this.endTurn(how, how === 'failed' ? { error: message } : undefined) !== undefined;
     if (exited) {
       this.slot = undefined;
       slot.exited?.();
@@ -1256,9 +1361,6 @@ export class SessionHost {
       slot.retiring = true;
       this.runtimeAt = Date.now();
     }
-    const running = this.turn !== undefined;
-    if (this.turn) this.lastTurnToken = this.turn.token;
-    this.turn = undefined;
     this.sends = [];
     for (const id of this.dialogs.keys()) this.closeDialog(id);
     this.endBackground();
