@@ -1,59 +1,176 @@
+import { randomUUID } from 'node:crypto';
 import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import type { Agent, SkillDraft } from '@polyforge/contract';
-import { failure } from '@polyforge/kernel';
+import type { Agent, DraftSave, SkillDraft, SkillText } from '@polyforge/contract';
+import { failure, PfError } from '@polyforge/kernel';
 import { writeFileAtomic } from '@polyforge/settings';
 import { SKILL_DRAFT_RULES } from './adapters/session-rules.ts';
-import { draftNamed, namesIn, textIn } from './draft-files.ts';
-import { checkedText } from './versions.ts';
+import { born, draftNamed, namesIn, parseObject, textIn, unreadable } from './draft-files.ts';
+import { checkedText, type Versions } from './versions.ts';
 
-export const skillAuthoring: Agent = { id: 'skill-authoring', builtin: true, name: '编辑技能', note: '', prompt: SKILL_DRAFT_RULES, public: false };
+export const skillAuthoring: Agent = {
+  id: 'skill-authoring', builtin: true, name: '编辑技能', note: '', prompt: SKILL_DRAFT_RULES, public: false,
+};
 export const skillDraftRoot = (state: string) => join(state, 'skill-drafts');
-const files = { text: 'skill.md', base: 'base.json' };
 
-type InUse = { text: string; version?: string };
+const files = { text: 'skill.md', meta: 'skill.json', base: 'base.json' };
+const slugPattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
-export function createSkillDrafts(state: string) {
+export type SkillInUse = SkillText & { version?: string };
+type DraftKind = 'builtin' | 'custom' | 'fresh';
+type SkillMeta = { name: string; when: string; slug?: string };
+type SkillVersionOps = {
+  sameText: (one: SkillText, other: SkillText) => boolean;
+  saveChoice: (kept: Versions<SkillText>, began: SkillInUse | undefined, present: SkillText) => DraftSave;
+  requireOverwrite: (kept: Versions<SkillText>, began: SkillInUse | undefined, present: SkillText | undefined) => void;
+};
+
+function checkedLine(field: string, value: unknown, max: number): string {
+  const text = typeof value === 'string' ? value.trim() : '';
+  if (!text || Array.from(text).length > max || /\p{Cc}/u.test(text)) {
+    throw failure(400, `${field}须为一行文字，1 到 ${max} 个字。`);
+  }
+  return text;
+}
+
+function checkedSlug(value: unknown): string {
+  const slug = typeof value === 'string' ? value.trim() : '';
+  if (!slug || slug.length > 64 || !slugPattern.test(slug)) {
+    throw failure(400, '调用名只能用小写字母、数字和连字符，1 到 64 个字符，不能以连字符开头或结尾。');
+  }
+  return slug;
+}
+
+function checkedCustom(draft: SkillDraft): SkillText {
+  const name = checkedLine('名字', draft.name, 60);
+  const when = checkedLine('「什么时候用」', draft.when, 1024);
+  return { name, when, text: checkedText('正文', draft.text) };
+}
+
+function readString(field: string, value: unknown): string {
+  if (typeof value !== 'string') throw failure(400, `${field}须为文字。`);
+  return value;
+}
+
+function parseMeta(raw: string | undefined, fresh: boolean): SkillMeta {
+  if (raw === undefined) throw failure(400, '没有 skill.json。');
+  const data = parseObject(files.meta, raw);
+  const name = readString('名字', data.name ?? '');
+  const when = readString('「什么时候用」', data.when ?? '');
+  if (!fresh) return { name, when };
+  return { name, slug: readString('调用名', data.slug ?? ''), when };
+}
+
+export function createSkillDrafts(state: string, versions: SkillVersionOps) {
   const root = skillDraftRoot(state);
   const home = (id: string) => join(root, id);
-  const ids = () => namesIn(root);
+  const ids = () => namesIn(root).sort((a, b) => born(home(a)) - born(home(b)));
   const dir = (id: unknown) => home(draftNamed(id, ids()));
+  const textOf = (id: string, name: string) => textIn(join(home(id), name));
   const put = (id: string, name: string, content: string) => writeFileAtomic(join(home(id), name), content);
+  const putMeta = (id: string, meta: SkillMeta) => put(id, files.meta, `${JSON.stringify(meta, null, 2)}\n`);
 
-  function baseOf(id: string): InUse | undefined {
-    try { return JSON.parse(textIn(join(home(id), files.base)) ?? '') as InUse; }
-    catch { return undefined; }
+  function baseOf(id: string): SkillInUse | undefined {
+    const raw = textOf(id, files.base);
+    return raw === undefined ? undefined : parseObject(files.base, raw) as SkillInUse;
   }
 
-  function read(id: string, inUse: InUse): SkillDraft {
-    const text = textIn(join(home(id), files.text)) ?? '';
-    const base = baseOf(id);
-    if (text === inUse.text || text === base?.text) return { id, text, untouched: true };
-    const began = base?.version === inUse.version && base?.text === inUse.text;
-    return { id, text, ...(!began && { moved: true }) };
+  function read(id: string, kept: Versions<SkillText>, inUse: SkillInUse, builtin: boolean): SkillDraft {
+    const text = textOf(id, files.text) ?? '';
+    try {
+      const meta = builtin ? undefined : parseMeta(textOf(id, files.meta), false);
+      let base: SkillInUse | undefined;
+      try { base = baseOf(id); }
+      catch (error) { if (!builtin) throw error; }
+      const tidy: SkillText = meta ? { name: meta.name.trim(), when: meta.when.trim(), text } : { text };
+      const shown = meta ? { id, name: meta.name, when: meta.when, text } : { id, text };
+      if (versions.sameText(tidy, inUse) || (base && versions.sameText(tidy, base))) {
+        return { ...shown, untouched: true };
+      }
+      const began = base && base.version === inUse.version && versions.sameText(base, inUse);
+      return { ...shown, ...(!began && { moved: true }), save: versions.saveChoice(kept, base, inUse) };
+    } catch (error) {
+      if (!(error instanceof PfError)) throw error;
+      return { id, name: inUse.name ?? '', when: inUse.when ?? '', text, problem: error.detail.replace(/。$/, '') };
+    }
   }
 
-  function open(id: string, inUse: InUse): void {
-    if (ids().includes(id) && !read(id, inUse).untouched) return;
+  function readFresh(id: string): SkillDraft {
+    const text = textOf(id, files.text) ?? '';
+    try {
+      const { name, slug = '', when } = parseMeta(textOf(id, files.meta), true);
+      const untouched = !name.trim() && !slug.trim() && !when.trim() && !text.trim();
+      return { id, name, slug, when, text, fresh: true, ...(untouched && { untouched: true }) };
+    } catch (error) {
+      if (!(error instanceof PfError)) throw error;
+      return { id, name: '', slug: '', when: '', text, fresh: true, problem: error.detail.replace(/。$/, '') };
+    }
+  }
+
+  function open(id: string, kept: Versions<SkillText>, inUse: SkillInUse, builtin: boolean): void {
+    if (ids().includes(id) && !read(id, kept, inUse, builtin).untouched) return;
     mkdirSync(home(id), { recursive: true, mode: 0o700 });
     put(id, files.text, inUse.text);
     put(id, files.base, `${JSON.stringify(inUse, null, 2)}\n`);
+    if (!builtin) putMeta(id, { name: inUse.name ?? '', when: inUse.when ?? '' });
   }
 
-  function write(id: string, text: unknown): void {
-    dir(id);
-    put(id, files.text, checkedText('正文', text));
+  function openFresh(known: Set<string>): string {
+    const reused = ids().filter(id => !known.has(id)).find(id => readFresh(id).untouched);
+    if (reused) return reused;
+    const id = randomUUID();
+    mkdirSync(home(id), { recursive: true, mode: 0o700 });
+    put(id, files.text, '');
+    putMeta(id, { name: '', slug: '', when: '' });
+    return id;
   }
 
-  function changedText(id: string, inUse: InUse, anyway: unknown): string | undefined {
+  function write(id: unknown, input: Record<string, unknown>, kind: DraftKind): void {
     dir(id);
-    const { text, untouched, moved } = read(id, inUse);
-    if (untouched) return undefined;
-    if (moved && anyway !== true) throw failure(409, '开始编辑以后，在用的内容换过了，没有保存。');
-    return checkedText('正文', text);
+    const key = id as string;
+    const { text, name, slug, when } = input;
+    const metaChanged = name !== undefined || slug !== undefined || when !== undefined;
+    if (text === undefined && !metaChanged) throw failure(400, '技能请求无效。');
+    if (kind === 'builtin' && metaChanged) throw failure(409, '内置技能的名字、调用名和「什么时候用」跟官方，不能改。');
+    if (kind === 'custom' && slug !== undefined) throw failure(409, '保存以后不能改调用名。');
+    if (text !== undefined) put(key, files.text, checkedText('正文', text));
+    if (!metaChanged) return;
+    let current: SkillMeta;
+    try { current = parseMeta(textOf(key, files.meta), kind === 'fresh'); }
+    catch (error) {
+      if (error instanceof PfError) throw unreadable(error.detail.replace(/。$/, ''));
+      throw error;
+    }
+    const next: SkillMeta = {
+      name: name === undefined ? current.name : readString('名字', name),
+      ...(kind === 'fresh' && { slug: slug === undefined ? current.slug ?? '' : readString('调用名', slug) }),
+      when: when === undefined ? current.when : readString('「什么时候用」', when),
+    };
+    putMeta(key, next);
+  }
+
+  function prepareExistingSave(
+    id: string, kept: Versions<SkillText>, inUse: SkillInUse, builtin: boolean, anyway: unknown, overwrite: unknown,
+  ): SkillText | undefined {
+    dir(id);
+    const draft = read(id, kept, inUse, builtin);
+    if (draft.problem) throw unreadable(draft.problem);
+    const base = baseOf(id);
+    if (overwrite === true) versions.requireOverwrite(kept, base, inUse);
+    else if (draft.moved && anyway !== true) throw failure(409, '开始编辑以后，在用的内容换过了，没有保存。');
+    if (draft.untouched) return undefined;
+    return builtin ? { text: checkedText('正文', draft.text) } : checkedCustom(draft);
+  }
+
+  function prepareFreshSave(id: string, overwrite: unknown): { slug: string; text: SkillText } {
+    dir(id);
+    if (overwrite === true) versions.requireOverwrite({}, undefined, undefined);
+    const draft = readFresh(id);
+    if (draft.problem) throw unreadable(draft.problem);
+    return { slug: checkedSlug(draft.slug), text: checkedCustom(draft) };
   }
 
   const remove = (id: string) => rmSync(dir(id), { recursive: true });
 
-  return { home, dir, ids, read, open, write, changedText, remove };
+  return { home, dir, ids, read, readFresh, open, openFresh, write, prepareExistingSave, prepareFreshSave, remove };
 }
