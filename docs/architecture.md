@@ -687,7 +687,7 @@ delivered; one still unconfirmed then stays undelivered and goes out after the n
 | `internal/common/capsule` | The execution-capsule contract on the AIHub's side: it serves the matching bare repos (git-dir lives outside the capsule). |
 | `internal/common/machinesign` | The one cross-machine signature scheme: Ed25519 over `METHOD\nPATH\nsha256hex(body)\nTIMESTAMP\nMACHINE_ID\nNONCE`, the `X-PF-*` headers (the nonce, `X-PF-Nonce`, is 32 lowercase hex characters drawn fresh per request, so two identical requests in one second sign different bytes), the ±300 s window and the anti-replay cache (512 live entries per bucket, 600 s TTL, no global eviction; aihub keys one bucket per machine id per signed-route lane — heartbeat, inbox, answer, query — and records a request's nonce, so a nonce seen again is a replay); aihub verifies, the station signs. A request without `X-PF-Nonce` is refused. |
 | `internal/common/secretpat` | The one secret-shape scanner aihub runs before storing a message (`CORE-422`). |
-| `internal/common/harness` | The closed step-harness set (`pi` \| `claude`) and the one model-candidate format `<harness>:<model>`. |
+| `internal/common/atomicfile` | Atomic file writes for AIHub (temp file, sync, rename and directory fsync). |
 | `internal/common/api` | AIHub business types and error codes. |
 | `internal/aihub` | Go server assembly, data directory lock, bootstrap and shutdown. |
 | `internal/aihub/core` | aihub persistent layer: SQLite store (single writer, WAL), the work-item state machine, claim/session arbitration (one live session per work item, its hashed push secret and public fingerprint), the ready queue, the `agent_starts` table and dashboard aggregations (`core/dashboard.go`, `core/agents.go`), and the admin face. |

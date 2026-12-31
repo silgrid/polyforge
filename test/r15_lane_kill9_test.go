@@ -2,7 +2,7 @@ package test
 
 import (
 	"fmt"
-	"github.com/silgrid/polyforge/conformance/go/oracle/crashpoint"
+	"github.com/silgrid/polyforge/internal/common/crashpoint"
 	"os"
 	"path/filepath"
 	"testing"

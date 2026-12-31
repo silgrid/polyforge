@@ -3,7 +3,7 @@ package test
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/silgrid/polyforge/conformance/go/oracle/crashpoint"
+	"github.com/silgrid/polyforge/internal/common/crashpoint"
 	"net/http"
 	"net/http/cookiejar"
 	"os"
