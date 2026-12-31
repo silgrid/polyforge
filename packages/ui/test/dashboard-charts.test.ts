@@ -25,10 +25,6 @@ test('buckets split today by hour and 7d or 30d by calendar day', { timeout: 10_
   assert.equal(today[23]!.label, '23 点');
   assert.equal(today[23]!.title, '23:00–00:00');
 
-  const todayPartial = timeBuckets('today', now, { upToNow: true });
-  assert.equal(todayPartial.length, 15);
-  assert.equal(todayPartial.at(-1)!.label, '14 点');
-
   const week = timeBuckets('7d', now);
   assert.equal(week.length, 7);
   assert.equal(week[0]!.label, '12-25');
@@ -116,7 +112,7 @@ test('buckets before since are marked unkept instead of zero, and chart and tabl
 
   const series = [
     { name: '票', color: 'c1' as const, values: ticketValues },
-    { name: '任务', color: 'c3' as const, values: taskValues, since: 3 },
+    { name: '任务', color: 'c3' as const, values: taskValues, since },
   ];
   const cells = chartCells(buckets, series);
   const table = seriesTable(buckets, series);
@@ -138,7 +134,7 @@ test('chart scaling, concurrency peaks, timeline lane packing and geometry stay 
   assert.deepEqual(niceTop(3), { top: 4, step: 2 });
   assert.deepEqual(niceTop(17), { top: 20, step: 5 });
 
-  const frame = createFrame({ width: 480, height: 220 }, 17);
+  const frame = createFrame(480, 220, 17);
   assert.equal(frame.y(0), frame.bottom);
   assert.equal(frame.y(frame.scale.top), frame.top);
   assert.equal(frame.ticks.length, 5);

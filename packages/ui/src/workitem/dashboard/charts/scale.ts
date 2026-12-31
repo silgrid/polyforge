@@ -1,12 +1,6 @@
-const FONT_SIZE = 12;
 const HOUR_MS = 3_600_000;
-const DEFAULT_SLOT_MS = 10 * 60_000;
-const DEFAULT_LANE_GAP_MS = 2 * 60_000;
-
-export interface ScaleSpec {
-  top: number;
-  step: number;
-}
+const SLOT_MS = 10 * 60_000;
+const LANE_GAP_MS = 2 * 60_000;
 
 export interface PlotFrame {
   left: number;
@@ -14,77 +8,58 @@ export interface PlotFrame {
   top: number;
   bottom: number;
   wide: number;
-  scale: ScaleSpec;
+  scale: { top: number; step: number };
   ticks: number[];
   y: (value: number) => number;
 }
 
-export interface FrameOptions {
-  width: number;
-  height: number;
-  padRight?: number;
-  axisFormat?: (value: number) => string;
-}
+export interface TimeSpan { start: number; end: number }
 
-export interface TimeSpan {
-  start: number;
-  end: number;
-}
+export const round1 = (value: number) => Math.round(value * 10) / 10;
 
-export function round1(value: number): number {
-  return Math.round(value * 10) / 10;
-}
-
-export function textWidth(text: string, size: number = FONT_SIZE): number {
+export function textWidth(text: string, size = 12): number {
   let wide = 0;
-  for (const char of text) {
-    wide += char.charCodeAt(0) > 255 ? 1 : 0.58;
-  }
+  for (const char of text) wide += char.charCodeAt(0) > 255 ? 1 : 0.58;
   return wide * size;
 }
 
-export function niceTop(max: number): ScaleSpec {
+export function niceTop(max: number): { top: number; step: number } {
   if (max <= 4) return { top: 4, step: 2 };
   const raw = max / 4;
   const power = 10 ** Math.floor(Math.log10(raw));
-  const candidates = [1, 2, 2.5, 5, 10].map(factor => factor * power);
-  const step = candidates.find(value => value >= raw && ((value >= 1 && value % 1 === 0) || value > 10))
+  const step = [1, 2, 2.5, 5, 10]
+    .map(factor => factor * power)
+    .find(value => value >= raw && ((value >= 1 && value % 1 === 0) || value > 10))
     ?? Math.ceil(raw);
   return { top: Math.ceil(max / step) * step, step };
 }
 
-export function createFrame(options: FrameOptions, max: number): PlotFrame {
+export function createFrame(
+  width: number,
+  height: number,
+  max: number,
+  format: (value: number) => string = String,
+  padRight = 2,
+): PlotFrame {
   const scale = niceTop(max);
-  const fmt = options.axisFormat ?? String;
-  const topLabel = textWidth(fmt(scale.top));
-  const prevLabel = textWidth(fmt(scale.top - scale.step));
-  const left = Math.max(topLabel, prevLabel) + 10;
-  const right = Math.max(left + 10, options.width - (options.padRight ?? 2));
+  const left = Math.max(textWidth(format(scale.top)), textWidth(format(scale.top - scale.step))) + 10;
+  const right = Math.max(left + 10, width - padRight);
   const top = 10;
-  const bottom = Math.max(top + 10, options.height - 24);
-  const wide = right - left;
+  const bottom = Math.max(top + 10, height - 24);
   const ticks: number[] = [];
-  for (let value = 0; value <= scale.top + 0.001; value += scale.step) {
-    ticks.push(Math.round(value * 1000) / 1000);
-  }
+  for (let v = 0; v <= scale.top + 0.001; v += scale.step) ticks.push(Math.round(v * 1000) / 1000);
   const y = (value: number) => bottom - (value / scale.top) * (bottom - top);
-  return { left, right, top, bottom, wide, scale, ticks, y };
+  return { left, right, top, bottom, wide: right - left, scale, ticks, y };
 }
 
 export function roundedTopPath(x: number, y: number, w: number, h: number, radius: number): string {
   const r = Math.max(0, Math.min(radius, w / 2, h));
-  const x0 = round1(x);
-  const y0 = round1(y);
-  const x1 = round1(x + w - r);
-  const yBottom = round1(y + h);
-  const yCurve = round1(y + r);
   const r1 = round1(r);
-  return `M${x0} ${yBottom}V${yCurve}q0 ${-r1} ${r1} ${-r1}H${x1}q${r1} 0 ${r1} ${r1}V${yBottom}z`;
+  return `M${round1(x)} ${round1(y + h)}V${round1(y + r)}q0 ${-r1} ${r1} ${-r1}H${round1(x + w - r)}q${r1} 0 ${r1} ${r1}V${round1(y + h)}z`;
 }
 
 export function linePath(points: readonly [number, number][]): string {
-  if (!points.length) return '';
-  return `M${points.map(([px, py]) => `${round1(px)} ${round1(py)}`).join('L')}`;
+  return points.length ? `M${points.map(([px, py]) => `${round1(px)} ${round1(py)}`).join('L')}` : '';
 }
 
 export function visibleBandIndices(labels: readonly string[], wide: number): number[] {
@@ -92,36 +67,25 @@ export function visibleBandIndices(labels: readonly string[], wide: number): num
   const band = wide / labels.length;
   const widest = Math.max(...labels.map(label => textWidth(label))) + 6;
   const every = Math.max(1, Math.ceil(widest / band));
-  const indices: number[] = [];
-  for (let i = 0; i < labels.length; i++) {
-    if ((labels.length - 1 - i) % every === 0) indices.push(i);
-  }
-  return indices;
+  return labels.map((_, i) => i).filter(i => (labels.length - 1 - i) % every === 0);
 }
 
 export function ceilToHour(ms: number): number {
-  const date = new Date(ms);
-  const floor = new Date(date.getFullYear(), date.getMonth(), date.getDate(), date.getHours(), 0, 0, 0).getTime();
+  const d = new Date(ms);
+  const floor = new Date(d.getFullYear(), d.getMonth(), d.getDate(), d.getHours(), 0, 0, 0).getTime();
   return floor === ms ? ms : floor + HOUR_MS;
 }
 
 export function hourTicks(fromMs: number, toMs: number, everyHours: number): number[] {
   const step = Math.max(1, everyHours);
   const out: number[] = [];
-  const first = ceilToHour(fromMs);
-  for (let t = first; t <= toMs; t += HOUR_MS) {
-    const hoursFromEnd = Math.round((toMs - t) / HOUR_MS);
-    if (hoursFromEnd % step === 0) out.push(t);
+  for (let t = ceilToHour(fromMs); t <= toMs; t += HOUR_MS) {
+    if (Math.round((toMs - t) / HOUR_MS) % step === 0) out.push(t);
   }
   return out;
 }
 
-export function concurrencySteps(
-  intervals: readonly TimeSpan[],
-  from: number,
-  to: number,
-  slotMs: number = DEFAULT_SLOT_MS,
-): [number, number][] {
+export function concurrencySteps(intervals: readonly TimeSpan[], from: number, to: number): [number, number][] {
   if (to <= from) return [[from, 0]];
   const marks: [number, number][] = [];
   for (const item of intervals) {
@@ -133,28 +97,23 @@ export function concurrencySteps(
   const out: [number, number][] = [];
   let active = 0;
   let cursor = 0;
-  for (let slot = from; slot < to; slot += slotMs) {
+  for (let slot = from; slot < to; slot += SLOT_MS) {
     let peak = active;
-    while (cursor < marks.length && marks[cursor]![0] < slot + slotMs) {
+    while (cursor < marks.length && marks[cursor]![0] < slot + SLOT_MS) {
       active += marks[cursor]![1];
       peak = Math.max(peak, active);
       cursor++;
     }
     if (!out.length || out.at(-1)![1] !== peak) out.push([slot, peak]);
   }
-  const lastCount = out.length ? out.at(-1)![1] : 0;
-  out.push([to, lastCount]);
+  out.push([to, out.at(-1)?.[1] ?? 0]);
   return out;
 }
 
-export function packTimelineLanes<T extends TimeSpan>(
-  runs: readonly T[],
-  gapMs: number = DEFAULT_LANE_GAP_MS,
-): { item: T; lane: number }[] {
-  const sorted = [...runs].sort((a, b) => a.start - b.start);
+export function packTimelineLanes<T extends TimeSpan>(runs: readonly T[]): { item: T; lane: number }[] {
   const laneEnds: number[] = [];
-  return sorted.map(item => {
-    let lane = laneEnds.findIndex(end => end + gapMs <= item.start);
+  return [...runs].sort((a, b) => a.start - b.start).map(item => {
+    let lane = laneEnds.findIndex(end => end + LANE_GAP_MS <= item.start);
     if (lane < 0) {
       lane = laneEnds.length;
       laneEnds.push(item.end);

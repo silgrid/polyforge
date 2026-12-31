@@ -38,8 +38,8 @@ const showcaseScript = buildSync({
       import { useState } from 'react';
       import { createRoot } from 'react-dom/client';
       import {
-        ChartLegend, ColumnsChart, ConcurrencyChart, DataTable, LinesChart, MixBars,
-        RankBars, RecentTicks, ScaleKey, ShareBar, Sparkline, TimelineChart,
+        ChartLegend, ColumnsChart, ConcurrencyChart, DataTable, LinesChart,
+        RankBars, RecentTicks, Sparkline, TimelineChart,
         seriesTable, timeBuckets,
       } from '../../../packages/ui/src/workitem/dashboard/charts/index.ts';
 
@@ -55,7 +55,7 @@ const showcaseScript = buildSync({
       ];
       const flowSeries = [
         { name: '新建', color: 'c2', values: [5, 7, 6, 8, 5, 9, 6] },
-        { name: '完成', color: 'c1', values: [null, null, 4, 6, 3, 7, 5], since: 2 },
+        { name: '完成', color: 'c1', values: [null, null, 4, 6, 3, 7, 5], since },
       ];
       const spanRows = [
         { label: '0–2时', title: '用了 0–2 小时' },
@@ -119,16 +119,14 @@ const showcaseScript = buildSync({
       function Showcase() {
         const [asTable, setAsTable] = useState(false);
         const [picked, setPicked] = useState('');
-        const [shareState, setShareState] = useState('');
-        const table = seriesTable(week, doneSeries, { unkeptCount: 2 });
+        const table = seriesTable(week, doneSeries, String, since);
 
         return (
           <main aria-label="图表展示">
             <div className="preview-grid">
               <section className="preview-tile" style={{ '--cols': 12 }}>
                 <header>
-                  <h2>关键数字与状态分布</h2>
-                  <span className="preview-side"><ScaleKey /></span>
+                  <h2>关键数字</h2>
                 </header>
                 <div className="preview-kpis">
                   <div className="preview-kpi">
@@ -142,26 +140,16 @@ const showcaseScript = buildSync({
                     <span>手上的票</span>
                     <div className="preview-kpi-row">
                       <strong>9</strong>
-                      <Sparkline values={[7, 8, 9, 8, 10, 9, 9]} label="手上的票趋势" width={96} height={34} color="c2" />
+                      <Sparkline values={[7, 8, 9, 8, 10, 9, 9]} label="手上的票趋势" width={96} height={34} />
                     </div>
                   </div>
                   <div className="preview-kpi">
                     <span>智能体跑了</span>
                     <div className="preview-kpi-row">
                       <strong>48</strong>
-                      <Sparkline values={[5, 8, 6, 9, 7, 6, 7]} label="运行趋势" width={96} height={34} color="c3" />
+                      <Sparkline values={[5, 8, 6, 9, 7, 6, 7]} label="运行趋势" width={96} height={34} />
                     </div>
                   </div>
-                </div>
-                <div style={{ marginTop: 12 }}>
-                  <ShareBar
-                    items={[
-                      { key: 'done', label: '完成', count: 25, tone: 'done', pressed: shareState === 'done', onClick: () => setShareState('done') },
-                      { key: 'doing', label: '在做', count: 6, tone: 'doing', pressed: shareState === 'doing', onClick: () => setShareState('doing') },
-                      { key: 'wait', label: '等人', count: 3, tone: 'wait', pressed: shareState === 'wait', onClick: () => setShareState('wait') },
-                      { key: 'queued', label: '排队', count: 5, tone: 'queued', pressed: shareState === 'queued', onClick: () => setShareState('queued') },
-                    ]}
-                  />
                 </div>
               </section>
 
@@ -181,7 +169,7 @@ const showcaseScript = buildSync({
                   <ColumnsChart
                     rows={week}
                     series={doneSeries}
-                    unkeptBefore={since}
+                    since={since}
                     label="每天完成"
                     height={220}
                     onSelect={row => setPicked(row.title ?? row.label)}
@@ -254,7 +242,7 @@ const showcaseScript = buildSync({
 
               <section className="preview-tile" style={{ '--cols': 6 }}>
                 <header>
-                  <h2>用哪个 Harness 与最近几次</h2>
+                  <h2>最近几次与图例</h2>
                   <span className="preview-side">
                     <ChartLegend
                       items={[
@@ -266,32 +254,16 @@ const showcaseScript = buildSync({
                     />
                   </span>
                 </header>
-                <MixBars
-                  rows={[
-                    {
-                      name: '写代码',
-                      segments: [
-                        { label: 'Antigravity', value: 11, color: 'c4' },
-                        { label: 'Claude Code', value: 6, color: 'c1' },
-                        { label: 'Pi', value: 3, color: 'c3' },
-                      ],
-                    },
-                    {
-                      name: '代码审查',
-                      segments: [
-                        { label: 'Codex', value: 14, color: 'c2' },
-                        { label: 'Claude Code', value: 3, color: 'c1' },
-                      ],
-                    },
-                  ]}
-                />
-                <div style={{ marginTop: 14, display: 'flex', alignItems: 'center', gap: 12 }}>
-                  <span>依赖巡检最近 8 次</span>
-                  <RecentTicks items={ticks} label="依赖巡检最近 8 次" />
+                <div style={{ display: 'grid', gap: 14 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+                    <span>依赖巡检最近 8 次</span>
+                    <RecentTicks items={ticks} label="依赖巡检最近 8 次" />
+                  </div>
+                  <ChartLegend items={[{ color: 'c1', label: '派活', kind: 'line' }, { label: '写信', kind: 'dots' }]} />
                 </div>
               </section>
             </div>
-            <p className="preview-status" data-picked="">{picked || shareState || 'ready'}</p>
+            <p className="preview-status" data-picked="">{picked || 'ready'}</p>
           </main>
         );
       }
@@ -372,8 +344,8 @@ test('chart and table views show the same numbers and unkept cells, and marks su
   await expect(rows.nth(2).locator('td')).toHaveText(['4', '3']);
   await expect(rows.nth(6).locator('td')).toHaveText(['5', '6']);
 
-  await page.getByRole('button', { name: /25\s*完成/ }).click();
-  await expect(page.getByRole('button', { name: /25\s*完成/ })).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: /团队·商城前端/ }).click();
+  await expect(page.locator('[data-picked]')).toHaveText('商城前端');
 });
 
 for (const theme of ['light', 'dark', 'mist'] as const) {
@@ -393,10 +365,12 @@ for (const theme of ['light', 'dark', 'mist'] as const) {
     ];
     let htmlCount = 0;
     for (const target of htmlTargets) {
+      await target.scrollIntoViewIfNeeded();
       const found = (await contrasts(target)).filter(item => item.text.length > 0);
       htmlCount += found.length;
       expect(found.filter(item => item.ratio < 4.5), `html ${theme}`).toEqual([]);
     }
+    await page.evaluate(() => window.scrollTo(0, 0));
     expect(htmlCount).toBeGreaterThan(10);
 
     const svgContrasts = await svgTextContrasts(page);

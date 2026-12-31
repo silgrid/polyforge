@@ -5,35 +5,17 @@ import { toneVar } from './colors.ts';
 import type { ChartTone } from './colors.ts';
 import './charts.css';
 
-export interface ChartTipRow {
-  tone?: ChartTone;
-  label: string;
-  value: string;
-}
-
-export interface ChartTip {
-  title: string;
-  rows?: ChartTipRow[];
-  foot?: string;
-}
-
-interface TipState {
-  tip: ChartTip;
-  x: number;
-  y: number;
-}
+export interface ChartTipRow { tone?: ChartTone; label: string; value: string }
+export interface ChartTip { title: string; rows?: ChartTipRow[]; foot?: string }
+export interface TipState { tip: ChartTip; x: number; y: number }
 
 export function useChartTip() {
   const [state, setState] = useState<TipState | null>(null);
-
   const hide = useCallback(() => setState(null), []);
 
   const move = useCallback((tip: ChartTip) => (event: PointerEvent) => {
-    if (event.pointerType === 'touch') {
-      setState(null);
-      return;
-    }
-    setState({ tip, x: event.clientX, y: event.clientY });
+    if (event.pointerType === 'touch') setState(null);
+    else setState({ tip, x: event.clientX, y: event.clientY });
   }, []);
 
   const focus = useCallback((tip: ChartTip) => (event: FocusEvent<Element>) => {
@@ -44,33 +26,27 @@ export function useChartTip() {
 
   useEffect(() => {
     if (!state) return;
-    const onScroll = () => setState(null);
-    window.addEventListener('scroll', onScroll, true);
-    return () => window.removeEventListener('scroll', onScroll, true);
+    const clear = () => setState(null);
+    window.addEventListener('scroll', clear, true);
+    return () => window.removeEventListener('scroll', clear, true);
   }, [state]);
 
-  const bind = useCallback((tip?: ChartTip) => {
-    if (!tip) return {};
-    return {
-      onPointerMove: move(tip),
-      onPointerLeave: hide,
-      onFocus: focus(tip),
-      onBlur: hide,
-    };
-  }, [focus, hide, move]);
+  const bind = useCallback((tip?: ChartTip) => (
+    tip ? { onPointerMove: move(tip), onPointerLeave: hide, onFocus: focus(tip), onBlur: hide } : {}
+  ), [focus, hide, move]);
 
-  return { state, bind, hide };
+  return { state, bind };
 }
 
 export function ChartBubble({ state }: { state: TipState | null }) {
   const ref = useRef<HTMLDivElement>(null);
-  const [pos, setPos] = useState<{ left: number; top: number }>({ left: -9999, top: -9999 });
+  const [pos, setPos] = useState({ left: -9999, top: -9999 });
 
   useLayoutEffect(() => {
     if (!state || !ref.current) return;
     const rect = ref.current.getBoundingClientRect();
-    const rightSpace = state.x + 14 + rect.width <= window.innerWidth - 8;
-    const left = Math.max(8, rightSpace ? state.x + 14 : state.x - rect.width - 14);
+    const fitsRight = state.x + 14 + rect.width <= window.innerWidth - 8;
+    const left = Math.max(8, fitsRight ? state.x + 14 : state.x - rect.width - 14);
     const top = Math.max(8, Math.min(state.y + 14, window.innerHeight - rect.height - 8));
     setPos({ left, top });
   }, [state]);
