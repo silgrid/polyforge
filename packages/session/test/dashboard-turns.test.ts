@@ -3,9 +3,10 @@ import { appendFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFile
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
-import type { HarnessAccounts, HarnessQuota } from '@polyforge/contract';
+import type { HarnessQuota } from '@polyforge/contract';
 import {
   SessionStore,
+  createHarnessAccounts,
   dashboardQuota,
   dashboardTimers,
   dashboardTurns,
@@ -302,20 +303,77 @@ test('dashboardTimers handles running, broken, handover chain tail, deleted sess
   assert.equal(failureReasonOf(snapshot.records, 'deleted-timer-session', snapshot.chains), 'quota');
 });
 
-test('dashboardQuota collects signed-in and recorded accounts across harnesses', async () => {
-  const accountsByHarness: Record<string, HarnessAccounts> = {
-    claude: {
-      accounts: [
-        { id: 'work', state: 'signed-in', name: 'Claude 工作号' },
-        { id: 'empty', state: 'signed-out', name: '未登录号' },
-      ],
+test('dashboardTimers keeps open timer runs started before the window but drops older broken ones', t => {
+  const f = openFixture(t);
+  const waitingSession = f.store.create('claude', f.cwd, {
+    agent: { id: 'duty', name: '值班看护', prompt: '' },
+    timer: 't-wait',
+  });
+  f.setCreatedAt(waitingSession, NOW - 2 * DAY);
+  f.addTurn({
+    turn: 'timer-waiting',
+    session: waitingSession.id,
+    harness: 'claude',
+    at: NOW - 30 * HOUR,
+    openedBy: 'timer',
+    timer: 't-wait',
+    agent: 'duty',
+  });
+
+  const runningSession = f.store.create('codex', f.cwd, {
+    agent: { id: 'sync', name: '同步巡检', prompt: '' },
+    timer: 't-run',
+  });
+  f.setCreatedAt(runningSession, NOW - 2 * DAY);
+  f.addTurn({
+    turn: 'timer-running',
+    session: runningSession.id,
+    harness: 'codex',
+    at: NOW - 26 * HOUR,
+    openedBy: 'timer',
+    timer: 't-run',
+    agent: 'sync',
+  });
+
+  const oldBroken = f.store.create('pi', f.cwd, {
+    agent: { id: 'stale', name: '旧巡检', prompt: '' },
+    timer: 't-broken',
+  });
+  f.setCreatedAt(oldBroken, NOW - 3 * DAY);
+  f.addTurn({
+    turn: 'timer-old-broken',
+    session: oldBroken.id,
+    harness: 'pi',
+    at: NOW - 28 * HOUR,
+    openedBy: 'timer',
+    timer: 't-broken',
+    agent: 'stale',
+  });
+
+  const reply = dashboardTimers(
+    {
+      ...makeSource(f.state, f.store, {
+        liveState: id => (id === waitingSession.id ? 'awaiting' : id === runningSession.id ? 'running' : undefined),
+      }),
+      timerName: () => undefined,
     },
-    codex: {
-      accounts: [{ id: 'default', state: 'signed-in', detail: 'dev@example.com · Plus' }],
-    },
-    antigravity: {
-      accounts: [{ id: 'default', state: 'signed-in' }],
-    },
+    { from: NOW - 12 * HOUR, to: NOW },
+  );
+
+  assert.deepEqual(
+    reply.runs.map(item => ({ id: item.id, state: item.state })),
+    [
+      { id: 'timer-running', state: 'running' },
+      { id: 'timer-waiting', state: 'waiting' },
+    ],
+  );
+});
+
+test('dashboardQuota reads saved quotas and account names without querying CLI providers', () => {
+  const namesByHarness: Record<string, Readonly<Record<string, string>>> = {
+    claude: { work: 'Claude 工作号', empty: '未登录号' },
+    codex: {},
+    antigravity: {},
   };
   const quotaByHarness: Record<string, HarnessQuota> = {
     claude: {
@@ -329,7 +387,13 @@ test('dashboardQuota collects signed-in and recorded accounts across harnesses',
         },
       },
     },
-    codex: { supported: true, interval: 30, accounts: {} },
+    codex: {
+      supported: true,
+      interval: 30,
+      accounts: {
+        backup: { status: 'failed', checkedAt: '2026-12-31T11:55:00.000Z', meters: [] },
+      },
+    },
     antigravity: {
       supported: true,
       interval: 30,
@@ -339,8 +403,8 @@ test('dashboardQuota collects signed-in and recorded accounts across harnesses',
     },
   };
 
-  const reply = await dashboardQuota({
-    accounts: { list: async harness => accountsByHarness[harness]! },
+  const reply = dashboardQuota({
+    accounts: { names: harness => namesByHarness[harness] ?? {} },
     quota: { read: harness => quotaByHarness[harness]! },
   });
 
@@ -359,8 +423,34 @@ test('dashboardQuota collects signed-in and recorded accounts across harnesses',
     },
     {
       harness: 'codex',
-      account: 'default',
-      name: 'dev@example.com · Plus',
+      account: 'backup',
+      name: 'backup',
+      quota: quotaByHarness.codex!.accounts.backup,
     },
   ]);
+
+  let cliCalled = false;
+  const provider = (names: Record<string, string>) => ({
+    name: 'fixture',
+    read: async () => {
+      cliCalled = true;
+      throw new Error('must not run CLI');
+    },
+    signIn: () => { throw new Error('unused'); },
+    several: { load: () => ({ names }), save: () => {}, create: () => {} },
+  });
+  const harnessAccounts = createHarnessAccounts(
+    {
+      claude: provider({ work: 'Claude 工作号' }),
+      antigravity: provider({}),
+      codex: provider({}),
+    },
+    () => true,
+  );
+  const fromService = dashboardQuota({
+    accounts: harnessAccounts,
+    quota: { read: harness => quotaByHarness[harness]! },
+  });
+  assert.equal(cliCalled, false);
+  assert.deepEqual(fromService, reply);
 });

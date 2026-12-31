@@ -247,10 +247,30 @@ function hubAnswer(hubs, cell, method, path, query, body) {
       return [200, message];
     }
   }
+  if (method === 'GET' && path === '/api/v1/dashboard/work-items') {
+    const mine = query.get('mine');
+    const operated = row => Boolean(row.session_machine) && row.session_machine === hubs.beats[cell]?.machine_id;
+    const owned = row => !mine || ((mine === 'reported' || mine === 'any') && row.reporter === owner) ||
+      ((mine === 'assigned' || mine === 'any') && row.assignee === owner) || ((mine === 'ran' || mine === 'any') && operated(row));
+    const items = cell !== 'default' ? [] : hubs.items.filter(owned).map(row => ({
+      id: row.id, slug: row.slug, goal: row.goal, project: row.project, status: row.status,
+      created_at: row.created_at, updated_at: row.updated_at,
+      ...(row.session_started_at ? { started_at: row.session_started_at } : {}),
+      ...(row.reporter ? { reporter: row.reporter } : {}),
+      ...(row.assignee ? { assignee: row.assignee } : {}),
+      ...(row.bundle_name ? { bundle_name: row.bundle_name } : {}),
+    }));
+    return [200, { me: owner, people: { [owner]: 'E2E', [peer]: displayNames[peer] }, projects: projects.map(p => p.name), before: {}, items }];
+  }
+  if (method === 'GET' && path === '/api/v1/dashboard/links') {
+    return [200, { people: [{ id: owner, name: 'E2E', busy: 0 }], nodes: [], starts: [], letters: [] }];
+  }
+  if (method === 'GET' && path === '/api/v1/agents') return [200, { agents: [] }];
   if (method === 'GET' && path === '/api/v1/conversations') return [200, { conversations: [] }];
   if (method === 'PUT' && path === '/api/v1/machines/agents') return [200, { refused: [] }];
   if (method === 'GET' && path === '/api/v1/agent-conversations') return [200, { conversations: [] }];
   if (method === 'GET' && path === '/api/v1/jira') return [200, { connected: false }];
+  if (method === 'GET' && path === '/api/v1/shares') return [200, { items: [] }];
   if (method === 'GET' && /^\/api\/v1\/projects\/[^/]+\/jira$/.test(path)) return [200, {}];
   if (cell === 'default' && method === 'POST' && path === progressPath && !query.size &&
       body === JSON.stringify({ work_item: workRow.id })) return missing(`progress for ${workRow.id}`);
@@ -1315,134 +1335,66 @@ async function run() {
       !line.startsWith('default POST /api/v1/machines/heartbeat ') && !line.startsWith(`default POST /api/v1/work-items/${localItem.id}/session-verify `));
     const rail = page.getByRole('complementary', { name: '会话导航', exact: true });
     const dash = page.getByRole('main', { name: '大盘', exact: true });
-    const dashTab = name => dash.getByRole('navigation', { name: 'AIHub 子页', exact: true }).getByRole('button', { name, exact: true });
-    const metric = name => dash.getByRole('region', { name, exact: true }).locator('.dash-metric-value');
-    const lens = dash.getByRole('group', { name: '视角', exact: true });
-    const dashList = dash.getByRole('table', { name: '执行列表', exact: true });
-    const dashRows = dashList.locator('tbody tr:not(.dash-group)');
-    const dashStatus = name => dash.getByRole('group', { name: '状态', exact: true }).getByRole('button', { name });
-    const pager = dash.locator('.pf-pager');
-    const dashSettings = page.getByRole('dialog', { name: '设置', exact: true });
-    const dashSettingsAt = dashSettings.getByRole('navigation', { name: '设置分类', exact: true }).locator('[aria-current="page"]');
-    const dashSettingsTab = dashSettings.getByRole('tablist').locator('[aria-selected="true"]');
-    const expectReadOnly = async () => {
-      await check(dash.locator('.dash-loading')).toHaveCount(0);
-      await check(dash.locator('.dash-op')).toHaveCount(0);
-      await check(dash.getByRole('button', { name: /保存|删除|添加|新建|编辑|修改|创建|提交/ })).toHaveCount(0);
+    const dashNav = name => dash.getByRole('navigation', { name: '大盘', exact: true }).getByRole('button', { name: new RegExp(`^${name}`) });
+    const expectCleanDash = async () => {
       const text = await dash.innerText();
-      for (const word of ['工作站', '客户端', '宿主机', 'Cell']) assert.ok(!text.includes(word), `the AIHub page says ${word}`);
+      for (const word of ['工作站', '客户端', '宿主机', 'Cell']) assert.ok(!text.includes(word), `the dashboard says ${word}`);
     };
 
     await rail.getByRole('button', { name: '大盘', exact: true }).click();
-    await check(dash.getByRole('combobox', { name: 'AIHub', exact: true })).toHaveValue('default');
-    await check(dash.getByText('以 E2E 身份（管理员）')).toBeVisible();
-    await check(lens.getByRole('button', { name: '运维视角', exact: true })).toHaveAttribute('aria-pressed', 'true');
-    await check(dashTab('运行态势')).toHaveAttribute('aria-current', 'page');
-    await check(metric('运行中')).toHaveText('27');
-    await check(metric('排队深度')).toHaveText('2');
-    await check(metric('排队已等待')).toHaveText(/^p50 1\d 分钟$/);
-    await check(dash.getByRole('region', { name: '排队已等待', exact: true })).toContainText(/p95 4\d 分钟/);
-    await check(metric('等待答复')).toHaveCount(0);
-    await check(metric('机器失联')).toHaveText('1');
-    const attention = dash.getByRole('region', { name: /^需要关注/ });
-    await check(attention.getByRole('heading')).toHaveText('需要关注（3）');
-    await check(attention.locator('.dash-row .dash-ref')).toHaveText(['#310', '#311', '#301']);
-    await check(attention.locator('li').nth(0).locator('.pf-tag')).toHaveText(['持有机器已失联', '暂停']);
-    await check(attention.locator('li').nth(1).locator('.pf-tag')).toHaveText(['搁置']);
-    await check(attention.locator('li').nth(2).locator('.pf-tag')).toHaveText(['暂停']);
-    const byProject = dash.getByRole('region', { name: '项目分布', exact: true }).getByRole('row', { name: /^polyforge/ });
-    await check(byProject.getByRole('cell')).toHaveText(['27', '2', '1', '已绑定']);
-    await expectReadOnly();
+    await check(dashNav('总览')).toHaveAttribute('aria-current', 'page');
+    await expect.poll(() => dashReads.includes('GET /api/dashboard/tickets')).toBe(true);
+    await expect.poll(() => dashReads.includes('GET /api/dashboard/runs')).toBe(true);
+    await expect.poll(() => dashReads.includes('GET /api/dashboard/work')).toBe(true);
+    await expectCleanDash();
 
-    await dashTab('执行').click();
-    await check(dashStatus(/^运行中/)).toHaveText('运行中 27');
-    await check(dashRows).toHaveCount(25);
-    await check(pager.locator('span')).toHaveText('第 1–25 条，共 27 条');
-    await check(dashList.locator('td[data-label="机器"]').filter({ hasText: remoteMachine })).toHaveCount(25);
-    await check(dashRows.first().locator('td[data-label="步骤"]')).toHaveText('—');
-    await pager.getByRole('button', { name: '下一页', exact: true }).click();
-    await check(pager.locator('span')).toHaveText('第 26–27 条，共 27 条');
-    await check(dashRows).toHaveCount(2);
-    await check(dashList.getByRole('row', { name: /#301/ })).toHaveCount(0);
-    await check(dashList.getByRole('row', { name: /#286/ })).toBeVisible();
-    const runningReads = hubs.requests.slice(dashMark).filter(line => line.startsWith('default GET /api/v1/work-items?'))
-      .map(line => new URL(line.split(' ')[2], 'http://hub.invalid').searchParams).filter(query => query.get('status') === 'running');
-    assert.deepEqual([...new Set(runningReads.map(query => `limit=${query.get('limit')} after=${query.get('after')}`))], ['limit=200 after=null']);
-    assert.ok(hubs.requests.slice(dashMark).some(line => line.startsWith('default GET /api/v1/fleet/live')), 'the page read the live view');
-    await pager.getByRole('button', { name: '上一页', exact: true }).click();
-    await check(dashRows).toHaveCount(25);
-    await expectReadOnly();
-    await dashStatus(/^暂停/).click();
-    await check(dashRows).toHaveCount(2);
-    await check(dashRows.locator('.dash-ref')).toHaveText(['#310', '#301']);
-    await check(dashRows.locator('td[data-label="机器"]')).toHaveText([staleMachine, stationMachine]);
-    await check(dashRows.locator('.pf-tag')).toHaveText(['失联']);
-    await dashStatus(/^搁置/).click();
-    await check(dashRows.locator('.dash-ref')).toHaveText(['#311']);
-    await check(dashRows.first().locator('td[data-label="机器"]')).toHaveText('—');
-    await dashStatus(/^就绪/).click();
-    await check(dashStatus(/^就绪/)).toHaveText('就绪（可执行） 2');
-    await check(dashRows.locator('.dash-ref')).toHaveText(['#313', '#312']);
-    await expectReadOnly();
+    await dashNav('工单').click();
+    await check(dashNav('工单')).toHaveAttribute('aria-current', 'page');
+    await check(dash.getByText('本机认领后暂停')).toBeVisible();
+    await dash.getByRole('button', { name: /本机认领后暂停/ }).click();
+    await check(dash.getByRole('button', { name: '看票的内容', exact: true })).toBeVisible();
+    await dash.getByRole('button', { name: '看票的内容', exact: true }).click();
+    await check(dash.getByText('大盘端到端的工单。')).toBeVisible();
+    await dash.getByRole('button', { name: '关闭', exact: true }).click();
+    await expectCleanDash();
 
-    await dashTab('执行池').click();
-    const machines = dash.getByRole('table', { name: '机器', exact: true });
+    await dashNav('任务').click();
+    await check(dashNav('任务')).toHaveAttribute('aria-current', 'page');
+    await dashNav('智能体').click();
+    await check(dashNav('智能体')).toHaveAttribute('aria-current', 'page');
+    await dashNav('协作').click();
+    await check(dashNav('协作')).toHaveAttribute('aria-current', 'page');
+    await dash.getByRole('button', { name: '全队', exact: true }).click();
+    await expect.poll(() => dashReads.includes('GET /api/dashboard/team')).toBe(true);
+    await expect.poll(() => dashReads.includes('GET /api/dashboard/agents')).toBe(true);
+    await dashNav('团队').click();
+    await check(dashNav('团队')).toHaveAttribute('aria-current', 'page');
+    await dashNav('用量').click();
+    await check(dashNav('用量')).toHaveAttribute('aria-current', 'page');
+    await expect.poll(() => dashReads.includes('GET /api/dashboard/usage')).toBe(true);
+    await expectCleanDash();
+
+    await rail.getByRole('button', { name: '设置', exact: true }).click();
+    const dashSettings = page.getByRole('dialog', { name: '设置', exact: true });
+    await pickSettings(page, 'AIHub', 'default');
+    await settingsPage(page).getByRole('tab', { name: '执行池', exact: true }).click();
+    const machines = settingsPage(page).getByRole('table', { name: '机器', exact: true });
     const machineRow = id => machines.getByRole('row').filter({ has: page.getByRole('rowheader', { name: id, exact: true }) });
-    await check(dash.locator('.dash-summary')).toContainText('3 台机器 · 失联 1');
     await check(machineRow(staleMachine).locator('td[data-label="心跳"]')).toHaveText(/^失联 /);
-    await check(machineRow(remoteMachine).locator('td[data-label="正在执行"]')).toHaveText('26 张 ›');
-    await expectReadOnly();
-    await check(machineRow(stationMachine).getByRole('button', { name: /张 ›$/ })).toHaveCount(0);
-    await machineRow(remoteMachine).getByRole('button', { name: '26 张 ›', exact: true }).click();
-    await check(dashTab('执行')).toHaveAttribute('aria-current', 'page');
-    await check(pager.locator('span')).toHaveText('第 1–25 条，共 26 条');
-    await check(dashList.getByRole('row', { name: /#286/ })).toHaveCount(0);
-    await dash.getByRole('button', { name: `清除「仅看：机器：${remoteMachine}」`, exact: true }).click();
-    await check(pager.locator('span')).toHaveText('第 1–25 条，共 27 条');
-
-    await dashTab('项目').click();
-    await dash.getByRole('navigation', { name: '项目列表', exact: true }).getByRole('button', { name: /^polyforge/ }).click();
-    const projectDetail = dash.getByRole('region', { name: '项目详情', exact: true });
-    await check(projectDetail).toContainText('我的角色 维护者 · 成员 1 · 仓库 0');
-    await check(projectDetail.locator('.dash-bind .dash-good')).toHaveText(project);
-    await check(projectDetail.getByRole('heading', { name: '最近工单（20）', exact: true })).toBeVisible();
-    await expectReadOnly();
-    await projectDetail.getByRole('button', { name: '去设置 › 项目', exact: true }).click();
-    await check(dashSettingsAt).toHaveAttribute('data-settings-page', 'projects');
-    const dashProjectPage = settingsPage(page);
-    await check(dashProjectPage.getByRole('heading', { name: 'polyforge', exact: true })).toBeVisible();
-    await check(dashProjectPage.getByRole('tablist', { name: 'polyforge 设置', exact: true }).getByRole('tab', { name: '概况', exact: true }))
-      .toHaveAttribute('aria-selected', 'true');
-    await dashSettings.getByRole('button', { name: '关闭设置', exact: true }).click();
-    await dash.getByRole('button', { name: '管理 AIHub 连接 ›', exact: true }).click();
-    await check(dashSettingsAt).toHaveAttribute('data-settings-page', 'cells');
-    await check(dashSettingsTab).toHaveText('项目');
+    await check(machineRow(remoteMachine).locator('td[data-label="正在执行"]')).toHaveText('26 张');
     await dashSettings.getByRole('button', { name: '关闭设置', exact: true }).click();
 
-    await dashTab('运行态势').click();
-    await lens.getByRole('button', { name: '只看我的', exact: true }).click();
-    await check(lens.getByRole('button', { name: '只看我的', exact: true })).toHaveAccessibleDescription('我提的、指派给我的、在我的机器上跑的。');
-    await check(metric('我的运行中')).toHaveText('2');
-    await check(metric('我的就绪')).toHaveText('1');
-    await check(metric('待我答复')).toHaveCount(0);
-    await expectReadOnly();
-    await lens.getByRole('button', { name: '运维视角', exact: true }).click();
-    await check(metric('运行中')).toHaveText('27');
-
-    await dashTab('执行').click();
-    await dashStatus(/^暂停/).click();
-    await dashList.getByRole('row', { name: /#301/ }).getByRole('button').click();
-    const dashDetail = dash.getByRole('region', { name: '工单详情', exact: true });
-    await check(dashDetail.getByRole('heading', { level: 3 })).toHaveText('#301 本机认领后暂停');
-    await check(dashDetail.locator('.dash-detail-head .pf-tag')).toHaveText('已暂停');
-    await check(dashDetail).toContainText('大盘端到端的工单。');
-    await check(dashDetail.locator('.dash-relay').getByRole('button', { name: '读取一次进度', exact: true })).toBeVisible();
-    await expectReadOnly();
     page.off('request', noteDashRead);
-    assert.deepEqual([...new Set(dashReads)].sort(), ['GET /api/dashboard', 'GET /api/dashboard/active', 'GET /api/dashboard/item',
-      'GET /api/dashboard/machines', 'GET /api/dashboard/project']);
+    for (const call of dashReads) assert.match(call, /^GET \/api\/dashboard\//, call);
+    const readPaths = new Set(dashReads);
+    for (const expected of ['GET /api/dashboard/runs', 'GET /api/dashboard/turns', 'GET /api/dashboard/quota',
+      'GET /api/dashboard/tasks', 'GET /api/dashboard/links', 'GET /api/dashboard/tickets', 'GET /api/dashboard/work',
+      'GET /api/dashboard/ticket', 'GET /api/dashboard/team', 'GET /api/dashboard/usage', 'GET /api/dashboard/agents',
+      'GET /api/dashboard/item', 'GET /api/dashboard/machines', 'GET /api/dashboard/live']) {
+      assert.ok(readPaths.has(expected), `missing ${expected} in ${[...readPaths].sort().join(', ')}`);
+    }
     assert.deepEqual(hubWrites(), []);
-    console.log('PASS the AIHub page reads this station\'s AIHub: 运行态势, 执行 with the live view, 执行池, 项目, both lenses and 去设置, GET only');
+    console.log('PASS the dashboard reads all local and AIHub endpoints and Settings › AIHub › 执行池 shows machines and live status, GET only');
 
     const writesBefore = hubWrites().length;
     const answerMark = hubs.requests.length;

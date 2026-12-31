@@ -1,7 +1,9 @@
+import type { MouseEvent } from 'react';
 import type { ChartRow, ChartSeries } from './buckets.ts';
 import { toneVar } from './colors.ts';
 import { BandPlot } from './PlotChrome.tsx';
 import { round1, roundedTopPath } from './scale.ts';
+import type { ChartTip } from './Tooltip.tsx';
 import './charts.css';
 
 export interface ColumnsChartProps {
@@ -14,7 +16,9 @@ export interface ColumnsChartProps {
   keptSince?: number;
   format?: (value: number) => string;
   axisFormat?: (value: number) => string;
+  tipOf?: (row: ChartRow, index: number) => ChartTip;
   onSelect?: (row: ChartRow, index: number) => void;
+  onSelectSegment?: (row: ChartRow, index: number, seriesIndex: number) => void;
 }
 
 export function ColumnsChart({
@@ -27,7 +31,9 @@ export function ColumnsChart({
   keptSince,
   format = String,
   axisFormat,
+  tipOf,
   onSelect,
+  onSelectSegment,
 }: ColumnsChartProps) {
   const totals = rows.map((_, i) => {
     const nums = series.map(one => one.values[i] ?? 0);
@@ -46,6 +52,7 @@ export function ColumnsChart({
       format={format}
       axisFormat={axisFormat}
       skipLeadingNullZones
+      tipOf={tipOf}
       onSelect={onSelect}
       renderZone={(rowIndex, { frame, band, cells, xAt }) => {
         const thick = Math.min(24, Math.max(3, band * (beside ? 0.7 : 0.58)));
@@ -60,17 +67,24 @@ export function ColumnsChart({
               const value = rowCells[sIndex]!.value ?? 0;
               if (!value) return null;
               const fill = toneVar(one.color);
+              const segProps = onSelectSegment ? {
+                'data-series': one.name,
+                onClick: (event: MouseEvent<SVGElement>) => {
+                  event.stopPropagation();
+                  onSelectSegment(rows[rowIndex]!, rowIndex, sIndex);
+                },
+              } : {};
               if (beside) {
                 const each = (thick - 2 * (series.length - 1)) / series.length;
                 const x = mid - thick / 2 + sIndex * (each + 2);
                 const y = frame.y(value);
-                return <path key={one.name} d={roundedTopPath(x, y, each, frame.bottom - y, 4)} fill={fill} />;
+                return <path key={one.name} d={roundedTopPath(x, y, each, frame.bottom - y, 4)} fill={fill} {...segProps} />;
               }
               const y = frame.y(base + value);
               const high = Math.max(1, frame.y(base) - y - (base > 0 ? 2 : 0));
               base += value;
               if (sIndex === topIndex) {
-                return <path key={one.name} d={roundedTopPath(mid - thick / 2, y, thick, high, 4)} fill={fill} />;
+                return <path key={one.name} d={roundedTopPath(mid - thick / 2, y, thick, high, 4)} fill={fill} {...segProps} />;
               }
               return (
                 <rect
@@ -80,6 +94,7 @@ export function ColumnsChart({
                   width={round1(thick)}
                   height={round1(high)}
                   fill={fill}
+                  {...segProps}
                 />
               );
             })}

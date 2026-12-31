@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import type {
+  AccountQuota,
   AgentRun,
   AgentsReply,
   DashTicket,
@@ -16,12 +17,16 @@ import type {
   TeamReply,
   TicketsReply,
   TicketWork,
+  TurnRow,
   TurnsReply,
+  UsageReply,
   WorkReply,
 } from '@polyforge/contract';
 import type { HostError, OpenWorkItem } from '@polyforge/ui/kit/browser';
 import type { DashboardRange, DashboardScope, DashboardTab, SettingsPage, SettingsTarget } from '@polyforge/ui/kit/state';
 import type { AgentContact } from './AgentsPage.tsx';
+import type { TimeBucket } from './charts/buckets.ts';
+import { idleDays } from './words.ts';
 
 export type DashboardPage = DashboardTab;
 export type { DashboardRange, DashboardScope };
@@ -38,6 +43,8 @@ export const dashboardPages: readonly PageSpec[] = [
   { id: 'tasks', label: '任务', localOnly: true },
   { id: 'agents', label: '智能体', localOnly: true },
   { id: 'links', label: '协作' },
+  { id: 'team', label: '团队' },
+  { id: 'usage', label: '用量', localOnly: true },
 ];
 
 export const rangeChoices: readonly { id: DashboardRange; label: string }[] = [
@@ -50,6 +57,8 @@ export const scopeChoices: readonly { id: DashboardScope; label: string }[] = [
   { id: 'mine', label: '我的' },
   { id: 'team', label: '全队' },
 ];
+
+export const failReasonOrder: readonly FailReason[] = ['rate', 'quota', 'signin', 'timeout', 'other'];
 
 export const failReasonLabels: Readonly<Record<FailReason, string>> = {
   rate: '限流',
@@ -69,13 +78,197 @@ export const runStateLabels: Readonly<Record<RunState, string>> = {
   broken: '中途断了',
 };
 
-const DAY_MS = 24 * 60 * 60_000;
+export function runStatusText(run: Pick<AgentRun, 'state' | 'why'>): string {
+  if (!run.state) return '没记';
+  if (run.state === 'failed' && run.why) return `没做成 · ${failReasonLabels[run.why]}`;
+  return runStateLabels[run.state];
+}
+
+export function isLiveRun(run: Pick<AgentRun, 'state'>): boolean {
+  return run.state === 'running' || run.state === 'awaiting' || run.state === 'background';
+}
+
+export function turnEnd(turn: Pick<TurnRow, 'at' | 'end'> & { state?: RunState }, now: number): number {
+  return turn.end ?? (isLiveRun(turn) ? now : turn.at);
+}
+
+export function waitingSince(sessions: readonly DashboardWaitingSession[]): ReadonlyMap<string, number> {
+  const since = new Map<string, number>();
+  for (const session of sessions) {
+    if (session.at !== undefined) since.set(session.id, session.at);
+  }
+  return since;
+}
+
+export const waitingAskKeys = (asks: readonly DashboardWaitingAsk[]): Set<string> =>
+  new Set(asks.map(ask => `${ask.profile}/${ask.wi}`));
+
+export function hasWaitingAsk(askKeys: ReadonlySet<string>, hub: string, ticket: Pick<DashTicket, 'id' | 'slug'>): boolean {
+  return askKeys.has(`${hub}/${ticket.id}`) || askKeys.has(`${hub}/${ticket.slug}`);
+}
+
+export function ticketEffectiveAt(ticket: Pick<DashTicket, 'at'>, work?: Pick<TicketWork, 'wait'>, hasAsk = false): DashTicket['at'] {
+  return ticket.at === 'doing' && (hasAsk || Boolean(work?.wait)) ? 'waiting' : ticket.at;
+}
+
+export function stepMeta(
+  entry: Pick<DrawerTicketEntry, 'ticket' | 'work' | 'people' | 'me'>,
+  now: number,
+  hasAsk = false,
+): { effectiveAt: DashTicket['at']; idleDays: number; stepText: string; stepTone?: 'wait' | 'idle' } {
+  const { ticket, work, people, me } = entry;
+  const effectiveAt = ticketEffectiveAt(ticket, work, hasAsk);
+  const idle = idleDays(ticketMovedAt(ticket, work), effectiveAt, now);
+  if (effectiveAt === 'queued') return { effectiveAt, idleDays: 0, stepText: '排队' };
+  if (effectiveAt === 'done') return { effectiveAt, idleDays: 0, stepText: '已完成' };
+  if (effectiveAt === 'canceled') return { effectiveAt, idleDays: 0, stepText: '已取消' };
+  if (effectiveAt === 'failed') return { effectiveAt, idleDays: 0, stepText: '失败' };
+  if (effectiveAt === 'waiting') {
+    const owner = ticket.owner ? (people?.[ticket.owner] ?? ticket.owner) : undefined;
+    const mine = me !== undefined && (ticket.owner ?? ticket.reporter) === me;
+    const stepText = hasAsk || work?.wait || mine ? '等你回答' : owner ? `等${owner}` : '等人';
+    return { effectiveAt, idleDays: 0, stepText, stepTone: 'wait' };
+  }
+  const active = work?.steps?.find(step => step.state === 'now' || step.state === 'wait' || step.state === 'failed');
+  const base = ticket.lane === 'session' ? '在做' : (active?.name ?? ticket.step ?? '在做');
+  if (idle > 0) return { effectiveAt, idleDays: idle, stepText: `${base} · ${idle} 天没动`, stepTone: 'idle' };
+  if (work && work.rounds > 1) return { effectiveAt, idleDays: 0, stepText: `${base} · 第 ${work.rounds} 轮` };
+  return { effectiveAt, idleDays: 0, stepText: base };
+}
+
+export function ticketMovedAt(ticket: Pick<DashTicket, 'moved'>, work?: Pick<TicketWork, 'moved'>): number {
+  return Math.max(ticket.moved, work?.moved ?? 0);
+}
+
+export function ticketOwnerName(entry: Pick<DrawerTicketEntry, 'ticket' | 'work' | 'people'>): string | undefined {
+  if (entry.work?.main?.title) return entry.work.main.title;
+  const owner = entry.ticket.owner;
+  return owner ? (entry.people?.[owner] ?? owner) : undefined;
+}
+
+export function isDoneInRange(ticket: Pick<DashTicket, 'at' | 'closed'>, from: number, to: number): boolean {
+  return ticket.at === 'done' && ticket.closed !== undefined && ticket.closed >= from && ticket.closed <= to;
+}
+
+export function summarizeFailuresBy<T>(
+  failed: readonly T[],
+  whyOf: (item: T) => FailReason | undefined,
+  entityOf: (item: T) => { id: string; name: string },
+  options: { includeZero?: boolean; limit?: number; locale?: string } = {},
+) {
+  const { includeZero = false, limit = 4, locale } = options;
+  const totals = new Map<FailReason, number>();
+  const byEntity = new Map<string, { id: string; name: string; count: number; counts: Map<FailReason, number> }>();
+
+  for (const item of failed) {
+    const why: FailReason = whyOf(item) ?? 'other';
+    totals.set(why, (totals.get(why) ?? 0) + 1);
+    const { id, name } = entityOf(item);
+    const entry = byEntity.get(id) ?? { id, name, count: 0, counts: new Map() };
+    entry.count++;
+    entry.counts.set(why, (entry.counts.get(why) ?? 0) + 1);
+    byEntity.set(id, entry);
+  }
+
+  const keys = includeZero ? failReasonOrder : [...totals.keys()];
+  const reasons = keys
+    .map(why => ({ why, count: totals.get(why) ?? 0 }))
+    .sort((a, b) => b.count - a.count || failReasonOrder.indexOf(a.why) - failReasonOrder.indexOf(b.why));
+
+  const topOf = (counts: ReadonlyMap<FailReason, number>): FailReason => {
+    let best: FailReason = 'other';
+    let max = -1;
+    for (const reason of failReasonOrder) {
+      const count = counts.get(reason) ?? 0;
+      if (count > max) {
+        max = count;
+        best = reason;
+      }
+    }
+    return best;
+  };
+
+  const worst = [...byEntity.values()]
+    .map(entry => ({ id: entry.id, name: entry.name, count: entry.count, topWhy: topOf(entry.counts) }))
+    .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, locale))
+    .slice(0, limit);
+
+  return {
+    total: failed.length,
+    topWhy: failed.length > 0 ? reasons[0]!.why : undefined,
+    reasons,
+    worst,
+  };
+}
+
+export function uniqueAgents(work: TicketWork | undefined): { name: string; live: boolean }[] {
+  if (!work?.sessions.length) return [];
+  const map = new Map<string, boolean>();
+  for (const item of work.sessions) {
+    map.set(item.name, Boolean(map.get(item.name) || item.live));
+  }
+  return [...map.entries()].map(([name, live]) => ({ name, live }));
+}
+
+export type HubProblem = {
+  profile: string;
+  name: string;
+  kind: 'down' | 'old';
+  reason: string;
+  refresh?: () => void;
+};
+
+export function collectHubProblems(
+  hubs: readonly HubOption[],
+  slices: readonly HubTicketsSlice[],
+): HubProblem[] {
+  const byProfile = new Map(slices.map(slice => [slice.profile, slice]));
+  const problems: HubProblem[] = [];
+  for (const hub of hubs) {
+    const slice = byProfile.get(hub.profile);
+    const issueReason = slice?.value?.issue?.reason;
+    if (issueReason === 'old' || hub.problem === '还没升级') {
+      problems.push({ profile: hub.profile, name: hub.name, kind: 'old', reason: '还没升级', refresh: slice?.refresh });
+    } else if (slice?.error || issueReason) {
+      problems.push({ profile: hub.profile, name: hub.name, kind: 'down', reason: '没读到', refresh: slice?.refresh });
+    } else if (hub.problem) {
+      problems.push({ profile: hub.profile, name: hub.name, kind: 'down', reason: hub.problem, refresh: slice?.refresh });
+    }
+  }
+  return problems;
+}
+
+export function collectTicketEntries(
+  slices: readonly HubTicketsSlice[],
+  workList: readonly TicketWork[] | undefined,
+  projectFilter: string,
+): DrawerTicketEntry[] {
+  const workByKey = new Map<string, TicketWork>();
+  for (const item of workList ?? []) {
+    workByKey.set(`${item.hub}/${item.wi}`, item);
+  }
+  const entries: DrawerTicketEntry[] = [];
+  for (const slice of slices) {
+    for (const ticket of slice.value?.tickets ?? []) {
+      if (!matchesProject(projectKey(slice.profile, ticket.project), projectFilter)) continue;
+      entries.push({
+        hub: slice.profile,
+        ticket,
+        work: workByKey.get(`${slice.profile}/${ticket.id}`),
+        people: slice.value?.people,
+        me: slice.value?.me,
+      });
+    }
+  }
+  return entries;
+}
 
 export function hasScopeSwitch(page: DashboardPage): boolean {
   return page === 'tickets' || page === 'links';
 }
 
 export function pageScope(page: DashboardPage, saved: DashboardScope): DashboardScope {
+  if (page === 'team') return 'team';
   return hasScopeSwitch(page) ? saved : 'mine';
 }
 
@@ -128,10 +321,6 @@ export function followProjectFilter(
   return { hub: target.profile, project };
 }
 
-export function isTicketIdle(moved: number, at: DashTicket['at'], now: number): boolean {
-  return at === 'doing' && now - moved > DAY_MS;
-}
-
 export function projectDisplay(key: string, hubs: readonly HubOption[]): string {
   const slash = key.indexOf('/');
   if (slash <= 0) return key;
@@ -166,6 +355,10 @@ export type HubTicketsSlice = ReadSlice<TicketsReply> & {
   builtin: boolean;
 };
 
+export type UsageReadReply = UsageReply & {
+  buckets: readonly TimeBucket[];
+};
+
 export type DashboardReads = {
   runs: ReadSlice<RunsReply>;
   agentRuns: ReadSlice<RunsReply>;
@@ -175,6 +368,7 @@ export type DashboardReads = {
   links: ReadSlice<LinksReply>;
   work: ReadSlice<WorkReply>;
   team: ReadSlice<TeamReply>;
+  usage: ReadSlice<UsageReadReply>;
   tickets: readonly HubTicketsSlice[];
 };
 
@@ -183,6 +377,7 @@ export type DrawerTicketEntry = {
   ticket: DashTicket;
   work?: TicketWork;
   people?: Readonly<Record<string, string>>;
+  me?: string;
 };
 
 export type DrawerTicket = {
@@ -194,13 +389,35 @@ export type DrawerTicket = {
   back?: DrawerContent;
 };
 
+export type DrawerRecord = {
+  title: string;
+  detail?: string;
+};
+
+export type DrawerRecords = {
+  label: string;
+  items: readonly DrawerRecord[];
+  note?: string;
+};
+
+export type DrawerSessionItem = {
+  session: string;
+  title: string;
+  harness: Harness;
+  meta?: string;
+  value?: string;
+  gone?: true;
+};
+
 export type DrawerList = {
   kind: 'list';
   title: string;
   tickets?: readonly DrawerTicketEntry[];
   tasks?: readonly TaskRun[];
   runs?: readonly AgentRun[];
+  sessions?: readonly DrawerSessionItem[];
   letters?: readonly LinkLetter[];
+  records?: DrawerRecords;
   nodes?: readonly LinkNode[];
   back?: DrawerContent;
 };
@@ -250,6 +467,8 @@ export type DashboardPageProps = {
   onWrite: (to: AgentContact, anchor: HTMLElement) => void;
   openSettings: (page: SettingsPage, target?: SettingsTarget) => void;
   renderSessionMark: (harness: Harness, state?: RunState) => ReactNode;
+  renderQuotaMeters: (account?: AccountQuota) => ReactNode;
+  quotaAge: (account?: AccountQuota, now?: number) => { text: string; stale: boolean };
   waitingAsks: readonly DashboardWaitingAsk[];
   waitingSessions: readonly DashboardWaitingSession[];
 };

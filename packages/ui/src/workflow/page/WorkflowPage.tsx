@@ -50,7 +50,7 @@ export function WorkflowPage({ lanes, workspaces, blocked, registerUnsaved, ensu
   const [browsing, setBrowsing] = useState(false);
   const [folded, setFolded] = useState(false);
   const page = useRef<HTMLElement>(null);
-  const [detail, setDetail] = useState<DetailState>({ loading: false });
+  const [lastRead, setLastRead] = useState<DetailState & { name?: string }>({ loading: false });
   const [readTick, setReadTick] = useState(0);
   const [analysisName, setAnalysisName] = useState<string>();
   const [editor, setEditor] = useState<WorkflowEditorPlace>();
@@ -62,6 +62,7 @@ export function WorkflowPage({ lanes, workspaces, blocked, registerUnsaved, ensu
   const [discard, setDiscard] = useState<Discard>();
   const places = scope.options.flatMap(item => item.project ? [{ project: item.project, profile: item.profile, label: item.label }] : []);
   const selectedEntry = list.entries.find(entry => entry.name === selectedName);
+  const detail: DetailState = lastRead.name === selectedName ? lastRead : { loading: true };
   const projectData = useWorkflowProjects(settings, Boolean(client && list.entries.length));
   const projects = selectedEntry && detail.read && <WorkflowProjects key={`own-${selectedEntry.name}`} name={selectedEntry.name} header={detail.read.header}
     models={startModels(detail.read, settings.hostModels)} lanes={list.entries} settings={settings} data={projectData} />;
@@ -135,15 +136,15 @@ export function WorkflowPage({ lanes, workspaces, blocked, registerUnsaved, ensu
 
   useEffect(() => {
     if (!client || !selectedName) {
-      setDetail({ loading: false });
+      setLastRead({ loading: false });
       return;
     }
     let active = true;
-    setDetail({ loading: true });
+    setLastRead({ name: selectedName, loading: true });
     client.read(selectedName).then(read => {
-      if (active) setDetail({ loading: false, read });
+      if (active) setLastRead({ name: selectedName, loading: false, read });
     }, error => {
-      if (active) connectionLost(error) ? lost() : setDetail({ loading: false, error: errorText(error) });
+      if (active) connectionLost(error) ? lost() : setLastRead({ name: selectedName, loading: false, error: errorText(error) });
     });
     return () => { active = false; };
   }, [client, selectedName, reloadTick, readTick, lost]);

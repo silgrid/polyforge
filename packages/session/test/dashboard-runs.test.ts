@@ -7,6 +7,9 @@ import {
   SessionStore,
   allowAll,
   dashboardRuns,
+  readTurnRecords,
+  sessionLiveState,
+  sessionSummary,
   sessions,
   type Adapter,
   type DashboardSessionSource,
@@ -526,4 +529,94 @@ test('reading by agent id returns old, archived, and deleted-agent sessions newe
     [recent.id, archived.id, oldDeletedAgent.id],
   );
   assert.deepEqual(reply.runs[0]!.agent, { id: 'custom-gone', name: '已删智能体' });
+});
+
+test('ad-hoc agent session handed over across harnesses still appears in dashboardRuns', t => {
+  const f = openFixture(t);
+  const parent = f.store.create('claude', f.cwd);
+  f.store.update(parent, { title: '主会话' });
+  f.setCreatedAt(parent, NOW - 4 * HOUR);
+
+  const head = f.store.create('codex', f.cwd, { startedBy: parent.id });
+  const tail = f.store.create('claude', f.cwd);
+  f.setCreatedAt(head, NOW - 3 * HOUR);
+  f.setCreatedAt(tail, NOW - 2 * HOUR);
+  f.store.update(head, { archived: true, handedTo: tail.id, title: '临时排查' });
+  f.store.update(tail, { continues: head.id, title: '临时排查' });
+
+  const reply = dashboardRuns(makeSource(f.state, f.store), { from: NOW - DAY, to: NOW });
+  const row = reply.runs.find(item => item.session === tail.id);
+  assert.ok(row);
+  assert.equal(row.agent, undefined);
+  assert.equal(row.harness, 'claude');
+  assert.deepEqual(row.by, { kind: 'session', session: parent.id, title: '主会话' });
+});
+
+test('readTurnRecords incrementally appends turns, ends, links, out-of-order rows, new months, and handles truncation', t => {
+  const f = openFixture(t);
+  const turnsDir = join(f.state, 'turns');
+  mkdirSync(turnsDir, { recursive: true });
+  const dec = join(turnsDir, '2026-12.jsonl');
+  const jan = join(turnsDir, '2027-01.jsonl');
+  const dec1 = Date.UTC(2026, 11, 20, 10, 0, 0);
+  const dec2 = Date.UTC(2026, 11, 20, 11, 0, 0);
+  const decEarlier = Date.UTC(2026, 11, 20, 9, 0, 0);
+  const jan1 = Date.UTC(2027, 0, 1, 0, 5, 0);
+
+  appendFileSync(dec, `${JSON.stringify({ turn: 't1', at: dec1, session: 's1', harness: 'claude', openedBy: 'user' })}\n`);
+  const first = readTurnRecords(f.state);
+  assert.equal(first.since, dec1);
+  assert.equal(first.turns.length, 1);
+  assert.equal(first.turns[0]!.how, undefined);
+
+  appendFileSync(dec, [
+    JSON.stringify({ turn: 't1', at: dec1 + MIN, how: 'done', model: 'opus' }),
+    JSON.stringify({ turn: 't2', at: dec2, session: 's1', harness: 'claude', openedBy: 'user' }),
+    JSON.stringify({ turn: 't0', at: decEarlier, session: 's1', harness: 'claude', openedBy: 'user' }),
+    JSON.stringify({ at: dec2 + MIN, from: 's1', to: 's2' }),
+  ].join('\n') + '\n');
+
+  const second = readTurnRecords(f.state);
+  assert.equal(second.since, decEarlier);
+  assert.deepEqual(second.turns.map(item => item.turn), ['t0', 't1', 't2']);
+  assert.equal(second.turns[1]!.how, 'done');
+  assert.equal(second.turns[1]!.model, 'opus');
+  assert.equal(second.links.length, 1);
+
+  appendFileSync(jan, `${JSON.stringify({ turn: 't2', at: jan1, how: 'failed', reason: 'rate' })}\n`);
+  const third = readTurnRecords(f.state);
+  assert.equal(third.turns[2]!.how, 'failed');
+  assert.equal(third.turns[2]!.reason, 'rate');
+  assert.equal(third.turns[2]!.end, jan1);
+
+  writeFileSync(dec, `${JSON.stringify({ turn: 't-only', at: dec2, session: 's3', harness: 'pi', openedBy: 'user' })}\n`);
+  const rebuilt = readTurnRecords(f.state);
+  assert.equal(rebuilt.since, dec2);
+  assert.deepEqual(rebuilt.turns.map(item => item.turn), ['t-only']);
+  assert.equal(rebuilt.links.length, 0);
+});
+
+test('sessionLiveState orders awaiting over running/switching over background and sessionSummary resolves title and project', t => {
+  const f = openFixture(t);
+  const hosts = new Map<string, { status(): { awaitingInput?: boolean; running?: boolean; background?: number } }>([
+    ['s-await', { status: () => ({ awaitingInput: true, running: true, background: 1 }) }],
+    ['s-run', { status: () => ({ running: true, background: 1 }) }],
+    ['s-bg', { status: () => ({ background: 2 }) }],
+    ['s-idle', { status: () => ({}) }],
+  ]);
+  const liveSource = { hosts, switching: (id: string) => id === 's-switch' || id === 's-bg' };
+  assert.equal(sessionLiveState(liveSource, 's-await'), 'awaiting');
+  assert.equal(sessionLiveState(liveSource, 's-run'), 'running');
+  assert.equal(sessionLiveState(liveSource, 's-switch'), 'running');
+  assert.equal(sessionLiveState(liveSource, 's-bg'), 'running');
+  assert.equal(sessionLiveState({ hosts, switching: () => false }, 's-bg'), 'background');
+  assert.equal(sessionLiveState(liveSource, 's-idle'), undefined);
+
+  const named = f.store.create('claude', f.cwd);
+  f.store.update(named, { firstMessage: '先看日志' });
+  const unnamed = f.store.create('codex', f.cwd);
+  const ctx = { workspaceProjects: (dir: string) => (dir === f.cwd ? ['team/shop'] : []) };
+  assert.deepEqual(sessionSummary(named, ctx), { title: '先看日志', harness: 'claude', project: 'team/shop' });
+  assert.deepEqual(sessionSummary(unnamed, ctx), { harness: 'codex', project: 'team/shop' });
+  assert.equal(sessionSummary(undefined, ctx), undefined);
 });

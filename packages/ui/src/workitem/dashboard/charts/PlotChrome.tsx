@@ -7,7 +7,7 @@ import {
 } from './scale.ts';
 import type { PlotFrame, TimeSpan } from './scale.ts';
 import { useChartTipBind } from './Tooltip.tsx';
-import type { BindTip } from './Tooltip.tsx';
+import type { BindTip, ChartTip } from './Tooltip.tsx';
 import { usePlotWidth } from './usePlotWidth.ts';
 
 export function interactiveProps(label: string, onClick?: () => void) {
@@ -134,6 +134,7 @@ interface BandPlotProps {
   axisFormat?: (value: number) => string;
   zoneClass?: string;
   skipLeadingNullZones?: boolean;
+  tipOf?: (row: ChartRow, index: number) => ChartTip;
   onSelect?: (row: ChartRow, index: number) => void;
   renderBody?: (ctx: BandPlotContext) => ReactNode;
   renderZone?: (rowIndex: number, ctx: BandPlotContext) => ReactNode;
@@ -141,7 +142,7 @@ interface BandPlotProps {
 
 export function BandPlot({
   rows, series, label, height, max, padRight, keptSince, format = String, axisFormat,
-  zoneClass = 'zone', skipLeadingNullZones = false, onSelect, renderBody, renderZone,
+  zoneClass = 'zone', skipLeadingNullZones = false, tipOf, onSelect, renderBody, renderZone,
 }: BandPlotProps) {
   const { ref, width } = usePlotWidth();
   const bind = useChartTipBind();
@@ -166,7 +167,7 @@ export function BandPlot({
         if (skipLeadingNullZones && rowIndex < gap) return null;
         const rowCells = cells[rowIndex]!;
         const title = row.title ?? row.label;
-        const tip = {
+        const tip = tipOf?.(row, rowIndex) ?? {
           title,
           rows: series.map((one, s) => ({ tone: one.color, label: one.name, value: rowCells[s]!.text })),
         };

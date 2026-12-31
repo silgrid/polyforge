@@ -1,24 +1,21 @@
-import { candidateHarnesses, harnessFacts, harnessLabel, type HarnessAccounts, type HarnessQuota, type QuotaReply, type QuotaRow } from '@polyforge/contract';
+import { candidateHarnesses, firstAccount, harnessFacts, harnessLabel, type HarnessQuota, type QuotaReply, type QuotaRow } from '@polyforge/contract';
 
 export type DashboardQuotaSource = {
-  accounts: { list(harness: string): Promise<HarnessAccounts> };
+  accounts: { names(harness: string): Readonly<Record<string, string>> };
   quota: { read(harness: string): HarnessQuota };
 };
 
 const accountHarnesses = candidateHarnesses.filter(harness => harnessFacts[harness].account);
 
-export async function dashboardQuota(source: DashboardQuotaSource): Promise<QuotaReply> {
-  const groups = await Promise.all(accountHarnesses.map(async (harness): Promise<QuotaRow[]> => {
+export function dashboardQuota(source: DashboardQuotaSource): QuotaReply {
+  const rows: QuotaRow[] = [];
+  for (const harness of accountHarnesses) {
     const saved = source.quota.read(harness).accounts;
-    const { accounts } = await source.accounts.list(harness);
-    const rows: QuotaRow[] = [];
-    for (const entry of accounts) {
-      const quota = saved[entry.id];
-      if (entry.state !== 'signed-in' && !quota) continue;
-      const name = entry.name ?? entry.detail ?? (entry.id === 'default' ? harnessLabel(harness) : entry.id);
-      rows.push({ harness, account: entry.id, name, ...(quota ? { quota } : {}) });
+    const names = source.accounts.names(harness);
+    for (const [account, quota] of Object.entries(saved)) {
+      const name = names[account] || (account === firstAccount ? harnessLabel(harness) : account);
+      rows.push({ harness, account, name, quota });
     }
-    return rows;
-  }));
-  return { accounts: groups.flat() };
+  }
+  return { accounts: rows };
 }

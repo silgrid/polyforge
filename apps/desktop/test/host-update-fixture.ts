@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import type { HostUpdateCandidate, HostUpdateProgress } from '@polyforge/contract';
 import { signIn } from './page-fixture.ts';
+import { advanceClock, stepUntil } from './page-requests.ts';
 
 export type FakeHostUpdate = {
   candidate: HostUpdateCandidate | null;
@@ -101,9 +102,18 @@ export async function restartHost(page: Page, change: () => void = () => {}) {
   const down = page.locator('.connection-bar[data-phase="down"]');
   await outage(page, true);
   expect((await page.request.post('/__fixture/drop', { data: {} })).ok()).toBe(true);
+  await advanceClock(page, 2_500, { heartbeat: null, stepMs: 500 });
   await expect(down).toBeVisible({ timeout: 20_000 });
   change();
   await outage(page, false);
+  let loaded = false;
+  const onLoad = () => { loaded = true; };
+  page.on('load', onLoad);
+  try {
+    await stepUntil(page, async () => loaded || await down.count() === 0, { ignoreNavigation: true });
+  } finally {
+    page.off('load', onLoad);
+  }
   await expect(down).toHaveCount(0, { timeout: 20_000 });
 }
 
@@ -120,10 +130,12 @@ export async function followUpdate(page: Page, host: FakeHostUpdate, button: Loc
   await offer(page).getByRole('button', { name: '更新', exact: true }).click();
   await expect(summary(page)).toHaveText('正在下载 45%', slow);
   host.progress = at('stop');
+  await advanceClock(page, 2_100);
   await expect(summary(page)).toHaveText('停止服务…', slow);
   await outage(page, true);
   host.down = true;
   const asked = host.calls.length;
+  await stepUntil(page, () => host.calls.length > asked + 1, { stepMs: 2_100, maxSteps: 10 });
   await expect.poll(() => host.calls.length, slow).toBeGreaterThan(asked + 1);
   await expect(summary(page)).toHaveText('停止服务…');
   await close();
@@ -132,10 +144,12 @@ export async function followUpdate(page: Page, host: FakeHostUpdate, button: Loc
   host.progress = at('verify');
   host.down = false;
   await outage(page, false);
+  await advanceClock(page, 2_100);
   await expect(summary(page)).toHaveText('正在确认新版本运行正常…', slow);
   expect(loads).toBe(0);
   const read = host.calls.length;
   host.progress = progress('committed');
+  await page.clock.runFor(2_100).catch(() => undefined);
   await expect.poll(() => loads, slow).toBe(1);
   await expect.poll(() => host.calls.slice(read), slow).toContain('GET /api/host/update/candidate');
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible(slow);

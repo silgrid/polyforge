@@ -14,19 +14,21 @@ export async function contrasts(root: Locator): Promise<Contrast[]> {
       const { x, y, width, height } = range.getClientRects()[0] ?? new DOMRect();
       const top = document.elementFromPoint(x + width / 2, y + height / 2);
       if (width < 2 || height < 2 || !top || !part.contains(top)) return [];
-      canvas.fillStyle = getComputedStyle(part).color;
+      const style = getComputedStyle(part);
+      canvas.fillStyle = part instanceof SVGElement ? style.fill : style.color;
       canvas.fillRect(0, 0, 1, 1);
       return [{ text: nodes[0]!.textContent!.trim().slice(0, 24), colour: [...canvas.getImageData(0, 0, 1, 1).data].slice(0, 3), x, y, width, height }];
     });
-    const parts = [element, ...element.querySelectorAll('*')].filter(part => part instanceof HTMLElement);
+    const parts = [element, ...element.querySelectorAll('*')].filter((part): part is HTMLElement | SVGTextContentElement =>
+      part instanceof HTMLElement || part instanceof SVGTextContentElement);
     const styles = parts.map(part => part.style.cssText);
     for (const part of parts) {
       part.style.setProperty('transition', 'none', 'important');
-      part.style.setProperty('color', 'transparent', 'important');
+      part.style.setProperty(part instanceof SVGElement ? 'fill' : 'color', 'transparent', 'important');
     }
     return { found, restore: () => {
       parts.forEach((part, i) => { part.style.cssText = `${styles[i]};transition:none!important`; });
-      for (const part of parts) void getComputedStyle(part).color;
+      for (const part of parts) void getComputedStyle(part)[part instanceof SVGElement ? 'fill' : 'color'];
       parts.forEach((part, i) => { part.style.cssText = styles[i]!; });
     } };
   });

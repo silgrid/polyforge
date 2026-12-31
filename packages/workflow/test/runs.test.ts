@@ -375,3 +375,13 @@ test('a restart gives a place back only to the run that had one', async t => {
   await until(() => e.it.guard.get(second).session);
   e.die();
 });
+
+test('guard.placeOf returns boundTo for standalone runs without listing all runs', async t => {
+  const on = stage(t), e = await up(on);
+  const bound = await begin(e, on, { boundTo: 'team/ops' });
+  const unbound = await begin(e, on);
+  assert.deepEqual(e.it.guard.placeOf(bound.id), { project: 'runs', open: true, boundTo: 'team/ops' });
+  assert.deepEqual(e.it.guard.placeOf(unbound.id), { project: 'runs', open: true });
+  assert.equal(e.it.guard.placeOf('run_missing'), undefined);
+  e.die();
+});

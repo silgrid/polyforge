@@ -40,7 +40,7 @@ test('a list of sessions asks once for each directory', async t => {
     of: (cwd: string) => { asked.push('of'); return cwd; },
     deletedAt: () => { asked.push('deleted'); return undefined; },
     disabledAt: () => { asked.push('disabled'); return false; },
-    protectedPath: () => false,
+    protectedPath: () => false, pairs: () => [],
   };
   const station = stationServices({ state, workspace: state, adapters: { pi: adapter, claude: adapter }, workspaces } as unknown as Parameters<typeof stationServices>[0]);
   const { store } = station.sessions;

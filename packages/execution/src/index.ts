@@ -27,6 +27,9 @@ export * from './verbs/status.ts';
 export * from './verbs/wrap.ts';
 
 export * from './dashboard/ticket-sessions.ts';
-export { dashboardWork, type DashboardWorkSource, type TicketHubSource, type WorkQuery } from './dashboard/work.ts';
+export {
+  dashboardWork, runPlaceOf, waitingTickets,
+  type DashboardWorkSource, type PlaceCell, type TicketHubSource, type WorkQuery,
+} from './dashboard/work.ts';
 export { dashboardTicketTrail, type TicketTrailQuery } from './dashboard/trail.ts';
 export * from './station/index.ts';

@@ -100,6 +100,10 @@ export class HarnessAccountService {
   get busy(): boolean { return this.attempt !== undefined && !this.attempt.over; }
   private get closed(): boolean { return this.shutdown.signal.aborted; }
 
+  names(): Readonly<Record<string, string>> {
+    return this.provider.several?.load().names ?? {};
+  }
+
   async accounts(): Promise<HarnessAccounts> {
     const { name, several } = this.provider;
     if (this.closed) return { accounts: unavailable(name) };

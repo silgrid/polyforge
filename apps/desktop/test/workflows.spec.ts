@@ -1460,6 +1460,7 @@ test('历史版本: empty list, list failure with retry, and damaged version con
   await expect(detail(page).getByRole('region', { name: '历史版本' }).locator('[data-version="official"]')).toContainText('当前版本');
   await group(page).getByRole('button', { name: /^bare/ }).click();
   await expect(detail(page).getByRole('region', { name: '历史版本' })).toContainText('还没有历史版本');
+  expect(host.requests.filter(item => item.path === '/api/lanes/versions')).toHaveLength(2);
   host.control.versionsError = true;
   await group(page).getByRole('button', { name: /^team-review/ }).click();
   const history = detail(page).getByRole('region', { name: '历史版本' });

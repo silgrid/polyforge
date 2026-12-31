@@ -20,6 +20,9 @@
         "null"
       ]
     },
+    "me": {
+      "type": "string"
+    },
     "people": {
       "additionalProperties": {
         "type": "string"
@@ -42,6 +45,7 @@
   "required": [
     "before",
     "items",
+    "me",
     "people",
     "projects"
   ],

@@ -18,6 +18,7 @@ type DashboardWorkItem struct {
 }
 
 type DashboardWorkItems struct {
+	Me       string              `json:"me"`
 	People   map[string]string   `json:"people"`
 	Projects []string            `json:"projects"`
 	Items    []DashboardWorkItem `json:"items"`

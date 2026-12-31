@@ -45,6 +45,7 @@ func (m *WIManager) DashboardWorkItems(f DashboardWorkItemsFilter) (*api.Dashboa
 		return nil, err
 	}
 	out := &api.DashboardWorkItems{
+		Me:       f.Me,
 		People:   map[string]string{},
 		Projects: []string{},
 		Items:    []api.DashboardWorkItem{},

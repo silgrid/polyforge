@@ -48,11 +48,11 @@ test('the top bar: the host, four tools, the system notices and the theme menu, 
   await expect(drawer(page).getByRole('button', { name: '在 work 新建会话', exact: true })).toBeVisible();
 });
 
-test('dashboard on a phone: all five pages, same range and project filters as desktop, mine/team on 工单 and 协作 only', async ({ page }) => {
+test('dashboard on a phone: all seven pages, same range and project filters as desktop, mine/team on 工单 and 协作 only', async ({ page }) => {
   await fromDrawer(page, '大盘');
   const dash = page.getByRole('main', { name: '大盘', exact: true });
   const nav = dash.getByRole('navigation', { name: '大盘', exact: true });
-  await expect(nav.getByRole('button')).toHaveCount(5);
+  await expect(nav.getByRole('button')).toHaveCount(7);
   await expect(dash.getByRole('group', { name: '看多久', exact: true })).toBeVisible();
   await expect(dash.getByRole('combobox', { name: '项目', exact: true })).toBeVisible();
   await expect(dash.getByRole('group', { name: '看谁的', exact: true })).toHaveCount(0);

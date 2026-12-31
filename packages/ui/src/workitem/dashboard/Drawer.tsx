@@ -11,8 +11,9 @@ import type {
   DrawerTicketEntry,
   HubOption,
 } from './board.ts';
-import { failReasonLabels, isTicketIdle, projectDisplay, projectKey, runStateLabels } from './board.ts';
+import { projectDisplay, projectKey, runStatusText, ticketMovedAt } from './board.ts';
 import { TicketDrawer } from './TicketDrawer.tsx';
+import { idleText } from './words.ts';
 
 const LIST_LIMIT = 40;
 
@@ -38,12 +39,6 @@ function runSummary(run: AgentRun, now: number): string {
   return parts.join(' · ');
 }
 
-function runStateWord(run: AgentRun): string {
-  if (!run.state) return '没记';
-  if (run.state === 'failed' && run.why) return `没做成 · ${failReasonLabels[run.why]}`;
-  return runStateLabels[run.state];
-}
-
 function taskSummary(task: TaskRun, now: number, hubs: readonly HubOption[]): string {
   const parts: string[] = [];
   if (task.project) parts.push(projectDisplay(task.project, hubs));
@@ -64,8 +59,7 @@ function ticketRowSummary(entry: DrawerTicketEntry, now: number, hubs: readonly 
   const owner = ticket.owner ? (people?.[ticket.owner] ?? ticket.owner) : undefined;
   const activeStep = work?.steps?.find(step => step.state === 'now' || step.state === 'wait' || step.state === 'failed')?.name;
   const step = activeStep ?? ticket.step;
-  const movedAt = Math.max(ticket.moved, work?.moved ?? 0);
-  const idle = isTicketIdle(movedAt, ticket.at, now) ? `${formatDuration(now - movedAt, true)}没动` : undefined;
+  const idle = idleText(ticketMovedAt(ticket, work), ticket.at, now);
   return [
     ticket.slug,
     projectDisplay(projectKey(hub, ticket.project), hubs),
@@ -91,20 +85,23 @@ function resolveTicketEntry(open: DrawerTicket, reads: DashboardReads): DrawerTi
 }
 
 function DrawerSection<T>({
-  label, items, keyOf, render,
+  label, heading, note, items, keyOf, render,
 }: {
-  label: string;
+  label?: string;
+  heading?: string;
+  note?: string;
   items?: readonly T[];
   keyOf: (item: T, index: number) => string;
   render: (item: T) => ReactNode;
 }) {
   if (!items || items.length === 0) return null;
   return <section>
-    <h4>{label} {items.length}</h4>
+    <h4>{heading ?? `${label} ${items.length}`}</h4>
     <ul className="lines">
       {items.slice(0, LIST_LIMIT).map((item, index) => <li key={keyOf(item, index)}>{render(item)}</li>)}
     </ul>
     {items.length > LIST_LIMIT && <p className="blank">只列最近 {LIST_LIMIT} 条。</p>}
+    {note && <p className="blank">{note}</p>}
   </section>;
 }
 
@@ -237,7 +234,20 @@ export function Drawer({
                   <strong>{run.title}</strong>
                   <small>{runSummary(run, now)}</small>
                 </span>
-                <span className="state" data-state={run.state ?? 'done'}><i />{runStateWord(run)}</span>
+                <span className="state" data-state={run.state ?? 'done'}><i />{runStatusText(run)}</span>
+              </button>}
+            />
+            <DrawerSection
+              label="会话"
+              items={open.sessions}
+              keyOf={item => item.session}
+              render={item => <button type="button" className="line" disabled={item.gone} onClick={() => onOpenSession(item.session)}>
+                {renderSessionMark(item.harness)}
+                <span>
+                  <strong>{item.title}</strong>
+                  {item.meta && <small>{item.meta}</small>}
+                </span>
+                {item.value && <small>{item.value}</small>}
               </button>}
             />
             <DrawerSection
@@ -250,6 +260,16 @@ export function Drawer({
                   <small>{letterSummary(letter, now, hubs)}</small>
                 </span>
               </button>}
+            />
+            <DrawerSection
+              heading={open.records?.label}
+              note={open.records?.note}
+              items={open.records?.items}
+              keyOf={(item, index) => `${item.title}-${item.detail ?? ''}-${index}`}
+              render={item => <div className="line">
+                <strong>{item.title}</strong>
+                {item.detail && <small>{item.detail}</small>}
+              </div>}
             />
           </>}
       </div>

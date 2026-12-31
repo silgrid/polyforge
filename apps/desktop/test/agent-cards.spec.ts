@@ -3,6 +3,7 @@ import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { letter, parent, review, spawnWorld, tests } from './agent-spawn-fixture.ts';
 import { signIn } from './page-fixture.ts';
+import { installFakeClock, stepListPoll } from './page-requests.ts';
 
 const pane = (page: Page) => page.getByRole('main', { name: '当前会话' });
 const cards = (page: Page) => pane(page).locator('details[data-kind="agent"]');
@@ -57,6 +58,7 @@ test('each session started has a card below the commands that did it: mark, name
 });
 
 test('a card keeps its latest conclusion after the session moves on, and hides it while the session runs again', async ({ page }) => {
+  await installFakeClock(page);
   const world = spawnWorld({ testing: 'done' });
   const now = Date.now();
   world.sessions[0]!.context.push(letter('result:reply-1', tests, '手机宽度跑测试', '都过了。', 2));
@@ -69,17 +71,21 @@ test('a card keeps its latest conclusion after the session moves on, and hides i
   await expect(card.locator('.session-tool-status')).toHaveText('已结束');
   await expect(card).toContainText('都过了。');
   await post(page, 'emit', { id: tests, event: { type: 'agent_start' } });
+  await stepListPoll(page);
   await expect(card.locator('.session-tool-status')).toHaveText('运行中', afterListPoll);
   await expect(card).not.toContainText('都过了。');
 });
 
 test('a card changes by itself as its session ends; the group goes into the fold once all are done, and a conclusion leads to its own card there', async ({ page }) => {
+  await installFakeClock(page);
   await open(page, spawnWorld({ reviewing: true }));
   await post(page, 'release', { id: tests });
+  await stepListPoll(page);
   await expect(states(page)).toHaveText(['运行中', '已结束'], afterListPoll);
   await handBack(page, tests, '手机宽度跑测试', '390 宽 **全过**。', '手机宽度没有问题。');
   await expect(states(page)).toHaveText(['运行中', '已完成']);
   await post(page, 'release', { id: review });
+  await stepListPoll(page);
   await expect(cards(page)).toHaveCount(0, afterListPoll);
   await handBack(page, review, '看登录超时的改动', '出错停下了：额度用完了', '审查没有做完。');
   await pane(page).getByRole('button', { name: /已唤醒/ }).last().click();

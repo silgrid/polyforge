@@ -176,6 +176,7 @@ test('pages projectFor without an explicit project delegates to the same session
     workspaces: {
       of: cwd => (cwd === wsOne || cwd === wsTwo ? cwd : undefined),
       projects: async path => (path === wsOne ? ['team/shop'] : ['team/shop', 'team/order']),
+      pairs: () => [],
       protectedPath: () => false,
       disabledAt: () => undefined,
       deletedAt: () => undefined,

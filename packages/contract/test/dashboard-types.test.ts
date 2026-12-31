@@ -23,6 +23,7 @@ test('AgentRow marshals and unmarshals the start metadata fields', () => {
 
 test('AIHub dashboard wire types round-trip with Go JSON layout', () => {
   const workItems: api.DashboardWorkItems = {
+    me: 'u1',
     people: { u1: '林川' },
     projects: ['polyforge'],
     items: [{

@@ -154,6 +154,7 @@ export function createDashboardTickets({ source, cwd, builtin, now = Date.now }:
     const raw = read.value;
     return {
       profile,
+      me: raw.me,
       people: raw.people ?? {},
       projects: raw.projects ?? [],
       tickets: (raw.items ?? []).map(item => dashTicketOf(item, waiting)),

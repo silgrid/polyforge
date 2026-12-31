@@ -81,7 +81,7 @@ test('on a 普通屏 small interface text takes the regular weight, its titles 5
   await rail.getByRole('button', { name: '终端', exact: true }).click();
   await expect(page.getByRole('complementary', { name: '终端', exact: true })).toBeVisible();
   await check('panel 终端');
-  for (const name of ['工单入口', '记忆', '工作流', 'AIHub']) {
+  for (const name of ['工单入口', '记忆', '工作流', '大盘']) {
     await rail.getByRole('button', { name, exact: true }).click();
     if (name === '工作流') await expect(page.locator('.wf-dag h2 small')).toBeVisible();
     await check(`page ${name}`);

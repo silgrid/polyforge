@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { signIn } from './page-fixture.ts';
 import { bare } from './finger-target.ts';
-import { hide, recorder } from './page-requests.ts';
+import { advanceClock, hide, installFakeClock, recorder } from './page-requests.ts';
 import type { PageRequest } from './page-requests.ts';
 
 test.describe.configure({ timeout: 60_000 });
@@ -35,17 +35,18 @@ async function watching(page: Page, name = 'Pi 历史') {
 const debugReads = (seen: PageRequest[]) => seen.filter(item => item.path === '/api/workstation/debug');
 
 test('opening only reads: GET /api/workstation/debug every 2 s, no write but the panel choice, no lease; the layout stays; closed, nothing', async ({ page }) => {
+  await installFakeClock(page);
   await reset(page);
   await opened(page);
   await expect(page.getByText('Pi 历史回答')).toBeVisible();
-  await page.waitForTimeout(2_000);
+  await advanceClock(page, 2_000);
   const conversations = page.locator('.shell-conversations');
   const before = await conversations.boundingBox();
   const log = recorder(page);
   await icon(page).click();
   await expect(panel(page)).toBeVisible();
   await expect(icon(page)).toHaveAttribute('aria-expanded', 'true');
-  await page.waitForTimeout(7_000);
+  await advanceClock(page, 7_000, { stepMs: 2_000 });
   const open = [...log.seen];
   expect(await conversations.boundingBox()).toEqual(before);
   expect(open.filter(item => item.method !== 'GET' && item.path !== '/api/client-state'), 'no write while open').toEqual([]);
@@ -57,7 +58,7 @@ test('opening only reads: GET /api/workstation/debug every 2 s, no write but the
   await expect(panel(page)).toHaveCount(0);
   await expect(icon(page)).toHaveAttribute('aria-expanded', 'false');
   const closedAt = log.seen.length;
-  await page.waitForTimeout(5_000);
+  await advanceClock(page, 5_000, { stepMs: 2_500 });
   expect(debugReads(log.seen.slice(closedAt)), 'closed: no read').toEqual([]);
   log.stop();
 });

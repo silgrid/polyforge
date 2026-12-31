@@ -139,7 +139,7 @@
 .graph-plot .graph-who-text {
   fill: var(--surface);
   font-size: calc(14px * var(--pf-ui-scale, 1));
-  font-weight: 500;
+  font-weight: var(--pf-ui-medium);
 }
 
 .graph-node .graph-tile {
@@ -154,7 +154,7 @@
 .graph-plot .graph-node-name {
   fill: var(--text);
   font-size: calc(13px * var(--pf-ui-scale, 1));
-  font-weight: 500;
+  font-weight: var(--pf-ui-medium);
 }
 
 .graph-plot .graph-tiny {
