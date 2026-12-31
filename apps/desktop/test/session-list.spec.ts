@@ -40,18 +40,18 @@ async function menu(page: Page, title: string, choice?: string) {
 
 test.use({ viewport: { width: 1280, height: 860 } });
 
-test('a row shows under its title the time of its latest message, relative and exact in its tooltip, its message count and its Harness', async ({ page, request }) => {
+test('a row shows under its title the time of its latest message and its message count, and keeps its Harness in the tooltip and description', async ({ page, request }) => {
   const now = Date.now();
   await start(page, request, { lastMessageAt: { 'seed-pi': now - 5 * minute, 'seed-claude': now - 3 * 24 * 60 * minute },
     messageCounts: { 'seed-pi': 128, 'seed-claude': 12_345, 'seed-unknown': null } });
   const time = item(page, 'Pi 历史 Pi').locator('time');
   await expect(time).toHaveText('5分钟前');
   await expect(time).toHaveAttribute('title', /^最新消息：\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/);
-  await expect(item(page, 'Pi 历史 Pi').locator('.shell-session-meta')).toHaveText('5分钟前 · 128 条pi');
+  await expect(item(page, 'Pi 历史 Pi').locator('.shell-session-meta')).toHaveText('5分钟前 · 128 条');
   await expect(item(page, 'Pi 历史 Pi').locator('.shell-session-meta')).toHaveAttribute('title', '5分钟前 · 128 条消息 · pi');
   await expect(row(page, 'Pi 历史 Pi')).toHaveAccessibleDescription('5分钟前 · 128 条消息 · pi');
-  await expect(item(page, 'Claude 历史 Claude Code').locator('.shell-session-meta')).toHaveText('3天前 · 12345 条Claude Code');
-  await expect(item(page, '未知会话 未知').locator('.shell-session-meta')).toHaveText('2小时前未知');
+  await expect(item(page, 'Claude 历史 Claude Code').locator('.shell-session-meta')).toHaveText('3天前 · 12345 条');
+  await expect(item(page, '未知会话 未知').locator('.shell-session-meta')).toHaveText('2小时前');
   for (const meta of await rail(page).locator('.shell-session-meta').all()) {
     const [height, right, end] = await meta.evaluate(element => [element.getClientRects().length && element.scrollHeight / parseFloat(getComputedStyle(element).fontSize),
       element.getBoundingClientRect().right, element.closest('.shell-session-item')!.getBoundingClientRect().right]);
@@ -61,7 +61,7 @@ test('a row shows under its title the time of its latest message, relative and e
   expect(await page.evaluate(() => [Object.keys(localStorage), Object.keys(sessionStorage)])).toEqual([[], []]);
 });
 
-test('the Harness keeps the right edge of a row', async ({ page, request }) => {
+test('the time and count stay inside the row, clear of the pin and menu', async ({ page, request }) => {
   test.setTimeout(60_000);
   const now = Date.now(), rows = rail(page).locator('.shell-session-item');
   for (const font of ['13', '18']) for (const width of [176, 224, 340]) {
@@ -70,8 +70,8 @@ test('the Harness keeps the right edge of a row', async ({ page, request }) => {
       clientState: { leftSidebarWidth: width, uiFontSizeStandard: font } });
     if (await item(page, 'Pi 历史 Pi').locator('.shell-session-pin').count() === 0) await menu(page, 'Pi 历史', '固定');
     await page.mouse.move(700, 400);
-    const at = `${width} wide, font ${font}`, line = (name: string) => item(page, name).locator('.session-facts');
-    await expect(line('Pi 历史 Pi')).toHaveText('12分钟前 · 128 条pi');
+    const at = `${width} wide, font ${font}`, line = (name: string) => item(page, name).locator('.shell-session-meta');
+    await expect(line('Pi 历史 Pi')).toHaveText('12分钟前 · 128 条');
     expect(await factProblems(rows, /条$/), at).toEqual([]);
     for (const name of ['Pi 历史 Pi', 'Claude 历史 Claude Code']) {
       const { height } = (await item(page, name).boundingBox())!, lines = await line(name).evaluate(element => element.getBoundingClientRect().height / parseFloat(getComputedStyle(element).lineHeight));
@@ -261,7 +261,7 @@ test('a running session shows a spinner before its title and can be renamed, arc
   const patches = sessionPatches(page);
   const claude = item(page, 'Claude 历史 Claude Code');
   await expect(claude.locator('[data-activity]')).toHaveCount(0);
-  await expect(claude.locator('.shell-session-meta')).toHaveText('2小时前 · 2 条Claude Code');
+  await expect(claude.locator('.shell-session-meta')).toHaveText('2小时前 · 2 条');
   expect((await request.post('/__fixture/emit', { data: { id: 'seed-claude', event: { type: 'agent_start' } } })).ok()).toBe(true);
   await page.clock.runFor(5_000);
   await expect(claude.locator('[data-activity="running"]')).toBeVisible({ timeout: 12_000 });
@@ -276,7 +276,7 @@ test('a running session shows a spinner before its title and can be renamed, arc
   await page.clock.runFor(5_000);
   await expect(claude.locator('[data-activity="unread"]')).toBeVisible({ timeout: 12_000 });
   await expect(row(page, 'Claude 历史 Claude Code')).toHaveAccessibleDescription('刚刚 · 3 条消息 · Claude Code · 有新消息');
-  await expect(claude.locator('.shell-session-meta')).toHaveText('刚刚 · 3 条Claude Code');
+  await expect(claude.locator('.shell-session-meta')).toHaveText('刚刚 · 3 条');
   expect(patches).toEqual([]);
 
   await row(page, 'Claude 历史 Claude Code').click();

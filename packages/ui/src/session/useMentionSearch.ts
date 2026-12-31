@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { errorText } from '@polyforge/contract';
 import type { AihubAgents, LocalAgent } from '@polyforge/contract/host';
 import { hostJson } from '../kit/host-login.ts';
-import { aihubMentions, aihubWord, localMentions, mentionMatches } from './session-mentions.ts';
+import { aihubMentions, aihubWord, localMentions, mentionMatches, visibleLocalMentions } from './session-mentions.ts';
 import type { MentionRow } from './session-mentions.ts';
 
 const fresh = 10_000;
@@ -56,7 +56,7 @@ export function useMentionSearch(sessionId: string, query: string | undefined) {
   }, [query, sessionId]);
   useEffect(() => () => paging.current?.abort(), [query, sessionId]);
 
-  const localRows = useMemo(() => open ? (local.rows ?? []).filter(row => mentionMatches(row, query)) : [], [open, local.rows, query]);
+  const localRows = useMemo(() => open ? visibleLocalMentions(local.rows ?? [], query) : [], [open, local.rows, query]);
   const otherRows = useMemo(() => !open ? [] : others.query === query ? others.rows : others.rows.filter(row => mentionMatches(row, query)),
     [open, others.query, others.rows, query]);
   return {
