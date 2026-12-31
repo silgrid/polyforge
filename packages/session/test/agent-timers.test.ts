@@ -7,6 +7,7 @@ import { test, type TestContext } from 'node:test';
 import type { AgentTimer } from '@polyforge/contract';
 import { sessions, type Adapter } from '../index.ts';
 import { saveAgent } from '../../../test/fixtures/agents.ts';
+import { eventually } from '../../../test/fixtures/teardown.ts';
 import { createAgentTimers, type TimerHooks } from '../src/agent-timers.ts';
 
 function setup(t: TestContext, startAt = Date.parse('2026-12-31T00:00:00Z')) {
@@ -166,11 +167,15 @@ test('tick write errors, startup resume errors and submission callback errors ar
   const timers = createAgentTimers(state, hooks, { now: () => due + 5_000 });
   t.after(() => timers.stop());
   timers.start();
-  await new Promise(resolve => setTimeout(resolve, 40));
+  await eventually(() => {
+    const said = Object.entries(timers.view()).map(([agent, { timers: [timer] }]) => [agent, timer!.last?.text]);
+    assert.deepEqual(Object.fromEntries(said), {
+      broken: '跳过了：harness unavailable',
+      healthy: '已发给值守会话',
+      lateFail: '跳过了：submit boom',
+    });
+  });
   assert.deepEqual(delivered, ['s-ok:好的']);
-  assert.equal(timers.view().broken!.timers[0]!.last?.text, '跳过了：harness unavailable');
-  assert.equal(timers.view().healthy!.timers[0]!.last?.text, '已发给值守会话');
-  assert.equal(timers.view().lateFail!.timers[0]!.last?.text, '跳过了：submit boom');
 
   const unwritable = mkdtempSync(join(tmpdir(), 'agent-timers-ro-'));
   t.after(() => rmSync(unwritable, { recursive: true, force: true }));
