@@ -16,8 +16,8 @@ function feed(history: ReturnType<typeof createResourceHistory>, ms: number, fro
   let rx = 0;
   let at = from;
   for (let index = 0; at <= from + ms; index++, at += 5_000) {
-    history.add({ at, usageUsec: usage, rxBytes: rx, txBytes: 0, readBytes: null, writeBytes: 0 });
-    usage += index % 2 ? 0 : 10_000_000;
+    history.add({ at, usageMs: usage, rxBytes: rx, txBytes: 0, readBytes: null, writeBytes: 0 });
+    usage += index % 2 ? 0 : 10_000;
     rx += 5_000;
   }
   return at - 5_000;
@@ -60,10 +60,10 @@ test('24 hours and more: the buffers stay at their bounds, the window at 24 hour
 
 test('a gap (a stalled host) adds no point; a counter that went back is unknown', { timeout: 5_000 }, () => {
   const history = createResourceHistory(start);
-  const sample = (at: number, usageUsec: number | null): HostCounters => ({ at, usageUsec, rxBytes: 0, txBytes: 0, readBytes: 0, writeBytes: 0 });
+  const sample = (at: number, usageMs: number | null): HostCounters => ({ at, usageMs, rxBytes: 0, txBytes: 0, readBytes: 0, writeBytes: 0 });
   history.add(sample(start, 0));
-  history.add(sample(start + 5_000, 5_000_000));
-  history.add(sample(start + 35_000, 10_000_000));
+  history.add(sample(start + 5_000, 5_000));
+  history.add(sample(start + 35_000, 10_000));
   history.add(sample(start + 40_000, 1_000));
   history.add(sample(start + 45_000, null));
   history.add(sample(start + 45_000, 0));
@@ -71,35 +71,66 @@ test('a gap (a stalled host) adds no point; a counter that went back is unknown'
   assert.deepEqual(points.map(point => [point.at, point.cpuCores]), [[start + 5_000, 1], [start + 40_000, null], [start + 45_000, null]]);
 });
 
-test('the sampler reads every interval until stopped, then leaves no timer behind', { timeout: 10_000 }, async t => {
+test('the sampler uses whole-machine proc/stat and diskstats, ignoring cgroup increments, and stops cleanly', { timeout: 10_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), 'host-resource-history-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   await mkdir(join(root, 'cgroup'));
   await mkdir(join(root, 'proc', 'net'), { recursive: true });
-  let usage = 0;
-  await writeFile(join(root, 'cgroup', 'io.stat'), '8:0 rbytes=10 wbytes=20\n');
+  await mkdir(join(root, 'sys', 'block', 'nvme0n1', 'device'), { recursive: true });
+  await mkdir(join(root, 'sys', 'block', 'loop0'), { recursive: true });
   await writeFile(join(root, 'proc', 'net', 'dev'), 'h\nh\n  eth0: 100 1 0 0 0 0 0 0 200 2 0 0 0 0 0 0\n');
-  const write = async () => {
-    await writeFile(join(root, 'cpu.stat.next'), `usage_usec ${usage}\n`);
-    await rename(join(root, 'cpu.stat.next'), join(root, 'cgroup', 'cpu.stat'));
+
+  let ticks = 1000;
+  let readSectors = 100;
+  let writeSectors = 200;
+  let cgroupUsage = 0;
+  const atomicWrite = async (target: string, text: string) => {
+    const tmp = `${target}.next`;
+    await writeFile(tmp, text);
+    await rename(tmp, target);
   };
-  await write();
+  const writeSnapshot = async () => {
+    await atomicWrite(join(root, 'proc', 'stat'), `cpu  ${ticks} 0 0 90000 0 0 0 0 0 0\ncpu0 1 0 0 1 0 0 0 0 0 0\n`);
+    await atomicWrite(join(root, 'proc', 'diskstats'),
+      ` 259 0 nvme0n1 1 0 ${readSectors} 2 3 0 ${writeSectors} 4 0 5 6\n` +
+      ` 259 1 nvme0n1p1 1 0 ${readSectors * 10} 2 3 0 ${writeSectors * 10} 4 0 5 6\n` +
+      ` 7 0 loop0 1 0 ${readSectors * 20} 2 3 0 ${writeSectors * 20} 4 0 5 6\n`);
+    await atomicWrite(join(root, 'cgroup', 'cpu.stat'), `usage_usec ${cgroupUsage}\n`);
+    await atomicWrite(join(root, 'cgroup', 'io.stat'), `8:0 rbytes=${cgroupUsage} wbytes=${cgroupUsage}\n`);
+  };
+  await writeSnapshot();
+
   let clock = start;
-  const sampler = startResourceSampler({ cgroup: join(root, 'cgroup'), proc: join(root, 'proc') },
-    { intervalMs: 20, now: () => (clock += 5_000) });
-  const risen = () => sampler.history.window('5m', clock).points.some(point => (point.cpuCores ?? 0) > 0);
-  for (let tries = 0; tries < 200 && (sampler.history.size().fine < 3 || !risen()); tries++) {
-    const before = sampler.history.size().fine;
-    usage += 2_500_000;
-    await write();
-    for (let poll = 0; poll < 1000 && sampler.history.size().fine === before; poll++) await new Promise(resolve => setTimeout(resolve, 1));
-  }
+  const sampler = startResourceSampler(
+    { cgroup: join(root, 'cgroup'), proc: join(root, 'proc'), sys: join(root, 'sys') },
+    { intervalMs: 25, now: () => (clock += 5_000) },
+  );
+  const waitStep = async (before: number) => {
+    for (let poll = 0; poll < 1000 && sampler.history.size().fine === before; poll++) {
+      await new Promise(resolve => setTimeout(resolve, 1));
+    }
+  };
+  await waitStep(0);
+  const afterFirst = sampler.history.size().fine;
+  ticks += 500;
+  readSectors += 100;
+  writeSectors += 250;
+  cgroupUsage += 99_000_000;
+  await writeSnapshot();
+  await waitStep(afterFirst);
+  await waitStep(sampler.history.size().fine);
   sampler.stop();
+
   const count = sampler.history.size().fine;
-  assert.ok(count >= 3, `${count} points`);
+  assert.ok(count >= 2, `${count} points`);
   const points = sampler.history.window('5m', clock).points;
-  assert.ok(points.every(point => point.rxPerSec === 0 && point.readPerSec === 0 && point.seconds === 5));
-  assert.ok(risen());
+  const matched = points.find(point => point.cpuCores === 1);
+  assert.ok(matched, `expected a 1-core whole-machine point in ${JSON.stringify(points)}`);
+  assert.equal(matched.readPerSec, 100 * 512 / 5);
+  assert.equal(matched.writePerSec, 250 * 512 / 5);
+  assert.equal(matched.rxPerSec, 0);
+  assert.equal(matched.txPerSec, 0);
+  assert.equal(matched.seconds, 5);
   await new Promise(resolve => setTimeout(resolve, 80));
   assert.equal(sampler.history.size().fine, count, 'no read after stop');
 });

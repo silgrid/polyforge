@@ -7,7 +7,7 @@ const gapMs = 2.5 * hostSampleMs;
 type Rate = Exclude<keyof HostResourcePoint, 'at' | 'seconds'>;
 const rates: Rate[] = ['cpuCores', 'rxPerSec', 'txPerSec', 'readPerSec', 'writePerSec'];
 const counterOf: Record<Rate, Exclude<keyof HostCounters, 'at'>> = {
-  cpuCores: 'usageUsec', rxPerSec: 'rxBytes', txPerSec: 'txBytes', readPerSec: 'readBytes', writePerSec: 'writeBytes',
+  cpuCores: 'usageMs', rxPerSec: 'rxBytes', txPerSec: 'txBytes', readPerSec: 'readBytes', writePerSec: 'writeBytes',
 };
 const rounded = (rate: Rate, value: number) => rate === 'cpuCores' ? Math.round(value * 1000) / 1000 : Math.round(value);
 
@@ -46,7 +46,7 @@ export function createResourceHistory(since: number) {
       for (const rate of rates) {
         const [now, then] = [counters[counterOf[rate]], before[counterOf[rate]]];
         const perSecond = now === null || then === null || now < then ? null : (now - then) / seconds;
-        point[rate] = perSecond === null ? null : rounded(rate, rate === 'cpuCores' ? perSecond / 1e6 : perSecond);
+        point[rate] = perSecond === null ? null : rounded(rate, rate === 'cpuCores' ? perSecond / 1000 : perSecond);
       }
       push(fine, point, hostFineSamples);
       const end = Math.ceil(point.at / hostMinuteMs) * hostMinuteMs;

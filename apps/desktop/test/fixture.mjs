@@ -558,24 +558,26 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     const now = Date.now() + resourcesClockAhead;
     const gib = 2 ** 30;
     if (resourcesLayout === 'none') {
-      return { version: 1, now, cpu: { limitCores: null, limitSource: null, usageUsec: null, throttledUsec: null, throttledPeriods: null },
-        memory: { limitBytes: null, limitSource: null, currentBytes: null, anonBytes: null, kernelBytes: null, fileBytes: null, oomKills: null },
-        network: null, io: null, disks: [] };
+      return {
+        version: 1, now, inContainer: false,
+        cpu: { totalCores: null, limitCores: null, usageMs: null },
+        memory: { totalBytes: null, limitBytes: null, usedBytes: null, reclaimableBytes: null, freeBytes: null, oomKills: null },
+        network: null, io: null, disks: [],
+      };
     }
-    const mac = resourcesLayout === 'mac';
-    resourcesUsage += Math.round(5e6 * (1.2 + 0.6 * Math.sin(n / 2)));
+    const bare = resourcesLayout === 'bare';
+    resourcesUsage += Math.round(5_000 * (6.2 + 1.4 * Math.sin(n / 2)));
     return {
-      version: 1, now,
-      cpu: { limitCores: mac ? 4 : 2.8, limitSource: mac ? 'kernel' : 'cgroup', usageUsec: resourcesUsage,
-        throttledUsec: mac ? 0 : n * 1200, throttledPeriods: mac ? 0 : n },
-      memory: { limitBytes: mac ? 8 * gib : 6 * gib, limitSource: mac ? 'kernel' : 'cgroup', currentBytes: Math.round(3.4 * gib),
-        anonBytes: Math.round(2.1 * gib), kernelBytes: Math.round(0.2 * gib), fileBytes: Math.round(1.1 * gib), oomKills: mac ? 0 : 1 },
-      network: { rxBytes: n * 1_500_000, txBytes: n * 400_000 + (n % 3) * 200_000, interfaces: mac ? ['eth0'] : ['eth0', 'tailscale0'] },
+      version: 1, now, inContainer: !bare,
+      cpu: { totalCores: 16, limitCores: bare ? null : 4, usageMs: resourcesUsage },
+      memory: { totalBytes: 64 * gib, limitBytes: bare ? null : 6 * gib, usedBytes: 24 * gib, reclaimableBytes: 12 * gib,
+        freeBytes: 28 * gib, oomKills: bare ? 0 : 1 },
+      network: { rxBytes: n * 1_500_000, txBytes: n * 400_000 + (n % 3) * 200_000, interfaces: bare ? ['eth0'] : ['eth0', 'tailscale0'] },
       io: { readBytes: n * 900_000, writeBytes: n * 2_100_000 },
       disks: [
         { mount: '/', also: [], fs: 'overlay', totalBytes: 250 * gib, usedBytes: 92 * gib, availableBytes: 145 * gib },
         { mount: '/data', also: ['/root/.pi'], fs: 'ext4', totalBytes: 1000 * gib, usedBytes: 610 * gib, availableBytes: 340 * gib },
-        ...(mac ? [] : [{ mount: '/mnt/backup', also: [], fs: 'nfs4', unreadable: true }]),
+        ...(bare ? [] : [{ mount: '/mnt/backup', also: [], fs: 'nfs4', unreadable: true }]),
       ],
     };
   }
@@ -585,7 +587,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     const from = Math.max(now - span, resourcesStartedAt);
     const point = (at, seconds) => {
       const wave = Math.sin(at / 600_000) + 0.4 * Math.sin(at / 47_000);
-      return { at, seconds, cpuCores: Math.round((1.2 + 0.6 * wave) * 1000) / 1000, rxPerSec: Math.round(300_000 + 120_000 * wave),
+      return { at, seconds, cpuCores: Math.round((6.2 + 1.8 * wave) * 1000) / 1000, rxPerSec: Math.round(300_000 + 120_000 * wave),
         txPerSec: Math.round(80_000 + 40_000 * Math.cos(at / 900_000)), readPerSec: Math.round(180_000 + 90_000 * wave),
         writePerSec: Math.round(420_000 - 150_000 * wave) };
     };
