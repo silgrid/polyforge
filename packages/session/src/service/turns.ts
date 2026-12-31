@@ -642,7 +642,9 @@ export function createTurns(options: SessionOptions, store: SessionStore, harnes
       return { outcome: 'refused' as const, ...admissionDetail(error) };
     }
     turn.submitted.catch(error => {
-      if (rounds.get(input.id) === round) settleRound(input.id, error instanceof PfError ? error.detail : error instanceof Error ? error.message : String(error));
+      if (rounds.get(input.id) === round) {
+        settleRound(input.id, error instanceof PfError ? error.detail : errorText(error));
+      }
     });
     return { outcome: 'accepted' as const, turn };
   }
@@ -768,7 +770,10 @@ export function createTurns(options: SessionOptions, store: SessionStore, harnes
       if (!(kind === 'butler' ? archived : (startedBy || (timer && !handovers.onDuty(id))) && !kind && !dispatch && !archived) || host.gone) continue;
       if (sessionBusy(id) || host.stopRefusal('交接') || host.backgroundTasks().length || letterWaits(id)) rested(id);
       else if (Date.now() - restedAt.get(id)! >= idleExit.after) {
-        exits.set(id, host.stopFor('停下').catch(error => { process.stderr.write(`${id}: ${errorText(error)}\n`); }).finally(() => exits.delete(id)));
+        const exit = host.stopFor('停下')
+          .catch(error => { process.stderr.write(`${id}: ${errorText(error)}\n`); })
+          .finally(() => exits.delete(id));
+        exits.set(id, exit);
       }
     }
   }, idleExit.every).unref();
