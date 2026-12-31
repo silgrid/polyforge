@@ -14,7 +14,7 @@ export function partyName({ mine, person = '', chat, agent, name, workItem, host
   if (chat !== undefined) return `和${chat}的聊天`;
   const whose = mine ? '' : `${person}的`;
   if (!agent) return mine ? '你' : person;
-  if (agent === 'butler') return `${whose}${mine || !workItem ? '' : ' '}${workItem ? `#${workItem.slice(workItem.lastIndexOf('#') + 1)} 的` : ''}票管家`;
+  if (agent === 'butler') return `${whose}${mine || !workItem ? '' : ' '}${workItem ? `#${workItem.slice(workItem.lastIndexOf('#') + 1)} 的` : ''}启动智能体`;
   if (!mine) return name ? `${whose}${letter ? '会话' : ''}「${name}」` : `${whose}会话`;
   return `${name ?? '未命名会话'}${host ? `（${host}）` : ''}`;
 }

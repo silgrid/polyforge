@@ -42,7 +42,7 @@ export function speaking({ sessions, find, stoodAt, rowOf, asks, hear, elsewhere
     if (active) {
       if (!row) throw refused('它现在没有在这台主机上跑，工作空间可能停用了');
       const now = await row.attach().catch(error => { throw refused(errorText(error)); });
-      if (now !== session) throw refused('管家会话已退役。');
+      if (now !== session) throw refused('启动智能体会话已退役。');
     }
     if (find(wi)?.status !== 'active' && (queued || active)) throw refused('它已经停下来了，这句是之前写的，没有当成答复', 'asked-since');
     if (active) return;

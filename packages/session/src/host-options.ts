@@ -8,7 +8,7 @@ import type { Session, SessionStore } from './store.ts';
 
 type KeptRead<T> = { result: Promise<T | null>; account: string | undefined; expiresAt: number };
 
-const noHarnessCommands = '工作流编辑会话和管家会话不提供扩展命令与技能。';
+const noHarnessCommands = '工作流编辑会话和启动智能体会话不提供扩展命令与技能。';
 
 function selection(value: unknown, harness: Harness): HarnessPicks {
   const picks = readPicks(value, harness);

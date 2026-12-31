@@ -420,7 +420,7 @@ test('shutdown waits for the butler of a ticket that just ended, up or still com
 test('a ticket butler without a runnable candidate reports why and starts no session', async t => {
   const { row, station, children } = await setup(t, ['pi:local/missing', 'claude:opus']);
   assert.equal(row.view().state, 'no-model');
-  assert.equal(row.view().reason, '票管家的模型链里没有本机可用的模型');
+  assert.equal(row.view().reason, '启动智能体的模型链里没有本机可用的模型');
   assert.equal(row.view().sessionId, undefined);
   assert.equal(station.sessions.store.sessions.size, 0);
   assert.equal(children.length, 0);
@@ -485,10 +485,10 @@ for (const echoUser of [false, true]) {
     await t.waitFor(() => assert.equal(prompts.length, 3), { timeout: 10_000 });
     const handoverPrompt = prompts[2]!;
     assert.match(handoverPrompt, /first direct mail/);
-    assert.match(handoverPrompt, /交接说明，来自上一代票管家/);
+    assert.match(handoverPrompt, /交接说明，来自上一代启动智能体/);
     assert.match(handoverPrompt, /SUMMARY_578/);
     assert.doesNotMatch(handoverPrompt, /OLD_REPLY_578|"kind":"step\.stalled"|请写一份交接说明/);
-    for (const part of [...manuals, '交接说明，来自上一代票管家。']) {
+    for (const part of [...manuals, '交接说明，来自上一代启动智能体。']) {
       assert.equal(handoverPrompt.split(part).length - 1, 1, part);
     }
     assert.ok(row.view().lastHandoverAt);
@@ -582,10 +582,10 @@ test(`a direct session private mail handover pauses ordinary admission while a s
   await t.waitFor(() => assert.equal(prompts.length, 4), { timeout: 20_000 });
   const batch = prompts.find(prompt => prompt.includes('"kind":"step.stalled"'))!;
   assert.ok(batch);
-  const handoverAt = prompts.findIndex(prompt => prompt.includes('交接说明，来自上一代票管家'));
+  const handoverAt = prompts.findIndex(prompt => prompt.includes('交接说明，来自上一代启动智能体'));
   const batchAt = prompts.indexOf(batch);
   assert.ok(handoverAt >= 0 && handoverAt <= batchAt);
-  if (handoverAt === batchAt) assert.ok(batch.indexOf('交接说明，来自上一代票管家') < batch.indexOf('"kind":"step.stalled"'));
+  if (handoverAt === batchAt) assert.ok(batch.indexOf('交接说明，来自上一代启动智能体') < batch.indexOf('"kind":"step.stalled"'));
   const handoverPrompt = prompts[handoverAt]!;
   assert.match(handoverPrompt, /SUMMARY_578/);
   assert.doesNotMatch(handoverPrompt, /OLD_REPLY_578|请写一份交接说明/);
@@ -640,8 +640,8 @@ test('a failed generation switch retains the handover and puts it before the nex
   assert.match(batch, /"kind":"step.stalled"/);
   assert.match(batch, /SUMMARY_578/);
   assert.doesNotMatch(batch, /OLD_REPLY_578|trigger handover/);
-  assert.ok(batch.indexOf('交接说明，来自上一代票管家') >= 0);
-  assert.ok(batch.indexOf('交接说明，来自上一代票管家') < batch.indexOf('"kind":"step.stalled"'));
+  assert.ok(batch.indexOf('交接说明，来自上一代启动智能体') >= 0);
+  assert.ok(batch.indexOf('交接说明，来自上一代启动智能体') < batch.indexOf('"kind":"step.stalled"'));
   for (const manual of manuals) assert.equal(batch.split(manual).length - 1, 1, manual);
   assert.equal(row.view().generation, 2);
   assert.ok(row.view().lastHandoverAt);
@@ -1207,7 +1207,7 @@ test('ticket butler opening preface carries the member address book from the rea
   const members = guard.members('wi_m');
   const prompt = prompts.find(text => text.includes('## 地址簿'))!;
   assert.ok(prompt.includes(`| work | agent:${members.agents.work}@localhost | work |`), prompt);
-  assert.ok(prompt.includes(`| butler | agent:${members.butler}@localhost | 票管家 |`), prompt);
+  assert.ok(prompt.includes(`| butler | agent:${members.butler}@localhost | 启动智能体 |`), prompt);
   assert.match(prompt, /票管家手册/);
 });
 

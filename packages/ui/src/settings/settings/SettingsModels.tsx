@@ -571,7 +571,7 @@ function HarnessDefaults({ values, disabled, onChange }: {
         <InlineSelect layout="bare" label={contextLabel} value={values.context} options={contextOptions} disabled={disabled}
           onChange={onChange && (value => onChange({ harness: values.harness, field: 'context', value }))} />
       </SettingRow>
-      <SettingBlock><p className="pf-settings-muted" role="note">只管这台主机上新开或重启的 Codex 会话，不改你自己的 ~/.codex/config.toml；工单步骤和票管家不跟。实际上限因模型而异。对话越长，可能消耗更多额度。</p></SettingBlock>
+      <SettingBlock><p className="pf-settings-muted" role="note">只管这台主机上新开或重启的 Codex 会话，不改你自己的 ~/.codex/config.toml；工单步骤和启动智能体不跟。实际上限因模型而异。对话越长，可能消耗更多额度。</p></SettingBlock>
     </>}
   </>;
 }

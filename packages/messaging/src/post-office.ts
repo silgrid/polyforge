@@ -175,7 +175,7 @@ export function createPostOffice({ state, mailbox, log, agents, butler, handed, 
   function writerOf(actor: LocalActor): Writer {
     const { address, source } = mailbox.actor(actor);
     if (source === 'user') throw new PfError('CORE-409', '给别的主机的会话写信，要在会话里写；人之间的聊天用 pf msg send --to <用户>。');
-    if (source === 'step' || mailbox.stepAddress(address)) throw new PfError('AUTH-403', '步骤只能给本票的步骤和票管家写信。');
+    if (source === 'step' || mailbox.stepAddress(address)) throw new PfError('AUTH-403', '步骤只能给本票的步骤和启动智能体写信。');
     const wi = mailbox.ticketOf(address);
     return { from: wi ? `butler:${wi}` : `agent:${address.slice('session:'.length)}`, box: address, ...(wi && { wi }) };
   }
@@ -309,7 +309,7 @@ export function createPostOffice({ state, mailbox, log, agents, butler, handed, 
     if (writer.wi === undefined) return;
     const kept = mailbox.letter(id);
     if (!known || (kept ? kept.workItem !== writer.wi : !lines.get(known.profile)?.box.get(id)?.letter.from.endsWith(`:${writer.wi}`))) {
-      throw new PfError('AUTH-403', '票管家只能回写给它的信。');
+      throw new PfError('AUTH-403', '启动智能体只能回写给它的信。');
     }
   }
 

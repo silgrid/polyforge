@@ -32,7 +32,7 @@ test('点选项：问题在输入框正上方，选项的文字发到票管家�
   await shot(page, 'desktop-question');
   await asked.getByRole('button', { name: '按建议：跑一遍' }).click();
   await expect(answers(detail)).toHaveCount(0);
-  await expect(composer(page)).toHaveAttribute('placeholder', '和票管家说话…');
+  await expect(composer(page)).toHaveAttribute('placeholder', '和启动智能体说话…');
   await expect(thread(page).getByText('你说：跑一遍')).toBeVisible();
   await expect(detail.getByText('待发送')).toHaveCount(0);
   await expect(pane(page).getByRole('region', { name: '运行中' }).getByRole('button', { name: /^polyforge#500/ })).toBeVisible();
@@ -140,7 +140,7 @@ test('会话还在打开时写明在打开；票等答复时不能「从此处�
   const gate = new Promise<void>(resolve => { release = resolve; });
   await page.route('**/api/butler?wi=*', async route => { await gate; await route.continue(); });
   await openPane(page, world({ pending: [smoke] }));
-  await expect(conversation(page).getByRole('status').filter({ hasText: '正在打开票管家的会话…' })).toBeVisible();
+  await expect(conversation(page).getByRole('status').filter({ hasText: '正在打开启动智能体的会话…' })).toBeVisible();
   await expect(composer(page)).toHaveCount(0);
   await shot(page, 'desktop-opening');
   release();
@@ -179,7 +179,7 @@ test('提问比面板还高：从它的开头看起，在自己的框里滚，�
 
 test('票停着但没有提问：说一句就接着跑，之后的话只是说话；又停下时再写明停着等你', async ({ page }) => {
   const prompts = await openPane(page, world());
-  const detail = await openTicket(page), stopped = detail.getByText('停着等你。告诉票管家怎么做，它就接着跑。');
+  const detail = await openTicket(page), stopped = detail.getByText('停着等你。告诉启动智能体怎么做，它就接着跑。');
   await expect(stopped).toBeVisible();
   await expect(composer(page)).toHaveAttribute('placeholder', '说一句就接着跑…');
   await expect(stepCell(page, '构建')).toContainText('等你');
@@ -188,7 +188,7 @@ test('票停着但没有提问：说一句就接着跑，之后的话只是说�
   await composer(page).press('Enter');
   await expect(stopped).toHaveCount(0);
   expect(await writes(page)).toEqual([say('放行')]);
-  await expect(composer(page)).toHaveAttribute('placeholder', '和票管家说话…');
+  await expect(composer(page)).toHaveAttribute('placeholder', '和启动智能体说话…');
   await composer(page).fill('先别合并');
   await composer(page).press('Enter');
   await expect.poll(() => prompts).toEqual(['放行', '先别合并']);
@@ -206,7 +206,7 @@ test('多行的提问：第一行是标题，其余照原来的换行是正文',
 
 test('多行的提问没有卡片时：「卡住了，等你」那一行只写第一行，读屏也是', async ({ page }) => {
   await openPane(page, { ...world({ pending: [{ ...smoke, title: '过目一下？\n报告：artifacts/verify/report.md' }] }), cards: [], runs: {} });
-  const line = pane(page).getByRole('region', { name: '卡住了，等你' }).getByRole('button', { name: '票管家提问 过目一下？', exact: true });
+  const line = pane(page).getByRole('region', { name: '卡住了，等你' }).getByRole('button', { name: '启动智能体提问 过目一下？', exact: true });
   await expect(line.locator('.run-card-title')).toHaveText('过目一下？');
 });
 
@@ -248,19 +248,19 @@ test('答复被主机退回：字回到输入框并写原因；在问时不收�
 });
 
 test('票管家没起来：卡片写原因，会话上面写原因和「重试」，重试后写正在启动，会话和写了一半的字一直在', async ({ page }) => {
-  const reason = '票管家的模型链里没有本机可用的模型';
+  const reason = '启动智能体的模型链里没有本机可用的模型';
   const down = { state: 'no-model', reason };
   await openPane(page, world({ waiting: false, ticket: down, card: { status: 'butler_down', group: 'waiting', reason, retry: 'butler' } }));
   const card = pane(page).getByRole('region', { name: '卡住了，等你' }).getByRole('button', { name: /^polyforge#500/ });
-  await expect(card).toContainText('票管家没起来');
+  await expect(card).toContainText('启动智能体没起来');
   await expect(card).toContainText(reason);
   const detail = await openTicket(page);
   const alert = detail.getByRole('alert');
-  await expect(alert).toContainText(`票管家没起来${reason}`);
+  await expect(alert).toContainText(`启动智能体没起来${reason}`);
   await composer(page).fill('写了一半');
   await shot(page, 'desktop-butler-down');
   await page.route('**/api/butler/default/polyforge/restart', route => route.fulfill({ status: 409, json: { error: '主机已暂停' } }), { times: 1 });
-  const retry = alert.getByRole('button', { name: '重试 票管家' });
+  const retry = alert.getByRole('button', { name: '重试 启动智能体' });
   await retry.click();
   await expect(alert.getByRole('alert')).toHaveText('主机已暂停');
   await expect(retry).toBeFocused();
@@ -272,18 +272,18 @@ test('票管家没起来：卡片写原因，会话上面写原因和「重试�
   await expect(retry).toHaveText('正在重试…');
   await retry.click({ force: true });
   release();
-  await expect(detail.getByRole('status').filter({ hasText: '正在启动票管家…' })).toBeVisible();
+  await expect(detail.getByRole('status').filter({ hasText: '正在启动启动智能体…' })).toBeVisible();
   await expect(detail.locator('.run-conv-body')).toBeFocused();
   await shot(page, 'desktop-butler-starting');
   expect(await writes(page)).toEqual([{ action: 'restart', cell: 'default', project: 'polyforge', wi: 'wi_a' }]);
   const up = world({ waiting: false }).rows;
   await page.route('**/api/butler?wi=*', route => route.fulfill({ json: { rows: up, handoverThreshold: 1 } }));
   await broadcast(page);
-  await expect(detail.getByRole('status').filter({ hasText: '正在启动票管家…' })).toHaveCount(0);
+  await expect(detail.getByRole('status').filter({ hasText: '正在启动启动智能体…' })).toHaveCount(0);
   await expect(composer(page)).toHaveValue('写了一半');
 });
 
-for (const [name, ticket, words] of [['打不开', { cwd: '' }, '无法打开票管家的会话：'], ['票管家读不到', {}, '无法读取票管家：读不到']] as const) {
+for (const [name, ticket, words] of [['打不开', { cwd: '' }, '无法打开启动智能体的会话：'], ['票管家读不到', {}, '无法读取启动智能体：读不到']] as const) {
   test(`会话没读到（${name}）：写明原因，没有输入框`, async ({ page }) => {
     if (!('cwd' in ticket)) await page.route(/\/api\/butler\?.*wi=wi_a/, route => route.fulfill({ status: 503, json: { error: '读不到' } }));
     await openPane(page, world({ ticket }));
@@ -302,9 +302,9 @@ test('会话开着、票管家重读失败：照样能发，提示不变', async
   await expect(composer(page)).toBeEnabled();
   fail = true;
   await broadcast(page);
-  await expect(detail.getByRole('alert').filter({ hasText: '无法读取票管家：读不到' })).toBeVisible();
+  await expect(detail.getByRole('alert').filter({ hasText: '无法读取启动智能体：读不到' })).toBeVisible();
   await expect(composer(page)).toBeEnabled();
-  await expect(composer(page)).toHaveAttribute('placeholder', '和票管家说话…');
+  await expect(composer(page)).toHaveAttribute('placeholder', '和启动智能体说话…');
 });
 
 const ticketPage = async (page: Page, status: string, state: Record<string, unknown>) => {
@@ -328,7 +328,7 @@ test('这台主机上没有会话的提问：「卡住了，等你」留一行�
   await ticketPage(page, 'draft', { ...world({ pending: [smoke] }), cards: [], runs: {}, rows: [{ cell: 'default', project: 'polyforge', pending: [smoke] }] });
   await pane(page).getByRole('region', { name: '卡住了，等你' }).getByRole('button', { name: /发布前要跑冒烟测试吗/ }).click();
   const asked = ask(page.getByRole('region', { name: '工单详情', exact: true }), /冒烟测试/);
-  await expect(asked).toContainText('要到跑它的那台主机上，对票管家说。');
+  await expect(asked).toContainText('要到跑它的那台主机上，对启动智能体说。');
   await shot(page, 'desktop-draft-question');
   await expect(asked.locator('button, textarea')).toHaveCount(0);
 });

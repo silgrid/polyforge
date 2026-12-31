@@ -567,7 +567,7 @@ test('此主机 › 运行 edits the host\'s 单步超时 and 无响应超时; o
   await openWorkstationPage(page);
   await settingsTab(page, '运行').click();
   const values = settings(page).getByRole('region', { name: '超时与换会话', exact: true });
-  await expect(values.locator('.pf-set-row-label > :first-child')).toHaveText(['单步超时', '无响应超时', '票管家换会话（tokens）', '会话自动交接', '消息条数', '记录文件大小（MB）']);
+  await expect(values.locator('.pf-set-row-label > :first-child')).toHaveText(['单步超时', '无响应超时', '启动智能体换会话（tokens）', '会话自动交接', '消息条数', '记录文件大小（MB）']);
   const step = values.getByRole('textbox', { name: '单步超时', exact: true });
   const stall = values.getByRole('textbox', { name: '无响应超时', exact: true });
   for (const field of [step, stall]) await expect(field).toHaveAttribute('placeholder', '默认');

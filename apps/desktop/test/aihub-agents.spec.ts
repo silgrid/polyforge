@@ -74,7 +74,7 @@ const project = (page: Page) => dash(page).getByRole('group', { name: '筛选' }
 const pager = (page: Page) => dash(page).locator('.pf-pager');
 
 async function expectNumbers(page: Page, active: string, butlers: string, hosts: string) {
-  for (const [name, value] of [['近 1 小时活跃', active], ['在跑的票管家', butlers], ['有 Agent 的主机', hosts]] as const) {
+  for (const [name, value] of [['近 1 小时活跃', active], ['在跑的启动智能体', butlers], ['有 Agent 的主机', hosts]] as const) {
     await expect(dash(page).getByRole('region', { name, exact: true }).locator('.dash-metric-value'), name).toHaveText(value);
   }
 }
@@ -120,15 +120,15 @@ test('Agent: the last 24 hours and every running butler, or all; three numbers o
   const reads = await openAgents(page);
   await expect(range(page, /^近 24 小时/)).toHaveAttribute('aria-pressed', 'true');
   await expectNumbers(page, '4', '2', '3');
-  await expect(dash(page).getByRole('region', { name: '在跑的票管家' })).toContainText('停着等人的也算；别人的只算公开的');
+  await expect(dash(page).getByRole('region', { name: '在跑的启动智能体' })).toContainText('停着等人的也算；别人的只算公开的');
   await expect(grouping(page)).toHaveValue('machine');
   await expect(heads(page)).toHaveText(['主机：我的 dev-1 · 3 个', '主机：王 · wang-mac · 13 个', '主机：周 · zhou-box · 11 个']);
   await expect(rows(page)).toHaveCount(25);
   await expect(pager(page)).toContainText('第 1–25 条，共 27 条');
   await expect(table(page).getByRole('columnheader')).toHaveText(['Agent', '项目', '主机', 'harness · 模型', '状态', '写信']);
   await expect(row(page, 'Claude 历史').getByRole('cell').nth(4)).toHaveText('在忙，已 12 分钟');
-  await expect(row(page, '#286 的票管家').getByRole('cell')).toHaveText(['#286 的票管家', 'polyforge', '我的 dev-1', '—', '在等主人确认，已 4 分钟', '写信']);
-  await expect(row(page, '#12 的票管家').getByRole('cell')).toHaveText(['#12 的票管家', 'web', '王 · wang-mac', '—', '在忙', '写信']);
+  await expect(row(page, '#286 的启动智能体').getByRole('cell')).toHaveText(['#286 的启动智能体', 'polyforge', '我的 dev-1', '—', '在等主人确认，已 4 分钟', '写信']);
+  await expect(row(page, '#12 的启动智能体').getByRole('cell')).toHaveText(['#12 的启动智能体', 'web', '王 · wang-mac', '—', '在忙', '写信']);
   await expect(row(page, '未命名会话').getByRole('cell')).toHaveText(['未命名会话', 'web', '王 · wang-mac', 'Claude Code · claude-opus-5-5', '主机失联，已 18 分钟', '写信']);
   await expect(row(page, '帮我看看昨晚的构建为什么红了').getByRole('cell')).toHaveText(
     ['帮我看看昨晚的构建为什么红了', 'polyforge、web', '我的 dev-1', 'Pi · glm-5.3', '30分钟前', '写信']);
@@ -140,7 +140,7 @@ test('Agent: the last 24 hours and every running butler, or all; three numbers o
   await grouping(page).selectOption({ label: '不分组' });
   await expect(heads(page)).toHaveCount(0);
   await expect(rows(page).first()).toContainText('Claude 历史');
-  await expect(rows(page).nth(1)).toContainText('#12 的票管家');
+  await expect(rows(page).nth(1)).toContainText('#12 的启动智能体');
   await expect(row(page, '两天前的会话')).toHaveCount(0);
   await range(page, /^全部/).click();
   await expect(pager(page)).toContainText('第 1–25 条，共 28 条');
@@ -231,21 +231,21 @@ test('write to a teammate\'s agent: the picked session opens with them @-ed, bes
   await expect(box(page)).toBeFocused();
 
   await rail(page).getByRole('button', { name: '大盘', exact: true }).click();
-  await write(page, '#12 的票管家').click();
+  await write(page, '#12 的启动智能体').click();
   await chooser(page).getByRole('button', { name: /^Pi 历史/ }).click();
-  await expect(chips(page)).toHaveText(['要联系的会话 · 未命名会话（王 · wang-mac）', '要联系的会话 · #12 的票管家（王 · wang-mac）']);
+  await expect(chips(page)).toHaveText(['要联系的会话 · 未命名会话（王 · wang-mac）', '要联系的会话 · #12 的启动智能体（王 · wang-mac）']);
   await expect(box(page)).toHaveValue('先问一下进度');
   expect(await sentBy(page)).toBe(['先问一下进度', '', '［要联系的会话］', line('未命名会话', '王 · wang-mac', 'agent:wang-1@aihub'),
-    line('#12 的票管家', '王 · wang-mac', 'butler:wi_w12@aihub')].join('\n'));
+    line('#12 的启动智能体', '王 · wang-mac', 'butler:wi_w12@aihub')].join('\n'));
 });
 
 test('write to an agent from a new session', async ({ page }) => {
   await openAgents(page);
-  await write(page, '#12 的票管家').click();
+  await write(page, '#12 的启动智能体').click();
   await chooser(page).getByRole('button', { name: '新建会话', exact: true }).click();
-  await expect(chips(page)).toHaveText(['要联系的会话 · #12 的票管家（王 · wang-mac）']);
+  await expect(chips(page)).toHaveText(['要联系的会话 · #12 的启动智能体（王 · wang-mac）']);
   await expect(box(page)).toHaveValue('');
-  expect(await sentBy(page)).toContain(line('#12 的票管家', '王 · wang-mac', 'butler:wi_w12@aihub'));
+  expect(await sentBy(page)).toContain(line('#12 的启动智能体', '王 · wang-mac', 'butler:wi_w12@aihub'));
 });
 
 test('write to a session of this host: it is not offered itself', async ({ page }) => {

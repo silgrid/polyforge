@@ -56,7 +56,7 @@ test('390 宽的运行视图没有横向溢出，运行行 44 像素、步骤设
   await page.keyboard.press('Escape');
   await expect(panel).toHaveCount(0);
   await expect(next).toBeFocused();
-  const ticket = detail.getByRole('region', { name: '票管家', exact: true });
+  const ticket = detail.getByRole('region', { name: '启动智能体', exact: true });
   const input = ticket.locator('.session-message[data-from="system"]').first();
   await expect(input).toContainText('审查太久没有动静。');
   const more = input.getByRole('button', { name: '看原文' });

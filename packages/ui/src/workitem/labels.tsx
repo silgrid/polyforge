@@ -1,7 +1,7 @@
 import { candidateName, candidateText } from '@polyforge/ui/models';
 import { relativeTime as formattedRelativeTime } from '../kit/session-time.ts';
 import type { SettingsHarnessCatalogs } from '@polyforge/ui/models';
-import { runnerName, sessionLane, terminalWorkItemStatuses, workItemDisplayStatuses, workItemStatuses } from '@polyforge/contract';
+import { sessionLane, terminalWorkItemStatuses, workItemDisplayStatuses, workItemStatuses } from '@polyforge/contract';
 import './labels.css';
 
 const stepLabels = new Map([
@@ -27,6 +27,6 @@ export const candidateLabel = (value: string, catalogs?: SettingsHarnessCatalogs
 
 export const relativeTime = (at: string, now = Date.now()) => formattedRelativeTime(Date.parse(at), now, 'page');
 
-export function WorkStatus({ value, wi }: { value: string; wi?: string }) {
-  return <span className="pf-tag work-status" data-status={value}>{statusLabel(value).replace(runnerName(), runnerName(wi))}</span>;
+export function WorkStatus({ value }: { value: string; wi?: string }) {
+  return <span className="pf-tag work-status" data-status={value}>{statusLabel(value)}</span>;
 }

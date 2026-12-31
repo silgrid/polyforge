@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { parseCandidate, runnerName } from '@polyforge/contract';
+import { isRunID, parseCandidate, runnerName } from '@polyforge/contract';
 import type { LaneHeader, RunMembers, Session, Transport, WorkflowRun } from '@polyforge/contract';
 import type { LedgerEntry, Run } from '@polyforge/execution/model';
 import { clockMinute, dateMinute, formatDuration, useNow } from '@polyforge/ui/kit/browser';
@@ -260,22 +260,22 @@ function TicketButlerSection({ cell, project, wi, ticketButler, runningRows, ask
   const state = running ? butlerStateLabels[running.state] : ended ? '已归档' : undefined;
   const renderSession = ticketButler?.renderSession;
   const down = running?.state === 'stopped' || running?.state === 'no-model';
-  const sessionBody = !target?.sessionId ? !down && <p className="run-muted run-butler-note">票管家会话还没开始</p>
-    : sessionError ? <p className="run-error" role="alert">无法打开票管家会话：{sessionError}</p>
-    : !session || !renderSession ? <p className="run-muted" role="status">正在打开票管家会话…</p>
+  const sessionBody = !target?.sessionId ? !down && <p className="run-muted run-butler-note">启动智能体会话还没开始</p>
+    : sessionError ? <p className="run-error" role="alert">无法打开启动智能体会话：{sessionError}</p>
+    : !session || !renderSession ? <p className="run-muted" role="status">正在打开启动智能体会话…</p>
     : <div className="ticket-butler-session">{renderSession(session, { ...asking.slots, beforeComposer })}</div>;
-  const readError = read?.error && <p className="run-error" role="alert">无法读取票管家：{read.error}</p>;
-  const content = !read ? <p className="run-muted" role="status">正在读取票管家…</p>
+  const readError = read?.error && <p className="run-error" role="alert">无法读取启动智能体：{read.error}</p>;
+  const content = !read ? <p className="run-muted" role="status">正在读取启动智能体…</p>
     : !read.value ? readError
     : <>{readError}{sessionBody}</>;
   const sessionShown = Boolean(read?.value && target?.sessionId && session && renderSession && !sessionError);
   useEffect(() => onSession(session?.id), [session?.id, onSession]);
-  return <section className="run-ticket-butler" aria-label="票管家">
+  return <section className="run-ticket-butler" aria-label="启动智能体">
     <header className="ticket-butler-head">
-      <h3>票管家</h3>
+      <h3>启动智能体</h3>
       {state && <span className="pf-tag" data-tone={down ? 'red' : running?.state === 'running' ? 'green' : undefined}>{state}</span>}
-      {running && <button type="button" className="run-icon-button" data-tap="wide" aria-label="重启票管家"
-        title={restarting.busy ? '正在重启…' : '重启票管家'} disabled={restarting.busy} onClick={() => void restart()}>
+      {running && <button type="button" className="run-icon-button" data-tap="wide" aria-label="重启启动智能体"
+        title={restarting.busy ? '正在重启…' : '重启启动智能体'} disabled={restarting.busy} onClick={() => void restart()}>
         <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5"
           strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <path d="M13.2 8A5.2 5.2 0 1 1 11.4 4.1M11.6 1.6v2.7H8.9" /></svg>
@@ -283,8 +283,8 @@ function TicketButlerSection({ cell, project, wi, ticketButler, runningRows, ask
     </header>
     {restarting.error && <p className="run-error" role="alert">{restarting.error}</p>}
     {down && <div className="run-butler-down">
-      <p className="run-error" role="status">票管家没起来：{running?.reason ?? state}</p>
-      <RetryButton name="票管家" run={() => restartButler(cell, project, wi)} onDone={reload} /></div>}
+      <p className="run-error" role="status">启动智能体没起来：{running?.reason ?? state}</p>
+      <RetryButton name="启动智能体" run={() => restartButler(cell, project, wi)} onDone={reload} /></div>}
     {content}
     {!sessionShown && beforeComposer}
   </section>;
@@ -294,13 +294,14 @@ export function useTicketWords(snapshot: RunSnapshot | undefined, title: string 
   return useMemo(() => {
     if (!snapshot) return { stepLabel, title };
     const runner = runnerName(snapshot.run.wi);
+    const run = isRunID(snapshot.run.wi);
     const { ledger, members } = snapshot;
     const begun = [...ledger.flatMap(({ change }) => change.kind === 'step.started' ? [change] : []), ...Object.values(members?.woken ?? {})];
     const harnesses = new Map(begun.flatMap(({ session, model }) => {
       const harness = model ? parseCandidate(model)?.harness : undefined;
       return harness ? [[session, harness] as const] : [];
     }));
-    return { stepLabel, title, runner, roundOf: turnRounds(ledger), harnessOf: session => harnesses.get(session),
+    return { stepLabel, title, runner, ...(run && { run }), roundOf: turnRounds(ledger), harnessOf: session => harnesses.get(session),
       members: new Map([...Object.entries(members?.agents ?? {}).map(([step, id]) => [id, step] as const), ...(members?.butler ? [[members.butler, 'butler'] as const] : [])]) };
   }, [snapshot, title, stepLabel]);
 }

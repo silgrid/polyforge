@@ -263,7 +263,7 @@ export function RunPane({ connectionKey, open, panel, onPanel, onClose, butlers,
             {panel === 'jobs' && (note ?? (all.length === 0 ? empty
               : scope.profile && !shown(all).length ? <EmptyState className="run-empty">{scope.project ?? hubLabel(cells, scope.profile)} 没有在跑的</EmptyState>
               : null))}
-            {butlers.error && !butlers.view && <ListNote className="jobs-note" kind="error">无法读取票管家的提问：{butlers.error}</ListNote>}
+            {butlers.error && !butlers.view && <ListNote className="jobs-note" kind="error">无法读取启动智能体的提问：{butlers.error}</ListNote>}
             {panel === 'jobs' && failed}
             {cardGroups.map(({ value, label }) => value !== 'queue' && <CardGroup key={value} value={value} label={label} lines={shown(lines[value])} labels={labels}
               pressed={phone ? undefined : row?.key ?? ''} expanded={detailRow?.key} onOpen={openLine} />)}

@@ -12,7 +12,8 @@ export const handoverPrompt = `请写一份交接说明，给接手的新会话�
 
 const end = '\n\n交接说明到这里。';
 const fromSession = (name: string, from: string) => `交接说明，来自上一个会话「${name}」（agent:${from}@localhost）。它已经归档，写给它的信会转给你。\n\n`;
-const fromButler = '交接说明，来自上一代票管家。\n\n';
+const fromButler = '交接说明，来自上一代启动智能体。\n\n';
+const oldFromButler = '交接说明，来自上一代票管家。\n\n';
 const guide = (history: string) => `它的完整记录在 ${history}，一行一条 JSON，可能很大：要查原话时用 grep 或 tail，不要整份读。
 先读完说明。有在等用户回答的，先把那个问题再问一遍，等用户回答，别自己往下做；没有就接着做没做完的；都没有，就用一两句话说你接上了，等用户说话。`;
 
@@ -23,7 +24,10 @@ export function handoverText({ from, note, session }: { from: string; note: stri
 }
 
 const [beforeName, afterName] = fromSession('\0', '\0').split('\0') as [string, string];
-const written = new RegExp(`^\\[local message id=handover:(\\S+) from=session:\\1 source=system\\]\\n(?:${fromButler}|${beforeName}([^]*?)${afterName}\\1@localhost）.*\\n\\n)([^]*?)${end}(?:它的完整记录在 .*\\n.*)?`, 'u');
+const written = new RegExp(
+  `^\\[local message id=handover:(\\S+) from=session:\\1 source=system\\]\\n(?:${fromButler}|${oldFromButler}|${beforeName}([^]*?)${afterName}\\1@localhost）.*\\n\\n)([^]*?)${end}(?:它的完整记录在 .*\\n.*)?`,
+  'u',
+);
 
 /** `rest`: what a ticket butler's first message holds after it. */
 export function readHandover(text: string): { from: string; name?: string; note: string; rest: string } | undefined {

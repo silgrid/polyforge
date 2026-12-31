@@ -16,9 +16,9 @@ test('steps write and check side by side, letters wake whoever is not up yet, an
   assert.match(said, /^run_1（note）开跑了。\n目录：/);
   const wi = 'run_1', { dir } = await w.show(wi);
   const first = await w.turn(wi, 'run.opened', dispatch(w, wi, 'write'));
-  for (const part of ['# 执行者手册', '写给新人看', '- topic：发版', '写好一页，审过才算完。', 'agent:']) assert.ok(first.includes(part), part);
+  for (const part of ['# 启动智能体手册', '写给新人看', '- topic：发版', '写好一页，审过才算完。', 'agent:']) assert.ok(first.includes(part), part);
   const write = await w.step(wi, 'write'), text = write.prompts[0]!;
-  for (const part of ['# 步骤会话速查', 'write 的说明。', '执行者']) assert.ok(text.includes(part), part);
+  for (const part of ['# 步骤会话速查', 'write 的说明。', '启动智能体']) assert.ok(text.includes(part), part);
   assert.equal(write.env.PF_PARAM_TOPIC, '发版');
 
   await w.ok(write, 'msg', 'send', '--to', address(text, 'check'), '--text', '先看看开头');

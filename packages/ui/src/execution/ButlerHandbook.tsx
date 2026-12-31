@@ -21,7 +21,7 @@ export function ButlerHandbook({ cell, project }: { cell: string; project: strin
       const next = await saveHandbook(cell, project, text);
       wrote(() => next);
       setDraft(undefined);
-      setState({ note: '已保存，票管家下次启动时生效' });
+      setState({ note: '已保存，启动智能体下次启动时生效' });
     } catch (error) { setState({ error: errorText(error) }); }
   }
 

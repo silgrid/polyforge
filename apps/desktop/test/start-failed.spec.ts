@@ -101,7 +101,7 @@ test('票已经在跑：点「重试」被拒，不说「没有开跑」', async
   await page.route('**/api/polyforge/prep', route => route.fulfill({ status: 409, json: { ok: false, outcome: 'refused', stage: 'before_ready', error: 'wi_fail is running, not ready' } }));
   set({ status: 'running', displayStatus: 'butler_starting', displayReason: undefined });
   await box.getByRole('button', { name: '重试' }).click();
-  await expect(detail.locator('.work-status').first()).toHaveText('票管家启动中');
+  await expect(detail.locator('.work-status').first()).toHaveText('启动智能体启动中');
   await expect(box).toHaveCount(0);
   expect(await page.getByText('没有开跑').waitFor({ timeout: 1500 }).then(() => true, () => false)).toBe(false);
 });

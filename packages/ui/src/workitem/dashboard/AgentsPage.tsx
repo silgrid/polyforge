@@ -61,7 +61,7 @@ export function AgentsPage({ profile, project, now, token = 0, view, onView, onW
   return <div className="dash-list">
     <div className="dash-metrics">
       <Metric label="近 1 小时活跃" value={String(shown.filter(agent => within(agent, hour)).length)} />
-      <Metric label="在跑的票管家" value={countText(shown.filter(agent => agent.work_item).length, capped)} caption="停着等人的也算；别人的只算公开的" />
+      <Metric label="在跑的启动智能体" value={countText(shown.filter(agent => agent.work_item).length, capped)} caption="停着等人的也算；别人的只算公开的" />
       <Metric label="有 Agent 的主机" value={countText(new Set(shown.map(agent => agent.machine_id)).size, capped)} />
     </div>
     <div className="dash-toolbar">

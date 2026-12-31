@@ -25,9 +25,13 @@ test('what the next session is told besides the note', () => {
 
 test("a ticket butler's note has no more than the note, and what follows it in the same message stays apart", () => {
   const text = handoverText({ from, note });
+  assert.match(text, /交接说明，来自上一代启动智能体。/);
   assert.deepEqual(readHandover(text), { from, note, rest: '' });
   assert.deepEqual(readHandover(`${text}\n\n{"hub":"red"}`), { from, note, rest: '\n\n{"hub":"red"}' });
   assert.deepEqual(readHandover(`${text}\n\n审查还要多久？`), { from, note, rest: '\n\n审查还要多久？' });
+  const old = text.replace('来自上一代启动智能体', '来自上一代票管家');
+  assert.deepEqual(readHandover(old), { from, note, rest: '' });
+  assert.deepEqual(readHandover(`${old}\n\n{"hub":"red"}`), { from, note, rest: '\n\n{"hub":"red"}' });
 });
 
 test('no other text is a note', () => {

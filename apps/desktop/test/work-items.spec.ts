@@ -607,7 +607,7 @@ test('待人确认的运行：工单页写出问题，没有会话可发时写�
   await execution.getByRole('button', { name: '看会话', exact: true }).click();
   await expect(page.locator('.run-step-popover:visible').getByRole('region', { name: '步骤记录' })).toContainText('步骤正在审查');
   await page.keyboard.press('Escape');
-  await expect(ask).toContainText('要到跑它的那台主机上，对票管家说。');
+  await expect(ask).toContainText('要到跑它的那台主机上，对启动智能体说。');
   await expect(ask.getByRole('button')).toHaveCount(0);
   expect(acks).toEqual([]);
 });
@@ -1858,7 +1858,7 @@ async function pickStatuses(page: Page, labels: string[]) {
   }
   await page.keyboard.press('Escape');
 }
-const statusNames = ['等你回答', '停票等你', '票管家没起来', '等你核对', '等你确认', '出错搁置', '运行中', '票管家启动中', '收尾中', '已暂停', '没跑起来',
+const statusNames = ['等你回答', '停票等你', '启动智能体没起来', '等你核对', '等你确认', '出错搁置', '运行中', '启动智能体启动中', '收尾中', '已暂停', '没跑起来',
   '排队中', '就绪', '等确认发布', '草稿', '已完成', '已取消', '失败'];
 async function pickPreset(page: Page, name: '全部' | '进行中') {
   if (await statusButton(page).getAttribute('aria-expanded') !== 'true') await statusButton(page).click();
@@ -3376,11 +3376,11 @@ test('版本票的确认被主机拒绝时，按钮下给出统一的拒绝说�
 test('工单详情显示票管家状态并能重启运行中的票管家', async ({ page }) => {
   const { restarts } = await mock(page, { ticketButler: true });
   await openRunningItem(page);
-  const butler = detail(page).getByRole('region', { name: '票管家', exact: true });
-  await expect(butler).toContainText('管家运行中');
+  const butler = detail(page).getByRole('region', { name: '启动智能体', exact: true });
+  await expect(butler).toContainText('启动智能体运行中');
   await expect(butler.getByRole('button', { name: '打开会话', exact: true })).toHaveCount(0);
-  await expect(butler.getByRole('region', { name: '票管家会话', exact: true })).toContainText('票管家正在推进。');
-  await butler.getByRole('button', { name: '重启票管家', exact: true }).click();
+  await expect(butler.getByRole('region', { name: '启动智能体会话', exact: true })).toContainText('票管家正在推进。');
+  await butler.getByRole('button', { name: '重启启动智能体', exact: true }).click();
   await expect.poll(() => restarts).toEqual([{ wi: 'wi_286' }]);
 });
 

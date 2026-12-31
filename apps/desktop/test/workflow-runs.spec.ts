@@ -123,7 +123,7 @@ test('开一次：右侧打开它，先写正在启动，起来后进它的会�
   await dialog(page).getByRole('button', { name: '开始' }).click();
   await expect(dialog(page)).toHaveCount(0);
   await expect(conversation(page).getByRole('heading', { name: '写第 52 周的周报' })).toBeVisible();
-  await expect(conversation(page).getByRole('status').filter({ hasText: '正在启动「note」的智能体…' })).toBeVisible();
+  await expect(conversation(page).getByRole('status').filter({ hasText: '正在启动「note」的启动智能体…' })).toBeVisible();
   const [{ start }] = await writes(page) as [{ start: { name: string; cwd: string } }];
   expect(start).toEqual({ name: 'note', cwd: '/fixture/docs', text: '写第 52 周的周报', params: { audience: '全组' } });
   await change(page, { wi: 'run_21', ticket: { state: 'running', sessionId: 'agent-new' } });
@@ -139,7 +139,7 @@ test('开一次：绑了两个项目的多出「哪个项目」，选了就带�
   await expect(dialog(page).getByText('没改的参数，按这个项目单独设过的来')).toBeVisible();
   await project.selectOption('lab/site');
   await dialog(page).getByRole('button', { name: '开始' }).click();
-  await expect(conversation(page).getByRole('alert').filter({ hasText: '「note」的智能体没起来' })).toContainText('没有可用的模型');
+  await expect(conversation(page).getByRole('alert').filter({ hasText: '「note」的启动智能体没起来' })).toContainText('没有可用的模型');
   expect(await writes(page)).toEqual([{ start: { name: 'note', cwd: '/fixture/docs', text: '', project: 'lab/site', params: {} } }]);
 });
 

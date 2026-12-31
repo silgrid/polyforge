@@ -128,7 +128,7 @@ for (const { device, phone, use } of [
     const until = local('2026-12-24T09:30:00');
     const { recover } = await open(page, { step: 'butler', until }, { butler: { until, heldMs: 0 } });
     const card = cardOf(page, 'polyforge#500'), line = card.locator('small');
-    await expect(line).toHaveText('票管家在等额度，预计 12-24 09:30 恢复');
+    await expect(line).toHaveText('启动智能体在等额度，预计 12-24 09:30 恢复');
     expect(await line.evaluate(node => node.scrollWidth <= node.clientWidth && node.scrollHeight <= node.clientHeight)).toBe(true);
     await noAdvice(page);
     await shot(page, '7-card-butler');

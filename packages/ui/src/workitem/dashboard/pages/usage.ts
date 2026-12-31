@@ -65,7 +65,7 @@ export function formatTokens(value: number): string {
 export function usageActor(row: Pick<UsageRow, 'kind' | 'agent' | 'harness'>): { key: string; name: string } {
   if (row.kind === 'main') return { key: 'kind:main', name: '主会话' };
   if (row.kind === 'step') return { key: 'kind:step', name: '工作流步骤' };
-  if (row.kind === 'butler') return { key: 'kind:butler', name: '票和工作流的管家' };
+  if (row.kind === 'butler') return { key: 'kind:butler', name: '启动智能体' };
   if (row.agent) return { key: `agent:${row.agent.id}`, name: row.agent.name };
   return { key: `adhoc:${row.harness}`, name: `临时开的 ${harnessName(row.harness)}` };
 }

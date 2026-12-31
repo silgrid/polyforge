@@ -31,7 +31,7 @@ export function CardGroup({ value, label, lines, labels, pressed, expanded, onOp
     <h3 className="run-group-head">{label}（{lines.length}）</h3>
     <ul className="run-strip" onKeyDown={moveInRow}>{lines.map(line => {
       if (line.kind === 'ask') return <li key={line.key}>
-        <button type="button" className="run-card" aria-label={`票管家提问 ${line.item.title}`} onClick={() => onOpen(line)}>
+        <button type="button" className="run-card" aria-label={`启动智能体提问 ${line.item.title}`} onClick={() => onOpen(line)}>
           <b title={hubName(line.row.project, line.row.hub)}>{hubName(line.row.project, line.row.hub)}</b>
           <span className="run-card-title">{line.item.title}</span>
           <span className="run-card-meta">{labels.workStatus({ value: 'awaiting_answer' })}<small>提问</small></span>
@@ -44,7 +44,7 @@ export function CardGroup({ value, label, lines, labels, pressed, expanded, onOp
       return <li key={line.key}>
         <button type="button" className="run-card" data-card={line.key}
           aria-label={[`${isTask(row) ? `任务 ${cardRef(row)}` : ref} ${title}`.trim(),
-            cardStatuses.find(item => item.value === row.status)?.label.replace(runnerName(), runnerName(row.wi)), tail].filter(Boolean).join('，')}
+            cardStatuses.find(item => item.value === row.status)?.label, tail].filter(Boolean).join('，')}
           {...(talks ? pressed === undefined ? {} : { 'aria-pressed': line.key === pressed } : { 'aria-haspopup': 'dialog', 'aria-expanded': line.key === expanded })}
           onClick={() => onOpen(line)}>
           <b title={ref}>{ref}</b>

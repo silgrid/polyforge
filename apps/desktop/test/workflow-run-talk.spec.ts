@@ -10,11 +10,11 @@ test.describe.configure({ timeout: 60_000 });
 const words = '这份周报按什么排？', options = [{ id: 'by-time', label: '按时间排', recommended: true }, { id: 'by-person', label: '按人排' }];
 const other = { wi: 'wi_b', slug: 'sandbox#600', goal: '备份提醒' };
 const kinds = [
-  { kind: '票', wi: 'wi_a', session: 'butler-wi_a', card: 'polyforge#500', who: '票管家',
+  { kind: '票', wi: 'wi_a', session: 'butler-wi_a', card: 'polyforge#500', who: '启动智能体',
     start: (page: Page, state = 'running') => openPane(page, world({ wi: 'wi_a', waiting: state === 'waiting',
       ...(state === 'waiting' && { pending: [{ id: 'q1', at: at(1), slug: 'wi_a', title: words, options }] }) }, other)),
     ask: (page: Page) => change(page, { wi: 'wi_a', inbox: { id: 'q9', at: at(9), title: words, options }, decide: { why: '要你定' } }) },
-  { kind: '没有票的', wi: 'run_7', session: 'agent-run_7', card: 'note · run_7', who: '「note」的智能体',
+  { kind: '没有票的', wi: 'run_7', session: 'agent-run_7', card: 'note · run_7', who: '「note」的启动智能体',
     start: (page: Page, state: 'running' | 'waiting' = 'running') => openPane(page, withRuns(world(other), { wi: 'run_7', state, changes: state === 'waiting' ? [asks(words, options)] : [] })),
     ask: (page: Page) => change(page, { wi: 'run_7', decide: { why: '要你定', question: words, options } }) },
 ];

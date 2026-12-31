@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { LocalAgent } from '@polyforge/contract/host';
-import { agentMentions, localMentions, mentionBlock, visibleLocalMentions } from '@polyforge/ui/session/model';
+import { agentMentions, aihubWord, localMentions, mentionBlock, mentionMatches, visibleLocalMentions } from '@polyforge/ui/session/model';
 
 const pf = new URL('../../pf/src/main.ts', import.meta.url).href;
 
@@ -56,4 +56,18 @@ test('an agent is found by its name, its id and its note, in the host\'s order',
   assert.deepEqual(found('REVIEW'), ['review', 'plan-review']);
   assert.deepEqual(found('不改'), ['review']);
   assert.deepEqual(found('没有'), []);
+});
+
+test('a butler mention is found by both its new name and the old butler name', () => {
+  assert.equal(aihubWord('启动智能体'), '#');
+  assert.equal(aihubWord('#12 的启动智能体'), '#12');
+  assert.equal(aihubWord('票管家'), '#');
+  assert.equal(aihubWord('#12 的票管家'), '#12');
+  const [row] = localMentions([
+    { address: 'agent:b1@localhost', role: 'butler', session: 'b1', name: 'b1', workItem: 'demo#12', projects: ['demo'], lastMessageAt: 10 },
+  ], 'self');
+  assert.equal(row!.name, '#12 的启动智能体');
+  for (const query of ['启动智能体', '#12 的启动智能体', '票管家', '#12 的票管家']) {
+    assert.equal(mentionMatches(row!, query), true, query);
+  }
 });

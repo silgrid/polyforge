@@ -7,10 +7,10 @@ export const cardGroups = [
 ] as const satisfies readonly { value: CardGroupValue; label: string }[];
 export const cardStatuses = [
   { value: 'awaiting_answer', label: '等你回答', group: 'waiting' }, { value: 'stuck', label: '停票等你', group: 'waiting' },
-  { value: 'butler_down', label: '票管家没起来', group: 'waiting' }, { value: 'awaiting_check', label: '等你核对', group: 'queue' },
+  { value: 'butler_down', label: '启动智能体没起来', group: 'waiting' }, { value: 'awaiting_check', label: '等你核对', group: 'queue' },
   { value: 'awaiting_analysis', label: '等你确认', group: 'queue' },
   { value: 'parked', label: '出错搁置', group: 'waiting' }, { value: 'running', label: '运行中', group: 'running' },
-  { value: 'butler_starting', label: '票管家启动中', group: 'running' },
+  { value: 'butler_starting', label: '启动智能体启动中', group: 'running' },
   { value: 'wrapping', label: '收尾中', group: 'running' }, { value: 'paused', label: '已暂停', group: 'running' },
   { value: 'start_failed', label: '没跑起来', group: 'queue' }, { value: 'queued', label: '排队中', group: 'queue' },
   { value: 'ready', label: '就绪', group: 'queue' }, { value: 'draft', label: '草稿', group: 'queue' },

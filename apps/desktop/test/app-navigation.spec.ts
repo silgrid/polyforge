@@ -629,7 +629,7 @@ test('Esc that ends an input method composition in a panel text box keeps the pa
   expect((await request.post('/__fixture/reset', { data: { jobMode: 'ack', butler: true } })).ok()).toBe(true);
   await signIn(page);
   await jobsPanel(page).getByRole('button', { name: /^polyforge#473/ }).click();
-  const reply = jobsPanel(page).getByRole('region', { name: '票管家对话' }).getByRole('textbox', { name: '消息' });
+  const reply = jobsPanel(page).getByRole('region', { name: '启动智能体对话' }).getByRole('textbox', { name: '消息' });
   await reply.fill('选第二个方案');
   // Chromium reports isComposing; some input methods only send keyCode 229.
   for (const init of [{ isComposing: true }, { keyCode: 229 }]) {

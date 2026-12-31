@@ -16,7 +16,7 @@ const catalogs = {
   claude: [{ id: 'claude-opus-5-5', name: 'Opus 5.5', efforts: ['low', 'medium', 'high'] }],
 };
 const work = (page: Page) => page.getByRole('region', { name: '工单详情', exact: true });
-const ticketButler = (page: Page) => work(page).getByRole('region', { name: '票管家', exact: true });
+const ticketButler = (page: Page) => work(page).getByRole('region', { name: '启动智能体', exact: true });
 const flyout = (page: Page) => page.getByRole('dialog', { name: /^运行详情/ });
 const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
 
@@ -328,7 +328,7 @@ test('票管家输入框: 没有票管家会话时写明尚未开始且无输入
   await connect(page);
   const detail = await openWorkItem(page);
   const butler = ticketButler(page);
-  await expect(butler).toContainText('票管家会话还没开始');
+  await expect(butler).toContainText('启动智能体会话还没开始');
   await expect(butler.getByLabel('消息', { exact: true })).toHaveCount(0);
   await expect(detail.getByRole('button', { name: /正在运行的步骤/ })).toHaveCount(0);
   await expect(detail.locator('.run-running-row')).toContainText('正在运行的步骤 发布');
@@ -506,16 +506,16 @@ test('票管家会话在开始时出现，票结束后标成已归档，还能�
   ) }));
   await connect(page);
   await openWorkItem(page);
-  await expect(ticketButler(page)).toContainText('票管家会话还没开始');
+  await expect(ticketButler(page)).toContainText('启动智能体会话还没开始');
   phase = 'taking';
   await refreshRun(page);
   await expect(ticketButler(page).getByLabel('消息', { exact: true })).toBeVisible({ timeout: 6000 });
   phase = 'ended';
   await refreshRun(page);
   await expect(ticketButler(page)).toContainText('已归档');
-  await expect(ticketButler(page).getByRole('region', { name: '票管家会话', exact: true })).toBeVisible();
+  await expect(ticketButler(page).getByRole('region', { name: '启动智能体会话', exact: true })).toBeVisible();
   await expect(ticketButler(page).getByLabel('消息', { exact: true })).toBeEnabled();
-  await expect(ticketButler(page).getByRole('button', { name: '重启票管家', exact: true })).toHaveCount(0);
+  await expect(ticketButler(page).getByRole('button', { name: '重启启动智能体', exact: true })).toHaveCount(0);
 });
 
 test('票管家重启被拒时保留会话并单独显示主机原因', async ({ page }) => {
@@ -525,8 +525,8 @@ test('票管家重启被拒时保留会话并单独显示主机原因', async ({
   await connect(page);
   await openWorkItem(page);
   await expect(ticketButler(page).getByLabel('消息', { exact: true })).toBeVisible();
-  await ticketButler(page).getByRole('button', { name: '重启票管家', exact: true }).click();
-  await expect(ticketButler(page).getByRole('alert')).toContainText('无法重启票管家：管家正忙');
+  await ticketButler(page).getByRole('button', { name: '重启启动智能体', exact: true }).click();
+  await expect(ticketButler(page).getByRole('alert')).toContainText('无法重启启动智能体：管家正忙');
   await expect(ticketButler(page).getByLabel('消息', { exact: true })).toBeVisible();
 });
 
@@ -544,7 +544,7 @@ test('票管家重读失败时保留已打开的会话和输入框，成功后�
     ? route.fulfill({ status: 503, json: { error: '读不到' } })
     : route.continue());
   await refreshRun(page);
-  await expect(butler.getByRole('alert')).toContainText('无法读取票管家：读不到');
+  await expect(butler.getByRole('alert')).toContainText('无法读取启动智能体：读不到');
   await expect(butler).toContainText('票管家正在推进。');
   await expect(input).toBeVisible();
   await expect(input).toHaveValue('还没发出去的文字');
@@ -841,7 +841,7 @@ test('票管家会话: 左边是 AI，右边每条输入写明是谁；系统的
   const event = from(butler, '系统 · 步骤交接');
   await expect(event.locator('.session-message-text')).toHaveText('构建第 1 轮交接完成。');
   await expect(event.locator('time')).toHaveText(/^\d\d:\d\d$/);
-  await expect(from(butler, '系统 · 票管家手册')).toContainText('手册和通讯录');
+  await expect(from(butler, '系统 · 启动智能体手册')).toContainText('手册和通讯录');
   await expect(from(butler, '审查').locator('.session-markdown')).toHaveText('缺一条测试，已退回。');
   await expect(from(butler, '你').locator('.session-message-text')).toHaveText('审查还要多久？');
   await expect(from(butler, '系统 · 输入').locator('.session-message-text')).toHaveText('主机换了写法的内容');
@@ -1050,11 +1050,11 @@ test('面板: 重启被拒、票管家重读失败时会话和字都在，另写
   const input = detail.getByLabel('消息', { exact: true });
   await input.fill('还没发出去的文字');
   await detail.getByLabel('更多操作', { exact: true }).first().click();
-  await detail.getByRole('menuitem', { name: '重启票管家', exact: true }).click();
-  await expect(detail.getByRole('alert')).toHaveText('无法重启票管家：管家正忙');
+  await detail.getByRole('menuitem', { name: '重启启动智能体', exact: true }).click();
+  await expect(detail.getByRole('alert')).toHaveText('无法重启启动智能体：管家正忙');
   fail = true;
   await refreshRun(page);
-  await expect(detail.getByRole('alert').filter({ hasText: '无法读取票管家：读不到' })).toBeVisible();
+  await expect(detail.getByRole('alert').filter({ hasText: '无法读取启动智能体：读不到' })).toBeVisible();
   await expect(detail).toContainText('票管家正在推进。');
   await expect(input).toHaveValue('还没发出去的文字');
   fail = false;
@@ -1390,7 +1390,7 @@ test('票管家会话: 地址簿不在读到的那一页里，步骤的来信照
   await expect(from(butler, '审查').locator('.session-markdown')).toHaveText('缺一条测试，已退回。');
   await stepCell(page, '审查').click();
   const box = stepFlyout(page);
-  await expect(from(box, '票管家')).toBeVisible();
+  await expect(from(box, '启动智能体')).toBeVisible();
   await expect(box.locator('.session-turn-head')).toHaveText('Claude Code');
   await expect(page.locator('body')).not.toContainText(reviewer);
 });

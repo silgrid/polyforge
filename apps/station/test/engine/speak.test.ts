@@ -205,7 +205,7 @@ for (const kind of ['run', 'ticket']) {
     await writeFile(w.config, (await readFile(w.config, 'utf8')).replace('fixture/one', 'fixture/two'), { mode: 0o600 });
     await w.restart();
     const later = await w.page();
-    for (let time = 0; time < 2; time++) assert.deepEqual(refused(await later.say(id, '听得到吗')), [409, false, undefined, '管家会话已退役。']);
+    for (let time = 0; time < 2; time++) assert.deepEqual(refused(await later.say(id, '听得到吗')), [409, false, undefined, '启动智能体会话已退役。']);
     const now = own(w, wi);
     assert.notEqual(now, id);
     assert.equal((await later.say(now, '听得到吗')).status, 200);

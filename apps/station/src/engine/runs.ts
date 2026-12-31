@@ -58,10 +58,10 @@ export function assembleRuns(services: StationServices, tokens: TokenRegistry, c
     tell: ({ id, from, to, wi, text }) => mailbox.tell(`session:${to}`, { id, from: `session:${from}`, text, workItem: wi }),
     steps: { ...sessionStepParts(run => String(run.lane.workspace)), candidate: (run, step, explicit) => stepCandidate({ candidate: namedCandidate }, run, step, explicit),
       program: async ({ wi, lane }) => ({ workspace: String(lane.workspace), env: await programOf(programs, wi, runDir(root, wi)) }),
-      background: async ({ wi }) => [runAddressBook(runs.guard, root, wi, '执行者'), await stepHeader('run-step.md')] },
+      background: async ({ wi }) => [runAddressBook(runs.guard, root, wi, '启动智能体'), await stepHeader('run-step.md')] },
     projects: { freeze: (name, key) => freezeSettings(boundSettings(name, key), name, live().getDefaultModels()),
       agent: (name, key) => boundSettings(name, key).workflows?.[name]?.agent },
-    executor: { handbook: runHandbook, threshold: () => services.threshold(), addressBook: wi => runAddressBook(runs.guard, root, wi, '执行者'),
+    executor: { handbook: runHandbook, threshold: () => services.threshold(), addressBook: wi => runAddressBook(runs.guard, root, wi, '启动智能体'),
       select: (cwd, models = live().getDefaultModels()) => butlerPick(services, cwd, models),
       pass(wi, generation) {
         const token = tokens.mint({ kind: 'butler', cell: hub, project, wi, step: '', spawnN: generation, round: 0 });

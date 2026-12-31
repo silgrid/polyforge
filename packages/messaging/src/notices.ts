@@ -11,7 +11,7 @@ type Said = Omit<SystemNotice, 'id' | 'at' | 'read'>;
 const readKeptMs = 7 * 24 * 60 * 60_000;
 export const reasons: Record<string, string> = {
   'session-not-found': '收信的会话已经不在了。', 'session-archived': '收信的会话已经归档了。',
-  'ticket-ended': '那张票已经结束了。', 'dispatch-ended': '那一步已经结束了。', 'stale-generation': '票管家已经换了一个。', 'delivery-failed': '没有写明原因。',
+  'ticket-ended': '那张票已经结束了。', 'dispatch-ended': '那一步已经结束了。', 'stale-generation': '启动智能体已经换了一个。', 'delivery-failed': '没有写明原因。',
 };
 const quoted = (name: string | undefined) => name ? `「${name}」` : undefined;
 

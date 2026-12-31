@@ -45,7 +45,7 @@ test('a ticket that waits for an allowance is running and says until when; one t
 test('the three butler statuses have their words and groups, and a filter by one reads the tickets that can hold it', () => {
   const row = (value: string) => cardStatuses.find(status => status.value === value);
   assert.deepEqual([row('stuck'), row('butler_down'), row('butler_starting')], [{ value: 'stuck', label: '停票等你', group: 'waiting' },
-    { value: 'butler_down', label: '票管家没起来', group: 'waiting' }, { value: 'butler_starting', label: '票管家启动中', group: 'running' }]);
+    { value: 'butler_down', label: '启动智能体没起来', group: 'waiting' }, { value: 'butler_starting', label: '启动智能体启动中', group: 'running' }]);
   for (const status of ['stuck', 'butler_down', 'butler_starting'] as const) {
     for (const read of ['running', 'paused', 'wrapping']) assert.ok(displayStatusReads[status].includes(read), `${status} ${read}`);
   }

@@ -83,7 +83,7 @@ test('formatTokens scales raw token counts across units, ten-thousands, and hund
 test('usageActor separates main, step, butler, named agents including liaison, and ad-hoc harnesses', () => {
   assert.deepEqual(usageActor({ kind: 'main', harness: 'claude' }), { key: 'kind:main', name: '主会话' });
   assert.deepEqual(usageActor({ kind: 'step', harness: 'claude' }), { key: 'kind:step', name: '工作流步骤' });
-  assert.deepEqual(usageActor({ kind: 'butler', harness: 'pi' }), { key: 'kind:butler', name: '票和工作流的管家' });
+  assert.deepEqual(usageActor({ kind: 'butler', harness: 'pi' }), { key: 'kind:butler', name: '启动智能体' });
   assert.deepEqual(
     usageActor({ kind: 'agent', harness: 'pi', agent: { id: 'liaison', name: '联络员' } }),
     { key: 'agent:liaison', name: '联络员' },
@@ -296,7 +296,7 @@ test('buildUsageModel attributes tickets to steps, ticket butlers, and latest ag
   const actorTotals = Object.fromEntries(model.actors.map(item => [item.name, item.parts.total]));
   assert.equal(actorTotals['主会话'], 100_000);
   assert.equal(actorTotals['工作流步骤'], 40_000);
-  assert.equal(actorTotals['票和工作流的管家'], 27_000);
+  assert.equal(actorTotals['启动智能体'], 27_000);
   assert.equal(actorTotals['联络员'], 9_000);
   assert.equal(actorTotals['临时开的 Codex'], 11_000);
   assert.equal(actorTotals['临时开的 Pi'], 4_000);

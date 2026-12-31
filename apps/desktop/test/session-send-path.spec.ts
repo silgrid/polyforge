@@ -201,7 +201,7 @@ test('one session open in two places: a message sent from either shows in neithe
   await conversation(page).getByRole('button', { name: '打开工单', exact: true }).click();
   await tool(page).click();
   await cardOf(page, 'polyforge#500').click();
-  const places = [page.getByRole('region', { name: '工单详情', exact: true }).getByRole('region', { name: '票管家', exact: true }), conversation(page)];
+  const places = [page.getByRole('region', { name: '工单详情', exact: true }).getByRole('region', { name: '启动智能体', exact: true }), conversation(page)];
   for (const place of places) await expect(place.locator('.session-state')).toHaveText('空闲');
   const lists = await watchLists(page);
   for (const [index, place] of places.entries()) {

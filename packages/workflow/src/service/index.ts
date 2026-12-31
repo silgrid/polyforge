@@ -42,7 +42,7 @@ export function isButlerHandbookPart(value: unknown): value is ButlerHandbookPar
 }
 
 function handbookFile(part: string): string {
-  if (!isButlerHandbookPart(part)) throw new Error(`未知的管家手册部分：${part}`);
+  if (!isButlerHandbookPart(part)) throw new Error(`未知的启动智能体手册部分：${part}`);
   return `_butler/${part}.md`;
 }
 

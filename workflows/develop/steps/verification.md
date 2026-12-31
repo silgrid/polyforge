@@ -1,6 +1,6 @@
 # Verify：验证同步后的提交
 
-读 `handoff.md`、仓规、同步结果、`artifacts/build/units.json` 和 `artifacts/build/change-analysis.json`，确认没有未完成的合并、未提交改动或移动的 head。若同一组提交和这两份输入上轮已红，先交管家按车道处理，不盲目重跑。
+读 `handoff.md`、仓规、同步结果、`artifacts/build/units.json` 和 `artifacts/build/change-analysis.json`，确认没有未完成的合并、未提交改动或移动的 head。若同一组提交和这两份输入上轮已红，先交启动智能体按车道处理，不盲目重跑。
 
 1. 执行 `pf step plan --tier light`，逐仓核对范围、诊断、补充测试、未覆盖路径与前置条件；计划升级到全量也照做，不删减。测试、构建、镜像与容器命令使用 `--heavy`；计划标了独占的，用 `--exclusive`。
 2. 按顺序切到每条的 cwd，用 `pf step run --label plan-light --expect pass -- <原 argv>`。保留参数边界，不替换 shell、不拼接命令；`--repo` 只适用于仓根。每项检查带自己的 `--unit`，改对命令后用同一个 `--unit` 重跑。核对所有改动仓和每个单元，计划外必须补跑的另列。按实际 exit 和日志判断，不用交接代替执行。

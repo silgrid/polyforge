@@ -66,7 +66,7 @@ test('a run without progress wakes its butler once with the reason, then parks w
   assert.deepEqual([x.guard.get(wi).status, x.guard.get(wi).awaiting], ['needs_owner', 'owner']);
   const last = x.guard.ledger(wi).at(-1)!.change;
   assert.ok(last.kind === 'decision' && last.action === 'park' && last.why.startsWith('stuck: '));
-  assert.deepEqual(x.asked, ['owner: 叫醒过一次，仍没有进展，已停票等你。告诉票管家怎么做，它就接着跑。']);
+  assert.deepEqual(x.asked, ['owner: 叫醒过一次，仍没有进展，已停票等你。告诉启动智能体怎么做，它就接着跑。']);
   await x.apply({ kind: 'run.resumed' });
   await x.check();
   assert.equal(x.stuck().length, 2);

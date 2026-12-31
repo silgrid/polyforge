@@ -843,7 +843,7 @@ test('a host whose butlers\' questions cannot be read says so in the panel and c
   expect((await page.request.post('/__fixture/reset', { data: { butler: { refuse: '管家服务未启动。', cards: [], analyses: [] } } })).ok()).toBe(true);
   await signIn(page);
   if (await tool(page).getAttribute('aria-expanded') !== 'true') await tool(page).click();
-  await expect(pane(page).getByRole('alert').filter({ hasText: '无法读取票管家的提问：管家服务未启动。' })).toBeVisible();
+  await expect(pane(page).getByRole('alert').filter({ hasText: '无法读取启动智能体的提问：管家服务未启动。' })).toBeVisible();
   await expect(tool(page).locator('.shell-tool-attention-count')).toHaveCount(0);
 });
 
@@ -1078,7 +1078,7 @@ test('票管家在跑、还没有会话编号：写正在启动，不报打不�
   await openWorld(page, state);
   await expect(composer(page)).toBeEnabled();
   await butlerIs(page, state, { sessionId: undefined });
-  await expect(conversation(page).getByRole('status').filter({ hasText: '正在启动票管家…' })).toBeVisible();
+  await expect(conversation(page).getByRole('status').filter({ hasText: '正在启动启动智能体…' })).toBeVisible();
   await expect(conversation(page).getByRole('alert')).toHaveCount(0);
   await butlerIs(page, state, {});
   await expect(composer(page)).toBeEnabled();
@@ -1121,7 +1121,7 @@ test('a ticket butler is made public to teammates, and private again, in the men
   await more.click();
 
   await butlerIs(page, state, { state: 'starting', sessionId: undefined });
-  await expect(conversation(page).getByRole('status').filter({ hasText: '正在启动票管家…' })).toBeVisible();
+  await expect(conversation(page).getByRole('status').filter({ hasText: '正在启动启动智能体…' })).toBeVisible();
   await more.click();
   await expect(toggle).toBeDisabled();
 });

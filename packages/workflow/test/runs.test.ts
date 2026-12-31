@@ -244,7 +244,7 @@ test('a question holds the run until it goes on with the answer, which can let o
   const woken = await e.turn('run.resumed', () => e.dispatch(id, 'write', { resume: true }));
   assert.match(woken.text, /正式答复 run_1 — answer:run_1:\d+\n新人/);
   await e.dispatch(id, 'write', { resume: true, context: '写给新人' });
-  assert.equal(on.texts.get(e.it.guard.get(id).session!), '执行者附言：写给新人');
+  assert.equal(on.texts.get(e.it.guard.get(id).session!), '启动智能体附言：写给新人');
   await e.handoff(id, 'write', 'done', '写了。');
   await e.turn('step.handed_off', () => e.decide(id, 'rework', '再改', { target: 'write' }));
   await e.dispatch(id, 'write', { resume: true });

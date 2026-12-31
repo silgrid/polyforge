@@ -93,7 +93,7 @@ async function walk(header: LaneHeader, { items, end }: { items: TrialItem[]; en
     } else await guard.handoff(wi, session, async active => hand(active));
     if (says.status) return true;
     const short = (await check(guard.get(wi), guard.ledger(wi), dir, step.id)).filter(({ status }) => status !== 'ok').map(({ owe }) => owe);
-    return !short.length || stop('extra', `${step.id} 少交了 ${short.join('、')}，票管家按手册会退回去补`);
+    return !short.length || stop('extra', `${step.id} 少交了 ${short.join('、')}，启动智能体按手册会退回去补`);
   }
 
   let base = '';

@@ -730,7 +730,7 @@ horizontally scrollable bar at the top on phones) switches between seven pages:
 - **用量**: host-local only. Stacked daily/hourly token bars by Harness,
   「账号额度」 (each signed-in account's live quota windows and reset times,
   ignoring the project filter), and top five by model, by agent (grouping
-  non-agent turns into 「主会话」「工作流步骤」「票和工作流的管家」 and ad-hoc
+  non-agent turns into 「主会话」「工作流步骤」「启动智能体」 and ad-hoc
   runs as 「临时开的 <Harness>」) and by ticket (「哪张票用得多」, excluding
   main-session turns).
 

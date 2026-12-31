@@ -9,6 +9,6 @@ export const runWords: Words = {
   noModel: '本机没有可用的模型',
   removed: '这次运行已经结束',
   question: '停下来要带上问题（question）：写明要答什么',
-  note: '执行者附言',
+  note: '启动智能体附言',
   notReply: id => `不能放行：${id} 不是用户对这次运行的正式答复`,
 };

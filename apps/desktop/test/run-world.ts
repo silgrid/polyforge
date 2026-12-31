@@ -6,7 +6,7 @@ type PanelName = '在跑的工作流' | '票队列';
 export const tool = (page: Page, name: PanelName = '在跑的工作流') => page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name, exact: true });
 export const pane = (page: Page) => page.getByRole('complementary', { name: /^(在跑的工作流|票队列)$/ });
 export const panelTitle = (page: Page, name: PanelName) => pane(page).getByRole('heading', { level: 2, name: new RegExp(`^${name}`) });
-export const conversation = (page: Page) => pane(page).getByRole('region', { name: /(票管家|智能体)对话$/ });
+export const conversation = (page: Page) => pane(page).getByRole('region', { name: /启动智能体对话$/ });
 export const composer = (page: Page) => conversation(page).getByLabel('消息', { exact: true });
 export const thread = (page: Page) => conversation(page).getByRole('region', { name: '会话历史' });
 export const steps = (page: Page) => conversation(page).getByRole('group', { name: '步骤', exact: true });

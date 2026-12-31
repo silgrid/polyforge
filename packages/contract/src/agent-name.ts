@@ -1,4 +1,4 @@
-export const butlerName = (workItem: string) => `#${workItem.slice(workItem.lastIndexOf('#') + 1)} 的票管家`;
+export const butlerName = (workItem: string) => `#${workItem.slice(workItem.lastIndexOf('#') + 1)} 的启动智能体`;
 
 export const agentName = ({ name = '', work_item }: { name?: string; work_item?: string }) =>
   work_item ? butlerName(work_item) : name.replace(/\s+/g, ' ').trim() || '未命名会话';

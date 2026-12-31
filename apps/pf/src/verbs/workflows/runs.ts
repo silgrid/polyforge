@@ -9,7 +9,7 @@ const states: Record<WorkflowRun['state'], string> = { running: '在跑', waitin
 function shown(run: WorkflowRun): string {
   const { id, workflow, state, step, dir, why, trouble, question } = run;
   return [`${id}（${workflow}）${states[state]}${state === 'running' && step ? `，现在是 ${step}` : ''}`, `目录：${dir}`,
-    state !== 'running' && why && `原因：${why}`, trouble && `执行者没起来：${trouble}`,
+    state !== 'running' && why && `原因：${why}`, trouble && `启动智能体没起来：${trouble}`,
     question && `它在等答复：\n${question}\n带着答复接着跑：pf workflow continue ${id} --text "…"`].filter(Boolean).join('\n') + '\n';
 }
 

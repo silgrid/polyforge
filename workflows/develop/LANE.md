@@ -1,7 +1,7 @@
 ---
 lane: develop
 format: 1
-summary: 默认开发车道：build ⇄ review → sync → verify → publish → merge，票管家收尾；每张票自己合入默认分支。
+summary: 默认开发车道：build ⇄ review → sync → verify → publish → merge，启动智能体收尾；每张票自己合入默认分支。
 max_rework: 2
 params:
   audit: "on"
@@ -55,12 +55,12 @@ steps:
 
 ## 正常路径
 
-build → review → sync → verify → publish → merge → 票管家收尾。
+build → review → sync → verify → publish → merge → 启动智能体收尾。
 每一步开始前，先用 `pf run check <票> <上一步>` 核对上一步欠的产物与证据。各步是否完成，以「步骤」里写的完成条件为准。缺什么就退回去补，不要自己补。
 
 ## build 与 review 怎么配合
 
-- 票里有「执行表」且单元不止一个时，build 每做完一个单元就发信给 review，review 审完直接回信。两边自己配合，票管家不转发、不审代码。
+- 票里有「执行表」且单元不止一个时，build 每做完一个单元就发信给 review，review 审完直接回信。两边自己配合，启动智能体不转发、不审代码。
 - 没有执行表，或只有一个单元：不发送审信，等 review 正式轮一次审完。
 - 单元审的往来不算返工，也不算结论。结论只认 review 正式轮的 `verdict`。
 - review 整张票只用一个会话，所以派 review **总带 `--resume`**。
@@ -111,7 +111,7 @@ build 修完要重新过 review：复审只看这次修复，再回到 sync。
 
 ## 收尾
 
-merge（或跳过合并时的 publish）成功后，由票管家按手册「收尾」一节做，不派会话。`artifacts/wrap.md` 除通用内容外，还要写：
+merge（或跳过合并时的 publish）成功后，由启动智能体按手册「收尾」一节做，不派会话。`artifacts/wrap.md` 除通用内容外，还要写：
 - 每个单元的提交、谁审过、最终合入的提交；
 - review 正式结论和 verify 报告的证据号；
 - review 记下但没拦的问题，逐条进 `wrap.json` 的 `followups`。
