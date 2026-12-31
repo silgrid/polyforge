@@ -70,3 +70,12 @@ export { stopPiBackground, piBackgroundOutput, piBackgroundTranscript } from './
 export { sessions, type Sessions } from './src/service/index.ts';
 export { cleanupDispatch } from './src/service/turns.ts';
 export type { AdmitResult, Delivery, DeliveryResult, LifecycleRound, SessionLifecycle, SessionOptions, SessionPreface, Start, Task, Turn } from './src/service/turns.ts';
+export { sessionProject, type SessionProjectContext, type SessionProjectTarget } from './src/dashboard/project.ts';
+export {
+  buildSessionChains, failureReasonOf, readSessionSnapshot, readTurnRecords,
+  type LiveRunState, type RecordedTurn, type SessionChain, type SessionChains, type SessionSnapshot, type TurnRecords,
+} from './src/dashboard/records.ts';
+export { collectAgentRuns, dashboardRuns, type DashboardSessionSource, type RunsQuery } from './src/dashboard/runs.ts';
+export { dashboardTurns, type TurnsQuery } from './src/dashboard/turns.ts';
+export { dashboardTimers, type DashboardTimersSource, type TimersQuery } from './src/dashboard/timers.ts';
+export { dashboardQuota, type DashboardQuotaSource } from './src/dashboard/quota.ts';
