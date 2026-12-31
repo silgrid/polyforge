@@ -37,6 +37,23 @@ for (const [tier, file, expected] of [
   if (expected.at(-1) === 'echo all') assert.equal(out.commands.at(-1)?.heavy, true);
 });
 
+test('the example of the checks format article plans its three pnpm checks', async t => {
+  const article = readFileSync(new URL('../../../../skills/polyforge/verbs/checks-format.md', import.meta.url), 'utf8');
+  const example = /^```\n(# 和 CI 一致[\s\S]*?)^```$/m.exec(article)?.[1];
+  assert.ok(example);
+  const w = world(t, header);
+  save(w.remote, '.polyforge/verify-scope.conf', example);
+  save(w.remote, 'package.json', '{}'); commit(w.remote);
+  const run = await w.start();
+  save(w.repo, 'src/a.ts', '{}'); commit(w.repo);
+  const out = await plan(run.lane.repos, w.dir, { tier: 'fast' });
+  assert.deepEqual(out.commands.map(c => c.argv[2]), [
+    'pnpm install --frozen-lockfile',
+    'pnpm run typecheck',
+    'pnpm run build',
+  ]);
+});
+
 test('malformed carries closes light to full, strict check explains why', async t => {
   const w = world(t, header);
   const run = await w.start();

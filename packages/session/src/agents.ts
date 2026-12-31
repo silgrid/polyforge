@@ -5,7 +5,7 @@ import { handoverRanges, inRange, isCandidateHarness, object as record, rangeTex
 import { failure } from '@polyforge/kernel';
 import { writeFileAtomic } from '@polyforge/settings';
 import { presetIds } from './access/index.ts';
-import { createVersions, linesBetween, type Versions } from './versions.ts';
+import { checkedText, createVersions, linesBetween, type Versions } from './versions.ts';
 
 /** `handoverSince`: when `handover` last changed. `duty`: the session on duty in each workspace; there while 长期值守 is on. */
 type Settings = { picks?: AgentPicks; callable?: boolean; public?: boolean; duty?: Record<string, string>; handover?: AgentHandover; handoverSince?: number };
@@ -145,6 +145,10 @@ const liaison: Official = { id: liaisonAgent, name: '联络员', note: '收下�
 - 转信被拒绝时，看清原因，换一个合适的，或留给用户。标「办完了」被拒绝时，不改成转信：说又来了新信，就等那封新信；别的原因，留给用户。
 - 用户说「给某某会话」，就转给它；名字对不上就列出相近的问他。他说「这封」时：话里提到了谁或哪个会话，就是那封；没提到，就是最近一封还没处理的。
 
+问用户：
+- 不用提问工具：提问框开着的时候，新来的信都送不进来。要用户定的事写在回答里，说完就结束这一轮，信会留在「未处理」。
+- 接着上一个联络员做时，留给用户的信还在「未处理」里，不用再问一遍。
+
 对外的话：
 - 用户让你回，才用 \`pf msg reply\` 回，只写他要你说的。
 - 不把一个项目的事写给另一个项目的人，附言里也不写。概览、会话名、内部的讨论都不发出去。
@@ -191,10 +195,7 @@ export const agentFields = {
     if (note === undefined || length(note) > 120 || /\p{Cc}/u.test(note)) throw failure(400, '说明须为一行文字，最多 120 个字。');
     return { note };
   },
-  prompt(value: unknown) {
-    if (typeof value !== 'string' || !value.trim() || length(value) > 20_000) throw failure(400, '提示词须有 1 到 20000 个字。');
-    return { prompt: value };
-  },
+  prompt: (value: unknown) => ({ prompt: checkedText('提示词', value) }),
   opening: (value: unknown): Pick<Agent, 'opening'> => said(value) ? { opening: value } : {},
   openings(value: unknown): Pick<Agent, 'openings'> {
     const rows = record(value);

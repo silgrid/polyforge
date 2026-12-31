@@ -171,8 +171,8 @@ letters already queued, wake them again; pause or park the ticket to keep them s
 
 `pf agent draft <directory>` puts a new agent (智能体) on the 「智能体」 page as a draft; the user reads
 it there and saves it. The directory holds `prompt.md` (the whole prompt) and `agent.json` (`name`,
-`note`, and optionally `models`, `access`, `public`); what goes into them is the
-`agent-authoring` skill's.
+`note`, and optionally `models`, `access`, `public`); what goes into them is in
+`pf help agent-format`.
 
 - It never saves and never changes a saved agent: each call adds a new draft.
 - A file that is missing or a value that is not allowed (a name over 60 characters, an unknown

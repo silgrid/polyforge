@@ -60,7 +60,7 @@ through a ticket (`pf file create --bundle <lane>` + `pf submit`,
 deliverable.
 
 A ticket's plan review goes to the agent 审方案 (`plan-review`), else to a
-sub-agent as such an errand (`skills/ticket-talk/SKILL.md`, step 5): neither
+sub-agent as such an errand (审方案的做法见 `skills/ticket-talk/SKILL.md`): neither
 writes the ticket, and no task prepares one.
 
 - The task process carries its scratch directories:

@@ -1,4 +1,4 @@
-// carries: skills/agent-authoring/SKILL.md
+// carries: skills/agent-authoring/SKILL.md, skills/polyforge/verbs/agent-format.md
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -8,7 +8,8 @@ import { test } from 'node:test';
 import { fakeStation, repoRoot, runPf } from './helpers.ts';
 
 const skill = readFileSync(join(repoRoot, 'skills/agent-authoring/SKILL.md'), 'utf8');
-const commands = [...new Set(Array.from(skill.matchAll(/(?:^|`)(pf [^`\n]+)/gm), ([, command]) => command!.trim()))];
+const format = readFileSync(join(repoRoot, 'skills/polyforge/verbs/agent-format.md'), 'utf8');
+const commands = [...new Set(Array.from((skill + '\n' + format).matchAll(/(?:^|`)(pf [^`\n]+)/gm), ([, command]) => command!.trim()))];
 const helpCommands = commands.filter((command) => command.startsWith('pf help'));
 const asks: Record<string, string> = {
   'pf agent start': 'POST /agent/open', 'pf agent stop': 'POST /agent/stop', 'pf agent draft': 'POST /agent/draft', 'pf agent list': 'GET /agent/list',

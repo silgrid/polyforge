@@ -148,7 +148,7 @@ function skillsRow(problems: SkillProblem[]): HealthRow {
   const named = (outcome: SkillProblem['outcome']) => {
     const found = problems.filter(problem => problem.outcome === outcome);
     return [...new Set(found.map(({ skill }) => skill))].map(name =>
-      `${name}（${found.filter(({ skill }) => skill === name).map(({ place }) => place).join('、')}）`).join('、');
+      `${name}（${found.filter(({ skill }) => skill === name).map(({ place, why }) => why ? `${place}：${why}` : place).join('、')}）`).join('、');
   };
   const failed = named('failed');
   const kept = named('kept');

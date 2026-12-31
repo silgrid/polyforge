@@ -29,7 +29,6 @@ import { HttpError, json, readJson } from './http.ts';
 import type { Data } from './http.ts';
 import { createHarnessInstructions, createHarnessMcp } from '@polyforge/session/host';
 import { createRequestIds } from './request-ids.ts';
-import { linkSessionSkills, skillProblems } from '@polyforge/session/host';
 import { polyforgeDataRoot } from '@polyforge/session/host';
 import type { Bus } from '@polyforge/events';
 import { createEventStreams } from './event-stream.ts';
@@ -144,7 +143,7 @@ export function createStation({ config, adapters: nativeAdapters, harnesses: pro
     },
   });
   const health = createHostHealth({ state, pf: config.pf, env: pfEnv(), harnessNode: () => harnesses.nodeView(),
-    skills: async () => skillProblems(await sessionSkills, home),
+    skills: () => services.sessions.skills.problems(),
     async origins() {
       return [{ id: 'npm', url: savedRegistry(state) }, { id: 'github', url: 'https://github.com/' }];
     },
@@ -178,7 +177,6 @@ export function createStation({ config, adapters: nativeAdapters, harnesses: pro
     claudeCatalog: async () => await adapters.claude.catalog?.(workspace) ?? null });
   void subagentSettings.refresh();
   const home = homedir();
-  const sessionSkills = config.skill ? linkSessionSkills({ skill: config.skill, home }) : Promise.resolve([]);
   const settings = createSettingsService({ pf, cwd: workspace, state,
     selectPi: () => executable('pi'), catalogClaude: cwd => adapters.claude.catalog?.(cwd),
     catalogAgy: cwd => adapters.antigravity.catalog?.(cwd), catalogCodex: cwd => adapters.codex.catalog?.(cwd), piConnectionNames,
@@ -188,7 +186,7 @@ export function createStation({ config, adapters: nativeAdapters, harnesses: pro
     ...(launch?.piBin && { pi: createPiAdapter(() => launch.piBin) }),
     ...(launch?.claudeBin && { claude: createClaudeAdapter(() => launch.claudeBin, state) }),
   };
-  const services = stationServices({ state, workspace, adapters, stepAdapters,
+  const services = stationServices({ state, workspace, skill: config.skill, home, adapters, stepAdapters,
     workflowCopyDir: id => laneCopyCwd(custom, id),
     limits: { stallWindowMs: launch?.stallWindowMs || undefined, stepTimeoutMs: launch?.stepTimeoutMs || undefined },
     workspaceFor(session) {
@@ -350,7 +348,7 @@ export function createStation({ config, adapters: nativeAdapters, harnesses: pro
     ...sessionFace.pages,
     'POST /api/workstation/maintenance': maintenancePage,
     ...settingsPages({ harnesses, pi: allAdapters.pi, modelConnections, harnessEnv, harnessMcp, harnessInstructions, subagentSettings, sessionDefaults,
-      agents: services.sessions.agents, settings, clientState, native: !!config.native, catalogsChanged }),
+      agents: services.sessions.agents, skills: services.sessions.skills, settings, clientState, native: !!config.native, catalogsChanged }),
     'GET /api/workstation/terminals': terminals,
     'DELETE /api/workstation/terminals': terminals,
     ...accountFace.pages,

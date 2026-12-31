@@ -11,7 +11,8 @@ work in a workflow step or a task too. `pf help here` reads this host's station.
   command to run, then the verb registry (data-plane / execution-plane /
   workflows / diagnostics / process), the extensions topic and the global flags.
 - `pf help <topic or command>` — one command's usage line, summary and flags, or
-  the complete page for a topic (`agents`, `pages`, `help`). A command that has a
+  the complete page for a topic (`agents`, `pages`, `help`, `workflow-format`,
+  `checks-format`, `agent-format`). A command that has a
   page ends with a `Full usage: pf help <command> --full` line; `--full` prints
   that complete page. Aliases resolve to their command (`workflows` is
   `workflow`). Commands with no page (`feedback`, `run`, `step`, `aihub`) have
@@ -32,6 +33,11 @@ work in a workflow step or a task too. `pf help here` reads this host's station.
 
 `pf help extensions` lists every user extension point and where it is documented
 (`docs/extending.md`).
+
+Format topics (`pf help <topic>`) give the shapes this host reads, with no host
+running: `workflow-format` (lane files, trial data, `AGENT.md`, scripts),
+`checks-format` (`.polyforge/verify-scope.conf` and `.polyforge/release-dev.md`),
+`agent-format` (agent drafts and settings).
 
 Delivery has no verb (`verbs/ship.md`). Use `pf workflow` to list,
 inspect or validate a lane (`verbs/workflow.md`). Use the Workflows page
