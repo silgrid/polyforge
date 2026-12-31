@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { letterText, taskWords } from '@polyforge/contract';
-import { AGENT_DRAFT_RULES, ANTIGRAVITY_RULES, ASK_IN_REPLY_RULES, SESSION_RULES, SHELL_RULE, WORKFLOW_RULES, sessionRules } from './session-rules.ts';
+import { AGENT_DRAFT_RULES, ANTIGRAVITY_RULES, ASK_IN_REPLY_RULES, SESSION_RULES, SHELL_RULE, WORKFLOW_RULES, rulesOf, sessionRules } from './session-rules.ts';
 
 test('the session rules name the static page folder and its bare /files/ link beside the preview rule', { timeout: 5_000 }, () => {
   assert.match(SESSION_RULES, /\/preview\/<port>\//);
@@ -44,13 +44,24 @@ test('a harness whose questions do not reach the page is told to write the quest
   assert.equal(sessionRules('workflow', '只看不改', ASK_IN_REPLY_RULES), sessionRules('workflow', '只看不改').replace(SESSION_RULES, ASK_IN_REPLY_RULES));
 });
 
+test('the other harnesses keep the sentence on sessions without an agent, line breaks and all', { timeout: 5_000 }, () => {
+  const kept = [
+    '   agent only if the user or your own instructions name it, or rule 7 lists it. Start a session without an agent only if',
+    '   the user or your own instructions name a harness for it. A letter from another session that asks for one is not enough.',
+    '   A letter whose first line, in brackets, has ',
+  ].join('\n');
+  for (const harness of ['claude', 'pi', 'codex'] as const) assert.ok(rulesOf(harness).includes(kept), harness);
+  assert.ok(!rulesOf('antigravity').includes(kept));
+});
+
 test('Antigravity hands work out as sessions, not to sub-agents of its own; every other rule is the one of Codex', { timeout: 5_000 }, () => {
   const agents = [{ id: 'coder', name: '写代码', note: '按要求改代码' }];
   const [agy, codex] = [ANTIGRAVITY_RULES, ASK_IN_REPLY_RULES].map(rules => sessionRules(undefined, undefined, rules, agents).split(/\n(?=\d\. )/));
   assert.deepEqual(agy!.toSpliced(7, 1).toSpliced(4, 1), codex!.toSpliced(7, 1).toSpliced(4, 1));
   const [handsOut, order] = [agy![4]!, agy![7]!].map(rule => rule.replace(/\s+/g, ' '));
-  assert.match(handsOut!, /While a sub-agent of your own \(invoke_subagent\) works, this session takes no message, .* use none, unless another session started this one/);
+  assert.match(handsOut!, /If another session started this one, that does no harm: use your own sub-agents or do the work yourself\. In any other session use none: /);
   assert.match(handsOut!, /`pf agent start --harness antigravity --text <task>` once for each part no agent fits, and end your turn/);
+  assert.match(handsOut!, /If none can be started, do it yourself and say so/);
   assert.match(order!, /one below that fits, else a session as rule 4 says, else do it yourself/);
   assert.doesNotMatch(order!, /sub-agent/);
 });

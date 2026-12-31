@@ -467,8 +467,8 @@ pf file create --project demo --bundle develop --goal "Fix the login timeout und
 ```
 
 The ticket is a draft: nothing on the host prepares it. The session that
-talked it through sends the agent 审方案 (`plan-review`), else one read-only sub-agent, to look for holes in the plan
-against the newest code, fixes them with you, and hands the conclusion in:
+talked it through sends the agent 审方案 (`plan-review`), else one read-only sub-agent (from Antigravity an
+ordinary session), to look for holes in the plan against the newest code, fixes them with you, and hands the conclusion in:
 
 ```
 pf file review demo#7 --content @review.md

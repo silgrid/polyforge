@@ -31,7 +31,6 @@ A task id is `task_` + 16 lowercase hex.
 Research, analysis or a report the owner asks for, no agent named, is a
 read-only errand: a read-only errand runs in the session's own sub-agent
 (the harness's sub-agent tool — Claude Code's Agent tool, pi's subagents),
-in Antigravity in a session of its own (`pf agent start --harness antigravity`),
 never through `pf task`. A second look at a change is for an agent the
 host's session rules list (rule 7, those with 「会话可以自己派它」 on), such as
 代码审查 (`verbs/message.md`), and a pre-review here when none fits; the order is

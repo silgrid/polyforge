@@ -3,7 +3,7 @@
 import { permit } from './permit.ts';
 import type { Access, StepAccess } from './types.ts';
 import type { AcpPermissionContext, AcpPermissionDecision, AcpPolicy } from '../adapters/acp.ts';
-import { rulesOf, sessionRules } from '../adapters/session-rules.ts';
+import { ASK_IN_REPLY_RULES, rulesOf, sessionRules } from '../adapters/session-rules.ts';
 import { agyManagedEnv } from '@polyforge/contract';
 
 const str = (v: unknown): string => typeof v === 'string' ? v : '';
@@ -77,9 +77,11 @@ export const antigravityPolicy: AcpPolicy = {
   sessionRefusal: agySessionRefusal,
   stepRefusal: agyStepRefusal,
   defaultMode: 'default',
-  sessionParams: ({ dispatch, kind, agentPrompt, agents, carried }) => ({ _meta: { antigravity: { systemPrompt: {
-    append: dispatch ? 'Follow the instructions in the prompt.' : sessionRules(kind, agentPrompt, rulesOf('antigravity'), agents, carried),
-  } } } }),
+  sessionParams: ({ dispatch, kind, agentPrompt, agents, carried }) => {
+    const rules = kind === 'butler' ? ASK_IN_REPLY_RULES : rulesOf('antigravity');
+    const append = dispatch ? 'Follow the instructions in the prompt.' : sessionRules(kind, agentPrompt, rules, agents, carried);
+    return { _meta: { antigravity: { systemPrompt: { append } } } };
+  },
   launch: () => ({ env: { ...agyManagedEnv } }),
   permission: agyPermission,
   command: toolCall => toolCommand(toolArgs(toolCall)),

@@ -137,12 +137,13 @@ EXTENDED_GLOB and starts a comment after whitespace.
 |---|---|---|
 | 1 | the agent the user names | always, 写代码 (`coder`) only for a ticket this session has claimed |
 | 2 | an agent rule 7 of the host's session rules lists | code to write, a change to review, a cause not found: not small, told in full in one letter |
-| 3 | your own sub-agent; in Antigravity a session, as rule 4 of the host's session rules says | what is left, and every look-up or errand no agent was named for |
+| 3 | your own sub-agent | what is left, and every look-up or errand no agent was named for |
 | 4 | you | the rest, and small things |
 
 The list holds the agents with 「会话可以自己派它」 on, on the 「智能体」 page; no list
 means none. A ticket's plan is reviewed as `skills/ticket-talk/SKILL.md`, step 5,
-says, whatever its size. How to start one: `verbs/message.md`.
+says, whatever its size. How to start one: `verbs/message.md`. Where a skill says
+your own sub-agent, an Antigravity session goes by rule 4 of the session rules.
 
 Cells and their API keys are managed on the host page (the Host's Cells —
 one per AIHub profile — are added, rekeyed and removed in its Settings ›

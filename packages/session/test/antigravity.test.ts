@@ -6,7 +6,7 @@ import { test, type TestContext } from 'node:test';
 import { candidateHarnesses, harnessFacts, isCandidateHarness } from '@polyforge/contract';
 import { TokenRegistry } from '@polyforge/identity';
 import { createAcpAdapter } from '../src/adapters/acp.ts';
-import { ANTIGRAVITY_RULES, sessionRules } from '../src/adapters/session-rules.ts';
+import { ANTIGRAVITY_RULES, ASK_IN_REPLY_RULES, sessionRules } from '../src/adapters/session-rules.ts';
 import type { RuntimeInput } from '../src/adapters/types.ts';
 import { normalize, presets } from '../src/access/index.ts';
 import {
@@ -146,6 +146,11 @@ test("a session gets the session rules and its agent's prompt, a step its one li
   assert.deepEqual(await given('agent', { agentPrompt: '只看不改' }), ['session/new', agent]);
   assert.deepEqual(await given('agent', { agentPrompt: '只看不改' }), ['session/resume', agent]);
   assert.deepEqual(await given('step', step), ['session/new', 'Follow the instructions in the prompt.']);
+});
+
+test('a ticket butler, which can start no session, is not told to', T, async t => {
+  const { given } = await rulesGiven(t);
+  assert.deepEqual(await given('butler', { kind: 'butler' }), ['session/new', ASK_IN_REPLY_RULES]);
 });
 
 test("the list of agents goes between the rules and the agent's prompt", T, async t => {
