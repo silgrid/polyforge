@@ -60,6 +60,7 @@ test('票管家在等答复时，给 Claude 子 agent 的插话不能代替答�
   const sent = bodies(page, session);
   await start(page, 'waiting');
   await openCard(page, card);
+  await expect(conversation(page).locator('.session-message').first()).toBeVisible();
   const task = { taskId: 'a7b6c5d4e3f2a1b0c', kind: 'agent', label: '查周报', status: 'running', startedAt: Date.now(), detail: 'transcript' };
   await post(page, 'background', { id: session, task, transcript: { subagentType: 'general-purpose', messages: [] } });
   await (await runningList(page)).getByRole('button', { name: /查周报/ }).click();

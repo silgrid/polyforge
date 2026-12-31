@@ -436,6 +436,7 @@ test('what a started session hands back is one folded line like a sub-agent\'s, 
 test('a conclusion that comes in while the page is open is such a line at once', async ({ page }) => {
   await open(page, { testing: 'done' });
   await row(page, '修登录超时 Claude Code').click();
+  await expect(pane(page).getByText('代码审查回来了，我现在改这一处。')).toBeVisible();
   await box(page).fill('接着做');
   await box(page).press('Enter');
   await expect(pane(page).locator('[data-streaming]')).toBeVisible();
