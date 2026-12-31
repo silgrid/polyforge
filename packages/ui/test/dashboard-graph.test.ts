@@ -398,4 +398,142 @@ test('RelationGraph renders SVG marks, show-all button, and screen-reader table'
   assert.match(tableHtml, /写代码/);
   assert.match(tableHtml, /派活/);
   assert.match(tableHtml, /写信/);
+  assert.match(tableHtml, /正在跑/);
+  assert.doesNotMatch(tableHtml, /<th scope="row">林晨<\/th><td>订单重构主会话<\/td>/);
+  assert.match(tableHtml, /<th scope="row">林晨<\/th><td>审方案<\/td>/);
+  assert.equal((tableHtml.match(/<tr>/g) ?? []).length, 1 + 13);
+
+  const noLiveHtml = renderToStaticMarkup(createElement(RelationTable, {
+    layout: layoutGraph(makeMediumData(), { width: 780 }),
+    hideLive: true,
+  }));
+  assert.doesNotMatch(noLiveHtml, /正在跑/);
+
+  const unrecordedHtml = renderToStaticMarkup(createElement(RelationGraph, {
+    data: {
+      nodes: [
+        { id: 'p:me', kind: 'person', name: '你' },
+        { id: 'p:yuan', kind: 'person', name: '阿远' },
+      ],
+      starts: [],
+      letters: [{ from: 'p:me', to: 'p:yuan', at: 1, session: '' }],
+    },
+    width: 640,
+    unrecorded: new Set(['p:yuan']),
+  }));
+  assert.doesNotMatch(unrecordedHtml, /aria-label="阿远，0 次"/);
+  assert.match(unrecordedHtml, /aria-label="阿远"/);
+  assert.equal((unrecordedHtml.match(/>0 次</g) ?? []).length, 1);
+});
+
+test('thickness is computed separately for person-to-session and dispatch-to-agent layers', () => {
+  const baseNodes: LinkNode[] = [
+    { id: 's:1', kind: 'session', name: '会话一' },
+    { id: 's:2', kind: 'session', name: '会话二' },
+    { id: 'a:1', kind: 'agent', name: '智能体一' },
+    { id: 'a:2', kind: 'agent', name: '智能体二' },
+  ];
+  const baseStarts: LinkStart[] = [
+    ...Array.from({ length: 10 }, (_, i) => ({ from: 's:1', to: 'a:1', session: `a-${i}`, at: i })),
+    ...Array.from({ length: 2 }, (_, i) => ({ from: 's:1', to: 'a:2', session: `b-${i}`, at: i })),
+    ...Array.from({ length: 10 }, (_, i) => ({ from: 's:2', to: 'a:1', session: `c-${i}`, at: i })),
+  ];
+  const withoutPerson = layoutGraph({ nodes: baseNodes, starts: baseStarts, letters: [] }, { width: 760 });
+  const withPerson = layoutGraph({
+    nodes: [{ id: 'p:me', kind: 'person', name: '你' }, ...baseNodes],
+    starts: [
+      ...baseStarts,
+      ...Array.from({ length: 100 }, (_, i) => ({ from: 'p:me', to: 's:1', session: `p1-${i}`, at: i })),
+      ...Array.from({ length: 100 }, (_, i) => ({ from: 'p:me', to: 's:2', session: `p2-${i}`, at: i })),
+    ],
+    letters: [],
+  }, { width: 760 });
+
+  const thickOf = (layout: ReturnType<typeof layoutGraph>, id: string) => layout.edges.find(e => e.id === id)!.thick;
+  assert.equal(thickOf(withPerson, 'start|s:1|a:1'), thickOf(withoutPerson, 'start|s:1|a:1'));
+  assert.equal(thickOf(withPerson, 'start|s:1|a:2'), thickOf(withoutPerson, 'start|s:1|a:2'));
+  assert.ok(thickOf(withPerson, 'start|s:1|a:1') > thickOf(withPerson, 'start|s:1|a:2'));
+});
+
+test('pruning threshold and top-14 starts exclude person-to-session edges', () => {
+  const nodes: LinkNode[] = [{ id: 'p:me', kind: 'person', name: '你' }];
+  const starts: LinkStart[] = [];
+  for (let i = 0; i < 10; i++) nodes.push({ id: `s:${i}`, kind: 'session', name: `会话${i}` });
+  for (let i = 0; i < 5; i++) nodes.push({ id: `a:${i}`, kind: 'agent', name: `智能体${i}` });
+
+  for (let i = 0; i < 10; i++) {
+    for (let k = 0; k < 50; k++) starts.push({ from: 'p:me', to: `s:${i}`, session: `ps-${i}-${k}`, at: k });
+  }
+  for (let i = 0; i < 20; i++) {
+    starts.push({ from: `s:${Math.floor(i / 5)}`, to: `a:${i % 5}`, session: `sa-${i}`, at: i });
+  }
+  const under = layoutGraph({ nodes, starts, letters: [] }, { width: 820 });
+  assert.equal(under.edges.length, 30);
+  assert.equal(under.edges.filter(e => e.faint).length, 0);
+
+  for (let i = 20; i < 25; i++) {
+    starts.push({ from: `s:${Math.floor(i / 5)}`, to: `a:${i % 5}`, session: `sa-${i}`, at: i });
+  }
+  const over = layoutGraph({ nodes, starts, letters: [] }, { width: 820 });
+  const psEdges = over.edges.filter(e => e.from === 'p:me');
+  const saEdges = over.edges.filter(e => e.from !== 'p:me');
+  assert.equal(psEdges.every(e => !e.faint), true);
+  assert.equal(saEdges.filter(e => !e.faint).length, MAIN_STARTS);
+  assert.equal(saEdges.filter(e => e.faint).length, saEdges.length - MAIN_STARTS);
+});
+
+test('direct person-to-agent skip edges route above column 1 rather than looping under the bottom', () => {
+  const nodes: LinkNode[] = [
+    { id: 'p:me', kind: 'person', name: '你' },
+    { id: 's:1', kind: 'session', name: '主会话一' },
+    { id: 's:2', kind: 'session', name: '主会话二' },
+    { id: 's:3', kind: 'session', name: '主会话三' },
+    { id: 'a:1', kind: 'agent', name: '智能体一' },
+    { id: 'a:2', kind: 'agent', name: '智能体二' },
+    { id: 'a:3', kind: 'agent', name: '智能体三' },
+    { id: 'a:4', kind: 'agent', name: '智能体四' },
+    { id: 'a:dig', kind: 'agent', name: '排查问题' },
+  ];
+  const starts: LinkStart[] = [
+    { from: 'p:me', to: 's:1', session: 'p1', at: 1 },
+    { from: 'p:me', to: 's:2', session: 'p2', at: 2 },
+    { from: 'p:me', to: 's:3', session: 'p3', at: 3 },
+    { from: 's:1', to: 'a:1', session: 'r1', at: 1 },
+    { from: 's:1', to: 'a:2', session: 'r2', at: 2 },
+    { from: 's:2', to: 'a:3', session: 'r3', at: 3 },
+    { from: 's:3', to: 'a:4', session: 'r4', at: 4 },
+    { from: 'p:me', to: 'a:dig', session: 'r5', at: 5 },
+  ];
+  const layout = layoutGraph({ nodes, starts, letters: [] }, { width: 760 });
+  assertNoNodeOverlap(layout.nodes);
+  assertEdgesClearNodes(layout.nodes, layout.edges);
+
+  const col1Top = Math.min(...layout.nodes.filter(n => n.column === 1).map(n => n.y));
+  const col1Bottom = Math.max(...layout.nodes.filter(n => n.column === 1).map(n => n.y + n.h));
+  const direct = layout.edges.find(e => e.id === 'start|p:me|a:dig')!;
+  const pts = samplePath(direct.path);
+  const minY = Math.min(...pts.map(p => p.y));
+  const maxY = Math.max(...pts.map(p => p.y));
+  const digNode = layout.nodes.find(n => n.id === 'a:dig')!;
+  assert.ok(minY < col1Top, `expected skip edge to pass above col 1 (${col1Top}), got minY=${minY}`);
+  assert.ok(maxY <= Math.max(col1Bottom, digNode.y + digNode.h), `expected skip edge not to dip below graph, got maxY=${maxY}`);
+});
+
+test('layoutGraph aggregates weighted starts and letters without expanding counts', () => {
+  const layout = layoutGraph({
+    nodes: [
+      { id: 's:1', kind: 'session', name: '商城改版' },
+      { id: 'a:1', kind: 'agent', name: '写代码' },
+      { id: 'p:1', kind: 'person', name: '你' },
+      { id: 'p:2', kind: 'person', name: '林川' },
+    ],
+    starts: [{ from: 's:1', to: 'a:1', session: '', at: 100, count: 5 }],
+    letters: [{ from: 'p:1', to: 'p:2', session: '', at: 200, count: 3 }],
+  }, { width: 700 });
+  const startEdge = layout.edges.find(e => e.id === 'start|s:1|a:1')!;
+  const letterEdge = layout.edges.find(e => e.id === 'letter|p:1|p:2')!;
+  assert.equal(startEdge.count, 5);
+  assert.equal(startEdge.starts.length, 1);
+  assert.equal(letterEdge.count, 3);
+  assert.equal(letterEdge.letters.length, 1);
 });
