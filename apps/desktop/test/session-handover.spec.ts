@@ -382,7 +382,7 @@ test('taken back out of the archive, a session no longer says where it went', as
 test('a model that cannot be used asks to go on with the next', async ({ page }) => {
   const words = modelOut(page).locator('p'), press = (name: string) => modelOut(page).getByRole('button', { name });
   await open(page, { first: { modelOut: outSame } });
-  await expect(words).toHaveText([/^Opus 5\.6（Claude Code）额度用完了，(?:\d\d-\d\d )?\d\d:\d\d 恢复。换成备用接着做？$/,
+  await expect(words).toHaveText([/^Opus 5\.6（Claude Code）额度用完了，(?:(?:\d{4}-)?\d\d-\d\d )?\d\d:\d\d 恢复。换成备用接着做？$/,
     'Sonnet 5 · Claude Code · Effort 高。还在这个会话里，前面说过的它都知道。']);
   await expect(modelOut(page)).toContainText('不换也行：等恢复了再发消息。');
   const refusal = '还有派出去的会话没做完，做完再换。';
