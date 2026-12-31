@@ -1,0 +1,143 @@
+.ov-alerts {
+  grid-column: 1 / -1;
+  --ov-alert-edge: color-mix(in srgb, var(--amber) 30%, transparent);
+  border: var(--hair) solid var(--ov-alert-edge);
+  border-radius: var(--r12);
+  background: var(--amber-bg);
+  overflow: hidden;
+}
+.ov-alerts li + li { border-top: var(--hair) solid var(--ov-alert-edge); }
+.ov-alerts button {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 14px;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 18px;
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+.ov-alerts button:hover { background: var(--hover); }
+.ov-alerts strong { font-weight: var(--pf-ui-bold); }
+.ov-alerts em { display: inline-flex; align-items: center; gap: 2px; margin-inline-start: auto; font-size: var(--s12); font-style: normal; }
+.ov-alerts .shell-icon, .go .shell-icon { width: 13px; height: 13px; }
+
+.ov-figures {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: 1.55fr 1fr 1fr 1fr;
+  border: var(--hair) solid var(--line);
+  border-radius: var(--r12);
+  background: var(--surface);
+  overflow: hidden;
+}
+.ov-figure {
+  display: grid;
+  align-content: space-between;
+  gap: 4px;
+  min-width: 0;
+  padding: 14px 18px;
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+.ov-figure + .ov-figure { border-inline-start: var(--hair) solid var(--line); }
+button.ov-figure:hover { background: var(--sub); }
+.ov-figure-name { color: var(--dim); }
+.ov-figure-row { display: flex; align-items: flex-end; gap: 5px; min-width: 0; }
+.ov-figure-row strong {
+  font-size: calc(32px * var(--pf-ui-scale, 1));
+  font-weight: var(--pf-ui-bold);
+  line-height: 1;
+  letter-spacing: -.01em;
+  font-variant-numeric: tabular-nums;
+}
+.ov-figure-row em { color: var(--muted); font-size: var(--s12); font-style: normal; line-height: 1.5; }
+.ov-figure[data-big] .ov-figure-row strong { font-size: calc(52px * var(--pf-ui-scale, 1)); line-height: .92; }
+.ov-figure .dash-plot { flex: 0 1 auto; margin-inline-start: auto; }
+.ov-delta { color: var(--muted); font-size: var(--s12); }
+.ov-delta b { color: var(--text); font-weight: 500; }
+.ov-delta[data-good='true'] b { color: var(--green); }
+
+.ov-now-head {
+  margin: 22px 0 2px;
+  padding-top: 14px;
+  border-top: var(--hair) solid var(--line);
+  color: var(--muted);
+  font-size: var(--s12);
+  font-weight: 400;
+}
+.ov-now-lines { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); column-gap: 12px; }
+
+.tile[data-kind='asks'] { padding-inline: 0; }
+.tile[data-kind='asks'] > header, .tile[data-kind='asks'] .blank { padding-inline: 18px; }
+.ov-asks li { display: grid; gap: 6px; padding: 12px 18px; }
+.ov-asks li + li { border-top: var(--hair) solid var(--line); }
+.tile .ov-asks li:first-child { padding-top: 2px; }
+.ov-asks .ov-ask-session { padding: 4px 10px; }
+.ov-ask-meta { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 10px; color: var(--muted); font-size: var(--s12); }
+.ov-asks .butler-ask { padding: 0; border: 0; border-radius: 0; background: none; }
+
+.tile[data-kind='rows'] { padding-inline: 0; padding-bottom: 6px; }
+.tile[data-kind='rows'] > header, .tile[data-kind='rows'] .blank { padding-inline: 18px; }
+.ov-doing li + li { border-top: var(--hair) solid var(--line); }
+.ov-doing button {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 132px 106px 68px;
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+  min-height: 55px;
+  padding: 6px 18px;
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+.ov-doing button:hover { background: var(--sub); }
+.ov-doing-name { display: grid; min-width: 0; }
+.ov-doing-name strong { overflow: hidden; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.ov-doing-step { display: grid; gap: 5px; min-width: 0; }
+.ov-doing-step small[data-wait] { color: var(--amber); }
+.ov-doing-step small[data-idle] { color: var(--red); }
+.ov-track { display: flex; gap: 3px; width: 100%; }
+.ov-track i { flex: 1; height: 5px; border-radius: var(--r4); background: var(--rest); }
+.ov-track i[data-s='done'] { background: var(--c1-soft); }
+.ov-track i[data-s='now'] { background: var(--c1); }
+.ov-track i[data-s='wait'] { background: var(--low); }
+.ov-track i[data-s='bad'], .ov-track i[data-s='idle'] { background: var(--bad); }
+.ov-faces { display: flex; flex-wrap: wrap; gap: 3px; min-width: 0; }
+.ov-face { width: calc(24px * var(--pf-ui-scale, 1)); font-size: var(--s12); }
+.ov-face[data-live] { background: var(--c1); color: #fff; }
+.ov-doing-time { color: var(--muted); font-size: var(--s12); text-align: end; white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+.ov-missed {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 18px;
+  border-top: var(--hair) solid var(--line);
+  color: var(--muted);
+}
+.ov-missed strong { margin-inline-end: 8px; color: var(--text); font-weight: 500; }
+
+.board[data-phone] .ov-alerts button { gap: 0 10px; padding-inline: 14px; }
+.board[data-phone] .ov-alerts strong { flex-basis: 100%; }
+.board[data-phone] .ov-figures { grid-template-columns: 1fr 1fr 1fr; }
+.board[data-phone] .ov-figure { padding: 11px 12px; }
+.board[data-phone] .ov-figure[data-big] { grid-column: 1 / -1; border-bottom: var(--hair) solid var(--line); padding: 14px; }
+.board[data-phone] .ov-figure:nth-child(2) { border-inline-start: 0; }
+.board[data-phone] .ov-figure:not([data-big]) .dash-plot { display: none; }
+.board[data-phone] .ov-figure:not([data-big]) .ov-figure-row strong { font-size: calc(27px * var(--pf-ui-scale, 1)); }
+.board[data-phone] .tile[data-kind='rows'] { padding: 12px 0 4px; }
+.board[data-phone] .tile[data-kind='asks'] { padding-inline: 0; }
+.board[data-phone] .tile:is([data-kind='rows'], [data-kind='asks']) > header,
+.board[data-phone] .ov-asks li,
+.board[data-phone] .ov-doing button,
+.board[data-phone] .ov-missed { padding-inline: 14px; }
+.board[data-phone] .ov-asks .ov-ask-session { padding: 4px 6px; }
+.board[data-phone] .ov-doing button { grid-template-columns: minmax(0, 1fr) auto; gap: 7px 12px; padding-block: 11px; }
+.board[data-phone] .ov-doing-step { grid-row: 2; }
+.board[data-phone] .ov-doing .ov-faces { grid-row: 2; justify-content: flex-end; }

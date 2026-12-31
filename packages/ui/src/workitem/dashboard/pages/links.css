@@ -1,0 +1,51 @@
+.graph-split { display: grid; grid-template-columns: minmax(0, 1fr) 276px; gap: 20px; }
+.graph-box { min-width: 0; }
+.graph-side { min-width: 0; max-height: 640px; overflow: auto; overscroll-behavior: contain; padding-inline-start: 20px; border-inline-start: var(--hair) solid var(--line); }
+.graph-side h3 { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; font-size: calc(14px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-bold); line-height: 28px; }
+.graph-side h4 { margin: 16px 0 6px; color: var(--muted); font-size: var(--s12); font-weight: 400; }
+.graph-side .side-sum b { color: var(--text); font-weight: 500; }
+.graph-side .dash-rank-row { grid-template-columns: minmax(0, 1.5fr) minmax(30px, 1fr) 2em; gap: 8px; min-height: 30px; }
+.side-facts { display: flex; gap: 18px; margin-top: 12px; }
+.side-facts span { color: var(--muted); font-size: var(--s12); }
+.side-facts b { display: block; color: var(--text); font-size: calc(22px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-bold); line-height: 1.2; font-variant-numeric: tabular-nums; }
+.pairs { display: grid; gap: 2px; margin: 6px -8px 0; }
+.pairs button { display: grid; gap: 1px; width: 100%; padding: 7px 8px; border: 0; border-radius: var(--r8); background: none; }
+.pairs button:hover { background: var(--hover); }
+.pairs strong { font-weight: 500; overflow-wrap: anywhere; }
+
+.tile[data-kind='rows'] { padding-inline: 0; padding-bottom: 6px; }
+.tile[data-kind='rows'] > header,
+.tile[data-kind='rows'] .blank { padding-inline: 18px; }
+.links-doing li + li { border-top: var(--hair) solid var(--line); }
+.links-doing button { display: grid; grid-template-columns: minmax(0, 1fr) 132px 106px 68px; align-items: center; gap: 16px; width: 100%; min-height: 55px; padding: 6px 18px; border: 0; border-radius: 0; background: none; }
+.links-doing button:hover { background: var(--sub); }
+.links-doing-name { display: grid; min-width: 0; }
+.links-doing-name strong { overflow: hidden; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.links-doing-step { display: grid; gap: 5px; min-width: 0; }
+.links-doing-time { color: var(--muted); font-size: var(--s12); text-align: end; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.links-track { display: flex; gap: 3px; width: 100%; }
+.links-track i { flex: 1; height: 5px; border-radius: var(--r4); background: var(--rest); }
+.links-track i[data-s='done'] { background: var(--c1-soft); }
+.links-track i[data-s='now'] { background: var(--c1); }
+.links-track i[data-s='wait'] { background: var(--low); }
+.links-track i[data-s='bad'] { background: var(--bad); }
+.links-faces { display: flex; flex-wrap: wrap; gap: 3px; min-width: 0; }
+.links-face { display: grid; flex: none; place-items: center; width: 24px; height: 24px; border-radius: var(--r6); background: var(--blue-bg); color: var(--blue); font-size: var(--s12); font-weight: var(--pf-ui-medium); }
+.links-face[data-live] { background: var(--c1); color: #fff; }
+.links-missed { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 9px 18px; border-top: var(--hair) solid var(--line); color: var(--muted); }
+.links-missed strong { margin-inline-end: 8px; color: var(--text); font-weight: 500; }
+.links-dead { align-items: center; gap: 8px; padding-block: 56px; text-align: center; }
+.links-dead p { margin-bottom: 8px; color: var(--muted); }
+
+.board[data-phone] .tile[data-kind='rows'] { padding: 12px 0 4px; }
+.board[data-phone] .tile[data-kind='rows'] > header,
+.board[data-phone] .links-doing button,
+.board[data-phone] .links-missed { padding-inline: 14px; }
+.board[data-phone] .graph-split { grid-template-columns: minmax(0, 1fr); }
+.board[data-phone] .graph-side { max-height: none; padding: 12px 0 0; border: 0; border-top: var(--hair) solid var(--line); }
+.board[data-phone] .links-doing button { grid-template-columns: minmax(0, 1fr) auto; gap: 7px 12px; padding-block: 11px; }
+.board[data-phone] .links-doing-step { grid-row: 2; }
+.board[data-phone] .links-faces { grid-row: 2; justify-content: flex-end; }
+.board[data-phone] .pick-bar { position: sticky; z-index: 3; top: 0; display: flex; align-items: center; gap: 8px; min-height: 40px; margin: 0 -14px 8px; padding: 0 14px; border-bottom: var(--hair) solid var(--line); background: var(--surface); color: var(--muted); font-size: var(--s12); }
+.pick-bar strong { min-width: 0; overflow: hidden; color: var(--text); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.pick-bar .go { margin-inline-start: auto; }

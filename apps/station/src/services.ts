@@ -3,7 +3,7 @@ import { createBus, topics } from '@polyforge/events';
 import { Slots, answerQuestion, returnedToDraft, ticketMail, type Connected, type FormalCell, type MailCell } from '@polyforge/execution';
 import { butlerAddress, createDirectory, createMailbox, type Message, type Project } from '@polyforge/messaging';
 import { createAgentIndex, createDrafts, createHandBack, createLiaison, createOverviews, createPostOffice, createProgress, type Liaison, type SessionNow } from '@polyforge/messaging/host';
-import { editsDraft, liaisonAgent, sessions, useRefusal, type Harness, type Session, type SessionOptions, type Sessions, type TurnLimits } from '@polyforge/session/host';
+import { buildSessionChains, editsDraft, liaisonAgent, sessionProject, sessions, useRefusal, type Harness, type Session, type SessionOptions, type Sessions, type TurnLimits } from '@polyforge/session/host';
 import type { HarnessUse } from '@polyforge/contract';
 import { defaultMaxConcurrentJobs } from '@polyforge/settings';
 import { errorText, failure, PfError } from '@polyforge/kernel';
@@ -184,13 +184,35 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
       const connection = hubs.get(profile);
       if (!connection?.projectsAt) return undefined;
       const isPublic = service.publicSessions();
+      const { agentChains } = buildSessionChains(service.store, { turns: [], bySession: new Map(), links: [] });
+      const agentHeads = new Set(agentChains.map(chain => chain.headId));
+      const workspaceProjects = (cwd: string) =>
+        [...hubs.keys()].flatMap(hubName => projectsAt(hubName, cwd).map(project => `${hubName}/${project}`));
       return [...service.store.sessions.values()].flatMap(session => {
         const projects = projectsFor(profile, session);
         if (!projects.length) return [];
         const { name, auto } = calledBy(session), model = session.requested?.model, called = session.handedTo ? `${name ?? auto}（已交接）` : name;
+        let startMeta: { started_at: string; starter: string; agent?: string; project?: string } | undefined;
+        if (agentHeads.has(session.id)) {
+          const resolved = sessionProject(session, { workspaceProjects });
+          if (!resolved || resolved.startsWith(`${profile}/`)) {
+            const starter = session.timer
+              ? 'timer'
+              : session.startedBy
+                ? `agent:${service.store.heir(session.startedBy)}`
+                : 'user';
+            const agent = session.agent?.name;
+            startMeta = {
+              started_at: new Date(session.createdAt).toISOString(),
+              starter,
+              ...(agent && { agent }),
+              ...(resolved && { project: resolved.slice(profile.length + 1) }),
+            };
+          }
+        }
         return [{ id: session.id, projects, ...(called && { name: called }), ...(auto && { auto_name: auto }), ...(isPublic(session) && { public: true }),
           harness: session.harness, ...(model && { model: model.provider ? `${model.provider}/${model.id}` : model.id }),
-          last_active_at: new Date(service.store.lastMessageAt(session)).toISOString() }];
+          last_active_at: new Date(service.store.lastMessageAt(session)).toISOString(), ...startMeta }];
       });
     },
     handed: (...asked) => liaison.handed(...asked),
