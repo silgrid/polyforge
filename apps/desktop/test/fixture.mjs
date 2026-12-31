@@ -1806,7 +1806,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
           const shown = row.kind === 'workflow' ? workflowPermissions : row.permissions;
           return shown ? json(response, shown) : json(response, { error: 'Not found' }, 404);
         }
-        if (family === 'sessions' && resource === 'agents' && method === 'GET') {
+        if (row.kind === 'workflow' && resource === 'agents' && method === 'GET') {
           return json(response, { agents: agents.filter(({ id }) => id !== 'liaison').map(({ id, name, note }) => ({ id, name, note })) });
         }
         if (family === 'sessions' && method === 'GET') {
