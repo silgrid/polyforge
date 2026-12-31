@@ -16,8 +16,8 @@ letters and addresses, see `message.md`. An agent's inbox (`send` to an agent, `
 ## Command
 
 ```
-pf agent start --agent <name> [--project <name>] --text <task|@file> [--harness H] [--model M] [--effort E]
-pf agent start --harness <H> --text <task|@file> [--model M] [--effort E]
+pf agent start --agent <name> [--project <name>] --text <task|@file> [--harness H] [--model M] [--effort E] [--about-wi <wi>]
+pf agent start --harness <H> --text <task|@file> [--model M] [--effort E] [--about-wi <wi>]
 pf agent stop <address|name>
 pf agent start --role step <wi> <step> [--harness H --model M [--effort E]] [--resume] [--context TEXT|@file]
 pf agent draft <directory>
@@ -76,6 +76,10 @@ said below for `coder`.
   (「这次做的项目」 in your prompt, or what the task is about): the started session keeps it and is
   listed under it. Left out, it takes the project of this session, else the only one bound here,
   else none. An ordinary session takes no `--project`.
+- `--about-wi <wi>` names the ticket this task is for (slug or id). Pass it when this session holds
+  several tickets at once so the started session is attached to the right one; when it holds only
+  one ticket, leaving `--about-wi` out attaches to that one. An agent started from a workflow step
+  always attaches to that step's ticket.
 - An agent may have several models, the first one and backups. When one cannot be used, the next
   goes on with the task in a new session by itself, and its answer comes back as usual; the old
   address reaches that session. When none is left, the letter that comes says why for each.

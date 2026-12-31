@@ -1,7 +1,7 @@
-import { socket, toolOps, type Operation } from '@polyforge/contract';
+import { isRunID, RunsScope, socket, toolOps, type Operation } from '@polyforge/contract';
 import { answerJSON, bindSocket, type Hub, type RouteRequest } from '@polyforge/contract/host';
-import { ackLetter, changeSettings, jobTicket, readArtifact, readLetters, remoteWatch, sendLetter, settingsView, snapshot, toolCall,
-  transcript, type Connection, type MailContext } from '@polyforge/execution';
+import { ackLetter, changeSettings, jobTicket, readArtifact, readLetters, recordTicketSession, remoteWatch, resolveStartTicket, sendLetter, settingsView, snapshot, toolCall,
+  transcript, type Connection, type MailContext, type TicketRef } from '@polyforge/execution';
 import { PfError } from '@polyforge/kernel';
 import type { LocalActor, LocalAddress, Project } from '@polyforge/messaging';
 import { localAction, type LocalServices } from '@polyforge/messaging/host';
@@ -70,12 +70,14 @@ function mail(call: Call): MailContext {
   return { kind: who.kind as 'step' | 'butler', address: party.address, scope, principal: party.principal, session: who.claims.session,
     ...(party.wi && { wi: party.wi }) };
 }
-function starter(services: StationServices, { identity, headers }: RouteRequest): { id: string; actor: LocalActor; round?: number } {
+function starter(services: StationServices, { identity, headers }: RouteRequest): { id: string; actor: LocalActor; round?: number; step?: TicketRef } {
   const { actor, session } = stationLocalContext(services, identity, headers);
   if (session === undefined) throw new PfError('AUTH-403', '只有会话里能派智能体、停派出去的会话。');
   const turn = services.formalTurn(session);
   if (identity.kind === 'step' && !turn) throw services.refusedTurn();
-  return { id: session, actor, round: turn?.view.round };
+  const step = turn && turn.profile !== RunsScope.hub && !isRunID(turn.view.wi)
+    ? { hub: turn.profile, wi: turn.view.wi } : undefined;
+  return { id: session, actor, round: turn?.view.round, step };
 }
 export const executionRoutes = [
   ...toolOps.map(op => route(op, toolCall)),
@@ -87,7 +89,7 @@ export const executionRoutes = [
   ] as const).map(([op, action]) => hostRoute(op, ({ services, body, query, req }) =>
     localAction(localServices(services), stationLocalContext(services, req.identity, req.headers), action, { body, query }))),
   hostRoute(socket.agentOpen, async ({ services, body, req }) => {
-    const { id, actor, round } = starter(services, req), box = services.mailbox.local(actor);
+    const { id, actor, round, step } = starter(services, req), box = services.mailbox.local(actor);
     const text = String(body.text ?? ''), child = await services.sessions.startFrom(owner, id, { ...body, text });
     const letter = await (services.formalTurn(id)?.view.round === round ? box.send({ to: `session:${child.id}`, text }) : Promise.reject(services.refusedTurn())).catch(error => {
       services.sessions.removeUnused(owner, { id: child.id });
@@ -96,6 +98,27 @@ export const executionRoutes = [
     if (letter.state === 'failed') {
       const { reason } = await box.status(letter.id);
       throw new PfError('CORE-409', `会话开了，任务没送进去：${reason}`);
+    }
+    const target = await resolveStartTicket({
+      state: services.sessions.state,
+      starter: id,
+      cwd: child.cwd,
+      project: child.agent?.project ?? services.sessions.store.sessions.get(id)?.agent?.project,
+      aboutWi: typeof body.aboutWi === 'string' ? body.aboutWi : undefined,
+      step,
+      inStep: req.identity.kind === 'step',
+      hubs: services.hubs,
+      heir: sid => services.sessions.store.heir(sid),
+    });
+    if (target) {
+      recordTicketSession(services.sessions.state, {
+        at: Date.now(),
+        hub: target.hub,
+        wi: target.wi,
+        session: child.id,
+        how: 'start',
+        by: id,
+      }, services.log);
     }
     return { address: `agent:${child.id}@localhost`, session: child.id, name: child.agent?.name, harness: child.harness, letter: letter.id };
   }),
@@ -133,7 +156,17 @@ export const executionRoutes = [
   route(socket.postJobsClaim, async ({ services, c, req, body }) => {
     c.admission();
     if (body.models !== undefined && (!Array.isArray(body.models) || !body.models.every(m => typeof m === 'string'))) throw bad('Expected model candidates');
-    const result = await c.submit(req.params.wi, body.models as string[] | undefined, body.resume ? undefined : dispatcher(services, req.headers));
+    const session = body.resume ? undefined : dispatcher(services, req.headers);
+    const result = await c.submit(req.params.wi, body.models as string[] | undefined, session);
+    if (session) {
+      recordTicketSession(services.sessions.state, {
+        at: Date.now(),
+        hub: c.hub,
+        wi: result.work_item_id,
+        session,
+        how: 'submit',
+      }, services.log);
+    }
     return body.resume ? { resumed: true, work_item_id: result.work_item_id, deferred: true } : result;
   }),
   route(socket.postJobsAdopt, ({ services, c, req, body }) => {
@@ -150,9 +183,18 @@ export const executionRoutes = [
   jobTicket(socket.postJobsResumePaused, route, ({ c }, wi) => c.resumePaused(wi)),
   jobTicket(socket.postJobsWrap, route, ({ c }, wi) => c.wrap(wi)),
   route(socket.postJobsSessionClaim, async ({ services, c, req, body }) => {
-    dispatcher(services, req.headers);
+    const session = dispatcher(services, req.headers);
     c.admission();
     const { work_item_id, slug, project, state, claimed_at } = await c.manual.claim(req.params.wi, body.approve === true);
+    if (session) {
+      recordTicketSession(services.sessions.state, {
+        at: Date.now(),
+        hub: c.hub,
+        wi: work_item_id,
+        session,
+        how: 'claim',
+      }, services.log);
+    }
     return { work_item_id, slug, project, state, claimed_at, machine_id: c.machine };
   }),
   jobTicket(socket.postJobsSessionNote, route, ({ c, body }, wi) => c.manual.note(wi, body as Parameters<typeof c.manual.note>[1])),

@@ -24,6 +24,7 @@ export interface Connected {
   hub?: string;
   machine: string;
   guard: Guard;
+  manual?: { list(): readonly { work_item_id: string; slug: string; project: string; state: string }[] };
   turnLimits(): TurnLimits;
   projects: ReturnType<typeof projectDrivers>;
   claims: { sessionID(wi: string): string | undefined; projectOf?(wi: string): string | undefined };
