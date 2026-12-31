@@ -17,15 +17,15 @@ type CatalogEntry = { id: string; name: string; note: string; fixed?: string };
 type Shipped = CatalogEntry & { header: string; body: string; when: string };
 
 const catalog: readonly CatalogEntry[] = [
-  { id: 'ticket-talk', name: '聊票', note: '把一个想法或工单聊清楚，写成带验收的方案' },
-  { id: 'output-format', name: '回复格式', note: '规定会话怎么把结果说给用户听' },
-  { id: 'lane-authoring', name: '写工作流', note: '新建、修改、校验和试跑工作流车道' },
-  { id: 'agent-authoring', name: '写智能体', note: '和用户聊清楚，写好智能体的提示词和设置' },
-  { id: 'project-onboarding', name: '接入项目', note: '给代码仓库配好工作流要跑的检查' },
-  { id: 'polyforge', name: '用 Polyforge', note: '把用户的话路由到对的 pf 命令',
-    fixed: '这是主机的路由技能：pf 命令和主机行为按它来，改坏了会话会认错命令，所以只能看。' },
-  { id: 'polyforge-feedback', name: '反馈问题', note: '收集信息和日志，把问题或建议反馈给维护者',
-    fixed: '反馈要和主机、polyforge-feedback 的格式对得上，改坏了提不出可用的报告，所以只能看。' },
+  { id: 'ticket-talk', name: '聊票', note: '把想法聊清楚，写成工单' },
+  { id: 'output-format', name: '回复格式', note: 'AI 给你的回复写成什么样' },
+  { id: 'lane-authoring', name: '写工作流', note: '新建、修改和试跑工作流' },
+  { id: 'agent-authoring', name: '写智能体', note: '聊清楚要它做什么，写好提示词' },
+  { id: 'project-onboarding', name: '接入项目', note: '给仓库配好每张票要跑的检查' },
+  { id: 'polyforge', name: '用 Polyforge', note: '教 AI 用 pf 命令',
+    fixed: '不能改：它教 AI 用 pf 命令，要和主机的版本对得上，改了 AI 会跑错命令。' },
+  { id: 'polyforge-feedback', name: '反馈问题', note: '把 Polyforge 的问题提给维护者',
+    fixed: '不能改：它会把内容发到公开的地方，去掉私人信息、先给你看这几步不能少。' },
 ];
 
 const { addVersion, versionText, withOfficial, versionsReply } = createVersions<SkillText>({
