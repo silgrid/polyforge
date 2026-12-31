@@ -100,11 +100,14 @@ pf agent stop <派它时给出的地址>
 **写信给别的会话，或回信。** 适合和已经开着的会话配合。
 
 ```sh
-pf agent list --name <名字>
+pf agent list --name "界面上会话标题的全部或一段"
+pf msg send --to <查到的地址> --text "<一句结论，再列要点>"
 pf msg send --member <会话名> --text "<一句结论，再列要点>"
 pf msg reply <来信编号> --text "<结论在前>"
 pf msg done <来信编号>
 ```
+
+本机没起名的会话也能找到。「」里是第一条消息或智能体名的开头，给它写信用 `--to` 加地址，不把这段话当作 `--member`。
 
 `done` 只由先写信的那一方用，表示这件事办完了。正文长就先写成文件，用 `--text @<文件>`。
 

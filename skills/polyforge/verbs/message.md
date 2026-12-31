@@ -84,6 +84,12 @@ pf msg contacts
   `--cell <name>` separates projects of one name in two AIHubs; `--role butler` lists the
   ticket butlers. A session is listed under every project of its workspace, with or without a
   ticket; `--json` names them in `projects`.
+- On this host, `pf agent list --name "PR 评审"` matches all or part of the title on the
+  page or a step name, ignoring case and treating runs of whitespace as one space. Add `--all`
+  for archived sessions. A name someone gave a session (`title` in JSON) prints as is.
+  Otherwise `「…」` shows the first 40 characters of the first message or, before that,
+  the agent name (`autoName` in JSON, up to 160 characters). Write to the address you find
+  with `--to`; a match on part of a title does not work with `--member`.
 - `--member <name>` finds an agent by name: in their own ticket for a step or a ticket
   butler, among every agent for a session or a person. `--wi`, `--project` and `--workspace`
   narrow it (in a `send`, `--wi` and `--workspace` go only with `--member`; the ticket a

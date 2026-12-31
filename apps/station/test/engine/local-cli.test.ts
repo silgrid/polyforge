@@ -229,6 +229,49 @@ test('real station host routes serve the local CLI directory and mailbox without
   assert.match(taskCli.stderr, /refused inside a task agent/);
 });
 
+test('agent list distinguishes first messages and agent names from manual titles', async t => {
+  const { services, root, a, b, pf, json } = await localCli(t);
+  const { store } = services.sessions;
+  const agent = store.create('pi', root, { agent: { id: 'review', name: '审查', prompt: '审。' } });
+  store.update(store.sessions.get(a.id)!, { firstMessage: '旧标题' });
+  const preview = '🔍'.repeat(40);
+  const full = preview + '评'.repeat(120);
+  store.update(store.sessions.get(b.id)!, { firstMessage: full + '末尾' });
+  const { agents } = await json(['agent', 'list']) as Listing;
+  const row = (id: string) => agents.find(item => item.address === `agent:${id}@localhost`)!;
+  assert.equal(row(b.id).autoName, full);
+  assert.equal(row(b.id).title, undefined);
+  assert.equal(row(agent.id).autoName, '审查');
+  assert.equal(row(a.id).title, 'Worker');
+  assert.equal(row(a.id).autoName, undefined);
+  const { stdout } = await pf(['agent', 'list']);
+  assert.ok(stdout.includes(`agent:${b.id}@localhost  -  「${preview}」  `));
+  assert.ok(stdout.includes(`agent:${a.id}@localhost  -  Worker  `));
+  const shown = await json(['agent', 'show', '--to', `agent:${b.id}@localhost`]) as { member: object };
+  assert.equal('autoName' in shown.member, false);
+  assert.equal((await pf(['agent', 'show', '--member', '审查'])).code, 1);
+});
+
+test('agent list searches within page titles and step names without widening visibility', async t => {
+  const { services, a, b, json, stepSession, stepEnv } = await localCli(t);
+  const { store } = services.sessions;
+  const title = `【ieops · PR 评审】${'请看'.repeat(50)}结尾`;
+  store.update(store.sessions.get(b.id)!, { firstMessage: title.replace('PR ', 'PR\n  ') });
+  const find = async (name: string, flags: string[] = [], env = {}) => {
+    const { agents } = await json(['agent', 'list', '--name', name, ...flags], env) as Listing;
+    return agents.map(row => row.address);
+  };
+  const address = `agent:${b.id}@localhost`;
+  assert.deepEqual(await find('pr   评'), [address]);
+  assert.deepEqual(await find(title), [address]);
+  assert.deepEqual(await find('KER'), [`agent:${a.id}@localhost`]);
+  assert.deepEqual(await find('OR', [], stepEnv), [`agent:${stepSession.id}@localhost`]);
+  store.update(store.sessions.get(b.id)!, { archived: true });
+  assert.deepEqual(await find('结尾'), []);
+  assert.deepEqual(await find('结尾', ['--all']), [address]);
+  assert.deepEqual(await find('结尾', ['--all'], stepEnv), []);
+});
+
 test('agent show ends alike with and without --json: found, not found, ambiguous', { timeout: 20_000 }, async t => {
   const { services, pf, a, b, agy } = await localCli(t);
   for (const { id } of [b, agy]) services.sessions.patch(owner, { id, name: 'Twin' });
@@ -330,7 +373,7 @@ const teammate = { address: `agent:${remote(1)}`, name: '改登录页', public: 
 const mine = { ...teammate, address: `agent:${remote(2)}`, name: '', user_id: 'usr_me', user_name: '张三', machine_id: 'm-home', machine_name: 'home',
   harness: 'pi', last_active_at: '2000-01-01T00:00:00Z' };
 const ticket = { ...teammate, address: 'butler:wi_9', name: 'fixture#9', work_item: 'fixture#9', harness: '' };
-type Listing = { agents: { address: string; own: boolean; owner?: string; host?: string; lastActiveAt?: string }[]; more?: string[]; missing?: { profile: string; reason: string }[] };
+type Listing = { agents: { address: string; title?: string; autoName?: string; own: boolean; owner?: string; host?: string; lastActiveAt?: string }[]; more?: string[]; missing?: { profile: string; reason: string }[] };
 
 test('a session does not speak in a chat', { timeout: 20_000 }, async t => {
   const { services, tokens, pf, a, butlerSession } = await localCli(t);

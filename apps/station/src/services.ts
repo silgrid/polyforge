@@ -47,10 +47,15 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     if (options.workspaces?.disabledAt(cwd)) return 'disabled';
     return 'active';
   };
-  function calledBy({ title, firstMessage, agent }: Session): { name?: string; auto?: string } {
-    if (agent?.id === liaisonAgent) return { name: agent.name };
+  function autoName({ firstMessage, agent }: Session, limit: number): string {
     const words = (firstMessage ?? agent?.name ?? '').replace(/\s+/gu, ' ').trim();
-    return { ...(title && { name: title }), ...(words && { auto: Array.from(words).slice(0, 40).join('') }) };
+    return Array.from(words).slice(0, limit).join('');
+  }
+  function calledBy(session: Session): { name?: string; auto?: string } {
+    const { title, agent } = session;
+    if (agent?.id === liaisonAgent) return { name: agent.name };
+    const auto = autoName(session, 40);
+    return { ...(title && { name: title }), ...(auto && { auto }) };
   }
   function sessionNamed(id: string): { name?: string; gone?: true; startedBy?: string; public?: boolean } | undefined {
     const session = service.store.sessions.get(id);
@@ -269,7 +274,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
       const model = session.requested?.model;
       return {
         id: session.id, harness: session.harness, cwd: session.cwd,
-        ...(session.title && { title: session.title }),
+        ...(session.title ? { title: session.title } : { autoName: autoName(session, 160) }),
         ...(session.archived && { archived: true }),
         inFlight: service.hosts.get(session.id)?.status().running === true,
         ...(model && { model: model.provider ? `${model.provider}/${model.id}` : model.id }),
