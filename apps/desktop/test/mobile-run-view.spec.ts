@@ -9,7 +9,7 @@ const catalogs = {
   pi: [{ id: 'glm-5.3', name: 'GLM 5.3', provider: 'zai', efforts: ['off', 'low', 'medium', 'high'] }],
   claude: [{ id: 'claude-opus-5-5', name: 'Opus 5.5', efforts: ['low', 'medium', 'high'] }],
 };
-const tool = (page: Page) => page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '运行态', exact: true });
+const tool = (page: Page) => page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '在跑的工作流', exact: true });
 test.describe.configure({ timeout: 90_000 });
 
 const laneHeader = { format: 1, lane: 'develop', summary: '开发', steps: [{ id: 'build', run: 'session', budget: '60m' }, { id: 'review', run: 'session', budget: '30m' },

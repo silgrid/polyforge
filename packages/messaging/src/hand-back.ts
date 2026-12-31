@@ -49,7 +49,7 @@ const report = (words: string, why?: string) => why ? `${why}${words && `\n\n停
 /** Sees when a session stopped, and replies to the tasks of those other sessions started. The reply is keyed by the last letter it answers, so a
  *  letter is answered once. */
 export function createHandBack({ mailbox, session, letters, log, takesOver }: {
-  mailbox(): Pick<ReturnType<typeof createMailbox>, 'local' | 'lettersIn' | 'repliedBy' | 'halt' | 'passOn' | 'taken'>; session(id: string): SessionNow | undefined;
+  mailbox(): Pick<ReturnType<typeof createMailbox>, 'local' | 'lettersIn' | 'repliedBy' | 'halt' | 'goOn' | 'flush' | 'passOn' | 'taken' | 'takeBack'>; session(id: string): SessionNow | undefined;
   letters(): Pick<Progress, 'failed' | 'over'>; log(line: string): void;
   /** Whether the next model of its agent takes over from a session that failed. */
   takesOver(id: string, fault: { error: string; resetsAt?: number }): boolean;
@@ -59,10 +59,9 @@ export function createHandBack({ mailbox, session, letters, log, takesOver }: {
   const boxOf = (id: string): LocalAddress => `session:${id}`;
 
   const tasksOf = (id: string) => mailbox().lettersIn(boxOf(id)).filter(row => row.task && row.status === 'delivered');
-  function unanswered(id: string): Message[] {
-    const tasks = tasksOf(id);
-    return tasks.slice(tasks.findLastIndex(row => mailbox().repliedBy(boxOf(id), row.id)) + 1);
-  }
+  const after = (id: string, tasks: Message[]) => tasks.slice(tasks.findLastIndex(row => mailbox().repliedBy(boxOf(id), row.id)) + 1);
+  const unanswered = (id: string) => after(id, tasksOf(id));
+  const open = (id: string) => after(id, mailbox().lettersIn(boxOf(id)).filter(row => row.task && row.status !== 'failed'));
   function cutOff(id: string, why: string): void {
     const task = unanswered(id).at(-1);
     if (task) stateOf(id).why.set(task.id, why);
@@ -78,8 +77,28 @@ export function createHandBack({ mailbox, session, letters, log, takesOver }: {
   const reply = (id: string, { id: asked }: Message, text: string, read?: true) =>
     mailbox().local({ kind: 'agent', address: boxOf(id) }).reply(asked, { text, inputId: `result:${asked}`, ...(read && { read }) });
 
+  async function settle(id: string, words: string, read?: true): Promise<number | undefined> {
+    const child = session(id), tasks = open(id).filter(({ source }) => source === 'step');
+    if (!child || !tasks.length) return undefined;
+    const waiting = tasks.filter(({ status }) => status === 'pending');
+    for (const task of waiting) mailbox().takeBack(boxOf(id), task.id);
+    const { why } = stateOf(id), cut = (task: Message) => why.get(task.id)?.replace(stoppedWords, words) ?? words;
+    await reply(id, tasks.at(-1)!, result(tasks, child, new Map(tasks.map(task => [task.id, cut(task)]))), read);
+    return waiting.length;
+  }
+
+  async function halted<T>(id: string, run: (state: State) => Promise<T>): Promise<T> {
+    const state = stateOf(id);
+    state.halting = true;
+    try { return await run(state); } finally {
+      state.halting = false;
+      await attempt(id);
+      void mailbox().flush(boxOf(id));
+    }
+  }
+
   /** Does nothing while the answer may still come: work goes on, a wait runs, or the word to go on is still to be delivered. */
-  function attempt(id: string): void {
+  async function attempt(id: string): Promise<void> {
     const child = session(id);
     if (!child || child.running) return;
     const { why, timer, halting } = stateOf(id);
@@ -88,7 +107,7 @@ export function createHandBack({ mailbox, session, letters, log, takesOver }: {
     if (child.background.length) return;
     const tasks = unanswered(id), asked = tasks.at(-1);
     if (!asked || child.away) return;
-    reply(id, asked, result(tasks, child, why)).catch(error => log(`hand back ${id}: ${errorText(error)}`));
+    await reply(id, asked, result(tasks, child, why)).catch(error => log(`hand back ${id}: ${errorText(error)}`));
   }
 
   /** A harness may open a turn of its own to report the background work that ended; then that turn hands back. */
@@ -104,7 +123,8 @@ export function createHandBack({ mailbox, session, letters, log, takesOver }: {
   }
 
   return {
-    attempt,
+    attempt, open: (id: string) => open(id).map(task => task.id),
+    undelivered: (id: string, message: Message, why: string) => reply(id, message, `任务没送进去：${why}`),
     passOn(id: string, to: string, more: string): void { for (const task of unanswered(id)) mailbox().passOn(task, boxOf(to), more); },
     /** No model is left: the tasks go back before the session takes another letter. */
     async noModelLeft(id: string, why: string): Promise<void> {
@@ -153,25 +173,27 @@ export function createHandBack({ mailbox, session, letters, log, takesOver }: {
         queueMicrotask(() => attempt(id));
       } else later(id);
     },
+    ends: (id: string, act: () => Promise<unknown>, words?: string) => halted(id, async () => {
+      await mailbox().halt(id, act).catch(error => {
+        if (words) void mailbox().goOn(id);
+        throw error;
+      });
+      await settle(id, words ?? stoppedWords).catch(error => log(`hand back ${id}: ${errorText(error)}`));
+    }),
     /** Its starter stops it: the answer to that is the result, and stands in the letters as one already read. */
-    async stop(id: string, halt: () => Promise<unknown>): Promise<{ stopped: boolean; text: string; waiting?: number }> {
-      const child = session(id)!, state = stateOf(id), stopped = child.running || child.background.length > 0 || state.timer !== undefined;
+    stop: (id: string, halt: () => Promise<unknown>) => halted(id, async (state): Promise<{ stopped: boolean; text: string; waiting?: number }> => {
+      const child = session(id)!, stopped = child.running || child.background.length > 0 || state.timer !== undefined;
       const tasks = unanswered(id), asked = tasks.at(-1);
-      state.halting = true;
-      try {
-        const waiting = await mailbox().halt(id, async () => { if (stopped) await halt(); });
-        if (stopped) {
-          letters().failed(id, stoppedWords);
-          if (asked) state.why.set(asked.id, stoppedWords);
-        }
-        clearTimeout(state.timer);
-        state.timer = undefined;
-        if (asked) await reply(id, asked, result(tasks, child, state.why), true);
-        return { stopped, text: said(asked ? tasks : tasksOf(id).slice(-1), child).filter(Boolean).join('\n\n'), ...(waiting && { waiting }) };
-      } finally {
-        state.halting = false;
-        attempt(id);
+      const waiting = await mailbox().halt(id, async () => { if (stopped) await halt(); });
+      if (stopped) {
+        letters().failed(id, stoppedWords);
+        if (asked) state.why.set(asked.id, stoppedWords);
       }
-    },
+      clearTimeout(state.timer);
+      state.timer = undefined;
+      const settled = await settle(id, stoppedWords, true), left = waiting - (settled ?? 0);
+      if (settled === undefined && asked) await reply(id, asked, result(tasks, child, state.why), true);
+      return { stopped, text: said(asked ? tasks : tasksOf(id).slice(-1), child).filter(Boolean).join('\n\n'), ...(left && { waiting: left }) };
+    }),
   };
 }

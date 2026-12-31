@@ -4,6 +4,7 @@ import { HttpError, type PageConnection } from '@polyforge/ui/kit/requests';
 import { effectiveClaude, errorText, harnessLabel, harnessUsable, HostRefused, HostUnavailable, runtimeCapability, TimedOut, TurnRefused, WriteRefused } from '@polyforge/contract';
 import type { Action, Answer, Config, Dialog, Event, EventPacket, Harness, ImageAttachment, Input, Output, Session } from '@polyforge/contract';
 import { agentEvent, record } from '@polyforge/contract';
+import { readOnly } from '../model/session-groups.ts';
 import { sendQueue } from '../send-queue.ts';
 
 const maxWatches = 16;
@@ -273,14 +274,14 @@ export class Workstation {
     switch (action) {
       case 'harnessOptions':
       case 'configureHarness': {
-        if (session.archived) throw new Error('归档会话无法调整模型与 Effort。');
+        if (readOnly(session)) throw new Error('归档会话无法调整模型与 Effort。');
         const result = action === 'harnessOptions' ? await state.api.harnessOptions(session.id, input.catalog === true)
           : await state.api.configureHarness(session.id, input.change);
         if (this.active !== state) throw hostSwitched();
         return result;
       }
       case 'sessionCommands': {
-        if (session.archived) throw new Error('归档会话没有可用的命令。');
+        if (readOnly(session)) throw new Error('归档会话没有可用的命令。');
         const result = await state.api.sessionCommands(session.id);
         if (this.active !== state) throw hostSwitched();
         return result;
@@ -288,8 +289,8 @@ export class Workstation {
       case 'reloadSession': return await state.api.reloadSession(session.id);
       case 'send': {
         const watch = this.watched(state, session.id, input.watch);
-        const { requestId, retry, images, text, delivery, editOf, harness, stops } = input as Input<'send'>;
-        if (session.archived && !session.continued) throw new Error('归档会话无法发送。');
+        const { requestId, retry, asked, images, text, delivery, editOf, harness, stops } = input as Input<'send'>;
+        if (readOnly(session) && !session.continued) throw new Error('归档会话无法发送。');
         if (state.sending.has(session.id)) throw new Error('消息正在提交。');
         state.sending.set(session.id, undefined);
         try {
@@ -306,7 +307,7 @@ export class Workstation {
           }
           const taken = state.api.command(session.id, {
             type: 'prompt', message: text, ...(images?.length ? { images } : {}),
-            ...(delivery ? { streamingBehavior: delivery } : {}), ...(editOf !== undefined ? { editOf } : {}), ...(harness && { harness }), ...(stops && { stops }),
+            ...(delivery ? { streamingBehavior: delivery } : {}), ...(editOf !== undefined ? { editOf } : {}), ...(harness && { harness }), ...(stops && { stops }), ...(session.run && (asked === undefined ? { queued: true } : { asked })),
           }, requestId);
           if (harness) state.sending.set(session.id, taken);
           return await taken;
@@ -314,7 +315,7 @@ export class Workstation {
       }
       case 'resume': {
         this.watched(state, session.id, input.watch);
-        if (session.archived) throw new Error('归档会话无法恢复。');
+        if (readOnly(session)) throw new Error('归档会话无法恢复。');
         await state.api.command(session.id, { type: 'resume' });
         return;
       }

@@ -39,6 +39,12 @@ export const pageJobs = {
   readDispatch: op('http', 'GET /api/polyforge/override', login),
   writeDispatch: op('http', 'POST /api/polyforge/override', login),
 };
+export const pageRuns = {
+  list: op('http', 'GET /api/polyforge/workflow-runs', login),
+  start: op('http', 'POST /api/polyforge/workflow-runs', login),
+  stop: op('http', 'POST /api/polyforge/workflow-runs/{id}/stop', login),
+  goOn: op('http', 'POST /api/polyforge/workflow-runs/{id}/continue', login),
+};
 export const pageHostUpdate = {
   candidate: op('http', 'GET /api/host/update/candidate', login),
   progress: op('http', 'GET /api/host/update', login),
@@ -226,6 +232,7 @@ export const httpOps = [
   op('http', 'GET /api/polyforge/tasks/{id}', login),
   pageJobs.cards,
   op('http', 'GET /api/polyforge/runs/{wi}', login),
+  ...Object.values(pageRuns),
   pageJobs.watch,
   op('http', 'POST /api/polyforge/prep', login),
   pageJobs.readDispatch,

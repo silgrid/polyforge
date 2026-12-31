@@ -82,7 +82,7 @@ export async function readTicketButler(cell: string, project: string, wi: string
   const row = view.rows.find(item => item.cell === cell && item.project === project);
   return { ...(row?.ticket && { running: row.ticket }), ...(row?.ended?.find(item => item.wi === wi) && { ended: row.ended.find(item => item.wi === wi) }) };
 }
-export const answerTicket = (id: string, reply?: string) => hostJson('/api/inbox/ack', { method: 'POST', body: { id, reply } });
+export const markRead = (id: string) => hostJson('/api/inbox/ack', { method: 'POST', body: { id } });
 
 export const saveHandover = async (body: Partial<HandoverLines & { handoverThreshold: number }>) =>
   await hostJson('/api/butler/settings', { method: 'PUT', body }) as HandoverLines & { handoverThreshold: number };

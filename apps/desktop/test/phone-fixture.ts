@@ -23,7 +23,7 @@ export const phoneReset = {
     cells: [{ profile: 'default', state: 'serving', configHash: 'sha-1' }, { profile: 'team', state: 'serving', configHash: 'sha-2' }] },
 };
 
-async function androidApp(page: Page) {
+export async function androidApp(page: Page) {
   await page.addInitScript(() => {
     const hosts = () => [{ id: 'h1', name: '开发机', origin: location.origin, current: true, status: 'online' },
       { id: 'h2', name: '办公室', origin: location.origin, current: false, status: 'online' }];

@@ -38,10 +38,11 @@ export type SessionLink = {
   dispose: () => void;
 };
 
-export function openLink({ transport, address, record, unavailable, cached, reply, activity, pendingNow, composerUpdate, notify, toolRuns, arrivals,
+export function openLink({ transport, address, record, returns, unavailable, cached, reply, activity, pendingNow, composerUpdate, notify, toolRuns, arrivals,
   keepPlace, view }: {
   transport: Transport; address: { key: string; id: string };
   record: boolean;
+  returns: boolean;
   unavailable: boolean;
   cached?: History; reply: StreamedReply; activity: TurnActivity;
   pendingNow: RefObject<PendingSend | undefined>;
@@ -101,7 +102,7 @@ export function openLink({ transport, address, record, unavailable, cached, repl
       void wentOn();
     },
   });
-  const sending = createSending(scope, { pendingNow, composerUpdate, notify, activity, unavailable, watch, history,
+  const sending = createSending(scope, { pendingNow, composerUpdate, notify, activity, unavailable, returns, watch, history,
     session: { get lease() { return current; }, get known() { return leased; } },
     readStatus: () => void sync(false) });
 

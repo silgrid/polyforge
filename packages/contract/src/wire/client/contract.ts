@@ -48,6 +48,8 @@ export type Session = {
   /** `project` is `AIHub/name`, and so is a key of an agent's `openings`. */
   agent?: { id: string; name: string; project?: string };
   startedBy?: string;
+  fromStep?: { run?: string; step?: string; hub?: string; wi?: string };
+  run?: { hub: string; project: string; wi: string };
   /** The one session of its agent in its workspace. */
   onDuty?: true;
   /** The session that took over. */
@@ -138,7 +140,7 @@ export type Connection = { key: string; address: string; claude: Availability;
 export type CardRow = {
   key: string; wi?: string; taskId?: string; profile: string; workspace: string; project: string;
   slug?: string; goal?: string; status: CardStatusValue; group: CardGroupValue;
-  reason?: string; retry?: CardRetry; waiting?: 'taking' | 'waiting'; step?: string; model?: string; context?: ContextUsage;
+  reason?: string; retry?: CardRetry; waiting?: 'taking' | 'waiting'; step?: string; model?: string; context?: ContextUsage; opener?: string; session?: string;
   quota?: QuotaWait;
 } & QueueCardFacts;
 export type QueueCardFacts = {
@@ -176,6 +178,7 @@ export type JobDetail = {
 export type RunMembers = {
   agents: Record<string, string>; butler: string; woken: Record<string, { session: string; live: boolean; model?: string }>;
   quota?: Record<string, { until?: string; heldMs: number }>;
+  waits?: number;
 };
 export type JobCandidate = { harness: Harness; model: string; effort?: string };
 export type JobDispatchStep = {
@@ -253,7 +256,7 @@ type Operations = {
   sessionCommands: [{ key: string; id: string }, SessionCommands];
   reloadSession: [{ key: string; id: string }, void];
   send: [{ key: string; id: string; watch: string; text: string; images?: ImageAttachment[]; delivery?: DeliveryMode; editOf?: string;
-    requestId?: string; retry?: true; harness?: Harness; stops?: string[] }, string | undefined];
+    requestId?: string; retry?: true; asked?: number; harness?: Harness; stops?: string[] }, { sessionId?: string; taken?: string }];
   stop: [{ key: string; id: string }, 'requested' | 'idle'];
   backgroundOutput: [{ key: string; id: string; taskId: string; before?: number }, BackgroundOutput];
   stopBackground: [{ key: string; id: string; taskId: string }, void];

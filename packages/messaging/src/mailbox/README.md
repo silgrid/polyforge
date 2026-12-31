@@ -35,7 +35,9 @@ mark, and the old box takes it again should the handover be undone. A letter ove
 given back under the address that last wrote in its matter, else the box it came for (`first`).
 `passOn(letter, to, more)` is the one exception to that: when the next model of an agent takes over a task,
 the letter itself, already delivered, goes into the box of the new session as a new one, under its id, and
-`more` stands below its words. The old box keeps its copy. The answer is keyed by that id, so the two
+`more` stands below its words. The old box keeps its copy retracted, and so it does for a task
+still waiting in it, so only the new session owes the answer, whatever
+becomes of the old one. The answer is keyed by that id, so the two
 sessions give one between them.
 `reached(address)` lists the letters of the new box and the old ones together, to tell whether an answer came.
 
@@ -92,6 +94,12 @@ back. `src/hand-back.ts` does that: it replies to the last task delivered, under
 `result:<task id>`, for every task not answered yet, unless the session answered that letter
 itself. Which turns work on a letter is decided there in one place (`worksOn`). When the starter
 stops the session, the reply is stored as read and wakes nobody.
+
+What the dispatched step of a run writes to an agent it started is an `own` task too, saved in the same turn of the
+guard as the handoff (`inTurn`), so neither slips past the other. `open(id)` names the tasks such a session still owes an
+answer, letters on their way included, and holds the handoff back. `ends(id, act, words)` runs `act`, which stops, archives
+or deletes one, with its letters held; once that went well it answers all that is open in one letter and gives up
+the letters it never got, and when `act` fails the task stays open; `undelivered` does it for a letter that fails later.
 
 A letter that asks something is followed instead (`src/progress.ts`, `createProgress`): one the side that
 opened the matter wrote last, from a session or ticket butler, and no task. From the turn it opened on, by the

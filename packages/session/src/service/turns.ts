@@ -8,7 +8,7 @@ import { codexStepHome } from '../codex-rpc.ts';
 import { claudeBashTimeoutEnv, nodeCompileCacheDir, refreshStepAgentDir, stepAgentDir } from '../runtime/spawn/index.ts';
 import { SessionHost } from '../host.ts';
 import type { DispatchBoundary } from '../host.ts';
-import { presets, type Access, type PresetId } from '../access/index.ts';
+import { presets, stepAccess, type Access, type PresetId } from '../access/index.ts';
 import type { Harness, Session, SessionInitialOptions, SessionStore } from '../store.ts';
 import { usageReadyMark } from '../adapters/types.ts';
 import type { Adapter, ImageAttachment, InputSource, NextDispatchInput, RuntimeInput } from '../adapters/types.ts';
@@ -52,11 +52,11 @@ export type SessionOptions = {
   onHandover?(from: string): Promise<void>;
   onTakeOver?(from: string, to: string, more: string): void;
   onNoModelLeft?(id: string, why: string): Promise<void>;
-  /** The user stops it on its page. */
-  onAbort?(session: Session, abort: () => Promise<void>): Promise<unknown>;
+  onEnding?(session: Session, act: () => Promise<void>, why?: string): Promise<unknown>;
+  stepOf?(id: string): { hub: string; wi: string; run: string; step: string } | undefined;
   /** The user spoke in it. */
   onPrompt?(id: string): void;
-  spoken?(session: Session, said: { text: string; images: boolean; queued: boolean }): Promise<'answer' | 'continue' | undefined>;
+  spoken?(session: Session, said: { text: string; images: boolean; queued: boolean; asked?: number }): Promise<'answer' | 'continue' | undefined>;
   onHost?(id: string): void;
   workflowCopyDir?(id: string): string | undefined;
 };
@@ -148,6 +148,7 @@ export function createTurns(options: SessionOptions, store: SessionStore, harnes
   let waiterSeq = 0;
   const lifecycles = new Map<string, SessionLifecycle>();
   const paused = new Map<string, Set<Promise<void>>>();
+  const stepAccesses = new WeakMap<SessionHost, Access>();
   const prefaces = new Set<string>();
   const restedAt = new Map<string, number>(), exits = new Map<string, Promise<void>>();
   const rested = (id: string) => { restedAt.set(id, Date.now()); };
@@ -480,6 +481,7 @@ export function createTurns(options: SessionOptions, store: SessionStore, harnes
         : error ? classifyExitFacts({ stderrTail: '', lastErrors: [watches.get(id)?.failure() || error], turnError: true }) : undefined);
     }, () => { notifyLifecycle(id); notifyAvailable(id); handovers.idle(id); }, boundary, () => notifySteer(id));
     live.set(id, host);
+    if (profile.kind === 'step') stepAccesses.set(host, stepAccess(profile.access));
     options.onHost?.(id);
     host.watchExit(() => {
       if (live.get(id) !== host) return;
@@ -776,7 +778,7 @@ export function createTurns(options: SessionOptions, store: SessionStore, harnes
 
   return {
     start, stop, resume, turn, writeNote, say, holdSession, admit, onAvailable, hosts: live, hostFor, refuseRetired, notByPage, session, active, sessionBusy, exited, drop,
-    hostOf: (id: string) => live.get(id), switching: (id: string) => paused.has(id),
+    hostOf: (id: string) => live.get(id), accessOf: ({ id, access }: Session) => stepAccesses.get(live.get(id)!) ?? access, switching: (id: string) => paused.has(id),
     /** Who has the session now, once no handover to it is under way. */
     async settled(id: string): Promise<string> {
       for (let held; (held = [...paused].find(([other]) => store.heir(other) === store.heir(id)));) await Promise.all(held[1]);

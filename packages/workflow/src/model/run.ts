@@ -12,6 +12,7 @@ export interface LaneSnapshot {
 }
 
 export type Expect = { step: string; round: number };
+export type Choice = { id: string; label: string; recommended?: boolean };
 export type Decision = {
   kind: 'decision';
   action: 'next' | 'rework' | 'accept' | 'park' | 'done' | 'fail';
@@ -21,6 +22,7 @@ export type Decision = {
   perOwner?: string;
   released?: true;
   question?: string;
+  options?: Choice[];
   held?: true;
 };
 export type StepStarted = { kind: 'step.started'; step: string; session: string; model?: string };
@@ -59,6 +61,9 @@ export const startsOf = (ledger: readonly LedgerEntry[], step: string): number =
     : change.kind === 'tool.started' && (change.step ?? change.tool) === step).length;
 
 export const standsStill = (run: Run | undefined): boolean => run?.held === true;
+
+export const stoodAt = (run: Run | undefined, ledger: readonly LedgerEntry[]) =>
+  run?.status === 'needs_owner' ? ledger.findLast(({ change }) => movesRun(change))!.seq : undefined;
 
 export function returnedToDraft(run: Run): boolean {
   return run.status === 'needs_owner' && run.awaiting === null;

@@ -517,7 +517,7 @@ export class Guard<T extends Turnstile = Turnstile, C extends Copy = Copy> {
     await Promise.all(this.list().map(async ({ wi, session }) => {
       this.slots.release('job', `${this.#options.hub}/${wi}`);
       if (session) {
-        await this.#options.stop(wi, session);
+        await this.#options.stop(wi, session, 'host_closing');
         await this.copy(wi)?.publish(this.get(wi), session, true);
       }
       await this.#script?.leave(wi);

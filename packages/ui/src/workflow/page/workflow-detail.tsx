@@ -6,6 +6,7 @@ import { BackIcon, Button, Dialog, ErrorDetail, SafeSessionMarkdown } from '@pol
 import { WorkflowHistory } from './workflow-history.tsx';
 import { WorkflowAgent } from './workflow-agent.tsx';
 import type { OwnSettings } from './workflow-projects.tsx';
+import { RunHistory, StartRun, type RunsPort } from './workflow-runs.tsx';
 import type { WorkflowEditorPlace } from './workflow-editor.tsx';
 export type DetailState = { loading: boolean; read?: LaneRead; error?: string };
 export function entryVersion(entry: Pick<LaneEntry, 'versionLabel' | 'hash'>) {
@@ -28,13 +29,13 @@ function Props({ header }: { header: LaneHeader }) {
   ]; return <p className="wf-rules">{parts.join(' · ')}</p>;
 }
 export function WorkflowDetail({ entry, detail, readOnly, canAnalyze, analyzeNote, showBack, client, copies, copiesLoading, copiesUnknown, onEditCopy,
-  onBack, onRetry, onReloadList, onAnalyze, onAskTrial, onEdit, onClone, onDelete, settings, projects }: {
+  onBack, onRetry, onReloadList, onAnalyze, onAskTrial, onEdit, onClone, onDelete, settings, projects, runs }: {
   entry: LaneEntry; detail: DetailState; readOnly: boolean; canAnalyze: boolean; analyzeNote?: string; showBack: boolean;
   client: LaneClient; copies: readonly LaneCopySummary[]; copiesLoading: boolean; copiesUnknown: boolean;
   onEditCopy: (place: WorkflowEditorPlace) => void;
   onBack: () => void; onRetry: () => void; onReloadList: () => void;
   onAnalyze: () => void; onAskTrial?: (trial: LaneTrial) => void; onEdit?: () => void; onClone?: () => void; onDelete: () => Promise<void>;
-  settings: OwnSettings; projects: ReactNode;
+  settings: OwnSettings; projects: ReactNode; runs?: RunsPort;
 }) {
   const phone = usePhone();
   const [confirming, setConfirming] = useState(false); const [busy, setBusy] = useState(false);
@@ -63,6 +64,7 @@ export function WorkflowDetail({ entry, detail, readOnly, canAnalyze, analyzeNot
       {builtin ? <span className="pf-tag">内置 · 只读</span> : <span className="pf-tag" data-tone="blue">本地已修改</span>}
       <span className="pf-tag">{label}</span>
       <div className="wf-detail-actions">
+        {runs && header && !entry.ticketOnly && <StartRun key={entry.name} {...runs} name={entry.name} params={header.params} />}
         {!readOnly && !builtin && onEdit && <Button onClick={onEdit}>编辑</Button>}
         {!readOnly && onClone && <Button onClick={onClone}>克隆并编辑</Button>}
         <Button disabled={!hash} busy={trial.run?.busy} onClick={() => { if (hash) trial.start(hash, () => client.trial(entry.name)); }}>试跑</Button>
@@ -85,6 +87,7 @@ export function WorkflowDetail({ entry, detail, readOnly, canAnalyze, analyzeNot
         </section>
         {detail.error && <div className="wf-detail-error" role="alert"><ErrorDetail>{detail.error}</ErrorDetail></div>}
         <Props header={header}/>
+        {runs && !entry.ticketOnly && <RunHistory key={entry.name} {...runs} name={entry.name} />}
         <section aria-label="步骤详情">
           <h2>步骤详情</h2>
           <div className="wf-table-wrap" role="region" aria-label="步骤表" tabIndex={0}>

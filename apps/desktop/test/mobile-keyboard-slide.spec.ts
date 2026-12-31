@@ -278,33 +278,17 @@ test('a field low in 设置 comes above the keyboard, again when the keyboard co
   }
 });
 
-test('「答复」 in a run\'s detail comes above the keyboard @phone-390-only', async ({ page }) => {
-  const state = queueWorld();
-  const asked = { id: 'q1', at: '2026-12-23T10:01:00Z', slug: 'polyforge#611', title: '标题要不要带票号？', body: '说明\n\n'.repeat(12), options: [] };
-  await openPhoneApp(page, { ...phoneReset, butler: { ...state, rows: state.rows.map(row => row.project === 'polyforge' ? { ...row, pending: [asked] } : row) } });
-  await tool(page, '运行态').click();
-  await toQueue(page);
-  await queueCard(page, 'polyforge#611').getByRole('button', { name: /^polyforge#611 / }).click();
-  const answer = page.getByRole('dialog', { name: '运行详情 polyforge#611' }).getByRole('textbox', { name: '答复' });
-  await answer.focus();
-  await page.waitForTimeout(400);
-  await covered(page, answer);
-  await say(page, keyboard);
-  await clear(page, answer);
-});
-
 test('a ticket\'s conversation with its butler slides the same @phone-390-only', async ({ page }) => {
   await page.addInitScript(inset => { (window as unknown as App).__pfNavInset = inset; }, bar);
   await openPhoneApp(page, { ...phoneReset, butler: world({ wi: 'wi_a', waiting: true }) });
   await longTicket(page, 'butler-wi_a');
-  await tool(page, '运行态').click();
+  await tool(page, '在跑的工作流').click();
   await cardOf(page, 'polyforge#500').click();
   await expect(page.getByText('第 39 条记录', { exact: true })).toBeVisible();
-  const note = page.locator('.run-conv .run-answer-note');
-  await expect(note).toBeVisible();
+  await expect(page.locator('.run-conv .run-asks')).toBeVisible();
   await ticketComposer(page).focus();
   await page.waitForTimeout(700);
-  const parts = { foot: '.run-conv .session-composer', list: '.run-conv .session-thread', mark: '.run-conv .run-answer-note' };
+  const parts = { foot: '.run-conv .session-composer', list: '.run-conv .session-thread', mark: '.run-conv .run-asks' };
   for (const [height, opening] of [[keyboard, true], [0, false]] as const) {
     const moved = await slide(page, height, parts);
     smooth(moved, opening);

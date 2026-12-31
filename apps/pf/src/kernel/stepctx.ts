@@ -26,11 +26,11 @@ export function stepModeNote(env: Env): string {
   return `step mode: ${stepMarkerEnv}=${env[stepMarkerEnv] ?? ''} and ${stepDaemonIDEnv}=${env[stepDaemonIDEnv] ?? ''} are set — unset both if this is not a workflow step`;
 }
 
-const stepRefused = new Set(['doctor', 'run']);
+const stepRefused = new Set(['doctor', 'run']), stepAgent = new Set(['self', 'list', 'show', 'start', 'stop']);
 
 export function stepRefusal(cmd: Command, env: Env, args: readonly string[] = []): PfError | null {
   const action = args[0] ?? '';
-  if (cmd.name === 'agent') return action === 'self' || action === 'list' || action === 'show' ? null : stepAccessRefusal(cmd.name, env);
+  if (cmd.name === 'agent') return stepAgent.has(action) ? null : stepAccessRefusal(cmd.name, env);
   if (cmd.name === 'msg') {
     if (action === 'send' || action === 'reply' || action === 'status') return null;
     if (action === 'inbox' && args.some(arg => arg === '--agent' || arg.startsWith('--agent='))) return null;
@@ -53,7 +53,7 @@ export function taskRefusal(cmd: Command, args: readonly string[], env: Env): Pf
 
 export function butlerRefusal(cmd: Command, args: readonly string[], env: Env): PfError | null {
   if (!isButler(env)) return null;
-  if (!trim(env.PF_BUTLER_TOKEN)) return new PfError(ERROR_CODES.ErrDaemonForbidden, 'missing station token for the butler');
+  if (!trim(env.PF_BUTLER_TOKEN)) return new PfError(ERROR_CODES.ErrDaemonForbidden, '这个会话推进的工单或运行已经结束，它的 pf 用不了了：照记得的和运行目录里的文件回答，怎么结束的看那里 ledger.jsonl 的最后一行');
   const action = args.find((a) => !a.startsWith('-')) ?? '';
   const release = cmd.name === 'file' && action === 'release';
   if (cmd.name !== 'aihub' && cmd.name !== 'feedback' && !release) return null;

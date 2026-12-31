@@ -4,7 +4,7 @@ import { harnessLabel } from '@polyforge/contract';
 import type { Session, Workspace } from '@polyforge/contract';
 import { Button, ErrorDetail, InlineSelect, Pager, useAction } from '@polyforge/ui/kit/components';
 import { relativeTime, useNow } from '../../../kit/session-time.ts';
-import { byLatest, projectName, projectOf } from '../../model/session-groups.ts';
+import { byLatest, projectName, projectOf, stepStarter } from '../../model/session-groups.ts';
 import { ageFacts } from '../../session-age.ts';
 import { workText } from '../../session-activity.ts';
 import type { SessionActivity } from '../../session-activity.ts';
@@ -34,10 +34,10 @@ export function AgentRuns({ agent, workspaces, rows, running, activity, place, r
   const runs = [...byWork.work ?? [], ...byWork.rest ?? []];
   const page = Math.min(turned, Math.max(0, Math.ceil(runs.length / perPage) - 1));
   const shown = runs.slice(page * perPage, (page + 1) * perPage);
-  const starter = ({ id, startedBy }: Session) => {
-    const from = rows.find(row => row.id === startedBy);
+  const starter = (sent: Session) => {
+    const { id } = sent, from = rows.find(row => row.id === sent.startedBy);
     return from ? <Button kind="plain" id={`from-${id}`} className="agents-run-from" onClick={() => onOpen(from)}>由「{from.title}」派来</Button>
-      : <small id={`from-${id}`} className="agents-run-from">找不到派它的会话</small>;
+      : <small id={`from-${id}`} className="agents-run-from">{stepStarter(sent) ?? '找不到派它的会话'}</small>;
   };
   const facts = (row: Session) => [workText(activity(row.id)) ?? (row.archived ? '已归档' : '空闲'), placed(row), harnessLabel(row.harness),
     row.lastMessageAt !== undefined && relativeTime(row.lastMessageAt, now), ...ageFacts(row.age).map(({ text }) => text)].filter(Boolean).join(' · ');

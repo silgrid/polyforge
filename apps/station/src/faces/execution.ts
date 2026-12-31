@@ -1,17 +1,18 @@
-import { laneOps, ownerInbox, OwnerLocalAddress, type Operation, type RunMembers } from '@polyforge/contract';
-import { answerOwnerLetter, ensureLaneSession, listLaneSessions } from '@polyforge/execution';
+import { laneOps, ownerInbox, OwnerLocalAddress, pageRuns, RunsScope, type LaneEntry, type Operation, type RunMembers, type WorkflowRun } from '@polyforge/contract';
+import { answerOwnerLetter, ensureLaneSession, listLaneSessions, ticketOnly } from '@polyforge/execution';
 import { LaneError, type workflow } from '@polyforge/workflow/host';
 import { pageKey } from './http.ts';
 import { HttpError, json, readJson, refused, writeError, type Data } from '../http.ts';
-import type { StationServices } from '../services.ts';
+import { continueRun, openRun } from '../engine/runs.ts';
+import type { RunsCell, StationServices } from '../services.ts';
 import { LaneRequestError, laneAnswer, laneErrorCode, laneErrorStatus, parseLaneBody } from './lane-requests.ts';
 import type { PageBindings, PageCall } from './page.ts';
 
 export function executionPages(services: StationServices, { lanes, custom, settled }: {
   lanes: ReturnType<typeof workflow>['lanes']; custom: string; settled?: Promise<unknown>;
 }): PageBindings {
-  function runOf(hub: ReturnType<StationServices['hub']>, wi: string) {
-    try { return hub.guard.get(wi); } catch { throw new HttpError(404, `Run not open: ${wi}`); }
+  function runOf(guard: RunsCell['guard'], wi: string) {
+    try { return guard.get(wi); } catch { throw new HttpError(404, `Run not open: ${wi}`); }
   }
   function scope({ url }: PageCall) {
     const hub = services.hub(url.searchParams.get('hub') ?? '');
@@ -21,11 +22,11 @@ export function executionPages(services: StationServices, { lanes, custom, settl
   }
   const pages: PageBindings = {
     'GET /api/polyforge/runs/{wi}': call => {
-      const { hub, project } = scope(call);
-      const run = runOf(hub, call.params.wi);
+      const { hub, project } = call.url.searchParams.get('hub') === RunsScope.hub ? { hub: undefined, project: RunsScope.project } : scope(call);
+      const { guard } = hub ?? services.runs(), run = runOf(guard, call.params.wi);
       if (run.lane.project !== project) throw new HttpError(404, 'Unknown run');
-      const members: RunMembers = { ...hub.guard.members(run.wi), quota: hub.quotaOf?.(run) };
-      json(call.res, 200, { run, ledger: hub.guard.ledger(run.wi), members });
+      const members: RunMembers = { ...guard.members(run.wi), quota: hub?.quotaOf?.(run), waits: run.session ? services.waitsFor(run.session).length : 0 };
+      json(call.res, 200, { run, ledger: guard.ledger(run.wi), members, ...(!hub && { about: named(services.runs().find(run.wi)) }) });
     },
   };
   function bind(row: Operation, run: (call: PageCall, body: Data) => Promise<unknown>) {
@@ -45,6 +46,14 @@ export function executionPages(services: StationServices, { lanes, custom, settl
       }
     };
   }
+  const named = (run: WorkflowRun): WorkflowRun => ({ ...run, openerName: run.opener && services.sessionNamed(run.opener)?.name });
+  bind(pageRuns.list, async ({ url }) => {
+    const workflow = url.searchParams.get('workflow');
+    return { runs: services.runs().list().filter(run => workflow === null || run.workflow === workflow).map(named) };
+  });
+  bind(pageRuns.start, async (_, { name, cwd, text, params, project }) => named(await openRun(services, { name, cwd, text, params, project })));
+  bind(pageRuns.stop, async ({ params }) => named(await services.runs().stop(params.id)));
+  bind(pageRuns.goOn, async ({ params }, { text }) => named(await continueRun(services, params.id, { text })));
   const all = () => [...services.hubs.values()].flatMap(h => [...h.projects.rows.values()]);
   bind(ownerInbox.list, async ({ url }) => {
     const q = url.searchParams;
@@ -80,7 +89,7 @@ export function executionPages(services: StationServices, { lanes, custom, settl
       }
     };
     try {
-      return await laneAnswer(row, {
+      const answer = await laneAnswer(row, {
         lanes, payload, name, copyId: call.params.id, query: call.url.searchParams,
         hooks: {
           ensureSession: session => ensureLaneSession(services.sessions, custom, session),
@@ -90,6 +99,7 @@ export function executionPages(services: StationServices, { lanes, custom, settl
           },
         },
       });
+      return row === laneOps.list ? { lanes: (answer as { lanes: LaneEntry[] }).lanes.map(lane => ({ ...lane, ...(lane.header && ticketOnly.needs(lane.header) && { ticketOnly: true }) })) } : answer;
     } catch (error) {
       if (error instanceof LaneRequestError) throw new HttpError(400, error.message);
       if (error instanceof LaneError) {

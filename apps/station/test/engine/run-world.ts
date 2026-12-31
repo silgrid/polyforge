@@ -18,6 +18,7 @@ import { createEngine, type EngineHost } from '../../src/engine/index.ts';
 import { parseEngineArgs } from '../../src/engine/launch.ts';
 import { owner, stationServices } from '../../src/services.ts';
 import { createStation } from '../../src/station.ts';
+import { cookieOf, jsonApi } from '../faces/http-station.ts';
 
 export const T = { timeout: 120_000 };
 const builtins = fileURLToPath(new URL('../../../../workflows', import.meta.url));
@@ -37,10 +38,11 @@ steps:
 `;
 const note = { 'LANE.md': lane, ...Object.fromEntries(['write', 'check'].map(step => [`steps/${step}.md`, `${step} 的说明。\n`])) };
 type Ticket = Record<'id' | 'slug' | 'project' | 'goal' | 'content' | 'status' | 'bundle_name' | 'priority' | 'created_at', string> & { seq: number; attrs?: Record<string, unknown> };
-export type Live = Pick<Session, 'requested' | 'access'> & { id: string; env: Record<string, string>; prompts: string[]; seen: number; closed: boolean; say(text: string): void; settle(): void; exit(): void };
+export type Live = Pick<Session, 'requested' | 'access'> & { id: string; env: Record<string, string>; prompts: string[]; seen: number; closed: boolean; say(text: string): void; settle(): void; exit(): void; fail(error: string): void };
+export type Answer = (uri: string, body: string) => unknown;
 
 export async function world(t: TestContext, name = 'note', files: Record<string, string> = note, given: Record<string, string> = {},
-  own: { pages?: boolean } & Pick<SessionOptions, 'idleExit'> = {}) {
+  own: { pages?: boolean; origin?: string; aihub?: boolean; answer?: Answer } & Pick<SessionOptions, 'idleExit'> = {}) {
   const root = await mkdtemp(join(tmpdir(), 'pf-run-'));
   later(t, () => rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
   const ws = join(root, 'ws'), data = join(root, 'data'), home = join(root, 'home'), sock = join(root, 's'), bin = join(root, 'bin');
@@ -53,6 +55,8 @@ export async function world(t: TestContext, name = 'note', files: Record<string,
     for await (const chunk of req) chunks.push(chunk as Buffer);
     asked.push(req.url!);
     const json = (value: unknown, status = 200) => { res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(value)); };
+    const answered = own.answer?.(req.url!, Buffer.concat(chunks).toString());
+    if (answered) return json(answered);
     const row = [...tickets.values()].find(({ id, slug }) => uri.includes(id) || uri.includes(slug));
     if (uri.endsWith('/session-end') && !row) return json({ code: 'CORE-404' }, 404);
     if (row) {
@@ -74,7 +78,10 @@ export async function world(t: TestContext, name = 'note', files: Record<string,
       if (uri.endsWith('/session-attach')) row.status = 'running';
       if (uri.endsWith('/attrs')) row.attrs = { ...row.attrs, [said.key]: said.value };
       if (uri.endsWith('/resume-parked')) row.status = said.to;
-      if (uri.endsWith('/cancel')) row.status = 'canceled';
+      if (uri.endsWith('/cancel')) {
+        if (row.status === 'running') return json({ code: 'CORE-409', detail: 'ILLEGAL_TRANSITION' }, 409);
+        row.status = 'canceled';
+      }
       return json(row);
     }
     if (tickets.size && uri.includes('/ready-queue')) return json({ view: 'items', items: [...tickets.values()].filter(({ status }) => status === 'ready').map(item => ({ ...item, held_by: '' })) });
@@ -84,7 +91,7 @@ export async function world(t: TestContext, name = 'note', files: Record<string,
   await new Promise<void>(resolve => aihub.listen(0, '127.0.0.1', resolve));
   later(t, () => aihub.close());
   const server = `http://127.0.0.1:${(aihub.address() as AddressInfo).port}`;
-  await writeFile(config, `[hub.default]\nserver = "${server}"\nuser_id = "usr_owner"\napi_key = "fixture"\n[host]\ndefault_models = ["pi:fixture/one"]\n[workspace."${ws}"]\nname = "ws"\nproject.note.hub = "default"\n`, { mode: 0o600 });
+  await writeFile(config, `${own.aihub === false ? '' : `[hub.default]\nserver = "${server}"\nuser_id = "usr_owner"\napi_key = "fixture"\n`}[host]\ndefault_models = ["pi:fixture/one"]\n[workspace."${ws}"]\nname = "ws"\n${own.aihub === false ? '' : 'project.note.hub = "default"\n'}`, { mode: 0o600 });
   await writeFile(join(bin, 'pf'), '#!/bin/sh\n', { mode: 0o755 });
   for (const [path, text] of Object.entries(files)) {
     await mkdir(dirname(join(custom, path)), { recursive: true });
@@ -92,35 +99,40 @@ export async function world(t: TestContext, name = 'note', files: Record<string,
   }
 
   let live: Live[] = [];
-  const slow: { start?: Promise<void> } = {};
-  const adapter = { available: async () => true, accessCapability: async () => ({ refusal: () => undefined }), catalog: async () => ({ models: ['one', 'two'].map(id => ({ provider: 'fixture', id })) }),
+  const slow: { start?: Promise<void> } = {}, ends: string[] = [];
+  const held: { opening?: Promise<void>; delivering?: Promise<void>; closing?: Promise<void>; broken?: string } = {};
+  const adapter = { available: async () => { await held.opening; return true; }, accessCapability: async () => ({ refusal: () => undefined }), catalog: async () => ({ models: ['one', 'two'].map(id => ({ provider: 'fixture', id })) }),
     async start({ id, env, dispatch, requested, access, onEvent, onExit }: Parameters<Adapter['start']>[0]) {
+      if (id === held.broken || held.broken === 'all') throw new Error('no such binary');
       if (env?.PF_BUTLER_WI) await slow.start;
-      const session: Live = { id, requested, access, env: { ...env, ...dispatch?.env } as Live['env'], prompts: [], seen: 0, closed: false, say(text) { onEvent({ type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text }] } }); }, settle() { onEvent({ type: 'agent_settled' }); }, exit() { onExit(); } };
+      const session: Live = { id, requested, access, env: { ...env, ...dispatch?.env } as Live['env'], prompts: [], seen: 0, closed: false, say(text) { onEvent({ type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text }] } }); }, settle() { onEvent({ type: 'agent_settled' }); }, exit() { onExit(); },
+        fail(error) { onEvent({ type: 'prompt_error', errorMessage: error }); onEvent({ type: 'agent_settled' }); } };
       const take = (text: string) => {
         session.prompts.push(text);
         onEvent({ type: 'message_end', message: { role: 'user', content: [{ type: 'text', text }] } });
       };
       live.push(session);
       return {
-        async prompt(text: string) { onEvent({ type: 'agent_start' }); take(text); }, async deliver(text: string) { take(text); },
-        permissionsBusy: () => false, async abort() { session.settle(); }, close() { session.closed = true; setImmediate(() => onExit()); },
+        async prompt(text: string) { onEvent({ type: 'agent_start' }); take(text); }, async deliver(text: string) { await held.delivering; take(text); },
+        permissionsBusy: () => false, async abort() { onEvent({ type: 'agent_settled', aborted: true }); },
+        close() { ends.push(id); session.closed = true; setImmediate(() => void Promise.resolve(held.closing).then(() => onExit())); },
       };
     } } as unknown as Adapter;
   const boot = async () => {
     const env = { PATH: `${bin}:${process.env.PATH}`, ...given }, log = () => {};
     const launch = parseEngineArgs(['--config', config, '--data-dir', data, '--socket', sock, '--workflows-dir', builtins, '--machine-id', 'm', '--heartbeat-every', '0', '--git-remote-base', join(root, 'remote')]);
     let engine: EngineHost | undefined;
-    const page = readConfig({ PF_STATION_PASSWORD: 'page', PF_STATION_ORIGIN: 'http://127.0.0.1', PF_STATION_STATE: join(root, 'state'), PF_STATION_WORKSPACE: ws, PF_STATION_PF: join(bin, 'pf') });
+    const page = readConfig({ PF_STATION_PASSWORD: 'page', PF_STATION_ORIGIN: own.origin ?? 'http://127.0.0.1', PF_STATION_STATE: join(root, 'state'), PF_STATION_WORKSPACE: home, PF_STATION_PF: join(bin, 'pf') });
     const station = own.pages ? createStation({ adapters: { pi: adapter, claude: adapter }, runtime: { log, env },
       config: Object.assign(page, { factoryWorkflows: builtins, customWorkflows: join(custom, '..'), pfCalls: assembleCalls({ engine: () => engine?.router ?? null, env, configPath: config }) }) }) : undefined;
     const services = station?.services ?? stationServices({ state: join(root, 'state'), workspace: ws, publicByDefault: () => false, adapters: { pi: adapter, claude: adapter }, idleExit: own.idleExit,
       workspaces: { of: (cwd: string) => cwd.startsWith(ws) ? ws : undefined, projects: async () => bound, protectedPath: () => false, disabledAt: () => false, deletedAt: () => undefined } } as never, undefined, () => {});
+    if (!station) void services.catchUp();
     engine = await createEngine(launch, { env, home, cwd: root, log }, services);
     await engine.start();
     if (station) {
       await new Promise<void>(resolve => station.server.listen(0, '127.0.0.1', resolve));
-      page.origin.port = String((station.server.address() as AddressInfo).port);
+      if (!own.origin) page.origin.port = String((station.server.address() as AddressInfo).port);
     }
     return { services, engine, station, origin: page.origin.origin };
   };
@@ -148,7 +160,7 @@ export async function world(t: TestContext, name = 'note', files: Record<string,
   const latest = (id: string) => live.findLast(session => session.id === id);
   const heard = (id: string) => live.filter(session => session.id === id).flatMap(({ prompts }) => prompts);
   const cell = (wi: string) => isRunID(wi) ? host.services.runs() : host.services.hub('default');
-  return { root, ws, config, custom, bound, asked, pf, ok, latest, heard, slow, tickets, ended, refuse, cell,
+  return { root, ws, config, custom, bound, asked, pf, ok, latest, heard, slow, ends, held, tickets, ended, refuse, cell,
     ticket(n = 1) {
       const id = `wi_t${n}`;
       tickets.set(id, { id, slug: `note#${n}`, seq: n, project: 'note', goal: '写一页', content: '## 验收\n- AC1 做完。\n', status: 'ready', bundle_name: 'note', priority: 'normal', created_at: '2026-12-30T00:00:00Z' });
@@ -165,6 +177,17 @@ export async function world(t: TestContext, name = 'note', files: Record<string,
       await close();
       live = [];
       host = await boot();
+    },
+    client(cookie = '') {
+      const { origin } = new URL(host.origin), call = jsonApi((host.station!.server.address() as AddressInfo).port, new URL(origin).host), headers = { origin };
+      return {
+        async signIn() { return cookieOf(await call('POST', '/api/web-auth', headers, { password: 'page' })); },
+        async phone() {
+          const { body: { url } } = await call('POST', '/api/devices/pairing', { ...headers, cookie }, {});
+          return cookieOf(await call('POST', '/api/devices/claim', headers, { ticket: /#v1\.([\w-]{43})/.exec(url)![1], name: 'Pixel 7', platform: 'android' }));
+        },
+        ask: (method: string, path: string, body?: unknown) => call(method, path, { ...headers, cookie }, body),
+      };
     },
     async page() {
       const { origin } = host, headers = { origin, 'content-type': 'application/json' };

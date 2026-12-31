@@ -3,10 +3,11 @@ import { answerJSON, bindSocket, type Hub, type RouteRequest } from '@polyforge/
 import { ackLetter, changeSettings, jobTicket, readArtifact, readLetters, remoteWatch, sendLetter, settingsView, snapshot, toolCall,
   transcript, type Connection, type MailContext } from '@polyforge/execution';
 import { PfError } from '@polyforge/kernel';
-import type { LocalAddress, Project } from '@polyforge/messaging';
+import type { LocalActor, LocalAddress, Project } from '@polyforge/messaging';
 import { localAction, type LocalServices } from '@polyforge/messaging/host';
 import { paramsView } from '@polyforge/workspace';
 import { pollEvents } from '../events.ts';
+import { continueRun, openRun } from './runs.ts';
 import { dispatcher, formalParty, stationLocalContext, stationSessionID } from '../local.ts';
 import { record, type Data } from '../http.ts';
 import { owner } from '../services.ts';
@@ -69,6 +70,13 @@ function mail(call: Call): MailContext {
   return { kind: who.kind as 'step' | 'butler', address: party.address, scope, principal: party.principal, session: who.claims.session,
     ...(party.wi && { wi: party.wi }) };
 }
+function starter(services: StationServices, { identity, headers }: RouteRequest): { id: string; actor: LocalActor; round?: number } {
+  const { actor, session } = stationLocalContext(services, identity, headers);
+  if (session === undefined) throw new PfError('AUTH-403', '只有会话里能派智能体、停派出去的会话。');
+  const turn = services.formalTurn(session);
+  if (identity.kind === 'step' && !turn) throw services.refusedTurn();
+  return { id: session, actor, round: turn?.view.round };
+}
 export const executionRoutes = [
   ...toolOps.map(op => route(op, toolCall)),
   bindSocket<Context>(socket.events, 'host', deps => async req => result(await pollEvents(deps.services.bus, new URLSearchParams(req.rawQuery), req.signal))),
@@ -79,31 +87,24 @@ export const executionRoutes = [
   ] as const).map(([op, action]) => hostRoute(op, ({ services, body, query, req }) =>
     localAction(localServices(services), stationLocalContext(services, req.identity, req.headers), action, { body, query }))),
   hostRoute(socket.agentOpen, async ({ services, body, req }) => {
-    const id = stationSessionID(services, req.headers);
-    if (id === undefined) throw new PfError('AUTH-403', '只有会话里能派智能体。');
+    const { id, actor, round } = starter(services, req), box = services.mailbox.local(actor);
     const text = String(body.text ?? ''), child = await services.sessions.startFrom(owner, id, { ...body, text });
-    const letter = await services.mailbox.local({ kind: 'agent', address: `session:${id}` }).send({ to: `session:${child.id}`, text });
+    const letter = await (services.formalTurn(id)?.view.round === round ? box.send({ to: `session:${child.id}`, text }) : Promise.reject(services.refusedTurn())).catch(error => {
+      services.sessions.removeUnused(owner, { id: child.id });
+      throw error;
+    });
     if (letter.state === 'failed') {
-      const { reason } = await services.mailbox.local({ kind: 'agent', address: `session:${id}` }).status(letter.id);
+      const { reason } = await box.status(letter.id);
       throw new PfError('CORE-409', `会话开了，任务没送进去：${reason}`);
     }
     return { address: `agent:${child.id}@localhost`, session: child.id, name: child.agent?.name, harness: child.harness, letter: letter.id };
   }),
   hostRoute(socket.agentStop, async ({ services, body, req }) => {
-    const id = stationSessionID(services, req.headers);
-    if (id === undefined) throw new PfError('AUTH-403', '只有会话里能停派出去的会话。');
-    const child = services.sessions.startedNamed(id, String(body.session));
+    const { id } = starter(services, req), child = services.sessions.startedNamed(id, String(body.session));
     return { address: `agent:${child.id}@localhost`, session: child.id, name: child.name, ...await services.stopAgent(child.id) };
   }),
-  hostRoute(socket.workflowStart, async ({ services, body, req }) => {
-    const { name, cwd, text, params, project } = body, { sessions } = services, opener = dispatcher(services, req.headers);
-    const from = opener ? sessions.store.sessions.get(opener)! : { cwd: String(cwd) }, workspace = services.workspaceOf(from.cwd);
-    if (!workspace || services.workspaceState(workspace) !== 'active') throw new PfError('CORE-409', '工作流要在启用的工作空间里开。');
-    const runs = services.runs();
-    runs.admission();
-    const boundTo = await sessions.projectFor(from, project);
-    return runs.start({ name: String(name), workspace, opener, ...(boundTo && { boundTo }), ...(typeof text === 'string' && text.trim() && { text }), params: params as Record<string, string> | undefined });
-  }),
+  hostRoute(socket.workflowStart, ({ services, body: { name, cwd, text, params, project }, req }) =>
+    openRun(services, { name, text, params, project, cwd, opener: dispatcher(services, req.headers) })),
   hostRoute(socket.workflowStatus, ({ services, query, req }) => {
     dispatcher(services, req.headers);
     const id = query.get('id');
@@ -113,11 +114,8 @@ export const executionRoutes = [
     dispatcher(services, req.headers);
     return services.runs().stop(String(body.id));
   }),
-  hostRoute(socket.workflowContinue, ({ services, body, req }) => {
-    const opener = dispatcher(services, req.headers);
-    services.runs().admission();
-    return services.runs().goOn(String(body.id), { opener, ...(typeof body.text === 'string' && body.text.trim() && { note: body.text }) });
-  }),
+  hostRoute(socket.workflowContinue, ({ services, body, req }) =>
+    continueRun(services, String(body.id), { text: body.text, opener: dispatcher(services, req.headers) })),
   hostRoute(socket.agentDraft, ({ services, body }) => services.sessions.agents.place(body)),
   hostRoute(socket.agentTemplates, ({ services }) => services.sessions.templates()),
   hostRoute(socket.msgLocalDraft, ({ services, body, req }) => {

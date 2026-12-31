@@ -75,6 +75,7 @@ test('a workflow that may only look never takes up a session that may do more', 
 
 test('a run takes the settings of the project it names, keeps them, and never sends out a step they skip', T, async t => {
   const w = await world(t), opener = await w.session();
+  await writeFile(join(w.custom, 'steps', 'write.md'), '写 `$PF_PARAM_TOPIC`。\n');
   project(w, { note: { step: { write: { params: { topic: '头一个' } } } } });
   project(w, { note: { step: { write: { models: ['pi:fixture/two'], params: { topic: '第二个' } }, check: { skip: true } } } }, 'second');
   const start = (...args: string[]) => w.pf(opener, 'workflow', 'start', 'note', ...args);
@@ -92,6 +93,7 @@ test('a run takes the settings of the project it names, keeps them, and never se
   }
   assert.deepEqual(written.map(({ env }) => env.PF_PARAM_TOPIC), ['', '头一个', '第二个', '这一次的']);
   assert.deepEqual(written.map(model), ['one', 'one', 'two', 'two']);
+  assert.deepEqual(written.map(({ prompts }) => /这一步的参数，以它为准：\n- \$PF_PARAM_TOPIC：(.*)/.exec(prompts[0]!)?.[1]), ['', '头一个', '第二个', '这一次的']);
 
   const it = w.live.findLast(({ env }) => env.PF_BUTLER_WI === 'run_4')!, [, , write] = written;
   assert.match(it.prompts[0]!, /这个项目跳过的步骤，不派：check/);

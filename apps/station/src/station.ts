@@ -23,7 +23,7 @@ import { customWorkflowsDir, workflow } from '@polyforge/workflow/host';
 import { refreshNotes, registeredWorkspacePaths, workspacePlaceId } from '@polyforge/workspace';
 import type { EngineLaunch, EngineOptions } from './engine/index.ts';
 import { createHostAihub, machineRemovals } from '@polyforge/hub/host';
-import { emptyLocalCardFacts } from '@polyforge/contract';
+import { emptyLocalCardFacts, RunsScope } from '@polyforge/contract';
 import { errorText } from '@polyforge/kernel';
 import { HttpError, json, readJson } from './http.ts';
 import type { Data } from './http.ts';
@@ -333,6 +333,7 @@ export function createStation({ config, adapters: nativeAdapters, harnesses: pro
     'GET /api/version': ({ res }) => json(res, 200, config.native!.release),
     ...accounts(pf, workspace, aihub.defaultHub, workspaces, devices, removals.add),
     ...items(pf, workspace, workspaces.scope, aihub.defaultHub, { machinesRevision: removals.count, localCards: profile => services.hubs.get(profile)?.cardFacts?.() ?? emptyLocalCardFacts(),
+      runs: () => services.cells().has(RunsScope.hub) ? services.runs().list() : [],
       retryClaimed: (profile, wi) => services.hubs.get(profile)?.retryClaimed?.(wi), closed: services.sources.closed }),
     ...files(preview, readRoot, writeRoot, filePlace, fileReadOnly),
     ...hostPages(pf, workspace, workspaces.scope, state, github, health, debugSources, resourceSampler,

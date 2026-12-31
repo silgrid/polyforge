@@ -1,39 +1,42 @@
-import { useEffect, useRef, useState } from 'react';
-import { answerTicket, type ButlerPending } from './butler-client.ts';
+import { useSyncExternalStore } from 'react';
+import { isRunID, randomUuid } from '@polyforge/contract';
+import { project as replay, stoodAt, type LedgerEntry, type Run } from '@polyforge/execution/model';
+import { sendQueue } from '@polyforge/ui/session/model';
+import { readButlers, runAsks, type ButlerPending } from './butler-client.ts';
 import type { RunSnapshot } from './RunView.tsx';
 
-type Answered = { item: ButlerPending; label: string; seq?: number };
-export type Answers = ReturnType<typeof useAnswers>;
+type Place = { hub: string; project: string; wi: string; slug?: string };
+export type Asking = ReturnType<typeof useAnswers>;
 
-export function useAnswers({ wi, asks = [], snapshot, onAnswered }: {
-  wi: string; asks?: readonly ButlerPending[]; snapshot?: RunSnapshot; onAnswered?: () => void;
-}) {
-  const [answered, setAnswered] = useState<readonly Answered[]>([]);
-  const [chosen, choose] = useState<string>();
-  const seq = snapshot?.ledger.at(-1)?.seq;
-  const [answeredAt, setAnsweredAt] = useState<number>();
-  useEffect(() => {
-    if (seq !== undefined && answered.some(row => row.seq === undefined)) setAnswered(current => current.map(row => ({ ...row, seq: row.seq ?? seq })));
-  }, [seq, answered]);
-  const sending = useRef<Promise<unknown>>(undefined);
-  async function give(id: string, reply?: string, about?: Answered) {
-    if (sending.current) throw Object.assign(new Error('上一条答复还在发送，请稍候。'), { until: sending.current });
-    try {
-      await (sending.current = answerTicket(id, reply));
-      if (about) setAnswered(current => [...current, { ...about, seq }]);
-      setAnsweredAt(seq);
-    } finally {
-      sending.current = undefined;
-      onAnswered?.();
-    }
+function askedIn({ ledger }: RunSnapshot, { hub, project, wi }: Place): ButlerPending[] {
+  let run: Run | undefined, asked: LedgerEntry | undefined;
+  for (const entry of ledger) {
+    run = replay(wi, run, entry);
+    if (run.status !== 'needs_owner') asked = undefined;
+    else if (entry.change.kind === 'decision' && !entry.change.held) asked = entry;
   }
-  const shown = answered.filter(row => row.seq === undefined
-    || !snapshot?.ledger.some(entry => entry.seq > row.seq! && entry.change.kind === 'decision'));
-  const open = asks.filter(item => !answered.some(row => row.item.id === item.id));
-  const question = open.find(item => item.id === chosen)
-    ?? open.reduce<ButlerPending | undefined>((newest, item) => newest && newest.at >= item.at ? newest : item, undefined);
-  const waiting = snapshot?.run.awaiting === 'owner';
-  const onAnswer = question || waiting
-    ? (text: string) => give(question?.id ?? wi, text, question && { item: question, label: text }) : undefined;
-  return { open, answered: shown, give, choose, question, onAnswer, waiting, stopped: waiting && !open.length && answeredAt !== seq };
+  if (asked?.change.kind !== 'decision') return [];
+  const { question, options = [], target, why } = asked.change;
+  const [title, ...rest] = (question ?? `返工已经到上限，还想退回 ${target}：${why}`).trim().split('\n'), body = rest.join('\n').trim();
+  return [{ id: String(asked.seq), at: asked.at, title: title!, options, cell: hub, project, slug: wi, ...(body && { body }) }];
+}
+
+const newest = (asks: readonly ButlerPending[]) => asks.reduce<ButlerPending | undefined>((last, item) => last && last.at > item.at ? last : item, undefined);
+
+export function useAnswers({ asks = [], snapshot, session, onAnswered, ...place }: Place & {
+  asks?: readonly ButlerPending[]; snapshot?: RunSnapshot; session?: string; onAnswered?: () => void;
+}) {
+  const { hub, project, wi, slug } = place, outbox = sendQueue();
+  const sending = useSyncExternalStore(outbox.subscribe, () => session !== undefined && outbox.list(session).length > 0);
+  const open = !isRunID(wi) ? asks : snapshot ? askedIn(snapshot, place) : [], question = newest(open);
+  const stopped = snapshot?.run.awaiting === 'owner', asked = stopped ? stoodAt(snapshot.run, snapshot.ledger) : undefined;
+  async function pick(to: string, text: string) {
+    if (!isRunID(wi) && newest(runAsks((await readButlers()).rows, hub, project, [wi, slug]))?.id !== question?.id) {
+      onAnswered?.();
+      throw new Error('问题已经换了，这句没有发出。');
+    }
+    outbox.add({ session: to, requestId: randomUuid(), text, images: [], kind: 'prompt', state: 'held', ...(asked !== undefined && { asked }) });
+  }
+  const slots = { asked, placeholder: question ? '或者直接写你的回答…' : stopped ? '说一句就接着跑…' : undefined };
+  return { wi, open, question, stopped, held: snapshot?.run.held, slots, sending, pick, onAnswered };
 }

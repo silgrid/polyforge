@@ -9,10 +9,10 @@ import { checkDone, ownerReply } from './done.ts';
 import { evidence, handoff, handoffs, validateHandoff, type HandoffInput } from './records.ts';
 import { reposOf } from './snapshot.ts';
 import { steps } from './start.ts';
-import { activeStep, forbidden, type Choice, type RunOptions, type RunParts, type RunPrincipal } from './step.ts';
+import { activeStep, forbidden, type RunOptions, type RunParts, type RunPrincipal } from './step.ts';
 
 type Id = { wi: string };
-export type DecideInput = Id & Omit<Decision, 'kind' | 'released'> & { expect: Expect; question?: string; options?: Choice[] };
+export type DecideInput = Id & Omit<Decision, 'kind' | 'released'> & { expect: Expect };
 
 export function runs(options: RunOptions, parts: RunParts) {
   const { guard } = options, { dir } = parts;
@@ -36,7 +36,7 @@ export function runs(options: RunOptions, parts: RunParts) {
       const latest = evidence(dir(wi)).findLast(e => e.step === guard.get(wi).step);
       if (latest) decision.evidence = [latest.id];
     }
-    if (question !== undefined && parts.question) decision.question = parts.question(guard.get(wi), question, choices);
+    if (question !== undefined && parts.keepsQuestion) Object.assign(decision, { question, ...(choices && { options: choices }) });
     try {
       const run = await guard.apply(wi, { ...decision, kind: 'decision' }, expect);
       if (question !== undefined) await parts.ask(run, question, choices);
@@ -81,12 +81,14 @@ export function runs(options: RunOptions, parts: RunParts) {
       const run = guard.get(p.wi!);
       const current = await parts.heads(run);
       const row = await guard.handoff(run.wi, p.session!, async active => {
+        const waits = options.waitsFor?.(p.session!) ?? [];
+        if (waits.length) throw new PfError(ERROR_CODES.ErrDaemonConflict, `还在等${waits.map(name => `「${name}」`).join('、')}的结论，不能交接。等它来信，或者先停掉它：pf agent stop <名字或地址>`);
         const metric = (run.lane.header.steps as readonly LaneStep[]).find(s => s.id === run.step)?.metric;
         const header = validateHandoff(input, metric);
         if (input.status === 'done') await options.stepServices?.flush?.(active);
         return handoff(dir(run.wi), active, current, input, header);
       });
-      await life.close(p.session!);
+      await life.close(p.session!, 'handed_off');
       return row;
     },
   };

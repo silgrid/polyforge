@@ -1,5 +1,5 @@
 import { existsSync, unlinkSync } from 'node:fs';
-import { failure as refused, PfError } from '@polyforge/kernel';
+import { errorText, failure as refused, PfError } from '@polyforge/kernel';
 import { backgroundId, candidateHarnesses, candidatePicksOf, harnessEfforts, harnessFacts, harnessLabel, matchWorkspace, readPicks, reloadable, sameModel, type Agent, type AgentModel } from '@polyforge/contract';
 import { authorizedCwd, claudeConfigDir, readHandoverSettings } from '@polyforge/settings/host';
 import { isHarness, maxSessionTitle, validId, validTitle, type Harness, type Session, type SessionStore } from '../store.ts';
@@ -25,7 +25,7 @@ import { mayBePublic, type Sharing } from './sharing.ts';
 import { admissionDeferredFailure, admissionFailure, requireWorkflowHostSession, type Principal, type Ref, type SessionOptions, type Turns } from './turns.ts';
 
 export function createPages(options: SessionOptions, store: SessionStore,
-  { admit, deliver, drop, holdSession, hostFor, refuseRetired, notByPage, hostOf, sessionBusy, exited, switching, settled, writeNote, say }: Pick<Turns, 'admit' | 'deliver' | 'drop' | 'holdSession' | 'hostFor' | 'refuseRetired' | 'notByPage' | 'hostOf' | 'sessionBusy' | 'exited' | 'switching' | 'settled' | 'writeNote' | 'say'>,
+  { admit, deliver, drop, holdSession, hostFor, refuseRetired, notByPage, hostOf, sessionBusy, exited, switching, settled, writeNote, say, accessOf }: Pick<Turns, 'admit' | 'deliver' | 'drop' | 'holdSession' | 'hostFor' | 'refuseRetired' | 'notByPage' | 'hostOf' | 'sessionBusy' | 'exited' | 'switching' | 'settled' | 'writeNote' | 'say' | 'accessOf'>,
   { publicByDefault, publicSessions }: Sharing,
   harnessAvailable: (harness: Harness) => Promise<boolean>) {
   const harnessFact = (harness: Harness) => options.facts?.[harness] ?? harnessFacts[harness];
@@ -85,7 +85,8 @@ export function createPages(options: SessionOptions, store: SessionStore,
     const own = [...store.sessions.values()].filter(row => row.agent?.id === id && !row.startedBy && !row.archived);
     return Object.fromEntries(own.sort((a, b) => store.lastMessageAt(a) - store.lastMessageAt(b)).map(row => [placeOf(row.cwd), row.id]));
   }
-  const named = ({ agent, startedBy, handedTo }: Session) => ({ ...(agent && { agent: { id: agent.id, name: agent.name, ...(agent.project && { project: agent.project }) } }), ...(startedBy && { startedBy }),
+  const fromStep = (startedBy = '') => store.sessions.get(startedBy)?.dispatch === 'step' && { fromStep: options.stepOf?.(startedBy) ?? {} };
+  const named = ({ agent, startedBy, handedTo }: Session) => ({ ...(agent && { agent: { id: agent.id, name: agent.name, ...(agent.project && { project: agent.project }) } }), ...(startedBy && { startedBy }), ...fromStep(startedBy),
     ...(handedTo && { handedTo }) });
   const tallyOf = (session: Session) => store.stretches(session.id).map(id => store.tally(store.sessions.get(id)!))
     .reduce((sum, own) => sum && own && { ...own, messages: sum.messages + own.messages, rounds: sum.rounds + own.rounds, worked: sum.worked + own.worked });
@@ -315,7 +316,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
 
   /** A session another one starts, in its directory. `--harness` with no agent opens an ordinary one. */
   async function startFrom(_principal: Principal, id: string, { agent: wanted, harness, model, effort, project, text }: Record<string, unknown> & { text: string }) {
-    const parent = store.sessions.get(id)!;
+    const parent = store.sessions.get(id)!, above = accessOf(parent);
     if (parent.startedBy) throw refused(403, '你是别的会话派出来的，不能再派别人。自己做，或者在回答里写明要派什么。');
     if (harness !== undefined && !isHarness(harness)) throw refused(400, `没有这个 Harness：${harness}`);
     const agent = wanted === undefined && harness ? undefined : agentNamed(wanted);
@@ -333,10 +334,10 @@ export function createPages(options: SessionOptions, store: SessionStore,
       const [head = { harness: first }, ...behind] = at < 0 ? [] : models.slice(at);
       models = [{ ...head, ...picks }, ...behind];
     }
-    const { harness: on, start, place } = agent ? await agentStart({ ...agent, models }, await projectFor(parent, project), parent.access)
+    const { harness: on, start, place } = agent ? await agentStart({ ...agent, models }, await projectFor(parent, project), above)
       : { ...await harnessStart(harness!, undefined), place: undefined };
     const picks = models.length ? {} : picksFor(on);
-    const access = strictest(start.access ?? allowAll, parent.access ?? allowAll);
+    const access = strictest(start.access ?? allowAll, above ?? allowAll);
     const cannot = offline(on, access);
     if (cannot) throw refused(409, cannot);
     const child = store.create(on, parent.cwd, { ...start, ...((picks.model || picks.effort) && { requested: { ...(!picks.model && start.requested), ...picks } }),
@@ -351,9 +352,31 @@ export function createPages(options: SessionOptions, store: SessionStore,
     if (store.sessions.get(id)!.startedBy) throw refused(403, '你是别的会话派出来的，不能再开工作流。自己做，或者在回答里写明要开什么。');
   }
 
+  const archiving = new Map<string, Promise<unknown>>();
+  const started = (id: string) => [...store.sessions.values()].filter(row => row.startedBy === id && (!row.archived || archiving.has(row.id)));
+  type OpenTasks = (id: string) => string[];
+  const waited = (id: string, openTasks: OpenTasks) => started(id).filter(row => openTasks(row.id).length).map(calledOf);
+
+  async function stopStarted(id: string, stopOne: (id: string) => Promise<unknown>, openTasks?: OpenTasks): Promise<void> {
+    const stop = ({ id }: Session) => archiving.get(id) ?? stopOne(id);
+    const again = (row: Session, tasks: string[]): Promise<unknown> => stop(row).catch(error => {
+      process.stderr.write(`${row.id}: ${errorText(error)}\n`);
+      setTimeout(() => {
+        const has = started(id).find(({ id }) => openTasks!(id).some(task => tasks.includes(task)));
+        if (has) void again(has, tasks);
+      }, 1_000).unref();
+    });
+    if (openTasks) return void await Promise.all(started(id).map(row => again(row, openTasks(row.id))));
+    const left = await Promise.all(started(id).map(row => stop(row).then(() => [],
+      (error: unknown) => [`「${calledOf(row)}」没停下：${error instanceof PfError ? error.detail : errorText(error)}`])));
+    if (left.flat().length) throw refused(409, left.flat().join('\n'));
+  }
+
+  const ending = (item: Session, act: () => Promise<void>, why?: string) => item.startedBy && options.onEnding ? options.onEnding(item, act, why) : act();
+
   /** One of the sessions this one started, by address, id or name. */
   function startedNamed(id: string, wanted: string): { id: string; name: string } {
-    const all = [...store.sessions.values()].filter(row => row.startedBy === id && !row.archived), known = store.heir(wanted.replace(/^agent:|@localhost$/gu, ''));
+    const all = started(id).filter(row => !archiving.has(row.id)), known = store.heir(wanted.replace(/^agent:|@localhost$/gu, ''));
     const list = (rows: Session[]) => rows.map(row => `${calledOf(row)}（agent:${row.id}@localhost）`).join('；');
     if (!all.length) throw refused(404, '你没有派出去的会话。');
     const found = all.filter(row => row.id === known || calledOf(row) === wanted);
@@ -365,8 +388,12 @@ export function createPages(options: SessionOptions, store: SessionStore,
   async function archive(item: Session): Promise<void> {
     refuseChanging(item.id, '归档');
     store.update(item, { archived: true });
-    try { await stopFor(item.id, '归档'); }
-    catch (error) { store.update(item, { archived: undefined }); throw error; }
+    const archived = archiving.get(item.id) ?? ending(item, () => stopFor(item.id, '归档').catch(error => {
+      store.update(item, { archived: undefined });
+      throw error;
+    }), '会话已归档，没做完。').finally(() => archiving.delete(item.id));
+    archiving.set(item.id, archived);
+    await archived;
   }
 
   function removeUnused(_principal: Principal, { id }: Ref) {
@@ -405,9 +432,9 @@ export function createPages(options: SessionOptions, store: SessionStore,
       }
       if (input.archived && !item.archived) {
         await archive(item);
-        const started = [...store.sessions.values()].filter(row => row.startedBy === item.id && !row.archived);
-        await Promise.allSettled(started.map(archive));
-        const left = started.filter(row => !row.archived);
+        const sent = started(item.id);
+        await Promise.allSettled(sent.map(archive));
+        const left = sent.filter(row => !row.archived);
         if (left.length) {
           throw refused(504, `会话已归档，但它派出去的${left.map(row => `「${calledOf(row)}」`).join('')}没停下、没有归档，可以在列表里单独归档。`,
             { ok: false, outcome: 'refused' });
@@ -438,14 +465,19 @@ export function createPages(options: SessionOptions, store: SessionStore,
 
   async function erase(principal: Principal, { id, removeWorktrees }: Ref & { removeWorktrees: boolean }) {
     if (store.sessions.get(id)?.agent?.id === liaisonAgent) throw refused(409, '联络员不能删除。', { ok: false, outcome: 'refused' });
-    for (const stretch of store.stretches(id)) await eraseStretch(principal, { id: stretch, removeWorktrees });
+    for (const stretch of store.stretches(id)) {
+      const item = store.sessions.get(stretch);
+      if (!item) throw refused(404, 'Session not found.', { ok: false, outcome: 'refused' });
+      let remove = async () => {};
+      await ending(item, async () => { remove = await eraseStretch(principal, item, removeWorktrees); }, '会话已删除，没做完。');
+      await remove();
+    }
     return { ok: true, sessionId: id };
   }
 
   /** The checks and the removal run without awaiting, so a prompt that started meanwhile refuses the delete. */
-  async function eraseStretch(_principal: Principal, { id, removeWorktrees }: Ref & { removeWorktrees: boolean }) {
-    const item = store.sessions.get(id);
-    if (!item) throw refused(404, 'Session not found.', { ok: false, outcome: 'refused' });
+  async function eraseStretch(_principal: Principal, item: Session, removeWorktrees: boolean): Promise<() => Promise<void>> {
+    const { id } = item;
     requireWorkflowHostSession(_principal, item);
     await stopFor(id, '删除');
     if (removeWorktrees && item.harness === 'pi') {
@@ -468,13 +500,16 @@ export function createPages(options: SessionOptions, store: SessionStore,
         if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw refused(500, '无法删除 Claude Code 的会话文件，会话未删除。', { ok: false, outcome: 'refused' });
       }
     }
-    if (item.handedTo && postOf(item) === id) agents.post(item.agent!.id, placeOf(item.cwd), item.handedTo);
-    for (const row of store.sessions.values()) if (row.handedTo === id) store.update(row, { handedTo: item.handedTo });
-    drop(id);
-    if (item.harness === 'pi') await removePiBackground(id).catch(() => undefined);
-    // Codex keeps a thread that a fork still reads from.
-    const binary = thread && await codexBinary();
-    if (binary) await deleteCodexThread(binary, thread).catch(() => undefined);
+    store.update(item, { archived: true });
+    return async () => {
+      if (item.handedTo && postOf(item) === id) agents.post(item.agent!.id, placeOf(item.cwd), item.handedTo);
+      for (const row of store.sessions.values()) if (row.handedTo === id) store.update(row, { handedTo: item.handedTo });
+      drop(id);
+      if (item.harness === 'pi') await removePiBackground(id).catch(() => undefined);
+      // Codex keeps a thread that a fork still reads from.
+      const binary = thread && await codexBinary();
+      if (binary) await deleteCodexThread(binary, thread).catch(() => undefined);
+    };
   }
 
   async function background(_principal: Principal, call: {
@@ -631,7 +666,8 @@ export function createPages(options: SessionOptions, store: SessionStore,
         }
         if (session.butler && input.editOf === undefined) {
           refuseRetired(session);
-          const taken = await options.spoken?.(session, { text: message, images: images.length > 0, queued: input.queued === true || input.streamingBehavior !== undefined });
+          const taken = await options.spoken?.(session, { text: message, images: images.length > 0, queued: input.queued === true || input.streamingBehavior !== undefined,
+            ...(typeof input.asked === 'number' && { asked: input.asked }) });
           if (taken) return { success: true, taken };
         }
         if (input.harness !== undefined) {
@@ -676,7 +712,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
         return { success: true };
       case 'abort': {
         const now = store.sessions.get(await settled(session.id))!, stop = async () => hostOf(now.id)?.abort();
-        await (options.onAbort?.(now, stop) ?? stop());
+        await ending(now, stop);
         return { success: true };
       }
       case 'next_model': {
@@ -705,6 +741,6 @@ export function createPages(options: SessionOptions, store: SessionStore,
     return registry?.disabledAt(session.cwd) || registry?.deletedAt(session.cwd) ? undefined : session;
   }
 
-  return { liaison, reader, agents: { ...agentDrafts, change: changeAgent }, busyHolds, stopInside, rows, ensure, templates, startFrom, projectFor, refuseStarted, startedNamed, removeUnused, patch, erase, background, worktrees, command, chain, handovers: auto, changing: handOver.changing,
+  return { liaison, reader, agents: { ...agentDrafts, change: changeAgent }, busyHolds, stopInside, rows, ensure, templates, startFrom, projectFor, refuseStarted, startedNamed, stopStarted, waited, removeUnused, patch, erase, background, worktrees, command, chain, handovers: auto, changing: handOver.changing,
     agentsFor, forgetSeen: (id: string) => { seenSince.delete(id); } };
 }

@@ -1,9 +1,9 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { harnessLabel } from '@polyforge/contract';
 import type { Connection, Message, Session, Transport } from '@polyforge/contract';
 import { hostBackground, onHostBackground } from '../kit/background-store.ts';
 import { formatDuration } from '../kit/format.ts';
-import { SafeSessionMarkdown } from '../kit/SafeSessionMarkdown.tsx';
+import { SafeSessionMarkdown, WorkRefs } from '../kit/SafeSessionMarkdown.tsx';
 import { SessionIcon } from '../kit/SessionIcon.tsx';
 import { call } from '../kit/transport.ts';
 import { HarnessMark } from './HarnessIcon.tsx';
@@ -14,7 +14,7 @@ import { DialogCard } from './SessionDialog.tsx';
 import type { OpenDialog } from './SessionDialog.tsx';
 import { atWork, cardKey, startedCards, startedStates, watchSession } from './started-session.ts';
 import type { StartedCard } from './started-session.ts';
-import { latestStretchOf } from './model/session-groups.ts';
+import { latestStretchOf, stepStarter } from './model/session-groups.ts';
 
 export type StartedWork = StartedCard & { since?: number };
 
@@ -91,13 +91,15 @@ export function StartedItem({ now, onOpen, ...work }: StartedWork & { now: numbe
 }
 
 export function RelatedSession({ session, connection, onOpen, onRestore }: { session: Session; connection: Connection; onOpen?: (row: Session) => void; onRestore?: (row: Session) => void }) {
-  const { id, startedBy, handedTo } = session;
+  const { id, startedBy, handedTo, run } = session, openRun = useContext(WorkRefs)?.run;
   const { sessions } = connection.list;
   const given = sessions.find(row => row.id === (handedTo ?? startedBy));
   const other = handedTo || startedBy ? given && latestStretchOf(sessions, given)
     : sessions.find(row => row.handedTo && !row.continued && latestStretchOf(sessions, sessions.find(({ id }) => id === row.handedTo) ?? row).id === id);
+  if (run) return openRun && <div className="session-started-by"><SessionIcon name="flow" /><span>{session.title}</span>
+    <button type="button" className="session-link" onClick={() => openRun(run.wi)}>看这次运行</button></div>;
   if (!other && !startedBy) return null;
-  const [text, back] = !other ? ['派它的会话不在列表里']
+  const [text, back] = !other ? [stepStarter(session) ?? '派它的会话不在列表里']
     : handedTo ? [`已交接给「${other.title}」，写给它的信也转过去了`, '去新会话']
     : startedBy ? [`由「${other.title}」${other.archived ? '（已归档）派出' : '派出，做完把结论交回去'}`, '回到那个会话']
     : [`从「${other.title}」交接来`, '看原来的'];

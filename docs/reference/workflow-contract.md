@@ -197,7 +197,7 @@ header keys.
 | `PF_ROUND` | Dispatch round; `0` for a step woken by ticket mail before formal dispatch. |
 | `PF_STATION_WORKSPACES` | Registered workspace paths (JSON array) for sub-agent worktree isolation. |
 | `PF_STEP_WORKSPACE_RULES` | Absolute path of the mapped workspace `AGENTS.md`; a Pi step and its managed subagents append it when the native ancestor loader does not already read it. |
-| `PF_PARAM_<NAME>` | Effective string parameter, with the name uppercased. |
+| `PF_PARAM_<NAME>` | Effective string parameter, with the name uppercased. The opening also states the values of those the brief names. |
 | `PF_DAEMON_ID` | This host's machine ID. |
 | `PF_DAEMON_SOCKET` | Station socket `pf` connects to. |
 | `POLYFORGE_CONFIG_DIR` | Host configuration directory, when the station has one set. |
@@ -294,6 +294,26 @@ guard sends `member.failed` (cause `station_restart`) to the ticket butler once.
 letters stay `pending` and are redelivered after the station connects, waking their recipient
 when the sender is a ticket member or the ticket butler; text already in the session history
 is not delivered again.
+
+### Sending out agents
+
+The step whose turn it is may hand part of its work to an agent: `pf agent start --agent <name>`
+or `--harness <harness>`, with `--text`. The agent works in the run's directory and answers with a
+letter. A step that is only awake is refused, also when it writes or replies to an agent it sent
+out before. One level only: a step may, a butler and the agents themselves may not.
+
+The agent's permission is worked out once, when it opens: in each item the stricter of its own and
+the step's `access`, what the step leaves out counted as `files: any` and `network: off`. For an
+agent that needs the network, write `network: open` in the step.
+
+The step cannot hand off while a task it gave has no answer; the refusal names the agents. A task is
+answered when the agent replies, fails, or is stopped, archived or deleted, or when the letter cannot be
+delivered; in the last cases the host answers for it, and that letter wakes the step. What the user writes to
+the agent on its page is no task. A step that has said its last word and still waits is not over;
+its `budget` goes on counting. When the step is stopped, its agents are stopped first; if one does not
+stop, the command names it and the step goes on. When the step ends by itself, one that is too busy to stop
+is stopped as soon as it can be. A restart of the host
+leaves them: they go on, and the step gets their answers once it is back.
 
 ### Handoff
 

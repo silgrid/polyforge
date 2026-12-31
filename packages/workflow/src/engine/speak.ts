@@ -3,7 +3,7 @@ import { errorText, failure, PfError } from '@polyforge/kernel';
 import { runOpen, type Run } from '../model/run.ts';
 import type { butlerSession, SessionOptions } from './butler-session.ts';
 
-export type Said = { text: string; images: boolean; queued: boolean };
+export type Said = { text: string; images: boolean; queued: boolean; asked?: number };
 export type Taken = 'answer' | 'continue';
 
 const owner = { kind: 'user' } as const;
@@ -28,9 +28,11 @@ export function speaking({ sessions, find, stoodAt, rowOf, asks, hear, elsewhere
     queues.set(wi, done);
     return mine;
   }
-  async function speak(wi: string, session: string, { text, images, queued }: Said): Promise<Taken | undefined> {
+  async function speak(wi: string, session: string, { text, images, queued, asked }: Said): Promise<Taken | undefined> {
     const run = find(wi), row = rowOf(wi), gone = elsewhere?.(wi);
     if (gone) throw refused(gone);
+    const stood = stoodAt(wi);
+    if (asked !== undefined && asked !== stood) throw refused(stood === undefined ? '已经答过了，这句没有发出' : '问题已经换了，这句没有发出', 'answered');
     if (!run || !runOpen(run)) {
       if (row) throw refused('它刚做完，正在收尾，稍等再发');
       if (!sessions.hosts.has(session)) await sessions.resume(owner, { id: session, profile: { kind: 'interactive', env: {} } });

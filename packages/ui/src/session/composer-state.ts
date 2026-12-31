@@ -23,6 +23,7 @@ export type ComposerState = {
   paused?: boolean;
   turnFailed?: boolean;
   editing?: string;
+  refused?: string;
   harness?: Harness;
   steering?: Readonly<Record<string, Steering>>;
 };

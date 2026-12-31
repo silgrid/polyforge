@@ -155,7 +155,7 @@ test('a station keeps project drivers, decisions and mailbox replies in their ow
   assert.equal(read.ledger.length, 2);
   const { agents, butler } = a.guard.members('wi_1');
   assert.ok(agents.work && butler);
-  assert.deepEqual(read.members, { agents, butler, woken: {}, quota: {} });
+  assert.deepEqual(read.members, { agents, butler, woken: {}, quota: {}, waits: 0 });
   assert.equal((await call('GET', '/api/polyforge/runs/wi_1?hub=default&project=beta')).status, 404);
   const archived: string[] = [];
   for (let i = 0; i < 21; i++) {

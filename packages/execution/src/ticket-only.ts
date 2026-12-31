@@ -1,7 +1,10 @@
-import type { Unmet } from '@polyforge/workflow/host';
+import type { LaneHeader } from '@polyforge/contract';
+import { unmet, type Unmet } from '@polyforge/workflow/host';
+
+const evidence = ['plan-fast', 'plan-light', 'plan-full'];
 
 export const ticketOnly = {
-  evidence: ['plan-fast', 'plan-light', 'plan-full'],
+  evidence, needs: (header: LaneHeader) => unmet(header, evidence) !== undefined,
   refusal(name: string, { tools, branch, verbs, evidence }: Unmet): string {
     const why = [tools.length && `${tools.join('、')} 是票的工具步骤`, branch && `branch（${branch}）是票的代码分支`,
       ...verbs.map(({ step, names }) => `${step} 要改工单（${names.join('、')}）`),

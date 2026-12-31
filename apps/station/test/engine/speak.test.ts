@@ -146,6 +146,17 @@ for (const kind of ['run', 'ticket']) {
     assert.equal(['一', '二', '三', '四', '五'].reduce((sum, n) => sum + w.heard(own(w, wi)).filter(prompt => prompt.includes(`答复${n}`)).length, 0), 1);
   });
 
+  test(`words written for one question of a ${kind} do not answer the next one`, T, async t => {
+    const { w, wi, page, id } = await waiting(t, kind), first = w.cell(wi).guard.get(wi).seq, stood = ledger(w, wi);
+    assert.deepEqual(refused(await page.say(id, '按人排', { asked: first - 1 })), [409, false, 'answered', '问题已经换了，这句没有发出']);
+    assert.equal(ledger(w, wi), stood);
+    assert.equal((await page.say(id, '写给新人看', { asked: first })).taken, 'answer');
+    await resumed(w, wi);
+    assert.deepEqual(refused(await page.say(own(w, wi), '按人排', { asked: first })), answered);
+    await quiet();
+    assert.equal(count(w, own(w, wi), '按人排'), 0);
+  });
+
   test(`the same words sent twice under one request number answer a ${kind} once`, T, async t => {
     const { w, wi, page, id } = await waiting(t, kind);
     const [first, second] = [await page.say(id, '写给新人看', {}, 'one-send'), await page.say(id, '写给新人看', {}, 'one-send')];
@@ -174,7 +185,7 @@ for (const kind of ['run', 'ticket']) {
       w.latest(id)!.settle();
     };
     await talk(page, '为什么不写了');
-    for (const args of [['run', 'decide', wi, '--next', 'write', '--why', '再写', '--expect', '@1'], ['workflow', 'continue', wi], ['run', 'stop', wi]]) assert.notEqual((await w.pf(w.latest(id), ...args)).code, 0, args.join(' '));
+    for (const args of [['run', 'decide', wi, '--next', 'write', '--why', '再写', '--expect', '@1'], ['workflow', 'continue', wi], ['run', 'stop', wi]]) assert.match((await w.pf(w.latest(id), ...args)).stderr, /已经结束，它的 pf 用不了了/, args.join(' '));
     assert.equal(w.latest(id)!.env.PF_BUTLER_TOKEN, undefined);
     await w.restart();
     await talk(await w.page(), '还缺什么');

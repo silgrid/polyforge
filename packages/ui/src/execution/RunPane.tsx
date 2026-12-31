@@ -1,12 +1,12 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { cardGroups, errorText } from '@polyforge/contract';
+import { cardGroups, errorText, isRunID, runKey, RunsScope } from '@polyforge/contract';
 import type { CardRow, CellRef } from '@polyforge/contract';
 import { cellLabel, useBackLayer, usePhone, type OpenWorkItem } from '@polyforge/ui/kit/browser';
-import { Button, EmptyState, ListNote, SidePanelTabs, sidePanelTabId, toast } from '@polyforge/ui/kit/components';
+import { Button, EmptyState, ListNote, toast } from '@polyforge/ui/kit/components';
 import { QueueTab } from './QueueTab.tsx';
 import { CardGroup, cardRef, hasConversation, hubName } from './RunCards.tsx';
-import { inScope, RunFilter, type RunScope } from './RunFilter.tsx';
+import { hubLabel, inScope, RunFilter, type RunScope } from './RunFilter.tsx';
 import { RunFlyout } from './RunFlyout.tsx';
 import { stepCell, TicketConversation } from './TicketConversation.tsx';
 import type { RenderStep, RunTicketButler } from './RunView.tsx';
@@ -14,7 +14,7 @@ import type { StepModels } from './StepSettings.tsx';
 import { useInboxRefresh } from './LivePanels.tsx';
 import { readButlers, runAsks, type ButlerRow, type ButlerView } from './butler-client.ts';
 import type { WorkLabels } from './ButlerAsk.tsx';
-import { groupRunCards, unreadIn, type CardProject, type CardsRead, type OpenTicketChat, type WaitingLine } from './cards.ts';
+import { groupRunCards, unreadIn, type CardProject, type CardsRead, type OpenTicketChat, type RunPlace, type WaitingLine } from './cards.ts';
 import './jobs-pane.css';
 import './run-pane.css';
 
@@ -37,18 +37,23 @@ export function useButlers(connected: boolean): ButlerRead {
 }
 
 const rowKey = (row: Pick<ButlerRow, 'cell' | 'project'>) => `${row.cell}/${row.project}`;
-export type RunPaneFocus = { wi: string };
+export type RunPanel = 'jobs' | 'queue';
+export type RunPaneFocus = { wi: string; ended?: CardRow };
+const panelNames = { jobs: '在跑的工作流', queue: '票队列' };
+const rowOf = (wi: string): CardRow => ({ key: runKey(wi), wi, profile: RunsScope.hub, project: RunsScope.project, workspace: '', slug: wi, status: 'running', group: 'running' });
 
 type Props = {
   connectionKey?: string;
   open: boolean;
-  opened?: number;
+  panel: RunPanel;
+  onPanel: (panel: RunPanel) => void;
   onClose: () => void;
   butlers: ButlerRead;
   cells?: readonly CellRef[];
-  cards: CardsRead; cardProjects: readonly CardProject[];
+  cards: CardsRead; cardProjects: readonly CardProject[]; confirming: readonly RunPlace[];
   focusRequest?: RunPaneFocus;
   onFocusDone?: () => void;
+  onSee: (wi: string) => void;
   onOpenWorkItem?: OpenWorkItem;
   onChat?: OpenTicketChat;
   onOpenTask?: (task: { id: string; profile: string; project: string; status: string; goal: string }) => void;
@@ -61,21 +66,21 @@ type Props = {
   renderStep: RenderStep;
 };
 
-export function RunPane({ connectionKey, open, opened, onClose, butlers, cells, cards, cardProjects, focusRequest, onFocusDone, onOpenWorkItem, onChat, onOpenTask, models,
+export function RunPane({ connectionKey, open, panel, onPanel, onClose, butlers, cells, cards, cardProjects, confirming, focusRequest, onFocusDone, onSee, onOpenWorkItem, onChat, onOpenTask, models,
   ticketButler, closeIcon, onOpenAIHubSettings, onOpenProjectSettings, labels, renderStep }: Props) {
   const phone = usePhone();
-  const panelId = useId();
   const pane = useRef<HTMLElement>(null);
   const hubOf = useCallback((profile: string, project: string) => cardProjects.some(other => other.project === project && other.profile !== profile)
     ? cellLabel(cells, profile) : undefined, [cardProjects, cells]);
-  const projects = useMemo(() => [...butlers.view?.rows ?? []].sort((a, b) => a.project.localeCompare(b.project) || a.cell.localeCompare(b.cell))
+  const projects = useMemo(() => (butlers.view?.rows ?? []).filter(row => row.cell !== RunsScope.hub).sort((a, b) => a.project.localeCompare(b.project) || a.cell.localeCompare(b.cell))
     .map(item => ({ ...item, hub: hubOf(item.cell, item.project) })), [butlers.view, hubOf]);
   const rows = useMemo(() => cards.rows?.map(row => ({ ...row, hub: hubOf(row.profile, row.project) })), [cards.rows, hubOf]);
-  const groups = useMemo(() => groupRunCards(rows, projects), [rows, projects]);
+  const groups = useMemo(() => groupRunCards(rows, projects, confirming), [rows, projects, confirming]);
+  const pairs = [...projects.map(item => ({ profile: item.cell, project: item.project })),
+    ...rows?.some(row => row.profile === RunsScope.hub) && panel === 'jobs' ? [{ profile: RunsScope.hub, project: RunsScope.project }] : []];
   const [picked, setScope] = useState<RunScope>({});
-  const scope = butlers.view?.rows.some(item => inScope(picked, { profile: item.cell, project: item.project })) ? picked : {};
-  const [tab, setTab] = useState<'run' | 'queue'>('run');
-  const placed = useRef(false);
+  const scope = pairs.some(item => inScope(picked, item)) ? picked : {};
+  const shownPanel = useRef(panel);
   const [chosen, setChosen] = useState<{ key: string; own: boolean }>();
   const [inside, setInside] = useState(false);
   const [step, setStep] = useState<string>();
@@ -84,10 +89,11 @@ export function RunPane({ connectionKey, open, opened, onClose, butlers, cells, 
   const consumed = useRef<Props['focusRequest']>(undefined);
 
   const first = [...groups.waiting.flatMap(line => line.kind === 'card' ? [line.row] : []), ...groups.running].find(hasConversation);
-  const last = useRef<CardRow>(undefined);
+  const last = useRef<CardRow>(undefined), pinned = useRef<CardRow>(undefined);
   const kept = last.current?.key === chosen?.key ? last.current : undefined;
   const unread = kept && (!cards.rows || unreadIn(cards.failures, kept));
-  const own = rows?.find(row => row.key === chosen?.key && hasConversation(row)) ?? (unread ? kept : undefined);
+  const own = [...groups.waiting.flatMap(line => line.kind === 'card' ? [line.row] : []), ...groups.running].find(row => row.key === chosen?.key && hasConversation(row))
+    ?? (unread || (chosen?.own && (isRunID(kept?.wi) || kept === pinned.current)) ? kept : undefined);
   const row = own ?? (phone ? undefined : first);
   useLayoutEffect(() => {
     last.current = row;
@@ -102,7 +108,7 @@ export function RunPane({ connectionKey, open, opened, onClose, butlers, cells, 
     setChosen(row && { key: row.key, own: false });
     if (!inside) return;
     setInside(false);
-    if (kept) setEnded(`${cardRef(kept)} ${groups.queue.some(item => item.key === kept.key) ? '不在跑了，在「队列」里' : '已结束，可在工单页看记录'}`);
+    if (kept) setEnded(`${cardRef(kept)} ${groups.queue.some(item => item.key === kept.key) ? '不在跑了，在「票队列」里' : '已结束，可在工单页看记录'}`);
   });
   const group = useRef<{ key?: string; value?: string }>({});
   useEffect(() => {
@@ -110,21 +116,23 @@ export function RunPane({ connectionKey, open, opened, onClose, butlers, cells, 
     group.current = { key: row?.key, value: row?.group };
   }, [row?.key, row?.group]);
 
-  function goTo(next: 'run' | 'queue') {
-    placed.current = true;
-    if (next === tab) return;
-    setTab(next);
+  function leave(next: RunPanel) {
+    shownPanel.current = next;
     if (!chosen?.own) setChosen(undefined);
     setStep(undefined);
     setDetail(undefined);
     setInside(false);
   }
-  const turnTo = (next: 'run' | 'queue') => { setEnded(undefined); goTo(next); };
-  const counted = !cards.loading && Boolean(butlers.view || butlers.error);
-  useLayoutEffect(() => { placed.current = false; }, [opened]);
+  function goTo(next: RunPanel) {
+    if (next === panel) return;
+    leave(next);
+    onPanel(next);
+  }
   useLayoutEffect(() => {
-    if (open && counted && !placed.current && !focusRequest) goTo(!groups.waiting.length && groups.queueAsks ? 'queue' : 'run');
-  }, [open, opened, counted, focusRequest]);
+    if (panel === shownPanel.current) return;
+    setEnded(undefined);
+    leave(panel);
+  }, [panel]);
 
   const matchesProject = (profile: string, name: string) => inScope(scope, { profile, project: name });
   const lines = {
@@ -149,13 +157,12 @@ export function RunPane({ connectionKey, open, opened, onClose, butlers, cells, 
     if (!open || !focusRequest || focusRequest === consumed.current || cards.loading) return;
     consumed.current = focusRequest;
     onFocusDone?.();
-    const found = cardOf(focusRequest.wi);
-    if (found) show(found);
+    const { wi, ended } = focusRequest, found = cardOf(wi) ?? (pinned.current = last.current = ended ?? rowOf(wi));
+    show(found);
   }, [open, focusRequest, cards.loading, cards.rows]);
 
   const cardButton = (key: string) => pane.current?.querySelector<HTMLElement>(`[data-card="${CSS.escape(key)}"]`);
   function openCard(item: CardRow) {
-    placed.current = true;
     if (item.wi && item.group === 'queue' && item.status !== 'queued') return onOpenWorkItem?.(item.wi, item);
     if (!hasConversation(item)) { setStep(undefined); setDetail(current => current === item.key ? undefined : item.key); return; }
     if (item.key !== row?.key) setStep(undefined);
@@ -167,7 +174,7 @@ export function RunPane({ connectionKey, open, opened, onClose, butlers, cells, 
   const cardOf = (ref: string, of?: ButlerRow) => rows?.find(item => item.wi !== undefined && (item.wi === ref || item.slug === ref)
     && (!of || (item.profile === of.cell && item.project === of.project)));
   function show(found: CardRow) {
-    goTo(found.group === 'queue' ? 'queue' : 'run');
+    goTo(found.group === 'queue' ? 'queue' : 'jobs');
     if (!matchesProject(found.profile, found.project)) setScope({});
     if ((hasConversation(found) || found.status === 'queued') && found.key !== detail) openCard(found);
     requestAnimationFrame(() => cardButton(found.key)?.scrollIntoView({ block: 'nearest', inline: 'nearest' }));
@@ -191,7 +198,6 @@ export function RunPane({ connectionKey, open, opened, onClose, butlers, cells, 
     return shown + (failure.reason.startsWith(head!) ? failure.reason.slice(head!.length) : failure.reason);
   }).join('；');
   const broken = projects.flatMap(item => item.unread ? [{ ...item, unread: item.unread }] : []);
-  const pairs = projects.map(item => ({ profile: item.cell, project: item.project }));
   const chips = (own: readonly CardProject[]) => <>
     {(own.length > 0 || broken.length > 0) && <RunFilter projects={pairs} cells={cells} cards={own} scope={scope} onScope={setScope} pane={pane} />}
     {broken.filter(item => matchesProject(item.cell, item.project)).map(item => {
@@ -205,8 +211,8 @@ export function RunPane({ connectionKey, open, opened, onClose, butlers, cells, 
       </p>;
     })}
   </>;
-  const empty = <EmptyState className="run-empty" title="现在没有在跑的票"
-    actions={<Button kind="primary" onClick={() => turnTo('queue')}>去「队列」</Button>}>到「队列」确认一张，它开跑后会出现在这里。</EmptyState>;
+  const empty = <EmptyState className="run-empty" title="现在没有在跑的"
+    actions={<Button onClick={() => goTo('queue')}>去「票队列」</Button>}>在会话里说一声就能开；要跑票，到「票队列」确认一张。</EmptyState>;
   const note = cards.loading ? <ListNote className="jobs-note" kind="loading">正在读取工单列表…</ListNote>
     : cards.error ? <ListNote className="jobs-note" kind="error">{cards.error}</ListNote>
     : cards.unconfigured ? <div className="jobs-note"><p>尚未关联 AIHub · 项目</p>
@@ -215,12 +221,10 @@ export function RunPane({ connectionKey, open, opened, onClose, butlers, cells, 
     : undefined;
   const failed = failuresText && <ListNote className="jobs-note" kind="loading">{failuresText}</ListNote>;
   const asks = (count: number, title: string) => count > 0 && <span className="side-tab-asks" title={title} aria-label={title}>{count}</span>;
-  return <aside ref={pane} className="shell-sidepanel jobs-pane run-pane" aria-label="运行态" hidden={!open} data-phone={phone || undefined}
+  return <aside ref={pane} className="shell-sidepanel jobs-pane run-pane" aria-label={panelNames[panel]} hidden={!open} data-phone={phone || undefined}
     data-inside={phone && conversation ? '' : undefined}
     onFocus={event => {
-      if (!event.target.closest('.run-conv')) return;
-      placed.current = true;
-      if (chosen && !chosen.own) setChosen({ ...chosen, own: true });
+      if (event.target.closest('.run-conv') && chosen && !chosen.own) setChosen({ ...chosen, own: true });
     }}
     onKeyDown={event => {
       if (event.key !== 'Escape' || !step || !row || event.defaultPrevented || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
@@ -229,27 +233,30 @@ export function RunPane({ connectionKey, open, opened, onClose, butlers, cells, 
       stepCell(pane.current, step)?.focus();
       setStep(undefined);
     }}>
-    <SidePanelTabs label="运行态" panelId={panelId} active={tab} onSelect={id => turnTo(id === 'queue' ? 'queue' : 'run')}
-      tabs={[{ id: 'run', label: '运行态', badge: <><span className="side-tab-count">{all.length}</span>
-        {asks(groups.waiting.length, `${groups.waiting.length} 件卡住了，等你`)}</> },
-      { id: 'queue', label: '队列', badge: <><span className="side-tab-count">{groups.queue.length}</span>
-        {asks(groups.queueAsks, `${groups.queueAsks} 张等你核对、等你确认或没跑起来`)}</> }]}
-      closeIcon={closeIcon} collapseLabel="关闭运行态" onCollapse={onClose}
-      actions={<button type="button" className="shell-button shell-icon-button jobs-refresh" aria-label="刷新运行态" title="刷新运行态"
-        disabled={!connectionKey} onClick={() => void reread()}>
-        <svg className="shell-icon" aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round"
-          strokeLinejoin="round"><path d="M13.5 6a5.7 5.7 0 1 0 .1 3.8M13.5 2.5V6H10" /></svg></button>} />
-    <div id={panelId} className="run-panel" role="tabpanel" aria-labelledby={sidePanelTabId(panelId, tab === 'run' ? 0 : 1)}>
+    <header className="side-tabs-head">
+      <h2 className="run-panel-title" tabIndex={-1}>{panelNames[panel]}{panel === 'jobs'
+        ? <><span className="side-tab-count">{all.length}</span>{asks(groups.waiting.length, `${groups.waiting.length} 件卡住了，等你`)}</>
+        : <><span className="side-tab-count">{groups.queue.length}</span>{asks(groups.queueAsks, `${groups.queueAsks} 张等你核对、等你确认或没跑起来`)}</>}</h2>
+      <div className="side-tabs-actions">
+        <button type="button" className="shell-button shell-icon-button jobs-refresh" aria-label={`刷新${panelNames[panel]}`} title={`刷新${panelNames[panel]}`}
+          disabled={!connectionKey} onClick={() => void reread()}>
+          <svg className="shell-icon" aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round"
+            strokeLinejoin="round"><path d="M13.5 6a5.7 5.7 0 1 0 .1 3.8M13.5 2.5V6H10" /></svg></button>
+        <button type="button" className="shell-button shell-icon-button side-tabs-collapse" aria-label={`关闭${panelNames[panel]}`} title={`关闭${panelNames[panel]}`}
+          onClick={onClose}>{closeIcon}</button>
+      </div>
+    </header>
+    <div className="run-panel">
       {!connectionKey ? <EmptyState className="run-empty">未连接主机</EmptyState> : <>
-        <div className="run-tab" hidden={tab !== 'run'}>
+        <div className="run-tab" hidden={panel !== 'jobs'}>
           <section className="run-cards" aria-label="运行卡片" hidden={Boolean(phone && conversation)}>
             {ended && <p className="run-ended" role="status">{ended}</p>}
             {chips(all.map(line => { const [profile, project] = at(line); return { profile, project }; }))}
-            {tab === 'run' && (note ?? (all.length === 0 ? empty
-              : scope.profile && !shown(all).length ? <EmptyState className="run-empty">{scope.project ?? cellLabel(cells, scope.profile)} 没有在跑的票</EmptyState>
+            {panel === 'jobs' && (note ?? (all.length === 0 ? empty
+              : scope.profile && !shown(all).length ? <EmptyState className="run-empty">{scope.project ?? hubLabel(cells, scope.profile)} 没有在跑的</EmptyState>
               : null))}
             {butlers.error && !butlers.view && <ListNote className="jobs-note" kind="error">无法读取票管家的提问：{butlers.error}</ListNote>}
-            {tab === 'run' && failed}
+            {panel === 'jobs' && failed}
             {cardGroups.map(({ value, label }) => value !== 'queue' && <CardGroup key={value} value={value} label={label} lines={shown(lines[value])} labels={labels}
               pressed={phone ? undefined : row?.key ?? ''} expanded={detailRow?.key} onOpen={openLine} />)}
           </section>
@@ -259,12 +266,12 @@ export function RunPane({ connectionKey, open, opened, onClose, butlers, cells, 
             step={step} onStep={next => { setStep(next); setDetail(undefined); }} />
             : !phone && all.length > 0 && !cards.loading && empty}
         </div>
-        <section className="run-cards" aria-label="队列卡片" hidden={tab !== 'queue'}>
+        <section className="run-cards" aria-label="队列卡片" hidden={panel !== 'queue'}>
           {chips(groups.queue)}
-          {tab === 'queue' && (note ?? (!groups.queue.some(item => matchesProject(item.profile, item.project)) && <EmptyState className="run-empty">没有还没开跑的工单</EmptyState>))}
-          {tab === 'queue' && failed}
-          <QueueTab open={open} rows={groups.queue} truncated={cards.truncated} shows={matchesProject} filtered={Boolean(scope.project)}
-            labels={labels} expanded={detailRow?.key} reload={cards.reload} onOpen={openCard} onChat={onChat} />
+          {panel === 'queue' && (note ?? (!groups.queue.some(item => matchesProject(item.profile, item.project)) && <EmptyState className="run-empty">没有还没开跑的工单</EmptyState>))}
+          {panel === 'queue' && failed}
+          <QueueTab open={open && panel === 'queue'} rows={groups.queue} truncated={cards.truncated} shows={matchesProject} filtered={Boolean(scope.project)}
+            labels={labels} expanded={detailRow?.key} reload={cards.reload} onOpen={openCard} onChat={onChat} onStarted={onSee} />
         </section>
       </>}
     </div>

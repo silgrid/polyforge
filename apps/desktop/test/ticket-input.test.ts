@@ -140,7 +140,7 @@ test('every reason the host ends a step with reads in Chinese', () => {
 test('a butler\'s first input parts from the handbook and the handover ahead of it', () => {
   const handover = handoverText({ from: butler, note: '第一行\n\n第二行' });
   const event = events({ kind: 'run.opened', data: { step: '', round: 0 } });
-  assert.deepEqual(shown(read(`${handbook}\n\n${event}`)), [['system', '系统 · 票管家手册', '手册和通讯录'], ['system', '系统 · 开票', '票开跑了，从第一步开始。']]);
+  assert.deepEqual(shown(read(`${handbook}\n\n${event}`)), [['system', '系统 · 票管家手册', '手册和通讯录'], ['system', '系统 · 开跑', '开跑了，从第一步开始。']]);
   const typed = read(`手册已更新：以下面这份为准，前文里的旧手册作废。\n\n${handbook}\n\n${handover}\n\n审查还要多久？`, 'r-1');
   assert.deepEqual(shown(typed), [['system', '系统 · 票管家手册', '手册更新了，前面的旧手册作废'], ['system', '交接说明 · 来自上一代票管家', '第一行\n\n第二行'], ['you', '你', '审查还要多久？']]);
   assert.equal(typed[0]!.raw, `手册已更新：以下面这份为准，前文里的旧手册作废。\n\n${handbook}`);
@@ -163,4 +163,17 @@ test('a letter the liaison got or gave shows what its writer wrote, and the note
     ['other', '张三的会话「接口：联调」', '登录 502\n\n> 日志在这\n\n附言：还没好\n原文 · 见下']);
   assert.deepEqual(row(passedId('red', '1'), passedText({ ...given, letters: given.letters.slice(0, 1) }, '你管登录\n> 他说过一次')),
     ['other', '张三的会话「接口：联调」', '登录 502\n\n> 日志在这\n\n附言：你管登录\n> 他说过一次']);
+});
+
+test('the host\'s word of how a run or a ticket ended leads to it, a session\'s answer does not', () => {
+  const about = (id: string, source = 'system') => readTicketInput({ text: letterText({ id, from: `session:${butler}`, source }, '做完了。'), requestId: id }, words, members)[0]!.about;
+  assert.deepEqual(['result:run_7', 'stopped:run_7:12', 'result:wi_ab:9', 'start:wi_ab:2026-12-30T01:02:03Z'].map(id => about(id)),
+    [{ wi: 'run_7', run: true }, { wi: 'run_7', run: true }, { wi: 'wi_ab', run: true }, { wi: 'wi_ab', run: false }]);
+  assert.deepEqual([about('result:run_7', 'agent'), about('result:0faf1898-ea66-41bb-8a09-6fa48381bdee'), about('stopped:m-1')], [undefined, undefined, undefined]);
+});
+
+test('the agent of a workflow is named so where a ticket has its butler', () => {
+  const of = { ...words, runner: '智能体' }, own = book.replace('票管家', '执行者');
+  const parts = readTicketInput({ text: `工作流的提示词。\n\n${own}\n\n${events({ kind: 'run.resumed' })}` }, of, membersIn([own]));
+  assert.deepEqual(shown(parts), [['system', '系统 · 智能体手册', '手册和通讯录'], ['system', '系统 · 接着跑', '接着跑了。']]);
 });

@@ -10,6 +10,6 @@ const waits: Readonly<Record<string, MailWait>> = {
 export const mailWait = (reason: string | undefined): MailWait | undefined => waits[reason ?? ''];
 
 export function reasonCode(error: unknown): string | undefined {
-  const { extra } = Object(error) as { extra?: { text: string } };
-  return extra && JSON.parse(extra.text)?.reason;
+  const { extra } = Object(error) as { extra?: { text?: string } };
+  return JSON.parse(extra?.text ?? 'null')?.reason;
 }

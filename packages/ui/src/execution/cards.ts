@@ -1,5 +1,5 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { errorText } from '@polyforge/contract';
+import { errorText, RunsScope } from '@polyforge/contract';
 import type { CardFailure, CardRow, CardsReply, CardsTruncated, Transport } from '@polyforge/contract';
 import { topics } from '@polyforge/events';
 import { TopicContext } from '@polyforge/ui/kit';
@@ -84,7 +84,7 @@ export function useCards(transport: Transport, connectionKey: string | undefined
   useEffect(() => () => { currentKey.current = undefined; generation.current++; }, []);
 
   const pairKey = projects.map(pair => `${pair.profile}\n${pair.project}`).join('|');
-  const topicList = useMemo(() => [topics.host, topics.mailbox('owner'),
+  const topicList = useMemo(() => [topics.host, topics.mailbox('owner'), topics.wi(RunsScope.hub, RunsScope.project), topics.butler(RunsScope.hub, RunsScope.project),
     ...projects.flatMap(pair => [topics.wi(pair.profile, pair.project), topics.butler(pair.profile, pair.project)])],
     [pairKey, projects.length]);
   useEffect(() => {
@@ -122,22 +122,26 @@ export type CardGroups = {
   queueAsks: number;
 };
 
+export type RunPlace = { hub?: string; wi?: string };
+
 const relatedToWaiting = (row: ButlerRow, item: ButlerPending, waiting: readonly CardRow[]) =>
   waiting.some(card => card.profile === row.cell && card.project === row.project
     && (card.wi === item.slug || card.slug === item.slug));
 
-export function groupRunCards(rows: readonly CardRow[] | undefined, butlers: readonly ButlerRow[] | undefined): CardGroups {
-  const waitingCards = (rows ?? []).filter(row => row.group === 'waiting');
+export function groupRunCards(rows: readonly CardRow[] | undefined, butlers: readonly ButlerRow[] | undefined, confirming: readonly RunPlace[] = []): CardGroups {
+  const cards = (rows ?? []).map(row => row.group === 'running' && confirming.some(({ hub, wi }) => hub === row.profile && wi === row.wi)
+    ? { ...row, group: 'waiting' as const, reason: '子 agent 等你确认' } : row);
+  const waitingCards = cards.filter(row => row.group === 'waiting');
   const waiting: WaitingLine[] = waitingCards.map(row => ({ kind: 'card', key: row.key, row }));
   for (const row of butlers ?? []) {
     for (const item of row.pending) {
       if (!relatedToWaiting(row, item, waitingCards)) waiting.push({ kind: 'ask', key: `ask:${row.cell}:${row.project}:${item.id}`, row, item });
     }
   }
-  const queue = (rows ?? []).filter(row => row.group === 'queue');
+  const queue = cards.filter(row => row.group === 'queue');
   return {
     waiting,
-    running: (rows ?? []).filter(row => row.group === 'running'),
+    running: cards.filter(row => row.group === 'running'),
     queue,
     queueAsks: queue.filter(row => ['awaiting_check', 'awaiting_analysis', 'start_failed'].includes(row.status)).length,
   };

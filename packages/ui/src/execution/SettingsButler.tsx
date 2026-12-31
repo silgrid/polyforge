@@ -35,7 +35,7 @@ export function SettingsButler({ connected = true }: { connected?: boolean }) {
     {number('handoverThreshold', label, phone)}
   </SettingRow>;
   return !phone ? <>{row}{lines}</> : <SettingsSection title="自动运行" id="butlers"
-    help="每张在跑的工单有一个票管家；需要你定的事会在「运行态」问你。">
+    help="每张在跑的工单有一个票管家；需要你定的事会在「在跑的工作流」问你。">
     {!read ? <SettingBlock><p className="pf-settings-muted" role="status">正在读取交接阈值…</p></SettingBlock>
       : read.error !== undefined ? <SettingBlock><p className="pf-settings-error" role="alert">无法读取交接阈值：{read.error}</p></SettingBlock> : row}
   </SettingsSection>;

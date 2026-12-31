@@ -64,7 +64,7 @@ export const noticeTime = (notice: Extract<ParsedNotice, { id: string }>) =>
 
 export type StartedNotice = HistoryNotice & { session?: string };
 /** The words are packages/messaging/src/hand-back.ts's and packages/session/src/service/model-chain.ts's. */
-const cutShort = /^(?:(被停止了，没做完。)|出错停下了：|主机中途退出，没做完。|会话已归档，没做完。|几个模型都用不了：|[^\n：]+：[^]*\n没有换模型：)/;
+const cutShort = /^(?:(被停止了，没做完。)|出错停下了：|主机中途退出，没做完。|会话已(?:归档|删除)，没做完。|任务没送进去：|几个模型都用不了：|[^\n：]+：[^]*\n没有换模型：)/;
 
 export function resultNotice({ role, text, entryId, requestId, timestamp }: Message, started: ReadonlyMap<string, string>): StartedNotice | undefined {
   const letter = role === 'user' ? readLetter(text) : undefined;

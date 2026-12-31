@@ -23,13 +23,15 @@ function candidateSpec(harness?: string, model?: string, effort?: string): strin
   return `${harness}:${model}${effort ? `:${effort}` : ''}`;
 }
 
+const keepsStarted = new Set<string | undefined>(['handed_off', 'station_restart', 'host_closing']);
+
 export function steps(options: RunOptions, parts: RunParts, cleanup: (session: string) => void) {
   const { hub, guard, sessions } = options;
   type Entry = {
     wi: string; step: string; dispatch: Issued; pending?: string; stopBrief?: () => void; brief?: { text: string; dispatch: string };
     notes: Set<string>;
   };
-  const issued = new Map<string, Entry>();
+  const issued = new Map<string, Entry>(), stopping = new Map<string, Promise<void>>();
   const stepTails = new Map<string, Promise<unknown>>();
   const stopEpoch = new Map<string, number>();
   const script = scripts(options, parts);
@@ -85,11 +87,12 @@ export function steps(options: RunOptions, parts: RunParts, cleanup: (session: s
     try { await acquireSlot(wi, signal ? AbortSignal.any([signal, over.signal]) : over.signal); }
     finally { turns.delete(turn); }
   }
-  async function close(session: string, cause?: string) {
+  async function close(session: string, cause?: string, startedStopped = false) {
     const entry = issued.get(session);
     issued.delete(session);
     entry?.stopBrief?.();
     entry?.dispatch.revoke();
+    if (!startedStopped && !keepsStarted.has(cause)) await options.stopStarted?.(session, true);
     try { await sessions?.stop({ kind: 'user' }, { id: session }); }
     finally {
       // Not before: its commands may still wind down, and the next exclusive one would start beside them.
@@ -135,10 +138,18 @@ export function steps(options: RunOptions, parts: RunParts, cleanup: (session: s
     stopEpoch.set(wi, (stopEpoch.get(wi) ?? 0) + 1);
     look(wi);
     if (session) {
-      const held = guard.held(wi);
-      await close(session, 'stopped');
-      if (guard.get(wi).session === session) await guard.apply(wi, { kind: 'step.ended', session, cause: 'stopped', ...held })
-        .catch(error => { if (guard.get(wi).session === session) throw error; });
+      const stopped = stopping.get(session) ?? (async () => {
+        await options.stopStarted?.(session);
+        const held = guard.held(wi);
+        await close(session, 'stopped', true);
+        if (guard.get(wi).session === session) await guard.apply(wi, { kind: 'step.ended', session, cause: 'stopped', ...held })
+          .catch(error => { if (guard.get(wi).session === session) throw error; });
+      })().finally(() => stopping.delete(session));
+      stopping.set(session, stopped);
+      await stopped;
+    } else {
+      const last = guard.ledger(wi).findLast(({ change }) => change.kind === 'step.started' || (change.kind === 'step.ended' && change.cause === 'station_restart'))?.change;
+      if (last?.kind === 'step.ended') await options.stopStarted?.(last.session);
     }
     await script.stop(wi);
     await guard.stopAll(wi, 'stopped');
@@ -194,9 +205,10 @@ export function steps(options: RunOptions, parts: RunParts, cleanup: (session: s
   async function stepText(run: Run, ctx: ReturnType<typeof stepContext>, step: string, round: number,
     ruleText: string | undefined, context?: string, wakeFrom?: string, language?: string) {
     const read = (name: string) => readFileSync(join(ctx.lane, name), 'utf8');
+    const brief = read(ctx.spec.brief!), named = ctx.params.filter(([name]) => brief.includes(name!));
     const body = [`${run.wi} · ${step}@${round}`, parts.opening(),
       '还没轮到你时：可以读、跑检查、回信、建自己的检出目录、写自己的 `artifacts/` 记录；不改被审的代码，不提交。',
-      read('LANE.md'), read(ctx.spec.brief!), ...await parts.background(run, step), ruleText, `Handoffs: ${join(ctx.cwd, 'handoff.md')}`, context].filter(Boolean).join('\n\n');
+      read('LANE.md'), brief, named.length && `这一步的参数，以它为准：\n${named.map(([name, value]) => `- $${name}：${value}`).join('\n')}`, ...await parts.background(run, step), ruleText, `Handoffs: ${join(ctx.cwd, 'handoff.md')}`, context].filter(Boolean).join('\n\n');
     const head = [wakeFrom && `还没正式轮到你，是 ${wakeFrom} 的消息叫醒了你。`,
       language && (language === 'zh' ? 'Language: Simplified Chinese (zh-CN).' : 'Language: English.')].filter(Boolean).join('\n\n');
     return head ? `${head}\n\n${body}` : body;
@@ -473,5 +485,6 @@ export function steps(options: RunOptions, parts: RunParts, cleanup: (session: s
     });
   }
   const undelivered = (session: string) => issued.get(session)?.stopBrief !== undefined;
-  return { undelivered, step, stop, ended, close, release, acquireSlot, takeBrief, wake, withSteps, notSkipped };
+  const dispatched = (session: string) => issued.has(session) && !stopping.has(session) && (guard.view(session)?.round ?? 0) > 0;
+  return { undelivered, dispatched, step, stop, ended, close, release, acquireSlot, takeBrief, wake, withSteps, notSkipped };
 }

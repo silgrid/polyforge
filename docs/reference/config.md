@@ -205,7 +205,7 @@ defaults.
 
 A file that is not JSON, has an unknown key or a bad value is `DAEMON-414`
 naming the file: that project claims no ticket until the file is right again,
-while running tickets and other projects go on. The 运行态 panel keeps the
+while running tickets and other projects go on. The 在跑的工作流 panel keeps the
 project's tab and names the reason and the file; Settings › AIHub › 项目 lists
 the unknown keys and removes them on request (the rest is written back
 unchanged).

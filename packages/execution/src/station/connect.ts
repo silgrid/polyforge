@@ -57,6 +57,8 @@ export interface StationWiring {
   answerQuestion(hub: string, id: string, text: string): Promise<unknown>;
   office?: Pick<PostOffice, 'attach' | 'detach' | 'faces' | 'starting' | 'receive' | 'sync'>;
   progress?: Pick<Progress, 'agents' | 'letters'>;
+  waitsFor?(session: string): string[];
+  stopStarted?(session: string, whenItCan?: true): Promise<unknown>;
   liaison?: Pick<Liaison, 'settle' | 'scan'>;
   threshold(): number;
 }
@@ -228,6 +230,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
       starts.cancel(wi);
       claims.forget(wi);
     },
+    waitsFor: station.waitsFor, stopStarted: station.stopStarted,
     stepServices: productionSteps({ root, guard, hub: client, message: (id, project) => mailbox.ownerMessage({ hub, project }, id) }),
     questions: wi => mailbox.questions({ hub, project: guard.get(wi).lane.project }, wi),
     dispatch(wi, step) {

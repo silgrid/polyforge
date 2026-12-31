@@ -45,7 +45,7 @@ const urlTransform: NonNullable<Options['urlTransform']> = (url, key) => {
 const nodeText = (node: ElementContent): string => node.type === 'text' ? node.value : node.type === 'element' ? node.children.map(nodeText).join('') : '';
 
 
-export const WorkRefs = createContext<{ project?: string; named?: RegExp; open: (ref: string) => void } | undefined>(undefined);
+export const WorkRefs = createContext<{ project?: string; named?: RegExp; open: (ref: string) => void; run?: (wi: string) => void } | undefined>(undefined);
 
 function WorkRef({ reference, children }: { reference: string; children?: ReactNode }) {
   const refs = useContext(WorkRefs);

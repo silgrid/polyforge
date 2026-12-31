@@ -1,22 +1,24 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
-import type { ReactNode, RefObject } from 'react';
-import type { CardRow } from '@polyforge/contract';
-import { formatDuration, type OpenWorkItem } from '@polyforge/ui/kit/browser';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { RefObject } from 'react';
+import { errorText, isRunID, runRow, type CardRow } from '@polyforge/contract';
+import { dateMinute, formatDuration, type OpenWorkItem } from '@polyforge/ui/kit/browser';
 import { Icon, RailMenu } from '@polyforge/ui/kit/components';
-import { ButlerAsk, type WorkLabels } from './ButlerAsk.tsx';
+import { SafeSessionMarkdown } from '@polyforge/ui/kit/components';
+import { continueRun, stopRun } from '@polyforge/ui/workflow';
+import { Asks, type WorkLabels } from './ButlerAsk.tsx';
 import { restartButler, type ButlerPending } from './butler-client.ts';
 import { useRun } from './LivePanels.tsx';
 import { RetryButton } from './RetryButton.tsx';
 import { readRun } from './run-client.ts';
 import { stateIcon, stateText, stepWord } from './run-steps.ts';
-import { cardRef, cardTitle, moveInRow } from './RunCards.tsx';
+import { cardRef, cardTitle, moveInRow, runnerOf } from './RunCards.tsx';
 import { runEnded, useRunSteps, useTicketWords, type RenderStep, type RunSnapshot, type RunTicketButler } from './RunView.tsx';
 import { TicketWordsContext } from '@polyforge/ui/session/pane';
 import { dispatchClient } from './dispatch-client.ts';
 import { StepFlyout } from './StepFlyout.tsx';
 import { StepSettings, useStepSettingsRead, type StepModels } from './StepSettings.tsx';
 import { StoppedElsewhere } from './StoppedElsewhere.tsx';
-import { useAnswers, type Answers } from './useAnswers.ts';
+import { useAnswers } from './useAnswers.ts';
 import { useTicketButler } from './useTicketButler.ts';
 import './run-view.css';
 import './ticket-conversation.css';
@@ -30,7 +32,6 @@ type StepParts = {
 };
 
 const MoreIcon = () => <Icon name="more" />;
-const composerOf = (root: HTMLElement | null) => root?.querySelector<HTMLTextAreaElement>('.session-composer textarea');
 export const stepCell = (root: HTMLElement | null, step: string) =>
   root?.querySelector<HTMLElement>(`.run-conv-steps [data-step="${CSS.escape(step)}"]`);
 
@@ -39,9 +40,9 @@ function Steps({ snapshot, wi, profile, labels, models, renderStep, phone, panel
 }) {
   const strip = useRef<HTMLDivElement>(null);
   const client = useMemo(() => dispatchClient(wi, profile), [wi, profile]);
-  const settings = useStepSettingsRead(client);
+  const settings = useStepSettingsRead(client, !isRunID(wi));
   const view = useRunSteps(snapshot, settings);
-  const waitingId = snapshot.run.awaiting === 'owner' ? view.defaultStep : undefined;
+  const waitingId = snapshot.run.awaiting === 'owner' && !snapshot.run.held ? view.defaultStep : undefined;
   useLayoutEffect(() => {
     const box = strip.current!, now = view.defaultStep && stepCell(box.parentElement, view.defaultStep);
     if (now) box.scrollLeft = now.offsetLeft - (box.clientWidth - now.offsetWidth) / 2;
@@ -50,116 +51,103 @@ function Steps({ snapshot, wi, profile, labels, models, renderStep, phone, panel
   return <>
     <div ref={strip} className="run-conv-steps" role="group" aria-label="步骤" onKeyDown={moveInRow}>{view.steps.map(step => {
       const waiting = step.id === waitingId, back = step.reworks > 0 && step.state !== 'done';
-      const note = waiting ? '等你' : step.word ? step.word : step.state === 'skipped' ? '跳过' : back ? `退回 ${step.reworks} 次`
-        : step.durationMs === undefined ? stepWord(step) ?? stateText[step.state] : formatDuration(step.durationMs, true);
+      const awake = step.state === 'running' && step.id !== view.running, waits = step.id === view.running && snapshot.members?.waits;
+      const word = awake && step.word === '处理来信' ? '醒着' : waits ? `等 ${waits} 个子 agent` : stepWord(step);
+      const note = waiting ? '等你' : awake || waits || step.word ? word : step.state === 'skipped' ? '跳过' : back ? `退回 ${step.reworks} 次`
+        : step.durationMs === undefined || step.state === 'stopped' ? word ?? stateText[step.state] : formatDuration(step.durationMs, true);
       const name = labels.stepLabel(step.id);
-      return <button key={step.id} type="button" className="run-step-tab" data-step={step.id} data-state={step.state} data-waiting={waiting ? 'owner' : undefined}
+      return <button key={step.id} type="button" className="run-step-tab" data-step={step.id} data-state={awake ? 'awake' : step.state} data-waiting={waiting ? 'owner' : undefined}
         aria-haspopup="dialog" aria-expanded={step.id === shown}
-        aria-label={[name, waiting ? '停下等你' : stepWord(step) ?? stateText[step.state], step.reworks > 0 && `退回 ${step.reworks} 次`, '看这一步的会话'].filter(Boolean).join('，')}
+        aria-label={[name, waiting ? '停下等你' : word ?? stateText[step.state], step.reworks > 0 && `退回 ${step.reworks} 次`, '看这一步的会话'].filter(Boolean).join('，')}
         onClick={() => onStep(step.id === shown ? undefined : step.id)}>
         <span className="run-step-dot" aria-hidden="true">{stateIcon(step.state, waiting)}</span>
         <strong>{name}</strong>
-        <small data-back={back && !waiting && !step.word || undefined}>{note}</small>
+        <small data-back={back && !waiting && !word || undefined}>{note}</small>
       </button>;
     })}</div>
     {open && <StepFlyout step={open} run={openRun!} ledger={snapshot.ledger}
       waiting={open.id === waitingId} labels={labels} catalogs={models?.catalogs} renderStep={renderStep}
-      settings={runEnded(snapshot.run) ? undefined
+      settings={runEnded(snapshot.run) || isRunID(wi) ? undefined
         : <StepSettings client={client} models={models} read={settings} step={open.id} readOnly={false} stepLabel={labels.stepLabel} sessionStep={openRun === 'session'} />}
       anchor={panel} phone={phone} opener={() => stepCell(panel.current, open.id)} onClose={() => onStep(undefined)} />}
   </>;
 }
 
-function Asks({ answers, labels, alone, reveal, onSpeak }: {
-  answers: Answers; labels: WorkLabels; alone: boolean;
-  reveal: RefObject<boolean>; onSpeak?: (question: string) => void;
-}) {
-  const box = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const ask = box.current?.querySelector('[data-ask-id]'), thread = ask?.closest('.session-thread');
-    if (reveal.current && ask && thread) thread.scrollTop += ask.getBoundingClientRect().top - thread.getBoundingClientRect().top - 12;
-    reveal.current = false;
-  }, [reveal]);
-  const { open, answered, give, stopped, waiting } = answers;
-  const rows: { item: ButlerPending; label?: string }[] = [...answered, ...open.map(item => ({ item }))];
-  return <div ref={box} className="run-conv-asks">
-    {rows.sort((a, b) => a.item.at.localeCompare(b.item.at)).map(({ item, label }) => <ButlerAsk key={item.id} item={item} answered={label}
-      inline={{ stopped: waiting }} alone={alone} onSpeak={onSpeak && (() => onSpeak(item.id))} stepLabel={labels.stepLabel}
-      onAnswer={({ id, label: words }) => give(item.id, id || undefined, { item, label: words })} />)}
-    {stopped && <p className="run-conv-stopped">票停着等你。{!alone && '告诉票管家怎么做，它就接着跑。'}</p>}
-  </div>;
-}
-
-export function TicketConversation({ row, asks, onAnswered, onBack, onOpenWorkItem, ticketButler, ...steps }: StepParts & {
+export function TicketConversation({ row: card, asks, onAnswered, onBack, onOpenWorkItem, ticketButler, ...steps }: StepParts & {
   row: CardRow; asks: readonly ButlerPending[];
   onAnswered: () => void;
   onBack?: () => void;
   onOpenWorkItem?: OpenWorkItem;
   ticketButler?: RunTicketButler;
 }) {
-  const { profile, project } = row, wi = row.wi!, { labels } = steps;
+  const { profile, project } = card, wi = card.wi!, { labels } = steps, run = isRunID(wi);
   const root = useRef<HTMLElement>(null), body = useRef<HTMLDivElement>(null);
   const read = useCallback((hub: string, id: string, signal: AbortSignal) => readRun(project, hub, id, signal), [project]);
-  const { known, snapshot, error } = useRun(profile, wi, read);
   const butler = useTicketButler(profile, project, wi, ticketButler);
-  const answers = useAnswers({ wi, asks, snapshot, onAnswered });
-  const reveal = useRef(asks.length > 0);
+  const { running, target, session, sessionError } = butler;
+  const { known, snapshot, error } = useRun(profile, wi, read, session?.id), about = snapshot?.about;
+  const row = about && !card.goal ? runRow(about) : card, name = runnerOf(row);
+  const asking = useAnswers({ hub: profile, project, wi, slug: row.slug, asks, snapshot, session: session?.id, onAnswered });
+  const [moving, setMoving] = useState<{ busy?: true; error?: string }>({});
   useEffect(() => { if (onBack) root.current?.querySelector<HTMLElement>('.run-conv-back')?.focus(); }, []);
 
-  const { running, target, session, sessionError } = butler;
-  const down = running?.state === 'stopped' || running?.state === 'no-model';
-  const starting = running?.state === 'starting' || running?.state === 'restarting';
-  const opening = !butler.read || (Boolean(target) && !session && !sessionError);
-  const shown = !down && !starting && session;
-  const { question, open, answered, stopped, onAnswer } = answers;
-  const alone = !shown || shown.archived;
-  const end = (open.length > 0 || answered.length > 0 || stopped)
-    && <Asks answers={answers} labels={labels} alone={alone} reveal={reveal}
-      onSpeak={alone ? undefined : id => { answers.choose(id); composerOf(root.current)?.focus(); }} />;
+  const down = (running?.state === 'stopped' || running?.state === 'no-model') && (!run || running.reason !== undefined);
+  const starting = !down && !asking.stopped && running && (running.state !== 'running' || !running.sessionId);
+  const opening = !butler.read || (Boolean(target?.sessionId) && !session && !sessionError);
+  const over = snapshot !== undefined && runEnded(snapshot.run), held = about?.state === 'stopped';
   const settle = () => { if (document.activeElement === document.body) body.current?.focus({ preventScroll: true }); };
   const reread = async () => { onAnswered(); await butler.reload(); requestAnimationFrame(settle); };
-  const hint = down || starting ? '票管家起来后才能发消息' : !opening && !shown && (sessionError || butler.read?.error) ? '会话没读到，现在不能发消息'
-    : row.status === 'stuck' || (stopped && !question) ? '告诉票管家接下来怎么做'
-    : question ? '也可以直接打字回答' : '给票管家发消息';
-  const title = cardTitle(row), words = useTicketWords(snapshot, title, labels);
-  return <TicketWordsContext value={words}><section ref={root} className="run-conv" aria-label="票管家对话">
+  async function move(act: typeof stopRun) {
+    setMoving({ busy: true });
+    try { await act(wi); setMoving({}); } catch (failure) { setMoving({ error: errorText(failure) }); }
+  }
+  const hint = asking.slots.placeholder ?? (row.status === 'stuck' ? `告诉${name}接下来怎么做` : `和${name}说话…`);
+  const title = cardTitle(row), ref = cardRef(row), words = useTicketWords(snapshot, title, labels);
+  const starter = row.opener ? ticketButler?.starter?.(row.opener) : undefined, starterName = starter?.title ?? about?.openerName;
+  const result = over && about && <section className="run-result" data-state={about.state}>
+    <h4>{about.state === 'failed' ? '没做成' : '结果'}</h4>{about.why && <p>{about.why}</p>}
+    {about.result && <><h5>最后一次交接</h5><SafeSessionMarkdown text={about.result} /></>}</section>;
+  return <TicketWordsContext value={words}><section ref={root} className="run-conv" aria-label={`${name}对话`}>
     <header className="run-conv-head">
       {onBack && <button type="button" className="run-icon-button run-conv-back" data-tap="wide" aria-label="返回卡片列表" onClick={onBack}>‹</button>}
-      <div className="run-conv-who"><b title={cardRef(row)}>{cardRef(row)}</b>{labels.workStatus({ value: row.status })}</div>
+      <div className="run-conv-who"><b title={ref}>{ref}</b>{labels.workStatus({ value: !over ? row.status : snapshot.run.status === 'fail' ? 'failed' : 'done', wi })}</div>
       <div className="run-conv-tools">
-        <button type="button" className="run-icon-button" data-tap="wide" aria-label="重启票管家" title={butler.restarting.busy ? '正在重启…' : '重启票管家'}
-          disabled={!running || down || starting || opening || butler.restarting.busy} onClick={() => void butler.restart().then(() => requestAnimationFrame(settle))}>
-          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"
-            strokeLinejoin="round" aria-hidden="true"><path d="M13.2 8A5.2 5.2 0 1 1 11.4 4.1M11.6 1.6v2.7H8.9" /></svg></button>
-        {onOpenWorkItem && <button type="button" className="shell-button" data-tap onClick={() => onOpenWorkItem(wi, row)}>打开工单</button>}
-        <RailMenu button label="更多操作" icon={MoreIcon} onOpen={() => void butler.reload()} items={[{ label: '公开给队友', checked: running?.public === true, disabled: !running?.sessionId,
-          run: () => void butler.publish(running!.sessionId!, !running!.public) }]} />
+        {ticketButler?.onOpen && <button type="button" className="shell-button" data-tap disabled={!session}
+          onClick={() => ticketButler.onOpen!({ ...session!, title: `${name} · ${run ? wi : ref}` })}>打开会话</button>}
+        {run ? snapshot && !over && !asking.question && <button type="button" className="shell-button" data-tap disabled={moving.busy}
+          onClick={() => void move(held ? continueRun : stopRun)}>{held ? '接着跑' : '停住'}</button>
+          : onOpenWorkItem && <button type="button" className="shell-button" data-tap onClick={() => onOpenWorkItem(wi, row)}>打开工单</button>}
+        <RailMenu button label="更多操作" icon={MoreIcon} onOpen={() => void butler.reload()} items={[
+          { label: `重启${name}`, disabled: !running || down || starting || opening || held || butler.restarting.busy, run: () => void butler.restart().then(() => requestAnimationFrame(settle)) },
+          { label: '公开给队友', checked: running?.public === true, disabled: !running?.sessionId,
+            run: () => void butler.publish(running!.sessionId!, !running!.public) }]} />
       </div>
       <h2 title={title}>{title}</h2>
+      {(run || starterName) && <p className="run-conv-from">{!starterName ? row.opener ? '会话里开的' : '从「工作流」页开的'
+        : <>会话「{starter ? <button type="button" className="session-link" onClick={starter.open}>{starterName}</button> : starterName}」开的</>}{about && ` · ${dateMinute(about.at)}`}</p>}
       {row.reason && !down && <p className="run-conv-reason">{row.reason}</p>}
     </header>
     {snapshot && <Steps snapshot={snapshot} wi={wi} profile={profile} {...steps} />}
-    {[error, butler.read?.error && `无法读取票管家：${butler.read.error}`, butler.restarting.error, butler.publishError].map(text => text
+    {[error, butler.read?.error && `无法读取${name}：${butler.read.error}`, butler.restarting.error, butler.publishError, moving.error].map(text => text
       && <p key={text} className="run-error run-conv-error" role="alert">{text}</p>)}
-    <div ref={body} className="run-conv-body" tabIndex={-1} data-keyboard-slide={shown ? '' : undefined}>{shown && ticketButler
-      ? ticketButler.renderSession(shown, { transcriptEnd: end, onAnswer, placeholder: hint, beforeComposer: onAnswer
-        && <p className="run-muted run-answer-note" role="status" data-slide="input">在这里发出的话是正式答复{question && `，答的是「${question.title}」`}。</p> })
-      : <>
-        <div className="run-conv-log">
-          {down ? <div className="run-conv-down" role="alert"><strong>票管家没起来</strong><p>{running?.reason ?? row.reason}</p>
-            <RetryButton name="票管家" run={() => restartButler(profile, project, wi)} onDone={reread} /></div>
-            : starting ? <p className="run-conv-wait" role="status"><i aria-hidden="true" />正在启动票管家…</p>
-            : opening ? <><p className="run-conv-wait" role="status"><i aria-hidden="true" />正在打开票管家会话…</p>
+    <div ref={body} className="run-conv-body" tabIndex={-1} data-keyboard-slide={session ? '' : undefined}>
+      <h3 className="run-conv-name">{name}</h3>
+      {down ? <div className="run-conv-down" role="alert"><strong>{name}没起来</strong><p>{running?.reason ?? row.reason}</p>
+        <RetryButton name={name} run={() => restartButler(profile, project, wi)} onDone={reread} /></div>
+        : starting && <p className="run-conv-wait" role="status"><i aria-hidden="true" />正在启动{name}…</p>}
+      {session && ticketButler ? ticketButler.renderSession(session, { ...asking.slots, placeholder: hint,
+        beforeComposer: <Asks asking={asking} session={session.id} />,
+        transcriptEnd: result })
+        : <div className="run-conv-log">
+          {starting || down ? null
+            : opening ? <><p className="run-conv-wait" role="status"><i aria-hidden="true" />正在打开{name}的会话…</p>
               <div className="run-conv-bones" aria-hidden="true"><i /><i /><i /></div></>
-            : sessionError ? <p className="run-error" role="alert">无法打开票管家会话：{sessionError}</p>
+            : sessionError ? <p className="run-error" role="alert">无法打开{name}的会话：{sessionError}</p>
             : row.waiting ? <p role="status">{row.waiting === 'waiting' ? '排队中，等空位' : '正在开跑'}</p>
-            : known && !snapshot ? row.status === 'parked' ? <StoppedElsewhere profile={profile} wi={wi} /> : <p role="status">本机没有此工单的运行记录，没有可读的执行步骤。</p>
-            : <p className="run-muted">票管家会话还没开始</p>}
-          {!starting && !opening && end}
-        </div>
-        <form className="run-conv-composer"><textarea aria-label="消息" placeholder={hint} disabled />
-          <button type="submit" className="primary" data-tap aria-label="发送" disabled>↑</button></form>
-      </>}
+            : known && !snapshot ? row.status === 'parked' ? <StoppedElsewhere profile={profile} wi={wi} /> : <p role="status">本机没有{run ? ` ${wi} ` : '此工单的'}运行记录，没有可读的执行步骤。</p>
+            : <p className="run-muted">{name}的会话还没开始</p>}
+          {!opening && <Asks asking={asking} />}{result}
+        </div>}
     </div>
   </section></TicketWordsContext>;
 }

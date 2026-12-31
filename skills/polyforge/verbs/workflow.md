@@ -40,7 +40,7 @@ write to each other: one whose turn has not come is woken by the letter and may 
   session that runs it and say it there: while it waits or is stopped, his words answer it or take it on.
 - `stop` holds a run: no letter and no restart moves it until `continue`, whose `--text` reaches
   the session that decides, and letters to that session wait until then. A run stopped with a question
-  open still needs the answer. A run that ended cannot be continued.
+  open still needs the answer: its state stays `waiting`. A run that ended cannot be continued.
 - `continue` from another session makes that session the run's opener: later letters come to it.
   A running step goes on undisturbed.
 - `pf run show`, `check`, `evidence` and `stop` take a run's id where a ticket's goes. `pf run stop`

@@ -132,7 +132,7 @@ test('a watch whose stream was cut mid-reply catches up with exactly what it mis
   const view = { key: f.key, id: f.id, watch: 'view' };
   assert.deepEqual(await f.ws.call('watch', view), { ok: true, value: undefined });
   await f.packetsUntil(0, packet => packet.event.type === 'connected');
-  assert.deepEqual(await f.ws.call('send', { ...view, text: 'hold', requestId: 'hold-1' }), { ok: true, value: undefined });
+  assert.deepEqual(await f.ws.call('send', { ...view, text: 'hold', requestId: 'hold-1' }), { ok: true, value: { success: true } });
   await f.packetsUntil(0, packet => packet.event.type === 'message');
   f.turn.emit!(delta('a'));
   await f.packetsUntil(0, packet => packet.event.type === 'delta');
@@ -170,7 +170,7 @@ test('a send whose answer was lost after the host ran it is AnswerLost; sent aga
     await f.ws.call('watch', { ...view, resume: true });
     await f.packetsUntil(0, packet => packet.event.type === 'connected' && packet !== f.packets[0]);
   }
-  assert.deepEqual(await f.ws.call('send', { ...view, text: 'only once', requestId: 'send-1', retry: true }), { ok: true, value: undefined });
+  assert.deepEqual(await f.ws.call('send', { ...view, text: 'only once', requestId: 'send-1', retry: true }), { ok: true, value: { success: true } });
   assert.deepEqual(f.proxy.log.filter(row => row.method === 'POST' && row.url === `/api/agent/${f.id}`).map(row => row.replayed), [false, true]);
   assert.deepEqual(await f.userMessages(), ['only once']);
 });

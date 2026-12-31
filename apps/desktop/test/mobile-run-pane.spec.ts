@@ -4,7 +4,7 @@ import type { Page } from '@playwright/test';
 import { button, expectFinger, expectTaps, missed } from './finger-target.ts';
 import { signIn } from './page-fixture.ts';
 import { cards as twinCards, openTwins, showSession, showTool } from './twin-world.ts';
-import { ask, at, broadcast, cardOf, catalogs, composer, conversation, expectCountCorners, filterOf, headOf, hubRows, hubs, hubTab, hubWorld, longHistory, openPane, pane, pickProject, queueCard, queueWorld, shot, stepCell, stepFlyout, tool, toQueue, toRunning, wokenRun, world, writes } from './run-world.ts';
+import { ask, at, broadcast, cardOf, catalogs, composer, conversation, expectCountCorners, filterOf, headOf, hubRows, hubs, hubTab, hubWorld, longHistory, openPane, pane, panelTitle, pickProject, queueCard, queueWorld, shot, stepCell, stepFlyout, tool, toQueue, toRunning, wokenRun, world, writes } from './run-world.ts';
 
 test.describe.configure({ timeout: 60_000 });
 
@@ -56,14 +56,14 @@ test('手机上设置读不了的项目：两个页签都写原因和到电脑�
   }
 });
 
-test('the attention count sits at the top right of the 运行态 button, the running count at the bottom right', async ({ page }) => {
+test('the attention count sits at the top right of the 在跑的工作流 button, the running count at the bottom right', async ({ page }) => {
   await expectCountCorners(page);
 });
 
 test('the cards fill the screen; a project picked in its AIHub\'s menu filters them', async ({ page, request }) => {
   expect((await request.post('/__fixture/reset', { data: { butler: true, settings: { cells: [], harnessCatalogs: catalogs } } })).ok()).toBe(true);
   await signIn(page);
-  await expect(tool(page).locator('.shell-tool-attention-count')).toHaveText('3');
+  await expect(tool(page).locator('.shell-tool-attention-count')).toHaveText('2');
   await tool(page).click();
   const { width, height } = page.viewportSize()!;
   const box = (await pane(page).boundingBox())!;
@@ -168,7 +168,7 @@ test('点卡片进整页对话，步骤条在顶部；「‹」回到卡片页�
   const back = conversation(page).getByRole('button', { name: '返回卡片列表' });
   await expect(back).toBeFocused();
   await expect(pane(page).getByRole('region', { name: '运行卡片' })).toBeHidden();
-  await expect(pane(page).getByRole('tab')).toBeHidden();
+  await expect(panelTitle(page, '在跑的工作流')).toBeHidden();
   const [panel, page0, cell] = await Promise.all([pane(page).boundingBox(), conversation(page).boundingBox(), stepCell(page, '构建').boundingBox()]);
   expect(Math.abs(page0!.y - panel!.y)).toBeLessThanOrEqual(1);
   expect(page0!.height).toBeGreaterThanOrEqual(panel!.height - 1);
@@ -180,7 +180,7 @@ test('点卡片进整页对话，步骤条在顶部；「‹」回到卡片页�
   expect(await composer(page).evaluate(box => parseFloat(getComputedStyle(box).fontSize))).toBeGreaterThanOrEqual(16);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
   await ask(conversation(page), /冒烟测试/).getByRole('button', { name: '按建议：跑一遍' }).tap();
-  await expect(ask(conversation(page), /冒烟测试/)).toHaveText('已回答：跑一遍');
+  await expect(ask(conversation(page), /冒烟测试/)).toHaveCount(0);
   await back.tap();
   await expect(conversation(page)).toHaveCount(0);
   await expect(cardOf(page, 'polyforge#500')).toBeFocused();
@@ -193,7 +193,7 @@ test('手机上提问里很长的链接换行，不出屏幕', async ({ page }) 
   const box = ask(conversation(page), /看一下/);
   await expect(box).toBeVisible();
   await expect.poll(() => box.evaluate(node => {
-    const log = node.closest('.session-thread')!;
+    const log = node.closest('.run-asks')!;
     return [node.getBoundingClientRect().right <= innerWidth, node.scrollWidth - node.clientWidth, log.scrollWidth - log.clientWidth];
   })).toEqual([true, 0, 0]);
 });
@@ -234,7 +234,8 @@ test('手机上审单元时审查也亮着，点开是它的会话', async ({ pa
   await openPane(page, world({ wi: 'wi_a' }));
   await cardOf(page, 'polyforge#500').tap();
   const review = stepCell(page, '审查'), word = review.locator('small');
-  for (const cell of [stepCell(page, '构建'), review]) await expect(cell).toHaveAttribute('data-state', 'running');
+  await expect(stepCell(page, '构建')).toHaveAttribute('data-state', 'running');
+  await expect(review).toHaveAttribute('data-state', 'awake');
   await expect(word).toHaveText('在审单元');
   const [cell, text] = [(await review.boundingBox())!, (await word.boundingBox())!];
   expect(text.x).toBeGreaterThanOrEqual(cell.x);
@@ -269,7 +270,7 @@ test('正在看的票结束了：回到卡片页，写它已结束 @phone-390-on
   await cardOf(page, 'sandbox#600').tap();
   cards = [{ ...cards[0]!, status: 'draft', group: 'queue' }];
   await broadcast(page);
-  const moved = pane(page).getByRole('status').filter({ hasText: 'sandbox#600 不在跑了，在「队列」里' });
+  const moved = pane(page).getByRole('status').filter({ hasText: 'sandbox#600 不在跑了，在「票队列」里' });
   await expect(moved).toBeVisible();
   await toQueue(page);
   await toRunning(page);
@@ -281,10 +282,10 @@ test('正在看的票结束了：回到卡片页，写它已结束 @phone-390-on
   cards = [draft!];
   await broadcast(page);
   await expect(moved).toBeVisible();
-  await pane(page).getByRole('button', { name: '关闭运行态' }).tap();
+  await pane(page).getByRole('button', { name: /^关闭(在跑的工作流|票队列)$/ }).tap();
   await expect(pane(page)).toBeHidden();
   await tool(page).tap();
-  await expect(pane(page).getByText('现在没有在跑的票')).toBeVisible();
+  await expect(pane(page).getByText('现在没有在跑的')).toBeVisible();
   await expect(moved).toHaveCount(0);
 });
 
@@ -332,7 +333,7 @@ test('队列：开聊把话填进会话，确认只提交一次；按钮高 32�
 
 test('队列是空的 @phone-390-only', async ({ page }) => {
   await openPane(page, { ...queueWorld(), cards: [] });
-  const go = pane(page).getByRole('button', { name: '去「队列」' });
+  const go = pane(page).getByRole('button', { name: '去「票队列」' });
   await expectFinger(go, button);
   await go.tap();
   await expect(pane(page).getByText('没有还没开跑的工单')).toBeVisible();
@@ -347,8 +348,7 @@ test('same-named projects fit @phone-390-only', async ({ page }) => {
   };
   const notice = page.locator('.work-notice');
   await openTwins(page);
-  await showTool(page, '运行态');
-  await pane(page).getByRole('tab', { name: /^队列/ }).click();
+  await showTool(page, '票队列');
   const refs = pane(page).locator('.queue-card b');
   await expect(refs).toHaveText(['shop#12 · team', 'shop#12 · lab', 'legacy#1']);
   await whole(refs);
@@ -359,7 +359,7 @@ test('same-named projects fit @phone-390-only', async ({ page }) => {
   await whole(notice);
   await shot(page, 'twins-disabled');
   await showSession(page, /elsewhere/, '随便问问');
-  await tool(page).click();
+  await tool(page, '票队列').click();
   await page.getByRole('button', { name: 'shop#12', exact: true }).first().click();
   await expect(notice.getByRole('button')).toHaveText(['team', 'lab']);
   await whole(notice);
@@ -368,11 +368,11 @@ test('same-named projects fit @phone-390-only', async ({ page }) => {
   const named = twinCards.filter(card => card.profile === 'lab').map(card => ({ ...card, key: `${card.key}:long`, profile: long }));
   await openPane(page, { analyses: [], runs: {}, rows: hubRows([{ name: 'team', projects: ['shop'] }, { name: long, projects: ['shop'] }]),
     cards: [...named, { ...named[0]!, key: 'running', group: 'running', status: 'running' }] }, [], [{ name: 'team', projects: ['shop'] }, { name: long, projects: ['shop'] }]);
-  for (const tab of [/^运行态/, /^队列/]) {
-    await pane(page).getByRole('tab', { name: tab }).click();
+  for (const [name, show] of [['running', toRunning], ['queue', toQueue]] as const) {
+    await show(page);
     const names = pane(page).locator('.run-card b:visible, .queue-card b:visible');
     await expect(names.first()).toContainText(long);
     await whole(names);
-    await shot(page, `twins-long-${String(tab).includes('队列') ? 'queue' : 'running'}`);
+    await shot(page, `twins-long-${name}`);
   }
 });

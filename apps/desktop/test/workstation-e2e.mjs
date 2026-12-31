@@ -933,11 +933,11 @@ async function run() {
     console.log('PASS browser reads the session file tree, previews an authorized file, and inserts its reference');
 
     assert.equal((await page.request.get(`${origin}/api/memory?profile=memory-e2e&project=another-project`)).status(), 403);
-    await page.getByRole('button', { name: '运行态', exact: true }).click();
-    await check(page.getByRole('complementary', { name: '运行态', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: '在跑的工作流', exact: true }).click();
+    await check(page.getByRole('complementary', { name: '在跑的工作流', exact: true })).toBeVisible();
     await page.getByRole('button', { name: '记忆', exact: true }).click();
     await check(page.getByRole('heading', { name: '记忆', exact: true })).toBeVisible();
-    await check(page.getByRole('complementary', { name: '运行态', exact: true })).toHaveCount(0);
+    await check(page.getByRole('complementary', { name: '在跑的工作流', exact: true })).toHaveCount(0);
     const memoryScope = page.getByRole('group', { name: '数据范围', exact: true });
     await check(memoryScope.getByRole('combobox')).toHaveCount(0);
     await memoryScope.getByRole('button', { name: /^项目：/ }).click();
@@ -958,7 +958,7 @@ async function run() {
 
     await page.getByRole('button', { name: '工单入口', exact: true }).click();
     await check(page.getByRole('heading', { level: 1, name: '工单', exact: true })).toBeAttached();
-    await check(page.getByRole('complementary', { name: '运行态', exact: true })).toHaveCount(0);
+    await check(page.getByRole('complementary', { name: '在跑的工作流', exact: true })).toHaveCount(0);
     const workList = page.getByRole('region', { name: '工单列表', exact: true });
     await workList.getByRole('button', { name: /验证工单与运行侧栏/ }).click();
     const workDetail = page.getByRole('region', { name: '工单详情', exact: true });

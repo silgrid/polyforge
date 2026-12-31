@@ -45,7 +45,7 @@ function errorLine(error: unknown): string {
   return writeRefused(error) ? `主机拒绝了此设置：${error.message}` : errorText(error);
 }
 
-const readOnlyReason = '手机上的工单页只能看，要改请到「运行态」里点开这一步';
+const readOnlyReason = '手机上的工单页只能看，要改请到「在跑的工作流」里点开这一步';
 
 function NextRound({ row, posture, models, save, readOnly, onSaved, stepLabel, sessionStep }: {
   row: JobDispatchStep; posture: string; models?: StepModels;

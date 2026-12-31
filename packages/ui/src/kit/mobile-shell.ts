@@ -63,7 +63,7 @@ const shown = (element: Element) => element.checkVisibility({ visibilityProperty
 
 function closeDialog(doc: Document) {
   const top = [...doc.querySelectorAll('dialog')].filter(dialog => dialog.open && dialog.matches(':modal')).at(-1);
-  if (!top) return false;
+  if (!top || top.querySelector('[popover]:not(.desktop-toast):popover-open')) return false;
   if (top.dispatchEvent(new Event('cancel', { cancelable: true }))) top.close();
   return true;
 }

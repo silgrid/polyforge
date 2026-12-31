@@ -2,6 +2,7 @@ import { Fragment, useContext } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import type { Session } from '@polyforge/contract';
 import { useRefreshAsk } from '../refresh-ask.tsx';
+import { ThemeMenu } from '../ThemeMenu.tsx';
 import { SettingsVersionPopover } from '../settings/SettingsVersionPopover.tsx';
 import { PortsButton, PortsPopover } from '@polyforge/ui/files/shell';
 import { RailMenu } from '@polyforge/ui/kit/components';
@@ -17,7 +18,7 @@ import { Icon } from './ShellIcon.tsx';
 import { type useDesktop, workspaceTags } from '../useDesktop.tsx';
 
 export function SessionNavigation({ state, hostUpdate, updateMark }: { state: ReturnType<typeof useDesktop>; hostUpdate?: ReactNode; updateMark?: string }) {
-  const { restoring, layout, filter, setFilter, erasure, setShowArchived, phone, clientState, clientStore,
+  const { restoring, layout, filter, setFilter, erasure, setShowArchived, phone, theme, setTheme, clientState, clientStore,
     generalExpanded, setGeneralExpanded, workspacesExpanded, setWorkspacesExpanded, showFilter, setShowFilter, listError,
     mobileNav, filterInput, connection, loadWorkspaces, onConversationPage, memoryOpen, workItemsOpen,
     workflowsOpen, agentsOpen, aihubOpen, railFolded, foldRail, railTitle, workspaceState, workspaceIndex, removedWorkspaceTitle, root,
@@ -237,6 +238,7 @@ export function SessionNavigation({ state, hostUpdate, updateMark }: { state: Re
           title={foldLabel} aria-controls="session-navigation" onClick={() => foldRail(!railFolded)}>
           <Icon name={railFolded ? 'railUnfold' : 'railFold'} />{railFolded && updateMark && <HostUpdateDot mark={updateMark} />}</button>}
         <button type="button" className="shell-button shell-icon-button" aria-label="设置" title="设置" onClick={() => openSettings()}><Icon name="settings" /></button>
+        {phone && <ThemeMenu value={theme} onChange={setTheme} icon={Icon} />}
         {phone ? <PortsButton key={connection?.key ?? 'disconnected'} disabled={!connection} onClick={showPreview}
             onOrigin={setPreviewOrigin} icon={<Icon name="preview" />} />
           : <PortsPopover key={connection?.key ?? 'disconnected'} disabled={!connection} sessionTitle={sessionTitle}

@@ -47,7 +47,7 @@ import { FeedbackContext } from '../kit/feedback/context.ts';
 import type { Handover, HandoverChange } from './Handover.tsx';
 import { startedTitles } from './started-session.ts';
 import { useStartedWork } from './StartedSessions.tsx';
-import { heirOf } from './model/session-groups.ts';
+import { heirOf, readOnly as readOnlySession } from './model/session-groups.ts';
 import { resultNotice } from './notice-card.ts';
 import { reportPrompt } from './session-report.ts';
 import { onSessionReloaded, reloadSession } from './session-reload.ts';
@@ -64,10 +64,10 @@ const noTasks: readonly BackgroundTask[] = [];
 
 export function useSessionPane({ transport, session, connection, onSettled, onActivity, onToolEnd, onBeforeSend, composer, updateComposer, onFork, fork, onForgetFork, onHandover,
   sendKey = 'enter', showThinking = true, location, harnessChoice, onManageConnections, onNewSession, readOnly, record = false, landmark = 'region',
-  label = '当前会话', showLocation = true, onAnswer, placeholder, ticketInputs = false, goTo, onOpenSession }: PanelProps) {
+  label = '当前会话', showLocation = true, asked, placeholder, ticketInputs = false, goTo, onOpenSession }: PanelProps) {
   const { id } = session;
   const { key } = connection;
-  const workflow = session.kind === 'workflow';
+  const workflow = session.kind === 'workflow', closed = readOnlySession(session);
   const { harnessOf } = useContext(TicketWordsContext);
   const unavailable = record ? undefined : runtimeCapability(session.harness, connection.claude, connection.harnesses);
   const [cached] = useState(() => {
@@ -179,7 +179,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   }, [stopPending, status.running]);
 
   useEffect(() => {
-    const link = openLink({ transport, address: { key, id }, record, unavailable: Boolean(unavailable), cached, reply, activity,
+    const link = openLink({ transport, address: { key, id }, record, returns: Boolean(session.run), unavailable: Boolean(unavailable), cached, reply, activity,
       pendingNow, composerUpdate, notify, toolRuns, arrivals, keepPlace: () => scroll.keepPlace(),
       view: { setHistory, setLive, setReadFailure, setLoading, setPaging, setStatus, setLeaseKnown, setReady, setStreamError, setRetrying,
         setError, setDialogs, setDetail, setQueue, setUsage, setPaused, setStopPending, setStopOverdue, setTurnFailed, setWaitingSince,
@@ -201,10 +201,10 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   useEffect(() => onSessionReloaded(reloaded => { if (reloaded === id) void api.current?.reloaded(); }), [id]);
 
   const sessionOptions = useSessionOptions(transport, key, id, `${session.harness}\n${session.cwd}\n${workflow || ticketInputs}`,
-    !record && !unavailable && !session.archived, leaseKnown, status.running || status.awaiting);
+    !record && !unavailable && !closed, leaseKnown, status.running || status.awaiting);
   const catalogModels = sessionOptions.value?.catalog?.models ?? noCatalog;
   const runtimeModel = sessionOptions.value?.runtime.model;
-  const permissions = useSessionPermissions(id, !record && !unavailable && !session.archived && !workflow, status.running);
+  const permissions = useSessionPermissions(id, !record && !unavailable && !closed && !workflow, status.running);
   const outbox = sendQueue();
   const queued = useSyncExternalStore(outbox.subscribe, () => outbox.list(id));
   const queuedMessages = pending?.direct || pending?.harness ? queued.filter(entry => entry.requestId !== pending.requestId) : queued;
@@ -212,6 +212,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   const changing = pending?.phase === 'sending' && Boolean(pending.harness);
   const modelless = sessionOptions.noModels, noModels = modelless && !nextHarness;
   useEffect(() => { if (!pending) api.current?.freed(); }, [pending]);
+  useEffect(() => { if (queued.length) void api.current?.flush(); }, [queued]);
   const queuePanel = useRef<HTMLElement>(null);
   useEffect(() => {
     const show = () => {
@@ -223,13 +224,12 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     return outbox.onReveal(() => requestAnimationFrame(show));
   }, [outbox, id]);
   const offline = useSyncExternalStore(subscribeConnection, () => connectionSnapshot().down) || retrying || Boolean(streamError);
-  const [answering, setAnswering] = useState(false);
   const [preparing, setPreparing] = useState(false);
-  const canCompose = !answering && !preparing && !record && !unavailable && !session.archived && !loading && !status.awaiting && !attaching && !stopping &&
+  const canCompose = !preparing && !record && !unavailable && !closed && !loading && !status.awaiting && !attaching && !stopping &&
     !stopPending && !resuming && !sessionOptions.saving;
   const canSubmit = canCompose && !retrying && !streamError;
   const free = !pending && !queuedMessages.length;
-  const canSend = canCompose && !status.running;
+  const canSend = canCompose && (asked || !status.running);
   const canOperate = canSubmit && !status.running && leaseKnown && !dialogs.length && free;
   const forkAllowed = session.harness !== 'unknown' && harnessFacts[session.harness].features.fork;
   const canDeliver = canCompose && status.running;
@@ -245,26 +245,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     if (!picker || picker.disabled) toast('现在不能切换模型，请等会话空闲后再试。');
     else picker.click();
   }
-  async function submitAnswer(give: NonNullable<typeof onAnswer>) {
-    if (answering || !draft.trim()) return;
-    if (attaching || letter || attachments.length || references.length || mentions?.length) {
-      setError(`正式答复只收文字：请先移除${letter ? '来信、' : ''}附件${mentions?.length ? '、记忆引用和要联系的会话' : '和记忆引用'}。`);
-      return;
-    }
-    setAnswering(true);
-    setError('');
-    try {
-      await give(draft.trim());
-      updateComposer(current => ({ ...current, draft: current.draft === draft ? '' : current.draft, editing: undefined }));
-    } catch (failure) {
-      const reason = errorText(failure);
-      setError(reason);
-      const settled = () => setError(current => current === reason ? '' : current);
-      void (failure as { until?: Promise<unknown> }).until?.then(settled, settled);
-    } finally { setAnswering(false); }
-  }
   async function submit(delivery?: DeliveryMode, command?: string) {
-    if (onAnswer && command === undefined) return submitAnswer(onAnswer);
     const body = command ?? draft;
     const attached = Boolean(letter) || attachments.length > 0 || references.length > 0 || Boolean(mentions?.length);
     const own = builtinDraft(body, ownCommands);
@@ -287,6 +268,10 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     if (!(delivery ? canDeliver : canSend && !noModels && !switching) || (command === undefined && !hasDraft) || !api.current || sessionOptions.savingRef.current) return;
     const sent = { draft, letter, attachments, references, mentions, editing: delivery ? undefined : editing, harness: delivery || own ? undefined : composer.harness };
     const text = composeMessage((letter ?? '') + body, attachments, references, mentions);
+    if (asked && attachments.some(({ kind }) => kind === 'image')) {
+      setError('答复只能写字，请先移除图片。');
+      return;
+    }
     if (text.length > messageLimit) {
       setError('消息超过 100,000 字符，请缩短草稿或移除记忆引用。');
       return;
@@ -310,6 +295,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
       references: current.references === sent.references ? [] : current.references,
       mentions: current.mentions === sent.mentions ? undefined : current.mentions,
       editing: current.editing === sent.editing ? undefined : current.editing,
+      refused: undefined,
       harness: sent.harness ? undefined : current.harness,
     }));
     scroll.followEnd();
@@ -320,7 +306,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
 
   function enqueue(message: Pick<QueuedMessage, 'requestId' | 'text' | 'images' | 'kind' | 'editOf' | 'harness' | 'stops'>, restore: PendingDraft, again = false) {
     const direct = message.kind === 'prompt' && !offline && canSubmit && (free || again);
-    outbox.add({ ...message, session: id, state: 'held' }, again, restore, direct);
+    outbox.add({ ...message, session: id, state: 'held', ...(asked !== undefined && { asked }) }, again, restore, direct);
     void api.current?.flush();
   }
 
@@ -401,9 +387,9 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   }
 
   async function addAttachments(files: File[]) {
-    if (session.archived || !files.length) return;
-    if (onAnswer) {
-      setError('正式答复只收文字，附件没有加入。');
+    if (closed || !files.length) return;
+    if (asked) {
+      setError('答复只能写字，附件没有加入。');
       return;
     }
     if (adding.current || attaching) {
@@ -549,14 +535,14 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   const switching = unstarted && Boolean(harnessChoice?.busy);
   const backgroundWork = tasks.some(task => task.kind !== 'cron');
   const busyWhy = (action: string, stopsWork = false) =>
-    status.awaiting || dialogs.length || onAnswer ? sessionBusyText('awaiting-input', action)
+    status.awaiting || dialogs.length || asked ? sessionBusyText('awaiting-input', action)
     : offline ? '连接断了，连上后再试。'
     : status.running ? sessionBusyText('turn-running', action)
     : forkPhase === 'submitting' ? '正在创建新会话…'
     : !free ? '还有消息没发出去，发完再试。'
     : !canOperate ? sessionBusyText('session-busy', action)
     : stopsWork && backgroundWork ? sessionBusyText('background-work', action) : undefined;
-  const summaryRefusal = unavailable || session.archived || readOnly ? '此会话不能发消息'
+  const summaryRefusal = unavailable || closed || readOnly ? '此会话不能发消息'
     : busyWhy('总结') ?? (modelless || switching ? '现在不能发消息' : undefined);
   function summarize(): Promise<string | undefined> {
     if (summaryRefusal || !api.current) return Promise.resolve(undefined);
@@ -589,11 +575,11 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     current: nextHarness ?? harnessChoice.current, choose: id => updateComposer(current => ({ ...current, harness: id === session.harness ? undefined : id })),
     options: harnessChoice.options.map(option => option.id === session.harness ? { ...option, blocked: undefined } : { ...option, blocked: option.blocked ?? (editing ? '先取消编辑'
       : option.id === 'antigravity' && permissions.value?.requested.access.network === 'off' ? '这个会话不能联网，它做不到' : undefined) }) };
-  const composerOpen = !record && !unavailable && (!session.archived || status.running);
+  const composerOpen = !record && !unavailable && (!closed || status.running);
   const composerForm = useRef<HTMLFormElement>(null);
-  const menus = useComposerMenus({ transport, connectionKey: key, sessionId: id, draft, input, enabled: composerOpen && !session.archived,
+  const menus = useComposerMenus({ transport, connectionKey: key, sessionId: id, draft, input, enabled: composerOpen && !closed,
     canCreate: Boolean(onNewSession), canReload: reloadable(session.harness), slashes: !letter, phone, run: runCommand,
-    ...(!workflow && !onAnswer && { mention: (session: SessionMention) =>
+    ...(!workflow && !asked && { mention: (session: SessionMention) =>
       updateComposer(current => ({ ...current, mentions: addMention(current.mentions, session) })) }) });
   const latestActions = useRef({ editFrom, cancelEdit, onFork });
   useLayoutEffect(() => { latestActions.current = { editFrom, cancelEdit, onFork }; });
@@ -645,10 +631,10 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     messages, catalogModels, editable, forkable, fork, messageActions, canRetry, retry, restore, harness, working, turns, detailCard,
     shownDetail, messageLocks, started, handover, modelOut, nextModel, composer, updateComposer, onForgetFork, pickHarness, onManageConnections,
     readOnly, showLocation, unavailable, letter, attachments, references, mentions, attaching, editing, sending, stopPending, stopOverdue,
-    dialogs, tasks, error, usage, input, feedback, sessionOptions,
+    dialogs, tasks, error: error || composer.refused, usage, input, feedback, sessionOptions,
     noModels, permissions, queuedMessages, queuePanel, offline, canOperate, submit, dropQueued, retryQueued, cancelEdit,
     addAttachments, stop, canRefresh, refreshHistory, answer, state, needsConfirmation, summaryRefusal, summarize, forkPhase, showStop,
     known, stopping, stopDisabled, resume, resuming, resumeFailed, retrying, elsewhere, place, unstarted, switching, changing, nextHarness, composerOpen, composerForm, menus,
-    draft, hasDraft, canSend, canDeliver, answering, onAnswer, sendKey, placeholder, inputRef,
+    draft, hasDraft, canSend, canDeliver, asked, closed, sendKey, placeholder, inputRef,
     removeReference, removeMention, removeLetter, showThinking, landmark, record };
 }

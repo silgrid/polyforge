@@ -157,7 +157,7 @@ test('what cannot start an agent says why', { timeout: 30_000 }, async t => {
     assert.notEqual(code, 0);
     assert.match(stderr, words);
   };
-  await refused(undefined, ['--agent', '代码审查', '--text', '看'], /只有会话里能派智能体。/);
+  await refused(undefined, ['--agent', '代码审查', '--text', '看'], /只有会话里能派智能体、停派出去的会话。/);
   await refused(parent, ['--agent', '审查', '--text', '看'], /没有智能体「审查」。现在有：写代码（.*）；代码审查（只看不改，把问题列出来）；审方案（.*）；排查问题（.*）；写文档（.*）/);
   for (const args of [['--text', '看'], []]) await refused(parent, args, /写明 --agent 或 --harness。现在有：写代码（.*）；代码审查（.*）；审方案（.*）；排查问题（.*）；写文档（.*）。Harness：pi、claude、antigravity、codex/);
   for (const args of [['--agent', '代码审查', '--text', ' '], ['--harness', 'codex']]) await refused(parent, args, /--text 要写明任务/);
@@ -334,7 +334,7 @@ test('a session stops what it started: by address or name, only its own, and the
     assert.notEqual(code, 0);
     assert.match(stderr, words);
   };
-  await refused(undefined, ['看改动'], /只有会话里能停派出去的会话。/);
+  await refused(undefined, ['看改动'], /只有会话里能派智能体、停派出去的会话。/);
   await refused(parent, [`agent:${elsewhere}@localhost`], new RegExp(`你派出去的会话里没有「agent:${elsewhere}@localhost」。现在有：看改动（agent:${id}@localhost）；跑测试（.*）；跑测试（.*）`));
   await refused(parent, ['看文档'], /你派出去的会话里没有「看文档」。/);
   await refused(parent, ['跑测试'], new RegExp(`有几个「跑测试」，写地址。跑测试（agent:${twin}@localhost）；跑测试（`));

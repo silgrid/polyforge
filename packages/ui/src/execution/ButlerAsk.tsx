@@ -1,59 +1,47 @@
-import { useEffect, useRef, useState } from 'react';
-import { errorText } from '@polyforge/contract';
-import { useUnsentDraft } from '../kit/unsent-draft.ts';
-import type { SettingsHarnessCatalogs } from '@polyforge/ui/models';
+import { useId, useState } from 'react';
 import type { ReactNode } from 'react';
-import type { ButlerPending } from './butler-client.ts';
+import { errorText, isRunID, runnerName } from '@polyforge/contract';
+import type { SettingsHarnessCatalogs } from '@polyforge/ui/models';
+import { markRead, type ButlerPending } from './butler-client.ts';
+import type { Asking } from './useAnswers.ts';
 
 export type WorkLabels = {
   stepLabel: (name: string) => string;
-  workStatus: (props: { value: string }) => ReactNode;
+  workStatus: (props: { value: string; wi?: string }) => ReactNode;
   candidateLabel: (value: string, catalogs?: SettingsHarnessCatalogs) => string;
 };
 
-const clockTime = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit' });
-
-export function ButlerAsk({ item, answered, onAnswer, onSpeak, alone = false, inline, stepLabel }: {
-  item: ButlerPending; answered?: string; onAnswer: (option: { id: string; label: string }) => Promise<void>;
-  onSpeak?: () => void; alone?: boolean; inline?: { stopped: boolean }; stepLabel?: (name: string) => string;
+export function ButlerAsk({ item, busy, note, onPick, onRead }: {
+  item: ButlerPending; busy?: boolean; note?: string; onPick?: (text: string) => Promise<void>; onRead?: () => Promise<unknown>;
 }) {
+  const title = useId();
   const [state, setState] = useState<{ busy?: true; error?: string }>({});
-  const [text, draft] = useState('');
-  useUnsentDraft('工单的答复', answered === undefined && Boolean(text.trim()));
-  const submit = async (option: { id: string; label: string }) => {
+  const act = async (run: () => Promise<unknown>) => {
     setState({ busy: true });
-    try { await onAnswer(option); setState({}); } catch (error) {
-      setState({ error: errorText(error) });
-      const settled = () => setState({});
-      void (error as { until?: Promise<unknown> }).until?.then(settled, settled);
-    }
+    try { await run(); setState({}); } catch (error) { setState({ error: errorText(error) }); }
   };
-  const label = stepLabel ?? ((name: string) => name);
-  const tag = ['待你确认', clockTime.format(new Date(item.at)), item.slug, item.step && `${label(item.step)} 步`].filter(Boolean).join(' · ');
-  const reply = answered;
   const options = item.options.toSorted((a, b) => Number(b.recommended ?? false) - Number(a.recommended ?? false));
-  const box = useRef<HTMLElement>(null);
-  useEffect(() => { if (inline && reply !== undefined && document.activeElement === document.body) box.current?.focus({ preventScroll: true }); },
-    [reply]);
-  return <article ref={box} className="butler-ask" data-inline={inline ? '' : undefined} data-done={reply !== undefined || undefined} data-ask-id={answered === undefined ? item.id : undefined}
-    tabIndex={inline || answered === undefined ? -1 : undefined} aria-label={`${reply === undefined ? '待你确认' : '已回答'}：${item.title}`}>
-    {reply !== undefined ? <p title={reply}>已回答：{reply}</p> : <>
-      {!inline && <small className="butler-tag">{tag}</small>}
-      <h4>{item.title}</h4>
-      {item.body && <p className="butler-ask-body">{item.body}</p>}
-      <div className="butler-ask-options">
-        {options.map(option => <button type="button" key={option.id} className="shell-button" data-tap data-recommended={option.recommended || undefined}
-          disabled={state.busy} onClick={() => void submit(option)}>{option.recommended ? `按建议：${option.label}` : option.label}</button>)}
-        {(alone || (!inline && !item.options.length)) && <>
-          <textarea aria-label="答复" value={text} onChange={e => draft(e.target.value)} />
-          <button type="button" className="shell-button" data-tap disabled={!text.trim() || state.busy}
-            onClick={() => void submit({ id: text.trim(), label: text.trim() })}>答复</button>
-        </>}
-        {!item.options.length && !inline?.stopped && <button type="button" className="shell-button" data-tap disabled={state.busy}
-          onClick={() => void submit({ id: '', label: '已读' })}>已读</button>}
-        {onSpeak && (!inline || item.options.length > 0) && <button type="button" className="shell-button" data-tap onClick={onSpeak}>我来说</button>}
-      </div>
-      {state.error && <p className="run-error" role="alert">{state.error}</p>}
-    </>}
+  return <article className="butler-ask" data-ask-id={item.id} aria-label={`待你确认：${item.title}`}>
+    <h4 id={title}>{item.title}</h4>
+    {item.body && <p className="butler-ask-body">{item.body}</p>}
+    <div className="butler-ask-options" role="group" aria-labelledby={title}>
+      {onPick && options.map(option => <button type="button" key={option.id} className="shell-button" data-tap data-recommended={option.recommended || undefined}
+        disabled={busy || state.busy} onClick={() => void act(() => onPick(option.label))}>{option.recommended ? `按建议：${option.label}` : option.label}</button>)}
+      {onRead && !options.length && <button type="button" className="shell-button" data-tap disabled={state.busy} onClick={() => void act(onRead)}>已读</button>}
+    </div>
+    {note && <p className="run-muted">{note}</p>}
+    {state.error && <p className="run-error" role="alert">{state.error}</p>}
   </article>;
+}
+
+export function Asks({ asking, session }: { asking: Asking; session?: string }) {
+  const { wi, open, question, stopped, held, sending, pick, onAnswered } = asking;
+  if (!open.length && (!stopped || held)) return null;
+  return <div className="run-asks" data-slide="asks" role="region" aria-label="等你答复">
+    {open.map(item => <ButlerAsk key={item.id} item={item} busy={sending}
+      note={!session ? `要到跑它的那台主机上，对${runnerName(wi)}说。` : item === question ? undefined : '先答下面最新的一条。'}
+      onPick={session && item === question ? text => pick(session, text) : undefined}
+      onRead={isRunID(wi) || stopped ? undefined : () => markRead(item.id).finally(onAnswered)} />)}
+    {!open.length && <p className="run-conv-stopped">停着等你。{session && `告诉${runnerName(wi)}怎么做，它就接着跑。`}</p>}
+  </div>;
 }

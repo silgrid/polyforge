@@ -112,13 +112,14 @@ export function runTools(options: ToolOptions) {
   }
   async function cancel(wi: string) {
     if (!options.cancel) throw new Error('Cancel service unavailable');
-    const run = await life.stop({ wi });
-    if (run.status === 'fail') return run;
-    if (run.status === 'done' || run.tool) throw new Error('Cannot cancel this run');
+    const now = guard.get(wi);
+    if (now.status === 'fail') return now;
+    if (now.status === 'done') throw new Error('Cannot cancel this run');
     await options.cancel(wi);
+    const run = await life.stop({ wi });
     return decideStopped(run, { action: 'fail', why: 'owner 取消' });
   }
   if (options.progress) guard.onProgress(run => options.progress!(run, returnedToDraft(run) ? draftReason(guard.ledger(run.wi)) : undefined));
   return { call: serve(options, handlers), stepCall: stepServices(options), pause, resume, cancel, ownerWrap, ended: life.ended, close: life.close,
-    takeBrief: life.takeBrief, undelivered: life.undelivered, wake: life.wake, paths: Object.keys(handlers) as (keyof typeof handlers)[] };
+    takeBrief: life.takeBrief, undelivered: life.undelivered, dispatched: life.dispatched, wake: life.wake, paths: Object.keys(handlers) as (keyof typeof handlers)[] };
 }

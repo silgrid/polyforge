@@ -13,6 +13,7 @@ const idle = { running: false, awaitingInput: false };
 const running = { running: true, awaitingInput: false };
 const awaiting = { running: true, awaitingInput: true };
 const watched = { ok: true, value: undefined };
+const sent = { ok: true, value: { success: true } };
 const nativeRequest = { type: 'extension_ui_request', id: 'shared', method: 'confirm', title: 'Confirm', message: 'Proceed?' };
 
 function fixtureStream(id: string, signal: AbortSignal) {
@@ -194,7 +195,7 @@ test('one page stream carries every watch; events reach their own session by cha
   rejected(await ws.call('answer', { ...pi, ...answer }), /已提交/);
   leases.set(pi.id, running);
   leases.set(claude.id, running);
-  assert.deepEqual(await ws.call('send', { ...pi, text: 'pi queued', delivery: 'followUp' }), watched);
+  assert.deepEqual(await ws.call('send', { ...pi, text: 'pi queued', delivery: 'followUp' }), sent);
   assert.deepEqual(commands, [
     { id: pi.id, body: { type: 'extension_ui_response', id: 'shared', confirmed: true } },
     { id: claude.id, body: { type: 'extension_ui_response', id: 'shared', confirmed: true } },
@@ -412,10 +413,10 @@ test('same-session send guard spans token re-registration, while another session
   streams[0].emit(first.watch, connected(first.id, false));
   await settle();
   rejected(await ws.call('send', { ...first, text: 'duplicate' }), /正在提交/);
-  assert.deepEqual(await ws.call('send', { ...second, text: 'independent' }), watched);
+  assert.deepEqual(await ws.call('send', { ...second, text: 'independent' }), sent);
   lease.resolve(idle);
   rejected(await oldSend, /事件流/);
-  assert.deepEqual(await ws.call('send', { ...first, text: 'current' }), watched);
+  assert.deepEqual(await ws.call('send', { ...first, text: 'current' }), sent);
   assert.deepEqual(commands, [
     { id: second.id, body: { type: 'prompt', message: 'independent' } },
     { id: first.id, body: { type: 'prompt', message: 'current' } },
@@ -486,7 +487,7 @@ test('an answer that comes after a switch of hosts: a write to a session still s
   assert.deepEqual([asked.length, commands.length], [4, 1], 'every request is on its way');
   await connect('https://other.example');
   switched.resolve();
-  assert.deepEqual(await Promise.all([steer, stop, send]), [watched, watched, watched]);
+  assert.deepEqual(await Promise.all([steer, stop, send]), [watched, watched, sent]);
   rejected(await jobs, /主机连接已切换/);
   rejected(await bind, /主机连接已切换/);
 });
@@ -598,10 +599,10 @@ test('a send carries its request ID; a resend of an unknown outcome skips the st
   await settle();
   streams[0].emit(view.watch, connected(view.id, false));
   await settle();
-  assert.deepEqual(await ws.call('send', { ...view, text: 'first', requestId: 'req-1' }), watched);
+  assert.deepEqual(await ws.call('send', { ...view, text: 'first', requestId: 'req-1' }), sent);
   leases.set(view.id, running);
   rejected(await ws.call('send', { ...view, text: 'first', requestId: 'req-1' }), /状态已变化/);
-  assert.deepEqual(await ws.call('send', { ...view, text: 'first', requestId: 'req-1', retry: true }), watched);
+  assert.deepEqual(await ws.call('send', { ...view, text: 'first', requestId: 'req-1', retry: true }), sent);
   assert.deepEqual(keys, ['req-1', 'req-1']);
   assert.equal(commands.length, 2);
   mock.command = () => { throw new TypeError('fetch failed'); };
@@ -709,7 +710,7 @@ test('the editing session of an agent draft takes messages and stop without bein
   streams[0].emit('draft-view', connected(id, false));
   await settle();
   mock.statusResponse = () => Response.json({ success: true, running: false, awaiting: false });
-  assert.deepEqual(await ws.call('send', { key, id, watch: 'draft-view', text: '帮我写一个' }), watched);
+  assert.deepEqual(await ws.call('send', { key, id, watch: 'draft-view', text: '帮我写一个' }), sent);
   mock.statusResponse = () => Response.json({ success: true, running: true, awaiting: false });
   assert.deepEqual(await ws.call('stop', { key, id }), { ok: true, value: 'requested' });
 });
@@ -739,7 +740,7 @@ test('a workflow session ensured by this page allows interactive actions; fork, 
   await settle();
   streams[0].emit('wf-view', connected(id, false));
   await settle();
-  assert.deepEqual(await ws.call('send', { key, id, watch: 'wf-view', text: '改工作流' }), watched);
+  assert.deepEqual(await ws.call('send', { key, id, watch: 'wf-view', text: '改工作流' }), sent);
   leases.set(id, running);
   assert.deepEqual(await ws.call('stop', { key, id }), { ok: true, value: 'requested' });
   leases.set(id, idle);
@@ -781,13 +782,13 @@ test('one session shown in two places: each watch hears the session and sends; c
   streams[0].emit(page.watch, connected(page.id, false));
   streams[0].emit(panel.watch, connected(panel.id, false));
   await settle();
-  assert.deepEqual(await ws.call('send', { ...page, text: 'from the page' }), watched);
-  assert.deepEqual(await ws.call('send', { ...panel, text: 'from the panel' }), watched);
+  assert.deepEqual(await ws.call('send', { ...page, text: 'from the page' }), sent);
+  assert.deepEqual(await ws.call('send', { ...panel, text: 'from the panel' }), sent);
   await ws.call('unwatch', { key, watch: panel.watch });
   streams[0].emit(page.watch, { type: 'agent_start' });
   await settle();
   assert.deepEqual(packets.at(-1), { watch: page.watch, event: { type: 'started' } });
   leases.set(page.id, running);
-  assert.deepEqual(await ws.call('send', { ...page, text: 'more', delivery: 'steer' }), watched);
+  assert.deepEqual(await ws.call('send', { ...page, text: 'more', delivery: 'steer' }), sent);
   assert.equal(commands.length, 3);
 });

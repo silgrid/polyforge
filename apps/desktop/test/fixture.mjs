@@ -1231,6 +1231,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
       }
       if (pathname === '/__fixture/switch-go' && method === 'POST') { rows.get(input.id).switching.resolve(); return json(response, { ok: true }); }
       if (pathname === '/__fixture/row' && method === 'POST') { Object.assign(rows.get(input.id), input); return json(response, { ok: true }); }
+      if (pathname === '/__fixture/run' && method === 'POST') { butler.change(input); return json(response, { ok: true }); }
       if (pathname === '/__fixture/projects' && method === 'POST') {
         projectsHub.mutate(input ?? {});
         return json(response, { ok: true });
@@ -1333,6 +1334,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
         }
         if (butler?.route(response, method, pathname, searchParams, input)) return;
         if (pathname === '/api/inbox' && method === 'GET') return json(response, []);
+        if (pathname === '/api/polyforge/workflow-runs' && method === 'GET') return json(response, { runs: [] });
         if (method === 'GET' && (pathname === '/api/host/update' || pathname === '/api/host/update/candidate')) return json(response, null);
         if (pathname === '/api/local-agents' || pathname === '/api/aihub-agents') return json(response, { agents: [] });
         if (pathname === '/api/butler' && method === 'GET') return json(response, { rows: [], handoverThreshold: 600_000, ...hostHandover });
@@ -1425,7 +1427,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
           }
           return json(response, {
             sessions: [...rows.values()].filter(row => !row.kind && !row.draft)
-              .map(({ id, cwd, name, context, harness, modified, lastMessageAt, messages, seenAt, archived, pinnedAt, agent, startedBy, handedTo, handover, modelOut, running, age, createdAt }) => ({ id, createdAt, cwd, harness, agent, startedBy, handedTo, handover, age,
+              .map(({ id, cwd, name, context, harness, modified, lastMessageAt, messages, seenAt, archived, pinnedAt, agent, startedBy, fromStep, handedTo, handover, modelOut, running, age, createdAt }) => ({ id, createdAt, cwd, harness, agent, startedBy, fromStep, handedTo, handover, age,
                 ...(latestStretchOf(id) !== id && { continued: true }),
                 ...(!running && { modelOut }),
                 name: name ?? context[0]?.content[0].text ?? agent?.name ?? '新会话', archived, lastMessageAt, seenAt, pinnedAt,
@@ -1754,6 +1756,19 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
         }
         if (input?.type === 'prompt' && typeof input.message === 'string') {
           if (reject) return json(response, { accepted: false, error: 'Fixture rejected prompt' }, 400);
+          const heard = butler?.say(id, input, request.headers['idempotency-key']);
+          if (heard?.refused) return json(response, heard.refused, 409);
+          if (heard) {
+            if (!row.running && !heard.again) {
+              emit(id, { type: 'connected', sessionId: id, isStreaming: false });
+              startTurn(row, { message: `你说：${input.message}` });
+              row.context.push(assistant(`收到「${input.message}」，接着做。`));
+              emit(id, { type: 'message_end', message: row.context.at(-1) });
+              end(row);
+            }
+            if (losePrompt) { losePrompt = false; return loseResponse(response); }
+            return json(response, { success: true, data: null, taken: heard.taken });
+          }
           if (row.switching && !input.harness) return json(response, { accepted: false, reason: 'lifecycle', error: '会话正在换 Harness，请稍后再试。' }, 409);
           if (id !== asked) delete input.stops;
           if (!watchers(asked).length && !input.harness) return json(response, { error: 'Open SSE before submitting' }, 409);

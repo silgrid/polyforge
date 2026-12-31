@@ -212,7 +212,7 @@ test('a stopped run is moved by no letter and no restart, only by going on', asy
   await e.handoff(id, 'write', 'ask', '要不要写历史？');
   await e.turn('step.handed_off', () => e.decide(id, 'park', '定不了', { question: '写历史吗' }));
   await e.it.stop(id);
-  assert.deepEqual([e.it.find(id).state, /写历史吗/.test(e.it.find(id).question!)], ['stopped', true]);
+  assert.deepEqual([e.it.find(id).state, /写历史吗/.test(e.it.find(id).question!)], ['waiting', true]);
   await assert.rejects(e.it.goOn(id), /在等答复：\n写历史吗/);
   await e.it.goOn(id, { note: '不写' });
   const on2 = await e.turn('run.resumed', async () => {});
@@ -233,6 +233,8 @@ test('a question holds the run until it goes on with the answer, which can let o
   await e.turn('step.handed_off', () => e.decide(id, 'park', '定不了', { question: '读者是谁', options: [{ id: '1', label: '新人' }] }));
   const asked = '读者是谁\n\n1. 新人\n\n步骤 write 的原话：\n写给谁看？';
   assert.deepEqual([e.it.find(id).state, e.it.find(id).question], ['waiting', asked]);
+  const parked = e.it.guard.ledger(id).at(-1)!.change;
+  assert.deepEqual(parked.kind === 'decision' && [parked.question, parked.options], ['读者是谁', [{ id: '1', label: '新人' }]]);
   await assert.rejects(e.it.goOn(id), /在等答复：\n读者是谁/);
   e = await up(on, e);
   await e.quiet();

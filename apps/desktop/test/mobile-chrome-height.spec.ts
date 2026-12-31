@@ -77,7 +77,7 @@ test('every side panel tab header shrinks with the session tab bar @phone-390-on
   await signInByTouch(page);
   await openSession(page);
   const tabbar = await box(page.locator('.pane-tabbar'));
-  for (const [name, header] of [['运行态', '.jobs-pane > header'], ['团队消息', '.team-messages > header'], ['文件', '.shell-files-panel > header']] as const) {
+  for (const [name, header] of [['在跑的工作流', '.jobs-pane > header'], ['票队列', '.jobs-pane > header'], ['团队消息', '.team-messages > header'], ['文件', '.shell-files-panel > header']] as const) {
     await tool(page, name).click();
     const head = page.locator(header);
     await expect(head).toBeVisible();
@@ -138,9 +138,9 @@ test('the drawer\'s rows: the five pages in one row, icon over name, 44 px, sess
   const footer = drawer.locator('.shell-rail-footer');
   const refresh = drawer.locator('.shell-brand').getByRole('button', { name: '刷新页面', exact: true });
   await expect(refresh).toHaveAttribute('title', '刷新页面');
-  const footNames = ['设置', '端口', '反馈问题'];
+  const footNames = ['设置', '主题：跟随系统', '端口', '反馈问题'];
   const foot = footNames.map((_, at) => footer.getByRole('button').nth(at));
-  await expect(footer.getByRole('button')).toHaveText(['', '', '']);
+  await expect(footer.getByRole('button')).toHaveText(['', '', '', '']);
   const rect = (locator: Locator) => locator.evaluate(element => element.getBoundingClientRect().toJSON() as DOMRect);
   for (const [at, button] of foot.entries()) {
     const { width, height } = await rect(button);
@@ -158,9 +158,9 @@ test('the drawer\'s rows: the five pages in one row, icon over name, 44 px, sess
   expect((await rect(foot[0])).top - await top(footer)).toBe(2);
   expect((await rect(foot[0])).bottom).toBe((await rect(drawer)).bottom);
   const end = await footer.evaluate(element => element.getBoundingClientRect().right - parseFloat(getComputedStyle(element).paddingRight));
-  const [settings, ports, report] = await Promise.all(foot.map(rect));
+  const [settings, theme, ports, report] = await Promise.all(foot.map(rect));
   expect(Math.abs(report.right - end)).toBeLessThanOrEqual(1);
-  for (const gap of [ports.left - settings.right, report.left - ports.right]) {
+  for (const gap of [theme.left - settings.right, ports.left - theme.right, report.left - ports.right]) {
     expect(gap).toBeGreaterThanOrEqual(0);
     expect(gap).toBeLessThanOrEqual(4);
   }

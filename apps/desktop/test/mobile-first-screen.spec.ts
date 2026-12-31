@@ -35,7 +35,7 @@ test('AIHub: 运行态势, 我的工单, then a work item\'s detail', async ({ p
 });
 
 test('a running work item: its status and steps right under its title', async ({ page }) => {
-  await tool(page, '运行态').click();
+  await tool(page, '在跑的工作流').click();
   await page.locator('#workstation-panels').getByRole('button', { name: /polyforge#999/ }).click();
   await expectFirstScreen(page, '.run-conv-steps', '工单详情');
 });

@@ -1,7 +1,7 @@
 import { mkdirSync, readdirSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 import { GoRawJSON, PfError } from '@polyforge/kernel';
-import { movesRun, speaking } from '@polyforge/workflow/host';
+import { speaking, stoodAt as standing } from '@polyforge/workflow/host';
 import { capsuleDir, returnedToDraft, type Run } from '../index.ts';
 import { openParkDoor } from '../verbs/answer.ts';
 import { ownerPaused } from './card-facts.ts';
@@ -99,7 +99,7 @@ export function ticketAnswers({ c, station, root, guard, claims, manual, tools, 
   }
   const answering = (wi: string) => pendingOwnerAnswers(root, wi).length > 0;
   const find = (wi: string) => guard.list().find(run => run.wi === wi);
-  const stoodAt = (wi: string) => find(wi)?.status === 'needs_owner' ? guard.ledger(wi).findLast(({ change }) => movesRun(change))!.seq : undefined;
+  const stoodAt = (wi: string) => standing(find(wi), guard.ledger(wi));
   const { inTurn, speak } = speaking({ sessions: station.sessions, find, asks: run => !ownerPaused(guard, run), hear: ({ wi }, text) => answerWaiting(wi, text),
     rowOf: wi => projects.rowFor(find(wi)?.lane.project ?? '', wi),
     stoodAt,

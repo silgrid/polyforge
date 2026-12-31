@@ -39,9 +39,10 @@ function closeFailure(error: unknown): Failure {
 
 const queuedWords: Record<string, string> = { 'starting on this host': '正在开跑', 'waiting for a free execution slot': '等空位' };
 
-async function sendSubmit(target: PrepTarget, name: string, approve?: boolean) {
+async function sendSubmit(target: PrepTarget, name: string, approve?: boolean, onStarted?: (wi: string) => void) {
   const { state, queuedReason } = await prepRequest(target, 'submit', approve) as SubmitReply;
-  toast(state === 'claimed' ? `${name} 已开跑` : `${name} 已提交，在排队${queuedReason ? `：${queuedWords[queuedReason] ?? queuedReason}` : ''}`);
+  if (state === 'claimed') toast(`${name} 已开跑`, onStarted && { action: { label: '去看', run: () => onStarted(target.wi) } });
+  else toast(`${name} 已提交，在排队${queuedReason ? `：${queuedWords[queuedReason] ?? queuedReason}` : ''}`);
 }
 
 export const toastClosed = (name: string) => toast(`${name} 已关票`);
@@ -55,8 +56,8 @@ export async function closeCard({ wi, slug, profile, workspace }: CardRow): Prom
   try { await sendClose({ wi: wi!, profile, workspace }, slug ?? wi!); } catch (error) { return closeFailure(error); }
 }
 
-export async function submitCard({ wi, slug, profile, workspace, approval }: CardRow): Promise<Failure | undefined> {
-  try { await sendSubmit({ wi: wi!, profile, workspace }, slug ?? wi!, approval); } catch (error) {
+export async function submitCard({ wi, slug, profile, workspace, approval }: CardRow, onStarted: (wi: string) => void): Promise<Failure | undefined> {
+  try { await sendSubmit({ wi: wi!, profile, workspace }, slug ?? wi!, approval, onStarted); } catch (error) {
     const { stage, error: message, detail } = submitFailure(error);
     if (stage) return { error: `${stage === 'before_ready' ? '没有开跑' : '没有跑起来'}：${detail}` };
     return { error: detail ? `${message}（${detail}）` : message };

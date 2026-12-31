@@ -17,6 +17,8 @@ import { dispatcher } from '../local.ts';
 import type { RunsCell, StationServices } from '../services.ts';
 import type { EngineOptions } from './host.ts';
 
+type Opening = { name: unknown; cwd: unknown; text?: unknown; params?: unknown; project?: unknown; opener?: string };
+
 const { hub, project } = RunsScope;
 
 export function assembleRuns(services: StationServices, tokens: TokenRegistry, cell: () => HubEngine, { env }: Pick<EngineOptions, 'env'>): RunsCell {
@@ -36,8 +38,10 @@ export function assembleRuns(services: StationServices, tokens: TokenRegistry, c
     changed(run) {
       if (!runOpen(run)) void mailbox.expireTicket(RunsScope, run.wi).catch(error => log(errorText(error)));
       services.recheckTicket(hub, run.wi);
+      bus.publish(topics.wi(hub, project), 'run.changed', { wi: run.wi });
     },
     home: workspace => join(workspace, CapsulesDir), reap: wi => reapOrphans({ wi, daemonID }),
+    waitsFor: services.waitsFor, stopStarted: services.stopStarted,
     admission(workspace) {
       if (slots.snapshot().paused) throw new PfError('DAEMON-409', 'Host is paused');
       if (workspace && services.workspaceState(workspace) !== 'active') throw new PfError('DAEMON-409', '工作空间停用了，启用后再接着跑');
@@ -73,6 +77,19 @@ export function assembleRuns(services: StationServices, tokens: TokenRegistry, c
     directory: () => ({ cell: hub, executions: guard.list().map(run => directoryExecution(run, hub, String(run.lane.workspace), guard.members(run.wi))),
       butlers: [...rows.values()].map(row => directoryButler(row.view())) }),
   };
+}
+
+export async function openRun(services: StationServices, { name, cwd, text, params, project, opener }: Opening) {
+  const from = opener ? services.sessions.store.sessions.get(opener)! : { cwd: String(cwd) };
+  const workspace = services.workspaceOf(from.cwd), runs = services.runs();
+  if (!workspace || services.workspaceState(workspace) !== 'active') throw new PfError('CORE-409', '工作流要在启用的工作空间里开。');
+  runs.admission();
+  const boundTo = await services.sessions.projectFor(from, project);
+  return runs.start({ name: String(name), workspace, opener, ...(boundTo && { boundTo }), ...(typeof text === 'string' && text.trim() && { text }), params: params as Record<string, string> | undefined });
+}
+
+export function continueRun(services: StationServices, id: string, { text, opener }: Pick<Opening, 'text' | 'opener'>) {
+  return services.runs().goOn(id, { opener, ...(typeof text === 'string' && text.trim() && { note: text }) });
 }
 
 export function runsAside(services: StationServices) {

@@ -1,4 +1,4 @@
-import { mailWait, reasonCode, RunsScope } from '@polyforge/contract';
+import { isRunID, mailWait, reasonCode, RunsScope } from '@polyforge/contract';
 import type { AihubClient } from '@polyforge/hub';
 import { errorText, PfError } from '@polyforge/kernel';
 import { deliveryText, formalOwner, sameDispatch, sessionIDOf, type DirectoryContribution, type LocalAddress, type MailboxPorts,
@@ -46,7 +46,7 @@ export interface Connected {
 }
 export type MailCell = Pick<Connected, 'memberMailbox' | 'turnLimits' | 'projectOf' | 'directory'> & {
   guard: RunGuard;
-  tools: Pick<Connected['tools'], 'wake' | 'ended' | 'undelivered' | 'takeBrief'>;
+  tools: Pick<Connected['tools'], 'wake' | 'ended' | 'undelivered' | 'dispatched' | 'takeBrief'>;
   projects: { rowFor(project: string, wi: string): Pick<ReturnType<typeof butlerSession>, 'pair' | 'view' | 'attach' | 'restart'> | undefined };
   answering?(wi: string): boolean;
   speak: ReturnType<typeof speaking>['speak'];
@@ -59,12 +59,14 @@ function restartResume(guard: RunGuard, run: Run, message: Message, session: str
   return dispatch.round <= run.round ? guard.restartDispatch(run.wi, session, dispatch.round) : undefined;
 }
 
-export function ticketMail({ hubs, runs, cellFor, service, mailbox, workspaceState, protocolOf, log }: {
+export function ticketMail({ hubs, runs, cellFor, service, mailbox, waitsFor, moved, workspaceState, protocolOf, log }: {
   hubs: ReadonlyMap<string, Connected>;
   runs(): MailCell | undefined;
   cellFor(profile: string): FormalCell | undefined;
   service(): Sessions;
   mailbox(): ReturnType<typeof createMailbox>;
+  waitsFor(session: string): string[];
+  moved(hub: string, wi: string): void;
   workspaceState(cwd: string): 'active' | 'disabled' | 'deleted';
   protocolOf(session: Session): string;
   log(line: string): void;
@@ -106,6 +108,16 @@ export function ticketMail({ hubs, runs, cellFor, service, mailbox, workspaceSta
   const memberSessions = (connection: MailCell, run: Run) => [run.session,
     ...Object.values(connection.guard.members(run.wi).woken).filter(woken => woken.live).map(woken => woken.session)]
     .filter((id): id is string => id !== undefined);
+  const startedBy = (id: string, from: string) => service().store.sessions.get(sessionIDOf(from) ?? '')?.startedBy === id;
+  const formalTurn = (id: string) => { const found = viewOf(id); return found?.connection.tools.dispatched(id) ? found : undefined; };
+  function stepOf(id: string) {
+    if (service().store.sessions.get(id)?.dispatch !== 'step') return undefined;
+    for (const [hub, { guard }] of cells()) {
+      const { wi, step } = guard.placeOfSession(id) ?? {}, run = guard.list().find(row => row.wi === wi);
+      if (run && step) return { hub, wi: run.wi, step, run: isRunID(run.wi) ? `${String((run.lane.header as { lane?: string }).lane)} · ${run.wi}` : String(run.lane.slug ?? run.wi) };
+    }
+  }
+  const refusedTurn = () => new PfError('AUTH-403', '还没轮到你，不能派。先用 pf msg send 说。');
   function stayRound(id: string): boolean {
     const found = viewOf(id);
     const run = found && runOf(found.connection, found.view.wi);
@@ -115,6 +127,7 @@ export function ticketMail({ hubs, runs, cellFor, service, mailbox, workspaceSta
       return waking.has(`${found.profile}\0${run.wi}\0${view.step}`) ||
         mailbox().pending([`session:${connection.guard.members(run.wi).agents[view.step]}` as LocalAddress]).length > 0;
     }
+    if (waitsFor(id).length || mailbox().pending([`session:${id}`]).some(({ message }) => startedBy(id, String(message.from)))) return true;
     const butler = connection.projects.rowFor(run.lane.project, run.wi)?.view().sessionId;
     return connection.tools.undelivered(id) || [...waking].some(key => key.startsWith(`${found.profile}\0${run.wi}\0`)) ||
       [...memberSessions(connection, run), butler].some(other => other && other !== id && (service().hosts.get(other)?.status().running || service().quotaUntil(other))) ||
@@ -251,6 +264,18 @@ export function ticketMail({ hubs, runs, cellFor, service, mailbox, workspaceSta
     finally { if (keeping.get(key) === next) keeping.delete(key); }
   }
   const rules = {
+    saved({ from, to }) {
+      const sent = [from, to].flatMap(address => service().store.sessions.get(sessionIDOf(address) ?? '')?.startedBy ?? [])[0], place = sent && stepOf(sent);
+      if (place) moved(place.hub, place.wi);
+    },
+    async inTurn(session, save) {
+      const found = formalTurn(session);
+      if (!found) throw refusedTurn();
+      return found.connection.guard.withStep(found.view.wi, session, () => {
+        if (!formalTurn(session)) throw refusedTurn();
+        return save();
+      });
+    },
     members: { fixedStep: session => firstOf(connection => connection.memberMailbox?.fixedStep?.(session)), resolve: memberFor },
     ticketOpen: ticketIsOpen,
     dispatchOf(id) {
@@ -284,7 +309,7 @@ export function ticketMail({ hubs, runs, cellFor, service, mailbox, workspaceSta
       const failed = (reason: string) => ({ outcome: 'failed' as const, reason });
       const later = (reason: string) => ({ outcome: 'deferred' as const, reason, wait: false });
       const member = memberFor(address);
-      if (!member && address.startsWith('session:') && !service().store.sessions.has(address.slice('session:'.length)) && message.hub !== undefined && (message.hub === RunsScope.hub ? !runs() : !hubs.size)) return later('connections-starting');
+      if (!member && address.startsWith('session:') && !service().store.sessions.has(address.slice('session:'.length)) && (message.toStep || message.hub === RunsScope.hub ? !runs() : message.hub !== undefined && !hubs.size)) return later('connections-starting');
       let target: LocalAddress | undefined = member?.kind === 'butler' ? member.target : address;
       if (member?.kind === 'step') target = member.session;
       const entry = member && [...cells()].find(([, connection]) => runOf(connection, member.wi));
@@ -437,5 +462,5 @@ export function ticketMail({ hubs, runs, cellFor, service, mailbox, workspaceSta
       if (session?.kind === 'workflow') throw new PfError('CORE-404', 'Reply target instance not found.');
     },
   } satisfies Partial<MailboxPorts>;
-  return { cells, viewOf, runOf, runForWi, stayRound, recheckTicket, recheckForSession, takeNextForDispatch, persistFormal, rules };
+  return { cells, stepOf, viewOf, runOf, runForWi, stayRound, formalTurn, refusedTurn, recheckTicket, recheckForSession, takeNextForDispatch, persistFormal, rules };
 }

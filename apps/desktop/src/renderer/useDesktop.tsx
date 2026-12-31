@@ -43,7 +43,7 @@ import type { ClientState, SidePanelChoice } from '@polyforge/ui/kit/state';
 import { call, hostBackground, onHostBackground } from '@polyforge/ui/kit/browser';
 import { useAgents, type AgentsClient, type AgentStart } from '@polyforge/ui/session/agents';
 import { backgroundSessions, sessionActivity, sessionsInView, withStarted } from '@polyforge/ui/session/model';
-import { agentsKey, directoryLabel, groupKey, groupLabel, groupSessions, heirOf, placeLabel, removedWorkspaceLabel, starterOf, workspaceKey } from '@polyforge/ui/session/model';
+import { agentsKey, directoryLabel, groupKey, groupLabel, groupSessions, heirOf, placeLabel, removedWorkspaceLabel, starterOf, stepStarter, workspaceKey } from '@polyforge/ui/session/model';
 import { invalidateSessionOptions, useHarnessSetup } from '@polyforge/ui/models';
 import { onPhone, phoneShell, useBackLayer, usePhone } from '@polyforge/ui/kit/browser';
 import { toast, useConfirmAction, useDocumentTheme } from '@polyforge/ui/kit/components';
@@ -57,10 +57,10 @@ const panelKeys = { conversation: 'conversationPanel', memory: 'memoryPanel', 'w
 
 type Drawer = SidePanelChoice;
 type SidePanel = Exclude<Drawer, 'closed'>;
-const panelLabels = { jobs: '运行态', messages: '团队消息', files: '文件', shell: '终端', debug: '调试' } as const;
-const panelIcons = { jobs: 'jobs', messages: 'message', files: 'folder', shell: 'terminal', debug: 'bug' } as const;
-const deskTools: readonly SidePanel[] = ['jobs', 'messages', 'files', 'shell', 'debug'];
-const phoneTools: readonly SidePanel[] = ['jobs', 'messages', 'files', 'shell'];
+const panelLabels = { jobs: '在跑的工作流', queue: '票队列', messages: '团队消息', files: '文件', shell: '终端', debug: '调试' } as const;
+const panelIcons = { jobs: 'flow', queue: 'document', messages: 'message', files: 'folder', shell: 'terminal', debug: 'bug' } as const;
+const deskTools: readonly SidePanel[] = ['jobs', 'queue', 'messages', 'files', 'shell', 'debug'];
+const phoneTools: readonly SidePanel[] = ['jobs', 'queue', 'messages', 'files', 'shell'];
 
 function stationLabel(origin: string) {
   if (origin === LOCAL_ORIGIN) return TERM.local;
@@ -172,7 +172,6 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   const [railFoldChosen, setRailFoldChosen] = useState(storedRailFold);
   const restoredView = useRef<string>(undefined);
   const [jobsRevision, setJobsRevision] = useState(0);
-  const [jobsOpened, setJobsOpened] = useState(0);
   const [keptFiles, setKeptFiles] = useState<string>();
   const [fileReveal, setFileReveal] = useState<FileReveal>();
   const [terminalRequest, setTerminalRequest] = useState<{ at: { id: string; cwd: string; path?: string }; serial: number }>();
@@ -318,17 +317,21 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     }
     return [...seen.values()];
   }, [registered]);
-  const cards = useCards(transport, connection?.key, panelOpen && panel === 'jobs', cardProjects, jobsRevision);
-  const grouped = useMemo(() => groupRunCards(cards.rows, butlers.view?.rows), [cards.rows, butlers.view]);
+  const runPanel = panel === 'jobs' || panel === 'queue' ? panel : undefined;
+  const cards = useCards(transport, connection?.key, panelOpen && runPanel !== undefined, cardProjects, jobsRevision);
+  const confirming = useMemo(() => (connection?.list.sessions ?? []).flatMap(({ id, fromStep }) => fromStep?.wi && connection!.list.awaiting.includes(id) ? [fromStep] : []), [connection?.list]);
+  const grouped = useMemo(() => groupRunCards(cards.rows, butlers.view?.rows, confirming), [cards.rows, butlers.view, confirming]);
   const runningJobs = grouped.running.length;
-  const attention = connection ? grouped.waiting.length + grouped.queueAsks : 0;
+  const attention = { jobs: connection ? grouped.waiting.length : 0, queue: connection ? grouped.queueAsks : 0 };
 
   const listed = connection?.list.sessions ?? [];
   const sessionsById = new Map(listed.map(row => [row.id, row]));
   const openListed = useRef<(id: string) => void>(() => undefined);
   openListed.current = id => {
     const row = sessionsById.get(id);
-    if (row) openSession(row);
+    if (row) return openSession(row);
+    const card = cards.rows?.find(({ session }) => session === id);
+    if (card) { setRunningJobFocus({ wi: card.wi! }); setPanel('jobs'); }
   };
   useEffect(() => sendQueue().onReveal(id => openListed.current(id)), []);
   const placed = (row: Session): Session => {
@@ -397,7 +400,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   const listedPlace = (row: Session) => placed(starterOf(all, row) ?? row);
   const sessionPlace = session && listedPlace(session);
   const activity = sessionActivity(all, connection?.list, inView, background), railActivity = withStarted(activity, all);
-  const railPlace = (row: Session) => { const starter = starterOf(all, row); return starter ? `由「${starter.title}」派出` : row.agent && placeLabel(row, registered); };
+  const railPlace = (row: Session) => { const starter = starterOf(all, row); return stepStarter(row) ?? (starter ? `由「${starter.title}」派出` : row.agent && placeLabel(row, registered)); };
   const archiveOpen = showArchived && archivedCount > 0;
   useEffect(() => { if (!archivedCount) setShowArchived(false); }, [archivedCount]);
   const sessionGroup = sessionPlace && groupKey(sessionPlace), followed = useRef<string>(undefined);
@@ -435,8 +438,10 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   const connectPolyforgeHint = restoring ? '正在检查主机登录状态…' : '请先登录主机。';
   const dataBlocked = !connection ? connectPolyforgeHint : undefined;
   const teamUnreadLabel = !dataBlocked && teamUnread ? `${teamUnread} 条未读` : undefined;
-  const runningJobsLabel = [runningJobs > 0 ? `${runningJobs} 个工单进行中` : '', attention > 0 ? `${attention} 件待你处理` : '']
-    .filter(Boolean).join('，') || undefined;
+  const jobLabels = {
+    jobs: [runningJobs > 0 ? `${runningJobs} 个在跑` : '', attention.jobs > 0 ? `${attention.jobs} 件卡住了，等你` : ''].filter(Boolean).join('，') || undefined,
+    queue: attention.queue > 0 ? `${attention.queue} 张等你核对、等你确认或没跑起来` : undefined,
+  };
   const filesVisible = panelOpen && panel === 'files';
   const filePlaces: FilesWorkspace[] = !workspaceIndex ? [] : [...registered,
     ...[...all.filter(row => row.id === session?.id), ...all].filter(row => row.cwd && !matchWorkspace(registered, row.cwd))
@@ -479,7 +484,11 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   const readOnlySession = !session || session.archived || Boolean(sessionPlace?.deletedWorkspace);
   const referenceTarget = connection && session && !readOnlySession ? session : undefined;
   const findTicket = useTicketFinder(scopeWorkspaces);
-  const showWorkItem = (focus: WorkItemFocus) => { setWorkItemFocus(focus); showWorkItems(); };
+  const showWorkItem = (focus: WorkItemFocus) => {
+    setWorkItemFocus(focus);
+    showWorkItems();
+    if (viewport <= 1000) setPanel('closed', 'work-items');
+  };
   const openWorkItem: OpenWorkItem | undefined = dataBlocked ? undefined : (wi, at) => showWorkItem({ ...at, wi });
   const sessionBindings = registered.find(item => item.path === sessionWorkspace)?.bindings;
   const openRef = useRef(openWorkItem);
@@ -665,10 +674,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
       closePanel();
       return;
     }
-    if (which === 'jobs') {
-      setJobsRevision(revision => revision + 1);
-      setJobsOpened(count => count + 1);
-    }
+    if (which === 'jobs' || which === 'queue') setJobsRevision(revision => revision + 1);
     focusPanel.current = which;
     setPanel(which);
   }
@@ -850,9 +856,9 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     setTerminalRequest, toolButtons, focusPanel, forkAttempts, busy, modalError, setMobileNav,
     mobileNavButton, viewport, workItemFocus, setWorkItemFocus, letterAt, setLetterAt, runningJobFocus, setRunningJobFocus, navFromBack,
     setCenterPage, conversations, stationMenu, harnessOptions, startHarness, reportTeamUnread, panel, panelOpen, butlers,
-    jobsOpened, attention, cards, cardProjects, leftWidth, rightMax, rightWidth, shellStyle, registered, placed, panes,
+    runPanel, confirming, attention, cards, cardProjects, leftWidth, rightMax, rightWidth, shellStyle, registered, placed, panes,
     groupLabel: (row: Session) => groupLabel(row, registered), placeLabel: (row: Session) => placeLabel(row, registered), narrow, erasingRunning, keptWorktrees, currentDirectory, dataScope, dataConnectionAction,
-    addWorkspaceAction, dataBlocked, teamUnreadLabel, runningJobsLabel, filesVisible, filePlaces, fileRoots, filesKey,
+    addWorkspaceAction, dataBlocked, teamUnreadLabel, jobLabels, filesVisible, filePlaces, fileRoots, filesKey,
     openInFiles, referenceTarget, openWorkItem, findTicket, showWorkItem, sessionRefs, openTask, pickable,
     updateSessionComposer, moveDraft, openHostDialog, signIn, addedWorkspace, contextCwd, closeMobileNav, setPanel, togglePanel, closePanel,
     previewOrigin, resizeSidebar, configure, closeConnect, readList, eraseSession, recordFork, forkFrom, handOver, continueSession,

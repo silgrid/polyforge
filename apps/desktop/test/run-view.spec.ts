@@ -293,6 +293,22 @@ test('票管家输入框: 输入只发到票管家会话；步骤浮框只读，
   await expect(runningRow).toBeFocused();
 });
 
+test('步骤浮框: 它派出去的子 agent 要你确认时，在只读的浮框里答', async ({ page }) => {
+  await routeWorkItem(page);
+  await resetHost(page, true, { sessions: [{ id: 'by-step', name: '核对两处说法', harness: 'pi', cwd: '/fixture/work', context: [], startedBy: 'step-review',
+    fromStep: { run: 'polyforge#473', step: 'review' }, running: true }] });
+  await connect(page);
+  expect((await page.request.post('/__fixture/dialog', { data: { id: 'by-step', dialog: { id: 'lint', method: 'confirm', title: '运行这条命令？', message: 'npm run lint' } } })).ok()).toBe(true);
+  await (await openWorkItem(page)).getByRole('button', { name: /正在运行的步骤/ }).click();
+  const popover = page.locator('.run-step-popover:visible'), asked = popover.locator('.session-dialog').filter({ hasText: '子 agent「核对两处说法」' });
+  await expect(asked).toContainText('npm run lint', { timeout: 15_000 });
+  await expect(popover.locator('textarea')).toHaveCount(0);
+  const answered = page.waitForRequest(request => request.method() === 'POST' && request.url().includes('by-step'));
+  await asked.getByRole('button', { name: '允许' }).click();
+  await answered;
+  await expect(asked).toHaveCount(0);
+});
+
 test('票管家输入框: 没有票管家会话时写明尚未开始且无输入框；工具步骤的运行行不可点', async ({ page }) => {
   const runs = {
     wi_run473: {
@@ -412,7 +428,7 @@ test('停下等人的步骤：圆点和小字同色，超时的进度条也是�
   const ask = detail.locator('.butler-ask');
   await expect(ask.getByRole('button', { name: /跑一遍/ })).toBeVisible();
   expect(await bare(ask)).toBe(false);
-  for (const parent of ['..', '../..']) expect(await bare(ask.locator(`xpath=${parent}`)), parent).toBe(true);
+  expect(await bare(ask.locator('xpath=..'))).toBe(true);
   expect(await ask.getByRole('button', { name: /跑一遍/ }).evaluate(node => getComputedStyle(node).borderTopStyle)).toBe('solid');
   const section = detail.getByRole('region', { name: '执行步骤', exact: true });
   expect(await bare(section.locator(':scope > header'))).toBe(true);
@@ -439,7 +455,7 @@ test('接手中的卡片: 依次显示正在开跑和排队中，开跑后换成
   await openPane(page);
   await toQueue(page);
   const card = pane(page).getByRole('button', { name: /^polyforge#477/ });
-  const refresh = pane(page).getByRole('button', { name: '刷新运行态' });
+  const refresh = pane(page).getByRole('button', { name: /^刷新/ });
   await expect(card).toHaveCount(1);
   await expect(queueCard(page, 'polyforge#477')).toContainText('正在开跑');
   await page.screenshot({ path: test.info().outputPath('desktop-taking-cards.png') });
@@ -480,7 +496,7 @@ test('接手中的卡片: 依次显示正在开跑和排队中，开跑后换成
 const bodyRow = (ticketRow?: unknown, ended?: unknown[]) => ({ rows: [{ cell: 'default', project: 'polyforge', pending: [],
   ...(ticketRow ? { ticket: ticketRow } : {}), ...(ended ? { ended } : {}) }], handoverThreshold: 600000 });
 
-test('票管家会话在开始时出现，票结束后转为只读归档', async ({ page }) => {
+test('票管家会话在开始时出现，票结束后标成已归档，还能接着聊', async ({ page }) => {
   await routeWorkItem(page);
   await resetHost(page, true, { sessions: [{ id: 'ticket-archive', harness: 'claude', name: '票管家的会话', cwd: '/fixture/work' }] });
   let phase: 'none' | 'taking' | 'ended' = 'none';
@@ -497,8 +513,8 @@ test('票管家会话在开始时出现，票结束后转为只读归档', async
   phase = 'ended';
   await refreshRun(page);
   await expect(ticketButler(page)).toContainText('已归档');
-  await expect(ticketButler(page).getByRole('region', { name: '票管家记录', exact: true })).toBeVisible();
-  await expect(ticketButler(page).getByLabel('消息', { exact: true })).toHaveCount(0);
+  await expect(ticketButler(page).getByRole('region', { name: '票管家会话', exact: true })).toBeVisible();
+  await expect(ticketButler(page).getByLabel('消息', { exact: true })).toBeEnabled();
   await expect(ticketButler(page).getByRole('button', { name: '重启票管家', exact: true })).toHaveCount(0);
 });
 
@@ -603,7 +619,7 @@ test('步骤设置随正在运行或当前步骤变化重读', async ({ page }) 
   expect(overrideReads).toBeLessThanOrEqual(2);
 });
 
-test('票结束后收起已打开详情的票管家输入框：run 主题的 ticket.removed 事件触发重读，详情保持打开', async ({ page }) => {
+test('票结束时已打开的详情跟着变：run 主题的 ticket.removed 事件触发重读，详情保持打开，输入框还在', async ({ page }) => {
   await routeWorkItem(page);
   await resetHost(page, true, { sessions: [{ id: 'ticket-archive', harness: 'claude', name: '票管家的会话', cwd: '/fixture/work' }] });
   let ended = false;
@@ -625,7 +641,7 @@ test('票结束后收起已打开详情的票管家输入框：run 主题的 tic
   }
   expect(sent).toBeGreaterThan(0);
   await expect(butler).toContainText('已归档');
-  await expect(butler.getByLabel('消息', { exact: true })).toHaveCount(0);
+  await expect(butler.getByLabel('消息', { exact: true })).toBeEnabled();
   await expect(detail).toBeVisible();
 });
 
@@ -988,7 +1004,7 @@ test('步骤浮框: 三个入口位置相同、和运行详情同宽且至少 32
 test('面板: 窗口高 900、720、600，两组卡片都在时，对话留够高度，提问卡和输入框完整可见，卡片区自己滚动', async ({ page }) => {
   await resetHost(page, { rows: rowsWith(pendingAsk) });
   await connect(page);
-  for (const height of [900, 720, 600]) {
+  for (const [height, history] of [[900, 125], [720, 110], [600, 30]] as const) {
     await page.setViewportSize({ width: 1280, height });
     const talk = await openConversation(page);
     await expect(talk.getByLabel('消息', { exact: true })).toBeEnabled();
@@ -998,9 +1014,10 @@ test('面板: 窗口高 900、720、600，两组卡片都在时，对话留够�
     await expect(pane(page).getByRole('region', { name: '卡住了，等你' })).toBeAttached();
     expect(Math.abs(panel!.y + panel!.height - (box!.y + box!.height))).toBeLessThanOrEqual(1);
     expect(box!.height).toBeGreaterThanOrEqual(440);
-    expect(thread!.height).toBeGreaterThanOrEqual(125);
-    expect(question!.y).toBeGreaterThanOrEqual(thread!.y);
-    expect(question!.y + question!.height).toBeLessThanOrEqual(thread!.y + thread!.height + 1);
+    expect(thread!.height + question!.height).toBeGreaterThanOrEqual(history);
+    expect(thread!.height).toBeGreaterThanOrEqual(30);
+    expect(question!.y).toBeGreaterThanOrEqual(thread!.y + thread!.height);
+    expect(question!.y + question!.height).toBeLessThanOrEqual(input!.y);
     expect(input!.y + input!.height).toBeLessThanOrEqual(height);
     expect(cards!.height).toBeGreaterThanOrEqual(75);
     await page.screenshot({ path: test.info().outputPath(`desktop-low-${height}.png`) });
@@ -1032,7 +1049,8 @@ test('面板: 重启被拒、票管家重读失败时会话和字都在，另写
   const detail = await openConversation(page);
   const input = detail.getByLabel('消息', { exact: true });
   await input.fill('还没发出去的文字');
-  await detail.getByRole('button', { name: '重启票管家', exact: true }).click();
+  await detail.getByLabel('更多操作', { exact: true }).first().click();
+  await detail.getByRole('menuitem', { name: '重启票管家', exact: true }).click();
   await expect(detail.getByRole('alert')).toHaveText('无法重启票管家：管家正忙');
   fail = true;
   await refreshRun(page);
@@ -1545,7 +1563,7 @@ test('工单页: 审单元时两个步骤都在运行，各有一行', async ({ 
   await expect(popover).toContainText('正在写 syncFactory 的测试。');
 });
 
-test('票管家的会话同时开在工单页和运行态: 两边都有实时输出、都能发，每条只发一次', async ({ page }) => {
+test('票管家的会话同时开在工单页和在跑的工作流: 两边都有实时输出、都能发，每条只发一次', async ({ page }) => {
   await routeWorkItem(page);
   await resetHost(page);
   await connect(page);
@@ -1577,7 +1595,7 @@ test('票管家的会话同时开在工单页和运行态: 两边都有实时输
   expect(sent).toEqual(['跑起来', '左边发的', '右边发的']);
 });
 
-test('票管家的会话同时开在工单页和运行态: 空闲时从一边发，另一边 3 秒内有实时输出', async ({ page }) => {
+test('票管家的会话同时开在工单页和在跑的工作流: 空闲时从一边发，另一边 3 秒内有实时输出', async ({ page }) => {
   await routeWorkItem(page);
   await resetHost(page);
   await connect(page);

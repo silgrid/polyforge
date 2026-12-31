@@ -31,6 +31,8 @@ test('run: inside a step every data/management verb, doctor, and --profile are r
     const r = await runPf(argv, STEP);
     assert.deepEqual(r, { code: 1, stdout: '', stderr: `pf: DAEMON-403: ${stepRefused(argv[0]!)}\n` }, argv.join(' '));
   }
+  for (const action of ['start', 'stop']) assert.doesNotMatch((await runPf(['agent', action, 'x'], STEP)).stderr, /refused inside a workflow step/);
+  assert.match((await runPf(['agent', 'draft', 'x'], STEP)).stderr, /refused inside a workflow step/);
   const j = await runPf(['--json', 'queue'], STEP);
   assert.deepEqual(j, { code: 1, stdout: '', stderr: envelopeLine({ code: 'DAEMON-403', detail: stepRefused('queue') }) });
   const p = await runPf(['--profile', 'alpha', 'version'], STEP);

@@ -64,8 +64,9 @@ test('the host\'s own park is 停票等你 with its question, an ordinary questi
 });
 test('a ticket butler that is down shows why, whatever its run waits for', () => {
   const h = history(started());
-  const facts = (butler: { state: string; reason?: string }) => localRunFacts(h.run, h.ledger, { claimed: true, projectMapped: true, butler });
+  const facts = (butler: { state: string; reason?: string; sessionId?: string }) => localRunFacts(h.run, h.ledger, { claimed: true, projectMapped: true, butler });
   assert.deepEqual(facts({ state: 'no-model', reason: '没有模型' }).butler, { state: 'no-model', reason: '没有模型' });
+  assert.deepEqual(facts({ state: 'running', sessionId: 's1' }).butler, { state: 'running', sessionId: 's1' });
   assert.deepEqual(deriveCardStatus({ run: facts({ state: 'stopped', reason: '拉不起来' }) }),
     { status: 'butler_down', group: 'waiting', reason: '拉不起来', retry: 'butler' });
   assert.deepEqual(['starting', 'restarting', 'running'].map(state => deriveCardStatus({ run: facts({ state }) })?.status),

@@ -5,7 +5,7 @@ import type { WorkflowRun } from '@polyforge/contract';
 import { pf, startBench } from './bench.ts';
 
 const session = '6a1f0a52-3c1f-4c44-9f0e-0d7f1b5b2a11';
-const run: WorkflowRun = { id: 'run_3', workflow: 'note', state: 'running', step: 'write', round: 1, at: '2026-12-30T10:00:00.000Z', dir: '/ws/capsules/run_3', workspace: '/ws' };
+const run: WorkflowRun = { id: 'run_3', workflow: 'note', title: 'note', state: 'running', step: 'write', round: 1, at: '2026-12-30T10:00:00.000Z', dir: '/ws/capsules/run_3', workspace: '/ws' };
 
 async function bench(t: TestContext) {
   const b = await startBench();

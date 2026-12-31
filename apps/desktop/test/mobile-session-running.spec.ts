@@ -43,7 +43,7 @@ test('on a phone an idle session with two background tasks shows 空闲 and 后�
   expect((await request.post('/__fixture/release', { data: { id: 'seed-claude' } })).ok()).toBe(true);
   await expect(page.locator('.session-state')).toHaveText('空闲');
   await expect(runningButton(page)).toHaveText('后台 2');
-  await expect(page.getByRole('button', { name: '后台：2 个子 agent 或任务在运行', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '后台：2 个子 agent、任务或工作流在运行', exact: true })).toBeVisible();
   await expect.poll(() => pressArea(page)).toEqual([true, true]);
   const list = await popoverFits(page);
   await expect(list.getByRole('listitem')).toHaveCount(2);
