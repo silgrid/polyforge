@@ -147,7 +147,7 @@ export function dashboardLinks(input: DashboardLinksInput): LinksReply {
 
   const letters: LinkLetter[] = [];
   for (const message of unique) {
-    if (message.task !== undefined || message.id.startsWith('result:') || isExcludedLetter(message)) continue;
+    if (message.task !== undefined || isExcludedLetter(message)) continue;
     const at = Date.parse(message.at);
     if (at < input.from || at > input.to) continue;
     const from = endpoint(String(message.from), message.sender?.name);
