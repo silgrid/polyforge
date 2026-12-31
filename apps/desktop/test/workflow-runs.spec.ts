@@ -42,7 +42,10 @@ test('运行和票并排，筛得出只看哪一种；在问时红色数字对�
   await expect(moves).toHaveCount(0);
   await asked.getByRole('button', { name: '按人排' }).click();
   await expect(red(page)).toHaveCount(0);
+  const stop = page.waitForRequest('**/api/polyforge/workflow-runs/run_7/stop');
   await conversation(page).getByRole('button', { name: '停住' }).click();
+  expect((await stop).headers()['content-type']).toContain('application/json');
+  expect((await stop).postDataJSON()).toEqual({});
   await conversation(page).getByRole('button', { name: '接着跑' }).click();
   await expect(conversation(page).getByRole('button', { name: '停住' })).toBeVisible();
   expect((await writes(page)).map(({ action }) => action)).toEqual(['say', 'stop', 'continue']);

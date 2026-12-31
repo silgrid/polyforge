@@ -70,7 +70,7 @@ const controlPages: Record<string, (page: Page) => Promise<unknown>> = {
   '设置 › 此主机': page => openSettings(page, '此主机'),
   '设置 › Harness › MCP': async page => { await openHarness(page, 'MCP'); await expect(settingsPage(page).getByText('已连接', { exact: true })).toBeVisible(); },
   '设置 › Harness › 安装与登录': page => openHarness(page, '安装与登录'),
-  '设置 › 项目 › 工作流': page => openProject(page, '工作流'),
+  '设置 › 项目 › 概况': page => openProject(page, '概况'),
   '设置 › 项目 › 成员': async page => {
     await openProject(page, '成员');
     await settingsPage(page).getByRole('button', { name: '添加成员' }).click();
