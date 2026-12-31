@@ -232,6 +232,17 @@ export function groupTeamEdgeBuckets(edge: LayoutEdge): { at: number; project?: 
   return [...map.values()].sort((a, b) => b.at - a.at);
 }
 
+export function resolveFocusEffect(
+  focus: string | undefined,
+  lastFocus: string | undefined,
+  filterKey: string,
+  lastFilter: string,
+): 'apply' | 'clear' | 'none' {
+  if (focus && focus !== lastFocus) return 'apply';
+  if (focus && filterKey !== lastFilter) return 'clear';
+  return 'none';
+}
+
 export function toDrawerRun(start: LinkStart, nodeById: Map<string, LinkNode>): AgentRun {
   const from = nodeById.get(start.from);
   const to = nodeById.get(start.to);

@@ -16,6 +16,7 @@ import {
   buildTraffic,
   groupTeamEdgeBuckets,
   nodeConnections,
+  resolveFocusEffect,
   toDrawerRun,
   topPairs,
 } from './links-data.ts';
@@ -291,13 +292,28 @@ export function Links({
   const [pick, setPick] = useState<string | null>(null);
   const [tables, setTables] = useState<Record<string, boolean>>({});
   const [agentsView, setAgentsView] = useState<AgentsView>({ all: false, grouping: 'machine', paging: { of: '', page: 0 } });
+  const graphRef = useRef<HTMLElement>(null);
   const sideRef = useRef<HTMLElement>(null);
+  const filterKey = `${filter.scope}|${filter.hub ?? ''}|${filter.project}|${filter.range}`;
+  const lastFilter = useRef(filterKey);
+  const lastFocus = useRef<string | undefined>(undefined);
 
   useEffect(() => {
-    if (!focus) return;
-    setPick(focus);
-    onClearFocus();
-  }, [focus, onClearFocus]);
+    const effect = resolveFocusEffect(focus, lastFocus.current, filterKey, lastFilter.current);
+    lastFocus.current = focus;
+    lastFilter.current = filterKey;
+    if (effect === 'apply' && focus) {
+      setPick(focus);
+      graphRef.current?.scrollIntoView({ block: 'nearest' });
+    } else if (effect === 'clear') {
+      onClearFocus();
+    }
+  }, [focus, filterKey, onClearFocus]);
+
+  const selectPick = (next: string | null) => {
+    setPick(next);
+    if (focus && next !== focus) onClearFocus();
+  };
 
   const teamMode = filter.scope === 'team';
   const parsed = parseProjectFilter(filter.project);
@@ -347,7 +363,7 @@ export function Links({
         onRetry={reads.team.refresh}
       />
       : <>
-        <section className="tile" style={{ '--cols': 12 } as CSSProperties} aria-label="谁和谁配合">
+        <section ref={graphRef} className="tile" style={{ '--cols': 12 } as CSSProperties} aria-label="谁和谁配合">
           <header>
             <h2>谁和谁配合</h2>
             <small>{graphNote}</small>
@@ -369,7 +385,7 @@ export function Links({
                         <strong>{pickedEdge ? edgeText(pickedEdge, nameOf) : pickedNode?.name}</strong>
                         <span>{pickedEdge ? edgeUnit(pickedEdge) : `${pickedNode?.count ?? 0} 次`}</span>
                         <button type="button" className="go" onClick={() => sideRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })}>明细</button>
-                        <button type="button" className="card-tool" aria-label="取消选中" onClick={() => setPick(null)}><CloseIcon /></button>
+                        <button type="button" className="card-tool" aria-label="取消选中" onClick={() => selectPick(null)}><CloseIcon /></button>
                       </>
                       : <span>点一个点或一条线，看它的明细</span>}
                   </p>}
@@ -379,11 +395,11 @@ export function Links({
                         data={graphData}
                         pick={activePick}
                         asTable={Boolean(tables.graph)}
-                        onPick={next => setPick(next ? (next.kind === 'node' ? next.node.id : next.edge.id) : null)}
+                        onPick={next => selectPick(next ? (next.kind === 'node' ? next.node.id : next.edge.id) : null)}
                       />
                     </div>
                     <aside ref={sideRef} className="graph-side" data-open={activePick ? '' : undefined} aria-live="polite">
-                      <GraphSide model={model} pick={activePick} hubs={hubs} now={now} onPick={setPick} onOpenSession={onOpenSession} renderSessionMark={renderSessionMark} />
+                      <GraphSide model={model} pick={activePick} hubs={hubs} now={now} onPick={selectPick} onOpenSession={onOpenSession} renderSessionMark={renderSessionMark} />
                     </aside>
                   </div>
                 </>}
@@ -471,7 +487,7 @@ export function Links({
                 key: edge.id,
                 name: edgeText(edge, nameOf),
                 value: edge.count,
-                onClick: () => setPick(edge.id),
+                onClick: () => selectPick(edge.id),
               }))} />
               : <p className="blank">这段时间没有派过活。</p>}
           </div>

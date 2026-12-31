@@ -9,6 +9,7 @@ import {
   buildTeamLinks,
   buildTraffic,
   nodeConnections,
+  resolveFocusEffect,
   topPairs,
 } from '../src/workitem/dashboard/pages/links-data.ts';
 
@@ -173,4 +174,13 @@ test('buildTraffic marks team buckets before since as null instead of zero', () 
   assert.equal(traffic.buckets.length, 7);
   assert.deepEqual(traffic.series[0]!.values, [null, null, null, null, 0, 0, 5]);
   assert.deepEqual(traffic.series[1]!.values, [0, 2, 0, 0, 0, 0, 0]);
+});
+
+test('resolveFocusEffect applies a new LinkNode.id focus and clears focus only when filters change afterward', () => {
+  assert.equal(resolveFocusEffect(undefined, undefined, 'mine||7d', 'mine||7d'), 'none');
+  assert.equal(resolveFocusEffect('s:m-shop', undefined, 'mine||7d', 'mine||7d'), 'apply');
+  assert.equal(resolveFocusEffect('s:m-shop', 's:m-shop', 'mine||7d', 'mine||7d'), 'none');
+  assert.equal(resolveFocusEffect('s:m-shop', 's:m-shop', 'mine|team/商城前端|7d', 'mine||7d'), 'clear');
+  assert.equal(resolveFocusEffect('a:code', 's:m-shop', 'mine||30d', 'mine||7d'), 'apply');
+  assert.equal(resolveFocusEffect(undefined, 's:m-shop', 'mine||30d', 'mine||7d'), 'none');
 });
