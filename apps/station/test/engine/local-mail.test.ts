@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
 import { appendFile, copyFile, mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -8,7 +9,7 @@ import { TaskSlots, type Adapter } from '@polyforge/session/host';
 import { topics } from '@polyforge/events';
 import { mailboxEventKinds } from '../../src/events.ts';
 import { TokenRegistry } from '@polyforge/identity';
-import { Guard, Slots, connect, consumeOwnerAnswer, ownerAnswers, ownerReply, recordOwnerAnswer, revalidation, runTools } from '@polyforge/execution';
+import { Guard, Slots, connect, consumeOwnerAnswer, ownerAnswerPath, ownerAnswers, ownerReply, recordOwnerAnswer, revalidation, runTools } from '@polyforge/execution';
 import { owner, stationServices } from '../../src/services.ts';
 import { engine } from './hub-engine.ts';
 import { wiredServices } from './wired.ts';
@@ -20,6 +21,16 @@ import type { RouteRequest } from '@polyforge/contract/host';
 const projects = <T = unknown>(rows = new Map<string, T>()) => ({
   rows, rowFor: (_project: string, wi: string) => rows.get(wi),
 });
+
+function formalLog(root: string, wi: string) {
+  const file = ownerAnswerPath(root, wi);
+  if (!existsSync(file)) return { written: [] as Array<Record<string, unknown>>, consumed: [] as string[] };
+  const rows = readFileSync(file, 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line) as Record<string, unknown>);
+  return {
+    written: rows.filter(row => typeof row.id === 'string'),
+    consumed: rows.flatMap(row => typeof row.consumed === 'string' ? [row.consumed] : []),
+  };
+}
 
 test('station test wiring admits local agent mail and records delivery and status events', async t => {
   const state = await mkdtemp(join(tmpdir(), 'station-mail-'));
@@ -348,6 +359,9 @@ test('station records a parked formal answer for execution without prompting bef
   assert.equal(recorded[0]?.state, 'pending');
   assert.equal(recorded[0]?.text, 'FORMAL_578');
   assert.match(JSON.stringify(recorded[0]?.frozenLane), /fixture/);
+  const initialLog = formalLog(state, 'wi_1');
+  assert.deepEqual(initialLog.written.map(row => row.id), [receipt.id]);
+  assert.deepEqual(initialLog.consumed, []);
   const scope = { hub: 'demo', project: 'demo' };
   assert.equal((await station.mailbox.for({ kind: 'butler' }, scope).inbox('butler:demo/demo', { unread: true })).length, 0);
   const butler = station.mailbox.for({ kind: 'butler' }, scope);
@@ -365,6 +379,11 @@ test('station records a parked formal answer for execution without prompting bef
   assert.equal(ownerAnswers(state, 'wi_1').find(row => row.id === replyId)?.text, 'ACK_FORMAL');
   assert.match(JSON.stringify(ownerAnswers(state, 'wi_1').find(row => row.id === replyId)?.frozenLane), /fixture/);
   assert.equal(notifies, beforeValid + 1);
+  const replyLog = formalLog(state, 'wi_1');
+  assert.equal(replyLog.written.filter(row => row.id === replyId).length, 1);
+  assert.deepEqual(replyLog.consumed, []);
+  assert.equal((await station.mailbox.message(scope, replyId))?.status, 'delivered');
+  assert.equal((await station.mailbox.message(scope, question!.id))?.read, true);
   await butler.send('butler:demo/demo', 'owner', { text: 'new question?', ref: { wi: 'wi_1' } });
   const second = (await station.mailbox.for({ kind: 'user' }, scope).inbox('owner', { unread: true }))
     .find(row => row.text === 'new question?');
@@ -372,6 +391,7 @@ test('station records a parked formal answer for execution without prompting bef
   await ownerReply(station, scope, question!.id, 'ACK_FORMAL');
   assert.equal(notifies, beforeNotify);
   assert.equal(ownerAnswers(state, 'wi_1').length, beforeCount);
+  assert.equal(formalLog(state, 'wi_1').written.filter(row => row.id === replyId).length, 1);
   assert.equal((await station.mailbox.for({ kind: 'user' }, scope).inbox('owner', { unread: true })).some(row => row.id === second?.id), true);
   const beforePlain = ownerAnswers(state, 'wi_1').length, beforePlainNotify = notifies;
   await ownerReply(station, scope, second!.id);
@@ -388,6 +408,29 @@ test('station records a parked formal answer for execution without prompting bef
     [['FORMAL_578', 'pending']]);
   await reboot.reconcile();
   assert.deepEqual(prompts, []);
+
+  await guard.open('wi_2', { project: 'demo', header: { lane: 'fixture', steps: [{ id: 'build', run: 'session' }] } }, {});
+  await guard.apply('wi_2', { kind: 'decision', action: 'park', why: 'question' }, guard.get('wi_2'));
+  const asked = await butler.send('butler:demo/demo', 'owner', { text: 'which way?', ref: { wi: 'wi_2' } });
+  const answeredQ = await station.mailbox.answer(scope, guard.get('wi_2'), 'LEFT', 'usr_root');
+  assert.equal(answeredQ.id, `reply:${asked.id}`);
+  const qLog = formalLog(state, 'wi_2');
+  assert.deepEqual(qLog.written.map(row => row.id), [`reply:${asked.id}`]);
+  assert.deepEqual(qLog.consumed, []);
+  assert.equal((await station.mailbox.message(scope, asked.id))?.read, true);
+  assert.deepEqual(await station.mailbox.questions(scope, 'wi_2'), []);
+
+  await guard.open('wi_3', { project: 'demo', header: { lane: 'fixture', steps: [{ id: 'build', run: 'session' }] } }, {});
+  await guard.apply('wi_3', { kind: 'decision', action: 'park', why: 'question' }, guard.get('wi_3'));
+  const firstNoQ = await station.mailbox.answer(scope, guard.get('wi_3'), 'SAME_WORDS', 'usr_root');
+  const secondNoQ = await station.mailbox.answer(scope, guard.get('wi_3'), 'SAME_WORDS', 'usr_root');
+  assert.notEqual(firstNoQ.id, secondNoQ.id);
+  const noQLog = formalLog(state, 'wi_3');
+  assert.deepEqual(
+    noQLog.written.map(row => [row.id, row.text]),
+    [[firstNoQ.id, 'SAME_WORDS'], [secondNoQ.id, 'SAME_WORDS']],
+  );
+  assert.deepEqual(noQLog.consumed, []);
 });
 
 test('the host registers its ordinary open sessions alone, and says of a ticket\'s butler where its letters go', async t => {
@@ -617,13 +660,89 @@ test('formal answers for an ended or changed Step stay with execution without an
     station.bindExecutionCell('demo', { root });
     await station.mailbox.recover();
     assert.equal((await station.mailbox.message({ hub: 'demo', project: 'demo' }, id))?.status, 'pending');
+    assert.deepEqual(formalLog(root, 'wi'), { written: [], consumed: [] });
     if (decision) await guard.apply('wi', { ...decision, kind: 'decision' }, guard.get('wi'));
     else await guard.apply('wi', { kind: 'step.started', step: 'fix', session: 'new-instance' });
     assert.deepEqual(ownerAnswers(root, 'wi').map(a => [a.id, a.text, a.state]), [[id, 'FORMAL_END', 'pending']]);
+    const endLog = formalLog(root, 'wi');
+    assert.deepEqual(endLog.written.map(row => [row.id, row.text, row.reason]), [[id, 'FORMAL_END', 'dispatch-ended']]);
+    assert.deepEqual(endLog.consumed, []);
     assert.equal((await station.mailbox.message({ hub: 'demo', project: 'demo' }, id))?.status, 'failed');
     assert.equal((await station.mailbox.local({ kind: 'user' }).inbox()).some(row => row.notice === true), false);
     assert.deepEqual(prompts, []);
   }
+});
+
+test('a direct formal answer to a live step writes nothing to disk, while an ended step persists once or waits without a cell', async t => {
+  const scope = { hub: 'demo', project: 'demo' };
+  const live = await stepWorld(t, 'formal-live');
+  live.station.hubs.set('demo', { root: live.root, guard: live.guard, projects: projects(), projectOf: () => undefined, turnLimits: () => ({}) } as never);
+  await live.guard.open('wi_live', restartLane, {});
+  await live.guard.apply('wi_live', { kind: 'step.started', step: 'fix', session: live.session.id });
+  await live.station.sessions.resume(owner, { id: live.session.id, profile: { kind: 'step', env: {} } });
+
+  const delivered = await live.station.mailbox.answer(scope, live.guard.get('wi_live'), 'LIVE_ANSWER', 'usr_root');
+  assert.equal(delivered.delivered, true);
+  assert.equal(delivered.disposition, 'delivered');
+  assert.deepEqual(formalLog(live.root, 'wi_live'), { written: [], consumed: [] });
+  assert.equal((await live.station.mailbox.message(scope, delivered.id))?.status, 'delivered');
+  assert.deepEqual(live.prompts, ['LIVE_ANSWER']);
+
+  const staleRun = live.guard.get('wi_live');
+  await live.station.sessions.stop(owner, { id: live.session.id });
+  const ended = await live.station.mailbox.answer(scope, staleRun, 'ENDED_ANSWER', 'usr_root');
+  assert.equal(ended.delivered, false);
+  assert.equal(ended.disposition, 'failed');
+  assert.equal((await live.station.mailbox.message(scope, ended.id))?.status, 'failed');
+  const endedLog = formalLog(live.root, 'wi_live');
+  assert.deepEqual(endedLog.written.map(row => [row.id, row.text, row.reason]), [[ended.id, 'ENDED_ANSWER', 'dispatch-ended']]);
+  assert.deepEqual(endedLog.consumed, []);
+  assert.equal((await live.station.mailbox.local({ kind: 'user' }).inbox()).some(row => row.notice === true), false);
+
+  const rstState = await mkdtemp(join(tmpdir(), 'station-formal-restarting-'));
+  const rstAdapter: Adapter = { available: async () => true, async start() {
+    return { async prompt() {}, async deliver() {}, async abort() {}, close() {} };
+  } };
+  const rstStation = stationServices({ state: rstState, workspace: rstState, adapters: { pi: rstAdapter, claude: rstAdapter } });
+  const rstSession = rstStation.sessions.store.stage('pi', rstState, undefined, undefined, 'step').publish();
+  const rstRoot = join(rstState, 'cell');
+  const rstGuard: Guard = new Guard({ root: rstRoot, hub: 'demo', bus: rstStation.bus, slots: rstStation.slots,
+    stepTimeoutMs: 60_000, stop: async (_, id, cause) => rstTools.close(id, cause), pendingwrites: { enqueue: async () => {} } });
+  const rstTools = runTools({ root: rstRoot, hub: 'demo', guard: rstGuard, sessions: rstStation.sessions, mailbox: rstStation.mailbox });
+  t.after(async () => {
+    rstStation.sessions.stop(owner, { id: rstSession.id });
+    await rstGuard.close();
+    await rm(rstState, { recursive: true, force: true });
+  });
+  rstStation.hubs.set('demo', { root: rstRoot, guard: rstGuard, projects: projects(), projectOf: () => undefined, turnLimits: () => ({}) } as never);
+  await rstGuard.open('wi_rst', restartLane, {});
+  await rstGuard.apply('wi_rst', { kind: 'step.started', step: 'fix', session: rstSession.id });
+  const beforeRestart = rstGuard.get('wi_rst');
+  await rstGuard.apply('wi_rst', { kind: 'step.ended', session: rstSession.id, cause: 'station_restart' });
+  const waiting = await rstStation.mailbox.answer(scope, beforeRestart, 'WAIT_RESTART', 'usr_root');
+  assert.equal(waiting.disposition, 'resume');
+  assert.equal((await rstStation.mailbox.message(scope, waiting.id))?.status, 'pending');
+  assert.deepEqual(formalLog(rstRoot, 'wi_rst'), { written: [], consumed: [] });
+  await rstGuard.apply('wi_rst', { kind: 'decision', action: 'next', target: 'review', why: 'move on' }, rstGuard.get('wi_rst'));
+  const rstLog = formalLog(rstRoot, 'wi_rst');
+  assert.deepEqual(rstLog.written.map(row => [row.id, row.text, row.reason]), [[waiting.id, 'WAIT_RESTART', 'dispatch-ended']]);
+  assert.deepEqual(rstLog.consumed, []);
+  assert.equal((await rstStation.mailbox.message(scope, waiting.id))?.status, 'failed');
+
+  const noCell = await stepWorld(t, 'formal-nocell');
+  await noCell.station.sessions.resume(owner, { id: noCell.session.id, profile: { kind: 'step', env: {} } });
+  const missingRun = { wi: 'wi_nc', lane: restartLane, status: 'active', step: 'fix', round: 1, session: noCell.session.id };
+  const deferred = await noCell.station.mailbox.answer(scope, missingRun, 'NO_CELL_ANSWER', 'usr_root');
+  assert.equal(deferred.disposition, 'resume');
+  assert.equal((await noCell.station.mailbox.message(scope, deferred.id))?.status, 'pending');
+  assert.deepEqual(formalLog(noCell.root, 'wi_nc'), { written: [], consumed: [] });
+
+  noCell.station.bindExecutionCell('demo', { root: noCell.root });
+  await noCell.station.mailbox.recover();
+  const afterBind = formalLog(noCell.root, 'wi_nc');
+  assert.deepEqual(afterBind.written.map(row => [row.id, row.text, row.reason]), [[deferred.id, 'NO_CELL_ANSWER', 'dispatch-ended']]);
+  assert.deepEqual(afterBind.consumed, []);
+  assert.equal((await noCell.station.mailbox.message(scope, deferred.id))?.status, 'failed');
 });
 
 test('a recorded answer completes the interrupted close without a second Step delivery', async t => {
@@ -635,15 +754,34 @@ test('a recorded answer completes the interrupted close without a second Step de
     const mail = restartMail(session.id, id, id);
     await station.mailbox.ingest(mail);
     recordOwnerAnswer(root, 'wi', { ...mail, wi: 'wi' });
+    assert.equal(recordOwnerAnswer(root, 'wi', { ...mail, wi: 'wi' }), false);
   }
-  consumeOwnerAnswer(root, 'wi', 'consumed');
+  assert.equal(consumeOwnerAnswer(root, 'wi', 'consumed'), true);
+  assert.equal(consumeOwnerAnswer(root, 'wi', 'consumed'), false);
+  const beforeRecover = formalLog(root, 'wi');
+  assert.deepEqual(beforeRecover.written.map(row => row.id), ['pending', 'consumed']);
+  assert.deepEqual(beforeRecover.consumed, ['consumed']);
   await guard.recover();
   await guard.apply('wi', { kind: 'step.started', step: 'fix', session: session.id });
   await station.sessions.resume(owner, { id: session.id, profile: { kind: 'step', env: {} } });
   await station.mailbox.resume(session.id, 'formal');
   assert.deepEqual(prompts, []);
   assert.deepEqual(ownerAnswers(root, 'wi').map(a => a.state), ['pending', 'consumed']);
+  const afterRecover = formalLog(root, 'wi');
+  assert.deepEqual(afterRecover.written.map(row => row.id), ['pending', 'consumed']);
+  assert.deepEqual(afterRecover.consumed, ['consumed']);
   for (const id of ['pending', 'consumed']) assert.equal((await station.mailbox.message({ hub: 'demo', project: 'demo' }, id))?.status, 'failed');
+
+  const pendingMail = restartMail(session.id, 'already-recorded', 'ALREADY_RECORDED');
+  await station.mailbox.hold(session.id);
+  recordOwnerAnswer(root, 'wi', { ...pendingMail, wi: 'wi' });
+  assert.equal(recordOwnerAnswer(root, 'wi', { ...pendingMail, wi: 'wi' }), false);
+  await station.mailbox.ingest(pendingMail);
+  assert.equal((await station.mailbox.message({ hub: 'demo', project: 'demo' }, 'already-recorded'))?.status, 'pending');
+  await station.mailbox.resume(session.id, 'formal');
+  assert.equal((await station.mailbox.message({ hub: 'demo', project: 'demo' }, 'already-recorded'))?.status, 'failed');
+  assert.deepEqual(prompts, []);
+  assert.deepEqual(formalLog(root, 'wi').written.map(row => row.id), ['pending', 'consumed', 'already-recorded']);
 });
 
 test('losing the claim seals old mail before quarantine even before Guard recovery', async t => {
