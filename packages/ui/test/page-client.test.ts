@@ -44,12 +44,12 @@ test('an agent session is asked for without a harness and takes the one the host
   await assert.rejects(client.create('claude', '/work'), /主机未确认新会话/);
 });
 
-test('a refused agent session says what the host said, and a listed session keeps its agent', async () => {
+test('a refused agent session says what the host said, and a listed session keeps its agent and whether that changed since', async () => {
   const refusing = new PageClient(async () => { throw new HttpError('主机请求失败（HTTP 409）：没有可用的 Harness', 409, { error: '没有可用的 Harness' }); });
   await assert.rejects(refusing.create({ agent: 'review' }, '/work'), { message: '没有可用的 Harness' });
   const agent = { id: 'review', name: '代码审查' };
-  const listing = new PageClient(async () => Response.json({ sessions: [{ id: 's1', cwd: '/work', harness: 'pi', agent, createdAt: 5 }, { id: 's2', cwd: '/work', harness: 'pi' }] }));
-  assert.deepEqual((await listing.list()).sessions.map(row => [row.agent, row.createdAt]), [[agent, 5], [undefined, undefined]]);
+  const listing = new PageClient(async () => Response.json({ sessions: [{ id: 's1', cwd: '/work', harness: 'pi', agent, createdAt: 5, outdated: true }, { id: 's2', cwd: '/work', harness: 'pi' }] }));
+  assert.deepEqual((await listing.list()).sessions.map(row => [row.agent, row.createdAt, row.outdated]), [[agent, 5, true], [undefined, undefined, undefined]]);
 });
 
 test('agents are read and changed at one address', async () => {

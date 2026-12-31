@@ -1,23 +1,8 @@
-// carries: apps/desktop/test/liaison-models.spec.ts, apps/desktop/test/liaison.spec.ts, apps/desktop/test/mobile-liaison.spec.ts
-import type { Page } from '@playwright/test';
+// carries: apps/desktop/test/liaison-edit.spec.ts, apps/desktop/test/mobile-liaison-edit.spec.ts, apps/desktop/test/liaison-models.spec.ts, apps/desktop/test/liaison.spec.ts, apps/desktop/test/mobile-liaison.spec.ts
+import { expect } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { cameId, cameText, learnId, learnText, letterText, passedLine } from '@polyforge/contract';
-import type { AgentChange, AgentIndex, AgentModel, AgentParty, AgentRound, AgentsReply } from '@polyforge/contract';
-
-export async function liaisonAgent(page: Page, models?: AgentModel[]) {
-  const sent: AgentChange[] = [], held = { models };
-  await page.route('**/api/settings/agents', async route => {
-    const input = route.request().method() === 'POST' ? route.request().postDataJSON() as AgentChange : undefined;
-    if (input?.action === 'change' && input.id === 'liaison' && 'picks' in input.change) {
-      sent.push(input);
-      held.models = input.change.picks.models;
-      const reply = await (await page.request.get('/api/settings/agents')).json() as AgentsReply;
-      return route.fulfill({ json: { ...reply, liaison: { models: held.models } } });
-    }
-    const response = await route.fetch();
-    await route.fulfill({ response, json: { ...await response.json() as AgentsReply, liaison: { models: held.models } } });
-  });
-  return sent;
-}
+import type { AgentIndex, AgentParty, AgentRound } from '@polyforge/contract';
 
 const minute = 60_000, at = (ago: number) => new Date(Date.now() - ago * minute).toISOString();
 export const share = '1c5f0f6e-7a1f-4f3e-9d55-0c8a2f7b1e01';
@@ -77,7 +62,7 @@ export const liaisonRow = { id: 'liaison-1', name: '联络员', harness: 'claude
 type World = { bound?: boolean; open?: boolean; more?: object[] };
 export function liaisonWorld({ bound = true, open = true, more = [] }: World = {}) {
   const bindings = bound ? [{ profile: 'public', projects: ['web-app'] }] : [];
-  return { empty: true, archived: ['liaison-0'], agents: [{ id: 'liaison', name: '联络员', onDuty: true }], harnesses: { pi: 'ready', claude: 'ready', codex: 'ready' },
+  return { empty: true, archived: ['liaison-0'], harnesses: { pi: 'ready', claude: 'ready', codex: 'ready' },
     workspaces: { list: [{ path: '/fixture/work', name: 'web-app', bindings }, { path: '/fixture/ops', name: '运维', bindings }] },
     ...(bound && { cells: [{ profile: 'public', state: 'serving', configHash: 'a' }] }),
     sessions: [...open ? [{ ...liaisonRow, context: [...liaisonRow.context, ...more] }, { ...liaisonRow, id: 'liaison-0', context: [said('user', '以前的', 9_000)] }] : [],
@@ -94,8 +79,8 @@ export async function routeTeam(page: Page) {
       conversations: [chat('c1', '张三', 'zhang', '好，那我等回信。', 30), chat('c2', '李四', 'li', '周报我晚上发。', 1_500)] } });
   });
 }
-export async function liaisonHost(page: Page, world?: World) {
-  const answer = await page.request.post('/__fixture/reset', { data: liaisonWorld(world) });
+export async function liaisonHost(page: Page, world?: World, more: object = {}) {
+  const answer = await page.request.post('/__fixture/reset', { data: { ...liaisonWorld(world), ...more } });
   if (!answer.ok()) throw new Error(await answer.text());
   await routeTeam(page);
 }
@@ -107,3 +92,11 @@ export const talk = (page: Page) => panel(page).getByRole('region', { name: '和
 export const unhandled = (page: Page) => talk(page).getByRole('region', { name: '未处理', exact: true });
 export const letterRow = (page: Page, writer: string) => unhandled(page).getByRole('listitem').filter({ has: page.getByRole('button', { name: new RegExp(`^${writer}`) }) });
 export const chooser = (page: Page) => page.getByRole('dialog', { name: '转给哪个会话？选了就转过去', exact: true });
+
+export const restart = (within: Locator) => within.getByRole('region', { name: '重启联络员', exact: true });
+export const handoverOf = async (page: Page, id: string, handover: object | null) => {
+  expect((await page.request.post('/__fixture/row', { data: { id, handover } })).ok()).toBe(true);
+};
+export const finishRestart = async (page: Page, id: string) => {
+  expect((await page.request.post(`/api/agent/${id}`, { data: { type: 'handover', text: '还差一封没转。' } })).ok()).toBe(true);
+};

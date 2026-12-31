@@ -28,7 +28,7 @@ const read = async (pending: number, signal: AbortSignal) => await hostJson(`${e
 export type Passing = { round: AgentRound; anchor: HTMLElement; changed?: string; onChanged: () => void; onClose: () => void };
 export type LiaisonHost = {
   sessions: Session[]; create: () => Promise<Session>; render: (session: Session, onSettled: () => void) => ReactNode;
-  onModels: () => void; pass: (passing: Passing) => ReactNode;
+  restart: ReactNode; onEdit: () => void; pass: (passing: Passing) => ReactNode;
 };
 function changedSince(round: AgentRound, { rows, data }: Pick<ReturnType<typeof useUnhandled>, 'rows' | 'data'>): string | undefined {
   const now = rows.find(({ id, profile }) => id === round.id && profile === round.profile);
@@ -104,7 +104,7 @@ function Letter({ round, onOpenWorkItem, onPass, onChanged }: {
 
 function Talk({ host: { sessions, create, render }, onSettled }: { host: LiaisonHost; onSettled: () => void }) {
   const [made, setMade] = useState<Session>(), [error, setError] = useState<string>();
-  const shown = sessions.find(({ archived }) => !archived) ?? made, listed = sessions.some(({ id }) => id === made?.id), missing = !shown && error === undefined;
+  const shown = sessions.find(({ onDuty }) => onDuty) ?? made, listed = sessions.some(({ id }) => id === made?.id), missing = !shown && error === undefined;
   useEffect(() => { if (missing) create().then(setMade).catch(caught => setError(errorText(caught))); }, [missing]);
   useEffect(() => { if (listed) setMade(undefined); }, [listed]);
   if (shown) return render(shown, onSettled);
@@ -122,7 +122,8 @@ export function Liaison({ unhandled: { data, error, reload, total, rows }, host,
   const elsewhere = data?.hubs.filter(({ receiver }) => receiver) ?? [];
   return <section className="team-messages-conversation liaison" aria-label="和联络员的对话" data-talk data-keyboard-slide="">
     <div className="team-messages-thread-head"><BackToList ref={back} open onBack={onBack} /><h3>联络员</h3>
-      <span className="team-messages-thread-actions"><button type="button" className="shell-button team-messages-link" onClick={host.onModels}>设置模型</button></span></div>
+      <span className="team-messages-thread-actions"><button type="button" className="shell-button team-messages-link" onClick={host.onEdit}>编辑</button></span></div>
+    {host.restart}
     {error && <p className="team-messages-note" role="alert">{error}</p>}
     {data?.missing.map(({ profile, reason }) => <p key={profile} className="team-messages-note">AIHub「{hubName(profile)}」没有列全：{reason}</p>)}
     {elsewhere.map(({ profile, receiver }) => <p key={profile} className="team-messages-note">AIHub「{hubName(profile)}」：队友的信由主机 {receiver} 的联络员收。</p>)}

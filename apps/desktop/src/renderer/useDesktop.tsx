@@ -424,7 +424,11 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   const sessionDefaults = useWorkstationSessionDefaults(settingsScope, Boolean(settings) || agentsOpen);
   const agentsClient = useMemo<AgentsClient | undefined>(() => settingsScope ? {
     agents: () => call(transport, 'agents', { key: settingsScope }),
-    changeAgent: input => call(transport, 'changeAgent', { key: settingsScope, input }),
+    async changeAgent(input) {
+      const reply = await call(transport, 'changeAgent', { key: settingsScope, input });
+      if (['change', 'use', 'draft-save'].includes(input.action)) void readList(settingsScope);
+      return reply;
+    },
   } : undefined, [transport, settingsScope]);
   useAgents(agentsClient);
   const managedConnections = useWorkstationConnections(settingsScope, Boolean(settings));

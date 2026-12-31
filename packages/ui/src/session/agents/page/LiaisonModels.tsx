@@ -8,7 +8,8 @@ import type { Host } from './AgentPicks.tsx';
 import './agents-page.css';
 
 export function LiaisonModels({ client, harnessCatalogs, sessionDefaults }: Host & { client: AgentsClient }) {
-  const { liaison, error, change } = useAgents(client);
+  const { agents, error, change } = useAgents(client);
+  const liaison = agents.find(({ id }) => id === 'liaison');
   const [saving, setSaving] = useState(false);
   const { models = [] } = liaison ?? {};
   const save = useWhole(models, async models => {

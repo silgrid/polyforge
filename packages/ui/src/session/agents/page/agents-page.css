@@ -71,6 +71,18 @@
 .agents-said [open] > summary > span { visibility: hidden; }
 .agents-said .session-markdown { padding-top: 0; }
 
+.liaison-restart { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 8px 12px; border-bottom: var(--hair) solid var(--line); background: var(--sub); font-size: calc(13px * var(--pf-ui-scale, 1)); }
+.liaison-restart[data-state='stale'] { background: var(--amber-bg); }
+.liaison-restart[data-state='failed'] { background: var(--red-bg); }
+.agents-detail > .liaison-restart { border: var(--hair) solid var(--line); border-radius: var(--r12); }
+.liaison-restart > p { flex: 1 1 180px; min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.liaison-restart > p > strong { font-weight: var(--pf-ui-medium); }
+.liaison-restart > p > span { margin-inline-start: 6px; color: var(--dim); }
+.liaison-restart[data-state='failed'] > p > :is(strong, span) { display: block; margin: 0; }
+.liaison-restart > .desktop-button { flex: none; margin-inline-start: auto; }
+.liaison-restart > ol { display: flex; flex: 1 1 100%; flex-wrap: wrap; gap: 4px 14px; margin: 0; font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.liaison-restart > .desktop-form-error { flex: 1 1 100%; }
+
 .agents-notice { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 8px 8px 8px 14px; border-radius: var(--r12); background: var(--blue-bg); font-size: calc(13px * var(--pf-ui-scale, 1)); }
 .agents-notice > span { flex: 1 1 180px; min-width: 0; }
 .agents-notice > div { display: flex; flex-wrap: wrap; gap: 6px; margin-inline-start: auto; }

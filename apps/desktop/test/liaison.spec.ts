@@ -5,7 +5,7 @@ import { chooser, contact, contacts, learn, letterRow, liaisonHost, panel, pendi
 import { passedLine } from '@polyforge/contract';
 import { signIn } from './page-fixture.ts';
 import { shot } from './run-world.ts';
-import { settingsDialog, settingsTab } from './settings-nav.ts';
+import { editor } from './agents-fixture.ts';
 
 const expect = quick.configure({ timeout: 20_000 });
 const tool = (page: Page) => page.getByRole('button', { name: '团队消息', exact: true });
@@ -383,9 +383,8 @@ test('the first look opens the liaison, and one that does not start says why and
   await expect(talk(page)).not.toContainText('正在打开联络员');
   await expect(rail(page).getByRole('button', { name: /联络员/ })).toHaveCount(0);
 
-  await talk(page).getByRole('button', { name: '设置模型' }).click();
-  await expect(settingsTab(page, '默认模型')).toHaveAttribute('aria-selected', 'true');
-  await expect(settingsDialog(page).getByRole('region', { name: '联络员的模型', exact: true })).toBeVisible();
+  await talk(page).getByRole('button', { name: '编辑' }).click();
+  await expect(editor(page).getByRole('heading', { name: '编辑「联络员」' })).toBeVisible();
 });
 
 test('a liaison just opened is there though the list of sessions cannot be read', async ({ page }) => {

@@ -1,7 +1,6 @@
 // carries: apps/desktop/src/renderer/SettingsView.tsx, apps/desktop/src/renderer/settings/DesktopMenu.tsx, apps/desktop/src/renderer/settings/nav.tsx, apps/desktop/src/renderer/settings-view.css, packages/ui/src/kit/settings/ui.tsx, packages/ui/src/kit/settings/layout.tsx, packages/ui/src/hub/SettingsPolyforge.tsx, packages/ui/src/hub/SettingsProjects.tsx, packages/ui/src/workspace/SettingsWorkspaces.tsx
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { liaisonAgent } from './liaison-fixture.ts';
 import { signIn } from './page-fixture.ts';
 import { aihubRows, goToSettings, openSettingsGroup, pickSettings, settingsDialog as settings, settingsGroup, settingsHead,
   settingsNav as nav, settingsPage, settingsTab, settingsTabs } from './settings-nav.ts';
@@ -174,7 +173,6 @@ const inUse = { ...data, settings: { ...data.settings, harnessCatalogs: { pi: ma
 test('every object\'s page has no way back, one title and no scrolling as a whole', async ({ page }) => {
   test.setTimeout(120_000);
   await page.route('**/api/settings/connections', route => route.fulfill({ json: { connections: manyConnections } }));
-  await liaisonAgent(page);
   await page.route('**/api/settings/subagents', route => route.fulfill({ json: manyTypes }));
   await page.route('**/api/settings/session-defaults', route => route.fulfill({ json: { harnessDefaults: [] } }));
   await open(page, inUse);

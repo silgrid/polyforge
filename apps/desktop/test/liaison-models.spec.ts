@@ -1,8 +1,7 @@
 // carries: packages/ui/src/session/agents/page/LiaisonModels.tsx, packages/ui/src/session/agents/page/AgentPicks.tsx, apps/desktop/src/renderer/settings/SettingsWorkstations.tsx, apps/desktop/src/renderer/pages/SettingsPageView.tsx
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { follow, prepare, world } from './agents-fixture.ts';
-import { liaisonAgent } from './liaison-fixture.ts';
+import { changes, follow, prepare, world } from './agents-fixture.ts';
 import { signIn } from './page-fixture.ts';
 import { shot } from './run-world.ts';
 import { goToSettings, settingsDialog, settingsTab } from './settings-nav.ts';
@@ -24,7 +23,7 @@ async function open(page: Page) {
 test('the host settings hold which models the liaison uses, the first one and the ones behind it', async ({ page }) => {
   expect((await page.request.post('/__fixture/reset', { data: world })).ok()).toBe(true);
   await prepare(page);
-  const sent = await liaisonAgent(page);
+  const sent = changes(page);
   await signIn(page);
   await open(page);
   await expect(block(page)).toContainText('没有设：用 Pi 和它的默认模型。');
@@ -50,8 +49,8 @@ test('the host settings hold which models the liaison uses, the first one and th
 test('a change the host refuses is told in the block and the models stay as saved', async ({ page }) => {
   expect((await page.request.post('/__fixture/reset', { data: world })).ok()).toBe(true);
   await prepare(page);
-  await liaisonAgent(page, [{ harness: 'claude' }]);
   await signIn(page);
+  await page.request.post('/api/settings/agents', { data: { action: 'change', id: 'liaison', change: { picks: { models: [{ harness: 'claude' }] } } } });
   await open(page);
   await page.route('**/api/settings/agents', route => route.request().method() === 'POST' ? route.fulfill({ status: 503, json: { error: '主机没有回应。' } }) : route.fallback());
   await block(page).getByRole('button', { name: '删除首选' }).click();

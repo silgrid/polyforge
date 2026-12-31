@@ -9,7 +9,7 @@ export type AgentsClient = { agents(): Promise<AgentsReply>; changeAgent(input: 
 
 export type AgentsIcon = ComponentType<{ name: 'session' | 'agent' | 'folder' | 'settings' | 'search' }>;
 
-type Read = { agents: Agent[]; drafts: AgentDraft[]; error?: string } & Partial<Pick<AgentsReply, 'handover' | 'liaison'>>;
+type Read = { agents: Agent[]; drafts: AgentDraft[]; error?: string } & Partial<Pick<AgentsReply, 'handover'>>;
 export type ChangeAgent = (input: AgentChange) => Promise<{ saved?: string; newVersion?: string } | undefined>;
 const none: Read = { agents: [], drafts: [] };
 

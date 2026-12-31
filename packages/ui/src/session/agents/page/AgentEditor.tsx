@@ -11,7 +11,7 @@ import { projectName, projectsIn } from '../../model/session-groups.ts';
 import { placeOf, ProjectRows } from '../ProjectRows.tsx';
 import { lineProblem, withLine } from './AgentHandover.tsx';
 import { useWhole } from './AgentPicks.tsx';
-import { AgentSettings } from './AgentSettings.tsx';
+import { AgentSettings, FixedSettings, FixedText } from './AgentSettings.tsx';
 import type { AgentSettingsHost } from './AgentSettings.tsx';
 
 const promptLimit = 20_000;
@@ -31,9 +31,9 @@ export type AgentEditorProps = {
 export const draftName = ({ name }: AgentDraft) => name.trim() || '未命名';
 export const dropLabel = ({ fresh }: AgentDraft) => fresh ? '丢弃' : '放弃修改';
 
-export function AgentEditor({ draft, builtin, workspaces, change, reload, ensureSession, renderSession,
+export function AgentEditor({ draft, builtin, fixed, workspaces, change, reload, ensureSession, renderSession,
   sessionShare, onSessionShare, onSaved, onDrop, onRestart, onBack, ...host }: AgentEditorProps & AgentSettingsHost & {
-  draft: AgentDraft; builtin: boolean; workspaces: Workspace[]; change: ChangeAgent; reload: () => void;
+  draft: AgentDraft; builtin: boolean; fixed?: string; workspaces: Workspace[]; change: ChangeAgent; reload: () => void;
   onSaved: (newVersion?: string) => void; onDrop: () => void; onRestart: () => void; onBack: () => void;
 }) {
   const { id, fresh, problem, moved } = draft;
@@ -148,9 +148,9 @@ export function AgentEditor({ draft, builtin, workspaces, change, reload, ensure
       </aside>}
       main={<article className="agents-detail pf-inline-scope" aria-label="智能体内容" inert={busy || saving.busy}>
         {problem ? <ErrorDetail className="desktop-form-error">{`设置读不出来：${problem}。让 AI 改好，或者放弃这份草稿。`}</ErrorDetail>
-          : <>{builtin ? <section className="agents-fixed-name"><h2>名字</h2><p>{draft.name}</p><small>内置的不能改名：别的智能体和技能按这个名字派它。</small></section>
+          : <>{builtin ? <section className="agents-fixed-name"><h2>名字</h2><p>{draft.name}</p><small>{fixed ? '全主机只有这一个联络员，不能改名。' : '内置的不能改名：别的智能体和技能按这个名字派它。'}</small></section>
             : line('name', '名字', 60)}{line('note', '一句说明', 120)}
-            <section className="agents-openings"><h2>开场消息</h2>
+            {!fixed && <section className="agents-openings"><h2>开场消息</h2>
               <p className="pf-inline-description">点「开始会话」就替你发出去，它马上开工。</p>
               <div><span>默认</span>
                 <textarea {...field('opening', '默认开场消息')} rows={2} maxLength={openingLimit} placeholder="不写就等你先说" />{error('opening')}</div>
@@ -162,7 +162,7 @@ export function AgentEditor({ draft, builtin, workspaces, change, reload, ensure
                   {error(`openings/${key}`)}</div>;
               })}
               <Button kind="plain" size="small" aria-haspopup="menu" onClick={event => setAdding(event.currentTarget)}>＋ 给一个项目单独写</Button>
-            </section>
+            </section>}
             {adding && <MenuPopup anchor={adding} label="给哪个项目写？" onClose={() => setAdding(undefined)}>
               <ProjectRows workspaces={workspaces.filter(item => !item.disabled && projectsIn(item).length)}
                 row={(_cwd, key) => written.includes(key!) ? { note: '已写过' } : { run: () => { setAdding(undefined); setAdded([...added, key!]); } }} />
@@ -178,9 +178,11 @@ export function AgentEditor({ draft, builtin, workspaces, change, reload, ensure
             }} />
           {error('prompt')}
         </section>
-        {!problem && <AgentSettings {...host} agent={draft} onPicks={picks => write({ picks })} onLines={changeLines}
+        {fixed && <FixedText text={fixed} />}
+        {!problem && (fixed ? <FixedSettings {...host} agent={draft} onPicks={picks => write({ picks })} />
+          : <AgentSettings {...host} agent={draft} onPicks={picks => write({ picks })} onLines={changeLines}
           onCall={async callable => { await write({ callable }); }} onShare={async shared => { await write({ public: shared }); }} onDuty={async onDuty => { await write({ onDuty }); }}
-          input={(name, label, placeholder) => input(name, label, { placeholder, inputMode: 'numeric' })} />}
+          input={(name, label, placeholder) => input(name, label, { placeholder, inputMode: 'numeric' })} />)}
       </article>} />
   </section>;
 }

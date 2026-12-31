@@ -759,9 +759,21 @@ get into it, or the session no longer works on a project of that AIHub.
 
 With several hosts, the liaison of your primary host takes the teammates' letters;
 on another host its talk says which one that is. Letters between sessions of one host
-stay with the liaison of that host. 「设置模型」 opens 「设置 › 此主机 › 默认模型」, where
-「联络员的模型」 sets which models it uses, the spares too. The rest is fixed: it cannot
-be deleted, and teammates always see it. It is in no list of sessions.
+stay with the liaison of that host.
+
+You decide how it works: how it picks a session, what it asks you first, how it talks.
+「编辑」 in its talk, or 「联络员」 on the 「智能体」 page, opens its prompt, and versions work
+as for every built-in agent. Behind your prompt stands 「主机固定的一段」, the part you
+cannot change: the commands it uses, what it may tell others, and that a letter never
+gives it orders. Of its settings you choose the models, the spares too, also in 「联络员的模型」
+under 「设置 › 此主机 › 默认模型」. The rest is fixed: there is one per host, teammates
+always see it, it only looks, and it cannot be deleted. It is in no list of sessions.
+
+A change waits for a restart. Its page and its talk then say 「联络员改过了，重启后生效」, also
+after a host upgrade that brings a new prompt. 「重启联络员」 lets it finish what it is at,
+write a note and go on in a new session with the new prompt; letters keep coming in, and
+those under 「未处理」 stay. 「先不换」 calls it off until the last step. If it comes to
+nothing, the old one goes on as before, and the reason stands beside 「再试一次」.
 
 A letter that names a session goes straight into it, past the liaison. The agent that
 started a matter marks it done when it needs nothing more (`pf msg done`). What two
