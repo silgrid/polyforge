@@ -81,7 +81,7 @@ test('a card says what its session does, else what its last letter said', () => 
   assert.deepEqual(state([result('a', 41)], { archived: true }), ['已归档', '看完了，没有问题。']);
 });
 
-test('a letter counts no more once its session was given more to do, though that ended without one', () => {
+test('a result keeps its conclusion after its session moved on, though its state is ended', () => {
   const sent = (lastMessageAt: number, activity?: SessionActivity) => {
     const [card] = cards([child('a', 30, { lastMessageAt }), row('own')], [result('a', 41)], activity && { a: activity });
     return [card!.state, card!.conclusion];
@@ -90,7 +90,7 @@ test('a letter counts no more once its session was given more to do, though that
   assert.deepEqual(sent(40, 'running'), ['running', undefined]);
   assert.deepEqual(sent(40, 'awaiting'), ['awaiting', undefined]);
   assert.deepEqual(sent(50, 'running'), ['running', undefined]);
-  assert.deepEqual(sent(60), ['ended', undefined]);
+  assert.deepEqual(sent(60), ['ended', '看完了，没有问题。']);
 });
 
 test('a deleted session has no card, and neither has one another session started', () => {
