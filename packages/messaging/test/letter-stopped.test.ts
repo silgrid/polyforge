@@ -84,7 +84,8 @@ test('another host is told once, and nobody writes back', async t => {
   await turn();
   const stopped = `${stoppedLetterPrefix}${first.slice('msg_'.length)}`;
   assert.deepEqual(hub.letters.map(row => row.id), [first, stopped]);
-  assert.deepEqual(one.got.map(row => [row.id, row.source, row.aihub]), [[stopped, 'system', undefined]]);
+  assert.deepEqual(one.got.map(row => [row.id, row.source, row.aihub, row.forMate]), [[stopped, 'system', undefined, true]]);
+  assert.equal(one.mailbox.wordOf(A, stopped), 'mate');
   const words = deliveryText(one.got[0]!);
   assert.match(words, /你写的信「看一下登录」对方没有回：它做完了这一轮，没有写回信。\n它最后说：「没问题。」/);
   assert.ok(!words.includes('Reply with id'), words);
@@ -132,6 +133,8 @@ test('a private session tells a teammate nothing', async t => {
   await two.settle();
   await turn();
   assert.equal(one.got.length, 1);
+  assert.equal(one.got[0]!.forMate, undefined);
+  assert.equal(one.mailbox.wordOf(A, one.got[0]!.id), 'none');
 });
 
 test('a refused notice does not bother the reader', async t => {

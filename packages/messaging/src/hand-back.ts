@@ -74,8 +74,9 @@ export function createHandBack({ mailbox, session, letters, log, takesOver }: {
     return tasks.map(({ id }, at) => `第 ${at + 1} 件：${report(words[at]!, why.get(id))}`).join('\n\n');
   }
 
-  const reply = (id: string, { id: asked }: Message, text: string, read?: true) =>
-    mailbox().local({ kind: 'agent', address: boxOf(id) }).reply(asked, { text, inputId: `result:${asked}`, ...(read && { read }) });
+  const forMateOf = (tasks: readonly Message[]) => tasks.some(task => task.forMate) ? true as const : undefined;
+  const reply = (id: string, { id: asked }: Message, text: string, read?: true, forMate?: true) =>
+    mailbox().local({ kind: 'agent', address: boxOf(id) }).reply(asked, { text, inputId: `result:${asked}`, ...(read && { read }), ...(forMate && { forMate }) });
 
   async function settle(id: string, words: string, read?: true): Promise<number | undefined> {
     const child = session(id), tasks = open(id).filter(({ source }) => source === 'step');
@@ -83,7 +84,7 @@ export function createHandBack({ mailbox, session, letters, log, takesOver }: {
     const waiting = tasks.filter(({ status }) => status === 'pending');
     for (const task of waiting) mailbox().takeBack(boxOf(id), task.id);
     const { why } = stateOf(id), cut = (task: Message) => why.get(task.id)?.replace(stoppedWords, words) ?? words;
-    await reply(id, tasks.at(-1)!, result(tasks, child, new Map(tasks.map(task => [task.id, cut(task)]))), read);
+    await reply(id, tasks.at(-1)!, result(tasks, child, new Map(tasks.map(task => [task.id, cut(task)]))), read, forMateOf(tasks));
     return waiting.length;
   }
 
@@ -107,7 +108,7 @@ export function createHandBack({ mailbox, session, letters, log, takesOver }: {
     if (child.background.length) return;
     const tasks = unanswered(id), asked = tasks.at(-1);
     if (!asked || child.away) return;
-    await reply(id, asked, result(tasks, child, why)).catch(error => log(`hand back ${id}: ${errorText(error)}`));
+    await reply(id, asked, result(tasks, child, why), undefined, forMateOf(tasks)).catch(error => log(`hand back ${id}: ${errorText(error)}`));
   }
 
   /** A harness may open a turn of its own to report the background work that ended; then that turn hands back. */
@@ -124,7 +125,7 @@ export function createHandBack({ mailbox, session, letters, log, takesOver }: {
 
   return {
     attempt, open: (id: string) => open(id).map(task => task.id),
-    undelivered: (id: string, message: Message, why: string) => reply(id, message, `任务没送进去：${why}`),
+    undelivered: (id: string, message: Message, why: string) => reply(id, message, `任务没送进去：${why}`, undefined, message.forMate),
     passOn(id: string, to: string, more: string): void { for (const task of unanswered(id)) mailbox().passOn(task, boxOf(to), more); },
     /** No model is left: the tasks go back before the session takes another letter. */
     async noModelLeft(id: string, why: string): Promise<void> {
@@ -132,7 +133,7 @@ export function createHandBack({ mailbox, session, letters, log, takesOver }: {
       letters().failed(id, why);
       letters().over(id);
       cutOff(id, why);
-      if (asked && !child.away) await reply(id, asked, result(tasks, child, stateOf(id).why)).catch(error => log(`hand back ${id}: ${errorText(error)}`));
+      if (asked && !child.away) await reply(id, asked, result(tasks, child, stateOf(id).why), undefined, forMateOf(tasks)).catch(error => log(`hand back ${id}: ${errorText(error)}`));
     },
     /** The host died in the middle of a turn. */
     cut(id: string): void { cutOff(id, '主机中途退出，没做完。'); },
@@ -192,7 +193,7 @@ export function createHandBack({ mailbox, session, letters, log, takesOver }: {
       clearTimeout(state.timer);
       state.timer = undefined;
       const settled = await settle(id, stoppedWords, true), left = waiting - (settled ?? 0);
-      if (settled === undefined && asked) await reply(id, asked, result(tasks, child, state.why), true);
+      if (settled === undefined && asked) await reply(id, asked, result(tasks, child, state.why), true, forMateOf(tasks));
       return { stopped, text: said(asked ? tasks : tasksOf(id).slice(-1), child).filter(Boolean).join('\n\n'), ...(left && { waiting: left }) };
     }),
   };

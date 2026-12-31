@@ -281,3 +281,43 @@ test('teammates do not see a handed over session', T, async t => {
   await w.services.office.sync('demo');
   assert.deepEqual(reports.at(-1), []);
 });
+
+test('handover carries turn authority to the new session, including a private session working for a teammate', T, async t => {
+  const { w, settle, set, handOver, heard } = await world(t), { sessions, mailbox } = w.services;
+  const start = async (from: string) => {
+    const id = await w.start(from, '--agent', 'review', '--text', '看改动');
+    return { head: w.latest(id).prompts[0]!.split('\n', 1)[0]!, task: mailbox.lettersIn(`session:${id}`)[0]! };
+  };
+
+  const pubOwn = await w.session('claude', '公开自己的');
+  set(pubOwn, { public: true });
+  await sessions.deliver(owner, { id: pubOwn, text: '先干自己的活' });
+  settle(pubOwn);
+  const nextOwn = await handOver(pubOwn, '接着做');
+  assert.match((await start(nextOwn)).head, / task=yes /);
+
+  const pubMate = await w.session('claude', '公开队友的');
+  set(pubMate, { public: true });
+  await sessions.deliver(owner, { id: pubMate, text: '先开一轮' });
+  mailbox.accept({ id: 'msg_ho_pub', from: 'agent:0b7e2f3c-9d54-4c1e-8a35-6f0d1b2c3d4e@aihub', to: `session:${pubMate}`, text: '队友请帮忙',
+    at: new Date().toISOString(), source: 'agent', sender: { own: false, name: '李四' } });
+  settle(pubMate);
+  await heard(pubMate, '队友请帮忙');
+  settle(pubMate);
+  const nextMate = await handOver(pubMate, '接着做');
+  const fromPubMate = await start(nextMate);
+  assert.doesNotMatch(fromPubMate.head, / task=yes /);
+  assert.equal(fromPubMate.task.forMate, true);
+
+  const privMate = await w.session('claude', '私有队友的');
+  await sessions.deliver(owner, { id: privMate, text: '先开一轮' });
+  mailbox.accept({ id: 'msg_ho_priv', from: 'agent:0b7e2f3c-9d54-4c1e-8a35-6f0d1b2c3d4e@aihub', to: `session:${privMate}`, text: '队友请帮忙',
+    at: new Date().toISOString(), source: 'agent', sender: { own: false, name: '李四' } });
+  settle(privMate);
+  await heard(privMate, '队友请帮忙');
+  settle(privMate);
+  const nextPriv = await handOver(privMate, '接着做');
+  const fromPrivMate = await start(nextPriv);
+  assert.doesNotMatch(fromPrivMate.head, / task=yes /);
+  assert.equal(fromPrivMate.task.forMate, true);
+});
