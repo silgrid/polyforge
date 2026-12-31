@@ -8,11 +8,15 @@ import type { CallContext } from './call-context.ts';
 export interface DaemonFacts { reachable: boolean; laneRoots: LaneRoots | null }
 export type FactsReader = () => Promise<DaemonFacts>;
 
+export function laneRootsIn(status: unknown): LaneRoots | null {
+  const { workflows_dir: factory, custom_workflows_dir: custom } = (status ?? {}) as Record<string, unknown>;
+  return factory && custom && typeof factory === 'string' && typeof custom === 'string' ? { factory, custom } : null;
+}
+
 export async function readDaemonFacts(engine: EngineTransport): Promise<DaemonFacts> {
   try {
     const raw = await stationClient(engine)(routes.getStatus);
-    const { workflows_dir: factory, custom_workflows_dir: custom } = (jsonOf(raw) ?? {}) as Record<string, unknown>;
-    return { reachable: true, laneRoots: factory && custom && typeof factory === 'string' && typeof custom === 'string' ? { factory, custom } : null };
+    return { reachable: true, laneRoots: laneRootsIn(jsonOf(raw)) };
   } catch {
     return { reachable: false, laneRoots: null };
   }

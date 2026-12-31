@@ -124,6 +124,8 @@ said below for `coder`.
 - From a session that is public to teammates the other one changes things without asking when the
   user's own words opened this turn, or the answer to a task from such a turn did. In any other turn,
   as one a letter opened, the task is an ordinary letter: it asks the user before it changes anything.
+  For work that is to change things after a letter or at a set time, tell the user to turn off 「公开给队友」
+  of the agent or session that starts it.
 
 | Refusal | What to do |
 |---|---|
@@ -176,4 +178,3 @@ it there and saves it. The directory holds `prompt.md` (the whole prompt) and `a
 - A file that is missing or a value that is not allowed (a name over 60 characters, an unknown
   permission) is refused with what is wrong, exit 1, and no draft is made.
 - For the host's user and their sessions; a step or a ticket butler cannot call it.
-

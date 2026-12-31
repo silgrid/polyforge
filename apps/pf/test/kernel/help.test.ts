@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { commands, GroupDiag, type Command } from '../../src/kernel/index.ts';
@@ -64,12 +64,15 @@ test('pf help <command> keeps its usage and adds one --full line only where a he
   assert.match(msg.stdout, /\nFull usage: pf help msg --full\n$/);
   assert.ok(!msg.stdout.includes(page('message.md')));
 
-  const file = await runPf(['help', 'file'], {});
-  assert.equal(file.code, 0, file.stderr);
-  assert.match(file.stdout, /^usage: pf file /);
-  assert.match(file.stdout, /\nFull usage: pf help file --full\n$/);
+  const pageOf = (name: string) => ({ msg: 'message', agent: 'agents' })[name] ?? name;
+  for (const { name } of commands.filter((command) => existsSync(join(verbs, `${pageOf(command.name)}.md`)))) {
+    const listed = await runPf(['help', name], {});
+    assert.ok(listed.stdout.endsWith(`\nFull usage: pf help ${name} --full\n`), name);
+  }
 
-  for (const name of ['feedback', 'run', 'step', 'aihub']) {
+  const withoutPage = commands.filter(({ name }) => !existsSync(join(verbs, `${pageOf(name)}.md`)));
+  assert.ok(withoutPage.length > 0);
+  for (const { name } of withoutPage) {
     const bare = await runPf(['help', name], {});
     assert.equal(bare.code, 0, `${name}: ${bare.stderr}`);
     assert.doesNotMatch(bare.stdout, /Full usage: pf help /, name);
@@ -107,7 +110,7 @@ test('pf help resolves aliases and topics, and refuses unknown names and missing
   assert.equal(missing.code, 1);
   assert.equal(missing.stdout, '');
   assert.match(missing.stderr, /ghost/);
-  assert.match(missing.stderr, /no help page/);
+  assert.match(missing.stderr, /no full help page/);
   const listed = await runPf(['help', 'ghost'], {}, { commands: [...commands, ghost] });
   assert.equal(listed.code, 0, listed.stderr);
   assert.doesNotMatch(listed.stdout, /Full usage: pf help /);

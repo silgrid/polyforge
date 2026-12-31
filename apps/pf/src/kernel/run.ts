@@ -30,18 +30,47 @@ export function run(argv: readonly string[], io: RunIO, opts: RunOptions = {}): 
 
 const isHelp = (word: string | undefined): boolean => word === '--help' || word === '-h';
 
-function printFullHelp(stdout: Writer, stderr: Writer, name: string): number {
+type HelpIO = Pick<CliContext, 'json' | 'stdout' | 'stderr'> & { table: readonly Command[] };
+
+function printFullHelp({ stdout, stderr }: HelpIO, name: string): number {
   const page = readHelpPage(name);
-  if ('none' in page) {
+  if (page === undefined) {
     stderr.write(`pf: help: there is no full help page for ${name}; run \`pf help ${name}\` for its usage\n`);
     return 1;
   }
-  if ('missing' in page) {
-    stderr.write(`pf: help: no help page for ${name}: ${page.missing}\n`);
-    return 1;
-  }
-  stdout.write(page.body);
+  stdout.write(page);
   return 0;
+}
+
+async function printCommandHelp(io: HelpIO, name: string): Promise<number> {
+  try {
+    const code = await printCommandUsage(io.stdout, name, io.table);
+    if (hasHelpPage(name)) io.stdout.write(`\nFull usage: pf help ${name} --full\n`);
+    return code;
+  } catch (e) {
+    renderError(io, e);
+    return e instanceof VerbMissingError ? 2 : exitCode(e);
+  }
+}
+
+async function runHelp(io: HelpIO, words: readonly string[], context: () => CliContext): Promise<number> {
+  const names = words.filter((word) => word !== '--full');
+  if (names.length !== 1 || isHelp(names[0])) {
+    printUsage(io.stdout, io.table);
+    return 0;
+  }
+  const name = names[0]!;
+  const full = words.includes('--full');
+  if (name === 'here') return printHelpHere(context());
+  if (name === helpTopicExtensions && !full) {
+    printExtensions(io.stdout);
+    return 0;
+  }
+  const command = lookupCommand(name, io.table);
+  if (command) return full ? printFullHelp(io, command.name) : printCommandHelp(io, command.name);
+  if (isStaticTopic(name)) return printFullHelp(io, name);
+  io.stdout.write(`pf: unknown command ${diagnosticString(name)}\n`);
+  return 2;
 }
 
 async function runIn(argv: readonly string[], io: RunIO, opts: RunOptions): Promise<number> {
@@ -81,60 +110,20 @@ async function runIn(argv: readonly string[], io: RunIO, opts: RunOptions): Prom
     printUsage(stderr, table);
     return 2;
   }
-  const help = async (name: string): Promise<number> => {
-    try {
-      const canonical = lookupCommand(name, table);
-      const code = await printCommandUsage(stdout, name, table);
-      if (code === 0 && canonical && hasHelpPage(canonical.name)) stdout.write(`\nFull usage: pf help ${canonical.name} --full\n`);
-      return code;
-    } catch (e) {
-      renderError({ json, stderr }, e);
-      return e instanceof VerbMissingError ? 2 : exitCode(e);
-    }
-  };
-  if (args[0] === 'help') {
-    const words = args.slice(1);
-    if (words.length === 0 || words.some(isHelp)) {
-      printUsage(stdout, table);
-      return 0;
-    }
-    const full = words.includes('--full');
-    const names = words.filter((word) => word !== '--full');
-    if (names.length !== 1) {
-      printUsage(stdout, table);
-      return 0;
-    }
-    const name = names[0]!;
-    if (!full && name === helpTopicExtensions) {
-      printExtensions(stdout);
-      return 0;
-    }
-    if (name === 'here') {
-      const cli = new CliContext({
-        json, stdout, stderr, stdin: io.stdin, configPath: cfgFlag.value,
-        flagSocket: socketFlag.value, flagUser: userFlag.value,
-        flagProfile: profileFlag.value, env, cwd: io.cwd, now: io.now,
-      });
-      cli.step = stepWorkItem(env);
-      cli.task = taskProcessID(env);
-      return printHelpHere(cli);
-    }
-    const cmd = lookupCommand(name, table);
-    if (cmd) {
-      if (full) return printFullHelp(stdout, stderr, cmd.name);
-      return help(cmd.name);
-    }
-    if (isStaticTopic(name)) return printFullHelp(stdout, stderr, name);
-    stdout.write(`pf: unknown command ${diagnosticString(name)}\n`);
-    return 2;
-  }
+  const context = () => new CliContext({
+    json, stdout, stderr, stdin: io.stdin, configPath: cfgFlag.value,
+    flagSocket: socketFlag.value, flagUser: userFlag.value,
+    flagProfile: profileFlag.value, env, cwd: io.cwd, now: io.now,
+  });
+  const helpIO = { json, stdout, stderr, table };
+  if (args[0] === 'help') return runHelp(helpIO, args.slice(1), context);
   const cmd = lookupCommand(args[0]!, table);
   if (!cmd) {
     stderr.write(`pf: unknown command ${diagnosticString(args[0]!)} (see \`pf help\`)\n`);
     return 2;
   }
   const words = args.slice(1, args.length - rest.length);
-  if (isHelp(words[0]) || (isHelp(words.at(-1)) && !words.at(-2)!.startsWith('-'))) return help(cmd.name);
+  if (isHelp(words[0]) || (isHelp(words.at(-1)) && !words.at(-2)!.startsWith('-'))) return printCommandHelp(helpIO, cmd.name);
 
   const taskID = taskProcessID(env);
   if (taskID !== '' && stepWorkItem(env) === '') {
@@ -145,11 +134,7 @@ async function runIn(argv: readonly string[], io: RunIO, opts: RunOptions): Prom
     }
   }
 
-  const cli = new CliContext({
-    json, stdout, stderr, stdin: io.stdin, configPath: cfgFlag.value,
-    flagSocket: socketFlag.value, flagUser: userFlag.value,
-    flagProfile: profileFlag.value, env, cwd: io.cwd, now: io.now,
-  });
+  const cli = context();
   if (!cmd.noConfigLoad) {
     try {
       void cli.config;
@@ -198,13 +183,13 @@ async function runIn(argv: readonly string[], io: RunIO, opts: RunOptions): Prom
   try {
     pos = parseCommandArgs(fs, args.slice(1));
   } catch (e) {
-    return e instanceof FlagHelpError ? help(cmd.name) : 2;
+    return e instanceof FlagHelpError ? printCommandHelp(helpIO, cmd.name) : 2;
   }
   try {
     await verb.run(cli, fs, pos);
   } catch (e) {
     if (e instanceof ExitStatus) return e.code;
-    if (e instanceof FlagHelpError) return help(cmd.name);
+    if (e instanceof FlagHelpError) return printCommandHelp(helpIO, cmd.name);
     renderError(cli, e);
     return exitCode(e);
   }

@@ -148,11 +148,13 @@ test('pf help here exits 1 and says the station is not running when it cannot be
   const text = await runPf(['help', 'here'], { PF_DAEMON_SOCKET: dead });
   assert.equal(text.code, 1);
   assert.equal(text.stdout, '');
-  assert.match(text.stderr, /station is not running|dial unix/);
+  assert.match(text.stderr, /station is not running/);
+  assert.doesNotMatch(text.stderr, /http:|\.sock/);
   const json = await runPf(['help', 'here', '--json'], { PF_DAEMON_SOCKET: dead });
   assert.equal(json.code, 1);
   assert.equal(json.stdout, '');
   const envelope = JSON.parse(json.stderr);
   assert.equal(envelope.code, 'DAEMON-410');
-  assert.match(envelope.detail, /station is not running|dial unix/);
+  assert.match(envelope.detail, /station is not running/);
+  assert.doesNotMatch(envelope.detail, /http:|\.sock/);
 });

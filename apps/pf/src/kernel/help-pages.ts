@@ -5,43 +5,21 @@ import { fileURLToPath } from 'node:url';
 const here = dirname(fileURLToPath(import.meta.url));
 
 const pageFiles: Readonly<Record<string, string>> = {
-  msg: 'message.md',
-  agent: 'agents.md',
-  agents: 'agents.md',
-  pages: 'pages.md',
-  help: 'help.md',
+  msg: 'message',
+  agent: 'agents',
 };
-
-const withoutPage = new Set(['feedback', 'run', 'step', 'aihub']);
 
 const staticTopics = new Set(['agents', 'pages', 'help', 'extensions']);
 
-export function helpPagesDir(): string {
+function helpPagesDir(): string {
   if (basename(here) === 'bin') return resolve(here, '..', 'station', 'skills', 'polyforge', 'verbs');
   return resolve(here, '../../../..', 'skills/polyforge/verbs');
 }
 
-export function isStaticTopic(name: string): boolean {
-  return staticTopics.has(name);
-}
+const pagePath = (name: string): string => resolve(helpPagesDir(), `${pageFiles[name] ?? name}.md`);
 
-function pagePath(name: string): string | undefined {
-  if (withoutPage.has(name)) return undefined;
-  return resolve(helpPagesDir(), pageFiles[name] ?? `${name}.md`);
-}
+export const isStaticTopic = (name: string): boolean => staticTopics.has(name);
 
-export function hasHelpPage(name: string): boolean {
-  const path = pagePath(name);
-  return path !== undefined && existsSync(path);
-}
+export const hasHelpPage = (name: string): boolean => existsSync(pagePath(name));
 
-export function readHelpPage(name: string): { body: string } | { missing: string } | { none: true } {
-  const path = pagePath(name);
-  if (path === undefined) return { none: true };
-  try {
-    return { body: readFileSync(path, 'utf8') };
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { missing: path };
-    throw error;
-  }
-}
+export const readHelpPage = (name: string): string | undefined => hasHelpPage(name) ? readFileSync(pagePath(name), 'utf8') : undefined;

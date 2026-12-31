@@ -1,8 +1,8 @@
 import { envelopeLine, jsonOf } from '@polyforge/contract/host';
-import { callEngine, stepWorkItem, taskProcessID } from '@polyforge/execution';
+import { callEngine, laneRootsIn, stepWorkItem, taskProcessID } from '@polyforge/execution';
 import { asPfError, errorText, PfError } from '@polyforge/kernel';
 import { candidates } from '@polyforge/settings';
-import { inspectLanes, type LaneRoots } from '@polyforge/workflow/host';
+import { inspectLanes } from '@polyforge/workflow/host';
 import { DialError } from '../transport/index.ts';
 import type { CliContext } from './context.ts';
 
@@ -36,8 +36,6 @@ type Attempt<T> = { ok: true; items: T[] } | { ok: false; reason: string; down: 
 
 interface StatusBody {
   harnesses?: Record<string, { found?: boolean } | null> | null;
-  workflows_dir?: string;
-  custom_workflows_dir?: string;
 }
 
 interface TemplatesBody {
@@ -87,13 +85,6 @@ async function readAgents(cli: CliContext): Promise<AgentRow[]> {
   }));
 }
 
-function laneRootsOf(status: StatusBody): LaneRoots | null {
-  const factory = status.workflows_dir;
-  const custom = status.custom_workflows_dir;
-  if (typeof factory !== 'string' || factory === '' || typeof custom !== 'string' || custom === '') return null;
-  return { factory, custom };
-}
-
 async function readStatus(cli: CliContext): Promise<{ harnesses: Attempt<string>; workflows: Attempt<WorkflowRow> }> {
   let raw: unknown;
   try {
@@ -110,7 +101,7 @@ async function readStatus(cli: CliContext): Promise<{ harnesses: Attempt<string>
       .filter(([, value]) => value?.found === true)
       .map(([name]) => name),
   };
-  const roots = laneRootsOf(status);
+  const roots = laneRootsIn(status);
   if (roots === null) {
     return { harnesses, workflows: { ok: false, reason: 'the daemon reports no workflows dir', down: false } };
   }
@@ -152,8 +143,7 @@ export async function printHelpHere(cli: CliContext): Promise<number> {
   const { harnesses, workflows } = await readStatus(cli);
   const attempts = [projects, agents, harnesses, workflows];
   if (attempts.every((attempt) => !attempt.ok && attempt.down)) {
-    const reason = (attempts[0] as { reason: string }).reason;
-    const err = new PfError('DAEMON-410', `the station is not running (${reason}) — start the station (open the Polyforge app and connect to this host) and retry`);
+    const err = new PfError('DAEMON-410', `the station is not running — start the station (open the Polyforge app and connect to this host) and retry`);
     if (cli.json) cli.stderr.write(envelopeLine(err.toAPIError()));
     else cli.stderr.write(`pf: ${err.message}\n`);
     return 1;
