@@ -1,6 +1,6 @@
 .tile[data-kind='rows'] { padding-inline: 0; padding-bottom: 6px; }
 .tile[data-kind='rows'] > header,
-.tile[data-kind='rows'] :is(.pf-pager, .blank),
+.tile[data-kind='rows'] > .tile-body > :is(.pf-pager, .blank),
 .filters-in,
 .dash-pad { padding-inline: 18px; }
 
@@ -39,6 +39,7 @@
 }
 .dash-face::before { content: attr(data-face); }
 .dash-face[data-live] { background: var(--c1); color: #fff; }
+[data-theme='dark'] .dash-face[data-live] { background: var(--h2); }
 
 .missed {
   display: flex;
@@ -92,7 +93,7 @@ button.gt-row:disabled { cursor: default; opacity: .72; }
 
 .board[data-phone] .tile[data-kind='rows'] { padding: 12px 0 4px; }
 .board[data-phone] .tile[data-kind='rows'] > header,
-.board[data-phone] .tile[data-kind='rows'] :is(.pf-pager, .blank),
+.board[data-phone] .tile[data-kind='rows'] > .tile-body > :is(.pf-pager, .blank),
 .board[data-phone] .filters-in,
 .board[data-phone] .dash-pad,
 .board[data-phone] .gt-row,

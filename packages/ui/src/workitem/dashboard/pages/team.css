@@ -48,3 +48,4 @@ button.crew-bar:hover b { color: var(--blue); }
 .board[data-phone] .crew { display: grid; grid-template-columns: minmax(0, 1fr); }
 .board[data-phone] .crew article { margin: 0; padding-inline: 14px; border-inline-start: 0; }
 .board[data-phone] .crew article:last-child { border-bottom: 0; }
+.board[data-phone] :is(.crew-tickets button, button.crew-who, button.crew-bar) { min-height: var(--phone-tap); align-items: center; }

@@ -15,6 +15,8 @@
 
 .board[data-phone] .graph-split { grid-template-columns: minmax(0, 1fr); }
 .board[data-phone] .graph-side { max-height: none; padding: 12px 0 0; border: 0; border-top: var(--hair) solid var(--line); }
+.board[data-phone] .graph-side .dash-rank-row { min-height: var(--phone-tap); }
+.board[data-phone] .pairs button { min-height: var(--phone-tap); align-content: center; }
 .board[data-phone] .pick-bar { position: sticky; z-index: 3; top: 0; display: flex; align-items: center; gap: 8px; min-height: 40px; margin: 0 -14px 8px; padding: 0 14px; border-bottom: var(--hair) solid var(--line); background: var(--surface); color: var(--muted); font-size: var(--s12); }
 .pick-bar strong { min-width: 0; overflow: hidden; color: var(--text); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
 .pick-bar .go { margin-inline-start: auto; }
