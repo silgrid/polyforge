@@ -1,3 +1,4 @@
+import type { LastReply } from '@polyforge/contract';
 import { PfError } from '@polyforge/kernel';
 import { allowAll, presets, sameAccess, type PresetId } from '../access/index.ts';
 import { createHarnessRegistry } from '../harness/registry.ts';
@@ -29,6 +30,13 @@ export function sessions(options: SessionOptions) {
     catch { return false; }
   }
 
+  function lastReply(id: string): LastReply | undefined {
+    const running = turns.hosts.get(id)?.runningPicks;
+    const model = running?.model && store.hasReply(id) ? running.model : store.replyModel(id);
+    const effort = running?.effort ?? session(id).requested?.effort;
+    return model && { model, ...(effort && { effort }) };
+  }
+
   function history(_principal: Principal, { id, tail = 100, before }: Ref & { tail?: number; before?: string }) {
     requireWorkflowHostSession(_principal, session(id));
     try { return recordPage(store.history(id, tail, before)); }
@@ -55,8 +63,8 @@ export function sessions(options: SessionOptions) {
 
   return {
     pageHistory(id: string, tail: number) {
-      const effort = turns.hosts.get(id)?.runningEffort ?? session(id).requested?.effort;
-      return { context: store.history(id, tail), turns: store.turns(id), ...(effort && { effort }) };
+      const reply = lastReply(id);
+      return { context: store.history(id, tail), turns: store.turns(id), ...(reply && { lastReply: reply }) };
     },
     start: turns.start, stop: turns.stop, resume: turns.resume, history, turn: turns.turn, writeNote: turns.writeNote,
     admit: turns.admit, onAvailable: turns.onAvailable, state: options.state, store, hosts: turns.hosts, hostFor: turns.hostFor,

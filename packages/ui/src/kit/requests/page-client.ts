@@ -11,7 +11,7 @@ import type {
   Answer, Config, Harness, HarnessInstallations, History, HistoryNotice, HistoryTool, HistoryTurn, ImageAttachment,
   JobDetail, JobDispatchChange, JobDispatchResult, JobDispatchView, Lease, Message, Output, Session, SessionList,
   BackgroundOutput, BackgroundTranscript, SubagentWorktreeState, BindingResult, ProjectCandidates, WorkspaceBinding,
-  AgentChange, AgentsReply,
+  AgentChange, AgentsReply, LastReply,
 } from '@polyforge/contract';
 
 const string = (value: unknown) => typeof value === 'string' ? value : '';
@@ -300,7 +300,7 @@ export class PageClient {
     const woken = record(context.wake);
     const wake = validId(woken.entryId) ? historyNotice(woken.message, woken.entryId) : undefined;
     return { messages, tools, ...(notices.length ? { notices } : {}), entryIds: entryIds.filter(validId), hasMore: context.hasMore === true, before: cursor,
-      ...(typeof response.effort === 'string' && { effort: response.effort }),
+      ...(response.lastReply !== undefined && { lastReply: response.lastReply as LastReply }),
       ...(wake && { wake }),
       ...(response.turns !== undefined && { turns: response.turns as HistoryTurn[] }) };
   }

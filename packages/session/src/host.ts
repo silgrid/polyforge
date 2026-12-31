@@ -292,8 +292,8 @@ export class SessionHost {
     return { commands };
   }
 
-  get runningEffort() {
-    return this.turn ? this.slot?.runtime?.options?.().effort : undefined;
+  get runningPicks(): HarnessPicks | undefined {
+    return this.turn && this.slot?.runtime?.options?.();
   }
 
   private optionsSnapshot() {

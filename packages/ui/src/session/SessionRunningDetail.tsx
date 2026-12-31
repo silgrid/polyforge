@@ -4,7 +4,7 @@ import { backgroundId } from '@polyforge/contract';
 import type { CatalogModel, BackgroundTask, ToolArgs } from '@polyforge/contract';
 import { CommandOutcomeUnknown, errorText, randomUuid, WriteRefused } from '@polyforge/contract';
 import type { BackgroundOutput, Session, Transport } from '@polyforge/contract';
-import { harnessLabel } from '@polyforge/contract';
+import { effortLabel, harnessLabel } from '@polyforge/contract';
 import { modelDisplay } from '../models/model-label.ts';
 import { HarnessMark } from './HarnessIcon.tsx';
 import type { StartedWork } from './StartedSessions.tsx';
@@ -469,10 +469,10 @@ export function SessionRunningDetail({ catalogModels, transport, connectionKey, 
   }
 
   const own = { key: connectionKey, id: task.taskId };
-  const reply = transcript?.rows.findLast(row => row.kind === 'message' && row.message.role === 'assistant');
-  const message = reply?.kind === 'message' ? reply.message : undefined;
-  const model = message?.model && modelDisplay(catalogModels, { id: message.model, provider: message.provider }).name;
-  const modelLine = model && <span className="session-running-detail-model">{model}{transcript?.effort && ` · ${transcript.effort}`}</span>;
+  const lastReply = transcript?.lastReply;
+  const effort = lastReply?.effort && effortLabel(lastReply.effort);
+  const modelLine = lastReply && <span className="session-running-detail-model">
+    {[modelDisplay(catalogModels, lastReply.model).name, effort].filter(Boolean).join(' · ')}</span>;
   const said = started ? transcript?.rows.flatMap(row => row.kind === 'message' ? [row.message] : []) ?? [] : [];
   const from = task.startedAt ?? said.findLast(message => message.role === 'user' && message.timestamp)?.timestamp;
   const kindProfile = profile ?? (typeof args?.subagent_type === 'string' && args.subagent_type ? args.subagent_type : args ? 'general-purpose' : undefined);

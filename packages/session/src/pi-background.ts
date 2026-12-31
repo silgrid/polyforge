@@ -2,11 +2,12 @@ import { constants } from 'node:fs';
 import { open, readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { object as record } from '@polyforge/contract';
+import type { HarnessPicks } from '@polyforge/contract';
 import { failure } from '@polyforge/kernel';
 import { refused } from './errors.ts';
 import type { Data } from './errors.ts';
 import { isPathSegment, polyforgeDataRoot, procStartTime, wholeCharacters } from './pi-extensions/common.ts';
-import { projectMessage } from './store.ts';
+import { modelLabel, projectMessage } from './store.ts';
 import { toolArgs } from './tool-projection.ts';
 
 export const piOutputLimit = 8 * 1024;
@@ -79,7 +80,7 @@ export async function removePiBackground(sessionId: string): Promise<void> {
 }
 
 type TranscriptLine = {
-  effort?: unknown;
+  picks?: HarnessPicks;
   message?: Data;
   timestamp?: unknown;
   calls?: { id: unknown; name: unknown; input: unknown }[];
@@ -98,7 +99,7 @@ export async function transcriptContext(path: string | undefined, tail: number, 
   } finally { await file.handle.close(); }
   const lines = text.split('\n');
   if (clipped) lines.shift();
-  let effort: string | undefined;
+  const picks: HarnessPicks = {};
   const rows: Data[] = [];
   const calls = new Map<unknown, Data>();
   for (const line of lines) {
@@ -106,7 +107,7 @@ export async function transcriptContext(path: string | undefined, tail: number, 
     try { entry = record(JSON.parse(line)); } catch { continue; }
     const read = entry && readLine(entry);
     if (!read) continue;
-    if (typeof read.effort === 'string' && read.effort) effort = read.effort;
+    Object.assign(picks, read.picks);
     for (const { id, ...result } of read.ended ?? []) {
       const call = calls.get(id);
       if (call) Object.assign(call, { ended: true, ...result });
@@ -122,17 +123,24 @@ export async function transcriptContext(path: string | undefined, tail: number, 
     }
   }
   const count = Math.max(1, Math.min(tail, piTranscriptRows));
-  return { ...(effort && { effort }), messages: rows.slice(-count), hasMore: clipped || rows.length > count };
+  const { model, effort } = picks;
+  return {
+    ...(model && { lastReply: { model, ...(effort && { effort }) } }),
+    messages: rows.slice(-count), hasMore: clipped || rows.length > count,
+  };
 }
 
 function piLine(entry: Data): TranscriptLine | undefined {
-  if (entry.type === 'thinking_level_change') return { effort: entry.thinkingLevel };
+  if (entry.type === 'thinking_level_change' && typeof entry.thinkingLevel === 'string') return { picks: { effort: entry.thinkingLevel } };
   const message = entry.type === 'message' ? record(entry.message) : undefined;
   if (message?.role === 'toolResult') {
     return { ended: [{ id: message.toolCallId, ...(typeof message.isError === 'boolean' ? { isError: message.isError } : {}) }] };
   }
   const blocks = message?.role === 'assistant' && Array.isArray(message.content) ? message.content.map(record) : [];
-  return message && { message, timestamp: message.timestamp,
+  if (!message) return;
+  const { model, provider } = message;
+  return { message, timestamp: message.timestamp,
+    ...(message.role === 'assistant' && modelLabel(model) && modelLabel(provider) && { picks: { model: { id: model, provider } } }),
     calls: blocks.flatMap(block => block?.type === 'toolCall' ? [{ id: block.id, name: block.name, input: block.arguments }] : []) };
 }
 

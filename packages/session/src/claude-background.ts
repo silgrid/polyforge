@@ -7,6 +7,7 @@ import { object as record } from '@polyforge/contract';
 import { failure } from '@polyforge/kernel';
 import type { Data } from './errors.ts';
 import { piTranscriptRows, readPiRecord, transcriptContext } from './pi-background.ts';
+import { modelLabel } from './store.ts';
 
 const notFound = () => failure(404, '找不到这个子 agent 的记录。');
 
@@ -27,9 +28,12 @@ function claudeLine(entry: Data) {
   if (!message || (message.role !== 'user' && message.role !== 'assistant')) return;
   const blocks = Array.isArray(message.content) ? message.content.map(record) : [];
   const words = text(message.content).trim();
+  const { model } = message;
   return {
-    ...(words ? { message: { role: message.role, content: words, model: message.model } } : {}),
-    effort: message.role === 'assistant' ? entry.effort : undefined,
+    ...(words ? { message: { role: message.role, content: words } } : {}),
+    ...(message.role === 'assistant' && modelLabel(model) && {
+      picks: { model: { id: model }, effort: typeof entry.effort === 'string' ? entry.effort : undefined },
+    }),
     timestamp: typeof entry.timestamp === 'string' ? Date.parse(entry.timestamp) : undefined,
     calls: message.role === 'assistant'
       ? blocks.flatMap(block => block?.type === 'tool_use' ? [{ id: block.id, name: block.name, input: block.input }] : []) : [],

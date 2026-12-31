@@ -73,13 +73,13 @@ const sidecarRows = (sessionId: string) => {
   const base = { isSidechain: true, agentId, sessionId };
   return [
     { ...base, type: 'user', timestamp: '2026-12-06T09:00:00.000Z', message: { role: 'user', content: 'Review the night build.' } },
-    { ...base, type: 'assistant', effort: 'low', timestamp: '2026-12-06T09:00:01.000Z', message: { role: 'assistant', content: [
+    { ...base, type: 'assistant', timestamp: '2026-12-06T09:00:01.000Z', message: { role: 'assistant', content: [
       { type: 'text', text: '先读日志。' }, { type: 'tool_use', id: 'toolu_r', name: 'Read', input: { file_path: 'build.log' } },
       { type: 'tool_use', id: 'toolu_b', name: 'Bash', input: { command: 'npm test', env: { TOKEN: 'never-projected' } } }] } },
     { ...base, type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_r', content: 'ok' },
       { type: 'tool_result', tool_use_id: 'toolu_b', content: 'exit 1', is_error: true }] } },
     { ...base, type: 'attachment', attachment: { type: 'date' } },
-    { ...base, type: 'assistant', effort: 'high', message: { model: 'claude-opus-5-6', role: 'assistant', content: [{ type: 'text', text: '复核完成：没有问题' }] } },
+    { ...base, type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: '复核完成：没有问题' }] } },
   ];
 };
 
@@ -239,12 +239,12 @@ test('a Claude sub-agent\'s own session from its sidecar: prompt, words and call
   const sessionId = '6f964271-5e25-44da-a2b1-61ed6e717588';
   const subagents = await sidecar(config, sessionId, sidecarRows(sessionId));
   const read = await claudeBackgroundTranscript(sessionId, agentId, undefined, config);
-  assert.deepEqual(read, { agentId, subagentType: 'general-purpose', context: { effort: 'high', hasMore: false, messages: [
+  assert.deepEqual(read, { agentId, subagentType: 'general-purpose', context: { hasMore: false, messages: [
     { role: 'user', content: [{ type: 'text', text: 'Review the night build.' }], timestamp: Date.parse('2026-12-06T09:00:00.000Z') },
     { role: 'assistant', content: [{ type: 'text', text: '先读日志。' }], timestamp: Date.parse('2026-12-06T09:00:01.000Z') },
     { type: 'tool', toolName: 'Read', args: { file_path: 'build.log' }, ended: true, isError: false },
     { type: 'tool', toolName: 'Bash', args: { command: 'npm test' }, ended: true, isError: true },
-    { model: 'claude-opus-5-6', role: 'assistant', content: [{ type: 'text', text: '复核完成：没有问题' }] },
+    { role: 'assistant', content: [{ type: 'text', text: '复核完成：没有问题' }] },
   ] } });
   const tail = await claudeBackgroundTranscript(sessionId, agentId, 2, config);
   assert.equal(tail.context.messages.length, 2);
@@ -256,4 +256,27 @@ test('a Claude sub-agent\'s own session from its sidecar: prompt, words and call
     await assert.rejects(claudeBackgroundTranscript(sessionId, bad, undefined, config), { httpStatus: 404 }, bad);
   }
   await assert.rejects(claudeBackgroundTranscript('00000000-0000-4000-8000-000000000000', agentId, undefined, config), { httpStatus: 404 });
+});
+
+test('a Claude sub-agent\'s last reply gives its model and effort, also one that only calls a tool', opts, async t => {
+  const { dir } = await root(t);
+  const config = join(dir, 'claude');
+  const sessionId = '6f964271-5e25-44da-a2b1-61ed6e717588';
+  const said = (model: string, effort?: string) =>
+    ({ type: 'assistant', effort, message: { role: 'assistant', model, content: [{ type: 'text', text: '好。' }] } });
+  const called = (model: string, effort?: string) =>
+    ({ type: 'assistant', effort, message: { role: 'assistant', model, content: [{ type: 'tool_use', id: 'toolu_r', name: 'Read', input: {} }] } });
+  const lastReply = async (...rows: object[]) => {
+    await sidecar(config, sessionId, rows);
+    return (await claudeBackgroundTranscript(sessionId, agentId, 1, config)).context.lastReply;
+  };
+  const opus = { model: { id: 'claude-opus-5-6' }, effort: 'high' };
+  const apiError = said('<synthetic>');
+
+  assert.equal(await lastReply({ type: 'user', message: { role: 'user', content: '查。' } }), undefined);
+  assert.equal(await lastReply(apiError), undefined);
+  assert.deepEqual(await lastReply(called('claude-opus-5-6', 'high')), opus);
+  assert.deepEqual(await lastReply(said('claude-opus-5-6', 'high'), called('claude-sonnet-5', 'low')), { model: { id: 'claude-sonnet-5' }, effort: 'low' });
+  assert.deepEqual(await lastReply(said('claude-opus-5-6', 'high'), said('claude-haiku-4-5')), { model: { id: 'claude-haiku-4-5' } });
+  assert.deepEqual(await lastReply(said('claude-opus-5-6', 'high'), apiError), opus);
 });

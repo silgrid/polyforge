@@ -116,8 +116,8 @@ for (const tag of ['', ' @phone-390-only']) test(`the phone detail fits the mode
     const toolKey = `00000000-0000-4000-8000-${String(700 + n).padStart(12, '0')}`;
     if (profile) await emit(request, 'seed-claude', { type: 'tool_execution_start', toolCallId: item.taskId, toolName: 'Agent', toolKey,
       args: { description: item.label, subagent_type: profile } });
-    const reply = { role: 'assistant', model: 'a-long-model-name-for-the-mobile-panel', content: '完成' };
-    const transcript = profile ? { effort: 'high', messages: [reply] } : undefined;
+    const lastReply = { model: { id: 'a-long-model-name-for-the-mobile-panel' }, effort: 'high' };
+    const transcript = profile ? { lastReply, messages: [{ role: 'assistant', content: '完成' }] } : undefined;
     expect((await request.post('/__fixture/background', { data: { id: 'seed-claude', transcript,
       log: 'ok\n',
       task: { ...item, status: 'running', toolKey, detail: item.kind === 'agent' ? 'transcript' : 'output' } } })).ok()).toBe(true);
@@ -132,7 +132,7 @@ for (const tag of ['', ' @phone-390-only']) test(`the phone detail fits the mode
     if (kind === 'agent') {
       const model = head.locator('.session-running-detail-model');
       await expect(model).toBeInViewport({ ratio: 1 });
-      await expect(model).toHaveText('a-long-model-name-for-the-mobile-panel · high');
+      await expect(model).toHaveText('a-long-model-name-for-the-mobile-panel · 高');
       expect(await head.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
     }
     await expect(name).toHaveText(label);

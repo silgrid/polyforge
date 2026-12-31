@@ -116,7 +116,7 @@ const transcript = (agentId: string) => [
     { type: 'toolCall', id: 'call-1', name: 'ls', arguments: { path: '.', token: 'secret-value' } }], provider: 'f', model: 'm', timestamp: 1796122475788 } },
   { type: 'message', id: 'e', parentId: 'd', message: { role: 'toolResult', toolCallId: 'call-1', toolName: 'ls', content: [{ type: 'text', text: 'a\nb' }], isError: false } },
   { type: 'message', id: 'f', parentId: 'e', message: { role: 'assistant', content: [{ type: 'text', text: 'done listing' }], provider: 'f', model: 'm' } },
-  { type: 'message', id: 'g', parentId: 'f', message: { role: 'assistant', content: [{ type: 'toolCall', id: 'call-2', name: 'read', arguments: { path: 'x' } }] } },
+  { type: 'message', id: 'g', parentId: 'f', message: { role: 'assistant', content: [{ type: 'toolCall', id: 'call-2', name: 'read', arguments: { path: 'x' } }], provider: 'f', model: 'fallback' } },
 ].map(line => JSON.stringify(line)).join('\n') + '\n';
 
 test('a background sub-agent\'s own session reads as the history projects it: prompts, replies and its tool calls', async t => {
@@ -129,7 +129,7 @@ test('a background sub-agent\'s own session reads as the history projects it: pr
   await writeFile(join(dir, 'agent.json'), JSON.stringify({ agentId, sessionId, subagentType: 'explore', status: 'completed' }));
   const all = await piBackgroundTranscript(sessionId, agentId);
   assert.equal(JSON.stringify(all).includes('secret-value'), false);
-  assert.deepEqual(all, { agentId, subagentType: 'explore', context: { effort: 'high', hasMore: false, messages: [
+  assert.deepEqual(all, { agentId, subagentType: 'explore', context: { lastReply: { model: { id: 'fallback', provider: 'f' }, effort: 'high' }, hasMore: false, messages: [
     { role: 'user', content: [{ type: 'text', text: 'list the dir' }], timestamp: 1796122475781 },
     { role: 'assistant', content: [{ type: 'text', text: 'checking' }], model: 'm', provider: 'f', timestamp: 1796122475788 },
     { type: 'tool', toolName: 'ls', args: { path: '.' }, ended: true, isError: false },

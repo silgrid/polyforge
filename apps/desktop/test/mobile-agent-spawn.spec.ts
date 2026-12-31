@@ -12,8 +12,7 @@ const tappable = async (target: Locator) => expect((await target.boundingBox())!
 for (const tag of ['', ' @phone-390-only']) test(`the started session panel fits the entire model and effort on a phone${tag}`, async ({ page }) => {
   const world = spawnWorld();
   const child = world.sessions.find(row => row.id === tests)!;
-  Object.assign(child, { effort: 'medium' });
-  child.context.push({ role: 'assistant', model: 'codex-mobile-test', content: '开始测试' });
+  Object.assign(child, { lastReply: { model: { id: 'codex-mobile-test' }, effort: 'medium' } });
   await openPhoneApp(page, world);
   await page.getByRole('button', { name: /^会话导航/ }).click();
   await drawer(page).getByText('修登录超时', { exact: true }).click();
@@ -22,7 +21,7 @@ for (const tag of ['', ' @phone-390-only']) test(`the started session panel fits
   const head = page.locator('.session-running-detail-head');
   const model = head.locator('.session-running-detail-model');
   await expect(model).toBeInViewport({ ratio: 1 });
-  await expect(model).toHaveText('codex-mobile-test · medium');
+  await expect(model).toHaveText('codex-mobile-test · 中');
   expect(await head.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
 });
 
