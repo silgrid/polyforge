@@ -13,7 +13,8 @@ export function dashboardQuota(source: DashboardQuotaSource): QuotaReply {
     const saved = source.quota.read(harness).accounts;
     const names = source.accounts.names(harness);
     for (const [account, quota] of Object.entries(saved)) {
-      const name = names[account] || (account === firstAccount ? harnessLabel(harness) : account);
+      const called = names[account] || (account === firstAccount ? undefined : account);
+      const name = [harnessLabel(harness), called].filter(Boolean).join(' · ');
       rows.push({ harness, account, name, quota });
     }
   }

@@ -1,5 +1,6 @@
 import type { AccountQuota, Harness, TicketWork, UsageRow } from '@polyforge/contract';
 import { harnessName } from '../../../kit/format.ts';
+import { candidateName } from '../../../models/model-label.ts';
 import type {
   DashboardFilter, DrawerSessionItem, DrawerTicketEntry, HubOption, HubTicketsSlice, UsageReadReply,
 } from '../board.ts';
@@ -72,8 +73,8 @@ export function usageActor(row: Pick<UsageRow, 'kind' | 'agent' | 'harness'>): {
 
 function usageModel(row: Pick<UsageRow, 'harness' | 'model'>): { key: string; name: string; color: ChartTone } {
   const label = harnessName(row.harness);
-  const name = row.model ? `${row.model} · ${label}` : `未记模型 · ${label}`;
-  return { key: `${row.harness}\0${row.model ?? ''}`, name, color: harnessTone(row.harness) };
+  const model = row.model ? candidateName(`${row.harness}:${row.model}`).name : '未记模型';
+  return { key: `${row.harness}\0${row.model ? model : ''}`, name: `${model} · ${label}`, color: harnessTone(row.harness) };
 }
 
 function latestSessionTickets(work: readonly TicketWork[] | undefined): Map<string, { hub: string; wi: string }> {

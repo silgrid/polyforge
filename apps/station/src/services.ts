@@ -53,6 +53,13 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     if (options.workspaces?.disabledAt(cwd)) return 'disabled';
     return 'active';
   };
+  function eachPlaceOnce<T>(read: (cwd: string) => T): (cwd: string) => T {
+    const known = new Map<string, T>();
+    return cwd => {
+      if (!known.has(cwd)) known.set(cwd, read(cwd));
+      return known.get(cwd)!;
+    };
+  }
   function autoName({ firstMessage, agent }: Session, limit: number): string {
     const words = (firstMessage ?? agent?.name ?? '').replace(/\s+/gu, ' ').trim();
     return Array.from(words).slice(0, limit).join('');
@@ -157,12 +164,12 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
       list.push(`${profile}/${project}`);
       byRoot.set(workspace, list);
     }
-    return dir => byRoot.get(options.workspaces?.of(dir) ?? dir) ?? [];
+    return eachPlaceOnce(dir => byRoot.get(options.workspaces?.of(dir) ?? dir) ?? []);
   }
-  function projectsFor(profile: string, session: Session): string[] {
+  function projectsFor(profile: string, session: Session, stateOf = workspaceState): string[] {
     if (session.kind || session.dispatch || service.store.blank(session)) return [];
     if (session.agent?.id === liaisonAgent) return liaison.registers(profile, session.id) ? roots().flatMap(root => projectsAt(profile, root)) : [];
-    return service.store.sessions.get(service.store.heir(session.id))!.archived || workspaceState(session.cwd) !== 'active' ? [] : projectsAt(profile, session.cwd);
+    return service.store.sessions.get(service.store.heir(session.id))!.archived || stateOf(session.cwd) !== 'active' ? [] : projectsAt(profile, session.cwd);
   }
   function projectsOf(id: string): Project[] {
     const session = service.store.sessions.get(id);
@@ -177,8 +184,9 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
       if (!connection?.projectsAt) return undefined;
       const isPublic = service.publicSessions();
       const startMetaOf = agentStartMeta(service.store, profile, workspaceProjects());
+      const stateOf = eachPlaceOnce(workspaceState);
       return [...service.store.sessions.values()].flatMap(session => {
-        const projects = projectsFor(profile, session);
+        const projects = projectsFor(profile, session, stateOf);
         if (!projects.length) return [];
         const { name, auto } = calledBy(session);
         const model = session.requested?.model;
@@ -230,11 +238,9 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
       return session && [...hubs.keys()].flatMap(hub => projectsAt(hub, session.cwd).map(project => ({ hub, project })));
     } });
   const directory = createDirectory(() => {
-    const places = new Map<string, { workspace?: string; state: ReturnType<typeof workspaceState> }>();
+    const placeOf = eachPlaceOnce(cwd => ({ workspace: options.workspaces?.of(cwd), state: workspaceState(cwd) }));
     const sessionRows = [...service.store.sessions.values()].filter(session => !service.store.blank(session) && !editsDraft(session)).map(session => {
-      let place = places.get(session.cwd);
-      if (!place) places.set(session.cwd, place = { workspace: options.workspaces?.of(session.cwd), state: workspaceState(session.cwd) });
-      const { workspace, state } = place;
+      const { workspace, state } = placeOf(session.cwd);
       const model = session.requested?.model;
       return {
         id: session.id, harness: session.harness, cwd: session.cwd,

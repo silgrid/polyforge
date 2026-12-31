@@ -401,4 +401,16 @@ test('activeBefore counts tickets open at filter.from, waiting tickets with work
   });
   assert.equal(loadingModel.ticketsPending, true);
   assert.equal(loadingModel.ticketsGone, false);
+
+  const secondHub: HubOption = { profile: 'second', name: '第二个', builtin: false, projects: [] };
+  const halfRead = (second: Partial<HubTicketsSlice>) => buildOverviewModel({
+    filter,
+    now: NOW,
+    hubs: [...hubs, secondHub],
+    reads: { ...reads, tickets: [...reads.tickets, { profile: 'second', name: '第二个', builtin: false, reading: false, refresh: () => {}, ...second }] },
+    waitingAsks: [],
+    waitingSessions: [],
+  });
+  assert.equal(halfRead({ reading: true }).ticketsPending, true);
+  assert.equal(halfRead({ error: { status: 503, message: '连不上' } }).ticketsPending, false);
 });

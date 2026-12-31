@@ -133,7 +133,7 @@ test('buildUsageModel builds stacked harness series, matching four-column table 
         session: 's-noproject',
         title: '跨项目排查',
         harness: 'pi',
-        model: 'glm-5.3',
+        model: 'polyforge-b6857920-1c2d-4e5f-8a9b-0c1d2e3f4a5b/glm-5.3',
         agent: { id: 'dig', name: '排查问题' },
         kind: 'agent',
         turns: 1,

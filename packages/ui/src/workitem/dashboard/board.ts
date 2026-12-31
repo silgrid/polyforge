@@ -238,6 +238,16 @@ export function collectHubProblems(
   return problems;
 }
 
+export function hubsUnread(
+  hubs: readonly HubOption[],
+  slices: readonly HubTicketsSlice[],
+  missed: readonly HubProblem[],
+): boolean {
+  const settled = new Set(missed.map(item => item.profile));
+  for (const slice of slices) if (slice.value !== undefined) settled.add(slice.profile);
+  return hubs.some(hub => !settled.has(hub.profile));
+}
+
 export function collectTicketEntries(
   slices: readonly HubTicketsSlice[],
   workList: readonly TicketWork[] | undefined,
