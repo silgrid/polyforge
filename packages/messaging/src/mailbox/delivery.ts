@@ -111,7 +111,10 @@ export function createDelivery({
     waiting.set(key, stop);
   }
 
-  function unsent({ id, from, to, at, text, toName }: Pick<Message, 'id' | 'at' | 'text' | 'toName'> & { from: LocalAddress; to: Address }, reason: string) {
+  function unsent(
+    { id, from, to, at, text, toName }: Pick<Message, 'id' | 'at' | 'text' | 'toName'> & { from: LocalAddress; to: Address },
+    reason: string,
+  ) {
     save({ id: `unsent:${id}`, from, to: OwnerLocalAddress, text, reason, sent: { at, to }, ...(toName && { toName }),
       at: new Date().toISOString(), read: false, status: 'delivered', source: 'system', notice: true });
   }
@@ -130,7 +133,9 @@ export function createDelivery({
     const project = message.hub !== undefined && message.project !== undefined ? { hub: message.hub, project: message.project } : undefined;
     const notice: Message = {
       id: noticeID, from: address, to: sender,
-      text: elsewhere ? `别处的来信没能送进会话${message.toName ? `「${message.toName}」` : ''}：${reason}` : `Delivery failed for ${message.id}: ${reason}`,
+      text: elsewhere
+        ? `别处的来信没能送进会话${message.toName ? `「${message.toName}」` : ''}：${reason}`
+        : `Delivery failed for ${message.id}: ${reason}`,
       reason, at: new Date().toISOString(), read: false, status: 'delivered', source: 'system', notice: true,
       ...(project && { hub: project.hub, project: project.project, scope: project }),
       ...(ticketOf(message) && { workItem: ticketOf(message) }),
@@ -159,7 +164,9 @@ export function createDelivery({
   }
   async function attemptDelivery(address: LocalAddress, message: Message, onBoundary?: () => void): Promise<MailAdmitResult> {
     const current = store.status(address, message.id);
-    if (current && current.state !== 'pending') return { outcome: current.state === 'delivered' ? 'accepted' : 'failed', reason: current.reason };
+    if (current && current.state !== 'pending') {
+      return { outcome: current.state === 'delivered' ? 'accepted' : 'failed', reason: current.reason };
+    }
     if (message.notice) return { outcome: 'accepted' };
     if (closing) return hostStopping;
     if (claimed.has(message.id)) return { outcome: 'deferred', reason: 'in-flight', wait: false };
@@ -264,13 +271,20 @@ export function createDelivery({
     await serialized(address, async () => {
       for (const message of store.inbox(address)) {
         if (message.notice) continue;
-        if (!message.toDispatch && !formalOwner(message) && memberOf(address)?.kind === 'step' && store.status(address, message.id)?.state === 'pending') {
+        if (
+          !message.toDispatch && !formalOwner(message) && memberOf(address)?.kind === 'step'
+          && store.status(address, message.id)?.state === 'pending'
+        ) {
           claimed.delete(message.id);
           clearWaiting(address, message.id);
           continue;
         }
-        if (dispatch ? (!message.toDispatch || !sameDispatch(message.toDispatch, dispatch))
-          : (message.toDispatch?.session !== id && message.toDispatch?.session !== session && message.toDispatch?.session !== sessionIDOf(address))) continue;
+        const mismatched = dispatch
+          ? !message.toDispatch || !sameDispatch(message.toDispatch, dispatch)
+          : message.toDispatch?.session !== id
+            && message.toDispatch?.session !== session
+            && message.toDispatch?.session !== sessionIDOf(address);
+        if (mismatched) continue;
         if (store.status(address, message.id)?.state !== 'pending') continue;
         if (opts?.retainFormal && formalOwner(message)) continue;
         if (formalOwner(message) && await echoed?.({ address, message })) {
@@ -320,20 +334,38 @@ export function createDelivery({
   }
   /** The same letter for the session that takes over; the one it came to keeps its own. */
   function passOn(message: Message, to: LocalAddress, more: string) {
-    store.put({ ...message, to, first: message.first ?? message.to as LocalAddress, read: false, status: 'pending', more: [message.more, more].filter(Boolean).join('\n') });
+    store.put({
+      ...message,
+      to,
+      first: message.first ?? message.to as LocalAddress,
+      read: false,
+      status: 'pending',
+      more: [message.more, more].filter(Boolean).join('\n'),
+    });
     store.retract(message.to as LocalAddress, message.id);
   }
   async function migrateSession(scope: Project, session: string, wi: string) {
     const target = resolveButler?.(scope, wi) ?? butlerAddress(scope);
-    const any = relay(`session:${session}`, message => toButler({ ...message, workItem: wi, source: inferredSource(message), hub: scope.hub, project: scope.project, scope }, target));
+    const any = relay(`session:${session}`, message => toButler({
+      ...message, workItem: wi, source: inferredSource(message), hub: scope.hub, project: scope.project, scope,
+    }, target));
     if (any && target.startsWith('session:')) await flush(target);
   }
   async function migrate(scope: Project, target: { session: string; generation?: number }, wi: string) {
     const from = butlerAddress(scope);
     const address = `session:${target.session}` as const;
     await handOver(scope, wi);
-    const any = relay(from, message => formalOwner(message) || ticketOf(message) !== wi ? undefined : { ...message, to: address, read: false, status: 'pending',
-      source: inferredSource(message), hub: scope.hub, project: scope.project, scope, ...(target.generation !== undefined && { toGeneration: target.generation }) });
+    const any = relay(from, message => (formalOwner(message) || ticketOf(message) !== wi ? undefined : {
+      ...message,
+      to: address,
+      read: false,
+      status: 'pending',
+      source: inferredSource(message),
+      hub: scope.hub,
+      project: scope.project,
+      scope,
+      ...(target.generation !== undefined && { toGeneration: target.generation }),
+    }));
     if (any) await flush(address);
   }
 
@@ -390,8 +422,16 @@ export function createDelivery({
     const to = targetKey(letter.to);
     const target = projectOf(concreteId(to) ?? '');
     const reader = to.startsWith('session:') ? agent?.(to.slice('session:'.length)) : undefined;
-    if (!save({ ...letter, to, ...(letter.aihub && to !== letter.to && { first: letter.to }), read: false, status: to === OwnerLocalAddress ? 'delivered' : 'pending', ...(reader && { toName: reader.name ?? '' }),
-      ...(target && { hub: target.hub, project: target.project, scope: target }) })) return false;
+    const stored = save({
+      ...letter,
+      to,
+      ...(letter.aihub && to !== letter.to && { first: letter.to }),
+      read: false,
+      status: to === OwnerLocalAddress ? 'delivered' : 'pending',
+      ...(reader && { toName: reader.name ?? '' }),
+      ...(target && { hub: target.hub, project: target.project, scope: target }),
+    });
+    if (!stored) return false;
     if (to.startsWith('session:')) void flush(to).catch(() => {});
     return true;
   }
@@ -399,7 +439,10 @@ export function createDelivery({
     const out: { address: LocalAddress; id: string; first: LocalAddress; conversation: string }[] = [];
     for (const { address, message } of pending()) {
       const { id } = message;
-      if (message.aihub !== aihub || !address.startsWith('session:') || memberOf(address) || butlerTicketOf(address) || claimed.has(id)) continue;
+      if (
+        message.aihub !== aihub || !address.startsWith('session:')
+        || memberOf(address) || butlerTicketOf(address) || claimed.has(id)
+      ) continue;
       if (!isGone(address)) {
         if (!waiting.has(waitingKey(address, id))) void flush(address).catch(() => {});
       } else if (await echoed?.({ address, message })) {
@@ -415,7 +458,9 @@ export function createDelivery({
     });
   }
   function tell(address: LocalAddress, notice: Pick<Message, 'id' | 'from' | 'text' | 'workItem' | 'forMate'>) {
-    if (!store.locate(notice.id) && !isGone(address, true)) accept({ ...notice, to: address, at: new Date().toISOString(), source: 'system' });
+    if (!store.locate(notice.id) && !isGone(address, true)) {
+      accept({ ...notice, to: address, at: new Date().toISOString(), source: 'system' });
+    }
   }
   function failure(address: LocalAddress, id: string): string | undefined {
     const { state, reason } = store.status(targetKey(address), id) ?? {};

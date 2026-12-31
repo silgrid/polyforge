@@ -30,7 +30,12 @@ export interface MailboxPorts {
   inProject?(session: string, scope: Project): boolean;
   turnWord?(session: string): TurnWord | undefined;
   agent?(session: string): { name?: string; gone?: boolean; startedBy?: string; public?: boolean } | undefined;
-  admitMail(input: { address: LocalAddress; message: Message; stopped(): boolean; onBoundary?: () => void }): Promise<MailAdmitResult> | MailAdmitResult;
+  admitMail(input: {
+    address: LocalAddress;
+    message: Message;
+    stopped(): boolean;
+    onBoundary?: () => void;
+  }): Promise<MailAdmitResult> | MailAdmitResult;
   echoed?(input: { address: LocalAddress; message: Message }): Promise<boolean> | boolean;
   validateReply?(input: { actor: LocalAddress; original: Message; target: LocalAddress }): Promise<void> | void;
   notifyFailure?(input: { message: Message; notice: Message }): Promise<void> | void;
@@ -52,8 +57,12 @@ export interface MailboxPorts {
   taskFailed?(input: { address: LocalAddress; message: Message; reason: string }): Promise<unknown>;
 }
 
-export function createMailbox({ state, bus, projectOf, inProject, turnWord, agent, admitMail, echoed, validateReply, notifyFailure,
-  available, dispatchOf, resolveButler, butlerTicket, ticketOpen = () => true, ticketClaimed = () => true, ticketSlug, formalRoute, recordFormal, formalState, formalUndelivered, members, heir = id => id, saved, inTurn, taskFailed }: MailboxPorts) {
+export function createMailbox({
+  state, bus, projectOf, inProject, turnWord, agent, admitMail, echoed, validateReply, notifyFailure,
+  available, dispatchOf, resolveButler, butlerTicket, ticketOpen = () => true, ticketClaimed = () => true,
+  ticketSlug, formalRoute, recordFormal, formalState, formalUndelivered, members, heir = id => id,
+  saved, inTurn, taskFailed,
+}: MailboxPorts) {
   const store = mailboxStore(state);
   bus.snapshotOf('mailbox', async topic => {
     const address = topic.slice('mailbox/'.length);

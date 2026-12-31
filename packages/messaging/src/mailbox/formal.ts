@@ -115,7 +115,16 @@ export function createFormal({
     }
     if (reply !== undefined) {
       if (!localAddress(msg.from)) throw new PfError('CORE-409', 'Answer a letter that came over AIHub with pf msg reply.');
-      await send({ hub: msg.hub ?? '', project: msg.project ?? '' }, msg.to, msg.from, { text: reply, ref: msg.ref }, id, by, at, senderTicket);
+      await send(
+        { hub: msg.hub ?? '', project: msg.project ?? '' },
+        msg.to,
+        msg.from,
+        { text: reply, ref: msg.ref },
+        id,
+        by,
+        at,
+        senderTicket,
+      );
     }
     mark(msg.to, msg.id);
     return id;
@@ -174,7 +183,13 @@ export function createFormal({
     return ownerInbox({ unread: true }).filter(m => sameProject(scope, m) && m.ref?.wi === wi);
   }
 
-  async function answer(scope: Project, run: AnswerTarget, text: string, by?: string, released = false): Promise<protocol.OwnerMessageAck & { id: string }> {
+  async function answer(
+    scope: Project,
+    run: AnswerTarget,
+    text: string,
+    by?: string,
+    released = false,
+  ): Promise<protocol.OwnerMessageAck & { id: string }> {
     if (run.lane.project !== scope.project) deny();
     if (run.status === 'done' || run.status === 'fail') throw new PfError('CORE-409', 'Run has ended.');
     if (invalidText(text)) throw new PfError('CORE-400', 'Invalid message text.');
@@ -232,8 +247,14 @@ export function createFormal({
         for (const message of store.inbox(address)) {
           if (message.notice) continue;
           if (store.status(address, message.id)?.state !== 'pending') continue;
-          if (message.hub !== undefined && message.project !== undefined && !sameProject({ hub: message.hub, project: message.project }, scope)) continue;
-          if (address === box ? message.read || ticketOf(message) !== wi : (memberOf(address)?.wi ?? butlerTicketOf(address)) !== wi) continue;
+          if (
+            message.hub !== undefined && message.project !== undefined
+            && !sameProject({ hub: message.hub, project: message.project }, scope)
+          ) continue;
+          const wrongTicket = address === box
+            ? message.read || ticketOf(message) !== wi
+            : (memberOf(address)?.wi ?? butlerTicketOf(address)) !== wi;
+          if (wrongTicket) continue;
           await fail(address, message, reason);
         }
       });

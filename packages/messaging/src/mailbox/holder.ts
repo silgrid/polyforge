@@ -38,10 +38,17 @@ export function createHolder({ store, addresses, agent, save, movedOn }: HolderP
     return store.all().filter(({ address, message: { id, passed } }) =>
       passed?.hub === hub && passed.matter === matter && passed.byStarter === byStarter && !store.movedOn(address, id))
       .sort((a, b) => a.message.at < b.message.at ? 1 : -1)
-      .map(({ address, message: { id, at, passed } }) => ({ ...passed!, id, at, reader: canonical(address), state: standing(address, id).state }));
+      .map(({ address, message: { id, at, passed } }) => ({
+        ...passed!, id, at, reader: canonical(address), state: standing(address, id).state,
+      }));
   }
-  const has = (reader: LocalAddress, hub: string, id: string) => store.all(address => canonical(address) === canonical(reader)).some(({ address, message }) =>
-    message.status !== 'failed' && !store.movedOn(address, message.id) && (message.passed ? message.passed.hub === hub && message.passed.covers.includes(id) : message.id === id && (message.aihub ?? '') === hub));
+  const has = (reader: LocalAddress, hub: string, id: string) =>
+    store.all(address => canonical(address) === canonical(reader)).some(({ address, message }) =>
+      message.status !== 'failed'
+      && !store.movedOn(address, message.id)
+      && (message.passed
+        ? message.passed.hub === hub && message.passed.covers.includes(id)
+        : message.id === id && (message.aihub ?? '') === hub));
 
   function isGone(given: LocalAddress, had = store.hadSession(given)): boolean {
     const address = canonical(given);
@@ -53,7 +60,10 @@ export function createHolder({ store, addresses, agent, save, movedOn }: HolderP
   /** With those that came to the sessions it took over from. */
   const reached = (to: LocalAddress) => store.all(address => canonical(address) === canonical(to)).map(({ message }) => message);
   const repliedBy = (from: LocalAddress, id: string) => store.all().some(({ message }) => message.replyTo === id && message.from === from);
-  const here = (address: LocalAddress) => memberOf(address) !== undefined || agent?.(address.slice('session:'.length)) !== undefined || store.hadSession(address);
+  const here = (address: LocalAddress) =>
+    memberOf(address) !== undefined
+    || agent?.(address.slice('session:'.length)) !== undefined
+    || store.hadSession(address);
 
   return { forOwner, backToOwner, standing, passes, has, isGone, reached, repliedBy, here };
 }

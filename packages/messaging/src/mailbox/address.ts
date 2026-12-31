@@ -81,7 +81,9 @@ export function createAddress({ members, heir = id => id, resolveButler, butlerT
   function refuseEnded(address: string) {
     const storage = mailStorageAddress(address);
     const member = storage && memberOf(storage);
-    if (member && member.kind === 'butler' && !member.target) throw new PfError('CORE-409', isRunID(member.wi) ? '这次运行已经结束' : '票已结束');
+    if (member && member.kind === 'butler' && !member.target) {
+      throw new PfError('CORE-409', isRunID(member.wi) ? '这次运行已经结束' : '票已结束');
+    }
   }
   const deliveryKey = (address: LocalAddress): LocalAddress | undefined => {
     const member = memberOf(address);
