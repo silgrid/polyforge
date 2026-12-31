@@ -9,6 +9,7 @@ import type {
   TicketsReply,
   TrailReply,
   TurnsReply,
+  UsageReply,
   WorkReply,
 } from '@polyforge/contract';
 import { HostError, readDashboard, usePolledRead } from '@polyforge/ui/kit/browser';
@@ -21,7 +22,7 @@ import type {
   HubTicketsSlice,
   ReadSlice,
 } from './board.ts';
-import { timeRange } from './charts/buckets.ts';
+import { timeBuckets, timeRange } from './charts/buckets.ts';
 
 export const pollEveryMs = 30_000;
 
@@ -55,6 +56,8 @@ export const dashApi = {
     `/api/dashboard/agents?${query({ profile })}`,
   item: (profile: string, wi: string) =>
     `/api/dashboard/item?${query({ profile, wi })}`,
+  usage: (at: readonly number[]) =>
+    `/api/dashboard/usage?at=${at.join(',')}`,
 };
 
 async function readTyped<T>(path: string, signal: AbortSignal): Promise<T> {
@@ -251,6 +254,15 @@ function readTeam(key: string, signal: AbortSignal): Promise<TeamReply> {
   return readTyped<TeamReply>(dashApi.team(profile, from, to), signal);
 }
 
+export function usageBoundaries(range: DashboardRange, now: number = Date.now()): number[] {
+  const buckets = timeBuckets(range, now);
+  return [...buckets.map(bucket => bucket.from), buckets[buckets.length - 1]!.to];
+}
+
+function readUsage(key: string, signal: AbortSignal): Promise<UsageReply> {
+  return readTyped<UsageReply>(dashApi.usage(usageBoundaries(key as DashboardRange, Date.now())), signal);
+}
+
 export function useDashboardReads(input: {
   enabled: boolean;
   page: DashboardPage;
@@ -264,12 +276,13 @@ export function useDashboardReads(input: {
   const needRuns = enabled && (page === 'overview' || page === 'agents');
   const needAgentRuns = enabled && page === 'agents' && Boolean(agent);
   const needTurns = enabled && (page === 'overview' || page === 'agents');
-  const needQuota = enabled && page === 'overview';
+  const needQuota = enabled && (page === 'overview' || page === 'usage');
   const needTasks = enabled && (page === 'overview' || page === 'tasks');
   const needLinks = enabled && (page === 'overview' || (page === 'links' && scope === 'mine'));
-  const needWork = enabled && (page === 'overview' || (page === 'tickets' && scope === 'mine') || (page === 'links' && scope === 'mine'));
-  const needTickets = enabled && (page === 'overview' || page === 'tickets' || (page === 'links' && scope === 'mine'));
-  const needTeam = enabled && page === 'links' && scope === 'team' && Boolean(teamHub);
+  const needWork = enabled && (page === 'overview' || (page === 'tickets' && scope === 'mine') || (page === 'links' && scope === 'mine') || page === 'usage');
+  const needTickets = enabled && (page === 'overview' || page === 'tickets' || (page === 'links' && scope === 'mine') || page === 'team' || page === 'usage');
+  const needTeam = enabled && (page === 'links' || page === 'team') && scope === 'team' && Boolean(teamHub);
+  const needUsage = enabled && page === 'usage';
 
   const runsKey = needRuns ? range : undefined;
   const agentRunsKey = needAgentRuns ? agent : undefined;
@@ -279,6 +292,7 @@ export function useDashboardReads(input: {
   const linksKey = needLinks ? range : undefined;
   const workKey = needWork ? range : undefined;
   const teamKey = needTeam && teamHub ? `${range}:${teamHub}` : undefined;
+  const usageKey = needUsage ? range : undefined;
 
   const runs = usePolledRead<RunsReply>(runsKey, readRuns, pollEveryMs) as ReadSlice<RunsReply>;
   const agentRuns = usePolledRead<RunsReply>(agentRunsKey, readAgentRuns, pollEveryMs) as ReadSlice<RunsReply>;
@@ -288,6 +302,7 @@ export function useDashboardReads(input: {
   const links = usePolledRead<LinksReply>(linksKey, readLinks, pollEveryMs) as ReadSlice<LinksReply>;
   const work = usePolledRead<WorkReply>(workKey, readWork, pollEveryMs) as ReadSlice<WorkReply>;
   const team = usePolledRead<TeamReply>(teamKey, readTeam, pollEveryMs) as ReadSlice<TeamReply>;
+  const usage = usePolledRead<UsageReply>(usageKey, readUsage, pollEveryMs) as ReadSlice<UsageReply>;
   const tickets = useHubTickets(hubs, needTickets, range, scope, teamHub);
 
   return useMemo(() => ({
@@ -299,6 +314,7 @@ export function useDashboardReads(input: {
     links,
     work,
     team,
+    usage,
     tickets,
-  }), [runs, agentRuns, turns, quota, tasks, links, work, team, tickets]);
+  }), [runs, agentRuns, turns, quota, tasks, links, work, team, usage, tickets]);
 }

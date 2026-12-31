@@ -7,26 +7,33 @@ import type { Session, Workspace } from '@polyforge/contract';
 import { rangeText } from '../src/kit/page-range.ts';
 import { countLiveAgentSessions, waitingDashboardSessions } from '../src/session/model/dashboard-sessions.ts';
 import {
-  dashboardPages, followProjectFilter, isTicketIdle, matchesProject, pageScope, parseProjectFilter,
+  dashboardPages, followProjectFilter, hasScopeSwitch, isTicketIdle, matchesProject, pageScope, parseProjectFilter,
   projectDisplay, projectKey,
 } from '../src/workitem/dashboard/board.ts';
 import { timeRange } from '../src/workitem/dashboard/charts/buckets.ts';
-import { dashApi } from '../src/workitem/dashboard/reads.ts';
+import { dashApi, usageBoundaries } from '../src/workitem/dashboard/reads.ts';
 
 const forbiddenWords = ['工作站', '客户端', '宿主机', 'Cell'];
 const HOUR = 60 * 60_000;
 
-test('the five pages are overview, tickets, tasks, agents and links; only tickets and links switch between mine and team', () => {
+test('the seven pages are in order; team is always team, usage is local only, and only tickets and links switch scope', () => {
   assert.deepEqual(dashboardPages.map(page => [page.id, page.label]), [
     ['overview', '总览'],
     ['tickets', '工单'],
     ['tasks', '任务'],
     ['agents', '智能体'],
     ['links', '协作'],
+    ['team', '团队'],
+    ['usage', '用量'],
   ]);
+  assert.deepEqual(dashboardPages.filter(page => page.localOnly).map(page => page.id), ['tasks', 'agents', 'usage']);
+  assert.deepEqual(dashboardPages.filter(page => hasScopeSwitch(page.id)).map(page => page.id), ['tickets', 'links']);
   assert.equal(pageScope('overview', 'team'), 'mine');
   assert.equal(pageScope('tasks', 'team'), 'mine');
   assert.equal(pageScope('agents', 'team'), 'mine');
+  assert.equal(pageScope('usage', 'team'), 'mine');
+  assert.equal(pageScope('team', 'mine'), 'team');
+  assert.equal(pageScope('team', 'team'), 'team');
   assert.equal(pageScope('tickets', 'team'), 'team');
   assert.equal(pageScope('links', 'team'), 'team');
   assert.equal(pageScope('tickets', 'mine'), 'mine');
@@ -143,6 +150,17 @@ test('dashboard API paths carry only the parameters given', () => {
   assert.equal(dashApi.team('team', 10, 20), '/api/dashboard/team?profile=team&from=10&to=20');
   assert.equal(dashApi.agents('team'), '/api/dashboard/agents?profile=team');
   assert.equal(dashApi.item('team', 'wi_501'), '/api/dashboard/item?profile=team&wi=wi_501');
+  assert.equal(dashApi.usage([100, 200, 300]), '/api/dashboard/usage?at=100,200,300');
+});
+
+test('usageBoundaries emits strictly increasing slot edges within the 32-edge API limit', () => {
+  const now = new Date(2026, 11, 31, 14, 30, 0).getTime();
+  for (const [range, expected] of [['today', 16], ['7d', 8], ['30d', 31]] as const) {
+    const at = usageBoundaries(range, now);
+    assert.equal(at.length, expected);
+    assert.ok(at.length >= 2 && at.length <= 32);
+    for (let i = 1; i < at.length; i++) assert.ok(at[i]! > at[i - 1]!);
+  }
 });
 
 function collectSources(dir: URL, prefix = ''): { file: string; url: URL }[] {

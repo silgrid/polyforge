@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import type {
+  AccountQuota,
   AgentRun,
   AgentsReply,
   DashTicket,
@@ -17,6 +18,7 @@ import type {
   TicketsReply,
   TicketWork,
   TurnsReply,
+  UsageReply,
   WorkReply,
 } from '@polyforge/contract';
 import type { HostError, OpenWorkItem } from '@polyforge/ui/kit/browser';
@@ -38,6 +40,8 @@ export const dashboardPages: readonly PageSpec[] = [
   { id: 'tasks', label: '任务', localOnly: true },
   { id: 'agents', label: '智能体', localOnly: true },
   { id: 'links', label: '协作' },
+  { id: 'team', label: '团队' },
+  { id: 'usage', label: '用量', localOnly: true },
 ];
 
 export const rangeChoices: readonly { id: DashboardRange; label: string }[] = [
@@ -76,6 +80,7 @@ export function hasScopeSwitch(page: DashboardPage): boolean {
 }
 
 export function pageScope(page: DashboardPage, saved: DashboardScope): DashboardScope {
+  if (page === 'team') return 'team';
   return hasScopeSwitch(page) ? saved : 'mine';
 }
 
@@ -175,6 +180,7 @@ export type DashboardReads = {
   links: ReadSlice<LinksReply>;
   work: ReadSlice<WorkReply>;
   team: ReadSlice<TeamReply>;
+  usage: ReadSlice<UsageReply>;
   tickets: readonly HubTicketsSlice[];
 };
 
@@ -250,6 +256,7 @@ export type DashboardPageProps = {
   onWrite: (to: AgentContact, anchor: HTMLElement) => void;
   openSettings: (page: SettingsPage, target?: SettingsTarget) => void;
   renderSessionMark: (harness: Harness, state?: RunState) => ReactNode;
+  renderQuotaMeters: (account?: AccountQuota) => ReactNode;
   waitingAsks: readonly DashboardWaitingAsk[];
   waitingSessions: readonly DashboardWaitingSession[];
 };

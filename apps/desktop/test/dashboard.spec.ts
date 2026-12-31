@@ -50,12 +50,10 @@ async function openDashboard(page: Page, clientState: Record<string, unknown> = 
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
-test('opens on 总览 with the five pages, switches pages and filters, and restores page and range after reload', async ({ page }) => {
+test('opens on 总览 with the seven pages in order, switches pages and filters, and restores page and range after reload', async ({ page }) => {
   const { requests } = await openDashboard(page);
-  await expect(nav(page).getByRole('button')).toHaveCount(5);
-  for (const label of ['总览', '工单', '任务', '智能体', '协作']) {
-    await expect(nav(page).getByRole('button', { name: new RegExp(`^${label}`) })).toBeVisible();
-  }
+  await expect(nav(page).getByRole('button')).toHaveCount(7);
+  await expect(nav(page).locator('button > span')).toHaveText(['总览', '工单', '任务', '智能体', '协作', '团队', '用量']);
   await expect(nav(page).getByRole('button', { name: /^总览/ })).toHaveAttribute('aria-current', 'page');
   await expect(rangeGroup(page).getByRole('button', { name: '7 天', exact: true })).toHaveAttribute('aria-pressed', 'true');
 
@@ -118,6 +116,55 @@ test('mine/team toggle appears only on 工单 and 协作; team AIHub picker excl
   await expect(nav(page).getByRole('button', { name: /^协作/ })).toHaveAttribute('aria-current', 'page');
   await expect(scopeGroup(page).getByRole('button', { name: '全队', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(hubSelect(page)).toHaveValue('out');
+});
+
+test('团队 picks an external AIHub and follows projects; 用量 marks 这台主机 and renders QuotaMeters', async ({ page }) => {
+  const { requests } = await openDashboard(page);
+
+  await projectSelect(page).selectOption('out/会员小程序');
+  const savedTeam = page.waitForResponse(res => new URL(res.url()).pathname === '/api/client-state' && res.request().method() === 'PATCH');
+  await nav(page).getByRole('button', { name: /^团队/ }).click();
+  await savedTeam;
+  await expect(scopeGroup(page)).toHaveCount(0);
+  await expect(filters(page).getByRole('button', { name: /个智能体在跑/ })).toHaveCount(0);
+  await expect(hubSelect(page)).toBeVisible();
+  await expect(hubSelect(page).locator('option')).toHaveText(['team', 'out']);
+  await expect(hubSelect(page)).toHaveValue('out');
+  await expect(projectSelect(page)).toHaveValue('out/会员小程序');
+  await expect(projectSelect(page).locator('option')).toHaveText(['全部项目', '会员小程序', '活动页']);
+  await expect(board(page).getByRole('region', { name: '团队', exact: true })).toContainText('成员 3 人');
+  await expect.poll(() => requests.some(req => req.path === '/api/dashboard/team' && req.params.profile === 'out')).toBe(true);
+  await expect.poll(() => requests.some(req => req.path === '/api/dashboard/tickets' && req.params.profile === 'out' && req.params.scope === 'team')).toBe(true);
+
+  const savedHub = page.waitForResponse(res => new URL(res.url()).pathname === '/api/client-state' && res.request().method() === 'PATCH');
+  await hubSelect(page).selectOption('team');
+  await savedHub;
+  await expect(projectSelect(page)).toHaveValue('');
+  await expect(board(page).getByRole('region', { name: '团队', exact: true })).toContainText('成员 5 人');
+
+  await nav(page).getByRole('button', { name: /^总览/ }).click();
+  await projectSelect(page).selectOption('own/个人笔记');
+  await nav(page).getByRole('button', { name: /^团队/ }).click();
+  await expect(projectSelect(page)).toHaveValue('');
+
+  const savedUsage = page.waitForResponse(res => new URL(res.url()).pathname === '/api/client-state' && res.request().method() === 'PATCH');
+  await nav(page).getByRole('button', { name: /^用量/ }).click();
+  await savedUsage;
+  await expect(filters(page).getByRole('heading', { level: 2 })).toHaveText('用量这台主机');
+  await expect(scopeGroup(page)).toHaveCount(0);
+  await expect(hubSelect(page)).toHaveCount(0);
+  await expect(filters(page).getByRole('button', { name: /个智能体在跑/ })).toBeVisible();
+  await expect.poll(() => requests.some(req => req.path === '/api/dashboard/usage')).toBe(true);
+  await expect.poll(() => requests.some(req => req.path === '/api/dashboard/quota')).toBe(true);
+  await expect(board(page).getByRole('region', { name: '用量', exact: true })).toContainText('条用量记录');
+  const quotaRegion = board(page).getByRole('region', { name: '账号额度', exact: true });
+  await expect(quotaRegion).toContainText('Codex 工作号');
+  await expect(quotaRegion.getByRole('meter', { name: '每周', exact: true }).nth(1)).toHaveAttribute('aria-valuetext', '已用 37%');
+  await expect(quotaRegion).toContainText('110.00 CNY');
+
+  await page.reload();
+  await rail(page).getByRole('button', { name: '大盘', exact: true }).click();
+  await expect(nav(page).getByRole('button', { name: /^用量/ })).toHaveAttribute('aria-current', 'page');
 });
 
 test('ticket drawer shows steps, switches between trail and duration, loads body on demand, and closes on Escape', async ({ page }) => {
