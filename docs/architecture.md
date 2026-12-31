@@ -376,14 +376,16 @@ with its reason and the rest still shows.
 `packages/messaging/src/liaison.ts` takes the letters nobody has: those AIHub calls pending (written
 to the person, or to a session that is gone), those of this host whose session is gone, and those
 written to the liaison itself. The liaison (「联络员」) is a built-in agent of which a host has one
-session, in the host's own directory, public and only looking. After each exchange with an AIHub the
+session, in the host's own directory, public and only looking. Its user writes how it judges and
+talks; the commands and limits it goes by are the host's (`fixed` in `packages/session/src/agents.ts`),
+put behind that. A change is taken by a restart, which is the ordinary handover. After each exchange with an AIHub the
 host reads its pending rounds, if this host is the user's primary one there (it asks before it takes
 that AIHub's mail, so another host's letters wake nobody), and wakes the liaison by a letter for
 each it has not told it of; the liaison passes it on with `pf msg pass`, or its owner does on the
 page. The session gets the words and answers the writer itself, and AIHub then has it as the reader;
 until it does, the writer's further letters go into its mailbox, before AIHub is told that they are
 stored. What nobody has is worked out as it is read, so it is listed whether the liaison runs or
-not. Who has a round is read from the mailboxes alone (`passes`): the session the last passed letter
+not, and a letter its session already has, or had before a restart, wakes it no second time. Who has a round is read from the mailboxes alone (`passes`): the session the last passed letter
 came to, or the one that took over from it, while the letter got in, the session is open and its
 workspace is bound to that AIHub; else the round waits again. That decides where it is counted and
 who reads the next letter. A letter is passed for the side that wrote it: what the other side writes

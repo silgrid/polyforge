@@ -3,7 +3,7 @@ import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readF
   truncateSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import { RunsScope, contextUsage, firstWords, handoverPrompt, harnessLabel, isCandidateHarness, isRunID, namedBy, readLetter, readPicks, usageStats, validWorkItem, workflowIdPattern } from '@polyforge/contract';
-import type { CandidateHarness, ContextUsage, HarnessPicks, SubagentRun, SubagentWorktree, ToolArgs, ToolDiff, UsageStats, WorkflowSessionKey } from '@polyforge/contract';
+import type { AgentModel, CandidateHarness, ContextUsage, HarnessPicks, SubagentRun, SubagentWorktree, ToolArgs, ToolDiff, UsageStats, WorkflowSessionKey } from '@polyforge/contract';
 import { object as record } from '@polyforge/contract';
 import { errorText, failure, utf8Prefix } from '@polyforge/kernel';
 import { isProfile, isProject } from '@polyforge/workspace';
@@ -35,7 +35,7 @@ export type Session = {
   dispatch?: 'step';
   requested?: HarnessPicks;
   access?: Access;
-  agent?: { id: string; name: string; project?: string; prompt: string };
+  agent?: { id: string; name: string; project?: string; prompt: string; models?: AgentModel[] };
   startedBy?: string;
   handedTo?: string;
   taking?: string;

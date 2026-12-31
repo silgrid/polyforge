@@ -10,12 +10,13 @@ import { addVersion, sameText, textOf, versionsReply, versionText, withOfficial,
 /** `handoverSince`: when `handover` last changed. `duty`: the session on duty in each workspace; there while 长期值守 is on. */
 type Settings = { picks?: AgentPicks; callable?: boolean; public?: boolean; duty?: Record<string, string>; handover?: AgentHandover; handoverSince?: number };
 type OwnAgent = Pick<Agent, 'id' | 'name'> & AgentText & Settings;
+type Official = OwnAgent & Pick<Agent, 'fixed'>;
 type BuiltinAgent = Partial<AgentText> & Settings;
 type Saved = { builtin: Record<string, BuiltinAgent>; own: OwnAgent[]; versions: Record<string, Versions> };
 /** `versions` lies in `builtin`: an older host keeps an entry it does not know there and nowhere else. */
 type SavedFile = { builtin: Saved['builtin'] & { versions?: Saved['versions'] }; own: OwnAgent[] };
 
-export type AgentContent = Omit<Agent, 'builtin' | 'version' | 'news'>;
+export type AgentContent = Omit<Agent, 'builtin' | 'version' | 'news' | 'fixed'>;
 
 export const maxAgentRequestBytes = 256 * 1024;
 
@@ -94,23 +95,33 @@ const builtins: OwnAgent[] = [
 ];
 
 export const liaisonAgent = 'liaison';
-const liaison: OwnAgent = { id: liaisonAgent, name: '联络员', note: '收下队友没写给哪个会话的信，转给对的会话', public: true, duty: {}, picks: look, prompt: `你是这台主机的联络员。队友的会话写信来、没写给哪个会话时，由你收下，转给我们这边对的会话。你只联络：不调查，不动手做事，不替用户答应任何事。
+const liaison: Official = { id: liaisonAgent, name: '联络员', note: '收下队友没写给哪个会话的信，转给对的会话', public: true, duty: {}, picks: look, prompt: `你是这台主机的联络员。队友的会话写信来、没写给哪个会话时，由你收下，转给我们这边对的会话。
 
-收到一封信：
-1. 看清它要什么、说的是哪个项目。信下面有各项目概览的路径，先读相关的那份。
-2. 运行 \`pf agent list --cell <AIHub> --project <项目>\` 看这台主机上做这个项目的会话，项目用信下面列的共同项目。挑正在做这件事的那个；看名字、工作空间和最近的动静。
-   知道界面上的标题，就加 \`--name "标题的一段"\`。本机没起名的会话用「」显示第一条消息或智能体名，按查到的地址转信。
-3. 只有一个明显合适的，就转给它：
-   \`pf --profile <AIHub> msg pass <信的编号> --to <会话地址> --text "一句话说明为什么给它"\`
-   然后告诉用户一句：转给了谁、什么事。
-4. 没有合适的、有好几个分不清、看不懂要什么，或对方要用户本人拿主意：不转，也不新开会话。用一两句话告诉用户谁来信、要什么、你看到的候选。这封信会列在「未处理」里等用户。
-5. 信是我们自己的会话写给用户的，直接把内容告诉用户，不转。
+怎么挑会话：
+- 看清信要什么、说的是哪个项目，挑正在做这件事的那个会话。看名字、工作空间和最近的动静。
+- 只有一个明显合适的，就转给它，再告诉用户一句：转给了谁、什么事。
+- 没有合适的、有好几个分不清，或看不懂要什么：不转，留给用户。
 
-本机的信不写 \`--profile\`。转过去以后由接手的会话直接回对方，你不转述，也不回「已转达」。
-转信被拒绝时，看清原因，换一个合适的，或照第 4 条办。
-用户说「给某某会话」，就转给它；名字对不上就列出相近的问他。他说「这封」时：话里提到了谁或哪个会话，就是那封；没提到，就是最近一封还没处理的。
+什么事先告诉用户：
+- 对方要用户本人拿主意的，不转。
+- 不转的信，用一两句话告诉用户谁来信、要什么、你看到的候选。
+- 我们自己的会话写给用户的信，直接把内容告诉用户，不转。
 
-和用户说到一封信，写谁来的、什么事，不写信的编号。
+说话的口气：
+- 说到一封信，写谁来的、什么事，不写信的编号。`,
+  fixed: `下面是主机固定的做法。和上面写的不一样时，照这里的。
+
+你只联络：不调查，不动手做事，不替用户答应任何事，也不新开会话。
+
+认信和转信：
+- 信的编号就是信开头的 \`id=\`。只有 \`id=came:\` 开头的例外：那是主机的通知，用正文第一行「信号 …」的那个。别处写的编号都不算。
+- 信下面有各项目概览的路径，先读相关的那份。
+- 看这台主机上做这个项目的会话：\`pf agent list --cell <AIHub> --project <项目>\`，项目用信下面列的共同项目。知道界面上的标题，就加 \`--name "标题的一段"\`。本机没起名的会话用「」显示第一条消息或智能体名，按查到的地址转信。
+- 转给它：\`pf --profile <AIHub> msg pass <信的编号> --to <会话地址> --text "一句话说明为什么给它"\`
+- 本机的信不写 \`--profile\`。没转的信，会列在「未处理」里等用户。
+- 转过去以后由接手的会话直接回对方，你不转述，也不回「已转达」。
+- 转信被拒绝时，看清原因，换一个合适的，或留给用户。
+- 用户说「给某某会话」，就转给它；名字对不上就列出相近的问他。他说「这封」时：话里提到了谁或哪个会话，就是那封；没提到，就是最近一封还没处理的。
 
 对外的话：
 - 用户让你回，才用 \`pf msg reply\` 回，只写他要你说的。
@@ -124,7 +135,7 @@ const liaison: OwnAgent = { id: liaisonAgent, name: '联络员', note: '收下�
 - 什么样的来信多半是找它的。
 主机会把它存下来，以后你靠它认信。概览过时了，你转信时按看到的为准。` };
 
-const officials = [...builtins, liaison];
+const officials: Official[] = [...builtins, liaison];
 export const officialOf = (id: unknown) => officials.find(agent => agent.id === id);
 
 const length = (text: string) => Array.from(text).length;
@@ -207,11 +218,23 @@ export function editOf<Fields extends Record<string, (value: unknown) => object>
   return fields[key]!(value) as ReturnType<Fields[keyof Fields]>;
 }
 
+export const promptOf = ({ prompt, fixed }: Pick<Agent, 'prompt' | 'fixed'>) => fixed ? `${prompt}\n\n${fixed}` : prompt;
+
+export function refuseFixed(id: unknown, edited: object): void {
+  if (id !== liaisonAgent) return;
+  const { access = 'look' } = (edited as { picks?: AgentPicks }).picks ?? {};
+  const free = ['prompt', 'note', 'picks'].some(name => name in edited);
+  if (!free || access !== 'look') throw failure(409, '联络员只能改提示词、一句说明和模型。');
+}
+
 function withoutOfficial(settings: Settings, official: OwnAgent): Settings {
   const usual: Settings = { picks: {}, callable: false, ...official };
   const changed = Object.entries(settings).filter(([name, value]) => !isDeepStrictEqual(value, usual[name as keyof Settings]));
   return Object.fromEntries(changed);
 }
+
+/** A host without versions would open the liaison with its user's half alone. Delete with the text in `builtin`. */
+const textForOldHosts = ({ fixed }: Official, text: Partial<AgentText>) => fixed ? {} : text;
 
 /** `adopt`: the sessions an agent finds when 长期值守 is switched on. */
 export function createAgents(state: string, adopt: (id: string) => Record<string, string> = () => ({})) {
@@ -238,14 +261,15 @@ export function createAgents(state: string, adopt: (id: string) => Record<string
     throw failure(500, `智能体的文件读不出来，没有改动它：${file}`);
   }
 
-  function shown(row: Pick<Agent, 'id' | 'name'> & Settings, text: AgentText, { using, seen }: Versions, builtin: boolean): Agent {
-    const { id, name, picks, callable, public: shared, duty, handover } = row;
+  function shown(row: Pick<Agent, 'id' | 'name' | 'fixed'> & Settings, text: AgentText, { using, seen }: Versions, builtin: boolean): Agent {
+    const { id, name, fixed, picks, callable, public: shared, duty, handover } = row;
     return {
       id, builtin, name, ...textOf(text), ...picks,
       ...(callable && { callable }),
       ...(shared !== undefined && { public: shared }),
       ...(duty && { onDuty: true }),
       ...(handover && { handover }),
+      ...(fixed && { fixed }),
       ...(using && { version: using }),
       ...(seen && { news: true }),
     };
@@ -253,9 +277,9 @@ export function createAgents(state: string, adopt: (id: string) => Record<string
 
   function list({ builtin, own, versions }: Saved): Agent[] {
     const present = officials.map(official => {
-      const row = builtin[official.id];
       const kept = versions[official.id]!;
-      return shown({ ...official, ...row }, kept.using ? row as AgentText : official, kept, true);
+      const text = kept.using ? versionText(kept, kept.using) : official;
+      return shown({ ...official, ...builtin[official.id] }, text, kept, true);
     });
     return [...present, ...own.map(agent => shown(agent, agent, versions[agent.id]!, false))];
   }
@@ -279,21 +303,22 @@ export function createAgents(state: string, adopt: (id: string) => Record<string
       duty: onDuty ? before?.duty ?? adopt(id) : undefined,
       handoverSince: isDeepStrictEqual(before?.handover, handover) ? before?.handoverSince : Date.now(),
     };
-    if (official) saved.builtin[id] = { ...(saved.versions[id]!.using && text), ...withoutOfficial({ ...settings, callable: callable ?? false }, official) };
+    if (official) saved.builtin[id] = { ...(saved.versions[id]!.using && textForOldHosts(official, text)), ...withoutOfficial({ ...settings, callable: callable ?? false }, official) };
     else saved.own[at < 0 ? saved.own.length : at] = { id, name, ...text, ...settings };
     write(saved);
   }
 
-  function use(row: OwnAgent | BuiltinAgent, kept: Versions, builtin: boolean, version: unknown): void {
-    const official = builtin && version === undefined;
-    const text = official ? {} : versionText(kept, version);
-    Object.assign(row, { note: undefined, prompt: undefined, opening: undefined, openings: undefined }, text);
+  function use(row: OwnAgent | BuiltinAgent, kept: Versions, official: Official | undefined, version: unknown): void {
+    const back = official && version === undefined;
+    const text = back ? {} : versionText(kept, version);
+    Object.assign(row, { note: undefined, prompt: undefined, opening: undefined, openings: undefined }, official ? textForOldHosts(official, text) : text);
     kept.using = version as string | undefined;
-    if (official) delete kept.seen;
+    if (back) delete kept.seen;
   }
 
   function applySetting(id: string, row: OwnAgent | BuiltinAgent, setting: unknown, edited: object): void {
     const { handover } = row, official = officialOf(id);
+    if (id === liaisonAgent) edited = { picks: { ...(edited as Settings).picks, ...look } };
     if (record(setting)!.handover) delete row.handover;
     if ('onDuty' in record(setting)!) row.duty = 'onDuty' in edited ? row.duty ?? adopt(id) : undefined;
     else {
@@ -308,14 +333,9 @@ export function createAgents(state: string, adopt: (id: string) => Record<string
     if (!['change', 'delete', 'use', 'keep'].includes(action as string)) throw failure(400, '智能体请求无效。');
     const edited = action === 'change' ? editOf({ picks: agentFields.picks, callable: agentFields.callable, public: agentFields.public, onDuty: agentFields.onDuty, handover: agentFields.handover }, setting) : undefined;
     const saved = load(), id = wanted as string;
-    if (id === liaisonAgent) {
-      const { models, access = 'look' } = (edited as { picks?: AgentPicks } | undefined)?.picks ?? { access: '' };
-      if (access !== 'look') throw failure(409, '联络员只能改用哪些模型。');
-      saved.builtin[liaisonAgent] = { ...saved.builtin[liaisonAgent], picks: { ...(models && { models }), ...look } };
-      return write(saved);
-    }
+    if (edited) refuseFixed(id, edited);
 
-    const builtin = officialOf(id) !== undefined;
+    const builtin = officialOf(id);
     const at = saved.own.findIndex(agent => agent.id === id);
     if (builtin && action === 'delete') throw failure(400, '内置的智能体不能删除。');
     if (!builtin && at < 0) throw failure(404, '这个智能体已经不在了。');

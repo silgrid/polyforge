@@ -1,11 +1,12 @@
 import { existsSync, unlinkSync } from 'node:fs';
+import { isDeepStrictEqual } from 'node:util';
 import { errorText, failure as refused, PfError } from '@polyforge/kernel';
 import { backgroundId, candidateHarnesses, candidatePicksOf, harnessEfforts, harnessFacts, harnessLabel, matchWorkspace, readPicks, reloadable, sameModel, type Agent, type AgentModel } from '@polyforge/contract';
 import { authorizedCwd, claudeConfigDir, readHandoverSettings } from '@polyforge/settings/host';
 import { isHarness, maxSessionTitle, validId, validTitle, type Harness, type Session, type SessionStore } from '../store.ts';
 import { agyNetworkRefusal, allowAll, presets, strictest, type PresetId } from '../access/index.ts';
 import { createAgentDrafts, editsAgent, settingsOf } from '../agent-drafts.ts';
-import { createAgents, liaisonAgent } from '../agents.ts';
+import { createAgents, liaisonAgent, promptOf } from '../agents.ts';
 import { readCatalog } from '../session-defaults.ts';
 import { claudeTranscript } from '../adapters/claude-fork.ts';
 import { codexThread, deleteCodexThread } from '../adapters/codex-threads.ts';
@@ -92,7 +93,23 @@ export function createPages(options: SessionOptions, store: SessionStore,
   const tallyOf = (session: Session) => store.stretches(session.id).map(id => store.tally(store.sessions.get(id)!))
     .reduce((sum, own) => sum && own && { ...own, messages: sum.messages + own.messages, rounds: sum.rounds + own.rounds, worked: sum.worked + own.worked });
 
+  function liaisonNow(): Agent | undefined {
+    try { return agents.read().find(({ id }) => id === liaisonAgent); }
+    catch { return undefined; }
+  }
+
+  function outdatedLiaison(now = liaisonNow()): (session: Session) => boolean {
+    if (!now) return () => false;
+    const prompt = promptOf(now);
+    const models = now.models ?? [];
+    return ({ agent, archived }) => {
+      if (agent?.id !== liaisonAgent || archived) return false;
+      return agent.prompt !== prompt || !isDeepStrictEqual(agent.models, models);
+    };
+  }
+
   function rows(_principal: Principal) {
+    const isOutdated = outdatedLiaison();
     const root = workspaceRoot(), isPublic = publicSessions(), handoverOf = auto.states(), duty = onDuty();
     const places = new Map<string, { workspace: string | null; deleted?: string }>();
     const runningSessionIds: string[] = [];
@@ -117,6 +134,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
         ...(isPublic(session) && { public: true }), lastMessageAt, messageCount: tally?.messages, age: { ...(tally && { rounds: tally.rounds, worked: tally.worked }), ...(bytes !== undefined && { bytes }) }, seenAt: session.seenAt ?? seenSince.get(session.id),
         ...(session.pinnedAt && { pinnedAt: session.pinnedAt }), interrupted: status?.interrupted ?? session.inFlight,
         workspace, general: session.cwd === root, ...named(session), ...(store.latestStretch(session.id) !== session.id && { continued: true }), ...(duty.has(session.id) && { onDuty: true }), ...(handover && { handover }), ...(store.blank(session) && { blank: true }),
+        ...(isOutdated(session) && { outdated: true }),
         ...(offer && { modelOut: { tried: offer.tried, ...(offer.next && { next: { harness: offer.next.harness, ...offer.next.requested } }) } }),
         ...(deleted && { deletedWorkspace: deleted }),
       };
@@ -150,7 +168,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
   const chainOf = (models: AgentModel[] = []) => models.map(choiceOf).filter((choice, at, all) => all.findIndex(other => same(other, choice)) === at);
 
   const chain = modelChain({ store, hostFor, holdSession, switching, changed: () => options.onChange?.(),
-    choices: ({ agent }) => chainOf(agents.read().find(({ id }) => id === agent?.id)?.models),
+    choices: ({ agent }) => chainOf(agent?.models ?? agents.read().find(({ id }) => id === agent?.id)?.models),
     account: harness => options.adapters[harness]?.account?.().key,
     refusal: ({ harness }, session) => unfit(harness, session),
     fit,
@@ -179,7 +197,12 @@ export function createPages(options: SessionOptions, store: SessionStore,
     return { harness, ...(chosen && list.length > 1 && { place: next ? { at: next, behind, tried: skipped } : { at: chosen, behind: list.slice(rests + 1), tried: [] } }), start: {
       ...(requested && { requested }),
       access: agent.access ? presets[agent.access as PresetId] : defaults?.access,
-      public: agent.public ?? 'host' as const, agent: { id: agent.id, name: agent.name, ...(project && { project }), prompt: agent.prompt + working },
+      public: agent.public ?? 'host' as const,
+      agent: {
+        id: agent.id, name: agent.name, ...(project && { project }),
+        prompt: promptOf(agent) + working,
+        ...(agent.id === liaisonAgent && { models: agent.models ?? [] }),
+      },
     } };
   }
 
@@ -220,7 +243,10 @@ export function createPages(options: SessionOptions, store: SessionStore,
   async function startAgain(old: Session, harness: Harness, chosen?: Session['requested']) {
     if (!onDuty().has(old.id)) return { harness, start: { agent: old.agent, ...(chosen ? { requested: chosen } : harness === old.harness ? { requested: old.requested } : (await harnessStart(harness, old.id)).start) } };
     const now = agents.read().find(row => row.id === old.agent!.id)!;
-    return await agentStart(chosen || harness !== old.harness ? { ...now, models: [{ harness, ...chosen }] } : now, old.agent!.project, old.access);
+    const begun = await agentStart(chosen || harness !== old.harness ? { ...now, models: [{ harness, ...chosen }] } : now, old.agent!.project, old.access);
+    if (now.id !== liaisonAgent) return begun;
+    const agent = chosen ? old.agent : { ...begun.start.agent, models: now.models ?? [] };
+    return { ...begun, start: { ...begun.start, agent } };
   }
 
   function began(session: Session, place?: Place): void {
@@ -292,7 +318,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
 
   /** The agents a session may start by itself; a file that does not read is told on the page of the agents. */
   function agentsFor(session: Session): Agent[] {
-    if (session.kind || session.dispatch || session.startedBy || editsAgent(session)) return [];
+    if (session.kind || session.dispatch || session.startedBy || editsAgent(session) || session.agent?.id === liaisonAgent) return [];
     try { return agents.read().filter(agent => settingsOf(agent).callable && agent.id !== session.agent?.id); }
     catch { return []; }
   }
@@ -319,6 +345,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
   async function startFrom(_principal: Principal, id: string, { agent: wanted, harness, model, effort, project, text }: Record<string, unknown> & { text: string }) {
     const parent = store.sessions.get(id)!, above = accessOf(parent);
     if (parent.startedBy) throw refused(403, '你是别的会话派出来的，不能再派别人。自己做，或者在回答里写明要派什么。');
+    if (parent.agent?.id === liaisonAgent) throw refused(403, '联络员不开新会话。留给用户，告诉他要做什么。');
     if (harness !== undefined && !isHarness(harness)) throw refused(400, `没有这个 Harness：${harness}`);
     const agent = wanted === undefined && harness ? undefined : agentNamed(wanted);
     if (!agent && project !== undefined) throw refused(400, '--project 要和 --agent 一起写。');
@@ -732,6 +759,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
   async function changeAgent(principal: Principal, input: Record<string, unknown>) {
     const before = onDuty(), reply = await agentDrafts.change(principal, input);
     for (const id of onDuty()) if (!before.has(id)) auto.idle(id);
+    options.onChange?.();
     return reply;
   }
 
@@ -741,6 +769,16 @@ export function createPages(options: SessionOptions, store: SessionStore,
     if (!session || session.kind || session.dispatch || session.archived || editsAgent(session) || session.agent?.id === liaisonAgent) return undefined;
     return registry?.disabledAt(session.cwd) || registry?.deletedAt(session.cwd) ? undefined : session;
   }
+
+  function archiveUnfinishedHeirs(): void {
+    const now = liaison()?.id;
+    if (!now) return;
+    for (const session of store.sessions.values()) {
+      const heir = session.agent?.id === liaisonAgent && session.id !== now && !session.archived;
+      if (heir) store.update(session, { archived: true, inFlight: false });
+    }
+  }
+  archiveUnfinishedHeirs();
 
   return { liaison, reader, agents: { ...agentDrafts, change: changeAgent }, busyHolds, stopInside, rows, ensure, templates, startFrom, projectFor, refuseStarted, startedNamed, stopStarted, waited, removeUnused, patch, erase, background, worktrees, command, chain, handovers: auto, changing: handOver.changing,
     agentsFor, forgetSeen: (id: string) => { seenSince.delete(id); } };

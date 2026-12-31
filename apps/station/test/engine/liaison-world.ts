@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import type { TestContext } from 'node:test';
@@ -54,4 +55,66 @@ export async function liaisonWorld(t: TestContext) {
       row.settle();
       throw new Error(`not read: ${words}`);
     }) };
+}
+
+export async function talkingWorld(t: TestContext) {
+  const w = await liaisonWorld(t);
+  await w.turn();
+  const agent = 'liaison';
+  const change = (input: object) => w.services.sessions.agents.change(owner, input as never);
+
+  async function handOver(id: string) {
+    await w.services.sessions.command(owner, {
+      session: w.services.sessions.store.sessions.get(id)!,
+      input: { type: 'handover' }, images: [], verify() {}, admitWrite() {},
+    } as never);
+  }
+  async function writing(id: string) {
+    await w.eventually(() => assert.match(w.latest(id).prompts.at(-1)!, /交接/));
+  }
+  function writeNote(id: string) {
+    w.latest(id).say('说明');
+    w.latest(id).settle();
+  }
+  async function heir(id: string) {
+    await w.eventually(() => assert.notEqual(w.liaison(), id));
+    return w.liaison()!;
+  }
+
+  return {
+    ...w,
+    get services() { return w.services; },
+    change, handOver, writing, writeNote, heir,
+    list: () => w.services.liaison.list({ pending: 50, away: 0, local: 0, done: 0 }, true),
+    row: (id = w.liaison()!) => w.services.sessions.rows(owner).sessions.find(row => row.id === id)!,
+    told: (id: string) => w.prompts(id).filter(text => text.includes('id=came:')),
+    atWork: () => w.services.sessions.rows(owner).sessions.filter(row => row.agent?.id === agent && !row.archived).map(({ id }) => id),
+    async arrives(text: string) {
+      const id = await w.write(text);
+      await w.turn();
+      await w.reads(w.liaison()!, id);
+      return id;
+    },
+    async savePrompt(prompt: string) {
+      await change({ action: 'draft', id: agent });
+      await change({ action: 'draft-change', id: agent, change: { prompt } });
+      await change({ action: 'draft-save', id: agent });
+    },
+    saveModels: (...models: string[]) =>
+      change({ action: 'change', id: agent, change: { picks: { models: models.map(harness => ({ harness })) } } }),
+    async restartLiaison(id: string) {
+      w.settleAll();
+      await handOver(id);
+      await writing(id);
+      writeNote(id);
+      return await heir(id);
+    },
+    fails(id: string) {
+      const live = w.latest(id);
+      live.turn();
+      live.raw({ type: 'prompt_error', errorMessage: '402: usage limit' });
+      live.settle();
+      live.raw({ type: 'prompt_done' });
+    },
+  };
 }

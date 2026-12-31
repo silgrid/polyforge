@@ -95,7 +95,7 @@ export type AgentChange =
   | { action: 'draft-save'; id: string; anyway?: true }
   | { action: 'draft-drop'; id: string };
 /** `handover`: the lines of the host. */
-export type AgentsReply = { agents: Agent[]; drafts: AgentDraft[]; handover: Required<AgentHandover>; liaison: Pick<AgentPicks, 'models'>; saved?: string };
+export type AgentsReply = { agents: Agent[]; drafts: AgentDraft[]; handover: Required<AgentHandover>; saved?: string };
 /** `workingSince`: when the turn that runs, else the oldest background work, of a session began; an older host leaves it out. */
 export type SessionList = { sessions: Session[]; running: string[]; awaiting: string[]; background: string[]; workingSince?: Record<string, number>; defaultCwd?: string };
 export type WorkspaceDeregistered = { deregistered: true; sessions: number };

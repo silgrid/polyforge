@@ -98,13 +98,15 @@ export function createLiaison({ state, mailbox, office, rounds, overviews, sessi
   async function look(key: string): Promise<void> {
     const all = await mattersAt(key), last = all.map(({ row }) => row.lastId), told = books[key] = books[key]?.filter(id => last.includes(id)) ?? last;
     save();
+    const own = boxOf(session()?.id ?? '');
     for (const { taker, pass, direct, row: { id, lastId } } of all) {
       if (taker) {
         if (mailbox.has(taker, key, lastId)) continue;
         const read = await rounds.unanswered(id, key || undefined);
         if (await waits(key, id, read)) give(key, id, taker, read);
-      } else if (!direct && !pass?.covers.includes(lastId) && (!told.includes(lastId) || mailbox.failure(boxOf(session()?.id ?? ''), cameId(key, lastId)))) {
-        await wake(key, id, told);
+      } else if (!direct && !pass?.covers.includes(lastId) && !mailbox.has(own, key, lastId)) {
+        const lost = mailbox.failure(own, cameId(key, lastId));
+        if (!told.includes(lastId) || lost) await wake(key, id, told);
       }
     }
   }
