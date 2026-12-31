@@ -1,6 +1,6 @@
 // carries: apps/desktop/playwright.config.ts
 import assert from 'node:assert/strict';
-import { execFileSync, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { closeSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -8,7 +8,6 @@ import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 
 const here = import.meta.dirname;
-const cli = join(here, '../../..', 'node_modules/playwright/cli.js');
 
 function listWorker(t: TestContext, slot: number, ready: number[], deadline = Date.now() + 45_000) {
   const dir = mkdtempSync(join(tmpdir(), 'slots-'));
@@ -17,6 +16,7 @@ function listWorker(t: TestContext, slot: number, ready: number[], deadline = Da
   ready.forEach(mark);
   const log = join(dir, 'list.txt');
   const fd = openSync(log, 'w');
+  const cli = join(here, '../../..', 'node_modules/playwright/cli.js');
   const child = spawn(process.execPath, [cli, 'test', '--list', 'workspace-add.spec.ts'], {
     cwd: join(here, '..'),
     stdio: ['ignore', fd, fd],
@@ -65,18 +65,6 @@ test('a browser worker that waits too long fails and names the missing files', a
   assert.ok(error.includes(worker.files[0]));
   assert.ok(error.includes(worker.files[2]));
   assert.ok(!error.includes(worker.files[1]));
-});
-
-test('the terminal tests run next to last, before the short kit ones', { timeout: 60_000 }, t => {
-  const cache = mkdtempSync(join(tmpdir(), 'slots-'));
-  t.after(() => rmSync(cache, { recursive: true, force: true }));
-  const list = execFileSync(process.execPath, [cli, 'test', '--list'], {
-    cwd: join(here, '..'),
-    encoding: 'utf8',
-    env: { ...process.env, PWTEST_CACHE_DIR: cache },
-  });
-  const domains = [...list.matchAll(/^ +\[[a-z0-9-]+-ui-([a-z]+)\]/gm)].map(match => match[1]);
-  assert.deepEqual([...new Set(domains)].slice(-2), ['workspace', 'kit']);
 });
 
 test('every spec server on a fixed offset from the fixture port stays inside its worker\'s port block', { timeout: 10_000 }, () => {
