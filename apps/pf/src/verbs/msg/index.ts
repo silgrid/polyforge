@@ -327,7 +327,9 @@ async function contactsAcrossCells(cli: CliContext, cells: readonly string[]): P
 }
 
 type DirectoryRow = { address: string; role: string; member?: string; title?: string; workspace: string; state: string; scope: { cell?: string; wi?: string } };
-type ListedRow = Omit<DirectoryRow, 'workspace' | 'state'> & { workspace?: string; state?: string; own: boolean; owner?: string; host?: string; lastActiveAt?: string };
+type ListedRow = Omit<DirectoryRow, 'workspace' | 'state'> & {
+  autoName?: string; workspace?: string; state?: string; own: boolean; owner?: string; host?: string; lastActiveAt?: string;
+};
 type Listing = { agents: ListedRow[]; aihubs?: string[]; more?: string[]; missing?: { profile: string; reason: string }[] };
 
 async function startAgent(cli: CliContext, args: readonly string[]): Promise<void> {
@@ -415,7 +417,8 @@ const agentVerb: Verb = {
         const raw = await localClient(cli)(socket.agentList, { query });
         finishRead(cli, raw, JSON.parse, ({ agents, aihubs, more, missing }: Listing) => {
           for (const row of agents) {
-            cli.stdout.write([row.scope.wi, row.role, row.address, row.member, row.title && msgText(row.title), row.workspace, row.state,
+            const name = row.autoName ? `「${Array.from(row.autoName).slice(0, 40).join('')}」` : row.title;
+            cli.stdout.write([row.scope.wi, row.role, row.address, row.member, msgText(name), row.workspace, row.state,
               row.own ? '我' : msgText(row.owner), row.host ? msgText(row.host) : '本机', row.lastActiveAt,
               ...aihubs ? [row.scope.cell] : []].map(value => value || '-').join('  ') + '\n');
           }

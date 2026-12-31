@@ -152,6 +152,7 @@ export type Member = {
   role: MemberRole;
   member?: string;
   title?: string;
+  autoName?: string;
   workspace: string;
   harness: string;
   model?: string;

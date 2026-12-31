@@ -7,6 +7,7 @@ export type DirectorySession = {
   harness: string;
   cwd: string;
   title?: string;
+  autoName?: string;
   archived?: boolean;
   inFlight?: boolean;
   model?: string;
@@ -115,7 +116,7 @@ function uniqueMembers(members: readonly Member[]): Member[] {
   return out;
 }
 
-function buildMembers(input: DirectoryInput, includeArchived: boolean): Member[] {
+function buildMembers(input: DirectoryInput, listing?: MemberFilter): Member[] {
   const mappings = input.mappings ?? [];
   const executions = input.executions ?? [];
   const sessions = input.sessions ?? [];
@@ -179,7 +180,7 @@ function buildMembers(input: DirectoryInput, includeArchived: boolean): Member[]
   for (const session of sessions) {
     if (session.nonSession || session.dispatch === 'step' || session.kind === 'butler' || session.kind === 'workflow' || session.butler) continue;
     if (stepSessions.has(session.id)) continue;
-    if (session.archived && !includeArchived) continue;
+    if (session.archived && !listing?.includeArchived) continue;
     if (sessionUnavailable(session)) continue;
     let address;
     try { address = canonicalAgentAddress(session.id); } catch { continue; }
@@ -188,6 +189,7 @@ function buildMembers(input: DirectoryInput, includeArchived: boolean): Member[]
     rows.push({
       address, role: 'session',
       ...(session.title && { title: session.title }),
+      ...(listing && session.autoName && { autoName: session.autoName }),
       workspace: ws, harness: session.harness,
       ...(session.model && { model: session.model }),
       state: session.state ?? (session.inFlight ? 'running' : 'idle'),
@@ -237,10 +239,18 @@ function buildMembers(input: DirectoryInput, includeArchived: boolean): Member[]
   return rows;
 }
 
+function searchText(value: string): string {
+  return value.replace(/\s+/gu, ' ').trim().toLowerCase();
+}
+
 function matchesFilter(member: Member, filter: MemberFilter): boolean {
   if (filter.role && member.role !== filter.role) return false;
   if (filter.member && member.member !== filter.member) return false;
-  if (filter.name && member.title !== filter.name && member.member !== filter.name) return false;
+  if (filter.name) {
+    const query = searchText(filter.name);
+    const names = [member.title, member.autoName, member.member];
+    if (!names.some(name => name && searchText(name).includes(query))) return false;
+  }
   if (filter.workspace && cleanPath(member.workspace) !== cleanPath(filter.workspace)) return false;
   if (!inProject(member, filter)) return false;
   if (filter.wi && member.scope.wi !== filter.wi) return false;
@@ -258,7 +268,7 @@ export function createDirectory(source: DirectoryInput | (() => DirectoryInput))
   const snapshot = typeof source === 'function' ? source : () => source;
 
   function list(actor: DirectoryActor, filter: MemberFilter = {}): Member[] {
-    const rows = buildMembers(snapshot(), filter.includeArchived === true)
+    const rows = buildMembers(snapshot(), filter)
       .filter(row => visible(actor, row));
     const narrowed = filter.role !== undefined || filter.project !== undefined ||
       filter.cell !== undefined || filter.member !== undefined || filter.name !== undefined || filter.wi !== undefined ||
@@ -286,7 +296,7 @@ export function createDirectory(source: DirectoryInput | (() => DirectoryInput))
       if (!parsed.ok) return { kind: 'unavailable', reason: parsed.reason };
       normalized = parsed.target.kind === 'to' ? { kind: 'address', address: parsed.target.address } : parsed.target;
     }
-    const rows = buildMembers(snapshot(), false).filter(row => visible(actor, row));
+    const rows = buildMembers(snapshot()).filter(row => visible(actor, row));
 
     if (normalized.kind === 'address') {
       const parsed = parseAddress(normalized.address);

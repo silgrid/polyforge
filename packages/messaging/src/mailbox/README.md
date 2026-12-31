@@ -185,7 +185,14 @@ empty scope and lists every project of its workspace in `projects`; without a fi
 it returns recoverable ordinary sessions only, and for a step its own ticket's
 steps and butler, the only members a step sees. Every session step of an open run is listed under its fixed address, with its current
 session and round (`0` before a formal dispatch), and its ticket butler by the latest
-bound generation keyed by Cell, project and ticket (`wi`). `resolve(actor, selector)` looks a name up in the
+bound generation keyed by Cell, project and ticket (`wi`).
+
+For an ordinary session without a `title`, `list` gives `autoName`: the first message or,
+if none, the agent name, on one line up to 160 characters. Its `name` filter matches a
+substring of `title`, `autoName` or the member key, ignoring case and collapsing whitespace.
+`resolve` neither matches nor returns `autoName`.
+
+`resolve(actor, selector)` looks a name up in the
 ticket of the step or ticket butler that asks and among every visible member otherwise, narrowed by
 `wi`, `project` and `workspace`; it returns a unique member,
 all candidates when ambiguous, or an unavailable reason, including
