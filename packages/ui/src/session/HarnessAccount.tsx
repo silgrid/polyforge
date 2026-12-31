@@ -37,19 +37,17 @@ function setWarned(key: string) {
 
 const unread: { id: string } & Partial<AccountEntry> = { id: firstAccount };
 
-export function HarnessAccount({ harness, connected, device, active, onAuthenticated, revision: pageRevision = 0, connections }: {
+export function HarnessAccount({ harness, connected, active, onAuthenticated, revision: pageRevision = 0, connections }: {
   harness: Harness;
   connected: boolean;
-  device: boolean;
   active: boolean;
   onAuthenticated?: () => void;
   revision?: number;
   connections?: (use?: ConnectionUse, add?: ReactNode) => ReactNode;
 }) {
   const { displayName: name, account: facts } = harnessFacts[harness];
-  const { signOut, ownerOnly, several, ways } = facts || { signOut: false, ownerOnly: false, several: false };
+  const { signOut, several, ways } = facts || { signOut: false, several: false };
   const agy = harness === 'antigravity';
-  const enabled = connected && !(ownerOnly && device);
   const [listed, setListed] = useState<HarnessAccounts>();
   const [revision, refresh] = useState(0);
   const [session, setSession] = useState<SignInStatus>();
@@ -74,7 +72,7 @@ export function HarnessAccount({ harness, connected, device, active, onAuthentic
   const removing = useConfirmAction<string>();
   const warning = useConfirmAction<string>();
   const signedInIds = (listed?.accounts ?? []).filter(({ state }) => state === 'signed-in').map(({ id }) => id);
-  const quota = useHarnessQuota(harness, enabled && active && signedInIds.length > 0, `${revision}/${pageRevision}`, signedInIds);
+  const quota = useHarnessQuota(harness, connected && active && signedInIds.length > 0, `${revision}/${pageRevision}`, signedInIds);
 
   function accept(status: SignInStatus) {
     sessionRef.current = status;
@@ -99,7 +97,7 @@ export function HarnessAccount({ harness, connected, device, active, onAuthentic
 
   const lost = useReadAgain(() => refresh(value => value + 1));
   useEffect(() => {
-    if (!enabled || !active) return;
+    if (!connected || !active) return;
     const controller = new AbortController();
     setAccountError('');
     void readAccounts(harness, controller.signal).then(next => {
@@ -111,7 +109,7 @@ export function HarnessAccount({ harness, connected, device, active, onAuthentic
       setAccountError(errorText(error));
     });
     return () => controller.abort();
-  }, [enabled, active, revision, pageRevision]);
+  }, [connected, active, revision, pageRevision]);
 
   useEffect(() => {
     if (session?.state !== 'done' || reportedLogin.current === session.id || !onAuthenticated) return;
@@ -137,7 +135,7 @@ export function HarnessAccount({ harness, connected, device, active, onAuthentic
       setFailed({ on: '', message: '' });
       refresh(current => current + 1);
     }
-  }, enabled && runningId && !pending ? 900 : undefined, [enabled, runningId, pending], false);
+  }, connected && runningId && !pending ? 900 : undefined, [connected, runningId, pending], false);
 
   async function send(action: SignInAction | AccountAction) {
     busy.current = true;
@@ -174,7 +172,7 @@ export function HarnessAccount({ harness, connected, device, active, onAuthentic
   }
 
   async function command(action: SignInAction | AccountAction, on = signing) {
-    if (!enabled || busy.current) return;
+    if (!connected || busy.current) return;
     try { await send(action); } catch (error) {
       if (!alive.current) return;
       if (ways && action.action === 'input' && !outcomeUnknown(error)) setSubmitted(false);
@@ -226,14 +224,14 @@ export function HarnessAccount({ harness, connected, device, active, onAuthentic
     const { id, state, inUse, can = [] } = account;
     const signedIn = state === 'signed-in';
     const keyed = signedIn && account.credential !== undefined && account.credential !== 'login';
-    const status = !enabled ? '暂未接入' : accountError ? '无法读取' : !state ? '正在读取…' : keyed ? '使用密钥' : accountLabels[state];
-    const usable = enabled && state !== undefined && state !== 'unavailable';
+    const status = !connected ? '暂未接入' : accountError ? '无法读取' : !state ? '正在读取…' : keyed ? '使用密钥' : accountLabels[state];
+    const usable = connected && state !== undefined && state !== 'unavailable';
     const title = many ? account.name! : `${name} 登录`;
-    const about = `官方 ${name} CLI${ownerOnly ? ' · 仅本机可操作' : ''}${account.detail ? ` · ${account.detail}` : ''}`;
+    const about = `官方 ${name} CLI${account.detail ? ` · ${account.detail}` : ''}`;
     const figures = quota.quota?.accounts[id];
     const without = quota.quota !== undefined && (!quota.quota.supported || figures?.status === 'unavailable');
     const bare = keyed && !figures?.meters.some(({ type }) => type === 'balance');
-    const compact = enabled && signedIn && !bare;
+    const compact = connected && signedIn && !bare;
     const small = (many ? compact && without : !compact || without) ? about : ways && account.detail;
     const own = signing === id;
     const running = own && runningId;
@@ -276,7 +274,7 @@ export function HarnessAccount({ harness, connected, device, active, onAuthentic
       {compact && !many && quotaError}
       {compact && !without && <QuotaMeters account={figures} />}
       {compact && !many && interval()}
-      {!enabled && <Empty>{ownerOnly ? `请在主机电脑上操作 ${name} 登录` : `当前入口暂未接入 ${name} 登录`}</Empty>}
+      {!connected && <Empty>当前入口暂未接入 {name} 登录</Empty>}
       {account.reason && <Empty>{account.reason}</Empty>}
       {ways && own && (signingIn || session?.state === 'failed') && <InlineRadio label="登录方式" layout="bare" className="pf-sign-in-ways" value={way}
         options={ways.map(value => ({ value, label: wayLabels[value] }))} disabled={!usable || pending}
@@ -323,7 +321,7 @@ export function HarnessAccount({ harness, connected, device, active, onAuthentic
     note: <>{!gateway.inUse && !gateway.can.includes('enable') && <p className="pf-settings-muted">密钥还没存好，重新填写后才能启用。</p>}
       {said(gatewayAccount, gateway.inUse)}</>,
   };
-  const adding = several && listed && <Add label="添加账号" values={{ name: '' }} disabled={!enabled || locked} onSave={draft => add(draft.name)}>
+  const adding = several && listed && <Add label="添加账号" values={{ name: '' }} disabled={!connected || locked} onSave={draft => add(draft.name)}>
     <GroupField name="name" label="名字" placeholder="例如 工作账号" layout={phone ? undefined : 'bare'} maxLength={60} validate={nameCheck} />
   </Add>;
   const apart = many && signedInIds.length > 0 && quota.quota?.supported;

@@ -669,8 +669,7 @@ the tarball's SHA512, unpacks and verifies the command's version before atomical
 managed directory `~/.local/share/pf-antigravity` and the `~/.local/bin/agy` link; failures keep the
 previous version and remove scratch files. An external `agy` is reported with its version and
 source on the Harness page without a managed update button, and is not overwritten. `GET /api/harnesses` includes its row and `POST /api/harnesses`
-initializes or updates it through the shared progress/cancel path; a paired device's POST for
-`antigravity` is refused with 403 while Pi/Claude behavior stays unchanged.
+initializes or updates it through the shared progress/cancel path.
 
 The harness accounts (`packages/session/src/harness/account/`) are served by
 `GET /api/settings/accounts/{harness}` (`{accounts: [{id, state, credential?, detail?, organization?, reason?, name?,
@@ -680,10 +679,8 @@ inUse?, can?}], gateway?}`, first the harness's own account, `default`), `GET /a
 `account` where there are several, a `start` with a `way` — `link`, `code` or `key` — where `harnessFacts` lists `ways`:
 the first when none is named, 400 for another; a `start` while the same user's sign-in runs answers that one, in its way), and drawn by the account block
 of 设置 › Harness. The host login and a paired device reach them, a step never does. What each harness
-can do is `account` in `harnessFacts`: one without an account (Pi) or an unknown one is 404, a
-`sign-out` where there is none 400, and a paired device gets 403 on every one of them for an account
-only the owner may touch (Antigravity) before the body is read, a command runs or a sign-in is looked
-up. A sign-in belongs to the host login that started it; one runs at a time for each harness and
+can do is `account` in `harnessFacts`: one without an account (Pi) or an unknown one is 404, and a
+`sign-out` where there is none 400. A sign-in belongs to the host login that started it; one runs at a time for each harness and
 never beside a sign-out; cancel, the end of that login, ten minutes, the output limit and station
 shutdown end it and its process, and it holds maintenance meanwhile. Only the harness's validated
 official URL leaves its output, the pasted code goes only to the command's stdin, answers hold no code
@@ -746,7 +743,7 @@ unit?, parts?}`, amounts in decimal strings). It answers what is kept and runs n
 does not say is absent, never 0. `POST` on the same path takes `{action: 'refresh'}`, which queries the
 signed-in accounts one after the other — the same query while one runs, the last result within 60 s of
 it — or `{interval: 0 | 30 | 60}`, the minutes between the host's own queries. It is refused with 400
-for a harness that says nothing of a quota, and to a paired device like the account routes. The host's
+for a harness that says nothing of a quota. The host's
 own queries go on with no page open: the next one is due the interval after the last query, manual ones
 and failed ones included, or after the interval was chosen, and not in the first minute after the start.
 A query ends after 30 s for each account and with the station, holds off no maintenance, and is not
@@ -766,9 +763,7 @@ the daemon allow-list or changing Pi/Claude environments; a step keeps its sanit
 (only its dispatch Station capability, no AIHub credentials). Because the same HOME is shared,
 agy's global instructions, plugins, hooks and skills are visible to steps as well as interactive
 sessions: the station edits `~/.gemini/AGENTS.md` through the instructions route and links the
-bundled skills under `~/.agents/skills`, and the Harness page exposes them. A paired device's
-mount, tab switch and reconnect send no Antigravity account, sign-in, install or update request (only the
-shared harness list read); real agy login output, status behavior and shutdown still await
+bundled skills under `~/.agents/skills`, and the Harness page exposes them. Real agy login output, status behavior and shutdown still await
 isolated device verification.
 
 Antigravity's runtime policy and task parser (`packages/session/src/access/antigravity.ts`,
@@ -795,9 +790,7 @@ cannot succeed and a partial body keeps its report and token usage while the den
 an empty or absent `denied_actions` with `SUCCESS` stays successful. Task usage, cancellation,
 over-limit and no-usage behavior remain controlled checks; the facts keep `task:false` because
 tool restriction enforcement is not yet verified, so one-shot tasks are not offered, and real
-permission/tool-restriction behavior still awaits the isolated device check. A paired device
-mounting or switching 设置 › Harness sends zero agy account, login, install and update requests
-(shared harness-list reads excluded) and the server refuses device agy routes and POSTs.
+permission/tool-restriction behavior still awaits the isolated device check.
 
 Codex runs as `codex app-server` (`packages/session/src/codex-rpc.ts`, `packages/session/src/adapters/codex.ts`), JSON
 lines on its stdin and stdout, one process a session, started with `cli_auth_credentials_store="file"`. The command is

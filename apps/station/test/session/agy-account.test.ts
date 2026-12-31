@@ -76,36 +76,23 @@ async function serve(t: TestContext) {
   return { api, calls, waitFor, owner: owner.cookie, device: claimed.cookie, origin, workspace, catalog };
 }
 
-test('agy account routes are owner-only: device rejected, login input and logout complete, no secrets leak', { timeout: 60_000 }, async t => {
+test('a paired phone reads the agy account, signs in and out; no secrets leak', { timeout: 60_000 }, async t => {
   const app = await serve(t);
   assert.equal((await app.api('GET', account)).status, 401);
   assert.equal((await app.api('GET', signIn)).status, 401);
   assert.equal((await app.api('POST', signIn, { action: 'start' })).status, 401);
-  for (const [method, path, body] of [
-    ['GET', account, undefined], ['GET', `${signIn}?id=missing`, undefined],
-    ['POST', signIn, { action: 'start' }], ['POST', signIn, { action: 'sign-out' }],
-    ['POST', signIn, { action: 'add', name: 'B' }], ['POST', signIn, { action: 'enable', account: 'default' }],
-    ['POST', '/api/harnesses', { harness: 'antigravity' }], ['POST', '/api/harnesses', { harness: 'antigravity', action: 'update' }],
-  ] as const) {
-    assert.equal((await app.api(method, path, body, app.device)).status, 403, `${method} ${path} device`);
-  }
-  const unread = await fetch(app.origin + signIn, { method: 'POST', body: 'x',
-    headers: { origin: app.origin, cookie: app.device, 'content-type': 'text/plain' } });
-  assert.equal(unread.status, 403);
-  assert.deepEqual(await app.calls(), [], 'the host ran nothing for the phone');
-  assert.equal((await app.api('GET', '/api/harnesses', undefined, app.device)).status, 200);
-  const before = await app.api('GET', account, undefined, app.owner);
+  const before = await app.api('GET', account, undefined, app.device);
   assert.equal(before.status, 200);
   assert.deepEqual(before.body, signedOut);
-  const started = await app.api('POST', signIn, { action: 'start' }, app.owner);
+  const started = await app.api('POST', signIn, { action: 'start' }, app.device);
   assert.equal(started.status, 200);
   const id = String(started.body.id);
-  const prompted = await app.waitFor(() => app.api('GET', `${signIn}?id=${id}`, undefined, app.owner), reply => reply.raw.includes(link));
+  const prompted = await app.waitFor(() => app.api('GET', `${signIn}?id=${id}`, undefined, app.device), reply => reply.raw.includes(link));
   assert.deepEqual(prompted.body, { id, state: 'running', message: '请打开 Antigravity 官方链接，把授权码粘贴到这里。', link, input: true });
   assert.doesNotMatch(prompted.raw, /fixture-secret|evil\.test|access_token/);
   assert.equal((await app.api('POST', '/api/workstation/maintenance', { action: 'enter' }, app.owner)).status, 409);
-  assert.equal((await app.api('POST', signIn, { action: 'input', id, input: 'fixture-code' }, app.owner)).status, 200);
-  const done = await app.waitFor(() => app.api('GET', `${signIn}?id=${id}`, undefined, app.owner), reply => reply.body.state === 'done');
+  assert.equal((await app.api('POST', signIn, { action: 'input', id, input: 'fixture-code' }, app.device)).status, 200);
+  const done = await app.waitFor(() => app.api('GET', `${signIn}?id=${id}`, undefined, app.device), reply => reply.body.state === 'done');
   assert.deepEqual(done.body, { id, state: 'done', message: 'Antigravity 登录完成。' });
   const loginCalls = await app.calls();
   assert.ok(loginCalls.some(call => call.opcode === 'login' && call.force === '1' && call.update === '1'));
@@ -113,10 +100,10 @@ test('agy account routes are owner-only: device rejected, login input and logout
     assert.equal(call.force, '1'); assert.equal(call.update, '1');
     assert.equal(call.password, false); assert.equal(call.web, false); assert.equal(call.claude, false);
   }
-  const out = await app.api('POST', signIn, { action: 'sign-out' }, app.owner);
+  const out = await app.api('POST', signIn, { action: 'sign-out' }, app.device);
   assert.equal(out.status, 200);
   assert.deepEqual(out.body, signedOut);
-  assert.equal((await app.api('GET', `${signIn}?id=${id}`, undefined, app.owner)).status, 404);
+  assert.equal((await app.api('GET', `${signIn}?id=${id}`, undefined, app.device)).status, 404);
 });
 
 test('a harness without an account, an unknown one and the routes per harness are not there; Claude Code\'s is a phone\'s too', { timeout: 60_000 }, async t => {
