@@ -2,16 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, readdir, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import {
-  LANE_AGENT_FILE,
-  LANE_TRIAL_FILE,
-  scriptOf,
-  type LaneFiles,
-  type LaneHeader,
-  type LaneVersionRecord,
-  type ShareMark,
-  type ShareOrigin,
-} from '@polyforge/contract';
+import { LANE_AGENT_FILE, LANE_TRIAL_FILE, scriptOf, type LaneFiles, type LaneHeader, type LaneVersionRecord, type ShareMark, type ShareOrigin } from '@polyforge/contract';
 import { errorText, writeAsync } from '@polyforge/kernel';
 import { parseAgent } from '../model/agent.ts';
 import { laneName, parseHeader, relativeFile, validateHeader } from '../model/header.ts';
@@ -101,7 +92,7 @@ export function withTrial(files: LaneFiles, trial: string | undefined): LaneFile
   return trial === undefined ? files : { ...files, [LANE_TRIAL_FILE]: trial };
 }
 
-export function validateLaneFiles(name: string | undefined, files: LaneFiles, read = parseHeader) {
+export function validateLaneFiles(name: string, files: LaneFiles, read = parseHeader) {
   if (!files || typeof files['LANE.md'] !== 'string') throw new Error('LANE.md is missing');
   for (const path of Object.keys(files)) {
     relativeFile(path);
@@ -111,7 +102,6 @@ export function validateLaneFiles(name: string | undefined, files: LaneFiles, re
   return validateHeader(files['LANE.md'], Object.keys(files), name, read);
 }
 
-const nonEmpty = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0;
 const ORIGIN_FIELDS = ['hub', 'user', 'item', 'by', 'version', 'at', 'hash'] as const;
 
 function validateShareMarks(name: string, value: unknown): ShareMark[] | undefined {
@@ -121,7 +111,7 @@ function validateShareMarks(name: string, value: unknown): ShareMark[] | undefin
   }
   const marks: ShareMark[] = [];
   for (const item of value) {
-    if (!isRecord(item) || !nonEmpty(item.hub) || !nonEmpty(item.hash)) {
+    if (!isRecord(item) || typeof item.hub !== 'string' || typeof item.hash !== 'string') {
       throw new LaneError('lane-invalid', `workflow lanes manifest entry ${name} has an invalid shared mark`);
     }
     marks.push({ hub: item.hub, hash: item.hash });
@@ -132,22 +122,13 @@ function validateShareMarks(name: string, value: unknown): ShareMark[] | undefin
 function validateLaneOrigin(name: string, value: unknown): LaneShareOrigin | undefined {
   if (value === undefined) return undefined;
   const bad = !isRecord(value)
-    || !ORIGIN_FIELDS.every(field => nonEmpty(value[field]))
-    || (value.seen !== undefined && !nonEmpty(value.seen))
+    || !ORIGIN_FIELDS.every(field => typeof value[field] === 'string')
+    || (value.seen !== undefined && typeof value.seen !== 'string')
     || typeof value.content !== 'string'
     || !VERSION_HASH.test(value.content);
   if (bad) throw new LaneError('lane-invalid', `workflow lanes manifest entry ${name} has an invalid origin`);
-  return {
-    hub: value.hub as string,
-    user: value.user as string,
-    item: value.item as string,
-    by: value.by as string,
-    version: value.version as string,
-    at: value.at as string,
-    hash: value.hash as string,
-    content: value.content as string,
-    ...(value.seen !== undefined ? { seen: value.seen as string } : {}),
-  };
+  const { hub, user, item, by, version, at, hash, content, seen } = value as LaneShareOrigin;
+  return { hub, user, item, by, version, at, hash, content, ...(seen !== undefined ? { seen } : {}) };
 }
 
 function validateLaneManifestEntry(name: string, entry: unknown): LaneManifestEntry {

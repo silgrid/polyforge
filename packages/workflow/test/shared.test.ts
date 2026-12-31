@@ -12,7 +12,8 @@ import {
   type ShareOrigin,
   type ShareRow,
 } from '@polyforge/contract';
-import { contentHash, workflow } from '../index.ts';
+import { asPfError } from '@polyforge/kernel';
+import { contentHash, LaneError, workflow } from '../index.ts';
 import { laneCode, laneFiles, makeFactory, temp, writeLane } from './write-lane.ts';
 
 async function setup(t: { after(fn: () => unknown): void }) {
@@ -94,9 +95,12 @@ test('published versions cannot be overwritten even after replacement or restart
   assert.equal(payload.content.files['steps/work.md'], 'v1 overwritten\n');
   assert.equal(LANE_TRIAL_FILE in payload.content.files, false);
 
-  await shares.mark('custom-flow', v1.versionLabel, { hub: 'team', hash: 'pub-h1' });
+  assert.equal(await shares.mark('custom-flow', v1.versionLabel, { hub: 'team', hash: 'pub-h1' }), undefined);
   await shares.mark('custom-flow', v1.versionLabel, { hub: 'team', hash: 'pub-h1' });
   await shares.mark('custom-flow', v1.versionLabel, { hub: 'lab', hash: 'pub-h1' });
+  await shares.mark('custom-flow', v1.versionLabel, { hub: '', hash: 'pub-empty-hub' });
+  await assert.rejects(shares.mark('custom-flow', 'no-such-version', { hub: 'team', hash: 'x' }), laneCode('lane-not-found'));
+  assert.ok((await lanes.list()).some(entry => entry.name === 'custom-flow'));
 
   await lanes.writeCopy(copy.id, { path: 'steps/work.md', content: 'try overwrite published\n' });
   assert.equal((await lanes.readCopy(copy.id)).canOverwrite, false);
@@ -114,11 +118,12 @@ test('published versions cannot be overwritten even after replacement or restart
   assert.deepEqual(versions[0]?.shared, [
     { hub: 'team', hash: 'pub-h1' },
     { hub: 'lab', hash: 'pub-h1' },
+    { hub: '', hash: 'pub-empty-hub' },
   ]);
   assert.deepEqual(versions[1]?.shared, [{ hub: 'team', hash: 'pub-h2' }]);
 
   const listed = (await lanes.list()).find(entry => entry.name === 'custom-flow');
-  assert.equal(listed?.shared?.length, 3);
+  assert.equal(listed?.shared?.length, 4);
   const liveRows = [makeRow({ item: 'custom-flow', name: 'custom-flow', hash: 'pub-h2', mine: true })];
   assert.equal(onlineMark('workflow', versions[0]?.shared, 'custom-flow', liveRows).length, 0);
   assert.equal(onlineMark('workflow', versions[1]?.shared, 'custom-flow', liveRows).length, 1);
@@ -150,8 +155,10 @@ test('installed workflow acts as official, keeps local versions, supports keep a
   const v1Files = fullWorkflowFiles('release', ' v1');
   const originV1 = makeOrigin({ version: '20261230.1', hash: 'h1' });
 
-  const localId = await shares.install({ content: { files: v1Files }, origin: originV1 });
-  assert.equal(localId, 'release');
+  const installedResult = await shares.install({ content: { files: v1Files }, origin: originV1 });
+  assert.deepEqual(installedResult, { id: 'release' });
+  assert.deepEqual(await shares.origin('release'), originV1);
+  assert.equal(await shares.origin('alpha'), undefined);
   assert.deepEqual(await lanes.versions('release'), []);
 
   const listedInstall = (await lanes.list()).find(entry => entry.name === 'release');
@@ -204,9 +211,10 @@ test('installed workflow acts as official, keeps local versions, supports keep a
   const beforeKeep = (await lanes.list()).find(entry => entry.name === 'release');
   assert.equal(hasNews('workflow', beforeKeep?.origin, [rowV2], beforeKeep?.shared)?.hash, 'h2');
 
-  await shares.keep('release', 'h2');
+  assert.equal(await shares.keep('release', 'h2'), undefined);
   const afterKeep = (await lanes.list()).find(entry => entry.name === 'release');
   assert.equal(afterKeep?.origin?.seen, 'h2');
+  assert.equal((await shares.origin('release'))?.seen, 'h2');
   assert.equal(hasNews('workflow', afterKeep?.origin, [rowV2], afterKeep?.shared), undefined);
   assert.equal(hasNews('workflow', afterKeep?.origin, [rowV3], afterKeep?.shared)?.hash, 'h3');
 
@@ -218,7 +226,8 @@ test('installed workflow acts as official, keeps local versions, supports keep a
 
   const v3Files = fullWorkflowFiles('release', ' v3');
   const originV3 = makeOrigin({ version: '20261231.3', at: '2026-12-31T10:00:00Z', hash: 'h3' });
-  const adopted = await restarted.shares.adopt('release', { files: v3Files }, originV3);
+  assert.equal(await restarted.shares.adopt('release', { files: v3Files }, originV3), undefined);
+  const adopted = await restarted.lanes.read('release');
   assert.deepEqual(adopted.files, v3Files);
   assert.equal(adopted.versionLabel, 'AIHub 20261231.3');
   assert.deepEqual((await restarted.lanes.versionContent('release', 'official')).files, v3Files);
@@ -238,8 +247,12 @@ test('installed workflow acts as official, keeps local versions, supports keep a
   assert.equal((await restartedAgain.lanes.useVersion('release', localV1.versionLabel)).files['steps/work.md'], 'my local edit\n');
 
   const untouchedFiles = fullWorkflowFiles('untouched', ' v1');
-  const untouchedOrigin = makeOrigin({ item: 'untouched', version: '20261230.1', hash: 'u1' });
-  await restartedAgain.shares.install({ content: { files: untouchedFiles }, origin: untouchedOrigin });
+  const untouchedOrigin = makeOrigin({ item: 'untouched', by: '', version: '20261230.1', hash: 'u1' });
+  assert.deepEqual(
+    await restartedAgain.shares.install({ content: { files: untouchedFiles }, origin: untouchedOrigin }),
+    { id: 'untouched' },
+  );
+  assert.equal((await restartedAgain.lanes.list()).find(entry => entry.name === 'untouched')?.origin?.by, '');
   const untouchedV2 = fullWorkflowFiles('untouched', ' v2');
   await restartedAgain.shares.adopt('untouched', { files: untouchedV2 }, makeOrigin({ item: 'untouched', version: '20261231.1', hash: 'u2' }));
   assert.deepEqual(await restartedAgain.lanes.versions('untouched'), []);
@@ -258,12 +271,16 @@ test('workflow install preserves all files, rewrites lane name on rename/compare
   await writeLane(lanes, 'release', laneFiles('release', false, ' existing'));
   const existingBefore = await lanes.read('release');
 
-  await assert.rejects(shares.install({ content: { files: baseFiles }, origin: originV1 }), laneCode('lane-name-conflict'));
-  await assert.rejects(shares.install({ content: { files: baseFiles }, origin: originV1 }, 'alpha'), laneCode('lane-name-conflict'));
+  const takenConflict = (err: unknown) => {
+    if (err instanceof LaneError) return false;
+    const pf = asPfError(err);
+    return pf !== null && pf.httpStatus === 409 && (pf.extra?.toJSON() as { reason?: string } | undefined)?.reason === 'taken';
+  };
+  await assert.rejects(shares.install({ content: { files: baseFiles }, origin: originV1 }), takenConflict);
+  await assert.rejects(shares.install({ content: { files: baseFiles }, origin: originV1 }, 'alpha'), takenConflict);
   assert.equal((await lanes.read('release')).hash, existingBefore.hash);
 
-  const renamedId = await shares.install({ content: { files: baseFiles }, origin: originV1 }, 'team-release');
-  assert.equal(renamedId, 'team-release');
+  assert.deepEqual(await shares.install({ content: { files: baseFiles }, origin: originV1 }, 'team-release'), { id: 'team-release' });
   const installed = await lanes.read('team-release');
   assert.equal(installed.header.lane, 'team-release');
   assert.equal(installed.files['steps/work.md'], baseFiles['steps/work.md']);
@@ -284,7 +301,8 @@ test('workflow install preserves all files, rewrites lane name on rename/compare
   assert.equal(compared.files['scripts/lib.ts'], v2Files['scripts/lib.ts']);
 
   const originV2 = makeOrigin({ item: 'release', version: '20261231.2', hash: 'h2' });
-  const adopted = await shares.adopt('team-release', { files: v2Files }, originV2);
+  assert.equal(await shares.adopt('team-release', { files: v2Files }, originV2), undefined);
+  const adopted = await lanes.read('team-release');
   assert.equal(adopted.header.lane, 'team-release');
   assert.match(adopted.files['LANE.md']!, /^lane: team-release$/m);
   assert.equal(adopted.files['scripts/run.ts'], v2Files['scripts/run.ts']);
