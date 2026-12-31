@@ -1,24 +1,6 @@
-:root {
-  --page: var(--canvas);
-  --c0: #a9a9b2; --c1: #245bce; --c1-soft: #9dbcf0; --c2: #f47230; --c3: #00b894; --c4: #f2a600;
-  --good: #7fc7a6; --bad: #dc3c3d; --low: #fbb315;
-  --h0: #eeeef1; --h1: #cce3fd; --h2: #9dc8f7; --h3: #6aabf1; --h4: #257de0; --h5: #1757ac;
-  --grid: #ececef; --axis: #c9c9cf; --rest: #e6e6ea;
-}
-:root[data-theme='dark'] {
-  --page: #131315;
-  --c0: #6d6d76; --c1: #338ced; --c1-soft: #2b5486; --c2: #e76624; --c3: #00a888; --c4: #d28e05;
-  --good: #2f8f68; --bad: #eb6263; --low: #fbb315;
-  --h0: #29292c; --h1: #123a6e; --h2: #1757ac; --h3: #2370cd; --h4: #519ced; --h5: #9dc8f7;
-  --grid: #2a2a2d; --axis: #4a4a50; --rest: #35353a;
-}
-:root[data-theme='mist'] {
-  --page: var(--canvas);
-  --c0: #8fa39b; --c1: #0b8068; --c1-soft: #9ccfc1; --c2: #dd6b2f; --c3: #4472c4; --c4: #b8860b;
-  --good: #7fb99f; --bad: #c93a3b; --low: #d99a12;
-  --h0: #e0eae7; --h1: #bfe0d6; --h2: #8cc5b5; --h3: #4fa28e; --h4: #1f7d69; --h5: #0d5a4a;
-  --grid: #dbe6e2; --axis: #afc4ba; --rest: #d3dfda;
-}
+:root { --page: var(--canvas); }
+:root[data-theme='dark'] { --page: #131315; }
+:root[data-theme='mist'] { --page: var(--canvas); }
 
 .board {
   --s12: calc(12px * var(--pf-ui-scale, 1));
@@ -169,28 +151,6 @@ button.line:hover { background: var(--hover); }
 .trail em[data-tone='now'] { color: var(--blue); }
 .drawer-content-foot { display: grid; justify-items: start; gap: 10px; margin-top: 16px; padding-top: 12px; border-top: var(--hair) solid var(--line); }
 .drawer-ticket-body { width: 100%; min-width: 0; }
-
-.bubble {
-  position: fixed;
-  z-index: 60;
-  max-width: 280px;
-  padding: 9px 12px;
-  border: var(--hair) solid var(--line);
-  border-radius: var(--r8);
-  background: var(--surface);
-  color: var(--text);
-  font-size: calc(13px * var(--pf-ui-scale, 1));
-  line-height: 1.5;
-  box-shadow: var(--desktop-menu-shadow);
-  pointer-events: none;
-}
-.bubble[hidden] { display: none; }
-.bubble strong { display: block; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); font-weight: 400; }
-.bubble div { display: flex; align-items: center; gap: 7px; }
-.bubble i { width: 12px; height: 3px; border-radius: 2px; }
-.bubble i:not([style]) { display: none; }
-.bubble b { font-weight: var(--pf-ui-bold); }
-.bubble :is(span, small) { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 
 .dash-list { display: grid; gap: 10px; min-width: 0; }
 .dash-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }

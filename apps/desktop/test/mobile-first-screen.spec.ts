@@ -25,7 +25,7 @@ test('工作流: the list, then a workflow\'s step graph under its title row', a
 });
 
 test('大盘: 总览, 工单, then a ticket drawer', async ({ page }) => {
-  await fromDrawer(page, 'AIHub');
+  await fromDrawer(page, '大盘');
   const dash = page.getByRole('main', { name: '大盘', exact: true });
   await expectFirstScreen(page, '.tile', '大盘总览');
   await dash.getByRole('navigation', { name: '大盘', exact: true }).getByRole('button', { name: /^工单/ }).click();

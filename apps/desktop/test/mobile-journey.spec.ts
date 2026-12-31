@@ -265,7 +265,7 @@ async function journey(page: Page) {
   expect(workflowWrites).toEqual([]);
 
   await navButton(page).tap();
-  await drawer(page).getByRole('button', { name: 'AIHub', exact: true }).tap();
+  await drawer(page).getByRole('button', { name: '大盘', exact: true }).tap();
   await expect(dash(page).getByRole('navigation', { name: '大盘', exact: true })).toBeVisible();
   await fitsWidth(page, '大盘');
   await dash(page).getByRole('navigation', { name: '大盘', exact: true }).getByRole('button', { name: /^工单/ }).tap();

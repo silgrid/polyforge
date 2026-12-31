@@ -1,11 +1,13 @@
-import { Fragment, useContext } from 'react';
+import { Fragment, useContext, useEffect, useState } from 'react';
 import type { ComponentProps, CSSProperties, ReactNode } from 'react';
 import type { Session } from '@polyforge/contract';
 import { useRefreshAsk } from '../refresh-ask.tsx';
 import { SettingsVersionPopover } from '../settings/SettingsVersionPopover.tsx';
 import { PortsButton, PortsPopover } from '@polyforge/ui/files/shell';
 import { RailMenu } from '@polyforge/ui/kit/components';
-import { agentsKey, agentsLabel, deletedKey, directoryKey, directoryLabel, groupKey, isPinned, workspaceKey } from '@polyforge/ui/session/model';
+import { agentsKey, agentsLabel, deletedKey, directoryKey, directoryLabel, groupKey, isPinned, workspaceKey, workspaceProjectLabel } from '@polyforge/ui/session/model';
+import type { AgentGroup } from '@polyforge/ui/session/model';
+import { AgentSessions } from '@polyforge/ui/session/pane';
 import { NewSession } from '../NewSession.tsx';
 import { RailFlyout } from '../RailFlyout.tsx';
 import { BackIcon } from '@polyforge/ui/kit/components';
@@ -29,13 +31,23 @@ export function SessionNavigation({ state, hostUpdate, updateMark }: { state: Re
     mobileNav, filterInput, connection, loadWorkspaces, onConversationPage, memoryOpen, workItemsOpen,
     workflowsOpen, agentsOpen, skillsOpen, aihubOpen, railFolded, foldRail, railTitle, workspaceState, workspaceIndex, removedWorkspaceTitle, root,
     sessionPlace, filteredCount, agedCount, term, railActivity, railPlace,
-    archivedGroups, archivedCount, archiveOpen, directoryRows, deletedRows, generalRows, agentRows, dutyRows, workspaceGroups, openGroup, agentsExpanded,
-    generalOpen, workspacesOpen, polyforgeOpen, abilitiesOpen, deletedOpen, shownCount, workstationSettings, debugVersions, sessionTitle,
+    archivedGroups, archivedCount, archiveOpen, directoryRows, deletedRows, generalRows, agentRows, dutyRows, agentGroups, workspaceGroups, openGroup, agentsExpanded,
+    generalOpen, workspacesOpen, abilitiesOpen, deletedOpen, shownCount, workstationSettings, debugVersions, sessionTitle, registered, activity,
     canCreate, openWorkspaceAdd, configureWorkspace, openSettings, showMemory, showWorkItems, showWorkflows,
     showAgents, showSkills, showDashboard, showPreview, setPreviewOrigin, webTabs, openWebTab, toggleGroup, pulledRefresh, listPull,
     terminalButton, terminalOpen, toggleTerminal } = state;
   const feedback = useContext(FeedbackContext);
   const { askRefresh, refreshDialog } = useRefreshAsk();
+  const [openAgent, setOpenAgent] = useState<{ id: string; anchor: HTMLElement; fromFlyout?: () => void }>();
+  const activeAgentGroup = openAgent && agentGroups.find(group => group.id === openAgent.id);
+  useEffect(() => {
+    if (openAgent && !activeAgentGroup) setOpenAgent(undefined);
+  }, [openAgent, activeAgentGroup]);
+  useEffect(() => {
+    if (phone && !mobileNav && openAgent) setOpenAgent(undefined);
+  }, [phone, mobileNav, openAgent]);
+  const totalAgentRunning = agentGroups.reduce((sum, group) => sum + group.running, 0);
+  const anyAgentAwaiting = agentGroups.some(group => group.awaiting);
   const foldLabel = railFolded ? `展开侧栏${updateMark ? `，${updateMark}` : ''}` : '收起侧栏';
   function renderSessionRows(rows: Session[]): ReactNode {
     return rows.map((row, at) => <Fragment key={row.id}>
@@ -43,19 +55,45 @@ export function SessionNavigation({ state, hostUpdate, updateMark }: { state: Re
       <ListedSession state={state} row={row} place={railPlace(row)} activity={railActivity(row.id)} />
     </Fragment>);
   }
+  function toggleAgentPopup(id: string, anchor: HTMLElement, fromFlyout?: () => void) {
+    setOpenAgent(current => current?.id === id && current.anchor === anchor ? undefined : { id, anchor, fromFlyout });
+  }
+  function renderAgentRow(group: AgentGroup, fromFlyout?: () => void): ReactNode {
+    const active = onConversationPage && sessionPlace?.agent?.id === group.id;
+    const expanded = openAgent?.id === group.id;
+    return <div key={group.id} className="shell-session-item" data-current={active || undefined}>
+      <button type="button" className="shell-button rail-agent-row" data-rail-agent={group.id}
+        aria-haspopup="dialog" aria-expanded={expanded} aria-current={active ? 'true' : undefined}
+        onClick={event => toggleAgentPopup(group.id, event.currentTarget, fromFlyout)}>
+        <span className="rail-agent-face" data-face={[...group.name][0]} data-own={!group.builtin || undefined} aria-hidden="true" />
+        <span className="rail-agent-name">{group.name}</span>
+        {group.onDuty && <span className="pf-tag rail-agent-duty" data-tone="blue">值守</span>}
+        {group.awaiting && <span className="rail-agent-dot" title="有会话等你回答" aria-label="有会话等你回答" />}
+        {group.running > 0 && <small className="rail-agent-running">{group.running} 在跑</small>}
+      </button>
+    </div>;
+  }
+  function renderAgentGroups(fromFlyout?: () => void): ReactNode {
+    const duties = agentGroups.filter(group => group.onDuty);
+    const regular = agentGroups.filter(group => !group.onDuty);
+    return <>
+      {duties.map(group => renderAgentRow(group, fromFlyout))}
+      {duties.length > 0 && regular.length > 0 && <hr className="shell-pins-line" />}
+      {regular.map(group => renderAgentRow(group, fromFlyout))}
+      {!agentGroups.length && <p className="shell-list-note shell-group-empty">还没有智能体的会话。点工作空间的加号就能开一个。</p>}
+    </>;
+  }
 
-  const cards = [
-    { name: 'polyforge', icon: 'grid', open: polyforgeOpen, fold: () => clientStore.update({ polyforgeFolded: polyforgeOpen }), pages: <>
-      <PageLink icon="jobs" label="工单" name="工单入口" current={workItemsOpen} onOpen={showWorkItems} />
-      <PageLink icon="folder" label="记忆" current={memoryOpen} onOpen={showMemory} />
-      <PageLink icon="grid" label="AIHub" current={aihubOpen} onOpen={showDashboard} />
-    </> },
-    { name: '能力', icon: 'book', open: abilitiesOpen, fold: () => clientStore.update({ abilitiesFolded: abilitiesOpen }), pages: <>
-      <PageLink icon="book" label="技能" current={skillsOpen} onOpen={showSkills} />
-      <PageLink icon="agent" label={agentsLabel} current={agentsOpen} onOpen={showAgents} />
-      <PageLink icon="flow" label="工作流" current={workflowsOpen} onOpen={showWorkflows} />
-    </> },
+  const topLinks = [
+    { icon: 'grid', label: '大盘', name: '大盘', current: aihubOpen, onOpen: () => showDashboard() },
+    { icon: 'jobs', label: '工单', name: '工单入口', current: workItemsOpen, onOpen: showWorkItems },
+    { icon: 'folder', label: '记忆', name: '记忆', current: memoryOpen, onOpen: showMemory },
   ] as const;
+  const abilityPages = <>
+    <PageLink icon="book" label="技能" current={skillsOpen} onOpen={showSkills} />
+    <PageLink icon="agent" label={agentsLabel} current={agentsOpen} onOpen={showAgents} />
+    <PageLink icon="flow" label="工作流" current={workflowsOpen} onOpen={showWorkflows} />
+  </>;
   const workspaceTools = <>
     <button className="shell-button shell-icon-button shell-filter-toggle" aria-label="筛选会话" aria-expanded={showFilter} disabled={!connection}
       onClick={() => { if (showFilter) setFilter(''); setShowFilter(!showFilter); }}><Icon name="search" /></button>
@@ -64,20 +102,27 @@ export function SessionNavigation({ state, hostUpdate, updateMark }: { state: Re
   </>;
   const filterField = <label className="shell-filter"><Icon name="search" /><input ref={filterInput} aria-label="筛选会话" placeholder="筛选会话"
     value={filter} onChange={event => setFilter(event.target.value)} disabled={!connection} /></label>;
+  const agentsBadge = !term && !agentsExpanded && (totalAgentRunning > 0 || anyAgentAwaiting)
+    ? <span className="rail-group-live">
+      {anyAgentAwaiting && <span className="rail-agent-dot" title="有会话等你回答" aria-label="有会话等你回答" />}
+      {totalAgentRunning > 0 && <small className="rail-agent-running">{totalAgentRunning} 在跑</small>}
+    </span>
+    : <small className="shell-group-count">{term ? agentRows.length + dutyRows.length : agentGroups.length}</small>;
   const workspaceGroupsView = (close?: () => void) => <section className="shell-workspace-groups" aria-label="工作空间">
     {connection && (!term || agentRows.length + dutyRows.length > 0) && <section className="shell-directory shell-workspace">
       <div className="shell-directory-head">
         <button type="button" className="shell-button shell-directory-toggle" aria-expanded={agentsExpanded}
           data-current={onConversationPage && sessionPlace && groupKey(sessionPlace) === agentsKey} onClick={() => { if (!term) clientStore.update({ agentsFolded: agentsExpanded }); }}>
-          <Icon name="folder" /><span className="shell-workspace-label"><span className="shell-workspace-name">{agentsLabel}</span>
+          <Icon name="agent" /><span className="shell-workspace-label"><span className="shell-workspace-name">{agentsLabel}</span>
             <small className="shell-workspace-tags">智能体的会话都在这里</small></span>
-          <small className="shell-group-count">{agentRows.length + dutyRows.length}</small>
+          {agentsBadge}
         </button>
       </div>
-      {agentsExpanded && <div className="shell-directory-rows">{renderSessionRows(dutyRows)}
+      {agentsExpanded && <div className="shell-directory-rows">{term ? <>
+        {renderSessionRows(dutyRows)}
         {dutyRows.length > 0 && agentRows.length > 0 && <hr className="shell-pins-line" />}
         {renderSessionRows(agentRows)}
-        {!agentRows.length && !dutyRows.length && <p className="shell-list-note shell-group-empty">还没有智能体的会话。点工作空间的加号就能开一个。</p>}</div>}
+      </> : renderAgentGroups(close)}</div>}
     </section>}
     {workspaceGroups.map(({ path, rows, workspace }) => {
       const key = workspaceKey(path);
@@ -127,10 +172,13 @@ export function SessionNavigation({ state, hostUpdate, updateMark }: { state: Re
           onClick={() => void askRefresh()}><Icon name="refresh" /></button>}</div>
       {refreshDialog}
       {railFolded && <div className="shell-fold-strip">
-        {cards.map(({ name, icon, pages }) => <RailFlyout key={name} label={name} icon={<Icon name={icon} />}>{close => <>
-          <div className="shell-flyout-head"><span>{name}</span></div>
-          <div className="shell-rail-links" onClick={close}>{pages}</div></>}</RailFlyout>)}
-        <RailFlyout label="工作空间" icon={<Icon name="workspace" />}>{close => <>
+        {topLinks.map(link => <button key={link.name} type="button" className="shell-button shell-icon-button"
+          aria-label={link.name} title={link.label} aria-current={link.current ? 'page' : undefined}
+          onClick={link.onOpen}><Icon name={link.icon} /></button>)}
+        <RailFlyout label="能力" icon={<Icon name="book" />}>{close => <>
+          <div className="shell-flyout-head"><span>能力</span></div>
+          <div className="shell-rail-links" onClick={close}>{abilityPages}</div></>}</RailFlyout>
+        <RailFlyout label="工作空间" icon={<Icon name="workspace" />} hold={Boolean(openAgent?.fromFlyout)}>{close => <>
           <div className="shell-flyout-head"><span>工作空间</span>{workspaceTools}</div>
           {showFilter && filterField}
           <div className="shell-flyout-list">{workspaceGroupsView(close)}</div></>}</RailFlyout>
@@ -138,12 +186,17 @@ export function SessionNavigation({ state, hostUpdate, updateMark }: { state: Re
           <div className="shell-flyout-head"><span>对话</span>{generalNew(close)}</div>
           <div className="shell-flyout-list">{generalRowsView}</div></>}</RailFlyout>
       </div>}
-      {cards.map(({ name, open, fold, pages }) => <section key={name} className="shell-fold-section shell-polyforge-card" aria-label={name}>
-        <div className="shell-projects-heading">{phone ? <span className="shell-card-title">{name}</span>
-          : <button type="button" className="shell-button shell-section-toggle" aria-expanded={open} onClick={fold}>
-            <Icon name={open ? 'chevron' : 'arrow'} /><span>{name}</span></button>}</div>
-        {(phone || open) && <div className="shell-rail-links">{pages}</div>}
-      </section>)}
+      <div className="shell-rail-links shell-rail-top-links">
+        {topLinks.map(link => <PageLink key={link.name} icon={link.icon} label={link.label}
+          name={link.name !== link.label ? link.name : undefined} current={link.current} onOpen={link.onOpen} />)}
+      </div>
+      <section className="shell-fold-section shell-polyforge-card" aria-label="能力">
+        <div className="shell-projects-heading">{phone ? <span className="shell-card-title">能力</span>
+          : <button type="button" className="shell-button shell-section-toggle" aria-expanded={abilitiesOpen}
+            onClick={() => clientStore.update({ abilitiesFolded: abilitiesOpen })}>
+            <Icon name={abilitiesOpen ? 'chevron' : 'arrow'} /><span>能力</span></button>}</div>
+        {(phone || abilitiesOpen) && <div className="shell-rail-links">{abilityPages}</div>}
+      </section>
       <div className="shell-projects-heading">
         <button type="button" className="shell-button shell-section-toggle" aria-expanded={workspacesOpen}
           onClick={() => setWorkspacesExpanded(!workspacesExpanded)}><Icon name={workspacesOpen ? 'chevron' : 'arrow'} /><span>工作空间</span></button>
@@ -253,5 +306,24 @@ export function SessionNavigation({ state, hostUpdate, updateMark }: { state: Re
         <button type="button" className="shell-button shell-icon-button" aria-label="反馈问题" title="反馈问题" disabled={!feedback}
           onClick={() => feedback?.({})}><Icon name="help" /></button>
       </div>
+      {openAgent && activeAgentGroup && <AgentSessions group={activeAgentGroup} anchor={openAgent.anchor} phone={phone}
+        closeIcon={<Icon name="close" />}
+        renderRow={row => <ListedSession state={state} row={row} place={workspaceProjectLabel(row, registered)}
+          activity={activity(row.id)} showDuty={false} withTime
+          onOpened={() => {
+            setOpenAgent(undefined);
+            openAgent.fromFlyout?.();
+          }} />}
+        onMore={() => {
+          const flyout = openAgent.fromFlyout;
+          setOpenAgent(undefined);
+          flyout?.();
+          showDashboard(activeAgentGroup.id);
+        }}
+        onClose={how => {
+          const anchor = openAgent.anchor;
+          if (how === 'escape' || how === 'button') anchor.focus({ preventScroll: true });
+          setOpenAgent(undefined);
+        }} />}
     </aside>;
 }

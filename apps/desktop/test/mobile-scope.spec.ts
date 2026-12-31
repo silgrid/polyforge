@@ -49,7 +49,7 @@ test('the top bar: the host, four tools, the system notices and the theme menu, 
 });
 
 test('dashboard on a phone: all five pages, same range and project filters as desktop, mine/team on 工单 and 协作 only', async ({ page }) => {
-  await fromDrawer(page, 'AIHub');
+  await fromDrawer(page, '大盘');
   const dash = page.getByRole('main', { name: '大盘', exact: true });
   const nav = dash.getByRole('navigation', { name: '大盘', exact: true });
   await expect(nav.getByRole('button')).toHaveCount(5);

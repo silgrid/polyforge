@@ -29,13 +29,13 @@ test('harness facts cover every closed id and every use', { timeout: 5_000 }, ()
   assert.equal(isCandidateHarness('opencode'), false);
   assert.equal(harnessFacts.antigravity.install, 'agy');
   assert.deepEqual([harnessFacts.pi.account, harnessFacts.claude.account, harnessFacts.antigravity.account],
-    [false, { signOut: true, ownerOnly: false, several: true }, { signOut: true, ownerOnly: true, several: true }]);
+    [false, { signOut: true, several: true }, { signOut: true, several: true }]);
   assert.equal(harnessFacts.antigravity.uses.task, false);
   assert.deepEqual([harnessFacts.antigravity.features.fork, harnessFacts.antigravity.features.subagents, harnessFacts.antigravity.effortFlag],
     [false, false, null]);
   assert.deepEqual([...harnessEfforts.antigravity], []);
   assert.deepEqual([harnessFacts.codex.install, harnessFacts.codex.effortFlag], ['npm', null]);
-  assert.deepEqual(harnessFacts.codex.account, { signOut: true, ownerOnly: false, several: true, ways: ['link', 'code', 'key'] });
+  assert.deepEqual(harnessFacts.codex.account, { signOut: true, several: true, ways: ['link', 'code', 'key'] });
 });
 
 test("ultra and persistent are a session's, not a candidate's", { timeout: 5_000 }, () => {

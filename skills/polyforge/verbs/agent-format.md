@@ -49,6 +49,7 @@ pf agent draft <目录>
 - `handover`：会话太长时怎么办，只写要改的那几项：
   `"handover": { "auto": false, "messages": 3000, "megabytes": 0 }`。`auto` 写 `true` 是自动换到新会话，`false` 是只提醒；
   `messages` 是消息条数，100 到 100000；`megabytes` 是记录文件大小，10 到 100000；这两个写 0 就不看那一条，先到哪条算哪条。
+- 定时器不写在这里：定时启动由用户在「智能体」页设置，不写进 `agent.json`，也不进草稿和历史版本。
 
 ### 开场消息
 

@@ -197,19 +197,6 @@ export type DashboardReads = {
   tickets: readonly HubTicketsSlice[];
 };
 
-export type BubbleContent = {
-  title: string;
-  rows: readonly { color?: string; label: string; value: string }[];
-  foot?: string;
-};
-
-export type BubbleAnchor = { x: number; y: number };
-
-export type BubbleControl = {
-  show: (content: BubbleContent, at: BubbleAnchor) => void;
-  hide: () => void;
-};
-
 export type DrawerTicketEntry = {
   hub: string;
   ticket: DashTicket;
@@ -273,6 +260,5 @@ export type DashboardPageProps = {
   renderSessionMark: (harness: Harness, state?: RunState) => ReactNode;
   waitingAsks: readonly DashboardWaitingAsk[];
   waitingSessions: readonly DashboardWaitingSession[];
-  bubble: BubbleControl;
   refreshToken: number;
 };

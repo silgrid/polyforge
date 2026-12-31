@@ -52,6 +52,11 @@ description: 在 Polyforge 主机上新建、复制、修改、校验、试跑�
 
 `AGENT.md` 的键和例子见 `pf help workflow-format`。
 
+## 每天、每周定时跑
+
+工作流本身不加定时，也不要在会话里自己设定时。用户要定时跑一条工作流时，用智能体的「定时启动」：没有设定时器的命令，
+按 `pf help workflow` 的「At a set time」定好挂在哪个智能体上，把该填的写给用户，请他在页面上自己加。
+
 ## 校验、试跑、走读
 
 按 `pf help workflow-format` 里的两条校验和试跑命令，换成实际车道目录，按顺序做：

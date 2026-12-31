@@ -1,3 +1,4 @@
+export * from '../AgentSessions.tsx';
 export { HarnessIcon } from '../HarnessIcon.tsx';
 export * from '../PanePicker.tsx';
 export * from '../SessionPanes.tsx';

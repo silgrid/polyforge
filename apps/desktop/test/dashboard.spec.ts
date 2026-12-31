@@ -41,7 +41,7 @@ async function openDashboard(page: Page, clientState: Record<string, unknown> = 
     },
   }));
   await page.goto('/');
-  await rail(page).getByRole('button', { name: 'AIHub', exact: true }).click();
+  await rail(page).getByRole('button', { name: '大盘', exact: true }).click();
   await expect(board(page)).toBeVisible();
   return { fixture, requests };
 }
@@ -74,7 +74,7 @@ test('opens on 总览 with the five pages, switches pages and filters, and resto
   await expect.poll(() => requests.some(req => req.path === '/api/dashboard/tasks')).toBe(true);
 
   await page.reload();
-  await rail(page).getByRole('button', { name: 'AIHub', exact: true }).click();
+  await rail(page).getByRole('button', { name: '大盘', exact: true }).click();
   await expect(nav(page).getByRole('button', { name: /^任务/ })).toHaveAttribute('aria-current', 'page');
   await expect(rangeGroup(page).getByRole('button', { name: '30 天', exact: true })).toHaveAttribute('aria-pressed', 'true');
 });
@@ -112,7 +112,7 @@ test('mine/team toggle appears only on 工单 and 协作; team AIHub picker excl
   await expect(hubSelect(page)).toHaveValue('out');
 
   await page.reload();
-  await rail(page).getByRole('button', { name: 'AIHub', exact: true }).click();
+  await rail(page).getByRole('button', { name: '大盘', exact: true }).click();
   await expect(nav(page).getByRole('button', { name: /^协作/ })).toHaveAttribute('aria-current', 'page');
   await expect(scopeGroup(page).getByRole('button', { name: '全队', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(hubSelect(page)).toHaveValue('out');

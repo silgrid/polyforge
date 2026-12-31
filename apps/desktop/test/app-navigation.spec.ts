@@ -94,7 +94,7 @@ test('work-item navigation opens a full-width central page and the toolbar contr
 
 test('五个页面内容一样宽: 1800px in a 2560 window, the full pane at 1440, the same edges on each', async ({ page }) => {
   await signIn(page);
-  const pages = [['工单入口', '.work-content:not(.wf-content)'], ['记忆', '.memory-content'], ['AIHub', '.board'], ['工作流', '.wf-content'], ['智能体', '.agents-content']];
+  const pages = [['工单入口', '.work-content:not(.wf-content)'], ['记忆', '.memory-content'], ['大盘', '.board'], ['工作流', '.wf-content'], ['智能体', '.agents-content']];
   for (const width of [2560, 1440]) {
     await page.setViewportSize({ width, height: 980 });
     const pane = (await page.locator('.shell-main').boundingBox())!;
@@ -760,7 +760,7 @@ test('a workspace header shows its folder, its name over its projects, and its c
       return { x: rows.getBoundingClientRect().left, width: style.borderInlineStartWidth,
         style: style.borderInlineStartStyle, color: style.borderInlineStartColor };
     });
-    const icon = (await box(row.locator('svg'))).x;
+    const icon = (await box(row.locator('.shell-session-mark svg'))).x;
     expect(guide).toMatchObject({ width: '1px', style: 'solid' });
     expect(guide.color).not.toBe('rgba(0, 0, 0, 0)');
     expect(guide.x).toBeGreaterThan(left);
@@ -1534,10 +1534,15 @@ test('the four ways to a new session open one menu; a session of an agent goes t
   await expect(agentsToggle(page)).toHaveAttribute('aria-expanded', 'true');
   await expect(agentsToggle(page)).toHaveAttribute('data-current', 'true');
   await expect(project(page, '/fixture/work')).toHaveAttribute('data-current', 'false');
-  const review = agentRow(page, '审查设置页');
-  await expect(review.locator('.shell-session-meta')).toHaveText('代码审查 · work');
+  const reviewAgent = agentsGroup(page).locator('[data-rail-agent="review"]');
+  await expect(reviewAgent).toBeVisible();
+  await reviewAgent.click();
+  const reviewPop = page.getByRole('dialog', { name: '代码审查的会话' });
+  const review = reviewPop.locator('.shell-session-item').filter({ hasText: '审查设置页' });
+  await expect(review.locator('.shell-session-meta')).toHaveText('work · 刚刚');
   await expect(review.locator('.shell-session-meta')).toHaveAttribute('title', '刚刚 · 2 条消息 · pi');
-  await expect(review.locator('.shell-session-row')).toHaveAccessibleDescription('代码审查 · work · 刚刚 · 2 条消息 · pi');
+  await expect(review.locator('.shell-session-row')).toHaveAccessibleDescription('work · 刚刚 · 2 条消息 · pi');
+  await page.keyboard.press('Escape');
   await expect(project(page, '/fixture/work')).toContainText('3');
 
   await rail(page).getByRole('button', { name: '工作空间', exact: true }).click();
@@ -1545,7 +1550,10 @@ test('the four ways to a new session open one menu; a session of an agent goes t
   await rail(page).getByRole('button', { name: '新建对话', exact: true }).click();
   await pick(page, '写文档');
   await say(page, 'fixture-3', '写上手说明');
-  await expect(agentRow(page, '写上手说明').locator('.shell-session-meta')).toHaveText('写文档');
+  await agentsGroup(page).locator('[data-rail-agent="docs"]').click();
+  const docsPop = page.getByRole('dialog', { name: '写文档的会话' });
+  await expect(docsPop.locator('.shell-session-item').filter({ hasText: '写上手说明' }).locator('.shell-session-meta')).toHaveText('对话 · 刚刚');
+  await page.keyboard.press('Escape');
   await expect(rail(page).locator('.shell-general-rows')).toHaveText('暂无对话');
   await expect(agentsToggle(page)).toContainText('2');
 
@@ -1590,54 +1598,66 @@ test('the sessions on duty come first under 智能体, and fold away with the ot
       { id: 'review', name: '审一次', cwd: '/fixture/work', agent: { id: 'review', name: '代码审查' } }, { id: 'plain', name: '普通闲聊', cwd: '/fixture/work' }],
     lastMessageAt: { 'duty-work': now - 40 * day, 'duty-site': now - 30 * day }, modified: { 'duty-work': now - 40 * day, 'duty-site': now - 30 * day } } })).ok()).toBe(true);
   await signIn(page);
-  const titles = agentsGroup(page).locator('.shell-session-title'), listed = ['EXECUTE 审首页', '审登录页', '审一次'];
+  const agentNames = agentsGroup(page).locator('.rail-agent-name');
   const work = project(page, '/fixture/work'), plain = rail(page).getByRole('button', { name: /^普通闲聊/ });
-  await expect(titles).toHaveText(listed);
+  const watchBtn = agentsGroup(page).locator('[data-rail-agent="watch"]');
+  const watchPop = page.getByRole('dialog', { name: '代审的会话' });
+  const listed = ['EXECUTE 审首页', '审登录页'];
+  await expect(agentNames).toHaveText(['代审', '代码审查']);
   await expect(agentsGroup(page).getByRole('separator')).toHaveCount(1);
   await expect(agentsToggle(page)).toHaveAttribute('aria-expanded', 'true');
-  await expect(agentsToggle(page)).toContainText('3');
+  await expect(agentsToggle(page)).toContainText('2');
   await expect(work).toHaveAttribute('aria-expanded', 'true');
-  await expect(agentRow(page, '审登录页').locator('.pf-tag')).toHaveText('值守');
-  await expect(agentRow(page, '审登录页').locator('.shell-session-meta')).toHaveText('代审 · work');
-  await expect(agentRow(page, '审登录页').locator('.shell-session-row')).toHaveAccessibleDescription(/^代审 · work · .* · 值守$/);
+  await expect(watchBtn.locator('.pf-tag')).toHaveText('值守');
 
-  await agentRow(page, '审登录页').locator('.shell-session-row').click();
+  await watchBtn.click();
+  await expect(watchPop.locator('.shell-session-title')).toHaveText(listed);
+  const dutyItem = watchPop.locator('.shell-session-item').filter({ hasText: '审登录页' });
+  await expect(dutyItem.locator('.pf-tag')).toHaveCount(0);
+  await expect(dutyItem.locator('.shell-session-meta')).toContainText('work');
+  await dutyItem.locator('.shell-session-row').click();
   await say(page, 'duty-work', '再看一遍');
-  await expect(agentRow(page, '审登录页').locator('.shell-session-meta')).toHaveAttribute('title', /^刚刚 · 3 条消息/, { timeout: 15_000 });
-  await expect(titles).toHaveText(listed);
+  await watchBtn.click();
+  await expect(dutyItem.locator('.shell-session-meta')).toHaveAttribute('title', /^刚刚 · 3 条消息/, { timeout: 15_000 });
+  await expect(watchPop.locator('.shell-session-title')).toHaveText(listed);
+  await page.keyboard.press('Escape');
   await expect(work).toHaveAttribute('aria-expanded', 'true');
   await expect(plain).toBeVisible();
   await page.reload();
   await expect(selected(page)).toHaveAttribute('data-session', 'duty-work');
-  await expect(titles).toHaveText(listed);
+  await expect(agentNames).toHaveText(['代审', '代码审查']);
   await expect(work).toHaveAttribute('aria-expanded', 'true');
 
-  await agentRow(page, '审登录页').hover();
-  await agentsGroup(page).locator('summary[aria-label="审登录页 会话菜单"]').click();
-  await expect(agentsGroup(page).getByRole('menuitem')).toHaveText(['重命名', '重新加载插件和 MCP', '归档', '删除']);
+  await watchBtn.click();
+  await dutyItem.hover();
+  await watchPop.locator('summary[aria-label="审登录页 会话菜单"]').click();
+  await expect(watchPop.getByRole('menuitem')).toHaveText(['重命名', '重新加载插件和 MCP', '归档', '删除']);
+  await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
   await agentsToggle(page).click();
-  await expect(agentsGroup(page)).toHaveText('智能体智能体的会话都在这里3');
+  await expect(agentsGroup(page)).toHaveText('智能体智能体的会话都在这里2');
   await expect(agentsToggle(page)).toHaveAttribute('data-current', 'true');
   await expect(plain).toBeVisible();
   await expect.poll(async () => (await savedState(page)).agentsFolded).toBe(true);
   await page.reload();
   await expect(agentsToggle(page)).toHaveAttribute('aria-expanded', 'false');
-  await expect(titles).toHaveCount(0);
+  await expect(agentNames).toHaveCount(0);
   await agentsToggle(page).click();
-  await expect(titles).toHaveText(listed);
+  await expect(agentNames).toHaveText(['代审', '代码审查']);
   await expect.poll(async () => (await savedState(page)).agentsFolded).toBe(false);
 
   const outer = rail(page).getByRole('button', { name: '工作空间', exact: true });
   await outer.click();
-  await expect(titles).toHaveCount(0);
+  await expect(agentNames).toHaveCount(0);
   await outer.click();
-  await expect(titles).toHaveText(listed);
+  await expect(agentNames).toHaveText(['代审', '代码审查']);
 
   for (const [disabled, left] of [[true, listed.slice(1)], [false, listed]] as const) {
     expect((await page.request.patch('/api/workspaces', { headers: { origin: new URL(page.url()).origin }, data: { path: '/fixture/site', disabled } })).ok()).toBe(true);
     await page.reload();
-    await expect(titles).toHaveText([...left]);
+    await watchBtn.click();
+    await expect(watchPop.locator('.shell-session-title')).toHaveText([...left]);
+    await page.keyboard.press('Escape');
   }
 });
 
@@ -1670,7 +1690,8 @@ test('智能体 and the workspaces fold on their own, also around a search', asy
   await expect(selected(page)).toHaveAttribute('data-session', 'two');
   await page.reload();
   await open(true, false, true);
-  await agentRow(page, '审登录页').locator('.shell-session-row').click();
+  await agentsGroup(page).locator('[data-rail-agent="watch"]').click();
+  await page.getByRole('dialog', { name: '代审的会话' }).getByRole('button', { name: /^审登录页/ }).click();
   await expect(selected(page)).toHaveAttribute('data-session', 'duty');
   await open(true, false, true);
   await expect(rail(page).getByRole('button', { name: /^看首页/ })).toBeVisible();
@@ -1716,25 +1737,30 @@ test('智能体 and the workspaces fold on their own, also around a search', asy
   await open(false, true, false);
 });
 
-test('智能体 lists its pinned sessions first, is searched by the agent, and stands apart in 已归档', async ({ page, request }) => {
+test('智能体 lists pinned sessions first inside its popover, is searched by the agent, and stands apart in 已归档', async ({ page, request }) => {
   const review = { agent: { id: 'review', name: '代码审查' } }, docs = { agent: { id: 'docs', name: '写文档' } };
+  const now = Date.now();
   expect((await request.post('/__fixture/reset', { data: { workspaces: { list: [{ path: '/fixture/work', name: 'work', bindings: [] }] }, sessions: [
-    { id: 'ag-1', name: '审查登录页', cwd: '/fixture/work', ...review }, { id: 'ag-2', name: '写新人说明', cwd: '/fixture', ...docs },
-    { id: 'plain-1', name: '普通闲聊', cwd: '/fixture' },
-  ] } })).ok()).toBe(true);
+    { id: 'ag-1', name: '审查登录页', cwd: '/fixture/work', ...review }, { id: 'ag-1b', name: '审查首页', cwd: '/fixture/work', ...review },
+    { id: 'ag-2', name: '写新人说明', cwd: '/fixture', ...docs }, { id: 'plain-1', name: '普通闲聊', cwd: '/fixture' },
+  ], lastMessageAt: { 'ag-1': now - 60_000, 'ag-1b': now - 120_000, 'ag-2': now - 180_000 } } })).ok()).toBe(true);
   await signIn(page);
-  const titles = agentsGroup(page).locator('.shell-session-title');
-  await expect(titles).toHaveText(['审查登录页', '写新人说明']);
-  await agentRow(page, '写新人说明').hover();
-  await agentsGroup(page).locator('summary[aria-label="写新人说明 会话菜单"]').click();
-  await expect(agentsGroup(page).getByRole('menuitem')).toHaveText(['重命名', '固定', '重新加载插件和 MCP', '归档', '删除']);
-  await agentsGroup(page).getByRole('menuitem', { name: '固定', exact: true }).click();
-  await expect(titles).toHaveText(['写新人说明', '审查登录页']);
+  await expect(agentsGroup(page).locator('.rail-agent-name')).toHaveText(['代码审查', '写文档']);
+  await agentsGroup(page).locator('[data-rail-agent="review"]').click();
+  const pop = page.getByRole('dialog', { name: '代码审查的会话' });
+  const titles = pop.locator('.shell-session-title');
+  await expect(titles).toHaveText(['审查登录页', '审查首页']);
+  await pop.locator('.shell-session-item').filter({ hasText: '审查首页' }).hover();
+  await pop.locator('summary[aria-label="审查首页 会话菜单"]').click();
+  await expect(pop.getByRole('menuitem')).toHaveText(['重命名', '固定', '重新加载插件和 MCP', '归档', '删除']);
+  await pop.getByRole('menuitem', { name: '固定', exact: true }).click();
+  await expect(titles).toHaveText(['审查首页', '审查登录页']);
+  await page.keyboard.press('Escape');
 
   await rail(page).getByRole('button', { name: '筛选会话', exact: true }).click();
   const filter = rail(page).getByRole('textbox', { name: '筛选会话' });
   await filter.fill('代码审查');
-  await expect(rail(page).locator('.shell-session-title')).toHaveText(['审查登录页']);
+  await expect(rail(page).locator('.shell-session-title')).toHaveText(['审查首页', '审查登录页']);
   await filter.fill('普通闲聊');
   await expect(agentsGroup(page)).toHaveCount(0);
   await expect(rail(page).locator('.shell-session-title')).toHaveText(['普通闲聊']);
@@ -1764,7 +1790,9 @@ test('an unused session of an agent changes its Harness within its agent', async
   await selected(page).getByRole('button', { name: '选择 Harness', exact: true }).click();
   await page.getByRole('option', { name: 'Codex', exact: true }).click();
   await say(page, 'fixture-4', '审查设置页');
-  await expect(agentRow(page, '审查设置页').locator('.shell-session-meta')).toHaveText('代码审查 · work');
+  await agentsGroup(page).locator('[data-rail-agent="review"]').click();
+  await expect(page.getByRole('dialog', { name: '代码审查的会话' }).locator('.shell-session-item').filter({ hasText: '审查设置页' }).locator('.shell-session-meta')).toHaveText('work · 刚刚');
+  await page.keyboard.press('Escape');
   expect(requests.slice(-3)).toEqual([{ type: 'ensure_session', harness: 'claude', cwd: '/fixture/work', replaces: 'fixture-1' },
     { type: 'ensure_session', harness: 'antigravity', cwd: '/fixture/work', replaces: 'fixture-2' },
     { type: 'ensure_session', harness: 'codex', cwd: '/fixture/work', replaces: 'fixture-3' }]);

@@ -64,9 +64,8 @@ test('only known, valid saved values are taken', () => {
   assert.deepEqual(decodeClientState({ deletedWorkspacesFolded: true }), { deletedWorkspacesFolded: true });
   assert.deepEqual(decodeClientState({ deletedWorkspacesFolded: false }), { deletedWorkspacesFolded: false });
   assert.deepEqual(decodeClientState({ deletedWorkspacesFolded: 'yes' }), {});
-  assert.deepEqual(decodeClientState({ polyforgeFolded: true }), { polyforgeFolded: true });
-  assert.deepEqual(decodeClientState({ polyforgeFolded: false }), { polyforgeFolded: false });
-  assert.deepEqual(decodeClientState({ polyforgeFolded: 'yes' }), {});
+  assert.deepEqual(decodeClientState({ polyforgeFolded: true }), {});
+  assert.deepEqual(decodeClientState({ polyforgeFolded: false }), {});
   assert.deepEqual(decodeClientState({ abilitiesFolded: true }), { abilitiesFolded: true });
   assert.deepEqual(decodeClientState({ abilitiesFolded: 'yes' }), {});
   assert.deepEqual(decodeClientState({ agentsFolded: true }), { agentsFolded: true });

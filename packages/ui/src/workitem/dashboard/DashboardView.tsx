@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import type { AgentsReply, CellRef, Harness, RunState, Workspace } from '@polyforge/contract';
 import { cellLabel, useNow, usePhone, type OpenWorkItem } from '@polyforge/ui/kit/browser';
 import { Button, EmptyState, ErrorDetail, Loading } from '@polyforge/ui/kit/components';
@@ -7,10 +7,11 @@ import type { ClientState, SettingsPage, SettingsTarget } from '@polyforge/ui/ki
 import type { AgentContact } from './AgentsPage.tsx';
 import {
   dashboardPages, followProjectFilter, pageScope, rangeBounds, teamHubs as selectTeamHubs,
-  type BubbleAnchor, type BubbleContent, type BubbleControl, type DashboardPage, type DashboardPageProps,
-  type DashboardRange, type DashboardScope, type DashboardWaitingAsk, type DashboardWaitingSession,
-  type DrawerContent, type DrawerTicketEntry, type HubOption,
+  type DashboardPage, type DashboardPageProps, type DashboardRange, type DashboardScope,
+  type DashboardWaitingAsk, type DashboardWaitingSession, type DrawerContent, type DrawerTicketEntry,
+  type HubOption,
 } from './board.ts';
+import { ChartTipProvider } from './charts/index.ts';
 import { Drawer } from './Drawer.tsx';
 import { Filters } from './Filters.tsx';
 import { Agents } from './pages/Agents.tsx';
@@ -76,13 +77,11 @@ export function DashboardView({
   const activeScope = pageScope(page, savedScope);
   const [project, setProject] = useState('');
   const [drawer, setDrawer] = useState<DrawerContent>();
-  const [bubbleState, setBubbleState] = useState<{ content: BubbleContent; at: BubbleAnchor }>();
-  const [refreshToken, setRefreshToken] = useState(0);
+  const [refreshToken] = useState(0);
   const [width, setWidth] = useState(960);
 
   const rootRef = useRef<HTMLElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
-  const bubbleRef = useRef<HTMLDivElement>(null);
   const headingId = useId();
 
   useLayoutEffect(() => {
@@ -171,18 +170,13 @@ export function DashboardView({
     hub: activeScope === 'team' ? teamHub : undefined,
   }), [range, bounds, project, activeScope, teamHub]);
 
-  const hideBubble = useCallback(() => setBubbleState(undefined), []);
-  const showBubble = useCallback((content: BubbleContent, at: BubbleAnchor) => setBubbleState({ content, at }), []);
-  const bubble = useMemo<BubbleControl>(() => ({ show: showBubble, hide: hideBubble }), [showBubble, hideBubble]);
-
   const openPage = useCallback((next: DashboardPage, patch?: { agent?: string; scope?: DashboardScope }) => {
     setDrawer(undefined);
-    hideBubble();
     const update: Partial<Pick<ClientState, SavedKeys>> = { dashboardTab: next };
     if (patch?.scope) update.dashboardScope = patch.scope;
     save(update);
     if (scrollRef.current) scrollRef.current.scrollTop = 0;
-  }, [hideBubble, save]);
+  }, [save]);
 
   const handleRange = (next: DashboardRange) => save({ dashboardRange: next });
   const handleScope = (next: DashboardScope) => {
@@ -227,7 +221,6 @@ export function DashboardView({
     renderSessionMark,
     waitingAsks,
     waitingSessions,
-    bubble,
     refreshToken,
   };
 
@@ -237,11 +230,6 @@ export function DashboardView({
         : page === 'agents' ? <Agents {...pageProps} />
           : <Links {...pageProps} />;
 
-  const bubblePos = bubbleState ? {
-    left: Math.max(8, Math.min(bubbleState.at.x + 14, (typeof window !== 'undefined' ? window.innerWidth : 1200) - 296)),
-    top: Math.max(8, Math.min(bubbleState.at.y + 14, (typeof window !== 'undefined' ? window.innerHeight : 800) - 180)),
-  } : undefined;
-
   if (blocked) {
     return <main ref={rootRef} className="board board-blocked" aria-labelledby={headingId} tabIndex={-1} data-phone={phone || undefined}>
       <h1 id={headingId} className="shell-visually-hidden">大盘</h1>
@@ -249,75 +237,66 @@ export function DashboardView({
     </main>;
   }
 
-  return <main ref={rootRef} className="board" aria-labelledby={headingId} tabIndex={-1} data-phone={phone || undefined}>
-    <nav className="board-nav" aria-label="大盘">
-      <h1 id={headingId}>大盘</h1>
-      <div>
-        {dashboardPages.map(item => {
-          const badge = item.id === 'tickets' ? openTickets : item.id === 'agents' ? liveRuns : 0;
-          return <button
-            key={item.id}
-            type="button"
-            aria-current={page === item.id ? 'page' : undefined}
-            onClick={() => openPage(item.id)}
-          >
-            <NavIcon page={item.id} />
-            <span>{item.label}</span>
-            {badge > 0 && <small>{badge}</small>}
-          </button>;
-        })}
-      </div>
-    </nav>
-    <div className="board-main">
-      <Filters
-        page={page}
-        range={range}
-        project={project}
-        scope={activeScope}
-        hub={teamHub}
-        hubs={hubs}
-        teamHubs={teamHubOptions}
-        liveCount={liveRuns}
-        onRange={handleRange}
-        onProject={setProject}
-        onScope={handleScope}
-        onHub={handleHub}
-        onLive={() => openPage('agents')}
-      />
-      <div ref={scrollRef} className="board-scroll" onScroll={hideBubble}>
-        <div className="board-grid">
-          {cells === undefined && cellsError && <section className="tile" style={{ '--cols': 12 } as React.CSSProperties}>
-            <ErrorDetail>{cellsError}</ErrorDetail>
-          </section>}
-          {cells === undefined && !cellsError && (page === 'overview' || page === 'tickets') && <section className="tile" style={{ '--cols': 12 } as React.CSSProperties}>
-            <Loading what="AIHub 列表" />
-          </section>}
-          {pageView}
+  return <ChartTipProvider>
+    <main ref={rootRef} className="board" aria-labelledby={headingId} tabIndex={-1} data-phone={phone || undefined}>
+      <nav className="board-nav" aria-label="大盘">
+        <h1 id={headingId}>大盘</h1>
+        <div>
+          {dashboardPages.map(item => {
+            const badge = item.id === 'tickets' ? openTickets : item.id === 'agents' ? liveRuns : 0;
+            return <button
+              key={item.id}
+              type="button"
+              aria-current={page === item.id ? 'page' : undefined}
+              onClick={() => openPage(item.id)}
+            >
+              <NavIcon page={item.id} />
+              <span>{item.label}</span>
+              {badge > 0 && <small>{badge}</small>}
+            </button>;
+          })}
+        </div>
+      </nav>
+      <div className="board-main">
+        <Filters
+          page={page}
+          range={range}
+          project={project}
+          scope={activeScope}
+          hub={teamHub}
+          hubs={hubs}
+          teamHubs={teamHubOptions}
+          liveCount={liveRuns}
+          onRange={handleRange}
+          onProject={setProject}
+          onScope={handleScope}
+          onHub={handleHub}
+          onLive={() => openPage('agents')}
+        />
+        <div ref={scrollRef} className="board-scroll">
+          <div className="board-grid">
+            {cells === undefined && cellsError && <section className="tile" style={{ '--cols': 12 } as CSSProperties}>
+              <ErrorDetail>{cellsError}</ErrorDetail>
+            </section>}
+            {cells === undefined && !cellsError && (page === 'overview' || page === 'tickets') && <section className="tile" style={{ '--cols': 12 } as CSSProperties}>
+              <Loading what="AIHub 列表" />
+            </section>}
+            {pageView}
+          </div>
         </div>
       </div>
-    </div>
-    <Drawer
-      open={drawer}
-      now={now}
-      hubs={hubs}
-      waitingAsks={waitingAsks}
-      onClose={() => setDrawer(undefined)}
-      onBack={() => setDrawer(current => current?.back)}
-      onOpenTicket={openTicket}
-      onOpenSession={id => onOpenSession?.(id)}
-      onOpenWorkItem={onOpenWorkItem}
-      renderSessionMark={renderSessionMark}
-    />
-    <div ref={bubbleRef} className="bubble" hidden={!bubbleState} style={bubblePos}>
-      {bubbleState && <>
-        <strong>{bubbleState.content.title}</strong>
-        {bubbleState.content.rows.map((row, index) => <div key={index}>
-          <i style={row.color ? { background: `var(--${row.color})` } : undefined} />
-          <b>{row.value}</b>
-          <span>{row.label}</span>
-        </div>)}
-        {bubbleState.content.foot && <small>{bubbleState.content.foot}</small>}
-      </>}
-    </div>
-  </main>;
+      <Drawer
+        open={drawer}
+        now={now}
+        hubs={hubs}
+        waitingAsks={waitingAsks}
+        onClose={() => setDrawer(undefined)}
+        onBack={() => setDrawer(current => current?.back)}
+        onOpenTicket={openTicket}
+        onOpenSession={id => onOpenSession?.(id)}
+        onOpenWorkItem={onOpenWorkItem}
+        renderSessionMark={renderSessionMark}
+      />
+    </main>
+  </ChartTipProvider>;
 }

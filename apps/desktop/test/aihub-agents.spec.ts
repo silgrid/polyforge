@@ -109,7 +109,7 @@ async function openAgents(
     });
   });
   await page.goto('/');
-  await rail(page).getByRole('button', { name: 'AIHub', exact: true }).click();
+  await rail(page).getByRole('button', { name: '大盘', exact: true }).click();
   await expect(nav(page, '协作')).toHaveAttribute('aria-current', 'page');
   return () => reads;
 }
@@ -230,7 +230,7 @@ test('write to a teammate\'s agent: the picked session opens with them @-ed, bes
   await expect(box(page)).toHaveValue('先问一下进度');
   await expect(box(page)).toBeFocused();
 
-  await rail(page).getByRole('button', { name: 'AIHub', exact: true }).click();
+  await rail(page).getByRole('button', { name: '大盘', exact: true }).click();
   await write(page, '#12 的票管家').click();
   await chooser(page).getByRole('button', { name: /^Pi 历史/ }).click();
   await expect(chips(page)).toHaveText(['要联系的会话 · 未命名会话（王 · wang-mac）', '要联系的会话 · #12 的票管家（王 · wang-mac）']);

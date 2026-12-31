@@ -79,7 +79,7 @@ async function openRail(page: Page) {
   await page.getByRole('button', { name: /^会话导航/ }).click();
 }
 
-export async function openPage(page: Page, name: '工单入口' | '记忆' | '工作流' | '智能体' | 'AIHub') {
+export async function openPage(page: Page, name: '工单入口' | '记忆' | '工作流' | '智能体' | '大盘') {
   await openRail(page);
   await page.locator('#session-navigation').getByRole('button', { name, exact: true }).click();
 }
@@ -91,7 +91,7 @@ export async function openWorkItems(page: Page, section: '工单' | '任务' = '
 }
 
 export async function openDashboard(page: Page, tab: string) {
-  await openPage(page, 'AIHub');
+  await openPage(page, '大盘');
   await page.getByRole('navigation', { name: '大盘' }).getByRole('button', { name: new RegExp(`^${tab}`) }).click();
 }
 

@@ -33,7 +33,9 @@ export function agentDraftRoot(state: string, cwd: string): string | undefined {
   return undefined;
 }
 
-const contentOf = ({ builtin: _builtin, news: _news, fixed: _fixed, ...content }: Agent): Base => content;
+const contentOf = ({
+  builtin: _builtin, news: _news, fixed: _fixed, origin: _origin, shared: _shared, ...content
+}: Agent): Base => content;
 
 const trimmed = (content: AgentContent): AgentContent => ({ ...content, name: content.name.trim(), note: content.note.trim() });
 
@@ -253,5 +255,8 @@ export function createAgentDrafts<Principal>({ state, agents, store, start, arch
     return { id: create({ id: randomUUID(), ...settings, ...agentFields.prompt(input.prompt) }), name };
   }
 
-  return { read, versions: agents.versions, change, place, ensure: async (principal: Principal, id: unknown) => await draftChats.ensure(principal, id) };
+  return {
+    read, versions: agents.versions, shares: agents.shares, change, place,
+    ensure: async (principal: Principal, id: unknown) => await draftChats.ensure(principal, id),
+  };
 }

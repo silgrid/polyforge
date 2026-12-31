@@ -1,8 +1,5 @@
 export type { AgentContact } from './AgentsPage.tsx';
 export type {
-  BubbleAnchor,
-  BubbleContent,
-  BubbleControl,
   DashboardFilter,
   DashboardPage,
   DashboardPageProps,
