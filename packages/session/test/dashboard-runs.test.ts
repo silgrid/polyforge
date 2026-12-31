@@ -237,7 +237,7 @@ test('counts the five agent run kinds, excludes non-run sessions, and collapses 
   assert.equal(fbRow.worked, 6 * MIN);
 });
 
-test('erasing h2, h1, or h3 from an h1 -> h2 -> h3 handover chain still counts as one run', async t => {
+test('erasing the middle, head, or tail of a handover chain still counts as one run', async t => {
   const user = { kind: 'user' };
 
   async function buildAndErase(target: 'h1' | 'h2' | 'h3') {
