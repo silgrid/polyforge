@@ -1,5 +1,5 @@
 import { LANE_AGENT_FILE, errorText, scriptOf, type LaneAgent, type LaneEntry, type LaneFiles, type LaneHeader, type LaneStep } from '@polyforge/contract';
-import { parseAgent } from '@polyforge/workflow/model';
+import { parseAgent, splitHead } from '@polyforge/workflow/model';
 import { HttpError } from '../kit/requests/index.ts';
 export function versionText(value: string | undefined) {
   if (!value) return '版本未知'; return /^\d+$/.test(value) ? `v${value}` : value;
@@ -31,8 +31,7 @@ export function versionKeyLabel(key: string, versions: readonly VersionRecord[])
   return label ?? `sha256:${shortHash(hex)}`;
 }
 export function laneBodyText(md: string) {
-  const match = /^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/.exec(md);
-  return match ? md.slice(match[0].length) : md;
+  return splitHead(md)?.body ?? md;
 }
 export function laneBody(files: LaneFiles) {
   return laneBodyText(files['LANE.md'] ?? '');
@@ -63,6 +62,11 @@ export function runText(step: LaneStep): string {
 export { stepUsesSession } from '@polyforge/contract';
 export type ContentDiff = { name?: string; summary?: string; header: LaneHeader; body?: string; agent?: string; files: LaneFiles };
 export const agentAccess = { 'allow-all': '全部放行（默认）', look: '只看' } as const;
+export const piDefault = 'Pi 默认模型';
+const modelsText = (models?: readonly string[]) => {
+  if (!models) return '跟随主机';
+  return models.join('，再 ') || piDefault;
+};
 const text = (value: unknown) => value === undefined ? '未设置' : typeof value === 'string' ? value : JSON.stringify(value);
 function lineDiff(label: string, before: string, after: string) {
   if (before === after) return [];
@@ -83,7 +87,7 @@ function agentDiff(before = '', after = '') {
   const read = (md: string): LaneAgent => { try { return parseAgent(md); } catch { return { prompt: md }; } };
   const [old, now] = [read(before), read(after)];
   const change = (label: string, say: (agent: LaneAgent) => string) => say(old) === say(now) ? [] : [`启动智能体的${label}：${say(old)} → ${say(now)}`];
-  return [...change('模型', ({ models }) => models?.join('，再 ') || '跟随主机'), ...change('权限', ({ access }) => agentAccess[access ?? 'allow-all']),
+  return [...change('模型', ({ models }) => modelsText(models)), ...change('权限', ({ access }) => agentAccess[access ?? 'allow-all']),
     ...lineDiff('启动智能体的提示词', old.prompt, now.prompt)];
 }
 export function diffContent(before: ContentDiff, after: ContentDiff): string[] {

@@ -33,7 +33,7 @@ test('a project\'s own settings are changed on a phone, the start agent is only 
   await expect(note).toHaveValue('先跑测试');
   await expectFits(page);
   await note.fill('先跑测试，再开工');
-  await note.press('Enter');
+  await own(page).getByRole('button', { name: '保存', exact: true }).tap();
   await expect.poll(() => puts.length).toBe(1);
   await own(page).getByRole('button', { name: '步骤 merge', exact: true }).tap();
   await own(page).getByRole('switch', { name: '人工合并', exact: true }).tap();

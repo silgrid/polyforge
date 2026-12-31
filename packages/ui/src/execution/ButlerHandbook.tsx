@@ -27,7 +27,7 @@ export function ButlerHandbook({ cell, project }: { cell: string; project: strin
 
   return <Under label="手册内容"><SettingBlock className="butler-handbook">
     {!current ? <p role="status">正在读取手册…</p> : current.failure !== undefined ? <p className="pf-settings-error" role="alert">无法读取手册：{current.failure}</p>
-      : <textarea className="butler-handbook-text" aria-label="项目手册" value={text} rows={12}
+      : <textarea className="butler-handbook-text" aria-label="项目手册" value={text} rows={12} readOnly={state.busy}
         onChange={event => { setDraft(event.target.value); setState({}); }} />}
     <div className="butler-handbook-foot">
       {state.error ? <p className="pf-settings-error" role="alert">{state.error}</p> : <p className="pf-settings-muted" role="status">

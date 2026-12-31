@@ -379,7 +379,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
           <WorkflowPage key={connection?.key} blocked={dataBlocked} lanes={pageLanes} registerUnsaved={registerRefreshParticipant}
             workspaces={scopeWorkspaces} configure={dataConnectionAction} runs={{ status: workLabels.workStatus, onOpen: openRun }}
             ensureSession={connection ? request => call(transport, 'ensureWorkflowSession', { key: connection.key, ...request }) : undefined}
-            settings={{ readProjects, catalogs: workstationSettings.harnessCatalogs,
+            settings={{ readProjects, settingsOpen: Boolean(settings), catalogs: workstationSettings.harnessCatalogs,
               hostModels: workstationSettings.tiers?.find(tier => tier.id === 'default')?.candidates,
               onOpenConnections: () => openSettings('models', { section: 'auth' }), onOpenProject: (cell, project) => openSettings('projects', { cell, project }) }}
             addToDraft={connection ? (sessionId, text) => updateSessionComposer(connection.key, sessionId, current =>

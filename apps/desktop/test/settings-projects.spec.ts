@@ -494,7 +494,16 @@ test('项目手册 opens under its row, whole in view and nothing above it moved
   await expect(shared.getByRole('button', { name: '收起', exact: true })).toBeInViewport();
   await page.screenshot({ path: test.info().outputPath('settings-handbook.png') });
   await text.fill('# polyforge 票管家项目手册\n清理前先列编号。');
+  let release = () => {};
+  const held = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/api/butler/handbook*', async route => {
+    if (route.request().method() !== 'GET') await held;
+    await route.fallback();
+  });
   await book.getByRole('button', { name: '保存', exact: true }).click();
+  await expect(book.getByRole('status')).toHaveText('正在保存…');
+  await expect(text).not.toBeEditable();
+  release();
   await expect(book.getByRole('status')).toHaveText('已保存，票管家下次启动时生效');
   const saved = await (await page.request.get('/__fixture/butler')).json() as Record<string, unknown>[];
   expect(saved.flatMap(write => write.handbook ? [write.handbook] : [])).toEqual([

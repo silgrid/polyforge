@@ -24,6 +24,9 @@
 .wf-page .wf-agent > .wf-own-set { padding: 0; }
 .wf-page .wf-own-set :is(p, h3) { margin: 0; color: inherit; font-size: inherit; font-weight: inherit; }
 .wf-page .wf-own-steps { display: grid; gap: 8px; }
+.wf-page .wf-own-note-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 6px; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.wf-agent-file { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.wf-page .wf-own-set .wf-own-failed { color: var(--red); }
 .wf-page .wf-own-set:not([data-phone]) .pf-set-under > .pf-set-block { padding-inline-start: 32px; }
 .wf-page[data-phone] .wf-agent > :not(.wf-own-set), .wf-page[data-phone] .wf-own-set :is(.pf-set-row, .pf-set-under .pf-set-row) { padding-inline: 12px; }
 .wf-page[data-phone] .wf-own-set .pf-fold > .pf-set-row:has(> button.pf-fold-name) { padding-inline-end: 40px; }

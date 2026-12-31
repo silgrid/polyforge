@@ -430,7 +430,7 @@ workflow: press 「编辑」, or 「克隆并编辑」 for a built-in one.
 It is saved with the workflow, so 「历史版本」 shows what changed in it and can bring an
 older one back.
 
-「按项目单独设置」 below it is for one project on this host. Choose the project, then:
+「按项目单独设置」 below it is for one project on this host; the editing page leaves it out. Choose the project, then:
 
 - **补充说明** is added after the prompt, for a built-in workflow too; it counts from the
   agent's next start.
@@ -438,7 +438,8 @@ older one back.
 - **步骤**: choose a step to set its models and parameters, to skip it, or, on the merge
   step, to have a person merge. New runs use it.
 
-Each change is saved at once and is no part of the workflow's versions. Runs without a
+The note is saved by its 「保存」 button, every other change at once; none is part of the
+workflow's versions. If one could not be saved, the project's row says which and why. Runs without a
 ticket use these settings too. 「不再单独设置」 puts the project back on the defaults. A
 phone changes these as well; it only reads the start agent. A project whose settings
 have a mistake is mended on its own page: 「到概况里修」.
