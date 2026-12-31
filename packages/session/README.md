@@ -59,6 +59,7 @@ not a request. No new network operation is mounted here. Session refusals are
   its harness does not start on it. Dropping a draft never saved erases it, deleting the agent erases all of them.
 - `src/timer-times.ts` computes the next fire time and the latest due time for a daily, weekday or fixed-hour interval schedule in an IANA time zone using `Intl`, shifting missing DST times forward by the gap and firing repeated times once.
 - `src/agent-timers.ts` stores each agent's scheduled timers in `<state>/agent-timers.json`, validates edits, runs the 10-second check on startup (`stopTimers` halts it first on shutdown), skips late or unfinished runs with their reasons, and delivers on-duty timers ahead of letters across handover and restart.
+- `src/dashboard/` (`project.ts`, `records.ts`, `runs.ts`, `turns.ts`, `timers.ts`, `quota.ts`) aggregates session runs, handover chains, turn timelines, timer runs, account quotas and session-to-project attribution on demand from `SessionStore`, live hosts and `<state>/turns/*.jsonl`.
 - `skills` (`src/skills.ts`) serves the seven bundled skills — five editable and two fixed
   (`polyforge`, `polyforge-feedback`) — plus custom skills created by the owner, with `<state>/skills.json`
   holding each one's `using`, `versions[]` (`text`, plus `name` and `when` for custom skills), `official`
