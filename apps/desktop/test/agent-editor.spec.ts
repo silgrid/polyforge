@@ -283,6 +283,7 @@ test('leaving loses nothing: the draft is listed, with its conversation, after a
 
 test('an agent of one\'s own is changed in its draft, which 编辑 opens again; one only looked at is not listed', async ({ page }) => {
   await open(page);
+  const sent = changes(page);
   await row(page, '整理发布说明').click();
   for (const name of ['消息条数', '文件大小（MB）'] as const) await expect(line(page, name)).toBeVisible();
   await expect(detail(page).getByRole('textbox')).toHaveCount(2);
@@ -298,11 +299,13 @@ test('an agent of one\'s own is changed in its draft, which 编辑 opens again; 
   await head(page, '返回列表').click();
   await expect(unsaved(page).getByRole('group')).toHaveText(['整理发布说明修改继续编辑丢弃']);
   await expect(detail(page).getByText('分两组写。')).toBeVisible();
+  await expect.poll(async () => (await drafts(page))[0].prompt).toBe('分三组写。');
   await button(page, '编辑').click();
   await expect(box(page, '提示词')).toHaveValue('分三组写。');
   await head(page, '保存').click();
   await expect(detail(page).getByText('分三组写。')).toBeVisible();
   await expect(row(page, '整理发布说明')).toHaveAttribute('aria-pressed', 'true');
+  expect(sent.filter(({ action }) => action === 'draft')).toHaveLength(3);
 });
 
 test('discarding asks once, from the list and from the editor; deleting an agent says its draft goes too', async ({ page }) => {
