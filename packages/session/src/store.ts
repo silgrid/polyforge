@@ -3,7 +3,7 @@ import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readF
   truncateSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import { RunsScope, contextUsage, firstWords, handoverPrompt, harnessLabel, isCandidateHarness, isRunID, namedBy, readLetter, readPicks, usageStats, validWorkItem, workflowIdPattern } from '@polyforge/contract';
-import type { CandidateHarness, ContextUsage, HarnessPicks, SubagentRun, SubagentWorktree, ToolArgs, ToolDiff, UsageStats, WorkflowSessionKey } from '@polyforge/contract';
+import type { CandidateHarness, ContextUsage, HarnessPicks, ModelRef, SubagentRun, SubagentWorktree, ToolArgs, ToolDiff, UsageStats, WorkflowSessionKey } from '@polyforge/contract';
 import { object as record } from '@polyforge/contract';
 import { errorText, failure, utf8Prefix } from '@polyforge/kernel';
 import { isProfile, isProject } from '@polyforge/workspace';
@@ -182,6 +182,8 @@ const noticeMark = Buffer.from('"message":{"role":"notice"');
 const isRound = (row: Entry): row is Extract<Entry, { message: unknown }> & { message: MessageProjection } => 'message' in row && row.message.role === 'user';
 const roundOpener = (row: Entry) => 'message' in row && (isRound(row) ||
   (row.message.role === 'notice' && row.message.source !== 'compaction' && row.message.source !== 'error')) ? row.message : undefined;
+const rowModel = (row: Entry): ModelRef | undefined => 'message' in row && row.message.role === 'assistant' && row.message.model
+  ? { id: row.message.model, provider: row.message.provider } : undefined;
 const turnTextLimit = 800;
 const toolKeyMark = Buffer.from('"tool":{"type":"tool","toolKey":"');
 function toolKeyOf(line: Buffer): string | undefined {
@@ -602,6 +604,24 @@ export class SessionStore {
       return false;
     }));
     return asked;
+  }
+
+  hasReply(id: string): boolean {
+    return this.newest(id, row => 'tool' in row ? true : rowModel(row)) !== undefined;
+  }
+
+  replyModel(id: string): ModelRef | undefined {
+    const model = this.newest(id, rowModel);
+    return model && (this.sessions.get(id)!.harness === 'pi' ? model : { id: model.id });
+  }
+
+  private newest<T>(id: string, read: (row: Entry) => T | undefined): T | undefined {
+    let found: T | undefined;
+    withFile(this.historyFile(id), fd => fd !== undefined && linesBackward(fd, line => {
+      found = read(parseRow(line));
+      return found === undefined;
+    }));
+    return found;
   }
 
   turns(id: string): { entryId: string; text: string; requestId?: string }[] {

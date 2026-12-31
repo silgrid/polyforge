@@ -153,7 +153,7 @@ export function SessionList({ state, end }: { state: ReturnType<typeof useSessio
         <SessionIcon name="output" />{unseen && <span className="session-jump-unseen" aria-hidden="true" />}</button>
       {turns.length > 0 && <TurnRail turns={turns} seeking={scroll.seeking} targetPrefix={turnPrefix} rail={rail} thread={thread} follow={scroll.follow} track={scroll.trackTurn}
         ticketInputs={ticketInputs} members={members} onJump={scroll.goToTurn} />}
-      {panel && <SessionRunningDetail key={panel.taskId} transport={transport} connectionKey={key} sessionId={id}
+      {panel && <SessionRunningDetail catalogModels={catalogModels} key={panel.taskId} transport={transport} connectionKey={key} sessionId={id}
         harness={detailCard?.harness ?? known} readOnly={state.record || beforeLine} task={panel} args={shownStarted ? undefined : detailCard?.args} result={detailCard?.agent?.result}
         steering={state.composer.steering?.[panel.taskId]} onSteering={update => state.updateComposer(current => ({ ...current,
           steering: { ...current.steering, [panel.taskId]: update(current.steering?.[panel.taskId] ?? noSteering) } }))}

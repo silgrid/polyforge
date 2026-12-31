@@ -174,8 +174,8 @@ export function sessionPages({ sessions, events, workspaces, workspacePlaces, fi
     const from = contextRoute ? url.searchParams.get('from') ?? undefined : undefined;
     const tail = Number(url.searchParams.get('tail') ?? '50');
     if ((contextRoute && !validId(before)) || (from !== undefined && !validId(from)) || !Number.isInteger(tail) || tail < 1 || tail > 200) throw new HttpError(400, 'Invalid history page.');
-    return compressedJson(req, res, 200, { sessionId: id, before, context: store.history(id, tail, before ?? undefined, from),
-      ...(contextRoute ? {} : { turns: store.turns(id) }) });
+    const page = contextRoute ? { context: store.history(id, tail, before ?? undefined, from) } : sessions.pageHistory(id, tail);
+    return compressedJson(req, res, 200, { sessionId: id, before, ...page });
   }
 
   async function agent(call: PageCall) {

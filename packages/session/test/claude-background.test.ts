@@ -257,3 +257,26 @@ test('a Claude sub-agent\'s own session from its sidecar: prompt, words and call
   }
   await assert.rejects(claudeBackgroundTranscript('00000000-0000-4000-8000-000000000000', agentId, undefined, config), { httpStatus: 404 });
 });
+
+test('a Claude sub-agent\'s last reply gives its model and effort, also one that only calls a tool', opts, async t => {
+  const { dir } = await root(t);
+  const config = join(dir, 'claude');
+  const sessionId = '6f964271-5e25-44da-a2b1-61ed6e717588';
+  const said = (model: string, effort?: string) =>
+    ({ type: 'assistant', effort, message: { role: 'assistant', model, content: [{ type: 'text', text: '好。' }] } });
+  const called = (model: string, effort?: string) =>
+    ({ type: 'assistant', effort, message: { role: 'assistant', model, content: [{ type: 'tool_use', id: 'toolu_r', name: 'Read', input: {} }] } });
+  const lastReply = async (...rows: object[]) => {
+    await sidecar(config, sessionId, rows);
+    return (await claudeBackgroundTranscript(sessionId, agentId, 1, config)).context.lastReply;
+  };
+  const opus = { model: { id: 'claude-opus-5-6' }, effort: 'high' };
+  const apiError = said('<synthetic>');
+
+  assert.equal(await lastReply({ type: 'user', message: { role: 'user', content: '查。' } }), undefined);
+  assert.equal(await lastReply(apiError), undefined);
+  assert.deepEqual(await lastReply(called('claude-opus-5-6', 'high')), opus);
+  assert.deepEqual(await lastReply(said('claude-opus-5-6', 'high'), called('claude-sonnet-5', 'low')), { model: { id: 'claude-sonnet-5' }, effort: 'low' });
+  assert.deepEqual(await lastReply(said('claude-opus-5-6', 'high'), said('claude-haiku-4-5')), { model: { id: 'claude-haiku-4-5' } });
+  assert.deepEqual(await lastReply(said('claude-opus-5-6', 'high'), apiError), opus);
+});

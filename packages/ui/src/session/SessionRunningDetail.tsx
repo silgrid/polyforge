@@ -1,10 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent, PointerEvent } from 'react';
 import { backgroundId } from '@polyforge/contract';
-import type { BackgroundTask, ToolArgs } from '@polyforge/contract';
+import type { CatalogModel, BackgroundTask, ToolArgs } from '@polyforge/contract';
 import { CommandOutcomeUnknown, errorText, randomUuid, WriteRefused } from '@polyforge/contract';
 import type { BackgroundOutput, Session, Transport } from '@polyforge/contract';
-import { harnessLabel } from '@polyforge/contract';
+import { effortLabel, harnessLabel } from '@polyforge/contract';
+import { modelDisplay } from '../models/model-label.ts';
 import { HarnessMark } from './HarnessIcon.tsx';
 import type { StartedWork } from './StartedSessions.tsx';
 import { readSession, startedStates, tellSession } from './started-session.ts';
@@ -359,10 +360,11 @@ function placeDetail(box: HTMLElement, list?: Element | null) {
   clipToPanes(box);
 }
 
-export function SessionRunningDetail({ transport, connectionKey, sessionId, harness, readOnly, task, started, args, result, relay, steering = noSteering, onSteering, onClose, onOpenCard, onOpenSession, onActivity }: {
+export function SessionRunningDetail({ catalogModels, transport, connectionKey, sessionId, harness, readOnly, task, started, args, result, relay, steering = noSteering, onSteering, onClose, onOpenCard, onOpenSession, onActivity }: {
   transport: Transport;
   connectionKey: string;
   sessionId: string;
+  catalogModels: readonly CatalogModel[];
   harness: Session['harness'];
   readOnly: boolean;
   task: BackgroundTask;
@@ -467,6 +469,10 @@ export function SessionRunningDetail({ transport, connectionKey, sessionId, harn
   }
 
   const own = { key: connectionKey, id: task.taskId };
+  const lastReply = transcript?.lastReply;
+  const effort = lastReply?.effort && effortLabel(lastReply.effort);
+  const modelLine = lastReply && <span className="session-running-detail-model">
+    {[modelDisplay(catalogModels, lastReply.model).name, effort].filter(Boolean).join(' · ')}</span>;
   const said = started ? transcript?.rows.flatMap(row => row.kind === 'message' ? [row.message] : []) ?? [] : [];
   const from = task.startedAt ?? said.findLast(message => message.role === 'user' && message.timestamp)?.timestamp;
   const kindProfile = profile ?? (typeof args?.subagent_type === 'string' && args.subagent_type ? args.subagent_type : args ? 'general-purpose' : undefined);
@@ -502,6 +508,7 @@ export function SessionRunningDetail({ transport, connectionKey, sessionId, harn
         <span className="session-running-detail-status" data-status={started?.state === 'ended' ? undefined : task.status} data-activity={started?.state}>
           {started ? startedStates[started.state] : agentLabel[task.status]}</span>
         <span className="session-running-detail-time">{elapsed(from, started && !running ? said.at(-1)?.timestamp ?? now : endedAt ?? now)}</span>
+        {!phone && modelLine}
         {(jump || onOpenSession || running && !agent && !readOnly) && <span className="session-running-detail-actions">
           {running && !agent && !readOnly && <button type="button" className="session-running-detail-action" title="停止任务"
             disabled={stop !== 'idle' || confirming} onClick={() => { setStopError(''); setConfirming(true); }}>
@@ -511,6 +518,7 @@ export function SessionRunningDetail({ transport, connectionKey, sessionId, harn
           {onOpenSession && <button type="button" className="session-running-detail-action" onClick={onOpenSession}>打开完整会话</button>}
         </span>}
       </div>
+      {phone && modelLine}
       <button type="button" className="session-running-detail-icon" aria-label="关闭详情" title="关闭详情" onClick={onClose}>
         <SessionIcon name="close" />
       </button>

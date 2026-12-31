@@ -1,11 +1,12 @@
 // carries: packages/session/src/service/model-chain.ts, packages/session/src/service/pages.ts, packages/session/src/service/turns.ts
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import type { AgentModel } from '@polyforge/contract';
+import type { AgentModel, HarnessPicks } from '@polyforge/contract';
 import { allowAll, sessions, type Adapter, type Harness, type RuntimeInput, type Session } from '../index.ts';
 import { saveAgent } from '../../../test/fixtures/agents.ts';
 import { eventually, later } from '../../../test/fixtures/teardown.ts';
@@ -19,12 +20,20 @@ async function world(t: TestContext, ...models: AgentModel[]) {
   later(t, () => rmSync(root, { recursive: true, force: true, maxRetries: 5 }));
   const missing = new Set<Harness>(), live = new Map<string, RuntimeInput['onEvent']>();
   let account = 'one';
-  const w = { ready: Promise.resolve(true) };
+  const w = { ready: Promise.resolve(true), observed: {} as HarnessPicks };
   const adapter = (harness: Harness): Adapter => ({ available: async () => !missing.has(harness) && await w.ready, account: () => ({ key: account, name: account }),
     accessCapability: async () => ({ refusal: () => undefined }),
     catalog: async () => ({ models: ['big', 'small', 'other'].map(id => ({ id, name: id, efforts: ['high'] })) }),
     async start({ id, onEvent, onExit }) {
-      return { async prompt() { onEvent({ type: 'agent_start' }); live.set(id, onEvent); }, async deliver() {}, async configure() {}, close() { setImmediate(() => onExit()); },
+      return {
+        options: () => ({ ...w.observed, busy: false }),
+        async prompt() {
+          onEvent({ type: 'agent_start' });
+          live.set(id, onEvent);
+        },
+        async deliver() {},
+        async configure() {},
+        close() { setImmediate(() => onExit()); },
         async abort() { onEvent({ type: 'prompt_error', errorMessage: 'Request was aborted.' }); onEvent({ type: 'agent_settled', aborted: true }); } };
     } }) as Adapter;
   const service = sessions({ state: join(root, 'state'), workspace: root,
@@ -37,6 +46,7 @@ async function world(t: TestContext, ...models: AgentModel[]) {
   return Object.assign(w, { service, missing, row, command, use(name: string) { account = name; },
     async open() { return (await service.ensure(user, { agent, cwd: root })).sessionId; },
     async ask(id: string) { await command(id, { type: 'prompt', message: '看改动' }); await eventually(() => assert.ok(live.has(id))); },
+    emit(id: string, event: Parameters<RuntimeInput['onEvent']>[0]) { live.get(id)!(event); },
     fail(id: string, errorMessage: string, more = {}) { live.get(id)!({ type: 'prompt_error', errorMessage, ...more }); live.get(id)!({ type: 'agent_settled' }); },
     /** The model the next session of the agent starts with. */
     async first(access?: Session['access']) {
@@ -45,6 +55,42 @@ async function world(t: TestContext, ...models: AgentModel[]) {
       return [harness, requested?.model];
     } });
 }
+
+test('the last reply of a session gives its model and effort, also one that only calls a tool', T, async t => {
+  const w = await world(t, { ...big, effort: 'high' });
+  const { store } = w.service;
+  const id = await w.open();
+  const lastReply = (at = id) => w.service.pageHistory(at, 50).lastReply;
+  const call = () => w.emit(id, { type: 'tool_execution_start', toolCallId: randomUUID(), toolName: 'Read', args: {} });
+  const say = (model: string) => w.emit(id, { type: 'message_end', message: { role: 'assistant', model, content: '好。' } });
+  w.observed = { model: { id: 'big' }, effort: 'low' };
+  await w.ask(id);
+  assert.equal(lastReply(), undefined, 'nothing answered yet');
+  say('<synthetic>');
+  assert.equal(lastReply(), undefined, 'an API error is no reply');
+  call();
+  assert.deepEqual(lastReply(), { model: { id: 'big' }, effort: 'low' });
+  say('big');
+  w.observed = { model: { id: 'small' } };
+  for (let calls = 0; calls < 60; calls++) call();
+  assert.deepEqual(lastReply(), { model: { id: 'small' }, effort: 'high' });
+
+  say('small');
+  for (let calls = 0; calls < 60; calls++) call();
+  say('<synthetic>');
+  w.emit(id, { type: 'agent_settled' });
+  assert.deepEqual(lastReply(), { model: { id: 'small' }, effort: 'high' });
+
+  const next = store.create('claude', w.service.state, { requested: { effort: 'max' } });
+  store.update(next, { continues: id });
+  assert.equal(lastReply(next.id), undefined, 'what another harness answered is not its own');
+  store.append(next.id, { role: 'assistant', model: 'claude-opus-5-6', provider: 'claude', content: '好。' });
+  assert.deepEqual(lastReply(next.id), { model: { id: 'claude-opus-5-6' }, effort: 'max' });
+
+  const pi = store.create('pi', w.service.state);
+  store.append(pi.id, { role: 'assistant', model: 'glm', provider: 'a', content: '好。' });
+  assert.deepEqual(lastReply(pi.id), { model: { id: 'glm', provider: 'a' } });
+});
 
 /** Each as its harness, or the host in its place, says it. */
 const own = {

@@ -232,6 +232,21 @@ test('in 后台 each started session is one line: the mark of its Harness, and h
   }
 });
 
+test('a started session shows its model and effort only after its first reply', async ({ page }) => {
+  expect((await page.request.post('/__fixture/reset', { data: spawnWorld() })).ok()).toBe(true);
+  await signIn(page);
+  await row(page, '修登录超时 Claude Code').click();
+  await button(page).click();
+  await work(page).getByRole('button', { name: /^手机宽度跑测试/ }).click();
+  await expect(panel(page).getByRole('region', { name: '任务' })).toContainText('npm test');
+  const model = panel(page).locator('.session-running-detail-model');
+  await expect(model).toHaveCount(0);
+  const history = { type: 'tool', toolKey: '5b1f0f6e-7a1f-4f3e-9d55-0c8a2f7b1e10', toolName: 'Bash', args: { command: 'npm ci' } };
+  const lastReply = { model: { id: 'codex-test' }, effort: 'medium' };
+  expect((await page.request.post('/__fixture/emit', { data: { id: tests, history, lastReply } })).ok()).toBe(true);
+  await expect(model).toHaveText('codex-test · 中', afterListPoll);
+});
+
 test('a started session opens in a panel over the one that started it: task, steps, state and time; it is told more there, and opens whole', async ({ page }) => {
   const world = spawnWorld(), began = { type: 'tool', toolKey: '5b1f0f6e-7a1f-4f3e-9d55-0c8a2f7b1e09', toolName: 'Bash', args: { command: 'npm ci' }, ended: true, isError: false, output: 'added 12 packages' }, ended = began;
   world.sessions.find(({ id }) => id === tests)!.context.push(began, ended);

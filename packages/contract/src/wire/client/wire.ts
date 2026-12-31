@@ -1,7 +1,7 @@
 import { backgroundId, contextUsage, isCandidateHarness, messageImageTypes, subagentWorktree, waitingTaskLimit } from '../../index.ts';
 import type { BackgroundTask, SubagentRun, SubagentWorktree, ToolArgs, ToolDiff, WaitingTask } from '../../index.ts';
 import type { AskedQuestion, Dialog, Event, HistoryImage, HistoryNotice, HistoryTool, Message, ToolDetail } from './contract.ts';
-import type { BackgroundOutput, BackgroundTranscript, TranscriptRow } from './contract.ts';
+import type { BackgroundOutput, BackgroundTranscript, LastReply, TranscriptRow } from './contract.ts';
 import type { SubagentWorktreeState, WorktreeChanges } from './contract.ts';
 
 export const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -282,6 +282,7 @@ export function backgroundTranscript(value: unknown, agentId: string): Backgroun
   }
   const { subagentType } = response;
   return { rows, hasMore: context.hasMore === true || context.messages.length > 200,
+    ...(context.lastReply !== undefined && { lastReply: context.lastReply as LastReply }),
     ...(typeof subagentType === 'string' && /^[A-Za-z0-9][\w.-]{0,63}$/.test(subagentType) ? { subagentType } : {}) };
 }
 

@@ -107,6 +107,8 @@ test('a stop signals only the recorded running process of this session, checked 
 
 const transcript = (agentId: string) => [
   { type: 'session', version: 3, id: agentId, timestamp: '2026-12-01T10:54:35.755Z', cwd: '/work' },
+  { type: 'thinking_level_change', thinkingLevel: 'low' },
+  { type: 'thinking_level_change', thinkingLevel: 'high' },
   { type: 'model_change', id: 'a', parentId: null, provider: 'f', modelId: 'm' },
   { type: 'message', id: 'b', parentId: 'a', message: { role: 'system', content: '', sections: { preamble: 'You are pi' } } },
   { type: 'message', id: 'c', parentId: 'b', message: { role: 'user', content: [{ type: 'text', text: 'list the dir' }], timestamp: 1796122475781 } },
@@ -114,7 +116,7 @@ const transcript = (agentId: string) => [
     { type: 'toolCall', id: 'call-1', name: 'ls', arguments: { path: '.', token: 'secret-value' } }], provider: 'f', model: 'm', timestamp: 1796122475788 } },
   { type: 'message', id: 'e', parentId: 'd', message: { role: 'toolResult', toolCallId: 'call-1', toolName: 'ls', content: [{ type: 'text', text: 'a\nb' }], isError: false } },
   { type: 'message', id: 'f', parentId: 'e', message: { role: 'assistant', content: [{ type: 'text', text: 'done listing' }], provider: 'f', model: 'm' } },
-  { type: 'message', id: 'g', parentId: 'f', message: { role: 'assistant', content: [{ type: 'toolCall', id: 'call-2', name: 'read', arguments: { path: 'x' } }] } },
+  { type: 'message', id: 'g', parentId: 'f', message: { role: 'assistant', content: [{ type: 'toolCall', id: 'call-2', name: 'read', arguments: { path: 'x' } }], provider: 'f', model: 'fallback' } },
 ].map(line => JSON.stringify(line)).join('\n') + '\n';
 
 test('a background sub-agent\'s own session reads as the history projects it: prompts, replies and its tool calls', async t => {
@@ -127,7 +129,7 @@ test('a background sub-agent\'s own session reads as the history projects it: pr
   await writeFile(join(dir, 'agent.json'), JSON.stringify({ agentId, sessionId, subagentType: 'explore', status: 'completed' }));
   const all = await piBackgroundTranscript(sessionId, agentId);
   assert.equal(JSON.stringify(all).includes('secret-value'), false);
-  assert.deepEqual(all, { agentId, subagentType: 'explore', context: { hasMore: false, messages: [
+  assert.deepEqual(all, { agentId, subagentType: 'explore', context: { lastReply: { model: { id: 'fallback', provider: 'f' }, effort: 'high' }, hasMore: false, messages: [
     { role: 'user', content: [{ type: 'text', text: 'list the dir' }], timestamp: 1796122475781 },
     { role: 'assistant', content: [{ type: 'text', text: 'checking' }], model: 'm', provider: 'f', timestamp: 1796122475788 },
     { type: 'tool', toolName: 'ls', args: { path: '.' }, ended: true, isError: false },
