@@ -155,7 +155,7 @@ gate_merge_results() {
   done < <(awk -F '\t' '$1 == "item"' "$GATE_TABLE")
 }
 
-# A flaky item stays flaky: under the record's name a later release gate would take it for a pass.
+# A flaky item stays flaky: under the record's name a later strict gate or release check would take it for a pass.
 gate_reuse_stage() {
   local g=$1 rec=$2
   mkdir -p "$GATE_OUT/results"

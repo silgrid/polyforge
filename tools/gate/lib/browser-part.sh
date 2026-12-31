@@ -6,7 +6,7 @@ browser_specs() {
   [[ -n ${VERIFY_LAST:-} ]] || return 1
   a=$(sed -n 's/^commit\t//p' "$VERIFY_LAST")
   IFS=$'\t' read -r _ _ rc log from < <(grep -P '^item\tG8\.test-browser\t' "$VERIFY_LAST") || return 1
-  [[ $from != flaky || ${GATE_RELEASE:-0} == 0 ]] || return 1
+  [[ $from != flaky || ${GATE_STRICT:-0} == 0 ]] || return 1
   while IFS= read -r f; do
     [[ " $(verify_hits "$f") " == *' test-browser '* ]] || continue
     # Playwright reads a file argument as a regular expression.
