@@ -5,7 +5,8 @@ set -uo pipefail
 export RELEASE_HEAVY_LOCK=${RELEASE_HEAVY_LOCK:-$GATE_OUT/heavy.lock}
 export VERIFY_PARALLEL_MAX_LOAD=${VERIFY_PARALLEL_MAX_LOAD:-$(( $(nproc) * 3 / 2 ))}
 # in that fallback Playwright would count the CPUs the other lanes leave idle, and take one worker
-export VERIFY_BROWSER_WORKERS=${VERIFY_BROWSER_WORKERS:-8}
+export VERIFY_BROWSER_WORKERS=${VERIFY_BROWSER_WORKERS:-16}
+export CLIENT_BROWSER_LATE_AFTER="$GATE_OUT/results/.lane.g2:$GATE_OUT/results/.lane.g365"
 # shellcheck source=../../release/lib/env-settings.sh
 . tools/release/lib/env-settings.sh
 # shellcheck source=../../release/lib/common.sh

@@ -4,7 +4,29 @@ set -uo pipefail
 unset VERIFY_REUSE VERIFY_ONLY VERIFY_PARALLEL VERIFY_PARALLEL_MAX_LOAD VERIFY_BROWSER_WORKERS
 HERE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 T=$(mktemp -d) || exit 1
-trap 'rm -rf "$T"' EXIT
+channel_pid=''
+channel_tree() {
+  local child
+  for child in $(pgrep -P "$1"); do
+    channel_tree "$child"
+  done
+  echo "$1"
+}
+cleanup() {
+  trap '' INT TERM
+  if [[ -n $channel_pid ]]; then
+    local -a pids
+    mapfile -t pids < <(channel_tree "$channel_pid")
+    kill -TERM "${pids[@]}" 2> /dev/null
+    sleep 1
+    kill -KILL "${pids[@]}" 2> /dev/null
+    wait "$channel_pid" 2> /dev/null
+  fi
+  rm -rf "$T"
+}
+trap cleanup EXIT
+trap 'exit 143' TERM
+trap 'exit 130' INT
 cp "$HERE/../../gate/release-public.pem" "$T/baseline-public.pem" || exit 1
 cat > "$T/release.env" <<CFG
 PF_RELEASE_PUBLIC_KEY=$T/baseline-public.pem
@@ -28,6 +50,9 @@ mkdir -p "$T/fakebin"
 printf '#!/bin/sh\necho "docker $*" >> "%s/docker-calls"\nexit 1\n' "$T" > "$T/fakebin/docker"
 chmod +x "$T/fakebin/docker"
 export PATH=$T/fakebin:$PATH
+mkdir "$T/dev-channel"
+TMPDIR="$T/dev-channel" bash "$HERE/channel/dev-channel-test.sh" > "$T/dev-channel.log" 2>&1 &
+channel_pid=$!
 pass=0 fail=0
 ok() {
   local name=$1 rc
@@ -1165,8 +1190,6 @@ ok '门 2 的共享 AIHub 检查：存档、部署包、镜像 ID、manifest dig
   bash "$HERE/channel/aihub-trust-test.sh"
 ok '频道流水线：stage → rehearse → publish-vm → prune-vm（fake VM：强制命令、覆盖拒绝、后检查失败回退 exit 10、续跑、revert、ledger）；只发主页（dry-run diff、发布、无变化、快照回退、拒绝非主页）' \
   bash "$HERE/channel/pipeline-test.sh"
-ok 'dev-publish：从 5 件读版本并校验新于频道、签名、install-mac-dev.sh 渲染、假 VM 全流水线与不写发布状态' \
-  bash "$HERE/channel/dev-channel-test.sh"
 ok 'vm/ 的脚本语法（provision、vm-check、remote-provision、pf-channel-ssh）' bash -c '
   for f in "$1"/provision.sh "$1"/vm-check.sh "$1"/files/remote-provision.sh "$1"/lib/dummy-items.sh; do bash -n "$f" || exit 1; done
   sh -n "$1/files/pf-channel-ssh" && python3 -I -c "import ast,sys; ast.parse(open(sys.argv[1]).read())" "$1/files/pf-channel" || exit 1
@@ -2197,6 +2220,17 @@ cat > "$VS/bin/npm" <<'SH'
 # fake npm: --version; ci installs a node_modules (electron, playwright); build:web writes a page; VS/fail names failures
 [[ $1 == --version ]] && { echo 11.0.0; exit 0; }
 echo "npm $* @ $PWD" >> "$VS/calls"
+if [[ $2 == test:browser && -n ${SLOT_TEST:-} ]]; then
+  IFS=: read -ra files <<< "$CLIENT_BROWSER_LATE_AFTER"
+  for file in "${files[@]}"; do
+    until [[ -f $file ]]; do
+      (( SECONDS < 10 )) || exit 1
+      sleep 0.05
+    done
+  done
+  echo "$CLIENT_BROWSER_LATE_AFTER" > "$SLOT_TEST/received"
+  cut -f1 "$SLOT_TEST/exit-codes.tsv" > "$SLOT_TEST/finished"
+fi
 if [[ $1 == ci ]]; then
   mkdir -p node_modules/electron/dist node_modules/playwright node_modules/playwright-core
   printf '#!/bin/sh\n' > node_modules/electron/dist/electron && chmod +x node_modules/electron/dist/electron
@@ -2222,6 +2256,36 @@ chmod +x "$VS/bin/"*
 : > "$VS/fail"
 (cd "$FW/w/source" && env VS="$VS" "$VS/bin/npm" ci > /dev/null)
 mkdir -p "$FW/w/source/apps/desktop/node_modules" && ln -s ../../../node_modules/electron "$FW/w/source/apps/desktop/node_modules/electron"
+browser_wait_case() {
+  set -e
+  local mode=$1
+  shift
+  export VERIFY_OUT="$T/slots-$mode"
+  export SLOT_TEST="$VERIFY_OUT" VS PATH="$VS/bin:$PATH" DRY=0 VERIFY_PARALLEL_MAX_LOAD=100000
+  mkdir "$VERIFY_OUT"
+  touch "$VERIFY_OUT/g2" "$VERIFY_OUT/g365" "$VERIFY_OUT/exit-codes.tsv"
+  export CLIENT_BROWSER_LATE_AFTER="$VERIFY_OUT/g2:$VERIFY_OUT/g365"
+  local expected=$CLIENT_BROWSER_LATE_AFTER
+  if [[ $mode == parallel ]]; then
+    expected+=":$VERIFY_OUT/others-done"
+  elif [[ $mode == serial ]]; then
+    VERIFY_PARALLEL=0
+  fi
+  verify_items_run "$FW/w/source" "$FW/w" "$@"
+  if [[ $mode == absent ]]; then
+    [[ ! -e $VERIFY_OUT/others-done && ! -e $VERIFY_OUT/received ]]
+    [[ $(wc -l < "$VERIFY_OUT/exit-codes.tsv") == $# ]]
+    return
+  fi
+  [[ $(cat "$VERIFY_OUT/received") == "$expected" ]]
+  if [[ $mode == parallel ]]; then
+    diff <(printf '%s\n' "$@" | grep -vx test-browser | sort) <(sort "$VERIFY_OUT/finished")
+  fi
+}
+ok 'verify：浏览器等门禁两路和其余九项' browser_wait_case parallel "${VERIFY_ITEMS[@]}"
+ok 'verify：串行只等门禁两路' browser_wait_case serial "${VERIFY_ITEMS[@]}"
+ok 'verify：只有浏览器只等门禁两路' browser_wait_case alone test-browser
+ok 'verify：没有浏览器不写完成文件' browser_wait_case absent typecheck bundle-test
 vrf() {
   env PATH="$VS/bin:$PATH" VS="$VS" DRY=0 MODE=bundle VERSION=0.3.0-dev.29 TAG=dev29 PFX=pf286-dev29- W="$FW/w" L="$FW/l" \
     VERIFY_PARALLEL_MAX_LOAD=100000 "$@" bash "$FRK/lib/steps/verify.sh"
@@ -2624,5 +2688,15 @@ for v in 0 1; do
   ok "stage --site-only（DRY=$v）：没有门禁的签名结果 → 停下" pf_says '没有本地门禁的签名结果' 'stage.sh --site-only' DRY=$v
 done
 
+wait "$channel_pid"
+channel_rc=$?
+channel_pid=''
+channel_result() {
+  if (( channel_rc != 0 )); then
+    cat "$T/dev-channel.log"
+  fi
+  return "$channel_rc"
+}
+ok 'dev-publish：从 5 件读版本并校验新于频道、签名、install-mac-dev.sh 渲染、假 VM 全流水线与不写发布状态' channel_result
 printf '\n通过 %d，失败 %d\n' "$pass" "$fail"
 (( fail == 0 ))

@@ -210,15 +210,18 @@ gate_run_job() {
 # A lane is a bash function: an external command's children would inherit an ignored SIGINT.
 gate_run_plan() {
   local _t name members pid
+  local -A lane_names=()
   gate_run_job gate_run_queue
   while IFS=$'\t' read -r _t name members; do
     [[ $_t == lane ]] || continue
     gate_run_lane "$members" &
     GATE_JOBS+=("$!")
+    lane_names[$!]=$name
   done < <(awk -F '\t' '$1 == "lane"' "$GATE_TABLE")
   for pid in "${GATE_JOBS[@]:-}"; do
     [[ -n $pid ]] || continue
     wait "$pid" || true
+    : > "$GATE_OUT/results/.lane.${lane_names[$pid]}" || true
   done
   GATE_JOBS=()
 }

@@ -33,6 +33,50 @@ function fixture(t, table) {
 const selectAll = table => table.split('\n').map(l => l.split('\t')).filter(f => f[0] === 'group')
   .map(f => `GATE_SELECTED[${f[1]}]=1`).join('\n');
 
+function runMarkedLanes(t, first, last) {
+  const table = tableOf([
+    ['group', 'A', 'never', 'always'],
+    ['item', 'A', 'first', 'cmd', 'host', first],
+    ['group', 'B', 'never', 'always'],
+    ['item', 'B', 'first', 'cmd', 'host', 'true'],
+    ['item', 'B', 'last', 'cmd', 'host', last],
+    ['lane', 'one', 'A.first'],
+    ['lane', 'two', 'B'],
+  ]);
+  const { shell } = fixture(t, table);
+  const out = tempDir(t);
+  shell(`${selectAll(table)}
+    gate_group_header() { echo "$BASHPID" > "$GATE_OUT/$1.pid"; }
+    gate_run_plan
+    gate_merge_results`, { GATE_OUT: out });
+  return out;
+}
+
+test('the plan marks a lane done after its last member, a killed lane too', t => {
+  const out = runMarkedLanes(t, 'kill -9 "$(cat "$GATE_OUT/A.pid")"',
+    'timeout 5 sh -c \'until test -f "$GATE_OUT/results/.lane.one"; do sleep 0.05; done\'');
+  const codes = read(join(out, 'codes.tsv'));
+  assert.match(codes, /^A\.first\t1\t/m);
+  assert.match(codes, /^B\.last\t0\t/m);
+  assert.equal(read(join(out, 'results/.lane.two')), '');
+});
+
+test('a lane is not marked done while its last member still runs', t => {
+  const out = runMarkedLanes(t, 'true', 'test ! -e "$GATE_OUT/results/.lane.two"');
+  assert.match(read(join(out, 'codes.tsv')), /^B\.last\t0\t/m);
+  assert.equal(read(join(out, 'results/.lane.two')), '');
+});
+
+test('the late browser workers wait for every lane above their own', () => {
+  const lanes = groupsTsv.split('\n').map(line => line.split('\t')).filter(row => row[0] === 'lane');
+  const browser = lanes.findIndex(row => row[2].split(' ').includes('G8.verify'));
+  assert.ok(browser > 0);
+  const expected = lanes.slice(0, browser).map(row => `$GATE_OUT/results/.lane.${row[1]}`);
+  const script = read(join(gateDir, 'lib/g8.sh'));
+  const paths = /^export CLIENT_BROWSER_LATE_AFTER="(.+)"$/m.exec(script)?.[1];
+  assert.deepEqual(paths?.split(':'), expected);
+});
+
 test('a lane starts before another lane ends, each lane keeps its member order, and queues finish first', t => {
   const table = tableOf([
     ['group', 'q1', 'never', 'always'],

@@ -1,4 +1,4 @@
-import { readdirSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import { availableParallelism, loadavg } from 'node:os';
 import { delimiter, resolve } from 'node:path';
@@ -22,6 +22,24 @@ const slotPorts = Array.from({ length: workers }, (_, slot) => basePort + SLOT_P
 const slot = process.env.TEST_PARALLEL_INDEX === undefined ? undefined : Number(process.env.TEST_PARALLEL_INDEX);
 if (slot !== undefined && slot >= workers) {
   throw new Error(`Playwright worker slot ${slot} has no fixture server (CLIENT_BROWSER_WORKERS=${workers}): raise CLIENT_BROWSER_WORKERS, not --workers`);
+}
+function waitForLanes(slot: number, paths: string, deadline: number) {
+  const files = paths.split(delimiter);
+  const timer = new Int32Array(new SharedArrayBuffer(4));
+  for (;;) {
+    const missing = files.filter(file => !existsSync(file));
+    if (!missing.length) return;
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) {
+      throw new Error(`Playwright worker slot ${slot} timed out waiting for ${missing.join(', ')}`);
+    }
+    Atomics.wait(timer, 0, 0, Math.min(1000, remaining));
+  }
+}
+const lateAfter = process.env.CLIENT_BROWSER_LATE_AFTER;
+if (lateAfter) {
+  if (slot === undefined) process.env.CLIENT_BROWSER_LATE_DEADLINE = String(Date.now() + 600_000);
+  else if (slot >= 8) waitForLanes(slot, lateAfter, Number(process.env.CLIENT_BROWSER_LATE_DEADLINE));
 }
 const port = slotPorts[slot ?? 0];
 if (slot !== undefined) process.env.CLIENT_FIXTURE_PORT = String(port);
@@ -72,7 +90,8 @@ export default defineConfig({
     baseURL: `http://127.0.0.1:${port}`, browserName: 'chromium', viewport: { width: 1100, height: 740 },
     trace: 'retain-on-failure', screenshot: 'only-on-failure', video: 'retain-on-failure',
   },
-  projects: [...new Set(specs.map(domain))].flatMap(shard => {
+  // Scheduling the longest files last leaves one worker running alone for two minutes.
+  projects: [...new Set(specs.map(domain))].reverse().flatMap(shard => {
     const files = specs.filter(file => domain(file) === shard);
     const projects = [{ name: 'desktop' }, phone(360), phone(390), phone(412)];
     return projects.flatMap(project => {
