@@ -152,7 +152,7 @@ test('installed skill behaves as official across edits, rollback, adopt, keep, r
   assert.deepEqual(row1.origin, origin1);
   assert.deepEqual([row1.name, row1.when, row1.text], ['接口自查', '接口提测前用', '官方第一版\n']);
   assert.deepEqual(w.versions('api-check').versions, []);
-  assert.deepEqual(w.versions('api-check').official, { at: origin1.at, text: content1 });
+  assert.deepEqual(w.versions('api-check').official, { at: '2026-12-31 10:00', text: content1 });
   for (const base of bases) {
     const link = w.target('api-check', base);
     assert.equal(readlinkSync(link), join(w.state, 'skills', 'api-check'));
@@ -205,7 +205,7 @@ test('installed skill behaves as official across edits, rollback, adopt, keep, r
   assert.deepEqual(w.row('api-check').origin, origin2);
   assert.equal(w.row('api-check').origin?.seen, undefined);
   assert.deepEqual(w.versions('api-check').versions.map(({ version }) => version), ['20261231.1']);
-  assert.deepEqual(w.versions('api-check').official, { at: origin2.at, text: content2 });
+  assert.deepEqual(w.versions('api-check').official, { at: '2026-12-31 10:00', text: content2 });
   assert.match(readFileSync(w.localFile('api-check'), 'utf8'), /description: "接口提测和回滚前用"\n---\n\n官方第二版\n$/);
 
   await w.restart();
@@ -234,12 +234,14 @@ test('skill take handles custom and builtin versions, refuses fixed skills, and 
     item: 'ticket-talk',
     name: '聊票',
     note: '把想法聊清楚，写成工单',
+    version: '20261231.1',
     content: { name: '聊票', when: 'ticket-talk 的什么时候用', text: '改过的聊票\n' },
   });
 
   const takenCustom = await w.shares.take('my-skill', '20261231.1');
   assert.equal(takenCustom.item, 'my-skill');
   assert.equal(takenCustom.name, '我的技能');
+  assert.equal(takenCustom.version, '20261231.1');
   assert.ok(Buffer.byteLength(takenCustom.note, 'utf8') <= 1024);
   assert.deepEqual(takenCustom.content, { name: '我的技能', when: longWhen, text: '第一版正文\n' });
 

@@ -12,7 +12,7 @@ import { textIn } from './draft-files.ts';
 import { findSkillConflicts, linkSessionSkills, skillProblems, unlinkCustomSkill, type SkillLink, type SkillProblem } from './session-skills.ts';
 import { checkedSkillContent, checkedSlug, createSkillDrafts, skillAuthoring, type SkillInUse } from './skill-drafts.ts';
 import type { Harness, SessionStore } from './store.ts';
-import { checkedShareHash, cleanOrigin, createVersions, linesBetween, type Versions } from './versions.ts';
+import { createVersions, linesBetween, type Versions } from './versions.ts';
 
 type Kept = Versions<SkillText> & { origin?: ShareOrigin };
 type Saved = Record<string, Kept>;
@@ -46,21 +46,19 @@ function skillChanges(before: SkillText, after: SkillText): AgentTextChange[] {
 }
 
 const skillVersions = createVersions<SkillText>({ pick: pickText, changes: skillChanges });
-const { addVersion, replaceVersion, markShared, sharedMarks, versionText, withOfficial, versionsReply } = skillVersions;
+const { savedNow, addVersion, replaceVersion, markShared, sharedMarks, versionText, withOfficial, versionsReply } = skillVersions;
 
 const shareNoteMaxBytes = 1024;
 
 function trimUtf8(text: string, maxBytes: number): string {
-  if (Buffer.byteLength(text, 'utf8') <= maxBytes) return text;
-  let out = '';
   let bytes = 0;
+  let cut = 0;
   for (const ch of text) {
-    const size = Buffer.byteLength(ch, 'utf8');
-    if (bytes + size > maxBytes) break;
-    out += ch;
-    bytes += size;
+    bytes += Buffer.byteLength(ch, 'utf8');
+    if (bytes > maxBytes) return text.slice(0, cut);
+    cut += ch.length;
   }
-  return out;
+  return text;
 }
 
 function parseSharedSkill(raw: unknown): SharedSkillContent {
@@ -346,22 +344,19 @@ export function createSkills<Principal>({ state, skill, home = '', store, start,
     return kept;
   }
 
-  function takeShare(id: string, version: string): { item: string; name: string; note: string; content: SharedSkillContent } {
+  function takeShare(id: string, version: string) {
     const fixed = catalog.find(entry => entry.id === id)?.fixed;
     if (fixed) throw failure(409, fixed);
     const saved = load();
     const entry = kindOf(saved, id);
     if (entry.kind === 'fresh') throw failure(404, '没有这个技能。');
     const picked = versionText(saved[entry.id]!, version);
-    if (entry.kind === 'builtin') {
-      const built = shipped.find(item => item.id === entry.id)!;
-      const content: SharedSkillContent = { name: built.name, when: built.when, text: picked.text };
-      return { item: entry.id, name: built.name, note: trimUtf8(built.note || built.when, shareNoteMaxBytes), content };
-    }
-    const name = picked.name ?? '';
-    const when = picked.when ?? '';
+    const built = entry.kind === 'builtin' ? shipped.find(item => item.id === entry.id)! : undefined;
+    const name = built?.name ?? picked.name ?? '';
+    const when = built?.when ?? picked.when ?? '';
+    const note = trimUtf8(built?.note || when, shareNoteMaxBytes);
     const content: SharedSkillContent = { name, when, text: picked.text };
-    return { item: entry.id, name, note: trimUtf8(when, shareNoteMaxBytes), content };
+    return { item: entry.id, name, note, version, content };
   }
 
   function markSkillShare(id: string, version: string, mark: ShareMark): void {
@@ -377,8 +372,7 @@ export function createSkills<Principal>({ state, skill, home = '', store, start,
     const slug = checkedSlug(as ?? received.origin.item);
     const saved = load();
     await ensureNoConflict(saved, slug);
-    const origin = cleanOrigin(received.origin);
-    saved[slug] = { origin, official: { at: origin.at, ...content } };
+    saved[slug] = { origin: received.origin, official: savedNow(content) };
     await apply(saved);
     return { id: slug };
   }
@@ -397,19 +391,17 @@ export function createSkills<Principal>({ state, skill, home = '', store, start,
     const incoming = parseSharedSkill(rawContent);
     const saved = load();
     const kept = installedSkill(saved, id);
-    const origin = cleanOrigin(nextOrigin);
-    kept.origin = origin;
-    kept.official = { at: origin.at, ...incoming };
+    kept.origin = nextOrigin;
+    kept.official = savedNow(incoming);
     delete kept.using;
     delete kept.seen;
     await apply(saved);
   }
 
   function keepShare(id: string, hash: string): void {
-    const seen = checkedShareHash(hash);
     const saved = load();
     const kept = installedSkill(saved, id);
-    kept.origin = { ...kept.origin!, seen };
+    kept.origin = { ...kept.origin!, seen: hash };
     write(saved);
   }
 
@@ -421,10 +413,14 @@ export function createSkills<Principal>({ state, skill, home = '', store, start,
 
   const shares = {
     take: (id: string, version: string) => serial(async () => takeShare(id, version)),
-    mark: (id: string, version: string, mark: ShareMark) => serial(async () => markSkillShare(id, version, mark)),
-    install: (received: { content: unknown; origin: ShareOrigin }, as?: string) => serial(() => installShare(received, as)),
-    compare: (id: string, rawContent: unknown) => serial(async () => compareShare(id, rawContent)),
-    adopt: (id: string, rawContent: unknown, nextOrigin: ShareOrigin) => serial(() => adoptShare(id, rawContent, nextOrigin)),
+    mark: (id: string, version: string, mark: ShareMark) =>
+      serial(async () => markSkillShare(id, version, mark)),
+    install: (received: { content: unknown; origin: ShareOrigin }, as?: string) =>
+      serial(() => installShare(received, as)),
+    compare: (id: string, rawContent: unknown) =>
+      serial(async () => compareShare(id, rawContent)),
+    adopt: (id: string, rawContent: unknown, nextOrigin: ShareOrigin) =>
+      serial(() => adoptShare(id, rawContent, nextOrigin)),
     keep: (id: string, hash: string) => serial(async () => keepShare(id, hash)),
     origin: (id: string) => serial(async () => shareOrigin(id)),
   };

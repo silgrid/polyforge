@@ -1,5 +1,5 @@
 import { diff, isDeepStrictEqual } from 'node:util';
-import type { AgentTextChange, DraftSave, ShareMark, ShareOrigin, Versions as VersionReply } from '@polyforge/contract';
+import type { AgentTextChange, DraftSave, ShareMark, Versions as VersionReply } from '@polyforge/contract';
 import { failure } from '@polyforge/kernel';
 
 type Saved<Text> = Text & { at: string; shared?: ShareMark[] };
@@ -40,11 +40,8 @@ export function createVersions<Text extends object>({ pick, changes }: TextParts
     return namesOf(versions).findIndex(name => name === version);
   }
 
-  function isShared(kept: Versions<Text>, version: string | undefined): boolean {
-    if (!version) return false;
-    const at = savedAt(kept, version);
-    return at >= 0 && Boolean(kept.versions?.[at]?.shared?.length);
-  }
+  const isShared = (kept: Versions<Text>, version: string | undefined) =>
+    Boolean(version && kept.versions?.[savedAt(kept, version)]?.shared?.length);
 
   type Began = (Text & { version?: string }) | undefined;
 
@@ -58,10 +55,8 @@ export function createVersions<Text extends object>({ pick, changes }: TextParts
     if (!present) throw failure(409, '新建的还没有版本，不能覆盖。');
     if (overwriteTarget(kept, began, present)) return;
     if (!kept.using) throw failure(409, '现在用的是官方版本，不能覆盖。');
-    if (!began || kept.using !== began.version || !sameText(began, present)) {
-      throw failure(409, '开始编辑以后，在用的内容换过了，不能覆盖。');
-    }
-    throw failure(409, '公开过的版本不能覆盖，请存成新版本。');
+    if (isShared(kept, kept.using)) throw failure(409, '公开过的版本不能覆盖，请存成新版本。');
+    throw failure(409, '开始编辑以后，在用的内容换过了，不能覆盖。');
   }
 
   function saveChoice(kept: Versions<Text>, began: Began, present: Text): DraftSave {
@@ -94,17 +89,7 @@ export function createVersions<Text extends object>({ pick, changes }: TextParts
   }
 
   function sharedMarks({ versions = [] }: Versions<Text>): ShareMark[] {
-    const seen = new Set<string>();
-    const marks: ShareMark[] = [];
-    for (const saved of versions) {
-      for (const mark of saved.shared ?? []) {
-        const key = `${mark.hub}\0${mark.hash}`;
-        if (seen.has(key)) continue;
-        seen.add(key);
-        marks.push(mark);
-      }
-    }
-    return marks;
+    return versions.flatMap(saved => saved.shared ?? []);
   }
 
   function versionText(kept: Versions<Text>, version: unknown): Text {
@@ -147,7 +132,7 @@ export function createVersions<Text extends object>({ pick, changes }: TextParts
   }
 
   return {
-    sameText, requireOverwrite, saveChoice, addVersion, replaceVersion, markShared, sharedMarks,
+    sameText, savedNow, requireOverwrite, saveChoice, addVersion, replaceVersion, markShared, sharedMarks,
     versionText, withPresent, withOfficial, versionsReply,
   };
 }
@@ -155,15 +140,6 @@ export function createVersions<Text extends object>({ pick, changes }: TextParts
 export function checkedText(field: string, value: unknown): string {
   if (typeof value !== 'string' || !value.trim() || Array.from(value).length > 20_000) throw failure(400, `${field}须有 1 到 20000 个字。`);
   return value;
-}
-
-export function cleanOrigin({ seen: _seen, ...origin }: ShareOrigin): ShareOrigin {
-  return origin;
-}
-
-export function checkedShareHash(hash: unknown): string {
-  if (typeof hash !== 'string' || !hash.trim()) throw failure(400, '缺少版本标识。');
-  return hash;
 }
 
 const unnumbered = (line: string) => line.replace(/^(\s*)\d+\. /, '$1#. ');
