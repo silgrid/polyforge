@@ -120,6 +120,7 @@ export function useSessionOptions(transport: Transport, key: string, id: string,
     try {
       const result = await call(transport, 'configureHarness', { key, id, change });
       setValue(previous => ({ ...result, catalog: previous?.catalog }));
+      setLoaded(true);
     } catch (failure) {
       setError(errorText(failure));
       refreshNeeded = true;

@@ -93,6 +93,32 @@ test('the harness button stays visible and disabled until the host answers its o
   await expect(view.locator('.session-composer-hint')).toHaveCount(0);
 });
 
+test('changing the model while the first options read is slow still unlocks the harness button with its reason', async ({ page }) => {
+  await openWorld(page);
+  let releaseOptions!: () => void;
+  const holdOptions = new Promise<void>(resolve => { releaseOptions = resolve; });
+  let held = false;
+  await page.route('**/api/agent/started', async route => {
+    const body = route.request().method() === 'POST' ? route.request().postDataJSON() : undefined;
+    if (body?.type === 'get_harness_options' && !body.catalog && !held) {
+      held = true;
+      await holdOptions;
+    }
+    await route.continue();
+  });
+  try {
+    const view = await visit(page, started);
+    await expect.poll(() => held).toBe(true);
+    await expect(permission(view)).toBeEnabled();
+    await expect(chip(view)).toBeDisabled();
+    await changeModel(view);
+    await expect(chip(view)).toBeEnabled();
+    await saysWhyNotTheHarness(view, reasons.startedHarness);
+  } finally {
+    releaseOptions();
+  }
+});
+
 test('a failed options read still lets the session pick another harness', async ({ page }) => {
   await openWorld(page);
   let reads = 0;
