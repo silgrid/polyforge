@@ -52,7 +52,7 @@ test('the terminal button stands right of 端口, under it on a folded rail, and
   expect(Math.abs(foldedTerm.x - foldedPorts.x)).toBeLessThanOrEqual(1);
 });
 
-test('the terminal opens at 30% of the screen and pushes the conversation and the open right panel up', async ({ page, request }) => {
+test('the terminal opens at 30% of the screen, pushes the conversation and the open right panel up, and slides in only where motion is wanted', async ({ page, request }) => {
   const longHistory = Array.from({ length: 24 }, (_, index) => [
     { role: 'user', content: [{ type: 'text', text: `第 ${index + 1} 问` }], timestamp: Date.now() - 60_000 + index * 2 },
     { role: 'assistant', content: [{ type: 'text', text: `第 ${index + 1} 答` }], timestamp: Date.now() - 60_000 + index * 2 + 1 },
@@ -78,6 +78,10 @@ test('the terminal opens at 30% of the screen and pushes the conversation and th
   await expect(lastReply).toBeInViewport();
   const replyRect = await box(lastReply);
   expect(replyRect.y + replyRect.height).toBeLessThanOrEqual(termRect.y + 1);
+
+  await expect(terminalSlot(page)).toHaveCSS('animation-name', 'shell-terminal-up');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect(terminalSlot(page)).toHaveCSS('animation-name', 'none');
 });
 
 test('a dragged height stays after closing and after a reload, and stops under the top bar', async ({ page }) => {
@@ -203,7 +207,7 @@ test('a saved right panel that was the terminal opens the page as if nothing was
   expect(errors).toEqual([]);
 });
 
-test('in a 900 px window the right panel over the conversation ends above the terminal', async ({ page }) => {
+test('in a 900 px window the right panel over the conversation ends above the terminal, and at 700 px the top bar, the page and the terminal take the whole width', async ({ page }) => {
   await page.setViewportSize({ width: 900, height: 760 });
   await signIn(page);
   await rail(page).getByRole('button', { name: 'Pi 历史', exact: false }).click();
@@ -214,6 +218,13 @@ test('in a 900 px window the right panel over the conversation ends above the te
   const panelRect = await box(page.locator('#workstation-panels'));
   const termRect = await box(terminalSlot(page));
   expect(panelRect.y + panelRect.height).toBeLessThanOrEqual(termRect.y + 1);
+
+  await page.setViewportSize({ width: 700, height: 760 });
+  for (const part of [page.locator('.shell-topbar'), page.locator('.shell-main'), terminalSlot(page)]) {
+    await expect.poll(async () => (await box(part)).width).toBe(700);
+  }
+  const [mainRect, narrowRect] = [await box(page.locator('.shell-main')), await box(terminalSlot(page))];
+  expect(mainRect.y + mainRect.height).toBeLessThanOrEqual(narrowRect.y + 1);
 });
 
 test('a reconnecting or reattached terminal leaves the focus in the message being written', async ({ page, request }) => {

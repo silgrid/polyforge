@@ -10,7 +10,7 @@ import type { Transport } from '@polyforge/contract';
 import { randomUuid } from '@polyforge/contract';
 import { copyText } from '@polyforge/ui/kit/browser';
 import { menuClosing } from '@polyforge/ui/kit/browser';
-import { useBackLayer, usePhone } from '@polyforge/ui/kit/browser';
+import { takesTyping, useBackLayer, usePhone } from '@polyforge/ui/kit/browser';
 import { clipboardReadable, readClipboardText } from '@polyforge/ui/kit/browser';
 import { terminalFontFamily } from '@polyforge/ui/kit/state';
 import type { TerminalPreferences } from '@polyforge/ui/kit/state';
@@ -120,8 +120,7 @@ function dimensions(terminal: Terminal) {
 
 function typingElsewhere(terminal: Element): boolean {
   const active = document.activeElement;
-  return active instanceof HTMLElement && !terminal.contains(active)
-    && active.matches('textarea, input:not([type="checkbox"], [type="radio"], [type="button"], [type="submit"]), [contenteditable="true"]');
+  return takesTyping(active) && !terminal.contains(active);
 }
 
 type RunProps = {
@@ -314,7 +313,6 @@ function TerminalRun({ xterm, tab, active, shown, phone, fontSize, preferences, 
     setMenu(undefined);
     setSnapshot(undefined);
   }, [shown]);
-  useBackLayer('drawer', phone && Boolean(menu), () => setMenu(undefined));
   useBackLayer('drawer', Boolean(snapshot), () => closeSnapshot());
 
   function menuAt(x: number, y: number) {

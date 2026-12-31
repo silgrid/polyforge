@@ -3,6 +3,7 @@ import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { fakeAndroidApp, pressBack } from './fake-bridges.ts';
 import { routeFiles } from './file-explorer-fixture.ts';
+import { longPress } from './finger-target.ts';
 import { signIn } from './page-fixture.ts';
 import { androidApp } from './phone-fixture.ts';
 
@@ -45,22 +46,16 @@ async function touchDrag(page: Page, target: Locator, dy: number) {
   await cdp.detach();
 }
 
-async function longPress(page: Page, target: Locator, position: { x: number; y: number }) {
-  const rect = await box(target);
-  const point = { x: rect.x + position.x, y: rect.y + position.y };
-  const cdp = await page.context().newCDPSession(page);
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
-  await page.waitForTimeout(700);
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-  await cdp.detach();
-}
-
 async function sheetAt60(page: Page) {
   expect((await page.request.post('/__fixture/reset', { data: { clientState: { terminalShare: 0.35 } } })).ok()).toBe(true);
   await signIn(page);
   await openSession(page);
   const viewport = page.viewportSize()!;
-  const convBefore = await box(page.locator('.shell-main'));
+  const main = page.locator('.shell-main');
+  const topbar = page.locator('.shell-topbar');
+  const [mainBefore, topbarBefore] = [await box(main), await box(topbar)];
+  expect(mainBefore.width).toBe(viewport.width);
+  expect(topbarBefore.width).toBe(viewport.width);
 
   await navButton(page).tap();
   const foot = rail(page).locator('.shell-rail-footer');
@@ -76,7 +71,8 @@ async function sheetAt60(page: Page) {
   const sheet = await box(terminalSlot(page));
   expect(Math.round(sheet.width)).toBe(viewport.width);
   expect(Math.abs(sheet.height - Math.round(viewport.height * 0.6))).toBeLessThanOrEqual(2);
-  expect(Math.round((await box(page.locator('.shell-main'))).height)).toBe(Math.round(convBefore.height));
+  expect(await box(main)).toEqual(mainBefore);
+  expect(await box(topbar)).toEqual(topbarBefore);
 
   const hit = await page.evaluate(({ x, y }) => Boolean(document.elementFromPoint(x, y)?.closest('#workspace-terminal')),
     { x: sheet.x + sheet.width / 2, y: sheet.y + sheet.height / 2 });
@@ -155,9 +151,23 @@ test('back closes the terminal before the file and the files under it @phone-390
 
   expect(await pressBack(page)).toBe(true);
   await expect(files.getByRole('navigation', { name: '项目文件树' })).toBeVisible();
-  await files.getByRole('button', { name: 'docs 的操作', exact: true }).tap();
-  await page.getByRole('menu').getByRole('menuitem', { name: '在终端打开', exact: true }).tap();
+  await openTerminalFromDrawer(page);
+  await expect(shell(page).getByRole('tab')).toHaveCount(1);
+  const more = files.getByRole('button', { name: 'docs 的操作', exact: true });
+  const menu = page.getByRole('menu', { name: 'docs 的操作' });
+  const openHere = menu.getByRole('menuitem', { name: '在终端打开', exact: true });
+  await more.tap();
+  await expect(menu).toBeVisible();
+  expect(await pressBack(page)).toBe(true);
+  await expect(menu).toHaveCount(0);
   await expect(shell(page)).toBeVisible();
+
+  await more.tap();
+  const item = await box(openHere);
+  expect(item.y + item.height).toBeGreaterThan((await box(terminalSlot(page))).y);
+  await openHere.tap();
+  await expect(menu).toHaveCount(0);
+  await expect(shell(page).getByRole('tab')).toHaveCount(2);
   expect(await pressBack(page)).toBe(true);
   await expect(shell(page)).toBeHidden();
   await expect(navButton(page)).toBeFocused();

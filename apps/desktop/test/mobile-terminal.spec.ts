@@ -3,7 +3,7 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { CDPSession, Locator, Page } from '@playwright/test';
-import { expectFinger } from './finger-target.ts';
+import { expectFinger, longPress } from './finger-target.ts';
 import { selectWord, station, supported } from './workspace-shell-station.ts';
 import type { Station } from './workspace-shell-station.ts';
 
@@ -31,16 +31,6 @@ async function connect(page: Page, f: Station) {
   await page.getByRole('button', { name: '连接' }).click();
   await expect(f.status).toHaveText('已连接');
   await expect(input(f)).toBeFocused();
-}
-
-async function longPress(page: Page, target: Locator, position: { x: number; y: number }) {
-  const box = (await target.boundingBox())!;
-  const cdp = await page.context().newCDPSession(page);
-  const point = { x: box.x + position.x, y: box.y + position.y };
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
-  await page.waitForTimeout(700);
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-  await cdp.detach();
 }
 
 async function compose(cdp: CDPSession, steps: string[]) {

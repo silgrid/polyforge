@@ -14,6 +14,7 @@ export function ContextMenu({ at, items, label, className, bounds, opener, keepF
 }) {
   const box = useRef<HTMLDivElement>(null);
   const buttons = () => [...box.current!.querySelectorAll<HTMLButtonElement>('button:enabled')];
+  useLayoutEffect(() => box.current!.showPopover(), []);
   useLayoutEffect(() => {
     const element = box.current!;
     const rect = bounds?.current?.getBoundingClientRect();
@@ -25,8 +26,10 @@ export function ContextMenu({ at, items, label, className, bounds, opener, keepF
   }, [at, bounds, keepFocus]);
   useDismiss(true, [box, { current: opener ?? null }], how => { if (how !== 'focus') onClose(how === 'escape'); });
   const held = keepFocus ? { onPointerDown: keep, onMouseDown: keep } : {};
-  return <div ref={box} className={`shell-group-popover ${className}`} role="menu" aria-label={label} tabIndex={-1}
-    onContextMenu={keep} onKeyDown={event => {
+  return <div ref={box} popover="manual" className={`shell-group-popover ${className}`} role="menu" aria-label={label} tabIndex={-1}
+    onToggle={event => { if (event.newState === 'closed') onClose(false); }}
+    onContextMenu={keep}
+    onKeyDown={event => {
       if (roveFocus(event, buttons()) || event.key !== 'Tab') return;
       event.preventDefault();
       onClose(true);
