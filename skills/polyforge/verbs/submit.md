@@ -22,6 +22,7 @@ Run it in a session the user opened, in any of its forms: from a terminal or a
 script, a step, a ticket butler or a session another one started, `pf` refuses it
 before it changes anything, and says to use a session or the page. The session that
 submitted hears the end by one letter: done, not done, canceled, or not started. A
+`--session` claim, or a ticket canceled while still in line, sends none. A
 question in between goes to the owner alone, so do not wait or poll.
 
 AIHub claims only a `ready` work item. A ticket waiting on the owner
@@ -52,7 +53,8 @@ butler settings are this host's own for each project
 (Settings › AIHub › 项目); the step ones are frozen on claim.
 
 The session that submitted the ticket gets one letter when it ends — done,
-failed or canceled while it ran — or when it could not start; its questions go
+failed or canceled while it ran — or when it could not start; none for a
+`--session` claim or a ticket canceled while still in line. Its questions go
 to the owner, not to this session. Do not wait or poll for it. Submitting the
 ticket again from another session moves the letter there.
 

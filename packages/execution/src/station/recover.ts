@@ -1,6 +1,5 @@
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { scriptOf, type LaneStep } from '@polyforge/contract';
 import { asPfError, errorText } from '@polyforge/kernel';
 import { reapOrphans } from '@polyforge/session/host';
 import type { ProjectSettings } from '@polyforge/settings';

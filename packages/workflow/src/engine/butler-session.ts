@@ -13,7 +13,7 @@ import type { Guard } from './guard.ts';
 const owner = { kind: 'user' } as const;
 type Principal = typeof owner;
 type Key = { cell: string; project: string; wi: string; generation: number; book?: string };
-type Session = { id: string; cwd: string; harness: CandidateHarness; kind?: string; butler?: Key; requested?: Picks; access?: unknown; archived?: boolean; firstMessage?: string };
+type Session = { id: string; cwd: string; harness: CandidateHarness; kind?: string; butler?: Key; requested?: Picks; archived?: boolean; firstMessage?: string };
 type Lifecycle = {
   prepare(): Promise<{ handbooks?: string; handover?: string } | undefined>;
   consumed(): boolean;
@@ -32,6 +32,7 @@ export type SessionOptions = Pick<ButlerOptions, 'hub' | 'project' | 'wi' | 'par
     stop(p: Principal, input: { id: string }): unknown;
     contextUsage(p: Principal, input: { id: string }): ContextUsage | undefined;
     tooLong(id: string): boolean;
+    hasAccess(id: string, access: LaneAgent['access']): boolean;
     writeNote(id: string, signal?: AbortSignal): Promise<string>;
   };
   mailbox: {
@@ -135,7 +136,7 @@ export function butlerSession({ hub, project, wi, cwd, bus, guard, sessions, mai
     const previous = id ? sessions.store.sessions.get(id) : undefined;
     const resuming = Boolean(previous && previous.harness === pick.harness &&
       sameModel(previous.requested?.model, pick.requested?.model) && previous.requested?.effort === pick.requested?.effort &&
-      Boolean(previous.access) === (access === 'look'));
+      sessions.hasAccess(previous.id, access));
     if (!resuming) id = undefined;
     const expectedGeneration = resuming ? previous!.butler!.generation : maxGeneration() + 1;
     pass = parts.pass(wi, expectedGeneration);

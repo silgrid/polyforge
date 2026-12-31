@@ -485,5 +485,5 @@ export function steps(options: RunOptions, parts: RunParts, cleanup: (session: s
   }
   const undelivered = (session: string) => issued.get(session)?.stopBrief !== undefined;
   const dispatched = (session: string) => issued.has(session) && !stopping.has(session) && (guard.view(session)?.round ?? 0) > 0;
-  return { undelivered, dispatched, step, stop, ended, close, release, acquireSlot, takeBrief, wake, withSteps };
+  return { undelivered, dispatched, step, stop, ended, close, release, acquireSlot, takeBrief, wake, withSteps, notSkipped };
 }

@@ -132,7 +132,9 @@ test('submit, start, park and answer keep the same ticket, dispatch and watch cu
   const mail = station.services.mailbox.for({ kind: 'butler' }, scope);
   await call('/jobs/demo%231/answer', { answer_text: 'try again', other: true }, 400);
   for (const answered_by of [undefined, ' ', 42]) await call('/jobs/demo%231/answer', { answer_text: 'try again', answered_by }, 400);
-  const answer = await call('/jobs/demo%231/answer', { answer_text: 'try again', answered_by: 'usr_root' });
+  const again = { answer_text: 'try again', answered_by: 'usr_root' }, asking = await call('/jobs/demo%231/answer', again);
+  assert.deepEqual([asking.status, asking.park, asking.delivered], ['parked', undefined, false]);
+  const answer = await call('/jobs/demo%231/answer', { ...again, wake: asking.wake });
   assert.equal(answer.status, 'recorded');
   const [message] = await mail.inbox(address);
   assert.equal(message.text, 'try again');
@@ -158,7 +160,7 @@ test('submit, start, park and answer keep the same ticket, dispatch and watch cu
   const door = await call('/jobs/wi_local/answer', input);
   assert.equal(door.status, 'parked');
   assert.equal(door.park, 'paused');
-  await call('/jobs/wi_local/answer', { ...input, wake: door.park }, 409);
+  await call('/jobs/wi_local/answer', { ...input, wake: door.wake }, 409);
   assert.equal(hub.seen.filter(r => r.uri.endsWith('/session-attach')).length, 1);
   const words = (await mail.inbox(address)).length;
   assert.deepEqual(await call('/jobs/wi_local/resume-paused', {}), { resumed: true, work_item_id: item.id, outcome: 'attached' });
@@ -170,7 +172,8 @@ test('submit, start, park and answer keep the same ticket, dispatch and watch cu
   assert.equal(clean, true);
   assert.equal((await mail.inbox(address)).some(m => m.text === input.answer_text), false);
   clean = false;
-  const resumed = await call('/jobs/wi_local/answer', { ...input, wake: door.park });
+  await call('/jobs/wi_local/answer', { ...input, wake: door.wake }, 409);
+  const { wake } = await call('/jobs/wi_local/answer', input), resumed = await call('/jobs/wi_local/answer', { ...input, wake });
   assert.equal(resumed.status, 'recorded');
   assert.equal((await mail.inbox(address)).filter(m => m.text === input.answer_text).length, 1);
   assert.equal(hub.seen.filter(r => r.uri.endsWith('/session-attach')).length, 3);
@@ -225,13 +228,13 @@ test('submit, start, park and answer keep the same ticket, dispatch and watch cu
   const door2 = await call('/jobs/wi_local/answer', input);
   assert.equal(door2.park, 'parked');
   await call('/jobs/wi_local/resume-paused', {}, 409);
-  await call('/jobs/wi_local/answer', { ...input, wake: door2.park }, 409);
+  await call('/jobs/wi_local/answer', { ...input, wake: door2.wake }, 409);
   const claims = () => hub.seen.filter(r => r.uri.endsWith('/claim')).map(r => JSON.parse(r.body.toString()).session_id);
   const issued = claims().length;
   const replies = (text = input.answer_text) => box.inbox(address).then(rows => rows.filter(m => m.text === text));
   assert.equal((await replies()).length, 1);
   item.status = 'ready';
-  const continued = await call('/jobs/wi_local/answer', { ...input, wake: door2.park });
+  const continued = await call('/jobs/wi_local/answer', { ...input, wake: door2.wake });
   assert.equal(continued.status, 'recorded');
   assert.equal((await replies()).at(-1)?.id, continued.id);
   const started = () => t.waitFor(() => assert.deepEqual(live(), [item.id]), { timeout: 10_000 });

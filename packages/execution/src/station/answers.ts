@@ -74,12 +74,10 @@ export function ticketAnswers({ c, station, root, guard, claims, manual, tools, 
   const answerTicket = (wi: string, text: string, by: string, wake: unknown) => inTurn(wi, async () => {
     if (!guard.list().some(run => run.wi === wi)) return answerMore(wi, text, by);
     const run = guard.get(wi);
-    const park = parkOf(run);
-    if (park && !wake) return { status: 'parked', at: '', kind: '', step: run.step, spawn_n: run.round, delivered: false, park, wake: park };
-    if (park === 'parked' && wake !== park) throw new PfError('DAEMON-409', 'Expected a parked work item');
-    if (park === 'paused' && wake !== park) throw new PfError('DAEMON-409', 'The paused session has not been released for resume');
+    const stood = stoodAt(wi);
+    if (stood !== undefined && !wake) return { status: 'parked', at: '', kind: '', step: run.step, spawn_n: run.round, delivered: false, park: parkOf(run), wake: String(stood) };
     return answer(run, text, by);
-  });
+  }, wake === undefined ? undefined : Number(wake));
   async function resumePaused(wi: string) {
     if (manual.holds(wi)) {
       await manual.resume(wi);
@@ -101,9 +99,10 @@ export function ticketAnswers({ c, station, root, guard, claims, manual, tools, 
   }
   const answering = (wi: string) => pendingOwnerAnswers(root, wi).length > 0;
   const find = (wi: string) => guard.list().find(run => run.wi === wi);
+  const stoodAt = (wi: string) => find(wi)?.status === 'needs_owner' ? guard.ledger(wi).findLast(({ change }) => movesRun(change))!.seq : undefined;
   const { inTurn, speak } = speaking({ sessions: station.sessions, find, asks: run => !ownerPaused(guard, run), hear: ({ wi }, text) => answerWaiting(wi, text),
     rowOf: wi => projects.rowFor(find(wi)?.lane.project ?? '', wi),
-    stoodAt: wi => find(wi)?.status === 'needs_owner' ? guard.ledger(wi).findLast(({ change }) => movesRun(change))!.seq : undefined,
+    stoodAt,
     elsewhere(wi) {
       const run = find(wi);
       if (run ? returnedToDraft(run) : starts.list().some(row => row.wi === wi)) return run ? '这张票退回重新规划了，这句没有发出' : '这张票正在重新开跑，这句没有发出';

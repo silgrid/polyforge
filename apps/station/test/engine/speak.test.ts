@@ -68,6 +68,19 @@ async function waiting(t: TestContext, kind: string, restarts = false) {
 }
 const resumed = (w: World, wi: string, act: Parameters<World['turn']>[2] = async () => {}) => w.turn(wi, wi === 'run_1' ? 'run.resumed' : 'run\\.(resumed|opened)', act);
 
+for (const waits of ['paused', 'asking']) for (const restarts of [false, true]) test(`two \`pf answer\` at once on a ticket ${waits}${restarts ? ', the host restarted before' : ''}: one is the answer, the other hears it was answered`, T, async t => {
+  const w = await world(t), wi = await kinds.ticket!.open(w, await w.session());
+  await w.turn(wi, 'run.opened', waits === 'asking' ? decide(w, wi, '--park', '--question', '写给谁看', '--why', '不清楚') : async () => {});
+  if (waits === 'paused') await w.hub.pause(wi);
+  if (restarts) await w.restart();
+  const said = await Promise.all(['一', '二'].map(n => w.pf(undefined, 'answer', wi, '--text', `答复${n}`)));
+  assert.deepEqual(said.map(({ code }) => code).sort(), [0, 1], JSON.stringify(said));
+  assert.match(said.find(({ code }) => code)!.stderr, /已经答过了，这句没有发出/);
+  await resumed(w, wi);
+  await quiet();
+  assert.equal(count(w, own(w, wi), '答复一') + count(w, own(w, wi), '答复二'), 1);
+});
+
 for (const kind of ['run', 'ticket']) {
   test(`a ${kind} asks, the host restarts: its session opens without a process, the words are the answer, the reply comes on the same channel`, T, async t => {
     const { w, wi, page, id } = await waiting(t, kind, true), upload = `/api/sessions/${id}/uploads?name=a.txt`;
@@ -125,7 +138,7 @@ for (const kind of ['run', 'ticket']) {
     const letter = w.services.mailbox.ownerInbox({ unread: true }).find(({ ref }) => ref?.wi === wi);
     const { sessions } = w.services, session = sessions.store.sessions.get(id)!;
     const here = (message: string) => sessions.command(owner, { session, input: { type: 'prompt', message }, images: [], verify() {}, admitWrite() {} });
-    const said = await Promise.allSettled([here('答复一'), here('答复二'), ...(letter ? [w.services.answerQuestion('default', letter.id, '答复三'), w.hub.answerWaiting(wi, '答复四'), w.hub.answerTicket(wi, '答复五', 'pf', 'parked')] : [w.runs.goOn(wi, { note: '答复三' })])]);
+    const said = await Promise.allSettled([here('答复一'), here('答复二'), ...(letter ? [w.services.answerQuestion('default', letter.id, '答复三'), w.hub.answerWaiting(wi, '答复四'), w.hub.answerTicket(wi, '答复五', 'pf', String(w.hub.guard.ledger(wi).findLast(({ change }) => movesRun(change))!.seq))] : [w.runs.goOn(wi, { note: '答复三' })])]);
     assert.equal(said.filter(({ status }) => status === 'fulfilled').length, 1);
     for (const it of said) if (it.status === 'rejected') assert.match(it.reason.detail, /已经答过了，这句没有发出|没有停着/);
     await resumed(w, wi);

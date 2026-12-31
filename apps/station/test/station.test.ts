@@ -2300,7 +2300,7 @@ test('cwd is constrained at creation and checked again before runtime startup', 
   const { id } = await api.create('pi', project);
   await rm(project, { recursive: true });
   await symlink(outside, project);
-  await assert.rejects(api.command(id, { type: 'prompt', message: 'outside' }), /403/);
+  await assert.rejects(api.command(id, { type: 'prompt', message: 'outside' }), /no longer authorized/);
   const cookie = await stationCookie(raw);
   assert.equal((await resume(raw, id, cookie)).status, 403);
   assert.equal((await fork(raw, id, cookie, 'row')).status, 403);

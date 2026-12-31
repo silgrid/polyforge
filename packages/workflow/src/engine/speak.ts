@@ -19,8 +19,7 @@ export function speaking({ sessions, find, stoodAt, rowOf, asks, hear, elsewhere
   elsewhere?(wi: string): string | undefined;
 }) {
   const queues = new Map<string, Promise<unknown>>();
-  function inTurn<T>(wi: string, act: () => Promise<T>): Promise<T> {
-    const asked = stoodAt(wi);
+  function inTurn<T>(wi: string, act: () => Promise<T>, asked = stoodAt(wi)): Promise<T> {
     const mine = (queues.get(wi) ?? Promise.resolve()).then(() => {
       if (stoodAt(wi) !== asked) throw refused('已经答过了，这句没有发出', 'answered');
       return act();

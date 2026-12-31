@@ -9,7 +9,9 @@ const checkHead = configFields<Omit<LaneAgent, 'prompt'>>({
 }, [], reason);
 
 export function parseAgent(md = ''): LaneAgent {
-  const { yaml, body } = splitHead(md) ?? { yaml: '', body: md };
+  const split = splitHead(md);
+  if (!split && /^---\r?(\n|$)/.test(md)) throw new Error(`${reason}：开头的 --- 没有结束的 ---`);
+  const { yaml, body } = split ?? { yaml: '', body: md };
   const head: Omit<LaneAgent, 'prompt'> = parse(yaml) ?? {};
   checkHead(head, 'AGENT.md');
   return { ...head, prompt: body.trim() };

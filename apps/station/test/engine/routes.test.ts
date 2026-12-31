@@ -708,12 +708,13 @@ test('a second pf answer before the ticket runs is kept with the first; one to a
   const { w, c, hub, opened, prompts } = await released(t);
   const { slots } = w.services, max = slots.max('job');
   const answer = (answer_text: string, wake?: string) => w.call('POST', '/jobs/wi_stop/answer', user(), JSON.stringify({ answer_text, answered_by: 'usr_root', wake }));
+  const { wake: first } = (await answer('磁盘清好了')).json();
   hub.tickets.wi_stop.status = 'running';
-  const taken = await answer('磁盘清好了', 'parked');
+  const taken = await answer('磁盘清好了', first);
   assert.deepEqual([taken.status, taken.json().detail], [409, '这张票已不在等开跑，可能被别的主机领走了，这句没有发出']);
   hub.tickets.wi_stop.status = 'ready';
   slots.setMax('job', 0);
-  for (const [text, wake] of [['磁盘清好了', 'parked'], ['顺便看下日志']] as const) {
+  for (const [text, wake] of [['磁盘清好了', first], ['顺便看下日志']] as const) {
     const reply = await answer(text, wake);
     assert.deepEqual([reply.status, reply.json().status], [200, 'recorded'], reply.text);
   }

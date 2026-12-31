@@ -85,8 +85,16 @@ test("the owner's permission sends a run past the rework limit once", async t =>
   assert.deepEqual([parked.status, parked.awaiting, parked.rework], ['needs_owner', 'owner', 1]);
   const resumed = await w.tools.resume(w.wi);
   assert.deepEqual([resumed.status, resumed.awaiting], ['active', 'butler']);
-  const permitted = (await w.tools.call(butler(w.wi), '/run/decide',
-    { wi: w.wi, action: 'rework', target: 'after', why: 'owner allowed', perOwner: 'msg-1', expect: w.guard.get(w.wi) })).run;
+  const mail: Record<string, { ref: { wi: string } }> = { mine: { ref: { wi: w.wi } }, other: { ref: { wi: 'W2' } } };
+  w.options.mailbox!.ownerMessage = async (_, id) => mail[id];
+  const permit = (perOwner: string) => w.tools.call(butler(w.wi), '/run/decide',
+    { wi: w.wi, action: 'rework', target: 'after', why: 'owner allowed', perOwner, expect: w.guard.get(w.wi) });
+  const before = w.guard.ledger(w.wi);
+  for (const perOwner of ['nobody', 'other']) {
+    await assert.rejects(permit(perOwner), { code: 'DAEMON-400', detail: `不能放行：${perOwner} 不是所有者对这张票的正式答复` });
+  }
+  assert.deepEqual(w.guard.ledger(w.wi), before);
+  const permitted = (await permit('mine')).run;
   assert.deepEqual([permitted.status, permitted.awaiting, permitted.step, permitted.rework],
     ['active', 'butler', 'after', 2]);
   const last = w.guard.ledger(w.wi).at(-1)!.change;

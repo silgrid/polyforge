@@ -36,7 +36,7 @@ export function createLiaison({ state, mailbox, office, rounds, overviews, sessi
   const file = join(state, 'liaison.json');
   let kept = existsSync(file) ? readFileSync(file, 'utf8') : '{}', trouble = '';
   const books = JSON.parse(kept) as Record<string, string[]>;
-  const receivers = new Map<string, string | undefined>(), scanning = new Set<string>(), finished = new Set<string>(), turns = new Map<string, Promise<unknown>>();
+  const receivers = new Map<string, string | undefined>(), scanning = new Set<string>(), finished = new Set<string>(), unsure = new Map<string, string>(), turns = new Map<string, Promise<unknown>>();
   const receives = (profile: string) => receivers.has(profile) && receivers.get(profile) === undefined;
 
   function save(): void {
@@ -135,7 +135,12 @@ export function createLiaison({ state, mailbox, office, rounds, overviews, sessi
       reader === boxOf(session()?.id ?? '') ? has(profile, mailbox.passes(profile, conversation, byStarter)[0]) : undefined,
     async settle(profile: string): Promise<void> {
       try { receivers.set(profile, await office.receiver(profile)); }
-      catch (error) { return log(`${profile}: 联络员：${errorText(error)}`); }
+      catch (error) {
+        const why = errorText(error);
+        if (unsure.get(profile) !== why) log(`${profile}: 联络员：${why}`);
+        return void unsure.set(profile, why);
+      }
+      unsure.delete(profile);
       if (receives(profile)) return;
       delete books[profile];
       save();

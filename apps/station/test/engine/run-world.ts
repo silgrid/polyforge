@@ -37,7 +37,7 @@ steps:
 写好一页，审过才算完。
 `;
 const note = { 'LANE.md': lane, ...Object.fromEntries(['write', 'check'].map(step => [`steps/${step}.md`, `${step} 的说明。\n`])) };
-type Ticket = Record<'id' | 'slug' | 'project' | 'goal' | 'content' | 'status' | 'bundle_name' | 'priority' | 'created_at', string> & { seq: number };
+type Ticket = Record<'id' | 'slug' | 'project' | 'goal' | 'content' | 'status' | 'bundle_name' | 'priority' | 'created_at', string> & { seq: number; attrs?: Record<string, unknown> };
 export type Live = Pick<Session, 'requested' | 'access'> & { id: string; env: Record<string, string>; prompts: string[]; seen: number; closed: boolean; say(text: string): void; settle(): void; exit(): void; fail(error: string): void };
 export type Answer = (uri: string, body: string) => unknown;
 
@@ -76,18 +76,19 @@ export async function world(t: TestContext, name = 'note', files: Record<string,
       if (uri.endsWith('/session-verify')) return json({ matches: true, status: row.status, clean_pause: cleanly.has(row.id) });
       if (said.clean_pause === false) cleanly.delete(row.id);
       if (uri.endsWith('/session-attach')) row.status = 'running';
+      if (uri.endsWith('/attrs')) row.attrs = { ...row.attrs, [said.key]: said.value };
       if (uri.endsWith('/resume-parked')) row.status = said.to;
       if (uri.endsWith('/cancel')) row.status = 'canceled';
       return json(row);
     }
     if (tickets.size && uri.includes('/ready-queue')) return json({ view: 'items', items: [...tickets.values()].filter(({ status }) => status === 'ready').map(item => ({ ...item, held_by: '' })) });
-    if (tickets.size && uri.includes('/work-items')) return json({ items: [], total: 0, next_cursor: '' });
+    if (tickets.size && (uri.includes('/work-items') || uri.includes('/memories/search'))) return json({ items: [], total: 0, next_cursor: '' });
     return json({ code: 'CORE-404', error: 'no such ticket' }, 404);
   });
   await new Promise<void>(resolve => aihub.listen(0, '127.0.0.1', resolve));
   later(t, () => aihub.close());
   const server = `http://127.0.0.1:${(aihub.address() as AddressInfo).port}`;
-  await writeFile(config, `${own.aihub === false ? '' : `[hub.default]\nserver = "${server}"\nuser_id = "usr_owner"\n${own.pages ? 'api_key = "fixture"\n' : ''}`}[host]\ndefault_models = ["pi:fixture/one"]\n[workspace."${ws}"]\nname = "ws"\n${own.aihub === false ? '' : 'project.note.hub = "default"\n'}`, { mode: 0o600 });
+  await writeFile(config, `${own.aihub === false ? '' : `[hub.default]\nserver = "${server}"\nuser_id = "usr_owner"\napi_key = "fixture"\n`}[host]\ndefault_models = ["pi:fixture/one"]\n[workspace."${ws}"]\nname = "ws"\n${own.aihub === false ? '' : 'project.note.hub = "default"\n'}`, { mode: 0o600 });
   await writeFile(join(bin, 'pf'), '#!/bin/sh\n', { mode: 0o755 });
   for (const [path, text] of Object.entries(files)) {
     await mkdir(dirname(join(custom, path)), { recursive: true });

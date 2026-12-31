@@ -87,16 +87,16 @@ test('answer op: a reply is relayed once; the answerer defaults to the caller; l
   assert.equal(e.seen.length, 1);
 });
 
-test('answer op: a parked work item — the door with the caller key, then the wake naming the park', { timeout: 10_000 }, async () => {
+test('answer op: a parked work item — the door with the caller key, then the wake naming what the first reply said', { timeout: 10_000 }, async () => {
   for (const [park, door] of [['parked', 'POST /api/v1/work-items/wi_abc/resume-parked'], ['paused', 'PATCH /api/v1/work-items/wi_abc']] as const) {
-    const e = fakeEngine({ 'POST /jobs/wi_abc/answer': [ok({ status: 'parked', park }), ok({ status: 'accepted', disposition: 'wake', wake: park })] });
+    const e = fakeEngine({ 'POST /jobs/wi_abc/answer': [ok({ status: 'parked', park, wake: '7' }), ok({ status: 'accepted', disposition: 'wake', wake: park })] });
     const { hub, seen } = fakeHub({ [door]: [ok({ id: 'wi_abc' })] });
     const res = await answer(ctxOf(e, hub, 'usr_1'), { wi: 'wi_abc', text: 'go on' });
     assert.equal(seen.length, 1);
     assert.equal(`${seen[0]!.method} ${seen[0]!.path}`, door);
     assert.equal(seen[0]!.body, park === 'parked' ? '{"to":"ready"}' : '{"clean_pause":false}');
     assert.equal(e.seen.length, 2);
-    assert.equal(e.seen[1]!.body, `{"answer_text":"go on","answered_by":"usr_1","wake":"${park}","origin":{"owner":"usr_1"}}`);
+    assert.equal(e.seen[1]!.body, `{"answer_text":"go on","answered_by":"usr_1","wake":"7","origin":{"owner":"usr_1"}}`);
     assert.equal(res.ack.disposition, 'wake');
   }
 });

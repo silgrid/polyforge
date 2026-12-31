@@ -118,6 +118,7 @@
 ["state","run",{"wi":"W1","settings":{"models":["pi:vendor/base"],"step":{"review":{"models":["claude:reviewer:high"],"params":{"depth":"full"}}}},"seq":12,"step":"review","round":7,"rework":1,"status":"active","awaiting":"butler"}],
 ["state","members",{"agents":{"build":"<member1>","review":"<member2>","sync":"<member3>","verify":"<member4>"},"butler":"<member5>","woken":{}}],
 ["butler","turn",{"hub":"test","project":"p","events":[{"kind":"run.resumed","wi":"W1","data":{"wi":"W1","seq":12,"status":"active","step":"review","round":7}}],"prompt":"{\"hub\":\"test\",\"project\":\"p\",\"events\":[{\"kind\":\"run.resumed\",\"wi\":\"W1\",\"data\":{\"wi\":\"W1\",\"seq\":12,\"status\":\"active\",\"step\":\"review\",\"round\":7}}]}\n\n# W1 — <root>/runs/W1/lane/LANE.md"}],
+["letters","read","reply-1"],
 ["events","run.decided",{"wi":"W1","seq":13,"status":"active","step":"build","round":8}],
 ["reports","comment",{"wi":"W1","step":"review","round":7,"ledgerSeq":13,"decision":{"action":"rework","why":"the owner allows one more","target":"build","perOwner":"reply-1","released":true,"kind":"decision"}}],
 ["reports","progress",{"status":"active","step":"build","round":8,"awaiting":"butler"}],

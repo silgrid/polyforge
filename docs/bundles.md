@@ -1,10 +1,12 @@
 # Bundles — authoring a workflow bundle
 
-A workflow bundle is a directory, not a program. Write the decisions for
-the ticket butler in `LANE.md`. Write the work for each session in a
-brief such as `steps/check.md`. A tool step needs no agent unless you want
-a session to handle a case such as a sync conflict. A step that only has to be
-run, not judged, can be [your own
+A workflow bundle is a directory, not a program. `LANE.md` holds the steps,
+their order, what each owes and the hard limits. How the agent that runs it
+decides (what runs in parallel, how rework goes, when to ask) goes in
+[`AGENT.md`](reference/workflow-contract.md#the-agent-that-runs-it-agentmd).
+Write the work for each session in a brief such as `steps/check.md`. A tool
+step needs no agent unless you want a session to handle a case such as a sync
+conflict. A step that only has to be run, not judged, can be [your own
 script](reference/workflow-contract.md#your-own-script): `run: scripts/collect.ts`.
 
 ## Write and edit
