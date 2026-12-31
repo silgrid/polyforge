@@ -409,6 +409,10 @@ ok 'v2：运行目录、指针与别名为 v2，v1 文件仍保留，发布状�
   [[ ! -e $5/state/last-release.env && ! -e $5/state/releases.tsv ]]' _ "$R2" "$VMROOT" "$v2" "$v1" "$T"
 
 rc_is 'dev-publish：v1 不比频道现有的 v2 新 → 失败' 1 dev_release --from "$T/in1"
+ok '频道已有的版本每个只列一次（每个要起几次 node 来比）' bash -c '
+  . "$1/lib/common.sh"
+  versions=$(dev_channel_versions "$2")
+  grep -qx "$3" <<< "$versions" && [[ -z $(sort <<< "$versions" | uniq -d) ]]' _ "$KITDIR" "$VMROOT" "$v2"
 B=$T/bad-in4; v3=0.3.0-dev.$today.3; make_input "$B" "$v3"; rm "$B/polyforge-host-$v3-darwin-arm64.tar"
 rc_is 'dev-publish：输入缺一件 → 失败' 1 dev_release --from "$B"
 ok '失败后 VM 的 dev 指针仍是 v2，发布状态仍未写' bash -c '

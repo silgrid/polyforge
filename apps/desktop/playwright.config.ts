@@ -81,6 +81,9 @@ registerHooks({
 const nodeOptions = (process.env.NODE_OPTIONS ?? '').split(/\s+/).filter(Boolean);
 if (!nodeOptions.includes(sourceCondition)) process.env.NODE_OPTIONS = [...nodeOptions, sourceCondition].join(' ');
 if (process.env.CLIENT_SHOTS !== '1') skipPassingShots();
+const lastDomains = ['workspace', 'kit'];
+const domains = new Set(specs.map(domain));
+const longFirst = [...domains].reverse().filter(name => !lastDomains.includes(name));
 export default defineConfig({
   testDir: './test',
   testMatch: '**/*.spec.ts',
@@ -90,8 +93,8 @@ export default defineConfig({
     baseURL: `http://127.0.0.1:${port}`, browserName: 'chromium', viewport: { width: 1100, height: 740 },
     trace: 'retain-on-failure', screenshot: 'only-on-failure', video: 'retain-on-failure',
   },
-  // Scheduling the longest files last leaves one worker running alone for two minutes.
-  projects: [...new Set(specs.map(domain))].reverse().flatMap(shard => {
+  // The longest files last leave one worker alone for two minutes; the terminal tests go red while other checks run.
+  projects: [...longFirst, ...lastDomains].flatMap(shard => {
     const files = specs.filter(file => domain(file) === shard);
     const projects = [{ name: 'desktop' }, phone(360), phone(390), phone(412)];
     return projects.flatMap(project => {
