@@ -194,7 +194,7 @@ export const SafeSessionMarkdown = memo(function SafeSessionMarkdown({ text, str
   if (text.length > MAX_MARKDOWN_CHARS) return <RawMessage text={text} />;
   return <MarkdownBoundary key={streaming ? null : text} text={text}>
     <ImageSession.Provider value={sessionId}><Previews.Provider value={!asWritten}><FileLinkProvider value={asWritten ? undefined : links}>
-      <div className="session-markdown">
+      <div className="session-markdown" data-as-written={asWritten || undefined}>
         <ReactMarkdown components={streaming ? streamingComponents : settledComponents} remarkPlugins={plugins}
           urlTransform={urlTransform}>{text}</ReactMarkdown>
       </div>

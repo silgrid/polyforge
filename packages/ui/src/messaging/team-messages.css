@@ -70,7 +70,6 @@
 .team-messages-bubble > p { white-space: pre-wrap; line-height: 1.55; }
 .team-messages-bubble { --folded-height: calc(14 * 1.75em); }
 .team-messages-bubble .session-markdown { line-height: 1.75; }
-.team-messages-bubble .session-markdown p { white-space: normal; }
 .team-messages-bubble .session-markdown > * + *, .team-messages-bubble .session-markdown li > p + p { margin-block-start: .8em; }
 .team-messages-bubble .session-markdown > :is(h1, h2, h3, h4, h5, h6):not(:first-child) { margin-block-start: 1.2em; }
 .team-messages-bubble .session-markdown :is(h1, h2) { font-size: 1.06em; }
