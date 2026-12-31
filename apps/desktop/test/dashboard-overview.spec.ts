@@ -204,3 +204,30 @@ test('updates all overview counts when switching range, AIHub, and single projec
     await expect(figures(page).locator('.ov-figure').nth(2)).toContainText(`${expected.runs}次`);
   }
 });
+
+test('outgoing links follow navigation conventions: timer alert clears project to tasks, done and active go to mine tickets, graph node goes to mine links', async ({ page }) => {
+  await openOverview(page, { failingTimerCount: 3 });
+  const nav = board(page).getByRole('navigation', { name: '大盘', exact: true });
+  const scopeGroup = filters(page).getByRole('group', { name: '看谁的', exact: true });
+
+  await projectSelect(page).selectOption('team/商城前端');
+  await expect(projectSelect(page)).toHaveValue('team/商城前端');
+  await board(page).getByRole('list', { name: '要留意的' }).getByRole('button', { name: /值班汇总连着 3 次没做成/ }).click();
+  await expect(nav.getByRole('button', { name: /^任务/ })).toHaveAttribute('aria-current', 'page');
+  await expect(projectSelect(page)).toHaveValue('');
+
+  await nav.getByRole('button', { name: /^总览/ }).click();
+  await figures(page).locator('.ov-figure').nth(0).click();
+  await expect(nav.getByRole('button', { name: /^工单/ })).toHaveAttribute('aria-current', 'page');
+  await expect(scopeGroup.getByRole('button', { name: '我的', exact: true })).toHaveAttribute('aria-pressed', 'true');
+
+  await nav.getByRole('button', { name: /^总览/ }).click();
+  await board(page).locator('section[aria-label="手上的票"]').getByRole('button', { name: '全部' }).click();
+  await expect(nav.getByRole('button', { name: /^工单/ })).toHaveAttribute('aria-current', 'page');
+  await expect(scopeGroup.getByRole('button', { name: '我的', exact: true })).toHaveAttribute('aria-pressed', 'true');
+
+  await nav.getByRole('button', { name: /^总览/ }).click();
+  await board(page).locator('section[aria-label="谁在和谁配合"] .graph-node').first().click();
+  await expect(nav.getByRole('button', { name: /^协作/ })).toHaveAttribute('aria-current', 'page');
+  await expect(scopeGroup.getByRole('button', { name: '我的', exact: true })).toHaveAttribute('aria-pressed', 'true');
+});

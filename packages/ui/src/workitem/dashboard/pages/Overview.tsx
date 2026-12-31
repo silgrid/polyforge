@@ -266,10 +266,11 @@ function CooperationCard({
         data={model.todayGraph}
         compact
         emptyText="今天还没有派过智能体。"
-        onPick={picked => picked && onNavigate('links', {
-          scope: 'mine',
-          focus: picked.kind === 'node' ? picked.node.id : picked.edge.id,
-        })}
+        onPick={picked => {
+          if (!picked) return;
+          if (picked.kind === 'node') onNavigate('links', { scope: 'mine', focus: picked.node.id });
+          else onNavigate('links', { scope: 'mine' });
+        }}
       />
       {model.liveRuns.length > 0 && <>
         <h3 className="ov-now-head">正在做什么</h3>
@@ -425,7 +426,7 @@ function ActiveTicketsCard({
         {model.activeTickets.length} 张{shownQueued.length > 0 ? `，排队 ${model.queuedTickets.length} 张` : ''}
       </small>
       <div className="tile-side">
-        <button type="button" className="go" onClick={() => onNavigate('tickets', { scope: 'mine' })}>
+        <button type="button" className="go" onClick={() => onNavigate('tickets', { scope: 'mine', focus: 'doing' })}>
           全部<ChevronRight />
         </button>
       </div>
@@ -469,7 +470,7 @@ export function Overview({
 
   const openAlert = (alert: OverviewAlert) => {
     if (alert.target.kind === 'account') openSettings('models', { harness: alert.target.harness, section: 'auth' });
-    else onNavigate('tasks', { focus: alert.target.def });
+    else onNavigate('tasks', { project: '', focus: alert.target.def });
   };
 
   return <>
