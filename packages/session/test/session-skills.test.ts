@@ -1,4 +1,4 @@
-// carries: packages/session/src/session-skills.ts, packages/session/src/skills.ts, skills/lane-authoring/SKILL.md, skills/ticket-talk/SKILL.md, skills/polyforge-feedback/SKILL.md, skills/project-onboarding/SKILL.md, skills/agent-authoring/SKILL.md, skills/polyforge/verbs/workflow-format.md, skills/polyforge/verbs/checks-format.md, skills/polyforge/verbs/agent-format.md, skills/polyforge/verbs/file.md, skills/polyforge/verbs/submit.md, docs/reference/config.md, skills/polyforge/SKILL.md
+// carries: packages/session/src/session-skills.ts, packages/session/src/skills.ts, skills/lane-authoring/SKILL.md, skills/ticket-talk/SKILL.md, skills/polyforge-feedback/SKILL.md, skills/project-onboarding/SKILL.md, skills/agent-authoring/SKILL.md, skills/polyforge/verbs/workflow-format.md, skills/polyforge/verbs/checks-format.md, skills/polyforge/verbs/agent-format.md, skills/polyforge/verbs/agents.md, skills/polyforge/verbs/workflow.md, skills/polyforge/verbs/file.md, skills/polyforge/verbs/submit.md, docs/reference/config.md, skills/polyforge/SKILL.md
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { lstat, mkdir, mkdtemp, readFile, readlink, readdir, rm, symlink, writeFile } from 'node:fs/promises';
@@ -258,6 +258,31 @@ test('the agent authoring skill leaves saving to the user and says how to try th
   const agents = await read('polyforge/verbs/agents.md');
   assert.match(agents, /Only a session this one\s+started can be stopped\./);
   assert.match(agents, /^pf agent stop <address\|name>$/m);
+});
+
+test('skills and help route scheduled runs to an agent timer set on the page', async () => {
+  const read = (rel: string) => readFile(fileURLToPath(new URL(`../../../skills/${rel}`, import.meta.url)), 'utf8');
+  const authoring = await read('agent-authoring/SKILL.md');
+  const lane = await read('lane-authoring/SKILL.md');
+  const routing = await read('polyforge/SKILL.md');
+  const workflow = await read('polyforge/verbs/workflow.md');
+  const format = await read('polyforge/verbs/agent-format.md');
+  const agents = await read('polyforge/verbs/agents.md');
+
+  for (const [name, text] of [['agent-authoring', authoring], ['lane-authoring', lane], ['workflow', workflow]] as const) {
+    assert.ok(text.includes('定时启动'), `${name} names 定时启动`);
+  }
+  assert.match(authoring, /到点自己开始/);
+  assert.match(authoring, /没有设定时器的命令/);
+  assert.match(lane, /没有设定时器的命令/);
+  assert.match(lane, /pf workflow start <工作流> --text/);
+  assert.match(routing, /每天早上跑一遍.*`verbs\/workflow\.md`/);
+  assert.match(workflow, /^### At a set time$/m);
+  assert.match(workflow, /session started by an agent's timer/);
+  assert.match(workflow, /no CLI command/);
+  assert.match(workflow, /pf workflow start <工作流> --text/);
+  assert.match(format, /定时器不写在这里/);
+  assert.match(agents, /agent's scheduled timer.*in-session timers/s);
 });
 
 const movedSections = [

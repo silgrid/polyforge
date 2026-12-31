@@ -2,8 +2,8 @@
 
 ## Triggers
 
-- EN: run a workflow here and now without a ticket, see, stop or continue such a run, list this host's lanes, inspect a workflow, try a workflow out, write or change a lane's copy, duplicate or delete one, or work in a workflow session
-- 中文：开一个工作流（不建票）、跑到哪了、停住或接着跑、有哪些工作流、查看车道、试跑工作流、新建或修改工作流副本、复制一份或删除工作流、编辑工作流副本
+- EN: run a workflow here and now without a ticket, run a workflow on a schedule, see, stop or continue such a run, list this host's lanes, inspect a workflow, try a workflow out, write or change a lane's copy, duplicate or delete one, or work in a workflow session
+- 中文：开一个工作流（不建票）、每天早上或每周定时跑工作流、跑到哪了、停住或接着跑、有哪些工作流、查看车道、试跑工作流、新建或修改工作流副本、复制一份或删除工作流、编辑工作流副本
 
 ## Commands
 
@@ -28,7 +28,7 @@ once with the run's id (`run_3`, counted across the host) and its directory,
 wait or poll. A run has a session of its own that decides the next step. Its steps have fixed addresses from the start and
 write to each other: one whose turn has not come is woken by the letter and may answer, not hand off.
 
-- **Who may start one**: a session the user opened, or the user on the page. A terminal or script,
+- **Who may start one**: a session the user opened, a session started by an agent's timer, or the user on the page. A terminal or script,
   a session that was started by another one, a step, a ticket butler and the session that runs a run may not.
 - **Whose settings**: `--project <name>` or `<AIHub>/<name>` when the workspace has several; `--param` wins over them.
 - **What needs a ticket**: a `tool:` step, `branch`, a `hub` with verbs, and `plan-fast`,
@@ -45,6 +45,20 @@ write to each other: one whose turn has not come is woken by the letter and may 
   A running step goes on undisturbed.
 - `pf run show`, `check`, `evidence` and `stop` take a run's id where a ticket's goes. `pf run stop`
   stops only what runs now; a letter still wakes it.
+
+### At a set time
+
+A workflow has no schedule of its own, and a session should not set an in-session timer to run one.
+When the user wants a workflow to run every morning, on set weekdays, or every few hours, use an
+agent's 「定时启动」 instead:
+
+- There is no CLI command to create or edit a timer, and a session cannot set one for the user.
+  Write out the four fields for the user and ask them to turn on 「定时启动」 on the 「智能体」 page:
+  when to run, which workspace, which project (omit when the workspace binds only one project or
+  the agent is on duty), and the message to send.
+- Write that message as:
+  「运行 `pf workflow start <工作流> --text "…"`，开好就结束这一轮；结果来信了，用三句话说清」
+  Add `--project <项目>` when the workspace binds several projects.
 
 ## Lanes
 
