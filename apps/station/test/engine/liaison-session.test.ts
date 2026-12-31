@@ -17,26 +17,26 @@ test('there is one, in the directory of the host, from wherever it is opened', T
   assert.equal((await w.services.sessions.ensure(owner, { agent, cwd: w.side })).sessionId, first.sessionId);
 });
 
-test('only its models are the user\'s: its access, being public, being on duty and being there are not', T, async t => {
+test('its access, being public, being on duty and being there are not its user\'s; its models are', T, async t => {
   const w = await liaisonWorld(t), { sessions } = w.services, { sessionId: id } = await sessions.ensure(owner, { agent });
   const change = (input: object) => sessions.agents.change(owner, input as never);
   for (const setting of [{ public: false }, { onDuty: false }, { callable: true }, { handover: { auto: false } }, { picks: { access: 'allow-all' } }]) {
-    await assert.rejects(change({ action: 'change', id: agent, change: setting }), /联络员只能改用哪些模型/, JSON.stringify(setting));
+    await assert.rejects(change({ action: 'change', id: agent, change: setting }), /联络员只能改提示词、一句说明和模型/, JSON.stringify(setting));
   }
-  await assert.rejects(change({ action: 'delete', id: agent }), /联络员只能改用哪些模型/);
+  await assert.rejects(change({ action: 'delete', id: agent }), /内置的智能体不能删除/);
   await assert.rejects(sessions.patch(owner, { id, public: false }), /不能改/);
   await assert.rejects(sessions.erase(owner, { id, removeWorktrees: false }), /不能删除/);
   await assert.rejects(sessions.hostFor(sessions.store.sessions.get(id)!).configurePermissions({ autonomy: 'full', files: 'full', network: 'open', confirm: [], deny: [] } as never, () => {}), /不能改/);
   const models = [{ harness: 'codex' as const }, { harness: 'claude' as const }];
-  const { liaison } = await change({ action: 'change', id: agent, change: { picks: { models } } });
-  assert.deepEqual(liaison, { models });
+  const { agents } = await change({ action: 'change', id: agent, change: { picks: { models } } });
+  assert.deepEqual(agents.find(row => row.id === agent)!.models, models);
   w.absent.add('codex');
   await sessions.patch(owner, { id, archived: true });
   const next = sessions.store.sessions.get((await sessions.ensure(owner, { agent })).sessionId)!;
   assert.deepEqual([next.id === id, next.harness, next.access!.files], [false, 'claude', 'read-only']);
 });
 
-test('nobody is sent to it by name or id, and it is on no list of agents', T, async t => {
+test('nobody is sent to it by name or id, and no session is told of it', T, async t => {
   const w = await liaisonWorld(t), parent = await w.session(w.app, '在做的');
   await w.services.sessions.resume(owner, { id: parent });
   for (const name of ['联络员', agent]) {
@@ -44,8 +44,8 @@ test('nobody is sent to it by name or id, and it is on no list of agents', T, as
     assert.notEqual(code, 0);
     assert.match(stderr, /没有智能体/);
   }
-  assert.deepEqual([w.services.sessions.agents.read().agents, w.services.sessions.templates().agents, w.latest(parent).agents ?? []]
-    .map(rows => rows.some(({ id }) => id === agent)), [false, false, false]);
+  assert.deepEqual([w.services.sessions.templates().agents, w.latest(parent).agents ?? []]
+    .map(rows => rows.some(({ id }) => id === agent)), [false, false]);
   assert.equal(w.liaison(), undefined);
 });
 

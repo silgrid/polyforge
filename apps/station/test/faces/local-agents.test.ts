@@ -36,6 +36,7 @@ function serve(t: TestContext, change: Partial<LocalPagePorts> = {}, members: Di
     list: async (...args: unknown[]) => { read.push(['list', ...args]); return { groups: {}, missing: [] }; },
     waitsHere: async () => false,
     finished: () => false,
+    closed: () => false,
   };
   const svc = {
     liaison, directory: createDirectory(members), rounds,

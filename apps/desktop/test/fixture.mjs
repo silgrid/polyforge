@@ -29,6 +29,9 @@ const builtinAgents = [
   { id: 'plan-review', builtin: true, name: '审方案', note: '动工前对照最新代码挑漏洞', callable: true, access: 'look', prompt: '你负责在动工前审方案，对照最新代码挑漏洞，只看不改。' },
   { id: 'debug', builtin: true, name: '排查问题', note: '查清原因，不改代码', callable: true, access: 'look', prompt: '你负责查清问题的原因，不改代码。' },
   { id: 'docs', builtin: true, name: '写文档', note: '按现有代码写说明', prompt: '你负责写文档。先读代码，再写说明。' },
+  { id: 'liaison', builtin: true, name: '联络员', note: '收下队友没写给哪个会话的信，转给对的会话', onDuty: true, public: true, access: 'look',
+    prompt: '你是这台主机的联络员。\n\n怎么挑会话：\n- 只有一个明显合适的，就转给它。\n- 没有合适的，留给用户。',
+    fixed: '下面是主机固定的做法。和上面写的不一样时，照这里的。\n\n你只联络：不调查，不动手做事，不替用户答应任何事，也不新开会话。' },
 ];
 
 const agentText = ({ note, prompt, opening, openings }) => ({ note, prompt, ...(opening && { opening }), ...(openings && { openings }) });
@@ -497,6 +500,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     lagEcho = options.lagEcho ?? false;
     duties = new Map();
     for (const agent of agents) takeDuty(agent.id);
+    for (const row of rows.values()) row.began = agentOpenedAs(row);
     butler = options.butler ? createButler(options.butler === true ? {} : options.butler, rows, publish) : undefined;
     jobMode = options.jobMode;
     job = jobMode && {
@@ -740,7 +744,12 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     emit(row.id, { type: 'message_update', assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta: '流式' } });
   }
 
-  const agentPicks = (row, { models, access }) => {
+  function agentOpenedAs({ agent }) {
+    const { prompt, models } = agents.find(row => row.id === agent?.id) ?? {};
+    return { prompt, models };
+  }
+  const isOutdated = row => agents.find(({ id }) => id === row.agent?.id)?.fixed && !isDeepStrictEqual(row.began, agentOpenedAs(row));
+  const agentPicks = (row, { models, access = row.id === 'liaison' ? row.access : undefined }) => {
     const { models: _models, access: _access, ...rest } = row;
     return { ...rest, ...(models?.length && { models }), ...(access && { access }) };
   };
@@ -824,9 +833,11 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
   const isOnDuty = row => Boolean(row.agent) && onDuty(dutyPlace(row.agent.id, row.cwd)) === row;
   function takeDuty(id) {
     for (const place of duties.keys()) if (place.startsWith(`${id} `)) duties.delete(place);
-    if (agents.find(row => row.id === id)?.onDuty) for (const row of [...rows.values()].sort((a, b) => b.lastMessageAt - a.lastMessageAt)) {
+    if (!agents.find(row => row.id === id)?.onDuty) return;
+    const open = [...rows.values()].filter(row => row.agent?.id === id && !row.startedBy && !row.archived);
+    for (const row of open.sort((a, b) => b.lastMessageAt - a.lastMessageAt)) {
       const place = dutyPlace(id, row.cwd);
-      if (row.agent?.id === id && !row.startedBy && !row.archived && !duties.has(place)) duties.set(place, row.id);
+      if (!duties.has(place)) duties.set(place, row.id);
     }
   }
   const openings = ({ opening, openings, ...row }) => {
@@ -844,7 +855,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
   function draftView(draft) {
     const { fresh, problem, base, ...content } = draft;
     const agent = agents.find(row => row.id === draft.id);
-    const { builtin: _builtin, version, news: _news, ...saved } = agent ?? { id: draft.id, name: '', note: '', prompt: '' };
+    const { builtin: _builtin, version, news: _news, fixed: _fixed, ...saved } = agent ?? { id: draft.id, name: '', note: '', prompt: '' };
     if (problem) return { ...saved, name: saved.name || '未命名', prompt: draft.prompt, ...(fresh && { fresh }), problem };
     const { untouched, moved } = draftStanding(content, base, saved, version);
     return { ...content, ...(fresh && { fresh }), ...(untouched && { untouched }), ...(agent && moved && { moved }) };
@@ -857,7 +868,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
       const open = agentDrafts.find(row => source ? row.id === source.id : row.fresh && draftView(row).untouched);
       if (open && !(source && draftView(open).untouched)) return [agentsReply(open.id)];
       if (open) agentDrafts.splice(agentDrafts.indexOf(open), 1);
-      const { builtin: _builtin, version: _version, news: _news, ...content } = structuredClone(source ?? { name: '', note: '', prompt: '' });
+      const { builtin: _builtin, version: _version, news: _news, fixed: _fixed, ...content } = structuredClone(source ?? { name: '', note: '', prompt: '' });
       const draft = source ? { ...content, base: source } : { ...content, id: `agent-${++agentSerial}`, fresh: true };
       agentDrafts.push(draft);
       return [agentsReply(draft.id)];
@@ -886,7 +897,10 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     const place = agents.findIndex(row => row.id === content.id);
     const saved = agents[place];
     const was = saved?.onDuty;
-    const made = { ...content, name: content.name.trim(), note: content.note.trim(), builtin: saved?.builtin ?? false };
+    const made = {
+      ...content, name: content.name.trim(), note: content.note.trim(), builtin: saved?.builtin ?? false,
+      ...(saved?.fixed && { fixed: saved.fixed }),
+    };
     if (saved) agents[place] = withAgentText({ ...made, ...(saved.version && { version: saved.version }), ...(saved.news && { news: true }) }, saved);
     else {
       agents.push(made);
@@ -1540,6 +1554,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
                 ...(name === undefined && !context.length && !agent && { blank: true }),
                 ...(messages !== null && { messageCount: messages ?? stretches(rows.get(id)).flatMap(row => row.context).filter(row => row.role === 'user' || row.role === 'assistant').length }),
                 ...(isOnDuty(rows.get(id)) && { onDuty: true }),
+                ...(isOutdated(rows.get(id)) && { outdated: true }),
                 workspace: matchSpace(cwd) ?? null, general: cwd === workspaceRoot, ...(modified ? { modified } : {}),
                 ...(deletedAt(cwd) ? { deletedWorkspace: deletedAt(cwd) } : {}) })),
             defaultCwd: workspaceRoot,
@@ -1634,6 +1649,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
           const id = `fixture-${++next}`;
           const now = Date.now();
           rows.set(id, { id, harness, agent, cwd: input.cwd, context: [], running: false, createdAt: now, lastMessageAt: now, counted: 0, seenAt: now, archived: false });
+          rows.get(id).began = agentOpenedAs(rows.get(id));
           if (place) duties.set(place, id);
           for (const [at, on] of duties) if (input.replaces && on === input.replaces) duties.set(at, id);
           return json(response, { success: true, sessionId: id, harness, agent, ...(isOnDuty(rows.get(id)) && { onDuty: true }) });
@@ -1834,15 +1850,17 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
             if (row.quick) end(row);
             return json(response, { success: true, sessionId: id, harness, cwd: row.cwd });
           }
-          Object.assign(input, { type: 'handover', harness, text: `claude-opus-5-6（Claude Code） 用不了了（额度用完了），换你接着做。这份说明是主机写的。\n\n最后的要求：\n\n${row.asked}\n\n最后说到：\n\n再跑一遍测试\n\n还差一条。` });
+          const stands = isOutdated(row) && { began: row.began, handover: row.handover };
+          Object.assign(input, { type: 'handover', harness, stands, text: `claude-opus-5-6（Claude Code） 用不了了（额度用完了），换你接着做。这份说明是主机写的。\n\n最后的要求：\n\n${row.asked}\n\n最后说到：\n\n再跑一遍测试\n\n还差一条。` });
         }
         if (input?.type === 'handover') {
           const name = row.name ?? row.context[0].content[0].text, at = Date.now();
           const next = { ...row, id: `handed-${at}`, name, harness: input.harness ?? row.harness, contextUsage: undefined, usageStats: undefined, createdAt: at, lastMessageAt: at, counted: 1, seenAt: at, running: false,
-            context: [user(handoverText({ from: id, note: input.text, session: { name, history: `/state/sessions/${id}/history.jsonl` } }))], age: { rounds: 1, worked: 0 } };
+            context: [user(handoverText({ from: id, note: input.text, session: { name, history: `/state/sessions/${id}/history.jsonl` } }))], age: { rounds: 1, worked: 0 }, began: agentOpenedAs(row) };
           rows.set(next.id, next);
           Object.assign(row, { archived: true, handedTo: next.id, handover: undefined, running: false });
           next.handover = next.modelOut = next.messages = undefined;
+          Object.assign(next, input.stands);
           return json(response, { success: true, sessionId: next.id, harness: next.harness, cwd: next.cwd });
         }
         if (input?.type === 'extension_ui_response') {

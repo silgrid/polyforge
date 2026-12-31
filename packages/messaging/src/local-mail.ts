@@ -14,7 +14,7 @@ import { reasons } from './notices.ts';
 import { stoppedOf, type PostOffice } from './post-office.ts';
 import type { Progress } from './progress.ts';
 
-export type LocalServices = { directory: Directory; mailbox: ReturnType<typeof createMailbox>; office?: PostOffice; progress?: Pick<Progress, 'standing'>; liaison?: Pick<Liaison, 'pass' | 'speaks'> };
+export type LocalServices = { directory: Directory; mailbox: ReturnType<typeof createMailbox>; office?: PostOffice; progress?: Pick<Progress, 'standing'>; liaison?: Pick<Liaison, 'pass' | 'speaks' | 'close'> };
 export type LetterResult = Omit<LocalSendResult, 'from' | 'to'> & { from: string; to: string };
 
 export type LocalActorContext = {
@@ -345,10 +345,22 @@ export async function localStatus(svc: LocalServices, ctx: LocalActorContext, id
   return { ...status, ...await svc.office!.progressThere(letter, stopped ? stoppedOf(letter) : letter), ...(stopped && { answer: 'stopped' }) };
 }
 
+async function closedByLiaison(svc: LocalServices, ctx: LocalActorContext, id: string): Promise<boolean> {
+  if (ctx.session === undefined || !svc.liaison?.speaks(ctx.session)) return false;
+  try {
+    await svc.liaison.close(id, ctx.profile);
+    return true;
+  } catch (error) {
+    if (asPfError(error)?.code !== 'CORE-404') throw error;
+    return false;
+  }
+}
+
 export async function localDone(svc: LocalServices, ctx: LocalActorContext, input: { id?: unknown; done?: unknown }): Promise<{ id: string; done: boolean }> {
   if (typeof input.id !== 'string' || input.id.trim() === '') throw new PfError('CORE-400', 'Expected message id.');
   if (ctx.kind === 'user') throw new PfError('AUTH-403', '「办完了」由发起这件事的会话标；人在联络员的「未处理」里点。');
   const id = input.id.trim(), done = input.done !== false;
+  if (done && await closedByLiaison(svc, ctx, id)) return { id, done };
   await (svc.office ? svc.office.done(ctx.actor, id, done, ctx.profile) : svc.mailbox.local(ctx.actor).done(id, done));
   return { id, done };
 }

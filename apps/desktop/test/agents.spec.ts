@@ -13,7 +13,7 @@ test('a built-in agent: only its settings, its handover lines and the sharing ch
   await open(page);
   const sent = changes(page);
   await expect(list(page).getByRole('region')).toHaveCount(2);
-  await expect(list(page).getByRole('region', { name: '内置' }).getByRole('button')).toHaveText([/^写代码AI 可派按/, /^代码审查AI 可派只看不改/, /^审方案AI 可派动工前/, /^排查问题AI 可派查清/, /^写文档按/]);
+  await expect(list(page).getByRole('region', { name: '内置' }).getByRole('button')).toHaveText([/^写代码AI 可派按/, /^代码审查AI 可派只看不改/, /^审方案AI 可派动工前/, /^排查问题AI 可派查清/, /^写文档按/, /^联络员值守收下/]);
   await expect(list(page).getByRole('region', { name: '自己定义的' }).getByRole('button')).toHaveText([/^整理发布说明把/, /^查线上日志找报错/]);
   await expect(row(page, '写代码')).toHaveAttribute('aria-pressed', 'true');
   await row(page, '代码审查').click();

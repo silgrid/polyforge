@@ -281,14 +281,18 @@ test('a built-in agent keeps its name, whatever the AI writes, and cannot be del
   await assert.rejects(w.act({ action: 'delete', id: 'docs' }), { httpStatus: 400, detail: '内置的智能体不能删除。' });
 });
 
-test('the liaison still changes only its models', async t => {
+test('the liaison has versions like the others, but its text is in them alone', async t => {
   const w = world(t);
-  for (const action of ['draft', 'use', 'keep'] as const) {
-    await assert.rejects(w.act({ action, id: 'liaison' }), { httpStatus: 409, detail: '联络员只能改用哪些模型。' });
-  }
-  const { liaison } = await w.act({ action: 'change', id: 'liaison', change: { picks: { models: [{ harness: 'pi' }] } } });
-  assert.deepEqual([liaison.models, w.agent('liaison')], [[{ harness: 'pi' }], undefined]);
-  assert.equal(w.stored().builtin.versions.liaison.official.at, '2026-12-31 10:00');
+  const official = w.agent('liaison').prompt;
+  await w.save('liaison', '一');
+  await w.save('liaison', '二');
+  await w.use('liaison', '20261231.1');
+  assert.deepEqual([w.agent('liaison').prompt, w.agent('liaison').version], ['一', '20261231.1']);
+  await w.act({ action: 'change', id: 'liaison', change: { picks: { models: [{ harness: 'pi' }] } } });
+  assert.deepEqual([w.agent('liaison').models, w.agent('liaison').access], [[{ harness: 'pi' }], 'look']);
+  assert.equal(w.stored().builtin.liaison.prompt, undefined);
+  await w.use('liaison');
+  assert.equal(w.agent('liaison').prompt, official);
 });
 
 test('a draft only looked at follows the agent', async t => {

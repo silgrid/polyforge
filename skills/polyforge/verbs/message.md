@@ -116,7 +116,9 @@ pf msg contacts
   change anything, run what has effects, or give out a secret or something private.
 - When a matter you started has its result, say so with `pf msg done <id>` (any letter of it;
   `--undo` takes it back, a new letter opens it again). Only the side that started it may: the
-  other one just answers.
+  other one just answers. The liaison alone also marks a letter nobody has that asks for nothing,
+  by the id of the last one it read. It is refused when another letter came since, a session has
+  it, or the user took such a mark back.
 - `pf [--profile <AIHub>] msg pass <id> --to <session address>` is the liaison's alone: it gives a
   letter nobody has to a session of this host, which then answers the writer itself. `--text` adds
   a word for it. It is refused when the session is archived, its workspace is not bound to that

@@ -6,23 +6,25 @@ import { FoldedMarkdown } from '../../../kit/FoldedMarkdown.tsx';
 import { projectName } from '../../model/session-groups.ts';
 import type { AgentsIcon, ChangeAgent } from '../agents.ts';
 import { MenuPopup } from '../MenuPopup.tsx';
+import { LiaisonRestart, onDutyRow } from '../LiaisonRestart.tsx';
 import { AgentPlaces, placeOf, type AgentStart } from '../ProjectRows.tsx';
 import { AgentFace } from './AgentFace.tsx';
 import { AgentHistory, builtinTag, ChoiceError, OfficialUpdate, useVersions, VersionDialog } from './AgentHistory.tsx';
 import { useWhole } from './AgentPicks.tsx';
 import { AgentRuns } from './AgentRuns.tsx';
 import type { AgentSessions } from './AgentRuns.tsx';
-import { AgentSettings } from './AgentSettings.tsx';
+import { AgentSettings, FixedSettings, FixedText } from './AgentSettings.tsx';
 import type { AgentSettingsHost } from './AgentSettings.tsx';
 
 type Edit = Extract<AgentChange, { action: 'change' }>['change'];
 
-export function AgentDetail({ agent, icon, workspaces, sessions, picked, change, onStart, editing, onEdit, onDelete, onBack, ...host }: AgentSettingsHost & {
+export function AgentDetail({ agent, icon, workspaces, sessions, picked, change, onStart, onTalk, editing, onEdit, onDelete, onBack, ...host }: AgentSettingsHost & {
   agent: Agent; icon: AgentsIcon; workspaces: Workspace[]; sessions: AgentSessions; picked?: string;
   change: ChangeAgent;
-  onStart: (start: AgentStart) => void; editing: boolean; onEdit: () => void; onDelete: () => void; onBack: () => void;
+  onStart: (start: AgentStart) => void; onTalk: () => void; editing: boolean; onEdit: () => void; onDelete: () => void; onBack: () => void;
 }) {
-  const { id, builtin, ...own } = agent;
+  const { id, builtin, fixed, ...own } = agent;
+  const { handOver, ...listed } = sessions;
   const [anchor, setAnchor] = useState<HTMLElement>();
   const closed = useClosed(), where = own.onDuty ? '在哪个工作空间值守？' : '在哪个项目干活？';
   const send = async (input: AgentChange) => {
@@ -46,22 +48,26 @@ export function AgentDetail({ agent, icon, workspaces, sessions, picked, change,
         <p className="agents-note">{own.note}</p>
       </div>
       <div className="agents-actions">
-        <Button kind="primary" aria-haspopup="menu" onClick={event => setAnchor(event.currentTarget)}>开始会话</Button>
+        {fixed ? <Button kind="primary" onClick={onTalk}>和它聊</Button>
+          : <Button kind="primary" aria-haspopup="menu" onClick={event => setAnchor(event.currentTarget)}>开始会话</Button>}
         <Button busy={editing} onClick={onEdit}>编辑</Button>
         {!builtin && <Button kind="danger-outline" onClick={onDelete}>删除</Button>}
       </div>
     </header>
+    {fixed && <LiaisonRestart session={onDutyRow(sessions.rows, id)} handOver={handOver} />}
     {agent.news && <OfficialUpdate versions={versions} />}
     {!versions.viewed && <ChoiceError versions={versions} />}
     <div className="agents-cols">
-      <AgentRuns key={picked} agent={id} workspaces={workspaces} {...sessions} />
+      {!fixed && <AgentRuns key={picked} agent={id} workspaces={workspaces} {...listed} />}
       {openings.length > 0 && <section className="agents-card agents-said" aria-label="开场消息"><header><h2>开场消息</h2></header>
         {openings.map(({ key, name, place, text }) => <details key={key}>
           <summary className="pf-disclosure"><b>{name}</b>{place && <small>{place}</small>}<span>{text.split('\n', 1)}</span></summary>
           <SafeSessionMarkdown text={text} asWritten /></details>)}</section>}
       <section className="agents-card" aria-label="提示词"><header><h2>提示词</h2></header><FoldedMarkdown text={own.prompt} asWritten /></section>
+      {fixed && <FixedText text={fixed} />}
       <AgentHistory agent={agent} versions={versions} />
-      <AgentSettings {...host} agent={agent} onPicks={picks => save({ picks })} onLines={changeLines} onCall={callable => save({ callable })} onShare={shared => save({ public: shared })} onDuty={onDuty => save({ onDuty })} />
+      {fixed ? <FixedSettings {...host} agent={agent} onPicks={picks => save({ picks })} />
+        : <AgentSettings {...host} agent={agent} onPicks={picks => save({ picks })} onLines={changeLines} onCall={callable => save({ callable })} onShare={shared => save({ public: shared })} onDuty={onDuty => save({ onDuty })} />}
     </div>
     {anchor && <MenuPopup anchor={anchor} label={where} onClose={() => setAnchor(undefined)}>
       <p aria-hidden="true">{where}</p>

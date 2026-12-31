@@ -376,21 +376,30 @@ with its reason and the rest still shows.
 `packages/messaging/src/liaison.ts` takes the letters nobody has: those AIHub calls pending (written
 to the person, or to a session that is gone), those of this host whose session is gone, and those
 written to the liaison itself. The liaison (「联络员」) is a built-in agent of which a host has one
-session, in the host's own directory, public and only looking. After each exchange with an AIHub the
+session, in the host's own directory, public and only looking. Its user writes how it judges and
+talks; the commands and limits it goes by are the host's (`fixed` in `packages/session/src/agents.ts`),
+put behind that. A change is taken by a restart, which is the ordinary handover. After each exchange with an AIHub the
 host reads its pending rounds, if this host is the user's primary one there (it asks before it takes
 that AIHub's mail, so another host's letters wake nobody), and wakes the liaison by a letter for
 each it has not told it of; the liaison passes it on with `pf msg pass`, or its owner does on the
 page. The session gets the words and answers the writer itself, and AIHub then has it as the reader;
 until it does, the writer's further letters go into its mailbox, before AIHub is told that they are
 stored. What nobody has is worked out as it is read, so it is listed whether the liaison runs or
-not. Who has a round is read from the mailboxes alone (`passes`): the session the last passed letter
+not, and a letter its session already has, or had before a restart, wakes it no second time. Who has a round is read from the mailboxes alone (`passes`): the session the last passed letter
 came to, or the one that took over from it, while the letter got in, the session is open and its
 workspace is bound to that AIHub; else the round waits again. That decides where it is counted and
 who reads the next letter. A letter is passed for the side that wrote it: what the other side writes
 goes to the writer, and waits when that one is gone. `liaison.json` in the state directory keeps, by
 AIHub, only which of the waiting letters the liaison was told of. An AIHub's part is there while
 this host is the primary one: taken away and given back, it begins with what waits then, which is
-listed and wakes nobody. `packages/messaging/src/liaison-overviews.ts` has the liaison look at each
+listed and wakes nobody. A letter that only tells something the liaison marks done itself with
+`pf msg done`, on the way its owner's 「办完了」 goes: the id it gives is the last letter it has seen,
+so one that came since refuses the mark, and one that came while AIHub wrote it opens the round
+again. `liaison-settled.json` (`packages/messaging/src/liaison-settled.ts`) keeps each such round as
+it was listed for seven days, because AIHub does not say who marked it. Taken back by the owner, the
+round waits again with `undone`, and until another letter comes the liaison is neither woken by it
+nor may mark or pass it, a new session of it either; passed on by the owner, it is kept until the
+letter has got into that session. `packages/messaging/src/liaison-overviews.ts` has the liaison look at each
 bound project once and keeps its answer in `liaison/<AIHub>__<project>.md` until the project is
 unbound; its letters name these files. `packages/contract/src/liaison-letter.ts` writes and reads the
 letters the host gives the liaison and passes on, and the receipt of `pf msg pass`: the page shows the

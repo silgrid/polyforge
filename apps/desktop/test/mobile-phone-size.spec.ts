@@ -285,7 +285,7 @@ test('消息: 「发送」 and the picture button of a chat; the liaison\'s row,
   await expectFinger(head, { box: 44, font: '13px' });
   await head.click();
   const letter = letterRow(page, '张三');
-  await expectTaps([letter.getByRole('button', { name: /^张三/ }), name(letter, '办完了'), name(letter, '选会话处理'), name(talk(page), '设置模型')], 44);
+  await expectTaps([letter.getByRole('button', { name: /^张三/ }), name(letter, '办完了'), name(letter, '选会话处理'), name(talk(page), '编辑')], 44);
   await fits(page);
 });
 

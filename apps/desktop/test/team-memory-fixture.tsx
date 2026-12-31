@@ -31,6 +31,7 @@ function Fixture() {
   const [opened, setOpened] = useState<string[]>([]);
   const [unread, setUnread] = useState(0);
   const [contactsWidth, setContactsWidth] = useState<number>();
+  const [talking, setTalking] = useState(false);
   const workspaces = useFixtureWorkspaces();
   const [composer, setComposer] = useState<ComposerState>(() => ({ ...emptyComposer, draft: '草'.repeat(Number(query.get('draft') ?? 0)) }));
   const shell = { height: '100vh', position: 'relative', display: 'flex' } as CSSProperties;
@@ -59,7 +60,7 @@ function Fixture() {
     <div style={{ ...shell, width: 520 }}>
       <TeamMessages open icon={Icon} scope={scope} workspaces={workspaces} onClose={() => undefined} onUnread={setUnread} onOpenWorkItem={id => setOpened(current => [...current, id])}
         contactsWidth={contactsWidth} onContactsWidth={setContactsWidth} onOpenSession={() => undefined}
-        liaison={{ sessions: [], create: () => new Promise(() => {}), render: () => null, onModels: () => undefined, pass: () => null }} />
+        liaison={{ sessions: [], create: () => new Promise(() => {}), render: () => null, onEdit: () => undefined, restart: null, open: talking, onOpen: setTalking, pass: () => null }} />
     </div>
     <output className="shell-visually-hidden" aria-label="打开的工单">{opened.join(' ')}</output>
     <output className="shell-visually-hidden" aria-label="未读总数">{unread}</output>

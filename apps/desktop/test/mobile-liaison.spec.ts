@@ -1,7 +1,7 @@
 // carries: packages/ui/src/messaging/Liaison.tsx, packages/ui/src/messaging/liaison.css, packages/ui/src/messaging/TeamMessages.tsx, packages/ui/src/messaging/parts.tsx, packages/ui/src/messaging/team-messages.css, packages/ui/src/session/SessionPickPopover.tsx, packages/ui/src/kit/mobile-shell.ts, packages/ui/src/kit/ui/toast.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/session-chooser.tsx
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { chooser, contact, contacts, letterRow, liaisonWorld, panel, pending, routeLetters, routeTeam, talk, unhandled } from './liaison-fixture.ts';
+import { chooser, contact, contacts, letterRow, liaisonWorld, panel, pending, routeLetters, routeTeam, settledList, talk, told, unhandled } from './liaison-fixture.ts';
 import { openPhoneApp, realHeight, tool } from './phone-fixture.ts';
 import { shot } from './run-world.ts';
 
@@ -68,6 +68,37 @@ async function phoneLiaison(page: Page, name = '') {
   await back(page);
   await expect(panel(page)).toBeHidden();
 }
+
+async function takeBack(page: Page) {
+  const host = await routeLetters(page, pending, {}, told);
+  await routeTeam(page);
+  await openPhoneApp(page, liaisonWorld());
+  await tool(page, '团队消息').tap();
+  await contact(page).tap();
+  await unhandled(page).getByRole('button', { name: /^未处理/ }).tap();
+  await settledList(page).getByRole('button', { name: /^它替你了结的 2 封/ }).tap();
+  const first = settledList(page).getByRole('listitem').first(), box = talk(page).getByRole('textbox', { name: '消息', exact: true });
+  await first.getByRole('button', { name: /^monte/ }).tap();
+  await expect(first).toContainText('目前没有别的 PR 要评审。');
+  await expect(box).toBeInViewport({ ratio: 1 });
+  expect(await page.evaluate(() => [...document.querySelectorAll('.liaison *')].filter(node => node.checkVisibility() && node.getBoundingClientRect().right > innerWidth + .5).length)).toBe(0);
+  await shot(page, '手机-它替你了结的');
+  await first.getByRole('button', { name: '撤销' }).tap();
+  await expect(letterRow(page, 'monte的「PR 评审」')).toContainText('你撤销的，联络员不再动');
+  await expect(settledList(page).getByRole('listitem')).toHaveCount(1);
+  expect(host.marked).toEqual([{ id: 'conv_merged', profile: 'public', done: false, lastId: 'conv_merged-last' }]);
+  await shot(page, '手机-撤销过的');
+}
+
+test('what the liaison closed can be read and taken back on a phone', async ({ page }, info) => {
+  await realHeight(page, info);
+  await takeBack(page);
+});
+
+test('what the liaison closed can be taken back at 390 @phone-390-only', async ({ page }, info) => {
+  await realHeight(page, info);
+  await takeBack(page);
+});
 
 test('the team list comes first, the liaison and a chat each fill the screen, and back returns', async ({ page }, info) => {
   await realHeight(page, info);

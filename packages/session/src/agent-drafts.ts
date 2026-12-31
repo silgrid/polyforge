@@ -8,7 +8,7 @@ import { writeFileAtomic } from '@polyforge/settings';
 import { readHandoverSettings } from '@polyforge/settings/host';
 import { AGENT_DRAFT_RULES } from './adapters/session-rules.ts';
 import { sameText, textOf } from './agent-versions.ts';
-import { agentFields, editOf, liaisonAgent, officialOf, type AgentContent, type createAgents } from './agents.ts';
+import { agentFields, editOf, liaisonAgent, officialOf, refuseFixed, type AgentContent, type createAgents } from './agents.ts';
 import type { Harness, Session, SessionStore } from './store.ts';
 
 type Settings = Omit<AgentContent, 'id' | 'prompt'>;
@@ -27,6 +27,8 @@ export function agentDraftRoot(state: string, cwd: string): string | undefined {
   }
   return undefined;
 }
+
+const contentOf = ({ builtin: _builtin, news: _news, fixed: _fixed, ...content }: Agent): Base => content;
 
 const trimmed = (content: AgentContent): AgentContent => ({ ...content, name: content.name.trim(), note: content.note.trim() });
 
@@ -68,10 +70,11 @@ function parseObject(file: string, text: string): Record<string, unknown> {
   return raw;
 }
 
-function parseSettings(text: string | undefined, name?: string): Settings {
+const liaisonSettings = { public: true, onDuty: true, access: 'look', callable: undefined, handover: undefined, opening: undefined, openings: undefined };
+
+function parseSettings(text: string | undefined, kept = {}): Settings {
   if (text === undefined) throw failure(400, '没有 agent.json。');
-  const raw = parseObject(files.settings, text);
-  return settingsOf(name === undefined ? raw : { ...raw, name });
+  return settingsOf({ ...parseObject(files.settings, text), ...kept });
 }
 
 export function settingsOf({ name = '', note = '', opening = '', openings = {}, handover = {}, onDuty = false, models, harness, model, effort, access, callable = false, public: shared }: Record<string, unknown>): Settings {
@@ -127,10 +130,11 @@ export function createAgentDrafts<Principal>({ state, agents, store, start, arch
 
   function draftOf(id: string, all = agents.read()): AgentDraft {
     const agent = all.find(row => row.id === id);
-    const { builtin, version, news: _news, ...saved } = agent ?? { builtin: false, id, name: '', note: '', prompt: '' } as Agent;
+    const { version, ...saved } = agent ? contentOf(agent) : { id, name: '', note: '', prompt: '' } as Base;
+    const kept = { ...(agent?.builtin && { name: agent.name }), ...(id === liaisonAgent && liaisonSettings) };
     const prompt = text(id, files.prompt) ?? '', fresh = agent ? {} : { fresh: true as const };
     try {
-      const written = { id, ...parseSettings(text(id, files.settings), builtin ? saved.name : undefined), prompt };
+      const written = { id, ...parseSettings(text(id, files.settings), kept), prompt };
       const base = baseOf(id);
       const content = base ? withSettingsInUse(written, base, saved) : written;
       const { untouched, moved } = standing(trimmed(content), base, saved, version);
@@ -145,8 +149,8 @@ export function createAgentDrafts<Principal>({ state, agents, store, start, arch
   const list = (all = agents.read()) => ids().sort((a, b) => born(a) - born(b)).map(id => draftOf(id, all));
   const read = (): AgentsReply => {
     const { auto, messages, megabytes } = readHandoverSettings(state);
-    const all = agents.read(), { models } = all.find(({ id }) => id === liaisonAgent)!;
-    return { agents: all.filter(({ id }) => id !== liaisonAgent), drafts: list(all), handover: { auto, messages, megabytes }, liaison: { ...(models && { models }) } };
+    const all = agents.read();
+    return { agents: all, drafts: list(all), handover: { auto, messages, megabytes } };
   };
   const put = (id: string, name: string, content: string) => writeFileAtomic(join(home(id), name), content);
   const putSettings = (id: string, settings: Settings) => put(id, files.settings, `${JSON.stringify(settings, null, 2)}\n`);
@@ -163,9 +167,8 @@ export function createAgentDrafts<Principal>({ state, agents, store, start, arch
     if (id === undefined) return list().find(row => row.fresh && row.untouched)?.id ?? create({ id: randomUUID(), name: '', note: '', prompt: '' });
     const agent = agents.read().find(row => row.id === id);
     if (!agent) throw failure(404, '这个智能体已经不在了。');
-    if (agent.id === liaisonAgent) throw failure(409, '联络员只能改用哪些模型。');
     if (ids().includes(agent.id) && !draftOf(agent.id).untouched) return agent.id;
-    const { builtin: _builtin, news: _news, ...base } = agent;
+    const base = contentOf(agent);
     const { version: _version, ...content } = base;
     create(content);
     putBase(base);
@@ -175,13 +178,13 @@ export function createAgentDrafts<Principal>({ state, agents, store, start, arch
   function followSettingsInUse(id: string): void {
     const agent = agents.read().find(row => row.id === id), base = baseOf(id);
     if (!agent || !base) return;
-    const { builtin: _builtin, news: _news, ...content } = agent;
-    putBase({ ...withText(content, base), version: base.version });
+    putBase({ ...withText(contentOf(agent), base), version: base.version });
   }
 
   function edit(id: string, change: unknown): void {
     const edited = editOf(fields, change);
     if ('name' in edited && officialOf(id)) throw failure(409, '内置的不能改名：别的智能体和技能按这个名字派它。');
+    refuseFixed(id, edited);
     if ('prompt' in edited) return put(id, files.prompt, edited.prompt);
     const { id: _id, prompt: _prompt, fresh: _fresh, untouched: _untouched, moved: _moved, problem, ...settings } = draftOf(id);
     if (problem) throw unreadable(problem);

@@ -539,7 +539,7 @@ test('the session that edits an agent is on no list, and still starts another ag
 test('pf agent templates lists the saved agents and opens nothing', { timeout: 30_000 }, async t => {
   const { services, session, pf, makeAgent } = await agentWorld(t);
   const id = await makeAgent({ name: '代审', note: '审 PR', prompt: '审。' });
-  const saved = services.sessions.agents.read().agents.map(({ id, name, note, callable }) => ({ id, name, note, callable: callable === true }));
+  const saved = services.sessions.agents.read().agents.filter(({ fixed }) => !fixed).map(({ id, name, note, callable }) => ({ id, name, note, callable: callable === true }));
   assert.deepEqual(saved.map(row => row.id), ['coder', 'review', 'plan-review', 'debug', 'docs', id]);
   const skill = await readFile(new URL('../../../../skills/agent-authoring/SKILL.md', import.meta.url), 'utf8');
   const [, command] = /先用 `pf ([^`]+)` 看现有的名字/.exec(skill)!;

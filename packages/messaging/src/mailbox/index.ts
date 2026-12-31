@@ -636,7 +636,7 @@ export function createMailbox({ state, bus, projectOf, inProject, openedBy, agen
     return store.all().filter(({ address, message: { id, passed } }) =>
       passed?.hub === hub && passed.matter === matter && passed.byStarter === byStarter && !store.movedOn(address, id))
       .sort((a, b) => a.message.at < b.message.at ? 1 : -1)
-      .map(({ address, message: { id, passed } }) => ({ ...passed!, id, reader: canonical(address), failed: store.status(address, id)?.state === 'failed' }));
+      .map(({ address, message: { id, at, passed } }) => ({ ...passed!, id, at, reader: canonical(address), state: standing(address, id).state }));
   }
   const has = (reader: LocalAddress, hub: string, id: string) => store.all(address => canonical(address) === canonical(reader)).some(({ address, message }) =>
     message.status !== 'failed' && !store.movedOn(address, message.id) && (message.passed ? message.passed.hub === hub && message.passed.covers.includes(id) : message.id === id && (message.aihub ?? '') === hub));
@@ -653,7 +653,7 @@ export function createMailbox({ state, bus, projectOf, inProject, openedBy, agen
     const takes = !fromMatch && source === 'agent' && (original.to === OwnerLocalAddress || passed.some(({ reader }) => reader === actorAddress) || isGone(original.to, original.toName !== undefined));
     const toMatch = own(original.to) || takes;
     if (!fromMatch && !toMatch) deny();
-    if (fromMatch && source === 'agent' && last && !last.failed && !isGone(last.reader)) return { original, target: last.reader, fresh: true };
+    if (fromMatch && source === 'agent' && last && last.state !== 'failed' && !isGone(last.reader)) return { original, target: last.reader, fresh: true };
     const rawTarget = toMatch ? original.from : original.to;
     const rawStorage = mailStorageAddress(String(rawTarget));
     if (!rawStorage) throw new PfError('CORE-409', 'Reply target is not a local mailbox.');

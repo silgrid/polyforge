@@ -7,16 +7,17 @@ import { relativeTime, useNow } from '../../../kit/session-time.ts';
 import { byLatest, projectName, projectOf, stepStarter } from '../../model/session-groups.ts';
 import { ageFacts } from '../../session-age.ts';
 import { workText } from '../../session-activity.ts';
+import type { HandOver } from '../LiaisonRestart.tsx';
 import type { SessionActivity } from '../../session-activity.ts';
 
 export type AgentSessions = {
   rows: readonly Session[]; running: readonly string[]; activity: (id: string) => SessionActivity | undefined; place: (row: Session) => string;
   renderRow: (row: Session, facts: string, describedBy?: string) => ReactNode;
-  onOpen: (row: Session) => void; onStop: (row: Session) => Promise<unknown>;
+  onOpen: (row: Session) => void; onStop: (row: Session) => Promise<unknown>; handOver: HandOver;
 };
 const perPage = 10, unknown = 'none';
 
-export function AgentRuns({ agent, workspaces, rows, running, activity, place, renderRow, onOpen, onStop }: AgentSessions & { agent: string; workspaces: Workspace[] }) {
+export function AgentRuns({ agent, workspaces, rows, running, activity, place, renderRow, onOpen, onStop }: Omit<AgentSessions, 'handOver'> & { agent: string; workspaces: Workspace[] }) {
   const [turned, setTurned] = useState(0);
   const [wanted, setWanted] = useState('');
   const [side, setSide] = useState<'own' | 'sent'>();

@@ -23,7 +23,7 @@ export function AgentMenu({ anchor, icon, agents, sessions, workspaces, bare, on
   return <MenuPopup anchor={anchor} label="新建会话" onClose={onClose}>
     <MenuRow icon={icon} name="session" title="普通会话" note="直接聊，不带固定要求" run={choose(() => onPick())} />
     <hr />
-    {agentKinds(agents).map(({ label, rows }) => <div key={label} role="group" aria-label={label}>
+    {agentKinds(agents.filter(({ fixed }) => !fixed)).map(({ label, rows }) => <div key={label} role="group" aria-label={label}>
       <h3 aria-hidden="true">{label}</h3>
       {rows.map(agent => {
         const { id, name, note } = agent, direct = !first || (bare && (agent.onDuty || !several)), open = direct ? undefined : picking === id;

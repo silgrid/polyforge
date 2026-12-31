@@ -25,7 +25,7 @@ import './lazy-styles.ts?of=@polyforge/ui/workitem';
 import './lazy-styles.ts?of=@polyforge/ui/workflow/page';
 import './lazy-styles.ts?of=@polyforge/ui/host/debug';
 import './lazy-styles.ts?of=@polyforge/ui/session/agents/page';
-import { agentTextUnsaved } from '@polyforge/ui/session/agents';
+import { agentTextUnsaved, LiaisonRestart, onDutyRow } from '@polyforge/ui/session/agents';
 import { appendedDraft, emptyComposer, SessionPanel, SessionSender, SessionView, toggleReference, unsentContent, unsentSteering, type ComposerState } from '@polyforge/ui/session/pane';
 import { SidebarResize } from '@polyforge/ui/kit/components';
 import { rightSidebarMin } from './sidebar-width.ts';
@@ -158,7 +158,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
     referenceTarget, openWorkItem, findTicket, showWorkItem, sessionRefs, openTask, canCreate, pickable, updateSessionComposer, moveDraft, open,
     openHostDialog, signIn, addedWorkspace, openSettings, closeMobileNav, setPanel, setTheme, openPanel, togglePanel, closePanel,
     previewOrigin, webTabs, openWebTab, resizeSidebar, openSession, configure, closeConnect, refresh, readList, eraseSession,
-    recordFork, forkFrom, handOver, continueSession, newSession, switchHarness, letterAt, setLetterAt, all, dispatchFromPanes, closing, closeBlank } = state;
+    recordFork, forkFrom, handOver, showAgents, continueSession, newSession, switchHarness, letterAt, setLetterAt, all, dispatchFromPanes, closing, closeBlank } = state;
   const lastRunPanel = useRef<RunPanel>('jobs');
   if (runPanel) lastRunPanel.current = runPanel;
   const openRun = (wi: string, page?: 'conversation', ended?: CardRow) => { setRunningJobFocus({ wi, ...(ended && { ended }) }); setPanel('jobs', page); };
@@ -178,6 +178,14 @@ export function App({ transport }: { transport: BrowserTransport }) {
     : [{ key: row.key, title: `${cardRef(row)} ${cardTitle(row)}`, state: workLabels.workStatus({ value: row.status, wi: row.wi }), open: () => openRun(row.wi!) }]);
   const foldPanel = () => { if (viewport <= 1000) setPanel('closed', 'conversation'); };
   const [updateMark, setUpdateMark] = useState<string>();
+  const [liaisonTalkOn, setLiaisonTalkOn] = useState<string>();
+  const [askedAgent, setAskedAgent] = useState<string>();
+  const talkToLiaison = (open: boolean) => setLiaisonTalkOn(open ? connection?.key : undefined);
+  const editLiaison = () => {
+    setAskedAgent('liaison');
+    showAgents();
+    if (viewport <= 1000) setPanel('closed', 'agents');
+  };
   const outbox = sendQueue();
   function moveRunDraft(from: string, to: string) {
     if (unsentContent(composerRef.current?.sessions.get(to) ?? emptyComposer)) outbox.follow(from, to);
@@ -408,11 +416,12 @@ export function App({ transport }: { transport: BrowserTransport }) {
             harnessCatalogs={workstationSettings.harnessCatalogs} sessionDefaults={sessionDefaults.harnessDefaults}
             publicSessions={workstationSettings.publicSessions === true}
             sessions={{ rows: all, running: connection?.list.running ?? [], activity, place: groupLabel, renderRow: (row, summary, describedBy) => <ListedSession state={state} row={row} summary={summary} describedBy={describedBy} />,
-              onOpen: openSession, onStop: async row => { await call(transport, 'stop', { key: connection!.key, id: row.id }); await readList(connection!.key); } }}
+              onOpen: openSession, onStop: async row => { await call(transport, 'stop', { key: connection!.key, id: row.id }); await readList(connection!.key); }, handOver }}
             sessionShare={clientState.workflowSessionShare} onSessionShare={share => clientStore.update({ workflowSessionShare: share })}
             ensureSession={draft => call(transport, 'agentDraftSession', { key: connection!.key, draft })}
             renderSession={(session, { onBusy, onChanged, onBeforeSend }) => connection && <EditingSessionSlot title="智能体编辑会话" {...editingSession(connection, session)}
               onBusy={onBusy} onToolEnd={onChanged} onRefresh={onChanged} onBeforeSend={onBeforeSend} />}
+            onTalk={() => { talkToLiaison(true); setPanel('messages'); }} asked={askedAgent} onAsked={() => setAskedAgent(undefined)}
             onStart={start => newSession(layout.selected, start.cwd ?? root, undefined, start)} />
             : <EmptyState actions={dataConnectionAction && <Button onClick={dataConnectionAction.run}>{dataConnectionAction.label}</Button>}>
               {dataBlocked}</EmptyState>}
@@ -460,12 +469,14 @@ export function App({ transport }: { transport: BrowserTransport }) {
           contactsWidth={clientState.contactsWidth} onContactsWidth={width => clientStore.update({ contactsWidth: width })}
           onAsk={connection?.device ? undefined : chatAsking.ask} onOpenWorkItem={openWorkItem}
           liaison={{
+            open: connection !== undefined && liaisonTalkOn === connection.key, onOpen: talkToLiaison,
+            restart: <LiaisonRestart session={onDutyRow(all, 'liaison')} handOver={handOver} />,
             sessions: all.filter(row => row.agent?.id === 'liaison'),
             create: () => call(transport, 'create', { key: connection!.key, cwd: root, agent: 'liaison' }),
             render: (session, onSettled) => connection && <SessionPanel {...editingSession(connection, session)} sessionId={session.id} label="联络员" showLocation={false}
               placeholder="和联络员说，比如「这封给旧部署」" onActivity={() => void readList(connection.key)} onSettled={() => { onSettled(); void refresh(connection.key); }}
               onOpenSession={row => { foldPanel(); openSession(row); }} />,
-            onModels: () => openSettings('workstation', { section: 'liaison-models' }),
+            onEdit: editLiaison,
             pass: passing => <LetterPassing key={passing.round.lastId} state={state} {...passing} />,
           }}
           onOpenSession={id => {

@@ -14,7 +14,7 @@ type HubAt = { profile: string; cwd: string; signal: AbortSignal };
 export type LocalPagePorts = {
   sessions: Pick<Sessions, 'rows' | 'store'>;
   rounds: Pick<AgentRounds, 'letters'>;
-  liaison: Pick<Liaison, 'list' | 'waitsHere' | 'finished' | 'mark' | 'pass' | 'speaks'>;
+  liaison: Pick<Liaison, 'list' | 'waitsHere' | 'closed' | 'finished' | 'mark' | 'pass' | 'speaks'>;
   notices: Notices;
   drafts: Pick<Drafts, 'list' | 'start' | 'done'>;
   scope: WorkspaceScope;
@@ -119,12 +119,12 @@ export function localPages(svc: LocalServices & LocalPagePorts): PageBindings {
       call.verify();
       json(call.res, 200, await svc.liaison.list(wanted, call.principal.kind === 'user', profileOf(call)));
     },
-    'GET /api/agent-rounds/{id}': call => round(call, async (id, profile) => ({ letters: await svc.rounds.letters(id, profile) })),
+    'GET /api/agent-rounds/{id}': call => round(call, async (id, profile) => ({ letters: await svc.rounds.letters(id, profile) }), id => svc.liaison.closed(id) || svc.liaison.waitsHere(id)),
     'POST /api/agent-rounds/{id}/done': async call => {
       const { done, lastId } = await readJson(call.req, 1024);
       if (typeof done !== 'boolean' || (lastId !== undefined && typeof lastId !== 'string')) throw new HttpError(400, '请写明办完了没有。');
       return round(call, async (id, profile) => { await svc.liaison.mark(id, done, profile, lastId); return { ok: true }; },
-        id => (!done && svc.liaison.finished(id)) || svc.liaison.waitsHere(id));
+        id => (!done && (svc.liaison.finished(id) || svc.liaison.closed(id))) || svc.liaison.waitsHere(id));
     },
     'POST /api/agent-rounds/{id}/pass': async call => {
       const { session, note, lastId } = await readJson(call.req);

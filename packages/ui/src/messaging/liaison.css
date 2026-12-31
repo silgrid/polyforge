@@ -9,6 +9,9 @@
 .liaison-pending-head:focus-visible { outline-offset: -2px; }
 .liaison-pending-head > strong { flex: none; color: var(--amber); font-weight: var(--pf-ui-bold); }
 .liaison-pending-head > small { min-width: 0; overflow: hidden; color: var(--muted); text-overflow: ellipsis; white-space: nowrap; font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.liaison-pending[data-tone='quiet'] > .liaison-pending-head > strong { color: var(--dim); font-weight: var(--pf-ui-medium); }
+.liaison-pending:has(+ .liaison-pending > ul) { max-height: 40%; }
+.liaison-pending + .liaison-pending { max-height: 34%; }
 .liaison-pending > ul { min-height: 0; margin: 0; padding: 0 6px 6px; overflow: auto; overscroll-behavior: contain; list-style: none; }
 .liaison-pending li { padding: 2px; border: var(--hair) solid var(--line); border-radius: var(--r8); background: var(--surface); }
 .liaison-pending li + li { margin-top: 6px; }

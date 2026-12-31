@@ -24,16 +24,22 @@ function sentence({ now: { over, step, byUser, failed } = {}, said = 0, bytes = 
   return `${over && 'messages' in over ? `已有 ${messages(said)}` : `记录已有 ${formatBytes(bytes)}`}，建议换到新会话接着聊。`;
 }
 
+export function HandoverSteps({ step, since }: { step: (typeof steps)[number][0]; since?: number }) {
+  const clock = useNow(1_000, step === 'writing');
+  const at = steps.findIndex(([name]) => name === step);
+  return <ol>{steps.map(([name, words], n) => <li key={name} data-state={n < at ? 'done' : n === at ? 'now' : undefined} aria-current={n === at ? 'step' : undefined}>
+    <i aria-hidden="true" /><span>{words}</span>{name === 'writing' && step === name && since && <small>{formatDuration(clock - since)}</small>}</li>)}</ol>;
+}
+
 export function HandoverPopover({ handover, onGone }: { handover: Handover; onGone: () => void }) {
-  const { now, timers, start, cancel, write } = handover, clock = useNow(1_000, now?.step === 'writing');
+  const { now, timers, start, cancel, write } = handover;
   if (!now) return null;
-  const { step, since } = now, failed = now.failed !== undefined, at = steps.findIndex(([name]) => name === step), label = step ? '交接中' : '交接';
+  const { step, since } = now, failed = now.failed !== undefined, label = step ? '交接中' : '交接';
   return <SessionPopover label={label} buttonClassName="session-plain session-handover-chip" popoverClassName="session-context-detail session-handover-pop"
     maxWidth={280} buttonProps={{ 'data-step': step }} buttonContent={step ? <><i aria-hidden="true" />{label}</> : label} onGone={onGone}>
     {({ close }) => <div role="dialog" aria-label="交接给新会话">
       <p>{sentence(handover)}</p>
-      {step && <ol>{steps.map(([name, words], n) => <li key={name} data-state={n < at ? 'done' : n === at ? 'now' : undefined} aria-current={n === at ? 'step' : undefined}>
-        <i aria-hidden="true" /><span>{words}</span>{name === 'writing' && step === name && since && <small>{formatDuration(clock - since)}</small>}</li>)}</ol>}
+      {step && <HandoverSteps step={step} since={since} />}
       {!step && !failed && timers.length > 0 && <p className="session-handover-timers">{timers.length} 个定时任务会停，由新会话重建。</p>}
       <div className="session-handover-foot">{step ? <Button size="small" disabled={step === 'moving'} onClick={cancel}>取消交接</Button> : <>
         {failed ? <Button size="small" onClick={() => { close(); write(true); }}>自己写说明</Button> : <Button size="small" onClick={close}>以后再说</Button>}
@@ -42,14 +48,16 @@ export function HandoverPopover({ handover, onGone }: { handover: Handover; onGo
   </SessionPopover>;
 }
 
-export function HandoverDialog({ handover: { timers, choice, write, keep, confirm } }: { handover: Handover }) {
+export function HandoverDialog({ handover: { timers, choice, write, keep, confirm } }: {
+  handover: Pick<Handover, 'timers' | 'choice' | 'write' | 'confirm'> & Partial<Pick<Handover, 'keep'>>;
+}) {
   const [text, setText] = useState('');
   const [harness, setHarness] = useState(choice?.current);
   const handing = useAction();
   const other = harness !== choice?.current ? harness : undefined;
   const left = useRef(''), unanswered = useRef('');
   left.current = handing.busy || text === unanswered.current ? '' : text;
-  useEffect(() => () => { if (left.current.trim()) keep(left.current); }, []);
+  useEffect(() => () => { if (left.current.trim()) keep?.(left.current); }, []);
   const close = () => { left.current = ''; write(false); };
   const send = () => confirm(text, other).catch(failure => {
     if (outcomeUnknown(failure)) unanswered.current = text;
