@@ -224,8 +224,7 @@ function readTurns(key: string, signal: AbortSignal): Promise<TurnsReply> {
   return readTyped<TurnsReply>(dashApi.turns(from, to), signal);
 }
 
-function readQuota(key: string, signal: AbortSignal): Promise<QuotaReply> {
-  void key;
+function readQuota(_key: string, signal: AbortSignal): Promise<QuotaReply> {
   return readTyped<QuotaReply>(dashApi.quota(), signal);
 }
 

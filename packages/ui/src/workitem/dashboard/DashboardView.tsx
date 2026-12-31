@@ -342,7 +342,7 @@ export function DashboardView({
           onProject={setProject}
           onScope={handleScope}
           onHub={handleHub}
-          onLive={() => openPage('agents')}
+          onLive={() => openPage('agents', { focus: 'live' })}
         />
         <div ref={scrollRef} className="board-scroll">
           <div className="board-grid">

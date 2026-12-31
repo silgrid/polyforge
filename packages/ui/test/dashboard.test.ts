@@ -3,12 +3,12 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import ts from 'typescript';
-import type { CellRef, Session, Workspace } from '@polyforge/contract';
+import type { Session, Workspace } from '@polyforge/contract';
 import { rangeText } from '../src/kit/page-range.ts';
 import { countLiveAgentSessions, waitingDashboardSessions } from '../src/session/model/dashboard-sessions.ts';
 import {
   dashboardPages, followProjectFilter, isTicketIdle, matchesProject, pageScope, parseProjectFilter,
-  projectDisplay, projectKey, teamHubs,
+  projectDisplay, projectKey,
 } from '../src/workitem/dashboard/board.ts';
 import { timeRange } from '../src/workitem/dashboard/charts/buckets.ts';
 import { dashApi } from '../src/workitem/dashboard/reads.ts';
@@ -30,16 +30,6 @@ test('the five pages are overview, tickets, tasks, agents and links; only ticket
   assert.equal(pageScope('tickets', 'team'), 'team');
   assert.equal(pageScope('links', 'team'), 'team');
   assert.equal(pageScope('tickets', 'mine'), 'mine');
-});
-
-test('team hubs leave out placeholders and built-in AIHubs', () => {
-  const cells: CellRef[] = [
-    { profile: 'own', state: 'serving', configHash: 'a', builtin: 'unknown' },
-    { profile: 'team', state: 'serving', configHash: 'b' },
-    { profile: 'out', state: 'serving', configHash: 'c' },
-    { profile: 'ghost', state: 'pending', configHash: 'd', placeholder: true },
-  ];
-  assert.deepEqual(teamHubs(cells).map(cell => cell.profile), ['team', 'out']);
 });
 
 test('project keys and filters match all, a whole AIHub, or one project, keeping unprojected rows only under all', () => {

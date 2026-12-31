@@ -67,10 +67,7 @@ export function TicketDrawer({
   useEffect(() => () => bodyAbort.current?.abort(), []);
 
   const trailKey = `${hub}/${ticket.id}`;
-  const trail = usePolledRead(trailKey, (key, signal) => {
-    void key;
-    return readTrail(hub, ticket.id, signal);
-  });
+  const trail = usePolledRead(trailKey, (_key, signal) => readTrail(hub, ticket.id, signal));
   const rows = trail.value?.rows ?? [];
   const startRows = rows.filter(row => row.kind === 'start');
   const longest = Math.max(1, ...startRows.map(row => (row.end ?? now) - row.at));

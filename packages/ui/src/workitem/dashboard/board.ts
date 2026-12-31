@@ -2,7 +2,6 @@ import type { ReactNode } from 'react';
 import type {
   AgentRun,
   AgentsReply,
-  CellRef,
   DashTicket,
   FailReason,
   Harness,
@@ -78,10 +77,6 @@ export function hasScopeSwitch(page: DashboardPage): boolean {
 
 export function pageScope(page: DashboardPage, saved: DashboardScope): DashboardScope {
   return hasScopeSwitch(page) ? saved : 'mine';
-}
-
-export function teamHubs(cells: readonly CellRef[] | undefined): CellRef[] {
-  return (cells ?? []).filter(cell => !cell.placeholder && !cell.builtin);
 }
 
 export function projectKey(profile: string, project: string): string {
