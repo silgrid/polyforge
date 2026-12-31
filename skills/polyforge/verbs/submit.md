@@ -343,19 +343,17 @@ one of the project's places for running tickets. Then:
   (the reading copy, rule 8). Make it from there: `git -C .repo/<repo> worktree
   add --no-track -b polyforge/<project>-<seq>
   "<workspace>/.polyforge-worktrees/<repo>-<seq>" origin/<default branch>`;
-- take the execution table unit by unit; 「不拆」 is one unit. When the host's
-  session rules list 写代码 (`coder`), start one for each unit whose
-  dependencies are merged, several at once (who may, and how: `verbs/message.md`);
-  small changes you make yourself, unless the user named `coder`. Before that commit what the unit needs in your own copy;
+- take the execution table unit by unit; 「不拆」 is one unit. A unit whose
+  dependencies are merged may go to a 写代码 (`coder`), several at once (which you
+  may start, and how: `verbs/message.md`). Before that commit what the unit needs in your own copy;
   what the user left uncommitted in theirs is never yours to commit: ask when the
   unit needs it;
-- read what comes back. Done and its checks passed: `git merge --no-ff <commit>`
+- read what comes back from one. Done and its checks passed: `git merge --no-ff <commit>`
   into your own copy, without asking, conflicts included, then run the tests the
   change touches. 「未完成」, or a check failed or not run: do not merge; write to
   that session to go on or take over, and start no unit that depends on it;
-- when all is merged and the change is not small, have 代码审查 (`review`) look at
-  the whole of it when the session rules list it; what to change is yours to
-  judge. When they do not, an independent review only when the owner asks for one;
+- no review is required here. One you have made, by 代码审查 (`review`) or another,
+  is of the whole once all is merged; what to change is yours to judge;
 - ask the owner before a push, a PR or a merge into the target branch;
 - record what you chose, doubted or noticed with `pf step note --wi <id>
   --kind <decision|question|notice|out-of-scope|risk> --title "<one line>"

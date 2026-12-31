@@ -907,7 +907,9 @@ test('the workflow list and details widen to 1800', async ({ page }) => {
 
 test('a window too narrow for two columns stacks the conversation above the editor, without a divider or sideways scrolling', async ({ page }) => {
   await page.setViewportSize({ width: 901, height: 800 });
-  await fakeHost(page); await page.goto(url);
+  await fakeHost(page);
+  await page.goto(url);
+  await detailPane(page).getByRole('button', { name: '返回列表' }).click();
   await list(page).getByRole('button', { name: /^team-review/ }).click();
   await detailPane(page).getByRole('button', { name: '编辑', exact: true }).click();
   await expect(editor(page).getByRole('textbox', { name: '工作流名称' })).toBeVisible(wait);

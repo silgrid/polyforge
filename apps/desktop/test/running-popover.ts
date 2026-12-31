@@ -1,4 +1,4 @@
-// carries: packages/ui/src/session/SessionRunningList.tsx, packages/ui/src/session/SessionPopover.tsx, packages/ui/src/session/session-running-detail.css
+// carries: packages/ui/src/session/SessionRunningList.tsx, packages/ui/src/session/SessionPopover.tsx, packages/ui/src/session/session-running-detail.css, packages/ui/src/kit/SessionIcon.tsx
 import { expect } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 
@@ -13,3 +13,4 @@ export async function runningList(page: Page): Promise<Locator> {
   await expect(list).toBeVisible();
   return list;
 }
+export const star = (place: Locator) => place.locator('.session-icon path[d^="M12 2l2.5 7.5"]');

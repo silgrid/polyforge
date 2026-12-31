@@ -57,7 +57,14 @@
 }
 
 .session-running-detail[data-phone] {
-  width: calc(var(--frame-width) - 12px);
+  inset-block-end: var(--frame-bottom);
+  width: var(--frame-width);
+  height: var(--frame-height);
+  max-height: none;
+  border: 0;
+  border-radius: 0;
+  background: var(--surface);
+  backdrop-filter: none;
 }
 
 .session-running-detail-resize {
@@ -147,6 +154,7 @@ code.session-running-detail-kind {
 }
 
 .session-running-detail-status,
+.session-running-detail-model,
 .session-running-detail-time {
   flex: none;
   color: var(--muted);
@@ -179,11 +187,22 @@ code.session-running-detail-kind {
   min-width: 0;
 }
 
+.session-running-detail-model {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.session-running-detail-state .session-running-detail-model::before {
+  content: '· ';
+}
+
+.session-running-detail:has(.session-running-detail-model) .session-running-detail-state,
 .session-running-detail:not([data-kind='agent']) .session-running-detail-state {
   flex: 1 0 100%;
   order: 3;
 }
 
+.session-running-detail:has(.session-running-detail-model) .session-running-detail-head > .session-running-detail-icon,
 .session-running-detail:not([data-kind='agent']) .session-running-detail-head > .session-running-detail-icon {
   order: 2;
 }
@@ -262,11 +281,19 @@ code.session-running-detail-kind {
   white-space: nowrap;
 }
 
+.session-running-detail[data-phone] .session-running-detail-model {
+  grid-area: 3 / 1 / auto / -1;
+}
+
 .session-running-detail[data-phone] code.session-running-detail-kind {
   display: block;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.session-running-detail[data-phone] code.session-running-detail-kind .session-icon {
+  margin-inline-end: 4px;
 }
 
 .session-running-detail[data-phone] .session-running-detail-time {

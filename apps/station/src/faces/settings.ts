@@ -144,6 +144,10 @@ export function settingsPages({ harnesses, pi, modelConnections, harnessEnv, har
     return json(res, 200, await agents.change(call.principal, body));
   }
 
+  async function agentVersions({ res, params: { id } }: PageCall) {
+    return json(res, 200, agents.versions(id));
+  }
+
   async function settingsPage(call: PageCall) {
     const { req, res, url, origin, verify } = call;
     const method = call.operation.method;
@@ -188,6 +192,7 @@ export function settingsPages({ harnesses, pi, modelConnections, harnessEnv, har
     'POST /api/settings/session-defaults': defaults,
     'GET /api/settings/agents': agentsPage,
     'POST /api/settings/agents': agentsPage,
+    'GET /api/settings/agents/{id}/versions': agentVersions,
     'GET /api/settings': settingsPage,
     'POST /api/settings/config': settingsPage,
     'GET /api/client-state': statePage,

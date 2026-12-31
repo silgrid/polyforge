@@ -9,6 +9,22 @@ const fits = async (page: Page) => expect(await page.evaluate(() => [...document
   .filter(element => element.scrollWidth > element.clientWidth).map(element => element.className))).toEqual([]);
 const tappable = async (target: Locator) => expect((await target.boundingBox())!.height).toBeGreaterThanOrEqual(36);
 
+for (const tag of ['', ' @phone-390-only']) test(`the started session panel fits the entire model and effort on a phone${tag}`, async ({ page }) => {
+  const world = spawnWorld();
+  const child = world.sessions.find(row => row.id === tests)!;
+  Object.assign(child, { lastReply: { model: { id: 'codex-mobile-test' }, effort: 'medium' } });
+  await openPhoneApp(page, world);
+  await page.getByRole('button', { name: /^会话导航/ }).click();
+  await drawer(page).getByText('修登录超时', { exact: true }).click();
+  await page.locator('.session-meta').getByRole('button', { name: /^后台：1 个/ }).tap();
+  await page.getByRole('list', { name: '运行中的子 agent 和任务' }).getByRole('button').tap();
+  const head = page.locator('.session-running-detail-head');
+  const model = head.locator('.session-running-detail-model');
+  await expect(model).toBeInViewport({ ratio: 1 });
+  await expect(model).toHaveText('codex-mobile-test · 中');
+  expect(await head.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+});
+
 test('on a phone the started sessions open from a search in the drawer and from above the message box, and lead back @phone-390-only', async ({ page }) => {
   await openPhoneApp(page, spawnWorld());
   await page.getByRole('button', { name: /^会话导航/ }).click();
@@ -120,12 +136,12 @@ test('on a phone a started card, the line of its conclusion and both parts of �
 
   await page.locator('.session-meta').getByRole('button', { name: /^后台：1 个.*1 个待确认$/ }).tap();
   await expect(page.locator('.session-running-part')).toHaveText(['在跑', '做完的 13']);
-  await expect(page.locator('.session-running-started')).toHaveCount(11);
+  await expect(page.locator('.session-running-started')).toHaveCount(4);
   await whole(page.locator('.session-running-state'));
-  const more10 = page.getByRole('button', { name: '再看 3 个' });
-  await expectFinger(more10, { box: 24, reach: 42 });
-  await more10.tap();
-  await expect(more10).toHaveCount(0);
+  const rest = page.getByRole('button', { name: '再看 10 个' });
+  await expectFinger(rest, { box: 24, reach: 42 });
+  await rest.tap();
+  await expect(rest).toHaveCount(0);
   await expect(page.locator('.session-running-started')).toHaveCount(14);
   await whole(page.locator('.session-running-state'));
   await fits(page);

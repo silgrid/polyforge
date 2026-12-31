@@ -1,6 +1,8 @@
 // carries: packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/useThreadScroll.ts, packages/ui/src/session/live/*, packages/ui/src/session/composer-state.ts, packages/ui/src/session/reading-position.ts, packages/ui/src/session/session-panel-props.ts, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/SessionMessage.tsx, packages/ui/src/session/pending-send.ts, packages/ui/src/session/session-view.css
 import { expect, test } from '@playwright/test';
-import type { APIRequestContext, Page, Route } from '@playwright/test';
+import type { APIRequestContext, Locator, Page, Route } from '@playwright/test';
+import { openComposerSession } from './composer-layout.ts';
+import { expectAbove, sentPhoto } from './history-images-fixture.ts';
 import { signIn } from './page-fixture.ts';
 
 const thread = (page: Page) => page.getByRole('region', { name: '会话历史' });
@@ -9,6 +11,18 @@ const queue = (page: Page) => page.getByRole('region', { name: '待发送', exac
 const composer = (page: Page) => page.getByRole('textbox', { name: '消息', exact: true });
 const sendButton = (page: Page) => page.getByRole('button', { name: '发送', exact: true });
 const isPrompt = (route: Route) => route.request().method() === 'POST' && route.request().postDataJSON()?.type === 'prompt';
+
+async function bodyOffset(sent: Locator) {
+  const row = (await sent.boundingBox())!;
+  const body = (await sent.locator('.session-message-body').boundingBox())!;
+  return body.y - row.y;
+}
+
+const notePath = '.polyforge-attachments/0b5f1a2c-1d2e-4f3a-8b9c-0d1e2f3a4b5c-note.txt';
+async function routeUpload(page: Page) {
+  await page.route(/\/api\/sessions\/seed-pi\/uploads\?/, route => route.fulfill({ json: { path: notePath } }));
+}
+
 async function prompts(request: APIRequestContext) {
   const trace: { type?: string }[] = await (await request.get('/__fixture/trace')).json();
   return trace.filter(entry => entry.type === 'prompt').length;
@@ -173,21 +187,76 @@ test('the hint of an empty session goes with the first message, and stays away w
   await expect(hint).toHaveCount(0);
 });
 
-test('a picture sent with the message shows in it at once and once after the echo', async ({ page }) => {
+test('a picture sent with the message stays above the words and a file below them, at once and after the echo', async ({ page }) => {
   await openPi(page);
+  await routeUpload(page);
   const release = await holdPrompts(page);
-  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
-  await page.locator('.session-attachments input[type=file]').setInputFiles({ name: 'dot.png', mimeType: 'image/png', buffer: png });
+  await page.locator('.session-attachments input[type=file]').setInputFiles([
+    { name: 'dot.png', mimeType: 'image/png', buffer: sentPhoto },
+    { name: 'note.txt', mimeType: 'text/plain', buffer: Buffer.from('记录') },
+  ]);
   await composer(page).fill('看这个点');
   await sendButton(page).click();
   const sent = message(page, '看这个点');
-  await expect(sent.getByRole('list', { name: '待发送的图片' }).getByRole('img')).toHaveCount(1);
+  const pendingImages = sent.getByRole('list', { name: '待发送的图片' });
+  const historyImages = sent.getByRole('list', { name: '消息图片' });
+  const body = sent.locator('.session-message-body');
+  const files = sent.getByRole('list', { name: '消息附件' });
+  await expect(pendingImages.getByRole('img')).toHaveCount(1);
+  await expect(files).toHaveCount(1);
+  await expectAbove(pendingImages, body);
+  await expectAbove(body, files);
+  const offset = await bodyOffset(sent);
   await expect(sent.getByRole('status')).toHaveText('正在发送…');
   await expect(page.locator('.session-attachments').getByRole('listitem')).toHaveCount(0);
   release();
   await expect(sent).toHaveCount(1);
-  await expect(sent.getByRole('list', { name: '消息图片' })).toHaveCount(1);
-  await expect(sent.getByRole('list', { name: '待发送的图片' })).toHaveCount(0);
+  await expect(historyImages).toHaveCount(1);
+  await expect(pendingImages).toHaveCount(0);
+  await expectAbove(historyImages, body);
+  await expectAbove(body, files);
+  expect(await bodyOffset(sent)).toBeCloseTo(offset, 0);
+});
+
+test('a message with only a picture has no empty text card before or after the echo', async ({ page }) => {
+  await openPi(page);
+  const release = await holdPrompts(page);
+  await page.locator('.session-attachments input[type=file]').setInputFiles({ name: 'dot.png', mimeType: 'image/png', buffer: sentPhoto });
+  await sendButton(page).click();
+  const pending = thread(page).locator('article[data-pending]');
+  await expect(pending.getByRole('list', { name: '待发送的图片' })).toHaveCount(1);
+  await expect(pending.locator('.session-message-body')).toHaveCount(0);
+  release();
+  const only = thread(page).locator('article.session-message[data-role="user"]').filter({ has: page.locator('.history-images') });
+  await expect(only).toHaveCount(1);
+  await expect(only.locator('.session-message-body')).toHaveCount(0);
+});
+
+test.describe('on a phone', () => {
+  test.use({ viewport: { width: 390, height: 800 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+
+  test('a picture and a file sent with a message keep the picture above the words and the file below them', async ({ page, request }) => {
+    await openComposerSession(page, request);
+    await routeUpload(page);
+    const release = await holdPrompts(page);
+    await page.locator('.session-attachments input[type=file]').setInputFiles([
+      { name: 'dot.png', mimeType: 'image/png', buffer: sentPhoto },
+      { name: 'note.txt', mimeType: 'text/plain', buffer: Buffer.from('记录') },
+    ]);
+    await composer(page).fill('手机上看图');
+    await sendButton(page).click();
+    const sent = message(page, '手机上看图');
+    const body = sent.locator('.session-message-body');
+    const files = sent.getByRole('list', { name: '消息附件' });
+    await expectAbove(sent.getByRole('list', { name: '待发送的图片' }), body);
+    await expectAbove(body, files);
+    const offset = await bodyOffset(sent);
+    release();
+    await expect(sent.getByRole('list', { name: '消息图片' })).toHaveCount(1);
+    await expectAbove(sent.getByRole('list', { name: '消息图片' }), body);
+    await expectAbove(body, files);
+    expect(await bodyOffset(sent)).toBeCloseTo(offset, 0);
+  });
 });
 
 test('a message with the same text as the last prompt still fails when its runtime does not start', async ({ page, request }) => {

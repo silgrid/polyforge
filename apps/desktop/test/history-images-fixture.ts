@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
-import type { APIRequestContext, Page } from '@playwright/test';
+import { expect } from '@playwright/test';
+import type { APIRequestContext, Locator, Page } from '@playwright/test';
 import { tiledPng } from './image-zoom-fixture.ts';
 
 export const sentPhoto = tiledPng(800, 500);
@@ -28,4 +29,10 @@ export async function routeImageHistory(page: Page) {
   await page.route(/\/api\/sessions\/seed-pi(?:\/context)?\?/, route => route.fulfill({ json: { sessionId: 'seed-pi', context: {
     messages, entryIds: messages.map((_, index) => `row-${index}`), hasMore: false,
   } } }));
+}
+
+export async function expectAbove(above: Locator, below: Locator) {
+  const top = (await above.boundingBox())!;
+  const bottom = (await below.boundingBox())!;
+  expect(top.y + top.height).toBeLessThanOrEqual(bottom.y + 1);
 }

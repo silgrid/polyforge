@@ -35,6 +35,7 @@ test('state-only mobile tests run at 390; viewport-dependent ones at both ends, 
   }
   const specs = readdirSync(join(root, 'test'), { recursive: true, encoding: 'utf8' }).filter(name => name.endsWith('.spec.ts'));
   assert.deepEqual([...domains.keys()].sort(), specs.sort());
+  assert.deepEqual([...new Set(domains.values())].slice(-2), ['workspace', 'kit']);
   for (const [file, domain] of Object.entries({ 'session.spec.ts': 'session', 'mobile-files.spec.ts': 'files',
     'settings.spec.ts': 'settings', 'work-items.spec.ts': 'workitem', 'aihub-dashboard.spec.ts': 'hub' })) {
     assert.equal(domains.get(file), domain, file);

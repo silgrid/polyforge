@@ -212,7 +212,7 @@ dev_channel_versions() {
     [[ ! -d $root/dl/channels/dev ]] || find "$root/dl/channels/dev" -type f -name 'manifest-*.json' -printf '%f\n' 2> /dev/null |
       sed -n 's/^manifest-\(.*\)\.json$/\1/p'
     [[ ! -d $root/dl/channels/dev ]] || find "$root/dl/channels/dev" -type d -printf '%f\n' 2> /dev/null
-  }
+  } | sort -u
 }
 dev_version_newer() {
   local root=$1 v=$2 x kind

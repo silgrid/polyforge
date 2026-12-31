@@ -70,8 +70,8 @@ item	KIT	release-selftest	cmd	host	mount -t tmpfs none apps/desktop/test && moun
 group	SC	never	manual
 item	SC	replay	cmd	host	"$GATE_NODE" --conditions=source tools/scenario/run.mjs --scenario all --times 3
 queue	before	prep Q G0 AU
-lane	g2	G2
-lane	g365	G3 G6 G5 G8.unit-packages
+lane	g2	G2 G8.unit-packages
+lane	g365	G3 G6 G5
 lane	g8	G8.verify
 lane	g8-release	G8.typecheck-all KIT
 lane	scenario	SC
