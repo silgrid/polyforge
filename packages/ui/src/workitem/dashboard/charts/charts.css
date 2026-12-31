@@ -174,6 +174,11 @@
 .dash-bubble :is(span, small) { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 
 [data-phone] .dash-plot .name { font-size: calc(12px * var(--pf-ui-scale, 1)); }
+[data-phone] .dash-rank-row { min-height: var(--phone-tap); }
+[data-phone] .dash-mix-row { min-height: var(--phone-tap); }
+[data-phone] .dash-mix-bar { height: var(--phone-button); align-items: center; }
+[data-phone] .dash-mix-seg { position: relative; min-width: 12px; height: var(--phone-button); padding-block: 10px; background-clip: content-box; }
+[data-phone] .dash-mix-seg::before { position: absolute; inset: min(0px, (100% - var(--phone-tap)) / 2) 0; content: ''; }
 [data-phone] .dash-share { flex-wrap: wrap; }
 [data-phone] .dash-share button { min-width: 40%; }
 [data-phone] .dash-ticks { height: 22px; }

@@ -1,7 +1,7 @@
 // carries: packages/ui/src/kit/format.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { zonedDayMinute } from '../src/kit/format.ts';
+import { timerScheduleText, zonedDayMinute } from '../src/kit/format.ts';
 
 test('zonedDayMinute formats today, tomorrow, yesterday, weekdays within 7 days, and dates beyond', () => {
   const now = Date.parse('2026-12-31T06:06:00Z');
@@ -21,4 +21,10 @@ test('zonedDayMinute formats the same instant according to its own time zone', (
   const target = Date.parse('2026-12-31T23:30:00Z');
   assert.equal(zonedDayMinute(target, 'Asia/Shanghai', now), '明天 07:30');
   assert.equal(zonedDayMinute(target, 'America/New_York', now), '今天 18:30');
+});
+
+test('timerScheduleText formats daily, interval and weekly schedules', () => {
+  assert.equal(timerScheduleText({ at: '08:30' }), '每天 08:30');
+  assert.equal(timerScheduleText({ at: '09:00', every: 4 }), '每隔 4 小时');
+  assert.equal(timerScheduleText({ at: '17:00', days: [5, 1] }), '每周一、五 17:00');
 });

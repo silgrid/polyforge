@@ -119,7 +119,7 @@ test('{ page: pools, cell } opens 执行池 on that AIHub, and { page: pools } o
     return route.fulfill({
       json: url.pathname === '/api/dashboard/machines'
         ? { profile, readAt, admin: false, holders: [] }
-        : { profile, lens: 'ops', readAt, machines: [], jobs: [] },
+        : { profile, readAt, machines: [], jobs: [] },
     });
   });
   await openAt(page, { page: 'pools', cell: 'team' });

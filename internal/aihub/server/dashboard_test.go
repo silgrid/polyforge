@@ -160,6 +160,9 @@ func TestDashboardWorkItems(t *testing.T) {
 	if code, raw := e.do(t, "GET", query+"&mine=any", aliceKey, nil, &mineView); code != http.StatusOK {
 		t.Fatalf("alice mine view: %d %s", code, raw)
 	}
+	if mineView.Me != aliceID {
+		t.Errorf("me = %q, want %q", mineView.Me, aliceID)
+	}
 	for _, it := range mineView.Items {
 		if it.ID == wiCreatedInWindow || it.ID == wiCreatedCanceledAfterTo {
 			t.Errorf("mine=any returned bob's ticket %s", it.ID)

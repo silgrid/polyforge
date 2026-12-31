@@ -1,5 +1,5 @@
 import { harnessFacts, isCandidateHarness } from '@polyforge/contract';
-import type { RowLive } from '@polyforge/contract';
+import type { AgentTimerRow, RowLive } from '@polyforge/contract';
 
 const units = ['KB', 'MB', 'GB', 'TB'] as const;
 
@@ -13,6 +13,15 @@ export function formatBytes(bytes: number): string {
 
 const pad = (value: number) => String(value).padStart(2, '0');
 export const weekdays = ['一', '二', '三', '四', '五', '六', '日'] as const;
+
+export function timerScheduleText(timer: Pick<AgentTimerRow, 'at' | 'days' | 'every'>): string {
+  if (timer.days?.length) {
+    const names = [...timer.days].sort((a, b) => a - b).map(day => weekdays[day - 1]).join('、');
+    return `每周${names} ${timer.at}`;
+  }
+  if (timer.every) return `每隔 ${timer.every} 小时`;
+  return `每天 ${timer.at}`;
+}
 
 function zonedParts(at: number, zone?: string) {
   const formatter = new Intl.DateTimeFormat('en-US', {

@@ -12,6 +12,8 @@ import {
   dashboardTicketTrail,
   dashboardWork,
   recordTicketSession,
+  runPlaceOf,
+  waitingTickets,
   type DashboardWorkSource,
   type TicketHubSource,
 } from '../src/index.ts';
@@ -516,4 +518,41 @@ test('counts main last turn only for solo tickets, takes idle child last turn fo
 
   const midWindow = dashboardWork(source, { from: BASE + 1 * DAY, to: BASE + 2 * DAY });
   assert.equal(midWindow.work.some(item => item.wi === 'wi_done_live'), false);
+});
+
+test('runPlaceOf resolves standalone runs and tickets via guard.placeOf and waitingTickets collects questions and owner waits', () => {
+  const cells = new Map([
+    [RunsScope.hub, {
+      guard: {
+        placeOf: (wi: string) => (wi === 'run_1' ? { project: RunsScope.project, boundTo: 'team/ops' } : wi === 'run_2' ? { project: RunsScope.project } : undefined),
+      },
+    }],
+    ['team', {
+      guard: {
+        placeOf: (wi: string) => (wi === 'wi_101' ? { project: 'shop' } : undefined),
+      },
+    }],
+  ]);
+
+  assert.equal(runPlaceOf(cells, RunsScope.hub, 'run_1'), 'team/ops');
+  assert.equal(runPlaceOf(cells, RunsScope.hub, 'run_2'), undefined);
+  assert.equal(runPlaceOf(cells, 'team', 'wi_101'), 'team/shop');
+  assert.equal(runPlaceOf(cells, 'team', 'wi_missing'), undefined);
+  assert.equal(runPlaceOf(cells, 'unknown', 'wi_101'), undefined);
+
+  assert.deepEqual(
+    waitingTickets({
+      questions: ['wi_q'],
+      runs: [
+        { wi: 'wi_need', status: 'needs_owner' },
+        { wi: 'wi_await', status: 'active', awaiting: 'owner' },
+        { wi: 'wi_busy', status: 'active', awaiting: 'session' },
+      ],
+      manual: [],
+      submitted: [],
+      queues: [],
+    } as never),
+    new Set(['wi_q', 'wi_need', 'wi_await']),
+  );
+  assert.deepEqual(waitingTickets(undefined), new Set());
 });

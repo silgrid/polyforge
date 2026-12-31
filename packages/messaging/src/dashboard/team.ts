@@ -1,21 +1,23 @@
 import type { DashboardIssue, Harness, LinkNode, TeamLetter, TeamReply, TeamStart } from '@polyforge/contract';
-import type { api } from '@polyforge/contract/host';
-import { AihubError, keptReads } from '@polyforge/hub';
+import { PfRefusal, type api } from '@polyforge/contract/host';
+import { keptReads } from '@polyforge/hub';
 import { errorText } from '@polyforge/kernel';
 
 export type TeamLinksReader = (
   profile: string,
   params: { from: string; to: string },
+  timeoutMs: number,
 ) => Promise<api.DashboardLinks>;
 
 const keptMs = 10_000;
+const readTimeoutMs = 30_000;
 
 function emptyReply(issue: DashboardIssue | { reason: 'old' }): TeamReply {
   return { people: [], nodes: [], starts: [], letters: [], issue };
 }
 
 function issueFromFailure(error: unknown): DashboardIssue | { reason: 'old' } {
-  const code = error instanceof AihubError ? error.code : '';
+  const code = error instanceof PfRefusal ? error.code : '';
   if (code === 'HTTP-404' || code === 'HTTP-405') return { reason: 'old' };
   const rejected = /^[A-Z]+-401$/.test(code);
   const detail = errorText(error);
@@ -64,7 +66,7 @@ export function createTeamLinks(read: TeamLinksReader, now: () => number = Date.
     const toIso = new Date(to).toISOString();
     return shared(['dashboard links', profile, fromIso, toIso], keptMs, async () => {
       try {
-        return projectTeamLinks(await read(profile, { from: fromIso, to: toIso }));
+        return projectTeamLinks(await read(profile, { from: fromIso, to: toIso }, readTimeoutMs));
       } catch (error) {
         return emptyReply(issueFromFailure(error));
       }

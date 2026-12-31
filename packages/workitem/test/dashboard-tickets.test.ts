@@ -17,6 +17,7 @@ test('maps statuses, local waits, moved timestamp, and passes scope params', asy
     workItems: async (_at, params) => {
       calls.push(params);
       return {
+        me: 'u1',
         people: { u1: 'Alice', u2: 'Bob' },
         projects: ['alpha', 'beta'],
         before: { alpha: 3 },
@@ -164,7 +165,7 @@ test('old AIHub 404 and 405 report reason old; keyRejected and inactive report D
       workItems: async () => {
         attempts++;
         if (attempts === 1) return new PfRefusal('dashboard work-items', { code: 'HTTP-503', detail: 'down', declined: false });
-        return { people: {}, projects: ['alpha'], items: [], before: {} };
+        return { me: 'u1', people: {}, projects: ['alpha'], items: [], before: {} };
       },
     },
   });

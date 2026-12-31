@@ -1,0 +1,7 @@
+[data-cols='tickets'] > * { grid-template-columns: minmax(0, 1fr) 160px 128px 64px 104px; }
+[data-cols='tickets'] .gt-row > :nth-child(5) { white-space: nowrap; }
+
+.board[data-phone] [data-cols='tickets'] .gt-row > .doing-step { justify-self: stretch; grid-area: 2 / 1; text-align: start; width: 100%; }
+.board[data-phone] [data-cols='tickets'] .gt-row > .doing-step small { text-align: start; }
+.board[data-phone] [data-cols='tickets'] .gt-row > :nth-child(4) { display: none; }
+.board[data-phone] [data-cols='tickets'] .gt-row > :nth-child(5) { grid-area: 1 / 2; }

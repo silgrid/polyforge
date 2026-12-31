@@ -1,24 +1,20 @@
 import { object as record, validWorkItem, type Service } from '@polyforge/contract';
 import type { api, DashboardAgents } from '@polyforge/contract/host';
 import { keptReads } from '@polyforge/hub';
-import { hubRows, count, projectOf, whoamiOf, type DefaultHub } from '@polyforge/hub/host';
+import { hubRows, count, whoamiOf, type DefaultHub } from '@polyforge/hub/host';
 import type {
-  AttentionReason, AttentionRow, DashboardActive, DashboardGap, DashboardIssue, DashboardItem, DashboardLens, DashboardLive, DashboardLiveJob,
-  DashboardLiveMachine, DashboardMachine, DashboardMachines, DashboardOverview, DashboardProject, DashboardProjectCounts, DashboardProjectDetail,
-  DashboardSlots, DashboardStatus, ProjectsMe, Row, RowLive, WorkJira,
+  DashboardGap, DashboardIssue, DashboardItem, DashboardLive, DashboardLiveJob,
+  DashboardLiveMachine, DashboardMachine, DashboardMachines, DashboardSlots, ProjectsMe, Row, RowLive, WorkJira,
 } from '@polyforge/contract';
-import { isProfile, isProject, scopePairs } from '@polyforge/workspace';
+import { isProfile, isProject } from '@polyforge/workspace';
 import { type Data, type ReadAt, type WorkReads } from './service.ts';
 import { failure, line } from '@polyforge/kernel';
 import { failureReport, pfStatus, PfRefusal, readFailure, type ReadFailure } from '@polyforge/contract/host';
-import { cappedText, moment, precedes, slugProject, waitingFor as waitingForOf, watchElsewhere, watchNote, watchStatus, workRow } from './work-items.ts';
-import type { Pair, WorkspaceScope } from '@polyforge/workspace';
+import { cappedText, moment, precedes, slugProject, waitingFor as waitingForOf, workRow } from './work-items.ts';
 
-export interface DashboardSource extends WorkReads {
+export interface DashboardSource extends Pick<WorkReads, 'queue' | 'show' | 'status'> {
   registry(): Promise<Data>;
   whoami(at: ReadAt): Promise<unknown>;
-  projects(at: ReadAt): Promise<unknown>;
-  project(at: ReadAt, name: string): Promise<unknown>;
   machines(at: ReadAt): Promise<unknown>;
   users(at: ReadAt): Promise<unknown>;
   live(at: ReadAt, input: { project: string; mine: string; machine: string }): Promise<api.FleetLive | PfRefusal>;
@@ -26,41 +22,28 @@ export interface DashboardSource extends WorkReads {
 }
 
 type Agents = { agents: api.AgentEntry[]; more: boolean };
+type HeldStatus = 'running' | 'paused';
 
 type DashboardInput = {
-  part: 'overview' | 'active' | 'item' | 'progress' | 'project' | 'machines' | 'live' | 'agents';
+  part: 'item' | 'machines' | 'live' | 'agents';
   query: URLSearchParams;
   verify: Verify;
 };
 
-const pageSize = 25;
 const wideLimit = 200;
-const recentLimit = 20;
-const attentionShown = 8;
-const recentMine = 8;
 const keptMs = 10_000;
 const whoamiKeptMs = 5 * 60_000;
-const projectsKeptMs = 2 * 60_000;
 const listTimeoutMs = 30_000;
 const readTimeoutMs = 15_000;
 const contentCap = 256 * 1024;
 const machineId = /^[A-Za-z0-9][A-Za-z0-9_.:@-]{0,127}$/;
-const bundleName = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
-const pfCursor = /^[A-Za-z0-9_][A-Za-z0-9_=-]{0,511}$/;
-const statuses: readonly DashboardStatus[] = ['running', 'paused', 'parked', 'ready'];
-const lenses: readonly DashboardLens[] = ['ops', 'mine'];
-const reasonOrder: readonly AttentionReason[] = ['stale', 'parked', 'throttled', 'paused'];
-const statusWhere: Record<DashboardStatus, string> = { running: '运行中的工单', paused: '暂停的工单', parked: '搁置的工单', ready: '就绪的工单' };
+const statusWhere: Record<HeldStatus, string> = { running: '运行中的工单', paused: '暂停的工单' };
 
 const text = {
   query: '查询参数无效。',
   profile: '请指定有效的 AIHub。',
   unknownProfile: '未找到此 AIHub。',
   project: '项目名称无效。',
-  lens: '视角无效。',
-  status: '工单状态筛选无效。',
-  bundle: '工作流名称无效。',
-  cursor: '翻页位置无效，请刷新列表。',
   workItem: '工单 ID 无效。',
   registry: '无法读取 AIHub 列表。',
   inactive: (state: string) => `此 AIHub 当前不可用：${state}。`,
@@ -68,17 +51,12 @@ const text = {
   unreadable: '无法读取此 AIHub 的工单。',
   itemMissing: '未找到此工单，或此 AIHub 的密钥无权读取它。',
   itemUnavailable: '无法读取此工单。',
-  projectMissing: '项目不存在，或此 AIHub 的密钥无权读取它。',
-  projectUnavailable: '无法读取此项目。',
-  watchUnavailable: '无法读取工单运行状态。',
-  machinesUnavailable: '无法读取机器列表。',
   agentsUnavailable: '无法读取此 AIHub 的 Agent 名单。',
   machine: '机器 ID 无效。',
 } as const;
 
 type Read<T> = { value: T; failure?: undefined } | { value?: undefined; failure: ReadFailure };
 type Listed = { rows: Row[]; next: string };
-type ListQuery = { status: DashboardStatus | ''; project: string; bundle: string; summary: boolean; limit: number; after: string; mine: boolean };
 type LocalJob = { id: string; slug: string; project: string };
 type Verify = () => void;
 
@@ -132,10 +110,6 @@ const withJobs = (local: Map<string, LocalJob>, live: Map<string, DashboardLiveJ
 
 const placeOf = (row: Row): [string, string] => [row.createdAt ?? '', row.id];
 
-function nearestRank(sorted: readonly number[], p: number): number {
-  return sorted[Math.max(0, Math.ceil(p * sorted.length) - 1)]!;
-}
-
 function params(query: URLSearchParams, allowed: readonly string[]): Record<string, string | undefined> {
   for (const key of query.keys()) {
     if (!allowed.includes(key) || query.getAll(key).length !== 1) throw failure(400, text.query);
@@ -171,8 +145,8 @@ function readError(problem: ReadFailure, message: string) {
   });
 }
 
-export function createDashboardService({ source, cwd, scope, builtin, now = Date.now, machinesRevision }: {
-  source: DashboardSource; cwd: string; scope: WorkspaceScope; builtin?: () => Promise<DefaultHub>; now?: () => number; machinesRevision?: (profile: string) => number;
+export function createDashboardService({ source, cwd, builtin, now = Date.now, machinesRevision }: {
+  source: DashboardSource; cwd: string; builtin?: () => Promise<DefaultHub>; now?: () => number; machinesRevision?: (profile: string) => number;
 }): Service<DashboardInput, Data> {
   const shared = keptReads(now);
   const at = (profile: string, timeoutMs = readTimeoutMs) => ({ profile, cwd, timeoutMs });
@@ -198,25 +172,15 @@ export function createDashboardService({ source, cwd, scope, builtin, now = Date
     return 'me' in who ? { value: who.me } : { failure: readFailure('账号', '读取账号', 'whoami', at(profile), readTimeoutMs, result, '账号（id）') };
   });
 
-  const projectsRead = (profile: string) => shared(['projects list', profile], projectsKeptMs, async (): Promise<Read<unknown[]>> => {
-    const result = await source.projects(at(profile, listTimeoutMs));
-    const items = result instanceof PfRefusal ? undefined : record(result)?.items;
-    return Array.isArray(items) ? { value: items }
-      : { failure: readFailure('项目列表', '读取项目列表', 'projects list', at(profile), listTimeoutMs, result, '项目列表（items）') };
-  });
-
-  const listRead = (profile: string, q: ListQuery, where: string) => shared(['queue', profile, q], keptMs, async (): Promise<Read<Listed>> => {
-    const result = await source.queue(at(profile, listTimeoutMs), {
-      ...(q.project ? { project: q.project } : { readable: true }), summary: q.summary, status: q.status, bundle: q.bundle, limit: q.limit, after: q.after,
-      ...(q.mine ? { mine: 'any' } : {}),
+  const wideRead = (profile: string, status: HeldStatus, full: boolean) =>
+    shared(['queue', profile, status, full], keptMs, async (): Promise<Read<Listed>> => {
+      const result = await source.queue(at(profile, listTimeoutMs), {
+        readable: true, summary: !full, status, bundle: '', limit: wideLimit, after: '',
+      });
+      const raw = result instanceof PfRefusal ? undefined : record(result) as { items: ItemRow[] | null; next_cursor?: string } | undefined;
+      if (raw) return { value: { rows: (raw.items ?? []).flatMap(row => rowOf(row) ?? []), next: raw.next_cursor ?? '' } };
+      return { failure: readFailure(statusWhere[status], '读取工单列表', 'queue', at(profile), listTimeoutMs, result, '工单列表（items）') };
     });
-    const raw = result instanceof PfRefusal ? undefined : record(result) as { items: ItemRow[] | null; next_cursor?: string } | undefined;
-    if (raw) return { value: { rows: (raw.items ?? []).flatMap(row => rowOf(row) ?? []), next: raw.next_cursor ?? '' } };
-    return { failure: readFailure(where, '读取工单列表', 'queue', at(profile), listTimeoutMs, result, '工单列表（items）') };
-  });
-
-  const wideRead = (profile: string, status: DashboardStatus, project: string, bundle: string, full: boolean, mine = false) =>
-    listRead(profile, { status, project, bundle, summary: !full, limit: wideLimit, after: '', mine }, statusWhere[status]);
 
   const localRead = (profile: string) => shared(['local', profile], keptMs, async (): Promise<Read<LocalJob[]>> => {
     const result = await source.status(at(profile));
@@ -236,9 +200,9 @@ export function createDashboardService({ source, cwd, scope, builtin, now = Date
     return { value: jobs };
   });
 
-  const liveRead = (profile: string, project: string, lens: DashboardLens, machine = '') =>
-    shared(['fleet live', profile, project, lens, machine], keptMs, async (): Promise<Read<api.FleetLive>> => {
-      const result = await source.live(at(profile), { project, mine: lens === 'mine' ? 'any' : '', machine });
+  const liveRead = (profile: string, project: string, machine = '') =>
+    shared(['fleet live', profile, project, machine], keptMs, async (): Promise<Read<api.FleetLive>> => {
+      const result = await source.live(at(profile), { project, mine: '', machine });
       return result instanceof PfRefusal
         ? { failure: readFailure('机群实时数据', '读取机群实时数据', 'fleet live', at(profile), readTimeoutMs, result, '机群实时数据') } : { value: result };
     });
@@ -270,164 +234,9 @@ export function createDashboardService({ source, cwd, scope, builtin, now = Date
     return value?.id === wi ? { value } : { failure: readFailure('工单', '读取工单', 'file show', at(profile), readTimeoutMs, result, '此工单的记录（id）') };
   });
 
-  async function boundOf(profile: string): Promise<Map<string, string[]>> {
-    const bound = new Map<string, string[]>();
-    const pairs = await shared(['workspace pairs'], keptMs, async (): Promise<Read<Pair[]>> => {
-      let read: Pair[] | undefined;
-      let error: unknown;
-      try { read = await scopePairs(scope, undefined); } catch (caught) { error = caught; }
-      return read ? { value: read } : { failure: readFailure('工作空间', '读取工作空间', 'config list', { cwd }, keptMs, error, '工作空间') };
-    });
-    for (const pair of pairs.value ?? []) {
-      if (pair.profile !== profile) continue;
-      bound.set(pair.project, [...bound.get(pair.project) ?? [], pair.workspace]);
-    }
-    return bound;
-  }
-
-  function projectRow(value: unknown, me: ProjectsMe | undefined, bound: Map<string, string[]>): DashboardProject | undefined {
-    const parsed = projectOf(value, me);
-    if (!parsed) return;
-    const { id, name, status, description, myRole, memberCount, canManage } = parsed.row;
-    return { id, name, status, ...(description ? { description } : {}), myRole, memberCount, repoCount: parsed.repos.length, canManage,
-      bound: bound.get(name) ?? [] };
-  }
-
-  async function overview(target: Target, project: string, lens: DashboardLens, verify: Verify): Promise<DashboardOverview> {
-    const { profile } = target;
-    const readAt = new Date(now()).toISOString();
-    const empty = { profile, lens, readAt, byProject: {}, attention: [], attentionTotal: 0 };
-    const nullCounts = { running: null, paused: null, parked: null, ready: null, throttled: null, capped: [] };
-    if (target.issue) return { ...empty, issue: target.issue, counts: nullCounts };
-    const whoRead = whoamiRead(profile);
-    const [who, listed, bound, local, lists, machines, live] = await Promise.all([whoRead, projectsRead(profile), boundOf(profile), localRead(profile),
-      Promise.all(statuses.map(status => wideRead(profile, status, project, '', false, lens === 'mine'))),
-      whoRead.then(who => who.value?.admin && !who.value.projectScope ? machinesRead(profile) : undefined), liveRead(profile, project, lens)]);
-    verify();
-    const me = who.value;
-    const failures = [who, listed, local, ...lists, machines, live].flatMap(outcome =>
-      outcome?.failure && !(outcome.failure.op === 'machines list' && outcome.failure.refusal?.code === 'AUTH-403') ? [outcome.failure] : []);
-    const localJobs = (local.value ?? []).filter(job => !project || job.project === project);
-    const issue = issueOf(failures, lists.every(list => list.failure));
-    if (issue) return { ...empty, issue, counts: nullCounts };
-    const byItem = liveByItem(live);
-    const liveJobs = byItem && [...byItem.values()];
-
-    const byStatus = new Map<DashboardStatus, Row[]>();
-    const capped: DashboardStatus[] = [];
-    statuses.forEach((status, index) => {
-      const value = lists[index]!.value;
-      if (!value) return;
-      byStatus.set(status, value.rows.filter(row => status !== 'ready' || row.bundle));
-      if (value.next) capped.push(status);
-    });
-    const sized = (status: DashboardStatus) => byStatus.get(status)?.length ?? null;
-    const counts: DashboardOverview['counts'] = { running: sized('running'), paused: sized('paused'), parked: sized('parked'),
-      ready: sized('ready'),
-      throttled: liveJobs ? liveJobs.filter(job => job.throttled).length : null, capped };
-    const liveMachines = live.value?.admin_view ? liveOf(live.value).machines : undefined;
-    const slots = liveMachines ? liveMachines.reduce((sum, machine) => machine.stale
-      ? { ...sum, staleJobs: sum.staleJobs + (liveJobs ?? []).filter(job => job.machine === machine.id).length }
-      : { ...sum, busy: sum.busy + (machine.slots?.busy ?? 0), max: sum.max + (machine.slots?.max ?? 0) }, { busy: 0, max: 0, staleJobs: 0 }) : undefined;
-
-    const clock = now();
-    const waits = (byStatus.get('ready') ?? []).flatMap(row => row.updatedAt ? [Math.max(0, (clock - Date.parse(row.updatedAt)) / 1000)] : [])
-      .sort((a, b) => a - b);
-    const queueWait = waits.length ? { p50: Math.floor(nearestRank(waits, 0.5)), p95: Math.floor(nearestRank(waits, 0.95)) } : undefined;
-
-    const byProject: Record<string, DashboardProjectCounts> = {};
-    for (const [status, rows] of byStatus) {
-      for (const row of rows) {
-        const entry = byProject[row.project] ??= { running: 0, paused: 0, parked: 0, ready: 0 };
-        entry[status] = (entry[status] ?? 0) + 1;
-      }
-    }
-
-    const staleMachines = Array.isArray(machines?.value?.machines) ? machines.value.machines.flatMap(value => {
-      const machine = record(value);
-      const id = line(machine?.id, 128);
-      if (!machine || !id || machine.stale !== true) return [];
-      return [{ id, items: Array.isArray(machine.live_wi_ids) ? machine.live_wi_ids.filter(validWorkItem) : [] }];
-    }) : undefined;
-    const stale = staleMachines ? { machines: staleMachines.map(machine => machine.id), items: [...new Set(staleMachines.flatMap(machine => machine.items))] }
-      : undefined;
-
-    const localById = new Map(localJobs.map(job => [job.id, job]));
-    const localized = withJobs(localById, byItem);
-    const attention = attentionRows(byStatus, new Set(stale?.items ?? []), liveJobs ?? []).map(localized);
-    const recent = lens === 'mine' ? [...byStatus.get('running') ?? [], ...byStatus.get('paused') ?? [], ...byStatus.get('parked') ?? []]
-      .sort((a, b) => {
-        const [x, y] = [a.startedAt ?? a.updatedAt ?? '', b.startedAt ?? b.updatedAt ?? ''];
-        return x !== y ? (x > y ? -1 : 1) : (a.id > b.id ? -1 : 1);
-      }).slice(0, recentMine).map(localized) : undefined;
-
-    const projects = listed.value?.flatMap(value => projectRow(value, me, bound) ?? []).sort((a, b) =>
-      a.status !== b.status ? (a.status === 'active' ? -1 : 1) : a.name.localeCompare(b.name));
-    return {
-      profile, lens, readAt, ...(me ? { me } : {}), ...(projects ? { projects } : {}), counts, ...(slots ? { slots } : {}),
-      ...(lens === 'ops' && queueWait && !capped.includes('ready') ? { queueWait } : {}),
-      ...(stale ? { stale } : {}), byProject, attention: attention.slice(0, attentionShown), attentionTotal: attention.length,
-      ...(recent ? { recent } : {}), ...gapOf(failures),
-    };
-  }
-
-  function attentionRows(byStatus: Map<DashboardStatus, Row[]>, staleItems: Set<string>, live: readonly DashboardLiveJob[]): AttentionRow[] {
-    const unfinished = new Map<string, Row>();
-    for (const status of ['running', 'paused', 'parked'] as const) for (const row of byStatus.get(status) ?? []) unfinished.set(row.id, row);
-    const found = new Map<string, { row: Row; reasons: Set<AttentionReason> }>();
-    const add = (row: Row, reason: AttentionReason) => {
-      const entry = found.get(row.id) ?? { row, reasons: new Set<AttentionReason>() };
-      entry.reasons.add(reason);
-      found.set(row.id, entry);
-    };
-    for (const job of live) {
-      const row = unfinished.get(job.wi) ?? { id: job.wi, slug: job.slug, project: job.project, goal: '', status: 'running', machine: job.machine };
-      if (job.throttled) add(row, 'throttled');
-    }
-    for (const row of unfinished.values()) {
-      if (staleItems.has(row.id)) add(row, 'stale');
-      if (row.status === 'parked') add(row, 'parked');
-      if (row.status === 'paused') add(row, 'paused');
-    }
-    const rank = (reasons: Set<AttentionReason>) => reasonOrder.findIndex(reason => reasons.has(reason));
-    return [...found.values()].sort((a, b) => rank(a.reasons) - rank(b.reasons) ||
-      (a.row.updatedAt ?? '~').localeCompare(b.row.updatedAt ?? '~') || a.row.id.localeCompare(b.row.id))
-      .map(({ row, reasons }) => ({ ...row, reasons: reasonOrder.filter(reason => reasons.has(reason)) }));
-  }
-
-  async function active(target: Target, q: { status: DashboardStatus; project: string; bundle: string; lens: DashboardLens; cursor?: string },
-    verify: Verify): Promise<DashboardActive> {
-    const { profile } = target;
-    const base = { profile, status: q.status, lens: q.lens, readAt: new Date(now()).toISOString() };
-    if (target.issue) return { ...base, issue: target.issue };
-    if (q.status === 'running') return allRunning(target, q, verify);
-    const localJobs = q.status === 'ready' ? Promise.resolve(undefined) : localRead(profile);
-    const [page, local, live] = await Promise.all([listRead(profile, { status: q.status, project: q.project, bundle: q.bundle,
-      summary: q.status === 'ready', limit: pageSize, after: q.cursor ?? '', mine: q.lens === 'mine' }, statusWhere[q.status]), localJobs,
-      q.status === 'ready' ? undefined : liveRead(profile, q.project, q.lens)]);
-    verify();
-    const failures = [page.failure, local?.failure, live?.failure].flatMap(failure => failure ? [failure] : []);
-    if (!page.value) return { ...base, issue: issueOf(failures, true) };
-    const items = page.value.rows.filter(row => q.status !== 'ready' || row.bundle)
-      .map(withJobs(new Map(local?.value?.map(job => [job.id, job])), liveByItem(live)));
-    return { ...base, items, ...(page.value.next ? { nextCursor: page.value.next } : {}), ...gapOf(failures) };
-  }
-
-  async function allRunning(target: Target, q: { project: string; bundle: string; lens: DashboardLens }, verify: Verify): Promise<DashboardActive> {
-    const { profile } = target;
-    const base = { profile, status: 'running' as const, lens: q.lens, readAt: new Date(now()).toISOString() };
-    const [wide, local, live] = await Promise.all([wideRead(profile, 'running', q.project, q.bundle, true, q.lens === 'mine'),
-      localRead(profile), liveRead(profile, q.project, q.lens)]);
-    verify();
-    const failures = [wide.failure, local.failure, live.failure].flatMap(failure => failure ? [failure] : []);
-    if (!wide.value) return { ...base, issue: issueOf(failures, true) };
-    const items = wide.value.rows.map(withJobs(new Map(local.value?.map(job => [job.id, job])), liveByItem(live)));
-    return { ...base, items, ...(wide.value.next ? { capped: true as const } : {}), ...gapOf(failures) };
-  }
-
   async function item(target: Target, wi: string, verify: Verify): Promise<DashboardItem> {
     if (target.issue) throw failure(503, target.issue.error, { issue: target.issue });
-    const [read, local, live] = await Promise.all([itemRead(target.profile, wi), localRead(target.profile), liveRead(target.profile, '', 'ops')]);
+    const [read, local, live] = await Promise.all([itemRead(target.profile, wi), localRead(target.profile), liveRead(target.profile, '')]);
     verify();
     if (read.failure) {
       if (read.failure.refusal?.code === 'CORE-404') throw failure(404, text.itemMissing);
@@ -441,60 +250,6 @@ export function createDashboardService({ source, cwd, scope, builtin, now = Date
       ...(read.value.jira ? { jira: read.value.jira as WorkJira } : {}) } };
   }
 
-  async function progress(target: Target, wi: string, verify: Verify): Promise<Data> {
-    if (target.issue) throw failure(503, target.issue.error, { issue: target.issue });
-    const { profile } = target;
-    const found = await itemRead(profile, wi);
-    verify();
-    const failed = (failure: ReadFailure) => ({ status: null, error: text.watchUnavailable, ...failureReport([failure], text.watchUnavailable, 'dashboard') });
-    if (found.failure) {
-      if (found.failure.refusal?.code === 'CORE-404') throw failure(404, text.itemMissing);
-      return failed(found.failure);
-    }
-    const project = found.value.project;
-    const work = isProject(project) ? workRow(found.value, { profile, project }) : undefined;
-    if (!work) return failed(readFailure('工单', '读取工单', 'file show', at(profile), readTimeoutMs, found.value, '可读的工单记录（id、slug 与 status）'));
-    const watched = await shared(['watch', profile, wi], keptMs, async (): Promise<Read<Data | undefined>> => {
-      const result = await source.watch(at(profile), wi);
-      return result instanceof PfRefusal ? { failure: readFailure('执行步骤', '读取执行步骤', 'watch', at(profile), readTimeoutMs, result, '执行快照') }
-        : { value: record(result) };
-    });
-    verify();
-    const status = watchStatus(watched.value, work);
-    if (status) return { status };
-    const refusal = watched.failure?.refusal;
-    const note = watchNote(watched.value, work) ?? (refusal?.code ? watchElsewhere.get(refusal.code) : undefined);
-    if (note) return { status: null, note: refusal ? `${note}（${refusal.code}）。` : note };
-    return failed(watched.failure ?? readFailure('执行步骤', '读取执行步骤', 'watch', at(profile), readTimeoutMs, watched.value,
-      '可读的执行快照（work_item、known 与 execution）'));
-  }
-
-  async function project(target: Target, name: string, verify: Verify): Promise<DashboardProjectDetail> {
-    if (target.issue) throw failure(503, target.issue.error, { issue: target.issue });
-    const { profile } = target;
-    const [got, who, recent, bound] = await Promise.all([
-      shared(['projects get', profile, name], keptMs, async (): Promise<Read<unknown>> => {
-        const result = await source.project(at(profile), name);
-        return result instanceof PfRefusal ? { failure: readFailure('项目', '读取项目', 'projects get', at(profile), readTimeoutMs, result, '项目') }
-          : { value: result };
-      }),
-      whoamiRead(profile),
-      listRead(profile, { status: '', project: name, bundle: '', summary: true, limit: recentLimit, after: '', mine: false }, '项目最近的工单'),
-      boundOf(profile)]);
-    verify();
-    if (got.failure) {
-      if (got.failure.refusal?.code === 'CORE-404') throw failure(404, text.projectMissing);
-      throw readError(got.failure, text.projectUnavailable);
-    }
-    const parsed = projectOf(got.value, who.value);
-    const row = projectRow(got.value, who.value, bound);
-    if (!parsed || !row || row.name !== name) {
-      throw readError(readFailure('项目', '读取项目', 'projects get', at(profile), readTimeoutMs, got.value, '项目（id 与 name）'), text.projectUnavailable);
-    }
-    return { profile, readAt: new Date(now()).toISOString(), project: row, members: parsed.members, repos: parsed.repos,
-      ...(recent.value ? { recent: recent.value.rows } : {}), ...gapOf(recent.failure ? [recent.failure] : []) };
-  }
-
   async function machines(target: Target, verify: Verify): Promise<DashboardMachines> {
     const { profile } = target;
     const base = { profile, readAt: new Date(now()).toISOString() };
@@ -505,8 +260,8 @@ export function createDashboardService({ source, cwd, scope, builtin, now = Date
     const failures: ReadFailure[] = [];
     if (who.failure) failures.push(who.failure);
     if (listed?.value) {
-      const [running, paused, live, names] = await Promise.all([wideRead(profile, 'running', '', '', false), wideRead(profile, 'paused', '', '', false),
-        liveRead(profile, '', 'ops'), userNamesRead(profile)]);
+      const [running, paused, live, names] = await Promise.all([wideRead(profile, 'running', false), wideRead(profile, 'paused', false),
+        liveRead(profile, ''), userNamesRead(profile)]);
       verify();
       const slugs = new Map([...running.value?.rows ?? [], ...paused.value?.rows ?? []].map(row => [row.id, row.slug]));
       const reported = new Map(live.value ? liveOf(live.value).machines.flatMap(machine =>
@@ -533,7 +288,7 @@ export function createDashboardService({ source, cwd, scope, builtin, now = Date
         ...gapOf([...failures, ...[running.failure, paused.failure, live.failure].flatMap(f => f ? [f] : [])]) };
     }
     if (listed?.failure && listed.failure.refusal?.code !== 'AUTH-403') failures.push(listed.failure);
-    const [running, paused] = await Promise.all([wideRead(profile, 'running', '', '', true), wideRead(profile, 'paused', '', '', true)]);
+    const [running, paused] = await Promise.all([wideRead(profile, 'running', true), wideRead(profile, 'paused', true)]);
     verify();
     for (const read of [running, paused]) if (read.failure) failures.push(read.failure);
     const issue = issueOf(failures, !running.value && !paused.value);
@@ -546,10 +301,10 @@ export function createDashboardService({ source, cwd, scope, builtin, now = Date
     return { ...base, admin: false, holders, ...(running.value?.next || paused.value?.next ? { capped: true as const } : {}), ...gapOf(failures) };
   }
 
-  async function liveView(target: Target, q: { project: string; lens: DashboardLens; machine: string }, verify: Verify): Promise<DashboardLive> {
-    const base = { profile: target.profile, lens: q.lens, readAt: new Date(now()).toISOString(), machines: [], jobs: [] };
+  async function liveView(target: Target, q: { project: string; machine: string }, verify: Verify): Promise<DashboardLive> {
+    const base = { profile: target.profile, readAt: new Date(now()).toISOString(), machines: [], jobs: [] };
     if (target.issue) return { ...base, issue: target.issue };
-    const read = await liveRead(target.profile, q.project, q.lens, q.machine);
+    const read = await liveRead(target.profile, q.project, q.machine);
     verify();
     if (read.failure) return { ...base, issue: issueOf([read.failure], true) };
     const live = read.value;
@@ -567,33 +322,19 @@ export function createDashboardService({ source, cwd, scope, builtin, now = Date
   }
 
   return async (_, { part, query, verify }) => {
-    const allowed = { overview: ['profile', 'project', 'lens'], active: ['profile', 'status', 'project', 'bundle', 'lens', 'cursor'], item: ['profile', 'wi'],
-      progress: ['profile', 'wi'], project: ['profile', 'project'], machines: ['profile'], live: ['profile', 'project', 'lens', 'machine'], agents: ['profile'] }[part]!;
+    const allowed = { item: ['profile', 'wi'], machines: ['profile'], live: ['profile', 'project', 'machine'], agents: ['profile'] }[part]!;
     const q = params(query, allowed);
     if (!isProfile(q.profile)) throw failure(400, text.profile);
     if (q.project !== undefined && !isProject(q.project)) throw failure(400, text.project);
-    if (part === 'project' && q.project === undefined) throw failure(400, text.project);
-    if (q.lens !== undefined && !lenses.includes(q.lens as DashboardLens)) throw failure(400, text.lens);
-    const lens = (q.lens ?? 'ops') as DashboardLens;
-    if (part === 'active' && !statuses.includes(q.status as DashboardStatus)) throw failure(400, text.status);
-    if (q.bundle !== undefined && !bundleName.test(q.bundle)) throw failure(400, text.bundle);
-    if (q.cursor !== undefined && !pfCursor.test(q.cursor)) throw failure(400, text.cursor);
-    if ((part === 'item' || part === 'progress') && !validWorkItem(q.wi)) throw failure(400, text.workItem);
+    if (part === 'item' && !validWorkItem(q.wi)) throw failure(400, text.workItem);
     if (q.machine !== undefined && !machineId.test(q.machine)) throw failure(400, text.machine);
-    if (part === 'active' && q.status === 'running' && q.cursor !== undefined) throw failure(400, text.cursor);
     verify();
     const found = await target(q.profile, verify);
     let body: Data;
-    if (part === 'active') {
-      body = await active(found, { status: q.status as DashboardStatus, project: q.project ?? '', bundle: q.bundle ?? '', lens,
-        ...(q.cursor !== undefined ? { cursor: q.cursor } : {}) }, verify);
-    } else if (part === 'item') body = await item(found, q.wi!, verify);
-    else if (part === 'progress') body = await progress(found, q.wi!, verify);
-    else if (part === 'project') body = await project(found, q.project!, verify);
+    if (part === 'item') body = await item(found, q.wi!, verify);
     else if (part === 'machines') body = await machines(found, verify);
-    else if (part === 'live') body = await liveView(found, { project: q.project ?? '', lens, machine: q.machine ?? '' }, verify);
-    else if (part === 'agents') body = await agents(found, verify);
-    else body = await overview(found, q.project ?? '', lens, verify);
+    else if (part === 'live') body = await liveView(found, { project: q.project ?? '', machine: q.machine ?? '' }, verify);
+    else body = await agents(found, verify);
     verify();
     return body;
   };

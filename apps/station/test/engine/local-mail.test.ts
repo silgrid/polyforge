@@ -396,7 +396,7 @@ test('the host registers its ordinary open sessions alone, and says of a ticket\
   const adapter: Adapter = { available: async () => true, async start() { throw new Error('unexpected session'); } };
   const off = join(state, 'off'), unbound = join(state, 'unbound');
   const station = wiredServices({ state, workspace: state, adapters: { pi: adapter, claude: adapter },
-    workspaces: { of: () => undefined, projects: async () => [], protectedPath: () => false, disabledAt: cwd => cwd === off, deletedAt: () => undefined } });
+    workspaces: { of: () => undefined, projects: async () => [], pairs: () => [], protectedPath: () => false, disabledAt: cwd => cwd === off, deletedAt: () => undefined } });
   const { store } = station.sessions;
   const plain = store.create('pi', state), archived = store.create('pi', state);
   store.update(plain, { firstMessage: `  查一下\n401  ${'长'.repeat(60)}` });

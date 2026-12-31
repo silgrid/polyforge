@@ -1,0 +1,10 @@
+[data-cols='agents'] > * { grid-template-columns: minmax(0, 1fr) 116px 92px 92px 122px 88px 104px; }
+.dash-agents-dur { white-space: nowrap; }
+.dash-agents-session { display: flex; align-items: flex-start; gap: 8px; }
+.dash-agents-who { display: flex; align-items: center; gap: 8px; }
+.dash-agents-who > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.board[data-phone] [data-cols='agents'] .gt-row > :is(:nth-child(3), :nth-child(4), :nth-child(6)) { display: none; }
+.board[data-phone] [data-cols='agents'] .gt-row > .state { grid-area: 1 / 2; justify-self: end; }
+.board[data-phone] [data-cols='agents'] .gt-row > .dash-agents-who { grid-area: 2 / 1; justify-self: start; width: 100%; }
+.board[data-phone] [data-cols='agents'] .gt-row > :nth-child(7) { grid-area: 2 / 2; justify-self: end; text-align: end; }

@@ -107,7 +107,7 @@ export function MixBars({ rows }: { rows: readonly MixBarRow[] }) {
                   className="dash-mix-seg"
                   data-clickable={seg.onClick ? 'true' : undefined}
                   aria-label={seg.onClick ? `${row.name} · ${seg.label}` : undefined}
-                  style={{ flex: `${seg.value} 1 0`, background: toneVar(seg.color) }}
+                  style={{ flex: `${seg.value} 1 0`, backgroundColor: toneVar(seg.color) }}
                   onClick={seg.onClick}
                   {...bind(seg.tip)}
                 />

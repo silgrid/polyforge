@@ -1,4 +1,4 @@
-import { harnessLabel, isRunID, RunsScope, type Harness, type TicketWork, type WorkReply } from '@polyforge/contract';
+import { harnessLabel, isRunID, RunsScope, type Harness, type LocalCardFacts, type TicketWork, type WorkReply } from '@polyforge/contract';
 import { sessionDispatches, type StoredLetter } from '@polyforge/messaging/host';
 import {
   failureReasonOf, readSessionSnapshot, resolveAgent, sessionLabel,
@@ -12,6 +12,29 @@ export type TicketHubSource = {
   guard: WorkflowLedgerSource;
   manual?: Pick<SessionClaims, 'list'>;
 };
+
+export type PlaceCell = {
+  guard: { placeOf(wi: string): { project: string; boundTo?: string } | undefined };
+};
+
+export function runPlaceOf(
+  cells: ReadonlyMap<string, PlaceCell>,
+  hub: string,
+  wi: string,
+): string | undefined {
+  const place = cells.get(hub)?.guard.placeOf(wi);
+  if (!place) return undefined;
+  if (hub === RunsScope.hub) return place.boundTo;
+  return place.project ? `${hub}/${place.project}` : undefined;
+}
+
+export function waitingTickets(facts: LocalCardFacts | undefined): Set<string> {
+  const ids = new Set<string>(facts?.questions);
+  for (const run of facts?.runs ?? []) {
+    if (run.status === 'needs_owner' || run.awaiting === 'owner') ids.add(run.wi);
+  }
+  return ids;
+}
 
 export type DashboardWorkSource = {
   state: string;

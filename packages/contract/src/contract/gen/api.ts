@@ -606,12 +606,14 @@ export const DashboardWorkItem: GoType<DashboardWorkItem> = go.struct("api.Dashb
 
 /** api.DashboardWorkItems (conformance/schema/api/DashboardWorkItems.schema.json) */
 export interface DashboardWorkItems {
+  me: string; // Me string
   people: Record<string, string> | null; // People map[string]string
   projects: string[] | null; // Projects []string
   items: DashboardWorkItem[] | null; // Items []api.DashboardWorkItem
   before: Record<string, number> | null; // Before map[string]int
 }
 export const DashboardWorkItems: GoType<DashboardWorkItems> = go.struct("api.DashboardWorkItems", () => [
+  go.field("me", go.string),
   go.field("people", go.map(go.string)),
   go.field("projects", go.slice(go.string)),
   go.field("items", go.slice(DashboardWorkItem)),

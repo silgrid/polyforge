@@ -391,7 +391,7 @@ test('收起侧栏 folds the rail to a strip of icons, kept over a reload; 展�
     }
     expect(tops).toEqual([...tops].sort((a, b) => a - b));
     expect(Math.abs(tops.at(-1)! - height)).toBeLessThanOrEqual(1);
-    for (const name of ['polyforge', '技能', '工作流', '智能体', 'AIHub']) await expect(rail(page).getByRole('button', { name, exact: true })).toHaveCount(0);
+    for (const name of ['polyforge', '技能', '工作流', '智能体']) await expect(rail(page).getByRole('button', { name, exact: true })).toHaveCount(0);
     expect((await page.locator('.shell-topbar').boundingBox())!.x).toBeLessThanOrEqual(62);
   };
   await folded();

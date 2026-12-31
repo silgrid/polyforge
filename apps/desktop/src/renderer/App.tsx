@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps, type ReactNode } from 'react';
 import type { ClientWorkstation } from '../shared/client-app-bridge.ts';
-import type { CardRow, Connection, Harness, RunState, Session, WorkRow, Workspace } from '@polyforge/contract';
+import type { AccountQuota, CardRow, Connection, Harness, RunState, Session, WorkRow, Workspace } from '@polyforge/contract';
 import { errorText, harnessLabel, isRunID, runnerName } from '@polyforge/contract';
 import { WORKSTATION_COPY } from '../shared/workstation-copy.ts';
 import type { BrowserTransport } from './browser-transport.ts';
@@ -28,6 +28,7 @@ import './lazy-styles.ts?of=@polyforge/ui/host/debug';
 import './lazy-styles.ts?of=@polyforge/ui/session/agents/page';
 import './lazy-styles.ts?of=@polyforge/ui/session/skills/page';
 import { agentTextUnsaved, LiaisonRestart, onDutyRow } from '@polyforge/ui/session/agents';
+import { quotaAgeText, QuotaMeters } from '@polyforge/ui/session/account';
 import { skillTextUnsaved } from '@polyforge/ui/session/skills';
 import { appendedDraft, emptyComposer, SessionMark, SessionPanel, SessionSender, SessionView, toggleReference, unsentContent, unsentSteering, type ComposerState } from '@polyforge/ui/session/pane';
 import { SidebarResize } from '@polyforge/ui/kit/components';
@@ -340,6 +341,9 @@ export function App({ transport }: { transport: BrowserTransport }) {
   const renderDashboardMark = useCallback((harness: Harness, state?: RunState) => (
     <SessionMark harness={harness} activity={state === 'running' || state === 'awaiting' ? state : undefined} icon={Icon} />
   ), []);
+  const renderDashboardQuota = useCallback((account?: AccountQuota) => (
+    <QuotaMeters account={account} />
+  ), []);
   const dashboardWaitingAsks = useMemo<DashboardWaitingAsk[]>(
     () => (butlers.view?.rows ?? []).flatMap(row => row.pending.map(item => ({
       id: item.id,
@@ -522,6 +526,8 @@ export function App({ transport }: { transport: BrowserTransport }) {
             onOpenSession={openDashboardSession}
             onWrite={agentWriting.write}
             renderSessionMark={renderDashboardMark}
+            renderQuotaMeters={renderDashboardQuota}
+            quotaAge={quotaAgeText}
             saved={clientState}
             save={saveDashboardState}
           />

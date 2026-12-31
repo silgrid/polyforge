@@ -1,10 +1,6 @@
 import type { AccountQuota } from './harness-quota.ts';
-import type { ProjectMemberRow, ProjectRepoRow, ProjectRole, ProjectsMe } from './projects.ts';
 import type { Harness } from './wire/client/contract.ts';
 import type { WorkJira } from './wire/client/jobs-wire.ts';
-
-export type DashboardLens = 'ops' | 'mine';
-export type DashboardStatus = 'running' | 'paused' | 'parked' | 'ready';
 
 export type RowLive = {
   step: string; round: number; harness: string; model: string; stepStartedAt: string; throttled: boolean;
@@ -25,55 +21,12 @@ export type Row = {
   live?: RowLive;
 };
 
-export type AttentionReason = 'stale' | 'parked' | 'throttled' | 'paused';
-export type AttentionRow = Row & { reasons: AttentionReason[] };
-
 export type DashboardIssue = {
   reason: 'inactive' | 'keyRejected' | 'unavailable'; error: string; code?: string; detail?: string;
 };
 export type DashboardGap = { unavailable?: string; reason?: string; detail?: string };
 
-export type DashboardProject = {
-  id: string; name: string; status: 'active' | 'deactivated'; description?: string;
-  myRole: ProjectRole | null; memberCount: number; repoCount: number;
-  canManage: boolean;
-  bound: string[];
-};
-
-export type DashboardProjectCounts = { running: number; paused: number; parked: number; ready: number };
-
-export type DashboardOverview = DashboardGap & {
-  profile: string; lens: DashboardLens; readAt: string;
-  issue?: DashboardIssue;
-  me?: ProjectsMe;
-  projects?: DashboardProject[];
-  counts: {
-    running: number | null; paused: number | null; parked: number | null; ready: number | null;
-    throttled: number | null;
-    capped: DashboardStatus[];
-  };
-  slots?: { busy: number; max: number; staleJobs: number };
-  queueWait?: { p50: number; p95: number };
-  stale?: { machines: string[]; items: string[] };
-  byProject: Record<string, DashboardProjectCounts>;
-  attention: AttentionRow[];
-  attentionTotal: number;
-  recent?: Row[];
-};
-
-export type DashboardActive = DashboardGap & {
-  profile: string; status: DashboardStatus; lens: DashboardLens; readAt: string;
-  issue?: DashboardIssue;
-  items?: Row[];
-  nextCursor?: string;
-  capped?: true;
-};
-
 export type DashboardItem = { profile: string; readAt: string; item: Row & { content?: string; jira?: WorkJira } };
-
-export type DashboardProjectDetail = DashboardGap & {
-  profile: string; readAt: string; project: DashboardProject; members: ProjectMemberRow[]; repos: ProjectRepoRow[]; recent?: Row[];
-};
 
 export type DashboardMachine = {
   id: string; operator?: string; role?: string; launcher?: string; version?: string; mode?: string;
@@ -92,7 +45,7 @@ export type DashboardLiveJob = RowLive & { wi: string; slug: string; project: st
 export type DashboardLiveMachine = { id: string; ageSeconds: number; stale: boolean; operator?: string; slots?: DashboardSlots; drain?: string };
 
 export type DashboardLive = DashboardGap & {
-  profile: string; lens: DashboardLens; readAt: string;
+  profile: string; readAt: string;
   issue?: DashboardIssue;
   asOf?: string; admin?: boolean; staleAfter?: number;
   machines: DashboardLiveMachine[]; jobs: DashboardLiveJob[];
@@ -227,6 +180,7 @@ export type DashTicket = {
 
 export type TicketsReply = {
   profile: string;
+  me?: string;
   people: Record<string, string>;
   projects: string[];
   tickets: DashTicket[];

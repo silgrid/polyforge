@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { Agent, AgentTimer, AgentTimerRow, AgentTimers as AgentTimersState, Workspace } from '@polyforge/contract';
 import { Button, ConfirmActionDialog, ErrorDetail, InlineSwitch, useAction, useConfirmAction } from '@polyforge/ui/kit/components';
-import { weekdays, zonedDayMinute } from '../../../kit/format.ts';
+import { timerScheduleText, zonedDayMinute } from '../../../kit/format.ts';
 import { useNow } from '../../../kit/session-time.ts';
 import type { SettingsHarnessDefaults } from '../../../models/index.ts';
 import { directoryLabel, projectName, removedWorkspaceLabel } from '../../model/session-groups.ts';
@@ -11,15 +11,6 @@ import type { AgentSessions } from './AgentRuns.tsx';
 import { AgentTimerDialog } from './AgentTimerDialog.tsx';
 
 const browserTimeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
-
-function scheduleText(timer: AgentTimerRow) {
-  if (timer.days?.length) {
-    const names = [...timer.days].sort((a, b) => a - b).map(day => weekdays[day - 1]).join('、');
-    return `每周${names} ${timer.at}`;
-  }
-  if (timer.every) return `每隔 ${timer.every} 小时`;
-  return `每天 ${timer.at}`;
-}
 
 function placeText(timer: AgentTimerRow, workspaces: readonly Workspace[], onDuty: boolean) {
   const workspace = workspaces.find(item => item.path === timer.workspace);
@@ -34,7 +25,7 @@ function placeText(timer: AgentTimerRow, workspaces: readonly Workspace[], onDut
 
 function timerHeadLine(timer: AgentTimerRow, workspaces: readonly Workspace[], onDuty: boolean, localZone: string) {
   const zoneSuffix = timer.zone !== localZone ? `（${timer.zone}）` : '';
-  return `${scheduleText(timer)}${zoneSuffix} · ${placeText(timer, workspaces, onDuty)}`;
+  return `${timerScheduleText(timer)}${zoneSuffix} · ${placeText(timer, workspaces, onDuty)}`;
 }
 
 function timerWhatLine(timer: AgentTimerRow) {

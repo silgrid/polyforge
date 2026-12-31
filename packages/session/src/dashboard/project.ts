@@ -1,6 +1,7 @@
 import { RunsScope } from '@polyforge/contract';
 import { liaisonAgent } from '../agents.ts';
 import type { ButlerSessionKey, Session } from '../store.ts';
+import type { SessionChain } from './records.ts';
 
 export type SessionProjectTarget = {
   id?: string;
@@ -18,7 +19,8 @@ export type SessionProjectContext = {
   workspaceProjects?(cwd: string): readonly string[];
 };
 
-function parseStep(value: string): { hub: string; wi: string } | undefined {
+export function parsePair(value: string | undefined): { hub: string; wi: string } | undefined {
+  if (!value) return undefined;
   const [hub, wi] = value.split('/');
   return hub && wi ? { hub, wi } : undefined;
 }
@@ -34,7 +36,7 @@ export function sessionProject(target: SessionProjectTarget, context: SessionPro
   }
 
   if (target.dispatch === 'step' || target.step !== undefined) {
-    const place = target.step ? parseStep(target.step) : target.id ? context.stepOf?.(target.id) : undefined;
+    const place = target.step ? parsePair(target.step) : target.id ? context.stepOf?.(target.id) : undefined;
     return place ? context.placeOf?.(place.hub, place.wi) : undefined;
   }
 
@@ -42,4 +44,29 @@ export function sessionProject(target: SessionProjectTarget, context: SessionPro
   if (!target.cwd) return undefined;
   const bound = context.workspaceProjects?.(target.cwd) ?? [];
   return bound.length === 1 ? bound[0] : undefined;
+}
+
+export function chainProject(chain: SessionChain, context: SessionProjectContext = {}): string | undefined {
+  const subject = chain.tail ?? chain.head;
+  if (subject) {
+    if (subject.dispatch === 'step') {
+      const step = chain.turns.findLast(turn => turn.step)?.step;
+      return sessionProject(step ? { ...subject, step } : subject, context);
+    }
+    return sessionProject(subject, context);
+  }
+  const recorded = chain.turns.findLast(turn => turn.project || turn.step || turn.butler);
+  if (!recorded) return undefined;
+  const butler = parsePair(recorded.butler);
+  return sessionProject(
+    {
+      agent: recorded.agent ? { id: recorded.agent } : undefined,
+      project: recorded.project,
+      step: recorded.step,
+      ...(butler && butler.hub === RunsScope.hub
+        ? { butler: { cell: butler.hub, project: RunsScope.project, wi: butler.wi } }
+        : {}),
+    },
+    context,
+  );
 }

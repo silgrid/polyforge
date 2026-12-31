@@ -113,15 +113,23 @@ test('dashboard fixture includes at least one row for every state, variant, and 
 
   const team = dashboardTeamReply(fixture, { profile: 'team', from, to });
   assert.ok(team.people.some(p => p.since !== undefined && p.busy !== undefined));
+  assert.ok(team.people.some(p => p.since !== undefined && p.since > fixture.now - 7 * 86_400_000));
   assert.ok(team.people.some(p => p.since === undefined));
   assert.ok(team.people.some(p => p.busy === undefined));
   assert.ok(team.starts.length > 0);
+  assert.ok(team.starts.some(s => s.project === undefined));
   assert.ok(team.starts.filter(s => s.project !== undefined).every(s => !s.project!.includes('/')));
   assert.ok(team.letters.length > 0);
 
   const quota = dashboardQuotaReply(fixture);
   assert.ok(quota.accounts.length >= 4);
   assert.ok(quota.accounts.some(a => a.quota?.status === 'ok'));
+  assert.ok(quota.accounts.filter(a => a.quota?.status === 'ok').every(a => a.quota?.dataAt !== undefined));
+  assert.ok(quota.accounts.some(a => a.harness === 'codex' && a.quota?.status === 'ok'
+    && a.quota.meters.length === 1 && a.quota.meters[0]?.label === '每周'));
+  assert.ok(quota.accounts.some(a => a.harness === 'antigravity' && a.quota?.status === 'ok'
+    && a.quota.meters.length === 4));
+  assert.ok(quota.accounts.some(a => a.quota?.meters.some(m => m.type === 'balance')));
   assert.ok(quota.accounts.some(a => a.quota?.status === 'unavailable'));
   assert.ok(quota.accounts.some(a => a.quota?.status === 'failed'));
 
@@ -129,8 +137,12 @@ test('dashboard fixture includes at least one row for every state, variant, and 
   assert.equal(usage.since, fixture.since);
   assert.ok(usage.silent > 0);
   assert.deepEqual(new Set(usage.rows.map(r => r.kind)), new Set(allUsageKinds));
+  assert.deepEqual(new Set(usage.rows.map(r => r.harness)), new Set(['claude', 'codex', 'antigravity', 'pi']));
   assert.ok(usage.rows.some(r => r.gone === true));
-  assert.ok(usage.rows.some(r => r.kind === 'agent' && r.agent === undefined));
+  assert.ok(usage.rows.filter(r => r.kind === 'agent' && r.agent === undefined && r.harness === 'codex').length >= 2);
+  assert.ok(usage.rows.some(r => r.kind === 'agent' && r.agent === undefined && r.harness === 'pi'));
+  assert.ok(usage.rows.some(r => r.agent?.id === 'liaison'));
+  assert.ok(usage.rows.some(r => r.kind === 'butler' && r.wi === undefined));
   assert.ok(usage.rows.some(r => r.project === undefined));
   assert.ok(usage.rows.filter(r => r.project !== undefined).every(r => r.project!.includes('/')));
   assert.ok(usage.rows.some(r => r.hub !== undefined && r.wi !== undefined));

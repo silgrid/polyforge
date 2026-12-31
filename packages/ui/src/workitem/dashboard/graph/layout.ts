@@ -1,9 +1,12 @@
-import type { LinkLetter, LinkNode, LinksReply, LinkStart } from '@polyforge/contract';
+import type { LinkNode } from '@polyforge/contract';
 import { round1, textWidth } from '../charts/scale.ts';
 import type {
   Column,
+  GraphData,
   GraphLayout,
+  GraphLetter,
   GraphOptions,
+  GraphStart,
   LayoutEdge,
   LayoutNode,
 } from './types.ts';
@@ -40,10 +43,8 @@ type ColumnGeom = {
 };
 
 type Placement = {
-  topSkips: CrossEdge[];
-  bottomSkips: CrossEdge[];
-  topPad: number;
-  bodyH: number;
+  skips: CrossEdge[];
+  col1Top: number;
   totalHeight: number;
 };
 
@@ -96,23 +97,30 @@ function makeLayoutNode(node: LinkNode, column: Column, grouped?: number): Layou
   };
 }
 
-function countRawDegrees(starts: LinkStart[], letters: LinkLetter[]): Map<string, number> {
+export function isPersonToSession(edge: LayoutEdge, nodeById: ReadonlyMap<string, LayoutNode>): boolean {
+  if (edge.kind !== 'start') return false;
+  const fromKind = nodeById.get(edge.from)?.kind;
+  const toKind = nodeById.get(edge.to)?.kind;
+  return fromKind === 'person' && (toKind === 'session' || toKind === 'timer');
+}
+
+function countRawDegrees(starts: GraphStart[], letters: GraphLetter[]): Map<string, number> {
   const degrees = new Map<string, number>();
-  const bump = (id: string) => degrees.set(id, (degrees.get(id) ?? 0) + 1);
-  for (const item of starts) {
-    bump(item.from);
-    bump(item.to);
-  }
-  for (const item of letters) {
-    bump(item.from);
-    bump(item.to);
-  }
+  const add = (items: readonly (GraphStart | GraphLetter)[]) => {
+    for (const item of items) {
+      const amount = item.count ?? 1;
+      degrees.set(item.from, (degrees.get(item.from) ?? 0) + amount);
+      degrees.set(item.to, (degrees.get(item.to) ?? 0) + amount);
+    }
+  };
+  add(starts);
+  add(letters);
   return degrees;
 }
 
 function aggregateEdges(
-  starts: LinkStart[],
-  letters: LinkLetter[],
+  starts: GraphStart[],
+  letters: GraphLetter[],
   remap: Map<string, string>,
 ): LayoutEdge[] {
   const map = new Map<string, LayoutEdge>();
@@ -143,7 +151,7 @@ function aggregateEdges(
     if (from === to) continue;
     const edge = getEdge('start', from, to);
     edge.starts.push(item);
-    edge.count += 1;
+    edge.count += item.count ?? 1;
     if (item.live) edge.live += 1;
   }
   for (const item of letters) {
@@ -153,13 +161,13 @@ function aggregateEdges(
     const [from, to] = compareText(rawFrom, rawTo) <= 0 ? [rawFrom, rawTo] : [rawTo, rawFrom];
     const edge = getEdge('letter', from, to);
     edge.letters.push(item);
-    edge.count += 1;
+    edge.count += item.count ?? 1;
   }
   return [...map.values()].sort((a, b) => compareText(a.id, b.id));
 }
 
 function capColumns(
-  data: LinksReply,
+  data: GraphData,
 ): { nodes: Map<string, LayoutNode>; columns: LayoutNode[][]; edges: LayoutEdge[] } {
   const degrees = countRawDegrees(data.starts, data.letters);
   const byCol: LayoutNode[][] = [[], [], []];
@@ -263,16 +271,14 @@ function runBarycenterPasses(columns: LayoutNode[][], edges: LayoutEdge[]): void
   columns[0] = reorderColumn(columns[0]!, [columns[1]!, columns[2]!], edges, degrees);
 }
 
-function markFaintEdges(edges: LayoutEdge[], showAll: boolean): void {
-  if (showAll || edges.length <= MANY_LINES) return;
-  const starts = edges
-    .filter(edge => edge.kind === 'start')
-    .sort((a, b) => b.count - a.count || b.live - a.live || compareText(a.id, b.id));
-  const letters = edges
-    .filter(edge => edge.kind === 'letter')
-    .sort((a, b) => b.count - a.count || compareText(a.id, b.id));
-  for (let i = MAIN_STARTS; i < starts.length; i++) {
-    if (starts[i]!.live === 0) starts[i]!.faint = true;
+function markFaintEdges(edges: LayoutEdge[], nodes: ReadonlyMap<string, LayoutNode>, showAll: boolean): void {
+  const dispatches = edges.filter(edge => edge.kind === 'start' && !isPersonToSession(edge, nodes));
+  const letters = edges.filter(edge => edge.kind === 'letter');
+  if (showAll || dispatches.length + letters.length <= MANY_LINES) return;
+  dispatches.sort((a, b) => b.count - a.count || b.live - a.live || compareText(a.id, b.id));
+  letters.sort((a, b) => b.count - a.count || compareText(a.id, b.id));
+  for (let i = MAIN_STARTS; i < dispatches.length; i++) {
+    if (dispatches[i]!.live === 0) dispatches[i]!.faint = true;
   }
   for (let i = MAIN_LETTERS; i < letters.length; i++) {
     letters[i]!.faint = true;
@@ -285,28 +291,34 @@ function assignCountsAndThickness(
   small: boolean,
 ): void {
   const outCount = new Map<string, number>();
-  const inCount = new Map<string, number>();
+  const layerOut = new Map<string, number>();
+  const agentIn = new Map<string, number>();
+  let firstMax = 1;
   for (const edge of edges) {
     if (edge.kind !== 'start') continue;
-    outCount.set(edge.from, (outCount.get(edge.from) ?? 0) + edge.count);
-    inCount.set(edge.to, (inCount.get(edge.to) ?? 0) + edge.count);
     const fromNode = nodes.get(edge.from)!;
     const toNode = nodes.get(edge.to)!;
+    outCount.set(edge.from, (outCount.get(edge.from) ?? 0) + edge.count);
+    if (isPersonToSession(edge, nodes)) {
+      firstMax = Math.max(firstMax, edge.count);
+    } else {
+      layerOut.set(edge.from, (layerOut.get(edge.from) ?? 0) + edge.count);
+      agentIn.set(edge.to, (agentIn.get(edge.to) ?? 0) + edge.count);
+    }
     if (fromNode.kind !== 'agent') fromNode.live += edge.live;
     if (toNode.kind === 'agent') toNode.live += edge.live;
   }
   for (const [id, node] of nodes) {
-    node.count = (node.kind === 'agent' ? inCount.get(id) : outCount.get(id)) ?? 0;
+    node.count = (node.kind === 'agent' ? agentIn.get(id) : outCount.get(id)) ?? 0;
   }
 
-  const maxOut = Math.max(1, ...outCount.values());
-  const maxIn = Math.max(1, ...inCount.values());
-  const unit = Math.min(small ? 2 : 3, 34 / maxOut, (small ? 80 : 112) / maxIn);
+  const secondUnit = Math.min(small ? 2 : 3, 34 / Math.max(1, ...layerOut.values()), (small ? 80 : 112) / Math.max(1, ...agentIn.values()));
+  const firstUnit = Math.min(3, MAX_START_THICK / firstMax);
   const maxLetter = small ? MAX_LETTER_THICK_SMALL : MAX_LETTER_THICK_DESKTOP;
   for (const edge of edges) {
-    edge.thick = edge.kind === 'start'
-      ? round1(Math.min(MAX_START_THICK, Math.max(1.5, edge.count * unit)))
-      : round1(Math.min(maxLetter, 1.6 + 0.45 * Math.sqrt(edge.count)));
+    edge.thick = edge.kind === 'letter'
+      ? round1(Math.min(maxLetter, 1.6 + 0.45 * Math.sqrt(edge.count)))
+      : round1(Math.min(MAX_START_THICK, Math.max(1.5, edge.count * (isPersonToSession(edge, nodes) ? firstUnit : secondUnit))));
   }
 }
 
@@ -458,17 +470,16 @@ function placeNodeBoxes(
   }
 
   const skips = cross.filter(item => item.skip);
-  const topSkips = skips.filter(item => (centerY(item.left) + centerY(item.right)) / 2 < bodyH / 2);
-  const bottomSkips = skips.filter(item => (centerY(item.left) + centerY(item.right)) / 2 >= bodyH / 2);
-  const topPad = 6 + (topSkips.length > 0 ? topSkips.length * 12 + 16 : 0);
-  const bottomPad = 6 + (bottomSkips.length > 0 ? bottomSkips.length * 12 + 16 : 0);
+  const col1TopRaw = (bodyH - colHeights[1]) / 2;
+  const topPad = skips.length > 0 ? Math.max(6, 10 + skips.length * 12 - col1TopRaw) : 6;
+  const bottomPad = 6;
   for (const col of geom.activeCols) {
     for (const node of columns[col]!) {
       node.y = round1(node.y + topPad);
       node.label = fitLabel(node, small, scale);
     }
   }
-  return { topSkips, bottomSkips, topPad, bodyH, totalHeight: Math.ceil(topPad + bodyH + bottomPad) };
+  return { skips, col1Top: topPad + col1TopRaw, totalHeight: Math.ceil(topPad + bodyH + bottomPad) };
 }
 
 function centerY(node: LayoutNode): number {
@@ -582,12 +593,9 @@ function buildEdgePaths(
   const y2Map = staggerPorts(cross, 'right');
   const lanes = new Map<string, number>();
 
-  place.topSkips
-    .sort((a, b) => centerY(a.left) - centerY(b.left) || compareText(a.edge.id, b.edge.id))
-    .forEach((item, index) => lanes.set(item.edge.id, place.topPad - 12 - index * 12));
-  place.bottomSkips
-    .sort((a, b) => centerY(b.left) - centerY(a.left) || compareText(a.edge.id, b.edge.id))
-    .forEach((item, index) => lanes.set(item.edge.id, place.topPad + place.bodyH + 12 + index * 12));
+  place.skips
+    .sort((a, b) => centerY(b.right) - centerY(a.right) || centerY(b.left) - centerY(a.left) || compareText(a.edge.id, b.edge.id))
+    .forEach((item, index) => lanes.set(item.edge.id, place.col1Top - 12 - index * 12));
 
   for (const item of cross) {
     item.edge.path = crossEdgePath(
@@ -603,7 +611,7 @@ function buildEdgePaths(
   }
 }
 
-export function layoutGraph(data: LinksReply, options: GraphOptions = {}): GraphLayout {
+export function layoutGraph(data: GraphData, options: GraphOptions = {}): GraphLayout {
   const width = Math.max(280, Math.round(options.width ?? DEFAULT_WIDTH));
   const small = width < 520;
   const scale = options.scale ?? 1;
@@ -614,7 +622,7 @@ export function layoutGraph(data: LinksReply, options: GraphOptions = {}): Graph
   }
 
   runBarycenterPasses(columns, edges);
-  markFaintEdges(edges, Boolean(options.showAll));
+  markFaintEdges(edges, nodes, Boolean(options.showAll));
   assignCountsAndThickness(nodes, edges, small);
 
   const geom = computeColumnGeometry(width, small, columns, edges, nodes);
@@ -626,22 +634,20 @@ export function layoutGraph(data: LinksReply, options: GraphOptions = {}): Graph
   return { width, height: place.totalHeight, small, nodes: orderedNodes, edges };
 }
 
-export function litIds(layout: GraphLayout, pick: string | null): ReadonlySet<string> | null {
-  if (!pick) return null;
+export function ownedIds(layout: GraphLayout, id: string): Set<string> {
   const nodeById = new Map(layout.nodes.map(node => [node.id, node]));
-  const pickedNode = nodeById.get(pick);
-  const owned = new Set<string>([pick]);
-
-  if (pickedNode?.kind === 'person') {
+  const owned = new Set<string>([id]);
+  if (nodeById.get(id)?.kind === 'person') {
     for (const edge of layout.edges) {
-      if (edge.kind !== 'start' || edge.from !== pick) continue;
-      const target = nodeById.get(edge.to);
-      if (target?.kind === 'session' || target?.kind === 'timer') {
-        owned.add(edge.to);
-      }
+      if (isPersonToSession(edge, nodeById) && edge.from === id) owned.add(edge.to);
     }
   }
+  return owned;
+}
 
+export function litIds(layout: GraphLayout, pick: string | null): ReadonlySet<string> | null {
+  if (!pick) return null;
+  const owned = ownedIds(layout, pick);
   const lit = new Set<string>([pick]);
   for (const edge of layout.edges) {
     if (edge.id === pick || owned.has(edge.from) || owned.has(edge.to)) {

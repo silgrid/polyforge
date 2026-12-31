@@ -1,6 +1,6 @@
-import { harnessLabel, type AgentRun, type FailReason, type RunsReply, type RunState, type StartedBy } from '@polyforge/contract';
+import { harnessLabel, type AgentRun, type FailReason, type Harness, type RunsReply, type RunState, type StartedBy } from '@polyforge/contract';
 import type { Session, SessionStore } from '../store.ts';
-import { sessionProject, type SessionProjectContext } from './project.ts';
+import { chainProject, sessionProject, type SessionProjectContext } from './project.ts';
 import {
   countBefore, readSessionSnapshot, turnOutcome, withSince,
   type LiveRunState, type SessionChain, type SessionChains, type SessionSnapshot,
@@ -21,6 +21,20 @@ export type RunsQuery = { from?: number; to?: number; before?: number; agent?: s
 export function sessionLabel(session: Session | undefined, fallback: string): string {
   if (!session) return '已删的会话';
   return session.title ?? session.firstMessage ?? session.agent?.name ?? fallback;
+}
+
+export function sessionSummary(
+  session: Session | undefined,
+  context: SessionProjectContext,
+): { title?: string; harness: Harness; project?: string } | undefined {
+  if (!session) return undefined;
+  const title = sessionLabel(session, '');
+  const project = sessionProject(session, context);
+  return {
+    ...(title && { title }),
+    harness: session.harness,
+    ...(project && { project }),
+  };
 }
 
 function parentRef(starter: string, store: DashboardSessionSource['store'], chains: SessionChains): StartedBy {
@@ -49,17 +63,6 @@ export function resolveAgent(
   if (own) return { id: own.id, name: own.name };
   const id = chain.turns.findLast(turn => turn.agent)?.agent;
   return id ? { id, name: source?.agentName?.(id) ?? id } : undefined;
-}
-
-function resolveProject(chain: SessionChain, source: DashboardSessionSource): string | undefined {
-  const subject = chain.tail ?? chain.head;
-  if (subject) return sessionProject(subject, source);
-  const recorded = chain.turns.findLast(turn => turn.project || turn.step);
-  if (!recorded) return undefined;
-  return sessionProject(
-    { agent: recorded.agent ? { id: recorded.agent } : undefined, project: recorded.project, step: recorded.step },
-    source,
-  );
 }
 
 function chainWorked(chain: SessionChain, live: LiveRunState | undefined, now: number): number | undefined {
@@ -96,7 +99,7 @@ export function buildAgentRun(chain: SessionChain, source: DashboardSessionSourc
   const liveAt = live ? now : 0;
   const last = Math.max(at, lastTurnAt, tailLastAt, liveAt);
   const agent = resolveAgent(chain, source);
-  const project = resolveProject(chain, source);
+  const project = chainProject(chain, source);
   const workspace = tail ? source.workspaceOf(tail.cwd) : undefined;
   const model = chain.turns.findLast(turn => turn.model)?.model;
   const worked = chainWorked(chain, live, now);

@@ -1193,6 +1193,11 @@
       "title": "github.com/silgrid/polyforge/internal/common/api.DashboardWorkItems",
       "fields": [
         {
+          "name": "me",
+          "go": "Me",
+          "type": "string"
+        },
+        {
           "name": "people",
           "go": "People",
           "type": "map[string]string"
