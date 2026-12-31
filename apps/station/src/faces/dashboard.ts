@@ -1,10 +1,10 @@
-import { RunsScope, validWorkItem, type TaskRun, type TasksReply, type UsageReply } from '@polyforge/contract';
+import { RunsScope, validWorkItem, type TaskRun, type TasksReply } from '@polyforge/contract';
 import { PfRefusal, settled, type Pf } from '@polyforge/contract/host';
 import { dashboardTicketTrail, dashboardWork, type DashboardWorkSource } from '@polyforge/execution';
 import { readRegistry, type DefaultHub } from '@polyforge/hub/host';
 import { createTeamLinks, dashboardLinks } from '@polyforge/messaging/host';
 import {
-  collectAgentRuns, dashboardQuota, dashboardRuns, dashboardTimers, dashboardTurns,
+  collectAgentRuns, dashboardQuota, dashboardRuns, dashboardTimers, dashboardTurns, dashboardUsage,
   failureReasonOf, readSessionSnapshot, sessionProject,
   type DashboardQuotaSource, type DashboardSessionSource, type DashboardTimersSource, type LiveRunState,
 } from '@polyforge/session/host';
@@ -17,6 +17,7 @@ import type { PageBindings, PageCall, PageHandler } from './page.ts';
 
 const maxMs = 8_640_000_000_000_000;
 const recentCap = 14;
+const maxUsageBoundaries = 32;
 const hubTimeoutMs = 30_000;
 const msPattern = /^\d+$/;
 const agentIdPattern = /^[^\s\x00-\x1f\x7f]{1,128}$/;
@@ -78,6 +79,16 @@ function parseWi(query: URLSearchParams): string {
   const value = query.get('wi');
   if (!validWorkItem(value)) throw new HttpError(400, '工单 ID 无效。');
   return value;
+}
+
+function parseUsageBoundaries(query: URLSearchParams): number[] {
+  const boundaries = (query.get('at') ?? '').split(',').map(part => msPattern.test(part) ? Number(part) : NaN);
+  const increasing = boundaries.every((value, index) =>
+    value <= maxMs && (index === 0 || value > boundaries[index - 1]!));
+  if (!increasing || boundaries.length < 2 || boundaries.length > maxUsageBoundaries) {
+    throw new HttpError(400, `at 须为 2 到 ${maxUsageBoundaries} 个严格递增的毫秒时间戳。`);
+  }
+  return boundaries;
 }
 
 function mergeTasks(workflow: TasksReply, timers: TasksReply): TasksReply {
@@ -330,6 +341,9 @@ export function dashboardPages({
       return readTeam(profile, from, to);
     }),
 
-    'GET /api/dashboard/usage': handle(['at'], (): UsageReply => ({ rows: [], silent: 0 })),
+    'GET /api/dashboard/usage': handle(['at'], async ({ url }) => {
+      const boundaries = parseUsageBoundaries(url.searchParams);
+      return dashboardUsage(await sessionSource(), boundaries);
+    }),
   };
 }

@@ -4,10 +4,16 @@ import type { FailReason, RunState } from '@polyforge/contract';
 import { authoring, editsDraft } from '../agent-drafts.ts';
 import { skillAuthoring } from '../skill-drafts.ts';
 import type { Session, SessionStore } from '../store.ts';
-import type { TurnEndRow, TurnLinkRow, TurnStartRow } from '../turn-record.ts';
+import type { TurnEndRow, TurnLinkRow, TurnStartRow, TurnUsage } from '../turn-record.ts';
 
 export type LiveRunState = 'running' | 'awaiting' | 'background';
-export type RecordedTurn = TurnStartRow & { end?: number; how?: TurnEndRow['how']; reason?: FailReason; model?: string };
+export type RecordedTurn = TurnStartRow & {
+  end?: number;
+  how?: TurnEndRow['how'];
+  reason?: FailReason;
+  model?: string;
+  usage?: TurnUsage;
+};
 export type TurnRecords = { since?: number; turns: RecordedTurn[]; bySession: Map<string, RecordedTurn[]>; links: TurnLinkRow[] };
 export type SessionChain = { headId: string; tailId: string; head?: Session; tail?: Session; turns: RecordedTurn[] };
 export type SessionChains = {
@@ -20,7 +26,7 @@ export type SessionSnapshot = { records: TurnRecords; chains: SessionChains };
 
 type ParsedMonth = { size: number; mtimeMs: number; starts: TurnStartRow[]; ends: TurnEndRow[]; links: TurnLinkRow[] };
 
-const draftAgents = new Set<string>([authoring.id, skillAuthoring.id]);
+export const draftAgents = new Set<string>([authoring.id, skillAuthoring.id]);
 const monthCache = new Map<string, ParsedMonth>();
 const recordsCache = new Map<string, { stamp: string; records: TurnRecords }>();
 
@@ -76,6 +82,7 @@ function mergeTurn(start: TurnStartRow, end: TurnEndRow | undefined): RecordedTu
     how: end.how,
     ...(end.reason ? { reason: end.reason } : {}),
     ...(end.model ? { model: end.model } : {}),
+    ...(end.usage ? { usage: end.usage } : {}),
   };
 }
 

@@ -82,3 +82,4 @@ export {
 export { dashboardTurns, type TurnsQuery } from './src/dashboard/turns.ts';
 export { dashboardTimers, type DashboardTimersSource, type TimersQuery } from './src/dashboard/timers.ts';
 export { dashboardQuota, type DashboardQuotaSource } from './src/dashboard/quota.ts';
+export { dashboardUsage, type DashboardUsageSource } from './src/dashboard/usage.ts';
