@@ -114,6 +114,11 @@ const gitStartsAllowed = new Set([
   'packages/execution/src/taskrepo/taskrepo.ts run',
 ]);
 
+function alive(pid: number): boolean {
+  try { process.kill(pid, 0); } catch { return false; }
+  return true;
+}
+
 test('a canceled git takes its child processes with it', { timeout: 60_000, skip: gitMissing && 'git not installed' }, async t => {
   const dir = tempDir(t), held = path.join(dir, 'held'), script = path.join(dir, 'upload-pack');
   fs.writeFileSync(script, `#!/bin/sh\necho $$ > '${held}.new'\nmv '${held}.new' '${held}'\nsleep 20\n`, { mode: 0o755 });
@@ -125,8 +130,9 @@ test('a canceled git takes its child processes with it', { timeout: 60_000, skip
   const child = Number(fs.readFileSync(held, 'utf8')), at = Date.now();
   stop.abort();
   await assert.rejects(fetching);
-  assert.ok(Date.now() - at < 4_000, `the canceled fetch took ${Date.now() - at} ms`);
-  assert.throws(() => process.kill(child, 0), { code: 'ESRCH' });
+  // Killed, it keeps its pid until init reaps it.
+  while (alive(child) && Date.now() - at < 4_000) await new Promise(resolve => setTimeout(resolve, 5));
+  assert.ok(Date.now() - at < 4_000, `the canceled fetch or its child took ${Date.now() - at} ms`);
 });
 
 test('TestEveryGitCallGoesThroughCommand', { timeout: 60_000 }, () => {
