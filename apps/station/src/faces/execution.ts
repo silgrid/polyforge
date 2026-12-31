@@ -8,8 +8,8 @@ import type { RunsCell, StationServices } from '../services.ts';
 import { LaneRequestError, laneAnswer, laneErrorCode, laneErrorStatus, parseLaneBody } from './lane-requests.ts';
 import type { PageBindings, PageCall } from './page.ts';
 
-export function executionPages(services: StationServices, { lanes, custom, settled }: {
-  lanes: ReturnType<typeof workflow>['lanes']; custom: string; settled?: Promise<unknown>;
+export function executionPages(services: StationServices, { lanes, settled }: {
+  lanes: ReturnType<typeof workflow>['lanes']; custom?: string; settled?: Promise<unknown>;
 }): PageBindings {
   function runOf(guard: RunsCell['guard'], wi: string) {
     try { return guard.get(wi); } catch { throw new HttpError(404, `Run not open: ${wi}`); }
@@ -92,7 +92,10 @@ export function executionPages(services: StationServices, { lanes, custom, settl
       const answer = await laneAnswer(row, {
         lanes, payload, name, copyId: call.params.id, query: call.url.searchParams,
         hooks: {
-          ensureSession: session => ensureLaneSession(services.sessions, custom, session),
+          ensureSession: async session => {
+            await lanes.reconcile();
+            return await ensureLaneSession(services.sessions, session);
+          },
           workflowSessions: sessionsQuery => {
             const workflowId = sessionsQuery.get('id');
             return listLaneSessions(services.sessions, { ...(workflowId ? { id: workflowId } : {}) });

@@ -162,3 +162,45 @@ test('AC2: a ticket claimed before the upgrade that stopped for its owner goes o
   const again = await f.answer('default', 'wi_stop');
   assert.deepEqual([again.pin.hash, again.brief], [old.pin.hash, 'first']);
 });
+
+test('claimed tickets keep their pinned built-in or local version across local save, overwrite and returning to official, while new claims use the active one', T, async t => {
+  const f = await host(t);
+  await f.start();
+  const [official] = await f.listed();
+
+  const claimedOfficial = await f.run('default', 'wi_orig', 'sample');
+  const claimedOfficialGone = await f.run('default', 'wi_orig_gone', 'sample');
+  assert.deepEqual([claimedOfficial.pin.hash, claimedOfficial.brief], [official!.hash, 'first']);
+  await f.toDraft('default', 'wi_orig', claimedOfficial.expect);
+  await f.toDraft('default', 'wi_orig_gone', claimedOfficialGone.expect);
+
+  const edit = await f.page('POST', '/api/lanes/copies', { kind: 'edit', name: 'sample' });
+  await f.page('PUT', `/api/lanes/copies/${edit.id}`, { path: 'work.md', content: 'local v1' });
+  const savedV1 = await f.page('POST', `/api/lanes/copies/${edit.id}/save`, {});
+  const claimedV1 = await f.run('default', 'wi_v1', 'sample');
+  const claimedV1Gone = await f.run('default', 'wi_v1_gone', 'sample');
+  assert.deepEqual([claimedV1.pin.source, claimedV1.pin.hash, claimedV1.brief], ['workspace', savedV1.hash, 'local v1']);
+  await f.stop('default', 'wi_v1', claimedV1.expect);
+  await f.toDraft('default', 'wi_v1_gone', claimedV1Gone.expect);
+
+  await f.page('PUT', `/api/lanes/copies/${edit.id}`, { path: 'work.md', content: 'local v1 overwritten' });
+  const overwritten = await f.page('POST', `/api/lanes/copies/${edit.id}/save`, { overwrite: true });
+  assert.equal(overwritten.versionLabel, savedV1.versionLabel);
+  const claimedOverwritten = await f.run('two', 'wi_over', 'sample');
+  assert.deepEqual([claimedOverwritten.pin.source, claimedOverwritten.pin.hash, claimedOverwritten.brief], ['workspace', overwritten.hash, 'local v1 overwritten']);
+
+  await f.page('POST', '/api/lanes/versions/use', { name: 'sample' });
+  const claimedBack = await f.run('two', 'wi_back', 'sample');
+  assert.deepEqual([claimedBack.pin.source, claimedBack.pin.hash, claimedBack.brief], ['factory', official!.hash, 'first']);
+
+  await rm(f.lane('default', 'wi_orig_gone'), { recursive: true });
+  await rm(f.lane('default', 'wi_v1_gone'), { recursive: true });
+  const resumedOfficial = await f.run('default', 'wi_orig', 'sample');
+  const resumedOfficialGone = await f.run('default', 'wi_orig_gone', 'sample');
+  const resumedV1 = await f.answer('default', 'wi_v1');
+  const resumedV1Gone = await f.run('default', 'wi_v1_gone', 'sample');
+  assert.deepEqual([resumedOfficial.pin.hash, resumedOfficial.brief], [official!.hash, 'first']);
+  assert.deepEqual([resumedOfficialGone.pin.hash, resumedOfficialGone.brief], [official!.hash, 'first']);
+  assert.deepEqual([resumedV1.pin.hash, resumedV1.brief], [savedV1.hash, 'local v1']);
+  assert.deepEqual([resumedV1Gone.pin.hash, resumedV1Gone.brief], [savedV1.hash, 'local v1']);
+});
