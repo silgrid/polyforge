@@ -25,17 +25,24 @@ not a request. No new network operation is mounted here. Session refusals are
 - `start` with `butler: {cell,project,wi,generation}` persists the generation, not its launch variables. Resume with a freshly issued interactive `profile.env`. Rotate by stopping the old id and starting a new generation.
 - Workflow editing sessions are stored sessions of kind `workflow` bound to `{id}`,
   the host's edit copy `wf_<16hex>`; they have no workspace. `ensureWorkflowSession(principal,
-  {id, harness})` opens or continues the one host session for a copy with cwd
+  {id, harness?})` opens or continues the one host session for a copy, a new one without `harness` on the
+  first that is ready and can stay off the network, with cwd
   `<host data dir>/custom-workflows/_drafts/<id>/`, rechecks the binding before and after
   waiting for the harness and refuses an archived binding. Workflow sessions are host-only:
   `workflowSessions` lists them separately (default unarchived), `workflowBindings` exposes
   unarchived bindings for reconciliation, and `archiveWorkflowSession` closes and archives
-  one. They are locked to `files: 'workspace'` and `network: 'off'`, refuse permission
-  changes and forks, are excluded from ordinary session rows, the directory, mailbox
-  admission, pf caller identity and paired-device pages and event streams, and receive the
+  one with the sessions it started. They are locked to `files: 'workspace'` and `network: 'off'`,
+  refuse permission changes and forks, are excluded from ordinary session rows, the directory
+  and paired-device pages and event streams, write letters, read the answers and start agents
+  as other sessions do (`childAtWork` says that one of these works), and receive the
   workflow rules appended to the system prompt after the session rules. `busyHolds` counts
   them and `stopInside` closes them when their directory is deregistered, and a rename keeps
   the binding while a deleted copy archives it.
+- What a session cannot do and why is one sentence for asking and for trying (`src/refusals.ts`): changing its
+  harness (`switchRefused` of the harness options), its permissions (`reason` of a snapshot without `presets`),
+  and starting agents (`agentsToName(session)`, else every agent but the liaison). A `prompt` with another
+  `harness` moves any other session, the three kinds of editing session too, to a new one that keeps its
+  directory, permissions, agent and workflow binding.
 - `agents` (`src/agent-drafts.ts`) reads and changes the saved agents together with their drafts, a draft being the
   directory `<state>/agent-drafts/<agent id>/`, or `<state>/builtin-drafts/<agent id>/` of a built-in one, with `prompt.md`,
   `agent.json` and `base.json`, what it began with. Each save of another text is a new local version of the agent

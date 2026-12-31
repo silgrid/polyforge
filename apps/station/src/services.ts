@@ -61,7 +61,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     const session = service.store.sessions.get(id);
     if (!session) return undefined;
     const { name, auto } = calledBy(session), called = name ?? auto;
-    return { ...(called && { name: called }), ...((session.archived || session.kind === 'workflow') && { gone: true }),
+    return { ...(called && { name: called }), ...(session.archived && { gone: true }),
       ...(session.startedBy && { startedBy: session.startedBy }), public: service.publicSessions()(session) };
   }
   const { cells, stepOf, viewOf, runOf, runForWi, stayRound, recheckTicket, recheckForSession, takeNextForDispatch, persistFormal, formalTurn, refusedTurn, rules } = ticketMail({

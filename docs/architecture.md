@@ -299,8 +299,10 @@ and a `workflow` session binds
 `{id}` to one edit copy of the host (`_drafts/<wf_id>/`) and has no workspace. Workflow
 sessions are opened and continued on the host only, keep the copy as cwd with
 access locked to `files: 'workspace'` and `network: 'off'`, refuse fork and
-permission changes, and stay out of the ordinary session list, directory,
-mailbox admission, pf caller identity and paired-device pages and event streams;
+permission changes, and stay out of the ordinary session list, the directory and
+paired-device pages and event streams, so nobody writes to them first. They write
+letters, read the answers, start agents and change their harness as ordinary
+sessions do, but neither start a workflow nor claim a ticket;
 their hidden list and rename/delete/archive lifecycle follow the copy.
 
 ## Local addressing and directory

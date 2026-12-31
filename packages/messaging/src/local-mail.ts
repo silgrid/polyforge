@@ -190,6 +190,8 @@ export function localShow(svc: LocalServices, ctx: LocalActorContext, input: Sen
     : parsed.target);
 }
 
+export const noLocalAgent = () => new PfError('CORE-404', 'No local agent matches the selector.');
+
 function resolutionError(resolution: MemberResolution): Member {
   if (resolution.kind === 'unique') return resolution.member;
   if (resolution.kind === 'ambiguous') {
@@ -201,7 +203,7 @@ function resolutionError(resolution: MemberResolution): Member {
     case 'not-an-agent': throw new PfError('CORE-400', 'Expected an agent address.');
     case 'missing-target': throw new PfError('CORE-400', 'One of --to or --member is required.');
     case 'exclusive-targets': throw new PfError('CORE-400', '--to and --member cannot be used together.');
-    case 'not-found': throw new PfError('CORE-404', 'No local agent matches the selector.');
+    case 'not-found': throw noLocalAgent();
     default: throw new PfError('CORE-409', `Local agent is unavailable (${resolution.reason}).`);
   }
 }

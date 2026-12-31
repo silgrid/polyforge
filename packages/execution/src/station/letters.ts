@@ -1,7 +1,7 @@
 import { OwnerLocalAddress } from '@polyforge/contract';
 import { PfError } from '@polyforge/kernel';
-import { butlerAddress, hubUserId, type Content, type LocalAddress, type MailPrincipal, type Project } from '@polyforge/messaging';
-import { arrived, sendAway, type LocalServices } from '@polyforge/messaging/host';
+import { butlerAddress, hubUserId, sessionIDOf, type Content, type LocalAddress, type MailPrincipal, type Project } from '@polyforge/messaging';
+import { arrived, noLocalAgent, sendAway, type LocalServices } from '@polyforge/messaging/host';
 import { ownerReply, type EngineCall } from './routes.ts';
 
 type LetterCall = EngineCall & { services: LocalServices };
@@ -22,6 +22,8 @@ export async function sendLetter(call: LetterCall, ctx: MailContext) {
   if (from !== undefined && from !== ctx.address && !(ctx.kind === 'user' && from === 'user:owner@localhost')) {
     throw new PfError('AUTH-403', 'Wrong sender');
   }
+  const receiver = call.services.sessions.store.sessions.get(sessionIDOf(to) ?? '');
+  if (receiver?.kind === 'workflow') throw noLocalAgent();
   const claims = call.req.identity.kind === 'user' ? undefined : call.req.identity.claims;
   const named = (call.body as Content).ref?.wi ?? claims?.wi;
   const run = named ? call.c.guard.list().find(row => row.wi === named || row.lane.slug === named) : undefined;
