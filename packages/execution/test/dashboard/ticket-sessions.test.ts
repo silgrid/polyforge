@@ -139,3 +139,26 @@ test('resolveStartTicket handles step dispatches, explicit --about-wi, disambigu
     undefined,
   );
 });
+
+test('resolveStartTicket counts held tickets across a multi-hop handover chain without rewriting stored session ids', async t => {
+  const state = tempState(t);
+  recordTicketSession(state, { at: 1, hub: 'default', wi: 'wi_1', session: 's_1', how: 'claim' });
+  recordTicketSession(state, { at: 2, hub: 'default', wi: 'wi_2', session: 's_2', how: 'claim' });
+
+  const handedTo: Record<string, string | undefined> = { s_1: 's_2', s_2: 's_3' };
+  const heir = (id: string): string => (handedTo[id] ? heir(handedTo[id]!) : id);
+  const manual = [
+    { work_item_id: 'wi_1', slug: 'p#1', project: 'p', state: 'held' },
+    { work_item_id: 'wi_2', slug: 'p#2', project: 'p', state: 'held' },
+  ];
+  const hubs = new Map<string, TicketLookupHub>([['default', makeHub({ manual })]]);
+
+  assert.equal(await resolveStartTicket({ state, starter: 's_3', hubs, heir }), undefined);
+
+  manual.pop();
+  assert.deepEqual(
+    await resolveStartTicket({ state, starter: 's_3', hubs, heir }),
+    { hub: 'default', wi: 'wi_1' },
+  );
+  assert.deepEqual(readTicketSessions(state).map(row => row.session), ['s_1', 's_2']);
+});

@@ -41,6 +41,7 @@ test('session claims, submits, explicit --about-wi, single-ticket fallback, step
   const wi1 = w.ticket(1);
   const wi2 = w.ticket(2);
   const wi3 = w.ticket(3);
+  const wi4 = w.ticket(4);
 
   await w.ok(main, 'submit', wi1, '--session', '--allow-no-acceptance');
   await w.ok(main, 'submit', wi2, '--session', '--allow-no-acceptance');
@@ -63,6 +64,22 @@ test('session claims, submits, explicit --about-wi, single-ticket fallback, step
   const fromStandalone = await startAgent(w, runStep, '--text', '不挂票的工作流步骤');
   assert.ok(fromStandalone);
 
+  for (const id of [explicit, ambiguous, single]) w.latest(id)!.settle();
+  const { sessionId: heir } = await w.services.sessions.command(owner, {
+    session: w.services.sessions.store.sessions.get(main)!,
+    input: { type: 'handover', text: '接着做' },
+    images: [],
+    verify() {},
+    admitWrite() {},
+  }) as { sessionId: string };
+  assert.equal(w.services.sessions.store.sessions.get(main)!.handedTo, heir);
+
+  const afterHandover = await startAgent(w, heir, '--text', '交接后只剩第一张票');
+  await w.ok(heir, 'submit', wi4, '--session', '--allow-no-acceptance');
+  const ambiguousAcrossChain = await startAgent(w, heir, '--text', '交接链上两张票时不指定');
+  assert.ok(ambiguousAcrossChain);
+  await w.ok(heir, 'wrap', wi4);
+
   const expectedBeforeRestart = [
     { hub: 'default', wi: wi1, session: main, how: 'claim' },
     { hub: 'default', wi: wi2, session: main, how: 'claim' },
@@ -70,16 +87,18 @@ test('session claims, submits, explicit --about-wi, single-ticket fallback, step
     { hub: 'default', wi: wi1, session: single, how: 'start', by: main },
     { hub: 'default', wi: wi3, session: main, how: 'submit' },
     { hub: 'default', wi: wi3, session: fromStep, how: 'start', by: step.id },
+    { hub: 'default', wi: wi1, session: afterHandover, how: 'start', by: heir },
+    { hub: 'default', wi: wi4, session: heir, how: 'claim' },
   ];
   assert.deepEqual(stripAt(recordedRows(w.root)), expectedBeforeRestart);
 
   await w.restart();
   assert.deepEqual(stripAt(recordedRows(w.root)), expectedBeforeRestart);
 
-  await w.services.sessions.resume(owner, { id: main });
-  const afterRestart = await startAgent(w, main, '--text', '重启后再派');
+  await w.services.sessions.resume(owner, { id: heir });
+  const afterRestart = await startAgent(w, heir, '--text', '重启后再派');
   assert.deepEqual(stripAt(recordedRows(w.root)), [
     ...expectedBeforeRestart,
-    { hub: 'default', wi: wi1, session: afterRestart, how: 'start', by: main },
+    { hub: 'default', wi: wi1, session: afterRestart, how: 'start', by: heir },
   ]);
 });
