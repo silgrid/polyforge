@@ -586,19 +586,9 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     if (pending?.phase === 'failed') sendQueue().remove(from, pending.requestId);
     sendQueue().follow(from, to, sameConversation);
   }
-  const successors = useRef(new Map<string, string>());
-  function moveRunDraft(from: string, to: string) {
-    const next = successors.current;
-    next.delete(to);
-    for (const [id, target] of next) if (target === from) next.set(id, to);
-    next.set(from, to);
-    moveDraft(from, to);
-  }
   const handedOver = connection?.list.sessions;
   useEffect(() => {
     const follow = () => { for (const id of new Set([...composers?.sessions.keys() ?? [], ...sendQueue().all().map(({ session }) => session)])) {
-      const successor = successors.current.get(id);
-      if (successor) { moveDraft(id, successor); continue; }
       const next = heirOf(handedOver ?? [], id);
       const row = next !== id && handedOver!.find(row => row.id === id);
       if (row) moveDraft(id, next, latestStretchOf(handedOver!, row).id === next);
@@ -870,7 +860,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     groupLabel: (row: Session) => groupLabel(row, registered), placeLabel: (row: Session) => placeLabel(row, registered), narrow, erasingRunning, keptWorktrees, currentDirectory, dataScope, dataConnectionAction,
     addWorkspaceAction, dataBlocked, teamUnreadLabel, jobLabels, filesVisible, filePlaces, fileRoots, filesKey,
     openInFiles, referenceTarget, openWorkItem, findTicket, showWorkItem, sessionRefs, openTask, pickable,
-    updateSessionComposer, moveRunDraft, openHostDialog, signIn, addedWorkspace, contextCwd, closeMobileNav, setPanel, togglePanel, closePanel,
+    updateSessionComposer, moveDraft, openHostDialog, signIn, addedWorkspace, contextCwd, closeMobileNav, setPanel, togglePanel, closePanel,
     previewOrigin, resizeSidebar, configure, closeConnect, readList, eraseSession, recordFork, forkFrom, handOver, continueSession,
     switchHarness, dispatchFromPanes, closing, closeBlank };
 }

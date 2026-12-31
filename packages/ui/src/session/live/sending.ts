@@ -159,6 +159,11 @@ export function createSending(scope: Scope, { pendingNow, composerUpdate, notify
       }
       else if (failure instanceof StateChanged) requeue({ went: undefined });
       else if (returns && failure instanceof WriteRefused) {
+        if (entry.transferred || outbox.handedOver(requestId)) {
+          mark(requestId, undefined);
+          outbox.update(id, requestId, { state: 'failed', went: undefined, error: errorText(failure) });
+          return;
+        }
         const restore = outbox.draft(requestId) ?? draftOf(entry);
         outbox.remove(id, requestId);
         mark(requestId, undefined);

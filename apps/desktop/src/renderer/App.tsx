@@ -153,7 +153,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
     activity, erasingRunning, keptWorktrees, station, localStation, currentDirectory, dataScope,
     settingsScope, workstationSettings, sessionDefaults, root, sessionTitle, debugVersions, dataConnectionAction, addWorkspaceAction, dataBlocked,
     teamUnreadLabel, jobLabels, filesVisible, filePlaces, fileRoots, filesKey, openInFiles,
-    referenceTarget, openWorkItem, findTicket, showWorkItem, sessionRefs, openTask, canCreate, pickable, updateSessionComposer, moveRunDraft, open,
+    referenceTarget, openWorkItem, findTicket, showWorkItem, sessionRefs, openTask, canCreate, pickable, updateSessionComposer, moveDraft, open,
     openHostDialog, signIn, addedWorkspace, openSettings, closeMobileNav, setPanel, setTheme, togglePanel, closePanel,
     previewOrigin, webTabs, openWebTab, resizeSidebar, openSession, configure, closeConnect, refresh, readList, eraseSession,
     recordFork, forkFrom, handOver, continueSession, newSession, switchHarness, letterAt, setLetterAt, all, dispatchFromPanes, closing, closeBlank } = state;
@@ -177,6 +177,10 @@ export function App({ transport }: { transport: BrowserTransport }) {
   const foldPanel = () => { if (viewport <= 1000) setPanel('closed', 'conversation'); };
   const [updateMark, setUpdateMark] = useState<string>();
   const outbox = sendQueue();
+  function moveRunDraft(from: string, to: string) {
+    if (unsentContent(composerRef.current?.sessions.get(to) ?? emptyComposer)) outbox.follow(from, to);
+    else moveDraft(from, to);
+  }
   const behind = new Set([...panes.flatMap(pane => pane.tabs.map(({ id }) => id)), ...runSessions.keys()]
     .filter(id => !runSessions.get(id)?.drawn && !panes.some(pane => pane.active === id)));
   useEffect(() => {

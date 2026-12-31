@@ -9,6 +9,7 @@ export type SendState = 'held' | 'sending' | 'delivered' | 'failed' | 'unknown';
 export type QueuedMessage = {
   session: string;
   runKey?: string;
+  transferred?: true;
   requestId: string;
   text: string;
   images: ImageAttachment[];
@@ -34,14 +35,15 @@ const states = new Set<unknown>(['held', 'sending', 'delivered', 'failed', 'unkn
 
 function parse(value: unknown): QueuedMessage | undefined {
   if (typeof value !== 'object' || value === null) return;
-  const { session, runKey, requestId, text, images, editOf, kind, state, queuedAt, seq, afterTurn, asked, went, error, harness, stops } = value as Record<string, unknown>;
+  const { session, runKey, transferred, requestId, text, images, editOf, kind, state, queuedAt, seq, afterTurn, asked, went, error, harness, stops } = value as Record<string, unknown>;
   if (!validId(session) || !validId(requestId) || typeof text !== 'string' || !Array.isArray(images) || !kinds.has(kind) ||
       !states.has(state) || (editOf !== undefined && !validId(editOf)) || typeof queuedAt !== 'number' ||
       typeof seq !== 'number' || (afterTurn !== undefined && afterTurn !== true) || (went !== undefined && !kinds.has(went)) ||
       (error !== undefined && typeof error !== 'string')) return;
   const now = state === 'sending' ? 'held' : state as SendState;
   return { session, requestId, text, images: images as ImageAttachment[], kind: kind as SendKind, state: now, queuedAt, seq,
-    ...(typeof runKey === 'string' && { runKey }), ...(editOf !== undefined && { editOf }), ...(afterTurn && { afterTurn }), ...(typeof asked === 'number' && { asked }),
+    ...(typeof runKey === 'string' && { runKey }), ...(transferred === true && { transferred }),
+    ...(editOf !== undefined && { editOf }), ...(afterTurn && { afterTurn }), ...(typeof asked === 'number' && { asked }),
     ...(went !== undefined && { went: went as SendKind }),
     ...(error !== undefined && { error }), ...(isCandidateHarness(harness) && { harness, ...(Array.isArray(stops) && { stops }) }) };
 }
@@ -56,6 +58,7 @@ export function createSendQueue(storage: Store | undefined, count: (pending: num
   const reveals = new Set<(session: string) => void>();
   const drafts = new Map<string, PendingDraft>();
   const runs = new Map<string, string>();
+  const handovers = new Map<string, string>();
   const directs = new Set<string>();
   const held = new Set<string>();
   let revealed: string | undefined;
@@ -91,6 +94,13 @@ export function createSendQueue(storage: Store | undefined, count: (pending: num
     count(messages.filter(waiting).length);
     for (const listener of [...listeners]) listener();
   }
+  function transfer(item: QueuedMessage, to: string, sameConversation: boolean): QueuedMessage {
+    const { editOf, afterTurn, went, harness, stops, ...kept } = item;
+    if (item.runKey) kept.transferred = true;
+    if (sameConversation && harness && went) return { ...kept, session: to, went, harness };
+    return went || item.state === 'unknown' ? { ...kept, session: to, state: 'unknown', error: sameConversation ? '换 Harness 时没收到结果，先看上面有没有这条'
+      : '换会话时没收到结果，先看原来的会话里有没有这条' } : { ...kept, session: to };
+  }
   const views = new Map<string, QueuedMessage[]>();
   function list(session: string) {
     const now = messages.filter(item => item.session === session);
@@ -105,6 +115,7 @@ export function createSendQueue(storage: Store | undefined, count: (pending: num
     identify(session: string, runKey: string) { runs.set(session, runKey); },
     all: () => [...messages],
     draft: (requestId: string) => drafts.get(requestId),
+    handedOver: (requestId: string) => handovers.has(requestId),
     direct: (requestId: string) => directs.has(requestId),
     add(message: Omit<QueuedMessage, 'seq' | 'queuedAt'>, first = false, draft?: PendingDraft, direct = false) {
       if (draft) drafts.set(message.requestId, draft);
@@ -122,7 +133,10 @@ export function createSendQueue(storage: Store | undefined, count: (pending: num
         found = true;
         const next: Record<string, unknown> = { ...item, ...change };
         for (const key of Object.keys(next)) if (next[key] === undefined) delete next[key];
-        return next as QueuedMessage;
+        const to = handovers.get(requestId);
+        if (!to || next.state === 'sending') return next as QueuedMessage;
+        handovers.delete(requestId);
+        return next.state === 'delivered' ? next as QueuedMessage : transfer(next as QueuedMessage, to, false);
       });
       if (!found) return;
       if (change.state === 'held') directs.delete(requestId);
@@ -135,14 +149,14 @@ export function createSendQueue(storage: Store | undefined, count: (pending: num
     },
     /** What did not go waits for the session that took over, as a message of its own. One the old session may have had is not sent again by itself. */
     follow(from: string, to: string, sameConversation = false) {
+      for (const item of messages) {
+        if (item.runKey && item.state === 'sending' && (handovers.get(item.requestId) ?? item.session) === from) handovers.set(item.requestId, to);
+      }
       const left = messages.filter(item => item.session === from && item.state !== 'sending' && item.state !== 'delivered');
       if (!left.length) return;
       messages = messages.map(item => {
         if (!left.includes(item)) return item;
-        const { editOf, afterTurn, went, harness, stops, ...kept } = item;
-        if (sameConversation && harness && went) return { ...kept, session: to, went, harness };
-        return went || item.state === 'unknown' ? { ...kept, session: to, state: 'unknown', error: sameConversation ? '换 Harness 时没收到结果，先看上面有没有这条'
-          : '换会话时没收到结果，先看原来的会话里有没有这条' } : { ...kept, session: to };
+        return transfer(item, to, sameConversation);
       });
       changed();
     },
@@ -151,6 +165,7 @@ export function createSendQueue(storage: Store | undefined, count: (pending: num
       if (left.length === messages.length) return;
       messages = left;
       drafts.delete(requestId);
+      handovers.delete(requestId);
       directs.delete(requestId);
       changed();
     },
