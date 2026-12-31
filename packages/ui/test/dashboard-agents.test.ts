@@ -269,6 +269,7 @@ test('focus="live" filters the sessions card to running, awaiting, and backgroun
     onWrite: () => {},
     openSettings: () => {},
     renderSessionMark: () => null,
+    renderQuotaMeters: () => null,
     waitingAsks: [],
     waitingSessions: [],
   };
