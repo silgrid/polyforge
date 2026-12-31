@@ -10,13 +10,6 @@ const minute = 60_000;
 
 test('the phone\'s drawer shows the Harness icons and their marks @phone-390-only', async ({ page, request }) => {
   const now = Date.now();
-  await page.route('**/api/sessions', async route => {
-    const reply = await route.fetch();
-    const body = await reply.json();
-    const sessions = body.sessions.map((row: { id: string }) => row.id === 's-unread' ? { ...row, seenAt: 1 } : row);
-    await route.fulfill({ response: reply, json: { ...body, sessions } });
-  });
-
   const response = await request.post('/__fixture/reset', {
     data: {
       empty: true,
@@ -26,7 +19,7 @@ test('the phone\'s drawer shows the Harness icons and their marks @phone-390-onl
         { id: 's-bg', harness: 'codex', name: '后台有活', cwd: '/fixture/work' },
         { id: 's-bg-child', harness: 'pi', name: '子任务', cwd: '/fixture/work', startedBy: 's-bg', running: true },
         { id: 's-wait', harness: 'antigravity', name: '等答复', cwd: '/fixture/work', awaiting: true },
-        { id: 's-unread', harness: 'pi', name: '有新消息', cwd: '/fixture/work' },
+        { id: 's-unread', harness: 'pi', name: '有新消息', cwd: '/fixture/work', seenAt: 1 },
         { id: 's-old', harness: 'other', name: '很早的会话', cwd: '/fixture/work' },
       ],
       lastMessageAt: {

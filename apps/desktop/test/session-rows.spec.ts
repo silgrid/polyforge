@@ -83,20 +83,13 @@ test('each Harness has its own icon before the title, and the line below no long
 
 test('a running, background, waiting or unread session keeps its Harness icon, with a mark of its own at the corner', async ({ page, request }, testInfo) => {
   const now = Date.now();
-  await page.route('**/api/sessions', async route => {
-    const reply = await route.fetch();
-    const body = await reply.json();
-    const sessions = body.sessions.map((row: { id: string }) => row.id === 's-unread' ? { ...row, seenAt: 1 } : row);
-    await route.fulfill({ response: reply, json: { ...body, sessions } });
-  });
-
   const sessions = [
     { id: 's-idle', harness: 'claude', name: '平常会话', cwd: '/fixture/work' },
     { id: 's-run', harness: 'claude', name: '在跑会话', cwd: '/fixture/work', running: true },
     { id: 's-bg', harness: 'codex', name: '后台会话', cwd: '/fixture/work' },
     { id: 's-bg-child', harness: 'pi', name: '后台子任务', cwd: '/fixture/work', startedBy: 's-bg', running: true },
     { id: 's-wait', harness: 'antigravity', name: '等答复会话', cwd: '/fixture/work', awaiting: true },
-    { id: 's-unread', harness: 'pi', name: '有新消息会话', cwd: '/fixture/work' },
+    { id: 's-unread', harness: 'pi', name: '有新消息会话', cwd: '/fixture/work', seenAt: 1 },
     { id: 's-parent', harness: 'codex', name: '自己跑子会话等答复', cwd: '/fixture/work', running: true },
     { id: 's-parent-child', harness: 'claude', name: '子会话等待中', cwd: '/fixture/work', startedBy: 's-parent', awaiting: true },
     { id: 's-unknown', harness: 'other', name: '未知引擎会话', cwd: '/fixture/work' },

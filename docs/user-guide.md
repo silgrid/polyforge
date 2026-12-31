@@ -256,7 +256,7 @@ session if it is idle. You can ask it to follow up.
   done ones are left the button reads 「子 agent N」.
 - **In the sidebar** they are not listed. Every session row leads with its harness icon, and the row of the session that
   started them adds a small mark at the icon's bottom-right corner — an amber question mark while one waits for you, and
-  a slow grey ring while one runs. To rename, pin, archive or delete one, search for it there: its second line says
+  a slow grey ring while one runs and the session itself is idle. To rename, pin, archive or delete one, search for it there: its second line says
   「由「…」派出」. One restored by itself, or left when the session that started it is deleted, is listed at its own place.
 - **Look in and talk to one** without leaving: click it in that list. A panel shows its task, its steps so far and, once it is
   done, its result. What you write at the bottom goes to it directly, while it works or after. When it
