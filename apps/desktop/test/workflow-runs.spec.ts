@@ -20,7 +20,7 @@ test.beforeEach(({ page }) => {
   page.on('request', request => expect(request.url()).not.toMatch(/\/api\/polyforge\/override\?.*wi=run_/));
 });
 
-test('运行和票并排，筛得出只看哪一种；在问时红色数字对，问题和选项在输入框正上方；不说话点「接着跑」也行', async ({ page }) => {
+test('运行和票并排，筛得出只看哪一种；在问时红色数字对，问题和选项在输入框正上方；答了再停住，不说话点「接着跑」也行', async ({ page }) => {
   const prompts = await openPane(page, withRuns(world(ticket), { wi: 'run_7', title: '周报', state: 'waiting', changes: [asks(question, options)] }));
   await expect(cardOf(page, 'polyforge#500')).toBeVisible();
   await expect(waiting(page).getByRole('button')).toHaveAccessibleName(/^note · run_7 周报，/);
@@ -34,12 +34,19 @@ test('运行和票并排，筛得出只看哪一种；在问时红色数字对�
   await expect(asked.getByRole('button')).toHaveText(['按建议：按时间排', '按人排']);
   const [box, input] = await Promise.all([asked.boundingBox(), composer(page).boundingBox()]);
   expect(box!.y + box!.height).toBeLessThanOrEqual(input!.y);
-  await conversation(page).getByRole('button', { name: '停住' }).click();
+  const moves = conversation(page).getByRole('button', { name: /^(停住|接着跑)$/ });
+  await expect(moves).toHaveCount(0);
+  await change(page, { wi: 'run_7', decide: { why: '停住', held: true } });
+  await expect(red(page)).toHaveText('1');
+  await expect(asked).toBeVisible();
+  await expect(moves).toHaveCount(0);
+  await asked.getByRole('button', { name: '按人排' }).click();
   await expect(red(page)).toHaveCount(0);
+  await conversation(page).getByRole('button', { name: '停住' }).click();
   await conversation(page).getByRole('button', { name: '接着跑' }).click();
   await expect(conversation(page).getByRole('button', { name: '停住' })).toBeVisible();
-  expect((await writes(page)).map(({ action }) => action)).toEqual(['stop', 'continue']);
-  expect(prompts).toEqual([]);
+  expect((await writes(page)).map(({ action }) => action)).toEqual(['say', 'stop', 'continue']);
+  expect(prompts).toEqual(['按人排']);
 });
 
 test('打开会话是同一段对话，左侧栏没有它，从会话回得到这次运行', async ({ page }) => {
@@ -99,12 +106,13 @@ test('开一次：右侧打开它，先写正在启动，起来后进它的会�
   await expect(dialog(page).getByRole('combobox', { name: '哪个项目' })).toHaveCount(0);
   await dialog(page).getByRole('textbox', { name: '这次要做什么' }).fill('写第 52 周的周报');
   await dialog(page).getByRole('textbox', { name: 'audience' }).fill('老板');
+  await dialog(page).getByRole('textbox', { name: 'audience' }).fill('全组');
   await dialog(page).getByRole('button', { name: '开始' }).click();
   await expect(dialog(page)).toHaveCount(0);
   await expect(conversation(page).getByRole('heading', { name: '写第 52 周的周报' })).toBeVisible();
   await expect(conversation(page).getByRole('status').filter({ hasText: '正在启动「note」的智能体…' })).toBeVisible();
   const [{ start }] = await writes(page) as [{ start: { name: string; cwd: string } }];
-  expect(start).toEqual({ name: 'note', cwd: '/fixture/docs', text: '写第 52 周的周报', params: { audience: '老板' } });
+  expect(start).toEqual({ name: 'note', cwd: '/fixture/docs', text: '写第 52 周的周报', params: { audience: '全组' } });
   await change(page, { wi: 'run_21', ticket: { state: 'running', sessionId: 'agent-new' } });
   await expect(composer(page)).toBeEnabled();
   await expect(history(page).getByRole('listitem')).toContainText(['run_21']);
@@ -115,10 +123,11 @@ test('开一次：绑了两个项目的多出「哪个项目」，选了就带�
   await dialog(page).getByRole('combobox', { name: '在哪个工作空间跑' }).selectOption('说明书');
   const project = dialog(page).getByRole('combobox', { name: '哪个项目' });
   await expect(project.locator('option')).toHaveText(['不指定（用默认设置）', 'default/docs', 'lab/site']);
+  await expect(dialog(page).getByText('没改的参数，按这个项目单独设过的来')).toBeVisible();
   await project.selectOption('lab/site');
   await dialog(page).getByRole('button', { name: '开始' }).click();
   await expect(conversation(page).getByRole('alert').filter({ hasText: '「note」的智能体没起来' })).toContainText('没有可用的模型');
-  expect(await writes(page)).toMatchObject([{ start: { cwd: '/fixture/docs', project: 'lab/site' } }]);
+  expect(await writes(page)).toEqual([{ start: { name: 'note', cwd: '/fixture/docs', text: '', project: 'lab/site', params: {} } }]);
 });
 
 test('要有票才能跑的工作流没有「开一次」和「运行记录」', async ({ page }) => {
@@ -131,18 +140,20 @@ test('要有票才能跑的工作流没有「开一次」和「运行记录」',
 
 test('打开一次做完的：看得到结果，刷新卡片后还停在它上面', async ({ page }) => {
   const at = new Date(Date.now() - 600_000).toISOString();
-  await openPane(page, withRuns(world(ticket), { wi: 'run_6', title: '上周的周报', state: 'done', at, more: { result: '写好了，在 **weekly.md**。', endedAt: new Date().toISOString(), openerName: '发版' } },
-    { wi: 'run_5', title: '上上周的', state: 'failed', at, more: { result: '材料不够。', endedAt: new Date().toISOString() } }), [], undefined, { lanes });
+  await openPane(page, withRuns(world(ticket), { wi: 'run_6', title: '上周的周报', state: 'done', at, more: { why: '齐了', result: '写好了，在 **weekly.md**。', endedAt: new Date().toISOString(), openerName: '发版' } },
+    { wi: 'run_5', title: '上上周的', state: 'failed', at, session: null, more: { why: '连续 5 次没能拉起', endedAt: new Date().toISOString() } }), [], undefined, { lanes });
   await openWorkflow(page);
-  await expect(history(page).getByRole('listitem')).toHaveText([/run_5.*失败.*从「工作流」页开的.*用了 10 分/, /run_6.*完成.*会话「发版」开的/]);
+  await expect(history(page).getByRole('listitem')).toHaveText([/run_6.*完成.*会话「发版」开的/, /run_5.*失败.*从「工作流」页开的.*用了 10 分/]);
   await history(page).getByRole('listitem').filter({ hasText: 'run_6' }).getByRole('button', { name: '打开' }).click();
   const result = conversation(page).locator('.run-result');
-  await expect(result).toHaveText(/^结果写好了，在 weekly.md。$/);
+  await expect(result).toHaveText(/^结果齐了最后一次交接写好了，在 weekly.md。$/);
   await pane(page).getByRole('button', { name: '刷新在跑的工作流' }).click();
   await change(page, { wi: 'run_6' });
   await expect(cardOf(page, 'polyforge#500')).toHaveAttribute('aria-pressed', 'false');
   await expect(result).toBeVisible();
   await expect(composer(page)).toBeEnabled();
+  await history(page).getByRole('listitem').filter({ hasText: 'run_5' }).getByRole('button', { name: '打开' }).click();
+  await expect(result).toHaveText('没做成连续 5 次没能拉起');
 });
 
 const text = (id: string, source: string, words: string) => ({ role: 'user', requestId: id, content: [{ type: 'text', text: letterText({ id, from: 'session:2faf1898-ea66-41bb-8a09-6fa48381bdee', source }, words) }] });

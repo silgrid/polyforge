@@ -67,6 +67,9 @@ test('a run opened from a phone is on the cards of a host without an AIHub, from
   assert.ok(asked.at && asked.change.kind === 'decision');
   assert.deepEqual([asked.change.question, asked.change.options?.map(({ id, label }) => [id, label])], ['读者是谁', [['1', '新人'], ['2', '老人']]]);
   assert.equal((await w.show('run_1')).question, '读者是谁\n\n1. 新人\n2. 老人\n\n步骤 write 的原话：\n写给谁看？');
+  assert.equal((await h.ok('POST', `${runsPath}/run_1/stop`, {})).state, 'waiting');
+  assert.deepEqual([(await h.card())!.status, (await h.card())!.group], ['awaiting_answer', 'waiting']);
+  assert.match((await h.phone.ask('POST', `${runsPath}/run_1/continue`, {})).body.error, /在等答复/);
 
   assert.equal((await h.ok('POST', `${runsPath}/run_1/continue`, { text: '新人' })).state, 'running');
   await w.turn('run_1', 'run.resumed', dispatch(w, 'run_1', 'write'));

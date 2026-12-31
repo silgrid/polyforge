@@ -160,9 +160,10 @@ export function createButler(options, sessions, publish) {
       if (last.kind === 'step.started') note(found, { kind: 'step.ended', session: last.session, cause: 'stopped' });
       note(found, { kind: 'decision', action: 'park', ...decide });
       Object.assign(found.run, { status: 'needs_owner', awaiting: 'owner', ...(decide.held && { held: true }) });
-      if (found.about) found.about.state = decide.held ? 'stopped' : 'waiting';
+      const waits = !decide.held || found.about?.state === 'waiting';
+      if (found.about) found.about.state = waits ? 'waiting' : 'stopped';
       const card = state.cards.find(item => item.wi === wi);
-      if (card) Object.assign(card, decide.held ? { status: 'paused' } : { status: 'awaiting_answer', group: 'waiting' });
+      if (card && (!decide.held || card.status !== 'awaiting_answer')) Object.assign(card, decide.held ? { status: 'paused' } : { status: 'awaiting_answer', group: 'waiting' });
     }
     if (!silent) moved(wi);
   }
@@ -212,6 +213,7 @@ export function createButler(options, sessions, publish) {
     }
     const [, id, act] = /^\/api\/polyforge\/workflow-runs\/([^/]+)\/(stop|continue)$/.exec(pathname) ?? [];
     if (id) {
+      if (act === 'continue' && state.runs[id].about.state === 'waiting') return send(response, { error: `${id} 在等答复` }, 409);
       writes.push({ action: act, wi: id });
       if (act === 'stop') change({ wi: id, decide: { why: '停住', held: true } });
       else { goOn(id); moved(id); }

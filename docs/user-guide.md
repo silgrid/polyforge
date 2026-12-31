@@ -394,7 +394,8 @@ and write the number or say no cleanup; it is handbook text, not a setting.
 A workflow that needs no ticket — taking notes, a weekly report — starts from a
 session (「开 note」) or from the 工作流 page: choose it, press 「开一次」, write
 what this run is about, and choose the workspace, and the project when that
-workspace has more than one. 「开一次」 is there on a phone too; a workflow that
+workspace has more than one. A parameter you leave alone follows that project's
+own settings. 「开一次」 is there on a phone too; a workflow that
 only a ticket can run does not have it.
 
 The run opens in the 「在跑的工作流」 side panel with the conversation of the
@@ -402,7 +403,7 @@ workflow's agent. Talk to it at any time, also after the run is done:
 
 - while it asks, what you write or the option you press is the answer;
 - 「停住」 holds the run where it is; 「接着跑」, or a sentence of yours, lets it
-  go on;
+  go on; a run that asks has neither button until you answer it;
 - 「打开会话」 shows the same conversation in the middle of the page, with the
   same draft.
 

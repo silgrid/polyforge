@@ -92,7 +92,7 @@ export function TicketConversation({ row: card, asks, onAnswered, onBack, onOpen
   useEffect(() => { if (onBack) root.current?.querySelector<HTMLElement>('.run-conv-back')?.focus(); }, []);
 
   const down = (running?.state === 'stopped' || running?.state === 'no-model') && (!run || running.reason !== undefined);
-  const starting = !down && running && (running.state !== 'running' || !running.sessionId);
+  const starting = !down && !asking.stopped && running && (running.state !== 'running' || !running.sessionId);
   const opening = !butler.read || (Boolean(target?.sessionId) && !session && !sessionError);
   const over = snapshot !== undefined && runEnded(snapshot.run), held = about?.state === 'stopped';
   const settle = () => { if (document.activeElement === document.body) body.current?.focus({ preventScroll: true }); };
@@ -104,6 +104,9 @@ export function TicketConversation({ row: card, asks, onAnswered, onBack, onOpen
   const hint = asking.slots.placeholder ?? (row.status === 'stuck' ? `告诉${name}接下来怎么做` : `和${name}说话…`);
   const title = cardTitle(row), ref = cardRef(row), words = useTicketWords(snapshot, title, labels);
   const starter = row.opener ? ticketButler?.starter?.(row.opener) : undefined, starterName = starter?.title ?? about?.openerName;
+  const result = over && about && <section className="run-result" data-state={about.state}>
+    <h4>{about.state === 'failed' ? '没做成' : '结果'}</h4>{about.why && <p>{about.why}</p>}
+    {about.result && <><h5>最后一次交接</h5><SafeSessionMarkdown text={about.result} /></>}</section>;
   return <TicketWordsContext value={words}><section ref={root} className="run-conv" aria-label={`${name}对话`}>
     <header className="run-conv-head">
       {onBack && <button type="button" className="run-icon-button run-conv-back" data-tap="wide" aria-label="返回卡片列表" onClick={onBack}>‹</button>}
@@ -111,11 +114,11 @@ export function TicketConversation({ row: card, asks, onAnswered, onBack, onOpen
       <div className="run-conv-tools">
         {ticketButler?.onOpen && <button type="button" className="shell-button" data-tap disabled={!session}
           onClick={() => ticketButler.onOpen!({ ...session!, title: `${name} · ${run ? wi : ref}` })}>打开会话</button>}
-        {run ? snapshot && !over && <button type="button" className="shell-button" data-tap disabled={moving.busy}
+        {run ? snapshot && !over && !asking.question && <button type="button" className="shell-button" data-tap disabled={moving.busy}
           onClick={() => void move(held ? continueRun : stopRun)}>{held ? '接着跑' : '停住'}</button>
           : onOpenWorkItem && <button type="button" className="shell-button" data-tap onClick={() => onOpenWorkItem(wi, row)}>打开工单</button>}
         <RailMenu button label="更多操作" icon={MoreIcon} onOpen={() => void butler.reload()} items={[
-          { label: `重启${name}`, disabled: !running || down || starting || opening || butler.restarting.busy, run: () => void butler.restart().then(() => requestAnimationFrame(settle)) },
+          { label: `重启${name}`, disabled: !running || down || starting || opening || held || butler.restarting.busy, run: () => void butler.restart().then(() => requestAnimationFrame(settle)) },
           { label: '公开给队友', checked: running?.public === true, disabled: !running?.sessionId,
             run: () => void butler.publish(running!.sessionId!, !running!.public) }]} />
       </div>
@@ -134,8 +137,7 @@ export function TicketConversation({ row: card, asks, onAnswered, onBack, onOpen
         : starting && <p className="run-conv-wait" role="status"><i aria-hidden="true" />正在启动{name}…</p>}
       {session && ticketButler ? ticketButler.renderSession(session, { ...asking.slots, placeholder: hint,
         beforeComposer: <Asks asking={asking} session={session.id} />,
-        transcriptEnd: over && about?.result && <section className="run-result" data-state={about.state}>
-          <h4>{about.state === 'failed' ? '没做成' : '结果'}</h4><SafeSessionMarkdown text={about.result} /></section> })
+        transcriptEnd: result })
         : <div className="run-conv-log">
           {starting || down ? null
             : opening ? <><p className="run-conv-wait" role="status"><i aria-hidden="true" />正在打开{name}的会话…</p>
@@ -144,7 +146,7 @@ export function TicketConversation({ row: card, asks, onAnswered, onBack, onOpen
             : row.waiting ? <p role="status">{row.waiting === 'waiting' ? '排队中，等空位' : '正在开跑'}</p>
             : known && !snapshot ? row.status === 'parked' ? <StoppedElsewhere profile={profile} wi={wi} /> : <p role="status">本机没有{run ? ` ${wi} ` : '此工单的'}运行记录，没有可读的执行步骤。</p>
             : <p className="run-muted">{name}的会话还没开始</p>}
-          {!opening && <Asks asking={asking} />}
+          {!opening && <Asks asking={asking} />}{result}
         </div>}
     </div>
   </section></TicketWordsContext>;
