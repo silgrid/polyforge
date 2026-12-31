@@ -149,6 +149,15 @@ for (const [kind, begin] of [['a run', run], ['a ticket', ticket]] as const) {
 
 const act = (w: World, id: string, input: { type: string; message?: string; text?: string; streamingBehavior?: string }) => w.services.sessions.command(owner,
   { session: w.services.sessions.store.sessions.get(id)!, input, images: [], verify() {}, admitWrite() {} });
+async function stopped(w: World, id: string) {
+  const box = `session:${id}` as const;
+  await eventually(() => {
+    assert.equal(w.latest(id)!.closed, true);
+    const task = w.services.mailbox.lettersIn(box).findLast(row => row.task && row.status === 'delivered');
+    assert.ok(task && w.services.mailbox.repliedBy(box, task.id));
+  });
+}
+
 async function interject(w: World, id: string) {
   const { promise, resolve } = Promise.withResolvers<void>();
   w.held.delivering = promise;
@@ -226,7 +235,7 @@ test('an agent too busy to stop when its step fails is stopped once it can be', 
   assert.equal(w.latest(id)!.closed, false);
   free();
   await taken;
-  await eventually(() => assert.equal(w.latest(id)!.closed, true));
+  await stopped(w, id);
 });
 
 test('two stops at once are one: both fail, and the step may send out agents again', T, async t => {
@@ -271,7 +280,7 @@ test('an agent that was too busy to stop is stopped while any of the tasks it ha
   child.say('没有问题。');
   child.settle();
   await up(id, '再看测试');
-  await eventually(() => assert.equal(child.closed, true));
+  await stopped(w, id);
 });
 
 test('an agent that was too busy to stop is stopped on the model that took over', T, async t => {
@@ -284,8 +293,9 @@ test('an agent that was too busy to stop is stopped on the model that took over'
   free();
   await taken;
   first.fail('402: You have hit your usage limit.');
-  await up(await takenOver(w, id), '看改动');
-  await eventually(() => assert.equal(w.latest(w.services.sessions.store.heir(id)!)!.closed, true));
+  const heir = await takenOver(w, id);
+  await up(heir, '看改动');
+  await stopped(w, heir);
 });
 
 test('a stop waits for an agent that is being archived, and fails when that does', T, async t => {
