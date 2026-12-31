@@ -352,12 +352,12 @@ function usePanelHeight(root: { current: HTMLElement | null }) {
   };
 }
 
-const leastRoom = 240;
+const leastRoom = { phone: 120, desktop: 240 };
 
 function detailPlace(box: HTMLElement, view: Element, list: Element | null) {
-  if (box.hasAttribute('data-phone')) return { frame: view.getBoundingClientRect(), below: view.querySelector(dockPopover.above), room: leastRoom };
+  if (box.hasAttribute('data-phone')) return { frame: view.getBoundingClientRect(), below: view.querySelector(dockPopover.above), room: leastRoom.phone };
   const frame = box.parentElement!.getBoundingClientRect();
-  return { frame, below: list?.matches(':popover-open') ? list : null, room: Math.max(leastRoom, frame.height * .6) };
+  return { frame, below: list?.matches(':popover-open') ? list : null, room: Math.max(leastRoom.desktop, frame.height * .6) };
 }
 
 function placeDetail(box: HTMLElement, view: Element, list: Element | null) {

@@ -152,19 +152,20 @@ for (const tag of ['', ' @phone-390-only']) test(`a detail covers all below the 
   }
 });
 
+const raiseKeyboard = (page: Page, cover: number) => page.evaluate(cover => {
+  Object.defineProperty(visualViewport, 'height', { configurable: true, get: () => innerHeight - cover });
+  visualViewport!.dispatchEvent(new Event('resize'));
+}, cover);
+
 for (const tag of ['', ' @phone-390-only']) test(`over the keyboard the detail ends above it with its message box in sight${tag}`, async ({ page, request }) => {
   await openDetails(page, request);
   await (await runningList(page)).getByRole('button', { name: '核对交接记录' }).tap();
   const drawer = page.getByRole('dialog', { name: '子 agent 详情' });
   const field = drawer.getByRole('textbox', { name: '插话内容' });
   await field.tap();
-  const keyboard = (cover: number) => page.evaluate(cover => {
-    Object.defineProperty(visualViewport, 'height', { configurable: true, get: () => innerHeight - cover });
-    visualViewport!.dispatchEvent(new Event('resize'));
-  }, cover);
   const { height } = page.viewportSize()!, top = await below(page);
   for (const cover of [300, 0]) {
-    await keyboard(cover);
+    await raiseKeyboard(page, cover);
     await expect.poll(async () => (await edges(drawer)).bottom).toBe(height - cover);
     expect((await edges(drawer)).top).toBe(top);
     expect((await edges(field)).bottom).toBeLessThan(height - cover);
@@ -188,6 +189,10 @@ for (const tag of ['', ' @phone-390-only']) test(`a question stays in reach belo
   await reached();
   await drawer.getByRole('button', { name: '关闭详情' }).tap();
   await (await row()).tap();
+  await reached();
+  await drawer.getByRole('textbox', { name: '插话内容' }).tap();
+  await raiseKeyboard(page, 300);
+  await expect.poll(async () => (await edges(question)).bottom).toBeLessThan(page.viewportSize()!.height - 300);
   await reached();
   await allow.tap();
   await expect(question).toHaveCount(0);
