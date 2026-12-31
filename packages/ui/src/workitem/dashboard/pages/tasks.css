@@ -26,3 +26,5 @@ button.tasks-coming-item:hover strong { color: var(--blue); }
 .board[data-phone] [data-cols='defs'] .gt-row > :nth-child(2),
 .board[data-phone] [data-cols='runs'] .gt-row > .tasks-step { grid-area: 2 / 1; width: 100%; justify-self: start; text-align: start; }
 .board[data-phone] .tasks-slow-inline { display: inline; }
+.board[data-phone] .tasks-coming li { align-items: center; padding: 0; }
+.board[data-phone] button.tasks-coming-item { min-height: var(--phone-tap); align-items: center; }

@@ -95,12 +95,23 @@ export function DashboardView({
   const [myOpenTickets, setMyOpenTickets] = useState(0);
 
   const rootRef = useRef<HTMLElement>(null);
+  const navRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const headingId = useId();
 
   useLayoutEffect(() => {
     rootRef.current?.focus({ preventScroll: true });
   }, []);
+
+  useLayoutEffect(() => {
+    if (!phone) return;
+    const list = navRef.current;
+    const active = list?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (!list || !active) return;
+    const offset = active.getBoundingClientRect().left - list.getBoundingClientRect().left;
+    const target = list.scrollLeft + offset - (list.clientWidth - active.clientWidth) / 2;
+    list.scrollLeft = Math.max(0, Math.min(target, list.scrollWidth - list.clientWidth));
+  }, [phone, page, myOpenTickets, liveAgentCount]);
 
   const workspaceProjects = useMemo(() => {
     const map = new Map<string, Set<string>>();
@@ -321,7 +332,7 @@ export function DashboardView({
     >
       <nav className="board-nav" aria-label="大盘">
         <h1 id={headingId}>大盘</h1>
-        <div>
+        <div ref={navRef}>
           {dashboardPages.map(item => {
             const badge = item.id === 'tickets' ? myOpenTickets : item.id === 'agents' ? liveAgentCount : 0;
             return <button
