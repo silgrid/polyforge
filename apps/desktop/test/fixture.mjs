@@ -430,7 +430,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
       row.lastMessageAt = options.lastMessageAt?.[row.id] ?? earlier;
       row.counted = row.context.length;
       row.messages = options.messageCounts?.[row.id];
-      row.seenAt = row.lastMessageAt;
+      row.seenAt ??= row.lastMessageAt;
       row.archived = (options.archived ?? []).includes(row.id);
     }
     spaces = fixtureWorkspaces({ ...(options.protected !== undefined && { protected: options.protected }), ...(options.home !== undefined && { home: options.home }), ...(options.platform !== undefined && { platform: options.platform }), ...(options.files !== undefined && { files: options.files }), ...options.workspaces });
