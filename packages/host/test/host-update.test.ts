@@ -73,7 +73,7 @@ function fixture(t: TestContext, current = v1, platform = thisHost) {
   return {
     update, publish, line, asked, installRoot, pack,
     downloads: () => asked.filter(url => url.endsWith('.tar')).length,
-    launches: () => existsSync(launched) ? readFileSync(launched, 'utf8').trimEnd().split('\n') : [],
+    launches: () => existsSync(launched) ? readFileSync(launched, 'utf8').split('\n').filter(Boolean) : [],
     claim(id: string, { kind = 'upgrade', to = v2, sha256 = 'a'.repeat(64), owner = currentOwner() }:
       { kind?: HostOpKind; to?: string; sha256?: string; owner?: HostOpOwner } = {}) {
       writeFileSync(active, JSON.stringify({ v: 1, id, kind, to, source: { type: 'channel', sha256 }, ...owner, phase: 'running', attempt: 1 }));
