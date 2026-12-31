@@ -107,6 +107,10 @@ async function readFrom(page: Page, under: number) {
 test('a long session at its end: composer and messages slide up together and back, laid out once each way, and render nothing @phone-390-only', async ({ page }) => {
   await page.addInitScript(installRenderHook);
   await openSession(page, longHistory());
+  await expect(page.locator('code', { hasText: 'module239' }).locator('.token').first()).toBeVisible();
+  // Flush the one bailed-out commit from the first scroll after initial options render.
+  await page.locator(thread).dispatchEvent('scroll');
+  await settle(page);
   await page.evaluate(() => { Object.assign(window.__renderCounts, { commits: 0, completed: 0 }); });
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('Performance.enable');

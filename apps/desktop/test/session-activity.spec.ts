@@ -3,6 +3,7 @@ import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { installFakeClock, stepListPoll } from './page-requests.ts';
 
 const port = Number(process.env.CLIENT_FIXTURE_PORT || 31866) + 16;
 const base = `http://127.0.0.1:${port}`;
@@ -179,6 +180,7 @@ test('a sub-agent\'s box stays once the main turn ends, is stopped, or the page 
 
 test('a run this page starts or ends shows in the sidebar at once, not at the next 5 s read of the list', async ({ page }) => {
   test.setTimeout(60_000);
+  await installFakeClock(page);
   const { id } = await control(page, 'session', { name: '活动丙' }) as { id: string };
   await page.goto(`${base}/app/`);
   await page.getByRole('button', { name: '设置主机', exact: true }).click();
@@ -189,12 +191,10 @@ test('a run this page starts or ends shows in the sidebar at once, not at the ne
   const inRow = rail(page).locator('.shell-session-item')
     .filter({ has: page.getByRole('button', { name: '活动丙 Pi', exact: true }) }).locator('[data-activity]');
   await expect(inRow).toHaveCount(0);
-  const listRead = () => page.waitForResponse(response => new URL(response.url()).pathname === '/api/sessions'
-    && response.request().method() === 'GET', { timeout: 12_000 });
-  await listRead();
+  await stepListPoll(page, { heartbeat: `${base}/__conn/heartbeat` });
   await send(page, 'hold 立即');
   await expect(inRow).toHaveAttribute('data-activity', 'running', { timeout: 2_500 });
-  await listRead();
+  await stepListPoll(page, { heartbeat: `${base}/__conn/heartbeat` });
   await control(page, 'emit', { id, text: '很短的回复' });
   await control(page, 'settle', { id });
   await expect(inRow).toHaveCount(0, { timeout: 2_500 });

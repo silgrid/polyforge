@@ -5,6 +5,7 @@ import { editableHost } from './file-edit-fixture.ts';
 import { side } from './file-explorer-fixture.ts';
 import { plainSession } from './new-session.ts';
 import { signIn } from './page-fixture.ts';
+import { advanceClock, installFakeClock, stepListPoll } from './page-requests.ts';
 
 const expect = quick.configure({ timeout: 20_000 });
 const id = 'fixture-1';
@@ -64,17 +65,17 @@ async function expectAsks(page: Page, name?: string) {
 }
 
 async function deletedElsewhere(page: Page) {
-  const read = listRead(page);
-  await read;
+  await stepListPoll(page);
   expect((await page.request.delete(`/api/sessions/${id}`)).ok()).toBe(true);
-  await listRead(page);
-  await listRead(page);
+  await stepListPoll(page);
+  await stepListPoll(page);
 }
 
 test.use({ viewport: { width: 1440, height: 980 } });
 test.describe.configure({ timeout: 90_000 });
 
 test('新建后标签页打开、光标在输入框，侧栏、计数、已归档、选会话的对话框里都没有它', async ({ page, request }, testInfo) => {
+  await installFakeClock(page);
   await open(page, request, { archived: ['seed-claude'] });
   const counts = rail(page).locator('.shell-group-count');
   const archived = rail(page).getByRole('button', { name: /已归档/ });
@@ -82,7 +83,7 @@ test('新建后标签页打开、光标在输入框，侧栏、计数、已归�
   const before = [await counts.allTextContents(), await archived.innerText()];
   await plus(page);
   await expect(tabs(page)).toHaveText(['新会话']);
-  await listRead(page);
+  await stepListPoll(page);
   await expect(nameless(page)).toHaveCount(0);
   expect([await counts.allTextContents(), await archived.innerText()]).toEqual(before);
   await page.screenshot({ path: testInfo.outputPath('session-lazy-new-1440x980.png') });
@@ -98,6 +99,7 @@ test('新建后标签页打开、光标在输入框，侧栏、计数、已归�
 });
 
 test('刚新建就读到一份不含它的列表，标签页还在', async ({ page, request }) => {
+  await installFakeClock(page);
   await open(page, request);
   await page.route(isList, async route => {
     const response = await route.fetch();
@@ -105,8 +107,8 @@ test('刚新建就读到一份不含它的列表，标签页还在', async ({ pa
     await route.fulfill({ response, json: { ...list, sessions: list.sessions.filter(row => row.id !== id) } });
   });
   await plus(page);
-  await listRead(page);
-  await listRead(page);
+  await stepListPoll(page);
+  await stepListPoll(page);
   await expect(tabs(page)).toHaveText(['新会话']);
   await expect(nameless(page)).toHaveCount(0);
 });
@@ -125,6 +127,7 @@ test('刷新页面，空会话的标签页还在', async ({ page, request }) => 
 });
 
 test('发出第一句话就进列表，名字是这句话，中间不出现「新会话」', async ({ page, request }, testInfo) => {
+  await installFakeClock(page);
   await open(page, request);
   await rail(page).evaluate(node => {
     const seen: string[] = [];
@@ -142,11 +145,11 @@ test('发出第一句话就进列表，名字是这句话，中间不出现「�
   await send(page);
   await expect(listed(page, '把登录页改成两栏')).toBeVisible();
   await expect(tabs(page)).toHaveText(['把登录页改成两栏']);
-  await listRead(page);
+  await stepListPoll(page);
   await expect(listed(page, '把登录页改成两栏')).toHaveAttribute('aria-current', 'true');
   taken.resolve();
   await expect(selected(page).locator('[data-streaming]')).toBeVisible();
-  await listRead(page);
+  await stepListPoll(page);
   await expect(listed(page, '把登录页改成两栏')).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('session-lazy-sent-1440x980.png') });
   expect(await page.evaluate(() => (window as unknown as { namelessSeen: string[] }).namelessSeen)).toEqual([]);
@@ -176,8 +179,9 @@ test.describe('手机', () => {
   };
 
   test('手机：新建后不在列表里，发出第一句话才进', async ({ page, request }, testInfo) => {
+    await installFakeClock(page);
     await start(page, request);
-    await listRead(page);
+    await stepListPoll(page);
     await nav(page).tap();
     await expect(rail(page).getByRole('button', { name: /^Pi 历史/ })).toBeVisible();
     await expect(nameless(page)).toHaveCount(0);
@@ -202,6 +206,7 @@ test.describe('手机', () => {
 });
 
 test('没有内容，关标签页不问，只发一次删除', async ({ page, request }) => {
+  await installFakeClock(page);
   await open(page, request);
   const seen = await plus(page);
   await box(page).fill('  ');
@@ -209,12 +214,13 @@ test('没有内容，关标签页不问，只发一次删除', async ({ page, re
   await expect(tabs(page)).toHaveCount(0);
   await expect(asked(page)).toHaveCount(0);
   await expect.poll(() => seen.deletes).toEqual([id]);
-  await listRead(page);
+  await stepListPoll(page);
   await expect(toast(page)).toHaveCount(0);
   expect(seen).toEqual({ deletes: [id], created: 1, prompts: [] });
 });
 
 test('写了字，关标签页先问；取消后字还在、没有删除；确认后先关再删，之后没有新建会话的请求', async ({ page, request }, testInfo) => {
+  await installFakeClock(page);
   await open(page, request);
   const seen = await plus(page);
   await box(page).fill('还没想好');
@@ -233,7 +239,7 @@ test('写了字，关标签页先问；取消后字还在、没有删除；确�
   await answer(page, '关掉');
   await expect(tabs(page)).toHaveCount(0);
   await expect.poll(() => tabsLeft).toBe(0);
-  await listRead(page);
+  await stepListPoll(page);
   await expect(toast(page)).toHaveCount(0);
   expect(seen).toEqual({ deletes: [id], created: 1, prompts: [] });
 });
@@ -293,12 +299,14 @@ test('带着预填内容（在会话里聊），关标签页先问', async ({ pa
 });
 
 test('断网时排队的消息，关标签页先问；切到别的标签页，点「待发」提示回到这个空会话', async ({ page, request }) => {
+  await installFakeClock(page);
   await open(page, request);
   await rail(page).getByRole('button', { name: /^Pi 历史/ }).click();
   await expect(selected(page)).toHaveAttribute('data-session', 'seed-pi');
   const seen = await plus(page);
   await post(request, '/__fixture/outage', { offline: true });
   await post(request, '/__fixture/drop', { id, failures: 99 });
+  await advanceClock(page, 2_500, { heartbeat: null });
   const reveal = page.locator('.connection-bar').getByRole('button', { name: '1 条消息待发送', exact: true });
   await expect(page.locator('.connection-bar')).toBeVisible();
   await box(page).fill('断网时说的');
@@ -319,7 +327,7 @@ test('断网时排队的消息，关标签页先问；切到别的标签页，�
   await expect(reveal).toHaveCount(0);
   await post(request, '/__fixture/outage', { offline: false });
   await post(request, '/__fixture/drop', { id, failures: 0 });
-  await listRead(page);
+  await stepListPoll(page);
   expect([seen.prompts, seen.created]).toEqual([[], 1]);
 });
 
@@ -381,13 +389,14 @@ test('两个空的「对话」在同一目录：关第一个不问，修改还�
 });
 
 test('发过话马上关标签页，不发删除，没有报错提示', async ({ page, request }) => {
+  await installFakeClock(page);
   await open(page, request);
   const seen = await plus(page);
   await box(page).fill('发完就关');
   await send(page);
   await close(page, '发完就关');
   await expect(tabs(page)).toHaveCount(0);
-  await listRead(page);
+  await stepListPoll(page);
   await expect(asked(page)).toHaveCount(0);
   await expect(toast(page)).toHaveCount(0);
   await expect(listed(page, '发完就关')).toBeVisible();
@@ -396,6 +405,7 @@ test('发过话马上关标签页，不发删除，没有报错提示', async ({
 
 for (const [why, data] of [['断网', {}], ['主机拒收', { reject: true }]] as const) {
   test(`发完就关、请求失败（${why}），会话还在侧栏，点开能找回这句话`, async ({ page, request }) => {
+    await installFakeClock(page);
     await open(page, request, data);
     const seen = await plus(page);
     const closed = Promise.withResolvers<void>();
@@ -411,8 +421,8 @@ for (const [why, data] of [['断网', {}], ['主机拒收', { reject: true }]] a
     await close(page, '发完就关掉的话');
     await expect(tabs(page)).toHaveCount(0);
     closed.resolve();
-    await listRead(page);
-    await listRead(page);
+    await stepListPoll(page);
+    await stepListPoll(page);
     await expect(listed(page, '发完就关掉的话')).toBeVisible();
     await listed(page, '发完就关掉的话').click();
     await expect(selected(page).getByText('发完就关掉的话').first()).toBeVisible();
@@ -456,6 +466,7 @@ test('第一句话发到了，后面的话还排着：没读到新列表时会�
 });
 
 test('只起了名，关标签页不删', async ({ page, request }) => {
+  await installFakeClock(page);
   await open(page, request);
   const seen = await plus(page);
   expect((await page.request.patch(`/api/sessions/${id}`, { data: { name: '登录页' } })).ok()).toBe(true);
@@ -464,12 +475,13 @@ test('只起了名，关标签页不删', async ({ page, request }) => {
   await close(page, '登录页');
   await expect(tabs(page)).toHaveCount(0);
   await expect(asked(page)).toHaveCount(0);
-  await listRead(page);
+  await stepListPoll(page);
   await expect(listed(page, '登录页')).toBeVisible();
   expect(seen.deletes).toEqual([]);
 });
 
 test('主机上已有别的设备发的话，这边还当它是空的：关标签页后会话还在，之后列表里照常显示', async ({ page, request }) => {
+  await installFakeClock(page);
   await open(page, request);
   const seen = await plus(page);
   await page.route(isList, route => route.abort());
@@ -479,15 +491,18 @@ test('主机上已有别的设备发的话，这边还当它是空的：关标�
   await expect(toast(page)).toHaveText('空会话删除失败：会话已有消息，不能删除。');
   expect(seen.deletes).toEqual([id]);
   await page.unroute(isList);
+  await stepListPoll(page);
   await listed(page, '手机上说的').click();
   await expect(selected(page).getByRole('region', { name: '会话历史' })).toContainText('手机上说的');
 });
 
 test('别处删掉空会话，没写字的标签页自己关', async ({ page, request }) => {
+  await installFakeClock(page);
   await open(page, request);
   const seen = await plus(page);
-  await listRead(page);
+  await stepListPoll(page);
   expect((await page.request.delete(`/api/sessions/${id}`)).ok()).toBe(true);
+  await stepListPoll(page);
   await expect(tabs(page)).toHaveCount(0);
   expect(seen).toEqual({ deletes: [], created: 1, prompts: [] });
 });
@@ -502,6 +517,7 @@ for (const [what, put] of [
   }],
 ] as const) {
   test(`别处删掉空会话，${what}的，标签页和内容都留着，没有新建会话的请求；点发送，提示「未送达」，点「编辑」字回到输入框；自己关时先问，不发删除`, async ({ page, request }) => {
+    await installFakeClock(page);
     await open(page, request);
     const seen = await plus(page);
     await put(page);
@@ -519,37 +535,39 @@ for (const [what, put] of [
     await expectAsks(page);
     await answer(page, '关掉');
     await expect(tabs(page)).toHaveCount(0);
-    await listRead(page);
+    await stepListPoll(page);
     expect([seen.deletes, seen.created]).toEqual([[], 1]);
   });
 }
 
 test('别处删掉空会话，有排队消息的，标签页和消息都留着；自己关时先问，不发删除', async ({ page, request, context }) => {
+  await installFakeClock(page);
   await open(page, request);
   const seen = await plus(page);
-  await listRead(page);
+  await stepListPoll(page);
   await context.setOffline(true);
+  await advanceClock(page, 2_500, { heartbeat: null });
   await expect(page.locator('.connection-bar')).toBeVisible();
   await box(page).fill('排队的话');
   await send(page);
   await expect(selected(page).getByRole('region', { name: '待发送', exact: true })).toContainText('排队的话');
   await post(request, '/api/web-auth', { password: 'fixture-secret' });
   expect((await request.delete(`/api/sessions/${id}`)).ok()).toBe(true);
-  const read = listRead(page);
   await context.setOffline(false);
-  await read;
-  await listRead(page);
+  await stepListPoll(page);
+  await stepListPoll(page);
   await expect(tabs(page)).toHaveCount(1);
   await expect(selected(page).getByText('排队的话').first()).toBeVisible();
   await selected(page).locator('.pane-tab-close').click();
   await expect(asked(page)).toBeVisible();
   await answer(page, '关掉');
   await expect(tabs(page)).toHaveCount(0);
-  await listRead(page);
+  await stepListPoll(page);
   expect([seen.deletes, seen.created]).toEqual([[], 1]);
 });
 
 test('别处删掉空的「对话」，文件栏里有没保存的修改，标签页和修改都留着', async ({ page, request }) => {
+  await installFakeClock(page);
   await open(page, request);
   await editableHost(page, { 'a.txt': { text: 'alpha\n' } }, [id]);
   const seen = await plus(page, '新建对话');

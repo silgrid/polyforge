@@ -251,6 +251,7 @@ test('the project picked in a workspace is kept while the page is open', async (
   await memoryNav(page).click();
   await expect(scopeButton(page)).toHaveAttribute('title', 'polyforge · public.Sandbox');
 
+  await expect.poll(() => page.evaluate(async () => (await fetch('/api/client-state')).text())).toContain('"active":"seed-pi"');
   await page.reload();
   await memoryNav(page).click();
   await expect(scopeButton(page)).toHaveAttribute('title', 'polyforge · public.Polyforge');

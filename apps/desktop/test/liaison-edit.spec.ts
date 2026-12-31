@@ -4,6 +4,7 @@ import type { Page } from '@playwright/test';
 import { box, button, changes, content, detail, history, inUse, list, model, models, prepare, row, saveAs, told, version } from './agents-fixture.ts';
 import { finishRestart, handoverOf, liaisonHost, pending, restart, routeLetters, talk } from './liaison-fixture.ts';
 import { signIn } from './page-fixture.ts';
+import { installFakeClock, stepListPoll } from './page-requests.ts';
 import { shot } from './run-world.ts';
 
 const expect = quick.configure({ timeout: 20_000 });
@@ -28,6 +29,7 @@ test.use({ viewport: { width: 1920, height: 1000 } });
 test.describe.configure({ timeout: 90_000 });
 
 test('the liaison is changed, saved and restarted, and says how far it is', async ({ page }) => {
+  await installFakeClock(page);
   await open(page);
   await row(page, '联络员').click();
   await expect(tags(page)).toHaveText(['值守']);
@@ -64,13 +66,16 @@ test('the liaison is changed, saved and restarted, and says how far it is', asyn
   await restart(detail(page)).getByRole('button', { name: '先不换' }).click();
   await restart(detail(page)).getByRole('button', { name: '重启联络员' }).click();
   await handoverOf(page, 'liaison-1', { step: 'writing', since: Date.now() - 42_000, byUser: true });
+  await stepListPoll(page);
   await expect(step(page)).toContainText('写交接说明');
   await expect(restart(detail(page)).locator('[data-state="done"]')).toHaveText('等手上的事做完');
   await shot(page, '电脑-联络员-正在换');
   await handoverOf(page, 'liaison-1', { step: 'moving', byUser: true });
+  await stepListPoll(page);
   await expect(step(page)).toHaveText('换到新会话');
   await expect(restart(detail(page)).getByRole('button', { name: '先不换' })).toBeDisabled();
   await finishRestart(page, 'liaison-1');
+  await stepListPoll(page);
   await told(page, '联络员换好了。');
   for (const within of [detail(page), talk(page)]) await expect(restart(within)).toHaveCount(0);
   await expect(tags(page)).toHaveText(['值守', '改过']);
@@ -92,10 +97,12 @@ test('a change of its models waits for a restart as well, and nothing else of it
 });
 
 test('a restart that comes to nothing says why and is tried again', async ({ page }) => {
+  await installFakeClock(page);
   await open(page);
   await row(page, '联络员').click();
   await changePrompt(page, '先说结论。');
   await handoverOf(page, 'liaison-1', { failed: 'API Error: 529' });
+  await stepListPoll(page);
   const strip = restart(detail(page));
   await expect(strip.getByRole('alert')).toHaveText('没换成：API Error: 529。原来的还在收信，用的是改之前的写法。');
   await shot(page, '电脑-联络员-没换成');
@@ -107,10 +114,12 @@ test('a restart that comes to nothing says why and is tried again', async ({ pag
 });
 
 test('one whose model fails is restarted with a note written by hand', async ({ page }) => {
+  await installFakeClock(page);
   await open(page);
   await row(page, '联络员').click();
   await changePrompt(page, '先说结论。');
   await handoverOf(page, 'liaison-1', { failed: '402: usage limit' });
+  await stepListPoll(page);
   const strip = restart(detail(page));
   await expect(strip.getByRole('button')).toHaveText(['自己写说明', '再试一次']);
   await strip.getByRole('button', { name: '自己写说明' }).click();
@@ -131,6 +140,7 @@ test('one whose model fails is restarted with a note written by hand', async ({ 
 });
 
 test('a spare that takes over before the restart is not told as restarted', async ({ page }) => {
+  await installFakeClock(page);
   await open(page);
   await row(page, '联络员').click();
   await button(page, '和它聊').click();
@@ -141,15 +151,18 @@ test('a spare that takes over before the restart is not told as restarted', asyn
   await page.request.post('/__fixture/row', { data: { id: 'liaison-1', modelOut: { tried, next: { harness: 'pi' } } } });
   const answer = await page.request.post('/api/agent/liaison-1', { data: { type: 'next_model' } });
   const { sessionId } = await answer.json() as { sessionId: string };
+  await stepListPoll(page);
   await expect(talk(page)).toContainText('这份说明是主机写的。');
   await expect(step(page)).toHaveText('等手上的事做完');
   expect(await page.getByText('联络员换好了。').count()).toBe(0);
   await finishRestart(page, sessionId);
+  await stepListPoll(page);
   await told(page, '联络员换好了。');
   await expect(restart(detail(page))).toHaveCount(0);
 });
 
 test('a page left open shows what another device changed, at once and after its restart', async ({ page }) => {
+  await installFakeClock(page);
   await open(page);
   await row(page, '联络员').click();
   const elsewhere = async (...harnesses: string[]) => {
@@ -158,9 +171,11 @@ test('a page left open shows what another device changed, at once and after its 
   };
   const first = model(page, '首选').getByRole('combobox', { name: 'Harness' }).locator('option:checked');
   await elsewhere('pi');
+  await stepListPoll(page);
   await expect(first).toHaveText('Pi');
   await elsewhere('claude');
   await finishRestart(page, 'liaison-1');
+  await stepListPoll(page);
   await expect(first).toHaveText('Claude Code');
 });
 
