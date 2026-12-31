@@ -575,3 +575,33 @@ test('closing a session while its runtime is starting clears inFlight and record
   assert.equal(ends.length, 1);
   assert.equal(ends[0]!.how, 'closed');
 });
+
+test('a timer sendId records openedBy timer and timer id, while user and letter turns keep their own openers', async t => {
+  const w = await openWorld(t);
+  const { id } = await w.service.start(user, { harness: 'claude', cwd: w.cwd });
+
+  const timerTurn = w.service.turn(user, { id, text: '巡检', source: 'user', sendId: 'timer:t-daily:1767229200000' });
+  while (w.latest(id).prompts.length < 1) await pause(5);
+  w.latest(id).settle();
+  await timerTurn;
+
+  const userTurn = w.service.turn(user, { id, text: '追问', source: 'user', sendId: 'req-1' });
+  while (w.latest(id).prompts.length < 2) await pause(5);
+  w.latest(id).settle();
+  await userTurn;
+
+  const letterTurn = w.service.turn(user, { id, text: '来信', source: 'agent', sendId: 'timer:not-a-timer:1' });
+  while (w.latest(id).prompts.length < 3) await pause(5);
+  w.latest(id).settle();
+  await letterTurn;
+
+  const { starts } = pairs(await readTurns(w.state));
+  assert.deepEqual(
+    starts.map(row => ({ openedBy: row.openedBy, timer: row.timer, letter: row.letter })),
+    [
+      { openedBy: 'timer', timer: 't-daily', letter: undefined },
+      { openedBy: 'user', timer: undefined, letter: undefined },
+      { openedBy: 'letter', timer: undefined, letter: 'timer:not-a-timer:1' },
+    ],
+  );
+});

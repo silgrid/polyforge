@@ -49,6 +49,12 @@ const timePattern = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 export const timerSendId = (timerId: string, at: number) => `timer:${timerId}:${at}`;
 
+export function timerIdFromSendId(sendId?: string): string | undefined {
+  if (!sendId?.startsWith('timer:')) return undefined;
+  const second = sendId.indexOf(':', 'timer:'.length);
+  return second > 'timer:'.length ? sendId.slice('timer:'.length, second) : undefined;
+}
+
 function reasonOf(error: unknown): string {
   return error instanceof PfError ? error.detail : errorText(error);
 }
