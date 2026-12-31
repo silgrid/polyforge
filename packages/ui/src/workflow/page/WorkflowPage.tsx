@@ -77,7 +77,7 @@ export function WorkflowPage({ lanes, workspaces, blocked, registerUnsaved, ensu
 
   useLayoutEffect(() => {
     const observer = new ResizeObserver(([entry]) => {
-      const width = entry.contentRect.width;
+      const width = entry.borderBoxSize[0]!.inlineSize;
       if (!width) return;
       const fold = width < 700;
       setFolded(fold);
@@ -342,10 +342,6 @@ export function WorkflowPage({ lanes, workspaces, blocked, registerUnsaved, ensu
                 runs={runs && {
                   ...runs,
                   workspaces: workspaces.index?.workspaces.filter(({ disabled }) => !disabled) ?? [],
-                  onQueue: () => {
-                    setBrowsing(false);
-                    runs.onQueue();
-                  },
                 }}
                 copiesLoading={copies.loading} copiesUnknown={Boolean(copies.error)} onEditCopy={place => openEditor(place.copyId, place.title)}
                 onBack={() => {
