@@ -8,8 +8,8 @@ import {
   buildRoundStats,
   buildTeamLinks,
   buildTraffic,
+  edgeStarts,
   nodeConnections,
-  resolveFocusEffect,
   topPairs,
 } from '../src/workitem/dashboard/pages/links-data.ts';
 
@@ -45,6 +45,20 @@ test('buildMineLinks filters starts and letters by project and counts unprojecte
   ]);
   assert.equal(all.letters.length, 2);
   assert.equal(all.unscopedStarts, 0);
+
+  const layout = layoutGraph(all.data, { width: 760 });
+  const byId = new Map(layout.nodes.map(node => [node.id, node]));
+  assert.equal(byId.get('p:me')?.count, 3);
+  assert.equal(byId.get('p:me')?.live, 1);
+  assert.equal(byId.get('s:m1')?.count, 1);
+  assert.equal(byId.get('s:m1')?.live, 1);
+  assert.equal(byId.get('a:code')?.count, 2);
+  assert.equal(byId.get('a:code')?.live, 1);
+  const meToM1 = layout.edges.find(edge => edge.id === 'start|p:me|s:m1')!;
+  assert.deepEqual(
+    edgeStarts(meToM1, all.starts, byId).map(start => [start.from, start.to, start.session]),
+    [['s:m1', 'a:code', 'r1']],
+  );
 
   const byHub = buildMineLinks(reply, 'hub:team');
   assert.equal(byHub.starts.length, 2);
@@ -88,12 +102,18 @@ test('buildTeamLinks expands counts, keeps letters unfiltered across projects, a
   assert.equal(all.letterCount, 3);
   assert.equal(all.since, sinceA);
   assert.equal(all.unscopedStarts, 0);
+  assert.equal(all.unrecorded.has('p:yuan'), true);
+  assert.equal(all.unrecorded.has('p:me'), false);
 
   const layout = layoutGraph(all.data, { width: 760 });
   const byId = new Map(layout.nodes.map(node => [node.id, node]));
   assert.equal(byId.get('p:me')?.count, 5);
   assert.equal(byId.get('s:pub')?.count, 4);
   assert.equal(byId.get('a:code')?.count, 7);
+  const pubCode = layout.edges.find(edge => edge.id === 'start|s:pub|a:code')!;
+  assert.equal(pubCode.count, 4);
+  assert.equal(pubCode.starts.length, 1);
+  assert.equal(pubCode.starts[0]?.count, 4);
 
   const pairs = topPairs(layout, byId);
   assert.deepEqual(pairs.map(edge => [edge.from, edge.to, edge.count]), [
@@ -180,11 +200,18 @@ test('buildTraffic marks team buckets before since as null instead of zero', () 
   assert.deepEqual(traffic.series[1]!.values, [0, 2, 0, 0, 0, 0, 0]);
 });
 
-test('resolveFocusEffect applies a new LinkNode.id focus and clears focus only when filters change afterward', () => {
-  assert.equal(resolveFocusEffect(undefined, undefined, 'mine||7d', 'mine||7d'), 'none');
-  assert.equal(resolveFocusEffect('s:m-shop', undefined, 'mine||7d', 'mine||7d'), 'apply');
-  assert.equal(resolveFocusEffect('s:m-shop', 's:m-shop', 'mine||7d', 'mine||7d'), 'none');
-  assert.equal(resolveFocusEffect('s:m-shop', 's:m-shop', 'mine|team/商城前端|7d', 'mine||7d'), 'clear');
-  assert.equal(resolveFocusEffect('a:code', 's:m-shop', 'mine||30d', 'mine||7d'), 'apply');
-  assert.equal(resolveFocusEffect(undefined, 's:m-shop', 'mine||30d', 'mine||7d'), 'none');
+test('nodeConnections for a person excludes letters between directly dispatched agents', () => {
+  const layout = layoutGraph({
+    nodes: [
+      { id: 'p:me', kind: 'person', name: '你' },
+      { id: 'a:dig', kind: 'agent', name: '排查问题' },
+      { id: 'a:code', kind: 'agent', name: '写代码' },
+    ],
+    starts: [{ from: 'p:me', to: 'a:dig', session: 'r1', at: NOW - HOUR }],
+    letters: [{ from: 'a:dig', to: 'a:code', session: 'r1', at: NOW - 30 * 60_000 }],
+  }, { width: 760 });
+  const me = layout.nodes.find(node => node.id === 'p:me')!;
+  const conn = nodeConnections(layout, me);
+  assert.equal(conn.startCount, 1);
+  assert.equal(conn.letterCount, 0);
 });

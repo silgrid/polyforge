@@ -2,6 +2,14 @@ import type { LinkLetter, LinkNode, LinkStart } from '@polyforge/contract';
 
 export type Column = 0 | 1 | 2;
 
+export type GraphStart = LinkStart & { count?: number };
+export type GraphLetter = LinkLetter & { count?: number };
+export type GraphData = {
+  nodes: LinkNode[];
+  starts: GraphStart[];
+  letters: GraphLetter[];
+};
+
 export type GraphOptions = {
   width?: number;
   showAll?: boolean;
@@ -34,8 +42,8 @@ export type LayoutEdge = {
   thick: number;
   faint: boolean;
   path: string;
-  starts: LinkStart[];
-  letters: LinkLetter[];
+  starts: GraphStart[];
+  letters: GraphLetter[];
 };
 
 export type GraphLayout = {

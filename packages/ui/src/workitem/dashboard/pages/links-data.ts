@@ -1,5 +1,4 @@
 import type {
-  AgentRun,
   LinkLetter,
   LinkNode,
   LinksReply,
@@ -14,7 +13,8 @@ import { collectTicketEntries, isDoneInRange, matchesProject, projectKey, ticket
 import { bucketItems, timeBuckets } from '../charts/buckets.ts';
 import type { ChartSeries } from '../charts/buckets.ts';
 import { round1 } from '../charts/scale.ts';
-import type { GraphLayout, LayoutEdge, LayoutNode } from '../graph/types.ts';
+import { isPersonToSession, ownedIds } from '../graph/layout.ts';
+import type { GraphData, GraphLayout, GraphLetter, GraphStart, LayoutEdge, LayoutNode } from '../graph/types.ts';
 
 const me: LinkNode = { id: 'p:me', kind: 'person', name: '你' };
 
@@ -50,6 +50,7 @@ export function buildTeamLinks(
   project: string,
 ) {
   const peopleById = new Map<string, TeamReply['people'][number]>();
+  const unrecorded = new Set<string>();
   const nodeMap = new Map<string, LinkNode>();
   let since: number | undefined;
   for (const node of reply?.nodes ?? []) nodeMap.set(node.id, node);
@@ -58,6 +59,7 @@ export function buildTeamLinks(
     const id = `p:${person.id}`;
     if (!nodeMap.has(id)) nodeMap.set(id, { id, kind: 'person', name: person.name });
     if (person.since !== undefined) since = since === undefined ? person.since : Math.min(since, person.since);
+    else unrecorded.add(id);
   }
 
   const rawStarts = reply?.starts ?? [];
@@ -70,29 +72,27 @@ export function buildTeamLinks(
     ? rawStarts.filter(item => !item.project).reduce((sum, item) => sum + item.count, 0)
     : 0;
 
-  const graphStarts: LinkStart[] = [];
+  const graphStarts: GraphStart[] = [];
   for (const row of starts) {
     const fullProject = row.project && hub ? projectKey(hub, row.project) : undefined;
     const personId = `p:${row.person}`;
-    for (let i = 0; i < row.count; i++) {
-      graphStarts.push({ from: row.from, to: row.to, session: '', at: row.at, ...(fullProject && { project: fullProject }) });
-      if (row.from !== personId && nodeMap.has(personId)) {
-        graphStarts.push({ from: personId, to: row.from, session: '', at: row.at, ...(fullProject && { project: fullProject }) });
-      }
+    const base = { session: '', at: row.at, count: row.count, ...(fullProject && { project: fullProject }) };
+    graphStarts.push({ from: row.from, to: row.to, ...base });
+    if (row.from !== personId && nodeMap.has(personId)) {
+      graphStarts.push({ from: personId, to: row.from, ...base });
     }
   }
 
-  const graphLetters: LinkLetter[] = [];
-  for (const row of letters) {
-    const from = nodeMap.has(row.a) ? row.a : `p:${row.a}`;
-    const to = nodeMap.has(row.b) ? row.b : `p:${row.b}`;
-    for (let i = 0; i < row.count; i++) {
-      graphLetters.push({ from, to, at: row.at, session: '' });
-    }
-  }
+  const graphLetters: GraphLetter[] = letters.map(row => ({
+    from: nodeMap.has(row.a) ? row.a : `p:${row.a}`,
+    to: nodeMap.has(row.b) ? row.b : `p:${row.b}`,
+    at: row.at,
+    session: '',
+    count: row.count,
+  }));
 
   return {
-    data: { nodes: [...nodeMap.values()], starts: graphStarts, letters: graphLetters } satisfies LinksReply,
+    data: { nodes: [...nodeMap.values()], starts: graphStarts, letters: graphLetters } satisfies GraphData,
     starts,
     letters,
     startCount: starts.reduce((sum, row) => sum + row.count, 0),
@@ -100,6 +100,7 @@ export function buildTeamLinks(
     since,
     unscopedStarts,
     peopleById,
+    unrecorded,
   };
 }
 
@@ -193,13 +194,18 @@ export function topPairs(layout: GraphLayout, nodeById: Map<string, LayoutNode>)
     .slice(0, 6);
 }
 
+export function edgeStarts(
+  edge: LayoutEdge,
+  allStarts: readonly LinkStart[],
+  nodeById: ReadonlyMap<string, LayoutNode>,
+): LinkStart[] {
+  if (!isPersonToSession(edge, nodeById)) return edge.starts;
+  const fromSessions = new Set(edge.starts.map(item => item.to));
+  return allStarts.filter(item => fromSessions.has(item.from));
+}
+
 export function nodeConnections(layout: GraphLayout, node: LayoutNode) {
-  const owned = new Set<string>([node.id]);
-  if (node.kind === 'person') {
-    for (const edge of layout.edges) {
-      if (edge.kind === 'start' && edge.from === node.id) owned.add(edge.to);
-    }
-  }
+  const owned = ownedIds(layout, node.id);
   const startEdges = layout.edges
     .filter(edge => edge.kind === 'start' && (node.kind === 'agent' ? edge.to === node.id : edge.from === node.id))
     .sort((a, b) => b.count - a.count || a.id.localeCompare(b.id));
@@ -212,45 +218,5 @@ export function nodeConnections(layout: GraphLayout, node: LayoutNode) {
     startCount: startEdges.reduce((sum, edge) => sum + edge.count, 0),
     liveCount: startEdges.reduce((sum, edge) => sum + edge.live, 0),
     letterCount: letterEdges.reduce((sum, edge) => sum + edge.count, 0),
-  };
-}
-
-export function groupTeamEdgeBuckets(edge: LayoutEdge): { at: number; project?: string; count: number }[] {
-  const items = edge.kind === 'letter' ? edge.letters : edge.starts;
-  const map = new Map<string, { at: number; project?: string; count: number }>();
-  for (const item of items) {
-    const project = edge.kind === 'start' ? item.project : undefined;
-    const key = `${item.at}\0${project ?? ''}`;
-    const entry = map.get(key);
-    if (entry) entry.count += 1;
-    else map.set(key, { at: item.at, ...(project && { project }), count: 1 });
-  }
-  return [...map.values()].sort((a, b) => b.at - a.at);
-}
-
-export function resolveFocusEffect(
-  focus: string | undefined,
-  lastFocus: string | undefined,
-  filterKey: string,
-  lastFilter: string,
-): 'apply' | 'clear' | 'none' {
-  if (focus && focus !== lastFocus) return 'apply';
-  if (focus && filterKey !== lastFilter) return 'clear';
-  return 'none';
-}
-
-export function toDrawerRun(start: LinkStart, nodeById: Map<string, LinkNode>): AgentRun {
-  const from = nodeById.get(start.from);
-  const to = nodeById.get(start.to);
-  return {
-    session: start.session,
-    title: `${from?.name ?? start.from} → ${to?.name ?? start.to}`,
-    ...(to?.kind === 'agent' && { agent: { id: to.id, name: to.name } }),
-    harness: to?.harness ?? from?.harness ?? 'claude',
-    ...(start.project && { project: start.project }),
-    by: { kind: 'user' },
-    at: start.at,
-    last: start.at,
-    ...(start.live && { state: 'running' as const }),
   };
 }
