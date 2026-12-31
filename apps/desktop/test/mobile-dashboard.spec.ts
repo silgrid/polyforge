@@ -109,7 +109,6 @@ async function expectTeamBlankAligned(page: Page) {
 async function checkAllSevenPages(page: Page, checkTouch: boolean) {
   for (const item of ALL_PAGES) {
     const tab = nav(page).getByRole('button', { name: new RegExp(`^${item.label}`) });
-    await tab.scrollIntoViewIfNeeded();
     await tab.click();
     await expect(card(page, item.ready)).toBeVisible();
     await expectActiveTabVisible(page, item.label);
@@ -164,6 +163,7 @@ test('at 390px opening a later page scrolls the top nav to it without highlighti
     await expectActiveTabVisible(page, tab.label);
     const overview = nav(page).getByRole('button', { name: /^总览/ });
     await expect(overview).not.toHaveAttribute('aria-current');
+    await overview.hover();
     await expect(overview).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
   }
   await checkAllSevenPages(page, false);
