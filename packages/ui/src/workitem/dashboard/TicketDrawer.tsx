@@ -3,12 +3,13 @@ import type { ReactNode } from 'react';
 import type { DashboardItem, Harness, RunState, TrailRow } from '@polyforge/contract';
 import { formatDuration, HostError, relativeTime, usePolledRead, type OpenWorkItem } from '@polyforge/ui/kit/browser';
 import { Button, Loading, ReadError, SafeSessionMarkdown } from '@polyforge/ui/kit/components';
-import type { DashboardWaitingAsk, DrawerTicket, HubOption } from './board.ts';
+import type { DashboardWaitingAsk, DrawerTicketEntry, HubOption } from './board.ts';
 import { failReasonLabels, isTicketIdle, projectDisplay, projectKey } from './board.ts';
 import { readTicketItem, readTrail } from './reads.ts';
 
 type Props = {
-  entry: DrawerTicket;
+  entry: DrawerTicketEntry;
+  initialStory?: 'order' | 'time';
   now: number;
   hubs: readonly HubOption[];
   waitingAsks: readonly DashboardWaitingAsk[];
@@ -55,20 +56,21 @@ function trailSubtitle(row: TrailRow, now: number): string {
   return parts.join(' · ');
 }
 
-export function TicketDrawer({ entry, now, hubs, waitingAsks, onOpenSession, onOpenWorkItem, renderSessionMark }: Props) {
+export function TicketDrawer({
+  entry, initialStory, now, hubs, waitingAsks, onOpenSession, onOpenWorkItem, renderSessionMark,
+}: Props) {
   const { hub, ticket, work, people } = entry;
-  const [story, setStory] = useState<'order' | 'time'>(entry.story ?? 'order');
+  const [story, setStory] = useState<'order' | 'time'>(initialStory ?? 'order');
   const [bodyState, setBodyState] = useState<{ loading: boolean; item?: DashboardItem['item']; error?: HostError }>();
   const bodyAbort = useRef<AbortController>(undefined);
 
   useEffect(() => () => bodyAbort.current?.abort(), []);
-  useEffect(() => {
-    setStory(entry.story ?? 'order');
-    setBodyState(undefined);
-  }, [hub, ticket.id, entry.story]);
 
   const trailKey = `${hub}/${ticket.id}`;
-  const trail = usePolledRead(trailKey, (_key, signal) => readTrail(hub, ticket.id, signal));
+  const trail = usePolledRead(trailKey, (key, signal) => {
+    void key;
+    return readTrail(hub, ticket.id, signal);
+  });
   const rows = trail.value?.rows ?? [];
   const startRows = rows.filter(row => row.kind === 'start');
   const longest = Math.max(1, ...startRows.map(row => (row.end ?? now) - row.at));
@@ -77,6 +79,9 @@ export function TicketDrawer({ entry, now, hubs, waitingAsks, onOpenSession, onO
   const idle = isTicketIdle(movedAt, ticket.at, now);
   const ownerName = ticket.owner ? (people?.[ticket.owner] ?? ticket.owner) : undefined;
   const asks = waitingAsks.filter(ask => ask.profile === hub && (ask.wi === ticket.id || ask.wi === ticket.slug));
+  const hubInfo = hubs.find(item => item.profile === hub);
+  const boundProjects = hubInfo?.boundProjects ?? hubInfo?.projects ?? [];
+  const canOpenWorkItem = Boolean(onOpenWorkItem && boundProjects.includes(ticket.project));
   const summary = [
     ticket.slug,
     projectDisplay(projectKey(hub, ticket.project), hubs),
@@ -94,7 +99,8 @@ export function TicketDrawer({ entry, now, hubs, waitingAsks, onOpenSession, onO
       if (!controller.signal.aborted) setBodyState({ loading: false, item: reply.item });
     } catch (error) {
       if (controller.signal.aborted) return;
-      setBodyState({ loading: false, error: error instanceof HostError ? error : new HostError('无法读取工单正文。') });
+      const hostError = error instanceof HostError ? error : new HostError('无法读取工单正文。');
+      setBodyState({ loading: false, error: hostError });
     }
   }
 
@@ -181,7 +187,7 @@ export function TicketDrawer({ entry, now, hubs, waitingAsks, onOpenSession, onO
           ? <SafeSessionMarkdown text={bodyState.item.content} />
           : <p className="blank">这张票没有写正文。</p>}
       </div>}
-      {onOpenWorkItem && <button
+      {canOpenWorkItem && onOpenWorkItem && <button
         type="button"
         className="go"
         onClick={() => onOpenWorkItem(ticket.id, { profile: hub, project: ticket.project, slug: ticket.slug })}

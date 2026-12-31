@@ -91,6 +91,10 @@ button.line:hover { background: var(--hover); }
   display: flex;
   flex-direction: column;
   width: min(420px, 100vw);
+  height: 100dvh;
+  margin: 0;
+  padding: 0;
+  border: 0;
   border-inline-start: var(--hair) solid var(--line);
   background: var(--surface);
   color: var(--text);
@@ -98,6 +102,8 @@ button.line:hover { background: var(--hover); }
   line-height: 1.45;
   box-shadow: var(--desktop-dialog-shadow);
 }
+.drawer:focus { outline: 0; }
+.drawer::backdrop { background: transparent; }
 .drawer > header { display: flex; align-items: center; gap: 6px; padding: 12px 12px 12px 18px; border-bottom: var(--hair) solid var(--line); }
 .drawer h2 { flex: 1; min-width: 0; margin: 0; font-size: calc(15px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-bold); overflow-wrap: anywhere; }
 .drawer h4 { margin: 16px 0 6px; color: var(--muted); font-size: var(--s12); font-weight: 400; }
@@ -192,7 +198,7 @@ button.line:hover { background: var(--hover); }
 .board[data-phone] .board-grid > * { grid-column: 1; }
 .board[data-phone] .tile { padding: 12px 14px 14px; }
 .board[data-phone] .dash-metrics { grid-template-columns: minmax(0, 1fr); }
-.board[data-phone] .drawer, html[data-handheld] .drawer { inset: auto 0 0; width: 100%; max-height: 82dvh; border: 0; border-radius: var(--r16) var(--r16) 0 0; }
+.board[data-phone] .drawer, .drawer[data-phone], html[data-handheld] .drawer { inset: auto 0 0; width: 100%; height: auto; max-height: 82dvh; border: 0; border-radius: var(--r16) var(--r16) 0 0; }
 .board[data-phone] .drawer-scrim, html[data-handheld] .drawer-scrim { background: var(--desktop-scrim); }
 
 @media (prefers-reduced-motion: reduce) {

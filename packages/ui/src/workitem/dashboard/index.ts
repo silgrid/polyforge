@@ -1,6 +1,7 @@
 export type { AgentContact } from './AgentsPage.tsx';
 export type {
   DashboardFilter,
+  DashboardNavigateIntent,
   DashboardPage,
   DashboardPageProps,
   DashboardRange,

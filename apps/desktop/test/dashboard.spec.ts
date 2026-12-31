@@ -2,6 +2,8 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { buildDashboardFixture, routeDashboardFixture } from './dashboard-fixture.ts';
+import { fakeAndroidApp, pressBack } from './fake-bridges.ts';
+import { hide, outage } from './page-requests.ts';
 
 const cells = [
   { profile: 'own', state: 'serving', configHash: 'sha-0', builtin: 'unknown' },
@@ -137,4 +139,133 @@ test('ticket drawer shows steps, switches between trail and duration, loads body
 
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
+});
+
+test('stops polling while hidden and reads immediately when visible again', async ({ page }) => {
+  await page.clock.install();
+  const { requests } = await openDashboard(page);
+  await expect.poll(() => requests.some(req => req.path === '/api/dashboard/runs')).toBe(true);
+  const countRuns = () => requests.filter(req => req.path === '/api/dashboard/runs').length;
+
+  await hide(page, true);
+  const whileHidden = countRuns();
+  await page.clock.fastForward('02:00');
+  await page.waitForTimeout(200);
+  expect(countRuns()).toBe(whileHidden);
+
+  await hide(page, false);
+  await expect.poll(() => countRuns()).toBeGreaterThan(whileHidden);
+});
+
+test('an unavailable AIHub does not block the other hubs and shows its problem label', async ({ page }) => {
+  const fixture = buildDashboardFixture();
+  const badCells = [
+    { profile: 'own', state: 'invalid', configHash: 'sha-0', builtin: 'unknown' },
+    { profile: 'team', state: 'serving', configHash: 'sha-1' },
+    { profile: 'out', state: 'serving', configHash: 'sha-2' },
+  ];
+  expect((await page.request.post('/__fixture/reset', {
+    data: { workspaces: { cells: badCells, list: workspaces } },
+  })).ok()).toBe(true);
+  expect((await page.request.post('/api/web-auth', { data: { password: 'fixture-secret' } })).ok()).toBe(true);
+  const requests = await routeDashboardFixture(page, fixture);
+  await page.route(/\/api\/dashboard\/tickets\?.*profile=out/, route => route.fulfill({ status: 503, json: { error: 'AIHub 不可用' } }));
+  await page.goto('/');
+  await rail(page).getByRole('button', { name: '大盘', exact: true }).click();
+  await nav(page).getByRole('button', { name: /^工单/ }).click();
+
+  await expect(board(page).getByRole('button', { name: /结算页支持叠加优惠券/ })).toBeVisible();
+  expect(requests.some(req => req.path === '/api/dashboard/tickets' && req.params.profile === 'own')).toBe(false);
+  await expect(projectSelect(page).locator('optgroup[label*="配置无效"]')).toHaveCount(1);
+});
+
+test('ticket drawer keeps waiting through an outage and loads automatically once the connection recovers', async ({ page }) => {
+  const fixture = buildDashboardFixture();
+  expect((await page.request.post('/__fixture/reset', {
+    data: { workspaces: { cells, list: workspaces } },
+  })).ok()).toBe(true);
+  expect((await page.request.post('/api/web-auth', { data: { password: 'fixture-secret' } })).ok()).toBe(true);
+  await routeDashboardFixture(page, fixture);
+  const link = await outage(page, url => url.pathname === '/api/dashboard/ticket');
+
+  await page.goto('/');
+  await rail(page).getByRole('button', { name: '大盘', exact: true }).click();
+  await nav(page).getByRole('button', { name: /^工单/ }).click();
+
+  await link.during(async () => {
+    await board(page).getByRole('button', { name: /结算页支持叠加优惠券/ }).click();
+  });
+  const dialog = page.getByRole('dialog', { name: '结算页支持叠加优惠券', exact: true });
+  await expect(dialog.getByRole('status')).toContainText('正在读取执行先后');
+  await expect(dialog.getByRole('alert')).toHaveCount(0);
+
+  link.restore();
+  await expect(dialog.locator('.trail')).toContainText('边界条件缺测试', { timeout: 20_000 });
+});
+
+test('entering from an agent popover opens 智能体 with that agent and still allows switching to other pages', async ({ page }) => {
+  const fixture = buildDashboardFixture();
+  const now = Date.now();
+  const sessions = Array.from({ length: 10 }, (_, index) => ({
+    id: `watch-${index}`,
+    harness: 'pi',
+    name: `巡检 ${index + 1}`,
+    cwd: '/fixture/shop',
+    agent: { id: 'watch', name: '巡检员' },
+  }));
+  const lastMessageAt = Object.fromEntries(sessions.map((row, index) => [row.id, now - (index + 1) * 60_000]));
+  expect((await page.request.post('/__fixture/reset', {
+    data: {
+      empty: true,
+      backgrounds: [],
+      agents: [{ id: 'watch', name: '巡检员', builtin: true }],
+      workspaces: { cells, list: workspaces },
+      sessions,
+      lastMessageAt,
+    },
+  })).ok()).toBe(true);
+  expect((await page.request.post('/api/web-auth', { data: { password: 'fixture-secret' } })).ok()).toBe(true);
+  await routeDashboardFixture(page, fixture);
+  await page.goto('/');
+
+  await rail(page).locator('[data-rail-agent="watch"]').click();
+  await page.getByRole('dialog', { name: '巡检员的会话' }).getByRole('button', { name: /更多/ }).click();
+  await expect(board(page)).toHaveAttribute('data-agent', 'watch');
+  await expect(nav(page).getByRole('button', { name: /^智能体/ })).toHaveAttribute('aria-current', 'page');
+
+  await nav(page).getByRole('button', { name: /^总览/ }).click();
+  await expect(nav(page).getByRole('button', { name: /^总览/ })).toHaveAttribute('aria-current', 'page');
+  await page.waitForTimeout(200);
+  await expect(nav(page).getByRole('button', { name: /^总览/ })).toHaveAttribute('aria-current', 'page');
+});
+
+test('phone back button steps back one layer in the drawer and closes it on the next press', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await fakeAndroidApp(page);
+  const fixture = buildDashboardFixture();
+  expect((await page.request.post('/__fixture/reset', {
+    data: { workspaces: { cells, list: workspaces } },
+  })).ok()).toBe(true);
+  expect((await page.request.post('/api/web-auth', { data: { password: 'fixture-secret' } })).ok()).toBe(true);
+  await routeDashboardFixture(page, fixture);
+  await page.goto('/');
+  await page.getByRole('button', { name: /^会话导航/ }).click();
+  await rail(page).getByRole('button', { name: '大盘', exact: true }).click();
+  await expect(board(page)).toBeVisible();
+
+  const trigger = board(page).getByRole('button', { name: /手上的票/ });
+  await trigger.click();
+  const listDialog = page.getByRole('dialog', { name: '手上的票', exact: true });
+  await expect(listDialog).toBeVisible();
+  await expect(listDialog).toHaveAttribute('popover', 'manual');
+
+  await listDialog.getByRole('button', { name: /结算页支持叠加优惠券/ }).click();
+  const ticketDialog = page.getByRole('dialog', { name: '结算页支持叠加优惠券', exact: true });
+  await expect(ticketDialog).toBeVisible();
+
+  expect(await pressBack(page)).toBe(true);
+  await expect(listDialog).toBeVisible();
+  expect(await pressBack(page)).toBe(true);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(trigger).toBeFocused();
 });

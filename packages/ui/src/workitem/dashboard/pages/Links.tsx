@@ -4,7 +4,7 @@ import { AgentsPage, type AgentsView } from '../AgentsPage.tsx';
 import type { DashboardPageProps } from '../board.ts';
 import { parseProjectFilter } from '../board.ts';
 
-export function Links({ filter, now, reads, onWrite, refreshToken }: DashboardPageProps) {
+export function Links({ filter, now, reads, onWrite }: DashboardPageProps) {
   const [agentsView, setAgentsView] = useState<AgentsView>({ all: false, grouping: 'machine', paging: { of: '', page: 0 } });
   const parsed = parseProjectFilter(filter.project);
   const projectName = parsed.kind === 'project' ? parsed.project : '';
@@ -28,7 +28,6 @@ export function Links({ filter, now, reads, onWrite, refreshToken }: DashboardPa
           profile={filter.hub}
           project={projectName}
           now={now}
-          token={refreshToken}
           view={agentsView}
           onView={setAgentsView}
           onWrite={onWrite}

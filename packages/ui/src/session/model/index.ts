@@ -1,4 +1,5 @@
 export * from '../context-level.ts';
+export * from './dashboard-sessions.ts';
 export * from '../file-fuzzy.ts';
 export * from '../history-cache.ts';
 export * from '../history-images.ts';

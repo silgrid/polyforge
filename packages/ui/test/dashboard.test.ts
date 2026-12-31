@@ -1,19 +1,20 @@
-// carries: packages/ui/src/kit/page-range.ts, packages/ui/src/workitem/dashboard/board.ts, packages/ui/src/workitem/dashboard/reads.ts, packages/ui/src/workitem/dashboard/*.tsx, packages/ui/src/workitem/dashboard/pages/*.tsx
+// carries: packages/ui/src/kit/page-range.ts, packages/ui/src/session/model/dashboard-sessions.ts, packages/ui/src/workitem/dashboard/board.ts, packages/ui/src/workitem/dashboard/reads.ts, packages/ui/src/workitem/dashboard/*.tsx, packages/ui/src/workitem/dashboard/pages/*.tsx
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import ts from 'typescript';
-import type { CellRef } from '@polyforge/contract';
+import type { CellRef, Session, Workspace } from '@polyforge/contract';
 import { rangeText } from '../src/kit/page-range.ts';
+import { countLiveAgentSessions, waitingDashboardSessions } from '../src/session/model/dashboard-sessions.ts';
 import {
   dashboardPages, followProjectFilter, isTicketIdle, matchesProject, pageScope, parseProjectFilter,
-  projectDisplay, projectKey, rangeBounds, teamHubs,
+  projectDisplay, projectKey, teamHubs,
 } from '../src/workitem/dashboard/board.ts';
+import { timeRange } from '../src/workitem/dashboard/charts/buckets.ts';
 import { dashApi } from '../src/workitem/dashboard/reads.ts';
 
 const forbiddenWords = ['工作站', '客户端', '宿主机', 'Cell'];
 const HOUR = 60 * 60_000;
-const DAY = 24 * HOUR;
 
 test('the five pages are overview, tickets, tasks, agents and links; only tickets and links switch between mine and team', () => {
   assert.deepEqual(dashboardPages.map(page => [page.id, page.label]), [
@@ -70,20 +71,49 @@ test('switching to team follows the chosen project to its AIHub, clearing a buil
   assert.deepEqual(followProjectFilter('team/商城前端', 'mine', hubs, 'out'), { hub: 'out', project: 'team/商城前端' });
 });
 
-test('range bounds give a before window of the same length as from..to', () => {
+test('timeRange aligns today, 7d and 30d to calendar days and compares today against yesterday up to the same time', () => {
   const now = new Date(2026, 11, 31, 14, 30, 0).getTime();
-  const today = rangeBounds('today', now);
-  assert.equal(today.to, now);
+  const today = timeRange('today', now);
   assert.equal(today.from, new Date(2026, 11, 31, 0, 0, 0).getTime());
-  assert.equal(today.from - today.before, today.to - today.from);
+  assert.equal(today.to, now);
+  assert.equal(today.before, new Date(2026, 11, 30, 0, 0, 0).getTime());
+  assert.equal(today.beforeTo, new Date(2026, 11, 30, 14, 30, 0).getTime());
 
-  const week = rangeBounds('7', now);
-  assert.equal(week.to - week.from, 7 * DAY);
-  assert.equal(week.from - week.before, 7 * DAY);
+  const week = timeRange('7d', now);
+  assert.equal(week.days, 7);
+  assert.equal(week.from, new Date(2026, 11, 25, 0, 0, 0).getTime());
+  assert.equal(week.before, new Date(2026, 11, 18, 0, 0, 0).getTime());
 
-  const month = rangeBounds('30', now);
-  assert.equal(month.to - month.from, 30 * DAY);
-  assert.equal(month.from - month.before, 30 * DAY);
+  const month = timeRange('30d', now);
+  assert.equal(month.days, 30);
+  assert.equal(month.from, new Date(2026, 11, 2, 0, 0, 0).getTime());
+});
+
+test('live agent session count and waiting sessions apply the session rules and project attribution', () => {
+  const workspaces: Workspace[] = [
+    { id: 'w1', path: '/ws/one', name: 'one', bindings: [{ profile: 'team', projects: ['商城前端'] }] },
+    { id: 'w2', path: '/ws/multi', name: 'multi', bindings: [{ profile: 'team', projects: ['商城前端', '订单服务'] }] },
+  ];
+  const base: Omit<Session, 'id' | 'title'> = {
+    cwd: '/ws/one', harness: 'claude', archived: false, workspace: '/ws/one', general: false,
+  };
+  const sessions: Session[] = [
+    { ...base, id: 's-agent', title: '审代码', agent: { id: 'review', name: '审代码', project: 'team/订单服务' } },
+    { ...base, id: 's-started', title: '派出去的', startedBy: 's-main' },
+    { ...base, id: 's-step', title: '步骤', agent: { id: 'code', name: '改代码' }, fromStep: { run: 'r1' } },
+    { ...base, id: 's-butler', title: '管家', run: { hub: 'team', project: '移动端', wi: 'wi_1' } },
+    { ...base, id: 's-multi', title: '多项目', cwd: '/ws/multi', workspace: '/ws/multi' },
+    { ...base, id: 's-liaison', title: '联络官', agent: { id: 'liaison', name: '联络官', project: 'team/商城前端' } },
+  ];
+  assert.equal(countLiveAgentSessions(sessions, ['s-agent', 's-step', 's-butler'], ['s-started']), 2);
+  const waiting = waitingDashboardSessions(sessions, ['s-agent', 's-started', 's-butler', 's-multi', 's-liaison'], workspaces);
+  assert.deepEqual(waiting.map(item => [item.id, item.project]), [
+    ['s-agent', 'team/订单服务'],
+    ['s-started', 'team/商城前端'],
+    ['s-butler', 'team/移动端'],
+    ['s-multi', undefined],
+    ['s-liaison', undefined],
+  ]);
 });
 
 test('a doing ticket idle for over a day is flagged, while 23 hours or waiting tickets are not', () => {
@@ -112,7 +142,7 @@ test('the range line: 第 26–50 条，共 112 条; without a total only the ra
 
 test('dashboard API paths carry only the parameters given', () => {
   assert.equal(dashApi.runs({ from: 10, to: 20, before: 0 }), '/api/dashboard/runs?from=10&to=20&before=0');
-  assert.equal(dashApi.runs({ agent: 'code' }), '/api/dashboard/runs?agent=code');
+  assert.equal(dashApi.runs({ agent: 'code:v2' }), '/api/dashboard/runs?agent=code%3Av2');
   assert.equal(dashApi.turns(10, 20), '/api/dashboard/turns?from=10&to=20');
   assert.equal(dashApi.quota(), '/api/dashboard/quota');
   assert.equal(dashApi.tasks(10, 20, 0), '/api/dashboard/tasks?from=10&to=20&before=0');

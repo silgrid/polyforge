@@ -20,7 +20,7 @@ import { HostMemoryNotice, FeedbackProvider } from '@polyforge/ui/host';
 import { call, connectionSnapshot, hostHeartbeatMs, idleTimeoutMs, onHostNotice, subscribeConnection } from '@polyforge/ui/kit/browser';
 import { http1Connections, protocolOf, showAfterMs } from './connection-bar-state.ts';
 import './lazy-styles.ts?of=@polyforge/ui/workitem/dashboard';
-import type { DashboardWaitingAsk, DashboardWaitingSession } from '@polyforge/ui/workitem/dashboard';
+import type { DashboardWaitingAsk } from '@polyforge/ui/workitem/dashboard';
 import './lazy-styles.ts?of=@polyforge/ui/memory';
 import './lazy-styles.ts?of=@polyforge/ui/workitem';
 import './lazy-styles.ts?of=@polyforge/ui/workflow/page';
@@ -181,7 +181,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
     shellRef, terminalOpen, terminalHeight, terminalMinHeight, terminalMaxHeight,
     openTerminal, closeTerminal, resizeTerminal, clearTerminalRequest, terminalRequest, setTerminalRequest,
     toolButtons, forkAttempts, currentConnectionKey, busy, modalError, mobileNav, setMobileNav,
-    mobileNavButton, viewport, workItemFocus, setWorkItemFocus, dashboardAgent, setDashboardAgent, runningJobFocus, setRunningJobFocus, navFromBack,
+    mobileNavButton, viewport, workItemFocus, setWorkItemFocus, dashboardAgent, setDashboardAgent, dashboardLiveAgents, dashboardWaitingSessions, runningJobFocus, setRunningJobFocus, navFromBack,
     setCenterPage, conversations, stationMenu, connection, harnessOptions, reportTeamUnread,
     onConversationPage, memoryOpen, workItemsOpen, workflowsOpen, agentsOpen, skillsOpen, agentsClient, aihubOpen, panel, panelOpen, runPanel, confirming, butlers, cards, cardProjects, attention, leftWidth,
     railFolded, rightMax, rightWidth, shellStyle, workspaceState, workspaceIndex,
@@ -327,6 +327,35 @@ export function App({ transport }: { transport: BrowserTransport }) {
   } : undefined;
   const erasedHarnesses = erasingSession ? conversationHarnesses(connection?.list.sessions ?? [], erasingSession) : [];
   const archivesStarted = `它派出去的 ${archiving.subject?.started} 个子 agent 也会归档，在跑的会停下。`;
+  const saveDashboardState = useCallback(
+    (patch: Parameters<typeof clientStore.update>[0]) => clientStore.update(patch),
+    [clientStore],
+  );
+  const clearDashboardAgent = useCallback(() => setDashboardAgent(undefined), [setDashboardAgent]);
+  const openDashboardSession = useCallback((id: string) => {
+    const row = all.find(item => item.id === heirOf(all, id));
+    if (!row) return void toast('这个会话已经不在列表里。');
+    openSession(row);
+  }, [all, openSession]);
+  const renderDashboardMark = useCallback((harness: Harness, state?: RunState) => (
+    <SessionMark harness={harness} activity={state === 'running' || state === 'awaiting' ? state : undefined} icon={Icon} />
+  ), []);
+  const dashboardWaitingAsks = useMemo<DashboardWaitingAsk[]>(
+    () => (butlers.view?.rows ?? []).flatMap(row => row.pending.map(item => ({
+      id: item.id,
+      profile: row.cell,
+      project: row.project,
+      wi: item.slug,
+      title: item.title,
+      at: Date.parse(item.at) || undefined,
+      render: () => <ButlerAsk
+        item={item}
+        onPick={async text => { await answerQuestion(item.id, text); butlers.reload(); void cards.reload(); }}
+        onRead={async () => { await markRead(item.id); butlers.reload(); void cards.reload(); }}
+      />,
+    }))),
+    [butlers, cards],
+  );
   return <PageStateContext.Provider value={{ state: clientState, store: clientStore, settled: stateSettled }}><UnsentDraftContext.Provider value={onUnsentDraft}><FeedbackProvider enabled={Boolean(connection)}
     clientVersion={debugVersions.client ?? (workstationSettings.bundleVersion && `${workstationSettings.bundleVersion} (page${phone ? ', phone' : ''})`)}>
   <div ref={shellRef} className="app-shell" data-compact={(compact && !phone) || undefined} data-phone={phone || undefined}
@@ -484,43 +513,17 @@ export function App({ transport }: { transport: BrowserTransport }) {
             workspaces={registered}
             readAgents={agentsClient?.agents}
             agent={dashboardAgent}
-            onClearAgent={() => setDashboardAgent(undefined)}
-            liveAgentCount={all.filter(row => (row.agent || row.startedBy) && !row.fromStep && !row.run && row.kind !== 'workflow'
-              && (connection?.list.running.includes(row.id) || connection?.list.awaiting.includes(row.id))).length}
-            waitingAsks={(butlers.view?.rows ?? []).flatMap(row => row.pending.map<DashboardWaitingAsk>(item => ({
-              id: item.id,
-              profile: row.cell,
-              project: row.project,
-              wi: item.slug,
-              title: item.title,
-              at: Date.parse(item.at) || undefined,
-              render: () => <ButlerAsk
-                item={item}
-                onPick={async text => { await answerQuestion(item.id, text); butlers.reload(); void cards.reload(); }}
-                onRead={async () => { await markRead(item.id); butlers.reload(); void cards.reload(); }}
-              />,
-            })))}
-            waitingSessions={all
-              .filter(row => connection?.list.awaiting.includes(row.id) && row.harness !== 'unknown')
-              .map<DashboardWaitingSession>(row => ({
-                id: row.id,
-                title: readableTitle(row.title),
-                harness: row.harness as Harness,
-                at: row.lastMessageAt,
-              }))}
+            onClearAgent={clearDashboardAgent}
+            liveAgentCount={dashboardLiveAgents}
+            waitingAsks={dashboardWaitingAsks}
+            waitingSessions={dashboardWaitingSessions}
             openSettings={openSettings}
             onOpenWorkItem={openWorkItem}
-            onOpenSession={id => {
-              const row = all.find(item => item.id === heirOf(all, id));
-              if (!row) return void toast('这个会话已经不在列表里。');
-              openSession(row);
-            }}
+            onOpenSession={openDashboardSession}
             onWrite={agentWriting.write}
-            renderSessionMark={(harness: Harness, state?: RunState) => (
-              <SessionMark harness={harness} activity={state === 'running' || state === 'awaiting' ? state : undefined} icon={Icon} />
-            )}
+            renderSessionMark={renderDashboardMark}
             saved={clientState}
-            save={patch => clientStore.update(patch)}
+            save={saveDashboardState}
           />
         </div>}
       </div>

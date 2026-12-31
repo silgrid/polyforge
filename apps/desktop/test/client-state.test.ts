@@ -82,12 +82,12 @@ test('only known, valid saved values are taken', () => {
 
 test('the dashboard keeps its AIHub, page, range and scope; unknown and retired values are dropped', { timeout: 10_000 }, () => {
   assert.deepEqual(decodeClientState({
-    dashboardAihub: 'team-a', dashboardTab: 'tickets', dashboardRange: '30', dashboardScope: 'team', dashboardPanel: 'jobs',
+    dashboardAihub: 'team-a', dashboardTab: 'tickets', dashboardRange: '30d', dashboardScope: 'team', dashboardPanel: 'jobs',
   }), {
-    dashboardAihub: 'team-a', dashboardTab: 'tickets', dashboardRange: '30', dashboardScope: 'team', dashboardPanel: 'jobs',
+    dashboardAihub: 'team-a', dashboardTab: 'tickets', dashboardRange: '30d', dashboardScope: 'team', dashboardPanel: 'jobs',
   });
   assert.deepEqual(decodeClientState({
-    dashboardAihub: '../x', dashboardTab: 'pools', dashboardRange: '90', dashboardScope: 'all', dashboardPanel: 'side',
+    dashboardAihub: '../x', dashboardTab: 'pools', dashboardRange: '30', dashboardScope: 'all', dashboardPanel: 'side',
   }), {});
   for (const key of ['dashboardAihub', 'dashboardTab', 'dashboardRange', 'dashboardScope']) {
     assert.equal(key in defaultClientState, false, key);

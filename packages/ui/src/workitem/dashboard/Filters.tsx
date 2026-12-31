@@ -23,7 +23,7 @@ type Props = {
 };
 
 function hubLabel(hub: HubOption): string {
-  return hub.problem ? `${hub.name}（没读到）` : hub.name;
+  return hub.problem ? `${hub.name}（${hub.problem}）` : hub.name;
 }
 
 export function Filters({

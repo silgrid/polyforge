@@ -32,8 +32,8 @@ function Metric({ label, value, caption }: { label: string; value: string; capti
   </section>;
 }
 
-export function AgentsPage({ profile, project, now, token, view, onView, onWrite }: {
-  profile: string; project: string; now: number; token: number; view: AgentsView; onView: (next: AgentsView) => void;
+export function AgentsPage({ profile, project, now, token = 0, view, onView, onWrite }: {
+  profile: string; project: string; now: number; token?: number; view: AgentsView; onView: (next: AgentsView) => void;
   onWrite: (to: AgentContact, anchor: HTMLElement) => void;
 }) {
   const read = usePolledRead(dashApi.agents(profile), readDashboard, refreshAgentsMs, token);

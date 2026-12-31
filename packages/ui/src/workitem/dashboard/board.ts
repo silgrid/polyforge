@@ -7,6 +7,7 @@ import type {
   FailReason,
   Harness,
   LinkLetter,
+  LinkNode,
   LinksReply,
   QuotaReply,
   RunState,
@@ -42,8 +43,8 @@ export const dashboardPages: readonly PageSpec[] = [
 
 export const rangeChoices: readonly { id: DashboardRange; label: string }[] = [
   { id: 'today', label: '今天' },
-  { id: '7', label: '7 天' },
-  { id: '30', label: '30 天' },
+  { id: '7d', label: '7 天' },
+  { id: '30d', label: '30 天' },
 ];
 
 export const scopeChoices: readonly { id: DashboardScope; label: string }[] = [
@@ -69,8 +70,7 @@ export const runStateLabels: Readonly<Record<RunState, string>> = {
   broken: '中途断了',
 };
 
-const HOUR_MS = 60 * 60_000;
-const DAY_MS = 24 * HOUR_MS;
+const DAY_MS = 24 * 60 * 60_000;
 
 export function hasScopeSwitch(page: DashboardPage): boolean {
   return page === 'tickets' || page === 'links';
@@ -114,6 +114,7 @@ export type HubOption = {
   name: string;
   builtin: boolean;
   projects: readonly string[];
+  boundProjects?: readonly string[];
   problem?: string;
 };
 
@@ -130,19 +131,6 @@ export function followProjectFilter(
   if (!target || target.builtin) return { hub: currentHub, project: '' };
   if (parsed.kind === 'hub') return { hub: target.profile, project: '' };
   return { hub: target.profile, project };
-}
-
-export function rangeBounds(range: DashboardRange, now: number): { from: number; to: number; before: number; days: number } {
-  if (range === 'today') {
-    const start = new Date(now);
-    start.setHours(0, 0, 0, 0);
-    const from = start.getTime();
-    return { from, to: now, before: from - (now - from), days: 1 };
-  }
-  const days = range === '30' ? 30 : 7;
-  const span = days * DAY_MS;
-  const from = now - span;
-  return { from, to: now, before: from - span, days };
 }
 
 export function isTicketIdle(moved: number, at: DashTicket['at'], now: number): boolean {
@@ -164,6 +152,7 @@ export type DashboardFilter = {
   from: number;
   to: number;
   before: number;
+  beforeTo: number;
   project: string;
   scope: DashboardScope;
   hub?: string;
@@ -176,18 +165,15 @@ export type ReadSlice<T> = {
   refresh: () => void;
 };
 
-export type HubTicketsSlice = {
+export type HubTicketsSlice = ReadSlice<TicketsReply> & {
   profile: string;
   name: string;
   builtin: boolean;
-  value?: TicketsReply;
-  error?: HostError;
-  reading: boolean;
-  refresh: () => void;
 };
 
 export type DashboardReads = {
   runs: ReadSlice<RunsReply>;
+  agentRuns: ReadSlice<RunsReply>;
   turns: ReadSlice<TurnsReply>;
   quota: ReadSlice<QuotaReply>;
   tasks: ReadSlice<TasksReply>;
@@ -204,8 +190,11 @@ export type DrawerTicketEntry = {
   people?: Readonly<Record<string, string>>;
 };
 
-export type DrawerTicket = DrawerTicketEntry & {
+export type DrawerTicket = {
   kind: 'ticket';
+  hub: string;
+  id: string;
+  fallback?: DrawerTicketEntry;
   story?: 'order' | 'time';
   back?: DrawerContent;
 };
@@ -217,6 +206,7 @@ export type DrawerList = {
   tasks?: readonly TaskRun[];
   runs?: readonly AgentRun[];
   letters?: readonly LinkLetter[];
+  nodes?: readonly LinkNode[];
   back?: DrawerContent;
 };
 
@@ -227,7 +217,6 @@ export type DashboardWaitingAsk = {
   profile: string;
   project: string;
   wi: string;
-  slug?: string;
   title: string;
   at?: number;
   render: () => ReactNode;
@@ -241,17 +230,25 @@ export type DashboardWaitingSession = {
   project?: string;
 };
 
+export type DashboardNavigateIntent = {
+  scope?: DashboardScope;
+  project?: string;
+  range?: DashboardRange;
+  focus?: string;
+};
+
 export type DashboardPageProps = {
   filter: DashboardFilter;
   now: number;
-  width: number;
   phone: boolean;
   hubs: readonly HubOption[];
   reads: DashboardReads;
   readAgents?: () => Promise<AgentsReply>;
   agent?: string;
   onClearAgent: () => void;
-  onNavigate: (page: DashboardPage, patch?: { agent?: string; scope?: DashboardScope }) => void;
+  focus?: string;
+  onClearFocus: () => void;
+  onNavigate: (page: DashboardPage, intent?: DashboardNavigateIntent) => void;
   onOpenDrawer: (content: DrawerContent) => void;
   onOpenSession: (sessionId: string) => void;
   onOpenWorkItem?: OpenWorkItem;
@@ -260,5 +257,4 @@ export type DashboardPageProps = {
   renderSessionMark: (harness: Harness, state?: RunState) => ReactNode;
   waitingAsks: readonly DashboardWaitingAsk[];
   waitingSessions: readonly DashboardWaitingSession[];
-  refreshToken: number;
 };

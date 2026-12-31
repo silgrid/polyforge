@@ -3,7 +3,8 @@ import type { DashboardPageProps } from '../board.ts';
 import { matchesProject } from '../board.ts';
 
 export function Agents({ filter, reads, agent, onClearAgent }: DashboardPageProps) {
-  const runs = (reads.runs.value?.runs ?? []).filter(run => agent || matchesProject(run.project, filter.project));
+  const list = agent ? (reads.agentRuns.value?.runs ?? []) : (reads.runs.value?.runs ?? []);
+  const runs = agent ? list : list.filter(run => matchesProject(run.project, filter.project));
 
   return <section className="tile" style={{ '--cols': 12 } as CSSProperties} aria-label="智能体">
     <header>

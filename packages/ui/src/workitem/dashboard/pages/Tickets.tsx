@@ -18,7 +18,11 @@ export function Tickets({ filter, reads, onOpenDrawer }: DashboardPageProps) {
       {rows.length > 0
         ? <ul className="lines">
           {rows.slice(0, 10).map(entry => <li key={`${entry.hub}/${entry.ticket.id}`}>
-            <button type="button" className="line" onClick={() => onOpenDrawer({ kind: 'ticket', ...entry })}>
+            <button
+              type="button"
+              className="line"
+              onClick={() => onOpenDrawer({ kind: 'ticket', hub: entry.hub, id: entry.ticket.id, fallback: entry })}
+            >
               <span><strong>{entry.ticket.title}</strong><small>{entry.ticket.slug}</small></span>
             </button>
           </li>)}
