@@ -21,7 +21,7 @@ export const isDashboardTab = (value: unknown): value is DashboardTab =>
   value === 'overview' || value === 'active' || value === 'pools' || value === 'agents' || value === 'projects' || value === 'models';
 export const isDashboardLens = (value: unknown): value is DashboardLens => value === 'ops' || value === 'mine';
 
-export type SidePanelChoice = 'jobs' | 'queue' | 'messages' | 'files' | 'shell' | 'debug' | 'closed';
+export type SidePanelChoice = 'jobs' | 'queue' | 'messages' | 'files' | 'debug' | 'closed';
 export type FileTabs = { paths: readonly string[]; active: string };
 
 export type ClientState = ShellPreferences & {
@@ -32,6 +32,8 @@ export type ClientState = ShellPreferences & {
   fileTreeWidth?: number;
   fileTreeHidden?: boolean;
   workflowSessionShare?: number;
+  terminalShare?: number;
+  phoneTerminalShare?: number;
   conversationPanel?: SidePanelChoice;
   memoryPanel?: SidePanelChoice;
   workItemsPanel?: SidePanelChoice;
@@ -59,7 +61,7 @@ export const defaultClientState: ClientState = {
   sessionHideRules: [], showFilteredSessions: false, sessionRecentDays: defaultRecentDays,
 };
 
-const panelChoices = new Set<unknown>(['jobs', 'queue', 'messages', 'files', 'shell', 'debug', 'closed']);
+const panelChoices = new Set<unknown>(['jobs', 'queue', 'messages', 'files', 'debug', 'closed']);
 const strings = (value: unknown): string[] | undefined =>
   Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : undefined;
 
@@ -75,8 +77,10 @@ export function decodeClientState(raw: unknown): Partial<ClientState> {
     const value = saved[key];
     if (typeof value === 'number' && Number.isFinite(value) && value > 0) result[key] = value;
   }
-  const share = saved.workflowSessionShare;
-  if (typeof share === 'number' && share > 0 && share < 1) result.workflowSessionShare = share;
+  for (const key of ['workflowSessionShare', 'terminalShare', 'phoneTerminalShare'] as const) {
+    const share = saved[key];
+    if (typeof share === 'number' && share > 0 && share < 1) result[key] = share;
+  }
   for (const key of ['conversationPanel', 'memoryPanel', 'workItemsPanel', 'workflowsPanel', 'dashboardPanel', 'agentsPanel'] as const) {
     if (panelChoices.has(saved[key])) result[key] = saved[key] as SidePanelChoice;
   }

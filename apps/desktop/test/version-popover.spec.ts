@@ -45,7 +45,7 @@ test('the brand\'s version popover closes on a click outside, its button, Tab, E
   await page.locator('.shell-topbar').click({ position: { x: 200, y: 10 } });
   await closed(page, trigger);
   await open(page, trigger);
-  await page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '终端', exact: true }).click();
+  await rail(page).getByRole('button', { name: '终端', exact: true }).click();
   await closed(page, trigger);
   const shell = page.getByRole('complementary', { name: '终端', exact: true });
   await expect(shell.getByRole('status')).toHaveText('已连接');

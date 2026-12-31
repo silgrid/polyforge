@@ -29,6 +29,15 @@ test('a level inside the panel (the files panel\'s file, its editor) goes back b
   assert.deepEqual(calls, ['file']);
 });
 
+test('back closes the terminal after a drawer and before an open file', () => {
+  const calls: string[] = [];
+  const layer = (rank: BackLayer['rank'], name: string): BackLayer => ({ rank, close: () => { calls.push(name); } });
+  const layers = [layer('panel', 'files'), layer('panel-level', 'file'), layer('terminal', 'terminal'), layer('drawer', 'drawer')];
+  assert.deepEqual(backOrder(layers).map(item => item.rank), ['drawer', 'terminal', 'panel-level', 'panel']);
+  assert.equal(closeLayers(layers.slice(0, 3), 'drawer', 'detail'), true);
+  assert.deepEqual(calls, ['terminal']);
+});
+
 test('the keyboard inset counts a covering keyboard only', () => {
   assert.equal(keyboardInset(800, null), 0);
   assert.equal(keyboardInset(480, { height: 480, offsetTop: 0 }), 0);

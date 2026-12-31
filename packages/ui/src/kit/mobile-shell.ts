@@ -21,8 +21,8 @@ export const usePhone = () => useSyncExternalStore(watchPhone, () => onPhone(), 
 
 export const desktopOnlyText = '请在电脑或平板上操作。';
 
-export type BackRank = 'drawer' | 'panel-level' | 'panel' | 'detail' | 'page' | 'session';
-const ranks: readonly BackRank[] = ['drawer', 'panel-level', 'panel', 'detail', 'page', 'session'];
+export type BackRank = 'drawer' | 'terminal' | 'panel-level' | 'panel' | 'detail' | 'page' | 'session';
+const ranks: readonly BackRank[] = ['drawer', 'terminal', 'panel-level', 'panel', 'detail', 'page', 'session'];
 export type BackLayer = { rank: BackRank; close: () => boolean | void };
 
 const layers: BackLayer[] = [];
@@ -136,7 +136,7 @@ export function keyboardInset(layoutHeight: number, viewport: { height: number; 
   return inset >= 120 ? inset : 0;
 }
 
-const typing = (element: Element | null): element is HTMLElement =>
+export const takesTyping = (element: Element | null): element is HTMLElement =>
   element instanceof HTMLElement && element.matches('textarea, input:not([type="checkbox"], [type="radio"], [type="button"], [type="submit"]), [contenteditable="true"]');
 
 /** Also 300 ms after its focus: a keyboard already open reports nothing then. */
@@ -144,9 +144,9 @@ function watchField(win: Window) {
   const touch = win.matchMedia('(pointer: coarse)');
   const reveal = () => {
     const active = win.document.activeElement;
-    if (touch.matches && typing(active)) active.scrollIntoView({ block: 'nearest' });
+    if (touch.matches && takesTyping(active)) active.scrollIntoView({ block: 'nearest' });
   };
-  win.document.addEventListener('focusin', event => { if (touch.matches && typing(event.target as Element)) win.setTimeout(reveal, 300); });
+  win.document.addEventListener('focusin', event => { if (touch.matches && takesTyping(event.target as Element)) win.setTimeout(reveal, 300); });
   return reveal;
 }
 
@@ -216,7 +216,7 @@ function slideKeyboard(app: Bridge, win: Window, root: HTMLElement) {
   });
   app.onKeyboard!(height => {
     const active = win.document.activeElement;
-    const next = typing(active) ? active.closest<HTMLElement>('[data-keyboard-slide]') : block;
+    const next = takesTyping(active) ? active.closest<HTMLElement>('[data-keyboard-slide]') : block;
     const mine = ++turn;
     win.clearTimeout(telling);
     if (next !== block) {

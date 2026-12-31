@@ -26,7 +26,8 @@ export function SessionNavigation({ state, hostUpdate, updateMark }: { state: Re
     archivedGroups, archivedCount, archiveOpen, directoryRows, deletedRows, generalRows, agentRows, dutyRows, workspaceGroups, openGroup, agentsExpanded,
     generalOpen, workspacesOpen, polyforgeOpen, deletedOpen, shownCount, workstationSettings, debugVersions, sessionTitle,
     canCreate, openWorkspaceAdd, configureWorkspace, openSettings, showMemory, showWorkItems, showWorkflows,
-    showAgents, showDashboard, showPreview, setPreviewOrigin, webTabs, openWebTab, toggleGroup, pulledRefresh, listPull } = state;
+    showAgents, showDashboard, showPreview, setPreviewOrigin, webTabs, openWebTab, toggleGroup, pulledRefresh, listPull,
+    terminalButton, terminalOpen, toggleTerminal } = state;
   const feedback = useContext(FeedbackContext);
   const { askRefresh, refreshDialog } = useRefreshAsk();
   const foldLabel = railFolded ? `展开侧栏${updateMark ? `，${updateMark}` : ''}` : '收起侧栏';
@@ -243,6 +244,8 @@ export function SessionNavigation({ state, hostUpdate, updateMark }: { state: Re
             onOrigin={setPreviewOrigin} icon={<Icon name="preview" />} />
           : <PortsPopover key={connection?.key ?? 'disconnected'} disabled={!connection} sessionTitle={sessionTitle}
             onOpen={webTabs ? port => void openWebTab(`/preview/${port}/`, true) : undefined} onOrigin={setPreviewOrigin} icon={<Icon name="preview" />} />}
+        <button ref={terminalButton} type="button" className="shell-button shell-icon-button shell-terminal-nav" aria-label="终端" title="终端"
+          aria-expanded={terminalOpen} aria-controls="workspace-terminal" onClick={toggleTerminal}><Icon name="terminal" /></button>
         <button type="button" className="shell-button shell-icon-button" aria-label="反馈问题" title="反馈问题" disabled={!feedback}
           onClick={() => feedback?.({})}><Icon name="help" /></button>
       </div>

@@ -20,15 +20,16 @@ type Props = {
   onSelect: (id: string) => void;
   onClose?: (id: string) => void;
   actions?: ReactNode;
-  /** Must start with 「关闭」, which the App's panel focus looks for. */
+  /** Side panels in #workstation-panels start this with 「关闭」 for App's panel focus. */
   collapseLabel: string;
   onCollapse: () => void;
   closeIcon: ReactNode;
+  collapseIcon?: ReactNode;
 };
 
 export const sidePanelTabId = (panelId: string, index: number) => `${panelId}-tab-${index}`;
 
-export function SidePanelTabs({ label, tabs, active, panelId, onSelect, onClose, actions, collapseLabel, onCollapse, closeIcon }: Props) {
+export function SidePanelTabs({ label, tabs, active, panelId, onSelect, onClose, actions, collapseLabel, onCollapse, closeIcon, collapseIcon }: Props) {
   const strip = useRef<HTMLDivElement>(null);
   const refocus = useRef(false);
 
@@ -102,7 +103,7 @@ export function SidePanelTabs({ label, tabs, active, panelId, onSelect, onClose,
     <div className="side-tabs-actions">
       {actions}
       <button type="button" className="shell-button shell-icon-button side-tabs-collapse" aria-label={collapseLabel} title={collapseLabel}
-        onClick={onCollapse}>{closeIcon}</button>
+        onClick={onCollapse}>{collapseIcon ?? closeIcon}</button>
     </div>
   </header>;
 }

@@ -17,7 +17,7 @@ version quotes the exact labels.
 
 Where a command runs is always named: the install line runs **on your Mac**
 (Terminal.app); every `pf` command the linked pages teach runs **in the
-host's terminal** — the Shell tab of the host page's side panel, which runs
+host's terminal** — the Terminal button at the bottom-left of the host page, which runs
 inside the host as the host's account. You never install `pf` on the Mac itself.
 
 The words this page uses: a **host** is one machine that runs Polyforge for

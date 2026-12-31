@@ -14,16 +14,22 @@ export function ContextMenu({ at, items, label, className, bounds, opener, keepF
 }) {
   const box = useRef<HTMLDivElement>(null);
   const buttons = () => [...box.current!.querySelectorAll<HTMLButtonElement>('button:enabled')];
+  useLayoutEffect(() => box.current!.showPopover(), []);
   useLayoutEffect(() => {
-    const element = box.current!, outer = bounds?.current;
-    element.style.left = `${Math.max(4, Math.min(at.x, (outer?.clientWidth ?? window.innerWidth) - element.offsetWidth - 4))}px`;
-    element.style.top = `${Math.max(4, Math.min(at.y, (outer?.clientHeight ?? window.innerHeight) - element.offsetHeight - 4))}px`;
+    const element = box.current!;
+    const rect = bounds?.current?.getBoundingClientRect();
+    const right = rect ? Math.min(rect.right, window.innerWidth) : window.innerWidth;
+    const bottom = rect ? Math.min(rect.bottom, window.innerHeight) : window.innerHeight;
+    element.style.left = `${Math.max(4, Math.min(at.x, right - element.offsetWidth - 4))}px`;
+    element.style.top = `${Math.max(4, Math.min(at.y, bottom - element.offsetHeight - 4))}px`;
     if (!keepFocus) buttons()[0]?.focus({ preventScroll: true });
   }, [at, bounds, keepFocus]);
   useDismiss(true, [box, { current: opener ?? null }], how => { if (how !== 'focus') onClose(how === 'escape'); });
   const held = keepFocus ? { onPointerDown: keep, onMouseDown: keep } : {};
-  return <div ref={box} className={`shell-group-popover ${className}`} role="menu" aria-label={label} tabIndex={-1}
-    onContextMenu={keep} onKeyDown={event => {
+  return <div ref={box} popover="manual" className={`shell-group-popover ${className}`} role="menu" aria-label={label} tabIndex={-1}
+    onToggle={event => { if (event.newState === 'closed') onClose(false); }}
+    onContextMenu={keep}
+    onKeyDown={event => {
       if (roveFocus(event, buttons()) || event.key !== 'Tab') return;
       event.preventDefault();
       onClose(true);

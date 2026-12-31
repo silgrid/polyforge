@@ -1,6 +1,6 @@
 // carries: apps/desktop/src/renderer/tokens.css, apps/desktop/src/renderer/style.css, packages/ui/src/kit/desktop-surfaces.css
 import { expect } from '@playwright/test';
-import type { Locator } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 
 export type Finger = { box: number; reach?: number; wide?: number; across?: number; font?: string };
 export const button: Finger = { box: 32, reach: 44 };
@@ -30,6 +30,16 @@ export async function expectFinger(target: Locator, { box, reach = box, wide, ac
     if (across !== undefined) expect(Math.abs(found.width - across), `${target} is painted ${found.width} wide, not ${across}`).toBeLessThanOrEqual(.5);
     if (font !== undefined) expect(found.font, `${target}: its text`).toBe(font);
   }).toPass({ timeout: 10_000 });
+}
+
+export async function longPress(page: Page, target: Locator, position: { x: number; y: number }) {
+  const box = (await target.boundingBox())!;
+  const point = { x: box.x + position.x, y: box.y + position.y };
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
+  await page.waitForTimeout(700);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await cdp.detach();
 }
 
 export async function missed(root: Locator, name = '') {

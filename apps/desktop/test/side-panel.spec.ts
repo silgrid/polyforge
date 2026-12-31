@@ -9,9 +9,9 @@ const panel = (page: Page, name: string) => page.getByRole('complementary', { na
 const rail = (page: Page) => page.getByRole('complementary', { name: '会话导航' });
 const height = (page: Page, selector: string) => page.locator(selector).first().evaluate(element => element.getBoundingClientRect().height);
 const headers = {
-  jobs: '.jobs-pane > header', files: '.shell-files-panel header.side-tabs-head', messages: '.team-messages > header', shell: '.workspace-shell > header',
+  jobs: '.jobs-pane > header', files: '.shell-files-panel header.side-tabs-head', messages: '.team-messages > header',
 } as const;
-const labels = { jobs: '在跑的工作流', files: '文件', messages: '团队消息', shell: '终端' } as const;
+const labels = { jobs: '在跑的工作流', files: '文件', messages: '团队消息' } as const;
 
 async function signIn(page: Page) {
   await enter(page);
@@ -29,7 +29,7 @@ test('the session tab bar and every side panel header share one 32px height', as
   await signIn(page);
   expect(await height(page, '.shell-topbar')).toBe(42);
   expect(await height(page, '.pane-tabbar')).toBe(32);
-  for (const which of ['jobs', 'files', 'messages', 'shell'] as const) {
+  for (const which of ['jobs', 'files', 'messages'] as const) {
     if (await tool(page, labels[which]).getAttribute('aria-expanded') !== 'true') await tool(page, labels[which]).click();
     await expect(panel(page, labels[which])).toBeVisible();
     expect(await height(page, headers[which]), which).toBe(32);
@@ -73,7 +73,8 @@ test('each category has its own row of tabs; Shell keeps its terminal across cat
   await expect(panel(page, '文件').getByRole('navigation', { name: '项目文件树' })).toBeVisible();
   await expect(panel(page, '文件').getByRole('tablist', { name: '文件标签' }).getByRole('tab')).toHaveCount(0);
 
-  await tool(page, '终端').click();
+  const termButton = rail(page).locator('.shell-rail-footer').getByRole('button', { name: '终端', exact: true });
+  await termButton.click();
   const shell = panel(page, '终端');
   await expect(shell.getByRole('tablist', { name: '终端' }).getByRole('tab')).toHaveText([/^终端 1/]);
   await expect(shell.getByRole('status')).toHaveText('已连接');
@@ -85,14 +86,17 @@ test('each category has its own row of tabs; Shell keeps its terminal across cat
   await page.keyboard.type('echo kept');
   await expect(shell.locator('.xterm-rows')).toContainText('echo kept');
 
+  await tool(page, '在跑的工作流').click();
+  await expect(shell).toBeVisible();
+  await expect(jobs).toBeVisible();
   await tool(page, '文件').click();
-  await expect(shell).toBeHidden();
-  await tool(page, '终端').click();
+  await expect(shell).toBeVisible();
+  await expect(panel(page, '文件')).toBeVisible();
   await expect(shell.locator('.xterm-rows')).toContainText('echo kept');
-  await shell.getByRole('button', { name: '关闭终端栏', exact: true }).click();
+  await shell.getByRole('button', { name: '收起终端（里面的程序照跑）', exact: true }).click();
   await expect(shell).toBeHidden();
   await rail(page).getByRole('button', { name: 'Claude 历史' }).click();
-  await tool(page, '终端').click();
+  await termButton.click();
   await expect(shell.locator('.xterm-rows')).toContainText('echo kept');
   await expect(shell.getByRole('status')).toHaveText('已连接');
   expect(shellRequests.filter(body => body.type === 'open')).toHaveLength(1);

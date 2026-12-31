@@ -10,11 +10,11 @@ import type { Transport } from '@polyforge/contract';
 import { randomUuid } from '@polyforge/contract';
 import { copyText } from '@polyforge/ui/kit/browser';
 import { menuClosing } from '@polyforge/ui/kit/browser';
-import { useBackLayer, usePhone } from '@polyforge/ui/kit/browser';
+import { takesTyping, useBackLayer, usePhone } from '@polyforge/ui/kit/browser';
 import { clipboardReadable, readClipboardText } from '@polyforge/ui/kit/browser';
 import { terminalFontFamily } from '@polyforge/ui/kit/state';
 import type { TerminalPreferences } from '@polyforge/ui/kit/state';
-import { ContextMenu, SidePanelTabs, sidePanelTabId } from '@polyforge/ui/kit/components';
+import { ContextMenu, SidePanelTabs, sidePanelTabId, toast } from '@polyforge/ui/kit/components';
 import { terminalPanelStyle, terminalTheme } from '@polyforge/ui/kit/state';
 import { connectTerminal } from './terminal-connection.ts';
 import { comboLabel, keyBytes, withFirstKey } from './terminal-keys.ts';
@@ -30,7 +30,7 @@ type Lazy = {
 
 type Session = { id: string; cwd: string; path?: string };
 type Status = 'connecting' | 'reconnecting' | 'ready' | 'exited' | 'error';
-type Tab = { n: number; run: string; session?: Session; status: Status; notice: string; host?: string };
+type Tab = { n: number; run: string; session?: Session; status: Status; notice: string; host?: string; focusOnReady?: boolean };
 
 const maxTerminals = 4;
 const statusLabel: Record<Status, string> = { connecting: '正在连接', reconnecting: '正在重新连接', ready: '运行中', exited: '已退出', error: '出错' };
@@ -116,6 +116,11 @@ const lineCount = (text: string) => text.replace(/\n+$/, '').split('\n').length;
 
 function dimensions(terminal: Terminal) {
   return { cols: Math.min(400, Math.max(2, terminal.cols)), rows: Math.min(200, Math.max(1, terminal.rows)) };
+}
+
+function typingElsewhere(terminal: Element): boolean {
+  const active = document.activeElement;
+  return takesTyping(active) && !terminal.contains(active);
 }
 
 type RunProps = {
@@ -246,6 +251,7 @@ function TerminalRun({ xterm, tab, active, shown, phone, fontSize, preferences, 
     const observer = new ResizeObserver(resize);
     observer.observe(element);
     resize();
+    let wantFocus = Boolean(tab.focusOnReady);
     const link = connectTerminal({
       transport, connection, run: tab.run, session: tab.session, host: tab.host, size: () => dimensions(terminal),
       onOutput: data => terminal.write(data),
@@ -253,7 +259,10 @@ function TerminalRun({ xterm, tab, active, shown, phone, fontSize, preferences, 
       onStatus: (status, message) => {
         terminal.options.disableStdin = status !== 'ready';
         report.current(tab.run, status, message);
-        if (status === 'ready' && !element.closest('[hidden]')) terminal.focus();
+        if (status === 'ready' && wantFocus) {
+          wantFocus = false;
+          if (!element.closest('[hidden]') && !typingElsewhere(element)) terminal.focus();
+        }
       },
       onNotice: setInputNotice,
     });
@@ -304,14 +313,12 @@ function TerminalRun({ xterm, tab, active, shown, phone, fontSize, preferences, 
     setMenu(undefined);
     setSnapshot(undefined);
   }, [shown]);
-  useBackLayer('drawer', phone && Boolean(menu), () => setMenu(undefined));
   useBackLayer('drawer', Boolean(snapshot), () => closeSnapshot());
 
   function menuAt(x: number, y: number) {
     const terminal = view.current;
-    const box = run.current?.getBoundingClientRect();
-    if (!terminal || !box) return;
-    setMenu({ x: x - box.left, y: y - box.top, selection: terminal.hasSelection() });
+    if (!terminal) return;
+    setMenu({ x, y, selection: terminal.hasSelection() });
   }
   function openMenu(event: ReactMouseEvent) {
     event.preventDefault();
@@ -523,6 +530,8 @@ const plusIcon = <svg className="shell-icon" viewBox="0 0 16 16" fill="none" str
   strokeLinecap="round" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9" /></svg>;
 const chevronIcon = <svg className="shell-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.25"
   strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m4.5 6.5 3.5 3.5 3.5-3.5" /></svg>;
+const tuckIcon = <svg className="shell-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.25"
+  strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4.5 4.5 8 8l3.5-3.5M3.5 11.5h9" /></svg>;
 
 const loadXterm = () => Promise.all([import('@xterm/xterm'), import('@xterm/addon-fit')]).then(([{ Terminal }, { FitAddon }]) => {
   const xterm = { Terminal, FitAddon };
@@ -568,10 +577,11 @@ function keepTabs(origin: string, tabs: Tab[]) {
   } catch {}
 }
 
-export function WorkspaceShell({ session, transport, connection, origin, station, onClose, hidden, preferences, theme, request, lazy }: {
+export function WorkspaceShell({ session, transport, connection, origin, station, onClose, hidden, preferences, theme, request, onRequestTaken, lazy }: {
   session?: Session; transport: Transport; connection?: string; onClose: () => void; hidden: boolean;
   origin: string; station: string;
   request?: { at: Session; serial: number };
+  onRequestTaken?: (serial: number) => void;
   preferences: TerminalPreferences;
   theme: Theme;
   lazy: Lazy;
@@ -592,7 +602,7 @@ export function WorkspaceShell({ session, transport, connection, origin, station
   function create(at?: Session) {
     if (!connection || tabs.length >= maxTerminals) return;
     const n = ++numbered.current;
-    setTabs(current => [...current, { n, run: randomUuid(), session: at, status: 'connecting', notice: '' }]);
+    setTabs(current => [...current, { n, run: randomUuid(), session: at, status: 'connecting', notice: '', focusOnReady: true }]);
     setActive(n);
   }
 
@@ -608,14 +618,14 @@ export function WorkspaceShell({ session, transport, connection, origin, station
     setTabs(current => current.map(tab => (tab.run === run ? { ...tab, status, notice } : tab)));
   const attached = (run: string, host: string) => setTabs(current => current.map(tab => (tab.run === run ? { ...tab, host } : tab)));
   const restart = (n: number) => setTabs(current => current.map(tab => (tab.n === n
-    ? { ...tab, run: randomUuid(), status: 'connecting', notice: '', host: undefined } : tab)));
+    ? { ...tab, run: randomUuid(), status: 'connecting', notice: '', host: undefined, focusOnReady: true } : tab)));
 
-  const served = useRef<number>(undefined);
   useEffect(() => {
-    if (!request || !connection || served.current === request.serial) return;
-    served.current = request.serial;
+    if (!request || !connection) return;
     started.current = true;
-    create(request.at);
+    if (tabs.length >= maxTerminals) toast(`每个页面最多 ${maxTerminals} 个终端，先关掉一个再打开。`);
+    else create(request.at);
+    onRequestTaken?.(request.serial);
   }, [request, connection]);
 
   useEffect(() => {
@@ -660,7 +670,7 @@ export function WorkspaceShell({ session, transport, connection, origin, station
         badge: <span className="workspace-shell-dot" data-status={tab.status === 'reconnecting' ? 'connecting' : tab.status} role="img"
           aria-label={statusLabel[tab.status]} />,
       }))}
-      actions={actions} closeIcon={closeIcon} collapseLabel="关闭终端栏" onCollapse={onClose} />
+      actions={actions} closeIcon={closeIcon} collapseIcon={tuckIcon} collapseLabel="收起终端（里面的程序照跑）" onCollapse={onClose} />
     <div id={panelId} className="workspace-shell-panel" role="tabpanel"
       {...(shown >= 0 ? { 'aria-labelledby': sidePanelTabId(panelId, shown) } : { 'aria-label': '终端' })}>
       {connection && tabs.map(tab => <LazyRun key={tab.run} lazy={lazy} tab={tab} active={tab.n === active} shown={!hidden && tab.n === active}

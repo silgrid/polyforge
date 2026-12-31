@@ -1106,8 +1106,25 @@ async function run() {
     await page.keyboard.type("printf '%s%s\\n' 'SHELL-' 'E2E-OK'");
     await page.keyboard.press('Enter');
     await check(shell.locator('.xterm-rows')).toContainText('SHELL-E2E-OK');
-    await shell.getByRole('button', { name: '关闭终端栏', exact: true }).click();
+    const keptBefore = await page.evaluate(() => JSON.parse(sessionStorage.getItem(`polyforge.workspace-shell.${location.origin}`) ?? '[]'));
+    assert.equal(keptBefore.length, 1);
+    const termHostId = keptBefore[0].host;
+    await page.keyboard.type("(sleep 1; printf '%s%s\\n' 'WHILE-' 'CLOSED-OK') &");
+    await page.keyboard.press('Enter');
+    await shell.getByRole('button', { name: '收起终端（里面的程序照跑）', exact: true }).click();
+    await check(shell).toBeHidden();
     console.log('PASS Shell opens the real local PTY and displays command output');
+    await page.waitForTimeout(1500);
+    await page.getByRole('button', { name: '终端', exact: true }).click();
+    await check(shell.locator('.xterm-rows')).toContainText('WHILE-CLOSED-OK');
+    await page.reload();
+    await check(shell).toBeVisible();
+    await check(shell.getByRole('status')).toHaveText('已连接');
+    await check(shell.locator('.xterm-rows')).toContainText('WHILE-CLOSED-OK');
+    const keptAfter = await page.evaluate(() => JSON.parse(sessionStorage.getItem(`polyforge.workspace-shell.${location.origin}`) ?? '[]'));
+    assert.equal(keptAfter[0]?.host, termHostId);
+    await shell.getByRole('button', { name: '收起终端（里面的程序照跑）', exact: true }).click();
+    console.log('PASS the terminal keeps its output while closed and is the same one after a reload');
 
     await page.getByRole('button', { name: '团队消息', exact: true }).click();
     const team = page.getByRole('complementary', { name: '团队消息', exact: true });

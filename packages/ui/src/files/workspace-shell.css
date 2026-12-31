@@ -67,7 +67,7 @@
 .workspace-shell-terminal .xterm { height: 100%; }
 .workspace-shell-terminal .xterm .xterm-viewport { background-color: var(--pf-term-bg); }
 
-.shell-group-popover.workspace-shell-context { position: absolute; inset: auto; z-index: 20; min-width: 168px; color: var(--text); }
+.shell-group-popover.workspace-shell-context { min-width: 168px; }
 .workspace-shell-context .shell-button { justify-content: space-between; gap: 18px; white-space: nowrap; }
 .workspace-shell-context kbd { color: var(--muted); font: inherit; font-size: calc(11px * var(--pf-ui-scale, 1)); }
 .workspace-shell-context .shell-button:disabled kbd { opacity: .6; }

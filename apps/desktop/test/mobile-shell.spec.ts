@@ -71,7 +71,6 @@ test('the Android shell walks through sessions: list, conversation, approve, ans
   await expect(page.locator('html')).toHaveAttribute('data-shell', 'android');
   expect(await page.evaluate(() => (window as { __pfBackSubscriptions?: number }).__pfBackSubscriptions)).toBe(1);
   await expect(tool(page, '文件')).toBeVisible();
-  await expect(tool(page, '终端')).toBeVisible();
   await expect(tool(page, '在跑的工作流')).toBeVisible();
   expect((await navButton(page).boundingBox())!.height).toBeGreaterThanOrEqual(32);
   await shot(page, info, '01-home');
@@ -82,6 +81,7 @@ test('the Android shell walks through sessions: list, conversation, approve, ans
   for (const name of ['工单入口', '记忆', '工作流', '智能体', 'AIHub']) await expect(rail(page).getByRole('button', { name, exact: true })).toBeVisible();
   await expect(rail(page).getByRole('link', { name: 'aihub' })).toHaveCount(0);
   await expect(rail(page).getByRole('button', { name: '设置', exact: true })).toBeVisible();
+  await expect(rail(page).getByRole('button', { name: '终端', exact: true })).toBeVisible();
   await expect(rail(page).getByRole('button', { name: /数据迁移/ })).toHaveCount(0);
   await shot(page, info, '02-session-list');
   expect(await pressBack(page)).toBe(true);
@@ -386,16 +386,16 @@ test('in the Android shell 设置 opens: the drawer\'s on its list, 设置 Polyf
   expect(await toasts()).toEqual([]);
 });
 
-test('the Android shell\'s top bar holds six 36 px tools, both run panels first; files and the terminal open full width and back closes them',
+test('the Android shell\'s top bar holds five 36 px tools, both run panels first; files and the terminal open full width and back closes them',
   async ({ page }, info) => {
     await routeFiles(page);
     await signIn(page);
     await navButton(page).click();
     await rail(page).getByRole('button', { name: 'Pi 历史' }).click();
     const tools = page.getByRole('group', { name: '工作区工具' }).getByRole('button');
-    await expect(tools).toHaveCount(6);
+    await expect(tools).toHaveCount(5);
     expect(await tools.evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-label'))))
-      .toEqual(['在跑的工作流', '票队列', '团队消息', '文件', '终端', '系统通知']);
+      .toEqual(['在跑的工作流', '票队列', '团队消息', '文件', '系统通知']);
     const width = page.viewportSize()!.width;
     const boxes = [];
     for (const button of await tools.all()) {
@@ -418,7 +418,8 @@ test('the Android shell\'s top bar holds six 36 px tools, both run panels first;
     await expect(files).toBeHidden();
     await expect(tool(page, '文件')).toBeFocused();
 
-    await tool(page, '终端').click();
+    await navButton(page).click();
+    await rail(page).getByRole('button', { name: '终端', exact: true }).click();
     const shell = page.getByRole('complementary', { name: '终端', exact: true });
     await expect(shell.getByRole('status')).toHaveText('已连接');
     expect((await shell.boundingBox())!.width).toBe(width);
@@ -454,7 +455,7 @@ test('the Android app switches hosts from the top bar: its saved hosts, a failur
     const summary = menu.locator('summary');
     await expect(summary).toBeVisible();
     expect((await summary.boundingBox())!.x).toBeLessThan((await tool(page, '在跑的工作流').boundingBox())!.x);
-    await expect(page.getByRole('group', { name: '工作区工具' }).getByRole('button')).toHaveCount(6);
+    await expect(page.getByRole('group', { name: '工作区工具' }).getByRole('button')).toHaveCount(5);
     await fitsWidth(page);
     await expect(summary).toHaveAccessibleName('切换主机，当前为 开发机');
 
@@ -510,7 +511,8 @@ test('改过的主机名字：打开页面就在左上角和输入框下面，�
   const place = page.locator('.session-location > span[title]');
   await expect(button).toHaveText('工作站');
   await expect(place).toHaveText(/ · 工作站$/);
-  await tool(page, '终端').click();
+  await navButton(page).click();
+  await rail(page).getByRole('button', { name: '终端', exact: true }).click();
   const tab = page.getByRole('complementary', { name: '终端', exact: true }).getByRole('tab', { name: '终端 3' });
   await expect(tab).toBeVisible();
   expect(await pressBack(page)).toBe(true);
@@ -524,7 +526,8 @@ test('改过的主机名字：打开页面就在左上角和输入框下面，�
   await page.addInitScript(() => { (window as unknown as { __hostName: string }).__hostName = '机房'; });
   await page.reload();
   await expect(button).toHaveText('机房');
-  await tool(page, '终端').click();
+  await navButton(page).click();
+  await rail(page).getByRole('button', { name: '终端', exact: true }).click();
   await expect(tab).toBeVisible();
 });
 
@@ -574,7 +577,7 @@ test('at a tailnet address the top bar\'s host button shows the short name, from
     await expect(summary.locator('.shell-station-dot')).toBeVisible();
     await expect(summary).toHaveAttribute('title', tailnet.origin);
     await expect(summary).toBeInViewport({ ratio: 1 });
-    await expect(page.getByRole('group', { name: '工作区工具' }).getByRole('button')).toHaveCount(6);
+    await expect(page.getByRole('group', { name: '工作区工具' }).getByRole('button')).toHaveCount(5);
     for (const button of await page.getByRole('group', { name: '工作区工具' }).getByRole('button').all()) {
       await expect(button).toBeInViewport({ ratio: 1 });
     }
