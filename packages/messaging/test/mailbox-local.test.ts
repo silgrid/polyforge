@@ -643,3 +643,172 @@ test('a delivered letter carries its id, sender and source in its first line; th
     { id: 'm-1', from: `session:${idA}`, source: 'step', text: '补一条测试' });
   assert.equal(deliveryText({ ...letter, from: 'owner', source: 'user' }), '补一条测试');
 });
+
+test('halting a session while a letter is in flight keeps queued letters intact and delivers a failed task conclusion once', async t => {
+  const failedTasks: { id: string; reason: string }[] = [];
+  const delivered: string[] = [];
+  const entered = Promise.withResolvers<void>();
+  const gate = Promise.withResolvers<MailAdmitResult>();
+  let mode: 'block' | 'go-on' | 'sync-fail' = 'block';
+  const f = fixture(t, {
+    agent: id => id === idB ? { name: 'worker', startedBy: idA } : undefined,
+    taskFailed: async ({ message, reason }) => {
+      failedTasks.push({ id: message.id, reason });
+    },
+  });
+  f.admit = ({ message }) => {
+    if (mode === 'block') {
+      entered.resolve();
+      return gate.promise;
+    }
+    if (mode === 'sync-fail') {
+      return { outcome: 'failed', reason: 'refused' };
+    }
+    if (message.id === firstId) {
+      delivered.push(message.id);
+      f.service.sessionRow(idB, { type: 'message_end', message: { role: 'user', requestId: message.id } });
+      return { outcome: 'accepted' };
+    }
+    return { outcome: 'failed', reason: 'refused' };
+  };
+
+  const stepBox = f.service.local(stepA);
+  const firstPromise = stepBox.send({ to: agentB, text: 'in flight task' });
+  await entered.promise;
+  const secondPromise = stepBox.send({ to: agentB, text: 'queued task' });
+  const staying = await f.service.halt(idB, async () => {
+    gate.resolve({ outcome: 'failed', reason: 'aborted' });
+  });
+  const first = await firstPromise;
+  const second = await secondPromise;
+  const firstId = first.id;
+
+  assert.equal(staying, 2);
+  assert.equal(first.state, 'pending');
+  assert.equal(second.state, 'pending');
+  assert.deepEqual(failedTasks, []);
+  assert.equal((await stepBox.inbox()).filter(row => row.notice === true).length, 0);
+
+  const callsBeforeFlush = f.calls.length;
+  await f.service.flush(`session:${idB}`);
+  assert.equal(f.calls.length, callsBeforeFlush);
+
+  mode = 'go-on';
+  await f.service.goOn(idB);
+  assert.deepEqual(delivered, [first.id]);
+  assert.equal((await stepBox.status(first.id)).state, 'delivered');
+  assert.equal((await stepBox.status(second.id)).state, 'failed');
+  assert.deepEqual(failedTasks, [{ id: second.id, reason: 'refused' }]);
+  assert.deepEqual(
+    (await stepBox.inbox()).filter(row => row.notice === true).map(row => row.id),
+    [`failure:${second.id}`],
+  );
+
+  await f.service.flush(`session:${idB}`);
+  await f.service.recover();
+  assert.deepEqual(delivered, [first.id]);
+  assert.deepEqual(failedTasks, [{ id: second.id, reason: 'refused' }]);
+  assert.deepEqual(
+    (await stepBox.inbox()).filter(row => row.notice === true).map(row => row.id),
+    [`failure:${second.id}`],
+  );
+
+  mode = 'sync-fail';
+  const immediate = await stepBox.send({ to: agentB, text: 'direct failure' });
+  assert.equal(immediate.state, 'failed');
+  assert.deepEqual(failedTasks, [{ id: second.id, reason: 'refused' }]);
+});
+
+test('taking a dispatch letter during handover neither leaves it in the old box nor duplicates delivery or failure', async t => {
+  const idC = '2faf1898-ea66-41bb-8a09-6fa48381bdee';
+  const heirs = new Map<string, string>();
+  const failedTasks: { id: string; reason: string }[] = [];
+  const dispatch = { step: 'work', round: 1, session: idB };
+  const f = fixture(t, {
+    heir: id => heirs.get(id) ?? id,
+    agent: id => id === idB || id === idC ? { name: 'worker', startedBy: idA } : undefined,
+    taskFailed: async ({ message, reason }) => {
+      failedTasks.push({ id: message.id, reason });
+    },
+  });
+  f.admit = () => ({ outcome: 'deferred', reason: 'busy', wait: false });
+
+  const stepBox = f.service.local(stepA);
+  const first = await stepBox.send({ to: agentB, text: 'one', toDispatch: dispatch });
+  const second = await stepBox.send({ to: agentB, text: 'two', toDispatch: dispatch });
+  assert.equal(first.state, 'pending');
+  assert.equal(second.state, 'pending');
+
+  const entered = Promise.withResolvers<void>();
+  const gate = Promise.withResolvers<MailAdmitResult>();
+  const admittedOnNew: string[] = [];
+  f.admit = ({ address, message }) => {
+    if (address === `session:${idC}` && message.id === first.id) {
+      admittedOnNew.push(message.id);
+      entered.resolve();
+      return gate.promise;
+    }
+    return { outcome: 'deferred', reason: 'busy', wait: false };
+  };
+
+  heirs.set(idB, idC);
+  const handed = f.service.flush(`session:${idB}`);
+  await entered.promise;
+  const taking = f.service.takeForDispatch(idB, dispatch);
+  gate.resolve({ outcome: 'accepted', queued: true });
+  const [, picked] = await Promise.all([handed, taking]);
+
+  assert.deepEqual(f.service.pending([`session:${idB}`]), []);
+  assert.equal(picked?.id, second.id);
+  assert.deepEqual(admittedOnNew, [first.id]);
+  assert.equal(await f.service.takeForDispatch(idC, dispatch), undefined);
+
+  const callsBeforeFlush = f.calls.length;
+  await f.service.flush(`session:${idC}`);
+  assert.equal(f.calls.length, callsBeforeFlush);
+
+  f.service.sessionRow(idC, { type: 'message_end', message: { role: 'user', requestId: first.id } });
+  assert.equal((await stepBox.status(first.id)).state, 'delivered');
+
+  await f.service.expireDispatch(idC, 'dispatch-ended', dispatch);
+  assert.equal((await stepBox.status(second.id)).state, 'failed');
+  assert.deepEqual(failedTasks, [{ id: second.id, reason: 'dispatch-ended' }]);
+  assert.deepEqual(
+    (await stepBox.inbox()).filter(row => row.notice === true).map(row => row.id),
+    [`failure:${second.id}`],
+  );
+
+  await f.service.expireDispatch(idC, 'dispatch-ended', dispatch);
+  await f.service.recover();
+  assert.deepEqual(failedTasks, [{ id: second.id, reason: 'dispatch-ended' }]);
+  assert.deepEqual(
+    (await stepBox.inbox()).filter(row => row.notice === true).map(row => row.id),
+    [`failure:${second.id}`],
+  );
+
+  const idD = '3faf1898-ea66-41bb-8a09-6fa48381bdee';
+  const idE = '4faf1898-ea66-41bb-8a09-6fa48381bdee';
+  const dispatchD = { step: 'work', round: 2, session: idD };
+  const preAdmitted: string[] = [];
+  const g = fixture(t, {
+    heir: id => heirs.get(id) ?? id,
+    admitMail: ({ address, message }) => {
+      if (address === `session:${idE}`) {
+        preAdmitted.push(message.id);
+        g.service.sessionRow(idE, { type: 'message_end', message: { role: 'user', requestId: message.id } });
+        return { outcome: 'accepted' };
+      }
+      return { outcome: 'deferred', reason: 'busy', wait: false };
+    },
+  });
+  const sender = g.service.local(user);
+  const claimedFirst = await sender.send({ to: `session:${idD}`, text: 'already taken', toDispatch: dispatchD });
+  const unpickedSecond = await sender.send({ to: `session:${idD}`, text: 'moves on handover', toDispatch: dispatchD });
+  const taken = await g.service.takeForDispatch(idD, dispatchD);
+  assert.equal(taken?.id, claimedFirst.id);
+
+  heirs.set(idD, idE);
+  await g.service.flush(`session:${idD}`);
+  assert.deepEqual(g.service.pending([`session:${idD}`]), []);
+  assert.deepEqual(preAdmitted, [unpickedSecond.id]);
+});

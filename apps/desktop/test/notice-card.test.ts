@@ -62,3 +62,18 @@ test('a conclusion the host wrote for a session that was cut short is no complet
     assert.equal(status(`第 1 件：看完了\n\n第 2 件：${words}`), expected);
   }
 });
+
+test('mixed stopped and failed conclusions read as failed, while body mentions and bare no-switch lines stay completed', () => {
+  assert.equal(status('第 1 件：被停止了，没做完。\n\n第 2 件：出错停下了：ECONNRESET'), 'failed');
+  assert.equal(status('第 1 件：会话已归档，没做完。\n\n第 2 件：被停止了，没做完。'), 'failed');
+  assert.equal(status('第 1 件：被停止了，没做完。\n\n第 2 件：主机中途退出，没做完。'), 'failed');
+  assert.equal(status('第 1 件：被停止了，没做完。\n\n第 2 件：被停止了，没做完。'), 'stopped');
+
+  assert.equal(status('检查完成：\n出错停下了：这条文案没问题。'), 'completed');
+  assert.equal(status('核对完毕：\n被停止了，没做完。这句话只出现在日志里。'), 'completed');
+  assert.equal(status('第 1 件：排查通过，正文中提到「会话已归档，没做完。」和「主机中途退出，没做完。」。'), 'completed');
+
+  assert.equal(status('没有换模型：停不下来'), 'completed');
+  assert.equal(status('前面没有写模型说明\n没有换模型：停不下来'), 'completed');
+  assert.equal(status('opus：额度用完了\n没有换模型：停不下来'), 'failed');
+});

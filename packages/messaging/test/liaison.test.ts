@@ -19,6 +19,7 @@ function host(t: TestContext, ids: string[], given?: string) {
   const state = given ?? mkdtempSync(join(tmpdir(), 'liaison-'));
   if (!given) t.after(() => rmSync(state, { recursive: true, force: true }));
   const gone = new Set<string>(), heirs = new Map<string, string>(), got: { to: string; message: Message }[] = [], logs: string[] = [];
+  const busy = new Set<string>();
   const now = { opened: false, noModel: false, broken: '', refuses: '', session: idle, unbound: '' };
   const called = (id: string) => ids.includes(id) ? { name: names[id], ...(gone.has(id) && { gone: true as const }) } : undefined;
   const mailbox: ReturnType<typeof createMailbox> = createMailbox({ state, projectOf: () => undefined, agent: called, heir: id => heirs.get(id) ?? id,
@@ -27,6 +28,7 @@ function host(t: TestContext, ids: string[], given?: string) {
       const id = address.slice('session:'.length);
       if (gone.has(id)) return { outcome: 'failed', reason: 'session-archived' };
       if (now.refuses === id) return { outcome: 'failed', reason: '这个会话的 Harness 起不来。' };
+      if (busy.has(id)) return { outcome: 'deferred', reason: 'busy', wait: false };
       got.push({ to: names[id]!, message });
       mailbox.sessionRow(id, { type: 'message_end', message: { role: 'user', requestId: message.id } });
       return { outcome: 'accepted' };
@@ -42,7 +44,7 @@ function host(t: TestContext, ids: string[], given?: string) {
     bound: async () => [{ hub: 'red', project: 'demo', workspace: '/w' }, { hub: 'blue', project: 'demo', workspace: '/w' }] });
   t.after(() => { office.detach('red'); office.detach('blue'); });
   const waiting = async (pending = 50) => (await liaison.list({ pending, away: 0, local: 0, done: 0 }, true));
-  return { state, now, gone, heirs, got, logs, mailbox, office, liaison, waiting,
+  return { state, now, gone, busy, heirs, got, logs, mailbox, office, liaison, waiting,
     titles: async () => (await waiting()).groups.pending!.rows.map(({ title }) => title),
     texts: (id: string, prefix = '') => got.filter(row => row.to === names[id] && row.message.id.startsWith(prefix)).map(({ message }) => message.text),
     woken: () => got.filter(row => row.message.id.startsWith('came:')).map(({ message }) => /^> (.*)$/mu.exec(message.text)![1]) };
@@ -577,4 +579,68 @@ test('the side of a letter is its own mark, whoever speaks for that side by now'
   await mate.office.reply(actor(MATE), asked.id, { text: '接口答二' });
   await turn();
   assert.deepEqual([LIAISON, C].map(reader => one.got.filter(({ to, message }) => to === names[reader] && message.text === '接口答二').length), [0, 1]);
+});
+
+test('a follow-up letter while the first passed letter is still queued still goes to the session that took it', async t => {
+  const { one, mate, turn, write } = world(t);
+  one.now.opened = true;
+  await turn();
+
+  const localFirst = await one.mailbox.local(actor(A)).send({ to: `session:${LIAISON}`, text: '本机第一封' });
+  one.busy.add(C);
+  const localPass = await one.liaison.pass({ id: localFirst.id, to: C });
+  assert.equal(localPass.state, 'sent');
+  assert.equal(one.texts(C).length, 0);
+
+  const localMore = await one.mailbox.local(actor(A)).reply(localFirst.id, { text: '本机追问' });
+  assert.equal(localMore.to, `session:${C}`);
+  assert.equal(localMore.state, 'pending');
+  assert.deepEqual(await one.titles(), []);
+
+  one.busy.delete(C);
+  await one.mailbox.flush(`session:${C}`);
+  assert.equal(one.texts(C).some(text => text.includes('本机第一封')), true);
+  assert.equal(one.texts(C).includes('本机追问'), true);
+  assert.equal(one.texts(LIAISON).includes('本机追问'), false);
+
+  const remoteFirst = await write('跨机第一封');
+  await turn();
+  one.busy.add(D);
+  const remotePass = await one.liaison.pass({ id: remoteFirst.id, to: D });
+  assert.equal(remotePass.state, 'sent');
+  assert.equal(one.texts(D).length, 0);
+
+  await mate.office.reply(actor(MATE), remoteFirst.id, { text: '跨机追问' });
+  await turn();
+  assert.deepEqual(await one.titles(), []);
+  assert.equal(one.mailbox.pending([`session:${D}`]).length, 2);
+
+  one.busy.delete(D);
+  await one.mailbox.flush(`session:${D}`);
+  assert.equal(one.texts(D).filter(text => text.includes('跨机第一封')).length, 1);
+  assert.equal(one.texts(D).filter(text => text.includes('跨机追问')).length, 1);
+});
+
+test('a session that took a letter earlier can still reply after the letter is passed on to another session', async t => {
+  const { one, turn } = world(t);
+  one.now.opened = true;
+  await turn();
+
+  const sender = one.mailbox.local(actor(A));
+  const asked = await sender.send({ to: `session:${LIAISON}`, text: '谁来跟进' });
+  await one.liaison.pass({ id: asked.id, to: C });
+  await one.liaison.pass({ id: asked.id, to: E });
+
+  const followUp = await sender.reply(asked.id, { text: '补充信息' });
+  assert.equal(followUp.to, `session:${E}`);
+
+  const earlierReply = await one.mailbox.local(actor(C)).reply(asked.id, { text: '我这边查完了' });
+  assert.equal(earlierReply.to, `session:${A}`);
+  assert.equal(earlierReply.state, 'delivered');
+  assert.equal(one.texts(A).includes('我这边查完了'), true);
+
+  await assert.rejects(
+    one.mailbox.local(actor(D)).reply(asked.id, { text: '无关会话不能回' }),
+    { code: 'AUTH-403' },
+  );
 });
