@@ -10,7 +10,14 @@ import { toolResultText } from './store.ts';
 import type { Session, SessionStore, ToolProjection } from './store.ts';
 import { backgroundTask, subagentProjection, toolArgs, toolDiff } from './tool-projection.ts';
 
-export type ToolCall = { toolKey: string; toolName: string; ended: boolean; saved: ToolProjection; agentSaved?: boolean; startedAt: number };
+export type ToolCall = {
+  toolKey: string;
+  toolName: string;
+  ended: boolean;
+  saved: ToolProjection;
+  agentSaved?: boolean;
+  startedAt: number;
+};
 
 const agentCallMemory = 256;
 
@@ -95,14 +102,22 @@ export class HostTools {
       const diff = isError === false ? toolDiff(event.diff) : undefined;
       const worktree = subagentWorktree(event.worktree);
       const images = toolImages(event.images);
-      saved = { ...tool, ended: true, isError, output: toolResultText(event.result), ...(diff ? { diff } : {}), ...(worktree ? { worktree } : {}),
-        ...(images.length ? { images } : {}) };
+      saved = {
+        ...tool,
+        ended: true,
+        isError,
+        output: toolResultText(event.result),
+        ...(diff ? { diff } : {}),
+        ...(worktree ? { worktree } : {}),
+        ...(images.length ? { images } : {}),
+      };
       this.deps.store.appendTool(this.deps.session.id, saved);
       Object.assign(published, { isError, diff }, worktree ? { worktree } : {}, images.length ? { images } : {});
     } else if (!existing) {
       this.deps.store.appendTool(this.deps.session.id, tool);
     }
-    turn.tools.set(toolCallId, { toolKey, toolName, ended, saved, agentSaved: ended && agent !== undefined && agent.status !== 'running', startedAt });
+    const agentSaved = ended && agent !== undefined && agent.status !== 'running';
+    turn.tools.set(toolCallId, { toolKey, toolName, ended, saved, agentSaved, startedAt });
     this.deps.publish(published);
   }
 
@@ -118,7 +133,9 @@ export class HostTools {
     const known = call.saved.agent?.agentId !== undefined;
     call.saved = { ...call.saved, agent };
     if (agent.status === 'running') call.agentSaved = false;
-    if (call.ended && (event.record === true || (!call.agentSaved && (agent.status !== 'running' || (!known && agent.agentId !== undefined))))) {
+    const shouldSave = event.record === true
+      || (!call.agentSaved && (agent.status !== 'running' || (!known && agent.agentId !== undefined)));
+    if (call.ended && shouldSave) {
       this.deps.store.appendTool(this.deps.session.id, call.saved);
       call.agentSaved = agent.status !== 'running';
     }
@@ -139,7 +156,9 @@ export class HostTools {
   }
 
   backgroundEvent(event: Data): void {
-    const call = typeof event.toolCallId === 'string' ? this.agentCalls.get(event.toolCallId) ?? this.deps.turn()?.tools.get(event.toolCallId) : undefined;
+    const call = typeof event.toolCallId === 'string'
+      ? this.agentCalls.get(event.toolCallId) ?? this.deps.turn()?.tools.get(event.toolCallId)
+      : undefined;
     const task = backgroundTask({ ...event, toolKey: event.toolKey ?? call?.toolKey });
     if (!task) return;
     if (task.status === 'running') {
@@ -188,7 +207,9 @@ export class HostTools {
   /** Claude takes a SendMessage to a sub-agent only from the background. */
   async detachAgent(agentId: string): Promise<void> {
     const runtime = this.deps.activeRuntime();
-    const found = [...this.deps.turn()?.tools ?? []].find(([, call]) => call.saved.agent?.agentId === agentId && call.saved.agent.status === 'running');
+    const found = [...this.deps.turn()?.tools ?? []].find(
+      ([, call]) => call.saved.agent?.agentId === agentId && call.saved.agent.status === 'running',
+    );
     if (!found || !runtime?.backgroundAgent) throw refused(409, '这个子 agent 不在前台运行。');
     if (found[1].saved.agent!.background) return;
     let moved;

@@ -80,7 +80,10 @@ export class HostOptions {
     let commands: SessionCommand[];
     if (this.deps.adapter.commands) {
       this.commandRead = this.keptRead(this.commandRead, () => this.deps.adapter.commands!(this.deps.session.cwd));
-      const [described, live] = await Promise.all([this.commandRead.result, this.deps.slot()?.runtime?.commands?.().catch(() => undefined)]);
+      const [described, live] = await Promise.all([
+        this.commandRead.result,
+        this.deps.slot()?.runtime?.commands?.().catch(() => undefined),
+      ]);
       if (!described && !live) throw failure(502, '未能读取 Claude 的命令列表。', { accepted: false });
       const descriptions = new Map(described?.map(command => [command.name, command.description]));
       commands = live?.map(({ name, source }) => {
@@ -150,7 +153,10 @@ export class HostOptions {
         const capability = await this.deps.permissionCapability(requested);
         verify();
         this.deps.authorizeCommand();
-        if (slot !== this.deps.slot() || this.deps.hasTurn() || runtime?.options?.().busy || this.deps.awaitingInput()) throw this.deps.busy();
+        if (slot !== this.deps.slot() || this.deps.hasTurn()
+          || runtime?.options?.().busy || this.deps.awaitingInput()) {
+          throw this.deps.busy();
+        }
         const refusal = permissionRefusal(access, capability);
         if (refusal) throw failure(409, refusal, { accepted: false });
       }
