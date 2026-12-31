@@ -117,37 +117,6 @@ if [[ -z $only ]]; then
   gate_sign "$rec" "$GATE_RECORDS/$commit.result" || { echo "gate.sh: signing failed" >&2; exit 1; }
   say "记录 $rec；签名结果 $GATE_RECORDS/$commit.result"
 fi
-gate_reused_flaky() {
-  local item g src
-  while IFS= read -r item; do
-    [[ -n $item ]] || continue
-    if [[ -f $out/flaky.tsv ]] && awk -F '\t' -v it="$item" '$1 == it { found = 1 } END { exit !found }' "$out/flaky.tsv"; then
-      continue
-    fi
-    g=${item%%.*}
-    src=''
-    if [[ -n ${GATE_REUSE_FROM[$g]:-} ]]; then
-      src=$(basename "${GATE_REUSE_FROM[$g]}" .txt | cut -c1-12)
-    elif [[ $item == G8.test-browser && -f $out/G8.verify.log ]]; then
-      src=$(sed -n 's/.*其余取自 \([0-9a-f]\{1,\}\).*/\1/p' "$out/G8.verify.log" | head -n 1)
-    fi
-    say "偶发，复用自 ${src:-以前记录}：$item"
-  done < <(awk -F '\t' '$4 == "flaky" { print $1 }' "$codes")
-}
-
-gate_cleanup() {
-  rm -rf -- "${out:?}"/g8/{source,desktop,precheck} "${out:?}"/e2e-*.shards "${out:?}"/{cache,bin,rerun-results}
-  if [[ -f $out/flaky.tsv ]]; then
-    if [[ -d $out/g8/verify ]]; then
-      find "$out/g8/verify" -mindepth 1 -maxdepth 2 -type d \
-        \( -name '*-vite' -o -name '*-vite-cache' -o -name '*-vite-[0-9]*' -o -name '.vite' \) \
-        -prune -exec rm -rf -- {} +
-    fi
-  else
-    rm -rf -- "$out/g8/verify/test-results" "$out/g8/verify/.vite"
-  fi
-}
-
 [[ ! -f $out/flaky.tsv ]] || say "偶发 $(wc -l < "$out/flaky.tsv") 条：$out/flaky.tsv"
 gate_reused_flaky
 if [[ -n $failed ]]; then say "门禁 ${commit:0:12}：失败 $failed"; exit 1; fi

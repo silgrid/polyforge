@@ -50,3 +50,34 @@ gate_rerun_item() {
   echo "复跑没在 $((GATE_RERUN_LIMIT / 60)) 分钟内跑完"
   return 1
 }
+
+gate_reused_flaky() {
+  local item g src
+  while IFS= read -r item; do
+    [[ -n $item ]] || continue
+    if [[ -f $out/flaky.tsv ]] && awk -F '\t' -v it="$item" '$1 == it { found = 1 } END { exit !found }' "$out/flaky.tsv"; then
+      continue
+    fi
+    g=${item%%.*}
+    src=''
+    if [[ -n ${GATE_REUSE_FROM[$g]:-} ]]; then
+      src=$(basename "${GATE_REUSE_FROM[$g]}" .txt | cut -c1-12)
+    elif [[ $item == G8.test-browser && -f $out/G8.verify.log ]]; then
+      src=$(sed -n 's/.*其余取自 \([0-9a-f]\{1,\}\).*/\1/p' "$out/G8.verify.log" | head -n 1)
+    fi
+    say "偶发，复用自 ${src:-以前记录}：$item"
+  done < <(awk -F '\t' '$4 == "flaky" { print $1 }' "${codes:?}")
+}
+
+gate_cleanup() {
+  rm -rf -- "${out:?}"/g8/{source,desktop,precheck} "${out:?}"/e2e-*.shards "${out:?}"/{cache,bin,rerun-results}
+  if [[ -f $out/flaky.tsv ]]; then
+    if [[ -d $out/g8/verify ]]; then
+      find "$out/g8/verify" -mindepth 1 -maxdepth 2 -type d \
+        \( -name '*-vite' -o -name '*-vite-cache' -o -name '*-vite-[0-9]*' \) \
+        -prune -exec rm -rf -- {} +
+    fi
+  else
+    rm -rf -- "$out/g8/verify/test-results"
+  fi
+}

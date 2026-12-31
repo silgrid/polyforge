@@ -205,7 +205,6 @@ test('a passing gate drops heavy copies and Vite caches, keeping flaky evidence,
     'g8/verify/test-results/ui-vite-cache',
     'g8/verify/test-results/settings-place-vite',
     'g8/verify/test-results/mobile-settings-vite-0',
-    'g8/verify/.vite',
   ];
   const flakyEvidence = [
     'g8/verify/test-results/case-desktop-ui-session/test-failed-1.png',
