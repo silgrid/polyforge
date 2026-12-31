@@ -381,7 +381,7 @@ test('收起侧栏 folds the rail to a strip of icons, kept over a reload; 展�
     await expect(page.getByRole('separator', { name: '调整会话导航宽度' })).toHaveCount(0);
     const foot = ['设置', '端口', '终端', '反馈问题', '展开侧栏'];
     const tops: number[] = [];
-    for (const name of ['polyforge', '工作空间', '对话', ...foot]) {
+    for (const name of ['大盘', '工单入口', '记忆', '能力', '工作空间', '对话', ...foot]) {
       const button = rail(page).getByRole('button', { name, exact: true });
       await expect(button).toBeVisible();
       if (foot.includes(name)) await expect(button).toHaveAttribute('title', name);
@@ -391,7 +391,7 @@ test('收起侧栏 folds the rail to a strip of icons, kept over a reload; 展�
     }
     expect(tops).toEqual([...tops].sort((a, b) => a - b));
     expect(Math.abs(tops.at(-1)! - height)).toBeLessThanOrEqual(1);
-    for (const name of ['工单入口', '记忆', '工作流', '智能体', 'AIHub']) await expect(rail(page).getByRole('button', { name, exact: true })).toHaveCount(0);
+    for (const name of ['polyforge', '技能', '工作流', '智能体', 'AIHub']) await expect(rail(page).getByRole('button', { name, exact: true })).toHaveCount(0);
     expect((await page.locator('.shell-topbar').boundingBox())!.x).toBeLessThanOrEqual(62);
   };
   await folded();
@@ -426,4 +426,64 @@ test('the Mac app\'s inset title bar with the rail folded keeps the traffic ligh
   const controls = await toolbar.locator('button:visible, summary:visible').evaluateAll(items => items.map(item => item.getBoundingClientRect().left));
   for (const left of controls) expect(left).toBeGreaterThanOrEqual(78);
   expect((await toolbar.boundingBox())!.height).toBe(42);
+});
+
+test('in a folded rail, clicking an agent inside 工作空间 flyout opens its sessions to the right, keeps the flyout open on hover and menu, and Esc closes layer by layer', async ({ page, request }) => {
+  const now = Date.now();
+  expect((await request.post('/__fixture/reset', {
+    data: {
+      empty: true,
+      backgrounds: [],
+      agents: [{ id: 'review', name: '代码审查', builtin: true }],
+      sessions: [
+        { id: 'r-1', harness: 'claude', name: '审查改动', cwd: '/fixture/work', agent: { id: 'review', name: '代码审查' }, running: true },
+      ],
+      lastMessageAt: { 'r-1': now - 60_000 },
+    },
+  })).ok()).toBe(true);
+
+  await signIn(page);
+  await rail(page).getByRole('button', { name: '收起侧栏', exact: true }).click();
+  const strip = rail(page).locator('.shell-fold-strip');
+  const expected = ['大盘', '工单入口', '记忆', '能力', '工作空间', '对话'];
+  await expect(strip.getByRole('button')).toHaveCount(expected.length);
+  for (const [at, name] of expected.entries()) await expect(strip.getByRole('button').nth(at)).toHaveAccessibleName(name);
+
+  const spacesBtn = strip.getByRole('button', { name: '工作空间', exact: true });
+  await spacesBtn.hover();
+  const flyout = rail(page).getByRole('group', { name: '工作空间', exact: true });
+  await expect(flyout).toBeVisible();
+
+  const agentBtn = flyout.locator('[data-rail-agent="review"]');
+  await agentBtn.click();
+  const pop = page.getByRole('dialog', { name: '代码审查的会话' });
+  await expect(pop).toBeVisible();
+
+  const [flyoutBox, popBox] = await Promise.all([flyout.boundingBox(), pop.boundingBox()]);
+  expect(popBox!.x).toBeGreaterThanOrEqual(flyoutBox!.x + flyoutBox!.width - 1);
+
+  await page.mouse.move(popBox!.x + 40, popBox!.y + 40);
+  await page.waitForTimeout(1000);
+  await expect(flyout).toBeVisible();
+  await expect(pop).toBeVisible();
+
+  await pop.locator('.shell-session-item').first().hover();
+  await pop.locator('summary[aria-label="审查改动 会话菜单"]').click();
+  const menu = pop.getByRole('menu', { name: '审查改动 会话菜单' });
+  await expect(menu).toBeVisible();
+  await expect(flyout).toBeVisible();
+
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeHidden();
+  await expect(pop).toBeVisible();
+  await expect(flyout).toBeVisible();
+
+  await page.keyboard.press('Escape');
+  await expect(pop).toHaveCount(0);
+  await expect(flyout).toBeVisible();
+  await expect(agentBtn).toBeFocused();
+
+  await page.keyboard.press('Escape');
+  await expect(flyout).toHaveCount(0);
+  await expect(spacesBtn).toBeFocused();
 });

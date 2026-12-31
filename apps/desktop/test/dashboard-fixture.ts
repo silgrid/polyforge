@@ -27,11 +27,23 @@ import type {
   UsageRow,
   WorkReply,
 } from '@polyforge/contract';
+import { harnessFacts } from '@polyforge/contract';
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
 const DAY = 24 * HOUR;
 const DEFAULT_NOW = Date.UTC(2026, 11, 31, 6, 6, 0);
+
+const timerNames: Record<string, string> = {
+  duty: '值班汇总',
+  deps: '依赖巡检',
+};
+
+const mainHarnesses: Record<string, Harness> = {
+  'm-shop': 'claude',
+  'm-order': 'claude',
+  'm-ops': 'pi',
+};
 
 export type DashboardFixtureOptions = {
   now?: number;
@@ -82,6 +94,10 @@ export type DashboardApiRequest = {
 
 function bucket15m(at: number): number {
   return Math.floor(at / (15 * MIN)) * (15 * MIN);
+}
+
+function isLiveState(state: RunState | undefined): boolean {
+  return state === 'running' || state === 'awaiting' || state === 'background';
 }
 
 function countByProject<T extends { project?: string }>(items: readonly T[]): Record<string, number> {
@@ -140,16 +156,19 @@ function makeRuns(now: number, since: number): AgentRun[] {
   });
 
   return [
-    row('s-code-live', '结算页支持叠加优惠券', 'claude', byMainShop, now - 34 * MIN, now, 'running', {
-      agent: { id: 'code', name: '写代码' }, model: 'claude-opus-5-5', project: 'team/商城前端', workspace: 'shop-web', worked: 34 * MIN,
+    row('s-code-live', '结算页支持叠加优惠券', 'claude', byMainShop, now - 110 * MIN, now - 12 * MIN, 'awaiting', {
+      agent: { id: 'code', name: '写代码' }, model: 'claude-opus-5-5', project: 'team/商城前端', workspace: 'shop-web', worked: 62 * MIN,
     }),
     row('s-code-await', '退款状态同步慢半拍', 'claude', byMainOrder, now - 52 * MIN, now - 12 * MIN, 'awaiting', {
       agent: { id: 'code', name: '写代码' }, model: 'claude-sonnet-5-5', project: 'team/订单服务', workspace: 'order-api', worked: 40 * MIN,
     }),
+    row('s-deps-wait', '依赖巡检待确认', 'pi', byDeps, now - 5 * HOUR, now - 290 * MIN, 'awaiting', {
+      agent: { id: 'deps', name: '依赖巡检' }, model: 'glm-5.3', project: 'team/商城前端', workspace: 'shop-web', worked: 10 * MIN,
+    }),
     row('s-bg-ops', '日志归档排查', 'pi', byMainOps, now - 28 * MIN, now - 5 * MIN, 'background', {
       agent: { id: 'dig', name: '排查问题' }, model: 'glm-5.3', project: 'team/运维脚本', workspace: 'ops-tools', worked: 23 * MIN,
     }),
-    row('s-rev-done', '搜索结果支持拼音匹配', 'codex', byMainShop, now - 2 * HOUR, now - 95 * MIN, 'done', {
+    row('s-rev-done', '搜索结果支持拼音匹配', 'codex', byMainShop, now - 70 * MIN, now - 45 * MIN, 'done', {
       agent: { id: 'review', name: '代码审查' }, model: 'gpt-5.3-codex', project: 'team/商城前端', workspace: 'shop-web', worked: 25 * MIN,
     }),
     row('s-rate-fail', '订单导出改成后台生成', 'claude', byMainOrder, now - 4 * HOUR, now - 236 * MIN, 'failed', {
@@ -158,7 +177,7 @@ function makeRuns(now: number, since: number): AgentRun[] {
     row('s-quota-fail', '商品详情补上空状态', 'codex', byMainShop, now - 6 * HOUR, now - 357 * MIN, 'failed', {
       agent: { id: 'review', name: '代码审查' }, model: 'gpt-5.3-codex', project: 'team/商城前端', workspace: 'shop-web', worked: 3 * MIN, why: 'quota',
     }),
-    row('s-signin-fail', '值班汇总巡检', 'claude', byDuty, now - 1 * DAY + 2 * HOUR, now - 1 * DAY + 2 * HOUR + 2 * MIN, 'failed', {
+    row('s-signin-fail', '值班汇总巡检', 'claude', byDuty, now - 3 * DAY - 5 * HOUR, now - 3 * DAY - 5 * HOUR + 2 * MIN, 'failed', {
       agent: { id: 'duty', name: '值班看护' }, model: 'claude-sonnet-5-5', project: 'team/运维脚本', workspace: 'ops-tools', worked: 2 * MIN, why: 'signin',
     }),
     row('s-timeout-fail', '依赖巡检升级核对', 'pi', byDeps, now - 2 * DAY, now - 2 * DAY + 35 * MIN, 'failed', {
@@ -203,22 +222,33 @@ function makeRuns(now: number, since: number): AgentRun[] {
   ];
 }
 
-function makeTurns(now: number): TurnRow[] {
-  return [
-    { session: 's-overnight', at: now - 5 * HOUR, end: now - 4 * HOUR, state: 'done' },
-    { session: 's-overnight', at: now - 50 * MIN, state: 'running' },
-    { session: 's-code-live', at: now - 34 * MIN, state: 'running' },
-    { session: 's-code-await', at: now - 52 * MIN, end: now - 12 * MIN, state: 'awaiting' },
-    { session: 's-bg-ops', at: now - 28 * MIN, state: 'background' },
-    { session: 's-rev-done', at: now - 2 * HOUR, end: now - 95 * MIN, state: 'done' },
-    { session: 's-rate-fail', at: now - 4 * HOUR, end: now - 236 * MIN, state: 'failed', why: 'rate' },
-    { session: 's-quota-fail', at: now - 6 * HOUR, end: now - 357 * MIN, state: 'failed', why: 'quota' },
-    { session: 's-signin-fail', at: now - 1 * DAY + 2 * HOUR, end: now - 1 * DAY + 2 * HOUR + 2 * MIN, state: 'failed', why: 'signin' },
-    { session: 's-timeout-fail', at: now - 2 * DAY, end: now - 2 * DAY + 35 * MIN, state: 'failed', why: 'timeout' },
-    { session: 's-other-fail', at: now - 3 * DAY, end: now - 3 * DAY + 9 * MIN, state: 'failed', why: 'other' },
-    { session: 's-stopped', at: now - 1 * DAY - 3 * HOUR, end: now - 1 * DAY - 165 * MIN, state: 'stopped' },
-    { session: 's-broken', at: now - 2 * DAY - 4 * HOUR, state: 'broken' },
-  ];
+function makeTurns(runs: readonly AgentRun[]): TurnRow[] {
+  const turns: TurnRow[] = [];
+  for (const run of runs) {
+    if (run.state === undefined) continue;
+    if (run.session === 's-code-live') {
+      turns.push({ session: run.session, at: run.at, end: run.at + 40 * MIN, state: 'done' });
+      turns.push({ session: run.session, at: run.last - 22 * MIN, end: run.last, state: 'awaiting' });
+      continue;
+    }
+    if (run.session === 's-overnight') {
+      turns.push({ session: run.session, at: run.at + 15 * HOUR, end: run.at + 16 * HOUR, state: 'done' });
+      turns.push({ session: run.session, at: run.last - 50 * MIN, state: 'running' });
+      continue;
+    }
+    if (run.state === 'broken' || run.state === 'running' || run.state === 'background') {
+      turns.push({ session: run.session, at: run.at, state: run.state });
+      continue;
+    }
+    turns.push({
+      session: run.session,
+      at: run.at,
+      end: run.last,
+      state: run.state,
+      ...(run.why ? { why: run.why } : {}),
+    });
+  }
+  return turns;
 }
 
 function makeAccounts(now: number, lowQuota: boolean): QuotaRow[] {
@@ -290,7 +320,7 @@ function makeTasks(now: number, failingTimer: boolean): TaskRun[] {
         { name: '试装', state: 'next' },
         { name: '确认', state: 'next' },
       ],
-      session: 's-bg-ops',
+      session: 's-rel-now',
     },
     {
       id: 'k-deps-wait',
@@ -304,7 +334,7 @@ function makeTasks(now: number, failingTimer: boolean): TaskRun[] {
         { name: '查依赖', at: now - 5 * HOUR, end: now - 290 * MIN, state: 'done' },
         { name: '写结论', at: now - 290 * MIN, state: 'now' },
       ],
-      session: 's-code-await',
+      session: 's-deps-wait',
     },
     {
       id: 'k-night-done',
@@ -404,37 +434,52 @@ function makeTasks(now: number, failingTimer: boolean): TaskRun[] {
       end: at + (failed ? 2 : 8) * MIN,
       state: failed ? 'failed' : 'done',
       ...(failed ? { why: 'signin' as const } : {}),
+      ...(i === 2 ? { session: 's-signin-fail' } : {}),
     });
   }
 
   return tasks.sort((a, b) => b.at - a.at);
 }
 
-function makeLinks(now: number): { nodes: LinkNode[]; starts: LinkStart[]; letters: LinkLetter[] } {
-  const nodes: LinkNode[] = [
-    { id: 'u:me', kind: 'person', name: '你' },
-    { id: 't:duty', kind: 'timer', name: '值班汇总' },
-    { id: 's:m-shop', kind: 'session', name: '商城改版', harness: 'claude' },
-    { id: 's:m-order', kind: 'session', name: '订单提速', harness: 'claude' },
-    { id: 's:m-ops', kind: 'session', name: '日常运维', harness: 'pi' },
-    { id: 'a:code', kind: 'agent', name: '写代码', harness: 'claude' },
-    { id: 'a:review', kind: 'agent', name: '代码审查', harness: 'codex' },
-    { id: 'a:dig', kind: 'agent', name: '排查问题', harness: 'pi' },
-    { id: 'a:duty', kind: 'agent', name: '值班看护', harness: 'claude' },
-  ];
-  const starts: LinkStart[] = [
-    { from: 's:m-shop', to: 'a:code', session: 's-code-live', at: now - 34 * MIN, project: 'team/商城前端', live: true },
-    { from: 's:m-order', to: 'a:code', session: 's-code-await', at: now - 52 * MIN, project: 'team/订单服务', live: true },
-    { from: 's:m-ops', to: 'a:dig', session: 's-bg-ops', at: now - 28 * MIN, project: 'team/运维脚本', live: true },
-    { from: 's:m-shop', to: 'a:review', session: 's-rev-done', at: now - 2 * HOUR, project: 'team/商城前端' },
-    { from: 't:duty', to: 'a:duty', session: 's-signin-fail', at: now - 1 * DAY + 2 * HOUR, project: 'team/运维脚本' },
-    { from: 'u:me', to: 'a:dig', session: 's-noproject', at: now - 7 * HOUR },
-  ];
+function fromNodeOf(by: StartedBy): LinkNode {
+  if (by.kind === 'user') return { id: 'p:me', kind: 'person', name: '你' };
+  if (by.kind === 'timer') {
+    return { id: `t:${by.timer!}`, kind: 'timer', name: timerNames[by.timer!]! };
+  }
+  const harness = mainHarnesses[by.session];
+  return { id: `s:${by.session}`, kind: 'session', name: by.title, ...(harness ? { harness } : {}) };
+}
+
+function toNodeOf(run: AgentRun): LinkNode {
+  if (run.agent) return { id: `a:${run.agent.id}`, kind: 'agent', name: run.agent.name, harness: run.harness };
+  return { id: `a:adhoc-${run.harness}`, kind: 'agent', name: `临时开的 ${harnessFacts[run.harness].displayName}`, harness: run.harness };
+}
+
+function makeLinks(runs: readonly AgentRun[], now: number): { nodes: LinkNode[]; starts: LinkStart[]; letters: LinkLetter[] } {
+  const nodesById = new Map<string, LinkNode>();
+  const addNode = (node: LinkNode) => {
+    if (!nodesById.has(node.id)) nodesById.set(node.id, node);
+  };
+  const starts: LinkStart[] = [];
+  for (const run of runs) {
+    const from = fromNodeOf(run.by);
+    const to = toNodeOf(run);
+    addNode(from);
+    addNode(to);
+    starts.push({
+      from: from.id,
+      to: to.id,
+      session: run.session,
+      at: run.at,
+      ...(run.project ? { project: run.project } : {}),
+      ...(isLiveState(run.state) ? { live: true as const } : {}),
+    });
+  }
   const letters: LinkLetter[] = [
     { from: 's:m-shop', to: 's:m-order', at: now - 15 * MIN, session: 'm-shop', project: 'team/商城前端', wi: 'wi_501' },
     { from: 's:m-order', to: 's:m-ops', at: now - 3 * HOUR, session: 'm-order', project: 'team/订单服务' },
   ];
-  return { nodes, starts, letters };
+  return { nodes: [...nodesById.values()], starts, letters };
 }
 
 function makeTeamHub(now: number, since: number, options: DashboardFixtureOptions): DashboardHubFixture {
@@ -617,25 +662,37 @@ function makeWorkAndTrails(now: number): { work: TicketWork[]; trails: Record<st
         { name: '方案', state: 'done' },
         { name: '写代码', state: 'done' },
         { name: '审查', state: 'now' },
-        { name: '验收', state: 'failed' },
+        { name: '合入', state: 'next' },
       ],
       moved: now - 25 * HOUR,
       rounds: 3,
       returned: 1,
-      sessions: [
-        { session: 's-overnight', name: '写代码', harness: 'claude', at: now - 26 * HOUR, step: '写代码', live: true },
-      ],
+      sessions: [],
     },
     {
       hub: 'team',
       wi: 'wi_503',
       main: { session: 'm-shop', title: '商城改版' },
-      moved: now - 23 * HOUR,
+      moved: now - 45 * MIN,
       rounds: 1,
       returned: 0,
       sessions: [
-        { session: 's-rev-done', name: '代码审查', harness: 'codex', at: now - 24 * HOUR },
+        { session: 's-rev-done', name: '代码审查', harness: 'codex', at: now - 55 * MIN },
       ],
+    },
+    {
+      hub: 'team',
+      wi: 'wi_508',
+      steps: [
+        { name: '排查', state: 'done' },
+        { name: '写代码', state: 'done' },
+        { name: '审查', state: 'failed' },
+        { name: '合入', state: 'next' },
+      ],
+      moved: now - 5 * DAY,
+      rounds: 1,
+      returned: 0,
+      sessions: [],
     },
   ];
 
@@ -653,8 +710,8 @@ function makeWorkAndTrails(now: number): { work: TicketWork[]; trails: Record<st
           session: 's-rev-done', harness: 'codex', step: '审查', round: 1, state: 'done', text: '边界条件缺测试',
         },
         {
-          at: now - 34 * MIN, kind: 'start', from: '商城改版', to: '写代码',
-          session: 's-code-live', harness: 'claude', step: '写代码', round: 2, state: 'running',
+          at: now - 34 * MIN, end: now - 12 * MIN, kind: 'start', from: '商城改版', to: '写代码',
+          session: 's-code-live', harness: 'claude', step: '写代码', round: 2, state: 'awaiting',
         },
         { at: now - 12 * MIN, kind: 'wait', from: '写代码', session: 's-code-live', text: '优惠券和满减同时命中时，先算哪个？' },
       ],
@@ -688,7 +745,7 @@ function makeUsage(now: number): UsageSample[] {
       cacheWrite: 24_000,
     },
     {
-      at: now - 3 * HOUR,
+      at: now - 50 * MIN,
       session: 's-rev-done',
       title: '搜索结果支持拼音匹配',
       harness: 'codex',
@@ -703,7 +760,7 @@ function makeUsage(now: number): UsageSample[] {
       cacheWrite: 8_200,
     },
     {
-      at: now - 5 * HOUR,
+      at: now - 280 * MIN,
       session: 's-adhoc',
       title: '临时开的 Codex',
       harness: 'codex',
@@ -717,7 +774,7 @@ function makeUsage(now: number): UsageSample[] {
       cacheWrite: 3_500,
     },
     {
-      at: now - 7 * HOUR,
+      at: now - 405 * MIN,
       session: 's-noproject',
       title: '跨项目排查',
       harness: 'claude',
@@ -731,7 +788,7 @@ function makeUsage(now: number): UsageSample[] {
       cacheWrite: 5_000,
     },
     {
-      at: now - 1 * DAY,
+      at: now - 75 * MIN,
       session: 'step-501-code',
       title: '写代码步骤',
       harness: 'claude',
@@ -747,7 +804,7 @@ function makeUsage(now: number): UsageSample[] {
       cacheWrite: 16_000,
     },
     {
-      at: now - 2 * DAY,
+      at: now - 25 * HOUR,
       session: 'butler-502',
       title: '订单服务#502 管家',
       harness: 'pi',
@@ -763,7 +820,7 @@ function makeUsage(now: number): UsageSample[] {
       cacheWrite: 2_100,
     },
     {
-      at: now - 4 * DAY,
+      at: now - 4 * DAY + 18 * MIN,
       session: 's-gone',
       title: '已删的会话',
       harness: 'codex',
@@ -784,14 +841,15 @@ function makeUsage(now: number): UsageSample[] {
 export function buildDashboardFixture(options: DashboardFixtureOptions = {}): DashboardFixture {
   const now = options.now ?? DEFAULT_NOW;
   const since = now - 13 * DAY;
-  const { nodes, starts, letters } = makeLinks(now);
+  const runs = makeRuns(now, since);
+  const { nodes, starts, letters } = makeLinks(runs, now);
   const { work, trails } = makeWorkAndTrails(now);
   return {
     now,
     since,
     hubs: [makeTeamHub(now, since, options), makeOutHub(now, since, options), makeOwnHub(now)],
-    runs: makeRuns(now, since),
-    turns: makeTurns(now),
+    runs,
+    turns: makeTurns(runs),
     accounts: makeAccounts(now, Boolean(options.lowQuota)),
     tasks: makeTasks(now, Boolean(options.failingTimer)),
     nodes,
@@ -872,17 +930,7 @@ export function dashboardTicketsReply(
   fixture: DashboardFixture,
   query: { profile: string; from?: number; to?: number; before?: number; scope?: 'mine' | 'team' },
 ): TicketsReply {
-  const hub = fixture.hubs.find(item => item.id === query.profile);
-  if (!hub) {
-    return {
-      profile: query.profile,
-      people: {},
-      projects: [],
-      tickets: [],
-      before: {},
-      issue: { reason: 'unavailable', error: '未知 AIHub。' },
-    };
-  }
+  const hub = fixture.hubs.find(item => item.id === query.profile)!;
   if (hub.issue) {
     return { profile: hub.id, people: {}, projects: [], tickets: [], before: {}, issue: hub.issue };
   }
@@ -927,16 +975,7 @@ export function dashboardTeamReply(
   fixture: DashboardFixture,
   query: { profile: string; from?: number; to?: number },
 ): TeamReply {
-  const hub = fixture.hubs.find(item => item.id === query.profile);
-  if (!hub) {
-    return {
-      people: [],
-      nodes: [],
-      starts: [],
-      letters: [],
-      issue: { reason: 'unavailable', error: '未知 AIHub。' },
-    };
-  }
+  const hub = fixture.hubs.find(item => item.id === query.profile)!;
   if (hub.issue) {
     return { people: [], nodes: [], starts: [], letters: [], issue: hub.issue };
   }
@@ -971,9 +1010,7 @@ export function dashboardUsageReply(fixture: DashboardFixture, boundaries: reado
 
 function numParam(url: URL, name: string): number | undefined {
   const raw = url.searchParams.get(name);
-  if (raw === null || raw === '') return undefined;
-  const parsed = Number(raw);
-  return Number.isFinite(parsed) ? parsed : undefined;
+  return raw ? Number(raw) : undefined;
 }
 
 export async function routeDashboardFixture(page: Page, fixture: DashboardFixture): Promise<DashboardApiRequest[]> {

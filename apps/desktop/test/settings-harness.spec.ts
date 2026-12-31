@@ -383,58 +383,21 @@ test('Antigravity defaults hide the separate Effort row and its models reach the
   await expect(picker.getByRole('checkbox', { name: /Gemini 4 Neon Low/ })).toBeVisible();
 });
 
-test('paired device: Antigravity mounts and switches with zero account/sign-in/install/update requests of it, Pi stays usable', async ({ page, context }) => {
+test('a paired phone sees the Antigravity sign-in and can sign out and update it', async ({ page, context }) => {
   expect((await page.request.post('/__fixture/reset', { data: { harnesses: {
     pi: { state: 'ready', version: '1.0.0' }, claude: { state: 'ready', version: '2.0.0' },
     antigravity: { state: 'ready', version: '1.6.1' } } } })).ok()).toBe(true);
   await page.goto('/');
   await context.addCookies([{ name: 'pi_web_session', value: 'fixture.token', url: new URL(page.url()).origin }]);
-  let offline = false;
-  await page.route('**/api/web-auth', route => route.request().method() === 'GET' && !offline
+  await page.route('**/api/web-auth', route => route.request().method() === 'GET'
     ? route.fulfill({ json: { enabled: true, authenticated: true, device: { id: 'device-1', name: 'Phone' } } }) : route.fallback());
-  const forbidden: string[] = [];
-  await page.route(url => /^\/api\/settings\/accounts\/antigravity(\/|$)/.test(url.pathname), route => {
-    forbidden.push(`${route.request().method()} ${new URL(route.request().url()).pathname}`);
-    return route.fulfill({ json: accounts(false) });
-  });
-  await page.route(url => url.pathname === '/api/harnesses', route => {
-    if (route.request().method() === 'POST') forbidden.push(`POST /api/harnesses ${route.request().postData()}`);
-    return route.fallback();
-  });
-  const mount = async () => {
-    await page.reload();
-    await expect(page.getByRole('heading', { name: '选择会话', exact: true })).toBeVisible();
-    await page.getByRole('button', { name: '设置', exact: true }).click();
-    await goToSettings(page, 'Harness');
-  };
-  await mount();
+  await page.route('**/api/settings/accounts/antigravity', route => route.fulfill({ json: accounts(true) }));
+  await page.reload();
+  await page.getByRole('button', { name: '设置', exact: true }).click();
+  await goToSettings(page, 'Harness');
   await harnessButton(page, 'Antigravity').click();
-  await expect(detail(page).getByRole('region', { name: '授权状态（登录）', exact: true }))
-    .toContainText('请在主机电脑上操作 Antigravity 登录');
-  await expect(detail(page).getByRole('button', { name: /更新到最新版|初始化 Antigravity/ })).toHaveCount(0);
-  await harnessButton(page, 'Pi').click();
+  const login = detail(page).getByRole('region', { name: 'Antigravity 登录', exact: true });
+  await expect(login.getByRole('status').first()).toHaveText('已登录');
+  await expect(login.getByRole('button', { name: '重新登录', exact: true })).toBeEnabled();
   await expect(detail(page).getByRole('button', { name: '更新到最新版', exact: true })).toBeEnabled();
-  await harnessButton(page, 'Antigravity').click();
-  await settings(page).getByRole('button', { name: '关闭设置', exact: true }).click();
-  await mount();
-  await harnessButton(page, 'Antigravity').click();
-  await expect(detail(page).getByRole('region', { name: '授权状态（登录）', exact: true }))
-    .toContainText('请在主机电脑上操作 Antigravity 登录');
-  offline = true;
-  expect((await page.request.post('/__fixture/outage', { data: { offline: true } })).ok()).toBe(true);
-  await pageRefresh(page).click();
-  await expect.poll(async () => (await (await page.request.get('/__fixture/outage')).json()).rejected)
-    .toContain('GET /api/harnesses');
-  await expect(detail(page).getByText('无法读取 Harness 安装状态。')).toBeVisible();
-  await expect(page.locator('.connection-bar[data-phase="down"]')).toContainText('网络断开，正在重连…', { timeout: 12_000 });
-  offline = false;
-  expect((await page.request.post('/__fixture/outage', { data: { offline: false } })).ok()).toBe(true);
-  await expect(page.locator('.connection-bar[data-phase="restored"]')).toContainText('已重新连接', { timeout: 10_000 });
-  await expect(pageRefresh(page)).toBeEnabled({ timeout: 10_000 });
-  await pageRefresh(page).click();
-  await expect(detail(page).getByText('无法读取 Harness 安装状态。')).toHaveCount(0);
-  await expect(pageRefresh(page)).not.toHaveAttribute('aria-busy', 'true');
-  await expect(detail(page).getByRole('region', { name: '授权状态（登录）', exact: true }))
-    .toContainText('请在主机电脑上操作 Antigravity 登录');
-  expect(forbidden).toEqual([]);
 });

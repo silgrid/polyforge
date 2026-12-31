@@ -193,7 +193,7 @@ test('tick write errors, startup resume errors and submission callback errors ar
   mkdirSync(roFile);
   await assert.doesNotReject(() => roTimers.tick(due + 5_000));
   assert.equal(opened.length, 0);
-  assert.ok(logged.some(line => line.includes('agent-timers')));
+  assert.ok(logged.some(line => line.includes('agent-timers') && line.includes('rename') && line.includes('file exists')));
 
   rmSync(roFile, { recursive: true });
   writeFileSync(roFile, initialJson);

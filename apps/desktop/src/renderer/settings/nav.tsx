@@ -89,11 +89,11 @@ export const settingsNav: readonly SettingsNavGroup[] = [
     { id: 'models', label: 'Harness', icon: 'spark', scope: 'host', keep: true, summary: harnessSummary,
       detail: target => Boolean(target.harness),
       read: props => ({ loading: props.settingsLoading, error: props.settingsError }),
-      render: ({ props, active, target, navigate }) => <SettingsModels key={`${props.workstation?.id ?? ''}-${connected(props)}-${Boolean(props.device)}`}
+      render: ({ props, active, target, navigate }) => <SettingsModels key={`${props.workstation?.id ?? ''}-${connected(props)}`}
         props={props} active={active} harness={target.harness} place={target}
         onOpenDefaultChain={() => navigate('workstation', { section: 'default-chain' })}
         accountPanel={(harness, onAuthenticated, shown, revision, connections) => <HarnessAccount harness={harness} active={active && shown}
-          revision={revision} connections={connections} connected={connected(props)} device={Boolean(props.device)} onAuthenticated={onAuthenticated} />} /> },
+          revision={revision} connections={connections} connected={connected(props)} onAuthenticated={onAuthenticated} />} /> },
   ] },
   { id: 'aihub', title: 'AIHub', pages: [
     { id: 'cells', label: '连接', icon: 'grid', mount: 'aihub', scope: 'host', read: cellsRead, notices: cellsNotices, summary: cellsSummary,
