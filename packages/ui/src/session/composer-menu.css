@@ -135,7 +135,7 @@
   white-space: nowrap;
 }
 
-.composer-menu-file {
+.composer-menu-file, .composer-menu-agent {
   display: flex;
   flex: 1;
   align-items: center;
@@ -144,14 +144,6 @@
 }
 
 .composer-menu-file > .composer-menu-name { flex: none; max-width: 70%; }
-
-.composer-menu-agent {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-}
 
 .composer-menu-agent > .composer-menu-name {
   flex: none;

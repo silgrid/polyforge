@@ -75,17 +75,21 @@ test('named agents and sessions go along together, read back as their labels and
   const rows = ['［提到的智能体］',
     '- 代码审查，智能体编号 review：派它用 `pf agent start --agent review --text "任务"`；写进提示词或工作流时也写这个编号。'].join('\n');
   assert.equal(composeMessage('让 @代码审查 看一遍', [], [], agents.slice(0, 1)), `让 @代码审查 看一遍\n\n${rows}`);
-  for (const typed of ['', '让 @代码审查 看一遍']) for (const to of [[], mentions]) for (const references of [[], [memory]]) {
-    const text = composeMessage(typed, [], references, [...agents, ...to]);
-    const name = JSON.stringify([typed, to.length, references.length]);
-    const { draft, ...appended } = splitLetter(text);
-    assert.equal(draft, typed, name);
-    assert.deepEqual(appended.mentions, [...to, ...agents], name);
-    assert.equal(composeMessage(draft, [], appended.references ?? [], appended.mentions), text, name);
-    const titles = splitAppended(text).cards.map(({ title }) => title);
-    assert.deepEqual(titles, [...to.length ? ['要联系的会话 · 登录（二）（张三 · pf-dev）、部署（本机）'] : [],
-      '提到的智能体 · 代码审查、整理（发布）说明', ...references.length ? [`记忆 · ${memory.title}`] : []], name);
-    assert.equal(ownWords(text), typed || titles[0], name);
+  for (const typed of ['', '让 @代码审查 看一遍']) {
+    for (const to of [[], mentions]) {
+      for (const references of [[], [memory]]) {
+        const text = composeMessage(typed, [], references, [...agents, ...to]);
+        const name = JSON.stringify([typed, to.length, references.length]);
+        const { draft, ...appended } = splitLetter(text);
+        assert.equal(draft, typed, name);
+        assert.deepEqual(appended.mentions, [...to, ...agents], name);
+        assert.equal(composeMessage(draft, [], appended.references ?? [], appended.mentions), text, name);
+        const titles = splitAppended(text).cards.map(({ title }) => title);
+        assert.deepEqual(titles, [...to.length ? ['要联系的会话 · 登录（二）（张三 · pf-dev）、部署（本机）'] : [],
+          '提到的智能体 · 代码审查、整理（发布）说明', ...references.length ? [`记忆 · ${memory.title}`] : []], name);
+        assert.equal(ownWords(text), typed || titles[0], name);
+      }
+    }
   }
 });
 

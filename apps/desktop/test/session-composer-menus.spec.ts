@@ -2,7 +2,7 @@
 import { test } from '@playwright/test';
 import {
   checkCompactGuards, checkComposingKeys, checkEditedDraft, checkFileMenu, checkPaletteWithoutHostList, checkCommandlessPalette, checkSlashPalette,
-  checkAgentMention, checkAgentsRefused, checkMentionArrows, checkMentionColumns, checkMentionGroups, checkMentionLeftOut, checkMentionMark, checkMentionOnce, checkMentionRemoved, checkMentionRestored, checkMentionSearch, checkMentionSent, checkMentionStarted,
+  checkAgentMention, checkAgentsRefused, checkAnsweringFileMenu, checkMentionArrows, checkMentionColumns, checkMentionGroups, checkMentionLeftOut, checkMentionMark, checkMentionOnce, checkMentionRemoved, checkMentionRestored, checkMentionSearch, checkMentionSent, checkMentionStarted,
   checkMentionWithoutAihub, checkTruncatedIndex,
 } from './composer-menus.ts';
 
@@ -46,6 +46,10 @@ test('the menu has two columns from 420 px and one below', async ({ page, reques
 
 test('a group lists five in two columns and three in one, and … adds five', async ({ page, request }, info) => {
   await checkMentionGroups(page, request, 'keys', info);
+});
+
+test('when answering on a wide screen, the one-column file menu starts with three rows', async ({ page }) => {
+  await checkAnsweringFileMenu(page);
 });
 
 test('the arrow keys go down one column and on to the other', async ({ page, request }) => {

@@ -5,6 +5,7 @@ import { createDirectory } from '@polyforge/messaging';
 import { localPages } from '../../station/src/faces/local.ts';
 import type { PageCall } from '../../station/src/faces/page.ts';
 import { idlePlaceholder, openComposerSession, text } from './composer-layout.ts';
+import { at, cardOf, composer as conversationComposer, openPane, world } from './run-world.ts';
 
 export type Kind = 'keys' | 'touch';
 const box = (page: Page) => page.getByRole('textbox', { name: '消息', exact: true });
@@ -419,12 +420,19 @@ async function openMentions(page: Page, request: APIRequestContext, words = '@')
   return asked;
 }
 
+const oneColumn = ['本机会话', '智能体', '文件 · 20 个匹配项', '其他主机'];
+const twoColumns = [['本机会话', '其他主机'], ['智能体', '文件 · 20 个匹配项']];
+
 export async function checkMentionGroups(page: Page, request: APIRequestContext, kind: Kind, info: TestInfo) {
   const asked = await openMentions(page, request, '问一下 @');
   const [here, there, agents, files] = [group(page, '本机会话'), group(page, '其他主机'), group(page, '智能体'), group(page, '文件')];
   const first = firstRows(kind);
   for (const list of [here, there, agents, files]) await expect(list.locator('.composer-menu-name')).toHaveCount(first);
   await checkPlaced(page, fileMenu(page));
+  if (kind === 'touch') {
+    await expect(fileMenu(page).locator('.composer-menu-column')).toHaveCount(1);
+    await expect(groupTitles(page)).toHaveText(oneColumn);
+  }
   await expect(fileMenu(page).getByRole('status')).toHaveText('文件 · 20 个匹配项');
   expect(await names(here)).toEqual(['#640 的票管家', '登录 "改造"', `第一行 ${'长'.repeat(36)}`, '旧会话 1', '旧会话 2'].slice(0, first));
   expect(await names(there)).toEqual(['部署', '登录改造', '登录改造', '#652 的票管家', '远处 1'].slice(0, first));
@@ -455,9 +463,6 @@ export async function checkMentionGroups(page: Page, request: APIRequestContext,
   await page.screenshot({ path: info.outputPath(`mention-more-${width}.png`), animations: 'disabled' });
   expect(asked).toEqual([{ q: null, after: null, session: 'seed-pi' }, { q: null, after: '8', session: 'seed-pi' }]);
 }
-
-const oneColumn = ['本机会话', '智能体', '文件 · 20 个匹配项', '其他主机'];
-const twoColumns = [['本机会话', '其他主机'], ['智能体', '文件 · 20 个匹配项']];
 
 export async function checkMentionColumns(page: Page, request: APIRequestContext, info: TestInfo) {
   await openMentions(page, request);
@@ -637,22 +642,58 @@ export async function checkMentionSearch(page: Page, request: APIRequestContext,
   await expect(fileMenu(page)).toHaveCount(0);
 }
 
+export async function checkAnsweringFileMenu(page: Page) {
+  await openPane(page, world({ wi: 'wi_a', waiting: true,
+    pending: [{ id: 'q1', at: at(1), slug: 'wi_a', title: '这份周报按什么排？', options: [] }] }));
+  await cardOf(page, 'polyforge#500').click();
+  const message = conversationComposer(page);
+  await expect(message).toBeEnabled();
+  await message.pressSequentially('@');
+  const menu = fileMenu(page);
+  await checkPlaced(page, menu);
+  expect((await menu.boundingBox())!.width).toBeGreaterThanOrEqual(420);
+  await expect(menu.locator('.composer-menu-column')).toHaveCount(1);
+  await expect(menu.getByRole('status')).toHaveText('文件 · 11 个匹配项');
+  await expect(menu.locator('.composer-menu-name')).toHaveCount(3);
+  await more(menu).click();
+  await expect(menu.locator('.composer-menu-name')).toHaveCount(8);
+}
+
 export async function checkMentionMark(page: Page, request: APIRequestContext) {
   await openComposerSession(page, request);
-  let release = () => {};
-  const held = new Promise<void>(resolve => { release = resolve; });
+  let releaseEmpty = () => {};
+  const heldEmpty = new Promise<void>(resolve => { releaseEmpty = resolve; });
+  let releaseChat = () => {};
+  const heldChat = new Promise<void>(resolve => { releaseChat = resolve; });
   await routeSessions(page, async search => {
+    if (!search.get('q')) {
+      await heldEmpty;
+      return { json: { agents: [remote(0, '部署')], me: 'u_me' } };
+    }
     if (search.get('q') !== 'chat') return undefined;
-    await held;
+    await heldChat;
     return { json: { agents: [remote(1, 'chat 会话')], me: 'u_me' } };
   });
-  await box(page).pressSequentially('@chat');
+  await page.route(/\/api\/local-agents(\?|$)/, route => route.fulfill({ json: { agents: [] } }));
+  await page.route('**/api/sessions/seed-pi/agents', route => route.fulfill({ json: { agents: [hostAgents[1]!] } }));
+
+  const message = box(page);
+  await message.pressSequentially('@');
+  await expect(chosen(fileMenu(page))).toHaveText('代码审查', slow);
+  releaseEmpty();
+  await expect(group(page, '其他主机').locator('.composer-menu-name')).toHaveText(['部署'], slow);
+  await expect(chosen(fileMenu(page))).toHaveText('代码审查');
+  await page.keyboard.press('Enter');
+  await expect(message).toHaveValue('@代码审查 ');
+
+  await message.fill('');
+  await message.pressSequentially('@chat');
   await expect(chosen(fileMenu(page))).toHaveText('ChatInput.tsx', slow);
-  release();
+  releaseChat();
   await expect(group(page, '其他主机').locator('.composer-menu-name')).toHaveText(['chat 会话'], slow);
   await expect(chosen(fileMenu(page))).toHaveText('ChatInput.tsx');
   await page.keyboard.press('Enter');
-  await expect(box(page)).toHaveValue('@src/components/ChatInput.tsx ');
+  await expect(message).toHaveValue('@src/components/ChatInput.tsx ');
 }
 
 export async function checkMentionWithoutAihub(page: Page, request: APIRequestContext, info: TestInfo) {

@@ -90,7 +90,9 @@ export function useComposerMenus({ transport, connectionKey, sessionId, draft, i
     [kind, index.value, at?.query]);
   const sessions = useMentionSearch(sessionId, mention && kind === 'at' ? at?.query : undefined);
   useEffect(() => setAdded(nothingAdded), [token, kind]);
-  const limit = (group: AtGroup) => (wide ? 5 : 3) + added[group];
+  const columns = !mention ? filesAlone : wide ? twoColumns : oneColumn;
+  const twoColumned = columns.length === 2;
+  const limit = (group: AtGroup) => (twoColumned ? 5 : 3) + added[group];
   function page<T>(group: AtGroup, rows: readonly T[], option: (row: T) => Option, next?: string): Option[] {
     const listed = rows.slice(0, limit(group)).map(option);
     const hasMore = rows.length > listed.length || next;
@@ -103,13 +105,13 @@ export function useComposerMenus({ transport, connectionKey, sessionId, draft, i
     agents: page('agents', sessions.agents.rows, agent => ({ key: `a:${agent.agent}`, agent })),
     files: page('files', files, file => ({ key: `${file.isDir ? 'd' : 'f'}:${file.path}`, file })),
   };
-  const columns = !mention ? filesAlone : wide ? twoColumns : oneColumn;
   const options: Option[] = groups ? columns.flat().flatMap(group => groups[group])
     : palette?.ordered.map(command => ({ key: `${command.source}:${command.name}`, command })) ?? [];
   const count = options.length;
   const marked = active.token === token ? options.findIndex(option => option.key === active.key) : -1;
   const current = Math.max(0, marked);
-  const first = at?.query && marked < 0 ? options[0]?.key : undefined;
+  const localReady = !mention || (!sessions.local.loading && !sessions.agents.loading);
+  const first = kind === 'at' && marked < 0 && localReady ? options[0]?.key : undefined;
   useEffect(() => {
     if (first !== undefined) setActive({ token: token!, key: first });
   }, [first, token]);
@@ -238,7 +240,7 @@ export function useComposerMenus({ transport, connectionKey, sessionId, draft, i
 
   const button = (option: Option, children: ReactNode, label?: string) => <button key={option.key} type="button" role="option"
     aria-selected={option.key === options[current].key} aria-label={label} tabIndex={-1}
-    onMouseDown={event => event.preventDefault()} onMouseEnter={() => setActive({ token: token!, key: option.key })}
+    onMouseDown={event => event.preventDefault()} onMouseEnter={() => { if (!phone) setActive({ token: token!, key: option.key }); }}
     onClick={() => choose(option, 'tap')}>{children}</button>;
 
   let menu: ReactNode = null;
@@ -275,7 +277,6 @@ export function useComposerMenus({ transport, connectionKey, sessionId, draft, i
       agents: { label: '智能体', note: sessionNote(sessions.agents, '没有匹配的智能体。') },
       files: { label: '文件', title, note: fileNote },
     };
-    const twoColumned = columns.length === 2;
     menu = <div ref={popup} popover="manual" className="composer-menu" data-menu="at" data-columns={columns.length}>
       <div className="composer-menu-head">{mention ? <span>会话、智能体和文件</span> : title}
         <span className="composer-menu-keys" aria-hidden="true">{twoColumned ? '↑↓ ←→ · Enter' : 'Tab / Enter'}</span></div>
