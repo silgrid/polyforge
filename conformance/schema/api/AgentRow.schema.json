@@ -2,6 +2,9 @@
   "$id": "https://polyforge.invalid/conformance/schema/api/AgentRow.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "properties": {
+    "agent": {
+      "type": "string"
+    },
     "auto_name": {
       "type": "string"
     },
@@ -20,6 +23,9 @@
     "name": {
       "type": "string"
     },
+    "project": {
+      "type": "string"
+    },
     "projects": {
       "items": {
         "type": "string"
@@ -31,6 +37,12 @@
     },
     "public": {
       "type": "boolean"
+    },
+    "started_at": {
+      "type": "string"
+    },
+    "starter": {
+      "type": "string"
     }
   },
   "required": [

@@ -1,3 +1,6 @@
+import { harnessFacts, isCandidateHarness } from '@polyforge/contract';
+import type { RowLive } from '@polyforge/contract';
+
 const units = ['KB', 'MB', 'GB', 'TB'] as const;
 
 export function formatBytes(bytes: number): string {
@@ -45,4 +48,12 @@ export function formatDuration(ms: number, coarse = false): string {
 export function countdown(ms: number): string {
   const total = Math.max(0, Math.ceil(ms / 1000));
   return `${Math.floor(total / 60)}:${pad(total % 60)}`;
+}
+
+export function modelText(live: Pick<RowLive, 'harness' | 'model'> | undefined): string | undefined {
+  if (!live?.harness && !live?.model) return;
+  const harness = live.harness
+    ? isCandidateHarness(live.harness) ? harnessFacts[live.harness].displayName : live.harness
+    : '';
+  return live.model ? [harness, live.model].filter(Boolean).join(' · ') : `${harness} · 默认模型`;
 }

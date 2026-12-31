@@ -1,0 +1,33 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/api/DashboardStart.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "at": {
+      "type": "string"
+    },
+    "count": {
+      "type": "integer"
+    },
+    "from": {
+      "type": "string"
+    },
+    "person": {
+      "type": "string"
+    },
+    "project": {
+      "type": "string"
+    },
+    "to": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "at",
+    "count",
+    "from",
+    "person",
+    "to"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/api.DashboardStart",
+  "type": "object"
+}
