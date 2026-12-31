@@ -158,6 +158,41 @@
 
 .agents-detail.pf-inline-scope textarea.agents-prompt { min-height: 7lh; padding: 10px 12px; max-height: 60dvh; font-size: calc(13px * var(--pf-ui-scale, 1)); line-height: 1.65; field-sizing: content; }
 
+.agents-timer-block { display: grid; gap: 8px; padding-top: 4px; min-width: 0; }
+.agents-timer-note { margin: 0; padding: 8px 10px; border-radius: var(--r8); background: var(--sub); color: var(--dim); font-size: calc(12px * var(--pf-ui-scale, 1)); line-height: 1.5; overflow-wrap: anywhere; }
+.agents-timer-note[data-tone='amber'] { background: var(--amber-bg); color: var(--text); }
+.agents-timers { margin: 0; padding: 0; list-style: none; border: var(--hair) solid var(--line); border-radius: var(--r8); background: var(--surface); overflow: hidden; }
+.agents-timers > li { display: grid; gap: 2px; min-width: 0; padding: 8px 10px; }
+.agents-timers > li + li { border-top: var(--hair) solid var(--line); }
+.agents-timers > li[data-paused='true'] :is(.agents-timer-main, .agents-timer-what) { color: var(--muted); }
+.agents-timer-main { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: 0; font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium); line-height: 1.4; overflow-wrap: anywhere; }
+.agents-timer-what { margin: 0; color: var(--dim); font-size: calc(12px * var(--pf-ui-scale, 1)); line-height: 1.45; overflow-wrap: anywhere; }
+.agents-timer-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; min-width: 0; margin-top: 2px; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); line-height: 1.5; }
+.agents-timer-meta > span { min-width: 0; overflow-wrap: anywhere; }
+.agents-timer-link { display: inline; padding: 0; border: 0; background: none; color: var(--blue); font: inherit; text-align: start; cursor: pointer; overflow-wrap: anywhere; }
+.agents-timer-link:hover { text-decoration: underline; }
+.agents-timer-link:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; border-radius: var(--r4); }
+.agents-timer-skip { color: var(--amber); }
+.agents-timer-ops { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin-inline-start: -10px; margin-top: 1px; }
+.agents-timer-empty { margin: 0; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
+
+.timer-form { display: grid; gap: 12px; min-width: 0; }
+.timer-form .desktop-field { display: grid; gap: 5px; min-width: 0; }
+.timer-form .desktop-field-label { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--dim); font-size: calc(12px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium); }
+.timer-form .pf-inline-segments { display: flex; width: 100%; }
+.timer-form .pf-inline-segments > button { flex: 1 1 0; padding-inline: 8px; }
+.timer-weekdays { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.timer-weekdays > button { min-height: calc(32px * var(--pf-ui-scale, 1)); padding: 0; border: var(--hair) solid var(--line); border-radius: var(--r6); background: var(--surface); color: var(--dim); font: inherit; font-size: calc(12px * var(--pf-ui-scale, 1)); cursor: pointer; }
+.timer-weekdays > button:hover { background: var(--hover); }
+.timer-weekdays > button[aria-pressed='true'] { border-color: var(--blue); background: var(--blue-bg); color: var(--blue); font-weight: var(--pf-ui-medium); }
+.timer-weekdays > button:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
+.timer-time-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 0; }
+.timer-time-group { display: inline-flex; align-items: center; gap: 5px; }
+.timer-time-row select.pf-inline-select { width: auto; min-width: 66px; flex: none; padding-inline: 8px 24px; }
+.timer-time-unit { color: var(--muted); font-size: calc(13px * var(--pf-ui-scale, 1)); }
+.timer-prompt-reset { margin-block: -4px; }
+.timer-form textarea.pf-inline-input { min-height: 4.5lh; padding: 8px 10px; line-height: 1.55; }
+
 @container agents (max-width: 759px) {
   .agents-back.desktop-button { display: inline-flex; }
   .agents-layout:not([data-detail]) > .agents-detail { display: none; }
@@ -175,6 +210,8 @@
   .agents-openings > div { grid-template-columns: minmax(0, 1fr) var(--phone-tap); }
   .agents-openings > div > button { justify-self: center; }
   .agents-openings > div > textarea { grid-area: 2 / 1 / auto / -1; }
+  .timer-weekdays > button { min-height: var(--phone-button, 36px); font-size: calc(13px * var(--pf-ui-scale, 1)); }
+  .timer-time-row select.pf-inline-select { min-height: var(--phone-field, 36px); }
 }
 
 .liaison-models.pf-set-block { padding: 0; }

@@ -102,13 +102,16 @@ export function SessionRow({ row, place, summary, describedBy, icon: Icon, curre
       title={row.title} aria-label={`${row.title} ${harnessLabel(row.harness)}${row.archived ? ' · 已归档' : ''}`}
       aria-describedby={[descriptionId, describedBy].filter(Boolean).join(' ')} onClick={onOpen}>
       <SessionMark harness={row.harness} activity={activity} icon={Icon} />
-      {row.onDuty && showDuty ? <span className="shell-session-on-duty"><span className="shell-session-title">{row.title}</span><span className="pf-tag" data-tone="blue">值守</span></span>
-        : <span className="shell-session-title">{row.title}</span>}
+      {(row.onDuty && showDuty) || row.timed ? <span className="shell-session-on-duty">
+        <span className="shell-session-title">{row.title}</span>
+        {row.onDuty && showDuty && <span className="pf-tag" data-tone="blue">值守</span>}
+        {row.timed && <span className="pf-tag">定时</span>}
+      </span> : <span className="shell-session-title">{row.title}</span>}
       <span className="shell-session-state" title={activity ? activityText[activity] : undefined}>
         <ActivityMark activity={activity} icon={Icon} />
       </span>
       <small className="shell-session-meta" title={facts}>{metaContent}</small>
-      <span id={descriptionId} className="shell-visually-hidden">{[...summary ? [summary, activity === 'unread' && activityText.unread] : [place, facts, activity && activityText[activity]], row.onDuty && '值守', pinned && '已固定'].filter(Boolean).join(' · ')}</span>
+      <span id={descriptionId} className="shell-visually-hidden">{[...summary ? [summary, activity === 'unread' && activityText.unread] : [place, facts, activity && activityText[activity]], row.onDuty && '值守', row.timed && '定时', pinned && '已固定'].filter(Boolean).join(' · ')}</span>
     </button>}
     {pinned && !renaming && <span className="shell-session-pin" title="已固定"><Icon name="pin" /></span>}
     {listed && !renaming && <RailMenu icon={Icon} label={`${row.title} 会话菜单`} items={[
