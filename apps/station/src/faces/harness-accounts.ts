@@ -9,12 +9,9 @@ export function harnessAccountPages({ harnessAccounts, harnessQuota, sessions, c
   sessions: Sessions;
   catalogsChanged<T>(result: T): T;
 }) {
-  /** Settled before the body is read or a sign-in is looked up: a paired phone must not learn whether there is one. */
-  function accountHarness({ params: { harness }, principal }: PageCall): Harness {
-    const account = isCandidateHarness(harness) && harnessFacts[harness].account;
-    if (!account) throw new HttpError(404, '此 Harness 没有账户。');
-    if (account.ownerOnly && principal.kind === 'device') {
-      throw new HttpError(403, `配对设备不能查看或操作 ${harnessFacts[harness].displayName} 账户。`);
+  function accountHarness({ params: { harness } }: PageCall): Harness {
+    if (!isCandidateHarness(harness) || !harnessFacts[harness].account) {
+      throw new HttpError(404, '此 Harness 没有账户。');
     }
     return harness;
   }

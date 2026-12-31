@@ -2,18 +2,19 @@ import { mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import {
   object as record,
-  type Agent, type AgentTextChange, type Skill, type SkillDraft, type SkillsReply, type SkillText, type Versions as VersionReply,
+  type Agent, type AgentTextChange, type SharedSkillContent, type ShareMark, type ShareOrigin,
+  type Skill, type SkillDraft, type SkillsReply, type SkillText, type Versions as VersionReply,
 } from '@polyforge/contract';
 import { failure } from '@polyforge/kernel';
 import { writeFileAtomic } from '@polyforge/settings';
 import { createDraftChats } from './draft-chat.ts';
 import { textIn } from './draft-files.ts';
 import { findSkillConflicts, linkSessionSkills, skillProblems, unlinkCustomSkill, type SkillLink, type SkillProblem } from './session-skills.ts';
-import { createSkillDrafts, skillAuthoring, type SkillInUse } from './skill-drafts.ts';
+import { checkedSkillContent, checkedSlug, createSkillDrafts, skillAuthoring, type SkillInUse } from './skill-drafts.ts';
 import type { Harness, SessionStore } from './store.ts';
 import { createVersions, linesBetween, type Versions } from './versions.ts';
 
-type Kept = Versions<SkillText>;
+type Kept = Versions<SkillText> & { origin?: ShareOrigin };
 type Saved = Record<string, Kept>;
 type CatalogEntry = { id: string; name: string; note: string; fixed?: string };
 type Shipped = CatalogEntry & { header: string; body: string; when: string };
@@ -45,7 +46,26 @@ function skillChanges(before: SkillText, after: SkillText): AgentTextChange[] {
 }
 
 const skillVersions = createVersions<SkillText>({ pick: pickText, changes: skillChanges });
-const { addVersion, replaceVersion, versionText, withOfficial, versionsReply } = skillVersions;
+const { savedAs, addVersion, replaceVersion, markShared, sharedMarks, versionText, withOfficial, versionsReply } = skillVersions;
+
+const shareNoteMaxBytes = 1024;
+
+function trimUtf8(text: string, maxBytes: number): string {
+  let bytes = 0;
+  let cut = 0;
+  for (const ch of text) {
+    bytes += Buffer.byteLength(ch, 'utf8');
+    if (bytes > maxBytes) return text.slice(0, cut);
+    cut += ch.length;
+  }
+  return text;
+}
+
+function parseSharedSkill(raw: unknown): SharedSkillContent {
+  const data = record(raw);
+  if (!data) throw failure(400, '技能内容读不懂（要写成一个对象）。');
+  return checkedSkillContent(data);
+}
 
 function descriptionOf(header: string): string {
   const written = /^description: *(.*)$/m.exec(header)?.[1] ?? '';
@@ -154,6 +174,7 @@ export function createSkills<Principal>({ state, skill, home = '', store, start,
     const own = problems.filter(({ skill: name }) => name === id).map(row => ({ ...row, place: `${row.place}/${id}` }));
     const places = own.filter(({ outcome }) => outcome === 'kept').map(({ place }) => place);
     const unlinked = own.filter(({ outcome }) => outcome === 'failed').map(({ place, why }) => ({ place, why: why! }));
+    const shared = sharedMarks(kept);
     return {
       id, builtin, name: fields.name, note: fields.note, when: fields.when, text: fields.text,
       ...(fields.version && { version: fields.version }),
@@ -161,6 +182,8 @@ export function createSkills<Principal>({ state, skill, home = '', store, start,
       ...(fields.fixed && { fixed: fields.fixed }),
       ...(places.length && { places }),
       ...(unlinked.length && { unlinked }),
+      ...(kept.origin && { origin: kept.origin }),
+      ...(shared.length && { shared }),
     };
   }
 
@@ -187,11 +210,11 @@ export function createSkills<Principal>({ state, skill, home = '', store, start,
   }
 
   async function ensureNoConflict(saved: Saved, slug: string): Promise<void> {
-    if (catalogIds.has(slug)) throw failure(409, `调用名「${slug}」和自带技能重名，请换一个。`);
-    if (Object.hasOwn(saved, slug)) throw failure(409, `调用名「${slug}」和已有自建技能重名，请换一个。`);
+    if (catalogIds.has(slug)) throw failure(409, `调用名「${slug}」和自带技能重名，请换一个。`, { reason: 'taken' });
+    if (Object.hasOwn(saved, slug)) throw failure(409, `调用名「${slug}」和已有自建技能重名，请换一个。`, { reason: 'taken' });
     if (!home) return;
     const conflicts = await findSkillConflicts(home, slug);
-    if (conflicts.length) throw failure(409, `调用名「${slug}」已被占用（${conflicts.join('、')}），请换一个。`);
+    if (conflicts.length) throw failure(409, `调用名「${slug}」已被占用（${conflicts.join('、')}），请换一个。`, { reason: 'taken' });
   }
 
   async function saveFresh(principal: Principal, id: unknown, overwrite: unknown): Promise<string> {
@@ -238,7 +261,7 @@ export function createSkills<Principal>({ state, skill, home = '', store, start,
   async function use(id: string, builtin: boolean, version: unknown): Promise<void> {
     const saved = load();
     const kept = saved[id]!;
-    if (builtin && version === undefined) {
+    if ((builtin || kept.official) && version === undefined) {
       delete kept.using;
       delete kept.seen;
     } else {
@@ -313,6 +336,95 @@ export function createSkills<Principal>({ state, skill, home = '', store, start,
     throw failure(400, '技能请求无效。');
   }
 
+  function installedSkill(saved: Saved, id: string): Kept {
+    const entry = kindOf(saved, id);
+    if (entry.kind === 'fresh') throw failure(404, '没有这个技能。');
+    const kept = saved[entry.id]!;
+    if (!kept.origin || !kept.official) throw failure(409, '这个技能不是从 AIHub 安装的。');
+    return kept;
+  }
+
+  function takeShare(id: string, version: string) {
+    const fixed = catalog.find(entry => entry.id === id)?.fixed;
+    if (fixed) throw failure(409, fixed);
+    const saved = load();
+    const entry = kindOf(saved, id);
+    if (entry.kind === 'fresh') throw failure(404, '没有这个技能。');
+    const picked = versionText(saved[entry.id]!, version);
+    const built = entry.kind === 'builtin' ? shipped.find(item => item.id === entry.id)! : undefined;
+    const name = built?.name ?? picked.name ?? '';
+    const when = built?.when ?? picked.when ?? '';
+    const note = trimUtf8(built?.note || when, shareNoteMaxBytes);
+    const content: SharedSkillContent = { name, when, text: picked.text };
+    return { item: entry.id, name, note, version, content };
+  }
+
+  function markSkillShare(id: string, version: string, mark: ShareMark): void {
+    const saved = load();
+    const entry = kindOf(saved, id);
+    if (entry.kind === 'fresh') throw failure(404, '没有这个技能。');
+    saved[entry.id] = markShared(saved[entry.id]!, version, mark);
+    write(saved);
+  }
+
+  async function installShare(received: { content: unknown; origin: ShareOrigin }, as?: string): Promise<{ id: string }> {
+    const content = parseSharedSkill(received.content);
+    const slug = checkedSlug(as ?? received.origin.item);
+    const saved = load();
+    await ensureNoConflict(saved, slug);
+    saved[slug] = { origin: received.origin, official: savedAs(content, new Date(received.origin.at)) };
+    await apply(saved);
+    return { id: slug };
+  }
+
+  function compareShare(id: string, rawContent: unknown): { news: AgentTextChange[]; mine: AgentTextChange[] } {
+    const incoming = parseSharedSkill(rawContent);
+    const saved = load();
+    const kept = installedSkill(saved, id);
+    return {
+      news: skillChanges(kept.official!, incoming),
+      mine: skillChanges(incoming, inUse(kept)),
+    };
+  }
+
+  async function adoptShare(id: string, rawContent: unknown, nextOrigin: ShareOrigin): Promise<void> {
+    const incoming = parseSharedSkill(rawContent);
+    const saved = load();
+    const kept = installedSkill(saved, id);
+    kept.origin = nextOrigin;
+    kept.official = savedAs(incoming, new Date(nextOrigin.at));
+    delete kept.using;
+    delete kept.seen;
+    await apply(saved);
+  }
+
+  function keepShare(id: string, hash: string): void {
+    const saved = load();
+    const kept = installedSkill(saved, id);
+    kept.origin = { ...kept.origin!, seen: hash };
+    write(saved);
+  }
+
+  function shareOrigin(id: string): ShareOrigin | undefined {
+    const saved = load();
+    const entry = kindOf(saved, id);
+    return entry.kind === 'custom' ? saved[entry.id]!.origin : undefined;
+  }
+
+  const shares = {
+    take: (id: string, version: string) => serial(async () => takeShare(id, version)),
+    mark: (id: string, version: string, mark: ShareMark) =>
+      serial(async () => markSkillShare(id, version, mark)),
+    install: (received: { content: unknown; origin: ShareOrigin }, as?: string) =>
+      serial(() => installShare(received, as)),
+    compare: (id: string, rawContent: unknown) =>
+      serial(async () => compareShare(id, rawContent)),
+    adopt: (id: string, rawContent: unknown, nextOrigin: ShareOrigin) =>
+      serial(() => adoptShare(id, rawContent, nextOrigin)),
+    keep: (id: string, hash: string) => serial(async () => keepShare(id, hash)),
+    origin: (id: string) => serial(async () => shareOrigin(id)),
+  };
+
   function versions(id: unknown): VersionReply<SkillText> {
     const saved = load();
     const entry = kindOf(saved, id);
@@ -327,7 +439,7 @@ export function createSkills<Principal>({ state, skill, home = '', store, start,
   }
 
   return {
-    read, versions, problems,
+    read, versions, problems, shares,
     ready: () => settled,
     change: (principal: Principal, input: Record<string, unknown>) => serial(() => change(principal, input)),
     ensure: (principal: Principal, id: unknown) => serial(async () => await chats.ensure(principal, id)),

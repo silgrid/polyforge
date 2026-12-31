@@ -43,9 +43,6 @@ export function settingsPages({ harnesses, pi, modelConnections, harnessEnv, har
         throw new HttpError(400, 'Expected a supported harness and optional update action.');
       }
       requested = harness;
-      if (harness === 'antigravity' && call.principal.kind === 'device') {
-        throw new HttpError(403, '配对设备不能安装或更新 Antigravity。');
-      }
       if (updating) await harnesses.update(harness, verify);
       else await harnesses.initialize(harness, verify);
     }
