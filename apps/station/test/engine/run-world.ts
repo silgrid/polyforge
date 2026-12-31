@@ -74,7 +74,10 @@ export async function world(t: TestContext, name = 'note', files: Record<string,
       if (uri.endsWith('/session-attach')) row.status = 'running';
       if (uri.endsWith('/attrs')) row.attrs = { ...row.attrs, [said.key]: said.value };
       if (uri.endsWith('/resume-parked')) row.status = said.to;
-      if (uri.endsWith('/cancel')) row.status = 'canceled';
+      if (uri.endsWith('/cancel')) {
+        if (row.status === 'running') return json({ code: 'CORE-409', detail: 'ILLEGAL_TRANSITION' }, 409);
+        row.status = 'canceled';
+      }
       return json(row);
     }
     if (tickets.size && uri.includes('/ready-queue')) return json({ view: 'items', items: [...tickets.values()].filter(({ status }) => status === 'ready').map(item => ({ ...item, held_by: '' })) });
