@@ -1,9 +1,15 @@
 import type { butlerPf } from '@polyforge/execution';
 import { createBus, topics } from '@polyforge/events';
-import { Slots, answerQuestion, returnedToDraft, ticketMail, type Connected, type FormalCell, type MailCell } from '@polyforge/execution';
-import { butlerAddress, createDirectory, createMailbox, type Message, type Project } from '@polyforge/messaging';
+import {
+  Slots, answerQuestion, formalAnswers, forwardSessionEvent, officeButler, ticketMail,
+  type Connected, type FormalCell, type MailCell,
+} from '@polyforge/execution';
+import { createDirectory, createMailbox, type Project } from '@polyforge/messaging';
 import { createAgentIndex, createDrafts, createHandBack, createLiaison, createOverviews, createPostOffice, createProgress, type Liaison, type SessionNow } from '@polyforge/messaging/host';
-import { buildSessionChains, editsDraft, liaisonAgent, sessionProject, sessions, useRefusal, type Harness, type Session, type SessionOptions, type Sessions, type TurnLimits } from '@polyforge/session/host';
+import {
+  agentStartMeta, askSession, editsDraft, liaisonAgent, sessions, useRefusal,
+  type Harness, type Session, type SessionOptions, type Sessions, type TurnLimits,
+} from '@polyforge/session/host';
 import type { HarnessUse } from '@polyforge/contract';
 import { defaultMaxConcurrentJobs } from '@polyforge/settings';
 import { errorText, failure, PfError } from '@polyforge/kernel';
@@ -64,8 +70,12 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     return { ...(called && { name: called }), ...(session.archived && { gone: true }),
       ...(session.startedBy && { startedBy: session.startedBy }), public: service.publicSessions()(session) };
   }
-  const { cells, stepOf, viewOf, runOf, runForWi, stayRound, recheckTicket, recheckForSession, takeNextForDispatch, persistFormal, formalTurn, refusedTurn, rules } = ticketMail({
-    hubs, runs: () => runs, cellFor, service: () => service, mailbox: () => mailbox, waitsFor, workspaceState, protocolOf, log,
+  const formal = formalAnswers({ cellFor, mailbox: () => mailbox });
+  const {
+    cells, stepOf, viewOf, runForWi, stayRound, recheckTicket, recheckForSession,
+    takeNextForDispatch, formalTurn, refusedTurn, rules,
+  } = ticketMail({
+    hubs, runs: () => runs, service: () => service, mailbox: () => mailbox, waitsFor, workspaceState, protocolOf, log,
     moved: (hub, wi) => bus.publish(topics.run(hub, wi), 'member.changed', { wi }) });
   const service: Sessions = sessions({ ...options, limits: sessionLimits,
     lettersWait: id => mailbox.awaits(`session:${id}`),
@@ -98,34 +108,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
         return;
       }
       bus.publish(topic, kind, data);
-      const { butler } = service.store.sessions.get(id) ?? {};
-      if (butler) {
-        bus.publish(topics.run(butler.cell, butler.wi), kind, { ...data, wi: butler.wi });
-        return;
-      }
-      const located = viewOf(id);
-      for (const [profile, connection] of cells()) {
-        if (located && located.profile !== profile) continue;
-        const { guard, tools } = connection;
-        const run = located ? guard.list().find(row => row.wi === located.view.wi)
-          : guard.list().find(row => row.session === id);
-        if (!run) continue;
-        if (kind === 'step.ended') {
-          void Promise.resolve(tools?.ended?.(id, String(data.cause ?? 'exit'))).catch(error => log(errorText(error)))
-            .finally(() => recheckTicket(profile, connection, run.wi));
-        } else if (located?.view.round === 0 && kind === 'step.overtime') {
-          // A woken member's timeout is reported as member.failed only; the ticket topic must not see step.overtime.
-          void Promise.resolve(tools?.ended?.(id, String(data.cause ?? kind))).catch(error => log(errorText(error)))
-            .finally(() => recheckTicket(profile, connection, run.wi));
-        } else {
-          bus.publish(topics.run(profile, run.wi), kind, { ...data, wi: run.wi, ...(located && { step: located.view.step }) });
-          if (located?.view.round === 0 && kind === 'step.stalled') {
-            void Promise.resolve(tools?.ended?.(id, String(data.cause ?? kind))).catch(error => log(errorText(error)))
-              .finally(() => recheckTicket(profile, connection, run.wi));
-          }
-        }
-        break;
-      }
+      forwardSessionEvent({ id, kind, data, bus, service, cells, viewOf, recheckTicket, log });
     } });
   function sessionNow(id: string): SessionNow | undefined {
     const { store, hosts } = service, known = store.sessions.get(id), starter = store.sessions.get(known?.startedBy ?? '');
@@ -141,7 +124,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
   }
   function waitsFor(id: string): string[] { return service.waited(id, handBack.open); }
   const stopStarted = (id: string, whenItCan?: true) => service.stopStarted(id, stopAgent, whenItCan && handBack.open);
-  const mailbox: ReturnType<typeof createMailbox> = createMailbox({ ...rules,
+  const mailbox: ReturnType<typeof createMailbox> = createMailbox({ ...rules, ...formal.ports,
     taskFailed: ({ address, message, reason }) => handBack.undelivered(address.slice('session:'.length), message, reason), state: options.state, bus, projectOf,
     inProject: (id, { hub, project }) => projectsOf(id).some(own => own.hub === hub && own.project === project),
     agent: sessionNamed, turnWord: id => service.store.sessions.get(id)?.turnWord, heir: id => service.store.heir(id),
@@ -193,48 +176,29 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
       const connection = hubs.get(profile);
       if (!connection?.projectsAt) return undefined;
       const isPublic = service.publicSessions();
-      const { agentChains } = buildSessionChains(service.store, { turns: [], bySession: new Map(), links: [] });
-      const agentHeads = new Set(agentChains.map(chain => chain.headId));
-      const projectsByDir = workspaceProjects();
+      const startMetaOf = agentStartMeta(service.store, profile, workspaceProjects());
       return [...service.store.sessions.values()].flatMap(session => {
         const projects = projectsFor(profile, session);
         if (!projects.length) return [];
-        const { name, auto } = calledBy(session), model = session.requested?.model, called = session.handedTo ? `${name ?? auto}（已交接）` : name;
-        let startMeta: { started_at: string; starter: string; agent?: string; project?: string } | undefined;
-        if (agentHeads.has(session.id)) {
-          const resolved = sessionProject(session, { workspaceProjects: projectsByDir });
-          if (!resolved || resolved.startsWith(`${profile}/`)) {
-            const starter = session.timer
-              ? 'timer'
-              : session.startedBy
-                ? `agent:${service.store.heir(session.startedBy)}`
-                : 'user';
-            const agent = session.agent?.name;
-            startMeta = {
-              started_at: new Date(session.createdAt).toISOString(),
-              starter,
-              ...(agent && { agent }),
-              ...(resolved && { project: resolved.slice(profile.length + 1) }),
-            };
-          }
-        }
-        return [{ id: session.id, projects, ...(called && { name: called }), ...(auto && { auto_name: auto }), ...(isPublic(session) && { public: true }),
-          harness: session.harness, ...(model && { model: model.provider ? `${model.provider}/${model.id}` : model.id }),
-          last_active_at: new Date(service.store.lastMessageAt(session)).toISOString(), ...startMeta }];
+        const { name, auto } = calledBy(session);
+        const model = session.requested?.model;
+        const called = session.handedTo ? `${name ?? auto}（已交接）` : name;
+        const startMeta = startMetaOf(session);
+        return [{
+          id: session.id,
+          projects,
+          ...(called && { name: called }),
+          ...(auto && { auto_name: auto }),
+          ...(isPublic(session) && { public: true }),
+          harness: session.harness,
+          ...(model && { model: model.provider ? `${model.provider}/${model.id}` : model.id }),
+          last_active_at: new Date(service.store.lastMessageAt(session)).toISOString(),
+          ...startMeta,
+        }];
       });
     },
     handed: (...asked) => liaison.handed(...asked),
-    butler(profile, wi) {
-      const connection = hubs.get(profile), run = connection && runOf(connection, wi);
-      if (!connection) return undefined;
-      if (connection.claims?.sessionID(wi) === undefined) return run?.status === 'done' ? 'ended' : undefined;
-      if (!run || returnedToDraft(run)) {
-        const project = connection.claims.projectOf?.(wi);
-        return project === undefined ? undefined : butlerAddress({ hub: profile, project });
-      }
-      const { butler } = connection.guard.members(wi);
-      return run.status === 'done' || run.status === 'fail' ? 'ended' : butler ? `session:${butler}` : undefined;
-    } });
+    butler: (profile, wi) => officeButler(hubs, profile, wi) });
   for (const { id, startedBy, inFlight } of service.store.sessions.values()) if (startedBy && inFlight) handBack.cut(id);
   const drafts = createDrafts({ state: options.state, log,
     session(id) {
@@ -244,38 +208,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
       return name ?? auto ?? '新会话';
     },
     image: async (profile, message, image, signal) => hub(profile).client.getMessageImage(message, image, { signal }),
-    ask(id, { sendId, question, wanted, entered }) {
-      let answering = false;
-      async function run() {
-        let ready: Awaited<ReturnType<typeof question>> | undefined;
-        for (;;) {
-          const session = service.store.sessions.get(id);
-          if (!session || !wanted()) return;
-          if (session.archived) throw new PfError('', '会话已归档。');
-          const free = service.hostFor(session).openingAvailable();
-          if (free && !ready) {
-            ready = await question();
-            continue;
-          }
-          const admitted = ready && service.admit({ id, ...ready, sendId, source: 'user' });
-          const result = admitted instanceof Promise ? await admitted : admitted;
-          if (result?.outcome === 'refused') throw new PfError('', result.detail ?? result.reason);
-          if (result?.outcome === 'accepted') {
-            ready = undefined;
-            answering = true;
-            try {
-              await result.turn.submitted;
-              entered();
-              return await result.turn.done;
-            } finally { answering = false; }
-          }
-          await new Promise<void>(resolve => {
-            const off = service.onAvailable(id, 'user', () => { off(); resolve(); });
-          });
-        }
-      }
-      return { ended: run(), async stop() { if (answering) await service.hosts.get(id)?.abort(); } };
-    },
+    ask: (id, input) => askSession(service, id, input),
     changed: ({ id, state }) => { bus.publish(topics.drafts, 'draft.changed', { id, state }); } });
   function ticketSlug(profile: string, wi: string): string | undefined {
     const slug = hubs.get(profile)?.guard.list().find(run => run.wi === wi)?.lane.slug;
@@ -357,17 +290,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     bindExecutionCell(profile: string, cell: FormalCell) { formalCells.set(profile, cell); },
     unbindExecutionCell(profile: string) { formalCells.delete(profile); },
     answerQuestion(profile: string, id: string, text: string): Promise<unknown> { return answerQuestion(this, profile, id, text); },
-    async replyOwnerAnswer({ scope, mail, text }: { scope: Project; mail: Message; text: string }) {
-      if (typeof text !== 'string' || !text.trim() || text.includes('\0')) throw new PfError('CORE-400', 'Invalid message text.');
-      const id = `reply:${mail.id}`;
-      const message: Message = { id, from: 'owner', to: mail.from as Message['to'], text, at: new Date().toISOString(),
-        read: true, status: 'delivered', hub: scope.hub, project: scope.project, scope, source: 'user',
-        ...(mail.ref && { ref: mail.ref }), ...(mail.ref?.wi && { workItem: mail.ref.wi }),
-        ...(mail.ref?.step && { step: mail.ref.step }) };
-      await persistFormal({ scope, message });
-      await mailbox.ingest(message);
-      return { id };
-    },
+    replyOwnerAnswer: formal.replyOwnerAnswer,
     disabled: (_cwd: string) => false, workspaceState, workspaceOf: (cwd: string) => options.workspaces?.of(cwd), threshold: () => 600_000,
     available: async (harness: Harness, use: HarnessUse = 'butler') => {
       if (useRefusal(harness, use, options.facts)) return false;

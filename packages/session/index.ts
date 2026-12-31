@@ -68,6 +68,7 @@ export { claudeSubagentsFile, isClaudeModelId, isClaudeSubagentLimit, CLAUDE_SUB
 export { subagentSettingsFile, isSubagentLimit, SUBAGENT_LIMIT } from './src/pi-extensions/subagents/settings.ts';
 export { stopPiBackground, piBackgroundOutput, piBackgroundTranscript } from './src/pi-background.ts';
 export { sessions, type Sessions } from './src/service/index.ts';
+export { askSession, type AskInput } from './src/service/ask.ts';
 export { cleanupDispatch } from './src/service/turns.ts';
 export type { AdmitResult, Delivery, DeliveryResult, LifecycleRound, SessionLifecycle, SessionOptions, SessionPreface, Start, Task, Turn } from './src/service/turns.ts';
 export { sessionProject, type SessionProjectContext, type SessionProjectTarget } from './src/dashboard/project.ts';
@@ -76,8 +77,8 @@ export {
   type LiveRunState, type LiveStatusSource, type RecordedTurn, type SessionChain, type SessionChains, type SessionSnapshot, type TurnRecords,
 } from './src/dashboard/records.ts';
 export {
-  collectAgentRuns, dashboardRuns, resolveAgent, sessionLabel, sessionSummary,
-  type DashboardSessionSource, type RunsQuery,
+  agentStartMeta, collectAgentRuns, dashboardRuns, resolveAgent, sessionLabel, sessionSummary,
+  type AgentStartMeta, type DashboardSessionSource, type RunsQuery,
 } from './src/dashboard/runs.ts';
 export { dashboardTurns, type TurnsQuery } from './src/dashboard/turns.ts';
 export { dashboardTimers, type DashboardTimersSource, type TimersQuery } from './src/dashboard/timers.ts';

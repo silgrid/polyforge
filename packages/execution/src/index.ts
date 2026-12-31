@@ -32,4 +32,5 @@ export {
   type DashboardWorkSource, type PlaceCell, type TicketHubSource, type WorkQuery,
 } from './dashboard/work.ts';
 export { dashboardTicketTrail, type TicketTrailQuery } from './dashboard/trail.ts';
+export { mergeTasks } from './dashboard/tasks.ts';
 export * from './station/index.ts';
