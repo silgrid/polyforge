@@ -1,7 +1,8 @@
 import { harnessLabel } from '@polyforge/contract';
-import type { Session, Workspace } from '@polyforge/contract';
+import type { Agent, Session, Workspace } from '@polyforge/contract';
 import { filterSessions } from '../../kit/session-filter.ts';
 import type { SessionFilter } from '../../kit/session-filter.ts';
+import type { ActivityOf } from '../session-activity.ts';
 
 export function heirOf(sessions: readonly Session[], id: string): string {
   const next = sessions.find(row => row.id === id)?.handedTo;
@@ -55,6 +56,14 @@ export function projectOf(row: Session, workspaces: readonly Workspace[]) {
   return { key: row.agent?.project ?? (bound.length === 1 ? bound[0].key : undefined), several: bound.length > 1 };
 }
 
+export function workspaceProjectLabel(row: Session, workspaces: readonly Workspace[]) {
+  const where = groupLabel(row, workspaces);
+  if (row.general) return where;
+  const { key, several } = projectOf(row, workspaces);
+  if (!key || (row.onDuty && several)) return where;
+  return `${where} · ${projectName(key)}`;
+}
+
 export function placeLabel(row: Session, workspaces: readonly Workspace[]) {
   if (!row.agent) return groupLabel(row, workspaces);
   if (row.onDuty) return [row.title !== row.agent.name && row.agent.name, groupLabel(row, workspaces)].filter(Boolean).join(' · ');
@@ -69,40 +78,117 @@ export const isPinned = (row: Session) => row.pinnedAt !== undefined && !row.arc
 const pinnedFirst = (rows: readonly Session[]) =>
   [...rows.filter(isPinned).sort((a, b) => a.pinnedAt! - b.pinnedAt!), ...rows.filter(row => !isPinned(row))];
 
+export const recentAgentLimit = 8;
+
+export type AgentGroup = {
+  id: string;
+  name: string;
+  builtin: boolean;
+  onDuty: boolean;
+  running: number;
+  awaiting: boolean;
+  duty: Session[];
+  live: Session[];
+  recent: Session[];
+  recentTotal: number;
+};
+
+type AgentMeta = Pick<Agent, 'id' | 'name' | 'builtin' | 'onDuty'>;
+
+const isLiveActivity = (state?: string) => state === 'awaiting' || state === 'running' || state === 'background';
+
+function buildAgentGroups(
+  rows: readonly Session[],
+  workspaces: readonly Workspace[],
+  shown: (row: Session) => boolean,
+  agents?: readonly AgentMeta[],
+  activity?: ActivityOf,
+): AgentGroup[] {
+  const byAgent = new Map(agents?.map(agent => [agent.id, agent]));
+  const eligible = rows.filter(row =>
+    row.agent && !row.blank && !row.continued && !row.archived && !row.deletedWorkspace && !row.fromStep && shown(row),
+  );
+  const grouped = Map.groupBy(eligible, row => row.agent!.id);
+  const entries: { group: AgentGroup; latestAt: number }[] = [];
+  for (const [id, members] of grouped) {
+    const ordered = byLatest(members);
+    const meta = byAgent.get(id);
+    const name = meta?.name ?? ordered[0]!.agent!.name;
+    const duty = ordered
+      .filter(row => row.onDuty)
+      .toSorted((a, b) => groupLabel(a, workspaces).localeCompare(groupLabel(b, workspaces)));
+    const rest = ordered.filter(row => !row.onDuty);
+    const live = rest
+      .filter(row => isLiveActivity(activity?.(row.id)))
+      .toSorted((a, b) => Number(activity?.(b.id) === 'awaiting') - Number(activity?.(a.id) === 'awaiting') || latest(b) - latest(a));
+    const done = rest.filter(row => !isLiveActivity(activity?.(row.id)));
+    const recent = pinnedFirst(done.slice(0, recentAgentLimit));
+    const running = ordered.filter(row => isLiveActivity(activity?.(row.id))).length;
+    const awaiting = ordered.some(row => activity?.(row.id) === 'awaiting');
+    const onDuty = Boolean(meta?.onDuty || duty.length > 0);
+    entries.push({
+      latestAt: latest(ordered[0]!),
+      group: {
+        id,
+        name,
+        builtin: Boolean(meta?.builtin),
+        onDuty,
+        running,
+        awaiting,
+        duty,
+        live,
+        recent,
+        recentTotal: done.length,
+      },
+    });
+  }
+  return entries
+    .sort((a, b) =>
+      Number(b.group.onDuty) - Number(a.group.onDuty)
+      || (a.group.onDuty ? a.group.name.localeCompare(b.group.name) : b.latestAt - a.latestAt)
+      || a.group.name.localeCompare(b.group.name),
+    )
+    .map(entry => entry.group);
+}
+
 type SessionGroupsInput = {
   sessions: readonly Session[];
   workspaces: readonly Workspace[];
   filter: SessionFilter;
   inUse: ReadonlySet<string>;
   term: string;
+  agents?: readonly AgentMeta[];
+  activity?: ActivityOf;
 };
 
-export function groupSessions({ sessions: rows, workspaces, filter, inUse, term }: SessionGroupsInput) {
+export function groupSessions({ sessions: rows, workspaces, filter, inUse, term, agents, activity }: SessionGroupsInput) {
   const sessions = rows.filter(row => !row.blank && !row.continued && row.agent?.id !== 'liaison');
   const enabled = workspaces.filter(item => !item.disabled);
   const disabledPaths = new Set(workspaces.filter(item => item.disabled).map(item => item.path));
   const shown = (row: Session) => !row.workspace || !disabledPaths.has(row.workspace);
+  const agentNames = new Map(agents?.map(agent => [agent.id, agent.name]));
   const projects = new Map(workspaces.map(item => [item.path, projectsIn(item).map(({ name }) => name).join(' ')]));
   const matches = (row: Session) => !term
-    || `${row.title} ${row.cwd} ${placeLabel(row, workspaces)} ${projects.get(row.workspace ?? '') ?? ''} ${harnessLabel(row.harness)}`.toLowerCase().includes(term);
+    || `${row.title} ${row.cwd} ${placeLabel(row, workspaces)} ${row.agent ? agentNames.get(row.agent.id) ?? '' : ''} ${projects.get(row.workspace ?? '') ?? ''} ${harnessLabel(row.harness)}`.toLowerCase().includes(term);
 
   const pickable = sessions.filter(row => !row.archived && shown(row)), current = sessions.filter(row => !row.archived && !row.onDuty);
   const onDuty = pickable.filter(row => row.onDuty), dutyRows = onDuty.filter(matches).sort((a, b) =>
     a.agent!.name.localeCompare(b.agent!.name) || groupLabel(a, workspaces).localeCompare(groupLabel(b, workspaces)));
-  const own = current.filter(row => !row.fromStep && !starterOf(sessions, row));
+  const own = current.filter(row => !row.fromStep && !starterOf(sessions, row) && groupKey(row) !== agentsKey);
   const kept = [...own.filter(isPinned).map(row => row.id), ...current.flatMap(row => row.startedBy && inUse.has(row.id) ? row.startedBy : [])];
   const { visible, filtered: filteredCount, aged: agedCount } = filterSessions(own, filter, new Set([...inUse, ...kept]));
   const archived = sessions.filter(row => row.archived && shown(row));
   const archivedGroups = [...Map.groupBy(archived.filter(matches), groupKey)]
     .map(([key, rows]) => ({ key, label: key === agentsKey ? agentsLabel : groupLabel(rows[0], workspaces), rows: byLatest(rows) }))
     .sort((a, b) => latest(b.rows[0]) - latest(a.rows[0]));
+  const agentGroups = buildAgentGroups(rows, workspaces, shown, agents, activity);
 
   const workspaceRows = new Map<string, Session[]>(enabled.map(item => [item.path, []]));
   const directoryRows = new Map<string, Session[]>();
   const deletedRows = new Map<string, Session[]>();
   const generalRows: Session[] = [];
   const agentRows: Session[] = [];
-  for (const row of byLatest(term ? [...new Set([...visible, ...current.filter(row => row.startedBy)])] : visible)) {
+  for (const row of byLatest(term ? [...new Set([...visible, ...current.filter(row => row.startedBy || groupKey(row) === agentsKey)])] : visible)) {
     if (!shown(row) || !matches(row)) continue;
     if (groupKey(row) === agentsKey) {
       agentRows.push(row);
@@ -122,7 +208,7 @@ export function groupSessions({ sessions: rows, workspaces, filter, inUse, term 
     .map(([path, rows]) => ({ path, rows: pinnedFirst(rows), workspace: workspaces.find(item => item.path === path) }));
 
   return {
-    pickable, dutyRows,
+    pickable, dutyRows, agentGroups,
     workspaceGroups, directoryRows: new Map([...directoryRows].map(([cwd, rows]) => [cwd, pinnedFirst(rows)])), deletedRows,
     generalRows: pinnedFirst(generalRows), agentRows: pinnedFirst(agentRows),
     groupKeys: [...workspaceGroups.map(group => workspaceKey(group.path)), ...[...directoryRows.keys()].map(directoryKey),

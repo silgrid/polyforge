@@ -1314,7 +1314,7 @@ async function run() {
     const hubWrites = () => hubs.requests.slice(dashMark).filter(line => line.startsWith('default ') && !line.startsWith('default GET ') &&
       !line.startsWith('default POST /api/v1/machines/heartbeat ') && !line.startsWith(`default POST /api/v1/work-items/${localItem.id}/session-verify `));
     const rail = page.getByRole('complementary', { name: '会话导航', exact: true });
-    const dash = page.getByRole('main', { name: 'AIHub', exact: true });
+    const dash = page.getByRole('main', { name: '大盘', exact: true });
     const dashTab = name => dash.getByRole('navigation', { name: 'AIHub 子页', exact: true }).getByRole('button', { name, exact: true });
     const metric = name => dash.getByRole('region', { name, exact: true }).locator('.dash-metric-value');
     const lens = dash.getByRole('group', { name: '视角', exact: true });
@@ -1333,7 +1333,7 @@ async function run() {
       for (const word of ['工作站', '客户端', '宿主机', 'Cell']) assert.ok(!text.includes(word), `the AIHub page says ${word}`);
     };
 
-    await rail.getByRole('button', { name: 'AIHub', exact: true }).click();
+    await rail.getByRole('button', { name: '大盘', exact: true }).click();
     await check(dash.getByRole('combobox', { name: 'AIHub', exact: true })).toHaveValue('default');
     await check(dash.getByText('以 E2E 身份（管理员）')).toBeVisible();
     await check(lens.getByRole('button', { name: '运维视角', exact: true })).toHaveAttribute('aria-pressed', 'true');

@@ -1,0 +1,59 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/api/DashboardWorkItem.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "assignee": {
+      "type": "string"
+    },
+    "bundle_name": {
+      "type": "string"
+    },
+    "closed_at": {
+      "type": "string"
+    },
+    "created_at": {
+      "type": "string"
+    },
+    "goal": {
+      "type": "string"
+    },
+    "id": {
+      "type": "string"
+    },
+    "last_event_at": {
+      "type": "string"
+    },
+    "project": {
+      "type": "string"
+    },
+    "reporter": {
+      "type": "string"
+    },
+    "slug": {
+      "type": "string"
+    },
+    "started_at": {
+      "type": "string"
+    },
+    "status": {
+      "type": "string"
+    },
+    "step": {
+      "type": "string"
+    },
+    "updated_at": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "created_at",
+    "goal",
+    "id",
+    "project",
+    "slug",
+    "status",
+    "updated_at"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/api.DashboardWorkItem",
+  "type": "object"
+}

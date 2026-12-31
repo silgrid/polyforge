@@ -14,6 +14,10 @@ type AgentRow struct {
 	Harness      string   `json:"harness,omitempty"`
 	Model        string   `json:"model,omitempty"`
 	LastActiveAt string   `json:"last_active_at"`
+	StartedAt    string   `json:"started_at,omitempty"`
+	Starter      string   `json:"starter,omitempty"`
+	Agent        string   `json:"agent,omitempty"`
+	Project      string   `json:"project,omitempty"`
 }
 
 type AgentsReport struct {
