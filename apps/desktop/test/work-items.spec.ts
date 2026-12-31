@@ -1858,7 +1858,7 @@ async function pickStatuses(page: Page, labels: string[]) {
   }
   await page.keyboard.press('Escape');
 }
-const statusNames = ['等你回答', '停票等你', '启动智能体没起来', '等你核对', '等你确认', '出错搁置', '运行中', '启动智能体启动中', '收尾中', '已暂停', '没跑起来',
+const statusNames = ['等你答复', '没有进展，等你答复', '启动智能体没起来', '等你核对', '等你确认', '出错搁置', '运行中', '启动智能体启动中', '收尾中', '已暂停', '没跑起来',
   '排队中', '就绪', '等确认发布', '草稿', '已完成', '已取消', '失败'];
 async function pickPreset(page: Page, name: '全部' | '进行中') {
   if (await statusButton(page).getAttribute('aria-expanded') !== 'true') await statusButton(page).click();
@@ -1911,9 +1911,9 @@ test('状态下拉多选：默认全部状态，可组合，主机按所选状�
   await page.keyboard.press('Enter');
   await expect(group.getByRole('checkbox', { name: '进行中', exact: true })).toBeFocused();
   await page.keyboard.press('ArrowDown');
-  await expect(group.getByRole('checkbox', { name: '等你回答', exact: true })).toBeFocused();
+  await expect(group.getByRole('checkbox', { name: '等你答复', exact: true })).toBeFocused();
   await page.keyboard.press('Space');
-  await expect(group.getByRole('checkbox', { name: '等你回答', exact: true })).not.toBeChecked();
+  await expect(group.getByRole('checkbox', { name: '等你答复', exact: true })).not.toBeChecked();
   await expect(button).toHaveText('17 项');
   await page.keyboard.press('Escape');
   await expect(button).toBeFocused();
@@ -1938,7 +1938,7 @@ test('工单行和详情显示主机给的显示状态，状态筛选项是新�
     ['310', 'parked'], ['311', 'draft'], ['312', 'done'], ['313', 'canceled'], ['314', 'failed'],
   ]);
   const labels = new Map([
-    ['awaiting_answer', '等你回答'], ['paused', '已暂停'], ['wrapping', '收尾中'],
+    ['awaiting_answer', '等你答复'], ['paused', '已暂停'], ['wrapping', '收尾中'],
     ['awaiting_check', '等你核对'], ['awaiting_analysis', '等你确认'], ['awaiting_release', '等确认发布'], ['queued', '排队中'], ['ready', '就绪'],
     ['parked', '出错搁置'], ['draft', '草稿'], ['done', '已完成'], ['canceled', '已取消'], ['failed', '失败'],
   ]);
@@ -1948,7 +1948,7 @@ test('工单行和详情显示主机给的显示状态，状态筛选项是新�
     await expect(badge).toHaveAttribute('data-status', value);
   }
   await list(page).getByRole('button', { name: /#301/ }).click();
-  await expect(detail(page).locator('.work-status')).toHaveText('等你回答');
+  await expect(detail(page).locator('.work-status')).toHaveText('等你答复');
   await expect(detail(page).locator('.work-status')).toHaveAttribute('data-status', 'awaiting_answer');
   await list(page).getByRole('button', { name: /#307/ }).click();
   await expect(detail(page).locator('.work-status')).toHaveText('等确认发布');
@@ -1961,7 +1961,7 @@ test('工单行和详情显示主机给的显示状态，状态筛选项是新�
   }
   await pickStatuses(page, ['运行中']);
   await expect(list(page).getByRole('button')).toHaveText([/#286.*运行中$/, /#280.*运行中$/, /#304.*运行中$/]);
-  await pickStatuses(page, ['等你回答', '已暂停']);
+  await pickStatuses(page, ['等你答复', '已暂停']);
   await expect(list(page).getByRole('button')).toHaveText([/#301/, /#302/]);
   expect(new URL(pageReads(requests).at(-1)!.slice(4), 'http://x').searchParams.get('status')).toBe('awaiting_answer,paused');
 });

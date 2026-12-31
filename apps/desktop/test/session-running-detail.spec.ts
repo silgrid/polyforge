@@ -1064,7 +1064,7 @@ test('a Claude background sub-agent stays listed after its turn, its card says i
   await expect(panel.getByRole('region', { name: '任务' })).toContainText('Review the night build.');
   await expect(panel.getByRole('form', { name: '插话' }).getByLabel('插话内容')).toBeEnabled();
   await expect(panel.getByRole('form', { name: '插话' }).getByRole('button', { name: '发送', exact: true }))
-    .toHaveAttribute('title', '交给主会话，由它用 SendMessage 转给这个子 agent');
+    .toHaveAttribute('title', '交给父会话，由它用 SendMessage 转给这个子 agent');
 
   const ended = agent('completed', { toolCount: 3, result: '复核完成：没有问题' });
   expect((await request.post('/__fixture/emit', { data: { id: 'seed-claude', event: ended,
@@ -1134,7 +1134,7 @@ test('a Claude sub-agent running in the foreground goes to the background first,
   const input = box.getByLabel('插话内容');
   await expect(input).toBeEnabled();
   await expect(box.getByRole('button', { name: '发送', exact: true }))
-    .toHaveAttribute('title', '先把它转到后台（转到后台后主会话不再等它的结果），再交给主会话用 SendMessage 转给它');
+    .toHaveAttribute('title', '先把它转到后台（转到后台后父会话不再等它的结果），再交给父会话用 SendMessage 转给它');
   const relays: unknown[] = [];
   page.on('request', item => { if (item.method() === 'POST' && JSON.stringify(item.postDataJSON() ?? {}).includes('SendMessage')) relays.push(item.postDataJSON()); });
   const detached = () => page.waitForRequest(item => item.method() === 'POST' && item.url().endsWith(`/background/${agentId}/detach`));
@@ -1161,7 +1161,7 @@ test('a Claude sub-agent running in the foreground goes to the background first,
   expect((await relayed).postDataJSON()).toMatchObject({ type: 'prompt', streamingBehavior: 'steer',
     message: `请用 SendMessage 把下面这段话原样转给 subagent ${agentId}（长任务），不要做别的：\n先读 a.md` });
   await expect(sent.getByRole('status')).toHaveText('已排队');
-  await expect(box.getByRole('button', { name: '发送', exact: true })).toHaveAttribute('title', '交给主会话，由它用 SendMessage 转给这个子 agent');
+  await expect(box.getByRole('button', { name: '发送', exact: true })).toHaveAttribute('title', '交给父会话，由它用 SendMessage 转给这个子 agent');
   let moves = 0;
   page.on('request', item => { if (item.url().endsWith('/detach')) moves++; });
   const next = page.waitForRequest(item => item.method() === 'POST' && JSON.stringify(item.postDataJSON() ?? {}).includes('再读 b.md'));

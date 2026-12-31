@@ -168,7 +168,7 @@ export function PrepDecision({ item, workspace, chat, onDecided }: {
   </div>;
   if (item.status === 'draft') return <div className="work-callout work-prep-decision" role="group" aria-label="还没聊清楚">
     <strong>还没聊清楚</strong>
-    <p>{bySession ? '由主会话做，在会话里说一声就开始。' : '先在会话里说清要做什么、怎么算做完，审查一遍后再由你确认开跑。'}</p>
+    <p>{bySession ? '在会话里直接做，说一声就开始。' : '先在会话里说清要做什么、怎么算做完，审查一遍后再由你确认开跑。'}</p>
     {review && (review.verdict === 'revise' || review.verdict === 'reject') && <Review review={review} />}
     <div ref={box} className="work-prep-actions">{chat ?? <span>现在还不能新建会话，稍后这里会出现「在会话里聊」。</span>}
       <PrepFailure state={failure} /></div>

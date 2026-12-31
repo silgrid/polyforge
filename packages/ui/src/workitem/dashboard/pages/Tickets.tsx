@@ -155,7 +155,7 @@ function TicketListRow({ row, scope, now, onOpen }: {
   return <button type="button" className="gt-row" onClick={onOpen}>
     <span className="gt-main">
       <strong>{row.ticket.title}</strong>
-      <small>{row.ticket.slug} · {row.placeName}{row.sessionLane ? ' · 主会话' : ''}</small>
+      <small>{row.ticket.slug} · {row.placeName}{row.sessionLane ? ' · 会话直接做' : ''}</small>
     </span>
     <span className="doing-step">
       {row.hasTrack && <StepTrack steps={row.work?.steps} idle={row.idleDays > 0} />}

@@ -315,7 +315,7 @@ test('a session that goes on with a run hears of it from then on; a run nobody o
   e = await up(on, e);
   await e.it.stop(id);
   const stopped = await until(() => on.sent[0]);
-  assert.deepEqual([on.letters.get(stopped)!.to, on.letters.get(stopped)!.text], ['third', `note（run_1）停住了：用户停住\n\n目录：${waiting.dir}`]);
+  assert.deepEqual([on.letters.get(stopped)!.to, on.letters.get(stopped)!.text], ['third', `note（run_1）已暂停：用户暂停\n\n目录：${waiting.dir}`]);
   assert.equal((await e.it.goOn(id, { opener: 'fourth', note: '接着写' })).state, 'running');
   await e.turn('run.resumed', () => e.decide(id, 'fail', '不写了'));
   await until(() => on.letters.has(`result:${id}`));

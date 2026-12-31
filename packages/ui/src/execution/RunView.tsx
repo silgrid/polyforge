@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { isRunID, parseCandidate, runnerName } from '@polyforge/contract';
+import { isRunID, ownerPausedWhy, parseCandidate, runnerName } from '@polyforge/contract';
 import type { LaneHeader, RunMembers, Session, Transport, WorkflowRun } from '@polyforge/contract';
 import type { LedgerEntry, Run } from '@polyforge/execution/model';
 import { clockMinute, dateMinute, formatDuration, useNow } from '@polyforge/ui/kit/browser';
@@ -53,7 +53,7 @@ export type RunViewProps = {
 };
 
 const actionText: Record<RunDecisionView['action'], string> = {
-  next: '推进', rework: '返工', accept: '送验', park: '暂停', done: '完成', fail: '失败',
+  next: '推进', rework: '返工', accept: '送验', park: '停下问你', done: '完成', fail: '失败',
 };
 
 export function useRunSteps({ header, ledger, members }: RunSnapshot, settings: StepSettingsRead): RunSteps {
@@ -88,7 +88,7 @@ function DecisionItems({ decisions, label }: { decisions: readonly RunDecisionVi
   return <ol aria-label={label}>{decisions.map(decision => <li key={decision.seq}>
     <time dateTime={decision.at}>{dateMinute(decision.at)}</time>{' '}
     <strong>{actionText[decision.action]}{decision.target ? ` ${decision.target}` : ''}</strong>
-    <p>{decision.why}</p>
+    <p>{decision.why === ownerPausedWhy ? '用户暂停' : decision.why}</p>
     {decision.perOwner && <blockquote>{decision.perOwner}</blockquote>}
     {decision.evidence?.map(path => <code key={path}>{path}</code>)}
   </li>)}</ol>;
@@ -155,13 +155,13 @@ function StepStrip({ view, labels, selectedId, waitingId, onSelect }: {
     {view.steps.map((step, index) => {
       const label = labels.stepLabel(step.id);
       const waiting = step.id === waitingId;
-      const text = waiting ? '停下等你'
+      const text = waiting ? '等你答复'
         : step.word ? step.word
         : step.reworks > 0 ? `退回 ${step.reworks} 次`
         : step.state === 'skipped' ? stateText.skipped
         : step.state === 'pending' ? stepWord(step) ?? stateText.pending
         : step.durationMs === undefined ? stateText[step.state] : formatDuration(step.durationMs, true);
-      const word = waiting ? '停下等你' : stepWord(step) ?? stateText[step.state];
+      const word = waiting ? '等你答复' : stepWord(step) ?? stateText[step.state];
       return <button key={step.id} type="button" role="tab" className="run-step-tab"
         data-state={step.state} data-waiting={waiting ? 'owner' : undefined} aria-selected={selectedId === step.id}
         aria-label={`${label} ${word}`} title={`${label} · ${word}`}

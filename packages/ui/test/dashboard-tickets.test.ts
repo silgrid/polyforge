@@ -161,7 +161,7 @@ test('distinguishes waiting for you from waiting for another owner, handles work
 
   const localWait = mine.waiting.find(r => r.ticket.id === 'w-wait-local')!;
   assert.equal(localWait.effectiveAt, 'waiting');
-  assert.equal(localWait.stepText, '等你回答');
+  assert.equal(localWait.stepText, '等你答复');
   assert.equal(localWait.stepTone, 'wait');
   assert.equal(localWait.idleDays, 0);
 

@@ -71,7 +71,7 @@ test('a due timer opens a new session matching manual start, skips opening messa
   assert.deepEqual(timersOf(agent)!.timers[0]!.last, { at: due, text: '在做', session: created.id });
 
   live.raw({ type: 'extension_ui_request', id: 'q1', method: 'confirm', title: '升级吗', message: 'npm update' });
-  assert.deepEqual(timersOf(agent)!.timers[0]!.last, { at: due, text: '等你回答', session: created.id });
+  assert.deepEqual(timersOf(agent)!.timers[0]!.last, { at: due, text: '等你答复', session: created.id });
   live.raw({ type: 'extension_ui_closed', id: 'q1' });
 
   live.raw({ type: 'prompt_error', errorMessage: 'network error' });

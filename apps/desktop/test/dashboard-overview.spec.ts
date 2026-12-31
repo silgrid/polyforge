@@ -172,7 +172,7 @@ test('shows headline counts matching independent fixture math, counts 2 doing + 
   await expect(figures(page).locator('.ov-figure').nth(3).locator('strong')).toHaveText('1');
   const activeCard = board(page).locator('section[aria-label="手上的票"]');
   await expect(activeCard.locator('.doing-step small[data-wait]')).toHaveCount(1);
-  await expect(activeCard.locator('.doing-step small[data-wait]')).toHaveText('等你回答');
+  await expect(activeCard.locator('.doing-step small[data-wait]')).toHaveText('等你答复');
   await expect(activeCard.locator('.doing-list li')).toHaveCount(4);
 
   const asksTile = board(page).locator('section[aria-label="等你的"]');
@@ -287,7 +287,7 @@ test('shows 不含某 AIHub on partial outage, — on total outage or local erro
   const firstRow = activeCard.locator('.doing-list li').first();
   await expect(firstRow).toContainText('订单导出改成后台生成');
   const waitRow = activeCard.locator('.doing-list li', { hasText: '结算页支持叠加优惠券' });
-  await expect(waitRow.locator('.doing-step small[data-wait]')).toHaveText('等你回答');
+  await expect(waitRow.locator('.doing-step small[data-wait]')).toHaveText('等你答复');
   await expect(waitRow.locator('.doing-step small[data-idle]')).toHaveCount(0);
   await expect(waitRow.locator('.track i[data-s="idle"]')).toHaveCount(0);
 

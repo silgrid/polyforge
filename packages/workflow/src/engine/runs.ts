@@ -84,7 +84,7 @@ export function workflowRunState({ status, held }: Pick<Run, 'status' | 'held'>,
 
 export function runResult({ wi, status, held }: Run, name: string, last: LedgerEntry['change'], dir: string) {
   const all = handoffs(dir), said = status === 'fail' ? all.at(-1) : all.findLast(row => row.status === 'done');
-  return [`${name}（${wi}）${held ? '停住了' : status === 'done' ? '做完了' : '没做成'}：${last.kind === 'decision' ? last.why : ''}`, `目录：${dir}`,
+  return [`${name}（${wi}）${held ? '已暂停' : status === 'done' ? '做完了' : '没做成'}：${last.kind === 'decision' ? last.why : ''}`, `目录：${dir}`,
     said && `最后一次交接（${said.step}）：\n${said.body}`].filter(Boolean).join('\n\n');
 }
 
@@ -233,7 +233,7 @@ export function workflowRuns(options: WorkflowRunsOptions) {
   async function stop(wi: string): Promise<WorkflowRun> {
     const run = find(wi);
     if (!runOpen(run)) throw refused(`${wi} 已经结束`);
-    if (!run.held) await guard.pause(wi, async () => decideStopped(await life.stop({ wi }), { action: 'park', held: true, why: '用户停住' }));
+    if (!run.held) await guard.pause(wi, async () => decideStopped(await life.stop({ wi }), { action: 'park', held: true, why: '用户暂停' }));
     await rows.get(wi)?.rest();
     return view(guard.get(wi));
   }

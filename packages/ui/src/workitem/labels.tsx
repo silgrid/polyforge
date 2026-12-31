@@ -16,7 +16,7 @@ export const stepLabel = (name: string) => stepLabels.get(name) ?? name;
 const statuses = new Map<string, string>([
   ...workItemStatuses.map(s => [s.value, s.label] as [string, string]),
   ...workItemDisplayStatuses.map(s => [s.value, s.label] as [string, string]),
-  ['pending', '待执行'], ['in_progress', '运行中'], ['completed', '已完成'], ['blocked', '搁置'],
+  ['pending', '待执行'], ['in_progress', '运行中'], ['completed', '已完成'], ['blocked', '出错搁置'],
   ['failed_gate', '门禁失败'], ['skipped', '已跳过'], ['cancelled', '已取消'],
   ['capped', '已达上限'], ['interrupted', '已中断'],
 ]);

@@ -33,7 +33,7 @@
     },
     {
       "value": "parked",
-      "label": "搁置",
+      "label": "出错搁置",
       "held": false,
       "terminal": false
     },

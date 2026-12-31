@@ -34,7 +34,7 @@ test('运行和票并排，筛得出只看哪一种；在问时红色数字对�
   await expect(asked.getByRole('button')).toHaveText(['按建议：按时间排', '按人排']);
   const [box, input] = await Promise.all([asked.boundingBox(), composer(page).boundingBox()]);
   expect(box!.y + box!.height).toBeLessThanOrEqual(input!.y);
-  const moves = conversation(page).getByRole('button', { name: /^(停住|接着跑)$/ });
+  const moves = conversation(page).getByRole('button', { name: /^(暂停|接着跑)$/ });
   await expect(moves).toHaveCount(0);
   await change(page, { wi: 'run_7', decide: { why: '停住', held: true } });
   await expect(red(page)).toHaveText('1');
@@ -43,11 +43,11 @@ test('运行和票并排，筛得出只看哪一种；在问时红色数字对�
   await asked.getByRole('button', { name: '按人排' }).click();
   await expect(red(page)).toHaveCount(0);
   const stop = page.waitForRequest('**/api/polyforge/workflow-runs/run_7/stop');
-  await conversation(page).getByRole('button', { name: '停住' }).click();
+  await conversation(page).getByRole('button', { name: '暂停' }).click();
   expect((await stop).headers()['content-type']).toContain('application/json');
   expect((await stop).postDataJSON()).toEqual({});
   await conversation(page).getByRole('button', { name: '接着跑' }).click();
-  await expect(conversation(page).getByRole('button', { name: '停住' })).toBeVisible();
+  await expect(conversation(page).getByRole('button', { name: '暂停' })).toBeVisible();
   expect((await writes(page)).map(({ action }) => action)).toEqual(['say', 'stop', 'continue']);
   expect(prompts).toEqual(['按人排']);
 });

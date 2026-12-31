@@ -551,8 +551,8 @@ export function SessionRunningDetail({ catalogModels, transport, connectionKey, 
       : <TaskLog read={before => call(transport, 'backgroundOutput', before === undefined ? target : { ...target, before })} running={running} />}
     {agent && !readOnly && relayed && <SteerBox held={steering} update={change => onSteering(current => ({ ...change(current), relayed: true }))}
       transcript={transcript} reason={steerReason}
-      hint={relay.foreground ? '先把它转到后台（转到后台后主会话不再等它的结果），再交给主会话用 SendMessage 转给它'
-        : '交给主会话，由它用 SendMessage 转给这个子 agent'}
+      hint={relay.foreground ? '先把它转到后台（转到后台后父会话不再等它的结果），再交给父会话用 SendMessage 转给它'
+        : '交给父会话，由它用 SendMessage 转给这个子 agent'}
       send={async message => {
         // Claude takes a SendMessage to an agent only from the background, and the move cannot be undone.
         if (relay.foreground) {

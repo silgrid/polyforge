@@ -458,7 +458,7 @@ test('a ready ticket says what keeps it from starting, on its card, in the list 
 });
 
 test('a main session\'s ticket says who does it', async t => {
-  const project = 'polyforge', words = '由主会话做，在会话里说一声就开始';
+  const project = 'polyforge', words = '在会话里直接做，说一声就开始';
   const held = (n: number, state = 'held') => ({ wi: `wi_m${n}`, project, slug: `${project}#${n}`, state });
   const item = (n: number, extra: Record<string, unknown> = {}) => ({ ...row, id: `wi_m${n}`, slug: `${project}#${n}`, status: 'ready', bundle_name: 'session', created_at: rowCreated, ...extra });
   const items = [item(1), item(2, { bundle_name: 'develop' }), item(3, { status: 'needs_owner' }), item(4, { status: 'running' }),
@@ -942,7 +942,7 @@ test('the watch says why a work item has no steps here, from pf\'s real answers,
     ['queued registration ticket', { status: 'ready', bundle_name: null }, '登记工单只作记录，不会执行，没有执行步骤。'],
     ['wrapped registration ticket', { status: 'done', bundle_name: null }, '登记工单只作记录，不会执行，没有执行步骤。'],
     ['canceled, no capsule', { status: 'canceled', bundle_name: 'develop' }, '工单已取消，本机没有它的执行记录。'],
-    ['queued, never claimed', { status: 'ready', bundle_name: 'session' }, '这张票由主会话做，没有执行步骤。'],
+    ['queued, never claimed', { status: 'ready', bundle_name: 'session' }, '这张票在会话里直接做，没有执行步骤。'],
     ['wrapped, no capsule', { status: 'done', bundle_name: 'develop' }, '本机没有此工单的执行记录：它在其他机器上执行，或本机的记录已清理。'],
   ];
   for (const [name, item, note] of cases) {
@@ -1683,7 +1683,7 @@ test('「核对通过，关票」 closes a ticket that waits for the check with 
   const changed = '这张票已经变了，不再等你核对，没有关；刷新后再看';
   const cases: [string, Record<string, unknown>, unknown, number, string][] = [
     ['with a workflow', { ...checked, bundle_name: 'develop' }, undefined, 409, '这张票带着工作流，由工作流收尾，不能在这里关'],
-    ['worked by the main session', { ...checked, bundle_name: 'session' }, undefined, 409, '这张票由主会话做，由会话收尾，不能在这里关'],
+    ['worked by the main session', { ...checked, bundle_name: 'session' }, undefined, 409, '这张票在会话里直接做，由会话收尾，不能在这里关'],
     ['the mark cleared', { ...checked, waiting_on: null }, undefined, 409, changed],
     ['back to a draft', { ...checked, status: 'draft' }, undefined, 409, changed],
     ['canceled meanwhile', { ...checked, status: 'canceled', waiting_on: null }, undefined, 409, changed],

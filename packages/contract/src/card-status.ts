@@ -1,3 +1,4 @@
+export const ownerPausedWhy = 'owner 暂停';
 export type CardGroupValue = 'waiting' | 'running' | 'queue';
 export type CardStatusValue = 'awaiting_answer' | 'stuck' | 'butler_down' | 'awaiting_check' | 'awaiting_analysis' | 'parked' | 'running'
   | 'butler_starting' | 'wrapping' | 'paused' | 'start_failed' | 'queued' | 'ready' | 'draft';
@@ -6,7 +7,7 @@ export const cardGroups = [
   { value: 'waiting', label: '卡住了，等你' }, { value: 'running', label: '运行中' }, { value: 'queue', label: '队列' },
 ] as const satisfies readonly { value: CardGroupValue; label: string }[];
 export const cardStatuses = [
-  { value: 'awaiting_answer', label: '等你回答', group: 'waiting' }, { value: 'stuck', label: '停票等你', group: 'waiting' },
+  { value: 'awaiting_answer', label: '等你答复', group: 'waiting' }, { value: 'stuck', label: '没有进展，等你答复', group: 'waiting' },
   { value: 'butler_down', label: '启动智能体没起来', group: 'waiting' }, { value: 'awaiting_check', label: '等你核对', group: 'queue' },
   { value: 'awaiting_analysis', label: '等你确认', group: 'queue' },
   { value: 'parked', label: '出错搁置', group: 'waiting' }, { value: 'running', label: '运行中', group: 'running' },
@@ -119,7 +120,7 @@ export function deriveCardStatus(facts: CardStatusFacts): CardState | undefined 
   if (facts.manualState === 'paused') return { status: 'paused', group: 'running' };
   if (facts.submitted?.failed) return { status: 'start_failed', group: 'queue', reason: facts.submitted.failed, retry: 'submit' };
   if (facts.submitted) return { status: 'queued', group: 'queue', ...(facts.submitted.reason ? { reason: facts.submitted.reason } : {}) };
-  const talk = facts.bySession ? { reason: '由主会话做，在会话里说一声就开始' } : undefined;
+  const talk = facts.bySession ? { reason: '在会话里直接做，说一声就开始' } : undefined;
   if (facts.ready) return talk ? { status: 'ready', group: 'queue', ...talk } : readyState(facts.ready);
   if (facts.aiStatus === 'needs_owner') return { status: 'awaiting_analysis', group: 'queue', ...talk };
   if (facts.aiStatus === 'ready' || facts.aiStatus === 'draft') return { status: facts.aiStatus, group: 'queue' };

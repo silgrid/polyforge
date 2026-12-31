@@ -93,8 +93,8 @@ test('a session that takes a run over leaves its step running, and hears its end
   const after = await w.step(wi, 'write');
   assert.equal(after.id, before.id);
   await w.services.sessions.resume(owner, { id: next });
-  assert.match(await w.ok(next, 'workflow', 'stop', wi), /run_1 停住了/);
-  await eventually(() => assert.match(w.heard(next).at(-1)!, /source=system\]\nnote（run_1）停住了：用户停住/));
+  assert.match(await w.ok(next, 'workflow', 'stop', wi), /run_1 已暂停/);
+  await eventually(() => assert.match(w.heard(next).at(-1)!, /source=system\]\nnote（run_1）已暂停：用户暂停/));
   await eventually(() => assert.equal(after.closed, true));
   await w.restart();
   assert.equal((await w.show(wi)).state, 'stopped');
@@ -293,7 +293,7 @@ test('the end of a run reaches its opener once, whoever took over from it', T, a
     w.latest(opener)!.settle();
   };
   await w.ok(opener, 'workflow', 'stop', 'run_1');
-  await told('run_1）停住了');
+  await told('run_1）已暂停');
   await w.ok(opener, 'workflow', 'start', 'note');
   await w.turn('run_2', 'run.opened', decide(w, 'run_2', '--fail', '--why', '不写了'));
   await told('run_2）没做成');

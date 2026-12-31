@@ -326,7 +326,7 @@ test('broken turn in drawer is not timed to now, waiting ticket with work.wait s
   await expect(spanCard).not.toContainText('这段时间还没有做完的票');
 
   const row = card(page, '票').getByRole('button', { name: /结算页支持叠加优惠券/ });
-  await expect(row).toContainText('等你回答');
+  await expect(row).toContainText('等你答复');
   await expect(row).not.toContainText('没动');
   await row.click();
 
@@ -370,7 +370,7 @@ test('same-slug tickets on two AIHubs open their own hub, session-lane tickets s
   const listCard = card(page, '票');
   const teamRow = listCard.getByRole('button', { name: /结算页加稍后付款/ });
   const outRow = listCard.getByRole('button', { name: /试一种新的推荐排序/ });
-  await expect(teamRow).toContainText('主会话');
+  await expect(teamRow).toContainText('会话直接做');
   await expect(teamRow).toContainText('在做');
   await expect(teamRow.locator('.track')).toHaveCount(0);
   await expect(teamRow).toContainText('没记');

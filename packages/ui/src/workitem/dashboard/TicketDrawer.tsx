@@ -30,7 +30,7 @@ function trailHeading(row: TrailRow): string {
   if (row.kind === 'filed') return '建票';
   if (row.kind === 'claimed') return row.from ? `${row.from} 领票` : '领票';
   if (row.kind === 'closed') return '关票';
-  if (row.kind === 'wait') return row.from ? `${row.from} 等你` : '等你回答';
+  if (row.kind === 'wait') return row.from ? `${row.from} 等你` : '等你答复';
   if (row.kind === 'returned') return `${row.from ?? '审查'} → ${row.to ?? '执行'}`;
   return [row.from, row.to].filter(Boolean).join(' → ') || '派活';
 }
@@ -48,7 +48,7 @@ function trailMark(row: TrailRow): string {
   if (row.kind === 'returned') return row.round ? `第 ${row.round} 轮被打回` : '被打回';
   if (row.state === 'failed') return `没做成${row.why ? ` · ${failReasonLabels[row.why]}` : ''}`;
   if (row.state === 'running') return '在跑';
-  if (row.state === 'awaiting') return '等你回答';
+  if (row.state === 'awaiting') return '等你答复';
   if (row.state === 'stopped') return '被停下';
   if (row.state === 'broken') return '中途断了';
   return '';

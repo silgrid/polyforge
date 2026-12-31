@@ -387,7 +387,7 @@ test('步骤浮框：一步的事实、下一轮和会话；Esc 和 ✕ 关掉�
   await expect(flyout(page).getByRole('button', { name: '关闭步骤浮框' })).toBeFocused();
   await step(page, '验证').click();
   await expect(flyout(page)).toHaveAccessibleName('验证 · 第 1 轮');
-  await expect(state(page)).toHaveText('停下等你');
+  await expect(state(page)).toHaveText('等你答复');
   await expect(facts(page)).toHaveText('用时 22 分钟 · 00:23 开始 · 最多 150 分钟');
   await flyout(page).getByRole('button', { name: '关闭步骤浮框' }).click();
   await expect(flyout(page)).toHaveCount(0);

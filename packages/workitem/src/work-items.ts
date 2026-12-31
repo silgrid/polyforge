@@ -391,7 +391,7 @@ export function watchNote(raw: Data | undefined, item: WorkRow): string | undefi
   if (raw.known) return raw.execution === undefined ? '工单已开始执行，还没有步骤记录。' : undefined;
   if (raw.queued === true) return '工单已提交到本机，等待开始执行。';
   if (!item.bundle_name) return '登记工单只作记录，不会执行，没有执行步骤。';
-  if (workedBySession(item.bundle_name)) return '这张票由主会话做，没有执行步骤。';
+  if (workedBySession(item.bundle_name)) return '这张票在会话里直接做，没有执行步骤。';
   switch (line(raw.hub_status, 64) ?? item.status) {
     case 'draft': case 'needs_owner': case 'ready': return '还没有开始执行。';
     case 'running': case 'paused': case 'parked': case 'wrapping': return '此工单由其他机器执行，本机看不到它的执行步骤。';
@@ -475,7 +475,7 @@ async function closeChecked({ hub }: OpContext, wi: string) {
   if (status === wistatus.StatusDone && !bundle_name) return project;
   if (status !== wistatus.StatusReady || bundle_name || waiting_on !== 'owner') {
     throw worded(new PfError('CORE-409', 'the ticket does not wait for its owner\'s check'),
-      workedBySession(bundle_name) ? '这张票由主会话做，由会话收尾，不能在这里关' : bundle_name ? '这张票带着工作流，由工作流收尾，不能在这里关' : changed);
+      workedBySession(bundle_name) ? '这张票在会话里直接做，由会话收尾，不能在这里关' : bundle_name ? '这张票带着工作流，由工作流收尾，不能在这里关' : changed);
   }
   try { await hub.wrapWorkItem(wi, { note: '所有者核对通过' }); } catch (error) {
     const refusal = asPfError(error);

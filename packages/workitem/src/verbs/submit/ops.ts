@@ -47,7 +47,7 @@ export async function submitTicket(ctx: WorkContext, input: SubmitInput): Promis
   const { name, wi } = await submitPrecheck(ctx.hub, id);
   if (wi !== null) {
     if (workedBySession(wi.bundle_name)) {
-      throw worded(new Error(`submit: ${name} was not submitted: 这张票由主会话做，请用 --session (pf submit ${name} --session)`), '这张票由主会话做，在会话里说一声就开始');
+      throw worded(new Error(`submit: ${name} was not submitted: 这张票在会话里直接做，请用 --session (pf submit ${name} --session)`), '在会话里直接做，说一声就开始');
     }
     await submitReviewCheck(wi, name, laneRequires);
     if (!input.allowNoAcceptance) await submitAcceptanceCheck(wi, name, laneRequires);

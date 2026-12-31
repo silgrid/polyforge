@@ -58,7 +58,7 @@ function Steps({ snapshot, wi, profile, labels, models, renderStep, phone, panel
       const name = labels.stepLabel(step.id);
       return <button key={step.id} type="button" className="run-step-tab" data-step={step.id} data-state={awake ? 'awake' : step.state} data-waiting={waiting ? 'owner' : undefined}
         aria-haspopup="dialog" aria-expanded={step.id === shown}
-        aria-label={[name, waiting ? '停下等你' : word ?? stateText[step.state], step.reworks > 0 && `退回 ${step.reworks} 次`, '看这一步的会话'].filter(Boolean).join('，')}
+        aria-label={[name, waiting ? '等你答复' : word ?? stateText[step.state], step.reworks > 0 && `退回 ${step.reworks} 次`, '看这一步的会话'].filter(Boolean).join('，')}
         onClick={() => onStep(step.id === shown ? undefined : step.id)}>
         <span className="run-step-dot" aria-hidden="true">{stateIcon(step.state, waiting)}</span>
         <strong>{name}</strong>
@@ -115,7 +115,7 @@ export function TicketConversation({ row: card, asks, onAnswered, onBack, onOpen
         {ticketButler?.onOpen && <button type="button" className="shell-button" data-tap disabled={!session}
           onClick={() => ticketButler.onOpen!({ ...session!, title: `${name} · ${run ? wi : ref}` })}>打开会话</button>}
         {run ? snapshot && !over && !asking.question && <button type="button" className="shell-button" data-tap disabled={moving.busy}
-          onClick={() => void move(held ? continueRun : stopRun)}>{held ? '接着跑' : '停住'}</button>
+          onClick={() => void move(held ? continueRun : stopRun)}>{held ? '接着跑' : '暂停'}</button>
           : onOpenWorkItem && <button type="button" className="shell-button" data-tap onClick={() => onOpenWorkItem(wi, row)}>打开工单</button>}
         <RailMenu button label="更多操作" icon={MoreIcon} onOpen={() => void butler.reload()} items={[
           { label: `重启${name}`, disabled: !running || down || starting || opening || held || butler.restarting.busy, run: () => void butler.restart().then(() => requestAnimationFrame(settle)) },

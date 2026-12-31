@@ -70,12 +70,12 @@ test('看卡片、步骤、子 agent，说话、停住、接着跑、打开会�
   await back(page);
   await expect(stepFlyout(page)).toHaveCount(0);
   await expect(conversation(page)).toBeVisible();
-  for (const name of ['打开会话', '停住']) await expectFinger(conversation(page).getByRole('button', { name }), button);
-  await conversation(page).getByRole('button', { name: '停住' }).tap();
+  for (const name of ['打开会话', '暂停']) await expectFinger(conversation(page).getByRole('button', { name }), button);
+  await conversation(page).getByRole('button', { name: '暂停' }).tap();
   await expect(composer(page)).toHaveAttribute('placeholder', '说一句就接着跑…');
   await conversation(page).getByRole('button', { name: '接着跑' }).tap();
-  await expect(conversation(page).getByRole('button', { name: '停住' })).toBeVisible();
-  await conversation(page).getByRole('button', { name: '停住' }).tap();
+  await expect(conversation(page).getByRole('button', { name: '暂停' })).toBeVisible();
+  await conversation(page).getByRole('button', { name: '暂停' }).tap();
   await composer(page).fill('按时间排就行');
   await conversation(page).getByRole('button', { name: '发送', exact: true }).tap();
   await expect(thread(page).getByText('收到「按时间排就行」，接着做。')).toBeVisible();

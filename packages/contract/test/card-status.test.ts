@@ -44,7 +44,7 @@ test('a ticket that waits for an allowance is running and says until when; one t
 });
 test('the three butler statuses have their words and groups, and a filter by one reads the tickets that can hold it', () => {
   const row = (value: string) => cardStatuses.find(status => status.value === value);
-  assert.deepEqual([row('stuck'), row('butler_down'), row('butler_starting')], [{ value: 'stuck', label: '停票等你', group: 'waiting' },
+  assert.deepEqual([row('stuck'), row('butler_down'), row('butler_starting')], [{ value: 'stuck', label: '没有进展，等你答复', group: 'waiting' },
     { value: 'butler_down', label: '启动智能体没起来', group: 'waiting' }, { value: 'butler_starting', label: '启动智能体启动中', group: 'running' }]);
   for (const status of ['stuck', 'butler_down', 'butler_starting'] as const) {
     for (const read of ['running', 'paused', 'wrapping']) assert.ok(displayStatusReads[status].includes(read), `${status} ${read}`);
@@ -72,7 +72,7 @@ test('「开跑」 is offered on a ready ticket alone that nothing blocks; every
   assert.deepEqual([true, false].map(waiting => deriveWorkItemState({ submitted: { waiting } })), [{ status: 'queued', reason: '等空位' }, { status: 'queued', reason: '正在开跑' }]);
 });
 test('a ready main session\'s ticket cannot be started', () => {
-  const reason = '由主会话做，在会话里说一声就开始';
+  const reason = '在会话里直接做，说一声就开始';
   for (const over of [{}, { listed: {} }, { listed: { reason: '等空位' } }, { closed: '项目设置不合法' }, { read: false }]) {
     const facts: CardStatusFacts = { ...ready(over), bySession: true };
     assert.deepEqual(deriveCardStatus(facts), { status: 'ready', group: 'queue', reason });

@@ -259,7 +259,7 @@ test('tasks page shows timer next run, 14 recent ticks, skip note, ranked failur
   await expect(cards.nth(5).locator('header h2')).toHaveText('最近的运行');
 
   const comingCard = cards.nth(1);
-  await expect(comingCard).toContainText('等你回答');
+  await expect(comingCard).toContainText('等你答复');
 
   const defsCard = cards.nth(2);
   const dutyRow = defsCard.getByRole('button', { name: /值班汇总/ });
@@ -288,7 +288,7 @@ test('tasks page shows timer next run, 14 recent ticks, skip note, ranked failur
 
   const runsCard = cards.nth(5);
   const depsWaitRow = runsCard.locator('.tasks-table-row', { hasText: '依赖巡检' }).first();
-  await expect(depsWaitRow.locator('.state')).toHaveText('等你回答');
+  await expect(depsWaitRow.locator('.state')).toHaveText('等你答复');
   await expect(depsWaitRow.locator('> span').last()).toHaveText(/今天 \d{2}:\d{2}/);
   await runsCard.getByRole('button', { name: '下一页', exact: true }).click();
   await expect(runsCard).toContainText('中途断了');

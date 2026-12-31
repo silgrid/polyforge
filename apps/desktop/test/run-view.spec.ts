@@ -388,7 +388,7 @@ async function preserved(detail: Locator, page: Page) {
   const startFact = selected.locator('.run-step-fact', { hasText: '开始' });
   await expect(startFact.locator('time')).toHaveText(/\d{2}-\d{2} \d{2}:\d{2}/);
   const waitingTab = detail.getByRole('tablist', { name: '步骤', exact: true }).getByRole('tab', { name: /^构建/ });
-  await expect(waitingTab).toContainText('停下等你');
+  await expect(waitingTab).toContainText('等你答复');
   await expect(waitingTab.locator('.run-step-dot')).toHaveText('!');
   await expect(selected).toContainText('最多 1 小时');
   await expect(selected).toContainText('第 1 轮');
@@ -420,7 +420,7 @@ test('停下等人的步骤：圆点和小字同色，超时的进度条也是�
   await connect(page);
   const detail = await openWorkItem(page);
   const tab = detail.getByRole('tab', { name: /^构建/ });
-  await expect(tab).toContainText('停下等你');
+  await expect(tab).toContainText('等你答复');
   const colour = (target: Locator, name: 'color' | 'backgroundColor' = 'color') => target.evaluate((node, key) => getComputedStyle(node)[key], name);
   const amber = await colour(tab.locator('.run-step-dot'));
   expect(await colour(tab.locator('small'))).toBe(amber);

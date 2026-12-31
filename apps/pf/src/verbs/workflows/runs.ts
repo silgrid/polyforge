@@ -4,7 +4,7 @@ import { finishRead, printTable } from '../../render/index.ts';
 import { localClient, requireSession } from '../../transport/index.ts';
 import { textOf } from '../run/index.ts';
 
-const states: Record<WorkflowRun['state'], string> = { running: '在跑', waiting: '在等答复', stopped: '停住了', done: '做完了', failed: '没做成' };
+const states: Record<WorkflowRun['state'], string> = { running: '在跑', waiting: '在等答复', stopped: '已暂停', done: '做完了', failed: '没做成' };
 
 function shown(run: WorkflowRun): string {
   const { id, workflow, state, step, dir, why, trouble, question } = run;
@@ -34,7 +34,7 @@ export const runActions: Record<string, (cli: CliContext, args: readonly string[
     }));
     await requireSession(cli);
     const raw = await localClient(cli)(socket.workflowStart, { body: { name, cwd: cli.cwd, params, ...(project.value && { project: project.value }), ...(text.value && { text: textOf(text.value) }) } });
-    finishRead(cli, raw, JSON.parse, ({ id, workflow, dir }: WorkflowRun) => cli.stdout.write(`${id}（${workflow}）开跑了。\n目录：${dir}\n做完了它会来信叫醒这个会话：不用等，也不用查。看进度：pf workflow status ${id}  停住：pf workflow stop ${id}\n`));
+    finishRead(cli, raw, JSON.parse, ({ id, workflow, dir }: WorkflowRun) => cli.stdout.write(`${id}（${workflow}）开跑了。\n目录：${dir}\n做完了它会来信叫醒这个会话：不用等，也不用查。看进度：pf workflow status ${id}  暂停：pf workflow stop ${id}\n`));
   },
   async status(cli, args) {
     const [id, ...more] = parseCommandArgs(subFlags(cli, 'workflow status'), args);
@@ -46,7 +46,7 @@ export const runActions: Record<string, (cli: CliContext, args: readonly string[
   },
   async stop(cli, args) {
     const raw = await localClient(cli)(socket.workflowStop, { body: { id: idOf(cli, 'stop', args) } });
-    finishRead(cli, raw, JSON.parse, ({ id }: WorkflowRun) => cli.stdout.write(`${id} 停住了，来信和重启都不会让它自己动。接着跑：pf workflow continue ${id}\n`));
+    finishRead(cli, raw, JSON.parse, ({ id }: WorkflowRun) => cli.stdout.write(`${id} 已暂停，来信和重启都不会让它自己动。接着跑：pf workflow continue ${id}\n`));
   },
   async continue(cli, args) {
     const f = subFlags(cli, 'workflow continue'), text = f.string('text', '', 'the answer to its question, or a word for the one that runs it; or @file');

@@ -215,7 +215,7 @@ function WaitingCard({ page, model, sectionRef }: CardCtx & { sectionRef: RefObj
         {model.waitingSessions.map(item => {
           const project = item.project && projectDisplay(item.project, hubs);
           const when = item.at !== undefined && relativeTime(item.at, now, 'page');
-          const detail = [project, when].filter(Boolean).join(' · ') || '等你回答';
+          const detail = [project, when].filter(Boolean).join(' · ') || '等你答复';
           return <li key={`session:${item.id}`} className="ov-ask-session">
             <button type="button" className="line" onClick={() => onOpenSession(item.id)}>
               {renderSessionMark(item.harness, 'awaiting')}
@@ -223,7 +223,7 @@ function WaitingCard({ page, model, sectionRef }: CardCtx & { sectionRef: RefObj
                 <strong>{item.title}</strong>
                 <small>{detail}</small>
               </span>
-              <span className="state" data-state="awaiting"><i />等你回答</span>
+              <span className="state" data-state="awaiting"><i />等你答复</span>
             </button>
           </li>;
         })}

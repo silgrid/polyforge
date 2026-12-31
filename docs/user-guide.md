@@ -522,7 +522,7 @@ The run opens in the 「在跑的工作流」 side panel with the conversation o
 workflow's agent. Talk to it at any time, also after the run is done:
 
 - while it asks, what you write or the option you press is the answer;
-- 「停住」 holds the run where it is; 「接着跑」, or a sentence of yours, lets it
+- 「暂停」 holds the run where it is; 「接着跑」, or a sentence of yours, lets it
   go on; a run that asks has neither button until you answer it;
 - 「打开会话」 shows the same conversation in the middle of the page, with the
   same draft.
