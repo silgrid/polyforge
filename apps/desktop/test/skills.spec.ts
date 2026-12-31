@@ -2,7 +2,7 @@
 import { expect, test } from '@playwright/test';
 import type { Page, Route } from '@playwright/test';
 import { shot } from './run-world.ts';
-import { aiWrites, body, button, changes, content, detail, editor, group, head, history, inUse, list, main, message, open, row, shorterReplies,
+import { aiWrites, body, button, changes, content, detail, editor, group, head, history, inUse, list, main, message, open, row, saveAs, saveMenu, shorterReplies,
   state, text, told, update, updated, useElsewhere, version } from './skills-fixture.ts';
 
 test.use({ viewport: { width: 1360, height: 900 } });
@@ -49,7 +49,7 @@ test('the text of a skill keeps its line breaks and adds no blank line', async (
   await open(page);
   await button(page, '编辑').click();
   await text(page).fill('# 聊票\n\n先问清楚。\n一轮问完。');
-  await head(page, '保存').click();
+  await saveAs(page, '新版本');
   await expect(detail(page).locator('h1 + .pf-tag')).toHaveText('本地 20261231.1');
   const paragraph = body(page).locator('.session-markdown p');
   await expect(paragraph).toHaveText(/一轮问完。/);
@@ -68,6 +68,9 @@ test('each save is a version, and any of them or the official one is used again'
   await expect(state(page)).toHaveText('没保存');
   await shot(page, '电脑-编辑');
   await head(page, '保存').click();
+  await expect(saveMenu(page).getByRole('menuitem')).toHaveText(['新版本本地 20261231.1']);
+  await expect(saveMenu(page)).toContainText('保留官方原版，不能覆盖');
+  await saveMenu(page).getByRole('menuitem', { name: /^新版本/ }).click();
   await told(page, '已保存，现在用的是本地 20261231.1。');
   await expect(kind).toHaveText('本地 20261231.1');
   await expect(row(page, '聊票').locator('.pf-tag')).toHaveText(['改过']);
@@ -81,6 +84,8 @@ test('each save is a version, and any of them or the official one is used again'
   await button(page, '编辑').click();
   await text(page).fill('# 聊票\n\n先说大概要做多久，再说要不要拆。');
   await head(page, '保存').click();
+  await expect(saveMenu(page).getByRole('menuitem')).toHaveText(['覆盖本地 20261231.1', '新版本本地 20261231.2']);
+  await saveMenu(page).getByRole('menuitem', { name: /^新版本/ }).click();
   await expect(history(page).getByRole('listitem').locator('strong')).toHaveText(['官方', '本地 20261231.2', '本地 20261231.1']);
 
   await version(page, '本地 20261231.1').getByRole('button', { name: '和官方对照' }).click();
@@ -157,13 +162,16 @@ test('a skill of the user by the same name and a place that could not be linked 
   await expect(detail(page)).toContainText('Pi 用的是你自己放的那份（~/.pi/agent/skills/polyforge）。移走那个目录，重启主机，就用这里的。');
 });
 
-for (const [choice, after] of [['仍然保存', '我改的。'], ['重新编辑', '用户明确同意才提交。']] as const) {
+for (const [choice, after] of [['存成新版本', '我改的。'], ['重新编辑', '用户明确同意才提交。']] as const) {
   test(`a version used elsewhere while editing is not replaced without asking: ${choice}`, async ({ page }) => {
     await open(page, { 'ticket-talk': { versions: [{ at: '2026-12-24 08:05', text: '第一版。' }] } });
     await button(page, '编辑').click();
     await text(page).fill('我改的。');
+    const written = page.waitForResponse(response => response.request().postDataJSON()?.action === 'draft-change');
+    await text(page).blur();
+    await written;
     await useElsewhere(page, 'ticket-talk');
-    await head(page, '保存').click();
+    await saveAs(page, '新版本');
     await expect(notice(page)).toContainText('开始编辑以后，在用的内容换过了。');
     await expect(head(page, '保存')).toBeDisabled();
     await notice(page).getByRole('button', { name: choice }).click();
@@ -237,7 +245,7 @@ test('text the host never took is listed, and 编辑 goes on with it after anoth
   await expect(state(page)).toHaveText('没保存');
   await head(page, '保存').click();
   await expect(notice(page)).toContainText('开始编辑以后，在用的内容换过了。');
-  await notice(page).getByRole('button', { name: '仍然保存' }).click();
+  await notice(page).getByRole('button', { name: '存成新版本' }).click();
   await expect(body(page)).toContainText('没写进去的。');
   await expect(group(page, '没保存的')).toHaveCount(0);
 });
@@ -269,8 +277,45 @@ test('a text of more than 20000 characters is refused, typed or written by the A
   await aiWrites(page, 'ticket-talk', '字'.repeat(20_001));
   await expect(text(page)).toHaveValue('字'.repeat(20_001));
   expect((await page.request.post('/__fixture/release', { data: { id: session } })).ok()).toBe(true);
-  await head(page, '保存').click();
+  await saveAs(page, '新版本');
   await expect(editor(page).getByRole('alert')).toHaveText('正文须有 1 到 20000 个字。');
+});
+
+test('a custom skill is created, edited with overwrite or new version, and deleted', async ({ page }) => {
+  await open(page, { conflicts: { taken: ['~/.claude/skills/taken'] } });
+  const sent = changes(page);
+  await main(page).getByRole('button', { name: '新建技能', exact: true }).click();
+  await expect(editor(page).getByRole('heading', { name: '新建技能' })).toBeVisible();
+  await expect(head(page, '保存')).toBeDisabled();
+  await content(page).getByRole('textbox', { name: '名字', exact: true }).fill('接口变更核对');
+  await content(page).getByRole('textbox', { name: '调用名', exact: true }).fill('taken');
+  await content(page).getByRole('textbox', { name: '什么时候用', exact: true }).fill('改动接口字段时用。');
+  await text(page).fill('# 接口变更核对\n\n1. 核对增删字段。');
+  await head(page, '保存').click();
+  await expect(editor(page).getByRole('alert')).toContainText('已被占用（~/.claude/skills/taken）');
+  await content(page).getByRole('textbox', { name: '调用名', exact: true }).fill('api-check');
+  await head(page, '保存').click();
+  await told(page, '已保存，现在用的是 20261231.1。');
+  await expect(names(page, '自己建的')).toHaveText(['接口变更核对']);
+  await expect(detail(page).locator('.agents-who h1')).toHaveText('接口变更核对');
+  await expect(detail(page).locator('h1 + .pf-tag')).toHaveText('20261231.1');
+  await expect(button(page, '删除')).toBeVisible();
+
+  await button(page, '编辑').click();
+  await expect(content(page)).toContainText('保存以后不能改。');
+  await text(page).fill('# 接口变更核对\n\n1. 核对增删字段与默认值。');
+  await head(page, '保存').click();
+  await expect(saveMenu(page).getByRole('menuitem')).toHaveText(['覆盖20261231.1', '新版本20261231.2']);
+  await saveMenu(page).getByRole('menuitem', { name: /^覆盖/ }).click();
+  await told(page, '已覆盖 20261231.1。');
+  await expect(history(page).getByRole('listitem')).toHaveCount(1);
+  await expect(body(page)).toContainText('默认值');
+  expect(sent.at(-1)).toEqual({ action: 'draft-save', id: 'api-check', overwrite: true });
+
+  await button(page, '删除').click();
+  await expect(dialog(page)).toContainText('自己换过的链接不动');
+  await press(page, '删除');
+  await expect(group(page, '自己建的')).toHaveCount(0);
 });
 
 test('a list that cannot be read says why, and is read again on request', async ({ page }) => {

@@ -41,9 +41,14 @@ function DefaultWorkflow({ state }: { state: ProjectSettingsState }) {
   const stored = state.record?.settings?.default_workflow;
   const { current, loading, refresh } = useScopedRead('lanes', true, readLanes, errorText);
   if (!current?.data) return <SettingBlock><ReadState loading={loading} error={current?.failure} what="工作流" onRetry={refresh} /></SettingBlock>;
-  const from = (source: LaneEntry['source'], label: string) => current.data!.filter(row => row.source === source && !row.error)
-    .map(row => ({ value: row.name, label: `${row.name} · ${label}` }));
-  const options: SettingsChoice[] = [{ value: '', label: `默认（内置 ${DEFAULT_WORKFLOW}）` }, ...from('factory', '内置'), ...from('workspace', '本地')];
+  const healthy = current.data.filter(row => !row.error);
+  const builtins = healthy.filter(row => row.source === 'factory' || row.customized)
+    .map(row => ({ value: row.name, label: row.customized ? `${row.name}（改过）` : `${row.name} · 内置` }));
+  const locals = healthy.filter(row => row.source === 'workspace' && !row.customized)
+    .map(row => ({ value: row.name, label: `${row.name} · 本地` }));
+  const customizedDefault = healthy.some(row => row.name === DEFAULT_WORKFLOW && row.customized);
+  const defaultLabel = customizedDefault ? `默认（${DEFAULT_WORKFLOW}（改过））` : `默认（内置 ${DEFAULT_WORKFLOW}）`;
+  const options: SettingsChoice[] = [{ value: '', label: defaultLabel }, ...builtins, ...locals];
   if (stored && !options.some(row => row.value === stored)) options.push({ value: stored, label: `${stored} · 本机不可用`, disabled: true });
   return <SettingRow label="默认工作流">
     <InlineSelect label="默认工作流" layout="bare" value={stored ?? ''} options={options}

@@ -1,7 +1,7 @@
 // carries: packages/ui/src/session/agents/LiaisonRestart.tsx, packages/ui/src/session/agents/page/*, packages/ui/src/session/versions/*, packages/ui/src/messaging/Liaison.tsx, packages/ui/src/messaging/TeamMessages.tsx, apps/desktop/src/renderer/App.tsx
 import { expect as quick, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { box, button, content, detail, editor, prepare, row, save, told } from './agents-fixture.ts';
+import { box, button, content, detail, editor, prepare, row, saveAs, told } from './agents-fixture.ts';
 import { contact, finishRestart, handoverOf, liaisonWorld, panel, pending, restart, routeLetters, routeTeam, talk } from './liaison-fixture.ts';
 import { openPhoneApp, tool } from './phone-fixture.ts';
 import { shot } from './run-world.ts';
@@ -24,7 +24,7 @@ async function changeAndRestart(page: Page) {
   await fits(page);
   await shot(page, '手机-联络员-编辑');
   await box(page, '提示词').fill('提到价格表的信，一律先告诉我。');
-  await save(page);
+  await saveAs(page, '新版本');
   await told(page, '已保存，现在用的是本地 20261231.1。');
 
   const strip = restart(detail(page));

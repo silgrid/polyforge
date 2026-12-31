@@ -108,6 +108,7 @@ async function mock(page: Page, options: {
   settingsGates?: Record<string, Promise<void>>;
   workflowsFail?: boolean;
   noLanes?: boolean;
+  customizedDevelop?: boolean;
   team?: { aboutWi: string; text: string }; transcript?: 'ready' | 'running' | 'not-found' | 'unrounded' | 'starting';
   prep?: 'human' | 'ai' | 'butler-claim';
   prepStatus?: 'draft' | 'ready'; review?: { verdict: string; text: string } | null; noLane?: boolean;
@@ -282,8 +283,11 @@ async function mock(page: Page, options: {
     if (pathname === '/api/lanes') {
       if (options.workflowsFail) return send({ error: 'pf 不可用。' }, 503);
       return send({ lanes: options.noLanes ? [] : [
-        ...['develop', 'epic', 'integrate', 'release'].map(name => ({ name, source: 'factory', version: 1 })),
-        ...['docs-review', 'nope'].map(name => ({ name, source: 'workspace', version: 1 })),
+        ...(options.customizedDevelop
+          ? [{ name: 'develop', source: 'workspace', version: 0, builtin: false, customized: true }]
+          : [{ name: 'develop', source: 'factory', version: 1, builtin: true }]),
+        ...['epic', 'integrate', 'release'].map(name => ({ name, source: 'factory', version: 1, builtin: true })),
+        ...['docs-review', 'nope'].map(name => ({ name, source: 'workspace', version: 1, builtin: false })),
         { name: 'not-installed', source: 'registry', version: 1 },
       ] });
     }
@@ -899,12 +903,12 @@ test('建工单：标题与目标必填，默认选中 develop，没选工作流
     'release · 内置', 'docs-review · 本地', 'nope · 本地']);
   expect(await lane.locator('optgroup').evaluateAll(groups => groups.map(group => group.getAttribute('label')))).toEqual(['工作流']);
   await lane.selectOption('epic');
-  await expect(dialog.getByText('仅本主机可执行', { exact: false })).toHaveCount(0);
+  await expect(dialog.getByText('只在这台主机上有', { exact: false })).toHaveCount(0);
   await lane.selectOption('docs-review');
-  await expect(dialog.getByText('仅本主机可执行', { exact: false })).toBeVisible();
+  await expect(dialog.getByText('本地工作流只在这台主机上有', { exact: false })).toBeVisible();
   await lane.selectOption('');
   expect(requests.filter(request => request.startsWith('GET /api/lanes'))).toEqual(['GET /api/lanes']);
-  await expect(dialog.getByText('仅本主机可执行', { exact: false })).toHaveCount(0);
+  await expect(dialog.getByText('只在这台主机上有', { exact: false })).toHaveCount(0);
   await expect(dialog.getByRole('checkbox')).toHaveCount(0);
   const register = dialog.getByRole('button', { name: '存为草稿', exact: true });
   await expect(register).toBeDisabled();
@@ -926,6 +930,17 @@ test('建工单：标题与目标必填，默认选中 develop，没选工作流
   await expect(list(page).getByRole('button', { name: /#287/ })).toContainText('草稿');
   expect(created).toEqual([{ workspace: home, profile: 'public', project: 'polyforge', goal: '检查发布说明',
     content: '核对升级章节。\n## Acceptance\n- AC1 章节齐全', bundle: 'develop' }]);
+});
+
+test('建工单：改过的内置 develop 只出现一行「develop（改过）」并提示本机范围', async ({ page }) => {
+  await mock(page, { create: 'ok', customizedDevelop: true });
+  await page.goto(url);
+  const dialog = await openCreate(page);
+  const lane = dialog.getByRole('combobox', { name: '工作流' });
+  await expect(lane).toHaveValue('develop');
+  await expect(lane.locator('option')).toHaveText(['先不选，存为草稿', 'develop（改过）', 'epic · 内置', 'integrate · 内置',
+    'release · 内置', 'docs-review · 本地', 'nope · 本地']);
+  await expect(dialog.getByText('改过的内置工作流只在这台主机上有', { exact: false })).toBeVisible();
 });
 
 test('建工单：默认选中项目绑定的工作流，改选「先不选，存为草稿」后建票不带 bundle', async ({ page }) => {
@@ -1473,7 +1488,7 @@ test('建工单被拒绝时保留表单，显示拒绝说明，pf 的原因收�
   await dialog.getByRole('textbox', { name: '标题' }).fill('登记一个设计问题');
   await dialog.getByRole('textbox', { name: '目标' }).fill('记录待定的设计问题。');
   await dialog.getByRole('combobox', { name: '工作流' }).selectOption('nope');
-  await expect(dialog.getByText('本地工作流仅本主机可执行', { exact: false })).toBeVisible();
+  await expect(dialog.getByText('本地工作流只在这台主机上有', { exact: false })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('client-work-create-custom-lane-1440x980.png') });
   await dialog.getByRole('button', { name: '建工单', exact: true }).click();
   const refusal = dialog.getByRole('alert');

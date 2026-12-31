@@ -415,11 +415,11 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
   const fixtureLaneHash = (files) => 'sha256:' + createHash('sha256').update(JSON.stringify(Object.keys(files).sort().map(key => [key, files[key]]))).digest('hex');
   const fixtureLaneFiles = (name, summary, steps = fixtureLaneSteps) => ({ 'LANE.md': `---\nformat: 1\nlane: ${JSON.stringify(name)}\nsummary: ${JSON.stringify(summary)}\nsteps: ${JSON.stringify(steps)}\n---\n正文\n` });
   const fixtureLane = name => fixtureLanes?.find(lane => lane.name === name) ?? ({ name: 'demo', source: 'workspace', version: 0, hash: fixtureLaneHash(fixtureLaneFiles('demo', '演示流程')),
-    builtin: false, readonly: false, versionLabel: '1', header: { format: 1, lane: 'demo', summary: '演示流程', steps: fixtureLaneSteps } });
+    builtin: false, versionLabel: '1', header: { format: 1, lane: 'demo', summary: '演示流程', steps: fixtureLaneSteps } });
   const fixtureLaneFilesOf = lane => lane.files ?? fixtureLaneFiles(lane.name, lane.header.summary, lane.header.steps);
   const fixtureLaneRead = lane => ({ files: fixtureLaneFilesOf(lane), header: lane.header,
     pin: { source: lane.source, name: lane.name, version: lane.version, hash: lane.hash }, hash: lane.hash,
-    builtin: lane.builtin, readonly: lane.readonly, versionLabel: lane.versionLabel, trial: fixtureLaneTrialFile() });
+    builtin: lane.builtin, versionLabel: lane.versionLabel, trial: fixtureLaneTrialFile() });
   const fixtureLaneTrialFile = () => fixtureLaneTrial.missing ? undefined : 'normal: [work]\n';
   const fixtureCopyView = () => fixtureLaneCopy && (({ name, header }) => ({ ...fixtureLaneCopy, header, errors: [], name, summary: header.summary }))(fixtureLane(fixtureLaneCopy.lastSavedName));
   let previewPorts;
@@ -856,18 +856,25 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
   const draftSession = id => [...rows.values()].find(row => row.draft === id && !row.archived);
   function draftStanding(content, base, saved, version) {
     if (sameAgentText(content, saved) || (base && sameAgentText(content, base))) {
-      return isDeepStrictEqual(withAgentText(content, saved), saved) ? { untouched: true } : {};
+      return isDeepStrictEqual(withAgentText(content, saved), saved) ? { untouched: true, textChanged: false } : { textChanged: false };
     }
     const began = base && base.version === version && sameAgentText(base, saved);
-    return began ? {} : { moved: true };
+    return began ? { textChanged: true } : { moved: true, textChanged: true };
+  }
+  function draftSaveChoice(id, base, saved, version) {
+    const history = agentHistories.get(id);
+    const next = versionNames([...(history?.versions ?? []), { at: savedAt }]).at(-1);
+    const overwrite = version && base && base.version === version && sameAgentText(base, saved) ? version : undefined;
+    return { next, ...(overwrite && { overwrite }) };
   }
   function draftView(draft) {
     const { fresh, problem, base, ...content } = draft;
     const agent = agents.find(row => row.id === draft.id);
     const { builtin: _builtin, version, news: _news, fixed: _fixed, ...saved } = agent ?? { id: draft.id, name: '', note: '', prompt: '' };
     if (problem) return { ...saved, name: saved.name || '未命名', prompt: draft.prompt, ...(fresh && { fresh }), problem };
-    const { untouched, moved } = draftStanding(content, base, saved, version);
-    return { ...content, ...(fresh && { fresh }), ...(untouched && { untouched }), ...(agent && moved && { moved }) };
+    const { untouched, moved, textChanged } = draftStanding(content, base, saved, version);
+    const save = agent && textChanged ? draftSaveChoice(draft.id, base, saved, version) : undefined;
+    return { ...content, ...(fresh && { fresh }), ...(untouched && { untouched }), ...(agent && moved && { moved }), ...(save && { save }) };
   }
   const agentsReply = saved => ({ agents, drafts: agentDrafts.map(draftView), handover: hostHandover, ...(saved && { saved }) });
   function changeDraft(input) {
@@ -902,9 +909,16 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     if (problem) return [{ error: `设置读不出来：${problem}。` }, 400];
     if (!content.name.trim()) return [{ error: '名字须为一行文字，1 到 60 个字。' }, 400];
     if (!content.prompt.trim()) return [{ error: '提示词须有 1 到 20000 个字。' }, 400];
-    if (draftView(agentDrafts[at]).moved && !input.anyway) return [{ error: '开始编辑以后，在用的内容换过了，没有保存。' }, 409];
     const place = agents.findIndex(row => row.id === content.id);
     const saved = agents[place];
+    if (input.overwrite === true) {
+      if (!saved) return [{ error: '新建的还没有版本，不能覆盖。' }, 409];
+      if (!saved.version || !base || base.version !== saved.version || !sameAgentText(base, saved)) {
+        return [{ error: saved.version ? '开始编辑以后，在用的内容换过了，不能覆盖。' : '现在用的是官方版本，不能覆盖。' }, 409];
+      }
+    } else if (draftView(agentDrafts[at]).moved && !input.anyway) {
+      return [{ error: '开始编辑以后，在用的内容换过了，没有保存。' }, 409];
+    }
     const was = saved?.onDuty;
     const made = {
       ...content, name: content.name.trim(), note: content.note.trim(), builtin: saved?.builtin ?? false,
@@ -918,8 +932,14 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     const textKept = saved && (sameAgentText(made, saved) || (base && sameAgentText(made, base)));
     if (saved && !textKept) {
       const { versions } = agentHistories.get(made.id);
-      versions.push({ at: savedAt, ...agentText(made) });
-      switchAgent(made.id, versionNames(versions).at(-1));
+      if (input.overwrite === true) {
+        const idx = versionNames(versions).indexOf(saved.version);
+        versions[idx] = { at: versions[idx].at, ...agentText(made) };
+        switchAgent(made.id, saved.version);
+      } else {
+        versions.push({ at: savedAt, ...agentText(made) });
+        switchAgent(made.id, versionNames(versions).at(-1));
+      }
     }
     if (made.onDuty !== was) takeDuty(made.id);
     const session = draftSession(input.id);

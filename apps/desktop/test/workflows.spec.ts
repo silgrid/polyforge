@@ -11,10 +11,11 @@ const home = '/workspace/polyforge';
 type Json = Record<string, unknown>;
 const phoneAgent = 'Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36';
 
-type FakeLane = { id?: string; name: string; builtin: boolean; versionLabel: string; hash: string; header: any; files: Record<string, string>; pending?: boolean; error?: string };
-type FakeCopy = { id: string; kind: 'new' | 'edit' | 'clone'; baseHash: string; lastSavedName?: string; createdAt: string;
+type FakeLane = { id?: string; name: string; builtin: boolean; customized?: boolean; news?: boolean; versionLabel: string; hash: string; header: any; files: Record<string, string>; pending?: boolean; error?: string };
+type FakeCopy = { id: string; kind: 'new' | 'edit' | 'clone'; baseHash: string; lastSavedName?: string; began?: string; builtin?: boolean; canOverwrite?: boolean; nextVersion?: string; moved?: boolean; createdAt: string;
   files: Record<string, string>; hash: string; headerHint?: any; name?: string; summary?: string; errors?: string[] };
 type FakeOptions = { noLanes?: boolean; workspaces?: Json[] | 'unreadable'; defaultModels?: string[]; buildModels?: string[]; bareLane?: boolean; noneAcceptanceLane?: boolean; brokenLanes?: boolean;
+  customizedDevelop?: { news?: boolean };
   removeConflictOnce?: boolean;
   writeConflictTimes?: number; writeBusyTimes?: number; discardPendingOnce?: boolean; saveConflictOnce?: boolean;
   copies?: Json[]; versions?: Record<string, Json[]>; versionContent?: Record<string, Json>; pendingLane?: boolean;
@@ -41,8 +42,30 @@ async function fakeHost(page: Page, options: FakeOptions = {}) {
     ({ name, builtin, versionLabel, hash: `sha256:${hashChar.repeat(64)}`, header: { format: 1, lane: name, summary,
       max_rework: 2, acceptance: 'required', exclusive: true, branch: 'work/wf', fits: { conf_paths: 'docs_path' },
       params: { slug: 'workflow', note: '说明' }, steps }, files: filesFor(steps) });
+  const versionsMap = new Map<string, any[]>(Object.entries(options.versions ?? {}).map(([k, v]) => [k, structuredClone(v)]));
+  const versionContentMap = new Map<string, any>(Object.entries(options.versionContent ?? {}).map(([k, v]) => [k, structuredClone(v)]));
+  let officialDevelop: FakeLane | undefined;
   if (!options.noLanes) {
-    lanes.set('develop', seedLane('develop', true, '开发流程', devSteps, 'sha256:aaaaaaaaaaaa', 'a'));
+    officialDevelop = seedLane('develop', true, '开发流程', devSteps, 'sha256:aaaaaaaaaaaa', 'a');
+    if (options.customizedDevelop) {
+      const customDev = seedLane('develop', false, '自定义开发流程', devSteps, '20261231.1', 'b');
+      customDev.id = 'wf_2222222222222222';
+      customDev.customized = true;
+      if (options.customizedDevelop.news) customDev.news = true;
+      lanes.set('develop', customDev);
+      if (!versionsMap.has('develop')) {
+        versionsMap.set('develop', [{ label: '20261231.1', hash: customDev.hash, savedAt: '2026-12-31T01:00:00Z', current: true }]);
+      }
+      versionContentMap.set('develop@20261231.1', { label: '20261231.1', hash: customDev.hash, savedAt: '2026-12-31T01:00:00Z', files: customDev.files, header: customDev.header });
+      versionContentMap.set('develop@official', { label: 'official', hash: officialDevelop.hash, savedAt: '', files: officialDevelop.files, header: officialDevelop.header });
+      if (options.customizedDevelop.news) {
+        const seenFiles = { ...officialDevelop.files, 'LANE.md': md('旧官方正文') };
+        versionContentMap.set('develop@seen', { label: 'seen', hash: `sha256:${'9'.repeat(64)}`, savedAt: '', files: seenFiles, header: { ...officialDevelop.header, summary: '旧官方流程' } });
+      }
+    } else {
+      lanes.set('develop', officialDevelop);
+      versionContentMap.set('develop@official', { label: 'official', hash: officialDevelop.hash, savedAt: '', files: officialDevelop.files, header: officialDevelop.header });
+    }
     const local = seedLane('team-review', false, '检查', teamSteps, '3', 'c');
     local.id = 'wf_1111111111111111';
     if (options.pendingLane) { local.pending = true; local.versionLabel = '待完成保存'; }
@@ -57,12 +80,14 @@ async function fakeHost(page: Page, options: FakeOptions = {}) {
       files: { ...filesFor(teamSteps), 'LANE.md': `---\nlane: ${name}\nsummary: 手工放的流程\n---\n正文\n` } });
   }
   const entryOf = (lane: FakeLane) => lane.error ? { name: lane.name, source: lane.builtin ? 'factory' : 'workspace', version: lane.builtin ? 1 : 0,
-    builtin: lane.builtin, readonly: lane.builtin, error: lane.error } : ({ name: lane.name, source: lane.builtin ? 'factory' : 'workspace', version: lane.builtin ? 1 : 0,
-    hash: lane.hash, builtin: lane.builtin, readonly: lane.builtin, versionLabel: lane.versionLabel, header: lane.header,
+    builtin: lane.builtin, error: lane.error } : ({ name: lane.name, source: lane.builtin ? 'factory' : 'workspace', version: lane.builtin ? 1 : 0,
+    hash: lane.hash, builtin: lane.builtin, ...(lane.customized ? { customized: true } : {}), ...(lane.news ? { news: true } : {}),
+    versionLabel: lane.versionLabel, header: lane.header,
     ...(lane.id ? { id: lane.id } : {}), ...(lane.pending ? { pending: true } : {}) });
   const readOf = (lane: FakeLane) => ({ files: lane.files, header: lane.header,
     pin: { source: lane.builtin ? 'factory' : 'workspace', name: lane.name, version: lane.builtin ? 1 : 0, hash: lane.hash },
-    hash: lane.hash, builtin: lane.builtin, readonly: lane.builtin, versionLabel: lane.versionLabel });
+    hash: lane.hash, builtin: lane.builtin, ...(lane.customized ? { customized: true } : {}), ...(lane.news ? { news: true } : {}),
+    versionLabel: lane.versionLabel });
   const control = { versionsError: false, versionContentError: false };
   let conflictDone = false, discardConflictDone = false, startConflictDone = false;
   let versionsErrorDone = false, versionContentErrorDone = false;
@@ -110,7 +135,13 @@ async function fakeHost(page: Page, options: FakeOptions = {}) {
     const name = copy.name ?? parsed.name;
     const summary = copy.summary ?? parsed.summary;
     return { id: copy.id, kind: copy.kind, baseHash: copy.baseHash,
-      ...(copy.lastSavedName !== undefined ? { lastSavedName: copy.lastSavedName } : {}), createdAt: copy.createdAt,
+      ...(copy.lastSavedName !== undefined ? { lastSavedName: copy.lastSavedName } : {}),
+      ...(copy.began !== undefined ? { began: copy.began } : {}),
+      ...(copy.builtin ? { builtin: true } : {}),
+      ...(copy.canOverwrite !== undefined ? { canOverwrite: copy.canOverwrite } : {}),
+      ...(copy.nextVersion !== undefined ? { nextVersion: copy.nextVersion } : {}),
+      ...(copy.moved ? { moved: true } : {}),
+      createdAt: copy.createdAt,
       files: copy.files, header: parsed.header, errors,
       ...(name !== undefined ? { name } : {}), ...(summary !== undefined ? { summary } : {}), hash: copy.hash };
   };
@@ -150,14 +181,18 @@ async function fakeHost(page: Page, options: FakeOptions = {}) {
       if (kind === 'edit') {
         const sourceName = source ?? name, lane = lanes.get(sourceName);
         if (!lane) return send({ error: `lane ${sourceName} is not installed`, code: 'lane-not-found' }, 404);
-        if (lane.builtin) return send({ error: `built-in lane ${sourceName} is read-only`, code: 'lane-builtin-readonly' }, 403);
         const existing = [...copies.values()].find(copy => copy.kind === 'edit' && (copy.lastSavedName === sourceName || (lane.id !== undefined && copy.id === lane.id)));
         if (existing) return send(copyView(existing));
         const id = lane.id && !copies.has(lane.id) ? lane.id : `wf_${(++copySerial).toString(16).padStart(16, '0')}`;
         const files = lane.error ? { ...lane.files } : { ...lane.files, 'LANE.md': laneMd(sourceName, lane.header.summary, lane.files['LANE.md']) };
         const hash = hashFiles(files);
+        const isBuilt = Boolean(lane.builtin || lane.customized);
+        const canOverwrite = !lane.builtin && !lane.error;
+        const nextVersion = lane.builtin ? '20261231.1' : /^\d+$/.test(lane.versionLabel) ? String(Number(lane.versionLabel) + 1) : '20261231.2';
         const copy: FakeCopy = { id, kind: 'edit', baseHash: hash,
-          lastSavedName: sourceName, createdAt: new Date().toISOString(), files, hash, headerHint: lane.header };
+          lastSavedName: sourceName, ...(canOverwrite ? { began: lane.versionLabel } : {}),
+          ...(isBuilt ? { builtin: true } : {}), canOverwrite, nextVersion,
+          createdAt: new Date().toISOString(), files, hash, headerHint: lane.header };
         copies.set(copy.id, copy); return send(copyView(copy));
       }
       if (kind === 'clone') {
@@ -254,10 +289,28 @@ async function fakeHost(page: Page, options: FakeOptions = {}) {
       const oldName = copy.lastSavedName;
       const previous = (oldName ? lanes.get(oldName) : undefined) ?? lanes.get(name);
       if (oldName && oldName !== name) lanes.delete(oldName);
-      const label = options.pendingLane ? '20261220.2' : previous && /^\d+$/.test(previous.versionLabel) ? String(Number(previous.versionLabel) + 1) : '1';
-      const lane: FakeLane = { name, builtin: false, versionLabel: label, hash: copy.hash, header: parsed.header, files: { ...copy.files },
-        ...(previous?.id ? { id: previous.id } : {}), pending: false };
-      lanes.set(name, lane); copy.lastSavedName = name; copy.baseHash = copy.hash; copy.headerHint = parsed.header; copy.errors = [];
+      const customized = Boolean(previous?.builtin || previous?.customized);
+      const label = body.overwrite && copy.began ? copy.began
+        : options.pendingLane ? '20261220.2'
+        : copy.nextVersion ?? (previous && /^\d+$/.test(previous.versionLabel) ? String(Number(previous.versionLabel) + 1) : '1');
+      const lane: FakeLane = { name, builtin: false, ...(customized ? { customized: true } : {}), ...(previous?.news ? { news: true } : {}),
+        versionLabel: label, hash: copy.hash, header: parsed.header, files: { ...copy.files },
+        ...(previous?.id ? { id: previous.id } : { id: copy.id }), pending: false };
+      lanes.set(name, lane);
+      const listVer = versionsMap.get(name) ?? [];
+      if (body.overwrite && copy.began) {
+        for (const row of listVer) {
+          if (row.label === copy.began) row.hash = copy.hash;
+          row.current = row.label === copy.began;
+        }
+      } else {
+        for (const row of listVer) row.current = false;
+        listVer.push({ label, hash: copy.hash, savedAt: '2026-12-31T02:00:00Z', current: true });
+      }
+      versionsMap.set(name, listVer);
+      versionContentMap.set(`${name}@${label}`, { label, hash: copy.hash, savedAt: '2026-12-31T02:00:00Z', files: { ...copy.files }, header: parsed.header });
+      copy.lastSavedName = name; copy.baseHash = copy.hash; copy.began = label; copy.canOverwrite = true; copy.nextVersion = '20261231.2';
+      copy.headerHint = parsed.header; copy.errors = [];
       return send(readOf(lane));
     }
     if (pathname === '/api/lanes/versions') {
@@ -265,15 +318,39 @@ async function fakeHost(page: Page, options: FakeOptions = {}) {
       if (control.versionsError || (options.versionsErrorOnce && !versionsErrorDone && (!options.versionsErrorFor || options.versionsErrorFor === laneName))) {
         versionsErrorDone = true; return send({ error: 'version history unavailable' }, 503);
       }
-      return send({ versions: options.versions?.[laneName] ?? [] });
+      return send({ versions: versionsMap.get(laneName) ?? [] });
     }
     if (pathname === '/api/lanes/versions/content') {
       if (control.versionContentError || (options.versionContentErrorOnce && !versionContentErrorDone)) {
         versionContentErrorDone = true; return send({ error: 'version content is damaged', code: 'lane-invalid' }, 422);
       }
       const key = `${searchParams.get('name') ?? ''}@${searchParams.get('version') ?? ''}`;
-      const version = options.versionContent?.[key];
+      const version = versionContentMap.get(key);
       return version ? send({ version }) : send({ error: 'lane has no such version', code: 'lane-not-found' }, 404);
+    }
+    if (pathname === '/api/lanes/versions/use' && method === 'POST') {
+      const name = String(body.name);
+      const versionKey = body.version === undefined ? undefined : String(body.version);
+      if (versionKey === undefined && officialDevelop && name === 'develop') {
+        const off = { ...officialDevelop };
+        lanes.set(name, off);
+        for (const row of versionsMap.get(name) ?? []) row.current = false;
+        return send(readOf(off));
+      }
+      const content = versionContentMap.get(`${name}@${versionKey}`);
+      if (!content) return send({ error: 'lane has no such version', code: 'lane-not-found' }, 404);
+      const prev = lanes.get(name);
+      const customized = Boolean(prev?.builtin || prev?.customized);
+      const next: FakeLane = { name, builtin: false, ...(customized ? { customized: true } : {}), versionLabel: versionKey!,
+        hash: content.hash, header: content.header, files: content.files, ...(prev?.id ? { id: prev.id } : {}) };
+      lanes.set(name, next);
+      for (const row of versionsMap.get(name) ?? []) row.current = row.label === versionKey;
+      return send(readOf(next));
+    }
+    if (pathname === '/api/lanes/versions/keep' && method === 'POST') {
+      const lane = lanes.get(String(body.name));
+      if (lane) delete lane.news;
+      return send({ ok: true });
     }
     if (pathname === '/api/lanes/versions/start' && method === 'POST') {
       if (options.startConflictOnce && !startConflictDone) {
@@ -390,6 +467,7 @@ test('删除和保存没等到回执时写结果未知，不写失败', async ({
   await expect.poll(() => bodies.filter(item => item.method === 'PUT').length).toBe(1);
   await page.route(target => /^\/api\/lanes\/copies\/[^/]+\/save$/.test(target.pathname), route => route.abort('internetdisconnected'));
   await editor.getByRole('button', { name: '保存', exact: true }).click();
+  await page.getByRole('menu', { name: '保存方式', exact: true }).getByRole('menuitem', { name: /^新版本/ }).click();
   const save = page.getByRole('dialog', { name: /^保存 team-review/ });
   await save.getByRole('button', { name: '确认保存', exact: true }).click();
   await expect(save.getByRole('alert')).toHaveText(unknown);
@@ -415,7 +493,7 @@ test('search, in-place detail without a model chain, built-in without delete, if
   await expect(notes.getByText('正文内容')).toBeHidden();
   await search.fill('');
   await list(page).getByRole('button', { name: /^develop/ }).click();
-  await expect(detail(page).getByText('内置 · 只读')).toBeVisible();
+  await expect(detail(page).locator('.wf-detail-head .pf-tag')).toHaveText(['内置', '官方']);
   const graph = detail(page).getByRole('img', { name: '主路径与返工' });
   await expect(graph).toBeVisible();
   await expect(graph).not.toContainText('Pi · model');
@@ -457,7 +535,7 @@ test('search, in-place detail without a model chain, built-in without delete, if
   expect(requests.filter(item => item.path === '/api/settings' || item.path.startsWith('/api/projects/'))).toEqual([]);
   await expect(detail(page).getByText('_shared/guide.md')).toBeVisible();
   await expect(detail(page).getByRole('button', { name: /分享|发布/ })).toHaveCount(0);
-  await expect(detail(page).getByRole('button', { name: /^(删除|编辑)$|更新/ })).toHaveCount(0);
+  await expect(detail(page).getByRole('button', { name: /^删除$|更新/ })).toHaveCount(0);
   await list(page).getByRole('button', { name: /^team-review/ }).click();
   await expect(detail(page).getByRole('button', { name: '删除' })).toBeVisible();
   await expect(page.locator('button[data-kind="danger"]')).toHaveCount(0);
@@ -701,7 +779,7 @@ test.describe('on a phone, workflows are read-only single column with back', () 
   test('list, detail graph, analysis only, back; no write actions', async ({ page }, info) => {
     const { bodies } = await fakeHost(page); await page.goto(url);
     await expect(page.getByRole('button', { name: '新建', exact: true })).toHaveCount(0); await list(page).getByRole('button', { name: /^develop/ }).click();
-    await expect(detail(page).getByRole('img', { name: '主路径与返工' })).toBeVisible(); await expect(detail(page).getByRole('button', { name: /编辑|克隆|删除|更新/ })).toHaveCount(0);
+    await expect(detail(page).getByRole('img', { name: '主路径与返工' })).toBeVisible(); await expect(detail(page).getByRole('button', { name: /编辑|复制一份|删除|更新/ })).toHaveCount(0);
     await expect(detail(page).getByRole('button', { name: '分析' })).toBeVisible(); await page.screenshot({ path: `${process.env.WF_SCREENSHOT_DIR ?? info.outputDir}/workflows-narrow-390.png`, fullPage: true });
     await detail(page).getByRole('button', { name: '返回列表' }).click(); await expect(list(page).getByRole('button', { name: /^develop/ })).toBeVisible();
     await expect(page.getByRole('region', { name: '工作流编辑页' })).toHaveCount(0);
@@ -740,15 +818,15 @@ const setStatus = (page: Page, next: object, kind: 'activity' | 'settled' = 'act
   w.__wfSetSessionStatus?.(value); w.__wfSessionEvent?.(event);
 }, [next, kind] as const);
 
-test('workflow copy entries: built-in only clone; new without steps; edit autosaves; save confirms diff and refreshes list', async ({ page }) => {
+test('workflow copy entries: built-in can edit and copy; new without steps; edit autosaves; save confirms diff and refreshes list', async ({ page }) => {
   const { bodies } = await fakeHost(page);
   await page.goto(url);
   await list(page).getByRole('button', { name: /^develop/ }).click();
-  await expect(detailPane(page).getByRole('button', { name: '编辑', exact: true })).toHaveCount(0);
-  await expect(detailPane(page).getByRole('button', { name: '克隆并编辑' })).toBeVisible();
+  await expect(detailPane(page).getByRole('button', { name: '编辑', exact: true })).toBeVisible();
+  await expect(detailPane(page).getByRole('button', { name: '复制一份' })).toBeVisible();
   await list(page).getByRole('button', { name: /^team-review/ }).click();
   await expect(detailPane(page).getByRole('button', { name: '编辑', exact: true })).toBeVisible();
-  await expect(detailPane(page).getByRole('button', { name: '克隆并编辑' })).toBeVisible();
+  await expect(detailPane(page).getByRole('button', { name: '复制一份' })).toBeVisible();
   await detailPane(page).getByRole('button', { name: '编辑', exact: true }).click();
   await expect(editor(page)).toBeVisible();
   const name = editor(page).getByRole('textbox', { name: '工作流名称' });
@@ -775,6 +853,7 @@ test('workflow copy entries: built-in only clone; new without steps; edit autosa
   expect(await page.evaluate(async () => (window as unknown as { __wfPrepareRefresh: () => Promise<unknown> }).__wfPrepareRefresh())).toMatchObject({ ok: false, reason: expect.stringContaining('工作流副本有未保存改动') });
   expect(await page.evaluate(() => { const event = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(event); return event.defaultPrevented; })).toBe(true);
   await editor(page).getByRole('button', { name: '保存', exact: true }).click();
+  await page.getByRole('menu', { name: '保存方式', exact: true }).getByRole('menuitem', { name: /^新版本/ }).click();
   const saveDialog = page.getByRole('dialog');
   await expect(saveDialog).toContainText('保存前确认副本相对正式版本的差异');
   await expect(saveDialog.getByRole('list', { name: '保存差异' })).toContainText('说明：检查 → 新检查');
@@ -795,7 +874,7 @@ test('workflow copy entries: built-in only clone; new without steps; edit autosa
   await expect(editor(page)).toHaveCount(0);
 
   await list(page).getByRole('button', { name: /^team-review/ }).click();
-  await detailPane(page).getByRole('button', { name: '克隆并编辑' }).click();
+  await detailPane(page).getByRole('button', { name: '复制一份' }).click();
   const cloneDialog = page.getByRole('dialog');
   const cloneName = cloneDialog.getByRole('textbox', { name: '名称' });
   await cloneName.fill('develop');
@@ -971,6 +1050,7 @@ test('copy editor locks while session busy, rereads after, handles conflicts lat
   expect(overwrite?.body.path).toBe('LANE.md');
 
   await editor(page).getByRole('button', { name: '保存', exact: true }).click();
+  await page.getByRole('menu', { name: '保存方式', exact: true }).getByRole('menuitem', { name: /^新版本/ }).click();
   let dialog = page.getByRole('dialog');
   await dialog.getByRole('button', { name: '确认保存' }).click();
   await expect(dialog.getByRole('alert')).toContainText('待完成保存');
@@ -1061,7 +1141,7 @@ test('narrow desktop width is read-only: no edit entries, no openCopy or ensureS
   const { bodies } = await fakeHost(page);
   await page.goto(url);
   await expect(list(page).getByRole('button', { name: /^develop/ })).toBeVisible();
-  await expect(page.getByRole('button', { name: /^(新建|编辑|克隆并编辑)$/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^(新建|编辑|复制一份)$/ })).toHaveCount(0);
   await expect(editor(page)).toHaveCount(0);
   expect(await page.evaluate(() => (window as unknown as { __wfEnsureCalls: unknown[] }).__wfEnsureCalls)).toEqual([]);
   expect(bodies.filter(item => item.path.startsWith('/api/lanes/copies'))).toEqual([]);
@@ -1180,7 +1260,7 @@ test('wide workflow page: the content surface grows with long summary content', 
     if (path !== '/api/lanes/read') return route.fallback();
     return route.fulfill({ json: { files: { 'LANE.md': '---\nformat: 1\n---\n短正文' }, header: lane.header,
       pin: { source: 'workspace', name: lane.name, version: 0, hash: lane.hash },
-      hash: lane.hash, builtin: false, readonly: false, versionLabel: '1' } });
+      hash: lane.hash, builtin: false, versionLabel: '1' } });
   });
   expect((await page.request.post('/__fixture/reset', { data: { workspaces: { list: [
     { path: '/fixture/work', name: 'work', bindings: [{ profile: 'default', projects: ['lib'] }] }] } } })).ok()).toBe(true);
@@ -1279,7 +1359,7 @@ test('历史版本: latest label for a repeated hash, view content, compare with
   await page.goto(url);
   await group(page).getByRole('button', { name: /^team-review/ }).click();
   const history = detail(page).getByRole('region', { name: '历史版本' });
-  await expect(history.locator('[data-version="20261219.1"]')).toHaveCount(0);
+  await expect(history.locator('[data-version="20261219.1"]')).toContainText('20261219.1');
   await expect(history.locator('[data-version="20261220.1"]')).toContainText('20261220.1');
   await expect(history.locator('[data-version="20261219.2"]')).toContainText('20261219.2');
   await history.locator('[data-version="20261220.1"]').getByRole('button', { name: '查看内容' }).click();
@@ -1341,7 +1421,7 @@ test('历史版本: empty list, list failure with retry, and damaged version con
   await page.goto(url);
   await group(page).getByRole('button', { name: /^develop/ }).click();
   await expect(detail(page).getByRole('region', { name: '步骤表' })).toBeVisible();
-  await expect(detail(page).getByRole('region', { name: '历史版本' })).toHaveCount(0);
+  await expect(detail(page).getByRole('region', { name: '历史版本' }).locator('[data-version="official"]')).toContainText('当前版本');
   await group(page).getByRole('button', { name: /^bare/ }).click();
   await expect(detail(page).getByRole('region', { name: '历史版本' })).toContainText('还没有历史版本');
   host.control.versionsError = true;
@@ -1407,7 +1487,7 @@ test('按建议改进 prefills the workflow session input, opens its editor and 
   expect(bodies.filter(item => item.path.startsWith('/api/sessions') || item.path.startsWith('/api/agent'))).toEqual([]);
 });
 
-test('按建议改进 on a built-in workflow opens a clone copy', async ({ page }) => {
+test('按建议改进 on a built-in workflow edits it directly without creating a -copy', async ({ page }) => {
   const { bodies } = await fakeHost(page, { analyses: { starts: [], existing: [analysisOf({ lane: 'develop', version: null,
     stats: { tickets: 5, versions: ['develop'], overall: block(5, 0.4), by_version: { develop: block(5, 0.4) } } })] } });
   await page.goto(url);
@@ -1416,7 +1496,62 @@ test('按建议改进 on a built-in workflow opens a clone copy', async ({ page 
   await analysisDialog(page, 'develop').getByRole('button', { name: '改进（2 条）' }).click();
   await expect(page.getByRole('region', { name: '工作流编辑页' })).toBeVisible();
   expect(bodies.filter(item => item.path === '/api/lanes/copies').map(item => item.body)).toEqual([
-    { kind: 'clone', name: 'develop-copy', source: 'develop' }]);
+    { kind: 'edit', name: 'develop', source: 'develop' }]);
+});
+
+test('built-in workflow edit uses the save dropdown before diff, supports overwrite, version switch, and official update', async ({ page }) => {
+  const { bodies } = await fakeHost(page);
+  await page.goto(url);
+  await group(page).getByRole('button', { name: /^develop/ }).click();
+  await detailPane(page).getByRole('button', { name: '编辑', exact: true }).click();
+  await expect(editor(page).getByRole('textbox', { name: '工作流名称' })).toBeDisabled();
+  await expect(editor(page)).toContainText('内置工作流不能改名；要换名字请点「复制一份」。');
+  await editor(page).getByRole('textbox', { name: '工作流说明' }).fill('改过的开发流程');
+  await editor(page).getByRole('button', { name: '保存', exact: true }).click();
+  const menu = page.getByRole('menu', { name: '保存方式', exact: true });
+  await expect(menu.getByRole('menuitem')).toHaveText(['新版本本地 20261231.1']);
+  await expect(menu).toContainText('保留官方原版，不能覆盖');
+  await menu.getByRole('menuitem', { name: /^新版本/ }).click();
+  await expect(page.getByRole('dialog')).toContainText('说明：开发流程 → 改过的开发流程');
+  await page.getByRole('dialog').getByRole('button', { name: '确认保存' }).click();
+  await expect(editor(page)).toHaveCount(0);
+  await expect(group(page).getByRole('button', { name: /^develop/ })).toContainText('改过');
+  await expect(detailPane(page).locator('.wf-detail-head .pf-tag')).toHaveText(['内置', '本地 20261231.1']);
+  await expect(detailPane(page).getByRole('button', { name: '删除' })).toHaveCount(0);
+
+  await detailPane(page).getByRole('button', { name: '编辑', exact: true }).click();
+  await editor(page).getByRole('textbox', { name: '工作流说明' }).fill('再次覆盖开发流程');
+  await editor(page).getByRole('button', { name: '保存', exact: true }).click();
+  await expect(menu.getByRole('menuitem')).toHaveText(['覆盖本地 20261231.1', '新版本本地 20261231.2']);
+  await menu.getByRole('menuitem', { name: /^覆盖/ }).click();
+  await page.getByRole('dialog').getByRole('button', { name: '确认保存' }).click();
+  await expect(editor(page)).toHaveCount(0);
+  expect(bodies.filter(item => item.path.endsWith('/save')).at(-1)?.body).toEqual({ overwrite: true });
+  await expect(detailPane(page).locator('.wf-detail-head .pf-tag')).toHaveText(['内置', '本地 20261231.1']);
+
+  const history = detailPane(page).getByRole('region', { name: '历史版本' });
+  await history.locator('[data-version="official"]').getByRole('button', { name: '用这个版本' }).click();
+  await expect(detailPane(page).locator('.wf-detail-head .pf-tag')).toHaveText(['内置', '官方']);
+  await history.locator('[data-version="20261231.1"]').getByRole('button', { name: '用这个版本' }).click();
+  await expect(detailPane(page).locator('.wf-detail-head .pf-tag')).toHaveText(['内置', '本地 20261231.1']);
+});
+
+test('built-in workflow official update shows diff, keeps mine, or switches to official', async ({ page }) => {
+  await fakeHost(page, { customizedDevelop: { news: true } });
+  await page.goto(url);
+  await expect(group(page).getByRole('button', { name: /^develop/ })).toContainText('官方有更新');
+  await group(page).getByRole('button', { name: /^develop/ }).click();
+  const notice = detailPane(page).getByRole('region', { name: '官方有更新' });
+  await expect(notice).toContainText('官方有更新，你改的没有动。');
+  await notice.getByRole('button', { name: '看改了什么' }).click();
+  const dialog = page.getByRole('dialog', { name: '「develop」官方有更新' });
+  await expect(dialog).toContainText('说明：旧官方流程 → 开发流程');
+  await dialog.getByRole('button', { name: '和我的对照' }).click();
+  await expect(dialog).toContainText('说明：开发流程 → 自定义开发流程');
+  await dialog.getByRole('button', { name: '继续用我的' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(notice).toHaveCount(0);
+  await expect(group(page).getByRole('button', { name: /^develop/ })).toContainText('改过');
 });
 
 test.describe('on a phone, history is readable but copies and edit entries are absent', () => {

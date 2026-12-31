@@ -18,11 +18,6 @@ export function latestVersionForHash<T extends VersionRecord>(versions: readonly
 export function versionLabelForHash(versions: readonly VersionRecord[], hash: string): string | undefined {
   return latestVersionForHash(versions, hash)?.label;
 }
-export function latestVersionRows<T extends VersionRecord>(versions: readonly T[]): T[] {
-  const last = new Map<string, number>();
-  versions.forEach((version, index) => last.set(hashHex(version.hash), index));
-  return versions.filter((version, index) => last.get(hashHex(version.hash)) === index);
-}
 export function versionKeyLabel(key: string, versions: readonly VersionRecord[]): string {
   const match = /^(?:[a-z][a-z0-9_-]*:)?([0-9a-f]{12,64})$/i.exec(key);
   if (!match) return key;
@@ -53,7 +48,7 @@ export function pendingSave(error: unknown): boolean {
   }
   return false;
 }
-export const isBuiltin = (entry: Pick<LaneEntry, 'builtin' | 'readonly'>) => entry.builtin === true || entry.readonly === true;
+export const isBuiltin = (entry: Pick<LaneEntry, 'builtin' | 'customized'>) => entry.builtin === true || entry.customized === true;
 const runNames: Record<string, string> = { session: '会话', 'tool:sync': '工具 · 同步', 'tool:publish': '工具 · 发布', 'tool:merge': '工具 · 合入' };
 export function runText(step: LaneStep): string {
   const script = scriptOf(step);

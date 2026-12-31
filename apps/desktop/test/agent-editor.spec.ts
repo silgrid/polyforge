@@ -2,7 +2,7 @@
 import { expect, test } from '@playwright/test';
 import type { Page, Route } from '@playwright/test';
 import { add, box, button, changes, chat, content, detail, drafted, editor, fixture, follow, kind, line, lines, list, main, message, models, notes, open,
-  openMenu, opens, picked, prompts, refuseWrites, reviewer, row, runs, runsWorld, spaces, world } from './agents-fixture.ts';
+  openMenu, opens, picked, prompts, refuseWrites, reviewer, row, runs, runsWorld, saveAs, spaces, world } from './agents-fixture.ts';
 
 test.use({ viewport: { width: 1360, height: 880 } });
 
@@ -302,7 +302,7 @@ test('an agent of one\'s own is changed in its draft, which 编辑 opens again; 
   await expect.poll(async () => (await drafts(page))[0].prompt).toBe('分三组写。');
   await button(page, '编辑').click();
   await expect(box(page, '提示词')).toHaveValue('分三组写。');
-  await head(page, '保存').click();
+  await saveAs(page, '新版本');
   await expect(detail(page).getByText('分三组写。')).toBeVisible();
   await expect(row(page, '整理发布说明')).toHaveAttribute('aria-pressed', 'true');
   expect(sent.filter(({ action }) => action === 'draft')).toHaveLength(3);
@@ -343,7 +343,7 @@ test('编辑 goes on with the conversation of the last time, after a save and af
   await button(page, '编辑').click();
   await expect(said).toBeVisible();
   await box(page, '提示词').fill('分三组写。');
-  await head(page, '保存').click();
+  await saveAs(page, '新版本');
   await expect(editor(page)).toHaveCount(0);
   await button(page, '编辑').click();
   await expect(said).toBeVisible();
@@ -826,7 +826,7 @@ test('the opening message is written and saved, for one project too, and is gone
   for (const name of ['默认开场消息', '旧站 的开场消息', '网关 的开场消息']) await box(page, name).fill('');
   await away();
   await expect(section.locator('span')).toHaveText(['默认']);
-  await head(page, '保存').click();
+  await saveAs(page, '新版本');
   await expect(detail(page).getByRole('heading', { name: '代审' })).toBeVisible();
   await expect(shown).toHaveCount(0);
 });

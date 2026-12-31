@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { errorText } from '@polyforge/contract';
-import type { Session } from '@polyforge/contract';
-import { BackIcon, Button, ErrorDetail, SplitEditor, useAction } from '@polyforge/ui/kit/components';
+import type { DraftSave, Session } from '@polyforge/contract';
+import { BackIcon, Button, ErrorDetail, SaveMenu, SplitEditor, useAction } from '@polyforge/ui/kit/components';
+import type { SaveChoice } from '@polyforge/ui/kit/components';
 import type { DraftEditing } from './draft-editing.tsx';
+import { versionName } from './VersionHistory.tsx';
 
 export type DraftSessionPane = (session: Session, wiring: {
   onBusy: (busy: boolean) => void; onChanged: () => void; onBeforeSend: () => Promise<string | undefined>; reopen: () => Promise<void>;
@@ -12,15 +14,18 @@ export type DraftEditorHost = {
   ensureSession: (draft: string) => Promise<Session>; renderSession: DraftSessionPane;
   sessionShare?: number; onSessionShare: (share: number) => void;
 };
+export type DraftSaveOptions = { overwrite?: true; anyway?: true };
+type DraftShape = { id: string; fresh?: true; untouched?: true; moved?: true; save?: DraftSave };
 type DraftEditorProps = DraftEditorHost & {
-  draft: { id: string; untouched?: true; moved?: true }; kind: string; title: string; untouchedLabel: string; dropLabel: string;
+  draft: DraftShape; builtin: boolean; kind: string; title: string; untouchedLabel: string; dropLabel: string;
   editing: DraftEditing; ready: boolean; children: ReactNode; reload: () => void;
-  onSave: (anyway?: true) => Promise<void>; onDrop: () => void; onRestart: (writesDone: () => Promise<void>) => void; onBack: () => void;
+  latestDraft: () => Pick<DraftShape, 'moved' | 'save'> | undefined;
+  onSave: (options?: DraftSaveOptions) => Promise<void>; onDrop: () => void; onRestart: (writesDone: () => Promise<void>) => void; onBack: () => void;
 };
 
-export function DraftEditor({ draft, kind, title, untouchedLabel, dropLabel, editing, ready, children, reload,
+export function DraftEditor({ draft, builtin, kind, title, untouchedLabel, dropLabel, editing, ready, children, reload, latestDraft,
   ensureSession, renderSession, sessionShare, onSessionShare, onSave, onDrop, onRestart, onBack }: DraftEditorProps) {
-  const { id, moved } = draft;
+  const { id, fresh, moved } = draft;
   const { unsaved, flush, writesDone } = editing;
   const untouched = draft.untouched && !unsaved;
   const [session, setSession] = useState<{ row?: Session; error?: string }>({});
@@ -32,16 +37,43 @@ export function DraftEditor({ draft, kind, title, untouchedLabel, dropLabel, edi
   useEffect(() => { void openSession(); }, [id]);
   useEffect(() => { if (busy) void flush(); else reload(); }, [busy]);
 
-  const save = (anyway?: true) => void saving.run(async () => {
+  const choiceOf = (save?: DraftSave): SaveChoice | undefined => save && {
+    next: versionName({ builtin }, save.next),
+    ...(save.overwrite && { overwrite: versionName({ builtin }, save.overwrite) }),
+    ...(!save.overwrite && builtin && { note: '保留官方原版，不能覆盖' }),
+  };
+
+  const save = (options?: DraftSaveOptions) => void saving.run(async () => {
     if (!await flush()) return;
-    try { await onSave(anyway); }
+    try { await onSave(options); }
     catch (error) {
       reload();
       throw error;
     }
-  }, { key: anyway && 'anyway' });
+  }, { key: options?.anyway && 'anyway' });
+
+  async function openSave(): Promise<SaveChoice | undefined> {
+    if (fresh || (!draft.save && !unsaved)) {
+      save();
+      return undefined;
+    }
+    if (unsaved) {
+      const ok = await saving.run(flush);
+      if (!ok) return undefined;
+      const latest = latestDraft();
+      if (latest?.moved) return undefined;
+      if (!latest?.save) {
+        save();
+        return undefined;
+      }
+      return choiceOf(latest.save);
+    }
+    return choiceOf(draft.save);
+  }
+
   const onBeforeSend = async () => await flush() ? undefined : `${kind}内容还没存上，没有发送。`;
   const state = busy ? 'AI 正在回复 · 回复完才能改' : untouched ? untouchedLabel : '没保存';
+  const dropdown = Boolean(!fresh && !moved && (draft.save || unsaved));
 
   return <section className="agents-editor" aria-label={`${kind}编辑页`}>
     <header className="agents-detail-head">
@@ -49,7 +81,8 @@ export function DraftEditor({ draft, kind, title, untouchedLabel, dropLabel, edi
       <h1>{title}</h1>
       <span className="pf-tag" role="status" data-tone={busy || untouched ? undefined : 'blue'}>{state}</span>
       <div className="agents-actions">
-        <Button kind="primary" busy={saving.busy} disabled={unready || moved} onClick={() => save()}>保存</Button>
+        <SaveMenu dropdown={dropdown} busy={saving.busy} disabled={unready || moved}
+          onOpen={openSave} onChoose={overwrite => save(overwrite ? { overwrite: true } : undefined)} />
         <Button kind="danger-outline" disabled={busy} onClick={onDrop}>{dropLabel}</Button>
       </div>
     </header>
@@ -58,7 +91,7 @@ export function DraftEditor({ draft, kind, title, untouchedLabel, dropLabel, edi
       <span role="status">开始编辑以后，在用的内容换过了。</span>
       <div>
         <Button size="small" disabled={busy || saving.busy} onClick={() => onRestart(writesDone)}>重新编辑</Button>
-        <Button size="small" busy={saving.busy} disabled={unready} onClick={() => save(true)}>仍然保存</Button>
+        <Button size="small" busy={saving.busy} disabled={unready} onClick={() => save({ anyway: true })}>存成新版本</Button>
       </div>
     </section>}
     <SplitEditor share={sessionShare} onShare={onSessionShare} tabs={{ label: '看哪边', session: '和 AI 聊', main: `${kind}内容`, leaveMain: flush }}

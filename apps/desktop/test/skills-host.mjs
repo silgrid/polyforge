@@ -15,55 +15,135 @@ const official = [
   { id: 'polyforge-feedback', name: '反馈问题', note: '把 Polyforge 的问题提给维护者', when: '用户说 Polyforge 有问题要反馈时用。', text: '# 反馈问题\n\n用户同意后才提交。',
     fixed: '不能改：它会把内容发到公开的地方，去掉私人信息、先给你看这几步不能少。' },
 ];
+const officialIds = new Set(official.map(row => row.id));
 const officialAt = '2026-12-20 09:30';
+const slugPattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const gone = [{ error: '这份草稿已经不在了。' }, 404];
 const wrongLength = [{ error: '正文须有 1 到 20000 个字。' }, 400];
-const lengthFits = text => text.trim() && Array.from(text).length <= 20_000;
-const changesBetween = (before, after) => before === after ? [] : [{ part: 'text', lines: changedLines(before, after) }];
+const lengthFits = text => typeof text === 'string' && text.trim() && Array.from(text).length <= 20_000;
+const lineFits = (text, max) => typeof text === 'string' && text.trim() && Array.from(text.trim()).length <= max && !/\p{Cc}/u.test(text.trim());
+const changesBetween = (before, after) => ['name', 'when', 'text']
+  .filter(part => (before[part] ?? '') !== (after[part] ?? ''))
+  .map(part => ({ part, lines: changedLines(before[part] ?? '', after[part] ?? '') }));
+const sameSkill = (one, other) => one.text === other.text && (one.name ?? '') === (other.name ?? '') && (one.when ?? '') === (other.when ?? '');
 
 export function createSkills(options = {}, putAway) {
+  const { custom = [], conflicts = {}, ...builtinOptions } = structuredClone(options);
   const kept = new Map(official.map(({ id }) => {
-    const { versions = [], seen, places, unlinked } = structuredClone(options[id] ?? {});
-    return [id, { versions, seen, places, unlinked, using: versionNames(versions).at(-1) }];
+    const { versions = [], seen, places, unlinked } = builtinOptions[id] ?? {};
+    return [id, { builtin: true, versions, seen, places, unlinked, using: versionNames(versions).at(-1) }];
   }));
+  for (const row of custom) {
+    const versions = row.versions ?? [{ at: savedAt, name: row.name, when: row.when, text: row.text }];
+    kept.set(row.id, { builtin: false, versions, using: row.using ?? versionNames(versions).at(-1), places: row.places, unlinked: row.unlinked });
+  }
   const drafts = new Map();
-  const officialText = id => official.find(row => row.id === id).text;
-  function textOf(id, version = kept.get(id).using) {
-    const { versions } = kept.get(id);
-    return version ? versions[versionNames(versions).indexOf(version)].text : officialText(id);
+  let freshSerial = 0;
+
+  const officialEntry = id => official.find(row => row.id === id);
+  function contentOf(id, version = kept.get(id).using) {
+    const skill = kept.get(id);
+    if (!version) return { text: officialEntry(id).text };
+    const found = skill.versions[versionNames(skill.versions).indexOf(version)];
+    return skill.builtin ? { text: found.text } : { name: found.name, when: found.when, text: found.text };
   }
-  function skillView({ id, ...row }) {
-    const { using, seen, places, unlinked } = kept.get(id);
-    return { id, ...row, text: textOf(id), ...(using && { version: using }), ...(using && seen && { news: true }), ...(places && { places }), ...(unlinked && { unlinked }) };
+  function skillView(id) {
+    const skill = kept.get(id);
+    const cur = contentOf(id);
+    const base = skill.builtin ? officialEntry(id) : { id, name: cur.name, note: '', when: cur.when };
+    return {
+      id, builtin: skill.builtin, name: base.name, note: base.note, when: base.when, text: cur.text,
+      ...(skill.using && { version: skill.using }),
+      ...(skill.builtin && skill.using && skill.seen && { news: true }),
+      ...(base.fixed && { fixed: base.fixed }),
+      ...(skill.places && { places: skill.places }),
+      ...(skill.unlinked && { unlinked: skill.unlinked }),
+    };
   }
-  function draftView([id, { text, base }]) {
-    const present = textOf(id);
-    if (text === present || text === base.text) return { id, text, untouched: true };
-    return { id, text, ...((base.version !== kept.get(id).using || base.text !== present) && { moved: true }) };
+  function draftView([id, draft]) {
+    if (draft.fresh) {
+      const untouched = !draft.name.trim() && !draft.slug.trim() && !draft.when.trim() && !draft.text.trim();
+      return { id, name: draft.name, slug: draft.slug, when: draft.when, text: draft.text, fresh: true, ...(untouched && { untouched: true }) };
+    }
+    const skill = kept.get(id);
+    const present = contentOf(id);
+    const cur = skill.builtin ? { text: draft.text } : { name: draft.name.trim(), when: draft.when.trim(), text: draft.text };
+    const shown = skill.builtin ? { id, text: draft.text } : { id, name: draft.name, when: draft.when, text: draft.text };
+    if (sameSkill(cur, present) || sameSkill(cur, draft.base)) return { ...shown, untouched: true };
+    const began = draft.base.version === skill.using && sameSkill(draft.base, present);
+    const next = versionNames([...skill.versions, { at: savedAt }]).at(-1);
+    const overwrite = skill.using && began ? skill.using : undefined;
+    return { ...shown, ...(!began && { moved: true }), save: { next, ...(overwrite && { overwrite }) } };
   }
-  const reply = saved => [{ skills: official.map(skillView), drafts: [...drafts].map(draftView), ...(saved && { saved }) }];
+  const reply = saved => [{ skills: [...kept.keys()].map(skillView), drafts: [...drafts].map(draftView), ...(saved && { saved }) }];
 
   function use(id, version) {
     const skill = kept.get(id);
     if (version && !versionNames(skill.versions).includes(version)) return [{ error: '没有这个版本。' }, 404];
+    if (!skill.builtin && !version) return [{ error: '没有这个版本。' }, 404];
     skill.using = version;
     if (!version) skill.seen = undefined;
     return reply();
   }
   function open(id) {
-    const text = textOf(id);
-    if (!drafts.has(id) || draftView([id, drafts.get(id)]).untouched) drafts.set(id, { text, base: { text, version: kept.get(id).using } });
+    if (id === undefined) {
+      const existing = [...drafts].find(([, draft]) => draft.fresh && draftView([draft.id, draft]).untouched);
+      if (existing) return reply(existing[0]);
+      const freshId = `skill-draft-${++freshSerial}`;
+      drafts.set(freshId, { id: freshId, fresh: true, name: '', slug: '', when: '', text: '' });
+      return reply(freshId);
+    }
+    const skill = kept.get(id);
+    const cur = contentOf(id);
+    if (!drafts.has(id) || draftView([id, drafts.get(id)]).untouched) {
+      drafts.set(id, { ...cur, base: { ...cur, version: skill.using } });
+    }
     return reply(id);
   }
-  function save(id, anyway) {
+  function saveFresh(id, overwrite) {
+    if (overwrite === true) return [{ error: '新建的还没有版本，不能覆盖。' }, 409];
+    const draft = drafts.get(id);
+    if (!lineFits(draft.name, 60)) return [{ error: '名字须为一行文字，1 到 60 个字。' }, 400];
+    const slug = draft.slug.trim();
+    if (!slug || slug.length > 64 || !slugPattern.test(slug)) {
+      return [{ error: '调用名只能用小写字母、数字和连字符，1 到 64 个字符，不能以连字符开头或结尾。' }, 400];
+    }
+    if (!lineFits(draft.when, 1024)) return [{ error: '「什么时候用」须为一行文字，1 到 1024 个字。' }, 400];
+    if (!lengthFits(draft.text)) return wrongLength;
+    if (officialIds.has(slug)) return [{ error: `调用名「${slug}」和自带技能重名，请换一个。` }, 409];
+    if (kept.has(slug)) return [{ error: `调用名「${slug}」和已有自建技能重名，请换一个。` }, 409];
+    if (conflicts[slug]?.length) return [{ error: `调用名「${slug}」已被占用（${conflicts[slug].join('、')}），请换一个。` }, 409];
+    const versions = [{ at: savedAt, name: draft.name.trim(), when: draft.when.trim(), text: draft.text }];
+    kept.set(slug, { builtin: false, versions, using: versionNames(versions).at(-1) });
+    return drop(id, slug);
+  }
+  function save(id, anyway, overwrite) {
     if (!drafts.has(id)) return gone;
-    const { text, untouched, moved } = draftView([id, drafts.get(id)]);
-    if (untouched) return drop(id, id);
-    if (moved && !anyway) return [{ error: '开始编辑以后，在用的内容换过了，没有保存。' }, 409];
-    if (!lengthFits(text)) return wrongLength;
+    const draft = drafts.get(id);
+    if (draft.fresh) return saveFresh(id, overwrite);
     const skill = kept.get(id);
-    skill.versions.push({ at: savedAt, text });
-    skill.using = versionNames(skill.versions).at(-1);
+    const view = draftView([id, draft]);
+    if (overwrite === true) {
+      if (!skill.using || view.moved) {
+        return [{ error: skill.using ? '开始编辑以后，在用的内容换过了，不能覆盖。' : '现在用的是官方版本，不能覆盖。' }, 409];
+      }
+    } else if (view.moved && !anyway) {
+      return [{ error: '开始编辑以后，在用的内容换过了，没有保存。' }, 409];
+    }
+    if (view.untouched) return drop(id, id);
+    if (!skill.builtin) {
+      if (!lineFits(draft.name, 60)) return [{ error: '名字须为一行文字，1 到 60 个字。' }, 400];
+      if (!lineFits(draft.when, 1024)) return [{ error: '「什么时候用」须为一行文字，1 到 1024 个字。' }, 400];
+    }
+    if (!lengthFits(draft.text)) return wrongLength;
+    const nextContent = skill.builtin ? { text: draft.text } : { name: draft.name.trim(), when: draft.when.trim(), text: draft.text };
+    if (overwrite === true) {
+      const idx = versionNames(skill.versions).indexOf(skill.using);
+      skill.versions[idx] = { at: skill.versions[idx].at, ...nextContent };
+    } else {
+      skill.versions.push({ at: savedAt, ...nextContent });
+      skill.using = versionNames(skill.versions).at(-1);
+    }
     return drop(id, id);
   }
   function drop(id, saved) {
@@ -71,29 +151,62 @@ export function createSkills(options = {}, putAway) {
     putAway(id);
     return reply(saved);
   }
-  function write(id, text) {
+  function write(id, input) {
     const draft = drafts.get(id);
-    if (draft) draft.text = text;
-    return Boolean(draft);
+    if (!draft) return false;
+    if (typeof input === 'string') { draft.text = input; return true; }
+    if (input.text !== undefined) draft.text = input.text;
+    if (input.name !== undefined) draft.name = input.name;
+    if (input.slug !== undefined) draft.slug = input.slug;
+    if (input.when !== undefined) draft.when = input.when;
+    return true;
   }
-  function change({ action, id, text, version, anyway }) {
-    const { fixed } = official.find(row => row.id === id) ?? {};
+  function remove(id) {
+    if (officialIds.has(id)) return [{ error: '内置的技能不能删除。' }, 400];
     if (!kept.has(id)) return [{ error: '没有这个技能。' }, 404];
-    if (fixed) return [{ error: fixed }, 409];
-    if (action === 'draft') return open(id);
-    if (action === 'draft-drop') return drop(id);
-    if (action === 'draft-save') return save(id, anyway);
-    if (action === 'use') return use(id, version);
-    if (action === 'keep') kept.get(id).seen = undefined;
-    else if (!drafts.has(id)) return gone;
-    else if (!lengthFits(text)) return wrongLength;
-    else write(id, text);
+    kept.delete(id);
+    if (drafts.delete(id)) putAway(id);
     return reply();
   }
+  function change({ action, id, text, name, slug, when, version, anyway, overwrite }) {
+    if (action === 'draft' && id === undefined) return open(undefined);
+    if (action === 'delete') return remove(id);
+    const { fixed } = officialEntry(id) ?? {};
+    if (fixed) return [{ error: fixed }, 409];
+    const draft = drafts.get(id);
+    if (action === 'draft-drop') return drop(id);
+    if (action === 'draft-save') return save(id, anyway, overwrite);
+    if (action === 'draft-change') {
+      if (!draft) return gone;
+      if (text !== undefined && !lengthFits(text)) return wrongLength;
+      write(id, { text, name, slug, when });
+      return reply();
+    }
+    if (!kept.has(id)) return [{ error: '没有这个技能。' }, 404];
+    if (action === 'draft') return open(id);
+    if (action === 'use') return use(id, version);
+    if (action === 'keep') { kept.get(id).seen = undefined; return reply(); }
+    return [{ error: '技能请求无效。' }, 400];
+  }
   function versionsOf(id) {
-    const { versions, seen } = kept.get(id), names = versionNames(versions);
-    return { versions: versions.map(({ at, text }, index) => ({ version: names[index], at, text: { text }, changes: changesBetween(officialText(id), text) })),
-      official: { at: officialAt, text: { text: officialText(id) } }, ...(seen && { news: changesBetween(seen, officialText(id)) }) };
+    const skill = kept.get(id);
+    const names = versionNames(skill.versions);
+    const present = contentOf(id);
+    if (skill.builtin) {
+      const base = { text: officialEntry(id).text };
+      return {
+        versions: skill.versions.map(({ at, text }, index) => ({
+          version: names[index], at, text: { text }, changes: changesBetween(base, { text }),
+        })),
+        official: { at: officialAt, text: base },
+        ...(skill.seen && { news: changesBetween({ text: skill.seen }, base) }),
+      };
+    }
+    return {
+      versions: skill.versions.map(({ at, name, when, text }, index) => ({
+        version: names[index], at, text: { name, when, text }, changes: changesBetween({ name, when, text }, present),
+      })),
+    };
   }
   return {
     write,
@@ -101,7 +214,7 @@ export function createSkills(options = {}, putAway) {
     route(method, pathname, input) {
       if (pathname === '/api/settings/skills') return method === 'GET' ? reply() : change(input);
       const id = /^\/api\/settings\/skills\/([^/]+)\/versions$/.exec(pathname)?.[1];
-      return id && [versionsOf(id)];
+      return id && kept.has(decodeURIComponent(id)) && [versionsOf(decodeURIComponent(id))];
     },
   };
 }

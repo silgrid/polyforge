@@ -13,11 +13,11 @@ export type RegisterUnsaved = (part: { id: string; dirty: () => boolean }) => ()
 export type RenderWorkflowSession = (session: Session, copyId: string, wiring: { onBusy: (busy: boolean) => void; statusTick: number; reopen: () => Promise<void> }) => ReactNode;
 
 export function WorkflowEditor({ copyId, title, registerUnsaved, ensureSession, renderSession,
-  sessionShare, onSessionShare, client, onSaved, onDiscarded, onBack, onAskTrial, settings }: {
+  sessionShare, onSessionShare, client, onSaved, onDiscarded, onBack, onRestart, onAskTrial, settings }: {
   copyId: string; title?: string; registerUnsaved: RegisterUnsaved;
   ensureSession?: EnsureWorkflowSession; renderSession?: RenderWorkflowSession; client?: LaneClient;
   sessionShare?: number; onSessionShare?: (share: number) => void;
-  onSaved?: (read: LaneRead) => void; onDiscarded?: () => void; onBack?: () => void;
+  onSaved?: (read: LaneRead) => void; onDiscarded?: () => void; onBack?: () => void; onRestart?: (nextCopyId: string) => void;
   onAskTrial?: (sessionId: string, trial: LaneTrial) => void; settings: OwnSettings;
 }) {
   const [state, setState] = useState<{ busy: boolean; session?: Session; error?: string }>({ busy: true });
@@ -63,6 +63,7 @@ export function WorkflowEditor({ copyId, title, registerUnsaved, ensureSession, 
         {client ? <WorkflowCopyEditor client={client} copyId={copyId} busy={sessionBusy}
           onDirty={dirty => { copyDirtyRef.current = dirty; }} onRunning={() => setStatusTick(value => value + 1)}
           onSaved={read => onSavedRef.current?.(read)} onDiscarded={() => onDiscardedRef.current?.()}
+          onBack={onBack} onRestart={onRestart}
           renderOwn={(files, edit, locked) =>
             <WorkflowAgent md={files[LANE_AGENT_FILE]} settings={settings} locked={locked} onChange={md => edit(LANE_AGENT_FILE, md)} />}
           onAskTrial={session && onAskTrial && (trial => onAskTrial(session.id, trial))} />

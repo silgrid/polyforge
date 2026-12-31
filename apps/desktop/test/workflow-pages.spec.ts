@@ -56,11 +56,12 @@ test('real station scenario: built-in and custom workflows, detail, and deleting
     `) }); const nav = page.getByRole('navigation', { name: '工作流列表' });
     await expect(nav.getByRole('button', { name: /^alpha/ })).toBeVisible(); await nav.getByRole('button', { name: /^alpha/ }).click();
     const detail = page.getByRole('region', { name: '工作流详情' }); await expect(detail.getByRole('heading', { name: 'alpha' })).toBeVisible();
-    await expect(detail.getByText('内置 · 只读')).toBeVisible(); await expect(detail).toContainText('正文 alpha');
+    await expect(detail.locator('.wf-detail-head .pf-tag')).toHaveText(['内置', '官方']); await expect(detail).toContainText('正文 alpha');
     await expect(detail.getByRole('region', { name: '步骤说明' })).toContainText('说明 alpha');
     const beta = nav.getByRole('button', { name: /^beta/ }); await expect(beta).toContainText('本地 beta'); await beta.click();
-    await detail.getByRole('button', { name: '删除' }).click(); await page.getByRole('dialog').getByRole('button', { name: '删除' }).click();
-    await expect(page.getByRole('dialog')).toHaveCount(0); await expect(beta).toContainText('内置 beta');
+    await expect(detail.getByRole('button', { name: '删除' })).toHaveCount(0);
+    await detail.getByRole('region', { name: '历史版本' }).locator('[data-version="official"]').getByRole('button', { name: '用这个版本' }).click();
+    await expect(beta).toContainText('内置 beta');
   } finally {
     await station.close(); await rm(dir, { recursive: true, force: true });
   }

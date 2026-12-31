@@ -9,7 +9,7 @@ export type AgentsClient = { agents(): Promise<AgentsReply>; changeAgent(input: 
 export type AgentsIcon = ComponentType<{ name: 'session' | 'agent' | 'folder' | 'settings' | 'search' }>;
 
 type Read = { agents: Agent[]; drafts: AgentDraft[] } & Partial<Pick<AgentsReply, 'handover'>>;
-export type ChangeAgent = (input: AgentChange) => Promise<{ saved?: string; newVersion?: string } | undefined>;
+export type ChangeAgent = (input: AgentChange) => Promise<{ saved?: string; version?: string; newVersion?: string } | undefined>;
 const none: Read = { agents: [], drafts: [] };
 const unread = { reply: none };
 
@@ -32,7 +32,10 @@ function storeOf(client: AgentsClient) {
   return store;
 }
 
-export function useAgents(client: AgentsClient | undefined): Read & { error?: string; change: ChangeAgent; reload(): void } {
-  const { reply, ...rest } = useDraftStore(client && storeOf(client), unread);
-  return { ...reply, ...rest };
+export function useAgents(client: AgentsClient | undefined): Read & {
+  error?: string; change: ChangeAgent; reload(): void; latestDraft: (id: string) => AgentDraft | undefined;
+} {
+  const { reply, snapshot, ...rest } = useDraftStore(client && storeOf(client), unread);
+  const latestDraft = (id: string) => snapshot()?.drafts.find(row => row.id === id);
+  return { ...reply, ...rest, latestDraft };
 }

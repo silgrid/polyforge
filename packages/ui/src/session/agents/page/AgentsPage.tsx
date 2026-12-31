@@ -10,7 +10,7 @@ import { onDutyRow } from '../LiaisonRestart.tsx';
 import { workSummary } from '../../StartedSessions.tsx';
 import type { AgentStart } from '../ProjectRows.tsx';
 import type { DraftEditorHost } from '../../versions/DraftEditor.tsx';
-import { inUseText } from '../../versions/VersionHistory.tsx';
+import { inUseText, versionName } from '../../versions/VersionHistory.tsx';
 import { AgentDetail } from './AgentDetail.tsx';
 import { AgentEditor, draftName, dropLabel } from './AgentEditor.tsx';
 import { AgentFace } from './AgentFace.tsx';
@@ -35,7 +35,7 @@ export function AgentsPage({ client, icon: Icon, onStart, onTalk, asked, onAsked
   asked?: string;
   onAsked: () => void;
 }) {
-  const { agents, drafts, handover, error, change, reload } = useAgents(client);
+  const { agents, drafts, handover, error, change, reload, latestDraft } = useAgents(client);
   const page = useRef<HTMLElement>(null);
   const [selected, setSelected] = useState<string>();
   const [query, setQuery] = useState('');
@@ -77,12 +77,13 @@ export function AgentsPage({ client, icon: Icon, onStart, onTalk, asked, onAsked
 
   return <main ref={page} className="agents-page" aria-label="智能体">
     {draft ? <div className="agents-content agents-content-editor">
-      <AgentEditor key={draft.id} draft={draft} builtin={builtin} fixed={fixed} change={change} reload={reload} {...settings} {...lock(draft.id)} hostHandover={handover} ensureSession={ensureSession} renderSession={renderSession}
+      <AgentEditor key={draft.id} draft={draft} builtin={builtin} fixed={fixed} change={change} reload={reload} latestDraft={() => latestDraft(draft.id)} {...settings} {...lock(draft.id)} hostHandover={handover} ensureSession={ensureSession} renderSession={renderSession}
         sessionShare={sessionShare} onSessionShare={onSessionShare} onDrop={() => dropping.ask(draft)} onRestart={writesDone => restarting.ask({ ...draft, writesDone })}
-        onSaved={newVersion => {
+        onSaved={({ overwrite, version, newVersion }) => {
           setEditing(undefined);
           setSelected(draft.id);
-          toast(newVersion ? `已保存，${inUseText({ builtin }, newVersion)}` : '已保存。');
+          toast(overwrite && version ? `已覆盖 ${versionName({ builtin }, version)}。`
+            : newVersion ? `已保存，${inUseText({ builtin }, newVersion)}` : '已保存。');
         }} onBack={() => {
           setEditing(undefined);
           if (page.current!.clientWidth < 760) back();

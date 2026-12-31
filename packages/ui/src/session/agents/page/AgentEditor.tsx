@@ -3,7 +3,7 @@ import type { AgentChange, AgentDraft, Workspace } from '@polyforge/contract';
 import { Button, ErrorDetail, RemoveButton } from '@polyforge/ui/kit/components';
 import { projectName, projectsIn } from '../../model/session-groups.ts';
 import { DraftEditor } from '../../versions/DraftEditor.tsx';
-import type { DraftEditorHost } from '../../versions/DraftEditor.tsx';
+import type { DraftEditorHost, DraftSaveOptions } from '../../versions/DraftEditor.tsx';
 import { useDraftEditing, useDraftWrites } from '../../versions/draft-editing.tsx';
 import { agentTexts, openingProject } from '../drafts.ts';
 import type { DraftField } from '../drafts.ts';
@@ -22,10 +22,13 @@ type Edit = Extract<AgentChange, { action: 'draft-change' }>['change'];
 export const draftName = ({ name }: AgentDraft) => name.trim() || '未命名';
 export const dropLabel = ({ fresh }: AgentDraft) => fresh ? '丢弃' : '放弃修改';
 
-export function AgentEditor({ draft, builtin, fixed, workspaces, change, reload, ensureSession, renderSession,
+export type AgentSaved = { overwrite?: true; version?: string; newVersion?: string };
+
+export function AgentEditor({ draft, builtin, fixed, workspaces, change, reload, latestDraft, ensureSession, renderSession,
   sessionShare, onSessionShare, onSaved, onDrop, onRestart, onBack, ...host }: DraftEditorHost & AgentSettingsHost & {
   draft: AgentDraft; builtin: boolean; fixed?: string; workspaces: Workspace[]; change: ChangeAgent; reload: () => void;
-  onSaved: (newVersion?: string) => void; onDrop: () => void; onRestart: (writesDone: () => Promise<void>) => void; onBack: () => void;
+  latestDraft: () => AgentDraft | undefined;
+  onSaved: (saved: AgentSaved) => void; onDrop: () => void; onRestart: (writesDone: () => Promise<void>) => void; onBack: () => void;
 }) {
   const { id, fresh, problem } = draft;
   const [added, setAdded] = useState<string[]>([]);
@@ -47,9 +50,9 @@ export function AgentEditor({ draft, builtin, fixed, workspaces, change, reload,
   }
   const editing = useDraftEditing({ draft, texts: agentTexts, writes, writeText });
   const { textOf, flush, field, error, input, longText } = editing;
-  const save = async (anyway?: true) => {
-    const saved = await change({ action: 'draft-save', id, anyway });
-    onSaved(saved?.newVersion);
+  const save = async (options?: DraftSaveOptions) => {
+    const saved = await change({ action: 'draft-save', id, ...options });
+    onSaved({ overwrite: options?.overwrite, version: saved?.version, newVersion: saved?.newVersion });
   };
 
   const line = (name: 'name' | 'note', label: string, maxLength: number) => <section><h2>{label}</h2>{input(name, label, { placeholder: label, maxLength })}</section>;
@@ -60,8 +63,8 @@ export function AgentEditor({ draft, builtin, fixed, workspaces, change, reload,
     void flush();
   };
 
-  return <DraftEditor draft={draft} kind="智能体" title={fresh ? '新建智能体' : `编辑「${draft.name}」`} untouchedLabel={fresh ? '还是空的' : '还没改动'} dropLabel={dropLabel(draft)}
-    editing={editing} ready={!problem && Boolean(textOf('name').trim() && textOf('prompt').trim())} reload={reload}
+  return <DraftEditor draft={draft} builtin={builtin} kind="智能体" title={fresh ? '新建智能体' : `编辑「${draft.name}」`} untouchedLabel={fresh ? '还是空的' : '还没改动'} dropLabel={dropLabel(draft)}
+    editing={editing} ready={!problem && Boolean(textOf('name').trim() && textOf('prompt').trim())} reload={reload} latestDraft={latestDraft}
     ensureSession={ensureSession} renderSession={renderSession} sessionShare={sessionShare} onSessionShare={onSessionShare}
     onSave={save} onDrop={onDrop} onRestart={onRestart} onBack={onBack}>
     {problem ? <ErrorDetail className="desktop-form-error">{`设置读不出来：${problem}。让 AI 改好，或者放弃这份草稿。`}</ErrorDetail> : <>

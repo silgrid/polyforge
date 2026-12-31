@@ -176,8 +176,8 @@ test('a start agent that says nothing follows the host and is allowed all; a bui
   await expect(rowOf(page, '模型')).toContainText('跟随主机 · Gateway Model · gateway-fixture');
   await expect(rowOf(page, '权限')).toContainText('全部放行（默认）');
   await expect(startAgent(page).locator('textarea, select, button')).toHaveCount(0);
-  await expect(detail(page).getByRole('button', { name: '编辑', exact: true })).toHaveCount(0);
-  await expect(detail(page).getByRole('button', { name: '克隆并编辑', exact: true })).toBeVisible();
+  await expect(detail(page).getByRole('button', { name: '编辑', exact: true })).toBeVisible();
+  await expect(detail(page).getByRole('button', { name: '复制一份', exact: true })).toBeVisible();
 });
 
 test('a project\'s own note, model and step settings are kept apart from other projects, other workflows and the workflow\'s version', async ({ page }) => {

@@ -58,7 +58,7 @@ async function open(page: Page, laneTrial: LaneTrial, phone = false) {
 test('没通过：默认打开没通过的那条，两类检查分开写，点另一条路流程图跟着变，「让 AI 改」带上原因', async ({ page }) => {
   await open(page, failing);
   const actions = detail(page).locator('.wf-detail-actions button');
-  await expect(actions).toHaveText(['开一次', '编辑', '克隆并编辑', '试跑', '分析', '删除']);
+  await expect(actions).toHaveText(['开一次', '编辑', '复制一份', '试跑', '分析', '删除']);
   await expect(result(page)).toHaveCount(0);
   await expect(graph(page).locator('[data-trial]')).toHaveCount(0);
   const plain = await graph(page).evaluate(svg => svg.outerHTML);

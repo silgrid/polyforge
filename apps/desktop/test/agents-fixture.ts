@@ -104,6 +104,11 @@ export const history = (page: Page) => detail(page).getByRole('region', { name: 
 export const version = (page: Page, name: string) => history(page).getByRole('listitem', { name, exact: true });
 export const inUse = (page: Page, name: string) => expect(version(page, name)).toContainText('当前版本');
 export const save = (page: Page) => editor(page).getByRole('button', { name: '保存', exact: true }).click();
+export const saveMenu = (page: Page) => page.getByRole('menu', { name: '保存方式', exact: true });
+export async function saveAs(page: Page, choice: '覆盖' | '新版本') {
+  await save(page);
+  await saveMenu(page).getByRole('menuitem', { name: new RegExp(`^${choice}`) }).click();
+}
 export const told = (page: Page, text: string) =>
   expect(page.getByRole('status').filter({ hasText: text })).toHaveText(text, { timeout: 20_000 });
 

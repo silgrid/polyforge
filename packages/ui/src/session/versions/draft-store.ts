@@ -48,7 +48,7 @@ export function createDraftStore<Reply, Change>(host: Host<Reply, Change>) {
       const before = versionOf(state.reply, saved);
       const version = versionOf(reply, saved);
       publish({ reply });
-      return { saved, ...(version !== before && { newVersion: version }) };
+      return { saved, version, ...(version !== before && { newVersion: version }) };
     },
   };
 }
@@ -61,5 +61,6 @@ export function useDraftStore<Reply, Change>(store: DraftStore<Reply, Change> | 
   const reload = useCallback(() => { void store?.read(lost); }, [store, lost]);
   useEffect(reload, [reload]);
   const change = useCallback(async (input: Change) => store?.change(input), [store]);
-  return { ...state, change, reload };
+  const snapshot = useCallback(() => store?.snapshot().reply, [store]);
+  return { ...state, change, reload, snapshot };
 }
