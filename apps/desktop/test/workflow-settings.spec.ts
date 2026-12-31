@@ -720,21 +720,22 @@ test('a failed param delete shows the error on that row', async ({ page }) => {
 
 test('quick changes of one project\'s settings are written one after another, each over the one before', async ({ page }) => {
   const puts = settingsPuts(page);
-  await openOwn(page, { lanes: [workflowLane('develop', 'factory', [{ id: 'build', run: 'session' }, { id: 'review', run: 'session' }])] });
+  await openOwn(page, { lanes: [workflowLane('develop', 'factory', [{ id: 'build', run: 'session' }, { id: 'review', run: 'session' }], { audit: 'on' })] });
   let answer = () => {};
   const held = new Promise<void>(resolve => { answer = resolve; });
   await page.route('**/api/projects/default/polyforge/settings', async route => {
     if (route.request().method() === 'PUT') await held;
     await route.fallback();
   });
-  await step(page, 'build').getByRole('switch', { name: '跳过', exact: true }).click();
+  await turnAuditOff(page, 'build');
   await own(page).getByRole('button', { name: '步骤 review', exact: true }).click();
-  await step(page, 'review').getByRole('switch', { name: '跳过', exact: true }).click();
+  await turnAuditOff(page, 'review');
   await expect.poll(() => puts.length).toBe(1);
+  await expect(step(page, 'review').getByRole('switch', { name: '跳过', exact: true })).toBeDisabled();
   answer();
   await expect.poll(() => puts.map(put => put.expected_rev)).toEqual(['2', '3']);
-  expect(puts[1].settings).toEqual({ workflows: { develop: { step: { build: { skip: true }, review: { skip: true } } } } });
-  await expect(step(page, 'review').getByRole('switch', { name: '跳过', exact: true })).toBeChecked();
+  expect(puts[1].settings).toEqual({ workflows: { develop: { step: { build: { params: { audit: 'off' } }, review: { params: { audit: 'off' } } } } } });
+  await expect(step(page, 'review').getByLabel('audit', { exact: true })).toHaveValue('off');
   await expect(own(page).getByRole('alert')).toHaveCount(0);
 });
 
@@ -771,9 +772,15 @@ test('a followed model stays on one line with 「单独设置」 where both fit,
   expect(wrapped.join(' ')).toBe(text);
 });
 
-const mergeLanes = [workflowLane('develop', 'factory', [{ id: 'build', run: 'session' }, { id: 'merge', run: 'tool:merge' }])];
+const mergeLanes = [workflowLane('develop', 'factory', [{ id: 'build', run: 'session' }, { id: 'merge', run: 'tool:merge' }], { audit: 'on' })];
 const skip = (page: Page, id: string) => step(page, id).getByRole('switch', { name: '跳过', exact: true });
 const pick = (page: Page, id: string) => own(page).getByRole('button', { name: `步骤 ${id}`, exact: true }).click();
+
+async function turnAuditOff(page: Page, id: string) {
+  const audit = step(page, id).getByLabel('audit', { exact: true });
+  await audit.fill('off');
+  await audit.press('Enter');
+}
 
 async function holdPuts(page: Page) {
   let release = () => {};
@@ -789,9 +796,9 @@ test('two quick changes and a change from another window: neither is written ove
   const puts = settingsPuts(page);
   await openOwn(page, { lanes: mergeLanes });
   const release = await holdPuts(page);
-  await skip(page, 'build').click();
+  await turnAuditOff(page, 'build');
   await pick(page, 'merge');
-  await skip(page, 'merge').click();
+  await turnAuditOff(page, 'merge');
   await expect.poll(() => puts.length).toBe(1);
   const theirs = { workflows: { develop: { step: { merge: { by: 'human' } } } } };
   expect((await seedProject(page, theirs, 7)).ok()).toBe(true);
@@ -803,10 +810,28 @@ test('two quick changes and a change from another window: neither is written ove
   expect(puts.map(put => put.expected_rev)).toEqual(['2']);
 
   await pick(page, 'build');
-  await skip(page, 'build').click();
-  await expect.poll(() => puts[1]).toEqual({ settings: { workflows: { develop: { step: { merge: { by: 'human' }, build: { skip: true } } } } }, expected_rev: '7' });
+  await turnAuditOff(page, 'build');
+  await expect.poll(() => puts[1]).toEqual({ settings: { workflows: { develop: { step: { merge: { by: 'human' }, build: { params: { audit: 'off' } } } } } }, expected_rev: '7' });
   await expect(row).not.toContainText('步骤 build 没保存');
   await expect(row).toContainText('步骤 merge 没保存');
+});
+
+test('one switch pressed twice while another window changes it: the other window\'s setting stays', async ({ page }) => {
+  const puts = settingsPuts(page);
+  await openOwn(page, { lanes: mergeLanes });
+  const release = await holdPuts(page);
+  await pick(page, 'merge');
+  const human = step(page, 'merge').getByRole('switch', { name: '人工合并', exact: true });
+  await human.click();
+  await expect.poll(() => puts.length).toBe(1);
+  await human.evaluate((input: HTMLInputElement) => input.click());
+  const theirs = { workflows: { develop: { step: { merge: { by: 'human' } } } } };
+  expect((await seedProject(page, theirs, 7)).ok()).toBe(true);
+  release();
+  await expect(foldOf(page)).toContainText('步骤 merge 没保存：项目设置已被他人修改，已重新读取，请重试。');
+  await expect(human).toBeEnabled();
+  await expect(human).toBeChecked();
+  expect(puts.map(put => put.expected_rev)).toEqual(['2']);
 });
 
 test('a change that could not be saved stays named on its project after another step is chosen and the project is folded', async ({ page }) => {

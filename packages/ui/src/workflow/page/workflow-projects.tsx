@@ -122,11 +122,11 @@ function StepCard({ id, stepDef, laneParams, step, catalogs, saving, hostModels,
       </SettingRow>;
     })}
     {showHuman && <SettingRow label="人工合并">
-      <InlineSwitch label="人工合并" layout="bare" checked={step.by === 'human'}
+      <InlineSwitch label="人工合并" layout="bare" disabled={saving} checked={step.by === 'human'}
         onChange={async human => change({ by: human ? 'human' : undefined, ...(human ? { skip: undefined } : {}) })} />
     </SettingRow>}
     <SettingRow label="跳过">
-      <InlineSwitch label="跳过" layout="bare" checked={Boolean(step.skip)}
+      <InlineSwitch label="跳过" layout="bare" disabled={saving} checked={Boolean(step.skip)}
         onChange={async skip => change({ skip: skip || undefined, ...(skip ? { by: undefined } : {}) })} />
     </SettingRow>
   </div>;
