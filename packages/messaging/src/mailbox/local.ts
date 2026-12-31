@@ -17,6 +17,13 @@ const validInputId = (id: unknown): id is string => typeof id === 'string' && /^
 type Reply = { original: Message; target: LocalAddress; ticket?: string; targetDispatch?: MailDispatch; targetGeneration?: number;
   fresh?: boolean; gone?: LocalAddress; goneName?: string };
 
+type Recipient = Omit<Reply, 'original' | 'ticket' | 'fresh'> & {
+  original?: Message;
+  moved?: string;
+  fresh: boolean;
+  targetFixed?: ReturnType<MailboxAddress['memberOf']>;
+};
+
 type LocalPorts = Pick<
   MailboxPorts,
   'bus' | 'turnWord' | 'agent' | 'validateReply' | 'dispatchOf' | 'resolveButler' | 'inTurn'
@@ -117,6 +124,27 @@ export function createLocal({
     return sessionIDOf(String(letter.from)) !== undefined ? 'own' : 'none';
   }
 
+  function newRecipient(source: MailSource, to: LocalSendInput['to']): Recipient {
+    if (to === undefined) throw new PfError('CORE-400', 'A recipient is required.');
+    refuseEnded(to);
+    const storage = targetAddress(to);
+    const target = targetKey(storage);
+    const recipient = { fresh: true, targetFixed: memberOf(storage) };
+    if (source !== 'user' && isGone(target)) return { ...recipient, target: OwnerLocalAddress, gone: target };
+    return { ...recipient, target };
+  }
+
+  function replyRecipient({ ticket, fresh = false, ...reply }: Reply, to: LocalSendInput['to']): Recipient {
+    if (to !== undefined && targetKey(targetAddress(to)) !== reply.target) {
+      throw new PfError('CORE-409', 'Reply target must be the original sender.');
+    }
+    const targetFixed = [reply.original.from, reply.original.to].map(value => {
+      const storage = mailStorageAddress(String(value));
+      return storage ? memberOf(canonical(storage)) : undefined;
+    }).find(member => member?.kind === 'butler');
+    return { ...reply, moved: ticket, fresh, targetFixed };
+  }
+
   async function sendLocal(
     actor: {
       address: LocalAddress;
@@ -144,59 +172,22 @@ export function createLocal({
     const box = child === undefined ? undefined : mailStorageAddress(child);
     const inSession = actorSession !== undefined && box?.startsWith('session:') === true;
     const starts = inSession && agent?.(sessionIDOf(canonical(box))!)?.startedBy === actorSession;
-    async function resolveRecipient() {
-      let target: LocalAddress;
-      let original: Message | undefined;
-      let targetDispatch: MailDispatch | undefined;
-      let targetGeneration: number | undefined;
-      let targetFixed: ReturnType<typeof memberOf>;
-      let moved: string | undefined;
-      let fresh = input.replyTo === undefined;
-      let gone: LocalAddress | undefined;
-      let goneName: string | undefined;
-      if (input.replyTo !== undefined) {
-        const reply = await prepareReply(actor.address, input.replyTo, actor.source);
-        original = reply.original;
-        target = reply.target;
-        targetDispatch = reply.targetDispatch;
-        targetGeneration = reply.targetGeneration;
-        moved = reply.ticket;
-        fresh = reply.fresh === true;
-        ({ gone, goneName } = reply);
-        if (input.to !== undefined && targetKey(targetAddress(input.to)) !== target) {
-          throw new PfError('CORE-409', 'Reply target must be the original sender.');
-        }
-        targetFixed = [original.from, original.to].map(value => {
-          const storage = mailStorageAddress(String(value));
-          return storage ? memberOf(canonical(storage)) : undefined;
-        }).find(member => member?.kind === 'butler');
-      } else {
-        if (input.to === undefined) throw new PfError('CORE-400', 'A recipient is required.');
-        refuseEnded(input.to);
-        const fixedStorage = targetAddress(input.to);
-        targetFixed = memberOf(fixedStorage);
-        target = targetKey(fixedStorage);
-        if (actor.source !== 'user' && isGone(target)) {
-          gone = target;
-          target = OwnerLocalAddress;
-        }
+    const recipient = input.replyTo === undefined
+      ? newRecipient(actor.source, input.to)
+      : replyRecipient(await prepareReply(actor.address, input.replyTo, actor.source), input.to);
+    const { original, targetDispatch, targetGeneration, moved, fresh, gone, goneName, targetFixed } = recipient;
+    let { target } = recipient;
+    const toButlerBox = target.startsWith('butler:');
+    const workItem = moved !== undefined ? moved : targetFixed?.kind === 'butler' ? targetFixed.wi
+      : toButlerBox ? (original ? undefined : stepTicketOf(actor.address)) ?? input.ref?.wi ?? input.workItem ?? original?.workItem
+      : input.workItem ?? input.ref?.wi ?? original?.workItem;
+    if (toButlerBox) {
+      target = butlerRoute(target, workItem, butlerTicketOf(actor.address));
+      if (target === OwnerLocalAddress && actor.source === 'user') {
+        const reason = workItem === undefined ? '没写是哪张票，请在会话里问' : '这张票没在跑，请用「开聊」';
+        throw new PfError('CORE-409', reason);
       }
-      const toButlerBox = target.startsWith('butler:');
-      const workItem = moved !== undefined ? moved : targetFixed?.kind === 'butler' ? targetFixed.wi
-        : toButlerBox ? (original ? undefined : stepTicketOf(actor.address)) ?? input.ref?.wi ?? input.workItem ?? original?.workItem
-        : input.workItem ?? input.ref?.wi ?? original?.workItem;
-      if (toButlerBox) {
-        target = butlerRoute(target, workItem, butlerTicketOf(actor.address));
-        if (target === OwnerLocalAddress && actor.source === 'user') {
-          const reason = workItem === undefined ? '没写是哪张票，请在会话里问' : '这张票没在跑，请用「开聊」';
-          throw new PfError('CORE-409', reason);
-        }
-      }
-      return { target, original, targetDispatch, targetGeneration, moved, fresh, gone, goneName, toButlerBox, workItem };
     }
-    const {
-      target, original, targetDispatch, targetGeneration, moved, fresh, gone, goneName, toButlerBox, workItem,
-    } = await resolveRecipient();
     const scope = input.scope ?? (original?.hub !== undefined && original.project !== undefined
       ? { hub: original.hub, project: original.project }
       : original?.scope);
