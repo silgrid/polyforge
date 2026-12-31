@@ -12,6 +12,7 @@ export type Content = {
   options?: { id: string; label: string; recommended?: boolean }[];
 };
 export type MessageState = 'pending' | 'sent' | 'delivered' | 'failed';
+export type TurnWord = 'own' | 'mate';
 export type MailSource = 'user' | 'agent' | 'step' | 'butler' | 'system';
 export type MailDispatch = { step?: string; round?: number; session?: string; generation?: number };
 export const formalOwner = (m: Message) => m.from === 'owner' && (m.source === undefined || m.source === 'user') && !m.notice;
@@ -90,6 +91,7 @@ export type LocalSendInput = Content & {
   at?: string;
   /** Stored as delivered and read: it wakes nobody. */
   read?: true;
+  forMate?: true;
 };
 export type LocalSendResult = { id: string; state: MessageState; reason?: string; from: LocalAddress; to: LocalAddress };
 export type LocalMessageStatus = {

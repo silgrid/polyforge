@@ -178,9 +178,9 @@ export function createPages(options: SessionOptions, store: SessionStore,
     account: harness => options.adapters[harness]?.account?.().key,
     refusal: ({ harness }, session) => unfit(harness, session),
     fit,
-    start({ cwd, access, agent, public: shared, startedBy, title, pinnedAt }, { harness, requested }) {
+    start({ cwd, access, agent, public: shared, startedBy, title, pinnedAt, turnWord }, { harness, requested }) {
       const next = store.create(harness, cwd, { requested, access, agent, public: shared ?? false, startedBy });
-      store.update(next, { title, pinnedAt });
+      store.update(next, { title, pinnedAt, turnWord });
       return next;
     },
     passOn: (from, to, more) => options.onTakeOver?.(from, to, more), byItself: ({ id }) => onDuty().has(id), pressAll, moved: async from => options.onHandover?.(from), over: async (id, why) => options.onNoModelLeft?.(id, why) });

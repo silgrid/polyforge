@@ -9,7 +9,7 @@ import { claudeBashTimeoutEnv, nodeCompileCacheDir, refreshStepAgentDir, stepAge
 import { SessionHost } from '../host.ts';
 import type { DispatchBoundary } from '../host.ts';
 import { presets, stepAccess, type Access, type PresetId } from '../access/index.ts';
-import type { Harness, Session, SessionInitialOptions, SessionStore } from '../store.ts';
+import type { Harness, Session, SessionInitialOptions, SessionStore, TurnWord } from '../store.ts';
 import { usageReadyMark } from '../adapters/types.ts';
 import type { Adapter, ImageAttachment, InputSource, NextDispatchInput, RuntimeInput } from '../adapters/types.ts';
 import type { Dispatch, EnvPolicy } from '../driver.ts';
@@ -56,6 +56,7 @@ export type SessionOptions = {
   onNoModelLeft?(id: string, why: string): Promise<void>;
   onEnding?(session: Session, act: () => Promise<void>, why?: string): Promise<unknown>;
   stepOf?(id: string): { hub: string; wi: string; run: string; step: string } | undefined;
+  wordOf?(session: string, letter: string): TurnWord | 'none' | undefined;
   /** The user spoke in it. */
   onPrompt?(id: string): void;
   spoken?(session: Session, said: { text: string; images: boolean; queued: boolean; asked?: number }): Promise<'answer' | 'continue' | undefined>;
@@ -481,7 +482,8 @@ export function createTurns(options: SessionOptions, store: SessionStore, harnes
       }
       if (settled(event)) finish(event, event.interrupted ? exitCause ?? 'exit_other' : event.aborted ? 'aborted'
         : error ? classifyExitFacts({ stderrTail: '', lastErrors: [watches.get(id)?.failure() || error], turnError: true }) : undefined);
-    }, () => { notifyLifecycle(id); notifyAvailable(id); handovers.idle(id); }, boundary, () => notifySteer(id));
+    }, () => { notifyLifecycle(id); notifyAvailable(id); handovers.idle(id); }, boundary, () => notifySteer(id),
+    options.wordOf ? letter => options.wordOf!(id, letter) : undefined);
     live.set(id, host);
     if (profile.kind === 'step') stepAccesses.set(host, stepAccess(profile.access));
     options.onHost?.(id);
