@@ -50,6 +50,12 @@ async function openDashboard(page: Page, clientState: Record<string, unknown> = 
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
+async function saved(page: Page, act: () => Promise<unknown>) {
+  const stored = page.waitForResponse(res => new URL(res.url()).pathname === '/api/client-state' && res.request().method() === 'PATCH');
+  await act();
+  await stored;
+}
+
 test('opens on 总览 with the seven pages in order, switches pages and filters, and restores page and range after reload', async ({ page }) => {
   const { requests } = await openDashboard(page);
   await expect(nav(page).getByRole('button')).toHaveCount(7);
@@ -57,9 +63,7 @@ test('opens on 总览 with the seven pages in order, switches pages and filters,
   await expect(nav(page).getByRole('button', { name: /^总览/ })).toHaveAttribute('aria-current', 'page');
   await expect(rangeGroup(page).getByRole('button', { name: '7 天', exact: true })).toHaveAttribute('aria-pressed', 'true');
 
-  const savedRange = page.waitForResponse(res => new URL(res.url()).pathname === '/api/client-state' && res.request().method() === 'PATCH');
-  await rangeGroup(page).getByRole('button', { name: '30 天', exact: true }).click();
-  await savedRange;
+  await saved(page, () => rangeGroup(page).getByRole('button', { name: '30 天', exact: true }).click());
   await expect(rangeGroup(page).getByRole('button', { name: '30 天', exact: true })).toHaveAttribute('aria-pressed', 'true');
 
   await projectSelect(page).selectOption('hub:team');
@@ -67,9 +71,7 @@ test('opens on 总览 with the seven pages in order, switches pages and filters,
   await projectSelect(page).selectOption('team/商城前端');
   await expect(projectSelect(page)).toHaveValue('team/商城前端');
 
-  const savedPage = page.waitForResponse(res => new URL(res.url()).pathname === '/api/client-state' && res.request().method() === 'PATCH');
-  await nav(page).getByRole('button', { name: /^任务/ }).click();
-  await savedPage;
+  await saved(page, () => nav(page).getByRole('button', { name: /^任务/ }).click());
   await expect(nav(page).getByRole('button', { name: /^任务/ })).toHaveAttribute('aria-current', 'page');
   await expect.poll(() => requests.some(req => req.path === '/api/dashboard/tasks')).toBe(true);
 
@@ -93,20 +95,16 @@ test('mine/team toggle appears only on 工单 and 协作; team AIHub picker excl
   await expect(scopeGroup(page).getByRole('button', { name: '我的', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(hubSelect(page)).toHaveCount(0);
 
-  const savedScope = page.waitForResponse(res => new URL(res.url()).pathname === '/api/client-state' && res.request().method() === 'PATCH');
-  await scopeGroup(page).getByRole('button', { name: '全队', exact: true }).click();
-  await savedScope;
+  await saved(page, () => scopeGroup(page).getByRole('button', { name: '全队', exact: true }).click());
   await expect(hubSelect(page)).toBeVisible();
   await expect(hubSelect(page).locator('option')).toHaveText(['team', 'out']);
 
-  const savedHub = page.waitForResponse(res => new URL(res.url()).pathname === '/api/client-state' && res.request().method() === 'PATCH');
-  await hubSelect(page).selectOption('out');
-  await savedHub;
+  await saved(page, () => hubSelect(page).selectOption('out'));
   await expect(hubSelect(page)).toHaveValue('out');
 
-  await nav(page).getByRole('button', { name: /^总览/ }).click();
+  await saved(page, () => nav(page).getByRole('button', { name: /^总览/ }).click());
   await expect(scopeGroup(page)).toHaveCount(0);
-  await nav(page).getByRole('button', { name: /^协作/ }).click();
+  await saved(page, () => nav(page).getByRole('button', { name: /^协作/ }).click());
   await expect(scopeGroup(page)).toBeVisible();
   await expect(scopeGroup(page).getByRole('button', { name: '全队', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(hubSelect(page)).toHaveValue('out');
@@ -122,9 +120,7 @@ test('团队 picks an external AIHub and follows projects; 用量 marks 这台�
   const { requests } = await openDashboard(page);
 
   await projectSelect(page).selectOption('out/会员小程序');
-  const savedTeam = page.waitForResponse(res => new URL(res.url()).pathname === '/api/client-state' && res.request().method() === 'PATCH');
-  await nav(page).getByRole('button', { name: /^团队/ }).click();
-  await savedTeam;
+  await saved(page, () => nav(page).getByRole('button', { name: /^团队/ }).click());
   await expect(scopeGroup(page)).toHaveCount(0);
   await expect(filters(page).getByRole('button', { name: /个智能体在跑/ })).toHaveCount(0);
   await expect(hubSelect(page)).toBeVisible();
@@ -132,31 +128,27 @@ test('团队 picks an external AIHub and follows projects; 用量 marks 这台�
   await expect(hubSelect(page)).toHaveValue('out');
   await expect(projectSelect(page)).toHaveValue('out/会员小程序');
   await expect(projectSelect(page).locator('option')).toHaveText(['全部项目', '会员小程序', '活动页']);
-  await expect(board(page).getByRole('region', { name: '团队', exact: true })).toContainText('成员 3 人');
+  await expect(board(page).getByRole('region', { name: '每个人手上的活', exact: true }).getByRole('article')).toHaveCount(3);
   await expect.poll(() => requests.some(req => req.path === '/api/dashboard/team' && req.params.profile === 'out')).toBe(true);
   await expect.poll(() => requests.some(req => req.path === '/api/dashboard/tickets' && req.params.profile === 'out' && req.params.scope === 'team')).toBe(true);
 
-  const savedHub = page.waitForResponse(res => new URL(res.url()).pathname === '/api/client-state' && res.request().method() === 'PATCH');
-  await hubSelect(page).selectOption('team');
-  await savedHub;
+  await saved(page, () => hubSelect(page).selectOption('team'));
   await expect(projectSelect(page)).toHaveValue('');
-  await expect(board(page).getByRole('region', { name: '团队', exact: true })).toContainText('成员 5 人');
+  await expect(board(page).getByRole('region', { name: '每个人手上的活', exact: true }).getByRole('article')).toHaveCount(5);
 
   await nav(page).getByRole('button', { name: /^总览/ }).click();
   await projectSelect(page).selectOption('own/个人笔记');
   await nav(page).getByRole('button', { name: /^团队/ }).click();
   await expect(projectSelect(page)).toHaveValue('');
 
-  const savedUsage = page.waitForResponse(res => new URL(res.url()).pathname === '/api/client-state' && res.request().method() === 'PATCH');
-  await nav(page).getByRole('button', { name: /^用量/ }).click();
-  await savedUsage;
+  await saved(page, () => nav(page).getByRole('button', { name: /^用量/ }).click());
   await expect(filters(page).getByRole('heading', { level: 2 })).toHaveText('用量这台主机');
   await expect(scopeGroup(page)).toHaveCount(0);
   await expect(hubSelect(page)).toHaveCount(0);
   await expect(filters(page).getByRole('button', { name: /个智能体在跑/ })).toBeVisible();
   await expect.poll(() => requests.some(req => req.path === '/api/dashboard/usage')).toBe(true);
   await expect.poll(() => requests.some(req => req.path === '/api/dashboard/quota')).toBe(true);
-  await expect(board(page).getByRole('region', { name: '用量', exact: true })).toContainText('条用量记录');
+  await expect(board(page).getByRole('region', { name: '每天用了多少', exact: true })).toContainText('Token');
   const quotaRegion = board(page).getByRole('region', { name: '账号额度', exact: true });
   await expect(quotaRegion).toContainText('Codex 工作号');
   await expect(quotaRegion.getByRole('meter', { name: '每周', exact: true }).nth(1)).toHaveAttribute('aria-valuetext', '已用 37%');
