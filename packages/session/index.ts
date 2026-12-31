@@ -65,6 +65,7 @@ export { projectNotice } from './src/store.ts';
 export { subagentProjection } from './src/tool-projection.ts';
 export { steerPiSubagent } from './src/pi-steer.ts';
 export { permissionChoice, permissionPresets, permissionRefusal, postedAccess, storedAccess } from './src/permissions.ts';
+export { permissionsLocked } from './src/refusals.ts';
 export { readTypes, typesNameDefault, compileClaudeAgents, publishClaudeAgents, typesSnapshot, writeType } from './src/subagent-types.ts';
 export { claudeSubagentsFile, isClaudeModelId, isClaudeSubagentLimit, CLAUDE_SUBAGENT_LIMIT } from './src/adapters/claude-subagents.ts';
 export { subagentSettingsFile, isSubagentLimit, SUBAGENT_LIMIT } from './src/pi-extensions/subagents/settings.ts';

@@ -1,7 +1,7 @@
 import { existsSync, unlinkSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { errorText, failure as refused, PfError } from '@polyforge/kernel';
-import { backgroundId, candidateHarnesses, candidatePicksOf, harnessEfforts, harnessFacts, harnessLabel, matchWorkspace, readPicks, reloadable, sameModel, type Agent, type AgentModel } from '@polyforge/contract';
+import { backgroundId, candidateHarnesses, candidatePicksOf, harnessEfforts, harnessFacts, harnessLabel, matchWorkspace, readPicks, reloadable, sameModel, type Agent, type AgentModel, type SessionAgents } from '@polyforge/contract';
 import { authorizedCwd, claudeConfigDir, readHandoverSettings } from '@polyforge/settings/host';
 import { isHarness, maxSessionTitle, validId, validTitle, type Harness, type Session, type SessionStore } from '../store.ts';
 import { agyNetworkRefusal, allowAll, presets, strictest, type PresetId } from '../access/index.ts';
@@ -9,6 +9,7 @@ import { createAgentDrafts, editsDraft, settingsOf } from '../agent-drafts.ts';
 import { createAgents, liaisonAgent, promptOf } from '../agents.ts';
 import { createSkills } from '../skills.ts';
 import { readCatalog } from '../session-defaults.ts';
+import { startRefusal, switchRefusal } from '../refusals.ts';
 import { claudeTranscript } from '../adapters/claude-fork.ts';
 import { codexThread, deleteCodexThread } from '../adapters/codex-threads.ts';
 import type { ImageAttachment } from '../adapters/types.ts';
@@ -185,12 +186,18 @@ export function createPages(options: SessionOptions, store: SessionStore,
     passOn: (from, to, more) => options.onTakeOver?.(from, to, more), byItself: ({ id }) => onDuty().has(id), pressAll, moved: async from => options.onHandover?.(from), over: async (id, why) => options.onNoModelLeft?.(id, why) });
   const skippedNote = (session: Session) => `${lines(chain.places.get(session.id)!.tried)}\n这次用备用：${modelName(session)}。`;
 
+  async function firstHarness(access?: Session['access']): Promise<Harness | undefined> {
+    for (const harness of candidateHarnesses) {
+      if (!offline(harness, access) && await harnessAvailable(harness)) return harness;
+    }
+    return undefined;
+  }
+
   async function agentStart(agent: Agent | undefined, project?: string, access?: Session['access']) {
     if (!agent) throw refused(404, '这个智能体已经不在了。');
     const list = chainOf(agent.models), { next, behind, skipped } = await chain.pick(list, { access });
     const rests = skipped.findIndex(({ until }) => until), chosen = next ?? (rests < 0 ? undefined : await fit(list[rests]!));
-    let harness = chosen?.harness;
-    for (const candidate of list.length ? [] : candidateHarnesses) if (!harness && !offline(candidate, access) && await harnessAvailable(candidate)) harness = candidate;
+    const harness = chosen?.harness ?? (list.length ? undefined : await firstHarness(access));
     if (!harness) {
       const usable: string[] = [];
       for (const other of candidateHarnesses) if (!list.some(row => row.harness === other) && !offline(other, access) && await harnessAvailable(other)) usable.push(harnessLabel(other));
@@ -326,6 +333,12 @@ export function createPages(options: SessionOptions, store: SessionStore,
     harnesses: candidateHarnesses,
   });
 
+  function agentsToName(session: Session): SessionAgents {
+    const refused = startRefusal(session);
+    if (refused) return { agents: [], refused };
+    return { agents: offered().map(({ id, name, note }) => ({ id, name, note })) };
+  }
+
   /** The agents a session may start by itself; a file that does not read is told on the page of the agents. */
   function agentsFor(session: Session): Agent[] {
     if (session.kind || session.dispatch || session.startedBy || editsDraft(session) || session.agent?.id === liaisonAgent) return [];
@@ -354,8 +367,8 @@ export function createPages(options: SessionOptions, store: SessionStore,
   /** A session another one starts, in its directory. `--harness` with no agent opens an ordinary one. */
   async function startFrom(_principal: Principal, id: string, { agent: wanted, harness, model, effort, project, text }: Record<string, unknown> & { text: string }) {
     const parent = store.sessions.get(id)!, above = accessOf(parent);
-    if (parent.startedBy) throw refused(403, '你是别的会话派出来的，不能再派别人。自己做，或者在回答里写明要派什么。');
-    if (parent.agent?.id === liaisonAgent) throw refused(403, '联络员不开新会话。留给用户，告诉他要做什么。');
+    const why = startRefusal(parent);
+    if (why) throw refused(403, why);
     if (harness !== undefined && !isHarness(harness)) throw refused(400, `没有这个 Harness：${harness}`);
     const agent = wanted === undefined && harness ? undefined : agentNamed(wanted);
     if (!agent && project !== undefined) throw refused(400, '--project 要和 --agent 一起写。');
@@ -434,6 +447,16 @@ export function createPages(options: SessionOptions, store: SessionStore,
     await archived;
   }
 
+  async function archiveStarted(item: Session): Promise<void> {
+    const sent = started(item.id);
+    await Promise.allSettled(sent.map(archive));
+    const left = sent.filter(row => !row.archived);
+    if (left.length) {
+      throw refused(504, `会话已归档，但它派出去的${left.map(row => `「${calledOf(row)}」`).join('')}没停下、没有归档，可以在列表里单独归档。`,
+        { ok: false, outcome: 'refused' });
+    }
+  }
+
   function removeUnused(_principal: Principal, { id }: Ref) {
     const item = store.sessions.get(id);
     if (!item) throw refused(404, 'Session not found.', { ok: false, outcome: 'refused' });
@@ -470,13 +493,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
       }
       if (input.archived && !item.archived) {
         await archive(item);
-        const sent = started(item.id);
-        await Promise.allSettled(sent.map(archive));
-        const left = sent.filter(row => !row.archived);
-        if (left.length) {
-          throw refused(504, `会话已归档，但它派出去的${left.map(row => `「${calledOf(row)}」`).join('')}没停下、没有归档，可以在列表里单独归档。`,
-            { ok: false, outcome: 'refused' });
-        }
+        await archiveStarted(item);
       } else if (!input.archived && item.archived) {
         const first = postOf(item), last = present(item.id);
         if (first && last && store.heir(first) === last.id) agents.post(item.agent!.id, placeOf(item.cwd), last.id);
@@ -647,9 +664,8 @@ export function createPages(options: SessionOptions, store: SessionStore,
   }) {
     const { session, input, images, sendId, verify, admitWrite } = call;
     requireWorkflowHostSession(_principal, session);
-    if (input.type === 'prompt' && input.harness !== undefined && (session.kind || session.dispatch || session.startedBy || editsDraft(session))) {
-      throw refused(409, '只有你自己开的会话能换 Harness。', { accepted: false, reason: 'not-switched' });
-    }
+    const noSwitch = input.type === 'prompt' && input.harness !== undefined ? switchRefusal(session) : undefined;
+    if (noSwitch) throw refused(409, noSwitch, { accepted: false, reason: 'not-switched' });
     if (handOver.changing(session.id) && (input.type !== 'prompt' || input.harness === undefined) && !['get_harness_options', 'get_commands', 'abort', 'extension_ui_response'].includes(String(input.type))) {
       throw refused(409, '会话正在换 Harness，请稍后再试。', { accepted: false, reason: 'lifecycle' });
     }
@@ -791,5 +807,5 @@ export function createPages(options: SessionOptions, store: SessionStore,
   archiveUnfinishedHeirs();
 
   return { liaison, reader, agents: { ...agentDrafts, change: changeAgent }, skills, busyHolds, stopInside, rows, ensure, templates, startFrom, projectFor, refuseStarted, startedNamed, stopStarted, waited, removeUnused, patch, erase, background, worktrees, command, chain, handovers: auto, changing: handOver.changing,
-    agentsFor, forgetSeen: (id: string) => { seenSince.delete(id); } };
+    agentsFor, agentsToName, archiveStarted, firstHarness, childAtWork: handOver.childAtWork, forgetSeen: (id: string) => { seenSince.delete(id); } };
 }

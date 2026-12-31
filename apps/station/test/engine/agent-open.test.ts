@@ -171,7 +171,7 @@ test('what cannot start an agent says why', { timeout: 30_000 }, async t => {
     await refused(other.id, ['--agent', 'review', '--text', '看'], /AUTH-403/);
   }
   assert.equal(store.sessions.size, before + 2, 'a refusal leaves no session behind');
-  await refused(await start(parent, '--agent', 'review', '--text', '看'), ['--agent', 'review', '--text', '看'], /你是别的会话派出来的，不能再派别人。/);
+  await refused(await start(parent, '--agent', 'review', '--text', '看'), ['--agent', 'review', '--text', '看'], /这个会话是别的会话派出来的，不能再派别人。/);
 });
 
 test('a session whose harness does not start keeps its place, and the command says the task did not arrive', { timeout: 30_000 }, async t => {

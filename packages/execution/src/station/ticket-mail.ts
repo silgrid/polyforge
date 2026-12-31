@@ -333,7 +333,6 @@ export function ticketMail({ hubs, runs, cellFor, service, mailbox, waitsFor, mo
       const id = target.slice('session:'.length);
       const session = service().store.sessions.get(id);
       if (!session) return failed('session-not-found');
-      if (session.kind === 'workflow' && message.source !== 'system') return failed('session-workflow');
       if (session.archived) return failed('session-archived');
       const workspace = session.dispatch === 'step' ? 'active' : workspaceState(session.cwd);
       if (workspace !== 'active') return failed(`workspace-${workspace}`);
@@ -459,7 +458,6 @@ export function ticketMail({ hubs, runs, cellFor, service, mailbox, waitsFor, mo
       const id = target.slice('session:'.length);
       const session = service().store.sessions.get(id);
       if (!session && !viewOf(id)) throw new PfError('CORE-404', 'Reply target instance not found.');
-      if (session?.kind === 'workflow') throw new PfError('CORE-404', 'Reply target instance not found.');
     },
   } satisfies Partial<MailboxPorts>;
   return { cells, stepOf, viewOf, runOf, runForWi, stayRound, formalTurn, refusedTurn, recheckTicket, recheckForSession, takeNextForDispatch, persistFormal, rules };

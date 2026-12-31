@@ -77,7 +77,7 @@ export function handover({ store, hostFor, sessionBusy, admit, deliver, drop, ho
       await host.stopFor('停下');
       if (stopped.length) store.update(old, { stoppedTasks: [...stopped, ...old.stoppedTasks ?? []] });
       return await host.fork(async unchanged => {
-        next = store.create(harness, old.cwd, takingFrom(old, harness));
+        next = store.create(harness, old.cwd, takingFrom(old, harness), old.workflow && { kind: 'workflow', workflow: old.workflow });
         const taken = hostFor(next), result = await admit({ ...words, id: next.id, source: 'user' });
         if (result.outcome !== 'accepted') throw failure(409, result.detail ?? result.reason);
         await result.turn.submitted;
@@ -99,6 +99,6 @@ export function handover({ store, hostFor, sessionBusy, admit, deliver, drop, ho
         stopped.length ? `已经停掉的任务不会自己回来：${stopped.join('、')}` : ''}`);
     }
   }
-  return { run, refusal, change,
+  return { run, refusal, change, childAtWork,
     changing: (id: string) => changing.get(id) };
 }

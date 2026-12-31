@@ -5,7 +5,8 @@ import { join } from 'node:path';
 import type { TestContext } from 'node:test';
 import { Router, TokenRegistry } from '@polyforge/identity';
 import { run } from '@polyforge/pf/kernel';
-import type { Access, Adapter, Harness } from '@polyforge/session/host';
+import type { Catalog } from '@polyforge/contract';
+import type { Access, Adapter, Harness, SessionOptions } from '@polyforge/session/host';
 import { saveAgent } from '../../../../test/fixtures/agents.ts';
 import { eventually, later } from '../../../../test/fixtures/teardown.ts';
 import { executionRoutes } from '../../src/engine/routes.ts';
@@ -17,12 +18,12 @@ export type Live = { id: string; harness: Harness; requested?: { model?: { id: s
   background(status: 'running' | 'completed'): void; turn(): void; crash(): void; killed(): void; exit(): void; raw(event: Record<string, unknown> & { type: string }): void };
 
 /** The host's own socket and `pf`, over harnesses the test speaks for. */
-export async function agentWorld(t: TestContext, { antigravity, claude, codexBinary, projects = [], idleExit }: { antigravity?: Adapter; claude?: Adapter; codexBinary?: string; projects?: string[]; idleExit?: { after: number; every: number } } = {}) {
+export async function agentWorld(t: TestContext, { antigravity, claude, codexBinary, projects = [], idleExit, catalog, given }: { antigravity?: Adapter; claude?: Adapter; codexBinary?: string; projects?: string[]; idleExit?: { after: number; every: number }; catalog?: Catalog; given?: Pick<SessionOptions, 'skill' | 'workflowCopyDir'> } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'pf-agents-'));
   later(t, () => rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
   const live: Live[] = [], broken = new Set<string>(), absent = new Set<Harness>(), stuck = new Set<string>(), slow = new Map<Harness, Promise<void>>(), checking = new Map<Harness, Promise<void>>(), late = new Set<Harness>(), handled = new Set<Harness>(), defaults: Partial<Record<Harness, { requested?: { model: { id: string } }; access?: Access }>> = {};
   const gone: { at?: string } = {}, places: string[] = [], bound = new Map<string, string[]>();
-  const adapter = (harness: Harness): Adapter => ({ available: async () => { await checking.get(harness); return !absent.has(harness); }, accessCapability: async () => ({ refusal: () => undefined }),
+  const adapter = (harness: Harness): Adapter => ({ available: async () => { await checking.get(harness); return !absent.has(harness); }, accessCapability: async () => ({ refusal: () => undefined }), ...(catalog && { catalog: async () => catalog }),
     async start({ id, requested, access, agentPrompt, carried, agents, onEvent, onExit }: Parameters<Adapter['start']>[0]) {
       if (broken.has(harness) || broken.has(requested?.model?.id ?? '')) throw new Error('no such binary');
       const session: Live = { id, harness, requested, access, agentPrompt, carried, agents, prompts: [],
@@ -50,7 +51,7 @@ export async function agentWorld(t: TestContext, { antigravity, claude, codexBin
     return true;
   } });
   const boot = () => {
-    const services = wiredServices({ state: join(root, 'state'), workspace: root, idleExit, publicByDefault: () => false, initialOptions: (harness: Harness) => defaults[harness],
+    const services = wiredServices({ ...given, state: join(root, 'state'), workspace: root, idleExit, publicByDefault: () => false, initialOptions: (harness: Harness) => defaults[harness],
       workspaces: { of: (cwd: string) => gone.at ? undefined : [...places, ...bound.keys()].find(place => cwd.startsWith(place)) ?? root, roots: () => [...bound.keys()],
         bound: async () => [...bound].flatMap(([workspace, names]) => names.map(name => ({ hub: name.slice(0, name.indexOf('/')), project: name.slice(name.indexOf('/') + 1), workspace }))),
         projects: async (at: string) => bound.get(at) ?? projects, protectedPath: () => false, disabledAt: () => false, deletedAt: () => gone.at },

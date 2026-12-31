@@ -136,7 +136,7 @@ said below for `coder`.
 | 「有几个「…」，写编号。…」 | Use the id beside the one meant. |
 | 「这个工作空间没绑项目「…」。绑了的：…」 | Take a name from the list. When none is bound, leave `--project` out. |
 | 「--project 要和 --agent 一起写。」 | Name an agent, or leave `--project` out. |
-| 「你是别的会话派出来的，不能再派别人。…」 | Do it yourself, or say in the answer what should be started. |
+| 「这个会话是别的会话派出来的，不能再派别人。…」 | Do it yourself, or say in the answer what should be started. |
 | 「这个会话不能联网，派出去的也不能，Antigravity 做不到。…」 | As for 「… 尚未就绪…」 above, with Pi, Claude Code or Codex to choose from. |
 | 「你派出去的会话里没有「…」。现在有：…」, 「有几个「…」，写地址。…」 | Take the address from the list. |
 | 「你没有派出去的会话。」 | There is nothing of this session's to stop; the user can stop another in its page. |

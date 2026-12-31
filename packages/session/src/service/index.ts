@@ -17,7 +17,7 @@ export function sessions(options: SessionOptions) {
   const turns = createTurns(options, store, harnessRegistry, sharing.lastButler, id => pages.forgetSeen(id), session => pages.agentsFor(session), { quiet: (id, well) => pages.handovers.quiet(id, well), idle: id => pages.handovers.idle(id),
     ended: (...args) => pages.chain.ended(...args), changing: id => pages.changing(id) !== undefined });
   const pages = createPages(options, store, turns, sharing, harnessAvailable);
-  const workflows = createWorkflowSessions(options, store, turns, harnessAvailable);
+  const workflows = createWorkflowSessions(options, store, turns, harnessAvailable, pages);
   // Last: whoever listens is not built yet while this starts, and what a start changes is told to nobody.
   store.onChange = () => options.onChange?.();
   const { session, active } = turns;
@@ -70,11 +70,11 @@ export function sessions(options: SessionOptions) {
     admit: turns.admit, onAvailable: turns.onAvailable, state: options.state, store, hosts: turns.hosts, hostFor: turns.hostFor,
     deadlineCause: turns.deadlineCause, progress: turns.progress, quotaUntil: turns.quotaUntil, heldMs: turns.heldMs,
     retryQuota: turns.retryQuota, endQuotaWait: turns.endQuotaWait, deliver: turns.deliver,
-    busy: turns.sessionBusy, switching: turns.switching, settled: turns.settled, exited: turns.exited, takesOver: pages.chain.takesOver, close: turns.close, reconsider: turns.reconsider, promote: turns.promote,
+    busy: turns.sessionBusy, childAtWork: (id: string) => pages.childAtWork(session(id)) !== undefined, switching: turns.switching, settled: turns.settled, exited: turns.exited, takesOver: pages.chain.takesOver, close: turns.close, reconsider: turns.reconsider, promote: turns.promote,
     tasks: { run: (...args: Parameters<typeof run>) => run(...args).catch(refusal) },
     list: (_principal: Principal): Session[] => Array.from(store.sessions.values())
       .filter(item => item.kind !== 'workflow' || _principal.kind === 'user').map(item => ({ ...item })),
-    agents: pages.agents, skills: pages.skills, busyHolds: pages.busyHolds, stopInside: pages.stopInside, rows: pages.rows, liaison: pages.liaison, reader: pages.reader, ensure: pages.ensure, templates: pages.templates, startFrom: pages.startFrom, projectFor: pages.projectFor, refuseStarted: pages.refuseStarted, startedNamed: pages.startedNamed, stopStarted: pages.stopStarted, waited: pages.waited, removeUnused: pages.removeUnused, tooLong: (id: string) => pages.handovers.due(session(id)),
+    agents: pages.agents, agentsToName: pages.agentsToName, skills: pages.skills, busyHolds: pages.busyHolds, stopInside: pages.stopInside, rows: pages.rows, liaison: pages.liaison, reader: pages.reader, ensure: pages.ensure, templates: pages.templates, startFrom: pages.startFrom, projectFor: pages.projectFor, refuseStarted: pages.refuseStarted, startedNamed: pages.startedNamed, stopStarted: pages.stopStarted, waited: pages.waited, removeUnused: pages.removeUnused, tooLong: (id: string) => pages.handovers.due(session(id)),
     hasAccess: (id: string, access: PresetId = 'allow-all') => sameAccess(session(id).access ?? allowAll, presets[access]),
     patch: pages.patch, erase: pages.erase, background: pages.background, worktrees: pages.worktrees, command: pages.command,
     ...workflows, publicSessions: sharing.publicSessions, butlerPublic: sharing.butlerPublic,

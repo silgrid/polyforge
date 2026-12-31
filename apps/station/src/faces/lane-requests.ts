@@ -11,7 +11,7 @@ export class LaneRequestError extends Error {
 
 export type LaneBody = Record<string, unknown>;
 export type LaneRouteHooks = {
-  ensureSession?: (input: { id: string; harness: CandidateHarness }) => Promise<unknown>;
+  ensureSession?: (input: { id: string; harness?: CandidateHarness }) => Promise<unknown>;
   workflowSessions?: (query: URLSearchParams) => Promise<unknown> | unknown;
 };
 
@@ -74,7 +74,8 @@ export function parseLaneBody(row: Operation, body: unknown): LaneBody {
   }
   if (row.method === 'POST' && row.path === '/api/lanes/sessions') {
     allowed(data, ['id', 'harness']);
-    return { id: text(data, 'id'), harness: text(data, 'harness') };
+    const harness = text(data, 'harness', false);
+    return { id: text(data, 'id'), ...(harness !== undefined && { harness }) };
   }
   throw new LaneRequestError(`Unsupported lane request: ${row.method} ${row.path}`);
 }
@@ -129,7 +130,7 @@ export async function laneAnswer(row: Operation, input: {
     case laneOps.ensureSession: {
       const p = payload();
       if (!hooks?.ensureSession) throw new LaneError('lane-not-found', 'Workflow sessions are unavailable');
-      return await hooks.ensureSession({ id: name(p.id), harness: name(p.harness) as CandidateHarness });
+      return await hooks.ensureSession({ id: name(p.id), ...(p.harness !== undefined && { harness: name(p.harness) as CandidateHarness }) });
     }
     case laneOps.sessions: {
       if (!hooks?.workflowSessions) throw new LaneError('lane-not-found', 'Workflow sessions are unavailable');

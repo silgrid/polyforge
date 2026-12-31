@@ -8,11 +8,11 @@ import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { sse } from '@polyforge/contract';
 import { formatLane } from '@polyforge/workflow/host';
-import { workflowAccess, type Adapter, type RuntimeInput } from '@polyforge/session/host';
+import { workflowAccess, type Adapter, type Harness, type RuntimeInput } from '@polyforge/session/host';
 import { readConfig } from '@polyforge/settings/host';
 import { createStation } from '../src/station.ts';
 import { owner } from '../src/services.ts';
-import { stationSessionID } from '../src/local.ts';
+import { dispatcher, stationSessionID } from '../src/local.ts';
 import { registeredFolders } from './fixtures/workspaces.ts';
 
 const password = 'workflow-sessions-fixture';
@@ -36,13 +36,13 @@ function adapterOf(control: Control): Adapter {
         },
         async abort() { input.onEvent({ type: 'agent_settled', aborted: true }); },
         async answer() {},
-        close() {},
+        close() { setImmediate(() => input.onExit()); },
       };
     },
   };
 }
 
-async function fixture(t: TestContext) {
+async function fixture(t: TestContext, harnesses: Harness[] = ['pi', 'claude']) {
   const root = await mkdtemp(join(tmpdir(), 'workflow-station-'));
   const workspace = join(root, 'work');
   const project = join(workspace, 'project');
@@ -58,8 +58,8 @@ async function fixture(t: TestContext) {
   const drafts = join(await realpath(root), 'disk/custom-workflows/_drafts');
   config.pfCalls = await registeredFolders(state, [project]);
   const control: Control = { prompts: [], starts: [] };
-  const adapter = adapterOf(control);
-  const station = createStation({ config, adapters: { pi: adapter, claude: adapter } });
+  const adapter = (harness: Harness): Adapter => ({ ...adapterOf(control), available: async () => harnesses.includes(harness) });
+  const station = createStation({ config, adapters: { pi: adapter('pi'), claude: adapter('claude'), codex: adapter('codex'), antigravity: adapter('antigravity') } });
   await new Promise<void>(resolve => station.server.listen(0, '127.0.0.1', resolve));
   const address = station.server.address();
   assert.ok(address && typeof address === 'object');
@@ -113,7 +113,7 @@ async function fixture(t: TestContext) {
   return { root, workspace, project, drafts, state, origin, station, control, cookie, post, get, copy, workflowSession, deviceCookie, stream };
 }
 
-test('workflow sessions stay out of the ordinary list and directory, refuse mail and are not a pf caller identity', async t => {
+test('workflow sessions stay out of the ordinary list and directory, take letters and run pf, but start no workflow', async t => {
   const f = await fixture(t);
   const made = await f.workflowSession();
   const service = f.station.services;
@@ -126,10 +126,10 @@ test('workflow sessions stay out of the ordinary list and directory, refuse mail
   const user = service.mailbox.local({ kind: 'user' });
   const sent = await user.send({ to: `session:${made.sessionId}`, text: 'hello workflow' });
   const status = await user.status(sent.id);
-  assert.deepEqual([status.state, status.reason], ['failed', 'session-workflow']);
+  assert.equal(status.state, 'delivered');
   const wfBox = service.mailbox.local({ kind: 'agent', address: `session:${made.sessionId}` });
   const asked = await wfBox.send({ to: 'user:owner@localhost', text: 'question' });
-  await assert.rejects(user.reply(asked.id, { text: 'answer' }), { code: 'CORE-404' });
+  assert.equal((await user.reply(asked.id, { text: 'answer' })).state, 'delivered');
   const ordinary = service.sessions.store.create('pi', f.project);
   const normalBox = service.mailbox.local({ kind: 'agent', address: `session:${ordinary.id}` });
   const normalAsked = await normalBox.send({ to: 'user:owner@localhost', text: 'normal question' });
@@ -137,8 +137,9 @@ test('workflow sessions stay out of the ordinary list and directory, refuse mail
   assert.equal(normalReply.state, 'delivered');
 
   await service.sessions.resume(owner, { id: made.sessionId });
-  assert.throws(() => stationSessionID(service, { 'x-pf-station-session': made.sessionId }),
-    (error: unknown) => (error as { code?: string }).code === 'AUTH-403');
+  const marker = { 'x-pf-station-session': made.sessionId };
+  assert.equal(stationSessionID(service, marker), made.sessionId);
+  assert.throws(() => dispatcher(service, marker), { code: 'AUTH-403' });
   await service.sessions.resume(owner, { id: ordinary.id });
   assert.equal(stationSessionID(service, { 'x-pf-station-session': ordinary.id }), ordinary.id);
 });
@@ -204,7 +205,7 @@ test('workflow permissions are locked and fork is refused at the station face', 
   assert.deepEqual(snapshotBody.requested.access, workflowAccess('full'));
   const refused = await f.post(permissions, { access: null }, { cookie: f.cookie });
   assert.equal(refused.status, 409);
-  assert.deepEqual(await refused.json(), { error: '工作流会话的权限已锁定，不能更改。', accepted: false, reason: 'workflow-permissions-locked', ok: false, outcome: 'refused' });
+  assert.deepEqual(await refused.json(), { error: '工作流编辑会话只能改自己的副本，权限不能换。', accepted: false, reason: 'permissions-locked', ok: false, outcome: 'refused' });
   assert.equal(await readFile(join(f.state, 'sessions', made.sessionId, 'meta.json'), 'utf8'), before);
 
   const fork = await f.post(`/api/agent/${made.sessionId}`, { type: 'fork', entryId: 'row-1' }, { cookie: f.cookie });
@@ -296,4 +297,47 @@ test('workflow lane routes open and save copies, reconcile before ensure, block 
   const archived = (await jsonOf(await f.get('/api/lanes/sessions' + `?id=${opened.id}`))).sessions as { id: string; archived: boolean }[];
   assert.deepEqual([archived.map(row => [row.id, row.archived]), (await jsonOf(await f.get('/api/lanes/copies'))).copies.length], [[[ensured.sessionId, true]], 0]);
   assert.equal((await f.post('/api/lanes/sessions', { id: opened.id, harness: 'pi' }, { cookie: f.cookie })).status, 409);
+});
+
+test('a workflow session opened by its id alone takes the first harness that can stay off the network', async t => {
+  const open = async (harnesses: Harness[]) => {
+    const f = await fixture(t, harnesses);
+    await f.copy(idA);
+    const ask = async () => {
+      const response = await f.post('/api/lanes/sessions', { id: idA }, { cookie: f.cookie });
+      return { status: response.status, body: await response.json() as Record<string, unknown> };
+    };
+    return { f, ask };
+  };
+  const none = await (await open(['antigravity'])).ask();
+  assert.deepEqual([none.status, none.body.error], [409, '没有可用的 Harness，请先在设置中安装']);
+
+  const { f, ask } = await open(['antigravity', 'codex']);
+  const first = await ask();
+  assert.deepEqual([first.status, first.body.harness], [200, 'codex']);
+  assert.deepEqual(await ask(), first);
+  assert.equal(f.station.services.sessions.store.sessions.size, 1);
+});
+
+test('a copy waits for the sessions started from it, and takes them along when it goes', async t => {
+  const f = await fixture(t), made = await f.workflowSession(), { sessions } = f.station.services;
+  await writeFile(join(made.cwd, 'LANE.md'), formatLane({ format: 1, lane: 'lane', summary: '', steps: [] }, ''));
+  await sessions.resume(owner, { id: made.sessionId });
+  const copy = `${f.origin}/api/lanes/copies/${idA}`, headers = { cookie: f.cookie, origin: f.origin };
+  const discard = () => fetch(copy, { method: 'DELETE', headers });
+  const write = () => fetch(copy, { method: 'PUT', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify({ path: 'do.md', content: 'by hand' }) });
+  const child = await sessions.startFrom(owner, made.sessionId, { harness: 'claude', text: 'hold' });
+  await sessions.deliver(owner, { id: child.id, text: 'hold' });
+  for (let i = 0; i < 40 && !f.control.release; i++) await delay(10);
+  assert.ok(f.control.release);
+  const tried = [await f.post(`/api/lanes/copies/${idA}/save`, {}, { cookie: f.cookie }), await discard(), await write()];
+  assert.deepEqual(tried.map(({ status }) => status), [409, 409, 409]);
+  assert.equal(existsSync(made.cwd), true);
+
+  f.control.release();
+  for (let i = 0; i < 80 && sessions.busy(child.id); i++) await delay(10);
+  const gone = await discard();
+  assert.equal(gone.status, 200, await gone.text());
+  const archived = [made.sessionId, child.id].map(id => sessions.store.sessions.get(id)!.archived);
+  assert.deepEqual([archived, existsSync(made.cwd)], [[true, true], false]);
 });
