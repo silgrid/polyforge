@@ -66,35 +66,35 @@ async function unlinkOurs(target: string, ours: (link: string) => boolean) {
 }
 
 /** A service run from source has no bundled skill: it must not remove the Bundle's links either. */
-export async function linkSessionSkills({ skill, home, state, local = {} }: {
+export async function linkSessionSkills({ skill, home, state, changed = [] }: {
   skill: string;
   home: string;
   state?: string;
-  local?: Record<string, string | undefined>;
+  changed?: string[];
 }): Promise<SkillLink[]> {
   const station = resolve(skill, '..', '..');
   const results: SkillLink[] = [];
   for (const place of bundledSkills) {
     const name = basename(place);
     const shippedAt = join(station, place);
-    const stateLink = state && resolve(state, 'skills', name);
-    const ours = (link: string) => bundleLink(station, place, link) || (stateLink !== undefined && link === stateLink);
+    const changedAt = state && resolve(state, 'skills', name);
+    const ours = (link: string) => bundleLink(station, place, link) || link === changedAt;
     const targets = skillTargets(home, name);
     let shipped = false;
     try { shipped = (await lstat(join(shippedAt, 'SKILL.md'))).isFile(); } catch {}
-    if (!shipped) {
+    const source = changedAt && changed.includes(name) ? changedAt : shipped && shippedAt;
+    if (!source) {
       for (const target of targets) await unlinkOurs(target, ours);
       continue;
     }
-    const source = local[name] ? resolve(local[name]) : shippedAt;
     for (const target of targets) results.push({ target, ...await linkOne(source, target, ours) });
   }
   return results;
 }
 
-export type SkillProblem = { skill: string; place: string; outcome: 'kept' | 'failed' };
+export type SkillProblem = { skill: string; place: string; outcome: 'kept' | 'failed'; why?: string };
 
 export function skillProblems(links: readonly SkillLink[], home: string): SkillProblem[] {
-  return links.flatMap(({ target, outcome }) => outcome === 'kept' || outcome === 'failed'
-    ? [{ skill: basename(target), place: `~/${relative(home, dirname(target))}`, outcome }] : []);
+  return links.flatMap(({ target, outcome, why }) => outcome === 'kept' || outcome === 'failed'
+    ? [{ skill: basename(target), place: `~/${relative(home, dirname(target))}`, outcome, ...(why && { why }) }] : []);
 }

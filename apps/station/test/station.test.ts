@@ -2732,8 +2732,9 @@ test('the health check reads the latest skill link result after a save', { timeo
   assert.equal((await raw('/api/host/health', { method: 'POST', headers: healthHeaders, body: '{"action":"run"}' })).status, 200);
   const { run } = await eventually(async () => jsonOf(await raw('/api/host/health', { headers: { cookie } })),
     read => Array.isArray(read.run?.skills) && read.run.skills.some((row: { skill: string }) => row.skill === 'ticket-talk'));
-  assert.ok(run.skills.some((row: { skill: string; place: string; outcome: string }) =>
-    row.skill === 'ticket-talk' && row.place === '~/.pi/agent/skills' && row.outcome === 'failed'));
+  const problem = run.skills.find((row: { skill: string }) => row.skill === 'ticket-talk');
+  assert.partialDeepStrictEqual(problem, { place: '~/.pi/agent/skills', outcome: 'failed' });
+  assert.match(problem.why, /ENOTDIR/);
 });
 
 test('session rows report their last activity as modified: the later of the history and metadata times', { timeout: 10_000 }, async t => {

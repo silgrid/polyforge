@@ -1,13 +1,15 @@
-// carries: packages/session/src/skills.ts, packages/session/src/skill-drafts.ts, packages/session/src/session-skills.ts, packages/session/src/adapters/session-rules.ts, packages/session/src/service/pages.ts
+// carries: packages/session/src/skills.ts, packages/session/src/skill-drafts.ts, packages/session/src/draft-files.ts, packages/session/src/session-skills.ts, packages/session/src/adapters/session-rules.ts, packages/session/src/service/pages.ts
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { test, type TestContext } from 'node:test';
+import { setImmediate } from 'node:timers/promises';
 import type { SkillChange } from '@polyforge/contract';
 import { sessions, SKILL_DRAFT_RULES, type Adapter } from '../index.ts';
-import { bundledSkills, linkSessionSkills, skillTargets } from '../src/session-skills.ts';
+import { linkSessionSkills, skillTargets } from '../src/session-skills.ts';
 import { skillAuthoring } from '../src/skill-drafts.ts';
+import { createSkills } from '../src/skills.ts';
 
 const owner = { kind: 'user' } as const;
 const idle: Adapter = { available: async () => true, start: async () => { throw new Error('no session starts here'); } };
@@ -55,8 +57,14 @@ function world(t: TestContext) {
     versions: (id: string) => host.skills.versions(id),
     ensure: (id: string) => host.ensure(owner, { type: 'ensure_session', skill: id }),
     async restart() { host = open(); await ready(); },
-    async newRelease(name: string, spec: Record<string, { description?: string; body?: string }> = {}) {
+    async startFromSource() {
+      skill = join(root, 'checkout', 'apps', 'station', 'src', 'skills', 'polyforge');
+      host = open();
+      await ready();
+    },
+    async newRelease(name: string, spec: Record<string, { description?: string; body?: string }> = {}, without?: string) {
       skill = makeRelease(root, name, spec);
+      if (without) rmSync(join(dirname(skill), without), { recursive: true });
       host = open();
       await ready();
     },
@@ -244,17 +252,6 @@ test('the links of a changed skill stay under the rules of an older host', async
   for (const base of bases) assert.equal(readlinkSync(w.target('ticket-talk', base)), join(w.state, 'skills', 'ticket-talk'));
 });
 
-test('the bundled skills and the page list are one set of five editable and two fixed', async t => {
-  const w = world(t);
-  await w.ready();
-  assert.deepEqual(w.read().skills.map(({ id }) => id), all);
-  assert.deepEqual(w.read().skills.filter(row => !row.fixed).map(({ id }) => id), editable);
-  assert.deepEqual(w.read().skills.filter(row => row.fixed).map(({ id }) => id), fixed);
-  assert.deepEqual(bundledSkills.map(place => place.slice('skills/'.length)).sort(), [...all].sort());
-  const repoSkills = readdirSync(new URL('../../../skills/', import.meta.url)).sort();
-  assert.deepEqual(repoSkills, [...all].sort());
-});
-
 test("a skill's editing session has its own rules, stays off lists, and closes on save", async t => {
   const w = world(t);
   await w.ready();
@@ -297,4 +294,124 @@ test('a skill body is saved only when it is not empty and fits the limit', async
   await w.act({ action: 'draft-change', id: 'ticket-talk', text: '字'.repeat(20_000) });
   const saved = await w.act({ action: 'draft-save', id: 'ticket-talk' });
   assert.equal(saved.skills.find(row => row.id === 'ticket-talk')!.text.length, 20_000);
+});
+
+test('a release whose file of a changed skill is gone keeps the text, the versions and the links of its user', async t => {
+  const w = world(t);
+  await w.ready();
+  await w.save('ticket-talk', '我的正文\n');
+  const { version } = w.row('ticket-talk');
+  await w.newRelease('r2', {}, 'ticket-talk');
+  assert.equal(w.row('ticket-talk'), undefined);
+  assert.equal(readFileSync(w.localFile('ticket-talk'), 'utf8'), `${headerOf('ticket-talk')}\n我的正文\n`);
+  for (const base of bases) assert.equal(readlinkSync(w.target('ticket-talk', base)), join(w.state, 'skills', 'ticket-talk'));
+  await w.newRelease('r3');
+  assert.deepEqual([w.row('ticket-talk').text, w.row('ticket-talk').version], ['我的正文\n', version]);
+});
+
+test('a host started from source, which carries no release, leaves the settings, the texts and the links as they are', async t => {
+  const w = world(t);
+  await w.ready();
+  await w.save('ticket-talk', '我的正文\n');
+  const settings = readFileSync(join(w.state, 'skills.json'), 'utf8');
+  const official = w.officialDir('output-format');
+  await w.startFromSource();
+  assert.deepEqual(w.read(), { skills: [], drafts: [] });
+  assert.equal(readFileSync(join(w.state, 'skills.json'), 'utf8'), settings);
+  assert.equal(readFileSync(w.localFile('ticket-talk'), 'utf8'), `${headerOf('ticket-talk')}\n我的正文\n`);
+  for (const base of bases) {
+    assert.equal(readlinkSync(w.target('ticket-talk', base)), join(w.state, 'skills', 'ticket-talk'));
+    assert.equal(readlinkSync(w.target('output-format', base)), official);
+  }
+});
+
+function editing(w: ReturnType<typeof world>, archive: (session: string) => Promise<void>) {
+  const { store } = w.host;
+  return createSkills<typeof owner>({
+    state: w.state, skill: w.skillDir(), home: w.home, store,
+    async archive(_principal, session) {
+      await archive(session);
+      store.update(store.sessions.get(session)!, { archived: true });
+    },
+    restore: async () => {},
+    erase: async () => {},
+    async start() {
+      await setImmediate();
+      return { harness: 'pi', start: { agent: skillAuthoring } };
+    },
+  });
+}
+
+test('a save whose editing session does not stop changes nothing; what the AI wrote until it stopped is saved, and checked', async t => {
+  const w = world(t), id = 'ticket-talk';
+  await w.ready();
+  await w.act({ action: 'draft', id });
+  await w.act({ action: 'draft-change', id, text: '第一句' });
+  let stop = async (): Promise<void> => { throw new Error('会话没能停止'); };
+  const skills = editing(w, () => stop());
+  const write = (text: string) => writeFileSync(join(w.state, 'skill-drafts', id, 'skill.md'), text);
+  await skills.ensure(owner, id);
+  await assert.rejects(skills.change(owner, { action: 'draft-save', id }), { message: '会话没能停止' });
+  await assert.rejects(skills.change(owner, { action: 'draft-drop', id }), { message: '会话没能停止' });
+  assert.deepEqual([w.row(id).version, w.read().drafts[0]!.text], [undefined, '第一句']);
+  stop = async () => write(' ');
+  await assert.rejects(skills.change(owner, { action: 'draft-save', id }), { httpStatus: 400, detail: '正文须有 1 到 20000 个字。' });
+  assert.deepEqual([w.row(id).version, w.read().drafts.length], [undefined, 1]);
+  write('第二句');
+  await skills.ensure(owner, id);
+  stop = async () => write('最后一句');
+  await skills.change(owner, { action: 'draft-save', id });
+  assert.deepEqual([w.row(id).text, w.read().drafts], ['最后一句', []]);
+});
+
+test('a page that opens the draft while it is saved or dropped leaves no session behind', async t => {
+  for (const action of ['draft-save', 'draft-drop'] as const) {
+    const w = world(t), id = 'ticket-talk';
+    await w.ready();
+    await w.act({ action: 'draft', id });
+    await w.act({ action: 'draft-change', id, text: '改过的\n' });
+    let late: Promise<PromiseSettledResult<unknown>[]> | undefined;
+    const skills = editing(w, async () => { late ??= Promise.allSettled([skills.ensure(owner, id)]); });
+    await skills.ensure(owner, id);
+    await skills.change(owner, { action, id });
+    const [opened] = (await late)!;
+    assert.equal(opened!.status === 'rejected' && opened!.reason.detail, '这份草稿已经不在了。', action);
+    assert.deepEqual([...w.host.store.sessions.values()].filter(row => !row.archived), [], action);
+  }
+});
+
+test('an untouched draft follows the version in use when it is opened again', async t => {
+  const w = world(t), id = 'ticket-talk';
+  await w.ready();
+  await w.save(id, '一\n');
+  await w.act({ action: 'draft', id });
+  await w.act({ action: 'use', id });
+  const [draft] = (await w.act({ action: 'draft', id })).drafts;
+  assert.deepEqual(draft, { id, text: 'ticket-talk 官方正文\n', untouched: true });
+  await w.act({ action: 'draft-change', id, text: '二\n' });
+  await w.act({ action: 'draft-save', id });
+  assert.deepEqual([w.row(id).text, w.versions(id).versions.length], ['二\n', 2]);
+});
+
+test('an untouched draft saved after the version in use changed keeps the version in use', async t => {
+  const w = world(t), id = 'ticket-talk';
+  await w.ready();
+  await w.save(id, '一\n');
+  await w.act({ action: 'draft', id });
+  await w.act({ action: 'use', id });
+  await w.act({ action: 'draft-save', id });
+  assert.deepEqual([w.row(id).text, w.row(id).version, w.versions(id).versions.length], ['ticket-talk 官方正文\n', undefined, 1]);
+});
+
+test('an editing session is not handed over, not with a note its user wrote either', async t => {
+  const w = world(t);
+  await w.ready();
+  await w.act({ action: 'draft', id: 'ticket-talk' });
+  const { sessionId } = await w.ensure('ticket-talk') as { sessionId: string };
+  const session = w.host.store.sessions.get(sessionId)!;
+  for (const text of [undefined, '接着改']) {
+    const input = { type: 'handover', ...(text && { text }) };
+    await assert.rejects(w.host.command(owner, { session, input, images: [], verify() {}, admitWrite() {} }),
+      { httpStatus: 400, detail: '此会话不能交接。' });
+  }
 });

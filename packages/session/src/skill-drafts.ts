@@ -1,58 +1,59 @@
-import { mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import type { Agent } from '@polyforge/contract';
+import type { Agent, SkillDraft } from '@polyforge/contract';
+import { failure } from '@polyforge/kernel';
 import { writeFileAtomic } from '@polyforge/settings';
 import { SKILL_DRAFT_RULES } from './adapters/session-rules.ts';
+import { draftNamed, namesIn, textIn } from './draft-files.ts';
+import { checkedText } from './versions.ts';
 
 export const skillAuthoring: Agent = { id: 'skill-authoring', builtin: true, name: '编辑技能', note: '', prompt: SKILL_DRAFT_RULES, public: false };
+export const skillDraftRoot = (state: string) => join(state, 'skill-drafts');
 const files = { text: 'skill.md', base: 'base.json' };
 
-export type SkillBase = { text: string; version?: string };
+type InUse = { text: string; version?: string };
 
-export const skillDraftDir = (state: string, id: string) => join(state, 'skill-drafts', id);
+export function createSkillDrafts(state: string) {
+  const root = skillDraftRoot(state);
+  const home = (id: string) => join(root, id);
+  const ids = () => namesIn(root);
+  const dir = (id: unknown) => home(draftNamed(id, ids()));
+  const put = (id: string, name: string, content: string) => writeFileAtomic(join(home(id), name), content);
 
-export function draftIds(state: string): string[] {
-  try { return readdirSync(join(state, 'skill-drafts')); }
-  catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
-    throw error;
+  function baseOf(id: string): InUse | undefined {
+    try { return JSON.parse(textIn(join(home(id), files.base)) ?? '') as InUse; }
+    catch { return undefined; }
   }
-}
 
-export function readDraftText(state: string, id: string): string | undefined {
-  try { return readFileSync(join(skillDraftDir(state, id), files.text), 'utf8'); }
-  catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
-    throw error;
+  function read(id: string, inUse: InUse): SkillDraft {
+    const text = textIn(join(home(id), files.text)) ?? '';
+    const base = baseOf(id);
+    if (text === inUse.text || text === base?.text) return { id, text, untouched: true };
+    const began = base?.version === inUse.version && base?.text === inUse.text;
+    return { id, text, ...(!began && { moved: true }) };
   }
-}
 
-export function readDraftBase(state: string, id: string): SkillBase | undefined {
-  let text: string;
-  try { text = readFileSync(join(skillDraftDir(state, id), files.base), 'utf8'); }
-  catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
-    throw error;
+  function open(id: string, inUse: InUse): void {
+    if (ids().includes(id) && !read(id, inUse).untouched) return;
+    mkdirSync(home(id), { recursive: true, mode: 0o700 });
+    put(id, files.text, inUse.text);
+    put(id, files.base, `${JSON.stringify(inUse, null, 2)}\n`);
   }
-  try {
-    const base = JSON.parse(text) as SkillBase;
-    return typeof base?.text === 'string' ? base : undefined;
-  } catch {
-    return undefined;
+
+  function write(id: string, text: unknown): void {
+    dir(id);
+    put(id, files.text, checkedText('正文', text));
   }
-}
 
-export function openDraft(state: string, id: string, base: SkillBase): void {
-  const dir = skillDraftDir(state, id);
-  mkdirSync(dir, { recursive: true, mode: 0o700 });
-  writeFileAtomic(join(dir, files.text), base.text);
-  writeFileAtomic(join(dir, files.base), `${JSON.stringify(base, null, 2)}\n`);
-}
+  function changedText(id: string, inUse: InUse, anyway: unknown): string | undefined {
+    dir(id);
+    const { text, untouched, moved } = read(id, inUse);
+    if (untouched) return undefined;
+    if (moved && anyway !== true) throw failure(409, '开始编辑以后，在用的内容换过了，没有保存。');
+    return checkedText('正文', text);
+  }
 
-export function writeDraftText(state: string, id: string, text: string): void {
-  writeFileAtomic(join(skillDraftDir(state, id), files.text), text);
-}
+  const remove = (id: string) => rmSync(dir(id), { recursive: true });
 
-export function removeDraft(state: string, id: string): void {
-  rmSync(skillDraftDir(state, id), { recursive: true, force: true });
+  return { home, dir, ids, read, open, write, changedText, remove };
 }

@@ -1,4 +1,4 @@
-// carries: packages/session/src/agent-drafts.ts, packages/session/src/draft-chat.ts, packages/session/src/agents.ts, packages/session/src/service/pages.ts
+// carries: packages/session/src/agent-drafts.ts, packages/session/src/draft-chat.ts, packages/session/src/draft-files.ts, packages/session/src/agents.ts, packages/session/src/service/pages.ts
 import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';

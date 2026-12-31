@@ -17,7 +17,7 @@ const tailscaleStates = ['unavailable', 'signed-out', 'not-running', 'no-certifi
 export type TailscaleHealth = typeof tailscaleStates[number];
 export type HarnessNodeHealth = { node?: string; version?: string; npm?: string; error?: string;
   requirements: { harness: Harness; range: string; ok?: boolean }[] };
-export type SkillProblem = { skill: string; place: string; outcome: 'kept' | 'failed' };
+export type SkillProblem = { skill: string; place: string; outcome: 'kept' | 'failed'; why?: string };
 export type HealthRun = {
   id: string; state: 'running' | 'done' | 'failed' | 'cancelled'; startedAt: string; elapsedMs: number;
   doctor?: HealthReport; origins?: HealthOrigin[]; disks: HealthDisk[];

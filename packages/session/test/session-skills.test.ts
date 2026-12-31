@@ -1,4 +1,4 @@
-// carries: packages/session/src/session-skills.ts, skills/lane-authoring/SKILL.md, skills/ticket-talk/SKILL.md, skills/polyforge-feedback/SKILL.md, skills/project-onboarding/SKILL.md, skills/agent-authoring/SKILL.md, skills/polyforge/verbs/workflow-format.md, skills/polyforge/verbs/checks-format.md, skills/polyforge/verbs/agent-format.md, skills/polyforge/verbs/file.md, skills/polyforge/verbs/submit.md, docs/reference/config.md, skills/polyforge/SKILL.md
+// carries: packages/session/src/session-skills.ts, packages/session/src/skills.ts, skills/lane-authoring/SKILL.md, skills/ticket-talk/SKILL.md, skills/polyforge-feedback/SKILL.md, skills/project-onboarding/SKILL.md, skills/agent-authoring/SKILL.md, skills/polyforge/verbs/workflow-format.md, skills/polyforge/verbs/checks-format.md, skills/polyforge/verbs/agent-format.md, skills/polyforge/verbs/file.md, skills/polyforge/verbs/submit.md, docs/reference/config.md, skills/polyforge/SKILL.md
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { lstat, mkdir, mkdtemp, readFile, readlink, readdir, rm, symlink, writeFile } from 'node:fs/promises';
@@ -114,7 +114,7 @@ test('a target the station cannot write is reported, and nothing happens without
   assert.deepEqual(links.map(({ target, outcome }) => ({ target, outcome })),
     [{ target: claude, outcome: 'linked' }, { target: pi, outcome: 'failed' }, { target: agy, outcome: 'linked' }]);
   assert.match(links[1]!.why ?? '', /ENOTDIR/);
-  assert.deepEqual(skillProblems(links, home), [{ skill: 'polyforge', place: '~/.pi/agent/skills', outcome: 'failed' }]);
+  assert.deepEqual(skillProblems(links, home), [{ skill: 'polyforge', place: '~/.pi/agent/skills', outcome: 'failed', why: links[1]!.why }]);
 
   const empty = join(root, 'empty-home');
   await mkdir(empty);
@@ -377,7 +377,7 @@ test('no skill or help article cites a section of a skill by number', async () =
   }
 });
 
-test('every skill under skills/ is listed in the runtime, packaging, build, release and test-fixture lists', async () => {
+test('every skill under skills/ is listed in the runtime, skills page, packaging, build, release and test-fixture lists', async () => {
   const repo = fileURLToPath(new URL('../../../', import.meta.url));
   const read = (rel: string) => readFile(join(repo, rel), 'utf8');
   const skillRoot = join(repo, 'skills');
@@ -393,6 +393,9 @@ test('every skill under skills/ is listed in the runtime, packaging, build, rele
   const bundled = values(await read('packages/session/src/session-skills.ts'), /const bundledSkills = \[([^\]]*)\]/);
   assert.equal(bundled.length, 1, 'packages/session/src/session-skills.ts bundledSkills present');
   assert.deepEqual([...new Set(values(bundled[0], /'skills\/([^']+)'/g))].sort(), names, 'packages/session/src/session-skills.ts bundledSkills');
+
+  const listed = values(await read('packages/session/src/skills.ts'), /^  \{ id: '([^']+)'/gm);
+  assert.deepEqual(listed.sort(), names, 'packages/session/src/skills.ts catalog');
 
   const manifest = JSON.parse(await read('package.json'));
   const piSkills = manifest.pi.skills.map((entry: string) => entry.replace(/^\.\/skills\//, '')).sort();
