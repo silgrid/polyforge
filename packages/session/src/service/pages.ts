@@ -288,7 +288,10 @@ export function createPages(options: SessionOptions, store: SessionStore,
     handOver, hostFor, hostOf, holdSession, writeNote, onFork: options.onFork });
 
   const offered = () => agents.read().filter(({ id }) => id !== liaisonAgent);
-  const templates = () => ({ agents: offered().map(({ id, name, note }) => ({ id, name, note })), harnesses: candidateHarnesses });
+  const templates = () => ({
+    agents: offered().map(({ id, name, note, callable }) => ({ id, name, note, callable: callable === true })),
+    harnesses: candidateHarnesses,
+  });
 
   /** The agents a session may start by itself; a file that does not read is told on the page of the agents. */
   function agentsFor(session: Session): Agent[] {

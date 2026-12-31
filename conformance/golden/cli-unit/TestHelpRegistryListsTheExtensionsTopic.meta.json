@@ -1,7 +1,7 @@
 {
-  "commit": "aba93946b8e0800d000acec3932d3a8a7c6d5249",
-  "describe": "v0.3.0-dev.20261229.5-261-gaba93946b",
+  "commit": "d65a4059b890e7feed8920b5b4f1636c3b2d4ae5",
+  "describe": "v0.3.0-dev.20261231.1-57-gd65a4059b",
   "pf_under_test": "this tree's pf",
-  "command": "node apps/pf/test/replay/record.ts --pf '<pf>' --only TestHelpRegistryListsTheExtensionsTopic,TestUsageErrors,TestW286ListingRefusalNamesTheSubcommands,TestW286ShowAnUnreadableLaneFile,TestW286ShowFileKindsAreOneLevel,TestW286ValidateJudgesADraftMirrorAsAUserLane,TestW286WorkflowsShowBuiltinMirrorAndRefusals,TestW286WorkflowsShowUserLane,TestW433ValidateJudgesTheWorkspaceLaneSet,TestW433ValidateRefusesANonLaneUnderTheUserLaneRoot,TestW516ShippedLanesAcceptance,TestWorkflowHeaderDiagnostics,TestWorkflowValidateJudgesLanes,TestWorkflowsReadDaemonUnreachable,TestWorkflowsReadDegradesOneBrokenBundle,TestWorkflowsReadListsLaneFacts,TestWorkflowsUsageGlobalJSONBeforeVerb",
-  "recorded_at": "2026-12-30T18:02:32.484Z"
+  "command": "node apps/pf/test/replay/record.ts --pf '<pf>' --only TestHelpRegistryListsTheExtensionsTopic,TestUsageErrors,TestPF233HelpFileNamesRedo,TestWorkflowsUsageGlobalJSONBeforeVerb",
+  "recorded_at": "2026-12-31T11:24:05.922Z"
 }

@@ -1,7 +1,7 @@
 {
-  "commit": "cefb2173b2e78bee49881011bfc45b6d2ca9c097",
-  "describe": "v0.3.0-dev.20261229.5-286-gcefb2173b",
+  "commit": "d65a4059b890e7feed8920b5b4f1636c3b2d4ae5",
+  "describe": "v0.3.0-dev.20261231.1-57-gd65a4059b",
   "pf_under_test": "this tree's pf",
-  "command": "node apps/pf/test/replay/record.ts --pf '<pf>' --only TestWorkflowsUsageGlobalJSONBeforeVerb",
-  "recorded_at": "2026-12-30T18:37:01.504Z"
+  "command": "node apps/pf/test/replay/record.ts --pf '<pf>' --only TestHelpRegistryListsTheExtensionsTopic,TestUsageErrors,TestPF233HelpFileNamesRedo,TestWorkflowsUsageGlobalJSONBeforeVerb",
+  "recorded_at": "2026-12-31T11:24:05.922Z"
 }

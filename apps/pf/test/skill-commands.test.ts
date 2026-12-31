@@ -9,6 +9,7 @@ import { fakeStation, repoRoot, runPf } from './helpers.ts';
 
 const skill = readFileSync(join(repoRoot, 'skills/agent-authoring/SKILL.md'), 'utf8');
 const commands = [...new Set(Array.from(skill.matchAll(/(?:^|`)(pf [^`\n]+)/gm), ([, command]) => command!.trim()))];
+const helpCommands = commands.filter((command) => command.startsWith('pf help'));
 const asks: Record<string, string> = {
   'pf agent start': 'POST /agent/open', 'pf agent stop': 'POST /agent/stop', 'pf agent draft': 'POST /agent/draft', 'pf agent list': 'GET /agent/list',
   'pf agent templates': 'GET /agent/templates',
@@ -17,11 +18,11 @@ const asks: Record<string, string> = {
   'pf recall': 'GET /aihub/api/v1/memories/search', 'pf remember': 'POST /aihub/api/v1/memories', 'pf step plan': 'git rev-parse',
 };
 
-test('every command of the authoring skill is one pf reads and carries out', async t => {
+test('every command of the authoring skill is one pf reads and carries out, and its help commands ask nobody', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'skill-')), seen = new Set<string>();
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   for (const name of ['x', 'prompt.md', 'agent.json']) writeFileSync(join(dir, name), '{}');
-  for (const command of commands) {
+  for (const command of commands.filter((command) => !command.startsWith('pf help'))) {
     const action = Object.keys(asks).find(name => command.startsWith(name));
     assert.ok(action, command);
     seen.add(action);
@@ -33,5 +34,15 @@ test('every command of the authoring skill is one pf reads and carries out', asy
     if (action === 'pf step plan') assert.ok(stderr.startsWith(`pf: ${asks[action]}`), stderr);
     else assert.ok(station.seen.some(({ method, path }) => `${method} ${path.split('?')[0]}` === asks[action]), `${command}\n${stderr}`);
   }
+  assert.ok(helpCommands.length > 0, 'the authoring skill runs pf help to find the host capabilities it needs');
+  const helpStation = await fakeStation(() => ({ body: '{}' }));
+  t.after(() => helpStation.close());
+  for (const command of helpCommands) {
+    const argv = command.split(' ').slice(1);
+    const result = await runPf(argv, { PF_DAEMON_SOCKET: helpStation.socket }, { cwd: dir });
+    assert.equal(result.code, 0, `${command}\n${result.stderr}`);
+    assert.equal(result.stderr, '', command);
+  }
+  assert.deepEqual(helpStation.seen, []);
   assert.deepEqual(Object.keys(asks).filter(action => !seen.has(action)), []);
 });

@@ -31,7 +31,7 @@ A task id is `task_` + 16 lowercase hex.
 Research, analysis or a report the owner asks for is a read-only errand: a
 read-only errand never goes through `pf task`. Do it yourself or hand it out:
 a sub-agent is started with the harness's own tool (Claude Code's Agent tool,
-pi's subagents), an agent as `verbs/message.md` says; which agents you may
+pi's subagents), an agent as `verbs/agents.md` says; which agents you may
 start: `SKILL.md`, 「Which agents a session may start」. Handed out, it goes
 with a brief, not the conversation: whatever the brief leaves out cannot be
 asked about. Draft it with these items:

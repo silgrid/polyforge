@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { configFile } from '@polyforge/settings';
-import { run } from '../src/kernel/index.ts';
+import { run, type Command } from '../src/kernel/index.ts';
 import { assertIsolated } from './isolation.ts';
 
 export const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
@@ -22,7 +22,7 @@ export class Sink {
   }
 }
 
-export async function runPf(argv: string[], env: Record<string, string>, opts: { stdin?: string | Buffer; cwd?: string; now?: () => Date } = {}): Promise<{ code: number; stdout: string; stderr: string }> {
+export async function runPf(argv: string[], env: Record<string, string>, opts: { stdin?: string | Buffer; cwd?: string; now?: () => Date; commands?: readonly Command[] } = {}): Promise<{ code: number; stdout: string; stderr: string }> {
   const root = mkdtempSync(join(tmpdir(), 'pf-run-'));
   const home = join(root, 'home');
   mkdirSync(home);
@@ -35,7 +35,7 @@ export async function runPf(argv: string[], env: Record<string, string>, opts: {
   const input = Buffer.from(opts.stdin ?? '');
   try {
     assertIsolated(full, 'helpers.ts runPf');
-    const code = await run(argv, { stdin: { readAll: () => input }, stdout: out, stderr: err, env: full, cwd: opts.cwd ?? home, now: opts.now });
+    const code = await run(argv, { stdin: { readAll: () => input }, stdout: out, stderr: err, env: full, cwd: opts.cwd ?? home, now: opts.now }, { commands: opts.commands });
     return { code, stdout: out.text(), stderr: err.text() };
   } finally {
     for (const k of Object.keys(process.env)) delete process.env[k];

@@ -7,6 +7,8 @@ import { FlagHelpError, FlagSet, parseCommandArgs, type Writer } from './flag.ts
 import { diagnosticString } from '@polyforge/kernel';
 import { butlerRefusal, profileFlagRefusal, stepRefusal, taskRefusal } from './stepctx.ts';
 import { stepWorkItem, taskProcessID } from '@polyforge/execution';
+import { hasHelpPage, isStaticTopic, readHelpPage } from './help-pages.ts';
+import { printHelpHere } from './help-here.ts';
 import { version, versionJSON } from './version.ts';
 
 export interface RunIO {
@@ -27,6 +29,20 @@ export function run(argv: readonly string[], io: RunIO, opts: RunOptions = {}): 
 }
 
 const isHelp = (word: string | undefined): boolean => word === '--help' || word === '-h';
+
+function printFullHelp(stdout: Writer, stderr: Writer, name: string): number {
+  const page = readHelpPage(name);
+  if ('none' in page) {
+    stderr.write(`pf: help: there is no full help page for ${name}; run \`pf help ${name}\` for its usage\n`);
+    return 1;
+  }
+  if ('missing' in page) {
+    stderr.write(`pf: help: no help page for ${name}: ${page.missing}\n`);
+    return 1;
+  }
+  stdout.write(page.body);
+  return 0;
+}
 
 async function runIn(argv: readonly string[], io: RunIO, opts: RunOptions): Promise<number> {
   const table = opts.commands ?? commands;
@@ -67,20 +83,50 @@ async function runIn(argv: readonly string[], io: RunIO, opts: RunOptions): Prom
   }
   const help = async (name: string): Promise<number> => {
     try {
-      return await printCommandUsage(stdout, name, table);
+      const canonical = lookupCommand(name, table);
+      const code = await printCommandUsage(stdout, name, table);
+      if (code === 0 && canonical && hasHelpPage(canonical.name)) stdout.write(`\nFull usage: pf help ${canonical.name} --full\n`);
+      return code;
     } catch (e) {
       renderError({ json, stderr }, e);
       return e instanceof VerbMissingError ? 2 : exitCode(e);
     }
   };
   if (args[0] === 'help') {
-    if (args.length === 2 && args[1] === helpTopicExtensions) {
+    const words = args.slice(1);
+    if (words.length === 0 || words.some(isHelp)) {
+      printUsage(stdout, table);
+      return 0;
+    }
+    const full = words.includes('--full');
+    const names = words.filter((word) => word !== '--full');
+    if (names.length !== 1) {
+      printUsage(stdout, table);
+      return 0;
+    }
+    const name = names[0]!;
+    if (!full && name === helpTopicExtensions) {
       printExtensions(stdout);
       return 0;
     }
-    if (args.length === 2 && !isHelp(args[1])) return help(args[1]!);
-    printUsage(stdout, table);
-    return 0;
+    if (name === 'here') {
+      const cli = new CliContext({
+        json, stdout, stderr, stdin: io.stdin, configPath: cfgFlag.value,
+        flagSocket: socketFlag.value, flagUser: userFlag.value,
+        flagProfile: profileFlag.value, env, cwd: io.cwd, now: io.now,
+      });
+      cli.step = stepWorkItem(env);
+      cli.task = taskProcessID(env);
+      return printHelpHere(cli);
+    }
+    const cmd = lookupCommand(name, table);
+    if (cmd) {
+      if (full) return printFullHelp(stdout, stderr, cmd.name);
+      return help(cmd.name);
+    }
+    if (isStaticTopic(name)) return printFullHelp(stdout, stderr, name);
+    stdout.write(`pf: unknown command ${diagnosticString(name)}\n`);
+    return 2;
   }
   const cmd = lookupCommand(args[0]!, table);
   if (!cmd) {

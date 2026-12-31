@@ -102,6 +102,21 @@ export function lookupCommand(name: string, table: readonly Command[] = commands
   return table.find((c) => c.name === name || c.alias === name);
 }
 
+const helpActions: readonly { what: string; helps: readonly string[] }[] = [
+  { what: 'Have another agent do something, ask it again, or stop it', helps: ['agents'] },
+  { what: 'Write to another session or reply; chat with people', helps: ['msg --full'] },
+  { what: 'Show the user a web page or a running service in the browser', helps: ['pages'] },
+  { what: 'File or edit a ticket, its dependencies or a release', helps: ['file --full'] },
+  { what: 'Run a ticket in a workflow, or work it in this session', helps: ['submit --full'] },
+  { what: 'Watch progress, see who is waiting, answer and continue', helps: ['watch --full', 'answer --full'] },
+  { what: 'Run a workflow without a ticket; validate or try one', helps: ['workflow --full'] },
+  { what: 'Look up past experience, or remember a new one', helps: ['recall --full', 'remember --full'] },
+  { what: 'Run checks while holding the machine alone', helps: ['ops --full'] },
+  { what: 'See what the whole team is running', helps: ['fleet --full'] },
+  { what: 'Check the host when it misbehaves', helps: ['doctor --full'] },
+  { what: 'See what this host has now', helps: ['here'] },
+];
+
 const helpGroups: readonly { id: Group; title: string }[] = [
   { id: GroupData, title: "Data-plane verbs (via the daemon to the Cell's aihub):" },
   { id: GroupExec, title: 'Execution-plane verbs (local daemon UDS face):' },
@@ -114,6 +129,13 @@ const pad14 = (s: string): string => s + ' '.repeat(Math.max(0, 14 - [...s].leng
 
 export function printUsage(w: Writer, table: readonly Command[] = commands): void {
   let b = 'pf — polyforge client CLI\n\n';
+  b += 'What you can do:\n';
+  const width = Math.max(...helpActions.map(({ what }) => [...what].length));
+  for (const { what, helps } of helpActions) {
+    const gap = ' '.repeat(width - [...what].length + 2);
+    b += `  ${what}${gap}${helps.map((help) => `pf help ${help}`).join(', ')}\n`;
+  }
+  b += '\n';
   for (const g of helpGroups) {
     b += g.title + '\n';
     for (const c of table) if (c.group === g.id) b += `  ${pad14(c.name)} ${c.summary}\n`;
