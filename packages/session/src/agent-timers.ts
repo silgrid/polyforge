@@ -15,7 +15,13 @@ type StoredEntry = { on: boolean; timers: StoredTimer[] };
 type SavedTimers = Record<string, StoredEntry>;
 
 export type TimerSessionState = {
-  id: string; exists: boolean; archived?: boolean; awaiting?: boolean; busy?: boolean; unfinished?: boolean; runningOpener?: string;
+  id: string;
+  exists: boolean;
+  archived?: boolean;
+  awaiting?: boolean;
+  busy?: boolean;
+  unfinished?: boolean;
+  runningOpener?: string;
 };
 
 export type DutyAdmission =
@@ -47,7 +53,10 @@ export function timerIdFromSendId(sendId?: string): string | undefined {
 }
 
 const reasonOf = (error: unknown) => error instanceof PfError ? error.detail : errorText(error);
-const logError = (error: unknown) => { process.stderr.write(`agent-timers: ${reasonOf(error)}\n`); };
+const logError = (error: unknown) => {
+  const cause = error instanceof Error && error.cause !== undefined ? ` (${errorText(error.cause)})` : '';
+  process.stderr.write(`agent-timers: ${reasonOf(error)}${cause}\n`);
+};
 const sameSchedule = (a: AgentTimer, b: AgentTimer) =>
   a.at === b.at && a.zone === b.zone && a.every === b.every && isDeepStrictEqual(a.days, b.days);
 
@@ -83,8 +92,15 @@ function parseTimer(raw: unknown): AgentTimer {
     throw failure(400, '要写明到点做什么，最多 2000 个字。');
   }
   return {
-    id, at, ...(days && { days }), ...(every !== undefined && { every }),
-    zone, workspace, ...(project !== undefined && { project }), text, ...(paused === true && { paused: true }),
+    id,
+    at,
+    ...(days && { days }),
+    ...(every !== undefined && { every }),
+    zone,
+    workspace,
+    ...(project !== undefined && { project }),
+    text,
+    ...(paused === true && { paused: true }),
   };
 }
 
@@ -110,24 +126,22 @@ export function createAgentTimers(state: string, hooks: TimerHooks, options: { n
     throw failure(500, `定时器的文件读不出来，没有改动它：${file}`);
   }
 
-  function loadSafe(): SavedTimers | undefined {
-    try { return load(); }
-    catch (error) { logError(error); return undefined; }
-  }
-
   function persist(data: SavedTimers): void {
     try {
       writeFileAtomic(file, `${JSON.stringify(data, null, 2)}\n`);
-    } catch {
+    } catch (error) {
       saved = undefined;
-      throw failure(503, '无法保存定时器。');
+      throw new PfError('HTTP-503', '无法保存定时器。', undefined, { cause: error });
     }
     hooks.onChange?.();
   }
 
   function persistSafe(data: SavedTimers): void {
-    try { persist(data); }
-    catch (error) { logError(error); }
+    try {
+      persist(data);
+    } catch (error) {
+      logError(error);
+    }
   }
 
   function cancelWaiter(agentId: string, timerId: string): void {
@@ -275,15 +289,19 @@ export function createAgentTimers(state: string, hooks: TimerHooks, options: { n
         if (!latest || latest.timer.going?.at !== due) return;
         latest.timer.going.sent = true;
         latest.timer.going.session = hooks.sessionState(target).id;
-        persistSafe(latest.data);
-      } catch (error) { logError(error); }
+        persist(latest.data);
+      } catch (error) {
+        logError(error);
+      }
     }, error => {
       try {
         done();
         if (stopped) return;
         if (hooks.sessionState(target).id !== target) return retry();
         recordSkip(agentId, timerId, due, reasonOf(error), undefined, true);
-      } catch (inner) { logError(inner); }
+      } catch (inner) {
+        logError(inner);
+      }
     });
   }
 
@@ -356,7 +374,7 @@ export function createAgentTimers(state: string, hooks: TimerHooks, options: { n
       if (!latest || !latest.entry.on || latest.timer.paused) return;
       latest.timer.going = { at: due, session: opened.sessionId, ...(opened.onDuty && { sent: false }) };
       delete latest.timer.last;
-      persistSafe(latest.data);
+      persist(latest.data);
       if (opened.onDuty) deliverDuty(agentId, timerId);
       else await hooks.sendPrompt(opened.sessionId, latest.timer.text, timerSendId(timerId, due));
     } catch (error) {
@@ -366,8 +384,7 @@ export function createAgentTimers(state: string, hooks: TimerHooks, options: { n
 
   async function tick(now = nowOf()): Promise<void> {
     if (stopped) return;
-    const data = loadSafe();
-    if (!data) return;
+    const data = load();
     const pending: { agentId: string; timerId: string; due: number }[] = [];
     let changed = false;
     for (const [agentId, entry] of Object.entries(data)) {
@@ -382,22 +399,28 @@ export function createAgentTimers(state: string, hooks: TimerHooks, options: { n
       }
     }
     if (changed) {
-      try { persist(data); }
-      catch (error) { logError(error); return; }
+      try {
+        persist(data);
+      } catch (error) {
+        logError(error);
+        return;
+      }
     }
     await Promise.all(pending.map(({ agentId, timerId, due }) => fire(agentId, timerId, due)));
   }
 
   function resumePending(): void {
     if (stopped) return;
-    const data = loadSafe();
-    if (!data) return;
+    const data = load();
     for (const [agentId, entry] of Object.entries(data)) {
       if (!entry.on) continue;
       for (const timer of entry.timers) {
         if (timer.paused || timer.going?.sent !== false) continue;
-        try { deliverDuty(agentId, timer.id); }
-        catch (error) { recordSkip(agentId, timer.id, timer.going.at, reasonOf(error), undefined, true); }
+        try {
+          deliverDuty(agentId, timer.id);
+        } catch (error) {
+          recordSkip(agentId, timer.id, timer.going.at, reasonOf(error), undefined, true);
+        }
       }
     }
   }
@@ -406,11 +429,17 @@ export function createAgentTimers(state: string, hooks: TimerHooks, options: { n
     if (stopped || interval) return;
     initial = setImmediate(() => {
       initial = undefined;
-      resumePending();
+      try {
+        resumePending();
+      } catch (error) {
+        logError(error);
+      }
       void tick().catch(logError);
     });
     initial.unref();
-    interval = setInterval(() => { void tick().catch(logError); }, checkIntervalMs);
+    interval = setInterval(() => {
+      void tick().catch(logError);
+    }, checkIntervalMs);
     interval.unref();
   }
 
