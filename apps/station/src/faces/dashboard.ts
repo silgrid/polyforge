@@ -1,5 +1,5 @@
 import type {
-  LinksReply, QuotaReply, RunsReply, TasksReply, TeamReply, TicketsReply, TrailReply, TurnsReply, WorkReply,
+  LinksReply, QuotaReply, RunsReply, TasksReply, TeamReply, TicketsReply, TrailReply, TurnsReply, UsageReply, WorkReply,
 } from '@polyforge/contract';
 import { json, type Data } from '../http.ts';
 import type { PageBindings, PageHandler } from './page.ts';
@@ -19,5 +19,6 @@ export function dashboardPages(): PageBindings {
     'GET /api/dashboard/work': answer((): WorkReply => ({ since: Date.now(), work: [] })),
     'GET /api/dashboard/ticket': answer((): TrailReply => ({ rows: [] })),
     'GET /api/dashboard/team': answer((): TeamReply => ({ people: [], nodes: [], starts: [], letters: [] })),
+    'GET /api/dashboard/usage': answer((): UsageReply => ({ rows: [], silent: 0 })),
   };
 }

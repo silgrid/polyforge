@@ -224,6 +224,7 @@ export const httpOps = [
   op('http', 'GET /api/dashboard/work', login),
   op('http', 'GET /api/dashboard/ticket', login),
   op('http', 'GET /api/dashboard/team', login),
+  op('http', 'GET /api/dashboard/usage', login),
   op('http', 'GET /api/memory', login),
   op('http', 'GET /api/memory/{id}', login),
   op('http', 'POST /api/memory/{id}/comments', login),

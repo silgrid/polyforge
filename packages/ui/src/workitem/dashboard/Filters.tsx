@@ -32,7 +32,7 @@ export function Filters({
 }: Props) {
   const spec = dashboardPages.find(item => item.id === page)!;
   const canSwitchScope = hasScopeSwitch(page);
-  const teamMode = canSwitchScope && scope === 'team';
+  const teamMode = scope === 'team';
   const currentTeamHub = teamHubs.find(item => item.profile === hub);
 
   return <div className="board-filters" role="group" aria-label="筛选">

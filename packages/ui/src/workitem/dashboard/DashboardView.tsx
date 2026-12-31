@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
-import type { AgentsReply, CellRef, Harness, RunState, Workspace } from '@polyforge/contract';
+import type { AccountQuota, AgentsReply, CellRef, Harness, RunState, Workspace } from '@polyforge/contract';
 import { cellLabel, useNow, usePhone, type OpenWorkItem } from '@polyforge/ui/kit/browser';
 import { Button, EmptyState, ErrorDetail, Loading } from '@polyforge/ui/kit/components';
 import type { ClientState, SettingsPage, SettingsTarget } from '@polyforge/ui/kit/state';
@@ -18,7 +18,9 @@ import { Agents } from './pages/Agents.tsx';
 import { Links } from './pages/Links.tsx';
 import { Overview } from './pages/Overview.tsx';
 import { Tasks } from './pages/Tasks.tsx';
+import { Team } from './pages/Team.tsx';
 import { Tickets } from './pages/Tickets.tsx';
+import { Usage } from './pages/Usage.tsx';
 import { useDashboardReads } from './reads.ts';
 import './dashboard.css';
 
@@ -41,6 +43,7 @@ export type DashboardViewProps = {
   onOpenSession: (sessionId: string) => void;
   onWrite: (to: AgentContact, anchor: HTMLElement) => void;
   renderSessionMark: (harness: Harness, state?: RunState) => ReactNode;
+  renderQuotaMeters: (account?: AccountQuota) => ReactNode;
   saved: Pick<ClientState, SavedKeys>;
   save: (patch: Partial<Pick<ClientState, SavedKeys>>) => void;
 };
@@ -51,6 +54,8 @@ const navPaths: Readonly<Record<DashboardPage, string>> = {
   tasks: 'M8 2.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11ZM8 5v3.2l2.2 1.4',
   agents: 'M3 5.5h10v7H3zM8 5.5V3M6.8 3h2.4M6.2 8.2v1.4M9.8 8.2v1.4M1.4 8v2.2M14.6 8v2.2',
   links: 'M3.6 5.4a1.6 1.6 0 1 0 0-3.2 1.6 1.6 0 0 0 0 3.2Zm8.8 4.2a1.6 1.6 0 1 0 0-3.2 1.6 1.6 0 0 0 0 3.2Zm-8.8 4.2a1.6 1.6 0 1 0 0-3.2 1.6 1.6 0 0 0 0 3.2ZM5.1 4.4l5.8 2.9m0 1.4-5.8 2.9',
+  team: 'M6 7.4a2.3 2.3 0 1 0 0-4.6 2.3 2.3 0 0 0 0 4.6Zm-4.2 5.8c0-2.3 1.9-3.8 4.2-3.8s4.2 1.5 4.2 3.8M10.6 3.1a2.2 2.2 0 0 1 0 4.1m1.2 2.6c1.5.5 2.4 1.7 2.4 3.4',
+  usage: 'M2.4 11.6a5.9 5.9 0 1 1 11.2 0M8 9.6l2.6-3.4M8 10.6a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z',
 };
 
 const cellStates: Readonly<Record<string, string>> = { invalid: '配置无效', removed: '已移除', pending: '待应用' };
@@ -75,7 +80,7 @@ function hubProblem(
 export function DashboardView({
   blocked, connectionAction, cells, cellsError, workspaces, readAgents, agent, onClearAgent,
   liveAgentCount, waitingAsks, waitingSessions, openSettings, onOpenWorkItem, onOpenSession,
-  onWrite, renderSessionMark, saved, save,
+  onWrite, renderSessionMark, renderQuotaMeters, saved, save,
 }: DashboardViewProps) {
   const phone = usePhone();
   const now = useNow(30_000);
@@ -217,17 +222,18 @@ export function DashboardView({
     const update: Partial<Pick<ClientState, SavedKeys>> = { dashboardTab: next };
     if (intent?.range) update.dashboardRange = intent.range;
     const targetProject = intent?.project !== undefined ? intent.project : project;
-    if (intent?.scope) {
-      const followed = followProjectFilter(targetProject, intent.scope, hubs, teamHub);
+    const nextScope = pageScope(next, intent?.scope ?? savedScope);
+    if (intent?.scope) update.dashboardScope = intent.scope;
+    if (nextScope === 'team') {
+      const followed = followProjectFilter(targetProject, 'team', hubs, teamHub);
       setProject(followed.project);
-      update.dashboardScope = intent.scope;
-      if (followed.hub && followed.hub !== saved.dashboardAihub) update.dashboardAihub = followed.hub;
+      if (followed.hub && followed.hub !== teamHub) update.dashboardAihub = followed.hub;
     } else if (intent?.project !== undefined) {
       setProject(intent.project);
     }
     save(update);
     if (scrollRef.current) scrollRef.current.scrollTop = 0;
-  }, [hubs, project, save, saved.dashboardAihub, teamHub]);
+  }, [hubs, project, save, savedScope, teamHub]);
 
   const handleRange = (next: DashboardRange) => save({ dashboardRange: next });
   const handleScope = (next: DashboardScope) => {
@@ -272,6 +278,7 @@ export function DashboardView({
     onWrite,
     openSettings,
     renderSessionMark,
+    renderQuotaMeters,
     waitingAsks,
     waitingSessions,
   };
@@ -280,10 +287,12 @@ export function DashboardView({
     : page === 'tickets' ? <Tickets {...pageProps} />
       : page === 'tasks' ? <Tasks {...pageProps} />
         : page === 'agents' ? <Agents {...pageProps} />
-          : <Links {...pageProps} />;
+          : page === 'links' ? <Links {...pageProps} />
+            : page === 'team' ? <Team {...pageProps} />
+              : <Usage {...pageProps} />;
 
   const showCellsError = cells === undefined && Boolean(cellsError);
-  const showCellsLoading = cells === undefined && !cellsError && (page === 'overview' || page === 'tickets');
+  const showCellsLoading = cells === undefined && !cellsError && (page === 'overview' || page === 'tickets' || page === 'team');
 
   if (blocked) {
     return <main
