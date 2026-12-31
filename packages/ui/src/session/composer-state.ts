@@ -44,6 +44,7 @@ export function movedDraft(sessions: ReadonlyMap<string, ComposerState>, from: s
   if (!left || !steering.length && !unsentContent({ ...left, attaching: false })) return undefined;
   const target = sessions.get(to) ?? emptyComposer;
   let there = { ...restoreDraft(target, { ...left, editing: undefined }),
+    ...(left.refused && { refused: left.refused }),
     ...(steering.length && { steering: { ...target.steering, ...Object.fromEntries(steering) } }) };
   if (failed) there = restoreDraft(there, { ...pending.restore, editing: undefined });
   if (asked) there.pending = asked;

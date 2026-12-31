@@ -33,7 +33,7 @@ import { builtinDraft, paletteCommands } from './slash-commands.ts';
 import type { BuiltinCommand } from './slash-commands.ts';
 import { continueMarkdownLists } from '../kit/markdown-list-continuation.ts';
 import { usePhone } from '../kit/mobile-shell.ts';
-import { sendQueue } from './send-queue.ts';
+import { runQueueKey, sendQueue } from './send-queue.ts';
 import type { QueuedMessage } from './send-queue.ts';
 import { draftOf, lastTold, restoreDraft, takeBack } from './pending-send.ts';
 import type { PendingDraft, PendingSend } from './pending-send.ts';
@@ -206,6 +206,9 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   const runtimeModel = sessionOptions.value?.runtime.model;
   const permissions = useSessionPermissions(id, !record && !unavailable && !closed && !workflow, status.running);
   const outbox = sendQueue();
+  useLayoutEffect(() => {
+    if (session.run) outbox.identify(id, runQueueKey(connection.address, session.run));
+  }, [outbox, id, connection.address, session.run]);
   const queued = useSyncExternalStore(outbox.subscribe, () => outbox.list(id));
   const queuedMessages = pending?.direct || pending?.harness ? queued.filter(entry => entry.requestId !== pending.requestId) : queued;
   const nextHarness = composer.harness ?? pending?.harness ?? queuedMessages.find(entry => entry.harness)?.harness;

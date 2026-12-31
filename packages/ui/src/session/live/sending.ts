@@ -168,7 +168,10 @@ export function createSending(scope: Scope, { pendingNow, composerUpdate, notify
       else {
         next = false;
         const unknown = failure instanceof CommandOutcomeUnknown;
-        if (delivery) outbox.update(id, requestId, { went: entry.went, ...unknown ? { state: 'unknown' } : { state: 'failed', error: errorText(failure) } });
+        if (returns && unknown && !delivery) {
+          mark(requestId, undefined);
+          outbox.update(id, requestId, { state: 'unknown' });
+        } else if (delivery) outbox.update(id, requestId, { went: entry.went, ...unknown ? { state: 'unknown' } : { state: 'failed', error: errorText(failure) } });
         else {
           if (entry.harness) outbox.update(id, requestId, { state: unknown ? 'unknown' : 'failed', error: unknown ? undefined : errorText(failure), went: undefined, stops: undefined });
           else outbox.remove(id, requestId);

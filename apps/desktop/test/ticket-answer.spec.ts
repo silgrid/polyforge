@@ -328,3 +328,15 @@ test('390 宽：点开卡片就能看到提问并答完，按钮高 32、能点�
   expect(prompts).toEqual(['跑一遍']);
   await context.close();
 });
+
+for (const changed of [true, false]) test(`手写答复前${changed ? '换了提问' : '读不到提问'}，文字留在输入框`, async ({ page }) => {
+  const prompts = await openPane(page, world({ pending: [smoke] }));
+  const detail = await openTicket(page);
+  await expect(ask(detail, /冒烟测试/)).toBeVisible();
+  await composer(page).fill('先跑一次');
+  await page.route('**/api/inbox?*', route => route.fulfill(changed ? { json: [question(wording)] } : { status: 503, json: { error: '提问暂时不可用' } }));
+  await composer(page).press('Enter');
+  await expect(detail.getByRole('alert').filter({ hasText: changed ? '问题已经换了' : '无法核对提问' })).toBeVisible();
+  await expect(composer(page)).toHaveValue('先跑一次');
+  expect(prompts).toEqual([]);
+});

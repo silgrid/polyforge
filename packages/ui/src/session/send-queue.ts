@@ -1,6 +1,6 @@
 import { setPendingMessages } from '../kit/connection-status.ts';
 import { isCandidateHarness } from '@polyforge/contract';
-import type { Harness, ImageAttachment } from '@polyforge/contract';
+import type { Harness, ImageAttachment, Session } from '@polyforge/contract';
 import type { PendingDraft } from './pending-send.ts';
 
 /** A message keeps its request ID however often it goes, so the host runs it once. */
@@ -8,6 +8,7 @@ export type SendKind = 'prompt' | 'steer' | 'followUp';
 export type SendState = 'held' | 'sending' | 'delivered' | 'failed' | 'unknown';
 export type QueuedMessage = {
   session: string;
+  runKey?: string;
   requestId: string;
   text: string;
   images: ImageAttachment[];
@@ -33,25 +34,28 @@ const states = new Set<unknown>(['held', 'sending', 'delivered', 'failed', 'unkn
 
 function parse(value: unknown): QueuedMessage | undefined {
   if (typeof value !== 'object' || value === null) return;
-  const { session, requestId, text, images, editOf, kind, state, queuedAt, seq, afterTurn, asked, went, error, harness, stops } = value as Record<string, unknown>;
+  const { session, runKey, requestId, text, images, editOf, kind, state, queuedAt, seq, afterTurn, asked, went, error, harness, stops } = value as Record<string, unknown>;
   if (!validId(session) || !validId(requestId) || typeof text !== 'string' || !Array.isArray(images) || !kinds.has(kind) ||
       !states.has(state) || (editOf !== undefined && !validId(editOf)) || typeof queuedAt !== 'number' ||
       typeof seq !== 'number' || (afterTurn !== undefined && afterTurn !== true) || (went !== undefined && !kinds.has(went)) ||
       (error !== undefined && typeof error !== 'string')) return;
   const now = state === 'sending' ? 'held' : state as SendState;
   return { session, requestId, text, images: images as ImageAttachment[], kind: kind as SendKind, state: now, queuedAt, seq,
-    ...(editOf !== undefined && { editOf }), ...(afterTurn && { afterTurn }), ...(typeof asked === 'number' && { asked }),
+    ...(typeof runKey === 'string' && { runKey }), ...(editOf !== undefined && { editOf }), ...(afterTurn && { afterTurn }), ...(typeof asked === 'number' && { asked }),
     ...(went !== undefined && { went: went as SendKind }),
     ...(error !== undefined && { error }), ...(isCandidateHarness(harness) && { harness, ...(Array.isArray(stops) && { stops }) }) };
 }
 
 const waiting = (message: QueuedMessage) => message.state !== 'delivered';
 
+export const runQueueKey = (host: string, { hub, project, wi }: NonNullable<Session['run']>) => JSON.stringify([host, hub, project, wi]);
+
 export function createSendQueue(storage: Store | undefined, count: (pending: number) => void) {
   let messages: QueuedMessage[] = [];
   const listeners = new Set<() => void>();
   const reveals = new Set<(session: string) => void>();
   const drafts = new Map<string, PendingDraft>();
+  const runs = new Map<string, string>();
   const directs = new Set<string>();
   const held = new Set<string>();
   let revealed: string | undefined;
@@ -98,6 +102,7 @@ export function createSendQueue(storage: Store | undefined, count: (pending: num
 
   return {
     list,
+    identify(session: string, runKey: string) { runs.set(session, runKey); },
     all: () => [...messages],
     draft: (requestId: string) => drafts.get(requestId),
     direct: (requestId: string) => directs.has(requestId),
@@ -105,7 +110,8 @@ export function createSendQueue(storage: Store | undefined, count: (pending: num
       if (draft) drafts.set(message.requestId, draft);
       if (direct) directs.add(message.requestId);
       const order = messages.map(item => item.seq);
-      const added = { ...message, queuedAt: Date.now(), seq: first ? Math.min(1, ...order) - 1 : Math.max(0, ...order) + 1 };
+      const runKey = runs.get(message.session);
+      const added = { ...message, ...(runKey && { runKey }), queuedAt: Date.now(), seq: first ? Math.min(1, ...order) - 1 : Math.max(0, ...order) + 1 };
       messages = first ? [added, ...messages] : [...messages, added];
       changed();
     },

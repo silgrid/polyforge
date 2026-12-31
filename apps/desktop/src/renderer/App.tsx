@@ -51,7 +51,7 @@ import { SettingsPageView } from './pages/SettingsPageView.tsx';
 import { remoteInstallBridge } from './client-workstations.ts';
 import { hostUpdateHttp } from './host-update-http.ts';
 import { HostUpdateDot, NativeHostUpdate } from './NativeHostUpdateCard.tsx';
-import { conversationHarnesses, heirOf, readableTitle, removedWorkspaceLabel, sendQueue } from '@polyforge/ui/session/model';
+import { conversationHarnesses, heirOf, readableTitle, removedWorkspaceLabel, runQueueKey, sendQueue } from '@polyforge/ui/session/model';
 import { useDesktop, deskTools, phoneTools, panelLabels, panelIcons, workspaceTags } from './useDesktop.tsx';
 import { LetterPassing, useAgentWriting, useChatAsking } from './session-chooser.tsx';
 import { useTicketChat } from './ticket-chat.tsx';
@@ -153,7 +153,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
     activity, erasingRunning, keptWorktrees, station, localStation, currentDirectory, dataScope,
     settingsScope, workstationSettings, sessionDefaults, root, sessionTitle, debugVersions, dataConnectionAction, addWorkspaceAction, dataBlocked,
     teamUnreadLabel, jobLabels, filesVisible, filePlaces, fileRoots, filesKey, openInFiles,
-    referenceTarget, openWorkItem, findTicket, showWorkItem, sessionRefs, openTask, canCreate, pickable, updateSessionComposer, moveDraft, open,
+    referenceTarget, openWorkItem, findTicket, showWorkItem, sessionRefs, openTask, canCreate, pickable, updateSessionComposer, moveRunDraft, open,
     openHostDialog, signIn, addedWorkspace, openSettings, closeMobileNav, setPanel, setTheme, togglePanel, closePanel,
     previewOrigin, webTabs, openWebTab, resizeSidebar, openSession, configure, closeConnect, refresh, readList, eraseSession,
     recordFork, forkFrom, handOver, continueSession, newSession, switchHarness, letterAt, setLetterAt, all, dispatchFromPanes, closing, closeBlank } = state;
@@ -180,14 +180,22 @@ export function App({ transport }: { transport: BrowserTransport }) {
   const behind = new Set([...panes.flatMap(pane => pane.tabs.map(({ id }) => id)), ...runSessions.keys()]
     .filter(id => !runSessions.get(id)?.drawn && !panes.some(pane => pane.active === id)));
   useEffect(() => {
-    for (const { wi, profile: cell, project, session: now } of connection && cards.rows || []) {
-      const old = panes.flatMap(({ tabs }) => tabs).filter(tab => 'run' in tab && tab.run?.hub === cell && tab.run.wi === wi && tab.id !== now);
-      if (!now || !old.length && (runSessions.has(now) || !outbox.list(now).length)) continue;
-      void call(transport, 'butlerSession', { key: connection!.key, cell, project, wi: wi! }).then(row => {
+    if (!connection) return;
+    let current = true;
+    for (const { wi, profile: cell, project, session: now } of cards.rows ?? []) {
+      if (!now || !wi) continue;
+      const runKey = runQueueKey(connection.address, { hub: cell, project, wi });
+      const queued = new Set(outbox.all().filter(item => item.runKey === runKey && item.session !== now && item.state !== 'delivered').map(item => item.session));
+      const old = panes.flatMap(({ tabs }) => tabs).filter(tab => 'run' in tab && tab.run?.hub === cell && tab.run.project === project && tab.run.wi === wi && tab.id !== now);
+      if (!queued.size && !old.length && (runSessions.has(now) || !outbox.list(now).length)) continue;
+      void call(transport, 'butlerSession', { key: connection.key, cell, project, wi }).then(row => {
+        if (!current || row.id !== now) return;
         setRunSessions(known => known.has(row.id) ? known : new Map(known).set(row.id, { row, drawn: 0 }));
-        for (const { id } of old) if (id !== row.id) { dispatchPanes({ type: 'replace', id, row, pane: layout.selected }); moveDraft(id, row.id); }
+        for (const { id } of old) if (id !== row.id) { dispatchPanes({ type: 'replace', id, row, pane: layout.selected }); queued.add(id); }
+        for (const id of queued) moveRunDraft(id, row.id);
       }, () => {});
     }
+    return () => { current = false; };
   }, [connection?.key, cards.rows]);
   const queuedBehind = useSyncExternalStore(outbox.subscribe, () => [...behind].filter(id =>
     ['held', 'sending'].includes(outbox.list(id).find(item => item.state !== 'delivered')?.state ?? '')).join(' ')).split(' ');
@@ -243,7 +251,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
       const from = ticketSessions.current.get(ticket);
       ticketSessions.current.set(ticket, to);
       if (!from || from === to) return;
-      if (!unsentContent(composerRef.current?.sessions.get(to) ?? emptyComposer)) moveDraft(from, to);
+      moveRunDraft(from, to);
     },
     onOpen: session => { openSession(session); foldPanel(); },
     starter: id => {

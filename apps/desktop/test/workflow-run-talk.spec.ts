@@ -342,3 +342,48 @@ test('普通的归档会话照旧不能写', async ({ page }) => {
   await expect(pane.getByText('Pi 历史回答')).toBeVisible();
   await expect(pane.getByRole('textbox', { name: '消息', exact: true })).toHaveCount(0);
 });
+
+test('关页期间换了管家，排队的话只交给接手的会话一次', async ({ page }) => {
+  const { start, card, wi } = kinds[1]!;
+  const sent = bodies(page, 'agent-next');
+  await start(page);
+  await openCard(page, card);
+  await busy(page);
+  await queue(page, '顺便写下周');
+  await tool(page).click();
+  await page.goto('about:blank');
+  await change(page, { wi, ticket: { sessionId: 'agent-next', generation: 2 } });
+  await page.goto('/');
+  await expect(tool(page).locator('.shell-tool-count')).toBeVisible();
+  await expect.poll(() => sent.filter(row => row.type === 'prompt').map(row => row.message)).toEqual(['顺便写下周']);
+});
+
+for (const refused of [true, false]) test(`交接后才收到原管家的${refused ? '拒绝' : '未知结果'}，在新会话里处理`, async ({ page }) => {
+  const { start, card, wi, session } = kinds[1]!;
+  const sent = bodies(page, 'agent-next');
+  await start(page);
+  await openCard(page, card);
+  let release!: () => void;
+  const wait = new Promise<void>(resolve => { release = resolve; });
+  await page.route(`**/api/agent/${session}`, async route => {
+    if (route.request().postDataJSON().type !== 'prompt') return route.continue();
+    await wait;
+    await route.fulfill(refused ? { status: 409, json: { accepted: false, error: '管家会话已退役。' } } : { status: 500, json: { error: '未确认' } });
+  });
+  const request = page.waitForRequest(r => r.url().endsWith('/api/agent/' + session) && r.postDataJSON()?.type === 'prompt');
+  await composer(page).fill('退回给我');
+  await composer(page).press('Enter');
+  await request;
+  await change(page, { wi, ticket: { sessionId: 'agent-next', generation: 2 } });
+  await expect.poll(() => sent.length).toBeGreaterThan(0);
+  release();
+  if (refused) {
+    await expect(composer(page)).toHaveValue('退回给我');
+    await expect(conversation(page).getByRole('alert')).toContainText('管家会话已退役');
+  } else {
+    await expect(waitingToSend(page)).toContainText('退回给我');
+    await expect(waitingToSend(page).getByRole('alert')).toContainText('先看原来的会话');
+    await expect(composer(page)).toHaveValue('');
+  }
+  expect(sent.filter(row => row.type === 'prompt')).toEqual([]);
+});

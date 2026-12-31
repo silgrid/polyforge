@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { isRunID, randomUuid } from '@polyforge/contract';
+import { errorText, isRunID, randomUuid } from '@polyforge/contract';
 import { project as replay, stoodAt, type LedgerEntry, type Run } from '@polyforge/execution/model';
 import { sendQueue } from '@polyforge/ui/session/model';
 import { readButlers, runAsks, type ButlerPending } from './butler-client.ts';
@@ -30,13 +30,21 @@ export function useAnswers({ asks = [], snapshot, session, onAnswered, ...place 
   const sending = useSyncExternalStore(outbox.subscribe, () => session !== undefined && outbox.list(session).length > 0);
   const open = !isRunID(wi) ? asks : snapshot ? askedIn(snapshot, place) : [], question = newest(open);
   const stopped = snapshot?.run.awaiting === 'owner', asked = stopped ? stoodAt(snapshot.run, snapshot.ledger) : undefined;
-  async function pick(to: string, text: string) {
-    if (!isRunID(wi) && newest(runAsks((await readButlers()).rows, hub, project, [wi, slug]))?.id !== question?.id) {
+  async function checkQuestion() {
+    if (isRunID(wi)) return;
+    try {
+      const latest = newest(runAsks((await readButlers()).rows, hub, project, [wi, slug]));
+      if (latest?.id === question?.id) return;
       onAnswered?.();
-      throw new Error('问题已经换了，这句没有发出。');
-    }
+      return '问题已经换了，这句没有发出。';
+    } catch (error) { return `无法核对提问，这句没有发出。${errorText(error)}`; }
+  }
+  async function pick(to: string, text: string) {
+    const refused = await checkQuestion();
+    if (refused) throw new Error(refused);
     outbox.add({ session: to, requestId: randomUuid(), text, images: [], kind: 'prompt', state: 'held', ...(asked !== undefined && { asked }) });
   }
-  const slots = { asked, placeholder: question ? '或者直接写你的回答…' : stopped ? '说一句就接着跑…' : undefined };
+  const slots = { asked, onBeforeSend: !isRunID(wi) && (stopped || question) ? checkQuestion : undefined,
+    placeholder: question ? '或者直接写你的回答…' : stopped ? '说一句就接着跑…' : undefined };
   return { wi, open, question, stopped, held: snapshot?.run.held, slots, sending, pick, onAnswered };
 }
