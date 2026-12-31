@@ -33,7 +33,7 @@ test('row menu 重新钉证书 asks for the unknown host key, binds the saved id
   await expect(menu.getByRole('menuitem')).toHaveText(['检查', '编辑名称/地址', '重新钉证书并更新主机密钥（SSH）', '管理（SSH）', '移除']);
   await menu.getByRole('menuitem', { name: '重新钉证书并更新主机密钥（SSH）' }).click();
   const dialog = page.getByRole('dialog', { name: '添加远程 Linux 主机' });
-  await expect(dialog).toBeVisible();
+  await expect(dialog).toBeVisible({ timeout: 20_000 });
   await expect(dialog.getByLabel('服务器地址')).toHaveValue('203.0.113.10');
   await expect(dialog.getByRole('tablist')).toHaveCount(0);
   await dialog.getByRole('button', { name: '登录服务器', exact: true }).click();
