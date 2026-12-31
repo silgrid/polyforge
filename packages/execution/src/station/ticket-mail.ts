@@ -115,8 +115,10 @@ export function ticketMail({ hubs, runs, cellFor, service, mailbox, waitsFor, mo
   function stepOf(id: string) {
     if (service().store.sessions.get(id)?.dispatch !== 'step') return undefined;
     for (const [hub, { guard }] of cells()) {
-      const { wi, step } = guard.placeOfSession(id) ?? {}, run = guard.list().find(row => row.wi === wi);
-      if (run && step) return { hub, wi: run.wi, step, run: isRunID(run.wi) ? `${String((run.lane.header as { lane?: string }).lane)} · ${run.wi}` : String(run.lane.slug ?? run.wi) };
+      const place = guard.placeOfSession(id);
+      if (!place?.step) continue;
+      const run = guard.list().find(row => row.wi === place.wi);
+      if (run) return { hub, wi: run.wi, step: place.step, run: isRunID(run.wi) ? `${String((run.lane.header as { lane?: string }).lane)} · ${run.wi}` : String(run.lane.slug ?? run.wi) };
     }
   }
   const refusedTurn = () => new PfError('AUTH-403', '还没轮到你，不能派。先用 pf msg send 说。');

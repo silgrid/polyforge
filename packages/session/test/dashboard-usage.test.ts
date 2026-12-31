@@ -501,3 +501,124 @@ test('dashboardUsage applies project rules, classifies session kinds, attaches t
   assert.equal(bySession.get(runButler.id)?.hub, undefined);
   assert.equal(bySession.get(runButler.id)?.wi, undefined);
 });
+
+test('dashboardUsage classifies deleted step, butler, ad-hoc agent, and draft sessions from turn records', t => {
+  const f = openFixture(t);
+  const u = (n: number): TurnUsage => ({ input: n * 100, output: n * 10, cacheRead: n * 20, cacheWrite: n * 5 });
+
+  f.addTurn({
+    turn: 'del-step',
+    session: 'gone-step',
+    harness: 'claude',
+    at: DAY1 + HOUR,
+    end: DAY1 + HOUR + 5 * MIN,
+    how: 'done',
+    step: 'team/wi_201/code',
+    usage: u(1),
+  });
+  f.addTurn({
+    turn: 'del-butler-wi',
+    session: 'gone-butler-wi',
+    harness: 'pi',
+    at: DAY1 + 2 * HOUR,
+    end: DAY1 + 2 * HOUR + 5 * MIN,
+    how: 'done',
+    butler: 'team/wi_202',
+    project: 'team/order',
+    usage: u(2),
+  });
+  f.addTurn({
+    turn: 'del-butler-run',
+    session: 'gone-butler-run',
+    harness: 'claude',
+    at: DAY1 + 3 * HOUR,
+    end: DAY1 + 3 * HOUR + 5 * MIN,
+    how: 'done',
+    butler: `${RunsScope.hub}/run_9`,
+    usage: u(3),
+  });
+  f.addTurn({
+    turn: 'del-adhoc',
+    session: 'gone-adhoc',
+    harness: 'codex',
+    at: DAY1 + 4 * HOUR,
+    end: DAY1 + 4 * HOUR + 5 * MIN,
+    how: 'done',
+    startedBy: 'parent-1',
+    project: 'team/shop',
+    usage: u(4),
+  });
+  f.addTurn({
+    turn: 'del-draft-wf',
+    session: 'gone-draft-wf',
+    harness: 'pi',
+    at: DAY1 + 5 * HOUR,
+    end: DAY1 + 5 * HOUR + 5 * MIN,
+    how: 'done',
+    workflow: 'wf_2',
+    usage: u(5),
+  });
+  f.addTurn({
+    turn: 'del-draft-agent',
+    session: 'gone-draft-agent',
+    harness: 'claude',
+    at: DAY1 + 6 * HOUR,
+    end: DAY1 + 6 * HOUR + 5 * MIN,
+    how: 'done',
+    agent: 'authoring',
+    usage: u(6),
+  });
+
+  const reply = dashboardUsage(
+    f.makeSource({
+      placeOf: (hub, wi) => (hub === 'team' && wi === 'wi_201' ? 'team/shop' : hub === RunsScope.hub && wi === 'run_9' ? 'team/ops' : undefined),
+    }),
+    [DAY0, DAY1, DAY2],
+  );
+
+  const bySession = new Map(reply.rows.map(row => [row.session, row]));
+  assert.deepEqual(
+    {
+      kind: bySession.get('gone-step')?.kind,
+      project: bySession.get('gone-step')?.project,
+      hub: bySession.get('gone-step')?.hub,
+      wi: bySession.get('gone-step')?.wi,
+      gone: bySession.get('gone-step')?.gone,
+    },
+    { kind: 'step', project: 'team/shop', hub: 'team', wi: 'wi_201', gone: true },
+  );
+  assert.deepEqual(
+    {
+      kind: bySession.get('gone-butler-wi')?.kind,
+      project: bySession.get('gone-butler-wi')?.project,
+      hub: bySession.get('gone-butler-wi')?.hub,
+      wi: bySession.get('gone-butler-wi')?.wi,
+      gone: bySession.get('gone-butler-wi')?.gone,
+    },
+    { kind: 'butler', project: 'team/order', hub: 'team', wi: 'wi_202', gone: true },
+  );
+  assert.deepEqual(
+    {
+      kind: bySession.get('gone-butler-run')?.kind,
+      project: bySession.get('gone-butler-run')?.project,
+      hub: bySession.get('gone-butler-run')?.hub,
+      wi: bySession.get('gone-butler-run')?.wi,
+      gone: bySession.get('gone-butler-run')?.gone,
+    },
+    { kind: 'butler', project: 'team/ops', hub: undefined, wi: undefined, gone: true },
+  );
+  assert.deepEqual(
+    {
+      kind: bySession.get('gone-adhoc')?.kind,
+      agent: bySession.get('gone-adhoc')?.agent,
+      project: bySession.get('gone-adhoc')?.project,
+      gone: bySession.get('gone-adhoc')?.gone,
+    },
+    { kind: 'agent', agent: undefined, project: 'team/shop', gone: true },
+  );
+  assert.equal(bySession.get('gone-draft-wf')?.kind, 'main');
+  assert.equal(bySession.get('gone-draft-wf')?.gone, true);
+  assert.equal(bySession.get('gone-draft-agent')?.kind, 'main');
+  assert.equal(bySession.get('gone-draft-agent')?.agent, undefined);
+  assert.equal(bySession.get('gone-draft-agent')?.gone, true);
+});

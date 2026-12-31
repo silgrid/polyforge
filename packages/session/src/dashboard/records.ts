@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { closeSync, openSync, readdirSync, readSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import type { FailReason, RunState } from '@polyforge/contract';
 import { authoring, editsDraft } from '../agent-drafts.ts';
@@ -7,6 +7,18 @@ import type { Session, SessionStore } from '../store.ts';
 import type { TurnEndRow, TurnLinkRow, TurnStartRow, TurnUsage } from '../turn-record.ts';
 
 export type LiveRunState = 'running' | 'awaiting' | 'background';
+export type LiveStatusSource = {
+  hosts: ReadonlyMap<string, { status(): { awaitingInput?: boolean; running?: boolean; background?: number } }>;
+  switching(id: string): boolean;
+};
+
+export function sessionLiveState(source: LiveStatusSource, id: string): LiveRunState | undefined {
+  const status = source.hosts.get(id)?.status();
+  if (status?.awaitingInput) return 'awaiting';
+  if (status?.running || source.switching(id)) return 'running';
+  if (status?.background) return 'background';
+  return undefined;
+}
 export type RecordedTurn = TurnStartRow & {
   end?: number;
   how?: TurnEndRow['how'];
@@ -24,33 +36,31 @@ export type SessionChains = {
 };
 export type SessionSnapshot = { records: TurnRecords; chains: SessionChains };
 
-type ParsedMonth = { size: number; mtimeMs: number; starts: TurnStartRow[]; ends: TurnEndRow[]; links: TurnLinkRow[] };
+type FileInfo = { name: string; path: string; size: number; mtimeMs: number; ino: number };
+type RecordsState = {
+  files: Map<string, FileInfo>;
+  byTurn: Map<string, RecordedTurn>;
+  pendingEnds: Map<string, TurnEndRow>;
+  records: TurnRecords;
+};
 
 export const draftAgents = new Set<string>([authoring.id, skillAuthoring.id]);
-const monthCache = new Map<string, ParsedMonth>();
-const recordsCache = new Map<string, { stamp: string; records: TurnRecords }>();
+const recordsCache = new Map<string, RecordsState>();
 
-function parseMonth(path: string, size: number, mtimeMs: number): ParsedMonth {
-  const cached = monthCache.get(path);
-  if (cached && cached.size === size && cached.mtimeMs === mtimeMs) return cached;
-  const starts: TurnStartRow[] = [];
-  const ends: TurnEndRow[] = [];
-  const links: TurnLinkRow[] = [];
-  for (const line of readFileSync(path, 'utf8').split('\n')) {
-    if (!line.trim()) continue;
-    let row: Record<string, unknown>;
-    try {
-      row = JSON.parse(line) as Record<string, unknown>;
-    } catch {
-      continue;
+function readSlice(path: string, start: number, end: number): string {
+  const fd = openSync(path, 'r');
+  try {
+    const buf = Buffer.allocUnsafe(end - start);
+    let pos = 0;
+    while (pos < buf.length) {
+      const n = readSync(fd, buf, pos, buf.length - pos, start + pos);
+      if (n === 0) break;
+      pos += n;
     }
-    if ('openedBy' in row) starts.push(row as unknown as TurnStartRow);
-    else if ('how' in row) ends.push(row as unknown as TurnEndRow);
-    else if ('from' in row) links.push(row as unknown as TurnLinkRow);
+    return buf.toString('utf8', 0, pos);
+  } finally {
+    closeSync(fd);
   }
-  const parsed: ParsedMonth = { size, mtimeMs, starts, ends, links };
-  monthCache.set(path, parsed);
-  return parsed;
 }
 
 export function withSince<T extends object>(since: number | undefined, body: T): T & { since?: number } {
@@ -74,15 +84,81 @@ export function countBefore<T extends { at: number; project?: string }, V>(
   return counts;
 }
 
-function mergeTurn(start: TurnStartRow, end: TurnEndRow | undefined): RecordedTurn {
-  if (!end) return { ...start };
+function applyEnd(turn: RecordedTurn, end: TurnEndRow): void {
+  turn.end = end.at;
+  turn.how = end.how;
+  if (end.reason) turn.reason = end.reason;
+  else delete turn.reason;
+  if (end.model) turn.model = end.model;
+  else delete turn.model;
+  if (end.usage) turn.usage = end.usage;
+  else delete turn.usage;
+}
+
+function insertByAt(list: RecordedTurn[], turn: RecordedTurn): void {
+  let i = list.length;
+  while (i > 0 && list[i - 1]!.at > turn.at) i--;
+  if (i === list.length) list.push(turn);
+  else list.splice(i, 0, turn);
+}
+
+function applyStart(state: RecordsState, start: TurnStartRow): void {
+  const turn: RecordedTurn = { ...start };
+  const pending = state.pendingEnds.get(turn.turn);
+  if (pending) {
+    state.pendingEnds.delete(turn.turn);
+    applyEnd(turn, pending);
+  }
+  state.byTurn.set(turn.turn, turn);
+  const { records } = state;
+  if (records.since === undefined || turn.at < records.since) records.since = turn.at;
+  let list = records.bySession.get(turn.session);
+  if (!list) {
+    list = [];
+    records.bySession.set(turn.session, list);
+  }
+  insertByAt(records.turns, turn);
+  insertByAt(list, turn);
+}
+
+function applyChunk(state: RecordsState, chunk: string): void {
+  for (const line of chunk.split('\n')) {
+    if (!line.trim()) continue;
+    let row: Record<string, unknown>;
+    try {
+      row = JSON.parse(line) as Record<string, unknown>;
+    } catch {
+      continue;
+    }
+    if ('openedBy' in row) {
+      applyStart(state, row as unknown as TurnStartRow);
+    } else if ('how' in row) {
+      const end = row as unknown as TurnEndRow;
+      const existing = state.byTurn.get(end.turn);
+      if (existing) applyEnd(existing, end);
+      else state.pendingEnds.set(end.turn, end);
+    } else if ('from' in row) {
+      state.records.links.push(row as unknown as TurnLinkRow);
+    }
+  }
+}
+
+function canExtend(cached: RecordsState, files: readonly FileInfo[]): boolean {
+  const byName = new Map(files.map(file => [file.name, file]));
+  for (const [name, prev] of cached.files) {
+    const curr = byName.get(name);
+    if (!curr || curr.ino !== prev.ino || curr.size < prev.size) return false;
+    if (curr.size === prev.size && curr.mtimeMs !== prev.mtimeMs) return false;
+  }
+  return true;
+}
+
+function emptyState(): RecordsState {
   return {
-    ...start,
-    end: end.at,
-    how: end.how,
-    ...(end.reason ? { reason: end.reason } : {}),
-    ...(end.model ? { model: end.model } : {}),
-    ...(end.usage ? { usage: end.usage } : {}),
+    files: new Map(),
+    byTurn: new Map(),
+    pendingEnds: new Map(),
+    records: { turns: [], bySession: new Map(), links: [] },
   };
 }
 
@@ -92,58 +168,44 @@ export function readTurnRecords(state: string): TurnRecords {
   try {
     names = readdirSync(dir).filter(name => name.endsWith('.jsonl')).sort();
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { turns: [], bySession: new Map(), links: [] };
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      recordsCache.delete(dir);
+      return { turns: [], bySession: new Map(), links: [] };
+    }
     throw error;
   }
 
-  const files = names.map(name => {
+  const files: FileInfo[] = names.map(name => {
     const path = join(dir, name);
     const info = statSync(path);
-    return { name, path, size: info.size, mtimeMs: info.mtimeMs };
+    return { name, path, size: info.size, mtimeMs: info.mtimeMs, ino: info.ino };
   });
-  const stamp = files.map(file => `${file.name}:${file.size}:${file.mtimeMs}`).join('|');
-  const hit = recordsCache.get(dir);
-  if (hit && hit.stamp === stamp) return hit.records;
 
-  const rawStarts: TurnStartRow[] = [];
-  const ends = new Map<string, TurnEndRow>();
-  const links: TurnLinkRow[] = [];
+  const cached = recordsCache.get(dir);
+  const kept = cached && canExtend(cached, files) ? cached : emptyState();
   for (const file of files) {
-    const month = parseMonth(file.path, file.size, file.mtimeMs);
-    for (const start of month.starts) rawStarts.push(start);
-    for (const end of month.ends) ends.set(end.turn, end);
-    for (const link of month.links) links.push(link);
+    const offset = kept.files.get(file.name)?.size ?? 0;
+    if (file.size > offset) applyChunk(kept, readSlice(file.path, offset, file.size));
+    kept.files.set(file.name, file);
   }
-
-  let since: number | undefined;
-  const turns: RecordedTurn[] = [];
-  const bySession = new Map<string, RecordedTurn[]>();
-  for (const start of rawStarts) {
-    const turn = mergeTurn(start, ends.get(start.turn));
-    turns.push(turn);
-    if (since === undefined || turn.at < since) since = turn.at;
-    const list = bySession.get(turn.session) ?? [];
-    list.push(turn);
-    bySession.set(turn.session, list);
-  }
-
-  turns.sort((a, b) => a.at - b.at);
-  for (const list of bySession.values()) list.sort((a, b) => a.at - b.at);
-  const records = withSince(since, { turns, bySession, links });
-  recordsCache.set(dir, { stamp, records });
-  return records;
+  recordsCache.set(dir, kept);
+  return kept.records;
 }
 
-function isAgentRunSession(session: Session): boolean {
-  if (session.dispatch === 'step') return false;
-  if (session.kind || session.butler || session.taking) return false;
-  if (editsDraft(session)) return false;
-  return Boolean(session.agent || session.startedBy || session.timer);
+function isExcludedSession(session: Session): boolean {
+  return session.dispatch === 'step' || Boolean(session.kind || session.butler || session.taking) || editsDraft(session);
 }
 
 function isAgentRunChain(chain: SessionChain): boolean {
-  if (chain.tail) return isAgentRunSession(chain.tail);
-  if (chain.head) return isAgentRunSession(chain.head);
+  const session = chain.tail ?? chain.head;
+  if (session) {
+    if (isExcludedSession(session)) return false;
+    return Boolean(
+      session.agent || session.startedBy || session.timer
+      || chain.head?.startedBy || chain.head?.timer
+      || chain.turns.some(turn => Boolean(turn.startedBy || turn.openedBy === 'timer')),
+    );
+  }
   if (chain.turns.length === 0) return false;
   for (const turn of chain.turns) {
     if (turn.step || turn.butler || turn.workflow) return false;

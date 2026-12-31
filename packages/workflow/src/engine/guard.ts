@@ -113,9 +113,11 @@ export class Guard<T extends Turnstile = Turnstile, C extends Copy = Copy> {
 
   list(): Run[] { return structuredClone([...this.#runs.values()]); }
 
-  placeOf(wi: string): { project: string; open: boolean } | undefined {
+  placeOf(wi: string): { project: string; open: boolean; boundTo?: string } | undefined {
     const run = this.#runs.get(wi);
-    return run && { project: run.lane.project, open: runOpen(run) };
+    if (!run) return undefined;
+    const boundTo = typeof run.lane.boundTo === 'string' && run.lane.boundTo ? run.lane.boundTo : undefined;
+    return { project: run.lane.project, open: runOpen(run), ...(boundTo && { boundTo }) };
   }
 
   ledger(wi: string): LedgerEntry[] { return this.#store.ledger(wi); }

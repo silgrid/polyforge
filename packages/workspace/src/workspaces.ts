@@ -619,12 +619,15 @@ export function createWorkspaces({ source, root, state, activity, builtin, insta
       configHash: after.cells.find(row => row.profile === profile)?.configHash ?? null };
   }
 
+  function pairs(path?: string): Pair[] {
+    const all = sections();
+    if (path !== undefined && !all[path]) throw problem(404, '未登记的工作空间。');
+    return ordered(all).filter(entry => path === undefined || entry.path === path).flatMap(({ path }) =>
+      bindings(all[path].project).flatMap(({ profile, projects }) => projects.map((project): Pair => ({ workspace: path, profile, project }))));
+  }
   const scope: WorkspaceScope = {
     async pairs(path?: string) {
-      const all = sections();
-      if (path !== undefined && !all[path]) throw problem(404, '未登记的工作空间。');
-      return ordered(all).filter(entry => path === undefined || entry.path === path).flatMap(({ path }) =>
-        bindings(all[path].project).flatMap(({ profile, projects }) => projects.map((project): Pair => ({ workspace: path, profile, project }))));
+      return pairs(path);
     },
   };
 
@@ -659,7 +662,7 @@ export function createWorkspaces({ source, root, state, activity, builtin, insta
     patch: (_p: Principal, input: Change, _signal: AbortSignal) => exclusive(() => patch(input)),
     init: (_p: Principal, input: Change, _signal: AbortSignal) => exclusive(() => initRoute(input)),
     bind: (_p: Principal, input: Change, _signal: AbortSignal) => exclusive(() => bind(input)),
-    scope, invalidate, registered, workspaceOf, removedWorkspace, protectedPath,
+    scope, pairs, invalidate, registered, workspaceOf, removedWorkspace, protectedPath,
     disabledAt(cwd: string) {
       const path = workspaceOf(cwd);
       return !!path && !!sections()[path]?.disabled;

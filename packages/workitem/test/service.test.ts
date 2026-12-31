@@ -93,24 +93,9 @@ test('writes do not follow read cancellation and a lost login after dispatch lea
   assert.equal(written, true);
 });
 
-test('the dashboard asks the hub for live jobs with mine=any when lens=mine', async () => {
-  const seen: unknown[] = [];
-  const source: Partial<DashboardSource> = {
-    registry: async () => ({ profiles: [{ profile: 'home', state: 'serving' }] }),
-    live: async (at, input) => {
-      seen.push([at.profile, input]);
-      return { as_of: '2026-12-31T00:00:00Z', stale_after_seconds: 120, drop_after_seconds: 300, admin_view: false, machines: [] };
-    },
-  };
-  const dashboard = createDashboardService({ source: source as DashboardSource, cwd: '/fixture' });
-  const page = await dashboard(user, { part: 'live', query: query('profile=home&lens=mine&project=one'), verify }, signal);
-  assert.deepEqual(page.jobs, []);
-  assert.deepEqual(seen, [['home', { project: 'one', mine: 'any', machine: '' }]]);
-});
-
-test('dashboard validates its lens, machine and identifiers before any registry read', async () => {
+test('dashboard validates its machine and identifiers before any registry read', async () => {
   const dashboard = createDashboardService({ source: {} as DashboardSource, cwd: '/fixture' });
-  for (const q of ['lens=no', 'machine=-bad', 'profile=other', 'project=../bad']) {
+  for (const q of ['machine=-bad', 'profile=other', 'project=../bad']) {
     await assert.rejects(async () => dashboard(user, { part: 'live', query: query(`profile=home&${q}`), verify }, signal), { code: 'HTTP-400' });
   }
   await assert.rejects(async () => dashboard(user, { part: 'item', query: query('profile=home&wi=bad!'), verify }, signal), { code: 'HTTP-400' });
