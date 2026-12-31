@@ -30,6 +30,21 @@ export function clockMinute(at: number | string | Date, now: number = Date.now()
   return text.slice(0, -6) === dateMinute(now, now).slice(0, -6) ? text.slice(-5) : text;
 }
 
+export function dateText(at: number | string | Date): string {
+  const date = new Date(at);
+  return `${date.getMonth() + 1}-${pad(date.getDate())}`;
+}
+
+export function dayText(at: number | string | Date): string {
+  const date = new Date(at);
+  return `${date.getMonth() + 1} 月 ${date.getDate()} 日`;
+}
+
+export function clockText(at: number | string | Date): string {
+  const date = new Date(at);
+  return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
 export function formatDuration(ms: number, coarse = false): string {
   const total = Math.max(0, Math.floor(ms / 1000));
   if (total < 60) return `${total} 秒`;
