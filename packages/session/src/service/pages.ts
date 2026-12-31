@@ -1,7 +1,7 @@
 import { existsSync, unlinkSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { failure as refused, PfError } from '@polyforge/kernel';
-import { candidateHarnesses, candidatePicksOf, harnessEfforts, harnessLabel, matchWorkspace, readPicks, sameModel, type Agent, type AgentModel, type SessionAgents } from '@polyforge/contract';
+import { candidateHarnesses, candidatePicksOf, harnessEfforts, harnessLabel, matchWorkspace, readPicks, sameModel, taskDeleted, type Agent, type AgentModel, type SessionAgents } from '@polyforge/contract';
 import { authorizedCwd, claudeConfigDir, readHandoverSettings } from '@polyforge/settings/host';
 import { isHarness, maxSessionTitle, validId, validTitle, type Harness, type Session, type SessionStore } from '../store.ts';
 import { sessionProject } from '../dashboard/project.ts';
@@ -481,7 +481,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
       const item = store.sessions.get(stretch);
       if (!item) throw refused(404, 'Session not found.', { ok: false, outcome: 'refused' });
       let remove = async () => {};
-      await ending(item, async () => { remove = await eraseStretch(principal, item, removeWorktrees); }, '会话已删除，没做完。');
+      await ending(item, async () => { remove = await eraseStretch(principal, item, removeWorktrees); }, taskDeleted);
       await remove();
     }
     return { ok: true, sessionId: id };

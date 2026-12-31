@@ -28,6 +28,7 @@ export * from './resources.ts';
 export * from './session-busy.ts';
 export * from './session-tools.ts';
 export * from './shares.ts';
+export * from './task-result.ts';
 export * from './versions.ts';
 export * from './wi-status.ts';
 export * from './card-status.ts';

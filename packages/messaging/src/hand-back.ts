@@ -1,3 +1,4 @@
+import { taskFailed, taskHostExited, taskResultItem, taskStopped, taskUndelivered } from '@polyforge/contract';
 import { errorText } from '@polyforge/kernel';
 import type { createMailbox, LocalAddress, Message } from './mailbox/index.ts';
 import type { Progress } from './progress.ts';
@@ -24,7 +25,6 @@ export type SessionNow = {
 /** `why`: what cut a task off, by the id of its letter. */
 type State = { why: Map<string, string>; error?: string; resetsAt?: number; ended?: boolean; timer?: NodeJS.Timeout; halts: number };
 
-const stoppedWords = '被停止了，没做完。';
 const afterBackgroundMs = 2_000;
 
 /** Whether a turn works on these letters: one of them opened it, or the word to go on after an update, or the harness itself, to report work that
@@ -71,7 +71,7 @@ export function createHandBack({ mailbox, session, letters, log, takesOver }: {
     const words = said(tasks, child);
     if (tasks.length === 1) return report(words[0]!, why.get(tasks[0]!.id));
     if (!tasks.some(({ id }) => why.has(id))) return report(words.filter(Boolean).join('\n\n'));
-    return tasks.map(({ id }, at) => `第 ${at + 1} 件：${report(words[at]!, why.get(id))}`).join('\n\n');
+    return tasks.map(({ id }, at) => taskResultItem(at + 1, report(words[at]!, why.get(id)))).join('\n\n');
   }
 
   const forMateOf = (tasks: readonly Message[]) => tasks.some(task => task.forMate) ? true as const : undefined;
@@ -83,7 +83,8 @@ export function createHandBack({ mailbox, session, letters, log, takesOver }: {
     if (!child || !tasks.length) return undefined;
     const waiting = tasks.filter(({ status }) => status === 'pending');
     for (const task of waiting) mailbox().takeBack(boxOf(id), task.id);
-    const { why } = stateOf(id), cut = (task: Message) => why.get(task.id)?.replace(stoppedWords, words) ?? words;
+    const { why } = stateOf(id);
+    const cut = (task: Message) => why.get(task.id)?.replace(taskStopped, words) ?? words;
     await reply(id, tasks.at(-1)!, result(tasks, child, new Map(tasks.map(task => [task.id, cut(task)]))), read, forMateOf(tasks));
     return waiting.length;
   }
@@ -125,7 +126,7 @@ export function createHandBack({ mailbox, session, letters, log, takesOver }: {
 
   return {
     attempt, open: (id: string) => open(id).map(task => task.id),
-    undelivered: (id: string, message: Message, why: string) => reply(id, message, `任务没送进去：${why}`, undefined, message.forMate),
+    undelivered: (id: string, message: Message, why: string) => reply(id, message, taskUndelivered(why), undefined, message.forMate),
     passOn(id: string, to: string, more: string): void { for (const task of unanswered(id)) mailbox().passOn(task, boxOf(to), more); },
     /** No model is left: the tasks go back before the session takes another letter. */
     async noModelLeft(id: string, why: string): Promise<void> {
@@ -136,7 +137,7 @@ export function createHandBack({ mailbox, session, letters, log, takesOver }: {
       if (asked && !child.away) await reply(id, asked, result(tasks, child, stateOf(id).why), undefined, forMateOf(tasks)).catch(error => log(`hand back ${id}: ${errorText(error)}`));
     },
     /** The host died in the middle of a turn. */
-    cut(id: string): void { cutOff(id, '主机中途退出，没做完。'); },
+    cut(id: string): void { cutOff(id, taskHostExited); },
     row(id: string, event: Record<string, unknown>): void {
       const child = session(id);
       if (!child) return;
@@ -149,7 +150,7 @@ export function createHandBack({ mailbox, session, letters, log, takesOver }: {
         else if (tasks.length && worksOn(tasks, opener)) state.why.delete(tasks.at(-1)!.id);
       }
       if (type !== 'agent_settled' && type !== 'prompt_done') return;
-      const failed = state.error && !(aborted && child.stopped) ? `出错停下了：${state.error}` : aborted ? stoppedWords : undefined;
+      const failed = state.error && !(aborted && child.stopped) ? taskFailed(state.error) : aborted ? taskStopped : undefined;
       const { error, resetsAt } = state, open = unanswered(id), asked = mailbox().lettersIn(boxOf(id)).find(row => row.id === opener && row.task);
       state.error = undefined;
       if (failed && error && !child.stopped && (asked || (open.length > 0 && worksOn(open, opener))) && takesOver(id, { error, resetsAt }, state.halts > 0)) {
@@ -168,7 +169,7 @@ export function createHandBack({ mailbox, session, letters, log, takesOver }: {
       if (!child || child.closed) return;
       if (child.running) stateOf(id).ended = true;
       else if (child.gone) {
-        const why = child.stopped ? stoppedWords : '出错停下了：它的进程退出了，后台任务没做完。';
+        const why = child.stopped ? taskStopped : taskFailed('它的进程退出了，后台任务没做完。');
         cutOff(id, why);
         letters().failed(id, why);
         queueMicrotask(() => attempt(id));
@@ -179,7 +180,7 @@ export function createHandBack({ mailbox, session, letters, log, takesOver }: {
         if (words) void mailbox().goOn(id);
         throw error;
       });
-      await settle(id, words ?? stoppedWords).catch(error => log(`hand back ${id}: ${errorText(error)}`));
+      await settle(id, words ?? taskStopped).catch(error => log(`hand back ${id}: ${errorText(error)}`));
     }),
     /** Its starter stops it: the answer to that is the result, and stands in the letters as one already read. */
     stop: (id: string, halt: () => Promise<unknown>) => halted(id, async (state): Promise<{ stopped: boolean; text: string; waiting?: number }> => {
@@ -187,12 +188,13 @@ export function createHandBack({ mailbox, session, letters, log, takesOver }: {
       const tasks = unanswered(id), asked = tasks.at(-1);
       const waiting = await mailbox().halt(id, async () => { if (stopped) await halt(); });
       if (stopped) {
-        letters().failed(id, stoppedWords);
-        if (asked) state.why.set(asked.id, stoppedWords);
+        letters().failed(id, taskStopped);
+        if (asked) state.why.set(asked.id, taskStopped);
       }
       clearTimeout(state.timer);
       state.timer = undefined;
-      const settled = await settle(id, stoppedWords, true), left = waiting - (settled ?? 0);
+      const settled = await settle(id, taskStopped, true);
+      const left = waiting - (settled ?? 0);
       if (settled === undefined && asked) await reply(id, asked, result(tasks, child, state.why), true, forMateOf(tasks));
       return { stopped, text: said(asked ? tasks : tasksOf(id).slice(-1), child).filter(Boolean).join('\n\n'), ...(left && { waiting: left }) };
     }),
