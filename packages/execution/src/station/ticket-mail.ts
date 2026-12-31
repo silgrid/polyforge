@@ -6,19 +6,12 @@ import { deliveryText, formalOwner, sameDispatch, sessionIDOf, type DirectoryCon
 import type { Session, Sessions, TurnLimits } from '@polyforge/session/host';
 import type { SessionClaims } from '@polyforge/workitem';
 import { clearsSteps, type Guard as RunGuard, type butlerSession, type speaking } from '@polyforge/workflow/host';
-import type { Guard, LedgerEntry, Run, runTools } from '../index.ts';
+import type { Guard, Run, runTools } from '../index.ts';
 import { ownerPaused } from './card-facts.ts';
-import { ownerAnswers, recordOwnerAnswer } from './owner-answers.ts';
 import type { projectDrivers } from './projects.ts';
 
 const owner = { kind: 'user' } as const;
 
-export type FormalCell = {
-  root: string;
-  guard?: { list(): Array<{ wi: string; lane?: unknown }>; ledger?(wi: string): LedgerEntry[] };
-  placeCapsule?(wi: string): Promise<void>;
-  ownerAnswerRecorded?(wi: string): void;
-};
 export interface Connected {
   root: string;
   client: AihubClient;
@@ -61,10 +54,11 @@ function restartResume(guard: RunGuard, run: Run, message: Message, session: str
   return dispatch.round <= run.round ? guard.restartDispatch(run.wi, session, dispatch.round) : undefined;
 }
 
-export function ticketMail({ hubs, runs, cellFor, service, mailbox, waitsFor, moved, workspaceState, protocolOf, log }: {
+export function ticketMail({
+  hubs, runs, service, mailbox, waitsFor, moved, workspaceState, protocolOf, log,
+}: {
   hubs: ReadonlyMap<string, Connected>;
   runs(): MailCell | undefined;
-  cellFor(profile: string): FormalCell | undefined;
   service(): Sessions;
   mailbox(): ReturnType<typeof createMailbox>;
   waitsFor(session: string): string[];
@@ -227,46 +221,6 @@ export function ticketMail({ hubs, runs, cellFor, service, mailbox, waitsFor, mo
     }
     return { text: stepMailText(picked, current.round!), sendId: picked.id, dispatch: key };
   }
-  function formalRoot(scope: Project) {
-    return cellFor(scope.hub)?.root;
-  }
-  function formalState(scope: Project, message: Message) {
-    const wi = message.workItem ?? message.ref?.wi;
-    const root = formalRoot(scope);
-    if (!wi || !root) return undefined;
-    return ownerAnswers(root, wi).find(answer => answer.id === message.id)?.state;
-  }
-  /** A capsule still to be made must not let a later answer pass an earlier one. */
-  const keeping = new Map<string, Promise<unknown>>();
-  async function persistFormal(input: { scope: Project; message: Message; run?: { wi: string; lane?: unknown }; reason?: string }) {
-    const { scope, message, run, reason } = input;
-    const cell = cellFor(scope.hub);
-    const root = cell?.root;
-    if (!root) return false;
-    const wi = run?.wi ?? message.workItem ?? message.ref?.wi;
-    if (!wi || !/^[A-Za-z0-9_.-]+$/.test(wi)) {
-      throw new PfError('CORE-500', 'Cannot persist the owner answer without a work item.');
-    }
-    const keep = async () => {
-      const found = run ?? cell?.guard?.list().find(row => row.wi === wi);
-      const opened = !found && cell?.guard?.ledger?.(wi)[0]?.change;
-      await cell.placeCapsule?.(wi);
-      const written = recordOwnerAnswer(root, wi, { id: message.id, wi, project: message.project ?? scope.project,
-        text: message.text, ...(message.by && { by: message.by }), at: message.at,
-        ...(message.step && { step: message.step }),
-        ...(message.dispatch?.round !== undefined && { round: message.dispatch.round }),
-        ...(message.dispatch?.session && { session: message.dispatch.session }),
-        ...(message.dispatch && { dispatch: message.dispatch }),
-        ...(reason && { reason }), frozenLane: found?.lane ?? (opened && opened.kind === 'run.opened' ? opened.lane : null) });
-      if (written) cell?.ownerAnswerRecorded?.(wi);
-      return true;
-    };
-    const key = `${scope.hub}/${wi}`;
-    const next = (keeping.get(key) ?? Promise.resolve()).then(keep, keep);
-    keeping.set(key, next);
-    try { return await next; }
-    finally { if (keeping.get(key) === next) keeping.delete(key); }
-  }
   const rules = {
     saved({ from, to }) {
       const sent = [from, to].flatMap(address => service().store.sessions.get(sessionIDOf(address) ?? '')?.startedBy ?? [])[0], place = sent && stepOf(sent);
@@ -295,18 +249,6 @@ export function ticketMail({ hubs, runs, cellFor, service, mailbox, waitsFor, mo
         if (current?.id === id && row?.view().sessionId === id) return { session: id, generation: session.butler.generation };
       }
       return undefined;
-    },
-    async recordFormal({ scope, message, run, reason }) {
-      if (!formalRoot(scope)) throw new PfError('CORE-409', 'Execution cell is not ready.');
-      await persistFormal({ scope, message, ...(run ? { run } : {}), ...(reason ? { reason } : {}) });
-    },
-    formalState({ scope, message }) {
-      return formalState(scope, message);
-    },
-    formalUndelivered({ message, reason }) {
-      const scope = message.hub && message.project ? { hub: message.hub, project: message.project } : undefined;
-      if (!scope) throw new PfError('CORE-500', 'Cannot persist the owner answer without its project.');
-      return persistFormal({ scope, message, reason });
     },
     async admitMail({ address, message, stopped, onBoundary }) {
       const formal = formalOwner(message);
@@ -464,5 +406,8 @@ export function ticketMail({ hubs, runs, cellFor, service, mailbox, waitsFor, mo
       if (!session && !viewOf(id)) throw new PfError('CORE-404', 'Reply target instance not found.');
     },
   } satisfies Partial<MailboxPorts>;
-  return { cells, stepOf, viewOf, runOf, runForWi, stayRound, formalTurn, refusedTurn, recheckTicket, recheckForSession, takeNextForDispatch, persistFormal, rules };
+  return {
+    cells, stepOf, viewOf, runOf, runForWi, stayRound, formalTurn, refusedTurn,
+    recheckTicket, recheckForSession, takeNextForDispatch, rules,
+  };
 }

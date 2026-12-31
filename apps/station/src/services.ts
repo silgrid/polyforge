@@ -1,7 +1,7 @@
 import type { butlerPf } from '@polyforge/execution';
 import { createBus, topics } from '@polyforge/events';
-import { Slots, answerQuestion, returnedToDraft, ticketMail, type Connected, type FormalCell, type MailCell } from '@polyforge/execution';
-import { butlerAddress, createDirectory, createMailbox, type Message, type Project } from '@polyforge/messaging';
+import { Slots, answerQuestion, formalAnswers, returnedToDraft, ticketMail, type Connected, type FormalCell, type MailCell } from '@polyforge/execution';
+import { butlerAddress, createDirectory, createMailbox, type Project } from '@polyforge/messaging';
 import { createAgentIndex, createDrafts, createHandBack, createLiaison, createOverviews, createPostOffice, createProgress, type Liaison, type SessionNow } from '@polyforge/messaging/host';
 import { buildSessionChains, editsDraft, liaisonAgent, sessionProject, sessions, useRefusal, type Harness, type Session, type SessionOptions, type Sessions, type TurnLimits } from '@polyforge/session/host';
 import type { HarnessUse } from '@polyforge/contract';
@@ -64,8 +64,12 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     return { ...(called && { name: called }), ...(session.archived && { gone: true }),
       ...(session.startedBy && { startedBy: session.startedBy }), public: service.publicSessions()(session) };
   }
-  const { cells, stepOf, viewOf, runOf, runForWi, stayRound, recheckTicket, recheckForSession, takeNextForDispatch, persistFormal, formalTurn, refusedTurn, rules } = ticketMail({
-    hubs, runs: () => runs, cellFor, service: () => service, mailbox: () => mailbox, waitsFor, workspaceState, protocolOf, log,
+  const formal = formalAnswers({ cellFor, mailbox: () => mailbox });
+  const {
+    cells, stepOf, viewOf, runOf, runForWi, stayRound, recheckTicket, recheckForSession,
+    takeNextForDispatch, formalTurn, refusedTurn, rules,
+  } = ticketMail({
+    hubs, runs: () => runs, service: () => service, mailbox: () => mailbox, waitsFor, workspaceState, protocolOf, log,
     moved: (hub, wi) => bus.publish(topics.run(hub, wi), 'member.changed', { wi }) });
   const service: Sessions = sessions({ ...options, limits: sessionLimits,
     lettersWait: id => mailbox.awaits(`session:${id}`),
@@ -141,7 +145,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
   }
   function waitsFor(id: string): string[] { return service.waited(id, handBack.open); }
   const stopStarted = (id: string, whenItCan?: true) => service.stopStarted(id, stopAgent, whenItCan && handBack.open);
-  const mailbox: ReturnType<typeof createMailbox> = createMailbox({ ...rules,
+  const mailbox: ReturnType<typeof createMailbox> = createMailbox({ ...rules, ...formal.ports,
     taskFailed: ({ address, message, reason }) => handBack.undelivered(address.slice('session:'.length), message, reason), state: options.state, bus, projectOf,
     inProject: (id, { hub, project }) => projectsOf(id).some(own => own.hub === hub && own.project === project),
     agent: sessionNamed, turnWord: id => service.store.sessions.get(id)?.turnWord, heir: id => service.store.heir(id),
@@ -357,17 +361,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     bindExecutionCell(profile: string, cell: FormalCell) { formalCells.set(profile, cell); },
     unbindExecutionCell(profile: string) { formalCells.delete(profile); },
     answerQuestion(profile: string, id: string, text: string): Promise<unknown> { return answerQuestion(this, profile, id, text); },
-    async replyOwnerAnswer({ scope, mail, text }: { scope: Project; mail: Message; text: string }) {
-      if (typeof text !== 'string' || !text.trim() || text.includes('\0')) throw new PfError('CORE-400', 'Invalid message text.');
-      const id = `reply:${mail.id}`;
-      const message: Message = { id, from: 'owner', to: mail.from as Message['to'], text, at: new Date().toISOString(),
-        read: true, status: 'delivered', hub: scope.hub, project: scope.project, scope, source: 'user',
-        ...(mail.ref && { ref: mail.ref }), ...(mail.ref?.wi && { workItem: mail.ref.wi }),
-        ...(mail.ref?.step && { step: mail.ref.step }) };
-      await persistFormal({ scope, message });
-      await mailbox.ingest(message);
-      return { id };
-    },
+    replyOwnerAnswer: formal.replyOwnerAnswer,
     disabled: (_cwd: string) => false, workspaceState, workspaceOf: (cwd: string) => options.workspaces?.of(cwd), threshold: () => 600_000,
     available: async (harness: Harness, use: HarnessUse = 'butler') => {
       if (useRefusal(harness, use, options.facts)) return false;
