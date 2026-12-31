@@ -1,23 +1,16 @@
 import { useState } from 'react';
 import type { Agent, AgentTimer, AgentTimerRow, AgentTimers as AgentTimersState, Workspace } from '@polyforge/contract';
 import { Button, ConfirmActionDialog, ErrorDetail, InlineSwitch, useAction, useConfirmAction } from '@polyforge/ui/kit/components';
-import { zonedDayMinute } from '../../../kit/format.ts';
+import { weekdays, zonedDayMinute } from '../../../kit/format.ts';
 import { useNow } from '../../../kit/session-time.ts';
 import type { SettingsHarnessDefaults } from '../../../models/index.ts';
 import { directoryLabel, projectName, removedWorkspaceLabel } from '../../model/session-groups.ts';
 import { onlyProject } from '../ProjectRows.tsx';
-import { firstHarness } from './AgentPicks.tsx';
+import { defaultsFor } from './AgentPicks.tsx';
 import type { AgentSessions } from './AgentRuns.tsx';
 import { AgentTimerDialog } from './AgentTimerDialog.tsx';
 
-const weekdays = ['一', '二', '三', '四', '五', '六', '日'] as const;
-
 const browserTimeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
-
-function toTimerInput(row: AgentTimerRow): AgentTimer {
-  const { next: _next, last: _last, ...base } = row;
-  return base;
-}
 
 function scheduleText(timer: AgentTimerRow) {
   if (timer.days?.length) {
@@ -48,12 +41,6 @@ function timerWhatLine(timer: AgentTimerRow) {
   return timer.text.split('\n', 1)[0] ?? '';
 }
 
-function effectiveAccess(agent: Agent, sessionDefaults?: readonly SettingsHarnessDefaults[]) {
-  const harness = agent.models?.[0]?.harness;
-  const defaults = harness ? sessionDefaults?.find(row => row.harness === harness) : firstHarness(sessionDefaults);
-  return agent.access ?? defaults?.permission?.requested.id;
-}
-
 export function AgentTimers({ agent, entry, workspaces, sessions, sessionDefaults, onSave }: {
   agent: Agent;
   entry?: AgentTimersState;
@@ -71,16 +58,15 @@ export function AgentTimers({ agent, entry, workspaces, sessions, sessionDefault
   const removing = useConfirmAction<AgentTimerRow>();
   const pausing = useAction();
 
-  const askWarn = effectiveAccess(agent, sessionDefaults) === 'ask';
+  const askWarn = (agent.access ?? defaultsFor(agent.models, sessionDefaults)?.permission?.requested.id) === 'ask';
   const switchDesc = onDuty
     ? '按设好的时间，发给正在值守的会话。'
     : '按设好的时间自动开会话，发一句话开始做。';
 
   function togglePause(target: AgentTimerRow) {
     const nextRows = rows.map(row => {
-      const base = toTimerInput(row);
-      if (row.id !== target.id) return base;
-      const { paused, ...rest } = base;
+      if (row.id !== target.id) return row;
+      const { paused, ...rest } = row;
       return paused ? rest : { ...rest, paused: true as const };
     });
     void pausing.run(() => onSave(on, nextRows), { key: target.id });
@@ -89,8 +75,8 @@ export function AgentTimers({ agent, entry, workspaces, sessions, sessionDefault
   async function saveTimer(timer: AgentTimer) {
     const exists = rows.some(row => row.id === timer.id);
     const nextRows = exists
-      ? rows.map(row => row.id === timer.id ? timer : toTimerInput(row))
-      : [...rows.map(toTimerInput), timer];
+      ? rows.map(row => row.id === timer.id ? timer : row)
+      : [...rows, timer];
     await onSave(on, nextRows);
     setDialog(undefined);
   }
@@ -114,9 +100,14 @@ export function AgentTimers({ agent, entry, workspaces, sessions, sessionDefault
   }
 
   const removeSubject = removing.subject;
+  const removePoints = removeSubject ? [
+    `「${timerHeadLine(removeSubject, workspaces, onDuty, localZone)} · ${timerWhatLine(removeSubject)}」会从列表里删掉。`,
+    '已经开过的会话不受影响。',
+  ] : [];
+
   return <>
     <InlineSwitch className="agents-share" label="定时启动" description={switchDesc} checked={on}
-      onChange={async next => { await onSave(next, rows.map(toTimerInput)); }} />
+      onChange={async next => { await onSave(next, rows); }} />
     {on && <div className="agents-timer-block">
       {askWarn && <p className="agents-timer-note" data-tone="amber" role="status">权限是「每件事先问」：到点后没人点确认，它会停在那里等。</p>}
       {onDuty && <p className="agents-timer-note">长期值守已开：到点会发给正在值守的会话，不另开新的。</p>}
@@ -142,13 +133,23 @@ export function AgentTimers({ agent, entry, workspaces, sessions, sessionDefault
       </ol> : <p className="agents-timer-empty">还没设定时器。</p>}
       <Button kind="plain" size="small" className="agents-add" onClick={() => setDialog({ mode: 'add' })}>＋ 加一个</Button>
     </div>}
-    {dialog && <AgentTimerDialog agent={agent} initial={dialog.mode === 'edit' ? dialog.timer : undefined}
-      workspaces={workspaces} browserZone={localZone} onClose={() => setDialog(undefined)} onSubmit={saveTimer} />}
-    <ConfirmActionDialog action={removing} title="删掉这条定时器？" confirmLabel="删掉" result="已删掉定时器。"
-      points={removeSubject ? [
-        `「${timerHeadLine(removeSubject, workspaces, onDuty, localZone)} · ${timerWhatLine(removeSubject)}」会从列表里删掉。`,
-        '已经开过的会话不受影响。',
-      ] : []}
-      onConfirm={async target => { await onSave(on, rows.filter(row => row.id !== target.id).map(toTimerInput)); }} />
+    {dialog && <AgentTimerDialog
+      agent={agent}
+      initial={dialog.mode === 'edit' ? dialog.timer : undefined}
+      workspaces={workspaces}
+      browserZone={localZone}
+      onClose={() => setDialog(undefined)}
+      onSubmit={saveTimer}
+    />}
+    <ConfirmActionDialog
+      action={removing}
+      title="删掉这条定时器？"
+      confirmLabel="删掉"
+      result="已删掉定时器。"
+      points={removePoints}
+      onConfirm={async target => {
+        await onSave(on, rows.filter(row => row.id !== target.id));
+      }}
+    />
   </>;
 }

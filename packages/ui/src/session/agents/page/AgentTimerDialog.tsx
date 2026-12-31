@@ -1,20 +1,16 @@
 import { useState } from 'react';
 import { randomUuid } from '@polyforge/contract';
 import type { Agent, AgentTimer, AgentTimerRow, Workspace } from '@polyforge/contract';
-import { Button, Dialog, ErrorDetail, useAction } from '@polyforge/ui/kit/components';
+import { Button, Dialog, ErrorDetail, Field, useAction } from '@polyforge/ui/kit/components';
+import { weekdays } from '../../../kit/format.ts';
 import { directoryLabel, projectsIn, removedWorkspaceLabel } from '../../model/session-groups.ts';
 
 type ScheduleKind = 'daily' | 'weekly' | 'interval';
 
-const weekdayLabels = ['一', '二', '三', '四', '五', '六', '日'] as const;
 const intervalChoices = [1, 2, 3, 4, 6, 8, 12] as const;
 const modeChoices: readonly [ScheduleKind, string][] = [['daily', '每天'], ['weekly', '每周几'], ['interval', '每隔几小时']];
 const hours = Array.from({ length: 24 }, (_, index) => String(index).padStart(2, '0'));
-const baseMinutes = ['00', '05', '10', '15', '20', '25', '30', '35', '40', '45', '50', '55'];
-
-function minutesOf(current: string) {
-  return baseMinutes.includes(current) ? baseMinutes : [...baseMinutes, current].sort();
-}
+const minutes = ['00', '05', '10', '15', '20', '25', '30', '35', '40', '45', '50', '55'];
 
 function openingFor(agent: Agent, project?: string) {
   return (project && agent.openings?.[project]) || agent.opening || '';
@@ -37,13 +33,24 @@ function initialKind(timer?: AgentTimerRow): ScheduleKind {
   return 'daily';
 }
 
+function ClockSelects({ hour, minute, labels, onHour, onMinute }: {
+  hour: string; minute: string; labels: readonly [string, string];
+  onHour: (value: string) => void; onMinute: (value: string) => void;
+}) {
+  return <>
+    <select className="pf-inline-select" aria-label={labels[0]} value={hour} onChange={event => onHour(event.target.value)}>
+      {hours.map(value => <option key={value} value={value}>{value}</option>)}
+    </select>
+    <span className="timer-time-unit">:</span>
+    <select className="pf-inline-select" aria-label={labels[1]} value={minute} onChange={event => onMinute(event.target.value)}>
+      {minutes.map(value => <option key={value} value={value}>{value}</option>)}
+    </select>
+  </>;
+}
+
 export function AgentTimerDialog({ agent, initial, workspaces, browserZone, onClose, onSubmit }: {
-  agent: Agent;
-  initial?: AgentTimerRow;
-  workspaces: Workspace[];
-  browserZone: string;
-  onClose: () => void;
-  onSubmit: (timer: AgentTimer) => Promise<void>;
+  agent: Agent; initial?: AgentTimerRow; workspaces: Workspace[]; browserZone: string;
+  onClose: () => void; onSubmit: (timer: AgentTimer) => Promise<void>;
 }) {
   const onDuty = Boolean(agent.onDuty);
   const enabled = workspaces.filter(item => !item.disabled);
@@ -65,21 +72,32 @@ export function AgentTimerDialog({ agent, initial, workspaces, browserZone, onCl
   const zone = initial?.zone ?? browserZone;
   const selectedWorkspace = workspaces.find(item => item.path === workspace);
   const selectedProjects = selectedWorkspace ? projectsIn(selectedWorkspace) : [];
-  const currentProject = onDuty ? undefined
-    : selectedProjects.length === 1 ? selectedProjects[0]!.key
-    : selectedProjects.length > 1 ? (selectedProjects.some(item => item.key === project) ? project : selectedProjects[0]!.key)
-    : (!selectedWorkspace && initial?.project) || undefined;
-  const opening = openingFor(agent, currentProject);
 
+  function resolveProject() {
+    if (onDuty) return undefined;
+    if (selectedProjects.length === 1) return selectedProjects[0]!.key;
+    if (selectedProjects.length > 1) {
+      return selectedProjects.some(item => item.key === project) ? project : selectedProjects[0]!.key;
+    }
+    return selectedWorkspace ? undefined : initial?.project;
+  }
+
+  function missingOption() {
+    if (!initial || enabled.some(item => item.path === initial.workspace)) return undefined;
+    const label = selectedWorkspace
+      ? `${selectedWorkspace.name}（已停用）`
+      : `${directoryLabel(initial.workspace)}（${removedWorkspaceLabel}）`;
+    return { path: initial.workspace, label };
+  }
+
+  const currentProject = resolveProject();
+  const missing = missingOption();
+  const opening = openingFor(agent, currentProject);
   const invalidDay = kind === 'weekly' && days.length === 0;
   const trimmed = text.trim();
   const emptyText = !trimmed;
   const tooLong = Array.from(trimmed).length > 2000;
   const valid = Boolean(workspace) && !invalidDay && !emptyText && !tooLong;
-
-  const missingOption = initial && !enabled.some(item => item.path === initial.workspace)
-    ? { path: initial.workspace, label: selectedWorkspace ? `${selectedWorkspace.name}（已停用）` : `${directoryLabel(initial.workspace)}（${removedWorkspaceLabel}）` }
-    : undefined;
 
   function toggleDay(day: number) {
     setDays(list => list.includes(day) ? list.filter(item => item !== day) : [...list, day].sort((a, b) => a - b));
@@ -128,7 +146,7 @@ export function AgentTimerDialog({ agent, initial, workspaces, browserZone, onCl
             <button key={value} type="button" aria-pressed={kind === value} onClick={() => setKind(value)}>{label}</button>)}
         </div>
         {kind === 'weekly' && <div className="timer-weekdays" role="group" aria-label="选星期几">
-          {weekdayLabels.map((label, index) => {
+          {weekdays.map((label, index) => {
             const day = index + 1;
             return <button key={day} type="button" aria-pressed={days.includes(day)} onClick={() => toggleDay(day)}>{label}</button>;
           })}
@@ -144,43 +162,27 @@ export function AgentTimerDialog({ agent, initial, workspaces, browserZone, onCl
             </span>
             <span className="timer-time-group">
               <span className="timer-time-unit">从</span>
-              <select className="pf-inline-select" aria-label="开始小时" value={hour} onChange={event => setHour(event.target.value)}>
-                {hours.map(value => <option key={value} value={value}>{value}</option>)}
-              </select>
-              <span className="timer-time-unit">:</span>
-              <select className="pf-inline-select" aria-label="开始分钟" value={minute} onChange={event => setMinute(event.target.value)}>
-                {minutesOf(minute).map(value => <option key={value} value={value}>{value}</option>)}
-              </select>
+              <ClockSelects hour={hour} minute={minute} labels={['开始小时', '开始分钟']} onHour={setHour} onMinute={setMinute} />
               <span className="timer-time-unit">起</span>
             </span>
           </> : <span className="timer-time-group">
-            <select className="pf-inline-select" aria-label="小时" value={hour} onChange={event => setHour(event.target.value)}>
-              {hours.map(value => <option key={value} value={value}>{value}</option>)}
-            </select>
-            <span className="timer-time-unit">:</span>
-            <select className="pf-inline-select" aria-label="分钟" value={minute} onChange={event => setMinute(event.target.value)}>
-              {minutesOf(minute).map(value => <option key={value} value={value}>{value}</option>)}
-            </select>
+            <ClockSelects hour={hour} minute={minute} labels={['小时', '分钟']} onHour={setHour} onMinute={setMinute} />
           </span>}
         </div>
         <small className="desktop-field-hint">{zone === browserZone ? `按你现在的时区（${zone}）算` : `按原时区（${zone}）算`}</small>
         {invalidDay && <p className="desktop-field-error">至少选一天。</p>}
       </div>
-      <div className="desktop-field">
-        <span className="desktop-field-label">在哪个工作空间</span>
-        {enabled.length || missingOption
-          ? <select className="pf-inline-select" aria-label="在哪个工作空间" value={workspace} onChange={event => changeWorkspace(event.target.value)}>
-            {missingOption && <option value={missingOption.path}>{missingOption.label}</option>}
-            {enabled.map(item => <option key={item.path} value={item.path}>{workspaceOptionLabel(item)}</option>)}
-          </select>
-          : <p className="desktop-field-hint">还没有可用的工作空间，请先在「设置 › 工作空间」里登记。</p>}
-      </div>
-      {!onDuty && selectedProjects.length > 1 && <div className="desktop-field">
-        <span className="desktop-field-label">在哪个项目</span>
-        <select className="pf-inline-select" aria-label="在哪个项目" value={currentProject ?? ''} onChange={event => changeProject(event.target.value)}>
+      {enabled.length || missing ? <Field label="在哪个工作空间">
+        <select className="pf-inline-select" value={workspace} onChange={event => changeWorkspace(event.target.value)}>
+          {missing && <option value={missing.path}>{missing.label}</option>}
+          {enabled.map(item => <option key={item.path} value={item.path}>{workspaceOptionLabel(item)}</option>)}
+        </select>
+      </Field> : <Field label="在哪个工作空间" hint="还没有可用的工作空间，请先在「设置 › 工作空间」里登记。">{null}</Field>}
+      {!onDuty && selectedProjects.length > 1 && <Field label="在哪个项目">
+        <select className="pf-inline-select" value={currentProject ?? ''} onChange={event => changeProject(event.target.value)}>
           {selectedProjects.map(item => <option key={item.key} value={item.key}>{item.name}</option>)}
         </select>
-      </div>}
+      </Field>}
       <div className="desktop-field">
         <span className="desktop-field-label">
           <span>那时说的一句话</span>

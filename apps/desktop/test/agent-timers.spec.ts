@@ -1,7 +1,12 @@
 // carries: packages/ui/src/session/agents/page/AgentTimers.tsx, packages/ui/src/session/agents/page/AgentTimerDialog.tsx, packages/ui/src/session/agents/page/AgentSettings.tsx, packages/ui/src/session/agents/page/AgentDetail.tsx, packages/ui/src/session/agents/page/AgentsPage.tsx, packages/ui/src/session/agents/page/agents-page.css, packages/ui/src/session/agents/agents.ts, packages/ui/src/session/SessionRows.tsx, packages/ui/src/session/SessionMessage.tsx, packages/ui/src/kit/format.ts, packages/ui/src/kit/requests/page-client.ts
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { button, changes, content, detail, notes, open, opens, row, spaces } from './agents-fixture.ts';
+import { button, changes, content, detail, main, notes, open, opens, row, spaces, world } from './agents-fixture.ts';
+import { signIn } from './page-fixture.ts';
+
+function expectedClock(at: number, zone: string) {
+  return new Intl.DateTimeFormat('en-GB', { timeZone: zone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(at);
+}
 
 const timerSwitch = (page: Page) => detail(page).getByRole('switch', { name: /^定时启动/ });
 const timerItems = (page: Page) => detail(page).locator('.agents-timers > li');
@@ -110,6 +115,7 @@ test('every last-run state renders and opens its session; duty, ask, deregistere
   const otherZone = localZone === 'America/New_York' ? 'Asia/Shanghai' : 'America/New_York';
   const now = Date.now();
   const next = now + 3_600_000;
+  const goneLastAt = now - 24 * 3_600_000;
   const dutyAgent = { id: 'duty', name: '值班看护', note: '盯着告警', prompt: '值守。', onDuty: true, access: 'guard' };
   const askAgent = { id: 'asker', name: '发版助手', note: '每步先问', prompt: '先问。', access: 'ask' };
 
@@ -132,7 +138,7 @@ test('every last-run state renders and opens its session; duty, ask, deregistere
           { id: 't-busy', at: '10:00', zone: localZone, workspace: '/fixture/work', project: 'gmi/网关', text: '在做的任务', next, last: { at: now - 20 * 60_000, text: '在做', session: 's-busy' } },
           { id: 't-wait', at: '11:00', zone: localZone, workspace: '/fixture/site', project: 'default/polyforge', text: '等回答的任务', next, last: { at: now - 15 * 60_000, text: '等你回答', session: 's-wait' } },
           { id: 't-stop', at: '12:00', zone: localZone, workspace: '/fixture/notes', text: '停下的任务', next, last: { at: now - 10 * 60_000, text: '停下了没做完', session: 's-stop' } },
-          { id: 't-gone', at: '13:00', zone: otherZone, workspace: '/fixture/deleted-dir', text: '已删会话的任务', next, last: { at: now - 25 * 3_600_000 } },
+          { id: 't-gone', at: '13:00', zone: otherZone, workspace: '/fixture/deleted-dir', text: '已删会话的任务', next, last: { at: goneLastAt } },
           { id: 't-off', at: '07:30', days: [1, 4], zone: localZone, workspace: '/fixture/work', project: 'gmi/polyforge', text: '关机跳过的任务', next, last: { at: now - 5 * 3_600_000, text: '跳过了：那时主机关着', skipped: true } },
           { id: 't-skip-busy', at: '09:00', every: 4, zone: localZone, workspace: '/fixture/work', project: 'gmi/网关', text: '忙着跳过的任务', next, last: { at: now - 5 * 60_000, text: '跳过了：上一次还没做完', skipped: true, session: 's-running' } },
           { id: 't-never', at: '20:00', zone: localZone, workspace: '/fixture/notes', text: '还没跑过的任务', next },
@@ -141,13 +147,14 @@ test('every last-run state renders and opens its session; duty, ask, deregistere
       duty: {
         on: true,
         timers: [
-          { id: 't-duty-sent', at: '08:30', zone: localZone, workspace: '/fixture/work', text: '汇总告警', next, last: { at: now - 30 * 60_000, text: '已发给值守会话', session: 's-duty' } },
+          { id: 't-duty-sent', at: '08:30', zone: localZone, workspace: '/fixture/work', project: 'gmi/polyforge', text: '汇总告警', next, last: { at: now - 30 * 60_000, text: '已发给值守会话', session: 's-duty' } },
           { id: 't-duty-wait', at: '18:30', zone: localZone, workspace: '/fixture/site', text: '晚间汇总', next, last: { at: now - 5 * 60_000, text: '等值守会话忙完再发', session: 's-duty' } },
         ],
       },
       asker: { on: true, timers: [] },
     },
   });
+  const sent = changes(page);
 
   await row(page, '整理发布说明').click();
   const rows = timerItems(page);
@@ -160,8 +167,17 @@ test('every last-run state renders and opens its session; duty, ask, deregistere
 
   await expect(rows.nth(4)).toContainText('deleted-dir（已注销）');
   await expect(rows.nth(4)).toContainText(otherZone);
-  await expect(rows.nth(4)).toContainText(/上次 /);
+  await expect(rows.nth(4)).toContainText(`上次 昨天 ${expectedClock(goneLastAt, otherZone)}`);
   await expect(rows.nth(4).locator('.agents-timer-link')).toHaveCount(0);
+
+  await rows.nth(4).getByRole('button', { name: '改', exact: true }).click();
+  const editOtherZone = page.getByRole('dialog', { name: '修改定时器 · 整理发布说明' });
+  await expect(editOtherZone).toContainText(`按原时区（${otherZone}）算`);
+  await editOtherZone.getByRole('textbox', { name: '那时说的一句话' }).fill('改后的跨时区任务');
+  await editOtherZone.getByRole('button', { name: '保存', exact: true }).click();
+  await expect(editOtherZone).toHaveCount(0);
+  const editedZoneReq = sent.findLast(item => item.action === 'timers');
+  expect(editedZoneReq && 'timers' in editedZoneReq && editedZoneReq.timers.find(item => item.id === 't-gone')?.zone).toBe(otherZone);
 
   await expect(rows.nth(5)).toContainText('跳过了：那时主机关着');
   await expect(rows.nth(5).locator('.agents-timer-link')).toHaveCount(0);
@@ -179,6 +195,8 @@ test('every last-run state renders and opens its session; duty, ask, deregistere
   await expect(timerItems(page).nth(0)).not.toContainText('polyforge');
   await expect(timerItems(page).nth(0)).not.toContainText('网关');
   await expect(timerItems(page).nth(0).getByRole('button', { name: /已发给值守会话/ })).toBeVisible();
+  await expect(timerItems(page).nth(1)).toContainText('每天 18:30 · osp-ws');
+  await expect(timerItems(page).nth(1)).not.toContainText('polyforge');
   await expect(timerItems(page).nth(1).getByRole('button', { name: /等值守会话忙完再发/ })).toBeVisible();
 
   await button(page, '＋ 加一个').click();
@@ -266,4 +284,66 @@ test('timed session rows, scheduled messages, and handed-over timed sessions sho
   await page.getByRole('dialog', { name: '整理发布说明的会话' }).getByRole('button', { name: /手动整理说明/ }).click();
   const manualMessage = page.locator('.session-message[data-role="user"]', { hasText: '帮我整理发布说明' });
   await expect(manualMessage.locator('.session-message-actions .pf-tag')).toHaveCount(0);
+});
+
+test('detail polls every 30s silently on failure, inherits host ask permission warning, and shows host 400 error in dialog', async ({ page }) => {
+  await page.clock.install();
+  const localZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  const now = Date.now();
+  const followHostAgent = { id: 'follow-ask', name: '跟随主机权限', note: '未单独设权限', prompt: '执行。' };
+  const askChoice = { id: 'ask', label: '每件事先问', description: '先问再做。', access: { autonomy: 'ask', files: 'workspace', network: 'open', confirm: [], deny: [] }, available: true, strengths: {} };
+  expect((await page.request.post('/__fixture/reset', {
+    data: {
+      ...world,
+      agents: [followHostAgent],
+      workspaces: spaces,
+      agentTimers: {
+        'follow-ask': {
+          on: true,
+          timers: [
+            { id: 't-poll', at: '09:00', zone: localZone, workspace: '/fixture/work', project: 'gmi/polyforge', text: '巡检状态', next: now + 3_600_000 },
+          ],
+        },
+      },
+    },
+  })).ok()).toBe(true);
+  await page.route('**/api/settings/session-defaults', route => route.fulfill({
+    json: { harnessDefaults: [{ harness: 'pi', model: '', modelOptions: [], effort: '', effortOptions: [], permission: { requested: askChoice, presets: [askChoice] } }] },
+  }));
+  await signIn(page);
+  await page.getByRole('button', { name: '智能体', exact: true }).click();
+  await row(page, '跟随主机权限').click();
+  await expect(detail(page).getByText('权限是「每件事先问」：到点后没人点确认，它会停在那里等。')).toBeVisible();
+  await expect(timerItems(page).first()).toContainText('还没跑过');
+
+  let pollMode: 'updated' | 'fail' = 'updated';
+  await page.route('**/api/settings/agents', async route => {
+    const req = route.request();
+    if (req.method() === 'POST' && req.postDataJSON()?.action === 'timers') {
+      return route.fulfill({ status: 400, json: { error: '时区名不对。' } });
+    }
+    if (req.method() === 'GET') {
+      if (pollMode === 'fail') return route.fulfill({ status: 500, json: { error: '后台刷新失败。' } });
+      const fetched = await route.fetch();
+      const body = await fetched.json();
+      body.timers['follow-ask'].timers[0].last = { at: now, text: '已完成' };
+      return route.fulfill({ response: fetched, json: body });
+    }
+    return route.fallback();
+  });
+
+  await page.clock.fastForward(30_000);
+  await expect(timerItems(page).first()).toContainText('已完成');
+
+  pollMode = 'fail';
+  await page.clock.fastForward(30_000);
+  await expect(main(page).getByRole('alert')).toHaveCount(0);
+  await expect(timerItems(page).first()).toContainText('巡检状态');
+
+  await button(page, '＋ 加一个').click();
+  const dialog = page.getByRole('dialog', { name: '新增定时器 · 跟随主机权限' });
+  await dialog.getByRole('textbox', { name: '那时说的一句话' }).fill('测试保存报错');
+  await dialog.getByRole('button', { name: '保存', exact: true }).click();
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText('时区名不对。');
 });

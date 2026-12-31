@@ -35,7 +35,7 @@ export function AgentsPage({ client, icon: Icon, onStart, onTalk, asked, onAsked
   asked?: string;
   onAsked: () => void;
 }) {
-  const { agents, drafts, handover, timers, error, change, reload } = useAgents(client);
+  const { agents, drafts, handover, timers, error, change, reload, refresh } = useAgents(client);
   const page = useRef<HTMLElement>(null);
   const [selected, setSelected] = useState<string>();
   const [query, setQuery] = useState('');
@@ -107,13 +107,21 @@ export function AgentsPage({ client, icon: Icon, onStart, onTalk, asked, onAsked
           </section>}
           {kinds.map(({ label, rows }) => <section key={label} aria-label={label}><h2>{label}</h2>
             {rows.map(row => <button key={row.id} type="button" className="pf-list-row" aria-pressed={row === agent} onClick={() => setSelected(row.id)}>
-              <AgentFace agent={row} /><span className="agents-row-name"><strong>{row.name}</strong>{row.onDuty && <span className="pf-tag" data-tone="blue">值守</span>}{hasTimers(row.id) && <span className="pf-tag">定时</span>}{changedTag(row)}{restartTag(row)}{row.callable && <span className="pf-tag">AI 可派</span>}</span>
+              <AgentFace agent={row} />
+              <span className="agents-row-name">
+                <strong>{row.name}</strong>
+                {row.onDuty && <span className="pf-tag" data-tone="blue">值守</span>}
+                {hasTimers(row.id) && <span className="pf-tag">定时</span>}
+                {changedTag(row)}
+                {restartTag(row)}
+                {row.callable && <span className="pf-tag">AI 可派</span>}
+              </span>
               <span className="agents-work">{workSummary(sessions.rows.filter(({ agent }) => agent?.id === row.id), sessions.activity)}</span>
               {row.note && <small>{row.note}</small>}</button>)}
           </section>)}
           {!kinds.length && <p className="agents-empty">没有匹配的智能体。</p>}
         </nav>
-        {agent && <AgentDetail key={agent.id} picked={selected} {...settings} {...lock(agent.id)} hostHandover={handover} agent={agent} timers={timers?.[agent.id]} icon={Icon} change={change} onRefresh={reload} sessions={sessions} onStart={onStart} onTalk={onTalk}
+        {agent && <AgentDetail key={agent.id} picked={selected} {...settings} {...lock(agent.id)} hostHandover={handover} agent={agent} timers={timers?.[agent.id]} icon={Icon} change={change} onRefresh={refresh} sessions={sessions} onStart={onStart} onTalk={onTalk}
           editing={opening.busy} onEdit={() => edit(agent.id)}
           onDelete={() => deleting.ask(agent)} onBack={back} />}
       </div>}

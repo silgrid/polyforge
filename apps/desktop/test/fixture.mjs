@@ -1525,7 +1525,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
           if (input.action === 'timers') {
             if (input.id === 'liaison') return json(response, { error: '联络员不能设定时启动。' }, 409);
             const prev = new Map((agentTimers[input.id]?.timers ?? []).map(row => [row.id, row]));
-            const rows = input.timers.map(row => {
+            const rows = input.timers.map(({ next: _next, last: _last, ...row }) => {
               const old = prev.get(row.id);
               const active = input.on && !row.paused;
               return { ...row, ...(active && { next: nextFixtureTimer(row) }), ...(old?.last && { last: old.last }) };

@@ -32,7 +32,7 @@ function storeOf(client: AgentsClient) {
   return store;
 }
 
-export function useAgents(client: AgentsClient | undefined): Read & { error?: string; change: ChangeAgent; reload(): void } {
+export function useAgents(client: AgentsClient | undefined): Read & { error?: string; change: ChangeAgent; reload(): void; refresh(): void } {
   const { reply, ...rest } = useDraftStore(client && storeOf(client), unread);
   return { ...reply, ...rest };
 }

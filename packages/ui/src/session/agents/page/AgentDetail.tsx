@@ -77,9 +77,23 @@ export function AgentDetail({ agent, timers, icon, workspaces, sessions, picked,
       {fixed && <FixedText text={fixed} />}
       <VersionHistory subject={agent} versions={versions} note={own.onDuty ? '值守的会话下次换新时才用当前版本。' : '以后新开的会话用当前版本，开着的不变。'} />
       {fixed ? <FixedSettings {...host} agent={agent} onPicks={picks => save({ picks })} />
-        : <AgentSettings {...host} agent={agent} onPicks={picks => save({ picks })} onLines={changeLines} onCall={callable => save({ callable })} onShare={shared => save({ public: shared })} onDuty={onDuty => save({ onDuty })}
-          timers={<AgentTimers agent={agent} entry={timers} workspaces={workspaces} sessions={sessions} sessionDefaults={host.sessionDefaults}
-            onSave={(on, list) => send({ action: 'timers', id, on, timers: list })} />} />}
+        : <AgentSettings
+          {...host}
+          agent={agent}
+          onPicks={picks => save({ picks })}
+          onLines={changeLines}
+          onCall={callable => save({ callable })}
+          onShare={shared => save({ public: shared })}
+          onDuty={onDuty => save({ onDuty })}
+          timers={<AgentTimers
+            agent={agent}
+            entry={timers}
+            workspaces={workspaces}
+            sessions={sessions}
+            sessionDefaults={host.sessionDefaults}
+            onSave={(on, list) => send({ action: 'timers', id, on, timers: list })}
+          />}
+        />}
     </div>
     {anchor && <MenuPopup anchor={anchor} label={where} onClose={() => setAnchor(undefined)}>
       <p aria-hidden="true">{where}</p>

@@ -12,7 +12,7 @@ export function formatBytes(bytes: number): string {
 }
 
 const pad = (value: number) => String(value).padStart(2, '0');
-const weekdays = ['一', '二', '三', '四', '五', '六', '日'] as const;
+export const weekdays = ['一', '二', '三', '四', '五', '六', '日'] as const;
 
 function zonedParts(at: number, zone?: string) {
   const formatter = new Intl.DateTimeFormat('en-US', {
