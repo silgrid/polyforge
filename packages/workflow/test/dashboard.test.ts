@@ -459,6 +459,19 @@ test('describeRun treats step.ended without cause as failed, handles reworked li
   assert.equal(overtimeProgress.trail[0]!.why, 'timeout');
 });
 
+test('sending work back from a step that never opened still describes the run', () => {
+  const unopened = replayLedger('wi_unopened', [
+    { at: BASE, change: { kind: 'run.opened', lane: makeLane('develop', [{ id: 'prep', run: 'session' }, { id: 'build', run: 'session' }]), settings: {} } },
+    { at: BASE + 1 * MIN, change: { kind: 'step.started', step: 'prep', session: 's-1' } },
+    { at: BASE + 2 * MIN, change: { kind: 'step.handed_off', session: 's-1' } },
+    { at: BASE + 3 * MIN, change: { kind: 'decision', action: 'next', target: 'build', why: 'ready' } },
+    { at: BASE + 4 * MIN, change: { kind: 'decision', action: 'rework', target: 'prep', why: 'redo' } },
+  ]);
+  const progress = describeRun(unopened.run, unopened.ledger, { heir: same })!;
+  assert.equal(progress.returned, 1);
+  assert.deepEqual(progress.trail.at(-1), { kind: 'returned', at: BASE + 4 * MIN, from: 'build', to: 'prep', step: 'build', text: 'redo' });
+});
+
 test('workflowTasks keeps waiting state when stopped with pending question, skips empty ledgers, and uses sessionOf fallback', () => {
   const lane = makeLane('night', [{ id: 'write', run: 'session' }]);
   const stoppedWhileWaiting = replayLedger('run_1', [

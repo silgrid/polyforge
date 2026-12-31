@@ -152,7 +152,7 @@ function buildTrail(
           from: step,
           to: change.target!,
           step,
-          round: last!.round,
+          ...(last ? { round: last.round } : {}),
           ...(last?.session ? { session: last.session } : {}),
           text: change.why,
         });
