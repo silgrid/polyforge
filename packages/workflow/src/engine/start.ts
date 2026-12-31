@@ -205,9 +205,10 @@ export function steps(options: RunOptions, parts: RunParts, cleanup: (session: s
   async function stepText(run: Run, ctx: ReturnType<typeof stepContext>, step: string, round: number,
     ruleText: string | undefined, context?: string, wakeFrom?: string, language?: string) {
     const read = (name: string) => readFileSync(join(ctx.lane, name), 'utf8');
+    const brief = read(ctx.spec.brief!), named = ctx.params.filter(([name]) => brief.includes(name!));
     const body = [`${run.wi} · ${step}@${round}`, parts.opening(),
       '还没轮到你时：可以读、跑检查、回信、建自己的检出目录、写自己的 `artifacts/` 记录；不改被审的代码，不提交。',
-      read('LANE.md'), read(ctx.spec.brief!), ...await parts.background(run, step), ruleText, `Handoffs: ${join(ctx.cwd, 'handoff.md')}`, context].filter(Boolean).join('\n\n');
+      read('LANE.md'), brief, named.length && `这一步的参数，以它为准：\n${named.map(([name, value]) => `- $${name}：${value}`).join('\n')}`, ...await parts.background(run, step), ruleText, `Handoffs: ${join(ctx.cwd, 'handoff.md')}`, context].filter(Boolean).join('\n\n');
     const head = [wakeFrom && `还没正式轮到你，是 ${wakeFrom} 的消息叫醒了你。`,
       language && (language === 'zh' ? 'Language: Simplified Chinese (zh-CN).' : 'Language: English.')].filter(Boolean).join('\n\n');
     return head ? `${head}\n\n${body}` : body;

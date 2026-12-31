@@ -101,6 +101,8 @@ test('会话回复里的「项目#编号」可点，在工单页打开那张票�
   await page.route(/\/api\/sessions\/seed-pi(?:\/context)?\?/, route => route.fulfill({ json: { sessionId: 'seed-pi', context: {
     messages: [{ role: 'user', content: '建票' }, { role: 'assistant', content: '已建好 polyforge#10，另见 #11。' }], entryIds: ['u', 'a'], hasMore: false,
   } } }));
+  await page.route(/\/api\/polyforge\/work-items\/(?:polyforge%2310|wi_fixture10)\?/, route => route.fulfill({ json: { item: { id: 'wi_fixture10', slug: 'polyforge#10',
+    project: 'polyforge', profile: 'default', goal: '检查 polyforge 的发布说明', status: 'draft', displayStatus: 'draft', content: '先记下。' } } }));
   await signIn(page);
   await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: 'Pi 历史' }).click();
   const reply = page.getByRole('region', { name: '会话历史' }).locator('.session-markdown');

@@ -47,13 +47,17 @@ test('the session that submitted a ticket hears its end once: after AIHub has cl
   assert.equal(letters(w, opener).length, 1);
 });
 
-test('a ticket cancelled while it runs tells who submitted it; one cancelled in line tells nobody', T, async t => {
+test('a cancel AIHub refuses leaves the running step alone; once paused the ticket is cancelled and tells who submitted it; one cancelled in line tells nobody', T, async t => {
   const w = await world(t), opener = await w.session(), wi = w.ticket(), queued = w.ticket(2);
   await submit(w, opener, wi);
-  await w.turn(wi, 'run.opened', async () => {});
+  await w.turn(wi, 'run.opened', dispatch(w, wi, 'write'));
+  const write = await w.step(wi, 'write');
+  await assert.rejects(w.hub.cancel(wi), /ILLEGAL_TRANSITION/);
+  assert.equal(w.services.sessions.hosts.has(write.id), true);
   w.services.slots.setMax('job', 0);
   await submit(w, opener, queued);
   await w.hub.cancel(queued);
+  await w.hub.pause(wi);
   await w.hub.cancel(wi);
   assert.match((await told(w, opener)).text, /note#1（wi_t1）没做成：owner 取消/);
   await quiet();
@@ -84,11 +88,13 @@ test('the letter goes to the last session that submitted the ticket, through a n
   await w.turn(wi, 'run\\.\\w+', async () => {});
   const { sessions } = w.services;
   const { sessionId: heir } = await sessions.command(owner, { session: sessions.store.sessions.get(next)!, input: { type: 'handover', text: '接着做' }, images: [], verify() {}, admitWrite() {} }) as { sessionId: string };
+  await w.hub.pause(wi);
   await w.hub.cancel(wi);
   await told(w, heir);
   assert.deepEqual([letters(w, first), letters(w, next)], [[], []]);
   await w.hub.submit(paged);
   await w.turn(paged, 'run.opened', async () => {});
+  await w.hub.pause(paged);
   await w.hub.cancel(paged);
   await quiet();
   assert.equal(letters(w, heir).length, 1);

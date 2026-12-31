@@ -53,7 +53,7 @@ export function taskRefusal(cmd: Command, args: readonly string[], env: Env): Pf
 
 export function butlerRefusal(cmd: Command, args: readonly string[], env: Env): PfError | null {
   if (!isButler(env)) return null;
-  if (!trim(env.PF_BUTLER_TOKEN)) return new PfError(ERROR_CODES.ErrDaemonForbidden, 'missing station token for the butler');
+  if (!trim(env.PF_BUTLER_TOKEN)) return new PfError(ERROR_CODES.ErrDaemonForbidden, '这个会话推进的工单或运行已经结束，它的 pf 用不了了：照记得的和运行目录里的文件回答，怎么结束的看那里 ledger.jsonl 的最后一行');
   const action = args.find((a) => !a.startsWith('-')) ?? '';
   const release = cmd.name === 'file' && action === 'release';
   if (cmd.name !== 'aihub' && cmd.name !== 'feedback' && !release) return null;
