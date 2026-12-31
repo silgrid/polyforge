@@ -4,12 +4,11 @@ import { BandPlot } from './PlotChrome.tsx';
 import { round1, roundedTopPath } from './scale.ts';
 import './charts.css';
 
-const CHART_HEIGHT = 230;
-
 export interface ColumnsChartProps {
   rows: readonly ChartRow[];
   series: readonly ChartSeries[];
   label: string;
+  height?: number;
   beside?: boolean;
   showValues?: boolean;
   keptSince?: number;
@@ -22,6 +21,7 @@ export function ColumnsChart({
   rows,
   series,
   label,
+  height = 230,
   beside = false,
   showValues = false,
   keptSince,
@@ -40,7 +40,7 @@ export function ColumnsChart({
       rows={rows}
       series={series}
       label={label}
-      height={CHART_HEIGHT}
+      height={height}
       max={max}
       keptSince={keptSince}
       format={format}

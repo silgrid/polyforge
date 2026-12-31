@@ -4,12 +4,11 @@ import { BandPlot } from './PlotChrome.tsx';
 import { linePath, round1, textWidth } from './scale.ts';
 import './charts.css';
 
-const CHART_HEIGHT = 230;
-
 export interface LinesChartProps {
   rows: readonly ChartRow[];
   series: readonly ChartSeries[];
   label: string;
+  height?: number;
   showNames?: boolean;
   keptSince?: number;
   format?: (value: number) => string;
@@ -33,6 +32,7 @@ export function LinesChart({
   rows,
   series,
   label,
+  height = 230,
   showNames = true,
   keptSince,
   format = String,
@@ -47,7 +47,7 @@ export function LinesChart({
       rows={rows}
       series={series}
       label={label}
-      height={CHART_HEIGHT}
+      height={height}
       max={max}
       padRight={padRight}
       keptSince={keptSince}

@@ -73,7 +73,7 @@ export function timeBuckets(range: ChartRange, now: number = Date.now()): TimeBu
   if (range === 'today') {
     const start = new Date(year, month, day, 0, 0, 0, 0).getTime();
     const end = new Date(year, month, day + 1, 0, 0, 0, 0).getTime();
-    for (let from = start; from < end; from += HOUR_MS) {
+    for (let from = start; from <= now; from += HOUR_MS) {
       const to = Math.min(from + HOUR_MS, end);
       const startHour = new Date(from).getHours();
       out.push({

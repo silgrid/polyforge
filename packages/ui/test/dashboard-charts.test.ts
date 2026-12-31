@@ -14,15 +14,14 @@ import {
   packTimelineLanes, roundedTopPath, visibleBandIndices,
 } from '../src/workitem/dashboard/charts/scale.ts';
 
-test('buckets split today by hour and 7d or 30d by calendar day', { timeout: 10_000 }, () => {
+test('buckets split today by hour up to now and 7d or 30d by calendar day', { timeout: 10_000 }, () => {
   const now = new Date(2026, 11, 31, 14, 6, 0, 0).getTime();
   const today = timeBuckets('today', now);
-  assert.equal(today.length, 24);
+  assert.equal(today.length, 15);
   assert.equal(today[0]!.label, '0 点');
   assert.equal(today[0]!.title, '00:00–01:00');
   assert.equal(today[14]!.label, '14 点');
-  assert.equal(today[23]!.label, '23 点');
-  assert.equal(today[23]!.title, '23:00–00:00');
+  assert.equal(today[14]!.title, '14:00–15:00');
 
   const week = timeBuckets('7d', now);
   assert.equal(week.length, 7);
@@ -46,8 +45,8 @@ test('a DST transition day produces 23 or 25 hourly buckets and keeps daily boun
   const modulePath = new URL('../src/workitem/dashboard/charts/buckets.ts', import.meta.url).href;
   const script = `
     const { timeBuckets } = await import(${JSON.stringify(modulePath)});
-    const spring = new Date(2026, 2, 8, 12, 0, 0, 0).getTime();
-    const fall = new Date(2026, 10, 1, 12, 0, 0, 0).getTime();
+    const spring = new Date(2026, 2, 8, 23, 30, 0, 0).getTime();
+    const fall = new Date(2026, 10, 1, 23, 30, 0, 0).getTime();
     const springHours = timeBuckets('today', spring);
     const fallHours = timeBuckets('today', fall);
     const springWeek = timeBuckets('7d', new Date(2026, 2, 10, 12, 0, 0, 0).getTime());
