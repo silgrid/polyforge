@@ -13,24 +13,31 @@ func (s *Server) dashboardRoutes(m *http.ServeMux) {
 	m.HandleFunc("GET /api/v1/dashboard/links", s.auth(s.hDashboardLinks))
 }
 
+func parseTimeParam(raw, name string) (time.Time, error) {
+	t, err := time.Parse(time.RFC3339, raw)
+	if err != nil {
+		return time.Time{}, core.Fail(api.ErrCoreBadInput, "", "%s %q is not RFC3339", name, raw)
+	}
+	return t.UTC(), nil
+}
+
 func parseDashboardRange(r *http.Request) (from, to time.Time, err error) {
 	q := r.URL.Query()
-	rawFrom, rawTo := q.Get("from"), q.Get("to")
-	if rawFrom == "" || rawTo == "" {
+	if q.Get("from") == "" || q.Get("to") == "" {
 		return time.Time{}, time.Time{}, core.Fail(api.ErrCoreBadInput, "", "from and to are required RFC3339 timestamps")
 	}
-	from, err = time.Parse(time.RFC3339, rawFrom)
+	from, err = parseTimeParam(q.Get("from"), "from")
 	if err != nil {
-		return time.Time{}, time.Time{}, core.Fail(api.ErrCoreBadInput, "", "from %q is not RFC3339", rawFrom)
+		return time.Time{}, time.Time{}, err
 	}
-	to, err = time.Parse(time.RFC3339, rawTo)
+	to, err = parseTimeParam(q.Get("to"), "to")
 	if err != nil {
-		return time.Time{}, time.Time{}, core.Fail(api.ErrCoreBadInput, "", "to %q is not RFC3339", rawTo)
+		return time.Time{}, time.Time{}, err
 	}
 	if to.Before(from) {
 		return time.Time{}, time.Time{}, core.Fail(api.ErrCoreBadInput, "", "to must not precede from")
 	}
-	return from.UTC(), to.UTC(), nil
+	return from, to, nil
 }
 
 func (s *Server) hDashboardWorkItems(w http.ResponseWriter, r *http.Request, idn *identity) error {
@@ -40,13 +47,12 @@ func (s *Server) hDashboardWorkItems(w http.ResponseWriter, r *http.Request, idn
 	}
 	q := r.URL.Query()
 	var before *time.Time
-	if rawBefore := q.Get("before"); rawBefore != "" {
-		parsed, err := time.Parse(time.RFC3339, rawBefore)
+	if raw := q.Get("before"); raw != "" {
+		parsed, err := parseTimeParam(raw, "before")
 		if err != nil {
-			return core.Fail(api.ErrCoreBadInput, "", "before %q is not RFC3339", rawBefore)
+			return err
 		}
-		utc := parsed.UTC()
-		before = &utc
+		before = &parsed
 	}
 	readable, err := s.readableProjects(idn)
 	if err != nil {

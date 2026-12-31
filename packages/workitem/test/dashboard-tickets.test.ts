@@ -44,6 +44,18 @@ test('maps statuses, local waits, moved timestamp, and passes scope params', asy
             created_at: '2026-12-25T00:00:00Z', updated_at: '2026-12-25T03:00:00Z', reporter: 'u1',
           },
           {
+            id: 'wi_needs', slug: 'alpha#6', goal: 'Needs owner', project: 'alpha', status: 'needs_owner',
+            created_at: '2026-12-25T00:00:00Z', updated_at: '2026-12-25T03:00:00Z', reporter: 'u1',
+          },
+          {
+            id: 'wi_paused', slug: 'alpha#7', goal: 'Paused', project: 'alpha', status: 'paused',
+            created_at: '2026-12-25T00:00:00Z', updated_at: '2026-12-25T03:00:00Z', reporter: 'u1',
+          },
+          {
+            id: 'wi_wrap', slug: 'alpha#8', goal: 'Wrapping', project: 'alpha', status: 'wrapping',
+            created_at: '2026-12-25T00:00:00Z', updated_at: '2026-12-25T03:00:00Z', reporter: 'u1',
+          },
+          {
             id: 'wi_done', slug: 'beta#1', goal: 'Done', project: 'beta', status: 'done',
             created_at: '2026-12-20T00:00:00Z', updated_at: '2026-12-26T00:00:00Z',
             started_at: '2026-12-21T00:00:00Z', closed_at: '2026-12-26T00:00:00Z', reporter: 'u2', assignee: 'u2',
@@ -79,6 +91,9 @@ test('maps statuses, local waits, moved timestamp, and passes scope params', asy
       ['wi_run', 'doing'],
       ['wi_run_wait', 'waiting'],
       ['wi_parked', 'waiting'],
+      ['wi_needs', 'waiting'],
+      ['wi_paused', 'waiting'],
+      ['wi_wrap', 'doing'],
       ['wi_done', 'done'],
       ['wi_cancel', 'canceled'],
       ['wi_fail', 'failed'],

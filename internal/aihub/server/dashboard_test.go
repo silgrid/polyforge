@@ -16,6 +16,7 @@ func TestDashboardWorkItems(t *testing.T) {
 	bobID, bobKey := memberUser(t, e, "bob", "writer")
 	carolID, carolKey := memberUser(t, e, "carol", "")
 
+	alphaID := e.adminProjectID(t, "alpha")
 	secretProj, err := e.admin.CreateProject(core.CreateProjectRequest{Name: "secret"}, bobID)
 	if err != nil {
 		t.Fatal(err)
@@ -23,7 +24,11 @@ func TestDashboardWorkItems(t *testing.T) {
 	if err := e.admin.AddMember(secretProj.ID, carolID, "writer"); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.admin.AddMember(e.adminProjectID(t, "alpha"), bobID, "writer"); err != nil {
+	if err := e.admin.AddMember(alphaID, bobID, "writer"); err != nil {
+		t.Fatal(err)
+	}
+	bobAlphaKey, err := e.admin.CreateAPIKey(bobID, "bob-alpha-only", alphaID)
+	if err != nil {
 		t.Fatal(err)
 	}
 
@@ -52,6 +57,7 @@ func TestDashboardWorkItems(t *testing.T) {
 	wiDoneAncient := createWI(aliceKey, "alpha", "done ancient", "develop")
 	wiCanceledBefore := createWI(aliceKey, "alpha", "canceled in before window", "")
 	wiCreatedInWindow := createWI(bobKey, "alpha", "bob created in window", "develop")
+	wiCreatedCanceledAfterTo := createWI(bobKey, "alpha", "created in window canceled after to", "")
 	wiSecret := createWI(bobKey, "secret", "secret project ticket", "develop")
 
 	aliceHost := newMailHost(t, e, aliceID, aliceKey, "m-alice")
@@ -103,6 +109,11 @@ func TestDashboardWorkItems(t *testing.T) {
 		wiCanceledBefore, beforeStart.Add(-24*time.Hour).Format(time.RFC3339Nano), beforeStart.Add(48*time.Hour).Format(time.RFC3339Nano))
 
 	finishWI(bobKey, wiCreatedInWindow, "sess-bob-1", bobHost.machine, from.Add(3*time.Hour), from.Add(4*time.Hour))
+	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+wiCreatedCanceledAfterTo+"/cancel", bobKey, api.CancelRequest{}, nil); code != http.StatusOK {
+		t.Fatalf("cancel after to: %d %s", code, raw)
+	}
+	e.sql(t, `UPDATE work_items SET created_at=?2, updated_at=?3, closed_at=?3 WHERE id=?1`,
+		wiCreatedCanceledAfterTo, from.Add(5*time.Hour).Format(time.RFC3339Nano), to.Add(2*time.Hour).Format(time.RFC3339Nano))
 	e.sql(t, `UPDATE work_items SET created_at=?2, updated_at=?2 WHERE id=?1`, wiSecret, from.Add(time.Hour).Format(time.RFC3339Nano))
 
 	query := "/api/v1/dashboard/work-items?from=" + from.Format(time.RFC3339) +
@@ -117,7 +128,7 @@ func TestDashboardWorkItems(t *testing.T) {
 	for _, it := range teamView.Items {
 		byID[it.ID] = it
 	}
-	for _, want := range []string{wiRunning, wiDoneInWindow, wiCreatedInWindow} {
+	for _, want := range []string{wiRunning, wiDoneInWindow, wiCreatedInWindow, wiCreatedCanceledAfterTo} {
 		if _, ok := byID[want]; !ok {
 			t.Errorf("missing expected work item %s in %+v", want, teamView.Items)
 		}
@@ -150,12 +161,25 @@ func TestDashboardWorkItems(t *testing.T) {
 		t.Fatalf("alice mine view: %d %s", code, raw)
 	}
 	for _, it := range mineView.Items {
-		if it.ID == wiCreatedInWindow {
+		if it.ID == wiCreatedInWindow || it.ID == wiCreatedCanceledAfterTo {
 			t.Errorf("mine=any returned bob's ticket %s", it.ID)
 		}
 	}
 	if len(mineView.Items) != 2 {
 		t.Errorf("mine=any got %d items (%+v), want 2", len(mineView.Items), mineView.Items)
+	}
+
+	var scopedView api.DashboardWorkItems
+	if code, raw := e.do(t, "GET", query, bobAlphaKey.Plain, nil, &scopedView); code != http.StatusOK {
+		t.Fatalf("bob scoped view: %d %s", code, raw)
+	}
+	for _, it := range scopedView.Items {
+		if it.ID == wiSecret || it.Project != "alpha" {
+			t.Errorf("scoped key saw out-of-scope ticket %+v", it)
+		}
+	}
+	if len(scopedView.Projects) != 1 || scopedView.Projects[0] != "alpha" {
+		t.Errorf("scoped key projects = %v, want [alpha]", scopedView.Projects)
 	}
 
 	var carolView api.DashboardWorkItems
@@ -170,6 +194,7 @@ func TestDashboardWorkItems(t *testing.T) {
 func TestDashboardLinks(t *testing.T) {
 	e, alice, bob := mailPeople(t)
 	carolID, carolKey := memberUser(t, e, "carol", "")
+	alphaID := e.adminProjectID(t, "alpha")
 	beta, err := e.admin.CreateProject(core.CreateProjectRequest{Name: "beta"}, bob.user)
 	if err != nil {
 		t.Fatal(err)
@@ -178,8 +203,12 @@ func TestDashboardLinks(t *testing.T) {
 		t.Fatal(err)
 	}
 	carol := newMailHost(t, e, carolID, carolKey, "m-c")
+	bobAlphaKey, err := e.admin.CreateAPIKey(bob.user, "bob-alpha-only", alphaID)
+	if err != nil {
+		t.Fatal(err)
+	}
 
-	base := time.Now().UTC().Truncate(time.Hour)
+	base := time.Now().UTC()
 	from := base.Add(-2 * time.Hour)
 	to := base.Add(2 * time.Hour)
 
@@ -189,6 +218,7 @@ func TestDashboardLinks(t *testing.T) {
 	bob.must(t, "PUT", reportPath, api.AgentsReport{Agents: []api.AgentRow{
 		{ID: "b-main", Projects: []string{"alpha", "beta"}, Name: "SECRET_PRIVATE_MAIN", AutoName: "SECRET_BOB_AUTO", Public: false, Harness: "claude", LastActiveAt: base.Format(time.RFC3339)},
 		{ID: "b-pub", Projects: []string{"alpha", "beta"}, Name: "Bob Public", Public: true, Harness: "codex", LastActiveAt: base.Format(time.RFC3339)},
+		{ID: "b-beta-only", Projects: []string{"beta"}, Name: "SECRET_BETA_STARTER", Public: true, Harness: "pi", LastActiveAt: base.Format(time.RFC3339)},
 	}}, nil)
 	carol.must(t, "PUT", reportPath, api.AgentsReport{Agents: []api.AgentRow{
 		{ID: "c-pub", Projects: []string{"beta"}, Name: "Carol Public", Public: true, Harness: "claude", LastActiveAt: base.Format(time.RFC3339)},
@@ -205,21 +235,58 @@ func TestDashboardLinks(t *testing.T) {
 		}
 	}
 
-	firstReportAt := base.Add(-10 * time.Minute)
+	beforeFirst := time.Now().UTC()
+	firstBatch := api.AgentsReport{Agents: []api.AgentRow{
+		{ID: "b-main", Projects: []string{"alpha", "beta"}, Name: "SECRET_PRIVATE_MAIN", AutoName: "SECRET_BOB_AUTO", Public: false, Harness: "claude", LastActiveAt: base.Format(time.RFC3339)},
+		{ID: "b-pub", Projects: []string{"alpha", "beta"}, Name: "Bob Public", Public: true, Harness: "codex", LastActiveAt: base.Format(time.RFC3339)},
+		{ID: "b-beta-only", Projects: []string{"beta"}, Name: "SECRET_BETA_STARTER", Public: true, Harness: "pi", LastActiveAt: base.Format(time.RFC3339)},
+		{ID: "b-pre", Projects: []string{"alpha"}, Public: true, Harness: "claude", LastActiveAt: base.Format(time.RFC3339),
+			StartedAt: beforeFirst.Add(-30 * time.Minute).Format(time.RFC3339), Starter: "user", Agent: "pre-upgrade", Project: "alpha"},
+	}}
+	bob.must(t, "PUT", reportPath, firstBatch, nil)
+	afterFirst := time.Now().UTC()
+
+	var firstRecorded string
+	if err := e.db.QueryRow(`SELECT recorded_at FROM agent_starts WHERE agent_id='b-pre'`).Scan(&firstRecorded); err != nil {
+		t.Fatal(err)
+	}
+	recTime, err := time.Parse(time.RFC3339Nano, firstRecorded)
+	if err != nil || recTime.Before(beforeFirst) || recTime.After(afterFirst) {
+		t.Fatalf("first recorded_at = %q, want within [%s, %s]", firstRecorded, beforeFirst.Format(time.RFC3339Nano), afterFirst.Format(time.RFC3339Nano))
+	}
+
+	afterSince := afterFirst.Add(time.Second)
 	bobReport := api.AgentsReport{Agents: []api.AgentRow{
 		{ID: "b-main", Projects: []string{"alpha", "beta"}, Name: "SECRET_PRIVATE_MAIN", AutoName: "SECRET_BOB_AUTO", Public: false, Harness: "claude", LastActiveAt: base.Format(time.RFC3339)},
 		{ID: "b-pub", Projects: []string{"alpha", "beta"}, Name: "Bob Public", Public: true, Harness: "codex", LastActiveAt: base.Format(time.RFC3339)},
+		{ID: "b-beta-only", Projects: []string{"beta"}, Name: "SECRET_BETA_STARTER", Public: true, Harness: "pi", LastActiveAt: base.Format(time.RFC3339)},
 		{ID: "b-pre", Projects: []string{"alpha"}, Public: true, Harness: "claude", LastActiveAt: base.Format(time.RFC3339),
-			StartedAt: firstReportAt.Add(-30 * time.Minute).Format(time.RFC3339), Starter: "user", Agent: "pre-upgrade", Project: "alpha"},
+			StartedAt: beforeFirst.Add(-30 * time.Minute).Format(time.RFC3339), Starter: "user", Agent: "pre-upgrade", Project: "alpha"},
 		{ID: "b-priv", Projects: []string{"alpha"}, Name: "SECRET_CHILD_NAME", AutoName: "SECRET_CHILD_AUTO", Public: false, Harness: "claude", LastActiveAt: base.Format(time.RFC3339),
-			StartedAt: firstReportAt.Add(5 * time.Minute).Format(time.RFC3339), Starter: "agent:b-main", Agent: "SECRET_AGENT_NAME", Project: "alpha"},
+			StartedAt: afterSince.Format(time.RFC3339Nano), Starter: "agent:b-main", Agent: "SECRET_AGENT_NAME", Project: "alpha"},
 		{ID: "b-multi", Projects: []string{"alpha", "beta"}, Public: true, Harness: "codex", LastActiveAt: base.Format(time.RFC3339),
-			StartedAt: firstReportAt.Add(6 * time.Minute).Format(time.RFC3339), Starter: "agent:b-pub", Agent: "reviewer"},
+			StartedAt: afterSince.Add(time.Second).Format(time.RFC3339Nano), Starter: "agent:b-pub", Agent: "reviewer"},
+		{ID: "b-cross", Projects: []string{"alpha"}, Public: true, Harness: "claude", LastActiveAt: base.Format(time.RFC3339),
+			StartedAt: afterSince.Add(2 * time.Second).Format(time.RFC3339Nano), Starter: "agent:b-beta-only", Agent: "cross-agent", Project: "alpha"},
+		{ID: "b-beta-start", Projects: []string{"beta"}, Public: true, Harness: "claude", LastActiveAt: base.Format(time.RFC3339),
+			StartedAt: afterSince.Add(3 * time.Second).Format(time.RFC3339Nano), Starter: "user", Agent: "beta-agent", Project: "beta"},
 	}}
-	for range 10 {
+	for range 9 {
 		bob.must(t, "PUT", reportPath, bobReport, nil)
 	}
-	e.sql(t, `UPDATE agent_starts SET recorded_at=?1 WHERE agent_id IN ('b-pre','b-priv','b-multi')`, firstReportAt.Format(time.RFC3339Nano))
+	var afterNine string
+	if err := e.db.QueryRow(`SELECT recorded_at FROM agent_starts WHERE agent_id='b-pre'`).Scan(&afterNine); err != nil {
+		t.Fatal(err)
+	}
+	if afterNine != firstRecorded {
+		t.Fatalf("recorded_at changed after repeat reports: got %q, want %q", afterNine, firstRecorded)
+	}
+
+	carol.must(t, "PUT", reportPath, api.AgentsReport{Agents: []api.AgentRow{
+		{ID: "c-pub", Projects: []string{"beta"}, Name: "Carol Public", Public: true, Harness: "claude", LastActiveAt: base.Format(time.RFC3339)},
+		{ID: "c-beta-start", Projects: []string{"beta"}, Public: true, Harness: "claude", LastActiveAt: base.Format(time.RFC3339),
+			StartedAt: afterSince.Add(4 * time.Second).Format(time.RFC3339Nano), Starter: "user", Agent: "carol-agent", Project: "beta"},
+	}}, nil)
 
 	m1 := alice.writes(t, "agent:a-main", "agent:b-pub", "SECRET_LETTER_BODY_1")
 	m2 := bob.writes(t, "agent:b-pub", m1.ID, "SECRET_LETTER_BODY_2")
@@ -248,6 +315,7 @@ func TestDashboardLinks(t *testing.T) {
 	for _, secret := range []string{
 		"SECRET_AUTO_MAIN", "SECRET_PRIVATE_MAIN", "SECRET_BOB_AUTO",
 		"SECRET_CHILD_NAME", "SECRET_CHILD_AUTO", "SECRET_AGENT_NAME",
+		"SECRET_BETA_STARTER", "b-beta-only", "beta-agent", "carol-agent",
 		"SECRET_LETTER_BODY_1", "SECRET_LETTER_BODY_2", "SECRET_LETTER_BODY_3",
 		"SECRET_CAROL_BODY_1", "SECRET_CAROL_BODY_2", "pre-upgrade",
 	} {
@@ -259,9 +327,19 @@ func TestDashboardLinks(t *testing.T) {
 	var aliceLinks api.DashboardLinks
 	alice.person().must(t, "GET", query, nil, &aliceLinks)
 
-	if len(aliceLinks.Letters) != 1 || aliceLinks.Letters[0].Count != 3 {
-		t.Fatalf("alice letters = %+v, want 1 bucket with count 3", aliceLinks.Letters)
+	aliceLetterTotal := 0
+	for _, l := range aliceLinks.Letters {
+		aliceLetterTotal += l.Count
 	}
+	if aliceLetterTotal != 3 {
+		t.Fatalf("alice letters = %+v (sum %d), want sum 3", aliceLinks.Letters, aliceLetterTotal)
+	}
+	for _, n := range aliceLinks.Nodes {
+		if n.Harness == "pi" {
+			t.Errorf("starter harness from unreadable project leaked: %+v", n)
+		}
+	}
+
 	var bobLinks api.DashboardLinks
 	bob.person().must(t, "GET", query, nil, &bobLinks)
 	totalBobLetters := 0
@@ -272,16 +350,45 @@ func TestDashboardLinks(t *testing.T) {
 		t.Fatalf("bob letters = %+v (sum %d), want sum 5", bobLinks.Letters, totalBobLetters)
 	}
 
+	var bobScoped api.DashboardLinks
+	if code, raw := e.do(t, "GET", query, bobAlphaKey.Plain, nil, &bobScoped); code != http.StatusOK {
+		t.Fatalf("bob scoped links: %d %s", code, raw)
+	}
+	for _, p := range bobScoped.People {
+		if p.ID == carol.user {
+			t.Errorf("scoped key saw out-of-scope person carol: %+v", bobScoped.People)
+		}
+	}
+	for _, st := range bobScoped.Starts {
+		if st.Project == "beta" || st.Person == carol.user {
+			t.Errorf("scoped key saw out-of-scope start %+v", st)
+		}
+	}
+	scopedLetters := 0
+	for _, l := range bobScoped.Letters {
+		if l.A == carol.user || l.B == carol.user {
+			t.Errorf("scoped key saw out-of-scope letter %+v", l)
+		}
+		scopedLetters += l.Count
+	}
+	if scopedLetters != 3 {
+		t.Errorf("scoped key letters sum = %d, want 3", scopedLetters)
+	}
+
 	totalStarts := 0
 	seenMulti := false
+	seenCrossPriv := false
 	for _, st := range aliceLinks.Starts {
 		totalStarts += st.Count
 		if st.Project == "" && st.Count == 1 {
 			seenMulti = true
 		}
+		if st.To == "a:cross-agent" && st.From == "s:priv:"+bob.user {
+			seenCrossPriv = true
+		}
 	}
-	if totalStarts != 2 || !seenMulti {
-		t.Fatalf("alice starts = %+v, want total 2 including one projectless start", aliceLinks.Starts)
+	if totalStarts != 3 || !seenMulti || !seenCrossPriv {
+		t.Fatalf("alice starts = %+v, want total 3 with projectless and folded cross-project starter", aliceLinks.Starts)
 	}
 
 	var bobPerson *api.DashboardPerson
@@ -293,8 +400,8 @@ func TestDashboardLinks(t *testing.T) {
 			t.Fatalf("alice sees carol in people: %+v", aliceLinks.People)
 		}
 	}
-	if bobPerson == nil || bobPerson.Since != firstReportAt.Format(time.RFC3339Nano) {
-		t.Fatalf("bob person = %+v, want since %q", bobPerson, firstReportAt.Format(time.RFC3339Nano))
+	if bobPerson == nil || bobPerson.Since != firstRecorded {
+		t.Fatalf("bob person = %+v, want since %q", bobPerson, firstRecorded)
 	}
 	if bobPerson.Busy == nil || *bobPerson.Busy != 2 {
 		t.Fatalf("bob busy = %v, want 2", bobPerson.Busy)

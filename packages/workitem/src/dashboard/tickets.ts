@@ -3,7 +3,6 @@ import { failureReport, PfRefusal, readFailure, type api, type ReadFailure } fro
 import { keptReads } from '@polyforge/hub';
 import { hubRows, type DefaultHub } from '@polyforge/hub/host';
 import { failure } from '@polyforge/kernel';
-import { isProfile } from '@polyforge/workspace';
 import type { Data, ReadAt } from '../service.ts';
 
 export type TicketsScope = 'mine' | 'team';
@@ -29,10 +28,7 @@ const emptySet: ReadonlySet<string> = new Set();
 type Read<T> = { value: T; failure?: undefined } | { value?: undefined; failure: ReadFailure };
 
 const text = {
-  profile: '请指定有效的 AIHub。',
   unknownProfile: '未找到此 AIHub。',
-  range: '时间范围无效。',
-  scope: '范围无效。',
   registry: '无法读取 AIHub 列表。',
   inactive: (state: string) => `此 AIHub 当前不可用：${state}。`,
   keyRejected: 'AIHub 拒绝了此主机保存的密钥。',
@@ -49,19 +45,13 @@ export function ticketStage(status: string, waitingLocally: boolean): DashTicket
   return 'doing';
 }
 
-function parseMs(raw?: string): number | undefined {
-  if (!raw) return undefined;
-  const ms = Date.parse(raw);
-  return Number.isFinite(ms) ? ms : undefined;
-}
-
 function dashTicketOf(raw: api.DashboardWorkItem, waiting: ReadonlySet<string>): DashTicket {
-  const created = parseMs(raw.created_at) ?? 0;
-  const updated = parseMs(raw.updated_at) ?? created;
-  const lastEvent = parseMs(raw.last_event_at);
+  const created = Date.parse(raw.created_at);
+  const updated = Date.parse(raw.updated_at);
+  const lastEvent = raw.last_event_at ? Date.parse(raw.last_event_at) : undefined;
   const moved = lastEvent !== undefined && lastEvent > updated ? lastEvent : updated;
-  const started = parseMs(raw.started_at);
-  const closed = parseMs(raw.closed_at);
+  const started = raw.started_at ? Date.parse(raw.started_at) : undefined;
+  const closed = raw.closed_at ? Date.parse(raw.closed_at) : undefined;
   return {
     id: raw.id,
     slug: raw.slug,
@@ -111,7 +101,10 @@ export function createDashboardTickets({ source, cwd, builtin, now = Date.now }:
       try {
         return { value: await source.registry() };
       } catch (error) {
-        return { failure: readFailure('AIHub 列表', '读取 AIHub 列表', 'cell list', { cwd }, keptMs, error, 'AIHub 列表（profiles）') };
+        const problem = readFailure(
+          'AIHub 列表', '读取 AIHub 列表', 'cell list', { cwd }, keptMs, error, 'AIHub 列表（profiles）',
+        );
+        return { failure: problem };
       }
     });
     const defaultHub = profile === 'default' && builtin ? await builtin() : undefined;
@@ -127,10 +120,6 @@ export function createDashboardTickets({ source, cwd, builtin, now = Date.now }:
 
   return async function readTickets(input: TicketsQuery, verify?: () => void): Promise<TicketsReply> {
     const { profile, from, to, before, scope } = input;
-    if (!isProfile(profile)) throw failure(400, text.profile);
-    if (!Number.isFinite(from) || !Number.isFinite(to) || to < from) throw failure(400, text.range);
-    if (before !== undefined && !Number.isFinite(before)) throw failure(400, text.range);
-    if (scope !== 'mine' && scope !== 'team') throw failure(400, text.scope);
     verify?.();
 
     const targetIssue = await resolveTarget(profile, verify);
@@ -143,13 +132,20 @@ export function createDashboardTickets({ source, cwd, builtin, now = Date.now }:
     if (before !== undefined) params.before = new Date(before).toISOString();
     if (scope === 'mine') params.mine = 'any';
 
+    const readWorkItems = async (): Promise<Read<api.DashboardWorkItems>> => {
+      const target = at(profile);
+      const result = await source.workItems(target, params);
+      if (result instanceof PfRefusal) {
+        const problem = readFailure(
+          '工单统计', '读取工单统计', 'dashboard work-items', target, readTimeoutMs, result, '工单统计',
+        );
+        return { failure: problem };
+      }
+      return { value: result };
+    };
+
     const [read, waiting] = await Promise.all([
-      shared(['dashboard work-items', profile, params], keptMs, async (): Promise<Read<api.DashboardWorkItems>> => {
-        const result = await source.workItems(at(profile), params);
-        return result instanceof PfRefusal
-          ? { failure: readFailure('工单统计', '读取工单统计', 'dashboard work-items', at(profile), readTimeoutMs, result, '工单统计') }
-          : { value: result };
-      }),
+      shared(['dashboard work-items', profile, params], keptMs, readWorkItems),
       source.waiting ? source.waiting(profile) : emptySet,
     ]);
     verify?.();
