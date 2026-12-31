@@ -22,6 +22,7 @@ import type {
   HubTicketsSlice,
   ReadSlice,
 } from '../src/workitem/dashboard/board.ts';
+import { HostError } from '../src/kit/host-login.ts';
 import { timeRange } from '../src/workitem/dashboard/charts/buckets.ts';
 import { buildOverviewModel, collectAlerts, openTicketsAt } from '../src/workitem/dashboard/pages/overview-data.ts';
 
@@ -412,5 +413,5 @@ test('activeBefore counts tickets open at filter.from, waiting tickets with work
     waitingSessions: [],
   });
   assert.equal(halfRead({ reading: true }).ticketsPending, true);
-  assert.equal(halfRead({ error: { status: 503, message: '连不上' } }).ticketsPending, false);
+  assert.equal(halfRead({ error: new HostError('连不上') }).ticketsPending, false);
 });
