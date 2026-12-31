@@ -304,9 +304,9 @@
 .shell-polyforge-card .shell-rail-links { padding-bottom: 0; margin-bottom: 0; border-bottom: 0; }
 .shell-rail-links .shell-button { padding-inline-start: 15px; }
 .app-shell[data-phone] .shell-polyforge-card { margin-bottom: 0; padding-block: 2px; }
-.app-shell[data-phone] .shell-rail-links { display: flex; flex-wrap: wrap; gap: 0; }
-.app-shell[data-phone] .shell-rail-links .shell-button { flex: 1 0 clamp(20%, (3em + 8px - 20%) * 999, 33%); flex-direction: column;
-  justify-content: center; gap: 2px; min-height: 44px; padding: 4px 0; line-height: 1.2; white-space: nowrap; }
+.shell-card-title { padding: 4px 6px 0; }
+.app-shell[data-phone] .shell-rail-links { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; }
+.app-shell[data-phone] .shell-rail-links .shell-button { flex-direction: column; justify-content: center; gap: 2px; min-height: 44px; padding: 4px 0; line-height: 1.2; white-space: nowrap; }
 :is(.shell-workspace, .shell-directory-section .shell-directory, .shell-deleted-section .shell-directory) > .shell-directory-head > .shell-directory-toggle {
   padding-inline-start: 15px; }
 .shell-workspace > .shell-directory-rows { margin-inline-start: 17px; }

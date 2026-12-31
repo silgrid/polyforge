@@ -1,0 +1,29 @@
+import type { SkillChange, SkillDraft, SkillsReply, Versions } from '@polyforge/contract';
+import { hostJson } from '@polyforge/ui/kit/browser';
+import { createDraftStore, useDraftStore } from '../versions/draft-store.ts';
+import { createHeldTexts } from '../versions/held-texts.ts';
+
+export type SkillText = { text: string };
+export type ChangeSkill = ReturnType<typeof useSkills>['change'];
+
+const path = '/api/settings/skills';
+const none: SkillsReply = { skills: [], drafts: [] };
+
+export const skillTexts = createHeldTexts<SkillDraft, 'text'>(({ text }) => text);
+export const skillTextUnsaved = skillTexts.anyUnsaved;
+
+const store = createDraftStore<SkillsReply, SkillChange>({
+  none,
+  read: () => hostJson(path) as Promise<SkillsReply>,
+  change: input => hostJson(path, { method: 'POST', body: input }) as Promise<SkillsReply>,
+  rows: ({ skills }) => skills,
+  shown: ({ drafts }) => skillTexts.dropReplaced(drafts),
+});
+
+export function useSkills() {
+  const { reply, ...rest } = useDraftStore(store, store.snapshot());
+  return { ...reply, ...rest };
+}
+
+export const readVersions = (id: string, signal: AbortSignal) =>
+  hostJson(`${path}/${encodeURIComponent(id)}/versions`, { signal }) as Promise<Versions<SkillText>>;

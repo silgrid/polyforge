@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { mkdirSync, rmSync, statSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { object as record, type Agent, type AgentDraft, type AgentPicks, type AgentsReply, type AgentText } from '@polyforge/contract';
@@ -9,7 +9,8 @@ import { readHandoverSettings } from '@polyforge/settings/host';
 import { AGENT_DRAFT_RULES } from './adapters/session-rules.ts';
 import { agentFields, editOf, liaisonAgent, officialOf, refuseFixed, sameText, textOf, type AgentContent, type createAgents } from './agents.ts';
 import { createDraftChats } from './draft-chat.ts';
-import { skillAuthoring } from './skill-drafts.ts';
+import { draftNamed, namesIn, textIn } from './draft-files.ts';
+import { skillAuthoring, skillDraftRoot } from './skill-drafts.ts';
 import type { Harness, Session, SessionStore } from './store.ts';
 
 type Settings = Omit<AgentContent, 'id' | 'prompt'>;
@@ -22,7 +23,7 @@ const files = { prompt: 'prompt.md', settings: 'agent.json', base: 'base.json' }
 const rootsIn = (state: string) => ({ own: join(state, 'agent-drafts'), builtin: join(state, 'builtin-drafts') });
 
 export function agentDraftRoot(state: string, cwd: string): string | undefined {
-  for (const root of [...Object.values(rootsIn(state)), join(state, 'skill-drafts')]) {
+  for (const root of [...Object.values(rootsIn(state)), skillDraftRoot(state)]) {
     const [id] = relative(root, cwd).split(sep);
     if (id && id !== '..') return join(root, id);
   }
@@ -93,30 +94,11 @@ export function createAgentDrafts<Principal>({ state, agents, store, start, arch
   const roots = rootsIn(state);
   const home = (id: string) => join(officialOf(id) ? roots.builtin : roots.own, id);
 
-  function idsIn(root: string): string[] {
-    try { return readdirSync(root); }
-    catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
-      throw error;
-    }
-  }
-  const ids = () => [...idsIn(roots.own), ...idsIn(roots.builtin)];
-
-  function dir(id: unknown): string {
-    const found = ids().find(name => name === id);
-    if (!found) throw failure(404, '这份草稿已经不在了。');
-    return home(found);
-  }
-
+  const ids = () => [...namesIn(roots.own), ...namesIn(roots.builtin)];
+  const dir = (id: unknown) => home(draftNamed(id, ids()));
   const draftChats = createDraftChats<Principal>({ store, home, dir, authoring, start, archive, restore, erase });
 
-  function text(id: string, name: string): string | undefined {
-    try { return readFileSync(join(home(id), name), 'utf8'); }
-    catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
-      throw error;
-    }
-  }
+  const text = (id: string, name: string) => textIn(join(home(id), name));
 
   function baseOf(id: string): Base | undefined {
     const base = text(id, files.base);

@@ -53,7 +53,7 @@ import { sendQueue } from '@polyforge/ui/session/model';
 export type HandedLetter = Pick<ComposerState, 'mentions'>;
 type ShellDialog = 'connect' | 'choose' | 'workstation' | 'workspace-add' | 'preview';
 const panelKeys = { conversation: 'conversationPanel', memory: 'memoryPanel', 'work-items': 'workItemsPanel', workflows: 'workflowsPanel',
-  agents: 'agentsPanel', aihub: 'dashboardPanel' } as const satisfies
+  agents: 'agentsPanel', skills: 'skillsPanel', aihub: 'dashboardPanel' } as const satisfies
   Record<CenterPage, keyof ClientState>;
 
 type Drawer = SidePanelChoice;
@@ -195,7 +195,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   const webTabOpeners = useRef(new Map<string, string>());
   const drawers: Partial<Record<CenterPage, Drawer>> = {
     conversation: clientState.conversationPanel, memory: clientState.memoryPanel, 'work-items': clientState.workItemsPanel,
-    workflows: clientState.workflowsPanel, agents: clientState.agentsPanel, aihub: clientState.dashboardPanel,
+    workflows: clientState.workflowsPanel, agents: clientState.agentsPanel, skills: clientState.skillsPanel, aihub: clientState.dashboardPanel,
   };
   const [centerPage, setCenterPage] = useState<CenterPage>(reloadPlace?.page ?? 'conversation');
   useReloadPlace({ page: centerPage, ...(settings && { settings: { page: settingsShown } }), ...(terminalOpen && { terminal: true }) });
@@ -299,12 +299,12 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   const workItemsOpen = centerPage === 'work-items';
   const workflowsOpen = centerPage === 'workflows';
   const agentsOpen = centerPage === 'agents';
+  const skillsOpen = centerPage === 'skills';
   const aihubOpen = centerPage === 'aihub';
   const conversationPanel = drawers.conversation ?? (viewport > 1000 ? 'jobs' : 'closed');
   const savedPanel: Drawer = onConversationPage ? conversationPanel
     : memoryOpen ? drawers.memory ?? (viewport > 1000 && conversationPanel !== 'jobs' ? conversationPanel : 'closed')
-      : workItemsOpen ? drawers['work-items'] ?? 'closed' : workflowsOpen ? drawers.workflows ?? 'closed'
-        : agentsOpen ? drawers.agents ?? 'closed' : drawers.aihub ?? 'closed';
+      : drawers[centerPage] ?? 'closed';
   const panel = phoneShell() ? phonePanel : phone && savedPanel === 'debug' ? 'closed' : savedPanel;
   const panelOpen = panel !== 'closed';
   const butlers = useButlers(Boolean(connection));
@@ -433,6 +433,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   const generalOpen = generalExpanded || Boolean(term);
   const workspacesOpen = workspacesExpanded || Boolean(term);
   const polyforgeOpen = !clientState.polyforgeFolded;
+  const abilitiesOpen = !clientState.abilitiesFolded;
   const deletedOpen = !clientState.deletedWorkspacesFolded || Boolean(term);
   const station = hosts?.current?.name ?? appHostList?.find(row => row.current)?.name ?? stationLabel(origin);
   const localStation = hosts?.current ? hosts.current.local : origin === LOCAL_ORIGIN;
@@ -769,6 +770,11 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     setCenterPage('agents');
   }
 
+  function showSkills() {
+    setMobileNav(false);
+    setCenterPage('skills');
+  }
+
   function showDashboard() {
     setMobileNav(false);
     setCenterPage('aihub');
@@ -902,12 +908,12 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   return { restoring, layout, filter, setFilter, dialog, erasure, archiving, setShowArchived, settings, phone, clientState, clientStore,
     generalExpanded, setGeneralExpanded, workspacesExpanded, setWorkspacesExpanded, showFilter, setShowFilter, listError,
     refreshing, mobileNav, filterInput, connection, loadWorkspaces, onConversationPage, memoryOpen, workItemsOpen,
-    workflowsOpen, agentsOpen, agentsClient, aihubOpen, railFolded, foldRail, railTitle, workspaceState, workspaceIndex, removedWorkspaceTitle, root,
+    workflowsOpen, agentsOpen, skillsOpen, agentsClient, aihubOpen, railFolded, foldRail, railTitle, workspaceState, workspaceIndex, removedWorkspaceTitle, root,
     listed, selected, session, sessionPlace, filteredCount, agedCount, term, activity,
     archivedGroups, archivedCount, archiveOpen, directoryRows, deletedRows, generalRows, agentRows, dutyRows, workspaceGroups, openGroup, agentsExpanded, railActivity, railPlace,
-    generalOpen, workspacesOpen, polyforgeOpen, deletedOpen, shownCount, workstationSettings, sessionTitle,
+    generalOpen, workspacesOpen, polyforgeOpen, abilitiesOpen, deletedOpen, shownCount, workstationSettings, sessionTitle,
     canCreate, open, openWorkspaceAdd, configureWorkspace, openSettings, showMemory, showWorkItems, showWorkflows,
-    showAgents, showDashboard, showPreview, setPreviewOrigin, webTabs, openWebTab, toggleGroup, openSession, renameSession,
+    showAgents, showSkills, showDashboard, showPreview, setPreviewOrigin, webTabs, openWebTab, toggleGroup, openSession, renameSession,
     askArchive, setArchived, archiveSession, publishSession, pinSession, reload, pulledRefresh, listPull, newSession,
     sessionFor, transport, origin, hosts, connected, adoptWorkspaces,
     setSettings, setSettingsShown, theme, preferences, setJobsRevision, currentConnectionKey, harnessSetup, claude,

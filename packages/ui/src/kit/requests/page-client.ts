@@ -327,9 +327,13 @@ export class PageClient {
       ...(agent === undefined ? { blank: true } : { agent: agent as Session['agent'] }), ...(onDuty === true && { onDuty }), ...(existing === true && { existing }) };
   }
 
-  async agentDraftSession(draft: string): Promise<Session> {
+  agentDraftSession(draft: string): Promise<Session> { return this.editingSession({ draft }); }
+
+  skillDraftSession(skill: string): Promise<Session> { return this.editingSession({ skill }); }
+
+  private async editingSession(subject: { draft: string } | { skill: string }): Promise<Session> {
     try {
-      const response = await this.json(pageAgent.create, { body: { type: 'ensure_session', draft } }) as { sessionId: string; harness: Harness; cwd: string };
+      const response = await this.json(pageAgent.create, { body: { type: 'ensure_session', ...subject } }) as { sessionId: string; harness: Harness; cwd: string };
       return { id: response.sessionId, harness: response.harness, cwd: response.cwd, title: '', archived: false, workspace: null, general: false };
     } catch (error) { throw workspaceRefusal(error); }
   }

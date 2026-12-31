@@ -1,0 +1,14 @@
+.skills-cols { display: grid; grid-template-columns: minmax(0, 1fr) 340px; grid-template-rows: auto 1fr; gap: 14px 16px; align-items: start; min-width: 0; }
+.skills-cols > * { grid-column: 2; }
+.skills-cols > .skills-body { grid-area: 1 / 1 / 3 / 2; }
+.skills-body > .folded-markdown { --folded-height: 460px; }
+.agents-layout .skills-body .session-markdown :is(h2, h3) { margin: 10px 0 2px; color: var(--text); font-size: calc(14px * var(--pf-ui-scale, 1)); }
+.skills-when > p { margin: 0; padding: 10px 14px; font-size: calc(13px * var(--pf-ui-scale, 1)); line-height: 1.6; overflow-wrap: anywhere; }
+.skills-note { margin: 0; padding: 8px 14px; border-radius: var(--r12); background: var(--sub); font-size: calc(13px * var(--pf-ui-scale, 1)); line-height: 1.6; overflow-wrap: anywhere; }
+.agents-list > .agents-note { font-size: calc(13px * var(--pf-ui-scale, 1)); }
+.agents-detail.pf-inline-scope .skills-text > textarea.agents-prompt { min-height: 14lh; max-height: none; }
+@container agent (max-width: 719px) {
+  .skills-cols { grid-template-columns: minmax(0, 1fr); }
+  .skills-cols > *, .skills-cols > .skills-body { grid-area: auto; }
+  .skills-body > .folded-markdown { --folded-height: 260px; }
+}

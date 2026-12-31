@@ -686,8 +686,8 @@ export function createPages(options: SessionOptions, store: SessionStore,
       }
       case 'handover': {
         const { text, harness = session.harness } = input;
+        if (session.kind || editsDraft(session)) throw refused(400, '此会话不能交接。', { accepted: false });
         if (text === undefined) { auto.start(session); return { success: true }; }
-        if (session.kind) throw refused(400, '此会话不能交接。', { accepted: false });
         if (!messageText(text) || !text.trim() || !isHarness(harness)) throw refused(400, '交接说明是空的或太长，或没有这个 Harness。', { accepted: false });
         const pending = auto.own(session, text, harness);
         options.onFork?.(pending);

@@ -54,6 +54,7 @@ test('only known, valid saved values are taken', () => {
   });
   assert.deepEqual(decodeClientState({ conversationPanel: 'debug', memoryPanel: 'debug' }), { conversationPanel: 'debug', memoryPanel: 'debug' });
   assert.deepEqual(decodeClientState({ agentsPanel: 'files' }), { agentsPanel: 'files' });
+  assert.deepEqual(decodeClientState({ skillsPanel: 'files' }), { skillsPanel: 'files' });
   assert.deepEqual(decodeClientState({ dataWorkspace: 'relative', sessionRecentDays: 400, showFilteredSessions: 'yes' }), {});
   assert.deepEqual(decodeClientState({ sessionRecentDays: 1.5 }), {});
   assert.deepEqual(decodeClientState({ fileTreeWidth: 240, fileTreeHidden: true }), { fileTreeWidth: 240, fileTreeHidden: true });
@@ -66,6 +67,8 @@ test('only known, valid saved values are taken', () => {
   assert.deepEqual(decodeClientState({ polyforgeFolded: true }), { polyforgeFolded: true });
   assert.deepEqual(decodeClientState({ polyforgeFolded: false }), { polyforgeFolded: false });
   assert.deepEqual(decodeClientState({ polyforgeFolded: 'yes' }), {});
+  assert.deepEqual(decodeClientState({ abilitiesFolded: true }), { abilitiesFolded: true });
+  assert.deepEqual(decodeClientState({ abilitiesFolded: 'yes' }), {});
   assert.deepEqual(decodeClientState({ agentsFolded: true }), { agentsFolded: true });
   assert.deepEqual(decodeClientState({ agentsFolded: 'yes' }), {});
   assert.deepEqual(decodeClientState({ sessionRecentDays: 0 }), { sessionRecentDays: 0 });

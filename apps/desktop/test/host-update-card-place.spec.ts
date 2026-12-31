@@ -17,7 +17,6 @@ test('the update card floats at the foot of a full list and leaves its last row 
   await expect(offer(page)).toBeVisible(slow);
   await expect(rail(page).getByRole('button', { name: '已归档 1', exact: true })).toBeVisible();
   expect((await expectAtRailFoot(page)).length, 'the list runs on under the card').toBeGreaterThan(0);
-  const listed = (await page.locator('.shell-session-list').boundingBox())!;
   if (shots) await page.screenshot({ path: `${shots}/full-list-1440.png`, animations: 'disabled' });
 
   await width(page).press('Home');
@@ -36,9 +35,11 @@ test('the update card floats at the foot of a full list and leaves its last row 
   }
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   if (shots) await page.screenshot({ path: `${shots}/left-sidebar-176-max-font.png`, animations: 'disabled' });
+  const list = page.locator('.shell-session-list');
+  const under = (await list.boundingBox())!.height;
   await offer(page).getByRole('button', { name: '稍后', exact: true }).click();
   await expect(card(page)).toHaveCount(0);
-  expect((await page.locator('.shell-session-list').boundingBox())!.height, 'the card took nothing of the list').toBeGreaterThan(listed.height - 75);
+  expect((await list.boundingBox())!.height, 'the card took nothing of the list').toBe(under);
 });
 
 test('with a short list the card is still at the sidebar\'s foot', async ({ page }) => {

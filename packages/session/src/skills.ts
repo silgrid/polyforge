@@ -1,63 +1,59 @@
 import { mkdirSync, readFileSync, rmSync } from 'node:fs';
-import { basename, dirname, join, relative } from 'node:path';
-import { object as record, type Agent, type Skill, type SkillDraft, type SkillsReply, type Versions as VersionReply } from '@polyforge/contract';
+import { dirname, join } from 'node:path';
+import { object as record, type Agent, type Skill, type SkillsReply, type Versions as VersionReply } from '@polyforge/contract';
 import { failure } from '@polyforge/kernel';
 import { writeFileAtomic } from '@polyforge/settings';
 import { createDraftChats } from './draft-chat.ts';
-import { linkSessionSkills, type SkillLink } from './session-skills.ts';
-import { draftIds, openDraft, readDraftBase, readDraftText, removeDraft, skillAuthoring, skillDraftDir, writeDraftText, type SkillBase } from './skill-drafts.ts';
+import { textIn } from './draft-files.ts';
+import { linkSessionSkills, skillProblems, type SkillLink, type SkillProblem } from './session-skills.ts';
+import { createSkillDrafts, skillAuthoring } from './skill-drafts.ts';
 import type { Harness, SessionStore } from './store.ts';
-import { createVersions, linesBetween, type Versions as KeptVersions } from './versions.ts';
+import { createVersions, linesBetween, type Versions } from './versions.ts';
 
 type SkillText = { text: string };
-type Saved = Record<string, KeptVersions<SkillText>>;
+type Kept = Versions<SkillText>;
+type Saved = Record<string, Kept>;
 type CatalogEntry = { id: string; name: string; note: string; fixed?: string };
-type Official = { header: string; body: string; when: string };
+type Shipped = CatalogEntry & { header: string; body: string; when: string };
 
 const catalog: readonly CatalogEntry[] = [
-  { id: 'ticket-talk', name: '聊票', note: '把一个想法或工单聊清楚，写成带验收的方案' },
-  { id: 'output-format', name: '回复格式', note: '规定会话怎么把结果说给用户听' },
-  { id: 'lane-authoring', name: '写工作流', note: '新建、修改、校验和试跑工作流车道' },
-  { id: 'agent-authoring', name: '写智能体', note: '和用户聊清楚，写好智能体的提示词和设置' },
-  { id: 'project-onboarding', name: '接入项目', note: '给代码仓库配好工作流要跑的检查' },
-  { id: 'polyforge', name: '用 Polyforge', note: '把用户的话路由到对的 pf 命令',
-    fixed: '这是主机的路由技能：pf 命令和主机行为按它来，改坏了会话会认错命令，所以只能看。' },
-  { id: 'polyforge-feedback', name: '反馈问题', note: '收集信息和日志，把问题或建议反馈给维护者',
-    fixed: '反馈要和主机、polyforge-feedback 的格式对得上，改坏了提不出可用的报告，所以只能看。' },
+  { id: 'ticket-talk', name: '聊票', note: '把想法聊清楚，写成工单' },
+  { id: 'output-format', name: '回复格式', note: 'AI 给你的回复写成什么样' },
+  { id: 'lane-authoring', name: '写工作流', note: '新建、修改和试跑工作流' },
+  { id: 'agent-authoring', name: '写智能体', note: '聊清楚要它做什么，写好提示词' },
+  { id: 'project-onboarding', name: '接入项目', note: '给仓库配好每张票要跑的检查' },
+  { id: 'polyforge', name: '用 Polyforge', note: '教 AI 用 pf 命令',
+    fixed: '不能改：它教 AI 用 pf 命令，要和主机的版本对得上，改了 AI 会跑错命令。' },
+  { id: 'polyforge-feedback', name: '反馈问题', note: '把 Polyforge 的问题提给维护者',
+    fixed: '不能改：它会把内容发到公开的地方，去掉私人信息、先给你看这几步不能少。' },
 ];
 
-function splitSkill(raw: string): { header: string; body: string } {
-  const match = /^---\n[\s\S]*?\n---\n/.exec(raw);
-  if (!match) return { header: '', body: raw };
-  const header = match[0];
-  const rest = raw.slice(header.length);
-  return { header, body: rest.startsWith('\n') ? rest.slice(1) : rest };
-}
+const { addVersion, versionText, withOfficial, versionsReply } = createVersions<SkillText>({
+  pick: ({ text }) => ({ text }),
+  changes: (before, after) => before.text === after.text ? [] : [{ part: 'text', lines: linesBetween(before.text, after.text) }],
+});
 
 function descriptionOf(header: string): string {
-  const raw = /^description:\s*(.*)$/m.exec(header)?.[1]?.trim() ?? '';
-  if (raw.startsWith('"') && raw.endsWith('"')) {
-    try { return JSON.parse(raw) as string; }
-    catch { return raw.slice(1, -1); }
-  }
-  if (raw.startsWith("'") && raw.endsWith("'")) return raw.slice(1, -1).replaceAll("''", "'");
-  return raw;
+  const written = /^description: *(.*)$/m.exec(header)?.[1] ?? '';
+  return written.startsWith('"') ? JSON.parse(written) : written;
 }
 
-const renderSkill = (header: string, text: string) => header ? `${header}\n${text}` : text;
-
-function checkedBody(value: unknown): string {
-  if (typeof value !== 'string' || !value.trim() || Array.from(value).length > 20_000) throw failure(400, '正文须有 1 到 20000 个字。');
-  return value;
+function shippedIn(root: string): Shipped[] {
+  return catalog.flatMap(entry => {
+    let raw = '';
+    try { raw = readFileSync(join(root, entry.id, 'SKILL.md'), 'utf8'); } catch {}
+    const [, header, body] = /^(---\n.*?\n---\n)\n?(.*)$/s.exec(raw) ?? [];
+    if (header === undefined || body === undefined) return [];
+    return [{ ...entry, header, body, when: descriptionOf(header) }];
+  });
 }
 
-function standing(text: string, base: SkillBase | undefined, present: string, version: string | undefined) {
-  if (text === present || (base && text === base.text)) return { untouched: true as const };
-  const began = base && base.version === version && base.text === present;
-  return began ? {} : { moved: true as const };
+function inUse(kept: Kept): { text: string; version?: string } {
+  const { text } = kept.using ? versionText(kept, kept.using) : kept.official!;
+  return { text, version: kept.using };
 }
 
-export function createSkills<Principal>({ state, skill, home, store, start, archive, restore, erase }: {
+export function createSkills<Principal>({ state, skill, home = '', store, start, archive, restore, erase }: {
   state: string;
   skill?: string;
   home?: string;
@@ -68,22 +64,23 @@ export function createSkills<Principal>({ state, skill, home, store, start, arch
   erase(principal: Principal, id: string): Promise<unknown>;
 }) {
   const file = join(state, 'skills.json');
-  const officialRoot = skill ? dirname(skill) : undefined;
-  const skillVersions = createVersions<SkillText>({
-    pick: ({ text }) => ({ text }),
-    changes: (before, after) => before.text === after.text ? [] : [{ part: 'text', lines: linesBetween(before.text, after.text) }],
-  });
-  const { addVersion, versionText, withOfficial, versionsReply } = skillVersions;
+  const shipped = skill && home ? shippedIn(dirname(skill)) : [];
+  const drafts = createSkillDrafts(state);
+  const chats = createDraftChats<Principal>({ store, home: drafts.home, dir: drafts.dir, authoring: skillAuthoring, start, archive, restore, erase });
+  let links: SkillLink[] = [];
 
   function readSaved(): Saved {
     try {
-      const raw = record(JSON.parse(readFileSync(file, 'utf8')));
-      if (!raw) throw new Error('not an object');
-      return raw as Saved;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return {};
-      throw failure(500, `技能的设置读不出来，没有改动它：${file}`);
-    }
+      const saved = record(JSON.parse(textIn(file) ?? '{}'));
+      if (saved) return saved as Saved;
+    } catch {}
+    throw failure(500, `技能的设置读不出来，没有改动它：${file}`);
+  }
+
+  function load(): Saved {
+    const saved = readSaved();
+    for (const { id, body } of shipped) saved[id] = withOfficial(saved[id] ?? {}, { text: body });
+    return saved;
   }
 
   function write(saved: Saved): void {
@@ -91,235 +88,125 @@ export function createSkills<Principal>({ state, skill, home, store, start, arch
     catch { throw failure(503, '无法保存技能。'); }
   }
 
-  function officialOf(id: string): Official | undefined {
-    if (!officialRoot) return undefined;
-    let raw: string;
-    try { raw = readFileSync(join(officialRoot, id, 'SKILL.md'), 'utf8'); }
-    catch { return undefined; }
-    const { header, body } = splitSkill(raw);
-    return { header, body, when: descriptionOf(header) };
-  }
-
-  function load(): Saved {
-    const saved = readSaved();
-    const present: Saved = {};
-    for (const entry of catalog) {
-      const official = officialOf(entry.id);
-      if (!official) continue;
-      present[entry.id] = withOfficial(saved[entry.id] ?? {}, { text: official.body });
+  async function apply(saved: Saved): Promise<void> {
+    write(saved);
+    for (const { id, header } of shipped) {
+      const dir = join(state, 'skills', id);
+      const { text, version } = inUse(saved[id]!);
+      if (version) {
+        mkdirSync(dir, { recursive: true, mode: 0o700 });
+        writeFileAtomic(join(dir, 'SKILL.md'), `${header}\n${text}`);
+      } else {
+        rmSync(dir, { recursive: true, force: true });
+      }
     }
-    return present;
-  }
-
-  function entryOf(id: unknown): { entry: CatalogEntry; official: Official } {
-    const entry = catalog.find(row => row.id === id);
-    const official = entry && officialOf(entry.id);
-    if (!entry || !official) throw failure(404, '没有这个技能。');
-    return { entry, official };
-  }
-
-  function currentText(kept: KeptVersions<SkillText>, official: Official): string {
-    return kept.using ? versionText(kept, kept.using).text : official.body;
-  }
-
-  function draftDir(id: unknown): string {
-    const found = draftIds(state).find(name => name === id);
-    if (!found) throw failure(404, '这份草稿已经不在了。');
-    return skillDraftDir(state, found);
-  }
-
-  function shownPath(target: string): string {
-    if (!home) return target;
-    const rel = relative(home, target);
-    return rel.startsWith('..') ? target : `~/${rel}`;
-  }
-
-  function draftOf(id: string, saved: Saved): SkillDraft {
-    const { official } = entryOf(id);
-    const kept = saved[id]!;
-    const text = readDraftText(state, id) ?? '';
-    const base = readDraftBase(state, id);
-    const present = currentText(kept, official);
-    const { untouched, moved } = standing(text, base, present, kept.using);
-    return { id, text, ...(untouched && { untouched }), ...(moved && { moved }) };
-  }
-
-  function listDrafts(saved: Saved): SkillDraft[] {
-    const present = new Set(draftIds(state));
-    return catalog.filter(entry => present.has(entry.id) && saved[entry.id]).map(entry => draftOf(entry.id, saved));
-  }
-
-  let latestLinks: SkillLink[] = [];
-
-  function read(): SkillsReply {
-    const saved = load();
-    const skills: Skill[] = [];
-    for (const entry of catalog) {
-      const official = officialOf(entry.id);
-      if (!official) continue;
-      const kept = saved[entry.id]!;
-      const links = latestLinks.filter(link => basename(link.target) === entry.id);
-      const places = links.filter(link => link.outcome === 'kept').map(link => shownPath(link.target));
-      const unlinked = links.filter(link => link.outcome === 'failed')
-        .map(link => ({ place: shownPath(link.target), why: link.why ?? '链接没换成' }));
-      skills.push({
-        id: entry.id, name: entry.name, note: entry.note, when: official.when, text: currentText(kept, official),
-        ...(kept.using && { version: kept.using }),
-        ...(kept.seen && { news: true as const }),
-        ...(entry.fixed && { fixed: entry.fixed }),
-        ...(places.length && { places }),
-        ...(unlinked.length && { unlinked }),
-      });
-    }
-    return { skills, drafts: listDrafts(saved) };
-  }
-
-  function writeLocal(id: string, header: string, text: string): void {
-    const dir = join(state, 'skills', id);
-    mkdirSync(dir, { recursive: true, mode: 0o700 });
-    writeFileAtomic(join(dir, 'SKILL.md'), renderSkill(header, text));
-  }
-
-  function removeLocal(id: string): void {
-    rmSync(join(state, 'skills', id), { recursive: true, force: true });
-  }
-
-  function writeLocals(saved: Saved): void {
-    for (const entry of catalog) {
-      const kept = saved[entry.id];
-      if (!kept?.using) { removeLocal(entry.id); continue; }
-      const official = officialOf(entry.id);
-      if (!official) continue;
-      writeLocal(entry.id, official.header, versionText(kept, kept.using).text);
-    }
-  }
-
-  async function relink(saved: Saved): Promise<void> {
-    if (!skill || !home) { latestLinks = []; return; }
-    const local: Record<string, string | undefined> = {};
-    for (const entry of catalog) if (saved[entry.id]?.using) local[entry.id] = join(state, 'skills', entry.id);
-    latestLinks = await linkSessionSkills({ skill, home, state, local });
+    const changed = Object.keys(saved).filter(id => saved[id]!.using);
+    links = await linkSessionSkills({ skill: skill!, home, state, changed });
   }
 
   let tail: Promise<unknown> = Promise.resolve();
-  function serial<T>(task: () => Promise<T> | T): Promise<T> {
+  function serial<T>(task: () => Promise<T>): Promise<T> {
     const next = tail.then(task);
     tail = next.catch(() => undefined);
     return next;
   }
 
-  async function settleOnce(): Promise<void> {
-    if (!skill) { latestLinks = []; return; }
+  const settled = serial(async () => {
+    if (shipped.length) await apply(load());
+  }).catch(() => undefined);
+
+  function shippedOf(id: unknown): Shipped {
+    const found = shipped.find(entry => entry.id === id);
+    if (!found) throw failure(404, '没有这个技能。');
+    return found;
+  }
+
+  function read(): SkillsReply {
     const saved = load();
-    write(saved);
-    writeLocals(saved);
-    await relink(saved);
-  }
-  const ready = serial(settleOnce).catch(() => undefined);
-
-  const draftChats = createDraftChats<Principal>({ store, home: id => skillDraftDir(state, id), dir: draftDir,
-    authoring: skillAuthoring, start, archive, restore, erase });
-
-  function open(id: unknown): string {
-    const { entry, official } = entryOf(id);
-    if (entry.fixed) throw failure(409, entry.fixed);
-    if (draftIds(state).includes(entry.id)) return entry.id;
-    const kept = load()[entry.id]!;
-    openDraft(state, entry.id, { text: currentText(kept, official), ...(kept.using && { version: kept.using }) });
-    return entry.id;
-  }
-
-  function complete(id: unknown, anyway: unknown): { entry: CatalogEntry; text: string } {
-    const { entry, official } = entryOf(id);
-    if (entry.fixed) throw failure(409, entry.fixed);
-    draftDir(id);
-    const kept = load()[entry.id]!;
-    const present = currentText(kept, official);
-    const text = readDraftText(state, entry.id) ?? '';
-    const { moved } = standing(text, readDraftBase(state, entry.id), present, kept.using);
-    if (moved && anyway !== true) throw failure(409, '开始编辑以后，在用的内容换过了，没有保存。');
-    return { entry, text: checkedBody(text) };
+    const problems = skillProblems(links, home);
+    const skills = shipped.map(({ id, name, note, when, fixed }): Skill => {
+      const { text, version } = inUse(saved[id]!);
+      const own = problems.filter(({ skill }) => skill === id).map(row => ({ ...row, place: `${row.place}/${id}` }));
+      const places = own.filter(({ outcome }) => outcome === 'kept').map(({ place }) => place);
+      const unlinked = own.filter(({ outcome }) => outcome === 'failed').map(({ place, why }) => ({ place, why: why! }));
+      return {
+        id, name, note, when, text,
+        ...(version && { version }),
+        ...(saved[id]!.seen && { news: true }),
+        ...(fixed && { fixed }),
+        ...(places.length && { places }),
+        ...(unlinked.length && { unlinked }),
+      };
+    });
+    const open = drafts.ids();
+    return { skills, drafts: skills.filter(({ id }) => open.includes(id)).map(row => drafts.read(row.id, row)) };
   }
 
-  async function save(principal: Principal, id: unknown, anyway: unknown): Promise<SkillsReply> {
-    const { entry, text } = complete(id, anyway);
-    const { official } = entryOf(entry.id);
-    await draftChats.putAway(principal, entry.id);
+  async function save(principal: Principal, id: string, anyway: unknown): Promise<void> {
+    drafts.changedText(id, inUse(load()[id]!), anyway);
+    await chats.putAway(principal, id);
     const saved = load();
-    const kept = saved[entry.id]!;
-    if (currentText(kept, official) !== text) saved[entry.id] = addVersion(kept, { text });
-    write(saved);
-    writeLocals(saved);
-    await relink(saved);
-    removeDraft(state, entry.id);
-    return { ...read(), saved: entry.id };
+    const text = drafts.changedText(id, inUse(saved[id]!), anyway);
+    if (text !== undefined) saved[id] = addVersion(saved[id]!, { text });
+    await apply(saved);
+    drafts.remove(id);
   }
 
-  async function use(id: unknown, version: unknown): Promise<SkillsReply> {
-    const { entry } = entryOf(id);
-    if (entry.fixed) throw failure(409, entry.fixed);
+  async function discard(principal: Principal, id: string): Promise<void> {
+    drafts.dir(id);
+    await chats.putAway(principal, id);
+    drafts.remove(id);
+  }
+
+  async function use(id: string, version: unknown): Promise<void> {
     const saved = load();
-    const kept = saved[entry.id]!;
-    const back = version === undefined;
-    if (!back) versionText(kept, version);
-    if (back) {
+    const kept = saved[id]!;
+    if (version === undefined) {
       delete kept.using;
       delete kept.seen;
     } else {
+      versionText(kept, version);
       kept.using = version as string;
     }
-    write(saved);
-    writeLocals(saved);
-    await relink(saved);
-    return read();
+    await apply(saved);
   }
 
-  function change(principal: Principal, input: Record<string, unknown>): Promise<SkillsReply> {
-    return serial(async () => {
-      const { action, id } = input;
-      if (!['draft', 'draft-drop', 'keep', 'draft-change', 'draft-save', 'use'].includes(action as string)) {
-        throw failure(400, '技能请求无效。');
-      }
-      if (action === 'draft') {
-        const opened = open(id);
-        return { ...read(), saved: opened };
-      }
-      if (action === 'draft-change') {
-        const { entry } = entryOf(id);
-        if (entry.fixed) throw failure(409, entry.fixed);
-        draftDir(id);
-        writeDraftText(state, entry.id, checkedBody(input.text));
-        return read();
-      }
-      if (action === 'draft-save') return await save(principal, id, input.anyway);
-      if (action === 'draft-drop') {
-        const { entry } = entryOf(id);
-        if (entry.fixed) throw failure(409, entry.fixed);
-        draftDir(id);
-        await draftChats.putAway(principal, entry.id);
-        removeDraft(state, entry.id);
-        return read();
-      }
-      if (action === 'use') return await use(id, input.version);
-      const { entry } = entryOf(id);
-      if (entry.fixed) throw failure(409, entry.fixed);
-      const saved = load();
-      delete saved[entry.id]!.seen;
-      write(saved);
-      return read();
-    });
+  function keep(id: string): void {
+    const saved = load();
+    delete saved[id]!.seen;
+    write(saved);
+  }
+
+  async function change(principal: Principal, input: Record<string, unknown>): Promise<SkillsReply> {
+    const { id, fixed } = shippedOf(input.id);
+    if (fixed) throw failure(409, fixed);
+    switch (input.action) {
+      case 'draft': drafts.open(id, inUse(load()[id]!)); break;
+      case 'draft-change': drafts.write(id, input.text); break;
+      case 'draft-save': await save(principal, id, input.anyway); break;
+      case 'draft-drop': await discard(principal, id); break;
+      case 'use': await use(id, input.version); break;
+      case 'keep': keep(id); break;
+      default: throw failure(400, '技能请求无效。');
+    }
+    const opened = input.action === 'draft' || input.action === 'draft-save';
+    return { ...read(), ...(opened && { saved: id }) };
   }
 
   function versions(id: unknown): VersionReply<SkillText> {
-    const { entry, official } = entryOf(id);
-    const kept = load()[entry.id]!;
-    return versionsReply(kept, { text: currentText(kept, official) });
+    const kept = load()[shippedOf(id).id]!;
+    return versionsReply(kept, inUse(kept));
+  }
+
+  async function problems(): Promise<SkillProblem[]> {
+    await settled;
+    return skillProblems(links, home);
   }
 
   return {
-    read, change, versions,
-    ensure: (principal: Principal, id: unknown) => draftChats.ensure(principal, id),
-    links: () => latestLinks,
-    ready: () => ready,
+    read, versions, problems,
+    ready: () => settled,
+    change: (principal: Principal, input: Record<string, unknown>) => serial(() => change(principal, input)),
+    ensure: (principal: Principal, id: unknown) => serial(async () => await chats.ensure(principal, id)),
   };
 }

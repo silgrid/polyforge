@@ -8,11 +8,11 @@ import type { AgentsClient, AgentsIcon } from '../agents.ts';
 import { onDutyRow } from '../LiaisonRestart.tsx';
 import { workSummary } from '../../StartedSessions.tsx';
 import type { AgentStart } from '../ProjectRows.tsx';
+import type { DraftEditorHost } from '../../versions/DraftEditor.tsx';
+import { inUseText } from '../../versions/VersionHistory.tsx';
 import { AgentDetail } from './AgentDetail.tsx';
 import { AgentEditor, draftName, dropLabel } from './AgentEditor.tsx';
-import type { AgentEditorProps } from './AgentEditor.tsx';
 import { AgentFace } from './AgentFace.tsx';
-import { inUseText } from './AgentHistory.tsx';
 import type { AgentSessions } from './AgentRuns.tsx';
 import './agents-page.css';
 
@@ -21,7 +21,7 @@ function changedTag({ builtin, version, news, fixed }: Agent) {
   return builtin && version && <span className="pf-tag">改过</span>;
 }
 
-export function AgentsPage({ client, icon: Icon, onStart, onTalk, asked, onAsked, sessions, ensureSession, renderSession, sessionShare, onSessionShare, ...settings }: AgentEditorProps & {
+export function AgentsPage({ client, icon: Icon, onStart, onTalk, asked, onAsked, sessions, ensureSession, renderSession, sessionShare, onSessionShare, ...settings }: DraftEditorHost & {
   client: AgentsClient;
   icon: AgentsIcon;
   workspaces: Workspace[];
