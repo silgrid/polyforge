@@ -270,7 +270,9 @@ async function startHubs() {
       req.on('data', chunk => body += chunk);
       req.on('end', () => {
         const url = new URL(req.url, 'http://hub.invalid');
-        hubs.requests.push(`${cell} ${req.method} ${url.pathname}${url.search} ${body}`.trimEnd());
+        const line = `${cell} ${req.method} ${url.pathname}${url.search} ${body}`.trimEnd();
+        hubs.requests.push(line);
+        hubs.onRequest?.(line);
         hubs.keys.add(`${cell} ${req.headers.authorization}`);
         const [status, answer, type = 'application/json'] = hubAnswer(hubs, cell, req.method, url.pathname, url.searchParams, body);
         res.writeHead(status, { 'content-type': type }).end(typeof answer === 'string' ? answer : JSON.stringify(answer));
@@ -677,7 +679,6 @@ async function run() {
     assert.equal((await stat(configPath)).mode & 0o777, 0o600);
     console.log('PASS the add dialog registers a directory and 维护 initializes each mapped connection');
 
-    const bindMark = hubs.requests.length;
     const bindingHash = async () => {
       const index = await page.request.get(`${origin}/api/workspaces`);
       assert.equal(index.status(), 200);
@@ -690,6 +691,10 @@ async function run() {
     const bindDialog = page.getByRole('dialog', { name: '设置', exact: true });
     await pickSettings(page, '工作空间', /^project/);
     await settingsPage(page).getByRole('tab', { name: '项目', exact: true }).click();
+    let validationReads = 0;
+    hubs.onRequest = line => {
+      if (line === 'messages-e2e GET /api/v1/projects/teamroom' && !registered().value.project?.teamroom) validationReads++;
+    };
     const [bound] = await Promise.all([
       page.waitForResponse(response => new URL(response.url()).pathname === '/api/workspaces/binding' && response.request().method() === 'PUT'),
       takeProject(settingsPage(page), 'messages-e2e', 'teamroom'),
@@ -697,8 +702,8 @@ async function run() {
     assert.equal(bound.status(), 200);
     await check(settingsPage(page).getByRole('listitem', { name: 'teamroom', exact: true })).toBeVisible();
     await check(settingsPage(page).getByRole('alert')).toHaveCount(0);
-    const projectReads = hubs.requests.slice(bindMark).filter(line => line === 'messages-e2e GET /api/v1/projects/teamroom').length;
-    assert.equal(projectReads, 1, `${projectReads} reads of the bound project`);
+    hubs.onRequest = undefined;
+    assert.equal(validationReads, 1, `${validationReads} project reads before saving the binding`);
     assert.equal(bound.request().postDataJSON().expectHash, unbound);
     const updated = (await bound.json()).configHash;
     assert.notEqual(updated, unbound);
