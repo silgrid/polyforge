@@ -149,7 +149,7 @@
   position: absolute;
   inset-block: 5px;
   inset-inline-start: -5px;
-  border-inline-start: var(--hair) solid var(--line);
+  border-inline-start: 1px solid var(--line-box);
   content: '';
 }
 
