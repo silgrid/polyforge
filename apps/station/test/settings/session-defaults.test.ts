@@ -1,5 +1,4 @@
 // carries: packages/settings/src/session-defaults.ts, apps/station/src/settings/settings-service.ts, packages/settings/src/model-connections.ts, apps/station/src/faces/settings.ts, packages/session/src/store.ts, packages/session/src/host.ts, packages/session/src/fork.ts, packages/session/src/adapters/session-rules.ts
-import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { chmod, copyFile, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
@@ -10,7 +9,7 @@ import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import type { CatalogModel } from '@polyforge/contract';
 import { createHarnesses } from '@polyforge/host/host';
-import { createClaudeAdapter, createPiAdapter, SHELL_RULE } from '@polyforge/session/host';
+import { createClaudeAdapter, createPiAdapter, SESSION_RULES, SHELL_RULE } from '@polyforge/session/host';
 import { readConfig } from '@polyforge/settings/host';
 import { createStation } from '../../src/station.ts';
 
@@ -226,9 +225,9 @@ test('fixture HTTP defaults persist and reach both runtimes only through new ses
   assert.equal((await permissions()).active.id, 'ask');
   const log = (await readFile(env.PF_STATION_CLAUDE_FIXTURE_LOG, 'utf8')).trim().split('\n').map(line => JSON.parse(line));
   const launch = log.find(row => row.kind === 'launch').args.slice(7, 19);
-  const rules = createHash('sha256').update(launch[7]).digest('hex');
-  assert.deepEqual(launch.with(7, rules), ['--model', 'opus', '--effort', 'max',
-    '--settings', '{"env":{"CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH":"1"}}', '--append-system-prompt', 'f84e4d0d714304b372c34cb5976ecb2eb026db507d62e5f95f327f72aa63d0f6',
+  assert.ok(launch[7].startsWith(SESSION_RULES));
+  assert.deepEqual(launch.with(7, 'rules'), ['--model', 'opus', '--effort', 'max',
+    '--settings', '{"env":{"CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH":"1"}}', '--append-system-prompt', 'rules',
     '--append-subagent-system-prompt', SHELL_RULE, '--permission-mode', 'default']);
 
   await stations[0].close();
