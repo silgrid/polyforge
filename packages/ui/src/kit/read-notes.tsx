@@ -2,6 +2,7 @@ import type { DashboardGap } from '@polyforge/contract';
 import type { HostError } from './host-login.ts';
 import { FailureReason } from './ReadFailure.tsx';
 import { Button, ErrorDetail } from './ui/index.ts';
+import './read-notes.css';
 
 export function GapNote({ gap, retry }: { gap: DashboardGap; retry?: () => void }) {
   if (!gap.unavailable && !gap.reason) return null;

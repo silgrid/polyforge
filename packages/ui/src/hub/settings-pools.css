@@ -1,0 +1,55 @@
+.pf-settings:not([data-phone]) .pf-settings-page:has(.pf-pools) { height: 100%; }
+.pf-settings:not([data-phone]) .pf-settings-page:has(.pf-pools) > .pf-set-page {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+.pf-settings:not([data-phone]) .pf-settings-page:has(.pf-pools) > .pf-set-page > [role='tabpanel']:not([hidden]) {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.pf-pools { display: flex; flex-direction: column; flex: 1 1 auto; gap: 20px; min-width: 0; min-height: 0; }
+.pf-pools > .pf-set-group { display: flex; flex-direction: column; margin: 0; min-width: 0; min-height: 0; }
+.pf-pools > .pf-pools-machines { flex: 0 2 auto; }
+.pf-pools > .pf-pools-models { flex: 0 1 auto; min-height: min(175px, 35%); }
+.pf-pools > .pf-pools-models:not(:has(.pf-pools-table-card)) { flex: 0 0 auto; min-height: 0; }
+.pf-pools-models > .pf-set-card { display: flex; flex-direction: column; flex: 0 1 auto; min-height: 0; }
+.pf-pools-models > .pf-set-card > :not(.pf-pools-table-card) { flex: none; }
+.pf-pools .pf-pools-summary, .pf-pools .pf-pools-foot { flex: none; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.pf-pools .pf-pools-summary { margin: 4px 0 8px 2px; }
+.pf-pools .pf-pools-foot { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; margin: 10px 0 0 2px; }
+.pf-pools .pf-pools-card-foot { margin: 0; padding: 8px 16px 12px; }
+.pf-pools .pf-pools-banner {
+  flex: none;
+  margin: 0 0 10px;
+  padding: 6px 10px;
+  border-inline-start: 2px solid var(--line);
+  border-radius: var(--r8);
+  background: var(--sub);
+  color: var(--muted);
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+  overflow-wrap: anywhere;
+}
+.pf-pools .pf-set-card > .dash-note { margin: 12px 16px; }
+.pf-pools-table-card { flex: 0 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.pf-pools-table { width: 100%; border-collapse: collapse; font-size: calc(12.5px * var(--pf-ui-scale, 1)); }
+.pf-pools-table th, .pf-pools-table td {
+  padding: 7px 6px;
+  border-bottom: var(--hair) solid var(--line);
+  text-align: start;
+  vertical-align: top;
+  overflow-wrap: break-word;
+}
+.pf-pools-table tr > :first-child { padding-inline-start: 14px; }
+.pf-pools-table tr > :last-child { padding-inline-end: 14px; }
+.pf-pools-table thead th { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); font-weight: 400; white-space: nowrap; }
+.pf-pools-table tbody th { font-weight: var(--pf-ui-medium); }
+.pf-pools-table tbody tr:last-child > * { border-bottom: 0; }
+.pf-pools-table :is(th[data-label='机器'], td[data-label='版本'], td[data-label='心跳']) { white-space: nowrap; }
+.pf-pools-table td small { display: block; white-space: normal; }
+.pf-pools-table tr[data-stale] th { color: var(--red); }
+.pf-pools-bad { color: var(--red); }
+.pf-pools-warn { color: var(--amber); }
+.pf-pools-table .pf-pools-row-act { position: sticky; inset-inline-end: 0; padding-block: 4px; background: var(--pf-set-card-bg, var(--surface)); text-align: end; }
