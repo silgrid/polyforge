@@ -23,6 +23,7 @@ function home(t: TestContext) {
 }
 type Home = ReturnType<typeof home>;
 const row = (rows: ReturnType<Home['agents']['read']>, id: string) => rows.find(agent => agent.id === id)!;
+const unversioned = ({ version: _version, ...agent }: ReturnType<typeof row>) => agent;
 const own = { name: '整理发布说明', note: '把改动写成大白话', prompt: '把上一版到现在的改动整理成发布说明。\n\n- 每条一句话。' };
 
 test('a host starts with five built-in agents and the liaison, those that only look on 只看, and writes nothing until one is changed', t => {
@@ -78,7 +79,7 @@ test('the form in the prompt of 审方案 is one pf file review takes', t => {
 test('an agent made, changed, copied and deleted is the same after a restart', async t => {
   const { agents, save, reopen } = home(t);
   const id = await save({ ...own, name: '  整理发布说明 ' });
-  assert.deepEqual(reopen().at(-1), { id, builtin: false, ...own });
+  assert.deepEqual(unversioned(reopen().at(-1)!), { id, builtin: false, ...own });
 
   const text = { name: '发布说明', note: '', prompt: '只写用户看得到的变化。\n' }, picks = { models: [{ harness: 'claude', model: { id: 'opus' }, effort: 'high' }], access: 'guard' } satisfies AgentPicks;
   assert.equal(await save(text, id), id);
@@ -87,14 +88,14 @@ test('an agent made, changed, copied and deleted is the same after a restart', a
     assert.deepEqual(reopen(), agents.read());
   }
   const changed = { ...text, public: false, ...picks };
-  assert.deepEqual(row(reopen(), id), { id, builtin: false, ...changed });
+  assert.deepEqual(unversioned(row(reopen(), id)), { id, builtin: false, ...changed });
 
   const copy = await save(changed);
   assert.notEqual(copy, id);
-  assert.deepEqual(row(reopen(), copy), { id: copy, builtin: false, ...changed });
+  assert.deepEqual(unversioned(row(reopen(), copy)), { id: copy, builtin: false, ...changed });
 
   agents.change({ action: 'change', id, change: { picks: { access: 'ask' } } });
-  assert.deepEqual(row(reopen(), id), { id, builtin: false, ...text, public: false, access: 'ask' });
+  assert.deepEqual(unversioned(row(reopen(), id)), { id, builtin: false, ...text, public: false, access: 'ask' });
   agents.change({ action: 'delete', id });
   assert.deepEqual(reopen().map(agent => agent.id), ['coder', 'review', 'plan-review', 'debug', 'docs', 'liaison', copy]);
   for (const input of [{ action: 'delete', id }, { action: 'change', id, change: { public: true } }]) {
@@ -136,9 +137,9 @@ test('an agent keeps its own handover lines, each on its own', async t => {
     set(id, { megabytes: 100_000 });
     assert.deepEqual(row(reopen(), id).handover, { megabytes: 100_000 });
   }
-  const { saved: copy } = await drafts().change({ kind: 'user' }, { action: 'draft', id: 'review' });
-  await drafts().change({ kind: 'user' }, { action: 'draft-save', id: copy });
-  assert.deepEqual(row(reopen(), copy!).handover, { megabytes: 100_000 });
+  await drafts().change({ kind: 'user' }, { action: 'draft', id: 'review' });
+  await drafts().change({ kind: 'user' }, { action: 'draft-save', id: 'review' });
+  assert.deepEqual(row(reopen(), 'review').handover, { megabytes: 100_000 });
   await save({ ...own, name: '改名', models: [{ harness: 'claude' }] }, made);
   assert.deepEqual([row(reopen(), made).name, row(reopen(), made).handover], ['改名', { megabytes: 100_000 }]);
 
@@ -154,7 +155,7 @@ test('an agent keeps its own handover lines, each on its own', async t => {
   }
   assert.equal(readFileSync(file, 'utf8'), kept);
 
-  for (const id of ['review', made, copy!]) {
+  for (const id of ['review', made]) {
     set(id, {});
     assert.ok(!Object.hasOwn(row(reopen(), id), 'handover'));
   }
@@ -184,7 +185,7 @@ test('an agent is on the list of the sessions as its switch says', async t => {
   for (const change of [{ picks: { models: [{ harness: 'pi' }], access: 'look' } }, { public: false }, { handover: { auto: false } }]) {
     for (const id of ['review', made]) agents.change({ action: 'change', id, change });
   }
-  assert.deepEqual(row(reopen(), made), { id: made, builtin: false, ...own, name: '改名', models: [{ harness: 'pi' }], access: 'look', public: false, handover: { auto: false }, callable: true });
+  assert.deepEqual(unversioned(row(reopen(), made)), { id: made, builtin: false, ...own, name: '改名', models: [{ harness: 'pi' }], access: 'look', public: false, handover: { auto: false }, callable: true });
   assert.ok(listed().includes('review'));
   set(made, false);
   assert.ok(!Object.hasOwn(row(reopen(), made), 'callable'));
@@ -193,9 +194,9 @@ test('an agent is on the list of the sessions as its switch says', async t => {
   assert.ok(!listed().includes(written));
   await drafts().change(user, { action: 'draft-save', id: written });
   assert.ok(listed().includes(written));
-  const { saved: copy } = await drafts().change(user, { action: 'draft', id: 'coder' });
-  await drafts().change(user, { action: 'draft-save', id: copy });
-  assert.ok(!Object.hasOwn(row(reopen(), copy!), 'callable'));
+  await drafts().change(user, { action: 'draft', id: 'coder' });
+  await drafts().change(user, { action: 'draft-save', id: 'coder' });
+  assert.ok(listed().includes('coder'));
 
   const kept = readFileSync(file, 'utf8'), wrong = { httpStatus: 400, detail: '「会话可以自己派它」（callable）只能写 true 或 false。' };
   for (const value of ['yes', null, 1]) {
@@ -206,7 +207,7 @@ test('an agent is on the list of the sessions as its switch says', async t => {
 });
 
 test('an agent past its limits, or with settings that do not go together, is refused and nothing is written', async t => {
-  const { state, file, agents, drafts, save } = home(t), { place } = drafts();
+  const { state, file, agents, drafts, save } = home(t), { place } = drafts(), kept = readFileSync(file, 'utf8');
   const name = '名字须为一行文字，1 到 60 个字。', note = '说明须为一行文字，最多 120 个字。', prompt = '提示词须有 1 到 20000 个字。';
   const picks = 'models 写得不对。';
   for (const [change, detail] of [
@@ -228,7 +229,7 @@ test('an agent past its limits, or with settings that do not go together, is ref
     { action: 'change', id: 'review', change: { public: true, picks: {} } }]) {
     assert.throws(() => agents.change(input), { httpStatus: 400, detail: '智能体请求无效。' }, JSON.stringify(input));
   }
-  assert.deepEqual([existsSync(file), existsSync(join(state, 'agent-drafts'))], [false, false]);
+  assert.deepEqual([readFileSync(file, 'utf8'), existsSync(join(state, 'agent-drafts'))], [kept, false]);
   await save({ name: '字'.repeat(60), note: '字'.repeat(120), prompt: '𠮷'.repeat(20_000) });
 });
 
@@ -250,7 +251,7 @@ test('an agent keeps its opening message, the default one and those of its proje
   const less = await edit({ opening: ' \n' }, { openings: { 'gmi/网关': '' } });
   assert.deepEqual([Object.hasOwn(less, 'opening'), less.openings], [false, { 'default/网关': '看文档。' }]);
   await edit({ openings: { 'default/网关': ' ' } });
-  assert.ok(!readFileSync(file, 'utf8').includes('opening'));
+  assert.ok(!JSON.stringify(JSON.parse(readFileSync(file, 'utf8')).own).includes('opening'));
 
   const wrong = { httpStatus: 400, detail: '开场消息最多 2000 个字。' }, long = '字'.repeat(2001);
   await change(user, { action: 'draft', id });
@@ -302,7 +303,7 @@ test('the examples of the authoring skill save as they are', async t => {
     [/^```json\n(.*?)^```$/ms, /^```markdown\n(.*?)^```$/ms].map(block => block.exec(text)![1]!) as [string, string]);
   for (const [agent, prompt] of examples) {
     await change({ kind: 'user' }, { action: 'draft-save', id: place({ agent, prompt }).id });
-    const { id: _id, ...saved } = reopen().at(-1)!;
+    const { id: _id, ...saved } = unversioned(reopen().at(-1)!);
     assert.deepEqual(saved, { ...JSON.parse(agent), prompt, builtin: false });
   }
   assert.deepEqual(reopen().filter(agent => !agent.builtin).map(({ name }) => name), ['开发', '代审']);

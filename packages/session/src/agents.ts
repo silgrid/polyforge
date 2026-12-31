@@ -1,19 +1,26 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { handoverRanges, inRange, isCandidateHarness, object as record, rangeText, readPicks, sameModel, type Agent, type AgentHandover, type AgentModel, type AgentPicks } from '@polyforge/contract';
+import { handoverRanges, inRange, isCandidateHarness, object as record, rangeText, readPicks, sameModel, type Agent, type AgentHandover, type AgentModel, type AgentPicks, type AgentText, type AgentVersions } from '@polyforge/contract';
 import { failure } from '@polyforge/kernel';
 import { writeFileAtomic } from '@polyforge/settings';
 import { presetIds } from './access/index.ts';
+import { addVersion, sameText, textOf, versionsReply, versionText, withOfficial, withPresent, type Versions } from './agent-versions.ts';
 
 /** `handoverSince`: when `handover` last changed. `duty`: the session on duty in each workspace; there while 长期值守 is on. */
 type Settings = { picks?: AgentPicks; callable?: boolean; public?: boolean; duty?: Record<string, string>; handover?: AgentHandover; handoverSince?: number };
-type Saved = { builtin: Record<string, Settings>; own: (Pick<Agent, 'id' | 'name' | 'note' | 'prompt' | 'opening' | 'openings'> & Settings)[] };
+type OwnAgent = Pick<Agent, 'id' | 'name'> & AgentText & Settings;
+type BuiltinAgent = Partial<AgentText> & Settings;
+type Saved = { builtin: Record<string, BuiltinAgent>; own: OwnAgent[]; versions: Record<string, Versions> };
+/** `versions` lies in `builtin`: an older host keeps an entry it does not know there and nowhere else. */
+type SavedFile = { builtin: Saved['builtin'] & { versions?: Saved['versions'] }; own: OwnAgent[] };
+
+export type AgentContent = Omit<Agent, 'builtin' | 'version' | 'news'>;
 
 export const maxAgentRequestBytes = 256 * 1024;
 
 const look: AgentPicks = { access: 'look' };
-const builtins: Saved['own'] = [
+const builtins: OwnAgent[] = [
   { id: 'coder', name: '写代码', note: '按要求改代码，在单独的工作副本里做', callable: true, prompt: `你负责按交代改代码：在单独的工作副本里改完、提交，把提交交回去。只是问你问题的，直接回答，不建副本。
 
 要改东西时，第一件事是看你的工具里有没有专门改文件的（Edit、Write、apply_patch 这类）。没有，或改文件被拒，就是只让你看：写明「没有改文件的权限」就停下，不建副本，项目文件一个字都不改，用 sed、重定向、脚本去写也算改。已经建了副本的，写出它的目录。
@@ -87,7 +94,7 @@ const builtins: Saved['own'] = [
 ];
 
 export const liaisonAgent = 'liaison';
-const liaison: Saved['own'][number] = { id: liaisonAgent, name: '联络员', note: '收下队友没写给哪个会话的信，转给对的会话', public: true, duty: {}, picks: look, prompt: `你是这台主机的联络员。队友的会话写信来、没写给哪个会话时，由你收下，转给我们这边对的会话。你只联络：不调查，不动手做事，不替用户答应任何事。
+const liaison: OwnAgent = { id: liaisonAgent, name: '联络员', note: '收下队友没写给哪个会话的信，转给对的会话', public: true, duty: {}, picks: look, prompt: `你是这台主机的联络员。队友的会话写信来、没写给哪个会话时，由你收下，转给我们这边对的会话。你只联络：不调查，不动手做事，不替用户答应任何事。
 
 收到一封信：
 1. 看清它要什么、说的是哪个项目。信下面有各项目概览的路径，先读相关的那份。
@@ -116,6 +123,9 @@ const liaison: Saved['own'][number] = { id: liaisonAgent, name: '联络员', not
 - 最近在做什么，哪些会话在做。
 - 什么样的来信多半是找它的。
 主机会把它存下来，以后你靠它认信。概览过时了，你转信时按看到的为准。` };
+
+const officials = [...builtins, liaison];
+export const officialOf = (id: unknown) => officials.find(agent => agent.id === id);
 
 const length = (text: string) => Array.from(text).length;
 
@@ -197,63 +207,127 @@ export function editOf<Fields extends Record<string, (value: unknown) => object>
   return fields[key]!(value) as ReturnType<Fields[keyof Fields]>;
 }
 
+/** A built-in agent follows the official settings its user left as they are. */
+function changedFrom(official: OwnAgent, { picks, callable }: Settings): Pick<Settings, 'picks' | 'callable'> {
+  const on = callable ?? false;
+  return {
+    picks: isDeepStrictEqual(picks, official.picks ?? {}) ? undefined : picks,
+    callable: on === (official.callable ?? false) ? undefined : on,
+  };
+}
+
 /** `adopt`: the sessions an agent finds when 长期值守 is switched on. */
 export function createAgents(state: string, adopt: (id: string) => Record<string, string> = () => ({})) {
   const file = join(state, 'agents.json');
+
+  function withVersions({ builtin: { versions = {}, ...builtin }, own }: SavedFile): Saved {
+    const present: Saved['versions'] = {};
+    for (const official of officials) present[official.id] = withOfficial(versions[official.id] ?? {}, official);
+    for (const agent of own) present[agent.id] = withPresent(versions[agent.id] ?? {}, agent);
+    return { builtin, own, versions: present };
+  }
 
   function load(): Saved {
     try {
       const saved = record(JSON.parse(readFileSync(file, 'utf8')));
       if (record(saved?.builtin) && Array.isArray(saved?.own)) {
-        const { builtin, own } = saved as Saved;
+        const { builtin, own, versions } = withVersions(saved as SavedFile);
         for (const row of [...Object.values(builtin), ...own]) if (row.picks) row.picks = renewed(row.picks);
-        return { builtin, own };
+        return { builtin, own, versions };
       }
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { builtin: {}, own: [] };
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return withVersions({ builtin: {}, own: [] });
     }
     throw failure(500, `智能体的文件读不出来，没有改动它：${file}`);
   }
 
-  const list = ({ builtin, own }: Saved): Agent[] => [
-    ...[...builtins, liaison].map(agent => ({ ...agent, ...builtin[agent.id], builtin: true })),
-    ...own.map(agent => ({ ...agent, builtin: false })),
-  ].map(({ picks, handoverSince: _since, duty, ...agent }) => ({ ...agent, ...picks, ...(duty && { onDuty: true }) }));
+  function shown(row: Pick<Agent, 'id' | 'name'> & Settings, text: AgentText, { using, seen }: Versions, builtin: boolean): Agent {
+    const { id, name, picks, callable, public: shared, duty, handover } = row;
+    return {
+      id, builtin, name, ...textOf(text), ...picks,
+      ...(callable && { callable }),
+      ...(shared !== undefined && { public: shared }),
+      ...(duty && { onDuty: true }),
+      ...(handover && { handover }),
+      ...(using && { version: using }),
+      ...(seen && { news: true }),
+    };
+  }
 
-  function write(saved: Saved): void {
+  function list({ builtin, own, versions }: Saved): Agent[] {
+    const present = officials.map(official => {
+      const row = builtin[official.id];
+      const kept = versions[official.id]!;
+      return shown({ ...official, ...row }, kept.using ? row as AgentText : official, kept, true);
+    });
+    return [...present, ...own.map(agent => shown(agent, agent, versions[agent.id]!, false))];
+  }
+
+  function write({ builtin, own, versions }: Saved): void {
+    const saved = { builtin: { ...builtin, versions }, own };
     try { writeFileAtomic(file, `${JSON.stringify(saved, null, 2)}\n`); }
     catch { throw failure(503, '无法保存智能体。'); }
   }
 
-  function put({ id, name, note, prompt, opening, openings, handover, onDuty, callable, public: shared, ...picks }: Omit<Agent, 'builtin'>): void {
-    const saved = load(), at = saved.own.findIndex(row => row.id === id), before = saved.own[at];
-    saved.own[at < 0 ? saved.own.length : at] = { id, name, note, prompt, opening, openings, picks, callable, public: shared, duty: onDuty ? before?.duty ?? adopt(id) : undefined,
-      handover, handoverSince: isDeepStrictEqual(before?.handover, handover) ? before?.handoverSince : Date.now() };
+  function put({ id, name, note, prompt, opening, openings, handover, onDuty, callable, public: shared, ...picks }: AgentContent): void {
+    const saved = load(), official = officialOf(id);
+    const at = saved.own.findIndex(row => row.id === id);
+    const before = official ? saved.builtin[id] : saved.own[at];
+    const text = textOf({ note, prompt, opening, openings });
+    const present = list(saved).find(row => row.id === id);
+    if (!present || !sameText(present, text)) saved.versions[id] = addVersion(saved.versions[id] ?? {}, text);
+
+    const settings: Settings = {
+      picks, callable, public: shared, handover,
+      duty: onDuty ? before?.duty ?? adopt(id) : undefined,
+      handoverSince: isDeepStrictEqual(before?.handover, handover) ? before?.handoverSince : Date.now(),
+    };
+    if (official) saved.builtin[id] = { ...(saved.versions[id]!.using && text), ...settings, ...changedFrom(official, settings) };
+    else saved.own[at < 0 ? saved.own.length : at] = { id, name, ...text, ...settings };
     write(saved);
   }
 
-  function change({ action, id, change: setting }: Record<string, unknown>): void {
-    if (action !== 'change' && action !== 'delete') throw failure(400, '智能体请求无效。');
+  function use(row: OwnAgent | BuiltinAgent, kept: Versions, builtin: boolean, version: unknown): void {
+    const official = builtin && version === undefined;
+    const text = official ? {} : versionText(kept, version);
+    Object.assign(row, { note: undefined, prompt: undefined, opening: undefined, openings: undefined }, text);
+    kept.using = version as string | undefined;
+    if (official) delete kept.seen;
+  }
+
+  function applySetting(id: string, row: OwnAgent | BuiltinAgent, builtin: boolean, setting: unknown, edited: object): void {
+    const { handover } = row;
+    if (record(setting)!.handover) delete row.handover;
+    if ('onDuty' in record(setting)!) row.duty = 'onDuty' in edited ? row.duty ?? adopt(id) : undefined;
+    else Object.assign(row, edited);
+    if (!builtin && !row.callable) delete row.callable;
+    if (!isDeepStrictEqual(row.handover, handover)) row.handoverSince = Date.now();
+  }
+
+  function change({ action, id: wanted, change: setting, version }: Record<string, unknown>): void {
+    if (!['change', 'delete', 'use', 'keep'].includes(action as string)) throw failure(400, '智能体请求无效。');
     const edited = action === 'change' ? editOf({ picks: agentFields.picks, callable: agentFields.callable, public: agentFields.public, onDuty: agentFields.onDuty, handover: agentFields.handover }, setting) : undefined;
-    const saved = load();
+    const saved = load(), id = wanted as string;
     if (id === liaisonAgent) {
       const { models, access = 'look' } = (edited as { picks?: AgentPicks } | undefined)?.picks ?? { access: '' };
       if (access !== 'look') throw failure(409, '联络员只能改用哪些模型。');
       saved.builtin[liaisonAgent] = { ...saved.builtin[liaisonAgent], picks: { ...(models && { models }), ...look } };
       return write(saved);
     }
-    const builtin = builtins.find(agent => agent.id === id);
+
+    const builtin = officialOf(id) !== undefined;
     const at = saved.own.findIndex(agent => agent.id === id);
-    if (builtin && !edited) throw failure(400, '内置的智能体不能删除。');
+    if (builtin && action === 'delete') throw failure(400, '内置的智能体不能删除。');
     if (!builtin && at < 0) throw failure(404, '这个智能体已经不在了。');
-    if (edited) {
-      const row = builtin ? saved.builtin[builtin.id] ??= {} : saved.own[at]!, { handover } = row;
-      if (record(setting)!.handover) delete row.handover;
-      if ('onDuty' in record(setting)!) row.duty = 'onDuty' in edited ? row.duty ?? adopt(id as string) : undefined;
-      else Object.assign(row, edited);
-      if (!builtin && !row.callable) delete row.callable;
-      if (!isDeepStrictEqual(row.handover, handover)) row.handoverSince = Date.now();
-    } else saved.own.splice(at, 1);
+    const row = builtin ? saved.builtin[id] ??= {} : saved.own[at]!;
+    const kept = saved.versions[id]!;
+    if (action === 'use') use(row, kept, builtin, version);
+    if (action === 'keep') delete kept.seen;
+    if (edited) applySetting(id, row, builtin, setting, edited);
+    if (action === 'delete') {
+      saved.own.splice(at, 1);
+      delete saved.versions[id];
+    }
     write(saved);
   }
 
@@ -272,5 +346,15 @@ export function createAgents(state: string, adopt: (id: string) => Record<string
     return new Map([...Object.entries(builtin), ...own.map((row): [string, Settings] => [row.id, row])]);
   }
 
-  return { read: () => list(load()), handovers, change, put, post };
+  function versions(id: unknown): AgentVersions {
+    const saved = load();
+    const agent = list(saved).find(row => row.id === id);
+    if (!agent) throw failure(404, '这个智能体已经不在了。');
+    return versionsReply(saved.versions[agent.id]!, agent);
+  }
+
+  /** An update gets its date when the host starts with it. */
+  const start = () => write(load());
+
+  return { read: () => list(load()), versions, start, handovers, change, put, post };
 }

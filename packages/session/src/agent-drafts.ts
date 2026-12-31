@@ -2,25 +2,36 @@ import { randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { object as record, type Agent, type AgentDraft, type AgentPicks, type AgentsReply } from '@polyforge/contract';
+import { object as record, type Agent, type AgentDraft, type AgentPicks, type AgentsReply, type AgentText } from '@polyforge/contract';
 import { errorText, failure, PfError } from '@polyforge/kernel';
 import { writeFileAtomic } from '@polyforge/settings';
 import { readHandoverSettings } from '@polyforge/settings/host';
 import { AGENT_DRAFT_RULES } from './adapters/session-rules.ts';
-import { agentFields, editOf, liaisonAgent, type createAgents } from './agents.ts';
+import { sameText, textOf } from './agent-versions.ts';
+import { agentFields, editOf, liaisonAgent, officialOf, type AgentContent, type createAgents } from './agents.ts';
 import type { Harness, Session, SessionStore } from './store.ts';
 
-type Content = Omit<Agent, 'builtin'>;
-type Settings = Omit<Content, 'id' | 'prompt'>;
+type Settings = Omit<AgentContent, 'id' | 'prompt'>;
+/** The text a draft began with; `version` as in the agent. */
+type Base = AgentText & Pick<Agent, 'version'>;
 
 export const authoring: Agent = { id: 'authoring', builtin: true, name: '编辑智能体', note: '', prompt: AGENT_DRAFT_RULES, public: false };
 export const editsAgent = ({ agent }: Session) => agent?.id === authoring.id;
-const files = { prompt: 'prompt.md', settings: 'agent.json' };
-const root = (state: string) => join(state, 'agent-drafts');
+const files = { prompt: 'prompt.md', settings: 'agent.json', base: 'base.json' };
+/** An older host lists all of `agent-drafts` and would save the draft of a built-in agent as a second one of its id. */
+const rootsIn = (state: string) => ({ own: join(state, 'agent-drafts'), builtin: join(state, 'builtin-drafts') });
 
 export function agentDraftRoot(state: string, cwd: string): string | undefined {
-  const at = root(state), [id] = relative(at, cwd).split(sep);
-  return id && id !== '..' ? join(at, id) : undefined;
+  for (const root of Object.values(rootsIn(state))) {
+    const [id] = relative(root, cwd).split(sep);
+    if (id && id !== '..') return join(root, id);
+  }
+  return undefined;
+}
+
+function withText(content: AgentContent, text: AgentText): AgentContent {
+  const { opening: _opening, openings: _openings, ...rest } = content;
+  return { ...rest, ...textOf(text) };
 }
 
 const blank = (value: unknown): value is string => typeof value === 'string' && !value.trim();
@@ -42,13 +53,13 @@ function picksOf(value: Record<string, unknown>, wrong: string): AgentPicks {
   catch { throw failure(400, wrong); }
 }
 
-function parseSettings(text: string | undefined): Settings {
+function parseSettings(text: string | undefined, name?: string): Settings {
   if (text === undefined) throw failure(400, '没有 agent.json。');
   let raw: Record<string, unknown> | undefined;
   try { raw = record(JSON.parse(text)); }
   catch (error) { throw failure(400, `agent.json 不是有效的 JSON（${errorText(error)}）。`); }
   if (!raw) throw failure(400, 'agent.json 不是有效的 JSON（要写成一个对象）。');
-  return settingsOf(raw);
+  return settingsOf(name === undefined ? raw : { ...raw, name });
 }
 
 export function settingsOf({ name = '', note = '', opening = '', openings = {}, handover = {}, onDuty = false, models, harness, model, effort, access, callable = false, public: shared }: Record<string, unknown>): Settings {
@@ -63,54 +74,73 @@ export function createAgentDrafts<Principal>({ state, agents, store, start, arch
   restore(principal: Principal, id: string): Promise<unknown>;
   erase(principal: Principal, id: string): Promise<unknown>;
 }) {
-  const at = root(state);
+  const roots = rootsIn(state);
+  const home = (id: string) => join(officialOf(id) ? roots.builtin : roots.own, id);
 
-  function ids(): string[] {
-    try { return readdirSync(at); }
+  function idsIn(root: string): string[] {
+    try { return readdirSync(root); }
     catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
       throw error;
     }
   }
+  const ids = () => [...idsIn(roots.own), ...idsIn(roots.builtin)];
 
   function dir(id: unknown): string {
     const found = ids().find(name => name === id);
     if (!found) throw failure(404, '这份草稿已经不在了。');
-    return join(at, found);
+    return home(found);
   }
 
   function text(id: string, name: string): string | undefined {
-    try { return readFileSync(join(at, id, name), 'utf8'); }
+    try { return readFileSync(join(home(id), name), 'utf8'); }
     catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
       throw error;
     }
   }
 
-  function draftOf(id: string): AgentDraft {
-    const agent = agents.read().find(row => row.id === id);
-    const { builtin: _builtin, ...saved } = agent ?? { builtin: false, id, name: '', note: '', prompt: '' };
+  function baseOf(id: string): Base | undefined {
+    const base = text(id, files.base);
+    return base === undefined ? undefined : JSON.parse(base) as Base;
+  }
+
+  /** How the draft stands to the agent it is of. */
+  function standing(content: AgentContent, saved: AgentContent, version: string | undefined): Pick<AgentDraft, 'untouched' | 'moved'> {
+    const base = baseOf(content.id);
+    if (sameText(content, saved) || (base && sameText(content, base))) {
+      return isDeepStrictEqual(withText(content, saved), saved) ? { untouched: true } : {};
+    }
+    const began = base && base.version === version && sameText(base, saved);
+    return began ? {} : { moved: true };
+  }
+
+  function draftOf(id: string, all = agents.read()): AgentDraft {
+    const agent = all.find(row => row.id === id);
+    const { builtin, version, news: _news, ...saved } = agent ?? { builtin: false, id, name: '', note: '', prompt: '' } as Agent;
     const prompt = text(id, files.prompt) ?? '', fresh = agent ? {} : { fresh: true as const };
     try {
-      const content = { id, ...parseSettings(text(id, files.settings)), prompt };
-      return { ...content, ...fresh, ...(isDeepStrictEqual(content, saved) && { untouched: true as const }) };
+      const content = { id, ...parseSettings(text(id, files.settings), builtin ? saved.name : undefined), prompt };
+      const { untouched, moved } = standing(content, saved, version);
+      return { ...content, ...fresh, ...(untouched && { untouched }), ...(agent && moved && { moved }) };
     } catch (error) {
       if (!(error instanceof PfError)) throw error;
       return { ...saved, name: saved.name || '未命名', prompt, ...fresh, problem: error.detail.replace(/。$/, '') };
     }
   }
 
-  const list = () => ids().sort((a, b) => statSync(join(at, a)).birthtimeMs - statSync(join(at, b)).birthtimeMs).map(draftOf);
+  const born = (id: string) => statSync(home(id)).birthtimeMs;
+  const list = (all = agents.read()) => ids().sort((a, b) => born(a) - born(b)).map(id => draftOf(id, all));
   const read = (): AgentsReply => {
     const { auto, messages, megabytes } = readHandoverSettings(state);
     const all = agents.read(), { models } = all.find(({ id }) => id === liaisonAgent)!;
-    return { agents: all.filter(({ id }) => id !== liaisonAgent), drafts: list(), handover: { auto, messages, megabytes }, liaison: { ...(models && { models }) } };
+    return { agents: all.filter(({ id }) => id !== liaisonAgent), drafts: list(all), handover: { auto, messages, megabytes }, liaison: { ...(models && { models }) } };
   };
-  const put = (id: string, name: string, content: string) => writeFileAtomic(join(at, id, name), content);
+  const put = (id: string, name: string, content: string) => writeFileAtomic(join(home(id), name), content);
   const putSettings = (id: string, settings: Settings) => put(id, files.settings, `${JSON.stringify(settings, null, 2)}\n`);
 
-  function create({ id, prompt, ...settings }: Content): string {
-    mkdirSync(join(at, id), { recursive: true, mode: 0o700 });
+  function create({ id, prompt, ...settings }: AgentContent): string {
+    mkdirSync(home(id), { recursive: true, mode: 0o700 });
     put(id, files.prompt, prompt);
     putSettings(id, settings);
     return id;
@@ -120,15 +150,20 @@ export function createAgentDrafts<Principal>({ state, agents, store, start, arch
     if (id === undefined) return list().find(row => row.fresh && row.untouched)?.id ?? create({ id: randomUUID(), name: '', note: '', prompt: '' });
     const agent = agents.read().find(row => row.id === id);
     if (!agent) throw failure(404, '这个智能体已经不在了。');
-    const { builtin, ...content } = agent;
-    if (builtin) return create({ ...content, callable: undefined, id: randomUUID(), name: `${agent.name}（我的）` });
-    return ids().includes(agent.id) ? agent.id : create(content);
+    if (agent.id === liaisonAgent) throw failure(409, '联络员只能改用哪些模型。');
+    if (ids().includes(agent.id) && !draftOf(agent.id).untouched) return agent.id;
+    const { builtin: _builtin, version, news: _news, ...content } = agent;
+    const base: Base = { version, ...textOf(agent) };
+    create(content);
+    put(agent.id, files.base, `${JSON.stringify(base, null, 2)}\n`);
+    return agent.id;
   }
 
   function edit(id: string, change: unknown): void {
     const edited = editOf(fields, change);
+    if ('name' in edited && officialOf(id)) throw failure(409, '内置的不能改名：别的智能体和技能按这个名字派它。');
     if ('prompt' in edited) return put(id, files.prompt, edited.prompt);
-    const { id: _id, prompt: _prompt, fresh: _fresh, untouched: _untouched, problem, ...settings } = draftOf(id);
+    const { id: _id, prompt: _prompt, fresh: _fresh, untouched: _untouched, moved: _moved, problem, ...settings } = draftOf(id);
     if (problem) throw unreadable(problem);
     const { openings, ...one } = record(change)!;
     if (!('picks' in edited)) return putSettings(id, settingsOf({ ...settings, ...one, openings: { ...settings.openings, ...record(openings) } }));
@@ -136,24 +171,28 @@ export function createAgentDrafts<Principal>({ state, agents, store, start, arch
     putSettings(id, { ...rest, ...edited.picks });
   }
 
-  const chats = (id: string) => [...store.sessions.values()].filter(session => session.cwd === join(at, id) && editsAgent(session));
+  const chats = (id: string) => [...store.sessions.values()].filter(session => session.cwd === home(id) && editsAgent(session));
   const sessionOf = (id: string) => chats(id).find(session => !session.archived);
 
-  function complete(id: string): Content {
-    const { problem, fresh: _fresh, untouched: _untouched, ...content } = draftOf(id);
+  function complete(id: string, anyway: unknown): AgentContent {
+    const { problem, fresh: _fresh, untouched: _untouched, moved, ...content } = draftOf(id);
     if (problem) throw unreadable(problem);
-    return { ...content, ...agentFields.name(content.name), ...agentFields.note(content.note), ...agentFields.prompt(content.prompt) };
+    if (moved && anyway !== true) throw failure(409, '开始编辑以后，在用的内容换过了，没有保存。');
+    const written = { ...content, ...agentFields.name(content.name), ...agentFields.note(content.note), ...agentFields.prompt(content.prompt) };
+    const agent = agents.read().find(row => row.id === id), base = baseOf(id);
+    const textKept = agent && base && sameText(content, base);
+    return textKept ? withText(written, agent) : written;
   }
 
   async function putAway(principal: Principal, id: string): Promise<void> {
     for (let session; (session = sessionOf(id));) await archive(principal, session.id);
   }
 
-  async function save(principal: Principal, id: string): Promise<AgentsReply> {
-    complete(id);
+  async function save(principal: Principal, id: string, anyway: unknown): Promise<AgentsReply> {
+    complete(id, anyway);
     await putAway(principal, id);
     const draft = dir(id);
-    agents.put(complete(id));
+    agents.put(complete(id, anyway));
     rmSync(draft, { recursive: true });
     return { ...read(), saved: id };
   }
@@ -176,7 +215,7 @@ export function createAgentDrafts<Principal>({ state, agents, store, start, arch
     }
     if (action === 'draft-change' || action === 'draft-save' || action === 'draft-drop') {
       dir(id);
-      if (action === 'draft-save') return await save(principal, id as string);
+      if (action === 'draft-save') return await save(principal, id as string, input.anyway);
       if (action === 'draft-drop') await discard(principal, id as string);
       else edit(id as string, input.change);
       return read();
@@ -227,5 +266,5 @@ export function createAgentDrafts<Principal>({ state, agents, store, start, arch
     return { success: true, sessionId: session.id, harness: session.harness, cwd: session.cwd };
   }
 
-  return { read, change, place, ensure: async (principal: Principal, id: unknown) => await ensure(principal, id) };
+  return { read, versions: agents.versions, change, place, ensure: async (principal: Principal, id: unknown) => await ensure(principal, id) };
 }

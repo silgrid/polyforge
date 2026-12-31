@@ -32,6 +32,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
   const workspaceRoot = () => (typeof options.workspace === 'function' ? options.workspace() : options.workspace);
   const registry = options.workspaces;
   const agents = createAgents(options.state, adopt);
+  try { agents.start(); } catch { /* the page of the agents says why */ }
   const agentDrafts = createAgentDrafts<Principal>({ state: options.state, agents, store, start: agentStart,
     archive: (principal, id) => patch(principal, { id, archived: true }),
     async restore(principal, id) {

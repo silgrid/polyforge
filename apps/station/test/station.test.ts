@@ -16,7 +16,7 @@ import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { gunzipSync } from 'node:zlib';
 import { agentEvent, sse, TurnRefused, WriteRefused } from '@polyforge/contract';
-import type { AgentChange } from '@polyforge/contract';
+import type { AgentChange, AgentVersions } from '@polyforge/contract';
 import { PageTransport } from '@polyforge/ui/kit/requests';
 import {
   AGENT_DRAFT_RULES,
@@ -3120,6 +3120,22 @@ test('an agent opens a session with its own settings and the host\'s for the res
   assert.deepEqual(rows.find(row => row.id === picked.id)!.agent, picked.named);
   assert.equal('agent' in rows.find(row => row.id === plain.sessionId)!, false);
   assert.equal(listed.includes(agentPrompt), false);
+});
+
+test('the versions of an agent are read by a page that signed in', { timeout: 20_000 }, async t => {
+  const { config } = await setup(t);
+  const { api, raw } = await serve(t, config, fakeAdapter().adapter);
+  const path = (id: string) => `/api/settings/agents/${encodeURIComponent(id)}/versions`;
+  assert.equal((await raw(path('coder'))).status, 401);
+  await api.authenticate(authorization);
+  const headers = { cookie: await stationCookie(raw) };
+  const id = await saveAgent(input => api.changeAgent(input), { name: '发布说明', prompt: agentPrompt });
+  const own = await (await raw(path(id), { headers })).json() as AgentVersions;
+  assert.deepEqual(own.versions.map(({ text, changes }) => [text, changes]), [[{ note: '', prompt: agentPrompt }, []]]);
+  const builtin = await (await raw(path('coder'), { headers })).json() as AgentVersions;
+  assert.deepEqual([builtin.versions, builtin.official!.text.note], [[], '按要求改代码，在单独的工作副本里做']);
+  const gone = await raw(path('gone'), { headers });
+  assert.deepEqual([gone.status, (await gone.json() as { error: string }).error], [404, '这个智能体已经不在了。']);
 });
 
 test('an agent\'s session starts on a Harness that is ready, and says which one is missing', { timeout: 20_000 }, async t => {

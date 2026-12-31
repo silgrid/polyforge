@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import type { Agent, AgentChange, AgentHandover, AgentsReply } from '@polyforge/contract';
-import { AGENT_DRAFT_RULES, createAgents, sessions, type Adapter } from '../index.ts';
+import { AGENT_DRAFT_RULES, agentDraftRoot, createAgents, sessions, type Adapter } from '../index.ts';
 import { createAgentDrafts, authoring } from '../src/agent-drafts.ts';
 import { saveAgent } from '../../../test/fixtures/agents.ts';
 
@@ -52,12 +52,14 @@ test('a new agent is a draft of two files until it is saved, and an untouched on
 
   const reply = await act({ action: 'draft-save', id: id! });
   assert.equal(reply.saved, id);
-  assert.deepEqual(saved(reply, id!), { id, builtin: false, name: '代审', note: '审 PR', prompt: '你负责审查 PR。', models: [{ harness: 'claude', effort: 'high' }], public: true });
+  const { version, ...agent } = saved(reply, id!)!;
+  assert.match(version!, /^\d{8}\.1$/);
+  assert.deepEqual(agent, { id, builtin: false, name: '代审', note: '审 PR', prompt: '你负责审查 PR。', models: [{ harness: 'claude', effort: 'high' }], public: true });
   assert.deepEqual([draft(reply, id!), readdirSync(drafts).includes(id!)], [undefined, false]);
 });
 
-test('an agent of one\'s own is edited in one draft and keeps its place; a built-in one is copied', async t => {
-  const { act, made, read } = world(t);
+test('an agent of one\'s own is edited in one draft and keeps its place, a built-in one in its own directory', async t => {
+  const { act, made, read, ensure, state, drafts } = world(t);
   const id = await made(), other = await made();
   const opened = await act({ action: 'draft', id });
   assert.equal(opened.saved, id);
@@ -68,10 +70,13 @@ test('an agent of one\'s own is edited in one draft and keeps its place; a built
   const reply = await act({ action: 'draft-save', id });
   assert.deepEqual(reply.agents.filter(row => !row.builtin).map(row => [row.id, row.name]), [[id, '开发二号'], [other, '开发']]);
 
-  const copy = await act({ action: 'draft', id: 'review' });
-  assert.notEqual(copy.saved, 'review');
-  const { name, access, prompt, fresh } = draft(copy, copy.saved!);
-  assert.deepEqual([name, access, prompt, fresh], ['代码审查（我的）', 'look', saved(copy, 'review')!.prompt, true]);
+  const own = await act({ action: 'draft', id: 'review' });
+  const { builtin: _builtin, ...review } = saved(own, 'review')!;
+  assert.equal(own.saved, 'review');
+  assert.deepEqual(draft(own, 'review'), { ...review, untouched: true });
+  const { cwd } = await ensure('review');
+  assert.equal(cwd, join(state, 'builtin-drafts', 'review'));
+  assert.deepEqual([agentDraftRoot(state, cwd), agentDraftRoot(state, join(drafts, id)), agentDraftRoot(state, state)], [cwd, join(drafts, id), undefined]);
   for (const target of ['review', id]) for (const change of [{ name: '改' }, { note: '改' }, { prompt: '改' }]) {
     await assert.rejects(act({ action: 'change', id: target, change } as never), { httpStatus: 400, detail: '智能体请求无效。' });
   }
@@ -168,7 +173,8 @@ test('a draft without a name or a prompt stays a draft', async t => {
 
 test('a save cut off after agents.json is written leaves one agent and nothing to list', async t => {
   const { act, reopen, read, state, drafts } = world(t);
-  const { saved: id } = await act({ action: 'draft', id: 'review' });
+  const { saved: id } = await act({ action: 'draft' });
+  for (const change of [{ name: '代审' }, { prompt: '你负责审查。' }, { picks: { access: 'look' } }]) await act({ action: 'draft-change', id: id!, change });
   const { fresh: _fresh, ...content } = draft(read(), id!);
   const { access, ...row } = content;
   writeFileSync(join(state, 'agents.json'), JSON.stringify({ builtin: {}, own: [{ ...row, picks: { access } }] }));
