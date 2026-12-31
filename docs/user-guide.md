@@ -254,8 +254,9 @@ session if it is idle. You can ask it to follow up.
   Those not done yet also count in 「后台 N」 above the message box, with its other work. The list has two parts:
   「在跑」 says how long each has been running, or 「待确认」; 「做完的」 how each ended and how long it worked. When only
   done ones are left the button reads 「子 agent N」.
-- **In the sidebar** they are not listed. The row of the session that started them shows a question mark while one waits
-  for you, and a slow ring while one runs. To rename, pin, archive or delete one, search for it there: its second line says
+- **In the sidebar** they are not listed. Every session row leads with its harness icon, and the row of the session that
+  started them adds a small mark at the icon's bottom-right corner — an amber question mark while one waits for you, and
+  a slow grey ring while one runs. To rename, pin, archive or delete one, search for it there: its second line says
   「由「…」派出」. One restored by itself, or left when the session that started it is deleted, is listed at its own place.
 - **Look in and talk to one** without leaving: click it in that list. A panel shows its task, its steps so far and, once it is
   done, its result. What you write at the bottom goes to it directly, while it works or after. When it

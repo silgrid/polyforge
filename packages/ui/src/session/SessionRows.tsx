@@ -4,6 +4,7 @@ import type { Session } from '@polyforge/contract';
 import { RailMenu, type RailIcon } from '../kit/RailMenu.tsx';
 import { activityText } from './session-activity.ts';
 import type { SessionActivity } from './session-activity.ts';
+import { HarnessIcon } from './HarnessIcon.tsx';
 import { isPinned } from './model/session-groups.ts';
 import { InlineField } from '../kit/settings/inline.tsx';
 import { absoluteTime } from '../kit/format.ts';
@@ -22,8 +23,31 @@ export function ActivityMark({ activity }: { activity: SessionActivity }) {
   return <span className="shell-session-status shell-session-unread" data-activity="unread" aria-hidden="true" />;
 }
 
-function SessionStatus({ activity, icon: Icon }: { activity?: SessionActivity; icon: RailIcon }) {
-  return activity ? <ActivityMark activity={activity} /> : <span className="shell-session-status"><Icon name="session" /></span>;
+function CornerMark({ activity }: { activity: SessionActivity }) {
+  if (activity === 'running' || activity === 'background') {
+    return <svg className="shell-session-corner" viewBox="0 0 10 10" data-activity={activity} aria-hidden="true">
+      <path className="shell-session-corner-turn" d="M9 5a4 4 0 1 1-1.7-3.27" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+    </svg>;
+  }
+  if (activity === 'awaiting') {
+    return <svg className="shell-session-corner" viewBox="0 0 10 10" data-activity="awaiting" aria-hidden="true">
+      <circle cx="5" cy="5" r="5" fill="currentColor" />
+      <path className="shell-session-corner-ask" d="M3.55 3.85a1.5 1.5 0 1 1 2.1 1.4c-.42.18-.65.45-.65.9M5 7.75h.01" />
+    </svg>;
+  }
+  return <svg className="shell-session-corner" viewBox="0 0 10 10" data-activity="unread" aria-hidden="true">
+    <circle className="shell-session-corner-pulse" cx="5" cy="5" r="3.4" fill="none" stroke="currentColor" strokeWidth="1.2" />
+    <circle cx="5" cy="5" r="3.4" fill="currentColor" />
+  </svg>;
+}
+
+function SessionMark({ harness, activity, icon: Icon }: { harness: Session['harness']; activity?: SessionActivity; icon: RailIcon }) {
+  const label = harnessLabel(harness);
+  const title = activity ? `${label} · ${activityText[activity]}` : label;
+  return <span className="shell-session-mark" title={title}>
+    {harness === 'unknown' ? <Icon name="session" /> : <HarnessIcon harness={harness} />}
+    {activity && <CornerMark activity={activity} />}
+  </span>;
 }
 
 type SessionRowActions =
@@ -35,11 +59,12 @@ type SessionRowActions =
 const shortHarness = ({ harness }: Session) => harness === 'pi' ? 'pi' : harnessLabel(harness);
 
 function RowFacts({ row }: { row: Session }) {
-  const now = useNow(), { lastMessageAt: at, messageCount } = row;
-  return <span className="session-facts">
-    <span>{at !== undefined && <time dateTime={new Date(at).toISOString()} title={`最新消息：${absoluteTime(at)}`}>{relativeTime(at, now)}</time>}
-      {messageCount !== undefined && `${at === undefined ? '' : ' · '}${messageCount} 条`}</span>
-    <span>{shortHarness(row)}</span></span>;
+  const now = useNow();
+  const { lastMessageAt: at, messageCount } = row;
+  return <>
+    {at !== undefined && <time dateTime={new Date(at).toISOString()} title={`最新消息：${absoluteTime(at)}`}>{relativeTime(at, now)}</time>}
+    {messageCount !== undefined && `${at === undefined ? '' : ' · '}${messageCount} 条`}
+  </>;
 }
 
 export function SessionRow({ row, place, summary, describedBy, icon: Icon, current, activity, onOpen, actions }: {
@@ -69,11 +94,11 @@ export function SessionRow({ row, place, summary, describedBy, icon: Icon, curre
   }
 
   const pinned = isPinned(row);
-  const status = <SessionStatus activity={activity} icon={Icon} />;
+  const mark = <SessionMark harness={row.harness} activity={activity} icon={Icon} />;
   const listed = actions.kind === 'listed' ? actions : undefined;
   return <div className="shell-session-item" data-current={current || undefined} data-renaming={renaming || undefined}>
     {renaming && listed ? <div ref={field} className="shell-session-rename pf-inline-scope">
-      {status}
+      {mark}
       <InlineField adding autoFocus layout="bare" label="会话名称" value={row.title} maxLength={200}
         placeholder="留空则用首条消息命名" onCancel={left => stopRenaming(!left)}
         onSave={async name => {
@@ -83,7 +108,7 @@ export function SessionRow({ row, place, summary, describedBy, icon: Icon, curre
     </div> : <button ref={button} type="button" className="shell-button shell-session-row" aria-current={current ? 'true' : undefined}
       title={row.title} aria-label={`${row.title} ${harnessLabel(row.harness)}${row.archived ? ' · 已归档' : ''}`}
       aria-describedby={[descriptionId, describedBy].filter(Boolean).join(' ')} onClick={onOpen}>
-      {status}
+      {mark}
       <span className="shell-session-text">
         {row.onDuty ? <span className="shell-session-on-duty"><span className="shell-session-title">{row.title}</span><span className="pf-tag" data-tone="blue">值守</span></span>
           : <span className="shell-session-title">{row.title}</span>}
