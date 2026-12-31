@@ -79,7 +79,7 @@ test('classifies ticket states, keeps doing separate from waiting, counts drafts
   assert.equal(summary.stateAll.length, 5);
   assert.equal(summary.listAll.length, 7);
   assert.equal(summary.madeTotal, 8);
-  assert.equal(summary.doneTotal, 1);
+  assert.equal(summary.done.length, 1);
   assert.equal(summary.medianTookMs, 3 * HOUR);
 
   const idleRow = summary.doing.find(row => row.ticket.id === 't1')!;
@@ -95,6 +95,11 @@ test('classifies ticket states, keeps doing separate from waiting, counts drafts
   assert.deepEqual(filterTicketRows(summary, 'waiting').map(row => row.ticket.id), ['t3']);
   assert.deepEqual(filterTicketRows(summary, 'doing').map(row => row.ticket.id), ['t1', 't2']);
   assert.deepEqual(summary.mains.map(item => [item.title, item.tickets.length]), [['商城改版', 2], ['订单提速', 1]]);
+  assert.deepEqual(summary.projects.map(p => [p.key, p.count, p.done, p.open]), [
+    ['team/商城前端', 3, 0, 3],
+    ['team/订单服务', 2, 1, 1],
+    ['out/会员小程序', 0, 0, 0],
+  ]);
   assert.equal(parseTicketFocus('done'), 'done');
   assert.equal(parseTicketFocus('doing'), 'doing');
   assert.equal(parseTicketFocus('waiting'), 'waiting');
@@ -121,4 +126,87 @@ test('marks unreachable and old hubs without dropping healthy hubs', () => {
   assert.deepEqual(summary.missedHubs.map(h => [h.profile, h.kind]), [['out', 'old']]);
   const outProject = summary.projects.find(p => p.key === 'out/会员小程序')!;
   assert.equal(outProject.count, null);
+});
+
+test('distinguishes waiting for you from waiting for another owner, handles work.wait, attaches local work in team scope, and computes span boundaries', () => {
+  const tickets: DashTicket[] = [
+    { id: 'w-wait-local', slug: 'shop#10', title: '本地等确认', project: '商城前端', status: 'running', at: 'doing', created: NOW - 30 * HOUR, started: NOW - 29 * HOUR, moved: NOW - 26 * HOUR, owner: 'u_me', lane: 'develop', step: '写代码' },
+    { id: 'w-wait-other', slug: 'shop#11', title: '等别人回答', project: '商城前端', status: 'needs_owner', at: 'waiting', created: NOW - 5 * HOUR, started: NOW - 4 * HOUR, moved: NOW - HOUR, reporter: 'u_me', owner: 'u_lin', lane: 'develop' },
+    { id: 'w-teammate', slug: 'shop#12', title: '队友在做的票', project: '订单服务', status: 'running', at: 'doing', created: NOW - 4 * HOUR, started: NOW - 3 * HOUR, moved: NOW - HOUR, owner: 'u_lin', lane: 'develop', step: '审查' },
+    { id: 'd-2h', slug: 'shop#13', title: '正好两小时', project: '商城前端', status: 'done', at: 'done', created: NOW - 5 * HOUR, started: NOW - 4 * HOUR, closed: NOW - 2 * HOUR, moved: NOW - 2 * HOUR, owner: 'u_me' },
+    { id: 'd-4h', slug: 'shop#14', title: '四小时完成', project: '商城前端', status: 'done', at: 'done', created: NOW - 6 * HOUR, started: NOW - 5 * HOUR, closed: NOW - HOUR, moved: NOW - HOUR, owner: 'u_me' },
+    { id: 'd-nostart', slug: 'shop#15', title: '手工关闭', project: '订单服务', status: 'done', at: 'done', created: NOW - 3 * HOUR, closed: NOW - HOUR, moved: NOW - HOUR, owner: 'u_me' },
+  ];
+  const work: TicketWork[] = [
+    {
+      hub: 'team', wi: 'w-wait-local', main: { session: 'm1', title: '商城改版' },
+      steps: [{ name: '写代码', state: 'wait' }],
+      wait: { what: '确认方案', at: NOW - 26 * HOUR },
+      rounds: 1, returned: 0,
+      sessions: [{ session: 's1', name: '写代码', harness: 'claude', at: NOW - 28 * HOUR, live: true }],
+    },
+  ];
+  const people = { u_me: '你', u_lin: '林川' };
+
+  const mine = buildTicketsSummary({
+    filter: filterOf({ scope: 'mine' }),
+    now: NOW,
+    hubs,
+    reads: {
+      tickets: [sliceOf('team', '团队', { profile: 'team', people, projects: ['商城前端', '订单服务'], tickets, before: {} })],
+      work: { value: { since: NOW - 10 * DAY, work }, reading: false, refresh: () => {} },
+    },
+    waitingAsks: [],
+  });
+
+  const localWait = mine.waiting.find(r => r.ticket.id === 'w-wait-local')!;
+  assert.equal(localWait.effectiveAt, 'waiting');
+  assert.equal(localWait.stepText, '等你回答');
+  assert.equal(localWait.stepTone, 'wait');
+  assert.equal(localWait.idleDays, 0);
+
+  const otherWait = mine.waiting.find(r => r.ticket.id === 'w-wait-other')!;
+  assert.equal(otherWait.stepText, '等林川');
+  assert.equal(otherWait.stepTone, 'wait');
+
+  assert.equal(mine.medianTookMs, 3 * HOUR);
+  assert.deepEqual(mine.spanBuckets.map(b => [b.label, b.tickets.map(t => t.ticket.id)]), [
+    ['0–2时', []],
+    ['2–4时', ['d-2h']],
+    ['4–8时', ['d-4h']],
+    ['8–24时', []],
+    ['1–2 天', []],
+    ['2 天+', []],
+  ]);
+
+  const noStartOnly = buildTicketsSummary({
+    filter: filterOf({ scope: 'mine' }),
+    now: NOW,
+    hubs,
+    reads: {
+      tickets: [sliceOf('team', '团队', { profile: 'team', people, projects: ['订单服务'], tickets: [tickets[5]!], before: {} })],
+      work: { value: undefined, reading: false, refresh: () => {} },
+    },
+    waitingAsks: [],
+  });
+  assert.equal(noStartOnly.done.length, 1);
+  assert.equal(noStartOnly.medianTookMs, null);
+
+  const team = buildTicketsSummary({
+    filter: filterOf({ scope: 'team', hub: 'team' }),
+    now: NOW,
+    hubs,
+    reads: {
+      tickets: [sliceOf('team', '团队', { profile: 'team', people, projects: ['商城前端', '订单服务'], tickets, before: {} })],
+      work: { value: { since: NOW - 10 * DAY, work }, reading: false, refresh: () => {} },
+    },
+    waitingAsks: [],
+  });
+  const ownInTeam = team.waiting.find(r => r.ticket.id === 'w-wait-local')!;
+  assert.equal(ownInTeam.hasTrack, true);
+  assert.deepEqual(ownInTeam.agents, [{ name: '写代码', live: true }]);
+  const mateInTeam = team.doing.find(r => r.ticket.id === 'w-teammate')!;
+  assert.equal(mateInTeam.work, undefined);
+  assert.equal(mateInTeam.hasTrack, false);
+  assert.deepEqual(team.mains, []);
 });

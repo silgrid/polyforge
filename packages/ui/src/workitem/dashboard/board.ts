@@ -25,7 +25,7 @@ import type {
 import type { HostError, OpenWorkItem } from '@polyforge/ui/kit/browser';
 import type { DashboardRange, DashboardScope, DashboardTab, SettingsPage, SettingsTarget } from '@polyforge/ui/kit/state';
 import type { AgentContact } from './AgentsPage.tsx';
-import { DAY_MS } from './words.ts';
+import { idleDays } from './words.ts';
 
 export type DashboardPage = DashboardTab;
 export type { DashboardRange, DashboardScope };
@@ -87,8 +87,43 @@ export function isLiveRun(run: Pick<AgentRun, 'state'>): boolean {
   return run.state === 'running' || run.state === 'awaiting' || run.state === 'background';
 }
 
-export function turnEnd(turn: TurnRow, now: number): number {
+export function turnEnd(turn: Pick<TurnRow, 'at' | 'end'> & { state?: RunState }, now: number): number {
   return turn.end ?? (isLiveRun(turn) ? now : turn.at);
+}
+
+export const waitingAskKeys = (asks: readonly DashboardWaitingAsk[]): Set<string> =>
+  new Set(asks.map(ask => `${ask.profile}/${ask.wi}`));
+
+export function hasWaitingAsk(askKeys: ReadonlySet<string>, hub: string, ticket: Pick<DashTicket, 'id' | 'slug'>): boolean {
+  return askKeys.has(`${hub}/${ticket.id}`) || askKeys.has(`${hub}/${ticket.slug}`);
+}
+
+export function ticketEffectiveAt(ticket: Pick<DashTicket, 'at'>, work?: Pick<TicketWork, 'wait'>, hasAsk = false): DashTicket['at'] {
+  return ticket.at === 'doing' && (hasAsk || Boolean(work?.wait)) ? 'waiting' : ticket.at;
+}
+
+export function stepMeta(
+  entry: Pick<DrawerTicketEntry, 'ticket' | 'work' | 'people'>,
+  now: number,
+  hasAsk = false,
+): { effectiveAt: DashTicket['at']; idleDays: number; stepText: string; stepTone?: 'wait' | 'idle' } {
+  const { ticket, work, people } = entry;
+  const effectiveAt = ticketEffectiveAt(ticket, work, hasAsk);
+  const idle = idleDays(ticketMovedAt(ticket, work), effectiveAt, now);
+  if (effectiveAt === 'queued') return { effectiveAt, idleDays: 0, stepText: '排队' };
+  if (effectiveAt === 'done') return { effectiveAt, idleDays: 0, stepText: '已完成' };
+  if (effectiveAt === 'canceled') return { effectiveAt, idleDays: 0, stepText: '已取消' };
+  if (effectiveAt === 'failed') return { effectiveAt, idleDays: 0, stepText: '失败' };
+  if (effectiveAt === 'waiting') {
+    const owner = ticket.owner ? (people?.[ticket.owner] ?? ticket.owner) : undefined;
+    const stepText = hasAsk || work?.wait ? '等你回答' : owner ? `等${owner}` : '等人';
+    return { effectiveAt, idleDays: 0, stepText, stepTone: 'wait' };
+  }
+  const active = work?.steps?.find(step => step.state === 'now' || step.state === 'wait' || step.state === 'failed');
+  const base = ticket.lane === 'session' ? '在做' : (active?.name ?? ticket.step ?? '在做');
+  if (idle > 0) return { effectiveAt, idleDays: idle, stepText: `${base} · ${idle} 天没动`, stepTone: 'idle' };
+  if (work && work.rounds > 1) return { effectiveAt, idleDays: 0, stepText: `${base} · 第 ${work.rounds} 轮` };
+  return { effectiveAt, idleDays: 0, stepText: base };
 }
 
 export function ticketMovedAt(ticket: Pick<DashTicket, 'moved'>, work?: Pick<TicketWork, 'moved'>): number {
@@ -273,10 +308,6 @@ export function followProjectFilter(
   if (!target || target.builtin) return { hub: currentHub, project: '' };
   if (parsed.kind === 'hub') return { hub: target.profile, project: '' };
   return { hub: target.profile, project };
-}
-
-export function isTicketIdle(moved: number, at: DashTicket['at'], now: number): boolean {
-  return at === 'doing' && now - moved > DAY_MS;
 }
 
 export function projectDisplay(key: string, hubs: readonly HubOption[]): string {

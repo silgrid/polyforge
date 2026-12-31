@@ -72,9 +72,12 @@ function expectedCounts(
     doing: doing.length,
     waiting: waiting.length,
     queued: queued.length,
+    otherClosed: otherClosed.length,
     stateTotal: done.length + doing.length + waiting.length + queued.length,
     listTotal: done.length + doing.length + waiting.length + queued.length + otherClosed.length,
     created: created.length,
+    createdTickets: created,
+    doneTickets: done,
   };
 }
 
@@ -128,11 +131,13 @@ test('tickets counts follow time range, project, AIHub and mine/team scope and m
     const want = expectedCounts(fixture, opts);
     const statesCard = card(page, '票都在哪一步');
     await expect(statesCard).toContainText(`共 ${want.stateTotal} 张`);
+    if (want.otherClosed > 0) await expect(statesCard).toContainText(`另有 ${want.otherClosed} 张取消或失败`);
+    else await expect(statesCard).not.toContainText('取消或失败');
     const share = statesCard.getByRole('group', { name: '状态分布' });
-    if (want.done > 0) await expect(share.getByRole('button', { name: new RegExp(`^${want.done}\\s*完成$`) })).toBeVisible();
-    if (want.doing > 0) await expect(share.getByRole('button', { name: new RegExp(`^${want.doing}\\s*在做$`) })).toBeVisible();
-    if (want.waiting > 0) await expect(share.getByRole('button', { name: new RegExp(`^${want.waiting}\\s*等人$`) })).toBeVisible();
-    if (want.queued > 0) await expect(share.getByRole('button', { name: new RegExp(`^${want.queued}\\s*排队$`) })).toBeVisible();
+    for (const [count, label] of [[want.done, '完成'], [want.doing, '在做'], [want.waiting, '等人'], [want.queued, '排队']] as const) {
+      if (count > 0) await expect(share.getByRole('button', { name: new RegExp(`^${count}\\s*${label}$`) })).toBeVisible();
+      else await expect(share.getByRole('button', { name: new RegExp(`${label}$`) })).toHaveCount(0);
+    }
 
     const flowTitle = opts.range === 'today' ? '每小时新建和完成' : '每天新建和完成';
     await expect(card(page, flowTitle)).toContainText(`新建 ${want.created}，完成 ${want.done}`);
@@ -147,6 +152,11 @@ test('tickets counts follow time range, project, AIHub and mine/team scope and m
   };
 
   await checkSummary({ range: '7d', scope: 'mine', project: '' });
+
+  await expect(card(page, '从开工到完成要多久')).toContainText('一半在 23 小时 30 分内');
+  await expect(card(page, '各项目各多少')).toContainText('商城前端');
+  await expect(card(page, '各项目各多少')).toContainText('订单服务');
+  await expect(card(page, '哪个会话的票多')).toContainText('商城改版');
 
   await rangeGroup(page).getByRole('button', { name: '今天', exact: true }).click();
   await checkSummary({ range: 'today', scope: 'mine', project: '' });
@@ -169,10 +179,28 @@ test('tickets counts follow time range, project, AIHub and mine/team scope and m
   const listCard = card(page, '票');
   await expect(listCard.getByRole('button', { name: /扫码页旧机型兼容/ })).toContainText('已取消');
   await expect(listCard.getByRole('button', { name: /对账脚本并发锁修复/ })).toContainText('失败');
+  const ownRow = listCard.getByRole('button', { name: /结算页支持叠加优惠券/ });
+  await expect(ownRow.locator('.track')).toHaveCount(1);
+  await expect(ownRow.locator('.dash-face')).toHaveCount(2);
+  const mateRow = listCard.getByRole('button', { name: /首页改成可滑动的卡片/ });
+  await expect(mateRow.locator('.dash-faces')).toHaveText('—');
+  await expect(mateRow).not.toContainText('没记');
 
   const flowCard = card(page, '每天新建和完成');
   await flowCard.getByRole('button', { name: '看表格', exact: true }).click();
   await expect(flowCard.locator('table')).toBeVisible();
+  const team7d = expectedCounts(fixture, { range: '7d', scope: 'team', hub: 'team', project: '' });
+  const startOf7d = rangeBounds('7d', fixture.now).from;
+  const rows = flowCard.locator('tbody tr');
+  await expect(rows).toHaveCount(7);
+  for (let day = 0; day < 7; day++) {
+    const dayStart = startOf7d + day * 24 * HOUR;
+    const dayEnd = dayStart + 24 * HOUR;
+    const wantMade = team7d.createdTickets.filter(t => t.created >= dayStart && t.created < dayEnd).length;
+    const wantDone = team7d.doneTickets.filter(t => t.closed !== undefined && t.closed >= dayStart && t.closed < dayEnd).length;
+    await expect(rows.nth(day).locator('td').nth(0)).toHaveText(String(wantMade));
+    await expect(rows.nth(day).locator('td').nth(1)).toHaveText(String(wantDone));
+  }
   await flowCard.getByRole('button', { name: '看图', exact: true }).click();
   await expect(flowCard.locator('svg.dash-plot')).toBeVisible();
 });
@@ -224,12 +252,21 @@ test('doing excludes waiting, 等人 filters list, 25h idle flags 1 天没动 wh
   await expect(page.locator('.conversation-pane')).toBeVisible();
 });
 
-test('unreachable AIHub shows 没读到 without blocking other AIHubs', async ({ page }) => {
-  await openTickets(page, { fixtureOptions: { downHub: 'out' } });
+test('unreachable AIHub shows 没读到 with padding and keeps healthy counts', async ({ page }) => {
+  const { fixture } = await openTickets(page, { fixtureOptions: { downHub: 'out' } });
+  const want = expectedCounts(fixture, { range: '7d', scope: 'mine', project: '' });
+  await expect(card(page, '票都在哪一步')).toContainText(`共 ${want.stateTotal} 张`);
+  await expect(card(page, '票都在哪一步')).toContainText('不含out');
   await expect(card(page, '票').getByRole('button', { name: /结算页支持叠加优惠券/ })).toBeVisible();
-  await expect(card(page, '票').locator('.missed')).toContainText('out');
-  await expect(card(page, '票').locator('.missed')).toContainText('没读到');
-  await expect(card(page, '票').locator('.missed').getByRole('button', { name: '再试一次' })).toBeVisible();
+  const missed = card(page, '票').locator('.missed');
+  await expect(missed).toContainText('out');
+  await expect(missed).toContainText('没读到');
+  await expect(missed.getByRole('button', { name: '再试一次' })).toBeVisible();
+  const pads = await missed.evaluate(el => {
+    const s = getComputedStyle(el);
+    return [s.paddingLeft, s.paddingRight];
+  });
+  expect(pads).toEqual(['18px', '18px']);
   await expect(card(page, '各项目各多少')).toContainText('没读到');
 
   await scopeGroup(page).getByRole('button', { name: '全队', exact: true }).click();
@@ -237,8 +274,11 @@ test('unreachable AIHub shows 没读到 without blocking other AIHubs', async ({
   await expect(board(page)).toContainText('out没读到');
 });
 
-test('old AIHub shows 还没升级 without blocking other AIHubs', async ({ page }) => {
-  await openTickets(page, { fixtureOptions: { oldHub: 'out' } });
+test('old AIHub shows 还没升级 and keeps healthy counts', async ({ page }) => {
+  const { fixture } = await openTickets(page, { fixtureOptions: { oldHub: 'out' } });
+  const want = expectedCounts(fixture, { range: '7d', scope: 'mine', project: '' });
+  await expect(card(page, '票都在哪一步')).toContainText(`共 ${want.stateTotal} 张`);
+  await expect(card(page, '票都在哪一步')).toContainText('不含out');
   await expect(card(page, '票').getByRole('button', { name: /结算页支持叠加优惠券/ })).toBeVisible();
   await expect(card(page, '票').locator('.missed')).toContainText('out');
   await expect(card(page, '票').locator('.missed')).toContainText('还没升级');
@@ -246,6 +286,61 @@ test('old AIHub shows 还没升级 without blocking other AIHubs', async ({ page
   await scopeGroup(page).getByRole('button', { name: '全队', exact: true }).click();
   await hubSelect(page).selectOption('out');
   await expect(board(page)).toContainText('out 还没升级，看不到票的统计。请管理员升级这个 AIHub。');
+});
+
+test('broken turn in drawer is not timed to now, waiting ticket with work.wait shows no idle warning, and unstarted done ticket notes 没记开工', async ({ page }) => {
+  await openTickets(page, {
+    mutate: fixture => {
+      const team = fixture.hubs.find(h => h.id === 'team')!;
+      team.tickets = team.tickets.map(ticket => {
+        if (ticket.id === 'wi_501') {
+          return { ...ticket, at: 'doing', status: 'running', moved: fixture.now - 26 * HOUR };
+        }
+        if (ticket.id === 'wi_506') {
+          const { started: _started, ...rest } = ticket;
+          return rest;
+        }
+        return ticket;
+      });
+      fixture.work = fixture.work.map(item => item.hub === 'team' && item.wi === 'wi_501'
+        ? { ...item, moved: fixture.now - 26 * HOUR }
+        : item);
+      fixture.trails['team/wi_501'] = {
+        rows: [
+          {
+            at: fixture.now - 10 * HOUR, kind: 'start', from: '商城改版', to: '排查问题',
+            session: 's-broken', harness: 'pi', step: '排查', state: 'broken',
+          },
+          {
+            at: fixture.now - 2 * HOUR, end: fixture.now - 90 * 60_000, kind: 'start', from: '商城改版', to: '写代码',
+            session: 's-code-live', harness: 'claude', step: '写代码', state: 'done',
+          },
+        ],
+      };
+    },
+  });
+
+  await projectSelect(page).selectOption('hub:team');
+  const spanCard = card(page, '从开工到完成要多久');
+  await expect(spanCard).toContainText('1 张没记开工');
+  await expect(spanCard).not.toContainText('这段时间还没有做完的票');
+
+  const row = card(page, '票').getByRole('button', { name: /结算页支持叠加优惠券/ });
+  await expect(row).toContainText('等你回答');
+  await expect(row).not.toContainText('没动');
+  await row.click();
+
+  const dialog = page.getByRole('dialog', { name: '结算页支持叠加优惠券', exact: true });
+  await expect(dialog).toBeVisible();
+  await expect(dialog).not.toContainText('没有智能体接着做');
+
+  await dialog.getByRole('group', { name: '怎么列', exact: true }).getByRole('button', { name: '看用时', exact: true }).click();
+  const brokenItem = dialog.locator('.story li').nth(0);
+  const doneItem = dialog.locator('.story li').nth(1);
+  await expect(brokenItem).toContainText('中途断了');
+  await expect(brokenItem.locator('.story-bar i')).toHaveCount(0);
+  await expect(doneItem).toContainText('30 分钟');
+  await expect(doneItem.locator('.story-bar i')).toHaveAttribute('style', /width:\s*100%/);
 });
 
 test('same-slug tickets on two AIHubs open their own hub, session-lane tickets say 主会话, and unrecorded agents say 没记', async ({ page }) => {
@@ -421,5 +516,5 @@ test('incoming focus filters the ticket list, scrolls to it, and clears focus wh
   await expect(page.getByTestId('clears')).toHaveText('2');
   await expect(page.getByTestId('focus-val')).toHaveText('');
   await expect(listCard.locator('.gt-row')).toHaveCount(3);
-  await expect(listCard.locator('.picked')).toContainText('只看：在做');
+  await expect(listCard.locator('.picked')).toHaveCount(0);
 });

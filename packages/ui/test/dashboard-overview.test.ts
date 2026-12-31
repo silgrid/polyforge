@@ -74,7 +74,8 @@ test('quota alerts appear at 10% or less remaining before reset and stay silent 
   const future = new Date(NOW + 2 * HOUR).toISOString();
   const past = new Date(NOW - 5 * MIN).toISOString();
   const checkedAt = new Date(NOW - MIN).toISOString();
-  const quotaOf = (usedPercent: number, resetsAt = future): QuotaReply => ({
+  const dataAt = new Date(NOW - 3 * MIN).toISOString();
+  const quotaOf = (usedPercent: number, resetsAt = future, withDataAt = true): QuotaReply => ({
     accounts: [
       {
         harness: 'claude',
@@ -83,6 +84,7 @@ test('quota alerts appear at 10% or less remaining before reset and stay silent 
         quota: {
           status: 'ok',
           checkedAt,
+          ...(withDataAt ? { dataAt } : {}),
           meters: [{ type: 'limit', id: '5h', label: '5 小时窗口', usedPercent, resetsAt }],
         },
       },
@@ -99,11 +101,14 @@ test('quota alerts appear at 10% or less remaining before reset and stay silent 
   assert.equal(at9.length, 1);
   assert.equal(at9[0]!.head, 'Claude 工作号快用完了');
   assert.match(at9[0]!.sub, /5 小时窗口还剩 9%/);
-  assert.deepEqual(at9[0]!.target, { kind: 'account' });
+  assert.match(at9[0]!.sub, /14:03 更新/);
+  assert.equal(at9[0]!.go, '看用量');
+  assert.equal(at9[0]!.def, undefined);
 
-  const at10 = collectAlerts(quotaOf(90), undefined, NOW);
+  const at10 = collectAlerts(quotaOf(90, future, false), undefined, NOW);
   assert.equal(at10.length, 1);
   assert.match(at10[0]!.sub, /还剩 10%/);
+  assert.match(at10[0]!.sub, /14:05 查询/);
 
   assert.equal(collectAlerts(quotaOf(89), undefined, NOW).length, 0);
   assert.equal(collectAlerts(quotaOf(95, past), undefined, NOW).length, 0);
@@ -130,7 +135,7 @@ test('timer alerts appear after 3 consecutive failed runs and stay silent at 2 o
   assert.equal(alerts3.length, 1);
   assert.equal(alerts3[0]!.head, '值班汇总连着 3 次没做成');
   assert.match(alerts3[0]!.sub, /没登录/);
-  assert.deepEqual(alerts3[0]!.target, { kind: 'task', def: 'duty' });
+  assert.equal(alerts3[0]!.def, 'duty');
 
   const twoFails: TasksReply = {
     runs: [],
@@ -325,4 +330,68 @@ test('missed hubs mark partial or complete ticket outage according to project fi
   const outOnly = buildOverviewModel({ filter: makeFilter('7d', 'out/会员小程序'), now: NOW, hubs, reads, waitingAsks: [], waitingSessions: [] });
   assert.equal(outOnly.ticketsGone, true);
   assert.deepEqual(outOnly.missedHubs.map(h => [h.profile, h.reason]), [['out', '还没升级']]);
+});
+
+test('activeBefore counts tickets open at filter.from, waiting tickets with work.wait are not sorted as idle, and pending reads are flagged', () => {
+  const filter = makeFilter('today', '');
+  const hubs: HubOption[] = [{ profile: 'team', name: '团队', builtin: false, projects: ['商城前端'] }];
+  const tickets: DashTicket[] = [
+    {
+      id: 'closed-in-range', slug: '#1', title: '今天零点开着后来关了', project: '商城前端',
+      status: 'done', at: 'done', created: filter.from - 5 * HOUR, started: filter.from - 4 * HOUR,
+      closed: filter.from + 2 * HOUR, moved: filter.from + 2 * HOUR,
+    },
+    {
+      id: 'still-open', slug: '#2', title: '从昨天做到现在', project: '商城前端',
+      status: 'running', at: 'doing', created: filter.from - 30 * HOUR, started: filter.from - 29 * HOUR,
+      moved: NOW - 26 * HOUR,
+    },
+    {
+      id: 'wait-over-day', slug: '#3', title: '停了一天但其实在等你', project: '商城前端',
+      status: 'running', at: 'doing', created: filter.from - 30 * HOUR, started: filter.from - 28 * HOUR,
+      moved: NOW - 27 * HOUR,
+    },
+    {
+      id: 'started-after-from', slug: '#4', title: '今天才开工', project: '商城前端',
+      status: 'running', at: 'doing', created: filter.from + HOUR, started: filter.from + HOUR,
+      moved: NOW - 5 * MIN,
+    },
+  ];
+  const reads = makeReads({
+    work: {
+      since: NOW - 10 * DAY,
+      work: [{
+        hub: 'team', wi: 'wait-over-day', rounds: 1, returned: 0, sessions: [],
+        wait: { what: '要确认吗', at: NOW - 27 * HOUR },
+      }],
+    },
+    tickets: [{
+      profile: 'team',
+      name: '团队',
+      builtin: false,
+      value: { profile: 'team', people: { me: '你' }, projects: ['商城前端'], tickets, before: {} },
+      reading: false,
+      refresh: () => {},
+    }],
+  });
+
+  const model = buildOverviewModel({ filter, now: NOW, hubs, reads, waitingAsks: [], waitingSessions: [] });
+  assert.equal(model.activeBefore, 3);
+  assert.equal(model.activeTickets[0]!.ticket.id, 'still-open');
+  assert.equal(model.ticketsPending, false);
+  assert.equal(model.runsReady, false);
+
+  const loadingModel = buildOverviewModel({
+    filter,
+    now: NOW,
+    hubs,
+    reads: {
+      ...makeReads(),
+      tickets: [{ profile: 'team', name: '团队', builtin: false, reading: true, refresh: () => {} }],
+    },
+    waitingAsks: [],
+    waitingSessions: [],
+  });
+  assert.equal(loadingModel.ticketsPending, true);
+  assert.equal(loadingModel.ticketsGone, false);
 });

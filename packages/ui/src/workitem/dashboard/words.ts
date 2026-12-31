@@ -7,7 +7,7 @@ export const DAY_MS = 24 * HOUR_MS;
 
 const rangeWords: Readonly<Record<DashboardRange, string>> = { today: '今天', '7d': '这 7 天', '30d': '这 30 天' };
 const beforeWords: Readonly<Record<DashboardRange, string>> = { today: '比昨天这时', '7d': '比前 7 天', '30d': '比前 30 天' };
-const thenWords: Readonly<Record<DashboardRange, string>> = { today: '比昨天这时', '7d': '比 7 天前', '30d': '比 30 天前' };
+const thenWords: Readonly<Record<DashboardRange, string>> = { today: '比今天零点', '7d': '比这 7 天开始时', '30d': '比这 30 天开始时' };
 
 export const rangeWord = (range: DashboardRange): string => rangeWords[range];
 export const beforeWord = (range: DashboardRange): string => beforeWords[range];

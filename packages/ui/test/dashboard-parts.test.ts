@@ -14,6 +14,8 @@ import {
   failReasonLabels,
   failReasonOrder,
   runStatusText,
+  stepMeta,
+  turnEnd,
   uniqueAgents,
 } from '../src/workitem/dashboard/board.ts';
 import type * as DrawerModule from '../src/workitem/dashboard/Drawer.tsx';
@@ -62,9 +64,9 @@ test('words.ts provides consistent time units, range phrases, starter names, med
   assert.equal(beforeWord('7d'), '比前 7 天');
   assert.equal(beforeWord('30d'), '比前 30 天');
 
-  assert.equal(thenWord('today'), '比昨天这时');
-  assert.equal(thenWord('7d'), '比 7 天前');
-  assert.equal(thenWord('30d'), '比 30 天前');
+  assert.equal(thenWord('today'), '比今天零点');
+  assert.equal(thenWord('7d'), '比这 7 天开始时');
+  assert.equal(thenWord('30d'), '比这 30 天开始时');
 
   assert.equal(everyWord('today'), '每小时');
   assert.equal(everyWord('7d'), '每天');
@@ -165,6 +167,24 @@ test('board.ts shares failReasonOrder, runStatusText, uniqueAgents, hub problem 
   assert.equal(joined.length, 1);
   assert.equal(joined[0]!.work?.rounds, 2);
   assert.equal(joined[0]!.people?.me, '你');
+
+  const now = new Date(2026, 11, 31, 14, 0, 0, 0).getTime();
+  assert.equal(turnEnd({ at: 100, state: 'broken' }, 500), 100);
+  assert.equal(turnEnd({ at: 100, state: 'running' }, 500), 500);
+  assert.equal(turnEnd({ at: 100, end: 250, state: 'done' }, 500), 250);
+
+  const baseTicket = { id: 'w1', slug: '#1', title: '一', project: 'p', status: 'running', at: 'doing' as const, created: now - 30 * HOUR_MS, moved: now - 26 * HOUR_MS };
+  assert.deepEqual(stepMeta({ ticket: { ...baseTicket, at: 'queued' } }, now), { effectiveAt: 'queued', idleDays: 0, stepText: '排队' });
+  assert.deepEqual(stepMeta({ ticket: { ...baseTicket, at: 'done' } }, now), { effectiveAt: 'done', idleDays: 0, stepText: '已完成' });
+  assert.deepEqual(stepMeta({ ticket: { ...baseTicket, at: 'canceled' } }, now), { effectiveAt: 'canceled', idleDays: 0, stepText: '已取消' });
+  assert.deepEqual(stepMeta({ ticket: { ...baseTicket, at: 'failed' } }, now), { effectiveAt: 'failed', idleDays: 0, stepText: '失败' });
+  assert.deepEqual(stepMeta({ ticket: { ...baseTicket, at: 'waiting', owner: 'lin' }, people: { lin: '林川' } }, now), { effectiveAt: 'waiting', idleDays: 0, stepText: '等林川', stepTone: 'wait' });
+  assert.deepEqual(stepMeta({ ticket: { ...baseTicket, at: 'waiting' } }, now), { effectiveAt: 'waiting', idleDays: 0, stepText: '等人', stepTone: 'wait' });
+  assert.deepEqual(stepMeta({ ticket: baseTicket, work: { ...work, wait: { what: '确认', at: now - 26 * HOUR_MS } } }, now), { effectiveAt: 'waiting', idleDays: 0, stepText: '等你回答', stepTone: 'wait' });
+  assert.deepEqual(stepMeta({ ticket: baseTicket }, now, true), { effectiveAt: 'waiting', idleDays: 0, stepText: '等你回答', stepTone: 'wait' });
+  assert.deepEqual(stepMeta({ ticket: { ...baseTicket, lane: 'session', step: '审查', moved: now - HOUR_MS } }, now), { effectiveAt: 'doing', idleDays: 0, stepText: '在做' });
+  assert.deepEqual(stepMeta({ ticket: { ...baseTicket, step: '审查' }, work }, now), { effectiveAt: 'doing', idleDays: 1, stepText: '审查 · 1 天没动', stepTone: 'idle' });
+  assert.deepEqual(stepMeta({ ticket: { ...baseTicket, step: '审查', moved: now - HOUR_MS }, work }, now), { effectiveAt: 'doing', idleDays: 0, stepText: '审查 · 第 2 轮' });
 });
 
 test('dashboard/parts renders Tile, SliceBody, ViewToggle, MissedRows, StepTrack, AgentFace, Delta, and paging consistently', () => {
@@ -174,7 +194,7 @@ test('dashboard/parts renders Tile, SliceBody, ViewToggle, MissedRows, StepTrack
     cols: 6,
     title: '示例卡片',
     note: '共 3 项',
-    rows: true,
+    kind: 'rows',
     side: createElement(parts.ViewToggle, { table: false, onToggle: () => {} }),
     children: createElement('div', null, '内容'),
   }));
@@ -302,4 +322,9 @@ test('Drawer and TicketDrawer both format idle tickets in whole days as N 天没
 
   assert.equal(ticketIdleNote(entry, now), '1 天没动，没有智能体接着做。');
   assert.equal(ticketIdleNote({ ...entry, ticket: { ...entry.ticket, moved: now - 23 * HOUR_MS } }, now), undefined);
+  assert.equal(ticketIdleNote({
+    ...entry,
+    work: { hub: 'team', wi: 'w1', rounds: 1, returned: 0, sessions: [], wait: { what: '确认', at: now - 26 * HOUR_MS } },
+  }, now), undefined);
+  assert.equal(ticketIdleNote(entry, now, true), undefined);
 });

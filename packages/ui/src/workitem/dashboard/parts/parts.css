@@ -22,7 +22,7 @@
 .track i[data-s='done'] { background: var(--c1-soft); }
 .track i[data-s='now'] { background: var(--c1); }
 .track i[data-s='wait'] { background: var(--low); }
-.track i[data-s='idle'], .track i[data-s='failed'], .track i[data-s='bad'] { background: var(--bad); }
+.track i[data-s='idle'], .track i[data-s='failed'] { background: var(--bad); }
 
 .dash-faces { display: flex; flex-wrap: wrap; gap: 3px; min-width: 0; }
 .dash-face {
@@ -40,7 +40,7 @@
 .dash-face::before { content: attr(data-face); }
 .dash-face[data-live] { background: var(--c1); color: #fff; }
 
-.missed {
+.board .missed {
   display: flex;
   align-items: center;
   justify-content: space-between;

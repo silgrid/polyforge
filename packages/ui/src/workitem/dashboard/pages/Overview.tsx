@@ -2,13 +2,17 @@ import { useMemo, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode, RefObject } from 'react';
 import type { AgentRun } from '@polyforge/contract';
 import { clockText, formatDuration, harnessName, relativeTime } from '@polyforge/ui/kit/browser';
+import { Loading } from '@polyforge/ui/kit/components';
 import type { DashboardPageProps, DrawerTicketEntry, HubOption } from '../board.ts';
-import { projectDisplay, projectKey, runStateLabels, ticketMovedAt, ticketOwnerName, uniqueAgents } from '../board.ts';
+import {
+  hasWaitingAsk, projectDisplay, projectKey, runStateLabels, stepMeta,
+  ticketOwnerName, uniqueAgents, waitingAskKeys,
+} from '../board.ts';
 import { ChartLegend, ColumnsChart, ConcurrencyChart, DataTable, seriesTable, Sparkline } from '../charts/index.ts';
 import { RelationGraph } from '../graph/index.ts';
-import { Delta, DoingList, MissedRows, Tile, ViewToggle } from '../parts/index.ts';
+import { Delta, DoingList, MissedRows, SliceBody, Tile, ViewToggle } from '../parts/index.ts';
 import type { DoingItem } from '../parts/index.ts';
-import { beforeWord, everyWord, idleText, rangeWord, sinceText, starterLabel, thenWord, ticketSpanText } from '../words.ts';
+import { beforeWord, everyWord, rangeWord, sinceText, starterLabel, thenWord, ticketSpanText } from '../words.ts';
 import { buildOverviewModel } from './overview-data.ts';
 import type { OverviewAlert, OverviewModel } from './overview-data.ts';
 import './overview.css';
@@ -20,25 +24,23 @@ function ChevronRight() {
     strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m6.5 4.5 3 3.5-3 3.5" /></svg>;
 }
 
-function toDoingItem(entry: DrawerTicketEntry, now: number, hubs: readonly HubOption[], onOpen: () => void): DoingItem {
+function toDoingItem(
+  entry: DrawerTicketEntry,
+  askKeys: ReadonlySet<string>,
+  now: number,
+  hubs: readonly HubOption[],
+  onOpen: () => void,
+): DoingItem {
   const { hub, ticket, work } = entry;
-  const idleLabel = idleText(ticketMovedAt(ticket, work), ticket.at, now);
-  const activeStep = work?.steps?.find(step => step.state === 'now' || step.state === 'wait' || step.state === 'failed');
-  const stepName = activeStep?.name ?? ticket.step;
-  const waiting = ticket.at === 'waiting' || Boolean(work?.wait);
-  const stepText = ticket.at === 'queued' ? '排队'
-    : waiting ? '等你回答'
-      : idleLabel ? `${stepName ? `${stepName} · ` : ''}${idleLabel}`
-        : stepName ? `${stepName}${work && work.rounds > 1 ? ` · 第 ${work.rounds} 轮` : ''}`
-          : '在做';
+  const meta = stepMeta(entry, now, hasWaitingAsk(askKeys, hub, ticket));
   return {
     key: `${hub}/${ticket.id}`,
     title: ticket.title,
     meta: [projectDisplay(projectKey(hub, ticket.project), hubs), ticketOwnerName(entry)].filter(Boolean).join(' · '),
-    steps: work?.steps,
-    idle: Boolean(idleLabel),
-    stepText,
-    stepTone: waiting ? 'wait' : idleLabel ? 'idle' : undefined,
+    steps: ticket.lane === 'session' ? undefined : work?.steps,
+    idle: meta.idleDays > 0,
+    stepText: meta.stepText,
+    stepTone: meta.stepTone,
     agents: uniqueAgents(work),
     emptyAgents: ticket.started === undefined ? '还没有' : '没记',
     spanText: ticketSpanText(ticket, now),
@@ -59,6 +61,14 @@ function AlertBar({ alerts, onOpen }: { alerts: readonly OverviewAlert[]; onOpen
   </ul>;
 }
 
+function FigureEmpty({ name, status, big }: { name: string; status: string; big?: boolean }) {
+  return <div className="ov-figure" data-big={big ? '' : undefined}>
+    <span className="ov-figure-name">{name}</span>
+    <span className="ov-figure-row"><strong>—</strong></span>
+    <span className="dash-delta">{status}</span>
+  </div>;
+}
+
 function HeadlineFigures({ page, model, onJumpAsks }: CardCtx & { onJumpAsks: () => void }) {
   const { filter, onNavigate, onOpenDrawer } = page;
   const partNote = model.missedHubs.length > 0
@@ -70,12 +80,8 @@ function HeadlineFigures({ page, model, onJumpAsks }: CardCtx & { onJumpAsks: ()
     : model.oldestWaitMs !== undefined ? `最久已等 ${formatDuration(model.oldestWaitMs, true)}` : '等你处理';
 
   const ticketFigure = (name: string, value: number, unit: string, sub: ReactNode, spark: number[], onClick: () => void, big?: boolean) => {
-    if (model.ticketsGone) {
-      return <div className="ov-figure" data-big={big ? '' : undefined}>
-        <span className="ov-figure-name">{name}</span>
-        <span className="ov-figure-row"><strong>—</strong></span>
-        <span className="dash-delta">{model.missedHubs[0]?.reason ?? '没读到'}</span>
-      </div>;
+    if (model.ticketsGone || model.ticketsPending) {
+      return <FigureEmpty name={name} status={model.ticketsGone ? (model.missedHubs[0]?.reason ?? '没读到') : '正在读取'} big={big} />;
     }
     return <button type="button" className="ov-figure" data-big={big ? '' : undefined} onClick={onClick}>
       <span className="ov-figure-name">{name}</span>
@@ -102,13 +108,15 @@ function HeadlineFigures({ page, model, onJumpAsks }: CardCtx & { onJumpAsks: ()
       model.activeSpark,
       () => onOpenDrawer({ kind: 'list', title: '手上的票', tickets: model.activeTickets }),
     )}
-    <button type="button" className="ov-figure" onClick={() => onNavigate('agents')}>
-      <span className="ov-figure-name">智能体跑了</span>
-      <span className="ov-figure-row"><strong>{model.runs.length}</strong><em>次</em><Sparkline values={model.runsSpark} label="智能体跑了" /></span>
-      {runSinceNote
-        ? <span className="dash-delta">{runSinceNote}</span>
-        : <Delta current={model.runs.length} previous={model.runsBefore} label={beforeWord(filter.range)} />}
-    </button>
+    {model.runsReady
+      ? <button type="button" className="ov-figure" onClick={() => onNavigate('agents')}>
+        <span className="ov-figure-name">智能体跑了</span>
+        <span className="ov-figure-row"><strong>{model.runs.length}</strong><em>次</em><Sparkline values={model.runsSpark} label="智能体跑了" /></span>
+        {runSinceNote
+          ? <span className="dash-delta">{runSinceNote}</span>
+          : <Delta current={model.runs.length} previous={model.runsBefore} label={beforeWord(filter.range)} />}
+      </button>
+      : <FigureEmpty name="智能体跑了" status={page.reads.runs.error ? '没读到' : '正在读取'} />}
     <button type="button" className="ov-figure" onClick={onJumpAsks}>
       <span className="ov-figure-name">等你的</span>
       <span className="ov-figure-row"><strong>{model.waitingTotal}</strong><em>件</em></span>
@@ -123,30 +131,33 @@ function CooperationCard({ page, model }: CardCtx) {
     <ChartLegend items={[{ label: '在跑', color: 'c1', kind: 'line' }, { label: '做完或在等', color: 'c1-soft', kind: 'line' }]} />
     <button type="button" className="go" onClick={() => onNavigate('links', { scope: 'mine' })}>全部<ChevronRight /></button>
   </>;
-  return <Tile cols={8} title="谁在和谁配合" note={`今天 ${model.todayStartCount} 次，${model.runningCount} 个在跑`} side={side}>
-    <RelationGraph
-      data={model.todayGraph}
-      compact
-      emptyText="今天还没有派过智能体。"
-      onPick={picked => picked && onNavigate('links', { scope: 'mine', ...(picked.kind === 'node' ? { focus: picked.node.id } : {}) })}
-    />
-    {model.liveRuns.length > 0 && <>
-      <h3 className="ov-now-head">正在做什么</h3>
-      <ul className="lines ov-now-lines">
-        {model.liveRuns.map(run => <li key={run.session}>
-          <button type="button" className="line" disabled={run.gone} onClick={() => onOpenSession(run.session)}>
-            {renderSessionMark(run.harness, run.state)}
-            <span>
-              <strong>{run.title}</strong>
-              <small>
-                {starterLabel(run.by)} → {run.agent?.name ?? `临时开的 ${harnessName(run.harness)}`} · {run.worked !== undefined ? formatDuration(run.worked, true) : '没记'}
-              </small>
-            </span>
-            <span className="state" data-state={run.state}><i />{runStateLabels[run.state!]}</span>
-          </button>
-        </li>)}
-      </ul>
-    </>}
+  const note = page.reads.links.value ? `今天 ${model.todayStartCount} 次，${model.runningCount} 个在跑` : undefined;
+  return <Tile cols={8} title="谁在和谁配合" note={note} side={side}>
+    <SliceBody slice={page.reads.links} what="协作数据">
+      <RelationGraph
+        data={model.todayGraph}
+        compact
+        emptyText="今天还没有派过智能体。"
+        onPick={picked => picked && onNavigate('links', { scope: 'mine', ...(picked.kind === 'node' ? { focus: picked.node.id } : {}) })}
+      />
+      {model.liveRuns.length > 0 && <>
+        <h3 className="ov-now-head">正在做什么</h3>
+        <ul className="lines ov-now-lines">
+          {model.liveRuns.map(run => <li key={run.session}>
+            <button type="button" className="line" onClick={() => onOpenSession(run.session)}>
+              {renderSessionMark(run.harness, run.state)}
+              <span>
+                <strong>{run.title}</strong>
+                <small>
+                  {starterLabel(run.by)} → {run.agent?.name ?? `临时开的 ${harnessName(run.harness)}`} · {run.worked !== undefined ? formatDuration(run.worked, true) : '没记'}
+                </small>
+              </span>
+              <span className="state" data-state={run.state}><i />{runStateLabels[run.state!]}</span>
+            </button>
+          </li>)}
+        </ul>
+      </>}
+    </SliceBody>
   </Tile>;
 }
 
@@ -186,43 +197,50 @@ function DoneCard({ page, model }: CardCtx) {
     <ChartLegend items={[{ label: '票', color: 'c1' }, { label: '任务', color: 'c3' }]} />
     <ViewToggle table={asTable} onToggle={() => setAsTable(prev => !prev)} />
   </>;
+  const doneSlice = model.ticketsPending && !page.reads.tasks.error
+    ? { reading: true, refresh: page.reads.tasks.refresh }
+    : page.reads.tasks;
   return <Tile title={title} note={sinceText(model.tasksSince, page.filter.from, '任务')} side={side}>
-    {asTable
-      ? <DataTable data={table} />
-      : <ColumnsChart
-        rows={model.buckets}
-        series={model.doneSeries}
-        label={title}
-        height={page.phone ? 200 : 236}
-        keptSince={model.tasksSince}
-        onSelect={(_, index) => page.onOpenDrawer({
-          kind: 'list',
-          title: model.buckets[index]!.title,
-          tickets: model.doneTicketBuckets[index],
-          tasks: model.doneTaskBuckets[index],
-        })}
-      />}
+    <SliceBody slice={doneSlice} what="每日完成数据">
+      {asTable
+        ? <DataTable data={table} />
+        : <ColumnsChart
+          rows={model.buckets}
+          series={model.doneSeries}
+          label={title}
+          height={page.phone ? 200 : 236}
+          keptSince={model.tasksSince}
+          onSelect={(_, index) => page.onOpenDrawer({
+            kind: 'list',
+            title: model.buckets[index]!.title,
+            tickets: model.doneTicketBuckets[index],
+            tasks: model.doneTaskBuckets[index],
+          })}
+        />}
+    </SliceBody>
   </Tile>;
 }
 
 function ConcurrencyCard({ page, model }: CardCtx) {
   const side = <button type="button" className="go" onClick={() => page.onNavigate('agents')}>时间轴<ChevronRight /></button>;
   return <Tile title="今天同时在跑几个" side={side}>
-    <ConcurrencyChart
-      intervals={model.concurrencyRuns}
-      from={model.concurrencyFrom}
-      now={page.now}
-      onSelect={(at, active) => {
-        const seen = new Set<string>();
-        const runs: AgentRun[] = [];
-        for (const item of active) {
-          if (seen.has(item.run.session)) continue;
-          seen.add(item.run.session);
-          runs.push(item.run);
-        }
-        page.onOpenDrawer({ kind: 'list', title: `${clockText(at)} 同时在跑`, runs });
-      }}
-    />
+    <SliceBody slice={page.reads.turns} what="同时在跑数据">
+      <ConcurrencyChart
+        intervals={model.concurrencyRuns}
+        from={model.concurrencyFrom}
+        now={page.now}
+        onSelect={(at, active) => {
+          const seen = new Set<string>();
+          const runs: AgentRun[] = [];
+          for (const item of active) {
+            if (seen.has(item.run.session)) continue;
+            seen.add(item.run.session);
+            runs.push(item.run);
+          }
+          page.onOpenDrawer({ kind: 'list', title: `${clockText(at)} 同时在跑`, runs });
+        }}
+      />
+    </SliceBody>
   </Tile>;
 }
 
@@ -231,16 +249,22 @@ function ActiveTicketsCard({ page, model }: CardCtx) {
   const shownActive = model.activeTickets.slice(0, limit);
   const shownQueued = page.phone ? [] : model.queuedTickets.slice(0, Math.max(0, limit - shownActive.length));
   const shownRows = [...shownActive, ...shownQueued];
-  const note = `${model.activeTickets.length} 张${shownQueued.length > 0 ? `，排队 ${model.queuedTickets.length} 张` : ''}`;
+  const note = model.ticketsPending || model.ticketsGone
+    ? undefined
+    : `${model.activeTickets.length} 张${shownQueued.length > 0 ? `，排队 ${model.queuedTickets.length} 张` : ''}`;
   const side = <button type="button" className="go" onClick={() => page.onNavigate('tickets', { scope: 'mine' })}>全部<ChevronRight /></button>;
+  const askKeys = waitingAskKeys(page.waitingAsks);
   const items = shownRows.map(entry => toDoingItem(
     entry,
+    askKeys,
     page.now,
     page.hubs,
     () => page.onOpenDrawer({ kind: 'ticket', hub: entry.hub, id: entry.ticket.id, fallback: entry }),
   ));
-  return <Tile cols={7} title="手上的票" note={note} side={side} rows>
-    {items.length > 0 ? <DoingList items={items} /> : model.missedHubs.length === 0 ? <p className="blank">现在没有手上的票。</p> : null}
+  return <Tile cols={7} title="手上的票" note={note} side={side} kind="rows">
+    {model.ticketsPending
+      ? <div className="dash-pad"><Loading what="工单" /></div>
+      : items.length > 0 ? <DoingList items={items} /> : model.missedHubs.length === 0 ? <p className="blank">现在没有手上的票。</p> : null}
     <MissedRows items={model.missedHubs} />
   </Tile>;
 }
@@ -259,8 +283,8 @@ export function Overview(page: DashboardPageProps) {
     [page.filter, page.now, page.hubs, page.reads, page.waitingAsks, page.waitingSessions],
   );
   const openAlert = (alert: OverviewAlert) => {
-    if (alert.target.kind === 'account') page.onNavigate('usage');
-    else page.onNavigate('tasks', { project: '', focus: alert.target.def });
+    if (alert.def) page.onNavigate('tasks', { project: '', focus: alert.def });
+    else page.onNavigate('usage');
   };
 
   return <>

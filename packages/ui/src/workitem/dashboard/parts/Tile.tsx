@@ -1,6 +1,6 @@
 import type { CSSProperties, ReactNode, RefObject } from 'react';
 import { Button, Loading, ReadError } from '@polyforge/ui/kit/components';
-import type { ReadSlice } from '../board.ts';
+import type { HubProblem, ReadSlice } from '../board.ts';
 import { RankBars } from '../charts/index.ts';
 import type { RankBarRow } from '../charts/index.ts';
 
@@ -14,16 +14,15 @@ type TileProps = {
   side?: ReactNode;
   rows?: boolean;
   kind?: string;
-  className?: string;
   sectionRef?: RefObject<HTMLElement | null>;
   children: ReactNode;
 };
 
-export function Tile({ cols = 12, title, note, side, rows, kind, className, sectionRef, children }: TileProps) {
+export function Tile({ cols = 12, title, note, side, rows, kind, sectionRef, children }: TileProps) {
   const noteNode = typeof note === 'string' ? (note ? <small>{note}</small> : null) : note;
   return <section
     ref={sectionRef}
-    className={className ? `tile ${className}` : 'tile'}
+    className="tile"
     style={{ '--cols': cols } as CSSProperties}
     data-kind={rows ? 'rows' : kind}
     aria-label={title}
@@ -75,9 +74,7 @@ export function ViewToggle({ table, onToggle }: { table: boolean; onToggle: () =
   </button>;
 }
 
-export type MissedItem = { profile: string; name: string; reason: string; refresh?: () => void };
-
-export function MissedRows({ items }: { items: readonly MissedItem[] }) {
+export function MissedRows({ items }: { items: readonly Pick<HubProblem, 'profile' | 'name' | 'reason' | 'refresh'>[] }) {
   if (items.length === 0) return null;
   return <>
     {items.map(item => <p key={item.profile} className="missed">

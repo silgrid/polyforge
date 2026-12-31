@@ -1,18 +1,18 @@
 import type { AgentRun, DashTicket, QuotaReply, TasksReply } from '@polyforge/contract';
-import { zonedDayMinute } from '../../../kit/format.ts';
+import { clockMinute, zonedDayMinute } from '../../../kit/format.ts';
 import { relativeTime } from '../../../kit/session-time.ts';
 import type {
   DashboardFilter, DashboardReads, DashboardWaitingAsk, DashboardWaitingSession,
-  DrawerTicketEntry, HubOption, HubProblem,
+  DrawerTicketEntry, HubOption,
 } from '../board.ts';
 import {
-  collectHubProblems, collectTicketEntries, failReasonLabels, isDoneInRange,
-  isLiveRun, isTicketIdle, matchesProject, parseProjectFilter, projectKey, ticketMovedAt, turnEnd,
+  collectHubProblems, collectTicketEntries, failReasonLabels, hasWaitingAsk, isDoneInRange,
+  isLiveRun, matchesProject, parseProjectFilter, projectKey, ticketEffectiveAt, ticketMovedAt, turnEnd, waitingAskKeys,
 } from '../board.ts';
 import { bucketCounts, bucketItems, timeBuckets, timeRange } from '../charts/buckets.ts';
 import type { ChartSeries } from '../charts/buckets.ts';
 import type { ConcurrencyItem } from '../charts/ConcurrencyChart.tsx';
-import { HOUR_MS } from '../words.ts';
+import { HOUR_MS, idleDays } from '../words.ts';
 import { linkOwnSessions } from './links-data.ts';
 
 export type OverviewAlert = {
@@ -20,10 +20,9 @@ export type OverviewAlert = {
   head: string;
   sub: string;
   go: string;
-  target: { kind: 'account' } | { kind: 'task'; def: string };
+  def?: string;
 };
 
-export type MissedHub = HubProblem;
 export type ConcurrencyRun = ConcurrencyItem & { run: AgentRun };
 
 export type OverviewInput = {
@@ -48,12 +47,14 @@ export function collectAlerts(quota: QuotaReply | undefined, tasks: TasksReply |
     const left = Math.max(0, Math.round(100 - low.usedPercent));
     const resetMs = low.resetsAt ? Date.parse(low.resetsAt) : Number.NaN;
     const resetNote = Number.isFinite(resetMs) ? `，${zonedDayMinute(resetMs, undefined, now)} 恢复` : '';
+    const ageNote = account.quota.dataAt
+      ? `，${clockMinute(account.quota.dataAt, now)} 更新`
+      : `，${clockMinute(account.quota.checkedAt, now)} 查询`;
     alerts.push({
       id: `quota:${account.harness}:${account.account}`,
       head: `${account.name}快用完了`,
-      sub: `${low.label}还剩 ${left}%${resetNote}`,
-      go: '看账号',
-      target: { kind: 'account' },
+      sub: `${low.label}还剩 ${left}%${resetNote}${ageNote}`,
+      go: '看用量',
     });
   }
   for (const [def, list] of Object.entries(tasks?.recent ?? {})) {
@@ -68,7 +69,7 @@ export function collectAlerts(quota: QuotaReply | undefined, tasks: TasksReply |
       head: `${latest.name}连着 ${streak} 次没做成`,
       sub: `最近一次 ${relativeTime(latest.at, now, 'page')}${why}`,
       go: '看任务',
-      target: { kind: 'task', def },
+      def,
     });
   }
   return alerts;
@@ -117,31 +118,47 @@ function buildConcurrency(reads: DashboardReads, projectFilter: string, todayFro
   return { concurrencyFrom: Math.max(todayFrom, earliest - HOUR_MS), concurrencyRuns };
 }
 
-export function buildOverviewModel({ filter, now, hubs, reads, waitingAsks, waitingSessions }: OverviewInput) {
-  const buckets = timeBuckets(filter.range, now);
-  const alerts = collectAlerts(reads.quota.value, reads.tasks.value, now);
+function collectTicketsOverview(
+  input: OverviewInput,
+  buckets: ReturnType<typeof timeBuckets>,
+) {
+  const { filter, now, hubs, reads, waitingAsks } = input;
   const parsed = parseProjectFilter(filter.project);
   const relevantHubs = parsed.kind === 'all' ? hubs : hubs.filter(hub => hub.profile === parsed.profile);
   const missedHubs = collectHubProblems(relevantHubs, reads.tickets);
   const ticketsGone = relevantHubs.length > 0 && missedHubs.length === relevantHubs.length;
+  const relevantProfiles = new Set(relevantHubs.map(hub => hub.profile));
+  const relevantSlices = reads.tickets.filter(slice => relevantProfiles.has(slice.profile));
+  const ticketsPending = !ticketsGone
+    && relevantHubs.length > 0
+    && !relevantSlices.some(slice => slice.value !== undefined);
 
+  const askKeys = waitingAskKeys(waitingAsks);
+  const isIdle = (e: DrawerTicketEntry) => {
+    const at = ticketEffectiveAt(e.ticket, e.work, hasWaitingAsk(askKeys, e.hub, e.ticket));
+    return idleDays(ticketMovedAt(e.ticket, e.work), at, now) > 0;
+  };
   const entries = collectTicketEntries(reads.tickets, reads.work.value?.work, filter.project);
   const doneBefore = reads.tickets.reduce((sum, slice) => sum + sumBefore(slice.value?.before, filter.project, slice.profile), 0);
-
   const doneTickets = entries.filter(e => isDoneInRange(e.ticket, filter.from, filter.to));
   const activeTickets = entries
     .filter(e => e.ticket.at === 'doing' || e.ticket.at === 'waiting')
-    .sort((a, b) =>
-      Number(isTicketIdle(ticketMovedAt(b.ticket, b.work), b.ticket.at, now))
-      - Number(isTicketIdle(ticketMovedAt(a.ticket, a.work), a.ticket.at, now))
-      || (b.ticket.started ?? b.ticket.created) - (a.ticket.started ?? a.ticket.created));
+    .sort((a, b) => Number(isIdle(b)) - Number(isIdle(a)) || (b.ticket.started ?? b.ticket.created) - (a.ticket.started ?? a.ticket.created));
   const queuedTickets = entries.filter(e => e.ticket.at === 'queued').sort((a, b) => b.ticket.created - a.ticket.created);
 
   const allTickets = entries.map(e => e.ticket);
-  const activeBefore = openTicketsAt(allTickets, filter.beforeTo);
+  const activeBefore = openTicketsAt(allTickets, filter.from);
   const activeSpark = buckets.map(bucket => openTicketsAt(allTickets, Math.min(bucket.to, now)));
   const doneSpark = bucketCounts(buckets, doneTickets, e => e.ticket.closed).map(n => n ?? 0);
 
+  return { missedHubs, ticketsGone, ticketsPending, doneTickets, doneBefore, doneSpark, activeTickets, queuedTickets, activeBefore, activeSpark };
+}
+
+export function buildOverviewModel(input: OverviewInput) {
+  const { filter, now, reads, waitingAsks, waitingSessions } = input;
+  const buckets = timeBuckets(filter.range, now);
+  const alerts = collectAlerts(reads.quota.value, reads.tasks.value, now);
+  const ticketPart = collectTicketsOverview(input, buckets);
   const runs = (reads.runs.value?.runs ?? []).filter(run => matchesProject(run.project, filter.project));
   const runsBefore = sumBefore(reads.runs.value?.before, filter.project);
   const runsSpark = bucketCounts(buckets, runs, run => run.at).map(n => n ?? 0);
@@ -167,7 +184,7 @@ export function buildOverviewModel({ filter, now, hubs, reads, waitingAsks, wait
   );
   const tasksSince = reads.tasks.value?.since;
   const doneSeries: ChartSeries[] = [
-    { name: '票', color: 'c1', values: bucketCounts(buckets, doneTickets, e => e.ticket.closed) },
+    { name: '票', color: 'c1', values: bucketCounts(buckets, ticketPart.doneTickets, e => e.ticket.closed) },
     { name: '任务', color: 'c3', values: bucketCounts(buckets, doneTasks, task => task.end, tasksSince) },
   ];
   const { concurrencyFrom, concurrencyRuns } = buildConcurrency(reads, filter.project, todayFrom, now);
@@ -175,18 +192,11 @@ export function buildOverviewModel({ filter, now, hubs, reads, waitingAsks, wait
   return {
     buckets,
     alerts,
-    missedHubs,
-    ticketsGone,
-    doneTickets,
-    doneBefore,
-    doneSpark,
-    activeTickets,
-    queuedTickets,
-    activeBefore,
-    activeSpark,
+    ...ticketPart,
     runs,
     runsBefore,
     runsSpark,
+    runsReady: reads.runs.value !== undefined,
     runsSince: reads.runs.value?.since,
     waitingAsks: filteredAsks,
     waitingSessions: filteredSessions,
@@ -196,10 +206,9 @@ export function buildOverviewModel({ filter, now, hubs, reads, waitingAsks, wait
     todayStartCount: todayStarts.length,
     liveRuns,
     runningCount,
-    doneTasks,
     tasksSince,
     doneSeries,
-    doneTicketBuckets: bucketItems(buckets, doneTickets, e => e.ticket.closed),
+    doneTicketBuckets: bucketItems(buckets, ticketPart.doneTickets, e => e.ticket.closed),
     doneTaskBuckets: bucketItems(buckets, doneTasks, task => task.end),
     concurrencyFrom,
     concurrencyRuns,

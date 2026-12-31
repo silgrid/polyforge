@@ -60,6 +60,7 @@
 .card-tool:hover, .card-tool[aria-pressed='true'] { background: var(--hover); color: var(--text); }
 .go { display: inline-flex; align-items: center; gap: 2px; padding: 3px 6px; border: 0; border-radius: var(--r6); background: none; color: var(--blue); font-size: var(--s12); }
 .go:hover { background: var(--hover); }
+.go .shell-icon { width: 13px; height: 13px; }
 .blank { padding: 10px 0; color: var(--muted); }
 .picked { display: inline-flex; align-items: center; gap: 4px; padding: 2px 4px 2px 10px; border-radius: 999px; background: var(--blue-bg); color: var(--blue); font-size: var(--s12); }
 .picked button { display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 50%; corner-shape: round; background: none; }

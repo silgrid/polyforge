@@ -22,7 +22,7 @@
 .ov-alerts button:hover { background: var(--hover); }
 .ov-alerts strong { font-weight: var(--pf-ui-bold); }
 .ov-alerts em { display: inline-flex; align-items: center; gap: 2px; margin-inline-start: auto; font-size: var(--s12); font-style: normal; }
-.ov-alerts .shell-icon, .go .shell-icon { width: 13px; height: 13px; }
+.ov-alerts .shell-icon { width: 13px; height: 13px; }
 
 .ov-figures {
   grid-column: 1 / -1;
