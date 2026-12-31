@@ -351,9 +351,9 @@ export class PageClient {
       workspace: null, general: false, run: { hub: cell, project, wi } };
   }
 
-  async ensureWorkflowSession(input: { id: string; harness: Harness }): Promise<Session> {
-    const response = await this.json(laneOps.ensureSession, { body: { id: input.id, harness: input.harness } }) as { success: boolean; sessionId: string; harness: string; cwd: string };
-    return { id: response.sessionId, harness: input.harness, cwd: response.cwd, title: '', archived: false,
+  async ensureWorkflowSession(id: string): Promise<Session> {
+    const response = await this.json(laneOps.ensureSession, { body: { id } }) as { sessionId: string; harness: Harness; cwd: string };
+    return { id: response.sessionId, harness: response.harness, cwd: response.cwd, title: '', archived: false,
       workspace: null, general: false, kind: 'workflow' };
   }
 

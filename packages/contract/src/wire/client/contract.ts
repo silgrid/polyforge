@@ -270,7 +270,7 @@ type Operations = {
   agentDraftSession: [{ key: string; draft: string }, Session];
   skillDraftSession: [{ key: string; skill: string }, Session];
   butlerSession: [{ key: string; cell: string; project: string; wi: string }, Session];
-  ensureWorkflowSession: [{ key: string; id: string; harness: Harness }, Session];
+  ensureWorkflowSession: [{ key: string; id: string }, Session];
   deleteSession: [{ key: string; id: string }, void];
   renameSession: [{ key: string; id: string; name: string }, string];
   archiveSession: [{ key: string; id: string; archived: boolean }, void];

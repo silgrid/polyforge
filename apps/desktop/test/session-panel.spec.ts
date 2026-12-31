@@ -251,7 +251,7 @@ test('record mode opens a Step session the list omits, watches once it runs, and
   await expect(region.getByText('实时新行')).toHaveCount(1);
 });
 
-test('workflow editor slot opens its session: no permission or fork, keeps edit, model and Effort, and sends', async ({ page, request }) => {
+test('workflow editor slot opens its session: a permission that says why it is fixed, no fork, edit, model and Effort, and sends', async ({ page, request }) => {
   const changes: unknown[] = [];
   const model = { id: 'pi-standard', provider: 'fixture' };
   await page.route('**/api/agent/**', async route => {
@@ -267,9 +267,10 @@ test('workflow editor slot opens its session: no permission or fork, keeps edit,
   const region = panel(page);
   await expect(region.getByText('工作流历史回答')).toBeVisible();
   await expect(region.getByText('工作流问题')).toBeVisible();
-  await expect(region.getByRole('button', { name: /^(会话权限，|权限未报告$)/ })).toHaveCount(0);
+  await region.getByRole('button', { name: /^会话权限，/ }).click();
+  await expect(region.getByRole('menu', { name: /会话权限$/ })).toContainText('工作流编辑会话只能改自己的副本，权限不能换。');
+  await page.keyboard.press('Escape');
   const trace = async () => (await (await request.get(`${origin}/__fixture/trace`)).json()) as { pathname?: string; type?: string }[];
-  expect((await trace()).filter(entry => /\/permissions$/.test(entry.pathname ?? ''))).toEqual([]);
   await expect(region.getByRole('button', { name: '从此处编辑' })).toHaveCount(1);
   await expect(region.getByRole('button', { name: '新会话' })).toHaveCount(0);
   const modelButton = region.getByRole('button', { name: '选择模型', exact: true });
@@ -289,7 +290,6 @@ test('workflow editor slot opens its session: no permission or fork, keeps edit,
   await expect(region.locator('article[data-streaming]')).toContainText('流式');
   await expect.poll(async () => (await trace()).filter(entry => /^\/api\/agent\/workflow-\d+$/.test(entry.pathname ?? '') && entry.type === 'prompt').length,
     { timeout: 8_000 }).toBe(1);
-  expect((await trace()).filter(entry => /\/permissions$/.test(entry.pathname ?? ''))).toEqual([]);
 });
 
 test('record mode closes its watch when the lease answers not-running, then polls less often', async ({ page, request }) => {

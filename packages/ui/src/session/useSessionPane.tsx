@@ -3,7 +3,7 @@ import type { BackgroundTask, ContextUsage } from '@polyforge/contract';
 import { hostBackground, onHostBackground } from '../kit/background-store.ts';
 import { connectionSnapshot, subscribeConnection } from '../kit/connection-status.ts';
 import { errorText, harnessFacts, harnessLabel, reloadable, runtimeCapability, sessionBusyText } from '@polyforge/contract';
-import type { Answer, DeliveryMode, History, ImageAttachment, Lease, Message, Session } from '@polyforge/contract';
+import type { Answer, DeliveryMode, Harness, History, ImageAttachment, Lease, Message, Session } from '@polyforge/contract';
 import { connectionLink } from '../kit/connection-status.ts';
 import type { ConnectionLink } from '../kit/connection-status.ts';
 import { randomUuid } from '@polyforge/contract';
@@ -64,12 +64,12 @@ type SentDraft = Pick<ComposerState, 'draft' | 'letter' | 'attachments' | 'refer
 const noCatalog: readonly never[] = [];
 const noTasks: readonly BackgroundTask[] = [];
 
-export function useSessionPane({ transport, session, connection, onSettled, onActivity, onToolEnd, onBeforeSend, onAnswer, composer, updateComposer, onFork, fork, onForgetFork, onHandover,
+export function useSessionPane({ transport, session, connection, onSettled, onActivity, onToolEnd, onSwitched, onBeforeSend, onAnswer, composer, updateComposer, onFork, fork, onForgetFork, onHandover,
   sendKey = 'enter', showThinking = true, location, harnessChoice, onManageConnections, onNewSession, readOnly, record = false, landmark = 'region',
   label = '当前会话', showLocation = true, asked, placeholder, ticketInputs = false, goTo, onOpenSession }: PanelProps) {
   const { id } = session;
   const { key } = connection;
-  const workflow = session.kind === 'workflow', closed = readOnlySession(session);
+  const closed = readOnlySession(session);
   const { harnessOf } = useContext(TicketWordsContext);
   const unavailable = record ? undefined : runtimeCapability(session.harness, connection.claude, connection.harnesses);
   const [cached] = useState(() => {
@@ -153,7 +153,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   const [usage, setUsage] = useState<ContextUsage>();
   const [refreshing, setRefreshing] = useState(false);
   const api = useRef<SessionLink>(null);
-  const notify = useRef({ onSettled, onActivity, onToolEnd });
+  const notify = useRef({ onSettled, onActivity, onToolEnd, onSwitched });
   const input = useRef<HTMLTextAreaElement>(null);
   const phone = usePhone();
   const inputRef = useCallback((element: HTMLTextAreaElement | null) => {
@@ -166,7 +166,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   }, []);
   const feedback = useContext(FeedbackContext);
   const positionKey = `${key}:${id}`;
-  useLayoutEffect(() => { notify.current = { onSettled, onActivity, onToolEnd }; }, [onSettled, onActivity, onToolEnd]);
+  useLayoutEffect(() => { notify.current = { onSettled, onActivity, onToolEnd, onSwitched }; }, [onSettled, onActivity, onToolEnd, onSwitched]);
   useLayoutEffect(() => { composerUpdate.current = updateComposer; }, [updateComposer]);
   useLayoutEffect(() => {
     pendingNow.current = pending;
@@ -202,11 +202,11 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   useEffect(() => { api.current?.placed(pending); }, [pending]);
   useEffect(() => onSessionReloaded(reloaded => { if (reloaded === id) void api.current?.reloaded(); }), [id]);
 
-  const sessionOptions = useSessionOptions(transport, key, id, `${session.harness}\n${session.cwd}\n${workflow || ticketInputs}`,
+  const sessionOptions = useSessionOptions(transport, key, id, `${session.harness}\n${session.cwd}\n${ticketInputs}`,
     !record && !unavailable && !closed, leaseKnown, status.running || status.awaiting);
   const catalogModels = sessionOptions.value?.catalog?.models ?? noCatalog;
   const runtimeModel = sessionOptions.value?.runtime.model;
-  const permissions = useSessionPermissions(id, !record && !unavailable && !closed && !workflow, status.running);
+  const permissions = useSessionPermissions(id, !record && !unavailable && !closed, status.running);
   const outbox = sendQueue();
   useLayoutEffect(() => {
     if (session.run) outbox.identify(id, runQueueKey(connection.address, session.run));
@@ -596,15 +596,33 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     void api.current?.wentOn();
     void sessionOptions.refresh();
   };
-  const pickHarness: HarnessChoice | undefined = !harnessChoice || session.startedBy ? undefined : unstarted ? harnessChoice : { ...harnessChoice, busy: false, forNextTurn: Boolean(nextHarness),
-    current: nextHarness ?? harnessChoice.current, choose: id => updateComposer(current => ({ ...current, harness: id === session.harness ? undefined : id })),
-    options: harnessChoice.options.map(option => option.id === session.harness ? { ...option, blocked: undefined } : { ...option, blocked: option.blocked ?? (editing ? '先取消编辑'
-      : option.id === 'antigravity' && permissions.value?.requested.access.network === 'off' ? '这个会话不能联网，它做不到' : undefined) }) };
+  function blockedNow(id: Harness): string | undefined {
+    if (editing) return '先取消编辑';
+    if (id === 'antigravity' && permissions.value?.requested.access.network === 'off') return '这个会话不能联网，它做不到';
+    return undefined;
+  }
+  function forNextTurn(choice: HarnessChoice): HarnessChoice {
+    return {
+      ...choice,
+      busy: false,
+      forNextTurn: Boolean(nextHarness),
+      current: nextHarness ?? choice.current,
+      choose: id => updateComposer(current => ({ ...current, harness: id === session.harness ? undefined : id })),
+      options: choice.options.map(option => ({ ...option, blocked: option.id === session.harness ? undefined : option.blocked ?? blockedNow(option.id) })),
+    };
+  }
+  function harnessToPick(): HarnessChoice | undefined {
+    const refused = sessionOptions.value?.switchRefused;
+    if (!harnessChoice) return undefined;
+    if (refused) return { ...harnessChoice, refused };
+    return unstarted && harnessChoice.choose ? harnessChoice : forNextTurn(harnessChoice);
+  }
+  const pickHarness = harnessToPick();
   const composerOpen = !record && !unavailable && (!closed || status.running);
   const composerForm = useRef<HTMLFormElement>(null);
   const menus = useComposerMenus({ transport, connectionKey: key, sessionId: id, draft, input, enabled: composerOpen && !closed,
     canCreate: Boolean(onNewSession), canReload: reloadable(session.harness), slashes: !letter, phone, run: runCommand,
-    ...(!workflow && !answering && { mention: (mention: Mention) =>
+    ...(!answering && { mention: (mention: Mention) =>
       updateComposer(current => ({ ...current, mentions: addMention(current.mentions, mention) })) }) });
   const latestActions = useRef({ editFrom, cancelEdit, onFork });
   useLayoutEffect(() => { latestActions.current = { editFrom, cancelEdit, onFork }; });
@@ -620,7 +638,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   }));
 
   const editable = forkAllowed && !record && !unavailable && !session.archived;
-  const forkable = editable && !workflow && Boolean(onFork);
+  const forkable = editable && Boolean(onFork);
 
   useEffect(() => {
     if (!reveal) return;

@@ -693,7 +693,7 @@ test('the editor page opens the workflow session of its copy and renders it thro
   await expect(editor.locator('[data-session-slot="wf-session-1"]')).toContainText('会话插槽 wf-session-1');
   await expect(page.locator('button[data-kind="danger"]')).toHaveCount(0);
   const calls = await page.evaluate(() => (window as unknown as { __wfEnsureCalls: unknown[] }).__wfEnsureCalls);
-  expect(calls).toEqual([{ id: 'wf_1111111111111111', harness: 'pi' }]);
+  expect(calls).toEqual([{ id: 'wf_1111111111111111' }]);
 });
 
 test.describe('on a phone, workflows are read-only single column with back', () => {
@@ -1225,7 +1225,7 @@ test('未保存的工作流 list: continue editing, pending resave, discard conf
   const editor = page.getByRole('region', { name: '工作流编辑页' });
   await expect(editor).toBeVisible();
   expect(await page.evaluate(() => (window as unknown as { __wfEnsureCalls: unknown[] }).__wfEnsureCalls)).toEqual([
-    { id: fresh.id, harness: 'pi' }]);
+    { id: fresh.id }]);
   await editor.getByRole('button', { name: '返回列表' }).click();
   await expect(drafts.locator(`[data-copy="${copy.id}"]`).getByRole('button', { name: '重存' })).toBeVisible();
   await drafts.locator(`[data-copy="${copy.id}"]`).getByRole('button', { name: '重存' }).click();
@@ -1300,7 +1300,7 @@ test('历史版本: latest label for a repeated hash, view content, compare with
   const startEnsureCalls = await page.evaluate(() => (window as unknown as { __wfEnsureCalls: unknown[] }).__wfEnsureCalls);
   expect(startEnsureCalls.length).toBeGreaterThan(0);
   expect(startEnsureCalls.every(call => JSON.stringify(call) === JSON.stringify(
-    { id: 'wf_1111111111111111', harness: 'pi' }))).toBe(true);
+    { id: 'wf_1111111111111111' }))).toBe(true);
 });
 
 test('starting from an older version asks first when the copy has unsaved changes, and reports a refused start', async ({ page }) => {
@@ -1396,7 +1396,7 @@ test('按建议改进 prefills the workflow session input, opens its editor and 
   const improveEnsureCalls = await page.evaluate(() => (window as unknown as { __wfEnsureCalls: unknown[] }).__wfEnsureCalls);
   expect(improveEnsureCalls.length).toBeGreaterThan(0);
   expect(improveEnsureCalls.every(call => JSON.stringify(call) === JSON.stringify(
-    { id: 'wf_1111111111111111', harness: 'pi' }))).toBe(true);
+    { id: 'wf_1111111111111111' }))).toBe(true);
   const input = editor.getByLabel('消息');
   await expect(input).toHaveValue(/请基于当前编辑副本处理下面 2 条改进意见/);
   await expect(input).toHaveValue(/review 反复退回 build/);

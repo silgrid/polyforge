@@ -114,8 +114,8 @@ export function Composer({ state: pane, panel: { transport, connection, onActivi
               <ModelControls options={sessionOptions} harness={harness} harnessId={session.harness} onManageConnections={onManageConnections}
                 harnessChoice={pickHarness}
                 disabled={!canOperate || forkPhase === 'submitting' || Boolean(sessionOptions.value?.locked)} />
-              {session.kind !== 'workflow' && session.agent?.id !== 'liaison' && <SessionPermissionPicker permissions={permissions} harness={harness} running={status.running}
-                blocked={!canOperate || forkPhase === 'submitting'} />}
+              <SessionPermissionPicker permissions={permissions} harness={harness} running={status.running}
+                blocked={!canOperate || forkPhase === 'submitting'} />
               <ContextMeter usage={usage} harness={session.harness} showUnknown={embedded} age={session.age} handover={handover} />
             </>}>
             {letter && <QuotedCard key={letter} quoted={readQuoted(letter)!} onRemove={removeLetter} />}

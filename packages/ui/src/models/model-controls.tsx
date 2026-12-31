@@ -17,7 +17,8 @@ export type HarnessChoice = {
   current: Harness;
   options: readonly { id: Harness; label: string; blocked?: string }[];
   busy?: boolean;
-  choose: (id: Harness) => void;
+  refused?: string;
+  choose?: (id: Harness) => void;
   onManage?: () => void;
   forNextTurn?: boolean;
 };
@@ -56,8 +57,8 @@ export function ModelControls({ options, disabled, harness, harnessId, harnessCh
     ...(allowDefaultEffort ? [{ key: '', label: '默认', choose: () => void change({ effort: '' }) }] : []),
     ...(efforts ?? []).map((effort): Row => ({ key: effort, label: effortName(effort), choose: () => void change({ effort }) })),
   ];
-  const harnessRows = (harnessChoice?.options ?? []).map(({ id, label, blocked }): Row => ({
-    key: id, label, description: blocked, disabled: Boolean(blocked), choose: () => { if (id !== harnessChoice?.current) harnessChoice?.choose(id); },
+  const harnessRows = (harnessChoice?.refused ? [] : harnessChoice?.options ?? []).map(({ id, label, blocked }): Row => ({
+    key: id, label, description: blocked, disabled: Boolean(blocked), choose: () => { if (id !== harnessChoice?.current) harnessChoice?.choose?.(id); },
   }));
   const harnessName = harnessChoice?.options.find(item => item.id === harnessChoice.current)?.label ?? harness;
   const offered = offerEffort ?? (harnessId === 'unknown' || harnessFacts[harnessId].efforts.length > 0);
@@ -68,8 +69,11 @@ export function ModelControls({ options, disabled, harness, harnessId, harnessCh
   return <div className="session-picker-group">
     {harnessChoice && <Picker kind="harness" name="选择 Harness" caption={harnessName} title={`选择 Harness，当前为 ${harnessName}`}
       heading="选择 Harness" rows={harnessRows} selected={harnessChoice.current} disabled={locked || harnessChoice.busy}
-      note={close => harnessRows.some(row => row.disabled) && harnessChoice.onManage && <p>
-        <button type="button" className="session-link" onClick={() => { close(); harnessChoice.onManage?.(); }}>打开 Harness 设置</button></p>} />}
+      note={close => <>
+        {harnessChoice.refused && <p role="note">{harnessChoice.refused}</p>}
+        {harnessRows.some(row => row.disabled) && harnessChoice.onManage && <p>
+          <button type="button" className="session-link" onClick={() => { close(); harnessChoice.onManage?.(); }}>打开 Harness 设置</button></p>}
+      </>} />}
     {!harnessChoice?.forNextTurn && <Picker kind="model" name="选择模型" caption={modelLabel} title={[`选择模型，当前为 ${model?.name ?? active?.id ?? '未设置'}`, runtimeFact].filter(Boolean).join('；')}
       heading="选择模型" rows={modelRows} selected={active && modelKey(active)} disabled={locked} onOpen={readCatalog}
       note={close => !modelRows.length && <p role="status">{reading ?? '暂无可用模型。'}

@@ -24,6 +24,7 @@ export type SessionPanelProps = {
   onSettled?: () => void;
   onActivity?: () => void;
   onToolEnd?: (tool: ToolEnd) => void;
+  onSwitched?: (to: string) => void;
   onBeforeSend?: () => Promise<string | undefined>;
   onAnswer?: (text: string) => Promise<void>;
   onFork?: (entryId: string) => Promise<void>;

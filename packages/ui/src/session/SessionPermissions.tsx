@@ -93,7 +93,7 @@ export function SessionPermissionPicker({ permissions, harness, running, blocked
   const title = `${harness} · 会话权限`;
   const shown = value ? caption(value.requested) : '权限 —';
   const custom = value && !value.presets.some(preset => preset.id === value.requested.id) ? value.requested : undefined;
-  const hasMenu = Boolean(value?.presets.length);
+  const hasMenu = Boolean(value?.presets.length || value?.reason);
   const disabled = blocked || running || saving || !readable || !hasMenu;
   const expanded = open && !disabled;
   const isActive = (choice: PermissionChoice) => value?.active?.id === choice.id;
@@ -165,7 +165,7 @@ export function SessionPermissionPicker({ permissions, harness, running, blocked
     {value && hasMenu && <div ref={menu} id={menuId} className="session-permission-menu" popover="auto"
       role="menu" aria-label={title} onToggle={event => { if (event.newState === 'closed') setOpen(false); }} onKeyDown={navigate}
       onBlur={event => { if (event.relatedTarget !== chip.current && !event.currentTarget.contains(event.relatedTarget)) setOpen(false); }}>
-      <div className="session-permission-heading" aria-hidden="true">{title}（下次启动生效）</div>
+      <div className="session-permission-heading" aria-hidden="true">{value.presets.length ? `${title}（下次启动生效）` : title}</div>
       {value.reason && <p className="session-permission-note">{value.reason}</p>}
       {custom && <button type="button" role="menuitemradio" tabIndex={-1} aria-checked="true"
         aria-label={`${caption(custom)}${isActive(custom) ? '，当前生效' : ''}`} aria-description={custom.description} onClick={close}>

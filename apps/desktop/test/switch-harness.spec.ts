@@ -527,9 +527,16 @@ test('a session that may not use the network says why Antigravity cannot take it
   await expect(option(page, 'Codex')).toBeEnabled();
 });
 
-test('while a turn runs, and in a session another one started, there is nothing to choose', async ({ page }) => {
-  await open(page, { more: [{ id: 'sent-out', name: '派出去的', harness: 'claude', cwd: '/fixture/work', startedBy: old, context: [{ role: 'user', content: [{ type: 'text', text: '看一眼' }] }] },
-    { id: 'sent-mute', name: '还没说话的', harness: 'claude', cwd: '/fixture/work', startedBy: old, context: [] }] });
+test('while a turn runs there is nothing to choose, and a session another one started says why', async ({ page }) => {
+  const switchRefused = '这个会话是派出来的，不能换 Harness。';
+  await open(page, { more: [{ id: 'sent-out', name: '派出去的', harness: 'claude', cwd: '/fixture/work', startedBy: old, switchRefused, context: [{ role: 'user', content: [{ type: 'text', text: '看一眼' }] }] },
+    { id: 'sent-mute', name: '还没说话的', harness: 'claude', cwd: '/fixture/work', startedBy: old, switchRefused, context: [] }] });
+  const saysWhy = async () => {
+    await chip(page).click();
+    await expect(main(page).getByText(switchRefused)).toBeVisible();
+    await expect(main(page).getByRole('option')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+  };
   await box(page).fill('跑一轮');
   await send(page).click();
   await expect(chip(page)).toBeDisabled();
@@ -537,10 +544,10 @@ test('while a turn runs, and in a session another one started, there is nothing 
   await expect(chip(page)).toBeEnabled();
   await openStarted(page, '派出去的');
   await expect(main(page).getByText('看一眼')).toBeVisible();
-  await expect(chip(page)).toHaveCount(0);
+  await saysWhy();
   await openStarted(page, '还没说话的');
   await expect(main(page).getByText('开启一段新对话。')).toBeVisible();
-  await expect(chip(page)).toHaveCount(0);
+  await saysWhy();
 });
 
 test('deleting says that what came before the change goes too, and takes all of it', async ({ page }) => {

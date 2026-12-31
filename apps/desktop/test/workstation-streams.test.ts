@@ -64,11 +64,11 @@ function fixture() {
     if (url.pathname === '/api/web-auth') return Response.json({ enabled: false, authenticated: true });
     if (url.pathname === '/api/harnesses') return Response.json({ harnesses: mock.harnesses });
     if (url.pathname === '/api/lanes/sessions' && init?.method === 'POST') {
-      const body = JSON.parse(String(init.body)) as { id: string; harness: string };
+      const body = JSON.parse(String(init.body)) as { id: string };
       ensures.push({ query: Object.fromEntries(url.searchParams), body });
       const id = workflows.get(body.id) ?? `wf-session-${++workflowSerial}`;
       workflows.set(body.id, id);
-      return Response.json({ success: true, sessionId: id, harness: body.harness, cwd: `/fixture/data/custom-workflows/_drafts/${body.id}` });
+      return Response.json({ success: true, sessionId: id, harness: 'codex', cwd: `/fixture/data/custom-workflows/_drafts/${body.id}` });
     }
     if (url.pathname === '/api/sessions') return Response.json({ sessions: sessionIds.map(id => ({
       id, harness: id.startsWith('pi') ? 'pi' : 'claude', cwd: '/fixture', name: id,
@@ -718,15 +718,16 @@ test('the editing session of an agent draft takes messages and stop without bein
 test('a workflow session ensured by this page allows interactive actions; fork, unensured ids and Step stay refused', async t => {
   const { ws, connect, streams, commands, ensures, leases, mock } = fixture();
   t.after(() => ws.close());
+  mock.harnesses.push({ id: 'codex', state: 'ready' });
   const key = await connect();
   const copy = 'wf_0123456789abcdef';
   rejected(await ws.call('send', { key, id: 'wf-session-1', watch: 'wf-view', text: '未打开' }), /会话不在当前主机的列表中/);
-  const ensured = await ws.call('ensureWorkflowSession', { key, id: copy, harness: 'pi' });
-  assert.deepEqual(ensured, { ok: true, value: { id: 'wf-session-1', harness: 'pi',
+  const ensured = await ws.call('ensureWorkflowSession', { key, id: copy });
+  assert.deepEqual(ensured, { ok: true, value: { id: 'wf-session-1', harness: 'codex',
     cwd: `/fixture/data/custom-workflows/_drafts/${copy}`, title: '', archived: false,
     workspace: null, general: false, kind: 'workflow' } });
-  assert.deepEqual(ensures[0], { query: {}, body: { id: copy, harness: 'pi' } });
-  const again = await ws.call('ensureWorkflowSession', { key, id: copy, harness: 'pi' });
+  assert.deepEqual(ensures[0], { query: {}, body: { id: copy } });
+  const again = await ws.call('ensureWorkflowSession', { key, id: copy });
   assert.ok(again.ok);
   assert.equal((again.value as Session).id, 'wf-session-1');
   const id = 'wf-session-1';
