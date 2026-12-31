@@ -1240,3 +1240,4 @@ export function workflow({ factory, custom, registry, sessions }: WorkflowOption
   };
 }
 export * from './lanes.ts';
+export * from './dashboard.ts';
