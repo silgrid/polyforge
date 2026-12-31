@@ -176,28 +176,33 @@ export function Agents({
   onOpenDrawer, onOpenSession, renderSessionMark,
 }: DashboardPageProps) {
   const [pickedAgent, setPickedAgent] = useState('');
-  const [runState, setRunState] = useState<RunStateFilter>('');
+  const [runState, setRunState] = useState<RunStateFilter>(() => (focus === 'live' ? 'live' : ''));
   const [why, setWhy] = useState<FailReason | ''>('');
   const [runPage, setRunPage] = useState(0);
   const runsSectionRef = useRef<HTMLElement>(null);
+  const prevAgent = useRef(agent);
 
   useEffect(() => {
+    if (prevAgent.current === agent) return;
+    prevAgent.current = agent;
+    if (focus === 'live' && !agent) return;
     setRunState('');
     setWhy('');
     setRunPage(0);
-  }, [agent]);
+    if (focus) onClearFocus();
+  }, [agent, focus, onClearFocus]);
   useEffect(() => {
     setRunPage(0);
   }, [filter.range, filter.project]);
   useEffect(() => {
     if (focus !== 'live') return;
+    if (agent) onClearAgent();
     setPickedAgent('');
     setRunState('live');
     setWhy('');
     setRunPage(0);
-    onClearFocus();
-    runsSectionRef.current?.scrollIntoView({ block: 'nearest' });
-  }, [focus, onClearFocus]);
+    runsSectionRef.current?.scrollIntoView({ block: 'start' });
+  }, [focus, agent, onClearAgent]);
 
   const rawRuns = reads.runs.value?.runs ?? [];
   const runsSince = reads.runs.value?.since;
@@ -217,8 +222,12 @@ export function Agents({
     why,
   }), [agent, agentRuns, rawRuns, turnsReply?.runs, filter.project, pickedAgent, runState, why]);
 
+  const clearFocus = () => {
+    if (focus) onClearFocus();
+  };
   const jumpToRuns = () => runsSectionRef.current?.scrollIntoView({ block: 'nearest' });
   const pickAgent = (id: string, state: RunStateFilter = '') => {
+    clearFocus();
     setPickedAgent(id);
     setRunState(state);
     setWhy('');
@@ -226,6 +235,7 @@ export function Agents({
     jumpToRuns();
   };
   const pickReason = (reason: FailReason) => {
+    clearFocus();
     const same = why === reason;
     setWhy(same ? '' : reason);
     setRunState(same ? '' : 'bad');
@@ -246,15 +256,18 @@ export function Agents({
     onOpenSession,
     onClearAgent,
     onPickAgent: (id: string) => {
+      clearFocus();
       setPickedAgent(id);
       setRunPage(0);
     },
     onStateTab: (next: RunStateFilter) => {
+      if (next !== 'live') clearFocus();
       setRunState(next);
       setWhy('');
       setRunPage(0);
     },
     onClearWhy: () => {
+      clearFocus();
       setWhy('');
       setRunPage(0);
     },

@@ -1,7 +1,13 @@
 // carries: packages/ui/src/workitem/dashboard/pages/agents-data.ts, packages/ui/src/workitem/dashboard/pages/Agents.tsx
 import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
 import { test } from 'node:test';
+import { buildSync } from 'esbuild';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import type { AgentRun, TurnRow } from '@polyforge/contract';
+import type { DashboardPageProps } from '../src/workitem/dashboard/board.ts';
+import type * as AgentsModule from '../src/workitem/dashboard/pages/Agents.tsx';
 import {
   agentKey,
   agentLabel,
@@ -212,4 +218,65 @@ test('runStatusText and starterLabel format unkept, failed, stopped, broken, and
   assert.equal(starterLabel({ kind: 'user' }), '你');
   assert.equal(starterLabel({ kind: 'timer', timer: 'duty' }), '定时器');
   assert.equal(starterLabel({ kind: 'session', session: 'm1', title: '商城改版' }), '商城改版');
+});
+
+test('focus="live" filters the sessions card to running, awaiting, and background runs immediately', () => {
+  const bundled = buildSync({
+    entryPoints: [new URL('../src/workitem/dashboard/pages/Agents.tsx', import.meta.url).pathname],
+    bundle: true,
+    platform: 'node',
+    format: 'cjs',
+    external: ['react', 'react-dom', 'react/jsx-runtime', '@polyforge/contract'],
+    conditions: ['source'],
+    write: false,
+    loader: { '.css': 'empty' },
+  }).outputFiles[0]!.text;
+  const mod = { exports: {} };
+  new Function('module', 'require', bundled)(mod, createRequire(import.meta.url));
+  const { Agents } = mod.exports as typeof AgentsModule;
+
+  const runs: AgentRun[] = [
+    makeRun('r-run', { title: '正在跑的会话', state: 'running' }),
+    makeRun('r-wait', { title: '等回答的会话', state: 'awaiting' }),
+    makeRun('r-bg', { title: '后台跑的会话', state: 'background' }),
+    makeRun('r-done', { title: '已做完的会话', state: 'done' }),
+    makeRun('r-fail', { title: '失败的会话', state: 'failed', why: 'rate' }),
+  ];
+  const emptySlice = { reading: false, refresh: () => {} };
+  const props: DashboardPageProps = {
+    filter: { range: '7d', from: NOW - 7 * DAY, to: NOW, before: NOW - 14 * DAY, beforeTo: NOW - 7 * DAY, project: '', scope: 'mine' },
+    now: NOW,
+    phone: false,
+    hubs: [{ profile: 'team', name: '团队', builtin: false, projects: ['商城前端'] }],
+    reads: {
+      runs: { value: { runs, before: {} }, reading: false, refresh: () => {} },
+      agentRuns: emptySlice,
+      turns: { value: { runs, turns: [] }, reading: false, refresh: () => {} },
+      quota: emptySlice,
+      tasks: emptySlice,
+      links: emptySlice,
+      work: emptySlice,
+      team: emptySlice,
+      tickets: [],
+    },
+    focus: 'live',
+    onClearAgent: () => {},
+    onClearFocus: () => {},
+    onNavigate: () => {},
+    onOpenDrawer: () => {},
+    onOpenSession: () => {},
+    onWrite: () => {},
+    openSettings: () => {},
+    renderSessionMark: () => null,
+    waitingAsks: [],
+    waitingSessions: [],
+  };
+
+  const html = renderToStaticMarkup(createElement(Agents, props));
+  assert.match(html, /aria-pressed="true">进行中 3</);
+  assert.match(html, /正在跑的会话/);
+  assert.match(html, /等回答的会话/);
+  assert.match(html, /后台跑的会话/);
+  assert.doesNotMatch(html, /已做完的会话/);
+  assert.doesNotMatch(html, /失败的会话/);
 });
