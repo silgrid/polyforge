@@ -59,7 +59,7 @@ type Props = {
   scope?: DataScope;
   workspaces: ScopeWorkspaces;
   onOpenSession: (id: string) => void;
-  liaison: LiaisonHost;
+  liaison: LiaisonHost & { open: boolean; onOpen: (open: boolean) => void };
 };
 type ContactsProps = { first: ReactNode; collapsed: boolean; onCollapse: (collapsed: boolean) => void };
 
@@ -190,14 +190,14 @@ function Contacts({ first, collapsed, onCollapse, unread = 0, children }: Contac
   </section>;
 }
 
-export function TeamMessages({ scope, workspaces, liaison: host, ...props }: Props) {
+export function TeamMessages({ scope, workspaces, liaison: { open: liaison, onOpen: setLiaison, ...host }, ...props }: Props) {
   const { open, blocked, icon: Icon, onClose, onUnread, contactsWidth } = props;
   const [unsent, setUnsent] = useState(false);
   const range = useHub(scope, workspaces, unsent);
   const { status } = range;
   const ready = !blocked && status.kind === 'ready';
   const [refreshSlot, setRefreshSlot] = useState<HTMLDivElement | null>(null);
-  const [liaison, setLiaison] = useState(false), [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useState(false);
   const liaisonRow = useRef<HTMLButtonElement>(null);
   const [unreadOf, setUnreadOf] = useState<Record<string, number>>({});
   const drafts = useMessageDrafts(!blocked && props.onAsk !== undefined);

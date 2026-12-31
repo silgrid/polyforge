@@ -28,7 +28,7 @@ const read = async (pending: number, signal: AbortSignal) => await hostJson(`${e
 export type Passing = { round: AgentRound; anchor: HTMLElement; changed?: string; onChanged: () => void; onClose: () => void };
 export type LiaisonHost = {
   sessions: Session[]; create: () => Promise<Session>; render: (session: Session, onSettled: () => void) => ReactNode;
-  onModels: () => void; pass: (passing: Passing) => ReactNode;
+  restart: ReactNode; onEdit: () => void; pass: (passing: Passing) => ReactNode;
 };
 function changedSince(round: AgentRound, { rows, data }: Pick<ReturnType<typeof useUnhandled>, 'rows' | 'data'>): string | undefined {
   const now = rows.find(({ id, profile }) => id === round.id && profile === round.profile);
@@ -67,20 +67,28 @@ const backFrom = {
   gone: (name: string) => `${name}归档或删除了，退了回来`, undelivered: (name: string) => `没送进${name}，退了回来`, unbound: (name: string) => `${name}不再做这个 AIHub 的项目，退了回来`,
 };
 
-function Letter({ round, onOpenWorkItem, onPass, onChanged }: {
-  round: AgentRound; onOpenWorkItem?: OpenWorkItem; onPass: (anchor: HTMLElement) => void; onChanged: () => void;
+const notesOn = ({ returned, gone, undone, reading }: AgentRound) => {
+  const back = returned ?? (gone === undefined ? undefined : { name: gone, why: 'gone' as const });
+  const notes = [back && backFrom[back.why](back.name ? `「${back.name}」` : '原来的会话'), undone && '你撤销的，联络员不再动'].filter(Boolean);
+  return notes.length ? notes.join(' · ') : reading && '联络员正在看';
+};
+
+function Letter({ round, settled, onOpenWorkItem, onPass, onChanged }: {
+  round: AgentRound; settled?: boolean; onOpenWorkItem?: OpenWorkItem; onPass?: (anchor: HTMLElement) => void; onChanged: () => void;
 }) {
   const [open, setOpen] = useState(false), [marking, setMarking] = useState(false);
   const closed = useClosed();
   const url = at(round), { current } = useScopedRead(`${url} ${round.lastId}`, open, useCallback(readLetters(url), [url]), errorText);
-  const back = round.returned ?? (round.gone === undefined ? undefined : { name: round.gone, why: 'gone' as const }), refs = useWorkRefs(onOpenWorkItem && (id => onOpenWorkItem(id, { profile: round.profile })));
+  const note = notesOn(round), refs = useWorkRefs(onOpenWorkItem && (id => onOpenWorkItem(id, { profile: round.profile })));
   async function mark(done: boolean) {
     setMarking(true);
     try {
-      await write(round, '/done', { done, ...(done && { lastId: round.lastId }) });
+      await write(round, '/done', { done, ...((done || settled) && { lastId: round.lastId }) });
       if (done) toast(`标成办完了，${round.from.mine ? partyName(round.from) : round.from.person}那边不会收到回信。`, { durationMs: 7000, action: { label: '撤销', run: () => void mark(false) } });
     } catch (caught) {
-      if (!done || !outcomeUnknown(caught)) toast(failedText(`没有${done ? '标上' : '撤销'}`, caught), { tone: 'error', durationMs: done ? 7000 : 60_000, action: { label: '重试', run: () => void mark(done) } });
+      if (!done || !outcomeUnknown(caught)) toast(failedText(`没有${done ? '标上' : '撤销'}`, caught), {
+        tone: 'error', durationMs: done || settled ? 7000 : 60_000, action: settled ? undefined : { label: '重试', run: () => void mark(done) },
+      });
     }
     onChanged();
     if (!closed.current) setMarking(false);
@@ -95,16 +103,28 @@ function Letter({ round, onOpenWorkItem, onPass, onChanged }: {
       {current?.failure !== undefined ? <p role="alert">{current.failure}</p> : !current && <p role="status">正在读取…</p>}
     </div></WorkRefs.Provider>}
     <div className="liaison-letter-actions">
-      {back ? <small>{backFrom[back.why](back.name ? `「${back.name}」` : '原来的会话')}</small> : round.reading && <small>联络员正在看</small>}
-      <Button kind="plain" size="small" busy={marking} onClick={() => void mark(true)}>办完了</Button>
-      <Button size="small" onClick={event => onPass(event.currentTarget)}>选会话处理</Button>
+      {note && <small>{note}</small>}
+      {settled ? <Button size="small" busy={marking} onClick={() => void mark(false)}>撤销</Button> : <>
+        <Button kind="plain" size="small" busy={marking} onClick={() => void mark(true)}>办完了</Button>
+        <Button size="small" onClick={event => onPass?.(event.currentTarget)}>选会话处理</Button>
+      </>}
     </div>
   </li>;
 }
 
+function LetterList({ label, title, note, tone, open, onOpen, children }: {
+  label: string; title: string; note?: string; tone?: 'quiet'; open: boolean; onOpen: (open: boolean) => void; children: ReactNode;
+}) {
+  return <section className="liaison-pending" aria-label={label} data-tone={tone}>
+    <button type="button" className="shell-button pf-disclosure-end liaison-pending-head" aria-expanded={open} onClick={() => onOpen(!open)}>
+      <strong>{title}</strong><small>{note}</small></button>
+    {open && <ul>{children}</ul>}
+  </section>;
+}
+
 function Talk({ host: { sessions, create, render }, onSettled }: { host: LiaisonHost; onSettled: () => void }) {
   const [made, setMade] = useState<Session>(), [error, setError] = useState<string>();
-  const shown = sessions.find(({ archived }) => !archived) ?? made, listed = sessions.some(({ id }) => id === made?.id), missing = !shown && error === undefined;
+  const shown = sessions.find(({ onDuty }) => onDuty) ?? made, listed = sessions.some(({ id }) => id === made?.id), missing = !shown && error === undefined;
   useEffect(() => { if (missing) create().then(setMade).catch(caught => setError(errorText(caught))); }, [missing]);
   useEffect(() => { if (listed) setMade(undefined); }, [listed]);
   if (shown) return render(shown, onSettled);
@@ -115,23 +135,29 @@ function Talk({ host: { sessions, create, render }, onSettled }: { host: Liaison
 export function Liaison({ unhandled: { data, error, reload, total, rows }, host, hubName, onBack, onOpenWorkItem }: {
   unhandled: ReturnType<typeof useUnhandled>; host: LiaisonHost; hubName: (profile: string) => string; onBack: () => void; onOpenWorkItem?: OpenWorkItem;
 }) {
-  const [open, setOpen] = useState(false), [passing, setPassing] = useState<Pick<Passing, 'round' | 'anchor'>>();
+  const [open, setOpen] = useState(false), [settledOpen, setSettledOpen] = useState(false), [passing, setPassing] = useState<Pick<Passing, 'round' | 'anchor'>>();
   const back = useRef<HTMLButtonElement>(null);
   useEffect(() => back.current!.focus({ preventScroll: true }), []);
   const refs = useWorkRefs(onOpenWorkItem);
+  const settled = data?.settled ?? [];
+  const keyOf = ({ profile = '', id }: AgentRound) => `${profile}/${id}`;
   const elsewhere = data?.hubs.filter(({ receiver }) => receiver) ?? [];
   return <section className="team-messages-conversation liaison" aria-label="和联络员的对话" data-talk data-keyboard-slide="">
     <div className="team-messages-thread-head"><BackToList ref={back} open onBack={onBack} /><h3>联络员</h3>
-      <span className="team-messages-thread-actions"><button type="button" className="shell-button team-messages-link" onClick={host.onModels}>设置模型</button></span></div>
+      <span className="team-messages-thread-actions"><button type="button" className="shell-button team-messages-link" onClick={host.onEdit}>编辑</button></span></div>
+    {host.restart}
     {error && <p className="team-messages-note" role="alert">{error}</p>}
     {data?.missing.map(({ profile, reason }) => <p key={profile} className="team-messages-note">AIHub「{hubName(profile)}」没有列全：{reason}</p>)}
     {elsewhere.map(({ profile, receiver }) => <p key={profile} className="team-messages-note">AIHub「{hubName(profile)}」：队友的信由主机 {receiver} 的联络员收。</p>)}
-    {total > 0 && <section className="liaison-pending" aria-label="未处理">
-      <button type="button" className="shell-button pf-disclosure-end liaison-pending-head" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <strong>未处理 {total}</strong><small>{!open && rows[0] && `最近一封：${partyName(rows[0].from)}`}</small></button>
-      {open && <ul>{rows.map(round => <Letter key={`${round.profile ?? ''}/${round.id}`} round={round} onOpenWorkItem={onOpenWorkItem} onChanged={reload}
-        onPass={anchor => setPassing({ round, anchor })} />)}</ul>}
-    </section>}
+    {total > 0 && <LetterList label="未处理" title={`未处理 ${total}`} note={!open && rows[0] ? `最近一封：${partyName(rows[0].from)}` : undefined} open={open} onOpen={setOpen}>
+      {rows.map(round => <Letter key={keyOf(round)} round={round} onOpenWorkItem={onOpenWorkItem} onChanged={reload} onPass={anchor => setPassing({ round, anchor })} />)}
+    </LetterList>}
+    {settled.length > 0 && <LetterList label="它替你了结的" title={`它替你了结的 ${settled.length} 封`} note="只是告知，已标办完了" tone="quiet" open={settledOpen} onOpen={setSettledOpen}>
+      {settled.map(round => <Letter key={keyOf(round)} round={round} settled onOpenWorkItem={onOpenWorkItem} onChanged={() => {
+        setOpen(true);
+        reload();
+      }} />)}
+    </LetterList>}
     <WorkRefs.Provider value={refs}><Talk host={host} onSettled={reload} /></WorkRefs.Provider>
     {passing && createPortal(host.pass({ ...passing, changed: changedSince(passing.round, { rows, data }), onChanged: reload, onClose: () => setPassing(undefined) }), document.body)}
   </section>;

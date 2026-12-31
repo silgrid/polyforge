@@ -4,7 +4,7 @@ import { createServer as httpsServer } from 'node:https';
 import { readFile } from 'node:fs/promises';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { join } from 'node:path';
-import { isDeepStrictEqual } from 'node:util';
+import { diff, isDeepStrictEqual } from 'node:util';
 import { candidateHarnesses, handoverText, harnessLabel, newProjectName, repoDescriptionProblem, repoNameProblem, repoUrlProblem } from '@polyforge/contract';
 import { LiveReply } from '@polyforge/session';
 import { createButler } from './butler-fixture.mjs';
@@ -29,7 +29,24 @@ const builtinAgents = [
   { id: 'plan-review', builtin: true, name: '审方案', note: '动工前对照最新代码挑漏洞', callable: true, access: 'look', prompt: '你负责在动工前审方案，对照最新代码挑漏洞，只看不改。' },
   { id: 'debug', builtin: true, name: '排查问题', note: '查清原因，不改代码', callable: true, access: 'look', prompt: '你负责查清问题的原因，不改代码。' },
   { id: 'docs', builtin: true, name: '写文档', note: '按现有代码写说明', prompt: '你负责写文档。先读代码，再写说明。' },
+  { id: 'liaison', builtin: true, name: '联络员', note: '收下队友没写给哪个会话的信，转给对的会话', onDuty: true, public: true, access: 'look',
+    prompt: '你是这台主机的联络员。\n\n怎么挑会话：\n- 只有一个明显合适的，就转给它。\n- 没有合适的，留给用户。',
+    fixed: '下面是主机固定的做法。和上面写的不一样时，照这里的。\n\n你只联络：不调查，不动手做事，不替用户答应任何事，也不新开会话。' },
 ];
+
+const agentText = ({ note, prompt, opening, openings }) => ({ note, prompt, ...(opening && { opening }), ...(openings && { openings }) });
+const withAgentText = ({ opening: _opening, openings: _openings, ...row }, text) => ({ ...row, ...agentText(text) });
+const agentTextChanges = (before, after) => {
+  const parts = ({ note, prompt, opening, openings }) => ({ note, opening, ...openings, prompt });
+  const [old, next] = [parts(before), parts(after)];
+  const lines = text => text ? text.split('\n') : [];
+  const changes = { '-1': { change: 'add' }, 0: {}, 1: { change: 'remove' } };
+  return [...new Set([...Object.keys(old), ...Object.keys(next)])].filter(part => (old[part] ?? '') !== (next[part] ?? ''))
+    .map(part => ({ part, lines: diff(lines(old[part]), lines(next[part])).map(([side, text]) => ({ ...changes[side], text })) }));
+};
+const agentSavedAt = '2026-12-31 14:06';
+const versionNames = versions => versions.map(({ at }, index) =>
+  `${at.slice(0, 10).replaceAll('-', '')}.${versions.slice(0, index + 1).filter(row => row.at.slice(0, 10) === at.slice(0, 10)).length}`);
 
 const workspaceRoot = '/fixture';
 function fixtureWorkspaces(options = {}) {
@@ -384,7 +401,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
   let projectsHub;
   let settingsRead;
   let rows, streams, calls, next, reject, eventFailures, offline, outageRejected, losePrompt, loseAnswer, startFails, lagEcho;
-  let agents, agentSerial, agentDrafts, hostHandover, duties;
+  let agents, agentHistories, agentSerial, agentDrafts, hostHandover, duties;
   let butler, codex, job, jobMode, harnesses, harnessRegistry, clientState, spaces, deleteRefusals, background, detachable;
   let debugOptions;
   let resourcesLayout, resourcesReads, resourcesUsage, resourcesStartedAt, resourcesClockAhead;
@@ -457,9 +474,12 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     codex = createCodex(options.codex, () => harnesses?.get('codex').state === 'ready' || harnesses?.get('codex').updateStatus === 'updating');
     harnessRegistry = { choice: 'npmmirror', url: 'https://registry.npmmirror.com/' };
     agents = structuredClone([...builtinAgents, ...(options.agents ?? []).map(row => ({ builtin: false, note: '', prompt: '', ...row }))]);
+    agentHistories = new Map();
+    for (const agent of [...agents]) rememberAgent(agent, options.agentVersions?.[agent.id]);
     agentSerial = 0;
     hostHandover = { auto: true, messages: 1800, megabytes: 300, ...options.hostHandover };
     agentDrafts = structuredClone(options.agentDrafts ?? []).map(row => ({ name: '', note: '', prompt: '', ...row }));
+    for (const draft of agentDrafts) draft.base = agents.find(row => row.id === draft.id);
     reject = options.reject ?? false;
     deleteRefusals = options.deleteRefusals ?? 0;
     background = new Map();
@@ -477,6 +497,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     lagEcho = options.lagEcho ?? false;
     duties = new Map();
     for (const agent of agents) takeDuty(agent.id);
+    for (const row of rows.values()) row.began = agentOpenedAs(row);
     butler = options.butler ? createButler(options.butler === true ? {} : options.butler, rows, publish) : undefined;
     jobMode = options.jobMode;
     job = jobMode && {
@@ -691,7 +712,12 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     emit(row.id, { type: 'message_update', assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta: '流式' } });
   }
 
-  const agentPicks = (row, { models, access }) => {
+  function agentOpenedAs({ agent }) {
+    const { prompt, models } = agents.find(row => row.id === agent?.id) ?? {};
+    return { prompt, models };
+  }
+  const isOutdated = row => agents.find(({ id }) => id === row.agent?.id)?.fixed && !isDeepStrictEqual(row.began, agentOpenedAs(row));
+  const agentPicks = (row, { models, access = row.id === 'liaison' ? row.access : undefined }) => {
     const { models: _models, access: _access, ...rest } = row;
     return { ...rest, ...(models?.length && { models }), ...(access && { access }) };
   };
@@ -700,6 +726,29 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
   const agentCallable = ({ callable: _callable, ...row }, callable) => ({ ...row, ...((callable || row.builtin) && { callable }) });
   const editAgent = (row, { picks, handover, onDuty, callable, public: shared }) => callable !== undefined ? agentCallable(row, callable) : picks ? agentPicks(row, picks) : handover ? agentHandover(row, handover)
     : onDuty !== undefined ? agentDuty(row, onDuty) : { ...row, public: shared };
+  /** `versions`: the texts saved before, each as what differs from the text of `agent`; the last is in use. `seen`: an official text not answered yet. */
+  function rememberAgent(agent, { versions = agent.builtin ? [] : [{ at: '2026-12-24 11:05' }], seen } = {}) {
+    const text = agentText(agent);
+    agentHistories.set(agent.id, { versions: versions.map(row => ({ ...text, ...row })), ...(agent.builtin && { official: { at: '2026-12-20 09:30', ...text } }), ...(seen && { seen: { ...text, ...seen } }) });
+    if (versions.length) switchAgent(agent.id, versionNames(versions).at(-1));
+  }
+  function switchAgent(id, version) {
+    const at = agents.findIndex(row => row.id === id), { versions, official, seen } = agentHistories.get(id);
+    const { version: _version, news: _news, ...row } = agents[at];
+    agents[at] = { ...withAgentText(row, version ? versions[versionNames(versions).indexOf(version)] : official), ...(version && { version }), ...(version && seen && { news: true }) };
+  }
+  function changeAgentText(id, { action, version }) {
+    const history = agentHistories.get(id);
+    if (action === 'use' && version && !versionNames(history.versions).includes(version)) return [{ error: '没有这个版本。' }, 404];
+    if (action === 'keep' || !version) delete history.seen;
+    switchAgent(id, action === 'keep' ? agents.find(row => row.id === id).version : version);
+    return [agentsReply()];
+  }
+  function agentVersions(id) {
+    const { versions, official, seen } = agentHistories.get(id), names = versionNames(versions), present = agents.find(row => row.id === id);
+    return { versions: versions.map((row, index) => ({ version: names[index], at: row.at, text: agentText(row), changes: official ? agentTextChanges(official, row) : agentTextChanges(row, present) })),
+      ...(official && { official: { at: official.at, text: agentText(official) } }), ...(seen && { news: agentTextChanges(seen, official) }) };
+  }
   /** Each place of an agent on duty points at one session, and through those it was handed over to. */
   const dutyPlace = (agent, cwd) => `${agent} ${matchSpace(cwd) ?? workspaceRoot}`;
   const latestStretchOf = id => { const after = [...rows.values()].find(row => row.continues === id); return after ? latestStretchOf(after.id) : id; };
@@ -743,9 +792,11 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
   const isOnDuty = row => Boolean(row.agent) && onDuty(dutyPlace(row.agent.id, row.cwd)) === row;
   function takeDuty(id) {
     for (const place of duties.keys()) if (place.startsWith(`${id} `)) duties.delete(place);
-    if (agents.find(row => row.id === id)?.onDuty) for (const row of [...rows.values()].sort((a, b) => b.lastMessageAt - a.lastMessageAt)) {
+    if (!agents.find(row => row.id === id)?.onDuty) return;
+    const open = [...rows.values()].filter(row => row.agent?.id === id && !row.startedBy && !row.archived);
+    for (const row of open.sort((a, b) => b.lastMessageAt - a.lastMessageAt)) {
       const place = dutyPlace(id, row.cwd);
-      if (row.agent?.id === id && !row.startedBy && !row.archived && !duties.has(place)) duties.set(place, row.id);
+      if (!duties.has(place)) duties.set(place, row.id);
     }
   }
   const openings = ({ opening, openings, ...row }) => {
@@ -754,38 +805,36 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
   };
   const draftSession = id => [...rows.values()].find(row => row.draft === id && !row.archived);
   function draftView(draft) {
-    const { fresh, problem, ...content } = draft;
-    const saved = agents.find(row => row.id === draft.id);
-    if (problem) {
-      const { builtin: _builtin, ...shown } = saved ?? { id: draft.id, name: '未命名', note: '' };
-      return { ...shown, prompt: draft.prompt, ...(fresh && { fresh }), problem };
-    }
-    const base = saved ?? { id: draft.id, builtin: false, name: '', note: '', prompt: '' };
-    return { ...content, ...(fresh && { fresh }), ...(isDeepStrictEqual({ ...content, builtin: false }, base) && { untouched: true }) };
+    const { fresh, problem, base, ...content } = draft;
+    const { builtin: _builtin, version, news: _news, fixed: _fixed, ...saved } = agents.find(row => row.id === draft.id) ?? { id: draft.id, name: '', note: '', prompt: '' };
+    if (problem) return { ...saved, name: saved.name || '未命名', prompt: draft.prompt, ...(fresh && { fresh }), problem };
+    const written = agentText(content), kept = [saved, base ?? saved].some(row => isDeepStrictEqual(agentText(row), written));
+    return { ...content, ...(fresh && { fresh }), ...(kept && isDeepStrictEqual(withAgentText(content, saved), saved) && { untouched: true }),
+      ...(!kept && base && base.version !== version && { moved: true }) };
   }
   const agentsReply = saved => ({ agents, drafts: agentDrafts.map(draftView), handover: hostHandover, ...(saved && { saved }) });
   function changeDraft(input) {
     if (input.action === 'draft') {
       const source = agents.find(row => row.id === input.id);
       if (input.id !== undefined && !source) return [{ error: '这个智能体已经不在了。' }, 404];
-      const own = source && !source.builtin;
-      const open = agentDrafts.find(row => own ? row.id === source.id : !source && row.fresh && draftView(row).untouched);
-      if (open) return [agentsReply(open.id)];
-      const { builtin: _builtin, ...content } = structuredClone(source ?? { name: '', note: '', prompt: '' });
-      const { callable: _callable, ...copied } = content;
-      const draft = own ? content : { ...copied, ...(source && { name: `${source.name}（我的）` }), id: `agent-${++agentSerial}`, fresh: true };
+      const open = agentDrafts.find(row => source ? row.id === source.id : row.fresh && draftView(row).untouched);
+      if (open && !(source && draftView(open).untouched)) return [agentsReply(open.id)];
+      if (open) agentDrafts.splice(agentDrafts.indexOf(open), 1);
+      const { builtin: _builtin, version: _version, news: _news, fixed: _fixed, ...content } = structuredClone(source ?? { name: '', note: '', prompt: '' });
+      const draft = source ? { ...content, base: source } : { ...content, id: `agent-${++agentSerial}`, fresh: true };
       agentDrafts.push(draft);
       return [agentsReply(draft.id)];
     }
     const at = agentDrafts.findIndex(row => row.id === input.id);
     if (at < 0) return [{ error: '这份草稿已经不在了。' }, 404];
     if (input.action === 'draft-change') {
+      if (input.change.name !== undefined && agents.find(row => row.id === input.id)?.builtin) return [{ error: '内置的不能改名：别的智能体和技能按这个名字派它。' }, 409];
       if (agentDrafts[at].problem && input.change.prompt === undefined) return [{ error: `设置读不出来：${agentDrafts[at].problem}。` }, 400];
       agentDrafts[at] = input.change.picks || input.change.handover || input.change.onDuty !== undefined || input.change.callable !== undefined ? editAgent(agentDrafts[at], input.change)
         : openings({ ...agentDrafts[at], ...input.change, openings: { ...agentDrafts[at].openings, ...input.change.openings } });
       return [agentsReply()];
     }
-    const { fresh, problem, ...content } = agentDrafts[at];
+    const { fresh, problem, base, ...content } = agentDrafts[at];
     if (input.action === 'draft-drop') {
       const session = draftSession(input.id);
       if (session && fresh) rows.delete(session.id);
@@ -796,9 +845,19 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     if (problem) return [{ error: `设置读不出来：${problem}。` }, 400];
     if (!content.name.trim()) return [{ error: '名字须为一行文字，1 到 60 个字。' }, 400];
     if (!content.prompt.trim()) return [{ error: '提示词须有 1 到 20000 个字。' }, 400];
-    const made = { ...content, name: content.name.trim(), note: content.note.trim(), builtin: false }, place = agents.findIndex(row => row.id === made.id), was = agents[place]?.onDuty;
-    if (place < 0) agents.push(made);
-    else agents[place] = made;
+    if (draftView(agentDrafts[at]).moved && !input.anyway) return [{ error: '开始编辑以后，在用的内容换过了，没有保存。' }, 409];
+    const place = agents.findIndex(row => row.id === content.id), saved = agents[place], was = saved?.onDuty;
+    const made = { ...content, name: content.name.trim(), note: content.note.trim(), builtin: saved?.builtin ?? false, ...(saved?.fixed && { fixed: saved.fixed }) }, text = agentText(made);
+    if (saved) agents[place] = withAgentText({ ...made, ...(saved.version && { version: saved.version }), ...(saved.news && { news: true }) }, saved);
+    else {
+      agents.push(made);
+      rememberAgent(made, { versions: [{ at: agentSavedAt }] });
+    }
+    if (saved && ![saved, base].some(row => isDeepStrictEqual(agentText(row), text))) {
+      const { versions } = agentHistories.get(made.id);
+      versions.push({ at: agentSavedAt, ...text });
+      switchAgent(made.id, versionNames(versions).at(-1));
+    }
     if (made.onDuty !== was) takeDuty(made.id);
     const session = draftSession(input.id);
     agentDrafts.splice(at, 1);
@@ -1369,6 +1428,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
           if (input.action.startsWith('draft')) return json(response, ...changeDraft(input));
           const at = agents.findIndex(row => row.id === input.id);
           if (at < 0) return json(response, { error: '这个智能体已经不在了。' }, 404);
+          if (input.action === 'use' || input.action === 'keep') return json(response, ...changeAgentText(input.id, input));
           if (agents[at].builtin && input.action === 'delete') return json(response, { error: '内置的智能体不能删除。' }, 400);
           const draft = agentDrafts.findIndex(row => row.id === input.id);
           if (input.action === 'delete') {
@@ -1382,6 +1442,11 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
             if (draft >= 0 && !agentDrafts[draft].problem) agentDrafts[draft] = editAgent(agentDrafts[draft], input.change);
           }
           return json(response, agentsReply());
+        }
+        const versionsRoute = /^\/api\/settings\/agents\/([^/]+)\/versions$/.exec(pathname);
+        if (versionsRoute) {
+          const id = decodeURIComponent(versionsRoute[1]);
+          return agents.some(row => row.id === id) ? json(response, agentVersions(id)) : json(response, { error: '这个智能体已经不在了。' }, 404);
         }
         const settingsRoute = /^\/api\/projects\/([^/]+)\/([^/]+)\/settings$/.exec(pathname);
         if (settingsRoute) return projectsHub.settingsRoute(request, response, method,
@@ -1434,6 +1499,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
                 ...(name === undefined && !context.length && !agent && { blank: true }),
                 ...(messages !== null && { messageCount: messages ?? stretches(rows.get(id)).flatMap(row => row.context).filter(row => row.role === 'user' || row.role === 'assistant').length }),
                 ...(isOnDuty(rows.get(id)) && { onDuty: true }),
+                ...(isOutdated(rows.get(id)) && { outdated: true }),
                 workspace: matchSpace(cwd) ?? null, general: cwd === workspaceRoot, ...(modified ? { modified } : {}),
                 ...(deletedAt(cwd) ? { deletedWorkspace: deletedAt(cwd) } : {}) })),
             defaultCwd: workspaceRoot,
@@ -1528,6 +1594,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
           const id = `fixture-${++next}`;
           const now = Date.now();
           rows.set(id, { id, harness, agent, cwd: input.cwd, context: [], running: false, createdAt: now, lastMessageAt: now, counted: 0, seenAt: now, archived: false });
+          rows.get(id).began = agentOpenedAs(rows.get(id));
           if (place) duties.set(place, id);
           for (const [at, on] of duties) if (input.replaces && on === input.replaces) duties.set(at, id);
           return json(response, { success: true, sessionId: id, harness, agent, ...(isOnDuty(rows.get(id)) && { onDuty: true }) });
@@ -1733,7 +1800,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
         if (input?.type === 'handover') {
           const name = row.name ?? row.context[0].content[0].text, at = Date.now();
           const next = { ...row, id: `handed-${at}`, name, harness: input.harness ?? row.harness, contextUsage: undefined, usageStats: undefined, createdAt: at, lastMessageAt: at, counted: 1, seenAt: at, running: false,
-            context: [user(handoverText({ from: id, note: input.text, session: { name, history: `/state/sessions/${id}/history.jsonl` } }))], age: { rounds: 1, worked: 0 } };
+            context: [user(handoverText({ from: id, note: input.text, session: { name, history: `/state/sessions/${id}/history.jsonl` } }))], age: { rounds: 1, worked: 0 }, began: agentOpenedAs(row) };
           rows.set(next.id, next);
           Object.assign(row, { archived: true, handedTo: next.id, handover: undefined, running: false });
           next.handover = next.modelOut = next.messages = undefined;

@@ -9,11 +9,11 @@ import { signIn } from './page-fixture.ts';
 import { openPhoneApp } from './phone-fixture.ts';
 import { shot } from './run-world.ts';
 
-test('a built-in agent: only its settings, its handover lines and the sharing change; a copy can be edited', async ({ page }) => {
+test('a built-in agent: only its settings, its handover lines and the sharing change on its page; the rest is edited', async ({ page }) => {
   await open(page);
   const sent = changes(page);
   await expect(list(page).getByRole('region')).toHaveCount(2);
-  await expect(list(page).getByRole('region', { name: '内置' }).getByRole('button')).toHaveText([/^写代码AI 可派按/, /^代码审查AI 可派只看不改/, /^审方案AI 可派动工前/, /^排查问题AI 可派查清/, /^写文档按/]);
+  await expect(list(page).getByRole('region', { name: '内置' }).getByRole('button')).toHaveText([/^写代码AI 可派按/, /^代码审查AI 可派只看不改/, /^审方案AI 可派动工前/, /^排查问题AI 可派查清/, /^写文档按/, /^联络员值守收下/]);
   await expect(list(page).getByRole('region', { name: '自己定义的' }).getByRole('button')).toHaveText([/^整理发布说明把/, /^查线上日志找报错/]);
   await expect(row(page, '写代码')).toHaveAttribute('aria-pressed', 'true');
   await row(page, '代码审查').click();
@@ -35,15 +35,16 @@ test('a built-in agent: only its settings, its handover lines and the sharing ch
   await expect.poll(() => sent).toEqual([{ action: 'change', id: 'review', change: { picks: { access: 'ask' } } },
     { action: 'change', id: 'review', change: { public: false } }]);
 
-  await button(page, '复制一份来改').click();
-  await expect(box(page, '名字')).toHaveValue('代码审查（我的）');
+  await button(page, '编辑').click();
+  await expect(content(page).getByRole('heading', { name: '名字' })).toBeVisible();
+  await expect(box(page, '名字')).toHaveCount(0);
   await expect(box(page, '提示词')).toHaveValue(/^你负责审查代码，只看不改。/);
   await expect(content(page).getByRole('combobox', { name: '权限' }).locator('option:checked')).toHaveText('按需确认');
   await expect(content(page).getByRole('switch', { name: /^公开给队友/ })).not.toBeChecked();
   expect(sent.at(-1)).toEqual({ action: 'draft', id: 'review' });
   await editor(page).getByRole('button', { name: '返回列表' }).click();
   await expect(list(page).getByRole('region', { name: '自己定义的' }).getByRole('button')).toHaveText([/^整理发布说明把/, /^查线上日志找报错/]);
-  await expect(list(page).getByRole('region', { name: '没保存的' }).getByRole('group')).toHaveText(['代码审查（我的）新建继续编辑丢弃']);
+  await expect(list(page).getByRole('region', { name: '没保存的' }).getByRole('group')).toHaveCount(0);
 });
 
 test('sessions may start it by themselves: a switch on both pages, and a tag in the list', async ({ page }) => {
@@ -88,8 +89,8 @@ test('sessions may start it by themselves: a switch on both pages, and a tag in 
   await expect(tag('整理发布说明')).toHaveCount(0);
 
   await row(page, '审方案').click();
-  await button(page, '复制一份来改').click();
-  await expect(toggle(content)).not.toBeChecked();
+  await button(page, '编辑').click();
+  await expect(toggle(content)).toBeChecked();
 });
 
 const hosts = '跟随主机：用第一个装好的 Harness 和它的默认模型。';
@@ -696,7 +697,7 @@ const menuScript = buildSync({
     function Page() {
       const { change } = useAgents(client);
       const [saved, setSaved] = useState('');
-      return <button onClick={() => void change({ action: 'draft-save', id: 'mine' }).then(setSaved)}>新建{saved}</button>;
+      return <button onClick={() => void change({ action: 'draft-save', id: 'mine' }).then(({ saved }) => setSaved(saved))}>新建{saved}</button>;
     }
     createRoot(document.querySelector('main')).render(<><Menu /><Page /></>);
   ` },

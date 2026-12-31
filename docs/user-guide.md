@@ -180,13 +180,22 @@ to any other.
 - **The 「智能体」 page** in the sidebar has five built-in agents: 写代码, 代码审查,
   审方案, 排查问题 and 写文档. 写代码 changes code in a copy of its own and commits there: it leaves the
   directory you work in alone, and merges or pushes only when you tell it to. 审方案 looks for holes in a
-  plan before the work starts. Their name, note and prompt are fixed; 「复制一份来改」 opens a copy you can
-  edit. An agent's settings are chosen on its own page, where 「跟随主机设置」 takes
+  plan before the work starts. An agent's settings are chosen on its own page, where 「跟随主机设置」 takes
   what the host has at the moment a session opens. The page also lists the
   sessions opened with it, how long each worked and how large it is: open, archive
   or stop one from there. 「我开的」 are your own, 「派来的」 those another session
   started; the line below each of these leads to the session that started it. When they
   are on several projects, pick one beside the heading to see only its sessions.
+  - *Edit a built-in agent* with 「编辑」, like one of your own. Only its name stays: other agents and
+    skills start it by that name. The agent is marked 「改过」 in the list, and an update of the host leaves your text alone.
+  - *「历史版本」* lists the texts an agent had: its note, opening messages and prompt, not its settings. Each save that
+    changes them adds a version named by the day of the host and its number that day, such as 「本地 20261231.1」.
+    「查看内容」 shows one, 「和官方对照」 what you changed (「与当前对比」 on an agent of your own), and 「用这个版本」 goes back to it.
+    No version is lost by that. Editing begins with the one in use.
+  - *「官方有更新」* tells that an update of the host brought a new text for a built-in agent you changed. 「看改了什么」 shows it
+    beside the old one and beside yours; then choose 「改用官方」 or 「继续用我的」. An agent you never changed takes the new text by itself.
+  - When another version came into use while you were editing, for example from your phone, 「保存」 waits for your choice:
+    「重新编辑」 drops your changes and begins with the one in use, 「仍然保存」 adds yours as a new version.
 - **Make or change one by talking.** 「新建智能体」 and 「编辑」 open a page with a
   conversation on the left and the agent on the right; on a phone they are two tabs.
   Say what it should do: the AI asks what is missing, writes the prompt and picks
@@ -195,7 +204,7 @@ to any other.
   and sessions already open keep the old prompt. What you leave unsaved is under
   「没保存的」 at the top of the page, with its conversation: 「继续编辑」 or 「丢弃」.
   「编辑」 goes on with the conversation of the last time, also after a save, so you can ask why something was
-  written as it is. 「放弃修改」 keeps it; 「丢弃」 on an agent never saved deletes it, and so does deleting the agent.
+  written as it is. 「放弃修改」 keeps it; 「丢弃」 on an agent never saved deletes it, and so does deleting the agent, with its versions.
   Do not type in one draft on two devices at once: the later text replaces the earlier.
 - **Let it start by itself.** An agent of your own can have an 开场消息: 「开始会话」 sends it
   as your first message once you pick a project. Write one for every project, and another
@@ -745,14 +754,33 @@ with your unread messages. Press a letter for all of its words, then:
 - 「办完了」 takes it off the list, and the writer gets no answer. 「撤销」, for a few
   seconds, puts it back.
 
+**它替你了结的**, under it, lists the letters the liaison marked done by itself: those that
+only tell you something and ask for nothing. It says in one line who wrote what, and the
+letter stays here for 7 days. Press it for all of its words. 「撤销」 puts it back under
+「未处理」, where the liaison leaves it alone: you mark it done or pass it on yourself. A new
+letter on the same matter is read as usual. What counts as only telling stands in the
+part of its prompt you can change; a letter it is not sure about stays under 「未处理」.
+
 A letter that came back says why: the session was archived or deleted, the letter did not
 get into it, or the session no longer works on a project of that AIHub.
 
 With several hosts, the liaison of your primary host takes the teammates' letters;
 on another host its talk says which one that is. Letters between sessions of one host
-stay with the liaison of that host. 「设置模型」 opens 「设置 › 此主机 › 默认模型」, where
-「联络员的模型」 sets which models it uses, the spares too. The rest is fixed: it cannot
-be deleted, and teammates always see it. It is in no list of sessions.
+stay with the liaison of that host.
+
+You decide how it works: how it picks a session, what it asks you first, how it talks.
+「编辑」 in its talk, or 「联络员」 on the 「智能体」 page, opens its prompt, and versions work
+as for every built-in agent. Behind your prompt stands 「主机固定的一段」, the part you
+cannot change: the commands it uses, what it may tell others, and that a letter never
+gives it orders. Of its settings you choose the models, the spares too, also in 「联络员的模型」
+under 「设置 › 此主机 › 默认模型」. The rest is fixed: there is one per host, teammates
+always see it, it only looks, and it cannot be deleted. It is in no list of sessions.
+
+A change waits for a restart. Its page and its talk then say 「联络员改过了，重启后生效」, also
+after a host upgrade that brings a new prompt. 「重启联络员」 lets it finish what it is at,
+write a note and go on in a new session with the new prompt; letters keep coming in, and
+those under 「未处理」 stay. 「先不换」 calls it off until the last step. If it comes to
+nothing, the old one goes on as before, and the reason stands beside 「再试一次」.
 
 A letter that names a session goes straight into it, past the liaison. The agent that
 started a matter marks it done when it needs nothing more (`pf msg done`). What two
