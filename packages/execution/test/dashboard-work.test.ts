@@ -112,6 +112,7 @@ test('dispatches to the same child session across a handover count as 4 rounds a
   recordTicketSession(state, { at: BASE + 1 * MIN, hub: 'team', wi: 'wi_1', session: 'm_main', how: 'claim' }, noopLog);
   recordTicketSession(state, { at: BASE + 2 * MIN, hub: 'team', wi: 'wi_1', session: 'c_old', how: 'start', by: 'm_main' }, noopLog);
 
+  let handed = false;
   const mailbox = createMailbox({
     state: mailState,
     bus: { publish() {}, snapshotOf() {} },
@@ -121,7 +122,7 @@ test('dispatches to the same child session across a handover count as 4 rounds a
       c_old: { name: '写代码', startedBy: 'm_main' },
       c_new: { name: '写代码', startedBy: 'm_main' },
     }[id]),
-    heir: id => (id === 'c_old' ? 'c_new' : id),
+    heir: id => (handed && id === 'c_old' ? 'c_new' : id),
     admitMail: async () => ({ outcome: 'accepted' }),
   });
 
@@ -132,18 +133,19 @@ test('dispatches to the same child session across a handover count as 4 rounds a
   const d1 = await mainBox.send({ to: 'session:c_old', text: secretBodies[0]!, at: iso(BASE + 2 * MIN) });
   const r1 = await oldBox.reply(d1.id, { text: secretBodies[4]!, at: iso(BASE + 8 * MIN) });
   const d2 = await mainBox.reply(r1.id, { text: secretBodies[1]!, at: iso(BASE + 10 * MIN) });
+  handed = true;
   const d3 = await mainBox.send({ to: 'session:c_new', text: secretBodies[2]!, at: iso(BASE + 20 * MIN) });
   const d4 = await mainBox.send({ to: 'session:c_new', text: secretBodies[3]!, at: iso(BASE + 30 * MIN) });
   await newBox.send({ to: 'session:m_main', text: 'SECRET_BACK', at: iso(BASE + 31 * MIN) });
 
+  const allLetters = mailbox.all();
+  assert.equal(allLetters.some(row => row.message.to === 'session:c_old'), true);
   const extraLetters: StoredLetter[] = [
-    ...mailbox.all(),
+    ...allLetters,
     letterOf({ id: 'failed_task', from: 'session:m_main', to: 'session:c_new', at: iso(BASE + 25 * MIN), text: 'SECRET_FAIL', task: 'own', status: 'failed' }),
     letterOf({ id: 'notice_task', from: 'session:m_main', to: 'session:c_new', at: iso(BASE + 26 * MIN), text: 'SECRET_NOTICE', task: 'own', notice: true }),
-    letterOf({ id: 'dup_d1', from: 'session:m_main', to: 'session:c_new', at: iso(BASE + 2 * MIN), text: secretBodies[0]!, task: 'own' }),
+    { address: 'session:c_new', message: { ...allLetters.find(row => row.message.id === d1.id)!.message } },
   ];
-  extraLetters.pop();
-  extraLetters.push({ address: 'session:c_new', message: { ...mailbox.all().find(row => row.message.id === d1.id)!.message } });
 
   writeTurns(state, [
     { turn: 't1', at: BASE + 2 * MIN, session: 'c_old', harness: 'claude', openedBy: 'letter', letter: d1.id, agent: 'code', startedBy: 'm_main' },
@@ -251,7 +253,7 @@ test('workflow ticket merges describeRun progress, step failure reasons, wait st
     sessions: [
       makeSession('m_old', { title: '旧主会话', harness: 'claude', handedTo: 'm_now' }),
       makeSession('m_now', { title: '商城改版', harness: 'claude' }),
-      makeSession('s_code', { dispatch: 'step', harness: 'claude' }),
+      makeSession('s_code', { dispatch: 'step', harness: 'claude', agent: { id: 'coder', name: '写代码', prompt: '' } }),
       makeSession('s_rev', { dispatch: 'step', harness: 'codex' }),
       makeSession('s_fail', { dispatch: 'step', harness: 'pi' }),
       makeSession('s_help', { harness: 'antigravity', agent: { id: 'look', name: '界面走查', prompt: '' }, startedBy: 's_rev' }),
@@ -276,22 +278,22 @@ test('workflow ticket merges describeRun progress, step failure reasons, wait st
   assert.equal(wf1.returned, 1);
   assert.equal(wf1.moved, BASE + 25 * MIN);
   assert.deepEqual(wf1.sessions, [
-    { session: 's_code', name: 'code', harness: 'claude', at: BASE + 2 * MIN, step: 'code' },
+    { session: 's_code', name: '写代码', harness: 'claude', at: BASE + 2 * MIN, step: 'code' },
     { session: 's_rev', name: 'review', harness: 'codex', at: BASE + 9 * MIN, step: 'review' },
     { session: 's_help', name: '界面走查', harness: 'antigravity', at: BASE + 10 * MIN },
   ]);
 
   const trail1 = dashboardTicketTrail(source, { hub: 'team', wi: 'wi_wf1' });
   assert.equal(trail1.pruned, undefined);
-  assert.deepEqual(trail1.rows.map(row => [row.kind, row.at, row.step ?? row.to, row.round]), [
-    ['claimed', BASE + 1 * MIN, undefined, undefined],
-    ['start', BASE + 2 * MIN, 'code', 1],
-    ['start', BASE + 9 * MIN, 'review', 1],
-    ['start', BASE + 10 * MIN, '界面走查', 1],
-    ['start', BASE + 13 * MIN, '界面走查', 2],
-    ['returned', BASE + 17 * MIN, 'review', 1],
-    ['start', BASE + 18 * MIN, 'code', 2],
-    ['wait', BASE + 25 * MIN, 'code', undefined],
+  assert.deepEqual(trail1.rows.map(row => [row.kind, row.at, row.step, row.to, row.round]), [
+    ['claimed', BASE + 1 * MIN, undefined, undefined, undefined],
+    ['start', BASE + 2 * MIN, 'code', '写代码', 1],
+    ['start', BASE + 9 * MIN, 'review', 'review', 1],
+    ['start', BASE + 10 * MIN, 'review', '界面走查', 1],
+    ['start', BASE + 13 * MIN, 'review', '界面走查', 2],
+    ['returned', BASE + 17 * MIN, 'review', 'code', 1],
+    ['start', BASE + 18 * MIN, 'code', '写代码', 2],
+    ['wait', BASE + 25 * MIN, 'code', undefined, undefined],
   ]);
   assert.equal(trail1.rows[3]!.from, 'review');
   assert.equal(trail1.rows[3]!.end, BASE + 12 * MIN);
@@ -350,9 +352,9 @@ test('keeps open or stuck tickets across narrow time ranges, filters old closed 
   assert.deepEqual(all.work.map(item => item.wi).sort(), ['wi_old', 'wi_stuck']);
 });
 
-test('marks pruned workflow trails when ledger is gone, handles deleted or ad-hoc sessions, and falls back to start rows without letters', t => {
+test('marks pruned only when workflow turns exist without ledger, labels ad-hoc sessions by harness, and falls back to start row without letters', t => {
   const state = tempState(t);
-  recordTicketSession(state, { at: BASE + 1 * MIN, hub: 'team', wi: 'wi_pruned', session: 'm_gone', how: 'submit' }, noopLog);
+  recordTicketSession(state, { at: BASE + 1 * MIN, hub: 'team', wi: 'wi_queued', session: 'm_gone', how: 'submit' }, noopLog);
   recordTicketSession(state, { at: BASE + 2 * MIN, hub: 'team', wi: 'wi_manual', session: 'm_live', how: 'claim' }, noopLog);
   recordTicketSession(state, { at: BASE + 3 * MIN, hub: 'team', wi: 'wi_manual', session: 's_adhoc', how: 'start', by: 'm_live' }, noopLog);
   recordTicketSession(state, { at: BASE + 4 * MIN, hub: 'team', wi: 'wi_manual', session: 's_gone', how: 'start', by: 'm_live' }, noopLog);
@@ -367,7 +369,7 @@ test('marks pruned workflow trails when ledger is gone, handles deleted or ad-ho
     state,
     sessions: [
       makeSession('m_live', { title: '日常运维', harness: 'pi' }),
-      makeSession('s_adhoc', { harness: 'codex', startedBy: 'm_live' }),
+      makeSession('s_adhoc', { title: '临时任务', firstMessage: '给支付补单测', harness: 'codex', startedBy: 'm_live' }),
     ],
     hubs: new Map([['team', {
       guard: makeGuard([]),
@@ -377,9 +379,9 @@ test('marks pruned workflow trails when ledger is gone, handles deleted or ad-ho
     now: BASE + 5 * DAY,
   });
 
-  const pruned = dashboardTicketTrail(source, { hub: 'team', wi: 'wi_pruned' });
-  assert.equal(pruned.pruned, true);
-  assert.deepEqual(pruned.rows, [
+  const queued = dashboardTicketTrail(source, { hub: 'team', wi: 'wi_queued' });
+  assert.equal(queued.pruned, undefined);
+  assert.deepEqual(queued.rows, [
     { at: BASE + 1 * MIN, kind: 'claimed', from: '已删的会话', session: 'm_gone' },
   ]);
 
@@ -446,8 +448,8 @@ test('reflects awaiting live state on workflow steps, broken turns on child sess
   const brokenTrail = dashboardTicketTrail(source, { hub: 'team', wi: 'wi_broken' });
   assert.deepEqual(brokenTrail.rows, [
     { at: BASE + 2 * MIN, kind: 'claimed', from: '整理接口', session: 'm_a', harness: 'claude' },
-    { at: BASE + 3 * MIN, kind: 'start', from: '整理接口', to: '补测试', session: 'c_broken', harness: 'claude', round: 1, state: 'broken' },
-    { at: BASE + 5 * MIN, kind: 'start', from: '整理接口', to: '补测试', session: 'c_broken', harness: 'claude', round: 2 },
+    { at: BASE + 3 * MIN, kind: 'start', from: '整理接口', to: '临时开的 Claude Code', session: 'c_broken', harness: 'claude', round: 1, state: 'broken' },
+    { at: BASE + 5 * MIN, kind: 'start', from: '整理接口', to: '临时开的 Claude Code', session: 'c_broken', harness: 'claude', round: 2 },
   ]);
 
   const workReply = dashboardWork(source, { from: BASE, to: BASE + HOUR });
@@ -455,4 +457,58 @@ test('reflects awaiting live state on workflow steps, broken turns on child sess
   assert.equal(byWi.get('wi_broken')!.rounds, 2);
   assert.equal(byWi.get('wi_other')!.rounds, 0);
   assert.deepEqual(byWi.get('wi_other')!.sessions, []);
+});
+
+test('counts main last turn only for solo tickets, takes idle child last turn for moved, picks latest main across claim and submit, and does not treat live child as open', t => {
+  const state = tempState(t);
+  const now = BASE + 5 * DAY;
+  const lane = makeLane('develop', [{ id: 'code', run: 'session' }]);
+
+  const doneWithLiveChild = replayLedger('wi_done_live', [
+    { at: BASE, change: { kind: 'run.opened', lane, settings: {} } },
+    { at: BASE + 1 * MIN, change: { kind: 'step.started', step: 'code', session: 's_done_step' } },
+    { at: BASE + 5 * MIN, change: { kind: 'step.handed_off', session: 's_done_step' } },
+    { at: BASE + 6 * MIN, change: { kind: 'decision', action: 'done', why: 'shipped' } },
+  ]);
+
+  recordTicketSession(state, { at: BASE + 1 * MIN, hub: 'team', wi: 'wi_done_live', session: 'c_still_live', how: 'start', by: 's_done_step' }, noopLog);
+  recordTicketSession(state, { at: BASE + 2 * MIN, hub: 'team', wi: 'wi_solo', session: 'm_solo', how: 'claim' }, noopLog);
+  recordTicketSession(state, { at: BASE + 2 * MIN, hub: 'team', wi: 'wi_delegated', session: 'm_solo', how: 'claim' }, noopLog);
+  recordTicketSession(state, { at: BASE + 3 * MIN, hub: 'team', wi: 'wi_delegated', session: 'c_idle', how: 'start', by: 'm_solo' }, noopLog);
+  recordTicketSession(state, { at: BASE + 1 * MIN, hub: 'team', wi: 'wi_handoff', session: 'm_first', how: 'claim' }, noopLog);
+  recordTicketSession(state, { at: BASE + 4 * MIN, hub: 'team', wi: 'wi_handoff', session: 'm_second', how: 'submit' }, noopLog);
+
+  writeTurns(state, [
+    { turn: 'tm', at: BASE + 9 * HOUR, session: 'm_solo', harness: 'claude', openedBy: 'user' },
+    { turn: 'tm', at: BASE + 10 * HOUR, how: 'done' },
+    { turn: 'tc', at: BASE + 3 * MIN, session: 'c_idle', harness: 'codex', openedBy: 'letter', letter: 'l_idle', agent: 'code', startedBy: 'm_solo' },
+    { turn: 'tc', at: BASE + 25 * MIN, how: 'done' },
+  ]);
+
+  const source = makeSource({
+    state,
+    sessions: [
+      makeSession('s_done_step', { dispatch: 'step', harness: 'claude' }),
+      makeSession('c_still_live', { harness: 'codex', agent: { id: 'code', name: '写代码', prompt: '' }, startedBy: 's_done_step' }),
+      makeSession('m_solo', { title: '主会话自做', harness: 'claude' }),
+      makeSession('c_idle', { harness: 'codex', agent: { id: 'code', name: '写代码', prompt: '' }, startedBy: 'm_solo' }),
+      makeSession('m_first', { title: '先领的会话', harness: 'claude' }),
+      makeSession('m_second', { title: '后提交的会话', harness: 'pi' }),
+    ],
+    hubs: new Map([['team', { guard: makeGuard([doneWithLiveChild]) }]]),
+    letters: [
+      letterOf({ id: 'l_idle', from: 'session:m_solo', to: 'session:c_idle', at: iso(BASE + 3 * MIN), text: 'do it', task: 'own' }),
+    ],
+    live: { c_still_live: 'running' },
+    now,
+  });
+
+  const all = dashboardWork(source);
+  const byWi = new Map(all.work.map(item => [item.wi, item]));
+  assert.equal(byWi.get('wi_solo')!.moved, BASE + 10 * HOUR);
+  assert.equal(byWi.get('wi_delegated')!.moved, BASE + 25 * MIN);
+  assert.deepEqual(byWi.get('wi_handoff')!.main, { session: 'm_second', title: '后提交的会话' });
+
+  const midWindow = dashboardWork(source, { from: BASE + 1 * DAY, to: BASE + 2 * DAY });
+  assert.equal(midWindow.work.some(item => item.wi === 'wi_done_live'), false);
 });

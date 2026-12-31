@@ -1,63 +1,44 @@
 import { isRunID, RunsScope, type FailReason, type RunState, type TrailReply, type TrailRow } from '@polyforge/contract';
 import { sessionIDOf, type Message } from '@polyforge/messaging';
-import type { StoredLetter } from '@polyforge/messaging/host';
-import { readSessionSnapshot, type LiveRunState, type RecordedTurn, type SessionChains } from '@polyforge/session/host';
+import { sessionDispatchLetters } from '@polyforge/messaging/host';
+import {
+  readSessionSnapshot, sessionLabel, turnOutcome,
+  type SessionChains,
+} from '@polyforge/session/host';
 import { readTicketSessions, type TicketSessionRow } from './ticket-sessions.ts';
-import { describeTicketRun, sessionAgentName, sessionHarness, sessionTitle, type DashboardWorkSource } from './work.ts';
+import { describeTicketRun, sessionAgentName, sessionHarness, type DashboardWorkSource } from './work.ts';
 
 export type TicketTrailQuery = { hub: string; wi: string };
 
 type Outcome = { state?: RunState; why?: FailReason; end?: number };
 
-const kindRank: Record<TrailRow['kind'], number> = {
-  filed: 0,
-  claimed: 1,
-  start: 2,
-  wait: 2,
-  returned: 2,
-  closed: 3,
-};
-
-function outcomeOf(turn: RecordedTurn, live: LiveRunState | undefined, isLast: boolean): Outcome {
-  const end = turn.end !== undefined ? { end: turn.end } : {};
-  if (turn.how === 'done') return { state: 'done', ...end };
-  if (turn.how === 'failed') return { state: 'failed', why: turn.reason ?? 'other', ...end };
-  if (turn.how) return { state: 'stopped', ...end };
-  return isLast && live ? { state: live } : { state: 'broken' };
-}
-
-function taskLettersFor(letters: readonly StoredLetter[], targets: ReadonlySet<string>, heir: (id: string) => string): Map<string, Message[]> {
-  const seen = new Set<string>();
-  const byTarget = new Map<string, Message[]>();
-  for (const { message } of letters) {
-    if (seen.has(message.id)) continue;
-    seen.add(message.id);
-    if (message.task === undefined || message.notice || message.source === 'system' || message.status === 'failed') continue;
-    const rawTo = sessionIDOf(message.to);
-    if (!rawTo) continue;
-    const tailId = heir(rawTo);
-    if (!targets.has(tailId)) continue;
-    const list = byTarget.get(tailId) ?? [];
-    list.push(message);
-    byTarget.set(tailId, list);
-  }
-  for (const list of byTarget.values()) list.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
-  return byTarget;
-}
-
-function fromLabel(sid: string | undefined, chains: SessionChains, stepBySession: ReadonlyMap<string, string>, fallback?: string): string | undefined {
-  if (!sid) return fallback;
+function senderInfo(
+  sid: string | undefined,
+  chains: SessionChains,
+  stepBySession: ReadonlyMap<string, string>,
+  fallback?: string,
+): { from?: string; step?: string } {
+  if (!sid) return fallback ? { from: fallback } : {};
   const tailId = chains.tailOf(sid);
-  return stepBySession.get(tailId) ?? sessionTitle(chains.byTail.get(tailId), fallback);
+  const step = stepBySession.get(tailId);
+  if (step) return { from: step, step };
+  const tail = chains.byTail.get(tailId)?.tail;
+  const from = tail ? sessionLabel(tail, '新会话') : (fallback ?? '已删的会话');
+  return { from };
 }
 
-function enrichWorkflowRow(row: TrailRow, source: DashboardWorkSource, chains: SessionChains): TrailRow {
-  const harness = row.session ? sessionHarness(chains.byTail.get(row.session)) : undefined;
+function enrichWorkflowRow(
+  row: TrailRow,
+  source: DashboardWorkSource,
+  chains: SessionChains,
+): TrailRow {
+  const chain = row.session ? chains.byTail.get(row.session) : undefined;
+  const harness = sessionHarness(chain);
   const copy: TrailRow = { ...row, ...(harness ? { harness } : {}) };
   if (copy.kind === 'start') {
-    if (!copy.to && copy.step) copy.to = copy.step;
+    copy.to = copy.session ? sessionAgentName(source, chain, copy.step) : copy.step;
     if (copy.state === 'running' && copy.session) copy.state = source.liveState(copy.session) ?? 'running';
-  } else if (copy.kind === 'wait' && !copy.from && copy.step) {
+  } else if (copy.kind === 'wait' && copy.step) {
     copy.from = copy.step;
   }
   return copy;
@@ -65,7 +46,7 @@ function enrichWorkflowRow(row: TrailRow, source: DashboardWorkSource, chains: S
 
 function childTrailRows(
   childTail: string,
-  startRows: readonly TicketSessionRow[],
+  startRow: TicketSessionRow,
   childLetters: readonly Message[] | undefined,
   source: DashboardWorkSource,
   chains: SessionChains,
@@ -80,33 +61,36 @@ function childTrailRows(
   const dispatches = childLetters && childLetters.length > 0
     ? childLetters.map(msg => ({
       at: Date.parse(msg.at),
-      from: fromLabel(sessionIDOf(String(msg.from)) ?? startRows[0]?.by, chains, stepBySession, msg.sender?.name),
+      ...senderInfo(sessionIDOf(String(msg.from)) ?? startRow.by, chains, stepBySession, msg.sender?.name),
       turnIdx: turns.findIndex(turn => turn.letter === msg.id),
     }))
-    : startRows.map(row => ({
-      at: row.at,
-      from: fromLabel(row.by, chains, stepBySession),
-      turnIdx: startRows.length === 1 && turns.length > 0 ? turns.length - 1 : -1,
-    }));
+    : [{
+      at: startRow.at,
+      ...senderInfo(startRow.by, chains, stepBySession),
+      turnIdx: turns.length - 1,
+    }];
 
   return dispatches.map((entry, i) => {
     let outcome: Outcome = {};
     if (entry.turnIdx >= 0) {
       const nextIdx = dispatches.slice(i + 1).find(item => item.turnIdx > entry.turnIdx)?.turnIdx;
       const endIdx = nextIdx !== undefined ? nextIdx - 1 : turns.length - 1;
-      outcome = outcomeOf(turns[endIdx]!, live, endIdx === turns.length - 1);
+      outcome = turnOutcome(turns[endIdx]!, live, endIdx === turns.length - 1);
     } else if (i === dispatches.length - 1 && live) {
       outcome = { state: live };
     }
     return {
       at: entry.at,
+      ...(outcome.end !== undefined ? { end: outcome.end } : {}),
       kind: 'start',
       ...(entry.from ? { from: entry.from } : {}),
       to,
       session: childTail,
       ...(harness ? { harness } : {}),
+      ...(entry.step ? { step: entry.step } : {}),
       round: i + 1,
-      ...outcome,
+      ...(outcome.state ? { state: outcome.state } : {}),
+      ...(outcome.why ? { why: outcome.why } : {}),
     };
   });
 }
@@ -126,8 +110,8 @@ export function dashboardTicketTrail(
   const stepBySession = new Map<string, string>();
   for (const ref of progress?.sessions ?? []) stepBySession.set(ref.session, ref.step);
 
-  const rows: TrailRow[] = (progress?.trail ?? []).map(row => enrichWorkflowRow(row, source, chains));
-  const startsByChild = new Map<string, TicketSessionRow[]>();
+  const rows: TrailRow[] = [];
+  const startsByChild = new Map<string, TicketSessionRow>();
   for (const row of ticketRows) {
     const tailId = chains.tailOf(row.session);
     if (row.how === 'claim' || row.how === 'submit') {
@@ -136,31 +120,30 @@ export function dashboardTicketTrail(
       rows.push({
         at: row.at,
         kind: 'claimed',
-        from: sessionTitle(chain),
+        from: sessionLabel(chain?.tail, '新会话'),
         session: tailId,
         ...(harness ? { harness } : {}),
       });
-      continue;
+    } else if (!startsByChild.has(tailId)) {
+      startsByChild.set(tailId, row);
     }
-    const list = startsByChild.get(tailId) ?? [];
-    list.push(row);
-    startsByChild.set(tailId, list);
   }
+
+  for (const row of progress?.trail ?? []) rows.push(enrichWorkflowRow(row, source, chains));
 
   const byChild = startsByChild.size > 0
-    ? taskLettersFor(source.letters(), new Set(startsByChild.keys()), chains.tailOf)
+    ? sessionDispatchLetters(source.letters(), chains.tailOf)
     : new Map<string, Message[]>();
-  for (const [childTail, startRows] of startsByChild) {
-    rows.push(...childTrailRows(childTail, startRows, byChild.get(childTail), source, chains, stepBySession));
+  for (const [childTail, startRow] of startsByChild) {
+    rows.push(...childTrailRows(childTail, startRow, byChild.get(childTail), source, chains, stepBySession));
   }
 
-  rows.sort((a, b) => a.at - b.at || kindRank[a.kind] - kindRank[b.kind]);
+  rows.sort((a, b) => a.at - b.at);
 
   const butlerKey = `${query.hub}/${query.wi}`;
   const stepPrefix = `${butlerKey}/`;
-  const hasSubmit = ticketRows.some(row => row.how === 'submit');
   const hasWorkflowTurn = records.turns.some(turn => turn.butler === butlerKey || turn.step?.startsWith(stepPrefix) === true);
-  const pruned = ledger.length === 0 && (run !== undefined || hasSubmit || hasWorkflowTurn);
+  const pruned = ledger.length === 0 && hasWorkflowTurn;
 
   return { rows, ...(pruned ? { pruned: true as const } : {}) };
 }

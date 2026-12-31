@@ -61,18 +61,34 @@ function targetNode(run: AgentRun): LinkNode {
   };
 }
 
-export function sessionDispatches(
+export function sessionDispatchLetters(
   letters: readonly StoredLetter[],
   heir: (session: string) => string = id => id,
-): Map<string, number> {
-  const counts = new Map<string, number>();
+): Map<string, Message[]> {
+  const byTarget = new Map<string, Message[]>();
   for (const message of dedupeLetters(letters)) {
     if (message.task === undefined) continue;
     if (message.notice || message.source === 'system' || message.status === 'failed') continue;
     const rawTo = sessionIDOf(message.to);
     if (!rawTo) continue;
     const sid = heir(rawTo);
-    counts.set(sid, (counts.get(sid) ?? 0) + 1);
+    const list = byTarget.get(sid) ?? [];
+    list.push(message);
+    byTarget.set(sid, list);
+  }
+  for (const list of byTarget.values()) {
+    list.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+  }
+  return byTarget;
+}
+
+export function sessionDispatches(
+  letters: readonly StoredLetter[],
+  heir: (session: string) => string = id => id,
+): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const [sid, list] of sessionDispatchLetters(letters, heir)) {
+    counts.set(sid, list.length);
   }
   return counts;
 }

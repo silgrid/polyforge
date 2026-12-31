@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import type { AgentRun } from '@polyforge/contract';
 import { createMailbox, type LocalAddress, type Message } from '@polyforge/messaging';
-import { dashboardLinks, sessionDispatches } from '@polyforge/messaging/host';
+import { dashboardLinks, sessionDispatches, sessionDispatchLetters } from '@polyforge/messaging/host';
 import { admitTo } from './admit.ts';
 
 const baseAt = Date.UTC(2026, 11, 31, 8, 0, 0);
@@ -321,4 +321,37 @@ test('supports user, timer, ad-hoc harness starts and filters out notices, forma
     id: 's:gone-peer', kind: 'session', name: '已归档会话',
   });
   assert.equal(JSON.stringify(reply).includes('SECRET_NOISE'), false);
+});
+
+test('sessionDispatchLetters groups deduped valid task letters by chain tail in chronological order', () => {
+  const row = (
+    address: LocalAddress,
+    partial: Partial<Message> & Pick<Message, 'id' | 'from' | 'to' | 'at'>,
+  ): { address: LocalAddress; message: Message } => ({
+    address,
+    message: {
+      text: 'body',
+      read: true,
+      status: 'delivered',
+      source: 'agent',
+      task: 'own',
+      ...partial,
+    },
+  });
+
+  const letters = [
+    row('session:c2', { id: 'm2', from: 'session:p', to: 'session:c2', at: new Date(baseAt + 2 * min).toISOString() }),
+    row('session:c1', { id: 'm1', from: 'session:p', to: 'session:c1', at: new Date(baseAt + 1 * min).toISOString() }),
+    row('session:c2', { id: 'm1', from: 'session:p', to: 'session:c1', at: new Date(baseAt + 1 * min).toISOString() }),
+    row('session:c2', { id: 'bad1', from: 'session:p', to: 'session:c2', at: new Date(baseAt + 3 * min).toISOString(), status: 'failed' }),
+    row('session:c2', { id: 'bad2', from: 'session:p', to: 'session:c2', at: new Date(baseAt + 4 * min).toISOString(), notice: true }),
+    row('session:c2', { id: 'bad3', from: 'session:p', to: 'session:c2', at: new Date(baseAt + 5 * min).toISOString(), source: 'system' }),
+    row('session:c2', { id: 'notask', from: 'session:p', to: 'session:c2', at: new Date(baseAt + 6 * min).toISOString(), task: undefined }),
+  ];
+
+  const heir = (id: string) => (id === 'c1' ? 'c2' : id);
+  const grouped = sessionDispatchLetters(letters, heir);
+  assert.deepEqual([...grouped.keys()], ['c2']);
+  assert.deepEqual(grouped.get('c2')!.map(msg => msg.id), ['m1', 'm2']);
+  assert.equal(sessionDispatches(letters, heir).get('c2'), 2);
 });
