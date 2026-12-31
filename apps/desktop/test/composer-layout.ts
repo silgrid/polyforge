@@ -7,7 +7,7 @@ import { permissionView } from './permission-views.ts';
 const model = { id: 'glm-5.3', provider: 'fixture' };
 const catalog = { models: [{ ...model, name: 'glm-5.3', efforts: ['low', 'medium', 'high'] },
   { id: 'kimi-k2', provider: 'fixture', name: 'kimi-k2' }] };
-export const idlePlaceholder = '消息… / 命令，@ 会话、智能体或文件';
+export const idlePlaceholder = '/ 命令，@ 会话、智能体或文件';
 export const text = (role: 'user' | 'assistant', value: string, extra: Record<string, unknown> = {}) =>
   ({ role, content: [{ type: 'text', text: value }], ...extra });
 

@@ -208,7 +208,7 @@ function MessageBox({ pane }: { pane: Pane }) {
     void submit(status.running && !asked ? (followUp ? 'followUp' : 'steer') : undefined);
   }} placeholder={placeholder ?? (status.running && !status.awaiting
     ? session.harness === 'pi' ? '引导或排队消息…' : '输入以引导…'
-    : '消息… / 命令，@ 会话、智能体或文件')} maxLength={messageLimit} />;
+    : '/ 命令，@ 会话、智能体或文件')} maxLength={messageLimit} />;
 }
 
 function FeedbackAction({ feedback, workspace, refusal, summarize }: {
