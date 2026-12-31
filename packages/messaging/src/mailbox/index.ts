@@ -710,7 +710,9 @@ export function createMailbox({ state, bus, projectOf, inProject, openedBy, agen
     input: LocalSendInput): Promise<LocalSendResult> {
     if (invalidText(input.text)) throw new PfError('CORE-400', 'Invalid message text.');
     const at = input.at ?? new Date().toISOString();
-    const id = input.inputId ?? crypto.randomUUID();
+    const asked = input.replyTo === undefined ? undefined : store.locate(input.replyTo, actor.address)?.message;
+    const replyingToTask = actor.source === 'agent' && asked?.task !== undefined && canonical(asked.to) === actor.address;
+    const id = input.inputId ?? (replyingToTask ? `result:${crypto.randomUUID()}` : crypto.randomUUID());
     if (!validInputId(id)) throw new PfError('CORE-400', 'Invalid input id.');
     const existing = store.locate(id, actor.address);
     if (existing) {
@@ -728,7 +730,6 @@ export function createMailbox({ state, bus, projectOf, inProject, openedBy, agen
     let gone: LocalAddress | undefined;
     let goneName: string | undefined;
     const actorSession = actor.concrete ?? dispatchId(actor.address);
-    const asked = input.replyTo === undefined ? undefined : store.locate(input.replyTo, actor.address)?.message;
     const child = asked ? canonical(asked.from as LocalAddress) === actor.address ? asked.to : asked.from : input.to;
     const box = child === undefined ? undefined : mailStorageAddress(child);
     const inSession = actorSession !== undefined && box?.startsWith('session:') === true, starts = inSession && agent?.(sessionIDOf(canonical(box))!)?.startedBy === actorSession;

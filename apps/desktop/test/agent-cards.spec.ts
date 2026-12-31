@@ -11,6 +11,7 @@ const fold = (page: Page) => pane(page).getByRole('button', { name: /^过程详�
 const line = (page: Page, title: string) => pane(page).locator('.session-notice-row').filter({ hasText: title });
 const post = async (page: Page, path: string, data: object) => expect((await page.request.post(`/__fixture/${path}`, { data })).ok()).toBe(true);
 const afterListPoll = { timeout: 15_000 };
+const minute = 60_000;
 
 async function open(page: Page, world: object) {
   await post(page, 'reset', world);
@@ -53,6 +54,23 @@ test('each session started has a card below the commands that did it: mark, name
   const panel = page.getByRole('dialog', { name: '子 agent 详情' });
   await expect(panel.getByRole('heading', { level: 2 })).toHaveText('手机宽度跑测试');
   await expect(panel.getByRole('button', { name: '打开完整会话' })).toBeVisible();
+});
+
+test('a card keeps its latest conclusion after the session moves on, and hides it while the session runs again', async ({ page }) => {
+  const world = spawnWorld({ testing: 'done' });
+  const now = Date.now();
+  world.sessions[0]!.context.push(letter('result:reply-1', tests, '手机宽度跑测试', '都过了。', 2));
+  world.sessions[0]!.context.push({ role: 'assistant', content: [{ type: 'text', text: '已回复。' }], timestamp: now - minute });
+  world.lastMessageAt = { ...world.lastMessageAt, [tests]: now - 30_000 };
+  await open(page, world);
+  await fold(page).click();
+  await expect(line(page, '手机宽度跑测试')).toHaveCount(1);
+  const card = cards(page).filter({ hasText: '手机宽度跑测试' });
+  await expect(card.locator('.session-tool-status')).toHaveText('已结束');
+  await expect(card).toContainText('都过了。');
+  await post(page, 'emit', { id: tests, event: { type: 'agent_start' } });
+  await expect(card.locator('.session-tool-status')).toHaveText('运行中', afterListPoll);
+  await expect(card).not.toContainText('都过了。');
 });
 
 test('a card changes by itself as its session ends; the group goes into the fold once all are done, and a conclusion leads to its own card there', async ({ page }) => {

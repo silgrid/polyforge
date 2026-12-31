@@ -73,10 +73,11 @@ export function startedCards(id: string, sessions: readonly Session[], titles: R
     if (!row) return [];
     const at = Math.min(...line.map(({ createdAt }) => createdAt!)), activity = activityOf(latest), letter = letters.get(latest);
     const working = activity === 'awaiting' ? 'awaiting' : activity === 'running' || activity === 'background' ? 'running' : undefined;
-    const parsed = !working && letter && letter.timestamp! >= row.lastMessageAt! ? parseNotice(letter.text) : undefined;
+    const parsed = !working && letter ? parseNotice(letter.text) : undefined;
     const result = parsed?.kind === 'agent' ? parsed : undefined;
+    const current = result && letter!.timestamp! >= row.lastMessageAt! ? result : undefined;
     return [{ row, ...(at >= began && { at }), ...(result?.more && { conclusion: result.more }),
-      state: row.archived ? 'archived' : working ?? result?.status ?? 'ended' }];
+      state: row.archived ? 'archived' : working ?? current?.status ?? 'ended' }];
   });
 }
 

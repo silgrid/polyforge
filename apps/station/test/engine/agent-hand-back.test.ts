@@ -28,7 +28,7 @@ test('the last answer goes back once and wakes the session that asked; its next 
   await eventually(() => assert.deepEqual(results(parent).slice(2), ['做完了，没有写结论。']));
 });
 
-test("what the user says to a started session is not handed back, nor what it answered by itself", { timeout: 30_000 }, async t => {
+test("what the user says to a started session is not handed back, and its own reply to the task is handed back once", { timeout: 30_000 }, async t => {
   const { services, session, start, ask, pf, latest, results, eventually } = await agentWorld(t);
   const parent = await session(), id = await start(parent, '--agent', 'review', '--text', '看改动'), child = latest(id);
   child.say('没有问题。');
@@ -45,8 +45,47 @@ test("what the user says to a started session is not handed back, nor what it an
   child.settle();
   latest(parent).settle();
   await delay(100);
-  assert.equal(results(parent).length, 1);
-  assert.ok(latest(parent).prompts.some(text => text.includes('自己回的')));
+  assert.deepEqual(results(parent), ['没有问题。', '自己回的']);
+});
+
+test('a started session that replies to its task twice sends two result letters; parent can answer one, and other letters keep their ids', { timeout: 30_000 }, async t => {
+  const { session, start, pf, latest, results, eventually } = await agentWorld(t);
+  const parent = await session();
+  const other = await session('claude', '别的会话');
+  const id = await start(parent, '--agent', 'review', '--text', '看改动');
+  const child = latest(id);
+  const task = /^\[local message id=(\S+)/.exec(child.prompts[0]!)![1]!;
+  const receive = async (words: string) => {
+    await eventually(() => assert.ok(latest(parent).prompts.some(text => text.includes(words))));
+    latest(parent).settle();
+  };
+  assert.equal((await pf(id, ['msg', 'send', '--to', `agent:${parent}@localhost`, '--text', '中途问一句'])).code, 0);
+  await receive('中途问一句');
+  assert.equal((await pf(other, ['msg', 'send', '--to', `agent:${parent}@localhost`, '--text', '别的会话的话'])).code, 0);
+  await receive('别的会话的话');
+  const first = await pf(id, ['msg', 'reply', task, '--text', '第一封结论']);
+  const second = await pf(id, ['msg', 'reply', task, '--text', '第二封结论']);
+  assert.deepEqual([first.code, second.code], [0, 0]);
+  await receive('第一封结论');
+  await receive('第二封结论');
+  const idOf = (words: string) => /^\[local message id=(\S+)/.exec(latest(parent).prompts.find(text => text.includes(words))!)![1]!;
+  const firstId = idOf('第一封结论');
+  const secondId = idOf('第二封结论');
+  assert.match(first.stdout, new RegExp(`^sent ${firstId} `));
+  assert.match(second.stdout, new RegExp(`^sent ${secondId} `));
+  assert.match(firstId, /^result:/);
+  assert.match(secondId, /^result:/);
+  assert.notEqual(firstId, secondId);
+  assert.doesNotMatch(idOf('中途问一句'), /^result:/);
+  assert.doesNotMatch(idOf('别的会话的话'), /^result:/);
+  child.say('已回复。');
+  child.settle();
+  await eventually(() => assert.ok(child.prompts.some(text => text.includes('对方没有回'))));
+  child.settle();
+  await delay(100);
+  assert.deepEqual(results(parent), ['第一封结论', '第二封结论']);
+  assert.equal((await pf(parent, ['msg', 'reply', secondId, '--text', '再看测试'])).code, 0);
+  await eventually(() => assert.ok(child.prompts.some(text => text.includes('再看测试'))));
 });
 
 test('what the user or another session asks while the task waits is never its result', { timeout: 30_000 }, async t => {

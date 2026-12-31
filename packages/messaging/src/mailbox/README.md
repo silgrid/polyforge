@@ -92,8 +92,11 @@ which the session knows it, and opens with the owner's authorization; a `shared`
 any letter of the owner's sessions does. Both end by saying that the host takes the last answer
 back. `src/hand-back.ts` does that: it replies to the last task delivered, under the fixed id
 `result:<task id>`, for every task not answered yet, unless the session answered that letter
-itself. Which turns work on a letter is decided there in one place (`worksOn`). When the starter
-stops the session, the reply is stored as read and wakes nobody.
+itself (read from `replyTo`). An agent that answers a letter to it carrying `task` itself gets
+a fresh `result:<id>` for each reply, so a started session's own answer is shown as its result
+too; its other letters and those of other sessions keep ordinary ids. Which turns work on a
+letter is decided there in one place (`worksOn`). When the starter stops the session, the reply
+is stored as read and wakes nobody.
 
 What the dispatched step of a run writes to an agent it started is an `own` task too, saved in the same turn of the
 guard as the handoff (`inTurn`), so neither slips past the other. `open(id)` names the tasks such a session still owes an
