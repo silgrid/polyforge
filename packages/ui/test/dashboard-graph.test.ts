@@ -308,6 +308,10 @@ test('nodes never overlap and edges never cross node boxes across desktop, dense
   }, { width: 360 });
   assert.equal(threeCharPhone.nodes.find(n => n.id === 'p:three')?.label, '陈思远');
 
+  const normalScale = layoutGraph(makeMediumData(), { width: 780, scale: 1 });
+  const largeScale = layoutGraph(makeMediumData(), { width: 780, scale: 1.5 });
+  assert.ok(largeScale.nodes.find(n => n.id === 's:shop')!.label.length < normalScale.nodes.find(n => n.id === 's:shop')!.label.length);
+
   const dense = layoutGraph(makeDenseData(), { width: 820, showAll: true });
   assertNoNodeOverlap(dense.nodes);
   assertEdgesClearNodes(dense.nodes, dense.edges);

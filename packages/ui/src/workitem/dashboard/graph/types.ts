@@ -6,6 +6,7 @@ export type GraphOptions = {
   width?: number;
   showAll?: boolean;
   compact?: boolean;
+  scale?: number;
 };
 
 export type LayoutNode = {

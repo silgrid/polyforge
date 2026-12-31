@@ -393,9 +393,9 @@ function baseNodeHeight(kind: LinkNode['kind'], small: boolean, compact: boolean
   return compact ? 42 : 34;
 }
 
-function fitLabel(node: LayoutNode, small: boolean): string {
-  const nameSize = small ? 12 : 13;
-  const tinySize = small ? 11 : 11.5;
+function fitLabel(node: LayoutNode, small: boolean, scale: number): string {
+  const nameSize = (small ? 12 : 13) * scale;
+  const tinySize = (small ? 11 : 11.5) * scale;
   const livePad = node.live > 0 ? 16 : 0;
   if (node.kind === 'person' && !node.grouped) {
     const budget = small ? node.w + 10 : node.w - 52;
@@ -428,6 +428,7 @@ function placeNodeBoxes(
   geom: ColumnGeom,
   small: boolean,
   compact: boolean,
+  scale: number,
 ): Placement {
   const stacks = edgeStacks(cross);
   const pitch = compact ? 16 : 8;
@@ -464,7 +465,7 @@ function placeNodeBoxes(
   for (const col of geom.activeCols) {
     for (const node of columns[col]!) {
       node.y = round1(node.y + topPad);
-      node.label = fitLabel(node, small);
+      node.label = fitLabel(node, small, scale);
     }
   }
   return { topSkips, bottomSkips, topPad, bodyH, totalHeight: Math.ceil(topPad + bodyH + bottomPad) };
@@ -605,6 +606,7 @@ function buildEdgePaths(
 export function layoutGraph(data: LinksReply, options: GraphOptions = {}): GraphLayout {
   const width = Math.max(280, Math.round(options.width ?? DEFAULT_WIDTH));
   const small = width < 520;
+  const scale = options.scale ?? 1;
   const { nodes, columns, edges } = capColumns(data);
 
   if (edges.length === 0) {
@@ -617,7 +619,7 @@ export function layoutGraph(data: LinksReply, options: GraphOptions = {}): Graph
 
   const geom = computeColumnGeometry(width, small, columns, edges, nodes);
   const { cross, sameCol } = classifyEdges(edges, nodes, geom.activeCols);
-  const place = placeNodeBoxes(columns, cross, geom, small, Boolean(options.compact));
+  const place = placeNodeBoxes(columns, cross, geom, small, Boolean(options.compact), scale);
   buildEdgePaths(cross, sameCol, nodes, geom, place);
 
   const orderedNodes = geom.activeCols.flatMap(col => columns[col]!);

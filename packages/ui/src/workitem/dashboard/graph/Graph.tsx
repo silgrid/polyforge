@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { LinksReply } from '@polyforge/contract';
 import {
   DataTable,
@@ -257,6 +257,24 @@ function orderEdges(edges: LayoutEdge[]): LayoutEdge[] {
   return [...edges].sort((a, b) => rank(a) - rank(b));
 }
 
+function readUiScale(): number {
+  if (typeof document === 'undefined') return 1;
+  const raw = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--pf-ui-scale'));
+  return Number.isFinite(raw) && raw > 0 ? raw : 1;
+}
+
+function useUiScale(): number {
+  const [scale, setScale] = useState(readUiScale);
+  useEffect(() => {
+    const update = () => setScale(readUiScale());
+    update();
+    const observer = new MutationObserver(update);
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['style'] });
+    return () => observer.disconnect();
+  }, []);
+  return scale;
+}
+
 export function RelationGraph({
   data,
   width: fixedWidth,
@@ -267,14 +285,15 @@ export function RelationGraph({
   emptyText = '这段时间没有派活，也没有写信。',
 }: RelationGraphProps) {
   const plot = usePlotWidth(fixedWidth ?? 720);
+  const scale = useUiScale();
   const bindTip = useChartTipBind();
   const [showAll, setShowAll] = useState<boolean>(false);
   const [peekId, setPeekId] = useState<string | null>(null);
   const activeWidth = fixedWidth ?? plot.width;
 
   const layout = useMemo(
-    () => layoutGraph(data, { width: activeWidth, showAll, compact }),
-    [data, activeWidth, showAll, compact],
+    () => layoutGraph(data, { width: activeWidth, showAll, compact, scale }),
+    [data, activeWidth, showAll, compact, scale],
   );
   const lit = useMemo(() => litIds(layout, pick), [layout, pick]);
   const nameOf = useMemo(() => new Map(layout.nodes.map(node => [node.id, node.name])), [layout.nodes]);
