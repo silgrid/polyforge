@@ -6,5 +6,6 @@
 -- FINAL statement answers one value:
 --   0        shared_items is there — skip this version
 --   nonzero  it is missing — apply upgrade.sql
-SELECT 1 - (SELECT COUNT(*) FROM sqlite_master
-             WHERE type = 'table' AND name = 'shared_items');
+SELECT 2 - (SELECT COUNT(*) FROM sqlite_master
+             WHERE type = 'table'
+               AND name IN ('shared_items', 'agent_starts'));
