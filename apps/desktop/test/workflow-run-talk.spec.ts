@@ -161,7 +161,7 @@ for (const { kind, wi, session, card, who, start, ask: question } of kinds) {
     await composer(page).fill('按人排');
     await composer(page).press('Enter');
     await expect(conversation(page).getByRole('alert')).toHaveCount(0);
-    expect(await said(page)).toEqual([['按人排', 'answer']]);
+    await expect.poll(() => said(page)).toEqual([['按人排', 'answer']]);
   });
 
   test(`${kind}换了会话：中间打开的标签跟着换，写了一半的带过去，发到新会话`, async ({ page }) => {

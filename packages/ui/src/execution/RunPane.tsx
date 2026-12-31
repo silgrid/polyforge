@@ -157,7 +157,9 @@ export function RunPane({ connectionKey, open, panel, onPanel, onClose, butlers,
     if (!open || !focusRequest || focusRequest === consumed.current || cards.loading) return;
     consumed.current = focusRequest;
     onFocusDone?.();
-    const { wi, ended } = focusRequest, found = cardOf(wi) ?? (pinned.current = last.current = ended ?? rowOf(wi));
+    const { wi, ended } = focusRequest, found = cardOf(wi) ?? ended ?? (isRunID(wi) ? rowOf(wi) : undefined);
+    if (!found) return;
+    pinned.current = last.current = found;
     show(found);
   }, [open, focusRequest, cards.loading, cards.rows]);
 

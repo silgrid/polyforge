@@ -166,7 +166,7 @@ export function createButler(options, sessions, publish) {
     }
     if (!silent) moved(wi);
   }
-  const seated = card => ({ ...card, session: state.rows.find(row => row.ticket?.wi === card.wi)?.ticket.sessionId });
+  const seated = card => ({ ...card, session: state.rows.find(({ ticket }) => ticket && ticket.wi === card.wi)?.ticket.sessionId });
   const runCards = () => Object.values(state.runs ?? {}).flatMap(({ about }) => about ? runCard(about) ?? [] : []);
   const analysisCard = row => ({ key: `wi:${row.profile}:${row.id}`, wi: row.id, profile: row.profile, workspace: '/fixture/work', project: row.project,
     slug: row.slug, goal: row.goal, status: row.status === 'ready' ? 'ready' : 'awaiting_analysis', group: 'queue',
