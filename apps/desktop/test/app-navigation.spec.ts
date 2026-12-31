@@ -1846,3 +1846,15 @@ test('the built-in AIHub goes by one name in the sidebar and where a new session
   await page.locator('.conversation-pane').nth(1).getByRole('button', { name: '新建会话', exact: true }).hover();
   await expect(page.getByRole('menu', { name: '选择工作空间新建会话' }).getByRole('menuitem')).toHaveText(['work内置 AIHub·polyforge lab·web', 'alpha未配置项目']);
 });
+
+test('opening the page reads /api/settings once', async ({ page }) => {
+  const reads: string[] = [];
+  page.on('request', item => {
+    if (new URL(item.url()).pathname === '/api/settings') reads.push(item.method());
+  });
+  await signIn(page);
+  await expect.poll(() => reads.length).toBeGreaterThan(0);
+  await rail(page).getByRole('button', { name: '工单入口', exact: true }).click();
+  await expect(page.locator('.shell-center-page').getByRole('heading', { level: 1, name: '工单', exact: true })).toBeVisible();
+  expect(reads).toEqual(['GET']);
+});

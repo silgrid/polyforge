@@ -14,7 +14,7 @@ import { registerRefreshParticipant } from './refresh-check.ts';
 import { latestRead } from './latest-read.ts';
 import { answerQuestion, ButlerAsk, cardRef, cardTitle, markRead, PrepDecision, ReleaseDecision, RunPane, RunTalk, runAsks, type ButlerSessionSlots, type RenderStep, type RunPanel, type RunTicketButler } from '@polyforge/ui/execution';
 import { availableLanes, pageLanes, projectSettings } from './lanes.ts';
-import { useDispatchModels, useDispatchModelsOf, WorkExecution, workLabels } from './pages/work-execution.tsx';
+import { useDispatchModelsOf, WorkExecution, workLabels } from './pages/work-execution.tsx';
 import { readProjects } from '@polyforge/ui/hub';
 import { HostMemoryNotice, FeedbackProvider } from '@polyforge/ui/host';
 import { call, connectionSnapshot, hostHeartbeatMs, idleTimeoutMs, onHostNotice, subscribeConnection } from '@polyforge/ui/kit/browser';
@@ -172,7 +172,6 @@ export function App({ transport }: { transport: BrowserTransport }) {
       for (const off of offDrafts) off();
     };
   }, []);
-  const workModels = useDispatchModels(state.dataBlocked ? undefined : 'page');
   const panelModels = useDispatchModelsOf(state.workstationSettings, state.settingsScope);
   const { origin, hosts, appHosts, appHostList, readAppHosts, restoring, password, setPassword, layout, dispatchPanes, composers, teamUnread,
     creating, dialog, setDialog, nativeRemote, nativeSsh, nativeAvailable, scopeWorkspaces, erasure, archiving, setArchived,
@@ -458,8 +457,9 @@ export function App({ transport }: { transport: BrowserTransport }) {
             workspaces={scopeWorkspaces}
             connectionAction={dataConnectionAction} onAddWorkspace={addWorkspaceAction} focusRequest={workItemFocus}
             onFocusDone={() => setWorkItemFocus(undefined)} onFileInSession={canCreate ? (cwd, draft) => newSession(layout.selected, cwd, draft) : undefined}
-            catalogs={workModels?.catalogs} runView={(item, workspace) => connection && <WorkExecution
-              item={{ id: item.id, profile: item.profile, project: item.project, status: item.status, goal: item.goal, currentStep: item.currentStep, workspace }} models={workModels} phone={phone}
+            catalogs={panelModels?.catalogs} runView={(item, workspace) => connection && <WorkExecution
+              item={{ id: item.id, profile: item.profile, project: item.project, status: item.status,
+                goal: item.goal, currentStep: item.currentStep, workspace }} models={panelModels} phone={phone}
               asks={runAsks(butlers.view?.rows, item.profile, item.project, [item.id, item.slug])}
               onAnswered={() => { butlers.reload(); cards.reload(); }}
               renderStep={renderStep} ticketButler={ticketButler} />}
