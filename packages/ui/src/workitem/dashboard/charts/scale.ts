@@ -1,4 +1,6 @@
-export const HOUR_MS = 3_600_000;
+import { HOUR_MS } from '../words.ts';
+
+export { HOUR_MS };
 export const ZONE_MS = 20 * 60_000;
 const SLOT_MS = 10 * 60_000;
 const LANE_GAP_MS = 2 * 60_000;

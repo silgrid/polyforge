@@ -7,11 +7,12 @@ import type { Session, Workspace } from '@polyforge/contract';
 import { rangeText } from '../src/kit/page-range.ts';
 import { countLiveAgentSessions, waitingDashboardSessions } from '../src/session/model/dashboard-sessions.ts';
 import {
-  dashboardPages, followProjectFilter, hasScopeSwitch, isTicketIdle, matchesProject, pageScope, parseProjectFilter,
+  dashboardPages, followProjectFilter, hasScopeSwitch, matchesProject, pageScope, parseProjectFilter,
   projectDisplay, projectKey,
 } from '../src/workitem/dashboard/board.ts';
 import { timeBuckets, timeRange } from '../src/workitem/dashboard/charts/buckets.ts';
 import { bucketEdges, dashApi } from '../src/workitem/dashboard/reads.ts';
+import { idleDays } from '../src/workitem/dashboard/words.ts';
 
 const forbiddenWords = ['工作站', '客户端', '宿主机', 'Cell'];
 const HOUR = 60 * 60_000;
@@ -115,10 +116,10 @@ test('live agent session count and waiting sessions apply the session rules and 
 
 test('a doing ticket idle for over a day is flagged, while 23 hours or waiting tickets are not', () => {
   const now = Date.UTC(2026, 11, 31, 12, 0, 0);
-  assert.equal(isTicketIdle(now - 25 * HOUR, 'doing', now), true);
-  assert.equal(isTicketIdle(now - 23 * HOUR, 'doing', now), false);
-  assert.equal(isTicketIdle(now - 48 * HOUR, 'waiting', now), false);
-  assert.equal(isTicketIdle(now - 48 * HOUR, 'done', now), false);
+  assert.equal(idleDays(now - 25 * HOUR, 'doing', now) > 0, true);
+  assert.equal(idleDays(now - 23 * HOUR, 'doing', now) > 0, false);
+  assert.equal(idleDays(now - 48 * HOUR, 'waiting', now) > 0, false);
+  assert.equal(idleDays(now - 48 * HOUR, 'done', now) > 0, false);
 });
 
 test('project display prefixes the AIHub name only when more than one AIHub is connected', () => {

@@ -41,30 +41,50 @@ function expectedCounts(
     return key === projectFilter;
   };
   let done = 0;
-  let active = 0;
+  let doing = 0;
+  let waiting = 0;
+  let activeAtFrom = 0;
   for (const hub of fixture.hubs) {
     if (hub.issue) continue;
     for (const ticket of hub.tickets) {
       if (ticket.reporter !== 'me' && ticket.owner !== 'me') continue;
       if (!matchProject(`${hub.id}/${ticket.project}`)) continue;
+      const open = ticket.at !== 'done' && ticket.at !== 'canceled' && ticket.at !== 'failed';
+      const inReply = open
+        || (ticket.created >= from && ticket.created <= to)
+        || (ticket.closed !== undefined && ticket.closed >= from && ticket.closed <= to);
       if (ticket.at === 'done' && ticket.closed !== undefined && ticket.closed >= from && ticket.closed <= to) done++;
-      if (ticket.at === 'doing' || ticket.at === 'waiting') active++;
+      if (ticket.at === 'doing') doing++;
+      if (ticket.at === 'waiting') waiting++;
+      if (inReply && ticket.started !== undefined && ticket.started <= from && (ticket.closed === undefined || ticket.closed > from)) {
+        activeAtFrom++;
+      }
     }
   }
   const runs = fixture.runs.filter(run => run.at >= from && run.at <= to && matchProject(run.project)).length;
-  return { done, active, runs };
+  const tasksDone = fixture.tasks.filter(
+    task => task.state === 'done' && task.end !== undefined && task.end >= from && task.end <= to && matchProject(task.project),
+  ).length;
+  return { done, doing, waiting, active: doing + waiting, activeAtFrom, runs, tasksDone };
+}
+
+function deltaPhrase(label: string, current: number, previous: number): string {
+  const gap = current - previous;
+  return gap === 0 ? `${label} 一样` : `${label} ${gap > 0 ? '多 ' : '少 '}${Math.abs(gap)}`;
 }
 
 async function openOverview(
   page: Page,
   options: {
     fixture?: DashboardFixtureOptions;
+    mutate?: (fixture: DashboardFixture) => void;
     quotaUsedPercent?: number;
     failingTimerCount?: number;
     butlerPending?: { id: string; cell: string; project: string; slug: string; title: string; body: string; options: { id: string; label: string; recommended?: boolean }[] }[];
   } = {},
 ) {
   const fixture = buildDashboardFixture({ now: FIXED_NOW, ...options.fixture });
+  options.mutate?.(fixture);
   if (options.quotaUsedPercent !== undefined) {
     const meter = fixture.accounts[0]!.quota!.meters[0]!;
     if (meter.type === 'limit') meter.usedPercent = options.quotaUsedPercent;
@@ -135,18 +155,25 @@ test('shows headline counts matching independent fixture math, counts 2 doing + 
   });
 
   const all7d = expectedCounts(fixture, '7d', '');
-  await expect(figures(page).locator('.ov-figure').nth(0)).toContainText(`${all7d.done}张票`);
-  await expect(figures(page).locator('.ov-figure').nth(1)).toContainText(`${all7d.active}张`);
-  await expect(figures(page).locator('.ov-figure').nth(2)).toContainText(`${all7d.runs}次`);
-  await expect(figures(page).locator('.ov-figure').nth(3)).toContainText('1件');
+  await expect(figures(page).locator('.ov-figure').nth(0).locator('strong')).toHaveText(String(all7d.done));
+  await expect(figures(page).locator('.ov-figure').nth(1).locator('strong')).toHaveText(String(all7d.active));
+  await expect(figures(page).locator('.ov-figure').nth(1)).toContainText(deltaPhrase('比这 7 天开始时', all7d.active, all7d.activeAtFrom));
+  await expect(figures(page).locator('.ov-figure').nth(2).locator('strong')).toHaveText(String(all7d.runs));
+  await expect(figures(page).locator('.ov-figure').nth(3).locator('strong')).toHaveText('1');
 
   await projectSelect(page).selectOption('hub:team');
   const team7d = expectedCounts(fixture, '7d', 'hub:team');
+  expect(team7d.doing).toBe(2);
+  expect(team7d.waiting).toBe(1);
   expect(team7d.active).toBe(3);
-  await expect(figures(page).locator('.ov-figure').nth(0)).toContainText(`${team7d.done}张票`);
-  await expect(figures(page).locator('.ov-figure').nth(1)).toContainText('3张');
-  await expect(figures(page).locator('.ov-figure').nth(2)).toContainText(`${team7d.runs}次`);
-  await expect(figures(page).locator('.ov-figure').nth(3)).toContainText('1件');
+  await expect(figures(page).locator('.ov-figure').nth(0).locator('strong')).toHaveText(String(team7d.done));
+  await expect(figures(page).locator('.ov-figure').nth(1).locator('strong')).toHaveText('3');
+  await expect(figures(page).locator('.ov-figure').nth(2).locator('strong')).toHaveText(String(team7d.runs));
+  await expect(figures(page).locator('.ov-figure').nth(3).locator('strong')).toHaveText('1');
+  const activeCard = board(page).locator('section[aria-label="手上的票"]');
+  await expect(activeCard.locator('.doing-step small[data-wait]')).toHaveCount(1);
+  await expect(activeCard.locator('.doing-step small[data-wait]')).toHaveText('等你回答');
+  await expect(activeCard.locator('.doing-list li')).toHaveCount(4);
 
   const asksTile = board(page).locator('section[aria-label="等你的"]');
   await expect(asksTile).toContainText('优惠券和满减同时命中时，先算哪个？');
@@ -155,10 +182,10 @@ test('shows headline counts matching independent fixture math, counts 2 doing + 
   await acked;
   expect(ackBodies).toEqual([{ id: 'q-coupon', reply: '两个只能选一个' }]);
   await expect(asksTile).not.toContainText('优惠券和满减同时命中时，先算哪个？');
-  await expect(figures(page).locator('.ov-figure').nth(3)).toContainText('0件');
+  await expect(figures(page).locator('.ov-figure').nth(3).locator('strong')).toHaveText('0');
 });
 
-test('no quota alert at 11% left; at 9% left it shows and opens 用量', async ({ page }) => {
+test('no quota alert at 11% left; at 9% left it shows 看用量 and freshness and opens 用量', async ({ page }) => {
   await openOverview(page, { quotaUsedPercent: 89 });
   await expect(board(page).getByRole('list', { name: '要留意的' })).toHaveCount(0);
 
@@ -167,6 +194,8 @@ test('no quota alert at 11% left; at 9% left it shows and opens 用量', async (
   await expect(alerts).toBeVisible();
   await expect(alerts).toContainText('Claude 工作号快用完了');
   await expect(alerts).toContainText('还剩 9%');
+  await expect(alerts).toContainText('更新');
+  await expect(alerts).toContainText('看用量');
   await alerts.getByRole('button', { name: /Claude 工作号快用完了/ }).click();
   await expect(page.getByRole('navigation', { name: '大盘' }).getByRole('button', { name: /^用量/ })).toHaveAttribute('aria-current', 'page');
 });
@@ -181,30 +210,100 @@ test('shows timer alert after 3 consecutive failures and hides it after 2', asyn
   await expect(board(page).getByRole('list', { name: '要留意的' })).toHaveCount(0);
 });
 
-test('updates all overview counts when switching range, AIHub, and single project, and toggles done chart table with 没记', async ({ page }) => {
-  const fixture = await openOverview(page);
+test('updates counts, deltas, daily done table, concurrency peak, and waiting asks across ranges and projects', async ({ page }) => {
+  const fixture = await openOverview(page, {
+    butlerPending: [{
+      id: 'q-shop',
+      cell: 'team',
+      project: '商城前端',
+      slug: '商城前端#501',
+      title: '满减顺序确认',
+      body: '确认顺序',
+      options: [{ id: 'a', label: '先满减' }],
+    }],
+  });
 
+  const thenLabels = { today: '比今天零点', '7d': '比这 7 天开始时', '30d': '比这 30 天开始时' } as const;
   for (const [label, range] of [['今天', 'today'], ['30 天', '30d'], ['7 天', '7d']] as const) {
     await rangeGroup(page).getByRole('button', { name: label, exact: true }).click();
     const expected = expectedCounts(fixture, range, '');
-    await expect(figures(page).locator('.ov-figure').nth(0)).toContainText(`${expected.done}张票`);
-    await expect(figures(page).locator('.ov-figure').nth(1)).toContainText(`${expected.active}张`);
-    await expect(figures(page).locator('.ov-figure').nth(2)).toContainText(`${expected.runs}次`);
+    await expect(figures(page).locator('.ov-figure').nth(0).locator('strong')).toHaveText(String(expected.done));
+    await expect(figures(page).locator('.ov-figure').nth(1).locator('strong')).toHaveText(String(expected.active));
+    await expect(figures(page).locator('.ov-figure').nth(1)).toContainText(deltaPhrase(thenLabels[range], expected.active, expected.activeAtFrom));
+    await expect(figures(page).locator('.ov-figure').nth(2).locator('strong')).toHaveText(String(expected.runs));
   }
 
   await rangeGroup(page).getByRole('button', { name: '30 天', exact: true }).click();
   const doneTile = board(page).locator('section[aria-label="每天完成"]');
   await doneTile.getByRole('button', { name: '看表格' }).click();
   await expect(doneTile.locator('table')).toContainText('没记');
+  const sumDoneColumn = async () => {
+    const texts = await doneTile.locator('tbody tr td:nth-child(2)').allTextContents();
+    return texts.reduce((sum, text) => sum + (Number.isFinite(Number(text)) ? Number(text) : 0), 0);
+  };
+  expect(await sumDoneColumn()).toBe(expectedCounts(fixture, '30d', '').done);
   await doneTile.getByRole('button', { name: '看图' }).click();
 
-  for (const filterValue of ['hub:team', 'team/商城前端', 'out/会员小程序', '']) {
+  const concurrencyTile = board(page).locator('section[aria-label="今天同时在跑几个"]');
+  await expect(concurrencyTile).toContainText('最多 4 个');
+
+  for (const [filterValue, wantWaiting] of [['hub:team', 1], ['team/商城前端', 1], ['out/会员小程序', 0], ['', 1]] as const) {
     await projectSelect(page).selectOption(filterValue);
     const expected = expectedCounts(fixture, '30d', filterValue);
-    await expect(figures(page).locator('.ov-figure').nth(0)).toContainText(`${expected.done}张票`);
-    await expect(figures(page).locator('.ov-figure').nth(1)).toContainText(`${expected.active}张`);
-    await expect(figures(page).locator('.ov-figure').nth(2)).toContainText(`${expected.runs}次`);
+    await expect(figures(page).locator('.ov-figure').nth(0).locator('strong')).toHaveText(String(expected.done));
+    await expect(figures(page).locator('.ov-figure').nth(1).locator('strong')).toHaveText(String(expected.active));
+    await expect(figures(page).locator('.ov-figure').nth(1)).toContainText(deltaPhrase('比这 30 天开始时', expected.active, expected.activeAtFrom));
+    await expect(figures(page).locator('.ov-figure').nth(2).locator('strong')).toHaveText(String(expected.runs));
+    await expect(figures(page).locator('.ov-figure').nth(3).locator('strong')).toHaveText(String(wantWaiting));
+    await doneTile.getByRole('button', { name: '看表格' }).click();
+    expect(await sumDoneColumn()).toBe(expected.done);
+    await doneTile.getByRole('button', { name: '看图' }).click();
   }
+  await projectSelect(page).selectOption('out/会员小程序');
+  await expect(concurrencyTile).toContainText('最多 0 个');
+  await projectSelect(page).selectOption('hub:team');
+  await expect(concurrencyTile).not.toContainText('最多 0 个');
+});
+
+test('shows 不含某 AIHub on partial outage, — on total outage or local errors, and treats doing+work.wait over 1 day as waiting rather than idle', async ({ page }) => {
+  await openOverview(page, {
+    fixture: { downHub: 'out' },
+    mutate: fixture => {
+      const team = fixture.hubs.find(h => h.id === 'team')!;
+      team.tickets = team.tickets.map(ticket => ticket.id === 'wi_501'
+        ? { ...ticket, at: 'doing', status: 'running', moved: fixture.now - 27 * 60 * MIN }
+        : ticket);
+      fixture.work = fixture.work.map(item => item.hub === 'team' && item.wi === 'wi_501'
+        ? { ...item, moved: fixture.now - 27 * 60 * MIN }
+        : item);
+    },
+  });
+
+  await expect(figures(page).locator('.ov-figure').nth(0)).toContainText('不含out');
+  const activeCard = board(page).locator('section[aria-label="手上的票"]');
+  await expect(activeCard.locator('.missed')).toContainText('out');
+  await expect(activeCard.locator('.missed')).toContainText('没读到');
+
+  const firstRow = activeCard.locator('.doing-list li').first();
+  await expect(firstRow).toContainText('订单导出改成后台生成');
+  const waitRow = activeCard.locator('.doing-list li', { hasText: '结算页支持叠加优惠券' });
+  await expect(waitRow.locator('.doing-step small[data-wait]')).toHaveText('等你回答');
+  await expect(waitRow.locator('.doing-step small[data-idle]')).toHaveCount(0);
+  await expect(waitRow.locator('.track i[data-s="idle"]')).toHaveCount(0);
+
+  await projectSelect(page).selectOption('out/会员小程序');
+  await expect(figures(page).locator('.ov-figure').nth(0).locator('strong')).toHaveText('—');
+  await expect(figures(page).locator('.ov-figure').nth(1).locator('strong')).toHaveText('—');
+
+  await page.route(/\/api\/dashboard\/(runs|links|turns|tasks)(\?.*)?$/, route =>
+    route.fulfill({ status: 500, json: { error: '本机接口暂时不可用' } }));
+  await page.reload();
+  await rail(page).getByRole('button', { name: '大盘', exact: true }).click();
+  await expect(figures(page).locator('.ov-figure').nth(2).locator('strong')).toHaveText('—');
+  await expect(figures(page).locator('.ov-figure').nth(2)).toContainText('没读到');
+  await expect(board(page).locator('section[aria-label="谁在和谁配合"]')).toContainText('重试');
+  await expect(board(page).locator('section[aria-label="每天完成"]')).toContainText('重试');
+  await expect(board(page).locator('section[aria-label="今天同时在跑几个"]')).toContainText('重试');
 });
 
 test('outgoing links follow navigation conventions: timer alert clears project to tasks, done and active go to mine tickets, graph node goes to mine links', async ({ page }) => {

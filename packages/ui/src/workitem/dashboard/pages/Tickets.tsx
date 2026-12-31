@@ -18,6 +18,7 @@ import {
 import './tickets.css';
 
 const TICKET_COLUMNS = ['票', '走到哪一步', '智能体', '谁的', '用了多久'] as const;
+const OLD_HUB_REASON = '还没升级，看不到票的统计。请管理员升级这个 AIHub。';
 
 type CardCtx = { page: DashboardPageProps; summary: TicketsSummary };
 
@@ -27,10 +28,10 @@ function StatesCard({ page, summary, stateFilter, onPickState }: CardCtx & {
 }) {
   const shareTotal = Math.max(1, summary.stateAll.length);
   const shareItems: ShareBarItem[] = [
-    { key: 'done', label: '完成', count: summary.done.length, tone: 'done' as const },
-    { key: 'doing', label: '在做', count: summary.doing.length, tone: 'doing' as const },
-    { key: 'waiting', label: '等人', count: summary.waiting.length, tone: 'wait' as const },
-    { key: 'queued', label: '排队', count: summary.queued.length, tone: 'queued' as const },
+    { key: 'done', label: stateLabels.done, count: summary.done.length, tone: 'done' as const },
+    { key: 'doing', label: stateLabels.doing, count: summary.doing.length, tone: 'doing' as const },
+    { key: 'waiting', label: stateLabels.waiting, count: summary.waiting.length, tone: 'wait' as const },
+    { key: 'queued', label: stateLabels.queued, count: summary.queued.length, tone: 'queued' as const },
   ].map(item => ({
     ...item,
     pressed: stateFilter === item.key,
@@ -40,8 +41,13 @@ function StatesCard({ page, summary, stateFilter, onPickState }: CardCtx & {
     },
     onClick: () => onPickState(item.key as TicketStateFilter, true),
   }));
+  const otherClosed = summary.listAll.length - summary.stateAll.length;
   const missedNames = summary.missedHubs.map(item => item.name).join('、');
-  const note = `${rangeWord(page.filter.range)}完成的，加上还没做完的，共 ${summary.stateAll.length} 张${missedNames ? `，不含${missedNames}` : ''}`;
+  const note = [
+    `${rangeWord(page.filter.range)}完成的，加上还没做完的，共 ${summary.stateAll.length} 张`,
+    otherClosed > 0 ? `另有 ${otherClosed} 张取消或失败` : '',
+    missedNames ? `不含${missedNames}` : '',
+  ].filter(Boolean).join('，');
 
   return <Tile title="票都在哪一步" note={note}>
     {summary.stateAll.length > 0 ? <ShareBar items={shareItems} /> : <p className="blank">这段时间没有符合条件的票。</p>}
@@ -58,22 +64,16 @@ function FlowCard({ page, summary }: CardCtx) {
   const openBucket = (index: number) => {
     const bucket = summary.buckets[index];
     if (!bucket) return;
-    const seen = new Set<string>();
-    const tickets: TicketRow[] = [];
-    for (const row of [...(summary.doneGroups[index] ?? []), ...(summary.madeGroups[index] ?? [])]) {
-      const id = `${row.hub}/${row.ticket.id}`;
-      if (!seen.has(id)) {
-        seen.add(id);
-        tickets.push(row);
-      }
-    }
+    const done = summary.doneGroups[index] ?? [];
+    const doneIds = new Set(done.map(row => `${row.hub}/${row.ticket.id}`));
+    const tickets = [...done, ...(summary.madeGroups[index] ?? []).filter(row => !doneIds.has(`${row.hub}/${row.ticket.id}`))];
     if (tickets.length > 0) page.onOpenDrawer({ kind: 'list', title: bucket.title, tickets });
   };
   const side = <>
     <ChartLegend items={[{ label: '新建', color: 'c2', kind: 'line' }, { label: '完成', color: 'c1', kind: 'line' }]} />
     <ViewToggle table={asTable} onToggle={() => setAsTable(value => !value)} />
   </>;
-  return <Tile cols={7} title={title} note={`新建 ${summary.madeTotal}，完成 ${summary.doneTotal}`} side={side}>
+  return <Tile cols={7} title={title} note={`新建 ${summary.madeTotal}，完成 ${summary.done.length}`} side={side}>
     {asTable
       ? <DataTable data={seriesTable(summary.buckets, series)} />
       : <LinesChart rows={summary.buckets} series={series} label="新建和完成" height={230} onSelect={(_, i) => openBucket(i)} />}
@@ -81,7 +81,12 @@ function FlowCard({ page, summary }: CardCtx) {
 }
 
 function SpanCard({ page, summary }: CardCtx) {
-  const note = summary.medianTookMs !== null ? `一半在 ${formatDuration(summary.medianTookMs, true)}内` : undefined;
+  const measured = summary.spanBuckets.reduce((sum, bucket) => sum + bucket.tickets.length, 0);
+  const noStart = summary.done.length - measured;
+  const note = [
+    summary.medianTookMs !== null ? `一半在 ${formatDuration(summary.medianTookMs, true)}内` : '',
+    noStart > 0 ? `${noStart} 张没记开工` : '',
+  ].filter(Boolean).join('，') || undefined;
   return <Tile cols={5} title="从开工到完成要多久" note={note}>
     {summary.medianTookMs !== null
       ? <ColumnsChart
@@ -95,7 +100,7 @@ function SpanCard({ page, summary }: CardCtx) {
           if (bucket && bucket.tickets.length > 0) page.onOpenDrawer({ kind: 'list', title: row.title ?? row.label, tickets: bucket.tickets });
         }}
       />
-      : <p className="blank">这段时间还没有做完的票。</p>}
+      : <p className="blank">{summary.done.length === 0 ? '这段时间还没有做完的票。' : '完成的票都没记开工时间。'}</p>}
   </Tile>;
 }
 
@@ -131,9 +136,10 @@ function MainsCard({ page, summary }: CardCtx) {
   </Tile>;
 }
 
-function TicketListCard({ page, summary, cardRef, stateFilter, listPage, onSelectState, onTurnPage }: CardCtx & {
+function TicketListCard({ page, summary, cardRef, stateFilter, focused, listPage, onSelectState, onTurnPage }: CardCtx & {
   cardRef: RefObject<HTMLElement | null>;
   stateFilter: TicketStateFilter;
+  focused: boolean;
   listPage: number;
   onSelectState: (next: TicketStateFilter) => void;
   onTurnPage: (next: number) => void;
@@ -142,18 +148,18 @@ function TicketListCard({ page, summary, cardRef, stateFilter, listPage, onSelec
   const paged = slicePage(shown, listPage);
   const tabs: [TicketStateFilter, string][] = [
     ['', `全部 ${summary.listAll.length}`],
-    ['doing', `在做 ${summary.doing.length}`],
-    ['waiting', `等人 ${summary.waiting.length}`],
-    ['queued', `排队 ${summary.queued.length}`],
-    ['done', `完成 ${summary.done.length}`],
+    ['doing', `${stateLabels.doing} ${summary.doing.length}`],
+    ['waiting', `${stateLabels.waiting} ${summary.waiting.length}`],
+    ['queued', `${stateLabels.queued} ${summary.queued.length}`],
+    ['done', `${stateLabels.done} ${summary.done.length}`],
   ];
   const missed = summary.missedHubs.map(item => ({
     ...item,
-    reason: item.kind === 'old' ? '还没升级，看不到票的统计。请管理员升级这个 AIHub。' : '没读到',
+    reason: item.kind === 'old' ? OLD_HUB_REASON : '没读到',
   }));
-  const side = stateFilter ? <PickedChip text={`只看：${stateLabels[stateFilter]}`} onClear={() => onSelectState('')} /> : undefined;
+  const side = focused && stateFilter ? <PickedChip text={`只看：${stateLabels[stateFilter]}`} onClear={() => onSelectState('')} /> : undefined;
 
-  return <Tile title="票" note={`${shown.length} 张`} side={side} rows sectionRef={cardRef}>
+  return <Tile title="票" note={`${shown.length} 张`} side={side} kind="rows" sectionRef={cardRef}>
     <div className="filters-in">
       <div className="pf-inline-segments" role="group" aria-label="按状态筛">
         {tabs.map(([value, label]) => (
@@ -177,7 +183,7 @@ function TicketListCard({ page, summary, cardRef, stateFilter, listPage, onSelec
             {row.hasTrack && <StepTrack steps={row.work?.steps} idle={row.idleDays > 0} />}
             <small data-wait={row.stepTone === 'wait' ? '' : undefined} data-idle={row.stepTone === 'idle' ? '' : undefined}>{row.stepText}</small>
           </span>
-          <AgentFaces agents={row.agents} emptyText={row.ticket.started === undefined ? '还没有' : '没记'} />
+          <AgentFaces agents={row.agents} emptyText={row.ticket.started === undefined ? '还没有' : page.filter.scope === 'team' && !row.work ? '—' : '没记'} />
           <span>{row.ownerName}</span>
           <span>{ticketSpanText(row.ticket, page.now, '还没开工')}</span>
         </button>)}
@@ -222,15 +228,15 @@ export function Tickets(page: DashboardPageProps) {
   if (filter.scope === 'team' && !filter.hub) {
     return <DeadTile label="工单" heading="没有可查看全队数据的 AIHub" message="内置 AIHub 只有你自己，连上团队 AIHub 后就能看全队的票。" />;
   }
-  if (summary.teamProblem) {
-    const problem = summary.teamProblem;
+  const teamProblem = filter.scope === 'team' ? summary.missedHubs[0] : undefined;
+  if (teamProblem) {
     return <DeadTile
       label="工单"
-      heading={problem.kind === 'old' ? `${problem.name} 还没升级` : `${problem.name}没读到`}
-      message={problem.kind === 'old'
-        ? `${problem.name} 还没升级，看不到票的统计。请管理员升级这个 AIHub。`
+      heading={teamProblem.kind === 'old' ? `${teamProblem.name} 还没升级` : `${teamProblem.name}没读到`}
+      message={teamProblem.kind === 'old'
+        ? `${teamProblem.name} ${OLD_HUB_REASON}`
         : '连不上这个 AIHub。上面可以换一个看，别的照常。'}
-      onRetry={problem.refresh}
+      onRetry={teamProblem.refresh}
     />;
   }
 
@@ -251,6 +257,7 @@ export function Tickets(page: DashboardPageProps) {
       summary={summary}
       cardRef={listRef}
       stateFilter={stateFilter}
+      focused={Boolean(incomingFocus) && stateFilter === incomingFocus}
       listPage={listPage}
       onSelectState={next => pickState(next)}
       onTurnPage={setListPage}
