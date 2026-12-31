@@ -9,8 +9,8 @@ export type {
   GraphTableRow,
   LayoutEdge,
   LayoutNode,
-  Letter,
+  LinkLetter,
   LinksReply,
-  Node,
-  Start,
+  LinkNode,
+  LinkStart,
 } from './types.ts';

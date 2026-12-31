@@ -1,13 +1,13 @@
 import type { Harness } from '@polyforge/contract';
 
-export type Node = {
+export type LinkNode = {
   id: string;
   kind: 'person' | 'timer' | 'session' | 'agent';
   name: string;
   harness?: Harness;
 };
 
-export type Start = {
+export type LinkStart = {
   from: string;
   to: string;
   session: string;
@@ -16,7 +16,7 @@ export type Start = {
   live?: true;
 };
 
-export type Letter = {
+export type LinkLetter = {
   from: string;
   to: string;
   at: number;
@@ -26,9 +26,9 @@ export type Letter = {
 };
 
 export type LinksReply = {
-  nodes: Node[];
-  starts: Start[];
-  letters: Letter[];
+  nodes: LinkNode[];
+  starts: LinkStart[];
+  letters: LinkLetter[];
 };
 
 export type Column = 0 | 1 | 2;
@@ -41,7 +41,7 @@ export type GraphOptions = {
 
 export type LayoutNode = {
   id: string;
-  kind: Node['kind'];
+  kind: LinkNode['kind'];
   name: string;
   label: string;
   harness?: Harness;
@@ -66,8 +66,8 @@ export type LayoutEdge = {
   thick: number;
   faint: boolean;
   path: string;
-  starts: Start[];
-  letters: Letter[];
+  starts: LinkStart[];
+  letters: LinkLetter[];
 };
 
 export type GraphTableRow = {

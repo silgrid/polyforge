@@ -5,10 +5,10 @@ import type {
   GraphTableRow,
   LayoutEdge,
   LayoutNode,
-  Letter,
+  LinkLetter,
   LinksReply,
-  Node,
-  Start,
+  LinkNode,
+  LinkStart,
 } from './types.ts';
 
 export const MANY_LINES = 24;
@@ -21,7 +21,7 @@ const MAX_LETTER_THICK_DESKTOP = 5;
 const MAX_LETTER_THICK_SMALL = 3.5;
 const DEFAULT_WIDTH = 720;
 
-type RawNode = Node & {
+type RawNode = LinkNode & {
   column: Column;
   grouped?: number;
   members?: string[];
@@ -37,8 +37,8 @@ type RawEdge = {
   thick: number;
   faintable: boolean;
   faint: boolean;
-  starts: Start[];
-  letters: Letter[];
+  starts: LinkStart[];
+  letters: LinkLetter[];
 };
 
 type Box = { x: number; y: number; w: number; h: number };
@@ -53,20 +53,20 @@ function compareText(a: string, b: string): number {
   return 0;
 }
 
-function columnOf(kind: Node['kind']): Column {
+function columnOf(kind: LinkNode['kind']): Column {
   if (kind === 'person' || kind === 'timer') return 0;
   if (kind === 'session') return 1;
   return 2;
 }
 
-function kindOrder(kind: Node['kind']): number {
+function kindOrder(kind: LinkNode['kind']): number {
   if (kind === 'person') return 0;
   if (kind === 'timer') return 1;
   if (kind === 'session') return 2;
   return 3;
 }
 
-function columnPrimaryKind(column: Column): Node['kind'] {
+function columnPrimaryKind(column: Column): LinkNode['kind'] {
   if (column === 0) return 'person';
   if (column === 1) return 'session';
   return 'agent';
@@ -121,7 +121,7 @@ function resolveRawNodes(data: LinksReply): Map<string, RawNode> {
   return byId;
 }
 
-function aggregateEdges(starts: Start[], letters: Letter[]): RawEdge[] {
+function aggregateEdges(starts: LinkStart[], letters: LinkLetter[]): RawEdge[] {
   const map = new Map<string, RawEdge>();
   const getEdge = (kind: 'start' | 'letter', from: string, to: string): RawEdge => {
     const id = `${kind}|${from}|${to}`;
@@ -181,8 +181,8 @@ function degreeMap(edges: RawEdge[]): Map<string, number> {
 
 function capColumns(
   allNodes: Map<string, RawNode>,
-  starts: Start[],
-  letters: Letter[],
+  starts: LinkStart[],
+  letters: LinkLetter[],
 ): { nodes: Map<string, RawNode>; columns: RawNode[][]; edges: RawEdge[] } {
   const initialEdges = aggregateEdges(starts, letters);
   const degrees = degreeMap(initialEdges);
@@ -246,14 +246,14 @@ function capColumns(
     return { nodes: keptNodes, columns, edges: initialEdges };
   }
 
-  const mappedStarts: Start[] = [];
+  const mappedStarts: LinkStart[] = [];
   for (const item of starts) {
     const from = remap.get(item.from) ?? item.from;
     const to = remap.get(item.to) ?? item.to;
     if (from === to) continue;
     mappedStarts.push({ ...item, from, to });
   }
-  const mappedLetters: Letter[] = [];
+  const mappedLetters: LinkLetter[] = [];
   for (const item of letters) {
     const from = remap.get(item.from) ?? item.from;
     const to = remap.get(item.to) ?? item.to;
@@ -472,7 +472,7 @@ function computeColumnGeometry(
   return { x, w, leftArcRoom, rightArcRoom, activeCols };
 }
 
-function baseNodeHeight(kind: Node['kind'], small: boolean, compact: boolean): number {
+function baseNodeHeight(kind: LinkNode['kind'], small: boolean, compact: boolean): number {
   if (kind === 'person') return small ? 48 : 40;
   if (kind === 'agent') return small ? 36 : 40;
   if (kind === 'timer') return 28;

@@ -5,7 +5,7 @@ import { buildSync } from 'esbuild';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { layoutGraph, litIds, MAIN_LETTERS, MAIN_STARTS, MANY_LINES, MAX_COLUMN_NODES } from '../src/workitem/dashboard/graph/layout.ts';
-import type { LayoutEdge, LayoutNode, Letter, LinksReply, Node, Start } from '../src/workitem/dashboard/graph/types.ts';
+import type { LayoutEdge, LayoutNode, LinkLetter, LinkNode, LinksReply, LinkStart } from '../src/workitem/dashboard/graph/types.ts';
 import type * as GraphModule from '../src/workitem/dashboard/graph/Graph.tsx';
 
 type Point = { x: number; y: number };
@@ -77,7 +77,7 @@ function assertEdgesClearNodes(nodes: LayoutNode[], edges: LayoutEdge[]) {
 }
 
 function makeMediumData(): LinksReply {
-  const nodes: Node[] = [
+  const nodes: LinkNode[] = [
     { id: 'p:alice', kind: 'person', name: '林晨' },
     { id: 'p:bob', kind: 'person', name: '周航' },
     { id: 't:daily', kind: 'timer', name: '每日巡检' },
@@ -91,7 +91,7 @@ function makeMediumData(): LinksReply {
     { id: 'a:duty', kind: 'agent', name: '线上值守', harness: 'pi' },
     { id: 'a:look', kind: 'agent', name: '页面验收', harness: 'claude' },
   ];
-  const starts: Start[] = [];
+  const starts: LinkStart[] = [];
   const addStarts = (from: string, to: string, count: number, live?: true) => {
     for (let i = 0; i < count; i++) {
       starts.push({ from, to, session: `${from}-${to}-${i}`, at: 1_700_000_000_000 + i * 1000, live: i === 0 ? live : undefined });
@@ -110,7 +110,7 @@ function makeMediumData(): LinksReply {
   addStarts('s:pay', 'a:review', 3);
   addStarts('t:daily', 'a:duty', 6);
   addStarts('p:alice', 'a:plan', 2);
-  const letters: Letter[] = [
+  const letters: LinkLetter[] = [
     { from: 's:order', to: 's:shop', at: 1_700_000_100_000, session: 's:order' },
     { from: 's:shop', to: 's:order', at: 1_700_000_101_000, session: 's:shop' },
     { from: 's:ops', to: 's:pay', at: 1_700_000_102_000, session: 's:ops' },
@@ -123,9 +123,9 @@ function makeMediumData(): LinksReply {
 }
 
 function makeDenseData(): LinksReply {
-  const nodes: Node[] = [];
-  const starts: Start[] = [];
-  const letters: Letter[] = [];
+  const nodes: LinkNode[] = [];
+  const starts: LinkStart[] = [];
+  const letters: LinkLetter[] = [];
   for (let i = 0; i < 4; i++) nodes.push({ id: `p:${i}`, kind: 'person', name: `成员${i + 1}` });
   for (let i = 0; i < 10; i++) nodes.push({ id: `s:${i}`, kind: 'session', name: `主会话${i + 1}` });
   for (let i = 0; i < 8; i++) nodes.push({ id: `a:${i}`, kind: 'agent', name: `智能体${i + 1}` });
@@ -241,8 +241,8 @@ test('prunes 60 edges to the top 14 starts, top 6 letters, plus live edges until
 
 test('merges nodes beyond 14 per column into a single grouped node', () => {
   assert.equal(MAX_COLUMN_NODES, 14);
-  const nodes: Node[] = [{ id: 's:hub', kind: 'session', name: '主控会话' }];
-  const starts: Start[] = [];
+  const nodes: LinkNode[] = [{ id: 's:hub', kind: 'session', name: '主控会话' }];
+  const starts: LinkStart[] = [];
   for (let i = 0; i < 18; i++) {
     nodes.push({ id: `a:${i}`, kind: 'agent', name: `智能体${i + 1}` });
     const count = 20 - i;
@@ -275,13 +275,13 @@ test('nodes never overlap and edges never cross node boxes across desktop, dense
 });
 
 test('staggers outgoing ports in vertical target order and caps line thickness', () => {
-  const nodes: Node[] = [
+  const nodes: LinkNode[] = [
     { id: 's:one', kind: 'session', name: '主会话' },
     { id: 'a:1', kind: 'agent', name: '智能体1' },
     { id: 'a:2', kind: 'agent', name: '智能体2' },
     { id: 'a:3', kind: 'agent', name: '智能体3' },
   ];
-  const starts: Start[] = [];
+  const starts: LinkStart[] = [];
   const push = (to: string, n: number) => {
     for (let i = 0; i < n; i++) starts.push({ from: 's:one', to, session: `${to}-${i}`, at: i });
   };
