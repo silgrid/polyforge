@@ -231,7 +231,7 @@ test('a team AIHub\'s 高级: 配置文件 a row, and 移除 behind a confirm th
 test('项目设置断网时打开，恢复后自己接着读', async ({ page }) => {
   await open(page, { settings: { cells: [{ ...publicCell, id: 'default', name: 'default' }], canAddCells: true, canWriteCells: true } });
   const link = await outage(page, url => /^\/api\/projects\/.*\/settings$/.test(url.pathname));
-  await link.during(async () => { await (await projectEntry(page, 'polyforge')).click(); await settingsTab(page, '工作流').click(); });
+  await link.during(async () => { await (await projectEntry(page, 'polyforge')).click(); });
   await expect(settingsPage(page).getByRole('button', { name: '重试' })).toHaveCount(0);
   await expect(settingsPage(page).getByRole('alert')).toHaveCount(0);
   link.restore();

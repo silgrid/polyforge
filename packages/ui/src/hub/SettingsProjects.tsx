@@ -16,7 +16,8 @@ import type { SettingsPage, SettingsTarget } from '../kit/settings/types.ts';
 import { Empty, failureDetail, Icon, ObjectPage, ReadState, StatusBadge, TabPanel, usePageTab } from '../kit/settings/ui.tsx';
 import { HelpTip, ScrollList, SettingBlock, SettingsCard, SettingRow, SettingsSection } from '../kit/settings/layout.tsx';
 import { ProjectJira } from './ProjectJira.tsx';
-import { projectTabs, ProjectSettingsTab, SettingsProblem, useProjectSettings } from './ProjectSettings.tsx';
+import { ProjectHandbook, projectTabs, ProjectSettingsTab, SettingsProblem } from './ProjectSettings.tsx';
+import { useProjectSettings } from '../kit/project-settings.ts';
 import './settings-projects.css';
 import { useReadAgain } from '../kit/after-outage.ts';
 import { cellLabel, cellName } from '../kit/aihub-label.ts';
@@ -210,10 +211,6 @@ function ProjectPanel({ data, read, refresh, onWrite, navigate, target, props, r
   const canManage = project.canManage && !issue;
   const readOnly = !project.canManage && !issue;
   const maxRunning = project.maxRunning;
-  const settingsOf = (shown: Parameters<typeof ProjectSettingsTab>[0]['tab']) => <ProjectSettingsTab tab={shown} state={settingsState}
-    catalogs={props.harnessCatalogs} profile={data.profile} project={project.name} initialWorkflow={target.workflow}
-    renderHandbook={props.renderHandbook} renderLaneGraph={props.renderLaneGraph} stepUsesSession={props.stepUsesSession}
-    hostModels={props.tiers?.find(tier => tier.id === 'default')?.candidates} onOpenConnections={() => navigate('models', { section: 'auth' })} />;
   return <ObjectPage className="pf-project-page" title={project.name} badge={project.status === 'deactivated' ? { label: '已停用', tone: 'amber' } : undefined}
     actions={refresh} tabs={projectTabs} tab={tab} onTab={setTab}>
     {issue && <Issue issue={issue} profile={data.profile} navigate={navigate} />}
@@ -226,7 +223,7 @@ function ProjectPanel({ data, read, refresh, onWrite, navigate, target, props, r
             <PlaceSelect props={props} profile={data.profile} project={project.name} onMove={move} />
           </SettingRow>
         </SettingsSection>
-        {settingsOf('overview')}
+        <ProjectSettingsTab tab="overview" state={settingsState} />
       </ScopeGroup>
       <ScopeGroup scope="shared" readOnly={readOnly}>
         <SettingsSection>
@@ -238,6 +235,7 @@ function ProjectPanel({ data, read, refresh, onWrite, navigate, target, props, r
               } : undefined}
               validate={value => /^\d+$/.test(value) && Number(value) >= 1 && Number(value) <= 1000 ? undefined : '请填 1–1000 的整数。'} />
           </SettingRow>
+          {props.renderHandbook && <ProjectHandbook render={props.renderHandbook} cell={data.profile} project={project.name} />}
           {project.description && <SettingRow label="描述"><span className="pf-set-value">{project.description}</span></SettingRow>}
         </SettingsSection>
         <RepoSection data={data} onWrite={onWrite} />
@@ -265,8 +263,7 @@ function ProjectPanel({ data, read, refresh, onWrite, navigate, target, props, r
         </AddRow>}
       </SettingsCard>
     </ScopeGroup></TabPanel>
-    <TabPanel id="workflows">{tab === 'workflows' && <ScopeGroup scope="host">{settingsOf('workflows')}</ScopeGroup>}</TabPanel>
-    <TabPanel id="memory"><ScopeGroup scope="host">{settingsOf('memory')}</ScopeGroup></TabPanel>
+    <TabPanel id="memory"><ScopeGroup scope="host"><ProjectSettingsTab tab="memory" state={settingsState} /></ScopeGroup></TabPanel>
   </ObjectPage>;
 }
 

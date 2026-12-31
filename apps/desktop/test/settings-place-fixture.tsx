@@ -4,7 +4,6 @@ import { createRoot } from 'react-dom/client';
 import { installMobileShell } from '@polyforge/ui/kit/browser';
 import { useWorkstationSettings } from '@polyforge/ui/settings/read';
 import { SettingsView } from '../src/renderer/SettingsView.tsx';
-import { StepStrip, stepUsesSession } from '@polyforge/ui/workflow';
 import type { SettingsPlace, SettingsViewProps } from '@polyforge/ui/settings';
 import { useUsersAccess } from '@polyforge/ui/hub';
 import '../src/renderer/style.css';
@@ -27,8 +26,6 @@ function Fixture() {
     } } } : {}) }}>
     {place.section === 'config' && <output>{saved}</output>}
     <SettingsView {...settings} usersAccess={usersAccess} workspaces={workspaces} open={open} place={place} onClose={() => setOpen(false)}
-      renderLaneGraph={props => <StepStrip {...props} />}
-      stepUsesSession={stepUsesSession}
       onSignOut={() => setOpen(false)}
       workstation={{ id: 'fixture', name: 'Fixture', address: location.origin, connected: true }} />
     {!open && <p role="status">设置已关闭</p>}

@@ -1,6 +1,5 @@
-import { client, pageProjectSettings, settingsProblems } from '@polyforge/contract';
-import type { JiraOptions, JiraProject, ProjectDetail, ProjectJira, ProjectUser, ProjectsList, ProjectSettings, ProjectWrite } from '@polyforge/contract';
-import { hostJson, sceneRequest } from '../kit/host-login.ts';
+import type { JiraOptions, JiraProject, ProjectDetail, ProjectJira, ProjectUser, ProjectsList, ProjectWrite } from '@polyforge/contract';
+import { hostJson } from '../kit/host-login.ts';
 
 const projectsApi = '/api/settings/projects';
 
@@ -35,26 +34,4 @@ export async function readJiraProjects(profile: string, signal: AbortSignal): Pr
 export async function readJiraOptions(profile: string, jira: string, signal: AbortSignal): Promise<JiraOptions> {
   const { types, done } = await jiraChoices({ profile, jira }, signal) as { [K in keyof JiraOptions]: JiraOptions[K] | null };
   return { types: types ?? [], done: done ?? [] };
-}
-
-export type ProjectSettingsRecord = { settings?: ProjectSettings; settings_rev: string; file: string; problems?: ReturnType<typeof settingsProblems> };
-
-const settingsCall = client(sceneRequest);
-
-function settingsRecord(value: unknown): ProjectSettingsRecord {
-  const row = value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
-  if (!row) throw new Error('主机未返回项目设置。');
-  const { settings_rev, file } = row as ProjectSettingsRecord;
-  if (typeof settings_rev !== 'string') throw new Error('主机未返回项目设置的版本。');
-  const problems = settingsProblems(row.settings);
-  return problems.unknown.length || problems.invalid !== undefined ? { problems, settings_rev, file } : { settings: problems.rest, settings_rev, file };
-}
-
-export async function readProjectSettings(profile: string, project: string, signal?: AbortSignal): Promise<ProjectSettingsRecord> {
-  return settingsRecord(await settingsCall(pageProjectSettings.read, { params: { hub: profile, project }, signal }));
-}
-
-export async function writeProjectSettings(profile: string, project: string,
-  input: { settings: ProjectSettings; expected_rev: string }, signal?: AbortSignal): Promise<ProjectSettingsRecord> {
-  return settingsRecord(await settingsCall(pageProjectSettings.write, { params: { hub: profile, project }, body: input, signal }));
 }

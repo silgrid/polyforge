@@ -85,43 +85,11 @@ test('{ page: projects, cell, project } opens that project\'s own page and tabs;
   await openAt(page, { page: 'projects', cell: 'team', project: 'delta' });
   await expect(current(page)).toHaveText('delta');
   const tabs = settings(page).getByRole('tablist', { name: 'delta 设置', exact: true });
-  await expect(tabs.getByRole('tab')).toHaveText(['概况', '工作流', '记忆', '成员']);
+  await expect(tabs.getByRole('tab')).toHaveText(['概况', '记忆', '成员']);
   await expect(tabs.getByRole('tab', { name: '概况', exact: true })).toHaveAttribute('aria-selected', 'true');
   await expect(aihubRows(page).filter({ hasText: 'team' })).not.toHaveAttribute('aria-current', 'page');
   await expect(settingsNav(page).locator('[data-settings-page="projects"]')).toHaveText(['delta']);
   await expect(settingsPage(page).getByRole('heading', { name: 'delta', exact: true })).toBeVisible();
-});
-
-test('{ page: projects, cell, project, section: models } opens the project\'s 工作流 tab too', async ({ page }) => {
-  test.setTimeout(90_000);
-  await openAt(page, { page: 'projects', cell: 'team', project: 'delta', section: 'models' });
-  const tabs = settings(page).getByRole('tablist', { name: 'delta 设置', exact: true });
-  await expect(tabs.getByRole('tab', { name: '工作流', exact: true })).toHaveAttribute('aria-selected', 'true');
-});
-
-const laneEntry = (name: string, source: 'factory' | 'workspace', steps: { id: string; run: string }[]) => ({
-  name, source, version: source === 'factory' ? 1 : 0, builtin: source === 'factory', readonly: source === 'factory',
-  versionLabel: '1', hash: `sha256:${'a'.repeat(64)}`,
-  header: { format: 1, lane: name, summary: `${name} 流程`, steps },
-});
-
-test('{ page: projects, section: workflows, workflow } selects that workflow and falls back with a note when this host lacks it', async ({ page }) => {
-  test.setTimeout(90_000);
-  const workspaces = { list: [{ path: '/fixture/work', name: 'work', bindings: [{ profile: 'team', projects: ['delta'] }] }],
-    cells: [], candidates: {} };
-  const lanes = [laneEntry('develop', 'factory', [{ id: 'build', run: 'session' }, { id: 'review', run: 'session' }]),
-    laneEntry('ship', 'workspace', [{ id: 'ship', run: 'session' }])];
-  await openAt(page, { page: 'projects', cell: 'team', project: 'delta', section: 'workflows', workflow: 'ship' }, projects,
-    { workspaces, lanes });
-  await expect(settings(page).getByRole('combobox', { name: '看哪个工作流的步骤', exact: true })).toHaveValue('ship');
-  await expect(settings(page).getByRole('group', { name: '步骤', exact: true })).toBeVisible();
-  await expect(settings(page).getByRole('region', { name: '步骤 ship', exact: true })).toBeVisible();
-
-  await openAt(page, { page: 'projects', cell: 'team', project: 'delta', section: 'workflows', workflow: 'ghost' }, projects,
-    { workspaces, lanes });
-  await expect(settings(page).getByRole('combobox', { name: '看哪个工作流的步骤', exact: true })).toHaveValue('develop');
-  await expect(settings(page).getByRole('status').filter({ hasText: 'ghost 本机不可用' })).toBeVisible();
-  await expect(settings(page).getByRole('region', { name: '步骤 build', exact: true })).toBeVisible();
 });
 
 test('{ page: users } for a host that is no AIHub\'s admin lands on the first AIHub, with no 用户 tab', async ({ page }) => {

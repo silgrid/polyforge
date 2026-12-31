@@ -15,6 +15,7 @@ import { latestRead } from './latest-read.ts';
 import { PrepDecision, ReleaseDecision, RunPane, runAsks, type RenderStep, type RunTicketButler } from '@polyforge/ui/execution';
 import { availableLanes, pageLanes, projectSettings } from './lanes.ts';
 import { useDispatchModels, useDispatchModelsOf, WorkExecution, workLabels } from './pages/work-execution.tsx';
+import { readProjects } from '@polyforge/ui/hub';
 import { HostMemoryNotice, FeedbackProvider } from '@polyforge/ui/host';
 import { call, connectionSnapshot, hostHeartbeatMs, idleTimeoutMs, onHostNotice, subscribeConnection } from '@polyforge/ui/kit/browser';
 import { http1Connections, protocolOf, showAfterMs } from './connection-bar-state.ts';
@@ -341,7 +342,9 @@ export function App({ transport }: { transport: BrowserTransport }) {
           <WorkflowPage key={connection?.key} blocked={dataBlocked} lanes={pageLanes} registerUnsaved={registerRefreshParticipant}
             workspaces={scopeWorkspaces} configure={dataConnectionAction}
             ensureSession={connection ? request => call(transport, 'ensureWorkflowSession', { key: connection.key, ...request }) : undefined}
-            onOpenProjectSettings={target => openSettings('projects', { cell: target.cell, project: target.project, section: 'workflows', ...(target.workflow ? { workflow: target.workflow } : {}) })}
+            settings={{ readProjects, catalogs: workstationSettings.harnessCatalogs,
+              hostModels: workstationSettings.tiers?.find(tier => tier.id === 'default')?.candidates,
+              onOpenConnections: () => openSettings('models', { section: 'auth' }), onOpenProject: (cell, project) => openSettings('projects', { cell, project }) }}
             addToDraft={connection ? (sessionId, text) => updateSessionComposer(connection.key, sessionId, current =>
               ({ ...current, draft: appendedDraft(current.draft, text) })) : undefined}
             sessionShare={clientState.workflowSessionShare} onSessionShare={share => clientStore.update({ workflowSessionShare: share })}

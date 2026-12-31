@@ -1,4 +1,5 @@
-import { errorText, scriptOf, type LaneEntry, type LaneFiles, type LaneHeader, type LaneStep } from '@polyforge/contract';
+import { LANE_AGENT_FILE, errorText, scriptOf, type LaneAgent, type LaneEntry, type LaneFiles, type LaneHeader, type LaneStep } from '@polyforge/contract';
+import { parseAgent } from '@polyforge/workflow/model';
 import { HttpError } from '../kit/requests/index.ts';
 export function versionText(value: string | undefined) {
   if (!value) return '版本未知'; return /^\d+$/.test(value) ? `v${value}` : value;
@@ -38,7 +39,7 @@ export function laneBody(files: LaneFiles) {
 }
 export function briefFiles(files: LaneFiles): LaneFiles {
   const out: LaneFiles = {};
-  for (const [path, content] of Object.entries(files)) if (path !== 'LANE.md') out[path] = content;
+  for (const [path, content] of Object.entries(files)) if (path !== 'LANE.md' && path !== LANE_AGENT_FILE) out[path] = content;
   return out;
 }
 export function runningConflict(error: unknown): boolean {
@@ -60,7 +61,8 @@ export function runText(step: LaneStep): string {
   return script ? `脚本 · ${script.slice('scripts/'.length)}` : runNames[step.run]!;
 }
 export { stepUsesSession } from '@polyforge/contract';
-export type ContentDiff = { name?: string; summary?: string; header: LaneHeader; body?: string; files: LaneFiles };
+export type ContentDiff = { name?: string; summary?: string; header: LaneHeader; body?: string; agent?: string; files: LaneFiles };
+export const agentAccess = { 'allow-all': '全部放行（默认）', look: '只看' } as const;
 const text = (value: unknown) => value === undefined ? '未设置' : typeof value === 'string' ? value : JSON.stringify(value);
 function lineDiff(label: string, before: string, after: string) {
   if (before === after) return [];
@@ -77,6 +79,13 @@ const stepInfo = (step: LaneStep) => {
   const parts = [`执行 ${runText(step)}`]; if (step.budget) parts.push(`时限 ${step.budget}`); if (step.back?.length) parts.push(`返工 ${step.back.join('、')}`); if (step.brief) parts.push(`说明路径 ${step.brief}`);
   const extra: Record<string, unknown> = { ...step }; for (const key of ['id', 'run', 'budget', 'back', 'brief']) delete extra[key]; for (const [key, value] of Object.entries(extra)) parts.push(`${key} ${text(value)}`); return parts.join('；');
 };
+function agentDiff(before = '', after = '') {
+  const read = (md: string): LaneAgent => { try { return parseAgent(md); } catch { return { prompt: md }; } };
+  const [old, now] = [read(before), read(after)];
+  const change = (label: string, say: (agent: LaneAgent) => string) => say(old) === say(now) ? [] : [`启动智能体的${label}：${say(old)} → ${say(now)}`];
+  return [...change('模型', ({ models }) => models?.join('，再 ') || '跟随主机'), ...change('权限', ({ access }) => agentAccess[access ?? 'allow-all']),
+    ...lineDiff('启动智能体的提示词', old.prompt, now.prompt)];
+}
 export function diffContent(before: ContentDiff, after: ContentDiff): string[] {
   const lines: string[] = [], oldSteps = new Map(before.header.steps.map(step => [step.id, step])), newSteps = new Map(after.header.steps.map(step => [step.id, step]));
   if (before.name !== after.name) lines.push(`名称：${before.name || '未命名'} → ${after.name || '未命名'}`); if (before.summary !== after.summary) lines.push(`说明：${before.summary || '（空）'} → ${after.summary || '（空）'}`);
@@ -102,6 +111,7 @@ export function diffContent(before: ContentDiff, after: ContentDiff): string[] {
     if (!(path in before.files)) { lines.push(`新增说明 ${path}`); lines.push(...lineDiff(`说明 ${path}`, '', after.files[path])); }
     else if (!(path in after.files)) lines.push(`移除说明 ${path}`); else lines.push(...lineDiff(`说明 ${path}`, before.files[path], after.files[path]));
   }
+  lines.push(...agentDiff(before.agent, after.agent));
   lines.push(...lineDiff('正文', before.body ?? '', after.body ?? ''));
   return lines.length ? lines : ['与当前内容没有内容差异'];
 }

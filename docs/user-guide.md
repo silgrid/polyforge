@@ -59,10 +59,12 @@ In Settings › Workspaces register the directory and map the AIHub and
 projects you work in. Without a mapping the station still serves the reads but
 cannot run a ticket there. A mapping added later applies without a restart.
 One host can serve several AIHubs. Use `pf --profile <name> …` to address
-one explicitly. The default workflow, the model chains of steps and of the agent that
-runs a workflow, human merge and memory policy are set on each host for itself, project
-by project, in the parts of the project page marked 「仅此主机」 (Settings › AIHub › 项目);
-one you do not set takes its default. Business calls such as
+one explicitly. The default workflow and the memory policy are set on each host for
+itself, project by project, in the parts of the project page marked 「仅此主机」
+(Settings › AIHub › 项目). What a workflow does differently for one project — models,
+parameters, human merge, a skipped step — is set on that workflow's page under
+[「按项目单独设置」](#a-workflows-start-agent-and-its-own-settings-per-project).
+One you do not set takes its default. Business calls such as
 `pf queue --project <project>` go through the station. Check the connection
 with `pf doctor`.
 
@@ -383,9 +385,37 @@ Cancel it with `pf cancel <id>`: the items listed in its body no longer
 count toward the threshold, and a later cleanup ticket can still collect them.
 While a cleanup ticket waits in draft or for confirmation, new unclaimed items
 join it instead of filing another only when they again reach 10. To change the
-threshold (default 10) or turn cleanup off, edit the project handbook for the
-ticket butler (Settings › AIHub › 项目 › 管家 › 「手册」, the 「项目手册 · 票管家」 tab)
+threshold (default 10) or turn cleanup off, edit the project handbook
+(Settings › AIHub › 项目 › 概况 › 「项目手册」)
 and write the number or say no cleanup; it is handbook text, not a setting.
+
+## A workflow's start agent, and its own settings per project
+
+Every run of a workflow is led by one agent. The 「启动智能体」 part of the 工作流 page
+shows its prompt, its models and its permission. Edit it with the rest of your own
+workflow: press 「编辑」, or 「克隆并编辑」 for a built-in one.
+
+- **提示词** comes after the built-in handbook: what may run side by side, when to send
+  work back, when to ask you. Leave it empty to use the handbook alone.
+- **模型** follows this host's default models until you press 「单独设置」.
+- **权限** is 「全部放行」 or 「只看」. 「只看」 stops the tools that change files, not a
+  command that writes one.
+
+It is saved with the workflow, so 「历史版本」 shows what changed in it and can bring an
+older one back.
+
+「按项目单独设置」 below it is for one project on this host. Choose the project, then:
+
+- **补充说明** is added after the prompt, for a built-in workflow too; it counts from the
+  agent's next start.
+- **智能体的模型** counts for new runs; a run under way takes it once its agent is restarted by hand.
+- **步骤**: choose a step to set its models and parameters, to skip it, or, on the merge
+  step, to have a person merge. New runs use it.
+
+Each change is saved at once and is no part of the workflow's versions. Runs without a
+ticket use these settings too. 「不再单独设置」 puts the project back on the defaults. A
+phone changes these as well; it only reads the start agent. A project whose settings
+have a mistake is mended on its own page: 「到概况里修」.
 
 ## A worked example on the develop lane
 

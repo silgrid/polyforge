@@ -1,10 +1,10 @@
 import { durationNanos } from '@polyforge/kernel';
 import {
   configCandidateList, configChecks, configFields, configInvalid, configList, configNamed, configRequireValue, hubNamePattern,
-  projectNamePattern, type ConfigCheck, type FilingRule, type ProjectSettings, type StepSettings,
+  projectNamePattern, type ConfigCheck, type ProjectSettings, type StepSettings,
 } from '@polyforge/contract';
 
-export type { FilingRule, ProjectSettings, StepSettings };
+export type { ProjectSettings, StepSettings };
 
 export interface HostConfig {
   socket?: string;

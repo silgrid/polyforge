@@ -1,4 +1,4 @@
-// carries: packages/ui/src/kit/after-outage.ts, packages/ui/src/hub/ProjectSettings.tsx, packages/ui/src/settings/settings/workstation-connections-client.ts
+// carries: packages/ui/src/kit/after-outage.ts, packages/ui/src/kit/project-settings.ts, packages/ui/src/settings/settings/workstation-connections-client.ts
 import { expect, test } from '@playwright/test';
 import type { Page, Route } from '@playwright/test';
 import { resolve } from 'node:path';
@@ -9,7 +9,7 @@ const script = buildSync({
   stdin: { loader: 'tsx', resolveDir: resolve('test'), contents: `
     import { createRoot } from 'react-dom/client';
     import { useState } from 'react';
-    import { useProjectSettings } from '../../../packages/ui/src/hub/ProjectSettings.tsx';
+    import { useProjectSettings } from '../../../packages/ui/src/kit/project-settings.ts';
     import { connectionLink } from '../../../packages/ui/src/kit/connection-status.ts';
     import { InlineField } from '../../../packages/ui/src/kit/settings/inline.tsx';
     import { ReadState } from '../../../packages/ui/src/kit/settings/ui.tsx';

@@ -52,7 +52,7 @@ function Fixture() {
     <header className="shell-topbar"><span>本机</span></header>
     <div className="shell-main"><div className="shell-center"><div className="shell-center-page">
       <WorkflowPage lanes={pageLanes} registerUnsaved={registerRefreshParticipant} workspaces={workspaces} blocked={query.get('blocked') ?? undefined}
-        onOpenProjectSettings={target => { (window as unknown as { __wfOpenProject?: unknown }).__wfOpenProject = target; }}
+        settings={{ catalogs: undefined, readProjects: async () => ({ cells: [] }) }}
         ensureSession={async request => {
           ensureCalls.push(request);
           return { id: 'wf-session-1', title: '', cwd: `/data/custom-workflows/_drafts/${request.id}`,

@@ -304,7 +304,9 @@ Nine standing rules, binding on every polyforge session:
    execution path.
 5. **Each model candidate names its harness.** A project selects a hub within
    a workspace; its default workflow, step settings, memory policy and the
-   note and models of the agent that runs a workflow are this host's own (Settings › AIHub › 项目,
+   note and models of the agent that runs a workflow are this host's own (the default
+   workflow and memory policy in Settings › AIHub › 项目, the rest on the 工作流 page ›
+   「按项目单独设置」;
    the file `projects/<hub>/<project>.json` beside `config.toml`); one not set
    takes its default, and another host has its own. Check the step's `models`
    under `workflows.<lane>.step.<id>` there before falling back to `host.default_models` in

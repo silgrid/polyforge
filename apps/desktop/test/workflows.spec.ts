@@ -454,10 +454,6 @@ test('search, in-place detail without a model chain, built-in without delete, if
     expect(await cell.evaluate(element => getComputedStyle(element).whiteSpace)).toBe('nowrap');
   }
   expect(await steps.locator('tbody tr').first().locator('td.wf-step-short code').evaluate(element => getComputedStyle(element).wordBreak)).toBe('keep-all');
-  const modelSettings = detail(page).getByRole('button', { name: '在项目设置里选模型 ›', exact: true });
-  await expect(modelSettings).toHaveCount(1);
-  await modelSettings.click();
-  expect(await page.evaluate(() => (window as unknown as { __wfOpenProject?: unknown }).__wfOpenProject)).toEqual({ cell: 'public', project: 'polyforge', workflow: 'develop' });
   expect(requests.filter(item => item.path === '/api/settings' || item.path.startsWith('/api/projects/'))).toEqual([]);
   await expect(detail(page).getByText('_shared/guide.md')).toBeVisible();
   await expect(detail(page).getByRole('button', { name: /分享|发布/ })).toHaveCount(0);
@@ -686,16 +682,6 @@ test('a step card shows its run type and budget without a model chain, and keeps
   });
   expect(end.x).toBeCloseTo(0, 3); expect(end.y).toBeCloseTo(-5, 3);
   await detail(page).screenshot({ path: `${process.env.WF_SCREENSHOT_DIR ?? info.outputDir}/step-card.png` });
-});
-
-test('the model settings link with several bound projects opens a chooser before jumping to the project workflow tab at the selected workflow', async ({ page }) => {
-  await fakeHost(page, { workspaces: [bound('polyforge', ['polyforge']), bound('web', ['sandbox'])] }); await page.goto(url);
-  await list(page).getByRole('button', { name: /^develop/ }).click();
-  await detail(page).getByRole('button', { name: '在项目设置里选模型 ›', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: '选择项目', exact: true });
-  await expect(dialog.getByRole('button', { name: 'public.polyforge', exact: true })).toBeVisible();
-  await dialog.getByRole('button', { name: 'public.sandbox', exact: true }).click();
-  expect(await page.evaluate(() => (window as unknown as { __wfOpenProject?: unknown }).__wfOpenProject)).toEqual({ cell: 'public', project: 'sandbox', workflow: 'develop' });
 });
 
 test('the editor page opens the workflow session of its copy and renders it through the app slot', async ({ page }) => {

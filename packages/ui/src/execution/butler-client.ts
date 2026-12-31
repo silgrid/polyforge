@@ -30,14 +30,7 @@ export type ButlerView = { rows: ButlerRow[]; handoverThreshold: number } & Hand
 /** 0 leaves a line out. */
 export type HandoverLines = { auto: boolean; messages: number; megabytes: number };
 export type ButlerTicketRead = { running?: ButlerTicket; ended?: ButlerEnded };
-export type HandbookFactoryPart = 'common' | 'ticket';
-export type HandbookPart = 'ticketMemory' | HandbookFactoryPart;
-type FactoryHandbook = { text: string; modified: boolean; factoryUpdated: boolean };
-export type Handbook = {
-  ticketMemory: { text: string; updatedAt?: string };
-  common: FactoryHandbook;
-  ticket: FactoryHandbook;
-};
+export type Handbook = { ticketMemory: { text: string; updatedAt?: string } };
 
 const text = (value: unknown) => typeof value === 'string' && value ? value : undefined;
 const count = (value: unknown) => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
@@ -97,9 +90,6 @@ export const saveHandover = async (body: Partial<HandoverLines & { handoverThres
 export async function readHandbook(cell: string, project: string, signal?: AbortSignal): Promise<Handbook> {
   return await hostJson(`/api/butler/handbook?${new URLSearchParams({ cell, project })}`, { signal }) as Handbook;
 }
-export async function saveHandbook(cell: string, project: string, part: HandbookPart, body: string): Promise<Handbook> {
-  return await hostJson('/api/butler/handbook', { method: 'PUT', body: { cell, project, part, text: body } }) as Handbook;
-}
-export async function restoreHandbook(cell: string, project: string, part: HandbookFactoryPart): Promise<Handbook> {
-  return await hostJson('/api/butler/handbook/restore', { method: 'POST', body: { cell, project, part } }) as Handbook;
+export async function saveHandbook(cell: string, project: string, body: string): Promise<Handbook> {
+  return await hostJson('/api/butler/handbook', { method: 'PUT', body: { cell, project, part: 'ticketMemory', text: body } }) as Handbook;
 }

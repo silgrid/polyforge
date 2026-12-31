@@ -20,10 +20,7 @@ pf submit <id> [--priority low|normal|high|urgent] [--models <harness>:<model>[:
 
 Run it in a session the user opened, in any of its forms: from a terminal or a
 script, a step, a ticket butler or a session another one started, `pf` refuses it
-before it changes anything, and says to use a session or the page. The session that
-submitted hears the end by one letter: done, not done, canceled, or not started. A
-`--session` claim, or a ticket canceled while still in line, sends none. A
-question in between goes to the owner alone, so do not wait or poll.
+before it changes anything, and says to use a session or the page.
 
 AIHub claims only a `ready` work item. A ticket waiting on the owner
 (`needs_owner`) that passes the checks below is moved to `ready` first (the
@@ -49,8 +46,8 @@ list for this work item. Each candidate names its harness; separate the
 candidates with commas. A per-step ticket overlay takes precedence; without
 one, `--models` beats step models, which beat the host default chain
 (`host.default_models` in `config.toml`). Step models, step settings and
-butler settings are this host's own for each project
-(Settings › AIHub › 项目); the step ones are frozen on claim.
+the note and models of the agent that runs the workflow are this host's own for each project
+(the 工作流 page › 「按项目单独设置」); the step ones are frozen on claim.
 
 The session that submitted the ticket gets one letter when it ends — done,
 failed or canceled while it ran — or when it could not start; none for a

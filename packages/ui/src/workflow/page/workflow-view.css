@@ -17,7 +17,22 @@
 .wf-page .wf-steps th.wf-step-short, .wf-page .wf-steps td.wf-step-short { white-space: nowrap; overflow-wrap: normal; word-break: normal; }
 .wf-page .wf-steps th.wf-step-short code, .wf-page .wf-steps td.wf-step-short code { white-space: nowrap; word-break: keep-all; }
 .wf-page .wf-steps th.wf-step-wide, .wf-page .wf-steps td.wf-step-wide { min-width: 12em; overflow-wrap: anywhere; }
-.wf-page .wf-project-link { align-self: start; padding: 0; border: 0; background: none; color: var(--blue); font: inherit; font-size: calc(12px * var(--pf-ui-scale, 1)); cursor: pointer; white-space: nowrap; }
-.wf-page .wf-project-choices { display: grid; gap: 6px; }
+.wf-page .wf-agent { min-width: 0; overflow: clip; border: var(--hair) solid var(--line-box); border-radius: var(--r12); }
+.wf-page .wf-agent > * { margin: 0; padding: 12px 16px; border: 0; border-radius: 0; }
+.wf-page .wf-agent > * + * { border-top: var(--hair) solid var(--line); }
+.wf-page .wf-agent > h2 { color: var(--text); }
+.wf-page .wf-agent > .wf-own-set { padding: 0; }
+.wf-page .wf-own-set :is(p, h3) { margin: 0; color: inherit; font-size: inherit; font-weight: inherit; }
+.wf-page .wf-own-steps { display: grid; gap: 8px; }
+.wf-page .wf-own-set:not([data-phone]) .pf-set-under > .pf-set-block { padding-inline-start: 32px; }
+.wf-page[data-phone] .wf-agent > :not(.wf-own-set), .wf-page[data-phone] .wf-own-set :is(.pf-set-row, .pf-set-under .pf-set-row) { padding-inline: 12px; }
+.wf-page[data-phone] .wf-own-set .pf-fold > .pf-set-row:has(> button.pf-fold-name) { padding-inline-end: 40px; }
+.wf-page .wf-own-set .pf-set-block > .pf-inline-group { padding: 0; }
+.wf-page .wf-own-set .pf-set-row:has([data-follow]) { flex-wrap: wrap; gap: 0 16px; }
+.wf-page .wf-own-set .pf-set-row:has([data-follow]) > .pf-set-row-label { flex: 0 1 auto; max-width: 100%; }
+.wf-page .wf-own-set :is(.wf-own-model, .pf-project-step) + *, .wf-page .wf-own-set .pf-set-block + :is(.wf-own-model, .pf-project-step) { border-top: var(--hair) solid var(--line); }
+.wf-own-gone { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.wf-own-gone-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; color: var(--muted);
+  font-size: calc(12px * var(--pf-ui-scale, 1)); min-width: 0; overflow-wrap: anywhere; }
 /* On a phone the detail takes the page head's place, like a ticket. */
 html[data-handheld] .wf-page .wf-head:has(+ .wf-layout.has-selection) { display: none; }

@@ -1,7 +1,6 @@
 import { ConfigProvider } from './ConfigSections.tsx';
 import { clientApp } from '../client-workstations.ts';
 import { call } from '@polyforge/ui/kit/browser';
-import { StepStrip, stepUsesSession } from '@polyforge/ui/workflow';
 import { WorkspaceAddPage } from '@polyforge/ui/workspace';
 import { ButlerHandbook } from '@polyforge/ui/execution';
 import { SettingsView } from '../SettingsView.tsx';
@@ -21,8 +20,7 @@ export function SettingsPageView({ state, debugPanel }: { state: ReturnType<type
   const { onRefreshSettings } = workstationSettings;
   return <ConfigProvider settings={workstationSettings}>
     <SettingsView {...workstationSettings} open={Boolean(settings)} harnessSetup={harnessSetup}
-      renderLaneGraph={props => <StepStrip {...props} />} renderHandbook={props => <ButlerHandbook {...props} />}
-      stepUsesSession={stepUsesSession}
+      renderHandbook={props => <ButlerHandbook {...props} />}
       onAddCell={connection && workstationSettings.onAddCell && (async input => {
         await workstationSettings.onAddCell?.(input);
         usersAccess.refresh();

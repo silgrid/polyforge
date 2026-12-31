@@ -22,7 +22,7 @@ html:has(> body > #root > .app-shell > .pf-settings[open]) { overflow: hidden; }
 .pf-settings *, .pf-settings *::before, .pf-settings *::after { box-sizing: border-box; }
 .pf-settings :where(h2, h3, h4, p, dl) { margin: 0; }
 .pf-settings :where(h2, h3, h4, legend) { font-size: inherit; font-weight: var(--pf-ui-medium); }
-.pf-settings :where(button, input, select) { font: inherit; color: inherit; }
+:is(.pf-settings, .wf-own-set) :where(button, input, select) { font: inherit; color: inherit; }
 .pf-settings :where(input:not([type='radio'], [type='checkbox']), select) {
   min-width: 0;
   min-height: calc(30px * var(--pf-ui-scale, 1));
@@ -78,7 +78,7 @@ html:has(> body > #root > .app-shell > .pf-settings[open]) { overflow: hidden; }
   background: var(--blue-bg); color: var(--blue);
 }
 .pf-settings-content { overflow: auto; padding: 14px 20px 18px; scrollbar-gutter: stable; overscroll-behavior: contain; background: var(--canvas); }
-.pf-settings-muted, .pf-settings-empty, .pf-settings small, .pf-settings-page-head p { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.pf-settings-muted, .pf-settings-empty, :is(.pf-settings, .wf-own-set) small, .pf-settings-page-head p { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .pf-settings .pf-settings-empty { padding: 6px 0; }
 .pf-settings-error { color: var(--red); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .pf-settings-error, .pf-settings-account > p:not(:empty) { margin-block: 4px; }
@@ -378,29 +378,29 @@ html:has(> body > #root > .app-shell > .pf-settings[open]) { overflow: hidden; }
 .pf-settings[data-theme='dark']:where([data-phone]) .pf-settings-categories button { border-color: var(--line-soft); background: #262629; }
 .pf-settings[data-theme='dark'][data-phone] .pf-settings-categories:not([hidden]) { background: var(--canvas); }
 .pf-settings[data-theme='dark'] .pf-set-card :where(input:not([type='checkbox'], [type='radio'], [type='range']), textarea) { background-color: #1e1e20; }
-.pf-settings .pf-set-row { display: flex; align-items: center; gap: 16px; min-height: 46px; padding: 7px 16px; }
-.pf-settings .pf-set-row + .pf-set-row,
-.pf-settings .pf-set-row + .pf-set-block,
-.pf-settings .pf-set-block:not([hidden]) ~ .pf-set-row,
-.pf-settings .pf-set-block:not([hidden]) ~ .pf-set-block,
+:is(.pf-settings, .wf-own-set) .pf-set-row { display: flex; align-items: center; gap: 16px; min-height: 46px; padding: 7px 16px; }
+:is(.pf-settings, .wf-own-set) .pf-set-row + .pf-set-row,
+:is(.pf-settings, .wf-own-set) .pf-set-row + .pf-set-block,
+:is(.pf-settings, .wf-own-set) .pf-set-block:not([hidden]) ~ .pf-set-row,
+:is(.pf-settings, .wf-own-set) .pf-set-block:not([hidden]) ~ .pf-set-block,
 .pf-settings .pf-settings-pi-authorizations + .pf-set-block,
 .pf-settings .pf-set-block + .pf-settings-pi-authorization > .pf-set-row,
 .pf-settings .pf-settings-pi-authorization + .pf-settings-pi-authorization > .pf-set-row {
   border-top: var(--hair) solid var(--line);
 }
-.pf-settings .pf-inline-group:not([data-adding]):has(> .pf-set-row) { gap: 0; padding: 0; }
-.pf-settings:not([data-phone]) .pf-set-row + .pf-inline-group:not([data-adding]):has(> .pf-set-row) > .pf-set-row:first-child,
-.pf-settings:not([data-phone]) .pf-inline-group:not([data-adding]):has(> .pf-set-row) + .pf-set-row {
+:is(.pf-settings, .wf-own-set) .pf-inline-group:not([data-adding]):has(> .pf-set-row) { gap: 0; padding: 0; }
+:is(.pf-settings, .wf-own-set):not([data-phone]) .pf-set-row + .pf-inline-group:not([data-adding]):has(> .pf-set-row) > .pf-set-row:first-child,
+:is(.pf-settings, .wf-own-set):not([data-phone]) .pf-inline-group:not([data-adding]):has(> .pf-set-row) + .pf-set-row {
   border-top: var(--hair) solid var(--line);
 }
-.pf-settings .pf-set-block .pf-set-row { padding-inline: 0; }
-.pf-settings .pf-inline-group:not([data-adding]):has(> .pf-set-row) > .pf-inline-group-foot { padding: 0 16px 8px; }
-.pf-settings[data-phone] .pf-inline-group:not([data-adding]):has(> .pf-set-row) > .pf-inline-group-foot { padding: 0 12px 8px; }
-.pf-settings .pf-set-block .pf-inline-group:not([data-adding]):has(> .pf-set-row) > .pf-inline-group-foot { padding-inline: 0; }
-.pf-settings .pf-set-row-label { display: flex; align-items: center; gap: 6px; flex: 1 1 auto; min-width: 0; }
-.pf-settings .pf-set-row-label > label,
-.pf-settings .pf-set-row-label > span { min-width: 0; }
-.pf-settings .pf-set-row-control {
+:is(.pf-settings, .wf-own-set) .pf-set-block .pf-set-row { padding-inline: 0; }
+:is(.pf-settings, .wf-own-set) .pf-inline-group:not([data-adding]):has(> .pf-set-row) > .pf-inline-group-foot { padding: 0 16px 8px; }
+:is(.pf-settings, .wf-own-set)[data-phone] .pf-inline-group:not([data-adding]):has(> .pf-set-row) > .pf-inline-group-foot { padding: 0 12px 8px; }
+:is(.pf-settings, .wf-own-set) .pf-set-block .pf-inline-group:not([data-adding]):has(> .pf-set-row) > .pf-inline-group-foot { padding-inline: 0; }
+:is(.pf-settings, .wf-own-set) .pf-set-row-label { display: flex; align-items: center; gap: 6px; flex: 1 1 auto; min-width: 0; }
+:is(.pf-settings, .wf-own-set) .pf-set-row-label > label,
+:is(.pf-settings, .wf-own-set) .pf-set-row-label > span { min-width: 0; }
+:is(.pf-settings, .wf-own-set) .pf-set-row-control {
   display: flex;
   flex: none;
   flex-wrap: wrap;
@@ -411,18 +411,18 @@ html:has(> body > #root > .app-shell > .pf-settings[open]) { overflow: hidden; }
   max-width: 60%;
   text-align: end;
 }
-.pf-settings .pf-set-row-label + .pf-set-row-control:has(> :where(.pf-set-value, code, strong, span:not([class]))) { flex: 0 1 auto; max-width: none; margin-inline-start: auto; }
-.pf-settings .pf-set-row-label:has(+ .pf-set-row-control > :where(.pf-set-value, code, strong, span:not([class]))) { flex-shrink: 0; max-width: 60%; }
-.pf-settings .pf-set-row-control > :is(input, select, textarea) { max-width: 100%; }
-.pf-settings .pf-set-row-error {
+:is(.pf-settings, .wf-own-set) .pf-set-row-label + .pf-set-row-control:has(> :where(.pf-set-value, code, strong, span:not([class]))) { flex: 0 1 auto; max-width: none; margin-inline-start: auto; }
+:is(.pf-settings, .wf-own-set) .pf-set-row-label:has(+ .pf-set-row-control > :where(.pf-set-value, code, strong, span:not([class]))) { flex-shrink: 0; max-width: 60%; }
+:is(.pf-settings, .wf-own-set) .pf-set-row-control > :is(input, select, textarea) { max-width: 100%; }
+:is(.pf-settings, .wf-own-set) .pf-set-row-error {
   flex-basis: 100%;
   margin: 0;
   color: var(--red);
   font-size: calc(12px * var(--pf-ui-scale, 1));
   text-align: end;
 }
-.pf-settings .pf-set-block { padding: 12px 16px; }
-.pf-settings .pf-set-value { color: var(--muted); overflow-wrap: anywhere; word-break: keep-all; }
+:is(.pf-settings, .wf-own-set) .pf-set-block { padding: 12px 16px; }
+:is(.pf-settings, .wf-own-set) .pf-set-value { color: var(--muted); overflow-wrap: anywhere; word-break: keep-all; }
 .pf-settings .pf-set-pair { display: flex; align-items: center; gap: 8px; color: var(--muted); }
 .pf-settings .pf-set-mono { font-family: var(--pf-font-mono); font-size: calc(12.5px * var(--pf-ui-scale, 1)); }
 .pf-settings .pf-set-input {
@@ -437,19 +437,19 @@ html:has(> body > #root > .app-shell > .pf-settings[open]) { overflow: hidden; }
   color: var(--text);
 }
 .pf-settings .pf-set-input::placeholder { color: var(--muted); }
-.pf-settings .pf-set-row-control .pf-inline-input { width: 260px; max-width: 100%; }
-.pf-settings .pf-set-row-control .pf-inline-select { width: 260px; max-width: 100%; }
-.pf-settings .pf-set-row-control .pf-inline[data-readonly] :is(.pf-inline-input, .pf-inline-select) {
+:is(.pf-settings, .wf-own-set) .pf-set-row-control .pf-inline-input { width: 260px; max-width: 100%; }
+:is(.pf-settings, .wf-own-set) .pf-set-row-control .pf-inline-select { width: 260px; max-width: 100%; }
+:is(.pf-settings, .wf-own-set) .pf-set-row-control .pf-inline[data-readonly] :is(.pf-inline-input, .pf-inline-select) {
   width: auto;
   padding-right: 0;
   text-align: right;
 }
-.pf-settings[data-phone] .pf-set-row-control .pf-inline-input,
-.pf-settings[data-phone] .pf-set-row-control .pf-inline-select { width: 180px; }
+:is(.pf-settings, .wf-own-set)[data-phone] .pf-set-row-control .pf-inline-input,
+:is(.pf-settings, .wf-own-set)[data-phone] .pf-set-row-control .pf-inline-select { width: 180px; }
 .pf-settings .pf-set-row-control :is(.pf-set-number, .pf-inline-input[inputmode='numeric'], .pf-inline-input[inputmode='decimal']) { width: 96px; text-align: right; }
 .pf-settings[data-phone] .pf-set-row-control :is(.pf-set-number, .pf-inline-input[inputmode='numeric'], .pf-inline-input[inputmode='decimal']) { width: 96px; }
 .pf-settings .pf-terminal-themes-block { display: grid; gap: 8px; }
-.pf-settings .pf-set-row-control .pf-set-select {
+:is(.pf-settings, .wf-own-set) .pf-set-row-control .pf-set-select {
   max-width: 100%;
   min-height: calc(30px * var(--pf-ui-scale, 1));
   border: var(--hair) solid var(--line);
@@ -458,15 +458,15 @@ html:has(> body > #root > .app-shell > .pf-settings[open]) { overflow: hidden; }
   box-shadow: none;
   color: var(--text);
 }
-.pf-settings .pf-set-link {
+:is(.pf-settings, .wf-own-set) .pf-set-link {
   padding: 0;
   border: 0;
   background: none;
   color: var(--blue);
   font: inherit;
 }
-.pf-settings .pf-set-link:has(> .pf-settings-icon) { display: inline-flex; align-items: center; gap: 6px; }
-.pf-settings .pf-set-link:hover:not(:disabled) { background: none; color: var(--blue-hover); }
+:is(.pf-settings, .wf-own-set) .pf-set-link:has(> .pf-settings-icon) { display: inline-flex; align-items: center; gap: 6px; }
+:is(.pf-settings, .wf-own-set) .pf-set-link:hover:not(:disabled) { background: none; color: var(--blue-hover); }
 
 .pf-settings .pf-set-tip { position: relative; display: inline-flex; align-items: center; flex: none; }
 .pf-settings .pf-set-tip-button {
@@ -534,14 +534,14 @@ html:has(> body > #root > .app-shell > .pf-settings[open]) { overflow: hidden; }
 .pf-settings .pf-set-advanced-changed { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 
 .pf-settings[data-phone] .pf-set-page { max-width: none; }
-.pf-settings[data-phone] .pf-set-row { gap: 10px; min-height: 44px; padding: 2px 12px; }
-.pf-settings[data-phone] .pf-set-block { padding: 12px; }
-.pf-settings[data-phone] .pf-set-row-control { gap: 6px; }
+:is(.pf-settings, .wf-own-set)[data-phone] .pf-set-row { gap: 10px; min-height: 44px; padding: 2px 12px; }
+:is(.pf-settings, .wf-own-set)[data-phone] .pf-set-block { padding: 12px; }
+:is(.pf-settings, .wf-own-set)[data-phone] .pf-set-row-control { gap: 6px; }
 .pf-settings[data-phone] .pf-set-input { width: 180px; }
 .pf-settings[data-phone] .pf-set-tip-button { width: 44px; height: 44px; margin-block: -8px; }
 .pf-settings[data-phone] .pf-set-advanced > summary { min-height: 48px; padding: 0 12px; }
-.pf-settings[data-phone] .pf-set-link { min-height: 44px; }
-.pf-settings[data-phone] .pf-set-block .pf-set-row { padding-inline: 0; }
+:is(.pf-settings, .wf-own-set)[data-phone] .pf-set-link { min-height: 44px; }
+:is(.pf-settings, .wf-own-set)[data-phone] .pf-set-block .pf-set-row { padding-inline: 0; }
 
 .pf-settings:not([data-phone]) :is(.pf-settings-page, .pf-settings-notices) { width: 100%; max-width: 660px; margin-inline: auto; }
 .pf-settings:not([data-phone]) .pf-settings-content { padding: 20px 28px 28px; }

@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import type { ChangeEvent } from 'react';
-import { LANE_TRIAL_FILE, errorText, type LaneClient, type LaneCopyView, type LaneFiles, type LaneHeader, type LaneRead, type LaneTrial } from '@polyforge/contract';
+import type { ChangeEvent, ReactNode } from 'react';
+import { LANE_AGENT_FILE, LANE_TRIAL_FILE, errorText, type LaneClient, type LaneCopyView, type LaneFiles, type LaneHeader, type LaneRead, type LaneTrial } from '@polyforge/contract';
 import { formatLane, parseCopyHeader, parseHeader, splitLane } from '@polyforge/workflow/model';
 import { Button, Dialog, ErrorDetail, Field, SafeSessionMarkdown } from '../kit/components/index.ts';
 import { failedText } from '../kit/host-login.ts';
@@ -21,10 +21,11 @@ function replaceBody(md: string, body: string) {
 const laneConflict = (caught: unknown) => caught instanceof HttpError && caught.status === 409 && caught.payload.code === 'lane-conflict' && !runningConflict(caught);
 const laneBroken = (caught: unknown) => caught instanceof HttpError && caught.payload.code === 'lane-invalid';
 
-export function WorkflowCopyEditor({ client, copyId, busy, onDirty, onRunning, onSaved, onDiscarded, onAskTrial }: {
+export function WorkflowCopyEditor({ client, copyId, busy, onDirty, onRunning, onSaved, onDiscarded, onAskTrial, renderOwn }: {
   client: LaneClient; copyId: string; busy: boolean;
   onDirty?: (dirty: boolean) => void; onRunning?: () => void;
   onSaved?: (read: LaneRead) => void; onDiscarded?: () => void; onAskTrial?: (trial: LaneTrial) => void;
+  renderOwn?: (files: LaneFiles, edit: (path: string, content: string) => void, locked: boolean) => ReactNode;
 }) {
   const [copy, setCopy] = useState<LaneCopyView>();
   const [files, setFiles] = useState<LaneFiles>({});
@@ -182,8 +183,8 @@ export function WorkflowCopyEditor({ client, copyId, busy, onDirty, onRunning, o
       let before: ContentDiff | undefined;
       const formal = copyRef.current?.lastSavedName;
       const read = formal ? await client.read(formal).catch(caught => { if (laneBroken(caught)) return undefined; throw caught; }) : undefined;
-      if (read) { before = { name: read.header.lane, summary: read.header.summary, header: read.header, body: laneBodyText(read.files['LANE.md'] ?? ''), files: { ...briefFiles(read.files), ...(read.trial !== undefined && { [LANE_TRIAL_FILE]: read.trial }) } }; }
-      const after: ContentDiff = { name: header.lane, summary: header.summary, header, body: laneBodyText(local['LANE.md'] ?? ''), files: briefFiles(local) };
+      if (read) { before = { name: read.header.lane, summary: read.header.summary, header: read.header, body: laneBodyText(read.files['LANE.md'] ?? ''), agent: read.files[LANE_AGENT_FILE], files: { ...briefFiles(read.files), ...(read.trial !== undefined && { [LANE_TRIAL_FILE]: read.trial }) } }; }
+      const after: ContentDiff = { name: header.lane, summary: header.summary, header, body: laneBodyText(local['LANE.md'] ?? ''), agent: local[LANE_AGENT_FILE], files: briefFiles(local) };
       setSaveInfo({ name: header.lane, formal: Boolean(formal), ...(before ? { diff: diffContent(before, after) } : {}) });
       setSaveOpen(true);
     } catch (caught) {
@@ -234,7 +235,7 @@ export function WorkflowCopyEditor({ client, copyId, busy, onDirty, onRunning, o
   const laneMd = files['LANE.md'] ?? '';
   const liveHeader = headerOf(laneMd), header = liveHeader ?? headerDraft.current ?? copy.header;
   const steps = header?.steps ?? [], noSteps = !invalidHeader && !steps.length;
-  const paths = Object.keys(files).sort((a, b) => a === 'LANE.md' ? -1 : b === 'LANE.md' ? 1 : a.localeCompare(b));
+  const paths = Object.keys(files).filter(path => path !== LANE_AGENT_FILE).sort((a, b) => a === 'LANE.md' ? -1 : b === 'LANE.md' ? 1 : a.localeCompare(b));
   const markdown = active.endsWith('.md');
   const locked = busy || saving || discardBusy || Boolean(conflict);
   const onFileInput = (path: string) => (event: ChangeEvent<HTMLTextAreaElement | HTMLInputElement>) => edit(path, event.target.value);
@@ -315,6 +316,8 @@ export function WorkflowCopyEditor({ client, copyId, busy, onDirty, onRunning, o
         <div className="wf-markdown"><SafeSessionMarkdown text={files[active] ?? ''}/></div>
       </>}
     </section>}
+
+    {renderOwn?.(files, edit, locked)}
 
     {saveOpen && saveInfo && <Dialog title={`保存 ${saveInfo.name}？`} size="medium" onClose={() => { if (!saving) setSaveOpen(false); }}
       footer={<>

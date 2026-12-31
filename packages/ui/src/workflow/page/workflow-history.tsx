@@ -1,20 +1,22 @@
 import { useEffect, useRef, useState } from 'react';
-import { errorText, type LaneClient, type LaneCopySummary, type LaneEntry, type LaneRead, type LaneVersionContentView, type LaneVersionView } from '@polyforge/contract';
+import { LANE_AGENT_FILE, errorText, type LaneClient, type LaneCopySummary, type LaneEntry, type LaneRead, type LaneVersionContentView, type LaneVersionView } from '@polyforge/contract';
 import { briefFiles, diffContent, laneBody, latestVersionRows, runText, shortHash, versionText, type ContentDiff } from '../index.ts';
 import { failedText } from '@polyforge/ui/kit/browser';
 import { Button, Dialog, ErrorDetail, SafeSessionMarkdown } from '@polyforge/ui/kit/components';
+import { WorkflowAgent } from './workflow-agent.tsx';
+import type { OwnSettings } from './workflow-projects.tsx';
 import type { WorkflowEditorPlace } from './workflow-editor.tsx';
 
 type ContentState = { loading?: true; content?: LaneVersionContentView; error?: string };
 type VersionsState = { loading: boolean; rows: LaneVersionView[]; error?: string };
 const contentDiff = (content: LaneVersionContentView | LaneRead): ContentDiff => ({
   name: content.header.lane, summary: content.header.summary, header: content.header,
-  body: laneBody(content.files), files: briefFiles(content.files),
+  body: laneBody(content.files), agent: content.files[LANE_AGENT_FILE], files: briefFiles(content.files),
 });
 
-export function WorkflowHistory({ client, entry, current, copies, copiesLoading, copiesUnknown, readOnly, onEditCopy }: {
+export function WorkflowHistory({ client, entry, current, copies, copiesLoading, copiesUnknown, readOnly, settings, onEditCopy }: {
   client: LaneClient; entry: LaneEntry; current?: LaneRead; copies: readonly LaneCopySummary[]; copiesLoading: boolean; copiesUnknown: boolean;
-  readOnly: boolean; onEditCopy: (place: WorkflowEditorPlace) => void;
+  readOnly: boolean; settings: OwnSettings; onEditCopy: (place: WorkflowEditorPlace) => void;
 }) {
   const [tick, setTick] = useState(0);
   const [versions, setVersions] = useState<VersionsState>({ loading: true, rows: [] });
@@ -80,7 +82,7 @@ export function WorkflowHistory({ client, entry, current, copies, copiesLoading,
   const versionContent = state?.content;
   const currentDiff = current ? contentDiff(current) : undefined;
   const lines = selected?.mode === 'diff' && versionContent && currentDiff ? diffContent(contentDiff(versionContent), currentDiff) : undefined;
-  const briefs = versionContent ? Object.entries(versionContent.files).filter(([path]) => path !== 'LANE.md') : [];
+  const briefs = versionContent ? Object.entries(briefFiles(versionContent.files)) : [];
 
   return <section className="wf-history" aria-label="历史版本">
     <h2>历史版本</h2>
@@ -119,6 +121,7 @@ export function WorkflowHistory({ client, entry, current, copies, copiesLoading,
         <summary className="pf-disclosure"><code>{path}</code></summary>
         <div className="wf-markdown"><SafeSessionMarkdown text={text}/></div>
       </details>)}
+      <WorkflowAgent md={versionContent.files[LANE_AGENT_FILE]} settings={settings} />
     </section>}
     {selected?.mode === 'diff' && lines && <section className="wf-version-diff" aria-label="与当前对比">
       <h3>版本 {versionText(selected.label)} 与当前对比</h3>

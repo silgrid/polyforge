@@ -7,14 +7,6 @@ export interface StepSettings {
   skip?: boolean;
 }
 
-export interface FilingRule {
-  lane: string;
-  goal: string;
-  count: string[];
-  min: number;
-  every_minutes: number;
-}
-
 export interface AgentSettings {
   note?: string;
   models?: string[];
@@ -27,7 +19,6 @@ export interface WorkflowSettings {
 
 export interface ProjectSettings {
   memory_policy?: { record?: string[]; skip?: string[] };
-  butler?: { auto_run?: boolean; file?: FilingRule[]; ticket?: { models: string[] } };
   default_workflow?: string;
   workflows?: Record<string, WorkflowSettings>;
 }
@@ -123,7 +114,7 @@ export function configCandidateList(reason = 'Invalid config.toml'): ConfigCheck
   };
 }
 
-export function projectSettingsSchema(reason = 'Invalid config.toml'): ConfigSchema<Omit<ProjectSettings, 'butler'>> {
+export function projectSettingsSchema(reason = 'Invalid config.toml'): ConfigSchema<ProjectSettings> {
   const { text, nonblank, string, bool } = configChecks(reason);
   const models = configCandidateList(reason);
   const policy: ConfigCheck = (v, k) => {
@@ -164,7 +155,7 @@ export function defaultWorkflow(settings?: Pick<ProjectSettings, 'default_workfl
   return settings?.default_workflow ?? DEFAULT_WORKFLOW;
 }
 
-const parse = configFields<Omit<ProjectSettings, 'butler'>>(projectSettingsSchema('Invalid project settings'), [], 'Invalid project settings');
+const parse = configFields<ProjectSettings>(projectSettingsSchema('Invalid project settings'), [], 'Invalid project settings');
 
 export function parseProjectSettings(value: unknown, key = 'settings'): ProjectSettings {
   parse(value, key);

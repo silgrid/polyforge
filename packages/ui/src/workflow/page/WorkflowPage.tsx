@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import { errorText, type LaneClient, type LaneCopySummary, type LaneEntry, type LaneRead } from '@polyforge/contract';
+import { LANE_AGENT_FILE, errorText, type LaneClient, type LaneCopySummary, type LaneEntry, type LaneRead } from '@polyforge/contract';
 import { connectionLost, failedText, useNarrow, usePhone, useReadAgain } from '@polyforge/ui/kit/browser';
 import { Button, Dialog, EmptyState, ErrorDetail, Field, ListSearch, useScope, type ScopeActions, type ScopeWorkspaces } from '@polyforge/ui/kit/components';
 import { isBuiltin, pendingSave } from '../index.ts';
 import { improvementPrompt, trialPrompt } from './lane-analysis-client.ts';
 import { LaneAnalysisDialog } from './workflow-analysis.tsx';
+import { readAgent } from './workflow-agent.tsx';
+import { WorkflowProjects, type OwnSettings } from './workflow-projects.tsx';
 import { WorkflowDetail, entryVersion, type DetailState } from './workflow-detail.tsx';
 import { WorkflowEditor, type EnsureWorkflowSession, type RegisterUnsaved, type RenderWorkflowSession, type WorkflowEditorPlace } from './workflow-editor.tsx';
 import './workflow-view.css';
@@ -16,14 +18,14 @@ const copyKindText: Record<LaneCopySummary['kind'], string> = { new: '新建', e
 type EntryDialog = { kind: 'new' | 'clone'; source?: string; name: string; summary: string; error?: string; busy?: boolean };
 type Discard = { copy: LaneCopySummary; busy?: boolean; error?: string; conflict?: boolean };
 
-export function WorkflowPage({ lanes, workspaces, blocked, registerUnsaved, ensureSession, renderSession, addToDraft, sessionShare, onSessionShare, onOpenProjectSettings,
+export function WorkflowPage({ lanes, workspaces, blocked, registerUnsaved, ensureSession, renderSession, addToDraft, sessionShare, onSessionShare, settings,
   configure }: Pick<ScopeActions, 'configure'> & {
   lanes: LaneClient; workspaces: ScopeWorkspaces; blocked?: string;
   registerUnsaved: RegisterUnsaved;
   ensureSession?: EnsureWorkflowSession; renderSession?: RenderWorkflowSession;
   addToDraft?: (sessionId: string, text: string) => void;
   sessionShare?: number; onSessionShare?: (share: number) => void;
-  onOpenProjectSettings?: (target: { cell: string; project: string; workflow?: string }) => void;
+  settings: OwnSettings;
 }) {
   const scope = useScope(undefined, 'pair', workspaces);
   const client = blocked ? undefined : lanes;
@@ -45,24 +47,12 @@ export function WorkflowPage({ lanes, workspaces, blocked, registerUnsaved, ensu
   const [copies, setCopies] = useState<{ loading: boolean; items: LaneCopySummary[]; error?: string }>({ loading: false, items: [] });
   const [pageError, setPageError] = useState('');
   const [improving, setImproving] = useState(false);
-  const [choosingProject, setChoosingProject] = useState(false);
   const [resaveBusy, setResaveBusy] = useState('');
   const [discard, setDiscard] = useState<Discard>();
   const places = scope.options.flatMap(item => item.project ? [{ project: item.project, profile: item.profile, label: item.label }] : []);
   const selectedEntry = list.entries.find(entry => entry.name === selectedName);
-  const projectChoices = scope.options.flatMap(item => item.project ? [{ cell: item.profile, project: item.project, label: item.label }] : []);
-
-  function openProjectOverride() {
-    if (!onOpenProjectSettings || !projectChoices.length) return;
-    const workflow = selectedEntry?.name;
-    const target = (cell: string, project: string) => ({ cell, project, ...(workflow ? { workflow } : {}) });
-    if (projectChoices.length === 1) {
-      const only = projectChoices[0]!;
-      onOpenProjectSettings(target(only.cell, only.project));
-      return;
-    }
-    setChoosingProject(true);
-  }
+  const projects = selectedEntry && detail.read && <WorkflowProjects key={selectedEntry.name} name={selectedEntry.name} header={detail.read.header}
+    models={readAgent(detail.read.files[LANE_AGENT_FILE]).agent.models ?? settings.hostModels} lanes={list.entries} settings={settings} />;
 
   const showDrafts = !readOnly && (copies.items.length > 0 || Boolean(copies.error));
   const pendingIds = new Set(list.entries.filter(entry => entry.pending && entry.id).map(entry => entry.id!));
@@ -248,6 +238,7 @@ export function WorkflowPage({ lanes, workspaces, blocked, registerUnsaved, ensu
         : editing ? <WorkflowEditor key={editing.copyId} title={editing.title} copyId={editing.copyId}
               harness={editing.harness} sessionShare={sessionShare} onSessionShare={onSessionShare}
               registerUnsaved={registerUnsaved} ensureSession={ensureSession} renderSession={renderSession} client={client}
+              settings={settings} projects={editing.copyId === selectedEntry?.id && projects}
               onSaved={read => {
                 selectSaved(read);
                 closeEditor();
@@ -318,7 +309,7 @@ export function WorkflowPage({ lanes, workspaces, blocked, registerUnsaved, ensu
               </nav>
               {selectedEntry ? <WorkflowDetail entry={selectedEntry} detail={detail} readOnly={readOnly}
                 canAnalyze={places.length > 0} analyzeNote={'message' in scope.status ? scope.status.message : undefined} showBack={readOnly} client={client} copies={copies.items}
-                onProjectOverride={onOpenProjectSettings && projectChoices.length ? openProjectOverride : undefined}
+                settings={settings} projects={projects}
                 copiesLoading={copies.loading} copiesUnknown={Boolean(copies.error)} onEditCopy={place => openEditor(place.copyId, place.title)}
                 onBack={() => setSelectedName(undefined)}
                 onRetry={reread}
@@ -337,15 +328,6 @@ export function WorkflowPage({ lanes, workspaces, blocked, registerUnsaved, ensu
       {analysisName && places.length > 0 && <LaneAnalysisDialog lane={analysisName} places={places} readOnly={readOnly} client={client}
         onClose={() => setAnalysisName(undefined)}
         onImprove={!readOnly && ensureSession && addToDraft ? (_place, suggestions) => { void askInCopy(improvementPrompt(suggestions)); } : undefined}/>}
-      {choosingProject && <Dialog title="选择项目" size="small" onClose={() => setChoosingProject(false)}
-        footer={<Button onClick={() => setChoosingProject(false)}>取消</Button>}>
-        <div className="wf-project-choices">
-          {projectChoices.map(choice => <Button key={choice.cell + ':' + choice.project} onClick={() => {
-            setChoosingProject(false);
-            onOpenProjectSettings?.({ cell: choice.cell, project: choice.project, ...(selectedEntry?.name ? { workflow: selectedEntry.name } : {}) });
-          }}>{choice.label}</Button>)}
-        </div>
-      </Dialog>}
       {entryDialog && <Dialog title={entryDialog.kind === 'new' ? '新建工作流' : `克隆 ${entryDialog.source ?? ''}`}
         size="small" onClose={() => { if (!entryDialog.busy) setEntryDialog(undefined); }} onSubmit={() => void submitEntryDialog()}
         footer={<>

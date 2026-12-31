@@ -50,7 +50,8 @@ test('real station scenario: built-in and custom workflows, detail, and deleting
       import { pageLanes } from './src/renderer/lanes.ts';
       import { registerRefreshParticipant } from './src/renderer/refresh-check.ts';
       import { FixturePageState, useFixtureWorkspaces } from './test/fixture-workspaces.ts';
-      const Page = () => <WorkflowPage lanes={pageLanes} registerUnsaved={registerRefreshParticipant} workspaces={useFixtureWorkspaces()} />;
+      const Page = () => <WorkflowPage lanes={pageLanes} registerUnsaved={registerRefreshParticipant} workspaces={useFixtureWorkspaces()}
+        settings={{ catalogs: undefined, readProjects: async () => ({ cells: [] }) }} />;
       root.render(<FixturePageState><Page /></FixturePageState>);
     `) }); const nav = page.getByRole('navigation', { name: '工作流列表' });
     await expect(nav.getByRole('button', { name: /^alpha/ })).toBeVisible(); await nav.getByRole('button', { name: /^alpha/ }).click();

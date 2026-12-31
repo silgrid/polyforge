@@ -31,7 +31,7 @@ test('the operation inventory preserves the independent production matrix', () =
 test('doctor repairs point to the active config without changing the reported check names', () => {
   const repair = (name: string) => healthChecks.doctor.find(row => row.name === name)?.fix?.warn ?? '';
   assert.match(repair('daemon command path'), /command_path/);
-  assert.match(repair('workspace yaml'), /AIHub/);
+  assert.match(repair('workspace yaml'), /按项目单独设置/);
   for (const row of healthChecks.doctor) {
     for (const text of Object.values(row.fix ?? {})) assert.doesNotMatch(text, /pf (config|init)\b|\.polyforge\.yaml|cli\.toml/);
   }

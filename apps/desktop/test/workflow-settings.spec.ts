@@ -1,0 +1,707 @@
+// carries: packages/ui/src/workflow/**, packages/ui/src/kit/project-settings.ts, packages/ui/src/kit/settings/rows.css, packages/ui/src/models/model-chain.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/test/project-settings.ts, apps/desktop/test/fixture.mjs
+import { expect, test } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { signIn } from './page-fixture.ts';
+import { boundWork, resetProjects, seedProject, settingsPuts, workflowLane } from './project-settings.ts';
+
+test.use({ viewport: { width: 1280, height: 900 } });
+
+type Lanes = ReturnType<typeof workflowLane>[] | Record<string, unknown>[];
+type Open = { lanes?: Lanes; settings?: Record<string, unknown>; workspaces?: Record<string, unknown>; harnessCatalogs?: Record<string, unknown>; tiers?: unknown[] };
+const stepLanes = [workflowLane('develop', 'factory', [{ id: 'build', run: 'session' }])];
+const effortCatalogs = {
+  pi: [
+    { id: 'swift', name: 'Fast Model', provider: 'fixture', providerName: 'fixture', efforts: ['off', 'low', 'high'] },
+    { id: 'swift', name: 'Gateway Model', provider: 'gateway-fixture', providerName: 'gateway-fixture', efforts: ['off', 'low', 'high'] },
+    { id: 'plain', name: 'Plain Model', provider: 'fixture', providerName: 'fixture', efforts: ['off'] },
+    { id: 'unreported', name: 'Unreported Model', provider: 'fixture', providerName: 'fixture' },
+  ],
+  antigravity: [{ id: 'gemini-4-neon-low', name: 'Gemini 4 Neon Low', provider: 'antigravity', providerName: 'Antigravity' }],
+};
+const detail = (page: Page) => page.getByRole('region', { name: '工作流详情', exact: true });
+const own = (page: Page) => page.getByRole('region', { name: '按项目单独设置', exact: true });
+const projectOf = (page: Page, name = 'polyforge') => own(page).getByRole('group', { name, exact: true });
+const foldOf = (page: Page, name = 'polyforge') => projectOf(page, name).getByRole('button', { name: new RegExp(`^${name}`) });
+const note = (page: Page) => own(page).getByRole('textbox', { name: '补充说明', exact: true });
+const step = (page: Page, id: string) => own(page).getByRole('region', { name: `步骤 ${id}`, exact: true });
+const agentModels = (page: Page) => own(page).getByRole('group', { name: '智能体的模型', exact: true });
+
+const showFlow = async (page: Page, name = 'develop') => {
+  await page.getByRole('button', { name: '工作流', exact: true }).click();
+  await page.getByRole('navigation', { name: '工作流列表' }).getByRole('button', { name: new RegExp(`^${name}`) }).click();
+};
+
+async function openFlow(page: Page, { settings = {}, ...options }: Open = {}, name = 'develop') {
+  await resetProjects(page, undefined, { workspaces: boundWork, lanes: stepLanes, ...options });
+  expect((await seedProject(page, settings, 2)).ok()).toBe(true);
+  await signIn(page);
+  await showFlow(page, name);
+}
+
+async function addProject(page: Page, name = 'polyforge') {
+  await own(page).getByRole('button', { name: '给一个项目单独设置', exact: true }).click();
+  await own(page).getByRole('combobox', { name: '项目', exact: true }).selectOption({ label: name });
+  await own(page).getByRole('button', { name: '添加', exact: true }).click();
+}
+
+async function openOwn(page: Page, options: Open = {}) {
+  await openFlow(page, options);
+  await expect(own(page).getByRole('button', { name: /单独设置|^polyforge/ }).first()).toBeVisible();
+  if (await foldOf(page).count()) await foldOf(page).click(); else await addProject(page);
+  await expect(note(page)).toBeVisible();
+  return own(page);
+}
+
+async function openStep(page: Page, harnessCatalogs: Record<string, unknown> = effortCatalogs, build?: Record<string, unknown>, tiers?: unknown[]) {
+  await openOwn(page, { harnessCatalogs, ...(tiers ? { tiers } : {}), ...(build ? { settings: { workflows: { develop: { step: { build } } } } } : {}) });
+  return step(page, 'build');
+}
+
+async function openAgentModels(page: Page, harnessCatalogs: Record<string, unknown> | undefined, models: string[]) {
+  await openOwn(page, { ...(harnessCatalogs ? { harnessCatalogs } : {}), settings: { workflows: { develop: { agent: { models } } } } });
+  return agentModels(page);
+}
+
+const agentFile = '---\nmodels:\n  - pi:fixture/swift\naccess: look\n---\n先跑测试。';
+const teamLanes = () => [workflowLane('team', 'workspace', [{ id: 'build', run: 'session', brief: 'steps/build.md' }], undefined,
+  { 'steps/build.md': '照说明做。', 'AGENT.md': agentFile }), ...stepLanes];
+const startAgent = (page: Page) => page.getByRole('region', { name: '启动智能体', exact: true });
+const rowOf = (page: Page, text: string) => startAgent(page).locator('.pf-set-row').filter({ hasText: text });
+
+test('the start agent is changed in the edit page: the preview tells it alone, saving makes a version and the old one stays in the history', async ({ page }) => {
+  await openFlow(page, { lanes: teamLanes() }, 'team');
+  await expect(startAgent(page)).toContainText('先跑测试。');
+  await expect(rowOf(page, '模型')).toContainText('Fast Model · fixture');
+  await expect(rowOf(page, '权限')).toContainText('只看');
+  await expect(startAgent(page).getByRole('textbox')).toHaveCount(0);
+  await expect(detail(page).getByRole('region', { name: '步骤说明' })).not.toContainText('AGENT.md');
+
+  await detail(page).getByRole('button', { name: '编辑', exact: true }).click();
+  const files = page.getByRole('navigation', { name: '副本文件' });
+  await expect(files.getByRole('button')).toHaveText(['正文 · LANE.md', 'steps/build.md']);
+  const prompt = startAgent(page).getByRole('textbox', { name: '提示词', exact: true });
+  await expect(prompt).toHaveValue('先跑测试。');
+  expect((await prompt.boundingBox())!.y).toBeGreaterThan((await files.boundingBox())!.y);
+  await prompt.fill('先跑测试，');
+  await prompt.pressSequentially('再开工 。 ');
+  await expect(prompt).toHaveValue('先跑测试，再开工 。 ');
+  const access = startAgent(page).getByRole('combobox', { name: '权限', exact: true });
+  await expect(access.locator('option')).toHaveText(['全部放行（默认）', '只看']);
+  await expect(startAgent(page)).toContainText('「只看」只拦改文件的工具，命令里写的文件拦不住。');
+  await access.selectOption({ label: '全部放行（默认）' });
+  await startAgent(page).getByRole('button', { name: '添加模型', exact: true }).click();
+  await startAgent(page).getByRole('checkbox', { name: /^Gateway Model/ }).check();
+  await startAgent(page).getByRole('checkbox', { name: /^Gateway Model/ }).press('Enter');
+  await expect(startAgent(page).locator('.pf-settings-candidates > li')).toHaveCount(2);
+
+  await page.getByRole('button', { name: '保存', exact: true }).click();
+  const ask = page.getByRole('dialog', { name: '保存 team？' });
+  await expect(ask.getByRole('listitem')).toHaveText(['启动智能体的模型：pi:fixture/swift → pi:fixture/swift，再 pi:gateway-fixture/swift',
+    '启动智能体的权限：只看 → 全部放行（默认）', '启动智能体的提示词 第 1 行：先跑测试。 → 先跑测试，再开工 。']);
+  await ask.getByRole('button', { name: '确认保存', exact: true }).click();
+
+  await expect(detail(page).locator('.wf-detail-head')).toContainText('v2');
+  await expect(startAgent(page)).toContainText('先跑测试，再开工');
+  await expect(rowOf(page, '权限')).toContainText('全部放行（默认）');
+  const first = page.getByRole('region', { name: '历史版本' }).locator('[data-version="1"]');
+  await first.getByRole('button', { name: '查看内容' }).click();
+  const old = page.getByRole('region', { name: '版本内容' });
+  await expect(old.getByRole('region', { name: '启动智能体', exact: true })).toContainText('先跑测试。');
+  await expect(old).not.toContainText('AGENT.md');
+  await first.getByRole('button', { name: '与当前对比' }).click();
+  await expect(page.getByRole('region', { name: '与当前对比' })).toContainText('启动智能体的提示词 第 1 行');
+});
+
+test('a start agent that says nothing follows the host and is allowed all; a built-in workflow only shows it', async ({ page }) => {
+  await openFlow(page, { tiers: [{ id: 'default', name: 'default', candidates: ['pi:gateway-fixture/swift'] }] });
+  await expect(startAgent(page)).toContainText('没有另外写，只用内置手册。');
+  await expect(rowOf(page, '模型')).toContainText('跟随主机 · Gateway Model · gateway-fixture');
+  await expect(rowOf(page, '权限')).toContainText('全部放行（默认）');
+  await expect(startAgent(page).locator('textarea, select, button')).toHaveCount(0);
+  await expect(detail(page).getByRole('button', { name: '编辑', exact: true })).toHaveCount(0);
+  await expect(detail(page).getByRole('button', { name: '克隆并编辑', exact: true })).toBeVisible();
+});
+
+test('a project\'s own note, model and step settings are kept apart from other projects, other workflows and the workflow\'s version', async ({ page }) => {
+  const lanes = [workflowLane('develop', 'factory', [{ id: 'build', run: 'session' }], { audit: 'on' }), workflowLane('demo', 'workspace', [{ id: 'build', run: 'session' }])];
+  const other = { demo: { step: { build: { skip: true } }, agent: { note: '另一条' } } };
+  const puts = settingsPuts(page), bench = settingsPuts(page, 'workbench');
+  await openOwn(page, { lanes, settings: { default_workflow: 'demo', workflows: other } });
+  await expect(own(page)).toContainText('只存在这台主机上');
+  for (const text of ['下一次启动时生效', '新的运行', '手动重启它']) await expect(projectOf(page)).toContainText(text);
+  await note(page).fill('只改 packages/ui。\n先问我。');
+  await note(page).press('Enter');
+  await expect.poll(() => puts.length).toBe(1);
+  await agentModels(page).getByRole('button', { name: '单独设置', exact: true }).click();
+  await agentModels(page).getByRole('button', { name: '添加模型', exact: true }).click();
+  await agentModels(page).getByRole('checkbox', { name: /^Fast Model/ }).check();
+  await agentModels(page).getByRole('checkbox', { name: /^Fast Model/ }).press('Enter');
+  await expect.poll(() => puts.length).toBe(2);
+  await step(page, 'build').getByLabel('audit', { exact: true }).fill('off');
+  await step(page, 'build').getByLabel('audit', { exact: true }).press('Enter');
+  await expect.poll(() => puts.length).toBe(3);
+  await note(page).fill('只改 packages/ui。');
+  await note(page).press('Enter');
+  await expect.poll(() => puts.length).toBe(4);
+  expect(puts[3]).toEqual({ settings: { default_workflow: 'demo', workflows: { ...other, develop: {
+    agent: { note: '只改 packages/ui。', models: ['pi:fixture/swift'] }, step: { build: { params: { audit: 'off' } } } } } }, expected_rev: '5' });
+  expect(bench).toEqual([]);
+
+  await page.reload();
+  await showFlow(page);
+  await expect(foldOf(page)).toContainText('有补充说明 · Fast Model · fixture · 改了 build');
+  await expect(own(page)).toContainText('workbench 没单独设置，用默认的。');
+  await foldOf(page).click();
+  await expect(note(page)).toHaveValue('只改 packages/ui。');
+  await expect(step(page, 'build').getByLabel('audit', { exact: true })).toHaveValue('off');
+  await showFlow(page, 'demo');
+  await expect(foldOf(page)).toContainText('有补充说明 · 改了 build');
+  await foldOf(page).click();
+  await expect(note(page)).toHaveValue('另一条');
+  await expect(detail(page).locator('.wf-detail-head')).toContainText('v1');
+});
+
+test('no longer setting a project apart leaves what other workflows and other parts of it say', async ({ page }) => {
+  const kept = { memory_policy: { record: ['bug'] }, workflows: { demo: { agent: { note: '另一条' } } } };
+  const puts = settingsPuts(page);
+  await openOwn(page, { settings: { ...kept, workflows: { ...kept.workflows, develop: { agent: { note: '不要了' }, step: { build: { skip: true } } } } } });
+  await own(page).getByRole('button', { name: '不再单独设置 polyforge', exact: true }).click();
+  await expect.poll(() => puts).toEqual([{ settings: kept, expected_rev: '2' }]);
+  await expect(projectOf(page)).toHaveCount(0);
+  await expect(own(page)).toContainText('还没有项目单独设置，都用默认的。');
+});
+
+test('a project that no workspace binds can be set apart too', async ({ page }) => {
+  const puts = settingsPuts(page, 'workbench');
+  await openFlow(page, { workspaces: { list: [], cells: [], candidates: {} } });
+  await addProject(page, 'workbench');
+  await expect(foldOf(page, 'workbench')).toContainText('还没改什么');
+  await step(page, 'build').getByRole('switch', { name: '跳过', exact: true }).click();
+  await expect.poll(() => puts.map(put => put.settings)).toEqual([{ workflows: { develop: { step: { build: { skip: true } } } } }]);
+});
+
+test('settings of a workflow or step this host no longer has are listed below and deleted after a confirmation', async ({ page }) => {
+  const lanes = [workflowLane('develop', 'factory', [{ id: 'build', run: 'session' }]), workflowLane('demo', 'workspace', [{ id: 'build', run: 'session' }])];
+  const puts = settingsPuts(page);
+  await openFlow(page, { lanes, settings: { workflows: {
+    develop: { step: { build: { skip: true }, ghost: { skip: true } } }, gone: { agent: { note: '旧的' } } } } }, 'demo');
+  const gone = own(page).getByRole('list', { name: '本机不可用的设置', exact: true });
+  await expect(gone.getByRole('listitem')).toHaveText(['本机不可用：polyforge：gone']);
+  await showFlow(page);
+  await expect(gone.getByRole('listitem')).toHaveText(['本机不可用：polyforge：develop/ghost', '本机不可用：polyforge：gone']);
+  const remove = async (name: string) => {
+    await gone.getByRole('button', { name: `删除 ${name}`, exact: true }).click();
+    await page.getByRole('dialog', { name: `删除 ${name} 的单独设置？`, exact: true }).getByRole('button', { name: '删除', exact: true }).click();
+  };
+  await remove('polyforge：gone');
+  await expect.poll(() => puts.length).toBe(1);
+  await remove('polyforge：develop/ghost');
+  await expect(gone).toHaveCount(0);
+  expect(puts.map(put => put.settings)).toEqual([
+    { workflows: { develop: { step: { build: { skip: true }, ghost: { skip: true } } } } }, { workflows: { develop: { step: { build: { skip: true } } } } }]);
+});
+
+test('settings changed elsewhere meanwhile are read again and not overwritten', async ({ page }) => {
+  const puts = settingsPuts(page);
+  await openOwn(page, { settings: { workflows: { develop: { agent: { note: '我的' } } } } });
+  const theirs = { workflows: { develop: { agent: { note: '别人的' }, step: { build: { skip: true } } } } };
+  expect((await seedProject(page, theirs, 7)).ok()).toBe(true);
+  await agentModels(page).getByRole('button', { name: '单独设置', exact: true }).click();
+  await agentModels(page).getByRole('button', { name: '添加模型', exact: true }).click();
+  await agentModels(page).getByRole('checkbox', { name: /^Fast Model/ }).check();
+  await agentModels(page).getByRole('checkbox', { name: /^Fast Model/ }).press('Enter');
+  await expect(projectOf(page).getByRole('alert').filter({ hasText: '项目设置已被他人修改，已重新读取，请重试。' }).first()).toBeVisible();
+  await expect(note(page)).toHaveValue('别人的');
+  await expect(step(page, 'build').getByRole('switch', { name: '跳过', exact: true })).toBeChecked();
+  expect(puts.map(put => put.expected_rev)).toEqual(['2']);
+});
+
+test('a project whose settings have a problem says why and where, and opens its 概况', async ({ page }) => {
+  await openFlow(page, { settings: { old: 1 } });
+  await expect(projectOf(page)).toContainText('不认识的设置：old');
+  await expect(projectOf(page)).toContainText('/fixture/config/projects/default/polyforge.json');
+  await projectOf(page).getByRole('button', { name: '到概况里修 ›', exact: true }).click();
+  const settings = page.getByRole('dialog', { name: '设置', exact: true });
+  await expect(settings.getByRole('heading', { name: 'polyforge', exact: true })).toBeVisible();
+  await expect(settings.getByRole('tab', { name: '概况', exact: true })).toHaveAttribute('aria-selected', 'true');
+});
+
+test('step effort is saved, shown again and cleared', async ({ page }, info) => {
+  const puts = settingsPuts(page);
+  const build = await openStep(page, effortCatalogs, { models: ['pi:fixture/swift'] });
+  const row = build.locator('.pf-settings-candidates > li').first();
+  const effort = row.getByRole('button', { name: '选择 Effort', exact: true });
+  await expect(effort).toBeVisible();
+  await expect(effort).toHaveText('Effort 默认');
+  await effort.click();
+  await expect(page.getByRole('listbox').getByRole('option')).toHaveText([/^默认/, '关闭', '低', '高']);
+  await page.screenshot({ path: info.outputPath('K2-step-effort-menu.png') });
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('listbox')).toHaveCount(0);
+  await effort.click();
+  await page.getByRole('option', { name: '高', exact: true }).click();
+  await expect.poll(() => puts.length).toBe(1);
+  expect(puts[0]).toEqual({ settings: { workflows: { develop: { step: { build: { models: ['pi:fixture/swift:high'] } } } } }, expected_rev: '2' });
+  await expect(effort).toHaveText('Effort 高');
+  await page.reload();
+  await showFlow(page);
+  await foldOf(page).click();
+  const reopened = own(page).getByRole('region', { name: '步骤 build', exact: true });
+  const reopenedEffort = reopened.locator('.pf-settings-candidates > li').first().getByRole('button', { name: '选择 Effort', exact: true });
+  await expect(reopenedEffort).toHaveText('Effort 高');
+  await reopened.getByRole('button', { name: '添加模型', exact: true }).click();
+  const add = reopened.getByRole('group', { name: '添加模型', exact: true });
+  await expect(add.getByRole('checkbox', { name: /^Fast Model/ })).toHaveCount(0);
+  await add.getByRole('button', { name: '撤销修改' }).click();
+  await reopenedEffort.click();
+  await page.getByRole('option', { name: '默认', exact: true }).click();
+  await expect.poll(() => puts.length).toBe(2);
+  expect(puts[1]).toEqual({ settings: { workflows: { develop: { step: { build: { models: ['pi:fixture/swift'] } } } } }, expected_rev: '3' });
+  await expect(reopenedEffort).toHaveText('Effort 默认');
+});
+
+test('effort select follows the catalog and keeps an unread level', async ({ page }) => {
+  const puts = settingsPuts(page);
+  const chain = ['pi:fixture/swift', 'pi:fixture/plain', 'antigravity:gemini-4-neon-low', 'pi:fixture/unreported:high', 'claude:opus:max'];
+  const build = await openStep(page, effortCatalogs, { models: chain });
+  const rows = build.locator('.pf-settings-candidates > li');
+  await expect(rows).toHaveCount(5);
+  const rowOf = (text: RegExp) => rows.filter({ hasText: text });
+  const swift = rowOf(/Fast Model/);
+  const plain = rowOf(/Plain Model/);
+  const antigravity = rowOf(/Gemini 4 Neon Low/);
+  const unreported = rowOf(/Unreported Model/);
+  const claude = rowOf(/opus/);
+  await expect(swift.getByRole('button', { name: '选择 Effort', exact: true })).toHaveText('Effort 默认');
+  await expect(unreported.getByRole('button', { name: '选择 Effort', exact: true })).toHaveText('Effort 高');
+  await expect(plain.getByRole('button', { name: '选择 Effort', exact: true })).toHaveCount(0);
+  await expect(antigravity.getByRole('button', { name: '选择 Effort', exact: true })).toHaveCount(0);
+  await expect(claude.getByRole('button', { name: '选择 Effort', exact: true })).toHaveCount(0);
+  await expect(rows.locator('[data-picker="effort"]')).toHaveCount(2);
+  await expect(claude).toContainText('未在已配置的模型中');
+  await expect(claude).toContainText('思考 最高');
+  await unreported.getByRole('button', { name: '选择 Effort', exact: true }).click();
+  await expect(page.getByRole('listbox').getByRole('option')).toHaveText([/^默认/, /^高/]);
+  await page.keyboard.press('Escape');
+  await build.getByRole('button', { name: '调整候选顺序：Fast Model · fixture' }).press('End');
+  await expect.poll(() => puts.length).toBe(1);
+  const saved = (puts[0]!.settings as { workflows: { develop: { step: { build: { models: string[] } } } } }).workflows.develop.step.build.models;
+  expect(saved).toEqual(['pi:fixture/plain', 'antigravity:gemini-4-neon-low', 'pi:fixture/unreported:high', 'claude:opus:max', 'pi:fixture/swift']);
+  expect(puts[0]!.expected_rev).toBe('2');
+});
+
+test('effort by keyboard', async ({ page }) => {
+  const puts = settingsPuts(page);
+  const build = await openStep(page, effortCatalogs, { models: ['pi:fixture/swift'] });
+  const effort = build.locator('.pf-settings-candidates > li').first().getByRole('button', { name: '选择 Effort', exact: true });
+  await effort.focus();
+  await effort.press('Enter');
+  await expect(page.getByRole('listbox')).toBeVisible();
+  for (let press = 0; press < 4; press++) await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect.poll(() => puts.length).toBe(1);
+  expect(puts[0]).toEqual({ settings: { workflows: { develop: { step: { build: { models: ['pi:fixture/swift:high'] } } } } }, expected_rev: '2' });
+  await expect(effort).toBeFocused();
+  await expect(effort).toHaveText('Effort 高');
+  await effort.press('Enter');
+  await expect(page.getByRole('listbox')).toBeVisible();
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect.poll(() => puts.length).toBe(2);
+  expect(puts[1]).toEqual({ settings: { workflows: { develop: { step: { build: { models: ['pi:fixture/swift'] } } } } }, expected_rev: '3' });
+  await expect(effort).toBeFocused();
+  await expect(effort).toHaveText('Effort 默认');
+});
+
+test('a chain row switches harness without saving half a candidate and restores the saved row', async ({ page }) => {
+  const switchCatalogs = { pi: [{ id: 'swift', name: 'Fast Model', provider: 'fixture', providerName: 'fixture', efforts: ['off', 'low', 'high'] }],
+    claude: [{ id: 'opus', name: 'Opus', efforts: ['low', 'medium'] }], antigravity: [] };
+  const puts = settingsPuts(page);
+  const models = await openAgentModels(page, switchCatalogs, ['pi:fixture/swift:high']);
+  const row = models.locator('.pf-settings-candidates > li').first();
+  await row.getByRole('button', { name: '选择 Effort', exact: true }).click();
+  await page.getByRole('option', { name: /^高/ }).click();
+  await page.waitForTimeout(100);
+  expect(puts).toEqual([]);
+  await row.getByRole('button', { name: '选择 Harness', exact: true }).click();
+  const harnessOptions = page.getByRole('listbox').getByRole('option');
+  await expect(harnessOptions).toHaveText([/^Pi/, /^Claude Code/, /^Antigravity/, /^Codex/]);
+  const antigravity = harnessOptions.filter({ hasText: 'Antigravity' });
+  await expect(antigravity).toBeDisabled();
+  await expect(antigravity).toContainText('没有可选模型');
+  await page.keyboard.press('Escape');
+  await row.getByRole('button', { name: '选择 Harness', exact: true }).click();
+  await page.getByRole('option', { name: /^Claude Code/ }).click();
+  await expect(row.getByRole('button', { name: '选择模型', exact: true })).toHaveText('模型 —');
+  await expect(row).toContainText('选好模型后保存');
+  await expect(row.getByRole('button', { name: '选择 Effort', exact: true })).toHaveCount(0);
+  expect(puts).toEqual([]);
+  await row.getByRole('button', { name: '选择 Harness', exact: true }).click();
+  await page.getByRole('option', { name: /^Pi/ }).click();
+  await expect(row.getByRole('button', { name: '选择 Effort', exact: true })).toHaveText('Effort 高');
+  expect(puts).toEqual([]);
+  await row.getByRole('button', { name: '选择 Harness', exact: true }).click();
+  await page.getByRole('option', { name: /^Claude Code/ }).click();
+  await row.getByRole('button', { name: '选择模型', exact: true }).click();
+  await page.getByRole('option', { name: /^Opus/ }).click();
+  await expect.poll(() => puts.length).toBe(1);
+  expect(puts[0]).toEqual({ settings: { workflows: { develop: { agent: { models: ['claude:opus'] } } } }, expected_rev: '2' });
+  const changed = models.locator('.pf-settings-candidates > li').first();
+  await expect(changed.getByRole('button', { name: '选择模型', exact: true })).toHaveText('Opus');
+  const changedEffort = changed.getByRole('button', { name: '选择 Effort', exact: true });
+  await expect(changedEffort).toHaveText('Effort 默认');
+  await changedEffort.click();
+  await page.getByRole('option', { name: /^默认/ }).click();
+  await page.route('**/api/projects/default/polyforge/settings', route => route.request().method() === 'PUT'
+    ? route.fulfill({ status: 403, json: { error: '只有项目维护者或管理员能修改项目设置。' } }) : route.continue(), { times: 1 });
+  await changedEffort.click();
+  await page.getByRole('option', { name: /^低/ }).click();
+  await expect(changed.getByRole('alert')).toHaveText('只有项目维护者或管理员能修改项目设置。');
+  await expect(changedEffort).toHaveText('Effort 默认');
+  await expect(changedEffort).toBeFocused();
+  expect(puts.length).toBe(2);
+});
+
+test('a saved harness stays selectable when its catalog is unread and returns to its saved row', async ({ page }) => {
+  const catalogs = { pi: [{ id: 'swift', name: 'Fast Model', provider: 'fixture', providerName: 'fixture', efforts: ['off', 'low', 'high'] }], claude: [] };
+  const puts = settingsPuts(page);
+  const models = await openAgentModels(page, catalogs, ['claude:opus:max']);
+  const row = models.locator('.pf-settings-candidates > li').first();
+  await expect(row).toContainText('思考 最高');
+  await row.getByRole('button', { name: '选择 Harness', exact: true }).click();
+  const harnessOptions = page.getByRole('listbox').getByRole('option');
+  await expect(harnessOptions.filter({ hasText: 'Claude Code' })).toBeEnabled();
+  await page.getByRole('option', { name: /^Pi/ }).click();
+  await expect(row.getByRole('button', { name: '选择模型', exact: true })).toHaveText('模型 —');
+  await expect(row).toContainText('选好模型后保存');
+  await row.getByRole('button', { name: '选择 Harness', exact: true }).click();
+  const claudeOption = page.getByRole('listbox').getByRole('option').filter({ hasText: 'Claude Code' });
+  await expect(claudeOption).toBeEnabled();
+  await claudeOption.click();
+  await expect(row.getByRole('button', { name: '选择 Harness', exact: true })).toHaveText('Claude Code');
+  await expect(row).toContainText('思考 最高');
+  expect(puts).toEqual([]);
+});
+
+test('clearing an effort falls back to the model picker and keeps later reorder focus', async ({ page }) => {
+  const puts = settingsPuts(page);
+  const build = await openStep(page, effortCatalogs, { models: ['pi:fixture/unreported:high', 'pi:fixture/swift'] });
+  const rows = build.locator('.pf-settings-candidates > li');
+  const unreported = rows.filter({ hasText: 'Unreported Model' });
+  await unreported.getByRole('button', { name: '选择 Effort', exact: true }).click();
+  await page.getByRole('listbox').getByRole('option', { name: /^默认/ }).click();
+  await expect.poll(() => puts.length).toBe(1);
+  await expect(unreported.getByRole('button', { name: '选择 Effort', exact: true })).toHaveCount(0);
+  await expect(unreported.getByRole('button', { name: '选择模型', exact: true })).toBeFocused();
+  const handle = build.getByRole('button', { name: '调整候选顺序：Fast Model · fixture' });
+  await handle.focus();
+  await handle.press('Home');
+  await expect.poll(() => puts.length).toBe(2);
+  await expect(handle).toBeFocused();
+});
+
+test('old rows with the same model and different efforts stay separate until removed', async ({ page }) => {
+  const puts = settingsPuts(page);
+  const models = await openAgentModels(page, effortCatalogs, ['pi:fixture/swift:high', 'pi:fixture/swift:low']);
+  const rows = models.locator('.pf-settings-candidates > li');
+  await expect(rows).toHaveCount(2);
+  await expect(rows.nth(0).getByRole('button', { name: '选择 Effort', exact: true })).toHaveText('Effort 高');
+  await expect(rows.nth(1).getByRole('button', { name: '选择 Effort', exact: true })).toHaveText('Effort 低');
+  await rows.nth(1).getByRole('button', { name: '调整候选顺序：Fast Model · fixture · 思考 低' }).press('Home');
+  await expect.poll(() => puts.length).toBe(1);
+  expect(puts[0]).toEqual({ settings: { workflows: { develop: { agent: { models: ['pi:fixture/swift:low', 'pi:fixture/swift:high'] } } } }, expected_rev: '2' });
+  await rows.nth(1).getByRole('button', { name: '删除 Fast Model · fixture · 思考 高' }).click();
+  await page.getByRole('dialog', { name: '从智能体的模型里删除？' }).getByRole('button', { name: '删除', exact: true }).click();
+  await expect.poll(() => puts.length).toBe(2);
+  expect(puts[1]).toEqual({ settings: { workflows: { develop: { agent: { models: ['pi:fixture/swift:low'] } } } }, expected_rev: '3' });
+});
+
+test('an unreadable catalog keeps a stored effort as text without a dropdown', async ({ page }) => {
+  await page.route('**/api/settings', async route => {
+    const response = await route.fetch();
+    const { harnessCatalogs: _unread, ...rest } = await response.json();
+    await route.fulfill({ response, json: rest });
+  });
+  const row = (await openAgentModels(page, undefined, ['pi:fixture/swift:high'])).locator('.pf-settings-candidates > li').first();
+  await expect(row).toContainText('思考 高');
+  await expect(row).toContainText('未在已配置的模型中');
+  await expect(row.getByRole('button', { name: '选择 Effort', exact: true })).toHaveCount(0);
+});
+
+test('a step chain follows the host default, copies it on 单独设置, and deletes the key on 改回跟随主机', async ({ page }) => {
+  const puts = settingsPuts(page);
+  const build = await openStep(page, effortCatalogs, undefined, [{ id: 'default', name: 'default', candidates: ['pi:gateway-fixture/swift'] }]);
+  await expect(build.locator('[data-follow]')).toHaveText('跟随主机 · Gateway Model · gateway-fixture');
+  await build.getByRole('button', { name: '单独设置', exact: true }).click();
+  await expect.poll(() => puts.length).toBe(1);
+  expect(puts[0]).toEqual({ settings: { workflows: { develop: { step: { build: {
+    models: ['pi:gateway-fixture/swift'] } } } } }, expected_rev: '2' });
+  await expect(build.locator('.pf-settings-candidates > li').first()).toContainText('Gateway Model');
+  await build.getByRole('button', { name: '改回跟随主机', exact: true }).click();
+  await expect.poll(() => puts.length).toBe(2);
+  expect(puts[1]).toEqual({ settings: {}, expected_rev: '3' });
+  await expect(build.locator('[data-follow]')).toHaveText('跟随主机 · Gateway Model · gateway-fixture');
+});
+
+test('a stored empty chain says what no model means instead of looking like follow', async ({ page }) => {
+  const build = await openStep(page, effortCatalogs, { models: [] }, [{ id: 'default', name: 'default', candidates: ['pi:gateway-fixture/swift'] }]);
+  await expect(build.getByText('没有模型：直接用 Pi 默认模型，不跟随主机。')).toBeVisible();
+  await expect(build.locator('[data-follow]')).toHaveCount(0);
+  await expect(build.getByRole('button', { name: '改回跟随主机', exact: true })).toBeVisible();
+});
+
+test('expanding an empty host default chain on a step adds a model and removing the last one returns to follow with the key deleted', async ({ page }) => {
+  const puts = settingsPuts(page);
+  const build = await openStep(page, effortCatalogs, undefined, [{ id: 'default', name: 'default', candidates: [] }]);
+  await expect(build.locator('[data-follow]')).toHaveText('跟随主机 · Pi 默认模型');
+  await build.getByRole('button', { name: '单独设置', exact: true }).click();
+  await expect(build.getByText('还没选模型，现在仍跟随主机。')).toBeVisible();
+  await expect(build.getByText(/^没有模型/)).toHaveCount(0);
+  await build.getByRole('button', { name: '添加模型', exact: true }).click();
+  const add = build.getByRole('group', { name: '添加模型', exact: true });
+  await add.getByRole('checkbox', { name: /^Fast Model/ }).check();
+  await add.getByRole('checkbox', { name: /^Fast Model/ }).press('Enter');
+  await expect.poll(() => puts.length).toBe(1);
+  expect(puts[0]).toEqual({ settings: { workflows: { develop: { step: { build: {
+    models: ['pi:fixture/swift'] } } } } }, expected_rev: '2' });
+  await build.getByRole('button', { name: /^删除 / }).click();
+  await page.getByRole('dialog', { name: '从步骤 build 删除模型？' }).getByRole('button', { name: '删除', exact: true }).click();
+  await expect.poll(() => puts.length).toBe(2);
+  expect(puts[1]).toEqual({ settings: {}, expected_rev: '3' });
+  await expect(build.locator('[data-follow]')).toHaveText('跟随主机 · Pi 默认模型');
+});
+
+test('expanding an unread host default chain on a step adds a model and removing the last one returns to follow with the key deleted', async ({ page }) => {
+  const puts = settingsPuts(page);
+  const build = await openStep(page);
+  await expect(build.locator('[data-follow]')).toHaveText('跟随主机');
+  await build.getByRole('button', { name: '单独设置', exact: true }).click();
+  await expect(build.getByText('还没选模型，现在仍跟随主机。')).toBeVisible();
+  await expect(build.getByText(/^没有模型/)).toHaveCount(0);
+  await build.getByRole('button', { name: '添加模型', exact: true }).click();
+  const add = build.getByRole('group', { name: '添加模型', exact: true });
+  await add.getByRole('checkbox', { name: /^Fast Model/ }).check();
+  await add.getByRole('checkbox', { name: /^Fast Model/ }).press('Enter');
+  await expect.poll(() => puts.length).toBe(1);
+  expect(puts[0]).toEqual({ settings: { workflows: { develop: { step: { build: {
+    models: ['pi:fixture/swift'] } } } } }, expected_rev: '2' });
+  await build.getByRole('button', { name: /^删除 / }).click();
+  await page.getByRole('dialog', { name: '从步骤 build 删除模型？' }).getByRole('button', { name: '删除', exact: true }).click();
+  await expect.poll(() => puts.length).toBe(2);
+  expect(puts[1]).toEqual({ settings: {}, expected_rev: '3' });
+  await expect(build.locator('[data-follow]')).toHaveText('跟随主机');
+});
+
+test('an undeclared stored empty-string param shows 空值 and is deleted in one click', async ({ page }) => {
+  const puts = settingsPuts(page);
+  const build = await openStep(page, effortCatalogs, { params: { legacy: '' } });
+  const legacy = build.getByLabel('legacy', { exact: true });
+  await expect(legacy).toHaveValue('');
+  await expect(legacy).toHaveAttribute('placeholder', '空值');
+  const remove = build.getByRole('button', { name: '删除 legacy', exact: true });
+  await expect(remove).toHaveText('');
+  expect((await remove.boundingBox())!.width).toBe(28);
+  await build.locator('.pf-set-row').filter({ hasText: 'legacy' }).getByRole('button', { name: '删除 legacy', exact: true }).click();
+  await expect.poll(() => puts.length).toBe(1);
+  expect(puts[0]).toEqual({ settings: {}, expected_rev: '2' });
+});
+
+test('人工合并 shows only on a merge step or when stored, and turning it off removes the key', async ({ page }) => {
+  const lanes = [workflowLane('develop', 'factory', [
+    { id: 'build', run: 'session' }, { id: 'merge', run: 'tool:merge' }, { id: 'review', run: 'session' },
+  ])];
+  const puts = settingsPuts(page);
+  await openOwn(page, { lanes, settings: { workflows: { develop: { step: { review: { by: 'human' } } } } } });
+  const step = (id: string) => own(page).getByRole('region', { name: `步骤 ${id}`, exact: true });
+  await expect(step('build').getByRole('switch', { name: '人工合并', exact: true })).toHaveCount(0);
+  await own(page).getByRole('button', { name: '步骤 merge', exact: true }).click();
+  await expect(step('merge').getByRole('switch', { name: '人工合并', exact: true })).toBeVisible();
+  await own(page).getByRole('button', { name: '步骤 review', exact: true }).click();
+  const reviewMerge = step('review').getByRole('switch', { name: '人工合并', exact: true });
+  await expect(reviewMerge).toBeChecked();
+  await reviewMerge.click();
+  await expect.poll(() => puts.length).toBe(1);
+  expect(puts[0]!.settings).toEqual({});
+  await expect(step('review').getByRole('switch', { name: '人工合并', exact: true })).toHaveCount(0);
+});
+
+test('on a merge step 跳过 and 人工合并 clear each other when turned on', async ({ page }) => {
+  const lanes = [workflowLane('develop', 'factory', [{ id: 'merge', run: 'tool:merge' }])];
+  const puts = settingsPuts(page);
+  await openOwn(page, { lanes, settings: { workflows: { develop: { step: { merge: { by: 'human' } } } } } });
+  const merge = own(page).getByRole('region', { name: '步骤 merge', exact: true });
+  await merge.getByRole('switch', { name: '跳过', exact: true }).click();
+  await expect.poll(() => puts.length).toBe(1);
+  expect(puts[0]).toEqual({ settings: { workflows: { develop: { step: { merge: { skip: true } } } } }, expected_rev: '2' });
+  await expect(merge.getByRole('switch', { name: '人工合并', exact: true })).not.toBeChecked();
+  await merge.getByRole('switch', { name: '人工合并', exact: true }).click();
+  await expect.poll(() => puts.length).toBe(2);
+  expect(puts[1]).toEqual({ settings: { workflows: { develop: { step: { merge: { by: 'human' } } } } }, expected_rev: '3' });
+  await expect(merge.getByRole('switch', { name: '跳过', exact: true })).not.toBeChecked();
+});
+
+test('the model row shows only for session steps or steps with stored models, while params show for every step', async ({ page }) => {
+  const lanes = [workflowLane('develop', 'factory', [
+    { id: 'build', run: 'session' }, { id: 'publish', run: 'tool:publish' },
+    { id: 'sync', run: 'tool:sync' }, { id: 'synced', run: 'tool:sync', brief: 'BRIEF.md' },
+  ], { audit: 'on' })];
+  await openOwn(page, { lanes, settings: { workflows: { develop: { step: { publish: { models: ['pi:fixture/swift'] } } } } } });
+  const step = (id: string) => own(page).getByRole('region', { name: `步骤 ${id}`, exact: true });
+  await expect(step('build').locator('[data-follow]')).toHaveText('跟随主机');
+  await expect(step('build').getByLabel('audit', { exact: true })).toHaveAttribute('placeholder', 'on');
+  await expect(step('build').locator('.pf-set-row').filter({ hasText: 'audit' }).locator('.pf-set-row-label')).toHaveText('audit');
+  await own(page).getByRole('button', { name: '步骤 publish', exact: true }).click();
+  await expect(step('publish').getByRole('button', { name: '改回跟随主机', exact: true })).toBeVisible();
+  await expect(step('publish').getByLabel('audit', { exact: true })).toHaveCount(1);
+  await own(page).getByRole('button', { name: '步骤 sync', exact: true }).click();
+  await expect(step('sync').locator('[data-follow]')).toHaveCount(0);
+  await expect(step('sync').getByRole('button', { name: '单独设置', exact: true })).toHaveCount(0);
+  await expect(step('sync').getByLabel('audit', { exact: true })).toHaveCount(1);
+  await own(page).getByRole('button', { name: '步骤 synced', exact: true }).click();
+  await expect(step('synced').locator('[data-follow]')).toHaveText('跟随主机');
+});
+
+test('step params follow lane declarations: stored undeclared values stay, clearing deletes the key, stored empty strings stay', async ({ page }) => {
+  const lanes = [workflowLane('develop', 'factory', [{ id: 'build', run: 'session' }], { audit: 'on', mode: 'fast' })];
+  const puts = settingsPuts(page);
+  await openOwn(page, { lanes, settings: { workflows: { develop: { step: { build: { params: { audit: '', legacy: 'x' } } } } } } });
+  const build = own(page).getByRole('region', { name: '步骤 build', exact: true });
+  const audit = build.getByLabel('audit', { exact: true });
+  const mode = build.getByLabel('mode', { exact: true });
+  const legacy = build.getByLabel('legacy', { exact: true });
+  await expect(audit).toHaveValue('');
+  await expect(audit).toHaveAttribute('placeholder', '空值');
+  await expect(mode).toHaveValue('');
+  await expect(mode).toHaveAttribute('placeholder', 'fast');
+  await expect(legacy).toHaveValue('x');
+  await mode.fill('slow');
+  await mode.press('Enter');
+  await expect.poll(() => puts.length).toBe(1);
+  await expect(build.locator('[aria-busy="true"]')).toHaveCount(0);
+  expect(puts[0]).toEqual({ settings: { workflows: { develop: { step: { build: {
+    params: { audit: '', legacy: 'x', mode: 'slow' } } } } } }, expected_rev: '2' });
+  await legacy.fill('');
+  await legacy.press('Enter');
+  await expect.poll(() => puts.length).toBe(2);
+  await expect(build.locator('[aria-busy="true"]')).toHaveCount(0);
+  expect(puts[1]).toEqual({ settings: { workflows: { develop: { step: { build: {
+    params: { audit: '', mode: 'slow' } } } } } }, expected_rev: '3' });
+  await audit.fill('off');
+  await audit.press('Enter');
+  await expect.poll(() => puts.length).toBe(3);
+  await expect(build.locator('[aria-busy="true"]')).toHaveCount(0);
+  expect(puts[2]).toEqual({ settings: { workflows: { develop: { step: { build: {
+    params: { audit: 'off', mode: 'slow' } } } } } }, expected_rev: '4' });
+  await audit.fill('');
+  await audit.press('Enter');
+  await expect.poll(() => puts.length).toBe(4);
+  await expect(build.locator('[aria-busy="true"]')).toHaveCount(0);
+  expect(puts[3]).toEqual({ settings: { workflows: { develop: { step: { build: {
+    params: { mode: 'slow' } } } } } }, expected_rev: '5' });
+});
+
+test('two workflows keep same-named steps apart, the steps switch one card, and saving keeps the other keys and each one\'s agent', async ({ page }) => {
+  const lanes = [workflowLane('develop', 'factory', [{ id: 'build', run: 'session' }, { id: 'review', run: 'session' }]),
+    workflowLane('demo', 'workspace', [{ id: 'build', run: 'session' }])];
+  const develop = { agent: { note: '先跑测试' }, step: { build: { models: ['pi:gateway-fixture/swift'], skip: true }, review: { by: 'human' } } };
+  const demo = { agent: { note: '另一条', models: ['pi:fixture/swift'] } };
+  const puts = settingsPuts(page);
+  await openOwn(page, { lanes, settings: { workflows: { develop, demo: { ...demo, step: { build: { params: { mode: 'local' } } } } } } });
+  await expect(foldOf(page)).toContainText('有补充说明 · 改了 build、review');
+  await expect(step(page, 'build').getByRole('switch', { name: '跳过', exact: true })).toBeChecked();
+  await expect(step(page, 'build').getByLabel('mode', { exact: true })).toHaveCount(0);
+  await expect(own(page).getByRole('button', { name: '步骤 review', exact: true })).toHaveAttribute('data-marked', 'true');
+  await own(page).getByRole('button', { name: '步骤 review', exact: true }).click();
+  await expect(step(page, 'build')).toHaveCount(0);
+  await expect(step(page, 'review').getByRole('switch', { name: '人工合并', exact: true })).toBeChecked();
+  await showFlow(page, 'demo');
+  await foldOf(page).click();
+  await expect(step(page, 'build').getByLabel('mode', { exact: true })).toHaveValue('local');
+  await step(page, 'build').getByRole('switch', { name: '跳过', exact: true }).click();
+  await expect.poll(() => puts).toEqual([{ settings: { workflows: { develop, demo: { ...demo, step: { build: { params: { mode: 'local' }, skip: true } } } } }, expected_rev: '2' }]);
+  await step(page, 'build').getByRole('switch', { name: '跳过', exact: true }).click();
+  await step(page, 'build').getByRole('button', { name: '删除 mode', exact: true }).click();
+  await expect.poll(() => puts[2]).toEqual({ settings: { workflows: { develop, demo } }, expected_rev: '4' });
+});
+
+test('deleting a declared param after saving a value clears the field to the lane default', async ({ page }) => {
+  const lanes = [workflowLane('develop', 'factory', [{ id: 'build', run: 'session' }], { audit: 'on' })];
+  const puts = settingsPuts(page);
+  await openOwn(page, { lanes, settings: {} });
+  const build = own(page).getByRole('region', { name: '步骤 build', exact: true });
+  const audit = build.getByLabel('audit', { exact: true });
+  await expect(audit).toHaveValue('');
+  await expect(audit).toHaveAttribute('placeholder', 'on');
+  await audit.fill('off');
+  await audit.press('Enter');
+  await expect.poll(() => puts.length).toBe(1);
+  expect(puts[0]).toEqual({ settings: { workflows: { develop: { step: { build: { params: { audit: 'off' } } } } } }, expected_rev: '2' });
+  await build.locator('.pf-set-row').filter({ hasText: 'audit' }).getByRole('button', { name: '删除 audit', exact: true }).click();
+  await expect.poll(() => puts.length).toBe(2);
+  expect(puts[1]).toEqual({ settings: {}, expected_rev: '3' });
+  await expect(audit).toHaveValue('');
+  await expect(audit).toHaveAttribute('placeholder', 'on');
+});
+
+test('a failed param delete shows the error on that row', async ({ page }) => {
+  const lanes = [workflowLane('develop', 'factory', [{ id: 'build', run: 'session' }], { audit: 'on' })];
+  await openOwn(page, { lanes, settings: { workflows: { develop: { step: { build: { params: { audit: 'off' } } } } } } });
+  const build = own(page).getByRole('region', { name: '步骤 build', exact: true });
+  const row = build.locator('.pf-set-row').filter({ hasText: 'audit' });
+  await page.request.post('/__fixture/projects', { data: { profile: 'default', project: 'polyforge', settings: {}, settings_rev: 5 } });
+  await row.getByRole('button', { name: '删除 audit', exact: true }).click();
+  await expect(row.getByRole('alert')).toHaveText('项目设置已被他人修改，已重新读取，请重试。');
+});
+
+test('quick changes of one project\'s settings are written one after another, each over the one before', async ({ page }) => {
+  const puts = settingsPuts(page);
+  await openOwn(page, { lanes: [workflowLane('develop', 'factory', [{ id: 'build', run: 'session' }, { id: 'review', run: 'session' }])] });
+  let answer = () => {};
+  const held = new Promise<void>(resolve => { answer = resolve; });
+  await page.route('**/api/projects/default/polyforge/settings', async route => {
+    if (route.request().method() === 'PUT') await held;
+    await route.fallback();
+  });
+  await step(page, 'build').getByRole('switch', { name: '跳过', exact: true }).click();
+  await own(page).getByRole('button', { name: '步骤 review', exact: true }).click();
+  await step(page, 'review').getByRole('switch', { name: '跳过', exact: true }).click();
+  await expect.poll(() => puts.length).toBe(1);
+  answer();
+  await expect.poll(() => puts.map(put => put.expected_rev)).toEqual(['2', '3']);
+  expect(puts[1].settings).toEqual({ workflows: { develop: { step: { build: { skip: true }, review: { skip: true } } } } });
+  await expect(step(page, 'review').getByRole('switch', { name: '跳过', exact: true })).toBeChecked();
+  await expect(own(page).getByRole('alert')).toHaveCount(0);
+});
+
+test('a followed model stays on one line with 「单独设置」 where both fit, and wraps at its 「·」 only', async ({ page }) => {
+  await page.setViewportSize({ width: 1500, height: 853 });
+  await openOwn(page, { tiers: [{ id: 'default', name: 'default', candidates: ['claude:default:high'] }],
+    harnessCatalogs: { claude: [{ id: 'default', name: 'Default (recommended)', provider: 'claude', providerName: 'Claude Code', efforts: ['low', 'high'] }] } });
+  const row = agentModels(page), value = row.locator('[data-follow]');
+  const text = '跟随默认 · Default (recommended) · Claude Code · 思考 高';
+  await expect(value).toHaveText(text);
+  const lines = () => value.evaluate(element => {
+    const found: { top: number; text: string }[] = [], range = document.createRange();
+    for (const walk = document.createTreeWalker(element, NodeFilter.SHOW_TEXT); walk.nextNode();) {
+      const node = walk.currentNode as Text;
+      for (let at = 0; at < node.length; at++) {
+        range.setStart(node, at);
+        range.setEnd(node, at + 1);
+        const { top, width } = range.getBoundingClientRect();
+        if (!width) continue;
+        if (!found.length || top > found.at(-1)!.top + 6) found.push({ top, text: '' });
+        found.at(-1)!.text += node.data[at];
+      }
+    }
+    return found.map(line => line.text.trim());
+  });
+  expect(await lines()).toEqual([text]);
+  const [shown, button] = await Promise.all([value, row.getByRole('button', { name: '单独设置', exact: true })].map(part => part.boundingBox()));
+  expect(button!.x).toBeGreaterThan(shown!.x + shown!.width);
+  expect(button!.y).toBeLessThan(shown!.y + shown!.height);
+  await page.setViewportSize({ width: 390, height: 853 });
+  const wrapped = await lines();
+  expect(wrapped.length).toBeGreaterThan(1);
+  for (const line of wrapped.slice(0, -1)) expect(line).toMatch(/·$/);
+  expect(wrapped.join(' ')).toBe(text);
+});

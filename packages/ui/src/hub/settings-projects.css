@@ -8,7 +8,6 @@
 .pf-project-scope > header > :not(h3) { margin: 0; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .pf-project-scope > header > p { flex: 1 0 100%; }
 .pf-project-scope + .pf-project-scope { margin-top: 28px; }
-.pf-projects-workflow-missing { margin: 0; }
 .pf-project-problem { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; padding: 10px 14px; border: 1px solid var(--red); border-radius: var(--r12);
   color: var(--red); overflow-wrap: anywhere; }
 .pf-project-problem > div { flex: 1; min-width: 0; }
@@ -17,12 +16,7 @@
 .pf-settings :is(.pf-projects, .pf-project-page) .pf-set-row-control:has(> .pf-inline-error) { flex-wrap: wrap; }
 .pf-settings :is(.pf-projects, .pf-project-page) .pf-set-row-control > .pf-inline-error { flex: 1 0 100%; text-align: end; }
 .pf-settings .pf-set-card > :last-child > .pf-set-under { border-end-start-radius: var(--r12); border-end-end-radius: var(--r12); }
-.pf-settings .pf-project-settings-tab > .pf-set-page + .pf-set-group { margin-top: 20px; }
-.pf-settings .pf-project-step + .pf-set-block { border-top: var(--hair) solid var(--line); }
 .pf-settings .pf-project-memory { display: block; resize: vertical; }
-.pf-projects-unavailable { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
-.pf-projects-unavailable-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; color: var(--muted);
-  font-size: calc(12px * var(--pf-ui-scale, 1)); min-width: 0; overflow-wrap: anywhere; }
 .pf-projects-issue { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: calc(12px * var(--pf-ui-scale, 1)); color: var(--muted); }
 .pf-projects-issue > .desktop-error { flex: 0 1 auto; }
 .pf-projects-picker { grid-area: 2 / 1 / auto / -1; }
