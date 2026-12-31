@@ -3,8 +3,8 @@
 
 import { go, type GoType } from '../gotype.ts';
 
-/** The 129 types of conformance/schema/api/, in Go field order. */
-export const TYPE_COUNT = 129;
+/** The 136 types of conformance/schema/api/, in Go field order. */
+export const TYPE_COUNT = 136;
 
 /** api.APIKeyCreateRequest (conformance/schema/api/APIKeyCreateRequest.schema.json) */
 export interface APIKeyCreateRequest {
@@ -228,6 +228,10 @@ export interface AgentRow {
   harness?: string; // Harness string
   model?: string; // Model string
   last_active_at: string; // LastActiveAt string
+  started_at?: string; // StartedAt string
+  starter?: string; // Starter string
+  agent?: string; // Agent string
+  project?: string; // Project string
 }
 export const AgentRow: GoType<AgentRow> = go.struct("api.AgentRow", () => [
   go.field("id", go.string),
@@ -238,6 +242,10 @@ export const AgentRow: GoType<AgentRow> = go.struct("api.AgentRow", () => [
   go.field("harness", go.string, 'omitempty'),
   go.field("model", go.string, 'omitempty'),
   go.field("last_active_at", go.string),
+  go.field("started_at", go.string, 'omitempty'),
+  go.field("starter", go.string, 'omitempty'),
+  go.field("agent", go.string, 'omitempty'),
+  go.field("project", go.string, 'omitempty'),
 ]);
 
 /** api.AgentState (conformance/schema/api/AgentState.schema.json) */
@@ -486,6 +494,128 @@ export interface CreateGroup {
 export const CreateGroup: GoType<CreateGroup> = go.struct("api.CreateGroup", () => [
   go.field("name", go.string),
   go.field("members", go.slice(go.string)),
+]);
+
+/** api.DashboardLetter (conformance/schema/api/DashboardLetter.schema.json) */
+export interface DashboardLetter {
+  at: string; // At string
+  a: string; // A string
+  b: string; // B string
+  count: number; // Count int
+}
+export const DashboardLetter: GoType<DashboardLetter> = go.struct("api.DashboardLetter", () => [
+  go.field("at", go.string),
+  go.field("a", go.string),
+  go.field("b", go.string),
+  go.field("count", go.int),
+]);
+
+/** api.DashboardLinks (conformance/schema/api/DashboardLinks.schema.json) */
+export interface DashboardLinks {
+  people: DashboardPerson[] | null; // People []api.DashboardPerson
+  nodes: DashboardNode[] | null; // Nodes []api.DashboardNode
+  starts: DashboardStart[] | null; // Starts []api.DashboardStart
+  letters: DashboardLetter[] | null; // Letters []api.DashboardLetter
+}
+export const DashboardLinks: GoType<DashboardLinks> = go.struct("api.DashboardLinks", () => [
+  go.field("people", go.slice(DashboardPerson)),
+  go.field("nodes", go.slice(DashboardNode)),
+  go.field("starts", go.slice(DashboardStart)),
+  go.field("letters", go.slice(DashboardLetter)),
+]);
+
+/** api.DashboardNode (conformance/schema/api/DashboardNode.schema.json) */
+export interface DashboardNode {
+  id: string; // ID string
+  kind: string; // Kind string
+  name: string; // Name string
+  harness?: string; // Harness string
+}
+export const DashboardNode: GoType<DashboardNode> = go.struct("api.DashboardNode", () => [
+  go.field("id", go.string),
+  go.field("kind", go.string),
+  go.field("name", go.string),
+  go.field("harness", go.string, 'omitempty'),
+]);
+
+/** api.DashboardPerson (conformance/schema/api/DashboardPerson.schema.json) */
+export interface DashboardPerson {
+  id: string; // ID string
+  name: string; // Name string
+  since?: string; // Since string
+  busy?: number | null; // Busy *int
+}
+export const DashboardPerson: GoType<DashboardPerson> = go.struct("api.DashboardPerson", () => [
+  go.field("id", go.string),
+  go.field("name", go.string),
+  go.field("since", go.string, 'omitempty'),
+  go.field("busy", go.ptr(go.int), 'omitempty'),
+]);
+
+/** api.DashboardStart (conformance/schema/api/DashboardStart.schema.json) */
+export interface DashboardStart {
+  at: string; // At string
+  person: string; // Person string
+  from: string; // From string
+  to: string; // To string
+  project?: string; // Project string
+  count: number; // Count int
+}
+export const DashboardStart: GoType<DashboardStart> = go.struct("api.DashboardStart", () => [
+  go.field("at", go.string),
+  go.field("person", go.string),
+  go.field("from", go.string),
+  go.field("to", go.string),
+  go.field("project", go.string, 'omitempty'),
+  go.field("count", go.int),
+]);
+
+/** api.DashboardWorkItem (conformance/schema/api/DashboardWorkItem.schema.json) */
+export interface DashboardWorkItem {
+  id: string; // ID string
+  slug: string; // Slug string
+  goal: string; // Goal string
+  project: string; // Project string
+  status: string; // Status string
+  created_at: string; // CreatedAt string
+  updated_at: string; // UpdatedAt string
+  started_at?: string; // StartedAt string
+  closed_at?: string; // ClosedAt string
+  last_event_at?: string; // LastEventAt string
+  reporter?: string; // Reporter string
+  assignee?: string; // Assignee string
+  bundle_name?: string; // BundleName string
+  step?: string; // Step string
+}
+export const DashboardWorkItem: GoType<DashboardWorkItem> = go.struct("api.DashboardWorkItem", () => [
+  go.field("id", go.string),
+  go.field("slug", go.string),
+  go.field("goal", go.string),
+  go.field("project", go.string),
+  go.field("status", go.string),
+  go.field("created_at", go.string),
+  go.field("updated_at", go.string),
+  go.field("started_at", go.string, 'omitempty'),
+  go.field("closed_at", go.string, 'omitempty'),
+  go.field("last_event_at", go.string, 'omitempty'),
+  go.field("reporter", go.string, 'omitempty'),
+  go.field("assignee", go.string, 'omitempty'),
+  go.field("bundle_name", go.string, 'omitempty'),
+  go.field("step", go.string, 'omitempty'),
+]);
+
+/** api.DashboardWorkItems (conformance/schema/api/DashboardWorkItems.schema.json) */
+export interface DashboardWorkItems {
+  people: Record<string, string> | null; // People map[string]string
+  projects: string[] | null; // Projects []string
+  items: DashboardWorkItem[] | null; // Items []api.DashboardWorkItem
+  before: Record<string, number> | null; // Before map[string]int
+}
+export const DashboardWorkItems: GoType<DashboardWorkItems> = go.struct("api.DashboardWorkItems", () => [
+  go.field("people", go.map(go.string)),
+  go.field("projects", go.slice(go.string)),
+  go.field("items", go.slice(DashboardWorkItem)),
+  go.field("before", go.map(go.int)),
 ]);
 
 /** api.Error (conformance/schema/api/Error.schema.json) */
