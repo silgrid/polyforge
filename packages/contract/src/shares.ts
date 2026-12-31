@@ -1,0 +1,126 @@
+import type { LaneFiles } from './lane.ts';
+
+export const shareKinds = ['agent', 'skill', 'workflow'] as const;
+export type ShareKind = (typeof shareKinds)[number];
+
+export const SHARE_CONTENT_MAX_BYTES = 1 << 20;
+
+export const isShareKind = (value: unknown): value is ShareKind =>
+  value === 'agent' || value === 'skill' || value === 'workflow';
+
+export type SharedAgentContent = {
+  note: string;
+  prompt: string;
+  opening?: string;
+};
+
+export type SharedSkillContent = {
+  name: string;
+  when: string;
+  text: string;
+};
+
+export type SharedWorkflowContent = {
+  files: LaneFiles;
+};
+
+export type SharedContentByKind = {
+  agent: SharedAgentContent;
+  skill: SharedSkillContent;
+  workflow: SharedWorkflowContent;
+};
+
+export type ShareOrigin = {
+  hub: string;
+  user: string;
+  item: string;
+  by: string;
+  version: string;
+  at: string;
+  hash: string;
+  seen?: string;
+};
+
+export type ShareMark = {
+  hub: string;
+  hash: string;
+};
+
+export type ShareRow = {
+  hub: string;
+  kind: ShareKind;
+  user_id: string;
+  user_name: string;
+  item: string;
+  name: string;
+  note: string;
+  version: string;
+  hash: string;
+  shared_at: string;
+  mine: boolean;
+  removable: boolean;
+  content?: string;
+};
+
+export type ShareHubStatus = {
+  hub: string;
+  old?: boolean;
+  error?: string;
+};
+
+export type SharesReply = {
+  hubs: ShareHubStatus[];
+  rows: ShareRow[];
+};
+
+export type ShareAction =
+  | { action: 'publish'; kind: ShareKind; hub: string; id: string; version: string }
+  | { action: 'withdraw'; kind: ShareKind; hub: string; user: string; item: string }
+  | { action: 'install'; kind: ShareKind; hub: string; user: string; item: string; as?: string }
+  | { action: 'adopt'; kind: ShareKind; id: string }
+  | { action: 'keep'; kind: ShareKind; id: string; hash: string };
+
+export function installedAs<T extends { origin?: ShareOrigin }>(
+  row: Pick<ShareRow, 'hub' | 'user_id' | 'item'>,
+  items: readonly T[],
+): T | undefined {
+  return items.find(
+    item =>
+      item.origin?.hub === row.hub &&
+      item.origin?.user === row.user_id &&
+      item.origin?.item === row.item,
+  );
+}
+
+export function hasNews(
+  origin: ShareOrigin | undefined,
+  rows: readonly ShareRow[],
+  shared?: readonly ShareMark[],
+): ShareRow | undefined {
+  if (!origin) return undefined;
+  const row = rows.find(
+    entry =>
+      entry.hub === origin.hub &&
+      entry.user_id === origin.user &&
+      entry.item === origin.item,
+  );
+  if (!row) return undefined;
+  if (row.hash === origin.hash) return undefined;
+  if (origin.seen !== undefined && row.hash === origin.seen) return undefined;
+  if (shared?.some(mark => mark.hub === row.hub && mark.hash === row.hash)) return undefined;
+  return row;
+}
+
+export function onlineMark(
+  marks: readonly ShareMark[] | undefined,
+  id: string,
+  rows: readonly ShareRow[],
+): ShareRow[] {
+  if (!marks?.length) return [];
+  return rows.filter(
+    row =>
+      row.mine &&
+      row.item === id &&
+      marks.some(mark => mark.hub === row.hub && mark.hash === row.hash),
+  );
+}

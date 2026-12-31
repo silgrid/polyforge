@@ -1,0 +1,57 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/api/SharedItem.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "content": {
+      "type": "string"
+    },
+    "hash": {
+      "type": "string"
+    },
+    "item": {
+      "type": "string"
+    },
+    "kind": {
+      "type": "string"
+    },
+    "mine": {
+      "type": "boolean"
+    },
+    "name": {
+      "type": "string"
+    },
+    "note": {
+      "type": "string"
+    },
+    "removable": {
+      "type": "boolean"
+    },
+    "shared_at": {
+      "type": "string"
+    },
+    "user_id": {
+      "type": "string"
+    },
+    "user_name": {
+      "type": "string"
+    },
+    "version": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "hash",
+    "item",
+    "kind",
+    "mine",
+    "name",
+    "note",
+    "removable",
+    "shared_at",
+    "user_id",
+    "user_name",
+    "version"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/api.SharedItem",
+  "type": "object"
+}
