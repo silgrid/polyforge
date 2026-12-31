@@ -4,6 +4,7 @@ import { errorText, failure as refused, PfError } from '@polyforge/kernel';
 import { backgroundId, candidateHarnesses, candidatePicksOf, harnessEfforts, harnessFacts, harnessLabel, matchWorkspace, readPicks, reloadable, sameModel, type Agent, type AgentModel, type SessionAgents } from '@polyforge/contract';
 import { authorizedCwd, claudeConfigDir, readHandoverSettings } from '@polyforge/settings/host';
 import { isHarness, maxSessionTitle, validId, validTitle, type Harness, type Session, type SessionStore } from '../store.ts';
+import { sessionProject } from '../dashboard/project.ts';
 import { agyNetworkRefusal, allowAll, presets, strictest, type PresetId } from '../access/index.ts';
 import { createAgentDrafts, editsDraft, settingsOf } from '../agent-drafts.ts';
 import { createAgentTimers } from '../agent-timers.ts';
@@ -357,9 +358,14 @@ export function createPages(options: SessionOptions, store: SessionStore,
   }
 
   /** The project a started agent works on, as `AIHub/name`; a command names it by its name alone. */
-  async function projectFor({ agent, cwd }: Pick<Session, 'agent' | 'cwd'>, wanted: unknown) {
-    const at = registry?.of(cwd), bound = at ? await registry!.projects(at) : [];
-    if (wanted === undefined) return agent?.project ?? (bound.length === 1 ? bound[0] : undefined);
+  async function projectFor(session: Pick<Session, 'agent' | 'cwd' | 'dispatch' | 'butler'> & { id?: string }, wanted: unknown) {
+    const at = registry?.of(session.cwd), bound = at ? await registry!.projects(at) : [];
+    if (wanted === undefined) {
+      return sessionProject(session, {
+        stepOf: options.stepOf,
+        workspaceProjects: () => bound,
+      });
+    }
     const names = bound.map(key => key.slice(key.indexOf('/') + 1)), found = bound.find(key => key === wanted) ?? bound[names.indexOf(String(wanted))];
     if (!found) throw refused(404, `这个工作空间没绑项目「${wanted}」。绑了的：${names.join('、') || '一个都没有'}`);
     return found;
