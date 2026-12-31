@@ -425,3 +425,33 @@ test('removing acceptance: none from a built-in that declares it is refused on s
   const saved = await lanes.saveCopy(edit.id);
   assert.equal(saved.header.acceptance, 'none');
 });
+
+test('editing from a newly upgraded official built-in updates seen only when opening fresh or refreshing untouched copies', async t => {
+  const { factory, lanes } = await setup(t, ['alpha', 'beta']);
+  const editA = await lanes.openCopy({ kind: 'edit', name: 'alpha' });
+  await lanes.writeCopy(editA.id, { path: 'steps/work.md', content: 'local v1\n' });
+  await lanes.saveCopy(editA.id);
+  await lanes.useVersion('alpha');
+  await writeFile(join(factory, 'alpha/steps/work.md'), 'official v2\n');
+
+  const refreshed = await lanes.openCopy({ kind: 'edit', name: 'alpha' });
+  assert.equal(refreshed.files['steps/work.md'], 'official v2\n');
+  await lanes.writeCopy(refreshed.id, { path: 'steps/work.md', content: 'official v2 plus mine\n' });
+  const savedRefreshed = await lanes.saveCopy(refreshed.id);
+  assert.equal(savedRefreshed.news, undefined);
+
+  await lanes.useVersion('alpha');
+  await lanes.discardCopy(refreshed.id);
+  await writeFile(join(factory, 'alpha/steps/work.md'), 'official v3\n');
+  const freshEdit = await lanes.openCopy({ kind: 'edit', name: 'alpha' });
+  assert.equal(freshEdit.files['steps/work.md'], 'official v3\n');
+  await lanes.writeCopy(freshEdit.id, { path: 'steps/work.md', content: 'official v3 plus mine\n' });
+  assert.equal((await lanes.saveCopy(freshEdit.id)).news, undefined);
+
+  const editB = await lanes.openCopy({ kind: 'edit', name: 'beta' });
+  await lanes.writeCopy(editB.id, { path: 'steps/work.md', content: 'dirty based on v1\n' });
+  await writeFile(join(factory, 'beta/steps/work.md'), 'beta official v2\n');
+  const keptDirty = await lanes.openCopy({ kind: 'edit', name: 'beta' });
+  assert.equal(keptDirty.files['steps/work.md'], 'dirty based on v1\n');
+  assert.equal((await lanes.saveCopy(keptDirty.id)).news, true);
+});

@@ -74,10 +74,10 @@ async function saveSnapshot(dir: string, files: LaneFiles) {
 }
 
 async function reconcileManifestLocked(
+  factory: string,
   custom: string,
   manifest: LaneManifest | null,
   sessions?: LaneSessionPort,
-  factory?: string,
 ): Promise<LaneManifest | null> {
   const customDir = (name: string) => join(custom, name);
   const draftEntries = await readdir(draftsRoot(custom), { withFileTypes: true }).catch((err: NodeJS.ErrnoException) => err.code === 'ENOENT' ? [] : Promise.reject(err));
@@ -91,13 +91,10 @@ async function reconcileManifestLocked(
   for (const [name, entry] of Object.entries(doc.lanes)) {
     const hasDir = existsSync(customDir(name));
     const hasCopy = copyMetaExists(custom, entry.id);
-    const keepBuiltinHistory = entry.versions.length > 0 && (factory ? isBuiltinName(factory, name) : entry.seen !== undefined);
-    if (!hasDir && (hasCopy || keepBuiltinHistory)) continue;
-    if (!hasDir && !hasCopy) {
-      delete doc.lanes[name];
-      changed = true;
-      deletedIds.push(entry.id);
-    }
+    if (hasDir || hasCopy || (isBuiltinName(factory, name) && entry.versions.length > 0)) continue;
+    delete doc.lanes[name];
+    changed = true;
+    deletedIds.push(entry.id);
   }
   if (changed) await writeLaneManifest(custom, doc);
   if (sessions) {
@@ -114,13 +111,9 @@ async function reconcileManifestLocked(
   return changed ? doc : manifest;
 }
 
-async function reconcileLocked(custom: string, sessions?: LaneSessionPort, factory?: string): Promise<LaneManifest | null> {
+async function reconcileLocked(factory: string, custom: string, sessions?: LaneSessionPort): Promise<LaneManifest | null> {
   await recoverCustomDirs(custom);
-  return reconcileManifestLocked(custom, await readLaneManifest(custom), sessions, factory);
-}
-
-export async function reconcileLanes(custom: string, sessions?: LaneSessionPort, factory?: string): Promise<void> {
-  await reconcileLocked(custom, sessions, factory);
+  return reconcileManifestLocked(factory, custom, await readLaneManifest(custom), sessions);
 }
 
 export function workflow({ factory, custom, registry, sessions }: WorkflowOptions) {
@@ -184,10 +177,13 @@ export function workflow({ factory, custom, registry, sessions }: WorkflowOption
     }
     return undefined;
   }
+  function createEntry(id = newCopyId()): LaneManifestEntry {
+    return { id, source: { kind: 'workspace' }, versions: [] };
+  }
   function assertIdle(id: string) {
     if (sessions?.busy(id)) throw new LaneError('lane-conflict', `lane ${id} has a running session; stop it before writing`);
   }
-  function beginWrite(): Promise<LaneManifest | null> { return reconcileLocked(custom, sessions, factory); }
+  function beginWrite(): Promise<LaneManifest | null> { return reconcileLocked(factory, custom, sessions); }
   function findEntryKeys(manifest: LaneManifest, id: string) {
     return Object.keys(manifest.lanes).filter(name => manifest.lanes[name]!.id === id);
   }
@@ -267,7 +263,6 @@ export function workflow({ factory, custom, registry, sessions }: WorkflowOption
       ...(info.began !== undefined ? { began: info.began } : {}),
       ...(state.builtin ? { builtin: true } : {}),
       canOverwrite: state.canOverwrite,
-      ...(state.canOverwrite && info.began ? { overwriteVersion: info.began } : {}),
       nextVersion: state.nextVersion,
       ...(state.moved ? { moved: true } : {}),
       createdAt: info.createdAt,
@@ -293,7 +288,7 @@ export function workflow({ factory, custom, registry, sessions }: WorkflowOption
     let entry = doc.lanes[name];
     let changed = false;
     if (!entry) {
-      entry = { id: newCopyId(), source: { kind: 'workspace' }, versions: [] };
+      entry = createEntry();
       doc.lanes[name] = entry;
       changed = true;
     }
@@ -406,37 +401,22 @@ export function workflow({ factory, custom, registry, sessions }: WorkflowOption
       const laneEntry = laneManifest?.lanes[name];
       const customized = isBuiltinName(factory, name);
       const news = customized ? await officialNews(name, laneEntry) : false;
+      const base = {
+        source: 'workspace', version: 0, builtin: false, readonly: false,
+        ...(customized ? { customized: true } : {}),
+        ...(news ? { news: true } : {}),
+        ...(laneEntry ? { id: laneEntry.id } : {}),
+      } as const;
       try {
         const files = await loadLane(customDir(name), name, custom);
         const header = validateLaneFiles(name, files);
         const hash = contentHash(files);
         const active = resolveUsing(laneEntry, hash);
         const pending = Boolean(laneEntry?.using && active && active.hash !== hash);
-        const label = pending ? '待完成保存' : (active?.label ?? versionLabelForHash(laneEntry, hash) ?? shortHash(hash));
-        entries.set(name, entryFor(name, {
-          source: 'workspace',
-          version: 0,
-          hash,
-          builtin: false,
-          readonly: false,
-          ...(customized ? { customized: true } : {}),
-          ...(news ? { news: true } : {}),
-          versionLabel: label,
-          header,
-          ...(laneEntry ? { id: laneEntry.id } : {}),
-          ...(pending ? { pending: true } : {}),
-        }));
+        const versionLabel = pending ? '待完成保存' : (active?.label ?? versionLabelForHash(laneEntry, hash) ?? shortHash(hash));
+        entries.set(name, entryFor(name, { ...base, hash, versionLabel, header, ...(pending ? { pending: true } : {}) }));
       } catch (err) {
-        entries.set(name, entryFor(name, {
-          source: 'workspace',
-          version: 0,
-          builtin: false,
-          readonly: false,
-          ...(customized ? { customized: true } : {}),
-          ...(news ? { news: true } : {}),
-          error: errorText(err),
-          ...(laneEntry ? { id: laneEntry.id } : {}),
-        }));
+        entries.set(name, entryFor(name, { ...base, error: errorText(err) }));
       }
     }
     if (laneManifest) {
@@ -587,9 +567,7 @@ export function workflow({ factory, custom, registry, sessions }: WorkflowOption
       return copyView(id, meta, files);
     });
   }
-  async function prepareEditLive(doc: LaneManifest, sourceName: string) {
-    const hasCustom = existsSync(customDir(sourceName));
-    const isBuiltin = isBuiltinName(factory, sourceName);
+  async function prepareEditLive(doc: LaneManifest, sourceName: string, hasCustom: boolean, isBuiltin: boolean) {
     let entry = doc.lanes[sourceName];
     let liveFiles: LaneFiles;
     let liveUsing: string | undefined;
@@ -614,31 +592,22 @@ export function workflow({ factory, custom, registry, sessions }: WorkflowOption
           manifestDirty = recorded.changed;
           liveUsing = entry.using;
         }
-      } else if (!entry) {
-        entry = { id: newCopyId(), source: { kind: 'workspace' }, versions: [] };
-        doc.lanes[sourceName] = entry;
-        manifestDirty = true;
-      }
-      if (entry && isBuiltin && !entry.seen) {
-        await recordSeenOfficial(sourceName, entry);
-        manifestDirty = true;
       }
     } else {
       const official = await readBuiltin(sourceName);
-      liveFiles = withTrial(official.files, official.trial);
-      if (!entry) {
-        await writeContent(custom, official.files);
-        entry = { id: newCopyId(), source: { kind: 'workspace' }, versions: [], seen: official.hash };
-        doc.lanes[sourceName] = entry;
-        manifestDirty = true;
-      } else if (!entry.seen) {
-        await writeContent(custom, official.files);
-        entry.seen = official.hash;
-        manifestDirty = true;
-      }
+      liveFiles = withTrial(official.files, entry?.trial ?? official.trial);
+    }
+    if (!entry) {
+      entry = createEntry();
+      doc.lanes[sourceName] = entry;
+      manifestDirty = true;
+    }
+    if (hasCustom && isBuiltin && !entry.seen) {
+      await recordSeenOfficial(sourceName, entry);
+      manifestDirty = true;
     }
     if (manifestDirty) await writeLaneManifest(custom, doc);
-    return { entry: entry!, liveFiles, liveUsing, pending };
+    return { entry, liveFiles, liveUsing, pending };
   }
   async function openEditCopy(doc: LaneManifest, sourceName: string, createdAt: string): Promise<LaneCopyView> {
     const hasCustom = existsSync(customDir(sourceName));
@@ -648,35 +617,36 @@ export function workflow({ factory, custom, registry, sessions }: WorkflowOption
       if (existingEntry && copyMetaExists(custom, existingEntry.id)) return copyView(existingEntry.id, undefined, undefined, doc);
       throw new LaneError('lane-not-found', `lane ${sourceName} is not on this host`);
     }
-    const { entry, liveFiles, liveUsing, pending } = await prepareEditLive(doc, sourceName);
+    const { entry, liveFiles, liveUsing, pending } = await prepareEditLive(doc, sourceName, hasCustom, isBuiltin);
+    const liveHash = contentHash(liveFiles);
+    const writeEditCopy = async (created: string) => {
+      const meta: LaneCopyMeta = {
+        kind: 'edit', baseHash: liveHash, lastSavedName: sourceName,
+        ...(liveUsing ? { began: liveUsing } : {}), createdAt: created,
+      };
+      await writeCopyTree(custom, entry.id, liveFiles, meta);
+      return copyView(entry.id, meta, liveFiles, doc);
+    };
+    const syncOfficialSeen = async () => {
+      if (hasCustom) return;
+      await recordSeenOfficial(sourceName, entry);
+      await writeLaneManifest(custom, doc);
+    };
     if (copyMetaExists(custom, entry.id)) {
       const existingMeta = await requireCopyMeta(custom, entry.id);
       const existingFiles = await readCopyFilesRaw(custom, entry.id);
       const untouched = contentHash(existingFiles) === existingMeta.baseHash;
-      const liveHash = contentHash(liveFiles);
-      if (!pending && untouched && (liveHash !== existingMeta.baseHash || existingMeta.began !== liveUsing)) {
-        assertIdle(entry.id);
-        const refreshed: LaneCopyMeta = {
-          kind: 'edit',
-          baseHash: liveHash,
-          lastSavedName: sourceName,
-          ...(liveUsing ? { began: liveUsing } : {}),
-          createdAt: existingMeta.createdAt,
-        };
-        await writeCopyTree(custom, entry.id, liveFiles, refreshed);
-        return copyView(entry.id, refreshed, liveFiles, doc);
+      if (!pending && untouched) {
+        await syncOfficialSeen();
+        if (liveHash !== existingMeta.baseHash || existingMeta.began !== liveUsing) {
+          assertIdle(entry.id);
+          return writeEditCopy(existingMeta.createdAt);
+        }
       }
       return copyView(entry.id, existingMeta, existingFiles, doc);
     }
-    const meta: LaneCopyMeta = {
-      kind: 'edit',
-      baseHash: contentHash(liveFiles),
-      lastSavedName: sourceName,
-      ...(liveUsing ? { began: liveUsing } : {}),
-      createdAt,
-    };
-    await writeCopyTree(custom, entry.id, liveFiles, meta);
-    return copyView(entry.id, meta, liveFiles, doc);
+    await syncOfficialSeen();
+    return writeEditCopy(createdAt);
   }
   async function openCopy(input: LaneOpenCopyInput): Promise<LaneCopyView> {
     if (!input || !['new', 'edit', 'clone'].includes(input.kind)) throw new LaneError('lane-invalid', 'copy kind is invalid');
@@ -712,6 +682,12 @@ export function workflow({ factory, custom, registry, sessions }: WorkflowOption
       return copyView(id, meta, files);
     });
   }
+  async function dropCopy(id: string) {
+    await sessions?.close(id);
+    await removeCopyMeta(custom, id);
+    await removeCopyDir(custom, id);
+    await sessions?.archive(id);
+  }
   async function discardCopy(id: string): Promise<void> {
     checkCopyId(id);
     await withLaneWrite(custom, async () => {
@@ -721,56 +697,77 @@ export function workflow({ factory, custom, registry, sessions }: WorkflowOption
       const doc = laneManifest ?? emptyLaneManifest();
       const entryKeys = findEntryKeys(doc, id);
       const formalName = entryKeys.length === 1 ? entryKeys[0] : undefined;
+      let resetName: string | undefined;
+      let resetEntry: LaneManifestEntry | undefined;
       if (entryKeys.length) {
         const entry = formalName ? doc.lanes[formalName] : undefined;
         const hasCustom = !!formalName && existsSync(customDir(formalName));
-        const isBuiltin = !!formalName && isBuiltinName(factory, formalName);
-        if (isBuiltin && !hasCustom && !entry?.using) {
-          await sessions?.close(id);
-          await removeCopyMeta(custom, id);
-          await removeCopyDir(custom, id);
+        if (formalName && isBuiltinName(factory, formalName) && !hasCustom && !entry?.using) {
           if (entry && entry.versions.length === 0) {
-            delete doc.lanes[formalName!];
+            delete doc.lanes[formalName];
             await writeLaneManifest(custom, doc);
           }
-          await sessions?.archive(id);
+          await dropCopy(id);
           return;
         }
         if (formalName !== meta.lastSavedName || !formalName || !hasCustom) {
           throw new LaneError('lane-conflict', `工作流副本 ${id} 待完成保存，请先重跑保存或删除`);
         }
-        const formalFiles = await editableFiles(formalName);
-        const { [LANE_TRIAL_FILE]: _trial, ...content } = formalFiles;
-        const dirHash = contentHash(content);
-        const used = entry?.using ? versionByLabel(entry, entry.using) : undefined;
-        if (used && used.hash !== dirHash) {
-          throw new LaneError('lane-conflict', `工作流副本 ${id} 待完成保存，请先重跑保存或删除`);
-        }
-        const began = resolveUsing(entry, dirHash)?.label;
-        await writeCopyTree(custom, id, formalFiles, {
-          kind: meta.kind,
-          baseHash: contentHash(formalFiles),
-          lastSavedName: formalName,
-          ...(began ? { began } : {}),
-          createdAt: meta.createdAt,
-        });
+        resetName = formalName;
+        resetEntry = entry;
+      } else if (meta.lastSavedName && existsSync(customDir(meta.lastSavedName))) {
+        resetName = meta.lastSavedName;
+      }
+      if (!resetName) {
+        await dropCopy(id);
         return;
       }
-      if (meta.lastSavedName && existsSync(customDir(meta.lastSavedName))) {
-        const formalFiles = await editableFiles(meta.lastSavedName);
-        await writeCopyTree(custom, id, formalFiles, {
-          kind: meta.kind,
-          baseHash: contentHash(formalFiles),
-          lastSavedName: meta.lastSavedName,
-          createdAt: meta.createdAt,
-        });
-        return;
+      const formalFiles = await editableFiles(resetName);
+      const { [LANE_TRIAL_FILE]: _trial, ...content } = formalFiles;
+      const dirHash = contentHash(content);
+      const used = resetEntry?.using ? versionByLabel(resetEntry, resetEntry.using) : undefined;
+      if (used && used.hash !== dirHash) {
+        throw new LaneError('lane-conflict', `工作流副本 ${id} 待完成保存，请先重跑保存或删除`);
       }
-      await sessions?.close(id);
-      await removeCopyMeta(custom, id);
-      await removeCopyDir(custom, id);
-      await sessions?.archive(id);
+      const began = resolveUsing(resetEntry, dirHash)?.label;
+      await writeCopyTree(custom, id, formalFiles, {
+        kind: meta.kind,
+        baseHash: contentHash(formalFiles),
+        lastSavedName: resetName,
+        ...(began ? { began } : {}),
+        createdAt: meta.createdAt,
+      });
     });
+  }
+  async function nextManifestEntry(input: {
+    doc: LaneManifest; id: string; name: string; staleKeys: string[];
+    newHash: string; meta: LaneCopyMeta; active?: LaneVersionRecord; overwrite?: boolean;
+  }): Promise<{ updated: LaneManifestEntry; customized: boolean }> {
+    const { doc, id, name, staleKeys, newHash, meta, active, overwrite } = input;
+    const oldEntry = staleKeys.length ? doc.lanes[staleKeys[0]!] : undefined;
+    const updated: LaneManifestEntry = oldEntry
+      ? {
+        id,
+        source: { kind: 'workspace' },
+        versions: oldEntry.versions.map(version => ({ ...version })),
+        ...(oldEntry.using !== undefined ? { using: oldEntry.using } : {}),
+        ...(oldEntry.seen !== undefined ? { seen: oldEntry.seen } : {}),
+      }
+      : createEntry(id);
+    for (const key of staleKeys) delete doc.lanes[key];
+    if (overwrite) {
+      const target = versionByLabel(updated, meta.began)!;
+      target.hash = newHash;
+      updated.using = target.label;
+    } else {
+      const current = versionByLabel(updated, updated.using) ?? active;
+      if (!current || current.hash !== newHash) appendVersion(updated, newHash);
+      else updated.using = current.label;
+    }
+    const customized = isBuiltinName(factory, name);
+    if (customized && !updated.seen) await recordSeenOfficial(name, updated);
+    doc.lanes[name] = updated;
+    return { updated, customized };
   }
   async function saveCopy(id: string, options?: LaneSaveOptions): Promise<LaneRead> {
     checkCopyId(id);
@@ -801,45 +798,20 @@ export function workflow({ factory, custom, registry, sessions }: WorkflowOption
       if (builtinOwner && name !== builtinOwner) {
         throw new LaneError('lane-name-conflict', `内置工作流 ${builtinOwner} 不能改名`);
       }
-      const allowBuiltin = Boolean(builtinOwner && name === builtinOwner);
-      await assertCopyNameFree(name, { id, lanes: doc, allowedFormal: oldNames, allowBuiltin });
+      await assertCopyNameFree(name, { id, lanes: doc, allowedFormal: oldNames, allowBuiltin: Boolean(builtinOwner && name === builtinOwner) });
       const state = await resolveCopyState(id, meta, raw, doc);
       if (options?.overwrite && !state.canOverwrite) {
         throw new LaneError('lane-conflict', '当前不能覆盖，请存成新版本或重新编辑');
       }
       const newHash = contentHash(files);
       await writeContent(custom, files);
-      const oldEntry = staleKeys.length ? doc.lanes[staleKeys[0]!] : undefined;
-      const updated: LaneManifestEntry = oldEntry
-        ? {
-          id,
-          source: { kind: 'workspace' },
-          versions: oldEntry.versions.map(version => ({ ...version })),
-          ...(oldEntry.using !== undefined ? { using: oldEntry.using } : {}),
-          ...(oldEntry.seen !== undefined ? { seen: oldEntry.seen } : {}),
-          ...(oldEntry.trial !== undefined ? { trial: oldEntry.trial } : {}),
-        }
-        : { id, source: { kind: 'workspace' }, versions: [] };
-      for (const key of staleKeys) delete doc.lanes[key];
-      if (options?.overwrite) {
-        const target = versionByLabel(updated, meta.began)!;
-        target.hash = newHash;
-        updated.using = target.label;
-      } else {
-        const current = versionByLabel(updated, updated.using);
-        if (!current || current.hash !== newHash) appendVersion(updated, newHash);
-      }
-      const customized = isBuiltinName(factory, name);
-      if (customized && !updated.seen) await recordSeenOfficial(name, updated);
-      doc.lanes[name] = updated;
+      const { updated, customized } = await nextManifestEntry({
+        doc, id, name, staleKeys, newHash, meta, active: state.active, overwrite: options?.overwrite,
+      });
       await writeLaneManifest(custom, doc);
       at('lane.version-appended');
       const trial = raw[LANE_TRIAL_FILE];
       await writeCustomDir(custom, name, withTrial(files, trial));
-      if (updated.trial !== undefined) {
-        delete updated.trial;
-        await writeLaneManifest(custom, doc);
-      }
       const renamed = [...oldNames].some(old => old !== name);
       if (renamed) at('lane.rename-published');
       for (const old of oldNames) {
@@ -913,11 +885,7 @@ export function workflow({ factory, custom, registry, sessions }: WorkflowOption
     const entry = (await readLaneManifest(custom))?.lanes[name];
     if (key === 'seen') {
       if (!entry?.seen) throw new LaneError('lane-not-found', `lane ${name} has no recorded official version`);
-      let files = await readContentFiles(custom, entry.seen);
-      if (!files && isBuiltinName(factory, name)) {
-        const official = await readBuiltin(name).catch(() => undefined);
-        if (official?.hash === entry.seen) files = official.files;
-      }
+      const files = await readContentFiles(custom, entry.seen);
       if (!files || typeof files['LANE.md'] !== 'string') {
         throw new LaneError('lane-not-found', `lane ${name} recorded official version content is missing`);
       }
@@ -978,34 +946,33 @@ export function workflow({ factory, custom, registry, sessions }: WorkflowOption
     }
     return { files, trial: await loadTrial(customDir(name)) };
   }
+  async function useOfficialVersion(doc: LaneManifest, name: string, entry: LaneManifestEntry | undefined): Promise<LaneRead> {
+    if (!isBuiltinName(factory, name)) throw new LaneError('lane-not-found', `lane ${name} is not a built-in lane`);
+    const official = await readBuiltin(name);
+    if (existsSync(customDir(name))) {
+      const current = await readSwitchableCustom(name);
+      const recorded = await ensureHistoryRecorded(doc, name, current.files);
+      entry = recorded.entry;
+      if (current.trial !== undefined) entry.trial = current.trial;
+      else delete entry.trial;
+    }
+    await writeContent(custom, official.files);
+    if (entry) {
+      delete entry.using;
+      entry.seen = official.hash;
+      await writeLaneManifest(custom, doc);
+    }
+    await removeCustomDir(custom, name);
+    return official;
+  }
   async function useVersion(name: string, key?: string): Promise<LaneRead> {
     laneName(name);
     return withLaneWrite(custom, async () => {
       const laneManifest = await beginWrite();
       const doc = laneManifest ?? emptyLaneManifest();
-      let entry = doc.lanes[name];
+      const entry = doc.lanes[name];
       if (entry) assertIdle(entry.id);
-      const hasCustom = existsSync(customDir(name));
-      const isBuiltin = isBuiltinName(factory, name);
-      if (key === undefined) {
-        if (!isBuiltin) throw new LaneError('lane-not-found', `lane ${name} is not a built-in lane`);
-        const official = await readBuiltin(name);
-        if (hasCustom) {
-          const current = await readSwitchableCustom(name);
-          const recorded = await ensureHistoryRecorded(doc, name, current.files);
-          entry = recorded.entry;
-          if (current.trial !== undefined) entry.trial = current.trial;
-          else delete entry.trial;
-        }
-        await writeContent(custom, official.files);
-        if (entry) {
-          delete entry.using;
-          entry.seen = official.hash;
-          await writeLaneManifest(custom, doc);
-        }
-        await removeCustomDir(custom, name);
-        return official;
-      }
+      if (key === undefined) return useOfficialVersion(doc, name, entry);
       if (!entry) throw new LaneError('lane-not-found', `lane ${name} has no such version`);
       const { version: target, files: targetFiles, header: targetHeader } = await loadVersion(name, entry, key);
       if (targetHeader.lane !== name) {
@@ -1013,6 +980,8 @@ export function workflow({ factory, custom, registry, sessions }: WorkflowOption
       }
       try { validateLaneFiles(name, targetFiles); }
       catch (err) { throw new LaneError('lane-invalid', errorText(err), { cause: err }); }
+      const hasCustom = existsSync(customDir(name));
+      const isBuiltin = isBuiltinName(factory, name);
       let trial: string | undefined;
       if (hasCustom) {
         const current = await readSwitchableCustom(name);
@@ -1046,17 +1015,13 @@ export function workflow({ factory, custom, registry, sessions }: WorkflowOption
       const laneManifest = await beginWrite();
       if (!existsSync(customDir(name))) throw new LaneError('lane-conflict', `工作流 ${name} 当前已在使用官方版本`);
       const doc = laneManifest ?? emptyLaneManifest();
-      let entry = doc.lanes[name];
-      if (!entry) {
-        entry = { id: newCopyId(), source: { kind: 'workspace' }, versions: [] };
-        doc.lanes[name] = entry;
-      }
+      const entry = doc.lanes[name] ?? (doc.lanes[name] = createEntry());
       await recordSeenOfficial(name, entry);
       await writeLaneManifest(custom, doc);
     });
   }
   async function reconcile(): Promise<void> {
-    await withLaneWrite(custom, () => reconcileLanes(custom, sessions, factory));
+    await withLaneWrite(custom, () => reconcileLocked(factory, custom, sessions));
   }
   const runHandbook = () => readFile(join(factory, '_butler', 'run.md'), 'utf8');
   const stepHeader = async (name = 'step-header.md') => {

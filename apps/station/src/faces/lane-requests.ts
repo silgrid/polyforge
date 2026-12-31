@@ -1,4 +1,4 @@
-import { LANE_TRIAL_FILE, laneOps, type CandidateHarness, type LaneOpenCopyInput, type Operation } from '@polyforge/contract';
+import { LANE_TRIAL_FILE, laneOps, type CandidateHarness, type LaneOpenCopyInput, type LaneSaveOptions, type Operation } from '@polyforge/contract';
 import { runTrial } from '@polyforge/execution';
 import { LaneError, type LaneErrorCode, type workflow } from '@polyforge/workflow/host';
 
@@ -122,10 +122,7 @@ export async function laneAnswer(row: Operation, input: {
     case laneOps.discardCopy:
       await lanes.discardCopy(copyId);
       return { ok: true };
-    case laneOps.saveCopy: {
-      const p = payload();
-      return await lanes.saveCopy(copyId, p.overwrite === true ? { overwrite: true } : undefined);
-    }
+    case laneOps.saveCopy: return await lanes.saveCopy(copyId, payload() as LaneSaveOptions);
     case laneOps.versions: return { versions: await lanes.versions(name(query.get('name'))) };
     case laneOps.versionContent: {
       const version = query.get('version');

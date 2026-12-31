@@ -47,7 +47,7 @@ function validateCopyMeta(value: unknown, id: string): LaneCopyMeta {
   if (!isRecord(value) || !['new', 'edit', 'clone'].includes(String(value.kind))
       || typeof value.baseHash !== 'string' || typeof value.createdAt !== 'string'
       || (value.lastSavedName !== undefined && typeof value.lastSavedName !== 'string')
-      || (value.began !== undefined && (typeof value.began !== 'string' || !value.began.trim()))) {
+      || (value.began !== undefined && typeof value.began !== 'string')) {
     throw new LaneError('lane-invalid', `workflow copy ${id} metadata is invalid`);
   }
   return {

@@ -99,6 +99,29 @@ test('switching a built-in to official preserves its trial.yaml and puts it back
   assert.equal(back.builtin, false);
   assert.equal(back.trial, first);
   assert.equal((await lanes.read('alpha')).trial, first);
+
+  await lanes.useVersion('alpha');
+  const editAgain = await lanes.openCopy({ kind: 'edit', name: 'alpha' });
+  assert.equal(editAgain.files['trial.yaml'], first);
+  await lanes.writeCopy(editAgain.id, { path: 'steps/work.md', content: 'from official with trial\n' });
+  const savedAgain = await lanes.saveCopy(editAgain.id);
+  assert.equal(savedAgain.trial, first);
+});
+
+test('a trial-only save on a pre-using manifest record adds no extra version', async t => {
+  const { lanes, copy, custom } = await setup(t);
+  const manifestPath = join(custom, '_versions/lanes.json');
+  const doc = JSON.parse(await readFile(manifestPath, 'utf8'));
+  delete doc.lanes.notes.using;
+  await writeFile(manifestPath, JSON.stringify(doc));
+  const metaPath = join(custom, `_drafts/${copy.id}.json`);
+  const meta = JSON.parse(await readFile(metaPath, 'utf8'));
+  delete meta.began;
+  await writeFile(metaPath, JSON.stringify(meta));
+  await lanes.writeCopy(copy.id, { path: 'trial.yaml', content: second });
+  const saved = await lanes.saveCopy(copy.id);
+  assert.equal(saved.trial, second);
+  assert.equal((await lanes.versions('notes')).length, 1);
 });
 
 const header = parseHeader(`---

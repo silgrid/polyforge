@@ -170,18 +170,14 @@ export function versionByLabel(entry: LaneManifestEntry | undefined, label: stri
 }
 
 export function versionLabelForHash(entry: LaneManifestEntry | undefined, hash: string): string | undefined {
-  if (!entry) return undefined;
-  for (let i = entry.versions.length - 1; i >= 0; i--) if (entry.versions[i]!.hash === hash) return entry.versions[i]!.label;
-  return undefined;
+  return entry?.versions.findLast(version => version.hash === hash)?.label;
 }
 
 export function resolveUsing(entry: LaneManifestEntry | undefined, dirHash: string | undefined): LaneVersionRecord | undefined {
   if (!entry || !dirHash) return undefined;
-  if (entry.using !== undefined) return versionByLabel(entry, entry.using);
-  for (let i = entry.versions.length - 1; i >= 0; i--) {
-    if (entry.versions[i]!.hash === dirHash) return entry.versions[i];
-  }
-  return undefined;
+  return entry.using !== undefined
+    ? versionByLabel(entry, entry.using)
+    : entry.versions.findLast(version => version.hash === dirHash);
 }
 
 export function latestVersion(entry: LaneManifestEntry | undefined): LaneVersionRecord | undefined {

@@ -87,7 +87,6 @@ export type LaneCopyView = {
   began?: string;
   builtin?: boolean;
   canOverwrite?: boolean;
-  overwriteVersion?: string;
   nextVersion?: string;
   moved?: boolean;
   createdAt: string;
