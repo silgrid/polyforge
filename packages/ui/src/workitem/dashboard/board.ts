@@ -333,12 +333,22 @@ export type DrawerTicket = {
   back?: DrawerContent;
 };
 
+export type DrawerSessionItem = {
+  session: string;
+  title: string;
+  harness: Harness;
+  meta?: string;
+  value?: string;
+  gone?: true;
+};
+
 export type DrawerList = {
   kind: 'list';
   title: string;
   tickets?: readonly DrawerTicketEntry[];
   tasks?: readonly TaskRun[];
   runs?: readonly AgentRun[];
+  sessions?: readonly DrawerSessionItem[];
   letters?: readonly LinkLetter[];
   nodes?: readonly LinkNode[];
   back?: DrawerContent;

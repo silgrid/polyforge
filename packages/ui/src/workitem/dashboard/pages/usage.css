@@ -1,0 +1,17 @@
+.usage-foot { margin-top: 8px; color: var(--muted); font-size: var(--s12); }
+
+.usage-quota { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 16px 32px; }
+.usage-quota > li {
+  container-type: inline-size;
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+.usage-quota-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 10px; }
+.usage-quota-head strong { font-weight: 500; overflow-wrap: anywhere; }
+.usage-quota-head small[data-stale] { color: var(--amber); }
+.usage-quota-note { color: var(--muted); font-size: var(--s12); }
+
+.board[data-phone] .usage-quota { grid-template-columns: minmax(0, 1fr); }
