@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { LocalAgent } from '@polyforge/contract/host';
-import { localMentions, mentionBlock, visibleLocalMentions } from '@polyforge/ui/session/model';
+import { agentMentions, localMentions, mentionBlock, visibleLocalMentions } from '@polyforge/ui/session/model';
 
 const pf = new URL('../../pf/src/main.ts', import.meta.url).href;
 
@@ -45,4 +45,15 @@ test('a local mention marks started sessions so an empty search leaves them out 
   assert.deepEqual(names('   '), ['新会话', '旧会话']);
   assert.deepEqual(names('派出去'), ['派出去的排查']);
   assert.deepEqual(names(''), ['新会话', '旧会话']);
+});
+
+test('an agent is found by its name, its id and its note, in the host\'s order', () => {
+  const agents = [{ id: 'coder', name: '写代码', note: '在单独的工作副本里做' }, { id: 'review', name: '代码审查', note: '只看不改' },
+    { id: 'plan-review', name: '审方案', note: '对照最新代码挑漏洞' }];
+  const found = (query: string) => agentMentions(agents, query).map(({ agent }) => agent);
+  assert.deepEqual(found(''), ['coder', 'review', 'plan-review']);
+  assert.deepEqual(found('代码'), ['coder', 'review', 'plan-review']);
+  assert.deepEqual(found('REVIEW'), ['review', 'plan-review']);
+  assert.deepEqual(found('不改'), ['review']);
+  assert.deepEqual(found('没有'), []);
 });

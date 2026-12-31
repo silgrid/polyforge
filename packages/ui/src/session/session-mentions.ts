@@ -1,10 +1,12 @@
 import { agentName, agentPlace, agentsMark, butlerName, markWords, mentionMark } from '@polyforge/contract';
+import type { SessionAgents } from '@polyforge/contract';
 import type { AihubAgents, LocalAgent } from '@polyforge/contract/host';
 
 export type SessionMention = { address: string; profile?: string; name: string; place: string };
 export type AgentMention = { agent: string; name: string };
 export type Mention = SessionMention | AgentMention;
 export type MentionRow = SessionMention & { projects: string[]; at?: number; workItem?: string; started?: true };
+export type AgentRow = AgentMention & { note: string };
 
 const autoName = 40;
 const oneLine = (name: string) => name.replace(/\s+/g, ' ').trim();
@@ -37,12 +39,18 @@ export function aihubWord(query: string): string {
   return butler ? butler[1] ?? '#' : query;
 }
 
+const has = (text: string, part: string) => text.toLowerCase().includes(part.toLowerCase());
+
 /** Must match as the AIHub's own search does. */
 export function mentionMatches(row: MentionRow, query: string): boolean {
   const word = aihubWord(query);
-  const has = (text: string, part: string) => text.toLowerCase().includes(part.toLowerCase());
   return [row.name, row.workItem ?? '', row.place, ...row.projects].some(text => has(text, query)) ||
     (word !== query && row.workItem !== undefined && has(row.workItem, word));
+}
+
+export function agentMentions(agents: SessionAgents['agents'], query: string): AgentRow[] {
+  const found = agents.filter(({ id, name, note }) => [name, id, note].some(text => has(text, query)));
+  return found.map(({ id, name, note }) => ({ agent: id, name, note }));
 }
 
 /** A quote after an @ would open a file token (file-fuzzy.ts). */
