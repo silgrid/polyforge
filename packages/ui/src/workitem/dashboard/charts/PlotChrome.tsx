@@ -1,37 +1,14 @@
-import type { KeyboardEvent, ReactNode } from 'react';
-import { clockText } from './buckets.ts';
-import { concurrencySteps, hourTicks, round1, textWidth, visibleBandIndices } from './scale.ts';
+import type { KeyboardEvent, ReactNode, RefObject } from 'react';
+import { clockText } from '../../../kit/format.ts';
+import { chartCells, leadingNullBuckets, unkeptText } from './buckets.ts';
+import type { ChartCell, ChartRow, ChartSeries } from './buckets.ts';
+import {
+  concurrencySteps, createFrame, hourTicks, round1, textWidth, visibleBandIndices, ZONE_MS,
+} from './scale.ts';
 import type { PlotFrame, TimeSpan } from './scale.ts';
-import { ChartBubble } from './Tooltip.tsx';
-import type { ChartTip, TipState } from './Tooltip.tsx';
-
-const ZONE_MS = 20 * 60_000;
-export type BindTip = (tip?: ChartTip) => Record<string, unknown>;
-
-export function PlotBox({
-  boxRef,
-  width,
-  height,
-  label,
-  tip,
-  children,
-}: {
-  boxRef: React.RefObject<HTMLDivElement | null>;
-  width: number;
-  height: number;
-  label: string;
-  tip: TipState | null;
-  children: ReactNode;
-}) {
-  return (
-    <div ref={boxRef} className="dash-plot-box">
-      <svg className="dash-plot" viewBox={`0 0 ${round1(width)} ${round1(height)}`} width={round1(width)} height={round1(height)} role="group" aria-label={label}>
-        {children}
-      </svg>
-      <ChartBubble state={tip} />
-    </div>
-  );
-}
+import { useChartTipBind } from './Tooltip.tsx';
+import type { BindTip } from './Tooltip.tsx';
+import { usePlotWidth } from './usePlotWidth.ts';
 
 export function interactiveProps(label: string, onClick?: () => void) {
   if (!onClick) return {};
@@ -47,6 +24,24 @@ export function interactiveProps(label: string, onClick?: () => void) {
       onClick();
     },
   };
+}
+
+export function PlotSvg({ boxRef, width, height, label, children }: {
+  boxRef: RefObject<HTMLDivElement | null>;
+  width: number;
+  height: number;
+  label: string;
+  children: ReactNode;
+}) {
+  const w = round1(width);
+  const h = round1(height);
+  return (
+    <div ref={boxRef} className="dash-plot-box">
+      <svg className="dash-plot" viewBox={`0 0 ${w} ${h}`} width={w} height={h} role="group" aria-label={label}>
+        {children}
+      </svg>
+    </div>
+  );
 }
 
 export function PlotGrid({ frame, format = String }: { frame: PlotFrame; format?: (v: number) => string }) {
@@ -65,13 +60,16 @@ export function PlotGrid({ frame, format = String }: { frame: PlotFrame; format?
   );
 }
 
-export function BandLabels({ labels, frame, height }: { labels: readonly string[]; frame: PlotFrame; height: number }) {
+export function BandLabels({ labels, frame, height }: {
+  labels: readonly string[]; frame: PlotFrame; height: number;
+}) {
   if (!labels.length) return null;
   const band = frame.wide / labels.length;
   return (
     <>
       {visibleBandIndices(labels, frame.wide).map(index => (
-        <text key={index} className="ax" x={round1(frame.left + band * (index + 0.5))} y={round1(height - 6)} textAnchor="middle">
+        <text key={index} className="ax" x={round1(frame.left + band * (index + 0.5))} y={round1(height - 6)}
+          textAnchor="middle">
           {labels[index]}
         </text>
       ))}
@@ -101,23 +99,94 @@ export function HourAxis({ from, to, every, left, right, labelY, gridTop, gridBo
   );
 }
 
-export function UnkeptBand({ left, top, width, height, label, bind }: {
+function UnkeptBand({ left, top, width, height, label, bind }: {
   left: number; top: number; width: number; height: number; label: string; bind: BindTip;
 }) {
   if (width <= 0 || height <= 0) return null;
   return (
-    <g className="dash-unkept" {...bind({ title: label })}>
+    <g className="dash-unkept" {...bind(label ? { title: label } : undefined)}>
       <rect x={round1(left)} y={round1(top)} width={round1(width)} height={round1(height)} />
-      {width > textWidth(label) + 8 && (
-        <text className="ax" x={round1(left + width / 2)} y={round1(top + height / 2 + 4)} textAnchor="middle">{label}</text>
+      {label && width > textWidth(label) + 8 && (
+        <text className="ax" x={round1(left + width / 2)} y={round1(top + height / 2 + 4)} textAnchor="middle">
+          {label}
+        </text>
       )}
     </g>
   );
 }
 
-export function StepStrip<T extends TimeSpan>({ spans, from, to, now, x, top, bottom, crossBottom, bind, onSelect }: {
-  spans: readonly T[]; from: number; to: number; now: number; x: (ms: number) => number;
-  top: number; bottom: number; crossBottom?: number; bind: BindTip; onSelect?: (at: number, active: T[]) => void;
+export interface BandPlotContext {
+  frame: PlotFrame;
+  band: number;
+  cells: ChartCell[][];
+  xAt: (index: number) => number;
+}
+
+interface BandPlotProps {
+  rows: readonly ChartRow[];
+  series: readonly ChartSeries[];
+  label: string;
+  height: number;
+  max: number;
+  padRight?: number;
+  keptSince?: number;
+  format?: (value: number) => string;
+  axisFormat?: (value: number) => string;
+  zoneClass?: string;
+  skipLeadingNullZones?: boolean;
+  onSelect?: (row: ChartRow, index: number) => void;
+  renderBody?: (ctx: BandPlotContext) => ReactNode;
+  renderZone?: (rowIndex: number, ctx: BandPlotContext) => ReactNode;
+}
+
+export function BandPlot({
+  rows, series, label, height, max, padRight, keptSince, format = String, axisFormat,
+  zoneClass = 'zone', skipLeadingNullZones = false, onSelect, renderBody, renderZone,
+}: BandPlotProps) {
+  const { ref, width } = usePlotWidth();
+  const bind = useChartTipBind();
+  if (!rows.length || !series.length) return null;
+
+  const gap = leadingNullBuckets(rows.length, series);
+  const cells = chartCells(rows, series, format);
+  const axisFmt = axisFormat ?? format;
+  const frame = createFrame(width, height, max, axisFmt, padRight);
+  const band = frame.wide / rows.length;
+  const xAt = (index: number) => frame.left + band * (index + 0.5);
+  const ctx: BandPlotContext = { frame, band, cells, xAt };
+  const gapWord = keptSince !== undefined ? unkeptText(keptSince) : '';
+
+  return (
+    <PlotSvg boxRef={ref} width={width} height={height} label={label}>
+      <PlotGrid frame={frame} format={axisFmt} />
+      <UnkeptBand left={frame.left} top={frame.top} width={band * gap} height={frame.bottom - frame.top}
+        label={gapWord} bind={bind} />
+      {renderBody?.(ctx)}
+      {rows.map((row, rowIndex) => {
+        if (skipLeadingNullZones && rowIndex < gap) return null;
+        const rowCells = cells[rowIndex]!;
+        const title = row.title ?? row.label;
+        const tip = {
+          title,
+          rows: series.map((one, s) => ({ tone: one.color, label: one.name, value: rowCells[s]!.text })),
+        };
+        const hasData = rowCells.some(cell => (cell.value ?? 0) > 0);
+        const onClick = onSelect && hasData ? () => onSelect(row, rowIndex) : undefined;
+        return (
+          <g key={rowIndex} className={zoneClass} {...bind(tip)} {...interactiveProps(title, onClick)}>
+            <rect className="hit" x={round1(frame.left + band * rowIndex)} y={round1(frame.top)}
+              width={round1(band)} height={round1(frame.bottom - frame.top)} />
+            {renderZone?.(rowIndex, ctx)}
+          </g>
+        );
+      })}
+      <BandLabels labels={rows.map(row => row.label)} frame={frame} height={height} />
+    </PlotSvg>
+  );
+}
+
+export function StepArea({ spans, from, now, x, top, bottom }: {
+  spans: readonly TimeSpan[]; from: number; now: number; x: (ms: number) => number; top: number; bottom: number;
 }) {
   const steps = concurrencySteps(spans, from, now);
   const peak = steps.reduce((best, one) => (one[1] > best[1] ? one : best), steps[0] ?? [from, 0]);
@@ -126,26 +195,48 @@ export function StepStrip<T extends TimeSpan>({ spans, from, to, now, x, top, bo
   let path = `M${round1(x(from))} ${round1(y(0))}`;
   for (const [at, count] of steps) path += `H${round1(x(at))}V${round1(y(count))}`;
   const peakX = Math.min(Math.max(x(peak[0]), x(from) + 40), x(now) - 38);
-
-  const zones: { start: number; end: number; at: number; active: T[] }[] = [];
-  for (let slot = from; slot < now; slot += ZONE_MS) {
-    const at = Math.min(slot + ZONE_MS / 2, now);
-    zones.push({ start: slot, end: Math.min(slot + ZONE_MS, to), at, active: spans.filter(s => s.start <= at && s.end >= at) });
-  }
-
   return (
     <>
       <path className="wash" d={`${path}V${round1(bottom)}z`} fill="var(--c1)" />
       <path className="line" d={path} stroke="var(--c1)" />
-      <text className="val" x={round1(peakX)} y={round1(y(peak[1]) - 7)} textAnchor="middle">{`最多 ${peak[1]} 个`}</text>
+      <text className="val" x={round1(peakX)} y={round1(y(peak[1]) - 7)} textAnchor="middle">
+        {`最多 ${peak[1]} 个`}
+      </text>
+    </>
+  );
+}
+
+export function SlotZones<T extends TimeSpan>({ spans, from, to, now, x, top, bottom, crossBottom, onSelect }: {
+  spans: readonly T[]; from: number; to: number; now: number; x: (ms: number) => number;
+  top: number; bottom: number; crossBottom?: number; onSelect?: (at: number, active: T[]) => void;
+}) {
+  const bind = useChartTipBind();
+  const zones: { start: number; end: number; at: number; active: T[] }[] = [];
+  for (let slot = from; slot < now; slot += ZONE_MS) {
+    const at = Math.min(slot + ZONE_MS / 2, now);
+    zones.push({
+      start: slot,
+      end: Math.min(slot + ZONE_MS, to),
+      at,
+      active: spans.filter(span => span.start <= at && span.end >= at),
+    });
+  }
+  return (
+    <>
       {zones.map(zone => {
         const clock = clockText(zone.at);
-        const tip = { title: clock, rows: [{ tone: 'c1' as const, label: '同时在跑', value: `${zone.active.length} 个` }] };
+        const tip = {
+          title: clock,
+          rows: [{ tone: 'c1' as const, label: '同时在跑', value: `${zone.active.length} 个` }],
+        };
         const onClick = onSelect && zone.active.length ? () => onSelect(zone.at, zone.active) : undefined;
+        const cx = round1(x(zone.at));
+        const hitW = round1(Math.max(1, x(zone.end) - x(zone.start)));
         return (
-          <g key={zone.start} className="zone zone-line" {...bind(tip)} {...interactiveProps(`${clock} 在跑的`, onClick)}>
-            <rect className="hit" x={round1(x(zone.start))} y={top} width={round1(Math.max(1, x(zone.end) - x(zone.start)))} height={bottom - top} />
-            <line className="cross" x1={round1(x(zone.at))} x2={round1(x(zone.at))} y1={top} y2={crossBottom ?? bottom} />
+          <g key={zone.start} className="zone zone-line" {...bind(tip)}
+            {...interactiveProps(`${clock} 在跑的`, onClick)}>
+            <rect className="hit" x={round1(x(zone.start))} y={top} width={hitW} height={bottom - top} />
+            <line className="cross" x1={cx} x2={cx} y1={top} y2={crossBottom ?? bottom} />
           </g>
         );
       })}

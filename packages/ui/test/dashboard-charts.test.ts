@@ -1,19 +1,18 @@
-// carries: packages/ui/src/workitem/dashboard/charts/*
+// carries: packages/ui/src/workitem/dashboard/charts/*, packages/ui/src/kit/format.ts
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { clockText, dateText, dayText } from '../src/kit/format.ts';
 import {
-  bucketCounts, bucketItems, chartCells, clockText, dayText, isUnkeptBucket,
-  seriesTable, timeBuckets, timeRange, unkeptLeadingCount, unkeptText,
+  bucketCounts, bucketItems, chartCells, leadingNullBuckets,
+  seriesTable, timeBuckets, timeRange, unkeptText,
 } from '../src/workitem/dashboard/charts/buckets.ts';
 import { harnessTone, toneVar } from '../src/workitem/dashboard/charts/colors.ts';
 import {
-  concurrencySteps, createFrame, hourTicks, linePath, niceTop,
+  concurrencySteps, createFrame, HOUR_MS, hourTicks, linePath, niceTop,
   packTimelineLanes, roundedTopPath, visibleBandIndices,
 } from '../src/workitem/dashboard/charts/scale.ts';
-
-const HOUR = 3_600_000;
 
 test('buckets split today by hour and 7d or 30d by calendar day', { timeout: 10_000 }, () => {
   const now = new Date(2026, 11, 31, 14, 6, 0, 0).getTime();
@@ -60,7 +59,9 @@ test('a DST transition day produces 23 or 25 hourly buckets and keeps daily boun
       fallLabels: [fallHours[0].label, fallHours[1].label, fallHours[2].label, fallHours.at(-1).label],
       springDayHours: (springWeek[4].to - springWeek[4].from) / 3600000,
       fallDayHours: (fallWeek[4].to - fallWeek[4].from) / 3600000,
-      allMidnight: [...springWeek, ...fallWeek].every(b => new Date(b.from).getHours() === 0 && new Date(b.from).getMinutes() === 0),
+      allMidnight: [...springWeek, ...fallWeek].every(
+        b => new Date(b.from).getHours() === 0 && new Date(b.from).getMinutes() === 0,
+      ),
     }));
   `;
   const raw = execFileSync(process.execPath, ['--input-type=module', '-e', script], {
@@ -77,32 +78,39 @@ test('a DST transition day produces 23 or 25 hourly buckets and keeps daily boun
   assert.equal(result.allMidnight, true);
 });
 
-test('buckets before since are marked unkept instead of zero, and chart and table share exact values', { timeout: 10_000 }, () => {
+test('null marks unkept slots, chart grey-band width equals unkept table rows, and chart and table share exact values', { timeout: 10_000 }, () => {
   const now = new Date(2026, 11, 31, 14, 0, 0, 0).getTime();
   const buckets = timeBuckets('7d', now);
-  const since = buckets[3]!.from;
+  const keptSince = buckets[3]!.from;
 
-  assert.equal(unkeptLeadingCount(buckets, since), 3);
-  assert.equal(isUnkeptBucket(buckets[2]!, since), true);
-  assert.equal(isUnkeptBucket(buckets[3]!, since), false);
-  assert.equal(unkeptText(since), `${dayText(since)}前没记`);
-  assert.equal(dayText(since), '12 月 28 日');
+  assert.equal(dateText(keptSince), '12-28');
+  assert.equal(dayText(keptSince), '12 月 28 日');
   assert.equal(clockText(now), '14:00');
+  assert.equal(unkeptText(keptSince), '12 月 28 日前没记');
 
   const ticketTimes = [
-    { at: buckets[0]!.from + HOUR },
-    { at: buckets[3]!.from + HOUR },
-    { at: buckets[3]!.from + 2 * HOUR },
-    { at: buckets[6]!.from + HOUR },
+    { at: buckets[0]!.from + HOUR_MS },
+    { at: buckets[3]!.from + HOUR_MS },
+    { at: buckets[3]!.from + 2 * HOUR_MS },
+    { at: buckets[6]!.from + HOUR_MS },
   ];
   const taskTimes = [
-    { at: buckets[1]!.from + HOUR },
-    { at: buckets[4]!.from + HOUR },
-    { at: buckets[6]!.from + 2 * HOUR },
+    { at: buckets[1]!.from + HOUR_MS },
+    { at: buckets[4]!.from + HOUR_MS },
+    { at: buckets[6]!.from + 2 * HOUR_MS },
   ];
 
+  const allKeptSinceSeries = [
+    { name: '票', color: 'c1' as const, values: bucketCounts(buckets, ticketTimes, item => item.at, keptSince) },
+    { name: '任务', color: 'c3' as const, values: bucketCounts(buckets, taskTimes, item => item.at, keptSince) },
+  ];
+  const allUnkeptTable = seriesTable(buckets, allKeptSinceSeries);
+  const unkeptRows = allUnkeptTable.rows.filter(row => row.slice(1).every(cell => cell === '没记')).length;
+  assert.equal(leadingNullBuckets(buckets.length, allKeptSinceSeries), unkeptRows);
+  assert.equal(unkeptRows, 3);
+
   const ticketValues = bucketCounts(buckets, ticketTimes, item => item.at);
-  const taskValues = bucketCounts(buckets, taskTimes, item => item.at, since);
+  const taskValues = bucketCounts(buckets, taskTimes, item => item.at, keptSince);
   assert.deepEqual(ticketValues, [1, 0, 0, 2, 0, 0, 1]);
   assert.deepEqual(taskValues, [null, null, null, 0, 1, 0, 1]);
 
@@ -110,12 +118,13 @@ test('buckets before since are marked unkept instead of zero, and chart and tabl
   assert.equal(grouped[3]!.length, 2);
   assert.equal(grouped[4]!.length, 0);
 
-  const series = [
+  const mixedSeries = [
     { name: '票', color: 'c1' as const, values: ticketValues },
-    { name: '任务', color: 'c3' as const, values: taskValues, since },
+    { name: '任务', color: 'c3' as const, values: taskValues },
   ];
-  const cells = chartCells(buckets, series);
-  const table = seriesTable(buckets, series);
+  assert.equal(leadingNullBuckets(buckets.length, mixedSeries), 0);
+  const cells = chartCells(buckets, mixedSeries);
+  const table = seriesTable(buckets, mixedSeries);
   assert.deepEqual(table.headers, ['时间', '票', '任务']);
   assert.equal(table.rows.length, buckets.length);
   for (let i = 0; i < buckets.length; i++) {
@@ -142,7 +151,8 @@ test('chart scaling, concurrency peaks, timeline lane packing and geometry stay 
   assert.match(roundedTopPath(10, 20, 18, 60, 4), /^M10 80V/);
   assert.equal(linePath([[10, 20], [30, 40]]), 'M10 20L30 40');
   assert.equal(visibleBandIndices(['12-25', '12-26', '12-27', '12-28', '12-29', '12-30', '今天'], 420).length, 7);
-  assert.ok(visibleBandIndices(Array.from({ length: 30 }, (_, i) => `12-${String(i + 1).padStart(2, '0')}`), 260).length < 15);
+  const monthLabels = Array.from({ length: 30 }, (_, i) => `12-${String(i + 1).padStart(2, '0')}`);
+  assert.ok(visibleBandIndices(monthLabels, 260).length < 15);
 
   const base = new Date(2026, 11, 31, 8, 0, 0, 0).getTime();
   const steps = concurrencySteps(
@@ -162,7 +172,7 @@ test('chart scaling, concurrency peaks, timeline lane packing and geometry stay 
     { start: base + 25 * 60_000, end: base + 40 * 60_000 },
   ]);
   assert.deepEqual(lanes.map(item => item.lane), [0, 1, 0]);
-  assert.deepEqual(hourTicks(base, base + 4 * HOUR, 2), [base, base + 2 * HOUR, base + 4 * HOUR]);
+  assert.deepEqual(hourTicks(base, base + 4 * HOUR_MS, 2), [base, base + 2 * HOUR_MS, base + 4 * HOUR_MS]);
 });
 
 test('chart colors map harnesses and define all tokens across light, dark and mist themes', { timeout: 10_000 }, () => {
@@ -173,8 +183,10 @@ test('chart colors map harnesses and define all tokens across light, dark and mi
   assert.equal(toneVar('c1'), 'var(--c1)');
 
   const css = readFileSync(new URL('../src/workitem/dashboard/charts/charts.css', import.meta.url), 'utf8');
-  const tokens = ['--c0', '--c1', '--c1-soft', '--c2', '--c3', '--c4', '--good', '--bad', '--low',
-    '--h0', '--h1', '--h2', '--h3', '--h4', '--h5', '--grid', '--axis', '--rest'];
+  const tokens = [
+    '--c0', '--c1', '--c1-soft', '--c2', '--c3', '--c4', '--good', '--bad', '--low',
+    '--h0', '--h1', '--h2', '--h3', '--h4', '--h5', '--grid', '--axis', '--rest',
+  ];
   const lightBlock = /:root\s*\{([^}]+)\}/.exec(css)?.[1] ?? '';
   const darkBlock = /\[data-theme='dark'\]\s*\{([^}]+)\}/.exec(css)?.[1] ?? '';
   const mistBlock = /\[data-theme='mist'\]\s*\{([^}]+)\}/.exec(css)?.[1] ?? '';

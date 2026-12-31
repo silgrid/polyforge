@@ -38,8 +38,8 @@ const showcaseScript = buildSync({
       import { useState } from 'react';
       import { createRoot } from 'react-dom/client';
       import {
-        ChartLegend, ColumnsChart, ConcurrencyChart, DataTable, LinesChart,
-        RankBars, RecentTicks, Sparkline, TimelineChart,
+        ChartLegend, ChartTipProvider, ColumnsChart, ConcurrencyChart, DataTable, LinesChart, MixBars,
+        RankBars, RecentTicks, ShareBar, Sparkline, TimelineChart,
         seriesTable, timeBuckets,
       } from '../../../packages/ui/src/workitem/dashboard/charts/index.ts';
 
@@ -47,7 +47,7 @@ const showcaseScript = buildSync({
       const dayStart = new Date(2026, 11, 31, 8, 0, 0, 0).getTime();
       const min = m => dayStart + m * 60_000;
       const week = timeBuckets('7d', now);
-      const since = week[2].from;
+      const keptSince = week[2].from;
 
       const doneSeries = [
         { name: '票', color: 'c1', values: [null, null, 4, 6, 3, 7, 5] },
@@ -55,7 +55,7 @@ const showcaseScript = buildSync({
       ];
       const flowSeries = [
         { name: '新建', color: 'c2', values: [5, 7, 6, 8, 5, 9, 6] },
-        { name: '完成', color: 'c1', values: [null, null, 4, 6, 3, 7, 5], since },
+        { name: '完成', color: 'c1', values: [null, null, 4, 6, 3, 7, 5] },
       ];
       const spanRows = [
         { label: '0–2时', title: '用了 0–2 小时' },
@@ -119,152 +119,177 @@ const showcaseScript = buildSync({
       function Showcase() {
         const [asTable, setAsTable] = useState(false);
         const [picked, setPicked] = useState('');
-        const table = seriesTable(week, doneSeries, String, since);
+        const [shareState, setShareState] = useState('');
+        const table = seriesTable(week, doneSeries);
 
         return (
-          <main aria-label="图表展示">
-            <div className="preview-grid">
-              <section className="preview-tile" style={{ '--cols': 12 }}>
-                <header>
-                  <h2>关键数字</h2>
-                </header>
-                <div className="preview-kpis">
-                  <div className="preview-kpi">
-                    <span>这 7 天完成</span>
-                    <div className="preview-kpi-row">
-                      <strong>25</strong>
-                      <Sparkline values={[2, 4, 3, 6, 3, 7, 5]} label="完成趋势" width={120} height={38} />
+          <ChartTipProvider>
+            <main aria-label="图表展示">
+              <div className="preview-grid">
+                <section className="preview-tile" style={{ '--cols': 12 }}>
+                  <header><h2>关键数字与状态分布</h2></header>
+                  <div className="preview-kpis">
+                    <div className="preview-kpi">
+                      <span>这 7 天完成</span>
+                      <div className="preview-kpi-row">
+                        <strong>25</strong>
+                        <Sparkline values={[2, 4, 3, 6, 3, 7, 5]} label="完成趋势" big />
+                      </div>
+                    </div>
+                    <div className="preview-kpi">
+                      <span>手上的票</span>
+                      <div className="preview-kpi-row">
+                        <strong>9</strong>
+                        <Sparkline values={[7, 8, 9, 8, 10, 9, 9]} label="手上的票趋势" />
+                      </div>
+                    </div>
+                    <div className="preview-kpi">
+                      <span>智能体跑了</span>
+                      <div className="preview-kpi-row">
+                        <strong>48</strong>
+                        <Sparkline values={[5, 8, 6, 9, 7, 6, 7]} label="运行趋势" />
+                      </div>
                     </div>
                   </div>
-                  <div className="preview-kpi">
-                    <span>手上的票</span>
-                    <div className="preview-kpi-row">
-                      <strong>9</strong>
-                      <Sparkline values={[7, 8, 9, 8, 10, 9, 9]} label="手上的票趋势" width={96} height={34} />
-                    </div>
+                  <div style={{ marginTop: 12 }}>
+                    <ShareBar
+                      items={[
+                        { key: 'done', label: '完成', count: 25, tone: 'done', pressed: shareState === 'done', onClick: () => setShareState('done') },
+                        { key: 'doing', label: '在做', count: 6, tone: 'doing', pressed: shareState === 'doing', onClick: () => setShareState('doing') },
+                        { key: 'wait', label: '等人', count: 3, tone: 'wait', pressed: shareState === 'wait', onClick: () => setShareState('wait') },
+                        { key: 'queued', label: '排队', count: 5, tone: 'queued', pressed: shareState === 'queued', onClick: () => setShareState('queued') },
+                      ]}
+                    />
                   </div>
-                  <div className="preview-kpi">
-                    <span>智能体跑了</span>
-                    <div className="preview-kpi-row">
-                      <strong>48</strong>
-                      <Sparkline values={[5, 8, 6, 9, 7, 6, 7]} label="运行趋势" width={96} height={34} />
-                    </div>
-                  </div>
-                </div>
-              </section>
+                </section>
 
-              <section className="preview-tile" style={{ '--cols': 6 }} data-card="done">
-                <header>
-                  <h2>每天完成</h2>
-                  <span className="preview-side">
-                    <ChartLegend items={[{ color: 'c1', label: '票' }, { color: 'c3', label: '任务' }]} />
-                    <button type="button" className="preview-toggle" aria-pressed={asTable} onClick={() => setAsTable(v => !v)}>
-                      {asTable ? '看图' : '看表格'}
-                    </button>
-                  </span>
-                </header>
-                {asTable ? (
-                  <DataTable data={table} label="每天完成表格" />
-                ) : (
-                  <ColumnsChart
+                <section className="preview-tile" style={{ '--cols': 6 }} data-card="done">
+                  <header>
+                    <h2>每天完成</h2>
+                    <span className="preview-side">
+                      <ChartLegend items={[{ color: 'c1', label: '票' }, { color: 'c3', label: '任务' }]} />
+                      <button type="button" className="preview-toggle" aria-pressed={asTable} onClick={() => setAsTable(v => !v)}>
+                        {asTable ? '看图' : '看表格'}
+                      </button>
+                    </span>
+                  </header>
+                  {asTable ? (
+                    <DataTable data={table} />
+                  ) : (
+                    <ColumnsChart
+                      rows={week}
+                      series={doneSeries}
+                      keptSince={keptSince}
+                      label="每天完成"
+                      onSelect={row => setPicked(row.title ?? row.label)}
+                    />
+                  )}
+                </section>
+
+                <section className="preview-tile" style={{ '--cols': 6 }}>
+                  <header>
+                    <h2>每天新建和完成</h2>
+                    <span className="preview-side">
+                      <ChartLegend items={[{ color: 'c2', label: '新建', kind: 'line' }, { color: 'c1', label: '完成', kind: 'line' }]} />
+                    </span>
+                  </header>
+                  <LinesChart
                     rows={week}
-                    series={doneSeries}
-                    since={since}
-                    label="每天完成"
-                    height={220}
+                    series={flowSeries}
+                    label="新建和完成"
                     onSelect={row => setPicked(row.title ?? row.label)}
                   />
-                )}
-              </section>
+                </section>
 
-              <section className="preview-tile" style={{ '--cols': 6 }}>
-                <header>
-                  <h2>每天新建和完成</h2>
-                  <span className="preview-side">
-                    <ChartLegend items={[{ color: 'c2', label: '新建', kind: 'line' }, { color: 'c1', label: '完成', kind: 'line' }]} />
-                  </span>
-                </header>
-                <LinesChart
-                  rows={week}
-                  series={flowSeries}
-                  label="新建和完成"
-                  height={220}
-                  onSelect={row => setPicked(row.title ?? row.label)}
-                />
-              </section>
+                <section className="preview-tile" style={{ '--cols': 5 }}>
+                  <header><h2>从开工到完成要多久</h2></header>
+                  <ColumnsChart rows={spanRows} series={spanSeries} showValues label="用时分布" />
+                </section>
 
-              <section className="preview-tile" style={{ '--cols': 5 }}>
-                <header><h2>从开工到完成要多久</h2></header>
-                <ColumnsChart rows={spanRows} series={spanSeries} showValues label="用时分布" height={200} />
-              </section>
+                <section className="preview-tile" style={{ '--cols': 7 }}>
+                  <header><h2>今天同时在跑几个</h2></header>
+                  <ConcurrencyChart intervals={intervals} from={dayStart} now={now} />
+                </section>
 
-              <section className="preview-tile" style={{ '--cols': 7 }}>
-                <header><h2>今天同时在跑几个</h2></header>
-                <ConcurrencyChart intervals={intervals} from={dayStart} now={now} height={190} />
-              </section>
+                <section className="preview-tile" style={{ '--cols': 12 }}>
+                  <header>
+                    <h2>今天的时间轴</h2>
+                    <span className="preview-side">
+                      <ChartLegend
+                        items={[
+                          { color: 'c1-soft', label: '做完' },
+                          { color: 'c1', label: '在跑' },
+                          { label: '等人回答', kind: 'hold' },
+                          { color: 'bad', label: '没做成' },
+                        ]}
+                      />
+                    </span>
+                  </header>
+                  <TimelineChart
+                    groups={groups}
+                    from={dayStart}
+                    now={now}
+                    onSelectItem={item => setPicked(item.title)}
+                    onSelectGroup={group => setPicked(group.name)}
+                  />
+                </section>
 
-              <section className="preview-tile" style={{ '--cols': 12 }}>
-                <header>
-                  <h2>今天的时间轴</h2>
-                  <span className="preview-side">
-                    <ChartLegend
-                      items={[
-                        { color: 'c1-soft', label: '做完' },
-                        { color: 'c1', label: '在跑' },
-                        { label: '等人回答', kind: 'hold' },
-                        { color: 'bad', label: '没做成' },
-                      ]}
-                    />
-                  </span>
-                </header>
-                <TimelineChart
-                  groups={groups}
-                  from={dayStart}
-                  now={now}
-                  onSelectItem={item => setPicked(item.title)}
-                  onSelectGroup={group => setPicked(group.name)}
-                />
-              </section>
+                <section className="preview-tile" style={{ '--cols': 6 }}>
+                  <header><h2>各项目各多少</h2></header>
+                  <RankBars
+                    wide
+                    showExtra
+                    rows={[
+                      { name: '团队·商城前端', value: 18, extra: '12 张完成', onClick: () => setPicked('商城前端') },
+                      { name: '团队·订单服务', value: 11, extra: '7 张完成', color: 'c2' },
+                      { name: '团队·运维脚本', value: 6, extra: '4 张完成', color: 'c3' },
+                      { name: '外包·活动页', value: null },
+                    ]}
+                  />
+                </section>
 
-              <section className="preview-tile" style={{ '--cols': 6 }}>
-                <header><h2>各项目各多少</h2></header>
-                <RankBars
-                  wide
-                  showExtra
-                  rows={[
-                    { name: '团队·商城前端', value: 18, extra: '12 张完成', onClick: () => setPicked('商城前端') },
-                    { name: '团队·订单服务', value: 11, extra: '7 张完成', color: 'c2' },
-                    { name: '团队·运维脚本', value: 6, extra: '4 张完成', color: 'c3' },
-                    { name: '外包·活动页', value: null },
-                  ]}
-                />
-              </section>
-
-              <section className="preview-tile" style={{ '--cols': 6 }}>
-                <header>
-                  <h2>最近几次与图例</h2>
-                  <span className="preview-side">
-                    <ChartLegend
-                      items={[
-                        { color: 'c1', label: 'Claude Code' },
-                        { color: 'c2', label: 'Codex' },
-                        { color: 'c3', label: 'Pi' },
-                        { color: 'c4', label: 'Antigravity' },
-                      ]}
-                    />
-                  </span>
-                </header>
-                <div style={{ display: 'grid', gap: 14 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+                <section className="preview-tile" style={{ '--cols': 6 }}>
+                  <header>
+                    <h2>用哪个 Harness 与最近几次</h2>
+                    <span className="preview-side">
+                      <ChartLegend
+                        items={[
+                          { color: 'c1', label: 'Claude Code' },
+                          { color: 'c2', label: 'Codex' },
+                          { color: 'c3', label: 'Pi' },
+                          { color: 'c4', label: 'Antigravity' },
+                        ]}
+                      />
+                    </span>
+                  </header>
+                  <MixBars
+                    rows={[
+                      {
+                        name: '写代码',
+                        segments: [
+                          { label: 'Antigravity', value: 11, color: 'c4' },
+                          { label: 'Claude Code', value: 6, color: 'c1' },
+                          { label: 'Pi', value: 3, color: 'c3' },
+                        ],
+                      },
+                      {
+                        name: '代码审查',
+                        segments: [
+                          { label: 'Codex', value: 14, color: 'c2' },
+                          { label: 'Claude Code', value: 3, color: 'c1' },
+                        ],
+                      },
+                    ]}
+                  />
+                  <div style={{ marginTop: 14, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
                     <span>依赖巡检最近 8 次</span>
-                    <RecentTicks items={ticks} label="依赖巡检最近 8 次" />
+                    <RecentTicks items={ticks} />
                   </div>
-                  <ChartLegend items={[{ color: 'c1', label: '派活', kind: 'line' }, { label: '写信', kind: 'dots' }]} />
-                </div>
-              </section>
-            </div>
-            <p className="preview-status" data-picked="">{picked || 'ready'}</p>
-          </main>
+                </section>
+              </div>
+              <p className="preview-status" data-picked="">{picked || shareState || 'ready'}</p>
+            </main>
+          </ChartTipProvider>
         );
       }
 
@@ -275,7 +300,7 @@ const showcaseScript = buildSync({
 
 async function mountShowcase(page: Page, theme: 'light' | 'dark' | 'mist') {
   await page.setViewportSize({ width: 1280, height: 960 });
-  await page.setContent(`<div id="app"></div>`);
+  await page.setContent('<div id="app"></div>');
   await page.evaluate(name => {
     document.documentElement.dataset.theme = name;
   }, theme);
@@ -318,24 +343,24 @@ async function svgTextContrasts(page: Page) {
   });
 }
 
-test('chart and table views show the same numbers and unkept cells, and marks support hover and click', async ({ page }) => {
+test('chart and table views show the same numbers and unkept cells, and marks share one page tooltip', async ({ page }) => {
   await mountShowcase(page, 'light');
 
   const doneCard = page.locator('[data-card="done"]');
-  await expect(doneCard.locator('.dash-unkept text')).toContainText('前没记');
+  await expect(doneCard.locator('.dash-unkept text')).toContainText('12 月 27 日前没记');
 
   const thirdZone = doneCard.locator('g.zone').nth(0);
   await thirdZone.hover();
-  const tooltip = page.getByRole('tooltip');
-  await expect(tooltip).toBeVisible();
-  await expect(tooltip).toContainText('4');
-  await expect(tooltip).toContainText('3');
+  const tooltips = page.getByRole('tooltip');
+  await expect(tooltips).toHaveCount(1);
+  await expect(tooltips).toContainText('4');
+  await expect(tooltips).toContainText('3');
 
   await thirdZone.click();
   await expect(page.locator('[data-picked]')).toContainText('12-27');
 
   await doneCard.getByRole('button', { name: '看表格' }).click();
-  const table = doneCard.getByRole('table', { name: '每天完成表格' });
+  const table = doneCard.locator('table');
   await expect(table).toBeVisible();
   const rows = table.locator('tbody tr');
   await expect(rows).toHaveCount(7);
@@ -344,8 +369,8 @@ test('chart and table views show the same numbers and unkept cells, and marks su
   await expect(rows.nth(2).locator('td')).toHaveText(['4', '3']);
   await expect(rows.nth(6).locator('td')).toHaveText(['5', '6']);
 
-  await page.getByRole('button', { name: /团队·商城前端/ }).click();
-  await expect(page.locator('[data-picked]')).toHaveText('商城前端');
+  await page.getByRole('button', { name: /25\s*完成/ }).click();
+  await expect(page.getByRole('button', { name: /25\s*完成/ })).toHaveAttribute('aria-pressed', 'true');
 });
 
 for (const theme of ['light', 'dark', 'mist'] as const) {
