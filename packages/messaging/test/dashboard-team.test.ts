@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { PfRefusal, type api } from '@polyforge/contract/host';
+import type { api } from '@polyforge/contract/host';
 import { AihubError, AihubTransportError } from '@polyforge/hub';
 import { createTeamLinks, projectTeamLinks } from '@polyforge/messaging/host';
 
@@ -17,9 +17,8 @@ function sampleWire(): api.DashboardLinks {
     nodes: [
       { id: 'p:u1', kind: 'person', name: '林川' },
       { id: 's:pub', kind: 'session', name: '商城改版', harness: 'claude' },
-      { id: 's:priv', kind: 'session', name: '没公开的会话', harness: 'unknown-harness' },
+      { id: 's:priv', kind: 'session', name: '没公开的会话' },
       { id: 'a:code', kind: 'agent', name: '写代码', harness: 'codex' },
-      { id: 'x:bad', kind: 'bogus', name: 'ignored' },
     ],
     starts: [
       { at: '2026-12-31T08:00:00Z', person: 'u1', from: 's:pub', to: 'a:code', project: '商城前端', count: 4 },
@@ -31,7 +30,7 @@ function sampleWire(): api.DashboardLinks {
   };
 }
 
-test('projectTeamLinks converts timestamps, keeps busy=0, drops unknown kinds and harnesses', () => {
+test('projectTeamLinks converts timestamps, keeps busy=0, and omits empty optional fields', () => {
   const reply = projectTeamLinks(sampleWire());
   assert.deepEqual(reply, {
     people: [
@@ -84,11 +83,12 @@ test('createTeamLinks shares reads for 10 seconds via keptReads and passes ISO b
   assert.equal(calls.length, 2);
 });
 
-test('old AIHub (404/405), keyRejected (401), and transport failures return issues without caching', async () => {
+test('old AIHub (404/405), keyRejected (401), and transport failures return fixed error text and detail without caching', async () => {
   let now = 100_000;
   let calls = 0;
-  let next: () => Promise<api.DashboardLinks | PfRefusal> = async () =>
-    new PfRefusal('dashboard links', { code: 'HTTP-404', detail: '404 page not found', declined: true });
+  let next: () => Promise<api.DashboardLinks> = async () => {
+    throw new AihubError('HTTP-404', '404 page not found');
+  };
 
   const read = createTeamLinks(async () => {
     calls++;
@@ -104,11 +104,32 @@ test('old AIHub (404/405), keyRejected (401), and transport failures return issu
     people: [], nodes: [], starts: [], letters: [], issue: { reason: 'old' },
   });
 
-  next = async () => new PfRefusal('dashboard links', { code: 'AUTH-401', detail: 'invalid key', declined: true });
-  assert.equal((await read('team', from, to)).issue?.reason, 'keyRejected');
+  next = async () => { throw new AihubError('AUTH-401', 'invalid key'); };
+  assert.deepEqual(await read('team', from, to), {
+    people: [],
+    nodes: [],
+    starts: [],
+    letters: [],
+    issue: {
+      reason: 'keyRejected',
+      error: 'AIHub 拒绝了此主机保存的密钥。',
+      code: 'AUTH-401',
+      detail: 'AUTH-401: invalid key',
+    },
+  });
 
   next = async () => { throw new AihubTransportError('connection refused'); };
-  assert.equal((await read('team', from, to)).issue?.reason, 'unavailable');
+  assert.deepEqual(await read('team', from, to), {
+    people: [],
+    nodes: [],
+    starts: [],
+    letters: [],
+    issue: {
+      reason: 'unavailable',
+      error: '无法读取此 AIHub 的全队协作数据。',
+      detail: 'connection refused',
+    },
+  });
 
   next = async () => sampleWire();
   const ok = await read('team', from, to);

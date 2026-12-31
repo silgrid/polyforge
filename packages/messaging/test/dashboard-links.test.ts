@@ -30,7 +30,7 @@ function mailboxFixture(t: TestContext, opts: {
   return service;
 }
 
-test('dispatched session four-letter exchange yields one start and no letter edges; peer exchange yields two letters with no body leaked', async t => {
+test('dispatched session exchange yields one start and no letter edges; peer exchange yields two letters with no body leaked', async t => {
   const service = mailboxFixture(t, {
     agents: {
       parent: { name: '主会话' },
@@ -50,6 +50,7 @@ test('dispatched session four-letter exchange yields one start and no letter edg
     'SECRET_REPLY_ONE',
     'SECRET_TASK_TWO',
     'SECRET_REPLY_TWO',
+    'SECRET_CHILD_DIRECT_TO_PARENT',
     'SECRET_PEER_ALPHA',
     'SECRET_PEER_BETA',
   ];
@@ -58,14 +59,16 @@ test('dispatched session four-letter exchange yields one start and no letter edg
   const r1 = await childBox.reply(t1.id, { text: secrets[1]!, at: new Date(baseAt + 2 * min).toISOString() });
   const t2 = await parentBox.reply(r1.id, { text: secrets[2]!, at: new Date(baseAt + 3 * min).toISOString() });
   await childBox.reply(t2.id, { text: secrets[3]!, at: new Date(baseAt + 4 * min).toISOString() });
+  const direct = await childBox.send({ to: 'session:parent', text: secrets[4]!, at: new Date(baseAt + 4.5 * min).toISOString() });
+  assert.equal(direct.id.startsWith('result:'), false);
 
   const p1 = await peerABox.send({
     to: 'session:peerB',
-    text: secrets[4]!,
+    text: secrets[5]!,
     ref: { wi: 'wi_501' },
     at: new Date(baseAt + 5 * min).toISOString(),
   });
-  await peerBBox.reply(p1.id, { text: secrets[5]!, at: new Date(baseAt + 6 * min).toISOString() });
+  await peerBBox.reply(p1.id, { text: secrets[6]!, at: new Date(baseAt + 6 * min).toISOString() });
 
   const runs: AgentRun[] = [{
     session: 'child',
@@ -123,8 +126,8 @@ test('dispatched session four-letter exchange yields one start and no letter edg
   ]);
 
   assert.deepEqual(reply.nodes, [
-    { id: 's:parent', kind: 'session', name: '主会话', harness: 'claude' },
     { id: 'a:review', kind: 'agent', name: '代码审查', harness: 'codex' },
+    { id: 's:parent', kind: 'session', name: '主会话', harness: 'claude' },
     { id: 's:peerA', kind: 'session', name: '商城改版', harness: 'claude' },
     { id: 's:peerB', kind: 'session', name: '订单提速', harness: 'pi' },
   ]);
@@ -135,8 +138,13 @@ test('dispatched session four-letter exchange yields one start and no letter edg
   }
 });
 
-test('dispatches across a handover chain count under the chain tail without double-counting copied task letters', () => {
-  const heir = (id: string) => (id === 'child1' || id === 'child2' ? 'child3' : id === 'parent1' ? 'parent2' : id);
+test('dispatches and link graph collapse handover chains to the chain tail', () => {
+  const heir = (id: string) => {
+    if (id === 'child1' || id === 'child2') return 'child3';
+    if (id === 'parent1') return 'parent2';
+    if (id === 'peerOld') return 'peerTail';
+    return id;
+  };
   const msg = (partial: Partial<Message> & Pick<Message, 'id' | 'from' | 'to' | 'at'>): Message => ({
     text: 'SECRET_DISPATCH_TEXT',
     read: true,
@@ -152,21 +160,58 @@ test('dispatches across a handover chain count under the chain tail without doub
     { address: 'session:child3', message: msg({ id: 'd3', from: 'session:parent2', to: 'session:child3', at: new Date(baseAt + 3 * min).toISOString(), task: 'shared' }) },
     { address: 'session:child3', message: msg({ id: 'd4', from: 'session:parent2', to: 'session:child3', at: new Date(baseAt + 4 * min).toISOString(), task: 'own' }) },
     { address: 'session:child3', message: msg({ id: 'd-fail', from: 'session:parent2', to: 'session:child3', at: new Date(baseAt + 5 * min).toISOString(), task: 'own', status: 'failed' }) },
-    { address: 'session:parent2', message: msg({ id: 'result:d4', from: 'session:child3', to: 'session:parent2', at: new Date(baseAt + 6 * min).toISOString(), replyTo: 'd4' }) },
+    { address: 'session:parent2', message: msg({ id: 'plain-back', from: 'session:child3', to: 'session:parent2', at: new Date(baseAt + 6 * min).toISOString() }) },
+    { address: 'session:peerOld', message: msg({ id: 'peer-msg', from: 'session:parent1', to: 'session:peerOld', at: new Date(baseAt + 7 * min).toISOString() }) },
   ];
 
   const counts = sessionDispatches(letters, heir);
   assert.equal(counts.get('child3'), 4);
   assert.equal(counts.size, 1);
 
+  const runs: AgentRun[] = [{
+    session: 'child1',
+    title: '写代码',
+    agent: { id: 'code', name: '写代码' },
+    harness: 'claude',
+    project: 'team/商城前端',
+    by: { kind: 'session', session: 'parent1', title: '旧主会话' },
+    at: baseAt + 1 * min,
+    last: baseAt + 4 * min,
+    state: 'done',
+  }];
+
   const reply = dashboardLinks({
-    runs: [],
+    runs,
     letters,
     from: baseAt,
     to: baseAt + 10 * min,
     heir,
+    session: id => {
+      if (id === 'parent2') return { title: '新主会话', harness: 'claude', project: 'team/商城前端' };
+      if (id === 'peerTail') return { title: '接手后的会话', harness: 'pi' };
+      return undefined;
+    },
   });
-  assert.deepEqual(reply.letters, []);
+
+  assert.deepEqual(reply.starts, [{
+    from: 's:parent2',
+    to: 'a:code',
+    session: 'child3',
+    at: baseAt + 1 * min,
+    project: 'team/商城前端',
+  }]);
+  assert.deepEqual(reply.letters, [{
+    from: 's:parent2',
+    to: 's:peerTail',
+    at: baseAt + 7 * min,
+    session: 'parent2',
+    project: 'team/商城前端',
+  }]);
+  assert.deepEqual(reply.nodes, [
+    { id: 'a:code', kind: 'agent', name: '写代码', harness: 'claude' },
+    { id: 's:parent2', kind: 'session', name: '新主会话', harness: 'claude' },
+    { id: 's:peerTail', kind: 'session', name: '接手后的会话', harness: 'pi' },
+  ]);
 });
 
 test('supports user, timer, ad-hoc harness starts and filters out notices, formal owner, steps, aihub, failed, and out-of-range rows', () => {
@@ -254,7 +299,7 @@ test('supports user, timer, ad-hoc harness starts and filters out notices, forma
   });
 
   assert.deepEqual(reply.starts, [
-    { from: 'u:me', to: 'a:dig', session: 's-manual', at: baseAt + 1 * min },
+    { from: 'p:me', to: 'a:dig', session: 's-manual', at: baseAt + 1 * min },
     { from: 't:duty-daily', to: 'a:duty', session: 's-timer', at: baseAt + 2 * min, project: 'team/运维', live: true },
     { from: 's:main', to: 'a:harness:codex', session: 's-adhoc', at: baseAt + 3 * min, project: 'team/商城前端', live: true },
   ]);
@@ -263,6 +308,9 @@ test('supports user, timer, ad-hoc harness starts and filters out notices, forma
     { from: 's:a', to: 's:gone-peer', at: baseAt + 2 * min, session: 'a', project: 'team/商城前端' },
   ]);
 
+  assert.deepEqual(reply.nodes.find(node => node.id === 'p:me'), {
+    id: 'p:me', kind: 'person', name: '你',
+  });
   assert.deepEqual(reply.nodes.find(node => node.id === 'a:harness:codex'), {
     id: 'a:harness:codex', kind: 'agent', name: '临时开的 Codex', harness: 'codex',
   });
