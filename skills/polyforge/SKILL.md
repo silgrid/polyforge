@@ -194,17 +194,11 @@ AIHub. When there are several and the user did not say which, ask.
 
 ## Human decisions: the work item view
 
-The execution plane never wakes a session just because it once submitted a
-ticket. Events wake the ticket's butler, not an arbitrary chat. Every human decision — a
-question to answer or a gate to pass, a failed / blocked / completed /
-canceled workflow, a step judged dead, candidates exhausted — is the
-human's, and the host page's work item view is where the human sees and
-handles what waits on them. On the CLI, "what needs me?" follows 「What needs
-the human」 in `verbs/watch.md`; a background task's end is in `pf task list`.
-Use `pf watch <wi> --once` for a snapshot, or `pf watch --bus` for
-updates. Do not start a separate watcher service. A session that promises
-the owner a follow-up starts its own monitor under rule 4 below, or says
-where the result will appear.
+A session that submits a workflow ticket gets a result letter on completion,
+failure, cancellation during execution or failure to start. See `verbs/submit.md`
+for exceptions. The host shows questions and gates to the owner in the work
+item view. Follow 「What needs the human」 in `verbs/watch.md` for the CLI view.
+Use `pf watch <wi> --once` for a snapshot and `pf task list` for background tasks.
 
 ### Rules for you (every harness)
 
@@ -226,8 +220,8 @@ where the result will appear.
    with a monitor — normal for a few seconds, not an error.
 4. **A follow-up promise needs a means.** When you promise the owner to do
    something once work finishes ("I'll file the next one when this
-   is merged"), say in the same reply how you will learn that it is due — one
-   of these two, never neither:
+   is merged"), say how you will learn that it is due. For an outcome covered
+   by a result letter, rely on that letter and do not poll. For other events:
    - **Start a monitor** when the session outlives the wait: use the host's
      background-task capability (pi's `bg_run` and Claude Code's background
      shell task are examples only) to poll `pf task show <id>`, `pf queue`
@@ -242,8 +236,7 @@ where the result will appear.
      owner the result shows in the host page's work item view (or
      `pf watch <wi> --once` / `pf task show <id>` reads it), and make no
      session-side follow-up promise.
-   This fires only on a promise you made; a wait you did not promise needs
-   no monitor, and the execution plane still wakes nobody.
+   Start a monitor only for a follow-up you promised.
 
 ## Session rules
 
@@ -313,7 +306,9 @@ Nine standing rules, binding on every polyforge session:
    `config.toml`. If the station reports `DAEMON-414`, stop and report the
    invalid setting and the file it names. Have the owner correct it before
    retrying the claim.
-   A claim freezes its settings. Project edits apply to newly claimed tickets.
+   A claim freezes the workflow version and step settings. For the workflow's
+   startup agent, project instructions apply at its next start. A project model
+   change applies to new runs and to agents restarted by hand.
    A re-claim or `pf answer` keeps the snapshot. For a model change on an
    existing ticket, use a step override for its next dispatch; this does not
    switch the model in a running conversation. Use `pf override <wi>` to inspect
@@ -485,9 +480,9 @@ or changed, save where a line says otherwise.
 - **The project is deactivated** — `CORE-403` `PROJECT_DEACTIVATED`: its records
   are read-only. A maintainer or an admin restores it in Settings › AIHub ›
   Projects first.
-- **The caller is a step or a task agent** — `DAEMON-403`. A step reaches
-  neither the data-plane verbs nor anything that changes the daemon's state;
-  it has `pf step` and its own ticket's mail (`verbs/message.md`) instead. A
+- **The caller is a step or a task agent** — `DAEMON-403`. A step uses
+  `pf step` and its run's mail. During its turn it may also start and stop its
+  own child agents and send them letters (`verbs/message.md`). A
   task has only its reads (`pf recall`, `pf memory show`, `pf watch <wi>
   --once`). Do not retry: the human session runs the verb.
 - **`pf: <verb>: …` with no code**, exit 1: a mistake in the flags or arguments.

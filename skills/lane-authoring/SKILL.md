@@ -23,6 +23,7 @@ description: 在 Polyforge 主机上新建、复制、修改、校验、试跑�
 4. 自定义车道是独立的一份，内置车道更新不会并进来。
 5. 不建票也能跑（`pf workflow start <车道>`）的车道，步骤只用 `run: session` 和脚本，不写 `branch`、`hub`，
    也不欠 `plan-fast`、`plan-light`、`plan-full` 这三种检查；步骤要用的东西由它们自己写进 `artifacts/`。
+   无票运行的会话步骤只用 `pf step run` 和 `pf step handoff` 这两条步骤命令。执行者结束运行用 `pf run decide`，无需 `pf run wrap`。
 
 ## 头只写工具要读的事实
 

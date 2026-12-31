@@ -2,8 +2,8 @@
 
 Two kinds of messages, never mixed: people chat with people, agents write letters to
 agents. Inside a session you are an agent: you never speak in a chat (`--conversation` is
-refused, 「聊天由人发」), and `--to <user>` is a letter that waits until that person picks a
-session to answer it from. To find another agent, `pf agent list`; to write to it, `pf msg send`.
+refused, 「聊天由人发」), and `--to <user>` sends a letter to that person. Their host's
+liaison can route it to a session, or they can choose one. To find another agent, `pf agent list`; to write to it, `pf msg send`.
 Keep a letter, and a chat reply you draft, short: the conclusion in one sentence, then the
 points as a list, the details as a link or a number. Both show as Markdown. `--text @file`
 sends what is in the file; a letter may still begin with an `@mention` and go on after a space.
@@ -90,7 +90,8 @@ pf msg contacts
   letter is about is `--about-wi`). A session's `--member` goes on at AIHub when nobody of
   this host fits: a session's whole name, or `butler` with `--wi`. When several share the
   name the command lists them: pick one, never guess.
-- A step sees its own ticket's steps and butler only, a ticket butler its own project.
+- A step sees the members of its run and the child agents it started. A ticket
+  butler sees agents of its project.
 
 ## Addresses
 
@@ -108,9 +109,10 @@ pf msg contacts
 - Every session step and the ticket butler have a fixed member address from the run's
   opening (`pf agent list`, and each brief's address book); resumes, reworks and restarts
   keep it.
-- **A step** writes to the other steps and the butler of its own ticket only (`--to butler`
-  is always its own ticket's, whatever `--about-wi` names), and answers any letter it got
-  with `pf msg reply`.
+- **A step** writes to members of its run and its own child agents. `--to butler`
+  always reaches the agent running its own workflow. Use `pf msg reply` to answer
+  a letter. During a formal turn the step may start child agents and stop its own.
+  Each child must return a result or be stopped before the step hands off.
 - **A ticket butler** writes to agents of its project, those of other hosts by address. What
   needs its owner's decision is a formal question (`--to owner`), and a plain letter that
   waits for them is `user:<their user id>@aihub`; it may not write to `user:owner@localhost`.

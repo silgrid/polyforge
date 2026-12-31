@@ -1,12 +1,9 @@
 # watch — watch a work item's progress (`pf watch`)
 
-Execution-plane verb: routed to the local daemon. One command for a work
-item's snapshot, or one of its step agents' conversation. Nothing here is
-resident: this verb starts no watcher, keeps no subscription and has no
-wake-up line — the human sees what waits on them in the host page's work
-item view. A session that promised the owner a follow-up starts its own
-monitor under SKILL.md's follow-up rule (`Rules for you`, rule 4); that
-monitor calls `pf watch <wi> --once`, never a resident mode of this verb.
+The local daemon supplies snapshots and step transcripts. The owner sees
+questions in the work item view. The session that submitted a workflow ticket
+receives a result letter as described in `verbs/submit.md`. Only monitor events
+outside that coverage under rule 4 of SKILL.md, using `pf watch <wi> --once`.
 
 ## Triggers
 
