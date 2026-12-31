@@ -7,14 +7,14 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { AgentRun, TurnRow } from '@polyforge/contract';
 import type { DashboardPageProps } from '../src/workitem/dashboard/board.ts';
+import { runStatusText } from '../src/workitem/dashboard/board.ts';
+import { starterLabel } from '../src/workitem/dashboard/words.ts';
 import type * as AgentsModule from '../src/workitem/dashboard/pages/Agents.tsx';
 import {
   agentKey,
   agentLabel,
   buildTimelineData,
   filterAgentRuns,
-  runStatusText,
-  starterLabel,
   summarizeAgents,
   summarizeFailures,
 } from '../src/workitem/dashboard/pages/agents-data.ts';

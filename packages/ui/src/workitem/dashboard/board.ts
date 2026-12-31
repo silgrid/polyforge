@@ -17,6 +17,7 @@ import type {
   TeamReply,
   TicketsReply,
   TicketWork,
+  TurnRow,
   TurnsReply,
   UsageReply,
   WorkReply,
@@ -80,6 +81,14 @@ export function runStatusText(run: Pick<AgentRun, 'state' | 'why'>): string {
   if (!run.state) return '没记';
   if (run.state === 'failed' && run.why) return `没做成 · ${failReasonLabels[run.why]}`;
   return runStateLabels[run.state];
+}
+
+export function isLiveRun(run: Pick<AgentRun, 'state'>): boolean {
+  return run.state === 'running' || run.state === 'awaiting' || run.state === 'background';
+}
+
+export function turnEnd(turn: TurnRow, now: number): number {
+  return turn.end ?? (isLiveRun(turn) ? now : turn.at);
 }
 
 export function ticketMovedAt(ticket: Pick<DashTicket, 'moved'>, work?: Pick<TicketWork, 'moved'>): number {

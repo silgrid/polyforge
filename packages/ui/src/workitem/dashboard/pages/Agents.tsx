@@ -3,7 +3,7 @@ import type { RefObject } from 'react';
 import type { AgentRun, FailReason } from '@polyforge/contract';
 import { clockText, formatDuration, harnessName, relativeTime, zonedDayMinute } from '@polyforge/ui/kit/browser';
 import type { DashboardPageProps, ReadSlice } from '../board.ts';
-import { failReasonLabels, projectDisplay, runStatusText } from '../board.ts';
+import { failReasonLabels, isLiveRun, projectDisplay, runStatusText } from '../board.ts';
 import { ChartLegend, harnessTone, MixBars, RankBars, TimelineChart } from '../charts/index.ts';
 import type { LegendItem } from '../charts/index.ts';
 import {
@@ -11,7 +11,7 @@ import {
 } from '../parts/index.ts';
 import { HOUR_MS, rangeWord, sinceText, starterLabel, unprojectedText } from '../words.ts';
 import {
-  agentLabel, buildTimelineData, filterAgentRuns, harnessOrder, isLiveRun,
+  agentLabel, buildTimelineData, filterAgentRuns, harnessOrder,
   summarizeAgents, summarizeFailures, type RunStateFilter,
 } from './agents-data.ts';
 import './agents.css';

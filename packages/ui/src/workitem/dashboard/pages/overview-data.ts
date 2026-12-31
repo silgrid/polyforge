@@ -7,7 +7,7 @@ import type {
 } from '../board.ts';
 import {
   collectHubProblems, collectTicketEntries, failReasonLabels, isDoneInRange,
-  isTicketIdle, matchesProject, parseProjectFilter, projectKey, ticketMovedAt,
+  isLiveRun, isTicketIdle, matchesProject, parseProjectFilter, projectKey, ticketMovedAt, turnEnd,
 } from '../board.ts';
 import { bucketCounts, bucketItems, timeBuckets, timeRange } from '../charts/buckets.ts';
 import type { ChartSeries } from '../charts/buckets.ts';
@@ -94,7 +94,7 @@ function collectLiveRuns(reads: DashboardReads, projectFilter: string): AgentRun
   const bySession = new Map<string, AgentRun>();
   for (const run of [...(reads.runs.value?.runs ?? []), ...(reads.turns.value?.runs ?? [])]) {
     if (!matchesProject(run.project, projectFilter)) continue;
-    if (run.state !== 'running' && run.state !== 'awaiting' && run.state !== 'background') continue;
+    if (!isLiveRun(run)) continue;
     if (!bySession.has(run.session)) bySession.set(run.session, run);
   }
   return [...bySession.values()].sort((a, b) => Number(b.state === 'running') - Number(a.state === 'running') || b.at - a.at);
@@ -109,7 +109,7 @@ function buildConcurrency(reads: DashboardReads, projectFilter: string, todayFro
   for (const turn of reads.turns.value?.turns ?? []) {
     const run = turnRuns.get(turn.session);
     if (!run) continue;
-    const end = Math.min(now, turn.end ?? now);
+    const end = Math.min(now, turnEnd(turn, now));
     if (end <= todayFrom || turn.at > now) continue;
     concurrencyRuns.push({ id: turn.session, start: Math.max(todayFrom, turn.at), end, run });
   }

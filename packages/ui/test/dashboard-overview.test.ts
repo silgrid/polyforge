@@ -231,7 +231,10 @@ test('buildOverviewModel computes counts, deltas, unkept task slots, active orde
     turns: {
       since: NOW - 10 * DAY,
       runs: [runs[0]!],
-      turns: [{ session: 's1', at: NOW - 30 * MIN, state: 'running' }],
+      turns: [
+        { session: 's1', at: NOW - 50 * MIN, state: 'broken' },
+        { session: 's1', at: NOW - 30 * MIN, state: 'running' },
+      ],
     },
     tasks,
     links: {
@@ -260,6 +263,10 @@ test('buildOverviewModel computes counts, deltas, unkept task slots, active orde
   });
 
   const all = buildOverviewModel({ filter: makeFilter('7d', ''), now: NOW, hubs, reads, waitingAsks, waitingSessions });
+  assert.deepEqual(all.concurrencyRuns.map(({ start, end }) => [start, end]), [
+    [NOW - 50 * MIN, NOW - 50 * MIN],
+    [NOW - 30 * MIN, NOW],
+  ]);
   assert.equal(all.doneTickets.length, 1);
   assert.equal(all.doneBefore, 7);
   assert.equal(all.activeTickets.length, 4);

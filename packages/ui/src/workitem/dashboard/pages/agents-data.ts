@@ -1,20 +1,13 @@
 import type { AgentRun, FailReason, Harness, TurnsReply } from '@polyforge/contract';
 import { harnessName } from '../../../kit/format.ts';
-import { matchesProject, summarizeFailuresBy } from '../board.ts';
+import { isLiveRun, matchesProject, summarizeFailuresBy, turnEnd } from '../board.ts';
 import { timeRange } from '../charts/buckets.ts';
 import type { TimelineGroup, TimelineItem, TimelineState } from '../charts/index.ts';
 import { HOUR_MS, median } from '../words.ts';
 
-export { runStatusText } from '../board.ts';
-export { starterLabel } from '../words.ts';
-
 export const harnessOrder: readonly Harness[] = ['claude', 'codex', 'pi', 'antigravity'];
 
 export type RunStateFilter = '' | 'live' | 'timer' | 'bad';
-
-export function isLiveRun(run: Pick<AgentRun, 'state'>): boolean {
-  return run.state === 'running' || run.state === 'awaiting' || run.state === 'background';
-}
 
 export function agentKey(run: Pick<AgentRun, 'agent' | 'harness'>): string {
   return run.agent ? run.agent.id : `adhoc:${run.harness}`;
@@ -115,8 +108,8 @@ export function buildTimelineData(
     const run = runsBySession.get(turn.session);
     if (!run) return;
     const liveTurn = isLiveRun(turn);
-    const turnEnd = turn.end ?? (liveTurn ? now : turn.at);
-    if (turnEnd <= midnight && turn.at < midnight) return;
+    const endedAt = turnEnd(turn, now);
+    if (endedAt <= midnight && turn.at < midnight) return;
     const state: TimelineState = turn.state === 'background' ? 'running' : turn.state;
     const awaitingNow = run.state === 'awaiting' && turn.state === 'awaiting';
     if (state === 'failed') hasFailed = true;
@@ -127,7 +120,7 @@ export function buildTimelineData(
       id: `${turn.session}#${index}`,
       title: run.title,
       start: turn.at,
-      end: awaitingNow ? undefined : (liveTurn ? turn.end : turnEnd),
+      end: awaitingNow ? undefined : (liveTurn ? turn.end : endedAt),
       workedEnd: awaitingNow ? turn.end : undefined,
       state,
     };
