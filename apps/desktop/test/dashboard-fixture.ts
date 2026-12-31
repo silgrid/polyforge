@@ -27,6 +27,7 @@ import type {
   UsageRow,
   WorkReply,
 } from '@polyforge/contract';
+import { harnessFacts } from '@polyforge/contract';
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
@@ -36,20 +37,12 @@ const DEFAULT_NOW = Date.UTC(2026, 11, 31, 6, 6, 0);
 const timerNames: Record<string, string> = {
   duty: '值班汇总',
   deps: '依赖巡检',
-  slow: '慢查询巡检',
 };
 
 const mainHarnesses: Record<string, Harness> = {
   'm-shop': 'claude',
   'm-order': 'claude',
   'm-ops': 'pi',
-};
-
-const harnessLabels: Record<Harness, string> = {
-  claude: 'Claude Code',
-  codex: 'Codex',
-  pi: 'Pi',
-  antigravity: 'Antigravity',
 };
 
 export type DashboardFixtureOptions = {
@@ -451,8 +444,7 @@ function makeTasks(now: number, failingTimer: boolean): TaskRun[] {
 function fromNodeOf(by: StartedBy): LinkNode {
   if (by.kind === 'user') return { id: 'p:me', kind: 'person', name: '你' };
   if (by.kind === 'timer') {
-    const id = by.timer ?? 'timer';
-    return { id: `t:${id}`, kind: 'timer', name: timerNames[id] ?? id };
+    return { id: `t:${by.timer!}`, kind: 'timer', name: timerNames[by.timer!]! };
   }
   const harness = mainHarnesses[by.session];
   return { id: `s:${by.session}`, kind: 'session', name: by.title, ...(harness ? { harness } : {}) };
@@ -460,7 +452,7 @@ function fromNodeOf(by: StartedBy): LinkNode {
 
 function toNodeOf(run: AgentRun): LinkNode {
   if (run.agent) return { id: `a:${run.agent.id}`, kind: 'agent', name: run.agent.name, harness: run.harness };
-  return { id: `a:adhoc-${run.harness}`, kind: 'agent', name: `临时开的 ${harnessLabels[run.harness]}`, harness: run.harness };
+  return { id: `a:adhoc-${run.harness}`, kind: 'agent', name: `临时开的 ${harnessFacts[run.harness].displayName}`, harness: run.harness };
 }
 
 function makeLinks(runs: readonly AgentRun[], now: number): { nodes: LinkNode[]; starts: LinkStart[]; letters: LinkLetter[] } {
@@ -675,15 +667,13 @@ function makeWorkAndTrails(now: number): { work: TicketWork[]; trails: Record<st
       moved: now - 25 * HOUR,
       rounds: 3,
       returned: 1,
-      sessions: [
-        { session: 's-overnight', name: '写代码', harness: 'claude', at: now - 19 * HOUR, step: '写代码', live: true },
-      ],
+      sessions: [],
     },
     {
       hub: 'team',
       wi: 'wi_503',
       main: { session: 'm-shop', title: '商城改版' },
-      moved: now - 23 * HOUR,
+      moved: now - 45 * MIN,
       rounds: 1,
       returned: 0,
       sessions: [

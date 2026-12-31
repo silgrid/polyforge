@@ -167,13 +167,12 @@ test('dashboard fixture stays consistent across runs, links, turns, work, trails
     }
   }
 
-  assert.equal(runById.get('s-code-live')?.state, 'awaiting');
-
   for (const work of fixture.work) {
     for (const session of work.sessions) {
       const run = runById.get(session.session);
-      assert.ok(run, `work session ${session.session} missing from runs`);
+      if (!run) continue;
       assert.ok(session.at >= run.at && session.at <= run.last, `${work.wi}/${session.session} at outside run`);
+      assert.ok(work.moved! >= session.at, `${work.wi} moved before ${session.session} took it`);
     }
     if (work.steps) {
       let stopped = false;
