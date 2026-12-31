@@ -33,7 +33,7 @@ export function owner(path) {
 export function workspaces(files) {
   const names = new Map();
   for (const path of files) {
-    if (!/^(packages\/[^/]+|apps\/(?:workstation\/service|[^/]+))\/package\.json$/.test(path) || !existsSync(path)) continue;
+    if (!/^(?:packages|apps)\/[^/]+\/package\.json$/.test(path) || !existsSync(path)) continue;
     const { name, exports } = JSON.parse(read(path));
     if (!name) continue;
     names.set(name, dirname(path));

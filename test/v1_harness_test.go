@@ -25,7 +25,6 @@ import (
 	"time"
 
 	"github.com/silgrid/polyforge/conformance/go/oracle/aihubclient"
-	"github.com/silgrid/polyforge/conformance/go/oracle/naming"
 	"github.com/silgrid/polyforge/conformance/go/oracle/pfstatus"
 	"github.com/silgrid/polyforge/conformance/go/oracle/protocol"
 	"github.com/silgrid/polyforge/internal/common/api"
@@ -994,7 +993,7 @@ func wiPathName(t *testing.T, inst *v1Install, wi string) string {
 	if err != nil {
 		t.Fatalf("get work item %s: %v", wi, err)
 	}
-	return naming.PathName(item.Slug, item.ID)
+	return api.PathName(item.Slug, item.ID)
 }
 
 func wiSlug(t *testing.T, inst *v1Install, wi string) string {

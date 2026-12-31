@@ -7,7 +7,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/silgrid/polyforge/conformance/go/oracle/crashpoint"
+	"github.com/silgrid/polyforge/internal/common/crashpoint"
 )
 
 func armed(d *v1Daemon, point string) *v1Daemon {
