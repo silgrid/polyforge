@@ -1,6 +1,6 @@
-import { isRunID, RunsScope, socket, toolOps, type Operation } from '@polyforge/contract';
+import { socket, toolOps, type Operation } from '@polyforge/contract';
 import { answerJSON, bindSocket, type Hub, type RouteRequest } from '@polyforge/contract/host';
-import { ackLetter, changeSettings, jobTicket, readArtifact, readLetters, recordTicketSession, remoteWatch, resolveStartTicket, sendLetter, settingsView, snapshot, toolCall,
+import { ackLetter, changeSettings, jobTicket, readArtifact, readLetters, recordStartTicket, recordTicketSession, remoteWatch, sendLetter, settingsView, snapshot, toolCall,
   transcript, type Connection, type MailContext, type TicketRef } from '@polyforge/execution';
 import { PfError } from '@polyforge/kernel';
 import type { LocalActor, LocalAddress, Project } from '@polyforge/messaging';
@@ -75,9 +75,13 @@ function starter(services: StationServices, { identity, headers }: RouteRequest)
   if (session === undefined) throw new PfError('AUTH-403', '只有会话里能派智能体、停派出去的会话。');
   const turn = services.formalTurn(session);
   if (identity.kind === 'step' && !turn) throw services.refusedTurn();
-  const step = turn && turn.profile !== RunsScope.hub && !isRunID(turn.view.wi)
-    ? { hub: turn.profile, wi: turn.view.wi } : undefined;
-  return { id: session, actor, round: turn?.view.round, step };
+  return { id: session, actor, round: turn?.view.round, step: turn ? { hub: turn.profile, wi: turn.view.wi } : undefined };
+}
+function sessionHub(services: StationServices, from: string, child: { id: string; agent?: { project?: string } }): string | undefined {
+  const project = child.agent?.project ?? services.sessions.store.sessions.get(from)?.agent?.project;
+  if (project) return project.slice(0, project.indexOf('/'));
+  const hubs = new Set(services.projectsOf(child.id).map(p => p.hub));
+  return hubs.size === 1 ? [...hubs][0] : undefined;
 }
 export const executionRoutes = [
   ...toolOps.map(op => route(op, toolCall)),
@@ -99,27 +103,17 @@ export const executionRoutes = [
       const { reason } = await box.status(letter.id);
       throw new PfError('CORE-409', `会话开了，任务没送进去：${reason}`);
     }
-    const target = await resolveStartTicket({
+    recordStartTicket({
       state: services.sessions.state,
       starter: id,
-      cwd: child.cwd,
-      project: child.agent?.project ?? services.sessions.store.sessions.get(id)?.agent?.project,
+      child: child.id,
+      hub: sessionHub(services, id, child),
       aboutWi: typeof body.aboutWi === 'string' ? body.aboutWi : undefined,
       step,
-      inStep: req.identity.kind === 'step',
       hubs: services.hubs,
       heir: sid => services.sessions.store.heir(sid),
+      log: services.log,
     });
-    if (target) {
-      recordTicketSession(services.sessions.state, {
-        at: Date.now(),
-        hub: target.hub,
-        wi: target.wi,
-        session: child.id,
-        how: 'start',
-        by: id,
-      }, services.log);
-    }
     return { address: `agent:${child.id}@localhost`, session: child.id, name: child.agent?.name, harness: child.harness, letter: letter.id };
   }),
   hostRoute(socket.agentStop, async ({ services, body, req }) => {

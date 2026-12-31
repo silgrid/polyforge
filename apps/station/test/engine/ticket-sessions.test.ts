@@ -1,9 +1,10 @@
 // carries: packages/execution/src/dashboard/ticket-sessions.ts, apps/station/src/engine/routes.ts, apps/pf/src/verbs/msg/index.ts
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { saveAgent } from '../../../../test/fixtures/agents.ts';
+import { eventually } from '../../../../test/fixtures/teardown.ts';
 import { owner } from '../../src/services.ts';
 import { dispatch, T, world, type Live, type World } from './run-world.ts';
 
@@ -101,4 +102,45 @@ test('session claims, submits, explicit --about-wi, single-ticket fallback, step
     ...expectedBeforeRestart,
     { hub: 'default', wi: wi1, session: afterRestart, how: 'start', by: heir },
   ]);
+});
+
+test('pf agent start still succeeds when ticket-sessions.jsonl is unreadable', T, async t => {
+  const w = await world(t);
+  await saveAgent(input => w.services.sessions.agents.change(owner, input), {
+    name: '主编', prompt: '话要短。', callable: true, access: 'allow-all',
+  });
+  const main = await w.session('主会话');
+  mkdirSync(join(w.root, 'state', 'ticket-sessions.jsonl'), { recursive: true });
+
+  const started = await startAgent(w, main, '--text', '记录文件不可读时照样派');
+  assert.ok(w.services.sessions.store.sessions.has(started));
+});
+
+test('pf agent start with an uncached --about-wi returns immediately while AIHub is unreachable', T, async t => {
+  const w = await world(t);
+  await saveAgent(input => w.services.sessions.agents.change(owner, input), {
+    name: '主编', prompt: '话要短。', callable: true, access: 'allow-all',
+  });
+  const main = await w.session('主会话');
+  const pending = Promise.withResolvers<{ id: string }>();
+  t.after(() => pending.reject(new Error('closed')));
+  let asked: string | undefined;
+  t.mock.method(w.hub.client, 'getWorkItem', (ref: string) => {
+    asked = ref;
+    return pending.promise as ReturnType<typeof w.hub.client.getWorkItem>;
+  });
+
+  const started = await Promise.race([
+    startAgent(w, main, '--about-wi', 'note#99', '--text', '问不通的 AIHub'),
+    new Promise<never>((_, reject) => setTimeout(() => reject(new Error('agent start blocked on AIHub')), 3_000).unref()),
+  ]);
+  assert.ok(w.services.sessions.store.sessions.has(started));
+  assert.equal(asked, 'note#99');
+
+  pending.resolve({ id: 'wi_t99' });
+  await eventually(() => {
+    assert.deepEqual(stripAt(recordedRows(w.root)), [
+      { hub: 'default', wi: 'wi_t99', session: started, how: 'start', by: main },
+    ]);
+  });
 });
