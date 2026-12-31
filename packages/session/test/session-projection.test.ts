@@ -39,7 +39,7 @@ async function session(t: TestContext, onKilled?: () => void) {
       };
     },
   };
-  const host = new SessionHost(store, store.sessions.get(id)!, adapter, workspace, onKilled);
+  const host = new SessionHost(store, store.sessions.get(id)!, adapter, workspace, { onKilled });
   t.after(() => host.close());
   const events: Event[] = [];
   host.subscribe(event => events.push(event));

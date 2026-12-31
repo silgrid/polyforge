@@ -1,24 +1,24 @@
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
-import { catalogModel, contextUsage, harnessEfforts, namedBy, pictureName, readHandover, readPicks, sameModel, sessionBusyText, subagentWorktree } from '@polyforge/contract';
-import type { BackgroundTask, Catalog, DebugSessionRow, Harness, HarnessPicks, SessionBusy, SessionCommand, SessionCommands, SessionHold, TurnWord } from '@polyforge/contract';
+import { contextUsage, namedBy, pictureName, readHandover, sessionBusyText } from '@polyforge/contract';
+import type { BackgroundTask, DebugSessionRow, HarnessPicks, SessionBusy, SessionCommands, SessionHold, TurnWord } from '@polyforge/contract';
 import { allowAll, compileClaudeSession, sameAccess } from './access/index.ts';
 import type { Access } from './access/index.ts';
 import { accountNotice, DeliveryRefused, reloadNote, turnMark, usageReadyMark } from './adapters/types.ts';
 import type { AccessCapability, Adapter, ImageAttachment, InputSource, NextDispatchInput, Runtime } from './adapters/types.ts';
 import { authorizedCwd } from '@polyforge/settings/host';
-import { toolImages } from './history-images.ts';
 import { object as record } from '@polyforge/contract';
 import { PfError, failure } from '@polyforge/kernel';
 import { refused } from './errors.ts';
 import type { Data } from './errors.ts';
+import { HostDialogs } from './host-dialogs.ts';
+import { HostOptions } from './host-options.ts';
+import { HostTools, type ToolCall } from './host-tools.ts';
 import { LiveReply, Writing } from './live-reply.ts';
 import { permissionChoice, permissionPresets, permissionRefusal } from './permissions.ts';
-import { permissionsLocked, switchRefusal } from './refusals.ts';
-import { toolResultText } from './store.ts';
+import { permissionsLocked } from './refusals.ts';
 import { carriedText } from './carry.ts';
-import type { Session, SessionStore, ToolProjection } from './store.ts';
-import { backgroundTask, subagentProjection, toolArgs, toolDiff } from './tool-projection.ts';
+import type { Session, SessionStore } from './store.ts';
 import { TurnRecorder, type TurnEndHow, type TurnRecordOptions } from './turn-record.ts';
 import { WorkClock } from './work-clock.ts';
 
@@ -28,7 +28,6 @@ type RuntimeSlot = {
   resumeAt?: string; cut?: string; echo?: Data; exited?: () => void; note?: string;
 };
 const ownEvents = new Set(['connected', 'agent_start', 'queue_update', 'prompt_error', 'background_task']);
-type ToolCall = { toolKey: string; toolName: string; ended: boolean; saved: ToolProjection; agentSaved?: boolean; startedAt: number };
 export type DispatchBoundary = {
   beforeSettle(id: string, turn: { token: string; dispatch?: string }): Promise<NextDispatchInput | undefined>;
   stopped?(id: string): boolean;
@@ -59,9 +58,17 @@ export type HostReservation =
   | { outcome: 'accepted'; token: string; start(onCommitted?: () => void): Promise<void> }
   | { outcome: 'deferred'; reason: string; detail: string }
   | { outcome: 'refused'; reason: string; detail: string };
-type KeptRead<T> = { result: Promise<T | null>; account: string | undefined; expiresAt: number };
-/** `holds`: the turn waits for the answer; a sub-agent in the background asks beside it. */
-type Dialog = { nativeId: string; event: Data; holds: boolean };
+export type SessionHostOptions = {
+  onKilled?: () => void;
+  onBackground?: (task: BackgroundTask) => void;
+  env?: Readonly<Record<string, string>>;
+  onRow?: (event: Data) => void;
+  onIdle?: () => void;
+  boundaryPort?: DispatchBoundary;
+  onDeliverable?: () => void;
+  wordOf?: (letter: string) => TurnWord | 'none' | undefined;
+  turnRecord?: TurnRecordOptions;
+};
 type Listener = (event: Data, seq?: number) => void;
 export const journalEvents = 2000;
 export const journalBytes = 2 * 1024 * 1024;
@@ -71,12 +78,10 @@ export const coalesceMs = 150;
 const claudeRules = '规则已下发，由 Claude 执行。';
 const queuePreviewItems = 20;
 const queuePreviewText = 200;
-const agentCallMemory = 256;
 // 137 comes from a wrapper whose child was killed; both are what the kernel's OOM killer leaves.
 const killedExit = /\bexited \((?:SIGKILL|137)\)/;
 const plainEventType = /^[a-z_]{1,40}$/;
 const killedMessage = '会话运行时被系统强制结束（SIGKILL），本轮未完成。可能因为内存不足。';
-const noHarnessCommands = '工作流编辑会话和管家会话不提供扩展命令与技能。';
 export const notStarted = 'Could not start the session runtime.', exitedEarly = 'Runtime exited before the prompt completed.';
 const startFailure = () => failure(502, notStarted, { accepted: false });
 const markOf = (event: Data) => {
@@ -88,14 +93,6 @@ const usageReadyOf = (event: Data) => {
   return ready instanceof Promise ? ready as Promise<void> : undefined;
 };
 
-function selection(value: unknown, harness: Harness): HarnessPicks {
-  const picks = readPicks(value, harness);
-  if (!picks || Boolean(picks.model) === Boolean(picks.effort)) {
-    throw failure(400, '请选择一个有效的模型或 Effort。', { accepted: false });
-  }
-  return picks;
-}
-
 export class SessionHost {
   private slot?: RuntimeSlot;
   private turn?: Turn;
@@ -106,8 +103,6 @@ export class SessionHost {
   private echoBuffered: Data[] = [];
   private lastTurnToken?: string;
   private settledBoundaryToken?: string;
-  private catalogRead?: KeptRead<Catalog>;
-  private commandRead?: KeptRead<SessionCommand[]>;
   private forkLock?: { changed: boolean };
   closed = false;
   stopped = false;
@@ -122,31 +117,68 @@ export class SessionHost {
   private holding?: ReturnType<typeof setTimeout>;
   private readonly journal: { seq: number; event: Data; size: number }[] = [];
   private journalSize = 0;
-  private readonly dialogs = new Map<string, Dialog>();
-  private readonly background = new Map<string, BackgroundTask>();
-  private readonly agentCalls = new Map<string, ToolCall>();
+  private readonly dialogs: HostDialogs;
+  private readonly tools: HostTools;
+  private readonly options: HostOptions;
   private runtimeAt?: number;
   private starts = 0;
   private lastEvent?: { type: string; at: number };
   private lastExit?: { at: number; killed: boolean };
 
-  constructor(store: SessionStore, session: Session, adapter: Adapter, workspace: string | (() => string), onKilled?: () => void,
-    onBackground?: (task: BackgroundTask) => void, env?: Readonly<Record<string, string>>, onRow?: (event: Data) => void,
-    onIdle?: () => void, boundaryPort?: DispatchBoundary, onDeliverable?: () => void,
-    wordOf?: (letter: string) => TurnWord | 'none' | undefined, turnRecord?: TurnRecordOptions) {
-    this.onRow = onRow;
-    this.onIdle = onIdle;
-    this.boundaryPort = boundaryPort;
-    this.onDeliverable = onDeliverable;
-    this.wordOf = wordOf;
+  constructor(
+    store: SessionStore,
+    session: Session,
+    adapter: Adapter,
+    workspace: string | (() => string),
+    options: SessionHostOptions = {},
+  ) {
+    this.onRow = options.onRow;
+    this.onIdle = options.onIdle;
+    this.boundaryPort = options.boundaryPort;
+    this.onDeliverable = options.onDeliverable;
+    this.wordOf = options.wordOf;
     this.store = store;
     this.session = session;
     this.adapter = adapter;
     this.workspace = workspace;
-    this.onKilled = onKilled;
-    this.onBackground = onBackground;
-    this.env = env;
-    this.turns = turnRecord ? new TurnRecorder(turnRecord, session) : undefined;
+    this.onKilled = options.onKilled;
+    this.env = options.env;
+    this.turns = options.turnRecord ? new TurnRecorder(options.turnRecord, session) : undefined;
+    const activeRuntime = () => (this.slot?.retiring ? undefined : this.slot?.runtime);
+    this.dialogs = new HostDialogs({
+      activeRuntime,
+      isControlling: () => this.controlling,
+      setControlling: value => { this.controlling = value; },
+      authorizeCommand: () => this.authorizeCommand(),
+      interrupt: message => { if (this.slot) this.interrupt(this.slot, message); },
+      onIdle: () => this.onIdle?.(),
+      publish: event => this.publish(event),
+      turn: () => this.turn,
+    });
+    this.tools = new HostTools({
+      store,
+      session,
+      activeRuntime,
+      turn: () => this.turn,
+      publish: event => this.publish(event),
+      onBackground: options.onBackground,
+    });
+    this.options = new HostOptions({
+      store,
+      session,
+      adapter,
+      slot: () => this.slot,
+      start: (slot, stateDir) => this.start(slot, stateDir),
+      isHeld: () => this.held,
+      isBusyToList: () => Boolean(this.forkLock || this.controlling),
+      hasTurn: () => this.turn !== undefined,
+      awaitingInput: () => this.status().awaitingInput,
+      setControlling: value => { this.controlling = value; },
+      authorizeCommand: () => this.authorizeCommand(),
+      busy: () => this.busy(),
+      permissionCapability: requested => this.permissionCapability(requested),
+      onIdle: () => this.onIdle?.(),
+    });
   }
 
   private readonly store: SessionStore;
@@ -154,7 +186,6 @@ export class SessionHost {
   private readonly adapter: Adapter;
   private readonly workspace: string | (() => string);
   private readonly onKilled?: () => void;
-  private readonly onBackground?: (task: BackgroundTask) => void;
   private readonly onRow?: (event: Data) => void;
   private readonly onIdle?: () => void;
   private readonly boundaryPort?: DispatchBoundary;
@@ -174,7 +205,7 @@ export class SessionHost {
     const awaitingInput = this.dialogs.size > 0;
     const { contextUsage, usageStats } = this.session;
     return { running, awaitingInput, interrupted: !running && this.session.inFlight, ...(contextUsage ? { contextUsage } : {}),
-      ...(usageStats ? { usageStats } : {}), ...(this.working ? { background: this.working } : {}) };
+      ...(usageStats ? { usageStats } : {}), ...(this.tools.working ? { background: this.tools.working } : {}) };
   }
 
   get gone(): boolean { return !this.slot || this.slot.retiring === true; }
@@ -202,25 +233,21 @@ export class SessionHost {
     catch { return false; }
   }
 
-  runningBackground(taskId: string): BackgroundTask | undefined { return this.background.get(taskId); }
+  runningBackground(taskId: string): BackgroundTask | undefined { return this.tools.runningBackground(taskId); }
 
-  backgroundTasks(): BackgroundTask[] { return [...this.background.values()]; }
+  backgroundTasks(): BackgroundTask[] { return this.tools.backgroundTasks(); }
 
   get leavesAccount(): boolean {
     const runtime = this.slot?.runtime;
     return Boolean(runtime && runtime.account !== this.adapter.account?.().key && !runtime.permissionsBusy?.());
   }
 
-  get backgroundRunning(): boolean { return this.working > 0; }
+  get backgroundRunning(): boolean { return this.tools.working > 0; }
 
-  get cutShort(): boolean { return !this.stopped && !this.dialogs.size && (this.turn !== undefined || this.working > 0); }
-
-  private get work(): BackgroundTask[] { return this.backgroundTasks().filter(task => task.kind !== 'cron'); }
-
-  private get working(): number { return this.work.length; }
+  get cutShort(): boolean { return !this.stopped && !this.dialogs.size && (this.turn !== undefined || this.tools.working > 0); }
 
   /** When its turn began, else its oldest background work. */
-  get workingSince(): number | undefined { return this.turn?.since ?? (this.working ? Math.min(...this.work.map(task => task.startedAt!)) : undefined); }
+  get workingSince(): number | undefined { return this.turn?.since ?? this.tools.workingSince; }
 
   debug(): DebugSessionRow {
     const { slot, turn } = this;
@@ -235,7 +262,7 @@ export class SessionHost {
       queued: count(turn?.queue?.steeringCount) + count(turn?.queue?.followUpCount),
       tools: [...turn?.tools.values() ?? []].filter(call => !call.ended).length,
       awaitingInput: this.dialogs.size,
-      background: this.background.size, watchers: this.listeners.size,
+      background: this.tools.backgroundCount, watchers: this.listeners.size,
       busy: { dispatching: this.dispatching, delivering: this.delivering, controlling: this.controlling, forking: this.forkLock !== undefined },
       runtimeBusy: holds.includes('runtimeBusy'), locked: holds.length > 0,
       journal: { head: this.seq, kept: this.journal.length, bytes: this.journalSize },
@@ -253,56 +280,12 @@ export class SessionHost {
     await this.stop(slot, `${action === '注销' ? '工作空间' : '会话'}已${action}，本轮已停止。`, refused(504, `会话没能在 10 秒内停止${action === '停下' ? '' : `，未${action}`}。`));
   }
 
-  private catalog(): Promise<Catalog | null> {
-    this.catalogRead = this.keptRead(this.catalogRead, async () => {
-      const catalog = await this.adapter.catalog?.(this.session.cwd) ?? null;
-      if (!catalog || !this.session.kind) return catalog;
-      const taken = harnessEfforts[this.session.harness];
-      return { ...catalog, models: catalog.models.map(row => ({ ...row, efforts: row.efforts?.filter(level => taken.includes(level)) })) };
-    });
-    return this.catalogRead.result;
-  }
-
-  private keptRead<T>(kept: KeptRead<T> | undefined, read: () => Promise<T | null>): KeptRead<T> {
-    const account = this.adapter.account?.().key;
-    if (kept && kept.account === account && kept.expiresAt > Date.now()) return kept;
-    const result = read().catch(() => null);
-    const next = { result, account, expiresAt: Infinity };
-    void result.then(value => { next.expiresAt = value ? Date.now() + 30_000 : 0; });
-    return next;
-  }
-
   forgetCatalog(): void {
-    this.catalogRead = this.commandRead = undefined;
+    this.options.forgetCatalog();
   }
 
-  async commands(verify: () => void): Promise<SessionCommands> {
-    this.authorizeCommand();
-    if (this.session.kind) return { commands: [], unavailable: noHarnessCommands };
-    let commands: SessionCommand[];
-    if (this.adapter.commands) {
-      this.commandRead = this.keptRead(this.commandRead, () => this.adapter.commands!(this.session.cwd));
-      const [described, live] = await Promise.all([this.commandRead.result, this.slot?.runtime?.commands?.().catch(() => undefined)]);
-      if (!described && !live) throw failure(502, '未能读取 Claude 的命令列表。', { accepted: false });
-      const descriptions = new Map(described?.map(command => [command.name, command.description]));
-      commands = live?.map(({ name, source }) => {
-        const description = descriptions.get(name);
-        return { name, ...(description ? { description } : {}), source };
-      }) ?? described!;
-    } else {
-      const slot = this.slot ?? {};
-      if (this.forkLock || this.controlling || slot.retiring) throw this.busy();
-      let starting = slot.starting;
-      if (!slot.runtime && !starting) {
-        slot.listing = true;
-        starting = this.start(slot, this.store.runtimeDir(this.session.id)).finally(() => { slot.listing = false; });
-      }
-      const runtime = slot.runtime ?? await starting!;
-      try { commands = await runtime.commands?.() ?? []; }
-      catch { throw failure(502, '运行时没有报告命令列表。', { accepted: false }); }
-    }
-    verify();
-    return { commands };
+  commands(verify: () => void): Promise<SessionCommands> {
+    return this.options.commands(verify);
   }
 
   get runningPicks(): HarnessPicks | undefined {
@@ -310,9 +293,7 @@ export class SessionHost {
   }
 
   private optionsSnapshot() {
-    const { busy: _busy, ...runtime } = this.slot?.runtime?.options?.() ?? {};
-    const switchRefused = switchRefusal(this.session);
-    return { requested: this.session.requested ?? {}, runtime, locked: this.held, ...(switchRefused && { switchRefused }) };
+    return this.options.snapshot();
   }
 
   async permissions(verify: () => void) {
@@ -379,62 +360,12 @@ export class SessionHost {
     return this.permissionsSnapshot(capability);
   }
 
-  async harnessOptions(includeCatalog: boolean, verify: () => void) {
-    this.authorizeCommand();
-    const catalog = includeCatalog ? await this.catalog() : undefined;
-    verify();
-    return { ...this.optionsSnapshot(), catalog };
+  harnessOptions(includeCatalog: boolean, verify: () => void) {
+    return this.options.harnessOptions(includeCatalog, verify);
   }
 
-  async configureHarness(input: unknown, verify: () => void) {
-    this.authorizeCommand();
-    const listing = this.slot?.listing ? this.slot.starting : undefined;
-    if (listing) {
-      await listing.catch(() => undefined);
-      verify();
-    }
-    if (this.optionsSnapshot().locked) throw this.busy();
-    const change = selection(input, this.session.harness);
-    this.controlling = true;
-    try {
-      const catalog = await this.catalog();
-      verify();
-      this.authorizeCommand();
-      const slot = this.slot;
-      const runtime = slot?.runtime;
-      const observed = runtime?.options?.();
-      if (this.turn || observed?.busy || this.status().awaitingInput) throw this.busy();
-      const old = this.session.requested ?? {};
-      const model = catalogModel(catalog, change.model ?? old.model ?? observed?.model ?? catalog?.defaultModel);
-      const selected = change.model && catalog?.models.find(row => sameModel(row, change.model));
-      const efforts = observed?.efforts && (!old.model || sameModel(old.model, observed.model)) ? observed.efforts : model?.efforts;
-      if (change.model && !selected) throw failure(409, '主机的模型目录未报告此模型。', { accepted: false });
-      if (change.effort && !efforts?.includes(change.effort)) {
-        throw failure(409, '主机未报告当前模型支持此 Effort。', { accepted: false });
-      }
-      const requested: HarnessPicks = { ...old, ...change };
-      if (selected && old.effort && !selected.efforts?.includes(old.effort)) delete requested.effort;
-      const access = this.session.access;
-      if (selected && access && this.adapter.accessCapability) {
-        const capability = await this.permissionCapability(requested);
-        verify();
-        this.authorizeCommand();
-        if (slot !== this.slot || this.turn || runtime?.options?.().busy || this.status().awaitingInput) throw this.busy();
-        const refusal = permissionRefusal(access, capability);
-        if (refusal) throw failure(409, refusal, { accepted: false });
-      }
-      if (runtime) {
-        if (!runtime.configure) throw failure(409, '运行时不支持修改选项。', { accepted: false });
-        try { await runtime.configure(change); }
-        catch { throw failure(502, '运行时未确认选项变更，请查看当前值。', { accepted: false }); }
-        // Save the result even if the browser disconnects while the runtime acknowledges it.
-      }
-      this.store.update(this.session, { requested });
-    } finally {
-      this.controlling = false;
-      this.onIdle?.();
-    }
-    return this.optionsSnapshot();
+  configureHarness(input: unknown, verify: () => void) {
+    return this.options.configureHarness(input, verify);
   }
 
   get head(): number { return this.seq; }
@@ -453,16 +384,8 @@ export class SessionHost {
     if (usage || stats) listener({ type: 'context_usage', ...usage, ...(stats ? { stats } : {}) });
     const queue = this.turn?.queue;
     if (queue) listener(queue);
-    for (const dialog of this.dialogs.values()) listener(dialog.event);
-    for (const [toolCallId, call] of this.turn?.tools ?? []) {
-      const { agent, args } = call.saved;
-      const runningAgent = agent?.status === 'running';
-      if (call.ended && !runningAgent) continue;
-      const identity = { toolCallId, toolName: call.toolName, toolKey: call.toolKey };
-      listener({ type: 'tool_execution_start', ...identity, ...(args ? { args } : {}), startedAt: call.startedAt });
-      if (runningAgent) listener({ type: 'subagent_update', ...identity, agent });
-    }
-    for (const task of this.background.values()) listener({ type: 'background_task', ...task });
+    this.dialogs.replay(listener);
+    this.tools.replay(listener);
     const reply = this.turn?.reply;
     if (reply) listener(reply.start());
     for (const frame of this.turn?.writing?.current() ?? []) listener(frame);
@@ -818,7 +741,7 @@ export class SessionHost {
       return slot;
     }
     this.slot = undefined;
-    this.endBackground();
+    this.tools.endBackground();
     await this.closeRuntime(runtime);
     if (this.closed || this.turn !== turn) throw failure(409, 'Session is not running.', { accepted: false, reason: 'session-stopped' });
     this.note(`已改用「${this.adapter.account!().name}」`);
@@ -852,26 +775,8 @@ export class SessionHost {
     }
   }
 
-  async answer(id: string, input: Data): Promise<void> {
-    const dialog = this.dialogs.get(id);
-    const slot = this.slot;
-    const runtime = slot?.runtime;
-    if (!dialog || !slot || slot.retiring || !runtime?.answer) throw failure(409, 'Input request is closed or unavailable.');
-    if (this.controlling) throw failure(409, 'Another session command is in progress.');
-    const answer = this.validateAnswer(dialog, input);
-    try { this.authorizeCommand(); }
-    catch (error) {
-      this.interrupt(slot, 'Session working directory is no longer authorized.');
-      throw error;
-    }
-    this.controlling = true;
-    this.closeDialog(id);
-    try { await runtime.answer(dialog.nativeId, answer); }
-    catch { throw failure(502, 'Runtime did not confirm the input response.'); }
-    finally {
-      this.controlling = false;
-      this.onIdle?.();
-    }
+  answer(id: string, input: Data): Promise<void> {
+    return this.dialogs.answer(id, input);
   }
 
   async close(): Promise<void> {
@@ -885,9 +790,7 @@ export class SessionHost {
     this.sends = [];
     this.echoBuffered = [];
     this.dialogs.clear();
-    for (const task of this.background.values()) this.onBackground?.({ ...task, status: 'stopped' });
-    this.background.clear();
-    this.agentCalls.clear();
+    this.tools.clear();
     this.listeners.clear();
     if (slot?.runtime) await this.closeRuntime(slot.runtime);
     else await slot?.starting?.catch(() => undefined);
@@ -970,12 +873,11 @@ export class SessionHost {
           }
           break;
         case 'extension_ui_request':
-          this.openDialog(event);
+          this.dialogs.open(event);
           return;
-        case 'extension_ui_closed': {
-          for (const [id, dialog] of this.dialogs) if (dialog.nativeId === event.id) this.closeDialog(id);
+        case 'extension_ui_closed':
+          this.dialogs.closeNative(event.id);
           return;
-        }
         case 'queue_update': {
           if (!this.turn) return;
           const texts = (value: unknown): string[] => Array.isArray(value) && value.every(item => typeof item === 'string') ? value : [];
@@ -1001,13 +903,13 @@ export class SessionHost {
         case 'tool_execution_start':
         case 'tool_execution_update':
         case 'tool_execution_end':
-          this.toolEvent(event);
+          this.tools.toolEvent(event);
           return;
         case 'subagent_update':
-          this.subagentEvent(event);
+          this.tools.subagentEvent(event);
           return;
         case 'background_task':
-          this.backgroundEvent(event);
+          this.tools.backgroundEvent(event);
           return;
         case 'message_end':
           if (this.turn?.openingRecorded && record(event.message)?.role === 'user') {
@@ -1156,129 +1058,16 @@ export class SessionHost {
     if (firstMessage === pictureName && name !== this.session.firstMessage) this.store.update(this.session, { firstMessage: name });
   }
 
-  private toolEvent(event: Data): void {
-    const turn = this.turn;
-    const { toolCallId, toolName } = event;
-    const valid = (value: unknown): value is string =>
-      typeof value === 'string' && value.length > 0 && value.length <= 512 && !/[\u0000-\u001f]/.test(value);
-    if (!turn?.started || !valid(toolCallId) || !valid(toolName)) return;
-
-    const existing = turn.tools.get(toolCallId);
-    if (existing && (existing.ended || existing.toolName !== toolName || event.type === 'tool_execution_start')) return;
-    const toolKey = existing?.toolKey ?? randomUUID();
-    const startedAt = existing?.startedAt ?? Date.now();
-    const { args, agent } = existing?.saved ?? { args: toolArgs(event.args), agent: undefined };
-    const tool: ToolProjection = { type: 'tool', toolKey, toolName, ...(args ? { args } : {}), ...(agent ? { agent } : {}) };
-    const ended = event.type === 'tool_execution_end';
-    const published: Data = { ...event, toolKey, args, ...(event.type === 'tool_execution_start' ? { startedAt } : {}) };
-    delete published.diff;
-    delete published.worktree;
-    delete published.images;
-    let saved = existing?.saved ?? tool;
-    if (ended) {
-      const isError = event.result != null && typeof event.isError === 'boolean' ? event.isError : undefined;
-      const diff = isError === false ? toolDiff(event.diff) : undefined;
-      const worktree = subagentWorktree(event.worktree);
-      const images = toolImages(event.images);
-      saved = { ...tool, ended: true, isError, output: toolResultText(event.result), ...(diff ? { diff } : {}), ...(worktree ? { worktree } : {}),
-        ...(images.length ? { images } : {}) };
-      this.store.appendTool(this.session.id, saved);
-      Object.assign(published, { isError, diff }, worktree ? { worktree } : {}, images.length ? { images } : {});
-    } else if (!existing) {
-      this.store.appendTool(this.session.id, tool);
-    }
-    turn.tools.set(toolCallId, { toolKey, toolName, ended, saved, agentSaved: ended && agent !== undefined && agent.status !== 'running', startedAt });
-    this.publish(published);
+  backgroundOutput(taskId: string): Promise<{ text: string; startByte: number; endByte: number; totalBytes: number }> {
+    return this.tools.backgroundOutput(taskId);
   }
 
-  private subagentEvent(event: Data): void {
-    const id = typeof event.toolCallId === 'string' ? event.toolCallId : undefined;
-    const reported = subagentProjection(event.agent);
-    if (!id || !reported) return;
-    const named = (this.turn?.started ? this.turn.tools.get(id) : undefined) ?? this.agentCalls.get(id);
-    const call = named?.toolName === event.toolName ? named : reported.agentId ? this.agentCallOf(id, reported.agentId) : undefined;
-    if (!call) return;
-    const agent = { ...reported, startedAt: reported.startedAt ?? call.startedAt };
-    const known = call.saved.agent?.agentId !== undefined;
-    call.saved = { ...call.saved, agent };
-    if (agent.status === 'running') call.agentSaved = false;
-    if (call.ended && (event.record === true || (!call.agentSaved && (agent.status !== 'running' || (!known && agent.agentId !== undefined))))) {
-      this.store.appendTool(this.session.id, call.saved);
-      call.agentSaved = agent.status !== 'running';
-    }
-    this.publish({ type: 'subagent_update', toolCallId: event.toolCallId, toolName: call.toolName, toolKey: call.toolKey, agent });
+  stopBackground(taskId: string): Promise<void> {
+    return this.tools.stopBackground(taskId);
   }
 
-  private agentCallOf(id: string, agentId: string): ToolCall | undefined {
-    let call = [...this.agentCalls.values()].findLast(known => known.saved.agent?.agentId === agentId);
-    if (!call) {
-      const saved = this.store.agentTool(this.session.id, agentId);
-      if (!saved) return;
-      call = { toolKey: saved.toolKey, toolName: saved.toolName, ended: true, saved, agentSaved: saved.agent?.status !== 'running',
-        startedAt: saved.agent?.startedAt ?? Date.now() };
-    }
-    this.agentCalls.set(id, call);
-    if (this.agentCalls.size > agentCallMemory) this.agentCalls.delete(this.agentCalls.keys().next().value!);
-    return call;
-  }
-
-  private backgroundEvent(event: Data): void {
-    const call = typeof event.toolCallId === 'string' ? this.agentCalls.get(event.toolCallId) ?? this.turn?.tools.get(event.toolCallId) : undefined;
-    const task = backgroundTask({ ...event, toolKey: event.toolKey ?? call?.toolKey });
-    if (!task) return;
-    if (task.status === 'running') {
-      this.background.set(task.taskId, { ...task, startedAt: task.startedAt ?? Date.now() });
-      this.publishBackground(this.background.get(task.taskId)!);
-      return;
-    }
-    const running = this.background.get(task.taskId);
-    if (!running) return;
-    this.background.delete(task.taskId);
-    const toolKey = task.toolKey ?? running.toolKey;
-    this.publishBackground({ ...task, ...(toolKey && { toolKey }), startedAt: task.startedAt ?? running.startedAt });
-  }
-
-  private publishBackground(task: BackgroundTask): void {
-    this.publish({ type: 'background_task', ...task });
-    this.onBackground?.(task);
-  }
-
-  private endBackground(): void {
-    const ended = this.backgroundTasks();
-    this.background.clear();
-    this.agentCalls.clear();
-    for (const task of ended) this.publishBackground({ ...task, status: 'stopped' });
-  }
-
-  async backgroundOutput(taskId: string): Promise<{ text: string; startByte: number; endByte: number; totalBytes: number }> {
-    const runtime = this.slot?.retiring ? undefined : this.slot?.runtime;
-    if (!runtime?.taskOutput) throw refused(409, '会话没有在运行，读不到任务输出。');
-    let reply;
-    try { reply = await runtime.taskOutput(taskId); }
-    catch (error) { throw failure(502, `读取任务输出失败：${error instanceof Error ? error.message : String(error)}`); }
-    const shown = Buffer.byteLength(reply.output);
-    const total = Math.max(reply.totalBytes, shown);
-    return { text: reply.output, startByte: total - shown, endByte: total, totalBytes: total };
-  }
-
-  async stopBackground(taskId: string): Promise<void> {
-    const task = this.background.get(taskId);
-    const runtime = this.slot?.retiring ? undefined : this.slot?.runtime;
-    if ((task?.kind !== 'bash' && task?.kind !== 'monitor') || !runtime?.stopTask) throw refused(409, '任务已经结束，无需停止。');
-    try { await runtime.stopTask(taskId); }
-    catch (error) { throw failure(502, `停止任务未确认：${error instanceof Error ? error.message : String(error)}`); }
-  }
-
-  /** Claude takes a SendMessage to a sub-agent only from the background. */
-  async detachAgent(agentId: string): Promise<void> {
-    const runtime = this.slot?.retiring ? undefined : this.slot?.runtime;
-    const found = [...this.turn?.tools ?? []].find(([, call]) => call.saved.agent?.agentId === agentId && call.saved.agent.status === 'running');
-    if (!found || !runtime?.backgroundAgent) throw refused(409, '这个子 agent 不在前台运行。');
-    if (found[1].saved.agent!.background) return;
-    let moved;
-    try { moved = await runtime.backgroundAgent(found[0]); }
-    catch (error) { throw failure(502, `转到后台未确认：${error instanceof Error ? error.message : String(error)}`); }
-    if (!moved) throw refused(409, 'Claude 没有把它转到后台，没有转话。');
+  detachAgent(agentId: string): Promise<void> {
+    return this.tools.detachAgent(agentId);
   }
 
   private beginTurn(input: {
@@ -1336,14 +1125,9 @@ export class SessionHost {
   private finish(inFlight = false, how: TurnEndHow = 'done', detail?: { error?: string; resetsAt?: number; usageReady?: Promise<void> }): void {
     this.store.update(this.session, { inFlight });
     const turn = this.endTurn(how, detail);
-    for (const [id, call] of turn?.tools ?? []) {
-      const agent = call.saved.agent;
-      if (!agent?.agentId && !(agent?.background && agent.status === 'running')) continue;
-      this.agentCalls.set(id, call);
-      if (this.agentCalls.size > agentCallMemory) this.agentCalls.delete(this.agentCalls.keys().next().value!);
-    }
+    this.tools.rememberAgents(turn?.tools);
     if (!this.delivering) this.sends = [];
-    for (const [id, dialog] of this.dialogs) if (!dialog.event.agent) this.closeDialog(id);
+    this.dialogs.closeTurn();
     const { slot } = this;
     if (slot?.note) this.note(slot.note);
     if (slot) slot.note = undefined;
@@ -1362,8 +1146,8 @@ export class SessionHost {
       this.runtimeAt = Date.now();
     }
     this.sends = [];
-    for (const id of this.dialogs.keys()) this.closeDialog(id);
-    this.endBackground();
+    this.dialogs.closeAll();
+    this.tools.endBackground();
     if (retiring) this.closeRuntime(retiring);
     if (running) {
       this.publish({ type: 'prompt_error', errorMessage: message });
@@ -1415,45 +1199,5 @@ export class SessionHost {
     }
     this.onRow?.(event);
     for (const listener of this.listeners) listener(event, seq);
-  }
-
-  private openDialog(event: Data): void {
-    const { id, method, title, expiresAt } = event;
-    if (typeof id !== 'string' || !id || id.length > 512 || typeof title !== 'string') return;
-    if (expiresAt !== undefined && (typeof expiresAt !== 'number' || !Number.isFinite(expiresAt) || expiresAt <= Date.now())) return;
-    if (method === 'confirm' ? typeof event.message !== 'string'
-      : method === 'select' ? !Array.isArray(event.options) || !event.options.every(option => typeof option === 'string')
-      : method !== 'input' && method !== 'editor' && method !== 'questions') return;
-    for (const dialog of this.dialogs.values()) if (dialog.nativeId === id) return;
-    // Public IDs belong to this request and must not address a later runtime generation.
-    const publicId = randomUUID();
-    const publicEvent = { ...event, id: publicId };
-    const holds = !event.agent || [...this.turn?.tools.values() ?? []].some(call => !call.ended && call.saved.agent);
-    this.dialogs.set(publicId, { nativeId: id, event: publicEvent, holds });
-    if (holds) this.turn?.clock.pause();
-    this.publish(publicEvent);
-  }
-
-  private closeDialog(id: string): void {
-    this.dialogs.delete(id);
-    if (![...this.dialogs.values()].some(({ holds }) => holds)) this.turn?.clock.resume();
-    this.publish({ type: 'extension_ui_closed', id });
-  }
-
-  private validateAnswer(dialog: Dialog, input: Data): Data {
-    if (input.cancelled === true) return { cancelled: true };
-    const { method, options, questions, always } = dialog.event;
-    if (method === 'confirm' && typeof input.confirmed === 'boolean') {
-      return { confirmed: input.confirmed, ...(input.always === true && always !== undefined && { always: true }) };
-    }
-    if (typeof input.value === 'string' && input.value.length <= 100_000 &&
-        (method === 'input' || method === 'editor' || (method === 'select' && Array.isArray(options) && options.includes(input.value)))) {
-      return { value: input.value };
-    }
-    if (method === 'questions' && Array.isArray(input.answers) && input.answers.length === (questions as unknown[]).length &&
-        input.answers.every(answer => typeof answer === 'string' && answer.trim() && answer.length <= 100_000)) {
-      return { answers: input.answers };
-    }
-    throw failure(400, 'Input response does not match the pending request.');
   }
 }
