@@ -13,8 +13,10 @@ script](reference/workflow-contract.md#your-own-script): `run: scripts/collect.t
 
 Open **Workflows**. A host has one set of workflows, shared by every
 workspace and project: the built-in lanes of the host package and your own
-lanes. Built-ins are read-only and change with a host upgrade; clone one or
-start a new lane in an edit copy. For a small
+lanes. Built-ins can be edited directly into local versions (the first save
+creates a new version; later saves can overwrite the active version or add a
+new one, and you can switch back to official at any time); you can also
+duplicate one under a new name or start a new lane in an edit copy. For a small
 example, save the three files in [A user lane, end to
 end](reference/workflow-contract.md#a-user-lane-end-to-end). They make a
 working `notes` lane with two independent sessions. In Claude or Pi you can
@@ -31,16 +33,19 @@ them by hand. `_shared/` is yours: a brief `_shared/…` a lane names but does n
 carry is read there. A custom lane is an independent copy: a changed built-in
 is not merged into it.
 
-A lane cannot be saved under a built-in's name. When a later host package ships
-a built-in with the name of a custom lane you already have, the custom one
-keeps running; `pf workflow validate` and `pf doctor` name it, and the
-built-in appears once you rename yours.
+New, duplicated or renamed custom lanes cannot take a built-in's name; editing
+a built-in keeps its name and writes its local version (and must keep
+`acceptance: none` when the built-in declares it). A custom lane already there
+with a built-in's name is treated as that built-in's local version, and a host
+upgrade notifies you when the official built-in changes without overwriting your
+version.
 
 Copies are not claimed by work items, and per-file autosave writes only the copy. A save
 requires the user's confirmation, waits while its workflow session is replying,
-and records a new version (`YYYYMMDD.N`, UTC) only when the content changed;
-version history, comparison and starting from an older version read the
-content library. A copy must carry every brief it names, `_shared/…` ones
+and either creates a new version (`YYYYMMDD.N`, UTC) or overwrites the active
+version when editing began (keeping its label and timestamp); version history,
+switching versions, returning to official, comparison and starting from an older
+version read the content library. A copy must carry every brief it names, `_shared/…` ones
 included: a save looks only inside the copy, though `pf workflow validate`
 also finds the ones in `<custom_dir>/_shared/`.
 

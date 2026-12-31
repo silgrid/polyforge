@@ -82,6 +82,25 @@ test('the lane has the same content identity with or without trial data, and a t
   assert.equal(existsSync(join(capsule, 'trial.yaml')), false);
 });
 
+test('switching a built-in to official preserves its trial.yaml and puts it back when returning to a local version', async t => {
+  const { lanes } = await setup(t);
+  const edit = await lanes.openCopy({ kind: 'edit', name: 'alpha' });
+  await lanes.writeCopy(edit.id, { path: 'trial.yaml', content: first });
+  const saved = await lanes.saveCopy(edit.id);
+  assert.equal(saved.trial, first);
+  const [v1] = await lanes.versions('alpha');
+  assert.ok(v1);
+
+  const official = await lanes.useVersion('alpha');
+  assert.equal(official.builtin, true);
+  assert.equal(official.trial, undefined);
+
+  const back = await lanes.useVersion('alpha', v1!.label);
+  assert.equal(back.builtin, false);
+  assert.equal(back.trial, first);
+  assert.equal((await lanes.read('alpha')).trial, first);
+});
+
 const header = parseHeader(`---
 format: 1
 lane: notes

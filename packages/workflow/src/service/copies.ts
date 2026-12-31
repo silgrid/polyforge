@@ -9,7 +9,7 @@ import { parse } from 'yaml';
 import { authoringErrors, laneName, parseCopyHeader, relativeFile, splitLane } from '../model/header.ts';
 import { isRecord, readTreeFiles, validateLaneFiles } from './installed.ts';
 
-export type LaneCopyMeta = { kind: LaneCopyKind; baseHash: string; lastSavedName?: string; createdAt: string };
+export type LaneCopyMeta = { kind: LaneCopyKind; baseHash: string; lastSavedName?: string; began?: string; createdAt: string };
 export type LaneCopyMetaRow = { id: string; meta: LaneCopyMeta };
 
 const COPY_ID = /^wf_[0-9a-f]{16}$/;
@@ -46,13 +46,15 @@ export function copyMetaExists(root: string, id: string) {
 function validateCopyMeta(value: unknown, id: string): LaneCopyMeta {
   if (!isRecord(value) || !['new', 'edit', 'clone'].includes(String(value.kind))
       || typeof value.baseHash !== 'string' || typeof value.createdAt !== 'string'
-      || (value.lastSavedName !== undefined && typeof value.lastSavedName !== 'string')) {
+      || (value.lastSavedName !== undefined && typeof value.lastSavedName !== 'string')
+      || (value.began !== undefined && (typeof value.began !== 'string' || !value.began.trim()))) {
     throw new LaneError('lane-invalid', `workflow copy ${id} metadata is invalid`);
   }
   return {
     kind: value.kind as LaneCopyKind,
     baseHash: value.baseHash,
     ...(value.lastSavedName !== undefined ? { lastSavedName: value.lastSavedName } : {}),
+    ...(value.began !== undefined ? { began: value.began } : {}),
     createdAt: value.createdAt,
   };
 }

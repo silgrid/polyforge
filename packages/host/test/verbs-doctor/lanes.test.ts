@@ -76,15 +76,15 @@ test('two Cells with a workspace each report the same lanes', T, async () => {
   for (const cell of ['default', 'alpha']) assert.deepEqual(find(doc, 'workflow lanes', cell), want);
 });
 
-test('a custom lane with the name of a built-in one warns and names it; a broken custom lane is no lane to run', T, async () => {
+test('a custom lane with the name of a built-in one passes without warning; a broken custom lane is no lane to run', T, async () => {
   const root = t.dir('lanes-');
   writeLane(root, 'shared', 'steps:\n  - { id: build }\n');
   writeLane(customLanes(root), 'shared', FIX);
   const m = machine(t, (await quiet(root)).socket, ['polyforge']);
   let { doc } = await doctorJSON(m.env);
   let row = find(doc, 'workflow lanes');
-  assert.equal(row.status, 'warn', row.detail);
-  assert.ok(row.detail.includes('custom lane(s) with the name of a built-in one: shared — the custom one is used until it is renamed'), row.detail);
+  assert.equal(row.status, 'pass', row.detail);
+  assert.ok(!row.detail.includes('same name') && !row.detail.includes('name of a built-in'), row.detail);
   assert.equal(find(doc, 'lanes available').status, 'pass');
   writeLane(customLanes(root), 'shared', 'steps: []\n');
   ({ doc } = await doctorJSON(m.env));
