@@ -79,9 +79,11 @@ export type AgentText = Pick<Agent, 'note' | 'prompt' | 'opening' | 'openings'>;
 /** `part`: `note`, `opening`, `prompt`, or the `AIHub/project` of an opening message. */
 export type AgentTextChange = { part: string; lines: { change?: 'add' | 'remove'; text: string }[] };
 /** `at`: `YYYY-MM-DD HH:MM` in the host's time zone. `changes`: from the official text to this one; for an agent of one's own, from this one to the one in use. */
-export type AgentVersion = { version: string; at: string; text: AgentText; changes: AgentTextChange[] };
+export type Version<Text> = { version: string; at: string; text: Text; changes: AgentTextChange[] };
 /** `versions`: the oldest first. `news`: what the official update changed. */
-export type AgentVersions = { versions: AgentVersion[]; official?: { at: string; text: AgentText }; news?: AgentTextChange[] };
+export type Versions<Text> = { versions: Version<Text>[]; official?: { at: string; text: Text }; news?: AgentTextChange[] };
+export type AgentVersion = Version<AgentText>;
+export type AgentVersions = Versions<AgentText>;
 export type AgentDraft = Omit<Agent, 'builtin' | 'version' | 'news' | 'fixed'> & { fresh?: true; untouched?: true; moved?: true; problem?: string };
 type AgentSetting = { callable: boolean } | { public: boolean } | { onDuty: boolean } | { picks: AgentPicks } | { handover: AgentHandover };
 export type AgentChange =
@@ -96,6 +98,16 @@ export type AgentChange =
   | { action: 'draft-drop'; id: string };
 /** `handover`: the lines of the host. */
 export type AgentsReply = { agents: Agent[]; drafts: AgentDraft[]; handover: Required<AgentHandover>; saved?: string };
+export type Skill = { id: string; name: string; note: string; when: string; text: string;
+  version?: string; news?: true; fixed?: string; places?: string[];
+  unlinked?: { place: string; why: string }[] };
+export type SkillDraft = { id: string; text: string; untouched?: true; moved?: true };
+export type SkillsReply = { skills: Skill[]; drafts: SkillDraft[]; saved?: string };
+export type SkillChange =
+  | { action: 'draft' | 'draft-drop' | 'keep'; id: string }
+  | { action: 'draft-change'; id: string; text: string }
+  | { action: 'draft-save'; id: string; anyway?: true }
+  | { action: 'use'; id: string; version?: string };
 /** `workingSince`: when the turn that runs, else the oldest background work, of a session began; an older host leaves it out. */
 export type SessionList = { sessions: Session[]; running: string[]; awaiting: string[]; background: string[]; workingSince?: Record<string, number>; defaultCwd?: string };
 export type WorkspaceDeregistered = { deregistered: true; sessions: number };
@@ -255,6 +267,7 @@ type Operations = {
   agents: [{ key: string }, AgentsReply];
   changeAgent: [{ key: string; input: AgentChange }, AgentsReply];
   agentDraftSession: [{ key: string; draft: string }, Session];
+  skillDraftSession: [{ key: string; skill: string }, Session];
   butlerSession: [{ key: string; cell: string; project: string; wi: string }, Session];
   ensureWorkflowSession: [{ key: string; id: string; harness: Harness }, Session];
   deleteSession: [{ key: string; id: string }, void];

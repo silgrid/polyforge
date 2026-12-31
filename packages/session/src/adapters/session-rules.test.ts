@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { letterText, taskWords } from '@polyforge/contract';
-import { AGENT_DRAFT_RULES, ANTIGRAVITY_RULES, ASK_IN_REPLY_RULES, SESSION_RULES, SHELL_RULE, WORKFLOW_RULES, rulesOf, sessionRules } from './session-rules.ts';
+import { AGENT_DRAFT_RULES, SKILL_DRAFT_RULES, ANTIGRAVITY_RULES, ASK_IN_REPLY_RULES, SESSION_RULES, SHELL_RULE, WORKFLOW_RULES, rulesOf, sessionRules } from './session-rules.ts';
 
 test('the session rules name the static page folder and its bare /files/ link beside the preview rule', { timeout: 5_000 }, () => {
   assert.match(SESSION_RULES, /\/preview\/<port>\//);
@@ -91,6 +91,12 @@ test('the workflow rules name the copy, LANE.md name, user save, validate check 
 test('the rules of editing an agent name its two files, the skill, reading again before a change, and that only the user saves', { timeout: 5_000 }, () => {
   for (const words of [/prompt\.md 是提示词全文，agent\.json 是名字、说明和设置/, /按 agent-authoring 技能做/, /每次动手前先重新读/, /保存只由用户在页面上点「保存」/]) {
     assert.match(AGENT_DRAFT_RULES, words);
+  }
+});
+
+test('the rules of editing a skill name the body file, the fixed header, reading again, pf help and that only the user saves', { timeout: 5_000 }, () => {
+  for (const words of [/skill\.md 是正文全文/, /头部的名字和「什么时候用」不在这里，也不能改/, /每次动手前先重新读/, /跑 `pf help …`/, /不要把帮助抄进正文/, /保存只由用户在页面上点「保存」/]) {
+    assert.match(SKILL_DRAFT_RULES, words);
   }
 });
 

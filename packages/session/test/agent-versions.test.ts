@@ -1,4 +1,4 @@
-// carries: packages/session/src/agent-versions.ts, packages/session/src/agents.ts, packages/session/src/agent-drafts.ts, packages/session/src/service/pages.ts
+// carries: packages/session/src/versions.ts, packages/session/src/agents.ts, packages/session/src/agent-drafts.ts, packages/session/src/service/pages.ts
 import assert from 'node:assert/strict';
 import fs, { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';

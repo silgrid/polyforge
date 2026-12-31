@@ -21,6 +21,8 @@ import { watchTurn, type TurnLimits, type WatchEvent } from './watch.ts';
 export type SessionOptions = {
   state: string;
   workspace: string | (() => string);
+  skill?: string;
+  home?: string;
   adapters: Partial<Record<Harness, Adapter>> & { pi: Adapter; claude: Adapter };
   takeNextForDispatch?(input: { id: string; token: string; dispatch?: string }): Promise<NextDispatchInput | undefined>;
   stepAdapters?: Partial<Record<Harness, Adapter>>;

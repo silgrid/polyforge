@@ -111,7 +111,9 @@ test('a target the station cannot write is reported, and nothing happens without
   await writeFile(join(home, '.pi', 'agent', 'skills'), 'not a directory\n');
   const skill = await release('11111111-1111-4111-8111-111111111111');
   const links = await linkSessionSkills({ skill, home });
-  assert.deepEqual(links, [{ target: claude, outcome: 'linked' }, { target: pi, outcome: 'failed' }, { target: agy, outcome: 'linked' }]);
+  assert.deepEqual(links.map(({ target, outcome }) => ({ target, outcome })),
+    [{ target: claude, outcome: 'linked' }, { target: pi, outcome: 'failed' }, { target: agy, outcome: 'linked' }]);
+  assert.match(links[1]!.why ?? '', /ENOTDIR/);
   assert.deepEqual(skillProblems(links, home), [{ skill: 'polyforge', place: '~/.pi/agent/skills', outcome: 'failed' }]);
 
   const empty = join(root, 'empty-home');
