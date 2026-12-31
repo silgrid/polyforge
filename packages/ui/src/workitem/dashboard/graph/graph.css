@@ -1,0 +1,231 @@
+.graph-root {
+  min-width: 0;
+}
+
+.graph-empty {
+  margin: 0;
+  padding: 12px 0;
+  color: var(--muted);
+  font-size: calc(13px * var(--pf-ui-scale, 1));
+}
+
+.graph-plot {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.graph-plot text {
+  font-family: var(--font);
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+  fill: var(--muted);
+}
+
+.graph-plot :is(.graph-node, .graph-edge):focus {
+  outline: none;
+}
+
+.graph-edge {
+  cursor: pointer;
+}
+
+.graph-edge path {
+  fill: none;
+}
+
+.graph-edge-hit {
+  stroke: transparent;
+  pointer-events: stroke;
+}
+
+.graph-edge-line {
+  stroke: var(--c1);
+  opacity: 0.24;
+  pointer-events: none;
+  transition: opacity 0.15s;
+}
+
+.graph-edge[data-live] .graph-edge-line {
+  opacity: 0.5;
+}
+
+.graph-edge[data-kind='letter'] .graph-edge-line {
+  stroke: var(--c2);
+  opacity: 0.75;
+  stroke-linecap: round;
+  stroke-dasharray: 0.1 7;
+}
+
+.graph-edge-faint {
+  fill: none;
+  stroke: var(--c1);
+  stroke-width: 1;
+  opacity: 0.09;
+  pointer-events: none;
+}
+
+.graph-edge-faint[data-kind='letter'] {
+  stroke: var(--c2);
+  stroke-dasharray: 0.1 7;
+}
+
+[data-peek] .graph-edge:not([data-near]) .graph-edge-line {
+  opacity: 0.08;
+}
+
+[data-peek] .graph-edge[data-near] .graph-edge-line,
+.graph-edge:focus-visible .graph-edge-line,
+.graph-edge[data-lit='true'] .graph-edge-line {
+  opacity: 0.72;
+}
+
+.graph-edge[data-lit='false'] .graph-edge-line {
+  opacity: 0.06;
+}
+
+.graph-edge[data-kind='letter'][data-lit='true'] .graph-edge-line {
+  opacity: 1;
+}
+
+.graph-flow {
+  fill: var(--c1);
+  stroke: var(--surface);
+  stroke-width: 1;
+  pointer-events: none;
+}
+
+.graph-flow[data-lit='false'] {
+  opacity: 0;
+}
+
+.graph-node {
+  cursor: pointer;
+  transition: opacity 0.15s;
+}
+
+.graph-node .graph-box {
+  fill: var(--surface);
+  stroke: var(--axis);
+}
+
+.graph-node .graph-box[data-soft] {
+  fill: var(--sub);
+  stroke: var(--line-solid);
+}
+
+.graph-node[data-kind='agent'] .graph-box {
+  stroke: var(--c1-soft);
+}
+
+.graph-node:hover .graph-box,
+.graph-node:focus-visible .graph-box,
+.graph-node[data-picked] .graph-box {
+  stroke: var(--c1);
+  stroke-width: 2;
+}
+
+.graph-node .graph-who {
+  fill: var(--text);
+}
+
+.graph-node:hover .graph-who,
+.graph-node:focus-visible .graph-who,
+.graph-node[data-picked] .graph-who {
+  stroke: var(--c1);
+  stroke-width: 2.5;
+}
+
+.graph-plot .graph-who-text {
+  fill: var(--surface);
+  font-size: calc(14px * var(--pf-ui-scale, 1));
+  font-weight: 500;
+}
+
+.graph-node .graph-tile {
+  fill: var(--blue-bg);
+}
+
+.graph-plot .graph-tile-text {
+  fill: var(--blue);
+  font-size: calc(13px * var(--pf-ui-scale, 1));
+}
+
+.graph-plot .graph-node-name {
+  fill: var(--text);
+  font-size: calc(13px * var(--pf-ui-scale, 1));
+  font-weight: 500;
+}
+
+.graph-plot .graph-tiny {
+  font-size: calc(11.5px * var(--pf-ui-scale, 1));
+  font-variant-numeric: tabular-nums;
+}
+
+.graph-plot[data-small] .graph-node-name {
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+}
+
+.graph-plot[data-small] .graph-tiny {
+  font-size: calc(11px * var(--pf-ui-scale, 1));
+}
+
+.graph-node[data-lit='false'] {
+  opacity: 0.32;
+}
+
+.graph-beat {
+  fill: var(--c1);
+  animation: graph-beat 1.8s ease-in-out infinite;
+}
+
+@keyframes graph-beat {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+.graph-foot {
+  display: flex;
+  justify-content: flex-start;
+  margin-top: 8px;
+}
+
+.graph-more {
+  padding: 4px 8px;
+  border: 0;
+  border-radius: var(--r6);
+  background: none;
+  color: var(--blue);
+  font: inherit;
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+  cursor: pointer;
+}
+
+.graph-more:hover {
+  background: var(--hover);
+}
+
+.graph-more:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 1px;
+}
+
+.graph-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .graph-flows {
+    display: none;
+  }
+
+  .graph-beat {
+    animation: none;
+  }
+}
