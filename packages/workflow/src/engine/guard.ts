@@ -354,7 +354,7 @@ export class Guard<T extends Turnstile = Turnstile, C extends Copy = Copy> {
   pause(wi: string, act: () => Promise<Run>): Promise<Run> {
     const pending = this.#pauses.get(wi);
     if (pending) return pending;
-    const pause = Promise.resolve().then(act).finally(() => this.#pauses.delete(wi));
+    const pause = act().finally(() => this.#pauses.delete(wi));
     this.#pauses.set(wi, pause);
     return pause;
   }
