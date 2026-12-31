@@ -238,7 +238,7 @@ test('dashboard/parts renders Tile, SliceBody, ViewToggle, MissedRows, StepTrack
   assert.match(emptyHtml, /没有数据。/);
 
   const missedHtml = renderToStaticMarkup(createElement(parts.MissedRows, {
-    items: [{ profile: 'out', name: '外包', reason: '没读到', refresh: () => {} }],
+    items: [{ profile: 'out', name: '外包', kind: 'down', reason: '没读到', refresh: () => {} }],
   }));
   assert.match(missedHtml, /class="missed"/);
   assert.match(missedHtml, /<strong>外包<\/strong>没读到/);

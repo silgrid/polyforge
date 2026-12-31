@@ -283,7 +283,7 @@ function BackTicketsCard({ page, entries, missed }: {
       onOpen: () => page.onOpenDrawer({ kind: 'ticket', hub, id: ticket.id, fallback: entry, story: 'order' }),
     };
   });
-  return <Tile cols={7} title="来回最多的票" note="点一张看先后" rows>
+  return <Tile cols={7} title="来回最多的票" note="点一张看先后" kind="rows">
     {items.length > 0 ? <DoingList items={items} className="links-doing" /> : missed.length === 0 && <p className="blank">没有来回超过一轮的票。</p>}
     <MissedRows items={missed} />
   </Tile>;

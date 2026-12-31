@@ -199,7 +199,7 @@ function RunsCard({ page, sectionRef, runs, pickedDefName, state }: {
     {pickedDefName && <PickedChip text={pickedDefName} onClear={() => state.toggleDef()} />}
     {state.pickedWhy && <PickedChip text={failReasonLabels[state.pickedWhy]} onClear={() => state.toggleWhy()} />}
   </> : undefined;
-  return <Tile title="最近的运行" note={`${runs.length} 次`} side={side} rows sectionRef={sectionRef}>
+  return <Tile title="最近的运行" note={`${runs.length} 次`} side={side} kind="rows" sectionRef={sectionRef}>
     {paged.rows.length > 0
       ? <GridTable cols="runs" columns={RUN_COLUMNS}>
         {paged.rows.map(run => {

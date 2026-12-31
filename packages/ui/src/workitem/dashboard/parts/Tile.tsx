@@ -12,19 +12,18 @@ type TileProps = {
   title: string;
   note?: ReactNode;
   side?: ReactNode;
-  rows?: boolean;
   kind?: string;
   sectionRef?: RefObject<HTMLElement | null>;
   children: ReactNode;
 };
 
-export function Tile({ cols = 12, title, note, side, rows, kind, sectionRef, children }: TileProps) {
+export function Tile({ cols = 12, title, note, side, kind, sectionRef, children }: TileProps) {
   const noteNode = typeof note === 'string' ? (note ? <small>{note}</small> : null) : note;
   return <section
     ref={sectionRef}
     className="tile"
     style={{ '--cols': cols } as CSSProperties}
-    data-kind={rows ? 'rows' : kind}
+    data-kind={kind}
     aria-label={title}
   >
     <header>
@@ -76,7 +75,7 @@ export function ViewToggle({ table, onToggle }: { table: boolean; onToggle: () =
   </button>;
 }
 
-export function MissedRows({ items }: { items: readonly Pick<HubProblem, 'profile' | 'name' | 'reason' | 'refresh'>[] }) {
+export function MissedRows({ items }: { items: readonly HubProblem[] }) {
   if (items.length === 0) return null;
   return <>
     {items.map(item => <p key={item.profile} className="missed">
