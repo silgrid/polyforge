@@ -1,6 +1,7 @@
 // carries: apps/station/src/engine/{runs,routes}.ts, apps/station/src/services.ts, packages/workflow/src/engine/{run,start}.ts, packages/execution/src/station/{connect,ticket-mail}.ts, packages/execution/src/tools/start.ts, packages/messaging/src/{hand-back,directory}.ts, packages/messaging/src/mailbox/index.ts, packages/session/src/service/{pages,turns,handover}.ts
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
+import { PfError } from '@polyforge/kernel';
 import { saveAgent } from '../../../../test/fixtures/agents.ts';
 import { eventually } from '../../../../test/fixtures/teardown.ts';
 import { owner } from '../../src/services.ts';
@@ -357,6 +358,8 @@ test('a step waits for an agent being archived until that has stopped and is ans
   assert.equal(results(step).length, 0);
   resolve();
   await archiving;
+  assert.equal(w.services.sessions.store.sessions.get(id)!.archived, undefined);
+  assert.equal(w.services.sessions.rows(owner).sessions.find(row => row.id === id)?.archived, false);
   assert.equal(results(step).length, 1);
   assert.equal((await w.handoff(step, 'done', '写了。')).code, 0);
 });
@@ -374,12 +377,26 @@ test('a session taken up again after its handover sends no tasks to the agents t
 });
 
 test('an agent that could not be archived or deleted still owes its answer', T, async t => {
-  const { w, wi, start, up, write, concludes, waits } = await run(t), step = await w.step(wi, 'write'), id = await start(step);
+  const { w, wi, start, up, write, concludes, waits } = await run(t);
+  const step = await w.step(wi, 'write');
+  const id = await start(step);
   await up(id, '看改动');
-  await write(step, id, '再看测试');
+  assert.equal((await write(step, id, '再看测试')).code, 0);
+  await eventually(() => assert.equal(w.services.mailbox.pending([`session:${id}`]).length, 1));
   const { taken, free } = await interject(w, id);
-  await assert.rejects(w.services.sessions.patch(owner, { id, archived: true }), /稍后再归档/);
-  await assert.rejects(w.services.sessions.erase(owner, { id, removeWorktrees: false }), /稍后再删除/);
+  await assert.rejects(
+    w.services.sessions.patch(owner, { id, archived: true }),
+    (error: unknown) => error instanceof PfError && error.httpStatus === 409 && /稍后再归档/.test(error.detail),
+  );
+  await assert.rejects(
+    w.services.sessions.erase(owner, { id, removeWorktrees: false }),
+    (error: unknown) => error instanceof PfError && error.httpStatus === 409 && /稍后再删除/.test(error.detail),
+  );
+  assert.equal(w.services.sessions.store.sessions.get(id)!.archived, undefined);
+  assert.equal(w.services.sessions.rows(owner).sessions.find(row => row.id === id)?.archived, false);
+  assert.equal(w.latest(id)!.closed, false);
+  assert.equal(w.services.sessions.hosts.get(id)!.status().running, true);
+  assert.equal(w.services.mailbox.pending([`session:${id}`]).length, 1);
   assert.equal(results(step).length, 0);
   await waits(step);
   free();
@@ -476,3 +493,121 @@ for (const first of ['letter', 'handoff'] as const) {
     assert.equal(codes.filter(({ code }) => code === 0).length, 1, codes.map(({ stderr }) => stderr).join('\n'));
   });
 }
+
+test('archiving a step agent with a queued task hands back both tasks once after exit', T, async t => {
+  const { w, wi, start, up, write } = await run(t);
+  const step = await w.step(wi, 'write');
+  const id = await start(step);
+  const child = await up(id, '看改动');
+  child.say('看到一半');
+  assert.equal((await write(step, id, '再看测试')).code, 0);
+  await eventually(() => assert.equal(w.services.mailbox.pending([`session:${id}`]).length, 1));
+  const closing = Promise.withResolvers<void>();
+  w.held.closing = closing.promise;
+  const archiving = w.services.sessions.patch(owner, { id, archived: true });
+  try {
+    await eventually(() => assert.equal(child.closed, true));
+    assert.equal(results(step).length, 0);
+  } finally {
+    w.held.closing = undefined;
+    closing.resolve();
+  }
+  await archiving;
+  await eventually(() => assert.equal(results(step).length, 1));
+  const answer = results(step)[0]!;
+  assert.match(answer, /第 1 件：会话已归档，没做完。[\s\S]*看到一半/);
+  assert.match(answer, /第 2 件：会话已归档，没做完。/);
+  assert.equal(w.services.sessions.store.sessions.get(id)!.archived, true);
+  assert.equal((await w.handoff(step, 'done', '写了。')).code, 0);
+  assert.equal(results(step).length, 1);
+});
+
+test('archiving a step agent that misses the stop timeout keeps it unarchived, hands back at most once, and delivers queued work after exit', T, async t => {
+  const { w, wi, start, up, write, concludes } = await run(t);
+  const step = await w.step(wi, 'write');
+  const id = await start(step);
+  const child = await up(id, '看改动');
+  child.say('写到一半');
+  assert.equal((await write(step, id, '再看测试')).code, 0);
+  await eventually(() => assert.equal(w.services.mailbox.pending([`session:${id}`]).length, 1));
+  const closing = Promise.withResolvers<void>();
+  w.held.closing = closing.promise;
+  try {
+    await assert.rejects(
+      w.services.sessions.patch(owner, { id, archived: true }),
+      (error: unknown) => error instanceof PfError && error.httpStatus === 504 && /10 秒内停止/.test(error.detail),
+    );
+    assert.equal(child.closed, true);
+    assert.equal(w.services.sessions.hosts.get(id)!.status().running, false);
+    assert.equal(w.services.sessions.store.sessions.get(id)!.archived, undefined);
+    assert.equal(w.services.sessions.rows(owner).sessions.find(row => row.id === id)?.archived, false);
+    await eventually(() => assert.equal(results(step).length, 1));
+    const firstAnswer = results(step)[0]!;
+    assert.match(firstAnswer, /被停止了，没做完。[\s\S]*写到一半/);
+    assert.doesNotMatch(firstAnswer, /第 2 件|做完了/);
+    assert.equal(w.services.mailbox.pending([`session:${id}`]).length, 1);
+  } finally {
+    w.held.closing = undefined;
+    closing.resolve();
+  }
+  await up(id, '再看测试');
+  assert.equal(results(step).length, 1);
+  await concludes(id, '测试也没问题。', step);
+  assert.equal(results(step).length, 2);
+  assert.equal((await w.handoff(step, 'done', '写了。')).code, 0);
+});
+
+test('a step agent switching models still counts as running in sessionNow and the session list', T, async t => {
+  const { w, wi, up, concludes, waits } = await run(t);
+  const step = await w.step(wi, 'write');
+  await switching(w);
+  const id = await startSwitching(w, step);
+  const first = await up(id, '看改动');
+  const opening = Promise.withResolvers<void>();
+  w.held.opening = opening.promise;
+  try {
+    first.fail(limit);
+    await eventually(() => assert.equal(w.services.sessions.switching(id), true));
+    assert.equal(w.services.sessions.hosts.get(id)!.status().running, false);
+    assert.equal(w.services.sessions.rows(owner).runningSessionIds.includes(id), true);
+    w.services.handBackAll();
+    await w.services.mailbox.flush(`session:${step.id}`);
+    const delivered = w.services.mailbox.lettersIn(`session:${id}`).findLast(row => row.task && row.status === 'delivered')!;
+    assert.equal(w.services.mailbox.repliedBy(`session:${id}`, delivered.id), false);
+    assert.equal(results(step).length, 0);
+    await waits(step);
+  } finally {
+    w.held.opening = undefined;
+    opening.resolve();
+  }
+  const next = await takenOver(w, id);
+  await up(next, '看改动');
+  await concludes(next, '没有问题。', step);
+  assert.equal(results(step).length, 1);
+  assert.equal((await w.handoff(step, 'done', '写了。')).code, 0);
+});
+
+test('mail arriving while an ordinary session is archiving goes to the owner instead of the session', T, async t => {
+  const w = await open(t, 'note', files);
+  const target = await w.session('收信会话');
+  const writer = await w.session('写信会话');
+  await say(w, target, '先别退');
+  await eventually(() => assert.equal(w.services.sessions.hosts.get(target)!.status().running, true));
+  const closing = Promise.withResolvers<void>();
+  w.held.closing = closing.promise;
+  const archiving = w.services.sessions.patch(owner, { id: target, archived: true });
+  try {
+    await eventually(() => assert.equal(w.latest(target)!.closed, true));
+    await w.ok(writer, 'msg', 'send', '--to', at(target), '--text', '归档途中来的信');
+  } finally {
+    w.held.closing = undefined;
+    closing.resolve();
+  }
+  await archiving;
+  const inbox = () => w.services.mailbox.local({ kind: 'user' }).inbox();
+  await eventually(async () => assert.ok((await inbox()).some(mail => mail.text === '归档途中来的信')));
+  const routed = (await inbox()).find(mail => mail.text === '归档途中来的信')!;
+  assert.equal(routed.was?.address, `session:${target}`);
+  assert.deepEqual(w.heard(target), ['先别退']);
+  assert.equal(w.live.filter(live => live.id === target).length, 1);
+});
