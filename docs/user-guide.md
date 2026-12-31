@@ -297,9 +297,10 @@ session if it is idle. You can ask it to follow up.
 - **Antigravity** cannot be kept off the network, so a session that may not use the network cannot start one on it.
 - A started session cannot start others. Code that is to be merged goes through a ticket; when you have one
   worked in the session itself (「不走工作流」), the session may hand its parts to 写代码.
-- **Without your naming one.** An agent with 「会话可以自己派它」 on is started by a session that thinks it fits, and the
-  session tells you so in a sentence. 写代码, 代码审查, 审方案 and 排查问题 have it on; each start costs some of your
-  quota. Turn it off on the agent's page: it is then started only when you name it.
+- **Without your naming one.** An agent with 「会话可以自己派它」 on may be started by a session without asking you; its
+  card shows in that session. 写代码, 代码审查, 审方案 and 排查问题 have it on; each start costs some of your quota.
+  Turn it off on the agent's page: it is then started only when you name it. Whether a session prefers such an agent, its
+  own sub-agents or its own hands is your habit to set: write it into your global `AGENTS.md` (「设置 › Harness › AGENTS.md」).
 
 **A long session can hand over to a new one.** The longer a session runs, the slower and more forgetful it gets. The
 ring below the message box opens to how long it worked (without the time between rounds, or waiting for you), how many
