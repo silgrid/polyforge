@@ -59,7 +59,7 @@ func checkSealedSession(t *testing.T, d *v1Daemon, wi, dir string, bound time.Du
 		}
 		kinds = append(kinds, e.Kind)
 	}
-	if strings.Join(kinds, ",") != "run.opened,run.taken,step.started,step.handed_off,decision,step.started,step.handed_off,decision" {
+	if strings.Join(kinds, ",") != "run.opened,run.settings,step.started,step.handed_off,decision,step.started,step.handed_off,decision" {
 		t.Fatalf("unexpected run lifecycle (no recovery expected): %v", kinds)
 	}
 	if run.Rework == nil || *run.Rework != 0 {

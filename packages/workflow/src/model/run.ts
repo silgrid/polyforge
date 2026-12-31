@@ -34,9 +34,9 @@ export type Tool = LaneTool | 'script';
 export type ToolStarted = { kind: 'tool.started'; tool: Tool; step?: string };
 export type ToolDone = { kind: 'tool.done'; tool: Tool; cause?: string; result?: unknown };
 export type ScriptEnd = { status: 'done' | 'fail' | 'ask'; exit: number; text: string; fields: Record<string, string>; log: string; output: string };
-export type Change = Decision | StepStarted | StepEnded | ToolStarted | ToolDone | RunResumed | { kind: 'run.taken'; opener: string } | { kind: 'run.settings'; settings: FrozenSettings };
+export type Change = Decision | StepStarted | StepEnded | ToolStarted | ToolDone | RunResumed | { kind: 'run.settings'; settings: FrozenSettings; opener?: string };
 export type RunResumed = { kind: 'run.resumed'; settings?: FrozenSettings; note?: string };
-export const movesRun = ({ kind }: LedgerEntry['change']) => kind !== 'run.settings' && kind !== 'run.taken';
+export const movesRun = ({ kind }: LedgerEntry['change']) => kind !== 'run.settings';
 export type FrozenSettings = Record<string, unknown>;
 type Opened = { kind: 'run.opened'; lane: LaneSnapshot; settings: FrozenSettings };
 export type LedgerEntry = { seq: number; at: string; change: Opened | Change };
@@ -97,9 +97,9 @@ export function project(wi: string, previous: Run | undefined, entry: LedgerEntr
   }
   if (!previous || previous.seq + 1 !== seq) throw new Error(`Missing ledger entry before ${seq}`);
   const run = { ...previous, seq };
-  if (change.kind === 'run.settings' || change.kind === 'run.taken') {
+  if (change.kind === 'run.settings') {
     if (run.status === 'done' || run.status === 'fail') throw new Error(`Run is ${run.status}`);
-    return change.kind === 'run.taken' ? { ...run, opener: change.opener } : { ...run, settings: change.settings };
+    return { ...run, settings: change.settings, ...(change.opener !== undefined && { opener: change.opener }) };
   }
   if (change.kind === 'run.resumed') {
     if (run.status !== 'needs_owner') throw new Error('Run is not parked');

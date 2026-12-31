@@ -88,7 +88,7 @@ func TestRecoveryBudgetBoundedFail(t *testing.T) { // suite: kill9
 		t.Fatalf("expected interrupted fix parked for owner, got %+v", r)
 	}
 	events := d.watch(t, wi).Events
-	want := []string{"run.opened", "run.taken", "step.started", "step.ended", "step.started", "step.ended", "decision"}
+	want := []string{"run.opened", "run.settings", "step.started", "step.ended", "step.started", "step.ended", "decision"}
 	if len(events) != len(want) {
 		t.Fatalf("got %d events, want %v", len(events), want)
 	}

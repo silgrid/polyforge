@@ -74,7 +74,7 @@ func checkLiveRound(t *testing.T, dir, step string, round int) {
 func checkRecoveryRounds(t *testing.T, dir, interrupted, cause string) {
 	t.Helper()
 	spawns := recoverySpawns(t, dir, 3, 60*time.Second)
-	ledger := slices.DeleteFunc(recoveryRows(t, dir, "ledger.jsonl"), func(row recoveryRecord) bool { return row.Kind == "run.taken" })
+	ledger := slices.DeleteFunc(recoveryRows(t, dir, "ledger.jsonl"), func(row recoveryRecord) bool { return row.Kind == "run.settings" })
 	handoffs := recoveryRows(t, dir, "handoffs.jsonl")
 	if len(spawns) != 3 || len(handoffs) != 2 || len(ledger) != 9 || ledger[0].Kind != "run.opened" {
 		t.Fatalf("spawns=%d, handoffs=%v, ledger=%v", len(spawns), handoffs, ledger)

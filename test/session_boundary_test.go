@@ -19,7 +19,7 @@ func boundaryLedger(t *testing.T, dir string) []boundaryChange {
 	type entry struct{ Change boundaryChange }
 	var changes []boundaryChange
 	for _, e := range committedRows[entry](t, filepath.Join(dir, "ledger.jsonl")) {
-		if e.Change.Kind != "run.taken" {
+		if e.Change.Kind != "run.settings" {
 			changes = append(changes, e.Change)
 		}
 	}

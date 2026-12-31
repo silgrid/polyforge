@@ -162,7 +162,7 @@ func checkRecoveryHandoffs(t *testing.T, d *v1Daemon, wi, dir string) {
 	for _, e := range snap.Events {
 		kinds = append(kinds, e.Kind)
 	}
-	if strings.Join(kinds, ",") != "run.opened,run.taken,step.started,step.handed_off,decision,step.started,step.handed_off,decision" || recoveryEventCount(t, d, wi, "run.recovered") != 0 {
+	if strings.Join(kinds, ",") != "run.opened,run.settings,step.started,step.handed_off,decision,step.started,step.handed_off,decision" || recoveryEventCount(t, d, wi, "run.recovered") != 0 {
 		t.Fatalf("expected one decision per step, no recovery: %v", kinds)
 	}
 }

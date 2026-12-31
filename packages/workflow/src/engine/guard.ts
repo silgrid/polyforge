@@ -328,14 +328,15 @@ export class Guard<T extends Turnstile = Turnstile, C extends Copy = Copy> {
     });
   }
 
-  apply(wi: string, change: Change, expect?: Expect, precondition?: (run: Run) => void): Promise<Run> {
+  apply(wi: string, change: Change | { kind: 'run.taken'; opener: string }, expect?: Expect, precondition?: (run: Run) => void): Promise<Run> {
     const input = structuredClone(change);
     const cas = expect && { step: expect.step, round: expect.round };
     return this.#turn(wi, async () => {
       const run = this.get(wi);
       if (cas && (cas.step !== run.step || cas.round !== run.round)) throw new Error('Stale step@round');
       if (input.kind === 'decision' && !cas) throw new Error('Decision requires expect');
-      return this.#commit(wi, input, () => precondition?.(run));
+      const entry = input.kind === 'run.taken' ? { kind: 'run.settings' as const, settings: run.settings, opener: input.opener } : input;
+      return this.#commit(wi, entry, () => precondition?.(run));
     });
   }
 

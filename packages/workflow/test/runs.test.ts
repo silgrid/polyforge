@@ -299,7 +299,10 @@ test('a session that goes on with a run hears of it from then on; a run nobody o
   let e = await up(on);
   const { id } = await begin(e, on);
   await e.turn('run.opened', () => e.dispatch(id, 'write'));
+  const settings = e.it.guard.get(id).settings;
   assert.equal((await e.it.goOn(id, { opener: 'second' })).opener, 'second');
+  const last = JSON.parse(readFileSync(join(on.root, id, 'ledger.jsonl'), 'utf8').trim().split('\n').at(-1)!);
+  assert.deepEqual(last.change, { kind: 'run.settings', settings, opener: 'second' });
   const { session, round } = e.it.guard.get(id);
   assert.deepEqual(e.it.guard.restartDispatch(id, session!, round), { ended: false });
   await assert.rejects(e.it.goOn(id, { opener: 'second' }), /没有停着/);
