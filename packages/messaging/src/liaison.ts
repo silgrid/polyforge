@@ -58,7 +58,7 @@ export function createLiaison({ state, mailbox, office, rounds, overviews, sessi
 
   const elsewhere = (key: string) => key && !receives(key) ? new PfError('CORE-409', `AIHub「${key}」的信由主机 ${receivers.get(key) ?? '别的主机'} 收。`) : undefined;
   const answers = (key: string, id: string) => reader(id)?.some(({ hub }) => hub === key) || (key === here && reader(id) !== undefined);
-  const has = (key: string, pass: Pass | undefined) => pass && !pass.failed && answers(key, idOf(pass.reader)) ? pass.reader : undefined;
+  const has = (key: string, pass: Pass | undefined) => pass && pass.state !== 'failed' && answers(key, idOf(pass.reader)) ? pass.reader : undefined;
   function matters(rows: AgentRound[]): Matter[] {
     const own = session()?.id;
     return rows.flatMap((row): Matter[] => {
@@ -101,9 +101,15 @@ export function createLiaison({ state, mailbox, office, rounds, overviews, sessi
     save();
   }
 
+  function forgetArrived(): void {
+    settled.dropWhere(({ id, profile = here, byStarter }, at) =>
+      mailbox.passes(profile, id, byStarter === true).some(pass => pass.state === 'delivered' && pass.at > at));
+  }
+
   async function look(key: string): Promise<void> {
     const all = await mattersAt(key), last = all.map(({ row }) => row.lastId), told = books[key] = books[key]?.filter(id => last.includes(id)) ?? last;
     save();
+    forgetArrived();
     settled.prune(key || undefined, all.map(({ row }) => row));
     const own = boxOf(session()?.id ?? '');
     for (const { taker, pass, direct, row } of all) {
@@ -154,8 +160,9 @@ export function createLiaison({ state, mailbox, office, rounds, overviews, sessi
 
   async function takeBack(id: string, lastId?: string, profile?: string): Promise<void> {
     const closed = settled.lastId({ id, profile });
-    if (closed !== undefined && await lastOf(id, profile) !== closed) settled.drop({ id, profile });
-    if (lastId !== undefined && settled.lastId({ id, profile }) !== lastId) throw changedMeanwhile();
+    const last = await lastOf(id, profile);
+    if (closed !== last) settled.drop({ id, profile });
+    if (lastId !== undefined && lastId !== last) throw changedMeanwhile();
     // Kept before the mark: a host that stops in between does not wake the liaison by it.
     settled.takeBack({ id, profile });
     await rounds.done(id, false, profile);
@@ -197,12 +204,13 @@ export function createLiaison({ state, mailbox, office, rounds, overviews, sessi
     async list(wanted: RoundsWanted, owner: boolean, profile?: string): Promise<AgentIndex> {
       const own = session(), index = await rounds.list({ ...wanted, pending: Infinity, ...(own && { away: Infinity, local: Infinity }) }, owner, profile);
       const { pending, away, local, ...rest } = index.groups;
-      const open = matters([...pending!.rows.filter(row => row.profile), ...away!.rows, ...(profile === undefined ? await rounds.open() : [])])
-        .filter(({ key, taker }) => !taker && (key === here || receives(key)));
+      const all = matters([...pending!.rows.filter(row => row.profile), ...away!.rows, ...(profile === undefined ? await rounds.open() : [])]);
+      const open = all.filter(({ key, taker }) => !taker && (key === here || receives(key)));
+      forgetArrived();
       const at = new Set([...own?.running ? [own.opener] : [], ...own ? mailbox.pending([boxOf(own.id)]).map(({ message }) => message.id) : []]);
       const rows = open.map(({ key, row, pass }): AgentRound => {
         const had = pass && idOf(pass.reader);
-        return { ...row, ...(had && { returned: { name: name(had) ?? '', why: pass!.failed ? 'undelivered' : reader(had) ? 'unbound' : 'gone' } as const }), ...((at.has(cameId(key, row.lastId)) || at.has(row.lastId)) && { reading: true as const }),
+        return { ...row, ...(had && { returned: { name: name(had) ?? '', why: pass!.state === 'failed' ? 'undelivered' : reader(had) ? 'unbound' : 'gone' } as const }), ...((at.has(cameId(key, row.lastId)) || at.has(row.lastId)) && { reading: true as const }),
           ...(settled.undone(row) && { undone: true as const }) };
       }).sort((a, b) => Date.parse(b.lastAt) - Date.parse(a.lastAt));
       const moved = new Set(open.flatMap(({ key, direct, row }) => direct ? [`${key}/${row.id}`] : []));
@@ -210,7 +218,7 @@ export function createLiaison({ state, mailbox, office, rounds, overviews, sessi
         const kept = rows.filter(row => !moved.has(`${row.profile ?? here}/${row.id}`));
         return { total: total - (rows.length - kept.length), rows: kept.slice(0, count) };
       };
-      const isOpen = (id: string, hub: string) => open.some(({ key, row }) => key === hub && row.id === id);
+      const isOpen = (id: string, hub: string) => all.some(({ key, row }) => key === hub && row.id === id);
       const closed = settled.rounds().filter(({ id, profile: hub = here }) =>
         (hub === here || receives(hub)) && (profile === undefined || profile === hub) && !isOpen(id, hub));
       return { ...index, ...(closed.length && { settled: closed }), groups: { ...rest, pending: { total: rows.length, rows: rows.slice(0, wanted.pending) }, away: left(away!, wanted.away), ...(local && { local: left(local, wanted.local) }) },
@@ -256,7 +264,6 @@ export function createLiaison({ state, mailbox, office, rounds, overviews, sessi
       });
       await mailbox.flush(boxOf(to));
       const reason = mailbox.failure(boxOf(to), letter);
-      if (!reason) settled.drop({ id: matter, profile: key || undefined });
       return arrived({ id: letter, from: writer, to: `agent:${to}@localhost`, state: reason ? 'failed' : 'sent', reason });
     },
   };

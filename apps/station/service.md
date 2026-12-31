@@ -86,7 +86,7 @@ letters and `POST /api/agent-rounds/{id}/done` with `{"done": true|false, "lastI
 it, both with `?profile=` for one at an AIHub. `POST /api/agent-rounds/{id}/pass` with
 `{"session", "note"?, "lastId"?}` gives a pending one to a session of this host; 409 says why it cannot take
 it, 404 that the round waits no more. With `lastId`, the round's as it was listed, either is refused (409) once a session has the round
-or another letter came; `pf msg pass` gives none, and moves one that was passed. `done: false` with `lastId` takes back a round of `settled`,
+or another letter came; `pf msg pass` gives none, and moves one that was passed. `done: false` with `lastId` takes the mark back,
 409 when a letter came after that one. A paired device gets no `local` group, and
 of this host's rounds those nobody has, those of `settled`, to read and to take back, and the ones marked done since the host started, to
 take that back, more than once if need be; 403 on any other.

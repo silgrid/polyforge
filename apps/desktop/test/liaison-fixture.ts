@@ -16,6 +16,7 @@ export const told = [
   { id: 'conv_merged', profile: 'public', from: person('monte', 'PR 评审'), ago: 3, texts: ['datachain#744 已经合并，不用再看。\n\n目前没有别的 PR 要评审。'] },
   { id: 'conv_docs', profile: 'public', from: person('王五', '权限梳理'), ago: 140, texts: ['附件权限的说明已经写进文档站，跟你们说一声，不用回。'] },
 ];
+const changedSince = '这件事后来又有变化，先看一眼。';
 type Waiting = Partial<AgentRound> & { id: string; from: AgentParty; ago: number; texts: string[] };
 
 export async function routeLetters(page: Page, letters: Waiting[], index: Partial<AgentIndex> = {}, settled: Waiting[] = []) {
@@ -33,12 +34,13 @@ export async function routeLetters(page: Page, letters: Waiting[], index: Partia
     const closed = asked.done === false && host.settled.find(row => row.id === id);
     if (closed) {
       host.marked.push({ id, profile: searchParams.get('profile'), ...asked });
-      if (asked.lastId !== (closed.lastId ?? `${id}-last`)) return route.fulfill({ status: 409, json: { error: '这件事后来又有变化，先看一眼。' } });
+      if (asked.lastId !== (closed.lastId ?? `${id}-last`)) return route.fulfill({ status: 409, json: { error: changedSince } });
       host.settled = host.settled.filter(row => row !== closed);
       host.letters = [{ ...closed, undone: true }, ...host.letters];
       return route.fulfill({ json: { ok: true } });
     }
     if (asked.lastId && (!now || (now.lastId ?? `${id}-last`) !== asked.lastId)) {
+      if (asked.done === false) return route.fulfill({ status: 409, json: { error: changedSince } });
       return route.fulfill({ status: 409, json: { error: now ? '又来了一封新信，先看一眼再处理。' : '这封信已经转给别的会话了。' } });
     }
     if (action === 'done') {

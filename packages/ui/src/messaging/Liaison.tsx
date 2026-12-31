@@ -83,7 +83,7 @@ function Letter({ round, settled, onOpenWorkItem, onPass, onChanged }: {
   async function mark(done: boolean) {
     setMarking(true);
     try {
-      await write(round, '/done', { done, ...((done || settled) && { lastId: round.lastId }) });
+      await write(round, '/done', { done, lastId: round.lastId });
       if (done) toast(`标成办完了，${round.from.mine ? partyName(round.from) : round.from.person}那边不会收到回信。`, { durationMs: 7000, action: { label: '撤销', run: () => void mark(false) } });
     } catch (caught) {
       if (!done || !outcomeUnknown(caught)) toast(failedText(`没有${done ? '标上' : '撤销'}`, caught), {

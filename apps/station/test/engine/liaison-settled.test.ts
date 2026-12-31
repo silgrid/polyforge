@@ -150,6 +150,62 @@ test('a letter a session has is not closed, and passing one the user took back i
   assert.deepEqual(await titles(w), [[], []]);
 });
 
+test('one the user took back and passed to a busy session stays theirs until it is read there', T, async t => {
+  const w = await talkingWorld(t);
+  const told = await w.arrives('已经合并');
+  assert.equal((await w.done(told, ...red)).code, 0);
+  const [round] = await w.settled();
+  const { id, profile, lastId } = round!;
+  await takeBack(w, round!);
+  await w.turn();
+  const busyOne = async (name: string) => {
+    const to = await w.session(w.app, name);
+    await w.services.sessions.resume(owner, { id: to });
+    await w.services.sessions.deliver(owner, { id: to, text: '先忙着' });
+    return to;
+  };
+
+  const first = await busyOne('起不来的');
+  await w.services.liaison.pass({ id, to: first, profile, lastId });
+  await w.turn();
+  assert.deepEqual(await titles(w), [[], []]);
+  w.broken.add('claude');
+  await w.restart();
+  w.connect();
+  await w.turn();
+  w.broken.clear();
+  const [row] = (await w.list()).groups.pending!.rows;
+  assert.deepEqual([row!.returned?.why, row!.undone], ['undelivered', true]);
+  await w.services.sessions.resume(owner, { id: w.liaison()! });
+  await refused(w.done(told, ...red), /用户撤销过/);
+
+  const second = await busyOne('在忙的');
+  await w.services.liaison.pass({ id, to: second, profile, lastId });
+  w.latest(second).settle();
+  await w.reads(second, '已经合并');
+  await w.turn();
+  await w.services.sessions.patch(owner, { id: second, archived: true });
+  const [back] = (await w.list()).groups.pending!.rows;
+  assert.deepEqual([back!.returned?.why, back!.undone], ['gone', undefined]);
+});
+
+test('the undo of a mark the user made does not touch a letter that came since', T, async t => {
+  const w = await talkingWorld(t);
+  const first = await w.arrives('已经合并');
+  const [round] = (await w.list()).groups.pending!.rows;
+  const mark = () => w.services.liaison.mark(round!.id, true, round!.profile, first);
+  await mark();
+  await takeBack(w, round!);
+  await w.turn();
+  assert.deepEqual(await titles(w), [['已经合并'], []]);
+  await mark();
+  await w.write('也发版了，不用管', { reply: first });
+  await w.hubs.red.line('m-two').client.setRoundDone(round!.id, true, `agent:${w.mate}`);
+  await w.turn();
+  await assert.rejects(takeBack(w, round!), /后来又有变化/);
+  assert.deepEqual(await titles(w), [[], []]);
+});
+
 test('only the liaison closes what nobody has, a letter of this host too', T, async t => {
   const w = await talkingWorld(t);
   const { sessions } = w.services;

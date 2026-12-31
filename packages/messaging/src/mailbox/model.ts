@@ -57,7 +57,7 @@ export type Message = Content & {
   /** Written by the side that opened the matter: AIHub says it of its letters, `round` of those here. */
   fromStart?: boolean;
 };
-export type Pass = NonNullable<Message['passed']> & { id: string; reader: LocalAddress; failed: boolean };
+export type Pass = NonNullable<Message['passed']> & { id: string; at: string; reader: LocalAddress; state: MessageState };
 export type Query = { since?: string; unread?: boolean };
 
 export function deliveryText(message: Message): string {

@@ -188,7 +188,7 @@ test('a letter marked done leaves the list, and undoing brings it back', async (
   await toast(page).getByRole('button', { name: '撤销' }).click();
   await expect(zhang).toBeVisible();
   await expect(toast(page)).toHaveCount(0);
-  expect(host.marked).toEqual([{ id: 'conv_502', profile: 'public', done: true, lastId: 'conv_502-last' }, { id: 'conv_502', profile: 'public', done: false }]);
+  expect(host.marked).toEqual([{ id: 'conv_502', profile: 'public', done: true, lastId: 'conv_502-last' }, { id: 'conv_502', profile: 'public', done: false, lastId: 'conv_502-last' }]);
   host.letters = [];
   await panel(page).getByRole('button', { name: '刷新团队消息' }).click();
   await expect(unhandled(page)).toHaveCount(0);
@@ -224,6 +224,22 @@ test('taking the mark back is offered again when the host refuses it or its answ
   await zhang.getByRole('button', { name: '办完了' }).click();
   await expect(zhang).toHaveCount(0);
   await expect(toast(page)).toHaveCount(0);
+});
+
+test('taking the mark back leaves the letter that came since', async ({ page }) => {
+  await liaisonHost(page);
+  const host = await routeLetters(page, pending);
+  await openLiaison(page);
+  await head(page).click();
+  const zhang = letterRow(page, '张三的「接口联调」');
+  await zhang.getByRole('button', { name: '办完了' }).click();
+  await expect(zhang).toHaveCount(0);
+  host.letters = [{ ...pending[0]!, lastId: 'conv_502-2', texts: ['又断了'] }, ...pending.slice(1)];
+  await toast(page).getByRole('button', { name: '撤销' }).click();
+  await expect(toast(page)).toContainText('没有撤销：这件事后来又有变化，先看一眼。');
+  await toast(page).getByRole('button', { name: '重试' }).click();
+  await expect(toast(page)).toContainText('没有撤销：这件事后来又有变化，先看一眼。');
+  expect(host.marked).toEqual([{ id: 'conv_502', profile: 'public', done: true, lastId: 'conv_502-last' }]);
 });
 
 test('trying a failed mark again leaves the letter that came meanwhile', async ({ page }) => {

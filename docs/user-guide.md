@@ -759,12 +759,14 @@ with your unread messages. Press a letter for all of its words, then:
   notice goes to it. If the letter is gone meanwhile, or another came after it, the list
   closes and says so.
 - 「办完了」 takes it off the list, and the writer gets no answer. 「撤销」, for a few
-  seconds, puts it back.
+  seconds, puts it back; if another letter came on the matter since, it says so and
+  changes nothing.
 
 **它替你了结的**, under it, lists the letters the liaison marked done by itself: those that
 only tell you something and ask for nothing. It says in one line who wrote what, and the
 letter stays here for 7 days. Press it for all of its words. 「撤销」 puts it back under
-「未处理」, where the liaison leaves it alone: you mark it done or pass it on yourself. A new
+「未处理」, where the liaison leaves it alone: you mark it done or pass it on yourself, and
+one that does not get into the session you chose comes back as yours. A new
 letter on the same matter is read as usual. What counts as only telling stands in the
 part of its prompt you can change; a letter it is not sure about stays under 「未处理」.
 

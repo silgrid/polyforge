@@ -42,6 +42,9 @@ export function createSettled(state: string) {
       const dropped = find(which);
       keep(row => row !== dropped);
     },
+    dropWhere(gone: (round: AgentRound, at: string) => boolean): void {
+      keep(({ round, at }) => !gone(round, at));
+    },
     prune(profile: string | undefined, open: AgentRound[]): void {
       keep(({ round, at, undone }) => {
         if (round.profile !== profile) return true;

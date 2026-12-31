@@ -398,7 +398,8 @@ so one that came since refuses the mark, and one that came while AIHub wrote it 
 again. `liaison-settled.json` (`packages/messaging/src/liaison-settled.ts`) keeps each such round as
 it was listed for seven days, because AIHub does not say who marked it. Taken back by the owner, the
 round waits again with `undone`, and until another letter comes the liaison is neither woken by it
-nor may mark or pass it, a new session of it either. `packages/messaging/src/liaison-overviews.ts` has the liaison look at each
+nor may mark or pass it, a new session of it either; passed on by the owner, it is kept until the
+letter has got into that session. `packages/messaging/src/liaison-overviews.ts` has the liaison look at each
 bound project once and keeps its answer in `liaison/<AIHub>__<project>.md` until the project is
 unbound; its letters name these files. `packages/contract/src/liaison-letter.ts` writes and reads the
 letters the host gives the liaison and passes on, and the receipt of `pf msg pass`: the page shows the
