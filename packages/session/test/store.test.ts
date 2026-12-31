@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
-import { letterText } from '@polyforge/contract';
+import { letterText, namedBy, turnTextLimit } from '@polyforge/contract';
 import { allowAll, presets } from '../src/access/index.ts';
 import { SessionHost } from '../src/host.ts';
 import { SessionStore, validButlerKey } from '../src/store.ts';
@@ -273,7 +273,7 @@ async function naming(t: TestContext) {
 
 test('a session is named by the owner\'s words, not by what the page appended', async t => {
   const named = await naming(t);
-  const mention = '［要联系的会话］\n- 部署（张三 · pf-dev），地址 agent:1@aihub：用 `pf msg send` 联系。';
+  const mention = '［要联系的会话］\n- 部署（张三 · pf-dev），地址 agent:1@aihub：用 `pf msg send --to agent:1@aihub --text "要说的话"` 联系，回信会送到本会话。';
   const memory = '［引用记忆］验收清单\n第一步\n第二步';
   assert.equal(await named(`看下这个 @部署\n\n${mention}\n\n${memory}`), '看下这个 @部署');
   assert.equal(await named(`看下这个\n\n@docs/a.md\n\n${memory}`), '看下这个\n\n@docs/a.md');
@@ -294,6 +294,15 @@ test('a message of labels alone is named by them, one of a memory alone as befor
   assert.equal(await named(`${agent}\n\n${memory}`), '提到的智能体');
   assert.equal(await named(`${session}\n\n${agent}`), '要联系的会话');
   assert.equal(await named(memory), memory);
+  const cut = `${agent}\n${agent.split('\n')[1]!.repeat(10)}`.slice(0, turnTextLimit);
+  assert.equal(namedBy(cut), '提到的智能体');
+});
+
+test('words of the owner\'s that begin like a list of labels are the title as written', async t => {
+  const named = await naming(t);
+  for (const said of ['［提到的智能体］为什么不是我选的那个？', '［要联系的会话］\n- 部署', '看下\n［提到的智能体］\n这一段是哪来的']) {
+    assert.equal(await named(said), said);
+  }
 });
 
 test('a session opened by a letter, its name stored as the letter came, is named by the letter\'s words when read again', async t => {
