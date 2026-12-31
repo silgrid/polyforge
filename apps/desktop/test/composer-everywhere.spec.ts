@@ -93,6 +93,25 @@ test('the harness button stays visible and disabled until the host answers its o
   await expect(view.locator('.session-composer-hint')).toHaveCount(0);
 });
 
+test('a failed options read still lets the session pick another harness', async ({ page }) => {
+  await openWorld(page);
+  let reads = 0;
+  await page.route('**/api/agent/price-table', route => {
+    const body = route.request().method() === 'POST' ? route.request().postDataJSON() : undefined;
+    if (body?.type === 'get_harness_options') {
+      reads++;
+      return route.fulfill({ status: 500, json: { error: 'Harness is unavailable.' } });
+    }
+    return route.continue();
+  });
+  const view = await visit(page, everywhere[0]);
+  await expect.poll(() => reads).toBeGreaterThan(0);
+  await expect(chip(view)).toBeEnabled();
+  await chip(view).click();
+  await view.getByRole('listbox', { name: '选择 Harness' }).getByRole('option', { name: 'Codex' }).click();
+  await expect(view.getByText('下一句起用 Codex，模型和 Effort 用它的默认。')).toBeVisible();
+});
+
 test('the workflow editor opens all four groups after an @', async ({ page }) => {
   await openWorld(page);
   const view = await visit(page, workflow);

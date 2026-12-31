@@ -56,12 +56,11 @@ export function useSessionOptions(transport: Transport, key: string, id: string,
     const revision = ++generation.current;
     try {
       const value = await call(transport, 'harnessOptions', { key, id });
-      if (revision === generation.current) {
-        setValue(previous => ({ ...value, catalog: previous?.catalog }));
-        setLoaded(true);
-      }
+      if (revision === generation.current) setValue(previous => ({ ...value, catalog: previous?.catalog }));
     } catch {
       if (revision === generation.current) setValue(previous => previous && { ...previous, runtime: {} });
+    } finally {
+      if (revision === generation.current) setLoaded(true);
     }
   }, [transport, key, id, enabled]);
 
