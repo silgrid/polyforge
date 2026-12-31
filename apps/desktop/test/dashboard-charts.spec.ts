@@ -39,7 +39,7 @@ const showcaseScript = buildSync({
       import { createRoot } from 'react-dom/client';
       import {
         ChartLegend, ChartTipProvider, ColumnsChart, ConcurrencyChart, DataTable, LinesChart, MixBars,
-        RankBars, RecentTicks, ShareBar, Sparkline, TimelineChart,
+        RankBars, RecentTicks, ScaleKey, ShareBar, Sparkline, TimelineChart,
         seriesTable, timeBuckets,
       } from '../../../packages/ui/src/workitem/dashboard/charts/index.ts';
 
@@ -127,7 +127,10 @@ const showcaseScript = buildSync({
             <main aria-label="图表展示">
               <div className="preview-grid">
                 <section className="preview-tile" style={{ '--cols': 12 }}>
-                  <header><h2>关键数字与状态分布</h2></header>
+                  <header>
+                    <h2>关键数字与状态分布</h2>
+                    <span className="preview-side"><ScaleKey /></span>
+                  </header>
                   <div className="preview-kpis">
                     <div className="preview-kpi">
                       <span>这 7 天完成</span>

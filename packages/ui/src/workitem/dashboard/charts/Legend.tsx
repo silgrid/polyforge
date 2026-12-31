@@ -30,3 +30,17 @@ export function ChartLegend({ items }: { items: readonly LegendItem[] }) {
     </span>
   );
 }
+
+const HEAT_LEVELS: readonly ChartTone[] = ['h1', 'h2', 'h3', 'h4', 'h5'];
+
+export function ScaleKey() {
+  return (
+    <span className="dash-scale-key">
+      <span>少</span>
+      {HEAT_LEVELS.map(level => (
+        <i key={level} style={{ background: toneVar(level) }} aria-hidden="true" />
+      ))}
+      <span>多</span>
+    </span>
+  );
+}

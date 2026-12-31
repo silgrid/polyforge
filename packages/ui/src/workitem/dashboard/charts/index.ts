@@ -11,7 +11,7 @@ export type { ColumnsChartProps } from './ColumnsChart.tsx';
 export { ConcurrencyChart } from './ConcurrencyChart.tsx';
 export type { ConcurrencyChartProps, ConcurrencyItem } from './ConcurrencyChart.tsx';
 export { DataTable } from './DataTable.tsx';
-export { ChartLegend } from './Legend.tsx';
+export { ChartLegend, ScaleKey } from './Legend.tsx';
 export type { LegendItem, LegendKind } from './Legend.tsx';
 export { LinesChart } from './LinesChart.tsx';
 export type { LinesChartProps } from './LinesChart.tsx';
