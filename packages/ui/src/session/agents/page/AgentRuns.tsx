@@ -1,23 +1,22 @@
 import { useState } from 'react';
 import type { ReactNode } from 'react';
-import { harnessLabel } from '@polyforge/contract';
 import type { Session, Workspace } from '@polyforge/contract';
 import { Button, ErrorDetail, InlineSelect, Pager, useAction } from '@polyforge/ui/kit/components';
 import { relativeTime, useNow } from '../../../kit/session-time.ts';
-import { byLatest, projectName, projectOf, stepStarter } from '../../model/session-groups.ts';
+import { byLatest, projectOf, stepStarter, workspaceProjectLabel } from '../../model/session-groups.ts';
 import { ageFacts } from '../../session-age.ts';
 import { workText } from '../../session-activity.ts';
 import type { HandOver } from '../LiaisonRestart.tsx';
 import type { SessionActivity } from '../../session-activity.ts';
 
 export type AgentSessions = {
-  rows: readonly Session[]; running: readonly string[]; activity: (id: string) => SessionActivity | undefined; place: (row: Session) => string;
+  rows: readonly Session[]; running: readonly string[]; activity: (id: string) => SessionActivity | undefined;
   renderRow: (row: Session, facts: string, describedBy?: string) => ReactNode;
   onOpen: (row: Session) => void; onStop: (row: Session) => Promise<unknown>; handOver: HandOver;
 };
 const perPage = 10, unknown = 'none';
 
-export function AgentRuns({ agent, workspaces, rows, running, activity, place, renderRow, onOpen, onStop }: Omit<AgentSessions, 'handOver'> & { agent: string; workspaces: Workspace[] }) {
+export function AgentRuns({ agent, workspaces, rows, running, activity, renderRow, onOpen, onStop }: Omit<AgentSessions, 'handOver'> & { agent: string; workspaces: Workspace[] }) {
   const [turned, setTurned] = useState(0);
   const [wanted, setWanted] = useState('');
   const [side, setSide] = useState<'own' | 'sent'>();
@@ -25,7 +24,7 @@ export function AgentRuns({ agent, workspaces, rows, running, activity, place, r
   const now = useNow();
   const own = byLatest(rows.filter(row => row.agent?.id === agent && !row.blank && !row.continued));
   const keyOf = (row: Session) => projectOf(row, workspaces).key ?? unknown;
-  const placed = (row: Session) => keyOf(row) === unknown ? place(row) : `${place(row)} · ${projectName(keyOf(row))}`;
+  const placed = (row: Session) => workspaceProjectLabel(row, workspaces);
   const kinds = Object.entries(Object.groupBy(own, keyOf)).map(([value, rows]) => ({ value, label: value === unknown ? '没记项目' : placed(rows![0]!) }))
     .sort((a, b) => Number(a.value === unknown) - Number(b.value === unknown));
   const picked = kinds.some(({ value }) => value === wanted) ? wanted : '';
@@ -40,7 +39,7 @@ export function AgentRuns({ agent, workspaces, rows, running, activity, place, r
     return from ? <Button kind="plain" id={`from-${id}`} className="agents-run-from" onClick={() => onOpen(from)}>由「{from.title}」派来</Button>
       : <small id={`from-${id}`} className="agents-run-from">{stepStarter(sent) ?? '找不到派它的会话'}</small>;
   };
-  const facts = (row: Session) => [workText(activity(row.id)) ?? (row.archived ? '已归档' : '空闲'), placed(row), harnessLabel(row.harness),
+  const facts = (row: Session) => [workText(activity(row.id)) ?? (row.archived ? '已归档' : '空闲'), placed(row),
     row.lastMessageAt !== undefined && relativeTime(row.lastMessageAt, now), ...ageFacts(row.age).map(({ text }) => text)].filter(Boolean).join(' · ');
   return <section className="agents-card agents-runs" aria-label="会话">
     <header><h2>会话</h2>

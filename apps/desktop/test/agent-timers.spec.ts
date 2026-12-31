@@ -262,7 +262,8 @@ test('timed session rows, scheduled messages, and handed-over timed sessions sho
   const followUpMessage = page.locator('.session-message[data-role="user"]', { hasText: '顺便看下过期的包' });
   await expect(followUpMessage.locator('.session-message-actions .pf-tag')).toHaveCount(0);
 
-  await page.getByRole('button', { name: /手动整理说明/ }).click();
+  await page.getByRole('complementary', { name: '会话导航' }).locator('[data-rail-agent="notes"]').click();
+  await page.getByRole('dialog', { name: '整理发布说明的会话' }).getByRole('button', { name: /手动整理说明/ }).click();
   const manualMessage = page.locator('.session-message[data-role="user"]', { hasText: '帮我整理发布说明' });
   await expect(manualMessage.locator('.session-message-actions .pf-tag')).toHaveCount(0);
 });

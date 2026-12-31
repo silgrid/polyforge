@@ -21,7 +21,7 @@ export type HarnessFacts = {
   readonly effortFlag: string | null;
   readonly uses: Readonly<Record<HarnessUse, boolean>>;
   readonly install: 'npm' | 'agy' | 'external';
-  readonly account: false | { readonly signOut: boolean; readonly ownerOnly: boolean; readonly several: boolean; readonly ways?: readonly SignInWay[] };
+  readonly account: false | { readonly signOut: boolean; readonly several: boolean; readonly ways?: readonly SignInWay[] };
   readonly model: { readonly requiresProvider: boolean; readonly effortTiming: 'runtime' | 'catalog' };
   readonly features: {
     readonly fork: boolean;
@@ -42,17 +42,17 @@ export const harnessFacts: Readonly<Record<CandidateHarness, HarnessFacts>> = {
   },
   claude: {
     displayName: 'Claude Code', pickerName: 'Claude Code', command: 'claude', efforts: claudeEfforts, effortFlag: '--effort', uses: allUses,
-    install: 'npm', account: { signOut: true, ownerOnly: false, several: true }, model: { requiresProvider: false, effortTiming: 'catalog' }, features: baseFeatures,
+    install: 'npm', account: { signOut: true, several: true }, model: { requiresProvider: false, effortTiming: 'catalog' }, features: baseFeatures,
   },
   antigravity: {
     displayName: 'Antigravity', pickerName: 'antigravity', command: 'agy', efforts: Object.freeze([]), effortFlag: null,
     uses: Object.freeze({ interactive: true, step: true, butler: true, task: false }),
-    install: 'agy', account: Object.freeze({ signOut: true, ownerOnly: true, several: true }), model: Object.freeze({ requiresProvider: false, effortTiming: 'runtime' }),
+    install: 'agy', account: Object.freeze({ signOut: true, several: true }), model: Object.freeze({ requiresProvider: false, effortTiming: 'runtime' }),
     features: Object.freeze({ fork: false, resume: true, backgroundTasks: false, subagents: false, usage: true }),
   },
   codex: {
     displayName: 'Codex', pickerName: 'Codex', command: 'codex', efforts: codexEfforts, effortFlag: null, uses: allUses,
-    install: 'npm', account: { signOut: true, ownerOnly: false, several: true, ways: ['link', 'code', 'key'] }, model: { requiresProvider: false, effortTiming: 'catalog' },
+    install: 'npm', account: { signOut: true, several: true, ways: ['link', 'code', 'key'] }, model: { requiresProvider: false, effortTiming: 'catalog' },
     features: { fork: true, resume: true, backgroundTasks: true, subagents: false, usage: true },
   },
 } satisfies Record<CandidateHarness, HarnessFacts>;

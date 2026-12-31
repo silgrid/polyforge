@@ -48,9 +48,9 @@ test('the top bar: the host, four tools, the system notices and the theme menu, 
   await expect(drawer(page).getByRole('button', { name: '在 work 新建会话', exact: true })).toBeVisible();
 });
 
-test('AIHub on a phone: 运行态势 and 我的工单 only, its actions under 「⋯」; no ops view, no filters, no 「去设置 ›」', async ({ page }) => {
-  await fromDrawer(page, 'AIHub');
-  const dash = page.getByRole('main', { name: 'AIHub', exact: true });
+test('大盘 on a phone: 运行态势 and 我的工单 only, its actions under 「⋯」; no ops view, no filters, no 「去设置 ›」', async ({ page }) => {
+  await fromDrawer(page, '大盘');
+  const dash = page.getByRole('main', { name: '大盘', exact: true });
   await expect(dash.getByRole('navigation', { name: 'AIHub 子页' }).getByRole('button')).toHaveText(['运行态势', '我的工单']);
   await expect(dash.locator('.dash-overview > .dash-metrics > .dash-metric')).toHaveCount(4);
   expect(await dash.locator('.dash-overview > .dash-metrics > .dash-metric').evaluateAll(cards => cards.map(card => card.getAttribute('aria-label'))))

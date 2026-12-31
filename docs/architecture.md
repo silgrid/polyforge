@@ -166,8 +166,7 @@ each harness says how it reads its state, signs in and, where it can, signs out;
 the service, the routes and the page ask what a harness can do (`account` in
 `harnessFacts`), never which one it is. Only a validated official URL leaves a
 command's output, a pasted code goes only to its stdin, credential files are not
-read, and answers and logs carry neither. Antigravity's accounts are the host
-owner's alone: a paired device is refused and its page sends no request for it.
+read, and answers and logs carry neither.
 Claude Code and Antigravity can keep several accounts (`several`), of which the
 owner puts one in use by hand. Each further one has a directory for its login,
 and what the conversations and settings are kept in is linked to the default
