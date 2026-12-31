@@ -167,7 +167,7 @@ test('list omits builtin and removed hubs, keeps invalid and pending hubs with e
     registry: async () => ({
       profiles: [
         { profile: 'default', state: 'serving' },
-        { profile: 'bad-hub', state: 'invalid', error: '缺少 api_key' },
+        { profile: 'bad-hub', state: 'invalid', reason: '缺少 api_key' },
         { profile: 'wait-hub', state: 'pending' },
         { profile: 'old-hub', state: 'serving' },
         { profile: 'down-hub', state: 'degraded' },

@@ -224,7 +224,7 @@ export function createShares({ pf, cwd, registry: registryRead, builtin, kinds }
     );
     const results = await Promise.all(configured.map(async ({ profile, state, row }) => {
       if (state !== 'serving' && state !== 'degraded') {
-        const message = shown(typeof row.error === 'string' ? row.error : undefined);
+        const message = shown(typeof row.reason === 'string' ? row.reason : undefined);
         const error = message || (state === 'invalid' ? '连接配置无效' : '连接尚未就绪');
         return { hub: { hub: profile, error } as ShareHubStatus, rows: [] as ShareRow[] };
       }
