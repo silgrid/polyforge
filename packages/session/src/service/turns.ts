@@ -8,6 +8,7 @@ import { codexStepHome } from '../codex-rpc.ts';
 import { claudeBashTimeoutEnv, nodeCompileCacheDir, refreshStepAgentDir, stepAgentDir } from '../runtime/spawn/index.ts';
 import { SessionHost } from '../host.ts';
 import type { DispatchBoundary } from '../host.ts';
+import type { TurnRecordOptions } from '../turn-record.ts';
 import { presets, stepAccess, type Access, type PresetId } from '../access/index.ts';
 import type { Harness, Session, SessionInitialOptions, SessionStore } from '../store.ts';
 import { usageReadyMark } from '../adapters/types.ts';
@@ -55,7 +56,7 @@ export type SessionOptions = {
   onTakeOver?(from: string, to: string, more: string): void;
   onNoModelLeft?(id: string, why: string): Promise<void>;
   onEnding?(session: Session, act: () => Promise<void>, why?: string): Promise<unknown>;
-  stepOf?(id: string): { hub: string; wi: string; run: string; step: string } | undefined;
+  stepOf?: TurnRecordOptions['stepOf'];
   wordOf?(session: string, letter: string): TurnWord | 'none' | undefined;
   /** The user spoke in it. */
   onPrompt?(id: string): void;

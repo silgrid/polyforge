@@ -15,7 +15,7 @@ import type { Data } from './errors.ts';
 import { LiveReply, Writing } from './live-reply.ts';
 import { permissionChoice, permissionPresets, permissionRefusal } from './permissions.ts';
 import { permissionsLocked, switchRefusal } from './refusals.ts';
-import { modelLabel, toolResultText } from './store.ts';
+import { toolResultText } from './store.ts';
 import { carriedText } from './carry.ts';
 import type { Session, SessionStore, ToolProjection } from './store.ts';
 import { backgroundTask, subagentProjection, toolArgs, toolDiff } from './tool-projection.ts';
@@ -42,7 +42,6 @@ type Turn = {
   hasError?: boolean;
   error?: string;
   resetsAt?: number;
-  model?: string;
   writePending?: boolean;
   buffered?: Data[];
   abortRequested: boolean;
@@ -80,6 +79,14 @@ const killedMessage = '会话运行时被系统强制结束（SIGKILL），本�
 const noHarnessCommands = '工作流编辑会话和管家会话不提供扩展命令与技能。';
 export const notStarted = 'Could not start the session runtime.', exitedEarly = 'Runtime exited before the prompt completed.';
 const startFailure = () => failure(502, notStarted, { accepted: false });
+const markOf = (event: Data) => {
+  const mark = (event as Record<symbol, unknown>)[turnMark];
+  return typeof mark === 'string' ? mark : undefined;
+};
+const usageReadyOf = (event: Data) => {
+  const ready = (event as Record<symbol, unknown>)[usageReadyMark];
+  return ready instanceof Promise ? ready as Promise<void> : undefined;
+};
 
 function selection(value: unknown, harness: Harness): HarnessPicks {
   const picks = readPicks(value, harness);
@@ -139,7 +146,7 @@ export class SessionHost {
     this.onKilled = onKilled;
     this.onBackground = onBackground;
     this.env = env;
-    this.turns = turnRecord ? new TurnRecorder(turnRecord, session, store.hasChatHistory(session.id)) : undefined;
+    this.turns = turnRecord ? new TurnRecorder(turnRecord, session) : undefined;
   }
 
   private readonly store: SessionStore;
@@ -792,7 +799,8 @@ export class SessionHost {
       if (this.turn === turn) {
         if (turn.started) this.interrupt(slot, detail, false, 'failed');
         else {
-          try { this.finish(wasInterrupted, 'failed', { error: detail }); } catch {}
+          try { this.finish(wasInterrupted, 'failed', { error: detail }); }
+          catch { this.endTurn('failed', { error: detail }); }
           this.publish({ type: 'prompt_error', errorMessage: detail });
           this.publish({ type: 'prompt_done', aborted: true, interrupted: wasInterrupted });
         }
@@ -868,7 +876,7 @@ export class SessionHost {
 
   async close(): Promise<void> {
     this.closed = true;
-    this.endTurn('closed');
+    if (this.turn) this.recordEnd(this.turn, 'closed');
     clearTimeout(this.holding);
     this.holding = undefined;
     this.progress.clear();
@@ -888,11 +896,26 @@ export class SessionHost {
   private onEvent(slot: RuntimeSlot, event: Data): void {
     if (this.slot !== slot || slot.retiring || typeof event.type !== 'string') return;
     if (event.type === 'context_usage') {
-      const marker = (event as Record<symbol, unknown>)[turnMark];
-      const token = typeof marker === 'string' ? marker : undefined;
+      const token = markOf(event);
       const parsed = contextUsage(event);
       if (parsed?.stats) this.turns?.usage(token ?? this.turn?.token, parsed.stats);
       if (token !== undefined && this.turn && this.turn.token !== token) return;
+      if (this.turn?.writePending) {
+        (this.turn.buffered ??= []).push(event);
+        return;
+      }
+      if (this.delivering) {
+        this.echoBuffered.push(event);
+        return;
+      }
+      const { stats, ...counts } = parsed ?? {};
+      const usage = Object.keys(counts).length ? counts : undefined;
+      if (!usage && !stats) return;
+      if (JSON.stringify([usage, stats]) !== JSON.stringify([this.session.contextUsage, this.session.usageStats])) {
+        this.store.update(this.session, { contextUsage: usage, usageStats: stats });
+      }
+      this.publish({ type: 'context_usage', ...usage, ...(stats ? { stats } : {}) });
+      return;
     }
     if (this.turn?.writePending) {
       (this.turn.buffered ??= []).push(event);
@@ -935,9 +958,8 @@ export class SessionHost {
               });
             }
             if (!this.session.inFlight) this.store.update(this.session, { inFlight: true });
-            const marker = (event as Record<symbol, unknown>)[turnMark];
             this.beginTurn({
-              token: typeof marker === 'string' ? marker : undefined,
+              token: markOf(event),
               started: true,
               source: 'user',
               native: true,
@@ -976,18 +998,6 @@ export class SessionHost {
             if (typeof event.resetsAt === 'number') this.turn.resetsAt = event.resetsAt;
           }
           break;
-        case 'context_usage': {
-          const marker = (event as Record<symbol, unknown>)[turnMark];
-          if (typeof marker === 'string' && this.turn && this.turn.token !== marker) return;
-          const { stats, ...counts } = contextUsage(event) ?? {};
-          const usage = Object.keys(counts).length ? counts : undefined;
-          if (!usage && !stats) return;
-          if (JSON.stringify([usage, stats]) !== JSON.stringify([this.session.contextUsage, this.session.usageStats])) {
-            this.store.update(this.session, { contextUsage: usage, usageStats: stats });
-          }
-          this.publish({ type: 'context_usage', ...usage, ...(stats ? { stats } : {}) });
-          return;
-        }
         case 'tool_execution_start':
         case 'tool_execution_update':
         case 'tool_execution_end':
@@ -999,18 +1009,13 @@ export class SessionHost {
         case 'background_task':
           this.backgroundEvent(event);
           return;
-        case 'message_end': {
-          const message = record(event.message);
-          if (this.turn && message?.role === 'assistant' && modelLabel(message.model)) {
-            this.turn.model = modelLabel(message.provider) ? `${message.provider}/${message.model}` : message.model;
-          }
-          if (this.turn?.openingRecorded && message?.role === 'user') {
+        case 'message_end':
+          if (this.turn?.openingRecorded && record(event.message)?.role === 'user') {
             this.turn.openingRecorded = false;
             return;
           }
           event = this.recordMessage(this.stamp(event, randomUUID()));
           break;
-        }
         case 'agent_settled':
         case 'prompt_done':
           if (!this.settlementFor(slot, event)) return;
@@ -1023,8 +1028,7 @@ export class SessionHost {
   }
 
   private settlementFor(slot: RuntimeSlot, event: Data): boolean {
-    const marker = (event as Record<symbol, unknown>)[turnMark];
-    const token = typeof marker === 'string' ? marker : undefined;
+    const token = markOf(event);
     const turn = this.turn;
     if (token !== undefined) {
       if (turn) {
@@ -1040,8 +1044,7 @@ export class SessionHost {
 
   private settleEvent(slot: RuntimeSlot, turn: Turn, event: Data): boolean {
     const aborted = event.aborted === true || event.interrupted === true;
-    const ready = (event as Record<symbol, unknown>)[usageReadyMark];
-    const usageReady = ready instanceof Promise ? ready as Promise<void> : undefined;
+    const usageReady = usageReadyOf(event);
     if (turn.abortRequested && !aborted) { this.settleAborted(slot, turn, usageReady); return false; }
     const settled = turn.abortRequested || aborted;
     if (turn.boundary && !settled) return false;
@@ -1066,9 +1069,7 @@ export class SessionHost {
     const finish = () => {
       turn.boundary = false;
       if (!this.turnCurrent(slot, turn)) return;
-      const ready = (event as Record<symbol, unknown>)[usageReadyMark];
-      const usageReady = ready instanceof Promise ? ready as Promise<void> : undefined;
-      if (turn.started) this.finish(false, turn.hasError ? 'failed' : 'done', { usageReady });
+      if (turn.started) this.finish(false, turn.hasError ? 'failed' : 'done', { usageReady: usageReadyOf(event) });
       this.publish(event);
     };
     let next: NextDispatchInput | undefined;
@@ -1309,24 +1310,11 @@ export class SessionHost {
     return turn;
   }
 
-  private currentModel(turn: Turn): string | undefined {
-    if (turn.model) return turn.model;
+  private recordEnd(turn: Turn, how: TurnEndHow, detail?: { error?: string; resetsAt?: number; usageReady?: Promise<void> }): void {
+    const error = turn.error ?? detail?.error;
+    const resetsAt = turn.resetsAt ?? detail?.resetsAt;
     const observed = this.slot?.runtime?.options?.().model;
-    if (observed) return observed.provider ? `${observed.provider}/${observed.id}` : observed.id;
-    if (this.session.usageStats?.model) return this.session.usageStats.model;
-    const requested = this.session.requested?.model;
-    if (requested) return requested.provider ? `${requested.provider}/${requested.id}` : requested.id;
-    return undefined;
-  }
-
-  private endTurn(how: TurnEndHow, detail?: { error?: string; resetsAt?: number; usageReady?: Promise<void> }): Turn | undefined {
-    const turn = this.turn;
-    if (!turn) return undefined;
-    this.lastTurnToken = turn.token;
-    this.turn = undefined;
-    const error = detail?.error ?? turn.error;
-    const resetsAt = detail?.resetsAt ?? turn.resetsAt;
-    const model = this.currentModel(turn);
+    const model = observed ? (observed.provider ? `${observed.provider}/${observed.id}` : observed.id) : undefined;
     this.turns?.end(turn.token, {
       at: Date.now(),
       how,
@@ -1334,10 +1322,19 @@ export class SessionHost {
       ...(model ? { model } : {}),
       ...(detail?.usageReady ? { usageReady: detail.usageReady } : {}),
     });
+  }
+
+  private endTurn(how: TurnEndHow, detail?: { error?: string; resetsAt?: number; usageReady?: Promise<void> }): Turn | undefined {
+    const turn = this.turn;
+    if (!turn) return undefined;
+    this.lastTurnToken = turn.token;
+    this.turn = undefined;
+    this.recordEnd(turn, how, detail);
     return turn;
   }
 
   private finish(inFlight = false, how: TurnEndHow = 'done', detail?: { error?: string; resetsAt?: number; usageReady?: Promise<void> }): void {
+    this.store.update(this.session, { inFlight });
     const turn = this.endTurn(how, detail);
     for (const [id, call] of turn?.tools ?? []) {
       const agent = call.saved.agent;
@@ -1350,7 +1347,6 @@ export class SessionHost {
     const { slot } = this;
     if (slot?.note) this.note(slot.note);
     if (slot) slot.note = undefined;
-    this.store.update(this.session, { inFlight });
   }
 
   private interrupt(slot: RuntimeSlot, message: string, exited = false, how: TurnEndHow = 'failed'): void {

@@ -49,6 +49,7 @@ type FakeLive = {
 
 async function openWorld(t: TestContext, options: {
   failStart?: boolean;
+  startGate?: () => Promise<void>;
   promptGate?: () => Promise<void>;
   model?: { id: string; provider?: string };
   stepOf?: (id: string) => { hub: string; wi: string; run: string; step: string } | undefined;
@@ -60,11 +61,13 @@ async function openWorld(t: TestContext, options: {
   await mkdir(cwd, { recursive: true });
   const lives: FakeLive[] = [];
   let failStart = options.failStart === true;
+  let startGate = options.startGate;
   let promptGate = options.promptGate;
   const makeAdapter = (): Adapter => ({
     available: async () => true,
     accessCapability: async () => ({ refusal: () => undefined }),
     async start(input) {
+      if (startGate) await startGate();
       if (failStart) throw new Error('spawn failed');
       const live: FakeLive = {
         id: input.id,
@@ -127,6 +130,7 @@ async function openWorld(t: TestContext, options: {
     lives,
     get service() { return service; },
     setFailStart(next: boolean) { failStart = next; },
+    setStartGate(next?: () => Promise<void>) { startGate = next; },
     setPromptGate(next?: () => Promise<void>) { promptGate = next; },
     latest(id: string) { return lives.findLast(row => row.id === id)!; },
     restart() {
@@ -222,6 +226,7 @@ test('decreasing counter resets delta to new totals; forked, edited, and stats-l
   await runTurn(id, 'after edit', { input: 560, output: 230, cacheRead: 700, cacheWrite: 115 });
 
   const forked = w.service.store.create('pi', w.cwd);
+  w.service.store.update(forked, { firstMessage: 'earlier' });
   w.service.store.append(forked.id, { role: 'user', content: [{ type: 'text', text: 'earlier' }] });
   w.service.store.append(forked.id, { role: 'assistant', content: [{ type: 'text', text: 'reply' }] });
   await w.service.resume(user, { id: forked.id });
@@ -488,9 +493,10 @@ test('write failures log once without breaking the turn and rejected inputs reco
   await copyFile(join(w.state, 'turns', (await readdir(join(w.state, 'turns')))[0]!), join(brokenState, 'turns'));
   const logged: string[] = [];
   const { TurnRecorder } = await import('../src/turn-record.ts');
-  const recorder = new TurnRecorder({ state: brokenState, log: line => logged.push(line) }, w.service.store.sessions.get(id)!, false);
+  const recorder = new TurnRecorder({ state: brokenState, log: line => logged.push(line) }, w.service.store.sessions.get(id)!);
   recorder.start('t-fail-write', Date.now(), { source: 'user' });
   recorder.end('t-fail-write', { at: Date.now(), how: 'done' });
+  await new Promise(setImmediate);
   assert.equal(logged.length, 2);
 });
 
@@ -527,4 +533,45 @@ test('an abrupt crash leaves only the start row and a restarted host appends sub
   assert.deepEqual(starts.map(row => row.turn), [t1, crashedToken, t3]);
   assert.deepEqual(ends.map(row => row.turn), [t1, t3]);
   assert.deepEqual(ends[1]!.usage, { input: 90, output: 35, cacheRead: 10, cacheWrite: 5 });
+});
+
+test('a harness error before process exit preserves its failure reason instead of host exit text', async t => {
+  const w = await openWorld(t);
+  const { id } = await w.service.start(user, { harness: 'claude', cwd: w.cwd });
+
+  const done = w.service.turn(user, { id, text: 'hello', source: 'user' }).catch(() => undefined);
+  while (!w.latest(id).prompts.length) await pause(5);
+  await new Promise(setImmediate);
+  w.latest(id).emit({ type: 'prompt_error', errorMessage: 'Not logged in' });
+  w.latest(id).exit(new Error('exited (1)'));
+  await done;
+
+  const { ends } = pairs(await readTurns(w.state));
+  assert.equal(ends.length, 1);
+  assert.equal(ends[0]!.how, 'failed');
+  assert.equal(ends[0]!.reason, 'signin');
+});
+
+test('closing a session while its runtime is starting clears inFlight and records one closed row', async t => {
+  const gate = Promise.withResolvers<void>();
+  let gated = false;
+  const w = await openWorld(t, {
+    startGate: async () => {
+      if (gated) await gate.promise;
+    },
+  });
+  const created = w.service.store.create('claude', w.cwd);
+  gated = true;
+  const host = w.service.hostFor(created);
+  const running = host.prompt('starting turn');
+  await pause(10);
+  const closing = w.service.close(created.id);
+  gate.resolve();
+  await Promise.all([closing, running]);
+
+  assert.equal(w.service.store.sessions.get(created.id)!.inFlight, false);
+  const { starts, ends } = pairs(await readTurns(w.state));
+  assert.equal(starts.length, 1);
+  assert.equal(ends.length, 1);
+  assert.equal(ends[0]!.how, 'closed');
 });

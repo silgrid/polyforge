@@ -1,75 +1,22 @@
 import { appendFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { RunsScope, readHandover, type Harness, type UsageStats } from '@polyforge/contract';
+import { RunsScope, readHandover, type UsageStats } from '@polyforge/contract';
 import { errorText } from '@polyforge/kernel';
 import type { InputSource } from './adapters/types.ts';
 import { classifyExitFacts } from './exit-cause.ts';
 import type { Session } from './store.ts';
 
-export type TurnOpener = 'user' | 'letter' | 'workflow' | 'own';
 export type TurnEndHow = 'done' | 'failed' | 'stopped' | 'closed';
-export type TurnFailureReason = 'quota' | 'signin' | 'rate' | 'timeout' | 'other';
-export type TurnUsage = { input: number; output: number; cacheRead: number; cacheWrite: number };
-
-export type TurnStartRecord = {
-  turn: string;
-  at: number;
-  session: string;
-  harness: Harness;
-  agent?: string;
-  project?: string;
-  startedBy?: string;
-  openedBy: TurnOpener;
-  letter?: string;
-  step?: string;
-  butler?: string;
-  workflow?: string;
-};
-
-export type TurnEndRecord = {
-  turn: string;
-  at: number;
-  how: TurnEndHow;
-  reason?: TurnFailureReason;
-  model?: string;
-  usage?: TurnUsage;
-};
-
-export type TurnRecord = TurnStartRecord | TurnEndRecord;
-
-export type StepLookup = (id: string) => { hub: string; wi: string; run: string; step: string } | undefined;
-
 export type TurnRecordOptions = {
   state: string;
-  stepOf?: StepLookup;
+  stepOf?(id: string): { hub: string; wi: string; run: string; step: string } | undefined;
   log?: (line: string) => void;
 };
 
-export type TurnStartInput = {
-  source?: InputSource;
-  sendId?: string;
-  text?: string;
-  native?: boolean;
-  edited?: boolean;
-};
-
-export type TurnEndInput = {
-  at: number;
-  how: TurnEndHow;
-  error?: string;
-  resetsAt?: number;
-  model?: string;
-  usageReady?: Promise<void>;
-};
-
-type PendingTurn = {
-  token: string;
-  rebaseline: boolean;
-  totals?: TurnUsage;
-  model?: string;
-  ending?: boolean;
-  end?: TurnEndInput;
-};
+type TurnUsage = { input: number; output: number; cacheRead: number; cacheWrite: number };
+type TurnStartInput = { source?: InputSource; sendId?: string; text?: string; native?: boolean; edited?: boolean };
+type TurnEndInput = { at: number; how: TurnEndHow; error?: string; resetsAt?: number; model?: string; usageReady?: Promise<void> };
+type PendingTurn = { rebaseline: boolean; totals?: TurnUsage; model?: string };
 
 const signinPattern = new RegExp(
   '(\\b401\\b|not logged in|login required|please (?:log ?in|sign ?in)|unauthori[sz]ed|' +
@@ -93,86 +40,54 @@ const quotaPattern = new RegExp(
 
 const timeoutPattern = /(\btimed?\s*out\b|\btimeout\b|\betimedout\b|\b504\b|超时)/iu;
 
-function zeroTotals(): TurnUsage {
-  return { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+function classifyFailureReason(error?: string, resetsAt?: number) {
+  if (resetsAt !== undefined) return 'quota' as const;
+  if (!error) return 'other' as const;
+  if (signinPattern.test(error)) return 'signin' as const;
+  if (quotaPattern.test(error)) return 'quota' as const;
+  if (classifyExitFacts({ stderrTail: '', lastErrors: [error], turnError: true }) === 'rate_limited') return 'rate' as const;
+  if (timeoutPattern.test(error)) return 'timeout' as const;
+  return 'other' as const;
 }
 
-function copyTotals(totals: TurnUsage): TurnUsage {
-  return {
-    input: totals.input,
-    output: totals.output,
-    cacheRead: totals.cacheRead,
-    cacheWrite: totals.cacheWrite,
-  };
-}
-
-function hasUsage(usage: TurnUsage): boolean {
-  return usage.input > 0 || usage.output > 0 || usage.cacheRead > 0 || usage.cacheWrite > 0;
-}
-
-export function turnRecordPath(state: string, at: number): string {
-  const month = new Date(at).toISOString().slice(0, 7);
-  return join(state, 'turns', `${month}.jsonl`);
-}
-
-export function classifyFailureReason(error?: string, resetsAt?: number): TurnFailureReason {
-  if (typeof resetsAt === 'number' && Number.isFinite(resetsAt) && resetsAt > 0) return 'quota';
-  if (!error) return 'other';
-  if (signinPattern.test(error)) return 'signin';
-  if (quotaPattern.test(error)) return 'quota';
-  if (classifyExitFacts({ stderrTail: '', lastErrors: [error], turnError: true }) === 'rate_limited') return 'rate';
-  if (timeoutPattern.test(error)) return 'timeout';
-  return 'other';
-}
-
-export function computeTurnUsage(
-  baseline: TurnUsage | undefined,
-  totals: TurnUsage | undefined,
-): { usage?: TurnUsage; nextBaseline: TurnUsage | undefined } {
+function computeTurnUsage(baseline: TurnUsage | undefined, totals: TurnUsage | undefined): { usage?: TurnUsage; nextBaseline: TurnUsage | undefined } {
   if (!totals) return { nextBaseline: baseline };
-  if (!baseline) return { nextBaseline: copyTotals(totals) };
-  const decreased =
-    totals.input < baseline.input ||
-    totals.output < baseline.output ||
-    totals.cacheRead < baseline.cacheRead ||
-    totals.cacheWrite < baseline.cacheWrite;
-  if (decreased) {
-    const next = copyTotals(totals);
-    return { ...(hasUsage(next) ? { usage: next } : {}), nextBaseline: next };
-  }
-  const delta: TurnUsage = {
-    input: totals.input - baseline.input,
-    output: totals.output - baseline.output,
-    cacheRead: totals.cacheRead - baseline.cacheRead,
-    cacheWrite: totals.cacheWrite - baseline.cacheWrite,
+  if (!baseline) return { nextBaseline: totals };
+  const reset = totals.input < baseline.input
+    || totals.output < baseline.output
+    || totals.cacheRead < baseline.cacheRead
+    || totals.cacheWrite < baseline.cacheWrite;
+  const usage: TurnUsage = {
+    input: reset ? totals.input : totals.input - baseline.input,
+    output: reset ? totals.output : totals.output - baseline.output,
+    cacheRead: reset ? totals.cacheRead : totals.cacheRead - baseline.cacheRead,
+    cacheWrite: reset ? totals.cacheWrite : totals.cacheWrite - baseline.cacheWrite,
   };
-  return { ...(hasUsage(delta) ? { usage: delta } : {}), nextBaseline: copyTotals(totals) };
+  const nonZero = usage.input > 0 || usage.output > 0 || usage.cacheRead > 0 || usage.cacheWrite > 0;
+  return { ...(nonZero ? { usage } : {}), nextBaseline: totals };
 }
 
-export function resolveOpener(
-  session: Pick<Session, 'dispatch'>,
-  input?: TurnStartInput,
-): { openedBy: TurnOpener; letter?: string } {
-  if (!input || input.native) return { openedBy: 'own' };
+function resolveOpener(session: Pick<Session, 'dispatch'>, input?: TurnStartInput) {
+  if (!input || input.native) return { openedBy: 'own' as const };
   if (input.sendId?.startsWith('go-on:') || (input.text !== undefined && readHandover(input.text))) {
-    return { openedBy: 'own' };
+    return { openedBy: 'own' as const };
   }
   const source = input.source ?? 'user';
   if (source === 'agent') {
-    return { openedBy: 'letter', ...(input.sendId ? { letter: input.sendId } : {}) };
+    return { openedBy: 'letter' as const, ...(input.sendId ? { letter: input.sendId } : {}) };
   }
   if (source === 'workflow-system' || session.dispatch === 'step') {
-    return { openedBy: 'workflow' };
+    return { openedBy: 'workflow' as const };
   }
-  return { openedBy: 'user' };
+  return { openedBy: 'user' as const };
 }
 
-function appendTurnRecord(state: string, row: TurnRecord, log: (line: string) => void): void {
+function appendTurnRecord(state: string, row: { at: number } & Record<string, unknown>, log: (line: string) => void): void {
   const dir = join(state, 'turns');
-  const file = turnRecordPath(state, row.at);
+  const month = new Date(row.at).toISOString().slice(0, 7);
   try {
     mkdirSync(dir, { recursive: true, mode: 0o700 });
-    appendFileSync(file, `${JSON.stringify(row)}\n`, { mode: 0o600 });
+    appendFileSync(join(dir, `${month}.jsonl`), `${JSON.stringify(row)}\n`, { mode: 0o600 });
   } catch (error) {
     log(`turn-record: ${errorText(error)}\n`);
   }
@@ -183,23 +98,25 @@ export class TurnRecorder {
   private readonly session: Session;
   private readonly log: (line: string) => void;
   private baseline: TurnUsage | undefined;
-  private readonly entries = new Map<string, PendingTurn>();
-  private tail?: Promise<void>;
+  private readonly active = new Map<string, PendingTurn>();
+  private readonly late = new Map<string, PendingTurn>();
+  private tail: Promise<void> = Promise.resolve();
 
-  constructor(options: TurnRecordOptions, session: Session, hasHistory: boolean) {
+  constructor(options: TurnRecordOptions, session: Session) {
     this.options = options;
     this.session = session;
     this.log = options.log ?? (line => { process.stderr.write(line); });
-    const saved = session.usageStats?.totals;
-    this.baseline = saved ? copyTotals(saved) : hasHistory ? undefined : zeroTotals();
+    this.baseline = session.usageStats?.totals
+      ?? (session.firstMessage !== undefined ? undefined : { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 });
   }
 
   start(token: string, at: number, input?: TurnStartInput): void {
     const opener = resolveOpener(this.session, input);
-    const project = this.projectOf();
-    const step = this.stepOf();
-    const butler = this.session.butler ? `${this.session.butler.cell}/${this.session.butler.wi}` : undefined;
-    const row: TurnStartRecord = {
+    const { butler } = this.session;
+    const project = this.session.agent?.project ?? (butler && butler.cell !== RunsScope.hub ? `${butler.cell}/${butler.project}` : undefined);
+    const found = this.session.dispatch === 'step' ? this.options.stepOf?.(this.session.id) : undefined;
+    const step = found ? `${found.hub}/${found.wi}/${found.step}` : undefined;
+    const row = {
       turn: token,
       at,
       session: this.session.id,
@@ -207,74 +124,49 @@ export class TurnRecorder {
       ...(this.session.agent ? { agent: this.session.agent.id } : {}),
       ...(project ? { project } : {}),
       ...(this.session.startedBy ? { startedBy: this.session.startedBy } : {}),
-      openedBy: opener.openedBy,
-      ...(opener.letter ? { letter: opener.letter } : {}),
+      ...opener,
       ...(step ? { step } : {}),
-      ...(butler ? { butler } : {}),
+      ...(butler ? { butler: `${butler.cell}/${butler.wi}` } : {}),
       ...(this.session.workflow ? { workflow: this.session.workflow.id } : {}),
     };
-    this.entries.set(token, { token, rebaseline: input?.edited === true });
+    this.active.set(token, { rebaseline: input?.edited === true });
     appendTurnRecord(this.options.state, row, this.log);
   }
 
   usage(token: string | undefined, stats: UsageStats): void {
     if (!token) return;
-    const entry = this.entries.get(token);
+    const entry = this.active.get(token) ?? this.late.get(token);
     if (!entry) return;
-    if (stats.totals) entry.totals = copyTotals(stats.totals);
+    if (stats.totals) entry.totals = stats.totals;
     if (stats.model) entry.model = stats.model;
   }
 
   end(token: string, detail: TurnEndInput): void {
-    const entry = this.entries.get(token);
-    if (!entry || entry.ending) return;
-    entry.ending = true;
-    entry.end = detail;
-    if (!detail.usageReady && !this.tail) {
-      this.entries.delete(token);
-      this.flushEnd(entry);
-      return;
-    }
-    const prev = this.tail ?? Promise.resolve();
-    const wait = detail.usageReady ? detail.usageReady.catch(() => undefined) : Promise.resolve();
-    const done = prev.then(() => wait).then(() => {
-      this.entries.delete(token);
-      this.flushEnd(entry);
+    const entry = this.active.get(token);
+    if (!entry) return;
+    this.active.delete(token);
+    if (detail.usageReady) this.late.set(token, entry);
+    const wait = detail.usageReady?.catch(() => undefined);
+    this.tail = this.tail.then(() => wait).then(() => {
+      this.late.delete(token);
+      this.flushEnd(token, entry, detail);
     });
-    const tracked = done.finally(() => {
-      if (this.tail === tracked) this.tail = undefined;
-    });
-    this.tail = tracked;
   }
 
-  private flushEnd(entry: PendingTurn): void {
-    const end = entry.end!;
+  private flushEnd(token: string, entry: PendingTurn, detail: TurnEndInput): void {
     if (entry.rebaseline) this.baseline = undefined;
     const { usage, nextBaseline } = computeTurnUsage(this.baseline, entry.totals);
     this.baseline = nextBaseline;
-    const model = entry.model ?? end.model;
-    const reason = end.how === 'failed' ? classifyFailureReason(end.error, end.resetsAt) : undefined;
-    const row: TurnEndRecord = {
-      turn: entry.token,
-      at: end.at,
-      how: end.how,
+    const model = entry.model ?? detail.model;
+    const reason = detail.how === 'failed' ? classifyFailureReason(detail.error, detail.resetsAt) : undefined;
+    const row = {
+      turn: token,
+      at: detail.at,
+      how: detail.how,
       ...(reason ? { reason } : {}),
       ...(model ? { model } : {}),
       ...(usage ? { usage } : {}),
     };
     appendTurnRecord(this.options.state, row, this.log);
-  }
-
-  private projectOf(): string | undefined {
-    if (this.session.agent?.project) return this.session.agent.project;
-    const { butler } = this.session;
-    if (butler && butler.cell !== RunsScope.hub) return `${butler.cell}/${butler.project}`;
-    return undefined;
-  }
-
-  private stepOf(): string | undefined {
-    if (this.session.dispatch !== 'step') return undefined;
-    const found = this.options.stepOf?.(this.session.id);
-    return found ? `${found.hub}/${found.wi}/${found.step}` : undefined;
   }
 }
