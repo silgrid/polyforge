@@ -346,7 +346,7 @@ const hostSessions: HostSession[] = [
 const ticket = { cell: 'default', project: 'polyforge', wi: 'wi_640' };
 const butler = { ...ticket, generation: 1 };
 const mappings = [{ cell: 'default', workspace: '/w/polyforge', projects: ['polyforge'] }, { cell: 'default', workspace: '/w/web', projects: ['web'] }];
-async function localAgents(url: URL, extra: HostSession[] = []): Promise<{ agents: Record<string, unknown>[] }> {
+async function localAgents(url: URL, extra: HostSession[]): Promise<{ agents: Record<string, unknown>[] }> {
   const now = Date.now();
   const rows = [...hostSessions, ...extra].map(({ id, ago, title, firstMessage, workspace = '/w/polyforge', startedBy }) => ({ id, harness: 'pi', cwd: workspace, workspace,
     ...(title && { title }), name: title ?? firstMessage, lastMessageAt: now - ago * hour, ...(startedBy && { startedBy }) }));
@@ -569,9 +569,7 @@ export async function checkMentionStarted(page: Page, request: APIRequestContext
   await expect(here.locator('.composer-menu-name')).toHaveCount(firstRows(kind), slow);
   await expect(startedName).toHaveCount(0);
   await message.pressSequentially('派出去');
-  const row = here.getByRole('option', { name: /派出去的排查/ });
-  await expect(row).toBeVisible(slow);
-  await (kind === 'touch' ? row.tap() : row.click());
+  await pick(page, '本机会话', /派出去的排查/, kind);
   await expect(message).toHaveValue('@派出去的排查 ');
   await expect(chips(page)).toHaveText(['要联系的会话 · 派出去的排查（本机）']);
 }
