@@ -140,14 +140,19 @@ func TestConfigEditGovernsNextDispatch(t *testing.T) {
 	if !crashed {
 		t.Error("the first dispatch did not reach its scripted exit after the edit")
 	}
-	var edits int
+	var edits, openers int
 	for _, row := range gateLedger(t, dir) {
-		if row.Change.Kind == "run.settings" {
+		if row.Change.Kind != "run.settings" {
+			continue
+		}
+		if row.Change.Opener != "" {
+			openers++
+		} else {
 			edits++
 		}
 	}
-	if edits != 2 {
-		t.Errorf("got %d settings changes, want both ticket edits", edits)
+	if edits != 2 || openers != 1 {
+		t.Errorf("got %d ticket edits and %d opener changes, want both edits and one opener", edits, openers)
 	}
 }
 

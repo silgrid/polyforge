@@ -28,7 +28,7 @@ type gateState struct {
 	}
 }
 
-type gateChange struct{ Kind, Step, Session, Model, Cause, Action, Target, Why string }
+type gateChange struct{ Kind, Step, Session, Model, Cause, Action, Target, Why, Opener string }
 type gateEntry struct {
 	Seq    int
 	Change gateChange
