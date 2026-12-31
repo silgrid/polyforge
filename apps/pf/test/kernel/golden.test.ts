@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -17,9 +17,11 @@ const dir = mkdtempSync(join(tmpdir(), 'pf-g1-'));
 test.after(() => rmSync(dir, { recursive: true, force: true }));
 
 test('every recorded run of the whole cli-unit recording passes as recorded, or is a known gap', { timeout: 900_000 }, async () => {
-  const bin = join(dir, 'pf');
+  const bin = join(dir, 'bin', 'pf');
   const b = spawnSync(process.execPath, [join(pkg, 'scripts', 'build.mjs'), '--outfile', bin], { cwd: pkg, encoding: 'utf8', env: { PATH: process.env.PATH! } });
   assert.equal(b.status, 0, b.stderr);
+  mkdirSync(join(dir, 'station'), { recursive: true });
+  symlinkSync(join(pkg, '..', '..', 'skills'), join(dir, 'station', 'skills'), 'dir');
   const rep = await replaySuite({ pf: `${process.execPath} ${bin}`, runTimeoutMs: 30_000, jobs: 6 });
   const counts = { tests: rep.tests.length, runs: 0, pass: 0, skipped: 0, fail: 0 };
   const fails: string[] = [];

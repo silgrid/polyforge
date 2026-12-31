@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -148,4 +148,33 @@ test('the shared AIHub\'s launch entries do not set the native AIHub opt-in', ()
   for (const file of ['../../../deploy/Dockerfile', '../../../deploy/docker-compose.yml']) {
     assert.doesNotMatch(readFileSync(new URL(file, import.meta.url), 'utf8'), /\bPF_AIHUB_BUILTIN\b/, file);
   }
+});
+
+test('a built host package answers pf help <topic> from the station skills it carries, outside the repository', { timeout: 180_000 }, t => {
+  const f = fixture(t);
+  const repo = fileURLToPath(new URL('../../..', import.meta.url));
+  const buildDir = mkdtempSync(join(tmpdir(), 'pf-real-build-'));
+  t.after(() => rmSync(buildDir, { recursive: true, force: true }));
+  const builtPf = join(buildDir, 'pf');
+  const build = spawnSync(process.execPath, [join(repo, 'apps/pf/scripts/build.mjs'), '--outfile', builtPf, '--version', version, '--commit', commit], {
+    cwd: repo, encoding: 'utf8', env: { PATH: process.env.PATH ?? '' },
+  });
+  assert.equal(build.status, 0, build.stderr);
+  f.put('pf-artifact/pf', readFileSync(builtPf));
+  cpSync(join(repo, 'skills'), join(f.root, 'pf-artifact/skills'), { recursive: true, force: true });
+  f.put('runtime/bin/node', `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} "$@"\n`);
+
+  const [packed, archive] = f.pack();
+  assert.equal(packed.status, 0, packed.stderr);
+  const outside = mkdtempSync(join(tmpdir(), 'pf-outside-'));
+  t.after(() => rmSync(outside, { recursive: true, force: true }));
+  execFileSync('tar', ['-xf', archive, '-C', outside]);
+  const answer = spawnSync(join(outside, 'bin', 'pf'), ['help', 'agents'], {
+    cwd: outside, encoding: 'utf8', env: { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: outside },
+  });
+  assert.equal(answer.status, 0, answer.stderr);
+  assert.equal(answer.stderr, '');
+  const packaged = readFileSync(join(outside, 'station', 'skills', 'polyforge', 'verbs', 'agents.md'), 'utf8');
+  assert.equal(answer.stdout, packaged);
+  assert.equal(answer.stdout, readFileSync(join(repo, 'skills/polyforge/verbs/agents.md'), 'utf8'));
 });

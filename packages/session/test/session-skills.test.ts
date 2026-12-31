@@ -252,7 +252,9 @@ test('the agent authoring skill leaves saving to the user and says how to try th
   const showing = /^## 5\. .*\n([\s\S]*?)^## /m.exec(skill)![1];
   assert.match(showing, /保存只由用户在页面上点/);
   assert.match(showing, /保存以后怎么试/);
-  assert.match(skill, /只能停这个会话自己派出去的[^#]*?\n```sh\npf agent stop </);
+  const agents = await read('polyforge/verbs/agents.md');
+  assert.match(agents, /Only a session this one\s+started can be stopped\./);
+  assert.match(agents, /^pf agent stop <address\|name>$/m);
 });
 
 test('every skill under skills/ is listed in the runtime, packaging, build, release and test-fixture lists', async () => {

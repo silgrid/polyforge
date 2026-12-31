@@ -2,11 +2,12 @@
 
 The index of the `pf` CLI's verbs. How a verb is used — its flags, output and
 refusals — is stated once, in the routing skill's fragment for it
-([`skills/polyforge/verbs/`](../../skills/polyforge/verbs/)); `pf help` prints
-the registry and `pf help <verb>` one verb's usage. This page adds only what no
-fragment covers: `pf run`, `pf step` and `pf aihub`. The concepts behind the
-verbs (data plane vs execution plane, work item, claim) are defined on the
-[concepts page](../concepts.md).
+([`skills/polyforge/verbs/`](../../skills/polyforge/verbs/)); `pf help` lists
+what this host can do, `pf help <topic or command>` gives one command's usage or
+the complete page (`--full`), and `pf help here` lists what this host has now.
+This page adds only what no fragment covers: `pf run`, `pf step` and `pf aihub`.
+The concepts behind the verbs (data plane vs execution plane, work item, claim)
+are defined on the [concepts page](../concepts.md).
 
 ## The invocation shape
 
@@ -69,14 +70,15 @@ Where each one is described:
 | `pf answer`, `pf pause`, `pf resume` | [answer](../../skills/polyforge/verbs/answer.md), [pause](../../skills/polyforge/verbs/pause.md), [resume](../../skills/polyforge/verbs/resume.md) |
 | `pf override` | [override](../../skills/polyforge/verbs/override.md) |
 | `pf ops` | [ops](../../skills/polyforge/verbs/ops.md) |
-| `pf msg`, `pf agent` | [message](../../skills/polyforge/verbs/message.md) |
+| `pf msg` | [message](../../skills/polyforge/verbs/message.md) |
+| `pf agent` | [agents](../../skills/polyforge/verbs/agents.md) |
 | `pf recall`, `pf remember`, `pf memory` | [recall](../../skills/polyforge/verbs/recall.md), [remember](../../skills/polyforge/verbs/remember.md), [memory](../../skills/polyforge/verbs/memory.md) |
 | `pf fleet` | [fleet](../../skills/polyforge/verbs/fleet.md) |
 | `pf task` | [task](../../skills/polyforge/verbs/task.md) |
 | `pf feedback` | [the feedback skill](../../skills/polyforge-feedback/SKILL.md) |
 | `pf workflow start`, `status`, `stop`, `continue`, `list`, `show`, `validate`, `trial` | [workflow](../../skills/polyforge/verbs/workflow.md), [checking a custom lane](../bundles.md#checking-a-custom-lane) |
 | `pf doctor` | [doctor](../../skills/polyforge/verbs/doctor.md), its [checks](../../skills/polyforge/verbs/doctor.md#the-checks) |
-| `pf version`, `pf help`, `pf help extensions` | [version](../../skills/polyforge/verbs/version.md), [help](../../skills/polyforge/verbs/help.md), [extensions](../../skills/polyforge/verbs/extensions.md) |
+| `pf version`, `pf help`, `pf help <topic>`, `pf help here`, `pf help extensions` | [version](../../skills/polyforge/verbs/version.md), [help](../../skills/polyforge/verbs/help.md), [extensions](../../skills/polyforge/verbs/extensions.md) |
 | `pf run`, `pf step`, `pf aihub` | below |
 
 The station's routes behind them are in the [socket reference](uds-routes.md),

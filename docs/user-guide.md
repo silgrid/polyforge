@@ -98,8 +98,10 @@ the reply to an agent, have it relay those words, not invent permission.
 The terminal verbs are the reference form of the same surface. Every chat
 intent has an exact verb underneath (`pf queue`, `pf submit`, `pf watch`,
 `pf answer`, and the rest), the skill's fragments own each verb's real shapes,
-and `pf help <verb>` prints them. When you already know the verb, the terminal
-is fine; the chat path is the main road.
+and `pf help <verb>` prints them. `pf help` lists what this host can do, `pf help
+<command> --full` prints the complete usage of one command, and `pf help here`
+lists the projects, agents, Harnesses and workflows this host has now. When you
+already know the verb, the terminal is fine; the chat path is the main road.
 
 ### Codex
 
@@ -810,7 +812,7 @@ the `pf msg` command reference).
 | The question | Where the answer lives |
 | --- | --- |
 | Where hosts come from (the Mac app, a Linux remote host) | [getting started](getting-started.md) |
-| One verb's exact shapes, success and failure branches | `pf help <verb>`, then the [skill fragment](../skills/polyforge/verbs/help.md) that owns the verb |
+| One verb's exact shapes, success and failure branches | `pf help <verb>`, `pf help <verb> --full`, then the [skill fragment](../skills/polyforge/verbs/help.md) that owns the verb |
 | Why it works that way (designs and decisions) | the [design docs](design/polyforge-vnext/reference.md) |
 | Upgrading (the dev.28 → dev.29 steps, the server-side schema story) | [upgrade.md](upgrade.md), plus the host's Bundle update |
 | A project of your own (create it, manage its members) | Project settings |

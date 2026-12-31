@@ -121,7 +121,8 @@ test('msg: the usage drops analyze/prompt; they answer the unknown-action refusa
         '       pf msg ack <conversation> [--seq N]\n' +
         '       pf msg show <id>\n' +
         '       pf msg contacts\n\n' +
-        'User-to-user messages: direct and group conversations with permanent, server-owned history\n',
+        'User-to-user messages: direct and group conversations with permanent, server-owned history\n' +
+        '\nFull usage: pf help msg --full\n',
     );
     for (const sub of ['analyze', 'prompt']) {
       const r = await pf('msg', sub, 'msg_1');

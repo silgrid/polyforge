@@ -112,8 +112,8 @@ EXTENDED_GLOB and starts a comment after whitespace.
 | cut a release / publish a version / deploy it / 发版 / 发布新版本 / 部署上线 / 确认发版 | `verbs/file.md` (`file release`: the milestone's version ticket, its gate, a maintainer's confirmation) | AIHub |
 | host activity / 看主机运行情况 | `verbs/watch.md` (`pf watch --host`) | daemon |
 | run the whole test gate by hand / who holds the machine for tests / 手动跑全套门禁 / 谁占着机器跑测试 | `verbs/ops.md` (`pf ops exclusive -- <command>`, `pf ops status`) | daemon |
-| have Pi review this / get the review agent to look at it / let Codex run the tests / hand this to another agent / ask that reviewer again / stop that reviewer / 让 Pi 看一下这次改动 / 叫代码审查查一遍 / 换 Codex 跑一遍测试 / 派个智能体去查 / 再问问刚才那个审查 / 叫停刚才那个审查 | `verbs/message.md` (「Having another agent do it」: `pf agent start --agent`, `pf agent stop`; which: 「Which agents a session may start」 below; code meant to be merged goes through a ticket's workflow, and to `coder` only for a ticket this session has claimed, also when it is named) | daemon |
-| agent mailbox / 给管家或会话发消息 / 找谁的 AI / 这件事办完了 | `verbs/message.md` (agents on every host: `pf agent list`; `done` by the agent that started the matter) | daemon |
+| have Pi review this / get the review agent to look at it / let Codex run the tests / hand this to another agent / ask that reviewer again / stop that reviewer / 让 Pi 看一下这次改动 / 叫代码审查查一遍 / 换 Codex 跑一遍测试 / 派个智能体去查 / 再问问刚才那个审查 / 叫停刚才那个审查 | `verbs/agents.md` (「Having another agent do it」: `pf agent start --agent`, `pf agent stop`; which: 「Which agents a session may start」 below; code meant to be merged goes through a ticket's workflow, and to `coder` only for a ticket this session has claimed, also when it is named) | daemon |
+| agent mailbox / 给管家或会话发消息 / 找谁的 AI / 这件事办完了 | `verbs/agents.md` (`pf agent list`), `verbs/message.md` (`done` by the agent that started the matter) | daemon |
 | what's running across the team / which machines are busy / who is waiting for an answer anywhere / which jobs are rate-limited / which models run now / 全队在跑什么 / 哪些机器在忙 / 谁在等答复 / 哪些在限流 / 现在都在用什么模型 | `verbs/fleet.md` (`pf fleet live`, read only; this machine alone is `verbs/ops.md`) | AIHub |
 | report this to the maintainers / send feedback / file a bug with the harness / where are my reports / 反馈一下 / 报给维护者 / 我的反馈在哪 | `skills/polyforge-feedback/SKILL.md` | session |
 | onboard this project / set up its checks / why does every ticket run all the checks / 接入这个项目 / 给这个仓库配检查 / 为什么每张票都跑全部检查 | `skills/project-onboarding/SKILL.md` | session |
@@ -138,7 +138,7 @@ rule 7 of the host's session rules lists: those with 「会话可以自己派它
 no list means none. 写代码 (`coder`) works only on a ticket this session has claimed, also when it
 is named. Whether a piece of work goes to one of them, to a sub-agent of your own or stays with
 you is not for this skill to say: follow the user's own instructions, else judge. How to start
-one: `verbs/message.md`. How a ticket's plan is reviewed: `skills/ticket-talk/SKILL.md`, step 5.
+one: `verbs/agents.md`. How a ticket's plan is reviewed: `skills/ticket-talk/SKILL.md`, step 5.
 In an Antigravity session rule 4 says what a sub-agent of your own holds up.
 
 Cells and their API keys are managed on the host page (the Host's Cells —
@@ -479,7 +479,7 @@ or changed, save where a line says otherwise.
   Projects first.
 - **The caller is a step or a task agent** — `DAEMON-403`. A step uses
   `pf step` and its run's mail. During its turn it may also start and stop its
-  own child agents and send them letters (`verbs/message.md`). A
+  own child agents (`verbs/agents.md`) and send them letters (`verbs/message.md`). A
   task has only its reads (`pf recall`, `pf memory show`, `pf watch <wi>
   --once`). Do not retry: the human session runs the verb.
 - **`pf: <verb>: …` with no code**, exit 1: a mistake in the flags or arguments.

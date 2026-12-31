@@ -345,7 +345,7 @@ one of the project's places for running tickets. Then:
   "<workspace>/.polyforge-worktrees/<repo>-<seq>" origin/<default branch>`;
 - take the execution table unit by unit; 「不拆」 is one unit. A unit whose
   dependencies are merged may go to a 写代码 (`coder`), several at once (which you
-  may start, and how: `verbs/message.md`). Before that commit what the unit needs in your own copy;
+  may start, and how: `verbs/agents.md`). Before that commit what the unit needs in your own copy;
   what the user left uncommitted in theirs is never yours to commit: ask when the
   unit needs it;
 - read what comes back from one. Done and its checks passed: `git merge --no-ff <commit>`
