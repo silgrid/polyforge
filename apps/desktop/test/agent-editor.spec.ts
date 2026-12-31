@@ -458,9 +458,21 @@ test('保存 does not save when the text cannot be written, and the text stays, 
   await expect(content(page).getByRole('alert')).toHaveText('没存上：主机没有回应。');
   await expect(content(page)).not.toHaveAttribute('inert');
   expect(sent.filter(({ action }) => action === 'draft-save')).toEqual([]);
+  const retry = await hold(page, 'draft-change');
   await fixture(page, 'emit', { id: 'chat', event: { type: 'agent_start' } });
   await locked(page);
+  await expect.poll(() => Boolean(retry.route)).toBe(true);
+  let read!: Route;
+  await page.route('**/api/settings/agents', route => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    read = route;
+  });
   await fixture(page, 'agent-draft', { id: 'reviewer', draft: { note: 'AI 改的说明' } });
+  await expect.poll(() => Boolean(read)).toBe(true);
+  const failed = page.waitForResponse(response => response.url().endsWith('/api/settings/agents') && response.status() === 503);
+  await retry.route!.fallback();
+  await (await failed).finished();
+  await read.fallback();
   await expect(box(page, '一句说明')).toHaveValue('AI 改的说明');
   await expect(box(page, '提示词')).toHaveValue('写不进去的。');
 });

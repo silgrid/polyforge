@@ -39,11 +39,10 @@ function createStore(client: AgentsClient) {
     },
     async change(input: AgentChange) {
       turn++;
-      try {
-        const { saved, ...next } = await client.changeAgent(input);
-        publish(next);
-        return saved;
-      } finally { turn++; }
+      const { saved, ...next } = await client.changeAgent(input);
+      turn++;
+      publish(next);
+      return saved;
     },
   };
 }
