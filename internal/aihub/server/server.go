@@ -37,6 +37,7 @@ type Server struct {
 	RunSummaries *core.RunSummaryManager
 	Slack        *core.SlackManager
 	Jira         *core.JiraManager
+	Shares       *core.SharedManager
 
 	StaleAfter time.Duration
 
@@ -68,6 +69,7 @@ func New(db *core.DB, dataDir string, gitMgr *git.Manager) *Server {
 		RunSummaries: core.NewRunSummaryManager(db),
 		Slack:        core.NewSlackManager(db),
 		Jira:         core.NewJiraManager(db),
+		Shares:       core.NewSharedManager(db),
 		pending:      newQueryRegistry(),
 		relay:        newRelayBudget(relayHolderQuota, relayMemberQuota, relayWindow),
 		replay:       machinesign.NewReplayCache(),
@@ -181,6 +183,7 @@ func (s *Server) routes() {
 	m.HandleFunc("POST /api/v1/projects/{id}/deactivate", s.auth(s.hDeactivateProject))
 	m.HandleFunc("POST /api/v1/projects/{id}/restore", s.auth(s.hRestoreProject))
 	s.registryRoutes(m)
+	s.shareRoutes(m)
 	m.HandleFunc("GET /api/v1/projects/{id}/members", s.auth(s.hProjectMemberContacts))
 	m.HandleFunc("DELETE /api/v1/projects/{id}", s.authAdmin(s.hDeleteProject))
 	m.HandleFunc("POST /api/v1/admin/backup", s.authAdmin(s.hBackup))
