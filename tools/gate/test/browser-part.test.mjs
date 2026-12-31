@@ -54,9 +54,17 @@ test('a red gate, one spec changed: only those two run and the signed record is 
   writeFileSync(log, redLog('red'));
   put(spec('changed'), '3');
   const third = commit();
-  const strict = run(join(state, 'three'), '--release');
+  const release = run(join(state, 'three'), '--release');
+  assert.equal(release.code, 0, release.log);
+  assert.equal(rows(third).find((f) => f[1] === 'G8.test-browser')[4], 'flaky', '--release without --strict reuses unchanged specs');
+  assert.match(release.log, new RegExp(`^偶发，复用自 ${second.slice(0, 12)}：G8\\.test-browser$`, 'm'));
+  assert.doesNotMatch(release.log, /flaky\.tsv/);
+
+  put(spec('changed'), '4');
+  const fourth = commit();
+  const strict = run(join(state, 'four'), '--release', '--strict');
   assert.equal(strict.code, 0, strict.log);
-  assert.equal(rows(third).find((f) => f[1] === 'G8.test-browser')[4], 'run', 'a release gate runs a flaky check whole');
+  assert.equal(rows(fourth).find((f) => f[1] === 'G8.test-browser')[4], 'run', '--strict runs a flaky check whole');
 });
 
 function scaffold(t) {
@@ -69,7 +77,7 @@ function scaffold(t) {
   for (const name of ['red', 'changed', 'other']) put(spec(name), '1');
   for (const file of ['apps/desktop/test/page-fixture.ts', 'apps/desktop/playwright.config.ts', 'packages/ui/src/page.ts']) put(file, '1');
   let last = commit();
-  return ({ rc = 0, from = 'run', log, change = () => put(spec('changed'), last), release = 0, reuse = 1, older } = {}) => {
+  return ({ rc = 0, from = 'run', log, change = () => put(spec('changed'), last), strict = 0, reuse = 1, older } = {}) => {
     const lines = join(records, 'browser.log');
     rmSync(lines, { force: true });
     if (log !== undefined) writeFileSync(lines, log);
@@ -86,7 +94,7 @@ function scaffold(t) {
       verify_plan "$COMMIT" "$REPO" "$GATE_RECORDS/plan"
       if specs=$(browser_specs "$COMMIT" 2> /dev/null | sort -u); then echo $specs; browser_from; else echo all; fi`], { cwd, encoding: 'utf8',
       env: { ...process.env, LIB: join(gateDir, '../release/lib'), REPO: cwd, COMMIT: last, GATE_RECORDS: records, GATE_VERIFY_GROUP: 'G8',
-        GATE_RELEASE: String(release), VERIFY_REUSE: String(reuse) } }).trim().split('\n');
+        GATE_STRICT: String(strict), VERIFY_REUSE: String(reuse) } }).trim().split('\n');
     return { specs, source, record };
   };
 }
@@ -97,7 +105,7 @@ test('runs only the changed specs and the ones red before', (t) => {
     ['green, its log gone', {}, 'test/changed.spec.ts'],
     ['one red', { rc: 1, log: redLog('red') }, 'test/changed.spec.ts test/red.spec.ts'],
     ['the changed one red', { rc: 1, log: redLog('changed') }, 'test/changed.spec.ts'],
-    ['one red, with --release', { rc: 1, log: redLog('red'), release: 1 }, 'test/changed.spec.ts test/red.spec.ts'],
+    ['one red, with --strict', { rc: 1, log: redLog('red'), strict: 1 }, 'test/changed.spec.ts test/red.spec.ts'],
     ['one red, an older record green', { rc: 1, log: redLog('red'), older: true }, 'test/changed.spec.ts test/red.spec.ts'],
   ]) {
     const { source, record, ...got } = next(was);
@@ -119,7 +127,7 @@ for (const [name, was] of Object.entries({
   'the flaky run left no log': { from: 'flaky' },
   'some test did not run': { rc: 1, log: redLog('red').replace('  12 passed', '  1 did not run\n  11 passed') },
   'a flaky run has a green log': { from: 'flaky', log: '  12 passed (1.0m)\n' },
-  'a flaky run is followed by --release': { from: 'flaky', log: redLog('red'), release: 1 },
+  'a flaky run is followed by --strict': { from: 'flaky', log: redLog('red'), strict: 1 },
   'the gate has --no-reuse': { reuse: 0 },
 })) {
   test(`runs every spec when ${name}`, (t) => assert.equal(scaffold(t)(was).specs, 'all'));

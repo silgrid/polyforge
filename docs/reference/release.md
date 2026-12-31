@@ -371,9 +371,10 @@ a green tag as proof that a different tree passed.
   (a Docker client that only the host has). `make test` remains a developer target.
 - **Judge.** Inspect every exit, log and head. Use the integration lane's
   isolation and attribution rules for failures. The local gate lists the
-  tests it found flaky in its run directory's `flaky.tsv`; an ordinary gate
-  passes with them, a `--release` gate does not, and only a dev version is
-  released with them. Record known reds and their
+  tests it found flaky in its run directory's `flaky.tsv`; without `--strict`
+  it passes with them (including `--release`), while `--strict` fails
+  (used with `--release --strict --no-reuse` before rc and formal releases),
+  and only a dev version is released with them. Record known reds and their
   settlement, not just a summary colour. The batch record, not a plan digest
   or tag, identifies the verified commits. `pf run wrap` pushes the
   `green/<UTC day>-<n>` tag of a green batch.

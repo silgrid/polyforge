@@ -935,10 +935,13 @@ gate_record_rc() {
 }
 GATE_PUBKEY=$REPO/tools/gate/release-public.pem
 gate_result_check() {
-  local flaky=()
-  [[ $(node "$LIB/release-version.mjs" kind "${3:-}" 2> /dev/null) != dev ]] || flaky=(--allow-flaky)
+  local flaky=() cmd='tools/gate/gate.sh --release --strict --no-reuse'
+  if [[ $(node "$LIB/release-version.mjs" kind "${3:-}" 2> /dev/null) == dev ]]; then
+    flaky=(--allow-flaky)
+    cmd='tools/gate/gate.sh --release'
+  fi
   [[ -f $GATE_RECORDS/$1.result ]] ||
-    { echo "提交 ${1:0:12} 没有本地门禁的签名结果（$GATE_RECORDS/$1.result）：先在它的 worktree 里跑 tools/gate/gate.sh --release"; return 1; }
+    { echo "提交 ${1:0:12} 没有本地门禁的签名结果（$GATE_RECORDS/$1.result）：先在它的 worktree 里跑 $cmd"; return 1; }
   node "$REPO/tools/gate/result.mjs" verify --public-key "$2" --commit "$1" --groups "$REPO/tools/gate/groups.tsv" --release "${flaky[@]}" \
     "$GATE_RECORDS/$1.result"
 }

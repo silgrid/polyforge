@@ -132,7 +132,7 @@ printf 'ok\\te2e\\t1 tests (0 skipped)\\t1s (E2E_JOBS=1)\\n'
   return { run, verify: (...args) => verifyResult(commit, ...args), commit, state };
 }
 
-test('red once and then green 20 times: flaky, which an ordinary gate passes and a release gate does not', (t) => {
+test('red once and then green 20 times: flaky passes unless --strict is given, and the signed result still marks it flaky', (t) => {
   const g = gate(t);
   const ordinary = g.run([1]);
   assert.equal(ordinary.code, 0, ordinary.log);
@@ -140,17 +140,31 @@ test('red once and then green 20 times: flaky, which an ordinary gate passes and
   assert.deepEqual(ordinary.record.map((f) => [f[1], f[2], f[4]]), [['G2.e2e', '0', 'flaky']]);
   assert.equal(ordinary.flaky, `G2.e2e\tTestPauseResume\t${g.commit}\t${ordinary.out}/G2.e2e.log\n`);
   assert.match(ordinary.log, new RegExp(`^偶发 1 条：${ordinary.out}/flaky\\.tsv$`, 'm'));
+  assert.match(ordinary.log, /通过，其中偶发 G2\.e2e（2 项）\n$/);
   assert.equal(g.verify().status, 0, 'the check CI makes');
-  const strict = g.verify('--release');
-  assert.equal(strict.status, 1);
-  assert.match(strict.stderr, /flaky: G2\.e2e/);
-  assert.doesNotMatch(g.verify('--release', '--allow-flaky').stderr, /flaky/, 'the one thing a dev release is let off');
 
   const release = g.run([1], '--release', '--no-reuse');
-  assert.equal(release.code, 1, release.log);
+  assert.equal(release.code, 0, release.log);
   assert.equal(release.harness, 21);
   assert.deepEqual(release.record.map((f) => [f[2], f[4]]), [['0', 'flaky']]);
-  assert.equal(g.verify('--release').status, 1, 'the result a release gate signs with a flaky item is refused too');
+  assert.equal(release.flaky, `G2.e2e\tTestPauseResume\t${g.commit}\t${release.out}/G2.e2e.log\n`);
+  assert.match(release.log, new RegExp(`^偶发 1 条：${release.out}/flaky\\.tsv$`, 'm'));
+  assert.match(release.log, /通过，其中偶发 G2\.e2e（2 项）\n$/);
+  const releaseVerify = g.verify('--release');
+  assert.equal(releaseVerify.status, 1);
+  assert.match(releaseVerify.stderr, /flaky: G2\.e2e/);
+  assert.equal(g.verify('--release', '--allow-flaky').status, 0);
+
+  const strict = g.run([1], '--release', '--strict', '--no-reuse');
+  assert.equal(strict.code, 1, strict.log);
+  assert.equal(strict.harness, 21);
+  assert.deepEqual(strict.record.map((f) => [f[2], f[4]]), [['0', 'flaky']]);
+  assert.match(strict.log, new RegExp(`^偶发 1 条：${strict.out}/flaky\\.tsv$`, 'm'));
+  assert.match(strict.log, /--strict 不收偶发 G2\.e2e/);
+  const strictVerify = g.verify('--release');
+  assert.equal(strictVerify.status, 1);
+  assert.match(strictVerify.stderr, /flaky: G2\.e2e/);
+  assert.equal(g.verify('--release', '--allow-flaky').status, 0);
 });
 
 test('red again in a rerun is red', (t) => {
@@ -175,32 +189,72 @@ test('a second run into the same directory does not take the first one\'s flaky 
   assert.equal(existsSync(join(first.out, 'flaky.tsv')), false);
 });
 
-test('a green gate keeps only its logs and results', (t) => {
+test('a passing gate drops heavy copies and Vite caches, keeping flaky evidence, while a failing gate keeps everything', (t) => {
   const g = gate(t);
-  const heavy = ['g8/source', 'g8/desktop', 'g8/precheck', 'g8/verify/test-results', 'e2e-kill9.shards', 'e2e-entry.shards', 'cache', 'bin'];
+  const alwaysDropped = [
+    'g8/source',
+    'g8/desktop',
+    'g8/precheck',
+    'e2e-kill9.shards',
+    'e2e-entry.shards',
+    'cache',
+    'bin',
+    'rerun-results',
+  ];
+  const viteCaches = [
+    'g8/verify/test-results/ui-vite-cache',
+    'g8/verify/test-results/settings-place-vite',
+    'g8/verify/test-results/mobile-settings-vite-0',
+  ];
+  const flakyEvidence = [
+    'g8/verify/test-results/case-desktop-ui-session/test-failed-1.png',
+    'g8/verify/test-results/case-desktop-ui-session/video.webm',
+    'g8/verify/test-results/case-desktop-ui-session/trace.zip',
+    'g8/verify/test-results/case-desktop-ui-session/console.log',
+    'g8/verify/test-results/failure-index.json',
+  ];
   const logs = ['g8/snapshot.log', 'g8/precheck.log', 'g8/verify/test-browser.log'];
-  writeFileSync(join(g.state, 'leave'), text('cd "$GATE_OUT"', ...heavy.map((dir) => `mkdir -p ${dir}; echo x > ${dir}/file`),
-    ...logs.map((log) => `echo x > ${log}`)));
-  const left = ({ out }) => heavy.filter((dir) => existsSync(join(out, dir)));
-  const kept = ({ out }) => { for (const file of [...logs, 'G2.e2e.log', 'codes.tsv', 'groups.tsv']) assert.ok(existsSync(join(out, file)), file); };
+  const allDirs = [...alwaysDropped, ...viteCaches];
+  writeFileSync(join(g.state, 'leave'), text(
+    'cd "$GATE_OUT"',
+    ...allDirs.map((dir) => `mkdir -p ${dir}; echo x > ${dir}/file`),
+    ...flakyEvidence.map((file) => `mkdir -p "$(dirname ${file})"; echo x > ${file}`),
+    ...logs.map((log) => `echo x > ${log}`),
+  ));
+  const left = ({ out }, paths) => paths.filter((path) => existsSync(join(out, path)));
+  const kept = ({ out }, files) => {
+    for (const file of [...logs, 'G2.e2e.log', 'codes.tsv', 'groups.tsv', ...files]) {
+      assert.ok(existsSync(join(out, file)), file);
+    }
+  };
 
   const red = g.run([1, 2]);
   assert.equal(red.code, 1, red.log);
-  assert.deepEqual(left(red), heavy, 'a red one is looked into');
-  const flaky = g.run([1], '--no-reuse');
+  assert.deepEqual(left(red, allDirs), allDirs, 'a red one is looked into');
+  assert.deepEqual(left(red, flakyEvidence), flakyEvidence);
+
+  const strictFlaky = g.run([1], '--release', '--strict', '--no-reuse');
+  assert.equal(strictFlaky.code, 1, strictFlaky.log);
+  assert.deepEqual(left(strictFlaky, allDirs), allDirs, 'a failing strict gate keeps everything');
+  assert.deepEqual(left(strictFlaky, flakyEvidence), flakyEvidence);
+
+  const flaky = g.run([1], '--release', '--no-reuse');
   assert.equal(flaky.code, 0, flaky.log);
-  assert.deepEqual(left(flaky), heavy, 'and so is a flaky one');
+  assert.deepEqual(left(flaky, alwaysDropped), []);
+  assert.deepEqual(left(flaky, viteCaches), []);
+  kept(flaky, [...flakyEvidence, 'G2.e2e.rerun.log', 'flaky.tsv']);
 
   const green = g.run([], '--no-reuse');
   assert.equal(green.code, 0, green.log);
-  assert.deepEqual(left(green), []);
-  kept(green);
+  assert.deepEqual(left(green, [...allDirs, 'g8/verify/test-results']), []);
+  kept(green, []);
   assert.deepEqual(green.record.map((f) => f.slice(1, 5)), [['G2.e2e', '0', join(green.out, 'G2.e2e.log'), 'run']]);
   assert.equal(g.verify().status, 0);
+
   const partial = g.run([], '--no-reuse', '--groups', 'G2');
   assert.equal(partial.code, 0, partial.log);
-  assert.deepEqual(left(partial), []);
-  kept(partial);
+  assert.deepEqual(left(partial, [...allDirs, 'g8/verify/test-results']), []);
+  kept(partial, []);
 });
 
 test('reruns that do not end within the limit are red, and nothing of them stays behind', (t) => {
@@ -234,19 +288,35 @@ test('an item whose tests are not rerun stays red', (t) => {
   assert.equal(r.harness, 1);
 });
 
-test('a flaky group is reused as flaky by an ordinary gate and never by a release gate', (t) => {
+test('a flaky group is reused as flaky unless --strict is given, without a flaky.tsv path', (t) => {
   const g = gate(t);
+  const short = g.commit.slice(0, 12);
   assert.equal(g.run([1]).code, 0);
+
   const again = g.run([]);
   assert.equal(again.code, 0, again.log);
   assert.equal(again.harness, 0, 'taken from the first run');
   assert.deepEqual(again.record.map((f) => [f[2], f[4]]), [['0', 'flaky']], 'what it reuses stays flaky');
   assert.equal(again.flaky, null, 'and is no new finding');
-  assert.equal(g.verify('--release').status, 1);
+  assert.match(again.log, new RegExp(`^偶发，复用自 ${short}：G2\\.e2e$`, 'm'));
+  assert.doesNotMatch(again.log, /flaky\.tsv/);
+  assert.doesNotMatch(again.log, /^偶发 \d+ 条：/m);
+  assert.match(again.log, /通过，其中偶发 G2\.e2e（2 项）\n$/);
+
   const release = g.run([], '--release');
   assert.equal(release.code, 0, release.log);
-  assert.equal(release.harness, 1, 'the group ran');
-  assert.deepEqual(release.record.map((f) => [f[2], f[4]]), [['0', 'run']]);
+  assert.equal(release.harness, 0, '--release without --strict reuses the flaky group');
+  assert.deepEqual(release.record.map((f) => [f[2], f[4]]), [['0', 'flaky']]);
+  assert.equal(release.flaky, null);
+  assert.match(release.log, new RegExp(`^偶发，复用自 ${short}：G2\\.e2e$`, 'm'));
+  assert.doesNotMatch(release.log, /flaky\.tsv/);
+  assert.equal(g.verify('--release').status, 1);
+  assert.equal(g.verify('--release', '--allow-flaky').status, 0);
+
+  const strict = g.run([], '--release', '--strict');
+  assert.equal(strict.code, 0, strict.log);
+  assert.equal(strict.harness, 1, 'the group ran under --strict');
+  assert.deepEqual(strict.record.map((f) => [f[2], f[4]]), [['0', 'run']]);
   assert.equal(g.verify('--release').status, 0);
 });
 
