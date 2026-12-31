@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
-import { resetWithImages, routeImageHistory, sentPhoto } from './history-images-fixture.ts';
+import { expectAbove, resetWithImages, routeImageHistory, sentPhoto } from './history-images-fixture.ts';
 import { imageBox } from './image-zoom-fixture.ts';
 import { signIn } from './page-fixture.ts';
 
@@ -26,13 +26,6 @@ async function openPi(page: Page) {
 async function expectLoaded(trigger: Locator, width: number) {
   const image = trigger.locator('img');
   await expect.poll(() => image.evaluate(element => (element as HTMLImageElement).naturalWidth)).toBe(width);
-}
-
-async function expectAbove(above: Locator, below: Locator) {
-  const [top, bottom] = [await above.boundingBox(), await below.boundingBox()];
-  expect(top).not.toBeNull();
-  expect(bottom).not.toBeNull();
-  expect(top!.y + top!.height).toBeLessThanOrEqual(bottom!.y + 1);
 }
 
 async function zoom(page: Page, trigger: Locator, label: string, natural: { width: number; height: number }) {

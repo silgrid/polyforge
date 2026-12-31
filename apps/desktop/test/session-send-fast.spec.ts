@@ -1,7 +1,8 @@
 // carries: packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/useThreadScroll.ts, packages/ui/src/session/live/*, packages/ui/src/session/composer-state.ts, packages/ui/src/session/reading-position.ts, packages/ui/src/session/session-panel-props.ts, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/SessionMessage.tsx, packages/ui/src/session/pending-send.ts, packages/ui/src/session/session-view.css
 import { expect, test } from '@playwright/test';
-import type { APIRequestContext, Locator, Page, Route } from '@playwright/test';
+import type { APIRequestContext, Page, Route } from '@playwright/test';
 import { openComposerSession } from './composer-layout.ts';
+import { expectAbove } from './history-images-fixture.ts';
 import { signIn } from './page-fixture.ts';
 
 const thread = (page: Page) => page.getByRole('region', { name: '会话历史' });
@@ -10,13 +11,8 @@ const queue = (page: Page) => page.getByRole('region', { name: '待发送', exac
 const composer = (page: Page) => page.getByRole('textbox', { name: '消息', exact: true });
 const sendButton = (page: Page) => page.getByRole('button', { name: '发送', exact: true });
 const isPrompt = (route: Route) => route.request().method() === 'POST' && route.request().postDataJSON()?.type === 'prompt';
-async function expectAbove(above: Locator, below: Locator) {
-  const [top, bottom] = [await above.boundingBox(), await below.boundingBox()];
-  expect(top).not.toBeNull();
-  expect(bottom).not.toBeNull();
-  expect(top!.y + top!.height).toBeLessThanOrEqual(bottom!.y + 1);
-}
 
+const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 const notePath = '.polyforge-attachments/0b5f1a2c-1d2e-4f3a-8b9c-0d1e2f3a4b5c-note.txt';
 async function routeUpload(page: Page) {
   await page.route(/\/api\/sessions\/seed-pi\/uploads\?/, route => route.fulfill({ json: { path: notePath } }));
@@ -190,7 +186,6 @@ test('a picture sent with the message stays above the words and a file below the
   await openPi(page);
   await routeUpload(page);
   const release = await holdPrompts(page);
-  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
   await page.locator('.session-attachments input[type=file]').setInputFiles([
     { name: 'dot.png', mimeType: 'image/png', buffer: png },
     { name: 'note.txt', mimeType: 'text/plain', buffer: Buffer.from('记录') },
@@ -219,7 +214,6 @@ test('a picture sent with the message stays above the words and a file below the
 test('a message with only a picture has no empty text card before or after the echo', async ({ page }) => {
   await openPi(page);
   const release = await holdPrompts(page);
-  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
   await page.locator('.session-attachments input[type=file]').setInputFiles({ name: 'dot.png', mimeType: 'image/png', buffer: png });
   await sendButton(page).click();
   const pending = thread(page).locator('article[data-pending]');
@@ -238,7 +232,6 @@ test.describe('on a phone', () => {
     await openComposerSession(page, request);
     await routeUpload(page);
     const release = await holdPrompts(page);
-    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
     await page.locator('.session-attachments input[type=file]').setInputFiles([
       { name: 'dot.png', mimeType: 'image/png', buffer: png },
       { name: 'note.txt', mimeType: 'text/plain', buffer: Buffer.from('记录') },
