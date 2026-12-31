@@ -1,6 +1,6 @@
 import { createContext, Fragment, memo, useContext, useEffect, useId, useLayoutEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import type { Harness, ModelRef, Session, SubagentRun, ToolArgs } from '@polyforge/contract';
+import type { Harness, ModelRef, SubagentRun, ToolArgs } from '@polyforge/contract';
 import type { History, HistoryNotice, Message } from '@polyforge/contract';
 import { CopyButton } from '../kit/CopyButton.tsx';
 import { parseCheck } from './check-card.ts';
@@ -157,7 +157,7 @@ function PlanCard({ run, items, open }: { run: ToolRun; items: PlanItem[]; open:
   </details>;
 }
 
-function AgentCard({ run, settled, harness }: { run: ToolRun; settled: boolean; harness?: Session['harness'] }) {
+function AgentCard({ run, settled }: { run: ToolRun; settled: boolean }) {
   const agent = run.agent!;
   const openDetail = useContext(AgentDetailContext);
   const description = argText(run.args, 'description');
@@ -166,14 +166,14 @@ function AgentCard({ run, settled, harness }: { run: ToolRun; settled: boolean; 
   const unconfirmed = agent.status === 'running' && (settled || run.status === 'unknown');
   return <details className="session-tool" data-kind="agent" data-tool-key={run.key} data-state={unconfirmed ? 'unknown' : agentState[agent.status]}>
     <summary>
-      <span className="session-tool-label"><HarnessMark harness={harness} /><span>{description ? oneLine(description) : run.name}</span></span>
+      <span className="session-tool-label"><SessionIcon name="spark" /><span>{description ? oneLine(description) : run.name}</span></span>
       {agent.toolCount > 0 && <span className="session-tool-preview">工具调用 {agent.toolCount} 次</span>}
       <span className="session-tool-status">{unconfirmed ? '结果未知' : agentLabel[agent.status]}</span>
       <SessionIcon name="down" />
     </summary>
     <div className="session-tool-body">
       {agent.agentId && openDetail && <p><button type="button" className="session-tool-detail" onClick={() => openDetail(run)}>
-        <HarnessMark harness={harness} />查看详情</button></p>}
+        <SessionIcon name="spark" />查看详情</button></p>}
       {(kind || prompt) && <p>{kind && <code>{kind}</code>}{kind && prompt && ' · '}{prompt && oneLine(prompt, 240)}</p>}
       {agent.tools.length > 0 && <>
         <p>工具调用 {agent.toolCount} 次{agent.toolCount > agent.tools.length ? `，显示最近 ${agent.tools.length} 次` : ''}</p>
@@ -226,10 +226,10 @@ function CheckCard({ check: { missing, present } }: { check: CheckResult }) {
   </div>;
 }
 
-export const ToolCard = memo(function ToolCard({ run, inline, settled, open, harness }: { run: ToolRun; inline: boolean; settled: boolean; open: boolean; harness?: Session['harness'] }) {
+export const ToolCard = memo(function ToolCard({ run, inline, settled, open }: { run: ToolRun; inline: boolean; settled: boolean; open: boolean }) {
   const plan = planItems(run);
   if (plan) return <PlanCard run={run} items={plan} open={open} />;
-  if (run.agent) return <AgentCard run={run} settled={settled} harness={harness} />;
+  if (run.agent) return <AgentCard run={run} settled={settled} />;
   if (run.diff) return <EditCard run={run} />;
   const check = parseCheck(run.result);
   if (check && !check.other) return <CheckCard check={check} />;
@@ -325,6 +325,7 @@ function answerView(value: Message) {
 export type MessageLook = { switched: boolean; final: boolean; overview?: string };
 
 const noticeSource = { background_task: '后台任务', subagent: '子 agent', compaction: '上下文', wake: '', error: '模型错误', account: '账号' };
+const noticeIcons = { background_task: 'terminal', subagent: 'spark', compaction: 'flow', wake: 'terminal', error: 'warning', account: 'terminal' } as const;
 
 export type NoticeTarget = (id: string) => ToolRun | undefined;
 
@@ -345,7 +346,7 @@ function noticeTitle(text: string, target?: NoticeTarget): { title: string; labe
   return { card, label, title: label ?? (parsed.command ? oneLine(parsed.command, 120) : parsed.id) };
 }
 
-function NoticeRow({ notice, target, shown, harness, onLocate }: { notice: StartedNotice; target?: NoticeTarget; shown: ReadonlySet<string | undefined>; harness?: Session['harness']; onLocate?: (key: string) => void }) {
+function NoticeRow({ notice, target, shown, onLocate }: { notice: StartedNotice; target?: NoticeTarget; shown: ReadonlySet<string | undefined>; onLocate?: (key: string) => void }) {
   const [open, setOpen] = useState(false);
   if (notice.source === 'account') return <p className="session-account-note" data-line={notice.entryId.startsWith('from-') || undefined}>{notice.text}</p>;
   const parsed = parseNotice(notice.text);
@@ -354,8 +355,7 @@ function NoticeRow({ notice, target, shown, harness, onLocate }: { notice: Start
   const { open: opener, cardOf } = useContext(StartedContext), started = notice.session ? cardOf(notice.session) : undefined;
   const show = opener(notice.session ?? ''), title = notice.session && work?.label ? work.label : named;
   const place = started ? shown.has(cardKey(started)) ? cardKey(started) : undefined : card?.key;
-  const icon = notice.source === 'subagent' ? <HarnessMark harness={started?.row.harness ?? harness} />
-    : <SessionIcon name={notice.source === 'compaction' ? 'flow' : notice.source === 'error' ? 'warning' : 'terminal'} />;
+  const icon = notice.session ? <HarnessMark harness={started?.row.harness} /> : <SessionIcon name={noticeIcons[notice.source]} />;
   const name = <span className="session-notice-title"><span className="session-sr-only">{noticeSource[notice.source]}：</span>{title}</span>;
   const raw = !parsed && notice.text.includes('\n');
   const body = work ? Boolean(work.command || work.output || work.more || work.reason || work.signal) : raw;
@@ -410,7 +410,7 @@ const launches = (run: ToolRun) => run.name === 'bg_run' || run.name === 'Monito
   || /^Command [^\n]*background/.test(run.result ?? '');
 
 export const SessionTools = memo(function SessionTools({ runs, history, live, arrivals, renderMessage, renderHead, streamed, replying = false, speaking = false, runtimeModel,
-  working = false, activity, waitingSince, running = false, interrupted = false, foldKey = '', reveal, background, harness, onLocate }: {
+  working = false, activity, waitingSince, running = false, interrupted = false, foldKey = '', reveal, background, onLocate }: {
   runs: ToolRuns;
   history: History;
   live: Message[];
@@ -429,7 +429,6 @@ export const SessionTools = memo(function SessionTools({ runs, history, live, ar
   foldKey?: string;
   reveal?: string;
   background?: ReadonlySet<string>;
-  harness?: Session['harness'];
   onLocate?: (key: string) => void;
 }) {
   const cards = new Map<string, ToolRun>();
@@ -529,7 +528,7 @@ export const SessionTools = memo(function SessionTools({ runs, history, live, ar
 
   const latestPlan = rows.findLast(row => row.run && planItems(row.run))?.run?.key;
   const card = (run: ToolRun, inline: boolean) =>
-    <ToolCard key={`tool:${run.key}`} run={run} inline={inline} settled={!reporting.has(run.key)} open={run.key === latestPlan} harness={run.harness ?? harness} />;
+    <ToolCard key={`tool:${run.key}`} run={run} inline={inline} settled={!reporting.has(run.key)} open={run.key === latestPlan} />;
   function renderRows(list: Row[], { switched, final }: { switched?: ReadonlySet<Row>; final?: Row } = {}) {
     const nodes: ReactNode[] = [];
     for (let index = 0; index < list.length; index++) {
@@ -555,7 +554,7 @@ export const SessionTools = memo(function SessionTools({ runs, history, live, ar
           {group.map(({ run, started }) => run ? card(run, false) : <StartedAgentCard key={cardKey(started!)} card={started!} onOpen={openStarted(started!.row.id)} />)}
         </section>);
       } else if (notice) {
-        if (notice.source !== 'wake') nodes.push(<NoticeRow key={`notice:${notice.entryId}`} notice={notice} target={noticeTarget} shown={shownCards} harness={notice.harness ?? harness} onLocate={onLocate} />);
+        if (notice.source !== 'wake') nodes.push(<NoticeRow key={`notice:${notice.entryId}`} notice={notice} target={noticeTarget} shown={shownCards} onLocate={onLocate} />);
       } else if (!run) {
         nodes.push(node);
       } else {

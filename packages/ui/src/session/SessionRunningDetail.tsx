@@ -22,6 +22,7 @@ import { usePoll } from '../kit/poll.ts';
 import { useNow } from '../kit/session-time.ts';
 import { call } from '../kit/transport.ts';
 import { clipToPanes } from './SessionPopover.tsx';
+import { dockPopover } from './SessionRunningList.tsx';
 import { WorktreePanel } from './SubagentWorktree.tsx';
 import './session-running-detail.css';
 import { connectionLost } from '../kit/host-login.ts';
@@ -351,10 +352,18 @@ function usePanelHeight(root: { current: HTMLElement | null }) {
   };
 }
 
-function placeDetail(box: HTMLElement, list?: Element | null) {
+const leastRoom = { phone: 120, desktop: 240 };
+
+function detailPlace(box: HTMLElement, view: Element, list: Element | null) {
+  if (box.hasAttribute('data-phone')) return { frame: view.getBoundingClientRect(), below: view.querySelector(dockPopover.above), room: leastRoom.phone };
   const frame = box.parentElement!.getBoundingClientRect();
-  const over = list?.matches(':popover-open') ? list.getBoundingClientRect().top : frame.bottom;
-  const foot = Math.min(frame.bottom, Math.max(over, frame.top + Math.max(240, frame.height * .6)));
+  return { frame, below: list?.matches(':popover-open') ? list : null, room: Math.max(leastRoom.desktop, frame.height * .6) };
+}
+
+function placeDetail(box: HTMLElement, view: Element, list: Element | null) {
+  const { frame, below, room } = detailPlace(box, view, list);
+  const free = below ? below.getBoundingClientRect().top : frame.bottom;
+  const foot = Math.min(frame.bottom, Math.max(free, frame.top + room));
   const edges = { left: frame.left, right: window.innerWidth - frame.right, bottom: window.innerHeight - foot, width: frame.width, height: foot - frame.top };
   for (const [name, value] of Object.entries(edges)) box.style.setProperty(`--frame-${name}`, `${value}px`);
   clipToPanes(box);
@@ -404,12 +413,13 @@ export function SessionRunningDetail({ catalogModels, transport, connectionKey, 
 
   useLayoutEffect(() => {
     const box = root.current!;
-    const list = box.closest('.session-view')?.querySelector('.session-running-popover');
+    const view = box.closest('.session-view')!;
+    const list = view.querySelector('.session-running-popover');
     box.showPopover();
-    const place = () => placeDetail(box, list);
+    const place = () => placeDetail(box, view, list);
     place();
     const resize = new ResizeObserver(place);
-    for (const edge of [box.parentElement, list]) if (edge) resize.observe(edge);
+    for (const edge of [view, box.parentElement, list]) if (edge) resize.observe(edge);
     window.addEventListener('scroll', place, true);
     return () => {
       resize.disconnect();
@@ -486,7 +496,7 @@ export function SessionRunningDetail({ catalogModels, transport, connectionKey, 
     `请用 SendMessage 把下面这段话原样转给 subagent ${task.taskId}（${task.label || task.taskId}），不要做别的：\n${message}`;
   const jump = task.toolKey && onOpenCard ? task.toolKey : undefined;
   return <section ref={root} popover="manual" className="session-running-detail" role="dialog" aria-label={agent ? '子 agent 详情' : '后台任务详情'}
-    data-kind={task.kind} data-status={task.status} data-phone={phone || undefined} tabIndex={-1} style={panel.style} onBlur={event => {
+    data-kind={task.kind} data-status={task.status} data-phone={phone || undefined} data-keyboard-slide="" tabIndex={-1} style={panel.style} onBlur={event => {
       const next = event.relatedTarget;
       if (next instanceof Element && !event.currentTarget.contains(next) && !inList(next) && !confirming) dismiss();
     }} onKeyDown={(event: KeyboardEvent) => {
@@ -501,8 +511,8 @@ export function SessionRunningDetail({ catalogModels, transport, connectionKey, 
     <header className="session-running-detail-head">
       {started ? <span className="session-running-detail-kind"><HarnessMark harness={started.row.harness} />
         {started.row.agent?.name ?? harnessLabel(started.row.harness)}</span>
-        : agent && kindProfile ? <code className="session-running-detail-kind" title="Profile"><HarnessMark harness={harness} />{kindProfile}</code>
-        : <span className="session-running-detail-kind">{agent ? <><HarnessMark harness={harness} />子 agent</> : <><SessionIcon name="terminal" />任务</>}</span>}
+        : agent && kindProfile ? <code className="session-running-detail-kind" title="Profile"><SessionIcon name="spark" />{kindProfile}</code>
+        : <span className="session-running-detail-kind"><SessionIcon name={agent ? 'spark' : 'terminal'} />{agent ? '子 agent' : '任务'}</span>}
       <h2 className={agent ? undefined : 'session-running-detail-command'} title={task.label}>{task.label || task.taskId}</h2>
       <div className="session-running-detail-state">
         <span className="session-running-detail-status" data-status={started?.state === 'ended' ? undefined : task.status} data-activity={started?.state}>

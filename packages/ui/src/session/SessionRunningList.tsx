@@ -1,11 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import type { Session } from '@polyforge/contract';
 import { SessionIcon } from '../kit/SessionIcon.tsx';
 import { elapsed } from './session-running.ts';
 import { useNow } from '../kit/session-time.ts';
 import { clockMinute } from '../kit/format.ts';
-import { HarnessMark } from './HarnessIcon.tsx';
 import { SessionPopover } from './SessionPopover.tsx';
 import type { RunningItem } from './session-running.ts';
 import type { OpenedRun } from './session-panel-props.ts';
@@ -16,9 +14,9 @@ import './session-running-detail.css';
 
 export const kindLabel = { agent: '子 agent', bash: '后台命令', monitor: '监视', cron: '定时任务' } as const;
 
-const doneShown = 10;
+const doneShown = 3;
 
-function RunningItems({ harness, items, runs, started, reveal, asked, onOpen, onStarted, onDetail, close, focusToggle }: Omit<BackgroundProps, 'onGone'>
+function RunningItems({ items, runs, started, reveal, asked, onOpen, onStarted, onDetail, close, focusToggle }: Omit<BackgroundProps, 'onGone'>
   & { close: () => void; focusToggle: () => void }) {
   useEffect(() => { if (reveal) close(); }, [reveal, close]);
   const known = useRef(asked);
@@ -48,7 +46,7 @@ function RunningItems({ harness, items, runs, started, reveal, asked, onOpen, on
             event.currentTarget.focus(); // WebKit's click does not focus a button.
             if (detail) onDetail?.(detail); else if (item.target) onOpen(item.target);
           }}>
-          {item.kind === 'agent' ? <HarnessMark harness={harness} /> : <SessionIcon name="terminal" />}
+          <SessionIcon name={item.kind === 'agent' ? 'spark' : 'terminal'} />
           {item.kind !== 'agent' && <span className="session-running-kind">{item.kind === 'cron' ? '定时' : '任务'}</span>}
           <span className="session-running-name">{item.name}</span>
           <span className="session-running-state">{item.waiting ? <><span aria-hidden="true">· </span>{state}</> : state}</span>
@@ -70,7 +68,7 @@ export function SessionState({ word }: { word: string }) {
 }
 
 type BackgroundProps = {
-  harness: Session['harness']; items: RunningItem[]; runs: OpenedRun[]; started: StartedWork[]; onStarted: (id: string) => void; onOpen: (key: string) => void; onDetail?: (taskId: string) => void;
+  items: RunningItem[]; runs: OpenedRun[]; started: StartedWork[]; onStarted: (id: string) => void; onOpen: (key: string) => void; onDetail?: (taskId: string) => void;
   reveal?: { key: string };
   asked?: string;
   onGone: () => void;
