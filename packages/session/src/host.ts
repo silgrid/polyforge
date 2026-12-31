@@ -292,6 +292,10 @@ export class SessionHost {
     return { commands };
   }
 
+  get runningEffort() {
+    return this.turn ? this.slot?.runtime?.options?.().effort : undefined;
+  }
+
   private optionsSnapshot() {
     const { busy: _busy, ...runtime } = this.slot?.runtime?.options?.() ?? {};
     return { requested: this.session.requested ?? {}, runtime, locked: this.held };

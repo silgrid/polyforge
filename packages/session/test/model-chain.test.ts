@@ -24,7 +24,15 @@ async function world(t: TestContext, ...models: AgentModel[]) {
     accessCapability: async () => ({ refusal: () => undefined }),
     catalog: async () => ({ models: ['big', 'small', 'other'].map(id => ({ id, name: id, efforts: ['high'] })) }),
     async start({ id, onEvent, onExit }) {
-      return { async prompt() { onEvent({ type: 'agent_start' }); live.set(id, onEvent); }, async deliver() {}, async configure() {}, close() { setImmediate(() => onExit()); },
+      return {
+        options: () => ({ effort: 'low', busy: false }),
+        async prompt() {
+          onEvent({ type: 'agent_start' });
+          live.set(id, onEvent);
+        },
+        async deliver() {},
+        async configure() {},
+        close() { setImmediate(() => onExit()); },
         async abort() { onEvent({ type: 'prompt_error', errorMessage: 'Request was aborted.' }); onEvent({ type: 'agent_settled', aborted: true }); } };
     } }) as Adapter;
   const service = sessions({ state: join(root, 'state'), workspace: root,
@@ -45,6 +53,17 @@ async function world(t: TestContext, ...models: AgentModel[]) {
       return [harness, requested?.model];
     } });
 }
+
+test('page history uses live effort during a turn and the selected effort at rest', T, async t => {
+  const w = await world(t, { ...big, effort: 'high' });
+  const id = await w.open();
+  const history = () => w.service.pageHistory(id, 50);
+  assert.equal(history().effort, 'high');
+  await w.ask(id);
+  assert.equal(history().effort, 'low');
+  const plain = w.service.store.create('claude', w.service.state);
+  assert.equal('effort' in w.service.pageHistory(plain.id, 50), false);
+});
 
 /** Each as its harness, or the host in its place, says it. */
 const own = {

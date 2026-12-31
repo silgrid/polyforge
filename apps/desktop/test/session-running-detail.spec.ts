@@ -554,6 +554,23 @@ test('a stop the host refuses says why and leaves the task running', async ({ pa
   await expect(drawer.getByRole('button', { name: '停止', exact: true })).toBeEnabled();
 });
 
+test('the detail follows the latest reply and omits missing effort after a model switch', async ({ page, request }) => {
+  await openRunning(page);
+  const task: Task = { taskId: 'helper', kind: 'agent', label: '核对文档', status: 'running',
+    startedAt: Date.now(), detail: 'transcript' };
+  const first = { role: 'assistant', model: 'claude-opus-5-6', content: '开始核对' };
+  await seed(request, task, { transcript: { effort: 'high', messages: [first] } });
+  await (await runningList(page)).getByRole('button').click();
+  const header = head(agentDrawer(page));
+  const model = header.locator('.session-running-detail-model');
+  await expect(model).toHaveText('Opus 5.6 · high');
+  expect(await header.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+
+  const next = { role: 'assistant', model: 'fallback-model', content: '完成' };
+  await seed(request, { ...task, status: 'completed' }, { transcript: { messages: [first, next] } });
+  await expect(model).toHaveText('fallback-model');
+});
+
 test('a background sub-agent\'s drawer shows its description, profile, status, tool calls and session; Esc closes it', async ({ page, request }) => {
   await page.setViewportSize({ width: 1600, height: 900 });
   await openRunning(page);

@@ -73,13 +73,13 @@ const sidecarRows = (sessionId: string) => {
   const base = { isSidechain: true, agentId, sessionId };
   return [
     { ...base, type: 'user', timestamp: '2026-12-06T09:00:00.000Z', message: { role: 'user', content: 'Review the night build.' } },
-    { ...base, type: 'assistant', timestamp: '2026-12-06T09:00:01.000Z', message: { role: 'assistant', content: [
+    { ...base, type: 'assistant', effort: 'low', timestamp: '2026-12-06T09:00:01.000Z', message: { role: 'assistant', content: [
       { type: 'text', text: '先读日志。' }, { type: 'tool_use', id: 'toolu_r', name: 'Read', input: { file_path: 'build.log' } },
       { type: 'tool_use', id: 'toolu_b', name: 'Bash', input: { command: 'npm test', env: { TOKEN: 'never-projected' } } }] } },
     { ...base, type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_r', content: 'ok' },
       { type: 'tool_result', tool_use_id: 'toolu_b', content: 'exit 1', is_error: true }] } },
     { ...base, type: 'attachment', attachment: { type: 'date' } },
-    { ...base, type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: '复核完成：没有问题' }] } },
+    { ...base, type: 'assistant', effort: 'high', message: { model: 'claude-opus-5-6', role: 'assistant', content: [{ type: 'text', text: '复核完成：没有问题' }] } },
   ];
 };
 
@@ -239,12 +239,12 @@ test('a Claude sub-agent\'s own session from its sidecar: prompt, words and call
   const sessionId = '6f964271-5e25-44da-a2b1-61ed6e717588';
   const subagents = await sidecar(config, sessionId, sidecarRows(sessionId));
   const read = await claudeBackgroundTranscript(sessionId, agentId, undefined, config);
-  assert.deepEqual(read, { agentId, subagentType: 'general-purpose', context: { hasMore: false, messages: [
+  assert.deepEqual(read, { agentId, subagentType: 'general-purpose', context: { effort: 'high', hasMore: false, messages: [
     { role: 'user', content: [{ type: 'text', text: 'Review the night build.' }], timestamp: Date.parse('2026-12-06T09:00:00.000Z') },
     { role: 'assistant', content: [{ type: 'text', text: '先读日志。' }], timestamp: Date.parse('2026-12-06T09:00:01.000Z') },
     { type: 'tool', toolName: 'Read', args: { file_path: 'build.log' }, ended: true, isError: false },
     { type: 'tool', toolName: 'Bash', args: { command: 'npm test' }, ended: true, isError: true },
-    { role: 'assistant', content: [{ type: 'text', text: '复核完成：没有问题' }] },
+    { model: 'claude-opus-5-6', role: 'assistant', content: [{ type: 'text', text: '复核完成：没有问题' }] },
   ] } });
   const tail = await claudeBackgroundTranscript(sessionId, agentId, 2, config);
   assert.equal(tail.context.messages.length, 2);

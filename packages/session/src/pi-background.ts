@@ -79,6 +79,7 @@ export async function removePiBackground(sessionId: string): Promise<void> {
 }
 
 type TranscriptLine = {
+  effort?: unknown;
   message?: Data;
   timestamp?: unknown;
   calls?: { id: unknown; name: unknown; input: unknown }[];
@@ -97,6 +98,7 @@ export async function transcriptContext(path: string | undefined, tail: number, 
   } finally { await file.handle.close(); }
   const lines = text.split('\n');
   if (clipped) lines.shift();
+  let effort: string | undefined;
   const rows: Data[] = [];
   const calls = new Map<unknown, Data>();
   for (const line of lines) {
@@ -104,6 +106,7 @@ export async function transcriptContext(path: string | undefined, tail: number, 
     try { entry = record(JSON.parse(line)); } catch { continue; }
     const read = entry && readLine(entry);
     if (!read) continue;
+    if (typeof read.effort === 'string' && read.effort) effort = read.effort;
     for (const { id, ...result } of read.ended ?? []) {
       const call = calls.get(id);
       if (call) Object.assign(call, { ended: true, ...result });
@@ -119,10 +122,11 @@ export async function transcriptContext(path: string | undefined, tail: number, 
     }
   }
   const count = Math.max(1, Math.min(tail, piTranscriptRows));
-  return { messages: rows.slice(-count), hasMore: clipped || rows.length > count };
+  return { ...(effort && { effort }), messages: rows.slice(-count), hasMore: clipped || rows.length > count };
 }
 
 function piLine(entry: Data): TranscriptLine | undefined {
+  if (entry.type === 'thinking_level_change') return { effort: entry.thinkingLevel };
   const message = entry.type === 'message' ? record(entry.message) : undefined;
   if (message?.role === 'toolResult') {
     return { ended: [{ id: message.toolCallId, ...(typeof message.isError === 'boolean' ? { isError: message.isError } : {}) }] };

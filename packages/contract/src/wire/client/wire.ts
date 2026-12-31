@@ -282,6 +282,7 @@ export function backgroundTranscript(value: unknown, agentId: string): Backgroun
   }
   const { subagentType } = response;
   return { rows, hasMore: context.hasMore === true || context.messages.length > 200,
+    ...(typeof context.effort === 'string' && { effort: context.effort }),
     ...(typeof subagentType === 'string' && /^[A-Za-z0-9][\w.-]{0,63}$/.test(subagentType) ? { subagentType } : {}) };
 }
 

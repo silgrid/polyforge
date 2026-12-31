@@ -54,6 +54,10 @@ export function sessions(options: SessionOptions) {
   }
 
   return {
+    pageHistory(id: string, tail: number) {
+      const effort = turns.hosts.get(id)?.runningEffort ?? session(id).requested?.effort;
+      return { context: store.history(id, tail), turns: store.turns(id), ...(effort && { effort }) };
+    },
     start: turns.start, stop: turns.stop, resume: turns.resume, history, turn: turns.turn, writeNote: turns.writeNote,
     admit: turns.admit, onAvailable: turns.onAvailable, state: options.state, store, hosts: turns.hosts, hostFor: turns.hostFor,
     deadlineCause: turns.deadlineCause, progress: turns.progress, quotaUntil: turns.quotaUntil, heldMs: turns.heldMs,

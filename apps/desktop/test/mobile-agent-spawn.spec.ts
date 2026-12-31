@@ -9,6 +9,23 @@ const fits = async (page: Page) => expect(await page.evaluate(() => [...document
   .filter(element => element.scrollWidth > element.clientWidth).map(element => element.className))).toEqual([]);
 const tappable = async (target: Locator) => expect((await target.boundingBox())!.height).toBeGreaterThanOrEqual(36);
 
+for (const tag of ['', ' @phone-390-only']) test(`the started session panel fits the entire model and effort on a phone${tag}`, async ({ page }) => {
+  const world = spawnWorld();
+  const child = world.sessions.find(row => row.id === tests)!;
+  Object.assign(child, { effort: 'medium' });
+  child.context.push({ role: 'assistant', model: 'codex-mobile-test', content: '开始测试' });
+  await openPhoneApp(page, world);
+  await page.getByRole('button', { name: /^会话导航/ }).click();
+  await drawer(page).getByText('修登录超时', { exact: true }).click();
+  await page.locator('.session-meta').getByRole('button', { name: /^后台：1 个/ }).tap();
+  await page.getByRole('list', { name: '运行中的子 agent 和任务' }).getByRole('button').tap();
+  const head = page.locator('.session-running-detail-head');
+  const model = head.locator('.session-running-detail-model');
+  await expect(model).toBeInViewport({ ratio: 1 });
+  await expect(model).toHaveText('codex-mobile-test · medium');
+  expect(await head.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+});
+
 test('on a phone the started sessions open from a search in the drawer and from above the message box, and lead back @phone-390-only', async ({ page }) => {
   await openPhoneApp(page, spawnWorld());
   await page.getByRole('button', { name: /^会话导航/ }).click();

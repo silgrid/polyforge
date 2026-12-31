@@ -300,6 +300,7 @@ export class PageClient {
     const woken = record(context.wake);
     const wake = validId(woken.entryId) ? historyNotice(woken.message, woken.entryId) : undefined;
     return { messages, tools, ...(notices.length ? { notices } : {}), entryIds: entryIds.filter(validId), hasMore: context.hasMore === true, before: cursor,
+      ...(typeof response.effort === 'string' && { effort: response.effort }),
       ...(wake && { wake }),
       ...(response.turns !== undefined && { turns: response.turns as HistoryTurn[] }) };
   }

@@ -28,7 +28,8 @@ function claudeLine(entry: Data) {
   const blocks = Array.isArray(message.content) ? message.content.map(record) : [];
   const words = text(message.content).trim();
   return {
-    ...(words ? { message: { role: message.role, content: words } } : {}),
+    ...(words ? { message: { role: message.role, content: words, model: message.model } } : {}),
+    effort: message.role === 'assistant' ? entry.effort : undefined,
     timestamp: typeof entry.timestamp === 'string' ? Date.parse(entry.timestamp) : undefined,
     calls: message.role === 'assistant'
       ? blocks.flatMap(block => block?.type === 'tool_use' ? [{ id: block.id, name: block.name, input: block.input }] : []) : [],

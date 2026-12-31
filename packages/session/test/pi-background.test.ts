@@ -107,6 +107,8 @@ test('a stop signals only the recorded running process of this session, checked 
 
 const transcript = (agentId: string) => [
   { type: 'session', version: 3, id: agentId, timestamp: '2026-12-01T10:54:35.755Z', cwd: '/work' },
+  { type: 'thinking_level_change', thinkingLevel: 'low' },
+  { type: 'thinking_level_change', thinkingLevel: 'high' },
   { type: 'model_change', id: 'a', parentId: null, provider: 'f', modelId: 'm' },
   { type: 'message', id: 'b', parentId: 'a', message: { role: 'system', content: '', sections: { preamble: 'You are pi' } } },
   { type: 'message', id: 'c', parentId: 'b', message: { role: 'user', content: [{ type: 'text', text: 'list the dir' }], timestamp: 1796122475781 } },
@@ -127,7 +129,7 @@ test('a background sub-agent\'s own session reads as the history projects it: pr
   await writeFile(join(dir, 'agent.json'), JSON.stringify({ agentId, sessionId, subagentType: 'explore', status: 'completed' }));
   const all = await piBackgroundTranscript(sessionId, agentId);
   assert.equal(JSON.stringify(all).includes('secret-value'), false);
-  assert.deepEqual(all, { agentId, subagentType: 'explore', context: { hasMore: false, messages: [
+  assert.deepEqual(all, { agentId, subagentType: 'explore', context: { effort: 'high', hasMore: false, messages: [
     { role: 'user', content: [{ type: 'text', text: 'list the dir' }], timestamp: 1796122475781 },
     { role: 'assistant', content: [{ type: 'text', text: 'checking' }], model: 'm', provider: 'f', timestamp: 1796122475788 },
     { type: 'tool', toolName: 'ls', args: { path: '.' }, ended: true, isError: false },

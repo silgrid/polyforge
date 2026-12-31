@@ -101,7 +101,7 @@ test('on a phone the list is as wide as the message box, one row a line; a detai
   await expect(list).toHaveCount(0);
 });
 
-test('on a phone a detail\'s head is two lines, 关闭 over 定位, a finger tells them apart', async ({ page, request }) => {
+for (const tag of ['', ' @phone-390-only']) test(`the phone detail fits the model and keeps 关闭 over 定位${tag}`, async ({ page, request }) => {
   await emit(request, 'seed-claude', { type: 'agent_start' });
   await open(page, /^Claude 历史/);
   await expect(page.locator('.session-state')).toHaveText('运行中');
@@ -116,7 +116,10 @@ test('on a phone a detail\'s head is two lines, 关闭 over 定位, a finger tel
     const toolKey = `00000000-0000-4000-8000-${String(700 + n).padStart(12, '0')}`;
     if (profile) await emit(request, 'seed-claude', { type: 'tool_execution_start', toolCallId: item.taskId, toolName: 'Agent', toolKey,
       args: { description: item.label, subagent_type: profile } });
-    expect((await request.post('/__fixture/background', { data: { id: 'seed-claude', log: 'ok\n',
+    const reply = { role: 'assistant', model: 'a-long-model-name-for-the-mobile-panel', content: '完成' };
+    const transcript = profile ? { effort: 'high', messages: [reply] } : undefined;
+    expect((await request.post('/__fixture/background', { data: { id: 'seed-claude', transcript,
+      log: 'ok\n',
       task: { ...item, status: 'running', toolKey, detail: item.kind === 'agent' ? 'transcript' : 'output' } } })).ok()).toBe(true);
   }
   await expect(runningButton(page)).toHaveText('后台 4');
@@ -126,6 +129,12 @@ test('on a phone a detail\'s head is two lines, 关闭 over 定位, a finger tel
     const head = drawer.locator('.session-running-detail-head');
     const [name, close, jump] = [head.getByRole('heading', { level: 2 }), head.getByRole('button', { name: '关闭详情' }), head.getByRole('button', { name: '定位' })];
     const stop = head.getByRole('button', { name: '停止' });
+    if (kind === 'agent') {
+      const model = head.locator('.session-running-detail-model');
+      await expect(model).toBeInViewport({ ratio: 1 });
+      await expect(model).toHaveText('a-long-model-name-for-the-mobile-panel · high');
+      expect(await head.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    }
     await expect(name).toHaveText(label);
     await expect(stop).toHaveCount(kind === 'agent' ? 0 : 1);
     const buttons = kind === 'agent' ? [close, jump] : [close, stop, jump];

@@ -44,13 +44,13 @@ export async function tellSession(transport: Transport, address: Address, text: 
 }
 
 export async function readSession(transport: Transport, address: Address): Promise<SessionTranscript> {
-  const { messages, tools, entryIds, hasMore, turns } = await call(transport, 'history', address);
+  const { effort, messages, tools, entryIds, hasMore, turns } = await call(transport, 'history', address);
   const byCall = new Map<string, HistoryTool>();
   for (const tool of tools) byCall.set(tool.key, { ...tool, entryId: byCall.get(tool.key)?.entryId ?? tool.entryId });
   const rows = new Map<string | undefined, TranscriptRow>([
     ...messages.map(message => [message.entryId, { kind: 'message' as const, message: message.role === 'user' ? { ...message, text: ownWords(message.text) } : message }] as const),
     ...Array.from(byCall.values(), tool => [tool.entryId, { kind: 'tool' as const, name: tool.name, args: tool.args, status: tool.status === 'unknown' && !tool.ended ? 'running' as const : tool.status }] as const)]);
-  return { rows: entryIds.flatMap(id => rows.get(id) ?? []), hasMore, requestIds: [...turns ?? [], ...messages].flatMap(({ requestId }) => requestId ?? []), ...(turns?.[0] && { prompt: ownWords(turns[0].text) }) };
+  return { effort, rows: entryIds.flatMap(id => rows.get(id) ?? []), hasMore, requestIds: [...turns ?? [], ...messages].flatMap(({ requestId }) => requestId ?? []), ...(turns?.[0] && { prompt: ownWords(turns[0].text) }) };
 }
 
 export const startedStates = { awaiting: '待确认', running: '运行中', completed: '已完成', failed: '失败', stopped: '已停止', ended: '已结束', archived: '已归档' } as const;

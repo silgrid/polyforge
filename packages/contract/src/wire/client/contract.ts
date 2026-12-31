@@ -109,7 +109,7 @@ export type BackgroundOutput = { text: string; startByte: number; endByte: numbe
 export type TranscriptRow =
   | { kind: 'message'; message: Message }
   | { kind: 'tool'; name: string; args?: ToolArgs; status: 'running' | 'success' | 'error' | 'unknown' };
-export type BackgroundTranscript = { subagentType?: string; rows: TranscriptRow[]; hasMore: boolean };
+export type BackgroundTranscript = { effort?: string; subagentType?: string; rows: TranscriptRow[]; hasMore: boolean };
 export type ToolDetail = { args?: ToolArgs; diff?: ToolDiff; agent?: SubagentRun; worktree?: SubagentWorktree; images?: HistoryImage[] };
 export type HistoryTool = {
   entryId: string;
@@ -120,7 +120,7 @@ export type HistoryTool = {
   result?: string;
   harness?: Harness;
 } & ToolDetail;
-export type History = { messages: Message[]; tools: HistoryTool[]; notices?: HistoryNotice[]; entryIds: string[]; hasMore: boolean; before?: string;
+export type History = { effort?: string; messages: Message[]; tools: HistoryTool[]; notices?: HistoryNotice[]; entryIds: string[]; hasMore: boolean; before?: string;
   turns?: HistoryTurn[];
   wake?: HistoryNotice };
 export type HistoryTurn = { entryId: string; text: string; requestId?: string };

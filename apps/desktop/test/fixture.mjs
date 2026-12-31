@@ -1575,7 +1575,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
           }
           if (part === 'transcript' && method === 'GET' && item.transcript) {
             return json(response, { agentId: taskId, subagentType: item.transcript.subagentType,
-              context: { messages: item.transcript.messages, hasMore: false } });
+              context: { effort: item.transcript.effort, messages: item.transcript.messages, hasMore: false } });
           }
           return json(response, { error: 'Unsupported fixture background endpoint' }, 404);
         }
@@ -1673,7 +1673,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
           if (resource === 'context' && row.older && new URL(request.url, 'http://localhost').searchParams.get('before') === oldestEntryId) {
             return json(response, { before: oldestEntryId, context: { messages: row.older, entryIds: row.older.map((_, at) => at ? `fixture-older-${at}` : 'fixture-older'), hasMore: false } });
           }
-          return json(response, { sessionId: id, context: {
+          return json(response, { sessionId: id, effort: row.effort, context: {
             messages: row.context, entryIds: row.context.map((_, index) => `entry-${index}`), hasMore: Boolean(row.older), oldestEntryId,
           } });
         }
