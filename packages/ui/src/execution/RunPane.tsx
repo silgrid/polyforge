@@ -187,11 +187,17 @@ export function RunPane({ connectionKey, open, panel, onPanel, onClose, butlers,
     if (asked && hasConversation(asked)) show(asked);
     else onOpenWorkItem?.(slug, { profile: line.row.cell });
   }
+  const backTo = useRef<string>(undefined);
   function back() {
     setStep(undefined);
     setInside(false);
-    if (row) requestAnimationFrame(() => cardButton(row.key)?.focus());
+    if (row) backTo.current = row.key;
   }
+  useLayoutEffect(() => {
+    if (inside || !backTo.current) return;
+    cardButton(backTo.current)?.focus();
+    backTo.current = undefined;
+  }, [inside]);
   const conversation = open && row && (!phone || inside);
   useBackLayer('panel-level', Boolean(phone && conversation), back);
 
