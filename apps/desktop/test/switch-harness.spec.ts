@@ -413,18 +413,16 @@ test('told that the change was done long ago, the page takes the next words', as
   await expect(main(page).locator('.session-send-queue')).toHaveCount(0);
 });
 
-test('a sub-agent from before the line has the mark of its own Harness and is only read, one after it takes words', async ({ page }) => {
+test('a sub-agent from before the line is only read, one after it takes words', async ({ page }) => {
   const agent = (at: number) => ({ type: 'tool', toolKey: `00000000-0000-4000-8000-00000000000${at}`, toolName: 'Agent', ended: true, isError: false, output: '看过了',
     args: { description: `核对 ${at}`, prompt: '看一遍' }, agent: { status: 'completed', toolCount: 0, tools: [], agentId: `agent-${at}` } });
   const steer = page.getByRole('form', { name: '插话' });
-  const detail = async (at: number, harness: string) => {
+  const detail = async (at: number) => {
     const card = main(page).locator(`details[data-tool-key="${agent(at).toolKey}"]`);
     await main(page).getByText(/1 个子 agent/).nth(at - 1).click();
-    await expect(card.locator('summary [data-harness]')).toHaveAttribute('data-harness', harness);
     await card.locator('summary').click();
     await card.getByRole('button', { name: '查看详情' }).click();
     await expect(page.getByRole('dialog', { name: '子 agent 详情' }).getByRole('heading', { level: 2 })).toHaveText(`核对 ${at}`);
-    await expect(page.getByRole('dialog', { name: '子 agent 详情' }).locator('[data-harness]').first()).toHaveAttribute('data-harness', harness);
   };
   await open(page, { first: { harness: 'pi' }, context: [talk[0], agent(1), talk[1]] });
   await ask(page, '接着做', 'Claude Code');
@@ -433,10 +431,10 @@ test('a sub-agent from before the line has the mark of its own Harness and is on
   await release(page, 'switched-1');
   await page.reload();
   await switched(page, 'switched-1', 'Claude Code');
-  await detail(2, 'claude');
+  await detail(2);
   await expect(steer).toBeVisible();
   await page.keyboard.press('Escape');
-  await detail(1, 'pi');
+  await detail(1);
   await expect(steer).toHaveCount(0);
 });
 

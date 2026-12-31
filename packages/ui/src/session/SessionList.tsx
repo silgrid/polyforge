@@ -129,7 +129,7 @@ export function SessionList({ state, end }: { state: ReturnType<typeof useSessio
             streamed={streamedRow}
             runtimeModel={runtimeModel} working={working && !pending} activity={pending ? undefined : activity} waitingSince={waitingSince}
             running={status.running || streaming || replying} interrupted={paused || turnFailed} foldKey={positionKey} reveal={reveal?.key}
-            background={backgroundAgents} harness={known} onLocate={locateCard} />
+            background={backgroundAgents} onLocate={locateCard} />
           {pending && <MessageRow key={`pending-${pending.requestId}`} value={pendingMessage} named={ticketInputs} sessionId={id} onError={setError}
             pending={{ phase: pending.phase, images: pending.images, status: pendingLine(pending) }} />}
           {pending?.phase === 'sent' && <WorkingLine activity={activity} working waitingSince={waitingSince}
@@ -153,7 +153,7 @@ export function SessionList({ state, end }: { state: ReturnType<typeof useSessio
         <SessionIcon name="output" />{unseen && <span className="session-jump-unseen" aria-hidden="true" />}</button>
       {turns.length > 0 && <TurnRail turns={turns} seeking={scroll.seeking} targetPrefix={turnPrefix} rail={rail} thread={thread} follow={scroll.follow} track={scroll.trackTurn}
         ticketInputs={ticketInputs} members={members} onJump={scroll.goToTurn} />}
-      {panel && <SessionRunningDetail key={panel.taskId} transport={transport} connectionKey={key} sessionId={id}
+      {panel && <SessionRunningDetail catalogModels={catalogModels} key={panel.taskId} transport={transport} connectionKey={key} sessionId={id}
         harness={detailCard?.harness ?? known} readOnly={state.record || beforeLine} task={panel} args={shownStarted ? undefined : detailCard?.args} result={detailCard?.agent?.result}
         steering={state.composer.steering?.[panel.taskId]} onSteering={update => state.updateComposer(current => ({ ...current,
           steering: { ...current.steering, [panel.taskId]: update(current.steering?.[panel.taskId] ?? noSteering) } }))}

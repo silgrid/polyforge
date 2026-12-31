@@ -154,7 +154,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
     settingsScope, workstationSettings, sessionDefaults, root, sessionTitle, debugVersions, dataConnectionAction, addWorkspaceAction, dataBlocked,
     teamUnreadLabel, jobLabels, filesVisible, filePlaces, fileRoots, filesKey, openInFiles,
     referenceTarget, openWorkItem, findTicket, showWorkItem, sessionRefs, openTask, canCreate, pickable, updateSessionComposer, moveDraft, open,
-    openHostDialog, signIn, addedWorkspace, openSettings, closeMobileNav, setPanel, setTheme, togglePanel, closePanel,
+    openHostDialog, signIn, addedWorkspace, openSettings, closeMobileNav, setPanel, setTheme, openPanel, togglePanel, closePanel,
     previewOrigin, webTabs, openWebTab, resizeSidebar, openSession, configure, closeConnect, refresh, readList, eraseSession,
     recordFork, forkFrom, handOver, showAgents, continueSession, newSession, switchHarness, letterAt, setLetterAt, all, dispatchFromPanes, closing, closeBlank } = state;
   const lastRunPanel = useRef<RunPanel>('jobs');
@@ -397,7 +397,8 @@ export function App({ transport }: { transport: BrowserTransport }) {
         </div>}
         {workflowsOpen && <div className="shell-center-page">
           <WorkflowPage key={connection?.key} blocked={dataBlocked} lanes={pageLanes} registerUnsaved={registerRefreshParticipant}
-            workspaces={scopeWorkspaces} configure={dataConnectionAction} runs={{ status: workLabels.workStatus, onOpen: openRun }}
+            workspaces={scopeWorkspaces} configure={dataConnectionAction}
+            runs={{ status: workLabels.workStatus, onOpen: openRun, onQueue: () => openPanel('queue') }}
             ensureSession={connection ? request => call(transport, 'ensureWorkflowSession', { key: connection.key, ...request }) : undefined}
             settings={{ readProjects, settingsOpen: Boolean(settings), catalogs: workstationSettings.harnessCatalogs,
               hostModels: workstationSettings.tiers?.find(tier => tier.id === 'default')?.candidates,

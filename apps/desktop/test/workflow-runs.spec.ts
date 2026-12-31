@@ -1,4 +1,4 @@
-// carries: packages/ui/src/workflow/page/workflow-runs.tsx, packages/ui/src/workflow/page/workflow-detail.tsx, packages/ui/src/workflow/page/WorkflowPage.tsx, packages/ui/src/workflow/workflow-run-client.ts, packages/ui/src/execution/RunPane.tsx, packages/ui/src/execution/RunCards.tsx, packages/ui/src/execution/RunFilter.tsx, packages/ui/src/execution/TicketConversation.tsx, packages/ui/src/execution/RunTalk.tsx, packages/ui/src/execution/cards.ts, packages/ui/src/execution/PrepReady.tsx, packages/ui/src/execution/QueueTab.tsx, packages/ui/src/session/TicketInput.tsx, packages/ui/src/session/ticket-input.ts, packages/ui/src/session/StartedSessions.tsx, packages/ui/src/session/SessionRunningList.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/test/butler-fixture.mjs, apps/desktop/test/run-world.ts
+// carries: packages/ui/src/workflow/page/workflow-runs.tsx, packages/ui/src/workflow/page/workflow-detail.tsx, packages/ui/src/workflow/page/WorkflowPage.tsx, packages/ui/src/workflow/page/workflow-view.css, packages/ui/src/workflow/workflow-run-client.ts, packages/ui/src/execution/RunPane.tsx, packages/ui/src/execution/RunCards.tsx, packages/ui/src/execution/RunFilter.tsx, packages/ui/src/execution/TicketConversation.tsx, packages/ui/src/execution/RunTalk.tsx, packages/ui/src/execution/cards.ts, packages/ui/src/execution/PrepReady.tsx, packages/ui/src/execution/QueueTab.tsx, packages/ui/src/session/TicketInput.tsx, packages/ui/src/session/ticket-input.ts, packages/ui/src/session/StartedSessions.tsx, packages/ui/src/session/SessionRunningList.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/test/butler-fixture.mjs, apps/desktop/test/run-world.ts
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { letterText } from '@polyforge/contract';
@@ -133,12 +133,54 @@ test('开一次：绑了两个项目的多出「哪个项目」，选了就带�
   expect(await writes(page)).toEqual([{ start: { name: 'note', cwd: '/fixture/docs', text: '', project: 'lab/site', params: {} } }]);
 });
 
-test('要有票才能跑的工作流没有「开一次」和「运行记录」', async ({ page }) => {
+test('要有票才能跑的工作流写明原因，「去票队列」打开右侧票队列；不要票的照旧有「开一次」和「运行记录」', async ({ page }) => {
   await openPane(page, withRuns(world(ticket)), [], undefined, { lanes });
   const detail = await openWorkflow(page, 'ship');
   await expect(detail.getByRole('button', { name: '试跑' })).toBeVisible();
   await expect(detail.getByRole('button', { name: '开一次' })).toHaveCount(0);
   await expect(history(page)).toHaveCount(0);
+  const reason = detail.getByText('要有票才能跑');
+  const queue = detail.getByRole('button', { name: '去票队列' });
+  const close = page.getByRole('button', { name: '关闭票队列' });
+  await expect(reason).toBeVisible();
+  for (let i = 0; i < 2; i++) {
+    await queue.focus();
+    await Promise.all([
+      page.waitForRequest('**/api/polyforge/cards*', { timeout: 5000 }),
+      queue.click(),
+    ]);
+    await expect(panelTitle(page, '票队列')).toBeVisible();
+    await expect(close).toBeFocused();
+  }
+  await close.click();
+  await page.getByRole('button', { name: /^note/ }).first().click();
+  await expect(detail.getByRole('button', { name: '开一次' })).toBeVisible();
+  await expect(history(page)).toBeVisible();
+  await expect(reason).toHaveCount(0);
+  await expect(queue).toHaveCount(0);
+});
+
+test('右侧栏把页面挤窄时先收起工作流列表，「返回列表」回得去，关掉右侧栏两栏都在', async ({ page }) => {
+  await openPane(page, withRuns(world(ticket)), [], undefined, { lanes });
+  const detail = await openWorkflow(page, 'ship');
+  const list = page.getByRole('navigation', { name: '工作流列表' });
+  const title = detail.getByRole('heading', { name: 'ship' });
+  await expect(list).toBeVisible();
+  await tool(page, '票队列').click();
+  await expect(list).toBeHidden();
+  await expect(title).toBeVisible();
+  expect(await detail.evaluate(node => node.clientWidth === node.parentElement!.clientWidth)).toBe(true);
+  await expect(page.locator('.wf-page').getByRole('button', { name: '新建' })).toBeVisible();
+  await expect(detail.getByRole('button', { name: '克隆并编辑' })).toBeVisible();
+  await detail.getByRole('button', { name: '返回列表' }).click();
+  await expect(list).toBeVisible();
+  await expect(detail).toBeHidden();
+  await tool(page, '票队列').click();
+  await expect(title).toBeVisible();
+  await expect(list).toBeVisible();
+  await detail.getByRole('button', { name: '去票队列' }).click();
+  await expect(list).toBeHidden();
+  await expect(title).toBeVisible();
 });
 
 test('打开一次做完的：看得到结果，刷新卡片后还停在它上面', async ({ page }) => {

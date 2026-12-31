@@ -4,7 +4,7 @@ import type { APIRequestContext, Locator, Page } from '@playwright/test';
 import { signIn } from './page-fixture.ts';
 import { pickSettings } from './settings-nav.ts';
 import { chooseTheme } from './theme-mist-fixture.ts';
-import { runningButton, runningCount, runningList } from './running-popover.ts';
+import { runningButton, runningCount, runningList, star } from './running-popover.ts';
 
 const key = (n: number) => `00000000-0000-4000-8000-${String(300 + n).padStart(12, '0')}`;
 const thread = (page: Page) => page.getByRole('region', { name: '会话历史' });
@@ -64,7 +64,7 @@ test.beforeEach(async ({ request }) => {
   expect((await request.post('/__fixture/reset')).ok()).toBe(true);
 });
 
-test('Pi background work lists with the sub-agents first with the mark of their Harness and the tasks after with a teal icon, on no colour; a reload rebuilds it', async ({ page, request }) => {
+test('Pi background work lists with the sub-agents first with a four-pointed star and the tasks after with a teal icon, on no colour; a reload rebuilds it', async ({ page, request }) => {
   await openRunning(page);
   const now = Date.now();
   const live = { toolCallId: 'agent-live', toolName: 'Agent', toolKey: key(1) };
@@ -85,7 +85,8 @@ test('Pi background work lists with the sub-agents first with the mark of their 
   await expect(items.nth(0).getByRole('button')).toHaveAttribute('title', /查看卡片$/);
   await expect(items.nth(1).getByRole('button')).toHaveAttribute('title', /查看详情$/);
 
-  await expect(items.locator('[data-harness="pi"]')).toHaveCount(2);
+  await expect(star(items)).toHaveCount(2);
+  await expect(items.locator('[data-harness]')).toHaveCount(0);
   const tones = async () => ({
     task: await colour(items.nth(2).locator('.session-icon'), '--session-task'),
     state: await colour(items.nth(2).locator('.session-running-state'), '--muted'),
@@ -552,6 +553,22 @@ test('a stop the host refuses says why and leaves the task running', async ({ pa
   await expect(drawer.getByRole('alert')).toHaveText('任务已结束。');
   await expect(status(drawer)).toHaveText('运行中');
   await expect(drawer.getByRole('button', { name: '停止', exact: true })).toBeEnabled();
+});
+
+test('the detail follows the latest reply and omits missing effort after a model switch', async ({ page, request }) => {
+  await openRunning(page);
+  const task: Task = { taskId: 'helper', kind: 'agent', label: '核对文档', status: 'running',
+    startedAt: Date.now(), detail: 'transcript' };
+  const messages = [{ type: 'tool', toolName: 'Read', args: { file_path: 'README.md' } }];
+  await seed(request, task, { transcript: { lastReply: { model: { id: 'claude-opus-5-6' }, effort: 'high' }, messages } });
+  await (await runningList(page)).getByRole('button').click();
+  const header = head(agentDrawer(page));
+  const model = header.locator('.session-running-detail-model');
+  await expect(model).toHaveText('Opus 5.6 · 高');
+  expect(await header.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+
+  await seed(request, { ...task, status: 'completed' }, { transcript: { lastReply: { model: { id: 'fallback-model' } }, messages } });
+  await expect(model).toHaveText('fallback-model');
 });
 
 test('a background sub-agent\'s drawer shows its description, profile, status, tool calls and session; Esc closes it', async ({ page, request }) => {

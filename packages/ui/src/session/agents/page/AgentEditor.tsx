@@ -34,7 +34,7 @@ export const dropLabel = ({ fresh }: AgentDraft) => fresh ? '丢弃' : '放弃�
 export function AgentEditor({ draft, builtin, fixed, workspaces, change, reload, ensureSession, renderSession,
   sessionShare, onSessionShare, onSaved, onDrop, onRestart, onBack, ...host }: AgentEditorProps & AgentSettingsHost & {
   draft: AgentDraft; builtin: boolean; fixed?: string; workspaces: Workspace[]; change: ChangeAgent; reload: () => void;
-  onSaved: (newVersion?: string) => void; onDrop: () => void; onRestart: () => void; onBack: () => void;
+  onSaved: (newVersion?: string) => void; onDrop: () => void; onRestart: (writesDone: () => Promise<void>) => void; onBack: () => void;
 }) {
   const { id, fresh, problem, moved } = draft;
   const { textOf, unsaved } = useDraftText(draft);
@@ -83,6 +83,10 @@ export function AgentEditor({ draft, builtin, fixed, workspaces, change, reload,
       setFailed({ field, text: unwritten(error) });
       return false;
     }
+  }
+  async function writesDone() {
+    await flushing.current;
+    await last.current;
   }
 
   useEffect(() => { ensureSession(id).then(row => setSession({ row }), error => setSession({ error: errorText(error) })); }, [id]);
@@ -135,7 +139,7 @@ export function AgentEditor({ draft, builtin, fixed, workspaces, change, reload,
     {moved && <section className="agents-notice" aria-label="在用的内容换过了">
       <span role="status">开始编辑以后，在用的内容换过了。</span>
       <div>
-        <Button size="small" disabled={busy || saving.busy} onClick={onRestart}>重新编辑</Button>
+        <Button size="small" disabled={busy || saving.busy} onClick={() => onRestart(writesDone)}>重新编辑</Button>
         <Button size="small" busy={saving.busy} disabled={unready} onClick={() => save(true)}>仍然保存</Button>
       </div>
     </section>}

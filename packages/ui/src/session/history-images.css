@@ -8,6 +8,7 @@
   list-style: none;
 }
 .session-message[data-role='user'] > .history-images { justify-content: flex-end; max-width: 85%; }
+.session-message[data-role='user'] > .history-images:has(+ .session-message-body) { margin: 0 0 4px; }
 .history-images > li { min-width: 0; max-width: 100%; }
 .history-images .history-image.image-zoom-trigger,
 .history-images .history-image.image-zoom-trigger:hover { background: none; }

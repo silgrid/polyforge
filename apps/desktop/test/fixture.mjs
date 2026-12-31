@@ -35,6 +35,7 @@ const builtinAgents = [
 ];
 
 const agentText = ({ note, prompt, opening, openings }) => ({ note, prompt, ...(opening && { opening }), ...(openings && { openings }) });
+const sameAgentText = (one, other) => isDeepStrictEqual(agentText(one), agentText(other));
 const withAgentText = ({ opening: _opening, openings: _openings, ...row }, text) => ({ ...row, ...agentText(text) });
 const agentTextChanges = (before, after) => {
   const parts = ({ note, prompt, opening, openings }) => ({ note, opening, ...openings, prompt });
@@ -479,7 +480,6 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     agentSerial = 0;
     hostHandover = { auto: true, messages: 1800, megabytes: 300, ...options.hostHandover };
     agentDrafts = structuredClone(options.agentDrafts ?? []).map(row => ({ name: '', note: '', prompt: '', ...row }));
-    for (const draft of agentDrafts) draft.base = agents.find(row => row.id === draft.id);
     reject = options.reject ?? false;
     deleteRefusals = options.deleteRefusals ?? 0;
     background = new Map();
@@ -745,9 +745,18 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     return [agentsReply()];
   }
   function agentVersions(id) {
-    const { versions, official, seen } = agentHistories.get(id), names = versionNames(versions), present = agents.find(row => row.id === id);
-    return { versions: versions.map((row, index) => ({ version: names[index], at: row.at, text: agentText(row), changes: official ? agentTextChanges(official, row) : agentTextChanges(row, present) })),
-      ...(official && { official: { at: official.at, text: agentText(official) } }), ...(seen && { news: agentTextChanges(seen, official) }) };
+    const { versions, official, seen } = agentHistories.get(id);
+    const names = versionNames(versions);
+    const present = agents.find(row => row.id === id);
+    const listed = versions.map((row, index) => {
+      const changes = official ? agentTextChanges(official, row) : agentTextChanges(row, present);
+      return { version: names[index], at: row.at, text: agentText(row), changes };
+    });
+    return {
+      versions: listed,
+      ...(official && { official: { at: official.at, text: agentText(official) } }),
+      ...(seen && { news: agentTextChanges(seen, official) }),
+    };
   }
   /** Each place of an agent on duty points at one session, and through those it was handed over to. */
   const dutyPlace = (agent, cwd) => `${agent} ${matchSpace(cwd) ?? workspaceRoot}`;
@@ -804,13 +813,20 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     return { ...row, ...(opening?.trim() && { opening }), ...(written.length && { openings: Object.fromEntries(written) }) };
   };
   const draftSession = id => [...rows.values()].find(row => row.draft === id && !row.archived);
+  function draftStanding(content, base, saved, version) {
+    if (sameAgentText(content, saved) || (base && sameAgentText(content, base))) {
+      return isDeepStrictEqual(withAgentText(content, saved), saved) ? { untouched: true } : {};
+    }
+    const began = base && base.version === version && sameAgentText(base, saved);
+    return began ? {} : { moved: true };
+  }
   function draftView(draft) {
     const { fresh, problem, base, ...content } = draft;
-    const { builtin: _builtin, version, news: _news, fixed: _fixed, ...saved } = agents.find(row => row.id === draft.id) ?? { id: draft.id, name: '', note: '', prompt: '' };
+    const agent = agents.find(row => row.id === draft.id);
+    const { builtin: _builtin, version, news: _news, fixed: _fixed, ...saved } = agent ?? { id: draft.id, name: '', note: '', prompt: '' };
     if (problem) return { ...saved, name: saved.name || '未命名', prompt: draft.prompt, ...(fresh && { fresh }), problem };
-    const written = agentText(content), kept = [saved, base ?? saved].some(row => isDeepStrictEqual(agentText(row), written));
-    return { ...content, ...(fresh && { fresh }), ...(kept && isDeepStrictEqual(withAgentText(content, saved), saved) && { untouched: true }),
-      ...(!kept && base && base.version !== version && { moved: true }) };
+    const { untouched, moved } = draftStanding(content, base, saved, version);
+    return { ...content, ...(fresh && { fresh }), ...(untouched && { untouched }), ...(agent && moved && { moved }) };
   }
   const agentsReply = saved => ({ agents, drafts: agentDrafts.map(draftView), handover: hostHandover, ...(saved && { saved }) });
   function changeDraft(input) {
@@ -846,16 +862,22 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     if (!content.name.trim()) return [{ error: '名字须为一行文字，1 到 60 个字。' }, 400];
     if (!content.prompt.trim()) return [{ error: '提示词须有 1 到 20000 个字。' }, 400];
     if (draftView(agentDrafts[at]).moved && !input.anyway) return [{ error: '开始编辑以后，在用的内容换过了，没有保存。' }, 409];
-    const place = agents.findIndex(row => row.id === content.id), saved = agents[place], was = saved?.onDuty;
-    const made = { ...content, name: content.name.trim(), note: content.note.trim(), builtin: saved?.builtin ?? false, ...(saved?.fixed && { fixed: saved.fixed }) }, text = agentText(made);
+    const place = agents.findIndex(row => row.id === content.id);
+    const saved = agents[place];
+    const was = saved?.onDuty;
+    const made = {
+      ...content, name: content.name.trim(), note: content.note.trim(), builtin: saved?.builtin ?? false,
+      ...(saved?.fixed && { fixed: saved.fixed }),
+    };
     if (saved) agents[place] = withAgentText({ ...made, ...(saved.version && { version: saved.version }), ...(saved.news && { news: true }) }, saved);
     else {
       agents.push(made);
       rememberAgent(made, { versions: [{ at: agentSavedAt }] });
     }
-    if (saved && ![saved, base].some(row => isDeepStrictEqual(agentText(row), text))) {
+    const textKept = saved && (sameAgentText(made, saved) || (base && sameAgentText(made, base)));
+    if (saved && !textKept) {
       const { versions } = agentHistories.get(made.id);
-      versions.push({ at: agentSavedAt, ...text });
+      versions.push({ at: agentSavedAt, ...agentText(made) });
       switchAgent(made.id, versionNames(versions).at(-1));
     }
     if (made.onDuty !== was) takeDuty(made.id);
@@ -1245,6 +1267,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
         }
         if (input.history) {
           rows.get(input.id).context.push(input.history);
+          if (input.lastReply) rows.get(input.id).lastReply = input.lastReply;
           if (input.event?.type === 'message_end') input.event.message = input.history;
         }
         if (input.event?.type === 'agent_start') {
@@ -1642,7 +1665,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
           }
           if (part === 'transcript' && method === 'GET' && item.transcript) {
             return json(response, { agentId: taskId, subagentType: item.transcript.subagentType,
-              context: { messages: item.transcript.messages, hasMore: false } });
+              context: { lastReply: item.transcript.lastReply, messages: item.transcript.messages, hasMore: false } });
           }
           return json(response, { error: 'Unsupported fixture background endpoint' }, 404);
         }
@@ -1740,7 +1763,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
           if (resource === 'context' && row.older && new URL(request.url, 'http://localhost').searchParams.get('before') === oldestEntryId) {
             return json(response, { before: oldestEntryId, context: { messages: row.older, entryIds: row.older.map((_, at) => at ? `fixture-older-${at}` : 'fixture-older'), hasMore: false } });
           }
-          return json(response, { sessionId: id, context: {
+          return json(response, { sessionId: id, lastReply: row.lastReply, context: {
             messages: row.context, entryIds: row.context.map((_, index) => `entry-${index}`), hasMore: Boolean(row.older), oldestEntryId,
           } });
         }

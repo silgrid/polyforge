@@ -529,7 +529,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     const watch = new MutationObserver(() => { if (document.activeElement !== opener || reach()) watch.disconnect(); });
     watch.observe(slot, { childList: true, subtree: true });
     return () => watch.disconnect();
-  }, [panel]);
+  }, [panel, jobsRevision]);
 
   useEffect(() => { if (filesVisible) setKeptFiles(filesKey); }, [filesVisible, filesKey]);
 
@@ -678,6 +678,10 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
       closePanel();
       return;
     }
+    openPanel(which);
+  }
+
+  function openPanel(which: SidePanel) {
     if (which === 'jobs' || which === 'queue') setJobsRevision(revision => revision + 1);
     focusPanel.current = which;
     setPanel(which);
@@ -864,7 +868,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     groupLabel: (row: Session) => groupLabel(row, registered), placeLabel: (row: Session) => placeLabel(row, registered), narrow, erasingRunning, keptWorktrees, currentDirectory, dataScope, dataConnectionAction,
     addWorkspaceAction, dataBlocked, teamUnreadLabel, jobLabels, filesVisible, filePlaces, fileRoots, filesKey,
     openInFiles, referenceTarget, openWorkItem, findTicket, showWorkItem, sessionRefs, openTask, pickable,
-    updateSessionComposer, moveDraft, openHostDialog, signIn, addedWorkspace, contextCwd, closeMobileNav, setPanel, togglePanel, closePanel,
+    updateSessionComposer, moveDraft, openHostDialog, signIn, addedWorkspace, contextCwd, closeMobileNav, setPanel, openPanel, togglePanel, closePanel,
     previewOrigin, resizeSidebar, configure, closeConnect, readList, eraseSession, recordFork, forkFrom, handOver, continueSession,
     switchHarness, dispatchFromPanes, closing, closeBlank };
 }

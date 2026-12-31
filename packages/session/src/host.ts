@@ -292,6 +292,10 @@ export class SessionHost {
     return { commands };
   }
 
+  get runningPicks(): HarnessPicks | undefined {
+    return this.turn && this.slot?.runtime?.options?.();
+  }
+
   private optionsSnapshot() {
     const { busy: _busy, ...runtime } = this.slot?.runtime?.options?.() ?? {};
     return { requested: this.session.requested ?? {}, runtime, locked: this.held };
