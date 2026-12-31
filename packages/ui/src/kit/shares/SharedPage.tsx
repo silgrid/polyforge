@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { errorText, hasNews, installedAs, onlineMark } from '@polyforge/contract';
-import type { ShareContentByKind, ShareKind, ShareMark, ShareOrigin, ShareRow } from '@polyforge/contract';
+import type { ShareContentByKind, ShareHubStatus, ShareKind, ShareMark, ShareOrigin, ShareRow } from '@polyforge/contract';
 import { dateMinute } from '../format.ts';
 import { usePhone } from '../mobile-shell.ts';
 import { useScopedRead } from '../after-outage.ts';
@@ -19,6 +19,14 @@ export type ShareLocalItem = {
   origin?: ShareOrigin;
   shared?: ShareMark[];
 };
+
+function HubIssues({ hubs }: { hubs: readonly ShareHubStatus[] }) {
+  return <div className="share-hub-issues" role="status">
+    {hubs.map(hub => <p key={hub.hub}>
+      {hub.old ? `AIHub ${hub.hub} 还没升级到能公开的版本。` : `读不到 AIHub ${hub.hub}：${hub.error}`}
+    </p>)}
+  </div>;
+}
 
 export function SharedPage<K extends ShareKind>({
   kind,
@@ -131,11 +139,7 @@ export function SharedPage<K extends ShareKind>({
     : undefined;
 
   return <>
-    {hubIssues.length > 0 && <div className="share-hub-issues" role="status">
-      {hubIssues.map(hub => <p key={hub.hub}>
-        {hub.old ? `AIHub ${hub.hub} 还没升级到能公开的版本。` : `读不到 AIHub ${hub.hub}：${hub.error}`}
-      </p>)}
-    </div>}
+    {hubIssues.length > 0 && <HubIssues hubs={hubIssues} />}
     {error && <div className="agents-error">
       <ErrorDetail className="desktop-form-error">{error}</ErrorDetail>
       <Button size="small" onClick={reload}>重试</Button>
