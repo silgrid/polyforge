@@ -240,7 +240,9 @@ test('hub states: built-in only, old hub, and unreachable hub keep local list wo
   await expect(agentHistory(page).getByRole('button', { name: '公开', exact: true })).toHaveCount(0);
   await tab(page, 'AIHub 公开').click();
   await expect(agentMain(page)).toContainText('要先连接一个和队友共用的 AIHub');
-  await expect(agentMain(page).getByRole('button', { name: '去设置', exact: true })).toBeVisible();
+  await agentMain(page).getByRole('button', { name: '去设置', exact: true }).click();
+  await expect(page.locator('[data-settings-page]')).toHaveAttribute('data-settings-page', 'cells');
+  await page.keyboard.press('Escape');
 
   await page.request.post('/__fixture/shares', {
     data: {

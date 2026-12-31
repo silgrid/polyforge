@@ -437,7 +437,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
         </div>}
         {workflowsOpen && <div className="shell-center-page">
           <WorkflowPage key={connection?.key} blocked={dataBlocked} lanes={pageLanes} registerUnsaved={registerRefreshParticipant}
-            workspaces={scopeWorkspaces} configure={dataConnectionAction}
+            workspaces={scopeWorkspaces} configure={dataConnectionAction} onOpenHubs={() => openSettings('cells')}
             runs={{ status: workLabels.workStatus, onOpen: openRun, onQueue: () => openPanel('queue') }}
             ensureSession={connection ? request => call(transport, 'ensureWorkflowSession', { key: connection.key, ...request }) : undefined}
             settings={{ readProjects, settingsOpen: Boolean(settings), catalogs: workstationSettings.harnessCatalogs,
@@ -452,7 +452,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
         {agentsOpen && <div className="shell-center-page">
           {agentsClient ? <AgentsPage key={connection?.key} icon={Icon} client={agentsClient} workspaces={registered}
             harnessCatalogs={workstationSettings.harnessCatalogs} sessionDefaults={sessionDefaults.harnessDefaults}
-            publicSessions={workstationSettings.publicSessions === true}
+            publicSessions={workstationSettings.publicSessions === true} onOpenHubs={() => openSettings('cells')}
             sessions={{ rows: all, running: connection?.list.running ?? [], activity, renderRow: (row, summary, describedBy) => <ListedSession state={state} row={row} summary={summary} describedBy={describedBy} />,
               onOpen: openSession, onStop: async row => { await call(transport, 'stop', { key: connection!.key, id: row.id }); await readList(connection!.key); }, handOver }}
             sessionShare={clientState.workflowSessionShare} onSessionShare={share => clientStore.update({ workflowSessionShare: share })}
@@ -465,7 +465,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
               {dataBlocked}</EmptyState>}
         </div>}
         {skillsOpen && <div className="shell-center-page">
-          {connection ? <SkillsPage key={connection.key} icon={Icon}
+          {connection ? <SkillsPage key={connection.key} icon={Icon} onOpenHubs={() => openSettings('cells')}
             sessionShare={clientState.workflowSessionShare} onSessionShare={share => clientStore.update({ workflowSessionShare: share })}
             ensureSession={skill => call(transport, 'skillDraftSession', { key: connection.key, skill })}
             renderSession={(session, { onBusy, onChanged, onBeforeSend, reopen }) => <EditingSessionSlot title="技能编辑会话" {...editingProps(connection, session, reopen)}

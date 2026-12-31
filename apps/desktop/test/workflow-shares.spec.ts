@@ -178,5 +178,7 @@ test('workflow upstream news and hub degradation states', async ({ page }) => {
   await tab(page, '本机').click();
   await tab(page, 'AIHub 公开').click();
   await expect(main(page)).toContainText('要先连接一个和队友共用的 AIHub');
-  await expect(main(page).getByRole('button', { name: '去设置', exact: true })).toBeVisible();
+  await main(page).getByRole('button', { name: '去设置', exact: true }).click();
+  await expect(page.locator('[data-settings-page]')).toHaveAttribute('data-settings-page', 'cells');
+  await page.keyboard.press('Escape');
 });

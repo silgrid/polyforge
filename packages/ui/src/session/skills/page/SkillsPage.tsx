@@ -28,7 +28,7 @@ function SkillTags({ skill, shareRows }: { skill: Skill; shareRows: readonly Sha
   </>;
 }
 
-export function SkillsPage({ icon: Icon, ...session }: DraftEditorHost & { icon: ComponentType<{ name: 'search' }> }) {
+export function SkillsPage({ icon: Icon, onOpenHubs, ...session }: DraftEditorHost & { icon: ComponentType<{ name: 'search' }>; onOpenHubs: () => void }) {
   const { skills, drafts, error, change, reload, latestDraft } = useSkills();
   const shares = useShares('skill');
   const page = useRef<HTMLElement>(null);
@@ -110,7 +110,7 @@ export function SkillsPage({ icon: Icon, ...session }: DraftEditorHost & { icon:
         { id: 'local', label: '本机', count: skills.length },
         { id: 'hub', label: 'AIHub 公开', count: shares.hubs.length ? shares.rows.length : undefined },
       ]} />
-      {tab === 'hub' ? <SharedPage kind="skill" shares={shares} localItems={skills}
+      {tab === 'hub' ? <SharedPage kind="skill" shares={shares} onOpenSettings={onOpenHubs} localItems={skills}
         onInstalled={() => reload()}
         onGoLocal={id => {
           setTab('local');

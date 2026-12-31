@@ -25,7 +25,7 @@ function startModels(read: LaneRead, hostModels?: readonly string[]) {
 }
 
 export function WorkflowPage({ lanes, workspaces, blocked, registerUnsaved, ensureSession, renderSession, addToDraft, sessionShare, onSessionShare, settings,
-  configure, runs }: Pick<ScopeActions, 'configure'> & {
+  configure, runs, onOpenHubs }: Pick<ScopeActions, 'configure'> & {
   runs?: Omit<RunsPort, 'workspaces'>;
   lanes: LaneClient; workspaces: ScopeWorkspaces; blocked?: string;
   registerUnsaved: RegisterUnsaved;
@@ -33,6 +33,7 @@ export function WorkflowPage({ lanes, workspaces, blocked, registerUnsaved, ensu
   addToDraft?: (sessionId: string, text: string) => void;
   sessionShare?: number; onSessionShare?: (share: number) => void;
   settings: OwnSettings;
+  onOpenHubs: () => void;
 }) {
   const scope = useScope(undefined, 'pair', workspaces);
   const client = blocked ? undefined : lanes;
@@ -321,7 +322,7 @@ export function WorkflowPage({ lanes, workspaces, blocked, registerUnsaved, ensu
               { id: 'local', label: '本机', count: list.entries.length },
               { id: 'hub', label: 'AIHub 公开', count: shares.hubs.length ? shares.rows.length : undefined },
             ]} />}
-            {tab === 'hub' ? <SharedPage kind="workflow" shares={shares}
+            {tab === 'hub' ? <SharedPage kind="workflow" shares={shares} onOpenSettings={onOpenHubs}
               localItems={list.entries.map(entry => ({ id: entry.name, name: entry.name, origin: entry.origin, shared: entry.shared }))}
               onInstalled={() => reload()}
               onGoLocal={id => {

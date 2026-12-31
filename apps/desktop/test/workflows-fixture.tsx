@@ -51,7 +51,7 @@ function Fixture() {
     <div className="shell-rail"><div className="shell-brand">Polyforge</div></div>
     <header className="shell-topbar"><span>本机</span></header>
     <div className="shell-main"><div className="shell-center"><div className="shell-center-page">
-      <WorkflowPage lanes={pageLanes} registerUnsaved={registerRefreshParticipant} workspaces={workspaces} blocked={query.get('blocked') ?? undefined}
+      <WorkflowPage onOpenHubs={() => {}} lanes={pageLanes} registerUnsaved={registerRefreshParticipant} workspaces={workspaces} blocked={query.get('blocked') ?? undefined}
         settings={{ catalogs: undefined, readProjects: async () => ({ cells: [] }) }}
         ensureSession={async request => {
           ensureCalls.push(request);

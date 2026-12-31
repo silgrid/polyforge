@@ -31,7 +31,7 @@ function statusTags(row: Agent, shareRows: readonly ShareRow[]) {
   </>;
 }
 
-export function AgentsPage({ client, icon: Icon, onStart, onTalk, asked, onAsked, sessions, ensureSession, renderSession, sessionShare, onSessionShare, ...settings }: DraftEditorHost & {
+export function AgentsPage({ client, icon: Icon, onStart, onTalk, asked, onAsked, onOpenHubs, sessions, ensureSession, renderSession, sessionShare, onSessionShare, ...settings }: DraftEditorHost & {
   client: AgentsClient;
   icon: AgentsIcon;
   workspaces: Workspace[];
@@ -43,6 +43,7 @@ export function AgentsPage({ client, icon: Icon, onStart, onTalk, asked, onAsked
   onTalk: () => void;
   asked?: string;
   onAsked: () => void;
+  onOpenHubs: () => void;
 }) {
   const { agents, drafts, handover, timers, error, change, reload, refresh, latestDraft } = useAgents(client);
   const shares = useShares('agent');
@@ -122,7 +123,7 @@ export function AgentsPage({ client, icon: Icon, onStart, onTalk, asked, onAsked
         { id: 'local', label: '本机', count: agents.length },
         { id: 'hub', label: 'AIHub 公开', count: shares.hubs.length ? shares.rows.length : undefined },
       ]} />
-      {tab === 'hub' ? <SharedPage kind="agent" shares={shares} localItems={agents}
+      {tab === 'hub' ? <SharedPage kind="agent" shares={shares} onOpenSettings={onOpenHubs} localItems={agents}
         onInstalled={() => reload()}
         onGoLocal={id => {
           setTab('local');

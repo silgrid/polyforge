@@ -23,11 +23,6 @@ export type ShareLocalItem = {
 const searchIcon = <svg className="shell-icon" aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3"
   strokeLinecap="round"><path d="M11 11l3 3M12 7.4a4.6 4.6 0 1 1-9.2 0 4.6 4.6 0 0 1 9.2 0Z" /></svg>;
 
-function openHostSettings(onOpenSettings?: () => void) {
-  if (onOpenSettings) return onOpenSettings();
-  document.querySelector<HTMLButtonElement>('#session-navigation button[aria-label="设置"]')?.click();
-}
-
 export function SharedPage<K extends ShareKind>({
   kind,
   shares,
@@ -43,7 +38,7 @@ export function SharedPage<K extends ShareKind>({
   renderContent: (content: ShareContentByKind[K], row: ShareRow) => ReactNode;
   onInstalled: (id: string) => void;
   onGoLocal: (id: string) => void;
-  onOpenSettings?: () => void;
+  onOpenSettings: () => void;
 }) {
   const phone = usePhone();
   const label = shareKindLabels[kind];
@@ -120,7 +115,7 @@ export function SharedPage<K extends ShareKind>({
     </div>;
   }
   if (!hubs.length) {
-    return <EmptyState actions={<Button kind="primary" onClick={() => openHostSettings(onOpenSettings)}>去设置</Button>}>
+    return <EmptyState actions={<Button kind="primary" onClick={onOpenSettings}>去设置</Button>}>
       要先连接一个和队友共用的 AIHub。
     </EmptyState>;
   }
