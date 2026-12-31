@@ -6,7 +6,7 @@ import type { Run, Tool } from '../guard/index.ts';
 import { declarations, matches } from './scope.ts';
 import { frozenLane, type Repo } from './snapshot.ts';
 import type { ToolInputs, ToolOptions, ToolPrincipal, ProjectSettings } from './index.ts';
-import { evidence, handoffs, passed } from './records.ts';
+import { evidence, handoffs, passed } from '@polyforge/workflow/host';
 import { checkMerge } from './done.ts';
 import { hardenedRemote } from './remote.ts';
 

@@ -101,7 +101,7 @@ export const answer: AnswerOp<AnswerInput, AnswerResult> = async (ctx, input) =>
   try {
     raw = await answerRoute(ctx, input.wi, { answer_text: input.text, answered_by: who }, ctx.identity.user);
   } catch (e) {
-    if (!ByClaim.has(typedReason(e))) throw e;
+    if (typedReason(e) !== 'WAKE_BY_CLAIM') throw e;
     return continueByClaim(ctx, input, who);
   }
   let ack = decodeLoose(source => decode(protocol.OwnerMessageAck, source), raw);
@@ -121,8 +121,6 @@ export const answer: AnswerOp<AnswerInput, AnswerResult> = async (ctx, input) =>
   }
   return { raw, ack };
 };
-
-const ByClaim = new Set(['WAKE_BY_CLAIM', 'WAKE_CANNOT_START', 'WAKE_CANNOT_START_CONTRACT']);
 
 function typedReason(e: unknown): string {
   const extra = asPfError(e)?.extra;
@@ -225,12 +223,6 @@ export function ownerMessageLine(a: Partial<protocol.OwnerMessageAck>): string {
 
 function wakeLine(wake: string): string {
   switch (wake) {
-    case 'step_blocked':
-      return 'the step that stopped resumes its session with your message';
-    case 'write_failed':
-      return 'its failed hub writes are replayed, then it continues';
-    case 'cleanup_failed':
-      return "the step-end process sweep re-runs and, once it proves clean, the lane continues the way the park's reason says (a kept hand-off settles without re-running the step; a failed dispatch retries)";
     case 'paused':
       return 'the paused step continues in place with your message';
     default:

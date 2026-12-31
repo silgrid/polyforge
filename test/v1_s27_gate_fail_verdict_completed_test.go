@@ -1,4 +1,4 @@
-// carries: internal/common/capsule/capsule.go, packages/execution/src/guard/model.ts, packages/workflow/src/model/run.ts, test/gate_turns.mjs, test/fixtures/butler/fake-pi.mjs
+// carries: internal/common/capsule/capsule.go, packages/execution/src/model/index.ts, packages/workflow/src/model/run.ts, test/gate_turns.mjs, test/fixtures/butler/fake-pi.mjs
 package test
 
 import (

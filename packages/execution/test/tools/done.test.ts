@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { appendFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { LaneHeader } from '@polyforge/contract';
-import type { Evidence } from '../../src/tools/records.ts';
+import type { Evidence } from '@polyforge/workflow/host';
 import { commit, git, save, world } from './world.ts';
 
 const FAST = ['sh', '-c', 'make fast'], FULL = ['sh', '-c', 'make full'];

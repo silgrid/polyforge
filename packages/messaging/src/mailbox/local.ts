@@ -290,6 +290,5 @@ export function createLocal({
     wordOf, local,
     rounds: rounds.list,
     round: rounds.find,
-    status: (actor: LocalActor, id: string) => Promise.resolve(statusFor(normalizeActor(actor, canonical, memberOf), id)),
   };
 }

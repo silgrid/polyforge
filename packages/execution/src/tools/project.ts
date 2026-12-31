@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import type { AihubClient } from '@polyforge/hub';
 import { WrapType } from '@polyforge/memory';
-import { handoffs } from './records.ts';
+import { handoffs } from '@polyforge/workflow/host';
 import { project as replayRun, scriptEnd, startsStep } from '../guard/index.ts';
 import { fileEncodeCheck, EncodeCheckAt } from '../step/stepfollowup.ts';
 import { wrapsUp } from '../station/completion.ts';

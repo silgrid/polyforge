@@ -147,7 +147,6 @@ export function createMailbox({
     ingest: formal.receive,
     recover: delivery.recover,
     takeBack: delivery.takeBack,
-    status: local.status,
     unread: delivery.unread,
     givenBack: delivery.givenBack,
     close: delivery.close,

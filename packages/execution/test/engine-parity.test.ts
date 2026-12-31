@@ -6,9 +6,7 @@ import { join } from 'node:path';
 import { describe, test } from 'node:test';
 import * as engine from '@polyforge/workflow/host';
 import * as check from '../src/tools/check.ts';
-import * as commands from '../src/tools/commands.ts';
 import * as done from '../src/tools/done.ts';
-import * as records from '../src/tools/records.ts';
 import * as snapshot from '../src/tools/snapshot.ts';
 import * as step from '../src/tools/step.ts';
 import { Guard, notTurnMessage, progressMark, runTools, Slots } from '../src/index.ts';
@@ -28,8 +26,6 @@ test('the old entrances run on the engine, not on a copy of it', () => {
     for (const name of names) assert.equal(old[name as never], engine[name as never], name);
   };
   same({ notTurnMessage, progressMark }, 'notTurnMessage', 'progressMark');
-  same(records, ...Object.keys(records));
-  same(commands, 'commands');
   same(step, 'activeStep');
   same(snapshot, 'frozenLane');
   same(done, 'running');

@@ -7,7 +7,6 @@ interface Token {
 	cmdPos: boolean;
 }
 
-const OPS = ["&&", "||", ";;&", ";;", ";&", "|&", "|", ";", "&", "\n"];
 const WRAPPERS = new Set(["command", "builtin", "exec", "env", "nice", "sudo", "timeout"]);
 const RESUMERS = new Set(["do", "then", "else", "elif", "!", "time", "if", "while", "until"]);
 const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;

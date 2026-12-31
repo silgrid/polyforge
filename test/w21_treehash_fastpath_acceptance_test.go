@@ -1,4 +1,4 @@
-// carries: packages/execution/src/guard/*, packages/workflow/src/engine/*, packages/workflow/src/model/run.ts, packages/execution/src/tools/commands.ts, packages/session/src/service/turns.ts, test/fakepi/project.go
+// carries: packages/execution/src/guard/*, packages/workflow/src/engine/*, packages/workflow/src/model/run.ts, packages/session/src/service/turns.ts, test/fakepi/project.go
 package test
 
 import (
