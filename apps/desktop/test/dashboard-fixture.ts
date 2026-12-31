@@ -1,18 +1,18 @@
 import type { Page } from '@playwright/test';
 import type {
   AgentRun,
-  By,
   DashboardIssue,
   DashTicket,
   Harness,
-  Letter,
+  LinkLetter,
+  LinkNode,
   LinksReply,
-  Node,
+  LinkStart,
   QuotaReply,
   QuotaRow,
   RunsReply,
   RunState,
-  Start,
+  StartedBy,
   TaskRun,
   TasksReply,
   TeamLetter,
@@ -21,9 +21,10 @@ import type {
   TicketsReply,
   TicketWork,
   TrailReply,
-  TrailRow,
   TurnRow,
   TurnsReply,
+  UsageReply,
+  UsageRow,
   WorkReply,
 } from '@polyforge/contract';
 
@@ -48,11 +49,13 @@ export type DashboardHubFixture = {
   people: Record<string, string>;
   tickets: DashTicket[];
   teamPeople: TeamReply['people'];
-  teamNodes: Node[];
+  teamNodes: LinkNode[];
   teamStarts: TeamStart[];
   teamLetters: TeamLetter[];
   issue?: DashboardIssue | { reason: 'old' };
 };
+
+export type UsageSample = Omit<UsageRow, 'slot'> & { at: number };
 
 export type DashboardFixture = {
   now: number;
@@ -62,11 +65,13 @@ export type DashboardFixture = {
   turns: TurnRow[];
   accounts: QuotaRow[];
   tasks: TaskRun[];
-  nodes: Node[];
-  starts: Start[];
-  letters: Letter[];
+  nodes: LinkNode[];
+  starts: LinkStart[];
+  letters: LinkLetter[];
   work: TicketWork[];
   trails: Record<string, TrailReply>;
+  usage: UsageSample[];
+  usageSilent: number;
 };
 
 export type DashboardApiRequest = {
@@ -82,8 +87,20 @@ function bucket15m(at: number): number {
 function countByProject<T extends { project?: string }>(items: readonly T[]): Record<string, number> {
   const counts: Record<string, number> = {};
   for (const item of items) {
-    if (!item.project) continue;
-    counts[item.project] = (counts[item.project] ?? 0) + 1;
+    const key = item.project ?? '';
+    counts[key] = (counts[key] ?? 0) + 1;
+  }
+  return counts;
+}
+
+function countTasksByProject(items: readonly TaskRun[]): Record<string, { runs: number; done: number }> {
+  const counts: Record<string, { runs: number; done: number }> = {};
+  for (const item of items) {
+    const key = item.project ?? '';
+    const entry = counts[key] ?? { runs: 0, done: 0 };
+    entry.runs++;
+    if (item.state === 'done') entry.done++;
+    counts[key] = entry;
   }
   return counts;
 }
@@ -95,81 +112,93 @@ function hubIssue(id: string, options: DashboardFixtureOptions): DashboardIssue 
 }
 
 function makeRuns(now: number, since: number): AgentRun[] {
-  const byMainShop: By = { kind: 'session', session: 'm-shop', title: '商城改版' };
-  const byMainOrder: By = { kind: 'session', session: 'm-order', title: '订单提速' };
-  const byMainOps: By = { kind: 'session', session: 'm-ops', title: '日常运维' };
-  const byUser: By = { kind: 'user' };
-  const byDuty: By = { kind: 'timer', timer: 'duty' };
-  const byDeps: By = { kind: 'timer', timer: 'deps' };
+  const byMainShop: StartedBy = { kind: 'session', session: 'm-shop', title: '商城改版' };
+  const byMainOrder: StartedBy = { kind: 'session', session: 'm-order', title: '订单提速' };
+  const byMainOps: StartedBy = { kind: 'session', session: 'm-ops', title: '日常运维' };
+  const byUser: StartedBy = { kind: 'user' };
+  const byDuty: StartedBy = { kind: 'timer', timer: 'duty' };
+  const byDeps: StartedBy = { kind: 'timer', timer: 'deps' };
 
   const row = (
     session: string,
     title: string,
     harness: Harness,
-    by: By,
+    by: StartedBy,
     at: number,
     last: number,
-    state: RunState,
+    state?: RunState,
     extra: Partial<AgentRun> = {},
-  ): AgentRun => ({ session, title, harness, by, at, last, state, ...extra });
+  ): AgentRun => ({
+    session,
+    title,
+    harness,
+    by,
+    at,
+    last,
+    ...(state !== undefined ? { state } : {}),
+    ...extra,
+  });
 
   return [
     row('s-code-live', '结算页支持叠加优惠券', 'claude', byMainShop, now - 34 * MIN, now, 'running', {
-      agent: { id: 'code', name: '写代码' }, model: 'claude-opus-5-5', project: '商城前端', workspace: 'shop-web', worked: 34 * MIN,
+      agent: { id: 'code', name: '写代码' }, model: 'claude-opus-5-5', project: 'team/商城前端', workspace: 'shop-web', worked: 34 * MIN,
     }),
     row('s-code-await', '退款状态同步慢半拍', 'claude', byMainOrder, now - 52 * MIN, now - 12 * MIN, 'awaiting', {
-      agent: { id: 'code', name: '写代码' }, model: 'claude-sonnet-5-5', project: '订单服务', workspace: 'order-api', worked: 40 * MIN,
+      agent: { id: 'code', name: '写代码' }, model: 'claude-sonnet-5-5', project: 'team/订单服务', workspace: 'order-api', worked: 40 * MIN,
     }),
     row('s-bg-ops', '日志归档排查', 'pi', byMainOps, now - 28 * MIN, now - 5 * MIN, 'background', {
-      agent: { id: 'dig', name: '排查问题' }, model: 'glm-5.3', project: '运维脚本', workspace: 'ops-tools', worked: 23 * MIN,
+      agent: { id: 'dig', name: '排查问题' }, model: 'glm-5.3', project: 'team/运维脚本', workspace: 'ops-tools', worked: 23 * MIN,
     }),
     row('s-rev-done', '搜索结果支持拼音匹配', 'codex', byMainShop, now - 2 * HOUR, now - 95 * MIN, 'done', {
-      agent: { id: 'review', name: '代码审查' }, model: 'gpt-5.3-codex', project: '商城前端', workspace: 'shop-web', worked: 25 * MIN,
+      agent: { id: 'review', name: '代码审查' }, model: 'gpt-5.3-codex', project: 'team/商城前端', workspace: 'shop-web', worked: 25 * MIN,
     }),
     row('s-rate-fail', '订单导出改成后台生成', 'claude', byMainOrder, now - 4 * HOUR, now - 236 * MIN, 'failed', {
-      agent: { id: 'code', name: '写代码' }, model: 'claude-opus-5-5', project: '订单服务', workspace: 'order-api', worked: 4 * MIN, why: 'rate',
+      agent: { id: 'code', name: '写代码' }, model: 'claude-opus-5-5', project: 'team/订单服务', workspace: 'order-api', worked: 4 * MIN, why: 'rate',
     }),
     row('s-quota-fail', '商品详情补上空状态', 'codex', byMainShop, now - 6 * HOUR, now - 357 * MIN, 'failed', {
-      agent: { id: 'review', name: '代码审查' }, model: 'gpt-5.3-codex', project: '商城前端', workspace: 'shop-web', worked: 3 * MIN, why: 'quota',
+      agent: { id: 'review', name: '代码审查' }, model: 'gpt-5.3-codex', project: 'team/商城前端', workspace: 'shop-web', worked: 3 * MIN, why: 'quota',
     }),
     row('s-signin-fail', '值班汇总巡检', 'claude', byDuty, now - 1 * DAY + 2 * HOUR, now - 1 * DAY + 2 * HOUR + 2 * MIN, 'failed', {
-      agent: { id: 'duty', name: '值班看护' }, model: 'claude-sonnet-5-5', project: '运维脚本', workspace: 'ops-tools', worked: 2 * MIN, why: 'signin',
+      agent: { id: 'duty', name: '值班看护' }, model: 'claude-sonnet-5-5', project: 'team/运维脚本', workspace: 'ops-tools', worked: 2 * MIN, why: 'signin',
     }),
     row('s-timeout-fail', '依赖巡检升级核对', 'pi', byDeps, now - 2 * DAY, now - 2 * DAY + 35 * MIN, 'failed', {
-      agent: { id: 'deps', name: '依赖巡检' }, model: 'glm-5.3', project: '商城前端', workspace: 'shop-web', worked: 35 * MIN, why: 'timeout',
+      agent: { id: 'deps', name: '依赖巡检' }, model: 'glm-5.3', project: 'team/商城前端', workspace: 'shop-web', worked: 35 * MIN, why: 'timeout',
     }),
     row('s-other-fail', '会员码打开太慢', 'antigravity', byUser, now - 3 * DAY, now - 3 * DAY + 9 * MIN, 'failed', {
-      agent: { id: 'dig', name: '排查问题' }, model: 'gemini-3-pro', project: '会员小程序', workspace: 'member-mini', worked: 9 * MIN, why: 'other',
+      agent: { id: 'dig', name: '排查问题' }, model: 'gemini-3-pro', project: 'out/会员小程序', workspace: 'member-mini', worked: 9 * MIN, why: 'other',
     }),
     row('s-stopped', '购物车支持键盘操作', 'antigravity', byMainShop, now - 1 * DAY - 3 * HOUR, now - 1 * DAY - 165 * MIN, 'stopped', {
-      agent: { id: 'look', name: '界面走查' }, model: 'gemini-3-pro', project: '商城前端', workspace: 'shop-web', worked: 15 * MIN,
+      agent: { id: 'look', name: '界面走查' }, model: 'gemini-3-pro', project: 'team/商城前端', workspace: 'shop-web', worked: 15 * MIN,
     }),
     row('s-broken', '备份失败时自动重试', 'pi', byMainOps, now - 2 * DAY - 4 * HOUR, now - 2 * DAY - 4 * HOUR, 'broken', {
-      agent: { id: 'plan', name: '审方案' }, model: 'glm-5.3', project: '运维脚本', workspace: 'ops-tools',
+      agent: { id: 'plan', name: '审方案' }, model: 'glm-5.3', project: 'team/运维脚本', workspace: 'ops-tools',
     }),
     row('s-adhoc', '临时开的 Codex', 'codex', byMainShop, now - 5 * HOUR, now - 280 * MIN, 'done', {
-      model: 'gpt-5.3-codex', project: '商城前端', workspace: 'shop-web', worked: 20 * MIN,
+      model: 'gpt-5.3-codex', project: 'team/商城前端', workspace: 'shop-web', worked: 20 * MIN,
     }),
     row('s-noproject', '跨项目排查', 'claude', byUser, now - 7 * HOUR, now - 405 * MIN, 'done', {
       agent: { id: 'dig', name: '排查问题' }, model: 'claude-opus-5-5', worked: 15 * MIN,
     }),
     row('s-gone', '已删的会话', 'codex', byMainOrder, now - 4 * DAY, now - 4 * DAY + 18 * MIN, 'done', {
-      agent: { id: 'review', name: '代码审查' }, project: '订单服务', worked: 18 * MIN, gone: true,
+      agent: { id: 'review', name: '代码审查' }, project: 'team/订单服务', worked: 18 * MIN, gone: true,
     }),
-    row('s-pre-record', '收货地址改成分批加载', 'claude', byMainShop, since - 3 * DAY, since - 3 * DAY + 30 * MIN, 'done', {
-      agent: { id: 'code', name: '写代码' }, project: '商城前端', workspace: 'shop-web',
+    row('s-pre-record', '收货地址改成分批加载', 'claude', byMainShop, since - 3 * DAY, since - 3 * DAY + 30 * MIN, undefined, {
+      agent: { id: 'code', name: '写代码' }, project: 'team/商城前端', workspace: 'shop-web',
     }),
     row('s-overnight', '订单导出长跑', 'claude', byMainOrder, now - 20 * HOUR, now, 'running', {
-      agent: { id: 'code', name: '写代码' }, model: 'claude-opus-5-5', project: '订单服务', workspace: 'order-api', worked: 110 * MIN,
+      agent: { id: 'code', name: '写代码' }, model: 'claude-opus-5-5', project: 'team/订单服务', workspace: 'order-api', worked: 110 * MIN,
     }),
-    row('s-old-review', '早期支付回调审查', 'codex', byMainOrder, now - 36 * DAY, now - 36 * DAY + 14 * MIN, 'done', {
-      agent: { id: 'review', name: '代码审查' }, project: '订单服务', workspace: 'order-api',
+    row('s-old-review', '早期支付回调审查', 'codex', byMainOrder, now - 36 * DAY, now - 36 * DAY + 14 * MIN, undefined, {
+      agent: { id: 'review', name: '代码审查' }, project: 'team/订单服务', workspace: 'order-api',
     }),
-    row('s-before-shop', '上月结算页改版', 'claude', byMainShop, now - 38 * DAY, now - 38 * DAY + 40 * MIN, 'done', {
-      agent: { id: 'code', name: '写代码' }, project: '商城前端', workspace: 'shop-web',
+    row('s-before-shop', '上月结算页改版', 'claude', byMainShop, now - 38 * DAY, now - 38 * DAY + 40 * MIN, undefined, {
+      agent: { id: 'code', name: '写代码' }, project: 'team/商城前端', workspace: 'shop-web',
+    }),
+    row('s-before-noproject', '上月跨仓排查', 'pi', byUser, now - 40 * DAY, now - 40 * DAY + 15 * MIN, undefined, {
+      agent: { id: 'dig', name: '排查问题' },
     }),
     row('s-notes', '笔记标签页整理', 'pi', byUser, now - 1 * DAY - 1 * HOUR, now - 1 * DAY - 45 * MIN, 'done', {
-      agent: { id: 'weekly', name: '周报整理' }, model: 'glm-5.3', project: '个人笔记', workspace: 'notes', worked: 15 * MIN,
+      agent: { id: 'weekly', name: '周报整理' }, model: 'glm-5.3', project: 'own/个人笔记', workspace: 'notes', worked: 15 * MIN,
     }),
   ];
 }
@@ -252,7 +281,7 @@ function makeTasks(now: number, failingTimer: boolean): TaskRun[] {
       kind: 'workflow',
       def: 'release',
       name: '发版检查',
-      project: '运维脚本',
+      project: 'team/运维脚本',
       at: now - 24 * MIN,
       state: 'running',
       steps: [
@@ -268,7 +297,7 @@ function makeTasks(now: number, failingTimer: boolean): TaskRun[] {
       kind: 'timer',
       def: 'deps',
       name: '依赖巡检',
-      project: '商城前端',
+      project: 'team/商城前端',
       at: now - 5 * HOUR,
       state: 'waiting',
       steps: [
@@ -282,7 +311,7 @@ function makeTasks(now: number, failingTimer: boolean): TaskRun[] {
       kind: 'workflow',
       def: 'night',
       name: '夜间回归',
-      project: '运维脚本',
+      project: 'team/运维脚本',
       at: now - 12 * HOUR,
       end: now - 11 * HOUR,
       state: 'done',
@@ -299,7 +328,7 @@ function makeTasks(now: number, failingTimer: boolean): TaskRun[] {
       kind: 'workflow',
       def: 'shots',
       name: '多端截图比对',
-      project: '移动端',
+      project: 'team/移动端',
       at: now - 1 * DAY - 2 * HOUR,
       end: now - 1 * DAY - 102 * MIN,
       state: 'stopped',
@@ -313,7 +342,7 @@ function makeTasks(now: number, failingTimer: boolean): TaskRun[] {
       kind: 'timer',
       def: 'slow',
       name: '慢查询巡检',
-      project: '订单服务',
+      project: 'team/订单服务',
       at: now - 2 * DAY - 3 * HOUR,
       state: 'broken',
     },
@@ -322,7 +351,7 @@ function makeTasks(now: number, failingTimer: boolean): TaskRun[] {
       kind: 'timer',
       def: 'deps',
       name: '依赖巡检',
-      project: '商城前端',
+      project: 'team/商城前端',
       at: now - 2 * DAY,
       end: now - 2 * DAY + 35 * MIN,
       state: 'failed',
@@ -334,7 +363,7 @@ function makeTasks(now: number, failingTimer: boolean): TaskRun[] {
       kind: 'timer',
       def: 'slow',
       name: '慢查询巡检',
-      project: '订单服务',
+      project: 'team/订单服务',
       at: now - 3 * DAY,
       end: now - 3 * DAY + 6 * MIN,
       state: 'failed',
@@ -345,10 +374,20 @@ function makeTasks(now: number, failingTimer: boolean): TaskRun[] {
       kind: 'workflow',
       def: 'night',
       name: '夜间回归',
-      project: '运维脚本',
+      project: 'team/运维脚本',
       at: now - 35 * DAY,
       end: now - 35 * DAY + 45 * MIN,
       state: 'done',
+    },
+    {
+      id: 'k-before-noproject',
+      kind: 'workflow',
+      def: 'release',
+      name: '发版检查',
+      at: now - 36 * DAY,
+      end: now - 36 * DAY + 20 * MIN,
+      state: 'failed',
+      why: 'other',
     },
   ];
 
@@ -360,7 +399,7 @@ function makeTasks(now: number, failingTimer: boolean): TaskRun[] {
       kind: 'timer',
       def: 'duty',
       name: '值班汇总',
-      project: '运维脚本',
+      project: 'team/运维脚本',
       at,
       end: at + (failed ? 2 : 8) * MIN,
       state: failed ? 'failed' : 'done',
@@ -371,8 +410,8 @@ function makeTasks(now: number, failingTimer: boolean): TaskRun[] {
   return tasks.sort((a, b) => b.at - a.at);
 }
 
-function makeLinks(now: number): { nodes: Node[]; starts: Start[]; letters: Letter[] } {
-  const nodes: Node[] = [
+function makeLinks(now: number): { nodes: LinkNode[]; starts: LinkStart[]; letters: LinkLetter[] } {
+  const nodes: LinkNode[] = [
     { id: 'u:me', kind: 'person', name: '你' },
     { id: 't:duty', kind: 'timer', name: '值班汇总' },
     { id: 's:m-shop', kind: 'session', name: '商城改版', harness: 'claude' },
@@ -383,17 +422,17 @@ function makeLinks(now: number): { nodes: Node[]; starts: Start[]; letters: Lett
     { id: 'a:dig', kind: 'agent', name: '排查问题', harness: 'pi' },
     { id: 'a:duty', kind: 'agent', name: '值班看护', harness: 'claude' },
   ];
-  const starts: Start[] = [
-    { from: 's:m-shop', to: 'a:code', session: 's-code-live', at: now - 34 * MIN, project: '商城前端', live: true },
-    { from: 's:m-order', to: 'a:code', session: 's-code-await', at: now - 52 * MIN, project: '订单服务', live: true },
-    { from: 's:m-ops', to: 'a:dig', session: 's-bg-ops', at: now - 28 * MIN, project: '运维脚本', live: true },
-    { from: 's:m-shop', to: 'a:review', session: 's-rev-done', at: now - 2 * HOUR, project: '商城前端' },
-    { from: 't:duty', to: 'a:duty', session: 's-signin-fail', at: now - 1 * DAY + 2 * HOUR, project: '运维脚本' },
+  const starts: LinkStart[] = [
+    { from: 's:m-shop', to: 'a:code', session: 's-code-live', at: now - 34 * MIN, project: 'team/商城前端', live: true },
+    { from: 's:m-order', to: 'a:code', session: 's-code-await', at: now - 52 * MIN, project: 'team/订单服务', live: true },
+    { from: 's:m-ops', to: 'a:dig', session: 's-bg-ops', at: now - 28 * MIN, project: 'team/运维脚本', live: true },
+    { from: 's:m-shop', to: 'a:review', session: 's-rev-done', at: now - 2 * HOUR, project: 'team/商城前端' },
+    { from: 't:duty', to: 'a:duty', session: 's-signin-fail', at: now - 1 * DAY + 2 * HOUR, project: 'team/运维脚本' },
     { from: 'u:me', to: 'a:dig', session: 's-noproject', at: now - 7 * HOUR },
   ];
-  const letters: Letter[] = [
-    { from: 's:m-shop', to: 's:m-order', at: now - 15 * MIN, session: 'm-shop', project: '商城前端', wi: 'wi_501' },
-    { from: 's:m-order', to: 's:m-ops', at: now - 3 * HOUR, session: 'm-order', project: '订单服务' },
+  const letters: LinkLetter[] = [
+    { from: 's:m-shop', to: 's:m-order', at: now - 15 * MIN, session: 'm-shop', project: 'team/商城前端', wi: 'wi_501' },
+    { from: 's:m-order', to: 's:m-ops', at: now - 3 * HOUR, session: 'm-order', project: 'team/订单服务' },
   ];
   return { nodes, starts, letters };
 }
@@ -459,7 +498,7 @@ function makeTeamHub(now: number, since: number, options: DashboardFixtureOption
     { id: 'yuan', name: '阿远' },
     { id: 'qiao', name: '南乔', since, busy: 0 },
   ];
-  const teamNodes: Node[] = [
+  const teamNodes: LinkNode[] = [
     { id: 'p:me', kind: 'person', name: '你' },
     { id: 'p:lin', kind: 'person', name: '林川' },
     { id: 'p:he', kind: 'person', name: '小禾' },
@@ -567,8 +606,8 @@ function makeWorkAndTrails(now: number): { work: TicketWork[]; trails: Record<st
       rounds: 2,
       returned: 1,
       sessions: [
-        { session: 's-code-live', name: '写代码', harness: 'claude', step: '写代码', live: true },
-        { session: 's-rev-done', name: '代码审查', harness: 'codex', step: '审查' },
+        { session: 's-code-live', name: '写代码', harness: 'claude', at: now - 110 * MIN, step: '写代码', live: true },
+        { session: 's-rev-done', name: '代码审查', harness: 'codex', at: now - 65 * MIN, step: '审查' },
       ],
     },
     {
@@ -584,7 +623,7 @@ function makeWorkAndTrails(now: number): { work: TicketWork[]; trails: Record<st
       rounds: 3,
       returned: 1,
       sessions: [
-        { session: 's-overnight', name: '写代码', harness: 'claude', step: '写代码', live: true },
+        { session: 's-overnight', name: '写代码', harness: 'claude', at: now - 26 * HOUR, step: '写代码', live: true },
       ],
     },
     {
@@ -595,7 +634,7 @@ function makeWorkAndTrails(now: number): { work: TicketWork[]; trails: Record<st
       rounds: 1,
       returned: 0,
       sessions: [
-        { session: 's-rev-done', name: '代码审查', harness: 'codex' },
+        { session: 's-rev-done', name: '代码审查', harness: 'codex', at: now - 24 * HOUR },
       ],
     },
   ];
@@ -632,6 +671,116 @@ function makeWorkAndTrails(now: number): { work: TicketWork[]; trails: Record<st
   return { work, trails };
 }
 
+function makeUsage(now: number): UsageSample[] {
+  return [
+    {
+      at: now - 2 * HOUR,
+      session: 'm-shop',
+      title: '商城改版',
+      harness: 'claude',
+      model: 'claude-opus-5-5',
+      kind: 'main',
+      project: 'team/商城前端',
+      turns: 4,
+      input: 42_000,
+      output: 9_800,
+      cacheRead: 310_000,
+      cacheWrite: 24_000,
+    },
+    {
+      at: now - 3 * HOUR,
+      session: 's-rev-done',
+      title: '搜索结果支持拼音匹配',
+      harness: 'codex',
+      model: 'gpt-5.3-codex',
+      agent: { id: 'review', name: '代码审查' },
+      kind: 'agent',
+      project: 'team/商城前端',
+      turns: 2,
+      input: 18_500,
+      output: 4_100,
+      cacheRead: 95_000,
+      cacheWrite: 8_200,
+    },
+    {
+      at: now - 5 * HOUR,
+      session: 's-adhoc',
+      title: '临时开的 Codex',
+      harness: 'codex',
+      model: 'gpt-5.3-codex',
+      kind: 'agent',
+      project: 'team/商城前端',
+      turns: 1,
+      input: 11_000,
+      output: 2_300,
+      cacheRead: 40_000,
+      cacheWrite: 3_500,
+    },
+    {
+      at: now - 7 * HOUR,
+      session: 's-noproject',
+      title: '跨项目排查',
+      harness: 'claude',
+      model: 'claude-opus-5-5',
+      agent: { id: 'dig', name: '排查问题' },
+      kind: 'agent',
+      turns: 2,
+      input: 15_000,
+      output: 3_400,
+      cacheRead: 62_000,
+      cacheWrite: 5_000,
+    },
+    {
+      at: now - 1 * DAY,
+      session: 'step-501-code',
+      title: '写代码步骤',
+      harness: 'claude',
+      model: 'claude-opus-5-5',
+      kind: 'step',
+      project: 'team/商城前端',
+      hub: 'team',
+      wi: 'wi_501',
+      turns: 3,
+      input: 28_000,
+      output: 7_200,
+      cacheRead: 190_000,
+      cacheWrite: 16_000,
+    },
+    {
+      at: now - 2 * DAY,
+      session: 'butler-502',
+      title: '订单服务#502 管家',
+      harness: 'pi',
+      model: 'glm-5.3',
+      kind: 'butler',
+      project: 'team/订单服务',
+      hub: 'team',
+      wi: 'wi_502',
+      turns: 2,
+      input: 9_600,
+      output: 1_900,
+      cacheRead: 25_000,
+      cacheWrite: 2_100,
+    },
+    {
+      at: now - 4 * DAY,
+      session: 's-gone',
+      title: '已删的会话',
+      harness: 'codex',
+      model: 'gpt-5.3-codex',
+      agent: { id: 'review', name: '代码审查' },
+      kind: 'agent',
+      project: 'team/订单服务',
+      turns: 1,
+      input: 8_400,
+      output: 1_500,
+      cacheRead: 31_000,
+      cacheWrite: 1_800,
+      gone: true,
+    },
+  ];
+}
+
 export function buildDashboardFixture(options: DashboardFixtureOptions = {}): DashboardFixture {
   const now = options.now ?? DEFAULT_NOW;
   const since = now - 13 * DAY;
@@ -650,6 +799,8 @@ export function buildDashboardFixture(options: DashboardFixtureOptions = {}): Da
     letters,
     work,
     trails,
+    usage: makeUsage(now),
+    usageSilent: 3,
   };
 }
 
@@ -696,14 +847,14 @@ export function dashboardTasksReply(
   const to = query.to ?? fixture.now;
   const before = query.before ?? from - (to - from);
   const runs = fixture.tasks.filter(task => task.at >= from && task.at <= to);
-  const prev = fixture.tasks.filter(task => task.at >= before && task.at < from && task.state === 'done');
+  const prev = fixture.tasks.filter(task => task.at >= before && task.at < from);
   const recent: Record<string, TaskRun[]> = {};
   for (const task of fixture.tasks) {
     const list = recent[task.def] ?? [];
     if (list.length < 14) list.push(task);
     recent[task.def] = list;
   }
-  return { since: fixture.since, runs, recent, before: countByProject(prev) };
+  return { since: fixture.since, runs, recent, before: countTasksByProject(prev) };
 }
 
 export function dashboardLinksReply(
@@ -799,6 +950,25 @@ export function dashboardTeamReply(
   };
 }
 
+export function dashboardUsageReply(fixture: DashboardFixture, boundaries: readonly number[]): UsageReply {
+  const rows: UsageRow[] = [];
+  for (const sample of fixture.usage) {
+    let slot = -1;
+    for (let i = 0; i < boundaries.length - 1; i++) {
+      const start = boundaries[i]!;
+      const end = boundaries[i + 1]!;
+      if (sample.at >= start && sample.at < end) {
+        slot = i;
+        break;
+      }
+    }
+    if (slot < 0) continue;
+    const { at: _at, ...rest } = sample;
+    rows.push({ slot, ...rest });
+  }
+  return { since: fixture.since, rows, silent: fixture.usageSilent };
+}
+
 function numParam(url: URL, name: string): number | undefined {
   const raw = url.searchParams.get(name);
   if (raw === null || raw === '') return undefined;
@@ -808,7 +978,7 @@ function numParam(url: URL, name: string): number | undefined {
 
 export async function routeDashboardFixture(page: Page, fixture: DashboardFixture): Promise<DashboardApiRequest[]> {
   const requests: DashboardApiRequest[] = [];
-  await page.route(/\/api\/dashboard\/(runs|turns|quota|tasks|links|tickets|work|ticket|team)(\?.*)?$/, async route => {
+  await page.route(/\/api\/dashboard\/(runs|turns|quota|tasks|links|tickets|work|ticket|team|usage)(\?.*)?$/, async route => {
     const request = route.request();
     const url = new URL(request.url());
     requests.push({ method: request.method(), path: url.pathname, params: Object.fromEntries(url.searchParams) });
@@ -849,6 +1019,15 @@ export async function routeDashboardFixture(page: Page, fixture: DashboardFixtur
             profile: url.searchParams.get('profile') ?? 'team',
           }),
         });
+      case '/api/dashboard/usage': {
+        const raw = url.searchParams.get('at') ?? '';
+        const at = raw.split(',').map(Number);
+        const invalid = at.length < 2 || at.length > 32
+          || at.some(n => !Number.isFinite(n))
+          || at.some((n, i) => i > 0 && n <= at[i - 1]!);
+        if (invalid) return route.fulfill({ status: 400, json: { error: 'invalid at' } });
+        return route.fulfill({ json: dashboardUsageReply(fixture, at) });
+      }
     }
     return route.fulfill({ status: 404, json: { error: 'no such route' } });
   });

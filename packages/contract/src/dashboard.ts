@@ -98,11 +98,11 @@ export type DashboardLive = DashboardGap & {
   machines: DashboardLiveMachine[]; jobs: DashboardLiveJob[];
 };
 
-export type Why = 'rate' | 'quota' | 'signin' | 'timeout' | 'other';
+export type FailReason = 'rate' | 'quota' | 'signin' | 'timeout' | 'other';
 
 export type RunState = 'running' | 'awaiting' | 'background' | 'done' | 'failed' | 'stopped' | 'broken';
 
-export type By =
+export type StartedBy =
   | { kind: 'user' }
   | { kind: 'timer'; timer?: string }
   | { kind: 'session'; session: string; title: string };
@@ -115,12 +115,12 @@ export type AgentRun = {
   model?: string;
   project?: string;
   workspace?: string;
-  by: By;
+  by: StartedBy;
   at: number;
   last: number;
   worked?: number;
-  state: RunState;
-  why?: Why;
+  state?: RunState;
+  why?: FailReason;
   gone?: true;
 };
 
@@ -135,7 +135,7 @@ export type TurnRow = {
   at: number;
   end?: number;
   state: RunState;
-  why?: Why;
+  why?: FailReason;
 };
 
 export type TurnsReply = {
@@ -164,7 +164,7 @@ export type TaskRun = {
   at: number;
   end?: number;
   state: 'running' | 'waiting' | 'done' | 'failed' | 'stopped' | 'broken';
-  why?: Why;
+  why?: FailReason;
   returned?: number;
   steps?: { name: string; at?: number; end?: number; state: 'next' | 'now' | 'done' | 'failed' }[];
   session?: string;
@@ -174,17 +174,17 @@ export type TasksReply = {
   since?: number;
   runs: TaskRun[];
   recent: Record<string, TaskRun[]>;
-  before: Record<string, number>;
+  before: Record<string, { runs: number; done: number }>;
 };
 
-export type Node = {
+export type LinkNode = {
   id: string;
   kind: 'person' | 'timer' | 'session' | 'agent';
   name: string;
   harness?: Harness;
 };
 
-export type Start = {
+export type LinkStart = {
   from: string;
   to: string;
   session: string;
@@ -193,7 +193,7 @@ export type Start = {
   live?: true;
 };
 
-export type Letter = {
+export type LinkLetter = {
   from: string;
   to: string;
   at: number;
@@ -203,9 +203,9 @@ export type Letter = {
 };
 
 export type LinksReply = {
-  nodes: Node[];
-  starts: Start[];
-  letters: Letter[];
+  nodes: LinkNode[];
+  starts: LinkStart[];
+  letters: LinkLetter[];
 };
 
 export type DashTicket = {
@@ -243,7 +243,7 @@ export type TicketWork = {
   moved?: number;
   rounds: number;
   returned: number;
-  sessions: { session: string; name: string; harness: Harness; step?: string; live?: true }[];
+  sessions: { session: string; name: string; harness: Harness; at: number; step?: string; live?: true }[];
 };
 
 export type WorkReply = {
@@ -262,7 +262,7 @@ export type TrailRow = {
   step?: string;
   round?: number;
   state?: RunState;
-  why?: Why;
+  why?: FailReason;
   text?: string;
 };
 
@@ -289,8 +289,33 @@ export type TeamLetter = {
 
 export type TeamReply = {
   people: { id: string; name: string; since?: number; busy?: number }[];
-  nodes: Node[];
+  nodes: LinkNode[];
   starts: TeamStart[];
   letters: TeamLetter[];
   issue?: DashboardIssue | { reason: 'old' };
+};
+
+export type UsageRow = {
+  slot: number;
+  session: string;
+  title: string;
+  harness: Harness;
+  model?: string;
+  agent?: { id: string; name: string };
+  kind: 'main' | 'agent' | 'step' | 'butler';
+  project?: string;
+  hub?: string;
+  wi?: string;
+  turns: number;
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+  gone?: true;
+};
+
+export type UsageReply = {
+  since?: number;
+  rows: UsageRow[];
+  silent: number;
 };
