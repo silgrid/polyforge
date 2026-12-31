@@ -55,7 +55,7 @@ export function createBrain({ sessionId: session, harness }) {
         record('handover', { text: memory });
         return memory;
       }
-      if (text.includes('交接说明，来自上一代票管家。')) {
+      if (text.includes('交接说明，来自上一代启动智能体。')) {
         record('inherit', { text });
         memory = text;
       }
