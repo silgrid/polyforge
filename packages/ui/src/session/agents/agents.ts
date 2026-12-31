@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useSyncExternalStore } from 'react';
 import type { ComponentType } from 'react';
 import { errorText } from '@polyforge/contract';
-import type { Agent, AgentChange, AgentDraft, AgentsReply } from '@polyforge/contract';
-import { connectionLost, useReadAgain } from '@polyforge/ui/kit/browser';
+import type { Agent, AgentChange, AgentDraft, AgentsReply, AgentVersions } from '@polyforge/contract';
+import { connectionLost, hostJson, useReadAgain } from '@polyforge/ui/kit/browser';
 import { dropReplaced } from './drafts.ts';
 
 export type AgentsClient = { agents(): Promise<AgentsReply>; changeAgent(input: AgentChange): Promise<AgentsReply> };
@@ -10,7 +10,11 @@ export type AgentsClient = { agents(): Promise<AgentsReply>; changeAgent(input: 
 export type AgentsIcon = ComponentType<{ name: 'session' | 'agent' | 'folder' | 'settings' | 'search' }>;
 
 type Read = { agents: Agent[]; drafts: AgentDraft[]; error?: string } & Partial<Pick<AgentsReply, 'handover' | 'liaison'>>;
+export type ChangeAgent = (input: AgentChange) => Promise<{ saved?: string; newVersion?: string } | undefined>;
 const none: Read = { agents: [], drafts: [] };
+
+export const readVersions = (id: string, signal: AbortSignal) =>
+  hostJson(`/api/settings/agents/${encodeURIComponent(id)}/versions`, { signal }) as Promise<AgentVersions>;
 
 function createStore(client: AgentsClient) {
   let state = none;
@@ -41,8 +45,9 @@ function createStore(client: AgentsClient) {
       turn++;
       const { saved, ...next } = await client.changeAgent(input);
       turn++;
+      const [before, version] = [state, next].map(({ agents }) => agents.find(({ id }) => id === saved)?.version);
       publish(next);
-      return saved;
+      return { saved, ...(version !== before && { newVersion: version }) };
     },
   };
 }
@@ -58,7 +63,7 @@ function storeOf(client: AgentsClient) {
 const still = () => () => {};
 
 export function useAgents(client: AgentsClient | undefined): Read & {
-  change(input: AgentChange): Promise<string | undefined>; reload(): void;
+  change: ChangeAgent; reload(): void;
 } {
   const store = client && storeOf(client);
   const state = useSyncExternalStore(store?.subscribe ?? still, store?.snapshot ?? (() => none));

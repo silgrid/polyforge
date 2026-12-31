@@ -56,7 +56,7 @@ test('a new agent opens beside a conversation the user starts, can be written by
   await expect(editor(page).getByRole('alert')).toHaveText('写不进 agents.json。');
   await page.unroute('**/api/settings/agents', refuse);
   await head(page, '保存').click();
-  await expect(page.locator('.desktop-toast')).toHaveText('已保存。');
+  await expect(page.locator('.desktop-toast')).toHaveText('已保存，现在用的是 20261231.1。');
   await expect(editor(page)).toHaveCount(0);
   await expect(row(page, '检查接口')).toHaveAttribute('aria-pressed', 'true');
   await expect(detail(page).getByRole('heading', { name: '检查接口' })).toBeVisible();
@@ -202,7 +202,7 @@ test('a handover line is written on leaving it, 保存 included; one out of rang
 
   await messages.fill('3000');
   await head(page, '保存').click();
-  await expect(page.locator('.desktop-toast')).toHaveText('已保存。');
+  await expect(page.locator('.desktop-toast')).toHaveText('已保存，现在用的是 20261231.1。');
   expect(sent).toEqual([change({ handover: { messages: 3000 } }), { action: 'draft-save', id: 'reviewer' }]);
   await expect(line(page, '消息条数')).toHaveValue('3000');
 });

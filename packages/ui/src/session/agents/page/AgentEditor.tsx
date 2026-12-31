@@ -4,6 +4,7 @@ import { errorText } from '@polyforge/contract';
 import type { AgentChange, AgentDraft, Session, Workspace } from '@polyforge/contract';
 import { BackIcon, Button, ErrorDetail, RemoveButton, SplitEditor, toast, useAction, useClosed } from '@polyforge/ui/kit/components';
 import { holdText, openingProject, takeTextBack, useDraftText, writeHeld } from '../drafts.ts';
+import type { ChangeAgent } from '../agents.ts';
 import type { DraftField } from '../drafts.ts';
 import { MenuPopup } from '../MenuPopup.tsx';
 import { projectName, projectsIn } from '../../model/session-groups.ts';
@@ -30,12 +31,12 @@ export type AgentEditorProps = {
 export const draftName = ({ name }: AgentDraft) => name.trim() || '未命名';
 export const dropLabel = ({ fresh }: AgentDraft) => fresh ? '丢弃' : '放弃修改';
 
-export function AgentEditor({ draft, workspaces, change, reload, ensureSession, renderSession,
-  sessionShare, onSessionShare, onSaved, onDrop, onBack, ...host }: AgentEditorProps & AgentSettingsHost & {
-  draft: AgentDraft; workspaces: Workspace[]; change: (input: AgentChange) => Promise<string | undefined>; reload: () => void;
-  onSaved: (id?: string) => void; onDrop: () => void; onBack: () => void;
+export function AgentEditor({ draft, builtin, workspaces, change, reload, ensureSession, renderSession,
+  sessionShare, onSessionShare, onSaved, onDrop, onRestart, onBack, ...host }: AgentEditorProps & AgentSettingsHost & {
+  draft: AgentDraft; builtin: boolean; workspaces: Workspace[]; change: ChangeAgent; reload: () => void;
+  onSaved: (newVersion?: string) => void; onDrop: () => void; onRestart: (writesDone: () => Promise<void>) => void; onBack: () => void;
 }) {
-  const { id, fresh, problem } = draft;
+  const { id, fresh, problem, moved } = draft;
   const { textOf, unsaved } = useDraftText(draft);
   const [session, setSession] = useState<{ row?: Session; error?: string }>({});
   const [busy, setBusy] = useState(false);
@@ -83,14 +84,24 @@ export function AgentEditor({ draft, workspaces, change, reload, ensureSession, 
       return false;
     }
   }
+  async function writesDone() {
+    await flushing.current;
+    await last.current;
+  }
 
   useEffect(() => { ensureSession(id).then(row => setSession({ row }), error => setSession({ error: errorText(error) })); }, [id]);
   useEffect(() => { if (busy) void flush(); else reload(); }, [busy]);
   useEffect(() => () => { void flush(); }, []);
 
-  const save = () => void saving.run(async () => {
-    if (await flush()) onSaved(await change({ action: 'draft-save', id }));
-  });
+  const save = (anyway?: true) => void saving.run(async () => {
+    if (!await flush()) return;
+    try { onSaved((await change({ action: 'draft-save', id, anyway }))?.newVersion); }
+    catch (error) {
+      reload();
+      throw error;
+    }
+  }, { key: anyway && 'anyway' });
+  const unready = busy || Boolean(problem) || !textOf('name').trim() || !textOf('prompt').trim();
   const field = (name: DraftField, label: string) => ({
     className: 'pf-inline-input', 'aria-label': label, spellCheck: false, value: textOf(name), onBlur: () => void flush(),
     onChange: (event: { target: { value: string } }) => holdText(draft, name, event.target.value),
@@ -120,11 +131,18 @@ export function AgentEditor({ draft, workspaces, change, reload, ensureSession, 
       <span className="pf-tag" role="status" data-tone={busy || draft.untouched ? undefined : 'blue'}>{busy ? 'AI 正在回复 · 回复完才能改'
         : !draft.untouched ? '没保存' : fresh ? '还是空的' : '还没改动'}</span>
       <div className="agents-actions">
-        <Button kind="primary" busy={saving.busy} disabled={busy || Boolean(problem) || !textOf('name').trim() || !textOf('prompt').trim()} onClick={save}>保存</Button>
+        <Button kind="primary" busy={saving.busy} disabled={unready || moved} onClick={() => save()}>保存</Button>
         <Button kind="danger-outline" disabled={busy} onClick={onDrop}>{dropLabel(draft)}</Button>
       </div>
     </header>
-    {saving.error && <ErrorDetail className="desktop-form-error">{saving.error}</ErrorDetail>}
+    {saving.error && (!moved || saving.failed === 'anyway') && <ErrorDetail className="desktop-form-error">{saving.error}</ErrorDetail>}
+    {moved && <section className="agents-notice" aria-label="在用的内容换过了">
+      <span role="status">开始编辑以后，在用的内容换过了。</span>
+      <div>
+        <Button size="small" disabled={busy || saving.busy} onClick={() => onRestart(writesDone)}>重新编辑</Button>
+        <Button size="small" busy={saving.busy} disabled={unready} onClick={() => save(true)}>仍然保存</Button>
+      </div>
+    </section>}
     <SplitEditor share={sessionShare} onShare={onSessionShare} tabs={{ label: '看哪边', session: '和 AI 聊', main: '智能体内容', leaveMain: flush }}
       session={<aside aria-label="编辑智能体的会话">
         {session.row ? renderSession(session.row, { onBusy: setBusy, onChanged: reload,
@@ -134,7 +152,8 @@ export function AgentEditor({ draft, workspaces, change, reload, ensureSession, 
       </aside>}
       main={<article className="agents-detail pf-inline-scope" aria-label="智能体内容" inert={busy || saving.busy}>
         {problem ? <ErrorDetail className="desktop-form-error">{`设置读不出来：${problem}。让 AI 改好，或者放弃这份草稿。`}</ErrorDetail>
-          : <>{line('name', '名字', 60)}{line('note', '一句说明', 120)}
+          : <>{builtin ? <section className="agents-fixed-name"><h2>名字</h2><p>{draft.name}</p><small>内置的不能改名：别的智能体和技能按这个名字派它。</small></section>
+            : line('name', '名字', 60)}{line('note', '一句说明', 120)}
             <section className="agents-openings"><h2>开场消息</h2>
               <p className="pf-inline-description">点「开始会话」就替你发出去，它马上开工。</p>
               <div><span>默认</span>

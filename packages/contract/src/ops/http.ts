@@ -162,6 +162,7 @@ export const httpOps = [
   op('http', 'POST /api/settings/session-defaults', login),
   pageAgents.read,
   pageAgents.write,
+  op('http', 'GET /api/settings/agents/{id}/versions', login),
   op('http', 'GET /api/settings/accounts/{harness}', login),
   op('http', 'GET /api/settings/accounts/{harness}/sign-in', login),
   op('http', 'POST /api/settings/accounts/{harness}/sign-in', login),

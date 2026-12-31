@@ -1,4 +1,4 @@
-// carries: apps/desktop/test/agents.spec.ts, apps/desktop/test/agent-editor.spec.ts, apps/desktop/test/mobile-agent-editor.spec.ts
+// carries: apps/desktop/test/agent-versions.spec.ts, apps/desktop/test/mobile-agent-versions.spec.ts, apps/desktop/test/agents.spec.ts, apps/desktop/test/agent-editor.spec.ts, apps/desktop/test/mobile-agent-editor.spec.ts
 import { expect } from '@playwright/test';
 import type { Page, Route } from '@playwright/test';
 import type { AgentChange } from '@polyforge/contract';
@@ -74,10 +74,9 @@ export async function openMenu(page: Page, title: string) {
   }).map(item => item.textContent))).toEqual([]);
   return items;
 }
-/** Each of the four parts ends above the next. */
 export async function stacked(page: Page) {
-  const parts = await Promise.all(['会话', '设置', '开场消息', '提示词'].map(async name => (await detail(page).getByRole('region', { name, exact: true }).boundingBox())!));
-  expect(parts.slice(1).map(({ y }, at) => y >= parts[at]!.y + parts[at]!.height)).toEqual([true, true, true]);
+  const parts = await Promise.all(['会话', '开场消息', '提示词', '历史版本', '设置'].map(async name => (await detail(page).getByRole('region', { name, exact: true }).boundingBox())!));
+  expect(parts.slice(1).map(({ y }, at) => y >= parts[at]!.y + parts[at]!.height)).toEqual([true, true, true, true]);
 }
 
 export function changes(page: Page) {
@@ -100,6 +99,21 @@ export async function open(page: Page, reset: Record<string, unknown> = {}) {
   await page.reload();
   await expect(row(page, '代码审查')).toBeVisible({ timeout: 30_000 });
 }
+
+export const history = (page: Page) => detail(page).getByRole('region', { name: '历史版本', exact: true });
+export const version = (page: Page, name: string) => history(page).getByRole('listitem', { name, exact: true });
+export const inUse = (page: Page, name: string) => expect(version(page, name)).toContainText('当前版本');
+export const save = (page: Page) => editor(page).getByRole('button', { name: '保存', exact: true }).click();
+export const told = (page: Page, text: string) => expect(page.getByRole('status').filter({ hasText: text })).toHaveText(text);
+
+const reviewPrompt = ['你负责审查代码，只看不改。', '', '1. 先看改了哪些文件，再看改动前后的代码和测试。',
+  '2. 只报真的会出错的问题：结果不对、漏掉的情况、破坏了原来的功能。', '3. 每个问题写清楚在哪个文件哪一行、什么情况下会出错、建议怎么改。',
+  '4. 没有问题就直接说没有，不要凑数。', '', '不要修改、新建或删除文件，命令只用来查看。'];
+export const updated = { agentVersions: { review: {
+  versions: [{ at: '2026-12-26 10:12', prompt: reviewPrompt.toSpliced(4, 1, `${reviewPrompt[4]}最要紧的放最前面。`).join('\n') }],
+  seen: { prompt: reviewPrompt.toSpliced(5, 1).join('\n') },
+} } };
+export const saved = (count: number) => Array.from({ length: count }, (_, at) => ({ at: `2026-12-24 ${String(at + 8).padStart(2, '0')}:05`, prompt: `写成 ${at + 1} 组。` }));
 
 export const reviewer = { id: 'reviewer', fresh: true, name: '代审', note: '按来信审 PR，审完回信', prompt: '审完回信。', models: [{ harness: 'pi' }], access: 'look' };
 export const chat = { id: 'chat', name: '编辑智能体', draft: 'reviewer', harness: 'claude', cwd: '/fixture/data/agent-drafts/reviewer', context: [
