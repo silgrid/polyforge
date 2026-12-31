@@ -1,19 +1,24 @@
 import type { AgentRun, TurnRow, TurnsReply } from '@polyforge/contract';
-import { isAgentRunChain, turnOutcome } from './records.ts';
-import { collectAgentRuns, type DashboardSessionSource } from './runs.ts';
+import { readSessionSnapshot, turnOutcome, withSince, type SessionChain, type SessionSnapshot } from './records.ts';
+import { buildAgentRun, type DashboardSessionSource } from './runs.ts';
 
 export type TurnsQuery = { from: number; to: number };
 
-export function dashboardTurns(source: DashboardSessionSource, query: TurnsQuery): TurnsReply {
-  const now = source.now?.() ?? Date.now();
-  const { since, chains, byTail } = collectAgentRuns(source);
+export function dashboardTurns(
+  source: DashboardSessionSource,
+  query: TurnsQuery,
+  snapshot = readSessionSnapshot(source.state, source.store),
+): TurnsReply {
+  const now = source.now();
+  const { records, chains } = snapshot;
   const turns: TurnRow[] = [];
-  const used = new Set<string>();
+  const used: SessionChain[] = [];
 
-  for (const chain of chains.chains) {
-    if (!isAgentRunChain(chain) || chain.turns.length === 0) continue;
-    const live = chain.tail ? source.liveState?.(chain.tail.id) : undefined;
+  for (const chain of chains.agentChains) {
+    if (chain.turns.length === 0) continue;
+    const live = chain.tail ? source.liveState(chain.tail.id) : undefined;
     const lastIndex = chain.turns.length - 1;
+    let matched = false;
     for (let i = 0; i < chain.turns.length; i++) {
       const turn = chain.turns[i]!;
       const outcome = turnOutcome(turn, live, i === lastIndex);
@@ -26,15 +31,13 @@ export function dashboardTurns(source: DashboardSessionSource, query: TurnsQuery
         state: outcome.state,
         ...(outcome.why !== undefined ? { why: outcome.why } : {}),
       });
-      used.add(chain.tailId);
+      matched = true;
     }
+    if (matched) used.push(chain);
   }
 
   turns.sort((a, b) => a.at - b.at);
-  const runs = [...used].flatMap(id => {
-    const run = byTail.get(id);
-    return run ? [run] : [];
-  }) as AgentRun[];
+  const runs: AgentRun[] = used.map(chain => buildAgentRun(chain, source, chains, now));
   runs.sort((a, b) => b.at - a.at);
-  return { ...(since !== undefined ? { since } : {}), runs, turns };
+  return withSince(records.since, { runs, turns });
 }

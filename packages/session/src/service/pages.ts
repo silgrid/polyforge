@@ -5,6 +5,7 @@ import { backgroundId, candidateHarnesses, candidatePicksOf, harnessEfforts, har
 import { authorizedCwd, claudeConfigDir, readHandoverSettings } from '@polyforge/settings/host';
 import { isHarness, maxSessionTitle, validId, validTitle, type Harness, type Session, type SessionStore } from '../store.ts';
 import { sessionProject } from '../dashboard/project.ts';
+import { recordTurnLink } from '../turn-record.ts';
 import { agyNetworkRefusal, allowAll, presets, strictest, type PresetId } from '../access/index.ts';
 import { createAgentDrafts, editsDraft, settingsOf } from '../agent-drafts.ts';
 import { createAgentTimers } from '../agent-timers.ts';
@@ -361,10 +362,8 @@ export function createPages(options: SessionOptions, store: SessionStore,
   async function projectFor(session: Pick<Session, 'agent' | 'cwd' | 'dispatch' | 'butler'> & { id?: string }, wanted: unknown) {
     const at = registry?.of(session.cwd), bound = at ? await registry!.projects(at) : [];
     if (wanted === undefined) {
-      return sessionProject(session, {
-        stepOf: options.stepOf,
-        workspaceProjects: () => bound,
-      });
+      const resolved = sessionProject(session, { stepOf: options.stepOf, workspaceProjects: () => bound });
+      return resolved ?? (bound.length === 1 ? bound[0] : undefined);
     }
     const names = bound.map(key => key.slice(key.indexOf('/') + 1)), found = bound.find(key => key === wanted) ?? bound[names.indexOf(String(wanted))];
     if (!found) throw refused(404, `这个工作空间没绑项目「${wanted}」。绑了的：${names.join('、') || '一个都没有'}`);
@@ -565,8 +564,14 @@ export function createPages(options: SessionOptions, store: SessionStore,
     }
     store.update(item, { archived: true });
     return async () => {
+      const at = Date.now();
       if (item.handedTo && postOf(item) === id) agents.post(item.agent!.id, placeOf(item.cwd), item.handedTo);
-      for (const row of store.sessions.values()) if (row.handedTo === id) store.update(row, { handedTo: item.handedTo });
+      for (const row of store.sessions.values()) {
+        if (row.handedTo !== id) continue;
+        recordTurnLink(options.state, row.id, id, at);
+        store.update(row, { handedTo: item.handedTo });
+      }
+      if (item.handedTo) recordTurnLink(options.state, id, item.handedTo, at);
       drop(id);
       if (item.harness === 'pi') await removePiBackground(id).catch(() => undefined);
       // Codex keeps a thread that a fork still reads from.

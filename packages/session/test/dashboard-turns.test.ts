@@ -9,6 +9,9 @@ import {
   dashboardQuota,
   dashboardTimers,
   dashboardTurns,
+  failureReasonOf,
+  readSessionSnapshot,
+  type DashboardSessionSource,
   type Harness,
   type Session,
 } from '@polyforge/session/host';
@@ -17,6 +20,23 @@ const MIN = 60_000;
 const HOUR = 60 * MIN;
 const DAY = 24 * HOUR;
 const NOW = Date.UTC(2026, 11, 31, 12, 0, 0);
+
+function makeSource(
+  state: string,
+  store: SessionStore,
+  overrides: Partial<DashboardSessionSource> = {},
+): DashboardSessionSource {
+  return {
+    state,
+    store,
+    liveState: () => undefined,
+    workspaceOf: () => undefined,
+    workspaceProjects: () => [],
+    agentName: () => undefined,
+    now: () => NOW,
+    ...overrides,
+  };
+}
 
 function openFixture(t: TestContext) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'pf-dash-turns-')));
@@ -109,14 +129,13 @@ test('dashboardTurns reports agent-run turns mapped to chain tail, separates liv
   f.addTurn({ turn: 'ch-3', session: chainTail.id, harness: 'codex', at: NOW - 160 * MIN, end: NOW - 155 * MIN, how: 'failed', reason: 'rate', agent: 'review' });
   f.addTurn({ turn: 'ch-4', session: chainTail.id, harness: 'codex', at: NOW - 100 * MIN, agent: 'review' });
 
+  const snapshot = readSessionSnapshot(f.state, f.store);
   const reply = dashboardTurns(
-    {
-      state: f.state,
-      store: f.store,
-      now: () => NOW,
+    makeSource(f.state, f.store, {
       liveState: id => (id === overnight.id ? 'running' : undefined),
-    },
+    }),
     { from: NOW - 6 * HOUR, to: NOW },
+    snapshot,
   );
 
   assert.equal(reply.since, NOW - 2 * DAY + MIN);
@@ -140,22 +159,31 @@ test('dashboardTurns reports agent-run turns mapped to chain tail, separates liv
   const ovRun = reply.runs.find(row => row.session === overnight.id)!;
   assert.equal(ovRun.state, 'running');
   assert.equal(ovRun.worked, 3 * HOUR);
+
+  assert.equal(failureReasonOf(snapshot.records, chainHead.id, snapshot.chains), undefined);
+  assert.equal(failureReasonOf(snapshot.records, overnight.id, snapshot.chains), undefined);
 });
 
-test('dashboardTimers returns timer runs in range, caps recent at 14 per timer, and counts previous window', t => {
+test('dashboardTimers handles running, broken, handover chain tail, deleted sessions, 14-item cap, and previous window', t => {
   const f = openFixture(t);
-  const duty = f.store.create('claude', f.cwd, {
+  const dutyHead = f.store.create('claude', f.cwd, {
     agent: { id: 'duty', name: '值班看护', project: 'team/ops', prompt: '' },
     timer: 't-duty',
   });
-  f.setCreatedAt(duty, NOW - 20 * DAY);
+  const dutyTail = f.store.create('codex', f.cwd, {
+    agent: { id: 'duty', name: '值班看护', project: 'team/ops', prompt: '' },
+    timer: 't-duty',
+  });
+  f.setCreatedAt(dutyHead, NOW - 20 * DAY);
+  f.setCreatedAt(dutyTail, NOW - 1 * DAY);
+  f.store.update(dutyHead, { archived: true, handedTo: dutyTail.id });
 
   for (let i = 0; i < 16; i++) {
-    const at = NOW - (i + 1) * HOUR;
+    const at = NOW - (i + 2) * HOUR;
     const failed = i < 3;
     f.addTurn({
       turn: `timer-${i}`,
-      session: duty.id,
+      session: i < 5 ? dutyTail.id : dutyHead.id,
       harness: 'claude',
       at,
       end: at + 5 * MIN,
@@ -169,8 +197,49 @@ test('dashboardTimers returns timer runs in range, caps recent at 14 per timer, 
   }
 
   f.addTurn({
+    turn: 'timer-live',
+    session: dutyTail.id,
+    harness: 'codex',
+    at: NOW - 10 * MIN,
+    openedBy: 'timer',
+    timer: 't-duty',
+    agent: 'duty',
+    project: 'team/ops',
+  });
+
+  const brokenTimer = f.store.create('pi', f.cwd, {
+    agent: { id: 'deps', name: '依赖巡检', project: 'team/shop', prompt: '' },
+    timer: 't-deps',
+  });
+  f.setCreatedAt(brokenTimer, NOW - 3 * HOUR);
+  f.addTurn({
+    turn: 'timer-broken',
+    session: brokenTimer.id,
+    harness: 'pi',
+    at: NOW - 2 * HOUR,
+    openedBy: 'timer',
+    timer: 't-deps',
+    agent: 'deps',
+    project: 'team/shop',
+  });
+
+  f.addTurn({
+    turn: 'timer-deleted',
+    session: 'deleted-timer-session',
+    harness: 'claude',
+    at: NOW - 4 * HOUR,
+    end: NOW - 4 * HOUR + 3 * MIN,
+    openedBy: 'timer',
+    timer: 't-gone',
+    agent: 'deps',
+    project: 'team/shop',
+    how: 'failed',
+    reason: 'quota',
+  });
+
+  f.addTurn({
     turn: 'timer-prev-done',
-    session: duty.id,
+    session: dutyHead.id,
     harness: 'claude',
     at: NOW - 10 * DAY,
     end: NOW - 10 * DAY + 4 * MIN,
@@ -182,7 +251,7 @@ test('dashboardTimers returns timer runs in range, caps recent at 14 per timer, 
   });
   f.addTurn({
     turn: 'timer-prev-fail',
-    session: duty.id,
+    session: dutyHead.id,
     harness: 'claude',
     at: NOW - 9 * DAY,
     end: NOW - 9 * DAY + 4 * MIN,
@@ -193,37 +262,44 @@ test('dashboardTimers returns timer runs in range, caps recent at 14 per timer, 
     how: 'failed',
     reason: 'timeout',
   });
-  f.addTurn({
-    turn: 'user-turn-ignored',
-    session: duty.id,
-    harness: 'claude',
-    at: NOW - 30 * MIN,
-    end: NOW - 25 * MIN,
-    openedBy: 'user',
-    agent: 'duty',
-    project: 'team/ops',
-    how: 'done',
-  });
 
+  const snapshot = readSessionSnapshot(f.state, f.store);
   const reply = dashboardTimers(
     {
-      state: f.state,
-      store: f.store,
-      now: () => NOW,
-      timerName: () => '值班汇总',
+      ...makeSource(f.state, f.store, {
+        liveState: id => (id === dutyTail.id ? 'running' : undefined),
+        agentName: id => (id === 'deps' ? '依赖巡检' : undefined),
+      }),
+      timerName: id => (id === 't-duty' ? '值班汇总' : undefined),
     },
     { from: NOW - 7 * DAY, to: NOW, before: NOW - 14 * DAY },
+    snapshot,
   );
 
   assert.equal(reply.since, NOW - 10 * DAY);
-  assert.equal(reply.runs.length, 16);
-  assert.equal(reply.runs[0]!.kind, 'timer');
-  assert.equal(reply.runs[0]!.def, 't-duty');
-  assert.equal(reply.runs[0]!.name, '值班汇总');
-  assert.equal(reply.runs[0]!.state, 'failed');
-  assert.equal(reply.runs[0]!.why, 'signin');
   assert.equal(reply.recent['t-duty']!.length, 14);
   assert.deepEqual(reply.before, { 'team/ops': { runs: 2, done: 1 } });
+
+  const liveRun = reply.runs.find(item => item.id === 'timer-live')!;
+  assert.equal(liveRun.state, 'running');
+  assert.equal(liveRun.end, undefined);
+  assert.equal(liveRun.session, dutyTail.id);
+
+  const headRun = reply.runs.find(item => item.id === 'timer-10')!;
+  assert.equal(headRun.session, dutyTail.id);
+
+  const brokenRun = reply.runs.find(item => item.id === 'timer-broken')!;
+  assert.equal(brokenRun.state, 'broken');
+  assert.equal(brokenRun.end, undefined);
+
+  const deletedRun = reply.runs.find(item => item.id === 'timer-deleted')!;
+  assert.equal(deletedRun.session, 'deleted-timer-session');
+  assert.equal(deletedRun.name, '依赖巡检');
+  assert.equal(deletedRun.project, 'team/shop');
+  assert.equal(deletedRun.state, 'failed');
+  assert.equal(deletedRun.why, 'quota');
+
+  assert.equal(failureReasonOf(snapshot.records, 'deleted-timer-session', snapshot.chains), 'quota');
 });
 
 test('dashboardQuota collects signed-in and recorded accounts across harnesses', async () => {
@@ -276,15 +352,15 @@ test('dashboardQuota collects signed-in and recorded accounts across harnesses',
       quota: quotaByHarness.claude!.accounts.work,
     },
     {
-      harness: 'codex',
-      account: 'default',
-      name: 'dev@example.com · Plus',
-    },
-    {
       harness: 'antigravity',
       account: 'default',
       name: 'Antigravity',
       quota: quotaByHarness.antigravity!.accounts.default,
+    },
+    {
+      harness: 'codex',
+      account: 'default',
+      name: 'dev@example.com · Plus',
     },
   ]);
 });

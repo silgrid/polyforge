@@ -3,12 +3,38 @@ import { appendFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFile
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { SessionStore, dashboardRuns, type Harness, type Session } from '@polyforge/session/host';
+import {
+  SessionStore,
+  allowAll,
+  dashboardRuns,
+  sessions,
+  type Adapter,
+  type DashboardSessionSource,
+  type Harness,
+  type Session,
+} from '@polyforge/session/host';
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
 const DAY = 24 * HOUR;
 const NOW = Date.UTC(2026, 11, 31, 12, 0, 0);
+
+function makeSource(
+  state: string,
+  store: SessionStore,
+  overrides: Partial<DashboardSessionSource> = {},
+): DashboardSessionSource {
+  return {
+    state,
+    store,
+    liveState: () => undefined,
+    workspaceOf: () => undefined,
+    workspaceProjects: () => [],
+    agentName: () => undefined,
+    now: () => NOW,
+    ...overrides,
+  };
+}
 
 function openFixture(t: TestContext) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'pf-dash-runs-')));
@@ -20,8 +46,7 @@ function openFixture(t: TestContext) {
 
   function setCreatedAt(session: Session, createdAt: number) {
     session.createdAt = createdAt;
-    const metaPath = join(state, 'sessions', session.id, 'meta.json');
-    writeFileSync(metaPath, JSON.stringify(session), { mode: 0o600 });
+    writeFileSync(join(state, 'sessions', session.id, 'meta.json'), JSON.stringify(session), { mode: 0o600 });
   }
 
   function writeTurnRow(row: { at: number } & Record<string, unknown>) {
@@ -77,6 +102,24 @@ function openFixture(t: TestContext) {
   return { root, state, cwd, store, setCreatedAt, addTurn };
 }
 
+function stubAdapter(): Adapter {
+  return {
+    available: async () => true,
+    accessCapability: async () => ({ refusal: () => undefined }),
+    async start() {
+      return {
+        access: () => allowAll,
+        options: () => ({ busy: false }),
+        async configure() {},
+        async prompt() {},
+        async abort() {},
+        async answer() {},
+        close() {},
+      };
+    },
+  };
+}
+
 test('counts the five agent run kinds, excludes non-run sessions, and collapses handover chains', t => {
   const f = openFixture(t);
 
@@ -84,8 +127,7 @@ test('counts the five agent run kinds, excludes non-run sessions, and collapses 
   f.store.update(main, { title: '商城改版' });
   f.setCreatedAt(main, NOW - 5 * HOUR);
 
-  const stepStaged = f.store.stage('claude', f.cwd, {}, undefined, 'step');
-  const step = stepStaged.publish();
+  const step = f.store.stage('claude', f.cwd, {}, undefined, 'step').publish();
   f.setCreatedAt(step, NOW - 4 * HOUR);
 
   const butler = f.store.create('pi', f.cwd, {}, {
@@ -130,10 +172,7 @@ test('counts the five agent run kinds, excludes non-run sessions, and collapses 
   });
   f.setCreatedAt(liaison, NOW - 3 * HOUR + 40 * MIN);
 
-  const base = dashboardRuns(
-    { state: f.state, store: f.store, now: () => NOW },
-    { from: NOW - DAY, to: NOW },
-  );
+  const base = dashboardRuns(makeSource(f.state, f.store), { from: NOW - DAY, to: NOW });
   assert.equal(base.runs.length, 5);
   assert.deepEqual(
     new Set(base.runs.map(row => row.session)),
@@ -143,8 +182,7 @@ test('counts the five agent run kinds, excludes non-run sessions, and collapses 
   assert.equal(adhocRow.agent, undefined);
   assert.equal(adhocRow.title, '临时开的 Codex');
   assert.deepEqual(adhocRow.by, { kind: 'session', session: main.id, title: '商城改版' });
-  const timedRow = base.runs.find(row => row.session === timed.id)!;
-  assert.deepEqual(timedRow.by, { kind: 'timer', timer: 't-daily' });
+  assert.deepEqual(base.runs.find(row => row.session === timed.id)!.by, { kind: 'timer', timer: 't-daily' });
 
   const h1 = f.store.create('claude', f.cwd, {
     agent: { id: 'coder', name: '写代码', prompt: '' },
@@ -173,13 +211,17 @@ test('counts the five agent run kinds, excludes non-run sessions, and collapses 
   f.addTurn({ turn: 't-h2', session: h2.id, harness: 'codex', at: NOW - 85 * MIN, end: NOW - 70 * MIN, how: 'failed', reason: 'rate', agent: 'coder', startedBy: main.id });
   f.addTurn({ turn: 't-h3', session: h3.id, harness: 'pi', at: NOW - 55 * MIN, end: NOW - 35 * MIN, how: 'done', agent: 'coder', startedBy: main.id, model: 'glm-5.3' });
 
-  const withChain = dashboardRuns(
-    { state: f.state, store: f.store, now: () => NOW },
-    { from: NOW - DAY, to: NOW },
-  );
-  assert.equal(withChain.runs.length, 6);
-  const chainRow = withChain.runs.find(row => row.session === h3.id)!;
-  assert.ok(chainRow);
+  const fallback1 = f.store.create('claude', f.cwd, { agent: { id: 'review', name: '代码审查', prompt: '' } });
+  const fallback2 = f.store.create('codex', f.cwd, { agent: { id: 'review', name: '代码审查', prompt: '' } });
+  f.setCreatedAt(fallback1, NOW - 50 * MIN);
+  f.setCreatedAt(fallback2, NOW - 45 * MIN);
+  f.store.update(fallback1, { archived: true, handedTo: fallback2.id });
+  f.addTurn({ turn: 't-fb1', session: fallback1.id, harness: 'claude', at: NOW - 49 * MIN, end: NOW - 47 * MIN, how: 'failed', reason: 'quota', agent: 'review' });
+  f.addTurn({ turn: 't-fb2', session: fallback2.id, harness: 'codex', at: NOW - 44 * MIN, end: NOW - 40 * MIN, how: 'done', agent: 'review' });
+
+  const withChains = dashboardRuns(makeSource(f.state, f.store), { from: NOW - DAY, to: NOW });
+  assert.equal(withChains.runs.length, 7);
+  const chainRow = withChains.runs.find(row => row.session === h3.id)!;
   assert.equal(chainRow.at, h1.createdAt);
   assert.equal(chainRow.title, '优惠券改动终版');
   assert.equal(chainRow.harness, 'pi');
@@ -189,41 +231,146 @@ test('counts the five agent run kinds, excludes non-run sessions, and collapses 
   assert.equal(chainRow.worked, (10 + 15 + 20) * MIN);
   assert.deepEqual(chainRow.by, { kind: 'session', session: main.id, title: '商城改版' });
 
-  const mid1 = f.store.create('claude', f.cwd, { agent: { id: 'coder', name: '写代码', prompt: '' } });
-  const mid2 = f.store.create('codex', f.cwd, { agent: { id: 'coder', name: '写代码', prompt: '' } });
-  const mid3 = f.store.create('pi', f.cwd, { agent: { id: 'coder', name: '写代码', prompt: '' } });
-  f.setCreatedAt(mid1, NOW - 80 * MIN);
-  f.setCreatedAt(mid2, NOW - 70 * MIN);
-  f.setCreatedAt(mid3, NOW - 60 * MIN);
-  f.store.update(mid1, { archived: true, handedTo: mid2.id });
-  f.store.update(mid2, { archived: true, handedTo: mid3.id });
-  f.store.update(mid3, { continues: mid2.id });
-  f.addTurn({ turn: 't-m1', session: mid1.id, harness: 'claude', at: NOW - 79 * MIN, end: NOW - 75 * MIN, how: 'done', agent: 'coder' });
-  f.addTurn({ turn: 't-m2', session: mid2.id, harness: 'codex', at: NOW - 69 * MIN, end: NOW - 64 * MIN, how: 'done', agent: 'coder' });
-  f.addTurn({ turn: 't-m3', session: mid3.id, harness: 'pi', at: NOW - 59 * MIN, end: NOW - 53 * MIN, how: 'done', agent: 'coder' });
-  f.store.update(mid1, { handedTo: mid3.id });
-  f.store.remove(mid2.id);
-
-  const fallback1 = f.store.create('claude', f.cwd, { agent: { id: 'review', name: '代码审查', prompt: '' } });
-  const fallback2 = f.store.create('codex', f.cwd, { agent: { id: 'review', name: '代码审查', prompt: '' } });
-  f.setCreatedAt(fallback1, NOW - 50 * MIN);
-  f.setCreatedAt(fallback2, NOW - 45 * MIN);
-  f.store.update(fallback1, { archived: true, handedTo: fallback2.id });
-  f.addTurn({ turn: 't-fb1', session: fallback1.id, harness: 'claude', at: NOW - 49 * MIN, end: NOW - 47 * MIN, how: 'failed', reason: 'quota', agent: 'review' });
-  f.addTurn({ turn: 't-fb2', session: fallback2.id, harness: 'codex', at: NOW - 44 * MIN, end: NOW - 40 * MIN, how: 'done', agent: 'review' });
-
-  const afterDeletes = dashboardRuns(
-    { state: f.state, store: f.store, now: () => NOW },
-    { from: NOW - DAY, to: NOW },
-  );
-  assert.equal(afterDeletes.runs.length, 8);
-  const midRow = afterDeletes.runs.find(row => row.session === mid3.id)!;
-  assert.equal(midRow.at, mid1.createdAt);
-  assert.equal(midRow.worked, (4 + 5 + 6) * MIN);
-  const fbRow = afterDeletes.runs.find(row => row.session === fallback2.id)!;
+  const fbRow = withChains.runs.find(row => row.session === fallback2.id)!;
   assert.equal(fbRow.at, fallback1.createdAt);
   assert.equal(fbRow.state, 'done');
-  assert.equal(fbRow.worked, (2 + 4) * MIN);
+  assert.equal(fbRow.worked, 6 * MIN);
+});
+
+test('erasing h2, h1, or h3 from an h1 -> h2 -> h3 handover chain still counts as one run', async t => {
+  const user = { kind: 'user' };
+
+  async function buildAndErase(target: 'h1' | 'h2' | 'h3') {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), `pf-dash-erase-${target}-`)));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    const state = join(root, 'state');
+    const cwd = join(root, 'ws');
+    mkdirSync(cwd, { recursive: true });
+    const adapter = stubAdapter();
+    const service = sessions({
+      state,
+      workspace: root,
+      adapters: { pi: adapter, claude: adapter, codex: adapter, antigravity: adapter },
+      publish() {},
+    });
+    t.after(() => service.stopTimers());
+
+    const setCreated = (session: Session, createdAt: number) => {
+      session.createdAt = createdAt;
+      writeFileSync(join(state, 'sessions', session.id, 'meta.json'), JSON.stringify(session), { mode: 0o600 });
+    };
+    const appendTurn = (turn: string, session: string, harness: Harness, at: number, end: number) => {
+      const dir = join(state, 'turns');
+      mkdirSync(dir, { recursive: true });
+      const file = join(dir, `${new Date(at).toISOString().slice(0, 7)}.jsonl`);
+      appendFileSync(file, `${JSON.stringify({ turn, at, session, harness, openedBy: 'user', agent: 'coder' })}\n`, { mode: 0o600 });
+      appendFileSync(file, `${JSON.stringify({ turn, at: end, how: 'done' })}\n`, { mode: 0o600 });
+    };
+
+    const h1 = service.store.create('claude', cwd, { agent: { id: 'coder', name: '写代码', prompt: '' } });
+    const h2 = service.store.create('codex', cwd, { agent: { id: 'coder', name: '写代码', prompt: '' } });
+    const h3 = service.store.create('pi', cwd, { agent: { id: 'coder', name: '写代码', prompt: '' } });
+    setCreated(h1, NOW - 120 * MIN);
+    setCreated(h2, NOW - 90 * MIN);
+    setCreated(h3, NOW - 60 * MIN);
+    service.store.update(h1, { archived: true, handedTo: h2.id });
+    service.store.update(h2, { archived: true, continues: h1.id, handedTo: h3.id });
+
+    appendTurn('t1', h1.id, 'claude', NOW - 115 * MIN, NOW - 105 * MIN);
+    appendTurn('t2', h2.id, 'codex', NOW - 85 * MIN, NOW - 70 * MIN);
+    appendTurn('t3', h3.id, 'pi', NOW - 55 * MIN, NOW - 35 * MIN);
+
+    const picked = target === 'h1' ? h1 : target === 'h2' ? h2 : h3;
+    await service.erase(user, { id: picked.id, removeWorktrees: false });
+
+    const reply = dashboardRuns(makeSource(state, service.store), { from: NOW - DAY, to: NOW });
+    assert.equal(reply.runs.length, 1, `erasing ${target} should still count as 1 run`);
+    assert.equal(reply.runs[0]!.session, h3.id);
+    assert.equal(reply.runs[0]!.worked, (10 + 15 + 20) * MIN);
+  }
+
+  await buildAndErase('h2');
+  await buildAndErase('h1');
+  await buildAndErase('h3');
+});
+
+test('handles continues pointing to a deleted unrecorded session and keeps manually opened duty session as user-started', t => {
+  const f = openFixture(t);
+
+  const dangling = f.store.create('codex', f.cwd, {
+    agent: { id: 'coder', name: '写代码', prompt: '' },
+  });
+  f.store.update(dangling, { continues: 'deleted-before-turn-records' });
+  f.setCreatedAt(dangling, NOW - 2 * HOUR);
+
+  const dutyManual = f.store.create('claude', f.cwd, {
+    agent: { id: 'duty', name: '值班看护', prompt: '' },
+  });
+  f.setCreatedAt(dutyManual, NOW - 3 * HOUR);
+  f.addTurn({
+    turn: 'duty-t1',
+    session: dutyManual.id,
+    harness: 'claude',
+    at: NOW - 1 * HOUR,
+    end: NOW - 55 * MIN,
+    openedBy: 'timer',
+    timer: 't-duty',
+    how: 'done',
+    agent: 'duty',
+  });
+
+  const reply = dashboardRuns(makeSource(f.state, f.store), { from: NOW - DAY, to: NOW });
+  assert.equal(reply.runs.length, 2);
+
+  const danglingRow = reply.runs.find(row => row.session === dangling.id)!;
+  assert.equal(danglingRow.at, dangling.createdAt);
+  assert.equal('model' in danglingRow, false);
+
+  const dutyRow = reply.runs.find(row => row.session === dutyManual.id)!;
+  assert.deepEqual(dutyRow.by, { kind: 'user' });
+});
+
+test('pairs cross-month turns and invalidates month cache when a file grows', t => {
+  const f = openFixture(t);
+  const novEnd = Date.UTC(2026, 10, 30, 23, 55, 0);
+  const decStart = Date.UTC(2026, 11, 1, 0, 10, 0);
+
+  const cross = f.store.create('claude', f.cwd, {
+    agent: { id: 'coder', name: '写代码', prompt: '' },
+  });
+  f.setCreatedAt(cross, novEnd - 5 * MIN);
+  f.addTurn({
+    turn: 'cross-month-1',
+    session: cross.id,
+    harness: 'claude',
+    at: novEnd,
+    end: decStart,
+    how: 'done',
+    agent: 'coder',
+    model: 'claude-sonnet',
+  });
+
+  const first = dashboardRuns(makeSource(f.state, f.store), { from: novEnd - HOUR, to: decStart + HOUR });
+  assert.equal(first.runs.length, 1);
+  assert.equal(first.runs[0]!.worked, 15 * MIN);
+  assert.equal(first.runs[0]!.state, 'done');
+  assert.equal(first.runs[0]!.model, 'claude-sonnet');
+
+  f.addTurn({
+    turn: 'cross-month-2',
+    session: cross.id,
+    harness: 'claude',
+    at: decStart + 5 * MIN,
+    end: decStart + 25 * MIN,
+    how: 'failed',
+    reason: 'timeout',
+    agent: 'coder',
+  });
+
+  const second = dashboardRuns(makeSource(f.state, f.store), { from: novEnd - HOUR, to: decStart + HOUR });
+  assert.equal(second.runs[0]!.worked, 35 * MIN);
+  assert.equal(second.runs[0]!.state, 'failed');
+  assert.equal(second.runs[0]!.why, 'timeout');
 });
 
 test('tracks terminal outcomes, unrecorded sessions, deleted sessions, broken turns, and previous-window counts', t => {
@@ -296,12 +443,9 @@ test('tracks terminal outcomes, unrecorded sessions, deleted sessions, broken tu
   f.setCreatedAt(beforeNoProject, NOW - 28 * HOUR);
 
   const reply = dashboardRuns(
-    {
-      state: f.state,
-      store: f.store,
-      now: () => NOW,
+    makeSource(f.state, f.store, {
       agentName: id => (id === 'review' ? '代码审查' : undefined),
-    },
+    }),
     { from: NOW - DAY, to: NOW, before: NOW - 2 * DAY },
   );
 
@@ -312,23 +456,19 @@ test('tracks terminal outcomes, unrecorded sessions, deleted sessions, broken tu
   const byId = new Map(reply.runs.map(row => [row.session, row]));
   assert.equal(byId.size, 7);
 
-  const doneRow = byId.get(doneSession.id)!;
-  assert.equal(doneRow.state, 'done');
-  assert.equal(doneRow.why, undefined);
-  assert.equal(doneRow.worked, 25 * MIN);
+  assert.equal(byId.get(doneSession.id)!.state, 'done');
+  assert.equal(byId.get(doneSession.id)!.why, undefined);
+  assert.equal(byId.get(doneSession.id)!.worked, 25 * MIN);
 
-  const rateRow = byId.get(rateSession.id)!;
-  assert.equal(rateRow.state, 'failed');
-  assert.equal(rateRow.why, 'rate');
-  assert.equal(rateRow.worked, 5 * MIN);
+  assert.equal(byId.get(rateSession.id)!.state, 'failed');
+  assert.equal(byId.get(rateSession.id)!.why, 'rate');
+  assert.equal(byId.get(rateSession.id)!.worked, 5 * MIN);
 
-  const stoppedRow = byId.get(stoppedSession.id)!;
-  assert.equal(stoppedRow.state, 'stopped');
-  assert.equal(stoppedRow.why, undefined);
+  assert.equal(byId.get(stoppedSession.id)!.state, 'stopped');
+  assert.equal(byId.get(stoppedSession.id)!.why, undefined);
 
-  const closedRow = byId.get(closedSession.id)!;
-  assert.equal(closedRow.state, 'stopped');
-  assert.equal(closedRow.why, undefined);
+  assert.equal(byId.get(closedSession.id)!.state, 'stopped');
+  assert.equal(byId.get(closedSession.id)!.why, undefined);
 
   const legacyRow = byId.get(legacySession.id)!;
   assert.equal('state' in legacyRow, false);
@@ -373,15 +513,11 @@ test('reading by agent id returns old, archived, and deleted-agent sessions newe
   });
   f.setCreatedAt(other, NOW - 30 * MIN);
 
-  const reply = dashboardRuns(
-    {
-      state: f.state,
-      store: f.store,
-      now: () => NOW,
-      agentName: () => undefined,
-    },
-    { agent: 'custom-gone', from: NOW - DAY, to: NOW },
-  );
+  const reply = dashboardRuns(makeSource(f.state, f.store), {
+    agent: 'custom-gone',
+    from: NOW - DAY,
+    to: NOW,
+  });
 
   assert.deepEqual(reply.before, {});
   assert.deepEqual(

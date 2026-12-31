@@ -1,6 +1,10 @@
 import type { TaskRun, TasksReply } from '@polyforge/contract';
+import type { Session } from '../store.ts';
 import { sessionProject } from './project.ts';
-import { buildSessionChains, readTurnRecords, turnOutcome, type LiveRunState, type RecordedTurn } from './records.ts';
+import {
+  countBefore, readSessionSnapshot, turnOutcome, withSince,
+  type LiveRunState, type RecordedTurn, type SessionSnapshot,
+} from './records.ts';
 import type { DashboardSessionSource } from './runs.ts';
 
 export type DashboardTimersSource = DashboardSessionSource & {
@@ -15,35 +19,43 @@ function taskOutcome(turn: RecordedTurn, live: LiveRunState | undefined, isLast:
   const outcome = turnOutcome(turn, live, isLast);
   if (outcome.state === 'awaiting') return { state: 'waiting' };
   if (outcome.state === 'background') return { state: 'running' };
-  return { state: outcome.state, ...(outcome.why ? { why: outcome.why } : {}), ...(outcome.end !== undefined ? { end: outcome.end } : {}) };
+  return {
+    state: outcome.state,
+    ...(outcome.why ? { why: outcome.why } : {}),
+    ...(outcome.end !== undefined ? { end: outcome.end } : {}),
+  };
 }
 
-export function dashboardTimers(source: DashboardTimersSource, query: TimersQuery): TasksReply {
-  const records = readTurnRecords(source.state);
-  const chains = buildSessionChains(source.store, records);
-  const lastTurnByTail = new Map<string, string>();
-  for (const chain of chains.chains) {
-    const last = chain.turns.at(-1);
-    if (last) lastTurnByTail.set(chain.tailId, last.turn);
-  }
+function timerDisplayName(source: DashboardTimersSource, turn: RecordedTurn, tail: Session | undefined): string {
+  const named = source.timerName?.(turn.timer!, turn.agent);
+  if (named) return named;
+  if (tail?.agent?.name) return tail.agent.name;
+  if (turn.agent) return source.agentName(turn.agent) ?? turn.agent;
+  return turn.timer!;
+}
 
+export function dashboardTimers(
+  source: DashboardTimersSource,
+  query: TimersQuery,
+  snapshot = readSessionSnapshot(source.state, source.store),
+): TasksReply {
+  const { records, chains } = snapshot;
   const all: TaskRun[] = [];
   for (const turn of records.turns) {
     if (turn.openedBy !== 'timer' || !turn.timer) continue;
     const tailId = chains.tailOf(turn.session);
     const tail = source.store.sessions.get(tailId);
-    const live = tail ? source.liveState?.(tail.id) : undefined;
-    const outcome = taskOutcome(turn, live, lastTurnByTail.get(tailId) === turn.turn);
-    const name = source.timerName?.(turn.timer, turn.agent)
-      ?? tail?.agent?.name
-      ?? (turn.agent ? source.agentName?.(turn.agent) ?? turn.agent : undefined)
-      ?? turn.timer;
-    const project = tail ? sessionProject(tail, source) : sessionProject({ project: turn.project }, source);
+    const live = tail ? source.liveState(tail.id) : undefined;
+    const lastTurn = chains.byTail.get(tailId)?.turns.at(-1);
+    const outcome = taskOutcome(turn, live, lastTurn?.turn === turn.turn);
+    const project = tail
+      ? sessionProject(tail, source)
+      : sessionProject({ project: turn.project }, source);
     all.push({
       id: turn.turn,
       kind: 'timer',
       def: turn.timer,
-      name,
+      name: timerDisplayName(source, turn, tail),
       ...(project ? { project } : {}),
       at: turn.at,
       ...outcome,
@@ -60,18 +72,10 @@ export function dashboardTimers(source: DashboardTimersSource, query: TimersQuer
     recent[item.def] = list;
   }
 
-  const before: Record<string, { runs: number; done: number }> = {};
-  if (query.before !== undefined) {
-    const beforeEnd = query.before + (query.to - query.from);
-    for (const item of all) {
-      if (item.at < query.before || item.at >= beforeEnd) continue;
-      const key = item.project ?? '';
-      const entry = before[key] ?? { runs: 0, done: 0 };
-      entry.runs++;
-      if (item.state === 'done') entry.done++;
-      before[key] = entry;
-    }
-  }
+  const before = countBefore(all, query.before, query.to - query.from, (prev, item) => ({
+    runs: (prev?.runs ?? 0) + 1,
+    done: (prev?.done ?? 0) + (item.state === 'done' ? 1 : 0),
+  }));
 
-  return { ...(records.since !== undefined ? { since: records.since } : {}), runs, recent, before };
+  return withSince(records.since, { runs, recent, before });
 }

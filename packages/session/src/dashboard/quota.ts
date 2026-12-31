@@ -1,4 +1,4 @@
-import { harnessLabel, type Harness, type HarnessAccounts, type HarnessQuota, type QuotaReply, type QuotaRow } from '@polyforge/contract';
+import { candidateHarnesses, harnessFacts, harnessLabel, type Harness, type HarnessAccounts, type HarnessQuota, type QuotaReply, type QuotaRow } from '@polyforge/contract';
 
 export type DashboardQuotaSource = {
   harnesses?: readonly Harness[];
@@ -6,7 +6,7 @@ export type DashboardQuotaSource = {
   quota: { read(harness: string): HarnessQuota };
 };
 
-const defaultHarnesses: readonly Harness[] = ['claude', 'codex', 'antigravity'];
+const defaultHarnesses = candidateHarnesses.filter(harness => harnessFacts[harness].account);
 
 export async function dashboardQuota(source: DashboardQuotaSource): Promise<QuotaReply> {
   const harnesses = source.harnesses ?? defaultHarnesses;

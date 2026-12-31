@@ -192,7 +192,11 @@ test('pages projectFor without an explicit project delegates to the same session
   );
   assert.equal(
     await service.projectFor({ cwd: wsOne, agent: { id: 'liaison', name: '联络员', prompt: '' } }, undefined),
-    undefined,
+    'team/shop',
+  );
+  assert.equal(
+    await service.projectFor({ id: 'step-pruned', cwd: wsOne, dispatch: 'step' }, undefined),
+    'team/shop',
   );
   assert.equal(await service.projectFor({ cwd: wsTwo }, 'order'), 'team/order');
 });
