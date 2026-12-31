@@ -214,7 +214,9 @@ function isAgentRunChain(chain: SessionChain): boolean {
   return chain.turns.some(turn => Boolean(turn.agent || turn.startedBy || turn.openedBy === 'timer'));
 }
 
-export function turnOutcome(turn: RecordedTurn, live: LiveRunState | undefined, isLast: boolean): { state: RunState; why?: FailReason; end?: number } {
+export type TurnOutcome = { state: RunState; why?: FailReason; end?: number };
+
+export function turnOutcome(turn: RecordedTurn, live: LiveRunState | undefined, isLast: boolean): TurnOutcome {
   if (turn.how === 'done') return { state: 'done', end: turn.end };
   if (turn.how === 'failed') return { state: 'failed', why: turn.reason ?? 'other', end: turn.end };
   if (turn.how) return { state: 'stopped', end: turn.end };

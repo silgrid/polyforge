@@ -52,37 +52,54 @@ function EdgeDetail({ page, edge, model }: { page: DashboardPageProps; edge: Lay
         {fromPerson?.since !== undefined && ` · 从 ${dayText(fromPerson.since)}起`}
       </p>
       <ul className="lines">
-        {rows.map((row, idx) => <li key={`${row.at}-${row.project ?? ''}-${idx}`}>
-          <div className="line">
-            <strong>{row.count ?? 1} {unit}</strong>
-            <small>{[edge.kind === 'start' && row.project ? projectDisplay(row.project, hubs) : '', dateMinute(row.at, now)].filter(Boolean).join(' · ')}</small>
-          </div>
-        </li>)}
+        {rows.map((row, idx) => {
+          const project = edge.kind === 'start' && row.project ? projectDisplay(row.project, hubs) : '';
+          const detail = [project, dateMinute(row.at, now)].filter(Boolean).join(' · ');
+          return <li key={`${row.at}-${row.project ?? ''}-${idx}`}>
+            <div className="line">
+              <strong>{row.count ?? 1} {unit}</strong>
+              <small>{detail}</small>
+            </div>
+          </li>;
+        })}
         {edge.kind === 'letter' && <li><div className="line"><small>只记次数，看不到内容。</small></div></li>}
       </ul>
     </>;
   }
 
+  const letters = edge.kind === 'letter'
+    ? [...edge.letters].sort((a, b) => b.at - a.at).slice(0, SIDE_LIMIT)
+    : [];
+  const starts = edge.kind === 'start'
+    ? [...edgeStarts(edge, mineStarts, nodeById)].sort((a, b) => b.at - a.at).slice(0, SIDE_LIMIT)
+    : [];
+
   return <>
     <p className="side-sum">{edge.kind === 'letter' ? '写信' : '派活'} <b>{edgeUnit(edge)}</b></p>
     <ul className="lines">
       {edge.kind === 'letter'
-        ? [...edge.letters].sort((a, b) => b.at - a.at).slice(0, SIDE_LIMIT).map((row, idx) => <li key={`${row.session}-${row.at}-${idx}`}>
-          <button type="button" className="line" onClick={() => onOpenSession(row.session)}>
-            <span>
-              <strong>{nameOf.get(row.from) ?? row.from} → {nameOf.get(row.to) ?? row.to}</strong>
-              <small>{[row.wi, row.project ? projectDisplay(row.project, hubs) : '', relativeTime(row.at, now, 'page')].filter(Boolean).join(' · ')}</small>
-            </span>
-          </button>
-        </li>)
-        : [...edgeStarts(edge, mineStarts, nodeById)].sort((a, b) => b.at - a.at).slice(0, SIDE_LIMIT).map((row, idx) => {
+        ? letters.map((row, idx) => {
+          const project = row.project ? projectDisplay(row.project, hubs) : '';
+          const detail = [row.wi, project, relativeTime(row.at, now, 'page')].filter(Boolean).join(' · ');
+          return <li key={`${row.session}-${row.at}-${idx}`}>
+            <button type="button" className="line" onClick={() => onOpenSession(row.session)}>
+              <span>
+                <strong>{nameOf.get(row.from) ?? row.from} → {nameOf.get(row.to) ?? row.to}</strong>
+                <small>{detail}</small>
+              </span>
+            </button>
+          </li>;
+        })
+        : starts.map((row, idx) => {
           const target = nodeMap.get(row.to);
+          const project = row.project ? projectDisplay(row.project, hubs) : '';
+          const detail = [project, relativeTime(row.at, now, 'page')].filter(Boolean).join(' · ');
           return <li key={`${row.session}-${row.at}-${idx}`}>
             <button type="button" className="line" disabled={!row.session} onClick={() => row.session && onOpenSession(row.session)}>
               {target?.harness && renderSessionMark(target.harness, row.live ? 'running' : 'done')}
               <span>
                 <strong>{target?.name ?? row.to}</strong>
-                <small>{[row.project ? projectDisplay(row.project, hubs) : '', relativeTime(row.at, now, 'page')].filter(Boolean).join(' · ')}</small>
+                <small>{detail}</small>
               </span>
               {row.live && <span className="state" data-state="running"><i />在跑</span>}
             </button>
@@ -205,13 +222,14 @@ function GraphCard({ page, model, note, activePick, asTable, sectionRef, sideRef
     {model.layout.edges.length > 0 && <ViewToggle table={asTable} onToggle={onToggleTable} />}
   </>;
   const pickCount = pickedEdge ? edgeUnit(pickedEdge) : pickedNode && !model.unrecorded?.has(pickedNode.id) ? `${pickedNode.count} 次` : '';
+  const scrollToSide = () => sideRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   const content = <>
     {page.phone && <p className="pick-bar" data-on={activePick ? '' : undefined}>
       {activePick
         ? <>
           <strong>{pickedEdge ? edgeText(pickedEdge, model.nameOf) : pickedNode?.name}</strong>
           {pickCount && <span>{pickCount}</span>}
-          <button type="button" className="go" onClick={() => sideRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })}>明细</button>
+          <button type="button" className="go" onClick={scrollToSide}>明细</button>
           <button type="button" className="card-tool" aria-label="取消选中" onClick={() => onSelectPick(null)}><CloseIcon /></button>
         </>
         : <span>点一个点或一条线，看它的明细</span>}
@@ -248,6 +266,9 @@ function RoundsCard({ page, rounds, asTable, onToggleTable }: {
     : rounds.unrecordedDone > 0 ? '没记' : undefined;
   const side = rounds.recordedCount > 0 ? <ViewToggle table={asTable} onToggle={onToggleTable} /> : undefined;
   const series = [{ name: '票', color: 'c1' as const, values: rounds.buckets.map(item => item.tickets.length) }];
+  const openRoundBucket = (title: string, index: number) => {
+    page.onOpenDrawer({ kind: 'list', title, tickets: rounds.buckets[index]!.tickets });
+  };
   return <Tile cols={5} title="写代码和审查来回几轮" note={note} side={side}>
     {rounds.recordedCount > 0
       ? (asTable
@@ -258,7 +279,7 @@ function RoundsCard({ page, rounds, asTable, onToggleTable }: {
           label="来回几轮"
           height={page.phone ? 210 : 278}
           showValues
-          onSelect={(row, index) => page.onOpenDrawer({ kind: 'list', title: row.title ?? row.label, tickets: rounds.buckets[index]!.tickets })}
+          onSelect={(row, index) => openRoundBucket(row.title ?? row.label, index)}
         />)
       : <p className="blank">{rounds.unrecordedDone > 0 ? '这段时间做完的票没有记到轮数。' : '这段时间还没有做完的票。'}</p>}
   </Tile>;
@@ -304,11 +325,13 @@ function TrafficCard({ page, model, note, traffic, asTable, onToggleTable }: {
       .map(start => {
         const from = model.nodeMap.get(start.from);
         const to = model.nodeMap.get(start.to);
+        const project = start.project ? projectDisplay(start.project, page.hubs) : '';
+        const meta = [project, relativeTime(start.at, page.now, 'page')].filter(Boolean).join(' · ');
         return {
           session: start.session,
           title: `${from?.name ?? start.from} → ${to?.name ?? start.to}`,
           harness: to?.harness ?? from?.harness ?? 'claude',
-          meta: [start.project ? projectDisplay(start.project, page.hubs) : '', relativeTime(start.at, page.now, 'page')].filter(Boolean).join(' · '),
+          meta,
           ...(start.live ? { value: '在跑' } : {}),
         };
       });
@@ -341,13 +364,18 @@ function useLinksModel(page: DashboardPageProps) {
   const nodeById = useMemo(() => new Map(layout.nodes.map(node => [node.id, node])), [layout.nodes]);
   const nameOf = useMemo(() => new Map(layout.nodes.map(node => [node.id, node.name])), [layout.nodes]);
   const pairs = useMemo(() => topPairs(layout, nodeById), [layout, nodeById]);
-  const rounds = useMemo(() => buildRoundStats(reads.tickets, reads.work.value?.work ?? [], filter), [reads.tickets, reads.work.value?.work, filter]);
+  const rawWork = reads.work.value?.work;
+  const rounds = useMemo(
+    () => buildRoundStats(reads.tickets, rawWork ?? [], filter),
+    [reads.tickets, rawWork, filter],
+  );
   const traffic = useMemo(() => buildTraffic(filter.range, now, teamMode, mine, team), [filter.range, now, teamMode, mine, team]);
 
   const model: GraphModel = {
     data: graphData, mineStarts: mine.starts, layout, nodeMap, nodeById, nameOf,
     teamMode, peopleById: team.peopleById, unrecorded: teamMode ? team.unrecorded : undefined, teamSince: team.since,
   };
+  const mineSummary = `派活 ${mine.starts.length} 次，写信 ${mine.letters.length} 封`;
   const graphNote = teamMode
     ? [
       team.since !== undefined ? `从 ${dayText(team.since)}起` : '',
@@ -355,9 +383,10 @@ function useLinksModel(page: DashboardPageProps) {
       filter.project ? '写信不分项目' : '',
       unprojectedText(team.unscopedStarts),
     ].filter(Boolean).join(' · ')
-    : [`派活 ${mine.starts.length} 次，写信 ${mine.letters.length} 封`, unprojectedText(mine.unscopedStarts)].filter(Boolean).join(' · ');
+    : [mineSummary, unprojectedText(mine.unscopedStarts)].filter(Boolean).join(' · ');
+  const trafficSince = team.since === undefined ? '派活没记' : sinceText(team.since, filter.from, '派活');
   const trafficNote = teamMode
-    ? [team.since === undefined ? '派活没记' : sinceText(team.since, filter.from, '派活'), filter.project ? '写信不分项目' : ''].filter(Boolean).join('，') || undefined
+    ? [trafficSince, filter.project ? '写信不分项目' : ''].filter(Boolean).join('，') || undefined
     : undefined;
 
   return { model, pairs, rounds, traffic, graphNote, trafficNote };
@@ -368,10 +397,14 @@ function PairsCard({ pairs, nameOf, onPick }: {
   nameOf: Map<string, string>;
   onPick: (id: string) => void;
 }) {
+  const rows = pairs.map(edge => ({
+    key: edge.id,
+    name: edgeText(edge, nameOf),
+    value: edge.count,
+    onClick: () => onPick(edge.id),
+  }));
   return <Tile cols={5} title="配合最多的">
-    {pairs.length > 0
-      ? <RankBars wide rows={pairs.map(edge => ({ key: edge.id, name: edgeText(edge, nameOf), value: edge.count, onClick: () => onPick(edge.id) }))} />
-      : <p className="blank">这段时间没有派过活。</p>}
+    {rows.length > 0 ? <RankBars wide rows={rows} /> : <p className="blank">这段时间没有派过活。</p>}
   </Tile>;
 }
 
@@ -400,7 +433,8 @@ export function Links(page: DashboardPageProps) {
   const teamHub = hubs.find(item => item.profile === filter.hub);
   const teamIssue = reads.team.value?.issue;
   const teamReading = Boolean(reads.team.reading && !reads.team.value);
-  const teamBlocked = model.teamMode && (!filter.hub || teamReading || Boolean(teamIssue) || (Boolean(reads.team.error) && !reads.team.value));
+  const teamFailed = Boolean(reads.team.error && !reads.team.value);
+  const teamBlocked = model.teamMode && (!filter.hub || teamReading || Boolean(teamIssue) || teamFailed);
 
   return <>
     {teamBlocked
@@ -418,7 +452,14 @@ export function Links(page: DashboardPageProps) {
           <RoundsCard page={page} rounds={rounds} asTable={Boolean(tables.rounds)} onToggleTable={() => toggleTable('rounds')} />
           <BackTicketsCard page={page} entries={rounds.topBack} missed={missedHubs} />
         </>}
-        <TrafficCard page={page} model={model} note={trafficNote} traffic={traffic} asTable={Boolean(tables.traffic)} onToggleTable={() => toggleTable('traffic')} />
+        <TrafficCard
+          page={page}
+          model={model}
+          note={trafficNote}
+          traffic={traffic}
+          asTable={Boolean(tables.traffic)}
+          onToggleTable={() => toggleTable('traffic')}
+        />
         <PairsCard pairs={pairs} nameOf={model.nameOf} onPick={setPick} />
       </>}
     {model.teamMode && filter.hub && <Tile title="队友公开的会话">

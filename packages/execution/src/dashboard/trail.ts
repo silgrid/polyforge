@@ -12,6 +12,12 @@ export type TicketTrailQuery = { hub: string; wi: string };
 
 type Outcome = { state?: RunState; why?: FailReason; end?: number };
 
+type TrailContext = {
+  source: DashboardWorkSource;
+  chains: SessionChains;
+  stepBySession: ReadonlyMap<string, string>;
+};
+
 function senderInfo(
   sid: string | undefined,
   chains: SessionChains,
@@ -48,10 +54,9 @@ function childTrailRows(
   childTail: string,
   startRow: TicketSessionRow,
   childLetters: readonly Message[] | undefined,
-  source: DashboardWorkSource,
-  chains: SessionChains,
-  stepBySession: ReadonlyMap<string, string>,
+  context: TrailContext,
 ): TrailRow[] {
+  const { source, chains, stepBySession } = context;
   const chain = chains.byTail.get(childTail);
   const turns = chain?.turns ?? [];
   const harness = sessionHarness(chain);
@@ -134,8 +139,9 @@ export function dashboardTicketTrail(
   const byChild = startsByChild.size > 0
     ? sessionDispatchLetters(source.letters(), chains.tailOf)
     : new Map<string, Message[]>();
+  const trailContext: TrailContext = { source, chains, stepBySession };
   for (const [childTail, startRow] of startsByChild) {
-    rows.push(...childTrailRows(childTail, startRow, byChild.get(childTail), source, chains, stepBySession));
+    rows.push(...childTrailRows(childTail, startRow, byChild.get(childTail), trailContext));
   }
 
   rows.sort((a, b) => a.at - b.at);

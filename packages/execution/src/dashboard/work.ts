@@ -128,14 +128,19 @@ function collectAttached(
   };
 }
 
+type WorkBuildContext = {
+  source: DashboardWorkSource;
+  snapshot: SessionSnapshot;
+  dispatches: ReadonlyMap<string, number>;
+  now: number;
+};
+
 function buildTicketWork(
   entry: TicketEntry,
   progress: RunProgress | undefined,
-  source: DashboardWorkSource,
-  snapshot: SessionSnapshot,
-  dispatches: ReadonlyMap<string, number>,
-  now: number,
+  context: WorkBuildContext,
 ): { item: TicketWork; moved: number; open: boolean } {
+  const { source, snapshot, dispatches, now } = context;
   const { chains } = snapshot;
   const { main, claimed, attached } = collectAttached(entry.rows, progress, source, snapshot);
   let rounds = progress?.rounds ?? 0;
@@ -221,6 +226,7 @@ export function dashboardWork(
   }
 
   const dispatches = sessionDispatches(source.letters(), snapshot.chains.tailOf);
+  const context: WorkBuildContext = { source, snapshot, dispatches, now };
   const from = query.from ?? 0;
   const to = query.to ?? Number.MAX_SAFE_INTEGER;
   const work: TicketWork[] = [];
@@ -228,7 +234,7 @@ export function dashboardWork(
   for (const entry of entries.values()) {
     const { progress } = describeTicketRun(entry.guard, entry.run, snapshot);
     if (!progress && entry.rows.length === 0) continue;
-    const { item, moved, open } = buildTicketWork(entry, progress, source, snapshot, dispatches, now);
+    const { item, moved, open } = buildTicketWork(entry, progress, context);
     if (open || (moved >= from && moved <= to)) work.push(item);
   }
 

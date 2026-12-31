@@ -1,6 +1,6 @@
-import type { DashboardIssue, Harness, LinkNode, TeamLetter, TeamReply, TeamStart } from '@polyforge/contract';
+import type { Harness, LinkNode, TeamLetter, TeamReply, TeamStart } from '@polyforge/contract';
 import { PfRefusal, type api } from '@polyforge/contract/host';
-import { keptReads } from '@polyforge/hub';
+import { hubReadIssue, keptReads, type DashboardReadIssue } from '@polyforge/hub';
 import { errorText } from '@polyforge/kernel';
 
 export type TeamLinksReader = (
@@ -12,21 +12,17 @@ export type TeamLinksReader = (
 const keptMs = 10_000;
 const readTimeoutMs = 30_000;
 
-function emptyReply(issue: DashboardIssue | { reason: 'old' }): TeamReply {
+function emptyReply(issue: DashboardReadIssue): TeamReply {
   return { people: [], nodes: [], starts: [], letters: [], issue };
 }
 
-function issueFromFailure(error: unknown): DashboardIssue | { reason: 'old' } {
-  const code = error instanceof PfRefusal ? error.code : '';
-  if (code === 'HTTP-404' || code === 'HTTP-405') return { reason: 'old' };
-  const rejected = /^[A-Z]+-401$/.test(code);
-  const detail = errorText(error);
-  return {
-    reason: rejected ? 'keyRejected' : 'unavailable',
-    error: rejected ? 'AIHub 拒绝了此主机保存的密钥。' : '无法读取此 AIHub 的全队协作数据。',
-    ...(code && { code }),
-    ...(detail && { detail }),
-  };
+function issueFromFailure(error: unknown): DashboardReadIssue {
+  const code = error instanceof PfRefusal ? error.code : undefined;
+  return hubReadIssue({
+    code,
+    unavailable: '无法读取此 AIHub 的全队协作数据。',
+    detail: errorText(error),
+  });
 }
 
 export function projectTeamLinks(raw: api.DashboardLinks): TeamReply {

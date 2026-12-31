@@ -349,13 +349,33 @@ function GraphSvg({
     >
       <g className="graph-edges">
         {ordered.map(edge => (
-          <EdgeMark key={edge.id} edge={edge} nameOf={nameOf} lit={lit} pick={pick} peekId={peekId} bindTip={bindTip} onSelect={onSelectEdge} onPeek={onPeek} />
+          <EdgeMark
+            key={edge.id}
+            edge={edge}
+            nameOf={nameOf}
+            lit={lit}
+            pick={pick}
+            peekId={peekId}
+            bindTip={bindTip}
+            onSelect={onSelectEdge}
+            onPeek={onPeek}
+          />
         ))}
       </g>
       <FlowMarks edges={liveStarts} lit={lit} />
       <g className="graph-nodes">
         {layout.nodes.map(node => (
-          <NodeMark key={node.id} node={node} small={layout.small} unrecorded={Boolean(unrecorded?.has(node.id))} lit={lit} pick={pick} bindTip={bindTip} onSelect={onSelectNode} onPeek={onPeek} />
+          <NodeMark
+            key={node.id}
+            node={node}
+            small={layout.small}
+            unrecorded={Boolean(unrecorded?.has(node.id))}
+            lit={lit}
+            pick={pick}
+            bindTip={bindTip}
+            onSelect={onSelectNode}
+            onPeek={onPeek}
+          />
         ))}
       </g>
     </svg>

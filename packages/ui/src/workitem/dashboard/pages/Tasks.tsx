@@ -118,13 +118,14 @@ function DefsCard({ page, model, pickedDef, onToggleDef }: CardCtx & { pickedDef
   const { now, hubs } = page;
   const buildTicks = (row: TaskDefRow): RecentTick[] => row.recent.map(run => {
     const duration = taskDurationMs(run, now);
+    const value = duration !== undefined ? formatDuration(duration, true) : '没记';
     return {
       key: run.id,
       duration: duration ?? 0,
       state: run.state,
       tip: {
         title: row.name,
-        rows: [{ tone: tickTone(run.state), label: stateLabel(run), value: duration !== undefined ? formatDuration(duration, true) : '没记' }],
+        rows: [{ tone: tickTone(run.state), label: stateLabel(run), value }],
         foot: whenText(run.at, now),
       },
     };
@@ -132,24 +133,27 @@ function DefsCard({ page, model, pickedDef, onToggleDef }: CardCtx & { pickedDef
   return <Tile title="工作流和定时器" note={`${model.defs.length} 个，竖条越高用时越长`} kind="rows">
     {model.defs.length > 0
       ? <GridTable cols="defs" columns={DEF_COLUMNS}>
-        {model.defs.map(row => <button
-          key={row.def}
-          type="button"
-          className="gt-row tasks-table-row"
-          aria-pressed={pickedDef === row.def}
-          onClick={() => onToggleDef(row.def)}
-        >
-          <span className="gt-main">
-            <strong>{row.name}</strong>
-            <small>{row.kind === 'timer' ? '定时器' : '工作流'}{row.project ? ` · ${projectDisplay(row.project, hubs)}` : ''}</small>
-            {row.skipText && <small className="tasks-skip">{row.skipText}</small>}
-          </span>
-          <span>{row.schedule}{row.slowing && <small className="tasks-slow-inline"> · 最近变慢</small>}</span>
-          <span>{row.recent.length > 0 ? <RecentTicks items={buildTicks(row)} /> : <small>没跑过</small>}</span>
-          <span>{row.runs > 0 ? `${row.done} / ${row.runs}` : '没跑过'}</span>
-          <span>{row.medianMs !== undefined ? formatDuration(row.medianMs, true) : '—'}{row.slowing && <small className="tasks-slow">最近变慢</small>}</span>
-          <span>{nextLabel(row, now)}</span>
-        </button>)}
+        {model.defs.map(row => {
+          const medianText = row.medianMs !== undefined ? formatDuration(row.medianMs, true) : '—';
+          return <button
+            key={row.def}
+            type="button"
+            className="gt-row tasks-table-row"
+            aria-pressed={pickedDef === row.def}
+            onClick={() => onToggleDef(row.def)}
+          >
+            <span className="gt-main">
+              <strong>{row.name}</strong>
+              <small>{row.kind === 'timer' ? '定时器' : '工作流'}{row.project ? ` · ${projectDisplay(row.project, hubs)}` : ''}</small>
+              {row.skipText && <small className="tasks-skip">{row.skipText}</small>}
+            </span>
+            <span>{row.schedule}{row.slowing && <small className="tasks-slow-inline"> · 最近变慢</small>}</span>
+            <span>{row.recent.length > 0 ? <RecentTicks items={buildTicks(row)} /> : <small>没跑过</small>}</span>
+            <span>{row.runs > 0 ? `${row.done} / ${row.runs}` : '没跑过'}</span>
+            <span>{medianText}{row.slowing && <small className="tasks-slow">最近变慢</small>}</span>
+            <span>{nextLabel(row, now)}</span>
+          </button>;
+        })}
       </GridTable>
       : <p className="blank">这里没有任务。</p>}
   </Tile>;
@@ -221,9 +225,16 @@ function RunsCard({ page, sectionRef, runs, pickedDefName, state }: {
             <span>{duration !== undefined ? formatDuration(duration, true) : '没记'}</span>
             <span>{whenText(run.at, now)}</span>
           </>;
-          return run.session
-            ? <button key={run.id} type="button" className="gt-row tasks-table-row" onClick={() => onOpenSession(run.session!)}>{content}</button>
-            : <div key={run.id} className="gt-row tasks-table-row">{content}</div>;
+          const sessionId = run.session;
+          if (!sessionId) return <div key={run.id} className="gt-row tasks-table-row">{content}</div>;
+          return <button
+            key={run.id}
+            type="button"
+            className="gt-row tasks-table-row"
+            onClick={() => onOpenSession(sessionId)}
+          >
+            {content}
+          </button>;
         })}
       </GridTable>
       : <p className="blank">这段时间没有跑过。</p>}

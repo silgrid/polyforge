@@ -438,9 +438,7 @@ function placeNodeBoxes(
   columns: LayoutNode[][],
   cross: CrossEdge[],
   geom: ColumnGeom,
-  small: boolean,
-  compact: boolean,
-  scale: number,
+  { small, compact, scale }: { small: boolean; compact: boolean; scale: number },
 ): Placement {
   const stacks = edgeStacks(cross);
   const pitch = compact ? 16 : 8;
@@ -627,7 +625,7 @@ export function layoutGraph(data: GraphData, options: GraphOptions = {}): GraphL
 
   const geom = computeColumnGeometry(width, small, columns, edges, nodes);
   const { cross, sameCol } = classifyEdges(edges, nodes, geom.activeCols);
-  const place = placeNodeBoxes(columns, cross, geom, small, Boolean(options.compact), scale);
+  const place = placeNodeBoxes(columns, cross, geom, { small, compact: Boolean(options.compact), scale });
   buildEdgePaths(cross, sameCol, nodes, geom, place);
 
   const orderedNodes = geom.activeCols.flatMap(col => columns[col]!);

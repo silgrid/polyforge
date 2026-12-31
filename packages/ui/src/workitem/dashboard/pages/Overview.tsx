@@ -69,6 +69,41 @@ function FigureEmpty({ name, status, big }: { name: string; status: string; big?
   </div>;
 }
 
+function TicketFigure({
+  name,
+  value,
+  unit,
+  sub,
+  spark,
+  onClick,
+  big,
+  emptyStatus,
+  partNote,
+}: {
+  name: string;
+  value: number;
+  unit: string;
+  sub: ReactNode;
+  spark: number[];
+  onClick: () => void;
+  big?: boolean;
+  emptyStatus?: string;
+  partNote?: ReactNode;
+}) {
+  if (emptyStatus !== undefined) {
+    return <FigureEmpty name={name} status={emptyStatus} big={big} />;
+  }
+  return <button type="button" className="ov-figure" data-big={big ? '' : undefined} onClick={onClick}>
+    <span className="ov-figure-name">{name}</span>
+    <span className="ov-figure-row">
+      <strong>{value}</strong>
+      <em>{unit}</em>
+      <Sparkline values={spark} label={name} big={big} />
+    </span>
+    {partNote ?? sub}
+  </button>;
+}
+
 function HeadlineFigures({ page, model, onJumpAsks }: CardCtx & { onJumpAsks: () => void }) {
   const { filter, onNavigate, onOpenDrawer } = page;
   const partNote = model.missedHubs.length > 0
@@ -78,40 +113,40 @@ function HeadlineFigures({ page, model, onJumpAsks }: CardCtx & { onJumpAsks: ()
   const waitSub = model.waitingTotal === 0
     ? '现在没有'
     : model.oldestWaitMs !== undefined ? `最久已等 ${formatDuration(model.oldestWaitMs, true)}` : '等你处理';
-
-  const ticketFigure = (name: string, value: number, unit: string, sub: ReactNode, spark: number[], onClick: () => void, big?: boolean) => {
-    if (model.ticketsGone || model.ticketsPending) {
-      return <FigureEmpty name={name} status={model.ticketsGone ? (model.missedHubs[0]?.reason ?? '没读到') : '正在读取'} big={big} />;
-    }
-    return <button type="button" className="ov-figure" data-big={big ? '' : undefined} onClick={onClick}>
-      <span className="ov-figure-name">{name}</span>
-      <span className="ov-figure-row"><strong>{value}</strong><em>{unit}</em><Sparkline values={spark} label={name} big={big} /></span>
-      {partNote ?? sub}
-    </button>;
-  };
+  const ticketEmptyStatus = model.ticketsGone
+    ? (model.missedHubs[0]?.reason ?? '没读到')
+    : model.ticketsPending ? '正在读取' : undefined;
 
   return <section className="ov-figures" aria-label="关键数字">
-    {ticketFigure(
-      `${rangeWord(filter.range)}完成`,
-      model.doneTickets.length,
-      '张票',
-      <Delta current={model.doneTickets.length} previous={model.doneBefore} label={beforeWord(filter.range)} good />,
-      model.doneSpark,
-      () => onNavigate('tickets', { scope: 'mine', focus: 'done' }),
-      true,
-    )}
-    {ticketFigure(
-      '手上的票',
-      model.activeTickets.length,
-      '张',
-      <Delta current={model.activeTickets.length} previous={model.activeBefore} label={thenWord(filter.range)} />,
-      model.activeSpark,
-      () => onOpenDrawer({ kind: 'list', title: '手上的票', tickets: model.activeTickets }),
-    )}
+    <TicketFigure
+      name={`${rangeWord(filter.range)}完成`}
+      value={model.doneTickets.length}
+      unit="张票"
+      sub={<Delta current={model.doneTickets.length} previous={model.doneBefore} label={beforeWord(filter.range)} good />}
+      spark={model.doneSpark}
+      onClick={() => onNavigate('tickets', { scope: 'mine', focus: 'done' })}
+      big
+      emptyStatus={ticketEmptyStatus}
+      partNote={partNote}
+    />
+    <TicketFigure
+      name="手上的票"
+      value={model.activeTickets.length}
+      unit="张"
+      sub={<Delta current={model.activeTickets.length} previous={model.activeBefore} label={thenWord(filter.range)} />}
+      spark={model.activeSpark}
+      onClick={() => onOpenDrawer({ kind: 'list', title: '手上的票', tickets: model.activeTickets })}
+      emptyStatus={ticketEmptyStatus}
+      partNote={partNote}
+    />
     {model.runsReady
       ? <button type="button" className="ov-figure" onClick={() => onNavigate('agents')}>
         <span className="ov-figure-name">智能体跑了</span>
-        <span className="ov-figure-row"><strong>{model.runs.length}</strong><em>次</em><Sparkline values={model.runsSpark} label="智能体跑了" /></span>
+        <span className="ov-figure-row">
+          <strong>{model.runs.length}</strong>
+          <em>次</em>
+          <Sparkline values={model.runsSpark} label="智能体跑了" />
+        </span>
         {runSinceNote
           ? <span className="dash-delta">{runSinceNote}</span>
           : <Delta current={model.runs.length} previous={model.runsBefore} label={beforeWord(filter.range)} />}
@@ -143,18 +178,21 @@ function CooperationCard({ page, model }: CardCtx) {
       {model.liveRuns.length > 0 && <>
         <h3 className="ov-now-head">正在做什么</h3>
         <ul className="lines ov-now-lines">
-          {model.liveRuns.map(run => <li key={run.session}>
-            <button type="button" className="line" onClick={() => onOpenSession(run.session)}>
-              {renderSessionMark(run.harness, run.state)}
-              <span>
-                <strong>{run.title}</strong>
-                <small>
-                  {starterLabel(run.by)} → {run.agent?.name ?? `临时开的 ${harnessName(run.harness)}`} · {run.worked !== undefined ? formatDuration(run.worked, true) : '没记'}
-                </small>
-              </span>
-              <span className="state" data-state={run.state}><i />{runStateLabels[run.state!]}</span>
-            </button>
-          </li>)}
+          {model.liveRuns.map(run => {
+            const target = run.agent?.name ?? `临时开的 ${harnessName(run.harness)}`;
+            const worked = run.worked !== undefined ? formatDuration(run.worked, true) : '没记';
+            const detail = `${starterLabel(run.by)} → ${target} · ${worked}`;
+            return <li key={run.session}>
+              <button type="button" className="line" onClick={() => onOpenSession(run.session)}>
+                {renderSessionMark(run.harness, run.state)}
+                <span>
+                  <strong>{run.title}</strong>
+                  <small>{detail}</small>
+                </span>
+                <span className="state" data-state={run.state}><i />{runStateLabels[run.state!]}</span>
+              </button>
+            </li>;
+          })}
         </ul>
       </>}
     </SliceBody>
@@ -163,7 +201,8 @@ function CooperationCard({ page, model }: CardCtx) {
 
 function WaitingCard({ page, model, sectionRef }: CardCtx & { sectionRef: RefObject<HTMLElement | null> }) {
   const { now, hubs, onOpenSession, renderSessionMark } = page;
-  return <Tile cols={4} title="等你的" note={model.waitingTotal > 0 ? `${model.waitingTotal} 件` : undefined} kind="asks" sectionRef={sectionRef}>
+  const note = model.waitingTotal > 0 ? `${model.waitingTotal} 件` : undefined;
+  return <Tile cols={4} title="等你的" note={note} kind="asks" sectionRef={sectionRef}>
     {model.waitingTotal > 0
       ? <ul className="ov-asks">
         {model.waitingAsks.map(ask => <li key={ask.id}>
@@ -173,16 +212,21 @@ function WaitingCard({ page, model, sectionRef }: CardCtx & { sectionRef: RefObj
           </div>
           {ask.render()}
         </li>)}
-        {model.waitingSessions.map(item => <li key={`session:${item.id}`} className="ov-ask-session">
-          <button type="button" className="line" onClick={() => onOpenSession(item.id)}>
-            {renderSessionMark(item.harness, 'awaiting')}
-            <span>
-              <strong>{item.title}</strong>
-              <small>{[item.project && projectDisplay(item.project, hubs), item.at !== undefined && relativeTime(item.at, now, 'page')].filter(Boolean).join(' · ') || '等你回答'}</small>
-            </span>
-            <span className="state" data-state="awaiting"><i />等你回答</span>
-          </button>
-        </li>)}
+        {model.waitingSessions.map(item => {
+          const project = item.project && projectDisplay(item.project, hubs);
+          const when = item.at !== undefined && relativeTime(item.at, now, 'page');
+          const detail = [project, when].filter(Boolean).join(' · ') || '等你回答';
+          return <li key={`session:${item.id}`} className="ov-ask-session">
+            <button type="button" className="line" onClick={() => onOpenSession(item.id)}>
+              {renderSessionMark(item.harness, 'awaiting')}
+              <span>
+                <strong>{item.title}</strong>
+                <small>{detail}</small>
+              </span>
+              <span className="state" data-state="awaiting"><i />等你回答</span>
+            </button>
+          </li>;
+        })}
       </ul>
       : model.missedHubs.length === 0 ? <p className="blank">没有等你的事。</p> : null}
     <MissedRows items={model.missedHubs} />
@@ -252,7 +296,8 @@ function ActiveTicketsCard({ page, model }: CardCtx) {
   const note = model.ticketsPending || model.ticketsGone
     ? undefined
     : `${model.activeTickets.length} 张${shownQueued.length > 0 ? `，排队 ${model.queuedTickets.length} 张` : ''}`;
-  const side = <button type="button" className="go" onClick={() => page.onNavigate('tickets', { scope: 'mine' })}>全部<ChevronRight /></button>;
+  const openAllTickets = () => page.onNavigate('tickets', { scope: 'mine' });
+  const side = <button type="button" className="go" onClick={openAllTickets}>全部<ChevronRight /></button>;
   const askKeys = waitingAskKeys(page.waitingAsks);
   const items = shownRows.map(entry => toDoingItem(
     entry,
@@ -287,9 +332,11 @@ export function Overview(page: DashboardPageProps) {
     else page.onNavigate('usage');
   };
 
+  const jumpToAsks = () => asksRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+
   return <>
     <AlertBar alerts={model.alerts} onOpen={openAlert} />
-    <HeadlineFigures page={page} model={model} onJumpAsks={() => asksRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })} />
+    <HeadlineFigures page={page} model={model} onJumpAsks={jumpToAsks} />
     <CooperationCard page={page} model={model} />
     <WaitingCard page={page} model={model} sectionRef={asksRef} />
     <div className="stack" style={{ '--cols': 5 } as CSSProperties}>

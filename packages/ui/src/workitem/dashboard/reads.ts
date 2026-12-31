@@ -280,9 +280,11 @@ export function useDashboardReads(input: {
   const needTurns = enabled && (page === 'overview' || page === 'agents');
   const needQuota = enabled && (page === 'overview' || page === 'usage');
   const needTasks = enabled && (page === 'overview' || page === 'tasks');
-  const needLinks = enabled && (page === 'overview' || (page === 'links' && scope === 'mine'));
-  const needWork = enabled && (page === 'overview' || page === 'tickets' || (page === 'links' && scope === 'mine') || page === 'usage');
-  const needTickets = enabled && (page === 'overview' || page === 'tickets' || (page === 'links' && scope === 'mine') || page === 'team' || page === 'usage');
+  const isMineLinks = page === 'links' && scope === 'mine';
+  const needLinks = enabled && (page === 'overview' || isMineLinks);
+  const needWork = enabled && (page === 'overview' || page === 'tickets' || isMineLinks || page === 'usage');
+  const showsTickets = page === 'overview' || page === 'tickets' || isMineLinks || page === 'team' || page === 'usage';
+  const needTickets = enabled && showsTickets;
   const needTeam = enabled && (page === 'links' || page === 'team') && scope === 'team' && Boolean(teamHub);
   const needUsage = enabled && page === 'usage';
 

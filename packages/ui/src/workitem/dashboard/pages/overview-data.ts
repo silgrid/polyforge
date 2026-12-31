@@ -59,7 +59,8 @@ export function collectAlerts(quota: QuotaReply | undefined, tasks: TasksReply |
     });
   }
   for (const [def, list] of Object.entries(tasks?.recent ?? {})) {
-    const ended = list.filter(run => run.kind === 'timer' && run.state !== 'running' && run.state !== 'waiting').sort((a, b) => b.at - a.at);
+    const ended = list.filter(run => run.kind === 'timer' && run.state !== 'running' && run.state !== 'waiting');
+    ended.sort((a, b) => b.at - a.at);
     let streak = 0;
     while (streak < ended.length && ended[streak]!.state === 'failed') streak++;
     if (streak < 3) continue;
@@ -149,9 +150,12 @@ function collectTicketsOverview(
   const entries = collectTicketEntries(reads.tickets, reads.work.value?.work, filter.project);
   const doneBefore = reads.tickets.reduce((sum, slice) => sum + sumBefore(slice.value?.before, filter.project, slice.profile), 0);
   const doneTickets = entries.filter(e => isDoneInRange(e.ticket, filter.from, filter.to));
+  const activeAt = (entry: DrawerTicketEntry) => entry.ticket.started ?? entry.ticket.created;
+  const compareActive = (a: DrawerTicketEntry, b: DrawerTicketEntry) =>
+    Number(isIdle(b)) - Number(isIdle(a)) || activeAt(b) - activeAt(a);
   const activeTickets = entries
     .filter(e => e.ticket.at === 'doing' || e.ticket.at === 'waiting')
-    .sort((a, b) => Number(isIdle(b)) - Number(isIdle(a)) || (b.ticket.started ?? b.ticket.created) - (a.ticket.started ?? a.ticket.created));
+    .sort(compareActive);
   const queuedTickets = entries.filter(e => e.ticket.at === 'queued').sort((a, b) => b.ticket.created - a.ticket.created);
 
   const allTickets = entries.map(e => e.ticket);
@@ -159,7 +163,18 @@ function collectTicketsOverview(
   const activeSpark = buckets.map(bucket => openTicketsAt(allTickets, Math.min(bucket.to, now)));
   const doneSpark = bucketCounts(buckets, doneTickets, e => e.ticket.closed).map(n => n ?? 0);
 
-  return { missedHubs, ticketsGone, ticketsPending, doneTickets, doneBefore, doneSpark, activeTickets, queuedTickets, activeBefore, activeSpark };
+  return {
+    missedHubs,
+    ticketsGone,
+    ticketsPending,
+    doneTickets,
+    doneBefore,
+    doneSpark,
+    activeTickets,
+    queuedTickets,
+    activeBefore,
+    activeSpark,
+  };
 }
 
 export function buildOverviewModel(input: OverviewInput) {
@@ -187,9 +202,13 @@ export function buildOverviewModel(input: OverviewInput) {
   const liveRuns = collectLiveRuns(reads, filter.project);
   const runningCount = liveRuns.filter(run => run.state === 'running').length;
 
-  const doneTasks = (reads.tasks.value?.runs ?? []).filter(
-    task => matchesProject(task.project, filter.project) && task.state === 'done' && task.end !== undefined && task.end >= filter.from && task.end <= filter.to,
-  );
+  const isDoneTask = (task: TasksReply['runs'][number]) =>
+    matchesProject(task.project, filter.project)
+    && task.state === 'done'
+    && task.end !== undefined
+    && task.end >= filter.from
+    && task.end <= filter.to;
+  const doneTasks = (reads.tasks.value?.runs ?? []).filter(isDoneTask);
   const tasksSince = reads.tasks.value?.since;
   const doneSeries: ChartSeries[] = [
     { name: '票', color: 'c1', values: bucketCounts(buckets, ticketPart.doneTickets, e => e.ticket.closed) },

@@ -93,15 +93,25 @@ function sortRows(rows: readonly TicketRow[]): TicketRow[] {
   });
 }
 
+type TicketLookups = {
+  workMap: ReadonlyMap<string, TicketWork>;
+  askSet: ReadonlySet<string>;
+  missedSet: ReadonlySet<string>;
+};
+
+type TicketsContext = {
+  hubs: readonly HubOption[];
+  filter: DashboardFilter;
+  now: number;
+};
+
 function buildTicketRows(
   slices: readonly HubTicketsSlice[],
-  workMap: ReadonlyMap<string, TicketWork>,
-  askSet: ReadonlySet<string>,
-  hubs: readonly HubOption[],
-  filter: DashboardFilter,
-  now: number,
-  missedSet: ReadonlySet<string>,
+  lookups: TicketLookups,
+  context: TicketsContext,
 ): TicketRow[] {
+  const { workMap, askSet, missedSet } = lookups;
+  const { hubs, filter, now } = context;
   const rows: TicketRow[] = [];
   for (const slice of slices) {
     if (!slice.value || slice.value.issue || missedSet.has(slice.profile)) continue;
@@ -203,7 +213,11 @@ export function buildTicketsSummary(input: {
   const workMap = new Map<string, TicketWork>(
     (reads.work.value?.work ?? []).map(item => [`${item.hub}/${item.wi}`, item]),
   );
-  const allRows = buildTicketRows(reads.tickets, workMap, waitingAskKeys(waitingAsks), hubs, filter, now, missedSet);
+  const allRows = buildTicketRows(
+    reads.tickets,
+    { workMap, askSet: waitingAskKeys(waitingAsks), missedSet },
+    { hubs, filter, now },
+  );
 
   const inRange = (at: number | undefined) => at !== undefined && at >= filter.from && at <= filter.to;
   const done = allRows.filter(row => isDoneInRange(row.ticket, filter.from, filter.to));

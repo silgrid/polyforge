@@ -1,6 +1,6 @@
 import type { DashboardIssue, DashTicket, TicketsReply } from '@polyforge/contract';
 import { failureReport, PfRefusal, readFailure, type api, type ReadFailure } from '@polyforge/contract/host';
-import { keptReads } from '@polyforge/hub';
+import { hubReadIssue, keptReads, type DashboardReadIssue } from '@polyforge/hub';
 import { hubRows, type DefaultHub } from '@polyforge/hub/host';
 import { failure } from '@polyforge/kernel';
 import type { Data, ReadAt } from '../service.ts';
@@ -31,7 +31,6 @@ const text = {
   unknownProfile: '未找到此 AIHub。',
   registry: '无法读取 AIHub 列表。',
   inactive: (state: string) => `此 AIHub 当前不可用：${state}。`,
-  keyRejected: 'AIHub 拒绝了此主机保存的密钥。',
   unreadable: '无法读取此 AIHub 的工单。',
 } as const;
 
@@ -70,20 +69,18 @@ function dashTicketOf(raw: api.DashboardWorkItem, waiting: ReadonlySet<string>):
   };
 }
 
-function issueOf(problem: ReadFailure): DashboardIssue | { reason: 'old' } {
+function issueOf(problem: ReadFailure): DashboardReadIssue {
   const code = problem.refusal?.code;
-  if (code === 'HTTP-404' || code === 'HTTP-405') return { reason: 'old' };
-  const rejected = /^[A-Z]+-401$/.test(code ?? '');
   const { reason, detail } = failureReport([problem], '大盘读取失败：', 'dashboard');
-  return {
-    reason: rejected ? 'keyRejected' : 'unavailable',
-    error: rejected ? text.keyRejected : `${text.unreadable}${reason ? `（${reason.replace(/。$/, '')}）` : ''}`,
-    ...(code ? { code } : {}),
-    ...(detail ? { detail } : {}),
-  };
+  const suffix = reason ? `（${reason.replace(/。$/, '')}）` : '';
+  return hubReadIssue({
+    code,
+    unavailable: `${text.unreadable}${suffix}`,
+    detail,
+  });
 }
 
-function emptyReply(profile: string, issue?: DashboardIssue | { reason: 'old' }): TicketsReply {
+function emptyReply(profile: string, issue?: DashboardReadIssue): TicketsReply {
   return { profile, people: {}, projects: [], tickets: [], before: {}, ...(issue ? { issue } : {}) };
 }
 
