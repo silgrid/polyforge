@@ -52,6 +52,7 @@ async function openLinks(
   } = {},
 ) {
   const now = options.now ?? Date.now();
+  if (options.now !== undefined) await page.clock.setFixedTime(options.now);
   const fixture = buildDashboardFixture({ now });
   options.mutate?.(fixture);
   expect((await page.request.post('/__fixture/reset', {
