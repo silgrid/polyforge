@@ -46,7 +46,7 @@ function skillChanges(before: SkillText, after: SkillText): AgentTextChange[] {
 }
 
 const skillVersions = createVersions<SkillText>({ pick: pickText, changes: skillChanges });
-const { savedNow, addVersion, replaceVersion, markShared, sharedMarks, versionText, withOfficial, versionsReply } = skillVersions;
+const { savedAs, addVersion, replaceVersion, markShared, sharedMarks, versionText, withOfficial, versionsReply } = skillVersions;
 
 const shareNoteMaxBytes = 1024;
 
@@ -372,7 +372,7 @@ export function createSkills<Principal>({ state, skill, home = '', store, start,
     const slug = checkedSlug(as ?? received.origin.item);
     const saved = load();
     await ensureNoConflict(saved, slug);
-    saved[slug] = { origin: received.origin, official: savedNow(content) };
+    saved[slug] = { origin: received.origin, official: savedAs(content, new Date(received.origin.at)) };
     await apply(saved);
     return { id: slug };
   }
@@ -392,7 +392,7 @@ export function createSkills<Principal>({ state, skill, home = '', store, start,
     const saved = load();
     const kept = installedSkill(saved, id);
     kept.origin = nextOrigin;
-    kept.official = savedNow(incoming);
+    kept.official = savedAs(incoming, new Date(nextOrigin.at));
     delete kept.using;
     delete kept.seen;
     await apply(saved);

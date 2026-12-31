@@ -53,6 +53,8 @@ function rowOf(origin: ShareOrigin, overrides: Partial<ShareRow> = {}): ShareRow
   };
 }
 
+const minuteOf = (iso: string) => new Date(iso).toLocaleString('sv-SE').slice(0, 16);
+
 function world(t: TestContext, now = '2026-12-31T10:00:00') {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'shared-skills-')));
   t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -152,7 +154,7 @@ test('installed skill behaves as official across edits, rollback, adopt, keep, r
   assert.deepEqual(row1.origin, origin1);
   assert.deepEqual([row1.name, row1.when, row1.text], ['接口自查', '接口提测前用', '官方第一版\n']);
   assert.deepEqual(w.versions('api-check').versions, []);
-  assert.deepEqual(w.versions('api-check').official, { at: '2026-12-31 10:00', text: content1 });
+  assert.deepEqual(w.versions('api-check').official, { at: minuteOf('2026-12-30T08:00:00Z'), text: content1 });
   for (const base of bases) {
     const link = w.target('api-check', base);
     assert.equal(readlinkSync(link), join(w.state, 'skills', 'api-check'));
@@ -205,7 +207,7 @@ test('installed skill behaves as official across edits, rollback, adopt, keep, r
   assert.deepEqual(w.row('api-check').origin, origin2);
   assert.equal(w.row('api-check').origin?.seen, undefined);
   assert.deepEqual(w.versions('api-check').versions.map(({ version }) => version), ['20261231.1']);
-  assert.deepEqual(w.versions('api-check').official, { at: '2026-12-31 10:00', text: content2 });
+  assert.deepEqual(w.versions('api-check').official, { at: minuteOf('2026-12-31T09:00:00Z'), text: content2 });
   assert.match(readFileSync(w.localFile('api-check'), 'utf8'), /description: "接口提测和回滚前用"\n---\n\n官方第二版\n$/);
 
   await w.restart();

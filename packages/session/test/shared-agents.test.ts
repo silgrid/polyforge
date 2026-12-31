@@ -41,6 +41,8 @@ function rowOf(origin: ShareOrigin, overrides: Partial<ShareRow> = {}): ShareRow
   };
 }
 
+const minuteOf = (iso: string) => new Date(iso).toLocaleString('sv-SE').slice(0, 16);
+
 function world(t: TestContext, now = '2026-12-31T10:00:00') {
   const state = mkdtempSync(join(tmpdir(), 'shared-agents-'));
   const file = join(state, 'agents.json');
@@ -147,7 +149,7 @@ test('installed agent behaves as official across edits, rollback, adopt, keep, r
   assert.deepEqual([row1.name, row1.note, row1.prompt, row1.opening], ['接口审阅', '审阅接口', '官方第一版', '请审阅接口']);
   assert.deepEqual([row1.models, row1.access, row1.callable, row1.public, row1.onDuty, row1.handover], [undefined, undefined, undefined, undefined, undefined, undefined]);
   assert.deepEqual(w.versions('team-review').versions, []);
-  assert.deepEqual(w.versions('team-review').official, { at: '2026-12-31 10:00', text: content1 });
+  assert.deepEqual(w.versions('team-review').official, { at: minuteOf('2026-12-30T08:00:00Z'), text: content1 });
 
   w.restart();
   assert.equal(w.agent('team-review').version, undefined);
@@ -201,7 +203,7 @@ test('installed agent behaves as official across edits, rollback, adopt, keep, r
   assert.deepEqual(w.agent('team-review').origin, origin2);
   assert.equal(w.agent('team-review').origin?.seen, undefined);
   assert.deepEqual(w.names('team-review'), ['20261231.1']);
-  assert.deepEqual(w.versions('team-review').official, { at: '2026-12-31 10:00', text: content2 });
+  assert.deepEqual(w.versions('team-review').official, { at: minuteOf('2026-12-31T09:00:00Z'), text: content2 });
 
   w.restart();
   assert.equal(w.agent('team-review').version, undefined);

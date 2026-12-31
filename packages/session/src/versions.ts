@@ -11,15 +11,15 @@ type TextParts<Text> = {
   changes: (before: Text, after: Text) => AgentTextChange[];
 };
 
-function nowAt(): string {
-  return new Date().toLocaleString('sv-SE').slice(0, 'YYYY-MM-DD HH:MM'.length);
+function minuteOf(date = new Date()): string {
+  return date.toLocaleString('sv-SE').slice(0, 'YYYY-MM-DD HH:MM'.length);
 }
 
 export function createVersions<Text extends object>({ pick, changes }: TextParts<Text>) {
   const sameText = (one: Text, other: Text) => isDeepStrictEqual(pick(one), pick(other));
 
-  function savedNow(text: Text): Saved<Text> {
-    return { at: nowAt(), ...pick(text) };
+  function savedAs(text: Text, at?: Date): Saved<Text> {
+    return { at: minuteOf(at), ...pick(text) };
   }
 
   function namesOf(versions: readonly { at: string }[]): string[] {
@@ -33,7 +33,7 @@ export function createVersions<Text extends object>({ pick, changes }: TextParts
   }
 
   function nextVersion({ versions = [] }: Versions<Text>): string {
-    return namesOf([...versions, { at: nowAt() }]).at(-1)!;
+    return namesOf([...versions, { at: minuteOf() }]).at(-1)!;
   }
 
   function savedAt({ versions = [] }: Versions<Text>, version: unknown): number {
@@ -65,7 +65,7 @@ export function createVersions<Text extends object>({ pick, changes }: TextParts
   }
 
   function addVersion<K extends Versions<Text>>(kept: K, text: Text): K {
-    const versions = [...kept.versions ?? [], savedNow(text)];
+    const versions = [...kept.versions ?? [], savedAs(text)];
     return { ...kept, versions, using: namesOf(versions).at(-1) };
   }
 
@@ -109,7 +109,7 @@ export function createVersions<Text extends object>({ pick, changes }: TextParts
     const { seen, ...rest } = kept;
     const known = seen ?? kept.official;
     const news = kept.using !== undefined && known !== undefined && !sameText(known, official);
-    return { ...rest, official: savedNow(official), ...(news && { seen: pick(known) }) };
+    return { ...rest, official: savedAs(official), ...(news && { seen: pick(known) }) };
   }
 
   function versionsReply({ versions = [], official, seen }: Versions<Text>, present: Text): VersionReply<Text> {
@@ -132,7 +132,7 @@ export function createVersions<Text extends object>({ pick, changes }: TextParts
   }
 
   return {
-    sameText, savedNow, requireOverwrite, saveChoice, addVersion, replaceVersion, markShared, sharedMarks,
+    sameText, savedAs, requireOverwrite, saveChoice, addVersion, replaceVersion, markShared, sharedMarks,
     versionText, withPresent, withOfficial, versionsReply,
   };
 }

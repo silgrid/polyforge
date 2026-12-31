@@ -40,7 +40,7 @@ const agentVersions = createVersions<AgentText>({ pick: textOf, changes: changes
 export const sameText = agentVersions.sameText;
 export const agentSaveChoice = agentVersions.saveChoice;
 export const requireAgentOverwrite = agentVersions.requireOverwrite;
-const { savedNow, addVersion, replaceVersion, markShared, sharedMarks, versionText, withPresent, withOfficial, versionsReply } = agentVersions;
+const { savedAs, addVersion, replaceVersion, markShared, sharedMarks, versionText, withPresent, withOfficial, versionsReply } = agentVersions;
 
 const reusableAgentId = /^[A-Za-z0-9][A-Za-z0-9-]{0,63}$/;
 
@@ -483,7 +483,7 @@ export function createAgents(state: string, adopt: (id: string) => Record<string
     const { origin } = received;
     const id = chooseAgentId(origin.item, saved);
     saved.own.push({ id, name, ...content, origin });
-    saved.versions[id] = { official: savedNow(content) };
+    saved.versions[id] = { official: savedAs(content, new Date(origin.at)) };
     write(saved);
     return { id };
   }
@@ -504,7 +504,7 @@ export function createAgents(state: string, adopt: (id: string) => Record<string
     const { row, kept } = installedAgent(saved, id);
     row.origin = nextOrigin;
     Object.assign(row, { note: undefined, prompt: undefined, opening: undefined, openings: undefined }, incoming);
-    kept.official = savedNow(incoming);
+    kept.official = savedAs(incoming, new Date(nextOrigin.at));
     delete kept.using;
     delete kept.seen;
     write(saved);
