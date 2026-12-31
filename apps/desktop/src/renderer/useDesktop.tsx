@@ -264,18 +264,19 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     return () => window.removeEventListener('resize', update);
   }, []);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const shell = shellRef.current;
-    if (!shell) return;
-    const observer = new ResizeObserver(([entry]) => {
-      if (!entry) return;
-      const room = Math.round(entry.contentRect.height);
+    if (!shell || !terminalOpen) return;
+    const measure = () => {
+      const room = shell.clientHeight;
       const topbar = shell.querySelector<HTMLElement>('.shell-topbar')?.offsetHeight || 42;
       setShellRoom(current => current.room === room && current.topbar === topbar ? current : { room, topbar });
-    });
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
     observer.observe(shell);
     return () => observer.disconnect();
-  }, []);
+  }, [terminalOpen]);
 
   useLayoutEffect(() => {
     applyDocumentPreferences(preferences, highDpi);
