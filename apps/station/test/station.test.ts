@@ -2722,8 +2722,14 @@ test('the health check reads the latest skill link result after a save', { timeo
   const cookie = await stationCookie(raw);
   const target = join(home, '.pi', 'agent', 'skills', 'ticket-talk');
   await eventually(async () => { try { return await fs.readlink(target); } catch { return ''; } }, value => value.endsWith('station/skills/ticket-talk'));
-  await rm(join(home, '.pi', 'agent', 'skills'), { recursive: true, force: true });
-  await writeFile(join(home, '.pi', 'agent', 'skills'), 'not a directory\n');
+  const linked = join(home, '.pi', 'agent', 'skills');
+  await eventually(async () => {
+    try {
+      await rm(linked, { recursive: true, force: true });
+      await writeFile(linked, 'not a directory\n');
+      return true;
+    } catch { return false; }
+  }, replaced => replaced);
   const headers = { cookie, 'content-type': 'application/json' };
   const healthHeaders = { ...headers, origin: config.origin.origin };
   await raw('/api/settings/skills', { method: 'POST', headers, body: JSON.stringify({ action: 'draft', id: 'ticket-talk' }) });
