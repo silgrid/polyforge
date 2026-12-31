@@ -17,6 +17,7 @@ const DAY = 24 * HOUR;
 const BASE = Date.UTC(2026, 11, 20, 8, 0, 0);
 
 const iso = (ms: number) => new Date(ms).toISOString();
+const same = (id: string) => id;
 
 function makeLane(
   lane: string,
@@ -49,7 +50,7 @@ function makeSource(records: readonly { run: Run; ledger: LedgerEntry[] }[]): Wo
   };
 }
 
-test('a run reworked twice before finishing reports returned 2, state done, exact step times, and excludes ticket runs', () => {
+test('a run reworked twice before finishing reports returned 2, state done, last-round step times, last start session, and excludes ticket runs', () => {
   const lane = makeLane('night', [
     { id: 'write', run: 'session' },
     { id: 'check', run: 'session' },
@@ -74,6 +75,18 @@ test('a run reworked twice before finishing reports returned 2, state done, exac
     { at: BASE + 31 * MIN, change: { kind: 'decision', action: 'done', why: 'all green' } },
   ]);
 
+  const endsOnFirstSession = replayLedger('run_2', [
+    { at: BASE + 2 * MIN, change: { kind: 'run.opened', lane, settings: {} } },
+    { at: BASE + 3 * MIN, change: { kind: 'step.started', step: 'write', session: 's-w2' } },
+    { at: BASE + 4 * MIN, change: { kind: 'step.handed_off', session: 's-w2' } },
+    { at: BASE + 5 * MIN, change: { kind: 'step.started', step: 'check', session: 's-c2' } },
+    { at: BASE + 6 * MIN, change: { kind: 'step.handed_off', session: 's-c2' } },
+    { at: BASE + 7 * MIN, change: { kind: 'decision', action: 'rework', target: 'write', why: 'polish' } },
+    { at: BASE + 8 * MIN, change: { kind: 'step.started', step: 'write', session: 's-w2' } },
+    { at: BASE + 9 * MIN, change: { kind: 'step.handed_off', session: 's-w2' } },
+    { at: BASE + 10 * MIN, change: { kind: 'decision', action: 'done', why: 'done after write' } },
+  ]);
+
   const ticketLane = makeLane('develop', [{ id: 'build', run: 'session' }], { project: 'shop' });
   const ticketRun = replayLedger('wi_42', [
     { at: BASE + 2 * MIN, change: { kind: 'run.opened', lane: ticketLane, settings: {} } },
@@ -83,15 +96,18 @@ test('a run reworked twice before finishing reports returned 2, state done, exac
   ]);
 
   const reply = workflowTasks({
-    source: makeSource([reworked, ticketRun]),
+    source: makeSource([reworked, endsOnFirstSession, ticketRun]),
     from: BASE - HOUR,
     to: BASE + HOUR,
+    before: BASE - 3 * HOUR,
+    heir: same,
   });
 
   assert.equal(reply.since, undefined);
-  assert.equal(reply.runs.length, 1);
-  const task = reply.runs[0]!;
-  assert.equal(task.id, 'run_1');
+  assert.equal(reply.runs.length, 2);
+  const byId = new Map(reply.runs.map(r => [r.id, r]));
+
+  const task = byId.get('run_1')!;
   assert.equal(task.kind, 'workflow');
   assert.equal(task.def, 'night');
   assert.equal(task.name, 'night');
@@ -101,15 +117,18 @@ test('a run reworked twice before finishing reports returned 2, state done, exac
   assert.equal(task.state, 'done');
   assert.equal(task.why, undefined);
   assert.equal(task.returned, 2);
+  assert.equal(task.session, 's-c1');
   assert.deepEqual(task.steps, [
-    { name: 'write', at: BASE + 1 * MIN, end: BASE + 25 * MIN, state: 'done' },
-    { name: 'check', at: BASE + 6 * MIN, end: BASE + 30 * MIN, state: 'done' },
+    { name: 'write', at: BASE + 22 * MIN, end: BASE + 25 * MIN, state: 'done' },
+    { name: 'check', at: BASE + 26 * MIN, end: BASE + 30 * MIN, state: 'done' },
   ]);
+
+  assert.equal(byId.get('run_2')!.session, 's-w2');
   assert.deepEqual(Object.keys(reply.recent), ['night']);
-  assert.equal(reply.recent['night']!.length, 1);
+  assert.equal(reply.recent['night']!.length, 2);
 });
 
-test('failed, stopped, waiting, and running workflow states resolve reasonOf, timeout, and step progress', () => {
+test('failed, stopped, waiting, and running workflow states resolve reasonOf, timeout, other fallback, and step progress', () => {
   const lane = makeLane('release', [
     { id: 'prep', run: 'session' },
     { id: 'check', run: 'session' },
@@ -153,11 +172,21 @@ test('failed, stopped, waiting, and running workflow states resolve reasonOf, ti
     { at: BASE + 75 * MIN, change: { kind: 'step.started', step: 'check', session: 's-old' } },
   ]);
 
+  const failedAfterStop = replayLedger('run_6', [
+    { at: BASE + 80 * MIN, change: { kind: 'run.opened', lane, settings: {} } },
+    { at: BASE + 81 * MIN, change: { kind: 'step.started', step: 'prep', session: 's-rate' } },
+    { at: BASE + 82 * MIN, change: { kind: 'step.ended', session: 's-rate', cause: 'rate_limited' } },
+    { at: BASE + 83 * MIN, change: { kind: 'step.started', step: 'prep', session: 's-rate' } },
+    { at: BASE + 84 * MIN, change: { kind: 'step.ended', session: 's-rate', cause: 'stopped' } },
+    { at: BASE + 85 * MIN, change: { kind: 'decision', action: 'fail', why: 'aborted' } },
+  ]);
+
   const reasons: Record<string, FailReason> = { 's-rate': 'rate' };
   const reply = workflowTasks({
-    source: makeSource([failedBySession, failedByOvertime, stopped, waiting, running]),
+    source: makeSource([failedBySession, failedByOvertime, stopped, waiting, running, failedAfterStop]),
     from: BASE - HOUR,
     to: BASE + 3 * HOUR,
+    before: BASE - 5 * HOUR,
     reasonOf: id => reasons[id],
     heir: id => (id === 's-old' ? 's-tail' : id),
   });
@@ -179,7 +208,7 @@ test('failed, stopped, waiting, and running workflow states resolve reasonOf, ti
   assert.equal(byId.get('run_3')!.end, BASE + 56 * MIN);
   assert.equal(byId.get('run_3')!.why, undefined);
   assert.deepEqual(byId.get('run_3')!.steps, [
-    { name: 'prep', at: BASE + 51 * MIN, end: BASE + 55 * MIN, state: 'failed' },
+    { name: 'prep', at: BASE + 51 * MIN, end: BASE + 55 * MIN, state: 'now' },
     { name: 'check', state: 'next' },
     { name: 'ship', state: 'next' },
   ]);
@@ -200,9 +229,22 @@ test('failed, stopped, waiting, and running workflow states resolve reasonOf, ti
     { name: 'check', at: BASE + 75 * MIN, state: 'now' },
     { name: 'ship', state: 'next' },
   ]);
+
+  assert.equal(byId.get('run_6')!.state, 'failed');
+  assert.equal(byId.get('run_6')!.why, 'other');
+
+  const stoppedProgress = describeRun(stopped.run, stopped.ledger, { heir: same })!;
+  assert.equal(stoppedProgress.trail[0]!.state, 'stopped');
+
+  const rateProgress = describeRun(failedBySession.run, failedBySession.ledger, {
+    reasonOf: id => reasons[id],
+    heir: same,
+  })!;
+  assert.equal(rateProgress.trail[1]!.state, 'failed');
+  assert.equal(rateProgress.trail[1]!.why, 'rate');
 });
 
-test('workflowTasks filters runs by [from, to], computes before counts by project, and caps recent at 14 newest', () => {
+test('workflowTasks filters runs by [from, to], keeps open runs started earlier, excludes runs after to, and caps recent at 14', () => {
   const from = BASE + 10 * DAY;
   const to = BASE + 17 * DAY;
   const before = BASE + 3 * DAY;
@@ -221,16 +263,35 @@ test('workflowTasks filters runs by [from, to], computes before counts by projec
     ]));
   }
 
-  const reply = workflowTasks({ source: makeSource(records), from, to, before });
+  const afterTo = replayLedger('run_17', [
+    { at: BASE + 18 * DAY, change: { kind: 'run.opened', lane: makeLane('daily', [{ id: 'run', run: 'tool:script' }]), settings: {} } },
+    { at: BASE + 18 * DAY + MIN, change: { kind: 'decision', action: 'done', why: 'later' } },
+  ]);
+  const oldRunning = replayLedger('run_18', [
+    { at: BASE + 2 * DAY, change: { kind: 'run.opened', lane: makeLane('watch', [{ id: 'watch', run: 'session' }]), settings: {} } },
+    { at: BASE + 2 * DAY + MIN, change: { kind: 'step.started', step: 'watch', session: 's-old-live' } },
+  ]);
+  const oldWaiting = replayLedger('run_19', [
+    { at: BASE + 1 * DAY, change: { kind: 'run.opened', lane: makeLane('watch', [{ id: 'watch', run: 'session' }]), settings: {} } },
+    { at: BASE + 1 * DAY + MIN, change: { kind: 'decision', action: 'park', why: 'waiting', question: 'ok?' } },
+  ]);
+
+  const reply = workflowTasks({
+    source: makeSource([...records, afterTo, oldRunning, oldWaiting]),
+    from,
+    to,
+    before,
+    heir: same,
+  });
 
   assert.deepEqual(
     reply.runs.map(r => r.id),
-    ['run_16', 'run_15', 'run_14', 'run_13', 'run_12', 'run_11', 'run_10'],
+    ['run_16', 'run_15', 'run_14', 'run_13', 'run_12', 'run_11', 'run_10', 'run_18', 'run_19'],
   );
   assert.equal(reply.recent['daily']!.length, 14);
   assert.deepEqual(
     reply.recent['daily']!.map(r => r.id),
-    ['run_16', 'run_15', 'run_14', 'run_13', 'run_12', 'run_11', 'run_10', 'run_9', 'run_8', 'run_7', 'run_6', 'run_5', 'run_4', 'run_3'],
+    ['run_17', 'run_16', 'run_15', 'run_14', 'run_13', 'run_12', 'run_11', 'run_10', 'run_9', 'run_8', 'run_7', 'run_6', 'run_5', 'run_4'],
   );
   assert.deepEqual(reply.before, {
     '': { runs: 4, done: 2 },
@@ -278,8 +339,8 @@ test('describeRun produces step progress, wait info, rounds, returned count, ses
   assert.equal(progress.rounds, 3);
   assert.deepEqual(progress.wait, { what: 'keep old behavior?', at: BASE + 46 * MIN });
   assert.deepEqual(progress.steps, [
-    { name: 'build', at: BASE + 1 * MIN, end: BASE + 45 * MIN, state: 'wait' },
-    { name: 'review', at: BASE + 11 * MIN, end: BASE + 30 * MIN, state: 'next' },
+    { name: 'build', at: BASE + 42 * MIN, end: BASE + 45 * MIN, state: 'wait' },
+    { name: 'review', at: BASE + 26 * MIN, end: BASE + 30 * MIN, state: 'next' },
     { name: 'verify', state: 'next' },
   ]);
   assert.deepEqual(progress.sessions, [
@@ -300,24 +361,70 @@ test('describeRun produces step progress, wait info, rounds, returned count, ses
   ]);
 });
 
-test('describeRun handles live steps, script failures, overtime scripts, and empty ledgers', () => {
+test('describeRun treats step.ended without cause as failed, handles reworked live step, restart, and resume after stop', () => {
   const lane = makeLane('check', [
     { id: 'prep', run: 'session' },
     { id: 'lint', run: 'tool:script' },
   ]);
 
-  const live = replayLedger('wi_live', [
+  const endedNoCause = replayLedger('wi_nocause', [
     { at: BASE, change: { kind: 'run.opened', lane, settings: {} } },
     { at: BASE + MIN, change: { kind: 'step.started', step: 'prep', session: 's-1' } },
+    { at: BASE + 2 * MIN, change: { kind: 'step.ended', session: 's-1' } },
+    { at: BASE + 3 * MIN, change: { kind: 'decision', action: 'fail', why: 'exited' } },
   ]);
-  const liveProgress = describeRun(live.run, live.ledger);
-  assert.ok(liveProgress);
-  assert.equal(liveProgress.state, 'running');
-  assert.deepEqual(liveProgress.sessions, [{ session: 's-1', step: 'prep', at: BASE + MIN, live: true }]);
-  assert.deepEqual(liveProgress.trail, [
-    { kind: 'start', at: BASE + MIN, step: 'prep', round: 1, session: 's-1', state: 'running' },
+  const noCauseProgress = describeRun(endedNoCause.run, endedNoCause.ledger, { heir: same })!;
+  assert.equal(noCauseProgress.trail[0]!.state, 'failed');
+  assert.equal(noCauseProgress.why, 'other');
+
+  const reworkedLive = replayLedger('wi_rework_live', [
+    { at: BASE, change: { kind: 'run.opened', lane, settings: {} } },
+    { at: BASE + 1 * MIN, change: { kind: 'step.started', step: 'prep', session: 's-1' } },
+    { at: BASE + 2 * MIN, change: { kind: 'step.handed_off', session: 's-1' } },
+    { at: BASE + 3 * MIN, change: { kind: 'decision', action: 'rework', target: 'prep', why: 'redo' } },
+    { at: BASE + 4 * MIN, change: { kind: 'step.started', step: 'prep', session: 's-1' } },
   ]);
-  assert.equal(describeRun(live.run, []), undefined);
+  const reworkedLiveProgress = describeRun(reworkedLive.run, reworkedLive.ledger, { heir: same })!;
+  assert.deepEqual(reworkedLiveProgress.steps[0], { name: 'prep', at: BASE + 4 * MIN, state: 'now' });
+  assert.deepEqual(reworkedLiveProgress.sessions, [{ session: 's-1', step: 'prep', at: BASE + 1 * MIN, live: true }]);
+  assert.equal(reworkedLiveProgress.trail.at(-1)!.state, 'running');
+  assert.equal(describeRun(reworkedLive.run, [], { heir: same }), undefined);
+
+  const restarted = replayLedger('run_restart', [
+    { at: BASE, change: { kind: 'run.opened', lane, settings: {} } },
+    { at: BASE + 1 * MIN, change: { kind: 'step.started', step: 'prep', session: 's-1' } },
+    { at: BASE + 2 * MIN, change: { kind: 'step.ended', session: 's-1', cause: 'station_restart' } },
+    { at: BASE + 3 * MIN, change: { kind: 'step.started', step: 'prep', session: 's-1' } },
+    { at: BASE + 5 * MIN, change: { kind: 'step.handed_off', session: 's-1' } },
+    { at: BASE + 6 * MIN, change: { kind: 'decision', action: 'done', why: 'ok' } },
+  ]);
+  const restartProgress = describeRun(restarted.run, restarted.ledger, { heir: same })!;
+  assert.equal(restartProgress.state, 'done');
+  assert.equal(restartProgress.rounds, 2);
+  assert.equal(restartProgress.returned, 0);
+  assert.deepEqual(restartProgress.steps[0], { name: 'prep', at: BASE + 3 * MIN, end: BASE + 5 * MIN, state: 'done' });
+  assert.equal(restartProgress.trail[0]!.state, 'stopped');
+  assert.equal(restartProgress.trail[1]!.round, 2);
+  assert.equal(restartProgress.trail[1]!.state, 'done');
+
+  const resumedAfterStop = replayLedger('run_resumed', [
+    { at: BASE, change: { kind: 'run.opened', lane, settings: {} } },
+    { at: BASE + 1 * MIN, change: { kind: 'step.started', step: 'prep', session: 's-1' } },
+    { at: BASE + 2 * MIN, change: { kind: 'step.ended', session: 's-1', cause: 'stopped' } },
+    { at: BASE + 3 * MIN, change: { kind: 'decision', action: 'park', held: true, why: 'user stop' } },
+    { at: BASE + 4 * MIN, change: { kind: 'run.resumed', note: 'go on' } },
+    { at: BASE + 5 * MIN, change: { kind: 'step.started', step: 'prep', session: 's-1' } },
+    { at: BASE + 7 * MIN, change: { kind: 'step.handed_off', session: 's-1' } },
+    { at: BASE + 8 * MIN, change: { kind: 'decision', action: 'done', why: 'finished' } },
+  ]);
+  const resumedProgress = describeRun(resumedAfterStop.run, resumedAfterStop.ledger, { heir: same })!;
+  assert.equal(resumedProgress.state, 'done');
+  assert.equal(resumedProgress.end, BASE + 8 * MIN);
+  assert.equal(resumedProgress.rounds, 2);
+  assert.equal(resumedProgress.returned, 0);
+  assert.deepEqual(resumedProgress.steps[0], { name: 'prep', at: BASE + 5 * MIN, end: BASE + 7 * MIN, state: 'done' });
+  assert.equal(resumedProgress.trail[0]!.state, 'stopped');
+  assert.equal(resumedProgress.trail[1]!.state, 'done');
 
   const scriptFail = replayLedger('run_7', [
     { at: BASE, change: { kind: 'run.opened', lane, settings: {} } },
@@ -332,10 +439,9 @@ test('describeRun handles live steps, script failures, overtime scripts, and emp
     },
     { at: BASE + 4 * MIN, change: { kind: 'decision', action: 'fail', why: 'lint red' } },
   ]);
-  const failProgress = describeRun(scriptFail.run, scriptFail.ledger);
-  assert.ok(failProgress);
+  const failProgress = describeRun(scriptFail.run, scriptFail.ledger, { heir: same })!;
   assert.equal(failProgress.state, 'failed');
-  assert.equal(failProgress.why, undefined);
+  assert.equal(failProgress.why, 'other');
   assert.deepEqual(failProgress.trail, [
     { kind: 'start', at: BASE + MIN, end: BASE + 3 * MIN, step: 'lint', round: 1, state: 'failed' },
     { kind: 'closed', at: BASE + 4 * MIN, state: 'failed', text: 'lint red' },
@@ -347,8 +453,7 @@ test('describeRun handles live steps, script failures, overtime scripts, and emp
     { at: BASE + 20 * MIN, change: { kind: 'tool.done', tool: 'script', cause: 'step.overtime' } },
     { at: BASE + 21 * MIN, change: { kind: 'decision', action: 'fail', why: 'script overtime' } },
   ]);
-  const overtimeProgress = describeRun(scriptOvertime.run, scriptOvertime.ledger);
-  assert.ok(overtimeProgress);
+  const overtimeProgress = describeRun(scriptOvertime.run, scriptOvertime.ledger, { heir: same })!;
   assert.equal(overtimeProgress.state, 'failed');
   assert.equal(overtimeProgress.why, 'timeout');
   assert.equal(overtimeProgress.trail[0]!.why, 'timeout');
@@ -373,6 +478,7 @@ test('workflowTasks keeps waiting state when stopped with pending question, skip
     source,
     from: BASE - HOUR,
     to: BASE + HOUR,
+    before: BASE - 3 * HOUR,
     sessionOf: wi => (wi === 'run_1' ? 'butler-1' : undefined),
     heir: id => (id === 'butler-1' ? 'butler-tail' : id),
   });
