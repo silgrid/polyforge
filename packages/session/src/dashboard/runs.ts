@@ -18,7 +18,7 @@ export type DashboardSessionSource = SessionProjectContext & {
 
 export type RunsQuery = { from?: number; to?: number; before?: number; agent?: string };
 
-function sessionLabel(session: Session | undefined, fallback: string): string {
+export function sessionLabel(session: Session | undefined, fallback: string): string {
   if (!session) return '已删的会话';
   return session.title ?? session.firstMessage ?? session.agent?.name ?? fallback;
 }
@@ -41,11 +41,14 @@ function resolveStartedBy(chain: SessionChain, store: DashboardSessionSource['st
   return starter ? parentRef(starter, store, chains) : { kind: 'user' };
 }
 
-function resolveAgent(chain: SessionChain, source: DashboardSessionSource): AgentRun['agent'] {
+export function resolveAgent(
+  chain: SessionChain,
+  source?: { agentName?(id: string): string | undefined },
+): AgentRun['agent'] {
   const own = chain.tail?.agent ?? chain.head?.agent;
   if (own) return { id: own.id, name: own.name };
   const id = chain.turns.findLast(turn => turn.agent)?.agent;
-  return id ? { id, name: source.agentName(id) ?? id } : undefined;
+  return id ? { id, name: source?.agentName?.(id) ?? id } : undefined;
 }
 
 function resolveProject(chain: SessionChain, source: DashboardSessionSource): string | undefined {
