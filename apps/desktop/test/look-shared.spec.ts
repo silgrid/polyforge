@@ -62,8 +62,8 @@ const controlPages: Record<string, (page: Page) => Promise<unknown>> = {
   '记忆': page => openPage(page, '记忆'),
   '工作流': async page => { await openPage(page, '工作流'); await page.locator('.wf-item').nth(2).click(); await expect(page.getByText('说明文件')).toBeVisible(); },
   '智能体': async page => { await openPage(page, '智能体'); await expect(page.getByRole('region', { name: '智能体详情' })).toBeVisible(); },
-  'AIHub › 执行': async page => { await openDashboard(page, '执行'); await expect(page.getByRole('table')).toBeVisible(); },
-  'AIHub › Agent': async page => { await openDashboard(page, 'Agent'); await expect(page.getByRole('table')).toBeVisible(); },
+  '大盘 › 总览': async page => { await openDashboard(page, '总览'); await expect(page.getByRole('main', { name: '大盘', exact: true })).toBeVisible(); },
+  '大盘 › 工单': async page => { await openDashboard(page, '工单'); await expect(page.getByRole('group', { name: '看谁的', exact: true })).toBeVisible(); },
   '团队': page => openTeam(page),
   '设置 › 外观': page => openSettings(page, '外观'),
   '设置 › 终端': page => openSettings(page, '终端'),
@@ -211,8 +211,6 @@ const lists: Record<string, [open: (page: Page) => Promise<unknown>, rows: strin
   '记忆': [page => openPage(page, '记忆'), '.memory-list li > button'],
   '工作流': [page => openPage(page, '工作流'), '.wf-item'],
   '智能体': [page => openPage(page, '智能体'), '.agents-list section > button'],
-  'AIHub › 项目': [page => openDashboard(page, '项目'), '.dash-project-list li > button'],
-  'AIHub › 需要关注': [page => openDashboard(page, '运行态势'), '.dash-rows li > button'],
   '团队': [page => openTeam(page), '.team-messages-list[aria-label="单聊"] > .team-messages-row'],
 };
 const rowLook = (row: Locator) => row.evaluate(node => {
@@ -241,7 +239,6 @@ for (const [theme, label] of lookThemes) test(`list rows look the same on every 
       await row.hover();
       await page.waitForTimeout(150);
       looks.hover[name] = await rowLook(row);
-      if (name === 'AIHub › 需要关注') return;
       await row.click();
       await expect(row).toHaveAttribute(name === '记忆' ? 'aria-current' : 'aria-pressed', 'true');
       await rest(page);
@@ -258,31 +255,11 @@ for (const [theme, label] of lookThemes) test(`list rows look the same on every 
   expect(title('picked')).toBe(title('rest'));
 });
 
-test('list rows look the same: the tables of agents and of running tickets share rows, group rows and lines', async ({ page }) => {
-  await openLookApp(page, 'light', { hub: 'team' });
-  const measure = async () => {
-    const table = page.getByRole('table');
-    await expect(table.locator('tbody td').first()).toBeVisible();
-    await page.locator('.dash-toolbar').getByRole('combobox', { name: '分组' }).selectOption({ label: await page.locator('.dash-toolbar').getByRole('combobox', { name: '分组' })
-      .locator('option', { hasText: '按项目' }).count() ? '按项目分组' : '按主机分组' });
-    await rest(page);
-    return table.evaluate(node => Object.fromEntries(['thead th', 'tbody tr:not(.dash-group) td', '.dash-group th'].map(selector => {
-      const { padding, borderBottomWidth, borderBottomColor, backgroundColor, color, fontSize } = getComputedStyle(node.querySelector(selector)!);
-      return [selector, { padding, borderBottomWidth, borderBottomColor, backgroundColor, color, fontSize }];
-    })));
-  };
-  await openDashboard(page, '执行');
-  const running = await measure();
-  await openDashboard(page, 'Agent');
-  expect(await measure()).toEqual(running);
-});
-
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   test('list rows look the same: every row is at least 44px to the touch', async ({ page }) => {
     await openLookApp(page, 'light', { hub: 'team' });
     for (const [name, [open, selector]] of Object.entries(lists)) {
-      if (name === 'AIHub › 项目') continue;
       await open(page);
       const rows = page.locator(selector);
       await expect(rows.nth(1)).toBeVisible();
