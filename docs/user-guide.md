@@ -364,7 +364,7 @@ session opened with it.
   tab goes on in the new session with what you had typed and what waited to be sent. A message whose answer was lost is
   not sent again by itself: look in the old session whether it arrived. When the old session was waiting
   for your answer, the new one asks you the same again.
-- **Timers stop.** In-session timers stop (an agent's 「定时启动」 is kept by the host and keeps going). A session that has any is therefore never handed over by itself, unless it is on duty. The note asks the new session to set
+- **In-session timers stop.** An agent's 「定时启动」 is kept by the host and keeps going. A session that has any is therefore never handed over by itself, unless it is on duty. The note asks the new session to set
   them up again; on a harness without timers it says that it cannot. Only Claude Code tells the host of its timers: those of a Pi extension of your own are not seen.
 - **Take it back.** Press 「换回去」 on top of either session, or restore the old one from 「已归档」: both go on by
   themselves, and its letters are its own again. One on duty is not taken back: tell the new session what to do

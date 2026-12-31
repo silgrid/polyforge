@@ -52,10 +52,15 @@ A workflow has no schedule of its own, and a session should not set an in-sessio
 When the user wants a workflow to run every morning, on set weekdays, or every few hours, use an
 agent's 「定时启动」 instead:
 
+- Pick the agent that carries the timer first: one the user has (`pf agent start` without arguments
+  lists them), not the 联络员, and not one whose access is 「每件事先问」, which would stop and wait at
+  the set time. None fits: make one with the `agent-authoring` skill.
+- The page offers every day, chosen weekdays, and every 1, 2, 3, 4, 6, 8 or 12 hours. A shorter
+  interval, a day of the month or a single run is not there: tell the user so.
 - There is no CLI command to create or edit a timer, and a session cannot set one for the user.
-  Write out the four fields for the user and ask them to turn on 「定时启动」 on the 「智能体」 page:
-  when to run, which workspace, which project (omit when the workspace binds only one project or
-  the agent is on duty), and the message to send.
+  Name the agent, write out the four fields, and ask the user to turn on 「定时启动」 on its page
+  under 「智能体」: when to run, which workspace, which project (omit when the workspace binds only
+  one project or the agent is on duty), and the message to send.
 - Write that message as:
   「运行 `pf workflow start <工作流> --text "…"`，开好就结束这一轮；结果来信了，用三句话说清」
   Add `--project <项目>` when the workspace binds several projects.

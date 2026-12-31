@@ -275,7 +275,7 @@ test('skills and help route scheduled runs to an agent timer set on the page', a
   assert.match(authoring, /到点自己开始/);
   assert.match(authoring, /没有设定时器的命令/);
   assert.match(lane, /没有设定时器的命令/);
-  assert.match(lane, /pf workflow start <工作流> --text/);
+  assert.match(lane, /`pf help workflow` 的「At a set time」/);
   assert.match(routing, /每天早上跑一遍.*`verbs\/workflow\.md`/);
   assert.match(workflow, /^### At a set time$/m);
   assert.match(workflow, /session started by an agent's timer/);
