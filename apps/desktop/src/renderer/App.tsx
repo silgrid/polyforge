@@ -29,7 +29,7 @@ import './lazy-styles.ts?of=@polyforge/ui/session/agents/page';
 import './lazy-styles.ts?of=@polyforge/ui/session/skills/page';
 import { agentTextUnsaved, LiaisonRestart, onDutyRow } from '@polyforge/ui/session/agents';
 import { skillTextUnsaved } from '@polyforge/ui/session/skills';
-import { ActivityMark, appendedDraft, emptyComposer, HarnessIcon, SessionPanel, SessionSender, SessionView, toggleReference, unsentContent, unsentSteering, type ComposerState } from '@polyforge/ui/session/pane';
+import { appendedDraft, emptyComposer, SessionMark, SessionPanel, SessionSender, SessionView, toggleReference, unsentContent, unsentSteering, type ComposerState } from '@polyforge/ui/session/pane';
 import { SidebarResize } from '@polyforge/ui/kit/components';
 import { rightSidebarMin } from './sidebar-width.ts';
 import { OpenInFilesContext } from '@polyforge/ui/kit/browser';
@@ -516,13 +516,9 @@ export function App({ transport }: { transport: BrowserTransport }) {
               openSession(row);
             }}
             onWrite={agentWriting.write}
-            renderSessionMark={(harness: Harness, state?: RunState) => {
-              const markState = state === 'running' || state === 'awaiting' || state === 'background' ? state : undefined;
-              return <span className="shell-session-mark" title={harnessLabel(harness)}>
-                <HarnessIcon harness={harness} />
-                {markState && <ActivityMark activity={markState} />}
-              </span>;
-            }}
+            renderSessionMark={(harness: Harness, state?: RunState) => (
+              <SessionMark harness={harness} activity={state === 'running' || state === 'awaiting' ? state : undefined} icon={Icon} />
+            )}
             saved={clientState}
             save={patch => clientStore.update(patch)}
           />

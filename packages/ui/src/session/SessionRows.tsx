@@ -26,7 +26,7 @@ export function ActivityMark({ activity, icon: Icon }: { activity?: SessionActiv
   return Icon ? <span className="shell-session-status shell-session-idle" aria-hidden="true"><Icon name="session" /></span> : null;
 }
 
-function SessionMark({ harness, activity, icon: Icon }: { harness: Session['harness']; activity?: SessionActivity; icon: RailIcon }) {
+export function SessionMark({ harness, activity, icon: Icon }: { harness: Session['harness']; activity?: SessionActivity; icon: RailIcon }) {
   const label = harnessLabel(harness);
   const title = activity ? `${label} · ${activityText[activity]}` : label;
   return <span className="shell-session-mark" title={title}>
