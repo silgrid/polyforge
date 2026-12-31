@@ -593,7 +593,8 @@ test('a started session is listed at once and stays', async ({ page }) => {
 
   await page.reload();
   await row(page, '代码审查').click();
-  await expect(lines(page)).toContainText([/^代码审查空闲 · work · polyforge · Claude Code/]);
+  await expect(lines(page)).toContainText([/^代码审查空闲 · work · polyforge/]);
+  await expect(lines(page)).not.toContainText(['Claude Code']);
   await expect(titles).toHaveText(['代码审查']);
 });
 

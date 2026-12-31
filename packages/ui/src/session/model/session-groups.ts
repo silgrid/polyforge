@@ -55,6 +55,14 @@ export function projectOf(row: Session, workspaces: readonly Workspace[]) {
   return { key: row.agent?.project ?? (bound.length === 1 ? bound[0].key : undefined), several: bound.length > 1 };
 }
 
+export function workspaceProjectLabel(row: Session, workspaces: readonly Workspace[]) {
+  const where = groupLabel(row, workspaces);
+  if (row.general) return where;
+  const { key, several } = projectOf(row, workspaces);
+  if (!key || (row.onDuty && several)) return where;
+  return `${where} · ${projectName(key)}`;
+}
+
 export function placeLabel(row: Session, workspaces: readonly Workspace[]) {
   if (!row.agent) return groupLabel(row, workspaces);
   if (row.onDuty) return [row.title !== row.agent.name && row.agent.name, groupLabel(row, workspaces)].filter(Boolean).join(' · ');
