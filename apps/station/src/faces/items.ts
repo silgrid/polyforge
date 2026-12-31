@@ -1,5 +1,5 @@
 import { api, decode, jsonOf, protocol, settled, wire, type Pf } from '@polyforge/contract/host';
-import { fleetLive, machinesList, projectsGet, projectsList, usersList } from '@polyforge/hub';
+import { fleetLive, machinesList, projectsGet, usersList } from '@polyforge/hub';
 import { readRegistry, readWhoami, type DefaultHub } from '@polyforge/hub/host';
 import { createMemoryCommentService, createMemoryService, type MemorySource, type MemoryWriter } from '@polyforge/memory/host';
 import { fileComment, fileNoteList, fileShow, queue } from '@polyforge/workitem';
@@ -53,12 +53,10 @@ export function items(pf: Pf, cwd: string, scope: WorkspaceScope, builtin: (() =
     status: at => call('ops status', at, async ctx => jsonOf(await opsStatus(ctx))),
     watch: (at, wi) => call('watch', at, async ctx => wire(protocol.WatchSnapshot, await watchOnce(ctx, { wi, after: 0 }))),
   };
-  const board = createDashboardService({ cwd, scope, builtin, now, machinesRevision, source: {
+  const board = createDashboardService({ cwd, builtin, now, machinesRevision, source: {
     ...reads,
     registry: () => readRegistry(pf, cwd),
     whoami: at => readWhoami(pf, at, at.timeoutMs),
-    projects: at => call('projects list', at, async ctx => jsonOf(await projectsList(ctx, { showDeactivated: true }))),
-    project: (at, project) => call('projects get', at, async ctx => jsonOf(await projectsGet(ctx, { project }))),
     live: (at, input) => call('fleet live', at, async ctx => (await fleetLive(ctx, input)).live),
     machines: at => call('machines list', at, async ctx => jsonOf(await machinesList(ctx))),
     users: at => call('users list', at, async ctx => jsonOf(await usersList(ctx))),
@@ -114,11 +112,7 @@ export function items(pf: Pf, cwd: string, scope: WorkspaceScope, builtin: (() =
   };
   const workWrite = (kind: 'prep' | 'override' | 'work-items', limit: number) => write(work, (body, verify) => ({ kind, body, verify }), limit);
   return {
-    'GET /api/dashboard': dashboard('overview'),
-    'GET /api/dashboard/active': dashboard('active'),
     'GET /api/dashboard/item': dashboard('item'),
-    'GET /api/dashboard/progress': dashboard('progress'),
-    'GET /api/dashboard/project': dashboard('project'),
     'GET /api/dashboard/machines': dashboard('machines'),
     'GET /api/dashboard/live': dashboard('live'),
     'GET /api/dashboard/agents': dashboard('agents'),
