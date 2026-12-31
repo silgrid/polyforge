@@ -120,7 +120,7 @@ async function world(t: TestContext, options: {
   });
   const acpStart = acp.start.bind(acp);
   acp.start = async input => { exits.set(input.id!, input.onExit as never); return acpStart(input); };
-  const acpPrompts = async () => (await readFile(acpLog, 'utf8').catch(() => '')).trim().split('\n').filter(Boolean)
+  const acpPrompts = async () => (await readFile(acpLog, 'utf8').catch(() => '')).split('\n').slice(0, -1)
     .map(line => JSON.parse(line)).filter(e => e.kind === 'recv' && e.message?.method === 'session/prompt')
     .map(e => e.message.params.prompt[0].text as string);
   const station = wiredServices({
