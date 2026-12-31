@@ -87,6 +87,12 @@ function SpanCard({ page, summary }: CardCtx) {
     summary.medianTookMs !== null ? `一半在 ${formatDuration(summary.medianTookMs, true)}内` : '',
     noStart > 0 ? `${noStart} 张没记开工` : '',
   ].filter(Boolean).join('，') || undefined;
+  const openSpanBucket = (title: string, index: number) => {
+    const bucket = summary.spanBuckets[index];
+    if (bucket && bucket.tickets.length > 0) {
+      page.onOpenDrawer({ kind: 'list', title, tickets: bucket.tickets });
+    }
+  };
   return <Tile cols={5} title="从开工到完成要多久" note={note}>
     {summary.medianTookMs !== null
       ? <ColumnsChart
@@ -95,10 +101,7 @@ function SpanCard({ page, summary }: CardCtx) {
         label="用时分布"
         height={230}
         showValues
-        onSelect={(row, i) => {
-          const bucket = summary.spanBuckets[i];
-          if (bucket && bucket.tickets.length > 0) page.onOpenDrawer({ kind: 'list', title: row.title ?? row.label, tickets: bucket.tickets });
-        }}
+        onSelect={(row, i) => openSpanBucket(row.title ?? row.label, i)}
       />
       : <p className="blank">{summary.done.length === 0 ? '这段时间还没有做完的票。' : '完成的票都没记开工时间。'}</p>}
   </Tile>;
@@ -136,6 +139,34 @@ function MainsCard({ page, summary }: CardCtx) {
   </Tile>;
 }
 
+function emptyAgentsText(row: TicketRow, scope: DashboardPageProps['filter']['scope']): string {
+  if (row.ticket.started === undefined) return '还没有';
+  return scope === 'team' && !row.work ? '—' : '没记';
+}
+
+function TicketListRow({ row, scope, now, onOpen }: {
+  row: TicketRow;
+  scope: DashboardPageProps['filter']['scope'];
+  now: number;
+  onOpen: () => void;
+}) {
+  const waitAttr = row.stepTone === 'wait' ? '' : undefined;
+  const idleAttr = row.stepTone === 'idle' ? '' : undefined;
+  return <button type="button" className="gt-row" onClick={onOpen}>
+    <span className="gt-main">
+      <strong>{row.ticket.title}</strong>
+      <small>{row.ticket.slug} · {row.placeName}{row.sessionLane ? ' · 主会话' : ''}</small>
+    </span>
+    <span className="doing-step">
+      {row.hasTrack && <StepTrack steps={row.work?.steps} idle={row.idleDays > 0} />}
+      <small data-wait={waitAttr} data-idle={idleAttr}>{row.stepText}</small>
+    </span>
+    <AgentFaces agents={row.agents} emptyText={emptyAgentsText(row, scope)} />
+    <span>{row.ownerName}</span>
+    <span>{ticketSpanText(row.ticket, now, '还没开工')}</span>
+  </button>;
+}
+
 function TicketListCard({ page, summary, cardRef, stateFilter, focused, listPage, onSelectState, onTurnPage }: CardCtx & {
   cardRef: RefObject<HTMLElement | null>;
   stateFilter: TicketStateFilter;
@@ -157,36 +188,36 @@ function TicketListCard({ page, summary, cardRef, stateFilter, focused, listPage
     ...item,
     reason: item.kind === 'old' ? OLD_HUB_REASON : '没读到',
   }));
-  const side = focused && stateFilter ? <PickedChip text={`只看：${stateLabels[stateFilter]}`} onClear={() => onSelectState('')} /> : undefined;
+  const side = focused && stateFilter
+    ? <PickedChip text={`只看：${stateLabels[stateFilter]}`} onClear={() => onSelectState('')} />
+    : undefined;
 
   return <Tile title="票" note={`${shown.length} 张`} side={side} kind="rows" sectionRef={cardRef}>
     <div className="filters-in">
       <div className="pf-inline-segments" role="group" aria-label="按状态筛">
         {tabs.map(([value, label]) => (
-          <button key={value || 'all'} type="button" aria-pressed={stateFilter === value} onClick={() => onSelectState(value)}>{label}</button>
+          <button
+            key={value || 'all'}
+            type="button"
+            aria-pressed={stateFilter === value}
+            onClick={() => onSelectState(value)}
+          >
+            {label}
+          </button>
         ))}
       </div>
     </div>
     {paged.rows.length > 0
       ? <GridTable cols="tickets" columns={TICKET_COLUMNS}>
-        {paged.rows.map(row => <button
-          key={`${row.hub}/${row.ticket.id}`}
-          type="button"
-          className="gt-row"
-          onClick={() => page.onOpenDrawer({ kind: 'ticket', hub: row.hub, id: row.ticket.id, fallback: row })}
-        >
-          <span className="gt-main">
-            <strong>{row.ticket.title}</strong>
-            <small>{row.ticket.slug} · {row.placeName}{row.sessionLane ? ' · 主会话' : ''}</small>
-          </span>
-          <span className="doing-step">
-            {row.hasTrack && <StepTrack steps={row.work?.steps} idle={row.idleDays > 0} />}
-            <small data-wait={row.stepTone === 'wait' ? '' : undefined} data-idle={row.stepTone === 'idle' ? '' : undefined}>{row.stepText}</small>
-          </span>
-          <AgentFaces agents={row.agents} emptyText={row.ticket.started === undefined ? '还没有' : page.filter.scope === 'team' && !row.work ? '—' : '没记'} />
-          <span>{row.ownerName}</span>
-          <span>{ticketSpanText(row.ticket, page.now, '还没开工')}</span>
-        </button>)}
+        {paged.rows.map(row => (
+          <TicketListRow
+            key={`${row.hub}/${row.ticket.id}`}
+            row={row}
+            scope={page.filter.scope}
+            now={page.now}
+            onOpen={() => page.onOpenDrawer({ kind: 'ticket', hub: row.hub, id: row.ticket.id, fallback: row })}
+          />
+        ))}
       </GridTable>
       : summary.missedHubs.length === 0 && <p className="blank">这里没有票。</p>}
     <MissedRows items={missed} />

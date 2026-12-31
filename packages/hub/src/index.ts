@@ -9,4 +9,5 @@ export * from './pendingwrites/index.ts';
 export * as pendingwrites from './pendingwrites/index.ts';
 export { claimJudgement, type CapabilityFacts } from './cells/capabilities.ts';
 export { keptReads } from './kept-reads.ts';
+export { hubReadIssue, type DashboardReadIssue } from './dashboard-issue.ts';
 export { isProfile, isProject } from './service/accounts.ts';

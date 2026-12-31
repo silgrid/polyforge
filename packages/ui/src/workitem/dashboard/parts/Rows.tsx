@@ -13,7 +13,14 @@ export function slicePage<T>(items: readonly T[], page: number, perPage = PAGE_S
 
 export function TablePager<T>({ slice, onTurn }: { slice: PageSlice<T>; onTurn: (next: number) => void }) {
   if (slice.total <= slice.perPage) return null;
-  return <Pager page={slice.page} shown={slice.rows.length} perPage={slice.perPage} total={String(slice.total)} more={slice.more} onTurn={onTurn} />;
+  return <Pager
+    page={slice.page}
+    shown={slice.rows.length}
+    perPage={slice.perPage}
+    total={String(slice.total)}
+    more={slice.more}
+    onTurn={onTurn}
+  />;
 }
 
 export type StepTrackItem = { name?: string; state: 'next' | 'done' | 'now' | 'wait' | 'failed' | 'idle' };
@@ -25,7 +32,14 @@ export function StepTrack({ steps, idle = false }: { steps?: readonly StepTrackI
   </span>;
 }
 
-export function AgentFace({ name, live = false, titled = false, large = false }: { name: string; live?: boolean; titled?: boolean; large?: boolean }) {
+type AgentFaceProps = {
+  name: string;
+  live?: boolean;
+  titled?: boolean;
+  large?: boolean;
+};
+
+export function AgentFace({ name, live = false, titled = false, large = false }: AgentFaceProps) {
   return <span
     className="dash-face"
     data-face={[...name][0] ?? '?'}
