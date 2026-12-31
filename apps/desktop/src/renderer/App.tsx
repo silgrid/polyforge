@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps, type ReactNode } from 'react';
 import type { ClientWorkstation } from '../shared/client-app-bridge.ts';
-import type { Connection, Session, WorkRow, Workspace } from '@polyforge/contract';
+import type { CardRow, Connection, Session, WorkRow, Workspace } from '@polyforge/contract';
 import { errorText, harnessLabel, isRunID, runnerName } from '@polyforge/contract';
 import { WORKSTATION_COPY } from '../shared/workstation-copy.ts';
 import type { BrowserTransport } from './browser-transport.ts';
@@ -158,17 +158,36 @@ export function App({ transport }: { transport: BrowserTransport }) {
     recordFork, forkFrom, handOver, continueSession, newSession, switchHarness, letterAt, setLetterAt, all, dispatchFromPanes, closing, closeBlank } = state;
   const lastRunPanel = useRef<RunPanel>('jobs');
   if (runPanel) lastRunPanel.current = runPanel;
-  const openRun = (wi: string, page?: 'conversation') => { setRunningJobFocus({ wi }); setPanel('jobs', page); };
+  const openRun = (wi: string, page?: 'conversation', ended?: CardRow) => { setRunningJobFocus({ wi, ...(ended && { ended }) }); setPanel('jobs', page); };
   const runRefs = useRef<(wi: string) => void>(undefined);
-  runRefs.current = wi => isRunID(wi) || cards.rows?.some(row => row.wi === wi) ? openRun(wi) : openWorkItem?.(wi);
+  runRefs.current = wi => isRunID(wi) || cards.rows?.some(row => row.wi === wi) ? openRun(wi) : void findTicket({ wi }).then(found => {
+    if (!('row' in found)) return showWorkItem(found);
+    const { id, profile, project, slug, goal } = found.row;
+    openRun(id, undefined, { key: `wi:${profile}:${id}`, wi: id, profile, project, slug, goal, workspace: '', status: 'running', group: 'running' });
+  }, () => openWorkItem?.(wi));
+  async function seeStarted(wi: string) {
+    const started = (await cards.reload())?.rows.find(row => row.wi === wi);
+    if (started && started.group !== 'queue') openRun(wi);
+    else toast('它还没进「在跑的工作流」，稍等再去看。');
+  }
   const refs = useMemo(() => sessionRefs && { ...sessionRefs, run: (wi: string) => runRefs.current?.(wi) }, [sessionRefs]);
   const runsOf = ({ id }: Session) => cards.rows?.flatMap(row => !row.opener || heirOf(all, row.opener) !== id ? []
     : [{ key: row.key, title: `${cardRef(row)} ${cardTitle(row)}`, state: workLabels.workStatus({ value: row.status, wi: row.wi }), open: () => openRun(row.wi!) }]);
-  const foldPanel = (page: 'conversation' | 'work-items') => { if (viewport <= 1000) setPanel('closed', page); };
+  const foldPanel = () => { if (viewport <= 1000) setPanel('closed', 'conversation'); };
   const [updateMark, setUpdateMark] = useState<string>();
   const outbox = sendQueue();
   const behind = new Set([...panes.flatMap(pane => pane.tabs.map(({ id }) => id)), ...runSessions.keys()]
     .filter(id => !runSessions.get(id)?.drawn && !panes.some(pane => pane.active === id)));
+  useEffect(() => {
+    for (const { wi, profile: cell, project, session: now } of connection && cards.rows || []) {
+      const old = panes.flatMap(({ tabs }) => tabs).filter(tab => 'run' in tab && tab.run?.hub === cell && tab.run.wi === wi && tab.id !== now);
+      if (!now || !old.length && (runSessions.has(now) || !outbox.list(now).length)) continue;
+      void call(transport, 'butlerSession', { key: connection!.key, cell, project, wi: wi! }).then(row => {
+        setRunSessions(known => known.has(row.id) ? known : new Map(known).set(row.id, { row, drawn: 0 }));
+        for (const { id } of old) if (id !== row.id) { dispatchPanes({ type: 'replace', id, row, pane: layout.selected }); moveDraft(id, row.id); }
+      }, () => {});
+    }
+  }, [connection?.key, cards.rows]);
   const queuedBehind = useSyncExternalStore(outbox.subscribe, () => [...behind].filter(id =>
     ['held', 'sending'].includes(outbox.list(id).find(item => item.state !== 'delivered')?.state ?? '')).join(' ')).split(' ');
   const senders = connection ? [...all, ...[...runSessions.values()].flatMap(({ row }) => all.some(({ id }) => id === row.id) ? [] : [row])]
@@ -225,10 +244,10 @@ export function App({ transport }: { transport: BrowserTransport }) {
       if (!from || from === to) return;
       if (!unsentContent(composerRef.current?.sessions.get(to) ?? emptyComposer)) moveDraft(from, to);
     },
-    onOpen: session => { openSession(session); foldPanel('conversation'); },
+    onOpen: session => { openSession(session); foldPanel(); },
     starter: id => {
       const row = all.find(({ id: own }) => own === heirOf(all, id));
-      return row && { title: readableTitle(row.title), open: () => { openSession(row); foldPanel('conversation'); } };
+      return row && { title: readableTitle(row.title), open: () => { openSession(row); foldPanel(); } };
     },
     renderSession: (session, slots) => <Drawn key={session.id} session={session} onDrawn={onDrawn}><SessionPanel {...slots} transport={transport} connection={connection}
       sessionId={session.id} session={session} label={`${runnerName(session.run?.wi)}会话`} showLocation={false} ticketInputs
@@ -272,9 +291,9 @@ export function App({ transport }: { transport: BrowserTransport }) {
               {attention[which] > 99 ? '99+' : attention[which]}</span> : null}
           </button>)}
         <SystemNotices key={connection?.key} icon={Icon} blocked={dataBlocked}
-          findWorkItem={async place => { const found = await findTicket(place); return () => { showWorkItem(found); foldPanel('work-items'); }; }}
+          findWorkItem={async place => { const found = await findTicket(place); return () => showWorkItem(found); }}
           findSession={id => { const heir = heirOf(all, id); return all.find(row => row.id === heir); }}
-          onOpenSession={(row, letter) => { openSession(row); setLetterAt(letter === undefined ? undefined : { session: row.id, goTo: { letter } }); foldPanel('conversation'); }} />
+          onOpenSession={(row, letter) => { openSession(row); setLetterAt(letter === undefined ? undefined : { session: row.id, goTo: { letter } }); foldPanel(); }} />
         {!phone && <ThemeMenu value={theme} onChange={setTheme} icon={Icon} />}
       </div>
     </header>
@@ -390,7 +409,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
       <div id="workstation-panels" className="shell-panel-slot" hidden={!panelOpen} inert={mobileNav}>
         {panelOpen && <SidebarResize side="right" width={rightWidth} min={rightSidebarMin} max={rightMax} onResize={width => resizeSidebar('right', width)} />}
         <RunPane key={connection ? `jobs:${connection.key}` : 'jobs:disconnected'}
-          connectionKey={connection?.key} open={panelOpen && runPanel !== undefined} panel={lastRunPanel.current} onPanel={setPanel} focusRequest={runningJobFocus} onSee={openRun}
+          connectionKey={connection?.key} open={panelOpen && runPanel !== undefined} panel={lastRunPanel.current} onPanel={setPanel} focusRequest={runningJobFocus} onSee={wi => void seeStarted(wi)}
           onFocusDone={() => setRunningJobFocus(undefined)} onClose={closePanel} butlers={butlers} cells={workspaceIndex?.cells}
           models={panelModels} ticketButler={ticketButler} labels={workLabels} onOpenAIHubSettings={() => openSettings('cells')}
           onOpenProjectSettings={(cell, project) => openSettings('projects', { cell, project })}
@@ -428,14 +447,14 @@ export function App({ transport }: { transport: BrowserTransport }) {
             create: () => call(transport, 'create', { key: connection!.key, cwd: root, agent: 'liaison' }),
             render: (session, onSettled) => connection && <SessionPanel {...editingSession(connection, session)} sessionId={session.id} label="联络员" showLocation={false}
               placeholder="和联络员说，比如「这封给旧部署」" onActivity={() => void readList(connection.key)} onSettled={() => { onSettled(); void refresh(connection.key); }}
-              onOpenSession={row => { foldPanel('conversation'); openSession(row); }} />,
+              onOpenSession={row => { foldPanel(); openSession(row); }} />,
             onModels: () => openSettings('workstation', { section: 'liaison-models' }),
             pass: passing => <LetterPassing key={passing.round.lastId} state={state} {...passing} />,
           }}
           onOpenSession={id => {
             const row = all.find(item => item.id === id);
             if (!row) return void toast('这个会话已经不在列表里。');
-            foldPanel('conversation');
+            foldPanel();
             void openSession(row);
           }} />
         {panelOpen && panel === 'debug' && <DebugPanel variant="side" active titleOf={sessionTitle} versions={debugVersions} wiring={debugWiring}

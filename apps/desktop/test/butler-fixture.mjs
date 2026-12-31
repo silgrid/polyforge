@@ -1,5 +1,4 @@
 import { isRunID, runCard, RunsScope } from '@polyforge/contract';
-import { stoodAt } from '@polyforge/workflow/model';
 
 const minutes = n => new Date(Date.now() - 10 * 60_000 + n * 60_000).toISOString();
 const ago = ms => new Date(Date.now() - ms).toISOString();
@@ -118,7 +117,7 @@ export function createButler(options, sessions, publish) {
   function say(session, input, requestId) {
     if (said.has(requestId)) return { ...said.get(requestId), again: true };
     const wi = state.rows.find(row => row.ticket?.sessionId === session)?.ticket.wi, found = state.runs?.[wi];
-    const stood = found && stoodAt(found.run, found.ledger);
+    const stood = found?.run.status === 'needs_owner' ? found.ledger.at(-1).seq : undefined;
     if (input.asked !== undefined && input.asked !== stood) return refused(stood === undefined ? '已经答过了，这句没有发出' : '问题已经换了，这句没有发出', 'answered');
     if (found?.run.awaiting !== 'owner') return;
     if (input.queued) return refused('它已经停下来了，这句是之前写的，没有当成答复', 'asked-since');
@@ -167,6 +166,7 @@ export function createButler(options, sessions, publish) {
     }
     if (!silent) moved(wi);
   }
+  const seated = card => ({ ...card, session: state.rows.find(row => row.ticket?.wi === card.wi)?.ticket.sessionId });
   const runCards = () => Object.values(state.runs ?? {}).flatMap(({ about }) => about ? runCard(about) ?? [] : []);
   const analysisCard = row => ({ key: `wi:${row.profile}:${row.id}`, wi: row.id, profile: row.profile, workspace: '/fixture/work', project: row.project,
     slug: row.slug, goal: row.goal, status: row.status === 'ready' ? 'ready' : 'awaiting_analysis', group: 'queue',
@@ -179,7 +179,7 @@ export function createButler(options, sessions, publish) {
   function route(response, method, pathname, searchParams, input) {
     if (pathname === '/api/polyforge/cards' && method === 'GET') {
       const seen = new Set(state.cards.map(card => card.key));
-      return send(response, { cards: [...runCards(), ...state.cards, ...(state.analyses ?? []).filter(row => !row.version).map(analysisCard)
+      return send(response, { cards: [...[...runCards(), ...state.cards].map(seated), ...(state.analyses ?? []).filter(row => !row.version).map(analysisCard)
         .filter(card => !seen.has(card.key))], failures: [] });
     }
     if (pathname === '/api/inbox' && method === 'GET' && searchParams.get('for') === 'owner') {

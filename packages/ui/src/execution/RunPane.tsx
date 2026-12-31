@@ -38,7 +38,7 @@ export function useButlers(connected: boolean): ButlerRead {
 
 const rowKey = (row: Pick<ButlerRow, 'cell' | 'project'>) => `${row.cell}/${row.project}`;
 export type RunPanel = 'jobs' | 'queue';
-export type RunPaneFocus = { wi: string };
+export type RunPaneFocus = { wi: string; ended?: CardRow };
 const panelNames = { jobs: '在跑的工作流', queue: '票队列' };
 const rowOf = (wi: string): CardRow => ({ key: runKey(wi), wi, profile: RunsScope.hub, project: RunsScope.project, workspace: '', slug: wi, status: 'running', group: 'running' });
 
@@ -89,11 +89,11 @@ export function RunPane({ connectionKey, open, panel, onPanel, onClose, butlers,
   const consumed = useRef<Props['focusRequest']>(undefined);
 
   const first = [...groups.waiting.flatMap(line => line.kind === 'card' ? [line.row] : []), ...groups.running].find(hasConversation);
-  const last = useRef<CardRow>(undefined);
+  const last = useRef<CardRow>(undefined), pinned = useRef<CardRow>(undefined);
   const kept = last.current?.key === chosen?.key ? last.current : undefined;
   const unread = kept && (!cards.rows || unreadIn(cards.failures, kept));
   const own = [...groups.waiting.flatMap(line => line.kind === 'card' ? [line.row] : []), ...groups.running].find(row => row.key === chosen?.key && hasConversation(row))
-    ?? (unread || (chosen?.own && isRunID(kept?.wi)) ? kept : undefined);
+    ?? (unread || (chosen?.own && (isRunID(kept?.wi) || kept === pinned.current)) ? kept : undefined);
   const row = own ?? (phone ? undefined : first);
   useLayoutEffect(() => {
     last.current = row;
@@ -157,8 +157,8 @@ export function RunPane({ connectionKey, open, panel, onPanel, onClose, butlers,
     if (!open || !focusRequest || focusRequest === consumed.current || cards.loading) return;
     consumed.current = focusRequest;
     onFocusDone?.();
-    const { wi } = focusRequest, found = cardOf(wi) ?? (isRunID(wi) ? last.current = rowOf(wi) : undefined);
-    if (found) show(found);
+    const { wi, ended } = focusRequest, found = cardOf(wi) ?? (pinned.current = last.current = ended ?? rowOf(wi));
+    show(found);
   }, [open, focusRequest, cards.loading, cards.rows]);
 
   const cardButton = (key: string) => pane.current?.querySelector<HTMLElement>(`[data-card="${CSS.escape(key)}"]`);

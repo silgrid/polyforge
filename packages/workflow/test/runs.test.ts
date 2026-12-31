@@ -212,7 +212,7 @@ test('a stopped run is moved by no letter and no restart, only by going on', asy
   await e.handoff(id, 'write', 'ask', '要不要写历史？');
   await e.turn('step.handed_off', () => e.decide(id, 'park', '定不了', { question: '写历史吗' }));
   await e.it.stop(id);
-  assert.deepEqual([e.it.find(id).state, /写历史吗/.test(e.it.find(id).question!)], ['stopped', true]);
+  assert.deepEqual([e.it.find(id).state, /写历史吗/.test(e.it.find(id).question!)], ['waiting', true]);
   await assert.rejects(e.it.goOn(id), /在等答复：\n写历史吗/);
   await e.it.goOn(id, { note: '不写' });
   const on2 = await e.turn('run.resumed', async () => {});

@@ -1,7 +1,7 @@
 // carries: packages/ui/src/execution/TicketConversation.tsx, packages/ui/src/execution/RunTalk.tsx, packages/ui/src/execution/useAnswers.ts, packages/ui/src/execution/ButlerAsk.tsx, packages/ui/src/execution/RunPane.tsx, packages/ui/src/session/live/*, packages/ui/src/session/connection/*, packages/ui/src/session/send-queue.ts, packages/ui/src/session/composer-state.ts, packages/ui/src/session/Composer.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/SessionSender.tsx, apps/desktop/src/renderer/App.tsx, packages/ui/src/kit/requests/page-client.ts, apps/desktop/test/butler-fixture.mjs, apps/desktop/test/run-world.ts
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { ask, asks, at, cardOf, change, composer, conversation, openPane, thread, withRuns, world, writes } from './run-world.ts';
+import { ask, asks, at, cardOf, change, composer, conversation, openPane, pane, thread, tool, withRuns, world, writes } from './run-world.ts';
 
 test.use({ viewport: { width: 1440, height: 900 } });
 test.describe.configure({ timeout: 60_000 });
@@ -45,6 +45,15 @@ async function queue(page: Page, text: string) {
   await expect(composer(page)).toHaveValue('');
 }
 
+async function foldAndReload(page: Page) {
+  const folded = page.waitForRequest(request => request.url().endsWith('/api/client-state') && request.method() === 'PATCH');
+  await tool(page).click();
+  await folded;
+  await page.reload();
+  await expect(tool(page).locator('.shell-tool-count')).toBeVisible();
+  await expect(pane(page)).toBeHidden();
+}
+
 for (const { kind, wi, session, card, who, start, ask: question } of kinds) {
   test(`${kind}在问：自己写一句、点一个选项，发的都是文字，走会话那条路；它起来以后不刷新就看得到新的回复`, async ({ page }) => {
     const acks: string[] = [], sent = bodies(page, session);
@@ -70,8 +79,8 @@ for (const { kind, wi, session, card, who, start, ask: question } of kinds) {
 
   test(`${kind}停住了：说一句就接着跑；在问和停住时不收图片`, async ({ page }) => {
     await start(page);
-    await change(page, { wi, decide: { why: '停住', held: true } });
     await openCard(page, card);
+    await change(page, { wi, decide: { why: '停住', held: true } });
     await expect(composer(page)).toHaveAttribute('placeholder', '说一句就接着跑…');
     await conversation(page).locator('input[type=file]').setInputFiles(png);
     await expect(conversation(page).getByRole('alert').filter({ hasText: '答复只能写字' })).toBeVisible();
@@ -109,15 +118,12 @@ for (const { kind, wi, session, card, who, start, ask: question } of kinds) {
     expect(prompts).toEqual(['先做着', '顺便写上下周的']);
   });
 
-  test(`${kind}排着队的插话：刷新后还带着标记，轮到时它正在问，就放回输入框，不当答复`, async ({ page }) => {
+  test(`${kind}排着队的插话：轮到时它正在问，就放回输入框，不当答复`, async ({ page }) => {
     const sent = bodies(page, session);
     await start(page);
     await openCard(page, card);
     await busy(page);
     await queue(page, '顺便写上下周的');
-    await page.reload();
-    await openCard(page, card);
-    await expect(waitingToSend(page)).toContainText('顺便写上下周的');
     await question(page);
     await expect(ask(conversation(page), /这份周报按什么排/)).toBeVisible();
     await post(page, 'release', { id: session });
@@ -126,6 +132,52 @@ for (const { kind, wi, session, card, who, start, ask: question } of kinds) {
     await expect(waitingToSend(page)).toHaveCount(0);
     expect(sent.filter(({ type, message }) => type === 'prompt' && message === '顺便写上下周的')).toMatchObject([{ queued: true }]);
     expect(await said(page)).toEqual([]);
+  });
+
+  test(`${kind}排着队：收起右侧再刷新，不回去也送到，只送一次`, async ({ page }) => {
+    const prompts = await start(page);
+    await openCard(page, card);
+    await busy(page);
+    await queue(page, '顺便写上下周的');
+    await foldAndReload(page);
+    await post(page, 'release', { id: session });
+    await expect.poll(() => prompts).toEqual(['先做着', '顺便写上下周的']);
+    await expect(pane(page)).toBeHidden();
+  });
+
+  test(`${kind}排着队、切到另一张卡片以后被退回：回去看得到为什么，字还在输入框里`, async ({ page }) => {
+    await start(page);
+    await openCard(page, card);
+    await busy(page);
+    await queue(page, '顺便写上下周的');
+    await openCard(page, 'sandbox#600');
+    await question(page);
+    await post(page, 'release', { id: session });
+    await expect(cardOf(page, card)).toContainText('等你');
+    await page.waitForTimeout(500);
+    await openCard(page, card);
+    await expect(composer(page)).toHaveValue('顺便写上下周的');
+    await expect(conversation(page).getByRole('alert')).toHaveText('它已经停下来了，这句是之前写的，没有当成答复');
+    await composer(page).fill('按人排');
+    await composer(page).press('Enter');
+    await expect(conversation(page).getByRole('alert')).toHaveCount(0);
+    expect(await said(page)).toEqual([['按人排', 'answer']]);
+  });
+
+  test(`${kind}换了会话：中间打开的标签跟着换，写了一半的带过去，发到新会话`, async ({ page }) => {
+    const sent = bodies(page, 'agent-next');
+    await start(page);
+    await openCard(page, card);
+    await conversation(page).getByRole('button', { name: '打开会话' }).click();
+    const own = page.locator('.conversation-pane[data-selected="true"]');
+    await own.getByRole('textbox', { name: '消息', exact: true }).fill('写了一半');
+    await openCard(page, 'sandbox#600');
+    await change(page, { wi, ticket: { sessionId: 'agent-next', generation: 2 } });
+    await expect(own).toHaveAttribute('data-session', 'agent-next');
+    await expect(page.locator('.conversation-pane')).toHaveCount(1);
+    await expect(own.getByRole('textbox', { name: '消息', exact: true })).toHaveValue('写了一半');
+    await own.getByRole('textbox', { name: '消息', exact: true }).press('Enter');
+    await expect.poll(() => sent.flatMap(({ type, message }) => type === 'prompt' ? [message] : [])).toEqual(['写了一半']);
   });
 
   test(`${kind}发出去时断线、没收到回执：连上后只答了一次`, async ({ page }) => {
@@ -161,6 +213,19 @@ for (const [name, body] of [['会话退役', { error: '管家会话已退役。'
     expect(prompts).toEqual(['按人排']);
   });
 }
+
+test('刷新以后断线：点「待发送」的提示，打开的是那次运行', async ({ page }) => {
+  const { start, card } = kinds[1]!;
+  await start(page);
+  await openCard(page, card);
+  await busy(page);
+  await queue(page, '顺便写上下周的');
+  await foldAndReload(page);
+  await post(page, 'drop', { failures: 1_000 });
+  await page.locator('.connection-bar').getByRole('button', { name: '1 条消息待发送' }).click({ timeout: 20_000 });
+  await expect(cardOf(page, card)).toHaveAttribute('aria-pressed', 'true');
+  await expect(waitingToSend(page)).toContainText('顺便写上下周的');
+});
 
 test('排着队的插话，轮到时被停住了：也放回输入框，不当成接着跑', async ({ page }) => {
   const { start, session, card, wi } = kinds[1]!;

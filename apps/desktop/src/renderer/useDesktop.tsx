@@ -329,7 +329,9 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   const openListed = useRef<(id: string) => void>(() => undefined);
   openListed.current = id => {
     const row = sessionsById.get(id);
-    if (row) openSession(row);
+    if (row) return openSession(row);
+    const card = cards.rows?.find(({ session }) => session === id);
+    if (card) { setRunningJobFocus({ wi: card.wi! }); setPanel('jobs'); }
   };
   useEffect(() => sendQueue().onReveal(id => openListed.current(id)), []);
   const placed = (row: Session): Session => {
@@ -482,7 +484,11 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   const readOnlySession = !session || session.archived || Boolean(sessionPlace?.deletedWorkspace);
   const referenceTarget = connection && session && !readOnlySession ? session : undefined;
   const findTicket = useTicketFinder(scopeWorkspaces);
-  const showWorkItem = (focus: WorkItemFocus) => { setWorkItemFocus(focus); showWorkItems(); };
+  const showWorkItem = (focus: WorkItemFocus) => {
+    setWorkItemFocus(focus);
+    showWorkItems();
+    if (viewport <= 1000) setPanel('closed', 'work-items');
+  };
   const openWorkItem: OpenWorkItem | undefined = dataBlocked ? undefined : (wi, at) => showWorkItem({ ...at, wi });
   const sessionBindings = registered.find(item => item.path === sessionWorkspace)?.bindings;
   const openRef = useRef(openWorkItem);

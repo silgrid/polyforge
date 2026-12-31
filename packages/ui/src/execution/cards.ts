@@ -84,7 +84,7 @@ export function useCards(transport: Transport, connectionKey: string | undefined
   useEffect(() => () => { currentKey.current = undefined; generation.current++; }, []);
 
   const pairKey = projects.map(pair => `${pair.profile}\n${pair.project}`).join('|');
-  const topicList = useMemo(() => [topics.host, topics.mailbox('owner'), topics.wi(RunsScope.hub, RunsScope.project),
+  const topicList = useMemo(() => [topics.host, topics.mailbox('owner'), topics.wi(RunsScope.hub, RunsScope.project), topics.butler(RunsScope.hub, RunsScope.project),
     ...projects.flatMap(pair => [topics.wi(pair.profile, pair.project), topics.butler(pair.profile, pair.project)])],
     [pairKey, projects.length]);
   useEffect(() => {

@@ -140,7 +140,7 @@ export type Connection = { key: string; address: string; claude: Availability;
 export type CardRow = {
   key: string; wi?: string; taskId?: string; profile: string; workspace: string; project: string;
   slug?: string; goal?: string; status: CardStatusValue; group: CardGroupValue;
-  reason?: string; retry?: CardRetry; waiting?: 'taking' | 'waiting'; step?: string; model?: string; context?: ContextUsage; opener?: string;
+  reason?: string; retry?: CardRetry; waiting?: 'taking' | 'waiting'; step?: string; model?: string; context?: ContextUsage; opener?: string; session?: string;
   quota?: QuotaWait;
 } & QueueCardFacts;
 export type QueueCardFacts = {

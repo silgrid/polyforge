@@ -295,6 +295,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
       references: current.references === sent.references ? [] : current.references,
       mentions: current.mentions === sent.mentions ? undefined : current.mentions,
       editing: current.editing === sent.editing ? undefined : current.editing,
+      refused: undefined,
       harness: sent.harness ? undefined : current.harness,
     }));
     scroll.followEnd();
@@ -630,7 +631,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     messages, catalogModels, editable, forkable, fork, messageActions, canRetry, retry, restore, harness, working, turns, detailCard,
     shownDetail, messageLocks, started, handover, modelOut, nextModel, composer, updateComposer, onForgetFork, pickHarness, onManageConnections,
     readOnly, showLocation, unavailable, letter, attachments, references, mentions, attaching, editing, sending, stopPending, stopOverdue,
-    dialogs, tasks, error, usage, input, feedback, sessionOptions,
+    dialogs, tasks, error: error || composer.refused, usage, input, feedback, sessionOptions,
     noModels, permissions, queuedMessages, queuePanel, offline, canOperate, submit, dropQueued, retryQueued, cancelEdit,
     addAttachments, stop, canRefresh, refreshHistory, answer, state, needsConfirmation, summaryRefusal, summarize, forkPhase, showStop,
     known, stopping, stopDisabled, resume, resuming, resumeFailed, retrying, elsewhere, place, unstarted, switching, changing, nextHarness, composerOpen, composerForm, menus,

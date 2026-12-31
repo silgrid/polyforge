@@ -879,7 +879,7 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
           project, ...(row?.slug || slug ? { slug: row?.slug ?? slug } : {}), ...(row?.goal ? { goal: row.goal } : {}),
           status: state.status, group: state.group, ...(state.reason ? { reason: state.reason } : {}), ...(state.retry ? { retry: state.retry } : {}), ...(waiting ? { waiting } : {}),
           ...(state.quota ? { quota: state.quota } : {}),
-          ...(step ? { step } : {}), ...(run?.opener && { opener: run.opener }), ...(job?.model ? { model: job.model } : {}), ...(job?.context ? { context: job.context } : {}),
+          ...(step ? { step } : {}), ...(run?.opener && { opener: run.opener }), ...(run?.butler?.sessionId && { session: run.butler.sessionId }), ...(job?.model ? { model: job.model } : {}), ...(job?.context ? { context: job.context } : {}),
           ...(state.group === 'queue' && row ? {
             ...(row.priority ? { priority: row.priority } : {}), ...(row.createdAt ? { createdAt: row.createdAt } : {}),
             ...(row.waiting.length ? { waitingFor: row.waiting } : {}), ...(row.source === wistatus.SourceButler ? { butlerMade: true } : {}),

@@ -44,7 +44,7 @@ export type LocalRunFacts = {
   unmappedReason?: string; failWhy?: string; reworkWhy?: string; finishReason?: string; step?: string; opener?: string;
   gated?: boolean;
   quota?: QuotaWait;
-  butler?: { state: string; reason?: string };
+  butler?: { state: string; reason?: string; sessionId?: string };
 };
 export type LocalManualFacts = { wi: string; project: string; slug?: string; state: string };
 export type LocalSubmittedFacts = { wi: string; project: string; slug?: string; waiting: boolean; reason?: string; failed?: string };

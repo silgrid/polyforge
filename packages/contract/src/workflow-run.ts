@@ -24,14 +24,15 @@ export type WorkflowRun = {
   result?: string;
   question?: string;
   trouble?: string;
+  session?: string;
 };
 
 const runCardStates = { waiting: ['awaiting_answer', 'waiting'], stopped: ['paused', 'running'], running: ['running', 'running'] } as const;
 const runEnded = ({ state }: WorkflowRun) => state === 'done' || state === 'failed';
 export const runKey = (id: string) => `${RunsScope.hub}/${id}`;
 export const runCard = (run: WorkflowRun): CardRow | undefined => runEnded(run) ? undefined : runRow(run);
-export function runRow({ id, workflow, title, state, step, at, workspace, opener, trouble }: WorkflowRun): CardRow {
+export function runRow({ id, workflow, title, state, step, at, workspace, opener, trouble, session }: WorkflowRun): CardRow {
   const [status, group] = trouble && state === 'running' ? ['butler_down', 'waiting'] as const : runCardStates[state as keyof typeof runCardStates] ?? runCardStates.running;
   return { key: runKey(id), wi: id, profile: RunsScope.hub, project: RunsScope.project, workspace, slug: `${workflow} · ${id}`, goal: title,
-    status, group, createdAt: at, ...(step && { step }), ...(opener && { opener }), ...(trouble && { reason: trouble }) };
+    status, group, createdAt: at, ...(step && { step }), ...(opener && { opener }), ...(session && { session }), ...(trouble && { reason: trouble }) };
 }

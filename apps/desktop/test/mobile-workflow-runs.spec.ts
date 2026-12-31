@@ -63,6 +63,17 @@ test('看卡片、步骤、子 agent，说话、停住、接着跑、打开会�
   await expect(pane(page)).toBeHidden();
 });
 
+test('打开工单时右侧收起来，返回键回到会话页 @phone-390-only', async ({ page }) => {
+  await fakeAndroidApp(page);
+  await openPane(page, withRuns(world(ticket), { wi: 'run_7', title: '周报' }));
+  await cardOf(page, 'polyforge#500').tap();
+  await conversation(page).getByRole('button', { name: '打开工单' }).tap();
+  await expect(pane(page)).toBeHidden();
+  await expect(page.getByRole('region', { name: '工单列表', exact: true })).toBeInViewport();
+  while (await page.locator('.shell-conversations[inert]').count()) await back(page);
+  await expect(page.locator('.shell-center')).not.toHaveAttribute('inert');
+});
+
 test('答问题：键盘弹出时输入框和选项都还看得到，点选项就答了 @phone-390-only', async ({ page }) => {
   await androidApp(page);
   const prompts = await openPane(page, withRuns(world(ticket), { wi: 'run_7', title: '周报', state: 'waiting', changes: [asks(question, options)] }));

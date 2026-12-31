@@ -110,7 +110,7 @@ export function TicketConversation({ row: card, asks, onAnswered, onBack, onOpen
   return <TicketWordsContext value={words}><section ref={root} className="run-conv" aria-label={`${name}对话`}>
     <header className="run-conv-head">
       {onBack && <button type="button" className="run-icon-button run-conv-back" data-tap="wide" aria-label="返回卡片列表" onClick={onBack}>‹</button>}
-      <div className="run-conv-who"><b title={ref}>{ref}</b>{labels.workStatus({ value: over && about ? about.state : row.status, wi })}</div>
+      <div className="run-conv-who"><b title={ref}>{ref}</b>{labels.workStatus({ value: !over ? row.status : snapshot.run.status === 'fail' ? 'failed' : 'done', wi })}</div>
       <div className="run-conv-tools">
         {ticketButler?.onOpen && <button type="button" className="shell-button" data-tap disabled={!session}
           onClick={() => ticketButler.onOpen!({ ...session!, title: `${name} · ${run ? wi : ref}` })}>打开会话</button>}

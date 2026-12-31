@@ -207,7 +207,7 @@ export function workflowRuns(options: WorkflowRunsOptions) {
     const last = lastMove(wi).change, question = questionOf(wi), executing = rows.get(wi)?.view(), ended = !runOpen(run), result = ended && lastWords(run);
     return { id: wi, workflow: header.lane, title: text?.trim().split('\n', 1)[0] || header.summary, state: question ? 'waiting' : held ? 'stopped' : status === 'needs_owner' ? 'waiting' : status === 'fail' ? 'failed' : status === 'done' ? 'done' : 'running',
       ...(step && { step }), round, at: ledger[0]!.at, ...(ended && { endedAt: ledger.at(-1)!.at }), ...(result && { result }), dir: dir(wi), workspace, ...(opener && { opener }), ...(text && { text }), ...(boundTo && { project: boundTo }),
-      ...(last.kind === 'decision' && { why: last.why }), ...(question && { question }), ...(executing?.reason && { trouble: executing.reason }) };
+      ...(last.kind === 'decision' && { why: last.why }), ...(question && { question }), ...(executing?.reason && { trouble: executing.reason }), ...(executing?.sessionId && { session: executing.sessionId }) };
   }
   async function stop(wi: string): Promise<WorkflowRun> {
     const run = find(wi);

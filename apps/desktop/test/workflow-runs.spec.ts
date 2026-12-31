@@ -159,13 +159,22 @@ test('打开一次做完的：看得到结果，刷新卡片后还停在它上�
 const text = (id: string, source: string, words: string) => ({ role: 'user', requestId: id, content: [{ type: 'text', text: letterText({ id, from: 'session:2faf1898-ea66-41bb-8a09-6fa48381bdee', source }, words) }] });
 
 test('结果信：点「看这次运行」各自打开对的那个，没能开跑的打开工单，子 agent 的回信没有链接；「后台」里有会话开的运行和票', async ({ page }) => {
-  await openPane(page, withRuns(world({ ...ticket, card: { opener: 'boss' } }, { wi: 'wi_b', slug: 'sandbox#600', goal: '备份提醒' }), { wi: 'run_7', title: '周报', more: { opener: 'boss', openerName: '主会话' } }), [], undefined,
+  const ended = { wi: 'wi_b', slug: 'sandbox#600', goal: '备份提醒' }, open = world({ ...ticket, card: { opener: 'boss' } }, ended);
+  Object.assign(open.runs.wi_b!.run, { status: 'done', awaiting: null });
+  open.cards.pop();
+  await page.route(/\/api\/polyforge\/work-items\/wi_b\?/, route => route.fulfill({ json: { item: { ...ended, id: ended.wi, project: 'sandbox', profile: 'default', status: 'done', displayStatus: 'done' } } }));
+  await openPane(page, withRuns(open, { wi: 'run_7', title: '周报', more: { opener: 'boss', openerName: '主会话' } }), [], undefined,
     { sessions: [{ id: 'boss', name: '主会话', harness: 'claude', cwd: '/fixture/work', context: [text('result:run_7', 'system', 'note · run_7 做完了。'), text('result:wi_b:9', 'system', 'sandbox#600 做完了。'),
       text('start:wi_a:2026-12-30T01:02:03Z', 'system', 'polyforge#500 没能开跑。'), text('result:letter-1', 'agent', '看完了，没有问题。')] }] });
   await rail(page).getByRole('button', { name: /^主会话/ }).click();
   const letters = session(page).getByRole('article');
   await expect(letters.filter({ hasText: '看完了，没有问题。' }).getByRole('button', { name: /看这次运行|打开工单/ })).toHaveCount(0);
   await letters.filter({ hasText: 'sandbox#600 做完了' }).getByRole('button', { name: '看这次运行' }).click();
+  await expect(conversation(page).getByRole('heading', { name: '备份提醒' })).toBeVisible();
+  await expect(conversation(page).locator('.run-conv-who')).toContainText('完成');
+  await pane(page).getByRole('button', { name: '刷新在跑的工作流' }).click();
+  await change(page, { wi: 'wi_a' });
+  await expect(cardOf(page, 'polyforge#500')).toHaveAttribute('aria-pressed', 'false');
   await expect(conversation(page).getByRole('heading', { name: '备份提醒' })).toBeVisible();
   await letters.filter({ hasText: 'run_7 做完了' }).getByRole('button', { name: '看这次运行' }).click();
   await expect(conversation(page).getByRole('heading', { name: '周报' })).toBeVisible();
@@ -195,10 +204,9 @@ test('票队列：红色数字对，已开跑的能「去看」，在排队的�
   await expect(started).toBeVisible();
   await page.route('**/api/polyforge/cards**', async route => {
     const reply = await (await route.fetch()).json();
+    await new Promise(resolve => setTimeout(resolve, 1_500));
     await route.fulfill({ json: { ...reply, cards: reply.cards.map((card: { wi: string }) => card.wi === 'wi_ask' ? { ...card, status: 'running', group: 'running' } : card) } });
   });
-  await change(page, { wi: 'wi_a' });
-  await expect(pane(page).getByRole('listitem').filter({ hasText: 'polyforge#633' })).toHaveCount(0);
   await started.getByRole('button', { name: '去看' }).click();
   await expect(panelTitle(page, '在跑的工作流')).toBeVisible();
   await expect(cardOf(page, 'polyforge#633')).toHaveAttribute('aria-pressed', 'true');

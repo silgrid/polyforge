@@ -62,7 +62,7 @@ test('a run opened from a phone is on the cards of a host without an AIHub, from
     '--option', '新人', '--option', '老人', '--expect', 'write@1'));
   const asking = (await h.card())!;
   assert.ok(changes > 0);
-  assert.deepEqual([asking.status, asking.group], ['awaiting_answer', 'waiting']);
+  assert.deepEqual([asking.status, asking.group, asking.session], ['awaiting_answer', 'waiting', w.runs.rows.get('run_1')!.view().sessionId]);
   const asked = ((await h.detail()).ledger as LedgerEntry[]).at(-1)!;
   assert.ok(asked.at && asked.change.kind === 'decision');
   assert.deepEqual([asked.change.question, asked.change.options?.map(({ id, label }) => [id, label])], ['读者是谁', [['1', '新人'], ['2', '老人']]]);

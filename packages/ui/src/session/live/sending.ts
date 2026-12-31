@@ -162,8 +162,7 @@ export function createSending(scope: Scope, { pendingNow, composerUpdate, notify
         const restore = outbox.draft(requestId) ?? draftOf(entry);
         outbox.remove(id, requestId);
         mark(requestId, undefined);
-        composerUpdate.current(current => restoreDraft(current, restore));
-        view.setError(errorText(failure));
+        composerUpdate.current(current => ({ ...restoreDraft(current, restore), refused: errorText(failure) }));
       }
       else if ((watch.down || scope.closed) && !(failure instanceof CommandOutcomeUnknown) && !(entry.harness && failure instanceof WriteRefused)) requeue({});
       else {
