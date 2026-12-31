@@ -2,7 +2,7 @@
 import { expect, test } from '@playwright/test';
 import type { Page, Route } from '@playwright/test';
 import { add, box, button, changes, chat, content, detail, drafted, editor, fixture, follow, kind, line, lines, list, main, message, models, notes, open,
-  openMenu, opens, picked, prompts, refuseWrites, reviewer, row, runs, runsWorld, spaces, world } from './agents-fixture.ts';
+  openMenu, opens, picked, prompts, refuseWrites, reviewer, row, runs, runsWorld, saveAs, spaces, world } from './agents-fixture.ts';
 
 test.use({ viewport: { width: 1360, height: 880 } });
 
@@ -302,7 +302,7 @@ test('an agent of one\'s own is changed in its draft, which 编辑 opens again; 
   await expect.poll(async () => (await drafts(page))[0].prompt).toBe('分三组写。');
   await button(page, '编辑').click();
   await expect(box(page, '提示词')).toHaveValue('分三组写。');
-  await head(page, '保存').click();
+  await saveAs(page, '新版本');
   await expect(detail(page).getByText('分三组写。')).toBeVisible();
   await expect(row(page, '整理发布说明')).toHaveAttribute('aria-pressed', 'true');
   expect(sent.filter(({ action }) => action === 'draft')).toHaveLength(3);
@@ -343,7 +343,7 @@ test('编辑 goes on with the conversation of the last time, after a save and af
   await button(page, '编辑').click();
   await expect(said).toBeVisible();
   await box(page, '提示词').fill('分三组写。');
-  await head(page, '保存').click();
+  await saveAs(page, '新版本');
   await expect(editor(page)).toHaveCount(0);
   await button(page, '编辑').click();
   await expect(said).toBeVisible();
@@ -526,14 +526,14 @@ test('an agent lists the sessions opened with it: at work first, then the latest
   await open(page, runsWorld());
   await row(page, '代码审查').click();
   await expect(lines(page)).toContainText([
-    /^看重试的改动待确认 · site · Claude Code · 20分钟前/,
-    /^看价格表的改动空闲 · 对话 · Pi · 5分钟前 · 跑了 3 小时 20 分 · 46 轮 · 12 MB/, /^看说明书已归档 · work · polyforge · Claude Code · 10分钟前/, /^旧的 1空闲/]);
+    /^看重试的改动待确认 · site · 20分钟前/,
+    /^看价格表的改动空闲 · 对话 · 5分钟前 · 跑了 3 小时 20 分 · 46 轮 · 12 MB/, /^看说明书已归档 · work · polyforge · 10分钟前/, /^旧的 1空闲/]);
   const [sessions, prompt, shared] = await Promise.all([runs(page), detail(page).getByRole('region', { name: '提示词' }), detail(page).getByRole('switch', { name: /^公开给队友/ })]
     .map(async part => (await part.boundingBox())!));
   expect(sessions!.y).toBeLessThan(prompt!.y);
   expect(shared!.x).toBeGreaterThan(sessions!.x + sessions!.width);
   await kind(page, '派来的').click();
-  await expect(lines(page)).toHaveText([/^看登录超时的改动在跑 · work · polyforge · Codex · 30分钟前 · 跑了 6 分钟 · 2 轮.*由「修登录超时」派来$/]);
+  await expect(lines(page)).toHaveText([/^看登录超时的改动在跑 · work · polyforge · 30分钟前 · 跑了 6 分钟 · 2 轮.*由「修登录超时」派来$/]);
 
   for (const [side, title, name] of [['我开的', '看重试的改动', '重试看完了'], ['派来的', '看登录超时的改动', '登录看完了']] as const) {
     await kind(page, side).click();
@@ -573,7 +573,7 @@ test('a session with a new message says so to a screen reader', async ({ page })
   });
   await page.reload();
   await row(page, '代码审查').click();
-  await expect(lines(page).getByRole('button', { name: '看价格表的改动 Pi' })).toHaveAccessibleDescription('空闲 · 对话 · Pi · 5分钟前 · 跑了 3 小时 20 分 · 46 轮 · 12 MB · 有新消息');
+  await expect(lines(page).getByRole('button', { name: '看价格表的改动 Pi' })).toHaveAccessibleDescription('空闲 · 对话 · 5分钟前 · 跑了 3 小时 20 分 · 46 轮 · 12 MB · 有新消息');
 });
 
 test('ten sessions a page, and an agent without one says so', async ({ page }) => {
@@ -705,7 +705,7 @@ test('a started session leads to the one that started it, archived or not, and s
   await expect(line('没人认领')).toHaveText(/找不到派它的会话$/);
   await expect(line('没人认领').getByRole('button', { name: /派它的会话/ })).toHaveCount(0);
   await expect(line('看登录超时的改动').getByRole('button', { name: '看登录超时的改动 Codex' }))
-    .toHaveAccessibleDescription(`在跑 · work · polyforge · Codex · 30分钟前 · 跑了 6 分钟 · 2 轮 由「${title}」派来`);
+    .toHaveAccessibleDescription(`在跑 · work · polyforge · 30分钟前 · 跑了 6 分钟 · 2 轮 由「${title}」派来`);
   await expect(line('没人认领').getByRole('button', { name: '没人认领 Codex' })).toHaveAccessibleDescription(/找不到派它的会话$/);
   const from = line('看登录超时的改动').getByRole('button', { name: `由「${title}」派来` }), short = line('由归档的派来').getByRole('button', { name: '由「看说明书」派来' });
   const [long, one, column] = await Promise.all([from, short, runs(page)].map(async part => (await part.boundingBox())!));
@@ -736,17 +736,17 @@ test('the sessions of an agent are told apart by project', async ({ page }) => {
   await expect(filter.locator('option')).toHaveText(['全部项目', 'osp-ws · polyforge', 'gmi-ws · polyforge', 'gmi-ws · 网关', '没记项目']);
   await expect(filter.locator('option:checked')).toHaveText('全部项目');
   await expect(lines(page).filter({ hasText: /^(没写项目|只有一个|同名的|网关 1空闲)/ })).toContainText([
-    /^没写项目空闲 · gmi-ws · Claude Code/, /^只有一个空闲 · osp-ws · polyforge · Claude Code/, /^同名的空闲 · gmi-ws · polyforge · Claude Code/,
-    /^网关 1空闲 · gmi-ws · 网关 · Claude Code/]);
+    /^没写项目空闲 · gmi-ws/, /^只有一个空闲 · osp-ws · polyforge/, /^同名的空闲 · gmi-ws · polyforge/,
+    /^网关 1空闲 · gmi-ws · 网关/]);
   await next.click();
   await expect(range).toHaveText('第 11–17 条，共 17 条');
-  await expect(lines(page).last()).toContainText(/^换绑前同名的空闲 · osp-ws · polyforge · Claude Code/);
+  await expect(lines(page).last()).toContainText(/^换绑前同名的空闲 · osp-ws · polyforge/);
 
   await filter.selectOption('gmi-ws · 网关');
   await expect(range).toHaveText('第 1–10 条，共 13 条');
   await expect(runs(page).getByRole('status')).toHaveCount(0);
   await next.click();
-  await expect(lines(page)).toContainText([/^网关 11/, /^网关 12/, /^换绑前的空闲 · osp-ws · 网关 · Claude Code/]);
+  await expect(lines(page)).toContainText([/^网关 11/, /^网关 12/, /^换绑前的空闲 · osp-ws · 网关/]);
   await filter.selectOption('gmi-ws · polyforge');
   await expect(lines(page)).toContainText([/^同名的/, /^换绑前同名的/]);
   await expect(lines(page)).toHaveCount(2);
@@ -766,9 +766,12 @@ test('the sessions of an agent are told apart by project', async ({ page }) => {
   await expect(filter.locator('option')).toHaveCount(4);
 
   const rail = page.getByRole('complementary', { name: '会话导航' }).locator('.shell-workspace').filter({ hasText: '智能体的会话都在这里' });
-  const place = (title: string) => rail.locator('.shell-session-item').filter({ hasText: title }).locator('.shell-session-meta');
-  await expect(place('只有一个')).toHaveText('代码审查 · osp-ws');
-  await expect(place('同名的').first()).toHaveText('代码审查 · polyforge · gmi-ws');
+  await rail.locator('[data-rail-agent="review"]').click();
+  const pop = page.getByRole('dialog', { name: '代码审查的会话' });
+  const place = (title: string) => pop.locator('.shell-session-item').filter({ hasText: title }).locator('.shell-session-meta');
+  await expect(place('只有一个')).toContainText('osp-ws · polyforge');
+  await expect(place('同名的').first()).toContainText('gmi-ws · polyforge');
+  await page.keyboard.press('Escape');
 
   await fixture(page, 'reset', { ...world, ...seed(at('甲', 1, '/fixture/site'), at('乙', 2, '/fixture/site', 'default/polyforge')) });
   await page.reload();
@@ -826,7 +829,7 @@ test('the opening message is written and saved, for one project too, and is gone
   for (const name of ['默认开场消息', '旧站 的开场消息', '网关 的开场消息']) await box(page, name).fill('');
   await away();
   await expect(section.locator('span')).toHaveText(['默认']);
-  await head(page, '保存').click();
+  await saveAs(page, '新版本');
   await expect(detail(page).getByRole('heading', { name: '代审' })).toBeVisible();
   await expect(shown).toHaveCount(0);
 });
@@ -913,7 +916,8 @@ test('the opening message of the picked project is sent, once, where the project
   await expect.poll(() => said.length).toBe(5);
   await page.reload();
   await expect(row(page, '代审')).toBeVisible({ timeout: 30_000 });
-  await rail(page).getByRole('button', { name: /^看限流配置。/ }).click();
+  await rail(page).locator('[data-rail-agent="opens"]').click();
+  await page.getByRole('dialog', { name: '代审的会话' }).getByRole('button', { name: /^看限流配置。/ }).click();
   await expect(pane(page).locator('article').filter({ hasText: '看限流配置。' })).toHaveCount(1);
   expect(said).toHaveLength(5);
 });

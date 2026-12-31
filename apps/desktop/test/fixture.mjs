@@ -404,7 +404,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
   let settingsRead;
   let rows, streams, shellTerms, shellReattach, termSeq, calls, next, reject, eventFailures, offline, outageRejected, losePrompt, loseAnswer, startFails, lagEcho;
   let skills;
-  let agents, agentHistories, agentSerial, agentDrafts, hostHandover, duties;
+  let agents, agentHistories, agentSerial, agentDrafts, agentTimers, hostHandover, duties;
   let butler, codex, job, jobMode, harnesses, harnessRegistry, clientState, spaces, deleteRefusals, background, detachable;
   let debugOptions;
   let resourcesLayout, resourcesReads, resourcesUsage, resourcesStartedAt, resourcesClockAhead;
@@ -415,13 +415,22 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
   const fixtureLaneHash = (files) => 'sha256:' + createHash('sha256').update(JSON.stringify(Object.keys(files).sort().map(key => [key, files[key]]))).digest('hex');
   const fixtureLaneFiles = (name, summary, steps = fixtureLaneSteps) => ({ 'LANE.md': `---\nformat: 1\nlane: ${JSON.stringify(name)}\nsummary: ${JSON.stringify(summary)}\nsteps: ${JSON.stringify(steps)}\n---\n正文\n` });
   const fixtureLane = name => fixtureLanes?.find(lane => lane.name === name) ?? ({ name: 'demo', source: 'workspace', version: 0, hash: fixtureLaneHash(fixtureLaneFiles('demo', '演示流程')),
-    builtin: false, readonly: false, versionLabel: '1', header: { format: 1, lane: 'demo', summary: '演示流程', steps: fixtureLaneSteps } });
+    builtin: false, versionLabel: '1', header: { format: 1, lane: 'demo', summary: '演示流程', steps: fixtureLaneSteps } });
   const fixtureLaneFilesOf = lane => lane.files ?? fixtureLaneFiles(lane.name, lane.header.summary, lane.header.steps);
   const fixtureLaneRead = lane => ({ files: fixtureLaneFilesOf(lane), header: lane.header,
     pin: { source: lane.source, name: lane.name, version: lane.version, hash: lane.hash }, hash: lane.hash,
-    builtin: lane.builtin, readonly: lane.readonly, versionLabel: lane.versionLabel, trial: fixtureLaneTrialFile() });
+    builtin: lane.builtin, versionLabel: lane.versionLabel, trial: fixtureLaneTrialFile() });
   const fixtureLaneTrialFile = () => fixtureLaneTrial.missing ? undefined : 'normal: [work]\n';
-  const fixtureCopyView = () => fixtureLaneCopy && (({ name, header }) => ({ ...fixtureLaneCopy, header, errors: [], name, summary: header.summary }))(fixtureLane(fixtureLaneCopy.lastSavedName));
+  const fixtureCopyView = () => fixtureLaneCopy && (({ name, header, builtin, versionLabel }) => ({
+    ...fixtureLaneCopy,
+    header,
+    errors: [],
+    name,
+    summary: header.summary,
+    ...(builtin ? { builtin: true } : { began: versionLabel }),
+    canOverwrite: !builtin,
+    nextVersion: String(Number(versionLabel) + 1),
+  }))(fixtureLane(fixtureLaneCopy.lastSavedName));
   let previewPorts;
   let previewDown;
   let previewDenied;
@@ -489,6 +498,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     });
     hostHandover = { auto: true, messages: 1800, megabytes: 300, ...options.hostHandover };
     agentDrafts = structuredClone(options.agentDrafts ?? []).map(row => ({ name: '', note: '', prompt: '', ...row }));
+    agentTimers = structuredClone(options.agentTimers ?? {});
     reject = options.reject ?? false;
     deleteRefusals = options.deleteRefusals ?? 0;
     background = new Map();
@@ -558,24 +568,26 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     const now = Date.now() + resourcesClockAhead;
     const gib = 2 ** 30;
     if (resourcesLayout === 'none') {
-      return { version: 1, now, cpu: { limitCores: null, limitSource: null, usageUsec: null, throttledUsec: null, throttledPeriods: null },
-        memory: { limitBytes: null, limitSource: null, currentBytes: null, anonBytes: null, kernelBytes: null, fileBytes: null, oomKills: null },
-        network: null, io: null, disks: [] };
+      return {
+        version: 1, now, inContainer: false,
+        cpu: { totalCores: null, limitCores: null, usageMs: null },
+        memory: { totalBytes: null, limitBytes: null, usedBytes: null, reclaimableBytes: null, freeBytes: null, oomKills: null },
+        network: null, io: null, disks: [],
+      };
     }
-    const mac = resourcesLayout === 'mac';
-    resourcesUsage += Math.round(5e6 * (1.2 + 0.6 * Math.sin(n / 2)));
+    const bare = resourcesLayout === 'bare';
+    resourcesUsage += Math.round(5_000 * (6.2 + 1.4 * Math.sin(n / 2)));
     return {
-      version: 1, now,
-      cpu: { limitCores: mac ? 4 : 2.8, limitSource: mac ? 'kernel' : 'cgroup', usageUsec: resourcesUsage,
-        throttledUsec: mac ? 0 : n * 1200, throttledPeriods: mac ? 0 : n },
-      memory: { limitBytes: mac ? 8 * gib : 6 * gib, limitSource: mac ? 'kernel' : 'cgroup', currentBytes: Math.round(3.4 * gib),
-        anonBytes: Math.round(2.1 * gib), kernelBytes: Math.round(0.2 * gib), fileBytes: Math.round(1.1 * gib), oomKills: mac ? 0 : 1 },
-      network: { rxBytes: n * 1_500_000, txBytes: n * 400_000 + (n % 3) * 200_000, interfaces: mac ? ['eth0'] : ['eth0', 'tailscale0'] },
+      version: 1, now, inContainer: !bare,
+      cpu: { totalCores: 16, limitCores: bare ? null : 4, usageMs: resourcesUsage },
+      memory: { totalBytes: 64 * gib, limitBytes: bare ? null : 6 * gib, usedBytes: 24 * gib, reclaimableBytes: 12 * gib,
+        freeBytes: 28 * gib, oomKills: bare ? 0 : 1 },
+      network: { rxBytes: n * 1_500_000, txBytes: n * 400_000 + (n % 3) * 200_000, interfaces: bare ? ['eth0'] : ['eth0', 'tailscale0'] },
       io: { readBytes: n * 900_000, writeBytes: n * 2_100_000 },
       disks: [
         { mount: '/', also: [], fs: 'overlay', totalBytes: 250 * gib, usedBytes: 92 * gib, availableBytes: 145 * gib },
         { mount: '/data', also: ['/root/.pi'], fs: 'ext4', totalBytes: 1000 * gib, usedBytes: 610 * gib, availableBytes: 340 * gib },
-        ...(mac ? [] : [{ mount: '/mnt/backup', also: [], fs: 'nfs4', unreadable: true }]),
+        ...(bare ? [] : [{ mount: '/mnt/backup', also: [], fs: 'nfs4', unreadable: true }]),
       ],
     };
   }
@@ -585,7 +597,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     const from = Math.max(now - span, resourcesStartedAt);
     const point = (at, seconds) => {
       const wave = Math.sin(at / 600_000) + 0.4 * Math.sin(at / 47_000);
-      return { at, seconds, cpuCores: Math.round((1.2 + 0.6 * wave) * 1000) / 1000, rxPerSec: Math.round(300_000 + 120_000 * wave),
+      return { at, seconds, cpuCores: Math.round((6.2 + 1.8 * wave) * 1000) / 1000, rxPerSec: Math.round(300_000 + 120_000 * wave),
         txPerSec: Math.round(80_000 + 40_000 * Math.cos(at / 900_000)), readPerSec: Math.round(180_000 + 90_000 * wave),
         writePerSec: Math.round(420_000 - 150_000 * wave) };
     };
@@ -854,20 +866,45 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
   const draftSession = id => [...rows.values()].find(row => row.draft === id && !row.archived);
   function draftStanding(content, base, saved, version) {
     if (sameAgentText(content, saved) || (base && sameAgentText(content, base))) {
-      return isDeepStrictEqual(withAgentText(content, saved), saved) ? { untouched: true } : {};
+      return isDeepStrictEqual(withAgentText(content, saved), saved) ? { untouched: true, textChanged: false } : { textChanged: false };
     }
     const began = base && base.version === version && sameAgentText(base, saved);
-    return began ? {} : { moved: true };
+    return began ? { textChanged: true } : { moved: true, textChanged: true };
+  }
+  function draftSaveChoice(id, base, saved, version) {
+    const history = agentHistories.get(id);
+    const next = versionNames([...(history?.versions ?? []), { at: savedAt }]).at(-1);
+    const overwrite = version && base && base.version === version && sameAgentText(base, saved) ? version : undefined;
+    return { next, ...(overwrite && { overwrite }) };
   }
   function draftView(draft) {
     const { fresh, problem, base, ...content } = draft;
     const agent = agents.find(row => row.id === draft.id);
     const { builtin: _builtin, version, news: _news, fixed: _fixed, ...saved } = agent ?? { id: draft.id, name: '', note: '', prompt: '' };
     if (problem) return { ...saved, name: saved.name || '未命名', prompt: draft.prompt, ...(fresh && { fresh }), problem };
-    const { untouched, moved } = draftStanding(content, base, saved, version);
-    return { ...content, ...(fresh && { fresh }), ...(untouched && { untouched }), ...(agent && moved && { moved }) };
+    const { untouched, moved, textChanged } = draftStanding(content, base, saved, version);
+    const save = agent && textChanged ? draftSaveChoice(draft.id, base, saved, version) : undefined;
+    return { ...content, ...(fresh && { fresh }), ...(untouched && { untouched }), ...(agent && moved && { moved }), ...(save && { save }) };
   }
-  const agentsReply = saved => ({ agents, drafts: agentDrafts.map(draftView), handover: hostHandover, ...(saved && { saved }) });
+  const agentsReply = saved => ({ agents, drafts: agentDrafts.map(draftView), handover: hostHandover, timers: agentTimers, ...(saved && { saved }) });
+  function nextFixtureTimer(row) {
+    const [hour, minute] = row.at.split(':').map(Number);
+    const fmt = new Intl.DateTimeFormat('en-US', { timeZone: row.zone, year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', hourCycle: 'h23' });
+    const parts = ms => Object.fromEntries(fmt.formatToParts(ms).filter(p => p.type !== 'literal').map(p => [p.type, Number(p.value)]));
+    const now = Date.now(), base = parts(now);
+    const hours = row.every ? Array.from({ length: 24 / row.every }, (_, i) => (hour % row.every) + i * row.every) : [hour];
+    for (let offset = 0; offset <= 8; offset++) {
+      const d = new Date(Date.UTC(base.year, base.month - 1, base.day + offset));
+      if (row.days && !row.days.includes(d.getUTCDay() || 7)) continue;
+      for (const h of hours) {
+        const wall = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), h, minute);
+        const p = parts(wall);
+        const at = wall - (Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute) - wall);
+        if (at > now) return at;
+      }
+    }
+    return now + 3_600_000;
+  }
   function changeDraft(input) {
     if (input.action === 'draft') {
       const source = agents.find(row => row.id === input.id);
@@ -900,9 +937,16 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     if (problem) return [{ error: `设置读不出来：${problem}。` }, 400];
     if (!content.name.trim()) return [{ error: '名字须为一行文字，1 到 60 个字。' }, 400];
     if (!content.prompt.trim()) return [{ error: '提示词须有 1 到 20000 个字。' }, 400];
-    if (draftView(agentDrafts[at]).moved && !input.anyway) return [{ error: '开始编辑以后，在用的内容换过了，没有保存。' }, 409];
     const place = agents.findIndex(row => row.id === content.id);
     const saved = agents[place];
+    if (input.overwrite === true) {
+      if (!saved) return [{ error: '新建的还没有版本，不能覆盖。' }, 409];
+      if (!saved.version || !base || base.version !== saved.version || !sameAgentText(base, saved)) {
+        return [{ error: saved.version ? '开始编辑以后，在用的内容换过了，不能覆盖。' : '现在用的是官方版本，不能覆盖。' }, 409];
+      }
+    } else if (draftView(agentDrafts[at]).moved && !input.anyway) {
+      return [{ error: '开始编辑以后，在用的内容换过了，没有保存。' }, 409];
+    }
     const was = saved?.onDuty;
     const made = {
       ...content, name: content.name.trim(), note: content.note.trim(), builtin: saved?.builtin ?? false,
@@ -916,8 +960,14 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     const textKept = saved && (sameAgentText(made, saved) || (base && sameAgentText(made, base)));
     if (saved && !textKept) {
       const { versions } = agentHistories.get(made.id);
-      versions.push({ at: savedAt, ...agentText(made) });
-      switchAgent(made.id, versionNames(versions).at(-1));
+      if (input.overwrite === true) {
+        const idx = versionNames(versions).indexOf(saved.version);
+        versions[idx] = { at: versions[idx].at, ...agentText(made) };
+        switchAgent(made.id, saved.version);
+      } else {
+        versions.push({ at: savedAt, ...agentText(made) });
+        switchAgent(made.id, versionNames(versions).at(-1));
+      }
     }
     if (made.onDuty !== was) takeDuty(made.id);
     const session = draftSession(input.id);
@@ -1507,8 +1557,21 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
           if (input.action === 'use' || input.action === 'keep') return json(response, ...changeAgentText(input.id, input));
           if (agents[at].builtin && input.action === 'delete') return json(response, { error: '内置的智能体不能删除。' }, 400);
           const draft = agentDrafts.findIndex(row => row.id === input.id);
+          if (input.action === 'timers') {
+            if (input.id === 'liaison') return json(response, { error: '联络员不能设定时启动。' }, 409);
+            const prev = new Map((agentTimers[input.id]?.timers ?? []).map(row => [row.id, row]));
+            const rows = input.timers.map(({ next: _next, last: _last, ...row }) => {
+              const old = prev.get(row.id);
+              const active = input.on && !row.paused;
+              return { ...row, ...(active && { next: nextFixtureTimer(row) }), ...(old?.last && { last: old.last }) };
+            });
+            if (!input.on && !rows.length) delete agentTimers[input.id];
+            else agentTimers[input.id] = { on: input.on, timers: rows };
+            return json(response, agentsReply());
+          }
           if (input.action === 'delete') {
             if (draft >= 0) changeDraft({ action: 'draft-drop', id: input.id });
+            delete agentTimers[input.id];
             agents.splice(at, 1);
           } else {
             const { picks, handover, onDuty, callable, public: shared } = input.change;
@@ -1570,7 +1633,8 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
           }
           return json(response, {
             sessions: [...rows.values()].filter(row => !row.kind && !row.draft)
-              .map(({ id, cwd, name, context, harness, modified, lastMessageAt, messages, seenAt, archived, pinnedAt, agent, startedBy, fromStep, handedTo, handover, modelOut, running, age, createdAt }) => ({ id, createdAt, cwd, harness, agent, startedBy, fromStep, handedTo, handover, age,
+              .map(({ id, cwd, name, context, harness, modified, lastMessageAt, messages, seenAt, archived, pinnedAt, agent, startedBy, fromStep, handedTo, handover, modelOut, running, age, createdAt, timed }) => ({ id, createdAt, cwd, harness, agent, startedBy, fromStep, handedTo, handover, age,
+                ...(timed && { timed: true }),
                 ...(latestStretchOf(id) !== id && { continued: true }),
                 ...(!running && { modelOut }),
                 name: name ?? context[0]?.content[0].text ?? agent?.name ?? '新会话', archived, lastMessageAt, seenAt, pinnedAt,
@@ -1624,8 +1688,9 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
         if (/^\/api\/lanes\/copies\/wf_[0-9a-f]+\/save$/.test(pathname) && method === 'POST') {
           const lane = fixtureLane(fixtureLaneCopy?.lastSavedName);
           const { files, hash } = fixtureLaneCopy ?? { files: fixtureLaneFilesOf(lane), hash: lane.hash };
-          Object.assign(lane, { files, hash, versionLabel: String(Number(lane.versionLabel) + 1) });
-          fixtureLaneVersions.push({ name: lane.name, label: lane.versionLabel, hash, savedAt: new Date().toISOString(), files, header: lane.header });
+          const label = input?.overwrite ? lane.versionLabel : String(Number(lane.versionLabel) + 1);
+          Object.assign(lane, { files, hash, versionLabel: label });
+          if (!input?.overwrite) fixtureLaneVersions.push({ name: lane.name, label, hash, savedAt: new Date().toISOString(), files, header: lane.header });
           fixtureLaneCopy = null;
           return json(response, fixtureLaneRead(lane));
         }

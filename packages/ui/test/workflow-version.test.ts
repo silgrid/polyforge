@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { diffContent, laneBody, latestVersionForHash, latestVersionRows, versionKeyLabel, versionLabelForHash } from '../src/workflow/model.ts';
+import { diffContent, isBuiltin, laneBody, latestVersionForHash, versionKeyLabel, versionLabelForHash } from '../src/workflow/model.ts';
 
 const hash = (char: string) => `sha256:${char.repeat(64)}`;
 const versions = [
@@ -15,7 +15,12 @@ test('a repeated content hash displays its latest version number', () => {
   assert.equal(versionLabelForHash(versions, hash('b')), '20261219.2');
   assert.equal(versionLabelForHash(versions, hash('c')), undefined);
   assert.equal(latestVersionForHash(versions, hash('a'))?.label, '20261220.1');
-  assert.deepEqual(latestVersionRows(versions).map(row => row.label), ['20261219.2', '20261220.1']);
+});
+
+test('isBuiltin includes both official and customized built-in lanes', () => {
+  assert.equal(isBuiltin({ builtin: true }), true);
+  assert.equal(isBuiltin({ builtin: false, customized: true }), true);
+  assert.equal(isBuiltin({ builtin: false }), false);
 });
 
 test('an analysis version key shows its version number, or the short hash when the lane has no such version', () => {

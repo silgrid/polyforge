@@ -486,7 +486,9 @@ test('an agent on duty has one session in each workspace', async ({ page }) => {
   const sent = changes(page), said = prompts(page), auto = select(page, '自动交接'), fixed = '自动换到新会话';
   const duty = (within = detail) => within(page).getByRole('switch', { name: '长期值守' });
   const rail = page.getByRole('complementary', { name: '会话导航' }), pane = page.locator('.conversation-pane[data-selected="true"]');
-  const onDuty = rail.locator('.shell-session-on-duty .shell-session-title');
+  const agentBtn = rail.locator('[data-rail-agent="opens"]');
+  const agentPop = page.getByRole('dialog', { name: '代审的会话' });
+  const dutyRows = agentPop.getByRole('region', { name: '值守', exact: true }).locator('.shell-session-title');
   const back = async () => { await rail.getByRole('button', { name: '智能体', exact: true }).click(); await row(page, '代审').click(); };
   await row(page, '代审').click();
   await auto.selectOption('只提醒');
@@ -501,7 +503,9 @@ test('an agent on duty has one session in each workspace', async ({ page }) => {
   await row(page, '代审').click();
   await expect(duty()).toBeChecked();
   await expect(detail(page).getByText(fixed, { exact: true })).toBeVisible();
-  await expect(onDuty).toHaveText(['最近的']);
+  await agentBtn.click();
+  await expect(dutyRows).toHaveText(['最近的']);
+  await page.keyboard.press('Escape');
 
   await button(page, '编辑').click();
   await expect(duty(content)).toBeChecked();
@@ -530,23 +534,28 @@ test('an agent on duty has one session in each workspace', async ({ page }) => {
   await plus.click();
   expect(await (await existing).json()).toMatchObject({ existing: true, onDuty: true });
   await expect(pane).toHaveAttribute('data-session', 'fixture-2');
-  await expect(onDuty).toHaveCount(2);
+  await agentBtn.click();
+  await expect(dutyRows).toHaveCount(2);
+  await page.keyboard.press('Escape');
   await expect(pane.getByText('待发送', { exact: false })).toHaveCount(0);
   expect(said).toEqual(['和 main 比，重点看 Go。']);
 
   await back();
   await duty().uncheck();
   await expect(picked(page, '自动交接')).toHaveText('只提醒');
-  await expect(onDuty).toHaveCount(0, { timeout: 15_000 });
+  await expect(agentBtn.locator('.pf-tag')).toHaveCount(0, { timeout: 15_000 });
   await duty().check();
   await expect(row(page, '代审').locator('.pf-tag')).toBeVisible();
-  await expect(onDuty).toHaveCount(2, { timeout: 15_000 });
+  await expect(agentBtn.locator('.pf-tag')).toHaveText('值守', { timeout: 15_000 });
   const reading = Promise.withResolvers<void>();
   await page.route('**/api/sessions', async route => { await reading.promise; await route.fallback(); });
-  await rail.locator('.shell-session-item').filter({ hasText: '最近的' }).hover();
-  await rail.locator('summary[aria-label="最近的 会话菜单"]').click();
-  await rail.getByRole('menuitem', { name: '归档', exact: true }).click();
-  await expect(rail.getByRole('button', { name: /^最近的/ })).toHaveCount(0);
+  await agentBtn.click();
+  await expect(dutyRows).toHaveCount(2);
+  await agentPop.locator('.shell-session-item').filter({ hasText: '最近的' }).hover();
+  await agentPop.locator('summary[aria-label="最近的 会话菜单"]').click();
+  await agentPop.getByRole('menuitem', { name: '归档', exact: true }).click();
+  await expect(agentPop.getByRole('button', { name: /^最近的/ })).toHaveCount(0);
+  await page.keyboard.press('Escape');
   await button(page, '开始会话').click();
   await expect(menu.first()).toHaveText('gmi-ws用默认的开场消息');
   await page.keyboard.press('Escape');
@@ -564,7 +573,7 @@ test('a started session is listed at once and stays', async ({ page }) => {
   await row(page, '代码审查').click();
   const rail = page.getByRole('complementary', { name: '会话导航' });
   const group = rail.locator('.shell-workspace').filter({ hasText: '智能体的会话都在这里' });
-  const titles = group.locator('.shell-session-title');
+  const names = group.locator('.rail-agent-name');
   const opened = page.locator('.conversation-pane[data-selected="true"]');
   const close = (name: string) => opened.getByRole('button', { name: `关闭 ${name}`, exact: true }).click();
   const kept = async () => (await (await page.request.get('/api/sessions')).json()).sessions.map((session: { id: string }) => session.id);
@@ -573,18 +582,18 @@ test('a started session is listed at once and stays', async ({ page }) => {
   await button(page, '开始会话').click();
   await page.getByRole('menuitem', { name: /^polyforge/ }).click();
   await expect(opened).toHaveAttribute('data-session', 'fixture-1');
-  await expect(titles).toHaveText(['代码审查']);
+  await expect(names).toHaveText(['代码审查']);
   reading.resolve();
 
   await opened.getByRole('button', { name: '选择 Harness', exact: true }).click();
   await page.getByRole('option', { name: 'Claude Code', exact: true }).click();
   await expect(opened).toHaveAttribute('data-session', 'fixture-2');
   await expect.poll(kept).toEqual(['fixture-2']);
-  await expect(titles).toHaveText(['代码审查']);
+  await expect(names).toHaveText(['代码审查']);
 
   await close('代码审查');
   await expect(page.locator('[data-session="fixture-2"]')).toHaveCount(0);
-  await expect(titles).toHaveText(['代码审查']);
+  await expect(names).toHaveText(['代码审查']);
   await rail.getByRole('button', { name: '在 work 新建会话', exact: true }).click();
   await page.getByRole('menuitem', { name: /^普通会话/ }).click();
   await expect(opened).toHaveAttribute('data-session', 'fixture-3');
@@ -593,8 +602,9 @@ test('a started session is listed at once and stays', async ({ page }) => {
 
   await page.reload();
   await row(page, '代码审查').click();
-  await expect(lines(page)).toContainText([/^代码审查空闲 · work · polyforge · Claude Code/]);
-  await expect(titles).toHaveText(['代码审查']);
+  await expect(lines(page)).toContainText([/^代码审查空闲 · work · polyforge/]);
+  await expect(lines(page)).not.toContainText(['Claude Code']);
+  await expect(names).toHaveText(['代码审查']);
 });
 
 const part = async (page: Page, name: string) => (await detail(page).getByRole('region', { name, exact: true }).boundingBox())!;

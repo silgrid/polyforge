@@ -15,11 +15,12 @@ export function sessions(options: SessionOptions) {
   const harnessRegistry = createHarnessRegistry(options.adapters, options.stepAdapters, options.facts);
   const sharing = createSharing(options, store);
   const turns = createTurns(options, store, harnessRegistry, sharing.lastButler, id => pages.forgetSeen(id), session => pages.agentsFor(session), { quiet: (id, well) => pages.handovers.quiet(id, well), idle: id => pages.handovers.idle(id),
-    ended: (...args) => pages.chain.ended(...args), changing: id => pages.changing(id) !== undefined });
+    ended: (...args) => pages.chain.ended(...args), changing: id => pages.changing(id) !== undefined, onDuty: id => pages.isOnDuty(id) });
   const pages = createPages(options, store, turns, sharing, harnessAvailable);
   const workflows = createWorkflowSessions(options, store, turns, harnessAvailable, pages);
   // Last: whoever listens is not built yet while this starts, and what a start changes is told to nobody.
   store.onChange = () => options.onChange?.();
+  pages.startTimers();
   const { session, active } = turns;
 
   async function harnessAvailable(harness: Harness): Promise<boolean> {
@@ -75,6 +76,7 @@ export function sessions(options: SessionOptions) {
     list: (_principal: Principal): Session[] => Array.from(store.sessions.values())
       .filter(item => item.kind !== 'workflow' || _principal.kind === 'user').map(item => ({ ...item })),
     agents: pages.agents, agentsToName: pages.agentsToName, skills: pages.skills, busyHolds: pages.busyHolds, stopInside: pages.stopInside, rows: pages.rows, liaison: pages.liaison, reader: pages.reader, ensure: pages.ensure, templates: pages.templates, startFrom: pages.startFrom, projectFor: pages.projectFor, refuseWorkflowStart: pages.refuseWorkflowStart, startedNamed: pages.startedNamed, stopStarted: pages.stopStarted, waited: pages.waited, removeUnused: pages.removeUnused, tooLong: (id: string) => pages.handovers.due(session(id)),
+    stopTimers: pages.stopTimers, checkTimers: pages.checkTimers,
     hasAccess: (id: string, access: PresetId = 'allow-all') => sameAccess(session(id).access ?? allowAll, presets[access]),
     patch: pages.patch, erase: pages.erase, background: pages.background, worktrees: pages.worktrees, command: pages.command,
     ...workflows, publicSessions: sharing.publicSessions, butlerPublic: sharing.butlerPublic,

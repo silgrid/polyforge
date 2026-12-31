@@ -372,10 +372,12 @@ html:has(> body > #root > .app-shell > .pf-settings[open]) { overflow: hidden; }
   line-height: 1.35;
 }
 .pf-settings .pf-set-group-actions { display: flex; align-items: center; gap: 8px; margin-inline-start: auto; }
-.pf-settings .pf-set-card { border: var(--hair) solid var(--line-box); border-radius: var(--r12); background: var(--surface); }
+.pf-settings { --pf-set-card-bg: var(--surface); }
+.pf-settings[data-theme='dark'] { --pf-set-card-bg: #262629; }
+.pf-settings .pf-set-card { border: var(--hair) solid var(--line-box); border-radius: var(--r12); background: var(--pf-set-card-bg); }
 .pf-settings[data-theme='dark'] .pf-set-card,
 .pf-settings[data-theme='dark'][data-phone] .pf-settings-harness-list,
-.pf-settings[data-theme='dark']:where([data-phone]) .pf-settings-categories button { border-color: var(--line-soft); background: #262629; }
+.pf-settings[data-theme='dark']:where([data-phone]) .pf-settings-categories button { border-color: var(--line-soft); background: var(--pf-set-card-bg); }
 .pf-settings[data-theme='dark'][data-phone] .pf-settings-categories:not([hidden]) { background: var(--canvas); }
 .pf-settings[data-theme='dark'] .pf-set-card :where(input:not([type='checkbox'], [type='radio'], [type='range']), textarea) { background-color: #1e1e20; }
 :is(.pf-settings, .wf-own-set) .pf-set-row { display: flex; align-items: center; gap: 16px; min-height: 46px; padding: 7px 16px; }

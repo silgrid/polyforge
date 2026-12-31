@@ -1,6 +1,6 @@
 import { mkdir } from 'node:fs/promises';
 import { errorText, failure as refused, GoRawJSON, PfError } from '@polyforge/kernel';
-import { RunsScope, handoverPrompt, object, reasonCode, type BackgroundTask } from '@polyforge/contract';
+import { RunsScope, handoverPrompt, object, reasonCode, type BackgroundTask, type TurnWord } from '@polyforge/contract';
 import { claudeStepEnv } from '@polyforge/contract/host';
 import { cleanup, cleanupBoundMs, commitTrailer, harnessDir, stepPath, stepTMP } from '../runtime/proc/index.ts';
 import { claudeConfigDir, readClaudeSettingsEnv } from '@polyforge/settings/host';
@@ -8,6 +8,7 @@ import { codexStepHome } from '../codex-rpc.ts';
 import { claudeBashTimeoutEnv, nodeCompileCacheDir, refreshStepAgentDir, stepAgentDir } from '../runtime/spawn/index.ts';
 import { SessionHost } from '../host.ts';
 import type { DispatchBoundary } from '../host.ts';
+import type { TurnRecordOptions } from '../turn-record.ts';
 import { presets, stepAccess, type Access, type PresetId } from '../access/index.ts';
 import type { Harness, Session, SessionInitialOptions, SessionStore } from '../store.ts';
 import { usageReadyMark } from '../adapters/types.ts';
@@ -55,7 +56,8 @@ export type SessionOptions = {
   onTakeOver?(from: string, to: string, more: string): void;
   onNoModelLeft?(id: string, why: string): Promise<void>;
   onEnding?(session: Session, act: () => Promise<void>, why?: string): Promise<unknown>;
-  stepOf?(id: string): { hub: string; wi: string; run: string; step: string } | undefined;
+  stepOf?: TurnRecordOptions['stepOf'];
+  wordOf?(session: string, letter: string): TurnWord | 'none' | undefined;
   /** The user spoke in it. */
   onPrompt?(id: string): void;
   spoken?(session: Session, said: { text: string; images: boolean; queued: boolean; asked?: number }): Promise<'answer' | 'continue' | undefined>;
@@ -133,7 +135,7 @@ const resetSlackMs = 60_000;
 
 export function createTurns(options: SessionOptions, store: SessionStore, harnessRegistry: ReturnType<typeof createHarnessRegistry>,
   lastButler: Sharing['lastButler'], forgetSeen: (id: string) => void, agentsFor: (session: Session) => RuntimeInput['agents'], handovers: { quiet(id: string, well?: boolean): void; idle(id: string): void;
-    ended(session: Session, well: boolean, fault?: { error: string; resetsAt?: number }): void; changing(id: string): boolean }) {
+    ended(session: Session, well: boolean, fault?: { error: string; resetsAt?: number }): void; changing(id: string): boolean; onDuty(id: string): boolean }) {
   const live = new Map<string, SessionHost>();
   const stopping = new Map<string, { closed: Promise<void>; cause?: string }>();
   const watches = new Map<string, ReturnType<typeof watchTurn>>();
@@ -248,11 +250,12 @@ export function createTurns(options: SessionOptions, store: SessionStore, harnes
     timer.unref?.();
     wakeTimers.set(id, timer);
   }
-  function notifyWaiters(id: string, select: (waiter: Waiter) => boolean) {
+  function notifyWaiters(id: string, select: (waiter: Waiter) => boolean, ready?: () => boolean) {
     const list = waiters.get(id);
     if (!list?.length) return;
     const ordered = [...list].filter(select).sort((a, b) => sourceRank[a.source] - sourceRank[b.source] || a.seq - b.seq);
     for (const waiter of ordered) {
+      if (ready && !ready()) break;
       if (!waiters.get(id)?.includes(waiter)) continue;
       try { waiter.listener(); } catch {}
     }
@@ -260,8 +263,9 @@ export function createTurns(options: SessionOptions, store: SessionStore, harnes
   function notifyAvailable(id: string) {
     rested(id);
     if (holds.get(id)?.due) return goOn(id);
-    if (rounds.has(id) || live.get(id)?.openingAvailable() === false || paused.has(id)) return;
-    notifyWaiters(id, () => true);
+    const ready = () => !rounds.has(id) && live.get(id)?.openingAvailable() !== false && !paused.has(id);
+    if (!ready()) return;
+    notifyWaiters(id, () => true, ready);
   }
   function notifyLifecycle(id: string) {
     if (rounds.has(id) || live.get(id)?.openingAvailable() === false) return;
@@ -481,7 +485,11 @@ export function createTurns(options: SessionOptions, store: SessionStore, harnes
       }
       if (settled(event)) finish(event, event.interrupted ? exitCause ?? 'exit_other' : event.aborted ? 'aborted'
         : error ? classifyExitFacts({ stderrTail: '', lastErrors: [watches.get(id)?.failure() || error], turnError: true }) : undefined);
-    }, () => { notifyLifecycle(id); notifyAvailable(id); handovers.idle(id); }, boundary, () => notifySteer(id));
+    }, () => { notifyLifecycle(id); notifyAvailable(id); handovers.idle(id); }, boundary, () => notifySteer(id),
+    options.wordOf ? letter => options.wordOf!(id, letter) : undefined, {
+      state: options.state,
+      stepOf: options.stepOf,
+    });
     live.set(id, host);
     if (profile.kind === 'step') stepAccesses.set(host, stepAccess(profile.access));
     options.onHost?.(id);
@@ -746,8 +754,8 @@ export function createTurns(options: SessionOptions, store: SessionStore, harnes
   }
   setInterval(() => {
     for (const [id, host] of live) {
-      const { startedBy, kind, dispatch, archived } = store.sessions.get(id)!;
-      if (!(kind === 'butler' ? archived : startedBy && !kind && !dispatch && !archived) || host.gone) continue;
+      const { startedBy, timer, kind, dispatch, archived } = store.sessions.get(id)!;
+      if (!(kind === 'butler' ? archived : (startedBy || (timer && !handovers.onDuty(id))) && !kind && !dispatch && !archived) || host.gone) continue;
       if (sessionBusy(id) || host.stopRefusal('交接') || host.backgroundTasks().length || letterWaits(id)) rested(id);
       else if (Date.now() - restedAt.get(id)! >= idleExit.after) {
         exits.set(id, host.stopFor('停下').catch(error => { process.stderr.write(`${id}: ${errorText(error)}\n`); }).finally(() => exits.delete(id)));

@@ -1,4 +1,5 @@
 export * from './atomicfile/index.ts';
+export * from './container.ts';
 export * from './crashpoint/index.ts';
 export * from './directory.ts';
 export * from './errors/index.ts';

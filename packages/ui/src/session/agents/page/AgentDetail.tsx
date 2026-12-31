@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { errorText } from '@polyforge/contract';
-import type { Agent, AgentChange, Workspace } from '@polyforge/contract';
+import type { Agent, AgentChange, AgentTimers as AgentTimersState, Workspace } from '@polyforge/contract';
 import { BackIcon, Button, SafeSessionMarkdown, toast, useClosed } from '@polyforge/ui/kit/components';
 import { FoldedMarkdown } from '../../../kit/FoldedMarkdown.tsx';
 import { projectName } from '../../model/session-groups.ts';
@@ -17,20 +17,26 @@ import { AgentRuns } from './AgentRuns.tsx';
 import type { AgentSessions } from './AgentRuns.tsx';
 import { AgentSettings, FixedSettings, FixedText } from './AgentSettings.tsx';
 import type { AgentSettingsHost } from './AgentSettings.tsx';
+import { AgentTimers } from './AgentTimers.tsx';
 
 const builtinTag = (agent: Agent) => agent.version ? `内置 · ${versionName(agent, agent.version)}` : '内置';
 
 type Edit = Extract<AgentChange, { action: 'change' }>['change'];
 
-export function AgentDetail({ agent, icon, workspaces, sessions, picked, change, onStart, onTalk, editing, onEdit, onDelete, onBack, ...host }: AgentSettingsHost & {
-  agent: Agent; icon: AgentsIcon; workspaces: Workspace[]; sessions: AgentSessions; picked?: string;
-  change: ChangeAgent;
+export function AgentDetail({ agent, timers, icon, workspaces, sessions, picked, change, onRefresh, onStart, onTalk, editing, onEdit, onDelete, onBack, ...host }: AgentSettingsHost & {
+  agent: Agent; timers?: AgentTimersState; icon: AgentsIcon; workspaces: Workspace[]; sessions: AgentSessions; picked?: string;
+  change: ChangeAgent; onRefresh: () => void;
   onStart: (start: AgentStart) => void; onTalk: () => void; editing: boolean; onEdit: () => void; onDelete: () => void; onBack: () => void;
 }) {
   const { id, builtin, fixed, ...own } = agent;
   const { handOver, ...listed } = sessions;
   const [anchor, setAnchor] = useState<HTMLElement>();
   const closed = useClosed(), where = own.onDuty ? '在哪个工作空间值守？' : '在哪个项目干活？';
+  useEffect(() => {
+    if (fixed) return;
+    const interval = setInterval(onRefresh, 30_000);
+    return () => clearInterval(interval);
+  }, [fixed, onRefresh]);
   const send = async (input: AgentChange) => {
     try { await change(input); }
     catch (error) {
@@ -71,7 +77,23 @@ export function AgentDetail({ agent, icon, workspaces, sessions, picked, change,
       {fixed && <FixedText text={fixed} />}
       <VersionHistory subject={agent} versions={versions} note={own.onDuty ? '值守的会话下次换新时才用当前版本。' : '以后新开的会话用当前版本，开着的不变。'} />
       {fixed ? <FixedSettings {...host} agent={agent} onPicks={picks => save({ picks })} />
-        : <AgentSettings {...host} agent={agent} onPicks={picks => save({ picks })} onLines={changeLines} onCall={callable => save({ callable })} onShare={shared => save({ public: shared })} onDuty={onDuty => save({ onDuty })} />}
+        : <AgentSettings
+          {...host}
+          agent={agent}
+          onPicks={picks => save({ picks })}
+          onLines={changeLines}
+          onCall={callable => save({ callable })}
+          onShare={shared => save({ public: shared })}
+          onDuty={onDuty => save({ onDuty })}
+          timers={<AgentTimers
+            agent={agent}
+            entry={timers}
+            workspaces={workspaces}
+            sessions={sessions}
+            sessionDefaults={host.sessionDefaults}
+            onSave={(on, list) => send({ action: 'timers', id, on, timers: list })}
+          />}
+        />}
     </div>
     {anchor && <MenuPopup anchor={anchor} label={where} onClose={() => setAnchor(undefined)}>
       <p aria-hidden="true">{where}</p>

@@ -1,4 +1,4 @@
-import { hostJson } from '../kit/host-login.ts';
+import { HostError, hostJson } from '../kit/host-login.ts';
 import { useScopedRead } from '../kit/after-outage.ts';
 import { displayNameIssue, errorText, userEmailRequired, validUserEmail } from '@polyforge/contract';
 import type { AihubUser, IssuedKey, JiraState, SlackState, UserCreate, UsersAccess, UsersCell } from '@polyforge/contract';
@@ -36,6 +36,14 @@ export async function listMachines(profile: string, signal: AbortSignal) {
 
 export const revokeKey = (profile: string, id: string) => post({ profile, action: 'revoke', id });
 export const setPrimary = (profile: string, machine: string) => post({ profile, action: 'primary', machine });
+
+export async function removeMachine(profile: string, machine: string) {
+  try {
+    await post({ action: 'machine-remove', profile, machine });
+  } catch (error) {
+    throw error instanceof HostError && typeof error.body.error === 'string' ? error.reworded(error.body.error) : error;
+  }
+}
 
 export async function readSlack(profile: string, signal: AbortSignal): Promise<SlackState> {
   return await hostJson(`${api}/list?${new URLSearchParams({ profile, view: 'slack' })}`, { signal }) as SlackState;

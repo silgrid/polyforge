@@ -1,8 +1,9 @@
 // carries: packages/ui/src/session/model/session-groups.ts, packages/ui/src/kit/session-filter.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { Session, Workspace } from '@polyforge/contract';
-import { agentsKey, groupSessions, placeLabel, stepStarter } from '../src/session/model/session-groups.ts';
+import type { Agent, Session, Workspace } from '@polyforge/contract';
+import { agentsKey, groupSessions, placeLabel, recentAgentLimit, stepStarter, workspaceProjectLabel } from '../src/session/model/session-groups.ts';
+import type { ActivityOf, SessionActivity } from '../src/session/session-activity.ts';
 
 const row = (id: string, fields: Partial<Session> = {}): Session => ({
   id, title: id, cwd: '/w/a', harness: 'pi', archived: false, workspace: '/w/a', general: false, lastMessageAt: 1, ...fields,
@@ -10,9 +11,9 @@ const row = (id: string, fields: Partial<Session> = {}): Session => ({
 const workspaces: Workspace[] = [
   { id: 'workspace-a', path: '/w/a', name: 'A', bindings: [] }, { id: 'workspace-off', path: '/w/off', name: 'Off', bindings: [], disabled: true },
 ];
-const group = (sessions: Session[], { rules = [], term = '', inUse = [], days = 0, spaces = workspaces }:
-  { rules?: string[]; term?: string; inUse?: string[]; days?: number; spaces?: Workspace[] } = {}) =>
-  groupSessions({ sessions, workspaces: spaces, filter: { rules, showFiltered: false, days }, inUse: new Set(inUse), term });
+const group = (sessions: Session[], { rules = [], term = '', inUse = [], days = 0, spaces = workspaces, agents, activity }:
+  { rules?: string[]; term?: string; inUse?: string[]; days?: number; spaces?: Workspace[]; agents?: Pick<Agent, 'id' | 'name' | 'builtin' | 'onDuty'>[]; activity?: ActivityOf } = {}) =>
+  groupSessions({ sessions, workspaces: spaces, filter: { rules, showFiltered: false, days }, inUse: new Set(inUse), term, agents, activity });
 const talk = { workspace: null, general: true, cwd: '/w' };
 const ids = (rows: readonly Session[]) => rows.map(item => item.id);
 
@@ -40,19 +41,23 @@ test('the sessions on duty are apart from the others of 智能体, by agent and 
     row('sent', { agent: { id: 'z', name: 'z' }, startedBy: 'z-a', lastMessageAt: Date.now() })];
   const groups = group(sessions, { spaces, rules: ['draft'], days: 15 });
   assert.deepEqual(ids(groups.dutyRows), ['hidden', 'root', 'z-a', 'z-b']);
-  assert.deepEqual(ids(groups.agentRows), ['own']);
-  assert.equal(groups.shownCount, 5);
+  assert.deepEqual(groups.agentRows, []);
+  assert.deepEqual(ids(group(sessions, { spaces, rules: ['draft'], days: 15, term: 'own' }).agentRows), ['own']);
+  assert.equal(groups.shownCount, 4);
   assert.equal(groups.pickable.length, 6);
   assert.deepEqual(['z-a', 'root'].map(id => placeLabel(sessions.find(item => item.id === id)!, spaces)), ['z · A', '对话']);
   assert.deepEqual(group(sessions, { spaces, term: 'z · b' }).groupKeys, []);
 });
 
-test('the liaison is in no list of sessions, archived or not, and not to be picked', () => {
+test('the liaison is in agentGroups, but in no other list of sessions, archived or not, and not to be picked', () => {
   const liaison: Partial<Session> = { agent: { id: 'liaison', name: '联络员' }, onDuty: true, ...talk };
   const groups = group([row('own'), row('now', liaison), row('before', { ...liaison, archived: true })], { term: '' });
   assert.deepEqual(ids(groups.pickable), ['own']);
   assert.deepEqual([groups.dutyRows, groups.agentRows, groups.generalRows].flatMap(ids), []);
   assert.equal(groups.archivedCount, 0);
+  assert.equal(groups.agentGroups.length, 1);
+  assert.equal(groups.agentGroups[0]!.id, 'liaison');
+  assert.deepEqual(ids(groups.agentGroups[0]!.duty), ['now']);
 });
 
 test('a search finds what a session on duty started, however old and though the one on duty does not match', () => {
@@ -152,15 +157,18 @@ test('a pin counts for nothing in 已归档 and in a deregistered workspace', ()
 const review = { agent: { id: 'review', name: '代码审查' } }, docs = { agent: { id: 'docs', name: '写文档' } };
 
 test('a session of an agent is listed under 智能体 only, the pinned first', () => {
-  const groups = group([row('plain'), row('old', { ...review, lastMessageAt: 1 }), row('new', { ...review, lastMessageAt: 5 }),
+  const sessions = [row('plain'), row('old', { ...review, lastMessageAt: 1 }), row('new', { ...review, lastMessageAt: 5 }),
     row('talk', talk), row('talk of docs', { ...talk, ...docs, lastMessageAt: 3 }), row('pinned', { ...docs, lastMessageAt: 1, pinnedAt: 1 }),
-    row('loose', { ...review, workspace: null, cwd: '/tmp/x', lastMessageAt: 2 }), row('blank', { ...review, blank: true })]);
-  assert.deepEqual(ids(groups.agentRows), ['pinned', 'new', 'talk of docs', 'loose', 'old']);
+    row('loose', { ...review, workspace: null, cwd: '/tmp/x', lastMessageAt: 2 }), row('blank', { ...review, blank: true })];
+  const groups = group(sessions);
+  assert.deepEqual(groups.agentRows, []);
+  assert.deepEqual(groups.agentGroups.map(g => [g.id, ids(g.recent)]), [['review', ['new', 'loose', 'old']], ['docs', ['pinned', 'talk of docs']]]);
+  assert.deepEqual(ids(group(sessions, { term: 'pi' }).agentRows), ['pinned', 'new', 'talk of docs', 'loose', 'old']);
   assert.deepEqual(ids(groups.workspaceGroups[0].rows), ['plain']);
   assert.deepEqual(ids(groups.generalRows), ['talk']);
   assert.equal(groups.directoryRows.size, 0);
   assert.deepEqual(groups.groupKeys, ['w:/w/a']);
-  assert.equal(groups.shownCount, 7);
+  assert.equal(groups.shownCount, 2);
   assert.equal(groups.pickable.length, 7);
 });
 
@@ -168,7 +176,8 @@ test('an archived session of an agent is under 智能体 in 已归档, one of a 
   const gone = { workspace: null, cwd: '/w/gone', deletedWorkspace: 'Gone' };
   const groups = group([row('kept', review), row('archived', { archived: true }), row('archived review', { ...review, archived: true, lastMessageAt: 3 }),
     row('archived docs', { ...talk, ...docs, archived: true, lastMessageAt: 2 }), row('gone', { ...gone, ...review })]);
-  assert.deepEqual(ids(groups.agentRows), ['kept']);
+  assert.deepEqual(groups.agentRows, []);
+  assert.deepEqual(groups.agentGroups.map(g => [g.id, ids(g.recent)]), [['review', ['kept']]]);
   assert.deepEqual(ids(groups.deletedRows.get('Gone')!), ['gone']);
   assert.deepEqual(groups.archivedGroups.map(item => [item.key, item.label, ids(item.rows)]),
     [[agentsKey, '智能体', ['archived review', 'archived docs']], ['w:/w/a', 'A', ['archived']]]);
@@ -209,4 +218,105 @@ test('what a step sent out is left out of the list, a search still finds it, and
   assert.deepEqual(ids(group(sessions, { term: 'look' }).workspaceGroups[0]!.rows), ['look it over']);
   assert.deepEqual([stepStarter(sent), stepStarter({ ...sent, fromStep: {} }), stepStarter(row('plain'))],
     ['由 note · run_8 的步骤 write 派出', '派它的步骤已经不在了', undefined]);
+});
+
+test('agentGroups folds each agent into one row across manual, started, general and liaison sessions, excluding step-started, archived and disabled workspaces', () => {
+  const old = Date.now() - 40 * 86_400_000;
+  const sessions = [
+    row('parent'),
+    row('r-manual', { ...review, lastMessageAt: 100 }),
+    row('r-started', { ...review, startedBy: 'parent', lastMessageAt: 200 }),
+    row('r-talk', { ...review, ...talk, lastMessageAt: 150 }),
+    row('r-old', { ...review, lastMessageAt: 50, modified: old }),
+    row('r-step', { ...review, startedBy: 'gone', fromStep: { run: 'r1', step: 'review' }, lastMessageAt: 300 }),
+    row('r-archived', { ...review, archived: true, lastMessageAt: 400 }),
+    row('r-off', { ...review, workspace: '/w/off', lastMessageAt: 500 }),
+    row('r-gone', { ...review, workspace: null, cwd: '/w/gone', deletedWorkspace: 'Gone', lastMessageAt: 600 }),
+    row('r-blank', { ...review, blank: true, lastMessageAt: 700 }),
+    row('r-continued', { ...review, continued: true, lastMessageAt: 800 }),
+    row('l-now', { agent: { id: 'liaison', name: '联络员' }, onDuty: true, ...talk, lastMessageAt: 10 }),
+    row('l-arch', { agent: { id: 'liaison', name: '联络员' }, onDuty: true, ...talk, archived: true, lastMessageAt: 20 }),
+    row('d-deleted', { agent: { id: 'removed', name: '已删智能体' }, lastMessageAt: 90 }),
+  ];
+  const states: Record<string, SessionActivity> = { 'r-started': 'awaiting', 'r-manual': 'running' };
+  const agents = [
+    { id: 'review', name: '新名字审查', builtin: true, onDuty: false },
+    { id: 'liaison', name: '联络员', builtin: true, onDuty: true },
+    { id: 'unused', name: '没会话的', builtin: false, onDuty: false },
+  ];
+  const groups = group(sessions, { days: 15, agents, activity: id => states[id] });
+  assert.deepEqual(groups.agentGroups.map(g => g.id), ['liaison', 'review', 'removed']);
+
+  const liaisonGroup = groups.agentGroups[0]!;
+  assert.equal(liaisonGroup.name, '联络员');
+  assert.equal(liaisonGroup.onDuty, true);
+  assert.deepEqual(ids(liaisonGroup.duty), ['l-now']);
+  assert.equal(groups.pickable.some(s => s.agent?.id === 'liaison'), false);
+  assert.equal(groups.archivedGroups.some(g => g.rows.some(s => s.agent?.id === 'liaison')), false);
+
+  const reviewGroup = groups.agentGroups[1]!;
+  assert.equal(reviewGroup.name, '新名字审查');
+  assert.equal(reviewGroup.running, 2);
+  assert.equal(reviewGroup.awaiting, true);
+  assert.deepEqual(ids(reviewGroup.live), ['r-started', 'r-manual']);
+  assert.deepEqual(ids(reviewGroup.recent), ['r-talk', 'r-old']);
+
+  const removedGroup = groups.agentGroups[2]!;
+  assert.equal(removedGroup.name, '已删智能体');
+  assert.deepEqual(ids(removedGroup.recent), ['d-deleted']);
+});
+
+test('agentGroups keeps all duty sessions, caps recent at 8 without old pins crowding out newer ones, and tracks recentTotal beyond the cap', () => {
+  const duty = row('duty-idle', { ...review, onDuty: true, lastMessageAt: 1 });
+  const live = row('live-1', { ...review, lastMessageAt: 2 });
+  const done = Array.from({ length: recentAgentLimit + 2 }, (_, at) =>
+    row(`done-${at + 1}`, { ...review, lastMessageAt: 100 + at, ...(at === 0 ? { pinnedAt: 1 } : at === recentAgentLimit - 1 ? { pinnedAt: 2 } : {}) }));
+  const groups = group([duty, live, ...done], { activity: id => id === 'live-1' ? 'background' : undefined });
+  const g = groups.agentGroups[0]!;
+  assert.deepEqual(ids(g.duty), ['duty-idle']);
+  assert.deepEqual(ids(g.live), ['live-1']);
+  assert.equal(g.running, 1);
+  assert.equal(g.recent.length, recentAgentLimit);
+  assert.equal(g.recentTotal, recentAgentLimit + 2);
+  assert.equal(g.recent[0]!.id, `done-${recentAgentLimit}`);
+  assert.equal(g.recent.some(s => s.id === 'done-1'), false);
+});
+
+test('parent and child agent sessions do not double-count running when using sessionActivity', () => {
+  const parent = row('p', { ...docs, lastMessageAt: 10 });
+  const child = row('c', { ...review, startedBy: 'p', lastMessageAt: 20 });
+  const ownActivity: ActivityOf = id => id === 'c' ? 'running' : undefined;
+  const groups = group([parent, child], { activity: ownActivity });
+  const byId = new Map(groups.agentGroups.map(g => [g.id, g]));
+  assert.equal(byId.get('review')!.running, 1);
+  assert.equal(byId.get('docs')!.running, 0);
+});
+
+test('agent sessions matching hide rules or older than recent days are excluded from filteredCount and agedCount, stay in agentGroups, and remain searchable', () => {
+  const now = Date.now();
+  const old = now - 40 * 86_400_000;
+  const sessions = [
+    row('plain', { lastMessageAt: now }),
+    row('draft plain', { title: 'draft plain', lastMessageAt: now }),
+    row('aged plain', { modified: old, lastMessageAt: old }),
+    row('draft agent', { ...review, title: 'draft agent', lastMessageAt: now }),
+    row('aged agent', { ...review, modified: old, lastMessageAt: old }),
+  ];
+  const groups = group(sessions, { rules: ['draft'], days: 15 });
+  assert.deepEqual([groups.filteredCount, groups.agedCount], [1, 1]);
+  assert.deepEqual(ids(groups.agentGroups[0]!.recent), ['draft agent', 'aged agent']);
+  assert.deepEqual(ids(group(sessions, { rules: ['draft'], days: 15, term: 'draft agent' }).agentRows), ['draft agent']);
+  assert.deepEqual(ids(group(sessions, { rules: ['draft'], days: 15, term: 'aged agent' }).agentRows), ['aged agent']);
+});
+
+test('workspaceProjectLabel shows workspace and project, omits project for on-duty on multi-project workspace, and shows 对话 for general', () => {
+  const one: Workspace = { id: 'w1', path: '/w/one', name: 'one', bindings: [{ profile: 'p', projects: ['alpha'] }] };
+  const many: Workspace = { id: 'w2', path: '/w/many', name: 'many', bindings: [{ profile: 'p', projects: ['alpha', 'beta'] }] };
+  const spaces = [one, many];
+  assert.equal(workspaceProjectLabel(row('a', { workspace: '/w/one', ...review }), spaces), 'one · alpha');
+  assert.equal(workspaceProjectLabel(row('b', { workspace: '/w/one', ...review, onDuty: true }), spaces), 'one · alpha');
+  assert.equal(workspaceProjectLabel(row('c', { workspace: '/w/many', agent: { ...review.agent, project: 'p/beta' } }), spaces), 'many · beta');
+  assert.equal(workspaceProjectLabel(row('d', { workspace: '/w/many', ...review }), spaces), 'many');
+  assert.equal(workspaceProjectLabel(row('e', { workspace: '/w/many', agent: { ...review.agent, project: 'p/beta' }, onDuty: true }), spaces), 'many');
+  assert.equal(workspaceProjectLabel(row('f', { ...talk, ...review }), spaces), '对话');
 });

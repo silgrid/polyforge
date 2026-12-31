@@ -86,7 +86,7 @@ verdict "钉住的门禁公钥是发版签名公钥（tools/gate/release-public.
 if (( REHEARSAL )); then
   gate_result_check "$(release_head)" "$GATE_PUBKEY" "$VERSION" > /dev/null 2>&1 || say '演练：这个提交还没有有效的本地门禁签名结果（正式发布会拒绝）'
 else
-  verdict '提交有本地门禁的有效签名结果（tools/gate/gate.sh --release：全部项为 0；只有 dev 版收偶发项）' gate_result_check "$(release_head)" "$GATE_PUBKEY" "$VERSION"
+  verdict '提交有本地门禁的有效签名结果（dev 版 tools/gate/gate.sh --release，rc/正式版 --release --strict --no-reuse；只有 dev 版收偶发项）' gate_result_check "$(release_head)" "$GATE_PUBKEY" "$VERSION"
 fi
 verdict '工具齐全' has_tools jq openssl node npm flock rsync unzip curl python3 sha256sum git tar xvfb-run docker unshare ip ssh zstd
 ! in_plan "$MODE" pf || verdict '工具齐全（pf 从提交编译）' has_tools go make

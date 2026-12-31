@@ -1,15 +1,18 @@
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, rmSync, statSync } from 'node:fs';
+import { mkdirSync, rmSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { object as record, type Agent, type AgentDraft, type AgentPicks, type AgentsReply, type AgentText } from '@polyforge/contract';
-import { errorText, failure, PfError } from '@polyforge/kernel';
+import { failure, PfError } from '@polyforge/kernel';
 import { writeFileAtomic } from '@polyforge/settings';
 import { readHandoverSettings } from '@polyforge/settings/host';
 import { AGENT_DRAFT_RULES } from './adapters/session-rules.ts';
-import { agentFields, editOf, liaisonAgent, officialOf, refuseFixed, sameText, textOf, type AgentContent, type createAgents } from './agents.ts';
+import {
+  agentFields, agentSaveChoice, editOf, liaisonAgent, officialOf, refuseFixed, requireAgentOverwrite, sameText, textOf,
+  type AgentContent, type createAgents,
+} from './agents.ts';
 import { createDraftChats } from './draft-chat.ts';
-import { draftNamed, namesIn, textIn } from './draft-files.ts';
+import { born, draftNamed, namesIn, parseObject, textIn, unreadable } from './draft-files.ts';
 import { skillAuthoring, skillDraftRoot } from './skill-drafts.ts';
 import type { Harness, Session, SessionStore } from './store.ts';
 
@@ -30,7 +33,9 @@ export function agentDraftRoot(state: string, cwd: string): string | undefined {
   return undefined;
 }
 
-const contentOf = ({ builtin: _builtin, news: _news, fixed: _fixed, ...content }: Agent): Base => content;
+const contentOf = ({
+  builtin: _builtin, news: _news, fixed: _fixed, origin: _origin, shared: _shared, ...content
+}: Agent): Base => content;
 
 const trimmed = (content: AgentContent): AgentContent => ({ ...content, name: content.name.trim(), note: content.note.trim() });
 
@@ -57,19 +62,10 @@ const fields = { ...agentFields,
   },
   prompt: (value: unknown) => blank(value) ? { prompt: value } : agentFields.prompt(value),
 };
-const unreadable = (problem: string) => failure(400, `设置读不出来：${problem}。`);
 
 function picksOf(value: Record<string, unknown>, wrong: string): AgentPicks {
   try { return agentFields.picks(value).picks; }
   catch { throw failure(400, wrong); }
-}
-
-function parseObject(file: string, text: string): Record<string, unknown> {
-  let raw: Record<string, unknown> | undefined;
-  try { raw = record(JSON.parse(text)); }
-  catch (error) { throw failure(400, `${file} 不是有效的 JSON（${errorText(error)}）。`); }
-  if (!raw) throw failure(400, `${file} 不是有效的 JSON（要写成一个对象）。`);
-  return raw;
 }
 
 const liaisonSettings = { public: true, onDuty: true, access: 'look', callable: undefined, handover: undefined, opening: undefined, openings: undefined };
@@ -105,37 +101,50 @@ export function createAgentDrafts<Principal>({ state, agents, store, start, arch
     return base === undefined ? undefined : parseObject(files.base, base) as Base;
   }
 
-  function standing(content: AgentContent, base: Base | undefined, saved: AgentContent, version: string | undefined): Pick<AgentDraft, 'untouched' | 'moved'> {
+  function standing(
+    content: AgentContent,
+    base: Base | undefined,
+    saved: AgentContent,
+    version: string | undefined,
+  ): Pick<AgentDraft, 'untouched' | 'moved'> & { textChanged: boolean } {
     if (sameText(content, saved) || (base && sameText(content, base))) {
-      return isDeepStrictEqual(withText(content, saved), saved) ? { untouched: true } : {};
+      return isDeepStrictEqual(withText(content, saved), saved)
+        ? { untouched: true, textChanged: false }
+        : { textChanged: false };
     }
     const began = base && base.version === version && sameText(base, saved);
-    return began ? {} : { moved: true };
+    return began ? { textChanged: true } : { moved: true, textChanged: true };
   }
 
-  function draftOf(id: string, all = agents.read()): AgentDraft {
-    const agent = all.find(row => row.id === id);
+  function draftOf(id: string, snap = agents.snapshot()): AgentDraft {
+    const agent = snap.agents.find(row => row.id === id);
     const { version, ...saved } = agent ? contentOf(agent) : { id, name: '', note: '', prompt: '' } as Base;
     const kept = { ...(agent?.builtin && { name: agent.name }), ...(id === liaisonAgent && liaisonSettings) };
-    const prompt = text(id, files.prompt) ?? '', fresh = agent ? {} : { fresh: true as const };
+    const prompt = text(id, files.prompt) ?? '';
+    const fresh = agent ? {} : { fresh: true as const };
     try {
       const written = { id, ...parseSettings(text(id, files.settings), kept), prompt };
       const base = baseOf(id);
       const content = base ? withSettingsInUse(written, base, saved) : written;
-      const { untouched, moved } = standing(trimmed(content), base, saved, version);
-      return { ...content, ...fresh, ...(untouched && { untouched }), ...(agent && moved && { moved }) };
+      const { untouched, moved, textChanged } = standing(trimmed(content), base, saved, version);
+      const save = agent && textChanged ? agentSaveChoice(snap.versions[id] ?? {}, base, agent) : undefined;
+      return {
+        ...content, ...fresh,
+        ...(untouched && { untouched }),
+        ...(agent && moved && { moved }),
+        ...(save && { save }),
+      };
     } catch (error) {
       if (!(error instanceof PfError)) throw error;
       return { ...saved, name: saved.name || '未命名', prompt, ...fresh, problem: error.detail.replace(/。$/, '') };
     }
   }
 
-  const born = (id: string) => statSync(home(id)).birthtimeMs;
-  const list = (all = agents.read()) => ids().sort((a, b) => born(a) - born(b)).map(id => draftOf(id, all));
+  const list = (snap = agents.snapshot()) => ids().sort((a, b) => born(home(a)) - born(home(b))).map(id => draftOf(id, snap));
   const read = (): AgentsReply => {
     const { auto, messages, megabytes } = readHandoverSettings(state);
-    const all = agents.read();
-    return { agents: all, drafts: list(all), handover: { auto, messages, megabytes } };
+    const snap = agents.snapshot();
+    return { agents: snap.agents, drafts: list(snap), handover: { auto, messages, megabytes } };
   };
   const put = (id: string, name: string, content: string) => writeFileAtomic(join(home(id), name), content);
   const putSettings = (id: string, settings: Settings) => put(id, files.settings, `${JSON.stringify(settings, null, 2)}\n`);
@@ -171,7 +180,9 @@ export function createAgentDrafts<Principal>({ state, agents, store, start, arch
     if ('name' in edited && officialOf(id)) throw failure(409, '内置的不能改名：别的智能体和技能按这个名字派它。');
     refuseFixed(id, edited);
     if ('prompt' in edited) return put(id, files.prompt, edited.prompt);
-    const { id: _id, prompt: _prompt, fresh: _fresh, untouched: _untouched, moved: _moved, problem, ...settings } = draftOf(id);
+    const {
+      id: _id, prompt: _prompt, fresh: _fresh, untouched: _untouched, moved: _moved, save: _save, problem, ...settings
+    } = draftOf(id);
     if (problem) throw unreadable(problem);
     if ('picks' in edited) {
       const { models: _models, access: _access, ...rest } = settings;
@@ -183,21 +194,29 @@ export function createAgentDrafts<Principal>({ state, agents, store, start, arch
     followSettingsInUse(id);
   }
 
-  function complete(id: string, anyway: unknown): AgentContent {
-    const { problem, fresh: _fresh, untouched: _untouched, moved, ...content } = draftOf(id);
+  function complete(id: string, anyway: unknown, overwrite: unknown): AgentContent {
+    const snap = agents.snapshot();
+    const { problem, fresh: _fresh, untouched: _untouched, moved, save: _save, ...content } = draftOf(id, snap);
     if (problem) throw unreadable(problem);
-    if (moved && anyway !== true) throw failure(409, '开始编辑以后，在用的内容换过了，没有保存。');
-    const tidy = { ...content, ...agentFields.name(content.name), ...agentFields.note(content.note), ...agentFields.prompt(content.prompt) };
-    const agent = agents.read().find(row => row.id === id), base = baseOf(id);
+    const agent = snap.agents.find(row => row.id === id);
+    const base = baseOf(id);
+    if (overwrite === true) requireAgentOverwrite(snap.versions[id] ?? {}, base, agent);
+    else if (moved && anyway !== true) throw failure(409, '开始编辑以后，在用的内容换过了，没有保存。');
+    const tidy = {
+      ...content,
+      ...agentFields.name(content.name),
+      ...agentFields.note(content.note),
+      ...agentFields.prompt(content.prompt),
+    };
     const textKept = agent && base && sameText(tidy, base);
     return textKept ? withText(tidy, agent) : tidy;
   }
 
-  async function save(principal: Principal, id: string, anyway: unknown): Promise<AgentsReply> {
-    complete(id, anyway);
+  async function save(principal: Principal, id: string, anyway: unknown, overwrite: unknown): Promise<AgentsReply> {
+    complete(id, anyway, overwrite);
     await draftChats.putAway(principal, id);
     const draft = dir(id);
-    agents.put(complete(id, anyway));
+    agents.put(complete(id, anyway, overwrite), overwrite === true);
     rmSync(draft, { recursive: true });
     return { ...read(), saved: id };
   }
@@ -216,7 +235,7 @@ export function createAgentDrafts<Principal>({ state, agents, store, start, arch
     }
     if (action === 'draft-change' || action === 'draft-save' || action === 'draft-drop') {
       dir(id);
-      if (action === 'draft-save') return await save(principal, id as string, input.anyway);
+      if (action === 'draft-save') return await save(principal, id as string, input.anyway, input.overwrite);
       if (action === 'draft-drop') await discard(principal, id as string);
       else edit(id as string, input.change);
       return read();
@@ -236,5 +255,8 @@ export function createAgentDrafts<Principal>({ state, agents, store, start, arch
     return { id: create({ id: randomUUID(), ...settings, ...agentFields.prompt(input.prompt) }), name };
   }
 
-  return { read, versions: agents.versions, change, place, ensure: async (principal: Principal, id: unknown) => await draftChats.ensure(principal, id) };
+  return {
+    read, versions: agents.versions, shares: agents.shares, change, place,
+    ensure: async (principal: Principal, id: unknown) => await draftChats.ensure(principal, id),
+  };
 }

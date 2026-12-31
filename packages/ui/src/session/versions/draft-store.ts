@@ -30,12 +30,13 @@ export function createDraftStore<Reply, Change>(host: Host<Reply, Change>) {
       listeners.add(listener);
       return () => { listeners.delete(listener); };
     },
-    async read(lost: () => void) {
+    async read(lost: () => void, quiet = false) {
       const mine = ++turn;
       try {
         const reply = await host.read();
         if (turn === mine) publish({ reply });
       } catch (error) {
+        if (quiet) return;
         if (connectionLost(error)) lost();
         else publish({ ...state, error: errorText(error) });
       }
@@ -48,18 +49,26 @@ export function createDraftStore<Reply, Change>(host: Host<Reply, Change>) {
       const before = versionOf(state.reply, saved);
       const version = versionOf(reply, saved);
       publish({ reply });
-      return { saved, ...(version !== before && { newVersion: version }) };
+      return { saved, version, ...(version !== before && { newVersion: version }) };
     },
   };
 }
 
 const still = () => () => {};
 
-export function useDraftStore<Reply, Change>(store: DraftStore<Reply, Change> | undefined, none: State<Reply>) {
+export function useDraftStore<Reply extends { drafts: readonly { id: string }[] }, Change>(
+  store: DraftStore<Reply, Change> | undefined,
+  none: State<Reply>,
+) {
   const state = useSyncExternalStore(store?.subscribe ?? still, store?.snapshot ?? (() => none));
   const lost = useReadAgain(() => reload());
   const reload = useCallback(() => { void store?.read(lost); }, [store, lost]);
+  const refresh = useCallback(() => { void store?.read(lost, true); }, [store, lost]);
   useEffect(reload, [reload]);
   const change = useCallback(async (input: Change) => store?.change(input), [store]);
-  return { ...state, change, reload };
+  const latestDraft = useCallback(
+    (id: string) => store?.snapshot().reply.drafts.find(row => row.id === id) as Reply['drafts'][number] | undefined,
+    [store],
+  );
+  return { ...state, change, reload, refresh, latestDraft };
 }

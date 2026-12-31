@@ -46,6 +46,7 @@ import { host as hostPages, searchAgents, teamHub } from './faces/host.ts';
 import { createNotices } from '@polyforge/messaging/host';
 import { localPages } from './faces/local.ts';
 import { files, createPreview, rawReply, serveFrame, createWww, WorkspaceShell } from './faces/files.ts';
+import { dashboardPages } from './faces/dashboard.ts';
 import { items } from './faces/items.ts';
 import { mountedPages, pageFailure, pageKey, selectPage } from './faces/http.ts';
 import type { scenario } from './faces/scenario.ts';
@@ -53,6 +54,7 @@ import type { PageCall, PageBindings } from './faces/page.ts';
 import { harnessAccountPages } from './faces/harness-accounts.ts';
 import { removedSession, sessionPages } from './faces/sessions.ts';
 import { settingsPages } from './faces/settings.ts';
+import { sharesPages } from './faces/shares.ts';
 import { createMaintenance, writeRoute } from './maintenance.ts';
 
 const loginRequired = '主机登录已失效，请重新登录。';
@@ -208,7 +210,7 @@ export function createStation({ config, adapters: nativeAdapters, harnesses: pro
     onFork: fork => { forks.add(fork); void fork.finally(() => forks.delete(fork)).catch(() => {}); },
   }, bus, runtime?.log, launch?.maxConcurrentJobs || undefined);
   const { store, hosts, hostFor } = services.sessions;
-  const { lanes, handbook } = workflow({ factory, custom, sessions: laneSessionPort(services.sessions) });
+  const { lanes, shares: workflowShares, handbook } = workflow({ factory, custom, sessions: laneSessionPort(services.sessions) });
   const settled = lanes.reconcile()
     .catch(error => runtime?.log?.(`workflows ${custom}: ${errorText(error)}`));
   const catalogsChanged = <T>(result: T): T => {
@@ -316,7 +318,7 @@ export function createStation({ config, adapters: nativeAdapters, harnesses: pro
   const sessionFace = sessionPages({ sessions: services.sessions, events, workspaces, workspacePlaces, filePlace, readRoot, writeRoot, readHost });
   const accountFace = harnessAccountPages({ harnessAccounts, harnessQuota, sessions: services.sessions, catalogsChanged });
   const pages: PageBindings = {
-    ...executionPages(services, { lanes, custom, settled }), ...face?.pages,
+    ...executionPages(services, { lanes, settled }), ...face?.pages,
     'GET /': redirect,
     'HEAD /': redirect,
     'GET /app': app,
@@ -330,6 +332,16 @@ export function createStation({ config, adapters: nativeAdapters, harnesses: pro
     '* /preview/{path...}': proxy,
     'GET /api/version': ({ res }) => json(res, 200, config.native!.release),
     ...accounts(pf, workspace, aihub.defaultHub, workspaces, devices, removals.add),
+    ...sharesPages({
+      pf,
+      cwd: workspace,
+      builtin: aihub.defaultHub,
+      agents: services.sessions.agents.shares,
+      skills: services.sessions.skills.shares,
+      workflows: workflowShares,
+      settled,
+    }),
+    ...dashboardPages(),
     ...items(pf, workspace, workspaces.scope, aihub.defaultHub, { machinesRevision: removals.count, localCards: profile => services.hubs.get(profile)?.cardFacts?.() ?? emptyLocalCardFacts(),
       runs: () => services.cells().has(RunsScope.hub) ? services.runs().list() : [],
       retryClaimed: (profile, wi) => services.hubs.get(profile)?.retryClaimed?.(wi), closed: services.sources.closed }),
@@ -514,6 +526,7 @@ export function createStation({ config, adapters: nativeAdapters, harnesses: pro
   async function close(): Promise<void> {
     if (closing) return;
     closing = true;
+    services.sessions.stopTimers();
     const harnessesClosed = harnesses.close();
     const accountsClosed = harnessAccounts.close();
     const quotaClosed = harnessQuota.close();

@@ -43,27 +43,45 @@ not a request. No new network operation is mounted here. Session refusals are
   and starting agents (`agentsToName(session)`, else every agent but the liaison). A `prompt` with another
   `harness` moves any other session, the three kinds of editing session too, to a new one that keeps its
   directory, permissions, agent and workflow binding.
-- `agents` (`src/agent-drafts.ts`) reads and changes the saved agents together with their drafts, a draft being the
+- `agents` (`src/agent-drafts.ts`) reads and changes the saved agents together with their drafts and scheduled timers (`src/agent-timers.ts`), a draft being the
   directory `<state>/agent-drafts/<agent id>/`, or `<state>/builtin-drafts/<agent id>/` of a built-in one, with `prompt.md`,
-  `agent.json` and `base.json`, what it began with. Each save of another text is a new local version of the agent
-  (`src/versions.ts`), read with `agents.versions(id)`; the official text of a built-in one is kept apart. `ensure(principal, {draft})` opens or
+  `agent.json` and `base.json`, what it began with. Saving another text adds a new local version or, with `overwrite: true`
+  when the version in use is still the unpublished local one the draft began with, replaces that version in place keeping its date and name
+  (`src/versions.ts`, read with `agents.versions(id)`); a version marked `shared` can never be overwritten. A changed draft of a saved agent carries `save: {next, overwrite?}`,
+  and the official text of a built-in or AIHub-installed one is kept apart. `agents.shares` (`take`, `mark`, `install`,
+  `compare`, `adopt`, `keep`, `origin`) publishes local versions (note, prompt and default opening only, never the liaison)
+  and installs shared agents into `own` with `origin` and `official` text (reusing the remote item id when ASCII
+  alphanumeric/hyphen and free, refusing name collisions with 409 `reason: 'taken'`, switching back to official on `use`
+  without version, and preserving `origin` on `put`). `ensure(principal, {draft})` opens or
   continues the draft's one editing session in that directory: an ordinary session whose agent is `authoring` (`editsDraft`),
   left out of `rows` and of the station's directory. Saving archives it, and so does
   dropping the draft of a saved agent; the next draft goes on with the last one something was said in, or with a new one when
   its harness does not start on it. Dropping a draft never saved erases it, deleting the agent erases all of them.
-- `skills` (`src/skills.ts`) serves the seven bundled skills: five editable and two fixed
-  (`polyforge`, `polyforge-feedback`), with `<state>/skills.json` holding each one's
-  `using`, `versions[]` of body text, `official` and `seen` versions; when a local version is in
-  use `<state>/skills/<id>/SKILL.md` carries the current official front matter and that body.
-  A built-in skill never changed follows the next release; a changed one keeps its body, takes the
-  new header and reports `news` until answered; a header change alone is no news. `src/skill-drafts.ts`
-  keeps editing drafts under `<state>/skill-drafts/<id>/` (`skill.md` the body alone, `base.json` what
-  it began with), and `ensure(principal, {skill})` opens the draft's editing session with
-  `SKILL_DRAFT_RULES`, off the session lists and archived on save or drop. `src/session-skills.ts`
-  links the three harness directories (nothing is written or linked when the service carries no release), to the release for an unchanged skill or to
-  `<state>/skills/<id>` for a local version; links into the state directory count as the
-  workstation's own, an operator's same-name entry stays untouched and is reported in `places`, a
-  failed link in `unlinked` with its reason, and health reads the latest link result. Session
+- `src/timer-times.ts` computes the next fire time and the latest due time for a daily, weekday or fixed-hour interval schedule in an IANA time zone using `Intl`, shifting missing DST times forward by the gap and firing repeated times once.
+- `src/agent-timers.ts` stores each agent's scheduled timers in `<state>/agent-timers.json`, validates edits, runs the 10-second check on startup (`stopTimers` halts it first on shutdown), skips late or unfinished runs with their reasons, and delivers on-duty timers ahead of letters across handover and restart.
+- `src/dashboard/` (`project.ts`, `records.ts`, `runs.ts`, `turns.ts`, `timers.ts`, `quota.ts`) aggregates session runs, handover chains, turn timelines, timer runs, account quotas and session-to-project attribution on demand from `SessionStore`, live hosts and `<state>/turns/*.jsonl`.
+- `skills` (`src/skills.ts`) serves the seven bundled skills — five editable and two fixed
+  (`polyforge`, `polyforge-feedback`) — plus custom skills created by the owner, with `<state>/skills.json`
+  holding each one's `using`, `versions[]` (`text`, plus `name` and `when` for custom skills), `official`
+  and `seen` versions (any key outside the bundled catalog is a custom skill). For a local version of a
+  built-in skill, `<state>/skills/<id>/SKILL.md` carries the current official front matter and that body;
+  for a custom skill, front matter from its slug and versioned `when` followed by `text`. Saving supports
+  both new versions and `overwrite: true` through the same `src/versions.ts` check (refusing official and `shared`-marked
+  versions); a built-in skill never changed follows the next release, while a changed one keeps its body, takes the new
+  header and reports `news` until answered (a header change alone is no news). `skills.shares` (`take`, `mark`, `install`,
+  `compare`, `adopt`, `keep`, `origin`) runs through the same `serial` queue to publish local versions (refusing fixed skills)
+  and manage AIHub-installed skills with `origin` and `official` text through the custom-skill file and link pipeline
+  (refusing slug collisions with 409 `reason: 'taken'`, switching back to official on `use` without version). `src/skill-drafts.ts` keeps editing drafts under
+  `<state>/skill-drafts/<id>/` (`skill.md` for body, `skill.json` for `name`/`when` and a new skill's `slug`,
+  `base.json` for an existing skill; a new skill uses a random UUID directory until saved), and
+  `ensure(principal, {skill})` opens the draft's editing session with `SKILL_DRAFT_RULES`, off the session
+  lists and archived on save or drop (erased when a new draft is saved or dropped). `src/session-skills.ts` checks all
+  three harness directories before saving a new custom skill (refusing any existing entry or dangling link
+  without writing anything), links the three directories to the release for an unchanged built-in skill or to
+  `<state>/skills/<id>` for a local version or custom skill (custom skills never replace a dangling link;
+  links into the state directory count as the workstation's own, and deleting a custom skill unlinks only
+  those pointing at `<state>/skills/<id>` before removing its files and entry), reports operator entries in
+  `places` and failed links in `unlinked`, and feeds the health check from the latest link result. Session
   options `skill` and `home` point at the release's skill bundle and the user home.
 - Page handlers share `store`, `hosts` and `hostFor` with the service. `stepAdapters` selects step binaries independently. Step Pi loads the shared subagents and policy extensions explicitly, never the operator extension tree.
 - `await stop(principal, {id})` waits for the harness to exit, including an already requested stop. Explicit shutdown does not publish a step outcome or delete the session's rows.

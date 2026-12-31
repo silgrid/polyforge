@@ -6,6 +6,7 @@ import type {
 import { harnessFacts, type CandidateHarness } from '../../candidate.ts';
 import type { CardGroupValue, CardRetry, CardStatusValue, QuotaWait, WorkItemDisplayStatus } from '../../card-status.ts';
 import type { ReviewVerdict, TicketBrief } from './jobs-wire.ts';
+import type { ShareMark, ShareOrigin } from '../../shares.ts';
 
 export type Harness = CandidateHarness;
 type HarnessUpdateStatus = 'updating' | 'updated' | 'up-to-date' | 'failed';
@@ -53,6 +54,7 @@ export type Session = {
   run?: { hub: string; project: string; wi: string };
   /** The one session of its agent in its workspace. */
   onDuty?: true;
+  timed?: true;
   /** The session that took over. */
   handedTo?: string;
   continued?: true;
@@ -75,39 +77,64 @@ export type Agent = { id: string; builtin: boolean; name: string; note: string; 
   /** The local version in use; none when it uses the official text. */
   version?: string;
   news?: true;
-  fixed?: string } & AgentPicks;
+  fixed?: string;
+  origin?: ShareOrigin;
+  shared?: ShareMark[] } & AgentPicks;
 export type AgentText = Pick<Agent, 'note' | 'prompt' | 'opening' | 'openings'>;
 /** `part`: `note`, `opening`, `prompt`, or the `AIHub/project` of an opening message. */
 export type AgentTextChange = { part: string; lines: { change?: 'add' | 'remove'; text: string }[] };
 /** `at`: `YYYY-MM-DD HH:MM` in the host's time zone. `changes`: from the official text to this one; for an agent of one's own, from this one to the one in use. */
-export type Version<Text> = { version: string; at: string; text: Text; changes: AgentTextChange[] };
+export type Version<Text> = { version: string; at: string; text: Text; changes: AgentTextChange[]; shared?: ShareMark[] };
 /** `versions`: the oldest first. `news`: what the official update changed. */
 export type Versions<Text> = { versions: Version<Text>[]; official?: { at: string; text: Text }; news?: AgentTextChange[] };
+export type DraftSave = { next: string; overwrite?: string };
 export type AgentVersion = Version<AgentText>;
 export type AgentVersions = Versions<AgentText>;
-export type AgentDraft = Omit<Agent, 'builtin' | 'version' | 'news' | 'fixed'> & { fresh?: true; untouched?: true; moved?: true; problem?: string };
+export type AgentDraft = Omit<Agent, 'builtin' | 'version' | 'news' | 'fixed'> & {
+  fresh?: true; untouched?: true; moved?: true; problem?: string; save?: DraftSave;
+};
 type AgentSetting = { callable: boolean } | { public: boolean } | { onDuty: boolean } | { picks: AgentPicks } | { handover: AgentHandover };
+export type AgentTimer = {
+  id: string;
+  at: string;
+  days?: number[];
+  every?: number;
+  zone: string;
+  workspace: string;
+  project?: string;
+  text: string;
+  paused?: true;
+};
+export type AgentTimerLast = { at: number; text?: string; skipped?: true; session?: string };
+export type AgentTimerRow = AgentTimer & { next?: number; last?: AgentTimerLast };
+export type AgentTimers = { on: boolean; timers: AgentTimerRow[] };
 export type AgentChange =
   | { action: 'change'; id: string; change: AgentSetting }
   | { action: 'delete'; id: string }
   | { action: 'use'; id: string; version?: string }
   | { action: 'keep'; id: string }
+  | { action: 'timers'; id: string; on: boolean; timers: AgentTimer[] }
   | { action: 'draft'; id?: string }
   | { action: 'draft-change'; id: string; change: AgentSetting | { name: string } | { note: string } | { prompt: string }
     | { opening: string } | { openings: Record<string, string> } }
-  | { action: 'draft-save'; id: string; anyway?: true }
+  | { action: 'draft-save'; id: string; overwrite?: true; anyway?: true }
   | { action: 'draft-drop'; id: string };
 /** `handover`: the lines of the host. */
-export type AgentsReply = { agents: Agent[]; drafts: AgentDraft[]; handover: Required<AgentHandover>; saved?: string };
-export type Skill = { id: string; name: string; note: string; when: string; text: string;
+export type AgentsReply = { agents: Agent[]; drafts: AgentDraft[]; handover: Required<AgentHandover>; timers?: Record<string, AgentTimers>; saved?: string };
+export type SkillText = { text: string; name?: string; when?: string };
+export type Skill = { id: string; builtin: boolean; name: string; note: string; when: string; text: string;
   version?: string; news?: true; fixed?: string; places?: string[];
-  unlinked?: { place: string; why: string }[] };
-export type SkillDraft = { id: string; text: string; untouched?: true; moved?: true };
+  unlinked?: { place: string; why: string }[];
+  origin?: ShareOrigin;
+  shared?: ShareMark[] };
+export type SkillDraft = { id: string; text: string; name?: string; slug?: string; when?: string;
+  fresh?: true; untouched?: true; moved?: true; problem?: string; save?: DraftSave };
 export type SkillsReply = { skills: Skill[]; drafts: SkillDraft[]; saved?: string };
 export type SkillChange =
-  | { action: 'draft' | 'draft-drop' | 'keep'; id: string }
-  | { action: 'draft-change'; id: string; text: string }
-  | { action: 'draft-save'; id: string; anyway?: true }
+  | { action: 'draft'; id?: string }
+  | { action: 'draft-drop' | 'keep' | 'delete'; id: string }
+  | { action: 'draft-change'; id: string; text?: string; name?: string; slug?: string; when?: string }
+  | { action: 'draft-save'; id: string; overwrite?: true; anyway?: true }
   | { action: 'use'; id: string; version?: string };
 /** `workingSince`: when the turn that runs, else the oldest background work, of a session began; an older host leaves it out. */
 export type SessionList = { sessions: Session[]; running: string[]; awaiting: string[]; background: string[]; workingSince?: Record<string, number>; defaultCwd?: string };

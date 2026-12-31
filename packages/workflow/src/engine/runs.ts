@@ -1,11 +1,11 @@
 import { existsSync, mkdirSync, rmSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
-import { isRunID, RunsScope, scriptOf, type AgentSettings, type LaneHeader, type LanePin, type LaneRead, type WorkflowRun } from '@polyforge/contract';
+import { isRunID, RunsScope, scriptOf, type AgentSettings, type LaneHeader, type LanePin, type LaneRead, type WorkflowRun, type WorkflowRunState } from '@polyforge/contract';
 import { ERROR_CODES } from '@polyforge/contract/host';
 import type { Bus } from '@polyforge/events';
 import { errorText, PfError } from '@polyforge/kernel';
 import { oweKey, splitLane } from '../model/header.ts';
-import { movesRun, project as replay, runOpen, startsStep, stoodAt, type Choice, type LaneSnapshot, type LedgerEntry, type Run } from '../model/run.ts';
+import { movesRun, project as replay, runOpen, startsStep, stoodAt, type Choice, type Decision, type LaneSnapshot, type LedgerEntry, type Run } from '../model/run.ts';
 import { butlerSession, type SessionOptions, type SessionParts } from './butler-session.ts';
 import type { ButlerParts } from './butler.ts';
 import { owesOf } from './check.ts';
@@ -61,6 +61,26 @@ export function unmet({ steps, done = [], branch }: LaneHeader, elsewhere: reado
   return found.tools.length || found.branch || found.verbs.length || found.evidence.length ? found : undefined;
 }
 
+export function pendingAsk(wi: string, ledger: readonly LedgerEntry[]): { run: Run; entry: LedgerEntry; decision: Decision } | undefined {
+  let run: Run | undefined;
+  let asked: { entry: LedgerEntry; decision: Decision } | undefined;
+  for (const entry of ledger) {
+    run = replay(wi, run, entry);
+    if (run.status !== 'needs_owner') asked = undefined;
+    else if (entry.change.kind === 'decision' && !entry.change.held) asked = { entry, decision: entry.change };
+  }
+  return run && asked ? { run, ...asked } : undefined;
+}
+
+export function workflowRunState({ status, held }: Pick<Run, 'status' | 'held'>, hasQuestion: boolean): WorkflowRunState {
+  if (hasQuestion) return 'waiting';
+  if (held) return 'stopped';
+  if (status === 'needs_owner') return 'waiting';
+  if (status === 'fail') return 'failed';
+  if (status === 'done') return 'done';
+  return 'running';
+}
+
 export function runResult({ wi, status, held }: Run, name: string, last: LedgerEntry['change'], dir: string) {
   const all = handoffs(dir), said = status === 'fail' ? all.at(-1) : all.findLast(row => row.status === 'done');
   return [`${name}（${wi}）${held ? '停住了' : status === 'done' ? '做完了' : '没做成'}：${last.kind === 'decision' ? last.why : ''}`, `目录：${dir}`,
@@ -87,14 +107,12 @@ export function workflowRuns(options: WorkflowRunsOptions) {
   const present = () => guard.list().filter(({ wi }) => existsSync(join(dir(wi), 'ledger.jsonl')));
 
   function questionOf(wi: string): string | undefined {
-    let run: Run | undefined, asked: LedgerEntry['change'] | undefined;
-    for (const entry of guard.ledger(wi)) {
-      run = replay(wi, run, entry);
-      if (run.status !== 'needs_owner') asked = undefined;
-      else if (entry.change.kind === 'decision' && !entry.change.held) asked = entry.change;
-    }
-    if (asked?.kind !== 'decision') return;
-    return asked.question !== undefined ? said(run!, asked.question, asked.options) : `返工已经到上限（${run!.rework} 次），还想退回 ${asked.target}：${asked.why}\n再退回一次、换个做法，还是就此结束？`;
+    const found = pendingAsk(wi, guard.ledger(wi));
+    if (!found) return;
+    const { run, decision } = found;
+    return decision.question !== undefined
+      ? said(run, decision.question, decision.options)
+      : `返工已经到上限（${run.rework} 次），还想退回 ${decision.target}：${decision.why}\n再退回一次、换个做法，还是就此结束？`;
   }
   function said(run: Run, question: string, choices: Choice[] = []) {
     const last = handoffs(dir(run.wi)).at(-1);
@@ -204,9 +222,9 @@ export function workflowRuns(options: WorkflowRunsOptions) {
     try { return handoffs(dir(wi)).findLast(row => status === 'fail' || row.status === 'done')?.body; } catch { return undefined; }
   }
   function view(run: Run): WorkflowRun {
-    const { wi, status, held, step, round } = run, { header, workspace, text, boundTo } = laneOf(run), opener = openerOf(run), ledger = guard.ledger(wi);
+    const { wi, step, round } = run, { header, workspace, text, boundTo } = laneOf(run), opener = openerOf(run), ledger = guard.ledger(wi);
     const last = lastMove(wi).change, question = questionOf(wi), executing = rows.get(wi)?.view(), ended = !runOpen(run), result = ended && lastWords(run);
-    return { id: wi, workflow: header.lane, title: text?.trim().split('\n', 1)[0] || header.summary, state: question ? 'waiting' : held ? 'stopped' : status === 'needs_owner' ? 'waiting' : status === 'fail' ? 'failed' : status === 'done' ? 'done' : 'running',
+    return { id: wi, workflow: header.lane, title: text?.trim().split('\n', 1)[0] || header.summary, state: workflowRunState(run, question !== undefined),
       ...(step && { step }), round, at: ledger[0]!.at, ...(ended && { endedAt: ledger.at(-1)!.at }), ...(result && { result }), dir: dir(wi), workspace, ...(opener && { opener }), ...(text && { text }), ...(boundTo && { project: boundTo }),
       ...(last.kind === 'decision' && { why: last.why }), ...(question && { question }), ...(executing?.reason && { trouble: executing.reason }), ...(executing?.sessionId && { session: executing.sessionId }) };
   }

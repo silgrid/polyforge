@@ -8,7 +8,7 @@ export type SettingsPage =
   | 'appearance' | 'preferences' | 'terminal'
   | 'workstation' | 'health' | 'github' | 'remote'
   | 'models'
-  | 'cells' | 'projects' | 'users'
+  | 'cells' | 'projects' | 'users' | 'pools'
   | 'workspaces'
   | 'debug';
 export type SettingsFocus = 'key' | 'pair' | 'name' | 'enabled';
@@ -78,7 +78,6 @@ export type SettingsViewProps = {
   debugPanel?: (active: boolean) => ReactNode;
   liaisonModels?: ReactNode;
   workstation?: SettingsWorkstation;
-  device?: boolean;
   preferences?: SettingsPreferences;
   onChangePreferences?: SettingsAction<Partial<SettingsPreferences>>;
   onboarding?: Partial<Record<SettingsOnboardingStep, boolean>>;

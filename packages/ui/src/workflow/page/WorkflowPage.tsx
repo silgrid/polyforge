@@ -14,7 +14,7 @@ import './workflow-view.css';
 
 const searchIcon = <svg className="shell-icon" aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3"
   strokeLinecap="round"><path d="M11 11l3 3M12 7.4a4.6 4.6 0 1 1-9.2 0 4.6 4.6 0 0 1 9.2 0Z" /></svg>;
-const copyKindText: Record<LaneCopySummary['kind'], string> = { new: '新建', edit: '编辑副本', clone: '克隆' };
+const copyKindText: Record<LaneCopySummary['kind'], string> = { new: '新建', edit: '编辑副本', clone: '复制一份' };
 
 type EntryDialog = { kind: 'new' | 'clone'; source?: string; name: string; summary: string; error?: string; busy?: boolean };
 type Discard = { copy: LaneCopySummary; busy?: boolean; error?: string; conflict?: boolean };
@@ -198,9 +198,7 @@ export function WorkflowPage({ lanes, workspaces, blocked, registerUnsaved, ensu
     setImproving(true);
     setPageError('');
     try {
-      const copy = isBuiltin(entry)
-        ? await client.openCopy({ kind: 'clone', name: freshName(`${entry.name}-copy`), source: entry.name })
-        : await client.openCopy({ kind: 'edit', name: entry.name, source: entry.name });
+      const copy = await client.openCopy({ kind: 'edit', name: entry.name, source: entry.name });
       const session = await ensureSession({ id: copy.id });
       addToDraft(session.id, prompt);
       reload();
@@ -251,7 +249,7 @@ export function WorkflowPage({ lanes, workspaces, blocked, registerUnsaved, ensu
         ...(entryDialog.source ? { source: entryDialog.source } : {}),
         ...(entryDialog.summary.trim() ? { summary: entryDialog.summary.trim() } : {}) });
       setEntryDialog(undefined);
-      openEditor(copy.id, `${entryDialog.kind === 'new' ? '新建' : '克隆'} ${name}`);
+      openEditor(copy.id, `${entryDialog.kind === 'new' ? '新建' : '复制一份'} ${name}`);
     } catch (error) {
       setEntryDialog(current => current && ({ ...current, busy: false, error: errorText(error) }));
     }
@@ -272,7 +270,11 @@ export function WorkflowPage({ lanes, workspaces, blocked, registerUnsaved, ensu
                 selectSaved(read);
                 closeEditor();
               }}
-              onDiscarded={closeEditor} onBack={closeEditor}
+              onDiscarded={error => {
+                closeEditor();
+                if (error) setPageError(error);
+              }} onBack={closeEditor}
+              onRestart={nextCopyId => openEditor(nextCopyId, editing.title)}
               onAskTrial={addToDraft && ((sessionId, trial) => addToDraft(sessionId, trialPrompt(trial)))} />
           : <>
             <header className="work-page-head wf-head">
@@ -324,6 +326,8 @@ export function WorkflowPage({ lanes, workspaces, blocked, registerUnsaved, ensu
                       <button type="button" className="pf-list-row wf-item" aria-pressed={selectedName === entry.name} onClick={() => selectWorkflow(entry.name)}>
                         <span className="wf-item-top"><strong>{entry.name}</strong>
                           <span className="pf-tag">{isBuiltin(entry) ? '内置' : '本地'}</span>
+                          {entry.news ? <span className="pf-tag" data-tone="blue">官方有更新</span>
+                            : entry.customized ? <span className="pf-tag">改过</span> : null}
                           {entry.pending && <span className="pf-tag" data-tone="amber">待完成保存</span>}</span>
                         <span className="wf-item-meta">{entryVersion(entry)} · {entry.error ? '不可读' : `${entry.header?.steps.length ?? 0} 步`}
                           {entry.header?.summary ? ` · ${entry.header.summary}` : ''}</span>
@@ -364,7 +368,7 @@ export function WorkflowPage({ lanes, workspaces, blocked, registerUnsaved, ensu
       {analysisName && places.length > 0 && <LaneAnalysisDialog lane={analysisName} places={places} readOnly={readOnly} client={client}
         onClose={() => setAnalysisName(undefined)}
         onImprove={!readOnly && ensureSession && addToDraft ? (_place, suggestions) => { void askInCopy(improvementPrompt(suggestions)); } : undefined}/>}
-      {entryDialog && <Dialog title={entryDialog.kind === 'new' ? '新建工作流' : `克隆 ${entryDialog.source ?? ''}`}
+      {entryDialog && <Dialog title={entryDialog.kind === 'new' ? '新建工作流' : `复制一份 ${entryDialog.source ?? ''}`}
         size="small" onClose={() => { if (!entryDialog.busy) setEntryDialog(undefined); }} onSubmit={() => void submitEntryDialog()}
         footer={<>
           <Button disabled={entryDialog.busy} onClick={() => setEntryDialog(undefined)}>取消</Button>

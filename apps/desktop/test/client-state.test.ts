@@ -64,9 +64,8 @@ test('only known, valid saved values are taken', () => {
   assert.deepEqual(decodeClientState({ deletedWorkspacesFolded: true }), { deletedWorkspacesFolded: true });
   assert.deepEqual(decodeClientState({ deletedWorkspacesFolded: false }), { deletedWorkspacesFolded: false });
   assert.deepEqual(decodeClientState({ deletedWorkspacesFolded: 'yes' }), {});
-  assert.deepEqual(decodeClientState({ polyforgeFolded: true }), { polyforgeFolded: true });
-  assert.deepEqual(decodeClientState({ polyforgeFolded: false }), { polyforgeFolded: false });
-  assert.deepEqual(decodeClientState({ polyforgeFolded: 'yes' }), {});
+  assert.deepEqual(decodeClientState({ polyforgeFolded: true }), {});
+  assert.deepEqual(decodeClientState({ polyforgeFolded: false }), {});
   assert.deepEqual(decodeClientState({ abilitiesFolded: true }), { abilitiesFolded: true });
   assert.deepEqual(decodeClientState({ abilitiesFolded: 'yes' }), {});
   assert.deepEqual(decodeClientState({ agentsFolded: true }), { agentsFolded: true });
@@ -81,11 +80,18 @@ test('only known, valid saved values are taken', () => {
   assert.deepEqual(decodeClientState([]), {});
 });
 
-test('the AIHub page keeps its AIHub, sub-page and lens; unknown values are dropped', { timeout: 10_000 }, () => {
-  assert.deepEqual(decodeClientState({ dashboardAihub: 'team-a', dashboardTab: 'pools', dashboardLens: 'mine', dashboardPanel: 'jobs' }),
-    { dashboardAihub: 'team-a', dashboardTab: 'pools', dashboardLens: 'mine', dashboardPanel: 'jobs' });
-  assert.deepEqual(decodeClientState({ dashboardAihub: '../x', dashboardTab: 'usage', dashboardLens: 'all', dashboardPanel: 'side' }), {});
-  for (const key of ['dashboardAihub', 'dashboardTab', 'dashboardLens']) assert.equal(key in defaultClientState, false, key);
+test('the dashboard keeps its AIHub, page, range and scope; unknown and retired values are dropped', { timeout: 10_000 }, () => {
+  assert.deepEqual(decodeClientState({
+    dashboardAihub: 'team-a', dashboardTab: 'tickets', dashboardRange: '30d', dashboardScope: 'team', dashboardPanel: 'jobs',
+  }), {
+    dashboardAihub: 'team-a', dashboardTab: 'tickets', dashboardRange: '30d', dashboardScope: 'team', dashboardPanel: 'jobs',
+  });
+  assert.deepEqual(decodeClientState({
+    dashboardAihub: '../x', dashboardTab: 'pools', dashboardRange: '30', dashboardScope: 'all', dashboardPanel: 'side',
+  }), {});
+  for (const key of ['dashboardAihub', 'dashboardTab', 'dashboardRange', 'dashboardScope']) {
+    assert.equal(key in defaultClientState, false, key);
+  }
 });
 
 test('a load replaces the defaults, keeps changes made before it, and saves those', async () => {

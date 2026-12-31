@@ -80,12 +80,12 @@ export type FakeRun = {
 export const noteHeader = { format: 1, lane: 'note', summary: '写周报', description: '收集材料，写一份周报', ticket: 'none', steps: [{ id: 'write', run: 'session', budget: '30m' }, { id: 'check', run: 'session', budget: '15m' }] };
 export const asks = (question: string, options: Change[] = []) => ({ kind: 'decision', action: 'park', why: '要你定', question, options });
 export const withRuns = (butler: Record<string, unknown>, ...runs: FakeRun[]) => ({ ...butler, header: noteHeader, open: runs.map(run => ({ header: noteHeader, ...run })) });
-const laneRow = (name: string, more: Change = {}) => ({ name, source: 'workspace', version: 1, hash: `sha256:${name}`, builtin: false, readonly: false, versionLabel: '2', header: { ...noteHeader, lane: name }, ...more });
+const laneRow = (name: string, more: Change = {}) => ({ name, source: 'workspace', version: 1, hash: `sha256:${name}`, builtin: false, versionLabel: '2', header: { ...noteHeader, lane: name }, ...more });
 export async function openWorkflow(page: Page, name = 'note') {
   await page.route('**/api/lanes/read?*', route => {
     const lane = new URL(route.request().url()).searchParams.get('name')!;
     return route.fulfill({ json: { files: { 'LANE.md': `# ${lane}` }, header: { ...noteHeader, lane, params: { audience: '全组' } }, pin: { source: 'workspace', name: lane, version: 1, hash: `sha256:${lane}` },
-      hash: `sha256:${lane}`, builtin: false, readonly: false, versionLabel: '2' } });
+      hash: `sha256:${lane}`, builtin: false, versionLabel: '2' } });
   });
   const flows = page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: '工作流', exact: true });
   if (!await flows.isVisible()) await page.getByRole('button', { name: '会话导航', exact: true }).click();

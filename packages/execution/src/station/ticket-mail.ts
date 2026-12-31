@@ -4,6 +4,7 @@ import { errorText, PfError } from '@polyforge/kernel';
 import { deliveryText, formalOwner, sameDispatch, sessionIDOf, type DirectoryContribution, type LocalAddress, type MailboxPorts,
   type MailDispatch, type MemberMailboxPort, type Message, type Project, type createMailbox } from '@polyforge/messaging';
 import type { Session, Sessions, TurnLimits } from '@polyforge/session/host';
+import type { SessionClaims } from '@polyforge/workitem';
 import { clearsSteps, type Guard as RunGuard, type butlerSession, type speaking } from '@polyforge/workflow/host';
 import type { Guard, LedgerEntry, Run, runTools } from '../index.ts';
 import { ownerPaused } from './card-facts.ts';
@@ -24,6 +25,7 @@ export interface Connected {
   hub?: string;
   machine: string;
   guard: Guard;
+  manual?: Pick<SessionClaims, 'list'>;
   turnLimits(): TurnLimits;
   projects: ReturnType<typeof projectDrivers>;
   claims: { sessionID(wi: string): string | undefined; projectOf?(wi: string): string | undefined };

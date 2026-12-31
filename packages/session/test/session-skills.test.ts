@@ -1,4 +1,4 @@
-// carries: packages/session/src/session-skills.ts, packages/session/src/skills.ts, skills/lane-authoring/SKILL.md, skills/ticket-talk/SKILL.md, skills/polyforge-feedback/SKILL.md, skills/project-onboarding/SKILL.md, skills/agent-authoring/SKILL.md, skills/polyforge/verbs/workflow-format.md, skills/polyforge/verbs/checks-format.md, skills/polyforge/verbs/agent-format.md, skills/polyforge/verbs/file.md, skills/polyforge/verbs/submit.md, docs/reference/config.md, skills/polyforge/SKILL.md
+// carries: packages/session/src/session-skills.ts, packages/session/src/skills.ts, skills/lane-authoring/SKILL.md, skills/ticket-talk/SKILL.md, skills/polyforge-feedback/SKILL.md, skills/project-onboarding/SKILL.md, skills/agent-authoring/SKILL.md, skills/polyforge/verbs/workflow-format.md, skills/polyforge/verbs/checks-format.md, skills/polyforge/verbs/agent-format.md, skills/polyforge/verbs/agents.md, skills/polyforge/verbs/workflow.md, skills/polyforge/verbs/file.md, skills/polyforge/verbs/submit.md, docs/reference/config.md, skills/polyforge/SKILL.md
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { lstat, mkdir, mkdtemp, readFile, readlink, readdir, rm, symlink, writeFile } from 'node:fs/promises';
@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { linkSessionSkills, skillProblems, skillTargets } from '../src/session-skills.ts';
+import { findSkillConflicts, linkSessionSkills, skillProblems, skillTargets, unlinkCustomSkill } from '../src/session-skills.ts';
 
 async function setup(t: TestContext) {
   const root = await mkdtemp(join(tmpdir(), 'pf-station-skills-'));
@@ -260,6 +260,31 @@ test('the agent authoring skill leaves saving to the user and says how to try th
   assert.match(agents, /^pf agent stop <address\|name>$/m);
 });
 
+test('skills and help route scheduled runs to an agent timer set on the page', async () => {
+  const read = (rel: string) => readFile(fileURLToPath(new URL(`../../../skills/${rel}`, import.meta.url)), 'utf8');
+  const authoring = await read('agent-authoring/SKILL.md');
+  const lane = await read('lane-authoring/SKILL.md');
+  const routing = await read('polyforge/SKILL.md');
+  const workflow = await read('polyforge/verbs/workflow.md');
+  const format = await read('polyforge/verbs/agent-format.md');
+  const agents = await read('polyforge/verbs/agents.md');
+
+  for (const [name, text] of [['agent-authoring', authoring], ['lane-authoring', lane], ['workflow', workflow]] as const) {
+    assert.ok(text.includes('定时启动'), `${name} names 定时启动`);
+  }
+  assert.match(authoring, /到点自己开始/);
+  assert.match(authoring, /没有设定时器的命令/);
+  assert.match(lane, /没有设定时器的命令/);
+  assert.match(lane, /`pf help workflow` 的「At a set time」/);
+  assert.match(routing, /每天早上跑一遍.*`verbs\/workflow\.md`/);
+  assert.match(workflow, /^### At a set time$/m);
+  assert.match(workflow, /session started by an agent's timer/);
+  assert.match(workflow, /no CLI command/);
+  assert.match(workflow, /pf workflow start <工作流> --text/);
+  assert.match(format, /定时器不写在这里/);
+  assert.match(agents, /agent's scheduled timer.*in-session timers/s);
+});
+
 const movedSections = [
   {
     skill: 'lane-authoring',
@@ -426,4 +451,30 @@ test('every skill under skills/ is listed in the runtime, skills page, packaging
     assert.ok(match, `${label} skill list present in ${rel}`);
     assert.deepEqual(values(match[1], /'([^']+)'/g).sort(), names, `${label} (${rel})`);
   }
+});
+
+test('custom skills report existing entries and dangling links, never replace a dangling link, and unlink only their own', async t => {
+  const { root, home, release } = await setup(t);
+  const skill = await release('11111111-1111-4111-8111-111111111111');
+  const state = join(root, 'state');
+  const ownSource = join(state, 'skills', 'mine');
+  await mkdir(ownSource, { recursive: true });
+  await writeFile(join(ownSource, 'SKILL.md'), '---\nname: mine\ndescription: "test"\n---\n\nbody\n');
+
+  const [claude, pi, agy] = skillTargets(home, 'mine');
+  await mkdir(join(pi, '..'), { recursive: true });
+  await symlink(join(root, 'missing-target'), pi);
+  await mkdir(claude, { recursive: true });
+  assert.deepEqual(await findSkillConflicts(home, 'mine'), ['~/.claude/skills/mine', '~/.pi/agent/skills/mine']);
+
+  const links = await linkSessionSkills({ skill, home, state, custom: ['mine'] });
+  const mine = links.filter(link => link.target.endsWith('/mine'));
+  assert.deepEqual(mine, [{ target: claude, outcome: 'kept' }, { target: pi, outcome: 'kept' }, { target: agy, outcome: 'linked' }]);
+  assert.equal(await readlink(pi), join(root, 'missing-target'));
+  assert.equal(await readlink(agy), ownSource);
+
+  await unlinkCustomSkill(home, state, 'mine');
+  assert.equal(existsSync(claude), true);
+  assert.equal(await readlink(pi), join(root, 'missing-target'));
+  await assert.rejects(lstat(agy), { code: 'ENOENT' });
 });

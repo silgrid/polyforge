@@ -330,7 +330,8 @@ export function createPostOffice({ state, mailbox, log, agents, butler, handed, 
     const taker = handed?.(line.profile, mail.conversation_id, reader, mail.from_start === true), to = taker ?? reader;
     if (mailbox.has(to, line.profile, mail.id)) return 'stored';
     if (mail.id.startsWith(stoppedLetterPrefix)) {
-      mailbox.tell(to, { id: mail.id, from: `${mail.from_agent}@aihub` as HubAddress, text: mail.text, ...(wi && { workItem: wi }) });
+      const forMate = mail.sender_id !== line.user() ? true as const : undefined;
+      mailbox.tell(to, { id: mail.id, from: `${mail.from_agent}@aihub` as HubAddress, text: mail.text, ...(wi && { workItem: wi }), ...(forMate && { forMate }) });
       return 'stored';
     }
     mailbox.accept({ id: mail.id, from: `${mail.from_agent}@aihub` as HubAddress, to, ...(taker && { first: reader }), text: mail.text, at: mail.created_at,

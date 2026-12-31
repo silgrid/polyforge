@@ -1,202 +1,375 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { CellRef } from '@polyforge/contract';
-import type { DashboardLens, DashboardOverview, DashboardStatus, Row } from '@polyforge/contract';
-import { aihubName, cellLabel } from '@polyforge/ui/kit/browser';
-import type { ClientState } from '@polyforge/ui/kit/state';
-import { menuClosing } from '@polyforge/ui/kit/browser';
-import { usePhone, type OpenWorkItem } from '@polyforge/ui/kit/browser';
-import { FailureReason } from '@polyforge/ui/kit/components';
-import type { SettingsPage, SettingsTarget } from '@polyforge/ui/kit/state';
-import { Button, EmptyState, ErrorDetail } from '@polyforge/ui/kit/components';
-import { ActivePage } from './ActivePage.tsx';
-import { AgentsPage } from './AgentsPage.tsx';
-import type { AgentContact, AgentsView } from './AgentsPage.tsx';
-import type { ActiveView } from './ActivePage.tsx';
-import { dashboardTabs, isDashboardStatus, lensHints, lensLabels, phoneTabs, shownLens, timeText } from './model.ts';
-import type { ActiveTag } from './model.ts';
-import type { DashboardTab } from '@polyforge/ui/kit/state';
-import { OverviewPage } from './OverviewPage.tsx';
-import { ModelsPage } from './ModelsPage.tsx';
-import { GapNote, Loading, ReadError, SettingsJump, SettingsJumpContext } from './parts.tsx';
-import type { SettingsJumps } from './parts.tsx';
-import { PoolsPage } from './PoolsPage.tsx';
-import { ProjectsPage } from './ProjectsPage.tsx';
-import { dashboardPaths, readDashboard, refreshMs, usePolledRead } from './reads.ts';
+import type { CSSProperties, ReactNode } from 'react';
+import type { AgentsReply, CellRef, Harness, RunState, Workspace } from '@polyforge/contract';
+import { cellLabel, useNow, usePhone, type OpenWorkItem } from '@polyforge/ui/kit/browser';
+import { Button, EmptyState, ErrorDetail, Loading } from '@polyforge/ui/kit/components';
+import type { ClientState, SettingsPage, SettingsTarget } from '@polyforge/ui/kit/state';
+import type { AgentContact } from './AgentsPage.tsx';
+import {
+  dashboardPages, followProjectFilter, pageScope,
+  type DashboardNavigateIntent, type DashboardPage, type DashboardPageProps, type DashboardRange,
+  type DashboardScope, type DashboardWaitingAsk, type DashboardWaitingSession, type DrawerContent,
+  type DrawerTicketEntry, type HubOption,
+} from './board.ts';
+import { ChartTipProvider, timeRange } from './charts/index.ts';
+import { Drawer } from './Drawer.tsx';
+import { Filters } from './Filters.tsx';
+import { Agents } from './pages/Agents.tsx';
+import { Links } from './pages/Links.tsx';
+import { Overview } from './pages/Overview.tsx';
+import { Tasks } from './pages/Tasks.tsx';
+import { Tickets } from './pages/Tickets.tsx';
+import { useDashboardReads } from './reads.ts';
 import './dashboard.css';
 
-type Props = {
-  blocked?: string; connectionAction?: { label: string; run: () => void };
-  cells?: readonly CellRef[]; cellsError?: string;
+type SavedKeys = 'dashboardAihub' | 'dashboardTab' | 'dashboardRange' | 'dashboardScope';
+
+export type DashboardViewProps = {
+  blocked?: string;
+  connectionAction?: { label: string; run: () => void };
+  cells?: readonly CellRef[];
+  cellsError?: string;
+  workspaces: readonly Workspace[];
+  readAgents?: () => Promise<AgentsReply>;
+  agent?: string;
+  onClearAgent: () => void;
+  liveAgentCount: number;
+  waitingAsks: readonly DashboardWaitingAsk[];
+  waitingSessions: readonly DashboardWaitingSession[];
   openSettings: (page: SettingsPage, target?: SettingsTarget) => void;
   onOpenWorkItem?: OpenWorkItem;
+  onOpenSession: (sessionId: string) => void;
   onWrite: (to: AgentContact, anchor: HTMLElement) => void;
-  saved: Pick<ClientState, 'dashboardAihub' | 'dashboardTab' | 'dashboardLens'>;
-  save: (patch: Partial<Pick<ClientState, 'dashboardAihub' | 'dashboardTab' | 'dashboardLens'>>) => void;
+  renderSessionMark: (harness: Harness, state?: RunState) => ReactNode;
+  saved: Pick<ClientState, SavedKeys>;
+  save: (patch: Partial<Pick<ClientState, SavedKeys>>) => void;
+};
+
+const navPaths: Readonly<Record<DashboardPage, string>> = {
+  overview: 'M2.5 13.2h11M4 10.8V7.6m4 3.2V3m4 7.8V5.8',
+  tickets: 'M4 5v6m2-2.7c3.2 0 5-1.7 5-3.3M4 5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3Zm0 9a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3Zm7-9a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3Z',
+  tasks: 'M8 2.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11ZM8 5v3.2l2.2 1.4',
+  agents: 'M3 5.5h10v7H3zM8 5.5V3M6.8 3h2.4M6.2 8.2v1.4M9.8 8.2v1.4M1.4 8v2.2M14.6 8v2.2',
+  links: 'M3.6 5.4a1.6 1.6 0 1 0 0-3.2 1.6 1.6 0 0 0 0 3.2Zm8.8 4.2a1.6 1.6 0 1 0 0-3.2 1.6 1.6 0 0 0 0 3.2Zm-8.8 4.2a1.6 1.6 0 1 0 0-3.2 1.6 1.6 0 0 0 0 3.2ZM5.1 4.4l5.8 2.9m0 1.4-5.8 2.9',
 };
 
 const cellStates: Readonly<Record<string, string>> = { invalid: '配置无效', removed: '已移除', pending: '待应用' };
 
-function cellProblem(cell: CellRef, name: string) {
-  if (cell.state !== 'serving' && cell.state !== 'degraded') return `${name} 当前不可用：${cellStates[cell.state] ?? cell.state}。`;
+function NavIcon({ page }: { page: DashboardPage }) {
+  return <svg className="shell-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.25"
+    strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={navPaths[page]} /></svg>;
 }
 
-const readOverview = async (path: string, signal: AbortSignal) => await readDashboard(path, signal) as DashboardOverview;
+function hubProblem(
+  baseProblem: string | undefined,
+  sliceError: boolean,
+  issueReason: string | undefined,
+): string | undefined {
+  if (baseProblem) return baseProblem;
+  if (sliceError) return '没读到';
+  if (issueReason === 'old') return '还没升级';
+  if (issueReason) return '没读到';
+  return undefined;
+}
 
-const firstView: ActiveView = { status: 'running', bundle: '', grouping: 'none', filter: {}, paging: { of: '', page: 0, cursors: [undefined] } };
-
-export function DashboardView({ blocked, connectionAction, cells, cellsError, openSettings, onOpenWorkItem, onWrite, saved, save }: Props) {
-  const hubs = useMemo(() => (cells ?? []).filter(cell => !cell.placeholder), [cells]);
-  const hub = hubs.find(cell => cell.profile === saved.dashboardAihub)
-    ?? hubs.find(cell => !cellProblem(cell, aihubName(cells, cell.profile))) ?? hubs[0];
-  const profile = hub?.profile;
-  const name = profile ? aihubName(cells, profile) : '';
-  const problem = hub && cellProblem(hub, name);
+export function DashboardView({
+  blocked, connectionAction, cells, cellsError, workspaces, readAgents, agent, onClearAgent,
+  liveAgentCount, waitingAsks, waitingSessions, openSettings, onOpenWorkItem, onOpenSession,
+  onWrite, renderSessionMark, saved, save,
+}: DashboardViewProps) {
   const phone = usePhone();
-  const [phoneTab, setPhoneTab] = useState<DashboardTab>('overview');
-  const tab: DashboardTab = phone ? phoneTab : saved.dashboardTab ?? 'overview';
+  const now = useNow(30_000);
+  const page: DashboardPage = saved.dashboardTab ?? 'overview';
+  const range: DashboardRange = saved.dashboardRange ?? '7d';
+  const savedScope: DashboardScope = saved.dashboardScope ?? 'mine';
+  const activeScope = pageScope(page, savedScope);
   const [project, setProject] = useState('');
-  const [me, setMe] = useState<{ profile: string; admin: boolean }>();
-  const lens = phone ? 'mine' : shownLens(saved.dashboardLens, me?.profile === profile ? me?.admin : undefined);
-  const [token, setToken] = useState(0);
-  const readable = !blocked && profile !== undefined && !problem;
-  const read = usePolledRead(readable ? dashboardPaths.overview(profile, lens ?? 'ops', project || undefined) : undefined, readOverview,
-    refreshMs.overview, token);
-  const answer = read.value;
-  useEffect(() => { if (profile && answer?.me) setMe({ profile, admin: answer.me.admin }); }, [profile, answer]);
-  const overview = answer && !answer.issue && lens !== undefined && answer.lens === lens ? answer : undefined;
-  const [names, setNames] = useState<{ profile?: string; list: string[] }>({ list: [] });
+  const [focus, setFocus] = useState<string>();
+  const [drawer, setDrawer] = useState<DrawerContent>();
+  const [knownProjects, setKnownProjects] = useState<Readonly<Record<string, readonly string[]>>>({});
+  const [myOpenTickets, setMyOpenTickets] = useState(0);
+
+  const rootRef = useRef<HTMLElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const headingId = useId();
+
+  useLayoutEffect(() => {
+    rootRef.current?.focus({ preventScroll: true });
+  }, []);
+
+  const workspaceProjects = useMemo(() => {
+    const map = new Map<string, Set<string>>();
+    for (const space of workspaces) {
+      for (const binding of space.bindings) {
+        const set = map.get(binding.profile) ?? new Set<string>();
+        for (const name of binding.projects) set.add(name);
+        map.set(binding.profile, set);
+      }
+    }
+    return map;
+  }, [workspaces]);
+
+  const baseHubs = useMemo<HubOption[]>(() => (cells ?? [])
+    .filter(cell => !cell.placeholder)
+    .map(cell => {
+      const bound = [...(workspaceProjects.get(cell.profile) ?? [])];
+      const problem = cell.state !== 'serving' && cell.state !== 'degraded'
+        ? (cellStates[cell.state] ?? cell.state)
+        : undefined;
+      return {
+        profile: cell.profile,
+        name: cellLabel(cells, cell.profile),
+        builtin: Boolean(cell.builtin),
+        projects: bound,
+        boundProjects: bound,
+        ...(problem ? { problem } : {}),
+      };
+    }), [cells, workspaceProjects]);
+
+  const teamHub = useMemo(() => {
+    const external = baseHubs.filter(item => !item.builtin);
+    if (!external.length) return undefined;
+    return external.find(item => item.profile === saved.dashboardAihub)?.profile ?? external[0]!.profile;
+  }, [baseHubs, saved.dashboardAihub]);
+
+  const reads = useDashboardReads({
+    enabled: !blocked,
+    page,
+    scope: activeScope,
+    range,
+    hubs: baseHubs,
+    teamHub,
+    agent,
+  });
+
   useEffect(() => {
-    if (profile && answer?.projects && !project) setNames({ profile, list: answer.projects.map(row => row.name) });
-  }, [profile, answer, project]);
-  const projectNames = [...new Set([...(names.profile === profile ? names.list : []), ...(project ? [project] : [])])];
-  const [view, setView] = useState<ActiveView>(firstView);
-  const [agentsView, setAgentsView] = useState<AgentsView>({ all: false, grouping: 'machine', paging: { of: '', page: 0 } });
-  const [selected, setSelected] = useState<Row>();
-  const [projectShown, setProjectShown] = useState<string>();
-  const [bundles, setBundles] = useState<{ profile?: string; list: string[] }>({ list: [] });
-  const onRows = useCallback((rows: readonly Row[]) => setBundles(current => {
-    const known = current.profile === profile ? current.list : [];
-    const found = rows.flatMap(row => row.bundle && !known.includes(row.bundle) ? [row.bundle] : []);
-    return found.length || current.profile !== profile ? { profile, list: [...new Set([...known, ...found])] } : current;
-  }), [profile]);
-  useEffect(() => { if (overview) onRows([...overview.attention, ...overview.recent ?? []]); }, [overview, onRows]);
+    const updates: Record<string, string[]> = {};
+    for (const slice of reads.tickets) {
+      const incoming = slice.value?.projects;
+      if (!incoming?.length) continue;
+      updates[slice.profile] = incoming;
+    }
+    if (!Object.keys(updates).length) return;
+    setKnownProjects(current => {
+      let changed = false;
+      const next: Record<string, readonly string[]> = { ...current };
+      for (const [profile, incoming] of Object.entries(updates)) {
+        const seen = new Set(current[profile] ?? []);
+        let added = false;
+        for (const name of incoming) {
+          if (!seen.has(name)) {
+            seen.add(name);
+            added = true;
+          }
+        }
+        if (added) {
+          next[profile] = [...seen];
+          changed = true;
+        }
+      }
+      return changed ? next : current;
+    });
+  }, [reads.tickets]);
+
   useEffect(() => {
+    if (activeScope !== 'mine') return;
+    if (!reads.tickets.some(item => item.value !== undefined)) return;
+    let total = 0;
+    for (const slice of reads.tickets) {
+      for (const ticket of slice.value?.tickets ?? []) {
+        if (ticket.at === 'doing' || ticket.at === 'waiting') total++;
+      }
+    }
+    setMyOpenTickets(total);
+  }, [activeScope, reads.tickets]);
+
+  const hubs = useMemo<HubOption[]>(() => baseHubs.map(hub => {
+    const slice = reads.tickets.find(item => item.profile === hub.profile);
+    const merged = new Set<string>([
+      ...hub.projects,
+      ...(knownProjects[hub.profile] ?? []),
+      ...(slice?.value?.projects ?? []),
+    ]);
+    const problem = hubProblem(hub.problem, Boolean(slice?.error), slice?.value?.issue?.reason);
+    return {
+      ...hub,
+      projects: [...merged],
+      ...(problem ? { problem } : {}),
+    };
+  }), [baseHubs, knownProjects, reads.tickets]);
+
+  const teamHubOptions = useMemo(() => hubs.filter(item => !item.builtin), [hubs]);
+  const bounds = useMemo(() => timeRange(range, now), [range, now]);
+  const filter = useMemo(() => ({
+    range,
+    from: bounds.from,
+    to: bounds.to,
+    before: bounds.before,
+    beforeTo: bounds.beforeTo,
+    project,
+    scope: activeScope,
+    hub: activeScope === 'team' ? teamHub : undefined,
+  }), [range, bounds, project, activeScope, teamHub]);
+
+  const openPage = useCallback((next: DashboardPage, intent?: DashboardNavigateIntent) => {
+    setDrawer(undefined);
+    setFocus(intent?.focus);
+    const update: Partial<Pick<ClientState, SavedKeys>> = { dashboardTab: next };
+    if (intent?.range) update.dashboardRange = intent.range;
+    const targetProject = intent?.project !== undefined ? intent.project : project;
+    if (intent?.scope) {
+      const followed = followProjectFilter(targetProject, intent.scope, hubs, teamHub);
+      setProject(followed.project);
+      update.dashboardScope = intent.scope;
+      if (followed.hub && followed.hub !== saved.dashboardAihub) update.dashboardAihub = followed.hub;
+    } else if (intent?.project !== undefined) {
+      setProject(intent.project);
+    }
+    save(update);
+    if (scrollRef.current) scrollRef.current.scrollTop = 0;
+  }, [hubs, project, save, saved.dashboardAihub, teamHub]);
+
+  const handleRange = (next: DashboardRange) => save({ dashboardRange: next });
+  const handleScope = (next: DashboardScope) => {
+    const followed = followProjectFilter(project, next, hubs, teamHub);
+    setProject(followed.project);
+    const patch: Partial<Pick<ClientState, SavedKeys>> = { dashboardScope: next };
+    if (followed.hub && followed.hub !== saved.dashboardAihub) patch.dashboardAihub = followed.hub;
+    save(patch);
+  };
+  const handleHub = (next: string) => {
     setProject('');
-    setSelected(undefined);
-    setProjectShown(undefined);
-    setView(current => ({ ...current, bundle: '', tag: undefined, filter: {} }));
-  }, [profile]);
-  const page = useRef<HTMLElement>(null);
-  const label = useId();
-  useLayoutEffect(() => { page.current?.focus({ preventScroll: true }); }, []);
-  const jumps = useMemo<SettingsJumps>(() => ({ profile, open: openSettings }), [profile, openSettings]);
-
-  const showTab = (next: DashboardTab) => phone ? setPhoneTab(next === 'overview' ? 'overview' : 'active') : save({ dashboardTab: next });
-  const showActive = (status: DashboardStatus, tag?: ActiveTag) => {
-    setSelected(undefined);
-    setView(current => ({ ...current, status, tag, filter: {} }));
-    showTab('active');
+    save({ dashboardAihub: next });
   };
-  const showModel = (model: string) => {
-    setSelected(undefined);
-    setView(current => ({ ...current, status: 'running', tag: undefined, filter: { model } }));
-    showTab('active');
-  };
-  const openItem = (row: Row) => {
-    setView(current => ({ ...current, status: isDashboardStatus(row.status) ? row.status : current.status, tag: undefined }));
-    setSelected(row);
-    showTab('active');
-  };
-  const chooseLens = (next: DashboardLens) => {
-    setSelected(undefined);
-    save({ dashboardLens: next });
-  };
-  const now = Date.now();
 
-  const issue = answer?.issue;
-  const state = blocked ? <EmptyState actions={connectionAction && <Button onClick={connectionAction.run}>{connectionAction.label}</Button>}>
-    {blocked}</EmptyState>
-    : cells === undefined ? cellsError ? <ErrorDetail>{cellsError}</ErrorDetail> : <Loading what="AIHub 列表" />
-      : !hub ? <EmptyState actions={<SettingsJump jump={{ to: 'aihub' }} />}>尚未连接 AIHub。</EmptyState>
-        : problem ? <EmptyState actions={<SettingsJump jump={{ to: 'aihub' }} />}>{problem}</EmptyState>
-          : issue ? issue.reason === 'unavailable' ? <div className="dash-note" data-tone="error">
-            <p role="alert">无法读取 {name} 的工单。</p>
-            <FailureReason failure={{ reason: issue.error, detail: issue.detail }} />
-            <Button size="small" onClick={read.refresh}>重试</Button>
-          </div> : <EmptyState tone="alert" actions={<SettingsJump jump={{ to: issue.reason === 'keyRejected' ? 'key' : 'aihub' }} />}>{{
-            inactive: `${name} 当前不可用。`, keyRejected: 'AIHub 拒绝了此主机保存的密钥。',
-          }[issue.reason]}</EmptyState>
-            : !overview ? read.error ? <ReadError error={read.error} retry={read.refresh} what={`无法读取 ${name} 的大盘`} /> : <Loading what="大盘" />
-              : undefined;
-  const content = overview && profile && lens && (tab === 'overview'
-    ? <OverviewPage phone={phone} overview={overview} aihub={name} now={now} onActive={showActive} onItem={openItem} />
-    : tab === 'active' ? <ActivePage phone={phone} profile={profile} lens={lens} project={project} overview={overview} now={now} view={view} onView={setView}
-      selected={selected} onSelect={setSelected} bundles={bundles.profile === profile ? bundles.list : []} onRows={onRows}
-      projectOf={name => overview.projects?.find(row => row.name === name)} onOpenWorkItem={onOpenWorkItem} token={token} />
-      : tab === 'pools' ? <PoolsPage profile={profile} onMachine={machine => showActive('running', { kind: 'machine', machine })} token={token} />
-        : tab === 'agents' ? hub?.builtin ? <EmptyState>内置 AIHub 只有这台主机在用，不登记会话。</EmptyState>
-          : <AgentsPage profile={profile} project={project} now={now} token={token} view={agentsView} onView={setAgentsView} onWrite={onWrite} />
-        : tab === 'models' ? <ModelsPage profile={profile} lens={lens} project={project} onModel={showModel} token={token} />
-        : <ProjectsPage profile={profile} aihub={name} overview={overview} selected={projectShown ?? (project || undefined)} onSelect={setProjectShown}
-          onItem={openItem} token={token} />);
+  const openTicket = useCallback((entry: DrawerTicketEntry) => {
+    setDrawer(current => ({
+      kind: 'ticket',
+      hub: entry.hub,
+      id: entry.ticket.id,
+      fallback: entry,
+      back: current && current.kind === 'list' ? current : undefined,
+    }));
+  }, []);
 
-  const tabs = <nav className="dash-tabs" aria-label="AIHub 子页">{(phone ? phoneTabs : dashboardTabs).map(item => <button key={item.id}
-    type="button" aria-current={tab === item.id ? 'page' : undefined} onClick={() => showTab(item.id)}>{item.label}</button>)}</nav>;
+  const clearFocus = useCallback(() => setFocus(undefined), []);
 
-  return <SettingsJumpContext.Provider value={jumps}>
-    <main ref={page} className="dash" aria-labelledby={label} tabIndex={-1} data-phone={phone || undefined}
-      data-detail={phone && tab === 'active' && selected ? true : undefined}>
-      <div className="dash-content">
-        <header className="dash-head">
-          <h1 id={label} className={phone ? 'shell-visually-hidden' : undefined}>AIHub</h1>
-          {phone && readable && !issue && tabs}
-          {!blocked && profile && (hubs.length > 1
-            ? <select className="list-filter-select dash-hub" aria-label="AIHub" value={profile} onChange={event => save({ dashboardAihub: event.target.value })}>
-              {hubs.map(cell => <option key={cell.profile} value={cell.profile}>{cellLabel(cells, cell.profile)}
-                {cellProblem(cell, '') ? '（不可用）' : ''}</option>)}</select>
-            : <strong className="dash-hub">{cellLabel(cells, profile)}</strong>)}
-          {phone && !blocked && hubs.length > 0 && <details className="dash-phone-menu" {...menuClosing}>
-            <summary className="shell-button shell-icon-button" aria-label="更多" title="更多" aria-haspopup="menu">⋯</summary>
-            <div className="shell-group-popover dash-phone-menu-popover" role="menu" aria-label="AIHub 操作">
-              {readable && <button type="button" role="menuitem" className="shell-button" disabled={read.reading} onClick={event => {
-                (event.currentTarget.closest('details') as HTMLDetailsElement).open = false;
-                setToken(value => value + 1);
-              }}>刷新</button>}
-              <button type="button" role="menuitem" className="shell-button" onClick={event => {
-                (event.currentTarget.closest('details') as HTMLDetailsElement).open = false;
-                openSettings('cells', profile ? { cell: profile } : {});
-              }}>管理 AIHub 连接</button>
-              {answer?.me && <p className="shell-menu-note">以 {answer.me.displayName} 身份（{answer.me.admin ? '管理员' : '成员'}）
-                {answer.me.projectScope && <> · 此密钥仅限项目 {answer.me.projectScope}</>}</p>}
-              {answer && <p className="shell-menu-note">更新于 {timeText(answer.readAt)}</p>}
-            </div>
-          </details>}
-        </header>
-        {!phone && !blocked && hubs.length > 0 && <div className="dash-bar">
-          <SettingsJump jump={{ to: 'aihub' }} label="管理 AIHub 连接 ›" />
-          {readable && <>
-            {tab !== 'projects' && <select className="list-filter-select dash-project-pick" aria-label="项目" value={project}
-              onChange={event => { setProject(event.target.value); setSelected(undefined); setProjectShown(undefined); }}>
-              <option value="">全部项目</option>{projectNames.map(item => <option key={item} value={item}>{item}</option>)}
-            </select>}
-            {tab !== 'agents' && <div className="pf-inline-segments dash-lens" role="group" aria-label="视角">{(['ops', 'mine'] as const).map(id =>
-              <button key={id} type="button" data-tap aria-pressed={lens === id} aria-description={lensHints[id]} title={lensHints[id]}
-                onClick={() => chooseLens(id)}>{lensLabels[id]}</button>)}</div>}
-            {answer?.me && <span className="dash-me">以 {answer.me.displayName} 身份（{answer.me.admin ? '管理员' : '成员'}）
-              {answer.me.projectScope && <> · 此密钥仅限项目 {answer.me.projectScope}</>}</span>}
-            {answer && <span className="dash-read">更新于 {timeText(answer.readAt)}</span>}
-            <Button size="small" className="dash-refresh" disabled={read.reading} onClick={() => setToken(value => value + 1)}>刷新</Button>
-          </>}
-        </div>}
-        {readable && !issue ? <div className="dash-body">
-          {!phone && tabs}
-          <div className="dash-page">
-            {overview && <GapNote gap={overview} retry={read.refresh} />}
-            {overview && read.error && <ReadError error={read.error} retry={read.refresh} what="刷新失败" />}
-            {state ?? content}
+  const pageProps: DashboardPageProps = {
+    filter,
+    now,
+    phone,
+    hubs,
+    reads,
+    readAgents,
+    agent,
+    onClearAgent,
+    focus,
+    onClearFocus: clearFocus,
+    onNavigate: openPage,
+    onOpenDrawer: setDrawer,
+    onOpenSession,
+    onOpenWorkItem,
+    onWrite,
+    openSettings,
+    renderSessionMark,
+    waitingAsks,
+    waitingSessions,
+  };
+
+  const pageView = page === 'overview' ? <Overview {...pageProps} />
+    : page === 'tickets' ? <Tickets {...pageProps} />
+      : page === 'tasks' ? <Tasks {...pageProps} />
+        : page === 'agents' ? <Agents {...pageProps} />
+          : <Links {...pageProps} />;
+
+  const showCellsError = cells === undefined && Boolean(cellsError);
+  const showCellsLoading = cells === undefined && !cellsError && (page === 'overview' || page === 'tickets');
+
+  if (blocked) {
+    return <main
+      ref={rootRef}
+      className="board board-blocked"
+      aria-labelledby={headingId}
+      tabIndex={-1}
+      data-phone={phone || undefined}
+      data-agent={agent || undefined}
+    >
+      <h1 id={headingId} className="shell-visually-hidden">大盘</h1>
+      <EmptyState actions={connectionAction && <Button onClick={connectionAction.run}>{connectionAction.label}</Button>}>
+        {blocked}
+      </EmptyState>
+    </main>;
+  }
+
+  return <ChartTipProvider>
+    <main
+      ref={rootRef}
+      className="board"
+      aria-labelledby={headingId}
+      tabIndex={-1}
+      data-phone={phone || undefined}
+      data-agent={agent || undefined}
+    >
+      <nav className="board-nav" aria-label="大盘">
+        <h1 id={headingId}>大盘</h1>
+        <div>
+          {dashboardPages.map(item => {
+            const badge = item.id === 'tickets' ? myOpenTickets : item.id === 'agents' ? liveAgentCount : 0;
+            return <button
+              key={item.id}
+              type="button"
+              aria-current={page === item.id ? 'page' : undefined}
+              onClick={() => openPage(item.id)}
+            >
+              <NavIcon page={item.id} />
+              <span>{item.label}</span>
+              {badge > 0 && <small>{badge}</small>}
+            </button>;
+          })}
+        </div>
+      </nav>
+      <div className="board-main">
+        <Filters
+          page={page}
+          range={range}
+          project={project}
+          scope={activeScope}
+          hub={teamHub}
+          hubs={hubs}
+          teamHubs={teamHubOptions}
+          liveCount={liveAgentCount}
+          onRange={handleRange}
+          onProject={setProject}
+          onScope={handleScope}
+          onHub={handleHub}
+          onLive={() => openPage('agents', { focus: 'live' })}
+        />
+        <div ref={scrollRef} className="board-scroll">
+          <div className="board-grid">
+            {showCellsError && <section className="tile" style={{ '--cols': 12 } as CSSProperties}>
+              <ErrorDetail>{cellsError}</ErrorDetail>
+            </section>}
+            {showCellsLoading && <section className="tile" style={{ '--cols': 12 } as CSSProperties}>
+              <Loading what="AIHub 列表" />
+            </section>}
+            {pageView}
           </div>
-        </div> : state}
+        </div>
       </div>
+      <Drawer
+        open={drawer}
+        now={now}
+        phone={phone}
+        hubs={hubs}
+        reads={reads}
+        waitingAsks={waitingAsks}
+        onClose={() => setDrawer(undefined)}
+        onBack={() => setDrawer(current => current?.back)}
+        onOpenTicket={openTicket}
+        onOpenSession={onOpenSession}
+        onOpenWorkItem={onOpenWorkItem}
+        renderSessionMark={renderSessionMark}
+      />
     </main>
-  </SettingsJumpContext.Provider>;
+  </ChartTipProvider>;
 }

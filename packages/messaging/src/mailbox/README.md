@@ -80,17 +80,24 @@ the logical butler box where the letter names the ticket, and marks its unanswer
 owner questions read. Other tickets stay untouched.
 
 A letter to a session its writer started (`agent().startedBy`) is a task: it is stored with
-`task`, `own` or `shared`. The turn the writer is in decides (`wordOf`). It is `own` in a turn that
-goes back to its user: they opened it, or the answer to an `own` task did. It is `shared`,
-and `forMate`, in a turn that a teammate's letter opened, whether it came straight or the liaison
-passed it on, or that the answer to such a task did. So what the first letter was decides for
-all that follows from it. In any other turn (opened by another letter, by the harness itself for a
-timer or background work, or by the host's own words) it is `shared` when the writer is public to
-teammates at that moment. A word the user puts into a turn leaves it what it is. An
-`own` task has `task=yes` (`taskWords`) in its letterhead, which only the host writes and by
-which the session knows it, and opens with the owner's authorization; a `shared` one opens as
-any letter of the owner's sessions does. Both end by saying that the host takes the last answer
-back. `src/hand-back.ts` does that: it replies to the last task delivered, under the fixed id
+`task`, `own` or `shared`. Each turn's standing (`turnWord`: `own`, `mate` or none) is decided and
+stored on the session when the turn opens, and `wordOf(session, letter)` decides for a letter:
+`own` for the owner's words, for an `own` task's answer, and for a letter from another session on
+this host unless that session was working for a teammate; `mate` for a letter carrying `forMate`,
+for a teammate's letter (straight, passed on by the liaison, or another host's `stopped` notice),
+and for an answer to a `forMate` task (including combined hand-backs where any task carried
+`forMate`); none (clearing the stored value) for a plain `shared` task's answer, for another host's
+own-session letter, or for another host's own-session `stopped` notice. Turns opened by the harness
+itself (in-session timers, background work) or by the host's own words (restart go-on, handover, backup model
+switch, quota recovery, delivery notices) keep the previous turn's value (an agent's scheduled timer
+opens as the owner's own word, `own`); handover and model
+failover copy it to the new session. Every letter written in a `mate` turn carries `forMate`, not
+only tasks. A word the user puts into a running turn leaves it what it is. When a session dispatches
+a task, `turnWord(session)` decides `own` or `shared` (falling back to `shared` if public, `own` if
+private, when none is stored). An `own` task has `task=yes` (`taskWords`) in its letterhead, which
+only the host writes and by which the session knows it, and opens with the owner's authorization; a
+`shared` one opens as any letter of the owner's sessions does. Both end by saying that the host
+takes the last answer back. `src/hand-back.ts` does that: it replies to the last task delivered, under the fixed id
 `result:<task id>`, for every task not answered yet, unless the session answered that letter
 itself (read from `replyTo`). An agent that answers a letter to it carrying `task` itself gets
 a fresh `result:<id>` for each reply, so a started session's own answer is shown as its result

@@ -4,14 +4,14 @@
 
 ```
 tools/gate/run.sh [gate.sh 的参数...]              # 完整档（full_command=bash tools/gate/run.sh）
-tools/gate/gate.sh [--release] [--no-reuse] [--base REV] [--out DIR] [--groups G,G...]
+tools/gate/gate.sh [--release] [--strict] [--no-reuse] [--base REV] [--out DIR] [--groups G,G...]
 tools/gate/quick.sh BASE                             # 票自己的检查：BASE..HEAD 碰得到的快检项，全跑，一条红就红
 tools/gate/post.sh [--repo OWNER/NAME] COMMIT        # 推送之后，把签名结果贴到提交上
 node tools/gate/result.mjs verify --public-key tools/gate/release-public.pem --commit SHA [--groups tools/gate/groups.tsv] [--release [--allow-flaky]] RESULT
 ```
 
 - `run.sh` 在能建挂载和网络命名空间（`unshare -n -m true`）时直接执行 `gate.sh`；不能时用 `docker inspect "$(hostname)"` 取当前容器的镜像和全部挂载，开一个临时容器跑（`--rm --init`、SYS_ADMIN/NET_ADMIN/apparmor、`--shm-size 1g`、antigravity 目录 tmpfs、node 链接、去掉镜像里的 polyforge、UTC/C.UTF-8、原样传 `HOME`、固定成 `$HOME/.local/bin` 加系统路径的 `PATH`），参数和退出码原样传递。`docker inspect` 取不到就非 0 退出并写明缺什么。
-- 门禁独占机器：集成步骤按计划的 `exclusive` 用 `pf step run --exclusive` 跑；会话里手动跑（含发版提交上的 `--release`）用 `pf ops exclusive -- <命令>`。它等正在跑的票测试收尾，期间后来的测试排队，跑完自动放行；`pf ops status` 看谁在跑、谁在等。
+- 门禁独占机器：集成步骤按计划的 `exclusive` 用 `pf step run --exclusive` 跑；会话里手动跑（含发版提交上的 `--release` 或 `--release --strict --no-reuse`）用 `pf ops exclusive -- <命令>`。它等正在跑的票测试收尾，期间后来的测试排队，跑完自动放行；`pf ops status` 看谁在跑、谁在等。
 - 调用时把超时设到 25 分钟以上（门禁约 11 分钟，步骤里的 Bash 默认 10 分钟）；有红的测试时另加复跑，最多 15 分钟（见「偶发」）。
 - 有偶发项时，`run.sh` 跑完给每条偶发测试建一张草稿票「门禁偶发：<测试名>」，同名的票还开着就只加一条评论（`lib/flaky-tickets.mjs`）；建不成只打印，不改退出码。工作流步骤里（有 `PF_WI_ID`）不建：集成车道的 full-gate 步骤读清单建票，同名票开着时由票管家补评论（`workflows/integrate/steps/full-gate.md`）。
 
@@ -19,7 +19,7 @@ node tools/gate/result.mjs verify --public-key tools/gate/release-public.pem --c
 - 读发布配置（`PF_RELEASE_CONFIG`，默认 `~/.config/polyforge-release/release.env`，同发布工具）：记录与签名结果写在它的数据目录 `gate-records/`，签名用 `PF_RELEASE_SIGNING_KEY`。
 - 要 root：每一项都在私有挂载命名空间里跑，签名私钥那个文件被 `/dev/null` 盖住，测试读不到；`netns` 的项另外只有 lo。签名是全部项跑完后单独的一步，私钥只走 stdin（`lib/record.sh` 的 `gate_sign`）。这只防事故：外部贡献的代码先审再跑。
 - 门禁主机本身就是 polyforge 主机：开跑前去掉本机 station 的设置（全部 `PF_STATION_*` 与 `PF_DAEMON_SOCKET`），`PF_STATION_STATE` 指向本次 `--out` 下的空目录 `inherited-station-state/`。测试起的 station 若用了继承来的状态目录，只会写到那里；跑完它不空就失败、不写记录（Go 测试另有 `internal/testenv` 给每个测试进程自己的状态目录）。
-- 退出码：这次跑的每一项都是 0 时为 0；`--release` 还要求没有偶发项。日志在 `--out`（默认 `<发布 scratch>/sessions/<UTC>-gate-<提交>`），每项一份 `<组>.<项>.log`，终端每项一行。全绿、也没有新的偶发时，结束前删掉其中的中间文件（`g8/` 下的 `source`、`desktop`、`precheck`、`verify/test-results`，以及 `e2e-*.shards`、`cache`、`bin`，约 4 GB），只留日志和结果；有红的或新的偶发就全留着查。
+- 退出码：这次跑的每一项都是 0 时为 0；`--strict` 还要求没有偶发项（`--release` 只管跑哪些组）。日志在 `--out`（默认 `<发布 scratch>/sessions/<UTC>-gate-<提交>`），每项一份 `<组>.<项>.log`，终端每项一行。通过后结束前一律删掉中间文件（`g8/` 下的 `source`、`desktop`、`precheck`，以及 `e2e-*.shards`、`cache`、`bin`、`rerun-results` 和 `g8/verify` 里的 Vite 缓存，约 4 GB）；没有新的偶发时连 `g8/verify/test-results` 也删，只留日志和结果；有新的偶发时保留其中的失败截图、录像、trace 和日志；没通过的全留着查。
 - `--groups` 只跑列出的组（prep 总在最前）：部分运行，不写记录、不签名。合入后的快检就是 `--groups Q`。
 - `--base`：`git diff --check` 的基准，默认与 `origin/main` 的 merge-base（没有就是 `HEAD^1`）。
 
@@ -42,7 +42,7 @@ node tools/gate/result.mjs verify --public-key tools/gate/release-public.pem --c
 | SC | 真模型场景回放（`node --conditions=source tools/scenario/run.mjs --scenario all --times 3`）：手动参考，不进门禁。自动轮（普通全门禁与 `--release`）都不跑；手动跑 `tools/gate/gate.sh --groups SC`，红灯不拦发版 | 每次 |
 
 - 复用：一组的指纹 = 该组在 `groups.tsv` 的行 + HEAD 的已跟踪文件（减去该组排除的路径）+ 工具链与环境行（`tools/release/lib/toolchain-fingerprint.sh`）。本机以前某次记录里这组的指纹相同且各项全 0，就整组拿过来，记录写明来源；`--no-reuse` 全跑。`tools/gate/` 自己改了，指纹都变。
-- **只跑改过的 spec**（`lib/browser-part.sh`）：`G8.test-browser` 要重跑时，先看最新的一份工具链相同、改动判断得了的记录。从那次到现在，它的输入里只有 `apps/desktop/test/` 的 `*.spec.ts` 变了，就只跑变了的文件和那次红过的文件（整个文件跑），其余用那次的结果；`G8.verify.log` 里有一行「test-browser 只跑 N 个文件：…」。那次红的是哪几个，从它的日志读。下面任何一种都全跑：产品代码、共用夹具或 `playwright.config.ts` 变了，删了或改名了 spec，改过的 spec 文件名里有字母、数字、`_`、`-`、`.`、`/` 以外的字符（Playwright 把它当正则），那次红的有一条不是写在 `*.spec.ts` 里，那次是红的或偶发而日志不在了、说不清每条都跑过或没有红的，那次是偶发而这次带 `--release`，带 `--no-reuse`。命令带 `--forbid-only`：留着 `.only` 的一轮当场红，不会把没跑的当成上一轮的绿结果。
+- **只跑改过的 spec**（`lib/browser-part.sh`）：`G8.test-browser` 要重跑时，先看最新的一份工具链相同、改动判断得了的记录。从那次到现在，它的输入里只有 `apps/desktop/test/` 的 `*.spec.ts` 变了，就只跑变了的文件和那次红过的文件（整个文件跑），其余用那次的结果；`G8.verify.log` 里有一行「test-browser 只跑 N 个文件：…」。那次红的是哪几个，从它的日志读。下面任何一种都全跑：产品代码、共用夹具或 `playwright.config.ts` 变了，删了或改名了 spec，改过的 spec 文件名里有字母、数字、`_`、`-`、`.`、`/` 以外的字符（Playwright 把它当正则），那次红的有一条不是写在 `*.spec.ts` 里，那次是红的或偶发而日志不在了、说不清每条都跑过或没有红的，那次是偶发而这次带 `--strict`，带 `--no-reuse`。命令带 `--forbid-only`：留着 `.only` 的一轮当场红，不会把没跑的当成上一轮的绿结果。
 - G8.verify 里的核心验证按负载决定并行还是串行：门禁的 `lib/g8.sh` 把 `VERIFY_PARALLEL_MAX_LOAD` 设为 CPU 数的 1.5 倍（本机 48），外部已经设的值优先；发布的 verify 仍用它自己的默认（CPU 数的 3/4）；门禁的 `VERIFY_BROWSER_WORKERS` 默认 16。`CLIENT_BROWSER_LATE_AFTER` 让后 8 路等 `g2` 和 `g365` 完成，并行验证时还等其余验证项。父进程按表顺序等各路退出，写 `results/.lane.<路名>`，被杀的路也写。
 - **自测看不到 `apps/desktop/test` 和 `apps/station/test`**，所以只改这两个目录时它用以前的绿结果。要读它们的检查放 `tools/release/test/repo-checks.sh`（Q 每次跑）：放进自测，读某个文件会红，先列目录再逐个检查则是空过，不会红。
 - 不在门禁里的：ELD 性能（`conformance/go/e6xval/run.sh`，只出数字，按需手测）。
@@ -58,12 +58,12 @@ node tools/gate/result.mjs verify --public-key tools/gate/release-public.pem --c
 全部分路跑完后，界面（`G8.test-browser`）、服务（`G8.service-test`）、单元（`G0.go-units`、`G8.test-unit`、`G8.unit-*`）和验收测试（`G2.e2e`、`G2.e2e-network`、`G3.kill9`、`G6.entry`）里红了的项，从日志取出红的测试名，每条用原来的方式单独连跑 20 次（`lib/rerun.sh`、`lib/rerun.mjs`，输出在 `<组>.<项>.rerun.log`）：
 
 - Node 的测试 20 次之外，再把它所在的文件整个跑一遍，也要全绿：日志看不出文件是否在红的那条之后崩溃、漏跑了后面的测试。
-- 全过：这一项是「偶发」，记录里退出码写 0、来源写 `flaky`；测试名、提交、日志路径写进本次目录的 `flaky.tsv`，结尾打印一行。
+- 全过：这一项是「偶发」，记录里退出码写 0、来源写 `flaky`；测试名、提交、日志路径写进本次目录的 `flaky.tsv`，结尾打印一行。复用来的偶发没有新的 `flaky.tsv`，结尾标「偶发，复用自…」，不写不存在的路径、不建票。
 - 有一次红，或一项里红的超过 5 条：真红，退出码不变。
 - 日志不能说明这一项的每条测试都跑过时也算真红，不复跑：取不出测试名、Playwright 报 `did not run`（串行文件里红的那条之后的测试）、`a && b` 的后半段没跑、Go 包编译失败、panic 或没跑到自己的 `FAIL` 行就退出。
 - 所有项的复跑合计最多 15 分钟（`lib/rerun.sh` 的 `GATE_RERUN_LIMIT`；步骤里一条命令的窗口约 29 分钟，门禁本身约 11 分钟）：到点就结束还在跑的，没跑完的项都算真红，写明「复跑没在 15 分钟内跑完」。
 
-普通门禁放行偶发，`--release` 一条都不收：退出 1，核对也不通过。只有发 dev 版（`X.Y.Z-dev.日期.N`）时，发布工具的 preflight 用 `result.mjs verify --release --allow-flaky` 核对，单单放行偶发，其他要求不变；rc 和正式版照旧拒绝。来源 `flaky` 会一直带着：普通门禁整组复用时仍写 `flaky`；`--release` 的整组复用、verify 和包单测的按项复用都不取它，重跑。例外是浏览器测试：普通门禁里可以只跑改过的和红过的 spec（见「复用」），来源仍记 `flaky`，这一轮全绿或真红都一样；`--release` 整项重跑。标记要整项重跑一遍全绿才摘掉。其余的项红了就是红。
+默认（包括不带 `--strict` 的 `--release`）放行偶发：退出 0，结尾列出偶发项并写「通过，其中偶发 …」；加上 `--strict` 一条都不收，退出 1。签名结果仍按发版核对规矩判：只有发 dev 版（`X.Y.Z-dev.日期.N`）时，发布工具的 preflight 用 `result.mjs verify --release --allow-flaky` 核对，单单放行偶发，其他要求不变；rc 和正式版照旧拒绝。来源 `flaky` 会一直带着：不带 `--strict` 整组复用时仍写 `flaky`；`--strict` 的整组复用，以及 verify 和包单测的按项复用都不取它，重跑。例外是浏览器测试：不带 `--strict` 时可以只跑改过的和红过的 spec（见「复用」），来源仍记 `flaky`，这一轮全绿或真红都一样；`--strict` 整项重跑。标记要整项重跑一遍全绿才摘掉。其余的项红了就是红。
 
 ## 记录与签名结果
 
@@ -80,8 +80,8 @@ node tools/gate/result.mjs verify --public-key tools/gate/release-public.pem --c
 
 ## 发版与批次
 
-1. 拼接升级说明片段的提交 F（`go run ./tools/fragments assemble`）在一个干净的门禁 worktree 里：`pf ops exclusive -- tools/gate/gate.sh --release`。发 rc 和正式版前，这一轮再加 `--no-reuse`，整套重跑，不用以前的结果；开发版不要求。
-2. 全 0、没有偶发后推送 F（main）；发 dev 版可以有偶发。
+1. 拼接升级说明片段的提交 F（`go run ./tools/fragments assemble`）在一个干净的门禁 worktree 里：发 dev 版跑 `pf ops exclusive -- tools/gate/gate.sh --release`；发 rc 和正式版跑 `pf ops exclusive -- tools/gate/gate.sh --release --strict --no-reuse`（整套重跑、不收偶发）。
+2. 通过后推送 F（main）；发 rc 和正式版不得有偶发，发 dev 版可以有偶发。
 3. `tools/gate/post.sh F`。
 4. 直接发版：`tools/release/dev-release.sh …`。preflight 要求 F 有有效的签名结果（`gate_result_check`），verify 按项复用 G8；不等 CI。演练只提示不拒绝。
 

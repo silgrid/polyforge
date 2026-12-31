@@ -2,8 +2,8 @@
 
 ## Triggers
 
-- EN: run a workflow here and now without a ticket, see, stop or continue such a run, list this host's lanes, inspect a workflow, try a workflow out, write or change a lane's copy, clone or delete one, or work in a workflow session
-- 中文：开一个工作流（不建票）、跑到哪了、停住或接着跑、有哪些工作流、查看车道、试跑工作流、新建或修改工作流副本、克隆或删除工作流、编辑工作流副本
+- EN: run a workflow here and now without a ticket, run a workflow on a schedule, see, stop or continue such a run, list this host's lanes, inspect a workflow, try a workflow out, write or change a lane's copy, duplicate or delete one, or work in a workflow session
+- 中文：开一个工作流（不建票）、每天早上或每周定时跑工作流、跑到哪了、停住或接着跑、有哪些工作流、查看车道、试跑工作流、新建或修改工作流副本、复制一份或删除工作流、编辑工作流副本
 
 ## Commands
 
@@ -28,7 +28,7 @@ once with the run's id (`run_3`, counted across the host) and its directory,
 wait or poll. A run has a session of its own that decides the next step. Its steps have fixed addresses from the start and
 write to each other: one whose turn has not come is woken by the letter and may answer, not hand off.
 
-- **Who may start one**: a session the user opened, or the user on the page. A terminal or script,
+- **Who may start one**: a session the user opened, a session started by an agent's timer, or the user on the page. A terminal or script,
   a session that was started by another one, a step, a ticket butler and the session that runs a run may not.
 - **Whose settings**: `--project <name>` or `<AIHub>/<name>` when the workspace has several; `--param` wins over them.
 - **What needs a ticket**: a `tool:` step, `branch`, a `hub` with verbs, and `plan-fast`,
@@ -46,6 +46,25 @@ write to each other: one whose turn has not come is woken by the letter and may 
 - `pf run show`, `check`, `evidence` and `stop` take a run's id where a ticket's goes. `pf run stop`
   stops only what runs now; a letter still wakes it.
 
+### At a set time
+
+A workflow has no schedule of its own, and a session should not set an in-session timer to run one.
+When the user wants a workflow to run every morning, on set weekdays, or every few hours, use an
+agent's 「定时启动」 instead:
+
+- Pick the agent that carries the timer first: one the user has (`pf agent start` without arguments
+  lists them), not the 联络员, and not one whose access is 「每件事先问」, which would stop and wait at
+  the set time. None fits: make one with the `agent-authoring` skill.
+- The page offers every day, chosen weekdays, and every 1, 2, 3, 4, 6, 8 or 12 hours. A shorter
+  interval, a day of the month or a single run is not there: tell the user so.
+- There is no CLI command to create or edit a timer, and a session cannot set one for the user.
+  Name the agent, write out the four fields, and ask the user to turn on 「定时启动」 on its page
+  under 「智能体」: when to run, which workspace, which project (omit when the workspace binds only
+  one project or the agent is on duty), and the message to send.
+- Write that message as:
+  「运行 `pf workflow start <工作流> --text "…"`，开好就结束这一轮；结果来信了，用三句话说清」
+  Add `--project <项目>` when the workspace binds several projects.
+
 ## Lanes
 
 The format of `LANE.md` and the other lane files is `pf help workflow-format`; how to write one is the
@@ -58,11 +77,16 @@ custom lanes live in `<custom_dir>/<lane>/`, where `custom_dir` is a field of
 project: the note and models of the agent that runs it, a step's models,
 parameters, human merge and skip (the 工作流 page › 「按项目单独设置」).
 Do not edit underscore entries under `<custom_dir>` by hand, except `_shared/`.
-Built-ins are read-only: clone under a new name to edit, and only
-`lane-authoring` / the 工作流 page writes the custom lane. Validate after
+Built-ins can be edited directly into local versions (the first save creates a
+new version; later saves can overwrite the active version or add a new one, and
+you can switch back to official at any time), or duplicated under a new name,
+and only `lane-authoring` / the 工作流 page writes the custom lane. Validate after
 editing; review decisions and evidence requirements separately with the user.
-Saving refuses a built-in's name. When a host upgrade ships a built-in with the
-name of an existing custom lane, the custom one keeps running until it is renamed.
+New, duplicated or renamed custom lanes cannot take a built-in's name; editing a
+built-in keeps its name, cannot be deleted, and must preserve `acceptance: none`
+if the built-in declares it. An existing custom lane with a built-in's name acts
+as its local version, and a host upgrade notices when the official version
+changed without overwriting local edits.
 Saving and validating refuse a key the header or a step does not have, and a
 `done:` entry no step `owes`; a lane saved earlier still reads and runs.
 `pf workflow list` prints `format`, `custom_dir` and `lanes`, each with `name`,
@@ -94,12 +118,13 @@ checks, the wrap registration, skipped steps, human merges, permissions or
 time limits, and never blocks a save. The agent writes `trial.yaml` with the
 lane, without asking: the format is `pf help workflow-format`.
 
-The 工作流 page opens create/edit/clone as a persistent workflow session bound
+The 工作流 page opens create/edit/duplicate as a persistent workflow session bound
 to a copy under `<custom_dir>/_drafts/<wf_id>/`: per-file autosave
-writes only the copy, saving needs explicit confirmation and a new version
-(`YYYYMMDD.N`, UTC) is recorded when content changed, history compares and can
-start from an older version, and unsaved copies are listed for discard. It also
-deletes custom lanes, tries a lane or a copy out and runs analysis for a project.
+writes only the copy, saving needs explicit confirmation (creating a new version
+`YYYYMMDD.N` UTC or overwriting the active local version when editing began),
+history compares (including official updates), switches versions, returns to
+official or starts from an older version, and unsaved copies are listed for discard.
+It also deletes custom lanes, tries a lane or a copy out and runs analysis for a project.
 Copies are not claimable until saved. A claim already in progress keeps its
 pinned snapshot, and old pins recover exact content from the ticket's own
 snapshot, the host's content library or the registry archive.

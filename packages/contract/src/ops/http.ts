@@ -23,6 +23,11 @@ export const pageSkills = {
   read: op('http', 'GET /api/settings/skills', login),
   write: op('http', 'POST /api/settings/skills', login),
 };
+export const pageShares = {
+  list: op('http', 'GET /api/shares', login),
+  content: op('http', 'GET /api/shares/content', login),
+  write: op('http', 'POST /api/shares', login),
+};
 export const pageWorkspaces = {
   read: op('http', 'GET /api/workspaces', login),
   patch: op('http', 'PATCH /api/workspaces', login),
@@ -190,6 +195,7 @@ export const httpOps = [
   op('http', 'GET /api/settings/users', login),
   op('http', 'POST /api/settings/users', login),
   op('http', 'GET /api/settings/users/list', login),
+  ...Object.values(pageShares),
   pageWorkspaces.read,
   pageWorkspaces.patch,
   pageWorkspaces.register,
@@ -209,6 +215,15 @@ export const httpOps = [
   op('http', 'GET /api/dashboard/machines', login),
   op('http', 'GET /api/dashboard/live', login),
   op('http', 'GET /api/dashboard/agents', login),
+  op('http', 'GET /api/dashboard/runs', login),
+  op('http', 'GET /api/dashboard/turns', login),
+  op('http', 'GET /api/dashboard/quota', login),
+  op('http', 'GET /api/dashboard/tasks', login),
+  op('http', 'GET /api/dashboard/links', login),
+  op('http', 'GET /api/dashboard/tickets', login),
+  op('http', 'GET /api/dashboard/work', login),
+  op('http', 'GET /api/dashboard/ticket', login),
+  op('http', 'GET /api/dashboard/team', login),
   op('http', 'GET /api/memory', login),
   op('http', 'GET /api/memory/{id}', login),
   op('http', 'POST /api/memory/{id}/comments', login),

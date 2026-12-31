@@ -48,7 +48,7 @@ test('list, show and validate answer the host\'s one lane set in every directory
   }
 });
 
-test('a custom lane with the name of a built-in one is the one shown, and validate notes it', async t => {
+test('a custom lane with the name of a built-in one is the one shown, and validate emits no same-name note', async t => {
   const b = await startBench();
   t.after(() => b.close());
   lane(join(b.root, 'demo'), 'demo', 'built-in', [{ id: 'x', run: 'tool:sync' }]);
@@ -56,9 +56,8 @@ test('a custom lane with the name of a built-in one is the one shown, and valida
   assert.equal(JSON.parse((await pf(b, ['workflow', 'show', 'demo'])).stdout).header.summary, 'custom');
   const json = await pf(b, ['--json', 'workflow', 'validate']);
   assert.equal(json.code, 0, json.stderr);
-  const note = 'a built-in lane is also named demo; this custom one is used until it is renamed';
-  assert.deepEqual(JSON.parse(json.stdout).lanes, [{ name: 'demo', dir: join(b.custom, 'demo'), errors: [], ok: true, note }]);
-  assert.equal((await pf(b, ['workflow', 'validate'])).stdout, `ok    demo  ${join(b.custom, 'demo')}\n      note: ${note}\n`);
+  assert.deepEqual(JSON.parse(json.stdout).lanes, [{ name: 'demo', dir: join(b.custom, 'demo'), errors: [], ok: true }]);
+  assert.equal((await pf(b, ['workflow', 'validate'])).stdout, `ok    demo  ${join(b.custom, 'demo')}\n`);
 });
 
 test('validate reads an edit copy by its LANE.md header name and resolves _shared from the custom lanes directory', async t => {

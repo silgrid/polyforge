@@ -140,7 +140,7 @@ test('the menu works from the keyboard: a closed group\'s objects are no stop, a
 test('an object\'s tabs: ← and → go through them, and the next object of its kind opens on the same one', async ({ page }) => {
   await open(page);
   await pickSettings(page, 'AIHub', 'team');
-  await expect(settingsTabs(page)).toHaveText(['项目', '连接', '用户', '高级']);
+  await expect(settingsTabs(page)).toHaveText(['项目', '连接', '用户', '高级', '执行池']);
   await settingsTab(page, '项目').focus();
   await page.keyboard.press('ArrowRight');
   await expect(settingsTab(page, '连接')).toBeFocused();
@@ -183,7 +183,7 @@ test('every object\'s page has no way back, one title and no scrolling as a whol
     ['Harness', 'Pi', ['安装与登录', '模型', '默认值', '子代理', '环境变量', 'MCP', 'AGENTS.md']],
     ['Harness', 'Claude Code', ['安装与登录', '模型', '默认值', '子代理', '环境变量', 'MCP', 'AGENTS.md']],
     ['Harness', 'Antigravity', []],
-    ['AIHub', 'team', ['项目', '连接', '用户', '高级']], ['AIHub', 'delta', ['概况', '记忆', '成员']],
+    ['AIHub', 'team', ['项目', '连接', '用户', '高级', '执行池']], ['AIHub', 'delta', ['概况', '记忆', '成员']],
     ['工作空间', 'work', ['项目', '基本信息', '维护']],
   ];
   const long: string[] = [];

@@ -1,0 +1,50 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/api/DashboardLinks.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "letters": {
+      "items": {
+        "$ref": "DashboardLetter.schema.json"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "nodes": {
+      "items": {
+        "$ref": "DashboardNode.schema.json"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "people": {
+      "items": {
+        "$ref": "DashboardPerson.schema.json"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "starts": {
+      "items": {
+        "$ref": "DashboardStart.schema.json"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "letters",
+    "nodes",
+    "people",
+    "starts"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/api.DashboardLinks",
+  "type": "object"
+}

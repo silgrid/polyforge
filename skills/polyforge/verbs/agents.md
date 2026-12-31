@@ -16,8 +16,8 @@ letters and addresses, see `message.md`. An agent's inbox (`send` to an agent, `
 ## Command
 
 ```
-pf agent start --agent <name> [--project <name>] --text <task|@file> [--harness H] [--model M] [--effort E]
-pf agent start --harness <H> --text <task|@file> [--model M] [--effort E]
+pf agent start --agent <name> [--project <name>] --text <task|@file> [--harness H] [--model M] [--effort E] [--about-wi <wi>]
+pf agent start --harness <H> --text <task|@file> [--model M] [--effort E] [--about-wi <wi>]
 pf agent stop <address|name>
 pf agent start --role step <wi> <step> [--harness H --model M [--effort E]] [--resume] [--context TEXT|@file]
 pf agent draft <directory>
@@ -76,6 +76,10 @@ said below for `coder`.
   (「这次做的项目」 in your prompt, or what the task is about): the started session keeps it and is
   listed under it. Left out, it takes the project of this session, else the only one bound here,
   else none. An ordinary session takes no `--project`.
+- `--about-wi <wi>` names the ticket this task is for (slug or id). Pass it when this session holds
+  several tickets at once so the started session is attached to the right one; when it holds only
+  one ticket, leaving `--about-wi` out attaches to that one. An agent started from a workflow step
+  always attaches to that step's ticket.
 - An agent may have several models, the first one and backups. When one cannot be used, the next
   goes on with the task in a new session by itself, and its answer comes back as usual; the old
   address reaches that session. When none is left, the letter that comes says why for each.
@@ -122,10 +126,11 @@ said below for `coder`.
 - A workflow step may start one while it is its turn, and cannot hand off before each has answered; the refusal
   names those still open. One that it stops counts as answered, and its waiting letters are not kept.
 - From a session that is public to teammates the other one changes things without asking when the
-  user's own words opened this turn, or the answer to a task from such a turn did. In any other turn,
-  as one a letter opened, the task is an ordinary letter: it asks the user before it changes anything.
-  For work that is to change things after a letter or at a set time, tell the user to turn off 「公开给队友」
-  of the agent or session that starts it.
+  user's own words, an agent's scheduled timer (「定时启动」), a local own session's letter (not
+  working for a teammate), or the answer to an authorized task opened this turn. Turns opened by
+  in-session timers, background work, handover, restart continuation, or model failover keep the
+  previous turn's standing. In a turn opened by a teammate's letter, by another host's letter, or
+  before anyone has spoken, the task is an ordinary letter: it asks the user before it changes anything.
 
 | Refusal | What to do |
 |---|---|

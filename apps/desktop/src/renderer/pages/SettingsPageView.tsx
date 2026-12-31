@@ -70,7 +70,6 @@ export function SettingsPageView({ state, debugPanel }: { state: ReturnType<type
       debugPanel={debugPanel}
       liaisonModels={agentsClient && <LiaisonModels client={agentsClient} harnessCatalogs={workstationSettings.harnessCatalogs} sessionDefaults={sessionDefaults.harnessDefaults} />}
       workstation={{ id: connection?.key ?? origin, name: station, address: origin, connected: Boolean(connection), local: localStation }}
-      device={Boolean(connection?.device)}
       onSignOut={connection && !clientApp() ? signOut : undefined}
       preferences={{ theme, ...preferences }} onChangePreferences={patch => {
         if (patch.theme) setTheme(patch.theme);

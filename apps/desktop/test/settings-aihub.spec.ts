@@ -140,7 +140,7 @@ test('the built-in AIHub hides 用户 and 主主机 even when its key is an admi
   await expect(rows.first()).toContainText('内置 AIHub');
   await expect(rows.first().locator('.pf-menu-dot')).toHaveCount(0);
   await expect(rows.first()).not.toHaveAttribute('aria-describedby', /dot/);
-  await expect(settingsTabs(page)).toHaveText(['项目', '连接', '高级']);
+  await expect(settingsTabs(page)).toHaveText(['项目', '连接', '高级', '执行池']);
   const title = detail(page).getByRole('heading', { name: /^内置 AIHub/ });
   await expect(title).toContainText('运行中');
   await expect(title).not.toContainText('状态未知');

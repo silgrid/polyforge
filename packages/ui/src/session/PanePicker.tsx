@@ -3,6 +3,7 @@ import type { ComponentType, KeyboardEvent, PointerEvent } from 'react';
 import type { Session } from '@polyforge/contract';
 import { pickerRows, readableTitle } from './pane-picker.ts';
 import { Button } from '../kit/ui/Button.tsx';
+import '../kit/menu-popup.css';
 
 type PickerIcon = ComponentType<{ name: 'session' | 'arrow' | 'search' | 'plus' | 'workspace' }>;
 

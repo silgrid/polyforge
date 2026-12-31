@@ -759,6 +759,14 @@ export class AihubClient {
     const enc = query(new URLSearchParams(params));
     return this.#typed(api.AgentsList, 'GET', '/api/v1/agents' + (enc ? '?' + enc : ''));
   }
+  dashboardWorkItems(params: Record<string, string> = {}): Promise<api.DashboardWorkItems> {
+    const enc = query(new URLSearchParams(params));
+    return this.#typed(api.DashboardWorkItems, 'GET', '/api/v1/dashboard/work-items' + (enc ? '?' + enc : ''));
+  }
+  dashboardLinks(params: Record<string, string> = {}): Promise<api.DashboardLinks> {
+    const enc = query(new URLSearchParams(params));
+    return this.#typed(api.DashboardLinks, 'GET', '/api/v1/dashboard/links' + (enc ? '?' + enc : ''));
+  }
   sendAgentLetter(req: api.AgentLetter): Promise<api.Message> {
     return this.#signedTyped(api.Message, 'POST', '/api/v1/agent-messages', new GoTypedBody(api.AgentLetter, req));
   }
@@ -952,6 +960,20 @@ export class AihubClient {
   }
   #lease<T>(kind: string, verb: string, t: GoType<T>, body: T): Promise<api.LeaseGrant> {
     return this.#signedTyped(api.LeaseGrant, 'POST', '/api/v1/leases/' + p(kind) + '/' + verb, new GoTypedBody(t, body));
+  }
+
+  listShares(kind?: string, opts?: CallOptions): Promise<api.SharedItems> {
+    const enc = kind ? '?kind=' + queryPart(kind) : '';
+    return this.#typed(api.SharedItems, 'GET', '/api/v1/shares' + enc, undefined, opts);
+  }
+  getShare(kind: string, user: string, item: string, opts?: CallOptions): Promise<api.SharedItem> {
+    return this.#typed(api.SharedItem, 'GET', '/api/v1/shares/' + p(kind) + '/' + p(user) + '/' + p(item), undefined, opts);
+  }
+  putShare(kind: string, item: string, req: api.ShareRequest, opts?: CallOptions): Promise<api.SharedItem> {
+    return this.#typed(api.SharedItem, 'PUT', '/api/v1/shares/' + p(kind) + '/' + p(item), new GoTypedBody(api.ShareRequest, req), opts);
+  }
+  async deleteShare(kind: string, user: string, item: string, opts?: CallOptions): Promise<void> {
+    await this.#call('DELETE', '/api/v1/shares/' + p(kind) + '/' + p(user) + '/' + p(item), undefined, opts);
   }
 }
 

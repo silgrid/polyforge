@@ -1,3 +1,6 @@
+import { harnessFacts, isCandidateHarness } from '@polyforge/contract';
+import type { RowLive } from '@polyforge/contract';
+
 const units = ['KB', 'MB', 'GB', 'TB'] as const;
 
 export function formatBytes(bytes: number): string {
@@ -9,6 +12,42 @@ export function formatBytes(bytes: number): string {
 }
 
 const pad = (value: number) => String(value).padStart(2, '0');
+export const weekdays = ['一', '二', '三', '四', '五', '六', '日'] as const;
+
+function zonedParts(at: number, zone?: string) {
+  const formatter = new Intl.DateTimeFormat('en-US', {
+    timeZone: zone || undefined,
+    year: 'numeric',
+    month: 'numeric',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: 'numeric',
+    hourCycle: 'h23',
+  });
+  const values = { year: 0, month: 0, day: 0, hour: 0, minute: 0 };
+  for (const part of formatter.formatToParts(at)) {
+    if (part.type in values) values[part.type as keyof typeof values] = Number(part.value);
+  }
+  return values;
+}
+
+export function zonedDayMinute(at: number, zone?: string, now: number = Date.now()): string {
+  const target = zonedParts(at, zone);
+  const current = zonedParts(now, zone);
+  const targetDay = Date.UTC(target.year, target.month - 1, target.day);
+  const currentDay = Date.UTC(current.year, current.month - 1, current.day);
+  const diff = Math.round((targetDay - currentDay) / 86_400_000);
+  const clock = `${pad(target.hour)}:${pad(target.minute)}`;
+  if (diff === 0) return `今天 ${clock}`;
+  if (diff === 1) return `明天 ${clock}`;
+  if (diff === -1) return `昨天 ${clock}`;
+  if (Math.abs(diff) < 7) {
+    const weekday = new Date(targetDay).getUTCDay() || 7;
+    return `周${weekdays[weekday - 1]} ${clock}`;
+  }
+  const day = `${pad(target.month)}-${pad(target.day)}`;
+  return target.year === current.year ? `${day} ${clock}` : `${target.year}-${day} ${clock}`;
+}
 
 export function absoluteTime(at: number | string | Date): string {
   const date = new Date(at);
@@ -25,6 +64,21 @@ export function dateMinute(at: number | string | Date, now: number = Date.now())
 export function clockMinute(at: number | string | Date, now: number = Date.now()): string {
   const text = dateMinute(at, now);
   return text.slice(0, -6) === dateMinute(now, now).slice(0, -6) ? text.slice(-5) : text;
+}
+
+export function dateText(at: number | string | Date): string {
+  const date = new Date(at);
+  return `${date.getMonth() + 1}-${pad(date.getDate())}`;
+}
+
+export function dayText(at: number | string | Date): string {
+  const date = new Date(at);
+  return `${date.getMonth() + 1} 月 ${date.getDate()} 日`;
+}
+
+export function clockText(at: number | string | Date): string {
+  const date = new Date(at);
+  return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
 export function formatDuration(ms: number, coarse = false): string {
@@ -45,4 +99,12 @@ export function formatDuration(ms: number, coarse = false): string {
 export function countdown(ms: number): string {
   const total = Math.max(0, Math.ceil(ms / 1000));
   return `${Math.floor(total / 60)}:${pad(total % 60)}`;
+}
+
+export const harnessName = (name: string) => isCandidateHarness(name) ? harnessFacts[name].displayName : name;
+
+export function modelText(live: Pick<RowLive, 'harness' | 'model'> | undefined): string | undefined {
+  if (!live?.harness && !live?.model) return;
+  const harness = live.harness ? harnessName(live.harness) : '';
+  return live.model ? [harness, live.model].filter(Boolean).join(' · ') : `${harness} · 默认模型`;
 }

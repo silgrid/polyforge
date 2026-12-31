@@ -73,16 +73,13 @@ async function serve(t: TestContext) {
 }
 const shown = (quota: HarnessQuota) => quota.accounts.default;
 
-test('a paired phone neither reads nor queries the quota of an account only the owner may touch, and no command runs for it', T, async t => {
-  const { api, device, origin, calls } = await serve(t);
-  for (const cookie of ['', device]) {
-    const status = cookie ? 403 : 401;
-    assert.equal((await api('GET', agy, undefined, cookie)).status, status);
-    assert.equal((await api('POST', agy, { action: 'refresh' }, cookie)).status, status);
-    assert.equal((await api('POST', agy, { interval: 0 }, cookie)).status, status);
-  }
-  assert.equal((await fetch(origin + agy, { method: 'POST', body: 'x', headers: { origin, cookie: device, 'content-type': 'text/plain' } })).status, 403);
+test('no quota is read or queried without signing in, and a paired phone reads and refreshes every account', T, async t => {
+  const { api, device, calls } = await serve(t);
+  assert.equal((await api('GET', agy)).status, 401);
+  assert.equal((await api('POST', agy, { action: 'refresh' })).status, 401);
+  assert.equal((await api('POST', agy, { interval: 0 })).status, 401);
   assert.deepEqual(await calls(), []);
+  assert.equal((await api('GET', agy, undefined, device)).status, 200);
   assert.equal((await api('GET', claude, undefined, device)).status, 200);
   assert.equal(shown((await api('POST', claude, { action: 'refresh' }, device)).body)?.status, 'ok');
 });

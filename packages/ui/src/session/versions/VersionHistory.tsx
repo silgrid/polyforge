@@ -18,6 +18,11 @@ const signs = { add: '＋', remove: '−' };
 
 export const versionName = ({ builtin }: Kind, version?: string) => version ? `${builtin ? '本地 ' : ''}${version}` : '官方';
 export const inUseText = (kind: Kind, version?: string) => `现在用的是${kind.builtin ? '' : ' '}${versionName(kind, version)}。`;
+export function savedToast(kind: Kind, saved: { overwrite?: true; version?: string; newVersion?: string }, unchanged: string) {
+  if (saved.overwrite && saved.version) return `已覆盖 ${versionName(kind, saved.version)}。`;
+  if (saved.newVersion) return `已保存，${inUseText(kind, saved.newVersion)}`;
+  return unchanged;
+}
 
 export function useVersions<Text>(subject: Versioned, readVersions: (id: string, signal: AbortSignal) => Promise<Versions<Text>>,
   send: (input: VersionAnswer) => Promise<unknown>) {
@@ -51,7 +56,7 @@ function KeepButton({ small, versions: { choosing, keep } }: { small?: boolean; 
 
 export function OfficialUpdate({ versions }: { versions: VersionsView }) {
   const { history, view } = versions;
-  return <section className="agents-notice" aria-label="官方有更新">
+  return <section className="pf-notice" aria-label="官方有更新">
     <span role="status">官方有更新，你改的没有动。</span>
     <div>
       <Button kind="plain" size="small" disabled={!history?.news} onClick={() => view({ as: 'news' })}>看改了什么</Button>

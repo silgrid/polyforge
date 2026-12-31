@@ -122,9 +122,10 @@ EXTENDED_GLOB and starts a comment after whitespace.
 | is this machine healthy / diagnose / check the mapping / why won't the daemon start / 连不上 / 诊断 / 体检 / 检查映射 | `verbs/doctor.md` | CLI (config + aihub + daemon reads) |
 | validate a workflow lane / is this bundle valid / check the lanes / 校验车道 / 检查 bundle / 车道能不能加载 | `verbs/workflow.md` (`pf workflow validate`) | CLI |
 | try a workflow out / dry-run a workflow / 试跑工作流 / 这条工作流走得通吗 | `verbs/workflow.md` (`pf workflow trial`) | CLI |
-| write or edit a workflow / clone a workflow / edit a workflow copy / 编写或修改车道 / 克隆车道 / 编辑工作流副本 | `verbs/workflow.md`, then `skills/lane-authoring/SKILL.md` | host (edit copies under `<custom_dir>/_drafts/`; `pf workflow list` prints `custom_dir`) |
-| delete a workflow / update a built-in workflow / 删掉我的工作流 / 更新内置工作流 | `verbs/workflow.md` (工作流 page deletes custom lanes; built-ins are read-only and update with the host) | host page |
+| write or edit a workflow / duplicate a workflow / edit a workflow copy / 编写或修改车道 / 复制一份车道 / 编辑工作流副本 | `verbs/workflow.md`, then `skills/lane-authoring/SKILL.md` | host (edit copies under `<custom_dir>/_drafts/`; `pf workflow list` prints `custom_dir`) |
+| delete a workflow / update a built-in workflow / 删掉我的工作流 / 更新内置工作流 | `verbs/workflow.md` (工作流 page deletes custom lanes; built-ins can be edited into local versions, switched back to official, and notify on host updates) | host page |
 | run a workflow without a ticket / where is run_3 / stop it / let it go on / 开一个工作流 / 不建票跑一遍 note / run_3 跑到哪了 / 停住这次运行 / 接着跑 | `verbs/workflow.md` (`pf workflow start`, `status`, `stop`, `continue`); a lane that delivers code needs a ticket | daemon |
+| run an agent or workflow every morning / weekly / on a schedule / 每天早上跑一遍 / 每周定时跑 / 定时启动智能体 | `verbs/workflow.md` (At a set time; no CLI command — write the four fields for the user to turn on 「定时启动」 on the 「智能体」 page; do not edit the workflow or set an in-session timer) | host page |
 | what workflows does this host have / 有哪些工作流 / 装了哪些工作流 | `verbs/workflow.md` (`pf workflow`) | CLI |
 | install or upgrade / 装机或升级 | No verb: the Polyforge app installs a host, the host's own page offers its upgrade | app, host page |
 | register or bind a workspace / 登记工作空间、绑定项目 | Settings › Workspaces | host page |

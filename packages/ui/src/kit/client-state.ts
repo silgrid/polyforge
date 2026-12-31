@@ -6,7 +6,6 @@ import { defaultRecentDays, hideRules, recentDays } from './session-filter.ts';
 import { isThemeChoice } from './ui/theme.ts';
 import type { ThemeChoice } from './ui/theme.ts';
 import { pageFetch } from './requests/page-fetch.ts';
-import type { DashboardLens } from '@polyforge/contract';
 
 export type { ThemeChoice };
 
@@ -16,10 +15,16 @@ const saveDelayMs = 300;
 const maxExpandedPaths = 128;
 export const maxFileTabs = 10;
 
-export type DashboardTab = 'overview' | 'active' | 'pools' | 'agents' | 'projects' | 'models';
+export type DashboardTab = 'overview' | 'tickets' | 'tasks' | 'agents' | 'links';
+export type DashboardRange = 'today' | '7d' | '30d';
+export type DashboardScope = 'mine' | 'team';
+
 export const isDashboardTab = (value: unknown): value is DashboardTab =>
-  value === 'overview' || value === 'active' || value === 'pools' || value === 'agents' || value === 'projects' || value === 'models';
-export const isDashboardLens = (value: unknown): value is DashboardLens => value === 'ops' || value === 'mine';
+  value === 'overview' || value === 'tickets' || value === 'tasks' || value === 'agents' || value === 'links';
+export const isDashboardRange = (value: unknown): value is DashboardRange =>
+  value === 'today' || value === '7d' || value === '30d';
+export const isDashboardScope = (value: unknown): value is DashboardScope =>
+  value === 'mine' || value === 'team';
 
 export type SidePanelChoice = 'jobs' | 'queue' | 'messages' | 'files' | 'debug' | 'closed';
 export type FileTabs = { paths: readonly string[]; active: string };
@@ -43,7 +48,8 @@ export type ClientState = ShellPreferences & {
   skillsPanel?: SidePanelChoice;
   dashboardAihub?: string;
   dashboardTab?: DashboardTab;
-  dashboardLens?: DashboardLens;
+  dashboardRange?: DashboardRange;
+  dashboardScope?: DashboardScope;
   paneLayout?: unknown;
   dataWorkspace?: string;
   settingsPage?: string;
@@ -51,7 +57,6 @@ export type ClientState = ShellPreferences & {
   showFilteredSessions: boolean;
   sessionRecentDays: number;
   deletedWorkspacesFolded?: boolean;
-  polyforgeFolded?: boolean;
   abilitiesFolded?: boolean;
   agentsFolded?: boolean;
   fileTrees: readonly string[];
@@ -90,14 +95,14 @@ export function decodeClientState(raw: unknown): Partial<ClientState> {
   if (typeof saved.dataWorkspace === 'string' && saved.dataWorkspace.startsWith('/')) result.dataWorkspace = saved.dataWorkspace;
   if (typeof saved.dashboardAihub === 'string' && hubNamePattern.test(saved.dashboardAihub)) result.dashboardAihub = saved.dashboardAihub;
   if (isDashboardTab(saved.dashboardTab)) result.dashboardTab = saved.dashboardTab;
-  if (isDashboardLens(saved.dashboardLens)) result.dashboardLens = saved.dashboardLens;
+  if (isDashboardRange(saved.dashboardRange)) result.dashboardRange = saved.dashboardRange;
+  if (isDashboardScope(saved.dashboardScope)) result.dashboardScope = saved.dashboardScope;
   if (typeof saved.settingsPage === 'string' && /^[a-z]{1,32}$/.test(saved.settingsPage)) result.settingsPage = saved.settingsPage;
   const rules = strings(saved.sessionHideRules);
   if (rules) result.sessionHideRules = hideRules(rules);
   if (typeof saved.showFilteredSessions === 'boolean') result.showFilteredSessions = saved.showFilteredSessions;
   if (typeof saved.fileTreeHidden === 'boolean') result.fileTreeHidden = saved.fileTreeHidden;
   if (typeof saved.deletedWorkspacesFolded === 'boolean') result.deletedWorkspacesFolded = saved.deletedWorkspacesFolded;
-  if (typeof saved.polyforgeFolded === 'boolean') result.polyforgeFolded = saved.polyforgeFolded;
   if (typeof saved.abilitiesFolded === 'boolean') result.abilitiesFolded = saved.abilitiesFolded;
   if (typeof saved.agentsFolded === 'boolean') result.agentsFolded = saved.agentsFolded;
   const days = recentDays(saved.sessionRecentDays);

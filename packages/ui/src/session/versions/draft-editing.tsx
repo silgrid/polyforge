@@ -72,12 +72,13 @@ export function useDraftEditing<Draft extends { id: string; untouched?: true }, 
     }} />
     {error(name)}
   </>;
-  const longText = (name: Field, label: string, placeholder?: string) => <>
-    <textarea {...field(name, label)} className="pf-inline-input agents-prompt" placeholder={placeholder} onChange={event => {
-      texts.hold(draft, name, event.target.value);
-      clearTimeout(rest.current);
-      rest.current = setTimeout(() => void flush(), typingRest);
-    }} />
+  const longText = (name: Field, label: string, placeholder?: string, more?: { className?: string; rows?: number; maxLength?: number }) => <>
+    <textarea {...field(name, label)} className={more?.className ?? 'pf-inline-input agents-prompt'} rows={more?.rows} maxLength={more?.maxLength}
+      placeholder={placeholder} onChange={event => {
+        texts.hold(draft, name, event.target.value);
+        clearTimeout(rest.current);
+        rest.current = setTimeout(() => void flush(), typingRest);
+      }} />
     {error(name)}
   </>;
 

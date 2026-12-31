@@ -1,4 +1,4 @@
-import { LANE_TRIAL_FILE, laneOps, type CandidateHarness, type LaneOpenCopyInput, type Operation } from '@polyforge/contract';
+import { LANE_TRIAL_FILE, laneOps, type CandidateHarness, type LaneOpenCopyInput, type LaneSaveOptions, type Operation } from '@polyforge/contract';
 import { runTrial } from '@polyforge/execution';
 import { LaneError, type LaneErrorCode, type workflow } from '@polyforge/workflow/host';
 
@@ -65,12 +65,24 @@ export function parseLaneBody(row: Operation, body: unknown): LaneBody {
     return {};
   }
   if (row.method === 'POST' && row.path === '/api/lanes/copies/{id}/save') {
-    allowed(data, []);
-    return {};
+    allowed(data, ['overwrite']);
+    if (data.overwrite !== undefined && typeof data.overwrite !== 'boolean') {
+      throw new LaneRequestError('Expected overwrite');
+    }
+    return data.overwrite ? { overwrite: true } : {};
   }
   if (row.method === 'POST' && row.path === '/api/lanes/versions/start') {
     allowed(data, ['name', 'version']);
     return { name: text(data, 'name'), version: text(data, 'version') };
+  }
+  if (row.method === 'POST' && row.path === '/api/lanes/versions/use') {
+    allowed(data, ['name', 'version']);
+    const version = text(data, 'version', false);
+    return { name: text(data, 'name'), ...(version !== undefined ? { version } : {}) };
+  }
+  if (row.method === 'POST' && row.path === '/api/lanes/versions/keep') {
+    allowed(data, ['name']);
+    return { name: text(data, 'name') };
   }
   if (row.method === 'POST' && row.path === '/api/lanes/sessions') {
     allowed(data, ['id', 'harness']);
@@ -110,7 +122,7 @@ export async function laneAnswer(row: Operation, input: {
     case laneOps.discardCopy:
       await lanes.discardCopy(copyId);
       return { ok: true };
-    case laneOps.saveCopy: return await lanes.saveCopy(copyId);
+    case laneOps.saveCopy: return await lanes.saveCopy(copyId, payload() as LaneSaveOptions);
     case laneOps.versions: return { versions: await lanes.versions(name(query.get('name'))) };
     case laneOps.versionContent: {
       const version = query.get('version');
@@ -120,6 +132,15 @@ export async function laneAnswer(row: Operation, input: {
     case laneOps.startFromVersion: {
       const p = payload();
       return await lanes.startFromVersion(name(p.name), name(p.version));
+    }
+    case laneOps.useVersion: {
+      const p = payload();
+      return await lanes.useVersion(name(p.name), p.version === undefined ? undefined : name(p.version));
+    }
+    case laneOps.keepMine: {
+      const p = payload();
+      await lanes.keepMine(name(p.name));
+      return { ok: true };
     }
     case laneOps.trial: return await runTrial(await lanes.read(name(query.get('name'))));
     case laneOps.trialCopy: {

@@ -66,7 +66,7 @@
 .debug-resources-note[data-tone='warning'] { color: var(--amber); }
 .debug-resources-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
 .debug-tile { display: grid; gap: 4px; min-width: 0; }
-.debug-tile-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.debug-tile-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 8px; }
 .debug-tile-head h4 { margin: 0; font-size: 1em; font-weight: var(--pf-ui-bold); }
 .debug-tile-head > span { font-variant-numeric: tabular-nums; text-align: end; }
 .debug-tile-head > span[data-tone='warning'] { color: var(--amber); }
@@ -86,13 +86,13 @@
 .debug-ring { flex: none; width: 64px; height: 64px; }
 .debug-ring circle { fill: none; stroke-width: 6; }
 .debug-ring circle[data-kind='used'], .debug-legend [data-kind='used'] i { stroke: var(--blue); border-color: var(--blue); }
-.debug-ring circle[data-kind='cache'], .debug-legend [data-kind='cache'] i { stroke: var(--blue); stroke-opacity: .4; border-color: var(--blue); opacity: .55; }
+.debug-ring circle[data-kind='reclaimable'], .debug-legend [data-kind='reclaimable'] i { stroke: var(--blue); stroke-opacity: .4; border-color: var(--blue); opacity: .55; }
 .debug-ring circle[data-kind='free'], .debug-legend [data-kind='free'] i { stroke: var(--line-solid); border-color: var(--line-solid); }
 .debug-ring-row .debug-legend { display: grid; gap: 2px; }
 .debug-ring-row .debug-legend li { display: grid; grid-template-columns: 12px auto 1fr; gap: 6px; }
 .debug-ring-row .debug-legend i { width: 10px; height: 10px; border: 0; border-radius: var(--r4); background: currentColor; }
 .debug-ring-row .debug-legend [data-kind='used'] i { color: var(--blue); }
-.debug-ring-row .debug-legend [data-kind='cache'] i { color: var(--blue); opacity: .45; }
+.debug-ring-row .debug-legend [data-kind='reclaimable'] i { color: var(--blue); opacity: .45; }
 .debug-ring-row .debug-legend [data-kind='free'] i { color: var(--line-solid); opacity: 1; }
 .debug-ring-row .debug-legend span { color: var(--text); text-align: end; font-variant-numeric: tabular-nums; }
 .debug-disks { display: grid; gap: 6px; margin: 2px 0 0; padding: 0; list-style: none; }

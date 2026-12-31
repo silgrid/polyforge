@@ -933,6 +933,42 @@ INSERT INTO thread_comments(id, work_item_id, author, body, created_at) VALUES (
 	}
 }
 
+func TestDeployV0324SharedItemsSQL(t *testing.T) {
+	d := newChatWorld(t, "v0.3.23", "v0.3.24", realSQLOf(t, "v0.3.18", "upgrade.sql")+realSQLOf(t, "v0.3.19", "upgrade.sql")+
+		realSQLOf(t, "v0.3.20", "upgrade.sql")+realSQLOf(t, "v0.3.21", "upgrade.sql")+realSQLOf(t, "v0.3.22", "upgrade.sql")+
+		realSQLOf(t, "v0.3.23", "upgrade.sql")+`
+INSERT INTO thread_comments(id, work_item_id, author, body, created_at) VALUES ('cmt_1','wi_1','u1','first','2026-12-29T00:00:00Z');
+`)
+	env := d.env
+	d.env = append(append([]string{}, env...), "FAKE_BAD_IMG=polyforge/aihub:v0.3.24")
+	out, err := d.run("", "v0.3.24", "--confirm", "v0.3.24")
+	if exitCode(err) != 10 || !strings.Contains(out, "schema: rolled back by the rollback.sql of v0.3.24") {
+		t.Fatalf("want exit 10 and a schema rollback line, got %v\n%s", err, out)
+	}
+	if cols := dbTableCols(t, d.dbPath(), "shared_items"); len(cols) != 0 {
+		t.Errorf("the rollback left shared_items: %v", cols)
+	}
+	if cols := dbTableCols(t, d.dbPath(), "agent_starts"); len(cols) != 0 {
+		t.Errorf("the rollback left agent_starts: %v", cols)
+	}
+	if got := threadBodies(t, d.dbPath()); got != "first" {
+		t.Errorf("comments after the rollback: %q", got)
+	}
+	d.env = env
+	if out, err = d.run("", "v0.3.24", "--confirm", "v0.3.24"); err != nil || !strings.Contains(out, "upgrade SQL:    applied v0.3.24") {
+		t.Fatalf("the retry: %v\n%s", err, out)
+	}
+	if cols := dbTableCols(t, d.dbPath(), "shared_items"); !hasCol(cols, "kind") || !hasCol(cols, "hash") {
+		t.Errorf("shared_items columns after the deploy: %v", cols)
+	}
+	if cols := dbTableCols(t, d.dbPath(), "agent_starts"); !hasCol(cols, "agent_id") || !hasCol(cols, "recorded_at") {
+		t.Errorf("agent_starts columns after the deploy: %v", cols)
+	}
+	if got := threadBodies(t, d.dbPath()); got != "first" {
+		t.Errorf("comments after the deploy: %q", got)
+	}
+}
+
 // The newest dir the v0.3.0-rc.1 tag shipped: a later dir in the tree would be taken as the scenarios' own schema.
 const rc1SQLThrough = "v0.3.1"
 
