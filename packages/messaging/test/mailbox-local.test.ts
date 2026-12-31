@@ -72,6 +72,23 @@ test('ordinary mail uses user:owner@localhost apart from the formal owner decisi
   assert.equal(rows(state, 'user:owner@localhost').length > 0, true);
 });
 
+test('the owner replying to a task letter forwarded from an archived session gets an ordinary id', async t => {
+  const f = fixture(t, {
+    agent: id => id === idA ? { name: 'parent' } : id === idB ? { name: 'worker', startedBy: idA } : undefined,
+  });
+  f.admit = input => input.address === `session:${idB}`
+    ? { outcome: 'failed', reason: 'session-archived' }
+    : { outcome: 'accepted' };
+  const parent = f.service.local({ kind: 'agent', address: agentA });
+  await parent.send({ to: agentB, text: '看改动' });
+  const owner = f.service.local(user);
+  const [task] = await owner.inbox();
+  assert.equal(task?.task, 'own');
+  const reply = await owner.reply(task!.id, { text: '我来回' });
+  assert.doesNotMatch(reply.id, /^result:/);
+  assert.equal((await parent.inbox()).some(message => message.id === reply.id), true);
+});
+
 test('pending, delivered and failed state lines stay separate from read acknowledgement', async t => {
   const f = fixture(t);
   let mode: MailAdmitResult = { outcome: 'deferred', reason: 'busy' };

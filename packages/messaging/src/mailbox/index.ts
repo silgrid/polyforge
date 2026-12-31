@@ -711,7 +711,7 @@ export function createMailbox({ state, bus, projectOf, inProject, openedBy, agen
     if (invalidText(input.text)) throw new PfError('CORE-400', 'Invalid message text.');
     const at = input.at ?? new Date().toISOString();
     const asked = input.replyTo === undefined ? undefined : store.locate(input.replyTo, actor.address)?.message;
-    const replyingToTask = asked?.task !== undefined && canonical(asked.to) === actor.address;
+    const replyingToTask = actor.source === 'agent' && asked?.task !== undefined && canonical(asked.to) === actor.address;
     const id = input.inputId ?? (replyingToTask ? `result:${crypto.randomUUID()}` : crypto.randomUUID());
     if (!validInputId(id)) throw new PfError('CORE-400', 'Invalid input id.');
     const existing = store.locate(id, actor.address);

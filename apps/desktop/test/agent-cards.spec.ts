@@ -57,9 +57,10 @@ test('each session started has a card below the commands that did it: mark, name
 });
 
 test('a card keeps its latest conclusion after the session moves on, and hides it while the session runs again', async ({ page }) => {
-  const world = spawnWorld({ testing: 'done' }), now = Date.now();
-  world.sessions[0]!.context.push(letter('result:reply-1', tests, '手机宽度跑测试', '都过了。', 2),
-    { role: 'assistant', content: [{ type: 'text', text: '已回复。' }], timestamp: now - minute });
+  const world = spawnWorld({ testing: 'done' });
+  const now = Date.now();
+  world.sessions[0]!.context.push(letter('result:reply-1', tests, '手机宽度跑测试', '都过了。', 2));
+  world.sessions[0]!.context.push({ role: 'assistant', content: [{ type: 'text', text: '已回复。' }], timestamp: now - minute });
   world.lastMessageAt = { ...world.lastMessageAt, [tests]: now - 30_000 };
   await open(page, world);
   await fold(page).click();

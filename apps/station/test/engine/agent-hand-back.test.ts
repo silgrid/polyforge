@@ -50,8 +50,10 @@ test("what the user says to a started session is not handed back, and its own re
 
 test('a started session that replies to its task twice sends two result letters; parent can answer one, and other letters keep their ids', { timeout: 30_000 }, async t => {
   const { session, start, pf, latest, results, eventually } = await agentWorld(t);
-  const parent = await session(), other = await session('claude', '别的会话');
-  const id = await start(parent, '--agent', 'review', '--text', '看改动'), child = latest(id);
+  const parent = await session();
+  const other = await session('claude', '别的会话');
+  const id = await start(parent, '--agent', 'review', '--text', '看改动');
+  const child = latest(id);
   const task = /^\[local message id=(\S+)/.exec(child.prompts[0]!)![1]!;
   const receive = async (words: string) => {
     await eventually(() => assert.ok(latest(parent).prompts.some(text => text.includes(words))));
@@ -67,7 +69,8 @@ test('a started session that replies to its task twice sends two result letters;
   await receive('第一封结论');
   await receive('第二封结论');
   const idOf = (words: string) => /^\[local message id=(\S+)/.exec(latest(parent).prompts.find(text => text.includes(words))!)![1]!;
-  const firstId = idOf('第一封结论'), secondId = idOf('第二封结论');
+  const firstId = idOf('第一封结论');
+  const secondId = idOf('第二封结论');
   assert.match(first.stdout, new RegExp(`^sent ${firstId} `));
   assert.match(second.stdout, new RegExp(`^sent ${secondId} `));
   assert.match(firstId, /^result:/);
