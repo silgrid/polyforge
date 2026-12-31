@@ -29,7 +29,20 @@ const SPAN_DEFS = [
   { label: '2 天+', title: '用了 2 天以上', min: 48 * HOUR_MS, max: Number.POSITIVE_INFINITY },
 ] as const;
 
-export type TicketStateFilter = '' | 'done' | 'doing' | 'wait' | 'queued';
+export type TicketFocus = 'done' | 'doing' | 'waiting' | 'queued';
+export type TicketStateFilter = '' | TicketFocus;
+
+export const stateLabels: Readonly<Record<TicketFocus, string>> = {
+  done: '完成',
+  doing: '在做',
+  waiting: '等人',
+  queued: '排队',
+};
+
+export function parseTicketFocus(value: string | undefined): TicketFocus | undefined {
+  if (value === 'done' || value === 'doing' || value === 'waiting' || value === 'queued') return value;
+  return undefined;
+}
 
 export type TicketRow = DrawerTicketEntry & {
   effectiveAt: DashTicket['at'];
@@ -322,7 +335,7 @@ export function buildTicketsSummary(input: {
 
 export function filterTicketRows(summary: TicketsSummary, state: TicketStateFilter): TicketRow[] {
   if (state === 'doing') return sortRows(summary.doing);
-  if (state === 'wait') return sortRows(summary.waiting);
+  if (state === 'waiting') return sortRows(summary.waiting);
   if (state === 'queued') return sortRows(summary.queued);
   if (state === 'done') return sortRows(summary.done);
   return summary.listAll;

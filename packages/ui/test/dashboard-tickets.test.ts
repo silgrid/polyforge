@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { DashTicket, TicketsReply, TicketWork } from '@polyforge/contract';
 import type { DashboardFilter, DashboardWaitingAsk, HubOption, HubTicketsSlice } from '../src/workitem/dashboard/board.ts';
-import { buildTicketsSummary, filterTicketRows } from '../src/workitem/dashboard/pages/tickets-model.ts';
+import { buildTicketsSummary, filterTicketRows, parseTicketFocus } from '../src/workitem/dashboard/pages/tickets-model.ts';
 
 const HOUR = 60 * 60_000;
 const DAY = 24 * HOUR;
@@ -92,9 +92,15 @@ test('classifies ticket states, keeps doing separate from waiting, counts drafts
   assert.equal(freshRow.hasTrack, false);
   assert.equal(freshRow.stepText, '在做');
 
-  assert.deepEqual(filterTicketRows(summary, 'wait').map(row => row.ticket.id), ['t3']);
+  assert.deepEqual(filterTicketRows(summary, 'waiting').map(row => row.ticket.id), ['t3']);
   assert.deepEqual(filterTicketRows(summary, 'doing').map(row => row.ticket.id), ['t1', 't2']);
   assert.deepEqual(summary.mains.map(item => [item.title, item.tickets.length]), [['商城改版', 2], ['订单提速', 1]]);
+  assert.equal(parseTicketFocus('done'), 'done');
+  assert.equal(parseTicketFocus('doing'), 'doing');
+  assert.equal(parseTicketFocus('waiting'), 'waiting');
+  assert.equal(parseTicketFocus('queued'), 'queued');
+  assert.equal(parseTicketFocus('wait'), undefined);
+  assert.equal(parseTicketFocus(undefined), undefined);
 });
 
 test('marks unreachable and old hubs without dropping healthy hubs', () => {

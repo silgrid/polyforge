@@ -1,8 +1,11 @@
 // carries: packages/ui/src/workitem/dashboard/pages/Tickets.tsx, packages/ui/src/workitem/dashboard/pages/tickets-model.ts, packages/ui/src/workitem/dashboard/pages/tickets.css
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { buildSync } from 'esbuild';
 import type { DashTicket } from '@polyforge/contract';
-import { buildDashboardFixture, routeDashboardFixture, type DashboardFixture, type DashboardFixtureOptions } from './dashboard-fixture.ts';
+import { buildDashboardFixture, dashboardTicketsReply, dashboardWorkReply, routeDashboardFixture, type DashboardFixture, type DashboardFixtureOptions } from './dashboard-fixture.ts';
 
 const HOUR = 60 * 60_000;
 const FIXED_NOW = new Date(2026, 11, 31, 14, 6, 0, 0).getTime();
@@ -291,5 +294,133 @@ test('same-slug tickets on two AIHubs open their own hub, session-lane tickets s
   await expect(outDialog).toContainText('正文来自 out/wi_same');
   expect(requests.some(req => req.path === '/api/dashboard/ticket' && req.params.hub === 'team' && req.params.wi === 'wi_same')).toBe(true);
   expect(requests.some(req => req.path === '/api/dashboard/ticket' && req.params.hub === 'out' && req.params.wi === 'wi_same')).toBe(true);
+});
+
+const focusHarness = buildSync({
+  write: false,
+  bundle: true,
+  jsx: 'automatic',
+  loader: { '.css': 'empty' },
+  stdin: {
+    loader: 'tsx',
+    resolveDir: resolve('test'),
+    contents: `
+      import { useState } from 'react';
+      import { createRoot } from 'react-dom/client';
+      import { ChartTipProvider } from '../../../packages/ui/src/workitem/dashboard/charts/index.ts';
+      import { Tickets } from '../../../packages/ui/src/workitem/dashboard/pages/Tickets.tsx';
+
+      function Harness() {
+        const init = window.__ticketsInit;
+        const [focus, setFocus] = useState(init.focus);
+        const [clears, setClears] = useState(0);
+        const onClearFocus = () => {
+          setClears(n => n + 1);
+          setFocus(undefined);
+        };
+        return <ChartTipProvider>
+          <div className="board" style={{ height: '900px' }}>
+            <div className="board-main">
+              <div className="board-filters">
+                <button type="button" onClick={() => setFocus('done')}>跳到完成</button>
+                <span data-testid="clears">{clears}</span>
+                <span data-testid="focus-val">{focus ?? ''}</span>
+              </div>
+              <div className="board-scroll">
+                <div className="board-grid">
+                  <Tickets
+                    filter={init.filter}
+                    now={init.now}
+                    phone={false}
+                    hubs={init.hubs}
+                    reads={{
+                      runs: { reading: false, refresh: () => {} },
+                      agentRuns: { reading: false, refresh: () => {} },
+                      turns: { reading: false, refresh: () => {} },
+                      quota: { reading: false, refresh: () => {} },
+                      tasks: { reading: false, refresh: () => {} },
+                      links: { reading: false, refresh: () => {} },
+                      work: { value: init.work, reading: false, refresh: () => {} },
+                      team: { reading: false, refresh: () => {} },
+                      tickets: init.tickets.map(item => ({ ...item, reading: false, refresh: () => {} })),
+                    }}
+                    onClearAgent={() => {}}
+                    focus={focus}
+                    onClearFocus={onClearFocus}
+                    onNavigate={() => {}}
+                    onOpenDrawer={() => {}}
+                    onOpenSession={() => {}}
+                    onWrite={() => {}}
+                    openSettings={() => {}}
+                    renderSessionMark={() => null}
+                    waitingAsks={[]}
+                    waitingSessions={[]}
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
+        </ChartTipProvider>;
+      }
+
+      createRoot(document.getElementById('root')).render(<Harness />);
+    `,
+  },
+}).outputFiles[0]!.text;
+
+const focusHarnessCss = [
+  'src/renderer/tokens.css',
+  'src/renderer/style.css',
+  '../../packages/ui/src/kit/settings/inline.css',
+  '../../packages/ui/src/workitem/dashboard/dashboard.css',
+  '../../packages/ui/src/workitem/dashboard/charts/charts.css',
+  '../../packages/ui/src/workitem/dashboard/pages/tickets.css',
+].map(file => readFileSync(resolve(file), 'utf8')).join('\n');
+
+test('incoming focus filters the ticket list, scrolls to it, and clears focus when cleared or changed by the user', async ({ page }) => {
+  const fixture = buildDashboardFixture({ now: FIXED_NOW });
+  const { from, to } = rangeBounds('7d', FIXED_NOW);
+  const init = {
+    now: FIXED_NOW,
+    focus: 'waiting',
+    filter: { range: '7d', from, to, before: from - 7 * 24 * HOUR, beforeTo: to - 7 * 24 * HOUR, project: '', scope: 'mine' },
+    hubs: fixture.hubs.map(h => ({ profile: h.id, name: h.name, builtin: Boolean(h.builtin), projects: h.projects })),
+    work: dashboardWorkReply(fixture, { from, to }),
+    tickets: fixture.hubs.map(h => ({
+      profile: h.id,
+      name: h.name,
+      builtin: Boolean(h.builtin),
+      value: dashboardTicketsReply(fixture, { profile: h.id, from, to, scope: 'mine' }),
+    })),
+  };
+
+  await page.setContent(`<!doctype html><html><head><style>${focusHarnessCss}</style></head><body><div id="root"></div></body></html>`);
+  await page.evaluate(data => { (window as unknown as Record<string, unknown>).__ticketsInit = data; }, init);
+  await page.addScriptTag({ content: focusHarness });
+
+  const listCard = page.locator('section.tile[aria-label="票"]');
+  await expect(listCard.locator('.gt-row')).toHaveCount(1);
+  await expect(listCard.getByRole('button', { name: /结算页支持叠加优惠券/ })).toBeVisible();
+  await expect(listCard.locator('.picked')).toContainText('只看：等人');
+  await expect(page.getByTestId('clears')).toHaveText('0');
+  await expect.poll(() => page.locator('.board-scroll').evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+
+  await listCard.getByRole('button', { name: '清除筛选', exact: true }).click();
+  await expect(listCard.locator('.gt-row')).toHaveCount(7);
+  await expect(listCard.locator('.picked')).toHaveCount(0);
+  await expect(page.getByTestId('clears')).toHaveText('1');
+
+  await page.locator('.board-scroll').evaluate(el => { el.scrollTop = 0; });
+  await page.getByRole('button', { name: '跳到完成', exact: true }).click();
+  await expect(listCard.locator('.gt-row')).toHaveCount(1);
+  await expect(listCard.getByRole('button', { name: /收货地址改成分批加载/ })).toBeVisible();
+  await expect(listCard.locator('.picked')).toContainText('只看：完成');
+  await expect.poll(() => page.locator('.board-scroll').evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+
+  await listCard.getByRole('group', { name: '按状态筛' }).getByRole('button', { name: /^在做 / }).click();
+  await expect(page.getByTestId('clears')).toHaveText('2');
+  await expect(page.getByTestId('focus-val')).toHaveText('');
+  await expect(listCard.locator('.gt-row')).toHaveCount(3);
+  await expect(listCard.locator('.picked')).toContainText('只看：在做');
 });
 

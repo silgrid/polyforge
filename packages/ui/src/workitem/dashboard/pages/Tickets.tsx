@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
-import type { CSSProperties } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { CSSProperties, RefObject } from 'react';
 import { dayText, formatDuration } from '@polyforge/ui/kit/browser';
 import { Button, Loading, Pager } from '@polyforge/ui/kit/components';
 import type { DashboardPageProps, DrawerContent } from '../board.ts';
@@ -19,8 +19,11 @@ import {
   buildTicketsSummary,
   everyWord,
   filterTicketRows,
+  parseTicketFocus,
   rangeWord,
+  stateLabels,
   type HubProblem,
+  type TicketFocus,
   type TicketRow,
   type TicketStateFilter,
   type TicketsSummary,
@@ -111,6 +114,7 @@ function FlowCard({
 }
 
 function TicketListCard({
+  cardRef,
   summary,
   stateFilter,
   listPage,
@@ -119,6 +123,7 @@ function TicketListCard({
   onTurnPage,
   onOpenDrawer,
 }: {
+  cardRef: RefObject<HTMLElement | null>;
   summary: TicketsSummary;
   stateFilter: TicketStateFilter;
   listPage: number;
@@ -133,15 +138,21 @@ function TicketListCard({
   const tabs: [TicketStateFilter, string][] = [
     ['', `全部 ${summary.listAll.length}`],
     ['doing', `在做 ${summary.doing.length}`],
-    ['wait', `等人 ${summary.waiting.length}`],
+    ['waiting', `等人 ${summary.waiting.length}`],
     ['queued', `排队 ${summary.queued.length}`],
     ['done', `完成 ${summary.done.length}`],
   ];
 
-  return <section className="tile" style={{ '--cols': 12 } as CSSProperties} data-kind="rows" aria-label="票">
+  return <section ref={cardRef} className="tile" style={{ '--cols': 12 } as CSSProperties} data-kind="rows" aria-label="票">
     <header>
       <h2>票</h2>
       <small>{shown.length} 张</small>
+      {stateFilter && <span className="tile-side">
+        <span className="picked">
+          只看：{stateLabels[stateFilter]}
+          <button type="button" aria-label="清除筛选" onClick={() => onSelectState('')}>×</button>
+        </span>
+      </span>}
     </header>
     <div className="tile-body">
       <div className="filters-in">
@@ -214,27 +225,33 @@ function TicketListCard({
 }
 
 export function Tickets({ filter, now, hubs, reads, waitingAsks, focus, onClearFocus, onOpenDrawer }: DashboardPageProps) {
-  const [stateFilter, setStateFilter] = useState<TicketStateFilter>('');
+  const incomingFocus = parseTicketFocus(focus);
+  const [stateFilter, setStateFilter] = useState<TicketStateFilter>(() => incomingFocus ?? '');
   const [listPage, setListPage] = useState(0);
-
-  useEffect(() => {
-    if (!focus) return;
-    const next = focus === 'waiting' ? 'wait' : focus;
-    if (next === 'done' || next === 'doing' || next === 'wait' || next === 'queued') {
-      setStateFilter(next);
-      setListPage(0);
-    }
-    onClearFocus();
-  }, [focus, onClearFocus]);
-
-  useEffect(() => {
-    setListPage(0);
-  }, [filter.range, filter.project, filter.scope, filter.hub]);
+  const listRef = useRef<HTMLElement>(null);
+  const scrolledFocus = useRef<TicketFocus>(undefined);
 
   const summary = useMemo(
     () => buildTicketsSummary({ filter, now, hubs, reads, waitingAsks }),
     [filter, now, hubs, reads, waitingAsks],
   );
+
+  useEffect(() => {
+    if (!incomingFocus) {
+      scrolledFocus.current = undefined;
+      return;
+    }
+    setStateFilter(incomingFocus);
+    setListPage(0);
+    if (!summary.loading && listRef.current && scrolledFocus.current !== incomingFocus) {
+      scrolledFocus.current = incomingFocus;
+      listRef.current.scrollIntoView({ block: 'start' });
+    }
+  }, [incomingFocus, summary.loading]);
+
+  useEffect(() => {
+    setListPage(0);
+  }, [filter.range, filter.project, filter.scope, filter.hub]);
 
   if (summary.loading) {
     return <section className="tile" style={{ '--cols': 12 } as CSSProperties} aria-label="工单">
@@ -265,13 +282,14 @@ export function Tickets({ filter, now, hubs, reads, waitingAsks, focus, onClearF
   const pickState = (next: TicketStateFilter, toggle = false) => {
     setStateFilter(current => toggle && current === next ? '' : next);
     setListPage(0);
+    if (focus !== undefined) onClearFocus();
   };
 
   const shareTotal = Math.max(1, summary.stateAll.length);
   const shareItems: ShareBarItem[] = [
     { key: 'done', label: '完成', count: summary.done.length, tone: 'done' as const },
     { key: 'doing', label: '在做', count: summary.doing.length, tone: 'doing' as const },
-    { key: 'wait', label: '等人', count: summary.waiting.length, tone: 'wait' as const },
+    { key: 'waiting', label: '等人', count: summary.waiting.length, tone: 'wait' as const },
     { key: 'queued', label: '排队', count: summary.queued.length, tone: 'queued' as const },
   ].map(item => ({
     ...item,
@@ -374,6 +392,7 @@ export function Tickets({ filter, now, hubs, reads, waitingAsks, focus, onClearF
     </section>
 
     <TicketListCard
+      cardRef={listRef}
       summary={summary}
       stateFilter={stateFilter}
       listPage={listPage}
