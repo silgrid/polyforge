@@ -74,7 +74,7 @@ gate_cleanup() {
   if [[ -f $out/flaky.tsv ]]; then
     if [[ -d $out/g8/verify ]]; then
       find "$out/g8/verify" -mindepth 1 -maxdepth 2 -type d \
-        \( -name '*-vite' -o -name '*-vite-cache' -o -name '*-vite-[0-9]*' \) \
+        \( -name '*-vite' -o -name '*-vite-cache*' -o -name '*-vite-[0-9]*' \) \
         -prune -exec rm -rf -- {} +
     fi
   else

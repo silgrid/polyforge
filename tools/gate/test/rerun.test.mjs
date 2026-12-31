@@ -202,7 +202,8 @@ test('a passing gate drops heavy copies and Vite caches, keeping flaky evidence,
     'rerun-results',
   ];
   const viteCaches = [
-    'g8/verify/test-results/ui-vite-cache',
+    'g8/verify/test-results/boot-fatal-vite-cache',
+    'g8/verify/test-results/ui-vite-cache-12',
     'g8/verify/test-results/settings-place-vite',
     'g8/verify/test-results/mobile-settings-vite-0',
   ];
