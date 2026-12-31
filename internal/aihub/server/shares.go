@@ -1,9 +1,6 @@
 package server
 
 import (
-	"bytes"
-	"encoding/json"
-	"io"
 	"net/http"
 
 	"github.com/silgrid/polyforge/internal/aihub/core"
@@ -17,22 +14,6 @@ func (s *Server) shareRoutes(m *http.ServeMux) {
 	m.HandleFunc("GET /api/v1/shares/{kind}/{user}/{item}", s.auth(s.hGetShare))
 	m.HandleFunc("PUT /api/v1/shares/{kind}/{item}", s.auth(s.hPutShare))
 	m.HandleFunc("DELETE /api/v1/shares/{kind}/{user}/{item}", s.auth(s.hDeleteShare))
-}
-
-func decodeShareBody(r *http.Request, v any) error {
-	raw, err := io.ReadAll(io.LimitReader(r.Body, shareBodyMax+1))
-	if err != nil {
-		return core.Fail(api.ErrCoreBadInput, "", "read body: %v", err)
-	}
-	if len(raw) > shareBodyMax {
-		return core.Fail(api.ErrCoreTooLarge, "", "request body exceeds %d bytes", shareBodyMax)
-	}
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(v); err != nil {
-		return core.Fail(api.ErrCoreBadInput, "", "invalid body: %v", err)
-	}
-	return nil
 }
 
 func (s *Server) hListShares(w http.ResponseWriter, r *http.Request, idn *identity) error {
@@ -63,10 +44,10 @@ func (s *Server) hPutShare(w http.ResponseWriter, r *http.Request, idn *identity
 		return core.Fail(api.ErrAuthForbidden, "", "api key is scoped to one project; sharing requires an unscoped api key")
 	}
 	var req api.ShareRequest
-	if err := decodeShareBody(r, &req); err != nil {
+	if err := decodeBodyWithin(r, shareBodyMax, &req); err != nil {
 		return err
 	}
-	item, err := s.Shares.Put(idn.UserID, idn.Role == "admin", r.PathValue("kind"), r.PathValue("item"), req)
+	item, err := s.Shares.Put(idn.UserID, r.PathValue("kind"), r.PathValue("item"), req)
 	if err != nil {
 		return err
 	}

@@ -8,11 +8,13 @@ import {
   installedAs,
   isShareKind,
   onlineMark,
+  type ShareKind,
   type ShareMark,
   type ShareOrigin,
   type ShareRow,
 } from '../src/shares.ts';
 import { repoRoot } from '../scripts/gen-contract.ts';
+import type { SharedItem } from '../src/contract/gen/api.ts';
 
 function row(overrides: Partial<ShareRow> = {}): ShareRow {
   return {
@@ -48,41 +50,49 @@ function origin(overrides: Partial<ShareOrigin> = {}): ShareOrigin {
 test('share content limit matches Go api constant', () => {
   const go = readFileSync(join(repoRoot, 'internal/common/api/shares.go'), 'utf8');
   assert.match(go, new RegExp(`ShareContentMaxBytes\\s*=\\s*${SHARE_CONTENT_MAX_BYTES >> 20} << 20`));
+  const sample: ShareRow = row();
+  const asApi: SharedItem & { hub: string; kind: ShareKind } = sample;
+  const back: ShareRow = asApi;
+  assert.equal(back.hub, 'team');
+});
+
+test('isShareKind accepts only agent, skill and workflow', () => {
   assert.equal(isShareKind('agent'), true);
   assert.equal(isShareKind('skill'), true);
   assert.equal(isShareKind('workflow'), true);
   assert.equal(isShareKind('other'), false);
+  assert.equal(isShareKind(null), false);
 });
 
-test('installedAs matches by hub, user and item across two hubs', () => {
+test('installedAs matches by kind, hub, user and item across two hubs', () => {
   const items = [
     { id: 'local-1', origin: origin({ hub: 'team', user: 'usr_a', item: 'coder' }) },
     { id: 'local-2' },
   ];
-  assert.equal(installedAs(row(), items)?.id, 'local-1');
-  assert.equal(installedAs(row({ hub: 'other' }), items), undefined);
-  assert.equal(installedAs(row({ user_id: 'usr_b' }), items), undefined);
-  assert.equal(installedAs(row({ item: 'reviewer' }), items), undefined);
+  assert.equal(installedAs('agent', row(), items)?.id, 'local-1');
+  assert.equal(installedAs('agent', row({ hub: 'other' }), items), undefined);
+  assert.equal(installedAs('agent', row({ user_id: 'usr_b' }), items), undefined);
+  assert.equal(installedAs('agent', row({ item: 'reviewer' }), items), undefined);
 });
 
 test('hasNews detects newer hash and skips same, seen, withdrawn and self-published hashes', () => {
   const base = origin({ hash: 'h1' });
   const newer = row({ hash: 'h2', version: '20261231.2' });
 
-  assert.equal(hasNews(undefined, [newer]), undefined);
-  assert.equal(hasNews(base, [row({ hash: 'h1' })]), undefined);
-  assert.equal(hasNews(base, []), undefined);
-  assert.equal(hasNews(base, [newer]), newer);
-  assert.equal(hasNews({ ...base, seen: 'h2' }, [newer]), undefined);
-  assert.equal(hasNews({ ...base, seen: 'h2' }, [row({ hash: 'h3' })])?.hash, 'h3');
+  assert.equal(hasNews('agent', undefined, [newer]), undefined);
+  assert.equal(hasNews('agent', base, [row({ hash: 'h1' })]), undefined);
+  assert.equal(hasNews('agent', base, []), undefined);
+  assert.equal(hasNews('agent', base, [newer]), newer);
+  assert.equal(hasNews('agent', { ...base, seen: 'h2' }, [newer]), undefined);
+  assert.equal(hasNews('agent', { ...base, seen: 'h2' }, [row({ hash: 'h3' })])?.hash, 'h3');
 
   const selfMarks: ShareMark[] = [{ hub: 'team', hash: 'h2' }];
-  assert.equal(hasNews(base, [newer], selfMarks), undefined);
-  assert.equal(hasNews(base, [row({ hash: 'h3' })], selfMarks)?.hash, 'h3');
-  assert.equal(hasNews(base, [newer], [{ hub: 'other', hash: 'h2' }]), newer);
+  assert.equal(hasNews('agent', base, [newer], selfMarks), undefined);
+  assert.equal(hasNews('agent', base, [row({ hash: 'h3' })], selfMarks)?.hash, 'h3');
+  assert.equal(hasNews('agent', base, [newer], [{ hub: 'other', hash: 'h2' }]), newer);
 });
 
-test('onlineMark matches only live rows published by me for this item across hubs', () => {
+test('onlineMark matches only live rows published by me for this kind and item across hubs', () => {
   const marks: ShareMark[] = [
     { hub: 'team', hash: 'h1' },
     { hub: 'team', hash: 'h1' },
@@ -97,10 +107,25 @@ test('onlineMark matches only live rows published by me for this item across hub
     row({ hub: 'old-hub', item: 'coder', hash: 'h9', mine: true }),
   ];
 
-  const live = onlineMark(marks, 'coder', rows);
+  const live = onlineMark('agent', marks, 'coder', rows);
   assert.deepEqual(
     live.map(r => `${r.hub}:${r.hash}`),
     ['team:h1', 'lab:h2'],
   );
-  assert.deepEqual(onlineMark(undefined, 'coder', rows), []);
+  assert.deepEqual(onlineMark('agent', undefined, 'coder', rows), []);
+});
+
+test('same-name skill and workflow are not confused by installedAs, hasNews or onlineMark', () => {
+  const skillOrigin = origin({ item: 'release', hash: 'h1' });
+  const skills = [{ id: 'release', origin: skillOrigin }];
+  const workflowRow = row({ kind: 'workflow', item: 'release', hash: 'h2', mine: true });
+  const skillRow = row({ kind: 'skill', item: 'release', hash: 'h1', mine: true });
+  const marks: ShareMark[] = [{ hub: 'team', hash: 'h2' }];
+
+  assert.equal(installedAs('skill', workflowRow, skills), undefined);
+  assert.equal(installedAs('skill', skillRow, skills)?.id, 'release');
+  assert.equal(hasNews('skill', skillOrigin, [workflowRow]), undefined);
+  assert.equal(hasNews('skill', skillOrigin, [workflowRow, skillRow]), undefined);
+  assert.deepEqual(onlineMark('skill', marks, 'release', [workflowRow]), []);
+  assert.equal(onlineMark('workflow', marks, 'release', [workflowRow]).length, 1);
 });

@@ -14,6 +14,9 @@ import (
 
 const shareTimeFormat = "2006-01-02T15:04:05.000000000Z"
 
+const shareSelect = `SELECT s.kind, s.user_id, u.display_name, s.item, s.name, s.note, s.version, s.hash, s.shared_at`
+const shareFrom = ` FROM shared_items s JOIN users u ON u.id = s.user_id`
+
 type SharedManager struct{ db *DB }
 
 func NewSharedManager(db *DB) *SharedManager { return &SharedManager{db: db} }
@@ -28,9 +31,6 @@ func validShareKind(kind string) error {
 }
 
 func validShareItem(item string) error {
-	if !utf8.ValidString(item) {
-		return Fail(api.ErrCoreBadInput, "", "item is not valid UTF-8")
-	}
 	if strings.TrimSpace(item) == "" {
 		return Fail(api.ErrCoreBadInput, "", "item is required")
 	}
@@ -45,23 +45,12 @@ func validShareItem(item string) error {
 	return nil
 }
 
-func validShareField(field, value string, maxBytes int, required, allowNewline bool) error {
-	if !utf8.ValidString(value) {
-		return Fail(api.ErrCoreBadInput, "", "%s is not valid UTF-8", field)
-	}
+func validShareField(field, value string, maxBytes int, required bool) error {
 	if required && strings.TrimSpace(value) == "" {
 		return Fail(api.ErrCoreBadInput, "", "%s is required", field)
 	}
 	if len(value) > maxBytes {
 		return Fail(api.ErrCoreBadInput, "", "%s is %d bytes; the bound is %d", field, len(value), maxBytes)
-	}
-	if strings.IndexFunc(value, func(r rune) bool {
-		if allowNewline && (r == '\n' || r == '\r' || r == '\t') {
-			return false
-		}
-		return unicode.IsControl(r)
-	}) >= 0 {
-		return Fail(api.ErrCoreBadInput, "", "%s holds a control character", field)
 	}
 	if pat, hit := secretpat.Scan(value); hit {
 		return FailExtra(api.ErrCoreSecret, "", map[string]string{"pattern": pat},
@@ -71,9 +60,6 @@ func validShareField(field, value string, maxBytes int, required, allowNewline b
 }
 
 func validShareContent(content string) error {
-	if !utf8.ValidString(content) {
-		return Fail(api.ErrCoreBadInput, "", "content is not valid UTF-8")
-	}
 	if content == "" {
 		return Fail(api.ErrCoreBadInput, "", "content is required")
 	}
@@ -87,6 +73,15 @@ func validShareContent(content string) error {
 	return nil
 }
 
+func scanShare(row interface{ Scan(...any) error }, withContent bool) (api.SharedItem, error) {
+	var item api.SharedItem
+	dest := []any{&item.Kind, &item.UserID, &item.UserName, &item.Item, &item.Name, &item.Note, &item.Version, &item.Hash, &item.SharedAt}
+	if withContent {
+		dest = append(dest, &item.Content)
+	}
+	return item, row.Scan(dest...)
+}
+
 func shareRights(item *api.SharedItem, callerID string, isAdmin, scoped bool) {
 	item.Mine = item.UserID == callerID
 	item.Removable = !scoped && (item.Mine || isAdmin)
@@ -98,9 +93,7 @@ func (m *SharedManager) List(callerID string, isAdmin, scoped bool, kind string)
 			return nil, err
 		}
 	}
-	rows, err := m.db.Query(`SELECT s.kind, s.user_id, u.display_name, s.item, s.name, s.note, s.version, s.hash, s.shared_at
-		FROM shared_items s
-		JOIN users u ON u.id = s.user_id
+	rows, err := m.db.Query(shareSelect+shareFrom+`
 		WHERE (?1 = '' OR s.kind = ?1)
 		ORDER BY s.shared_at DESC, s.kind ASC, s.user_id ASC, s.item ASC`, kind)
 	if err != nil {
@@ -109,8 +102,8 @@ func (m *SharedManager) List(callerID string, isAdmin, scoped bool, kind string)
 	defer rows.Close()
 	out := []api.SharedItem{}
 	for rows.Next() {
-		var row api.SharedItem
-		if err := rows.Scan(&row.Kind, &row.UserID, &row.UserName, &row.Item, &row.Name, &row.Note, &row.Version, &row.Hash, &row.SharedAt); err != nil {
+		row, err := scanShare(rows, false)
+		if err != nil {
 			return nil, err
 		}
 		shareRights(&row, callerID, isAdmin, scoped)
@@ -119,16 +112,12 @@ func (m *SharedManager) List(callerID string, isAdmin, scoped bool, kind string)
 	return out, rows.Err()
 }
 
-func (m *SharedManager) Get(callerID string, isAdmin, scoped bool, kind, userID, item string) (*api.SharedItem, error) {
-	if err := validShareKind(kind); err != nil {
-		return nil, err
+func (m *SharedManager) readRow(callerID string, isAdmin, scoped, withContent bool, kind, userID, item string) (*api.SharedItem, error) {
+	cols := shareSelect
+	if withContent {
+		cols += `, s.content`
 	}
-	var row api.SharedItem
-	err := m.db.QueryRow(`SELECT s.kind, s.user_id, u.display_name, s.item, s.name, s.note, s.version, s.hash, s.shared_at, s.content
-		FROM shared_items s
-		JOIN users u ON u.id = s.user_id
-		WHERE s.kind=?1 AND s.user_id=?2 AND s.item=?3`, kind, userID, item).
-		Scan(&row.Kind, &row.UserID, &row.UserName, &row.Item, &row.Name, &row.Note, &row.Version, &row.Hash, &row.SharedAt, &row.Content)
+	row, err := scanShare(m.db.QueryRow(cols+shareFrom+` WHERE s.kind=?1 AND s.user_id=?2 AND s.item=?3`, kind, userID, item), withContent)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, Fail(api.ErrCoreNotFound, "", "shared %s %q", kind, item)
 	}
@@ -139,20 +128,27 @@ func (m *SharedManager) Get(callerID string, isAdmin, scoped bool, kind, userID,
 	return &row, nil
 }
 
-func (m *SharedManager) Put(callerID string, isAdmin bool, kind, item string, req api.ShareRequest) (*api.SharedItem, error) {
+func (m *SharedManager) Get(callerID string, isAdmin, scoped bool, kind, userID, item string) (*api.SharedItem, error) {
+	if err := validShareKind(kind); err != nil {
+		return nil, err
+	}
+	return m.readRow(callerID, isAdmin, scoped, true, kind, userID, item)
+}
+
+func (m *SharedManager) Put(callerID, kind, item string, req api.ShareRequest) (*api.SharedItem, error) {
 	if err := validShareKind(kind); err != nil {
 		return nil, err
 	}
 	if err := validShareItem(item); err != nil {
 		return nil, err
 	}
-	if err := validShareField("name", req.Name, api.ShareNameMaxBytes, true, false); err != nil {
+	if err := validShareField("name", req.Name, api.ShareNameMaxBytes, true); err != nil {
 		return nil, err
 	}
-	if err := validShareField("note", req.Note, api.ShareNoteMaxBytes, false, true); err != nil {
+	if err := validShareField("note", req.Note, api.ShareNoteMaxBytes, false); err != nil {
 		return nil, err
 	}
-	if err := validShareField("version", req.Version, api.ShareVersionMaxBytes, true, false); err != nil {
+	if err := validShareField("version", req.Version, api.ShareVersionMaxBytes, true); err != nil {
 		return nil, err
 	}
 	if err := validShareContent(req.Content); err != nil {
@@ -174,18 +170,7 @@ func (m *SharedManager) Put(callerID string, isAdmin bool, kind, item string, re
 	if err != nil {
 		return nil, err
 	}
-
-	var row api.SharedItem
-	err = m.db.QueryRow(`SELECT s.kind, s.user_id, u.display_name, s.item, s.name, s.note, s.version, s.hash, s.shared_at
-		FROM shared_items s
-		JOIN users u ON u.id = s.user_id
-		WHERE s.kind=?1 AND s.user_id=?2 AND s.item=?3`, kind, callerID, item).
-		Scan(&row.Kind, &row.UserID, &row.UserName, &row.Item, &row.Name, &row.Note, &row.Version, &row.Hash, &row.SharedAt)
-	if err != nil {
-		return nil, err
-	}
-	shareRights(&row, callerID, isAdmin, false)
-	return &row, nil
+	return m.readRow(callerID, false, false, false, kind, callerID, item)
 }
 
 func (m *SharedManager) Delete(kind, userID, item string) error {

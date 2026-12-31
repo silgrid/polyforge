@@ -6,7 +6,7 @@ export type ShareKind = (typeof shareKinds)[number];
 export const SHARE_CONTENT_MAX_BYTES = 1 << 20;
 
 export const isShareKind = (value: unknown): value is ShareKind =>
-  value === 'agent' || value === 'skill' || value === 'workflow';
+  shareKinds.includes(value as ShareKind);
 
 export type SharedAgentContent = {
   note: string;
@@ -22,12 +22,6 @@ export type SharedSkillContent = {
 
 export type SharedWorkflowContent = {
   files: LaneFiles;
-};
-
-export type SharedContentByKind = {
-  agent: SharedAgentContent;
-  skill: SharedSkillContent;
-  workflow: SharedWorkflowContent;
 };
 
 export type ShareOrigin = {
@@ -81,9 +75,11 @@ export type ShareAction =
   | { action: 'keep'; kind: ShareKind; id: string; hash: string };
 
 export function installedAs<T extends { origin?: ShareOrigin }>(
-  row: Pick<ShareRow, 'hub' | 'user_id' | 'item'>,
+  kind: ShareKind,
+  row: Pick<ShareRow, 'hub' | 'kind' | 'user_id' | 'item'>,
   items: readonly T[],
 ): T | undefined {
+  if (row.kind !== kind) return undefined;
   return items.find(
     item =>
       item.origin?.hub === row.hub &&
@@ -93,6 +89,7 @@ export function installedAs<T extends { origin?: ShareOrigin }>(
 }
 
 export function hasNews(
+  kind: ShareKind,
   origin: ShareOrigin | undefined,
   rows: readonly ShareRow[],
   shared?: readonly ShareMark[],
@@ -100,6 +97,7 @@ export function hasNews(
   if (!origin) return undefined;
   const row = rows.find(
     entry =>
+      entry.kind === kind &&
       entry.hub === origin.hub &&
       entry.user_id === origin.user &&
       entry.item === origin.item,
@@ -112,6 +110,7 @@ export function hasNews(
 }
 
 export function onlineMark(
+  kind: ShareKind,
   marks: readonly ShareMark[] | undefined,
   id: string,
   rows: readonly ShareRow[],
@@ -120,6 +119,7 @@ export function onlineMark(
   return rows.filter(
     row =>
       row.mine &&
+      row.kind === kind &&
       row.item === id &&
       marks.some(mark => mark.hub === row.hub && mark.hash === row.hash),
   );
