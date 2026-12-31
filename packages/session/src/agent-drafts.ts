@@ -185,11 +185,14 @@ export function createAgentDrafts<Principal>({ state, agents, store, start, arch
     if ('prompt' in edited) return put(id, files.prompt, edited.prompt);
     const { id: _id, prompt: _prompt, fresh: _fresh, untouched: _untouched, moved: _moved, problem, ...settings } = draftOf(id);
     if (problem) throw unreadable(problem);
+    if ('picks' in edited) {
+      const { models: _models, access: _access, ...rest } = settings;
+      putSettings(id, { ...rest, ...edited.picks });
+    } else {
+      const { openings, ...one } = record(change)!;
+      putSettings(id, settingsOf({ ...settings, ...one, openings: { ...settings.openings, ...record(openings) } }));
+    }
     followSettingsInUse(id);
-    const { openings, ...one } = record(change)!;
-    if (!('picks' in edited)) return putSettings(id, settingsOf({ ...settings, ...one, openings: { ...settings.openings, ...record(openings) } }));
-    const { models: _models, access: _access, ...rest } = settings;
-    putSettings(id, { ...rest, ...edited.picks });
   }
 
   const chats = (id: string) => [...store.sessions.values()].filter(session => session.cwd === home(id) && editsAgent(session));
