@@ -111,7 +111,7 @@ export function useComposerMenus({ transport, connectionKey, sessionId, draft, i
   const marked = active.token === token ? options.findIndex(option => option.key === active.key) : -1;
   const current = Math.max(0, marked);
   const localReady = !mention || (!sessions.local.loading && !sessions.agents.loading);
-  const first = kind === 'at' && marked < 0 && localReady ? options[0]?.key : undefined;
+  const first = kind === 'at' && marked < 0 && (at?.query || localReady) ? options[0]?.key : undefined;
   useEffect(() => {
     if (first !== undefined) setActive({ token: token!, key: first });
   }, [first, token]);
