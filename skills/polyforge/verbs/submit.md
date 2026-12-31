@@ -31,7 +31,8 @@ first (`pf file review`, below). A `parked` one is continued with
 `pf answer`, never here.
 
 Submitting counts as the owner's confirmation: run it only when the owner
-has said to run this ticket (`skills/ticket-talk/SKILL.md`, step 6). Add
+has said to run this ticket (the `ticket-talk` skill). A ticket a session
+filed is AI-started and needs `--approve`; the owner's own does not. Add
 `--approve` only to a ticket that needs approval — one a session or the
 butler filed; it is refused when the caller is not a maintainer or an admin.
 The page's 「确认并开跑」 is the same operation. A ticket that already ran is past
@@ -120,8 +121,20 @@ draft through.
 
 Every ticket on a lane that requires acceptance is reviewed in the session
 before the owner is asked to run it; the station starts no analysis or review
-of its own. The steps, the reviewer's checklist and the conclusion's format
-are `skills/ticket-talk/SKILL.md`, step 5. The verb records the outcome:
+of its own. Who reviews, the reviewer's checklist and the follow-up review are
+in the `ticket-talk` skill. The conclusion is written to a file; its format is
+fixed. 里面不能有一级、二级标题（`#`、`##`），有就会被拒：
+
+```text
+结论：通过｜改后通过｜退回
+审查方式：智能体｜子代理｜会话自查
+- <问题>；<文件和行>；<怎么改>
+```
+
+「通过」后票变成「等你确认」（`needs_owner`）；「改后通过」「退回」留在草稿，页面上能看到要改的点。
+命令先做检查，缺什么就逐条报出来，票不变；补好正文，再运行同一条命令。
+
+The verb records the outcome:
 
 ```
 pf file review <id> --content <text|@file|->      # the review's conclusion
@@ -132,7 +145,7 @@ pf file review <id> --skip '<the owner's words>'  # the owner said: no review
   body and status as they were: the three brief lines (做什么 / 为什么 /
   做完后) at the top of the body; the lane installed on this host and its
   `fits` met; every criterion under `## Acceptance` / `## 验收` naming its
-  command and expected result (`proof:` and `expect:`) or marked `人工核对`;
+  command and expected result (`proof:` and `expect:`) or marked `[人工核对: <步骤>]`;
   item 1 of `## 分析` readable (the format below); no failed or canceled
   blocker. Fix the body and run the same command again.
 - **Then it writes** the ticket's components and whether the change is
@@ -158,9 +171,9 @@ pf file review <id> --skip '<the owner's words>'  # the owner said: no review
   from what it read; each item is its own subsection headed `### <n>. <标题>`.
   Read mechanically: item 1 (the review) and item 4's last line (the edges):
   1. 改动范围：改哪些文件和模块，末尾三种行，各自单独成行、不加列表符号、不加反引号：
-     - `组件：N 个（<仓库>:<组件>、…）`，名字取自该仓库 `.polyforge/verify-scope.conf` 的 `component=`；没碰到任何组件写 `组件：0 个`；测试和说明文档不单独算，只登记要改的产品代码的组件（整张票只改它们时，登记它们所测、所说明的那块的）；说明文档指 README、docs 这类只给人读的，技能、车道说明、配置和脚本照常登记；
+     - `组件：N 个（<仓库>:<组件>、…）`，名字取自该仓库 `.polyforge/verify-scope.conf` 的 `component=`；写错不会报错，漏了，同时改一处的票会撞车；多登记，不相干的票会互相等。只按要改的产品代码登记，先读 `component=` 上方的注释，仓库自己的规则优先。没碰到任何组件写 `组件：0 个`；测试和说明文档不单独算，只登记要改的产品代码的组件（整张票只改它们时，登记它们所测、所说明的那块的）；说明文档指 README、docs 这类只给人读的，技能、车道说明、配置和脚本照常登记；
      - `底层：是（<理由>）` 或 `底层：否（<理由>）`，改别的改动所依赖的共享接口、状态名、线协议或存储 schema 时为「是」；
-     - `涉及路径：<仓库>:<路径>, …`，用来核对车道的 `fits`，不能漏写。
+     - `涉及路径：<仓库>:<路径>, …`，用来核对车道的 `fits`，照旧写全，测试和文档也写，不能漏写。
   2. 测试用例：每条验收对应的测试名与所在文件、输入、独立推导的期望值（从需求推出，不照抄实现的输出）、至少一个反例或边界用例；
   3. 断言旧行为的已有测试与文档（需要同步修改的义务）；
   4. 与其他未完成票的依赖或冲突，末尾单独一行 `依赖：after #N` 或 `依赖：无`，确认或提交时写成依赖边；

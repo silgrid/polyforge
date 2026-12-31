@@ -48,7 +48,8 @@ write to each other: one whose turn has not come is woken by the letter and may 
 
 ## Lanes
 
-For `LANE.md` use the shared [lane-authoring skill](../../lane-authoring/SKILL.md).
+The format of `LANE.md` and the other lane files is `pf help workflow-format`; how to write one is the
+[lane-authoring skill](../../lane-authoring/SKILL.md).
 A host has one set of workflows, shared by every workspace and project: the
 built-in lanes are read from the host package and change with a host upgrade;
 custom lanes live in `<custom_dir>/<lane>/`, where `custom_dir` is a field of
@@ -91,7 +92,7 @@ fails or the lane has no `trial.yaml`; `pf --json` prints the result the page's
 「试跑」 shows. It does not check the prose, sync conflicts, queueing, publish and PR
 checks, the wrap registration, skipped steps, human merges, permissions or
 time limits, and never blocks a save. The agent writes `trial.yaml` with the
-lane, without asking: the format is in the lane-authoring skill.
+lane, without asking: the format is `pf help workflow-format`.
 
 The 工作流 page opens create/edit/clone as a persistent workflow session bound
 to a copy under `<custom_dir>/_drafts/<wf_id>/`: per-file autosave

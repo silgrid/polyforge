@@ -1,4 +1,4 @@
-// carries: packages/workflow/src/model/agent.ts, packages/workflow/src/service/{index,installed}.ts, skills/lane-authoring/SKILL.md
+// carries: packages/workflow/src/model/agent.ts, packages/workflow/src/service/{index,installed}.ts, skills/polyforge/verbs/workflow-format.md
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { readFile, rm } from 'node:fs/promises';
@@ -67,9 +67,9 @@ test('a version from the registry is held to the same check', async t => {
   await assert.rejects(lanes.read('shared', { name: 'shared', source: 'registry', version: 1, hash: `sha256:${'0'.repeat(64)}` }), /AGENT\.md 格式错误/);
 });
 
-test('the example of the authoring skill is saved as one workflow and read back as written', async t => {
-  const skill = await readFile(new URL('../../../skills/lane-authoring/SKILL.md', import.meta.url), 'utf8');
-  const files = Object.fromEntries(Array.from(skill.matchAll(/^```markdown ((?!weekly)\S+)\n([\s\S]*?)^```$/gm), m => [m[1]!, m[2]!]));
+test('the example of the workflow format article is saved as one workflow and read back as written', async t => {
+  const article = await readFile(new URL('../../../skills/polyforge/verbs/workflow-format.md', import.meta.url), 'utf8');
+  const files = Object.fromEntries(Array.from(article.matchAll(/^```markdown ((?!weekly)\S+)\n([\s\S]*?)^```$/gm), m => [m[1]!, m[2]!]));
   const { access, models } = parseAgent(files['AGENT.md']);
   assert.deepEqual([access, models?.length], ['allow-all', 2]);
   const { lanes } = workflow({ factory: await makeFactory(t, ['alpha']), custom: customWorkflowsDir(await temp(t, 'skill-')) });
