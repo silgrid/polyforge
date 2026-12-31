@@ -5,9 +5,15 @@ import { failure, PfError } from '@polyforge/kernel';
 import type { DefaultHub } from '../host-aihub.ts';
 import type { OpContext } from '../verbs/admin/ops.ts';
 
+export const readTimeoutMs = 15_000;
+export const writeTimeoutMs = 30_000;
+
 export type Data = Record<string, unknown>;
-export type ReadInput = { verify(): void; profile?: string | null };
-export type WriteInput = { verify(): void; body: Data };
+export type Verify = () => void;
+export type ReadInput = { verify: Verify; profile?: string | null };
+export type WriteInput = { verify: Verify; body: Data };
+
+export const refusedInput = (message: string) => failure(400, message, { ok: false, outcome: 'refused' });
 export type Accounts = {
   pf: {
     hub<T>(op: string, at: { profile: string; cwd: string }, run: (ctx: OpContext) => Promise<T>, options: { timeoutMs: number }): Promise<T>;

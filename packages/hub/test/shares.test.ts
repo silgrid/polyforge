@@ -138,7 +138,7 @@ test('AihubClient share methods hit the four v1 share paths with UTF-8 escaping'
   });
 });
 
-test('list omits builtin AIHub and reports old and unreachable hubs while still returning the working hub', async () => {
+test('list omits builtin and removed hubs, keeps invalid and pending hubs with errors without calling them, and reports old and unreachable hubs', async () => {
   const { kinds } = makeKinds();
   const queried: string[] = [];
   const rowOld = itemOf({ item: 'older', shared_at: '2026-12-30T08:00:00Z' });
@@ -167,6 +167,8 @@ test('list omits builtin AIHub and reports old and unreachable hubs while still 
     registry: async () => ({
       profiles: [
         { profile: 'default', state: 'serving' },
+        { profile: 'bad-hub', state: 'invalid', error: '缺少 api_key' },
+        { profile: 'wait-hub', state: 'pending' },
         { profile: 'old-hub', state: 'serving' },
         { profile: 'down-hub', state: 'degraded' },
         { profile: 'team', state: 'serving' },
@@ -179,11 +181,14 @@ test('list omits builtin AIHub and reports old and unreachable hubs while still 
 
   const reply = await shares.list(principal, { verify, kind: 'agent' }, signal);
   assert.deepEqual(queried, ['old-hub', 'down-hub', 'team']);
-  assert.equal(reply.hubs.some(entry => entry.hub === 'default'), false);
-  assert.deepEqual(reply.hubs[0], { hub: 'old-hub', old: true });
-  assert.equal(reply.hubs[1]?.hub, 'down-hub');
-  assert.match(reply.hubs[1]?.error ?? '', /ECONNREFUSED/);
-  assert.deepEqual(reply.hubs[2], { hub: 'team' });
+  assert.equal(reply.hubs.some(entry => entry.hub === 'default' || entry.hub === 'removed-hub'), false);
+  assert.deepEqual(reply.hubs[0], { hub: 'bad-hub', error: '缺少 api_key' });
+  assert.equal(reply.hubs[1]?.hub, 'wait-hub');
+  assert.ok(reply.hubs[1]?.error);
+  assert.deepEqual(reply.hubs[2], { hub: 'old-hub', old: true });
+  assert.equal(reply.hubs[3]?.hub, 'down-hub');
+  assert.match(reply.hubs[3]?.error ?? '', /ECONNREFUSED/);
+  assert.deepEqual(reply.hubs[4], { hub: 'team' });
   assert.deepEqual(reply.rows.map(row => `${row.hub}:${row.item}`), ['team:newer', 'team:older']);
 });
 
@@ -217,21 +222,22 @@ test('list omits placeholder default hub and keeps foreign default hub', async (
   assert.deepEqual(foreign.queried, ['default']);
 });
 
-test('content reads parsed body and optionally runs compare', async () => {
+test('content reads parsed body, optionally runs compare, and rejects non-JSON and builtin hub', async () => {
   const { kinds, calls } = makeKinds();
-  const contentPayload = { note: '审阅', prompt: '正文', opening: '开场' };
+  let rawContent = JSON.stringify({ note: '审阅', prompt: '正文', opening: '开场' });
   const shares = createShares({
     pf: {
       async hub<T>(_op: string, _at: { profile: string }, run: (ctx: OpContext) => Promise<T>) {
         return run({
           hub: {
-            getShare: async () => itemOf({ content: JSON.stringify(contentPayload) }),
+            getShare: async () => itemOf({ content: rawContent }),
           } as unknown as AihubClient,
         });
       },
     },
     cwd: '/fixture',
     registry: async () => ({ profiles: [] }),
+    builtin: async () => ({ identity: 'builtin' }),
     kinds,
   });
 
@@ -242,7 +248,7 @@ test('content reads parsed body and optionally runs compare', async () => {
   );
   assert.equal(plain.row.hub, 'team');
   assert.equal('content' in plain.row, false);
-  assert.deepEqual(plain.content, contentPayload);
+  assert.deepEqual(plain.content, { note: '审阅', prompt: '正文', opening: '开场' });
   assert.equal('compare' in plain, false);
 
   const compared = await shares.content(
@@ -251,15 +257,38 @@ test('content reads parsed body and optionally runs compare', async () => {
     signal,
   );
   assert.deepEqual(compared.compare, { news: [], mine: [] });
-  assert.deepEqual(calls, [['agent', 'compare', 'local-1', contentPayload]]);
+  assert.deepEqual(calls, [['agent', 'compare', 'local-1', { note: '审阅', prompt: '正文', opening: '开场' }]]);
+
+  await assert.rejects(
+    shares.content(principal, { verify, kind: 'agent', hub: 'default', user: 'usr_a', item: 'team-review' }, signal),
+    (err: unknown) => {
+      const pf = asPfError(err);
+      return pf?.httpStatus === 400 && pf.detail.includes('内置 AIHub');
+    },
+  );
+
+  rawContent = '{not-json';
+  await assert.rejects(
+    shares.content(principal, { verify, kind: 'agent', hub: 'team', user: 'usr_a', item: 'team-review' }, signal),
+    (err: unknown) => {
+      const pf = asPfError(err);
+      return pf?.httpStatus === 502 && pf.detail.includes('无法解析');
+    },
+  );
 });
 
-test('publish uploads only taken content, marks the version, and refuses builtin hub and oversize', async () => {
+test('publish uploads only taken content, marks the version, refuses builtin hub, oversize, and unknown fields, and skips mark on refusal', async () => {
   const sent: { kind: string; item: string; req: api.ShareRequest }[] = [];
   const { kinds, calls } = makeKinds();
+  let nextError: PfRefusal | undefined;
   const shares = createShares({
     pf: {
       async hub<T>(_op: string, _at: { profile: string }, run: (ctx: OpContext) => Promise<T>) {
+        if (nextError) {
+          const err = nextError;
+          nextError = undefined;
+          throw err;
+        }
         return run({
           hub: {
             putShare: async (kind: string, item: string, req: api.ShareRequest) => {
@@ -289,13 +318,50 @@ test('publish uploads only taken content, marks the version, and refuses builtin
     ['agent', 'mark', 'my-agent', '20261231.1', { hub: 'team', hash: 'h-pub' }],
   ]);
 
+  calls.length = 0;
+  nextError = new PfRefusal('shares put', {
+    code: 'CORE-422',
+    detail: 'secret',
+    extra: { pattern: 'polyforge_key' },
+    declined: true,
+  });
   await assert.rejects(
     shares.write(
       principal,
-      { verify, body: { action: 'publish', kind: 'agent', hub: 'default', id: 'my-agent', version: '20261231.1' } },
+      { verify, body: { action: 'publish', kind: 'agent', hub: 'team', id: 'my-agent', version: '20261231.2' } },
       signal,
     ),
-    (err: unknown) => asPfError(err)?.httpStatus === 400,
+    (err: unknown) => {
+      const pf = asPfError(err);
+      return pf?.httpStatus === 422 && pf.detail.includes('polyforge_key');
+    },
+  );
+  assert.deepEqual(calls, [['agent', 'take', 'my-agent', '20261231.2']]);
+
+  for (const body of [
+    { action: 'publish', kind: 'agent', hub: 'default', id: 'my-agent', version: '20261231.1' },
+    { action: 'install', kind: 'agent', hub: 'default', user: 'usr_a', item: 'team-review' },
+    { action: 'withdraw', kind: 'agent', hub: 'default', user: 'usr_a', item: 'team-review' },
+  ]) {
+    await assert.rejects(
+      shares.write(principal, { verify, body }, signal),
+      (err: unknown) => {
+        const pf = asPfError(err);
+        return pf?.httpStatus === 400 && pf.detail.includes('内置 AIHub');
+      },
+    );
+  }
+
+  await assert.rejects(
+    shares.write(
+      principal,
+      { verify, body: { action: 'keep', kind: 'agent', id: 'my-agent', hash: 'h1', extra: true } },
+      signal,
+    ),
+    (err: unknown) => {
+      const pf = asPfError(err);
+      return pf?.httpStatus === 400 && pf.detail.includes('请求字段无效');
+    },
   );
 
   const hugeKinds = makeKinds({
@@ -333,7 +399,7 @@ test('publish uploads only taken content, marks the version, and refuses builtin
   );
 });
 
-test('install, adopt, withdraw and keep dispatch uniformly and translate AIHub refusals', async () => {
+test('install, adopt, withdraw and keep dispatch uniformly and translate AIHub refusals with exact wording', async () => {
   const { kinds, calls } = makeKinds({
     skill: {
       ...makeKinds().kinds.skill,
@@ -416,35 +482,63 @@ test('install, adopt, withdraw and keep dispatch uniformly and translate AIHub r
   );
   assert.deepEqual(deleted, ['skill/usr_a/check-api']);
 
-  nextRefusal = new PfRefusal('shares put', {
-    code: 'CORE-422',
-    detail: 'secret',
-    extra: { pattern: 'polyforge_key' },
-    declined: true,
-  });
+  nextRefusal = new PfRefusal('shares put', { code: 'AUTH-403', detail: 'scoped key', declined: true });
   await assert.rejects(
     shares.write(principal, { verify, body: { action: 'publish', kind: 'agent', hub: 'team', id: 'a', version: '20261231.1' } }, signal),
     (err: unknown) => {
       const pf = asPfError(err);
-      return pf?.httpStatus === 422 && pf.detail.includes('polyforge_key');
+      return pf?.httpStatus === 403 && pf.detail.includes('没有权限公开');
     },
   );
 
   nextRefusal = new PfRefusal('shares delete', { code: 'AUTH-403', detail: 'forbidden', declined: true });
   await assert.rejects(
     shares.write(principal, { verify, body: { action: 'withdraw', kind: 'agent', hub: 'team', user: 'usr_b', item: 'x' } }, signal),
-    (err: unknown) => asPfError(err)?.httpStatus === 403,
+    (err: unknown) => {
+      const pf = asPfError(err);
+      return pf?.httpStatus === 403 && pf.detail.includes('没有权限撤下');
+    },
   );
 
   nextRefusal = new PfRefusal('shares get', { code: 'CORE-404', detail: 'missing', declined: true });
   await assert.rejects(
     shares.write(principal, { verify, body: { action: 'install', kind: 'agent', hub: 'team', user: 'usr_a', item: 'gone' } }, signal),
-    (err: unknown) => asPfError(err)?.httpStatus === 404,
+    (err: unknown) => {
+      const pf = asPfError(err);
+      return pf?.httpStatus === 404 && pf.detail.includes('已经不在了');
+    },
   );
 
   nextRefusal = new PfRefusal('shares put', { code: 'HTTP-404', detail: 'not found', declined: true });
   await assert.rejects(
     shares.write(principal, { verify, body: { action: 'publish', kind: 'agent', hub: 'team', id: 'a', version: '20261231.1' } }, signal),
-    (err: unknown) => asPfError(err)?.httpStatus === 501,
+    (err: unknown) => {
+      const pf = asPfError(err);
+      return pf?.httpStatus === 501 && pf.detail.includes('还没升级到能公开的版本');
+    },
+  );
+
+  for (const body of [
+    { action: 'install', kind: 'skill', hub: 'team', user: 'usr_a', item: 'check-api' },
+    { action: 'adopt', kind: 'agent', id: 'team-review' },
+  ]) {
+    nextRefusal = new PfRefusal('shares get', { detail: 'ECONNREFUSED', declined: false });
+    await assert.rejects(
+      shares.write(principal, { verify, body }, signal),
+      (err: unknown) => {
+        const pf = asPfError(err);
+        return pf?.httpStatus === 502 && pf.detail.includes('无法读取') && !pf.detail.includes('无法确认操作是否已生效');
+      },
+    );
+  }
+
+  nextRefusal = new PfRefusal('shares put', { detail: 'ECONNREFUSED', declined: false });
+  await assert.rejects(
+    shares.write(principal, { verify, body: { action: 'publish', kind: 'agent', hub: 'team', id: 'a', version: '20261231.1' } }, signal),
+    (err: unknown) => {
+      const pf = asPfError(err);
+      const extra = pf?.extra?.toJSON() as { outcome?: string } | undefined;
+      return pf?.httpStatus === 502 && pf.detail.includes('无法确认操作是否已生效') && extra?.outcome === 'unknown';
+    },
   );
 });

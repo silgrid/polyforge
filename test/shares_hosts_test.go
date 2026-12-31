@@ -6,6 +6,7 @@ import (
 	"net/http/cookiejar"
 	"net/url"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -183,6 +184,21 @@ func TestSharesHostsCrossUserPublishInstallAdoptWithdraw(t *testing.T) {
 		t.Fatalf("unauthenticated GET /api/shares: got %d, want 401", resp.StatusCode)
 	}
 
+	noOriginReq, err := http.NewRequest("POST", hostA.origin+"/api/shares",
+		strings.NewReader(`{"action":"keep","kind":"agent","id":"x","hash":"h1"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	noOriginReq.Header.Set("Content-Type", "application/json")
+	noOriginResp, err := hostA.http.Do(noOriginReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	noOriginResp.Body.Close()
+	if noOriginResp.StatusCode != 403 {
+		t.Fatalf("POST /api/shares without Origin: got %d, want 403", noOriginResp.StatusCode)
+	}
+
 	agentID, agentV1 := createHostAgent(t, hostA, "接口审阅", "上线前审阅", "审阅第一版", "默认开场", map[string]any{
 		"openings": map[string]any{"team/proj-0": "项目私有开场"},
 		"picks":    map[string]any{"models": []any{map[string]any{"harness": "pi"}}, "access": "look"},
@@ -195,6 +211,16 @@ func TestSharesHostsCrossUserPublishInstallAdoptWithdraw(t *testing.T) {
 	shareMust(t, hostA, "POST", "/api/shares", map[string]any{
 		"action": "publish", "kind": "agent", "hub": "team", "id": agentID, "version": agentV1,
 	})
+	shareMust(t, hostA, "POST", "/api/settings/agents", map[string]any{"action": "draft", "id": agentID})
+	shareMust(t, hostA, "POST", "/api/settings/agents", map[string]any{
+		"action": "draft-change", "id": agentID, "change": map[string]any{"prompt": "尝试覆盖已公开版本"},
+	})
+	if code, body := hostA.call(t, "POST", "/api/settings/agents", map[string]any{
+		"action": "draft-save", "id": agentID, "overwrite": true,
+	}); code != 409 {
+		t.Fatalf("overwrite published agent version: HTTP %d %v, want 409", code, body)
+	}
+	shareMust(t, hostA, "POST", "/api/settings/agents", map[string]any{"action": "draft-drop", "id": agentID})
 	shareMust(t, hostA, "POST", "/api/shares", map[string]any{
 		"action": "publish", "kind": "skill", "hub": "team", "id": "api-check", "version": skillV1,
 	})

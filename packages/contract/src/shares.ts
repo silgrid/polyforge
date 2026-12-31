@@ -1,4 +1,5 @@
 import type { LaneFiles } from './lane.ts';
+import type { AgentTextChange } from './wire/client/contract.ts';
 
 export const shareKinds = ['agent', 'skill', 'workflow'] as const;
 export type ShareKind = (typeof shareKinds)[number];
@@ -53,7 +54,6 @@ export type ShareRow = {
   shared_at: string;
   mine: boolean;
   removable: boolean;
-  content?: string;
 };
 
 export type ShareHubStatus = {
@@ -67,12 +67,42 @@ export type SharesReply = {
   rows: ShareRow[];
 };
 
+export type ShareTextCompare = {
+  news: AgentTextChange[];
+  mine: AgentTextChange[];
+};
+
+export type ShareContentByKind = {
+  agent: SharedAgentContent;
+  skill: SharedSkillContent;
+  workflow: SharedWorkflowContent;
+};
+
+export type ShareCompareByKind = {
+  agent: ShareTextCompare;
+  skill: ShareTextCompare;
+  workflow: SharedWorkflowContent;
+};
+
+export type ShareContentReply<K extends ShareKind = ShareKind> = K extends ShareKind
+  ? {
+      row: ShareRow & { kind: K };
+      content: ShareContentByKind[K];
+      compare?: ShareCompareByKind[K];
+    }
+  : never;
+
 export type ShareAction =
   | { action: 'publish'; kind: ShareKind; hub: string; id: string; version: string }
   | { action: 'withdraw'; kind: ShareKind; hub: string; user: string; item: string }
   | { action: 'install'; kind: ShareKind; hub: string; user: string; item: string; as?: string }
   | { action: 'adopt'; kind: ShareKind; id: string }
   | { action: 'keep'; kind: ShareKind; id: string; hash: string };
+
+export type SharePublishReply = { ok: true; row: ShareRow };
+export type ShareInstallReply = { ok: true; id: string };
+export type ShareOkReply = { ok: true };
+export type ShareWriteReply = SharePublishReply | ShareInstallReply | ShareOkReply;
 
 export function installedAs<T extends { origin?: ShareOrigin }>(
   kind: ShareKind,
