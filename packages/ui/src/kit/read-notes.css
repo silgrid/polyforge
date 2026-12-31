@@ -1,0 +1,15 @@
+.dash-note {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+  margin-block: 10px;
+  padding: 6px 10px;
+  border-inline-start: 2px solid var(--blue);
+  border-radius: var(--r8);
+  background: var(--blue-bg);
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+  overflow-wrap: anywhere;
+}
+.dash-note[data-tone='error'] { border-color: var(--red); background: var(--red-bg); }
+.dash-note .desktop-error { margin: 0; }
+.dash-loading { padding: 14px 16px; color: var(--muted); font-size: calc(13px * var(--pf-ui-scale, 1)); }

@@ -80,7 +80,7 @@ test('a built-in AIHub whose key is its admin shows no 用户 tab', async ({ pag
   await enter(page);
   await page.getByRole('button', { name: '设置', exact: true }).click();
   await goToSettings(page, '连接');
-  await expect(settingsTabs(page)).toHaveText(['项目', '连接', '高级']);
+  await expect(settingsTabs(page)).toHaveText(['项目', '连接', '高级', '执行池']);
   await expect(nav(page).getByRole('button', { name: '用户', exact: true })).toHaveCount(0);
 });
 
@@ -88,9 +88,9 @@ test('an admin lists the AIHub\'s users, adds one in place and issues a key show
   await signIn(page, [writer, admin]);
   await page.getByRole('button', { name: '设置', exact: true }).click();
   await goToSettings(page, '连接');
-  await expect(settingsTabs(page)).toHaveText(['项目', '连接', '高级']);
+  await expect(settingsTabs(page)).toHaveText(['项目', '连接', '高级', '执行池']);
   await aihubRow(page, 'team').click();
-  await expect(settingsTabs(page)).toHaveText(['项目', '连接', '用户', '高级']);
+  await expect(settingsTabs(page)).toHaveText(['项目', '连接', '用户', '高级', '执行池']);
   await settingsTab(page, '用户').click();
   await expect(settingsTab(page, '用户')).toHaveAttribute('aria-selected', 'true');
   const section = settingsPage(page);
@@ -171,7 +171,7 @@ test('from a project page, adding an AIHub and cancelling leaves its details and
   await page.getByRole('button', { name: '设置', exact: true }).click();
   await goToSettings(page, '连接');
   await aihubRow(page, 'team').click();
-  await expect(settingsTabs(page)).toHaveText(['项目', '连接', '用户', '高级']);
+  await expect(settingsTabs(page)).toHaveText(['项目', '连接', '用户', '高级', '执行池']);
   await (await projectEntry(page, 'polyforge', 'team')).click();
   await expect(settings(page).getByRole('heading', { name: 'polyforge', exact: true })).toBeVisible();
   await settings(page).getByRole('button', { name: '添加 AIHub', exact: true }).click();
@@ -180,7 +180,7 @@ test('from a project page, adding an AIHub and cancelling leaves its details and
   await page.keyboard.press('Escape');
   await expect(form).toHaveCount(0);
   await expect(settings(page).getByRole('heading', { name: /^team/, level: 2 })).toBeVisible();
-  await expect(settingsTabs(page)).toHaveText(['项目', '连接', '用户', '高级']);
+  await expect(settingsTabs(page)).toHaveText(['项目', '连接', '用户', '高级', '执行池']);
   await settingsTab(page, '用户').click();
   await expect(settingsPage(page).getByRole('heading', { name: /^team/, level: 2 })).toBeVisible();
   await expect(usersList(page)).toBeVisible();
@@ -193,7 +193,7 @@ test('who the host\'s key is is read once, and again on 刷新 and once the key 
   await page.getByRole('button', { name: '设置', exact: true }).click();
   await goToSettings(page, '连接');
   await aihubRow(page, 'team').click();
-  await expect(settingsTabs(page)).toHaveText(['项目', '连接', '用户', '高级']);
+  await expect(settingsTabs(page)).toHaveText(['项目', '连接', '用户', '高级', '执行池']);
   await page.waitForTimeout(1000);
   expect(reads).toBe(1);
   await settingsPage(page).getByRole('button', { name: '刷新', exact: true }).click();

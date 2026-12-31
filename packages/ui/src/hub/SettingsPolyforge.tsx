@@ -13,6 +13,7 @@ import type { BadgeTone, PageNotice } from '@polyforge/ui/kit/components';
 import { HubProjects, ProjectPage } from './SettingsProjects.tsx';
 import type { ProjectList } from './SettingsProjects.tsx';
 import { adminCells, SettingsUsers } from './SettingsUsers.tsx';
+import { SettingsPools } from './SettingsPools.tsx';
 import { HubManagement, PrimaryMachine } from './HubManagement.tsx';
 import { SettingsJira } from './SettingsJira.tsx';
 import { SettingsSlack } from './SettingsSlack.tsx';
@@ -118,8 +119,11 @@ function HubPage({ props, target, navigate, projects, select, revision, onRefres
   const hub = useHub({ props, id: target.cell });
   const { cell, builtin, profile, admin, connected, writable } = hub;
   const tabs = [
-    { id: 'projects', label: '项目' }, { id: 'connection', label: '连接', sections: ['config', 'key'] },
-    { id: 'users', label: '用户', sections: ['users'], hidden: !admin }, { id: 'advanced', label: '高级' },
+    { id: 'projects', label: '项目' },
+    { id: 'connection', label: '连接', sections: ['config', 'key'] },
+    { id: 'users', label: '用户', sections: ['users'], hidden: !admin },
+    { id: 'advanced', label: '高级' },
+    { id: 'pools', label: '执行池', sections: ['pools'] },
   ] as const;
   const [tab, setTab] = usePageTab('hub', tabs, target);
   const refresh = connected && props.onRefreshSettings && <Button icon={<Icon name="refresh" />} disabled={hub.read?.loading} onClick={onRefresh}>刷新</Button>;
@@ -161,6 +165,16 @@ function HubPage({ props, target, navigate, projects, select, revision, onRefres
         {!builtin && connected && cell.id !== 'default' && cell.state !== 'removed' &&
           <RemoveCell cell={cell} run={props.onRemoveCell} onRemoved={() => select('cells')} />}
       </SettingsCard>
+    </TabPanel>
+    <TabPanel id="pools">
+      {tab === 'pools' && (
+        <SettingsPools
+          key={profile}
+          profile={profile}
+          revision={revision}
+          onUsers={admin ? () => setTab('users') : undefined}
+        />
+      )}
     </TabPanel>
   </ObjectPage>;
 }

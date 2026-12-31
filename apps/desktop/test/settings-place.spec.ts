@@ -10,7 +10,7 @@ import { aihubRows, pickSettings, settingsNav, settingsPage, settingsTab, settin
 // @ts-expect-error The existing workstation fixture is JavaScript.
 import { createFixture } from './fixture.mjs';
 
-const html = '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><div id="root"></div>' +
+const html = '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><div id="root"></div>' +
   '<script type="module" src="/test/settings-place-fixture.tsx"></script></html>';
 const cell = (id: string, server: string) => ({ id, name: id, state: 'serving', server, limit: 0, effectiveLimit: 8,
   workspaces: [] });
@@ -96,7 +96,7 @@ test('{ page: users } for a host that is no AIHub\'s admin lands on the first AI
   test.setTimeout(90_000);
   await openAt(page, { page: 'users' });
   await expect(current(page)).toHaveText('default');
-  await expect(settingsTabs(page)).toHaveText(['项目', '连接', '高级']);
+  await expect(settingsTabs(page)).toHaveText(['项目', '连接', '高级', '执行池']);
   await expect(settings(page).getByRole('heading', { name: /^default/, level: 2 })).toBeVisible();
 });
 
@@ -108,6 +108,41 @@ test('{ page: users, cell } for an AIHub admin opens 用户 on that AIHub, once 
   await expect(settingsTab(page, '用户')).toHaveAttribute('aria-selected', 'true');
   await expect(aihubRows(page).filter({ hasText: 'team' })).toHaveAttribute('aria-current', 'page');
   await expect(settings(page).getByRole('list', { name: '用户列表', exact: true })).toBeVisible();
+});
+
+test('{ page: pools, cell } opens 执行池 on that AIHub, and { page: pools } opens it on the first AIHub', async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.route(/\/api\/dashboard\/(machines|live)(\?.*)?$/, route => {
+    const url = new URL(route.request().url());
+    const profile = url.searchParams.get('profile') ?? 'default';
+    const readAt = new Date().toISOString();
+    return route.fulfill({
+      json: url.pathname === '/api/dashboard/machines'
+        ? { profile, readAt, admin: false, holders: [] }
+        : { profile, lens: 'ops', readAt, machines: [], jobs: [] },
+    });
+  });
+  await openAt(page, { page: 'pools', cell: 'team' });
+  await expect(current(page)).toHaveText('team');
+  await expect(settingsTab(page, '执行池')).toHaveAttribute('aria-selected', 'true');
+  await expect(aihubRows(page).filter({ hasText: 'team' })).toHaveAttribute('aria-current', 'page');
+  await expect(settings(page).getByRole('region', { name: '现在在跑', exact: true })).toBeVisible();
+
+  await openAt(page, { page: 'pools' });
+  await expect(current(page)).toHaveText('default');
+  await expect(settingsTab(page, '执行池')).toHaveAttribute('aria-selected', 'true');
+});
+
+test.describe('on a phone', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test('{ page: pools, cell } says 执行池 is for desktop or tablet', async ({ page }, info) => {
+    test.setTimeout(90_000);
+    await openAt(page, { page: 'pools', cell: 'team' });
+    await expect(settings(page).getByRole('heading', { name: '执行池', level: 2, exact: true })).toBeVisible();
+    await expect(settings(page).getByText('请在电脑或平板上操作。', { exact: true })).toBeVisible();
+    await page.screenshot({ path: info.outputPath('settings-pools-phone.png') });
+  });
 });
 
 test('{ page: models, section } opens the Harness tab holding that section', async ({ page }) => {

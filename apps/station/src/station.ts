@@ -46,6 +46,7 @@ import { host as hostPages, searchAgents, teamHub } from './faces/host.ts';
 import { createNotices } from '@polyforge/messaging/host';
 import { localPages } from './faces/local.ts';
 import { files, createPreview, rawReply, serveFrame, createWww, WorkspaceShell } from './faces/files.ts';
+import { dashboardPages } from './faces/dashboard.ts';
 import { items } from './faces/items.ts';
 import { mountedPages, pageFailure, pageKey, selectPage } from './faces/http.ts';
 import type { scenario } from './faces/scenario.ts';
@@ -330,6 +331,7 @@ export function createStation({ config, adapters: nativeAdapters, harnesses: pro
     '* /preview/{path...}': proxy,
     'GET /api/version': ({ res }) => json(res, 200, config.native!.release),
     ...accounts(pf, workspace, aihub.defaultHub, workspaces, devices, removals.add),
+    ...dashboardPages(),
     ...items(pf, workspace, workspaces.scope, aihub.defaultHub, { machinesRevision: removals.count, localCards: profile => services.hubs.get(profile)?.cardFacts?.() ?? emptyLocalCardFacts(),
       runs: () => services.cells().has(RunsScope.hub) ? services.runs().list() : [],
       retryClaimed: (profile, wi) => services.hubs.get(profile)?.retryClaimed?.(wi), closed: services.sources.closed }),
