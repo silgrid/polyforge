@@ -104,7 +104,7 @@ func TestVersionTicketThroughTheGateToTheConfirmation(t *testing.T) {
 	}
 
 	out, _, code = pf("file", "release", "check", ticket.ID)
-	if code != 1 || !strings.Contains(out, "- 不通过 1. 里程碑的票全部到终态") || !strings.Contains(out, "PF-RELEASE-NO_GREEN_BATCH") {
+	if code != 1 || !strings.Contains(out, "- 不通过 1. 里程碑的工单全部到终态") || !strings.Contains(out, "PF-RELEASE-NO_GREEN_BATCH") {
 		t.Fatalf("check with the milestone open: exit %d\n%s", code, out)
 	}
 
