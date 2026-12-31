@@ -174,7 +174,7 @@ for (const kind of ['run', 'ticket']) {
       w.latest(id)!.settle();
     };
     await talk(page, '为什么不写了');
-    for (const args of [['run', 'decide', wi, '--next', 'write', '--why', '再写', '--expect', '@1'], ['workflow', 'continue', wi], ['run', 'stop', wi]]) assert.notEqual((await w.pf(w.latest(id), ...args)).code, 0, args.join(' '));
+    for (const args of [['run', 'decide', wi, '--next', 'write', '--why', '再写', '--expect', '@1'], ['workflow', 'continue', wi], ['run', 'stop', wi]]) assert.match((await w.pf(w.latest(id), ...args)).stderr, /已经结束，它的 pf 用不了了/, args.join(' '));
     assert.equal(w.latest(id)!.env.PF_BUTLER_TOKEN, undefined);
     await w.restart();
     await talk(await w.page(), '还缺什么');
