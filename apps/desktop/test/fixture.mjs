@@ -383,7 +383,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
   const makeServer = tls ? listener => httpsServer(tls, listener) : httpServer;
   let projectsHub;
   let settingsRead;
-  let rows, streams, calls, next, reject, eventFailures, offline, outageRejected, losePrompt, loseAnswer, startFails, lagEcho;
+  let rows, streams, shellTerms, shellReattach, termSeq, calls, next, reject, eventFailures, offline, outageRejected, losePrompt, loseAnswer, startFails, lagEcho;
   let agents, agentSerial, agentDrafts, hostHandover, duties;
   let butler, codex, job, jobMode, harnesses, harnessRegistry, clientState, spaces, deleteRefusals, background, detachable;
   let debugOptions;
@@ -419,6 +419,9 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     offline = false;
     outageRejected = [];
     streams = new Map();
+    shellTerms = new Map();
+    shellReattach = Boolean(options.shellReattach);
+    termSeq = 0;
     calls = [];
     const fixtureRows = options.empty ? [] : structuredClone(baseRows);
     rows = new Map(fixtureRows.map(row => [row.id, { ...row, cwd: '/fixture/work', running: false }]));
@@ -620,6 +623,9 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     const send = value => event(page.response, { channel: name, event: value });
     const refuse = (status, error) => json(response, { error }, status) ?? true;
     if (action === 'close') {
+      const closed = page.channels.get(name);
+      if (input?.terminal) shellTerms.delete(input.terminal);
+      else if (closed?.termId) shellTerms.delete(closed.termId);
       page.channels.delete(name);
       return json(response, { ok: true }) ?? true;
     }
@@ -652,13 +658,39 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
       if (input.path !== undefined && (!row || typeof input.path !== 'string')) return refuse(400, 'Expected a folder relative to the session directory.');
       if (page.channels.has(name)) return refuse(409, 'The channel is already open.');
       if ([...page.channels.values()].filter(channel => channel.terminal).length >= 4) return refuse(429, '每个页面最多运行 4 个终端。');
-      page.channels.set(name, { terminal: row?.id ?? 'home' });
-      send({ type: 'ready' });
-      send({ type: 'output', data: base64(`${row ? row.cwd + (input.path ? `/${input.path}` : '') : '~'} $ `) });
+      const label = row?.id ?? 'home';
+      const prompt = `${row ? row.cwd + (input.path ? `/${input.path}` : '') : '~'} $ `;
+      if (shellReattach) {
+        const termId = `term-${++termSeq}`;
+        shellTerms.set(termId, { label, output: prompt });
+        page.channels.set(name, { terminal: label, termId });
+        send({ type: 'ready', terminal: termId, offset: 0 });
+      } else {
+        page.channels.set(name, { terminal: label });
+        send({ type: 'ready' });
+      }
+      send({ type: 'output', data: base64(prompt) });
       return json(response, { ok: true }) ?? true;
     }
-    if (!page.channels.get(name)?.terminal) return refuse(404, 'Terminal not found.');
-    if (input.type === 'input') send({ type: 'output', data: base64(String(input.data).replaceAll('\r', '\r\n')) });
+    if (input?.type === 'attach') {
+      const saved = shellTerms.get(input.terminal);
+      if (!saved) return json(response, { error: 'Terminal gone.', code: 'terminal-gone' }, 410) ?? true;
+      if (page.channels.has(name)) return refuse(409, 'The channel is already open.');
+      page.channels.set(name, { terminal: saved.label, termId: input.terminal });
+      const since = typeof input.since === 'number' ? input.since : 0;
+      const bytes = Buffer.from(saved.output);
+      send({ type: 'ready', terminal: input.terminal, offset: since });
+      if (since < bytes.length) send({ type: 'output', data: bytes.subarray(since).toString('base64') });
+      return json(response, { ok: true }) ?? true;
+    }
+    const channel = page.channels.get(name);
+    if (!channel?.terminal) return refuse(404, 'Terminal not found.');
+    if (input.type === 'input') {
+      const text = String(input.data).replaceAll('\r', '\r\n');
+      const saved = channel.termId ? shellTerms.get(channel.termId) : undefined;
+      if (saved) saved.output += text;
+      send({ type: 'output', data: base64(text) });
+    }
     return json(response, { ok: true }) ?? true;
   }
   function end(row, aborted = false) {

@@ -63,7 +63,7 @@ test('the top bar and the session tab bar are 15% shorter, their controls inside
   await controlsInside(topbar, page.locator('.shell-topbar :is(.shell-mobile-nav, .shell-top-tools .shell-icon-button, .shell-station-menu summary)'),
     shorter(before.topControl));
   const widths = await page.locator('.shell-top-tools .shell-icon-button').evaluateAll(buttons => buttons.map(button => button.getBoundingClientRect().width));
-  expect(widths).toEqual([36, 36, 36, 36, 36, 36]);
+  expect(widths).toEqual([36, 36, 36, 36, 36]);
   expect((await page.locator('.shell-mobile-nav').boundingBox())!.width).toBe(44);
   await expect(page.locator('.shell-topbar .shell-top-title')).toHaveCount(0);
   const tabbar = page.locator('.pane-tabbar');
@@ -138,9 +138,9 @@ test('the drawer\'s rows: the five pages in one row, icon over name, 44 px, sess
   const footer = drawer.locator('.shell-rail-footer');
   const refresh = drawer.locator('.shell-brand').getByRole('button', { name: '刷新页面', exact: true });
   await expect(refresh).toHaveAttribute('title', '刷新页面');
-  const footNames = ['设置', '主题：跟随系统', '端口', '反馈问题'];
+  const footNames = ['设置', '主题：跟随系统', '端口', '终端', '反馈问题'];
   const foot = footNames.map((_, at) => footer.getByRole('button').nth(at));
-  await expect(footer.getByRole('button')).toHaveText(['', '', '', '']);
+  await expect(footer.getByRole('button')).toHaveText(['', '', '', '', '']);
   const rect = (locator: Locator) => locator.evaluate(element => element.getBoundingClientRect().toJSON() as DOMRect);
   for (const [at, button] of foot.entries()) {
     const { width, height } = await rect(button);
@@ -158,9 +158,9 @@ test('the drawer\'s rows: the five pages in one row, icon over name, 44 px, sess
   expect((await rect(foot[0])).top - await top(footer)).toBe(2);
   expect((await rect(foot[0])).bottom).toBe((await rect(drawer)).bottom);
   const end = await footer.evaluate(element => element.getBoundingClientRect().right - parseFloat(getComputedStyle(element).paddingRight));
-  const [settings, theme, ports, report] = await Promise.all(foot.map(rect));
+  const [settings, theme, ports, terminal, report] = await Promise.all(foot.map(rect));
   expect(Math.abs(report.right - end)).toBeLessThanOrEqual(1);
-  for (const gap of [theme.left - settings.right, ports.left - theme.right, report.left - ports.right]) {
+  for (const gap of [theme.left - settings.right, ports.left - theme.right, terminal.left - ports.right, report.left - terminal.right]) {
     expect(gap).toBeGreaterThanOrEqual(0);
     expect(gap).toBeLessThanOrEqual(4);
   }

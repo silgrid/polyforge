@@ -28,7 +28,7 @@ const entries: Entry[] = [
   { name: 'AIHub', what: 'AIHub 大盘', open: railEntry('AIHub'), shown: page => page.getByRole('main', { name: 'AIHub', exact: true }) },
   { name: '文件', what: '文件', open: page => tool(page, '文件').click(),
     shown: page => page.getByRole('complementary', { name: '文件', exact: true }).getByRole('tablist', { name: '文件标签' }) },
-  { name: '终端', what: '终端', open: page => tool(page, '终端').click(),
+  { name: '终端', what: '终端', open: railEntry('终端'),
     shown: page => page.getByRole('complementary', { name: '终端', exact: true }).locator('.xterm') },
 ];
 
@@ -116,7 +116,7 @@ test('a chunk the host no longer has (404) shows 「无法加载…」 with 「�
   await expect(page.locator('html')).not.toHaveAttribute('data-pf-fatal');
   await expect(page.getByRole('heading', { name: 'Polyforge 页面无法启动' })).toHaveCount(0);
   await page.unrouteAll({ behavior: 'wait' });
-  await tool(page, '终端').click();
+  await railEntry('终端')(page);
   await railEntry('工单入口')(page);
   await Promise.all([page.waitForEvent('load'), page.getByRole('button', { name: '重新加载', exact: true }).click()]);
   await railEntry('工单入口')(page);

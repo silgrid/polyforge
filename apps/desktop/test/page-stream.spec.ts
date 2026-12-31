@@ -83,7 +83,7 @@ test('outside a secure context (plain HTTP on another address) the page signs in
   await expect(selected(page).locator('article[data-role="user"]').filter({ hasText: '非安全上下文里发送' })).toBeVisible();
   await expect(selected(page).locator('[data-streaming]')).toContainText('流式');
   const shell = await startTerminal(page);
-  await shell.getByRole('button', { name: '关闭终端栏', exact: true }).click();
+  await shell.getByRole('button', { name: '收起终端（里面的程序照跑）', exact: true }).click();
   await page.getByRole('button', { name: '设置', exact: true }).click();
   const settings = page.getByRole('dialog', { name: '设置', exact: true });
   await goToSettings(page, '终端');

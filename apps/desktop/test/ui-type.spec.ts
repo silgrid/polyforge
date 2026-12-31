@@ -72,12 +72,15 @@ test('on a 普通屏 small interface text takes the regular weight, its titles 5
   await expect(page.getByText('Pi 历史回答')).toBeVisible();
   await check('session');
   const tools = page.getByRole('group', { name: '工作区工具' });
-  for (const name of ['在跑的工作流', '团队消息', '文件', '终端']) {
+  for (const name of ['在跑的工作流', '团队消息', '文件']) {
     const panel = page.getByRole('complementary', { name, exact: true });
     if (!(await panel.isVisible())) await tools.getByRole('button', { name, exact: true }).click();
     await expect(panel).toBeVisible();
     await check(`panel ${name}`);
   }
+  await rail.getByRole('button', { name: '终端', exact: true }).click();
+  await expect(page.getByRole('complementary', { name: '终端', exact: true })).toBeVisible();
+  await check('panel 终端');
   for (const name of ['工单入口', '记忆', '工作流', 'AIHub']) {
     await rail.getByRole('button', { name, exact: true }).click();
     if (name === '工作流') await expect(page.locator('.wf-dag h2 small')).toBeVisible();

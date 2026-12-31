@@ -242,6 +242,19 @@ test('files opened and folders unfolded per session, as an earlier version saved
   assert.deepEqual([defaultClientState.fileTrees, defaultClientState.fileTabs], [[], { paths: [], active: '' }]);
 });
 
+test('a saved terminal panel reads as nothing saved, and a terminal height is a share of the screen', () => {
+  assert.deepEqual(decodeClientState({
+    conversationPanel: 'shell', memoryPanel: 'shell', workItemsPanel: 'shell',
+    workflowsPanel: 'shell', dashboardPanel: 'shell', agentsPanel: 'shell',
+  }), {});
+  assert.deepEqual(decodeClientState({ terminalShare: 0.42, phoneTerminalShare: 0.65 }), {
+    terminalShare: 0.42, phoneTerminalShare: 0.65,
+  });
+  for (const bad of [0, 1, -0.3, 1.5, NaN, '0.4']) {
+    assert.deepEqual(decodeClientState({ terminalShare: bad, phoneTerminalShare: bad }), {});
+  }
+});
+
 test('the session filter hides by rule and last activity, counts both, and never hides a session in use or without a last-activity time', () => {
   const now = Date.UTC(2026, 10, 30);
   const day = 24 * 60 * 60 * 1000;

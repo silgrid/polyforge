@@ -15,9 +15,12 @@ export function ContextMenu({ at, items, label, className, bounds, opener, keepF
   const box = useRef<HTMLDivElement>(null);
   const buttons = () => [...box.current!.querySelectorAll<HTMLButtonElement>('button:enabled')];
   useLayoutEffect(() => {
-    const element = box.current!, outer = bounds?.current;
-    element.style.left = `${Math.max(4, Math.min(at.x, (outer?.clientWidth ?? window.innerWidth) - element.offsetWidth - 4))}px`;
-    element.style.top = `${Math.max(4, Math.min(at.y, (outer?.clientHeight ?? window.innerHeight) - element.offsetHeight - 4))}px`;
+    const element = box.current!;
+    const rect = bounds?.current?.getBoundingClientRect();
+    const right = rect ? Math.min(rect.right, window.innerWidth) : window.innerWidth;
+    const bottom = rect ? Math.min(rect.bottom, window.innerHeight) : window.innerHeight;
+    element.style.left = `${Math.max(4, Math.min(at.x, right - element.offsetWidth - 4))}px`;
+    element.style.top = `${Math.max(4, Math.min(at.y, bottom - element.offsetHeight - 4))}px`;
     if (!keepFocus) buttons()[0]?.focus({ preventScroll: true });
   }, [at, bounds, keepFocus]);
   useDismiss(true, [box, { current: opener ?? null }], how => { if (how !== 'focus') onClose(how === 'escape'); });

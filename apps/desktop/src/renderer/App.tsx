@@ -143,8 +143,10 @@ export function App({ transport }: { transport: BrowserTransport }) {
     creating, dialog, setDialog, nativeRemote, nativeSsh, nativeAvailable, scopeWorkspaces, erasure, archiving, setArchived,
     erasingSession, erasing, removeWorktrees, setRemoveWorktrees, addPath, dialogPane, settings,
     setSettings, phone, clientState, clientStore, theme, compact, shownTheme,
-    preferences, stateSettled, runningJobs, keptFiles, fileReveal, setFileReveal, terminalRequest, setTerminalRequest,
-    toolButtons, focusPanel, forkAttempts, currentConnectionKey, busy, modalError, mobileNav, setMobileNav,
+    preferences, stateSettled, runningJobs, keptFiles, fileReveal, setFileReveal,
+    shellRef, terminalOpen, terminalHeight, terminalMinHeight, terminalMaxHeight,
+    openTerminal, closeTerminal, resizeTerminal, clearTerminalRequest, terminalRequest, setTerminalRequest,
+    toolButtons, forkAttempts, currentConnectionKey, busy, modalError, mobileNav, setMobileNav,
     mobileNavButton, viewport, workItemFocus, setWorkItemFocus, runningJobFocus, setRunningJobFocus, navFromBack,
     setCenterPage, conversations, stationMenu, connection, harnessOptions, reportTeamUnread,
     onConversationPage, memoryOpen, workItemsOpen, workflowsOpen, agentsOpen, agentsClient, aihubOpen, panel, panelOpen, runPanel, confirming, butlers, cards, cardProjects, attention, leftWidth,
@@ -273,7 +275,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
   const archivesStarted = `它派出去的 ${archiving.subject?.started} 个子 agent 也会归档，在跑的会停下。`;
   return <PageStateContext.Provider value={{ state: clientState, store: clientStore, settled: stateSettled }}><UnsentDraftContext.Provider value={onUnsentDraft}><FeedbackProvider enabled={Boolean(connection)}
     clientVersion={debugVersions.client ?? (workstationSettings.bundleVersion && `${workstationSettings.bundleVersion} (page${phone ? ', phone' : ''})`)}>
-  <div className="app-shell" data-compact={(compact && !phone) || undefined} data-phone={phone || undefined}
+  <div ref={shellRef} className="app-shell" data-compact={(compact && !phone) || undefined} data-phone={phone || undefined}
     data-foot={onConversationPage || panelOpen ? 'surface' : undefined}
     data-rail-folded={railFolded || undefined} data-state-pending={!stateSettled || undefined} style={shellStyle}>
     <ConnectionBar onCheck={checkableRow ? () => openHostCheck(checkableRow) : undefined} />
@@ -437,8 +439,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
           onOpenTerminal={(place, folder) => {
             const at = { id: place.id, cwd: folder ? `${place.path}/${folder}` : place.path, ...(folder && { path: folder }) };
             setTerminalRequest(current => ({ at, serial: (current?.serial ?? 0) + 1 }));
-            focusPanel.current = 'shell';
-            setPanel('shell');
+            openTerminal();
           }}
           expanded={clientState.fileTrees} onExpandedChange={fileTrees => clientStore.update({ fileTrees })}
           tabs={clientState.fileTabs} onTabsChange={fileTabs => clientStore.update({ fileTabs })}
@@ -474,12 +475,17 @@ export function App({ transport }: { transport: BrowserTransport }) {
           }} />
         {panelOpen && panel === 'debug' && <DebugPanel variant="side" active titleOf={sessionTitle} versions={debugVersions} wiring={debugWiring}
           onClose={closePanel} resources />}
-        <WorkspaceShell key={connection ? `shell:${connection.key}` : 'shell:disconnected'} hidden={!(panelOpen && panel === 'shell')}
-          session={connection && session ? { id: session.id, cwd: session.cwd } : undefined}
-          transport={transport} connection={connection?.key} origin={origin} station={station} onClose={closePanel} preferences={terminalPreferences(clientState)}
-          theme={shownTheme} request={terminalRequest} lazy={shellLazy} />
       </div>
     </div></OpenInFilesContext.Provider>
+    <div id="workspace-terminal" className="shell-terminal-slot" hidden={!terminalOpen} inert={mobileNav} style={{ height: terminalHeight }}>
+      {terminalOpen && <SidebarResize side="bottom" width={terminalHeight} min={terminalMinHeight} max={terminalMaxHeight}
+        onResize={resizeTerminal} />}
+      <WorkspaceShell key={connection ? `shell:${connection.key}` : 'shell:disconnected'} hidden={!terminalOpen}
+        session={connection && session ? { id: session.id, cwd: session.cwd } : undefined}
+        transport={transport} connection={connection?.key} origin={origin} station={station} onClose={closeTerminal}
+        preferences={terminalPreferences(clientState)} theme={shownTheme} request={terminalRequest}
+        onRequestTaken={clearTerminalRequest} lazy={shellLazy} />
+    </div>
     {mobileNav && <button className="shell-nav-scrim" aria-label="关闭会话导航" onClick={closeMobileNav} />}
     <SettingsPageView state={state} debugPanel={active => <DebugPanel variant="page" active={active} titleOf={sessionTitle} versions={debugVersions}
       wiring={debugWiring} />} />

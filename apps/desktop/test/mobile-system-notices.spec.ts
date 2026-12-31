@@ -37,14 +37,14 @@ async function phoneNotices(page: Page) {
   await expect(bell(page)).toHaveAccessibleName('系统通知，2 条没读');
   const tools = page.getByRole('group', { name: '工作区工具' }).getByRole('button');
   expect(await tools.evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-label'))))
-    .toEqual(['在跑的工作流', '票队列', '团队消息', '文件', '终端', '系统通知，2 条没读']);
+    .toEqual(['在跑的工作流', '票队列', '团队消息', '文件', '系统通知，2 条没读']);
   const summary = page.getByRole('banner').locator('.shell-station-menu summary');
   const boxes = [(await summary.boundingBox())!];
   for (const button of await tools.all()) {
     await expect(button).toBeInViewport({ ratio: 1 });
     boxes.push((await button.boundingBox())!);
   }
-  expect(boxes.slice(1).map(box => box.width)).toEqual(Array(6).fill(36));
+  expect(boxes.slice(1).map(box => box.width)).toEqual(Array(5).fill(36));
   for (let n = 1; n < boxes.length; n++) expect(boxes[n]!.x).toBeGreaterThanOrEqual(boxes[n - 1]!.x + boxes[n - 1]!.width - 0.5);
   const name = summary.getByText('polyforge-gcp-dev-longer-name', { exact: true });
   await expect(name).toBeVisible();
@@ -77,5 +77,5 @@ async function phoneNotices(page: Page) {
   await expect(page.locator('.conversation-pane[data-selected="true"]')).toHaveAttribute('data-session', 'seed-pi');
 }
 
-test('the bell is the sixth tool of the top bar, its list fits the screen, and back goes to the list, then closes it', async ({ page }) => phoneNotices(page));
+test('the bell is the fifth tool of the top bar, its list fits the screen, and back goes to the list, then closes it', async ({ page }) => phoneNotices(page));
 test('the bell, its list and back on the third width @phone-390-only', async ({ page }) => phoneNotices(page));

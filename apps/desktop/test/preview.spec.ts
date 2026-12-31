@@ -88,7 +88,7 @@ async function reset(request: APIRequestContext, previewPorts: unknown[], previe
 async function openPorts(page: Page, count?: number) {
   const foot = rail(page).locator('.shell-rail-footer');
   const ports = foot.getByRole('button', { name: '端口', exact: true });
-  await expect(foot.getByRole('button')).toHaveText(['', '', count ? `${count}` : '', '']);
+  await expect(foot.getByRole('button')).toHaveText(['', '', count ? `${count}` : '', '', '']);
   if (count) await expect(ports).toHaveAccessibleDescription(`${count} 个在监听`);
   await expect(rail(page).locator('.shell-rail-links').getByRole('button', { name: /预览|端口/ })).toHaveCount(0);
   await ports.click();
@@ -100,7 +100,7 @@ async function openPorts(page: Page, count?: number) {
 async function openPhonePorts(page: Page, count?: number) {
   await page.getByRole('button', { name: '会话导航', exact: true }).click();
   const foot = rail(page).locator('.shell-rail-footer');
-  await expect(foot.getByRole('button')).toHaveText(['', '', count ? `${count}` : '', '']);
+  await expect(foot.getByRole('button')).toHaveText(['', '', count ? `${count}` : '', '', '']);
   if (count) {
     const ports = foot.getByRole('button', { name: '端口', exact: true });
     await expect(ports).toHaveAccessibleDescription(`${count} 个在监听`);

@@ -29,6 +29,7 @@ import { useUsersAccess } from '@polyforge/ui/hub';
 import { useWorkstationConnections } from '@polyforge/ui/settings/read';
 import type { SettingsPage, SettingsPlace, SettingsTarget } from '@polyforge/ui/settings';
 import { rightSidebarMax, rightSidebarMin, shownRightSidebarWidth } from './sidebar-width.ts';
+import { terminalHeight as shownTerminalHeight, terminalMax, terminalMin, terminalShareOf } from './terminal-height.ts';
 import { useHostConnection } from './useHostConnection.ts';
 import { openInFilesFailure, probeSessionPath, resolveOpenInFiles, targetLine } from '@polyforge/ui/kit/browser';
 import type { FileReveal, FilesWorkspace, OpenInFiles, OpenWorkItem } from '@polyforge/ui/kit/browser';
@@ -57,10 +58,10 @@ const panelKeys = { conversation: 'conversationPanel', memory: 'memoryPanel', 'w
 
 type Drawer = SidePanelChoice;
 type SidePanel = Exclude<Drawer, 'closed'>;
-const panelLabels = { jobs: '在跑的工作流', queue: '票队列', messages: '团队消息', files: '文件', shell: '终端', debug: '调试' } as const;
-const panelIcons = { jobs: 'flow', queue: 'document', messages: 'message', files: 'folder', shell: 'terminal', debug: 'bug' } as const;
-const deskTools: readonly SidePanel[] = ['jobs', 'queue', 'messages', 'files', 'shell', 'debug'];
-const phoneTools: readonly SidePanel[] = ['jobs', 'queue', 'messages', 'files', 'shell'];
+const panelLabels = { jobs: '在跑的工作流', queue: '票队列', messages: '团队消息', files: '文件', debug: '调试' } as const;
+const panelIcons = { jobs: 'flow', queue: 'document', messages: 'message', files: 'folder', debug: 'bug' } as const;
+const deskTools: readonly SidePanel[] = ['jobs', 'queue', 'messages', 'files', 'debug'];
+const phoneTools: readonly SidePanel[] = ['jobs', 'queue', 'messages', 'files'];
 
 function stationLabel(origin: string) {
   if (origin === LOCAL_ORIGIN) return TERM.local;
@@ -174,14 +175,18 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   const [jobsRevision, setJobsRevision] = useState(0);
   const [keptFiles, setKeptFiles] = useState<string>();
   const [fileReveal, setFileReveal] = useState<FileReveal>();
+  const [terminalOpen, setTerminalOpen] = useState(Boolean(reloadPlace?.terminal));
   const [terminalRequest, setTerminalRequest] = useState<{ at: { id: string; cwd: string; path?: string }; serial: number }>();
   const revealSerial = useRef(0);
+  const shellRef = useRef<HTMLDivElement>(null);
+  const terminalButton = useRef<HTMLButtonElement>(null);
   const toolButtons = useRef<Partial<Record<SidePanel, HTMLButtonElement>>>({});
   const focusPanel = useRef<SidePanel>(undefined);
   const [showFilter, setShowFilter] = useState(false);
   const [mobileNav, setMobileNav] = useState(false);
   const mobileNavButton = useRef<HTMLButtonElement>(null);
   const [viewport, setViewport] = useState(() => window.innerWidth);
+  const [shellRoom, setShellRoom] = useState(() => ({ room: window.innerHeight, topbar: 42 }));
   const [workItemFocus, setWorkItemFocus] = useState<WorkItemFocus>();
   const [letterAt, setLetterAt] = useState<{ session: string; goTo: GoTo }>();
   const [runningJobFocus, setRunningJobFocus] = useState<RunPaneFocus>();
@@ -193,7 +198,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     workflows: clientState.workflowsPanel, agents: clientState.agentsPanel, aihub: clientState.dashboardPanel,
   };
   const [centerPage, setCenterPage] = useState<CenterPage>(reloadPlace?.page ?? 'conversation');
-  useReloadPlace({ page: centerPage, ...(settings && { settings: { page: settingsShown } }) });
+  useReloadPlace({ page: centerPage, ...(settings && { settings: { page: settingsShown } }), ...(terminalOpen && { terminal: true }) });
   const conversations = useRef<HTMLDivElement>(null);
   const focusNewSession = useRef<string>(undefined);
   const stationMenu = useRef<HTMLDetailsElement>(null);
@@ -259,6 +264,19 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     return () => window.removeEventListener('resize', update);
   }, []);
 
+  useEffect(() => {
+    const shell = shellRef.current;
+    if (!shell) return;
+    const observer = new ResizeObserver(([entry]) => {
+      if (!entry) return;
+      const room = Math.round(entry.contentRect.height);
+      const topbar = shell.querySelector<HTMLElement>('.shell-topbar')?.offsetHeight || 42;
+      setShellRoom(current => current.room === room && current.topbar === topbar ? current : { room, topbar });
+    });
+    observer.observe(shell);
+    return () => observer.disconnect();
+  }, []);
+
   useLayoutEffect(() => {
     applyDocumentPreferences(preferences, highDpi);
   }, [chatFontSize, uiFontSizeStandard, uiFontSizeHighDpi, highDpi, chatContentWidth]);
@@ -296,6 +314,10 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   const railWidth = railFolded ? railFoldedWidth : leftWidth;
   const rightMax = rightSidebarMax(viewport, railWidth);
   const rightWidth = shownRightSidebarWidth(viewport, railWidth, rightSidebarWidth);
+  const terminalShare = phone ? clientState.phoneTerminalShare : clientState.terminalShare;
+  const terminalMinHeight = terminalMin(phone);
+  const terminalMaxHeight = terminalMax(shellRoom.room, shellRoom.topbar);
+  const terminalHeight = shownTerminalHeight(shellRoom.room, shellRoom.topbar, terminalShare, phone);
   const shellStyle = { '--shell-rail-width': `${railWidth}px`, '--shell-panel-width': `${rightWidth}px` } as CSSProperties;
   const foldRail = (folded: boolean) => {
     setRailFoldChosen(folded);
@@ -535,7 +557,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
       if (event.key !== 'Escape' || event.defaultPrevented || !(event.target instanceof Element)) return;
       // Esc during IME composition cancels the composition, not the panel.
       if (event.isComposing || event.keyCode === 229) return;
-      if (event.target.closest('dialog, .xterm')) return;
+      if (event.target.closest('dialog, .shell-terminal-slot')) return;
       if (mobileNav) closeMobileNav();
       else if (panelOpen && (viewport <= 1000 || event.target.closest('#workstation-panels, .shell-topbar'))) {
         event.preventDefault();
@@ -551,6 +573,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     else if (navFromBack.current) return false;
     else closeMobileNav();
   });
+  useBackLayer('terminal', terminalOpen && phone, closeTerminal);
   useBackLayer('panel', panelOpen && viewport <= 1000, closePanel);
   useBackLayer('page', !onConversationPage, () => setCenterPage('conversation'));
   useBackLayer('session', onConversationPage && viewport <= 760 && Boolean(session) && !mobileNav, () => {
@@ -684,6 +707,36 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     toolButtons.current[panel]?.focus({ preventScroll: true });
     setPanel('closed');
   }
+
+  function openTerminal() {
+    setMobileNav(false);
+    setTerminalOpen(true);
+  }
+
+  function toggleTerminal() {
+    const fromDrawer = mobileNav;
+    setMobileNav(false);
+    if (fromDrawer || !terminalOpen) setTerminalOpen(true);
+    else closeTerminal();
+  }
+
+  function closeTerminal() {
+    if (!terminalOpen) return;
+    setTerminalOpen(false);
+    const button = terminalButton.current;
+    if (button?.checkVisibility({ visibilityProperty: true })) button.focus({ preventScroll: true });
+    else mobileNavButton.current?.focus({ preventScroll: true });
+  }
+
+  function resizeTerminal(height: number) {
+    const share = terminalShareOf(height, shellRoom.room, shellRoom.topbar, phone);
+    if (share === undefined) return;
+    clientStore.update(phone ? { phoneTerminalShare: share } : { terminalShare: share });
+  }
+
+  const clearTerminalRequest = useCallback((serial: number) => {
+    setTerminalRequest(current => current?.serial === serial ? undefined : current);
+  }, []);
 
   function showMemory() {
     setMobileNav(false);
@@ -852,8 +905,10 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     managedConnections, usersAccess, connections, setTheme, signOut, refresh, appHosts, appHostList, readAppHosts, password, setPassword, dispatchPanes,
     composers, teamUnread, creating, setDialog, nativeRemote, nativeSsh, nativeAvailable, scopeWorkspaces, erasingSession,
     erasing, removeWorktrees, setRemoveWorktrees, addPath, dialogPane, chatSendKey, paneMinWidth, compact,
-    chatShowThinking, shownTheme, stateSettled, runningJobs, keptFiles, fileReveal, setFileReveal, terminalRequest,
-    setTerminalRequest, toolButtons, focusPanel, forkAttempts, busy, modalError, setMobileNav,
+    chatShowThinking, shownTheme, stateSettled, runningJobs, keptFiles, fileReveal, setFileReveal,
+    shellRef, terminalButton, terminalOpen, terminalHeight, terminalMinHeight, terminalMaxHeight,
+    openTerminal, toggleTerminal, closeTerminal, resizeTerminal, clearTerminalRequest,
+    terminalRequest, setTerminalRequest, toolButtons, focusPanel, forkAttempts, busy, modalError, setMobileNav,
     mobileNavButton, viewport, workItemFocus, setWorkItemFocus, letterAt, setLetterAt, runningJobFocus, setRunningJobFocus, navFromBack,
     setCenterPage, conversations, stationMenu, harnessOptions, startHarness, reportTeamUnread, panel, panelOpen, butlers,
     runPanel, confirming, attention, cards, cardProjects, leftWidth, rightMax, rightWidth, shellStyle, registered, placed, panes,

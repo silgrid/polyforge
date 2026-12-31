@@ -321,7 +321,7 @@ test('the rail\'s foot is 收起侧栏 at its left end and 设置, 端口 and �
   expect(await size('.shell-brand-text')).toBeCloseTo(16 * await size('.shell-session-title') / 12, 2);
   const foot = rail(page).locator('.shell-rail-footer');
   const buttons = foot.getByRole('button');
-  const names = ['收起侧栏', '设置', '端口', '反馈问题'];
+  const names = ['收起侧栏', '设置', '端口', '终端', '反馈问题'];
   const atEnds = async (width: string) => {
     await expect(buttons).toHaveCount(names.length);
     for (const [i, name] of names.entries()) {
@@ -335,11 +335,11 @@ test('the rail\'s foot is 收起侧栏 at its left end and 设置, 端口 and �
     const boxes = await buttons.evaluateAll(items => items.map(item => item.getBoundingClientRect().toJSON() as DOMRect));
     expect(Math.abs(boxes[0].left - start), width).toBeLessThanOrEqual(1);
     expect(boxes[1].left - boxes[0].right, width).toBeGreaterThan(4);
-    for (const at of [2, 3]) {
+    for (const at of [2, 3, 4]) {
       expect(boxes[at].left - boxes[at - 1].right, `${width} ${at}`).toBeGreaterThanOrEqual(0);
       expect(boxes[at].left - boxes[at - 1].right, `${width} ${at}`).toBeLessThanOrEqual(4);
     }
-    expect(Math.abs(boxes[3].right - end), width).toBeLessThanOrEqual(1);
+    expect(Math.abs(boxes[4].right - end), width).toBeLessThanOrEqual(1);
     for (const box of boxes) expect(Math.abs(box.top - boxes[0].top), width).toBeLessThanOrEqual(1);
     expect(Math.round((await foot.boundingBox())!.height), width).toBeLessThanOrEqual(Math.round(boxes[0].height) + 8);
   };
@@ -349,7 +349,7 @@ test('the rail\'s foot is 收起侧栏 at its left end and 设置, 端口 and �
   await expect.poll(async () => Math.round((await rail(page).boundingBox())!.width)).toBe(176);
   await atEnds('176');
   await expect(buttons.nth(2)).toHaveAccessibleDescription('2 个在监听');
-  await expect(buttons).toHaveText(['', '', '2', '']);
+  await expect(buttons).toHaveText(['', '', '2', '', '']);
   const portsIcon = (await buttons.nth(2).locator('.shell-icon').boundingBox())!;
   const count = (await buttons.nth(2).locator('.shell-preview-count').boundingBox())!;
   expect(count.x + count.width / 2).toBeGreaterThan(portsIcon.x + portsIcon.width / 2);
@@ -379,7 +379,7 @@ test('收起侧栏 folds the rail to a strip of icons, kept over a reload; 展�
     await expect(rail(page).locator('.shell-brand-mark')).toBeVisible();
     await expect(rail(page).locator('.shell-brand-text')).toBeHidden();
     await expect(page.getByRole('separator', { name: '调整会话导航宽度' })).toHaveCount(0);
-    const foot = ['设置', '端口', '反馈问题', '展开侧栏'];
+    const foot = ['设置', '端口', '终端', '反馈问题', '展开侧栏'];
     const tops: number[] = [];
     for (const name of ['polyforge', '工作空间', '对话', ...foot]) {
       const button = rail(page).getByRole('button', { name, exact: true });

@@ -21,8 +21,8 @@ export const usePhone = () => useSyncExternalStore(watchPhone, () => onPhone(), 
 
 export const desktopOnlyText = '请在电脑或平板上操作。';
 
-export type BackRank = 'drawer' | 'panel-level' | 'panel' | 'detail' | 'page' | 'session';
-const ranks: readonly BackRank[] = ['drawer', 'panel-level', 'panel', 'detail', 'page', 'session'];
+export type BackRank = 'drawer' | 'terminal' | 'panel-level' | 'panel' | 'detail' | 'page' | 'session';
+const ranks: readonly BackRank[] = ['drawer', 'terminal', 'panel-level', 'panel', 'detail', 'page', 'session'];
 export type BackLayer = { rank: BackRank; close: () => boolean | void };
 
 const layers: BackLayer[] = [];

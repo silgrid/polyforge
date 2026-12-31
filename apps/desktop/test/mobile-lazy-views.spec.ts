@@ -38,7 +38,8 @@ test('a chunk the host no longer has: 「无法加载…」 and 「重新加载�
   await expect(files.getByText('无法加载文件')).toBeVisible();
   expect(await files.evaluate(node => node.scrollWidth - node.clientWidth)).toBe(0);
   await expect(files.getByRole('button', { name: '重新加载', exact: true })).toBeInViewport();
-  await tool(page, '终端').click();
+  await page.getByRole('button', { name: '会话导航', exact: true }).click();
+  await rail(page).getByRole('button', { name: '终端', exact: true }).click();
   const shell = page.getByRole('complementary', { name: '终端', exact: true });
   await expect(shell.getByText('无法加载终端', { exact: false })).toBeVisible();
   await expect(shell.getByRole('button', { name: '重新加载', exact: true })).toBeInViewport();

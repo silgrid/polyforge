@@ -191,7 +191,8 @@ async function journey(page: Page) {
   await expect(explorer(page)).toBeHidden();
   await expect(composer(page)).toBeVisible();
 
-  await tool(page, '终端').tap();
+  await page.getByRole('button', { name: '会话导航', exact: true }).tap();
+  await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: '终端', exact: true }).tap();
   await expect(terminal(page).getByRole('status')).toHaveText('已连接');
   expect((await terminal(page).boundingBox())!.width).toBe(width);
   const run = terminal(page).locator('.workspace-shell-run:not([hidden])');

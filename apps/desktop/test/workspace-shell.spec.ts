@@ -31,7 +31,7 @@ test('the terminal panel starts a terminal in the workspace root when shown; tab
     await expect(f.screen).toContainText(where);
     await expect(f.screen).not.toContainText('SECOND_TAB');
 
-    await f.shell.getByRole('button', { name: '关闭终端栏' }).click();
+    await f.shell.getByRole('button', { name: '收起终端（里面的程序照跑）' }).click();
     await expect(f.shell).toBeHidden();
     await page.getByRole('button', { name: '会话二' }).click();
     await page.getByRole('button', { name: '打开终端' }).click();
@@ -143,7 +143,7 @@ test('closing the last tab leaves 「新建终端」', async ({ page }) => {
     await expect(f.status).toHaveText('已连接');
     await f.shell.getByRole('button', { name: '关闭终端 1（结束其中的进程）' }).click();
     await expect(f.shell.getByRole('tab')).toHaveCount(0);
-    await f.shell.getByRole('button', { name: '关闭终端栏' }).click();
+    await f.shell.getByRole('button', { name: '收起终端（里面的程序照跑）' }).click();
     await page.getByRole('button', { name: '打开终端' }).click();
     await expect(f.shell.getByText('没有打开的终端', { exact: false })).toBeVisible();
     expect(f.opened()).toHaveLength(1);
@@ -171,12 +171,43 @@ test('the cursor shows and blinks under the page\'s CSP, and comes back when the
       .toEqual(['pre', 'ui-monospace, SFMono-Regular, Menlo, monospace']);
     await page.screenshot({ path: info.outputPath('cursor.png') });
 
-    await f.shell.getByRole('button', { name: '关闭终端栏' }).click();
+    await f.shell.getByRole('button', { name: '收起终端（里面的程序照跑）' }).click();
     await page.getByRole('button', { name: '打开终端' }).click();
     await expect(f.shell.locator('.workspace-shell-run:not([hidden]) .xterm-helper-textarea')).toBeFocused();
     await expect(f.cursor).toHaveClass(/xterm-cursor-blink/);
     await f.command("printf 'TYPED_%s\\n' AFTER");
     await expect(f.screen).toContainText('TYPED_AFTER');
+  } finally {
+    await f.close();
+  }
+});
+
+test('output written while the terminal is closed is there when it opens again, and a reload comes back to the same one', async ({ page }) => {
+  test.skip(!supported, 'Requires the Linux PTY runtime.');
+  const f = await station(page);
+  const attaches = () => f.requests.filter(([action, body]) => action === 'shell' && body.type === 'attach').map(([, body]) => body);
+  try {
+    await page.getByRole('button', { name: '连接' }).click();
+    await expect(f.status).toHaveText('已连接');
+    await f.command("printf 'BEFORE_%s\\n' CLOSE; (sleep 1; printf 'WHILE_%s\\n' CLOSED) &");
+    await expect(f.screen).toContainText('BEFORE_CLOSE');
+    const kept = await page.evaluate(() => JSON.parse(sessionStorage.getItem(`polyforge.workspace-shell.${location.origin}`) ?? '[]') as { host: string }[]);
+    expect(kept).toHaveLength(1);
+    const hostId = kept[0]!.host;
+
+    await f.shell.getByRole('button', { name: '收起终端（里面的程序照跑）' }).click();
+    await expect(f.shell).toBeHidden();
+    await page.waitForTimeout(1500);
+    await page.getByRole('button', { name: '打开终端' }).click();
+    await expect(f.screen).toContainText('WHILE_CLOSED');
+    expect(f.opened()).toHaveLength(1);
+
+    await page.reload();
+    await page.getByRole('button', { name: '连接' }).click();
+    await expect(f.status).toHaveText('已连接');
+    await expect(f.screen).toContainText('WHILE_CLOSED');
+    expect(attaches().at(-1)?.terminal).toBe(hostId);
+    expect(f.opened()).toHaveLength(1);
   } finally {
     await f.close();
   }
@@ -473,6 +504,7 @@ test('设置 → 界面 → 终端: history, cursor and font apply to the runnin
     await expect(f.status).toHaveText('已连接');
     await expect.poll(() => f.rows.evaluate(rows => [getComputedStyle(rows).fontSize, getComputedStyle(rows).fontFamily]))
       .toEqual(['18px', '"DejaVu Sans Mono", Menlo, monospace']);
+    await f.shell.locator('.workspace-shell-run:not([hidden]) .xterm-helper-textarea').focus();
     await expect(f.cursor).toHaveClass(/xterm-cursor-bar/);
     await page.getByRole('button', { name: '设置', exact: true }).click();
     await goToSettings(page, '终端');
