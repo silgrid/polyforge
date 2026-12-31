@@ -50,10 +50,15 @@ export async function agentWorld(t: TestContext, { antigravity, claude, codexBin
     writeFileSync(join(root, 'state', 'butler', 'settings.json'), JSON.stringify(Object.assign(target, { [key]: value })));
     return true;
   } });
+  const boundPairs = () => [...bound].flatMap(([workspace, names]) => names.map(name => {
+    const [profile, project] = name.split('/') as [string, string];
+    return { workspace, profile, project };
+  }));
   const boot = () => {
     const services = wiredServices({ ...given, home: root, state: join(root, 'state'), workspace: root, idleExit, publicByDefault: () => false, initialOptions: (harness: Harness) => defaults[harness],
       workspaces: { of: (cwd: string) => gone.at ? undefined : [...places, ...bound.keys()].find(place => cwd.startsWith(place)) ?? root, roots: () => [...bound.keys()],
-        bound: async () => [...bound].flatMap(([workspace, names]) => names.map(name => ({ hub: name.slice(0, name.indexOf('/')), project: name.slice(name.indexOf('/') + 1), workspace }))),
+        pairs: boundPairs,
+        bound: async () => boundPairs().map(({ workspace, profile: hub, project }) => ({ hub, project, workspace })),
         projects: async (at: string) => bound.get(at) ?? projects, protectedPath: () => false, disabledAt: () => gone.disabled, deletedAt: () => gone.at },
       adapters: { pi: adapter('pi'), claude: claude ?? adapter('claude'), codex: { ...adapter('codex'), ...(codexBinary && { taskLaunch: async () => ({ binary: codexBinary }) as never }) }, antigravity: antigravity ?? adapter('antigravity') } }, undefined, () => {});
     later(t, async () => {

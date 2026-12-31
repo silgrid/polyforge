@@ -102,7 +102,7 @@ function insertByAt(list: RecordedTurn[], turn: RecordedTurn): void {
   else list.splice(i, 0, turn);
 }
 
-function applyStart(state: RecordsState, start: TurnStartRow, incremental: boolean): void {
+function applyStart(state: RecordsState, start: TurnStartRow): void {
   const turn: RecordedTurn = { ...start };
   const pending = state.pendingEnds.get(turn.turn);
   if (pending) {
@@ -117,16 +117,11 @@ function applyStart(state: RecordsState, start: TurnStartRow, incremental: boole
     list = [];
     records.bySession.set(turn.session, list);
   }
-  if (incremental) {
-    insertByAt(records.turns, turn);
-    insertByAt(list, turn);
-  } else {
-    records.turns.push(turn);
-    list.push(turn);
-  }
+  insertByAt(records.turns, turn);
+  insertByAt(list, turn);
 }
 
-function applyChunk(state: RecordsState, chunk: string, incremental: boolean): void {
+function applyChunk(state: RecordsState, chunk: string): void {
   for (const line of chunk.split('\n')) {
     if (!line.trim()) continue;
     let row: Record<string, unknown>;
@@ -136,7 +131,7 @@ function applyChunk(state: RecordsState, chunk: string, incremental: boolean): v
       continue;
     }
     if ('openedBy' in row) {
-      applyStart(state, row as unknown as TurnStartRow, incremental);
+      applyStart(state, row as unknown as TurnStartRow);
     } else if ('how' in row) {
       const end = row as unknown as TurnEndRow;
       const existing = state.byTurn.get(end.turn);
@@ -156,6 +151,15 @@ function canExtend(cached: RecordsState, files: readonly FileInfo[]): boolean {
     if (curr.size === prev.size && curr.mtimeMs !== prev.mtimeMs) return false;
   }
   return true;
+}
+
+function emptyState(): RecordsState {
+  return {
+    files: new Map(),
+    byTurn: new Map(),
+    pendingEnds: new Map(),
+    records: { turns: [], bySession: new Map(), links: [] },
+  };
 }
 
 export function readTurnRecords(state: string): TurnRecords {
@@ -178,31 +182,14 @@ export function readTurnRecords(state: string): TurnRecords {
   });
 
   const cached = recordsCache.get(dir);
-  if (cached && canExtend(cached, files)) {
-    for (const file of files) {
-      const prev = cached.files.get(file.name);
-      if (prev && prev.size === file.size && prev.mtimeMs === file.mtimeMs) continue;
-      const offset = prev?.size ?? 0;
-      if (file.size > offset) applyChunk(cached, readSlice(file.path, offset, file.size), true);
-      cached.files.set(file.name, file);
-    }
-    return cached.records;
-  }
-
-  const fresh: RecordsState = {
-    files: new Map(),
-    byTurn: new Map(),
-    pendingEnds: new Map(),
-    records: { turns: [], bySession: new Map(), links: [] },
-  };
+  const kept = cached && canExtend(cached, files) ? cached : emptyState();
   for (const file of files) {
-    if (file.size > 0) applyChunk(fresh, readSlice(file.path, 0, file.size), false);
-    fresh.files.set(file.name, file);
+    const offset = kept.files.get(file.name)?.size ?? 0;
+    if (file.size > offset) applyChunk(kept, readSlice(file.path, offset, file.size));
+    kept.files.set(file.name, file);
   }
-  fresh.records.turns.sort((a, b) => a.at - b.at);
-  for (const list of fresh.records.bySession.values()) list.sort((a, b) => a.at - b.at);
-  recordsCache.set(dir, fresh);
-  return fresh.records;
+  recordsCache.set(dir, kept);
+  return kept.records;
 }
 
 function isExcludedSession(session: Session): boolean {

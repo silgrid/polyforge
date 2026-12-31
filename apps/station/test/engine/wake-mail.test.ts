@@ -127,7 +127,7 @@ async function world(t: TestContext, options: {
     state, workspace: root,
     adapters: { pi: makeAdapter('pi'), claude: makeAdapter('claude'), antigravity: options.acp ? acp : makeAdapter('antigravity') },
     ...(options.limits ? { limits: options.limits } : {}),
-    ...(options.oldWorkspace && { workspaces: { of: () => undefined, protectedPath: () => false, disabledAt: () => undefined, deletedAt: () => undefined,
+    ...(options.oldWorkspace && { workspaces: { of: () => undefined, pairs: () => [], protectedPath: () => false, disabledAt: () => undefined, deletedAt: () => undefined,
       [options.oldWorkspace]: (cwd: string) => cwd.startsWith(cellRoot) ? 'old' : undefined } as never }),
   });
   const butler = await station.sessions.start(owner, {

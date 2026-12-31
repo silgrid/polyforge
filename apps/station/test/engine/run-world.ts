@@ -129,7 +129,7 @@ export async function world(t: TestContext, name = 'note', files: Record<string,
     const station = own.pages ? createStation({ adapters: { pi: adapter, claude: adapter }, runtime: { log, env },
       config: Object.assign(page, { factoryWorkflows: builtins, customWorkflows: join(custom, '..'), pfCalls: assembleCalls({ engine: () => engine?.router ?? null, env, configPath: config }) }) }) : undefined;
     const services = station?.services ?? stationServices({ state: join(root, 'state'), workspace: ws, publicByDefault: () => false, adapters: { pi: adapter, claude: adapter }, idleExit: own.idleExit,
-      workspaces: { of: (cwd: string) => cwd.startsWith(ws) ? ws : undefined, projects: async () => bound, protectedPath: () => false, disabledAt: () => false, deletedAt: () => undefined } } as never, undefined, () => {});
+      workspaces: { of: (cwd: string) => cwd.startsWith(ws) ? ws : undefined, projects: async () => bound, pairs: () => [], protectedPath: () => false, disabledAt: () => false, deletedAt: () => undefined } } as never, undefined, () => {});
     if (!station) void services.catchUp();
     engine = await createEngine(launch, { env, home, cwd: root, log }, services);
     await engine.start();

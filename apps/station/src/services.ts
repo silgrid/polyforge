@@ -168,16 +168,13 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
   const projectsAt = (profile: string, cwd: string) => hubs.get(profile)?.projectsAt?.(cwd) ?? [];
   const roots = () => options.workspaces?.roots?.() ?? [];
   function workspaceProjects(): (dir: string) => readonly string[] {
-    if (!options.workspaces?.pairs) {
-      return dir => [...hubs.keys()].flatMap(hubName => projectsAt(hubName, dir).map(project => `${hubName}/${project}`));
-    }
     const byRoot = new Map<string, string[]>();
-    for (const { workspace, profile, project } of options.workspaces.pairs()) {
+    for (const { workspace, profile, project } of options.workspaces?.pairs() ?? []) {
       const list = byRoot.get(workspace) ?? [];
       list.push(`${profile}/${project}`);
       byRoot.set(workspace, list);
     }
-    return dir => byRoot.get(options.workspaces!.of(dir) ?? dir) ?? [];
+    return dir => byRoot.get(options.workspaces?.of(dir) ?? dir) ?? [];
   }
   function projectsFor(profile: string, session: Session): string[] {
     if (session.kind || session.dispatch || service.store.blank(session)) return [];
