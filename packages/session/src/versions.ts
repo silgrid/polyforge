@@ -36,12 +36,21 @@ export function createVersions<Text extends object>({ pick, changes }: TextParts
     return namesOf([...versions, { at: nowAt() }]).at(-1)!;
   }
 
-  function overwriteTarget(kept: Versions<Text>, began: (Text & { version?: string }) | undefined, present: Text): string | undefined {
+  type Began = (Text & { version?: string }) | undefined;
+
+  function overwriteTarget(kept: Versions<Text>, began: Began, present: Text): string | undefined {
     if (!kept.using || !began || kept.using !== began.version || !sameText(began, present)) return undefined;
     return kept.using;
   }
 
-  function saveChoice(kept: Versions<Text>, began: (Text & { version?: string }) | undefined, present: Text): DraftSave {
+  function requireOverwrite(kept: Versions<Text>, began: Began, present: Text | undefined): void {
+    if (!present) throw failure(409, '新建的还没有版本，不能覆盖。');
+    if (overwriteTarget(kept, began, present)) return;
+    const reason = kept.using ? '开始编辑以后，在用的内容换过了，不能覆盖。' : '现在用的是官方版本，不能覆盖。';
+    throw failure(409, reason);
+  }
+
+  function saveChoice(kept: Versions<Text>, began: Began, present: Text): DraftSave {
     const overwrite = overwriteTarget(kept, began, present);
     return { next: nextVersion(kept), ...(overwrite && { overwrite }) };
   }
@@ -54,7 +63,6 @@ export function createVersions<Text extends object>({ pick, changes }: TextParts
   function replaceVersion(kept: Versions<Text>, text: Text): Versions<Text> {
     const versions = [...kept.versions ?? []];
     const at = namesOf(versions).findIndex(name => name === kept.using);
-    if (at < 0) throw failure(409, '现在用的是官方版本，不能覆盖。');
     versions[at] = { at: versions[at]!.at, ...pick(text) };
     return { ...kept, versions };
   }
@@ -92,7 +100,7 @@ export function createVersions<Text extends object>({ pick, changes }: TextParts
     };
   }
 
-  return { sameText, overwriteTarget, saveChoice, addVersion, replaceVersion, versionText, withPresent, withOfficial, versionsReply };
+  return { sameText, requireOverwrite, saveChoice, addVersion, replaceVersion, versionText, withPresent, withOfficial, versionsReply };
 }
 
 export function checkedText(field: string, value: unknown): string {

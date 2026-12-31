@@ -89,7 +89,9 @@ export type Versions<Text> = { versions: Version<Text>[]; official?: { at: strin
 export type DraftSave = { next: string; overwrite?: string };
 export type AgentVersion = Version<AgentText>;
 export type AgentVersions = Versions<AgentText>;
-export type AgentDraft = Omit<Agent, 'builtin' | 'version' | 'news' | 'fixed'> & { fresh?: true; untouched?: true; moved?: true; problem?: string; save?: DraftSave };
+export type AgentDraft = Omit<Agent, 'builtin' | 'version' | 'news' | 'fixed'> & {
+  fresh?: true; untouched?: true; moved?: true; problem?: string; save?: DraftSave;
+};
 type AgentSetting = { callable: boolean } | { public: boolean } | { onDuty: boolean } | { picks: AgentPicks } | { handover: AgentHandover };
 export type AgentChange =
   | { action: 'change'; id: string; change: AgentSetting }

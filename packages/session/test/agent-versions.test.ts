@@ -420,48 +420,78 @@ test('a file that does not read stays as it is and does not hold back the host',
   assert.equal(readFileSync(w.file, 'utf8'), '{"own": [');
 });
 
-test('overwriting keeps version count, name and date, and refuses official or moved versions', async t => {
+test('overwriting the official text is refused and the draft only offers a new version', async t => {
   const w = world(t);
   await w.begin('coder', '一');
   assert.deepEqual(w.draft('coder').save, { next: '20261231.1' });
-  await assert.rejects(w.act({ action: 'draft-save', id: 'coder', overwrite: true } as AgentChange), { httpStatus: 409 });
+  await assert.rejects(w.act({ action: 'draft-save', id: 'coder', overwrite: true }), { httpStatus: 409 });
   assert.deepEqual([w.agent('coder').version, w.draft('coder').prompt], [undefined, '一']);
   await w.act({ action: 'draft-save', id: 'coder' });
   assert.deepEqual([w.agent('coder').version, w.agent('coder').prompt], ['20261231.1', '一']);
-
-  await w.save('coder', '二');
-  await w.save('coder', '三');
-  assert.deepEqual(w.names('coder'), ['20261231.1', '20261231.2', '20261231.3']);
-  await w.use('coder', '20261231.2');
-  const beforeAt = w.versions('coder').versions[1]!.at;
-
-  w.clock('2027-01-01T12:00:00');
-  await w.begin('coder', '二改');
-  assert.deepEqual(w.draft('coder').save, { next: '20270101.1', overwrite: '20261231.2' });
-  await w.act({ action: 'draft-save', id: 'coder', overwrite: true } as AgentChange);
-  assert.deepEqual(w.names('coder'), ['20261231.1', '20261231.2', '20261231.3']);
-  assert.deepEqual([w.agent('coder').version, w.agent('coder').prompt], ['20261231.2', '二改']);
-  const after = w.versions('coder').versions;
-  assert.deepEqual(after.map(({ text }) => text.prompt), ['一', '二改', '三']);
-  assert.equal(after[1]!.at, beforeAt);
-
-  await w.begin('coder', '中途换版');
-  await w.use('coder', '20261231.1');
-  assert.deepEqual(w.draft('coder').save, { next: '20270101.1' });
-  await assert.rejects(w.act({ action: 'draft-save', id: 'coder', overwrite: true } as AgentChange), { httpStatus: 409 });
-  await assert.rejects(w.act({ action: 'draft-save', id: 'coder', overwrite: true, anyway: true } as AgentChange), { httpStatus: 409 });
-  assert.deepEqual([w.agent('coder').version, w.agent('coder').prompt], ['20261231.1', '一']);
-  await w.act({ action: 'draft-save', id: 'coder', anyway: true });
-  assert.deepEqual([w.agent('coder').version, w.agent('coder').prompt], ['20270101.1', '中途换版']);
 });
 
-test('a setting-only or fresh draft carries no save choices, and fresh refuses overwrite', async t => {
+test('overwriting a local version replaces its text while keeping version count, name and date', async t => {
+  const w = world(t);
+  await w.save('coder', '一');
+  const beforeAt = w.versions('coder').versions[0]!.at;
+  w.clock('2027-01-01T12:00:00');
+  await w.begin('coder', '一改');
+  assert.deepEqual(w.draft('coder').save, { next: '20270101.1', overwrite: '20261231.1' });
+  await w.act({ action: 'draft-save', id: 'coder', overwrite: true });
+  assert.deepEqual(w.names('coder'), ['20261231.1']);
+  assert.deepEqual([w.agent('coder').version, w.agent('coder').prompt], ['20261231.1', '一改']);
+  assert.equal(w.versions('coder').versions[0]!.at, beforeAt);
+});
+
+test('overwriting a middle version from the same day leaves the other version names and texts intact', async t => {
+  const w = world(t);
+  await w.save('coder', '一');
+  await w.save('coder', '二');
+  await w.save('coder', '三');
+  await w.use('coder', '20261231.2');
+  const beforeAt = w.versions('coder').versions[1]!.at;
+  await w.begin('coder', '二改');
+  await w.act({ action: 'draft-save', id: 'coder', overwrite: true });
+  assert.deepEqual(w.names('coder'), ['20261231.1', '20261231.2', '20261231.3']);
+  assert.deepEqual(w.versions('coder').versions.map(({ text }) => text.prompt), ['一', '二改', '三']);
+  assert.deepEqual([w.agent('coder').version, w.versions('coder').versions[1]!.at], ['20261231.2', beforeAt]);
+});
+
+test('overwriting is refused when the version in use changed mid-edit, while saving a new version succeeds', async t => {
+  const w = world(t);
+  await w.save('coder', '一');
+  await w.save('coder', '二');
+  await w.begin('coder', '中途换版');
+  await w.use('coder', '20261231.1');
+  assert.deepEqual(w.draft('coder').save, { next: '20261231.3' });
+  await assert.rejects(w.act({ action: 'draft-save', id: 'coder', overwrite: true }), { httpStatus: 409 });
+  await assert.rejects(w.act({ action: 'draft-save', id: 'coder', overwrite: true, anyway: true }), { httpStatus: 409 });
+  assert.deepEqual([w.agent('coder').version, w.agent('coder').prompt], ['20261231.1', '一']);
+  await w.act({ action: 'draft-save', id: 'coder', anyway: true });
+  assert.deepEqual([w.agent('coder').version, w.agent('coder').prompt], ['20261231.3', '中途换版']);
+
+  const own = (await w.act({ action: 'draft' })).saved!;
+  await w.act({ action: 'draft-change', id: own, change: { name: '助手' } });
+  await w.act({ action: 'draft-change', id: own, change: { prompt: '初版' } });
+  await w.act({ action: 'draft-save', id: own });
+  await w.begin(own, '同时编辑');
+  const all = w.stored();
+  all.own[0].prompt = '别处覆盖的';
+  all.builtin.versions[own].versions[0].prompt = '别处覆盖的';
+  w.store(all);
+  assert.deepEqual([w.draft(own).moved, w.draft(own).save], [true, { next: '20261231.2' }]);
+  await assert.rejects(w.act({ action: 'draft-save', id: own, overwrite: true }), { httpStatus: 409 });
+  await w.act({ action: 'draft-save', id: own, anyway: true });
+  assert.deepEqual([w.agent(own).prompt, w.names(own)], ['同时编辑', ['20261231.1', '20261231.2']]);
+});
+
+test('a setting-only or fresh draft carries no save choices and fresh refuses overwrite', async t => {
   const w = world(t);
   const fresh = (await w.act({ action: 'draft' })).saved!;
   await w.act({ action: 'draft-change', id: fresh, change: { name: '新助手' } });
   await w.act({ action: 'draft-change', id: fresh, change: { prompt: '初版' } });
   assert.equal(w.draft(fresh).save, undefined);
-  await assert.rejects(w.act({ action: 'draft-save', id: fresh, overwrite: true } as AgentChange), { httpStatus: 409 });
+  await assert.rejects(w.act({ action: 'draft-save', id: fresh, overwrite: true }), { httpStatus: 409 });
   await w.act({ action: 'draft-save', id: fresh });
   assert.deepEqual([w.agent(fresh).version, w.names(fresh)], ['20261231.1', ['20261231.1']]);
 
@@ -470,18 +500,4 @@ test('a setting-only or fresh draft carries no save choices, and fresh refuses o
   assert.equal(w.draft(fresh).save, undefined);
   await w.act({ action: 'draft-save', id: fresh });
   assert.deepEqual([w.agent(fresh).callable, w.names(fresh)], [true, ['20261231.1']]);
-
-  await w.begin(fresh, '覆盖版');
-  await w.act({ action: 'draft-save', id: fresh, overwrite: true });
-  assert.deepEqual([w.agent(fresh).prompt, w.names(fresh)], ['覆盖版', ['20261231.1']]);
-
-  await w.begin(fresh, '同时编辑');
-  const all = w.stored();
-  all.own[0].prompt = '别处覆盖的';
-  all.builtin.versions[fresh].versions[0].prompt = '别处覆盖的';
-  w.store(all);
-  assert.deepEqual([w.draft(fresh).moved, w.draft(fresh).save], [true, { next: '20261231.2' }]);
-  await assert.rejects(w.act({ action: 'draft-save', id: fresh, overwrite: true }), { httpStatus: 409 });
-  await w.act({ action: 'draft-save', id: fresh, anyway: true });
-  assert.deepEqual([w.agent(fresh).prompt, w.names(fresh)], ['同时编辑', ['20261231.1', '20261231.2']]);
 });

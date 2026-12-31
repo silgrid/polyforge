@@ -65,7 +65,7 @@ not a request. No new network operation is mounted here. Session refusals are
   `<state>/skill-drafts/<id>/` (`skill.md` for body, `skill.json` for `name`/`when` and a new skill's `slug`,
   `base.json` for an existing skill; a new skill uses a random UUID directory until saved), and
   `ensure(principal, {skill})` opens the draft's editing session with `SKILL_DRAFT_RULES`, off the session
-  lists and archived on save or drop (erased when a new draft is dropped). `src/session-skills.ts` checks all
+  lists and archived on save or drop (erased when a new draft is saved or dropped). `src/session-skills.ts` checks all
   three harness directories before saving a new custom skill (refusing any existing entry or dangling link
   without writing anything), links the three directories to the release for an unchanged built-in skill or to
   `<state>/skills/<id>` for a local version or custom skill (custom skills never replace a dangling link;

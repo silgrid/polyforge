@@ -416,39 +416,66 @@ test('an editing session is not handed over, not with a note its user wrote eith
   }
 });
 
-test('skill overwrite keeps version count, name and date, and refuses official or moved versions', async t => {
+test('overwriting an official skill is refused and its draft only offers a new version', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-31T10:00:00') });
   const w = world(t), id = 'ticket-talk';
   await w.ready();
   await w.act({ action: 'draft', id });
   await w.act({ action: 'draft-change', id, text: '一\n' });
   assert.deepEqual(w.read().drafts[0]!.save, { next: '20261231.1' });
-  await assert.rejects(w.act({ action: 'draft-save', id, overwrite: true } as SkillChange), { httpStatus: 409 });
+  await assert.rejects(w.act({ action: 'draft-save', id, overwrite: true }), { httpStatus: 409 });
   assert.equal(w.row(id).version, undefined);
   await w.act({ action: 'draft-save', id });
+  assert.deepEqual([w.row(id).version, w.row(id).text], ['20261231.1', '一\n']);
+});
+
+test('overwriting a skill keeps version count, name and date and updates the linked file', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-31T10:00:00') });
+  const w = world(t), id = 'ticket-talk';
+  await w.ready();
+  await w.save(id, '一\n');
+  const beforeAt = w.versions(id).versions[0]!.at;
+  t.mock.timers.setTime(new Date('2027-01-01T12:00:00').getTime());
+  await w.act({ action: 'draft', id });
+  await w.act({ action: 'draft-change', id, text: '一改\n' });
+  assert.deepEqual(w.read().drafts[0]!.save, { next: '20270101.1', overwrite: '20261231.1' });
+  await w.act({ action: 'draft-save', id, overwrite: true });
+  assert.deepEqual(w.versions(id).versions.map(({ version }) => version), ['20261231.1']);
+  assert.deepEqual([w.row(id).version, w.row(id).text, w.versions(id).versions[0]!.at], ['20261231.1', '一改\n', beforeAt]);
+  assert.equal(readFileSync(w.localFile(id), 'utf8'), `${headerOf(id)}\n一改\n`);
+});
+
+test('overwriting a middle skill version from the same day leaves the other version names intact', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-31T10:00:00') });
+  const w = world(t), id = 'ticket-talk';
+  await w.ready();
+  await w.save(id, '一\n');
   await w.save(id, '二\n');
   await w.save(id, '三\n');
   await w.act({ action: 'use', id, version: '20261231.2' });
   const beforeAt = w.versions(id).versions[1]!.at;
-
-  t.mock.timers.setTime(new Date('2027-01-01T12:00:00').getTime());
   await w.act({ action: 'draft', id });
   await w.act({ action: 'draft-change', id, text: '二改\n' });
-  assert.deepEqual(w.read().drafts[0]!.save, { next: '20270101.1', overwrite: '20261231.2' });
-  await w.act({ action: 'draft-save', id, overwrite: true } as SkillChange);
+  await w.act({ action: 'draft-save', id, overwrite: true });
   assert.deepEqual(w.versions(id).versions.map(({ version }) => version), ['20261231.1', '20261231.2', '20261231.3']);
-  assert.deepEqual([w.row(id).version, w.row(id).text], ['20261231.2', '二改\n']);
+  assert.deepEqual(w.versions(id).versions.map(({ text }) => text.text), ['一\n', '二改\n', '三\n']);
   assert.equal(w.versions(id).versions[1]!.at, beforeAt);
-  assert.equal(readFileSync(w.localFile(id), 'utf8'), `${headerOf(id)}\n二改\n`);
+});
 
+test('overwriting a skill is refused when the version in use changed mid-edit, while saving a new version succeeds', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-31T10:00:00') });
+  const w = world(t), id = 'ticket-talk';
+  await w.ready();
+  await w.save(id, '一\n');
+  await w.save(id, '二\n');
   await w.act({ action: 'draft', id });
   await w.act({ action: 'draft-change', id, text: '中途换版\n' });
   await w.act({ action: 'use', id, version: '20261231.1' });
-  assert.deepEqual(w.read().drafts[0]!.save, { next: '20270101.1' });
-  await assert.rejects(w.act({ action: 'draft-save', id, overwrite: true } as SkillChange), { httpStatus: 409 });
-  await assert.rejects(w.act({ action: 'draft-save', id, overwrite: true, anyway: true } as SkillChange), { httpStatus: 409 });
+  assert.deepEqual(w.read().drafts[0]!.save, { next: '20261231.3' });
+  await assert.rejects(w.act({ action: 'draft-save', id, overwrite: true }), { httpStatus: 409 });
+  await assert.rejects(w.act({ action: 'draft-save', id, overwrite: true, anyway: true }), { httpStatus: 409 });
   await w.act({ action: 'draft-save', id, anyway: true });
-  assert.deepEqual([w.row(id).version, w.row(id).text], ['20270101.1', '中途换版\n']);
+  assert.deepEqual([w.row(id).version, w.row(id).text], ['20261231.3', '中途换版\n']);
 });
 
 test('a custom skill is created, linked in all three directories, versioned with name and when, and kept over restart', async t => {
@@ -561,8 +588,10 @@ test('custom skill drafts validate fields, read AI edits to skill.json, support 
   assert.equal(w.host.store.sessions.get(sessionId)!.cwd, draftDir);
 
   await assert.rejects(w.act({ action: 'draft-save', id }), { httpStatus: 400 });
+  await w.act({ action: 'draft-change', id, name: '发布核对', when: '发版前用', text: '初版\n' });
   for (const badSlug of ['ApiCheck', 'api_check', '-api', 'api-', 'a--b', '../x', '中文']) {
-    await assert.rejects(w.act({ action: 'draft-change', id, slug: badSlug }), { httpStatus: 400 });
+    await w.act({ action: 'draft-change', id, slug: badSlug });
+    await assert.rejects(w.act({ action: 'draft-save', id }), { httpStatus: 400 });
   }
   await assert.rejects(w.act({ action: 'draft-change', id: 'ticket-talk', name: '改名' }), { httpStatus: 404 });
   await w.act({ action: 'draft', id: 'ticket-talk' });
@@ -577,6 +606,7 @@ test('custom skill drafts validate fields, read AI edits to skill.json, support 
   writeFileSync(join(draftDir, 'skill.json'), JSON.stringify({ name: '发布核对', slug: 'release-check', when: '发版前用' }));
   writeFileSync(join(draftDir, 'skill.md'), '初版\n');
   await w.act({ action: 'draft-save', id });
+  assert.equal(w.host.store.sessions.has(sessionId), false);
   assert.partialDeepStrictEqual(w.row('release-check'), { name: '发布核对', when: '发版前用', text: '初版\n', version: '20261231.1' });
 
   await w.act({ action: 'draft', id: 'release-check' });

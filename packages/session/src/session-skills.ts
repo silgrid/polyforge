@@ -68,29 +68,15 @@ async function unlinkOurs(target: string, ours: (link: string) => boolean) {
 export async function findSkillConflicts(home: string, name: string): Promise<string[]> {
   const conflicts: string[] = [];
   for (const target of skillTargets(home, name)) {
-    try {
-      await lstat(target);
-      conflicts.push(`~/${relative(home, target)}`);
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') conflicts.push(`~/${relative(home, target)}`);
-    }
+    const missing = await lstat(target).then(() => false, error => (error as NodeJS.ErrnoException).code === 'ENOENT');
+    if (!missing) conflicts.push(`~/${relative(home, target)}`);
   }
   return conflicts;
 }
 
 export async function unlinkCustomSkill(home: string, state: string, name: string): Promise<void> {
   const source = resolve(state, 'skills', name);
-  for (const target of skillTargets(home, name)) {
-    let info;
-    try { info = await lstat(target); }
-    catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue;
-      throw error;
-    }
-    if (!info.isSymbolicLink()) continue;
-    const pointsTo = resolve(dirname(target), await readlink(target));
-    if (pointsTo === source) await unlink(target);
-  }
+  for (const target of skillTargets(home, name)) await unlinkOurs(target, link => link === source);
 }
 
 /** A service run from source has no bundled skill: it must not remove the Bundle's links either. */

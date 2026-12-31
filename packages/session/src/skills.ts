@@ -1,12 +1,15 @@
 import { mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
-import { object as record, type Agent, type AgentTextChange, type Skill, type SkillDraft, type SkillsReply, type SkillText, type Versions as VersionReply } from '@polyforge/contract';
+import {
+  object as record,
+  type Agent, type AgentTextChange, type Skill, type SkillDraft, type SkillsReply, type SkillText, type Versions as VersionReply,
+} from '@polyforge/contract';
 import { failure } from '@polyforge/kernel';
 import { writeFileAtomic } from '@polyforge/settings';
 import { createDraftChats } from './draft-chat.ts';
 import { textIn } from './draft-files.ts';
 import { findSkillConflicts, linkSessionSkills, skillProblems, unlinkCustomSkill, type SkillLink, type SkillProblem } from './session-skills.ts';
-import { createSkillDrafts, skillAuthoring, type SkillInUse, type SkillSaveLookup } from './skill-drafts.ts';
+import { createSkillDrafts, skillAuthoring, type SkillInUse } from './skill-drafts.ts';
 import type { Harness, SessionStore } from './store.ts';
 import { createVersions, linesBetween, type Versions } from './versions.ts';
 
@@ -14,6 +17,8 @@ type Kept = Versions<SkillText>;
 type Saved = Record<string, Kept>;
 type CatalogEntry = { id: string; name: string; note: string; fixed?: string };
 type Shipped = CatalogEntry & { header: string; body: string; when: string };
+type SkillFields = { name: string; note: string; when: string; text: string; version?: string; fixed?: string };
+type SkillKind = { kind: 'builtin' | 'custom'; id: string } | { kind: 'fresh' };
 
 const catalog: readonly CatalogEntry[] = [
   { id: 'ticket-talk', name: '聊票', note: '把想法聊清楚，写成工单' },
@@ -39,10 +44,8 @@ function skillChanges(before: SkillText, after: SkillText): AgentTextChange[] {
     .map(part => ({ part, lines: linesBetween(before[part], after[part]) }));
 }
 
-const { sameText, overwriteTarget, saveChoice, addVersion, replaceVersion, versionText, withOfficial, versionsReply } = createVersions<SkillText>({
-  pick: pickText,
-  changes: skillChanges,
-});
+const skillVersions = createVersions<SkillText>({ pick: pickText, changes: skillChanges });
+const { addVersion, replaceVersion, versionText, withOfficial, versionsReply } = skillVersions;
 
 function descriptionOf(header: string): string {
   const written = /^description: *(.*)$/m.exec(header)?.[1] ?? '';
@@ -68,13 +71,6 @@ function inUse(kept: Kept): SkillInUse {
   return { ...pickText(content), ...(kept.using && { version: kept.using }) };
 }
 
-function lookupOf(kept: Kept, present: SkillInUse): SkillSaveLookup {
-  return {
-    saveChoice: began => saveChoice(kept, began, present),
-    overwriteTarget: began => overwriteTarget(kept, began, present),
-  };
-}
-
 export function createSkills<Principal>({ state, skill, home = '', store, start, archive, restore, erase }: {
   state: string;
   skill?: string;
@@ -87,8 +83,10 @@ export function createSkills<Principal>({ state, skill, home = '', store, start,
 }) {
   const file = join(state, 'skills.json');
   const shipped = skill && home ? shippedIn(dirname(skill)) : [];
-  const drafts = createSkillDrafts(state, sameText);
-  const chats = createDraftChats<Principal>({ store, home: drafts.home, dir: drafts.dir, authoring: skillAuthoring, start, archive, restore, erase });
+  const drafts = createSkillDrafts(state, skillVersions);
+  const chats = createDraftChats<Principal>({
+    store, home: drafts.home, dir: drafts.dir, authoring: skillAuthoring, start, archive, restore, erase,
+  });
   let links: SkillLink[] = [];
 
   function readSaved(): Saved {
@@ -105,33 +103,30 @@ export function createSkills<Principal>({ state, skill, home = '', store, start,
     return saved;
   }
 
-  function customIdsOf(saved: Saved): string[] {
-    return Object.keys(saved).filter(id => !catalogIds.has(id));
-  }
+  const customIdsOf = (saved: Saved) => Object.keys(saved).filter(id => !catalogIds.has(id));
 
   function write(saved: Saved): void {
     try { writeFileAtomic(file, `${JSON.stringify(saved, null, 2)}\n`); }
     catch { throw failure(503, '无法保存技能。'); }
   }
 
+  function writeLocal(id: string, header: string, text: string): void {
+    const dir = join(state, 'skills', id);
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    writeFileAtomic(join(dir, 'SKILL.md'), `${header}\n${text}`);
+  }
+
   async function apply(saved: Saved): Promise<void> {
     write(saved);
     for (const { id, header } of shipped) {
-      const dir = join(state, 'skills', id);
       const { text, version } = inUse(saved[id]!);
-      if (version) {
-        mkdirSync(dir, { recursive: true, mode: 0o700 });
-        writeFileAtomic(join(dir, 'SKILL.md'), `${header}\n${text}`);
-      } else {
-        rmSync(dir, { recursive: true, force: true });
-      }
+      if (version) writeLocal(id, header, text);
+      else rmSync(join(state, 'skills', id), { recursive: true, force: true });
     }
     const custom = customIdsOf(saved);
     for (const id of custom) {
-      const dir = join(state, 'skills', id);
       const { text, when = '' } = inUse(saved[id]!);
-      mkdirSync(dir, { recursive: true, mode: 0o700 });
-      writeFileAtomic(join(dir, 'SKILL.md'), `${customHeader(id, when)}\n${text}`);
+      writeLocal(id, customHeader(id, when), text);
     }
     const changed = Object.keys(saved).filter(id => catalogIds.has(id) && saved[id]!.using);
     if (home) links = await linkSessionSkills({ skill: shipped.length ? skill : undefined, home, state, changed, custom });
@@ -149,15 +144,13 @@ export function createSkills<Principal>({ state, skill, home = '', store, start,
     if (shipped.length || customIdsOf(saved).length) await apply(saved);
   }).catch(() => undefined);
 
-  function entryOf(saved: Saved, id: unknown): { id: string; builtin: boolean; fixed?: string } {
-    const built = shipped.find(entry => entry.id === id);
-    if (built) return { id: built.id, builtin: true, fixed: built.fixed };
-    if (typeof id === 'string' && !catalogIds.has(id) && Object.hasOwn(saved, id)) return { id, builtin: false };
-    throw failure(404, '没有这个技能。');
+  function kindOf(saved: Saved, id: unknown): SkillKind {
+    if (shipped.some(entry => entry.id === id)) return { kind: 'builtin', id: id as string };
+    if (typeof id === 'string' && !catalogIds.has(id) && Object.hasOwn(saved, id)) return { kind: 'custom', id };
+    return { kind: 'fresh' };
   }
 
-  function skillRow(id: string, builtin: boolean, fields: { name: string; note: string; when: string; text: string; version?: string; fixed?: string },
-    kept: Kept, problems: SkillProblem[]): Skill {
+  function skillRow(id: string, builtin: boolean, fields: SkillFields, kept: Kept, problems: SkillProblem[]): Skill {
     const own = problems.filter(({ skill: name }) => name === id).map(row => ({ ...row, place: `${row.place}/${id}` }));
     const places = own.filter(({ outcome }) => outcome === 'kept').map(({ place }) => place);
     const unlinked = own.filter(({ outcome }) => outcome === 'failed').map(({ place, why }) => ({ place, why: why! }));
@@ -174,29 +167,22 @@ export function createSkills<Principal>({ state, skill, home = '', store, start,
   function read(): SkillsReply {
     const saved = load();
     const problems = skillProblems(links, home);
-    const builtinRows = shipped.map(({ id, name, note, when, fixed }) => {
-      const kept = saved[id]!;
-      const { text, version } = inUse(kept);
-      return skillRow(id, true, { name, note, when, text, version, fixed }, kept, problems);
-    });
-    const customRows = customIdsOf(saved).map(id => {
-      const kept = saved[id]!;
-      const { name = '', when = '', text, version } = inUse(kept);
-      return skillRow(id, false, { name, note: '', when, text, version }, kept, problems);
-    });
-    const skills = [...builtinRows, ...customRows];
-    const byId = new Map(skills.map(row => [row.id, row]));
-    const draftRows: SkillDraft[] = [];
-    for (const id of drafts.ids()) {
-      const existing = byId.get(id);
-      if (existing) {
+    const skills: Skill[] = [
+      ...shipped.map(({ id, name, note, when, fixed }) =>
+        skillRow(id, true, { name, note, when, fixed, ...inUse(saved[id]!) }, saved[id]!, problems)),
+      ...customIdsOf(saved).map(id => {
+        const { name = '', when = '', text, version } = inUse(saved[id]!);
+        return skillRow(id, false, { name, note: '', when, text, version }, saved[id]!, problems);
+      }),
+    ];
+    const draftRows = drafts.ids().flatMap((id): SkillDraft[] => {
+      const entry = kindOf(saved, id);
+      if (entry.kind !== 'fresh') {
         const kept = saved[id]!;
-        const present = inUse(kept);
-        draftRows.push(drafts.read(id, present, existing.builtin, lookupOf(kept, present)));
-      } else if (!catalogIds.has(id)) {
-        draftRows.push(drafts.readFresh(id));
+        return [drafts.read(id, kept, inUse(kept), entry.kind === 'builtin')];
       }
-    }
+      return catalogIds.has(id) ? [] : [drafts.readFresh(id)];
+    });
     return { skills, drafts: draftRows };
   }
 
@@ -208,10 +194,12 @@ export function createSkills<Principal>({ state, skill, home = '', store, start,
     if (conflicts.length) throw failure(409, `调用名「${slug}」已被占用（${conflicts.join('、')}），请换一个。`);
   }
 
-  async function saveFresh(principal: Principal, draftId: string, overwrite: unknown): Promise<string> {
+  async function saveFresh(principal: Principal, id: unknown, overwrite: unknown): Promise<string> {
+    drafts.dir(id);
+    const draftId = id as string;
     const first = drafts.prepareFreshSave(draftId, overwrite);
     await ensureNoConflict(load(), first.slug);
-    await chats.putAway(principal, draftId);
+    await chats.eraseChats(principal, draftId);
     const { slug, text } = drafts.prepareFreshSave(draftId, overwrite);
     const saved = load();
     await ensureNoConflict(saved, slug);
@@ -221,28 +209,30 @@ export function createSkills<Principal>({ state, skill, home = '', store, start,
     return slug;
   }
 
-  async function saveExisting(principal: Principal, id: string, builtin: boolean, anyway: unknown, overwrite: unknown): Promise<string> {
+  async function saveExisting(
+    principal: Principal,
+    id: string,
+    builtin: boolean,
+    anyway: unknown,
+    overwrite: unknown,
+  ): Promise<string> {
     const before = load()[id]!;
-    const presentBefore = inUse(before);
-    drafts.prepareExistingSave(id, presentBefore, builtin, lookupOf(before, presentBefore), anyway, overwrite);
+    drafts.prepareExistingSave(id, before, inUse(before), builtin, anyway, overwrite);
     await chats.putAway(principal, id);
     const saved = load();
     const kept = saved[id]!;
-    const present = inUse(kept);
-    const prepared = drafts.prepareExistingSave(id, present, builtin, lookupOf(kept, present), anyway, overwrite);
-    if (prepared.text !== undefined) {
-      saved[id] = prepared.overwrite ? replaceVersion(kept, prepared.text) : addVersion(kept, prepared.text);
-    }
+    const text = drafts.prepareExistingSave(id, kept, inUse(kept), builtin, anyway, overwrite);
+    if (text !== undefined) saved[id] = overwrite === true ? replaceVersion(kept, text) : addVersion(kept, text);
     await apply(saved);
     drafts.remove(id);
     return id;
   }
 
-  async function discard(principal: Principal, id: string, fresh: boolean): Promise<void> {
+  async function discard(principal: Principal, id: unknown, fresh: boolean): Promise<void> {
     drafts.dir(id);
-    if (fresh) await chats.eraseChats(principal, id);
-    else await chats.putAway(principal, id);
-    drafts.remove(id);
+    if (fresh) await chats.eraseChats(principal, id as string);
+    else await chats.putAway(principal, id as string);
+    drafts.remove(id as string);
   }
 
   async function use(id: string, builtin: boolean, version: unknown): Promise<void> {
@@ -264,7 +254,8 @@ export function createSkills<Principal>({ state, skill, home = '', store, start,
     write(saved);
   }
 
-  async function removeSkill(principal: Principal, id: string): Promise<void> {
+  async function removeSkill(principal: Principal, id: unknown): Promise<void> {
+    if (typeof id !== 'string') throw failure(404, '没有这个技能。');
     if (catalogIds.has(id)) throw failure(400, '内置的技能不能删除。');
     const saved = load();
     if (!Object.hasOwn(saved, id)) throw failure(404, '没有这个技能。');
@@ -277,61 +268,55 @@ export function createSkills<Principal>({ state, skill, home = '', store, start,
     if (drafts.ids().includes(id)) drafts.remove(id);
   }
 
-  function refuseFixed(id: unknown): void {
-    const built = shipped.find(entry => entry.id === id);
-    if (built?.fixed) throw failure(409, built.fixed);
-  }
-
   async function change(principal: Principal, input: Record<string, unknown>): Promise<SkillsReply> {
     const { action, id } = input;
     if (action === 'draft' && id === undefined) {
-      const saved = load();
-      const known = new Set([...catalogIds, ...Object.keys(saved)]);
+      const known = new Set([...catalogIds, ...Object.keys(load())]);
       return { ...read(), saved: drafts.openFresh(known) };
     }
     if (action === 'delete') {
-      if (typeof id !== 'string') throw failure(404, '没有这个技能。');
       await removeSkill(principal, id);
       return read();
     }
-    refuseFixed(id);
-    if (action === 'draft-change' || action === 'draft-save' || action === 'draft-drop') {
-      drafts.dir(id);
-      const saved = load();
-      const isBuiltin = shipped.some(entry => entry.id === id);
-      const isCustom = !isBuiltin && typeof id === 'string' && !catalogIds.has(id) && Object.hasOwn(saved, id);
-      const fresh = !isBuiltin && !isCustom;
-      if (action === 'draft-change') {
-        drafts.write(id as string, input, isBuiltin ? 'builtin' : isCustom ? 'custom' : 'fresh');
-        return read();
-      }
-      if (action === 'draft-drop') {
-        await discard(principal, id as string, fresh);
-        return read();
-      }
-      const savedId = fresh
-        ? await saveFresh(principal, id as string, input.overwrite)
-        : await saveExisting(principal, id as string, isBuiltin, input.anyway, input.overwrite);
+    const fixed = shipped.find(entry => entry.id === id)?.fixed;
+    if (fixed) throw failure(409, fixed);
+    const saved = load();
+    const entry = kindOf(saved, id);
+    if (action === 'draft-change') {
+      drafts.write(id, input, entry.kind);
+      return read();
+    }
+    if (action === 'draft-drop') {
+      await discard(principal, id, entry.kind === 'fresh');
+      return read();
+    }
+    if (action === 'draft-save') {
+      const savedId = entry.kind === 'fresh'
+        ? await saveFresh(principal, id, input.overwrite)
+        : await saveExisting(principal, entry.id, entry.kind === 'builtin', input.anyway, input.overwrite);
       return { ...read(), saved: savedId };
     }
-    const saved = load();
-    const entry = entryOf(saved, id);
-    switch (action) {
-      case 'draft': {
-        const kept = saved[entry.id]!;
-        const present = inUse(kept);
-        drafts.open(entry.id, present, entry.builtin, lookupOf(kept, present));
-        return { ...read(), saved: entry.id };
-      }
-      case 'use': await use(entry.id, entry.builtin, input.version); return read();
-      case 'keep': keep(entry.id); return read();
-      default: throw failure(400, '技能请求无效。');
+    if (entry.kind === 'fresh') throw failure(404, '没有这个技能。');
+    if (action === 'draft') {
+      const kept = saved[entry.id]!;
+      drafts.open(entry.id, kept, inUse(kept), entry.kind === 'builtin');
+      return { ...read(), saved: entry.id };
     }
+    if (action === 'use') {
+      await use(entry.id, entry.kind === 'builtin', input.version);
+      return read();
+    }
+    if (action === 'keep') {
+      keep(entry.id);
+      return read();
+    }
+    throw failure(400, '技能请求无效。');
   }
 
   function versions(id: unknown): VersionReply<SkillText> {
     const saved = load();
-    const entry = entryOf(saved, id);
+    const entry = kindOf(saved, id);
+    if (entry.kind === 'fresh') throw failure(404, '没有这个技能。');
     const kept = saved[entry.id]!;
     return versionsReply(kept, inUse(kept));
   }
