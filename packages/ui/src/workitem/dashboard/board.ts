@@ -92,6 +92,14 @@ export function turnEnd(turn: Pick<TurnRow, 'at' | 'end'> & { state?: RunState }
   return turn.end ?? (isLiveRun(turn) ? now : turn.at);
 }
 
+export function waitingSince(sessions: readonly DashboardWaitingSession[]): ReadonlyMap<string, number> {
+  const since = new Map<string, number>();
+  for (const session of sessions) {
+    if (session.at !== undefined) since.set(session.id, session.at);
+  }
+  return since;
+}
+
 export const waitingAskKeys = (asks: readonly DashboardWaitingAsk[]): Set<string> =>
   new Set(asks.map(ask => `${ask.profile}/${ask.wi}`));
 
@@ -104,11 +112,11 @@ export function ticketEffectiveAt(ticket: Pick<DashTicket, 'at'>, work?: Pick<Ti
 }
 
 export function stepMeta(
-  entry: Pick<DrawerTicketEntry, 'ticket' | 'work' | 'people'>,
+  entry: Pick<DrawerTicketEntry, 'ticket' | 'work' | 'people' | 'me'>,
   now: number,
   hasAsk = false,
 ): { effectiveAt: DashTicket['at']; idleDays: number; stepText: string; stepTone?: 'wait' | 'idle' } {
-  const { ticket, work, people } = entry;
+  const { ticket, work, people, me } = entry;
   const effectiveAt = ticketEffectiveAt(ticket, work, hasAsk);
   const idle = idleDays(ticketMovedAt(ticket, work), effectiveAt, now);
   if (effectiveAt === 'queued') return { effectiveAt, idleDays: 0, stepText: '排队' };
@@ -117,7 +125,8 @@ export function stepMeta(
   if (effectiveAt === 'failed') return { effectiveAt, idleDays: 0, stepText: '失败' };
   if (effectiveAt === 'waiting') {
     const owner = ticket.owner ? (people?.[ticket.owner] ?? ticket.owner) : undefined;
-    const stepText = hasAsk || work?.wait ? '等你回答' : owner ? `等${owner}` : '等人';
+    const mine = me !== undefined && (ticket.owner ?? ticket.reporter) === me;
+    const stepText = hasAsk || work?.wait || mine ? '等你回答' : owner ? `等${owner}` : '等人';
     return { effectiveAt, idleDays: 0, stepText, stepTone: 'wait' };
   }
   const active = work?.steps?.find(step => step.state === 'now' || step.state === 'wait' || step.state === 'failed');
@@ -247,6 +256,7 @@ export function collectTicketEntries(
         ticket,
         work: workByKey.get(`${slice.profile}/${ticket.id}`),
         people: slice.value?.people,
+        me: slice.value?.me,
       });
     }
   }
@@ -367,6 +377,7 @@ export type DrawerTicketEntry = {
   ticket: DashTicket;
   work?: TicketWork;
   people?: Readonly<Record<string, string>>;
+  me?: string;
 };
 
 export type DrawerTicket = {

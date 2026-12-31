@@ -8,6 +8,7 @@ import type {
 import {
   collectHubProblems, collectTicketEntries, failReasonLabels, hasWaitingAsk, isDoneInRange,
   isLiveRun, matchesProject, parseProjectFilter, projectKey, ticketEffectiveAt, ticketMovedAt, turnEnd, waitingAskKeys,
+  waitingSince,
 } from '../board.ts';
 import { bucketCounts, bucketItems, timeBuckets, timeRange } from '../charts/buckets.ts';
 import type { ChartSeries } from '../charts/buckets.ts';
@@ -101,7 +102,13 @@ function collectLiveRuns(reads: DashboardReads, projectFilter: string): AgentRun
   return [...bySession.values()].sort((a, b) => Number(b.state === 'running') - Number(a.state === 'running') || b.at - a.at);
 }
 
-function buildConcurrency(reads: DashboardReads, projectFilter: string, todayFrom: number, now: number) {
+function buildConcurrency(
+  reads: DashboardReads,
+  projectFilter: string,
+  waitingAt: ReadonlyMap<string, number>,
+  todayFrom: number,
+  now: number,
+) {
   const turnRuns = new Map<string, AgentRun>();
   for (const run of reads.turns.value?.runs ?? []) {
     if (matchesProject(run.project, projectFilter)) turnRuns.set(run.session, run);
@@ -110,7 +117,8 @@ function buildConcurrency(reads: DashboardReads, projectFilter: string, todayFro
   for (const turn of reads.turns.value?.turns ?? []) {
     const run = turnRuns.get(turn.session);
     if (!run) continue;
-    const end = Math.min(now, turnEnd(turn, now));
+    const waitAt = turn.state === 'awaiting' ? waitingAt.get(turn.session) : undefined;
+    const end = Math.min(now, waitAt ?? turnEnd(turn, now));
     if (end <= todayFrom || turn.at > now) continue;
     concurrencyRuns.push({ id: turn.session, start: Math.max(todayFrom, turn.at), end, run });
   }
@@ -187,7 +195,9 @@ export function buildOverviewModel(input: OverviewInput) {
     { name: '票', color: 'c1', values: bucketCounts(buckets, ticketPart.doneTickets, e => e.ticket.closed) },
     { name: '任务', color: 'c3', values: bucketCounts(buckets, doneTasks, task => task.end, tasksSince) },
   ];
-  const { concurrencyFrom, concurrencyRuns } = buildConcurrency(reads, filter.project, todayFrom, now);
+  const { concurrencyFrom, concurrencyRuns } = buildConcurrency(
+    reads, filter.project, waitingSince(waitingSessions), todayFrom, now,
+  );
 
   return {
     buckets,

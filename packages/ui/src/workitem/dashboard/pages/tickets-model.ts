@@ -109,7 +109,7 @@ function buildTicketRows(
       const key = projectKey(slice.profile, ticket.project);
       if (!matchesProject(key, filter.project)) continue;
       const work = workMap.get(`${slice.profile}/${ticket.id}`);
-      const entry: DrawerTicketEntry = { hub: slice.profile, ticket, work, people: slice.value.people };
+      const entry: DrawerTicketEntry = { hub: slice.profile, ticket, work, people: slice.value.people, me: slice.value.me };
       const meta = stepMeta(entry, now, hasWaitingAsk(askSet, slice.profile, ticket));
       const ownerName = ticket.owner ? (slice.value.people[ticket.owner] ?? ticket.owner) : '—';
       const sessionLane = ticket.lane === 'session';

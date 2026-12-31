@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 import type { AgentsReply, FailReason, RunState, TaskRun } from '@polyforge/contract';
-import { formatDuration, relativeTime, usePolledRead, zonedDayMinute } from '@polyforge/ui/kit/browser';
+import { formatDuration, usePolledRead, zonedDayMinute } from '@polyforge/ui/kit/browser';
 import type { DashboardPageProps, HubOption } from '../board.ts';
 import { failReasonLabels, projectDisplay, runStateLabels, runStatusText } from '../board.ts';
 import { ChartLegend, ColumnsChart, DataTable, RankBars, RecentTicks, seriesTable } from '../charts/index.ts';
@@ -9,7 +9,7 @@ import type { ChartTone, RecentTick } from '../charts/index.ts';
 import { FailuresSplit, GridTable, PickedChip, SliceBody, slicePage, StepTrack, TablePager, Tile, ViewToggle } from '../parts/index.ts';
 import type { StepTrackItem } from '../parts/index.ts';
 import { pollEveryMs } from '../reads.ts';
-import { everyWord, HOUR_MS, sinceText, unprojectedText } from '../words.ts';
+import { everyWord, sinceText, unprojectedText, whenText } from '../words.ts';
 import { buildTasksModel, taskDurationMs } from './tasks-model.ts';
 import type { TaskDefRow, TasksModel } from './tasks-model.ts';
 import './tasks.css';
@@ -26,10 +26,6 @@ function taskRunState(state: TaskRun['state']): RunState {
 
 function stateLabel(task: TaskRun): string {
   return runStatusText({ state: taskRunState(task.state), why: task.why });
-}
-
-function whenText(at: number, now: number): string {
-  return Math.abs(now - at) < HOUR_MS ? relativeTime(at, now, 'page') : zonedDayMinute(at, undefined, now);
 }
 
 function tickTone(state: TaskRun['state']): ChartTone {
@@ -133,7 +129,7 @@ function DefsCard({ page, model, pickedDef, onToggleDef }: CardCtx & { pickedDef
       },
     };
   });
-  return <Tile title="工作流和定时器" note={`${model.defs.length} 个，竖条越高用时越长`} rows>
+  return <Tile title="工作流和定时器" note={`${model.defs.length} 个，竖条越高用时越长`} kind="rows">
     {model.defs.length > 0
       ? <GridTable cols="defs" columns={DEF_COLUMNS}>
         {model.defs.map(row => <button

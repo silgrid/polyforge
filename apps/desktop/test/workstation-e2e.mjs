@@ -260,7 +260,7 @@ function hubAnswer(hubs, cell, method, path, query, body) {
       ...(row.assignee ? { assignee: row.assignee } : {}),
       ...(row.bundle_name ? { bundle_name: row.bundle_name } : {}),
     }));
-    return [200, { people: { [owner]: 'E2E', [peer]: displayNames[peer] }, projects: projects.map(p => p.name), before: {}, items }];
+    return [200, { me: owner, people: { [owner]: 'E2E', [peer]: displayNames[peer] }, projects: projects.map(p => p.name), before: {}, items }];
   }
   if (method === 'GET' && path === '/api/v1/dashboard/links') {
     return [200, { people: [{ id: owner, name: 'E2E', busy: 0 }], nodes: [], starts: [], letters: [] }];

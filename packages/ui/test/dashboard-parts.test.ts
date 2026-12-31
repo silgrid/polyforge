@@ -178,6 +178,9 @@ test('board.ts shares failReasonOrder, runStatusText, uniqueAgents, hub problem 
   assert.deepEqual(stepMeta({ ticket: { ...baseTicket, at: 'done' } }, now), { effectiveAt: 'done', idleDays: 0, stepText: '已完成' });
   assert.deepEqual(stepMeta({ ticket: { ...baseTicket, at: 'canceled' } }, now), { effectiveAt: 'canceled', idleDays: 0, stepText: '已取消' });
   assert.deepEqual(stepMeta({ ticket: { ...baseTicket, at: 'failed' } }, now), { effectiveAt: 'failed', idleDays: 0, stepText: '失败' });
+  assert.equal(stepMeta({ ticket: { ...baseTicket, at: 'waiting', owner: 'u1' }, people: { u1: '王一' }, me: 'u1' }, now).stepText, '等你回答');
+  assert.equal(stepMeta({ ticket: { ...baseTicket, at: 'waiting', owner: undefined, reporter: 'u1' }, me: 'u1' }, now).stepText, '等你回答');
+  assert.equal(stepMeta({ ticket: { ...baseTicket, at: 'waiting', owner: 'lin', reporter: 'u1' }, people: { lin: '林川' }, me: 'u1' }, now).stepText, '等林川');
   assert.deepEqual(stepMeta({ ticket: { ...baseTicket, at: 'waiting', owner: 'lin' }, people: { lin: '林川' } }, now), { effectiveAt: 'waiting', idleDays: 0, stepText: '等林川', stepTone: 'wait' });
   assert.deepEqual(stepMeta({ ticket: { ...baseTicket, at: 'waiting' } }, now), { effectiveAt: 'waiting', idleDays: 0, stepText: '等人', stepTone: 'wait' });
   assert.deepEqual(stepMeta({ ticket: baseTicket, work: { ...work, wait: { what: '确认', at: now - 26 * HOUR_MS } } }, now), { effectiveAt: 'waiting', idleDays: 0, stepText: '等你回答', stepTone: 'wait' });

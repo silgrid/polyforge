@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 import type { AgentRun, FailReason } from '@polyforge/contract';
-import { clockText, formatDuration, harnessName, relativeTime, zonedDayMinute } from '@polyforge/ui/kit/browser';
+import { clockText, formatDuration, harnessName } from '@polyforge/ui/kit/browser';
 import type { DashboardPageProps, ReadSlice } from '../board.ts';
 import { failReasonLabels, projectDisplay, runStatusText } from '../board.ts';
 import { ChartLegend, harnessTone, MixBars, RankBars, TimelineChart } from '../charts/index.ts';
@@ -9,7 +9,7 @@ import type { LegendItem } from '../charts/index.ts';
 import {
   AgentFace, FailuresSplit, GridTable, PickedChip, SliceBody, slicePage, TablePager, Tile,
 } from '../parts/index.ts';
-import { HOUR_MS, rangeWord, sinceText, starterLabel, unprojectedText } from '../words.ts';
+import { rangeWord, sinceText, starterLabel, unprojectedText, whenText } from '../words.ts';
 import {
   agentLabel, buildTimelineData, filterAgentRuns, harnessOrder,
   summarizeAgents, summarizeFailures, type RunStateFilter,
@@ -23,10 +23,6 @@ type AgentFilters = ReturnType<typeof useAgentFilters>;
 type FilterState = { pickedAgent: string; runState: RunStateFilter; why: FailReason | ''; listPage: number };
 
 const EMPTY_FILTERS: FilterState = { pickedAgent: '', runState: '', why: '', listPage: 0 };
-
-function whenText(at: number, now: number): string {
-  return Math.abs(now - at) < HOUR_MS ? relativeTime(at, now, 'page') : zonedDayMinute(at, undefined, now);
-}
 
 function TimelineCard({ page, timeline, onPickAgent }: {
   page: DashboardPageProps;
@@ -189,12 +185,12 @@ function SessionsCard({ page, sectionRef, slice, filtered, singleAgentName, stat
     ['bad', `没做成 ${filtered.counts.bad}`],
   ];
   const singleMode = Boolean(page.agent);
-  const note = singleMode && (singleAgentName || slice.value) ? <>
-    {singleAgentName && <PickedChip text={`只看：${singleAgentName}`} label="清除智能体筛选" onClear={page.onClearAgent} />}
+  const note = singleMode ? <>
+    <PickedChip text={`只看：${singleAgentName ?? '一个智能体'}`} label="清除智能体筛选" onClear={page.onClearAgent} />
     {slice.value && <small>全部时间 · 共 {filtered.counts.all} 次</small>}
   </> : undefined;
 
-  return <Tile title="会话" note={note} rows sectionRef={sectionRef}>
+  return <Tile title="会话" note={note} kind="rows" sectionRef={sectionRef}>
     <SliceBody slice={slice} what="智能体会话" pad>
       <div className="filters-in">
         <div className="pf-inline-segments" role="group" aria-label="按状态筛">

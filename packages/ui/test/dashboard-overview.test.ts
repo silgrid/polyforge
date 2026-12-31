@@ -239,6 +239,7 @@ test('buildOverviewModel computes counts, deltas, unkept task slots, active orde
       turns: [
         { session: 's1', at: NOW - 50 * MIN, state: 'broken' },
         { session: 's1', at: NOW - 30 * MIN, state: 'running' },
+        { session: 's1', at: NOW - 40 * MIN, state: 'awaiting' },
       ],
     },
     tasks,
@@ -271,7 +272,13 @@ test('buildOverviewModel computes counts, deltas, unkept task slots, active orde
   assert.deepEqual(all.concurrencyRuns.map(({ start, end }) => [start, end]), [
     [NOW - 50 * MIN, NOW - 50 * MIN],
     [NOW - 30 * MIN, NOW],
+    [NOW - 40 * MIN, NOW],
   ]);
+  const waitingRun = buildOverviewModel({
+    filter: makeFilter('7d', ''), now: NOW, hubs, reads, waitingAsks,
+    waitingSessions: [{ id: 's1', title: '等回答的会话', harness: 'codex', at: NOW - 25 * MIN }],
+  });
+  assert.equal(waitingRun.concurrencyRuns.at(-1)!.end, NOW - 25 * MIN);
   assert.equal(all.doneTickets.length, 1);
   assert.equal(all.doneBefore, 7);
   assert.equal(all.activeTickets.length, 4);

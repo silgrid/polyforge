@@ -342,4 +342,5 @@ test('focus="live" filters the sessions card to running, awaiting, and backgroun
     reads: { ...props.reads, agentRuns: { reading: true, refresh: () => {} } },
   }));
   assert.doesNotMatch(loadingAgentHtml, /只看：agt_missing/);
+  assert.match(loadingAgentHtml, /aria-label="清除智能体筛选"/);
 });

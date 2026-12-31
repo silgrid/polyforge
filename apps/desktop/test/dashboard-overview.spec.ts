@@ -245,7 +245,7 @@ test('updates counts, deltas, daily done table, concurrency peak, and waiting as
   await doneTile.getByRole('button', { name: '看图' }).click();
 
   const concurrencyTile = board(page).locator('section[aria-label="今天同时在跑几个"]');
-  await expect(concurrencyTile).toContainText('最多 4 个');
+  await expect(concurrencyTile).toContainText('最多 5 个');
 
   for (const [filterValue, wantWaiting] of [['hub:team', 1], ['team/商城前端', 1], ['out/会员小程序', 0], ['', 1]] as const) {
     await projectSelect(page).selectOption(filterValue);

@@ -1,7 +1,7 @@
 import type { AgentRun, FailReason, Harness, TurnsReply } from '@polyforge/contract';
 import { harnessName } from '../../../kit/format.ts';
 import type { DashboardWaitingSession } from '../board.ts';
-import { isLiveRun, matchesProject, summarizeFailuresBy, turnEnd } from '../board.ts';
+import { isLiveRun, matchesProject, summarizeFailuresBy, turnEnd, waitingSince } from '../board.ts';
 import { timeRange } from '../charts/buckets.ts';
 import type { TimelineGroup, TimelineItem, TimelineState } from '../charts/index.ts';
 import { HOUR_MS, median } from '../words.ts';
@@ -86,10 +86,7 @@ export function buildTimelineData(
     if (matchesProject(run.project, project)) runsBySession.set(run.session, run);
   }
 
-  const waitingAt = new Map<string, number>();
-  for (const session of waitingSessions) {
-    if (session.at !== undefined) waitingAt.set(session.id, session.at);
-  }
+  const waitingAt = waitingSince(waitingSessions);
 
   const grouped = new Map<string, { id: string; name: string; items: TimelineItem[]; sessions: Set<string> }>();
   const sessionByItemId = new Map<string, AgentRun>();

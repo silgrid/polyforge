@@ -1,6 +1,7 @@
 import type { DashTicket, StartedBy } from '@polyforge/contract';
 import type { DashboardRange } from '@polyforge/ui/kit/state';
-import { dayText, formatDuration } from '../../kit/format.ts';
+import { dayText, formatDuration, zonedDayMinute } from '../../kit/format.ts';
+import { relativeTime } from '../../kit/session-time.ts';
 
 export const HOUR_MS = 60 * 60_000;
 export const DAY_MS = 24 * HOUR_MS;
@@ -46,4 +47,8 @@ export function unprojectedText(count: number): string | undefined {
 
 export function ticketSpanText(ticket: Pick<DashTicket, 'started' | 'closed'>, now: number, empty = '没开工'): string {
   return ticket.started === undefined ? empty : formatDuration(Math.max(0, (ticket.closed ?? now) - ticket.started), true);
+}
+
+export function whenText(at: number, now: number): string {
+  return Math.abs(now - at) < HOUR_MS ? relativeTime(at, now, 'page') : zonedDayMinute(at, undefined, now);
 }

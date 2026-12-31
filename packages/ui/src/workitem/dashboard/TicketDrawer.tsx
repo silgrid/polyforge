@@ -187,8 +187,8 @@ export function TicketDrawer({
       {story === 'order'
         ? <OrderTrail rows={rows} now={now} onOpenSession={onOpenSession} />
         : <TimeTrail rows={startRows} now={now} onOpenSession={onOpenSession} renderSessionMark={renderSessionMark} />}
-      {trail.value?.pruned && <p className="blank">更早的步骤记录已清理。</p>}
     </SliceBody>
+    {trail.value?.pruned && <p className="blank">更早的步骤记录已清理。</p>}
     <TicketBodyFoot hub={hub} ticket={ticket} hubs={hubs} onOpenWorkItem={onOpenWorkItem} />
   </>;
 }

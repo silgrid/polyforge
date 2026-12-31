@@ -78,7 +78,7 @@ function QuotaCard({ page }: { page: DashboardPageProps }) {
   const note = accounts.length > 0 ? `${accounts.length} 个账号，不分项目` : '不分项目';
 
   return <Tile title="账号额度" note={note}>
-    <SliceBody slice={reads.quota} what="账号额度" empty={accounts.length === 0} emptyText="还没有已登录的账号。">
+    <SliceBody slice={reads.quota} what="账号额度" empty={accounts.length === 0} emptyText="还没有读到账号额度。">
       <ul className="usage-quota">
         {accounts.map(account => {
           const age = quotaAge(account.quota, now);

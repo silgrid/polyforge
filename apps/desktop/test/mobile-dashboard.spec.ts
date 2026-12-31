@@ -98,7 +98,7 @@ async function expectTeamBlankAligned(page: Page) {
   const blank = card(page, '每个人手上的活').locator('.crew article', { hasText: '手上没有在做的票。' }).first();
   await expect(blank).toBeVisible();
   const delta = await blank.evaluate(article => {
-    const face = article.querySelector<HTMLElement>('.person-face')!;
+    const face = article.querySelector<HTMLElement>('.dash-face')!;
     const note = article.querySelector<HTMLElement>('.crew-tickets .blank')!;
     const textLeft = note.getBoundingClientRect().left + parseFloat(getComputedStyle(note).paddingLeft);
     return Math.abs(textLeft - face.getBoundingClientRect().left);

@@ -135,7 +135,7 @@ function CrewCard({ page, summary }: { page: DashboardPageProps; summary: TeamSu
     unprojectedText(summary.unscopedStarts),
   ].filter(Boolean).join(' · ');
 
-  return <Tile title="每个人手上的活" note={note} rows>
+  return <Tile title="每个人手上的活" note={note} kind="rows">
     {summary.people.length > 0
       ? <div className="crew">
         {summary.people.map(person => <PersonCard

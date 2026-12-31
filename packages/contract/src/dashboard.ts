@@ -182,6 +182,7 @@ export type DashTicket = {
 
 export type TicketsReply = {
   profile: string;
+  me?: string;
   people: Record<string, string>;
   projects: string[];
   tickets: DashTicket[];

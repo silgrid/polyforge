@@ -1063,6 +1063,7 @@ export function dashboardTicketsReply(
     && ticket.closed !== undefined && ticket.closed >= before && ticket.closed < from);
   return {
     profile: hub.id,
+    me: 'me',
     people: hub.people,
     projects: hub.projects,
     tickets,
