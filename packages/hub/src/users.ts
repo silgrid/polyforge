@@ -1,17 +1,16 @@
 import { hostname } from 'node:os';
 import { apiKeysCreate, usersCreate, usersList } from './verbs/admin/ops.ts';
 import { hubRows } from './cells.ts';
-import { isProfile, record, profileOf, type Accounts, type Data, type ReadInput, type WriteInput as Change } from './service/accounts.ts';
+import {
+  isProfile, profileOf, readTimeoutMs, record, refusedInput, rejected, writeTimeoutMs,
+  type Accounts, type Data, type ReadInput, type Verify, type WriteInput as Change,
+} from './service/accounts.ts';
 import { displayNameIssue, isUserKind, isUserRole, userEmailRequired, validUserEmail } from '@polyforge/contract';
 import type { AihubUser, Principal, UserWrite } from '@polyforge/contract';
 import { jsonOf, PfRefusal, settled, type api } from '@polyforge/contract/host';
-import { rejected } from './service/accounts.ts';
 import { failure as problem, line } from '@polyforge/kernel';
 import { readWhoami, shown, userIdPattern, whoamiOf } from './projects.ts';
 import { apiKeysList, apiKeysRevoke, machinesList, machinesPrimary } from './verbs/admin/ops.ts';
-
-const readTimeoutMs = 15_000;
-const writeTimeoutMs = 30_000;
 
 const usersText = {
   notAdmin: '只有 AIHub 管理员能管理用户。',
@@ -26,8 +25,6 @@ const usersText = {
   jiraNotAdmin: '只有 AIHub 管理员能接上或断开 Jira。',
   jiraUnread: '无法读取 Jira 的状态。',
 } as const;
-
-type Verify = () => void;
 
 function userOf(row: api.User): AihubUser {
   return {
@@ -55,8 +52,6 @@ function removalFailure(result: PfRefusal) {
         : code === 'HTTP-404' || code === 'HTTP-405' ? 'AIHub 还没升级到能移除机器的版本。' : undefined;
   return text ? rejected(result, text, { write: true, extra: { detail: result.reason() } }) : failure(result, true, usersText.machinesNotAdmin);
 }
-
-const refusedInput = (message: string) => problem(400, message, { ok: false, outcome: 'refused' });
 
 function writeInput(value: unknown): UserWrite {
   const input = record(value);
