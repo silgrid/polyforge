@@ -7,7 +7,7 @@ import { createServer } from 'vite';
 
 /** Vite reads `port: 0` as its default 5173, so it runs as middleware. */
 export async function viteHarness(entry: string, cacheDir: string) {
-  const vite = await createServer({ configFile: false, cacheDir, optimizeDeps: { entries: [entry] },
+  const vite = await createServer({ configFile: false, cacheDir: `${cacheDir}-${test.info().parallelIndex}`, optimizeDeps: { entries: [entry] },
     plugins: [react()], server: { middlewareMode: true, ws: false, watch: null }, logLevel: 'warn' });
   const server = createHttpServer(vite.middlewares);
   await new Promise<void>((listening, failed) => {
