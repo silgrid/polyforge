@@ -228,7 +228,7 @@ test('fixture HTTP defaults persist and reach both runtimes only through new ses
   const launch = log.find(row => row.kind === 'launch').args.slice(7, 19);
   const rules = createHash('sha256').update(launch[7]).digest('hex');
   assert.deepEqual(launch.with(7, rules), ['--model', 'opus', '--effort', 'max',
-    '--settings', '{"env":{"CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH":"1"}}', '--append-system-prompt', 'a2ddaf951b9e02f1549962c51f99e401fef4924472dd98e318e2a9045d46ec6c',
+    '--settings', '{"env":{"CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH":"1"}}', '--append-system-prompt', 'f84e4d0d714304b372c34cb5976ecb2eb026db507d62e5f95f327f72aa63d0f6',
     '--append-subagent-system-prompt', SHELL_RULE, '--permission-mode', 'default']);
 
   await stations[0].close();

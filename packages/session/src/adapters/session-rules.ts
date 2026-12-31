@@ -9,13 +9,13 @@ export const SHELL_RULE = [
 
 const askWithTool = [
   '5. When you need a decision or an authorization only the user can give, ask with your question tool (AskUserQuestion in',
-  '   Claude Code, ask_question in Pi) and go on with the answer in this session; do not write a hand-off and stop. A ticket',
-  '   butler asks the way its handbook says.',
+  '   Claude Code, ask_question in Pi) and go on with the answer in this session; do not write a hand-off and stop. If your',
+  '   opening is the handbook of a ticket butler or of a workflow run (执行者手册), ask only the way it says, never with this tool.',
 ].join('\n');
 const askInReply = [
   '5. When you need a decision or an authorization only the user can give, write the question in your reply, its options one',
-  '   to a line, end the turn, and go on in this session once the user has answered; do not write a hand-off and stop. A',
-  '   ticket butler asks the way its handbook says.',
+  '   to a line, end the turn, and go on in this session once the user has answered; do not write a hand-off and stop. If',
+  '   your opening is the handbook of a ticket butler or of a workflow run (执行者手册), ask only the way it says.',
 ].join('\n');
 
 /** The paths must stay the ones the page and the station open: file-link.ts (rule 1), preview-link.ts and preview.ts (rule 2), www.ts (rule 3). */

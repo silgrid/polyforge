@@ -32,6 +32,7 @@ test('the session rules say to ask the user with the question tool', { timeout: 
   assert.match(rule, /a decision or an authorization only the user can give, ask with your question tool/);
   assert.match(rule, /AskUserQuestion in Claude Code, ask_question in Pi/);
   assert.match(rule, /go on with the answer in this session; do not write a hand-off and stop/);
+  assert.match(rule, /the handbook of a ticket butler or of a workflow run \(执行者手册\), ask only the way it says, never with this tool/);
 });
 
 test('a harness whose questions do not reach the page is told to write the question in its reply; every other rule is the same', { timeout: 5_000 }, () => {

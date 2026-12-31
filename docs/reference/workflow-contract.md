@@ -197,7 +197,7 @@ header keys.
 | `PF_ROUND` | Dispatch round; `0` for a step woken by ticket mail before formal dispatch. |
 | `PF_STATION_WORKSPACES` | Registered workspace paths (JSON array) for sub-agent worktree isolation. |
 | `PF_STEP_WORKSPACE_RULES` | Absolute path of the mapped workspace `AGENTS.md`; a Pi step and its managed subagents append it when the native ancestor loader does not already read it. |
-| `PF_PARAM_<NAME>` | Effective string parameter, with the name uppercased. |
+| `PF_PARAM_<NAME>` | Effective string parameter, with the name uppercased. The opening also states the values of those the brief names. |
 | `PF_DAEMON_ID` | This host's machine ID. |
 | `PF_DAEMON_SOCKET` | Station socket `pf` connects to. |
 | `POLYFORGE_CONFIG_DIR` | Host configuration directory, when the station has one set. |
