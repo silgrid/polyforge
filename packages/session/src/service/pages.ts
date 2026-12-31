@@ -1,40 +1,37 @@
 import { existsSync, unlinkSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
-import { errorText, failure as refused, PfError } from '@polyforge/kernel';
-import { backgroundId, candidateHarnesses, candidatePicksOf, harnessEfforts, harnessFacts, harnessLabel, matchWorkspace, readPicks, reloadable, sameModel, type Agent, type AgentModel, type SessionAgents } from '@polyforge/contract';
+import { failure as refused, PfError } from '@polyforge/kernel';
+import { candidateHarnesses, candidatePicksOf, harnessEfforts, harnessLabel, matchWorkspace, readPicks, sameModel, type Agent, type AgentModel, type SessionAgents } from '@polyforge/contract';
 import { authorizedCwd, claudeConfigDir, readHandoverSettings } from '@polyforge/settings/host';
 import { isHarness, maxSessionTitle, validId, validTitle, type Harness, type Session, type SessionStore } from '../store.ts';
 import { sessionProject } from '../dashboard/project.ts';
 import { recordTurnLink } from '../turn-record.ts';
 import { agyNetworkRefusal, allowAll, presets, strictest, type PresetId } from '../access/index.ts';
 import { createAgentDrafts, editsDraft, settingsOf } from '../agent-drafts.ts';
-import { createAgentTimers } from '../agent-timers.ts';
 import { createAgents, liaisonAgent, promptOf } from '../agents.ts';
 import { createSkills } from '../skills.ts';
 import { readCatalog } from '../session-defaults.ts';
-import { startRefusal, switchRefusal, workflowRefusal } from '../refusals.ts';
+import { startRefusal, workflowRefusal } from '../refusals.ts';
 import { claudeTranscript } from '../adapters/claude-fork.ts';
 import { codexThread, deleteCodexThread } from '../adapters/codex-threads.ts';
-import type { ImageAttachment } from '../adapters/types.ts';
-import { agyBackgroundTranscript } from '../agy-background.ts';
-import { claudeBackgroundTranscript } from '../claude-background.ts';
-import { piBackgroundOutput, piBackgroundTranscript, piOutputLimit, piTranscriptRows, removePiBackground, stopPiBackground } from '../pi-background.ts';
-import { steerMessage, steerPiSubagent } from '../pi-steer.ts';
-import { piSessionWorktrees, piSubagentWorktree, removePiSubagentWorktree } from '../pi-worktree.ts';
-import { forkSession, rewindSession } from '../fork.ts';
+import { removePiBackground } from '../pi-background.ts';
+import { piSessionWorktrees, removePiSubagentWorktree } from '../pi-worktree.ts';
 import { TranscriptSizes } from '../transcript-size.ts';
 import { autoHandover } from './auto-handover.ts';
+import { createBackground } from './background.ts';
 import { carry } from '../carry.ts';
+import { createCommand } from './command.ts';
 import { handover } from './handover.ts';
 import { lines, modelChain, modelName, same, type Choice, type Place } from './model-chain.ts';
 import { mayBePublic, type Sharing } from './sharing.ts';
-import { admissionDeferredFailure, admissionFailure, requireWorkflowHostSession, type Principal, type Ref, type SessionOptions, type Turns } from './turns.ts';
+import { createStarted } from './started.ts';
+import { createTimers } from './timers.ts';
+import { requireWorkflowHostSession, type Principal, type Ref, type SessionOptions, type Turns } from './turns.ts';
 
 export function createPages(options: SessionOptions, store: SessionStore,
   { admit, deliver, drop, holdSession, hostFor, onAvailable, refuseRetired, notByPage, hostOf, sessionBusy, exited, switching, settled, writeNote, say, accessOf }: Pick<Turns, 'admit' | 'deliver' | 'drop' | 'holdSession' | 'hostFor' | 'onAvailable' | 'refuseRetired' | 'notByPage' | 'hostOf' | 'sessionBusy' | 'exited' | 'switching' | 'settled' | 'writeNote' | 'say' | 'accessOf'>,
   { publicByDefault, publicSessions }: Sharing,
   harnessAvailable: (harness: Harness) => Promise<boolean>) {
-  const harnessFact = (harness: Harness) => options.facts?.[harness] ?? harnessFacts[harness];
   const workspaceRoot = () => (typeof options.workspace === 'function' ? options.workspace() : options.workspace);
   const registry = options.workspaces;
   const agents = createAgents(options.state, adopt);
@@ -80,7 +77,6 @@ export function createPages(options: SessionOptions, store: SessionStore,
       .map(session => stopFor(session.id, '注销')));
   }
 
-  const messageText = (text: unknown): text is string => typeof text === 'string' && text.length <= 100_000 && !text.includes('\0');
   const calledOf = ({ title, firstMessage, agent }: Session) => title ?? firstMessage ?? agent?.name ?? '新会话';
   const transcripts = new TranscriptSizes(store);
   const seenSince = new Map<string, number>();
@@ -410,59 +406,9 @@ export function createPages(options: SessionOptions, store: SessionStore,
     if (why) throw refused(403, why);
   }
 
-  const archiving = new Map<string, Promise<unknown>>();
-  const started = (id: string) => [...store.sessions.values()].filter(row => row.startedBy === id && (!row.archived || archiving.has(row.id)));
-  type OpenTasks = (id: string) => string[];
-  const waited = (id: string, openTasks: OpenTasks) => started(id).filter(row => openTasks(row.id).length).map(calledOf);
-
-  async function stopStarted(id: string, stopOne: (id: string) => Promise<unknown>, openTasks?: OpenTasks): Promise<void> {
-    const stop = ({ id }: Session) => archiving.get(id) ?? stopOne(id);
-    const again = (row: Session, tasks: string[]): Promise<unknown> => stop(row).catch(error => {
-      process.stderr.write(`${row.id}: ${errorText(error)}\n`);
-      setTimeout(() => {
-        const has = started(id).find(({ id }) => openTasks!(id).some(task => tasks.includes(task)));
-        if (has) void again(has, tasks);
-      }, 1_000).unref();
-    });
-    if (openTasks) return void await Promise.all(started(id).map(row => again(row, openTasks(row.id))));
-    const left = await Promise.all(started(id).map(row => stop(row).then(() => [],
-      (error: unknown) => [`「${calledOf(row)}」没停下：${error instanceof PfError ? error.detail : errorText(error)}`])));
-    if (left.flat().length) throw refused(409, left.flat().join('\n'));
-  }
-
-  const ending = (item: Session, act: () => Promise<void>, why?: string) => item.startedBy && options.onEnding ? options.onEnding(item, act, why) : act();
-
-  /** One of the sessions this one started, by address, id or name. */
-  function startedNamed(id: string, wanted: string): { id: string; name: string } {
-    const all = started(id).filter(row => !archiving.has(row.id)), known = store.heir(wanted.replace(/^agent:|@localhost$/gu, ''));
-    const list = (rows: Session[]) => rows.map(row => `${calledOf(row)}（agent:${row.id}@localhost）`).join('；');
-    if (!all.length) throw refused(404, '你没有派出去的会话。');
-    const found = all.filter(row => row.id === known || calledOf(row) === wanted);
-    if (!found.length) throw refused(404, `你派出去的会话里没有「${wanted}」。现在有：${list(all)}`);
-    if (found.length > 1) throw refused(409, `有几个「${wanted}」，写地址。${list(found)}`);
-    return { id: found[0]!.id, name: calledOf(found[0]!) };
-  }
-
-  async function archive(item: Session): Promise<void> {
-    refuseChanging(item.id, '归档');
-    store.update(item, { archived: true });
-    const archived = archiving.get(item.id) ?? ending(item, () => stopFor(item.id, '归档').catch(error => {
-      store.update(item, { archived: undefined });
-      throw error;
-    }), '会话已归档，没做完。').finally(() => archiving.delete(item.id));
-    archiving.set(item.id, archived);
-    await archived;
-  }
-
-  async function archiveStarted(item: Session): Promise<void> {
-    const sent = started(item.id);
-    await Promise.allSettled(sent.map(archive));
-    const left = sent.filter(row => !row.archived);
-    if (left.length) {
-      throw refused(504, `会话已归档，但它派出去的${left.map(row => `「${calledOf(row)}」`).join('')}没停下、没有归档，可以在列表里单独归档。`,
-        { ok: false, outcome: 'refused' });
-    }
-  }
+  const { waited, stopStarted, ending, startedNamed, archive, archiveStarted } = createStarted({
+    options, store, calledOf, refuseChanging, stopFor,
+  });
 
   function removeUnused(_principal: Principal, { id }: Ref) {
     const item = store.sessions.get(id);
@@ -580,89 +526,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
     };
   }
 
-  async function background(_principal: Principal, call: {
-    session: Session; task: string; part: string; method: string; tail?: string; maxBytes?: string; before?: string;
-    body?: () => Promise<unknown>; verify(): void;
-  }) {
-    const { session, task: taskId, part, method, verify, body } = call;
-    const { id } = session;
-    requireWorkflowHostSession(_principal, session);
-    if ((session.harness === 'claude' && (part === 'transcript' || part === 'detach')) || (session.harness === 'antigravity' && part === 'transcript') ||
-        ((session.harness === 'claude' || session.harness === 'codex') && (part === 'output' || part === 'stop'))) {
-      if (part === 'detach') {
-        if (method !== 'POST') throw refused(405, 'Method not allowed.');
-        verify();
-        if (!backgroundId(taskId)) throw refused(404, '找不到这个子 agent。');
-        await hostFor(session).detachAgent(taskId);
-        return { ok: true };
-      }
-      if (part === 'stop') {
-        if (method !== 'POST') throw refused(405, 'Method not allowed.');
-        verify();
-        if (!backgroundId(taskId)) throw refused(404, '找不到这个后台任务。');
-        await hostFor(session).stopBackground(taskId);
-        return { ok: true };
-      }
-      if (method !== 'GET') throw refused(405, 'Method not allowed.');
-      const tail = call.tail;
-      if (tail !== undefined && (!/^\d{1,4}$/.test(tail) || Number(tail) > piTranscriptRows)) throw refused(400, 'Invalid tail.');
-      verify();
-      if (part === 'output' && !backgroundId(taskId)) throw refused(404, '找不到这个后台任务。');
-      if (session.harness === 'antigravity') {
-        if (!store.agentTool(id, taskId)) throw refused(404, '找不到这个子 agent 的记录。');
-        return agyBackgroundTranscript(taskId, Number(tail) || undefined);
-      }
-      return part === 'output' ? await (hostOf(id) ?? hostFor(session)).backgroundOutput(taskId)
-        : await claudeBackgroundTranscript(id, taskId, Number(tail) || undefined);
-    }
-    if (session.harness !== 'pi' || part === 'detach') throw refused(404, 'Session not found.');
-    if (part === 'worktree') {
-      if (method !== 'GET' && method !== 'POST') throw refused(405, 'Method not allowed.');
-      if (method === 'GET') {
-        const view = await piSubagentWorktree(id, taskId, worktreeRoots());
-        verify();
-        return view;
-      }
-      verify();
-      const input = await body?.() as Record<string, unknown> | undefined;
-      if (input?.action !== 'remove' || Object.keys(input ?? {}).length !== 1) {
-        throw refused(400, 'Expected {"action": "remove"}.', { ok: false, outcome: 'refused' });
-      }
-      return { ok: true, ...await removePiSubagentWorktree(id, taskId, worktreeRoots()) };
-    }
-    if (part === 'steer') {
-      if (method !== 'POST') throw refused(405, 'Method not allowed.');
-      verify();
-      const message = steerMessage(await body?.() as Record<string, unknown>);
-      const task = hostOf(id)?.runningBackground(taskId);
-      if (task?.kind !== 'agent' || task.steerable !== true) {
-        throw refused(409, '子 agent 已经结束或不接受插话。', { ok: false, outcome: 'refused' });
-      }
-      return { ok: true, ...await steerPiSubagent(id, taskId, message) };
-    }
-    if (part === 'stop') {
-      if (method !== 'POST') throw refused(405, 'Method not allowed.');
-      verify();
-      const task = hostOf(id)?.runningBackground(taskId);
-      if (task?.kind !== 'bash' && task?.kind !== 'agent') {
-        throw refused(409, '任务已经结束，无需停止。', { ok: false, outcome: 'refused' });
-      }
-      await stopPiBackground(id, taskId, task.kind);
-      return { ok: true };
-    }
-    if (method !== 'GET') throw refused(405, 'Method not allowed.');
-    const count = (name: 'maxBytes' | 'before' | 'tail', max: number) => {
-      const value = call[name];
-      const number = value === undefined ? undefined : Number(value);
-      if (number !== undefined && (!/^\d{1,12}$/.test(value!) || number > max)) throw refused(400, `Invalid ${name}.`);
-      return number;
-    };
-    const result = part === 'output'
-      ? await piBackgroundOutput(id, taskId, count('maxBytes', piOutputLimit) || piOutputLimit, count('before', Number.MAX_SAFE_INTEGER))
-      : await piBackgroundTranscript(id, taskId, count('tail', piTranscriptRows) || piTranscriptRows);
-    verify();
-    return result;
-  }
+  const background = createBackground({ store, hostFor, hostOf, worktreeRoots });
 
   async function worktrees(_principal: Principal, { session }: { session: Session }, verify: () => void) {
     requireWorkflowHostSession(_principal, session);
@@ -671,179 +535,14 @@ export function createPages(options: SessionOptions, store: SessionStore,
     return { worktrees: rows };
   }
 
-  async function command(_principal: Principal, call: {
-    session: Session; input: Record<string, unknown> & { type?: unknown }; images: readonly ImageAttachment[];
-    sendId?: string; verify(): void; admitWrite(): void;
-  }) {
-    const { session, input, images, sendId, verify, admitWrite } = call;
-    requireWorkflowHostSession(_principal, session);
-    const noSwitch = input.type === 'prompt' && input.harness !== undefined ? switchRefusal(session) : undefined;
-    if (noSwitch) throw refused(409, noSwitch, { accepted: false, reason: 'not-switched' });
-    if (handOver.changing(session.id) && (input.type !== 'prompt' || input.harness === undefined) && !['get_harness_options', 'get_commands', 'abort', 'extension_ui_response'].includes(String(input.type))) {
-      throw refused(409, '会话正在换 Harness，请稍后再试。', { accepted: false, reason: 'lifecycle' });
-    }
-    if (session.butler && !hostOf(session.id) && (input.editOf !== undefined || !['prompt', 'get_harness_options', 'get_commands', 'abort'].includes(String(input.type)))) throw notByPage();
-    const host = hostFor(session);
-    if (input.type === 'get_harness_options') {
-      return await host.harnessOptions(input.catalog === true, verify);
-    }
-    await exited(session.id);
-    if (registry?.deletedAt(session.cwd)) throw refused(409, removedText, { accepted: false });
-    admitWrite();
-    switch (input.type) {
-      case 'get_commands':
-        if (Object.keys(input).length !== 1) throw refused(400, 'get_commands takes no other field.', { accepted: false });
-        return { ...await host.commands(verify) };
-      case 'set_harness_options': {
-        const now = await host.configureHarness(input.change, verify);
-        chain.withdraw(session.id);
-        return now;
-      }
-      case 'fork': {
-        if (session.kind === 'workflow') throw refused(400, '工作流会话不能分叉。', { accepted: false });
-        const facts = harnessFact(session.harness);
-        if (!facts.features.fork) throw refused(400, `${facts.displayName} does not support fork.`, { accepted: false });
-        const { entryId } = input;
-        if (!validId(entryId)) throw refused(400, 'Invalid fork point.', { accepted: false });
-        const pending = host.fork(async forkVerify => forkSession(store, session, entryId as string, () => {
-          verify();
-          forkVerify();
-        }, await codexBinary()));
-        options.onFork?.(pending);
-        const child = await pending;
-        return { success: true, sessionId: child.id, harness: child.harness, cwd: child.cwd };
-      }
-      case 'handover': {
-        const { text, harness = session.harness } = input;
-        if (session.kind || editsDraft(session)) throw refused(400, '此会话不能交接。', { accepted: false });
-        if (text === undefined) { auto.start(session); return { success: true }; }
-        if (!messageText(text) || !text.trim() || !isHarness(harness)) throw refused(400, '交接说明是空的或太长，或没有这个 Harness。', { accepted: false });
-        const pending = auto.own(session, text, harness);
-        options.onFork?.(pending);
-        const { id: sessionId, harness: on, cwd } = await pending;
-        return { success: true, sessionId, harness: on, cwd };
-      }
-      case 'cancel_handover': await auto.cancel(session); return { success: true };
-      case 'prompt': {
-        if (session.handedTo) throw refused(409, '会话已交接给新会话。', { accepted: false, reason: 'lifecycle' });
-        auto.goOn(session);
-        const message = input.message;
-        if (!messageText(message) || (!message.trim() && !images.length)) {
-          throw refused(400, 'Prompt is empty or invalid.', { accepted: false });
-        }
-        if (session.butler && input.editOf === undefined) {
-          refuseRetired(session);
-          const taken = await options.spoken?.(session, { text: message, images: images.length > 0, queued: input.queued === true || input.streamingBehavior !== undefined,
-            ...(typeof input.asked === 'number' && { asked: input.asked }) });
-          if (taken) return { success: true, taken };
-        }
-        if (input.harness !== undefined) {
-          const changed = (now: Session) => ({ success: true, sessionId: now.id, harness: now.harness, cwd: now.cwd });
-          if (!isHarness(input.harness)) throw refused(400, '没有这个 Harness。', { accepted: false });
-          if (sendId && store.stretches(session.id).some(id => store.sessions.get(id)!.switchedBy === sendId)) return changed(session);
-          if (input.harness !== session.harness) {
-            if (input.editOf !== undefined) throw refused(409, '正在编辑旧消息，不能换 Harness，先取消编辑。', { accepted: false, reason: 'not-switched' });
-            const pending = handOver.change(session, input.harness, Array.isArray(input.stops) ? input.stops : undefined, { text: message, images, sendId }, verify);
-            options.onFork?.(pending);
-            const next = await pending.catch(error => { auto.idle(session.id); throw error; });
-            auto.forget(session.id);
-            chain.withdraw(session.id);
-            options.onPrompt?.(next.id);
-            return changed(next);
-          }
-        }
-        if (chain.places.get(session.id)?.tried.length && store.unused(session)) host.note(skippedNote(session));
-        if (input.editOf !== undefined) {
-          const facts = harnessFact(session.harness);
-          if (!facts.features.fork) throw refused(400, `${facts.displayName} does not support message edit.`, { accepted: false });
-          if (!validId(input.editOf) || input.streamingBehavior !== undefined) throw refused(400, 'Invalid message to edit from.', { accepted: false });
-          const rowId = input.editOf;
-          await host.edit(message, images, rowId, async () => rewindSession(store, session, rowId, message, await codexBinary()), verify, sendId);
-        } else if (input.streamingBehavior === undefined) {
-          const result = await admit({ id: session.id, text: message, images, ...(sendId ? { sendId } : {}), source: 'user' });
-          if (result.outcome === 'deferred') throw admissionDeferredFailure(result);
-          if (result.outcome === 'refused') throw admissionFailure(result);
-        } else if (input.streamingBehavior === 'steer' || input.streamingBehavior === 'followUp') {
-          const result = await admit({ id: session.id, text: message, images, ...(sendId ? { sendId } : {}),
-            source: 'user', mode: input.streamingBehavior });
-          if (result.outcome === 'deferred') throw admissionDeferredFailure(result);
-          if (result.outcome === 'refused') throw admissionFailure(result);
-        } else throw refused(400, 'Invalid prompt delivery mode.', { accepted: false });
-        options.onPrompt?.(session.id);
-        return { success: true };
-      }
-      case 'resume': await host.resume(); return { success: true };
-      case 'reload':
-        if (session.kind || !reloadable(session.harness)) throw refused(400, '此会话不能重新加载插件和 MCP。', { accepted: false });
-        await host.reload(verify);
-        return { success: true };
-      case 'abort': {
-        const now = store.sessions.get(await settled(session.id))!, stop = async () => hostOf(now.id)?.abort();
-        await ending(now, stop);
-        return { success: true };
-      }
-      case 'next_model': {
-        const { id: sessionId, harness, cwd } = await press(session);
-        return { success: true, sessionId, harness, cwd };
-      }
-      case 'extension_ui_response':
-        if (!validId(input.id)) throw refused(400, 'Invalid input request ID.');
-        await host.answer(input.id as string, input);
-        return { success: true };
-      default: throw refused(400, 'Unsupported session command.', { accepted: false });
-    }
-  }
+  const command = createCommand({
+    options, store, admit, hostFor, hostOf, exited, settled, refuseRetired, notByPage,
+    handOver, auto, chain, codexBinary, removedText, skippedNote, press, ending,
+  });
 
-  const agentTimers = createAgentTimers(options.state, {
-    agent: id => agents.read().find(row => row.id === id),
-    async open({ agent, workspace, project, timer }) {
-      if (registry && (!registry.of(workspace) || registry.deletedAt(workspace))) throw refused(409, '工作空间已注销');
-      const onDuty = agents.read().find(row => row.id === agent)?.onDuty === true;
-      const bound = !onDuty && project !== undefined ? await projectFor({ cwd: workspace }, project) : undefined;
-      const opened = await ensure({ kind: 'user' }, { agent, cwd: workspace, ...(bound && { project: bound }) }, timer);
-      return { sessionId: opened.sessionId, onDuty: 'onDuty' in opened && opened.onDuty === true };
-    },
-    async sendPrompt(sessionId, text, sendId) {
-      await command({ kind: 'user' }, {
-        session: store.sessions.get(sessionId)!,
-        input: { type: 'prompt', message: text },
-        images: [],
-        sendId,
-        verify() {},
-        admitWrite() {},
-      });
-    },
-    admitDuty(sessionId, text, sendId, wake) {
-      const session = store.sessions.get(sessionId);
-      if (!session) return { outcome: 'refused', detail: '值守会话已删除。' };
-      if (registry?.deletedAt(session.cwd)) return { outcome: 'refused', detail: removedText };
-      const host = wake ? hostFor(session) : hostOf(sessionId);
-      if (!host || (!wake && host.gone)) return { outcome: 'refused', detail: '值守会话已停止。' };
-      const result = admit({ id: sessionId, text, sendId, source: 'user' });
-      if (result instanceof Promise || result.outcome === 'deferred') return { outcome: 'deferred' };
-      if (result.outcome === 'refused') return { outcome: 'refused', detail: result.detail ?? result.reason };
-      options.onPrompt?.(sessionId);
-      return { outcome: 'accepted', submitted: result.turn.submitted };
-    },
-    onAvailable: (sessionId, listener) => onAvailable(sessionId, 'user', listener),
-    echoed: (sessionId, sendId) => store.turns(sessionId).some(turn => turn.requestId === sendId),
-    sessionState(sessionId) {
-      const id = store.heir(sessionId);
-      const session = store.sessions.get(id);
-      if (!session) return { id, exists: false };
-      const host = hostOf(id);
-      const status = host?.status();
-      return {
-        id,
-        exists: true,
-        archived: session.archived === true,
-        awaiting: status?.awaitingInput === true,
-        busy: sessionBusy(id) || Boolean(handOver.childAtWork(session)),
-        unfinished: session.doing !== undefined,
-        runningOpener: status?.running ? host?.opener : undefined,
-      };
-    },
-    onChange: () => options.onChange?.(),
+  const agentTimers = createTimers({
+    options, store, agents, admit, hostFor, hostOf, onAvailable, sessionBusy,
+    handOver, projectFor, ensure, command, removedText,
   });
 
   const readAgents = () => ({ ...agentDrafts.read(), timers: agentTimers.view() });
