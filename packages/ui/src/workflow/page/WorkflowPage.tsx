@@ -6,7 +6,7 @@ import { isBuiltin, pendingSave } from '../index.ts';
 import { improvementPrompt, trialPrompt } from './lane-analysis-client.ts';
 import { LaneAnalysisDialog } from './workflow-analysis.tsx';
 import { readAgent } from './workflow-agent.tsx';
-import { WorkflowProjects, type OwnSettings } from './workflow-projects.tsx';
+import { useWorkflowProjects, WorkflowProjects, type OwnSettings } from './workflow-projects.tsx';
 import { WorkflowDetail, entryVersion, type DetailState } from './workflow-detail.tsx';
 import { WorkflowEditor, type EnsureWorkflowSession, type RegisterUnsaved, type RenderWorkflowSession, type WorkflowEditorPlace } from './workflow-editor.tsx';
 import type { RunsPort } from './workflow-runs.tsx';
@@ -58,8 +58,9 @@ export function WorkflowPage({ lanes, workspaces, blocked, registerUnsaved, ensu
   const [discard, setDiscard] = useState<Discard>();
   const places = scope.options.flatMap(item => item.project ? [{ project: item.project, profile: item.profile, label: item.label }] : []);
   const selectedEntry = list.entries.find(entry => entry.name === selectedName);
+  const projectData = useWorkflowProjects(settings, Boolean(client && list.entries.length));
   const projects = selectedEntry && detail.read && <WorkflowProjects key={`own-${selectedEntry.name}`} name={selectedEntry.name} header={detail.read.header}
-    models={startModels(detail.read, settings.hostModels)} lanes={list.entries} settings={settings} />;
+    models={startModels(detail.read, settings.hostModels)} lanes={list.entries} settings={settings} data={projectData} />;
 
   const showDrafts = !readOnly && (copies.items.length > 0 || Boolean(copies.error));
   const pendingIds = new Set(list.entries.filter(entry => entry.pending && entry.id).map(entry => entry.id!));
@@ -238,6 +239,7 @@ export function WorkflowPage({ lanes, workspaces, blocked, registerUnsaved, ensu
 
   const editing = client && !readOnly ? editor : undefined;
   return <main className="work-workspace wf-page" aria-label="工作流" tabIndex={-1} data-phone={phone || undefined}>
+    {projectData.readers}
     <div className={`work-content wf-content${editing ? ' wf-content-editor' : ''}`}>
       {pageError && <p className="wf-error wf-page-error" role="alert">{pageError}</p>}
       {improving && <p className="wf-muted" role="status">正在打开编辑副本…</p>}

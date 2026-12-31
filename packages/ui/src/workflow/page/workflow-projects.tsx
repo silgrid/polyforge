@@ -182,7 +182,7 @@ function NoteField({ stored, draft, saving, onDraft, onSave }: {
   return <SettingBlock>
     <label className="pf-inline-stack">
       <span className="pf-inline-stack-label">补充说明</span>
-      <textarea className="pf-inline-input" aria-label="补充说明" placeholder="可以不写" value={value}
+      <textarea className="pf-inline-input" aria-label="补充说明" placeholder="可以不写" value={value} readOnly={saving}
         rows={Math.min(8, Math.max(2, value.split('\n').length))} onChange={event => change(event.target.value)} />
     </label>
     <div className="wf-own-note-foot">
@@ -269,25 +269,35 @@ function ProjectRow({ project, state, name, header, models, settings, open, onOp
 const nothingKept: Kept = { failed: {} };
 const keeps = ({ note, failed }: Kept) => note !== undefined || Object.keys(failed).length > 0;
 
-export function WorkflowProjects({ name, header, models, lanes, settings }: {
-  name: string; header: LaneHeader; models?: readonly string[]; lanes: readonly LaneEntry[]; settings: OwnSettings;
-}) {
-  const phone = usePhone();
-  const { current, loading, refresh } = useScopedRead('projects', true, settings.readProjects, errorText);
+export function useWorkflowProjects(settings: OwnSettings, enabled: boolean) {
+  const { current, loading, refresh } = useScopedRead('projects', enabled, settings.readProjects, errorText);
   const [states, setStates] = useState<Record<string, ProjectSettingsState>>({});
-  const [open, setOpen] = useState<string>();
-  const [kept, setKept] = useState<Record<string, Kept>>({});
-  const keptOf = (key: string) => kept[key] ?? nothingKept;
-  const keep = (key: string, change: (held: Kept) => Kept) => setKept(previous => ({ ...previous, [key]: change(previous[key] ?? nothingKept) }));
   const onState = useCallback((key: string, state: ProjectSettingsState) => setStates(previous => ({ ...previous, [key]: state })), []);
   const cells = current?.data?.cells ?? [];
   const projects = cells.flatMap(cell => (cell.projects ?? []).map(row => ({ key: `${cell.profile}/${row.name}`, cell: cell.profile, name: row.name,
     label: cells.length > 1 ? projectLabel(cells, cell.profile, row.name) : row.name })));
+  const readers = projects.map(project => <ReadSettings key={project.key} project={project} settingsOpen={settings.settingsOpen} onState={onState} />);
+  const [drafts, setDrafts] = useState<Record<string, Kept>>({});
+  const read = (key: string) => drafts[key] ?? nothingKept;
+  function update(key: string, change: (held: Kept) => Kept) {
+    setDrafts(previous => ({ ...previous, [key]: change(previous[key] ?? nothingKept) }));
+  }
+  return { readers, current, loading, refresh, states, cells, projects, drafts: { read, update } };
+}
+
+export function WorkflowProjects({ name, header, models, lanes, settings, data }: {
+  data: ReturnType<typeof useWorkflowProjects>;
+  name: string; header: LaneHeader; models?: readonly string[]; lanes: readonly LaneEntry[]; settings: OwnSettings;
+}) {
+  const phone = usePhone();
+  const { current, loading, refresh, states, cells, projects, drafts } = data;
+  const [open, setOpen] = useState<string>();
+  const draftKey = (project: Project) => JSON.stringify([name, project.cell, project.name]);
   const read = projects.flatMap(project => {
     const state = states[project.key];
     return state && (state.record || state.error) ? [{ project, state, flows: state.record?.settings?.workflows ?? {} }] : [];
   });
-  const shown = read.filter(({ project, state, flows }) => !state.record?.settings || flows[name] || project.key === open || keeps(keptOf(project.key)));
+  const shown = read.filter(({ project, state, flows }) => !state.record?.settings || flows[name] || project.key === open || keeps(drafts.read(draftKey(project))));
   const rest = read.filter(row => !shown.includes(row));
   const gone = read.flatMap(({ project, state, flows }) => Object.entries(flows).flatMap(([lane, flow]) => {
     const label = `${project.label}：${lane}`;
@@ -298,13 +308,12 @@ export function WorkflowProjects({ name, header, models, lanes, settings }: {
   return <section className="wf-agent" aria-label="按项目单独设置">
     <h2>按项目单独设置</h2>
     <p className="wf-muted">没写的都用默认的。只存在这台主机上，不进工作流版本，没有票的运行也用这些。补充说明要点「保存」，别的改了马上存。</p>
-    {projects.map(project => <ReadSettings key={project.key} project={project} settingsOpen={settings.settingsOpen} onState={onState} />)}
     {cells.map(cell => cell.issue && <p key={cell.profile} className="wf-muted">{cell.profile}：{cell.issue.error}</p>)}
     {!current?.data || read.length < projects.length
       ? <ReadState loading={loading || !current?.failure} error={current?.failure} what="项目设置" onRetry={refresh} />
       : <div className="wf-own-set pf-inline-scope" data-phone={phone || undefined}>
         {shown.map(({ project, state }) => <ProjectRow key={project.key} project={project} state={state} name={name} header={header} models={models}
-          kept={keptOf(project.key)} onKeep={change => keep(project.key, change)}
+          kept={drafts.read(draftKey(project))} onKeep={change => drafts.update(draftKey(project), change)}
           settings={settings} open={project.key === open} onOpen={next => setOpen(next ? project.key : undefined)} />)}
         {rest.length > 0 && <>
           <SettingBlock><p className="pf-set-value">{shown.length ? `${rest.map(({ project }) => project.label).join('、')} 没单独设置，用默认的。`

@@ -890,3 +890,50 @@ test('a note is saved by its button only, and one not saved yet is still there a
   await expect(foldOf(page)).not.toContainText('还没保存');
   await expect(saveNote(page)).toBeDisabled();
 });
+
+test('a project note waits for the save to finish before accepting another edit', async ({ page }) => {
+  await openOwn(page);
+  const release = await holdPuts(page);
+  await note(page).fill('草稿');
+  await saveNote(page).click();
+  try {
+    await expect(note(page)).not.toBeEditable();
+  } finally {
+    release();
+  }
+  await expect(note(page)).toBeEditable();
+  await note(page).clear();
+  await expect(saveNote(page)).toBeEnabled();
+});
+
+test('switching workflows keeps project notes separate until saved', async ({ page }) => {
+  const lanes = [...stepLanes, workflowLane('demo', 'workspace', [{ id: 'build', run: 'session' }])];
+  await openOwn(page, { lanes });
+  await note(page).fill('写给开发组');
+  await showFlow(page, 'demo');
+  await addProject(page);
+  await expect(note(page)).toHaveValue('');
+  await note(page).fill('写给演示组');
+  await showFlow(page, 'develop');
+  await foldOf(page).click();
+  await expect(note(page)).toHaveValue('写给开发组');
+});
+
+test('a pending project save is still authoritative after switching workflows twice', async ({ page }) => {
+  const lanes = [...stepLanes, workflowLane('demo', 'workspace', [{ id: 'build', run: 'session' }])];
+  await openOwn(page, { lanes });
+  const release = await holdPuts(page);
+  await note(page).fill('保存途中切换');
+  await saveNote(page).click();
+  try {
+    await showFlow(page, 'demo');
+    await showFlow(page, 'develop');
+    await foldOf(page).click();
+    await expect(note(page)).not.toBeEditable();
+  } finally {
+    release();
+  }
+  await expect(note(page)).toBeEditable();
+  await expect(note(page)).toHaveValue('保存途中切换');
+  await expect(saveNote(page)).toBeDisabled();
+});
