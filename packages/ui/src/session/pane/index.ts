@@ -1,3 +1,4 @@
+export * from '../AgentSessions.tsx';
 export * from '../PanePicker.tsx';
 export * from '../SessionPanes.tsx';
 export * from '../SessionRows.tsx';

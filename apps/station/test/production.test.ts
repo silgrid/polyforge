@@ -27,3 +27,19 @@ test('the production service graph is station-local and closes before startup to
   assert.equal(first.engine(), undefined);
   await first.close();
 });
+
+test('production close stops agent timers before leaveGoOn', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'station-timers-close-'));
+  const config = readConfig({ PF_STATION_PASSWORD: 'local-test-only', PF_STATION_ORIGIN: 'http://127.0.0.1',
+    PF_STATION_WORKSPACE: root, PF_STATION_STATE: join(root, 'state') });
+  const station = production(config, defaultLaunch(), { home: root, cwd: root, env: {}, log() {} });
+  t.after(async () => { await station.close(); rmSync(root, { recursive: true, force: true }); });
+  const order: string[] = [];
+  const origStop = station.services.sessions.stopTimers;
+  const origLeave = station.services.leaveGoOn;
+  station.services.sessions.stopTimers = () => { order.push('stopTimers'); origStop(); };
+  station.services.leaveGoOn = () => { order.push('leaveGoOn'); origLeave(); };
+  station.services.slots.pause();
+  await station.close();
+  assert.deepEqual(order.slice(0, 2), ['stopTimers', 'leaveGoOn']);
+});

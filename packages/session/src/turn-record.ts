@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { RunsScope, readHandover, type UsageStats } from '@polyforge/contract';
 import { errorText } from '@polyforge/kernel';
 import type { InputSource } from './adapters/types.ts';
+import { timerIdFromSendId } from './agent-timers.ts';
 import { classifyExitFacts } from './exit-cause.ts';
 import type { Session } from './store.ts';
 
@@ -78,6 +79,10 @@ function resolveOpener(session: Pick<Session, 'dispatch'>, input?: TurnStartInpu
   }
   if (source === 'workflow-system' || session.dispatch === 'step') {
     return { openedBy: 'workflow' as const };
+  }
+  const timer = timerIdFromSendId(input.sendId);
+  if (timer) {
+    return { openedBy: 'timer' as const, timer };
   }
   return { openedBy: 'user' as const };
 }

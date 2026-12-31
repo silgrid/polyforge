@@ -296,9 +296,10 @@ handbooks and says that they replace the earlier ones. No model turn runs at att
 Each turn that `packages/session/src/host.ts` opens or ends writes two
 append-only JSONL lines (`0600`) to `turns/<YYYY-MM>.jsonl` (UTC) in the host
 state directory (`packages/session/src/turn-record.ts`): a start line carrying
-identifiers only (turn token, timestamp, session, harness, opener and any
-agent, project, parent session, letter, step, butler or workflow id — no
-directories, display names or text) and an end line carrying the turn's settle
+identifiers only (turn token, timestamp, session, harness, opener — `user`,
+`letter`, `workflow`, `timer` or `own` — and any agent, project, parent
+session, letter, timer, step, butler or workflow id — no directories, display
+names or text) and an end line carrying the turn's settle
 timestamp, outcome (`done`, `failed`, `stopped`, `closed`), classified failure
 reason (when failed, without raw error text), model and four-part token delta
 (`input`, `output`, `cacheRead`, `cacheWrite`). Per-turn usage is the

@@ -96,7 +96,7 @@ test('a station keeps project drivers, decisions and mailbox replies in their ow
   assert.deepEqual([...b.projects.rows.keys()], ['alpha']);
   const custom = join(root, 'data/custom-workflows');
   const { lanes, handbook } = workflow({ factory, custom });
-  const route = signedIn({ ...butlerPages(services, state, handbook), ...executionPages(services, { lanes, custom }) });
+  const route = signedIn({ ...butlerPages(services, state, handbook), ...executionPages(services, { lanes }) });
   const call = caller(route);
   const scope = { hub: 'default', project: 'alpha' }, address = butlerAddress(scope);
   const box = services.mailbox.for({ kind: 'butler' }, scope);

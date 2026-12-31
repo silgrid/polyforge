@@ -103,8 +103,8 @@ const titleRow = 32;
 const footIcon = 40;
 const iconWidth = 44;
 const pageRow = 44;
-const cards = [['工单入口', '记忆', 'AIHub'], ['技能', '智能体', '工作流']];
-test('the drawer\'s rows: the pages of 「polyforge」 and 「能力」 in a row each under the title, icon over name, 44 px, sessions and workspaces 36 px, section titles 32 px, the foot 40 px', async ({ page }, info) => {
+const cards = [['大盘', '工单入口', '记忆'], ['技能', '智能体', '工作流']];
+test('the drawer\'s rows: top pages and 「能力」 in a row each, icon over name, 44 px, sessions and workspaces 36 px, section titles 32 px, the foot 40 px', async ({ page }, info) => {
   await signInByTouch(page);
   await navButton(page).click();
   const drawer = rail(page);
@@ -112,10 +112,10 @@ test('the drawer\'s rows: the pages of 「polyforge」 and 「能力」 in a row
   const top = async (locator: Locator) => (await box(locator)).top;
   const brand = await box(drawer.locator('.shell-brand'));
   expect(brand.height).toBe(42);
-  for (const name of ['polyforge', '能力']) {
-    await expect(drawer.getByRole('button', { name, exact: true })).toHaveCount(0);
-    await expect(drawer.getByRole('region', { name, exact: true }).getByText(name, { exact: true })).toBeVisible();
-  }
+  await expect(drawer.getByRole('button', { name: 'polyforge', exact: true })).toHaveCount(0);
+  await expect(drawer.getByRole('region', { name: 'polyforge', exact: true })).toHaveCount(0);
+  await expect(drawer.getByRole('button', { name: '能力', exact: true })).toHaveCount(0);
+  await expect(drawer.getByRole('region', { name: '能力', exact: true }).getByText('能力', { exact: true })).toBeVisible();
   const rows = await Promise.all(cards.map(pages => Promise.all(pages.map(name =>
     drawer.getByRole('button', { name, exact: true }).evaluate(element => element.getBoundingClientRect().toJSON() as DOMRect)))));
   for (const [card, cells] of rows.entries()) {
@@ -132,7 +132,7 @@ test('the drawer\'s rows: the pages of 「polyforge」 and 「能力」 in a row
     const [icon, name] = await Promise.all([box(link.locator('svg')), box(link.locator('.shell-rail-label'))]);
     expect(icon.bottom, String(link)).toBeLessThanOrEqual(name.top);
   }
-  expect(await top(drawer.locator('.shell-projects-heading').first()) - brand.bottom).toBe(2);
+  expect(rows[0][0].top - brand.bottom).toBe(2);
   expect(await links[0].evaluate(element => getComputedStyle(element).fontSize)).toBe('12px');
   const glyphWidth = (locator: Locator) => locator.locator('svg').first().evaluate(element => element.getBoundingClientRect().width);
   expect(await glyphWidth(links[0])).toBe(await glyphWidth(drawer.locator('.shell-rail-footer').getByRole('button', { name: '设置', exact: true })));
@@ -183,7 +183,7 @@ test('the drawer\'s rows: the pages of 「polyforge」 and 「能力」 in a row
     locator.evaluate((element, [selector, property]) => getComputedStyle(element.querySelector(selector!)!).getPropertyValue(property!), [inner, name]);
   expect(await css(workspace, '.shell-workspace-name', 'font-size')).toBe('14px');
   expect(await css(workspace, '.shell-workspace-name', 'font-weight')).toBe('500');
-  expect(await css(sessions.first(), '.shell-session-text', 'row-gap')).toBe('2px');
+  expect(await sessions.first().evaluate(element => getComputedStyle(element).getPropertyValue('row-gap'))).toBe('2px');
   expect(await css(sessions.first(), '.shell-session-title', 'font-size')).toBe('13px');
   expect(await css(sessions.first(), '.shell-session-title', 'font-weight')).toBe('400');
   const width = (locator: Locator) => locator.evaluate(element => element.getBoundingClientRect().width);

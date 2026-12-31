@@ -1,0 +1,27 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/api/DashboardPerson.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "busy": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "id": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string"
+    },
+    "since": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "name"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/api.DashboardPerson",
+  "type": "object"
+}

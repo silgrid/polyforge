@@ -88,8 +88,9 @@ for a teammate's letter (straight, passed on by the liaison, or another host's `
 and for an answer to a `forMate` task (including combined hand-backs where any task carried
 `forMate`); none (clearing the stored value) for a plain `shared` task's answer, for another host's
 own-session letter, or for another host's own-session `stopped` notice. Turns opened by the harness
-itself (timers, background work) or by the host's own words (restart go-on, handover, backup model
-switch, quota recovery, delivery notices) keep the previous turn's value; handover and model
+itself (in-session timers, background work) or by the host's own words (restart go-on, handover, backup model
+switch, quota recovery, delivery notices) keep the previous turn's value (an agent's scheduled timer
+opens as the owner's own word, `own`); handover and model
 failover copy it to the new session. Every letter written in a `mate` turn carries `forMate`, not
 only tasks. A word the user puts into a running turn leaves it what it is. When a session dispatches
 a task, `turnWord(session)` decides `own` or `shared` (falling back to `shared` if public, `own` if
