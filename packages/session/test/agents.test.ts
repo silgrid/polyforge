@@ -26,7 +26,7 @@ const row = (rows: ReturnType<Home['agents']['read']>, id: string) => rows.find(
 const unversioned = ({ version: _version, ...agent }: ReturnType<typeof row>) => agent;
 const own = { name: '整理发布说明', note: '把改动写成大白话', prompt: '把上一版到现在的改动整理成发布说明。\n\n- 每条一句话。' };
 
-test('a host starts with five built-in agents and the liaison, those that only look on 只看, and writes nothing until one is changed', t => {
+test('a host starts with five built-in agents and the liaison, those that only look on 只看, and reading them writes nothing', t => {
   const { state, agents } = home(t);
   assert.deepEqual(agents.read().map(({ id, builtin, name, note, access, callable }) => [id, builtin, name, note, access, callable]), [
     ['coder', true, '写代码', '按要求改代码，在单独的工作副本里做', undefined, true],

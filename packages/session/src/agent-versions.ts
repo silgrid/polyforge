@@ -52,7 +52,6 @@ export function withOfficial(kept: Versions, official: AgentText): Versions {
   return { ...rest, official: savedNow(official), ...(news && { seen: textOf(known) }) };
 }
 
-/** An item put into a numbered list changes the numbers after it: those lines count as the same. */
 const unnumbered = (line: string) => line.replace(/^(\s*)\d+\. /, '$1#. ');
 const linesOf = (text: string | undefined) => text ? text.split('\n') : [];
 

@@ -34,10 +34,9 @@ function world(t: TestContext, now = '2026-12-31T10:00:00') {
     await begin(id, prompt);
     await act({ action: 'draft-save', id });
   }
-  /** The host starts with an official prompt that is another than the one it kept. */
-  function update(id: string, kept: string) {
+  function update(id: string, officialBefore: string) {
     const all = stored();
-    all.builtin.versions[id].official = { ...all.builtin.versions[id].official, at: '2026-12-01 09:00', prompt: kept };
+    all.builtin.versions[id].official = { ...all.builtin.versions[id].official, at: '2026-12-01 09:00', prompt: officialBefore };
     store(all);
     restart();
   }
@@ -91,9 +90,49 @@ test('settings make no version, keep the text in use and follow the official one
   assert.equal('prompt' in w.stored().builtin.debug, false);
 });
 
+test('a setting changed back to the official one follows it again', async t => {
+  const w = world(t);
+  const official = officialOf('coder')!;
+  t.after(() => { official.callable = true; });
+  for (const callable of [false, true]) await w.act({ action: 'change', id: 'coder', change: { callable } });
+  await w.act({ action: 'change', id: 'review', change: { picks: { models: [{ harness: 'pi' }], access: 'look' } } });
+  await w.act({ action: 'change', id: 'review', change: { picks: { access: 'look' } } });
+  assert.deepEqual([w.stored().builtin.coder, w.stored().builtin.review], [{}, {}]);
+  official.callable = false;
+  assert.equal(w.agent('coder').callable, undefined);
+});
+
+test('a setting a draft leaves as it was follows the agent', async t => {
+  const w = world(t);
+  const official = officialOf('review')!;
+  t.after(() => { official.callable = true; });
+  await w.act({ action: 'draft', id: 'review' });
+  official.callable = false;
+  assert.deepEqual([w.draft('review').callable, w.draft('review').untouched], [undefined, true]);
+
+  await w.act({ action: 'draft-change', id: 'review', change: { prompt: '我的' } });
+  await w.act({ action: 'draft-change', id: 'review', change: { public: false } });
+  official.callable = true;
+  assert.equal(w.draft('review').callable, true, 'another change of the draft does not settle it');
+  official.callable = false;
+  await w.act({ action: 'draft-save', id: 'review' });
+  const { prompt, callable, public: shared } = w.agent('review');
+  assert.deepEqual([prompt, callable, shared], ['我的', undefined, false]);
+  assert.equal('callable' in w.stored().builtin.review, false);
+
+  official.callable = true;
+  await w.act({ action: 'draft', id: 'review' });
+  official.callable = false;
+  await w.act({ action: 'draft-change', id: 'review', change: { callable: true } });
+  assert.equal(w.draft('review').callable, true, 'its user may choose what it began with');
+  await w.act({ action: 'draft-save', id: 'review' });
+  assert.equal(w.agent('review').callable, true);
+});
+
 test('a save cut off or sent again makes one version', async t => {
   const w = world(t);
   await w.begin('coder', '一');
+  await w.act({ action: 'draft-change', id: 'coder', change: { note: ' 改过 ' } });
   const dir = join(w.state, 'builtin-drafts', 'coder');
   const files = readdirSync(dir).map(name => [join(dir, name), readFileSync(join(dir, name), 'utf8')] as const);
   await w.act({ action: 'draft-save', id: 'coder' });
@@ -102,9 +141,9 @@ test('a save cut off or sent again makes one version', async t => {
   await w.act({ action: 'draft', id: 'coder' });
   for (const [path, text] of files) writeFileSync(path, text);
   w.restart();
-  assert.equal(w.draft('coder').untouched, true);
+  assert.deepEqual([w.draft('coder').note, w.draft('coder').untouched], [' 改过 ', true]);
   await w.act({ action: 'draft-save', id: 'coder' });
-  assert.deepEqual([w.names('coder'), w.draft('coder')], [['20261231.1'], undefined]);
+  assert.deepEqual([w.names('coder'), w.agent('coder').note, w.draft('coder')], [['20261231.1'], '改过', undefined]);
 });
 
 test('versions are numbered by the day they were saved', async t => {
@@ -311,6 +350,7 @@ test('a draft with only a setting or the name changed is not written again', asy
   }
   await w.act({ action: 'draft-save', id: 'a' });
   assert.deepEqual([w.agent('a').name, w.names('a').length], ['乙', 1]);
+  assert.equal('callable' in w.stored().own[0], false, 'an older host would call its draft unsaved');
 });
 
 test('an agent of one\'s own from an older host has its text as the first version', async t => {

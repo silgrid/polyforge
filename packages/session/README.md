@@ -38,7 +38,7 @@ not a request. No new network operation is mounted here. Session refusals are
   the binding while a deleted copy archives it.
 - `agents` (`src/agent-drafts.ts`) reads and changes the saved agents together with their drafts, a draft being the
   directory `<state>/agent-drafts/<agent id>/`, or `<state>/builtin-drafts/<agent id>/` of a built-in one, with `prompt.md`,
-  `agent.json` and `base.json`, the text it began with. Each save of another text is a new local version of the agent
+  `agent.json` and `base.json`, what it began with. Each save of another text is a new local version of the agent
   (`src/agent-versions.ts`), read with `agents.versions(id)`; the official text of a built-in one is kept apart. `ensure(principal, {draft})` opens or
   continues the draft's one editing session in that directory: an ordinary session whose agent is `authoring` (`editsAgent`),
   left out of `rows` and of the station's directory. Saving archives it, and so does

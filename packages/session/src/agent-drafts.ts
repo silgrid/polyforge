@@ -12,8 +12,7 @@ import { agentFields, editOf, liaisonAgent, officialOf, type AgentContent, type 
 import type { Harness, Session, SessionStore } from './store.ts';
 
 type Settings = Omit<AgentContent, 'id' | 'prompt'>;
-/** The text a draft began with; `version` as in the agent. */
-type Base = AgentText & Pick<Agent, 'version'>;
+type Base = AgentContent & Pick<Agent, 'version'>;
 
 export const authoring: Agent = { id: 'authoring', builtin: true, name: '编辑智能体', note: '', prompt: AGENT_DRAFT_RULES, public: false };
 export const editsAgent = ({ agent }: Session) => agent?.id === authoring.id;
@@ -29,9 +28,17 @@ export function agentDraftRoot(state: string, cwd: string): string | undefined {
   return undefined;
 }
 
+const trimmed = (content: AgentContent): AgentContent => ({ ...content, name: content.name.trim(), note: content.note.trim() });
+
 function withText(content: AgentContent, text: AgentText): AgentContent {
   const { opening: _opening, openings: _openings, ...rest } = content;
   return { ...rest, ...textOf(text) };
+}
+
+function withSettingsInUse(content: AgentContent, base: Base, saved: AgentContent): AgentContent {
+  const names = Object.keys({ ...saved, ...content }) as (keyof AgentContent)[];
+  const settings = names.map(name => [name, isDeepStrictEqual(content[name], base[name]) ? saved[name] : content[name]]);
+  return withText(Object.fromEntries(settings.filter(([, value]) => value !== undefined)), content);
 }
 
 const blank = (value: unknown): value is string => typeof value === 'string' && !value.trim();
@@ -53,12 +60,17 @@ function picksOf(value: Record<string, unknown>, wrong: string): AgentPicks {
   catch { throw failure(400, wrong); }
 }
 
-function parseSettings(text: string | undefined, name?: string): Settings {
-  if (text === undefined) throw failure(400, '没有 agent.json。');
+function parseObject(file: string, text: string): Record<string, unknown> {
   let raw: Record<string, unknown> | undefined;
   try { raw = record(JSON.parse(text)); }
-  catch (error) { throw failure(400, `agent.json 不是有效的 JSON（${errorText(error)}）。`); }
-  if (!raw) throw failure(400, 'agent.json 不是有效的 JSON（要写成一个对象）。');
+  catch (error) { throw failure(400, `${file} 不是有效的 JSON（${errorText(error)}）。`); }
+  if (!raw) throw failure(400, `${file} 不是有效的 JSON（要写成一个对象）。`);
+  return raw;
+}
+
+function parseSettings(text: string | undefined, name?: string): Settings {
+  if (text === undefined) throw failure(400, '没有 agent.json。');
+  const raw = parseObject(files.settings, text);
   return settingsOf(name === undefined ? raw : { ...raw, name });
 }
 
@@ -102,12 +114,10 @@ export function createAgentDrafts<Principal>({ state, agents, store, start, arch
 
   function baseOf(id: string): Base | undefined {
     const base = text(id, files.base);
-    return base === undefined ? undefined : JSON.parse(base) as Base;
+    return base === undefined ? undefined : parseObject(files.base, base) as Base;
   }
 
-  /** How the draft stands to the agent it is of. */
-  function standing(content: AgentContent, saved: AgentContent, version: string | undefined): Pick<AgentDraft, 'untouched' | 'moved'> {
-    const base = baseOf(content.id);
+  function standing(content: AgentContent, base: Base | undefined, saved: AgentContent, version: string | undefined): Pick<AgentDraft, 'untouched' | 'moved'> {
     if (sameText(content, saved) || (base && sameText(content, base))) {
       return isDeepStrictEqual(withText(content, saved), saved) ? { untouched: true } : {};
     }
@@ -120,8 +130,10 @@ export function createAgentDrafts<Principal>({ state, agents, store, start, arch
     const { builtin, version, news: _news, ...saved } = agent ?? { builtin: false, id, name: '', note: '', prompt: '' } as Agent;
     const prompt = text(id, files.prompt) ?? '', fresh = agent ? {} : { fresh: true as const };
     try {
-      const content = { id, ...parseSettings(text(id, files.settings), builtin ? saved.name : undefined), prompt };
-      const { untouched, moved } = standing(content, saved, version);
+      const written = { id, ...parseSettings(text(id, files.settings), builtin ? saved.name : undefined), prompt };
+      const base = baseOf(id);
+      const content = base ? withSettingsInUse(written, base, saved) : written;
+      const { untouched, moved } = standing(trimmed(content), base, saved, version);
       return { ...content, ...fresh, ...(untouched && { untouched }), ...(agent && moved && { moved }) };
     } catch (error) {
       if (!(error instanceof PfError)) throw error;
@@ -138,6 +150,7 @@ export function createAgentDrafts<Principal>({ state, agents, store, start, arch
   };
   const put = (id: string, name: string, content: string) => writeFileAtomic(join(home(id), name), content);
   const putSettings = (id: string, settings: Settings) => put(id, files.settings, `${JSON.stringify(settings, null, 2)}\n`);
+  const putBase = (base: Base) => put(base.id, files.base, `${JSON.stringify(base, null, 2)}\n`);
 
   function create({ id, prompt, ...settings }: AgentContent): string {
     mkdirSync(home(id), { recursive: true, mode: 0o700 });
@@ -152,11 +165,18 @@ export function createAgentDrafts<Principal>({ state, agents, store, start, arch
     if (!agent) throw failure(404, '这个智能体已经不在了。');
     if (agent.id === liaisonAgent) throw failure(409, '联络员只能改用哪些模型。');
     if (ids().includes(agent.id) && !draftOf(agent.id).untouched) return agent.id;
-    const { builtin: _builtin, version, news: _news, ...content } = agent;
-    const base: Base = { version, ...textOf(agent) };
+    const { builtin: _builtin, news: _news, ...base } = agent;
+    const { version: _version, ...content } = base;
     create(content);
-    put(agent.id, files.base, `${JSON.stringify(base, null, 2)}\n`);
+    putBase(base);
     return agent.id;
+  }
+
+  function followSettingsInUse(id: string): void {
+    const agent = agents.read().find(row => row.id === id), base = baseOf(id);
+    if (!agent || !base) return;
+    const { builtin: _builtin, news: _news, ...content } = agent;
+    putBase({ ...withText(content, base), version: base.version });
   }
 
   function edit(id: string, change: unknown): void {
@@ -165,6 +185,7 @@ export function createAgentDrafts<Principal>({ state, agents, store, start, arch
     if ('prompt' in edited) return put(id, files.prompt, edited.prompt);
     const { id: _id, prompt: _prompt, fresh: _fresh, untouched: _untouched, moved: _moved, problem, ...settings } = draftOf(id);
     if (problem) throw unreadable(problem);
+    followSettingsInUse(id);
     const { openings, ...one } = record(change)!;
     if (!('picks' in edited)) return putSettings(id, settingsOf({ ...settings, ...one, openings: { ...settings.openings, ...record(openings) } }));
     const { models: _models, access: _access, ...rest } = settings;
@@ -178,10 +199,10 @@ export function createAgentDrafts<Principal>({ state, agents, store, start, arch
     const { problem, fresh: _fresh, untouched: _untouched, moved, ...content } = draftOf(id);
     if (problem) throw unreadable(problem);
     if (moved && anyway !== true) throw failure(409, '开始编辑以后，在用的内容换过了，没有保存。');
-    const written = { ...content, ...agentFields.name(content.name), ...agentFields.note(content.note), ...agentFields.prompt(content.prompt) };
+    const tidy = { ...content, ...agentFields.name(content.name), ...agentFields.note(content.note), ...agentFields.prompt(content.prompt) };
     const agent = agents.read().find(row => row.id === id), base = baseOf(id);
-    const textKept = agent && base && sameText(content, base);
-    return textKept ? withText(written, agent) : written;
+    const textKept = agent && base && sameText(tidy, base);
+    return textKept ? withText(tidy, agent) : tidy;
   }
 
   async function putAway(principal: Principal, id: string): Promise<void> {

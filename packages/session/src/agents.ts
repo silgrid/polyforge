@@ -207,13 +207,10 @@ export function editOf<Fields extends Record<string, (value: unknown) => object>
   return fields[key]!(value) as ReturnType<Fields[keyof Fields]>;
 }
 
-/** A built-in agent follows the official settings its user left as they are. */
-function changedFrom(official: OwnAgent, { picks, callable }: Settings): Pick<Settings, 'picks' | 'callable'> {
-  const on = callable ?? false;
-  return {
-    picks: isDeepStrictEqual(picks, official.picks ?? {}) ? undefined : picks,
-    callable: on === (official.callable ?? false) ? undefined : on,
-  };
+function withoutOfficial(settings: Settings, official: OwnAgent): Settings {
+  const usual: Settings = { picks: {}, callable: false, ...official };
+  const changed = Object.entries(settings).filter(([name, value]) => !isDeepStrictEqual(value, usual[name as keyof Settings]));
+  return Object.fromEntries(changed);
 }
 
 /** `adopt`: the sessions an agent finds when 长期值守 is switched on. */
@@ -282,7 +279,7 @@ export function createAgents(state: string, adopt: (id: string) => Record<string
       duty: onDuty ? before?.duty ?? adopt(id) : undefined,
       handoverSince: isDeepStrictEqual(before?.handover, handover) ? before?.handoverSince : Date.now(),
     };
-    if (official) saved.builtin[id] = { ...(saved.versions[id]!.using && text), ...settings, ...changedFrom(official, settings) };
+    if (official) saved.builtin[id] = { ...(saved.versions[id]!.using && text), ...withoutOfficial({ ...settings, callable: callable ?? false }, official) };
     else saved.own[at < 0 ? saved.own.length : at] = { id, name, ...text, ...settings };
     write(saved);
   }
@@ -295,12 +292,15 @@ export function createAgents(state: string, adopt: (id: string) => Record<string
     if (official) delete kept.seen;
   }
 
-  function applySetting(id: string, row: OwnAgent | BuiltinAgent, builtin: boolean, setting: unknown, edited: object): void {
-    const { handover } = row;
+  function applySetting(id: string, row: OwnAgent | BuiltinAgent, setting: unknown, edited: object): void {
+    const { handover } = row, official = officialOf(id);
     if (record(setting)!.handover) delete row.handover;
     if ('onDuty' in record(setting)!) row.duty = 'onDuty' in edited ? row.duty ?? adopt(id) : undefined;
-    else Object.assign(row, edited);
-    if (!builtin && !row.callable) delete row.callable;
+    else {
+      for (const name of Object.keys(edited)) delete row[name as keyof Settings];
+      Object.assign(row, official ? withoutOfficial(edited as Settings, official) : edited);
+    }
+    if (!official && !row.callable) delete row.callable;
     if (!isDeepStrictEqual(row.handover, handover)) row.handoverSince = Date.now();
   }
 
@@ -323,7 +323,7 @@ export function createAgents(state: string, adopt: (id: string) => Record<string
     const kept = saved.versions[id]!;
     if (action === 'use') use(row, kept, builtin, version);
     if (action === 'keep') delete kept.seen;
-    if (edited) applySetting(id, row, builtin, setting, edited);
+    if (edited) applySetting(id, row, setting, edited);
     if (action === 'delete') {
       saved.own.splice(at, 1);
       delete saved.versions[id];
@@ -353,8 +353,7 @@ export function createAgents(state: string, adopt: (id: string) => Record<string
     return versionsReply(saved.versions[agent.id]!, agent);
   }
 
-  /** An update gets its date when the host starts with it. */
-  const start = () => write(load());
+  const settleVersions = () => write(load());
 
-  return { read: () => list(load()), versions, start, handovers, change, put, post };
+  return { read: () => list(load()), versions, settleVersions, handovers, change, put, post };
 }

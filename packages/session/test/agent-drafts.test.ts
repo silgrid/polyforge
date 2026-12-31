@@ -24,7 +24,7 @@ function world(t: TestContext, available: () => Promise<boolean> = async () => t
     state, drafts, file, get service() { return service; }, reopen: () => { service = open(); },
     read: () => service.agents.read(),
     act: (input: AgentChange) => service.agents.change(owner, input),
-    write: (id: string, name: 'prompt.md' | 'agent.json', text: string) => writeFileSync(file(id, name), text),
+    write: (id: string, name: 'prompt.md' | 'agent.json' | 'base.json', text: string) => writeFileSync(file(id, name), text),
     json: (id: string) => JSON.parse(readFileSync(file(id, 'agent.json'), 'utf8')),
     ensure: (draft: string) => service.ensure(owner, { type: 'ensure_session', draft }),
     made: () => saveAgent(input => service.agents.change(owner, input), dev),
@@ -155,6 +155,19 @@ test('a broken agent.json says why, is not saved, and leaves the saved agent and
   assert.equal(draft(read(), own).problem, '没有 agent.json');
   rmSync(file(own, 'prompt.md'));
   assert.equal(draft(read(), own).prompt, '');
+});
+
+test('a broken base.json is the problem of its draft and of no other', async t => {
+  const { act, made, read, write } = world(t);
+  const broken = await made(), other = await made();
+  for (const id of [broken, other]) await act({ action: 'draft', id });
+  for (const [text, problem] of [['{"note": ', /^base\.json 不是有效的 JSON（.+）$/], ['null', /^base\.json 不是有效的 JSON（要写成一个对象）$/]] as const) {
+    write(broken, 'base.json', text);
+    assert.match(draft(read(), broken).problem!, problem);
+    assert.deepEqual(draft(read(), other), { id: other, ...dev, untouched: true });
+    await assert.rejects(act({ action: 'draft-save', id: broken }), { httpStatus: 400, message: /设置读不出来：base\.json/ });
+  }
+  assert.deepEqual((await act({ action: 'draft-drop', id: broken })).drafts.map(({ id }) => id), [other]);
 });
 
 test('a draft without a name or a prompt stays a draft', async t => {
