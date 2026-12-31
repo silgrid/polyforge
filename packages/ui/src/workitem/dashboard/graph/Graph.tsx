@@ -22,12 +22,6 @@ export type RelationGraphProps = {
   emptyText?: string;
 };
 
-function compareText(a: string, b: string): number {
-  if (a < b) return -1;
-  if (a > b) return 1;
-  return 0;
-}
-
 function edgeUnit(edge: LayoutEdge): string {
   return edge.kind === 'letter' ? `${edge.count} 封` : `${edge.count} 次`;
 }
@@ -67,7 +61,7 @@ function hoverProps(
 function buildTableData(layout: GraphLayout): TableData {
   const nameOf = new Map(layout.nodes.map(node => [node.id, node.name]));
   const rows = [...layout.edges]
-    .sort((a, b) => b.count - a.count || compareText(a.id, b.id))
+    .sort((a, b) => b.count - a.count)
     .map(edge => [
       nameOf.get(edge.from) ?? edge.from,
       nameOf.get(edge.to) ?? edge.to,
@@ -83,29 +77,14 @@ function buildTableData(layout: GraphLayout): TableData {
 
 export function RelationTable({ layout, hidden }: { layout: GraphLayout; hidden?: boolean }) {
   const table = useMemo(() => buildTableData(layout), [layout]);
-  if (!hidden) {
-    return <DataTable data={table} />;
+  if (hidden) {
+    return (
+      <div className="graph-sr">
+        <DataTable data={table} />
+      </div>
+    );
   }
-  return (
-    <table className="graph-sr" aria-label="协作关系明细表">
-      <thead>
-        <tr>
-          {table.headers.map(head => (
-            <th key={head} scope="col">{head}</th>
-          ))}
-        </tr>
-      </thead>
-      <tbody>
-        {table.rows.map((row, rowIndex) => (
-          <tr key={rowIndex}>
-            {row.map((cell, colIndex) => (
-              <td key={colIndex}>{cell}</td>
-            ))}
-          </tr>
-        ))}
-      </tbody>
-    </table>
-  );
+  return <DataTable data={table} />;
 }
 
 function NodeBody({ node, small }: { node: LayoutNode; small: boolean }) {

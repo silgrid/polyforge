@@ -140,6 +140,7 @@ function aggregateEdges(
   for (const item of starts) {
     const from = remap.get(item.from) ?? item.from;
     const to = remap.get(item.to) ?? item.to;
+    if (from === to) continue;
     const edge = getEdge('start', from, to);
     edge.starts.push(item);
     edge.count += 1;
@@ -148,6 +149,7 @@ function aggregateEdges(
   for (const item of letters) {
     const rawFrom = remap.get(item.from) ?? item.from;
     const rawTo = remap.get(item.to) ?? item.to;
+    if (rawFrom === rawTo) continue;
     const [from, to] = compareText(rawFrom, rawTo) <= 0 ? [rawFrom, rawTo] : [rawTo, rawFrom];
     const edge = getEdge('letter', from, to);
     edge.letters.push(item);
@@ -188,7 +190,18 @@ function capColumns(
       columns[col]!.push(other);
     }
   }
-  return { nodes, columns, edges: aggregateEdges(data.starts, data.letters, remap) };
+  const edges = aggregateEdges(data.starts, data.letters, remap);
+  if (remap.size > 0) {
+    const used = new Set<string>();
+    for (const edge of edges) {
+      used.add(edge.from);
+      used.add(edge.to);
+    }
+    for (const col of [0, 1, 2] as Column[]) {
+      columns[col] = columns[col]!.filter(node => used.has(node.id));
+    }
+  }
+  return { nodes, columns, edges };
 }
 
 function degreeMap(edges: LayoutEdge[]): Map<string, number> {
@@ -324,7 +337,9 @@ function computeColumnGeometry(
 
   if (activeCols.length === 3) {
     const tier = small ? 'small' : width < 760 ? 'mid' : 'wide';
-    const [w0, w1, w2] = THREE_COL_WIDTHS[tier];
+    const [baseW0, w1, w2] = THREE_COL_WIDTHS[tier];
+    const wideCol0 = small && columns[0]!.some(node => node.kind === 'timer' || Boolean(node.grouped));
+    const w0 = wideCol0 ? 60 : baseW0;
     const gap01 = Math.round((innerW - w0 - w1 - w2) * 0.48);
     x[0] = leftArcRoom;
     w[0] = w0;
@@ -383,7 +398,7 @@ function fitLabel(node: LayoutNode, small: boolean): string {
   const tinySize = small ? 11 : 11.5;
   const livePad = node.live > 0 ? 16 : 0;
   if (node.kind === 'person' && !node.grouped) {
-    const budget = small ? node.w - 2 : node.w - 52;
+    const budget = small ? node.w + 10 : node.w - 52;
     return clipText(node.name, budget, small ? tinySize : nameSize);
   }
   if (node.kind === 'agent' && !node.grouped) {
@@ -422,9 +437,11 @@ function placeNodeBoxes(
     for (const node of columns[col]!) {
       const base = baseNodeHeight(node.kind, small, compact);
       const needed = Math.ceil(Math.max(stacks.left.get(node.id) ?? 0, stacks.right.get(node.id) ?? 0)) + 8;
-      node.w = round1(geom.w[col]);
+      const narrowPerson = small && col === 0 && node.kind === 'person' && !node.grouped;
+      const boxW = narrowPerson ? Math.min(34, geom.w[col]) : geom.w[col];
+      node.w = round1(boxW);
       node.h = round1(Math.max(base, needed));
-      node.x = round1(geom.x[col]);
+      node.x = round1(geom.x[col] + (geom.w[col] - boxW) / 2);
       sum += node.h;
     }
     colHeights[col] = sum + Math.max(0, columns[col]!.length - 1) * pitch;
@@ -488,24 +505,28 @@ function crossEdgePath(
   y1: number,
   y2: number,
   laneY: number | undefined,
-  col1X: number,
-  col1Right: number,
+  geom: ColumnGeom,
 ): string {
   const x1 = item.left.x + item.left.w;
+  const colRight = geom.x[item.left.column] + geom.w[item.left.column];
+  const sx = Math.max(x1, colRight);
+  const stub = sx > x1 ? `L${pt(sx, y1)}` : '';
   const x2 = item.right.x;
   if (!item.skip || laneY === undefined) {
-    const bend = (x2 - x1) * 0.5;
+    const bend = (x2 - sx) * 0.5;
     return [
-      `M${pt(x1, y1)}`,
-      `C${pt(x1 + bend, y1)} ${pt(x2 - bend, y2)} ${pt(x2, y2)}`,
+      `M${pt(x1, y1)}${stub}`,
+      `C${pt(sx + bend, y1)} ${pt(x2 - bend, y2)} ${pt(x2, y2)}`,
     ].join('');
   }
-  const g1 = (x1 + col1X) / 2;
+  const col1X = geom.x[1];
+  const col1Right = geom.x[1] + geom.w[1];
+  const g1 = (sx + col1X) / 2;
   const g2 = (col1Right + x2) / 2;
-  const m1 = (x1 + g1) / 2;
+  const m1 = (sx + g1) / 2;
   const m2 = (g2 + x2) / 2;
   return [
-    `M${pt(x1, y1)}`,
+    `M${pt(x1, y1)}${stub}`,
     `C${pt(m1, y1)} ${pt(m1, laneY)} ${pt(g1, laneY)}`,
     `L${pt(g2, laneY)}`,
     `C${pt(m2, laneY)} ${pt(m2, y2)} ${pt(x2, y2)}`,
@@ -536,12 +557,16 @@ function sameColumnPath(
 
   const y1 = centerY(top) + Math.min(8, top.h / 4);
   const y2 = centerY(bot) - Math.min(8, bot.h / 4);
-  const edgeX = side > 0 ? top.x + top.w : top.x;
+  const x1 = side > 0 ? top.x + top.w : top.x;
+  const x2 = side > 0 ? bot.x + bot.w : bot.x;
+  const outer = side > 0 ? geom.x[top.column] + geom.w[top.column] : geom.x[top.column];
   const bend = Math.min(Math.max(4, room / 0.75), 24 + Math.abs(y2 - y1) * 0.34);
-  const ctrlX = edgeX + side * bend;
+  const ctrlX = outer + side * bend;
+  const lead = x1 !== outer ? `L${pt(outer, y1)}` : '';
+  const tail = x2 !== outer ? `L${pt(x2, y2)}` : '';
   return [
-    `M${pt(edgeX, y1)}`,
-    `C${pt(ctrlX, y1)} ${pt(ctrlX, y2)} ${pt(edgeX, y2)}`,
+    `M${pt(x1, y1)}${lead}`,
+    `C${pt(ctrlX, y1)} ${pt(ctrlX, y2)} ${pt(outer, y2)}${tail}`,
   ].join('');
 }
 
@@ -563,16 +588,13 @@ function buildEdgePaths(
     .sort((a, b) => centerY(b.left) - centerY(a.left) || compareText(a.edge.id, b.edge.id))
     .forEach((item, index) => lanes.set(item.edge.id, place.topPad + place.bodyH + 12 + index * 12));
 
-  const col1X = geom.x[1];
-  const col1Right = geom.x[1] + geom.w[1];
   for (const item of cross) {
     item.edge.path = crossEdgePath(
       item,
       y1Map.get(item.edge.id)!,
       y2Map.get(item.edge.id)!,
       lanes.get(item.edge.id),
-      col1X,
-      col1Right,
+      geom,
     );
   }
   for (const edge of sameCol) {

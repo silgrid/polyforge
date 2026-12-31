@@ -259,6 +259,26 @@ test('merges nodes beyond 14 per column into a single grouped node', () => {
   assert.equal(other.grouped, 5);
 });
 
+test('drops self-loops created when two merged nodes communicate with each other', () => {
+  const nodes: LinkNode[] = [{ id: 'a:target', kind: 'agent', name: '写代码' }];
+  const starts: LinkStart[] = [];
+  for (let i = 0; i < 16; i++) {
+    nodes.push({ id: `s:${i}`, kind: 'session', name: `主会话${i + 1}` });
+    const count = 20 - i;
+    for (let k = 0; k < count; k++) {
+      starts.push({ from: `s:${i}`, to: 'a:target', session: `r-${i}-${k}`, at: i * 100 + k });
+    }
+  }
+  starts.push({ from: 's:14', to: 's:15', session: 'r-self-start', at: 9999 });
+  const letters: LinkLetter[] = [
+    { from: 's:14', to: 's:15', at: 10_000, session: 's:14' },
+    { from: 's:0', to: 's:15', at: 10_001, session: 's:0' },
+  ];
+  const layout = layoutGraph({ nodes, starts, letters }, { width: 700 });
+  assert.equal(layout.edges.some(edge => edge.from === edge.to), false);
+  assert.ok(layout.edges.some(edge => edge.kind === 'letter' && edge.from === '__other__:1' && edge.to === 's:0'));
+});
+
 test('nodes never overlap and edges never cross node boxes across desktop, dense, and narrow layouts', () => {
   const mediumDesktop = layoutGraph(makeMediumData(), { width: 780 });
   assertNoNodeOverlap(mediumDesktop.nodes);
@@ -267,7 +287,26 @@ test('nodes never overlap and edges never cross node boxes across desktop, dense
   const mediumPhone = layoutGraph(makeMediumData(), { width: 360 });
   assertNoNodeOverlap(mediumPhone.nodes);
   assertEdgesClearNodes(mediumPhone.nodes, mediumPhone.edges);
-  assert.equal(mediumPhone.nodes.find(n => n.id === 'p:alice')?.w, 34);
+  const alicePhone = mediumPhone.nodes.find(n => n.id === 'p:alice')!;
+  const timerPhone = mediumPhone.nodes.find(n => n.id === 't:daily')!;
+  assert.equal(alicePhone.w, 34);
+  assert.equal(timerPhone.w, 60);
+  assert.equal(alicePhone.x + alicePhone.w / 2, timerPhone.x + timerPhone.w / 2);
+  assert.equal(timerPhone.label, '每日巡检');
+
+  const threeCharPhone = layoutGraph({
+    nodes: [
+      { id: 'p:three', kind: 'person', name: '陈思远' },
+      { id: 's:one', kind: 'session', name: '主会话' },
+      { id: 'a:one', kind: 'agent', name: '写代码' },
+    ],
+    starts: [
+      { from: 'p:three', to: 's:one', session: 'r1', at: 1 },
+      { from: 's:one', to: 'a:one', session: 'r2', at: 2 },
+    ],
+    letters: [],
+  }, { width: 360 });
+  assert.equal(threeCharPhone.nodes.find(n => n.id === 'p:three')?.label, '陈思远');
 
   const dense = layoutGraph(makeDenseData(), { width: 820, showAll: true });
   assertNoNodeOverlap(dense.nodes);
@@ -345,7 +384,7 @@ test('RelationGraph renders SVG marks, show-all button, and screen-reader table'
   assert.match(denseHtml, /<svg[^>]*class="graph-plot"/);
   assert.match(denseHtml, /graph-edge-faint/);
   assert.match(denseHtml, /看全部 60 条线/);
-  assert.match(denseHtml, /<table[^>]*class="graph-sr"/);
+  assert.match(denseHtml, /class="graph-sr"[^>]*>.*<table/);
   assert.match(denseHtml, /<animateMotion/);
 
   const tableHtml = renderToStaticMarkup(createElement(RelationTable, { layout: layoutGraph(makeMediumData(), { width: 780 }) }));
