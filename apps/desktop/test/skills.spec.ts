@@ -176,6 +176,7 @@ test('what was not saved is listed after leaving and a reload, goes on, and is d
   await text(page).fill('改到一半。');
   await head(page, '返回列表').click();
   await expect(group(page, '没保存的')).toContainText('聊票');
+  await expect.poll(async () => (await (await page.request.get('/api/settings/skills')).json()).drafts[0].text).toBe('改到一半。');
   await page.reload();
   await group(page, '没保存的').getByRole('button', { name: '继续编辑' }).click();
   await expect(text(page)).toHaveValue('改到一半。');
@@ -205,6 +206,60 @@ test('text the host did not take stays, holds back 保存, and a reload asks fir
   await allow();
   await button(page, '编辑').click();
   await expect(text(page)).toHaveValue('没写进去的。');
+});
+
+test('text the host never took is listed, and 编辑 goes on with it after another version is used', async ({ page }) => {
+  await open(page, { 'ticket-talk': { versions: [{ at: '2026-12-24 08:05', text: '第一版。' }] } });
+  await button(page, '编辑').click();
+  const allow = await refuseWrites(page);
+  await text(page).fill('没写进去的。');
+  await head(page, '返回列表').click();
+  await expect(page.locator('.desktop-toast')).toHaveText('「聊票」没存上：主机没有回应。');
+  await expect(group(page, '没保存的')).toContainText('聊票');
+  await allow();
+  await version(page, '官方').getByRole('button', { name: '用这个版本' }).click();
+  await inUse(page, '官方');
+  await expect(group(page, '没保存的')).toContainText('聊票');
+
+  await button(page, '编辑').click();
+  await expect(text(page)).toHaveValue('没写进去的。');
+  await expect(state(page)).toHaveText('没保存');
+  await head(page, '保存').click();
+  await expect(notice(page)).toContainText('开始编辑以后，在用的内容换过了。');
+  await notice(page).getByRole('button', { name: '仍然保存' }).click();
+  await expect(body(page)).toContainText('没写进去的。');
+  await expect(group(page, '没保存的')).toHaveCount(0);
+});
+
+test('a draft without a change leaves the version used since in use', async ({ page }) => {
+  await open(page, { 'ticket-talk': { versions: [{ at: '2026-12-24 08:05', text: '第一版。' }] } });
+  await button(page, '编辑').click();
+  await expect(text(page)).toHaveValue('第一版。');
+  await useElsewhere(page, 'ticket-talk');
+  await head(page, '保存').click();
+  await told(page, '没有改动，不多一个版本。');
+  await inUse(page, '官方');
+  await expect(history(page).getByRole('listitem')).toHaveCount(2);
+});
+
+test('a text of more than 20000 characters is refused, typed or written by the AI', async ({ page }) => {
+  await open(page);
+  await button(page, '编辑').click();
+  await expect(message(page)).toBeVisible();
+  await text(page).fill('字'.repeat(20_001));
+  await expect(content(page).getByRole('alert')).toHaveText('没存上：正文须有 1 到 20000 个字。');
+  await text(page).fill('字'.repeat(20_000));
+  await expect(content(page).getByRole('alert')).toHaveCount(0);
+  const asked = page.waitForRequest(request => request.method() === 'POST' && request.postDataJSON()?.type === 'prompt');
+  await message(page).fill('写长一点');
+  await message(page).press('Enter');
+  const session = new URL((await asked).url()).pathname.split('/').at(-1);
+  await expect(content(page)).toHaveAttribute('inert');
+  await aiWrites(page, 'ticket-talk', '字'.repeat(20_001));
+  await expect(text(page)).toHaveValue('字'.repeat(20_001));
+  expect((await page.request.post('/__fixture/release', { data: { id: session } })).ok()).toBe(true);
+  await head(page, '保存').click();
+  await expect(editor(page).getByRole('alert')).toHaveText('正文须有 1 到 20000 个字。');
 });
 
 test('a list that cannot be read says why, and is read again on request', async ({ page }) => {

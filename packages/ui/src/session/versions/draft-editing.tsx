@@ -8,7 +8,7 @@ const typingRest = 500;
 const unwritten = (error: unknown) => `没存上：${errorText(error)}`;
 
 export type DraftWrites = ReturnType<typeof useDraftWrites>;
-export type DraftEditing = Pick<ReturnType<typeof useDraftEditing>, 'flush' | 'writesDone'>;
+export type DraftEditing = Pick<ReturnType<typeof useDraftEditing>, 'unsaved' | 'flush' | 'writesDone'>;
 
 export function useDraftWrites(name: string) {
   const closed = useClosed();
@@ -28,7 +28,7 @@ export function useDraftWrites(name: string) {
   return { send, fail, settled: () => last.current };
 }
 
-export function useDraftEditing<Draft extends { id: string }, Field extends string>({ draft, texts, writes, writeText }: {
+export function useDraftEditing<Draft extends { id: string; untouched?: true }, Field extends string>({ draft, texts, writes, writeText }: {
   draft: Draft; texts: HeldTexts<Draft, Field>; writes: DraftWrites; writeText: (field: Field, text: string) => Promise<unknown>;
 }) {
   const { id } = draft;
@@ -81,5 +81,5 @@ export function useDraftEditing<Draft extends { id: string }, Field extends stri
     {error(name)}
   </>;
 
-  return { textOf, flush, writesDone, field, error, input, longText };
+  return { textOf, unsaved, flush, writesDone, field, error, input, longText };
 }

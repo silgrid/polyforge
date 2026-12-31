@@ -5,6 +5,7 @@ import type { SettingsHarnessCatalogs, SettingsHarnessDefaults } from '../../../
 import { agentKinds } from '../AgentMenu.tsx';
 import { useAgents } from '../agents.ts';
 import type { AgentsClient, AgentsIcon } from '../agents.ts';
+import { agentTexts } from '../drafts.ts';
 import { onDutyRow } from '../LiaisonRestart.tsx';
 import { workSummary } from '../../StartedSessions.tsx';
 import type { AgentStart } from '../ProjectRows.tsx';
@@ -51,8 +52,12 @@ export function AgentsPage({ client, icon: Icon, onStart, onTalk, asked, onAsked
 
   const draft = drafts.find(row => row.id === editing);
   const { builtin = false, fixed } = agents.find(row => row.id === editing) ?? {};
-  const unsaved = drafts.filter(row => !row.untouched);
-  const edit = (id?: string) => void opening.run(async () => setEditing((await change({ action: 'draft', id }))?.saved));
+  const unsaved = agentTexts.useUnsaved(drafts);
+  const edit = (id?: string) => void opening.run(async () => {
+    if (id && agentTexts.holds(id)) return setEditing(id);
+    const opened = await change({ action: 'draft', id });
+    setEditing(opened?.saved);
+  });
 
   useEffect(() => {
     if (!asked) return;

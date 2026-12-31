@@ -479,7 +479,10 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     agentHistories = new Map();
     for (const agent of [...agents]) rememberAgent(agent, options.agentVersions?.[agent.id]);
     agentSerial = 0;
-    skills = createSkills(options.skills, id => { const row = draftSession(`skill/${id}`); if (row) row.archived = true; });
+    skills = createSkills(options.skills, id => {
+      const row = draftSession(`skill/${id}`);
+      if (row) row.archived = true;
+    });
     hostHandover = { auto: true, messages: 1800, megabytes: 300, ...options.hostHandover };
     agentDrafts = structuredClone(options.agentDrafts ?? []).map(row => ({ name: '', note: '', prompt: '', ...row }));
     reject = options.reject ?? false;
@@ -1175,7 +1178,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     try {
       const { pathname, searchParams, search } = new URL(request.url, 'http://localhost');
       const method = request.method;
-      const input = ['POST', 'PATCH', 'PUT'].includes(method) ? JSON.parse((await Array.fromAsync(request)).join('') || 'null') : null;
+      const input = ['POST', 'PATCH', 'PUT'].includes(method) ? JSON.parse(Buffer.concat(await Array.fromAsync(request)).toString() || 'null') : null;
       if (pathname === '/__fixture/reset' && method === 'POST') { reset(input ?? {}); return json(response, { ok: true }); }
       if (pathname === '/__fixture/web-build' && method === 'GET') return json(response, { dir: await buildWeb() });
       if (pathname === '/__fixture/trace' && method === 'GET') return json(response, calls);

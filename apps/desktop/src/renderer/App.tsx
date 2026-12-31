@@ -139,7 +139,15 @@ export function App({ transport }: { transport: BrowserTransport }) {
     const offQueue = registerRefreshParticipant({ id: '待发送的消息', dirty: () => sendQueue().unsaved() });
     const offDrafts = unsentKinds.map(kind =>
       registerRefreshParticipant({ id: kind, dirty: () => [...unsentDrafts.current.values()].includes(kind) }));
-    return () => { offFiles(); offAgents(); offSkills(); offComposer(); offSteering(); offQueue(); for (const off of offDrafts) off(); };
+    return () => {
+      offFiles();
+      offAgents();
+      offSkills();
+      offComposer();
+      offSteering();
+      offQueue();
+      for (const off of offDrafts) off();
+    };
   }, []);
   const workModels = useDispatchModels(state.dataBlocked ? undefined : 'page');
   const panelModels = useDispatchModelsOf(state.workstationSettings, state.settingsScope);

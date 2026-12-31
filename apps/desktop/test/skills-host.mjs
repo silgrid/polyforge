@@ -17,9 +17,10 @@ const official = [
 ];
 const officialAt = '2026-12-20 09:30';
 const gone = [{ error: '这份草稿已经不在了。' }, 404];
+const wrongLength = [{ error: '正文须有 1 到 20000 个字。' }, 400];
+const lengthFits = text => text.trim() && Array.from(text).length <= 20_000;
 const changesBetween = (before, after) => before === after ? [] : [{ part: 'text', lines: changedLines(before, after) }];
 
-/** By skill id: `versions` saved before, the last one in use; `seen`: an official text not answered yet; `places`, `unlinked`: as in the reply. */
 export function createSkills(options = {}, putAway) {
   const kept = new Map(official.map(({ id }) => {
     const { versions = [], seen, places, unlinked } = structuredClone(options[id] ?? {});
@@ -56,12 +57,13 @@ export function createSkills(options = {}, putAway) {
   }
   function save(id, anyway) {
     if (!drafts.has(id)) return gone;
-    const view = draftView([id, drafts.get(id)]), skill = kept.get(id);
-    if (view.moved && !anyway) return [{ error: '开始编辑以后，在用的内容换过了，没有保存。' }, 409];
-    if (view.text !== textOf(id)) {
-      skill.versions.push({ at: savedAt, text: view.text });
-      skill.using = versionNames(skill.versions).at(-1);
-    }
+    const { text, untouched, moved } = draftView([id, drafts.get(id)]);
+    if (untouched) return drop(id, id);
+    if (moved && !anyway) return [{ error: '开始编辑以后，在用的内容换过了，没有保存。' }, 409];
+    if (!lengthFits(text)) return wrongLength;
+    const skill = kept.get(id);
+    skill.versions.push({ at: savedAt, text });
+    skill.using = versionNames(skill.versions).at(-1);
     return drop(id, id);
   }
   function drop(id, saved) {
@@ -83,8 +85,9 @@ export function createSkills(options = {}, putAway) {
     if (action === 'draft-save') return save(id, anyway);
     if (action === 'use') return use(id, version);
     if (action === 'keep') kept.get(id).seen = undefined;
-    else if (!text.trim()) return [{ error: '正文须有 1 到 20000 个字。' }, 400];
-    else if (!write(id, text)) return gone;
+    else if (!drafts.has(id)) return gone;
+    else if (!lengthFits(text)) return wrongLength;
+    else write(id, text);
     return reply();
   }
   function versionsOf(id) {

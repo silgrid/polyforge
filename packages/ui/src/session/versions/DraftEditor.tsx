@@ -20,8 +20,9 @@ type DraftEditorProps = DraftEditorHost & {
 
 export function DraftEditor({ draft, kind, title, untouchedLabel, dropLabel, editing, ready, children, reload,
   ensureSession, renderSession, sessionShare, onSessionShare, onSave, onDrop, onRestart, onBack }: DraftEditorProps) {
-  const { id, untouched, moved } = draft;
-  const { flush, writesDone } = editing;
+  const { id, moved } = draft;
+  const { unsaved, flush, writesDone } = editing;
+  const untouched = draft.untouched && !unsaved;
   const [session, setSession] = useState<{ row?: Session; error?: string }>({});
   const [busy, setBusy] = useState(false);
   const saving = useAction();
