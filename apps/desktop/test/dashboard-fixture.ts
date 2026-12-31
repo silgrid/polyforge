@@ -228,7 +228,7 @@ function makeTurns(runs: readonly AgentRun[]): TurnRow[] {
     if (run.state === undefined) continue;
     if (run.session === 's-code-live') {
       turns.push({ session: run.session, at: run.at, end: run.at + 40 * MIN, state: 'done' });
-      turns.push({ session: run.session, at: run.last - 22 * MIN, end: run.last, state: 'awaiting' });
+      turns.push({ session: run.session, at: run.last - 22 * MIN, state: 'awaiting' });
       continue;
     }
     if (run.session === 's-overnight') {
@@ -236,7 +236,7 @@ function makeTurns(runs: readonly AgentRun[]): TurnRow[] {
       turns.push({ session: run.session, at: run.last - 50 * MIN, state: 'running' });
       continue;
     }
-    if (run.state === 'broken' || run.state === 'running' || run.state === 'background') {
+    if (run.state === 'broken' || isLiveState(run.state)) {
       turns.push({ session: run.session, at: run.at, state: run.state });
       continue;
     }

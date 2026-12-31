@@ -3,9 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { AgentsReply, AgentTimerRow, TaskRun, TasksReply } from '@polyforge/contract';
 import { timeRange } from '../src/workitem/dashboard/charts/buckets.ts';
-import {
-  buildTasksModel, isSlowingDown, taskDurationMs, timerScheduleText,
-} from '../src/workitem/dashboard/pages/tasks-model.ts';
+import { buildTasksModel, isSlowingDown, taskDurationMs } from '../src/workitem/dashboard/pages/tasks-model.ts';
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
@@ -189,12 +187,6 @@ function makeSample() {
   return { reply, agents };
 }
 
-test('timerScheduleText formats daily, interval and weekly schedules', () => {
-  assert.equal(timerScheduleText(makeTimer({ id: 'a', at: '08:30' })), '每天 08:30');
-  assert.equal(timerScheduleText(makeTimer({ id: 'b', at: '09:00', every: 4 })), '每 4 小时');
-  assert.equal(timerScheduleText(makeTimer({ id: 'c', at: '17:00', days: [5, 1] })), '每周一、五 17:00');
-});
-
 test('taskDurationMs returns undefined for broken runs or finished runs without an end timestamp', () => {
   const base: TaskRun = { id: '1', kind: 'timer', def: 'd', name: 'd', at: NOW - 10 * MIN, state: 'broken' };
   assert.equal(taskDurationMs(base, NOW), undefined);
@@ -228,17 +220,36 @@ test('buildTasksModel separates failures from reworks, sorts reasons by count, m
   assert.equal(model.goodCount, 5);
   assert.equal(model.unprojectedCount, 0);
 
+  assert.equal(model.series.length, 4);
+  assert.deepEqual(model.series.map(item => item.name), ['做完', '没做成', '还没结束', '被停下']);
   assert.equal(model.series[0]!.values[0], null);
   assert.notEqual(model.series[0]!.values[1], null);
   assert.notEqual(model.series[0]!.values.at(-1), null);
+  for (let i = 0; i < model.buckets.length; i++) {
+    if (model.series[0]!.values[i] === null) continue;
+    const sum = model.series.reduce((acc, one) => acc + (one.values[i] ?? 0), 0);
+    assert.equal(sum, model.bucketRuns[i]!.length);
+  }
+
+  const keptAll = buildTasksModel({
+    reply: { ...reply, since: range.from - DAY },
+    agents,
+    now: NOW,
+    filter: { range: '7d', ...range, project: '', scope: 'mine' },
+  });
+  const totalBars = keptAll.series.reduce(
+    (sum, one) => sum + one.values.reduce<number>((acc, value) => acc + (value ?? 0), 0),
+    0,
+  );
+  assert.equal(totalBars, keptAll.inRange.length);
 
   assert.equal(model.failures.total, 4);
   assert.deepEqual(
     model.failures.reasons.map(item => [item.why, item.count]),
-    [['rate', 2], ['timeout', 1], ['other', 1]],
+    [['rate', 2], ['timeout', 1], ['other', 1], ['quota', 0], ['signin', 0]],
   );
-  assert.equal(model.failures.byTask[0]!.name, '值班汇总');
-  assert.equal(model.failures.byTask[0]!.count, 2);
+  assert.equal(model.failures.worst[0]!.name, '值班汇总');
+  assert.equal(model.failures.worst[0]!.count, 2);
 
   assert.equal(model.reworks.total, 3);
   assert.equal(model.reworks.runCount, 2);
@@ -257,10 +268,47 @@ test('buildTasksModel separates failures from reworks, sorts reasons by count, m
   assert.equal(duty.skipText, '上次还在跑，跳过');
   assert.equal(duty.next, NOW + 18 * HOUR);
 
+  const deps = model.defs.find(item => item.def === 'deps')!;
+  assert.equal(deps.schedule, '每隔 4 小时');
+
   const weekly = model.defs.find(item => item.def === 'weekly')!;
   assert.equal(weekly.name, '周报整理');
   assert.equal(weekly.runs, 0);
   assert.equal(weekly.schedule, '每周一、五 17:00');
+});
+
+test('buildTasksModel excludes paused or disabled timers from upcoming and omits skipText when last run was not skipped', () => {
+  const { reply, agents } = makeSample();
+  agents.timers!.pausedAgent = {
+    on: true,
+    timers: [makeTimer({
+      id: 'paused-timer',
+      at: '10:00',
+      paused: true,
+      next: NOW + HOUR,
+      last: { at: NOW - HOUR, text: '正常跑完' },
+    })],
+  };
+  agents.timers!.offAgent = {
+    on: false,
+    timers: [makeTimer({
+      id: 'off-timer',
+      at: '11:00',
+      next: NOW + HOUR,
+    })],
+  };
+  const range = timeRange('7d', NOW);
+  const model = buildTasksModel({
+    reply,
+    agents,
+    now: NOW,
+    filter: { range: '7d', ...range, project: '', scope: 'mine' },
+  });
+
+  assert.equal(model.upcoming.some(item => item.def === 'paused-timer'), false);
+  assert.equal(model.upcoming.some(item => item.def === 'off-timer'), false);
+  const pausedRow = model.defs.find(item => item.def === 'paused-timer')!;
+  assert.equal(pausedRow.skipText, undefined);
 });
 
 test('buildTasksModel filters by whole AIHub or single project and reports unprojected runs', () => {

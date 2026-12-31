@@ -24,6 +24,7 @@ export interface TimelineItem {
 export interface TimelineGroup {
   id: string;
   name: string;
+  count?: number;
   items: readonly TimelineItem[];
 }
 
@@ -84,7 +85,7 @@ function TimelineRunBar({ item, group, lane, rowY, layout, onSelect }: {
       {...interactiveProps(`${group.name}：${item.title}`, onClick)}>
       <rect className="hit" x={round1(x(begin) - 2)} y={top - 2} width={hitW} height={bar + 4} />
       <rect className="run" x={round1(x(begin))} y={top} width={runW} height={bar} rx={3} />
-      {item.state === 'awaiting' && (
+      {item.state === 'awaiting' && item.workedEnd !== undefined && (
         <rect className="hold" x={round1(x(worked) + 1)} y={top} width={holdW} height={bar} rx={3} />
       )}
     </g>
@@ -102,11 +103,12 @@ function TimelineAgentRow({ group, packed, y, high, layout, onSelectGroup, onSel
 }) {
   const bind = useChartTipBind();
   const { left, right, phone } = layout;
+  const count = group.count ?? group.items.length;
   const live = group.items.filter(item => item.state === 'running').length;
   const tip = {
     title: group.name,
     rows: [
-      { tone: 'c1' as const, label: '今天跑了', value: `${group.items.length} 次` },
+      { tone: 'c1' as const, label: '今天跑了', value: `${count} 次` },
       { tone: 'c1' as const, label: '正在跑', value: `${live} 个` },
     ],
   };
@@ -118,7 +120,7 @@ function TimelineAgentRow({ group, packed, y, high, layout, onSelectGroup, onSel
       <g className="zone band" {...bind(tip)} {...interactiveProps(`只看${group.name}`, onClick)}>
         <rect className="hit" x={0} y={y} width={left - 8} height={high} />
         <text className="name" x={0} y={textY}>{group.name}</text>
-        {!phone && <text className="ax" x={left - 16} y={textY} textAnchor="end">{group.items.length}</text>}
+        {!phone && <text className="ax" x={left - 16} y={textY} textAnchor="end">{count}</text>}
       </g>
       <line className="grid" x1={0} x2={round1(right)} y1={y + high} y2={y + high} />
       {packed.map(({ item: { item }, lane }) => (
