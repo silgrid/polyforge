@@ -1,7 +1,7 @@
 // carries: apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/useHostConnection.ts, apps/desktop/src/renderer/pages/*, packages/ui/src/kit/mobile-shell.ts, apps/desktop/src/renderer/WorkstationMenu.tsx, apps/desktop/src/renderer/SettingsView.tsx, packages/ui/src/files/FileExplorer.tsx, packages/ui/src/files/FileView.tsx, packages/ui/src/files/WorkspaceShell.tsx, packages/ui/src/files/terminal-connection.ts, packages/ui/src/session/ComposerMenus.tsx, packages/ui/src/session/SessionPanes.tsx, packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/useThreadScroll.ts, packages/ui/src/session/live/*, packages/ui/src/session/composer-state.ts, packages/ui/src/session/reading-position.ts, packages/ui/src/session/session-panel-props.ts, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/workflow/**, packages/ui/src/workitem/dashboard/*, apps/desktop/src/shared/client-app-bridge.ts, apps/android/app/src/main/kotlin/dev/polyforge/android/ShellPolicy.kt
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { buildDashboardFixture, routeDashboardFixture } from './dashboard-fixture.ts';
+import { routeDashboardFixture } from './dashboard-fixture.ts';
 import { androidShim } from './android-shim.ts';
 import { editableHost } from './file-edit-fixture.ts';
 import { signIn } from './page-fixture.ts';
@@ -81,7 +81,7 @@ async function fitsWidth(page: Page, where: string) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth), where).toBeLessThanOrEqual(page.viewportSize()!.width);
 }
 
-import { routeWorkflows } from './phone-fixture.ts';
+import { phoneDashboardFixture, routeWorkflows } from './phone-fixture.ts';
 async function settingsLevel(page: Page, title: string, path?: string) {
   await expect(settingsHead(page).getByRole('heading', { level: 2 })).toHaveText(title);
   if (path) await expect(settingsHead(page).locator('small')).toHaveText(path);
@@ -107,7 +107,7 @@ async function journey(page: Page) {
   await page.route(/\/api\/sessions\/seed-pi(?:\/context)?\?/, route => route.fulfill({ json: { sessionId: 'seed-pi', context: {
     messages: history, entryIds: history.map((_, index) => `row-${index}`), hasMore: false } } }));
   const workflowWrites = await routeWorkflows(page);
-  await routeDashboardFixture(page, buildDashboardFixture());
+  await routeDashboardFixture(page, phoneDashboardFixture());
   const width = page.viewportSize()!.width;
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));

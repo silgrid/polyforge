@@ -66,6 +66,12 @@ export async function routeWorkflows(page: Page) {
   return writes;
 }
 
+export function phoneDashboardFixture() {
+  const fixture = buildDashboardFixture();
+  const team = fixture.hubs.find(hub => hub.id === 'team')!;
+  return { ...fixture, hubs: [...fixture.hubs, { ...team, id: 'default' }] };
+}
+
 export async function openPhoneApp(page: Page, reset: Record<string, unknown> = phoneReset,
   ready: (page: Page) => Locator = page => page.getByRole('heading', { name: '选择会话' })) {
   expect((await page.request.post('/__fixture/reset', { data: reset })).ok()).toBe(true);
@@ -74,7 +80,7 @@ export async function openPhoneApp(page: Page, reset: Record<string, unknown> = 
   await page.route(/\/api\/sessions\/seed-pi(?:\/context)?\?/, route => route.fulfill({ json: { sessionId: 'seed-pi', context: {
     messages: history, entryIds: history.map((_, index) => `row-${index}`), hasMore: false } } }));
   await routeWorkflows(page);
-  await routeDashboardFixture(page, buildDashboardFixture());
+  await routeDashboardFixture(page, phoneDashboardFixture());
   expect((await page.request.post('/api/web-auth', { data: { password: 'fixture-secret' } })).ok()).toBe(true);
   await page.goto('/');
   await expect(ready(page)).toBeVisible({ timeout: 30_000 });

@@ -231,14 +231,14 @@ export function DashboardView({
           : <Links {...pageProps} />;
 
   if (blocked) {
-    return <main ref={rootRef} className="board board-blocked" aria-labelledby={headingId} tabIndex={-1} data-phone={phone || undefined}>
+    return <main ref={rootRef} className="board board-blocked" aria-labelledby={headingId} tabIndex={-1} data-phone={phone || undefined} data-agent={agent || undefined}>
       <h1 id={headingId} className="shell-visually-hidden">大盘</h1>
       <EmptyState actions={connectionAction && <Button onClick={connectionAction.run}>{connectionAction.label}</Button>}>{blocked}</EmptyState>
     </main>;
   }
 
   return <ChartTipProvider>
-    <main ref={rootRef} className="board" aria-labelledby={headingId} tabIndex={-1} data-phone={phone || undefined}>
+    <main ref={rootRef} className="board" aria-labelledby={headingId} tabIndex={-1} data-phone={phone || undefined} data-agent={agent || undefined}>
       <nav className="board-nav" aria-label="大盘">
         <h1 id={headingId}>大盘</h1>
         <div>
