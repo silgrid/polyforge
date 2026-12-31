@@ -18,7 +18,10 @@ cleanup() {
     local -a pids
     mapfile -t pids < <(channel_tree "$channel_pid")
     kill -TERM "${pids[@]}" 2> /dev/null
-    sleep 1
+    for _ in {1..20}; do
+      kill -0 "${pids[@]}" 2> /dev/null || break
+      sleep 0.05
+    done
     kill -KILL "${pids[@]}" 2> /dev/null
     wait "$channel_pid" 2> /dev/null
   fi
