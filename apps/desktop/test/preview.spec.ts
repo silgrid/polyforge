@@ -222,6 +222,30 @@ test('「端口 N」 lists the ports with command, folder and who started them; 
   await expect(webTab(page, 5173)).toHaveCount(0);
 });
 
+test('copying a port address falls back when navigator.clipboard is unavailable', async ({ page, request }) => {
+  await reset(request, ports);
+  await page.addInitScript(() => {
+    delete (Navigator.prototype as { clipboard?: unknown }).clipboard;
+    const copied: string[] = [];
+    (window as unknown as { __copied: string[] }).__copied = copied;
+    const exec = Document.prototype.execCommand;
+    Document.prototype.execCommand = function (this: Document, command: string, ...rest: [boolean?, string?]) {
+      const area = document.activeElement;
+      if (command === 'copy' && area instanceof HTMLTextAreaElement) copied.push(area.value.slice(area.selectionStart, area.selectionEnd));
+      return exec.call(this, command, ...rest);
+    };
+  });
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await signIn(page);
+  const popover = await openPorts(page, 2);
+  await popover.getByRole('button', { name: '复制端口 5173 的地址' }).click();
+  await expect(page.getByRole('status').filter({ hasText: `已复制 ${preview}/preview/5173/` })).toBeVisible();
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __copied: string[] }).__copied))
+    .toEqual([`${preview}/preview/5173/`]);
+  expect(errors).toEqual([]);
+});
+
 test('ports the system handed out are one line, 其他 N 个, that opens; the count leaves them out', async ({ page, request }) => {
   await reset(request, manyPorts);
   await signIn(page);

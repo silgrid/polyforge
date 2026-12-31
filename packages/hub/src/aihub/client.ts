@@ -86,8 +86,16 @@ export async function decodeAnswer(status: number, headers: Record<string, strin
           resolve(Buffer.concat(chunks, size));
         }
       });
-      gz.on('error', (e) => !done && ((done = true), reject(e)));
-      gz.on('end', () => !done && ((done = true), resolve(Buffer.concat(chunks, size))));
+      gz.on('error', (e) => {
+        if (done) return;
+        done = true;
+        reject(e);
+      });
+      gz.on('end', () => {
+        if (done) return;
+        done = true;
+        resolve(Buffer.concat(chunks, size));
+      });
       gz.end(raw);
     });
   }

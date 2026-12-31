@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { hostJson } from '@polyforge/ui/kit/browser';
+import { copyText, hostJson } from '@polyforge/ui/kit/browser';
 import { atPreviewOrigin, previewList } from '@polyforge/ui/kit/browser';
 import type { PortOwner, PreviewPort } from '@polyforge/ui/kit/browser';
 import { Button, Dialog, toast } from '@polyforge/ui/kit/components';
@@ -66,7 +66,7 @@ function PortRows({ read, sessionTitle, onOpen, origin }: {
   if (!ports.length) return <p role="status" className="preview-empty muted">主机里现在没有可预览的端口。{hint}</p>;
   const copy = (port: number) => {
     const address = new URL(atPreviewOrigin(`/preview/${port}/`, origin), location.href).href;
-    navigator.clipboard.writeText(address).then(() => toast(`已复制 ${address}`), () => toast('无法复制地址。', { tone: 'error' }));
+    void copyText(address).then(() => toast(`已复制 ${address}`), () => toast('无法复制地址。', { tone: 'error' }));
   };
   const line = (row: PreviewPort) => {
     const owner = ownerLabel(row.owner, sessionTitle);
