@@ -170,7 +170,7 @@ export function WorkflowDetail({ entry, detail, readOnly, canAnalyze, analyzeNot
         <span className="pf-tag">内置</span>
         <span className="pf-tag" data-tone="blue">{label}</span>
       </> : <>
-        <span className="pf-tag" data-tone="blue">本地已修改</span>
+        <span className="pf-tag">本地</span>
         <span className="pf-tag">{label}</span>
       </>}
       <div className="wf-detail-actions">

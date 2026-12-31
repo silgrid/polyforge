@@ -26,6 +26,7 @@ type Lane = LaneSnapshot & Omit<RunInput, 'name' | 'params'> & { header: LaneHea
 type Row = ReturnType<typeof butlerSession>;
 const { hub, project } = RunsScope;
 const laneOf = (run: Run) => run.lane as Lane;
+const askedText = (run: Run) => laneOf(run).text && `开它的人交代：\n${laneOf(run).text}`;
 export const openerOf = (run: Run) => run.opener ?? laneOf(run).opener;
 const refused = (text: string) => new PfError(ERROR_CODES.ErrDaemonConflict, text);
 
@@ -124,7 +125,8 @@ export function workflowRuns(options: WorkflowRunsOptions) {
       const [, wi, seq] = /^answer:(run_\d+):(\d+)$/.exec(id) ?? [];
       return wi && noteAt(wi, Number(seq)) !== undefined ? { ref: { wi } } : undefined;
     } } };
-  const { handlers, life, decide, decideStopped } = runs(runOptions, { ...options.steps, dir, words, heads: async () => ({}), plan: async () => undefined,
+  const background: RunParts['background'] = async (run, step) => [askedText(run), ...await options.steps.background(run, step)];
+  const { handlers, life, decide, decideStopped } = runs(runOptions, { ...options.steps, background, dir, words, heads: async () => ({}), plan: async () => undefined,
     keepsQuestion: true, ask: async () => {} });
   const lastMove = (wi: string) => guard.ledger(wi).findLast(({ change }) => movesRun(change))!;
   function noteAt(wi: string, seq: number) {
@@ -162,9 +164,9 @@ export function workflowRuns(options: WorkflowRunsOptions) {
     void row.start().catch(onError);
   }
   function brief(wi: string) {
-    const run = guard.get(wi), { header, text } = laneOf(run), params = Object.entries(header.params ?? {});
+    const run = guard.get(wi), { header } = laneOf(run), params = Object.entries(header.params ?? {});
     const skipped = Object.entries((run.settings as StepSettings).step ?? {}).flatMap(([id, { skip }]) => skip ? [id] : []);
-    return [`# 这次运行：${wi}（${header.lane}）`, text && `开它的人交代：\n${text}`, params.length && `参数：\n${params.map(([key, value]) => `- ${key}：${value}`).join('\n')}`,
+    return [`# 这次运行：${wi}（${header.lane}）`, askedText(run), params.length && `参数：\n${params.map(([key, value]) => `- ${key}：${value}`).join('\n')}`,
       skipped.length && `这个项目跳过的步骤，不派：${skipped.join('、')}`].filter(Boolean).join('\n\n');
   }
   function settle(run: Run) {

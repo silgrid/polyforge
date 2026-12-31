@@ -136,7 +136,7 @@
 .agents-settings .desktop-field > :is(.pf-inline-control, .pf-inline, input) { flex-basis: calc(148px * var(--pf-ui-scale, 1)); }
 .agents-settings .desktop-field > .desktop-field-label { flex: 0 0 calc(108px * var(--pf-ui-scale, 1)); color: var(--dim); font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: 400; }
 .agents-settings .desktop-field .pf-inline-select { flex: 1; padding-block: 0; }
-.agents-settings .pf-inline-instant > .pf-inline-status { inset-inline: auto 28px; }
+.agents-settings .pf-inline-instant:has(select) > .pf-inline-status { inset-inline: auto 28px; }
 .agents-models { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
 .agents-models > li + li { padding-top: 6px; border-top: var(--hair) solid var(--line); }
 .agents-models > li > header { display: flex; align-items: center; gap: 6px; margin-inline-end: -11px; }

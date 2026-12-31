@@ -484,6 +484,7 @@ test('a custom skill is created, linked in all three directories, versioned with
   await w.ready();
   const opened = await w.act({ action: 'draft' } as SkillChange);
   const draftId = opened.saved!;
+  assert.deepEqual(opened.drafts.map(row => row.id), [draftId]);
   assert.equal((await w.act({ action: 'draft' } as SkillChange)).saved, draftId);
   assert.partialDeepStrictEqual(w.read().drafts.find(row => row.id === draftId), { id: draftId, fresh: true, untouched: true, name: '', slug: '', when: '', text: '' });
 

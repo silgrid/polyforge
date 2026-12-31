@@ -295,7 +295,8 @@ export function createSkills<Principal>({ state, skill, home = '', store, start,
     const { action, id } = input;
     if (action === 'draft' && id === undefined) {
       const known = new Set([...catalogIds, ...Object.keys(load())]);
-      return { ...read(), saved: drafts.openFresh(known) };
+      const opened = drafts.openFresh(known);
+      return { ...read(), saved: opened };
     }
     if (action === 'delete') {
       await removeSkill(principal, id);
