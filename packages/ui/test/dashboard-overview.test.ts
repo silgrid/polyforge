@@ -65,6 +65,7 @@ function makeReads(partial: {
     links: slice(partial.links),
     work: slice(partial.work),
     team: slice(),
+    usage: slice(),
     tickets: partial.tickets ?? [],
   };
 }

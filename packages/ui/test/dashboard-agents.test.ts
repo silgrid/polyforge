@@ -257,6 +257,7 @@ test('focus="live" filters the sessions card to running, awaiting, and backgroun
       links: emptySlice,
       work: emptySlice,
       team: emptySlice,
+      usage: emptySlice,
       tickets: [],
     },
     focus: 'live',
