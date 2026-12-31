@@ -3,8 +3,8 @@
 
 import { go, type GoType } from '../gotype.ts';
 
-/** The 126 types of conformance/schema/api/, in Go field order. */
-export const TYPE_COUNT = 126;
+/** The 129 types of conformance/schema/api/, in Go field order. */
+export const TYPE_COUNT = 129;
 
 /** api.APIKeyCreateRequest (conformance/schema/api/APIKeyCreateRequest.schema.json) */
 export interface APIKeyCreateRequest {
@@ -1794,6 +1794,58 @@ export const SessionVerifyResponse: GoType<SessionVerifyResponse> = go.struct("a
   go.field("status", go.string),
   go.field("current_fingerprint", go.string, 'omitempty'),
   go.field("clean_pause", go.bool),
+]);
+
+/** api.ShareRequest (conformance/schema/api/ShareRequest.schema.json) */
+export interface ShareRequest {
+  name: string; // Name string
+  note: string; // Note string
+  version: string; // Version string
+  content: string; // Content string
+}
+export const ShareRequest: GoType<ShareRequest> = go.struct("api.ShareRequest", () => [
+  go.field("name", go.string),
+  go.field("note", go.string),
+  go.field("version", go.string),
+  go.field("content", go.string),
+]);
+
+/** api.SharedItem (conformance/schema/api/SharedItem.schema.json) */
+export interface SharedItem {
+  kind: string; // Kind string
+  user_id: string; // UserID string
+  user_name: string; // UserName string
+  item: string; // Item string
+  name: string; // Name string
+  note: string; // Note string
+  version: string; // Version string
+  hash: string; // Hash string
+  shared_at: string; // SharedAt string
+  mine: boolean; // Mine bool
+  removable: boolean; // Removable bool
+  content?: string; // Content string
+}
+export const SharedItem: GoType<SharedItem> = go.struct("api.SharedItem", () => [
+  go.field("kind", go.string),
+  go.field("user_id", go.string),
+  go.field("user_name", go.string),
+  go.field("item", go.string),
+  go.field("name", go.string),
+  go.field("note", go.string),
+  go.field("version", go.string),
+  go.field("hash", go.string),
+  go.field("shared_at", go.string),
+  go.field("mine", go.bool),
+  go.field("removable", go.bool),
+  go.field("content", go.string, 'omitempty'),
+]);
+
+/** api.SharedItems (conformance/schema/api/SharedItems.schema.json) */
+export interface SharedItems {
+  items: SharedItem[] | null; // Items []api.SharedItem
+}
+export const SharedItems: GoType<SharedItems> = go.struct("api.SharedItems", () => [
+  go.field("items", go.slice(SharedItem)),
 ]);
 
 /** api.SlackCode (conformance/schema/api/SlackCode.schema.json) */

@@ -6,6 +6,7 @@ import type {
 import { harnessFacts, type CandidateHarness } from '../../candidate.ts';
 import type { CardGroupValue, CardRetry, CardStatusValue, QuotaWait, WorkItemDisplayStatus } from '../../card-status.ts';
 import type { ReviewVerdict, TicketBrief } from './jobs-wire.ts';
+import type { ShareMark, ShareOrigin } from '../../shares.ts';
 
 export type Harness = CandidateHarness;
 type HarnessUpdateStatus = 'updating' | 'updated' | 'up-to-date' | 'failed';
@@ -75,12 +76,14 @@ export type Agent = { id: string; builtin: boolean; name: string; note: string; 
   /** The local version in use; none when it uses the official text. */
   version?: string;
   news?: true;
-  fixed?: string } & AgentPicks;
+  fixed?: string;
+  origin?: ShareOrigin;
+  shared?: ShareMark[] } & AgentPicks;
 export type AgentText = Pick<Agent, 'note' | 'prompt' | 'opening' | 'openings'>;
 /** `part`: `note`, `opening`, `prompt`, or the `AIHub/project` of an opening message. */
 export type AgentTextChange = { part: string; lines: { change?: 'add' | 'remove'; text: string }[] };
 /** `at`: `YYYY-MM-DD HH:MM` in the host's time zone. `changes`: from the official text to this one; for an agent of one's own, from this one to the one in use. */
-export type Version<Text> = { version: string; at: string; text: Text; changes: AgentTextChange[] };
+export type Version<Text> = { version: string; at: string; text: Text; changes: AgentTextChange[]; shared?: ShareMark[] };
 /** `versions`: the oldest first. `news`: what the official update changed. */
 export type Versions<Text> = { versions: Version<Text>[]; official?: { at: string; text: Text }; news?: AgentTextChange[] };
 export type DraftSave = { next: string; overwrite?: string };
@@ -103,7 +106,9 @@ export type AgentsReply = { agents: Agent[]; drafts: AgentDraft[]; handover: Req
 export type SkillText = { text: string; name?: string; when?: string };
 export type Skill = { id: string; builtin: boolean; name: string; note: string; when: string; text: string;
   version?: string; news?: true; fixed?: string; places?: string[];
-  unlinked?: { place: string; why: string }[] };
+  unlinked?: { place: string; why: string }[];
+  origin?: ShareOrigin;
+  shared?: ShareMark[] };
 export type SkillDraft = { id: string; text: string; name?: string; slug?: string; when?: string;
   fresh?: true; untouched?: true; moved?: true; problem?: string; save?: DraftSave };
 export type SkillsReply = { skills: Skill[]; drafts: SkillDraft[]; saved?: string };
