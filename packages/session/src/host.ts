@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { catalogModel, contextUsage, harnessEfforts, namedBy, pictureName, readHandover, readPicks, sameModel, sessionBusyText, subagentWorktree } from '@polyforge/contract';
-import type { BackgroundTask, Catalog, DebugSessionRow, Harness, HarnessPicks, SessionBusy, SessionCommand, SessionCommands, SessionHold } from '@polyforge/contract';
+import type { BackgroundTask, Catalog, DebugSessionRow, Harness, HarnessPicks, SessionBusy, SessionCommand, SessionCommands, SessionHold, TurnWord } from '@polyforge/contract';
 import { allowAll, compileClaudeSession, sameAccess } from './access/index.ts';
 import type { Access } from './access/index.ts';
 import { accountNotice, DeliveryRefused, reloadNote, turnMark, usageReadyMark } from './adapters/types.ts';
@@ -17,7 +17,7 @@ import { permissionChoice, permissionPresets, permissionRefusal } from './permis
 import { permissionsLocked, switchRefusal } from './refusals.ts';
 import { toolResultText } from './store.ts';
 import { carriedText } from './carry.ts';
-import type { Session, SessionStore, ToolProjection, TurnWord } from './store.ts';
+import type { Session, SessionStore, ToolProjection } from './store.ts';
 import { backgroundTask, subagentProjection, toolArgs, toolDiff } from './tool-projection.ts';
 import { WorkClock } from './work-clock.ts';
 
@@ -488,7 +488,8 @@ export class SessionHost {
     const { kind, dispatch, startedBy } = this.session;
     const hostSays = input.source === 'workflow-system' || input.sendId?.startsWith('go-on:') || readHandover(input.text);
     const word = this.turnWordFor(input, Boolean(hostSays));
-    this.store.update(this.session, { inFlight: true, ...(word !== undefined && { turnWord: word === 'none' ? undefined : word }),
+    const turnWord = word === undefined ? this.session.turnWord : word === 'none' ? undefined : word;
+    this.store.update(this.session, { inFlight: true, turnWord,
       ...(!kind && !dispatch && !startedBy && !hostSays && { doing: input.text }) });
     const turn: Turn = { token: randomUUID(), started: false, abortRequested: false, tools: new Map(), since: Date.now(), clock: new WorkClock(),
       source: input.source ?? 'user', ...(input.sendId ? { sendId: input.sendId } : {}), ...(input.dispatch ? { dispatch: input.dispatch } : {}) };

@@ -1,6 +1,6 @@
 import { mkdir } from 'node:fs/promises';
 import { errorText, failure as refused, GoRawJSON, PfError } from '@polyforge/kernel';
-import { RunsScope, handoverPrompt, object, reasonCode, type BackgroundTask } from '@polyforge/contract';
+import { RunsScope, handoverPrompt, object, reasonCode, type BackgroundTask, type TurnWord } from '@polyforge/contract';
 import { claudeStepEnv } from '@polyforge/contract/host';
 import { cleanup, cleanupBoundMs, commitTrailer, harnessDir, stepPath, stepTMP } from '../runtime/proc/index.ts';
 import { claudeConfigDir, readClaudeSettingsEnv } from '@polyforge/settings/host';
@@ -9,7 +9,7 @@ import { claudeBashTimeoutEnv, nodeCompileCacheDir, refreshStepAgentDir, stepAge
 import { SessionHost } from '../host.ts';
 import type { DispatchBoundary } from '../host.ts';
 import { presets, stepAccess, type Access, type PresetId } from '../access/index.ts';
-import type { Harness, Session, SessionInitialOptions, SessionStore, TurnWord } from '../store.ts';
+import type { Harness, Session, SessionInitialOptions, SessionStore } from '../store.ts';
 import { usageReadyMark } from '../adapters/types.ts';
 import type { Adapter, ImageAttachment, InputSource, NextDispatchInput, RuntimeInput } from '../adapters/types.ts';
 import type { Dispatch, EnvPolicy } from '../driver.ts';

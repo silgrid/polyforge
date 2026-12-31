@@ -1,11 +1,11 @@
 import { setTimeout as wait } from 'node:timers/promises';
 import { errorText, GoRawJSON, PfError } from '@polyforge/kernel';
-import { isRunID, mailWait, OwnerLocalAddress, parseAddress, reasonCode, stoppedLetterPrefix } from '@polyforge/contract';
+import { isRunID, mailWait, OwnerLocalAddress, parseAddress, reasonCode, stoppedLetterPrefix, type TurnWord } from '@polyforge/contract';
 import type { protocol } from '@polyforge/contract/host';
 import { butlerAddress, formalOwner, localAddress, mailStorageAddress, sameDispatch, sameProject, sessionIDOf } from './model.ts';
 import type {
   Address, Content, LocalActor, LocalAddress, LocalMailbox, LocalMessageStatus, LocalSendInput, LocalSendResult,
-  MailDispatch, MailSource, Mailbox, MailPrincipal, Message, MessageState, Pass, Project, Query, TurnWord,
+  MailDispatch, MailSource, Mailbox, MailPrincipal, Message, MessageState, Pass, Project, Query,
 } from './model.ts';
 import { mailboxStore } from './store.ts';
 import { localRounds, notStarter } from './rounds.ts';
@@ -698,12 +698,17 @@ export function createMailbox({ state, bus, projectOf, inProject, turnWord, agen
     return { original, target: targetStorage, targetDispatch, targetGeneration };
   }
 
+  function saidByHost(letter: Message): boolean {
+    const saysNoReply = letter.id.startsWith(stoppedLetterPrefix);
+    return letter.source === 'system' && !letter.sender && !letter.passed && !saysNoReply;
+  }
+
   function wordOf(session: string, id: string): TurnWord | 'none' | undefined {
     const letter = store.get(`session:${session}`, id);
     if (!letter) return undefined;
     if (letter.forMate) return 'mate';
     if (letter.source === 'user') return 'own';
-    if (letter.source === 'system' && !letter.sender && !letter.passed && !letter.id.startsWith(stoppedLetterPrefix)) return undefined;
+    if (saidByHost(letter)) return undefined;
     const asked = letter.replyTo ? store.locate(letter.replyTo)?.message : undefined;
     if (asked?.task !== undefined) return asked.task === 'own' ? 'own' : asked.forMate ? 'mate' : 'none';
     if (letter.sender?.own === false) return 'mate';
