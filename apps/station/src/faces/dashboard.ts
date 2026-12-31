@@ -4,7 +4,7 @@ import type {
 import { json } from '../http.ts';
 import type { PageBindings, PageHandler } from './page.ts';
 
-const answer = <Reply>(reply: (query: URLSearchParams) => Reply): PageHandler =>
+const answer = <Reply extends object>(reply: (query: URLSearchParams) => Reply): PageHandler =>
   call => json(call.res, 200, reply(call.url.searchParams));
 
 export function dashboardPages(): PageBindings {
