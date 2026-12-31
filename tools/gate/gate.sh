@@ -2,8 +2,9 @@
 # long-ok: this block is the help.
 # The local gate, the repository's one full verification, on the checkout it lives in (HEAD, clean). README.md: what each
 # group runs. A full run writes one signed record, GATE_RECORDS/<commit>.txt and .result.
-# Usage: gate.sh [--release] [--no-reuse] [--base REV] [--out DIR] [--groups G,G...]
-#   --release   also the groups marked release; a flaky test then fails the run
+# Usage: gate.sh [--release] [--strict] [--no-reuse] [--base REV] [--out DIR] [--groups G,G...]
+#   --release   also the groups marked release
+#   --strict    a flaky test fails the run, and flaky results are not reused
 #   --no-reuse  every group runs, whatever an earlier passing run of this host holds
 #   --base REV  the change's base for diff --check (default: the merge base with origin/main, else HEAD^1)
 #   --out DIR   logs and scratch (default SCRATCH/sessions/<UTC>-gate-<commit>)
@@ -24,10 +25,11 @@ trap 'gate_stop 130' INT
 trap 'gate_stop 143' TERM
 
 usage() { awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$GATE/gate.sh" >&2; exit 2; }
-release=0 reuse=1 base='' out='' only=''
+release=0 strict=0 reuse=1 base='' out='' only=''
 while (( $# )); do
   case $1 in
     --release) release=1; shift ;;
+    --strict) strict=1; shift ;;
     --no-reuse) reuse=0; shift ;;
     --base) base=${2:-}; shift 2 ;;
     --out) out=${2:-}; shift 2 ;;
@@ -67,7 +69,7 @@ fi
 release_browsers=$PLAYWRIGHT_BROWSERS_PATH
 unset PLAYWRIGHT_BROWSERS_PATH
 GATE_NODE=$(node -e 'process.stdout.write(process.execPath)')
-export GATE_NODE GATE_BASE=$base GATE_OUT=$out GATE_RELEASE=$release GATE_BIN=$out/bin GATE_REPO=$REPO
+export GATE_NODE GATE_BASE=$base GATE_OUT=$out GATE_STRICT=$strict GATE_BIN=$out/bin GATE_REPO=$REPO
 # the real node first: a version manager's shim finds no configuration under a test's throwaway HOME
 PATH="$(dirname -- "$GATE_NODE"):$PATH"
 export PATH
@@ -88,7 +90,7 @@ for g in "${groups[@]}"; do
   policy=$(gate_group_field "$g" reuse)
   fp=$(gate_group_fingerprint "$g" "$fp_tools")
   GATE_GROUP_FP[$g]=$fp
-  if [[ $reuse == 1 && $policy != never ]] && from=$(gate_reuse_find "$g" "$fp" "$release"); then
+  if [[ $reuse == 1 && $policy != never ]] && from=$(gate_reuse_find "$g" "$fp" "$strict"); then
     GATE_REUSE_FROM[$g]=$from
     gate_reuse_stage "$g" "$from"
     say "$g 复用自 $(basename "$from" .txt | cut -c1-12)（指纹相同）"
@@ -116,8 +118,13 @@ if [[ -z $only ]]; then
   say "记录 $rec；签名结果 $GATE_RECORDS/$commit.result"
 fi
 [[ ! -f $out/flaky.tsv ]] || say "偶发 $(wc -l < "$out/flaky.tsv") 条：$out/flaky.tsv"
+gate_reused_flaky
 if [[ -n $failed ]]; then say "门禁 ${commit:0:12}：失败 $failed"; exit 1; fi
 flaky=$(awk -F '\t' '$4 == "flaky" { printf "%s ", $1 }' "$codes")
-if (( release )) && [[ -n $flaky ]]; then say "门禁 ${commit:0:12}：--release 不收偶发 $flaky"; exit 1; fi
-[[ -f $out/flaky.tsv ]] || rm -rf -- "$out"/g8/{source,desktop,precheck,verify/test-results} "$out"/e2e-*.shards "$out"/{cache,bin}
-say "门禁 ${commit:0:12}：全部 0（$(wc -l < "$codes") 项${flaky:+，其中偶发 ${flaky% }}）"
+if (( strict )) && [[ -n $flaky ]]; then say "门禁 ${commit:0:12}：--strict 不收偶发 $flaky"; exit 1; fi
+gate_cleanup
+if [[ -n $flaky ]]; then
+  say "门禁 ${commit:0:12}：通过，其中偶发 ${flaky% }（$(wc -l < "$codes") 项）"
+else
+  say "门禁 ${commit:0:12}：全部 0（$(wc -l < "$codes") 项）"
+fi

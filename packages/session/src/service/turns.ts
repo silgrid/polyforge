@@ -1,6 +1,6 @@
 import { mkdir } from 'node:fs/promises';
 import { errorText, failure as refused, GoRawJSON, PfError } from '@polyforge/kernel';
-import { RunsScope, handoverPrompt, object, reasonCode, type BackgroundTask } from '@polyforge/contract';
+import { RunsScope, handoverPrompt, object, reasonCode, type BackgroundTask, type TurnWord } from '@polyforge/contract';
 import { claudeStepEnv } from '@polyforge/contract/host';
 import { cleanup, cleanupBoundMs, commitTrailer, harnessDir, stepPath, stepTMP } from '../runtime/proc/index.ts';
 import { claudeConfigDir, readClaudeSettingsEnv } from '@polyforge/settings/host';
@@ -56,6 +56,7 @@ export type SessionOptions = {
   onNoModelLeft?(id: string, why: string): Promise<void>;
   onEnding?(session: Session, act: () => Promise<void>, why?: string): Promise<unknown>;
   stepOf?(id: string): { hub: string; wi: string; run: string; step: string } | undefined;
+  wordOf?(session: string, letter: string): TurnWord | 'none' | undefined;
   /** The user spoke in it. */
   onPrompt?(id: string): void;
   spoken?(session: Session, said: { text: string; images: boolean; queued: boolean; asked?: number }): Promise<'answer' | 'continue' | undefined>;
@@ -481,7 +482,8 @@ export function createTurns(options: SessionOptions, store: SessionStore, harnes
       }
       if (settled(event)) finish(event, event.interrupted ? exitCause ?? 'exit_other' : event.aborted ? 'aborted'
         : error ? classifyExitFacts({ stderrTail: '', lastErrors: [watches.get(id)?.failure() || error], turnError: true }) : undefined);
-    }, () => { notifyLifecycle(id); notifyAvailable(id); handovers.idle(id); }, boundary, () => notifySteer(id), {
+    }, () => { notifyLifecycle(id); notifyAvailable(id); handovers.idle(id); }, boundary, () => notifySteer(id),
+    options.wordOf ? letter => options.wordOf!(id, letter) : undefined, {
       state: options.state,
       stepOf: options.stepOf,
     });

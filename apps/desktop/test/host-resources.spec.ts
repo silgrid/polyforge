@@ -19,48 +19,100 @@ async function signedIn(page: Page, resources: string, more: Record<string, unkn
   await signIn(page);
 }
 
-test('a Linux host in a browser: its own limits, curves after two reads, each disk once', async ({ page }) => {
+async function assertNoHorizontalScroll(page: Page) {
+  const overflow = await panel(page).evaluate(root => {
+    const body = root.querySelector('.debug-body');
+    const resources = root.querySelector('.debug-resources');
+    return {
+      panel: root.scrollWidth > root.clientWidth,
+      body: body ? body.scrollWidth > body.clientWidth : false,
+      resources: resources ? resources.scrollWidth > resources.clientWidth : false,
+    };
+  });
+  expect(overflow).toEqual({ panel: false, body: false, resources: false });
+}
+
+test('container host with limits: whole-machine axis, ring and totals stay whole-machine even when usage exceeds the host cap', async ({ page }) => {
   await page.clock.install();
   await signedIn(page, 'linux');
   const log = recorder(page);
   await page.getByRole('button', { name: '调试', exact: true }).click();
-  await expect(tile(page, 'CPU')).toContainText('上限 2.8 核');
-  await expect(tile(page, 'CPU')).toContainText(/累计被限流 \d+ 次/);
-  await expect(tile(page, '内存')).toContainText('上限 6 GB');
+  await expect(tile(page, 'CPU')).toContainText('共 16 核');
+  await expect(tile(page, 'CPU')).toContainText('主机最多能用 4 核');
+  await expect(tile(page, 'CPU')).not.toContainText('未设上限');
+  await expect(tile(page, 'CPU').getByRole('img')).toHaveAccessibleName(/^CPU，最近 5 分钟，纵轴 0 到 16 核：/);
+  await expect(tile(page, '内存')).toContainText('共 64 GB');
+  await expect(tile(page, '内存')).toContainText('主机最多能用 6 GB');
   await expect(tile(page, '内存')).toContainText('累计因内存不足结束 1 次进程');
-  await expect(tile(page, '内存').locator('.debug-tile-head > span')).toHaveText('已用 2.3 GB');
-  await expect(tile(page, '内存').getByRole('img')).toHaveAccessibleName(/^内存：已用 2\.3 GB，缓存 1\.1 GB，可用 2\.6 GB$/);
-  await expect(tile(page, '网络')).toContainText('eth0、tailscale0');
+  await expect(tile(page, '内存').locator('.debug-tile-head > span')).toHaveText('已用 24 GB');
+  await expect(tile(page, '内存').getByRole('img')).toHaveAccessibleName(/^内存：已用 24 GB，可回收 12 GB，空闲 28 GB$/);
+  const usedArc = await tile(page, '内存').locator('.debug-ring circle').nth(1).evaluate(arc =>
+    -Number(arc.getAttribute('stroke-dashoffset')) / Number(arc.getAttribute('pathLength')));
+  expect(usedArc, 'the used arc is a share of the whole machine').toBeCloseTo(24 / 64, 3);
+  await expect(tile(page, '网络（只算主机自己）')).toContainText('eth0、tailscale0');
   const disks = tile(page, '磁盘');
   await expect(disks).toContainText('/data');
   await expect(disks).toContainText('还有 /root/.pi');
   await expect(disks.getByRole('listitem').filter({ hasText: '/mnt/backup' })).toContainText('读不到');
-  await expect(tile(page, '读写')).toContainText('整个容器合计');
-  const tiles = await Promise.all(['CPU', '内存', '网络', '磁盘', '读写'].map(name => tile(page, name).boundingBox()));
+  await expect(tile(page, '读写')).toContainText('整台机器合计');
+  const tiles = await Promise.all(['CPU', '内存', '网络（只算主机自己）', '磁盘', '读写'].map(name => tile(page, name).boundingBox()));
   for (let i = 1; i < tiles.length; i++) expect(tiles[i]!.y, 'one column').toBeGreaterThan(tiles[i - 1]!.y + tiles[i - 1]!.height - 1);
-  await expect(tile(page, 'CPU').locator('.debug-tile-head > span')).toHaveText(/核$/, { timeout: 12_000 });
-  await expect(tile(page, '网络')).toContainText(/接收 [\d.]+ [KM]B\/s/);
-  await expect(tile(page, '网络').getByRole('img')).toHaveAccessibleName(/^网络，最近 5 分钟/);
+  const cpuValue = tile(page, 'CPU').locator('.debug-tile-head > span');
+  await expect(cpuValue).toHaveText(/核$/, { timeout: 12_000 });
+  const cores = Number((await cpuValue.textContent())?.replace(/\s*核$/, ''));
+  expect(cores, 'whole-machine CPU usage exceeds the 4-core host limit').toBeGreaterThan(4);
+  await expect(tile(page, '网络（只算主机自己）')).toContainText(/接收 [\d.]+ [KM]B\/s/);
+  await expect(tile(page, '网络（只算主机自己）').getByRole('img')).toHaveAccessibleName(/^网络（只算主机自己），最近 5 分钟/);
+  await assertNoHorizontalScroll(page);
+  if (shots) {
+    await page.evaluate(() => { document.documentElement.dataset.theme = 'light'; });
+    await panel(page).screenshot({ path: `${shots}/resources-limited-light.png` });
+    await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
+    await panel(page).screenshot({ path: `${shots}/resources-limited-dark.png` });
+    await page.evaluate(() => { document.documentElement.dataset.theme = 'light'; });
+  }
   const from = resourceReads(log.seen).length;
   await page.clock.runFor(10_500);
   const reads = resourceReads(log.seen).length - from;
   expect(reads).toBeGreaterThanOrEqual(2);
   expect(reads).toBeLessThanOrEqual(3);
-  if (shots) await page.screenshot({ path: `${shots}/desktop-1440-resources-linux.png` });
+  await page.setViewportSize({ width: 960, height: 900 });
+  await assertNoHorizontalScroll(page);
   log.stop();
 });
 
-test('nothing readable: 读不到 CPU 上限, 读不到内存上限, no network, no curve; the rest of the panel stays', async ({ page }) => {
+test('host directly on the machine without limits: no host-cap note, plain 网络 title, no horizontal scroll in a narrow sidebar', async ({ page }) => {
+  await signedIn(page, 'bare');
+  await page.getByRole('button', { name: '调试', exact: true }).click();
+  await expect(tile(page, 'CPU')).toContainText('共 16 核');
+  await expect(tile(page, 'CPU')).not.toContainText('主机最多能用');
+  await expect(tile(page, '内存')).toContainText('共 64 GB');
+  await expect(tile(page, '内存')).not.toContainText('主机最多能用');
+  await expect(tile(page, '网络')).toContainText('eth0');
+  await expect(tile(page, '网络（只算主机自己）')).toHaveCount(0);
+  await expect(tile(page, '读写')).toContainText('整台机器合计');
+  await assertNoHorizontalScroll(page);
+  if (shots) {
+    await page.evaluate(() => { document.documentElement.dataset.theme = 'light'; });
+    await panel(page).screenshot({ path: `${shots}/resources-unlimited-light.png` });
+    await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
+    await panel(page).screenshot({ path: `${shots}/resources-unlimited-dark.png` });
+  }
+  await page.setViewportSize({ width: 960, height: 900 });
+  await assertNoHorizontalScroll(page);
+});
+
+test('nothing readable: CPU, memory and disk all say 读不到, no network or I/O, no curve; the rest of the panel stays', async ({ page }) => {
   await signedIn(page, 'none');
   await page.getByRole('button', { name: '调试', exact: true }).click();
-  await expect(tile(page, 'CPU')).toContainText('读不到 CPU 上限');
-  await expect(tile(page, '内存')).toContainText('读不到内存上限');
+  await expect(tile(page, 'CPU')).toContainText('读不到');
+  await expect(tile(page, '内存')).toContainText('读不到');
   await expect(tile(page, '磁盘')).toContainText('读不到');
   await expect(tile(page, '网络')).toHaveCount(0);
+  await expect(tile(page, '网络（只算主机自己）')).toHaveCount(0);
   await expect(tile(page, '读写')).toHaveCount(0);
   await expect(card(page).locator('.debug-chart, .debug-ring')).toHaveCount(0);
   await expect(panel(page).getByRole('region', { name: '本页面', exact: true })).toContainText('浏览器');
-  if (shots) await page.screenshot({ path: `${shots}/desktop-1440-resources-none.png` });
 });
 
 test('resources that cannot be read say so, the snapshot sections still shown', async ({ page }) => {
@@ -115,15 +167,14 @@ test('the time choice: history at once, each of the six windows asked for and dr
     await windowChoice(page).selectOption(window);
     await read;
     await expect(tile(page, 'CPU').getByRole('img')).toHaveAccessibleName(new RegExp(`^CPU，${name}`));
-    await expect(tile(page, '网络').getByRole('img')).toHaveAccessibleName(new RegExp(`^网络，${name}`));
+    await expect(tile(page, '网络（只算主机自己）').getByRole('img')).toHaveAccessibleName(new RegExp(`^网络（只算主机自己），${name}`));
     const note = card(page).getByText(/^自主机启动起记录/);
     if (window === '24h') {
       await expect(note).toHaveText('自主机启动起记录（04:00），更早的部分留空');
       const first = Number(/^M([\d.]+)/.exec(await tile(page, 'CPU').locator('path').getAttribute('d') ?? '')?.[1]);
       expect(first, 'the curve starts about a third along').toBeGreaterThan(240 * 0.6);
     } else await expect(note).toHaveCount(0);
-    await expect(tile(page, '内存').locator('.debug-tile-head > span')).toHaveText('已用 2.3 GB');
-    if (shots) await page.screenshot({ path: `${shots}/desktop-1440-resources-window-${window}.png` });
+    await expect(tile(page, '内存').locator('.debug-tile-head > span')).toHaveText('已用 24 GB');
   }
   expect(asked).toEqual(['5m', '10m', '15m', '1h', '6h', '24h', '5m']);
   await page.waitForRequest(request => new URL(request.url()).pathname === '/api/workstation/resources' && !new URL(request.url()).search,

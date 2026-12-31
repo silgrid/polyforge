@@ -203,3 +203,31 @@ test('a session of this host writes to the liaison itself: the letter waits in t
   await w.reads(deploy, '我管');
   assert.equal((await w.unhandled()).includes('谁管登录'), false);
 });
+
+test('a local letter passed by the liaison carries authority unless its writer was working for a teammate', T, async t => {
+  const { w, share, deploy, liaison } = await woken(t);
+  await w.services.sessions.patch(owner, { id: share, public: true });
+  await w.services.sessions.resume(owner, { id: deploy });
+  const start = async (from: string) => {
+    const id = await w.start(from, '--agent', 'review', '--text', '看改动');
+    return { head: w.latest(id).prompts[0]!.split('\n', 1)[0]!, task: w.services.mailbox.lettersIn(`session:${id}`)[0]! };
+  };
+
+  await w.services.sessions.deliver(owner, { id: deploy, text: '先做自己的' });
+  const ownSent = JSON.parse((await w.pf(deploy, ['--json', 'msg', 'send', '--to', `agent:${liaison}@localhost`, '--text', '帮我转一下自己的'])).stdout) as { id: string };
+  assert.deepEqual(said(await w.pf(liaison, ['msg', 'pass', ownSent.id, '--to', `agent:${share}@localhost`])), [0, '']);
+  await w.reads(share, '帮我转一下自己的');
+  assert.match((await start(share)).head, / task=yes /);
+  w.latest(share).settle();
+
+  await w.write('队友来信', { to: deploy });
+  await w.turn();
+  w.latest(deploy).settle();
+  await w.reads(deploy, '队友来信');
+  const mateSent = JSON.parse((await w.pf(deploy, ['--json', 'msg', 'send', '--to', `agent:${liaison}@localhost`, '--text', '帮我转一下队友的'])).stdout) as { id: string };
+  assert.deepEqual(said(await w.pf(liaison, ['msg', 'pass', mateSent.id, '--to', `agent:${share}@localhost`])), [0, '']);
+  await w.reads(share, '帮我转一下队友的');
+  const fromMate = await start(share);
+  assert.doesNotMatch(fromMate.head, / task=yes /);
+  assert.equal(fromMate.task.forMate, true);
+});

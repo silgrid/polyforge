@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { catalogModel, contextUsage, harnessEfforts, namedBy, pictureName, readHandover, readPicks, sameModel, sessionBusyText, subagentWorktree } from '@polyforge/contract';
-import type { BackgroundTask, Catalog, DebugSessionRow, Harness, HarnessPicks, SessionBusy, SessionCommand, SessionCommands, SessionHold } from '@polyforge/contract';
+import type { BackgroundTask, Catalog, DebugSessionRow, Harness, HarnessPicks, SessionBusy, SessionCommand, SessionCommands, SessionHold, TurnWord } from '@polyforge/contract';
 import { allowAll, compileClaudeSession, sameAccess } from './access/index.ts';
 import type { Access } from './access/index.ts';
 import { accountNotice, DeliveryRefused, reloadNote, turnMark, usageReadyMark } from './adapters/types.ts';
@@ -125,11 +125,13 @@ export class SessionHost {
 
   constructor(store: SessionStore, session: Session, adapter: Adapter, workspace: string | (() => string), onKilled?: () => void,
     onBackground?: (task: BackgroundTask) => void, env?: Readonly<Record<string, string>>, onRow?: (event: Data) => void,
-    onIdle?: () => void, boundaryPort?: DispatchBoundary, onDeliverable?: () => void, turnRecord?: TurnRecordOptions) {
+    onIdle?: () => void, boundaryPort?: DispatchBoundary, onDeliverable?: () => void,
+    wordOf?: (letter: string) => TurnWord | 'none' | undefined, turnRecord?: TurnRecordOptions) {
     this.onRow = onRow;
     this.onIdle = onIdle;
     this.boundaryPort = boundaryPort;
     this.onDeliverable = onDeliverable;
+    this.wordOf = wordOf;
     this.store = store;
     this.session = session;
     this.adapter = adapter;
@@ -150,6 +152,7 @@ export class SessionHost {
   private readonly onIdle?: () => void;
   private readonly boundaryPort?: DispatchBoundary;
   private readonly onDeliverable?: () => void;
+  private readonly wordOf?: (letter: string) => TurnWord | 'none' | undefined;
   private readonly env?: Readonly<Record<string, string>>;
   private readonly turns?: TurnRecorder;
   private readonly exitWatchers = new Set<() => void>();
@@ -168,9 +171,6 @@ export class SessionHost {
   }
 
   get gone(): boolean { return !this.slot || this.slot.retiring === true; }
-
-  /** Who opened the turn that runs: its user, or what was sent to it (`letter`); nothing for its harness. */
-  get openedBy(): { user?: true; letter?: string } { return !this.turn || this.opener === 'own' ? {} : this.turn.source === 'user' ? { user: true } : { letter: this.opener }; }
 
   get held(): boolean { return this.holds().length > 0; }
 
@@ -493,7 +493,10 @@ export class SessionHost {
     this.opener = input.sendId;
     const { kind, dispatch, startedBy } = this.session;
     const hostSays = input.source === 'workflow-system' || input.sendId?.startsWith('go-on:') || readHandover(input.text);
-    this.store.update(this.session, { inFlight: true, ...(!kind && !dispatch && !startedBy && !hostSays && { doing: input.text }) });
+    const word = this.turnWordFor(input, Boolean(hostSays));
+    const turnWord = word === undefined ? this.session.turnWord : word === 'none' ? undefined : word;
+    this.store.update(this.session, { inFlight: true, turnWord,
+      ...(!kind && !dispatch && !startedBy && !hostSays && { doing: input.text }) });
     const turn = this.beginTurn({
       started: false,
       source: input.source ?? 'user',
@@ -505,6 +508,12 @@ export class SessionHost {
     this.dispatching = true;
     return { outcome: 'accepted', token: turn.token,
       start: onCommitted => this.dispatch(slot, turn, input.text, input.images ?? [], stateDir, wasInterrupted, onCommitted, input.preface) };
+  }
+
+  private turnWordFor(input: { source?: InputSource; sendId?: string }, hostSays: boolean): TurnWord | 'none' | undefined {
+    if ((input.source ?? 'user') === 'user') return 'own';
+    if (hostSays || !input.sendId) return undefined;
+    return this.wordOf?.(input.sendId);
   }
 
   prompt(text: string, images: readonly ImageAttachment[] = [], rewound?: { resumeAt: string; cut: string }, sendId?: string): Promise<void> {

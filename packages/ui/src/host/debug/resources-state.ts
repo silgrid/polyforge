@@ -1,5 +1,5 @@
 import { hostFineSamples, hostMinuteSamples, hostResourceWindowMs, hostResourceWindows } from '@polyforge/contract';
-import type { HostLimitSource, HostResourceHistory, HostResourcePoint, HostResources, HostResourceWindow } from '@polyforge/contract';
+import type { HostResourceHistory, HostResourcePoint, HostResources, HostResourceWindow } from '@polyforge/contract';
 import { formatBytes } from '@polyforge/ui/kit/browser';
 
 export const resourcesPollMs = 5_000;
@@ -41,10 +41,10 @@ export function addReading(series: ResourceSeries, read: HostResources): Resourc
   const last = series.last;
   const seconds = last ? (read.now - last.now) / 1000 : 0;
   if (!last || seconds <= 0 || seconds > resourcesGapSeconds) return { ...series, last: read, points: kept(series.points, series.window, read.now), failure: null };
-  const usage = rate(read.cpu.usageUsec, last.cpu.usageUsec, seconds);
+  const usage = rate(read.cpu.usageMs, last.cpu.usageMs, seconds);
   const point: ResourcePoint = {
     at: read.now, seconds,
-    cpuCores: usage === null ? null : usage / 1e6,
+    cpuCores: usage === null ? null : usage / 1000,
     rxPerSec: rate(read.network?.rxBytes, last.network?.rxBytes, seconds),
     txPerSec: rate(read.network?.txBytes, last.network?.txBytes, seconds),
     readPerSec: rate(read.io?.readBytes, last.io?.readBytes, seconds),
@@ -89,9 +89,9 @@ export const resourcesCopy = {
     login: '主机登录已失效', http: '无法读取主机资源', network: '无法读取主机资源',
     invalid: '主机的应答不是资源数据',
   } satisfies Record<ReadFailure, string>,
-  cpu: 'CPU', memory: '内存', network: '网络', disk: '磁盘',
-  noCpuLimit: '读不到 CPU 上限', noMemoryLimit: '读不到内存上限', unreadable: '读不到',
-  used: '已用', cache: '缓存', free: '可用', withCache: '（含缓存）',
+  cpu: 'CPU', memory: '内存', network: '网络', networkContainer: '网络（只算主机自己）', disk: '磁盘',
+  io: '读写', ioSub: '整台机器合计', unreadable: '读不到',
+  used: '已用', reclaimable: '可回收', free: '空闲',
   receive: '接收', send: '发送', read: '读取', write: '写入',
 } as const;
 
@@ -105,10 +105,6 @@ export function sinceNote(series: ResourceSeries, window: HostResourceWindow): s
   const now = series.last?.now;
   if (series.since === null || now === undefined || series.since <= now - hostResourceWindowMs[window]) return;
   return `自主机启动起记录（${formatClock(series.since, now)}），更早的部分留空`;
-}
-
-export function limitNote(limitSource: HostLimitSource | null): string | undefined {
-  return limitSource === 'kernel' ? '未设上限，按整台服务器' : undefined;
 }
 
 const fixed = (value: number) => Number(value.toFixed(value >= 10 ? 0 : value >= 1 ? 1 : 2));

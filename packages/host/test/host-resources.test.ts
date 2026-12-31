@@ -1,4 +1,4 @@
-// carries: packages/host/src/host-resources.ts packages/host/src/host-resource-history.ts apps/station/src/station.ts packages/contract/src/resources.ts
+// carries: packages/host/src/host-resources.ts packages/host/src/host-resource-history.ts apps/station/src/station.ts packages/contract/src/resources.ts packages/kernel/src/container.ts
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -35,119 +35,182 @@ br-0f1e2d: 7000 7 0 0 0 0 0 0 7000 7 0 0 0 0 0 0
 const mount = (device: string, point: string, type: string) =>
   `1 0 ${device} / ${point.replaceAll(' ', '\\040')} rw,relatime - ${type} src rw\n`;
 
-test('a Linux remote host: its own cgroup limits, the used and cached memory, its own interfaces, each disk once', { timeout: 20_000 }, async t => {
-  const root = await scratch(t);
-  const data = join(root, 'data dir');
-  const pi = join(root, 'pi');
+const procStat = (cores: number, ticks: [number, number, number, number, number, number, number]) => [
+  `cpu  ${ticks.join(' ')} 99 0 0`,
+  ...Array.from({ length: cores }, (_, i) => `cpu${i} 10 0 5 100 0 0 0 0 0 0`),
+  'intr 123',
+].join('\n') + '\n';
+
+const diskLine = (major: number, minor: number, name: string, readSectors: number, writeSectors: number) =>
+  ` ${major} ${minor} ${name} 1 0 ${readSectors} 2 3 0 ${writeSectors} 4 0 5 6\n`;
+
+test('whole-machine CPU, memory and disk I/O ignore cgroup counters; partitions, loop, dm and md are excluded; missing sys gives null I/O', { timeout: 20_000 }, async t => {
+  const dir = await scratch(t);
+  const data = join(dir, 'data dir');
+  const pi = join(dir, 'pi');
   await mkdir(data);
   await mkdir(pi);
-  await files(join(root, 'cgroup'), {
-    'cpu.max': '280000 100000\n',
+  await files(join(dir, 'root'), { '.dockerenv': '' });
+  await files(join(dir, 'cgroup'), {
+    'cpu.max': '400000 100000\n',
     'cpuset.cpus.effective': '0-7\n',
-    'cpu.stat': 'usage_usec 123456789\nuser_usec 100\nsystem_usec 200\nnr_periods 40\nnr_throttled 3\nthrottled_usec 4500\n',
-    'memory.max': '8589934592\n',
-    'memory.current': '3221225472\n',
-    'memory.stat': 'anon 1073741824\nfile 2147483648\nkernel 104857600\nslab 1\n',
-    'memory.events': 'low 0\nhigh 0\nmax 4\noom 2\noom_kill 2\n',
-    'io.stat': '8:0 rbytes=1000 wbytes=2000 rios=1 wios=2 dbytes=0 dios=0\n259:0 rbytes=30 wbytes=40 rios=1 wios=1 dbytes=0 dios=0\n',
+    'cpu.stat': 'usage_usec 999999999\n',
+    'memory.max': '6442450944\n',
+    'memory.current': '111111111\n',
+    'memory.events': 'oom_kill 99\n',
+    'io.stat': '8:0 rbytes=99999 wbytes=88888\n',
   });
-  await files(join(root, 'proc'), {
+  await files(join(dir, 'proc'), {
+    'self/cgroup': '0::/\n',
+    'stat': procStat(8, [1000, 20, 300, 50000, 400, 5, 15]),
+    'meminfo': 'MemTotal:       16777216 kB\nMemFree:         2097152 kB\nMemAvailable:    6291456 kB\n',
+    'vmstat': 'pgfault 123\noom_kill 3\n',
     'net/dev': netDev,
-    'meminfo': 'MemTotal:       65000000 kB\n',
-    'self/mountinfo': mount('0:51', root, 'overlay') + mount('0:5', '/proc', 'proc') + mount('0:52', join(root, 'shm'), 'tmpfs') +
+    'diskstats': diskLine(259, 0, 'nvme0n1', 100, 200) +
+      diskLine(259, 1, 'nvme0n1p1', 90, 190) +
+      diskLine(8, 0, 'sda', 30, 40) +
+      diskLine(8, 1, 'sda1', 25, 35) +
+      diskLine(7, 0, 'loop0', 500, 600) +
+      diskLine(253, 0, 'dm-0', 700, 800) +
+      diskLine(9, 0, 'md0', 900, 1000),
+    'self/mountinfo': mount('0:51', dir, 'overlay') + mount('0:5', '/proc', 'proc') + mount('0:52', join(dir, 'shm'), 'tmpfs') +
       mount('8:1', data, 'ext4') + mount('8:1', '/etc/hosts', 'ext4') + mount('8:1', pi, 'ext4') +
-      mount('0:30', '/sys/fs/cgroup', 'cgroup2') + mount('8:2', join(root, 'gone'), 'ext4'),
+      mount('0:30', '/sys/fs/cgroup', 'cgroup2') + mount('8:2', join(dir, 'gone'), 'ext4'),
   });
-  const read = await readHostResources({ cgroup: join(root, 'cgroup'), proc: join(root, 'proc') }, 1_700_000_000_000);
+  await mkdir(join(dir, 'sys/block/nvme0n1/device'), { recursive: true });
+  await mkdir(join(dir, 'sys/block/sda/device'), { recursive: true });
+  await mkdir(join(dir, 'sys/block/loop0'), { recursive: true });
+  await mkdir(join(dir, 'sys/block/dm-0'), { recursive: true });
+  await mkdir(join(dir, 'sys/block/md0'), { recursive: true });
+
+  const roots = { cgroup: join(dir, 'cgroup'), proc: join(dir, 'proc'), sys: join(dir, 'sys'), root: join(dir, 'root') };
+  const read = await readHostResources(roots, 1_700_000_000_000);
+  const gib = 2 ** 30;
   assert.equal(read.version, hostResourcesVersion);
   assert.equal(read.now, 1_700_000_000_000);
-  assert.deepEqual(read.cpu, { limitCores: 2.8, limitSource: 'cgroup', usageUsec: 123456789, throttledUsec: 4500, throttledPeriods: 3 });
-  assert.deepEqual(read.memory, { limitBytes: 8589934592, limitSource: 'cgroup', currentBytes: 3221225472, anonBytes: 1073741824,
-    kernelBytes: 104857600, fileBytes: 2147483648, oomKills: 2 });
+  assert.equal(read.inContainer, true);
+  assert.deepEqual(read.cpu, { totalCores: 8, limitCores: 4, usageMs: 13_400 });
+  assert.deepEqual(read.memory, { totalBytes: 16 * gib, limitBytes: 6 * gib, usedBytes: 10 * gib, reclaimableBytes: 4 * gib,
+    freeBytes: 2 * gib, oomKills: 3 });
   assert.deepEqual(read.network, { rxBytes: 1300, txBytes: 2400, interfaces: ['eth0', 'tailscale0'] });
-  assert.deepEqual(read.io, { readBytes: 1030, writeBytes: 2040 });
+  assert.deepEqual(read.io, { readBytes: 130 * 512, writeBytes: 240 * 512 });
   assert.deepEqual(read.disks.map(disk => [disk.mount, disk.also, disk.fs, 'unreadable' in disk]),
-    [[root, [], 'overlay', false], [data, [pi], 'ext4', false], [join(root, 'gone'), [], 'ext4', true]]);
-  for (const disk of read.disks) {
-    if ('unreadable' in disk) continue;
-    assert.ok(disk.totalBytes > 0 && disk.usedBytes >= 0 && disk.availableBytes >= 0 && disk.usedBytes <= disk.totalBytes, disk.mount);
-  }
+    [[dir, [], 'overlay', false], [data, [pi], 'ext4', false], [join(dir, 'gone'), [], 'ext4', true]]);
+
+  const noSys = await readHostResources({ ...roots, sys: join(dir, 'no-sys') });
+  assert.equal(noSys.io, null);
+
+  await files(join(dir, 'proc'), {
+    'diskstats': diskLine(7, 0, 'loop0', 500, 600) + diskLine(253, 0, 'dm-0', 700, 800),
+    'meminfo': 'MemTotal: 1000 kB\nMemFree: 250 kB\nMemAvailable: 200 kB\n',
+  });
+  const clamped = await readHostResources(roots);
+  assert.equal(clamped.io, null);
+  assert.deepEqual(clamped.memory, { totalBytes: 1000 * 1024, limitBytes: null, usedBytes: 800 * 1024,
+    reclaimableBytes: 0, freeBytes: 200 * 1024, oomKills: 3 });
 });
 
-test("a Mac's host (Kiri): no limit on the container, so the virtual machine's cores and memory, marked kernel", { timeout: 20_000 }, async t => {
-  const root = await scratch(t);
-  await files(join(root, 'cgroup'), {
+test('limits come from the host own cgroup, only when smaller than the whole machine; container detection holds with or without limits', { timeout: 20_000 }, async t => {
+  const dir = await scratch(t);
+  const gib = 2 ** 30;
+  await files(join(dir, 'proc'), {
+    'self/cgroup': '0::/system.slice/polyforge.service\n',
+    'stat': procStat(8, [100, 0, 50, 1000, 0, 0, 0]),
+    'meminfo': 'MemTotal:       16777216 kB\nMemFree:         4194304 kB\nMemAvailable:    8388608 kB\n',
+  });
+  await files(join(dir, 'cgroup'), {
+    'cpu.max': '100000 100000\n',
+    'memory.max': '1073741824\n',
+    'system.slice/polyforge.service/cpu.max': '280000 100000\n',
+    'system.slice/polyforge.service/cpuset.cpus.effective': '0-7\n',
+    'system.slice/polyforge.service/memory.max': String(6 * gib) + '\n',
+  });
+  const bareRoot = join(dir, 'bare-root');
+  const containerRoot = join(dir, 'container-root');
+  await mkdir(bareRoot);
+  await files(containerRoot, { '.dockerenv': '' });
+  const base = { cgroup: join(dir, 'cgroup'), proc: join(dir, 'proc'), sys: join(dir, 'no-sys') };
+
+  const sub = await readHostResources({ ...base, root: bareRoot });
+  assert.equal(sub.inContainer, false);
+  assert.equal(sub.cpu.limitCores, 2.8);
+  assert.equal(sub.memory.limitBytes, 6 * gib);
+
+  await files(join(dir, 'cgroup/system.slice/polyforge.service'), {
     'cpu.max': 'max 100000\n',
-    'cpuset.cpus.effective': '0-3\n',
-    'cpu.stat': 'usage_usec 5\n',
+    'cpuset.cpus.effective': '0,2\n',
     'memory.max': 'max\n',
-    'memory.current': '1048576\n',
-    'memory.stat': 'anon 524288\nfile 262144\nslab 4096\nkernel_stack 8192\npagetables 4096\n',
-    'memory.events': 'oom_kill 0\n',
-    'io.stat': '',
   });
-  await files(join(root, 'proc'), { 'meminfo': 'MemTotal:        8131468 kB\nMemFree: 1 kB\n', 'net/dev': netDev,
-    'self/mountinfo': mount('0:40', root, 'overlay') });
-  const read = await readHostResources({ cgroup: join(root, 'cgroup'), proc: join(root, 'proc') });
-  assert.deepEqual(read.cpu, { limitCores: 4, limitSource: 'kernel', usageUsec: 5, throttledUsec: null, throttledPeriods: null });
-  assert.deepEqual(read.memory, { limitBytes: 8131468 * 1024, limitSource: 'kernel', currentBytes: 1048576, anonBytes: 524288,
-    kernelBytes: 16384, fileBytes: 262144, oomKills: 0 });
-  assert.deepEqual(read.io, { readBytes: 0, writeBytes: 0 });
+  const cpusetOnly = await readHostResources({ ...base, root: bareRoot });
+  assert.equal(cpusetOnly.cpu.limitCores, 2);
+  assert.equal(cpusetOnly.memory.limitBytes, null);
 
-  await rm(join(root, 'cgroup', 'cpuset.cpus.effective'));
-  await files(join(root, 'proc'), { 'cpuinfo': 'processor\t: 0\nmodel name\t: x\n\nprocessor\t: 1\n\nprocessor\t: 2\n' });
-  assert.deepEqual((await readHostResources({ cgroup: join(root, 'cgroup'), proc: join(root, 'proc') })).cpu.limitCores, 3);
-  await files(join(root, 'cgroup'), { 'cpu.max': '800000 100000\n', 'cpuset.cpus.effective': '0,2\n' });
-  assert.deepEqual((await readHostResources({ cgroup: join(root, 'cgroup'), proc: join(root, 'proc') })).cpu,
-    { limitCores: 2, limitSource: 'cgroup', usageUsec: 5, throttledUsec: null, throttledPeriods: null });
-});
+  await files(join(dir, 'cgroup/system.slice/polyforge.service'), {
+    'cpu.max': '600000 100000\n',
+    'cpuset.cpus.effective': '0-3\n',
+  });
+  assert.equal((await readHostResources({ ...base, root: bareRoot })).cpu.limitCores, 4);
 
-test('a machine without a container: the root cgroup has no limit files, so its own cores and memory', { timeout: 20_000 }, async t => {
-  const root = await scratch(t);
-  await files(join(root, 'cgroup'), {
-    'cpu.stat': 'usage_usec 5\n',
+  await files(join(dir, 'cgroup/system.slice/polyforge.service'), {
+    'cpu.max': 'max 100000\n',
     'cpuset.cpus.effective': '0-7\n',
-    'memory.stat': 'anon 1024\nfile 2048\nkernel 512\n',
+    'memory.max': String(4 * gib) + '\n',
   });
-  await files(join(root, 'proc'), { 'meminfo': 'MemTotal: 16000 kB\n', 'cpuinfo': 'processor\t: 0\n\nprocessor\t: 1\n' });
-  const read = () => readHostResources({ cgroup: join(root, 'cgroup'), proc: join(root, 'proc') });
-  const { cpu, memory } = await read();
-  assert.deepEqual(cpu, { limitCores: 8, limitSource: 'kernel', usageUsec: 5, throttledUsec: null, throttledPeriods: null });
-  assert.deepEqual(memory, { limitBytes: 16000 * 1024, limitSource: 'kernel', currentBytes: null, anonBytes: 1024,
-    kernelBytes: 512, fileBytes: 2048, oomKills: null });
-  await rm(join(root, 'cgroup', 'cpuset.cpus.effective'));
-  assert.deepEqual([(await read()).cpu.limitCores, (await read()).cpu.limitSource], [2, 'kernel']);
+  const memOnly = await readHostResources({ ...base, root: bareRoot });
+  assert.equal(memOnly.cpu.limitCores, null);
+  assert.equal(memOnly.memory.limitBytes, 4 * gib);
+
+  await files(join(dir, 'cgroup/system.slice/polyforge.service'), {
+    'cpu.max': '800000 100000\n',
+    'memory.max': String(16 * gib) + '\n',
+  });
+  const equal = await readHostResources({ ...base, root: containerRoot });
+  assert.equal(equal.inContainer, true);
+  assert.equal(equal.cpu.limitCores, null);
+  assert.equal(equal.memory.limitBytes, null);
+
+  await files(join(dir, 'cgroup/system.slice/polyforge.service'), {
+    'cpu.max': 'max 100000\n',
+    'memory.max': 'max\n',
+  });
+  const unlimitedContainer = await readHostResources({ ...base, root: containerRoot });
+  assert.equal(unlimitedContainer.inContainer, true);
+  assert.equal(unlimitedContainer.cpu.limitCores, null);
+  assert.equal(unlimitedContainer.memory.limitBytes, null);
 });
 
-test('nothing readable (cgroup v1, outside a container): every part null or empty, never an error', { timeout: 20_000 }, async t => {
-  const root = await scratch(t);
-  const read = await readHostResources({ cgroup: join(root, 'no-cgroup'), proc: join(root, 'no-proc') }, 5);
+test('nothing readable: every part null or empty, never an error', { timeout: 20_000 }, async t => {
+  const dir = await scratch(t);
+  const read = await readHostResources({ cgroup: join(dir, 'no-cgroup'), proc: join(dir, 'no-proc'), sys: join(dir, 'no-sys'), root: join(dir, 'no-root') }, 5);
   assert.deepEqual(read, {
-    version: hostResourcesVersion, now: 5,
-    cpu: { limitCores: null, limitSource: null, usageUsec: null, throttledUsec: null, throttledPeriods: null },
-    memory: { limitBytes: null, limitSource: null, currentBytes: null, anonBytes: null, kernelBytes: null, fileBytes: null, oomKills: null },
+    version: hostResourcesVersion, now: 5, inContainer: false,
+    cpu: { totalCores: null, limitCores: null, usageMs: null },
+    memory: { totalBytes: null, limitBytes: null, usedBytes: null, reclaimableBytes: null, freeBytes: null, oomKills: null },
     network: null, io: null, disks: [],
   } satisfies HostResources);
-  await files(join(root, 'cgroup'), { 'cpu.max': 'garbage\n', 'memory.max': '-1\n', 'cpu.stat': 'usage_usec abc\n' });
-  const odd = await readHostResources({ cgroup: join(root, 'cgroup'), proc: join(root, 'no-proc') });
+  await files(join(dir, 'proc'), { 'self/cgroup': '0::/\n', 'stat': 'cpu bad\n', 'meminfo': 'MemTotal: abc kB\n' });
+  await files(join(dir, 'cgroup'), { 'cpu.max': 'garbage\n', 'memory.max': '-1\n' });
+  const odd = await readHostResources({ cgroup: join(dir, 'cgroup'), proc: join(dir, 'proc'), sys: join(dir, 'no-sys'), root: join(dir, 'no-root') });
+  assert.equal(odd.cpu.totalCores, null);
   assert.equal(odd.cpu.limitCores, null);
-  assert.equal(odd.cpu.usageUsec, null);
+  assert.equal(odd.cpu.usageMs, null);
+  assert.equal(odd.memory.totalBytes, null);
   assert.equal(odd.memory.limitBytes, null);
 });
 
 test('a statfs that never returns: unreadable after its timeout, and not asked again while it hangs', { timeout: 20_000 }, async t => {
-  const root = await scratch(t);
-  const stuck = join(root, 'stuck nfs');
-  const fine = join(root, 'fine');
+  const dir = await scratch(t);
+  const stuck = join(dir, 'stuck nfs');
+  const fine = join(dir, 'fine');
   await mkdir(fine);
-  await files(join(root, 'proc'), { 'self/mountinfo': mount('0:70', stuck, 'nfs4') + mount('8:3', fine, 'ext4') });
+  await files(join(dir, 'proc'), { 'self/mountinfo': mount('0:70', stuck, 'nfs4') + mount('8:3', fine, 'ext4') });
   const asked: string[] = [];
   const statfs = async (path: string) => {
     asked.push(path);
     if (path === stuck) return new Promise<never>(() => undefined);
     return { bsize: 4096, blocks: 100, bfree: 40, bavail: 30 };
   };
-  const roots = { proc: join(root, 'proc'), cgroup: join(root, 'no-cgroup'), statfs, statfsTimeoutMs: 100 };
+  const roots = { proc: join(dir, 'proc'), cgroup: join(dir, 'no-cgroup'), sys: join(dir, 'no-sys'), root: join(dir, 'no-root'), statfs, statfsTimeoutMs: 100 };
   const started = Date.now();
   const first = await readHostResources(roots);
   assert.ok(Date.now() - started < 2_000, 'the read waits for the timeout only');

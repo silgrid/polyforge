@@ -241,7 +241,7 @@ test("a public session's task is an ordinary letter, and so is a later one, goin
   assert.ok(latest(id).prompts[2]!.includes(`${letter}再看文档\n`));
 });
 
-test('from a public session a task has the authorization of its user only in a turn they opened, or one its answer opened', { timeout: 30_000 }, async t => {
+test('from a public session a task carries user authority in a user turn and its answers, not in a teammate turn or what follows it', { timeout: 30_000 }, async t => {
   const w = await agentWorld(t), parent = await w.session(), { sessions, mailbox } = w.services;
   const sent = async (id: string) => { await w.ask(parent, id, '再看测试'); return w.latest(id).prompts.at(-1)!; };
   const start = async () => { const id = await w.start(parent, '--agent', 'review', '--text', '看改动'); return [id, w.latest(id).prompts[0]!] as const; };
@@ -282,6 +282,249 @@ test('from a public session a task has the authorization of its user only in a t
   mailbox.accept({ id: 'go-on:1', from: 'user:owner@localhost', to: `session:${parent}`, text: '接着做。', at: new Date().toISOString(), source: 'system' });
   await wakes('接着做。');
   assert.ok((await start())[1].includes(`${letter}看改动`), 'the word of the host to go on');
+});
+
+test('a harness turn keeps the authority of the turn before it, and starts with none in a session nobody spoke in', { timeout: 30_000 }, async t => {
+  const w = await agentWorld(t), { sessions, mailbox } = w.services;
+  const fresh = await w.session('claude', '没说过话'), parent = await w.session('claude', '干活');
+  const start = async (from: string) => {
+    const id = await w.start(from, '--agent', 'review', '--text', '看改动');
+    return { id, prompt: w.latest(id).prompts[0]!, task: mailbox.lettersIn(`session:${id}`)[0]! };
+  };
+  await sessions.patch(owner, { id: fresh, public: true });
+  await sessions.patch(owner, { id: parent, public: true });
+
+  w.latest(fresh).turn();
+  const silent = await start(fresh);
+  assert.ok(silent.prompt.includes(`${letter}看改动`), silent.prompt);
+  assert.equal(silent.task.forMate, undefined);
+  w.latest(fresh).settle();
+
+  await sessions.deliver(owner, { id: parent, text: '先跑测试' });
+  w.latest(parent).background('running');
+  w.latest(parent).settle();
+  w.latest(parent).background('completed');
+  w.latest(parent).turn();
+  const afterOwn = await start(parent);
+  assert.ok(afterOwn.prompt.includes(`${ownTask}看改动`), afterOwn.prompt);
+
+  mailbox.accept({ id: 'msg_mate_bg', from: 'agent:0b7e2f3c-9d54-4c1e-8a35-6f0d1b2c3d4e@aihub', to: `session:${parent}`, text: '请帮我查一下',
+    at: new Date().toISOString(), source: 'agent', sender: { own: false, name: '李四' } });
+  w.latest(parent).settle();
+  await w.eventually(() => assert.ok(w.latest(parent).prompts.at(-1)!.includes('请帮我查一下')));
+  await sessions.command(owner, { session: sessions.store.sessions.get(parent)!, input: { type: 'prompt', message: '顺便看日志', streamingBehavior: 'steer' },
+    images: [], verify() {}, admitWrite() {} });
+  w.latest(parent).background('running');
+  w.latest(parent).settle();
+  w.latest(parent).background('completed');
+  w.latest(parent).turn();
+  const afterMate = await start(parent);
+  assert.ok(afterMate.prompt.includes(`${letter}看改动`), afterMate.prompt);
+  assert.equal(afterMate.task.forMate, true);
+});
+
+test('a local session letter carries authority unless that session is working for a teammate, and another host letter clears it', { timeout: 30_000 }, async t => {
+  const w = await agentWorld(t), { sessions, mailbox } = w.services;
+  const peer = await w.session('claude', '本机甲'), parent = await w.session('claude', '公开乙'), third = await w.session('claude', '公开丙');
+  const start = async (from: string) => {
+    const id = await w.start(from, '--agent', 'review', '--text', '看改动');
+    return { id, prompt: w.latest(id).prompts[0]!, task: mailbox.lettersIn(`session:${id}`)[0]! };
+  };
+  const wakes = (id: string, text: string) => w.eventually(() => assert.ok(w.latest(id).prompts.at(-1)!.includes(text)));
+  await sessions.patch(owner, { id: parent, public: true });
+  await sessions.patch(owner, { id: third, public: true });
+
+  await sessions.deliver(owner, { id: peer, text: '先做你的事' });
+  await w.ask(peer, parent, '帮我跑一下');
+  await wakes(parent, '帮我跑一下');
+  const fromOwn = await start(parent);
+  assert.ok(fromOwn.prompt.includes(`${ownTask}看改动`), fromOwn.prompt);
+  w.latest(parent).settle();
+  w.latest(peer).settle();
+  await wakes(peer, '对方没有回');
+
+  mailbox.accept({ id: 'msg_mate_peer', from: 'agent:0b7e2f3c-9d54-4c1e-8a35-6f0d1b2c3d4e@aihub', to: `session:${peer}`, text: '队友问个事',
+    at: new Date().toISOString(), source: 'agent', sender: { own: false, name: '李四' } });
+  w.latest(peer).settle();
+  await wakes(peer, '队友问个事');
+  await w.ask(peer, parent, '转问一下');
+  await wakes(parent, '转问一下');
+  const fromMate = await start(parent);
+  assert.ok(fromMate.prompt.includes(`${letter}看改动`), fromMate.prompt);
+  assert.equal(fromMate.task.forMate, true);
+
+  await w.ask(parent, third, '再转一手');
+  await wakes(third, '再转一手');
+  const secondHop = await start(third);
+  assert.ok(secondHop.prompt.includes(`${letter}看改动`), secondHop.prompt);
+  assert.equal(secondHop.task.forMate, true);
+  w.latest(parent).settle();
+
+  await sessions.deliver(owner, { id: parent, text: '回到自己的活' });
+  w.latest(parent).settle();
+  mailbox.accept({ id: 'msg_other_host', from: 'agent:1b7e2f3c-9d54-4c1e-8a35-6f0d1b2c3d4e@aihub', to: `session:${parent}`, text: '另一台主机问',
+    at: new Date().toISOString(), source: 'agent', sender: { own: true, name: '另一台' } });
+  await wakes(parent, '另一台主机问');
+  const fromOtherHost = await start(parent);
+  assert.ok(fromOtherHost.prompt.includes(`${letter}看改动`), fromOtherHost.prompt);
+  assert.equal(fromOtherHost.task.forMate, undefined);
+});
+
+test('restart with leaveGoOn and backup model switches keep the turn authority of what ran before', { timeout: 45_000 }, async t => {
+  const w = await agentWorld(t);
+  const start = async (from: string) => {
+    const id = await w.start(from, '--agent', 'review', '--text', '看改动');
+    return { id, prompt: w.latest(id).prompts[0]!, task: w.services.mailbox.lettersIn(`session:${id}`)[0]! };
+  };
+  const wakes = (id: string, text: string) => w.eventually(() => assert.ok(w.latest(id).prompts.at(-1)!.includes(text)));
+  const nextModel = (id: string) => w.services.sessions.command(owner, { session: w.services.sessions.store.sessions.get(id)!, input: { type: 'next_model' },
+    images: [], verify() {}, admitWrite() {} }) as Promise<{ sessionId: string }>;
+
+  const ownRestart = await w.session('claude', '重启甲'), mateRestart = await w.session('claude', '重启乙');
+  await w.services.sessions.patch(owner, { id: ownRestart, public: true });
+  await w.services.sessions.patch(owner, { id: mateRestart, public: true });
+  await w.services.sessions.deliver(owner, { id: ownRestart, text: '先做自己的' });
+  await w.services.sessions.deliver(owner, { id: mateRestart, text: '先做自己的' });
+  w.services.mailbox.accept({ id: 'msg_mate_restart', from: 'agent:0b7e2f3c-9d54-4c1e-8a35-6f0d1b2c3d4e@aihub', to: `session:${mateRestart}`, text: '队友的活',
+    at: new Date().toISOString(), source: 'agent', sender: { own: false, name: '李四' } });
+  w.latest(mateRestart).settle();
+  await wakes(mateRestart, '队友的活');
+
+  w.services.leaveGoOn();
+  await w.restart({ stop: true });
+  await wakes(ownRestart, '主机刚重启过');
+  await wakes(mateRestart, '主机刚重启过');
+  assert.ok((await start(ownRestart)).prompt.includes(`${ownTask}看改动`));
+  const mateAfterRestart = await start(mateRestart);
+  assert.ok(mateAfterRestart.prompt.includes(`${letter}看改动`), mateAfterRestart.prompt);
+  assert.equal(mateAfterRestart.task.forMate, true);
+
+  const agent = await w.makeAgent({ name: '多模型', prompt: '干活。', models: [
+    { harness: 'codex', model: { id: 'big' } }, { harness: 'codex', model: { id: 'small' } }, { harness: 'pi', model: { provider: 'z', id: 'glm' } },
+  ] });
+  const open = async () => {
+    const { sessionId } = await w.services.sessions.ensure(owner, { agent, cwd: w.root });
+    await w.services.sessions.patch(owner, { id: sessionId, public: true });
+    await w.services.sessions.resume(owner, { id: sessionId });
+    return sessionId;
+  };
+  const fail = (id: string) => {
+    w.latest(id).raw({ type: 'prompt_error', errorMessage: '402: usage limit' });
+    w.latest(id).settle();
+    w.latest(id).raw({ type: 'prompt_done' });
+  };
+
+  const ownModel = await open();
+  await w.services.sessions.deliver(owner, { id: ownModel, text: '改代码' });
+  fail(ownModel);
+  await w.eventually(() => assert.ok(w.services.sessions.rows(owner).sessions.find(row => row.id === ownModel)?.modelOut?.next));
+  await nextModel(ownModel);
+  await wakes(ownModel, '换了模型');
+  const ownSame = await start(ownModel);
+  assert.ok(ownSame.prompt.includes(`${ownTask}看改动`), 'same harness backup keeps own');
+  w.latest(ownSame.id).say('好了');
+  w.latest(ownSame.id).settle();
+  w.latest(ownModel).settle();
+  await wakes(ownModel, '好了');
+  fail(ownModel);
+  await w.eventually(() => assert.ok(w.services.sessions.rows(owner).sessions.find(row => row.id === ownModel)?.modelOut?.next));
+  const { sessionId: ownCross } = await nextModel(ownModel);
+  await wakes(ownCross, '换你接着做');
+  assert.ok((await start(ownCross)).prompt.includes(`${ownTask}看改动`), 'cross harness backup keeps own');
+
+  const mateModel = await open();
+  await w.services.sessions.deliver(owner, { id: mateModel, text: '先做自己的' });
+  w.services.mailbox.accept({ id: 'msg_mate_model', from: 'agent:0b7e2f3c-9d54-4c1e-8a35-6f0d1b2c3d4e@aihub', to: `session:${mateModel}`, text: '队友的请求',
+    at: new Date().toISOString(), source: 'agent', sender: { own: false, name: '李四' } });
+  w.latest(mateModel).settle();
+  await wakes(mateModel, '队友的请求');
+  fail(mateModel);
+  await w.eventually(() => assert.ok(w.services.sessions.rows(owner).sessions.find(row => row.id === mateModel)?.modelOut?.next));
+  await nextModel(mateModel);
+  await wakes(mateModel, '换了模型');
+  const mateSame = await start(mateModel);
+  assert.ok(mateSame.prompt.includes(`${letter}看改动`), 'same harness backup keeps mate');
+  assert.equal(mateSame.task.forMate, true);
+  w.latest(mateSame.id).say('查完了');
+  w.latest(mateSame.id).settle();
+  w.latest(mateModel).settle();
+  await wakes(mateModel, '查完了');
+  fail(mateModel);
+  await w.eventually(() => assert.ok(w.services.sessions.rows(owner).sessions.find(row => row.id === mateModel)?.modelOut?.next));
+  const { sessionId: mateCross } = await nextModel(mateModel);
+  await wakes(mateCross, '换你接着做');
+  const mateSwitched = await start(mateCross);
+  assert.ok(mateSwitched.prompt.includes(`${letter}看改动`), 'cross harness backup keeps mate');
+  assert.equal(mateSwitched.task.forMate, true);
+});
+
+test('combined hand-back, a child replying during a teammate turn, and a plain shared task reply keep their own authority', { timeout: 30_000 }, async t => {
+  const w = await agentWorld(t), { sessions, mailbox } = w.services;
+  const start = async (from: string) => {
+    const id = await w.start(from, '--agent', 'review', '--text', '看改动');
+    return { id, prompt: w.latest(id).prompts[0]!, task: mailbox.lettersIn(`session:${id}`)[0]! };
+  };
+  const wakes = (id: string, text: string) => w.eventually(() => assert.ok(w.latest(id).prompts.at(-1)!.includes(text)));
+
+  const parent = await w.session('claude', '公开');
+  await sessions.patch(owner, { id: parent, public: true });
+  await sessions.deliver(owner, { id: parent, text: '先开一轮' });
+  mailbox.accept({ id: 'msg_mate_comb', from: 'agent:0b7e2f3c-9d54-4c1e-8a35-6f0d1b2c3d4e@aihub', to: `session:${parent}`, text: '队友问',
+    at: new Date().toISOString(), source: 'agent', sender: { own: false, name: '李四' } });
+  w.latest(parent).settle();
+  await wakes(parent, '队友问');
+  const { id: child } = await start(parent);
+  w.latest(child).background('running');
+  w.latest(child).say('队友那件好了');
+  w.latest(child).settle();
+  w.latest(parent).settle();
+
+  await sessions.deliver(owner, { id: parent, text: '顺便看我自己的' });
+  await w.ask(parent, child, '再看自己的');
+  await wakes(child, '再看自己的');
+  w.latest(child).say('自己的也好了');
+  w.latest(child).background('completed');
+  w.latest(child).settle();
+  w.latest(parent).settle();
+  await wakes(parent, '自己的也好了');
+  const afterCombined = await start(parent);
+  assert.ok(afterCombined.prompt.includes(`${letter}看改动`), afterCombined.prompt);
+  assert.equal(afterCombined.task.forMate, true);
+  w.latest(parent).settle();
+
+  await sessions.deliver(owner, { id: parent, text: '派一件自己的' });
+  const { id: worker, task: ownFirst } = await start(parent);
+  w.latest(worker).say('先做完了');
+  w.latest(worker).settle();
+  w.latest(parent).settle();
+  await wakes(parent, '先做完了');
+  mailbox.accept({ id: 'msg_mate_late', from: 'agent:0b7e2f3c-9d54-4c1e-8a35-6f0d1b2c3d4e@aihub', to: `session:${parent}`, text: '队友又问',
+    at: new Date().toISOString(), source: 'agent', sender: { own: false, name: '李四' } });
+  w.latest(parent).settle();
+  await wakes(parent, '队友又问');
+  await w.ask(parent, worker, '替队友看一眼');
+  await wakes(worker, '替队友看一眼');
+  w.latest(parent).settle();
+  await sessions.deliver(owner, { id: parent, text: '现在是我的轮' });
+  w.latest(parent).settle();
+  await w.pf(worker, ['msg', 'reply', ownFirst.id, '--text', '补回前面那件']);
+  await wakes(parent, '补回前面那件');
+  const afterLateReply = await start(parent);
+  assert.ok(afterLateReply.prompt.includes(`${letter}看改动`), afterLateReply.prompt);
+  assert.equal(afterLateReply.task.forMate, true);
+  w.latest(parent).settle();
+
+  const plain = await w.session('claude', '无结论');
+  await sessions.patch(owner, { id: plain, public: true });
+  const { id: sharedChild } = await start(plain);
+  await sessions.deliver(owner, { id: plain, text: '我的轮' });
+  w.latest(plain).settle();
+  w.latest(sharedChild).say('共享任务好了');
+  w.latest(sharedChild).settle();
+  await wakes(plain, '共享任务好了');
+  const afterPlainShared = await start(plain);
+  assert.ok(afterPlainShared.prompt.includes(`${letter}看改动`), afterPlainShared.prompt);
+  assert.equal(afterPlainShared.task.forMate, undefined);
 });
 
 test('no words in a letter make it a task: only the line the host writes over it does', { timeout: 30_000 }, async t => {

@@ -1,23 +1,18 @@
 export const hostResourcesVersion = 1;
 export const hostDisksMax = 12;
 
-export type HostLimitSource = 'cgroup' | 'kernel';
-
 export type HostCpu = {
+  totalCores: number | null;
   limitCores: number | null;
-  limitSource: HostLimitSource | null;
-  usageUsec: number | null;
-  throttledUsec: number | null;
-  throttledPeriods: number | null;
+  usageMs: number | null;
 };
 
 export type HostMemory = {
+  totalBytes: number | null;
   limitBytes: number | null;
-  limitSource: HostLimitSource | null;
-  currentBytes: number | null;
-  anonBytes: number | null;
-  kernelBytes: number | null;
-  fileBytes: number | null;
+  usedBytes: number | null;
+  reclaimableBytes: number | null;
+  freeBytes: number | null;
   oomKills: number | null;
 };
 
@@ -47,6 +42,7 @@ export type HostResourceHistory = { span: HostResourceWindow; since: number; poi
 export type HostResources = {
   version: typeof hostResourcesVersion;
   now: number;
+  inContainer: boolean;
   cpu: HostCpu;
   memory: HostMemory;
   network: HostNetwork | null;

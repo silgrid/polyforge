@@ -1,36 +1,36 @@
-import { type Principal } from '@polyforge/contract';
-import { PfError } from '@polyforge/kernel';
-import { readFile, statfs } from 'node:fs/promises';
+import { access, readFile, statfs } from 'node:fs/promises';
 import { join } from 'node:path';
 import { hostDisksMax, hostResourceWindows, hostResourcesVersion } from '@polyforge/contract';
-import type { HostCpu, HostDisk, HostIo, HostMemory, HostNetwork, HostResources, HostResourceWindow } from '@polyforge/contract';
+import type { HostDisk, HostIo, HostNetwork, HostResources, HostResourceWindow, Principal } from '@polyforge/contract';
+import { inContainer, PfError } from '@polyforge/kernel';
+import { selfCgroupPath } from './host-memory.ts';
 import type { ResourceHistory } from './host-resource-history.ts';
 
-
 const hostCgroup = '/sys/fs/cgroup';
+const tickMs = 10;
+const sectorBytes = 512;
 
 type StatFs = (path: string) => Promise<{ bsize: number; blocks: number; bfree: number; bavail: number }>;
 
-export type ResourceRoots = { cgroup?: string; proc?: string; statfs?: StatFs; statfsTimeoutMs?: number };
+export type ResourceRoots = {
+  cgroup?: string;
+  proc?: string;
+  sys?: string;
+  root?: string;
+  statfs?: StatFs;
+  statfsTimeoutMs?: number;
+};
 
 export const statfsTimeoutMs = 2_000;
 
 const read = (path: string) => readFile(path, 'utf8').catch(() => undefined);
+const exists = (path: string) => access(path).then(() => true, () => false);
+const twoPlaces = (value: number) => Math.round(value * 100) / 100;
 
 function count(text: string | undefined): number | undefined {
   if (text === undefined || !/^\d+$/.test(text)) return;
   const value = Number(text);
   return Number.isSafeInteger(value) ? value : undefined;
-}
-
-function keyed(text: string | undefined): Map<string, number> {
-  const values = new Map<string, number>();
-  for (const line of (text ?? '').split('\n')) {
-    const [key, value, extra] = line.trim().split(/\s+/);
-    const parsed = extra === undefined ? count(value) : undefined;
-    if (key && parsed !== undefined) values.set(key, parsed);
-  }
-  return values;
 }
 
 export function cpusetCount(text: string): number | undefined {
@@ -48,57 +48,92 @@ export function cpusetCount(text: string): number | undefined {
   return total;
 }
 
-function processors(text: string | undefined): number | undefined {
-  const found = text?.match(/^processor\s*:/gm)?.length;
-  return found ? found : undefined;
+async function selfCgroupDir(cgroup: string, proc: string): Promise<string | undefined> {
+  const text = await read(join(proc, 'self', 'cgroup'));
+  const path = text === undefined ? undefined : selfCgroupPath(text);
+  return path === undefined ? undefined : join(cgroup, path);
 }
 
-const twoPlaces = (value: number) => Math.round(value * 100) / 100;
-
-async function cpu(cgroup: string, proc: string): Promise<HostCpu> {
-  const [max, cpuset, stat] = await Promise.all([read(join(cgroup, 'cpu.max')), read(join(cgroup, 'cpuset.cpus.effective')),
-    read(join(cgroup, 'cpu.stat'))]);
-  const counters = keyed(stat);
-  const used = {
-    usageUsec: counters.get('usage_usec') ?? null,
-    throttledUsec: counters.get('throttled_usec') ?? null,
-    throttledPeriods: counters.get('nr_throttled') ?? null,
-  };
-  const quota = /^(max|\d+) (\d+)$/.exec(max?.trim() ?? 'max 100000');
-  const cores = cpuset === undefined ? undefined : cpusetCount(cpuset);
-  if (!quota || Number(quota[2]) <= 0) return { limitCores: null, limitSource: null, ...used };
-  if (quota[1] === 'max') {
-    const kernel = cores ?? processors(await read(join(proc, 'cpuinfo')));
-    return { limitCores: kernel ?? null, limitSource: kernel === undefined ? null : 'kernel', ...used };
+function parseProcStat(text: string | undefined): { totalCores: number | null; usageMs: number | null } {
+  if (text === undefined) return { totalCores: null, usageMs: null };
+  let totalCores = 0;
+  let usageMs: number | null = null;
+  for (const line of text.split('\n')) {
+    if (/^cpu\d+\s/.test(line)) {
+      totalCores += 1;
+      continue;
+    }
+    if (usageMs !== null || !/^cpu\s+/.test(line)) continue;
+    const fields = line.trim().split(/\s+/);
+    const user = count(fields[1]);
+    const nice = count(fields[2]);
+    const system = count(fields[3]);
+    const irq = count(fields[6]);
+    const softirq = count(fields[7]);
+    if (user !== undefined && nice !== undefined && system !== undefined && irq !== undefined && softirq !== undefined) {
+      usageMs = (user + nice + system + irq + softirq) * tickMs;
+    }
   }
-  const limit = Number(quota[1]) / Number(quota[2]);
-  if (!(limit > 0)) return { limitCores: null, limitSource: null, ...used };
-  return { limitCores: twoPlaces(Math.min(limit, cores ?? Infinity)), limitSource: 'cgroup', ...used };
+  return { totalCores: totalCores > 0 ? totalCores : null, usageMs };
 }
 
-// A kernel before 5.18 has no `kernel` line: these add up to it.
-const kernelParts = ['kernel_stack', 'pagetables', 'percpu', 'sock', 'slab', 'vmalloc'];
+function parseCpuQuota(text: string | undefined): number | undefined {
+  const match = /^(\d+)\s+(\d+)$/.exec(text?.trim() ?? '');
+  if (!match) return;
+  const quota = Number(match[1]);
+  const period = Number(match[2]);
+  if (quota <= 0 || period <= 0) return;
+  return twoPlaces(quota / period);
+}
 
-async function memory(cgroup: string, proc: string): Promise<HostMemory> {
-  const [max, current, stat, events] = await Promise.all(['memory.max', 'memory.current', 'memory.stat', 'memory.events']
-    .map(name => read(join(cgroup, name))));
-  const values = keyed(stat);
-  const parts = kernelParts.filter(key => values.has(key));
-  const kernel = values.get('kernel') ?? (parts.length ? parts.reduce((sum, key) => sum + values.get(key)!, 0) : undefined);
-  let limitBytes: number | null = null;
-  let limitSource: HostMemory['limitSource'] = null;
-  if ((max?.trim() ?? 'max') === 'max') {
-    const total = /^MemTotal:\s+(\d+) kB$/m.exec(await read(join(proc, 'meminfo')) ?? '')?.[1];
-    if (total !== undefined) [limitBytes, limitSource] = [Number(total) * 1024, 'kernel'];
-  } else {
-    const bytes = count(max?.trim());
-    if (bytes !== undefined) [limitBytes, limitSource] = [bytes, 'cgroup'];
+async function readCpuLimit(selfDir: string | undefined, totalCores: number | null): Promise<number | null> {
+  if (selfDir === undefined || totalCores === null) return null;
+  const [maxText, cpusetText] = await Promise.all([
+    read(join(selfDir, 'cpu.max')),
+    read(join(selfDir, 'cpuset.cpus.effective')),
+  ]);
+  const quota = parseCpuQuota(maxText);
+  const cpuset = cpusetText === undefined ? undefined : cpusetCount(cpusetText);
+  const cap = quota !== undefined && cpuset !== undefined ? Math.min(quota, cpuset) : quota ?? cpuset;
+  return cap !== undefined && cap < totalCores ? cap : null;
+}
+
+function memInfoBytes(text: string, key: string): number | null {
+  const match = new RegExp(`^${key}:\\s+(\\d+)\\s+kB$`, 'm').exec(text);
+  const kb = count(match?.[1]);
+  return kb === undefined ? null : kb * 1024;
+}
+
+function parseMemInfo(text: string | undefined) {
+  if (text === undefined) {
+    return { totalBytes: null, usedBytes: null, reclaimableBytes: null, freeBytes: null };
   }
-  return {
-    limitBytes, limitSource, currentBytes: count(current?.trim()) ?? null,
-    anonBytes: values.get('anon') ?? null, kernelBytes: kernel ?? null, fileBytes: values.get('file') ?? null,
-    oomKills: keyed(events).get('oom_kill') ?? null,
-  };
+  const totalBytes = memInfoBytes(text, 'MemTotal');
+  const availableRaw = memInfoBytes(text, 'MemAvailable');
+  const freeRaw = memInfoBytes(text, 'MemFree');
+  if (totalBytes === null || availableRaw === null) {
+    return { totalBytes, usedBytes: null, reclaimableBytes: null, freeBytes: null };
+  }
+  const available = Math.min(availableRaw, totalBytes);
+  const usedBytes = totalBytes - available;
+  if (freeRaw === null) {
+    return { totalBytes, usedBytes, reclaimableBytes: null, freeBytes: null };
+  }
+  const freeBytes = Math.min(freeRaw, available);
+  const reclaimableBytes = available - freeBytes;
+  return { totalBytes, usedBytes, reclaimableBytes, freeBytes };
+}
+
+function parseOomKills(text: string | undefined): number | null {
+  const match = /^oom_kill\s+(\d+)$/m.exec(text ?? '');
+  return count(match?.[1]) ?? null;
+}
+
+async function readMemoryLimit(selfDir: string | undefined, totalBytes: number | null): Promise<number | null> {
+  if (selfDir === undefined || totalBytes === null) return null;
+  const text = await read(join(selfDir, 'memory.max'));
+  const bytes = count(text?.trim());
+  return bytes !== undefined && bytes > 0 && bytes < totalBytes ? bytes : null;
 }
 
 const sharedInterface = /^(lo|veth.*|docker\d*|br-.*|virbr.*)$/;
@@ -120,13 +155,29 @@ export function networkTotals(text: string): HostNetwork | undefined {
   return lines ? totals : undefined;
 }
 
-function ioTotals(text: string): HostIo {
-  const totals = { readBytes: 0, writeBytes: 0 };
-  for (const [, key, value] of text.matchAll(/\b([rw]bytes)=(\d+)/g)) {
-    if (key === 'rbytes') totals.readBytes += Number(value);
-    else totals.writeBytes += Number(value);
+async function readDiskIo(proc: string, sys: string): Promise<HostIo | null> {
+  const text = await read(join(proc, 'diskstats'));
+  if (text === undefined) return null;
+  const entries: { name: string; readBytes: number; writeBytes: number }[] = [];
+  for (const line of text.split('\n')) {
+    const fields = line.trim().split(/\s+/);
+    const name = fields[2];
+    const readSectors = count(fields[5]);
+    const writeSectors = count(fields[9]);
+    if (!name || readSectors === undefined || writeSectors === undefined) continue;
+    entries.push({ name, readBytes: readSectors * sectorBytes, writeBytes: writeSectors * sectorBytes });
   }
-  return totals;
+  const present = await Promise.all(entries.map(entry => exists(join(sys, 'block', entry.name, 'device'))));
+  let matched = 0;
+  let readBytes = 0;
+  let writeBytes = 0;
+  entries.forEach((entry, index) => {
+    if (!present[index]) return;
+    matched += 1;
+    readBytes += entry.readBytes;
+    writeBytes += entry.writeBytes;
+  });
+  return matched > 0 ? { readBytes, writeBytes } : null;
 }
 
 const unescape = (path: string) => path.replace(/\\([0-7]{3})/g, (_, code: string) => String.fromCharCode(parseInt(code, 8)));
@@ -183,27 +234,62 @@ async function disks(proc: string, statfsOf: StatFs, timeoutMs: number): Promise
   }));
 }
 
-export async function readHostResources({ cgroup = hostCgroup, proc = '/proc', statfs: statfsOf = statfs,
-  statfsTimeoutMs: timeoutMs = statfsTimeoutMs }: ResourceRoots = {}, now = Date.now()): Promise<HostResources> {
-  const [cpuPart, memoryPart, net, io, diskList] = await Promise.all([cpu(cgroup, proc), memory(cgroup, proc),
-    read(join(proc, 'net', 'dev')), read(join(cgroup, 'io.stat')), disks(proc, statfsOf, timeoutMs)]);
+export async function readHostResources({
+  cgroup = hostCgroup, proc = '/proc', sys = '/sys', root = '/',
+  statfs: statfsOf = statfs, statfsTimeoutMs: timeoutMs = statfsTimeoutMs,
+}: ResourceRoots = {}, now = Date.now()): Promise<HostResources> {
+  const [selfDir, statText, memText, vmstatText, netText, io, diskList] = await Promise.all([
+    selfCgroupDir(cgroup, proc),
+    read(join(proc, 'stat')),
+    read(join(proc, 'meminfo')),
+    read(join(proc, 'vmstat')),
+    read(join(proc, 'net', 'dev')),
+    readDiskIo(proc, sys),
+    disks(proc, statfsOf, timeoutMs),
+  ]);
+  const cpuStat = parseProcStat(statText);
+  const memInfo = parseMemInfo(memText);
+  const [limitCores, limitBytes] = await Promise.all([
+    readCpuLimit(selfDir, cpuStat.totalCores),
+    readMemoryLimit(selfDir, memInfo.totalBytes),
+  ]);
   return {
-    version: hostResourcesVersion, now, cpu: cpuPart, memory: memoryPart,
-    network: net === undefined ? null : networkTotals(net) ?? null,
-    io: io === undefined ? null : ioTotals(io),
+    version: hostResourcesVersion,
+    now,
+    inContainer: inContainer(root),
+    cpu: { totalCores: cpuStat.totalCores, limitCores, usageMs: cpuStat.usageMs },
+    memory: { ...memInfo, limitBytes, oomKills: parseOomKills(vmstatText) },
+    network: netText === undefined ? null : networkTotals(netText) ?? null,
+    io,
     disks: diskList,
   };
 }
 
-export type HostCounters = { at: number; usageUsec: number | null; rxBytes: number | null; txBytes: number | null;
-  readBytes: number | null; writeBytes: number | null };
+export type HostCounters = {
+  at: number;
+  usageMs: number | null;
+  rxBytes: number | null;
+  txBytes: number | null;
+  readBytes: number | null;
+  writeBytes: number | null;
+};
 
-export async function readHostCounters({ cgroup = hostCgroup, proc = '/proc' }: ResourceRoots = {}, at = Date.now()): Promise<HostCounters> {
-  const [stat, net, io] = await Promise.all([read(join(cgroup, 'cpu.stat')), read(join(proc, 'net', 'dev')), read(join(cgroup, 'io.stat'))]);
-  const network = net === undefined ? undefined : networkTotals(net);
-  const disk = io === undefined ? undefined : ioTotals(io);
-  return { at, usageUsec: keyed(stat).get('usage_usec') ?? null, rxBytes: network?.rxBytes ?? null, txBytes: network?.txBytes ?? null,
-    readBytes: disk?.readBytes ?? null, writeBytes: disk?.writeBytes ?? null };
+export async function readHostCounters({ proc = '/proc', sys = '/sys' }: ResourceRoots = {}, at = Date.now()): Promise<HostCounters> {
+  const [statText, netText, io] = await Promise.all([
+    read(join(proc, 'stat')),
+    read(join(proc, 'net', 'dev')),
+    readDiskIo(proc, sys),
+  ]);
+  const { usageMs } = parseProcStat(statText);
+  const network = netText === undefined ? undefined : networkTotals(netText);
+  return {
+    at,
+    usageMs,
+    rxBytes: network?.rxBytes ?? null,
+    txBytes: network?.txBytes ?? null,
+    readBytes: io?.readBytes ?? null,
+    writeBytes: io?.writeBytes ?? null,
+  };
 }
 
 const isWindow = (value: string | null): value is HostResourceWindow => hostResourceWindows.includes(value as HostResourceWindow);

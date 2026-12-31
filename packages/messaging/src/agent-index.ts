@@ -15,7 +15,7 @@ export type AgentIndexPorts = {
   session(id: string): { name?: string } | undefined;
   ticket(wi: string): string | undefined;
 };
-export type Unanswered = { writer: Address; sender?: LetterSender; letters: AgentRoundLetter[]; byStarter: boolean; person?: string };
+export type Unanswered = { writer: Address; sender?: LetterSender; letters: AgentRoundLetter[]; byStarter: boolean; person?: string; forMate?: true };
 export type RoundsWanted = Record<AgentRoundGroup, number>;
 type Waiting = Pick<AgentRound, 'from' | 'to' | 'gone'>;
 
@@ -126,7 +126,8 @@ export function createAgentIndex({ mailbox, office, drafts, progress: here, sess
       const since = <Row>(rows: Row[], start: (row: Row) => boolean) => rows.slice(rows.findLastIndex(row => start(row) !== start(rows.at(-1)!)) + 1);
       if (profile === undefined) {
         const rows = since(messagesHere(id), row => row.fromStart === true), last = rows.at(-1)!;
-        return { writer: last.from, sender: last.sender, byStarter: last.fromStart === true, letters: rows.map(letterHere) };
+        const forMate = rows.some(row => row.forMate) ? true as const : undefined;
+        return { writer: last.from, sender: last.sender, byStarter: last.fromStart === true, letters: rows.map(letterHere), ...(forMate && { forMate }) };
       }
       const { letters, ...seat } = await office.roundThere(profile, id), rows = since(letters, row => row.from_start === true), last = rows.at(-1)!;
       return { writer: `${last.from_agent}@aihub` as HubAddress, sender: { own: last.sender_id === seat.user, owner: last.sender_name, ...(last.from_agent_name && { name: last.from_agent_name }) },

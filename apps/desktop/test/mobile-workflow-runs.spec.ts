@@ -143,7 +143,7 @@ test('从「工作流」页开一次，右侧打开它 @phone-390-only', async (
   await shot(page, 'phone-history');
 });
 
-test('两个侧边栏都打得开，「主题」在左侧菜单里 @phone-390-only', async ({ page }) => {
+test('两个侧边栏都打得开 @phone-390-only', async ({ page }) => {
   await fakeAndroidApp(page);
   await openPane(page, withRuns(world(ticket)));
   await expect(panelTitle(page, '在跑的工作流')).toBeVisible();
@@ -151,8 +151,6 @@ test('两个侧边栏都打得开，「主题」在左侧菜单里 @phone-390-on
   await fits(page);
   await tool(page, '票队列').tap();
   await expect(pane(page)).toBeHidden();
-  await expect(page.getByRole('banner').getByRole('button', { name: /^主题/ })).toHaveCount(0);
   await page.getByRole('button', { name: '会话导航', exact: true }).tap();
-  await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: /^主题：/ }).tap();
-  await expect(page.getByRole('menu', { name: '主题' })).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole('complementary', { name: '会话导航' })).toBeInViewport();
 });

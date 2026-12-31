@@ -69,6 +69,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     moved: (hub, wi) => bus.publish(topics.run(hub, wi), 'member.changed', { wi }) });
   const service: Sessions = sessions({ ...options, limits: sessionLimits,
     lettersWait: id => mailbox.awaits(`session:${id}`),
+    wordOf: (id, letter) => mailbox.wordOf(id, letter),
     onChange() { options.onChange?.(); office.sessionsChanged(); },
     onEnding: ({ id }, act, why) => handBack.ends(id, act, why),
     stepOf,
@@ -143,7 +144,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
   const mailbox: ReturnType<typeof createMailbox> = createMailbox({ ...rules,
     taskFailed: ({ address, message, reason }) => handBack.undelivered(address.slice('session:'.length), message, reason), state: options.state, bus, projectOf,
     inProject: (id, { hub, project }) => projectsOf(id).some(own => own.hub === hub && own.project === project),
-    agent: sessionNamed, openedBy: id => service.hosts.get(id)?.openedBy, heir: id => service.store.heir(id),
+    agent: sessionNamed, turnWord: id => service.store.sessions.get(id)?.turnWord, heir: id => service.store.heir(id),
     available: input => service.onAvailable(input.id, input.source, input.retry, false, input.steer === true),
     ticketClaimed: (scope, wi) => hubs.get(scope.hub)?.claims.sessionID(wi) !== undefined,
     ticketSlug(scope, wi) {

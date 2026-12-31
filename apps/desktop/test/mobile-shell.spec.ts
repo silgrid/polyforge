@@ -387,16 +387,16 @@ test('in the Android shell 设置 opens: the drawer\'s on its list, 设置 Polyf
   expect(await toasts()).toEqual([]);
 });
 
-test('the Android shell\'s top bar holds five 36 px tools, both run panels first; files and the terminal open full width and back closes them',
+test('the Android shell\'s top bar holds six 36 px tools, both run panels first; files and the terminal open full width and back closes them',
   async ({ page }, info) => {
     await routeFiles(page);
     await signIn(page);
     await navButton(page).click();
     await rail(page).getByRole('button', { name: 'Pi 历史' }).click();
     const tools = page.getByRole('group', { name: '工作区工具' }).getByRole('button');
-    await expect(tools).toHaveCount(5);
+    await expect(tools).toHaveCount(6);
     expect(await tools.evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-label'))))
-      .toEqual(['在跑的工作流', '票队列', '团队消息', '文件', '系统通知']);
+      .toEqual(['在跑的工作流', '票队列', '团队消息', '文件', '系统通知', '主题：跟随系统']);
     const width = page.viewportSize()!.width;
     const boxes = [];
     for (const button of await tools.all()) {
@@ -456,7 +456,7 @@ test('the Android app switches hosts from the top bar: its saved hosts, a failur
     const summary = menu.locator('summary');
     await expect(summary).toBeVisible();
     expect((await summary.boundingBox())!.x).toBeLessThan((await tool(page, '在跑的工作流').boundingBox())!.x);
-    await expect(page.getByRole('group', { name: '工作区工具' }).getByRole('button')).toHaveCount(5);
+    await expect(page.getByRole('group', { name: '工作区工具' }).getByRole('button')).toHaveCount(6);
     await fitsWidth(page);
     await expect(summary).toHaveAccessibleName('切换主机，当前为 开发机');
 
@@ -578,7 +578,7 @@ test('at a tailnet address the top bar\'s host button shows the short name, from
     await expect(summary.locator('.shell-station-dot')).toBeVisible();
     await expect(summary).toHaveAttribute('title', tailnet.origin);
     await expect(summary).toBeInViewport({ ratio: 1 });
-    await expect(page.getByRole('group', { name: '工作区工具' }).getByRole('button')).toHaveCount(5);
+    await expect(page.getByRole('group', { name: '工作区工具' }).getByRole('button')).toHaveCount(6);
     for (const button of await page.getByRole('group', { name: '工作区工具' }).getByRole('button').all()) {
       await expect(button).toBeInViewport({ ratio: 1 });
     }
@@ -602,18 +602,25 @@ test('at a tailnet address the top bar\'s host button shows the short name, from
     await fitsWidth(page);
   });
 
-test('the theme menu sits in the drawer on a phone: a tap switches the theme and the choice is saved', async ({ page }) => {
+test('the theme menu is last in the top bar on a phone, right of the bell: a tap switches the theme and the choice is saved', async ({ page }) => {
   await signIn(page);
-  await navButton(page).tap();
-  await rail(page).getByRole('button', { name: '主题：跟随系统', exact: true }).tap();
+  const tools = page.getByRole('group', { name: '工作区工具' }).getByRole('button');
+  await expect(tools.nth(-2)).toHaveAccessibleName(/^系统通知/);
+  await expect(tools.last()).toHaveAccessibleName('主题：跟随系统');
+  await fitsWidth(page);
+  await tools.last().tap();
   const menu = page.getByRole('menu', { name: '主题' });
   await expect(menu).toBeInViewport({ ratio: 1 });
   for (const choice of await menu.getByRole('menuitemradio').all()) expect((await choice.boundingBox())!.height).toBeGreaterThanOrEqual(40);
   await menu.getByRole('menuitemradio', { name: '深色' }).tap();
   await expect(menu).toBeHidden();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-  await expect(rail(page).getByRole('button', { name: '主题：深色', exact: true })).toBeVisible();
+  await expect(tools.last()).toHaveAccessibleName('主题：深色');
   await expect.poll(async () => (await (await page.request.get('/api/client-state')).json()).state.theme).toBe('dark');
+  await page.reload();
+  await expect(tools.last()).toHaveAccessibleName('主题：深色');
+  await navButton(page).tap();
+  await expect(rail(page).getByRole('button', { name: /^主题/ })).toHaveCount(0);
 });
 
 test('back closes the overlays top first: dialog, menu, drawer, panel, then history @phone-390-only', async ({ page }) => {

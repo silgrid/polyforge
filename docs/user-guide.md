@@ -299,8 +299,10 @@ session if it is idle. You can ask it to follow up.
 - **The result** is one line on the left: which one, and 「已完成」, 「失败」 or 「已停止」. Click the state for
   all of it, the name for the panel, 「定位」 for its card. Results from before look the same. If the session is deleted, they show as letters.
 - **Permissions** are the agent's, never wider than those of the session that started it. From one that is
-  public to teammates, what you asked for yourself is done without asking you again. What a teammate's letter or a
-  timer brought about asks you before it changes anything.
+  public to teammates, what you asked for yourself, or what another session of yours on this host asked when not
+  working for a teammate, is done without asking you again; turns opened by timers, background work, handover or a
+  restart follow the previous turn. What a teammate's letter, a letter from another host of yours, or a session
+  nobody has spoken in brought about asks you before it changes anything.
 - **Archiving** a session archives the ones it started and stops those still running; restoring brings back only
   the one you pick, at its own place. Deleting it leaves them, listed like any other session.
 - **Antigravity** cannot be kept off the network, so a session that may not use the network cannot start one on it.
