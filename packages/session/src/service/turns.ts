@@ -481,7 +481,10 @@ export function createTurns(options: SessionOptions, store: SessionStore, harnes
       }
       if (settled(event)) finish(event, event.interrupted ? exitCause ?? 'exit_other' : event.aborted ? 'aborted'
         : error ? classifyExitFacts({ stderrTail: '', lastErrors: [watches.get(id)?.failure() || error], turnError: true }) : undefined);
-    }, () => { notifyLifecycle(id); notifyAvailable(id); handovers.idle(id); }, boundary, () => notifySteer(id));
+    }, () => { notifyLifecycle(id); notifyAvailable(id); handovers.idle(id); }, boundary, () => notifySteer(id), {
+      state: options.state,
+      stepOf: options.stepOf,
+    });
     live.set(id, host);
     if (profile.kind === 'step') stepAccesses.set(host, stepAccess(profile.access));
     options.onHost?.(id);

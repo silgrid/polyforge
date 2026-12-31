@@ -609,6 +609,18 @@ export class SessionStore {
     return this.newest(id, row => 'tool' in row ? true : rowModel(row)) !== undefined;
   }
 
+  hasChatHistory(id: string): boolean {
+    let found = false;
+    withFile(this.historyFile(id), fd => fd !== undefined && linesBackward(fd, line => {
+      const row = parseRow(line);
+      if ('message' in row && (row.message.role === 'user' || row.message.role === 'assistant')) {
+        found = true;
+        return false;
+      }
+    }));
+    return found;
+  }
+
   replyModel(id: string): ModelRef | undefined {
     const model = this.newest(id, rowModel);
     return model && (this.sessions.get(id)!.harness === 'pi' ? model : { id: model.id });

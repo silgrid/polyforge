@@ -49,6 +49,7 @@ export {
 export { agyNetworkRefusal, agySessionRefusal, agyStepRefusal, agyToolClass, agyPermission, antigravityPolicy } from './src/access/antigravity.ts';
 export { AgyTaskParser, AgyTaskTranslator, agyUsageTotal } from './src/parse/agy-task.ts';
 export { SessionHost, journalBytes, journalEvents } from './src/host.ts';
+export type { TurnEndHow, TurnEndRecord, TurnFailureReason, TurnOpener, TurnRecord, TurnRecordOptions, TurnStartRecord, TurnUsage } from './src/turn-record.ts';
 export { SessionStore } from './src/store.ts';
 export { allowAll, presets, sameAccess, normalize as normalizeAccess, compilePiSession } from './src/access/index.ts';
 export { createPiExtensions } from './src/pi-extensions.ts';

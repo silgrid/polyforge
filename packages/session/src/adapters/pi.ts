@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { execFile, spawn } from 'node:child_process';
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 const isCount = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
@@ -33,7 +34,7 @@ import { sessionMarker } from '@polyforge/contract/host';
 type RecordValue = Record<string, unknown>;
 type Command = 'get_state' | 'set_model' | 'set_thinking_level' | 'get_available_thinking_levels' |
   'prompt' | 'steer' | 'follow_up' | 'clear_queue' | 'abort' | 'get_commands' | 'get_session_stats' | 'compact';
-type Turn = { admission?: Promise<void>; accepted: boolean; settled?: { aborted: boolean }; cancelRequested: boolean; compact?: boolean; token?: string };
+type Turn = { admission?: Promise<void>; accepted: boolean; settled?: { aborted: boolean }; cancelRequested: boolean; compact?: boolean; token?: string; usage?: Promise<void> };
 type Dialog = { expiresAt?: number; timer?: NodeJS.Timeout };
 
 const executable = () => {
@@ -125,6 +126,7 @@ class PiRuntime implements Runtime {
   private killTimer?: NodeJS.Timeout;
   private running = false;
   private turn?: Turn;
+  private nativeToken?: string;
   private stop?: Promise<void>;
   private assistantError?: string;
   private retries = 0;
@@ -260,6 +262,7 @@ class PiRuntime implements Runtime {
     if (this.turn || this.running || this.stop) throw new Error('Pi session is busy');
     const turn: Turn = { accepted: false, cancelRequested: false, ...(turnId ? { token: turnId } : {}) };
     this.turn = turn;
+    this.nativeToken = undefined;
     this.assistantError = undefined;
     const compact = images?.length ? null : /^\/compact(?:\s+([\s\S]*))?$/.exec(text.trim());
     if (compact) {
@@ -443,6 +446,7 @@ class PiRuntime implements Runtime {
     if (event.type === 'agent_start') {
       this.running = true;
       if (turn) turn.settled = undefined;
+      else this.nativeToken ??= randomUUID();
       this.assistantError = undefined;
     } else if (event.type === 'message_end') {
       const message = record(event.message);
@@ -483,11 +487,13 @@ class PiRuntime implements Runtime {
     // Cleared before session is told: its end callback may open the next request at once.
     const completed = event.type === 'agent_settled' && turn?.accepted ? turn : undefined;
     if (completed) this.turn = undefined;
-    const usage = event.type === 'agent_settled' ? this.refreshUsage(completed?.token ?? turn?.token) : undefined;
+    const token = completed?.token ?? turn?.token ?? this.nativeToken;
+    if (event.type === 'agent_settled') this.nativeToken = undefined;
+    const usage = event.type === 'agent_settled' ? this.refreshUsage(token) : undefined;
     const out = event.type === 'agent_end' ? { type: 'agent_end' } : event.type === 'message_update' ? this.callUpdate(event)
       : projectMessageEvent(event, this.save);
     if (out && !unread(event)) {
-      let emitted = event.type === 'agent_settled' ? markTurn(out, turn?.token) : out;
+      let emitted = event.type === 'agent_settled' || (event.type === 'agent_start' && !turn) ? markTurn(out, token) : out;
       if (usage) emitted = markUsageReady(emitted, usage);
       this.input.onEvent(emitted);
     }
@@ -495,7 +501,10 @@ class PiRuntime implements Runtime {
       this.input.onEvent({ type: 'message_end', message: compactionNotice() });
     }
     if (completed) this.promptDone(completed, event.aborted === true);
-    if (event.type === 'compaction_end') this.refreshUsage();
+    if (event.type === 'compaction_end') {
+      const refreshed = this.refreshUsage(token);
+      if (turn?.compact) turn.usage = refreshed;
+    }
   }
 
   private refreshUsage(turnId?: string): Promise<void> {
@@ -541,7 +550,9 @@ class PiRuntime implements Runtime {
   }
 
   private promptDone(turn: Turn, aborted = false) {
-    this.input.onEvent(markTurn({ type: 'prompt_done', ...(aborted ? { aborted: true } : {}) }, turn.token));
+    let event: RecordValue = markTurn({ type: 'prompt_done', ...(aborted ? { aborted: true } : {}) }, turn.token);
+    if (turn.usage) event = markUsageReady(event, turn.usage);
+    this.input.onEvent(event);
   }
 
   private finishPrompt(turn: Turn, aborted = false) {
