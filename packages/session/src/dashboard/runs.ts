@@ -2,7 +2,7 @@ import { harnessLabel, type AgentRun, type FailReason, type Harness, type RunsRe
 import type { Session, SessionStore } from '../store.ts';
 import { chainProject, sessionProject, type SessionProjectContext } from './project.ts';
 import {
-  countBefore, readSessionSnapshot, turnOutcome, withSince,
+  buildSessionChains, countBefore, readSessionSnapshot, turnOutcome, withSince,
   type LiveRunState, type SessionChain, type SessionChains, type SessionSnapshot,
 } from './records.ts';
 
@@ -138,6 +138,39 @@ export function collectAgentRuns(
   }
   runs.sort((a, b) => b.at - a.at);
   return withSince(records.since, { runs, chains, byTail });
+}
+
+export type AgentStartMeta = {
+  started_at: string;
+  starter: string;
+  agent?: string;
+  project?: string;
+};
+
+export function agentStartMeta(
+  store: Pick<SessionStore, 'sessions' | 'heir'>,
+  profile: string,
+  workspaceProjects: (cwd: string) => readonly string[],
+): (session: Session) => AgentStartMeta | undefined {
+  const { agentChains } = buildSessionChains(store, { turns: [], bySession: new Map(), links: [] });
+  const agentHeads = new Set(agentChains.map(chain => chain.headId));
+  return session => {
+    if (!agentHeads.has(session.id)) return undefined;
+    const resolved = sessionProject(session, { workspaceProjects });
+    if (resolved && !resolved.startsWith(`${profile}/`)) return undefined;
+    const starter = session.timer
+      ? 'timer'
+      : session.startedBy
+        ? `agent:${store.heir(session.startedBy)}`
+        : 'user';
+    const agent = session.agent?.name;
+    return {
+      started_at: new Date(session.createdAt).toISOString(),
+      starter,
+      ...(agent && { agent }),
+      ...(resolved && { project: resolved.slice(profile.length + 1) }),
+    };
+  };
 }
 
 export function dashboardRuns(source: DashboardSessionSource, query: RunsQuery = {}, snapshot?: SessionSnapshot): RunsReply {

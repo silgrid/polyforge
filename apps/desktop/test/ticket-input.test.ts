@@ -1,4 +1,4 @@
-// carries: packages/ui/src/session/ticket-input.ts, packages/contract/src/liaison-letter.ts, packages/session/src/supervise/contract.ts, packages/session/src/exit-cause.ts, packages/session/src/service/turns.ts, packages/execution/src/tools/start.ts, packages/workflow/src/engine/start.ts, packages/execution/src/guard/index.ts, packages/workflow/src/engine/guard.ts, packages/execution/src/station/ticket-mail.ts, apps/station/src/services.ts
+// carries: packages/ui/src/session/ticket-input.ts, packages/contract/src/liaison-letter.ts, packages/session/src/supervise/contract.ts, packages/session/src/exit-cause.ts, packages/session/src/service/turns.ts, packages/execution/src/tools/start.ts, packages/workflow/src/engine/start.ts, packages/execution/src/guard/index.ts, packages/workflow/src/engine/guard.ts, packages/execution/src/station/ticket-mail.ts, packages/execution/src/station/step-events.ts
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
@@ -126,7 +126,7 @@ test('every reason the host ends a step with reads in Chinese', () => {
     ...written('packages/workflow/src/engine/guard.ts', /cause: '([^']+)'/g),
     ...written('packages/workflow/src/engine/script.ts', /cause: '([^']+)'/g, /stopJob\(job, '([^']+)'\)/g),
     ...written('packages/execution/src/station/ticket-mail.ts', /\.ended\([^']*'([^']+)'\)/g),
-    ...written('apps/station/src/services.ts', /cause \?\? '([^']+)'/g),
+    ...written('packages/execution/src/station/step-events.ts', /cause \?\? '([^']+)'/g),
     'step.overtime', 'step.stalled', 'exit_0',
   ]);
   assert.ok(causes.size >= 18);

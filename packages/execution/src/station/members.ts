@@ -1,8 +1,9 @@
 import { canonicalAgentAddress, parseAddress, type QuotaWait, type RunMembers } from '@polyforge/contract';
-import type { DirectoryButler, DirectoryContribution, DirectoryExecution, DirectoryMemberFile, LocalAddress, MemberMailboxPort } from '@polyforge/messaging';
+import { butlerAddress, type DirectoryButler, type DirectoryContribution, type DirectoryExecution, type DirectoryMemberFile, type LocalAddress, type MemberMailboxPort } from '@polyforge/messaging';
 import type { butlerSession } from '@polyforge/workflow/host';
-import type { FixedPlace, Members, Run, SessionPlace } from '../index.ts';
+import { returnedToDraft, type FixedPlace, type Members, type Run, type SessionPlace } from '../index.ts';
 import type { Link } from './connect.ts';
+import type { Connected } from './ticket-mail.ts';
 
 function fixedIdOf(value: string): string | undefined {
   const parsed = parseAddress(value);
@@ -99,4 +100,21 @@ export function ticketMembers({ c, station, guard, projects, workspace }: Link) 
     return (guard.placeOfSession(id) ?? guard.placeOfFixed(id))?.project;
   }
   return { mailbox, quotaOf, quotaWait, directory, projectOf };
+}
+
+export function officeButler(
+  hubs: ReadonlyMap<string, Connected>,
+  profile: string,
+  wi: string,
+): LocalAddress | 'ended' | undefined {
+  const connection = hubs.get(profile);
+  if (!connection) return undefined;
+  const run = connection.guard.list().find(row => row.wi === wi);
+  if (connection.claims?.sessionID(wi) === undefined) return run?.status === 'done' ? 'ended' : undefined;
+  if (!run || returnedToDraft(run)) {
+    const project = connection.claims.projectOf?.(wi);
+    return project === undefined ? undefined : butlerAddress({ hub: profile, project });
+  }
+  const { butler } = connection.guard.members(wi);
+  return run.status === 'done' || run.status === 'fail' ? 'ended' : butler ? `session:${butler}` : undefined;
 }

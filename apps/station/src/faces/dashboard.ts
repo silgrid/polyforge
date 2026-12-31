@@ -1,6 +1,6 @@
 import { RunsScope, validWorkItem, type TasksReply } from '@polyforge/contract';
 import { settled, type Pf } from '@polyforge/contract/host';
-import { dashboardTicketTrail, dashboardWork, runPlaceOf, waitingTickets, type DashboardWorkSource } from '@polyforge/execution';
+import { dashboardTicketTrail, dashboardWork, mergeTasks, runPlaceOf, waitingTickets, type DashboardWorkSource } from '@polyforge/execution';
 import { readRegistry, type DefaultHub } from '@polyforge/hub/host';
 import { createTeamLinks, dashboardLinks } from '@polyforge/messaging/host';
 import {
@@ -86,23 +86,6 @@ function parseUsageBoundaries(query: URLSearchParams): number[] {
     throw new HttpError(400, `at 须为 2 到 ${maxUsageBoundaries} 个严格递增的毫秒时间戳。`);
   }
   return boundaries;
-}
-
-function mergeTasks(workflow: TasksReply, timers: TasksReply): TasksReply {
-  const before = { ...workflow.before };
-  for (const [project, counts] of Object.entries(timers.before)) {
-    const other = before[project];
-    before[project] = {
-      runs: counts.runs + (other?.runs ?? 0),
-      done: counts.done + (other?.done ?? 0),
-    };
-  }
-  return {
-    ...timers,
-    runs: [...workflow.runs, ...timers.runs].sort((a, b) => b.at - a.at || b.id.localeCompare(a.id)),
-    recent: { ...workflow.recent, ...timers.recent },
-    before,
-  };
 }
 
 export function dashboardPages({

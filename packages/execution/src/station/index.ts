@@ -1,5 +1,5 @@
 export * from './connect.ts';
-export { directoryButler, directoryExecution, memberMailboxPort } from './members.ts';
+export { directoryButler, directoryExecution, memberMailboxPort, officeButler } from './members.ts';
 export { butlerPick } from './butler-pick.ts';
 export { localRunFacts, ownerPaused, unmappedReason } from './card-facts.ts';
 export * from './laneclaim.ts';
@@ -14,5 +14,6 @@ export * from './watch.ts';
 export * from './routes.ts';
 export * from './filing.ts';
 export * from './letters.ts';
+export { forwardSessionEvent } from './step-events.ts';
 export * from './step-settings.ts';
 export * from './owner-answers.ts';
