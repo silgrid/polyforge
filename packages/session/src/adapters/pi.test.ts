@@ -840,3 +840,32 @@ test("the list of agents goes between the rules and the agent's prompt", { timeo
   const step = await readFile(`${binary}.txt`, 'utf8');
   assert.ok(step.includes('--session-id') && !step.includes('`coder`'));
 });
+
+test('a Pi turn ending with stopReason length records a truncation notice and marks settlement truncated', { timeout: 5_000 }, async t => {
+  const { events, exit, input } = await fixture(t);
+  const runtime = await pi.start(input);
+  later(t, () => runtime.close());
+  const runTurn = async (text: string) => {
+    const from = events.length;
+    await runtime.prompt(text);
+    const deadline = Date.now() + 3000;
+    while (!events.slice(from).some(event => event.type === 'prompt_done')) {
+      if (Date.now() > deadline) assert.fail(`turn ${text} did not settle`);
+      await setImmediate();
+    }
+    return events.slice(from);
+  };
+  const cut = await runTurn('truncated');
+  assert.deepEqual(cut.filter(event => event.type === 'prompt_error'), []);
+  const notices = cut.filter(event => event.type === 'message_end').map(event => projectNotice(event.message)).filter(Boolean);
+  assert.deepEqual(notices, [{ role: 'notice', source: 'error', content: [{ type: 'text', text: '没做完：输出到上限被截断。说一声「继续」就接着做。' }] }]);
+  assert.equal(cut.find(event => event.type === 'agent_settled')?.truncated, true);
+  assert.equal(cut.find(event => event.type === 'prompt_done')?.truncated, true);
+
+  const recovered = await runTurn('truncated then done');
+  assert.deepEqual(recovered.filter(event => event.type === 'message_end').map(event => projectNotice(event.message)).filter(Boolean), []);
+  assert.equal(recovered.find(event => event.type === 'agent_settled')?.truncated, undefined);
+  assert.equal(recovered.find(event => event.type === 'prompt_done')?.truncated, undefined);
+  runtime.close();
+  assert.equal(await exit, undefined);
+});

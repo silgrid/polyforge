@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setImmediate } from 'node:timers/promises';
@@ -18,6 +18,7 @@ type FakeOptions = {
   abortSilent?: boolean;
   abortGate?: Promise<void>;
   quiet?: boolean;
+  truncated?: boolean;
 };
 
 function fakeRuntime(t: TestContext, options: FakeOptions = {}) {
@@ -37,7 +38,9 @@ function fakeRuntime(t: TestContext, options: FakeOptions = {}) {
           input.onEvent({ type: 'agent_start' });
           input.onEvent({ type: 'message_end', message: { role: 'user', content: [{ type: 'text', text }] } });
           if (options.failText === text) throw new Error('write failed');
-          if (!options.quiet) queueMicrotask(() => { if (!closed) input.onEvent(markTurn({ type: 'prompt_done' }, token)); });
+          if (!options.quiet) queueMicrotask(() => {
+            if (!closed) input.onEvent(markTurn({ type: 'prompt_done', ...(options.truncated ? { truncated: true } : {}) }, token));
+          });
         },
         async abort() {
           if (options.abortGate) await options.abortGate;
@@ -272,4 +275,28 @@ test('a delayed abort ack and early normal terminal settle a boundary aborted on
     assert.equal(settled[0]!.aborted, true);
     assert.equal(events.filter(kind => kind === 'step.ended').length, 1);
   }
+});
+
+test('a continuable step truncated at the output limit with no next input records how failed alongside output_truncated', { timeout }, async t => {
+  const fake = fakeRuntime(t, { truncated: true });
+  const state = mkdtempSync(join(tmpdir(), 'boundary-truncated-'));
+  t.after(() => rmSync(state, { recursive: true, force: true }));
+  const ended: Record<string, unknown>[] = [];
+  const service = sessions({
+    state,
+    workspace: state,
+    adapters: { pi: fake.adapter, claude: fake.adapter },
+    publish: (_topic, kind, data) => { if (kind === 'step.ended') ended.push(data); },
+    takeNextForDispatch: async () => undefined,
+  });
+  const { id } = await service.start(principal, { harness: 'pi', cwd: state, profile });
+  t.after(() => service.stop(principal, { id }));
+  await service.turn(principal, { id, text: 'brief', dispatch: 'wi/demo/fix', source: 'workflow-system' });
+  assert.equal(ended.length, 1);
+  assert.equal(ended[0]!.cause, 'output_truncated');
+  const turnDir = join(state, 'turns');
+  const files = readdirSync(turnDir).filter(name => name.endsWith('.jsonl'));
+  const rows = files.flatMap(name => readFileSync(join(turnDir, name), 'utf8').trim().split('\n').map(line => JSON.parse(line) as { how?: string }));
+  const endRow = rows.findLast(row => 'how' in row);
+  assert.equal(endRow?.how, 'failed');
 });

@@ -168,3 +168,14 @@ test('without the files its calls stay in the conversation and its card ends wit
   assert.deepEqual([card('call_1').status, card('call_1').agentId], ['completed', undefined]);
   assert.equal(tasks().size, 0);
 });
+
+test('a turn truncated at max_tokens stops sub-agents still running and leaves reported ones completed', opts, async t => {
+  const { play, idle, card, tasks, events } = await world(t);
+  await play(['spawn', 'call_1', 'Done', a], ['spawn', 'call_2', 'Busy', b], ['run', b, 'x', 'sleep 60'],
+    ['letter', a, 'Finished.'], ['wait', 1200], ['stopReason', 'max_tokens']);
+  await idle();
+  assert.partialDeepStrictEqual(card('call_1'), { status: 'completed', result: 'Finished.' });
+  assert.partialDeepStrictEqual(card('call_2'), { status: 'stopped', toolCount: 1 });
+  assert.deepEqual([...tasks().values()], [['Done', 'completed'], ['Busy', 'stopped']]);
+  assert.equal(events.findLast(event => event.type === 'agent_settled')?.truncated, true);
+});
