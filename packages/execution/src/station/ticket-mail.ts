@@ -3,7 +3,7 @@ import type { AihubClient } from '@polyforge/hub';
 import { errorText, PfError } from '@polyforge/kernel';
 import { deliveryText, formalOwner, sameDispatch, sessionIDOf, type DirectoryContribution, type LocalAddress, type MailboxPorts,
   type MailDispatch, type MemberMailboxPort, type Message, type Project, type createMailbox } from '@polyforge/messaging';
-import { isInternalSession, isTryout, type Session, type Sessions, type TurnLimits } from '@polyforge/session/host';
+import { isTryout, type Session, type Sessions, type TurnLimits } from '@polyforge/session/host';
 import type { SessionClaims } from '@polyforge/workitem';
 import { type Guard as RunGuard, type butlerSession, type speaking } from '@polyforge/workflow/host';
 import type { Guard, Run, runTools } from '../index.ts';
@@ -435,11 +435,7 @@ export function ticketMail({
       const session = service().store.sessions.get(id);
       if (!session) return failedMail('session-not-found');
       if (session.archived) return failedMail('session-archived');
-      if (isInternalSession(session)) {
-        const sender = sessionIDOf(String(message.from));
-        const fromOwnChild = sender !== undefined && service().store.sessions.get(sender)?.startedBy === id;
-        if (isTryout(session) || !fromOwnChild) return failedMail('session-internal');
-      }
+      if (isTryout(session)) return failedMail('session-internal');
       const workspace = session.dispatch === 'step' ? 'active' : workspaceState(session.cwd);
       if (workspace !== 'active') return failedMail(`workspace-${workspace}`);
       if (session.dispatch === 'step') return admitStepMail({ id, session, message, formal, onBoundary });
