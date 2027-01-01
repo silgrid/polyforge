@@ -326,7 +326,7 @@ test('picking nodes and edges verifies exact lit counts, own-session dispatches,
 
 test('jumping from overview cooperation graph focuses the clicked node on links page', async ({ page }) => {
   await openLinks(page, { tab: 'overview' });
-  const miniGraph = card(page, '谁在和谁配合');
+  const miniGraph = card(page, '协作关系');
   await miniGraph.locator('svg[data-graph] .graph-node').filter({ hasText: '商城改版' }).click();
   await expect(nav(page).getByRole('button', { name: /^协作/ })).toHaveAttribute('aria-current', 'page');
   const side = card(page, '协作关系').locator('.graph-side');

@@ -57,7 +57,7 @@ for (const [theme, label] of lookThemes) {
   test(`chart, bar, graph and heatmap text meets 4.5 contrast in ${label}`, async ({ page }) => {
     await openThemedDashboard(page, theme);
 
-    await expectReadable(card(page, '谁在和谁配合').locator('svg.graph-plot'), `${label} 总览关系图`, 4);
+    await expectReadable(card(page, '协作关系').locator('svg.graph-plot'), `${label} 总览关系图`, 4);
     await expectReadable(card(page, '每天完成').locator('svg.dash-plot'), `${label} 总览每天完成`, 4);
     await expectReadable(card(page, '今天同时运行数').locator('svg.dash-plot'), `${label} 总览同时运行`, 3);
 

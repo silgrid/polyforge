@@ -167,7 +167,7 @@ function CooperationCard({ page, model }: CardCtx) {
     <button type="button" className="go" onClick={() => onNavigate('links', { scope: 'mine' })}>全部<ChevronRight /></button>
   </>;
   const note = page.reads.links.value ? `今天 ${model.todayStartCount} 次，${model.runningCount} 个运行中` : undefined;
-  return <Tile cols={8} title="谁在和谁配合" note={note} side={side}>
+  return <Tile cols={8} title="协作关系" note={note} side={side}>
     <SliceBody slice={page.reads.links} what="协作数据">
       <RelationGraph
         data={model.todayGraph}

@@ -20,7 +20,7 @@ const workspaces = [
 ];
 
 const ALL_PAGES = [
-  { id: 'overview', label: '总览', ready: '谁在和谁配合' },
+  { id: 'overview', label: '总览', ready: '协作关系' },
   { id: 'tickets', label: '工单', ready: '工单都在哪一步' },
   { id: 'tasks', label: '任务', ready: '工作流和定时器' },
   { id: 'agents', label: '智能体', ready: '今天' },

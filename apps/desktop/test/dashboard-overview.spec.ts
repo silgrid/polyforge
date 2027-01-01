@@ -301,7 +301,7 @@ test('shows 不含某 AIHub on partial outage, — on total outage or local erro
   await rail(page).getByRole('button', { name: '大盘', exact: true }).click();
   await expect(figures(page).locator('.ov-figure').nth(2).locator('strong')).toHaveText('—');
   await expect(figures(page).locator('.ov-figure').nth(2)).toContainText('读取失败');
-  await expect(board(page).locator('section[aria-label="谁在和谁配合"]')).toContainText('重试');
+  await expect(board(page).locator('section[aria-label="协作关系"]')).toContainText('重试');
   await expect(board(page).locator('section[aria-label="每天完成"]')).toContainText('重试');
   await expect(board(page).locator('section[aria-label="今天同时运行数"]')).toContainText('重试');
 });
@@ -328,7 +328,7 @@ test('outgoing links follow navigation conventions: timer alert clears project t
   await expect(scopeGroup.getByRole('button', { name: '我的', exact: true })).toHaveAttribute('aria-pressed', 'true');
 
   await nav.getByRole('button', { name: /^总览/ }).click();
-  await board(page).locator('section[aria-label="谁在和谁配合"] .graph-node').first().click();
+  await board(page).locator('section[aria-label="协作关系"] .graph-node').first().click();
   await expect(nav.getByRole('button', { name: /^协作/ })).toHaveAttribute('aria-current', 'page');
   await expect(scopeGroup.getByRole('button', { name: '我的', exact: true })).toHaveAttribute('aria-pressed', 'true');
 });

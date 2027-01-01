@@ -706,7 +706,7 @@ horizontally scrollable bar at the top on phones) switches between seven pages:
   already started and not yet closed, including both doing and waiting tickets),
   agent runs, and 「等你的」 (live count of pending questions and sessions
   awaiting your reply, with no history). Cards below show today's
-  「谁在和谁配合」 graph and running sessions, 「等你的」 (answer questions
+  「协作关系」 graph and running sessions, 「等你的」 (answer questions
   in place), daily/hourly completed tickets and tasks, 「今天同时运行数」,
   and the 「手上的工单」 list.
 - **工单**: status breakdown (「已完成」「进行中」「待处理」「排队中」 — here 「进行中」
