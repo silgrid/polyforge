@@ -53,7 +53,6 @@ export function ticketViews({ c, station, guard, claims, manual, starts, project
     const mapped = c.plan().projects();
     const questionRows = await mailbox.for({ kind: 'user' }, { hub, project: mapped[0] ?? '' }).inbox('owner', { unread: true });
     const questions = [...new Set(questionRows.flatMap(m => m.hub === hub && m.project !== undefined && m.ref?.wi ? [m.ref.wi] : []))];
-    const frozen = claims.frozenLanes();
     return {
       runs: guard.list().map(run => localRunFacts(run, guard.ledger(run.wi), {
         claimed: claims.sessionID(run.wi) !== undefined,
@@ -69,7 +68,6 @@ export function ticketViews({ c, station, guard, claims, manual, starts, project
         ...(claims.sessionID(row.wi) !== undefined ? { claimed: true } : {}),
       })),
       questions,
-      ...(frozen.length ? { frozenLanes: frozen } : {}),
       queues: mapped.map(project => {
         const row = projects.rows.get(project), closed = projects.unread.get(project)?.reason ?? (row ? undefined : starts.refusal(project));
         return { project, ...(closed && { closed }), ...row?.driver.queue() };

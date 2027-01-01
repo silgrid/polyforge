@@ -155,6 +155,12 @@ test('an unstarted ticket bound to a removed workflow says so before running, ev
   const active = W({}, { missingWorkflow: true });
   assert.deepEqual(deriveCardStatus(active), { status: 'running', group: 'running' });
   assert.deepEqual(deriveWorkItemState(active), { status: 'running' });
+  for (const terminal of ['canceled', 'done', 'failed'] as const) {
+    assert.equal(deriveCardStatus({ aiStatus: terminal, missingWorkflow: true }), undefined, terminal);
+    assert.deepEqual(deriveWorkItemState({ aiStatus: terminal, missingWorkflow: true }), { status: terminal });
+  }
+  assert.deepEqual(deriveCardStatus({ aiStatus: 'parked', missingWorkflow: true }), { status: 'parked', group: 'waiting' });
+  assert.deepEqual(deriveWorkItemState({ aiStatus: 'parked', missingWorkflow: true }), { status: 'parked' });
 });
 test('hostLaneNames keeps broken local workflows, excludes registry entries, and distinguishes read failures', () => {
   const names = hostLaneNames([

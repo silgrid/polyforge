@@ -3488,5 +3488,5 @@ test('绑着已去掉的工作流、还没开跑的票在详情里写清原因�
   await page.goto(url);
   await list(page).getByRole('button', { name: /#291/ }).click();
   await box.getByRole('button', { name: '在会话里聊' }).click();
-  await expect(page.getByRole('status', { name: '新会话' })).toContainText('子票还没开工就改绑，已经开工的改不了，子票做完后直接关掉它');
+  await expect(page.getByRole('status', { name: '新会话' })).toContainText('子票还没开工就改绑，已经开工的改不了，子票做完后取消它（pf cancel polyforge#291）');
 });

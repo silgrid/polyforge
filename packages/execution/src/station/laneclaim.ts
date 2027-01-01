@@ -167,9 +167,5 @@ export function laneClaims(options: LaneClaimOptions) {
   function pending() {
     return existsSync(journal) ? readdirSync(journal).filter(id => !id.startsWith('.') && !existsSync(join(root, id, 'run.json'))) : [];
   }
-  function frozenLanes() {
-    if (!existsSync(root)) return [];
-    return readdirSync(root).filter(id => !id.startsWith('.') && existsSync(join(root, id, 'lane', 'LANE.md')));
-  }
-  return { prepare, submit, adopt: staged.adopt, claim, snapshot, pin, intact, sessionID, projectOf, forget, pending, frozenLanes };
+  return { prepare, submit, adopt: staged.adopt, claim, snapshot, pin, intact, sessionID, projectOf, forget, pending };
 }

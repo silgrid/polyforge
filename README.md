@@ -73,8 +73,9 @@ The three pillars, in features:
   station and its engine alive, a crash behaves exactly like a shutdown,
   and the run resumes where it stopped.
 - **Tiered verification** — a lane's verification step runs the tier it
-  declares (`develop` runs the light tier in the daemon; a custom
-  integration lane or `pf step plan --tier full` runs the full tier). An
+  declares (`develop` runs the light tier in the daemon; for full-tier
+  checks, `pf step plan --tier full` lists the planned commands and a
+  step or custom integration lane runs each with `pf step run`). An
   e2e suite declares what it covers in a header comment
   (`// carries: components/Panel*`), and the light tier runs the suites
   whose declaration the change hits

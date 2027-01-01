@@ -64,9 +64,7 @@ export function cardFactsFor(
     ...(run.quota ? { quota: run.quota } : {}),
     ...(run.butler ? { butler: run.butler } : {}),
   };
-  const reclaim = Boolean(
-    item.lanePinned || run || submitted?.claimed || facts.frozenLanes?.includes(item.id),
-  );
+  const reclaim = Boolean(item.lanePinned || run || submitted?.claimed);
   const missingWorkflow = !reclaim && isMissingHostLane(item.bundle_name, lanes);
   return {
     aiStatus: item.status,

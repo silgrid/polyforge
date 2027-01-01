@@ -27,7 +27,7 @@ import { butlerPages } from '../../src/faces/butler.ts';
 import { projectSettingsPages } from '../../src/faces/project-settings.ts';
 import type { Identity } from '@polyforge/contract/host';
 import { configFile, type ConfigFile } from '@polyforge/settings';
-import { emptyLocalCardFacts } from '@polyforge/contract';
+import { emptyLocalCardFacts, missingWorkflowReason } from '@polyforge/contract';
 import { butlerAddress } from '@polyforge/messaging';
 import { workflow } from '@polyforge/workflow/host';
 import { letGo } from './let-go.ts';
@@ -138,7 +138,9 @@ async function cardItems(t: Parameters<typeof serveItems>[0], w: World) {
   const pf = assembleCalls({ engine: () => w.engine.router, configPath: join(w.dir, 'conf', 'config.toml'),
     env: { HOME: home, XDG_CONFIG_HOME: join(home, '.config'), XDG_DATA_HOME: join(home, '.local/share'), PATH: process.env.PATH ?? '/usr/bin:/bin' } });
   const { scope } = stubScope([{ workspace: ws, profile: 'default', project: 'p' }]);
-  const items = await serveItems(t, pf, ws, scope, { jobsShareMs: 0, localCards: profile => w.services.hubs.get(profile)?.cardFacts?.() ?? emptyLocalCardFacts() });
+  const items = await serveItems(t, pf, ws, scope, { jobsShareMs: 0,
+    localCards: profile => w.services.hubs.get(profile)?.cardFacts?.() ?? emptyLocalCardFacts(),
+    listLanes: () => (w.services.hub('default') as Connection).lanes.list() });
   return { ws, items };
 }
 async function dispose(w: World): Promise<void> {
@@ -1057,7 +1059,9 @@ test('a successful push clears an earlier push failure reason on a completed run
   const pf = assembleCalls({ engine: () => w.engine.router, configPath: join(w.dir, 'conf', 'config.toml'),
     env: { HOME: home, XDG_CONFIG_HOME: join(home, '.config'), XDG_DATA_HOME: join(home, '.local/share'), PATH: process.env.PATH ?? '/usr/bin:/bin' } });
   const { scope } = stubScope([{ workspace: ws, profile: 'default', project: 'p' }]);
-  const items = await serveItems(t, pf, ws, scope, { jobsShareMs: 0, localCards: profile => w.services.hubs.get(profile)?.cardFacts?.() ?? emptyLocalCardFacts() });
+  const items = await serveItems(t, pf, ws, scope, { jobsShareMs: 0,
+    localCards: profile => w.services.hubs.get(profile)?.cardFacts?.() ?? emptyLocalCardFacts(),
+    listLanes: () => (w.services.hub('default') as Connection).lanes.list() });
   const card = (await items.raw('/api/polyforge/cards')).body.cards.find((entry: any) => entry.wi === 'wi_clear');
   assert.equal(card.status, 'wrapping');
   assert.equal(card.reason, undefined);
@@ -1338,13 +1342,14 @@ test('a ticket butler files only its project’s draft with the butler source', 
 });
 
 test('a ticket previously claimed on a removed workflow that returns to ready with its frozen lane stays startable and reopens', T, async t => {
-  const hub = await ticketHub(t, ['wi_reclaim']);
+  const hub = await ticketHub(t, ['wi_reclaim', 'wi_unclaimed']);
   const { w, c, card, opened } = await ticketWorld(t, hub);
   const customLane = join(w.dir, 'data', 'custom-workflows', 'gone');
   await mkdir(join(customLane, 'steps'), { recursive: true });
   await writeFile(join(customLane, 'LANE.md'), '---\nformat: 1\nlane: gone\nsummary: retired\nacceptance: none\nsteps:\n  - id: work\n    run: session\n    brief: steps/work.md\n---\nwork\n');
   await writeFile(join(customLane, 'steps', 'work.md'), 'work\n');
   hub.tickets.wi_reclaim.bundle_name = 'gone';
+  hub.tickets.wi_unclaimed.bundle_name = 'gone';
   const orig = await c.submit('wi_reclaim');
   assert.equal(orig.accepted, true);
   await opened('wi_reclaim');
@@ -1355,8 +1360,9 @@ test('a ticket previously claimed on a removed workflow that returns to ready wi
   await rm(customLane, { recursive: true, force: true });
   hub.tickets.wi_reclaim.status = 'ready';
   hub.tickets.wi_reclaim.lane_pin = pin;
-  assert.ok((await c.cardFacts()).frozenLanes?.includes('wi_reclaim'));
-  assert.equal((await card('wi_reclaim')).status, 'ready');
+  const reclaimCard = await card('wi_reclaim');
+  assert.deepEqual([reclaimCard.status, reclaimCard.reason], ['ready', undefined]);
+  assert.equal((await card('wi_unclaimed')).reason, missingWorkflowReason);
   await c.submit('wi_reclaim');
   await opened('wi_reclaim');
   assert.equal(c.guard.get('wi_reclaim').status, 'active');

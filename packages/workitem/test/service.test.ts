@@ -111,11 +111,12 @@ test('detail and queue cards mark unclaimed tickets whose workflow is missing, w
     ...row, id: 'wi_pin', slug: 'one#13', status: 'ready', bundle_name: 'epic',
     lane_pin: { source: 'factory', name: 'epic', version: 1, hash: 'a'.repeat(64) }, created_at: '2026-01-01T00:00:00Z',
   };
-  const readyFrozen = { ...row, id: 'wi_frozen', slug: 'one#14', status: 'ready', bundle_name: 'epic', created_at: '2026-01-01T00:00:00Z' };
+  const readyReturned = { ...row, id: 'wi_returned', slug: 'one#14', status: 'ready', bundle_name: 'epic', created_at: '2026-01-01T00:00:00Z' };
+  const readyClaimed = { ...row, id: 'wi_claimed', slug: 'one#16', status: 'ready', bundle_name: 'epic', created_at: '2026-01-01T00:00:00Z' };
   const readyBroken = { ...row, id: 'wi_broken', slug: 'one#15', status: 'ready', bundle_name: 'broken', created_at: '2026-01-01T00:00:00Z' };
   const readyOk = { ...row, id: 'wi_dev', slug: 'one#10', status: 'ready', bundle_name: 'develop', created_at: '2026-01-01T00:00:00Z' };
   const readySession = { ...row, id: 'wi_ses', slug: 'one#11', status: 'ready', bundle_name: 'session', created_at: '2026-01-01T00:00:00Z' };
-  const all = [readyRemoved, readyQueuedRemoved, readyPinned, readyFrozen, readyBroken, readyOk, readySession];
+  const all = [readyRemoved, readyQueuedRemoved, readyPinned, readyReturned, readyClaimed, readyBroken, readyOk, readySession];
   const read = work({
     listLanes: async () => [
       { name: 'develop', source: 'factory' },
@@ -123,9 +124,12 @@ test('detail and queue cards mark unclaimed tickets whose workflow is missing, w
       { name: 'epic', source: 'registry' },
     ],
     localCards: () => ({
-      runs: [], manual: [], questions: [],
-      submitted: [{ wi: 'wi_qold', project: 'one', slug: 'one#12', waiting: true }],
-      frozenLanes: ['wi_frozen'],
+      runs: [{ wi: 'wi_returned', project: 'one', status: 'needs_owner', awaiting: 'owner', returnedToDraft: true, claimed: false, ownerPaused: false }],
+      manual: [], questions: [],
+      submitted: [
+        { wi: 'wi_qold', project: 'one', slug: 'one#12', waiting: true },
+        { wi: 'wi_claimed', project: 'one', slug: 'one#16', waiting: true, claimed: true },
+      ],
     }),
     show: async (_, ref) => all.find(item => item.id === ref),
     notes: async () => ({ notes: [] }),
@@ -141,7 +145,8 @@ test('detail and queue cards mark unclaimed tickets whose workflow is missing, w
     ['ready', missingWorkflowReason],
   );
   assert.notEqual((await detail('wi_pin')).displayReason, missingWorkflowReason);
-  assert.notEqual((await detail('wi_frozen')).displayReason, missingWorkflowReason);
+  assert.notEqual((await detail('wi_returned')).displayReason, missingWorkflowReason);
+  assert.equal((await detail('wi_claimed')).displayStatus, 'queued');
   assert.notEqual((await detail('wi_broken')).displayReason, missingWorkflowReason);
   assert.notEqual((await detail('wi_dev')).displayReason, missingWorkflowReason);
   assert.equal((await detail('wi_ses')).displayReason, '在会话里直接做，说一声就开始');
@@ -151,7 +156,8 @@ test('detail and queue cards mark unclaimed tickets whose workflow is missing, w
   const byId = (id: string) => cards.find(card => card.wi === id);
   assert.equal(byId('wi_old')?.reason, missingWorkflowReason);
   assert.deepEqual([byId('wi_qold')?.status, byId('wi_qold')?.reason, byId('wi_qold')?.retry], ['ready', missingWorkflowReason, undefined]);
-  assert.notEqual(byId('wi_frozen')?.reason, missingWorkflowReason);
+  assert.notEqual(byId('wi_returned')?.reason, missingWorkflowReason);
+  assert.equal(byId('wi_claimed')?.status, 'queued');
   assert.notEqual(byId('wi_broken')?.reason, missingWorkflowReason);
 
   const failingRead = work({

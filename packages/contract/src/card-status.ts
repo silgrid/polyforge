@@ -62,7 +62,6 @@ export type LocalCardFacts = {
   runs: LocalRunFacts[]; manual: LocalManualFacts[]; submitted: LocalSubmittedFacts[];
   questions: string[];
   queues?: LocalQueueFacts[];
-  frozenLanes?: string[];
 };
 export const emptyLocalCardFacts = (): LocalCardFacts => ({ runs: [], manual: [], submitted: [], questions: [] });
 export type CardStatusFacts = {
@@ -122,7 +121,9 @@ export function deriveCardStatus(facts: CardStatusFacts): CardState | undefined 
   }
   if (facts.manualState === 'executing') return { status: 'running', group: 'running' };
   if (facts.manualState === 'paused') return { status: 'paused', group: 'running' };
-  if (facts.missingWorkflow && !facts.submitted?.claimed) {
+  const unstarted = facts.ready !== undefined || facts.aiStatus === 'draft'
+    || facts.aiStatus === 'needs_owner' || facts.aiStatus === 'ready';
+  if (facts.missingWorkflow && unstarted && !facts.submitted?.claimed) {
     const status = facts.aiStatus === 'needs_owner' ? 'awaiting_analysis'
       : facts.aiStatus === 'draft' ? 'draft' : 'ready';
     return { status, group: 'queue', reason: missingWorkflowReason };
