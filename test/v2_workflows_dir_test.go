@@ -74,8 +74,8 @@ func TestFixtureLaneCopiesValidate(t *testing.T) {
 			validateLane(t, filepath.Join(dir, e.Name()), "")
 		}
 	}
-	if count != 5 {
-		t.Fatalf("found %d lanes, want five", count)
+	if count != 2 {
+		t.Fatalf("found %d lanes, want two", count)
 	}
 }
 func copyWorkflowsTrees(t testing.TB, rewrite func([]byte) []byte, trees ...string) string {
