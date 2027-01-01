@@ -110,21 +110,32 @@ test('a run is read where its owner keeps it, not under the root', async t => {
   await e.die();
 });
 
-test('a run resolves command cwd and display label only through caller hooks', async t => {
+test('a run without repositories need not say so', async t => {
+  const on = stage(t), e = engine(on), butler = { kind: 'butler' } as const;
+  await e.guard.open(id, { project, header }, {});
+  await e.dispatch('write');
+  const shown = await e.call(butler, '/run/show', { wi: id }) as { step: string; heads?: object };
+  assert.deepEqual([shown.step, shown.heads], ['write', undefined]);
+  await assert.rejects(e.call({ kind: 'step', wi: id, session: 's1' }, '/step/run', { phase: 'begin', argv: ['wc'], repo: 'none' }), /Unknown repository: none/);
+  await e.counts(1);
+  await e.handoff('write', 'done', 'Written.');
+  await e.call(butler, '/run/check', { wi: id, step: 'write' });
+  await assert.rejects(e.decide('done', 'try'), /wc 没通过（退出码 1/);
+  await e.die();
+});
+
+test('a run resolves command cwd and display label through caller hooks', async t => {
   const on = stage(t);
   const e = engine(on, {
-    place: (run, input) => {
+    place: (_run, input) => {
       if (!input.repo) return undefined;
       if (input.repo !== 'docs') throw new Error(`Unknown target: ${input.repo}`);
       return join(on.dir, 'docs');
     },
     label: run => `${run.wi}-custom`,
   });
-  const butler = { kind: 'butler' } as const;
   await e.guard.open(id, { project, header }, {});
   await e.dispatch('write');
-  const shown = await e.call(butler, '/run/show', { wi: id }) as { step: string; heads?: object };
-  assert.deepEqual([shown.step, shown.heads], ['write', undefined]);
   await assert.rejects(
     e.call({ kind: 'step', wi: id, session: 's1' }, '/step/run', { phase: 'begin', argv: ['wc'], repo: 'none' }),
     /Unknown target: none/,
@@ -133,10 +144,6 @@ test('a run resolves command cwd and display label only through caller hooks', a
   assert.equal(placed.cwd, join(on.dir, 'docs'));
   assert.equal(e.guard.slots.gate.snapshot().held[0]?.who, `${id}-custom write`);
   await e.call({ kind: 'step', wi: id, session: 's1' }, '/step/run', { phase: 'end', id: placed.id, exit: 0 });
-  await e.counts(1);
-  await e.handoff('write', 'done', 'Written.');
-  await e.call(butler, '/run/check', { wi: id, step: 'write' });
-  await assert.rejects(e.decide('done', 'try'), /wc 没通过（退出码 1/);
   await e.die();
 });
 

@@ -221,12 +221,7 @@
   font-variant-numeric: tabular-nums;
 }
 
-.session-running-state:is([data-state='awaiting'], [data-state='stopped']) { color: var(--amber); }
-.session-running-state[data-state='failed'] { color: var(--red); }
-.session-running-state[data-state]:not([data-state='running']) { animation: none; }
-.session-running-part { margin: 2px 7px 3px; color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium); }
-.session-running + .session-running-part { margin-block-start: 6px; padding-block-start: 8px; border-block-start: var(--hair) solid var(--line); }
-.session-view .session-running-more { margin: 4px 7px 2px; }
+.session-running-state[data-state='awaiting'] { color: var(--amber); animation: none; }
 .session-tool-label > svg[data-harness] { flex: none; align-self: center; width: 15px; height: 15px; }
 :is(.session-tool-detail, .session-notice-toggle) svg[data-harness] { flex: none; width: 13px; height: 13px; }
 
@@ -241,8 +236,8 @@
 }
 
 @media (pointer: coarse) {
-  :is(.session-tool-detail, .session-running-more) { position: relative; }
-  :is(.session-tool-detail, .session-running-more)::after { content: ''; position: absolute; inset: -9px 0; }
+  .session-tool-detail { position: relative; }
+  .session-tool-detail::after { content: ''; position: absolute; inset: -9px 0; }
 }
 
 @media (max-width: 400px) {

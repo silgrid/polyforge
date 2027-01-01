@@ -1,7 +1,7 @@
 import { check as owed, checkKey, type CheckOutcome, type CheckRow, type LedgerEntry } from '@polyforge/workflow/host';
 import type { Run } from '../guard/index.ts';
 import { plan, type PlanCommand } from './plan.ts';
-import { auditEnabled, frozenLane, presentRepos, rowVersion, stampOf } from './snapshot.ts';
+import { auditEnabled, frozenLane, rowVersion, stampOf } from './snapshot.ts';
 
 export { checkKey, hasFile, isFresh, oweParts, owesOf } from '@polyforge/workflow/host';
 export type Planned = { commands: PlanCommand[]; deferred: unknown[]; unconfigured: string[] };
@@ -14,7 +14,7 @@ export function noChecksWhy(run: Run, unconfigured: string[]): string {
 
 export async function planFor(run: Run, dir: string, step: string, label: string): Promise<Planned | undefined> {
   const tier = /^plan-(fast|light|full)$/.exec(label)?.[1] as 'fast' | 'light' | 'full' | undefined;
-  return tier && plan(presentRepos(run.lane), dir, { tier }, auditEnabled(run, step));
+  return tier && plan(frozenLane(run.lane).repos, dir, { tier }, auditEnabled(run, step));
 }
 
 export async function ticketCheckOwe({ run, dir, step, name, selected, valid }: CheckRow): Promise<CheckOutcome | undefined> {

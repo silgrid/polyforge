@@ -90,7 +90,7 @@ test('clicking an agent opens its sessions to the right with 值守, 在跑, 最
   await expect(dash).toHaveAttribute('data-agent', 'watch');
 });
 
-test('inside the agent popover, ⋯ menu and rename work, Esc closes one layer at a time, and liaison hides publish and delete', async ({ page, request }) => {
+test('inside the agent popover, ⋯ menu and rename work, Esc closes one layer at a time, and liaison is excluded from the sidebar', async ({ page, request }) => {
   const now = Date.now();
   expect((await request.post('/__fixture/reset', {
     data: {
@@ -109,6 +109,9 @@ test('inside the agent popover, ⋯ menu and rename work, Esc closes one layer a
   })).ok()).toBe(true);
 
   await signIn(page);
+  await expect(rail(page).getByRole('button', { name: /智能体的会话都在这里/ })).toContainText('1');
+  await expect(rail(page).locator('[data-rail-agent="liaison"]')).toHaveCount(0);
+
   const reviewBtn = rail(page).locator('[data-rail-agent="review"]');
   await reviewBtn.click();
   const pop = page.getByRole('dialog', { name: '代码审查的会话' });
@@ -142,15 +145,28 @@ test('inside the agent popover, ⋯ menu and rename work, Esc closes one layer a
   await page.mouse.click(900, 400);
   await expect(pop).toHaveCount(0);
 
-  const liaisonBtn = rail(page).locator('[data-rail-agent="liaison"]');
-  await liaisonBtn.click();
-  const liaisonPop = page.getByRole('dialog', { name: '联络员的会话' });
-  await expect(liaisonPop).toBeVisible();
-  await liaisonPop.locator('.shell-session-item').first().hover();
-  await liaisonPop.locator('summary[aria-label="联络员 会话菜单"]').click();
-  const liaisonMenu = liaisonPop.getByRole('menu', { name: '联络员 会话菜单' });
-  await expect(liaisonMenu.getByRole('menuitem', { name: '公开给队友' })).toHaveCount(0);
-  await expect(liaisonMenu.getByRole('menuitemcheckbox', { name: '公开给队友' })).toHaveCount(0);
-  await expect(liaisonMenu.getByRole('menuitem', { name: '删除' })).toHaveCount(0);
-  await expect(liaisonMenu.getByRole('menuitem', { name: '归档' })).toBeVisible();
+  await rail(page).getByRole('button', { name: '筛选会话' }).click();
+  await rail(page).getByRole('textbox', { name: '筛选会话' }).fill('联络员');
+  await expect(rail(page).getByText('没有匹配的会话')).toBeVisible();
+});
+
+test('when only the liaison has a session, 智能体 shows zero count and the empty state', async ({ page, request }) => {
+  expect((await request.post('/__fixture/reset', {
+    data: {
+      empty: true,
+      backgrounds: [],
+      agents: [{ id: 'liaison', name: '联络员', builtin: true, onDuty: true, fixed: '固定' }],
+      sessions: [
+        { id: 'l-1', harness: 'pi', name: '联络员', cwd: '/fixture', agent: { id: 'liaison', name: '联络员' }, onDuty: true },
+      ],
+    },
+  })).ok()).toBe(true);
+
+  await signIn(page);
+  const toggle = rail(page).getByRole('button', { name: /智能体的会话都在这里/ });
+  await expect(toggle).toContainText('0');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await toggle.click();
+  await expect(rail(page).getByText('还没有智能体的会话。点工作空间的加号就能开一个。')).toBeVisible();
+  await expect(rail(page).locator('[data-rail-agent="liaison"]')).toHaveCount(0);
 });

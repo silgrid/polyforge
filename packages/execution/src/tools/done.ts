@@ -104,8 +104,14 @@ export function ticketOwes(options: ToolOptions): NonNullable<RunParts['owed']> 
 
 export function checkDone(options: ToolOptions, input: Parameters<typeof check>[2]) {
   return check(options, {
-    dir: wi => capsuleDir(options.root, wi), words: ticketWords, stamp: stampOf, rowVersion,
-    judge: ticketJudge, where: repoLabel, stale: staleHeads, owed: ticketOwes(options),
+    dir: wi => capsuleDir(options.root, wi),
+    words: ticketWords,
+    stamp: stampOf,
+    rowVersion,
+    judge: ticketJudge,
+    where: repoLabel,
+    stale: staleHeads,
+    owed: ticketOwes(options),
   }, input);
 }
 
@@ -117,9 +123,8 @@ export async function checkMerge(options: ToolOptions, run: Run, { step, repos, 
   const before = steps.slice(0, steps.findIndex(s => s.id === step));
   const keys = done.map(oweKey).filter(key => before.some(s => owesOf(s).includes(key)));
   const currentHeads = headsOf(facts.current);
-  const items = [
-    ...await laneItems({ judge: ticketJudge, rowVersion, where: repoLabel, stale: staleHeads, words: ticketWords }, facts, keys, before),
-    ...repos.map(name => proof(facts, name, [currentHeads[name]!.head], '要合入的提交')),
-  ];
+  const planned = await laneItems({ judge: ticketJudge, rowVersion, where: repoLabel, stale: staleHeads, words: ticketWords }, facts, keys, before);
+  const proofs = repos.map(name => proof(facts, name, [currentHeads[name]!.head], '要合入的提交'));
+  const items = [...planned, ...proofs];
   return settle(items, perOwner).waived;
 }

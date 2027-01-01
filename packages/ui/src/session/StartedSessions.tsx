@@ -2,7 +2,6 @@ import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useS
 import { harnessLabel } from '@polyforge/contract';
 import type { Connection, Message, Session, Transport } from '@polyforge/contract';
 import { hostBackground, onHostBackground } from '../kit/background-store.ts';
-import { formatDuration } from '../kit/format.ts';
 import { SafeSessionMarkdown, WorkRefs } from '../kit/SafeSessionMarkdown.tsx';
 import { SessionIcon } from '../kit/SessionIcon.tsx';
 import { call } from '../kit/transport.ts';
@@ -74,9 +73,9 @@ export function StartedDialogs({ transport, connectionKey: key, row: { id, title
     onAnswer={answer => call(transport, 'answer', { key, id, watch: request.watch, requestId: request.dialog.id, answer })} />);
 }
 
-export function StartedItem({ now, onOpen, ...work }: StartedWork & { now: number; onOpen: () => void }) {
-  const { row, state, since } = work, word = startedStates[state];
-  const time = state === 'awaiting' ? undefined : atWork(work) ? since !== undefined && elapsed(since, now) : row.age?.worked !== undefined && formatDuration(row.age.worked);
+export function StartedItem({ now, onOpen, row, state, since }: StartedWork & { now: number; onOpen: () => void }) {
+  const word = startedStates[state];
+  const time = state === 'awaiting' ? undefined : since !== undefined && elapsed(since, now);
   return <li className="session-running-started">
     <button type="button" title={[kindOf(row), row.title, harnessLabel(row.harness), word].join(' · ')} aria-haspopup="dialog" onClick={event => {
       event.currentTarget.focus(); // WebKit's click does not focus a button.
