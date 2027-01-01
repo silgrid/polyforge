@@ -348,6 +348,20 @@ func TestReleaseLaneRequiresNoMaintainerWhileApprovalStillDoes(t *testing.T) {
 	move := func(key, wi, from, to string, approve bool) (int, []byte) {
 		return e.do(t, "POST", "/api/v1/work-items/"+wi+"/transition", key, api.TransitionRequest{From: from, To: to, Approve: approve}, nil)
 	}
+	type wiState struct {
+		Status     string  `json:"status"`
+		BundleName *string `json:"bundle_name"`
+	}
+	wantState := func(what string, got wiState, wantStatus, wantBundle string) {
+		t.Helper()
+		gotBundle := ""
+		if got.BundleName != nil {
+			gotBundle = *got.BundleName
+		}
+		if got.Status != wantStatus || gotBundle != wantBundle {
+			t.Fatalf("%s: got status=%s bundle=%q, want status=%s bundle=%q", what, got.Status, gotBundle, wantStatus, wantBundle)
+		}
+	}
 
 	code, raw, wi := create(e.alice, map[string]any{"project": "alpha", "goal": "custom release lane", "bundle_name": "release"})
 	if code != 201 {
@@ -368,23 +382,29 @@ func TestReleaseLaneRequiresNoMaintainerWhileApprovalStillDoes(t *testing.T) {
 	if _, err := e.db.Exec(`UPDATE work_items SET status=?1 WHERE id=?2`, api.StatusParked, wi); err != nil {
 		t.Fatal(err)
 	}
-	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+wi+"/resume-parked", e.alice, map[string]any{"to": api.StatusReady}, nil); code != 200 {
+	var resumedReady wiState
+	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+wi+"/resume-parked", e.alice, map[string]any{"to": api.StatusReady}, &resumedReady); code != 200 {
 		t.Fatalf("reporter resuming parked release ticket to ready: %d %s", code, raw)
 	}
+	wantState("resumed release ticket to ready", resumedReady, api.StatusReady, "release")
 	if _, err := e.db.Exec(`UPDATE work_items SET status=?1 WHERE id=?2`, api.StatusParked, wi); err != nil {
 		t.Fatal(err)
 	}
-	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+wi+"/resume-parked", e.alice, map[string]any{"to": api.StatusDraft}, nil); code != 200 {
+	var resumedDraft wiState
+	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+wi+"/resume-parked", e.alice, map[string]any{"to": api.StatusDraft}, &resumedDraft); code != 200 {
 		t.Fatalf("reporter resuming parked release ticket to draft: %d %s", code, raw)
 	}
+	wantState("resumed release ticket to draft", resumedDraft, api.StatusDraft, "release")
 
 	code, raw, unbound := create(e.alice, map[string]any{"project": "alpha", "goal": "rebind to release"})
 	if code != 201 {
 		t.Fatalf("create unbound draft: %d %s", code, raw)
 	}
-	if code, raw := e.do(t, "PATCH", "/api/v1/work-items/"+unbound, e.alice, map[string]any{"bundle_name": "release"}, nil); code != 200 {
+	var rebound wiState
+	if code, raw := e.do(t, "PATCH", "/api/v1/work-items/"+unbound, e.alice, map[string]any{"bundle_name": "release"}, &rebound); code != 200 {
 		t.Fatalf("writer rebinding draft to release: %d %s", code, raw)
 	}
+	wantState("rebound draft to release", rebound, api.StatusDraft, "release")
 
 	code, raw, unbound2 := create(e.alice, map[string]any{"project": "alpha", "goal": "rebind with transition"})
 	if code != 201 {
@@ -393,12 +413,14 @@ func TestReleaseLaneRequiresNoMaintainerWhileApprovalStillDoes(t *testing.T) {
 	if code, raw := move(e.alice, unbound2, api.StatusDraft, api.StatusNeedsOwner, false); code != 200 {
 		t.Fatalf("move second draft to needs_owner: %d %s", code, raw)
 	}
+	var reboundReady wiState
 	if code, raw := e.do(t, "PATCH", "/api/v1/work-items/"+unbound2, e.alice, map[string]any{
 		"bundle_name": "release",
 		"transition":  map[string]any{"from": api.StatusNeedsOwner, "to": api.StatusReady},
-	}, nil); code != 200 {
+	}, &reboundReady); code != 200 {
 		t.Fatalf("reporter binding release with transition: %d %s", code, raw)
 	}
+	wantState("rebound release with transition", reboundReady, api.StatusReady, "release")
 
 	if code, raw, _ := create(e.alice, map[string]any{
 		"project": "alpha",
