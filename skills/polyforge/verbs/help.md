@@ -54,7 +54,7 @@ work in a workflow step or a task too. `pf help here` reads this host's station.
 
 Format topics (`pf help <topic>`) give the shapes this host reads, with no host
 running: `workflow-format` (lane files, trial data, `AGENT.md`, scripts),
-`checks-format` (`.polyforge/verify-scope.conf` and `.polyforge/release-dev.md`),
+`checks-format` (`.polyforge/verify-scope.conf`),
 `agent-format` (agent drafts and settings).
 
 Delivery has no verb (`verbs/ship.md`). Use `pf workflow` to list,

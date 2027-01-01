@@ -1,6 +1,6 @@
 # checks-format — 检查配置和发版说明的格式 (`pf help checks-format`)
 
-这是这台主机读的检查配置 `.polyforge/verify-scope.conf` 和发版说明 `.polyforge/release-dev.md`。
+这是这台主机读的检查配置 `.polyforge/verify-scope.conf`。
 动手前跑 `pf help checks-format`，不要凭记忆写。
 
 ## .polyforge/verify-scope.conf
