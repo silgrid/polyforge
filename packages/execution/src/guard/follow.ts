@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { TICKET_ACTIONS } from '@polyforge/contract';
 import {
-  project, type FollowEvent, type FollowResult, type GuardFollow, type LedgerEntry, type Run, type Tell,
+  project, type FollowEvent, type FollowHost, type FollowResult, type GuardFollow, type LedgerEntry, type Run,
 } from '@polyforge/workflow/host';
 import type { DecisionComment } from '../model/index.ts';
 import { unreachable } from '../station/starts.ts';
@@ -31,22 +31,16 @@ function leaves({ lane: { header: { steps } }, step }: Run, change: LedgerEntry[
   return !(nearest?.run === 'tool:sync' || unmerged);
 }
 
-export function createTicketFollow(
-  options: TicketFollowOptions,
-  tell: Tell,
-  hasRun: (wi: string) => boolean,
-): TicketFollow {
+export function createTicketFollow(options: TicketFollowOptions, host: FollowHost): TicketFollow {
   const { root, capsule, pendingwrites } = options;
   const log = options.log ?? (capsule && ((line: string) => capsule.log(line)));
-  const landing = new Landing(join(root, 'landing-leases.json'), options.landing, (wi, event) => tell(wi, event, { wi }));
+  const landing = new Landing(join(root, 'landing-leases.json'), options.landing, (wi, event) => host.tell(wi, event, { wi }));
   const copies = new Map<string, Capsule | undefined>();
-  const retries = new Set<NodeJS.Timeout>();
   let progress: ((run: Run) => Promise<void> | void) | undefined;
-  let closed = false;
 
   function copy(wi: string): Capsule | undefined {
     if (!copies.has(wi)) {
-      copies.set(wi, capsule && new Capsule(root, capsuleDir(root, wi), wi, capsule, (kind, body) => tell(wi, kind, body)));
+      copies.set(wi, capsule && new Capsule(root, capsuleDir(root, wi), wi, capsule, (kind, body) => host.tell(wi, kind, body)));
     }
     return copies.get(wi);
   }
@@ -56,26 +50,10 @@ export function createTicketFollow(
     const comment: DecisionComment = {
       wi: prev.wi, step: prev.step, round: prev.round, ledgerSeq: seq, decision: structuredClone(change),
     };
-    const submit = (retry = false) => {
-      if (retry && !hasRun(prev.wi)) return;
-      void pendingwrites.enqueue(comment).catch(() => {
-        if (closed) return;
-        const timer = setTimeout(() => {
-          retries.delete(timer);
-          submit(true);
-        }, 5000).unref();
-        retries.add(timer);
-      });
-    };
-    submit();
+    host.retry(prev.wi, () => pendingwrites.enqueue(comment), 5000);
   }
 
-  async function committed({ prev, run, entry, retry, takeover, closing }: FollowEvent): Promise<FollowResult> {
-    if (closing) {
-      if (run.session) await copy(run.wi)?.publish(run, run.session, true);
-      await landing.leave(run.wi);
-      return undefined;
-    }
+  async function committed({ prev, run, entry, retry, takeover }: FollowEvent): Promise<FollowResult> {
     if (!retry && prev && entry) enqueueComment(prev, entry);
     if (!retry && !takeover && entry && (run.status !== 'active' || leaves(run, entry.change))) {
       await landing.leave(run.wi);
@@ -108,14 +86,14 @@ export function createTicketFollow(
       }
       if (!takeover) await copy(wi)?.clearLocks();
     },
-    async removing(wi) {
-      await landing.leave(wi);
-      copies.delete(wi);
+    async closingSession(run, session) {
+      await copy(run.wi)?.publish(run, session, true);
     },
-    closed() {
-      closed = true;
-      for (const timer of retries) clearTimeout(timer);
-      retries.clear();
+    async leaving(wi) {
+      await landing.leave(wi);
+    },
+    removed(wi) {
+      copies.delete(wi);
     },
     recovering: () => landing.recover(),
   };

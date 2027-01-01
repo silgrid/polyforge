@@ -31,21 +31,19 @@ export class Guard extends Engine {
 
   constructor(options: GuardOptions) {
     const { root, capsule } = options;
-    let self: Guard | undefined;
     let ticket!: TicketFollow;
     super(options, {
       dir: wi => capsuleDir(root, wi),
       reopen: reopenRepos,
       apart,
       actions: TICKET_ACTIONS,
-      follow: tell => {
-        ticket = createTicketFollow(options, tell, wi => self?.placeOf(wi) !== undefined);
+      follow: host => {
+        ticket = createTicketFollow(options, host);
         return ticket.hooks;
       },
       history: id => capsule?.history(id) ?? [],
       log: capsule && (line => capsule.log(line)),
     });
-    self = this;
     this.#ticket = ticket;
     this.landing = ticket.landing;
   }

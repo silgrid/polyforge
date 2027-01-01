@@ -31,20 +31,24 @@ export interface GuardOptions {
 }
 
 export type Tell = (runId: string, kind: string, data: unknown) => void;
+export type FollowHost = {
+  tell: Tell;
+  retry(runId: string, task: () => Promise<void>, delayMs?: number): void;
+};
 export type FollowEvent = {
   prev?: Run;
   run: Run;
   entry?: LedgerEntry;
   retry: boolean;
   takeover?: boolean;
-  closing?: boolean;
 };
 export type FollowResult = { retryMs: number } | undefined | void;
 export interface GuardFollow {
   committed?(event: FollowEvent): Promise<FollowResult> | FollowResult;
   replayed?(runId: string, ledger: readonly LedgerEntry[], takeover: boolean): Promise<void> | void;
-  removing?(runId: string): Promise<void> | void;
-  closed?(): Promise<void> | void;
+  closingSession?(run: Run, session: string): Promise<void> | void;
+  leaving?(runId: string): Promise<void> | void;
+  removed?(runId: string): void;
   recovering?(): Promise<void> | void;
 }
 export interface GuardParts {
@@ -52,7 +56,7 @@ export interface GuardParts {
   reopen?(lane: LaneSnapshot, dir: string): void;
   apart(run: Run, other: Run): string | undefined;
   actions?: RegisteredActionMap;
-  follow?(tell: Tell): GuardFollow;
+  follow?(host: FollowHost): GuardFollow;
   broken?(runId: string, error: unknown): void;
   history?(session: string): readonly unknown[];
   log?(line: string): void;
@@ -70,6 +74,7 @@ export class Guard {
   readonly #pauses = new Map<string, Promise<Run>>();
   readonly #tails = new Map<string, Promise<unknown>>();
   readonly #timers = new Map<string, NodeJS.Timeout>();
+  readonly #retries = new Set<NodeJS.Timeout>();
   readonly #heldFrom = new Map<string, number>();
   readonly #followTimers = new Map<string, NodeJS.Timeout>();
   readonly #actions: ActionRegistry;
@@ -85,7 +90,10 @@ export class Guard {
       this.#index = undefined;
       options.crashpoint?.(point, runId, 'members');
     });
-    this.#follow = parts.follow?.((runId, kind, data) => this.#emit(runId, kind, data)) ?? {};
+    this.#follow = parts.follow?.({
+      tell: (runId, kind, data) => this.#emit(runId, kind, data),
+      retry: (runId, task, delayMs) => this.#retry(runId, task, delayMs),
+    }) ?? {};
   }
 
   #closed = false;
@@ -464,6 +472,21 @@ export class Guard {
     arm(ms);
   }
 
+  #retry(runId: string, task: () => Promise<void>, delayMs = 5000) {
+    const submit = (retrying = false) => {
+      if (retrying && (this.#closed || !this.#runs.has(runId))) return;
+      void task().catch(() => {
+        if (this.#closed) return;
+        const timer = setTimeout(() => {
+          this.#retries.delete(timer);
+          submit(true);
+        }, delayMs).unref();
+        this.#retries.add(timer);
+      });
+    };
+    submit();
+  }
+
   discard(runId: string, quarantine: () => void): Promise<void> {
     return this.#turn(runId, async () => {
       clearTimeout(this.#timers.get(runId));
@@ -478,9 +501,10 @@ export class Guard {
       }
       await this.#actions.leave(runId);
       await this.#stopMembers(runId);
-      await this.#follow.removing?.(runId);
+      await this.#follow.leaving?.(runId);
       quarantine();
       this.#dispatches.delete(runId);
+      this.#follow.removed?.(runId);
       this.#runs.delete(runId);
       this.#index = undefined;
       this.#changed({ wi: runId, removed: true });
@@ -492,19 +516,23 @@ export class Guard {
     this.#closed = true;
     await Promise.allSettled(this.#tails.values());
     for (const timer of this.#timers.values()) clearTimeout(timer);
+    for (const timer of this.#retries) clearTimeout(timer);
     for (const timer of this.#followTimers.values()) clearTimeout(timer);
     this.#followTimers.clear();
     this.#timers.clear();
+    this.#retries.clear();
     await Promise.all(this.list().map(async ({ wi: runId, session }) => {
       this.slots.release('job', `${this.#options.hub}/${runId}`);
-      if (session) await this.#options.stop(runId, session, 'host_closing');
+      if (session) {
+        await this.#options.stop(runId, session, 'host_closing');
+        await this.#follow.closingSession?.(this.get(runId), session);
+      }
       await this.#actions.leave(runId);
       for (const woken of Object.values(this.#members.read(runId).woken)) {
         if (woken.live) await this.#options.stop(runId, woken.session);
       }
-      await this.#follow.committed?.({ run: this.get(runId), retry: false, closing: true });
+      await this.#follow.leaving?.(runId);
     }));
-    await this.#follow.closed?.();
   }
 
   async recover(): Promise<void> {

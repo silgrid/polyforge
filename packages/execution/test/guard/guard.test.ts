@@ -7,6 +7,8 @@ import { setImmediate as tick } from 'node:timers/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { Guard, Slots, project, runTools, ticketOpen, type GuardOptions, type LaneSnapshot, type Run } from '../../src/index.ts';
+import { Guard as EngineGuard } from '@polyforge/workflow/host';
+import { createTicketFollow } from '../../src/guard/follow.ts';
 
 const lane: LaneSnapshot = {
   project: 'p', header: { lane: 'example', steps: [
@@ -419,7 +421,7 @@ test('the end of a step keeps what it waited for its allowance', async t => {
   await g.close();
 });
 
-test('follow-up reports before pushing while active, pushes before reporting on stop, and close pushes only live runs', async t => {
+test('follow-up awaits progress before pushing while active, pushes before progress on stop, and close pushes before stopping awake members', async t => {
   const base = await mkdtemp(join(tmpdir(), 'guard-order-'));
   t.after(() => rm(base, { recursive: true, force: true }));
   const root = join(base, 'runs');
@@ -427,7 +429,11 @@ test('follow-up reports before pushing while active, pushes before reporting on 
   await mkdir(root, { recursive: true });
   await mkdir(remoteBase, { recursive: true });
   const trace: string[] = [];
-  let remoteReady = true;
+  let progressGate: PromiseWithResolvers<void> | undefined;
+  let progressEntered: PromiseWithResolvers<void> | undefined;
+  let wokenGate: PromiseWithResolvers<void> | undefined;
+  let wokenReached: PromiseWithResolvers<void> | undefined;
+  let failWokenStop = false;
   const g = new Guard({
     hub: 'local',
     root,
@@ -435,10 +441,17 @@ test('follow-up reports before pushing while active, pushes before reporting on 
     stepTimeoutMs: 60000,
     bus: { publish() {} },
     pendingwrites: { enqueue: async () => {} },
-    stop: async () => {},
+    stop: async (_, session) => {
+      trace.push(`stop:${session}`);
+      if (session === 'w1') {
+        wokenReached?.resolve();
+        if (wokenGate) await wokenGate.promise;
+        if (failWokenStop) throw new Error('woken stop failed');
+      }
+    },
     capsule: {
       remoteBase,
-      sessionID: wi => remoteReady ? `${wi}-secret` : undefined,
+      sessionID: wi => `${wi}-secret`,
       history: () => [],
       log() {},
       onPushSucceeded: wi => { trace.push(`push:${wi}:${g.get(wi).status}`); },
@@ -455,28 +468,114 @@ test('follow-up reports before pushing while active, pushes before reporting on 
   };
   await initBare('w');
   await initBare('idle');
-  g.onProgress(run => { trace.push(`progress:${run.wi}:${run.status}`); });
+  g.onProgress(async run => {
+    trace.push(`progress:start:${run.wi}:${run.status}`);
+    progressEntered?.resolve();
+    if (progressGate) await progressGate.promise;
+    trace.push(`progress:done:${run.wi}:${run.status}`);
+  });
 
-  await g.open('w', lane, {});
-  assert.deepEqual(trace, ['progress:w:active', 'push:w:active']);
+  progressEntered = Promise.withResolvers();
+  progressGate = Promise.withResolvers();
+  const opening = g.open('w', lane, {});
+  await progressEntered.promise;
+  await tick();
+  assert.deepEqual(trace, ['progress:start:w:active']);
+  progressGate.resolve();
+  await opening;
+  assert.deepEqual(trace, ['progress:start:w:active', 'progress:done:w:active', 'push:w:active']);
 
   trace.length = 0;
-  await g.apply('w', { kind: 'decision', action: 'park', why: 'wait' }, g.get('w'));
-  assert.deepEqual(trace, ['push:w:needs_owner', 'progress:w:needs_owner']);
+  progressEntered = Promise.withResolvers();
+  progressGate = Promise.withResolvers();
+  const parking = g.apply('w', { kind: 'decision', action: 'park', why: 'wait' }, g.get('w'));
+  await progressEntered.promise;
+  assert.deepEqual(trace, ['push:w:needs_owner', 'progress:start:w:needs_owner']);
+  progressGate.resolve();
+  await parking;
+  assert.deepEqual(trace, ['push:w:needs_owner', 'progress:start:w:needs_owner', 'progress:done:w:needs_owner']);
 
   trace.length = 0;
-  await g.apply('w', { kind: 'run.resumed' });
-  assert.deepEqual(trace, ['progress:w:active', 'push:w:active']);
+  progressEntered = Promise.withResolvers();
+  progressGate = Promise.withResolvers();
+  const resuming = g.apply('w', { kind: 'run.resumed' });
+  await progressEntered.promise;
+  await tick();
+  assert.deepEqual(trace, ['progress:start:w:active']);
+  progressGate.resolve();
+  await resuming;
+  assert.deepEqual(trace, ['progress:start:w:active', 'progress:done:w:active', 'push:w:active']);
 
+  progressEntered = undefined;
+  progressGate = undefined;
   await g.apply('w', { kind: 'step.started', step: 'build', session: 's1' });
+  await g.setWoken('w', 'review', { session: 'w1', live: true });
   await g.open('idle', lane, {});
+  const leave = g.landing.leave.bind(g.landing);
+  t.mock.method(g.landing, 'leave', async (wi: string) => {
+    trace.push(`leave:${wi}`);
+    return leave(wi);
+  });
+
   trace.length = 0;
-  await g.close();
-  assert.deepEqual(trace, ['push:w:active']);
-  remoteReady = false;
+  wokenReached = Promise.withResolvers();
+  wokenGate = Promise.withResolvers();
+  failWokenStop = true;
+  const closing = g.close();
+  await wokenReached.promise;
+  assert.deepEqual(trace.filter(entry => !entry.endsWith(':idle')), ['stop:s1', 'push:w:active', 'stop:w1']);
+  wokenGate.resolve();
+  await assert.rejects(closing, /woken stop failed/);
+  assert.equal(trace.includes('push:idle:active'), false);
 });
 
-test('follow-up skips progress when stop push fails and does not clear landing lock on takeover', async t => {
+test('close pushes formal session before stopping awake members and releases landing lock last', async t => {
+  const base = await mkdtemp(join(tmpdir(), 'guard-close-order-'));
+  t.after(() => rm(base, { recursive: true, force: true }));
+  const root = join(base, 'runs');
+  const remoteBase = join(base, 'remote');
+  await mkdir(root, { recursive: true });
+  await mkdir(remoteBase, { recursive: true });
+  const trace: string[] = [];
+  const g = new Guard({
+    hub: 'local',
+    root,
+    slots: new Slots({ job: 1, task: 1, heavy: 1 }),
+    stepTimeoutMs: 60000,
+    bus: { publish() {} },
+    pendingwrites: { enqueue: async () => {} },
+    stop: async (_, session) => { trace.push(`stop:${session}`); },
+    capsule: {
+      remoteBase,
+      sessionID: () => 'w-secret',
+      history: () => [],
+      log() {},
+      onPushSucceeded: wi => { trace.push(`push:${wi}`); },
+    },
+  });
+  const bare = join(remoteBase, 'w.git');
+  execFileSync('git', ['init', '-q', '--bare', '-b', 'main', bare]);
+  execFileSync('git', ['config', 'receive.shallowUpdate', 'true'], { cwd: bare });
+  await mkdir(join(root, 'w'), { recursive: true });
+  const checked = await g.checkout('w');
+  try { await checked!.install(); } finally { await checked!.cleanup(); }
+
+  await g.open('w', lane, {});
+  await g.apply('w', { kind: 'step.started', step: 'build', session: 's1' });
+  await g.setWoken('w', 'review', { session: 'w1', live: true });
+  const leave = g.landing.leave.bind(g.landing);
+  t.mock.method(g.landing, 'leave', async (wi: string) => {
+    trace.push(`leave:${wi}`);
+    return leave(wi);
+  });
+
+  trace.length = 0;
+  await g.close();
+  assert.deepEqual(trace, ['stop:s1', 'push:w', 'stop:w1', 'leave:w']);
+});
+
+test('follow-up retries failed stop push before reporting progress and does not clear landing lock on takeover', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   const base = await mkdtemp(join(tmpdir(), 'guard-takeover-'));
   t.after(() => rm(base, { recursive: true, force: true }));
   const root = join(base, 'runs');
@@ -485,6 +584,7 @@ test('follow-up skips progress when stop push fails and does not clear landing l
   await mkdir(remoteBase, { recursive: true });
 
   const trace: string[] = [];
+  let retryProgressDone: PromiseWithResolvers<void> | undefined;
   const g1 = new Guard({
     hub: 'local',
     root,
@@ -501,7 +601,10 @@ test('follow-up skips progress when stop push fails and does not clear landing l
       onPushFailed: wi => { trace.push(`push_failed:${wi}`); },
     },
   });
-  g1.onProgress(run => { trace.push(`progress:${run.wi}:${run.status}`); });
+  g1.onProgress(run => {
+    trace.push(`progress:${run.wi}:${run.status}`);
+    retryProgressDone?.resolve();
+  });
 
   await g1.open('w', lane, {});
   assert.deepEqual(trace, ['progress:w:active', 'push_failed:w']);
@@ -509,6 +612,18 @@ test('follow-up skips progress when stop push fails and does not clear landing l
   trace.length = 0;
   await g1.apply('w', { kind: 'decision', action: 'park', why: 'wait' }, g1.get('w'));
   assert.deepEqual(trace, ['push_failed:w']);
+
+  const bare = join(remoteBase, 'w.git');
+  execFileSync('git', ['init', '-q', '--bare', '-b', 'main', bare]);
+  execFileSync('git', ['config', 'receive.shallowUpdate', 'true'], { cwd: bare });
+  const checked = await g1.checkout('w');
+  try { await checked!.install(); } finally { await checked!.cleanup(); }
+
+  trace.length = 0;
+  retryProgressDone = Promise.withResolvers();
+  t.mock.timers.tick(5000);
+  await retryProgressDone.promise;
+  assert.deepEqual(trace, ['push:w', 'progress:w:needs_owner']);
   await g1.close();
 
   const released: string[] = [];
@@ -528,4 +643,110 @@ test('follow-up skips progress when stop push fails and does not clear landing l
   await g2.open('w', lane, {});
   assert.deepEqual(released, []);
   await g2.close();
+});
+
+test('decision comment retries are cleared before member stop and never scheduled after close starts', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const root = await mkdtemp(join(tmpdir(), 'guard-comment-close-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  let enqueueCalls = 0;
+  const inFlightReject = Promise.withResolvers<void>();
+  const wokenReached = Promise.withResolvers<void>();
+  const wokenRelease = Promise.withResolvers<void>();
+  const g = new Guard({
+    hub: 'local',
+    root,
+    slots: new Slots({ job: 1, task: 1, heavy: 1 }),
+    stepTimeoutMs: 60000,
+    bus: { publish() {} },
+    pendingwrites: {
+      enqueue: async () => {
+        enqueueCalls++;
+        if (enqueueCalls === 1) throw new Error('hub down');
+        await inFlightReject.promise;
+        throw new Error('hub down during close');
+      },
+    },
+    stop: async (_, session) => {
+      if (session === 'w1') {
+        wokenReached.resolve();
+        await wokenRelease.promise;
+        throw new Error('member stop failed');
+      }
+    },
+  });
+
+  await g.open('w', lane, {});
+  await g.apply('w', { kind: 'decision', action: 'park', why: 'wait' }, g.get('w'));
+  await g.apply('w', { kind: 'run.resumed' });
+  await g.apply('w', next, g.get('w'));
+  await g.setWoken('w', 'build', { session: 'w1', live: true });
+  assert.equal(enqueueCalls, 2);
+
+  const closing = g.close();
+  await wokenReached.promise;
+  inFlightReject.resolve();
+  await tick();
+  t.mock.timers.tick(10_000);
+  await tick();
+  assert.equal(enqueueCalls, 2);
+
+  wokenRelease.resolve();
+  await assert.rejects(closing, /member stop failed/);
+  t.mock.timers.tick(10_000);
+  await tick();
+  assert.equal(enqueueCalls, 2);
+});
+
+test('discard releases landing lock before quarantine and clears capsule cache only after quarantine succeeds', async t => {
+  const base = await mkdtemp(join(tmpdir(), 'guard-discard-cache-'));
+  t.after(() => rm(base, { recursive: true, force: true }));
+  const root = join(base, 'runs');
+  const remoteBase = join(base, 'remote');
+  await mkdir(root, { recursive: true });
+  await mkdir(remoteBase, { recursive: true });
+  const trace: string[] = [];
+  let ticket!: ReturnType<typeof createTicketFollow>;
+  const engine = new EngineGuard({
+    hub: 'local',
+    root,
+    slots: new Slots({ job: 1, task: 1, heavy: 1 }),
+    stepTimeoutMs: 60000,
+    bus: { publish() {} },
+    stop: async () => {},
+  }, {
+    dir: wi => join(root, wi),
+    apart: () => undefined,
+    follow: host => {
+      ticket = createTicketFollow({
+        root,
+        capsule: { remoteBase, sessionID: () => undefined, history: () => [], log() {} },
+      }, host);
+      return ticket.hooks;
+    },
+  });
+  const leave = ticket.landing.leave.bind(ticket.landing);
+  t.mock.method(ticket.landing, 'leave', async (wi: string) => {
+    trace.push(`leave:${wi}`);
+    return leave(wi);
+  });
+
+  await engine.open('w', lane, {});
+  const cached = ticket.copy('w');
+  assert.ok(cached);
+
+  trace.length = 0;
+  await assert.rejects(engine.discard('w', () => {
+    trace.push('quarantine:fail');
+    throw new Error('move failed');
+  }), /move failed/);
+  assert.deepEqual(trace, ['leave:w', 'quarantine:fail']);
+  assert.equal(ticket.copy('w'), cached);
+  assert.ok(engine.placeOf('w'));
+
+  trace.length = 0;
+  await engine.discard('w', () => { trace.push('quarantine:ok'); });
+  assert.deepEqual(trace, ['leave:w', 'quarantine:ok']);
+  assert.notEqual(ticket.copy('w'), cached);
+  await engine.close();
 });
