@@ -8,6 +8,8 @@ export const maxHandbookBytes = 256 * 1024;
 export const butlerHandbookParts = ['common', 'ticket'] as const;
 export type ButlerHandbookPart = (typeof butlerHandbookParts)[number];
 export const butlerHandbookPreface: readonly ButlerHandbookPart[] = ['ticket', 'common'];
+export const ticketRepoRulesLine = 'First read each `repos/<repo>/AGENTS.md` (else `CLAUDE.md`): '
+  + 'its project rules bind too and win any conflict, noted in your artifact.';
 
 export const ticketHandbookType = 'rule.butler-ticket';
 const pfTimeoutMs = 20_000;

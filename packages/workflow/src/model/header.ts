@@ -1,5 +1,5 @@
 import {
-  LANE_FORMAT, LANE_TOOLS, scriptOf,
+  isNonEmptyText, isRecord, isTextList, LANE_FORMAT, LANE_TOOLS, scriptOf,
   type CoreLaneHeader, type CoreLaneStep, type LaneFields, type LaneHeader, type LaneOwe, type LaneStep,
 } from '@polyforge/contract';
 import { parse, stringify } from 'yaml';
@@ -24,23 +24,11 @@ function check(condition: unknown, field: string): asserts condition {
   if (!condition) throw new Error(`LANE.md 格式错误：${field}`);
 }
 
-function text(value: unknown): value is string {
-  return typeof value === 'string' && value.trim().length > 0;
-}
-
-function strings(value: unknown) {
-  return Array.isArray(value) && value.every(text);
-}
-
-function record(value: unknown): value is Record<string, unknown> {
-  return !!value && typeof value === 'object' && !Array.isArray(value);
-}
-
 function owe(value: unknown) {
   if (typeof value === 'string') return /^(file|handoff|evidence):\s*\S/.test(value);
-  if (!record(value) || Object.keys(value).length !== 1) return false;
+  if (!isRecord(value) || Object.keys(value).length !== 1) return false;
   const [key, name] = Object.entries(value)[0];
-  return ['file', 'handoff', 'evidence'].includes(key) && text(name);
+  return ['file', 'handoff', 'evidence'].includes(key) && isNonEmptyText(name);
 }
 
 export function oweKey(item: LaneOwe) {
@@ -49,12 +37,12 @@ export function oweKey(item: LaneOwe) {
 }
 
 export function laneName(name: string) {
-  check(text(name) && !/[\\/]/.test(name) && !name.startsWith('.') && !name.startsWith('_'), 'lane');
+  check(isNonEmptyText(name) && !/[\\/]/.test(name) && !name.startsWith('.') && !name.startsWith('_'), 'lane');
   return name;
 }
 
 export function relativeFile(name: string) {
-  check(text(name) && name.split(/[\\/]/).every(s => s && s !== '.' && s !== '..'), `文件路径 ${name}`);
+  check(isNonEmptyText(name) && name.split(/[\\/]/).every(s => s && s !== '.' && s !== '..'), `文件路径 ${name}`);
   return name;
 }
 
@@ -70,10 +58,10 @@ function readHeader(md: string, name: string | undefined, copy: boolean, fields?
   const h: LaneHeader = parse(splitLane(md).yaml);
   check(h?.format === LANE_FORMAT, `需要 format: ${LANE_FORMAT}`);
   check(laneName(h.lane) === (name ?? h.lane), `lane 应为 ${name}`);
-  check(text(h.summary) || (copy && h.summary === ''), 'summary');
+  check(isNonEmptyText(h.summary) || (copy && h.summary === ''), 'summary');
   if ('max_rework' in h) check(Number.isInteger(h.max_rework) && h.max_rework! >= 0, 'max_rework');
   if ('exclusive' in h) check(typeof h.exclusive === 'boolean', 'exclusive');
-  if ('params' in h) check(record(h.params) && Object.values(h.params).every(v => typeof v === 'string'), 'params');
+  if ('params' in h) check(isRecord(h.params) && Object.values(h.params).every(v => typeof v === 'string'), 'params');
   if ('done' in h) check(Array.isArray(h.done) && h.done.every(owe), 'done');
   for (const [key, validate] of Object.entries(fields?.header ?? {})) {
     if (key in h) {
@@ -85,7 +73,7 @@ function readHeader(md: string, name: string | undefined, copy: boolean, fields?
   const ids = new Set<string>();
   const stepFields = Object.entries(fields?.step ?? {});
   for (const s of h.steps) {
-    check(text(s?.id) && /^[a-z][a-z0-9-]*$/.test(s.id) && !ids.has(s.id), `steps.id ${s?.id}`);
+    check(isNonEmptyText(s?.id) && /^[a-z][a-z0-9-]*$/.test(s.id) && !ids.has(s.id), `steps.id ${s?.id}`);
     check(s.id !== 'session', 'steps.id session is reserved for manual claims');
     check(s.id !== 'butler', 'steps.id butler is reserved for the session that decides');
     ids.add(s.id);
@@ -101,20 +89,27 @@ function readHeader(md: string, name: string | undefined, copy: boolean, fields?
     }
     if ('interrupt' in s) check(script && s.interrupt === 'never', `${s.id}.interrupt 只有脚本步骤能写，值只有 never`);
     if (s.run === 'session' || 'brief' in s) {
-      check(text(s.brief), `${s.id}.brief`);
+      check(isNonEmptyText(s.brief), `${s.id}.brief`);
       relativeFile(s.brief);
     }
-    if ('budget' in s) check(text(s.budget) && /^(?:\d+(?:\.\d+)?(?:ms|s|m|h))+$/.test(s.budget)
+    if ('budget' in s) check(isNonEmptyText(s.budget) && /^(?:\d+(?:\.\d+)?(?:ms|s|m|h))+$/.test(s.budget)
       && /[1-9]/.test(s.budget), `${s.id}.budget`);
     if ('owes' in s) check(Array.isArray(s.owes) && s.owes.every(owe), `${s.id}.owes`);
-    if ('access' in s) check(record(s.access) && (!('files' in s.access) || text(s.access.files))
-      && (!('network' in s.access) || text(s.access.network)) && (!('deny' in s.access) || strings(s.access.deny)), `${s.id}.access`);
+    if ('access' in s) {
+      check(
+        isRecord(s.access)
+          && (!('files' in s.access) || isNonEmptyText(s.access.files))
+          && (!('network' in s.access) || isNonEmptyText(s.access.network))
+          && (!('deny' in s.access) || isTextList(s.access.deny)),
+        `${s.id}.access`,
+      );
+    }
     for (const [key, spec] of stepFields) {
       if (key in s) check(spec.check((s as Record<string, unknown>)[key]), `${s.id}.${key}`);
     }
   }
   for (const s of h.steps) {
-    if ('back' in s) check(strings(s.back) && s.back!.every(id => ids.has(id)), `${s.id}.back`);
+    if ('back' in s) check(isTextList(s.back) && s.back!.every(id => ids.has(id)), `${s.id}.back`);
   }
   return h;
 }

@@ -59,7 +59,10 @@ async function validate(cli: CliContext, paths: string[]) {
 async function readLane(cli: CliContext, verb: string, args: string[]) {
   if (args.length !== 1) throw new Error(`${verb}: name one lane (a lane name or a lane directory), got ${args.length} argument(s)`);
   const lane = args[0]!;
-  if (!lane.includes('/') && !lane.startsWith('.')) return workflow({ ...await rootsOf(cli, verb), fields: TICKET_LANE_FIELDS }).lanes.read(lane);
+  if (!lane.includes('/') && !lane.startsWith('.')) {
+    const roots = await rootsOf(cli, verb);
+    return workflow({ ...roots, fields: TICKET_LANE_FIELDS }).lanes.read(lane);
+  }
   const dir = resolve(cli.cwd, lane);
   if (!isDirectory(dir)) throw new Error(`${verb}: ${lane} is not a lane directory`);
   return readLaneDirectory(dir, TICKET_LANE_FIELDS);

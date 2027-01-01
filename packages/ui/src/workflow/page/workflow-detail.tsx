@@ -208,7 +208,8 @@ export function WorkflowDetail({ entry, detail, readOnly, canAnalyze, analyzeNot
           readShareContent({ kind: 'workflow', hub: shareNews.hub, user: shareNews.user_id, item: shareNews.item, as: entry.name }),
         ]);
         const incomingFiles = fetched.compare?.files ?? fetched.content.files;
-        setCompare({ loading: false, base, incoming: { header: parseHeader(incomingFiles['LANE.md'] ?? '', undefined, TICKET_LANE_FIELDS), files: incomingFiles } });
+        const incomingHeader = parseHeader(incomingFiles['LANE.md'] ?? '', undefined, TICKET_LANE_FIELDS);
+        setCompare({ loading: false, base, incoming: { header: incomingHeader, files: incomingFiles } });
       }
     } catch (caught) {
       setCompare({ loading: false, error: errorText(caught) });
@@ -255,8 +256,20 @@ export function WorkflowDetail({ entry, detail, readOnly, canAnalyze, analyzeNot
     }, { key: 'keep' });
   }
 
-  const upstreamLines = compare.base && compare.incoming ? diffContent(contentDiff(compare.base), contentDiff(compare.incoming)) : undefined;
-  const mineLines = compare.incoming && detail.read ? diffContent(contentDiff(compare.incoming), contentDiff(detail.read)) : undefined;
+  const upstreamLines = compare.base && compare.incoming
+    ? diffContent(
+      contentDiff(compare.base),
+      contentDiff(compare.incoming),
+      isTicketLane(compare.base.header, entry.ticketOnly) || isTicketLane(compare.incoming.header, entry.ticketOnly),
+    )
+    : undefined;
+  const mineLines = compare.incoming && detail.read
+    ? diffContent(
+      contentDiff(compare.incoming),
+      contentDiff(detail.read),
+      isTicketLane(compare.incoming.header, entry.ticketOnly) || isTicketLane(detail.read.header, entry.ticketOnly),
+    )
+    : undefined;
   const usingVersion = versionAction.busy
     ? (versionAction.active ?? '')
     : shareActions.action.busy ? 'share' : '';

@@ -210,7 +210,13 @@ export function createStation({ config, adapters: nativeAdapters, harnesses: pro
     onFork: fork => { forks.add(fork); void fork.finally(() => forks.delete(fork)).catch(() => {}); },
   }, bus, runtime?.log, launch?.maxConcurrentJobs || undefined);
   const { store, hosts, hostFor } = services.sessions;
-  const { lanes, shares: workflowShares, handbook } = workflow({ factory, custom, sessions: laneSessionPort(services.sessions), fields: TICKET_LANE_FIELDS, handbookParts: butlerHandbookParts });
+  const { lanes, shares: workflowShares, handbook } = workflow({
+    factory,
+    custom,
+    sessions: laneSessionPort(services.sessions),
+    fields: TICKET_LANE_FIELDS,
+    handbookParts: butlerHandbookParts,
+  });
   const settled = lanes.reconcile()
     .catch(error => runtime?.log?.(`workflows ${custom}: ${errorText(error)}`));
   const catalogsChanged = <T>(result: T): T => {

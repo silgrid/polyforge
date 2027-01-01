@@ -11,7 +11,7 @@ const banned = [
   /\b(?:Repo|Snapshot|repos|reposOf|childrenBranch|slug)\b/,
   /Unknown repository|\bfrozenLane\(/,
   /landing\.(?:lost|granted)|base-moved|ownerPausedWhy|不改被审的代码|检出目录|guard\.landing/,
-  /\bfits\b|conf_paths|requiresAcceptance|返工|butlerHandbook/,
+  /\b(?:acceptance|fits)\b|conf_paths|requiresAcceptance|返工|butlerHandbook/,
 ];
 
 test('the engine speaks of no ticket and names none of the tools tickets bring', () => {
@@ -23,8 +23,11 @@ test('the engine speaks of no ticket and names none of the tools tickets bring',
   assert.deepEqual(found, []);
 });
 
-test('header parsing knows no ticket fields', () => {
-  const found = readFileSync(join(root, 'model/header.ts'), 'utf8').split('\n').flatMap((line, i) =>
-    /\b(acceptance|branch|fits|metric|hub)\b/.test(line) ? [`model/header.ts:${i + 1}: ${line.trim()}`] : []);
+test('model and service layers know no ticket header or step fields', () => {
+  const files = globSync('{model,service}/**/*.ts', { cwd: root });
+  const found = files.flatMap(file => readFileSync(join(root, file), 'utf8').split('\n').flatMap((line, i) => {
+    const pattern = file === 'model/header.ts' ? /\b(?:acceptance|branch|fits|metric|hub)\b/ : /\b(?:acceptance|branch|fits|metric)\b/;
+    return pattern.test(line) ? [`${file}:${i + 1}: ${line.trim()}`] : [];
+  }));
   assert.deepEqual(found, []);
 });

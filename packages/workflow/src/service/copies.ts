@@ -124,7 +124,10 @@ function rawHeaderFields(md: string): { name?: string; summary?: string } {
   }
 }
 
-export function parseCopyFiles(files: LaneFiles, fields?: LaneFields): { header: LaneHeader | null; name?: string; summary?: string; errors: string[] } {
+export function parseCopyFiles(
+  files: LaneFiles,
+  fields?: LaneFields,
+): { header: LaneHeader | null; name?: string; summary?: string; errors: string[] } {
   const errors: string[] = [];
   let header: LaneHeader | null = null;
   const md = files['LANE.md'];

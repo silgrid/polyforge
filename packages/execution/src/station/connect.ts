@@ -16,7 +16,7 @@ import { customWorkflowsDir, workflow } from '@polyforge/workflow/host';
 import { contentFactsOf, SessionClaims } from '@polyforge/workitem';
 import { freezeSettings, isRepoClone, registeredWorkspacePaths, repoCloneDir } from '@polyforge/workspace';
 import { butlerHandbookParts, CellTaskFace, Guard, capsuleDir, namedCandidate, newTaskManager, placeCapsule, productionSteps, pullRequests,
-  returnedToDraft, runTools, ticketOpen, type ReviewPorts, type Slots, type Snapshot } from '../index.ts';
+  returnedToDraft, runTools, ticketOpen, ticketRepoRulesLine, type ReviewPorts, type Slots, type Snapshot } from '../index.ts';
 import { laneRegistry } from '../lane-registry.ts';
 import { userRemote } from '../tools/remote.ts';
 import { ticketAnswers } from './answers.ts';
@@ -205,7 +205,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     if (project && station.disabled(workspace(project))) throw new PfError('DAEMON-409', 'Workspace is disabled');
   }
   const tools = runTools({ root, hub, guard, sessions, mailbox, snapshot: claims.snapshot, pin: claims.pin,
-    log, inject: () => stepHeader(),
+    log, inject: () => stepHeader('step-header.md', ticketRepoRulesLine),
     memberFailed: failure => { bus.publish(topics.run(hub, failure.wi), 'member.failed', failure); },
     workspaceOf: project => { try { return workspace(project); } catch { return undefined; } },
     programs: { base: opts.env, commandPath: () => c.core.commandPath, secrets: () => [c.core.effectiveKey], daemonID: machine },

@@ -15,7 +15,7 @@ export * from './butler/index.ts';
 export { progressMark, StuckReasonPrefix } from '@polyforge/workflow/host';
 export {
   butlerHandbookParts, butlerHandbookPreface, butlerPf, maxHandbookBytes, readTicketHandbook, ticketHandbookType,
-  type ButlerHandbookPart,
+  ticketRepoRulesLine, type ButlerHandbookPart,
 } from './butler.ts';
 export * from './watch/index.ts';
 export * from './analysis/index.ts';

@@ -157,7 +157,12 @@ async function reconcileManifestLocked(
   return changed ? doc : manifest;
 }
 
-async function reconcileLocked(factory: string, custom: string, sessions?: LaneSessionPort, fields?: LaneFields): Promise<LaneManifest | null> {
+async function reconcileLocked(
+  factory: string,
+  custom: string,
+  sessions?: LaneSessionPort,
+  fields?: LaneFields,
+): Promise<LaneManifest | null> {
   await recoverCustomDirs(custom, fields);
   return reconcileManifestLocked(factory, custom, await readLaneManifest(custom), sessions);
 }
@@ -197,7 +202,12 @@ export function workflow({ factory, custom, registry, sessions, fields, handbook
     return join(custom, name);
   }
   async function editableFiles(name: string): Promise<LaneFiles> {
-    try { return withTrial(await readLane(customDir(name), name, custom), await loadTrial(customDir(name))); } catch { return readTreeFiles(customDir(name)); }
+    try {
+      const files = await readLane(customDir(name), name, custom);
+      return withTrial(files, await loadTrial(customDir(name)));
+    } catch {
+      return readTreeFiles(customDir(name));
+    }
   }
   async function readManifestQuiet(): Promise<LaneManifest | null> {
     try { return await readLaneManifest(custom); } catch { return null; }
@@ -234,12 +244,9 @@ export function workflow({ factory, custom, registry, sessions, fields, handbook
     return official;
   }
   async function builtinHeaderError(name: string, header: LaneHeader): Promise<string | undefined> {
-    if (!isBuiltinName(factory, name)) return undefined;
+    if (!fields?.builtinError || !isBuiltinName(factory, name)) return undefined;
     const official = await readBuiltin(name).catch(() => undefined);
-    if (official?.header.acceptance === 'none' && header.acceptance !== 'none') {
-      return `内置工作流 ${name} 必须保留 acceptance: none，主机自动发起的运行没有验收，删掉会导致无法认领`;
-    }
-    return undefined;
+    return official ? fields.builtinError(name, header, official.header) : undefined;
   }
   function createEntry(id = newCopyId()): LaneManifestEntry {
     return { id, source: { kind: 'workspace' }, versions: [] };
@@ -1205,10 +1212,11 @@ export function workflow({ factory, custom, registry, sessions, fields, handbook
     await withLaneWrite(custom, () => reconcileLocked(factory, custom, sessions, fields));
   }
   const runHandbook = () => readFile(join(factory, '_butler', 'run.md'), 'utf8');
-  const stepHeader = async (name = 'step-header.md') => {
-    const [principles, checklist] = await Promise.all(['principles.md', name].map(name =>
-      readFile(join(factory, '_shared', name), 'utf8').catch(() => '')));
-    return [principles && `## 工作原则\n\n${principles}`, checklist].filter(Boolean).join('\n\n');
+  const stepHeader = async (name = 'step-header.md', lead?: string) => {
+    const [principles, checklist] = await Promise.all(['principles.md', name].map(file =>
+      readFile(join(factory, '_shared', file), 'utf8').catch(() => '')));
+    const body = [lead, principles].filter(Boolean).join('\n\n');
+    return [body && `## 工作原则\n\n${body}`, checklist].filter(Boolean).join('\n\n');
   };
   const handbook = {
     read: async (part: string) => {

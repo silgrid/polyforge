@@ -1,3 +1,4 @@
+import { TICKET_LANE_FIELDS } from '@polyforge/contract';
 import { cli as wire, GoTyped } from '@polyforge/contract/host';
 import { extensionsPointer, type Verb } from '../../kernel/command.ts';
 import { stationToken } from '@polyforge/execution';
@@ -86,8 +87,8 @@ export const doctorVerb: Verb = {
     const token = stationToken(cli.env);
     const { checks, sections, cells } = await runDoctorChecks({
       configPath: cli.configPath, env: cli.env, extensionsPointer,
-      laneInspect: inspectLanes,
-      laneHeaders,
+      laneInspect: roots => inspectLanes(roots, TICKET_LANE_FIELDS),
+      laneHeaders: roots => laneHeaders(roots, TICKET_LANE_FIELDS),
       laneMissingText: async (roots, items) => {
         const rows = await missingLanes(roots, items);
         return rows === null ? null : missingLanesText(rows);

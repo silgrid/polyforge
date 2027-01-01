@@ -1,5 +1,6 @@
 import type { ShareMark, ShareOrigin } from './shares.ts';
 import type { WorkflowSessionView } from './workflow-session.ts';
+import { isRecord } from './wire/client/wire.ts';
 
 export const LANE_FORMAT = 1;
 
@@ -8,21 +9,21 @@ export type LaneOwe = { file: string } | { evidence: string } | { handoff: strin
 
 export type LaneMetric = 'review' | 'fixup' | 'verification';
 
-export const LANE_TOOLS = ['sync', 'publish', 'merge'] as const;
-export type LaneTool = (typeof LANE_TOOLS)[number];
-export const LANE_VERDICTS = ['merge', 'fixup', 'redo'] as const;
-
 export type LaneActionMeta = {
   label: string;
   briefNote?: string;
   humanOption?: string;
 };
 
-export const TICKET_ACTIONS: Readonly<Record<string, LaneActionMeta>> = {
+export const TICKET_ACTIONS = {
   sync: { label: '同步', briefNote: '冲突时开会话' },
   publish: { label: '发布' },
   merge: { label: '合入', humanOption: '人工合并' },
-};
+} as const satisfies Record<string, LaneActionMeta>;
+
+export type LaneTool = keyof typeof TICKET_ACTIONS;
+export const LANE_TOOLS = Object.keys(TICKET_ACTIONS) as readonly LaneTool[];
+export const LANE_VERDICTS = ['merge', 'fixup', 'redo'] as const;
 
 export type CoreLaneStep = {
   id: string;
@@ -73,25 +74,28 @@ export type LaneStepField = {
 export type LaneFields = {
   header?: Readonly<Record<string, LaneHeaderField>>;
   step?: Readonly<Record<string, LaneStepField>>;
+  builtinError?: (name: string, header: LaneHeader, official: LaneHeader) => string | undefined;
 };
 
-const nonEmptyText = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0;
-const textList = (value: unknown) => Array.isArray(value) && value.every(nonEmptyText);
-const plainObject = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
+export const isNonEmptyText = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0;
+export const isTextList = (value: unknown) => Array.isArray(value) && value.every(isNonEmptyText);
 
 export const TICKET_LANE_FIELDS = {
   header: {
     acceptance: value => value === 'required' || value === 'none' ? undefined : 'acceptance',
-    branch: value => nonEmptyText(value) ? undefined : 'branch',
-    fits: value => plainObject(value) && nonEmptyText(value.conf_paths) ? undefined : 'fits.conf_paths',
+    branch: value => isNonEmptyText(value) ? undefined : 'branch',
+    fits: value => isRecord(value) && isNonEmptyText(value.conf_paths) ? undefined : 'fits.conf_paths',
   } satisfies Record<keyof TicketLaneHeaderFields, LaneHeaderField>,
   step: {
     metric: { check: value => value === 'review' || value === 'fixup' || value === 'verification' },
     hub: {
       forbidOnScript: true,
-      check: value => plainObject(value) && textList(value.verbs) && (!('attrs' in value) || textList(value.attrs)),
+      check: value => isRecord(value) && isTextList(value.verbs) && (!('attrs' in value) || isTextList(value.attrs)),
     },
   } satisfies Record<keyof TicketLaneStepFields, LaneStepField>,
+  builtinError: (name, header, official) => official.acceptance === 'none' && header.acceptance !== 'none'
+    ? `内置工作流 ${name} 必须保留 acceptance: none，主机自动发起的运行没有验收，删掉会导致无法认领`
+    : undefined,
 } as const satisfies LaneFields;
 
 export const LANE_AGENT_FILE = 'AGENT.md';

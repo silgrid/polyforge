@@ -346,12 +346,13 @@ test('writes and removals check the opened content and refuse stale or missing i
 test('a step opens with the shipped working principles under their heading, then the step checklist, both word for word', async t => {
   const { stepHeader } = workflow({ factory: realFactory, custom: await temp(t, 'custom-') });
   const read = (name: string) => readFile(join(realFactory, '_shared', name), 'utf8');
-  const ticket = await stepHeader();
-  assert.equal(ticket, `## 工作原则\n\n${await read('principles.md')}\n\n${await read('step-header.md')}`);
-  assert.match(ticket, /AGENTS\.md/);
   const plain = await stepHeader('run-step.md');
   assert.equal(plain, `## 工作原则\n\n${await read('principles.md')}\n\n${await read('run-step.md')}`);
+  assert.ok(plain.startsWith('## 工作原则\n\n1. **Simple.**'));
   assert.doesNotMatch(plain, /repos\/<repo>|AGENTS\.md|CLAUDE\.md/);
+  const led = await stepHeader('step-header.md', 'Lead rule.');
+  assert.ok(led.startsWith('## 工作原则\n\nLead rule.\n\n1. **Simple.**'));
+  assert.ok(led.includes('所涉仓库的 AGENTS.md（没有就看 CLAUDE.md）'));
 });
 
 test('built-in local versions support overwrite, switching, returning to official, restart persistence and official update notices', async t => {

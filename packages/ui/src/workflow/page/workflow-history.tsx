@@ -88,10 +88,15 @@ export function WorkflowHistory({ client, entry, current, versions, onReloadVers
   const officialState = selected?.mode === 'official-diff' ? loaded[OFFICIAL] : undefined;
   const versionContent = state?.content;
   const currentDiff = current ? contentDiff(current) : undefined;
+  const versionTicket = versionContent ? isTicketLane(versionContent.header, entry.ticketOnly) : Boolean(entry.ticketOnly);
   const lines = selected?.mode === 'diff' && versionContent && currentDiff
-    ? diffContent(contentDiff(versionContent), currentDiff)
+    ? diffContent(contentDiff(versionContent), currentDiff, versionTicket || isTicketLane(currentDiff.header, entry.ticketOnly))
     : selected?.mode === 'official-diff' && versionContent && officialState?.content
-      ? diffContent(contentDiff(officialState.content), contentDiff(versionContent))
+      ? diffContent(
+        contentDiff(officialState.content),
+        contentDiff(versionContent),
+        versionTicket || isTicketLane(officialState.content.header, entry.ticketOnly),
+      )
       : undefined;
   const totalCount = rows.length + (hasOfficial ? 1 : 0);
   const historyNote = totalCount > 1
@@ -161,11 +166,13 @@ export function WorkflowHistory({ client, entry, current, versions, onReloadVers
     {selected?.mode === 'view' && versionContent && <section className="wf-history-body wf-version-content" aria-label="版本内容">
       <h3>版本 {displayLabel(selected.label)} 内容 {versionContent.savedAt && <small className="wf-muted">{versionContent.savedAt.slice(0, 10)}</small>}</h3>
       <p className="wf-summary">{versionContent.header.summary}</p>
-      {versionContent.header.steps.length > 0 && <ol className="wf-version-steps">{versionContent.header.steps.map(step =>
-        <li key={step.id}><code>{step.id}</code> · {runText(step)}{step.budget ? ` · ${step.budget}` : ''}{step.back?.length ? ` · ${isTicketLane(versionContent.header, entry.ticketOnly) ? '返工到' : '退回到'} ${step.back.join('、')}` : ''}</li>)}</ol>}
+      {versionContent.header.steps.length > 0 && <ol className="wf-version-steps">{versionContent.header.steps.map(step => {
+        const backText = step.back?.length ? ` · ${versionTicket ? '返工到' : '退回到'} ${step.back.join('、')}` : '';
+        return <li key={step.id}><code>{step.id}</code> · {runText(step)}{step.budget ? ` · ${step.budget}` : ''}{backText}</li>;
+      })}</ol>}
       <div className="wf-markdown"><SafeSessionMarkdown text={laneBody(versionContent.files)}/></div>
       <LaneFileList files={versionContent.files} />
-      <WorkflowAgent md={versionContent.files[LANE_AGENT_FILE]} settings={settings} />
+      <WorkflowAgent md={versionContent.files[LANE_AGENT_FILE]} settings={settings} ticket={versionTicket} />
     </section>}
     {(selected?.mode === 'diff' || selected?.mode === 'official-diff') && lines && <section className="wf-history-body wf-version-diff"
       aria-label={selected.mode === 'official-diff' ? (entry.origin ? '对照原版' : '和官方对照') : '与当前对比'}>
