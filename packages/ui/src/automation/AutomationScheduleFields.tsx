@@ -11,6 +11,7 @@ import { ErrorDetail } from '@polyforge/ui/kit/components';
 
 type TopKind = 'repeat' | 'once' | 'continuous';
 type RepeatKind = 'minutes' | 'daily' | 'weekly' | 'hours';
+type RepeatSchedule = Extract<AutomationSchedule, { kind: 'repeat' }>;
 
 const topChoices: readonly [TopKind, string][] = [
   ['repeat', '重复'],
@@ -49,8 +50,7 @@ function splitOnce(at?: string): [string, string, string] {
   return [date || todayDateText(), h, m];
 }
 
-function repeatKindOf(schedule?: AutomationSchedule): RepeatKind {
-  if (!schedule || schedule.kind !== 'repeat') return 'minutes';
+function repeatKindOf(schedule: RepeatSchedule): RepeatKind {
   if ('everyMinutes' in schedule) return 'minutes';
   if (schedule.days?.length) return 'weekly';
   if (schedule.everyHours) return 'hours';
@@ -89,46 +89,20 @@ function ClockPickers({
   </>;
 }
 
-export function AutomationScheduleFields({
+function RepeatScheduleFields({
   schedule,
-  timeoutMinutes,
+  zone,
   onSchedule,
-  onTimeout,
 }: {
-  schedule?: AutomationSchedule;
-  timeoutMinutes?: number;
+  schedule: RepeatSchedule;
+  zone: string;
   onSchedule: (next: AutomationSchedule) => void;
-  onTimeout: (next: number | null) => void;
 }) {
-  const localZone = browserTimeZone();
-  const topKind: TopKind = schedule?.kind ?? 'repeat';
   const repeatKind = repeatKindOf(schedule);
-  const zone = schedule && 'zone' in schedule ? schedule.zone : localZone;
-  const everyMinutes: AutomationMinuteInterval =
-    schedule?.kind === 'repeat' && 'everyMinutes' in schedule ? schedule.everyMinutes : 5;
-  const everyHours: AutomationHourInterval =
-    schedule?.kind === 'repeat' && 'everyHours' in schedule && schedule.everyHours ? schedule.everyHours : 4;
-  const days = schedule?.kind === 'repeat' && 'days' in schedule && schedule.days?.length
-    ? schedule.days
-    : [1, 2, 3, 4, 5];
-  const [repeatHour, repeatMinute] = splitClock(
-    schedule?.kind === 'repeat' && 'at' in schedule ? schedule.at : undefined,
-  );
-  const [onceDate, onceHour, onceMinute] = splitOnce(schedule?.kind === 'once' ? schedule.at : undefined);
-  const [timeoutText, setTimeoutText] = useState(timeoutMinutes === undefined ? '' : String(timeoutMinutes));
-  const [timeoutError, setTimeoutError] = useState<string>();
-
-  function switchTop(next: TopKind) {
-    if (next === 'continuous') {
-      onSchedule({ kind: 'continuous' });
-      return;
-    }
-    if (next === 'once') {
-      onSchedule({ kind: 'once', at: `${onceDate} ${onceHour}:${onceMinute}`, zone });
-      return;
-    }
-    onSchedule({ kind: 'repeat', everyMinutes });
-  }
+  const everyMinutes: AutomationMinuteInterval = 'everyMinutes' in schedule ? schedule.everyMinutes : 5;
+  const everyHours: AutomationHourInterval = 'everyHours' in schedule && schedule.everyHours ? schedule.everyHours : 4;
+  const days = 'days' in schedule && schedule.days?.length ? schedule.days : [1, 2, 3, 4, 5];
+  const [repeatHour, repeatMinute] = splitClock('at' in schedule ? schedule.at : undefined);
 
   function switchRepeat(next: RepeatKind) {
     if (next === 'minutes') {
@@ -154,7 +128,102 @@ export function AutomationScheduleFields({
     onSchedule({ kind: 'repeat', at: `${repeatHour}:${repeatMinute}`, zone, days: next });
   }
 
-  function commitTimeout(raw: string) {
+  return <div className="automation-schedule-detail">
+    <div className="pf-inline-segments" role="group" aria-label="重复方式">
+      {repeatChoices.map(([value, label]) => <button
+        key={value}
+        type="button"
+        aria-pressed={repeatKind === value}
+        onClick={() => switchRepeat(value)}
+      >
+        {label}
+      </button>)}
+    </div>
+    {repeatKind === 'minutes' && <div className="timer-time-row">
+      <span className="timer-time-group">
+        <span className="timer-time-unit">每</span>
+        <select
+          className="pf-inline-select"
+          aria-label="每隔几分钟"
+          value={String(everyMinutes)}
+          onChange={event => onSchedule({
+            kind: 'repeat',
+            everyMinutes: Number(event.target.value) as AutomationMinuteInterval,
+          })}
+        >
+          {automationMinuteIntervals.map(value => <option key={value} value={String(value)}>{value}</option>)}
+        </select>
+        <span className="timer-time-unit">分钟</span>
+      </span>
+    </div>}
+    {repeatKind === 'weekly' && <div className="timer-weekdays" role="group" aria-label="选星期几">
+      {weekdays.map((label, index) => {
+        const day = index + 1;
+        return <button key={day} type="button" aria-pressed={days.includes(day)} onClick={() => toggleDay(day)}>
+          {label}
+        </button>;
+      })}
+    </div>}
+    {(repeatKind === 'daily' || repeatKind === 'weekly') && <div className="timer-time-row">
+      <span className="timer-time-group">
+        <ClockPickers
+          hour={repeatHour}
+          minute={repeatMinute}
+          labels={['执行小时', '执行分钟']}
+          onChange={(h, m) => onSchedule({
+            kind: 'repeat',
+            at: `${h}:${m}`,
+            zone,
+            ...(repeatKind === 'weekly' && { days }),
+          })}
+        />
+      </span>
+      <small className="automation-inline-note">按时区 {zone} 计算</small>
+    </div>}
+    {repeatKind === 'hours' && <div className="timer-time-row">
+      <span className="timer-time-group">
+        <span className="timer-time-unit">每</span>
+        <select
+          className="pf-inline-select"
+          aria-label="每隔几小时"
+          value={String(everyHours)}
+          onChange={event => onSchedule({
+            kind: 'repeat',
+            at: `${repeatHour}:${repeatMinute}`,
+            zone,
+            everyHours: Number(event.target.value) as AutomationHourInterval,
+          })}
+        >
+          {automationHourIntervals.map(value => <option key={value} value={String(value)}>{value}</option>)}
+        </select>
+        <span className="timer-time-unit">小时</span>
+      </span>
+      <span className="timer-time-group">
+        <span className="timer-time-unit">从</span>
+        <ClockPickers
+          hour={repeatHour}
+          minute={repeatMinute}
+          labels={['开始小时', '开始分钟']}
+          onChange={(h, m) => onSchedule({ kind: 'repeat', at: `${h}:${m}`, zone, everyHours })}
+        />
+        <span className="timer-time-unit">起</span>
+      </span>
+      <small className="automation-inline-note">按时区 {zone} 计算</small>
+    </div>}
+  </div>;
+}
+
+function TimeoutField({
+  timeoutMinutes,
+  onTimeout,
+}: {
+  timeoutMinutes?: number;
+  onTimeout: (next: number | null) => void;
+}) {
+  const [timeoutText, setTimeoutText] = useState(timeoutMinutes === undefined ? '' : String(timeoutMinutes));
+  const [timeoutError, setTimeoutError] = useState<string>();
+
+  function commit(raw: string) {
     const trimmed = raw.trim();
     if (!trimmed) {
       setTimeoutError(undefined);
@@ -170,6 +239,54 @@ export function AutomationScheduleFields({
     onTimeout(parsed);
   }
 
+  return <div className="automation-timeout-row">
+    <label htmlFor="automation-timeout-input">单次超时（分钟）</label>
+    <input
+      id="automation-timeout-input"
+      type="text"
+      inputMode="numeric"
+      className="pf-inline-input automation-timeout-input"
+      placeholder="默认 30"
+      value={timeoutText}
+      onChange={event => setTimeoutText(event.target.value)}
+      onBlur={() => commit(timeoutText)}
+      onKeyDown={event => {
+        if (event.key === 'Enter') commit(timeoutText);
+      }}
+    />
+    <small className="automation-inline-note">留空默认 30 分钟，范围 1–1440。</small>
+    {timeoutError && <ErrorDetail className="desktop-form-error">{timeoutError}</ErrorDetail>}
+  </div>;
+}
+
+export function AutomationScheduleFields({
+  schedule,
+  timeoutMinutes,
+  onSchedule,
+  onTimeout,
+}: {
+  schedule?: AutomationSchedule;
+  timeoutMinutes?: number;
+  onSchedule: (next: AutomationSchedule) => void;
+  onTimeout: (next: number | null) => void;
+}) {
+  const localZone = browserTimeZone();
+  const topKind: TopKind = schedule?.kind ?? 'repeat';
+  const zone = schedule && 'zone' in schedule ? schedule.zone : localZone;
+  const [onceDate, onceHour, onceMinute] = splitOnce(schedule?.kind === 'once' ? schedule.at : undefined);
+
+  function switchTop(next: TopKind) {
+    if (next === 'continuous') {
+      onSchedule({ kind: 'continuous' });
+      return;
+    }
+    if (next === 'once') {
+      onSchedule({ kind: 'once', at: `${onceDate} ${onceHour}:${onceMinute}`, zone });
+      return;
+    }
+    onSchedule({ kind: 'repeat', everyMinutes: 5 });
+  }
+
   return <section className="automation-editor-block">
     <h2>执行计划</h2>
     <div className="pf-inline-segments" role="group" aria-label="计划类型">
@@ -183,94 +300,7 @@ export function AutomationScheduleFields({
       </button>)}
     </div>
     {schedule === undefined && <p className="automation-inline-note">请选择一种执行计划，或让左侧 AI 帮你填好。</p>}
-    {schedule?.kind === 'repeat' && <div className="automation-schedule-detail">
-      <div className="pf-inline-segments" role="group" aria-label="重复方式">
-        {repeatChoices.map(([value, label]) => <button
-          key={value}
-          type="button"
-          aria-pressed={repeatKind === value}
-          onClick={() => switchRepeat(value)}
-        >
-          {label}
-        </button>)}
-      </div>
-      {repeatKind === 'minutes' && <div className="timer-time-row">
-        <span className="timer-time-group">
-          <span className="timer-time-unit">每</span>
-          <select
-            className="pf-inline-select"
-            aria-label="每隔几分钟"
-            value={String(everyMinutes)}
-            onChange={event => onSchedule({
-              kind: 'repeat',
-              everyMinutes: Number(event.target.value) as AutomationMinuteInterval,
-            })}
-          >
-            {automationMinuteIntervals.map(value => <option key={value} value={String(value)}>{value}</option>)}
-          </select>
-          <span className="timer-time-unit">分钟</span>
-        </span>
-      </div>}
-      {repeatKind === 'weekly' && <div className="timer-weekdays" role="group" aria-label="选星期几">
-        {weekdays.map((label, index) => {
-          const day = index + 1;
-          return <button
-            key={day}
-            type="button"
-            aria-pressed={days.includes(day)}
-            onClick={() => toggleDay(day)}
-          >
-            {label}
-          </button>;
-        })}
-      </div>}
-      {(repeatKind === 'daily' || repeatKind === 'weekly') && <div className="timer-time-row">
-        <span className="timer-time-group">
-          <ClockPickers
-            hour={repeatHour}
-            minute={repeatMinute}
-            labels={['执行小时', '执行分钟']}
-            onChange={(h, m) => onSchedule({
-              kind: 'repeat',
-              at: `${h}:${m}`,
-              zone,
-              ...(repeatKind === 'weekly' && { days }),
-            })}
-          />
-        </span>
-        <small className="automation-inline-note">按时区 {zone} 计算</small>
-      </div>}
-      {repeatKind === 'hours' && <div className="timer-time-row">
-        <span className="timer-time-group">
-          <span className="timer-time-unit">每</span>
-          <select
-            className="pf-inline-select"
-            aria-label="每隔几小时"
-            value={String(everyHours)}
-            onChange={event => onSchedule({
-              kind: 'repeat',
-              at: `${repeatHour}:${repeatMinute}`,
-              zone,
-              everyHours: Number(event.target.value) as AutomationHourInterval,
-            })}
-          >
-            {automationHourIntervals.map(value => <option key={value} value={String(value)}>{value}</option>)}
-          </select>
-          <span className="timer-time-unit">小时</span>
-        </span>
-        <span className="timer-time-group">
-          <span className="timer-time-unit">从</span>
-          <ClockPickers
-            hour={repeatHour}
-            minute={repeatMinute}
-            labels={['开始小时', '开始分钟']}
-            onChange={(h, m) => onSchedule({ kind: 'repeat', at: `${h}:${m}`, zone, everyHours })}
-          />
-          <span className="timer-time-unit">起</span>
-        </span>
-        <small className="automation-inline-note">按时区 {zone} 计算</small>
-      </div>}
-    </div>}
+    {schedule?.kind === 'repeat' && <RepeatScheduleFields schedule={schedule} zone={zone} onSchedule={onSchedule} />}
     {schedule?.kind === 'once' && <div className="automation-schedule-detail">
       <div className="timer-time-row">
         <input
@@ -297,23 +327,6 @@ export function AutomationScheduleFields({
     {schedule?.kind === 'continuous' && <p className="automation-inline-note">
       主机运行时一直保持运行；退出后从 10 秒起加倍重试，连续 6 次起不来会自动停用并提醒。
     </p>}
-    {schedule?.kind !== 'continuous' && <div className="automation-timeout-row">
-      <label htmlFor="automation-timeout-input">单次超时（分钟）</label>
-      <input
-        id="automation-timeout-input"
-        type="text"
-        inputMode="numeric"
-        className="pf-inline-input automation-timeout-input"
-        placeholder="默认 30"
-        value={timeoutText}
-        onChange={event => setTimeoutText(event.target.value)}
-        onBlur={() => commitTimeout(timeoutText)}
-        onKeyDown={event => {
-          if (event.key === 'Enter') commitTimeout(timeoutText);
-        }}
-      />
-      <small className="automation-inline-note">留空默认 30 分钟，范围 1–1440。</small>
-      {timeoutError && <ErrorDetail className="desktop-form-error">{timeoutError}</ErrorDetail>}
-    </div>}
+    {schedule?.kind !== 'continuous' && <TimeoutField timeoutMinutes={timeoutMinutes} onTimeout={onTimeout} />}
   </section>;
 }

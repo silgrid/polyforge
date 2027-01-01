@@ -5,6 +5,7 @@ import type {
   AutomationChange,
   AutomationExistingChoice,
   AutomationTrialEvent,
+  ShareRow,
 } from '@polyforge/contract';
 import {
   absoluteTime,
@@ -50,15 +51,19 @@ type EnablePrompt =
   | { kind: 'existing'; events: AutomationTrialEvent[] }
   | { kind: 'review'; untried: boolean; reviewScript: boolean };
 
-function scheduleZone(schedule: Automation['schedule']): string | undefined {
-  if ('zone' in schedule) return schedule.zone;
-  return undefined;
-}
-
 function nextTimeText(automation: Automation): string | undefined {
   if (automation.nextAt === undefined) return undefined;
-  const zone = scheduleZone(automation.schedule);
+  const zone = 'zone' in automation.schedule ? automation.schedule.zone : undefined;
   return zone ? zonedDayMinute(automation.nextAt, zone) : dateMinute(automation.nextAt);
+}
+
+function historyNoteOf(shares: SharesState | undefined): string {
+  const oldNotes = (shares?.hubs ?? [])
+    .filter(hub => hub.old || hub.error?.includes('还不支持自动化'))
+    .map(hub => hub.old ? `AIHub ${hub.hub} 还没升级到能公开的版本。` : `${hub.hub}：${hub.error}。`);
+  return oldNotes.length > 0 && (shares?.readyHubs.length ?? 0) === 0
+    ? `切换版本后按新脚本运行。${oldNotes.join(' ')}`
+    : '切换版本后按新脚本运行。';
 }
 
 function ScriptCard({ script }: { script: string }) {
@@ -134,6 +139,50 @@ function PlanCard({ automation }: { automation: Automation }) {
   </section>;
 }
 
+function EnableDialogs({
+  live,
+  prompt,
+  author,
+  busy,
+  error,
+  onEnable,
+  onTrial,
+  onClose,
+}: {
+  live: Automation;
+  prompt?: EnablePrompt;
+  author?: string;
+  busy: boolean;
+  error?: string;
+  onEnable: (choice?: AutomationExistingChoice) => void;
+  onTrial: () => void;
+  onClose: () => void;
+}) {
+  if (!prompt) return null;
+  if (prompt.kind === 'existing') {
+    return <ExistingEventsDialog
+      name={live.name}
+      mode="enable"
+      events={prompt.events}
+      busy={busy}
+      error={error}
+      onConfirm={onEnable}
+      onClose={onClose}
+    />;
+  }
+  return <UntriedEnableDialog
+    automation={live}
+    untried={prompt.untried}
+    reviewScript={prompt.reviewScript}
+    author={author}
+    busy={busy}
+    error={error}
+    onTrial={prompt.untried ? onTrial : undefined}
+    onConfirm={() => onEnable()}
+    onClose={onClose}
+  />;
+}
+
 export function AutomationDetail({
   automation,
   writing,
@@ -168,12 +217,11 @@ export function AutomationDetail({
   const [promptError, setPromptError] = useState<string>();
   const trialAction = useAction();
   const switchId = useId();
-  const trialRunning = automation.trial?.status === 'running';
   const refreshKey = `${writeRev}:${automation.version ?? ''}:${automation.origin?.hash ?? ''}:${automation.shared?.length ?? 0}`;
   const { detail, synced, error: detailError, reload: reloadDetail } = useAutomationDetail(
     automation.id,
     refreshKey,
-    Boolean(automation.running) || trialRunning,
+    Boolean(automation.running) || automation.trial?.status === 'running',
   );
 
   const syncing = writeRev > 0 && !synced && !detailError;
@@ -194,19 +242,13 @@ export function AutomationDetail({
   };
   const versionSubject = { ...live, builtin: false as const };
   const versions = useVersions(versionSubject, readAutomationVersions, sendVersion);
-  const shareRows = shares?.rows ?? [];
+  const shareRows: readonly ShareRow[] = shares?.rows ?? [];
   const shareNews = hasNews('automation', live.origin, shareRows, live.shared);
   const author = live.origin ? shareAuthor(live.origin, shares) : undefined;
   const currentShared = versions.history?.versions.find(row => row.version === live.version)?.shared;
   const published = onlineMark('automation', currentShared, live.id, shareRows).length > 0;
   const tags = automationTags(live, { author, published, shareRows });
   const versionLabel = live.version || live.origin ? versionName(versionSubject, live.version) : undefined;
-  const oldHubNotes = (shares?.hubs ?? [])
-    .filter(hub => hub.old || hub.error?.includes('还不支持自动化'))
-    .map(hub => hub.old ? `AIHub ${hub.hub} 还没升级到能公开的版本。` : `${hub.hub}：${hub.error}。`);
-  const historyNote = oldHubNotes.length > 0 && (shares?.readyHubs.length ?? 0) === 0
-    ? `切换版本后按新脚本运行。${oldHubNotes.join(' ')}`
-    : '切换版本后按新脚本运行。';
 
   async function applyEnable(existing?: AutomationExistingChoice) {
     setToggleBusy(true);
@@ -246,15 +288,11 @@ export function AutomationDetail({
 
   function startTrial() {
     setPrompt(undefined);
-    void trialAction.run(async () => {
-      await change({ action: 'trial', id: live.id });
-    }, { key: 'start' });
+    void trialAction.run(() => change({ action: 'trial', id: live.id }), { key: 'start' });
   }
 
   function stopTrial() {
-    void trialAction.run(async () => {
-      await change({ action: 'trial-stop', id: live.id });
-    }, { key: 'stop' });
+    void trialAction.run(() => change({ action: 'trial-stop', id: live.id }), { key: 'stop' });
   }
 
   function handleSwitch(checked: boolean) {
@@ -274,22 +312,10 @@ export function AutomationDetail({
     void applyEnable();
   }
 
-  const enableControl = <label className="automation-switch-control" htmlFor={switchId}>
-    <input
-      id={switchId}
-      type="checkbox"
-      role="switch"
-      aria-label={`启用 ${live.name}`}
-      checked={live.enabled}
-      disabled={busy}
-      onChange={event => handleSwitch(event.target.checked)}
-    />
-    <span>{live.enabled ? '已启用' : '已停用'}</span>
-  </label>;
-
-  const trialButton = liveTrialRunning
-    ? <Button kind="danger-outline" busy={trialAction.isBusy('stop')} onClick={stopTrial}>停止试跑</Button>
-    : <Button busy={trialAction.isBusy('start')} disabled={trialAction.busy} onClick={startTrial}>试跑</Button>;
+  const refreshAll = () => {
+    onReload();
+    reloadDetail();
+  };
 
   return <section className="agents-detail" aria-label="自动化详情">
     <LibraryHead
@@ -299,22 +325,20 @@ export function AutomationDetail({
       face={<span className="agents-face" data-face={[...live.name][0]} data-own={isCustom(live) || undefined} aria-hidden="true" />}
       note={<>{live.origin ? `${live.origin.hub} · ` : ''}<code>{live.id}</code>{live.note && ` · ${live.note}`}</>}
       onBack={onBack}
-      use={enableControl}
+      use={<label className="automation-switch-control" htmlFor={switchId}>
+        <input id={switchId} type="checkbox" role="switch" aria-label={`启用 ${live.name}`}
+          checked={live.enabled} disabled={busy} onChange={event => handleSwitch(event.target.checked)} />
+        <span>{live.enabled ? '已启用' : '已停用'}</span>
+      </label>}
       onEdit={onEdit}
       editBusy={opening}
-      extra={trialButton}
+      extra={liveTrialRunning
+        ? <Button kind="danger-outline" busy={trialAction.isBusy('stop')} onClick={stopTrial}>停止试跑</Button>
+        : <Button busy={trialAction.isBusy('start')} disabled={trialAction.busy} onClick={startTrial}>试跑</Button>}
       onDelete={onDelete}
     />
-    {shareNews && shares && <ShareUpdate
-      subject={versionSubject}
-      news={shareNews}
-      shares={shares}
-      versions={versions}
-      onChanged={() => {
-        onReload();
-        reloadDetail();
-      }}
-    />}
+    {shareNews && shares && <ShareUpdate subject={versionSubject} news={shareNews} shares={shares}
+      versions={versions} onChanged={refreshAll} />}
     {!versions.viewed && <ChoiceError versions={versions} />}
     {toggleError && <ErrorDetail className="desktop-form-error">{toggleError}</ErrorDetail>}
     {detailError && <div className="agents-error">
@@ -323,65 +347,25 @@ export function AutomationDetail({
     </div>}
     <div className="automation-cols">
       <div className="automation-main-col">
-        {(liveTrial || trialAction.error) && <AutomationTrialCard
-          trial={liveTrial}
-          starting={trialAction.isBusy('start')}
-          stopping={trialAction.isBusy('stop')}
-          canRun
-          error={trialAction.error}
-          onStart={startTrial}
-          onStop={stopTrial}
-        />}
+        {(liveTrial || trialAction.error) && <AutomationTrialCard trial={liveTrial} starting={trialAction.isBusy('start')}
+          stopping={trialAction.isBusy('stop')} canRun error={trialAction.error} onStart={startTrial} onStop={stopTrial} />}
         <ScriptCard key={live.id} script={live.script} />
         <AutomationRuns key={`${live.id}-runs`} automationId={live.id} runs={runs} />
-        <AutomationEvents
-          events={events}
-          agentNames={agentNames}
-          onOpenSession={onOpenSession}
-          onRetrySuccess={reloadDetail}
-        />
-        <VersionHistory
-          subject={versionSubject}
-          versions={versions}
-          shares={shares}
-          onShareChanged={onReload}
-          note={historyNote}
-        />
+        <AutomationEvents events={events} agentNames={agentNames} onOpenSession={onOpenSession} onRetrySuccess={reloadDetail} />
+        <VersionHistory subject={versionSubject} versions={versions} shares={shares} onShareChanged={refreshAll}
+          note={historyNoteOf(shares)} />
       </div>
       <aside className="automation-side-col">
         <PlanCard automation={live} />
       </aside>
     </div>
-    {prompt?.kind === 'existing' && <ExistingEventsDialog
-      name={live.name}
-      mode="enable"
-      events={prompt.events}
-      busy={toggleBusy}
-      error={promptError}
-      onConfirm={choice => void applyEnable(choice)}
-      onClose={() => { if (!toggleBusy) setPrompt(undefined); }}
-    />}
-    {prompt?.kind === 'review' && <UntriedEnableDialog
-      automation={live}
-      untried={prompt.untried}
-      reviewScript={prompt.reviewScript}
-      author={author}
-      busy={toggleBusy}
-      error={promptError}
-      onTrial={prompt.untried ? startTrial : undefined}
-      onConfirm={() => void applyEnable()}
-      onClose={() => { if (!toggleBusy) setPrompt(undefined); }}
-    />}
-    <VersionDialog
-      subject={versionSubject}
-      versions={versions}
-      parts={automationVersionParts}
-      shareNews={shareNews}
-      shares={shares}
+    <EnableDialogs live={live} prompt={prompt} author={author} busy={toggleBusy} error={promptError}
+      onEnable={choice => void applyEnable(choice)} onTrial={startTrial}
+      onClose={() => { if (!toggleBusy) setPrompt(undefined); }} />
+    <VersionDialog subject={versionSubject} versions={versions} parts={automationVersionParts} shareNews={shareNews} shares={shares}
       readShareCompare={(news, signal) => readShareContent({
         kind: 'automation', hub: news.hub, user: news.user_id, item: news.item, as: live.id,
       }, signal).then(reply => reply.compare)}
-      onShareChanged={onReload}
-    />
+      onShareChanged={refreshAll} />
   </section>;
 }

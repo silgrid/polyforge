@@ -158,14 +158,7 @@ export class Workstation {
       return session;
     }
     if (action === 'agentDraftSession' || action === 'skillDraftSession' || action === 'automationDraftSession') {
-      const session = action === 'skillDraftSession'
-        ? await state.api.skillDraftSession(input.skill as string)
-        : action === 'automationDraftSession'
-          ? await state.api.automationDraftSession(input.automation as string)
-          : await state.api.agentDraftSession(input.draft as string);
-      if (this.active !== state) throw hostSwitched();
-      state.sessions.set(session.id, session);
-      return session;
+      return this.draftSession(state, action, input);
     }
     if (action === 'butlerSession') {
       const session = await state.api.butlerSession(input.cell as string, input.project as string, input.wi as string);
@@ -355,6 +348,21 @@ export class Workstation {
         return;
       }
     }
+  }
+
+  private async draftSession(
+    state: Active,
+    action: 'agentDraftSession' | 'skillDraftSession' | 'automationDraftSession',
+    input: Record<string, unknown>,
+  ): Promise<Session> {
+    const session = action === 'skillDraftSession'
+      ? await state.api.skillDraftSession(input.skill as string)
+      : action === 'automationDraftSession'
+        ? await state.api.automationDraftSession(input.automation as string)
+        : await state.api.agentDraftSession(input.draft as string);
+    if (this.active !== state) throw hostSwitched();
+    state.sessions.set(session.id, session);
+    return session;
   }
 
   private keepCursor(state: Active, watch: Watch) {

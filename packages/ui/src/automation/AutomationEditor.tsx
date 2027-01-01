@@ -42,6 +42,63 @@ type PendingSavePrompt = {
   events: AutomationTrialEvent[];
 };
 
+function TopicsField({
+  topics,
+  onChange,
+}: {
+  topics: readonly string[];
+  onChange: (next: string[]) => void;
+}) {
+  const [topicDraft, setTopicDraft] = useState('');
+  const [topicError, setTopicError] = useState<string>();
+
+  function addTopic() {
+    const value = topicDraft.trim();
+    if (!value) return;
+    if (!isValidEventTopic(value)) {
+      setTopicError(`topic 只能用字母、数字和 . _ -，最多 ${EVENT_TOPIC_MAX_LENGTH} 位。`);
+      return;
+    }
+    setTopicError(undefined);
+    setTopicDraft('');
+    if (topics.includes(value)) return;
+    onChange([...topics, value]);
+  }
+
+  return <section className="automation-editor-block">
+    <h2>会发的 topic</h2>
+    {topics.length > 0 && <div className="automation-topic-chips">
+      {topics.map(topic => <span key={topic} className="automation-topic-chip">
+        <code className="automation-topic">{topic}</code>
+        <RemoveButton label={`移除 topic ${topic}`} onClick={() => onChange(topics.filter(item => item !== topic))} />
+      </span>)}
+    </div>}
+    <div className="automation-topic-add">
+      <input
+        className="pf-inline-input"
+        aria-label="添加 topic"
+        placeholder="比如 github.review"
+        maxLength={EVENT_TOPIC_MAX_LENGTH}
+        value={topicDraft}
+        onChange={event => {
+          setTopicError(undefined);
+          setTopicDraft(event.target.value);
+        }}
+        onKeyDown={event => {
+          if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+          if (event.key === 'Enter') {
+            event.preventDefault();
+            addTopic();
+          }
+        }}
+      />
+      <Button size="small" onClick={addTopic}>添加</Button>
+    </div>
+    <small className="agents-note">声明后会出现在智能体页的监听选项里；只执行不发事件可以留空。</small>
+    {topicError && <ErrorDetail className="desktop-form-error">{topicError}</ErrorDetail>}
+  </section>;
+}
+
 export function AutomationEditor({
   automation,
   draft,
@@ -73,51 +130,24 @@ export function AutomationEditor({
   const { textOf, flush, input, longText } = editing;
 
   const [sessionBusy, setSessionBusy] = useState(false);
-  const [topicDraft, setTopicDraft] = useState('');
-  const [topicError, setTopicError] = useState<string>();
   const [savePrompt, setSavePrompt] = useState<PendingSavePrompt>();
   const [savePromptError, setSavePromptError] = useState<string>();
   const promptAction = useAction();
   const trialAction = useAction();
-
   const trial = draft.trial;
   const trialRunning = trial?.status === 'running';
 
-  function writeSchedule(schedule: AutomationSchedule) {
+  const writeSchedule = (schedule: AutomationSchedule) =>
     void writes.send(() => change({ action: 'draft-change', id, schedule }));
-  }
-
-  function writeTimeout(timeoutMinutes: number | null) {
+  const writeTimeout = (timeoutMinutes: number | null) =>
     void writes.send(() => change({ action: 'draft-change', id, timeoutMinutes }));
-  }
-
-  function addTopic() {
-    const value = topicDraft.trim();
-    if (!value) return;
-    if (!isValidEventTopic(value)) {
-      setTopicError(`topic 只能用字母、数字和 . _ -，最多 ${EVENT_TOPIC_MAX_LENGTH} 位。`);
-      return;
-    }
-    setTopicError(undefined);
-    setTopicDraft('');
-    if (draft.topics.includes(value)) return;
-    void writes.send(() => change({ action: 'draft-change', id, topics: [...draft.topics, value] }));
-  }
-
-  function removeTopic(target: string) {
-    const next = draft.topics.filter(item => item !== target);
-    void writes.send(() => change({ action: 'draft-change', id, topics: next }));
-  }
+  const writeTopics = (topics: string[]) =>
+    void writes.send(() => change({ action: 'draft-change', id, topics }));
 
   async function save(options?: DraftSaveOptions) {
     try {
       const saved = await change({ action: 'draft-save', id, ...options });
-      onSaved({
-        id: saved.saved,
-        overwrite: options?.overwrite,
-        version: saved.version,
-        newVersion: saved.newVersion,
-      });
+      onSaved({ id: saved.saved, overwrite: options?.overwrite, version: saved.version, newVersion: saved.newVersion });
     } catch (caught) {
       const pending = existingEventsFromError(caught);
       if (pending) {
@@ -148,27 +178,16 @@ export function AutomationEditor({
     });
   }
 
-  function startTrial() {
-    void trialAction.run(async () => {
-      if (!await flush()) return;
-      await change({ action: 'trial', id });
-    }, { key: 'start' });
-  }
-
-  function stopTrial() {
-    void trialAction.run(async () => {
-      await change({ action: 'trial-stop', id });
-    }, { key: 'stop' });
-  }
+  const startTrial = () => void trialAction.run(async () => {
+    if (!await flush()) return;
+    await change({ action: 'trial', id });
+  }, { key: 'start' });
+  const stopTrial = () => void trialAction.run(() => change({ action: 'trial-stop', id }), { key: 'stop' });
 
   const canTrial = !problem && !sessionBusy && Boolean(textOf('script').trim());
   const ready = !problem && Boolean(
-    textOf('name').trim()
-    && (!fresh || textOf('slug').trim())
-    && draft.schedule
-    && textOf('script').trim(),
+    textOf('name').trim() && (!fresh || textOf('slug').trim()) && draft.schedule && textOf('script').trim(),
   );
-
   const readVersionShared = automation?.version
     ? () => readAutomationVersions(id).then(reply =>
       Boolean(reply.versions.find(row => row.version === automation.version)?.shared?.length))
@@ -225,38 +244,7 @@ export function AutomationEditor({
           onSchedule={writeSchedule}
           onTimeout={writeTimeout}
         />
-        <section className="automation-editor-block">
-          <h2>会发的 topic</h2>
-          {draft.topics.length > 0 && <div className="automation-topic-chips">
-            {draft.topics.map(topic => <span key={topic} className="automation-topic-chip">
-              <code className="automation-topic">{topic}</code>
-              <RemoveButton label={`移除 topic ${topic}`} onClick={() => removeTopic(topic)} />
-            </span>)}
-          </div>}
-          <div className="automation-topic-add">
-            <input
-              className="pf-inline-input"
-              aria-label="添加 topic"
-              placeholder="比如 github.review"
-              maxLength={EVENT_TOPIC_MAX_LENGTH}
-              value={topicDraft}
-              onChange={event => {
-                setTopicError(undefined);
-                setTopicDraft(event.target.value);
-              }}
-              onKeyDown={event => {
-                if (event.nativeEvent.isComposing || event.keyCode === 229) return;
-                if (event.key === 'Enter') {
-                  event.preventDefault();
-                  addTopic();
-                }
-              }}
-            />
-            <Button size="small" onClick={addTopic}>添加</Button>
-          </div>
-          <small className="agents-note">声明后会出现在智能体页的监听选项里；只执行不发事件可以留空。</small>
-          {topicError && <ErrorDetail className="desktop-form-error">{topicError}</ErrorDetail>}
-        </section>
+        <TopicsField topics={draft.topics} onChange={writeTopics} />
       </>}
       <section className="automation-script-editor">
         <h2>脚本（main.ts）</h2>
