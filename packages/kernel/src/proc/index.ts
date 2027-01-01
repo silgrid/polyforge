@@ -6,7 +6,8 @@ import { runFile } from '../tool.ts';
 export const procRoot = '/proc';
 
 const walkConcurrency = 16;
-const darwinListArgs = ['-Ax', '-o', 'pid=', '-o', 'ppid=', '-o', 'pgid=', '-o', 'stat='];
+// One -o per column: BSD ps takes everything after a column's = as its header.
+export const darwinListArgs = ['-Ax', '-o', 'pid=', '-o', 'ppid=', '-o', 'pgid=', '-o', 'stat='];
 
 export interface StatFields {
   state: string;
@@ -57,6 +58,7 @@ export async function procStat(pid: number): Promise<ProcStat | null> {
   return { state: f.state, ppid, pgrp, start };
 }
 
+/** Names only: with file types Node lstats a DT_UNKNOWN entry, and a process that just exited rejects the whole listing. */
 export async function procListAll(): Promise<number[]> {
   const out: number[] = [];
   for (const name of await readdir(procRoot)) {
@@ -90,7 +92,7 @@ export async function darwinProcesses(): Promise<DarwinProcess[]> {
   return parseDarwinProcesses(await darwinPs.read(darwinListArgs)).filter(p => p.pid > 1 && p.state !== 'Z');
 }
 
-async function mapLimit<T, R>(items: readonly T[], limit: number, fn: (x: T) => Promise<R>): Promise<R[]> {
+export async function mapLimit<T, R>(items: readonly T[], limit: number, fn: (x: T) => Promise<R>): Promise<R[]> {
   const out = new Array<R>(items.length);
   let next = 0;
   const worker = async (): Promise<void> => {

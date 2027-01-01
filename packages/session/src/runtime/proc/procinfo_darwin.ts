@@ -1,12 +1,9 @@
 // macOS hides the environment of its own programs (/bin/sh, /bin/sleep), so the markers alone miss a step's commands.
 
-import { darwinProcesses, darwinPs, parseDarwinProcesses, type DarwinProcess } from '@polyforge/kernel';
+import { darwinListArgs, darwinProcesses, darwinPs, parseDarwinProcesses, type DarwinProcess } from '@polyforge/kernel';
 import { macPs } from '../../pi-extensions/common.ts';
 
 export { darwinProcesses, darwinPs, type DarwinProcess } from '@polyforge/kernel';
-
-// One -o per column: BSD ps takes everything after a column's = as its header.
-const listArgs = ['-Ax', '-o', 'pid=', '-o', 'ppid=', '-o', 'pgid=', '-o', 'stat='];
 
 async function markedPids(markers: readonly string[]): Promise<Set<number>> {
   const found = new Set<number>();
@@ -35,7 +32,7 @@ export function noteStepProcesses(env: Readonly<Record<string, string>> | undefi
   const token = env?.PF_STEP_TOKEN;
   if (process.platform !== 'darwin' || !token || pid === undefined) return;
   let list: DarwinProcess[];
-  try { list = parseDarwinProcesses(macPs.read(listArgs)); } catch { return; }
+  try { list = parseDarwinProcesses(macPs.read(darwinListArgs)); } catch { return; }
   const pids = family(list, [pid], new Set());
   const own = list.find(p => p.pid === process.pid)?.pgrp;
   const members = list.filter(p => pids.has(p.pid));
