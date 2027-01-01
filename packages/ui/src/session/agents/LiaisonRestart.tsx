@@ -13,7 +13,7 @@ function useToldWhenDone(session?: Session) {
   useEffect(() => {
     if (!session) return;
     const { id, outdated, handover } = session;
-    if (leaving.current && leaving.current !== id && !outdated) toast('联络员换好了。');
+    if (leaving.current && leaving.current !== id && !outdated) toast('联络员已切换。');
     leaving.current = outdated || handover?.step ? id : undefined;
   }, [session]);
 }
@@ -41,20 +41,20 @@ function RestartStrip({ session, handOver, onWrite }: { session: Session; handOv
     </section>;
 
   if (step) return strip('going', <>
-    <p role="status"><strong>{outdated ? '正在换上新写法' : '正在换到新会话'}</strong><span>信照收，不会丢。</span></p>
-    <Button size="small" disabled={step === 'moving'} busy={asking.busy} onClick={() => send('cancel_handover')}>先不换</Button>
+    <p role="status"><strong>{outdated ? '正在应用新配置' : '正在切换到新会话'}</strong><span>来信照常接收，不会丢失。</span></p>
+    <Button size="small" disabled={step === 'moving'} busy={asking.busy} onClick={() => send('cancel_handover')}>暂不切换</Button>
     <HandoverSteps step={step} since={since} />
   </>);
   if (!outdated) return null;
   if (failed !== undefined) return strip('failed', <>
-    <p role="alert"><strong>没换成：{failed}。</strong><span>原来的还在收信，用的是改之前的写法。</span></p>
+    <p role="alert"><strong>切换失败：{failed}。</strong><span>原会话仍在收信，继续使用修改前的配置。</span></p>
     <div className="session-handover-foot">
       <Button size="small" onClick={onWrite}>自己写说明</Button>
-      <Button size="small" busy={asking.busy} onClick={() => send('handover')}>再试一次</Button>
+      <Button size="small" busy={asking.busy} onClick={() => send('handover')}>重试</Button>
     </div>
   </>);
   return strip('stale', <>
-    <p role="status"><strong>联络员改过了，重启后生效</strong></p>
+    <p role="status"><strong>联络员已修改，重启后生效</strong></p>
     <Button kind="primary" size="small" busy={asking.busy} onClick={() => send('handover')}>重启联络员</Button>
   </>);
 }

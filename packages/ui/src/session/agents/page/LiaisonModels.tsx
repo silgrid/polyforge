@@ -22,6 +22,6 @@ export function LiaisonModels({ client, harnessCatalogs, sessionDefaults }: Host
     <section inert={saving}>{error ? <ErrorDetail className="desktop-form-error">{error}</ErrorDetail>
       : !liaison ? <p className="agents-note" role="status">正在读取…</p>
       : <AgentModels models={models} harnessCatalogs={harnessCatalogs} sessionDefaults={sessionDefaults} onChange={save}
-        unset={`没有设：用${usual ? ` ${harnessLabel(usual.harness)} ` : '第一个装好的 Harness '}和它的默认模型。`} />}</section>
+        unset={`未设置：使用${usual ? ` ${harnessLabel(usual.harness)} ` : '第一个已安装的 Harness '}及其默认模型。`} />}</section>
   </SettingBlock></SettingsSection>;
 }

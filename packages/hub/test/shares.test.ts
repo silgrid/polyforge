@@ -497,7 +497,7 @@ test('install, adopt, withdraw and keep dispatch uniformly and translate AIHub r
     shares.write(principal, { verify, body: { action: 'withdraw', kind: 'agent', hub: 'team', user: 'usr_b', item: 'x' } }, signal),
     (err: unknown) => {
       const pf = asPfError(err);
-      return pf?.httpStatus === 403 && pf.detail.includes('没有权限撤下');
+      return pf?.httpStatus === 403 && pf.detail.includes('没有权限取消公开');
     },
   );
 
@@ -515,7 +515,7 @@ test('install, adopt, withdraw and keep dispatch uniformly and translate AIHub r
     shares.write(principal, { verify, body: { action: 'publish', kind: 'agent', hub: 'team', id: 'a', version: '20261231.1' } }, signal),
     (err: unknown) => {
       const pf = asPfError(err);
-      return pf?.httpStatus === 501 && pf.detail.includes('还没升级到能公开的版本');
+      return pf?.httpStatus === 501 && pf.detail.includes('版本过低，暂不支持公开');
     },
   );
 

@@ -232,7 +232,7 @@ test('all three schedule kinds run, overlapping repeat skips with reason, once r
   w.setNow(Date.UTC(2027, 0, 1, 10, 2, 0));
   await w.service.tick();
   const afterSkip = w.service.detail('slow-repeat').runs;
-  assert.ok(afterSkip.some(r => r.status === 'skipped' && r.reason === '上一次还没跑完'));
+  assert.ok(afterSkip.some(r => r.status === 'skipped' && r.reason === '上一次运行尚未结束'));
   await waitFor(() => w.service.detail('slow-repeat').automation?.running === false);
 
   await w.createSaved({

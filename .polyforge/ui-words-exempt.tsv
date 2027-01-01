@@ -9,7 +9,6 @@ packages/ui/src/session/ticket-input.ts	匹配已写入会话历史的轮次与�
 packages/ui/src/session/notice-card.ts	匹配已写入会话历史的上下文压缩原文
 packages/contract/src/task-result.ts	匹配已写入会话历史的任务结果前缀原文
 packages/ui/src/execution/PrepReady.tsx	匹配已写入工单评论的等待确认原文
-packages/ui/src/automation/	第二批改完就删
 packages/ui/src/workflow/	第二批改完就删
 packages/ui/src/execution/	第二批改完就删
 packages/ui/src/workitem/WorkDetails.tsx	第二批改完就删
@@ -18,10 +17,4 @@ packages/ui/src/workitem/WorkItemsView.tsx	第二批改完就删
 packages/ui/src/workitem/labels.tsx	第二批改完就删
 packages/ui/src/workitem/work-item-meta.ts	第二批改完就删
 packages/ui/src/workitem/find/	第二批改完就删
-packages/ui/src/session/agents/	第二批改完就删
-packages/ui/src/session/skills/	第二批改完就删
-packages/ui/src/kit/library/	第二批改完就删
-packages/ui/src/kit/shares/	第二批改完就删
-packages/ui/src/kit/SplitEditor.tsx	第二批改完就删
-packages/ui/src/kit/requests/	第二批改完就删
 apps/desktop/src/renderer/App.tsx	第二批改完就删

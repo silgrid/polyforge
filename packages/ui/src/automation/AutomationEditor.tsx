@@ -170,11 +170,11 @@ function AutomationMetaFields({
     {fresh ? <section>
       <h2>调用名</h2>
       {line('slug', '调用名', '小写字母、数字、连字符，比如 pr-review-watch', 64)}
-      <small className="agents-note">存了以后不能改；脚本目录和 AIHub 公开都按它识别。</small>
+      <small className="agents-note">保存后不可修改；脚本目录和 AIHub 公开均按它识别。</small>
     </section> : <section className="agents-fixed-name">
       <h2>调用名</h2>
       <p><code>{id}</code></p>
-      <small>保存以后不能改。</small>
+      <small>保存后不可修改。</small>
     </section>}
     <section>
       <h2>说明</h2>
@@ -294,7 +294,7 @@ export function AutomationEditor({
       readVersionShared={readVersionShared}
       kind="自动化"
       title={fresh ? '新建自动化' : `编辑「${titleName}」`}
-      untouchedLabel={fresh ? '还是空的' : '还没改动'}
+      untouchedLabel={fresh ? '还是空的' : '未修改'}
       dropLabel={automationDropLabel(draft)}
       editing={{ unsaved, flush, writesDone }}
       ready={ready}
@@ -314,7 +314,7 @@ export function AutomationEditor({
         : <Button busy={trialAction.isBusy('start')} disabled={!canTrial || trialAction.busy} onClick={startTrial}>试跑</Button>}
     >
       {problem ? <ErrorDetail className="desktop-form-error">
-        {`设置读不出来：${problem}。让 AI 改好，或者${automationDropLabel(draft)}。`}
+        {`无法读取设置：${problem}。请让 AI 修复，或${automationDropLabel(draft)}。`}
       </ErrorDetail> : <>
         <AutomationMetaFields id={id} fresh={fresh} current={current} onEdit={editField} onCommit={() => void flush()} />
         <AutomationScheduleFields
@@ -354,7 +354,7 @@ export function AutomationEditor({
           onChange={event => editField(() => ({ script: event.target.value }))}
           onBlur={() => void flush()}
         />
-        <small className="agents-note">脚本读不到你自己设的环境变量；gh、git 用这台主机上已登录的账号。</small>
+        <small className="agents-note">脚本无法读取自定义环境变量；gh、git 使用此主机已登录的账号。</small>
       </section>
       <AutomationTrialCard trial={draft.trial} error={trialAction.error} />
     </DraftEditor>

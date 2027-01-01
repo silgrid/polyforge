@@ -270,7 +270,7 @@ function defaultSeed() {
           endedAt: base - 7 * min,
           durationMs: 0,
           status: 'skipped',
-          reason: '上一次还没跑完',
+          reason: '上一次运行尚未结束',
           outputTail: '',
           fullOutput: '',
         },

@@ -116,3 +116,15 @@ test('a tryout session sends draft kind, id, cwd, optional project and harness, 
     ['/api/agent/new', { type: 'ensure_session', tryout: { kind: 'skill', id: 'ticket-talk' }, cwd: '/ws/work', harness: 'claude' }],
   ]);
 });
+
+test('page client error messages use unified wording for subagents and workspace removal', async () => {
+  const notFound = new PageClient(async () => { throw new HttpError('404', 404, {}); });
+  await assert.rejects(notFound.detachAgent('s1', 'a1'), /子代理/);
+
+  const badTranscript = new PageClient(async () => Response.json({}));
+  await assert.rejects(badTranscript.backgroundTranscript('s1', 'a1'), /子代理/);
+  await assert.rejects(badTranscript.subagentWorktree('s1', 'a1'), /子代理/);
+
+  const serverError = new PageClient(async () => { throw new HttpError('500', 500, {}); });
+  await assert.rejects(serverError.deregisterWorkspace('/ws'), /已移除/);
+});

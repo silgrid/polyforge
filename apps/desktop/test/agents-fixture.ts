@@ -51,7 +51,7 @@ export const list = (page: Page) => main(page).getByRole('navigation', { name: '
 export const row = (page: Page, name: string) => list(page).getByRole('button', { name: new RegExp(`^${name}`) });
 export const detail = (page: Page) => main(page).getByRole('region', { name: '智能体详情' });
 export const select = (page: Page, name: string) => detail(page).getByRole('combobox', { name, exact: true });
-export const models = (page: Page, within = detail) => within(page).getByRole('region', { name: '用哪个模型', exact: true });
+export const models = (page: Page, within = detail) => within(page).getByRole('region', { name: '模型', exact: true });
 export const model = (page: Page, rank: string, within = detail) => models(page, within).getByRole('listitem', { name: rank, exact: true });
 export const add = (page: Page, name: '选一个模型' | '加一个备用', within = detail) => models(page, within).getByRole('button', { name: `＋ ${name}` });
 export async function shown(page: Page, rows: [rank: string, ...picks: string[]][], within = detail) {
@@ -68,7 +68,7 @@ export const picked = (page: Page, name: string) => select(page, name).locator('
 
 export const runs = (page: Page) => detail(page).getByRole('region', { name: '会话', exact: true });
 export const lines = (page: Page) => runs(page).getByRole('listitem');
-export const kind = (page: Page, name: '我开的' | '派来的') => runs(page).getByRole('button', { name: new RegExp(`^${name}`) });
+export const kind = (page: Page, name: '我创建的' | '会话派发的') => runs(page).getByRole('button', { name: new RegExp(`^${name}`) });
 
 /** Opens the menu of a session; every item of it can be pressed. */
 export async function openMenu(page: Page, title: string) {

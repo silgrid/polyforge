@@ -89,7 +89,7 @@ test('phone switches between list and detail and handles the enable confirmation
 
   await detail(page).getByRole('switch', { name: '启用 每日问题归类' }).click();
   const dialog = page.getByRole('dialog', { name: '启用「每日问题归类」' });
-  await expect(dialog).toContainText('现在就有 2 条未送出的事件，要处理吗？');
+  await expect(dialog).toContainText('当前已有 2 条未送出的事件，是否处理？');
   await dialog.getByRole('button', { name: '取消', exact: true }).click();
   await expect(dialog).toHaveCount(0);
 

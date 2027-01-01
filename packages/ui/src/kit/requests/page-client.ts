@@ -22,12 +22,12 @@ const listReadTimeout = 100_000;
 
 const deliveryRefusals: Record<string, string> = {
   'claude-self-started': '这一轮由 Claude 自行发起，暂不能插话；这一轮结束后自动发送。',
-  'claude-steer-not-ready': 'Claude 还没准备好接收插话；这一轮结束后自动发送。',
+  'claude-steer-not-ready': 'Claude 尚未准备好接收插话；这一轮结束后自动发送。',
   'pi-compacting': '正在压缩上下文；压缩结束后自动发送。',
   'turn-ended': '这一轮刚结束；接着作为下一条消息自动发送。',
-  'turn-starting': '这一轮还在启动，暂不能插话；这一轮结束后自动发送。',
+  'turn-starting': '这一轮正在启动，暂不能插话；这一轮结束后自动发送。',
   'turn-stopping': '这一轮正在停止；停止后自动发送。',
-  'turn-busy': '会话正在处理别的请求，暂不能插话；这一轮结束后自动发送。',
+  'turn-busy': '会话正在处理其他请求，暂不能插话；这一轮结束后自动发送。',
   'steer-unsupported': '当前 Harness 不支持在回复中插话；这一轮结束后自动发送。',
   'session-busy': '会话正在处理另一条命令，请稍后再试。',
   'lifecycle': '会话正在切换；可用后自动发送。',
@@ -179,7 +179,7 @@ export class PageClient {
   }
 
   deregisterWorkspace(path: string) {
-    return this.nativeWorkspaceWrite(pageWorkspaces.deregister, path, workspaceDeregistered, '无法确认工作空间是否已注销，请刷新后核对。');
+    return this.nativeWorkspaceWrite(pageWorkspaces.deregister, path, workspaceDeregistered, '无法确认工作空间是否已移除，请刷新后核对。');
   }
 
   async workspaces(signal?: AbortSignal): Promise<WorkspaceIndex> {
@@ -431,7 +431,7 @@ export class PageClient {
       await this.json(pageSessions.detachAgent, { params: { id, task: taskId }, timeoutMs: 15_000 });
     } catch (error) {
       // A host without this route answers 404: nothing moved.
-      if (error instanceof HttpError && error.status === 404) throw new WriteRefused('此主机版本不能转话前台运行的子 agent，请先升级主机。');
+      if (error instanceof HttpError && error.status === 404) throw new WriteRefused('此主机版本不能转话前台运行的子代理，请先升级主机。');
       throw writeFailure(error, '转到后台的结果未知，没有转话。');
     }
   }
@@ -449,7 +449,7 @@ export class PageClient {
   async backgroundTranscript(id: string, taskId: string): Promise<BackgroundTranscript> {
     const transcript = backgroundTranscript(await this.json(pageSessions.backgroundTranscript,
       { params: { id, task: taskId }, query: 'tail=100', timeoutMs: 15_000 }), taskId);
-    if (!transcript) throw new Error('主机未返回这个子 agent 的会话记录。');
+    if (!transcript) throw new Error('主机未返回此子代理的会话记录。');
     return transcript;
   }
 
@@ -462,7 +462,7 @@ export class PageClient {
 
   async subagentWorktree(id: string, taskId: string): Promise<SubagentWorktreeState> {
     const state = subagentWorktreeState(await this.json(pageSessions.worktree, { params: { id, task: taskId }, timeoutMs: 30_000 }), taskId);
-    if (!state) throw new Error('主机未返回这个子 agent 的 worktree。');
+    if (!state) throw new Error('主机未返回此子代理的 worktree。');
     return state;
   }
 

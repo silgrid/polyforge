@@ -712,14 +712,21 @@ test('custom skill drafts validate fields, read AI edits to skill.json, support 
   assert.equal(w.host.store.sessions.get(sessionId)!.cwd, draftDir);
 
   await assert.rejects(w.act({ action: 'draft-save', id }), { httpStatus: 400 });
-  await w.act({ action: 'draft-change', id, name: '发布核对', when: '发版前用', text: '初版\n' });
+  await w.act({ action: 'draft-change', id, slug: 'release-check', text: '初版\n' });
+  await assert.rejects(w.act({ action: 'draft-save', id }), { httpStatus: 400, detail: '名称须为一行文字，1 到 60 个字。' });
+  await w.act({ action: 'draft-change', id, name: '发布核对' });
+  await assert.rejects(w.act({ action: 'draft-save', id }), { httpStatus: 400, detail: '「使用场景」须为一行文字，1 到 1024 个字。' });
+  await w.act({ action: 'draft-change', id, when: '发版前用' });
   for (const badSlug of ['ApiCheck', 'api_check', '-api', 'api-', 'a--b', '../x', '中文']) {
     await w.act({ action: 'draft-change', id, slug: badSlug });
     await assert.rejects(w.act({ action: 'draft-save', id }), { httpStatus: 400 });
   }
   await assert.rejects(w.act({ action: 'draft-change', id: 'ticket-talk', name: '改名' }), { httpStatus: 404 });
   await w.act({ action: 'draft', id: 'ticket-talk' });
-  await assert.rejects(w.act({ action: 'draft-change', id: 'ticket-talk', name: '改名' }), { httpStatus: 409 });
+  await assert.rejects(w.act({ action: 'draft-change', id: 'ticket-talk', name: '改名' }), {
+    httpStatus: 409,
+    detail: '内置技能的名称、调用名和「使用场景」跟随官方，不可修改。',
+  });
   await w.act({ action: 'draft-drop', id: 'ticket-talk' });
 
   writeFileSync(join(draftDir, 'skill.json'), '{bad json');

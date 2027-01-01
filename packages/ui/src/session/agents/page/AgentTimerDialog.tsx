@@ -98,12 +98,12 @@ export function AgentTimerDialog({ agent, initial, workspaces, browserZone, onCl
     void saving.run(() => onSubmit(built));
   }
 
-  return <Dialog title={`${initial ? '修改定时器' : '新增定时器'} · ${agent.name}`} onClose={onClose} onSubmit={submit} footer={<>
+  return <Dialog title={`${initial ? '编辑定时器' : '新增定时器'} · ${agent.name}`} onClose={onClose} onSubmit={submit} footer={<>
     <Button onClick={onClose}>取消</Button>
     <Button kind="primary" type="submit" busy={saving.busy} disabled={!valid || saving.busy}>保存</Button>
   </>}>
     <div className="timer-form pf-inline-scope">
-      {onDuty && <p className="agents-timer-note">长期值守已开：到点会发给这个工作空间里正在值守的会话，不分项目，不另开新的。</p>}
+      {onDuty && <p className="agents-timer-note">长期值守已开启：到点会发给此工作空间的值守会话，不分项目，不另开新会话。</p>}
       <div className="desktop-field">
         <span className="desktop-field-label">什么时候</span>
         <div className="pf-inline-segments" role="group" aria-label="重复方式">
@@ -134,8 +134,8 @@ export function AgentTimerDialog({ agent, initial, workspaces, browserZone, onCl
             <ClockSelects hour={hour} minute={minute} labels={['小时', '分钟']} onHour={setHour} onMinute={setMinute} />
           </span>}
         </div>
-        <small className="desktop-field-hint">{zone === browserZone ? `按你现在的时区（${zone}）算` : `按原时区（${zone}）算`}</small>
-        {invalidDay && <p className="desktop-field-error">至少选一天。</p>}
+        <small className="desktop-field-hint">{zone === browserZone ? `按当前时区（${zone}）计算` : `按原时区（${zone}）计算`}</small>
+        {invalidDay && <p className="desktop-field-error">请至少选择一天。</p>}
       </div>
       <AgentPlaceFields
         onDuty={onDuty}
@@ -154,7 +154,7 @@ export function AgentTimerDialog({ agent, initial, workspaces, browserZone, onCl
         </span>
         <textarea className="pf-inline-input" rows={3} maxLength={2000} aria-label="那时说的一句话" placeholder="到点发给它的一句话"
           value={text} onChange={event => setText(event.target.value)} />
-        {emptyText && <p className="desktop-field-error">写一句到点要它做的话。</p>}
+        {emptyText && <p className="desktop-field-error">请填写到点要发送的内容。</p>}
         {tooLong && <p className="desktop-field-error">最多 2000 个字。</p>}
       </div>
       {saving.error && <ErrorDetail className="desktop-form-error">{saving.error}</ErrorDetail>}

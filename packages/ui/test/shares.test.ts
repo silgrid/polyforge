@@ -11,6 +11,7 @@ import {
   adoptAutomationWithHash,
   shareAliasProblem,
   shareKindLabels,
+  shareOverwriteNote,
   shareUsesSlug,
   suggestShareAlias,
   type SharesState,
@@ -41,7 +42,7 @@ const exportsOf = (source: string) => {
   return module.exports as Record<string, unknown>;
 };
 
-const { AdoptAutomationDialog, InstallConfirmDialog, PublishShareDialog, RenameInstallDialog } = exportsOf(
+const { AdoptAutomationDialog, InstallConfirmDialog, PublishShareDialog, RenameInstallDialog, WithdrawShareDialog } = exportsOf(
   bundle(new URL('../src/kit/shares/ShareDialogs.tsx', import.meta.url).pathname),
 ) as typeof import('../src/kit/shares/ShareDialogs.tsx');
 const { SharedPage } = exportsOf(
@@ -104,7 +105,7 @@ test('SharedPage handles automation call-name conflicts and old AIHub upgrade no
     onOpenSettings: noop,
   }));
   assert.match(html, /这个 AIHub 还不支持自动化，先升级它/);
-  assert.match(html, /本机已有调用名「pr-watch」，点「安装」时会先让你换个调用名。/);
+  assert.match(html, /此主机已有调用名「pr-watch」，点击「安装」时需更换调用名。/);
   assert.match(html, /公开的自动化任务/);
 });
 
@@ -130,10 +131,32 @@ test('PublishShareDialog and RenameInstallDialog render automation scope and cal
     onInstall: async () => {},
     onClose: noop,
   }));
-  assert.match(renameHtml, /改个调用名再安装/);
+  assert.match(renameHtml, /更换调用名再安装/);
   assert.match(renameHtml, /安装后的调用名/);
   assert.match(renameHtml, /pr-watch-2/);
   assert.match(renameHtml, /默认停用/);
+
+  const withdrawHtml = renderToStaticMarkup(createElement(WithdrawShareDialog, {
+    name: 'PR 巡检',
+    rows: [sampleRow],
+    onWithdraw: async () => {},
+    onClose: noop,
+  }));
+  assert.match(withdrawHtml, /取消公开「PR 巡检」/);
+  assert.match(withdrawHtml, />取消公开<\/button>/);
+
+  assert.equal(
+    shareOverwriteNote({
+      origin: { hub: 'team', user: 'usr_a', item: 'pr-watch', by: '小满', version: '20270101.1', at: '2027-01-01', hash: 'h1' },
+      hasCurrent: false,
+      currentShared: false,
+    }),
+    '已安装的版本不能覆盖，改动会保存为新版本。',
+  );
+  assert.equal(
+    shareOverwriteNote({ hasCurrent: true, currentShared: true }),
+    '公开过的版本不能覆盖，改动会保存为新版本。',
+  );
 });
 
 test('suggestShareAlias truncates 63 and 64 char slugs to fit the suffix and trims trailing hyphens for skill and automation', () => {

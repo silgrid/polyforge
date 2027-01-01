@@ -21,7 +21,7 @@ test('its access, being public, being on duty and being there are not its user\'
   const w = await liaisonWorld(t), { sessions } = w.services, { sessionId: id } = await sessions.ensure(owner, { agent });
   const change = (input: object) => sessions.agents.change(owner, input as never);
   for (const setting of [{ public: false }, { onDuty: false }, { callable: true }, { handover: { auto: false } }, { picks: { access: 'allow-all' } }]) {
-    await assert.rejects(change({ action: 'change', id: agent, change: setting }), /联络员只能改提示词、一句说明和模型/, JSON.stringify(setting));
+    await assert.rejects(change({ action: 'change', id: agent, change: setting }), /联络员只能修改提示词、说明和模型/, JSON.stringify(setting));
   }
   await assert.rejects(change({ action: 'delete', id: agent }), /内置的智能体不能删除/);
   await assert.rejects(sessions.patch(owner, { id, public: false }), /不能改/);

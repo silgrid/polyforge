@@ -97,12 +97,16 @@ export function continuousBackoffMs(failures: number, baseMs = CONTINUOUS_BACKOF
   return Math.min(baseMs * 2 ** Math.max(0, failures - 1), CONTINUOUS_BACKOFF_MAX_MS);
 }
 
+const scheduleWeekdays = ['一', '二', '三', '四', '五', '六', '日'] as const;
+
 export function formatScheduleText(schedule: AutomationSchedule): string {
-  if (schedule.kind === 'continuous') return 'continuous';
-  if (schedule.kind === 'once') return `once ${schedule.at} (${schedule.zone})`;
-  if ('everyMinutes' in schedule) return `every ${schedule.everyMinutes}m`;
-  const parts = [`repeat ${schedule.at}`, `(${schedule.zone})`];
-  if (schedule.everyHours !== undefined) parts.push(`every ${schedule.everyHours}h`);
-  if (schedule.days?.length) parts.push(`days ${schedule.days.join(',')}`);
-  return parts.join(' ');
+  if (schedule.kind === 'continuous') return '持续运行';
+  if (schedule.kind === 'once') return `单次 ${schedule.at}（${schedule.zone}）`;
+  if ('everyMinutes' in schedule) return `每 ${schedule.everyMinutes} 分钟`;
+  if (schedule.everyHours !== undefined) return `每隔 ${schedule.everyHours} 小时，从 ${schedule.at} 起（${schedule.zone}）`;
+  if (schedule.days?.length) {
+    const days = schedule.days.map(day => scheduleWeekdays[day - 1] ?? String(day)).join('、');
+    return `每周${days} ${schedule.at}（${schedule.zone}）`;
+  }
+  return `每天 ${schedule.at}（${schedule.zone}）`;
 }
