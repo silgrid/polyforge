@@ -1,7 +1,7 @@
-// carries: packages/ui/src/session/StartedSessions.tsx, packages/ui/src/session/HarnessIcon.tsx, packages/ui/src/session/SessionView.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionPopover.tsx, packages/ui/src/session/SessionRunningList.tsx, packages/ui/src/session/session-view.css, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/pages/*, apps/desktop/src/renderer/app-shell.css
+// carries: packages/ui/src/session/StartedSessions.tsx, packages/ui/src/session/HarnessIcon.tsx, packages/ui/src/session/SessionView.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionPopover.tsx, packages/ui/src/session/SessionRunningList.tsx, packages/ui/src/session/SessionRows.tsx, packages/ui/src/session/AgentSessions.tsx, packages/ui/src/session/session-view.css, packages/ui/src/session/session-tools.css, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/pages/*, apps/desktop/src/renderer/app-shell.css
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
-import { eachHarnessWorld, letter, openStarted, review, spawnWorld, tests } from './agent-spawn-fixture.ts';
+import { eachHarnessWorld, letter, openStarted, parent, review, spawnWorld, tests } from './agent-spawn-fixture.ts';
 import { button, expectFinger } from './finger-target.ts';
 import { drawer, openPhoneApp } from './phone-fixture.ts';
 
@@ -107,20 +107,69 @@ test('on a phone a long title of a started session leaves its state in sight @ph
   await expect(page.locator('.session-running-started').first().locator('.session-running-state')).toBeInViewport({ ratio: 1 });
 });
 
-test('on a phone a started card, the line of its conclusion and both parts of 后台 keep the state of a long name in sight @phone-390-only', async ({ page }) => {
+test('on a phone a started card, the line of its conclusion, 后台 and the drawer sub-agent sheet stay legible and tappable @phone-390-only', async ({ page }) => {
   const world = spawnWorld({ reviewing: true }), long = '看登录超时的改动，只挑漏洞，不改任何文件，'.repeat(3);
   const [from, reviewing, ...more] = world.sessions;
+  Object.assign(from!, { pinnedAt: 1 });
   Object.assign(reviewing!, { name: long, running: false });
   Object.assign(more[0]!, { name: `手机宽度${long}`, awaiting: true });
   const finished = Array.from({ length: 12 }, (_, at) => ({ ...reviewing!, id: `7b2b8a3e-9c31-4b5a-8f77-2eac419d3b${10 + at}`, name: `第 ${at + 1} 份 ${long}` }));
+  const archivedChild = { ...reviewing!, id: '7b2b8a3e-9c31-4b5a-8f77-2eac419d3b99', name: '已归档子任务' };
   from!.context.push(letter('result:letter-7', finished[0]!.id, finished[0]!.name, '出错停下了：额度用完了', 0));
-  world.sessions.push(...finished);
+  world.sessions.push(...finished, archivedChild);
+  world.archived = [archivedChild.id];
   await openPhoneApp(page, world);
   await page.getByRole('button', { name: /^会话导航/ }).click();
   await expect(drawer(page).locator('.shell-session-title')).toHaveText(['修登录超时', '价格表支持多币种']);
+
+  const item = drawer(page).locator('.shell-session-item').filter({ hasText: '修登录超时' });
+  const tag = item.locator(`[data-rail-started="${parent}"]`);
+  await expect(tag).toBeVisible();
+  await expect(tag).toHaveAttribute('data-tone', 'amber');
+  await expect(tag).toHaveAttribute('aria-label', '子 agent 14 · 1 待确认');
+  const [tagBox, titleBox, pinBox, menuBox] = await Promise.all([
+    tag.boundingBox(),
+    item.locator('.shell-session-title').boundingBox(),
+    item.locator('.shell-session-pin').boundingBox(),
+    item.locator('.shell-group-menu summary').boundingBox(),
+  ]);
+  expect(tagBox!.x + tagBox!.width).toBeLessThanOrEqual(pinBox!.x + 0.5);
+  expect(pinBox!.x + pinBox!.width).toBeLessThanOrEqual(menuBox!.x + 0.5);
+  expect(tagBox!.y).toBeGreaterThan(titleBox!.y + titleBox!.height);
+
+  const sheetLayer = page.getByRole('dialog', { name: '修登录超时的子 agent' });
+  const sheet = sheetLayer.locator('.rail-agent-sheet');
+  for (const [edge, y] of [
+    ['top-edge', tagBox!.y - 2],
+    ['bottom-edge', tagBox!.y + tagBox!.height + 3],
+  ] as const) {
+    await page.touchscreen.tap(tagBox!.x + tagBox!.width / 2, y);
+    await expect(sheetLayer, edge).toBeVisible();
+    await sheet.getByRole('button', { name: '关闭', exact: true }).tap();
+    await expect(sheetLayer, edge).toHaveCount(0);
+    await expect(drawer(page), edge).toBeVisible();
+  }
+
+  await tag.tap();
+  await expect(sheetLayer).toBeVisible();
+  const sheetBox = (await sheet.boundingBox())!;
+  const vp = page.viewportSize()!;
+  expect(Math.abs(sheetBox.y + sheetBox.height - vp.height)).toBeLessThanOrEqual(2);
+  await expect(sheet.getByRole('region', { name: '在跑', exact: true }).locator('.shell-session-item')).toHaveCount(1);
+  const doneGroup = sheet.getByRole('region', { name: '做完', exact: true });
+  await expect(doneGroup.locator('.shell-session-item')).toHaveCount(10);
+  await expect(sheet).not.toContainText('已归档子任务');
+  const rest = doneGroup.getByRole('button', { name: '再看 3 个' });
+  await rest.tap();
+  await expect(rest).toHaveCount(0);
+  await expect(doneGroup.locator('.shell-session-item')).toHaveCount(13);
+  await sheet.getByRole('button', { name: '关闭', exact: true }).tap();
+  await expect(sheetLayer).toHaveCount(0);
+  await expect(drawer(page)).toBeVisible();
+
   await drawer(page).getByRole('button', { name: '修登录超时 Claude Code' }).click();
   const cards = page.locator('details[data-kind="agent"]');
-  await expect(cards).toHaveCount(14);
+  await expect(cards).toHaveCount(15);
   await expect(cards.locator('.session-tool-status').filter({ hasText: '失败' })).toHaveCount(1);
   const whole = async (states: Locator) => {
     for (const state of await states.all()) {
@@ -135,14 +184,16 @@ test('on a phone a started card, the line of its conclusion and both parts of �
   await fits(page);
 
   await page.locator('.session-meta').getByRole('button', { name: /^后台：1 个.*1 个待确认$/ }).tap();
-  await expect(page.locator('.session-running-part')).toHaveText(['在跑', '做完的 13']);
-  await expect(page.locator('.session-running-started')).toHaveCount(4);
-  await whole(page.locator('.session-running-state'));
-  const rest = page.getByRole('button', { name: '再看 10 个' });
-  await expectFinger(rest, { box: 24, reach: 42 });
-  await rest.tap();
-  await expect(rest).toHaveCount(0);
-  await expect(page.locator('.session-running-started')).toHaveCount(14);
+  await expect(page.locator('.session-running-part')).toHaveCount(0);
+  await expect(page.locator('.session-running-started')).toHaveCount(1);
   await whole(page.locator('.session-running-state'));
   await fits(page);
+
+  await page.getByRole('button', { name: /^会话导航/ }).tap();
+  await drawer(page).locator(`[data-rail-started="${parent}"]`).tap();
+  await expect(sheetLayer).toBeVisible();
+  await sheet.getByRole('region', { name: '在跑', exact: true }).locator('.shell-session-row').first().tap();
+  await expect(sheetLayer).toHaveCount(0);
+  await expect(drawer(page)).toBeHidden();
+  await expect(page.locator('.session-started-by')).toContainText('由「修登录超时」派出');
 });

@@ -403,12 +403,13 @@ test('a chat and the liaison take turns, and a word typed in either is kept', as
   await expect(chat).toContainText('从右侧选择联系人或群聊');
 });
 
-test('the liaison appears as an agent row under 智能体, but stays out of archived and other session lists', async ({ page }) => {
+test('the liaison stays out of the sidebar, archived and other session lists', async ({ page }) => {
   await liaisonHost(page);
   await routeLetters(page, []);
   await signIn(page);
   await expect(rail(page).getByRole('button', { name: /^分享权限/ })).toBeVisible();
-  await expect(rail(page).locator('[data-rail-agent="liaison"]')).toBeVisible();
+  await expect(rail(page).locator('[data-rail-agent="liaison"]')).toHaveCount(0);
+  await expect(rail(page).getByRole('button', { name: /智能体的会话都在这里/ })).toContainText('0');
   await expect(rail(page).getByRole('button', { name: /已归档/ })).toHaveCount(0);
 });
 
@@ -430,7 +431,7 @@ test('the first look opens the liaison, and one that does not start says why and
   await expect(talk(page).getByRole('textbox', { name: '消息', exact: true })).toBeVisible();
   expect(made).toEqual(['liaison', 'liaison']);
   await expect(talk(page)).not.toContainText('正在打开联络员');
-  await expect(rail(page).locator('[data-rail-agent="liaison"]')).toBeVisible();
+  await expect(rail(page).locator('[data-rail-agent="liaison"]')).toHaveCount(0);
 
   await talk(page).getByRole('button', { name: '编辑' }).click();
   await expect(editor(page).getByRole('heading', { name: '编辑「联络员」' })).toBeVisible();

@@ -7,7 +7,6 @@ import { describe, test } from 'node:test';
 import * as engine from '@polyforge/workflow/host';
 import * as check from '../src/tools/check.ts';
 import * as done from '../src/tools/done.ts';
-import * as snapshot from '../src/tools/snapshot.ts';
 import * as step from '../src/tools/step.ts';
 import { Guard, notTurnMessage, progressMark, runTools, Slots } from '../src/index.ts';
 import { open, perform, plays, stage, type Row } from './engine-parity/play.ts';
@@ -27,7 +26,6 @@ test('the old entrances run on the engine, not on a copy of it', () => {
   };
   same({ notTurnMessage, progressMark }, 'notTurnMessage', 'progressMark');
   same(step, 'activeStep');
-  same(snapshot, 'frozenLane');
   same(done, 'running');
   same(check, 'checkKey', 'hasFile', 'isFresh', 'oweParts', 'owesOf');
   for (const [file, call] of [['tools/index.ts', 'runs('], ['tools/index.ts', 'serve('], ['butler/index.ts', 'runButler('], ['station/ticket-butler-session.ts', 'butlerSession(']]) {

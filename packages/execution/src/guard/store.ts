@@ -1,6 +1,6 @@
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { runDir as capsuleDir, Store as Ledgers } from '@polyforge/workflow/host';
+import { runDir as capsuleDir, Store as Ledgers, type LaneSnapshot } from '@polyforge/workflow/host';
 import { CapsulesDir } from '@polyforge/workspace';
 import { CapsuleJSON } from '../gitops/layout.ts';
 
@@ -41,8 +41,13 @@ export function quarantineCapsule(root: string, wi: string): string {
   return aside;
 }
 
+export function reopenRepos(lane: LaneSnapshot, dir: string) {
+  if (!Array.isArray(lane.repos)) return;
+  for (const repo of lane.repos as { name: string; dir: string }[]) repo.dir = join(dir, 'repos', repo.name);
+}
+
 export class Store extends Ledgers {
   constructor(root: string) {
-    super(root, wi => capsuleDir(root, wi));
+    super(root, wi => capsuleDir(root, wi), reopenRepos);
   }
 }

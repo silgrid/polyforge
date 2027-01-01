@@ -107,6 +107,7 @@ const helpActions: readonly { what: string; helps: readonly string[] }[] = [
   { what: 'Have another agent do something, ask it again, or stop it', helps: ['agents'] },
   { what: 'Write to another session or reply; chat with people', helps: ['msg --full'] },
   { what: 'Show the user a web page or a running service in the browser', helps: ['pages'] },
+  { what: 'Draw a diagram or chart inline in a reply', helps: ['visual'] },
   { what: 'File or edit a ticket or its dependencies', helps: ['file --full'] },
   { what: 'Run a ticket in a workflow, or work it in this session', helps: ['submit --full'] },
   { what: 'Watch progress, see who is waiting, answer and continue', helps: ['watch --full', 'answer --full'] },
@@ -114,6 +115,8 @@ const helpActions: readonly { what: string; helps: readonly string[] }[] = [
   { what: 'Look up past experience, or remember a new one', helps: ['recall --full', 'remember --full'] },
   { what: 'Run checks while holding the machine alone', helps: ['ops --full'] },
   { what: 'See what the whole team is running', helps: ['fleet --full'] },
+  { what: 'Set up verification checks for a repository', helps: ['onboard'] },
+  { what: 'Report a Polyforge problem or suggestion to the maintainers', helps: ['feedback --full'] },
   { what: 'Check the host when it misbehaves', helps: ['doctor --full'] },
   { what: 'See what this host has now', helps: ['here'] },
 ];

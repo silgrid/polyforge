@@ -48,11 +48,11 @@ test('健康检查 follows 此主机 in 主机\'s list; 需要处理 and 提醒 
   await expect(healthPage(page).getByRole('status').first()).toHaveText(/，已取消，已查 2 项。$/);
   await expect(healthPage(page)).not.toContainText('没有需要处理或提醒的项');
   health.splice(0, 1, { run: { ...run, state: 'done', doctor: report,
-    skills: [{ skill: 'output-format', place: '~/.pi/agent/skills', outcome: 'kept' }] } });
+    skills: [{ skill: 'lane-authoring', place: '~/.pi/agent/skills', outcome: 'kept' }] } });
   await headAction(page, '开始检查').click();
   await expect(healthPage(page).getByRole('status', { name: '检查结果' })).toHaveText('1 项需要处理 · 3 项提醒 · 2 项正常 · 0 项未检查');
   const shown = healthPage(page).getByRole('list', { name: '需要处理和提醒', exact: true });
-  await expect(shown.locator(':scope > li')).toHaveText([/临时目录/, /Git 身份/, /内置 skill.*output-format（~\/\.pi\/agent\/skills）/, /项目要求的主机工具/]);
+  await expect(shown.locator(':scope > li')).toHaveText([/临时目录/, /Git 身份/, /内置 skill.*lane-authoring（~\/\.pi\/agent\/skills）/, /项目要求的主机工具/]);
   await expect(healthPage(page).getByRole('group', { name: 'Git 身份', exact: true }).getByRole('button', { name: '去设置' })).toBeVisible();
   await expect(healthPage(page).getByRole('group', { name: 'go（ieops）', exact: true })).toBeVisible();
   await expect(healthPage(page).getByRole('button', { name: /^去开发环境|^打开开发/ })).toHaveCount(0);

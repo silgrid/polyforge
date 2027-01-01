@@ -76,7 +76,7 @@ Where each one is described:
 | `pf fleet` | [fleet](../../skills/polyforge/verbs/fleet.md) |
 | `pf task` | [task](../../skills/polyforge/verbs/task.md) |
 | `pf event` | [event](../../skills/polyforge/verbs/event.md) |
-| `pf feedback` | [the feedback skill](../../skills/polyforge-feedback/SKILL.md) |
+| `pf feedback` | [feedback](../../skills/polyforge/verbs/feedback.md) (`pf help feedback --full`) |
 | `pf workflow start`, `status`, `stop`, `continue`, `list`, `show`, `validate`, `trial` | [workflow](../../skills/polyforge/verbs/workflow.md), `pf help workflow-format`, [checking a custom lane](../bundles.md#checking-a-custom-lane) |
 | `pf doctor` | [doctor](../../skills/polyforge/verbs/doctor.md), its [checks](../../skills/polyforge/verbs/doctor.md#the-checks) |
 | `pf version`, `pf help`, `pf help <topic>`, `pf help here`, `pf help extensions` | [version](../../skills/polyforge/verbs/version.md), [help](../../skills/polyforge/verbs/help.md), [extensions](../../skills/polyforge/verbs/extensions.md) |
