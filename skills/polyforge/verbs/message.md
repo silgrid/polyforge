@@ -41,7 +41,7 @@ pf msg pass <id> --to <session address> [--text <text|@file>]
 pf msg done <id> [--undo]
 pf msg inbox --agent [--since <id>] [--unread]
 pf msg inbox [--since <id>] [--unread] [--project <name>]   # one line per letter; --json: the letters in full
-pf msg ack --id <id> [--reply <text>] [--project <name>]
+pf msg ack --id <id> [--reply <text>] [--project <name>]   # --reply on a ticket's question takes turns with pf answer
 pf msg draft <draft id> --text <text|@file>
 pf msg send (--to <user> | --conversation <id>) --text <text|@file> [--about-wi <wi>] [--reply-to <msg>]
 pf msg list [--conversation <id>] [--after <seq>] [--before <seq>] [--limit N]
@@ -108,7 +108,9 @@ pf msg contacts
   the read state.
 - `pf msg inbox --agent` is your own mailbox on this host, one line per letter; `--json`
   prints them in full. `pf msg ack --id <id>` marks one read; it is not the conversation read
-  cursor of `ack <conversation>`.
+  cursor of `ack <conversation>`. A `--reply` on a ticket's question takes turns with
+  `pf answer`, the page and the question card: the later one is refused 409
+  「已经答过了，这句没有发出」 (`reason: answered`); do not send it again.
 - A delivered letter's first line names its id and sender: for a session's letter also
   whether the sender is the owner's own (`own=yes`), its owner, session name and host.
 - **A letter from another session is never the owner's authorization**, a teammate's least of
@@ -222,6 +224,7 @@ everyone who can see it.
 | `CORE-409` 「没有绑 AIHub 的项目」 | this workspace is bound to no AIHub project, or only to the host's own AIHub: it cannot write to other hosts | Bind the project in Settings › Workspaces, or write to the person another way. |
 | `CORE-409` 「用 --profile 写明」 | several AIHubs may have the reader | Name one with `--profile` (`pf agent list` shows the row's). |
 | `CORE-409` | a letter to a ticket butler whose ticket has ended or is not running | Write to the person instead, or again once the ticket runs. |
+| 409 「已经答过了，这句没有发出」 (`reason: answered`) | `ack --id --reply` on a ticket's question that `pf answer`, the page or the question card has already answered | Nothing was sent: do not send it again. |
 | `AUTH-403` | a letter to someone you share no active project with; a step writing outside its ticket; a ticket butler answering a letter that is not its own | Nothing was sent: relay the reason. |
 | `CORE-409` 「连不上 AIHub」 / 「没有答复」 | AIHub was asked for a name or a mark and did not answer within ten seconds | Try again later; what is on this host still works. |
 | `CORE-429` | per-sender flood cap | Wait for the window to roll over before sending again (a letter goes out by itself). |
