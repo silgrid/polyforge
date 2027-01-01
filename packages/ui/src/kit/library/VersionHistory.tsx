@@ -233,9 +233,23 @@ function ShareNewsDialog<Text>({ subject, news, shares, versions, parts, readSha
     <NewsCompareDialog title={`「${subject.name}」有新版本`} upstreamLabel="新版本改动"
       busy={shareActions.action.busy} loading={!compare && !current?.failure} loadError={current?.failure}
       onRetry={refresh} onClose={close} footer={shareActions.footer} error={shareActions.error}
-      upstream={compare && <Changes before={`已安装的 ${subject.origin!.version}`} after={`新版本 ${news.version}`} changes={compare.news} title={parts.title} />}
-      mine={subject.version
-        ? compare && <Changes before={`新版本 ${news.version}`} after={versionName(subject, subject.version)} changes={compare.mine} title={parts.title} />
+      upstream={compare && (
+        <Changes
+          before={`已安装的 ${subject.origin!.version}`}
+          after={`新版本 ${news.version}`}
+          changes={compare.news}
+          title={parts.title}
+        />
+      )}
+      mine={subject.version && compare
+        ? (
+          <Changes
+            before={`新版本 ${news.version}`}
+            after={versionName(subject, subject.version)}
+            changes={compare.mine}
+            title={parts.title}
+          />
+        )
         : undefined} />
     {shareActions.dialog}
   </>;

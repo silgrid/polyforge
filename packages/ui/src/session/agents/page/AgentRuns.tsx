@@ -52,7 +52,15 @@ export function AgentRuns({ agent, workspaces, rows, running, activity, renderRo
       {running.includes(row.id) && <Button size="small" aria-label={`停止会话 ${row.title}`} busy={stopping.active === row.id} disabled={stopping.busy}
         onClick={() => void stopping.run(() => onStop(row), { key: row.id })}>停止</Button>}
       {row.startedBy && starter(row)}</li>)}</ul>
-      : <p className="agents-empty">{!own.length ? '暂无使用它创建的会话。' : picked ? '此项目下暂无会话。' : seen === 'own' ? '暂无你创建的会话。' : '暂无其他会话派发的会话。'}</p>}
+      : <p className="agents-empty">
+        {!own.length
+          ? '暂无使用它创建的会话。'
+          : picked
+            ? '此项目下暂无会话。'
+            : seen === 'own'
+              ? '暂无你创建的会话。'
+              : '暂无其他会话派发的会话。'}
+      </p>}
     {runs.length > perPage && <Pager page={page} shown={shown.length} perPage={perPage} total={String(runs.length)}
       more={(page + 1) * perPage < runs.length} onTurn={setTurned} />}
     {seen === 'sent' && runs.length > 0 && <p className="agents-empty">其他会话派发的任务，完成后结论会交回原会话。</p>}
