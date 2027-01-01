@@ -1,10 +1,11 @@
 import type { Session } from '@polyforge/contract';
 import { baseName, basePort, previewTarget } from '../kit/preview-link.ts';
+import { collapsedPaneWidth, dividerSize, minPaneHeight, minSize, openWeight, placePanes, ratioForShare } from './pane-geometry.ts';
+import type { DividerPlacement, Placement } from './pane-geometry.ts';
 
 export const maxPanes = 4;
-export const dividerSize = 1;
-export const minPaneHeight = 230;
-export const collapsedPaneWidth = 36;
+export { collapsedPaneWidth, dividerSize, minPaneHeight, minSize, placePanes };
+export type { DividerPlacement, Placement };
 
 export type Axis = 'columns' | 'rows';
 export type WebTab = { kind: 'web'; id: string; base: string; path: string; title: string; loads: number };
@@ -177,12 +178,7 @@ function mergePane(layout: PaneLayout, panes: Pane[], pane: Pane): PaneLayout {
     tabs: [...neighbor.tabs, ...pane.tabs],
     active: neighbor.active ?? pane.active,
   }));
-  const dropped = dropPane(merged, pane.id);
-  if (!dropped) return layout;
-  const normalized = normalizeCollapsed(dropped);
-  const open = listPanes(normalized).filter(item => !item.collapsed);
-  const selected = open.find(item => item.id === neighbor.id)?.id ?? open[0].id;
-  return { ...layout, selected, reveal: layout.reveal + 1, tree: normalized };
+  return { ...layout, selected: neighbor.id, reveal: layout.reveal + 1, tree: dropPane(merged, pane.id)! };
 }
 
 export function reducePanes(layout: PaneLayout, action: PaneAction): PaneLayout {
@@ -211,9 +207,14 @@ export function reducePanes(layout: PaneLayout, action: PaneAction): PaneLayout 
     return { ...layout, tree: updated, reveal: reveal + Number(shown) };
   }
   if (action.type === 'resize') {
-    const ratio = Math.max(20, Math.min(80, Math.round(action.ratio)));
-    const resized = updateNode(tree, action.split, node => node.kind === 'split' && node.ratio !== ratio
-      ? { ...node, ratio, even: false } : node);
+    const share = Math.max(20, Math.min(80, Math.round(action.ratio)));
+    const resized = updateNode(tree, action.split, node => {
+      if (node.kind !== 'split') return node;
+      const ratio = node.axis === 'columns'
+        ? Math.max(5, Math.min(94, ratioForShare(share, openWeight(node.first), openWeight(node.second))))
+        : share;
+      return node.ratio !== ratio ? { ...node, ratio, even: false } : node;
+    });
     return resized === tree ? layout : { ...layout, tree: resized };
   }
 
@@ -240,7 +241,11 @@ export function reducePanes(layout: PaneLayout, action: PaneAction): PaneLayout 
       if (index < 0) return layout;
       const active = pane.active === action.id ? (pane.tabs[index + 1] ?? pane.tabs[index - 1])?.id : pane.active;
       const tabs = pane.tabs.filter(row => row.id !== action.id);
-      return { ...layout, selected: pane.collapsed ? selected : pane.id, tree: updateNode(tree, pane.id, () => ({ ...pane, tabs, active })) };
+      return {
+        ...layout,
+        selected: pane.collapsed ? selected : pane.id,
+        tree: updateNode(tree, pane.id, () => ({ ...pane, tabs, active })),
+      };
     }
     case 'move': {
       const from = panes.find(item => item.tabs.some(row => row.id === action.id));
@@ -269,98 +274,6 @@ export function reducePanes(layout: PaneLayout, action: PaneAction): PaneLayout 
     case 'merge':
       return mergePane(layout, panes, pane);
   }
-}
-
-type Rect = { left: number; top: number; width: number; height: number };
-export type DividerPlacement = {
-  node: Split;
-  rect: Rect;
-  length: number;
-  origin: number;
-  resizable: boolean;
-  fixedFirst: number;
-  flex: number;
-  openFirst: number;
-  openSecond: number;
-};
-export type Placement = { node: Pane; rect: Rect } | DividerPlacement;
-
-function openWeight(node: PaneNode): number {
-  if (node.kind === 'pane') return node.collapsed ? 0 : 1;
-  if (node.axis !== 'columns') return 1;
-  const share = node.ratio / 100;
-  return share * openWeight(node.first) + (1 - share) * openWeight(node.second);
-}
-
-function fixedColumnWidth(node: PaneNode): number {
-  if (node.kind === 'pane') return node.collapsed ? collapsedPaneWidth : 0;
-  if (node.axis !== 'columns') return 0;
-  return fixedColumnWidth(node.first) + dividerSize + fixedColumnWidth(node.second);
-}
-
-export function dividerShare(item: DividerPlacement): number {
-  const first = item.node.ratio * item.openFirst;
-  const second = (100 - item.node.ratio) * item.openSecond;
-  return first + second > 0 ? 100 * first / (first + second) : item.node.ratio;
-}
-
-export function ratioForShare(sharePercent: number, openFirst: number, openSecond: number): number {
-  const share = Math.max(0, Math.min(100, sharePercent)) / 100;
-  const numerator = share * openSecond;
-  const denominator = numerator + (1 - share) * openFirst;
-  return denominator > 0 ? 100 * numerator / denominator : sharePercent;
-}
-
-export function minSize(node: PaneNode, axis: Axis, paneWidth: number): number {
-  if (node.kind === 'pane') return axis === 'columns' ? (node.collapsed ? collapsedPaneWidth : paneWidth) : minPaneHeight;
-  const first = minSize(node.first, axis, paneWidth);
-  const second = minSize(node.second, axis, paneWidth);
-  return axis === node.axis ? first + dividerSize + second : Math.max(first, second);
-}
-
-export function placePanes(tree: PaneNode, width: number, height: number, paneWidth: number): Placement[] {
-  const items: Placement[] = [];
-  function place(node: PaneNode, rect: Rect) {
-    if (node.kind === 'pane') {
-      items.push({ node, rect });
-      return;
-    }
-    const columns = node.axis === 'columns';
-    const [position, size] = columns ? ['left', 'width'] as const : ['top', 'height'] as const;
-    const length = rect[size];
-    const available = length - dividerSize;
-    const fixedFirst = columns ? fixedColumnWidth(node.first) : 0;
-    const fixedSecond = columns ? fixedColumnWidth(node.second) : 0;
-    const openFirst = columns ? openWeight(node.first) : 1;
-    const openSecond = columns ? openWeight(node.second) : 1;
-    const flex = columns ? available - fixedFirst - fixedSecond : available;
-    const firstWeight = (node.ratio / 100) * openFirst;
-    const secondWeight = (1 - node.ratio / 100) * openSecond;
-    const totalWeight = firstWeight + secondWeight;
-    const requested = columns
-      ? fixedFirst + (totalWeight > 0 ? flex * firstWeight / totalWeight : 0)
-      : node.even
-        ? (length + dividerSize) * node.ratio / 100 - dividerSize
-        : available * node.ratio / 100;
-    const minFirst = minSize(node.first, node.axis, paneWidth);
-    const minSecond = minSize(node.second, node.axis, paneWidth);
-    const first = Math.max(minFirst, Math.min(requested, available - minSecond));
-    place(node.first, { ...rect, [size]: first });
-    items.push({
-      node,
-      rect: { ...rect, [position]: rect[position] + first, [size]: dividerSize },
-      length: available,
-      origin: rect[position],
-      resizable: openFirst > 0 && openSecond > 0,
-      fixedFirst,
-      flex,
-      openFirst,
-      openSecond,
-    });
-    place(node.second, { ...rect, [position]: rect[position] + first + dividerSize, [size]: available - first });
-  }
-  place(tree, { left: 0, top: 0, width, height });
-  return items;
 }
 
 export type SavedPaneNode =
@@ -425,7 +338,7 @@ export function restorePaneLayout(saved: unknown, rows: Map<string, Session>): P
       };
     }
     if (node.kind !== 'split' || (node.axis !== 'columns' && node.axis !== 'rows') || typeof node.even !== 'boolean' ||
-        typeof node.ratio !== 'number' || !(node.ratio >= 20 && node.ratio <= 80)) return undefined;
+        typeof node.ratio !== 'number' || !(node.ratio >= 5 && node.ratio <= 94)) return undefined;
     const first = restore(node.first, depth + 1);
     const second = first && restore(node.second, depth + 1);
     return second && { kind: 'split', id: node.id, axis: node.axis, ratio: node.ratio, even: node.even, first, second };

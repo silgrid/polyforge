@@ -1,6 +1,6 @@
 import { useId } from 'react';
 import { Button } from '../kit/ui/Button.tsx';
-import { BackIcon, NextIcon } from '../kit/ui/icons.tsx';
+import { PaneFoldIcon } from '../kit/ui/icons.tsx';
 import { isSessionTab } from './pane-layout.ts';
 import type { Pane } from './pane-layout.ts';
 import { activityText } from './session-activity.ts';
@@ -27,7 +27,7 @@ export function CollapsedPane({ pane, index, edge, activity, drop, onExpand }: C
   return <section className="pane-collapsed" id={`session-pane-${pane.id}`} aria-label="已收起的会话窗格"
     data-edge={edge} data-tabs={pane.tabs.length} data-drop={drop || undefined} data-session={activeSession?.id ?? ''}>
     <Button kind="plain" className="pane-collapsed-trigger" aria-label="展开窗格" aria-describedby={descId} title={tooltip} onClick={onExpand}>
-      <span className="pane-collapsed-icon" aria-hidden="true">{edge === 'right' ? <BackIcon /> : <NextIcon />}</span>
+      <span className="pane-collapsed-icon" aria-hidden="true"><PaneFoldIcon side={edge} collapsed /></span>
       {mark && <ActivityMark activity={mark} />}
       <span id={descId} className="pane-collapsed-meta">
         <span className="pane-collapsed-title">{label}</span>
