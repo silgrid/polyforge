@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { stepUsesSession } from '@polyforge/contract';
+import { stepUsesSession, type LaneActionMeta } from '@polyforge/contract';
 import { write } from '@polyforge/kernel';
 import type { LedgerEntry, LaneSnapshot, Run } from '../model/run.ts';
 
@@ -14,8 +14,8 @@ export type MemberIndex = { sessions: Map<string, SessionPlace>; fixed: Map<stri
 export type InterruptedMember = { step: string; session: string; seq: number; at: string; model?: string };
 export type MemberCrashpoint = 'beforeMemberWrite' | 'afterMemberWrite';
 
-export function memberSteps(header: LaneSnapshot['header']): string[] {
-  return header.steps.filter(stepUsesSession).map(step => step.id);
+export function memberSteps(header: LaneSnapshot['header'], actions?: Readonly<Record<string, LaneActionMeta>>): string[] {
+  return header.steps.filter(step => stepUsesSession(step, actions)).map(step => step.id);
 }
 
 export class MemberStore {
@@ -46,10 +46,10 @@ export class MemberStore {
     this.#point?.('afterMemberWrite', runId);
   }
 
-  ensure(runId: string, header: LaneSnapshot['header']): Members {
+  ensure(runId: string, header: LaneSnapshot['header'], actions?: Readonly<Record<string, LaneActionMeta>>): Members {
     const members = this.read(runId);
     let changed = false;
-    for (const step of memberSteps(header)) {
+    for (const step of memberSteps(header, actions)) {
       if (!members.agents[step]) {
         members.agents[step] = randomUUID();
         changed = true;

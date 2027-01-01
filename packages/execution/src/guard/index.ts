@@ -1,4 +1,5 @@
 import { join } from 'node:path';
+import { TICKET_ACTIONS } from '@polyforge/contract';
 import { Guard as Engine, type GuardOptions as EngineOptions, type LedgerEntry, type Run } from '@polyforge/workflow/host';
 import { unreachable } from '../station/starts.ts';
 import { Capsule, type CapsuleOptions } from './capsule.ts';
@@ -30,7 +31,7 @@ export class Guard extends Engine<Landing, Capsule> {
   constructor(options: GuardOptions) {
     const { root, landing, capsule } = options;
     super(options, {
-      dir: wi => capsuleDir(root, wi), reopen: reopenRepos, apart, leaves, unreachable,
+      dir: wi => capsuleDir(root, wi), reopen: reopenRepos, apart, leaves, unreachable, actions: TICKET_ACTIONS,
       landing: tell => new Landing(join(root, 'landing-leases.json'), landing, (wi, event) => tell(wi, event, { wi })),
       copy: (wi, tell) => capsule && new Capsule(root, capsuleDir(root, wi), wi, capsule, (kind, body) => tell(wi, kind, body)),
       history: id => capsule?.history(id) ?? [],

@@ -16,12 +16,6 @@ import type { ScriptHostMessage, ScriptInput, ScriptLaunch, ScriptRequest } from
 import { laneHeader } from './snapshot.ts';
 import type { RunOptions, RunParts, StepSettings } from './step.ts';
 
-export type ScriptHook = {
-  settle(run: Run): Promise<ToolDone | undefined>;
-  recover(run: Run): Promise<ToolDone | undefined>;
-  leave(runId: string): Promise<void>;
-};
-
 type Cut = { cause: 'stopped' | 'step.overtime' | 'no_result' | 'station_restart' | 'script_error'; text?: string };
 type SavedResult = Partial<Cut> & { value?: any; mark?: VersionMark };
 type Job = { result: string; left?: true; kill?(): void; gone: PromiseWithResolvers<void>; ended: PromiseWithResolvers<void> };
@@ -338,7 +332,5 @@ export function scripts(
     stopJob(job, 'station_restart');
     await job.gone.promise;
   }
-
-  guard.onScript({ settle, recover, leave });
-  return { start, stop };
+  return { start, stop, settle: recover, leave };
 }
