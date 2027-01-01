@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react';
 import { errorText, hasNews, onlineMark } from '@polyforge/contract';
 import type { Agent, AgentChange, AgentTimers as AgentTimersState, Workspace } from '@polyforge/contract';
-import { shareAuthor } from '@polyforge/ui/kit/browser';
+import { libraryTags, shareAuthor } from '@polyforge/ui/kit/browser';
 import type { SharesState } from '@polyforge/ui/kit/browser';
-import { BackIcon, Button, SafeSessionMarkdown, toast, useClosed } from '@polyforge/ui/kit/components';
+import { Button, LibraryHead, SafeSessionMarkdown, toast, useClosed } from '@polyforge/ui/kit/components';
 import { FoldedMarkdown } from '../../../kit/FoldedMarkdown.tsx';
 import { projectName } from '../../model/session-groups.ts';
 import { ChoiceError, OfficialUpdate, ShareUpdate, useVersions, VersionDialog, VersionHistory, versionName } from '../../versions/VersionHistory.tsx';
-import { readVersions } from '../agents.ts';
+import { agentTypeTags, readVersions } from '../agents.ts';
 import type { AgentsIcon, ChangeAgent } from '../agents.ts';
 import { MenuPopup } from '../MenuPopup.tsx';
 import { LiaisonRestart, onDutyRow } from '../LiaisonRestart.tsx';
@@ -20,8 +20,6 @@ import type { AgentSessions } from './AgentRuns.tsx';
 import { AgentSettings, FixedSettings, FixedText } from './AgentSettings.tsx';
 import type { AgentSettingsHost } from './AgentSettings.tsx';
 import { AgentTimers } from './AgentTimers.tsx';
-
-const builtinTag = (agent: Agent) => agent.version ? `内置 · ${versionName(agent, agent.version)}` : '内置';
 
 type Edit = Extract<AgentChange, { action: 'change' }>['change'];
 
@@ -55,32 +53,42 @@ export function AgentDetail({ agent, timers, icon, workspaces, sessions, picked,
   const versions = useVersions(agent, readVersions, send);
   const currentShared = versions.history?.versions.find(row => row.version === agent.version)?.shared;
   const currentPublished = onlineMark('agent', currentShared, agent.id, shareRows).length > 0;
+  const hasTimers = Boolean(timers?.on && timers.timers.length > 0);
+  const outdated = Boolean(fixed && onDutyRow(sessions.rows, id)?.outdated);
+  const tags = libraryTags({
+    builtin,
+    origin: agent.origin,
+    author,
+    typeTags: agentTypeTags(agent, hasTimers),
+    modified: Boolean((builtin || agent.origin) && agent.version),
+    officialNews: Boolean(agent.news),
+    shareKind: 'agent',
+    shareId: id,
+    shared: agent.shared,
+    published: currentPublished,
+    shareRows,
+    statusTags: outdated ? [{ label: '重启后生效', tone: 'amber' }] : undefined,
+  });
+  const versionLabel = agent.version || agent.origin ? versionName(agent, agent.version) : undefined;
   const changeLines = useWhole(own.handover ?? {}, handover => save({ handover }));
   const openings = [...own.opening ? [{ key: '', name: '默认', place: '', text: own.opening }] : [],
     ...Object.entries(own.openings ?? {}).map(([key, text]) => ({ key, name: projectName(key), place: placeOf(workspaces, key), text }))];
+  const useButton = fixed
+    ? <Button kind="primary" onClick={onTalk}>和它聊</Button>
+    : <Button kind="primary" aria-haspopup="menu" onClick={event => setAnchor(event.currentTarget)}>开始会话</Button>;
   return <section className="agents-detail pf-inline-scope" aria-label="智能体详情">
-    <header className="agents-detail-head">
-      <Button kind="icon" className="agents-back" data-back-action="" aria-label="返回列表" icon={<BackIcon />} onClick={onBack} />
-      <AgentFace agent={agent} />
-      <div className="agents-who">
-        <div className="agents-row-name">
-          <h1>{own.name}</h1>
-          {builtin ? <span className="pf-tag">{builtinTag(agent)}</span>
-            : agent.origin ? <>
-              <span className="pf-tag">来自 AIHub · {author}</span>
-              <span className="pf-tag" data-tone={agent.version ? 'blue' : undefined}>{versionName(agent, agent.version)}</span>
-            </> : <span className="pf-tag" data-tone="blue">自己定义的</span>}
-          {currentPublished && <span className="pf-tag" data-tone="green">已公开</span>}
-        </div>
-        <p className="agents-note">{showHub ? `${agent.origin!.hub} · ` : ''}{own.note}</p>
-      </div>
-      <div className="agents-actions">
-        {fixed ? <Button kind="primary" onClick={onTalk}>和它聊</Button>
-          : <Button kind="primary" aria-haspopup="menu" onClick={event => setAnchor(event.currentTarget)}>开始会话</Button>}
-        <Button busy={editing} onClick={onEdit}>编辑</Button>
-        {!builtin && <Button kind="danger-outline" onClick={onDelete}>删除</Button>}
-      </div>
-    </header>
+    <LibraryHead
+      title={own.name}
+      tags={tags}
+      version={versionLabel}
+      face={<AgentFace agent={agent} />}
+      note={<>{showHub ? `${agent.origin!.hub} · ` : ''}{own.note}</>}
+      onBack={onBack}
+      use={useButton}
+      onEdit={onEdit}
+      editBusy={editing}
+      onDelete={!builtin ? onDelete : undefined}
+    />
     {fixed && <LiaisonRestart session={onDutyRow(sessions.rows, id)} handOver={handOver} />}
     {agent.news && <OfficialUpdate versions={versions} />}
     {shareNews && shares && <ShareUpdate subject={agent} news={shareNews} shares={shares} versions={versions} onChanged={() => onReload?.()} />}

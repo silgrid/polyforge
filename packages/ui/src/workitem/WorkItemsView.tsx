@@ -9,7 +9,7 @@ import {
   runningTask, taskElapsed, validWorkItem, workListing, workRow,
 } from '@polyforge/contract';
 import type { TicketBrief, WorkListing, WorkRow } from '@polyforge/contract';
-import { dateMinute, formatDuration } from '@polyforge/ui/kit/browser';
+import { dateMinute, formatDuration, isLaneBuiltin, laneLibraryGroups, laneOptionLabel } from '@polyforge/ui/kit/browser';
 import { CheckboxSelect, ChoiceSelect, CommentThread, ListSearch } from '@polyforge/ui/kit/components';
 import { ListEnd, usePagedRead } from '@polyforge/ui/kit/components';
 import { FailureReason } from '@polyforge/ui/kit/components';
@@ -26,8 +26,7 @@ import type { SettingsHarnessCatalogs } from '@polyforge/ui/models';
 import type { LaneEntry, ProjectSettings, WorkspaceIndex } from '@polyforge/contract';
 import { candidateLabel, endedStatus, relativeTime, statusLabel, stepLabel, WorkStatus } from './labels.tsx';
 import { api, request } from './WorkItemParts.tsx';
-import { connectionLost, HostError, writeRefused } from '@polyforge/ui/kit/browser';
-import { useAfterOutage } from '@polyforge/ui/kit/browser';
+import { connectionLost, HostError, useAfterOutage, writeRefused } from '@polyforge/ui/kit/browser';
 import { continueMarkdownLists } from '@polyforge/ui/kit/browser';
 import './work-items-view.css';
 
@@ -277,15 +276,16 @@ function CreateWorkItem({ workspace, pairs, initial, lanes: readLanes, projectSe
   }, [pairId, profile, project, readSettings]);
   const current = settingsRead?.key === pairId ? settingsRead : undefined;
   const boundSettings = current?.value;
-  const builtin = lanes.value?.filter(row => row.source === 'factory' || row.customized) ?? [];
-  const locals = lanes.value?.filter(row => row.source === 'workspace' && !row.customized) ?? [];
+  const healthyLanes = lanes.value?.filter(row => !row.error && row.source !== 'registry') ?? [];
+  const laneGroups = laneLibraryGroups(healthyLanes);
   const bound = boundSettings ? defaultWorkflow(boundSettings) : undefined;
   const boundLabel = boundSettings?.default_workflow ? '项目绑定的工作流' : '默认工作流';
-  const boundUnavailable = Boolean(lanes.value && bound && ![...builtin, ...locals].some(row => row.name === bound));
+  const boundUnavailable = Boolean(lanes.value && bound && !healthyLanes.some(row => row.name === bound));
   const lane = chosenLane ?? (lanes.value && bound && !boundUnavailable ? bound : '');
-  const local = locals.some(row => row.name === lane);
-  const customized = builtin.some(row => row.name === lane && row.customized);
-  const noLanes = Boolean(lanes.value) && !builtin.length && !locals.length;
+  const chosenEntry = healthyLanes.find(row => row.name === lane);
+  const hostOnly = Boolean(chosenEntry && !isLaneBuiltin(chosenEntry));
+  const customized = Boolean(chosenEntry?.customized);
+  const noLanes = Boolean(lanes.value) && healthyLanes.length === 0;
   const valid = pair?.project !== undefined && goal.trim() !== '' && !/[\r\n]/.test(goal) && [...goal.trim()].length <= 500 && content.trim() !== '';
   const locked = Boolean(state.sending || state.unknown);
   const close = () => onClose(Boolean(state.unknown));
@@ -342,16 +342,16 @@ function CreateWorkItem({ workspace, pairs, initial, lanes: readLanes, projectSe
       placeholder="例如 检查发布说明" onChange={event => setGoal(event.target.value.replace(/[\r\n]+/g, ' '))} /></Field>
     <Field label="目标"><textarea ref={continueMarkdownLists} aria-label="目标" required rows={5} value={content} readOnly={locked}
       placeholder="要交付什么？如何验收？" onChange={event => setContent(event.target.value)} /></Field>
-    <Field label="工作流" hint={local
-      ? '本地工作流只在这台主机上有：别的主机找不到它，认领过的工单也只有同样内容的主机能接手。'
+    <Field label="工作流" hint={hostOnly
+      ? '只在此主机上有：别的主机找不到它，认领过的工单也只有同样内容的主机能接手。'
       : customized
-        ? '改过的内置工作流只在这台主机上有：还没认领的工单，哪台主机先认领就用哪台当时在用的那份；认领以后，没有同样内容的主机接不了手。'
+        ? '改过的内置工作流只在此主机上有：还没认领的工单，哪台主机先认领就用哪台当时在用的那份；认领以后，没有同样内容的主机接不了手。'
         : undefined}>
       <select aria-label="工作流" value={lane} disabled={locked} onChange={event => setChosenLane(event.target.value)}>
         <option value="">先不选，存为草稿</option>
-        {builtin.length + locals.length > 0 && <optgroup label="工作流">
-          {builtin.map(row => <option key={row.name} value={row.name}>{row.customized ? `${row.name}（改过）` : `${row.name} · 内置`}</option>)}
-          {locals.map(row => <option key={row.name} value={row.name}>{`${row.name} · 本地`}</option>)}</optgroup>}
+        {laneGroups.map(group => <optgroup key={group.kind} label={group.label}>
+          {group.rows.map(row => <option key={row.name} value={row.name}>{laneOptionLabel(row)}</option>)}
+        </optgroup>)}
       </select></Field>
     {boundUnavailable && <p className="desktop-field-hint" role="note">{boundLabel} {bound} 在本机不可用。</p>}
     {current?.error && <p className="desktop-field-hint" role="note">

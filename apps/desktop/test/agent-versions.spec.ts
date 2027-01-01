@@ -19,10 +19,10 @@ async function elsewhere(page: Page, version: string) {
 test('a built-in agent is edited: each save is a version, and any of them or the official one is used again', async ({ page }) => {
   await open(page);
   await row(page, '写代码').click();
-  const sent = changes(page), tags = row(page, '写代码').locator('.pf-tag'), kind = detail(page).locator('h1 + .pf-tag');
+  const sent = changes(page), tags = row(page, '写代码').locator('.pf-tag'), headTags = detail(page).locator('.agents-detail-head .pf-tag');
   await expect(history(page).getByRole('listitem')).toHaveCount(1);
   await expect(version(page, '官方')).toHaveText(/^官方当前版本.*12-20 09:30 随主机更新查看内容$/);
-  await expect(kind).toHaveText('内置');
+  await expect(headTags).toHaveText(['内置', 'AI 可派']);
   await button(page, '编辑').click();
   await expect(content(page).getByText('内置的不能改名：别的智能体和技能按这个名字派它。')).toBeVisible();
   await box(page, '提示词').fill('你负责改代码。\n先说结论。');
@@ -31,7 +31,7 @@ test('a built-in agent is edited: each save is a version, and any of them or the
   await expect(saveMenu(page)).toContainText('保留官方原版，不能覆盖');
   await saveMenu(page).getByRole('menuitem', { name: /^新版本/ }).click();
   await told(page, '已保存，现在用的是本地 20261231.1。');
-  await expect(kind).toHaveText('内置 · 本地 20261231.1');
+  await expect(headTags).toHaveText(['内置', 'AI 可派', '已修改', '本地 20261231.1']);
   await expect(tags).toHaveText(['内置', 'AI 可派', '已修改']);
   await inUse(page, '本地 20261231.1');
   await expect(version(page, '本地 20261231.1')).toContainText('14:06 保存');
@@ -62,7 +62,7 @@ test('a built-in agent is edited: each save is a version, and any of them or the
   await version(page, '官方').getByRole('button', { name: '用这个版本' }).click();
   await told(page, '现在用的是官方。你改的都在「历史版本」里。');
   await expect(tags).toHaveText(['内置', 'AI 可派']);
-  await expect(kind).toHaveText('内置');
+  await expect(headTags).toHaveText(['内置', 'AI 可派']);
   await expect(history(page).getByRole('listitem')).toHaveCount(3);
   expect(sent.filter(({ action }) => action === 'use')).toEqual([{ action: 'use', id: 'coder', version: '20261231.1' }, { action: 'use', id: 'coder' }]);
 });

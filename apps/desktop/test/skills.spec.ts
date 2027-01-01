@@ -60,8 +60,10 @@ test('the page lists installed and custom skills, supports folding and search, a
 
   for (const [name, why] of [['用 Polyforge', '要和主机的版本对得上'], ['反馈问题', '它会把内容发到公开的地方']] as const) {
     await row(page, name).click();
+    await expect(detail(page).locator('.agents-detail-head .pf-tag')).toHaveText(['内置', '只读']);
     await expect(detail(page)).toContainText(why);
     await expect(button(page, '编辑')).toHaveCount(0);
+    await expect(button(page, '删除')).toHaveCount(0);
     await expect(history(page)).toHaveCount(0);
   }
 });
@@ -71,7 +73,7 @@ test('the text of a skill keeps its line breaks and adds no blank line', async (
   await button(page, '编辑').click();
   await text(page).fill('# 聊票\n\n先问清楚。\n一轮问完。');
   await saveAs(page, '新版本');
-  await expect(detail(page).locator('h1 + .pf-tag')).toHaveText('本地 20261231.1');
+  await expect(detail(page).locator('.agents-detail-head .pf-tag')).toHaveText(['内置', '已修改', '本地 20261231.1']);
   const paragraph = body(page).locator('.session-markdown p');
   await expect(paragraph).toHaveText(/一轮问完。/);
   expect(await paragraph.evaluate(node => (node as HTMLElement).innerText)).toBe('先问清楚。\n一轮问完。');
@@ -79,8 +81,8 @@ test('the text of a skill keeps its line breaks and adds no blank line', async (
 
 test('each save is a version, and any of them or the official one is used again', async ({ page }) => {
   await open(page);
-  const sent = changes(page), kind = detail(page).locator('h1 + .pf-tag');
-  await expect(kind).toHaveText('官方');
+  const sent = changes(page), headTags = detail(page).locator('.agents-detail-head .pf-tag');
+  await expect(headTags).toHaveText(['内置']);
   await button(page, '编辑').click();
   await expect(content(page)).toContainText('这两项不能改，一直跟官方');
   await expect(content(page)).toContainText('想改某个东西、但还没定改成什么样时就用');
@@ -93,7 +95,7 @@ test('each save is a version, and any of them or the official one is used again'
   await expect(saveMenu(page)).toContainText('保留官方原版，不能覆盖');
   await saveMenu(page).getByRole('menuitem', { name: /^新版本/ }).click();
   await told(page, '已保存，现在用的是本地 20261231.1。');
-  await expect(kind).toHaveText('本地 20261231.1');
+  await expect(headTags).toHaveText(['内置', '已修改', '本地 20261231.1']);
   await expect(row(page, '聊票').locator('.pf-tag')).toHaveText(['内置', '已修改']);
   await expect(body(page)).toContainText('先说大概要做多久。');
   await expect(history(page)).toContainText('以后新开的会话用当前版本。开着的会话，已经读进去的不变。');
@@ -117,7 +119,7 @@ test('each save is a version, and any of them or the official one is used again'
   await inUse(page, '本地 20261231.1');
   await version(page, '官方').getByRole('button', { name: '用这个版本' }).click();
   await told(page, '现在用的是官方。你改的都在「历史版本」里。');
-  await expect(kind).toHaveText('官方');
+  await expect(headTags).toHaveText(['内置']);
   await expect(history(page).getByRole('listitem')).toHaveCount(3);
   expect(sent.filter(({ action }) => action === 'use')).toEqual([{ action: 'use', id: 'ticket-talk', version: '20261231.1' }, { action: 'use', id: 'ticket-talk' }]);
 });

@@ -562,7 +562,7 @@ ticket use these settings too. 「不再单独设置」 puts the project back on
 phone changes these as well; it only reads the start agent. A project whose settings
 have a mistake is mended on its own page: 「到概况里修」.
 
-- **Share and install on AIHub.** Follows the same 「本机」 / 「AIHub 公开」 rules as [agents](#agents-sessions-with-a-fixed-brief).
+- **Share and install on AIHub.** Follows the same 「本机」 / 「AIHub 公开」 rules, 「已安装」 / 「自定义」 grouping (foldable 「已安装」, same tags and detail-header action order as agents and skills, and the same grouping in project default workflow and ticket creation selects without querying AIHub) as [agents](#agents-sessions-with-a-fixed-brief).
   Publishing a workflow version uploads all files of that version (`LANE.md`, step briefs, `AGENT.md` and `scripts/`, but not
   `trial.yaml` and not per-project host settings). You can preview steps, body, briefs, scripts and start agent before
   installing; an installed workflow cannot be renamed in place (use 「复制一份」 instead). Publishing, installing, renaming and

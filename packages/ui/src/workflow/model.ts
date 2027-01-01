@@ -52,7 +52,7 @@ export function pendingSave(error: unknown): boolean {
   }
   return false;
 }
-export const isBuiltin = (entry: Pick<LaneEntry, 'builtin' | 'customized'>) => entry.builtin === true || entry.customized === true;
+export { isInstalledVersion, isLaneBuiltin as isBuiltin } from '../kit/library/library.ts';
 const runNames: Record<string, string> = { session: '会话', 'tool:sync': '工具 · 同步', 'tool:publish': '工具 · 发布', 'tool:merge': '工具 · 合入' };
 export function runText(step: LaneStep): string {
   const script = scriptOf(step);

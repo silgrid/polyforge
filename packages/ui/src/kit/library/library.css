@@ -34,6 +34,7 @@
 .agents-detail-head h1 { margin: 0; font-size: calc(20px * var(--pf-ui-scale, 1)); overflow-wrap: anywhere; }
 .agents-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-inline-start: auto; }
 .agents-back.desktop-button { display: none; margin-inline: -8px -6px; }
+.library-back[data-kind='plain'] { margin-inline-start: -11px; color: var(--blue); }
 
 .agents-draft { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; padding: 8px; border: var(--hair) solid var(--line); border-radius: var(--r8); }
 .agents-draft > .agents-row-name { flex: 1 0 100%; }

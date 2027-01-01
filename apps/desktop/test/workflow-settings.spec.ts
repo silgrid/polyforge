@@ -103,7 +103,7 @@ test('the start agent is changed in the edit page: the preview tells it alone, s
     '启动智能体的权限：只看 → 全部放行（默认）', '启动智能体的提示词 第 1 行：先跑测试。 → 先跑测试，再开工 。']);
   await ask.getByRole('button', { name: '确认保存', exact: true }).click();
 
-  await expect(detail(page).locator('.wf-detail-head')).toContainText('v2');
+  await expect(detail(page).locator('.agents-detail-head')).toContainText('v2');
   await expect(startAgent(page)).toContainText('先跑测试，再开工');
   await expect(rowOf(page, '权限')).toContainText('全部放行（默认）');
   const first = page.getByRole('region', { name: '历史版本' }).locator('[data-version="1"]');
@@ -218,7 +218,7 @@ test('a project\'s own note, model and step settings are kept apart from other p
   await expect(foldOf(page)).toContainText('有补充说明 · 改了 build');
   await foldOf(page).click();
   await expect(note(page)).toHaveValue('另一条');
-  await expect(detail(page).locator('.wf-detail-head')).toContainText('v1');
+  await expect(detail(page).locator('.agents-detail-head')).toContainText('v1');
 });
 
 test('no longer setting a project apart leaves what other workflows and other parts of it say', async ({ page }) => {

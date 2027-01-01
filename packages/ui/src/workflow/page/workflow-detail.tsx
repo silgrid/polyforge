@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { LANE_AGENT_FILE, errorText, hasNews, onlineMark, type LaneClient, type LaneCopySummary, type LaneEntry, type LaneFiles, type LaneHeader, type LaneRead, type LaneStep, type LaneTrial, type LaneVersionView, type ShareOrigin } from '@polyforge/contract';
+import { LANE_AGENT_FILE, errorText, hasNews, onlineMark, type LaneClient, type LaneCopySummary, type LaneEntry, type LaneFiles, type LaneHeader, type LaneRead, type LaneStep, type LaneTrial, type LaneVersionView } from '@polyforge/contract';
 import { parseHeader } from '@polyforge/workflow/model';
-import { LaneGraph, TrialResult, briefFiles, contentDiff, diffContent, isBuiltin, laneBody, laneVersionName, runText, shortHash, useTrial } from '../index.ts';
-import { failedText, hasOnlineShare, readShareContent, shareAuthor, usePhone, useScopedRead, type SharesState } from '@polyforge/ui/kit/browser';
-import { BackIcon, Button, Dialog, ErrorDetail, NewsCompareDialog, SafeSessionMarkdown, ShareNewsNotice, toast, useAction, useShareNewsActions } from '@polyforge/ui/kit/components';
+import { LaneGraph, TrialResult, briefFiles, contentDiff, diffContent, laneBody, laneVersionName, runText, shortHash, useTrial } from '../index.ts';
+import { failedText, hasOnlineShare, isInstalledVersion, isLaneBuiltin, isLaneModified, libraryTags, readShareContent, shareAuthor, usePhone, useScopedRead, type SharesState } from '@polyforge/ui/kit/browser';
+import { Button, ConfirmActionDialog, ErrorDetail, LibraryHead, NewsCompareDialog, SafeSessionMarkdown, ShareNewsNotice, toast, useAction, useConfirmAction, useShareNewsActions } from '@polyforge/ui/kit/components';
 import { WorkflowHistory } from './workflow-history.tsx';
 import { LaneFileList } from './lane-files.tsx';
 import { WorkflowAgent } from './workflow-agent.tsx';
@@ -13,9 +13,6 @@ import type { WorkflowEditorPlace } from './workflow-editor.tsx';
 
 export type DetailState = { loading: boolean; read?: LaneRead; error?: string };
 export type LaneVersionsState = { loading: boolean; rows: LaneVersionView[]; error?: string };
-
-export const isInstalledVersion = (origin: ShareOrigin | undefined, label: string | undefined) =>
-  Boolean(origin && label === `AIHub ${origin.version}`);
 
 export function entryVersion(entry: Pick<LaneEntry, 'builtin' | 'customized' | 'origin' | 'versionLabel' | 'hash'>) {
   if (entry.builtin) return '官方';
@@ -121,8 +118,8 @@ export function WorkflowDetail({ entry, detail, readOnly, canAnalyze, analyzeNot
   settings: OwnSettings; projects: ReactNode; runs?: RunsPort; shares?: SharesState;
 }) {
   const phone = usePhone();
-  const [confirming, setConfirming] = useState(false); const [busy, setBusy] = useState(false);
-  const [actionError, setActionError] = useState(''); const [conflict, setConflict] = useState(false);
+  const deleting = useConfirmAction<LaneEntry>();
+  const [deleteConflict, setDeleteConflict] = useState(false);
   const [newsMode, setNewsMode] = useState<'official' | 'share'>();
   const [compare, setCompare] = useState<DiffCompareState>({ loading: false });
   const versionAction = useAction();
@@ -133,18 +130,20 @@ export function WorkflowDetail({ entry, detail, readOnly, canAnalyze, analyzeNot
     versionAction.clearError();
   }, [entry.name]);
 
-  const builtin = isBuiltin(entry);
+  const builtin = isLaneBuiltin(entry);
   const official = entry.builtin === true;
   const customized = Boolean(entry.customized || detail.read?.customized);
   const hasOfficialNews = Boolean(entry.news || detail.read?.news);
   const shareRows = shares?.rows ?? [];
   const shareNews = hasNews('workflow', entry.origin, shareRows, entry.shared);
   const author = entry.origin ? shareAuthor(entry.origin, shares) : undefined;
-  const hash = detail.read?.hash, trial = useTrial(hash);
+  const hash = detail.read?.hash;
+  const trial = useTrial(hash);
   const rawLabel = detail.read?.versionLabel || entry.versionLabel || (entry.hash ? `sha256:${shortHash(entry.hash)}` : '');
   const usingInstalledOfficial = isInstalledVersion(entry.origin, rawLabel);
   const label = usingInstalledOfficial ? rawLabel : laneVersionName(customized || Boolean(entry.origin), rawLabel);
-  const header = detail.read?.header; const files = detail.read?.files ?? {};
+  const header = detail.read?.header;
+  const files = detail.read?.files ?? {};
   const error = detail.error ?? entry.error;
   const publishedOnline = hasOnlineShare('workflow', entry.name, entry.shared, shareRows, shares?.error);
   const showHistory = Boolean(!error && header);
@@ -174,15 +173,19 @@ export function WorkflowDetail({ entry, detail, readOnly, canAnalyze, analyzeNot
   });
   const anyVersionBusy = versionAction.busy || shareActions.action.busy;
 
-  function open() { setConfirming(true); setActionError(''); setConflict(false); }
-  async function remove() {
-    if (busy) return; setBusy(true); setActionError(''); setConflict(false);
+  function askDelete() {
+    setDeleteConflict(false);
+    deleting.ask(entry);
+  }
+
+  async function confirmDelete() {
+    setDeleteConflict(false);
     try {
-      await onDelete(); setConfirming(false);
+      await onDelete();
     } catch (caught) {
-      setActionError(failedText('删除失败', caught));
-      setConflict(/冲突|变化|changed|conflict/i.test(errorText(caught)));
-    } finally { setBusy(false); }
+      setDeleteConflict(/冲突|变化|changed|conflict/i.test(errorText(caught)));
+      throw caught;
+    }
   }
 
   async function loadCompare(mode: 'official' | 'share') {
@@ -253,39 +256,49 @@ export function WorkflowDetail({ entry, detail, readOnly, canAnalyze, analyzeNot
     ? (versionAction.active ?? '')
     : shareActions.action.busy ? 'share' : '';
 
+  const tags = libraryTags({
+    builtin,
+    origin: entry.origin,
+    author,
+    modified: isLaneModified({ customized, origin: entry.origin, versionLabel: rawLabel, pending: entry.pending }),
+    officialNews: hasOfficialNews,
+    shareKind: 'workflow',
+    shareId: entry.name,
+    shared: entry.shared,
+    published: currentPublished,
+    shareRows,
+    statusTags: entry.pending ? [{ label: '待完成保存', tone: 'amber' }] : undefined,
+  });
+  const versionTag = official ? undefined : label || undefined;
+  const useActionControl = runs && header && (entry.ticketOnly
+    ? <>
+      <span className="wf-need-ticket">要有工单才能跑</span>
+      <Button onClick={runs.onQueue}>去票队列</Button>
+    </>
+    : <StartRun key={entry.name} {...runs} name={entry.name} params={header.params} />);
+  const extraActions = <>
+    <Button disabled={!hash} busy={trial.run?.busy} onClick={() => { if (hash) trial.start(hash, () => client.trial(entry.name)); }}>试跑</Button>
+    <Button disabled={!canAnalyze} title={!canAnalyze ? analyzeNote : undefined} onClick={onAnalyze}>分析</Button>
+  </>;
+  const deletePoints = [
+    '删除后，新工单不能再选它。',
+    ...(publishedOnline ? ['AIHub 上公开的那份还在，要撤下请到「AIHub 公开」。'] : []),
+  ];
+
   return <section className="wf-detail-pane" aria-label="工作流详情">
-    <header className="wf-detail-head">
-      {showBack && <Button kind={phone ? 'icon' : 'plain'} className="wf-back" data-back-action="" aria-label="返回列表" title={phone ? '返回列表' : undefined}
-        icon={<BackIcon />} onClick={onBack}>{!phone && '返回列表'}</Button>}
-      <h1>{entry.name}</h1>
-      {official ? <>
-        <span className="pf-tag">内置</span>
-        <span className="pf-tag">官方</span>
-      </> : customized ? <>
-        <span className="pf-tag">内置</span>
-        <span className="pf-tag" data-tone="blue">{label}</span>
-      </> : entry.origin ? <>
-        <span className="pf-tag">来自 AIHub · {author}</span>
-        <span className="pf-tag" data-tone={usingInstalledOfficial ? undefined : 'blue'}>{label}</span>
-      </> : <>
-        <span className="pf-tag">本地</span>
-        <span className="pf-tag">{label}</span>
-      </>}
-      {currentPublished && <span className="pf-tag" data-tone="green">已公开</span>}
-      <div className="wf-detail-actions">
-        {runs && header && (entry.ticketOnly
-          ? <>
-            <span className="wf-need-ticket">要有工单才能跑</span>
-            <Button onClick={runs.onQueue}>去票队列</Button>
-          </>
-          : <StartRun key={entry.name} {...runs} name={entry.name} params={header.params} />)}
-        {!readOnly && onEdit && <Button onClick={onEdit}>编辑</Button>}
-        {!readOnly && onClone && <Button onClick={onClone}>复制一份</Button>}
-        <Button disabled={!hash} busy={trial.run?.busy} onClick={() => { if (hash) trial.start(hash, () => client.trial(entry.name)); }}>试跑</Button>
-        <Button disabled={!canAnalyze} title={!canAnalyze ? analyzeNote : undefined} onClick={onAnalyze}>分析</Button>
-        {!readOnly && !builtin && <Button kind="danger-outline" onClick={open}>删除</Button>}
-      </div>
-    </header>
+    <LibraryHead
+      title={entry.name}
+      tags={tags}
+      version={versionTag}
+      onBack={onBack}
+      showBack={showBack}
+      backText={!phone ? '返回列表' : undefined}
+      use={useActionControl}
+      onEdit={!readOnly ? onEdit : undefined}
+      onClone={!readOnly ? onClone : undefined}
+      extra={extraActions}
+      onDelete={!readOnly && !builtin ? askDelete : undefined}
+    />
     {hasOfficialNews && <section className="pf-notice" aria-label="官方有更新">
       <span role="status">官方有更新，你改的没有动。</span>
       <div>
@@ -338,16 +351,10 @@ export function WorkflowDetail({ entry, detail, readOnly, canAnalyze, analyzeNot
       error={newsMode === 'share' ? shareActions.error : versionAction.error && <ErrorDetail className="desktop-form-error">{versionAction.error}</ErrorDetail>}
       upstream={<DiffLines lines={upstreamLines} />}
       mine={newsMode === 'official' || !usingInstalledOfficial ? <DiffLines lines={mineLines} /> : undefined} />}
-    {confirming && <Dialog size="small" onClose={() => { setConfirming(false); setActionError(''); }} footer={<>
-      <Button onClick={() => { setConfirming(false); setActionError(''); }} disabled={busy}>取消</Button>
-      <Button kind="danger" busy={busy} onClick={() => void remove()}>删除</Button>
-    </>} title={`删除 ${entry.name}？`}>
-      <p>删除后，新工单不能再选它。</p>
-      {publishedOnline && <p>AIHub 上公开的那份还在，要撤下请到「AIHub 公开」。</p>}
-      {actionError && <div role="alert" className="wf-error">
-        <p>{actionError}</p>
-        {conflict && <Button size="small" onClick={() => { setConfirming(false); onReloadList(); }}>重新加载</Button>}
-      </div>}
-    </Dialog>}
+    <ConfirmActionDialog action={deleting} title={`删除「${deleting.subject?.name ?? ''}」？`}
+      points={deletePoints} confirmLabel="删除" onConfirm={confirmDelete}
+      more={deleting.failure && deleteConflict
+        ? <Button size="small" onClick={() => { deleting.cancel(); onReloadList(); }}>重新加载</Button>
+        : undefined} />
   </section>;
 }

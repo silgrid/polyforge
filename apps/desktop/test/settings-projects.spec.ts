@@ -1,4 +1,4 @@
-// carries: packages/ui/src/hub/SettingsProjects.tsx, packages/ui/src/hub/ProjectSettings.tsx, packages/ui/src/hub/projects-client.ts, packages/ui/src/hub/settings-projects.css, packages/ui/src/hub/SettingsPolyforge.tsx, packages/ui/src/kit/settings/types.ts, packages/ui/src/kit/settings/ui.tsx, packages/ui/src/kit/settings/unsaved.ts, packages/ui/src/execution/ButlerHandbook.tsx, apps/desktop/src/renderer/pages/SettingsPageView.tsx, apps/desktop/test/fixture.mjs, packages/ui/src/workflow/**
+// carries: packages/ui/src/kit/library/*, packages/ui/src/kit/settings/inline.tsx, packages/ui/src/kit/settings/select-options.tsx, packages/ui/src/hub/SettingsProjects.tsx, packages/ui/src/hub/ProjectSettings.tsx, packages/ui/src/hub/projects-client.ts, packages/ui/src/hub/settings-projects.css, packages/ui/src/hub/SettingsPolyforge.tsx, packages/ui/src/kit/settings/types.ts, packages/ui/src/kit/settings/ui.tsx, packages/ui/src/kit/settings/unsaved.ts, packages/ui/src/execution/ButlerHandbook.tsx, apps/desktop/src/renderer/pages/SettingsPageView.tsx, apps/desktop/test/fixture.mjs, packages/ui/src/workflow/**
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { expectFits, signIn } from './page-fixture.ts';
@@ -650,7 +650,8 @@ test('the default work order workflow select chooses and clears without touching
   const puts = settingsPuts(page);
   await expectDefaultWorkflowControlFits(page);
   const select = detail(page).getByRole('combobox', { name: '默认工作流', exact: true });
-  await expect(select.locator('option')).toHaveText(['默认（内置 develop）', 'develop · 内置', 'epic · 内置', 'demo · 本地']);
+  await expect(select.locator('option')).toHaveText(['默认（develop · 内置）', 'develop · 内置', 'epic · 内置', 'demo']);
+  expect(await select.locator('optgroup').evaluateAll(groups => groups.map(group => group.getAttribute('label')))).toEqual(['已安装', '自定义']);
   await expect(select).toHaveValue('demo');
   await select.selectOption('');
   await expect.poll(() => puts.length).toBe(1);
@@ -673,7 +674,7 @@ test('a stored default workflow missing on this host shows its name as unavailab
   await pickProject(page, 'polyforge');
   const puts = settingsPuts(page);
   const select = detail(page).getByRole('combobox', { name: '默认工作流', exact: true });
-  await expect(select.locator('option')).toHaveText(['默认（内置 develop）', 'develop · 内置', 'demo · 本地', 'ghost · 本机不可用']);
+  await expect(select.locator('option')).toHaveText(['默认（develop · 内置）', 'develop · 内置', 'demo', 'ghost · 本机不可用']);
   await expect(select).toHaveValue('ghost');
   await select.selectOption('');
   await expect.poll(() => puts.length).toBe(1);
@@ -689,21 +690,38 @@ test('a stored default workflow whose lane cannot be read shows as unavailable',
   expect((await seedProject(page, { default_workflow: 'broken' }, 2)).ok()).toBe(true);
   await pickProject(page, 'polyforge');
   const select = detail(page).getByRole('combobox', { name: '默认工作流', exact: true });
-  await expect(select.locator('option')).toHaveText(['默认（内置 develop）', 'develop · 内置', 'broken · 本机不可用']);
+  await expect(select.locator('option')).toHaveText(['默认（develop · 内置）', 'develop · 内置', 'broken · 本机不可用']);
   await expect(select).toHaveValue('broken');
 });
 
-test('a customized built-in workflow appears once as develop（改过） in the default workflow select', async ({ page }) => {
+test('default workflow select groups installed and custom lanes with local tags and never requests AIHub shares', async ({ page }) => {
   const lanes = [
-    { ...workflowLane('develop', 'workspace', [{ id: 'build', run: 'session' }]), customized: true },
+    { ...workflowLane('develop', 'workspace', [{ id: 'build', run: 'session' }]), customized: true, news: true },
     workflowLane('epic', 'factory', [{ id: 'build', run: 'session' }]),
+    {
+      ...workflowLane('docs-review', 'workspace', [{ id: 'build', run: 'session' }]),
+      versionLabel: 'AIHub 20261230.1',
+      origin: { hub: 'team', user: 'usr_xiaoman', item: 'docs-review', by: '小满', version: '20261230.1', at: '2026-12-30T10:00:00Z', hash: 'h1' },
+    },
     workflowLane('demo', 'workspace', [{ id: 'build', run: 'session' }]),
   ];
+  const shareRequests: string[] = [];
+  page.on('request', request => {
+    if (request.url().includes('/api/shares')) shareRequests.push(request.url());
+  });
   await openProjects(page, undefined, { workspaces: boundWork, lanes });
   expect((await seedProject(page, {}, 2)).ok()).toBe(true);
   await pickProject(page, 'polyforge');
   const select = detail(page).getByRole('combobox', { name: '默认工作流', exact: true });
-  await expect(select.locator('option')).toHaveText(['默认（develop（改过））', 'develop（改过）', 'epic · 内置', 'demo · 本地']);
+  await expect(select.locator('option')).toHaveText([
+    '默认（develop · 内置 · 已修改 · 有更新）',
+    'develop · 内置 · 已修改 · 有更新',
+    'epic · 内置',
+    'docs-review · AIHub · 小满',
+    'demo',
+  ]);
+  expect(await select.locator('optgroup').evaluateAll(groups => groups.map(group => group.getAttribute('label')))).toEqual(['已安装', '自定义']);
+  expect(shareRequests).toEqual([]);
 });
 
 const scope = (page: Page, name: '仅此主机' | '项目共用') => detail(page).getByRole('region', { name, exact: true });
