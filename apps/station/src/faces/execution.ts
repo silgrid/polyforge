@@ -1,6 +1,6 @@
 import { laneOps, ownerInbox, OwnerLocalAddress, pageRuns, RunsScope, TICKET_LANE_FIELDS, type LaneEntry, type Operation, type RunMembers, type WorkflowRun } from '@polyforge/contract';
 import { answerOwnerLetter, butlerHandbookParts, ensureLaneSession, laneSessionPort, listLaneSessions, ticketOnly } from '@polyforge/execution';
-import { LaneError, workflow } from '@polyforge/workflow/host';
+import { LaneError, readScriptProgress, readScriptRecordLog, workflow } from '@polyforge/workflow/host';
 import { pageKey } from './http.ts';
 import { HttpError, json, readJson, refused, writeError, type Data } from '../http.ts';
 import { continueRun, openRun } from '../engine/runs.ts';
@@ -37,6 +37,23 @@ export function executionPages(services: StationServices, { lanes, settled }: {
       if (run.lane.project !== project) throw new HttpError(404, 'Unknown run');
       const members: RunMembers = { ...guard.members(run.wi), quota: hub?.quotaOf?.(run), waits: run.session ? services.waitsFor(run.session).length : 0 };
       json(call.res, 200, { run, ledger: guard.ledger(run.wi), members, ...(!hub && { about: named(services.runs().find(run.wi)) }) });
+    },
+    'GET /api/polyforge/runs/{wi}/script': call => {
+      const standalone = call.url.searchParams.get('hub') === RunsScope.hub;
+      const { hub, project } = standalone ? { hub: undefined, project: RunsScope.project } : scope(call);
+      const { guard } = hub ?? services.runs();
+      const run = runOf(guard, call.params.wi);
+      if (run.lane.project !== project) throw new HttpError(404, 'Unknown run');
+      const step = call.url.searchParams.get('step') ?? '';
+      if (!step) throw new HttpError(400, 'Expected step');
+      const dir = guard.dir(run.wi);
+      const ledger = guard.ledger(run.wi);
+      const recordId = call.url.searchParams.get('record') ?? undefined;
+      const value = recordId
+        ? readScriptRecordLog(dir, run, ledger, step, recordId)
+        : readScriptProgress(dir, run, ledger, step);
+      if (!value) throw new HttpError(404, recordId ? 'Unknown script record' : 'Unknown script step');
+      json(call.res, 200, value as Data);
     },
   };
   function bind(row: Operation, run: (call: PageCall, body: Data) => Promise<unknown>) {

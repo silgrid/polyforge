@@ -15,7 +15,7 @@ import {
   suggestShareAlias,
   type SharesState,
 } from '../src/kit/shares/shares.ts';
-import type * as DialogsModule from '../src/kit/shares/ShareDialogs.tsx';
+import { workflowHasScripts } from '../src/workflow/model.ts';
 import type * as SharedPageModule from '../src/kit/shares/SharedPage.tsx';
 
 const bundle = (entry: string) => buildSync({
@@ -41,9 +41,9 @@ const exportsOf = (source: string) => {
   return module.exports as Record<string, unknown>;
 };
 
-const { AdoptAutomationDialog, PublishShareDialog, RenameInstallDialog } = exportsOf(
+const { AdoptAutomationDialog, InstallConfirmDialog, PublishShareDialog, RenameInstallDialog } = exportsOf(
   bundle(new URL('../src/kit/shares/ShareDialogs.tsx', import.meta.url).pathname),
-) as typeof DialogsModule;
+) as typeof import('../src/kit/shares/ShareDialogs.tsx');
 const { SharedPage } = exportsOf(
   bundle(new URL('../src/kit/shares/SharedPage.tsx', import.meta.url).pathname),
 ) as typeof SharedPageModule;
@@ -207,4 +207,58 @@ test('AdoptAutomationDialog reviews script before confirming and reloads when AI
     act: (async () => ({ ok: true })) as SharesState['act'],
   };
   assert.equal(await adoptAutomationWithHash(okShares, 'pr-watch', 'h-new', noop), true);
+});
+
+test('workflow install confirmation shows host script notice only when the workflow carries scripts', () => {
+  const noop = () => {};
+  const notice = '里面的脚本会以你的身份在这台主机上运行。';
+  const workflowRow: ShareRow = {
+    ...sampleRow,
+    kind: 'workflow',
+    item: 'docs-review',
+    name: 'docs-review',
+    note: '文档校对',
+  };
+
+  assert.equal(workflowHasScripts({
+    'LANE.md': '---\nformat: 1\nlane: a\nsummary: s\nsteps:\n  - id: s1\n    run: session\n    brief: steps/s1.md\n---\n',
+    'steps/s1.md': '说明',
+  }), false);
+  assert.equal(workflowHasScripts({
+    'LANE.md': '---\nformat: 1\nlane: a\nsummary: s\nsteps:\n  - id: s1\n    run: scripts/check.ts\n    budget: 5m\n---\n',
+    'scripts/check.ts': 'export default () => ({ status: "done", text: "ok" });',
+  }), true);
+  assert.equal(workflowHasScripts({
+    'LANE.md': '---\nformat: 1\nlane: a\nsummary: s\nsteps:\n  - id: s1\n    run: session\n    brief: steps/s1.md\n---\n',
+    'scripts/helper.ts': 'export const x = 1;',
+  }), true);
+
+  const confirmHtml = renderToStaticMarkup(createElement(InstallConfirmDialog, {
+    kind: 'workflow',
+    row: workflowRow,
+    notice,
+    onInstall: async () => true,
+    onClose: noop,
+  }));
+  assert.match(confirmHtml, /安装「docs-review」/);
+  assert.match(confirmHtml, /里面的脚本会以你的身份在这台主机上运行/);
+
+  const renameWithNotice = renderToStaticMarkup(createElement(RenameInstallDialog, {
+    kind: 'workflow',
+    row: workflowRow,
+    taken: new Set(['docs-review']),
+    notice,
+    onInstall: async () => {},
+    onClose: noop,
+  }));
+  assert.match(renameWithNotice, /里面的脚本会以你的身份在这台主机上运行/);
+
+  const renameWithoutNotice = renderToStaticMarkup(createElement(RenameInstallDialog, {
+    kind: 'workflow',
+    row: workflowRow,
+    taken: new Set(['docs-review']),
+    onInstall: async () => {},
+    onClose: noop,
+  }));
+  assert.doesNotMatch(renameWithoutNotice, /里面的脚本会以你的身份在这台主机上运行/);
 });

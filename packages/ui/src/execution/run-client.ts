@@ -1,6 +1,8 @@
-import { errorText, type LaneHeader } from '@polyforge/contract';
+import { errorText, type LaneHeader, type ScriptProgress, type ScriptRecordLog } from '@polyforge/contract';
 import { HostError, hostJson } from '@polyforge/ui/kit/browser';
 import type { RunSnapshot } from './RunView.tsx';
+
+export type RunTarget = { hub: string; project: string; wi: string };
 
 export async function readRun(project: string, hub: string, wi: string, signal?: AbortSignal): Promise<RunSnapshot | undefined> {
   try {
@@ -11,4 +13,19 @@ export async function readRun(project: string, hub: string, wi: string, signal?:
     if (error instanceof HostError && errorText(error).startsWith('Run not open')) return undefined;
     throw error;
   }
+}
+
+export function readScriptProgress({ hub, project, wi }: RunTarget, step: string, signal?: AbortSignal): Promise<ScriptProgress> {
+  const query = new URLSearchParams({ hub, project, step });
+  return hostJson(`/api/polyforge/runs/${encodeURIComponent(wi)}/script?${query}`, { signal }) as Promise<ScriptProgress>;
+}
+
+export function readScriptRecordLog(
+  { hub, project, wi }: RunTarget,
+  step: string,
+  record: string,
+  signal?: AbortSignal,
+): Promise<ScriptRecordLog> {
+  const query = new URLSearchParams({ hub, project, step, record });
+  return hostJson(`/api/polyforge/runs/${encodeURIComponent(wi)}/script?${query}`, { signal }) as Promise<ScriptRecordLog>;
 }

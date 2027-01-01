@@ -27,6 +27,36 @@ export type WorkflowRun = {
   session?: string;
 };
 
+export type ScriptRecordView = {
+  id: string;
+  label?: string;
+  unit?: string;
+  argv: string[];
+  exit: number;
+  passed: boolean;
+  started: string;
+  ended: string;
+  durationMs: number;
+  log: string;
+};
+
+export type ScriptProgress = {
+  step: string;
+  round: number;
+  running: boolean;
+  log?: string;
+  output: string;
+  truncated: boolean;
+  records: ScriptRecordView[];
+};
+
+export type ScriptRecordLog = {
+  id: string;
+  log: string;
+  output: string;
+  truncated: boolean;
+};
+
 const runCardStates = { waiting: ['awaiting_answer', 'waiting'], stopped: ['paused', 'running'], running: ['running', 'running'] } as const;
 const runEnded = ({ state }: WorkflowRun) => state === 'done' || state === 'failed';
 export const runKey = (id: string) => `${RunsScope.hub}/${id}`;

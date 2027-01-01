@@ -35,8 +35,8 @@ const MoreIcon = () => <Icon name="more" />;
 export const stepCell = (root: HTMLElement | null, step: string) =>
   root?.querySelector<HTMLElement>(`.run-conv-steps [data-step="${CSS.escape(step)}"]`);
 
-function Steps({ snapshot, wi, profile, labels, models, renderStep, phone, panel, step: shown, onStep }: StepParts & {
-  snapshot: RunSnapshot; wi: string; profile: string;
+function Steps({ snapshot, wi, profile, project, labels, models, renderStep, phone, panel, step: shown, onStep }: StepParts & {
+  snapshot: RunSnapshot; wi: string; profile: string; project: string;
 }) {
   const strip = useRef<HTMLDivElement>(null);
   const client = useMemo(() => dispatchClient(wi, profile), [wi, profile]);
@@ -66,6 +66,7 @@ function Steps({ snapshot, wi, profile, labels, models, renderStep, phone, panel
       </button>;
     })}</div>
     {open && <StepFlyout step={open} run={openRun!} ledger={snapshot.ledger}
+      runTarget={{ hub: profile, project, wi }}
       waiting={open.id === waitingId} labels={labels} catalogs={models?.catalogs} renderStep={renderStep}
       settings={runEnded(snapshot.run) || isRunID(wi) ? undefined
         : <StepSettings client={client} models={models} read={settings} step={open.id} readOnly={false} stepLabel={labels.stepLabel} sessionStep={openRun === 'session'} />}
@@ -135,7 +136,7 @@ export function TicketConversation({ row: card, asks, onAnswered, onBack, onOpen
         : <>会话「{starter ? <button type="button" className="session-link" onClick={starter.open}>{starterName}</button> : starterName}」开的</>}{about && ` · ${dateMinute(about.at)}`}</p>}
       {row.reason && !down && <p className="run-conv-reason">{row.reason}</p>}
     </header>
-    {snapshot && <Steps snapshot={snapshot} wi={wi} profile={profile} {...steps} />}
+    {snapshot && <Steps snapshot={snapshot} wi={wi} profile={profile} project={project} {...steps} />}
     {[error, butler.read?.error && `无法读取${name}：${butler.read.error}`, butler.restarting.error, butler.publishError, moving.error].map(text => text
       && <p key={text} className="run-error run-conv-error" role="alert">{text}</p>)}
     <div ref={body} className="run-conv-body" tabIndex={-1} data-keyboard-slide={session ? '' : undefined}>

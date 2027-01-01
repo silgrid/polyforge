@@ -1,6 +1,6 @@
-import { laneOps, op, ownerInbox, pageAutomations, pageLocal, socket, TICKET_LANE_FIELDS, type Operation, type Principal } from '@polyforge/contract';
+import { laneOps, op, ownerInbox, pageAutomations, pageLocal, pageRuns, socket, TICKET_LANE_FIELDS, type Operation, type Principal } from '@polyforge/contract';
 import type { Automations, EventStore } from '@polyforge/automation/host';
-import { LaneError, workflow, type LaneRoots } from '@polyforge/workflow/host';
+import { LaneError, readScriptProgress, readScriptRecordLog, workflow, type Guard, type LaneRoots } from '@polyforge/workflow/host';
 import { json, readJson, requestAborted } from '../http.ts';
 import { pageKey } from './http.ts';
 import type { PageBindings } from './page.ts';
@@ -25,6 +25,7 @@ export interface ScenarioPorts<Input extends object = Data> {
   events?: EventStore;
   automations?: Automations;
   workflow?: LaneRoots;
+  guard?: Pick<Guard, 'get' | 'ledger' | 'dir'>;
   mailbox?: { service: ReturnType<typeof createMailbox>; scope: Project };
   tools?: {
     paths: readonly string[];
@@ -35,8 +36,9 @@ export interface ScenarioPorts<Input extends object = Data> {
 
 function bindHostSockets(
   bind: (operation: Operation, handler: Handler) => void,
-  { bus, events, automations }: Pick<ScenarioPorts, 'bus' | 'events' | 'automations'>,
+  { bus, events, automations, guard }: Pick<ScenarioPorts, 'bus' | 'events' | 'automations' | 'guard'>,
 ): void {
+  bindScriptProgress(bind, guard);
   if (bus) bind(op('socket', 'GET /events', ['user']), (_, __, query, signal) => pollEvents(bus, query, signal));
   if (events) {
     bind(socket.eventSend, async (_, body) => events.send({
@@ -57,6 +59,28 @@ function bindHostSockets(
     automationId: query.get('automationId') ?? undefined,
     ...(query.has('limit') && { limit: Number(query.get('limit')) }),
   }));
+}
+
+function bindScriptProgress(
+  bind: (operation: Operation, handler: Handler) => void,
+  guard?: Pick<Guard, 'get' | 'ledger' | 'dir'>,
+): void {
+  if (!guard) return;
+  bind(pageRuns.script, async (_p, _body, query, _signal, params = {}) => {
+    const wi = params.wi ?? '';
+    let run: ReturnType<Guard['get']>;
+    try { run = guard.get(wi); } catch { throw failure(404, `Run not open: ${wi}`); }
+    const step = query.get('step') ?? '';
+    if (!step) throw failure(400, 'Expected step');
+    const dir = guard.dir(run.wi);
+    const ledger = guard.ledger(run.wi);
+    const recordId = query.get('record') ?? undefined;
+    const value = recordId
+      ? readScriptRecordLog(dir, run, ledger, step, recordId)
+      : readScriptProgress(dir, run, ledger, step);
+    if (!value) throw failure(404, recordId ? 'Unknown script record' : 'Unknown script step');
+    return value;
+  });
 }
 
 export function scenario<Input extends object = Data>({ mailbox, tools, toolOps = [], workflow: selected, ...host }: ScenarioPorts<Input>) {

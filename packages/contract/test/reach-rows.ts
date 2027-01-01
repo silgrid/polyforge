@@ -202,6 +202,7 @@ const http = [
     'GET /api/polyforge/tasks/{id}',
     'GET /api/polyforge/cards',
     'GET /api/polyforge/runs/{wi}',
+    'GET /api/polyforge/runs/{wi}/script',
     'GET|POST /api/polyforge/workflow-runs',
     'POST /api/polyforge/workflow-runs/{id}/stop',
     'POST /api/polyforge/workflow-runs/{id}/continue',
@@ -287,6 +288,7 @@ export const expected: Record<'production' | 'scenario', readonly Row[]> = {
       'GET /api/local-agents', 'GET /api/inbox', 'POST /api/inbox/ack', 'GET /api/lanes', 'GET /api/lanes/read', 'GET /api/lanes/trial',
       'GET|POST /api/automations', 'GET /api/automations/{id}', 'GET /api/automations/{id}/versions',
       'GET /api/automations/{id}/runs/{runId}', 'GET /api/automation-events',
+      'GET /api/polyforge/runs/{wi}/script',
     ]),
     ...rows('http', host, [
       'GET /api/local-agents/show',

@@ -1,8 +1,8 @@
 import {
-  LANE_AGENT_FILE, TICKET_ACTIONS, TICKET_EVIDENCE, errorText, scriptOf,
+  LANE_AGENT_FILE, TICKET_ACTIONS, TICKET_EVIDENCE, TICKET_LANE_FIELDS, errorText, scriptOf,
   type LaneActionMeta, type LaneAgent, type LaneFiles, type LaneHeader, type LaneOwe, type LaneRead, type LaneStep,
 } from '@polyforge/contract';
-import { oweKey, parseAgent, splitHead } from '@polyforge/workflow/model';
+import { oweKey, parseAgent, parseHeader, splitHead } from '@polyforge/workflow/model';
 import { HttpError } from '../kit/requests/index.ts';
 export function versionText(value: string | undefined) {
   if (!value) return '版本未知'; return /^\d+$/.test(value) ? `v${value}` : value;
@@ -42,6 +42,16 @@ export function briefFiles(files: LaneFiles): LaneFiles {
   const out: LaneFiles = {};
   for (const [path, content] of Object.entries(files)) if (path !== 'LANE.md' && path !== LANE_AGENT_FILE) out[path] = content;
   return out;
+}
+export function workflowHasScripts(files: LaneFiles): boolean {
+  if (Object.keys(files).some(path => path.startsWith('scripts/'))) return true;
+  const lane = files['LANE.md'];
+  if (!lane) return false;
+  try {
+    return parseHeader(lane, undefined, TICKET_LANE_FIELDS).steps.some(step => Boolean(scriptOf(step)));
+  } catch {
+    return false;
+  }
 }
 export function runningConflict(error: unknown): boolean {
   return error instanceof HttpError && error.status === 409 && (/running/i.test(String(error.payload.code ?? '')) || /running session|会话.*(?:运行|回复)/i.test(errorText(error)));

@@ -1,6 +1,8 @@
 import { scriptEnd, type LedgerEntry, type ToolDone } from '@polyforge/execution/model';
 import { causeWords, scriptWords } from '@polyforge/ui/session/model';
 
+export const isScriptRun = (run: string): boolean => run === 'tool:script' || run.startsWith('scripts/');
+
 export function stepTool(ledger: readonly LedgerEntry[], step: string): ToolDone | undefined {
   let open = false, done: ToolDone | undefined;
   for (const { change } of ledger) {
