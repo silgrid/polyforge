@@ -434,6 +434,7 @@ test('follow-up awaits progress before pushing while active, pushes before progr
   let wokenGate: PromiseWithResolvers<void> | undefined;
   let wokenReached: PromiseWithResolvers<void> | undefined;
   let failWokenStop = false;
+  let pushesBegun = 0;
   const g = new Guard({
     hub: 'local',
     root,
@@ -451,7 +452,10 @@ test('follow-up awaits progress before pushing while active, pushes before progr
     },
     capsule: {
       remoteBase,
-      sessionID: wi => `${wi}-secret`,
+      sessionID: wi => {
+        pushesBegun++;
+        return `${wi}-secret`;
+      },
       history: () => [],
       log() {},
       onPushSucceeded: wi => { trace.push(`push:${wi}:${g.get(wi).status}`); },
@@ -477,9 +481,11 @@ test('follow-up awaits progress before pushing while active, pushes before progr
 
   progressEntered = Promise.withResolvers();
   progressGate = Promise.withResolvers();
+  pushesBegun = 0;
   const opening = g.open('w', lane, {});
   await progressEntered.promise;
   await tick();
+  assert.equal(pushesBegun, 0);
   assert.deepEqual(trace, ['progress:start:w:active']);
   progressGate.resolve();
   await opening;
@@ -498,9 +504,11 @@ test('follow-up awaits progress before pushing while active, pushes before progr
   trace.length = 0;
   progressEntered = Promise.withResolvers();
   progressGate = Promise.withResolvers();
+  pushesBegun = 0;
   const resuming = g.apply('w', { kind: 'run.resumed' });
   await progressEntered.promise;
   await tick();
+  assert.equal(pushesBegun, 0);
   assert.deepEqual(trace, ['progress:start:w:active']);
   progressGate.resolve();
   await resuming;
