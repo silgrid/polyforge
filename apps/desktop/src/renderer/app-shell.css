@@ -286,6 +286,7 @@
 .app-shell[data-phone] :is(.shell-rail-top-links, .shell-polyforge-card) { margin-bottom: 0; padding-block: 2px; }
 .shell-card-title { padding: 4px 6px 0; }
 .app-shell[data-phone] .shell-rail-links { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; }
+.app-shell[data-phone] .shell-polyforge-card .shell-rail-links { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .app-shell[data-phone] .shell-rail-links .shell-button { flex-direction: column; justify-content: center; gap: 2px; min-height: 44px; padding: 4px 0; line-height: 1.2; white-space: nowrap; }
 :is(.shell-workspace, .shell-directory-section .shell-directory, .shell-deleted-section .shell-directory) > .shell-directory-head > .shell-directory-toggle {
   padding-inline-start: 15px; }

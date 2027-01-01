@@ -53,7 +53,7 @@ import { sendQueue } from '@polyforge/ui/session/model';
 export type HandedLetter = Pick<ComposerState, 'mentions'>;
 type ShellDialog = 'connect' | 'choose' | 'workstation' | 'workspace-add' | 'preview';
 const panelKeys = { conversation: 'conversationPanel', memory: 'memoryPanel', 'work-items': 'workItemsPanel', workflows: 'workflowsPanel',
-  agents: 'agentsPanel', skills: 'skillsPanel', aihub: 'dashboardPanel' } as const satisfies
+  agents: 'agentsPanel', skills: 'skillsPanel', automations: 'automationsPanel', aihub: 'dashboardPanel' } as const satisfies
   Record<CenterPage, keyof ClientState>;
 
 type Drawer = SidePanelChoice;
@@ -195,7 +195,8 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   const webTabOpeners = useRef(new Map<string, string>());
   const drawers: Partial<Record<CenterPage, Drawer>> = {
     conversation: clientState.conversationPanel, memory: clientState.memoryPanel, 'work-items': clientState.workItemsPanel,
-    workflows: clientState.workflowsPanel, agents: clientState.agentsPanel, skills: clientState.skillsPanel, aihub: clientState.dashboardPanel,
+    workflows: clientState.workflowsPanel, agents: clientState.agentsPanel, skills: clientState.skillsPanel,
+    automations: clientState.automationsPanel, aihub: clientState.dashboardPanel,
   };
   const [centerPage, setCenterPage] = useState<CenterPage>(reloadPlace?.page ?? 'conversation');
   useReloadPlace({ page: centerPage, ...(settings && { settings: { page: settingsShown } }), ...(terminalOpen && { terminal: true }) });
@@ -301,6 +302,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   const workflowsOpen = centerPage === 'workflows';
   const agentsOpen = centerPage === 'agents';
   const skillsOpen = centerPage === 'skills';
+  const automationsOpen = centerPage === 'automations';
   const aihubOpen = centerPage === 'aihub';
   const conversationPanel = drawers.conversation ?? (viewport > 1000 ? 'jobs' : 'closed');
   const savedPanel: Drawer = onConversationPage ? conversationPanel
@@ -776,6 +778,11 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     setCenterPage('skills');
   }
 
+  function showAutomations() {
+    setMobileNav(false);
+    setCenterPage('automations');
+  }
+
   const [dashboardAgent, setDashboardAgent] = useState<string>();
 
   function showDashboard(agent?: string) {
@@ -922,12 +929,12 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   return { restoring, layout, filter, setFilter, dialog, erasure, archiving, setShowArchived, settings, phone, clientState, clientStore,
     generalExpanded, setGeneralExpanded, workspacesExpanded, setWorkspacesExpanded, showFilter, setShowFilter, listError,
     refreshing, mobileNav, filterInput, connection, loadWorkspaces, onConversationPage, memoryOpen, workItemsOpen,
-    workflowsOpen, agentsOpen, skillsOpen, agentsClient, aihubOpen, railFolded, foldRail, railTitle, workspaceState, workspaceIndex, removedWorkspaceTitle, root,
+    workflowsOpen, agentsOpen, skillsOpen, automationsOpen, agentsClient, aihubOpen, railFolded, foldRail, railTitle, workspaceState, workspaceIndex, removedWorkspaceTitle, root,
     listed, selected, session, sessionPlace, filteredCount, agedCount, term, activity,
     archivedGroups, archivedCount, archiveOpen, directoryRows, deletedRows, generalRows, agentRows, dutyRows, agentGroups, workspaceGroups, openGroup, agentsExpanded, railActivity, railPlace,
     generalOpen, workspacesOpen, abilitiesOpen, deletedOpen, shownCount, workstationSettings, sessionTitle, dashboardAgent, dashboardLiveAgents, dashboardWaitingSessions,
     canCreate, open, openWorkspaceAdd, configureWorkspace, openSettings, showMemory, showWorkItems, showWorkflows,
-    showAgents, showSkills, showDashboard, showPreview, setPreviewOrigin, webTabs, openWebTab, toggleGroup, openSession, renameSession,
+    showAgents, showSkills, showAutomations, showDashboard, showPreview, setPreviewOrigin, webTabs, openWebTab, toggleGroup, openSession, renameSession,
     askArchive, setArchived, archiveSession, publishSession, pinSession, reload, pulledRefresh, listPull, newSession,
     sessionFor, transport, origin, hosts, connected, adoptWorkspaces,
     setSettings, setSettingsShown, theme, preferences, setJobsRevision, currentConnectionKey, harnessSetup, claude,

@@ -29,12 +29,12 @@ export function SessionNavigation({ state, hostUpdate, updateMark }: { state: Re
   const { restoring, layout, filter, setFilter, erasure, setShowArchived, phone, clientState, clientStore,
     generalExpanded, setGeneralExpanded, workspacesExpanded, setWorkspacesExpanded, showFilter, setShowFilter, listError,
     mobileNav, filterInput, connection, loadWorkspaces, onConversationPage, memoryOpen, workItemsOpen,
-    workflowsOpen, agentsOpen, skillsOpen, aihubOpen, railFolded, foldRail, railTitle, workspaceState, workspaceIndex, removedWorkspaceTitle, root,
+    workflowsOpen, agentsOpen, skillsOpen, automationsOpen, aihubOpen, railFolded, foldRail, railTitle, workspaceState, workspaceIndex, removedWorkspaceTitle, root,
     sessionPlace, filteredCount, agedCount, term, railActivity, railPlace,
     archivedGroups, archivedCount, archiveOpen, directoryRows, deletedRows, generalRows, agentRows, dutyRows, agentGroups, workspaceGroups, openGroup, agentsExpanded,
     generalOpen, workspacesOpen, abilitiesOpen, deletedOpen, shownCount, workstationSettings, debugVersions, sessionTitle, registered, activity,
     canCreate, openWorkspaceAdd, configureWorkspace, openSettings, showMemory, showWorkItems, showWorkflows,
-    showAgents, showSkills, showDashboard, showPreview, setPreviewOrigin, webTabs, openWebTab, toggleGroup, pulledRefresh, listPull,
+    showAgents, showSkills, showAutomations, showDashboard, showPreview, setPreviewOrigin, webTabs, openWebTab, toggleGroup, pulledRefresh, listPull,
     terminalButton, terminalOpen, toggleTerminal } = state;
   const feedback = useContext(FeedbackContext);
   const { askRefresh, refreshDialog } = useRefreshAsk();
@@ -93,6 +93,7 @@ export function SessionNavigation({ state, hostUpdate, updateMark }: { state: Re
     <PageLink icon="book" label="技能" current={skillsOpen} onOpen={showSkills} />
     <PageLink icon="agent" label={agentsLabel} current={agentsOpen} onOpen={showAgents} />
     <PageLink icon="flow" label="工作流" current={workflowsOpen} onOpen={showWorkflows} />
+    <PageLink icon="bolt" label="自动化" current={automationsOpen} onOpen={showAutomations} />
   </>;
   const workspaceTools = <>
     <button className="shell-button shell-icon-button shell-filter-toggle" aria-label="筛选会话" aria-expanded={showFilter} disabled={!connection}
