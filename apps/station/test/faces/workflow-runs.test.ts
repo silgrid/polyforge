@@ -49,20 +49,22 @@ test('a run opened from a phone is on the cards of a host without an AIHub, from
   assert.deepEqual([begun.id, begun.state, begun.title, begun.opener], ['run_1', 'running', '写给新人看', undefined]);
   const { cards, unconfigured } = await h.ok('GET', cardsPath);
   assert.equal(unconfigured, true);
-  assert.deepEqual(cards.map(({ createdAt, ...row }: CardRow) => row), [{ key: '@runs/run_1', wi: 'run_1', profile: '@runs', project: 'runs', workspace: w.ws,
-    slug: 'note · run_1', goal: '写给新人看', status: 'running', group: 'running' }]);
+  assert.match(cards[0].workflowVersion, /^sha256:[0-9a-f]{12}$/);
+  assert.deepEqual(cards.map(({ createdAt, workflowVersion, ...row }: CardRow) => row), [{ key: '@runs/run_1', wi: 'run_1', profile: '@runs', project: 'runs', workspace: w.ws,
+    slug: 'note · run_1', goal: '写给新人看', workflow: 'note', stepCount: 1, status: 'running', group: 'running' }]);
   up();
   const opened = await w.turn('run_1', 'run.opened', dispatch(w, 'run_1', 'write'));
   assert.match(opened, /topic：发版/);
   const step = await w.step('run_1', 'write');
-  assert.deepEqual([(await h.card())!.step, (await h.detail()).members.waits], ['write', 0]);
+  const runningCard = (await h.card())!;
+  assert.deepEqual([runningCard.step, runningCard.stepIndex, runningCard.stepCount, (await h.detail()).members.waits], ['write', 1, 1, 0]);
 
   await w.handoff(step, 'ask', '写给谁看？');
   await w.turn('run_1', 'step.handed_off', it => w.ok(it, 'run', 'decide', 'run_1', '--park', '--why', '定不了', '--question', '读者是谁',
     '--option', '新人', '--option', '老人', '--expect', 'write@1'));
   const asking = (await h.card())!;
   assert.ok(changes > 0);
-  assert.deepEqual([asking.status, asking.group, asking.session], ['awaiting_answer', 'waiting', w.runs.rows.get('run_1')!.view().sessionId]);
+  assert.deepEqual([asking.status, asking.group, asking.reason, asking.session], ['awaiting_answer', 'waiting', '读者是谁', w.runs.rows.get('run_1')!.view().sessionId]);
   const asked = ((await h.detail()).ledger as LedgerEntry[]).at(-1)!;
   assert.ok(asked.at && asked.change.kind === 'decision');
   assert.deepEqual([asked.change.question, asked.change.options?.map(({ id, label }) => [id, label])], ['读者是谁', [['1', '新人'], ['2', '老人']]]);
@@ -91,7 +93,7 @@ test('a run whose session does not start says why, and a failed one keeps its la
   await w.ok(opener, 'workflow', 'start', 'note');
   await eventually(async () => {
     const row = (await h.card())!;
-    assert.deepEqual([row.status, row.group, row.opener], ['butler_down', 'waiting', opener]);
+    assert.deepEqual([row.status, row.group, row.opener, row.openerName], ['butler_down', 'waiting', opener, '早会']);
     assert.match(row.reason!, /Could not start the session runtime/);
   });
   w.held.broken = undefined;
@@ -185,4 +187,29 @@ test('without a login no run is read, opened or stopped', T, async t => {
   for (const [method, path] of [['GET', runsPath], ['POST', runsPath], ['POST', `${runsPath}/run_1/stop`], ['POST', `${runsPath}/run_1/continue`]] as const) {
     assert.equal((await stranger.ask(method, path, method === 'POST' ? {} : undefined)).status, 401);
   }
+});
+
+test('a standalone run waiting on quota projects quota onto its card and members, and clears it on recovery', T, async t => {
+  const h = await world(t), { w } = h;
+  await h.begin({ text: '写周报' });
+  await w.turn('run_1', 'run.opened', dispatch(w, 'run_1', 'write'));
+  const step = await w.step('run_1', 'write');
+  const butlerId = w.runs.rows.get('run_1')!.view().sessionId!;
+  const untilMs = Date.parse('2027-01-01T16:05:00.000Z');
+  const untilIso = new Date(untilMs).toISOString();
+  const held = new Map<string, number>();
+  t.mock.method(w.services.sessions, 'quotaUntil', (id: string) => held.get(id));
+
+  held.set(step.id, untilMs);
+  assert.deepEqual((await h.card())?.quota, { step: 'write', until: untilIso });
+  assert.deepEqual((await h.detail()).members.quota?.write?.until, untilIso);
+
+  held.delete(step.id);
+  held.set(butlerId, untilMs);
+  assert.deepEqual((await h.card())?.quota, { step: 'butler', until: untilIso });
+  assert.deepEqual((await h.detail()).members.quota?.butler?.until, untilIso);
+
+  held.clear();
+  assert.equal((await h.card())?.quota, undefined);
+  assert.equal((await h.detail()).members.quota?.butler, undefined);
 });

@@ -38,6 +38,7 @@ export function createNotices({ mailbox, session }: NoticePorts) {
     const [kind, letter] = [id.slice(0, id.indexOf(':')), id.slice(id.indexOf(':') + 1)], reason = given === undefined ? text : reasons[given] ?? given;
     if (kind === 'unsent') return unsent(row, letter, reason, words);
     if (kind === 'failure') return undelivered(letter, reason, words);
+    if (kind === 'event-delivery') return { title: `${quoted(row.toName) ?? '智能体'}事件没送到`, reason };
     if (kind === 'automation-failed') {
       const split = letter.lastIndexOf(':');
       const automation = split > 0 ? letter.slice(0, split) : letter;

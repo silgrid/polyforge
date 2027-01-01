@@ -5,7 +5,7 @@ import { errorText, PfError } from '@polyforge/kernel';
 import { busy, movesRun, type Run } from '../model/run.ts';
 import { dispatchStepAction, registerRunActions, runInlineAction } from './actions.ts';
 import type { Commands } from './commands.ts';
-import { formatInputs, formatStepBrief, resolveInputs, stepStartedChange } from './inputs.ts';
+import { formatInputs, formatStepBrief, inputFacts, resolveInputs, stepStartedChange } from './inputs.ts';
 import { memberSteps } from './members.ts';
 import { scripts } from './script.ts';
 import { laneHeader } from './snapshot.ts';
@@ -284,7 +284,7 @@ export function steps(options: RunOptions, parts: RunParts, cmds: Pick<Commands,
     if (!view || view.wi !== runId || view.step !== step || view.round !== 0) throw new Error('Not the current session');
     const selected = model ?? modelOf(run, step);
     const spec = laneHeader(run.lane).steps.find(s => s.id === step);
-    const resolvedInputs = resolveInputs(run, guard.ledger(runId), parts.dir(runId), spec, paramsOf(run, step));
+    const resolvedInputs = resolveInputs(inputFacts(guard, run, parts.dir(runId)), spec, paramsOf(run, step));
     const change = stepStartedChange(step, session, selected, resolvedInputs);
     const active = await guard.apply(runId, change, run, () => {
       still();
@@ -337,7 +337,7 @@ export function steps(options: RunOptions, parts: RunParts, cmds: Pick<Commands,
       run = guard.get(runId);
     }
     const ctx = stepContext(run, step);
-    const resolvedInputs = resolveInputs(run, guard.ledger(runId), ctx.cwd, ctx.spec, paramsOf(run, step));
+    const resolvedInputs = resolveInputs(inputFacts(guard, run, ctx.cwd), ctx.spec, paramsOf(run, step));
     const previous = resume ? guard.previousSession(runId, step) : undefined;
     const resumed = Boolean(resume && previous);
     const candidate = resumed ? undefined : parts.candidate(run, step, explicit);

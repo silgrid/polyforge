@@ -1,4 +1,4 @@
-import { laneOps, op, ownerInbox, pageAutomations, pageLocal, socket, TICKET_LANE_FIELDS, type Operation, type Principal } from '@polyforge/contract';
+import { laneOps, op, ownerInbox, pageAutomations, pageEvents, pageLocal, socket, TICKET_LANE_FIELDS, type Operation, type Principal } from '@polyforge/contract';
 import type { Automations, EventStore } from '@polyforge/automation/host';
 import { LaneError, workflow, type LaneRoots } from '@polyforge/workflow/host';
 import { json, readJson, requestAborted } from '../http.ts';
@@ -45,6 +45,28 @@ function bindHostSockets(
       title: typeof body.title === 'string' ? body.title : '',
       ...(Object.hasOwn(body, 'data') && { data: body.data }),
     }));
+    bind(pageEvents.list, async (_, __, query) => {
+      const topic = query.get('topic') ?? undefined;
+      const automationId = query.get('automationId') ?? undefined;
+      return {
+        events: events.list({
+          ...(topic !== undefined && { topic }),
+          ...(automationId !== undefined && { automationId }),
+        }),
+      };
+    });
+    bind(pageEvents.retry, async (_, __, ___, ____, params = {}) => {
+      const eventId = params.id ?? '';
+      const listenerId = params.listener ?? '';
+      const delivery = events.get(eventId)?.deliveries.find(row => row.listenerId === listenerId);
+      if (!delivery) {
+        throw failure(404, '找不到这条投递。', { ok: false, outcome: 'refused' });
+      }
+      if (!events.retryDelivery(eventId, listenerId)) {
+        throw failure(409, '正在处理，不用再送。', { ok: false, outcome: 'refused' });
+      }
+      return { ok: true };
+    });
   }
   if (!automations) return;
   bind(pageAutomations.read, async () => automations.read());

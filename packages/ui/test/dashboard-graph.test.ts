@@ -537,3 +537,18 @@ test('layoutGraph aggregates weighted starts and letters without expanding count
   assert.equal(letterEdge.count, 3);
   assert.equal(letterEdge.letters.length, 1);
 });
+
+test('event link nodes lay out in column 1 with soft pill height like timers', () => {
+  const layout = layoutGraph({
+    nodes: [
+      { id: 'e:l-pr', kind: 'event', name: '事件' },
+      { id: 'a:review', kind: 'agent', name: '代审' },
+    ],
+    starts: [{ from: 'e:l-pr', to: 'a:review', session: 's-1', at: 100 }],
+    letters: [],
+  }, { width: 700 });
+  const evNode = layout.nodes.find(n => n.id === 'e:l-pr')!;
+  assert.equal(evNode.kind, 'event');
+  assert.equal(evNode.column, 1);
+  assert.equal(evNode.h, 28);
+});

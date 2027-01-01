@@ -25,7 +25,7 @@ lane's version and of a host Bundle's release number.
 | `summary` | yes | Nonempty string describing the goal. |
 | `steps` | yes | Nonempty list of step mappings in main-path order. |
 | `max_rework` | no | Nonnegative integer, default `2`. When the allowance is spent another counted return parks the item for the owner unless the decision cites the owner's permission (`--per-owner`). |
-| `acceptance` | no | Ticket-registered field (`TICKET_LANE_FIELDS`). `required` by default. `none` removes the acceptance and plan-review requirement, as for an integration batch. |
+| `acceptance` | no | Ticket-registered field (`TICKET_LANE_FIELDS`). `required` by default. `none` removes the acceptance and plan-review requirement. |
 | `exclusive` | no | Boolean. `true` limits the lane to one item at a time in a project. A second one is claimed but does not start (「没跑起来」); click 「重试」 on its card when the first has ended. |
 | `branch` | no | Ticket-registered field (`TICKET_LANE_FIELDS`). Child branch template, e.g. `epic/{seq}`. |
 | `fits` | no | Ticket-registered field (`TICKET_LANE_FIELDS`). Mapping with a nonempty `conf_paths` string, e.g. `{conf_paths: docs_path}` for lane selection. |
@@ -542,7 +542,7 @@ ending, going back to a step before sync or on to a step after merge releases
 the landing lock. A merge that fails keeps it: call it again without a sync, and
 it records what the failed call already merged.
 `pf run wrap` records close-out attributes and follow-ups. The shipped
-lanes have no closing session step: the ticket butler writes
+`develop` lane has no closing session step: the ticket butler writes
 `artifacts/wrap.md` and `artifacts/wrap/wrap.json` and runs it once. It
 refuses while a step or a tool is running (or a woken step is still live),
 marks the work item `wrapping` before writing follow-ups, and with no
@@ -635,9 +635,7 @@ printed by `pf workflow list`. Under it the station manages `_versions/`
 `using`, last-known official hash `seen` and stashed `trial`, plus the immutable
 content library), `_drafts/<wf_id>/` edit copies with `<wf_id>.json` metadata
 (including the active version `began` when editing started), and `_butler/`.
-New, copied or renamed custom lanes cannot take the name of a built-in, and a
-built-in declaring `acceptance: none` (such as `integrate` and `release`) must
-keep it when edited. A custom lane already there with a built-in's name acts as
+New, copied or renamed custom lanes cannot take the name of a built-in. A custom lane already there with a built-in's name acts as
 that built-in's local version.
 An edit copy's `LANE.md` header lane name is authoritative (not its id), copies are never
 claimed by a work item, and only an explicit save writes the lane.

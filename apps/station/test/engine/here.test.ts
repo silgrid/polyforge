@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import type { AgentListeners, HostHere, LaneFiles } from '@polyforge/contract';
+import type { HostHere, LaneFiles } from '@polyforge/contract';
 import { HubRegistry } from '@polyforge/hub/host';
 import { Router, TokenRegistry } from '@polyforge/identity';
 import { run } from '@polyforge/pf/kernel';
@@ -135,7 +135,6 @@ async function createHereWorld(t: test.TestContext) {
     registry.install({ profile, file: join(root, 'config.toml'), hub, invalid: '', removed: false });
   }
 
-  let listenersData: Record<string, AgentListeners> = {};
   const view: HostHereView = {
     registry,
     hubOf: cell => cell as never,
@@ -145,7 +144,6 @@ async function createHereWorld(t: test.TestContext) {
       codex: { found: false, bin: '' },
     }),
     services,
-    listeners: () => listenersData,
   };
 
   const tokens = new TokenRegistry();
@@ -179,7 +177,6 @@ async function createHereWorld(t: test.TestContext) {
   return {
     root, state, factory, custom, wsA, wsB, wsDisabled, outside,
     services, lanes: wf.lanes, laneShares: wf.shares, tokens, runPfCmd,
-    setListeners(next: Record<string, AgentListeners>) { listenersData = next; },
   };
 }
 
@@ -292,14 +289,12 @@ test('automation emitters, topic details, and agent listeners agree, including l
   await w.services.sessions.agents.change(owner, { action: 'draft-change', id: agentId, change: { prompt: '审查 PR。' } });
   await w.services.sessions.agents.change(owner, { action: 'draft-save', id: agentId });
 
-  w.setListeners({
-    [agentId]: {
-      on: true,
-      listeners: [
-        { id: 'l1', topic: 'github.review', workspace: w.wsA, text: '监听正文不该出现' },
-        { id: 'l2', topic: 'listen.only', workspace: w.wsA, text: '另一条监听正文' },
-      ],
-    },
+  await w.services.sessions.agents.change(owner, {
+    action: 'listeners', id: agentId, on: true,
+    listeners: [
+      { id: 'l1', topic: 'github.review', workspace: w.wsA, text: '监听正文不该出现' },
+      { id: 'l2', topic: 'listen.only', workspace: w.wsA, text: '另一条监听正文' },
+    ],
   });
 
   const autoDraft = await w.services.automations.change(owner, { action: 'draft' });
@@ -389,11 +384,9 @@ test('no prompts, openings, timer/listener words, skill text, scripts, logs, eve
     action: 'timers', id: agentId, on: true,
     timers: [{ id: 'tm-1', at: '09:00', zone: 'Asia/Shanghai', workspace: w.wsA, text: '定时话术 CANARY_TIMER_TEXT' }],
   });
-  w.setListeners({
-    [agentId]: {
-      on: true,
-      listeners: [{ id: 'ls-1', topic: 'secret.topic', workspace: w.wsA, text: '监听话术 CANARY_LISTENER_TEXT' }],
-    },
+  await w.services.sessions.agents.change(owner, {
+    action: 'listeners', id: agentId, on: true,
+    listeners: [{ id: 'ls-1', topic: 'secret.topic', workspace: w.wsA, text: '监听话术 CANARY_LISTENER_TEXT' }],
   });
 
   const skillDraft = await w.services.sessions.skills.change(owner, { action: 'draft' });

@@ -7,7 +7,7 @@
 
 `pf workflow list` 的 `lanes` 是这台主机的全部车道，所有项目共用；`custom_dir` 是
 自定义车道的目录，下文写作 `<custom_dir>`。新建、复制一份或改名时，**车道名不能和内置车道相同**；
-直接编辑内置车道会存成它的本地版本，名字不能改，也不能删除（`integrate`、`release` 这类内置声明了 `acceptance: none` 的车道改的时候必须保留这一行）。
+直接编辑内置车道会存成它的本地版本，名字不能改，也不能删除。
 
 从零写：创建 `<custom_dir>/<车道名>/`，按下面的例子写 `LANE.md`、`steps/*.md` 和 `trial.yaml`。
 从内置车道改：可以直接在工作流页点「编辑」改出本地版本（第一次保存只能存成新版本，之后可选「覆盖」或「新版本」，随时可以「改用官方」）；
@@ -140,8 +140,13 @@ verdict: redo
   `pf msg send --to owner` 只提问，不替代停票；停票等答复用 decide 的 `--park --question` 一步完成。引用放行原话用 `--per-owner <消息号>`。
 - 同步、发布、合入、收尾用 `pf run sync|publish|merge|wrap`，不是让步骤手工代做。
   工具步骤启动前会停掉醒着的步骤，先等在回复的步骤回完；需要时用 `pf run stop`
-  全部停掉，但只停这一刻，之后的来信仍会叫醒步骤，要停住就停票；可查
+  全部停掉，但只停这一刻，之后的来信仍会叫醒步骤，要停住就停票；需要时可查
   `landings`、`known-red`。
+- 已知红（`pf run known-red`）：登记用 `pf run known-red open --project <项目> --data @file`，
+  文件写 `{"wi": "<修复票号>", "tests": [{"repo": "<仓>", "command": "<原命令>", "unit": "<测试项>"}], "batch": "<本批的票>", "source": "l2"}`
+  （`source` 取 `l2` 表示集成检查发现，`l3` 表示发版核验发现）；
+  销账用 `pf run known-red close --project <项目> --data @file`，
+  文件写 `{"wi": "<修复票号>", "state": "fixed", "batch": "<本批的票>"}`（`state` 只写 `fixed` 或 `not_fixed`）。一份文件写一张修复票。
 
 ## develop 示例：一张票从实现到收尾
 

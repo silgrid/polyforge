@@ -16,7 +16,7 @@ import { hereAutomations, hereTopicEvents } from '@polyforge/automation/host';
 import { ticketOnly } from '@polyforge/execution';
 import { compareNames, hubPlan, type HubEngine, type HubRegistry } from '@polyforge/hub/host';
 import { errorText } from '@polyforge/kernel';
-import { hereAgents, hereSkills, type AgentListenersSource } from '@polyforge/session/host';
+import { hereAgents, hereSkills } from '@polyforge/session/host';
 import { candidates, indexOf, type IndexEntry } from '@polyforge/settings';
 import { customWorkflowsDir, hereActions, hereWorkflows } from '@polyforge/workflow/host';
 import type { StationServices } from '../services.ts';
@@ -27,7 +27,6 @@ export interface HostHereView {
   hubOf(cell: unknown): HubEngine;
   harnesses: HarnessProvider;
   services: StationServices;
-  listeners?: AgentListenersSource;
 }
 
 async function readSection<T>(read: () => Promise<T[]> | T[]): Promise<HereSection<T>> {
@@ -149,7 +148,7 @@ export async function buildHostHere(
   const [projects, harnesses, agents, skills, workflows, actions, automations] = await Promise.all([
     readSection(() => readProjects(h, identity, cwd)),
     readSection(() => readHarnesses(h)),
-    readSection(() => hereAgents(h.services.sessions.agents, h.listeners)),
+    readSection(() => hereAgents(h.services.sessions.agents)),
     readSection(() => hereSkills(h.services.sessions.skills)),
     readSection(() => readWorkflows(h)),
     readSection(() => readActions(h)),

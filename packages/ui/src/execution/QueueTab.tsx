@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { queueSections, startable, type CardRow, type CardsTruncated } from '@polyforge/contract';
+import { missingWorkflowReason, queueSections, startable, type CardRow, type CardsTruncated } from '@polyforge/contract';
 import { Button, toast } from '@polyforge/ui/kit/components';
 import type { WorkLabels } from './ButlerAsk.tsx';
 import { unreadIn, type CardsRead, type OpenTicketChat } from './cards.ts';
@@ -67,8 +67,19 @@ export function QueueTab({ open, rows, truncated, shows, filtered, labels, expan
     const { key, wi, slug, status, brief, noWorkflow } = row;
     const ref = cardRef(row), title = cardTitle(row), state = sent[key];
     const confirm = status === 'awaiting_analysis', draft = status === 'draft', queued = status === 'queued', check = status === 'awaiting_check';
-    const talk = onChat && wi && slug && (draft || confirm) && <Button size="small" aria-label={`${draft ? '开聊' : '再聊聊'} ${ref}`}
-      onClick={() => onChat({ wi, slug, profile: row.profile, project: row.project, workspace: row.workspace })}>{draft ? '开聊' : '再聊聊'}</Button>;
+    const missing = row.reason === missingWorkflowReason;
+    const talkLabel = draft ? '开聊' : confirm ? '再聊聊' : '去会话改';
+    const chatTarget = {
+      wi: wi ?? '',
+      slug: slug ?? '',
+      profile: row.profile,
+      project: row.project,
+      workspace: row.workspace,
+      ...(missing ? { reason: row.reason } : {}),
+    };
+    const talk = onChat && wi && slug && (draft || confirm || missing) && (
+      <Button size="small" aria-label={`${talkLabel} ${ref}`} onClick={() => onChat(chatTarget)}>{talkLabel}</Button>
+    );
     const [label, doing] = check ? ['核对通过，关工单', '正在关工单…'] : confirm ? ['确认并开跑', '正在提交…'] : status === 'ready' ? ['开跑', '正在提交…'] : ['重试', '正在重试…'];
     const run = (confirm ? !noWorkflow && !row.reason : check || status === 'start_failed' || startable(status, row.reason)) && <Button kind={confirm || check ? 'primary' : 'secondary'} size="small" aria-label={`${label} ${ref}`}
       aria-disabled={state?.busy} onClick={() => void decide(row, check ? closeCard : submitCard)}>{state?.busy ? doing : label}</Button>;
@@ -92,6 +103,7 @@ export function QueueTab({ open, rows, truncated, shows, filtered, labels, expan
       {brief && <dl>{([['做什么', brief.what], ['为什么', brief.why], ['做完后', brief.after]] as const).map(([name, words]) =>
         <div key={name}><dt>{name}</dt><dd>{words}</dd></div>)}</dl>}
       {!draft && !confirm && lineNotes(row, error).map(note => <p key={note}>{note}</p>)}
+      {draft && row.reason && <p>{row.reason}</p>}
       {noWorkflow && confirm && <p>没有工作流，不能开跑：要先在会话里审查一次。</p>}
       {confirm && row.reason && <p>{row.reason}</p>}
       {confirm && row.approval && !noWorkflow && !row.reason && <p>这张工单是 AI 建的，点「确认并开跑」也表示你同意做这件事。</p>}

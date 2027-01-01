@@ -31,7 +31,7 @@ test('every shipped lane is read from the host package, with its shared briefs, 
   const custom = customWorkflowsDir(await temp(t, 'shipped-'));
   const { lanes } = workflow({ factory: realFactory, custom });
   const names = (await readdir(realFactory, { withFileTypes: true })).filter(d => d.isDirectory() && !d.name.startsWith('_')).map(d => d.name).sort();
-  assert.equal(names.length, 4);
+  assert.deepEqual(names, ['develop']);
   const list = await lanes.list();
   assert.deepEqual(list.map(l => l.name), names);
   for (const row of list) {
@@ -422,23 +422,6 @@ test('built-in local versions support overwrite, switching, returning to officia
 
   await writeFactoryLane(factory, 'alpha', true, ' v3');
   assert.equal((await restarted.list()).find(row => row.name === 'alpha')?.news, true);
-});
-
-test('removing acceptance: none from a built-in that declares it is refused on save', async t => {
-  const { factory, custom } = await setup(t, ['alpha']);
-  const { lanes } = workflow({ factory, custom, fields: TICKET_LANE_FIELDS });
-  const integrateFiles = laneFiles('integrate', false);
-  integrateFiles['LANE.md'] = integrateFiles['LANE.md']!.replace('summary:', 'acceptance: none\nsummary:');
-  for (const [path, body] of Object.entries(integrateFiles)) {
-    await mkdir(join(factory, 'integrate', path, '..'), { recursive: true });
-    await writeFile(join(factory, 'integrate', path), body);
-  }
-  const edit = await lanes.openCopy({ kind: 'edit', name: 'integrate' });
-  await lanes.writeCopy(edit.id, { path: 'LANE.md', content: edit.files['LANE.md']!.replace('acceptance: none\n', '') });
-  await assert.rejects(lanes.saveCopy(edit.id), (err: unknown) => laneCode('lane-invalid')(err) && /acceptance: none/.test(String(err)));
-  await lanes.writeCopy(edit.id, { path: 'LANE.md', content: integrateFiles['LANE.md']!.replace('lane integrate', 'lane integrate updated') });
-  const saved = await lanes.saveCopy(edit.id);
-  assert.equal(saved.header.acceptance, 'none');
 });
 
 test('editing from a newly upgraded official built-in updates seen only when opening fresh or refreshing untouched copies', async t => {

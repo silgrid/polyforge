@@ -442,8 +442,8 @@ Claude Code, Pi, Codex and Antigravity share the six that come with the host as 
 ## Core concepts
 
 A **work item** tracks a goal. An execution ticket names a workflow bundle
-or **lane**, such as [develop](../workflows/develop/LANE.md) or
-[epic](../workflows/epic/LANE.md). The ticket's own **ticket butler** reads
+or **lane**, such as the built-in [develop](../workflows/develop/LANE.md) or a
+custom workflow. The ticket's own **ticket butler** reads
 `LANE.md` and decides which step to open. A step is an agent session or a tool call.
 The **capsule** holds the work, the lane snapshot and the evidence: a
 directory of the workspace, `capsules/<project>-<number>`, such as

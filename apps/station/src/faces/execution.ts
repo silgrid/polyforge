@@ -33,9 +33,14 @@ export function executionPages(services: StationServices, { lanes, settled }: {
   const pages: PageBindings = {
     'GET /api/polyforge/runs/{wi}': call => {
       const { hub, project } = call.url.searchParams.get('hub') === RunsScope.hub ? { hub: undefined, project: RunsScope.project } : scope(call);
-      const { guard } = hub ?? services.runs(), run = runOf(guard, call.params.wi);
+      const cell = hub ?? services.runs();
+      const { guard } = cell, run = runOf(guard, call.params.wi);
       if (run.lane.project !== project) throw new HttpError(404, 'Unknown run');
-      const members: RunMembers = { ...guard.members(run.wi), quota: hub?.quotaOf?.(run), waits: run.session ? services.waitsFor(run.session).length : 0 };
+      const members: RunMembers = {
+        ...guard.members(run.wi),
+        quota: cell.quotaOf?.(run),
+        waits: run.session ? services.waitsFor(run.session).length : 0,
+      };
       json(call.res, 200, { run, ledger: guard.ledger(run.wi), members, ...(!hub && { about: named(services.runs().find(run.wi)) }) });
     },
   };

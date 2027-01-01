@@ -146,7 +146,7 @@ function NodeBody({ node, small, unrecorded }: { node: LayoutNode; small: boolea
     );
   }
 
-  const soft = node.kind === 'timer' || Boolean(node.grouped);
+  const soft = node.kind === 'timer' || node.kind === 'event' || Boolean(node.grouped);
   const rx = soft ? round1(Math.min(12, node.h / 2)) : 8;
   const textY = round1(mid + (soft ? 4 : 4.5));
   const centered = small && node.column === 0;

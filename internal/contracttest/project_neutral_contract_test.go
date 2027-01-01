@@ -18,8 +18,6 @@ var projectNeutral = []struct {
 	{[]string{"workflows", "skills/polyforge/verbs/onboard.md"}, `(?i)silgrid|osp-ws|/root/|pi-web|webui|backward[- ]compatibility|compat shim|daemon or aihub|daemon/aihub`},
 	{[]string{"tools/audit-deps", "packages/execution/src/tools/plan.ts"}, `pi-web|webui`},
 	{[]string{"packages/host/src/verbs/doctor/capsulegc.ts", "packages/host/src/verbs/doctor/rebuildables.ts"}, `pi-web|webui|\.next|node_modules`},
-	{[]string{"workflows/epic"}, `polyforge([^#]|#[^0-9]|$)`},
-	{[]string{"workflows/release"}, `(?i)docker|ghcr\.io|intranet|checksum|\b[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+\b`},
 	{[]string{"skills/polyforge/SKILL.md", "docs/reference/commands.md", "packages/workspace/src/layout/workspace.ts"}, `osp-ws|/root/|task-105|wi87-`},
 }
 
