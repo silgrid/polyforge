@@ -152,6 +152,7 @@ async function fakeHost(page: Page, options: FakeOptions = {}) {
     const r = row as Record<string, any>;
     if (typeof r.id !== 'string') continue;
     copies.set(r.id, { id: r.id, kind: r.kind ?? 'edit', baseHash: r.baseHash ?? '', ...(r.lastSavedName !== undefined ? { lastSavedName: r.lastSavedName } : {}),
+      ...(r.builtin ? { builtin: true } : {}), ...(r.dropsOnDiscard ? { dropsOnDiscard: true } : {}),
       createdAt: r.createdAt ?? '2026-12-20T00:00:00Z', files: r.files ?? {}, hash: r.hash ?? '', headerHint: r.header ?? undefined,
       ...(r.name !== undefined ? { name: r.name } : {}), ...(r.summary !== undefined ? { summary: r.summary } : {}), errors: r.errors ?? [] });
   }
@@ -1195,7 +1196,7 @@ test('copy editor locks while session busy, rereads after, handles conflicts lat
   const reads = () => page.evaluate(() => (window as unknown as { __wfStatusReads?: () => number }).__wfStatusReads?.() ?? 0);
   await expect.poll(reads).toBe(1); await page.waitForTimeout(900); expect(await reads()).toBe(1);
   await setStatus(page, { running: true });
-  await expect(editor(page).locator('header').getByRole('status')).toHaveText('AI 正在回复 · 回复完才能改');
+  await expect(editor(page).locator('header').getByRole('status')).toHaveText('AI 正在回复 · 回复后可编辑');
   expect(await page.evaluate(async () => (window as unknown as { __wfPrepareRefresh: () => Promise<unknown> }).__wfPrepareRefresh())).toMatchObject({ ok: false, reason: expect.stringContaining('工作流会话回复中') });
   expect(await page.evaluate(() => { const event = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(event); return event.defaultPrevented; })).toBe(true);
   await expect(summary).toBeDisabled();
@@ -1207,7 +1208,7 @@ test('copy editor locks while session busy, rereads after, handles conflicts lat
   await expect.poll(() => copyReads).toBeGreaterThan(beforeReads);
   for (const busy of [{ awaiting: true }, { background: 1 }]) {
     const reads = copyReads; await setStatus(page, busy);
-    await expect(editor(page).locator('header').getByRole('status')).toHaveText('AI 正在回复 · 回复完才能改');
+    await expect(editor(page).locator('header').getByRole('status')).toHaveText('AI 正在回复 · 回复后可编辑');
     await setStatus(page, {}, 'settled');
     await expect(editor(page).locator('header').getByRole('status')).toHaveText('还没改动');
     await expect.poll(() => copyReads).toBeGreaterThan(reads);
