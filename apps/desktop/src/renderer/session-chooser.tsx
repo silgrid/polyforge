@@ -14,7 +14,7 @@ export type Desktop = ReturnType<typeof useDesktop>;
 
 export function unreadWorkspaces({ workspaceIndex, workspaceState }: Desktop): string | undefined {
   const unread = workspaceIndex?.unavailable ?? (workspaceIndex ? undefined : workspaceState?.error);
-  return unread ? `读不到这台主机的工作空间，列不出会话：${unread}` : workspaceIndex ? undefined : '正在读取工作空间…';
+  return unread ? `无法读取此主机的工作空间，列不出会话：${unread}` : workspaceIndex ? undefined : '正在读取工作空间…';
 }
 
 function defaultModel({ workstationSettings: settings, harnessOptions }: Desktop) {

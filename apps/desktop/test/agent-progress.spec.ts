@@ -54,7 +54,7 @@ test('several letters are counted, left of 后台, and the list says each; once 
   const rounds = { away: [gateway(command), packing], local: [] as AgentRound[] };
   await open(page, rounds, { testing: 'awaiting', reviewing: true });
   await expect(awaited(page)).toHaveText('等 2 封回信');
-  await expect(background(page)).toHaveText('后台 2 · 1 个待确认');
+  await expect(background(page)).toHaveText('后台 2 · 1 个待答复');
   const [left, right] = [(await awaited(page).boundingBox())!, (await background(page).boundingBox())!];
   expect(left.x + left.width).toBeLessThanOrEqual(right.x);
   await awaited(page).click();

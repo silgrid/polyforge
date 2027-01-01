@@ -41,7 +41,7 @@ pf agent draft <目录>
   - 每一项里还能有 `model` 和 `effort`。
   - `antigravity` 没有 `effort`（强弱在模型名里），写了会被拒绝；它禁不了联网，要求不联网的智能体不能选它。
 - `access`：`look`（不能改文件，能跑命令；命令也能改文件，这个拦不住）、`guard`（只能改工作空间里的，推送和删除先问）、
-  `ask`（每件事先问）或 `allow-all`。
+  `ask`（按需确认）或 `allow-all`。
 - `callable`：写 `"callable": true`，别的会话遇到合适的活，不用用户点名就会派它，每次用一份额度。
   别的会话只看得到名字和 `note` 这一句。
 - `onDuty`：写 `"onDuty": true` 是长期值守。每个工作空间固定一个会话，一直列在左侧，太长了自动换到新会话。

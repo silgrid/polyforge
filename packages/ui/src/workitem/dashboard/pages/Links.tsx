@@ -34,7 +34,7 @@ type GraphModel = {
 };
 
 function nodeAbout(node: LayoutNode, teamMode: boolean, person?: TeamReply['people'][number]): string {
-  if (node.kind === 'person') return !teamMode ? '这台主机' : person?.since !== undefined ? `从 ${dayText(person.since)}起` : '没记';
+  if (node.kind === 'person') return !teamMode ? '此主机' : person?.since !== undefined ? `从 ${dayText(person.since)}起` : '无记录';
   if (node.kind === 'timer') return '到点自己开工';
   if (node.kind === 'event') return '收到事件开工';
   return node.kind === 'agent' ? '智能体' : '主会话';
@@ -49,7 +49,7 @@ function EdgeDetail({ page, edge, model }: { page: DashboardPageProps; edge: Lay
     const rows = [...(edge.kind === 'letter' ? edge.letters : edge.starts)].sort((a, b) => b.at - a.at).slice(0, SIDE_LIMIT);
     return <>
       <p className="side-sum">
-        {edge.kind === 'letter' ? '写信' : '派活'} <b>{edgeUnit(edge)}</b>
+        {edge.kind === 'letter' ? '写信' : '派发'} <b>{edgeUnit(edge)}</b>
         {fromPerson?.since !== undefined && ` · 从 ${dayText(fromPerson.since)}起`}
       </p>
       <ul className="lines">
@@ -76,7 +76,7 @@ function EdgeDetail({ page, edge, model }: { page: DashboardPageProps; edge: Lay
     : [];
 
   return <>
-    <p className="side-sum">{edge.kind === 'letter' ? '写信' : '派活'} <b>{edgeUnit(edge)}</b></p>
+    <p className="side-sum">{edge.kind === 'letter' ? '写信' : '派发'} <b>{edgeUnit(edge)}</b></p>
     <ul className="lines">
       {edge.kind === 'letter'
         ? letters.map((row, idx) => {
@@ -102,7 +102,7 @@ function EdgeDetail({ page, edge, model }: { page: DashboardPageProps; edge: Lay
                 <strong>{target?.name ?? row.to}</strong>
                 <small>{detail}</small>
               </span>
-              {row.live && <span className="state" data-state="running"><i />在跑</span>}
+              {row.live && <span className="state" data-state="running"><i />运行中</span>}
             </button>
           </li>;
         })}
@@ -127,7 +127,7 @@ function LiveSide({ model, onPick }: { model: GraphModel; onPick: (id: string | 
       .map(edge => ({
         key: edge.id,
         title: edgeText(edge, nameOf),
-        detail: `${edge.live} 个在跑 · 共 ${edge.count} 次`,
+        detail: `${edge.live} 个运行中 · 共 ${edge.count} 次`,
         pickId: edge.id,
       }));
   return <>
@@ -141,7 +141,7 @@ function LiveSide({ model, onPick }: { model: GraphModel; onPick: (id: string | 
           </button>
         </li>)}
       </ul>
-      : <p className="blank">{teamMode ? '现在没有在忙的。' : '现在没有在跑的。'}</p>}
+      : <p className="blank">{teamMode ? '现在没有在忙的。' : '现在没有运行中的。'}</p>}
   </>;
 }
 
@@ -163,14 +163,14 @@ function GraphSide({ page, model, pick, onPick }: {
   const person = node.kind === 'person' ? peopleById.get(node.id.replace(/^p:/, '')) : undefined;
   const conn = nodeConnections(layout, node);
   const startLabel = node.kind === 'agent' ? '谁派的' : node.kind === 'person' ? '交给了' : '派给了';
-  const startValue = teamMode && node.kind === 'person' && person?.since === undefined ? '没记' : String(conn.startCount);
+  const startValue = teamMode && node.kind === 'person' && person?.since === undefined ? '无记录' : String(conn.startCount);
 
   return <>
     <h3><span>{node.name}</span>{close}</h3>
     <p className="side-sum">{nodeAbout(node, teamMode, person)}</p>
     <p className="side-facts">
       <span><b>{startValue}</b>{node.kind === 'agent' ? '次被派' : '次派出'}</span>
-      {!teamMode && <span><b>{conn.liveCount}</b>个在跑</span>}
+      {!teamMode && <span><b>{conn.liveCount}</b>个运行中</span>}
       {teamMode && person?.busy !== undefined && <span><b>{person.busy}</b>个在忙</span>}
       {node.kind !== 'timer' && node.kind !== 'event' && <span><b>{conn.letterCount}</b>封信</span>}
     </p>
@@ -198,10 +198,10 @@ function TeamBlockedCard({ hubName, hasHub, reading, oldHub, onRetry }: {
   oldHub: boolean;
   onRetry: () => void;
 }) {
-  if (!hasHub) return <Tile title="谁和谁配合"><p className="blank">没有团队 AIHub。</p></Tile>;
-  if (reading) return <Tile title="谁和谁配合"><Loading what="全队协作数据" /></Tile>;
-  if (oldHub) return <Tile title="谁和谁配合"><p className="blank">{hubName} 还没升级，看不到全队的协作统计。请管理员升级这个 AIHub。</p></Tile>;
-  return <DeadTile label="谁和谁配合" heading={`${hubName} 没读到`} message="连不上这个 AIHub。上面可以换一个看，别的照常。" onRetry={onRetry} />;
+  if (!hasHub) return <Tile title="协作关系"><p className="blank">没有团队 AIHub。</p></Tile>;
+  if (reading) return <Tile title="协作关系"><Loading what="全队协作数据" /></Tile>;
+  if (oldHub) return <Tile title="协作关系"><p className="blank">{hubName} 版本过低，看不到全队的协作统计。请管理员升级这个 AIHub。</p></Tile>;
+  return <DeadTile label="协作关系" heading={`${hubName} 读取失败`} message="无法连接此 AIHub。可在上方切换，其他 AIHub 不受影响。" onRetry={onRetry} />;
 }
 
 function GraphCard({ page, model, note, activePick, asTable, sectionRef, sideRef, onToggleTable, onSelectPick }: {
@@ -218,7 +218,7 @@ function GraphCard({ page, model, note, activePick, asTable, sectionRef, sideRef
   const pickedEdge = activePick ? model.layout.edges.find(edge => edge.id === activePick) : undefined;
   const pickedNode = activePick ? model.nodeById.get(activePick) : undefined;
   const side = <>
-    <ChartLegend items={[{ label: '派活', color: 'c1', kind: 'line' }, { label: '写信', color: 'c2', kind: 'dots' }]} />
+    <ChartLegend items={[{ label: '派发', color: 'c1', kind: 'line' }, { label: '写信', color: 'c2', kind: 'dots' }]} />
     <span className="dash-legend"><span>线越粗次数越多</span></span>
     {model.layout.edges.length > 0 && <ViewToggle table={asTable} onToggle={onToggleTable} />}
   </>;
@@ -251,7 +251,7 @@ function GraphCard({ page, model, note, activePick, asTable, sectionRef, sideRef
       </aside>
     </div>
   </>;
-  return <Tile title="谁和谁配合" note={note} side={side} sectionRef={sectionRef}>
+  return <Tile title="协作关系" note={note} side={side} sectionRef={sectionRef}>
     {model.teamMode ? content : <SliceBody slice={page.reads.links} what="协作关系">{content}</SliceBody>}
   </Tile>;
 }
@@ -263,8 +263,8 @@ function RoundsCard({ page, rounds, asTable, onToggleTable }: {
   onToggleTable: () => void;
 }) {
   const note = rounds.recordedCount > 0
-    ? `平均 ${rounds.average} 轮${rounds.unrecordedDone ? `，另有 ${rounds.unrecordedDone} 张没记` : ''}`
-    : rounds.unrecordedDone > 0 ? '没记' : undefined;
+    ? `平均 ${rounds.average} 轮${rounds.unrecordedDone ? `，另有 ${rounds.unrecordedDone} 张无记录` : ''}`
+    : rounds.unrecordedDone > 0 ? '无记录' : undefined;
   const side = rounds.recordedCount > 0 ? <ViewToggle table={asTable} onToggle={onToggleTable} /> : undefined;
   const series = [{ name: '工单', color: 'c1' as const, values: rounds.buckets.map(item => item.tickets.length) }];
   const openRoundBucket = (title: string, index: number) => {
@@ -298,9 +298,9 @@ function BackTicketsCard({ page, entries, missed }: {
       title: ticket.title,
       meta: [projectDisplay(projectKey(hub, ticket.project), page.hubs), ticketOwnerName(entry)].filter(Boolean).join(' · '),
       steps: work?.steps,
-      stepText: `来回 ${work!.rounds} 轮 · ${ticket.at === 'done' ? '已合入' : '还在做'}`,
+      stepText: `来回 ${work!.rounds} 轮 · ${ticket.at === 'done' ? '已合入' : '进行中'}`,
       agents: uniqueAgents(work),
-      emptyAgents: ticket.started === undefined ? '还没有' : '没记',
+      emptyAgents: ticket.started === undefined ? '还没有' : '无记录',
       spanText: ticketSpanText(ticket, page.now),
       onOpen: () => page.onOpenDrawer({ kind: 'ticket', hub, id: ticket.id, fallback: entry, story: 'order' }),
     };
@@ -333,20 +333,20 @@ function TrafficCard({ page, model, note, traffic, asTable, onToggleTable }: {
           title: `${from?.name ?? start.from} → ${to?.name ?? start.to}`,
           harness: to?.harness ?? from?.harness ?? 'claude',
           meta,
-          ...(start.live ? { value: '在跑' } : {}),
+          ...(start.live ? { value: '运行中' } : {}),
         };
       });
     page.onOpenDrawer({ kind: 'list', title, sessions, letters: traffic.letterGroups[index]!, nodes: model.data.nodes });
   };
-  return <Tile cols={7} title={`${everyWord(page.filter.range)}派活和写信`} note={note} side={side}>
+  return <Tile cols={7} title={`${everyWord(page.filter.range)}派发和写信`} note={note} side={side}>
     {!traffic.hasData
-      ? <p className="blank">这段时间没有派活，也没有写信。</p>
+      ? <p className="blank">这段时间没有派发，也没有写信。</p>
       : asTable
         ? <DataTable data={seriesTable(traffic.buckets, traffic.series)} />
         : <LinesChart
           rows={traffic.buckets}
           series={traffic.series}
-          label="派活和写信"
+          label="派发和写信"
           height={220}
           keptSince={model.teamMode ? model.teamSince : undefined}
           onSelect={model.teamMode ? undefined : (row, index) => openBucket(row.title ?? row.label, index)}
@@ -376,16 +376,16 @@ function useLinksModel(page: DashboardPageProps) {
     data: graphData, mineStarts: mine.starts, layout, nodeMap, nodeById, nameOf,
     teamMode, peopleById: team.peopleById, unrecorded: teamMode ? team.unrecorded : undefined, teamSince: team.since,
   };
-  const mineSummary = `派活 ${mine.starts.length} 次，写信 ${mine.letters.length} 封`;
+  const mineSummary = `派发 ${mine.starts.length} 次，写信 ${mine.letters.length} 封`;
   const graphNote = teamMode
     ? [
       team.since !== undefined ? `从 ${dayText(team.since)}起` : '',
-      `派活 ${team.since !== undefined ? `${team.startCount} 次` : '没记'}，写信 ${team.letterCount} 封`,
+      `派发 ${team.since !== undefined ? `${team.startCount} 次` : '无记录'}，写信 ${team.letterCount} 封`,
       filter.project ? '写信不分项目' : '',
       unprojectedText(team.unscopedStarts),
     ].filter(Boolean).join(' · ')
     : [mineSummary, unprojectedText(mine.unscopedStarts)].filter(Boolean).join(' · ');
-  const trafficSince = team.since === undefined ? '派活没记' : sinceText(team.since, filter.from, '派活');
+  const trafficSince = team.since === undefined ? '派发无记录' : sinceText(team.since, filter.from, '派发');
   const trafficNote = teamMode
     ? [trafficSince, filter.project ? '写信不分项目' : ''].filter(Boolean).join('，') || undefined
     : undefined;

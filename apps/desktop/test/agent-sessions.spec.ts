@@ -54,7 +54,7 @@ test('clicking an agent opens its sessions to the right with 值守, 在跑, 最
   const agentRow = rail(page).locator('[data-rail-agent="watch"]');
   await expect(agentRow).toBeVisible();
   await expect(agentRow).toContainText('代审');
-  await expect(agentRow).toContainText('2 在跑');
+  await expect(agentRow).toContainText('2 运行中');
   await expect(agentRow.locator('.rail-agent-dot')).toBeVisible();
 
   await agentRow.click();
@@ -70,7 +70,7 @@ test('clicking an agent opens its sessions to the right with 值守, 在跑, 最
   await expect(dutyGroup.locator('.shell-session-meta')).toContainText('work');
   await expect(dutyGroup.locator('.shell-session-meta')).not.toContainText('polyforge');
 
-  const liveGroup = pop.getByRole('region', { name: '在跑', exact: true });
+  const liveGroup = pop.getByRole('region', { name: '运行中', exact: true });
   await expect(liveGroup.locator('.shell-session-title')).toHaveText(['等你确认改动', '正在审接口']);
   await expect(liveGroup.locator('.shell-session-meta').nth(0)).toContainText('对话');
   await expect(liveGroup.locator('.shell-session-meta').nth(1)).toContainText('site · docs');

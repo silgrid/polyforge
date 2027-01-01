@@ -68,13 +68,13 @@ function buildTableData(layout: GraphLayout, hideLive?: boolean): TableData {
       const row = [
         nodeById.get(edge.from)?.name ?? edge.from,
         nodeById.get(edge.to)?.name ?? edge.to,
-        edge.kind === 'letter' ? '写信' : '派活',
+        edge.kind === 'letter' ? '写信' : '派发',
         edgeUnit(edge),
       ];
       return hideLive ? row : [...row, edge.live > 0 ? `${edge.live} 个` : '—'];
     });
   return {
-    headers: hideLive ? ['来源', '去向', '类型', '次数'] : ['来源', '去向', '类型', '次数', '正在跑'],
+    headers: hideLive ? ['来源', '去向', '类型', '次数'] : ['来源', '去向', '类型', '次数', '运行中'],
     rows,
   };
 }
@@ -198,10 +198,10 @@ function EdgeMark({
   const title = edgeText(edge, nameOf);
   const unit = edgeUnit(edge);
   const rows: ChartTipRow[] = [
-    { tone: edge.kind === 'letter' ? 'c2' : 'c1', label: edge.kind === 'letter' ? '写信' : '派活', value: unit },
+    { tone: edge.kind === 'letter' ? 'c2' : 'c1', label: edge.kind === 'letter' ? '写信' : '派发', value: unit },
   ];
   if (edge.live > 0) {
-    rows.push({ tone: 'c1', label: '正在跑', value: `${edge.live} 个` });
+    rows.push({ tone: 'c1', label: '运行中', value: `${edge.live} 个` });
   }
   return (
     <g
@@ -241,9 +241,9 @@ function NodeMark({
 }) {
   const isLit = lit ? lit.has(node.id) : null;
   const unit = nodeUnit(node);
-  const rows: ChartTipRow[] = unrecorded ? [] : [{ tone: 'c1', label: node.kind === 'agent' ? '跑了' : '派了', value: unit }];
+  const rows: ChartTipRow[] = unrecorded ? [] : [{ tone: 'c1', label: node.kind === 'agent' ? '运行' : '派发', value: unit }];
   if (node.live > 0) {
-    rows.push({ tone: 'c1', label: '正在跑', value: `${node.live} 个` });
+    rows.push({ tone: 'c1', label: '运行中', value: `${node.live} 个` });
   }
   return (
     <g
@@ -391,7 +391,7 @@ export function RelationGraph({
   asTable = false,
   hideLive = false,
   unrecorded,
-  emptyText = '这段时间没有派活，也没有写信。',
+  emptyText = '这段时间没有派发，也没有写信。',
 }: RelationGraphProps) {
   const plot = usePlotWidth(fixedWidth ?? 720);
   const scale = useUiScale();

@@ -70,14 +70,14 @@ test('workspaces register an existing host path and only deregister its real pat
   await openWorkspaceSettings(page);
   await workspaceList(page).getByRole('button', { name: /actual work/ }).click();
   await workspaceTab(page, '维护').click();
-  await detail(page).getByRole('button', { name: '注销', exact: true }).click();
-  const remove = page.getByRole('dialog', { name: '注销工作空间' });
+  await detail(page).getByRole('button', { name: '移除', exact: true }).click();
+  const remove = page.getByRole('dialog', { name: '移除工作空间' });
   await expect(remove.getByText(/移除登记和项目映射；目录和文件都保留/)).toBeVisible();
   await page.route('**/api/workspaces/deregister', route => route.fulfill({ status: 409,
     json: { error: '请先关闭终端。', blockers: ['请先关闭终端。'] } }), { times: 1 });
-  await remove.getByRole('button', { name: '注销', exact: true }).click();
+  await remove.getByRole('button', { name: '移除', exact: true }).click();
   await expect(remove.getByRole('alert')).toHaveText('请先关闭终端。');
-  await remove.getByRole('button', { name: '注销', exact: true }).click();
+  await remove.getByRole('button', { name: '移除', exact: true }).click();
   await expect(remove).toHaveCount(0);
   await expect(group(page, path)).toHaveCount(0);
   await expect(workspaceList(page).getByRole('button', { name: /未登记的映射/ })).toHaveCount(0);
@@ -155,7 +155,7 @@ test('a workspace\'s 项目: one no workspace has is put in, one is taken out, a
   await openWorkspaceSettings(page);
   await workspaceList(page).getByRole('button', { name: /^alpha/ }).click();
   await workspaceTab(page, '项目').click();
-  await expect(detail(page).getByText('还没有项目', { exact: true })).toBeVisible();
+  await expect(detail(page).getByText('暂无项目', { exact: true })).toBeVisible();
   const take = detail(page).getByRole('combobox', { name: '放一个项目进来', exact: true });
   const mine = detail(page).getByRole('list', { name: '项目列表', exact: true }).getByRole('listitem');
   await expect(take.locator('option')).toHaveText(['放一个项目进来', 'sandbox（default）']);
@@ -191,21 +191,21 @@ test('deregistering a workspace keeps its sessions read-only under 已注销的�
   await openWorkspaceSettings(page);
   await workspaceList(page).getByRole('button', { name: /^work/ }).click();
   await workspaceTab(page, '维护').click();
-  await detail(page).getByRole('button', { name: '注销', exact: true }).click();
-  const remove = page.getByRole('dialog', { name: '注销工作空间' });
+  await detail(page).getByRole('button', { name: '移除', exact: true }).click();
+  const remove = page.getByRole('dialog', { name: '移除工作空间' });
   const deregistered = page.waitForRequest(request => new URL(request.url()).pathname === '/api/workspaces/deregister');
-  await remove.getByRole('button', { name: '注销', exact: true }).click();
+  await remove.getByRole('button', { name: '移除', exact: true }).click();
   expect((await deregistered).postDataJSON()).toEqual({ path: '/fixture/work' });
   await expect(remove).toHaveCount(0);
   await expect(workspaceList(page).getByRole('button', { name: /^work/ })).toHaveCount(0);
   await settings(page).getByRole('button', { name: '关闭设置', exact: true }).click();
 
-  const gone = rail(page).getByRole('region', { name: '已注销的工作空间' });
+  const gone = rail(page).getByRole('region', { name: '已移除的工作空间' });
   await expect(group(page, '/fixture/work')).toHaveCount(0);
   await gone.getByRole('button', { name: /^work/ }).click();
   await gone.getByRole('button', { name: /^Pi 历史/ }).click();
   const view = page.locator('.shell-conversations [data-selected="true"]');
-  await expect(view.getByRole('note').filter({ hasText: '已注销' })).toContainText('工作空间「work」已注销，此会话只读：可以查看、复制消息，或另起新会话继续。');
+  await expect(view.getByRole('note').filter({ hasText: '已移除' })).toContainText('工作空间「work」已移除，此会话只读：可以查看、复制消息，或另起新会话继续。');
   await expect(view.getByText('Pi 历史回答')).toBeVisible();
   await expect(view.getByRole('textbox', { name: '消息' })).toHaveCount(0);
   await expect(view.getByRole('button', { name: '复制' }).first()).toBeVisible();
@@ -213,7 +213,7 @@ test('deregistering a workspace keeps its sessions read-only under 已注销的�
   await view.getByRole('button', { name: '另起新会话继续', exact: true }).click();
   expect((await created).postDataJSON()).toMatchObject({ type: 'ensure_session', cwd: '/fixture' });
   const draft = page.locator('.shell-conversations [data-selected="true"]').getByRole('textbox', { name: '消息' });
-  await expect(draft).toHaveValue(/^继续之前的会话「Pi 历史」（工作空间「work」已注销，原会话只读）。要点：\n起始请求：历史提问\n最近回复：Pi 历史回答\n$/);
+  await expect(draft).toHaveValue(/^继续之前的会话「Pi 历史」（工作空间「work」已移除，原会话只读）。要点：\n起始请求：历史提问\n最近回复：Pi 历史回答\n$/);
 
   const row = gone.locator('.shell-deleted-row', { hasText: 'Claude 历史' });
   await row.hover();
@@ -234,8 +234,8 @@ test('注销会停掉定时任务和等额度的步骤，确认框先写明', as
   await openWorkspaceSettings(page);
   await workspaceList(page).getByRole('button', { name: /^work/ }).click();
   await workspaceTab(page, '维护').click();
-  await detail(page).getByRole('button', { name: '注销', exact: true }).click();
-  await expect(page.getByRole('dialog', { name: '注销工作空间' }))
+  await detail(page).getByRole('button', { name: '移除', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: '移除工作空间' }))
     .toContainText('目录和文件都保留，会话变为只读。定时任务和等额度的步骤会停。');
 });
 
@@ -264,32 +264,32 @@ test('注销工作空间 closes on × or 取消 while it writes: the write finis
   await openWorkspaceSettings(page);
   await workspaceList(page).getByRole('button', { name: /^work/ }).click();
   await workspaceTab(page, '维护').click();
-  await detail(page).getByRole('button', { name: '注销', exact: true }).click();
-  const remove = page.getByRole('dialog', { name: '注销工作空间' });
+  await detail(page).getByRole('button', { name: '移除', exact: true }).click();
+  const remove = page.getByRole('dialog', { name: '移除工作空间' });
   const pending = await hold(deregister);
-  await remove.getByRole('button', { name: '注销', exact: true }).click();
+  await remove.getByRole('button', { name: '移除', exact: true }).click();
   await pending.seen;
-  await expect(remove.getByRole('button', { name: '正在注销…' })).toBeDisabled();
+  await expect(remove.getByRole('button', { name: '正在移除…' })).toBeDisabled();
   await expect(remove.getByRole('button', { name: '取消' })).toBeEnabled();
   await remove.getByRole('button', { name: '关闭', exact: true }).click();
   await expect(remove).toHaveCount(0);
   await workspaceList(page).getByRole('button', { name: /^beta/ }).click();
   await expect(detail(page).getByRole('heading', { name: 'beta', exact: true })).toBeVisible();
   pending.release();
-  await expect(toast).toHaveText('已注销工作空间 work，文件保留。');
+  await expect(toast).toHaveText('已移除工作空间 work，文件保留。');
   await expect(workspaceList(page).getByRole('button', { name: /^work/ })).toHaveCount(0);
   await expect(detail(page).getByRole('heading', { name: 'beta', exact: true })).toBeVisible();
 
   await workspaceList(page).getByRole('button', { name: /^alpha/ }).click();
   await workspaceTab(page, '维护').click();
-  await detail(page).getByRole('button', { name: '注销', exact: true }).click();
+  await detail(page).getByRole('button', { name: '移除', exact: true }).click();
   const refused = await hold(deregister, { status: 409, json: { error: '工作空间 alpha 有运行中的会话。' } });
-  await remove.getByRole('button', { name: '注销', exact: true }).click();
+  await remove.getByRole('button', { name: '移除', exact: true }).click();
   await refused.seen;
   await remove.getByRole('button', { name: '取消' }).click();
   await expect(remove).toHaveCount(0);
   refused.release();
-  await expect(page.getByRole('alert').filter({ hasText: '注销工作空间 alpha' })).toContainText('工作空间 alpha 有运行中的会话。');
+  await expect(page.getByRole('alert').filter({ hasText: '移除工作空间 alpha' })).toContainText('工作空间 alpha 有运行中的会话。');
   await expect(workspaceList(page).getByRole('button', { name: /^alpha/ })).toBeVisible();
 });
 

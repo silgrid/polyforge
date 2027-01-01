@@ -62,11 +62,11 @@ test('slotsText, heartbeatText and poolsSummary format active, draining and stal
   assert.equal(slotsText(draining), '10/40');
   assert.equal(slotsText(stale), '—');
   assert.equal(heartbeatText(active), '25 秒前');
-  assert.equal(heartbeatText(stale), '失联 18 分钟');
-  assert.equal(heartbeatText({ id: 'x', stale: true, items: [] }), '失联');
+  assert.equal(heartbeatText(stale), '离线 18 分钟');
+  assert.equal(heartbeatText({ id: 'x', stale: true, items: [] }), '离线');
   assert.equal(
     poolsSummary([active, draining, stale], 300),
-    '3 台机器 · 失联 1 · 心跳超过 5 分钟 算失联 · 槽位 38/68 · 已暂停接活 1',
+    '3 台机器 · 离线 1 · 心跳超过 5 分钟 算离线 · 槽位 38/68 · 已暂停接活 1',
   );
-  assert.equal(poolsSummary([stale], 300), '1 台机器 · 失联 1 · 心跳超过 5 分钟 算失联');
+  assert.equal(poolsSummary([stale], 300), '1 台机器 · 离线 1 · 心跳超过 5 分钟 算离线');
 });

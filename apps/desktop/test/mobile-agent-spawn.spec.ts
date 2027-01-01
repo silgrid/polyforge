@@ -17,7 +17,7 @@ for (const tag of ['', ' @phone-390-only']) test(`the started session panel fits
   await page.getByRole('button', { name: /^会话导航/ }).click();
   await drawer(page).getByText('修登录超时', { exact: true }).click();
   await page.locator('.session-meta').getByRole('button', { name: /^后台：1 个/ }).tap();
-  await page.getByRole('list', { name: '运行中的子 agent 和任务' }).getByRole('button').tap();
+  await page.getByRole('list', { name: '运行中的子代理和任务' }).getByRole('button').tap();
   const head = page.locator('.session-running-detail-head');
   const model = head.locator('.session-running-detail-model');
   await expect(model).toBeInViewport({ ratio: 1 });
@@ -43,12 +43,12 @@ test('on a phone the started sessions open from a search in the drawer and from 
   await expect(from).toHaveCount(0);
 
   await page.locator('.session-meta').getByRole('button', { name: /^后台：1 个/ }).click();
-  const started = page.getByRole('list', { name: '运行中的子 agent 和任务' }).getByRole('button');
+  const started = page.getByRole('list', { name: '运行中的子代理和任务' }).getByRole('button');
   await expect(started).toHaveText(['手机宽度跑测试运行中']);
   for (const target of await started.all()) await tappable(target);
   await fits(page);
   await started.first().tap();
-  const panel = page.getByRole('dialog', { name: '子 agent 详情' });
+  const panel = page.getByRole('dialog', { name: '子代理详情' });
   await expect(panel.getByRole('region', { name: '任务' })).toContainText('手机宽度跑测试：npm test');
   expect(await panel.evaluate(element => element.scrollWidth - element.clientWidth)).toBe(0);
   await panel.getByRole('textbox', { name: '插话内容' }).fill('先跑登录那几条');
@@ -68,7 +68,7 @@ test('on a phone what two started sessions ask is answered from the one that sta
   for (const [id, title] of [[tests, '运行这条命令？'], [review, '改这个文件？']]) {
     expect((await page.request.post('/__fixture/dialog', { data: { id, dialog: { id: `ask-${id}`, method: 'confirm', title, message: 'npm run lint' } } })).ok()).toBe(true);
   }
-  const card = (title: string) => page.locator('.session-dialog').filter({ hasText: `子 agent「${title}」` });
+  const card = (title: string) => page.locator('.session-dialog').filter({ hasText: `子代理「${title}」` });
   await expect(page.locator('.session-dialog')).toHaveCount(2, { timeout: 15_000 });
   await fits(page);
   for (const title of ['看登录超时的改动', '手机宽度跑测试']) {
@@ -126,7 +126,7 @@ test('on a phone a started card, the line of its conclusion, 后台 and the draw
   const tag = item.locator(`[data-rail-started="${parent}"]`);
   await expect(tag).toBeVisible();
   await expect(tag).toHaveAttribute('data-tone', 'amber');
-  await expect(tag).toHaveAttribute('aria-label', '子 agent 14 · 1 待确认');
+  await expect(tag).toHaveAttribute('aria-label', '子代理 14 · 1 待答复');
   const [tagBox, titleBox, pinBox, menuBox] = await Promise.all([
     tag.boundingBox(),
     item.locator('.shell-session-title').boundingBox(),
@@ -137,7 +137,7 @@ test('on a phone a started card, the line of its conclusion, 后台 and the draw
   expect(pinBox!.x + pinBox!.width).toBeLessThanOrEqual(menuBox!.x + 0.5);
   expect(tagBox!.y).toBeGreaterThan(titleBox!.y + titleBox!.height);
 
-  const sheetLayer = page.getByRole('dialog', { name: '修登录超时的子 agent' });
+  const sheetLayer = page.getByRole('dialog', { name: '修登录超时的子代理' });
   const sheet = sheetLayer.locator('.rail-agent-sheet');
   for (const [edge, y] of [
     ['top-edge', tagBox!.y - 2],
@@ -155,8 +155,8 @@ test('on a phone a started card, the line of its conclusion, 后台 and the draw
   const sheetBox = (await sheet.boundingBox())!;
   const vp = page.viewportSize()!;
   expect(Math.abs(sheetBox.y + sheetBox.height - vp.height)).toBeLessThanOrEqual(2);
-  await expect(sheet.getByRole('region', { name: '在跑', exact: true }).locator('.shell-session-item')).toHaveCount(1);
-  const doneGroup = sheet.getByRole('region', { name: '做完', exact: true });
+  await expect(sheet.getByRole('region', { name: '运行中', exact: true }).locator('.shell-session-item')).toHaveCount(1);
+  const doneGroup = sheet.getByRole('region', { name: '已完成', exact: true });
   await expect(doneGroup.locator('.shell-session-item')).toHaveCount(10);
   await expect(sheet).not.toContainText('已归档子任务');
   const rest = doneGroup.getByRole('button', { name: '再看 3 个' });
@@ -183,7 +183,7 @@ test('on a phone a started card, the line of its conclusion, 后台 and the draw
   await whole(page.locator('.session-notice-row .session-notice-state'));
   await fits(page);
 
-  await page.locator('.session-meta').getByRole('button', { name: /^后台：1 个.*1 个待确认$/ }).tap();
+  await page.locator('.session-meta').getByRole('button', { name: /^后台：1 个.*1 个待答复$/ }).tap();
   await expect(page.locator('.session-running-part')).toHaveCount(0);
   await expect(page.locator('.session-running-started')).toHaveCount(1);
   await whole(page.locator('.session-running-state'));
@@ -192,7 +192,7 @@ test('on a phone a started card, the line of its conclusion, 后台 and the draw
   await page.getByRole('button', { name: /^会话导航/ }).tap();
   await drawer(page).locator(`[data-rail-started="${parent}"]`).tap();
   await expect(sheetLayer).toBeVisible();
-  await sheet.getByRole('region', { name: '在跑', exact: true }).locator('.shell-session-row').first().tap();
+  await sheet.getByRole('region', { name: '运行中', exact: true }).locator('.shell-session-row').first().tap();
   await expect(sheetLayer).toHaveCount(0);
   await expect(drawer(page)).toBeHidden();
   await expect(page.locator('.session-started-by')).toContainText('由「修登录超时」派出');

@@ -63,7 +63,7 @@ test('the owner sample shows its hand-written includes read-only; rules are adde
   await expect(settingsTabs(page)).toHaveText(['提交身份', 'GitHub']);
   await expect(view.getByRole('heading', { level: 3 })).toHaveText(['提交身份', '按仓库地址', '手工配置（只读）']);
   const defaults = view.getByRole('group', { name: '默认身份', exact: true });
-  await expect(defaults.getByLabel('名字')).toHaveValue('Owner Name');
+  await expect(defaults.getByLabel('名称')).toHaveValue('Owner Name');
   await expect(defaults.getByLabel('邮箱')).toHaveValue(noreply);
   const manual = view.getByRole('region', { name: '手工配置（只读）' });
   const include = manual.getByRole('button', { name: /^~\/\.gitconfig-gmicloud/ });
@@ -139,7 +139,7 @@ test('a host with no identity says commits fail until the default identity is sa
   const view = identitySection(page);
   await expect(view.getByRole('alert')).toHaveText('还没有默认身份：工单里的提交和封存推送会失败。');
   const defaults = view.getByRole('group', { name: '默认身份', exact: true });
-  await defaults.getByLabel('名字').fill('Station');
+  await defaults.getByLabel('名称').fill('Station');
   await defaults.getByLabel('邮箱').fill('not-an-email');
   await defaults.getByLabel('邮箱').press('Enter');
   await expect(defaults).toContainText('请填写有效的邮箱');

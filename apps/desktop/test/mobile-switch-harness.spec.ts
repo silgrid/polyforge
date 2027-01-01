@@ -34,7 +34,7 @@ test('on a phone the harness is chosen, what would stop is asked about, and it c
   await fits(page);
   await box(page).fill(words);
   await send(page).tap();
-  for (const name of ['停掉并换', '先不换']) await tappable(status(page).getByRole('button', { name }));
+  for (const name of ['停掉并换', '暂不切换']) await tappable(status(page).getByRole('button', { name }));
   await fits(page);
   await status(page).getByRole('button', { name: '停掉并换' }).tap();
   await expect(status(page)).toHaveText('正在换到 Codex…');

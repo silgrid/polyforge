@@ -53,7 +53,7 @@ export async function readSession(transport: Transport, address: Address): Promi
   return { lastReply, rows: entryIds.flatMap(id => rows.get(id) ?? []), hasMore, requestIds: [...turns ?? [], ...messages].flatMap(({ requestId }) => requestId ?? []), ...(turns?.[0] && { prompt: ownWords(turns[0].text) }) };
 }
 
-export const startedStates = { awaiting: '待确认', running: '运行中', completed: '已完成', failed: '失败', stopped: '已停止', ended: '已结束', archived: '已归档' } as const;
+export const startedStates = { awaiting: '待答复', running: '运行中', completed: '已完成', failed: '失败', stopped: '已停止', ended: '已结束', archived: '已归档' } as const;
 export type StartedCard = { row: Session; at?: number; state: keyof typeof startedStates; conclusion?: string };
 export const atWork = ({ state }: StartedCard) => state === 'awaiting' || state === 'running';
 export const cardKey = ({ row }: StartedCard) => `started:${row.id}`;

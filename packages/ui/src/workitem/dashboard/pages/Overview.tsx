@@ -42,7 +42,7 @@ function toDoingItem(
     stepText: meta.stepText,
     stepTone: meta.stepTone,
     agents: uniqueAgents(work),
-    emptyAgents: ticket.started === undefined ? '还没有' : '没记',
+    emptyAgents: ticket.started === undefined ? '还没有' : '无记录',
     spanText: ticketSpanText(ticket, now),
     onOpen,
   };
@@ -114,7 +114,7 @@ function HeadlineFigures({ page, model, onJumpAsks }: CardCtx & { onJumpAsks: ()
     ? '现在没有'
     : model.oldestWaitMs !== undefined ? `最久已等 ${formatDuration(model.oldestWaitMs, true)}` : '等你处理';
   const ticketEmptyStatus = model.ticketsGone
-    ? (model.missedHubs[0]?.reason ?? '没读到')
+    ? (model.missedHubs[0]?.reason ?? '读取失败')
     : model.ticketsPending ? '正在读取' : undefined;
 
   return <section className="ov-figures" aria-label="关键数字">
@@ -141,17 +141,17 @@ function HeadlineFigures({ page, model, onJumpAsks }: CardCtx & { onJumpAsks: ()
     />
     {model.runsReady
       ? <button type="button" className="ov-figure" onClick={() => onNavigate('agents')}>
-        <span className="ov-figure-name">智能体跑了</span>
+        <span className="ov-figure-name">智能体运行</span>
         <span className="ov-figure-row">
           <strong>{model.runs.length}</strong>
           <em>次</em>
-          <Sparkline values={model.runsSpark} label="智能体跑了" />
+          <Sparkline values={model.runsSpark} label="智能体运行" />
         </span>
         {runSinceNote
           ? <span className="dash-delta">{runSinceNote}</span>
           : <Delta current={model.runs.length} previous={model.runsBefore} label={beforeWord(filter.range)} />}
       </button>
-      : <FigureEmpty name="智能体跑了" status={page.reads.runs.error ? '没读到' : '正在读取'} />}
+      : <FigureEmpty name="智能体运行" status={page.reads.runs.error ? '读取失败' : '正在读取'} />}
     <button type="button" className="ov-figure" onClick={onJumpAsks}>
       <span className="ov-figure-name">等你的</span>
       <span className="ov-figure-row"><strong>{model.waitingTotal}</strong><em>件</em></span>
@@ -163,11 +163,11 @@ function HeadlineFigures({ page, model, onJumpAsks }: CardCtx & { onJumpAsks: ()
 function CooperationCard({ page, model }: CardCtx) {
   const { onNavigate, onOpenSession, renderSessionMark } = page;
   const side = <>
-    <ChartLegend items={[{ label: '在跑', color: 'c1', kind: 'line' }, { label: '做完或在等', color: 'c1-soft', kind: 'line' }]} />
+    <ChartLegend items={[{ label: '运行中', color: 'c1', kind: 'line' }, { label: '已完成或待答复', color: 'c1-soft', kind: 'line' }]} />
     <button type="button" className="go" onClick={() => onNavigate('links', { scope: 'mine' })}>全部<ChevronRight /></button>
   </>;
-  const note = page.reads.links.value ? `今天 ${model.todayStartCount} 次，${model.runningCount} 个在跑` : undefined;
-  return <Tile cols={8} title="谁在和谁配合" note={note} side={side}>
+  const note = page.reads.links.value ? `今天 ${model.todayStartCount} 次，${model.runningCount} 个运行中` : undefined;
+  return <Tile cols={8} title="协作关系" note={note} side={side}>
     <SliceBody slice={page.reads.links} what="协作数据">
       <RelationGraph
         data={model.todayGraph}
@@ -180,7 +180,7 @@ function CooperationCard({ page, model }: CardCtx) {
         <ul className="lines ov-now-lines">
           {model.liveRuns.map(run => {
             const target = run.agent?.name ?? `临时开的 ${harnessName(run.harness)}`;
-            const worked = run.worked !== undefined ? formatDuration(run.worked, true) : '没记';
+            const worked = run.worked !== undefined ? formatDuration(run.worked, true) : '无记录';
             const detail = `${starterLabel(run.by)} → ${target} · ${worked}`;
             return <li key={run.session}>
               <button type="button" className="line" onClick={() => onOpenSession(run.session)}>
@@ -223,7 +223,7 @@ function WaitingCard({ page, model, sectionRef }: CardCtx & { sectionRef: RefObj
                 <strong>{item.title}</strong>
                 <small>{detail}</small>
               </span>
-              <span className="state" data-state="awaiting"><i />等你答复</span>
+              <span className="state" data-state="awaiting"><i />待答复</span>
             </button>
           </li>;
         })}
@@ -267,8 +267,8 @@ function DoneCard({ page, model }: CardCtx) {
 
 function ConcurrencyCard({ page, model }: CardCtx) {
   const side = <button type="button" className="go" onClick={() => page.onNavigate('agents')}>时间轴<ChevronRight /></button>;
-  return <Tile title="今天同时在跑几个" side={side}>
-    <SliceBody slice={page.reads.turns} what="同时在跑数据">
+  return <Tile title="今天同时运行数" side={side}>
+    <SliceBody slice={page.reads.turns} what="同时运行数据">
       <ConcurrencyChart
         intervals={model.concurrencyRuns}
         from={model.concurrencyFrom}
@@ -281,7 +281,7 @@ function ConcurrencyCard({ page, model }: CardCtx) {
             seen.add(item.run.session);
             runs.push(item.run);
           }
-          page.onOpenDrawer({ kind: 'list', title: `${clockText(at)} 同时在跑`, runs });
+          page.onOpenDrawer({ kind: 'list', title: `${clockText(at)} 同时运行`, runs });
         }}
       />
     </SliceBody>

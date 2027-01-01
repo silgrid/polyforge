@@ -396,9 +396,9 @@ test('RelationGraph renders SVG marks, show-all button, and screen-reader table'
   assert.match(tableHtml, /class="dash-twin"/);
   assert.match(tableHtml, /订单重构主会话/);
   assert.match(tableHtml, /写代码/);
-  assert.match(tableHtml, /派活/);
+  assert.match(tableHtml, /派发/);
   assert.match(tableHtml, /写信/);
-  assert.match(tableHtml, /正在跑/);
+  assert.match(tableHtml, /运行中/);
   assert.doesNotMatch(tableHtml, /<th scope="row">林晨<\/th><td>订单重构主会话<\/td>/);
   assert.match(tableHtml, /<th scope="row">林晨<\/th><td>审方案<\/td>/);
   assert.equal((tableHtml.match(/<tr>/g) ?? []).length, 1 + 13);
@@ -407,7 +407,7 @@ test('RelationGraph renders SVG marks, show-all button, and screen-reader table'
     layout: layoutGraph(makeMediumData(), { width: 780 }),
     hideLive: true,
   }));
-  assert.doesNotMatch(noLiveHtml, /正在跑/);
+  assert.doesNotMatch(noLiveHtml, /运行中/);
 
   const unrecordedHtml = renderToStaticMarkup(createElement(RelationGraph, {
     data: {

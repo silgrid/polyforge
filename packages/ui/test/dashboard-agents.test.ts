@@ -262,10 +262,10 @@ test('filterAgentRuns handles normal mode merging live runs and single-agent mod
 });
 
 test('runStatusText and starterLabel format unkept, failed, stopped, broken, and starters accurately', () => {
-  assert.equal(runStatusText(makeRun('u', { state: undefined })), '没记');
-  assert.equal(runStatusText(makeRun('f', { state: 'failed', why: 'quota' })), '没做成 · 额度用完');
-  assert.equal(runStatusText(makeRun('s', { state: 'stopped' })), '被停下');
-  assert.equal(runStatusText(makeRun('b', { state: 'broken' })), '中途断了');
+  assert.equal(runStatusText(makeRun('u', { state: undefined })), '无记录');
+  assert.equal(runStatusText(makeRun('f', { state: 'failed', why: 'quota' })), '失败 · 额度用完');
+  assert.equal(runStatusText(makeRun('s', { state: 'stopped' })), '已停止');
+  assert.equal(runStatusText(makeRun('b', { state: 'broken' })), '已中断');
   assert.equal(starterLabel({ kind: 'user' }), '你');
   assert.equal(starterLabel({ kind: 'timer', timer: 'duty' }), '定时器');
   assert.equal(starterLabel({ kind: 'session', session: 'm1', title: '商城改版' }), '商城改版');

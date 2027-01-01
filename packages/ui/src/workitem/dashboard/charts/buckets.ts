@@ -136,7 +136,7 @@ export function chartCells(
   return rows.map((_, rowIndex) =>
     series.map(one => {
       const value = one.values[rowIndex] ?? null;
-      return { value, text: value === null ? '没记' : format(value) };
+      return { value, text: value === null ? '无记录' : format(value) };
     }),
   );
 }

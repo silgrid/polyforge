@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import { candidateHarnesses, object as record, readPicks, type Harness, type HarnessPicks, type ModelRef } from '@polyforge/contract';
-import { PfError } from '@polyforge/kernel';
+import { failure, PfError } from '@polyforge/kernel';
 import { readSmallFile, writeFileAtomic } from './state-file.ts';
 
 const harnesses = candidateHarnesses;
@@ -40,4 +40,13 @@ export function loadSessionDefaults(state: string): SavedDefaults {
 
 export function savedDefaultModel(state: string, harness: Harness): ModelRef | undefined {
   return loadSessionDefaults(state)[harness]?.requested?.model;
+}
+
+export type ModelReference = { kind: 'chain' | 'workflow'; label: string };
+
+export function referencedModelConflict(references: readonly ModelReference[], subject: string) {
+  const labels = references.map(item => item.label);
+  const shown = labels.slice(0, 5).join('、') + (labels.length > 5 ? ` 等 ${labels.length} 处` : '');
+  const referenceKinds = [...new Set(references.map(item => item.kind))];
+  return failure(409, `${subject}仍被引用：${shown}。请先改用其他模型。`, { referenceKinds });
 }

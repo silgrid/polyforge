@@ -344,7 +344,7 @@ test('switches Harness installation and defaults independently on a narrow scree
   await expect(defaults.getByLabel('思考')).toHaveValue('high');
   const permission = defaults.getByRole('combobox', { name: '权限' });
   await expect(permission).toHaveValue('allow-all');
-  await expect(permission.locator('option')).toHaveText(['全部放行', '按需确认 · 软约束（本机不可用）', '防误操作 · 软约束', '只看 · 软约束']);
+  await expect(permission.locator('option')).toHaveText(['全部放行', '按需确认 · 软约束（本机不可用）', '防误操作 · 软约束', '只读 · 软约束']);
   await expect(permission.locator('option[value="ask"]')).toHaveAttribute('disabled', '');
   const permissionRow = defaults.locator('.pf-set-row').filter({ hasText: '权限' });
   await permissionRow.getByRole('button', { name: /^说明：/ }).click();
@@ -501,10 +501,10 @@ test('此主机 › 同时运行的上限 shows the resource defaults, saves a v
   await openWorkstationPage(page);
   await settingsTab(page, '运行').click();
   const capacity = settings(page).getByRole('region', { name: '同时运行的上限', exact: true });
-  await expect(capacity.locator('.pf-set-row-label')).toHaveText(['同时跑的工单', '同时跑的任务', '同时跑的重任务']);
-  const jobs = capacity.getByRole('textbox', { name: '同时跑的工单', exact: true });
-  const tasks = capacity.getByRole('textbox', { name: '同时跑的任务', exact: true });
-  const bars = capacity.getByRole('textbox', { name: '同时跑的重任务', exact: true });
+  await expect(capacity.locator('.pf-set-row-label')).toHaveText(['同时运行的工单', '同时运行的任务', '同时运行的重任务']);
+  const jobs = capacity.getByRole('textbox', { name: '同时运行的工单', exact: true });
+  const tasks = capacity.getByRole('textbox', { name: '同时运行的任务', exact: true });
+  const bars = capacity.getByRole('textbox', { name: '同时运行的重任务', exact: true });
   for (const [field, value] of [[jobs, jobsDefault], [tasks, 2], [bars, defaultMaxConcurrentBars(resources)]] as const) {
     await expect(field).toHaveValue('');
     await expect(field).toHaveAttribute('placeholder', `默认 ${value}`);
@@ -512,7 +512,7 @@ test('此主机 › 同时运行的上限 shows the resource defaults, saves a v
   await bars.fill('1.5');
   await bars.press('Enter');
   await expect(capacity.getByRole('alert')).toHaveText('须为正整数。');
-  await capacity.getByRole('button', { name: '撤销「同时跑的重任务」的修改' }).click();
+  await capacity.getByRole('button', { name: '撤销「同时运行的重任务」的修改' }).click();
   await jobs.fill('20');
   await jobs.press('Enter');
   await expect(savedAt(jobs)).toBeVisible();
@@ -539,7 +539,7 @@ test('a host limit another page changed is refused once, then the next save goes
   await openWorkstationPage(page);
   await settingsTab(page, '运行').click();
   const capacity = settings(page).getByRole('region', { name: '同时运行的上限', exact: true });
-  const tasks = capacity.getByRole('textbox', { name: '同时跑的任务', exact: true });
+  const tasks = capacity.getByRole('textbox', { name: '同时运行的任务', exact: true });
   await expect(tasks).toHaveValue('');
   expect((await page.request.post(`${origin}/api/settings/config`, { headers: { origin },
     data: { kind: 'host-capacity', key: 'max_tasks', value: 3, expected: null } })).ok()).toBe(true);
@@ -851,7 +851,7 @@ test('groups models by provider and keeps confirmed capabilities and defaults ac
   await page.route(`${settingsUrl}/connections`, async route => {
     if (route.request().method() === 'POST') {
       toggles.push(route.request().postDataJSON());
-      return route.fulfill({ status: 409, json: { error: '此模型是新会话默认值，请先在「默认值」中改用其他模型。' } });
+      return route.fulfill({ status: 409, json: { error: '此模型是新会话默认值，请先在「默认值」中改用其他模型。', referenceKinds: ['defaults'] } });
     }
     await route.fulfill({ json: { connections: [{ ...connection, version: `v${version}`,
       models: [{ id, name: id, reasoning, inputPrice: 0 }, { id: unknownId, name: unknownId }] }] } });
@@ -951,11 +951,11 @@ test('edits Cell settings in place; the Workflow tab is gone (工作流 is its o
   await expect(cellProfile(page)).toHaveText('default运行中');
   await cellRows.first().hover();
   await expect(cellRows.first()).toHaveCSS('background-color', blueBg);
-  const limit = cellDetail.getByRole('textbox', { name: '同时跑的工单', exact: true });
+  const limit = cellDetail.getByRole('textbox', { name: '同时运行的工单', exact: true });
   await expect(limit).toHaveValue('2');
   await limit.click();
   await limit.fill('3');
-  await expect(cellDetail.getByRole('button', { name: '撤销「同时跑的工单」的修改' })).toBeVisible();
+  await expect(cellDetail.getByRole('button', { name: '撤销「同时运行的工单」的修改' })).toBeVisible();
   await limit.press('Escape');
   await expect(limit).toHaveValue('2');
   await expect(settings(page)).toBeVisible();
@@ -973,7 +973,7 @@ test('edits Cell settings in place; the Workflow tab is gone (工作流 is its o
   await expect(limit).toHaveAttribute('aria-invalid', 'true');
   await expectFits(page, '连接 with a refused value');
   await page.screenshot({ path: info.outputPath('client-settings-cells.png') });
-  await cellDetail.getByRole('button', { name: '撤销「同时跑的工单」的修改' }).click();
+  await cellDetail.getByRole('button', { name: '撤销「同时运行的工单」的修改' }).click();
   await expect(limit).toHaveValue('3');
   await expect(refusal(page)).toHaveCount(0);
   await limit.fill('');
@@ -998,7 +998,7 @@ test('recovers from a read failure and does not claim a conflicting write saved'
   await settings(page).getByRole('button', { name: '重试' }).click();
   await settingsTab(page, '连接').click();
   const cellConfig = settingsPage(page);
-  const limit = cellConfig.getByRole('textbox', { name: '同时跑的工单', exact: true });
+  const limit = cellConfig.getByRole('textbox', { name: '同时运行的工单', exact: true });
   await expect(limit).toHaveValue('2');
   const fast = 'pi:fixture/swift:high';
   station.state({ limit: 5, tiers: { default: [fast] } });
@@ -1431,7 +1431,7 @@ test('a workspace\'s projects of an AIHub that cannot be read, and a mapped dire
   await detail.getByRole('tab', { name: '基本信息', exact: true }).click();
   await expect(detail.locator('.pf-set-row').filter({ hasText: '目录' }).locator('code')).toHaveText('/fixture/work');
   await detail.getByRole('tab', { name: '项目', exact: true }).click();
-  await expect(detail.getByRole('note')).toHaveText(['无法读取此 AIHub 的配置，暂不能改工作空间。', '读不到 AIHub manual 的项目。']);
+  await expect(detail.getByRole('note')).toHaveText(['无法读取此 AIHub 的配置，暂不能改工作空间。', '无法读取 AIHub manual 的项目。']);
   await expect(detail.getByRole('button', { name: '移出 polyforge', exact: true })).toBeVisible();
   await expect(detail.getByRole('button', { name: '移出 docs', exact: true })).toHaveCount(0);
   const take = detail.getByRole('combobox', { name: '放一个项目进来', exact: true });
@@ -1478,7 +1478,7 @@ test('a same-named project cannot be put in a workspace: it is greyed and says w
   await goToSettings(page, '工作空间');
   await settingsPage(page).getByRole('tab', { name: '项目', exact: true }).click();
   const take = settingsPage(page).getByRole('combobox', { name: '放一个项目进来', exact: true }), options = take.locator('option');
-  await expect(options).toHaveText(['放一个项目进来', 'api（team）', 'admin（lab），已有 team 的同名项目', 'web（lab）']);
+  await expect(options).toHaveText(['放一个项目进来', 'api（team）', 'admin（lab），已有 AIHub team 的同名项目', 'web（lab）']);
   await expect(options.nth(2)).toBeDisabled();
   await take.selectOption({ label: 'web（lab）' });
   await expect(settingsPage(page).getByRole('button', { name: '移出 web', exact: true })).toBeVisible();
@@ -1539,7 +1539,7 @@ test('rotates a valid Cell\'s token in place, keeps a refused token for a retry,
   const change = detail.getByRole('button', { name: '更换', exact: true });
   const form = detail.getByRole('group', { name: '更换密钥', exact: true });
   const secret = form.getByLabel('新密钥', { exact: true });
-  const limit = detail.getByRole('textbox', { name: '同时跑的工单', exact: true });
+  const limit = detail.getByRole('textbox', { name: '同时运行的工单', exact: true });
   await expect(limit).toHaveAttribute('readonly', '');
   await expect(limit).toHaveAttribute('placeholder', '未知');
   await expect(limit).toHaveCSS('text-align', 'right');
@@ -1750,7 +1750,7 @@ test('a preference changed before the host\'s saved state was read says it was n
   await openSettings(page);
   const dialog = settings(page);
   await dialog.getByRole('group', { name: /^主题/ }).getByRole('radio', { name: '深色', exact: true }).check();
-  await expect(dialog.getByRole('alert')).toHaveText('未保存到主机：还没读到主机上的界面设置，改动只在此页面生效。');
+  await expect(dialog.getByRole('alert')).toHaveText('未保存到主机：尚未读取到主机上的界面设置，改动只在此页面生效。');
   await expect(dialog.getByRole('status', { name: '已保存' })).toHaveCount(0);
   expect(patches).toEqual([]);
 });

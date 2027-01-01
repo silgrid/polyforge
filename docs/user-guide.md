@@ -182,7 +182,7 @@ to any other.
 - **Find it again.** Its sessions are grouped under 「智能体」, the first entry
   below 「工作空间」, one row per agent (including ones another session started,
   excluding the liaison), and not under the workspace they work in. Click an agent's row
-  to open its sessions on the right (from the bottom on a phone): 「值守」, 「在跑」
+  to open its sessions on the right (from the bottom on a phone): 「值守」, 「运行中」
   and 「最近」 (up to 8 recent finished sessions, then 「更多」 to view all in 「大盘」).
   The line below each session reads 「work · polyforge」 (or 「对话」) followed by time.
   Click the 「智能体」 heading to fold them all away and again to show them; while
@@ -289,7 +289,7 @@ to any other.
   - When its model cannot be used, the next backup goes on without asking. When none is left it stops and says why; the
     next letter, timer or message of yours starts it again.
   - Sessions that another one starts with this agent are not on duty: each is a new one, as before.
-- **「只看」** is a read-only permission preset (used by 联络员 and available for any agent): the session cannot edit files but
+- **「只读」** is a read-only permission preset (used by 联络员 and available for any agent): the session cannot edit files but
   can run commands. A command can change files too, and nothing stops that.
 - **A change is for new sessions.** A session keeps the name and prompt it was
   opened with, also when the agent is changed or deleted. The settings can be
@@ -316,12 +316,12 @@ or 「换 Codex 跑一遍测试」. The session opens another one in the same di
 an ordinary one, and goes on without waiting. The result comes back by itself, which wakes the
 session if it is idle. You can ask it to follow up.
 
-- **Where they are.** In the session that started them, as 「子 agent」, like those the harness starts by itself. Each has a
+- **Where they are.** In the session that started them, as 「子代理」, like those the harness starts by itself. Each has a
   card below the command that started it: the mark of its harness, its name and its state. One that the harness started
   by itself has a four-pointed star instead of the mark, wherever it is shown. Open the card for its result
   and 「查看详情」. A group stays in sight until all of it is done, then goes into the folded steps.
   Those not done yet also count in 「后台 N」 above the message box, with its other running work (background commands,
-  monitors, timers and workflows), showing how long each has been running or 「待确认」. Finished sub-agents do not appear
+  monitors, timers and workflows), showing how long each has been running or 「待答复」. Finished sub-agents do not appear
   there; when nothing is running, 「后台」 disappears (and if the popover was open, focus returns to the message box).
 - **In the sidebar**, sessions started with an agent are grouped under that agent's
   row in 「智能体」, while plain sessions started without an agent stay out of the
@@ -331,11 +331,11 @@ session if it is idle. You can ask it to follow up.
   or a running child, a green dot for unread messages, or a speech bubble when idle.
   The row of the session that started a child still shows the child's waiting or
   background mark too. Any session that started unarchived sub-agents also carries
-  a 「子 agent N」 tag on the right of its second line (blue 「子 agent N · M 在跑」 while
-  running, amber 「子 agent N · M 待确认」 when waiting for you, collapsing to 「子 agent N」
+  a 「子代理 N」 tag on the right of its second line (blue 「子代理 N · M 运行中」 while
+  running, amber 「子代理 N · M 待答复」 when waiting for you, collapsing to 「子代理 N」
   with color when narrow; full text stays in the tooltip and screen-reader label).
   Clicking the tag opens its sub-agents to the right (or as a bottom sheet on a phone)
-  in 「在跑」 and 「做完」 groups (first 10 done, then 「再看 N 个」) without opening the
+  in 「运行中」 and 「已完成」 groups (first 10 done, then 「再看 N 个」) without opening the
   parent session; clicking a row opens that session and closes the list (and drawer
   on a phone). Handed-over children count once and carry over when the parent hands
   over. Searching lists matched sessions directly with 「由「…」派出」 on the second
@@ -355,7 +355,7 @@ session if it is idle. You can ask it to follow up.
   host and of other hosts, the agents and the files; on a wide screen in two columns, where → and ← change the column.
   You can pick several. Where no agent can be started, the menu says why.
 - **In the `@` menu** a session another one started is left out of 本机会话, including the ones this session started,
-  until what you type after the `@` finds it. They stay on their cards, in the sidebar's 「子 agent N」 list, and in 「后台」 while running.
+  until what you type after the `@` finds it. They stay on their cards, in the sidebar's 「子代理 N」 list, and in 「后台」 while running.
 - **They ask you, not the session.** The card appears in the session that started it, with the name of the one that asks,
   within a few seconds. Answer it there; several at once each have their own. Answered elsewhere, it disappears.
 - **The result** is one line on the left: which one, and 「已完成」, 「失败」 or 「已停止」. Click the state for
@@ -390,7 +390,7 @@ session opened with it.
   page meanwhile; after a restart of the host, press again. A task in the background that never ends, such as a
   watch, keeps it waiting: stop it.
 - **When it fails** the button is yellow and says why, until you try again; in a session not that long yet, until you go
-  on with it. 「再试一次」 uses the note when only the new session did not start. 「自己写说明」, there and in the ring,
+  on with it. 「重试」 uses the note when only the new session did not start. 「自己写说明」, there and in the ring,
   opens an empty note to write yourself, where you may choose another harness.
 - **What goes along.** The name, workspace, permission, agent and 「公开」 stay as they were, the model and Effort too
   unless you chose another harness. The old session is archived, and letters written to it reach the new one. An open
@@ -707,24 +707,24 @@ horizontally scrollable bar at the top on phones) switches between seven pages:
   already started and not yet closed, including both doing and waiting tickets),
   agent runs, and 「等你的」 (live count of pending questions and sessions
   awaiting your reply, with no history). Cards below show today's
-  「谁在和谁配合」 graph and running sessions, 「等你的」 (answer questions
-  in place), daily/hourly completed tickets and tasks, 「今天同时在跑几个」,
+  「协作关系」 graph and running sessions, 「等你的」 (answer questions
+  in place), daily/hourly completed tickets and tasks, 「今天同时运行数」,
   and the 「手上的工单」 list.
-- **工单**: status breakdown (「完成」「在做」「等人」「排队」 — here 「在做」
+- **工单**: status breakdown (「已完成」「进行中」「待处理」「排队中」 — here 「进行中」
   excludes waiting tickets), daily/hourly created vs. completed, start-to-close
   duration, per-project counts, which main session holds the most tickets, and
   the ticket table. Closed tickets whose claim-to-close span is under 10 seconds
   (or without a claim timestamp) count as 「没记开工」—excluded from the median
   and distribution chart and labeled 「没记开工」 in duration columns (unclaimed
   open tickets stay 「还没开工」, and open tickets claimed within 10 seconds
-  stay in 「在做」). A doing ticket with no activity for over 1 day is marked
+  stay in 「进行中」). A doing ticket with no activity for over 1 day is marked
   `N 天没动` (waiting tickets are not). Click a ticket to open its drawer:
   steps, waiting items, agent trail (「按先后」 or 「看用时」), and
   「看工单内容」.
 - **任务**: host-local workflows not attached to a ticket, plus agent timers.
-  Shows runs per day/hour, 「在跑和接下来」, 「工作流和定时器」 (up to 14
-  recent vertical ticks: color is outcome, height is duration), 「没做成的原因」
-  (「限流」「额度用完」「没登录」「超时」「其他」), 「被打回」 (workflow
+  Shows runs per day/hour, 「运行中和接下来」, 「工作流和定时器」 (up to 14
+  recent vertical ticks: color is outcome, height is duration), 「失败原因」
+  (「限流」「额度用完」「未登录」「超时」「其他」), 「被打回」 (workflow
   `rework` decisions, kept separate from failures), and 「最近的运行」. Skipped
   timers are noted on their row rather than counted as failures.
 - **智能体**: host-local today timeline, runs per agent, Harness mix, failure
@@ -752,7 +752,7 @@ horizontally scrollable bar at the top on phones) switches between seven pages:
 Top filters pick the time range (「今天」「7 天」「30 天」) and project
 (grouped by AIHub, including 「全部项目」 or one AIHub's 「全部」).
 「我的」 / 「全队」 appears only on 「工单」 and 「协作」; 「任务」「智能体」
-and 「用量」 show this host only (「这台主机」). Click any chart bar, point or
+and 「用量」 show this host only (「此主机」). Click any chart bar, point or
 graph link to open the detail drawer (up to 40 items); charts also switch to a
 table view. Machine pools, slots and running models/harnesses live in
 Settings › AIHub › 「执行池」.
@@ -765,8 +765,8 @@ How the numbers work:
   worked duration summed across the chain). Main sessions, workflow steps,
   ticket butlers, draft-editing sessions and tryout sessions are excluded.
 - **Interrupted turns**: everywhere on the dashboard, a turn left without an
-  end line (for example after a host crash) is marked 「中途断了」 — it is
-  never counted as 「在跑」 and adds no duration.
+  end line (for example after a host crash) is marked 「已中断」 — it is
+  never counted as 「运行中」 and adds no duration.
 - **Team privacy**: 「协作 › 全队」 and 「团队」 show counts only (plus active
   ticket status and step name), never message or session text and never names
   of private sessions (private sessions appear grouped as 「没公开的会话」).
@@ -987,8 +987,8 @@ always see it, it only looks, and it cannot be deleted. It is in no list of sess
 A change waits for a restart. Its page and its talk then say 「联络员改过了，重启后生效」, also
 after a host upgrade that brings a new prompt. 「重启联络员」 lets it finish what it is at,
 write a note and go on in a new session with the new prompt; letters keep coming in, and
-those under 「未处理」 stay. 「先不换」 calls it off until the last step. If it comes to
-nothing, the old one goes on as before, and the reason stands beside 「再试一次」. When its
+those under 「未处理」 stay. 「暂不切换」 calls it off until the last step. If it comes to
+nothing, the old one goes on as before, and the reason stands beside 「重试」. When its
 model works no more it cannot write that note: 「自己写说明」 lets you write it, and the new
 one starts at once on the models you chose. If a spare takes over while the restart waits,
 the restart goes on with the spare. A page left open reads the liaison again when that line

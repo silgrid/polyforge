@@ -15,7 +15,7 @@ import { pane as runPane, toQueue } from './run-world.ts';
 const rail = (page: Page) => page.getByRole('complementary', { name: '会话导航' });
 const selected = (page: Page) => page.locator('.conversation-pane[data-selected="true"]');
 const composer = (page: Page) => selected(page).getByRole('textbox', { name: '消息', exact: true });
-const topJobs = (page: Page) => page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '在跑的工作流', exact: true });
+const topJobs = (page: Page) => page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '运行中的工作流', exact: true });
 const jobsPanel = (page: Page) => page.getByRole('complementary', { name: '在跑的工作流', exact: true });
 const tool = (page: Page, name: string) => page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name, exact: true });
 const project = (page: Page, dir: string) => rail(page).getByTitle(dir, { exact: true });
@@ -121,7 +121,7 @@ test('Shell toolbar opens and closes the terminal panel for the active workstati
   await expect(shell.getByRole('tab', { name: /^终端 1/ })).toHaveAttribute('title', / · 工作空间根目录 · 运行中$/);
   await shell.locator('summary[aria-label="新建终端的位置"]').click();
   await expect(shell.getByRole('menuitem', { name: '在会话目录新建终端', exact: true })).toHaveAttribute('title', '/fixture/work');
-  await shell.getByRole('button', { name: '收起终端（里面的程序照跑）', exact: true }).click();
+  await shell.getByRole('button', { name: '收起终端（进程继续运行）', exact: true }).click();
   await expect(term).toHaveAttribute('aria-expanded', 'false');
   await expect(shell).toBeHidden();
 });
@@ -556,8 +556,8 @@ test('a fresh browser profile gets the preferences, panels and panes back from t
 test('the jobs tool counts running work items; the top bar has no breadcrumb', async ({ page, request }) => {
   await signIn(page);
   await expect(page.getByRole('navigation', { name: '面包屑' })).toHaveCount(0);
-  await expect(tool(page, '在跑的工作流').locator('.shell-tool-count')).toHaveText('1');
-  await expect(tool(page, '在跑的工作流')).toHaveAccessibleDescription('1 个在跑');
+  await expect(tool(page, '运行中的工作流').locator('.shell-tool-count')).toHaveText('1');
+  await expect(tool(page, '运行中的工作流')).toHaveAccessibleDescription('1 个运行中');
   expect((await request.post('/__fixture/reset', { data: {} })).ok()).toBe(true);
   await expect(page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: /刷新会话|主机设置/ })).toHaveCount(0);
   const stationMenu = page.locator('.shell-station-menu summary');
@@ -571,9 +571,9 @@ test('the jobs tool counts running work items; the top bar has no breadcrumb', a
   await list.hover();
   await page.mouse.wheel(0, 30);
   await page.waitForTimeout(500);
-  await expect(tool(page, '在跑的工作流').locator('.shell-tool-count')).toHaveText('1');
+  await expect(tool(page, '运行中的工作流').locator('.shell-tool-count')).toHaveText('1');
   await page.mouse.wheel(0, -120);
-  await expect(tool(page, '在跑的工作流').locator('.shell-tool-count')).toHaveCount(0);
+  await expect(tool(page, '运行中的工作流').locator('.shell-tool-count')).toHaveCount(0);
   await rail(page).getByRole('button', { name: '工单入口', exact: true }).click();
   await expect(page.getByRole('main', { name: '工作', exact: true })).toBeVisible();
 });
@@ -1177,8 +1177,8 @@ test('已注销的工作空间 sits at the foot of the session list and folds as
   } })).ok()).toBe(true);
   await signIn(page);
   const list = rail(page).locator('.shell-session-list');
-  const gone = rail(page).getByRole('region', { name: '已注销的工作空间', exact: true });
-  const fold = gone.getByRole('button', { name: '已注销的工作空间', exact: true });
+  const gone = rail(page).getByRole('region', { name: '已移除的工作空间', exact: true });
+  const fold = gone.getByRole('button', { name: '已移除的工作空间', exact: true });
   const group = gone.getByRole('button', { name: /^gone/ });
   const note = rail(page).locator('.shell-filter-note');
   await expect(note).toHaveText('1 个会话早于 15 天未列出');
@@ -1399,7 +1399,7 @@ test('a ticket\'s talk offers only its project\'s main sessions, and says why th
   await expect(chatDialog(page).getByText('项目 fresh 的工作空间里还没有会话，可以新建一个。')).toBeVisible();
   await page.keyboard.press('Escape');
   await startChat(page, 'gone#1');
-  await expect(chatDialog(page).getByText('项目 gone 还没有绑定到这台主机在用的工作空间，所以没有它的会话。')).toBeVisible();
+  await expect(chatDialog(page).getByText('项目 gone 尚未绑定到此主机在用的工作空间，暂无会话。')).toBeVisible();
 });
 
 test('a talk in an existing session goes after its draft, once, the cursor at its end, and nothing is sent', async ({ page, request }) => {
@@ -1842,11 +1842,11 @@ test('the built-in AIHub goes by one name in the sidebar and where a new session
     { path: '/fixture/work', name: 'work', bindings: [{ profile: 'default', projects: ['polyforge'] }, { profile: 'lab', projects: ['web'] }] }, { path: '/fixture/alpha', name: 'alpha', bindings: [] }],
     cells: [{ profile: 'default', state: 'serving', configHash: 'sha-1', builtin: 'unknown' }, { profile: 'lab', state: 'serving', configHash: 'sha-1' }] } } })).ok()).toBe(true);
   await signIn(page);
-  await expect(rail(page).getByText('内置 AIHub·polyforge lab·web', { exact: true })).toBeVisible();
+  await expect(rail(page).getByText('内置·polyforge lab·web', { exact: true })).toBeVisible();
   await rail(page).getByRole('button', { name: 'Pi 历史', exact: false }).click();
   await split(page);
   await page.locator('.conversation-pane').nth(1).getByRole('button', { name: '新建会话', exact: true }).hover();
-  await expect(page.getByRole('menu', { name: '选择工作空间新建会话' }).getByRole('menuitem')).toHaveText(['work内置 AIHub·polyforge lab·web', 'alpha未配置项目']);
+  await expect(page.getByRole('menu', { name: '选择工作空间新建会话' }).getByRole('menuitem')).toHaveText(['work内置·polyforge lab·web', 'alpha未配置项目']);
 });
 
 test('opening the page reads /api/settings once', async ({ page }) => {

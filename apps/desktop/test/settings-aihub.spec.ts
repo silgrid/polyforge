@@ -107,12 +107,12 @@ test('running: the built-in AIHub is first with its details; no token or remove,
   await open(page, { settings: { cells: [builtinCell(), publicCell], canAddCells: true, canWriteCells: true } });
   const rows = aihubRows(page);
   await expect(rows).toHaveCount(2);
-  await expect(rows.first()).toContainText('内置 AIHub');
+  await expect(rows.first()).toContainText('内置');
   await expect(rows.first()).toHaveAttribute('aria-current', 'page');
   await expect(rows.nth(1)).toContainText('public');
-  await expect(detail(page).getByRole('heading', { name: /^内置 AIHub/ })).toBeVisible();
+  await expect(detail(page).getByRole('heading', { name: /^内置/ })).toBeVisible();
   await expect(fact(page, '地址')).toHaveText('仅主机内部');
-  await expect(detail(page).getByRole('textbox', { name: '同时跑的工单', exact: true })).toBeVisible();
+  await expect(detail(page).getByRole('textbox', { name: '同时运行的工单', exact: true })).toBeVisible();
   await expect(detail(page).getByRole('button', { name: '更换', exact: true })).toHaveCount(0);
   await settingsTab(page, '高级').click();
   await expect(detail(page).getByRole('button', { name: '移除', exact: true })).toHaveCount(0);
@@ -137,11 +137,11 @@ test('the built-in AIHub hides 用户 and 主主机 even when its key is an admi
     ] },
   });
   const rows = aihubRows(page);
-  await expect(rows.first()).toContainText('内置 AIHub');
+  await expect(rows.first()).toContainText('内置');
   await expect(rows.first().locator('.pf-menu-dot')).toHaveCount(0);
   await expect(rows.first()).not.toHaveAttribute('aria-describedby', /dot/);
   await expect(settingsTabs(page)).toHaveText(['项目', '连接', '高级', '执行池']);
-  const title = detail(page).getByRole('heading', { name: /^内置 AIHub/ });
+  const title = detail(page).getByRole('heading', { name: /^内置/ });
   await expect(title).toContainText('运行中');
   await expect(title).not.toContainText('状态未知');
   await settingsTab(page, '高级').click();
@@ -154,9 +154,9 @@ test('the built-in AIHub hides 用户 and 主主机 even when its key is an admi
 });
 
 for (const [name, extra, value] of [
-  ['the engine down', { executionDisabled: true, executionDisabledReason: 'engine-down' }, '工单不会跑：执行引擎未运行。'],
-  ['no project in a workspace', { executionDisabled: true, executionDisabledReason: 'no-workspace' }, '工单不会跑：没有映射工作空间。'],
-  ['no reason given', { executionDisabled: true, heartbeat: 'error' }, '工单不会跑：已禁用。心跳异常。'],
+  ['the engine down', { executionDisabled: true, executionDisabledReason: 'engine-down' }, '工单不会执行：执行引擎未运行。'],
+  ['no project in a workspace', { executionDisabled: true, executionDisabledReason: 'no-workspace' }, '工单不会执行：没有映射工作空间。'],
+  ['no reason given', { executionDisabled: true, heartbeat: 'error' }, '工单不会执行：已停用。心跳异常。'],
   ['nothing wrong', { executionDisabled: false, heartbeat: 'ok' }, undefined],
 ] as const) {
   test(`an AIHub's trouble shows on its page: ${name}`, async ({ page }) => {
@@ -176,7 +176,7 @@ test('no project yet: nothing in red', async ({ page }, testInfo) => {
     executionDisabled: true, executionDisabledReason: 'no-workspace' })], canAddCells: true, canWriteCells: true }, projects: { cells: [teamHub([])] } });
   await aihubRows(page).filter({ hasText: 'team' }).click();
   await settingsTab(page, '项目').click();
-  await expect(detail(page).getByText('还没有项目', { exact: true })).toBeVisible();
+  await expect(detail(page).getByText('暂无项目', { exact: true })).toBeVisible();
   for (const name of ['连接', '高级', '项目']) {
     await settingsTab(page, name).click();
     await expect(detail(page).locator('.pf-settings-error')).toHaveCount(0);
@@ -191,7 +191,7 @@ test('a default Cell pointed at another AIHub is listed as it was, with no built
   await shoot(page, testInfo, 'foreign');
 });
 
-test('the built-in AIHub reads 「内置 AIHub」 wherever its projects are named: the data views\' scope', async ({ page }) => {
+test('the built-in AIHub reads 「内置」 wherever its projects are named: the data views\' scope', async ({ page }) => {
   await open(page, { workspaces: {
     cells: [{ profile: 'default', state: 'serving', configHash: 'sha-d', builtin: 'unknown' }, { profile: 'public', state: 'serving', configHash: 'sha-p' }],
     candidates: { default: [{ name: 'notes' }], public: [{ name: 'web' }] },
@@ -201,7 +201,7 @@ test('the built-in AIHub reads 「内置 AIHub」 wherever its projects are name
 
   const rail = page.getByRole('complementary', { name: '会话导航' });
   await rail.getByRole('button', { name: '记忆', exact: true }).click();
-  expect(Object.values(await scopeChoices(page))).toEqual([['内置 AIHub·notes', 'public.web']]);
+  expect(Object.values(await scopeChoices(page))).toEqual([['内置·notes', 'public.web']]);
 });
 
 test('a team AIHub\'s 高级: 配置文件 a row, and 移除 behind a confirm that keeps its refusal', async ({ page }, testInfo) => {

@@ -6,7 +6,7 @@ export type TicketInput = {
   who: string;
   line: string;
   raw?: string;
-  more?: '看原文' | '看全文';
+  more?: '查看原文' | '查看全文';
   note?: true;
   letter?: true;
   about?: { wi: string; run: boolean };
@@ -53,7 +53,7 @@ function preface(text: string, sent: boolean, runner: string, run = false): { pa
   const parts: TicketInput[] = [];
   let rest = text;
   const take = (end: number, who: string, line: string) => {
-    parts.push({ from: 'system', who: `系统 · ${who}`, line, raw: rest.slice(0, end).trimEnd(), more: '看全文' });
+    parts.push({ from: 'system', who: `系统 · ${who}`, line, raw: rest.slice(0, end).trimEnd(), more: '查看全文' });
     rest = rest.slice(end).replace(/^\n+/, '');
   };
   const renewed = text.startsWith(updated);
@@ -81,9 +81,9 @@ function parsed<T>(json: string): T | undefined {
 }
 
 const causes: Record<string, string> = {
-  station_restart: '主机重启', stopped: '被停下了', aborted: '被中断了', 'delivery failed': '说明没送到',
-  exit: '进程退出了', exit_other: '进程退出了', exit_host: '主机的磁盘、权限或内存出了问题', ended_without_result: '没写交接',
-  exit_model_class: '模型用不了，看额度、登录和型号', rate_limited: '模型限流', upstream_transient: '模型服务临时出错',
+  station_restart: '主机重启', stopped: '已停止', aborted: '已中断', 'delivery failed': '说明未送达',
+  exit: '进程退出了', exit_other: '进程退出了', exit_host: '主机的磁盘、权限或内存出了问题', ended_without_result: '未写交接',
+  exit_model_class: '模型不可用，请检查额度、登录和型号', rate_limited: '模型限流', upstream_transient: '模型服务临时出错',
   model_error: '模型报错', model_hung: '模型一直没有回应', harness_silent: '一直没有动静', tool_hung: '工具卡住了',
   step_timeout_long_task: '超过了时长上限', step_timeout_slow_model: '模型太慢，超过了时长上限',
   'step.overtime': '超过了时长上限', no_result: '没交结果就退出了', script_error: '脚本报错了', 'step.stalled': '太久没有动静',
@@ -92,18 +92,18 @@ const causes: Record<string, string> = {
 export const causeWords = (cause: string) => causes[cause] ?? (/^exit_\d+$/.test(cause) ? causes.exit! : cause);
 type EventData = { step?: string; round?: number; cause?: string; reason?: string; result?: string };
 type Place = { step: string; at: string; why?: string; ended: string; runner: string };
-export const scriptWords = (result?: string, cause?: string) => (!cause && { done: '跑完了', fail: '没做成', ask: '停下来问' }[result ?? '']) || '没跑完';
+export const scriptWords = (result?: string, cause?: string) => (!cause && { done: '已完成', fail: '失败', ask: '停下来问' }[result ?? '']) || '未完成';
 const eventWords: Record<string, [string, (place: Place) => string]> = {
-  'run.opened': ['开跑', () => '开跑了，从第一步开始。'],
-  'run.recovered': ['接着跑', ({ step }) => `主机重启后接着跑${step && `，停在${step}`}。`],
-  'run.resumed': ['接着跑', () => '接着跑了。'],
+  'run.opened': ['执行', () => '已开始执行，从第一步开始。'],
+  'run.recovered': ['继续', ({ step }) => `主机重启后继续执行${step && `，停在${step}`}。`],
+  'run.resumed': ['继续', () => '已继续执行。'],
   'run.stuck': ['没有进展', ({ runner }) => `${runner}上一轮已经结束，没有新进展。`],
   'step.handed_off': ['步骤交接', ({ at }) => `${at}交接完成。`],
-  'step.ended': ['步骤结束', ({ at, why }) => `${at}没有交接就停了${why ? `：${why}` : ''}。`],
+  'step.ended': ['步骤结束', ({ at, why }) => `${at}未交接就停了${why ? `：${why}` : ''}。`],
   'step.overtime': ['步骤超时', ({ at }) => `${at}超过了时长上限。`],
   'step.stalled': ['步骤太久没动静', ({ at }) => `${at}太久没有动静。`],
   'step.model_wait': ['步骤在等模型', ({ at }) => `${at}被模型限流，一直没有输出。`],
-  'member.failed': ['步骤没跑成', ({ at, why }) => `${at}还没轮到就停了${why ? `：${why}` : ''}。`],
+  'member.failed': ['步骤失败', ({ at, why }) => `${at}尚未轮到就停了${why ? `：${why}` : ''}。`],
   'landing.lost': ['合并锁丢了', () => '合并锁丢了，要重新同步。'],
   'landing.granted': ['拿到合并锁', () => '轮到这张工单合并了，接着同步。'],
   'tool.done': ['步骤结束', ({ at, why, ended }) => `${at}${ended}${why ? `：${why}` : ''}`.replace(/[^。？！.?!]$/, '$&。')],
@@ -140,8 +140,8 @@ export function letterInput(letter: Letter, words: TicketWords, members: TicketM
     : from.startsWith('butler:') || source === 'butler' ? `${whose}${runnerIn(words)}`
     : known !== undefined ? member(known, words)
     : from.startsWith('user:') ? from.slice('user:'.length).replace(/@.*$/, '')
-    : source === 'step' ? '别的步骤'
-    : sender?.name ? `${whose}会话「${sender.name}」` : whose ? `${whose}会话` : '别的会话';
+    : source === 'step' ? '其他步骤'
+    : sender?.name ? `${whose}会话「${sender.name}」` : whose ? `${whose}会话` : '其他会话';
   const [, run, ticket, unstarted] = source === 'system' ? reported.exec(letter.id) ?? [] : [], about = run ?? ticket ?? unstarted;
   return { from: source === 'system' ? 'system' : 'other', who: `${who}${early ? ' · 还没轮到这一步' : ''}`, line: text, letter: true,
     ...(about && { about: { wi: about, run: !unstarted } }) };
@@ -155,13 +155,13 @@ function systemInput(text: string, words: TicketWords): TicketInput {
     ({ from: 'system', who: `系统 · ${about}`, line, ...(line === text ? {} : { raw: text, more }) });
 
   const up = /^正式轮次 (\d+)，当前步骤 ([^；。\s]+)(?:；(?:启动智能体|管家|执行者)附言：([\s\S]*?))?。(?=\n\n|$)/.exec(text);
-  if (up) return said('轮到这一步', `${named(up[2]!, up[1]!)}${up[3] ? `。${runnerIn(words)}附言：${up[3].replace(/。$/, '')}` : ''}`, '看全文');
+  if (up) return said('轮到这一步', `${named(up[2]!, up[1]!)}${up[3] ? `。${runnerIn(words)}附言：${up[3].replace(/。$/, '')}` : ''}`, '查看全文');
 
   const dispatch = dispatched.exec(text);
   if (dispatch) {
     const [, waker, step, turn] = dispatch;
     const line = waker ? `${stepLabel(step!)} · 还没轮到，${member(waker, words)}的消息先叫醒了它` : named(step!, turn!);
-    return said('派发任务', `${line}${title ? `：${title}` : ''}`, '看全文');
+    return said('派发任务', `${line}${title ? `：${title}` : ''}`, '查看全文');
   }
 
   const list = wakes(text);
@@ -175,9 +175,9 @@ function systemInput(text: string, words: TicketWords): TicketInput {
     });
     rows.push(...answers.map((answer): [string, string] => ['你的正式答复', `你的正式答复：${answer}`]));
     const about = new Set(rows.map(row => row[0]));
-    return said(about.size === 1 ? rows[0]![0] : `${rows.length} 件事`, rows.map(row => row[1]).join('\n'), '看原文');
+    return said(about.size === 1 ? rows[0]![0] : `${rows.length} 件事`, rows.map(row => row[1]).join('\n'), '查看原文');
   }
-  return said('输入', text.trim().split('\n', 1)[0]!, '看原文');
+  return said('输入', text.trim().split('\n', 1)[0]!, '查看原文');
 }
 
 function wakes(text: string): { kind: string; data?: EventData }[] | undefined {

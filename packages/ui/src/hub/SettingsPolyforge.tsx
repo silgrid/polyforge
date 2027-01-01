@@ -138,7 +138,7 @@ function HubPage({ props, target, navigate, projects, select, revision, onRefres
   const hasProjects = Boolean(projects.list.data?.cells.find(item => item.profile === profile)?.projects?.length);
   const troubles = builtin ? [] : [
     cell.executionDisabled && (cell.executionDisabledReason !== 'no-workspace' || hasProjects)
-      && `工单不会跑：${cell.executionDisabledReason ? executionReasons[cell.executionDisabledReason] : '已禁用'}。`,
+      && `工单不会执行：${cell.executionDisabledReason ? executionReasons[cell.executionDisabledReason] : '已停用'}。`,
     cell.heartbeat === 'error' && '心跳异常。',
   ].filter(Boolean);
   return <ObjectPage title={builtin ? builtinName : cell.name ?? cell.id} badge={hubState(cell)} actions={refresh} tabs={tabs} tab={tab} onTab={setTab}>
@@ -201,8 +201,8 @@ function HubConnection({ props, cell, builtin, readOnly, connected, opened, onRe
 
 function HubLimit({ cell, onSave }: { cell: SettingsCell; onSave: SettingsViewProps['onSetCellLimit'] }) {
   const { limit } = cell;
-  return <SettingRow label="同时跑的工单">
-    <InlineField layout="bare" label="同时跑的工单" value={limit ? String(limit) : ''} placeholder={limit === undefined ? '未知' : '跟随主机'} inputMode="numeric"
+  return <SettingRow label="同时运行的工单">
+    <InlineField layout="bare" label="同时运行的工单" value={limit ? String(limit) : ''} placeholder={limit === undefined ? '未知' : '跟随主机'} inputMode="numeric"
       onSave={onSave && limit !== undefined ? async value => {
         if (Number(value) !== limit) await onSave({ id: cell.id, limit: Number(value), expected: limit });
       } : undefined}
@@ -355,7 +355,7 @@ const executionReasons: Record<NonNullable<SettingsCell['executionDisabledReason
 function executionText(cell: SettingsCell) {
   if (cell.executionDisabled === undefined) return '未知';
   if (!cell.executionDisabled) return '正常';
-  return cell.executionDisabledReason ? `已禁用：${executionReasons[cell.executionDisabledReason]}` : '已禁用';
+  return cell.executionDisabledReason ? `已停用：${executionReasons[cell.executionDisabledReason]}` : '已停用';
 }
 
 function CellConnection({ cell, projects, rotate }: {

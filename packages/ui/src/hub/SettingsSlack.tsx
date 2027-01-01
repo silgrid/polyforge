@@ -30,7 +30,7 @@ export function SettingsSlack({ profile, admin }: { profile: string; admin: bool
       {admin && <Workspace profile={profile} slack={slack} onChanged={() => { setCode(undefined); refresh(); }} />}
       {admin || slack.online || !slack.reason
         ? <MyAccount profile={profile} bound={slack.bound} code={code} onCode={setCode} onUnbound={() => { setCode(undefined); refresh(); }} />
-        : <SettingBlock><p className="pf-settings-muted" role="note">Slack 暂时连不上，找管理员。</p></SettingBlock>}
+        : <SettingBlock><p className="pf-settings-muted" role="note">Slack 暂时无法连接，请联系管理员。</p></SettingBlock>}
     </>}
   </SettingsSection>;
 }
@@ -63,7 +63,8 @@ function Workspace({ profile, slack, onChanged }: { profile: string; slack: Slac
   return <>
     <SettingRow label={<span>工作区</span>} error={slack.reason}>
       <span className="pf-set-value">{slack.workspace}</span>
-      <StatusBadge {...slack.online ? { label: '已连接', tone: 'green' } : slack.reason ? { label: '连不上', tone: 'red' } : { label: '正在连接' }} />
+      <StatusBadge {...slack.online ? { label: '已连接', tone: 'green' }
+        : slack.reason ? { label: '无法连接', tone: 'red' } : { label: '正在连接' }} />
       <Button size="small" disabled={replacing} onClick={() => setReplacing(true)}>更换 Token</Button>
       <Button size="small" onClick={() => confirm.ask(true)}>断开</Button>
     </SettingRow>
@@ -91,7 +92,7 @@ function MyAccount({ profile, bound, code, onCode, onUnbound }: {
     <SettingRow label={<span>我的 Slack</span>} error={action.error}>
       <code className="pf-set-mono pf-users-key">{command}</code>
       <CopyButton className="pf-set-link" title="复制这一句" text={command} />
-      <Button size="small" disabled={action.pending} onClick={take}>重新拿一个</Button>
+      <Button size="small" disabled={action.pending} onClick={take}>重新获取</Button>
     </SettingRow>
     <SettingBlock><p className="pf-settings-muted" role="note">在 Slack 任意聊天的输入框里发出这一句就绑好了，10 分钟内有效。</p></SettingBlock>
   </>;

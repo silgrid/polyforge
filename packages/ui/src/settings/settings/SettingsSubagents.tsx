@@ -98,8 +98,8 @@ export function HarnessSubagents({ props, harness, active, onOpenDefaultChain }:
         </>}
     </SettingsSection>
     {snapshot?.types && !blocked && <SettingsSection id="types" title="可用类型"
-      help={phone ? `自己建的类型两个 Harness 共用，对新启动的子代理生效。模型调用 Agent 时用 subagent_type 选类型。每个类型是一个 .md 文件，也可以直接编辑；文件位置：${snapshot.types.dir}`
-        : `自己建的类型两个 Harness 共用，文件在 ${snapshot.types.dir}`}>
+      help={phone ? `自定义类型两个 Harness 共用，对新启动的子代理生效。模型调用 Agent 时用 subagent_type 选类型。每个类型是一个 .md 文件，也可以直接编辑；文件位置：${snapshot.types.dir}`
+        : `自定义类型两个 Harness 共用，文件在 ${snapshot.types.dir}`}>
       <SubagentTypesSection types={snapshot.types} harness={harnessFacts[harness].features.subagents && harness === 'pi' ? 'pi' : 'claude'} save={saveType} />
       {phone && <SettingBlock><p className="pf-settings-muted" role="note">在电脑上编辑自定义类型。</p></SettingBlock>}
     </SettingsSection>}
@@ -110,7 +110,7 @@ const chainLink = (kind: string, onOpen?: () => void) => onOpen && (kind === 'ch
   && <button type="button" className="pf-set-link" onClick={onOpen}>去主机默认回退链 ›</button>;
 
 const useNames = () => usePhone() ? { phone: true, enabled: '启用子代理', limit: '子代理数量', model: '子代理模型' }
-  : { phone: false, enabled: '启用', limit: '同时跑几个', model: '模型' };
+  : { phone: false, enabled: '启用', limit: '同时运行数', model: '模型' };
 
 const words = {
   pi: {

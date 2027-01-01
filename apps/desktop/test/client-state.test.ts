@@ -179,7 +179,7 @@ test('a failed save is sent again with the newest values; a refused value is dro
 test('a save settles with the host\'s answer: stored, refused, not reached, or not sent before the saved state is known', async () => {
   const station = workstation();
   const store = new ClientStateStore(station.request);
-  await assert.rejects(store.save({ theme: 'dark' }), /未保存到主机：还没读到主机上的界面设置/);
+  await assert.rejects(store.save({ theme: 'dark' }), /未保存到主机：尚未读取到主机上的界面设置/);
   assert.deepEqual(station.patches(), [], 'nothing is sent before the saved state is known');
   assert.equal(store.snapshot().theme, 'dark', 'the page still shows the change');
 
@@ -210,10 +210,10 @@ test('a save settles with the host\'s answer: stored, refused, not reached, or n
 test('a change that waits for the host shows once stored; one not stored changes nothing and is not sent again', async () => {
   const station = workstation({ sessionHideRules: ['a', 'b'] });
   const store = new ClientStateStore(station.request);
-  await assert.rejects(store.saveFirst({ sessionHideRules: ['a'] }), /没有保存：还没读到主机上的界面设置。/);
+  await assert.rejects(store.saveFirst({ sessionHideRules: ['a'] }), /保存失败：尚未读取到主机上的界面设置。/);
   assert.deepEqual(station.patches(), []);
   await store.load();
-  for (const [reply, reason] of [[503, /没有保存：主机答复 HTTP 503，请再试一次。/], [0, /没有保存：连不上主机，请再试一次。/]] as const) {
+  for (const [reply, reason] of [[503, /保存失败：主机答复 HTTP 503，请重试。/], [0, /保存失败：无法连接主机，请重试。/]] as const) {
     station.replies.write = reply;
     await assert.rejects(store.saveFirst({ sessionHideRules: ['a'] }), reason);
     assert.deepEqual(store.snapshot().sessionHideRules, ['a', 'b']);

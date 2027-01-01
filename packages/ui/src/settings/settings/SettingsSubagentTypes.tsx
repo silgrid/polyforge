@@ -102,7 +102,7 @@ export function SubagentTypesSection({ types, harness, save }: {
   };
   const named = (name: string) => /^[a-z0-9][a-z0-9-]{0,63}$/.test(name);
   const empty = !items.length && <p className="pf-settings-muted">{types.items.length
-    ? `还没有给 ${harness === 'pi' ? 'Pi' : 'Claude Code'} 用的自建类型。` : '还没有自己建的类型。'}</p>;
+    ? `暂无给 ${harness === 'pi' ? 'Pi' : 'Claude Code'} 用的自定义类型。` : '暂无自定义类型。'}</p>;
   const truncated = types.truncated && <p className="pf-settings-muted" role="note">目录里的文件超过 100 个，只列出前 100 个。</p>;
   if (phone) return <SettingBlock><div className="pf-subagent-types" data-testid="subagent-types">
     <ul className="pf-subagent-types-list">

@@ -98,7 +98,7 @@ export function SessionPickPopover({ anchor, title, head, asks = '想说什么',
     {starting ? <>
       <div className="session-pick-head"><span>在哪个工作空间新建？</span><button type="button" className="shell-button" onClick={() => setStarting(false)}>返回</button></div>
       <div className="session-pick-rows">{workspaces?.length ? workspaces.map(item => choice(item.path, item.name, item.projects, () => onCreate(item.path, wish), item.path))
-        : <><p>这台主机还没有工作空间，添加后才能在工作空间里新建会话。</p>{choice('add', '去设置添加工作空间', '', onAddWorkspace)}</>}</div>
+        : <><p>此主机暂无工作空间，添加后才能在工作空间里新建会话。</p>{choice('add', '去设置添加工作空间', '', onAddWorkspace)}</>}</div>
     </> : <>
       {count !== undefined && <div className="session-pick-head"><span>带上 {count} 条消息</span>{more && <button type="button" className="shell-button" onClick={more}>再选几条</button>}</div>}
       {head && <div className="session-pick-head"><span>{head}</span></div>}

@@ -9,7 +9,7 @@ const labels: Record<string, (name: string) => string> = {
   evidence: name => `${name} 的证据`, file: name => `文件 ${name}`, handoff: name => `交接里的 ${name}`, merge: name => `${name} 合入的提交`,
 };
 function label(key: string, missing: boolean): string {
-  if (key === 'idle') return '还有步骤或工具在跑';
+  if (key === 'idle') return '还有步骤或工具运行中';
   if (key === 'wrap_report') return missing ? '收尾报告' : '收尾报告已登记';
   const at = key.indexOf(':');
   return labels[key.slice(0, at)]?.(key.slice(at + 1)) ?? key;

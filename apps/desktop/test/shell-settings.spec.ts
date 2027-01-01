@@ -49,7 +49,7 @@ test('the built page draws the terminal\'s cursor under its CSP, and 设置 → 
   await shell.locator('.xterm-screen').click();
   await expect(cursor).toHaveClass(/xterm-cursor-underline/);
 
-  await shell.getByRole('button', { name: '收起终端（里面的程序照跑）', exact: true }).click();
+  await shell.getByRole('button', { name: '收起终端（进程继续运行）', exact: true }).click();
   await page.getByRole('button', { name: '设置', exact: true }).click();
   await goToSettings(page, '终端');
   await size.fill('12');

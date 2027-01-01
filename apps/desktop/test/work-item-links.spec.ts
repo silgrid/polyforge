@@ -51,7 +51,7 @@ test('the ticket that was clicked opens, of its own AIHub', async ({ page }) => 
   });
   await test.step('a card of the queue, and what a butler asks', async () => {
     await home();
-    await showTool(page, '在跑的工作流');
+    await showTool(page, '运行中的工作流');
     await toQueue(page);
     await card(page, /^shop#12 .*试一种新的推荐排序/).click();
     await opened(page, 'lab');
@@ -78,7 +78,7 @@ test('the ticket that was clicked opens, of its own AIHub', async ({ page }) => 
   await test.step('while the other AIHub cannot be read', async () => {
     const reads = await openTwins(page, { down: 'team' });
     await home();
-    await showTool(page, '在跑的工作流');
+    await showTool(page, '运行中的工作流');
     await toQueue(page);
     await card(page, /^shop#12 .*试一种新的推荐排序/).click();
     await opened(page, 'lab');
@@ -111,7 +111,7 @@ test('a letter names only the ticket\'s id: with a binding the open 工单 page 
 test('a task opens in its own workspace', async ({ page }) => {
   await openTwins(page);
   await showSession(page, /^商城/, 'Pi 历史');
-  await showTool(page, '在跑的工作流');
+  await showTool(page, '运行中的工作流');
   await toRunning(page);
   await card(page, /跑一次推荐对比/).click();
   await page.getByRole('button', { name: '在任务页查看' }).click();
@@ -136,7 +136,7 @@ test('a number two AIHubs know is asked about, one that a single AIHub knows is 
 test('a ticket of a disabled workspace says so', async ({ page }) => {
   await routeMessages(page, { profile: 'team', slug: 'legacy#1' });
   await openTwins(page);
-  await showTool(page, '在跑的工作流');
+  await showTool(page, '运行中的工作流');
   await toQueue(page);
   await card(page, /^legacy#1 /).click();
   await expect(notice(page).getByRole('alert')).toHaveText('工单 legacy#1 在已停用的工作空间「旧后台」里。先到「设置 › 工作空间」启用它，再打开。');

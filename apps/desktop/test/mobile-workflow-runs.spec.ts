@@ -62,10 +62,10 @@ test('看卡片、步骤、子 agent，说话、停住、接着跑、打开会�
   await stepCell(page, 'write').tap();
   await expect(stepFlyout(page)).toBeVisible();
   await stepFlyout(page).locator('.session-background').tap();
-  await expect(page.getByRole('list', { name: '运行中的子 agent 和任务' })).toContainText('查上周的票');
+  await expect(page.getByRole('list', { name: '运行中的子代理和任务' })).toContainText('查上周的票');
   await shot(page, 'phone-step');
   await back(page);
-  await expect(page.getByRole('list', { name: '运行中的子 agent 和任务' })).toHaveCount(0);
+  await expect(page.getByRole('list', { name: '运行中的子代理和任务' })).toHaveCount(0);
   await expect(stepFlyout(page)).toBeVisible();
   await back(page);
   await expect(stepFlyout(page)).toHaveCount(0);
@@ -149,7 +149,7 @@ test('两个侧边栏都打得开 @phone-390-only', async ({ page }) => {
   await expect(panelTitle(page, '在跑的工作流')).toBeVisible();
   await toQueue(page);
   await fits(page);
-  await tool(page, '票队列').tap();
+  await tool(page, '工单队列').tap();
   await expect(pane(page)).toBeHidden();
   await page.getByRole('button', { name: '会话导航', exact: true }).tap();
   await expect(page.getByRole('complementary', { name: '会话导航' })).toBeInViewport();

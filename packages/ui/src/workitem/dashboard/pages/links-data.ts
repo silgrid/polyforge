@@ -161,7 +161,7 @@ export function buildTraffic(
     const startGroups = bucketItems(buckets, mine.starts, item => item.at);
     const letterGroups = bucketItems(buckets, mine.letters, item => item.at);
     const series: ChartSeries[] = [
-      { name: '派活', color: 'c1', values: startGroups.map(group => group.length) },
+      { name: '派发', color: 'c1', values: startGroups.map(group => group.length) },
       { name: '写信', color: 'c2', values: letterGroups.map(group => group.length) },
     ];
     return { buckets, series, hasData: mine.starts.length > 0 || mine.letters.length > 0, startGroups, letterGroups };
@@ -170,7 +170,7 @@ export function buildTraffic(
   const letterGroups = bucketItems(buckets, team.letters, item => item.at);
   const series: ChartSeries[] = [
     {
-      name: '派活',
+      name: '派发',
       color: 'c1',
       values: buckets.map((bucket, i) =>
         team.since === undefined || bucket.to <= team.since

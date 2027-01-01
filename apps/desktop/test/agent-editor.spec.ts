@@ -526,14 +526,14 @@ test('an agent lists the sessions opened with it: at work first, then the latest
   await open(page, runsWorld());
   await row(page, '代码审查').click();
   await expect(lines(page)).toContainText([
-    /^看重试的改动待确认 · site · 20分钟前/,
-    /^看价格表的改动空闲 · 对话 · 5分钟前 · 跑了 3 小时 20 分 · 46 轮 · 12 MB/, /^看说明书已归档 · work · polyforge · 10分钟前/, /^旧的 1空闲/]);
+    /^看重试的改动待答复 · site · 20分钟前/,
+    /^看价格表的改动空闲 · 对话 · 5分钟前 · 运行 3 小时 20 分 · 46 轮 · 12 MB/, /^看说明书已归档 · work · polyforge · 10分钟前/, /^旧的 1空闲/]);
   const [sessions, prompt, shared] = await Promise.all([runs(page), detail(page).getByRole('region', { name: '提示词' }), detail(page).getByRole('switch', { name: /^公开给队友/ })]
     .map(async part => (await part.boundingBox())!));
   expect(sessions!.y).toBeLessThan(prompt!.y);
   expect(shared!.x).toBeGreaterThan(sessions!.x + sessions!.width);
   await kind(page, '派来的').click();
-  await expect(lines(page)).toHaveText([/^看登录超时的改动在跑 · work · polyforge · 30分钟前 · 跑了 6 分钟 · 2 轮.*由「修登录超时」派来$/]);
+  await expect(lines(page)).toHaveText([/^看登录超时的改动运行中 · work · polyforge · 30分钟前 · 运行 6 分钟 · 2 轮.*由「修登录超时」派来$/]);
 
   for (const [side, title, name] of [['我开的', '看重试的改动', '重试看完了'], ['派来的', '看登录超时的改动', '登录看完了']] as const) {
     await kind(page, side).click();
@@ -561,7 +561,7 @@ test('a session whose turn is over has nothing to stop, also when a sub-agent of
   await page.reload();
   await row(page, '代码审查').click();
   const asking = lines(page).filter({ hasText: '看价格表的改动' });
-  await expect(asking).toContainText('待确认');
+  await expect(asking).toContainText('待答复');
   await expect(asking.getByRole('button', { name: /^停止/ })).toHaveCount(0);
 });
 
@@ -573,7 +573,7 @@ test('a session with a new message says so to a screen reader', async ({ page })
   });
   await page.reload();
   await row(page, '代码审查').click();
-  await expect(lines(page).getByRole('button', { name: '看价格表的改动 Pi' })).toHaveAccessibleDescription('空闲 · 对话 · 5分钟前 · 跑了 3 小时 20 分 · 46 轮 · 12 MB · 有新消息');
+  await expect(lines(page).getByRole('button', { name: '看价格表的改动 Pi' })).toHaveAccessibleDescription('空闲 · 对话 · 5分钟前 · 运行 3 小时 20 分 · 46 轮 · 12 MB · 有新消息');
 });
 
 test('ten sessions a page, and an agent without one says so', async ({ page }) => {
@@ -705,7 +705,7 @@ test('a started session leads to the one that started it, archived or not, and s
   await expect(line('没人认领')).toHaveText(/找不到派它的会话$/);
   await expect(line('没人认领').getByRole('button', { name: /派它的会话/ })).toHaveCount(0);
   await expect(line('看登录超时的改动').getByRole('button', { name: '看登录超时的改动 Codex' }))
-    .toHaveAccessibleDescription(`在跑 · work · polyforge · 30分钟前 · 跑了 6 分钟 · 2 轮 由「${title}」派来`);
+    .toHaveAccessibleDescription(`运行中 · work · polyforge · 30分钟前 · 运行 6 分钟 · 2 轮 由「${title}」派来`);
   await expect(line('没人认领').getByRole('button', { name: '没人认领 Codex' })).toHaveAccessibleDescription(/找不到派它的会话$/);
   const from = line('看登录超时的改动').getByRole('button', { name: `由「${title}」派来` }), short = line('由归档的派来').getByRole('button', { name: '由「看说明书」派来' });
   const [long, one, column] = await Promise.all([from, short, runs(page)].map(async part => (await part.boundingBox())!));

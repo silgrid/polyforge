@@ -99,7 +99,7 @@ export function HarnessMcp({ harness, active, disabled }: { harness: 'pi' | 'cla
       {failed && <SettingBlock><p className="pf-settings-muted" role="note">没连上的，原因在终端里看：<code>{harness} mcp list</code></p></SettingBlock>}
       {servers && <div className="pf-add-bar">
         <AddRow<NewServer> label="添加 MCP" groupLabel="新 MCP" disabled={disabled} values={{ name: '', kind: 'url', target: '', secrets: '' }}
-          validate={draft => servers.some(row => row.name === draft.name.trim()) ? `已有 ${draft.name.trim()}，要先删掉它再加。` : undefined}
+          validate={draft => servers.some(row => row.name === draft.name.trim()) ? `已有 ${draft.name.trim()}，请先删除后再添加。` : undefined}
           onSave={async ({ name, kind, target, secrets }) => {
             setLoad({ snapshot: serversOf(await post({ action: 'add', name: name.trim(), [kind]: target.trim(), secrets })) });
             void check();
@@ -111,7 +111,7 @@ export function HarnessMcp({ harness, active, disabled }: { harness: 'pi' | 'cla
       </div>}
     </>}
     {removing && <ConfirmDialog title={`删除 ${removing.name}？`} danger busy={removing.busy} confirmLabel="删除"
-      message={<>从 {label} 自己的配置里删掉，终端里也不再有它。{removing.error && <span className="pf-settings-error" role="alert">{removing.error}</span>}</>}
+      message={<>从 {label} 自己的配置中删除，终端里也不再有它。{removing.error && <span className="pf-settings-error" role="alert">{removing.error}</span>}</>}
       onConfirm={() => void remove(removing.name)} onCancel={() => setRemoving(undefined)} />}
   </SettingsSection><p className="pf-settings-muted" role="note">只列对所有项目生效的。对新会话生效；运行中的会话，在会话里输入 /reload 重新加载。</p></>;
 }

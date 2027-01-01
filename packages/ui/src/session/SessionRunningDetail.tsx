@@ -200,7 +200,7 @@ const steerStateLabel = { sending: '正在发送…', queued: '已排队', deliv
 const steerTone = { sending: undefined, queued: undefined, delivered: 'green', failed: 'red', unknown: 'red' } as const;
 const steerLimit = 8 * 1024;
 
-function SteerBox({ held: { draft, sent, refused }, update, send, toSession, transcript, reason, placeholder = '给子 agent 补充说明…', hint = '当前这一步（含正在运行的命令）结束后送达，不会打断它' }: {
+function SteerBox({ held: { draft, sent, refused }, update, send, toSession, transcript, reason, placeholder = '给子代理补充说明…', hint = '当前这一步（含正在运行的命令）结束后送达，不会打断它' }: {
   held: Steering; update: UpdateSteering;
   send: (message: string, requestId: string, again?: true) => Promise<void>; transcript?: SessionTranscript;
   toSession?: boolean;
@@ -489,13 +489,13 @@ export function SessionRunningDetail({ catalogModels, transport, connectionKey, 
   const prompt = typeof args?.prompt === 'string' ? args.prompt : undefined;
   const relayed = !started && harness === 'claude' && relay !== undefined;
   const steerReason = started ? started.state === 'awaiting' ? '它在等你答复，答复后再发。' : undefined
-    : relayed ? (backgroundId(task.taskId) ? undefined : '还没拿到这个子 agent 的 id，暂不能转话。')
+    : relayed ? (backgroundId(task.taskId) ? undefined : '尚未获取此子代理的 id，暂不能转话。')
     : !running ? '本次运行已结束，不能再发送消息。'
-      : task.steerable ? undefined : harness === 'claude' ? '暂不能从这里给 Claude 的子 agent 发消息。' : '主机不能给这个子 agent 发消息。';
+      : task.steerable ? undefined : harness === 'claude' ? '暂不能从这里给 Claude 的子代理发消息。' : '主机不能给这个子代理发消息。';
   const relayText = (message: string) =>
     `请用 SendMessage 把下面这段话原样转给 subagent ${task.taskId}（${task.label || task.taskId}），不要做别的：\n${message}`;
   const jump = task.toolKey && onOpenCard ? task.toolKey : undefined;
-  return <section ref={root} popover="manual" className="session-running-detail" role="dialog" aria-label={agent ? '子 agent 详情' : '后台任务详情'}
+  return <section ref={root} popover="manual" className="session-running-detail" role="dialog" aria-label={agent ? '子代理详情' : '后台任务详情'}
     data-kind={task.kind} data-status={task.status} data-phone={phone || undefined} data-keyboard-slide="" tabIndex={-1} style={panel.style} onBlur={event => {
       const next = event.relatedTarget;
       if (next instanceof Element && !event.currentTarget.contains(next) && !inList(next) && !confirming) dismiss();
@@ -512,7 +512,7 @@ export function SessionRunningDetail({ catalogModels, transport, connectionKey, 
       {started ? <span className="session-running-detail-kind"><HarnessMark harness={started.row.harness} />
         {started.row.agent?.name ?? harnessLabel(started.row.harness)}</span>
         : agent && kindProfile ? <code className="session-running-detail-kind" title="Profile"><SessionIcon name="spark" />{kindProfile}</code>
-        : <span className="session-running-detail-kind"><SessionIcon name={agent ? 'spark' : 'terminal'} />{agent ? '子 agent' : '任务'}</span>}
+        : <span className="session-running-detail-kind"><SessionIcon name={agent ? 'spark' : 'terminal'} />{agent ? '子代理' : '任务'}</span>}
       <h2 className={agent ? undefined : 'session-running-detail-command'} title={task.label}>{task.label || task.taskId}</h2>
       <div className="session-running-detail-state">
         <span className="session-running-detail-status" data-status={started?.state === 'ended' ? undefined : task.status} data-activity={started?.state}>
@@ -552,7 +552,7 @@ export function SessionRunningDetail({ catalogModels, transport, connectionKey, 
     {agent && !readOnly && relayed && <SteerBox held={steering} update={change => onSteering(current => ({ ...change(current), relayed: true }))}
       transcript={transcript} reason={steerReason}
       hint={relay.foreground ? '先把它转到后台（转到后台后父会话不再等它的结果），再交给父会话用 SendMessage 转给它'
-        : '交给父会话，由它用 SendMessage 转给这个子 agent'}
+        : '交给父会话，由它用 SendMessage 转给这个子代理'}
       send={async message => {
         // Claude takes a SendMessage to an agent only from the background, and the move cannot be undone.
         if (relay.foreground) {

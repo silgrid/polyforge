@@ -8,7 +8,7 @@ import { internalProvider } from '../../models/model-label.ts';
 import { candidateHarnesses, errorText, harnessFacts, harnessLabel } from '@polyforge/contract';
 import { effortLabel, sessionEfforts } from '@polyforge/contract';
 import type { Harness, PermissionChoice, PiExtensionsState } from '@polyforge/contract';
-import { AddConnection, AddProviderKey, ConnectionCard, ConnectionModelPicker } from './ConnectionForm.tsx';
+import { AddConnection, AddProviderKey, ConnectionCard, ConnectionModelPicker, ReferenceLinks } from './ConnectionForm.tsx';
 import { isEditableConnection, providerLabel } from '../../models/connection-types.ts';
 import type { ConnectionUse, EditableConnection } from '../../models/connection-types.ts';
 import { GroupField, GroupSelect, InlineField, InlineGroup, InlineSecret, InlineSelect, InlineStatus, InlineSwitch, useInlineGroup,
@@ -83,20 +83,6 @@ export function installationState(setup: SettingsModelProps['harnessSetup'], har
   const state = setup?.pending?.includes(harness) ? 'installing' : error ? 'failed' : updating ? 'ready' : row?.state;
   return { state, updating, version: row?.version, error: error ?? row?.error, detail: error ? undefined : row?.detail,
     startedAt: row?.state === 'installing' ? row.startedAt : undefined };
-}
-
-/** Must match the host's sentences (packages/settings/src/model-connections.ts, settings-service.ts modelReferences). */
-function referenceJumps(message: string) {
-  return { defaults: message.includes('「默认值」'), chain: /仍被引用：.*主机默认回退链/.test(message) };
-}
-
-function ReferenceLinks({ message, onDefaults, onChain }: { message?: string; onDefaults: () => void; onChain: () => void }) {
-  const jumps = message ? referenceJumps(message) : undefined;
-  if (!jumps?.defaults && !jumps?.chain) return null;
-  return <p className="pf-settings-jumps">
-    {jumps.defaults && <button type="button" className="pf-settings-jump" onClick={onDefaults}>去默认值 ›</button>}
-    {jumps.chain && <button type="button" className="pf-settings-jump" onClick={onChain}>去主机默认回退链 ›</button>}
-  </p>;
 }
 
 function useElapsed(startedAt?: number) {
@@ -257,7 +243,9 @@ export function SettingsModels({ props, active, harness: initial, place, account
     section?.scrollIntoView({ block: 'start' });
     section?.querySelector<HTMLElement>('select, button')?.focus({ preventScroll: true });
   }
-  const links = (message?: string) => <ReferenceLinks message={message} onDefaults={goToDefaults} onChain={() => onOpenDefaultChain?.()} />;
+  const links = (failure?: unknown) => (
+    <ReferenceLinks failure={failure} onDefaults={goToDefaults} onChain={() => onOpenDefaultChain?.()} />
+  );
 
   function saved<T>(write: ((input: T) => void | Promise<void>) | undefined) {
     return write && (async (input: T) => {
@@ -289,7 +277,7 @@ export function SettingsModels({ props, active, harness: initial, place, account
   const piKeys = harness === 'pi' && <PiAuthorizations authorizations={props.piAuthorizations} loading={modelRead?.loading || (!phone && authRows.length > 0)}
     onUpdate={!disabled ? setProviderKey : undefined} />;
   const addKey = harness === 'pi' && <AddProviderKey disabled={disabled} authorizations={props.piAuthorizations} onSave={setProviderKey} />;
-  const addGateway = hasGateway ? <p className="pf-set-row pf-settings-muted">API 网关只支持一个，要换就改现有的，或先删掉它。</p> : addConnectionForm;
+  const addGateway = hasGateway ? <p className="pf-set-row pf-settings-muted">API 网关只支持一个，要换请修改现有的，或先删除它。</p> : addConnectionForm;
   const connections = (use?: ConnectionUse, addAccount?: ReactNode) => phone ? <>
     {piKeys}{addKey && <SettingBlock>{addKey}</SettingBlock>}
     {connectionCards(use).map(card => <SettingBlock key={card.key}>{card}</SettingBlock>)}
@@ -571,7 +559,7 @@ function HarnessDefaults({ values, disabled, onChange }: {
         <InlineSelect layout="bare" label={contextLabel} value={values.context} options={contextOptions} disabled={disabled}
           onChange={onChange && (value => onChange({ harness: values.harness, field: 'context', value }))} />
       </SettingRow>
-      <SettingBlock><p className="pf-settings-muted" role="note">只管这台主机上新开或重启的 Codex 会话，不改你自己的 ~/.codex/config.toml；工单步骤和启动智能体不跟。实际上限因模型而异。对话越长，可能消耗更多额度。</p></SettingBlock>
+      <SettingBlock><p className="pf-settings-muted" role="note">只管此主机上新开或重启的 Codex 会话，不改你自己的 ~/.codex/config.toml；工单步骤和启动智能体不跟。实际上限因模型而异。对话越长，可能消耗更多额度。</p></SettingBlock>
     </>}
   </>;
 }
@@ -642,9 +630,9 @@ function ModelRow({ model, harness, disabled, setEnabled, saveMetadata, links, f
   disabled: boolean;
   setEnabled?: (enabled: boolean) => Promise<void>;
   saveMetadata?: (metadata: SettingsModelMetadata) => Promise<void>;
-  links?: (message?: string) => ReactNode;
+  links?: (failure?: unknown) => ReactNode;
 }) {
-  const [refusal, setRefusal] = useState<string>();
+  const [refusal, setRefusal] = useState<unknown>();
   const runtime = harnessLabel(harness);
   const thinking = thinkingLabel(model, harness);
   const showsEfforts = harnessFacts[harness].efforts.length > 0 && (harness === 'pi' || model.efforts !== undefined);
@@ -653,7 +641,7 @@ function ModelRow({ model, harness, disabled, setEnabled, saveMetadata, links, f
   const toggle = setEnabled && (async (next: boolean) => {
     setRefusal(undefined);
     try { await setEnabled(next); } catch (failure) {
-      setRefusal(errorText(failure));
+      setRefusal(failure);
       throw failure;
     }
   });
@@ -676,7 +664,7 @@ function ModelRow({ model, harness, disabled, setEnabled, saveMetadata, links, f
       {saveMetadata && model.configured ? <ModelValues model={model} configured={model.configured} disabled={disabled} onSave={saveMetadata} />
         : <SettingBlock>{facts}</SettingBlock>}
     </FoldRow>
-    {refusal && links?.(refusal)}
+    {Boolean(refusal) && links?.(refusal)}
   </>;
   return <div className="pf-settings-model-row" data-enabled={model.enabled !== false}>
     <details>
@@ -693,7 +681,7 @@ function ModelRow({ model, harness, disabled, setEnabled, saveMetadata, links, f
       </div>
     </details>
     {toggle && <div className="pf-settings-model-toggle">{enable}</div>}
-    {refusal && links?.(refusal)}
+    {Boolean(refusal) && links?.(refusal)}
   </div>;
 }
 

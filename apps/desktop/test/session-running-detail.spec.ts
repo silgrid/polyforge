@@ -9,7 +9,7 @@ import { runningButton, runningCount, runningList, star } from './running-popove
 const key = (n: number) => `00000000-0000-4000-8000-${String(300 + n).padStart(12, '0')}`;
 const thread = (page: Page) => page.getByRole('region', { name: '会话历史' });
 const taskDrawer = (page: Page) => page.getByRole('dialog', { name: '后台任务详情' });
-const agentDrawer = (page: Page) => page.getByRole('dialog', { name: '子 agent 详情' });
+const agentDrawer = (page: Page) => page.getByRole('dialog', { name: '子代理详情' });
 const head = (drawer: Locator) => drawer.locator('.session-running-detail-head');
 const status = (drawer: Locator) => head(drawer).locator('.session-running-detail-status');
 const time = (drawer: Locator) => head(drawer).locator('.session-running-detail-time');
@@ -346,7 +346,7 @@ test('by mouse: a row\'s detail opens over the list, another row switches it, �
 test('by keyboard: rows open their details over the list, Esc closes the detail, then the list; the turn goes on', async ({ page, request }) => {
   await openRunning(page);
   for (const task of jobs(3)) await seed(request, task, { log: 'ok\n' });
-  const list = page.getByRole('list', { name: '运行中的子 agent 和任务' });
+  const list = page.getByRole('list', { name: '运行中的子代理和任务' });
   const row = (n: number) => list.getByRole('button', { name: new RegExp(`npm run job-${n}`) });
   const drawer = taskDrawer(page);
   await expect(runningButton(page)).toHaveText('后台 3');
@@ -927,7 +927,7 @@ test('the steer box takes text only for a running sub-agent the host marks steer
   const { steerable: _steerable, ...plain } = steerAgent;
   const drawer = await openSteerDrawer(page, request, plain);
   const box = drawer.getByRole('form', { name: '插话' });
-  await expect(box.getByPlaceholder('主机不能给这个子 agent 发消息。')).toBeDisabled();
+  await expect(box.getByPlaceholder('主机不能给这个子代理发消息。')).toBeDisabled();
   await expect(box.locator('p')).toHaveCount(0);
   await seed(request, steerAgent, { transcript: { subagentType: 'general-purpose', messages: [steerPrompt] } });
   await expect(box.getByLabel('插话内容')).toBeEnabled();
@@ -1064,7 +1064,7 @@ test('a Claude background sub-agent stays listed after its turn, its card says i
   await expect(panel.getByRole('region', { name: '任务' })).toContainText('Review the night build.');
   await expect(panel.getByRole('form', { name: '插话' }).getByLabel('插话内容')).toBeEnabled();
   await expect(panel.getByRole('form', { name: '插话' }).getByRole('button', { name: '发送', exact: true }))
-    .toHaveAttribute('title', '交给父会话，由它用 SendMessage 转给这个子 agent');
+    .toHaveAttribute('title', '交给父会话，由它用 SendMessage 转给这个子代理');
 
   const ended = agent('completed', { toolCount: 3, result: '复核完成：没有问题' });
   expect((await request.post('/__fixture/emit', { data: { id: 'seed-claude', event: ended,
@@ -1161,7 +1161,7 @@ test('a Claude sub-agent running in the foreground goes to the background first,
   expect((await relayed).postDataJSON()).toMatchObject({ type: 'prompt', streamingBehavior: 'steer',
     message: `请用 SendMessage 把下面这段话原样转给 subagent ${agentId}（长任务），不要做别的：\n先读 a.md` });
   await expect(sent.getByRole('status')).toHaveText('已排队');
-  await expect(box.getByRole('button', { name: '发送', exact: true })).toHaveAttribute('title', '交给父会话，由它用 SendMessage 转给这个子 agent');
+  await expect(box.getByRole('button', { name: '发送', exact: true })).toHaveAttribute('title', '交给父会话，由它用 SendMessage 转给这个子代理');
   let moves = 0;
   page.on('request', item => { if (item.url().endsWith('/detach')) moves++; });
   const next = page.waitForRequest(item => item.method() === 'POST' && JSON.stringify(item.postDataJSON() ?? {}).includes('再读 b.md'));

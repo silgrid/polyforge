@@ -87,8 +87,8 @@ function WorkspaceDetail({ props, index, workspace, target, refresh, navigate }:
     <TabPanel id="upkeep">
       <SettingsSection id="maintenance">
         <Maintenance props={props} workspace={workspace} />
-        {props.onDeregisterWorkspace && <SettingRow label="注销，目录保留" controlId="workspace-deregister">
-          <Button id="workspace-deregister" size="small" onClick={() => setRemoving(true)}>注销</Button>
+        {props.onDeregisterWorkspace && <SettingRow label="移除，目录保留" controlId="workspace-deregister">
+          <Button id="workspace-deregister" size="small" onClick={() => setRemoving(true)}>移除</Button>
         </SettingRow>}
       </SettingsSection>
     </TabPanel>
@@ -126,22 +126,22 @@ function WorkspaceProjects({ props, index, workspace, navigate }: {
       .map(({ name }) => {
         const taken = placeTaken(workspace, profile, name);
         return { value: JSON.stringify([profile, name]), disabled: !!taken,
-          label: `${name}（${cellLabel(index.cells, profile)}）${taken ? `，已有 ${cellLabel(index.cells, taken)} 的同名项目` : ''}` };
+          label: `${name}（${cellLabel(index.cells, profile)}）${taken ? `，已有 ${aihubName(index.cells, taken)} 的同名项目` : ''}` };
       }) : [];
   });
   const reading = open.some(({ profile }) => !read[profile]);
   const unread = open.filter(({ profile }) => read[profile] && !('candidates' in read[profile] && read[profile].candidates));
   const mine = workspace.bindings.flatMap(({ profile, projects }) => projects.map(project => ({ profile, project })));
-  if (!cells.length && !mine.length) return <SettingsCard><SettingRow label={<span className="pf-set-value">还没有可用的 AIHub</span>}>
+  if (!cells.length && !mine.length) return <SettingsCard><SettingRow label={<span className="pf-set-value">暂无可用的 AIHub</span>}>
     <Button size="small" onClick={() => navigate('cells', { section: 'add' })}>添加 AIHub</Button>
   </SettingRow></SettingsCard>;
   return <SettingsSection id="bindings">
     {mine.length ? <ScrollList tall><ul className="pf-set-list" aria-label="项目列表">
       {mine.map(({ profile, project }) => <BoundProject key={`${profile}/${project}`} hub={cellLabel(index.cells, profile)} profile={profile} project={project}
         onMove={props.onBindWorkspace && !placeProblem(index, profile) ? move : undefined} />)}
-    </ul></ScrollList> : <SettingRow label={<span className="pf-set-value">还没有项目</span>} />}
+    </ul></ScrollList> : <SettingRow label={<span className="pf-set-value">暂无项目</span>} />}
     {[...new Set([...cells.flatMap(cell => placeProblem(index, cell.profile) || []),
-      ...unread.map(({ profile }) => `读不到 ${aihubName(index.cells, profile)} 的项目。`)])]
+      ...unread.map(({ profile }) => `无法读取 ${aihubName(index.cells, profile)} 的项目。`)])]
       .map(text => <SettingBlock key={text}><p className="pf-settings-muted" role="note">{text}</p></SettingBlock>)}
     {props.onBindWorkspace && open.length > 0 && <div className="pf-set-row pf-workspace-take">
       <InlineSelect key={mine.length} layout="bare" label="放一个项目进来" value="" placeholder={reading ? '正在读取项目…' : free.length ? '放一个项目进来' : '没有空着的项目'} options={free}
@@ -197,20 +197,20 @@ function DeregisterWorkspace({ workspace, deregister, onClose, onRemoved }: {
 }) {
   const action = useSettingsAction();
   const closed = useClosed();
-  return <Dialog title="注销工作空间" size="small" onClose={onClose} onSubmit={() => void action.run(async () => {
+  return <Dialog title="移除工作空间" size="small" onClose={onClose} onSubmit={() => void action.run(async () => {
     try { await deregister(workspace.path); }
     catch (failure) {
       if (!closed.current) throw failure;
-      toast(`注销工作空间 ${workspace.name}：${errorText(failure)}`, { tone: 'error' });
+      toast(`移除工作空间 ${workspace.name}：${errorText(failure)}`, { tone: 'error' });
       return;
     }
-    toast(`已注销工作空间 ${workspace.name}，文件保留。`);
+    toast(`已移除工作空间 ${workspace.name}，文件保留。`);
     if (!closed.current) onRemoved();
   })} footer={<>
     <Button onClick={onClose}>取消</Button>
-    <Button kind="primary" type="submit" disabled={action.pending}>{action.pending ? '正在注销…' : '注销'}</Button>
+    <Button kind="primary" type="submit" disabled={action.pending}>{action.pending ? '正在移除…' : '移除'}</Button>
   </>}>
-    <p>注销工作空间 <strong>{workspace.name}</strong>（<code>{workspace.path}</code>）？</p>
+    <p>移除工作空间 <strong>{workspace.name}</strong>（<code>{workspace.path}</code>）？</p>
     <p>移除登记和项目映射；目录和文件都保留，会话变为只读。定时任务和等额度的步骤会停。</p>
     {action.error && <p className="pf-settings-error" role="alert" style={{ whiteSpace: 'pre-line' }}>{action.error}</p>}
   </Dialog>;

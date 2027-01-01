@@ -102,7 +102,7 @@ test('手机上每个 AIHub 一个下拉：标签和每一行都点得准，不�
   await openPane(page, { ...hubWorld(), rows: hubRows(wide) }, [], wide);
   await toQueue(page);
   const cards = pane(page).getByRole('region', { name: '队列卡片' }), filter = filterOf(cards), tabs = await filter.getByRole('button').all();
-  await expect(filter.getByRole('button')).toHaveText(['全部 6', 'acme-engineering 5', 'lab 1', '内置 AIHub 0']);
+  await expect(filter.getByRole('button')).toHaveText(['全部 6', 'acme-engineering 5', 'lab 1', '内置 0']);
   for (const tab of tabs) await expectFinger(tab, { box: 30, reach: 38, font: '13px' });
   await expectTaps(tabs, 38);
   expect(new Set(await Promise.all(tabs.map(async tab => (await tab.boundingBox())!.y))).size).toBeLessThanOrEqual(2);
@@ -349,7 +349,7 @@ test('same-named projects fit @phone-390-only', async ({ page }) => {
   };
   const notice = page.locator('.work-notice');
   await openTwins(page);
-  await showTool(page, '票队列');
+  await showTool(page, '工单队列');
   const refs = pane(page).locator('.queue-card b');
   await expect(refs).toHaveText(['shop#12 · team', 'shop#12 · lab', 'legacy#1']);
   await whole(refs);
@@ -360,7 +360,7 @@ test('same-named projects fit @phone-390-only', async ({ page }) => {
   await whole(notice);
   await shot(page, 'twins-disabled');
   await showSession(page, /elsewhere/, '随便问问');
-  await tool(page, '票队列').click();
+  await tool(page, '工单队列').click();
   await page.getByRole('button', { name: 'shop#12', exact: true }).first().click();
   await expect(notice.getByRole('button')).toHaveText(['team', 'lab']);
   await whole(notice);

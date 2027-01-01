@@ -7,7 +7,7 @@ import { permissionView } from './permission-views.ts';
 
 export const follow = '跟随主机设置';
 export const lookNote = '不能改文件，可以运行命令；命令也能改文件，这个拦不住。';
-const look = { id: 'look', label: '只看', description: lookNote, access: { autonomy: 'full', files: 'read-only', network: 'open', confirm: [], deny: [] },
+const look = { id: 'look', label: '只读', description: lookNote, access: { autonomy: 'full', files: 'read-only', network: 'open', confirm: [], deny: [] },
   available: true, strengths: {} };
 const presets = (harness: 'pi' | 'claude', unavailable = {}) =>
   [look, ...permissionView({ harness, unavailable }).presets.filter(preset => preset.id !== 'look')];

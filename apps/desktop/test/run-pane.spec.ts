@@ -225,7 +225,7 @@ test('筛选：「全部」加每个 AIHub 一个下拉，按显示的名字排�
   await openWorld(page, hubWorld(), [], hubs);
   await toQueue(page);
   const cards = region(page), filter = filterOf(cards), acme = hubTab(cards, 'acme'), radios = filter.getByRole('radio');
-  await expect(filter.getByRole('button')).toHaveText(['全部 6', 'acme-engineering 5', 'lab 1', '内置 AIHub 0']);
+  await expect(filter.getByRole('button')).toHaveText(['全部 6', 'acme-engineering 5', 'lab 1', '内置 0']);
   await acme.click();
   await expect(filter.locator('label')).toHaveText(['全部项目5', 'billing1', 'docs-site1', 'infra0', 'mobile-gateway3']);
   await expect(filter.getByRole('radio', { checked: true })).toHaveCount(0);
@@ -234,11 +234,11 @@ test('筛选：「全部」加每个 AIHub 一个下拉，按显示的名字排�
   await radios.nth(1).click();
   await expect(radios).toHaveCount(0);
   await expect(refs(cards)).toHaveText(['billing#14 · acme-engineering']);
-  await expect(filter.getByRole('button')).toHaveText(['全部 6', 'acme-engineering · billing 1', 'lab 1', '内置 AIHub 0']);
+  await expect(filter.getByRole('button')).toHaveText(['全部 6', 'acme-engineering · billing 1', 'lab 1', '内置 0']);
   await expect(acme).toHaveAttribute('aria-pressed', 'true');
   await expect(acme).toHaveCSS('color', await acme.evaluate(node => getComputedStyle(node).borderTopColor));
   await toRunning(page);
-  await expect(filterOf(runCards(page)).getByRole('button')).toHaveText(['全部 3', 'acme-engineering · billing 1', 'lab 1', '内置 AIHub 0']);
+  await expect(filterOf(runCards(page)).getByRole('button')).toHaveText(['全部 3', 'acme-engineering · billing 1', 'lab 1', '内置 0']);
   await expect(runCards(page).locator('.run-card-sub')).toHaveText([/^billing#2 · acme-engineering /]);
   await toQueue(page);
   await acme.click();
@@ -269,11 +269,11 @@ test('the built-in AIHub goes by one name in the pane: a task, and what could no
   await openWorld(page, { ...world(), rows: hubRows(), cards: [task] }, [], hubs);
   await toRunning(page);
   await cardOf(page, '任务').click();
-  await expect(page.getByRole('dialog', { name: /^运行详情/ }).locator('.run-kv')).toContainText('AIHub内置 AIHub');
+  await expect(page.getByRole('dialog', { name: /^运行详情/ }).locator('.run-kv')).toContainText('AIHub内置');
   await page.route('**/api/polyforge/cards', route => route.fulfill({ json: { cards: [task], failures: [
     { profile: 'default', project: 'notes', reason: 'default·notes：没有回应' }, { profile: 'default', reason: '连不上' }, { profile: 'lab', reason: '连不上' }] } }));
   await pane(page).getByRole('button', { name: /^刷新/ }).click();
-  await expect(pane(page)).toContainText('内置 AIHub·notes：没有回应；内置 AIHub：连不上；lab：连不上');
+  await expect(pane(page)).toContainText('内置·notes：没有回应；内置：连不上；lab：连不上');
   await expect(pane(page)).not.toContainText('default');
 });
 
@@ -292,17 +292,17 @@ test('cards of same-named projects name their AIHub', async ({ page }) => {
   expect(runCardTexts).toEqual([
     expect.stringContaining('billing · acme'),
     expect.stringContaining('billing#1 · acme'),
-    expect.stringContaining('billing#2 · 内置 AIHub'),
+    expect.stringContaining('billing#2 · 内置'),
     expect.stringContaining('docs#3'),
-    expect.stringContaining('任务 · 内置 AIHub'),
+    expect.stringContaining('任务 · 内置'),
   ]);
   const title = pane(page).locator('.run-conv-ref');
   await cardOf(page, 'billing#2 ').click();
-  await expect(title).toHaveText('billing#2 · 内置 AIHub');
+  await expect(title).toHaveText('billing#2 · 内置');
   await cardOf(page, 'docs#3').click();
   await expect(title).toHaveText('docs#3');
   await toQueue(page);
-  await expect(refs(region(page))).toHaveText(['billing#11 · acme', 'billing#12 · 内置 AIHub', 'docs#13', 'infra#14 · acme', 'infra#14 · lab']);
+  await expect(refs(region(page))).toHaveText(['billing#11 · acme', 'billing#12 · 内置', 'docs#13', 'infra#14 · acme', 'infra#14 · lab']);
 });
 
 test('AIHub 下拉的键盘：方向键打开，焦点在选中的那项，回车选定；Esc 只关下拉，焦点回到标签', async ({ page }) => {
@@ -365,7 +365,7 @@ test('按 AIHub 筛选时的各句提示：没有在跑的票写 AIHub 名，设
   await pickProject(runCards(page), 'acme', 'infra');
   await expect(runCards(page).locator('.run-empty')).toHaveText('infra 没有在跑的');
   await pickProject(runCards(page), '内置', '全部项目');
-  await expect(runCards(page).locator('.run-empty')).toHaveText('内置 AIHub 没有在跑的');
+  await expect(runCards(page).locator('.run-empty')).toHaveText('内置 没有在跑的');
   const jump = async () => {
     await page.getByRole('button', { name: '工单入口', exact: true }).click();
     await page.getByRole('region', { name: '工单列表', exact: true }).getByRole('button', { name: /#3/ }).click();
@@ -395,11 +395,11 @@ test('筛着的项目不在了，回到「全部」', async ({ page }) => {
   await expect(refs(cards)).toHaveCount(6);
 });
 
-test('同名项目的提示里，内置的写「内置 AIHub」', async ({ page }) => {
+test('同名项目的提示里，内置的写「内置」', async ({ page }) => {
   const twins = [hubs[0]!, { name: 'default', projects: ['billing', 'notes'], builtin: 'unknown' }];
   const rows = hubRows(twins).map(row => row.cell === 'default' && row.project === 'billing' ? { ...row, unread: { reason: '设置读不出来' } } : row);
   await openWorld(page, { ...world(), rows }, [], twins);
-  await expect(runCards(page).locator('.run-unread')).toHaveText('billing · 内置 AIHub：设置读不出来。修好之前它的工单不会开跑。');
+  await expect(runCards(page).locator('.run-unread')).toHaveText('billing · 内置：设置读不出来。修好之前它的工单不会开跑。');
 });
 
 async function panelWidth(page: Page, width: number) {
@@ -534,7 +534,7 @@ test('「确认并开跑」连按只提交一次，成功后在排队中；被�
   await expect(queueCard(page, 'polyforge#633')).toContainText('正在开跑');
   await expect(section(page, '等你确认').getByRole('button', { name: /^polyforge#633/ })).toHaveCount(0);
   expect(await preps(page)).toEqual([submitted('wi_ask', { approve: true })]);
-  await expect(tool(page, '票队列').locator('.shell-tool-attention-count')).toHaveText('3');
+  await expect(tool(page, '工单队列').locator('.shell-tool-attention-count')).toHaveText('3');
   await queueCard(page, 'polyforge#612').getByRole('button', { name: '开跑 polyforge#612' }).click();
   await expect(queueCard(page, 'polyforge#612')).toContainText('正在开跑');
   expect(await preps(page)).toEqual([submitted('wi_ask', { approve: true }), submitted('wi_ready')]);
@@ -549,7 +549,7 @@ test('「确认并开跑」连按只提交一次，成功后在排队中；被�
 test('做完的票在「等你核对」：写明已经做完，没有「开跑」；红数算上它', async ({ page }) => {
   await openWorld(page, { ...queueWorld(), cards: queueCards().filter(card => card.wi === 'wi_check') });
   await expect(panelTitle(page, '票队列')).toBeVisible();
-  await expect(tool(page, '票队列').locator('.shell-tool-attention-count')).toHaveText('1');
+  await expect(tool(page, '工单队列').locator('.shell-tool-attention-count')).toHaveText('1');
   await expect(panelTitle(page, '票队列').getByLabel('1 张等你核对、等你确认或没跑起来')).toHaveText('1');
   const card = section(page, '等你核对').getByRole('listitem');
   await expect(card).toHaveCount(1);
@@ -570,7 +570,7 @@ test('「核对通过，关票」：连点只发一次，关掉后卡片消失',
   await expect(page.getByText('polyforge#654 已关工单')).toBeVisible();
   await expect(card).toHaveCount(0);
   await expect(section(page, '等你核对')).toHaveCount(0);
-  await expect(tool(page, '票队列').locator('.shell-tool-attention-count')).toHaveText('3');
+  await expect(tool(page, '工单队列').locator('.shell-tool-attention-count')).toHaveText('3');
   expect(await preps(page)).toEqual([{ ...submitted('wi_check'), action: 'close' }]);
 });
 
@@ -585,7 +585,7 @@ test('「核对通过，关票」：在工单页关掉，队列里的卡片和�
   });
   await openWorld(page, { ...queueWorld(), cards: [...queueCards(), second] });
   const detail = page.getByRole('region', { name: '工单详情', exact: true }), box = detail.getByRole('group', { name: '等你核对' });
-  const red = tool(page, '票队列').locator('.shell-tool-attention-count');
+  const red = tool(page, '工单队列').locator('.shell-tool-attention-count');
   await expect(red).toHaveText('5');
   await queueCard(page, 'polyforge#654').getByRole('button', { name: /^polyforge#654/ }).click();
   await expect(box).toBeVisible();
@@ -724,8 +724,8 @@ test('被拒的原因随票走：票后来变了，或者关掉面板，就不�
   await expect(card).toContainText('工作空间已停用');
   await expect(alert).toHaveCount(0);
   await refuse();
-  await tool(page, '票队列').click();
-  await tool(page, '票队列').click();
+  await tool(page, '工单队列').click();
+  await tool(page, '工单队列').click();
   await expect(card).toBeVisible();
   await expect(alert).toHaveCount(0);
   await page.route('**/api/polyforge/prep', route => route.fulfill({ status: 502, json: { error: '主机没有回应。' } }), { times: 1 });
@@ -877,9 +877,9 @@ test('顶栏的数字与面板一致：红数是「卡住了，等你」的行�
   ], cards: [], analyses: [] };
   await openPane(page, butler);
   await expect(tool(page).locator('.shell-tool-count')).toHaveText('1');
-  await expect(tool(page)).toHaveAccessibleDescription('1 个在跑，2 件卡住了，等你');
-  await expect(tool(page, '票队列')).toHaveAccessibleDescription('4 张等你核对、等你确认或没跑起来');
-  for (const [name, count] of [['在跑的工作流', '2'], ['票队列', '4']] as const) await expect(tool(page, name).locator('.shell-tool-attention-count')).toHaveText(count);
+  await expect(tool(page)).toHaveAccessibleDescription('1 个运行中，2 件卡住了，等你');
+  await expect(tool(page, '工单队列')).toHaveAccessibleDescription('4 张等你核对、等你确认或启动失败');
+  for (const [name, count] of [['运行中的工作流', '2'], ['工单队列', '4']] as const) await expect(tool(page, name).locator('.shell-tool-attention-count')).toHaveText(count);
   await expect(panelTitle(page, '在跑的工作流').locator('.side-tab-asks')).toHaveText('2');
   const waiting = pane(page).getByRole('region', { name: '卡住了，等你' });
   await expect(waiting.getByRole('heading')).toHaveText('卡住了，等你（2）');
@@ -905,7 +905,7 @@ test('面板关着时也订阅三类事件，其余变化每 60 秒定时重读�
   await signIn(page);
   if (await tool(page).getAttribute('aria-expanded') === 'true') await tool(page).click();
   await expect(page.getByRole('complementary', { name: '在跑的工作流', exact: true })).toBeHidden();
-  await expect(tool(page, '票队列').locator('.shell-tool-attention-count')).toHaveText('1');
+  await expect(tool(page, '工单队列').locator('.shell-tool-attention-count')).toHaveText('1');
   await expect(tool(page).locator('.shell-tool-count')).toHaveCount(0);
   const initial = reads;
   phase = 'running';
@@ -927,7 +927,7 @@ test('面板关着时也订阅三类事件，其余变化每 60 秒定时重读�
     await page.request.post('/__fixture/broadcast', { data: { channel: name, event: { epoch: 'e', seq: reads + index + 1 } } });
   }
   await expect.poll(() => reads).toBeGreaterThan(before);
-  await expect(tool(page, '票队列').locator('.shell-tool-attention-count')).toHaveText('1');
+  await expect(tool(page, '工单队列').locator('.shell-tool-attention-count')).toHaveText('1');
 });
 
 

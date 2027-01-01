@@ -90,7 +90,7 @@ export const resourcesCopy = {
     invalid: '主机的应答不是资源数据',
   } satisfies Record<ReadFailure, string>,
   cpu: 'CPU', memory: '内存', network: '网络', networkContainer: '网络（只算主机自己）', disk: '磁盘',
-  io: '读写', ioSub: '整台机器合计', unreadable: '读不到',
+  io: '读写', ioSub: '整台机器合计', unreadable: '读取失败',
   used: '已用', reclaimable: '可回收', free: '空闲',
   receive: '接收', send: '发送', read: '读取', write: '写入',
 } as const;

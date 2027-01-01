@@ -21,18 +21,18 @@ export function useSessionOpening(open: ((workspace: string, draft: string) => v
       found = workspaceIndex(await hostJson('/api/workspaces')).workspaces
         .filter(row => !row.disabled && row.bindings.some(binding => binding.profile === profile && binding.projects.includes(project)));
     } catch (error) {
-      if (!gone()) setState({ note: `无法读取这台主机的工作空间：${errorText(error)}` });
+      if (!gone()) setState({ note: `无法读取此主机的工作空间：${errorText(error)}` });
       return;
     }
     if (gone()) return;
-    if (!found.length) setState({ note: `项目 ${project} 还没有绑定到这台主机的工作空间，请先在「设置 › 工作空间」里绑定，再${label}。` });
+    if (!found.length) setState({ note: `项目 ${project} 尚未绑定到此主机的工作空间，请先在「设置 › 工作空间」里绑定，再${label}。` });
     else if (found.length === 1) openAt(found[0].path);
     else setState({ choices: found, project });
   }
   const notes = <>
     {state.note && <p className="session-opening-note" role="alert">{state.note}</p>}
     {state.choices && <div className="session-opening-choices" role="group" aria-label="选择在哪个工作空间开会话">
-      <p>项目 {state.project} 绑定在这台主机的多个工作空间，选一个开会话：</p>
+      <p>项目 {state.project} 绑定在此主机的多个工作空间，选一个开会话：</p>
       {state.choices.map(row => <Button key={row.path} size="small" title={row.path} onClick={() => openAt(row.path)}>{row.name}</Button>)}
     </div>}
   </>;

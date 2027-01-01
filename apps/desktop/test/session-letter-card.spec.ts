@@ -115,7 +115,7 @@ test('a letter in the history of a read-only session goes into the new one\'s gi
   await post(request, '/__fixture/reset', { workspaces: { list: [], deleted: [{ path: '/fixture/work', name: 'work' }] } });
   await said(request, fieldText);
   await signIn(page);
-  const gone = rail(page).getByRole('region', { name: '已注销的工作空间' });
+  const gone = rail(page).getByRole('region', { name: '已移除的工作空间' });
   await gone.getByRole('button', { name: /^Pi 历史/ }).click();
   await expect(card(thread(pane(page)))).toHaveText(fieldTitle);
   await pane(page).getByRole('button', { name: '另起新会话继续', exact: true }).click();
