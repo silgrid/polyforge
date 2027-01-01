@@ -2,9 +2,9 @@ import type { HubEngine } from '@polyforge/hub/host';
 import type { TokenRegistry } from '@polyforge/identity';
 import { errorText } from '@polyforge/kernel';
 import type { ProjectSettings } from '@polyforge/settings';
-import { butlerHandbookPreface, butlerSession, type Snapshot, type workflow } from '@polyforge/workflow/host';
+import { butlerHandbookPreface, butlerSession, type workflow } from '@polyforge/workflow/host';
 import { ticketAddressBook } from '../addressbook.ts';
-import { butlerParts, readTicketHandbook, type Guard, type TicketButlerOptions } from '../index.ts';
+import { butlerParts, readTicketHandbook, type Guard, type Snapshot, type TicketButlerOptions } from '../index.ts';
 import { butlerPick } from './butler-pick.ts';
 import type { StationWiring } from './connect.ts';
 

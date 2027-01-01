@@ -21,7 +21,7 @@ export function stage(t: TestContext, home = 'runs') {
 }
 
 export type World = ReturnType<typeof stage>;
-export function engine(on: World, more: Partial<Pick<RunParts, 'heads' | 'prepare' | 'program'>> & Pick<RunOptions, 'memberFailed'> & { jobs?: Slots; copy?: Copy; expire?(): Promise<void> } = {}) {
+export function engine(on: World, more: Partial<Pick<RunParts, 'heads' | 'prepare' | 'program' | 'place' | 'label'>> & Pick<RunOptions, 'memberFailed'> & { jobs?: Slots; copy?: Copy; expire?(): Promise<void> } = {}) {
   const { jobs = new Slots({ job: 1, task: 1, heavy: 1 }), memberFailed, copy, expire, ...given } = more;
   const host = fakeHost(on), { bus, turns, note } = host;
   const guard: Guard = new Guard({ root: on.root, hub, bus, slots: jobs, stepTimeoutMs: 3_600_000,
