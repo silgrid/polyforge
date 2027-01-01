@@ -15,7 +15,7 @@ import { PfError } from '@polyforge/kernel';
 import { readConfig, saveHandoverSettings } from '@polyforge/settings/host';
 import { createPiAdapter, type Adapter } from '@polyforge/session/host';
 import { workflow } from '@polyforge/workflow/host';
-import { projectDrivers, ticketStarts } from '@polyforge/execution';
+import { butlerHandbookParts, projectDrivers, ticketStarts } from '@polyforge/execution';
 import { stationServices } from '../../src/services.ts';
 import { createStation } from '../../src/station.ts';
 import { eventually } from '../../../../test/fixtures/teardown.ts';
@@ -133,7 +133,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
   for (const wi of extra?.submitted ?? []) starts.submit(wi, { project: 'demo', slug: '', at: new Date().toISOString() });
   const parked: string[] = [];
   const projects = projectDrivers(c, station, guard, tokens, root,
-    workflow({ factory: root, custom: join(root, 'custom-workflows') }).handbook, settings,
+    workflow({ factory: root, custom: join(root, 'custom-workflows'), handbookParts: butlerHandbookParts }).handbook, settings,
     { starts, taking: () => false, park: async (run, why) => { parked.push(`${run.wi} ${why}`); } });
   guard.onChange(event => projects.syncTicket(event));
   station.hubs.set('local', { root, guard, projects, claims: { sessionID: () => undefined }, machine: 'here', projectOf: () => 'demo' } as never);

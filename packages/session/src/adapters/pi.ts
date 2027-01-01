@@ -14,7 +14,7 @@ import { noteStepProcesses } from '../runtime/proc/procinfo_darwin.ts';
 import { classifyExitFacts } from '../exit-cause.ts';
 import { launchEnvironment, piDispatch } from '../driver.ts';
 import { CallProgress } from './call-progress.ts';
-import { compactionNotice, DeliveryRefused, markTurn, markUsageReady, turnErrorNotice } from './types.ts';
+import { compactionNotice, DeliveryRefused, markTurn, markUsageReady, settledEvent, turnErrorNotice, turnTruncatedNotice } from './types.ts';
 import type { Adapter, ImageAttachment, Runtime, RuntimeInput } from './types.ts';
 import { readPi } from '@polyforge/settings/host';
 import { bundledPiExtensions, createPiExtensions, piAgentWorktree, piBackgroundAgent, piBackgroundTask, piCallAgent, piExtensionHandshake, piQuestions } from '../pi-extensions.ts';
@@ -34,7 +34,8 @@ import { sessionMarker } from '@polyforge/contract/host';
 type RecordValue = Record<string, unknown>;
 type Command = 'get_state' | 'set_model' | 'set_thinking_level' | 'get_available_thinking_levels' |
   'prompt' | 'steer' | 'follow_up' | 'clear_queue' | 'abort' | 'get_commands' | 'get_session_stats' | 'compact';
-type Turn = { admission?: Promise<void>; accepted: boolean; settled?: { aborted: boolean }; cancelRequested: boolean; compact?: boolean; token?: string; usage?: Promise<void> };
+type Turn = { admission?: Promise<void>; accepted: boolean; settled?: { aborted: boolean; truncated: boolean }; cancelRequested: boolean;
+  compact?: boolean; token?: string; usage?: Promise<void> };
 type Dialog = { expiresAt?: number; timer?: NodeJS.Timeout };
 
 const executable = () => {
@@ -49,8 +50,12 @@ const childEnv = () => {
 const nativeTools = ['read', 'bash', 'grep', 'find', 'ls', 'edit', 'write', 'ask_question'];
 const piMissing = '需要已安装的 Pi 1.x（不低于 1.4.0）。';
 const bundledExtensions = createPiExtensions({ root: fileURLToPath(new URL('../pi-extensions/', import.meta.url)) });
-const nativeArgs = (extensions?: PiExtensionLaunch, builtins: readonly string[] = nativeTools, rules: string = SESSION_RULES, mcp = false) => [
-  '--tools', [...builtins, ...(extensions?.tools ?? []), ...(mcp ? ['codemode'] : [])].join(','), '--append-system-prompt', rules, ...(extensions?.args ?? [])];
+const nativeArgs = (
+  extensions?: PiExtensionLaunch, builtins: readonly string[] = nativeTools, rules: string = SESSION_RULES, mcp = false,
+) => [
+  '--tools', [...builtins, ...(extensions?.tools ?? []), ...(mcp ? ['codemode'] : [])].join(','),
+  '--append-system-prompt', rules, ...(extensions?.args ?? []),
+];
 const bundledPolicy = fileURLToPath(new URL('../pi-extensions/policy/index.ts', import.meta.url));
 type PolicyLaunch = { extension: string; text: string; builtins: readonly string[] };
 const rpcLineLimit = 32 * 1024 * 1024;
@@ -104,7 +109,8 @@ class PiRuntime implements Runtime {
     if (typeof index !== 'number' || !Number.isInteger(index) || index < 0) return;
     if (update.type === 'toolcall_start') {
       const { toolName, id } = update;
-      return typeof toolName === 'string' && toolName ? this.calls.start(index, toolName, typeof id === 'string' && id ? id : undefined) : undefined;
+      if (typeof toolName !== 'string' || !toolName) return undefined;
+      return this.calls.start(index, toolName, typeof id === 'string' && id ? id : undefined);
     }
     if (update.type === 'toolcall_delta') return typeof update.delta === 'string' ? this.calls.delta(index, update.delta) : undefined;
     if (update.type === 'toolcall_end') return this.calls.end(index);
@@ -129,6 +135,7 @@ class PiRuntime implements Runtime {
   private nativeToken?: string;
   private stop?: Promise<void>;
   private assistantError?: string;
+  private assistantTruncated = false;
   private retries = 0;
   private observed: RuntimeOptions = {};
   private readonly policy?: PolicyLaunch;
@@ -264,6 +271,7 @@ class PiRuntime implements Runtime {
     this.turn = turn;
     this.nativeToken = undefined;
     this.assistantError = undefined;
+    this.assistantTruncated = false;
     const compact = images?.length ? null : /^\/compact(?:\s+([\s\S]*))?$/.exec(text.trim());
     if (compact) {
       // Pi's RPC reads no `/compact` prompt: the command is its TUI's.
@@ -280,7 +288,7 @@ class PiRuntime implements Runtime {
       // Applied in wire order, even when a later event is in the same chunk.
       const disposition = record(response.data)?.disposition;
       if (!this.running && (turn.settled || disposition === 'handled')) {
-        this.finishPrompt(turn, turn.settled?.aborted ?? turn.cancelRequested);
+        this.finishPrompt(turn, turn.settled?.aborted ?? turn.cancelRequested, turn.settled?.truncated ?? false);
       } else if (disposition === 'started') {
         this.running = true;
       }
@@ -397,6 +405,27 @@ class PiRuntime implements Runtime {
     if (event.type !== 'response') this.receive(event);
   }
 
+  private settleTurn(turn: Turn | undefined, aborted: boolean): boolean {
+    this.running = false;
+    this.observed.busy = false;
+    this.toolInputs.clear();
+    const error = this.assistantError;
+    const truncated = !aborted && !error && this.assistantTruncated;
+    const { retries } = this;
+    this.assistantError = undefined;
+    this.assistantTruncated = false;
+    this.retries = 0;
+    if (turn) turn.settled = { aborted, truncated };
+    for (const id of this.dialogs.keys()) this.closeDialog(id);
+    if (error && !aborted) {
+      this.input.onEvent({ type: 'message_end', message: turnErrorNotice(error, retries) });
+      this.input.onEvent({ type: 'prompt_error', errorMessage: error, recorded: true });
+    } else if (truncated) {
+      this.input.onEvent({ type: 'message_end', message: turnTruncatedNotice() });
+    }
+    return truncated;
+  }
+
   private receive(event: RecordValue) {
     if (event.type === 'extension_ui_request') {
       if (piExtensionHandshake(event)) {
@@ -442,12 +471,14 @@ class PiRuntime implements Runtime {
       return;
     }
     const turn = this.turn;
+    let truncated = false;
     if (event.type === 'entry_appended') this.backgroundEntry(event.entry);
     if (event.type === 'agent_start') {
       this.running = true;
       if (turn) turn.settled = undefined;
       else this.nativeToken ??= randomUUID();
       this.assistantError = undefined;
+      this.assistantTruncated = false;
     } else if (event.type === 'message_end') {
       const message = record(event.message);
       if (message?.role === 'assistant') {
@@ -458,31 +489,21 @@ class PiRuntime implements Runtime {
         }
         this.assistantError = message.stopReason === 'error' && typeof message.errorMessage === 'string'
           ? message.errorMessage.slice(0, 2000) : undefined;
+        this.assistantTruncated = message.stopReason === 'length';
       }
     } else if (event.type === 'auto_retry_start') {
       this.retries = Number(event.attempt) || 0;
     } else if (event.type === 'auto_retry_end' && event.success === true) {
       this.retries = 0;
     } else if (event.type === 'agent_settled') {
-      this.running = false;
-      this.observed.busy = false;
-      this.toolInputs.clear();
-      const aborted = event.aborted === true;
-      const error = this.assistantError;
-      const { retries } = this;
-      this.assistantError = undefined;
-      this.retries = 0;
-      if (turn) turn.settled = { aborted };
-      for (const id of this.dialogs.keys()) this.closeDialog(id);
-      if (error && !aborted) {
-        this.input.onEvent({ type: 'message_end', message: turnErrorNotice(error, retries) });
-        this.input.onEvent({ type: 'prompt_error', errorMessage: error, recorded: true });
-      }
+      truncated = this.settleTurn(turn, event.aborted === true);
     } else if (event.type === 'compaction_end' && !this.running) {
       // A compaction ends without an agent round: an options read it made busy must not stick until the next one.
       this.observed.busy = false;
     }
-    if (event.type === 'message_start' && record(event.message)?.role === 'assistant') for (const frame of this.calls.clear()) this.input.onEvent(frame);
+    if (event.type === 'message_start' && record(event.message)?.role === 'assistant') {
+      for (const frame of this.calls.clear()) this.input.onEvent(frame);
+    }
     if (event.type === 'agent_settled') this.calls.clear();
     // Cleared before session is told: its end callback may open the next request at once.
     const completed = event.type === 'agent_settled' && turn?.accepted ? turn : undefined;
@@ -490,7 +511,9 @@ class PiRuntime implements Runtime {
     const token = completed?.token ?? turn?.token ?? this.nativeToken;
     if (event.type === 'agent_settled') this.nativeToken = undefined;
     const usage = event.type === 'agent_settled' ? this.refreshUsage(token) : undefined;
-    const out = event.type === 'agent_end' ? { type: 'agent_end' } : event.type === 'message_update' ? this.callUpdate(event)
+    const out = event.type === 'agent_end' ? { type: 'agent_end' }
+      : event.type === 'agent_settled' && truncated ? { ...event, truncated: true }
+      : event.type === 'message_update' ? this.callUpdate(event)
       : projectMessageEvent(event, this.save);
     if (out && !unread(event)) {
       let emitted = event.type === 'agent_settled' || (event.type === 'agent_start' && !turn) ? markTurn(out, token) : out;
@@ -500,7 +523,7 @@ class PiRuntime implements Runtime {
     if (event.type === 'compaction_end' && event.aborted !== true && record(event.result)) {
       this.input.onEvent({ type: 'message_end', message: compactionNotice() });
     }
-    if (completed) this.promptDone(completed, event.aborted === true);
+    if (completed) this.promptDone(completed, event.aborted === true, truncated);
     if (event.type === 'compaction_end') {
       const refreshed = this.refreshUsage(token);
       if (turn?.compact) turn.usage = refreshed;
@@ -549,17 +572,17 @@ class PiRuntime implements Runtime {
     }, () => undefined).then(() => undefined, () => undefined);
   }
 
-  private promptDone(turn: Turn, aborted = false) {
-    let event: RecordValue = markTurn({ type: 'prompt_done', ...(aborted ? { aborted: true } : {}) }, turn.token);
+  private promptDone(turn: Turn, aborted = false, truncated = false) {
+    let event: RecordValue = settledEvent('prompt_done', { ...(aborted ? { aborted: true } : {}), truncated }, turn.token);
     if (turn.usage) event = markUsageReady(event, turn.usage);
     this.input.onEvent(event);
   }
 
-  private finishPrompt(turn: Turn, aborted = false) {
+  private finishPrompt(turn: Turn, aborted = false, truncated = false) {
     if (this.turn !== turn) return;
     this.turn = undefined;
     for (const id of this.dialogs.keys()) this.closeDialog(id);
-    this.promptDone(turn, aborted);
+    this.promptDone(turn, aborted, truncated);
   }
 
   private openDialog(event: RecordValue) {

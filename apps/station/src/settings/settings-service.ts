@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
-import { hubNamePattern, LANE_AGENT_FILE, object as record, nameProviders, readCandidate, type Catalog } from '@polyforge/contract';
+import { hubNamePattern, LANE_AGENT_FILE, object as record, nameProviders, readCandidate, TICKET_LANE_FIELDS, type Catalog } from '@polyforge/contract';
 import { failureReport, PfRefusal, pfStatus, readFailure, settled, type Pf } from '@polyforge/contract/host';
 import { engineTextPrefix } from '@polyforge/execution';
 import { cellSettings, cellsAddIssue, cellsFrom, configUnavailable, hubs } from '@polyforge/hub';
@@ -221,7 +221,7 @@ export function createSettingsService({ pf, cwd, state, selectPi, catalogClaude,
         const roots = await ready(() => pf.local('workflows', { cwd }, cli => cli.laneRoots(), { timeoutMs: readTimeoutMs }));
         if (!roots) return;
         const ws = spaces.resolve(cwd);
-        const { lanes } = workflow(roots);
+        const { lanes } = workflow({ ...roots, fields: TICKET_LANE_FIELDS });
         const installed = await Promise.all((await lanes.list()).filter(({ error }) => !error).map(async ({ name }) => {
           const { header, files } = await lanes.read(name);
           return { name, header, agent: parseAgent(files[LANE_AGENT_FILE]) };

@@ -32,6 +32,7 @@ export function acpContentText(content: unknown): string {
 export interface AcpPromptResult {
   ok: boolean;
   stopReason: string;
+  truncated?: boolean;
   error?: string;
 }
 
@@ -41,6 +42,7 @@ export function acpPromptResult(response: AcpResponse): AcpPromptResult {
   const stopReason = str(response.result.stopReason);
   if (!stopReason) return { ok: false, stopReason: '', error: 'ACP session/prompt returned no stopReason' };
   if (stopReason === 'end_turn' || stopReason === 'cancelled') return { ok: true, stopReason };
+  if (stopReason === 'max_tokens') return { ok: true, stopReason, truncated: true };
   return { ok: false, stopReason, error: `ACP stopReason=${stopReason}` };
 }
 

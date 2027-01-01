@@ -65,3 +65,18 @@ test('a turn that background work woke shows its error beside the wake\'s line, 
   await expect(wakeLine(page)).toHaveAccessibleName(/^过程详情：\s*后台任务已完成$/);
   await expect.poll(() => order(page)).toEqual(['user', 'head', 'say:回复 1', 'wake', 'notice']);
 });
+
+test('a turn truncated at the output limit shows the truncation notice on the session page', async ({ page }, info) => {
+  await routeHistory(page, 'seed-pi', () => [
+    ['u', { role: 'user', content: '按方案实现并写入改动说明' }],
+    ['a', { role: 'assistant', model: 'glm-5.3', provider: 'zai', content: [{ type: 'thinking', thinking: '先逐条梳理改动范围与边界条件，再核对现有协议实现……' }] }],
+    ['e', { role: 'notice', source: 'error', content: [{ type: 'text', text: '没做完：输出到上限被截断。说一声「继续」就接着做。' }] }],
+  ]);
+  await open(page, /^Pi 历史/);
+  const row = errorRow(page);
+  await expect(row).toHaveCount(1);
+  await expect(row).toBeVisible();
+  await expect(row.locator('.session-notice-title')).toHaveText('模型错误：没做完：输出到上限被截断。说一声「继续」就接着做。');
+  await expect(row.locator('.session-notice-toggle')).toBeDisabled();
+  await page.screenshot({ path: info.outputPath('truncated-turn.png') });
+});
