@@ -16,7 +16,7 @@ import {
 } from '@polyforge/contract';
 import { failure } from '@polyforge/kernel';
 import { persistSavedJson, readSavedJson, type AgentSessionState } from './agent-delivery.ts';
-import { liaisonAgent } from './agents.ts';
+import { liaisonAgent } from './liaison-agent.ts';
 import { validId } from './store.ts';
 import { classifyFailureReason } from './turn-record.ts';
 
@@ -34,7 +34,6 @@ export type ListenerFlight = {
   listenerId: string;
   agentId: string;
   onDuty: boolean;
-  created: boolean;
   sessionId?: string;
   consumed: boolean;
   hasTool: boolean;
@@ -49,7 +48,6 @@ export type ListenerFailureInput = {
   listener: AgentListener;
   sessionId?: string;
   sendId: string;
-  deleteEmpty: boolean;
   error: string;
   overrideNextRetryAt?: number;
 };
@@ -128,7 +126,7 @@ export type ListenerHooks = {
     workspace: string;
     project?: string;
     event: string;
-  }): Promise<{ sessionId: string; onDuty: boolean; created?: boolean }>;
+  }): Promise<{ sessionId: string; onDuty: boolean }>;
   admitEvent(
     sessionId: string,
     text: string,
@@ -288,7 +286,9 @@ export function createListenerStore(
     }
 
     const data = load();
-    const prevById = new Map((data[id]?.listeners ?? []).map(row => [row.id, row]));
+    const prevListeners = data[id]?.listeners ?? [];
+    const prevByTopic = new Map(prevListeners.map(row => [row.topic, row.id]));
+    const prevIds = new Set(prevListeners.map(row => row.id));
     const otherIds = new Set(
       Object.entries(data)
         .filter(([agentId]) => agentId !== id)
@@ -296,12 +296,19 @@ export function createListenerStore(
     );
     if (parsed.some(row => otherIds.has(row.id))) throw failure(400, '监听编号重复了。');
 
-    const usedIds = new Set([...otherIds, ...parsed.map(row => row.id)]);
+    const usedIds = new Set(otherIds);
     const nextListeners = parsed.map(row => {
-      const prev = prevById.get(row.id);
-      if (!prev || prev.topic === row.topic) return row;
+      const keptId = prevByTopic.get(row.topic);
+      if (keptId) {
+        usedIds.add(keptId);
+        return { ...row, id: keptId };
+      }
+      if (!usedIds.has(row.id) && !prevIds.has(row.id)) {
+        usedIds.add(row.id);
+        return row;
+      }
       let fresh = randomUUID();
-      while (usedIds.has(fresh)) fresh = randomUUID();
+      while (usedIds.has(fresh) || prevIds.has(fresh)) fresh = randomUUID();
       usedIds.add(fresh);
       return { ...row, id: fresh };
     });

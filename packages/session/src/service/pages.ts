@@ -25,7 +25,7 @@ import { handover } from './handover.ts';
 import { lines, modelChain, modelName, same, type Choice, type Place } from './model-chain.ts';
 import { mayBePublic, type Sharing } from './sharing.ts';
 import { createStarted } from './started.ts';
-import { createAgentTriggers, sessionTriggers } from './listeners.ts';
+import { cloneSessionForModel, createAgentTriggers, sessionTriggers } from './listeners.ts';
 import { requireWorkflowHostSession, type Principal, type Ref, type SessionOptions, type Turns } from './turns.ts';
 
 export function createPages(options: SessionOptions, store: SessionStore,
@@ -189,12 +189,8 @@ export function createPages(options: SessionOptions, store: SessionStore,
     account: harness => options.adapters[harness]?.account?.().key,
     refusal: ({ harness }, session) => unfit(harness, session),
     fit,
-    start({ cwd, access, agent, public: shared, startedBy, timer, event, title, pinnedAt, turnWord }, { harness, requested }) {
-      const origin = sessionTriggers({ timer, event });
-      const next = store.create(harness, cwd, { requested, access, agent, public: shared ?? false, startedBy, ...origin });
-      store.update(next, { title, pinnedAt, turnWord });
-      return next;
-    },
+    start: (old, choice) => cloneSessionForModel(store, old, choice),
+    onDone: (session, doing) => triggers.api.consumedBy(session.id, doing),
     passOn: (from, to, more) => options.onTakeOver?.(from, to, more), byItself: ({ id }) => onDuty().has(id), pressAll, moved: async from => options.onHandover?.(from), over: async (id, why) => options.onNoModelLeft?.(id, why) });
   const skippedNote = (session: Session) => `${lines(chain.places.get(session.id)!.tried)}\n这次用备用：${modelName(session)}。`;
 

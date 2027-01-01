@@ -1,5 +1,10 @@
+import { isEventSendId, readLetter } from '@polyforge/contract';
 import { liaisonAgent } from './liaison-agent.ts';
 import type { Session } from './store.ts';
+
+export function eventTurn(turn?: { sendId?: string }, session?: { doing?: string }): boolean {
+  return isEventSendId(turn?.sendId) || (session?.doing !== undefined && readLetter(session.doing)?.source === 'event');
+}
 
 export function switchRefusal({ kind, dispatch, startedBy }: Session): string | undefined {
   if (kind === 'butler' || dispatch) return '它用哪个 Harness 写在工作流里，这里不能换。';

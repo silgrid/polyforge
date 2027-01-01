@@ -21,6 +21,10 @@ function setupDir(t: TestContext) {
   const workspace = join(root, 'workspace');
   mkdirSync(state, { recursive: true });
   mkdirSync(workspace, { recursive: true });
+  writeFileSync(join(state, 'agents.json'), JSON.stringify({
+    builtin: { migrated: { retiredBuiltins: true } },
+    own: [{ id: 'review', name: '代审', note: '', prompt: '收到就处理。' }],
+  }, null, 2));
   writeFileSync(join(state, 'agent-listeners.json'), JSON.stringify({
     review: {
       on: true,

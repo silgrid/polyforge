@@ -553,3 +553,180 @@ test('dedup across 10 sends, day 31, and day 60 to day 91 opens only one session
   await delay(50);
   assert.equal(openedSessions, 1);
 });
+
+test('go-on continuation after interrupted authorized event revokes authorization when it finishes', T, async t => {
+  const { w, runPf, saveListeners } = await listenerWorld(t);
+  const agent = await w.makeAgent({ name: '公开续跑', prompt: '干活。', models: [{ harness: 'claude' }], public: true });
+  await saveListeners(agent, true, [{
+    id: 'l-goon',
+    topic: 'goon.auth',
+    workspace: w.root,
+    text: '处理事件',
+    allowDispatch: true,
+  }]);
+
+  w.services.events.send({ topic: 'goon.auth', id: 'g-1', title: 'GoOn Event' });
+  await w.eventually(() => assert.equal(w.live.length, 1));
+  const sess = w.live[0]!;
+  const host = w.services.sessions.hosts.get(sess.id)!;
+  await host.close();
+  w.services.sessions.hosts.delete(sess.id);
+  assert.equal(w.row(sess.id).inFlight, true);
+  assert.equal(w.row(sess.id).turnWord, 'own');
+
+  w.services.sessions.hostFor(w.row(sess.id));
+  w.services.mailbox.accept({
+    id: `go-on:${crypto.randomUUID()}`,
+    from: 'user:owner@localhost',
+    to: `session:${sess.id}`,
+    text: '主机刚重启过，接着做。',
+    at: new Date().toISOString(),
+    source: 'system',
+  });
+  await w.services.mailbox.recover();
+  await w.eventually(() => assert.ok(w.latest(sess.id).prompts.at(-1)?.includes('主机刚重启过')));
+  const duringGoOn = await w.start(sess.id, '--agent', 'review', '--text', '续跑中派活');
+  assert.match(w.latest(duringGoOn).prompts[0]!, /task=yes/);
+  w.latest(sess.id).settle();
+
+  w.latest(sess.id).turn();
+  const afterGoOn = await w.start(sess.id, '--agent', 'review', '--text', '续跑后定时派活');
+  assert.doesNotMatch(w.latest(afterGoOn).prompts[0]!, /task=yes/);
+  const evAfter = await runPf(sess.id, ['event', 'send', '--topic', 'goon.sub', '--id', 'sub-1', '--title', 'After']);
+  assert.notEqual(evAfter.code, 0);
+  w.latest(sess.id).settle();
+});
+
+test('on-duty backup model completing a quota-failed event marks it consumed and cancels retry', T, async t => {
+  const { w, saveListeners } = await listenerWorld(t);
+  const ops = await w.makeAgent({
+    name: '值守双模',
+    prompt: '值守。',
+    models: [{ harness: 'claude', model: { id: 'big' } }, { harness: 'pi', model: { provider: 'z', id: 'glm' } }],
+  });
+  await w.services.sessions.agents.change(owner, { action: 'change', id: ops, change: { onDuty: true } });
+  await saveListeners(ops, true, [{ id: 'l-backup', topic: 'backup.q', workspace: w.root, text: '处理告警' }]);
+
+  const sent = w.services.events.send({ topic: 'backup.q', id: 'bk-1', title: 'Quota Failover' });
+  await w.eventually(() => assert.equal(w.live.length, 1));
+  const primary = w.live[0]!;
+  primary.raw({ type: 'prompt_error', errorMessage: 'usage limit reached', resetsAt: Date.now() + 60_000 });
+  primary.settle();
+
+  await w.eventually(() => assert.equal(w.live.length, 2));
+  const backup = w.live[1]!;
+  backup.say('备用模型做完了');
+  backup.settle();
+
+  await w.eventually(() => assert.equal(w.services.events.get(sent.eventId!)!.deliveries[0]!.status, 'consumed'));
+  assert.equal(w.services.events.get(sent.eventId!)!.deliveries[0]!.nextRetryAt, undefined);
+
+  await w.services.sessions.drainListeners(Date.now() + 120_000);
+  await delay(50);
+  assert.equal(backup.prompts.length, 1);
+});
+
+test('recovered empty event session is deleted on signin failure while former duty session is kept', T, async t => {
+  let clock = Date.parse('2027-01-01T00:00:00Z');
+  const w = await switchWorld(t);
+  const state = join(w.root, 'state-empty-del');
+  let failSignin = false;
+  const adapter = {
+    available: async () => true,
+    async start({ onEvent, onExit }: Parameters<import('@polyforge/session/host').Adapter['start']>[0]) {
+      return {
+        async prompt(text: string) {
+          onEvent({ type: 'agent_start' });
+          onEvent({ type: 'message_end', message: { role: 'user', content: [{ type: 'text', text }] } });
+          if (failSignin) {
+            onEvent({ type: 'prompt_error', errorMessage: 'Invalid API key · Please run /login' });
+          } else {
+            onEvent({ type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text: 'ok' }] } });
+          }
+          onEvent({ type: 'agent_settled' });
+        },
+        async deliver() {},
+        async abort() {},
+        close() { setImmediate(() => onExit()); },
+      };
+    },
+  };
+  const { stationServices } = await import('../../src/services.ts');
+  const boot1 = stationServices({
+    state,
+    workspace: w.root,
+    adapters: { pi: adapter, claude: adapter },
+    listeners: { options: { now: () => clock, checkIntervalMs: 60_000 } },
+  });
+  const { saveAgent } = await import('../../../../test/fixtures/agents.ts');
+  const normalId = await saveAgent(input => boot1.sessions.agents.change(owner, input), {
+    name: '普通恢复',
+    prompt: '干活。',
+    models: [{ harness: 'claude' }],
+  });
+  await boot1.sessions.agents.change(owner, {
+    action: 'listeners',
+    id: normalId,
+    on: true,
+    listeners: [{ id: 'l-rec', topic: 'rec.empty', workspace: w.root, text: '执行' }],
+  });
+  const emptySess = boot1.sessions.store.create('claude', w.root, {
+    agent: { id: normalId, name: '普通恢复', prompt: '干活。' },
+    event: 'l-rec',
+  });
+
+  const dutyId = await saveAgent(input => boot1.sessions.agents.change(owner, input), {
+    name: '曾值守',
+    prompt: '值守。',
+    models: [{ harness: 'claude' }],
+    onDuty: true,
+  });
+  const { sessionId: dutySessId } = await boot1.sessions.ensure(owner, { agent: dutyId, cwd: w.root });
+  boot1.sessions.hostFor(boot1.sessions.store.sessions.get(dutySessId)!);
+  await boot1.sessions.deliver(owner, { id: dutySessId, text: '历史对话' });
+  await w.eventually(() => assert.equal(boot1.sessions.store.turns(dutySessId).length, 1));
+  await boot1.sessions.agents.change(owner, {
+    action: 'listeners',
+    id: dutyId,
+    on: true,
+    listeners: [{ id: 'l-exduty', topic: 'exduty.ev', workspace: w.root, text: '值守活' }],
+  });
+  await boot1.sessions.agents.change(owner, { action: 'change', id: dutyId, change: { onDuty: false } });
+  boot1.sessions.stopTimers();
+  await boot1.automations.stop();
+  await boot1.mailbox.close();
+
+  const preStore = createEventStore(state, {
+    now: () => clock,
+    listenersFor: topic => topic === 'rec.empty'
+      ? [{ listenerId: 'l-rec', agentId: normalId }]
+      : topic === 'exduty.ev'
+        ? [{ listenerId: 'l-exduty', agentId: dutyId }]
+        : [],
+  });
+  const recEv = preStore.send({ topic: 'rec.empty', id: 'rec-1', title: 'Recover Empty' });
+  preStore.assignSession(recEv.eventId!, 'l-rec', emptySess.id, clock);
+  const dutyEv = preStore.send({ topic: 'exduty.ev', id: 'ex-1', title: 'Ex Duty' });
+  preStore.assignSession(dutyEv.eventId!, 'l-exduty', dutySessId, clock);
+
+  failSignin = true;
+  const boot2 = stationServices({
+    state,
+    workspace: w.root,
+    adapters: { pi: adapter, claude: adapter },
+    listeners: { options: { now: () => clock, checkIntervalMs: 60_000 } },
+  });
+  t.after(async () => {
+    boot2.sessions.stopTimers();
+    await boot2.automations.stop();
+    await boot2.mailbox.close();
+  });
+  await boot2.sessions.drainListeners(clock);
+  await w.eventually(() => {
+    assert.equal(boot2.events.get(recEv.eventId!)!.deliveries[0]!.attempts, 1);
+    assert.equal(boot2.events.get(dutyEv.eventId!)!.deliveries[0]!.attempts, 1);
+  });
+  assert.equal(boot2.sessions.store.sessions.has(emptySess.id), false);
+  assert.equal(boot2.sessions.store.sessions.has(dutySessId), true);
+  assert.ok(boot2.sessions.store.turns(dutySessId).length >= 1);
+});

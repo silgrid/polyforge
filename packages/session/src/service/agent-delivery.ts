@@ -40,7 +40,7 @@ export function createAgentDeliveryHooks({
     project?: string;
     timer?: string;
     event?: string;
-  }): Promise<{ sessionId: string; onDuty: boolean; created: boolean }> {
+  }): Promise<{ sessionId: string; onDuty: boolean }> {
     if (registry && (!registry.of(input.workspace) || registry.deletedAt(input.workspace))) {
       throw refused(409, '工作空间已注销');
     }
@@ -54,9 +54,7 @@ export function createAgentDeliveryHooks({
       { agent: input.agent, cwd: input.workspace, ...(bound && { project: bound }) },
       opener,
     );
-    const duty = 'onDuty' in opened && opened.onDuty === true;
-    const existing = 'existing' in opened && opened.existing === true;
-    return { sessionId: opened.sessionId, onDuty: duty, created: !duty && !existing };
+    return { sessionId: opened.sessionId, onDuty: 'onDuty' in opened && opened.onDuty === true };
   }
 
   function admitDuty(sessionId: string, text: string, sendId: string, wake: boolean): DutyAdmission {

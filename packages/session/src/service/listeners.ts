@@ -1,9 +1,27 @@
 import type { TurnWord } from '@polyforge/contract';
 import { createAgentListeners } from '../agent-listeners.ts';
-import type { Session } from '../store.ts';
+import type { Harness, Session, SessionStore } from '../store.ts';
 import { createAgentDeliveryHooks, type AgentDeliveryDeps } from './agent-delivery.ts';
 import type { createCommand } from './command.ts';
 import { createTimers } from './timers.ts';
+
+export function cloneSessionForModel(
+  store: SessionStore,
+  old: Session,
+  choice: { harness: Harness; requested?: Session['requested'] },
+): Session {
+  const { cwd, access, agent, public: shared, startedBy, title, pinnedAt, turnWord } = old;
+  const next = store.create(choice.harness, cwd, {
+    requested: choice.requested,
+    access,
+    agent,
+    public: shared ?? false,
+    startedBy,
+    ...sessionTriggers(old),
+  });
+  store.update(next, { title, pinnedAt, turnWord });
+  return next;
+}
 
 export type TurnsHandovers = {
   quiet(id: string, well?: boolean): void;
@@ -77,6 +95,7 @@ export function createAgentTriggers(deps: AgentDeliveryDeps & { command: ReturnT
       startListeners: agentListeners.start,
       stopListeners: agentListeners.stop,
       drainListeners: agentListeners.drain,
+      consumedBy: agentListeners.consumedBy,
       retryEventDelivery: agentListeners.retry,
       listenerWordOf: agentListeners.wordOf,
     },

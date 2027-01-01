@@ -488,21 +488,17 @@ test('deferred on-duty deliveries and paused due retries do not spin the event l
   await eventually(() => assert.equal(events.pendingFor('l-ops').length, 0));
 });
 
-test('former duty session is never deleted on signin failure after onDuty is turned off', async t => {
-  const state = mkdtempSync(join(tmpdir(), 'agent-listeners-duty-keep-'));
+test('pre-work failure passes sessionId and sendId to deleteSession even for recovered pre-assigned sessions', async t => {
+  const state = mkdtempSync(join(tmpdir(), 'agent-listeners-del-check-'));
   t.after(() => rmSync(state, { recursive: true, force: true }));
   let clock = Date.parse('2027-01-01T00:00:00Z');
   const events = memoryEventStore(() => clock);
-  let onDuty = true;
-  let busy = true;
-  let wake: (() => void) | undefined;
-  const deleted: string[] = [];
+  const deleted: Array<{ id: string; sendId?: string }> = [];
 
   const listeners = createAgentListeners(state, {
-    agent: id => id === 'ops' ? { name: '值班', onDuty } : undefined,
-    async open() { return { sessionId: 'duty-hist', onDuty, created: false }; },
+    agent: id => id === 'review' ? { name: '代审' } : undefined,
+    async open() { return { sessionId: 'evt-sess', onDuty: false }; },
     admitEvent(_sid, _text, _sendId, onEvent) {
-      if (busy) return { outcome: 'deferred' };
       const done = Promise.withResolvers<void>();
       queueMicrotask(() => {
         onEvent?.({ type: 'prompt_error', errorMessage: 'Invalid API key · Please run /login' });
@@ -510,26 +506,22 @@ test('former duty session is never deleted on signin failure after onDuty is tur
       });
       return { outcome: 'accepted', submitted: Promise.resolve(), done: done.promise };
     },
-    onAvailable(_sid, fn) {
-      wake = fn;
-      return () => { if (wake === fn) wake = undefined; };
-    },
+    onAvailable: () => () => {},
     echoed: () => false,
     sessionState: id => ({ id, exists: true }),
     busyEventSessions: () => [],
-    async deleteSession(id) { deleted.push(id); },
+    async deleteSession(id, sendId) { deleted.push({ id, sendId }); },
   }, { events, now: () => clock, checkIntervalMs: 60_000, retryDelaysMs: [60_000] });
   t.after(() => listeners.stop());
 
-  listeners.save('ops', true, [{ id: 'l-ops', topic: 'ops.keep', workspace: '/w', text: '处理' }]);
-  const sent = events.send({ topic: 'ops.keep', id: 'k1', title: 'Keep Duty' });
-  await eventually(() => assert.equal(events.get(sent.eventId)!.deliveries[0]!.sessionId, 'duty-hist'));
-
-  onDuty = false;
-  busy = false;
-  wake?.();
+  listeners.save('review', true, [{ id: 'l-rec', topic: 'rec.ev', workspace: '/w', text: '处理' }]);
+  const sent = events.send({ topic: 'rec.ev', id: 'k1', title: 'Recover' });
+  events.assignSession(sent.eventId, 'l-rec', 'evt-sess', clock);
+  await listeners.drain(clock);
   await eventually(() => assert.equal(events.get(sent.eventId)!.deliveries[0]!.attempts, 1));
-  assert.deepEqual(deleted, []);
+  assert.equal(deleted.length, 1);
+  assert.equal(deleted[0]!.id, 'evt-sess');
+  assert.match(deleted[0]!.sendId ?? '', /^event:l-rec:/);
 });
 
 test('on-duty retry uses a fresh per-attempt sendId so earlier failed echo never marks it consumed', async t => {
@@ -543,7 +535,7 @@ test('on-duty retry uses a fresh per-attempt sendId so earlier failed echo never
 
   const listeners = createAgentListeners(state, {
     agent: id => id === 'ops' ? { name: '值班', onDuty: true } : undefined,
-    async open() { return { sessionId: 'duty-1', onDuty: true, created: false }; },
+    async open() { return { sessionId: 'duty-1', onDuty: true }; },
     admitEvent(_sid, _text, sendId, onEvent) {
       seenSendIds.push(sendId);
       echoedSendIds.add(sendId);
@@ -589,7 +581,7 @@ test('on-duty quota wait pauses subsequent events and resumes all in order after
 
   const listeners = createAgentListeners(state, {
     agent: id => id === 'ops' ? { name: '值班', onDuty: true } : undefined,
-    async open() { return { sessionId: 'duty-q', onDuty: true, created: false }; },
+    async open() { return { sessionId: 'duty-q', onDuty: true }; },
     admitEvent(_sid, text, _sendId, onEvent) {
       const m = /"id":"([^"]+)"/.exec(text);
       const id = m?.[1] ?? 'unknown';
@@ -656,7 +648,7 @@ test('200 backlogged due retries blocked by pause, deletion, or concurrency cap 
     async open() {
       const sid = `s-${++seq}`;
       busySessions.push(sid);
-      return { sessionId: sid, onDuty: false, created: true };
+      return { sessionId: sid, onDuty: false };
     },
     admitEvent() {
       const done = Promise.withResolvers<void>();
@@ -695,17 +687,68 @@ test('200 backlogged due retries blocked by pause, deletion, or concurrency cap 
   assert.equal(scanCount, 1, `expected single scan for 200 backlogged events, got ${scanCount}`);
 });
 
-test('changing a listener topic assigns a new id and voids queued events of the old topic', async t => {
+test('reusing a watchSession callback after enabling onDuty still clears duty wait and drains', async t => {
+  const state = mkdtempSync(join(tmpdir(), 'agent-listeners-watch-duty-'));
+  t.after(() => rmSync(state, { recursive: true, force: true }));
+  let clock = Date.parse('2027-01-01T00:00:00Z');
+  const events = memoryEventStore(() => clock);
+  let onDuty = false;
+  let busy = true;
+  let wake: (() => void) | undefined;
+  const completed: string[] = [];
+
+  const listeners = createAgentListeners(state, {
+    agent: id => id === 'ops' ? { name: '值班', onDuty } : undefined,
+    async open() { return { sessionId: 's-shared', onDuty }; },
+    admitEvent(_sid, text, _sendId, onEvent) {
+      if (busy) return { outcome: 'deferred' };
+      const done = Promise.withResolvers<void>();
+      queueMicrotask(() => {
+        completed.push(text);
+        onEvent?.({ type: 'tool_execution_start', toolCallId: 't1' });
+        done.resolve();
+      });
+      return { outcome: 'accepted', submitted: Promise.resolve(), done: done.promise };
+    },
+    onAvailable(_sid, fn) {
+      wake = fn;
+      return () => { if (wake === fn) wake = undefined; };
+    },
+    echoed: () => false,
+    sessionState: id => ({ id, exists: true }),
+    busyEventSessions: () => (busy ? ['s-shared'] : []),
+    async deleteSession() {},
+  }, { events, now: () => clock, checkIntervalMs: 60_000, maxConcurrent: 1 });
+  t.after(() => listeners.stop());
+
+  listeners.save('ops', true, [{ id: 'l-ops', topic: 'ops.watch', workspace: '/w', text: '处理' }]);
+  const ev = events.send({ topic: 'ops.watch', id: 'w1', title: 'W1' });
+  await eventually(() => assert.ok(wake, 'concurrency cap must register waiter on s-shared'));
+
+  onDuty = true;
+  await listeners.drain(clock);
+  await eventually(() => assert.equal(events.get(ev.eventId)!.deliveries[0]!.sessionId, 's-shared'));
+
+  busy = false;
+  wake!();
+  await new Promise(resolve => setTimeout(resolve, 60));
+  assert.equal(events.get(ev.eventId)!.deliveries[0]!.status, 'consumed');
+  assert.equal(completed.length, 1);
+});
+
+test('changing a listener topic assigns a new id, voids old events, and stays idempotent on retried save', async t => {
   const state = mkdtempSync(join(tmpdir(), 'agent-listeners-topic-change-'));
   t.after(() => rmSync(state, { recursive: true, force: true }));
   let clock = Date.parse('2027-01-01T00:00:00Z');
   const events = memoryEventStore(() => clock);
   const delivered: string[] = [];
+  let allowAdmit = true;
 
   const listeners = createAgentListeners(state, {
     agent: id => id === 'review' ? { name: '代审' } : undefined,
-    async open() { return { sessionId: `s-${delivered.length + 1}`, onDuty: false, created: true }; },
+    async open() { return { sessionId: `s-${delivered.length + 1}`, onDuty: false }; },
     admitEvent(_sid, text, _sendId, onEvent) {
+      if (!allowAdmit) return { outcome: 'deferred' };
       delivered.push(text);
       const done = Promise.withResolvers<void>();
       queueMicrotask(() => {
@@ -727,7 +770,8 @@ test('changing a listener topic assigns a new id and voids queued events of the 
   listeners.save('review', true, [{ id: 'l-1', topic: 'topic.b', workspace: '/w', text: '新指令 B', allowDispatch: true }]);
   const saved = listeners.view().review!.listeners;
   assert.equal(saved.length, 1);
-  assert.notEqual(saved[0]!.id, 'l-1');
+  const newId = saved[0]!.id;
+  assert.notEqual(newId, 'l-1');
   assert.equal(saved[0]!.topic, 'topic.b');
 
   await listeners.drain(clock);
@@ -735,7 +779,13 @@ test('changing a listener topic assigns a new id and voids queued events of the 
   assert.equal(delivered.length, 0);
   assert.equal(events.get(oldEvent.eventId)!.deliveries[0]!.status, 'pending');
 
+  allowAdmit = false;
   const newEvent = events.send({ topic: 'topic.b', id: 'new-1', title: 'New B' });
+  listeners.save('review', true, [{ id: 'l-1', topic: 'topic.b', workspace: '/w', text: '新指令 B', allowDispatch: true }]);
+  assert.equal(listeners.view().review!.listeners[0]!.id, newId);
+
+  allowAdmit = true;
+  await listeners.drain(clock);
   await eventually(() => assert.equal(events.get(newEvent.eventId)!.deliveries[0]!.status, 'consumed'));
   assert.equal(delivered.length, 1);
   assert.match(delivered[0]!, /新指令 B/);

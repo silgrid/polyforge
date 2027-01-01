@@ -1,6 +1,8 @@
 import {
   eventLetterText,
   eventSendId,
+  parseEventSendId,
+  readLetter,
   type AgentListener,
   type AutomationEvent,
   type EventDelivery,
@@ -51,7 +53,7 @@ export function createAgentListeners(
   const events = options.events;
   const store = createListenerStore(state, hooks, events);
   const inFlight = new Map<string, ListenerFlight>();
-  const waiters = new Map<string, () => void>();
+  const waiters = new Map<string, { off: () => void; dutyAgents: Set<string> }>();
   const waitingDutyAgents = new Set<string>();
   let retryTimer: NodeJS.Timeout | undefined;
   let retryTimerAt: number | undefined;
@@ -70,18 +72,24 @@ export function createAgentListeners(
   }
 
   function watchSession(sessionId: string, dutyAgentId?: string): void {
+    if (loop.isStopped()) return;
     if (dutyAgentId) waitingDutyAgents.add(dutyAgentId);
-    if (waiters.has(sessionId) || loop.isStopped()) return;
-    const unsub = hooks.onAvailable(sessionId, () => {
-      const off = waiters.get(sessionId);
-      if (off) {
+    const existing = waiters.get(sessionId);
+    if (existing) {
+      if (dutyAgentId) existing.dutyAgents.add(dutyAgentId);
+      return;
+    }
+    const entry = { off: () => {}, dutyAgents: new Set<string>(dutyAgentId ? [dutyAgentId] : []) };
+    waiters.set(sessionId, entry);
+    entry.off = hooks.onAvailable(sessionId, () => {
+      const current = waiters.get(sessionId);
+      if (current) {
         waiters.delete(sessionId);
-        off();
+        current.off();
+        for (const agentId of current.dutyAgents) waitingDutyAgents.delete(agentId);
       }
-      if (dutyAgentId) waitingDutyAgents.delete(dutyAgentId);
       scheduleDrain();
     });
-    waiters.set(sessionId, unsub);
   }
 
   function resetRetryTimer(now: number, targetAt: number | undefined): void {
@@ -115,8 +123,8 @@ export function createAgentListeners(
   }
 
   async function recordPreWorkFailure(input: ListenerFailureInput): Promise<boolean> {
-    const { event, delivery, listener, sessionId, sendId, deleteEmpty, error, overrideNextRetryAt } = input;
-    if (deleteEmpty && sessionId) {
+    const { event, delivery, listener, sessionId, sendId, error, overrideNextRetryAt } = input;
+    if (sessionId) {
       await hooks.deleteSession(sessionId, sendId).catch(logError);
     }
     if (!events || loop.isStopped()) return false;
@@ -165,7 +173,7 @@ export function createAgentListeners(
     delivery: EventDelivery,
     listener: AgentListener,
     sendId: string,
-  ): Promise<{ sessionId: string; onDuty: boolean; created: boolean } | 'consumed' | undefined> {
+  ): Promise<{ sessionId: string; onDuty: boolean } | 'consumed' | undefined> {
     if (delivery.sessionId) {
       const state = hooks.sessionState(delivery.sessionId);
       if (hooks.echoed(delivery.sessionId, sendId)) {
@@ -177,7 +185,7 @@ export function createAgentListeners(
         if (state.id !== delivery.sessionId) {
           events!.assignSession(event.eventId, listener.id, state.id, nowOf());
         }
-        return { sessionId: state.id, onDuty: hooks.agent(delivery.agentId)?.onDuty === true, created: false };
+        return { sessionId: state.id, onDuty: hooks.agent(delivery.agentId)?.onDuty === true };
       }
     }
     const opened = await hooks.open({
@@ -189,8 +197,7 @@ export function createAgentListeners(
     if (loop.isStopped()) return undefined;
     events!.assignSession(event.eventId, listener.id, opened.sessionId, nowOf());
     hooks.onChange?.();
-    const created = opened.created !== undefined ? opened.created : !opened.onDuty;
-    return { sessionId: opened.sessionId, onDuty: opened.onDuty, created };
+    return { sessionId: opened.sessionId, onDuty: opened.onDuty };
   }
 
   function handleTurnEvent(flight: ListenerFlight, row: Record<string, unknown>): void {
@@ -233,7 +240,6 @@ export function createAgentListeners(
           listener,
           sessionId,
           sendId,
-          deleteEmpty: flight.created,
           error,
           overrideNextRetryAt,
         });
@@ -265,7 +271,6 @@ export function createAgentListeners(
 
       flight.sessionId = target.sessionId;
       flight.onDuty = target.onDuty;
-      flight.created = target.created;
 
       if (hooks.echoed(target.sessionId, sendId)) {
         events!.markConsumed(event.eventId, listener.id, { sessionId: target.sessionId, at: nowOf() });
@@ -289,7 +294,6 @@ export function createAgentListeners(
           listener,
           sessionId: target.sessionId,
           sendId,
-          deleteEmpty: flight.created,
           error: admitted.detail,
         });
         return;
@@ -305,7 +309,6 @@ export function createAgentListeners(
           listener,
           sessionId: flight.sessionId,
           sendId,
-          deleteEmpty: flight.created,
           error: reasonOf(error),
         });
       }
@@ -387,7 +390,6 @@ export function createAgentListeners(
         listenerId: delivery.listenerId,
         agentId: delivery.agentId,
         onDuty,
-        created: false,
         sessionId: delivery.sessionId,
         consumed: false,
         hasTool: false,
@@ -428,6 +430,20 @@ export function createAgentListeners(
     return 'ok';
   }
 
+  function consumedBy(sessionId: string, doing?: string): boolean {
+    if (!events || !doing) return false;
+    const letter = readLetter(doing);
+    if (letter?.source !== 'event') return false;
+    const parsed = parseEventSendId(letter.id);
+    if (!parsed) return false;
+    if (!events.markConsumed(parsed.eventId, parsed.listenerId, { sessionId, at: nowOf() })) return false;
+    const flight = inFlight.get(listenerFlightKey(parsed.eventId, parsed.listenerId));
+    if (flight) flight.consumed = true;
+    hooks.onChange?.();
+    scheduleDrain();
+    return true;
+  }
+
   if (events) {
     events.setListenersFor(store.listenersFor);
     unsubLive = events.onLiveEvent(() => scheduleDrain());
@@ -448,7 +464,7 @@ export function createAgentListeners(
     retryTimerAt = undefined;
     unsubLive?.();
     unsubLive = undefined;
-    for (const off of waiters.values()) off();
+    for (const entry of waiters.values()) entry.off();
     waiters.clear();
     waitingDutyAgents.clear();
     for (const flight of inFlight.values()) flight.unsubscribe?.();
@@ -462,6 +478,7 @@ export function createAgentListeners(
     listenersFor: store.listenersFor,
     wordOf: store.wordOf,
     drain,
+    consumedBy,
     retry,
     start: loop.start,
     stop,
