@@ -235,6 +235,7 @@ export function createAgentDrafts<Principal>({ state, agents, store, start, arch
   }
 
   async function change(principal: Principal, input: Record<string, unknown>): Promise<AgentsReply> {
+    agents.ensureMigrated();
     const { action, id } = input;
     if (action === 'draft') {
       const opened = open(id);
@@ -257,6 +258,7 @@ export function createAgentDrafts<Principal>({ state, agents, store, start, arch
   }
 
   function place(input: Record<string, unknown>): { id: string; name: string } {
+    agents.ensureMigrated();
     const settings = parseSettings(String(input.agent));
     const { name } = agentFields.name(settings.name);
     return { id: create({ id: randomUUID(), ...settings, ...agentFields.prompt(input.prompt) }), name };
@@ -264,6 +266,9 @@ export function createAgentDrafts<Principal>({ state, agents, store, start, arch
 
   return {
     read, versions: agents.versions, shares: agents.shares, change, place,
-    ensure: async (principal: Principal, id: unknown) => await draftChats.ensure(principal, id),
+    ensure: async (principal: Principal, id: unknown) => {
+      agents.ensureMigrated();
+      return await draftChats.ensure(principal, id);
+    },
   };
 }

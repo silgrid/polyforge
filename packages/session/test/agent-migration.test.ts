@@ -1,6 +1,7 @@
 // carries: packages/session/src/agents.ts, packages/session/src/agent-retire.ts, packages/session/src/agent-drafts.ts, packages/session/src/service/pages.ts
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import fs, { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
@@ -492,4 +493,98 @@ test('callable from an older agents.json accepts only boolean true and treats al
   assert.equal(byId('debug').callable, undefined);
   assert.equal(byId('docs').callable, true);
   assert.equal(byId('bad-own').callable, undefined);
+});
+
+test('when final migration write fails after drafts and chats moved, reading or operating drafts retries migration and refuses without deleting anything', async t => {
+  const { state, file, open } = setup(t);
+  writeFileSync(file, `${JSON.stringify(oldHostAgentsFile(), null, 2)}\n`);
+
+  const reviewOldDir = join(state, 'builtin-drafts', 'review');
+  mkdirSync(reviewOldDir, { recursive: true });
+  writeFileSync(join(reviewOldDir, 'prompt.md'), '未保存的审查草稿');
+  writeFileSync(join(reviewOldDir, 'agent.json'), JSON.stringify({ name: '代码审查', note: '我改过的审查说明' }));
+  writeFileSync(join(reviewOldDir, 'base.json'), JSON.stringify({ id: 'review', name: '代码审查', note: '我改过的审查说明', prompt: '我改过的审查提示词', version: '20261228.1' }));
+
+  const seedStore = new SessionStore(state);
+  const chat = seedStore.create('pi', reviewOldDir, {
+    agent: { id: authoring.id, name: authoring.name, prompt: authoring.prompt },
+    public: false,
+  });
+
+  const realRename = fs.renameSync;
+  let blockAgentsWrite = true;
+  const mocked = t.mock.method(fs, 'renameSync', (from: fs.PathLike, to: fs.PathLike) => {
+    if (blockAgentsWrite && String(to) === file) throw new Error('EIO: agents.json write failed');
+    return realRename(from, to);
+  });
+  syncBuiltinESMExports();
+  t.after(() => {
+    mocked.mock.restore();
+    syncBuiltinESMExports();
+  });
+
+  const host = open();
+  assert.equal(existsSync(join(state, 'agent-drafts', 'review', 'prompt.md')), true);
+  assert.equal(host.store.sessions.get(chat.id)?.cwd, join(state, 'agent-drafts', 'review'));
+  assert.equal(JSON.parse(readFileSync(file, 'utf8')).builtin.migrated?.retiredBuiltins, undefined);
+
+  assert.throws(() => host.agents.read(), { httpStatus: 503, message: /无法保存智能体/ });
+  await assert.rejects(
+    host.agents.change(user, { action: 'draft-drop', id: 'review' }),
+    { httpStatus: 503, message: /无法保存智能体/ },
+  );
+  await assert.rejects(
+    host.ensure(user, { type: 'ensure_session', draft: 'review' }),
+    { httpStatus: 503, message: /无法保存智能体/ },
+  );
+  assert.equal(existsSync(join(state, 'agent-drafts', 'review', 'prompt.md')), true);
+  assert.equal(host.store.sessions.has(chat.id), true);
+
+  blockAgentsWrite = false;
+  const reply = host.agents.read();
+  const draft = reply.drafts.find(item => item.id === 'review')!;
+  assert.equal(draft.fresh, undefined);
+  assert.equal(draft.prompt, '未保存的审查草稿');
+  assert.equal(JSON.parse(readFileSync(file, 'utf8')).builtin.migrated?.retiredBuiltins, true);
+});
+
+test('retrying migration on the next day after draft copy succeeded resyncs base.json version so saving does not report conflict', async t => {
+  const { state, file, open } = setup(t, '2027-01-01T23:55:00');
+  writeFileSync(file, `${JSON.stringify(oldHostAgentsFile(), null, 2)}\n`);
+
+  const coderOldDir = join(state, 'builtin-drafts', 'coder');
+  mkdirSync(coderOldDir, { recursive: true });
+  writeFileSync(join(coderOldDir, 'prompt.md'), '跨日草稿改过的写代码提示词');
+  writeFileSync(join(coderOldDir, 'agent.json'), JSON.stringify({ name: '写代码', note: '官方写代码说明', callable: true, models: [{ harness: 'codex' }], public: false }));
+  writeFileSync(join(coderOldDir, 'base.json'), JSON.stringify({ id: 'coder', name: '写代码', note: '官方写代码说明', prompt: '官方写代码提示词', callable: true, models: [{ harness: 'codex' }], public: false }));
+
+  const realRename = fs.renameSync;
+  let blockAgentsWrite = true;
+  const mocked = t.mock.method(fs, 'renameSync', (from: fs.PathLike, to: fs.PathLike) => {
+    if (blockAgentsWrite && String(to) === file) throw new Error('EIO: power lost before agents.json rename');
+    return realRename(from, to);
+  });
+  syncBuiltinESMExports();
+  t.after(() => {
+    mocked.mock.restore();
+    syncBuiltinESMExports();
+  });
+
+  open();
+  const copiedBase = JSON.parse(readFileSync(join(state, 'agent-drafts', 'coder', 'base.json'), 'utf8'));
+  assert.equal(copiedBase.version, '20270101.1');
+  assert.equal(JSON.parse(readFileSync(file, 'utf8')).builtin.migrated?.retiredBuiltins, undefined);
+
+  blockAgentsWrite = false;
+  t.mock.timers.setTime(new Date('2027-01-02T09:00:00').getTime());
+  const host = open();
+
+  const coder = host.agents.read().agents.find(agent => agent.id === 'coder')!;
+  const draft = host.agents.read().drafts.find(item => item.id === 'coder')!;
+  assert.equal(coder.version, '20270102.1');
+  assert.equal(draft.moved, undefined);
+  assert.equal(JSON.parse(readFileSync(join(state, 'agent-drafts', 'coder', 'base.json'), 'utf8')).version, '20270102.1');
+
+  await host.agents.change(user, { action: 'draft-save', id: 'coder' });
+  assert.equal(host.agents.read().agents.find(agent => agent.id === 'coder')?.prompt, '跨日草稿改过的写代码提示词');
 });

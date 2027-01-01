@@ -201,6 +201,21 @@ function readBase(basePath: string): Record<string, unknown> | undefined {
   catch { return undefined; }
 }
 
+function syncBaseVersion(
+  dir: string,
+  agent: AgentText,
+  version: string | undefined,
+  writeAtomic: (path: string, text: string) => void,
+): void {
+  if (!version) return;
+  const basePath = join(dir, 'base.json');
+  const base = readBase(basePath);
+  const matches = base && typeof base.prompt === 'string' && typeof base.note === 'string';
+  if (matches && base.version !== version && sameText(base as AgentText, agent)) {
+    writeAtomic(basePath, `${JSON.stringify({ ...base, version }, null, 2)}\n`);
+  }
+}
+
 export function copyRetiredDraft(
   state: string,
   id: string,
@@ -211,20 +226,16 @@ export function copyRetiredDraft(
   const src = join(state, 'builtin-drafts', id);
   const ownRoot = join(state, 'agent-drafts');
   const dst = join(ownRoot, id);
-  if (!existsSync(src) || existsSync(dst)) return;
+  if (!existsSync(src)) return;
+  if (existsSync(dst)) {
+    syncBaseVersion(dst, agent, version, writeAtomic);
+    return;
+  }
   mkdirSync(ownRoot, { recursive: true, mode: 0o700 });
   const tmp = join(ownRoot, `.retire-${id}.tmp`);
   rmSync(tmp, { recursive: true, force: true });
   cpSync(src, tmp, { recursive: true });
-  if (version) {
-    const basePath = join(tmp, 'base.json');
-    const base = readBase(basePath);
-    const matches = base && base.version === undefined
-      && typeof base.prompt === 'string' && typeof base.note === 'string';
-    if (matches && sameText(base as AgentText, agent)) {
-      writeAtomic(basePath, `${JSON.stringify({ ...base, version }, null, 2)}\n`);
-    }
-  }
+  syncBaseVersion(tmp, agent, version, writeAtomic);
   renameSync(tmp, dst);
 }
 

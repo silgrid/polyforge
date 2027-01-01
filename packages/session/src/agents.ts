@@ -293,12 +293,14 @@ export function createAgents(
     }
   }
 
-  function loadForWrite(): Saved {
+  function ensureMigrated(markFresh = false): Saved {
     const { raw, saved } = readRaw();
     if (saved.migrated?.retiredBuiltins) return hydrate(saved);
-    if (raw === undefined) return hydrate({ ...saved, migrated: { retiredBuiltins: true } });
+    if (raw === undefined) return hydrate(markFresh ? { ...saved, migrated: { retiredBuiltins: true } } : saved);
     return migrate(raw, saved);
   }
+
+  const loadForWrite = (): Saved => ensureMigrated(true);
 
   function shown(row: Pick<Agent, 'id' | 'name' | 'fixed' | 'origin'> & Settings, text: AgentText, kept: Versions<AgentText>, builtin: boolean): Agent {
     const { id, name, fixed, origin, picks, callable, public: shared, duty, handover } = row;
@@ -335,7 +337,7 @@ export function createAgents(
   }
 
   function snapshot() {
-    const saved = load();
+    const saved = ensureMigrated();
     return { agents: list(saved), versions: saved.versions };
   }
 
@@ -429,7 +431,7 @@ export function createAgents(
   }
 
   function versions(id: unknown): AgentVersions {
-    const saved = load();
+    const saved = ensureMigrated();
     const agent = list(saved).find(row => row.id === id);
     if (!agent) throw failure(404, '这个智能体已经不在了。');
     return versionsReply(saved.versions[agent.id]!, agent);
@@ -525,16 +527,9 @@ export function createAgents(
 
   function settleVersions(): void {
     const { raw, saved } = readRaw();
-    if (saved.migrated?.retiredBuiltins) {
-      write(hydrate(saved));
-      return;
-    }
-    if (raw === undefined) {
-      write(hydrate({ ...saved, migrated: { retiredBuiltins: true } }));
-      return;
-    }
-    migrate(raw, saved);
+    if (raw !== undefined && !saved.migrated?.retiredBuiltins) migrate(raw, saved);
+    else write(hydrate({ ...saved, migrated: { ...saved.migrated, retiredBuiltins: true } }));
   }
 
-  return { read: () => list(load()), snapshot, versions, settleVersions, handovers, change, put, post, shares };
+  return { read: () => list(load()), snapshot, ensureMigrated, versions, settleVersions, handovers, change, put, post, shares };
 }
