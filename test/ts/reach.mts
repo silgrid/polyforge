@@ -115,6 +115,8 @@ hub = "default"
           } else if (row.path === '/api/polyforge/runs/{wi}/script') {
             body = {};
             params = { wi: 'sample' };
+            query.set('hub', scope.hub);
+            query.set('project', scope.project);
             query.set('step', 'work');
           } else if (row.path === '/event/send') {
             body = { id: 'fixture', title: 'fixture' };

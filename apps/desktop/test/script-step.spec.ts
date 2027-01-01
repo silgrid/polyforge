@@ -1,6 +1,6 @@
 // carries: packages/ui/src/execution/{StepFlyout.tsx,ScriptProgressView.tsx,step-flyout.css,step-tool.ts,run-steps.ts,run-client.ts,TicketConversation.tsx}, packages/ui/src/session/ticket-input.ts
 import { expect, test } from '@playwright/test';
-import { cardOf, openPane, routeHistory, shot, stepCell, stepFlyout, thread, wake, world } from './run-world.ts';
+import { broadcast, cardOf, openPane, routeHistory, shot, stepCell, stepFlyout, thread, wake, world } from './run-world.ts';
 
 const steps = [{ id: 'build', run: 'tool:script', script: 'scripts/collect.ts', budget: '5m' }, { id: 'review', run: 'session' }];
 const lane = { project: 'polyforge', header: { format: 1, lane: 'weekly', summary: '周报', steps } };
@@ -31,6 +31,9 @@ for (const { name, line, word, state, event, done, shows, hides = [] } of cases)
   await page.route('**/api/polyforge/runs/wi_a?*', route => route.fulfill({ json: {
     run: { wi: 'wi_a', step: 'build', round: 1, lane, status: 'active', awaiting: 'butler' }, members: { agents: {}, butler: '', woken: {} },
     ledger: changes.map((change, index) => ({ seq: index + 1, at: new Date(Date.now() - (10 - index) * 60_000).toISOString(), change })) } }));
+  await page.route('**/api/polyforge/runs/wi_a/script?*', route => route.fulfill({
+    json: { step: 'build', round: 1, running: false, log, output: done.result.output, truncated: false, records: [] },
+  }));
   await routeHistory(page, 'butler-wi_a', [{ role: 'user', text: wake('tool.done', { step: 'build', round: 1, tool: 'script', ...event }) }, { role: 'assistant', text: '看过了。' }]);
   await openPane(page, world({ wi: 'wi_a' }));
   await cardOf(page, 'polyforge#500').click();
@@ -138,4 +141,96 @@ test('一步里跑 3 条命令其中 1 条失败：跑完后页面看到 3 条�
   await expect(rows.nth(0)).toContainText('contract ok');
   await expect(rows.nth(1)).toContainText('workflow assertion failed');
   await expect(rows.nth(2)).toContainText('ui ok');
+});
+
+test('同一浮层从运行到结束保留已有记录与展开状态、重跑按台账轮号请求，读取失败显示提示', async ({ page }) => {
+  const runningChanges = [
+    { kind: 'run.opened', lane, settings: {} },
+    { kind: 'tool.started', tool: 'script', step: 'build' },
+    { kind: 'tool.done', tool: 'script', result: { status: 'fail', exit: 1, text: '上一轮失败', fields: {}, log: 'artifacts/runs/0.log', output: 'old\n' } },
+    { kind: 'decision', action: 'rework', target: 'build', why: '重跑一次' },
+    { kind: 'tool.started', tool: 'script', step: 'build' },
+  ];
+  const endedChanges = [
+    ...runningChanges,
+    {
+      kind: 'tool.done', tool: 'script',
+      result: { status: 'fail', exit: 1, text: '没过：workflow', fields: { red: '1' }, log: 'artifacts/runs/1.log', output: 'workflow 失败\n' },
+    },
+  ];
+  let finished = false;
+  await page.route('**/api/polyforge/runs/wi_a?*', route => {
+    const changes = finished ? endedChanges : runningChanges;
+    return route.fulfill({ json: {
+      run: {
+        wi: 'wi_a', step: 'build', round: 3, lane, status: 'active',
+        awaiting: finished ? 'butler' : 'tool', ...(finished ? {} : { tool: 'script' }),
+      },
+      members: { agents: {}, butler: '', woken: {} },
+      ledger: changes.map((change, index) => ({ seq: index + 1, at: new Date(Date.now() - (10 - index) * 60_000).toISOString(), change })),
+    } });
+  });
+  const baseRecords = [
+    { id: '2', label: 'plan-light', unit: 'contract', argv: ['npm', 'run', 'test:unit', '-w', '@polyforge/contract'], exit: 0, passed: true, started: '2027-01-01T08:00:00Z', ended: '2027-01-01T08:00:03Z', durationMs: 3000, log: 'artifacts/runs/2.log' },
+    { id: '3', label: 'plan-light', unit: 'workflow', argv: ['npm', 'run', 'test:unit', '-w', '@polyforge/workflow'], exit: 2, passed: false, started: '2027-01-01T08:00:03Z', ended: '2027-01-01T08:00:12Z', durationMs: 9000, log: 'artifacts/runs/3.log' },
+  ];
+  const thirdRecord = { id: '4', label: 'plan-light', unit: 'ui', argv: ['npm', 'run', 'test:unit', '-w', '@polyforge/ui'], exit: 0, passed: true, started: '2027-01-01T08:00:12Z', ended: '2027-01-01T08:00:16Z', durationMs: 4000, log: 'artifacts/runs/4.log' };
+  const roundsSeen: string[] = [];
+  let holdFinishRead!: () => void;
+  let finishReadArrived!: () => void;
+  const finishGate = new Promise<void>(resolve => { holdFinishRead = resolve; });
+  const finishStarted = new Promise<void>(resolve => { finishReadArrived = resolve; });
+  let failNextProgress = false;
+  await page.route('**/api/polyforge/runs/wi_a/script?*', async route => {
+    const url = new URL(route.request().url());
+    const round = url.searchParams.get('round') ?? '';
+    roundsSeen.push(round);
+    const rec = url.searchParams.get('record');
+    if (rec) {
+      return route.fulfill({ json: { id: rec, log: `artifacts/runs/${rec}.log`, output: 'workflow assertion failed\n', truncated: false } });
+    }
+    if (failNextProgress) {
+      failNextProgress = false;
+      return route.fulfill({ status: 500, json: { error: '暂时读不到进度' } });
+    }
+    if (finished) {
+      finishReadArrived();
+      await finishGate;
+      return route.fulfill({ json: { step: 'build', round: 3, running: false, log: 'artifacts/runs/1.log', output: 'workflow 失败', truncated: false, records: [...baseRecords, thirdRecord] } });
+    }
+    return route.fulfill({ json: { step: 'build', round: 3, running: true, log: 'artifacts/runs/1.log', output: '正在跑第 3 条…', truncated: false, records: baseRecords } });
+  });
+  await routeHistory(page, 'butler-wi_a', [{ role: 'assistant', text: '正在跑第 2 轮构建脚本。' }]);
+  await openPane(page, world({ wi: 'wi_a' }));
+  await cardOf(page, 'polyforge#500').click();
+  await stepCell(page, '构建').click();
+  const box = stepFlyout(page);
+  await expect(box).toContainText('第 2 轮');
+  await expect(box.locator('.step-flyout-state')).toHaveText('运行中');
+  const rows = box.locator('.step-script-record');
+  await expect(rows).toHaveCount(2);
+  await rows.nth(1).locator('summary').click();
+  await expect(rows.nth(1)).toHaveAttribute('open', '');
+  await expect(rows.nth(1)).toContainText('workflow assertion failed');
+  expect(roundsSeen.every(value => value === '3')).toBe(true);
+
+  finished = true;
+  await broadcast(page);
+  await finishStarted;
+  await expect(box.locator('.step-flyout-state')).toHaveText('完成');
+  await expect(box).toContainText('没做成。');
+  await expect(rows).toHaveCount(2);
+  await expect(rows.nth(1)).toHaveAttribute('open', '');
+  await expect(rows.nth(1)).toContainText('workflow assertion failed');
+
+  holdFinishRead();
+  await expect(rows).toHaveCount(3);
+  await expect(rows.nth(1)).toHaveAttribute('open', '');
+  await expect(rows.nth(1)).toContainText('workflow assertion failed');
+
+  failNextProgress = true;
+  await stepCell(page, '构建').click();
+  await stepCell(page, '构建').click();
+  await expect(box.getByRole('alert')).toContainText('无法读取脚本进度');
+  await expect(box.getByRole('button', { name: '重试', exact: true })).toBeVisible();
 });

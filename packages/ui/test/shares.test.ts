@@ -225,12 +225,13 @@ test('workflow install confirmation shows host script notice only when the workf
     'steps/s1.md': '说明',
   }), false);
   assert.equal(workflowHasScripts({
+    'LANE.md': '---\nformat: 1\nlane: a\nsummary: s\nsteps:\n  - id: s1\n    run: session\n    brief: scripts/brief.md\n---\n',
+    'scripts/brief.md': '说明文档',
+    'scripts/helper.ts': 'export const x = 1;',
+  }), false);
+  assert.equal(workflowHasScripts({
     'LANE.md': '---\nformat: 1\nlane: a\nsummary: s\nsteps:\n  - id: s1\n    run: scripts/check.ts\n    budget: 5m\n---\n',
     'scripts/check.ts': 'export default () => ({ status: "done", text: "ok" });',
-  }), true);
-  assert.equal(workflowHasScripts({
-    'LANE.md': '---\nformat: 1\nlane: a\nsummary: s\nsteps:\n  - id: s1\n    run: session\n    brief: steps/s1.md\n---\n',
-    'scripts/helper.ts': 'export const x = 1;',
   }), true);
 
   const confirmHtml = renderToStaticMarkup(createElement(InstallConfirmDialog, {

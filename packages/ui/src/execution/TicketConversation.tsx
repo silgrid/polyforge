@@ -47,7 +47,8 @@ function Steps({ snapshot, wi, profile, project, labels, models, renderStep, pho
     const box = strip.current!, now = view.defaultStep && stepCell(box.parentElement, view.defaultStep);
     if (now) box.scrollLeft = now.offsetLeft - (box.clientWidth - now.offsetWidth) / 2;
   }, []);
-  const open = view.steps.find(step => step.id === shown), openRun = snapshot.header.steps.find(step => step.id === shown)?.run;
+  const open = view.steps.find(step => step.id === shown);
+  const openSpec = snapshot.header.steps.find(step => step.id === shown);
   return <>
     <div ref={strip} className="run-conv-steps" role="group" aria-label="步骤" onKeyDown={moveInRow}>{view.steps.map(step => {
       const waiting = step.id === waitingId, back = step.reworks > 0 && step.state !== 'done';
@@ -65,11 +66,11 @@ function Steps({ snapshot, wi, profile, project, labels, models, renderStep, pho
         <small data-back={back && !waiting && !word || undefined}>{note}</small>
       </button>;
     })}</div>
-    {open && <StepFlyout step={open} run={openRun!} ledger={snapshot.ledger}
+    {open && openSpec && <StepFlyout step={open} spec={openSpec} ledger={snapshot.ledger}
       runTarget={{ hub: profile, project, wi }}
       waiting={open.id === waitingId} labels={labels} catalogs={models?.catalogs} renderStep={renderStep}
       settings={runEnded(snapshot.run) || isRunID(wi) ? undefined
-        : <StepSettings client={client} models={models} read={settings} step={open.id} readOnly={false} stepLabel={labels.stepLabel} sessionStep={openRun === 'session'} />}
+        : <StepSettings client={client} models={models} read={settings} step={open.id} readOnly={false} stepLabel={labels.stepLabel} sessionStep={openSpec.run === 'session'} />}
       anchor={panel} phone={phone} opener={() => stepCell(panel.current, open.id)} onClose={() => onStep(undefined)} />}
   </>;
 }

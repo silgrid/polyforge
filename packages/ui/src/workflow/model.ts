@@ -44,7 +44,6 @@ export function briefFiles(files: LaneFiles): LaneFiles {
   return out;
 }
 export function workflowHasScripts(files: LaneFiles): boolean {
-  if (Object.keys(files).some(path => path.startsWith('scripts/'))) return true;
   const lane = files['LANE.md'];
   if (!lane) return false;
   try {

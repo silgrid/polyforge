@@ -15,17 +15,23 @@ export async function readRun(project: string, hub: string, wi: string, signal?:
   }
 }
 
-export function readScriptProgress({ hub, project, wi }: RunTarget, step: string, signal?: AbortSignal): Promise<ScriptProgress> {
-  const query = new URLSearchParams({ hub, project, step });
+export function readScriptProgress(
+  { hub, project, wi }: RunTarget,
+  step: string,
+  round: number,
+  signal?: AbortSignal,
+): Promise<ScriptProgress> {
+  const query = new URLSearchParams({ hub, project, step, round: String(round) });
   return hostJson(`/api/polyforge/runs/${encodeURIComponent(wi)}/script?${query}`, { signal }) as Promise<ScriptProgress>;
 }
 
 export function readScriptRecordLog(
   { hub, project, wi }: RunTarget,
   step: string,
+  round: number,
   record: string,
   signal?: AbortSignal,
 ): Promise<ScriptRecordLog> {
-  const query = new URLSearchParams({ hub, project, step, record });
+  const query = new URLSearchParams({ hub, project, step, round: String(round), record });
   return hostJson(`/api/polyforge/runs/${encodeURIComponent(wi)}/script?${query}`, { signal }) as Promise<ScriptRecordLog>;
 }

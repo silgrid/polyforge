@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { RunStepsInput } from '../src/execution/run-steps.ts';
-import { isScriptRun, stepTool, toolLines } from '../src/execution/step-tool.ts';
+import { stepTool, toolLines } from '../src/execution/step-tool.ts';
 
 type LedgerEntry = RunStepsInput['ledger'][number];
 
@@ -40,10 +40,6 @@ test('a script says whether it ran to its end, and why not', () => {
   ]);
   assert.equal(toolLines({ kind: 'tool.done', tool: 'script', cause: 'station_restart' })[0]!.text, '没跑完：主机重启。');
   assert.equal(toolLines({ kind: 'tool.done', tool: 'script', cause: 'script_error' })[0]!.text, '没跑完：脚本报错了。');
-  assert.equal(isScriptRun('tool:script'), true);
-  assert.equal(isScriptRun('scripts/verify.ts'), true);
-  assert.equal(isScriptRun('tool:sync'), false);
-  assert.equal(isScriptRun('session'), false);
 });
 
 test('the recorded result reads in words, a line for each repository', () => {

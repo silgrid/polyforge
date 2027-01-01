@@ -91,7 +91,7 @@ test('readScriptProgress exposes live records and log tail while running and exc
   assert.match(live.output, /step-started-line/);
   assert.match(live.output, /after-two-commands/);
 
-  const secondLog = readScriptRecordLog(e.guard.dir(id), e.guard.get(id), e.guard.ledger(id), 'verify', live.records[1]!.id);
+  const secondLog = readScriptRecordLog(e.guard.dir(id), e.guard.get(id), e.guard.ledger(id), { step: 'verify', recordId: live.records[1]!.id });
   assert.ok(secondLog);
   assert.match(secondLog.output, /bad-2/);
 
@@ -103,7 +103,48 @@ test('readScriptProgress exposes live records and log tail while running and exc
   assert.equal(done.running, false);
   assert.equal(done.records.length, 3);
   assert.deepEqual(done.records.map(r => r.unit), ['one', 'two', 'three']);
-  assert.equal(readScriptRecordLog(e.guard.dir(id), e.guard.get(id), e.guard.ledger(id), 'verify', 'missing'), undefined);
+  assert.equal(readScriptRecordLog(e.guard.dir(id), e.guard.get(id), e.guard.ledger(id), { step: 'verify', recordId: 'missing' }), undefined);
   assert.equal(readScriptProgress(e.guard.dir(id), e.guard.get(id), e.guard.ledger(id), 'write'), undefined);
+  await e.die();
+});
+
+test('readScriptProgress pins reads to the requested ledger turn and returns empty before the new round writes files', T, async t => {
+  const on = place(t, `
+    import { existsSync, writeFileSync } from 'node:fs';
+    import { join } from 'node:path';
+    export default async ({ dir, record, log }) => {
+      const round = existsSync(join(dir, 'artifacts', 'second')) ? 'r2' : 'r1';
+      log('script-' + round);
+      await record('suite', [process.execPath, '-e', 'console.log("' + round + '-cmd")'], { unit: round });
+      return { status: 'done', text: round };
+    };
+  `);
+  const e = engine(on);
+  await e.guard.open(id, on.lane, {});
+  await e.dispatch('verify');
+  await until(() => !e.guard.get(id).tool);
+  const firstTurn = e.guard.get(id).round;
+  assert.equal(firstTurn, 1);
+
+  const unseen = readScriptProgress(e.guard.dir(id), e.guard.get(id), e.guard.ledger(id), 'verify', 3);
+  assert.deepEqual(unseen, { step: 'verify', round: 3, running: false, output: '', truncated: false, records: [] });
+
+  await e.decide('rework', 'redo verify', { target: 'verify' });
+  writeFileSync(join(on.dir, 'artifacts', 'second'), '1');
+  await e.dispatch('verify');
+  await until(() => !e.guard.get(id).tool);
+  const secondTurn = e.guard.get(id).round;
+  assert.equal(secondTurn, 3);
+
+  const first = readScriptProgress(e.guard.dir(id), e.guard.get(id), e.guard.ledger(id), 'verify', firstTurn);
+  const second = readScriptProgress(e.guard.dir(id), e.guard.get(id), e.guard.ledger(id), 'verify', secondTurn);
+  assert.equal(first?.round, firstTurn);
+  assert.match(first?.output ?? '', /script-r1/);
+  assert.deepEqual(first?.records.map(r => r.unit), ['r1']);
+  assert.equal(second?.round, secondTurn);
+  assert.match(second?.output ?? '', /script-r2/);
+  assert.deepEqual(second?.records.map(r => r.unit), ['r2']);
+  assert.equal(readScriptRecordLog(e.guard.dir(id), e.guard.get(id), e.guard.ledger(id), { step: 'verify', recordId: second!.records[0]!.id, round: firstTurn }), undefined);
+  assert.match(readScriptRecordLog(e.guard.dir(id), e.guard.get(id), e.guard.ledger(id), { step: 'verify', recordId: first!.records[0]!.id, round: firstTurn })?.output ?? '', /r1-cmd/);
   await e.die();
 });

@@ -1,11 +1,12 @@
 import { laneOps, ownerInbox, OwnerLocalAddress, pageRuns, RunsScope, TICKET_LANE_FIELDS, type LaneEntry, type Operation, type RunMembers, type WorkflowRun } from '@polyforge/contract';
 import { answerOwnerLetter, butlerHandbookParts, ensureLaneSession, laneSessionPort, listLaneSessions, ticketOnly } from '@polyforge/execution';
-import { LaneError, readScriptProgress, readScriptRecordLog, workflow } from '@polyforge/workflow/host';
+import { LaneError, workflow } from '@polyforge/workflow/host';
 import { pageKey } from './http.ts';
 import { HttpError, json, readJson, refused, writeError, type Data } from '../http.ts';
 import { continueRun, openRun } from '../engine/runs.ts';
 import type { RunsCell, StationServices } from '../services.ts';
 import { LaneRequestError, laneAnswer, laneErrorCode, laneErrorStatus, parseLaneBody } from './lane-requests.ts';
+import { scriptProgressAnswer } from './script-progress.ts';
 import type { PageBindings, PageCall } from './page.ts';
 
 export function stationWorkflow(factory: string, custom: string, sessions: StationServices['sessions']) {
@@ -39,21 +40,16 @@ export function executionPages(services: StationServices, { lanes, settled }: {
       json(call.res, 200, { run, ledger: guard.ledger(run.wi), members, ...(!hub && { about: named(services.runs().find(run.wi)) }) });
     },
     'GET /api/polyforge/runs/{wi}/script': call => {
-      const standalone = call.url.searchParams.get('hub') === RunsScope.hub;
-      const { hub, project } = standalone ? { hub: undefined, project: RunsScope.project } : scope(call);
-      const { guard } = hub ?? services.runs();
-      const run = runOf(guard, call.params.wi);
-      if (run.lane.project !== project) throw new HttpError(404, 'Unknown run');
-      const step = call.url.searchParams.get('step') ?? '';
-      if (!step) throw new HttpError(400, 'Expected step');
-      const dir = guard.dir(run.wi);
-      const ledger = guard.ledger(run.wi);
-      const recordId = call.url.searchParams.get('record') ?? undefined;
-      const value = recordId
-        ? readScriptRecordLog(dir, run, ledger, step, recordId)
-        : readScriptProgress(dir, run, ledger, step);
-      if (!value) throw new HttpError(404, recordId ? 'Unknown script record' : 'Unknown script step');
-      json(call.res, 200, value as Data);
+      const answer = scriptProgressAnswer({
+        resolve(hubName, projectName) {
+          if (hubName === RunsScope.hub) return { guard: services.runs().guard, project: RunsScope.project };
+          const connected = services.hub(hubName);
+          if (!connected.projects.rows.has(projectName)) return undefined;
+          return { guard: connected.guard, project: projectName };
+        },
+        fail: (status, message) => new HttpError(status, message),
+      }, call.params.wi, call.url.searchParams);
+      json(call.res, 200, answer as Data);
     },
   };
   function bind(row: Operation, run: (call: PageCall, body: Data) => Promise<unknown>) {

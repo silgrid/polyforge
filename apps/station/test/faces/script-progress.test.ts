@@ -89,22 +89,40 @@ test('GET /api/polyforge/runs/{wi}/script serves script progress and record log 
   assert.deepEqual(recLog.body, { id: '3', log: 'artifacts/runs/3.log', output: 'cmd-2 failed', truncated: false });
 
   assert.equal((await call('GET', '/api/polyforge/runs/wi_1/script?hub=default&project=alpha')).status, 400);
+  assert.equal((await call('GET', '/api/polyforge/runs/wi_1/script?hub=default&project=alpha&step=verify&round=0')).status, 400);
+  assert.equal((await call('GET', '/api/polyforge/runs/wi_1/script?hub=default&project=alpha&step=verify&round=abc')).status, 400);
   assert.equal((await call('GET', '/api/polyforge/runs/wi_1/script?hub=default&project=alpha&step=write')).status, 404);
   assert.equal((await call('GET', '/api/polyforge/runs/wi_1/script?hub=default&project=alpha&step=verify&record=99')).status, 404);
   assert.equal((await call('GET', '/api/polyforge/runs/wi_1/script?hub=default&project=beta&step=verify')).status, 404);
 
-  const face = scenario({ guard });
+  const unseen = await call('GET', '/api/polyforge/runs/wi_1/script?hub=default&project=alpha&step=verify&round=4');
+  assert.equal(unseen.status, 200);
+  assert.deepEqual(unseen.body, { step: 'verify', round: 4, running: false, output: '', truncated: false, records: [] });
+
+  const face = scenario({ guard, mailbox: { service: {} as never, scope: { hub: 'default', project: 'alpha' } } });
   const scLive = await face.call({ kind: 'user' }, 'http GET /api/polyforge/runs/{wi}/script', {
-    params: { wi: 'wi_1' }, query: new URLSearchParams({ step: 'verify' }),
+    params: { wi: 'wi_1' }, query: new URLSearchParams({ hub: 'default', project: 'alpha', step: 'verify', round: '1' }),
   }) as any;
   assert.equal(scLive.records.length, 2);
   const scLog = await face.call({ kind: 'device' }, 'http GET /api/polyforge/runs/{wi}/script', {
-    params: { wi: 'wi_1' }, query: new URLSearchParams({ step: 'verify', record: '2' }),
+    params: { wi: 'wi_1' }, query: new URLSearchParams({ hub: 'default', project: 'alpha', step: 'verify', round: '1', record: '2' }),
   }) as any;
   assert.equal(scLog.output, 'cmd-1 stdout');
   await assert.rejects(
+    face.call({ kind: 'user' }, 'http GET /api/polyforge/runs/{wi}/script', {
+      params: { wi: 'wi_1' }, query: new URLSearchParams({ hub: 'default', project: 'beta', step: 'verify', round: '1' }),
+    }),
+    { code: 'HTTP-404' },
+  );
+  await assert.rejects(
+    face.call({ kind: 'user' }, 'http GET /api/polyforge/runs/{wi}/script', {
+      params: { wi: 'wi_1' }, query: new URLSearchParams({ hub: 'other', project: 'alpha', step: 'verify', round: '1' }),
+    }),
+    { code: 'HTTP-404' },
+  );
+  await assert.rejects(
     face.call({ kind: 'step', session: 's1' }, 'http GET /api/polyforge/runs/{wi}/script', {
-      params: { wi: 'wi_1' }, query: new URLSearchParams({ step: 'verify' }),
+      params: { wi: 'wi_1' }, query: new URLSearchParams({ hub: 'default', project: 'alpha', step: 'verify' }),
     }),
     { code: 'DAEMON-403' },
   );

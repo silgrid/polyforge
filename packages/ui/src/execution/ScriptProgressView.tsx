@@ -7,17 +7,18 @@ function recordDuration(ms: number): string {
   return ms > 0 && ms < 1000 ? '不到 1 秒' : formatDuration(ms);
 }
 
-function ScriptRecordRow({ target, step, record }: {
+function ScriptRecordRow({ target, step, turn, record }: {
   target: RunTarget;
   step: string;
+  turn: number;
   record: ScriptRecordView;
 }) {
   const [open, setOpen] = useState(false);
   const read = useCallback(
-    (_key: string, signal: AbortSignal) => readScriptRecordLog(target, step, record.id, signal),
-    [target.hub, target.project, target.wi, step, record.id],
+    (_key: string, signal: AbortSignal) => readScriptRecordLog(target, step, turn, record.id, signal),
+    [target.hub, target.project, target.wi, step, turn, record.id],
   );
-  const key = open ? `${target.hub}\0${target.project}\0${target.wi}\0${step}\0${record.id}` : undefined;
+  const key = open ? `${target.hub}\0${target.project}\0${target.wi}\0${step}\0${turn}\0${record.id}` : undefined;
   const { value, error, reading, refresh } = usePolledRead(key, read);
   const title = record.label ?? `记录 ${record.id}`;
   const command = record.argv.join(' ');
@@ -53,48 +54,39 @@ function ScriptRecordRow({ target, step, record }: {
   </details>;
 }
 
-export function ScriptProgressView({ target, step, round, running }: {
+export function ScriptProgressView({ target, step, turn, running }: {
   target: RunTarget;
   step: string;
-  round: number;
+  turn: number;
   running: boolean;
 }) {
   const read = useCallback(
-    (_key: string, signal: AbortSignal) => readScriptProgress(target, step, signal),
-    [target.hub, target.project, target.wi, step],
+    (_key: string, signal: AbortSignal) => readScriptProgress(target, step, turn, signal),
+    [target.hub, target.project, target.wi, step, turn],
   );
-  const key = `${target.hub}\0${target.project}\0${target.wi}\0${step}\0${round}`;
+  const key = `${target.hub}\0${target.project}\0${target.wi}\0${step}\0${turn}`;
   const { value, error, reading, refresh } = usePolledRead(key, read, running ? 2_000 : undefined, running ? 0 : 1);
   const records = value?.records ?? [];
-
-  if (!running) {
-    if (!records.length) return null;
-    return <section className="step-script-section" aria-label="命令记录">
-      <p className="step-flyout-who">命令记录（{records.length}）</p>
-      <div className="step-script-records">
-        {records.map(record => <ScriptRecordRow key={record.id} target={target} step={step} record={record} />)}
-      </div>
-    </section>;
-  }
+  const listLabel = running ? '已有的记录' : '命令记录';
 
   return <div className="step-script-live">
-    {error && !value && <div className="step-script-error" role="alert">
+    {error && <div className="step-script-error" role="alert">
       <span>无法读取脚本进度：{errorText(error)}</span>
       <button type="button" className="shell-button" onClick={refresh}>重试</button>
     </div>}
-    {records.length > 0 && <section className="step-script-section" aria-label="已有的记录">
-      <p className="step-flyout-who">已有的记录（{records.length}）</p>
+    {records.length > 0 && <section className="step-script-section" aria-label={listLabel}>
+      <p className="step-flyout-who">{listLabel}（{records.length}）</p>
       <div className="step-script-records">
-        {records.map(record => <ScriptRecordRow key={record.id} target={target} step={step} record={record} />)}
+        {records.map(record => <ScriptRecordRow key={record.id} target={target} step={step} turn={turn} record={record} />)}
       </div>
     </section>}
-    {value?.output ? <section className="step-script-section" aria-label="日志末尾">
+    {running && (value?.output ? <section className="step-script-section" aria-label="日志末尾">
       <p className="step-flyout-who">
         日志 {value.log ?? ''} 的最后几行{value.truncated ? '（只显示末尾一段）' : ''}
       </p>
       <pre>{value.output}</pre>
     </section> : !error && !records.length && <p className="step-flyout-who" role="status">
       {reading && !value ? '正在读取脚本进度…' : '正在执行，还没有输出。'}
-    </p>}
+    </p>)}
   </div>;
 }

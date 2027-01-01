@@ -17,7 +17,7 @@ export type RunDecisionView = {
   held?: true;
 };
 export type RunStepView = {
-  id: string; state: RunStepState; skipped: boolean; round: number; reworks: number;
+  id: string; state: RunStepState; skipped: boolean; round: number; turn?: number; reworks: number;
   startedAt?: string; durationMs?: number; model?: string; budgetMs?: number;
   sessions: RunStepSession[]; decisions: RunDecisionView[];
   woken?: { session: string; model?: string };
@@ -30,7 +30,7 @@ export type RunSteps = {
   whole: RunDecisionView[]; defaultStep?: string;
 };
 
-type Attempt = { startedAt: string; startMs: number; open: boolean; endedMs?: number; stopped?: boolean; queued?: boolean; model?: string; heldMs?: number };
+type Attempt = { startedAt: string; startMs: number; turn: number; open: boolean; endedMs?: number; stopped?: boolean; queued?: boolean; model?: string; heldMs?: number };
 type StepState = { attempt?: Attempt; round: number; reworks: number; sessions: RunStepSession[]; decisions: RunDecisionView[] };
 const wholeActions: readonly Decision['action'][] = ['accept', 'done', 'fail', 'park'];
 const budgetUnits: Record<string, number> = { ms: 1, s: 1_000, m: 60_000, h: 3_600_000 };
@@ -90,7 +90,7 @@ export function runSteps({ header, ledger, now, skip = [], woken = {}, quota = {
       const step = run.step, state = stateOf(step);
       const model = change.kind === 'step.started' ? change.model : undefined;
       state.round = roundOf(step, run.round)!;
-      state.attempt = { startedAt: at, startMs: ms, open: true, ...(model === undefined ? {} : { model }) };
+      state.attempt = { startedAt: at, startMs: ms, turn: run.round, open: true, ...(model === undefined ? {} : { model }) };
       if (change.kind === 'step.started') state.sessions.push({ session: change.session, at, round: state.round, turn: run.round, ...(model === undefined ? {} : { model }) });
       open = step;
     } else if (change.kind === 'step.ended' || change.kind === 'step.handed_off'
@@ -135,7 +135,7 @@ export function runSteps({ header, ledger, now, skip = [], woken = {}, quota = {
     const durationMs = attempt && !attempt.queued ? Math.max(0, (attempt.open ? (quotaUntil ? readAt : now) - (held?.heldMs ?? 0) : (attempt.endedMs ?? attempt.startMs) - (attempt.heldMs ?? 0)) - attempt.startMs) : undefined;
     return {
       id: step.id, state: status, skipped: status === 'skipped', round: attempt ? state.round : state.round + 1, reworks: state.reworks,
-      ...(attempt ? { startedAt: attempt.startedAt } : {}),
+      ...(attempt ? { startedAt: attempt.startedAt, turn: attempt.turn } : {}),
       ...(durationMs === undefined ? {} : { durationMs }),
       ...(model === undefined ? {} : { model }),
       ...(budgetToMs(step.budget) === undefined ? {} : { budgetMs: budgetToMs(step.budget)! }),

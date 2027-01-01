@@ -6,7 +6,7 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { ScriptProgress, ScriptRecordLog, ScriptRecordView } from '@polyforge/contract';
+import { scriptOf, type ScriptProgress, type ScriptRecordLog, type ScriptRecordView } from '@polyforge/contract';
 import { ERROR_CODES } from '@polyforge/contract/host';
 import { errorText, PfError, processStart, spawnGrouped, stopGroup, write } from '@polyforge/kernel';
 import { lastRound, type LedgerEntry, type Run, type ScriptEnd, type ToolDone } from '../model/run.ts';
@@ -73,7 +73,7 @@ export function readLogTail(file: string): { output: string; truncated: boolean 
 
 function isScriptStep(run: Run, step: string): boolean {
   const spec = run.lane.header.steps.find(({ id }) => id === step);
-  return Boolean(spec && (spec.run === 'tool:script' || spec.run.startsWith('scripts/')));
+  return Boolean(spec && scriptOf(spec));
 }
 
 function readLaunched(dir: string, step: string, round: number): Launched | undefined {
@@ -103,10 +103,11 @@ export function readScriptProgress(
   run: Run,
   ledger: readonly LedgerEntry[],
   step: string,
+  round?: number,
 ): ScriptProgress | undefined {
   if (!isScriptStep(run, step)) return undefined;
-  const turn = lastRound(run.wi, ledger, id => id === step);
-  if (turn === 0) return { step, round: 0, running: false, output: '', truncated: false, records: [] };
+  const turn = round ?? lastRound(run.wi, ledger, id => id === step);
+  if (turn <= 0) return { step, round: 0, running: false, output: '', truncated: false, records: [] };
   const launched = readLaunched(dir, step, turn);
   const running = run.tool === 'script' && run.step === step && run.round === turn;
   const tail = launched?.log ? readLogTail(join(dir, launched.log)) : { output: '', truncated: false };
@@ -128,12 +129,11 @@ export function readScriptRecordLog(
   dir: string,
   run: Run,
   ledger: readonly LedgerEntry[],
-  step: string,
-  recordId: string,
+  { step, recordId, round }: { step: string; recordId: string; round?: number },
 ): ScriptRecordLog | undefined {
   if (!isScriptStep(run, step)) return undefined;
-  const turn = lastRound(run.wi, ledger, id => id === step);
-  if (turn === 0) return undefined;
+  const turn = round ?? lastRound(run.wi, ledger, id => id === step);
+  if (turn <= 0) return undefined;
   const launched = readLaunched(dir, step, turn);
   const row = evidence(dir, { step }).find(item => item.round === turn && item.id === recordId && item.id !== launched?.id);
   if (!row) return undefined;
