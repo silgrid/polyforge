@@ -609,7 +609,10 @@ test('values are masked via kernel.mask, broken workflows carry masked error wit
 
 test('here report includes workflow step inputs, owes, declared actions, and registered host actions', { timeout: 30_000 }, async t => {
   const w = await createHereWorld(t);
-  const copy = await w.lanes.openCopy({ kind: 'new', name: 'digest' });
+  const runMeta = { notify: { label: '发通知', mode: 'inline' as const } };
+  w.services.useRuns({ guard: { actionMeta: () => runMeta } } as never);
+  const { lanes } = workflow({ factory: w.factory, custom: w.custom, fields: { actions: runMeta } });
+  const copy = await lanes.openCopy({ kind: 'new', name: 'digest' });
   const laneFiles: LaneFiles = {
     'LANE.md': [
       '---',
@@ -638,10 +641,10 @@ test('here report includes workflow step inputs, owes, declared actions, and reg
   };
   let hash = copy.hash ?? copy.baseHash;
   for (const [path, content] of Object.entries(laneFiles)) {
-    const written = await w.lanes.writeCopy(copy.id, { path, content, ifHash: hash });
+    const written = await lanes.writeCopy(copy.id, { path, content, ifHash: hash });
     hash = written.hash ?? hash;
   }
-  await w.lanes.saveCopy(copy.id);
+  await lanes.saveCopy(copy.id);
 
   const jsonRes = await w.runPfCmd(['help', 'here', '--json']);
   assert.equal(jsonRes.code, 0, jsonRes.stderr);
@@ -649,6 +652,7 @@ test('here report includes workflow step inputs, owes, declared actions, and reg
   assert.ok('items' in doc.workflows);
   assert.ok(doc.actions && 'items' in doc.actions);
   assert.deepEqual(doc.actions.items.map(a => [a.name, a.alone, a.scope]), [
+    ['notify', undefined, 'run'],
     ['sync', true, 'ticket'],
     ['publish', true, 'ticket'],
     ['merge', true, 'ticket'],

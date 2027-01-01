@@ -125,18 +125,25 @@ test('a script returning done without record() does not verify commits for merge
 });
 
 test('claiming a ticket refuses a lane whose script declares an unprovided or exclusive action', T, async t => {
-  for (const [name, action, pattern] of [
-    ['unprovided', 'notify', /notify.*没有提供/],
-    ['exclusive', 'merge', /merge.*独占/],
-  ] as const) {
-    const header = makeLane('check.ts', [action]);
-    const w = world(t, header, {
-      workspaceOf: () => w.root,
-      programs: makeProgramHost(),
-    });
-    save(w.root, `custom-workflows/${header.lane}/scripts/check.ts`, "export default () => ({ status: 'done', text: 'ok' });\n");
-    await assert.rejects(w.tools.call(w.owner, '/run/start', { wi: w.wi }), pattern, name);
-  }
+  const exclusiveHeader = makeLane('check.ts', ['merge']);
+  const wExclusive = world(t, exclusiveHeader, {
+    workspaceOf: () => wExclusive.root,
+    programs: makeProgramHost(),
+  });
+  save(wExclusive.root, `custom-workflows/${exclusiveHeader.lane}/scripts/check.ts`, "export default () => ({ status: 'done', text: 'ok' });\n");
+  await assert.rejects(wExclusive.tools.call(wExclusive.owner, '/run/start', { wi: wExclusive.wi }), /merge.*独占/);
+
+  const unprovidedHeader = makeLane('check.ts', ['notify']);
+  const wUnprovided = world(t, unprovidedHeader, {
+    workspaceOf: () => wUnprovided.root,
+    programs: makeProgramHost(),
+    snapshot: async (_name, dir) => {
+      mkdirSync(join(dir, 'scripts'), { recursive: true });
+      writeFileSync(join(dir, 'scripts/check.ts'), "export default () => ({ status: 'done', text: 'ok' });\n");
+      return { header: unprovidedHeader, pin: wUnprovided.pin };
+    },
+  });
+  await assert.rejects(wUnprovided.tools.call(wUnprovided.owner, '/run/start', { wi: wUnprovided.wi }), /notify.*没有提供/);
 });
 
 test('calling pf wrap or pf pause from inside a script step is refused without contacting the station', T, async t => {

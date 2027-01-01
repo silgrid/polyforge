@@ -32,7 +32,7 @@ export function running(guard: Guard, runId: string): string[] {
   const action = tool ? guard.action(tool) : undefined;
   return [
     ...(session ? [`步骤 ${step} 还在跑`] : []),
-    ...(tool ? [action?.background ? `${action.label} ${step} 还在跑` : `工具 ${tool} 还在跑`] : []),
+    ...(tool ? [action?.mode === 'background' ? `${action.label} ${step} 还在跑` : `工具 ${tool} 还在跑`] : []),
     ...Object.entries(guard.members(runId).woken).filter(([, woken]) => woken.live).map(([id]) => `步骤 ${id} 还醒着`),
   ];
 }
@@ -70,7 +70,7 @@ async function declared(
   if (kind === 'handoff') {
     const programs = new Set(taken.filter(step => {
       const name = actionOf(step);
-      return Boolean(scriptOf(step) || (name && facts.actions?.[name] && !facts.actions[name]!.alone));
+      return Boolean(scriptOf(step) || (name && facts.actions?.[name]?.mode === 'background'));
     }).map(s => s.id));
     const last = handoffs(dir).findLast(h =>
       ids.has(h.step) && (!programs.has(h.step) || h.round === lastRound(run.wi, facts.ledger, id => id === h.step, facts.actions)));

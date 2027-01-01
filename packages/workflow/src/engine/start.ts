@@ -9,21 +9,14 @@ import { formatInputs, formatStepBrief, resolveInputs, stepStartedChange } from 
 import { memberSteps } from './members.ts';
 import { scripts } from './script.ts';
 import { laneHeader } from './snapshot.ts';
-import type { Issued, Prepared, RunOptions, RunParts, RunPrincipal, StepProfile, StepSettings } from './step.ts';
+import { candidateSpec, type Issued, type Prepared, type RunOptions, type RunParts, type RunPrincipal } from './step.ts';
+import type { StepProfile, StepSettings } from './step.ts';
 
 export type StepInput = { wi: string; role: 'step'; step: string; resume?: boolean; harness?: Harness; model?: string; effort?: string; context?: string };
 export type MemberFailure = { wi: string; step: string; session?: string; model?: string; reason: string };
 export type WakeInput = { wi: string; step: string; from: string; signal?: AbortSignal };
 export type StartedStep = { step: string; round: number; session?: string };
 export type WakeResult = { state: 'awake' | 'started' | 'queued'; step: string; session?: string };
-
-function candidateSpec(harness?: string, model?: string, effort?: string): string | undefined {
-  const any = harness !== undefined || model !== undefined || effort !== undefined;
-  if (!any) return;
-  if (!harness) throw new Error('Invalid model candidate: expected --harness with --model');
-  if (!model) throw new Error('Invalid model candidate: expected --model');
-  return `${harness}:${model}${effort ? `:${effort}` : ''}`;
-}
 
 const keepsStarted = new Set<string | undefined>(['handed_off', 'station_restart', 'host_closing']);
 

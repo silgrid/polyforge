@@ -35,7 +35,7 @@ export async function check(
   const current = await markOf?.(run) ?? {};
   const versionOf = (row: Stamp) => rowVersion?.(row) ?? row.version;
   const actionName = actionOf(spec);
-  const scoped = Boolean(scriptOf(spec) || (actionName && actions?.[actionName] && !actions[actionName]!.alone));
+  const scoped = Boolean(scriptOf(spec) || (actionName && actions?.[actionName]?.mode === 'background'));
   const last = scoped ? lastRound(run.wi, ledger, id => id === step, actions) : undefined;
   const counts = ({ round }: { round: number }) => last === undefined || round === last;
   const handed = handoffs(dir).findLast(h => h.step === step && counts(h));

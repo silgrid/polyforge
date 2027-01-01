@@ -79,13 +79,22 @@ async function readHarnesses(h: HostHereView): Promise<string[]> {
     .map(([name]) => name);
 }
 
+function runActionMeta(h: HostHereView): Readonly<Record<string, LaneActionMeta>> {
+  try {
+    return h.services.runs().guard.actionMeta();
+  } catch {
+    return {};
+  }
+}
+
 async function readWorkflows(h: HostHereView) {
   const def = h.hubOf(h.registry.resolve('default'));
   const roots = {
     factory: def.cfg.workflowsDir,
     custom: customWorkflowsDir(def.cfg.hostDataDir),
   };
-  return hereWorkflows(roots, header => ticketOnly.needs(header), TICKET_LANE_FIELDS);
+  const fields = { ...TICKET_LANE_FIELDS, actions: { ...TICKET_ACTIONS, ...runActionMeta(h) } };
+  return hereWorkflows(roots, header => ticketOnly.needs(header), fields);
 }
 
 function addRef(map: Map<string, HereRef[]>, topic: string, ref: HereRef): void {
@@ -126,12 +135,8 @@ function buildTopics(
 }
 
 function readActions(h: HostHereView): HereAction[] {
-  let runActions: Readonly<Record<string, LaneActionMeta>> = {};
-  try {
-    runActions = h.services.runs().guard.actionMeta();
-  } catch {}
   return hereActions([
-    { scope: 'run', actions: runActions },
+    { scope: 'run', actions: runActionMeta(h) },
     { scope: 'ticket', actions: TICKET_ACTIONS },
   ]);
 }

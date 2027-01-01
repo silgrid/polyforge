@@ -40,7 +40,6 @@ export const movesRun = ({ kind }: LedgerEntry['change']) => kind !== 'run.setti
 export type FrozenSettings = Record<string, unknown>;
 type Opened = { kind: 'run.opened'; lane: LaneSnapshot; settings: FrozenSettings };
 export type LedgerEntry = { seq: number; at: string; change: Opened | Change };
-export type DecisionComment = Expect & { wi: string; ledgerSeq: number; decision: Decision };
 
 export interface Run extends Expect {
   wi: string;
@@ -69,10 +68,11 @@ export function returnedToDraft(run: Run): boolean {
   return run.status === 'needs_owner' && run.awaiting === null;
 }
 
+const isBackgroundAction = (tool: string, actions?: Readonly<Record<string, LaneActionMeta>>) =>
+  actions?.[tool] ? actions[tool]!.mode !== 'inline' : tool === 'script';
+
 export const startsStep = (change: LedgerEntry['change'], actions?: Readonly<Record<string, LaneActionMeta>>) =>
-  change.kind === 'step.started' || (change.kind === 'tool.started' && (
-    change.tool === 'script' || Boolean(actions?.[change.tool] && !actions[change.tool]!.alone)
-  ));
+  change.kind === 'step.started' || (change.kind === 'tool.started' && isBackgroundAction(change.tool, actions));
 
 export const clearsSteps = ({ tool }: Run, actions?: Readonly<Record<string, LaneActionMeta>>) =>
   Boolean(tool && (actions ? actions[tool]?.alone : tool !== 'script'));
@@ -81,9 +81,8 @@ export const holdsHost = (run: Run, actions?: Readonly<Record<string, LaneAction
   Boolean(run.tool && run.lane.header.steps.find(({ id }) => id === run.step)?.interrupt === 'never');
 
 export const busy = ({ tool, step }: Run, actions?: Readonly<Record<string, LaneActionMeta>>) => {
-  const meta = tool ? actions?.[tool] : undefined;
-  const label = meta && !meta.alone ? meta.label : tool === 'script' ? '脚本' : undefined;
-  return new Error(label ? `${label} ${step} 还在跑` : 'Run is busy');
+  if (!tool || !isBackgroundAction(tool, actions)) return new Error('Run is busy');
+  return new Error(`${actions?.[tool]?.label ?? '脚本'} ${step} 还在跑`);
 };
 
 export const scriptEnd = (change: LedgerEntry['change'] | undefined) =>

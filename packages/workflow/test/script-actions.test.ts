@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
-import type { LaneFiles, LaneHeader } from '@polyforge/contract';
+import type { LaneActionMeta, LaneFiles, LaneHeader } from '@polyforge/contract';
 import {
   customWorkflowsDir, freezeHeader, Slots, workflow, workflowRuns,
   type Action, type ActionMap, type LaneSnapshot,
@@ -20,9 +20,13 @@ const rows = (on: World, file: string): any[] =>
     : [];
 const last = (e: ReturnType<typeof engine>) => e.guard.ledger(id).at(-1)!.change as any;
 
-async function laneHost(t: TestContext) {
+async function laneHost(t: TestContext, actions?: Readonly<Record<string, LaneActionMeta>>) {
   const root = await temp(t, 'actions-lane-');
-  const { lanes } = workflow({ factory: await makeFactory(t), custom: customWorkflowsDir(root) });
+  const { lanes } = workflow({
+    factory: await makeFactory(t),
+    custom: customWorkflowsDir(root),
+    ...(actions && { fields: { actions } }),
+  });
   const makeCopy = async (files: LaneFiles) => {
     const { id: copyId } = await lanes.openCopy({ kind: 'new', name: 'digest' });
     for (const [path, content] of Object.entries(files)) await lanes.writeCopy(copyId, { path, content });
@@ -31,8 +35,12 @@ async function laneHost(t: TestContext) {
   return { lanes, makeCopy };
 }
 
-test('actions header validation accepts valid script action names and refuses non-script steps or bad names', T, async t => {
-  const { lanes, makeCopy } = await laneHost(t);
+test('actions header validation reads LaneFields.actions and refuses non-script steps or unknown action names', T, async t => {
+  const meta: Record<string, LaneActionMeta> = {
+    notify: { label: '发通知', mode: 'inline' },
+    'audit-log': { label: '记审计', mode: 'background' },
+  };
+  const { lanes, makeCopy } = await laneHost(t, meta);
   const good: LaneFiles = {
     'LANE.md': [
       '---',
@@ -58,17 +66,30 @@ test('actions header validation accepts valid script action names and refuses no
   for (const [name, md, pattern] of [
     ['session step', '---\nformat: 1\nlane: bad-actions\nsummary: bad\nsteps:\n  - id: write\n    run: session\n    brief: write.md\n    actions: [notify]\n---\n正文\n', /write\.actions/],
     ['script reserved', good['LANE.md']!.replace('lane: digest', 'lane: bad-actions').replace('[notify, audit-log]', '[script]'), /send\.actions/],
-    ['uppercase name', good['LANE.md']!.replace('lane: digest', 'lane: bad-actions').replace('[notify, audit-log]', '[BadName]'), /send\.actions/],
+    ['unknown action', good['LANE.md']!.replace('lane: digest', 'lane: bad-actions').replace('[notify, audit-log]', '[unknown]'), /send\.actions/],
     ['not an array', good['LANE.md']!.replace('lane: digest', 'lane: bad-actions').replace('[notify, audit-log]', 'notify'), /send\.actions/],
   ] as const) {
     await lanes.writeCopy(badCopy.id, { path: 'LANE.md', content: md });
     assert.match((await lanes.readCopy(badCopy.id)).errors.join('\n'), pattern, name);
     await assert.rejects(lanes.saveCopy(badCopy.id), (error: Error) => laneCode('lane-invalid')(error) && pattern.test(error.message), name);
   }
+
+  const defaultHost = await laneHost(t);
+  const copyId = await defaultHost.makeCopy(good);
+  assert.match((await defaultHost.lanes.readCopy(copyId)).errors.join('\n'), /send\.actions/);
 });
 
 test('a code-free pipeline invokes a declared business action via call(), logs calls separately, and marks host-written evidence synthetic', T, async t => {
-  const { lanes, makeCopy } = await laneHost(t);
+  const received: unknown[] = [];
+  const notifyAction: Action<{ title: string; body: string; count: number }, { id: string }> = {
+    label: '发通知',
+    mode: 'background',
+    async run({ input }) {
+      received.push(input);
+      return { id: `msg-${input.count}` };
+    },
+  };
+  const { lanes, makeCopy } = await laneHost(t, { notify: notifyAction });
   const fetchCode = `
     import { mkdirSync, writeFileSync } from 'node:fs';
     export default async ({ inputs, record }) => {
@@ -120,15 +141,6 @@ test('a code-free pipeline invokes a declared business action via call(), logs c
     'scripts/fetch.ts': fetchCode,
     'scripts/send.ts': sendCode,
   }));
-
-  const received: unknown[] = [];
-  const notifyAction: Action<{ title: string; body: string; count: number }, { id: string }> = {
-    label: '发通知',
-    async run({ input }) {
-      received.push(input);
-      return { id: `msg-${input.count}` };
-    },
-  };
 
   const on = stage(t);
   const scriptsDir = join(on.dir, 'lane', 'scripts');
@@ -201,9 +213,9 @@ test('undeclared, unprovided and exclusive actions are refused before running an
   `);
 
   const actions: ActionMap = {
-    notify: { label: '通知', async run() { return { ok: true }; } },
-    lock: { label: '独占动作', alone: true, async run() { return { ok: true }; } },
-    broken: { label: '坏动作', async run() { throw new Error('upstream down'); } },
+    notify: { label: '通知', mode: 'inline', async run() { return { ok: true }; } },
+    lock: { label: '独占动作', mode: 'background', alone: true, async run() { return { ok: true }; } },
+    broken: { label: '坏动作', mode: 'inline', async run() { throw new Error('upstream down'); } },
   };
   const header = freezeHeader({
     format: 1,
@@ -286,7 +298,7 @@ test('workflowRuns refuses unprovided or exclusive script actions before creatin
       },
     },
     actions: {
-      lock: { label: '独占动作', alone: true, async run() { return { ok: true }; } },
+      lock: { label: '独占动作', mode: 'background', alone: true, async run() { return { ok: true }; } },
     },
     home: workspace => join(workspace, 'capsules'),
     dispatch: () => ({ env: {}, revoke() {} }),

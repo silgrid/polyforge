@@ -1,6 +1,6 @@
 import {
-  isNonEmptyText, isRecord, isTextList, LANE_FORMAT, LANE_TOOLS, scriptOf, stepUsesSession,
-  type CoreLaneHeader, type CoreLaneStep, type LaneFields, type LaneHeader, type LaneOwe, type LaneStep,
+  actionOf, isNonEmptyText, isRecord, isTextList, knownAction, LANE_FORMAT, scriptOf, stepUsesSession,
+  type CoreLaneHeader, type CoreLaneStep, type LaneActionMeta, type LaneFields, type LaneHeader, type LaneOwe, type LaneStep,
 } from '@polyforge/contract';
 import { isMap, isNode, isPair, isScalar, isSeq, LineCounter, parse, parseDocument, stringify } from 'yaml';
 export type { LaneHeader, LaneFiles, LaneStep, LanePin, LaneFields } from '@polyforge/contract';
@@ -129,10 +129,16 @@ export function parseCopyHeader(md: string, name?: string, fields?: LaneFields):
   return readHeader(md, name, true, fields);
 }
 
-function validateStepInputs(step: LaneStep, index: number, isScript: boolean, lines: Map<string, number>) {
+function validateStepInputs(
+  step: LaneStep,
+  index: number,
+  isScript: boolean,
+  lines: Map<string, number>,
+  actions?: Readonly<Record<string, LaneActionMeta>>,
+) {
   if (!('inputs' in step)) return;
   const stepLine = lines.get(String(index));
-  check(isScript || stepUsesSession(step), atLine(stepLine, `${step.id}.inputs 只有脚本和会话步骤能写`));
+  check(isScript || stepUsesSession(step, actions), atLine(stepLine, `${step.id}.inputs 只有脚本和会话步骤能写`));
   check(isRecord(step.inputs), atLine(stepLine, `${step.id}.inputs`));
   for (const [key, value] of Object.entries(step.inputs)) {
     const line = lines.get(`${index}\0${key}`) ?? stepLine;
@@ -168,7 +174,8 @@ function readHeader(md: string, name: string | undefined, copy: boolean, fields?
     check(s.id !== 'butler', 'steps.id butler is reserved for the session that decides');
     ids.add(s.id);
     const script = typeof s.run === 'string' && s.run.startsWith('scripts/');
-    check(s.run === 'session' || LANE_TOOLS.some(tool => s.run === `tool:${tool}`) || (script && s.run.endsWith('.ts')), `${s.id}.run`);
+    const action = actionOf(s);
+    check(s.run === 'session' || knownAction(action, fields?.actions) || (script && s.run.endsWith('.ts')), `${s.id}.run`);
     if (script) {
       relativeFile(s.run);
       check('budget' in s, `${s.id}.budget 脚本步骤要写时限`);
@@ -181,12 +188,12 @@ function readHeader(md: string, name: string | undefined, copy: boolean, fields?
     if (s.run === 'session' || 'brief' in s) {
       check(isNonEmptyText(s.brief), `${s.id}.brief`);
       relativeFile(s.brief);
+      if (action) check(stepUsesSession(s, fields?.actions), `${s.id}.brief`);
     }
-    validateStepInputs(s, i, script, lines);
+    validateStepInputs(s, i, script, lines, fields?.actions);
     if ('actions' in s) {
       check(script, `${s.id}.actions 只有脚本步骤能写`);
-      const validAction = (action: unknown) =>
-        isNonEmptyText(action) && /^[a-z][a-z0-9-]*$/.test(action) && action !== 'script';
+      const validAction = (name: unknown) => typeof name === 'string' && knownAction(name, fields?.actions);
       check(Array.isArray(s.actions) && s.actions.every(validAction), `${s.id}.actions`);
     }
     if ('budget' in s) check(isNonEmptyText(s.budget) && /^(?:\d+(?:\.\d+)?(?:ms|s|m|h))+$/.test(s.budget)

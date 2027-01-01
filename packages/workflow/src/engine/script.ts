@@ -7,7 +7,7 @@ import { actionOf, type LaneStep } from '@polyforge/contract';
 import { ERROR_CODES } from '@polyforge/contract/host';
 import { errorText, PfError, processStart, spawnGrouped, stopGroup, write } from '@polyforge/kernel';
 import type { Run, ScriptEnd, ToolDone } from '../model/run.ts';
-import type { ActionMap } from './actions.ts';
+import type { InlineAction, RegisteredAction, RegisteredActionMap } from './actions.ts';
 import { nextLog, type Commands } from './commands.ts';
 import { checkScriptOwes, resolveInputs } from './inputs.ts';
 import {
@@ -89,7 +89,21 @@ function upsertStepHandoff(
   writeHandoffs(dir);
 }
 
-export function checkStepActions(steps: readonly LaneStep[], actions: ActionMap): void {
+function isInlineExecutable(action: RegisteredAction | undefined): action is InlineAction {
+  return Boolean(action && action.mode === 'inline' && 'run' in action && typeof action.run === 'function');
+}
+
+function isExecutableAction(name: string, action: RegisteredAction | undefined): boolean {
+  if (!action || name === 'script') return false;
+  if (action.mode === 'inline') return isInlineExecutable(action);
+  if (action.mode === 'background') {
+    return ('start' in action && typeof action.start === 'function')
+      || ('run' in action && typeof action.run === 'function');
+  }
+  return false;
+}
+
+export function checkStepActions(steps: readonly LaneStep[], actions: RegisteredActionMap): void {
   for (const step of steps) {
     const tool = actionOf(step);
     if (tool && tool !== 'script' && !actions[tool]) {
@@ -97,10 +111,10 @@ export function checkStepActions(steps: readonly LaneStep[], actions: ActionMap)
     }
     for (const name of step.actions ?? []) {
       const action = name === 'script' ? undefined : actions[name];
-      if (!action?.run) {
+      if (!isExecutableAction(name, action)) {
         throw new PfError(ERROR_CODES.ErrDaemonConflict, `步骤 ${step.id} 声明的动作 ${name} 当前业务没有提供`);
       }
-      if (action.alone) {
+      if (action!.alone) {
         throw new PfError(
           ERROR_CODES.ErrDaemonConflict,
           `步骤 ${step.id} 声明的动作 ${name} 要独占整次运行，只能整步使用（run: tool:${name}），不能在脚本里调用`,
@@ -110,9 +124,11 @@ export function checkStepActions(steps: readonly LaneStep[], actions: ActionMap)
   }
 }
 
+type ScriptParts = Pick<RunParts, 'dir' | 'stamp' | 'checkFields' | 'program' | 'actions'>;
+
 export function scripts(
   { guard, log }: RunOptions,
-  { dir: dirOf, stamp: markOf, checkFields, program }: Pick<RunParts, 'dir' | 'stamp' | 'checkFields' | 'program'>,
+  { dir: dirOf, stamp: markOf, checkFields, program, actions: rawActions }: ScriptParts,
   cmds: Pick<Commands, 'begin' | 'end' | 'cleanup'>,
 ) {
   const jobs = new Map<string, Job>();
@@ -153,11 +169,13 @@ export function scripts(
     if (!spec?.actions?.includes(name)) {
       throw new PfError(ERROR_CODES.ErrDaemonForbidden, `步骤 ${run.step} 没有在 actions 里声明动作 ${name}`);
     }
-    const action = name === 'script' ? undefined : guard.action(name);
-    if (!action?.run) {
+    const raw = name === 'script' ? undefined : rawActions?.[name];
+    const registered = name === 'script' ? undefined : guard.action(name);
+    const target = raw ?? (isInlineExecutable(registered) ? registered : undefined);
+    if (!target) {
       throw new PfError(ERROR_CODES.ErrDaemonConflict, `当前业务没有提供动作 ${name}`);
     }
-    if (action.alone) {
+    if (target.alone) {
       throw new PfError(
         ERROR_CODES.ErrDaemonConflict,
         `动作 ${name} 要独占整次运行，只能整步使用（run: tool:${name}），不能在脚本里调用`,
@@ -166,7 +184,9 @@ export function scripts(
     const started = new Date().toISOString();
     const { calls } = files(run);
     try {
-      const result = await action.run({ run, step: run.step, input, stopped: [], prepared: undefined, signal });
+      const result = target.mode === 'inline'
+        ? await target.run({ run, step: run.step, input, stopped: [], prepared: undefined, signal })
+        : await target.run({ run, step: run.step, input, stopped: [], signal });
       append(calls, {
         action: name,
         ...(input !== undefined && { input }),

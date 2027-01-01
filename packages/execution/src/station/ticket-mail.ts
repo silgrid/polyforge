@@ -200,7 +200,9 @@ export function ticketMail({
     const located = viewOf(input.id);
     const run = located ? runOf(located.connection, located.view.wi) : undefined;
     const woken = located?.view.round === 0;
-    if (!located || !run || run.status !== 'active' || (woken ? located.connection.guard.alone(run) : run.awaiting !== 'session' || run.session !== input.id)) {
+    const blocked = !located || !run || run.status !== 'active'
+      || (woken ? located.connection.guard.alone(run) : run.awaiting !== 'session' || run.session !== input.id);
+    if (blocked) {
       const stale = located && run ? { step: located.view.step, round: located.view.round, session: input.id } : undefined;
       await mailbox().expireDispatch(input.id, 'dispatch-ended', stale);
       return undefined;
