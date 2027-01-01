@@ -760,7 +760,7 @@ async function run() {
       const table = await permissionsRead.json();
       const caption = preset => preset.tag ? `${preset.label} · ${preset.tag}` : preset.label;
       assert.deepEqual(table.presets.map(preset => [preset.id, caption(preset)]), [['allow-all', '全部放行'], ['ask', '按需确认 · 软约束'],
-        ['guard', '防误操作 · 软约束'], ['look', '只看 · 软约束']]);
+        ['guard', '防误操作 · 软约束'], ['look', '只读 · 软约束']]);
       assert.deepEqual(table.presets.filter(preset => preset.available).map(preset => preset.id), ['allow-all', 'ask', 'guard', 'look']);
       assert.equal(table.requested.id, 'allow-all');
       assert.equal(table.active, null);
