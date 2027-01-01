@@ -137,6 +137,52 @@ function AutomationTextLine({
   />;
 }
 
+function AutomationMetaFields({
+  id,
+  fresh,
+  current,
+  onEdit,
+  onCommit,
+}: {
+  id: string;
+  fresh?: boolean;
+  current: AutomationDraftView;
+  onEdit: (patch: (view: AutomationDraftView) => PendingAutomationFields) => void;
+  onCommit: () => void;
+}) {
+  const line = (key: 'name' | 'slug' | 'note', label: string, placeholder: string, maxLength: number) => (
+    <AutomationTextLine
+      label={label}
+      placeholder={placeholder}
+      maxLength={maxLength}
+      value={current[key]}
+      onChange={next => onEdit(() => ({ [key]: next }))}
+      onCommit={onCommit}
+      onRevert={() => automationDraftStore.revertField(id, key)}
+    />
+  );
+
+  return <>
+    <section>
+      <h2>名称</h2>
+      {line('name', '名称', '比如：检查待审 PR', 60)}
+    </section>
+    {fresh ? <section>
+      <h2>调用名</h2>
+      {line('slug', '调用名', '小写字母、数字、连字符，比如 pr-review-watch', 64)}
+      <small className="agents-note">存了以后不能改；脚本目录和 AIHub 公开都按它识别。</small>
+    </section> : <section className="agents-fixed-name">
+      <h2>调用名</h2>
+      <p><code>{id}</code></p>
+      <small>保存以后不能改。</small>
+    </section>}
+    <section>
+      <h2>说明</h2>
+      {line('note', '说明', '一句话写清这个任务做什么', 200)}
+    </section>
+  </>;
+}
+
 export function AutomationEditor({
   automation,
   draft,
@@ -184,18 +230,6 @@ export function AutomationEditor({
     if (immediate) void flush();
     else restTimer.current = setTimeout(() => void flush(), typingRest);
   }
-
-  const lineInput = (key: 'name' | 'slug' | 'note', label: string, placeholder: string, maxLength: number) => (
-    <AutomationTextLine
-      label={label}
-      placeholder={placeholder}
-      maxLength={maxLength}
-      value={current[key]}
-      onChange={next => editField(() => ({ [key]: next }))}
-      onCommit={() => void flush()}
-      onRevert={() => automationDraftStore.revertField(id, key)}
-    />
-  );
 
   async function save(options?: DraftSaveOptions) {
     try {
@@ -282,23 +316,7 @@ export function AutomationEditor({
       {problem ? <ErrorDetail className="desktop-form-error">
         {`设置读不出来：${problem}。让 AI 改好，或者${automationDropLabel(draft)}。`}
       </ErrorDetail> : <>
-        <section>
-          <h2>名称</h2>
-          {lineInput('name', '名称', '比如：检查待审 PR', 60)}
-        </section>
-        {fresh ? <section>
-          <h2>调用名</h2>
-          {lineInput('slug', '调用名', '小写字母、数字、连字符，比如 pr-review-watch', 64)}
-          <small className="agents-note">存了以后不能改；脚本目录和 AIHub 公开都按它识别。</small>
-        </section> : <section className="agents-fixed-name">
-          <h2>调用名</h2>
-          <p><code>{id}</code></p>
-          <small>保存以后不能改。</small>
-        </section>}
-        <section>
-          <h2>说明</h2>
-          {lineInput('note', '说明', '一句话写清这个任务做什么', 200)}
-        </section>
+        <AutomationMetaFields id={id} fresh={fresh} current={current} onEdit={editField} onCommit={() => void flush()} />
         <AutomationScheduleFields
           schedule={current.schedule}
           timeoutText={current.timeoutText}
