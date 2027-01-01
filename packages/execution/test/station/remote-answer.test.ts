@@ -74,9 +74,9 @@ async function asking(t: TestContext) {
   const letters = () => mailbox.for({ kind: 'user' }, scope).inbox(butlerAddress(scope)).then(rows => rows.map(({ text }) => text));
   const page = async (id: string, text: string) => answerOwnerLetter(services, scope, (await mailbox.message(scope, id))!, text);
   const answers = (wi: string) => ownerAnswers(join(root, 'data', 'capsules'), wi);
-  const ack = (id: string, reply: string, ctx: MailContext = { kind: 'user', address: 'owner', scope }) =>
-    ackLetter({ c: connection, services: services as never, body: { id, reply }, query: new URLSearchParams(),
-      req: { identity: { kind: 'user' } } as never } as never, ctx);
+  const ack = (id: string, reply?: string, ctx: MailContext = { kind: 'user', address: 'owner', scope }) =>
+    ackLetter({ c: connection, services: services as never, body: { id, ...(reply !== undefined && { reply }) },
+      query: new URLSearchParams(), req: { identity: { kind: 'user' } } as never } as never, ctx);
   const wakeOf = async (wi: string) => {
     const parked = await connection.answerTicket(wi, 'not yet', 'tester', undefined) as { wake?: string };
     assert.ok(parked.wake);
@@ -222,4 +222,19 @@ test('a command-line ack on a parked ticket leaves it parked', T, async t => {
   connection.claims.forget('wi1');
   await ack(question.id, '甲');
   assert.deepEqual([connection.guard.get('wi1').status, answers('wi1').map(row => row.text)], ['needs_owner', ['甲']]);
+});
+
+test('marking a question read while a ticket answer is on its way is not refused', T, async t => {
+  const { connection, ack, open, park, answers, wakeOf } = await asking(t);
+  for (const [wi, alreadyRead] of [['wi1', false], ['wi2', true]] as const) {
+    await open(wi);
+    const question = await park(wi, 'A or B?');
+    if (alreadyRead) await ack(question.id);
+    const wake = await wakeOf(wi);
+    const ticket = connection.answerTicket(wi, '乙', 'tester', wake);
+    const [markRead, answered] = await Promise.allSettled([ack(question.id), ticket]);
+    assert.equal(answered.status, 'fulfilled', wi);
+    assert.equal(markRead.status, 'fulfilled', wi);
+    assert.deepEqual(answers(wi).map(row => row.text), ['乙'], wi);
+  }
 });
