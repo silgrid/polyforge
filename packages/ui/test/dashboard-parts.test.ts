@@ -311,7 +311,7 @@ test('dashboard/parts renders Tile, SliceBody, ViewToggle, MissedRows, StepTrack
 
 test('Drawer and TicketDrawer both format idle tickets in whole days as N 天没动', () => {
   const { Drawer } = loadTsx<typeof DrawerModule>('../src/workitem/dashboard/Drawer.tsx');
-  const { ticketIdleNote } = loadTsx<typeof TicketDrawerModule>('../src/workitem/dashboard/TicketDrawer.tsx');
+  const { ticketIdleNote, trailEmptyText } = loadTsx<typeof TicketDrawerModule>('../src/workitem/dashboard/TicketDrawer.tsx');
   const now = new Date(2026, 11, 31, 14, 0, 0, 0).getTime();
   const entry = {
     hub: 'team',
@@ -365,6 +365,10 @@ test('Drawer and TicketDrawer both format idle tickets in whole days as N 天没
     work: { hub: 'team', wi: 'w1', rounds: 1, returned: 0, sessions: [], wait: { what: '确认', at: now - 26 * HOUR_MS } },
   }, now), undefined);
   assert.equal(ticketIdleNote(entry, now, true), undefined);
+  assert.equal(trailEmptyText({}), '还没开工，前面还有工单在做。');
+  assert.equal(trailEmptyText({ closed: now - HOUR_MS }), '没有记到派活记录。');
+  assert.equal(trailEmptyText({ started: now - HOUR_MS }), '没有记到派活记录。');
+  assert.equal(trailEmptyText({ started: now - HOUR_MS, closed: now - HOUR_MS + 100 }), '没有记到派活记录。');
 
   const sessionsHtml = renderToStaticMarkup(createElement(Drawer, {
     open: {
