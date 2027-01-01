@@ -7,17 +7,15 @@ import {
   type Agent, type AgentHandover, type AgentModel, type AgentPicks, type AgentText, type AgentTextChange, type AgentVersions,
   type SharedAgentContent, type ShareMark, type ShareOrigin,
 } from '@polyforge/contract';
-import { failure } from '@polyforge/kernel';
+import { errorText, failure, PfError } from '@polyforge/kernel';
 import { writeFileAtomic } from '@polyforge/settings';
 import { presetIds } from './access/index.ts';
-import {
-  copyRetiredDraft, migrateRetiredBuiltins,
-  type BuiltinAgentRow, type MigrationMark, type OwnAgentRow,
-} from './agent-retire.ts';
+import { copyRetiredDraft, migrateRetiredBuiltins, moveRetiredDraftChats } from './agent-retire.ts';
+import type { SessionStore } from './store.ts';
 import { checkedText, createVersions, linesBetween, type Versions } from './versions.ts';
 
 /** `handoverSince`: when `handover` last changed. `duty`: the session on duty in each workspace; there while 长期值守 is on. */
-type Settings = {
+export type AgentSettings = {
   picks?: AgentPicks;
   callable?: boolean;
   public?: boolean;
@@ -25,9 +23,11 @@ type Settings = {
   handover?: AgentHandover;
   handoverSince?: number;
 };
-type OwnAgent = OwnAgentRow;
+type Settings = AgentSettings;
+export type OwnAgent = Pick<Agent, 'id' | 'name'> & AgentText & Settings & { origin?: ShareOrigin };
 type Official = OwnAgent & Pick<Agent, 'fixed'>;
-type BuiltinAgent = BuiltinAgentRow;
+export type BuiltinAgent = Partial<AgentText> & Settings;
+export type MigrationMark = { retiredBuiltins?: boolean };
 type Saved = {
   builtin: Record<string, BuiltinAgent>;
   own: OwnAgent[];
@@ -67,6 +67,7 @@ export const maxAgentRequestBytes = 256 * 1024;
 
 const look: AgentPicks = { access: 'look' };
 
+export const agentAuthoringId = 'authoring';
 export const liaisonAgent = 'liaison';
 const liaison: Official = { id: liaisonAgent, name: '联络员', note: '收下队友没写给哪个会话的信，转给对的会话', public: true, duty: {}, picks: look, prompt: `你是这台主机的联络员。队友的会话写信来、没写给哪个会话时，由你收下，转给我们这边对的会话。
 
@@ -135,7 +136,7 @@ function line(name: 'messages' | 'megabytes', label: string, value: unknown) {
 
 /** Files up to v0.3 name one model by three fields: delete with the first release after it. */
 const modelsIn = ({ models, harness, model, effort }: Record<string, unknown>) => models ?? (harness || model || effort ? [{ harness, ...(model ? { model } : {}), ...(effort ? { effort } : {}) }] : []);
-function renewed({ access, ...picks }: AgentPicks): AgentPicks {
+export function renewed({ access, ...picks }: AgentPicks): AgentPicks {
   const models = modelsIn(picks) as AgentModel[];
   return { ...(models.length > 0 && { models }), ...(access && { access }) };
 }
@@ -230,7 +231,11 @@ function chooseAgentId(candidate: string, saved: Saved): string {
 const textForOldHosts = ({ fixed }: Official, text: Partial<AgentText>) => fixed ? {} : text;
 
 /** `adopt`: the sessions an agent finds when 长期值守 is switched on. */
-export function createAgents(state: string, adopt: (id: string) => Record<string, string> = () => ({})) {
+export function createAgents(
+  state: string,
+  adopt: (id: string) => Record<string, string> = () => ({}),
+  store?: SessionStore,
+) {
   const file = join(state, 'agents.json');
   const backup = join(state, 'agents.json.bak');
 
@@ -259,8 +264,8 @@ export function createAgents(state: string, adopt: (id: string) => Record<string
     throw failure(500, `智能体的文件读不出来，没有改动它：${file}`);
   }
 
-  function load(): Saved {
-    const { builtin, own, versions, migrated } = withVersions(readRaw().saved);
+  function hydrate(input: Saved): Saved {
+    const { builtin, own, versions, migrated } = withVersions(input);
     for (const official of officials) {
       const row = builtin[official.id];
       if (row?.picks) row.picks = renewed(row.picks);
@@ -269,13 +274,39 @@ export function createAgents(state: string, adopt: (id: string) => Record<string
     return { builtin, own, versions, ...(migrated && { migrated }) };
   }
 
+  const load = (): Saved => hydrate(readRaw().saved);
+
+  function migrate(raw: string, fileData: Saved): Saved {
+    const migrated: MigrationMark = { ...fileData.migrated, retiredBuiltins: true };
+    try {
+      if (!existsSync(backup)) writeFileAtomic(backup, raw);
+      const { builtin, own, versions } = fileData;
+      const { moved, nextVersions } = migrateRetiredBuiltins(builtin, own, versions, versionText);
+      const settled = hydrate({ builtin, own: [...moved, ...own], versions: nextVersions, migrated });
+      for (const agent of moved) copyRetiredDraft(state, agent.id, agent, settled.versions[agent.id]?.using);
+      if (store) moveRetiredDraftChats(state, store, moved.map(({ id }) => id));
+      write(settled);
+      return settled;
+    } catch (error) {
+      if (error instanceof PfError) throw error;
+      throw failure(503, `无法迁移旧智能体：${errorText(error)}`);
+    }
+  }
+
+  function loadForWrite(): Saved {
+    const { raw, saved } = readRaw();
+    if (saved.migrated?.retiredBuiltins) return hydrate(saved);
+    if (raw === undefined) return hydrate({ ...saved, migrated: { retiredBuiltins: true } });
+    return migrate(raw, saved);
+  }
+
   function shown(row: Pick<Agent, 'id' | 'name' | 'fixed' | 'origin'> & Settings, text: AgentText, kept: Versions<AgentText>, builtin: boolean): Agent {
     const { id, name, fixed, origin, picks, callable, public: shared, duty, handover } = row;
     const { using, seen } = kept;
     const marks = sharedMarks(kept);
     return {
       id, builtin, name, ...textOf(text), ...picks,
-      ...(callable && { callable }),
+      ...(callable === true && { callable: true }),
       ...(shared !== undefined && { public: shared }),
       ...(duty && { onDuty: true }),
       ...(handover && { handover }),
@@ -297,7 +328,8 @@ export function createAgents(state: string, adopt: (id: string) => Record<string
   }
 
   function write({ builtin, own, versions, migrated }: Saved): void {
-    const saved = { builtin: { ...builtin, ...(migrated && { migrated }), versions }, own };
+    if (!migrated?.retiredBuiltins) throw failure(503, '旧智能体尚未迁移，没有覆盖保存。');
+    const saved = { builtin: { ...builtin, migrated, versions }, own };
     try { writeFileAtomic(file, `${JSON.stringify(saved, null, 2)}\n`); }
     catch { throw failure(503, '无法保存智能体。'); }
   }
@@ -311,7 +343,7 @@ export function createAgents(state: string, adopt: (id: string) => Record<string
     { id, name, note, prompt, opening, openings, handover, onDuty, callable, public: shared, ...picks }: AgentContent,
     overwrite = false,
   ): void {
-    const saved = load();
+    const saved = loadForWrite();
     const official = officialOf(id);
     const at = saved.own.findIndex(row => row.id === id);
     const before = official ? saved.builtin[id] : saved.own[at];
@@ -360,7 +392,7 @@ export function createAgents(state: string, adopt: (id: string) => Record<string
   function change({ action, id: wanted, change: setting, version }: Record<string, unknown>): void {
     if (!['change', 'delete', 'use', 'keep'].includes(action as string)) throw failure(400, '智能体请求无效。');
     const edited = action === 'change' ? editOf({ picks: agentFields.picks, callable: agentFields.callable, public: agentFields.public, onDuty: agentFields.onDuty, handover: agentFields.handover }, setting) : undefined;
-    const saved = load(), id = wanted as string;
+    const saved = loadForWrite(), id = wanted as string;
     if (edited) refuseFixed(id, edited);
 
     const builtin = officialOf(id);
@@ -381,7 +413,7 @@ export function createAgents(state: string, adopt: (id: string) => Record<string
 
   /** `session` is the one on duty at `place` from now on. */
   function post(id: string, place: string, session: string): void {
-    const saved = load();
+    const saved = loadForWrite();
     if (id === liaisonAgent) (saved.builtin[id] ??= {}).duty ??= {};
     const row = officialOf(id) ? saved.builtin[id] : saved.own.find(agent => agent.id === id);
     const duty = row?.duty;
@@ -426,7 +458,7 @@ export function createAgents(state: string, adopt: (id: string) => Record<string
   }
 
   function markAgentShare(id: string, version: string, mark: ShareMark): void {
-    const saved = load();
+    const saved = loadForWrite();
     const exists = Boolean(officialOf(id)) || saved.own.some(row => row.id === id);
     if (!exists) throw failure(404, '这个智能体已经不在了。');
     saved.versions[id] = markShared(saved.versions[id] ?? {}, version, mark);
@@ -436,7 +468,7 @@ export function createAgents(state: string, adopt: (id: string) => Record<string
   function installShare(received: { name: string; content: unknown; origin: ShareOrigin }, as?: string): { id: string } {
     const content = parseSharedAgent(received.content);
     const { name } = agentFields.name(as ?? received.name);
-    const saved = load();
+    const saved = loadForWrite();
     if (list(saved).some(agent => agent.name === name)) {
       throw failure(409, `已有叫「${name}」的智能体，请换一个名字。`, { reason: 'taken' });
     }
@@ -460,7 +492,7 @@ export function createAgents(state: string, adopt: (id: string) => Record<string
 
   function adoptShare(id: string, rawContent: unknown, nextOrigin: ShareOrigin): void {
     const incoming = parseSharedAgent(rawContent);
-    const saved = load();
+    const saved = loadForWrite();
     const { row, kept } = installedAgent(saved, id);
     row.origin = nextOrigin;
     Object.assign(row, { note: undefined, prompt: undefined, opening: undefined, openings: undefined }, incoming);
@@ -471,7 +503,7 @@ export function createAgents(state: string, adopt: (id: string) => Record<string
   }
 
   function keepShare(id: string, hash: string): void {
-    const saved = load();
+    const saved = loadForWrite();
     const { row } = installedAgent(saved, id);
     row.origin = { ...row.origin!, seen: hash };
     write(saved);
@@ -492,32 +524,16 @@ export function createAgents(state: string, adopt: (id: string) => Record<string
   };
 
   function settleVersions(): void {
-    const { raw, saved: fileData } = readRaw();
-    if (fileData.migrated?.retiredBuiltins) {
-      write(load());
+    const { raw, saved } = readRaw();
+    if (saved.migrated?.retiredBuiltins) {
+      write(hydrate(saved));
       return;
     }
-    const migrated: MigrationMark = { ...fileData.migrated, retiredBuiltins: true };
     if (raw === undefined) {
-      write(withVersions({ builtin: {}, own: [], versions: {}, migrated }));
+      write(hydrate({ ...saved, migrated: { retiredBuiltins: true } }));
       return;
     }
-    if (!existsSync(backup)) writeFileAtomic(backup, raw);
-    const { builtin, own, versions } = fileData;
-    const { moved, nextVersions } = migrateRetiredBuiltins(builtin, own, versions, { textOf, sameText, versionText, renewed });
-    const settled = withVersions({
-      builtin,
-      own: [...moved, ...own],
-      versions: nextVersions,
-      migrated,
-    });
-    for (const agent of moved) copyRetiredDraft(state, agent.id, agent, settled.versions[agent.id]?.using, sameText);
-    for (const official of officials) {
-      const row = settled.builtin[official.id];
-      if (row?.picks) row.picks = renewed(row.picks);
-    }
-    for (const row of settled.own) if (row.picks) row.picks = renewed(row.picks);
-    write(settled);
+    migrate(raw, saved);
   }
 
   return { read: () => list(load()), snapshot, versions, settleVersions, handovers, change, put, post, shares };

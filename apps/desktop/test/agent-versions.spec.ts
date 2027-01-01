@@ -88,6 +88,8 @@ test('an official update is told until it is answered, and shows what changed an
   await expect(changed(page, 'add')).toHaveText(['＋- 没有合适的，留给用户。']);
   await expect(changed(page, 'remove')).toHaveCount(0);
   await expect(dialog(page)).toContainText('- 只有一个明显合适的，就转给它。');
+  await expect(dialog(page)).not.toContainText('收到信，先看是不是只是告知：');
+  await expect(dialog(page)).toContainText('其余 5 行一样。');
   await press(page, '和我的对照');
   await expect(dialog(page)).toContainText('现在的官方');
   await expect(changed(page, 'add')).toHaveText([/^＋- 只有一个明显合适的，就转给它。先说转给了谁。$/]);

@@ -26,8 +26,9 @@ test('an agent: its settings, its handover lines and the sharing change on its p
   await open(page);
   const sent = changes(page);
   await expect(list(page).getByRole('region')).toHaveCount(2);
+  const customRows = [/^代码审查AI 可派只看不改/, /^排查问题AI 可派查清/, /^审方案AI 可派动工前/, /^写代码AI 可派按/, /^查线上日志找报错/, /^写文档按/, /^整理发布说明把/];
   await expect(list(page).getByRole('region', { name: '已安装' }).locator('.pf-list-row')).toHaveText([/^联络员内置值守收下/]);
-  await expect(list(page).getByRole('region', { name: '自定义' }).locator('.pf-list-row')).toHaveCount(7);
+  await expect(list(page).getByRole('region', { name: '自定义' }).locator('.pf-list-row')).toHaveText(customRows);
   await expect(row(page, '联络员')).toHaveAttribute('aria-pressed', 'true');
   await row(page, '代码审查').click();
   await expect(detail(page).getByRole('heading', { name: '代码审查' })).toBeVisible();
@@ -55,7 +56,7 @@ test('an agent: its settings, its handover lines and the sharing change on its p
   await expect(content(page).getByRole('switch', { name: /^公开给队友/ })).not.toBeChecked();
   expect(sent.at(-1)).toEqual({ action: 'draft', id: 'review' });
   await editor(page).getByRole('button', { name: '返回列表' }).click();
-  await expect(list(page).getByRole('region', { name: '自定义' }).locator('.pf-list-row')).toHaveCount(7);
+  await expect(list(page).getByRole('region', { name: '自定义' }).locator('.pf-list-row')).toHaveText(customRows);
   await expect(list(page).getByRole('region', { name: '未保存' }).getByRole('group')).toHaveCount(0);
 });
 

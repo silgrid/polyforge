@@ -120,11 +120,14 @@ export async function saveAs(page: Page, choice: '覆盖' | '新版本') {
 export const told = (page: Page, text: string) =>
   expect(page.getByRole('status').filter({ hasText: text })).toHaveText(text, { timeout: 20_000 });
 
-const liaisonPrompt = ['你是这台主机的联络员。', '', '怎么挑会话：',
-  '- 只有一个明显合适的，就转给它。', '- 没有合适的，留给用户。'];
+const liaisonPrompt = [
+  '你是这台主机的联络员。', '',
+  '收到信，先看是不是只是告知：', '- 不用做、也不用回的，直接标办完了。', '',
+  '不是告知的，挑会话：', '- 看清信要什么、说的是哪个项目。', '- 只有一个明显合适的，就转给它。', '- 没有合适的，留给用户。',
+];
 export const updated = { agentVersions: { liaison: {
-  versions: [{ at: '2026-12-26 10:12', prompt: liaisonPrompt.toSpliced(3, 1, `${liaisonPrompt[3]}先说转给了谁。`).join('\n') }],
-  seen: { prompt: liaisonPrompt.toSpliced(4, 1).join('\n') },
+  versions: [{ at: '2026-12-26 10:12', prompt: liaisonPrompt.toSpliced(7, 1, `${liaisonPrompt[7]}先说转给了谁。`).join('\n') }],
+  seen: { prompt: liaisonPrompt.toSpliced(8, 1).join('\n') },
 } } };
 export const saved = (count: number) => Array.from({ length: count }, (_, at) => ({ at: `2026-12-24 ${String(at + 8).padStart(2, '0')}:05`, prompt: `写成 ${at + 1} 组。` }));
 

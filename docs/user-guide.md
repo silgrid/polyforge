@@ -194,8 +194,9 @@ to any other.
   or stop one from there. 「我开的」 are your own, 「派来的」 those another session
   started; the line below each of these leads to the session that started it. When they
   are on several projects, pick one beside the heading to see only its sessions.
-  - *Edit a built-in agent* with 「编辑」, like one of your own. Only its name stays: other agents and
-    skills start it by that name. The agent is marked 「已修改」 in the list, and an update of the host leaves your text alone.
+  - *Edit 联络员* with 「编辑」, like one of your own. It is the host's only built-in agent and cannot be renamed or deleted;
+    only its prompt, one-line note and models can be changed (the host appends its fixed rules and keeps it read-only, public and on duty).
+    It is marked 「已修改」 in the list, and an update of the host leaves your text alone.
   - *「历史版本」* lists the texts an agent had: its note, opening messages and prompt, not its settings. Pressing 「保存」
     opens a menu to choose 「覆盖」 (replaces the version you started editing in place, keeping its name and date) or
     「新版本」 (adds a version named by the day of the host and its number that day, such as 「本地 20261231.1」). When

@@ -27,7 +27,7 @@ const baseRows = structuredClone(seeds);
 
 const builtinAgents = [
   { id: 'liaison', builtin: true, name: '联络员', note: '收下队友没写给哪个会话的信，转给对的会话', onDuty: true, public: true, access: 'look',
-    prompt: '你是这台主机的联络员。\n\n怎么挑会话：\n- 只有一个明显合适的，就转给它。\n- 没有合适的，留给用户。',
+    prompt: '你是这台主机的联络员。\n\n收到信，先看是不是只是告知：\n- 不用做、也不用回的，直接标办完了。\n\n不是告知的，挑会话：\n- 看清信要什么、说的是哪个项目。\n- 只有一个明显合适的，就转给它。\n- 没有合适的，留给用户。',
     fixed: '下面是主机固定的做法。和上面写的不一样时，照这里的。\n\n你只联络：不调查，不动手做事，不替用户答应任何事，也不新开会话。' },
 ];
 

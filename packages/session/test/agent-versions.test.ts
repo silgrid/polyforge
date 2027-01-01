@@ -364,7 +364,7 @@ test('a draft with only a setting or the name changed is not written again', asy
   }
   await w.act({ action: 'draft-save', id: 'a' });
   assert.deepEqual([w.agent('a').name, w.names('a').length], ['丙', 1]);
-  assert.equal('callable' in w.stored().own[0], false, 'an older host would call its draft unsaved');
+  assert.equal('callable' in w.stored().own.find((row: { id: string }) => row.id === 'a'), false, 'an older host would call its draft unsaved');
 });
 
 test('an agent of one\'s own from an older host has its text as the first version', async t => {
@@ -386,7 +386,7 @@ test('one\'s own agent saved by an older host keeps its versions and gets one mo
   w.olderHost();
   await w.save('a', '二');
   const all = w.stored();
-  all.own[0].prompt = '旧版存的';
+  all.own.find((row: { id: string }) => row.id === 'a').prompt = '旧版存的';
   w.store(all);
   w.clock('2027-01-01T10:00:00');
   w.restart();

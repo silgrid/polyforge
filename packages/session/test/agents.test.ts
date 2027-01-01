@@ -339,7 +339,8 @@ test('an older agents file reads as one model each and is written anew by the ne
   agents.change({ action: 'change', id: 'b', change: { public: true } });
   const saved = JSON.parse(readFileSync(file, 'utf8'));
   assert.deepEqual(saved.builtin.liaison.picks, { models: [{ harness: 'pi', effort: 'high' }], access: 'look' });
-  assert.deepEqual(saved.own[0].picks, { models: [{ harness: 'codex', model: { id: 'big' }, effort: 'high' }] });
-  assert.deepEqual([saved.own[1].picks, saved.own[2].picks], [{}, { models: [{ harness: 'claude' }] }]);
+  const savedOwn = (id: string) => saved.own.find((item: { id: string }) => item.id === id);
+  assert.deepEqual(savedOwn('a').picks, { models: [{ harness: 'codex', model: { id: 'big' }, effort: 'high' }] });
+  assert.deepEqual([savedOwn('b').picks, savedOwn('c').picks], [{}, { models: [{ harness: 'claude' }] }]);
   assert.deepEqual(row(reopen(), 'a').models, [{ harness: 'codex', model: { id: 'big' }, effort: 'high' }]);
 });
