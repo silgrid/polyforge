@@ -1,5 +1,7 @@
 import {
+  TICKET_ACTIONS,
   TICKET_LANE_FIELDS,
+  type HereAction,
   type HereAutomation,
   type HereAgent,
   type HereProject,
@@ -7,6 +9,7 @@ import {
   type HereSection,
   type HereTopic,
   type HostHere,
+  type LaneActionMeta,
 } from '@polyforge/contract';
 import { answerJSON, type Identity, type RouteHandler } from '@polyforge/contract/host';
 import { hereAutomations, hereTopicEvents } from '@polyforge/automation/host';
@@ -15,7 +18,7 @@ import { compareNames, hubPlan, type HubEngine, type HubRegistry } from '@polyfo
 import { errorText } from '@polyforge/kernel';
 import { hereAgents, hereSkills, type AgentListenersSource } from '@polyforge/session/host';
 import { candidates, indexOf, type IndexEntry } from '@polyforge/settings';
-import { customWorkflowsDir, hereWorkflows } from '@polyforge/workflow/host';
+import { customWorkflowsDir, hereActions, hereWorkflows } from '@polyforge/workflow/host';
 import type { StationServices } from '../services.ts';
 import { harnessCell, type HarnessProvider } from './status.ts';
 
@@ -122,21 +125,33 @@ function buildTopics(
   }));
 }
 
+function readActions(h: HostHereView): HereAction[] {
+  let runActions: Readonly<Record<string, LaneActionMeta>> = {};
+  try {
+    runActions = h.services.runs().guard.actionMeta();
+  } catch {}
+  return hereActions([
+    { scope: 'run', actions: runActions },
+    { scope: 'ticket', actions: TICKET_ACTIONS },
+  ]);
+}
+
 export async function buildHostHere(
   h: HostHereView,
   identity: Identity,
   cwd: string,
 ): Promise<HostHere> {
-  const [projects, harnesses, agents, skills, workflows, automations] = await Promise.all([
+  const [projects, harnesses, agents, skills, workflows, actions, automations] = await Promise.all([
     readSection(() => readProjects(h, identity, cwd)),
     readSection(() => readHarnesses(h)),
     readSection(() => hereAgents(h.services.sessions.agents, h.listeners)),
     readSection(() => hereSkills(h.services.sessions.skills)),
     readSection(() => readWorkflows(h)),
+    readSection(() => readActions(h)),
     readSection(() => hereAutomations(h.services.automations)),
   ]);
   const topics = await readSection(() => buildTopics(h, automations, agents));
-  return { projects, harnesses, agents, skills, workflows, automations, topics };
+  return { projects, harnesses, agents, skills, workflows, actions, automations, topics };
 }
 
 export function hostHereRoute(h: HostHereView): RouteHandler {

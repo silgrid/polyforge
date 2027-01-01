@@ -26,6 +26,7 @@ export type ScriptRequestBody =
   | ({ op: 'record.begin'; label: string; argv: string[] } & RecordOptions)
   | { op: 'record.end'; commandId: string; exit: number }
   | { op: 'records' }
+  | { op: 'call'; action: string; input?: unknown }
   | { op: 'stamp' };
 export type ScriptRequest = ScriptRequestBody & { id: number };
 export type ScriptHostMessage =
@@ -177,6 +178,11 @@ function records(): Promise<Evidence[]> {
   return request<Evidence[]>({ op: 'records' });
 }
 
+function call<T = unknown>(action: string, payload?: unknown): Promise<T> {
+  if (typeof action !== 'string' || !action.trim()) return Promise.reject(new Error('call 需要非空动作名'));
+  return request<T>({ op: 'call', action: action.trim(), ...(payload !== undefined && { input: payload }) });
+}
+
 process.on('uncaughtException', failed);
 const own = `${pathToFileURL(scripts).href}/`;
 // Without this a workspace whose package.json says "type": "commonjs" makes node read the scripts as CommonJS.
@@ -188,7 +194,7 @@ if (!disconnected) {
   try {
     const { default: start } = await import(pathToFileURL(script).href);
     if (typeof start !== 'function') throw new Error('脚本要用 export default 交出一个函数');
-    const value = await start({ ...input, inputs: input.inputs ?? {}, run, record, records, log: console.log });
+    const value = await start({ ...input, inputs: input.inputs ?? {}, run, record, records, call, log: console.log });
     await conclude({ value }, value?.status === 'done' ? 0 : 1);
   } catch (error) {
     failed(error);

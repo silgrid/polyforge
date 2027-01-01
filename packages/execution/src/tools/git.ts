@@ -8,7 +8,7 @@ import { declarations, matches } from './scope.ts';
 import { frozenLane, headOf, type Repo } from './snapshot.ts';
 import type { ToolInputs, ToolOptions, ProjectSettings } from './index.ts';
 import { evidence, handoffs, passed, type Action } from '@polyforge/workflow/host';
-import { checkMerge } from './done.ts';
+import { checkMerge, scriptSteps } from './done.ts';
 import { hardenedRemote } from './remote.ts';
 
 export const MERGE_WAIT_MS = 90_000;
@@ -134,10 +134,11 @@ function synced(run: Run, options: ToolOptions, repo: Repo) {
     return result.repos.find(r => r.name === repo.name);
   }
 }
-function verified(dir: string, name: string) {
-  const last = evidence(dir).at(-1);
+function verified(run: Run, dir: string, name: string) {
+  const scripts = scriptSteps(run);
+  const last = evidence(dir).filter(row => !row.synthetic).at(-1);
   if (last && !passed(last)) return;
-  return headOf(last ?? handoffs(dir).findLast(({ status }) => status === 'done'), name);
+  return headOf(last ?? handoffs(dir).findLast(({ step, status }) => status === 'done' && !scripts.has(step)), name);
 }
 function pullRequestTitle(root: string, wi: string, slug: string | undefined) {
   const goal = readFileSync(join(root, wi, 'work-item.goal'), 'utf8').split(/\r?\n/, 1)[0] ?? '';
@@ -176,7 +177,7 @@ async function land(options: ToolOptions, run: Run, repo: Repo, human: boolean, 
     return { name, head, base, pr, status: 'published' };
   }
   const expected = heads?.[name];
-  if (head !== (expected ?? verified(join(options.root, wi), name))) {
+  if (head !== (expected ?? verified(run, join(options.root, wi), name))) {
     throw new Error(`Verified head required for ${name}${perOwner && !expected ? ': pass --heads together with --per-owner' : ''}`);
   }
   const current = await forge.inspect(input);

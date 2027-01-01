@@ -3,9 +3,11 @@ import type { ChildProcess } from 'node:child_process';
 import { closeSync, createReadStream, existsSync, linkSync, mkdirSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { actionOf, type LaneStep } from '@polyforge/contract';
 import { ERROR_CODES } from '@polyforge/contract/host';
 import { errorText, PfError, processStart, spawnGrouped, stopGroup, write } from '@polyforge/kernel';
 import type { Run, ScriptEnd, ToolDone } from '../model/run.ts';
+import type { ActionMap } from './actions.ts';
 import { nextLog, type Commands } from './commands.ts';
 import { checkScriptOwes, resolveInputs } from './inputs.ts';
 import {
@@ -87,6 +89,27 @@ function upsertStepHandoff(
   writeHandoffs(dir);
 }
 
+export function checkStepActions(steps: readonly LaneStep[], actions: ActionMap): void {
+  for (const step of steps) {
+    const tool = actionOf(step);
+    if (tool && tool !== 'script' && !actions[tool]) {
+      throw new PfError(ERROR_CODES.ErrDaemonConflict, `步骤 ${step.id} 使用的动作 ${tool} 当前业务没有提供`);
+    }
+    for (const name of step.actions ?? []) {
+      const action = name === 'script' ? undefined : actions[name];
+      if (!action?.run) {
+        throw new PfError(ERROR_CODES.ErrDaemonConflict, `步骤 ${step.id} 声明的动作 ${name} 当前业务没有提供`);
+      }
+      if (action.alone) {
+        throw new PfError(
+          ERROR_CODES.ErrDaemonConflict,
+          `步骤 ${step.id} 声明的动作 ${name} 要独占整次运行，只能整步使用（run: tool:${name}），不能在脚本里调用`,
+        );
+      }
+    }
+  }
+}
+
 export function scripts(
   { guard, log }: RunOptions,
   { dir: dirOf, stamp: markOf, checkFields, program }: Pick<RunParts, 'dir' | 'stamp' | 'checkFields' | 'program'>,
@@ -95,16 +118,17 @@ export function scripts(
   const jobs = new Map<string, Job>();
   const files = ({ wi: runId, step, round }: Run) => {
     const base = join(dirOf(runId), 'scripts', `${step}@${round}`);
-    return { launch: `${base}.json`, result: `${base}.result.json` };
+    return { launch: `${base}.json`, result: `${base}.result.json`, calls: `${base}.calls.jsonl` };
   };
 
   function prepare(run: Run, path: string, input: Pick<ScriptInput, 'params' | 'inputs' | 'context' | 'workspace'>, at: VersionMark) {
     const dir = dirOf(run.wi);
-    const { launch, result } = files(run);
+    const { launch, result, calls } = files(run);
     const lane = join(dir, 'lane');
     const last = handoffs(dir).at(-1);
     mkdirSync(join(launch, '..'), { recursive: true });
     rmSync(result, { force: true });
+    rmSync(calls, { force: true });
     const row: Launched = {
       ...nextLog(dir),
       started: new Date().toISOString(),
@@ -122,6 +146,47 @@ export function scripts(
     return result;
   }
 
+  async function invokeAction(run: Run, actionName: string, input: unknown, signal: AbortSignal): Promise<unknown> {
+    const name = typeof actionName === 'string' ? actionName.trim() : '';
+    if (!name) throw new PfError(ERROR_CODES.ErrDaemonBadInput, 'call 需要非空动作名');
+    const spec = laneHeader(run.lane).steps.find(({ id }) => id === run.step);
+    if (!spec?.actions?.includes(name)) {
+      throw new PfError(ERROR_CODES.ErrDaemonForbidden, `步骤 ${run.step} 没有在 actions 里声明动作 ${name}`);
+    }
+    const action = name === 'script' ? undefined : guard.action(name);
+    if (!action?.run) {
+      throw new PfError(ERROR_CODES.ErrDaemonConflict, `当前业务没有提供动作 ${name}`);
+    }
+    if (action.alone) {
+      throw new PfError(
+        ERROR_CODES.ErrDaemonConflict,
+        `动作 ${name} 要独占整次运行，只能整步使用（run: tool:${name}），不能在脚本里调用`,
+      );
+    }
+    const started = new Date().toISOString();
+    const { calls } = files(run);
+    try {
+      const result = await action.run({ run, step: run.step, input, stopped: [], prepared: undefined, signal });
+      append(calls, {
+        action: name,
+        ...(input !== undefined && { input }),
+        ...(result !== undefined && { result }),
+        started,
+        ended: new Date().toISOString(),
+      });
+      return result;
+    } catch (error) {
+      append(calls, {
+        action: name,
+        ...(input !== undefined && { input }),
+        error: error instanceof PfError ? error.detail : errorText(error),
+        started,
+        ended: new Date().toISOString(),
+      });
+      throw error;
+    }
+  }
+
   async function handleRequest(run: Run, owner: string, message: ScriptRequest, signal: AbortSignal): Promise<unknown> {
     if (message.op === 'record.begin') {
       const { id: _id, op: _op, ...beginInput } = message;
@@ -132,6 +197,9 @@ export function scripts(
     }
     if (message.op === 'records') {
       return evidence(dirOf(run.wi));
+    }
+    if (message.op === 'call') {
+      return invokeAction(run, message.action, message.input, signal);
     }
     if (message.op === 'stamp') {
       return await markOf?.(run) ?? {};
@@ -179,6 +247,7 @@ export function scripts(
         }
         const params = { ...header.params, ...stepSettings?.params };
         const spec = header.steps.find(({ id }) => id === step);
+        checkStepActions(spec ? [spec] : [], guard.actions());
         const resolved = resolveInputs(now, guard.ledger(runId), dirOf(runId), spec, params);
         const payload = { ...input, params, ...(resolved && { inputs: resolved }), workspace };
         const result = prepare({ ...now, step, round: now.round + 1 }, script, payload, at);
@@ -300,7 +369,8 @@ export function scripts(
     const end: ScriptEnd = { status, exit: status === 'done' ? 0 : 1, text, fields, log, output };
     const stepEvidence: Evidence = {
       id, log, cwd: dir, argv: [script], label: step, ...stamp(run, at), started,
-      ended: statSync(result).mtime.toISOString(), exit: end.exit, passed: end.exit === 0, sha256: hash.digest('hex'),
+      ended: statSync(result).mtime.toISOString(), exit: end.exit, passed: end.exit === 0,
+      synthetic: true, sha256: hash.digest('hex'),
     };
     upsertStepEvidence(dir, stepEvidence);
     const body = status === 'fail' && output ? `${text}\n\n日志 ${log} 的最后几行：\n\n${output}` : text;

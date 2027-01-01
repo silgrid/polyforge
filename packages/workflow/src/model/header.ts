@@ -183,6 +183,12 @@ function readHeader(md: string, name: string | undefined, copy: boolean, fields?
       relativeFile(s.brief);
     }
     validateStepInputs(s, i, script, lines);
+    if ('actions' in s) {
+      check(script, `${s.id}.actions 只有脚本步骤能写`);
+      const validAction = (action: unknown) =>
+        isNonEmptyText(action) && /^[a-z][a-z0-9-]*$/.test(action) && action !== 'script';
+      check(Array.isArray(s.actions) && s.actions.every(validAction), `${s.id}.actions`);
+    }
     if ('budget' in s) check(isNonEmptyText(s.budget) && /^(?:\d+(?:\.\d+)?(?:ms|s|m|h))+$/.test(s.budget)
       && /[1-9]/.test(s.budget), `${s.id}.budget`);
     if ('owes' in s) check(Array.isArray(s.owes) && s.owes.every(owe), `${s.id}.owes`);
@@ -223,7 +229,17 @@ const HEADER_KEYS = {
   format: true, lane: true, summary: true, max_rework: true, exclusive: true, params: true, done: true, steps: true,
 } satisfies Record<keyof CoreLaneHeader, true>;
 const STEP_KEYS = {
-  id: true, run: true, brief: true, budget: true, back: true, inputs: true, owes: true, fields: true, access: true, interrupt: true,
+  id: true,
+  run: true,
+  brief: true,
+  budget: true,
+  back: true,
+  inputs: true,
+  actions: true,
+  owes: true,
+  fields: true,
+  access: true,
+  interrupt: true,
 } satisfies Record<keyof CoreLaneStep, true>;
 
 function inputReferenceErrors(header: LaneHeader, lines: Map<string, number>): string[] {
