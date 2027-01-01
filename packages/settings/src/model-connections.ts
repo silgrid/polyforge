@@ -7,8 +7,8 @@ import { isDeepStrictEqual } from 'node:util';
 import { object as record, piEfforts } from '@polyforge/contract';
 import { claudeSignInEnv } from '@polyforge/contract/host';
 import { failure, PfError, readCapped } from '@polyforge/kernel';
-import { referencedModelConflict, savedDefaultModel } from './session-defaults.ts';
-export type { ModelReference } from './session-defaults.ts';
+import { referencedModelConflict, savedDefaultModel, type ModelReference } from './session-defaults.ts';
+export type { ModelReference };
 import { readSmallFile, writeFileAtomic } from './state-file.ts';
 
 export const maxModelConnectionsRequestBytes = 64 * 1024;
