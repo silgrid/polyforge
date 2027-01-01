@@ -243,6 +243,24 @@ test('a row says that the liaison is at it, from the letter that wakes it till t
   assert.equal(await reading(), undefined);
 });
 
+test('only the letter of the running turn is read while another waits in the liaison box', async t => {
+  const { one, turn, write } = world(t);
+  await turn();
+  const first = await write('登录接口 502');
+  await turn();
+  one.now.session = { ...idle, running: true, opener: `came:red:${first.id}` };
+  one.busy.add(LIAISON);
+  const second = await write('部署权限');
+  await turn();
+  const readingByTitle = async () => new Map((await one.waiting()).groups.pending!.rows.map(({ title, reading }) => [title, reading]));
+  assert.equal(one.mailbox.pending([`session:${LIAISON}`]).length, 1);
+  assert.deepEqual(Object.fromEntries(await readingByTitle()), { '登录接口 502': true, '部署权限': undefined });
+  one.busy.delete(LIAISON);
+  await one.mailbox.flush(`session:${LIAISON}`);
+  one.now.session = { ...idle, running: true, opener: `came:red:${second.id}` };
+  assert.deepEqual(Object.fromEntries(await readingByTitle()), { '登录接口 502': undefined, '部署权限': true });
+});
+
 test('what is passed is left out before counting and cutting: the ones after a hundred passed are listed', async t => {
   const { one, turn, write } = world(t);
   await turn();

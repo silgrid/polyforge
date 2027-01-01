@@ -3,10 +3,12 @@ import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { reasonCode } from '@polyforge/contract';
 import type { api } from '@polyforge/contract/host';
 import { createBus } from '@polyforge/events';
 import { butlerAddress, createMailbox } from '@polyforge/messaging';
-import { activity, answerOwnerLetter, answerQuestion, type EngineServices } from '../../src/index.ts';
+import { ackLetter, activity, answerOwnerLetter, answerQuestion, formalAnswers, ownerAnswers,
+  type Connection, type EngineServices, type MailContext } from '../../src/index.ts';
 import { connected } from './connected.ts';
 
 const T = { timeout: 30_000 };
@@ -37,11 +39,17 @@ async function asking(t: TestContext) {
   };
   t.after(() => end());
   let mailbox!: ReturnType<typeof createMailbox>;
-  const { connection, ticket } = await connected(t, client, root => {
-    mailbox = createMailbox({ state: join(root, 'mail'), bus: createBus(), projectOf: () => undefined, admitMail: () => ({ outcome: 'accepted' }) });
+  let formal!: ReturnType<typeof formalAnswers>;
+  let connection!: Connection;
+  const fixture = await connected(t, client, root => {
+    formal = formalAnswers({ cellFor: profile => profile === 'default' ? connection : undefined, mailbox: () => mailbox });
+    mailbox = createMailbox({ state: join(root, 'mail'), bus: createBus(), projectOf: () => undefined,
+      admitMail: () => ({ outcome: 'accepted' }), formalRoute: () => 'execution', ...formal.ports });
     return { mailbox, answerQuestion: (hub: string, id: string, text: string) => answerQuestion(services, hub, id, text) };
   });
-  const services = { mailbox, hub: () => connection } as unknown as EngineServices;
+  connection = fixture.connection;
+  const { root, ticket } = fixture;
+  const services = { mailbox, hub: () => connection, replyOwnerAnswer: formal.replyOwnerAnswer } as unknown as EngineServices;
   t.mock.method(connection.starts, 'launch', ({ wi }: { wi: string }) => { claims.push(wi); });
   connection.startQueries();
   /** The answer as AIHub passes it on; what the host refuses it with, if it does. */
@@ -65,7 +73,16 @@ async function asking(t: TestContext) {
   };
   const letters = () => mailbox.for({ kind: 'user' }, scope).inbox(butlerAddress(scope)).then(rows => rows.map(({ text }) => text));
   const page = async (id: string, text: string) => answerOwnerLetter(services, scope, (await mailbox.message(scope, id))!, text);
-  return { connection, mailbox, claims, remote, open, park, letters, page };
+  const answers = (wi: string) => ownerAnswers(join(root, 'data', 'capsules'), wi);
+  const ack = (id: string, reply?: string, ctx: MailContext = { kind: 'user', address: 'owner', scope }) =>
+    ackLetter({ c: connection, services: services as never, body: { id, ...(reply !== undefined && { reply }) },
+      query: new URLSearchParams(), req: { identity: { kind: 'user' } } as never } as never, ctx);
+  const wakeOf = async (wi: string) => {
+    const parked = await connection.answerTicket(wi, 'not yet', 'tester', undefined) as { wake?: string };
+    assert.ok(parked.wake);
+    return parked.wake;
+  };
+  return { connection, mailbox, claims, remote, open, park, letters, page, answers, ack, wakeOf };
 }
 
 test('only a question the ticket stops on is reported', T, async t => {
@@ -155,4 +172,99 @@ test('a ticket id is no question id', T, async t => {
   await connection.tools.pause('wi1');
   for (const id of ['wi1', 'wi_draft']) assert.match(await remote(id, '放行') ?? '', /Unknown question/);
   assert.deepEqual([connection.guard.get('wi1').status, claims, await letters()], ['needs_owner', [], []]);
+});
+
+test('a command-line ack and a ticket answer arriving together record one answer in either order', T, async t => {
+  const { connection, ack, open, park, answers, wakeOf } = await asking(t);
+  const branches: [string, MailContext][] = [
+    ['user', { kind: 'user', address: 'owner', scope }],
+    ['formal', { kind: 'butler', address: 'owner', scope }],
+  ];
+  let n = 0;
+  for (const [branch, ctx] of branches) for (const first of ['letter', 'ticket'] as const) {
+    const wi = `wi${++n}`;
+    await open(wi);
+    const question = await park(wi, 'A or B?');
+    const wake = await wakeOf(wi);
+    let outcomes: PromiseSettledResult<unknown>[];
+    if (first === 'letter') {
+      const letter = ack(question.id, '甲', ctx);
+      await Promise.resolve();
+      outcomes = await Promise.allSettled([letter, connection.answerTicket(wi, '乙', 'tester', wake)]);
+    } else {
+      const ticket = connection.answerTicket(wi, '乙', 'tester', wake);
+      outcomes = await Promise.allSettled([ack(question.id, '甲', ctx), ticket]);
+    }
+    const failed = outcomes.filter((row): row is PromiseRejectedResult => row.status === 'rejected');
+    assert.equal(outcomes.length - failed.length, 1, `${branch} ${first}`);
+    assert.equal(failed.length, 1, `${branch} ${first}`);
+    assert.equal((failed[0]!.reason as { httpStatus?: number }).httpStatus, 409, `${branch} ${first}`);
+    assert.equal(reasonCode(failed[0]!.reason), 'answered', `${branch} ${first}`);
+    assert.deepEqual(answers(wi).map(row => row.text), [first === 'letter' ? '甲' : '乙'], `${branch} ${first}`);
+  }
+});
+
+test('either the command-line ack or the ticket answer alone records one answer', T, async t => {
+  const { connection, ack, open, park, answers, wakeOf } = await asking(t);
+  for (const [wi, how] of [['wi1', 'ack'], ['wi2', 'ticket']] as const) {
+    await open(wi);
+    const question = await park(wi, 'A or B?');
+    if (how === 'ack') await ack(question.id, '甲');
+    else await connection.answerTicket(wi, '乙', 'tester', await wakeOf(wi));
+    assert.deepEqual([connection.guard.get(wi).status, answers(wi).map(row => row.text)], ['active', [how === 'ack' ? '甲' : '乙']]);
+  }
+});
+
+test('a command-line ack on a parked ticket leaves it parked', T, async t => {
+  const { connection, ack, open, park, answers } = await asking(t);
+  await open('wi1');
+  const question = await park('wi1', 'A or B?');
+  connection.claims.forget('wi1');
+  await ack(question.id, '甲');
+  assert.deepEqual([connection.guard.get('wi1').status, answers('wi1').map(row => row.text)], ['needs_owner', ['甲']]);
+});
+
+test('marking a question read while a ticket answer is on its way is not refused', T, async t => {
+  const { connection, ack, open, park, answers, wakeOf } = await asking(t);
+  for (const [wi, alreadyRead] of [['wi1', false], ['wi2', true]] as const) {
+    await open(wi);
+    const question = await park(wi, 'A or B?');
+    if (alreadyRead) await ack(question.id);
+    const wake = await wakeOf(wi);
+    const ticket = connection.answerTicket(wi, '乙', 'tester', wake);
+    const [markRead, answered] = await Promise.allSettled([ack(question.id), ticket]);
+    assert.equal(answered.status, 'fulfilled', wi);
+    assert.equal(markRead.status, 'fulfilled', wi);
+    assert.deepEqual(answers(wi).map(row => row.text), ['乙'], wi);
+  }
+});
+
+test('a command-line ack and a ticket answer racing on a parked ticket keep every accepted sentence', T, async t => {
+  const { connection, ack, open, park, answers, wakeOf, letters } = await asking(t);
+  let n = 0;
+  for (const first of ['letter', 'ticket'] as const) {
+    const wi = `wi${++n}`;
+    await open(wi);
+    const question = await park(wi, 'A or B?');
+    const wake = await wakeOf(wi);
+    connection.claims.forget(wi);
+    const before = (await letters()).length;
+    let outcomes: PromiseSettledResult<unknown>[];
+    if (first === 'letter') {
+      const letter = ack(question.id, '甲');
+      await Promise.resolve();
+      outcomes = await Promise.allSettled([letter, connection.answerTicket(wi, '乙', 'tester', wake)]);
+    } else {
+      const ticket = connection.answerTicket(wi, '乙', 'tester', wake);
+      outcomes = await Promise.allSettled([ack(question.id, '甲'), ticket]);
+    }
+    assert.equal(outcomes[1].status, 'fulfilled', first);
+    if (outcomes[0].status === 'rejected') {
+      assert.equal((outcomes[0].reason as { httpStatus?: number }).httpStatus, 409, first);
+      assert.equal(reasonCode(outcomes[0].reason), 'answered', first);
+    }
+    const kept = new Set([...answers(wi).map(row => row.text), ...(await letters()).slice(before)]);
+    if (outcomes[0].status === 'fulfilled') assert.equal(kept.has('甲'), true, `${first} first: the ack was told ok but 甲 is nowhere`);
+    if (outcomes[1].status === 'fulfilled') assert.equal(kept.has('乙'), true, `${first} first: the answer was told ok but 乙 is nowhere`);
+  }
 });

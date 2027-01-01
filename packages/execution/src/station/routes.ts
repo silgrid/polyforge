@@ -82,12 +82,18 @@ export async function toolCall({ req, c, body }: EngineCall): Promise<unknown> {
   return c.tools.call(principal, path, body as ToolInputs[keyof ToolInputs], req.signal);
 }
 
-export async function answerOwnerLetter(services: EngineServices, scope: { hub: string; project: string }, mail: Message, text?: string) {
-  const { guard, parkOf, answerWaiting, inTurn } = services.hub(scope.hub);
+export async function answerOwnerMail(services: EngineServices, scope: { hub: string; project: string }, mail: Message,
+  text: string | undefined, parked?: (run: Run, text: string) => Promise<unknown> | unknown) {
+  const { guard, parkOf, inTurn } = services.hub(scope.hub);
   const wi = mail.to === 'owner' && !mail.read && text !== undefined ? mail.ref?.wi : undefined;
-  const run = wi && guard.list().find(row => row.wi === wi);
+  const run = wi ? guard.list().find(row => row.wi === wi) : undefined;
   const reply = () => ownerReply(services, scope, mail.id, text);
-  return run && parkOf?.(run) ? answerWaiting!(run.wi, text!) : run && inTurn ? inTurn(run.wi, reply) : reply();
+  if (run && parked && parkOf?.(run)) return parked(run, text!);
+  return run && inTurn ? inTurn(run.wi, reply) : reply();
+}
+
+export async function answerOwnerLetter(services: EngineServices, scope: { hub: string; project: string }, mail: Message, text?: string) {
+  return answerOwnerMail(services, scope, mail, text, (run, words) => services.hub(scope.hub).answerWaiting!(run.wi, words));
 }
 
 /** AIHub names a question by its id alone. */
