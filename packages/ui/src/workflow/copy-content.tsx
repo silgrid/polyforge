@@ -12,9 +12,11 @@ export function WorkflowCopyBanner({ state, busy }: { state: WorkflowCopyState; 
     {state.conflict && <div className="wf-copy-conflict" role="alert">
       <p className="wf-error">冲突：{state.conflict}</p>
       <div className="agents-actions">
-        <Button size="small" onClick={() => void state.reloadLatest()}>载入最新</Button>
+        <Button size="small" disabled={state.resolving} onClick={() => void state.reloadLatest()}>载入最新</Button>
         {state.editing.unsaved && (
-          <Button size="small" kind="primary" disabled={busy} onClick={() => void state.overwriteConflict()}>覆盖</Button>
+          <Button size="small" kind="primary" disabled={busy || state.resolving} onClick={() => void state.overwriteConflict()}>
+            覆盖
+          </Button>
         )}
       </div>
     </div>}

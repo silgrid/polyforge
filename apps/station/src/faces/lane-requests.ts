@@ -1,4 +1,4 @@
-import { LANE_TRIAL_FILE, laneOps, type CandidateHarness, type LaneOpenCopyInput, type LaneSaveOptions, type Operation } from '@polyforge/contract';
+import { LANE_TRIAL_FILE, laneOps, type CandidateHarness, type LaneOpenCopyInput, type Operation } from '@polyforge/contract';
 import { runTrial } from '@polyforge/execution';
 import { LaneError, type LaneErrorCode, type workflow } from '@polyforge/workflow/host';
 
@@ -65,11 +65,15 @@ export function parseLaneBody(row: Operation, body: unknown): LaneBody {
     return {};
   }
   if (row.method === 'POST' && row.path === '/api/lanes/copies/{id}/save') {
-    allowed(data, ['overwrite']);
+    allowed(data, ['overwrite', 'ifHash']);
     if (data.overwrite !== undefined && typeof data.overwrite !== 'boolean') {
       throw new LaneRequestError('Expected overwrite');
     }
-    return data.overwrite ? { overwrite: true } : {};
+    const ifHash = text(data, 'ifHash', false);
+    return {
+      ...(data.overwrite ? { overwrite: true } : {}),
+      ...(ifHash !== undefined ? { ifHash } : {}),
+    };
   }
   if (row.method === 'POST' && row.path === '/api/lanes/versions/start') {
     allowed(data, ['name', 'version']);

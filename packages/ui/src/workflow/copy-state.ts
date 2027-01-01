@@ -91,6 +91,7 @@ type CopyBag = {
   files: LaneFiles;
   busy: boolean;
   conflict: boolean;
+  resolving: boolean;
   headerDraft: LaneHeader | null;
   pending: Map<string, string>;
   timer?: ReturnType<typeof setTimeout>;
@@ -99,7 +100,10 @@ type CopyBag = {
 };
 
 function createCopyBag(busy: boolean, onDirty?: (dirty: boolean) => void): CopyBag {
-  return { alive: true, files: {}, busy, conflict: false, headerDraft: null, pending: new Map(), flushing: null, onDirty };
+  return {
+    alive: true, files: {}, busy, conflict: false, resolving: false,
+    headerDraft: null, pending: new Map(), flushing: null, onDirty,
+  };
 }
 
 function buildDraftMeta(copy: LaneCopyView | undefined, files: LaneFiles, headerDraft: LaneHeader | null) {
@@ -153,6 +157,7 @@ export function useWorkflowCopy({
   const [files, setFiles] = useState<LaneFiles>({});
   const [error, setError] = useState('');
   const [conflict, setConflictState] = useState('');
+  const [resolving, setResolving] = useState(false);
   const [reloadTick, setReloadTick] = useState(0);
   const refs = useRef<CopyBag>(undefined);
   refs.current ??= createCopyBag(busy, onDirty);
@@ -274,11 +279,13 @@ export function useWorkflowCopy({
   }
 
   async function reloadLatest() {
-    if (!client) return;
+    if (!client || bag.resolving) return;
     if (!bag.copy) {
       setReloadTick(value => value + 1);
       return;
     }
+    bag.resolving = true;
+    setResolving(true);
     setError('');
     try {
       const view = await client.readCopy(copyId);
@@ -287,6 +294,9 @@ export function useWorkflowCopy({
       applyCopy(view);
     } catch (caught) {
       if (bag.alive) setError(errorText(caught));
+    } finally {
+      bag.resolving = false;
+      if (bag.alive) setResolving(false);
     }
   }
 
@@ -300,13 +310,20 @@ export function useWorkflowCopy({
   }
 
   async function overwriteConflict() {
-    if (busy) return;
+    if (busy || bag.resolving) return;
+    bag.resolving = true;
+    setResolving(true);
     clearTimer();
     setError('');
-    await doFlush(true);
-    if (!bag.alive || bag.pending.size) return;
-    setConflict('');
-    setError('');
+    try {
+      await doFlush(true);
+      if (!bag.alive || bag.pending.size) return;
+      setConflict('');
+      setError('');
+    } finally {
+      bag.resolving = false;
+      if (bag.alive) setResolving(false);
+    }
   }
 
   async function written(before: string): Promise<boolean> {
@@ -331,12 +348,12 @@ export function useWorkflowCopy({
     const shownHash = bag.copy?.hash;
     const current = await client.readCopy(copyId);
     if (!bag.alive) return 'stop';
-    if (current.moved) {
-      applyCopy(current);
-      return 'stop';
-    }
     if (shownHash && current.hash !== shownHash) {
       setConflict(`workflow copy ${copyId} changed since it was read`);
+      return 'stop';
+    }
+    if (current.moved) {
+      applyCopy(current);
       return 'stop';
     }
     bag.copy = current;
@@ -367,12 +384,12 @@ export function useWorkflowCopy({
       if (laneConflict(caught)) {
         const fresh = await client.readCopy(copyId).catch(() => undefined);
         if (!bag.alive) return;
-        if (fresh?.moved && !options?.anyway) {
-          applyCopy(fresh);
-          return;
-        }
         if (fresh && beforeHash && fresh.hash !== beforeHash) {
           setConflict(errorText(caught));
+          return;
+        }
+        if (fresh?.moved && !options?.anyway) {
+          applyCopy(fresh);
           return;
         }
       }
@@ -431,7 +448,7 @@ export function useWorkflowCopy({
   const meta = buildDraftMeta(copy, files, bag.headerDraft);
 
   return {
-    copy, files, loading: load.loading, loadError: load.error, error, conflict, dirty,
+    copy, files, loading: load.loading, loadError: load.error, error, conflict, resolving, dirty,
     ...meta, trial, editing,
     edit, editHeader, reload, reloadLatest, overwriteConflict, startTrial, saveChoice, save, restart, discard,
   };

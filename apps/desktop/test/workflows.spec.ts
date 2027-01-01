@@ -1778,6 +1778,63 @@ test('concurrent save rejects when another window edited the same copy after the
   await expect(summary).toHaveValue('乙窗口的修改');
 });
 
+test('when another window both edits the copy and switches the version, copy hash conflict takes precedence over moved', async ({ page }) => {
+  const hashA = versionHash('a');
+  const host = await fakeHost(page, {
+    versions: { 'team-review': [{ label: '20261219.1', hash: hashA, savedAt: versionDate('20261219.1') }] },
+    versionContent: { 'team-review@20261219.1': oldVersionContent('20261219.1', hashA) },
+  });
+  await page.goto(url);
+  await list(page).getByRole('button', { name: /^team-review/ }).click();
+  await detailPane(page).getByRole('button', { name: '编辑', exact: true }).click();
+  const summary = editor(page).getByRole('textbox', { name: '工作流说明' });
+  const written = page.waitForResponse(response => response.request().method() === 'PUT' && response.url().includes('/api/lanes/copies/'));
+  await summary.fill('甲窗口的修改');
+  await written;
+
+  const copyId = [...host.copies.keys()][0]!;
+  host.editElsewhere(copyId, 'LANE.md', '---\nformat: 1\nlane: "team-review"\nsummary: "乙窗口的修改"\n---\n正文内容');
+  host.useElsewhere('team-review', '20261219.1');
+  await editor(page).getByRole('button', { name: '保存', exact: true }).click();
+
+  await expect(editor(page).locator('.wf-copy-conflict')).toBeVisible();
+  await expect(editor(page).getByRole('region', { name: '当前使用的版本已更新' })).toHaveCount(0);
+  await expect(summary).toHaveValue('甲窗口的修改');
+
+  await editor(page).getByRole('button', { name: '载入最新' }).click();
+  await expect(editor(page).locator('.wf-copy-conflict')).toHaveCount(0);
+  await expect(summary).toHaveValue('乙窗口的修改');
+  await expect(editor(page).getByRole('region', { name: '当前使用的版本已更新' })).toBeVisible();
+});
+
+test('conflict resolution locks both conflict buttons while reloadLatest is in flight', async ({ page }) => {
+  await fakeHost(page, { writeConflictTimes: 1 });
+  await page.goto(url);
+  await list(page).getByRole('button', { name: /^team-review/ }).click();
+  await detailPane(page).getByRole('button', { name: '编辑', exact: true }).click();
+  const summary = editor(page).getByRole('textbox', { name: '工作流说明' });
+  await summary.fill('等待载入');
+  await expect(editor(page).locator('.wf-copy-conflict')).toBeVisible();
+
+  let releaseRead!: () => void;
+  let readCalls = 0;
+  await page.route(/\/api\/lanes\/copies\/wf_/, async route => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    readCalls++;
+    await new Promise<void>(resolve => { releaseRead = resolve; });
+    await route.fallback();
+  });
+  const reloadBtn = editor(page).getByRole('button', { name: '载入最新' });
+  const overwriteBtn = editor(page).getByRole('button', { name: '覆盖', exact: true });
+  await reloadBtn.click();
+  await expect(reloadBtn).toBeDisabled();
+  await expect(overwriteBtn).toBeDisabled();
+  expect(readCalls).toBe(1);
+  releaseRead();
+  await expect(editor(page).locator('.wf-copy-conflict')).toHaveCount(0);
+  await expect(summary).toHaveValue('检查');
+});
+
 test('conflict reload and overwrite keep local state and errors visible when offline, then succeed on retry', async ({ page }) => {
   await fakeHost(page, { writeConflictTimes: 2 });
   await page.goto(url);
