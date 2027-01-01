@@ -25,29 +25,29 @@ test('a script says whether it ran to its end, and why not', () => {
     end('done'),
     end('fail'),
     end('ask'),
-    end('fail', 'step.overtime', '没跑完：超过了时长上限'),
-    end('fail', 'no_result', '没跑完：没交结果就退出了（退出码 4）'),
-    end('fail', 'script_error', '没跑完：脚本报错了（TypeError: boom）'),
-    end('fail', 'stopped', '没跑完：被停下了'),
+    end('fail', 'step.overtime', '未完成：超过了时长上限'),
+    end('fail', 'no_result', '未完成：没交结果就退出了（退出码 4）'),
+    end('fail', 'script_error', '未完成：脚本报错了（TypeError: boom）'),
+    end('fail', 'stopped', '未完成：已停止'),
   ], [
     '已完成。',
     '失败。',
     '停下来问。',
-    '没跑完：超过了时长上限。',
-    '没跑完：没交结果就退出了（退出码 4）。',
-    '没跑完：脚本报错了（TypeError: boom）。',
-    '没跑完：被停下了。',
+    '未完成：超过了时长上限。',
+    '未完成：没交结果就退出了（退出码 4）。',
+    '未完成：脚本报错了（TypeError: boom）。',
+    '未完成：已停止。',
   ]);
   assert.equal(toolLines({ kind: 'tool.done', tool: 'script', cause: 'station_restart' })[0]!.text, '未完成：主机重启。');
   assert.equal(toolLines({ kind: 'tool.done', tool: 'script', cause: 'script_error' })[0]!.text, '未完成：脚本报错了。');
 });
 
 test('the recorded result reads in words, a line for each repository', () => {
-  assert.deepEqual(toolLines(undefined), [{ text: '正在执行，还没有结果。' }]);
-  assert.deepEqual(toolLines({ kind: 'tool.done', tool: 'sync', cause: 'station_restart' }), [{ text: '主机重启，这次没跑完。' }]);
+  assert.deepEqual(toolLines(undefined), [{ text: '运行中，尚无结果。' }]);
+  assert.deepEqual(toolLines({ kind: 'tool.done', tool: 'sync', cause: 'station_restart' }), [{ text: '主机重启，本次未完成。' }]);
   assert.deepEqual(toolLines({ kind: 'tool.done', tool: 'merge', cause: 'Sync required' }), [{ text: '没有成功：Sync required' }]);
   assert.deepEqual(toolLines({ kind: 'tool.done', tool: 'merge' }), [{ text: '已执行，没有写下结果。' }]);
-  assert.deepEqual(toolLines({ kind: 'tool.done', tool: 'sync', result: { status: 'waiting', repos: [] } }), [{ text: '别的工单正在合并，排队等合并锁，轮到了自动接着跑。' }]);
+  assert.deepEqual(toolLines({ kind: 'tool.done', tool: 'sync', result: { status: 'waiting', repos: [] } }), [{ text: '其他工单正在合并，排队等待合并锁，轮到后自动继续。' }]);
   assert.deepEqual(lines('sync', { status: 'ff' }), [{ repo: 'app', text: '已是最新，没有冲突。', commit: '8c07d5e1111' }]);
   assert.match(lines('sync', { status: 'merged' })[0]!.text, /^已合入目标分支的新提交/);
   assert.equal(lines('sync', { status: 'conflict', files: ['a.ts', 'b.ts'] })[0]!.text, '有冲突，要先解决。 a.ts、b.ts');

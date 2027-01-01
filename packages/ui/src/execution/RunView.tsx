@@ -197,7 +197,7 @@ function StepCard({ step, sessionStep, labels, catalogs, place, renderStep, sett
           {step.state === 'pending' ? <b>{stepWord(step) ?? stateText.pending}</b>
             : step.state === 'skipped' ? <b>{stateText.skipped}</b>
             : <>
-              {step.state === 'stopped' && <span className="run-step-state-text">{stateText.stopped}</span>}
+              {(step.state === 'stopped' || step.state === 'interrupted') && <span className="run-step-state-text">{stateText[step.state]}</span>}
               <b>{step.word ?? duration ?? stateText[step.state]}</b>
               {meta && <span>{meta}</span>}
             </>}

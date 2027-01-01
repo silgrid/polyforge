@@ -26,7 +26,7 @@ type Launched = ScriptLaunch & { id: string; log: string; started: string; pgid?
 
 const entry = fileURLToPath(new URL('./script-run.ts', import.meta.url));
 const reasons: Partial<Record<Cut['cause'], string>> = {
-  stopped: '被停下了',
+  stopped: '已停止',
   'step.overtime': '超过了时长上限',
   script_error: '脚本报错了',
 };
@@ -345,8 +345,8 @@ export function scripts(
   function read(run: Run, result: string): Pick<ScriptEnd, 'status' | 'text' | 'fields'> & { cause?: Cut['cause']; mark?: VersionMark } {
     const fail = (text: string) => ({ status: 'fail' as const, text, fields: {} });
     const { cause, text: end, value, mark }: SavedResult = JSON.parse(readFileSync(result, 'utf8'));
-    if (cause === 'script_error') return { cause, ...fail(`没跑完：脚本报错了（${end}）`), mark };
-    if (cause) return { cause, ...fail(`没跑完：${reasons[cause] ?? `没交结果就退出了（${end}）`}`), mark };
+    if (cause === 'script_error') return { cause, ...fail(`未完成：脚本报错了（${end}）`), mark };
+    if (cause) return { cause, ...fail(`未完成：${reasons[cause] ?? `没交结果就退出了（${end}）`}`), mark };
     try {
       const { status, text, fields } = value ?? {};
       const spec = laneHeader(run.lane).steps.find(({ id }) => id === run.step);

@@ -1084,7 +1084,7 @@ test('面板的步骤浮框: 点一步弹出它的会话和模型设置，没有
   await expect(panelSteps(page).getByRole('button')).toHaveCount(5);
   const review = stepCell(page, '审查'), build = stepCell(page, '构建');
   await expect(review).toHaveAccessibleName('审查，运行中，看这一步的会话');
-  await expect(build).toHaveAccessibleName('构建，完成，退回 1 次，看这一步的会话');
+  await expect(build).toHaveAccessibleName('构建，已完成，退回 1 次，看这一步的会话');
   await expect(build.locator('small')).toHaveText('10 分钟');
   await expect(stepCell(page, '发布 PR')).toHaveAccessibleName('发布 PR，已跳过，看这一步的会话');
   await expect(stepCell(page, '发布 PR').locator('small')).toHaveText('跳过');

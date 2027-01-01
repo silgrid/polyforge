@@ -55,7 +55,7 @@ function Steps({ snapshot, wi, profile, project, labels, models, renderStep, pho
       const awake = step.state === 'running' && step.id !== view.running, waits = step.id === view.running && snapshot.members?.waits;
       const word = awake && step.word === '处理来信' ? '醒着' : waits ? `等 ${waits} 个子 agent` : stepWord(step);
       const note = waiting ? '等你' : awake || waits || step.word ? word : step.state === 'skipped' ? '跳过' : back ? `退回 ${step.reworks} 次`
-        : step.durationMs === undefined || step.state === 'stopped' ? word ?? stateText[step.state] : formatDuration(step.durationMs, true);
+        : step.durationMs === undefined || step.state === 'stopped' || step.state === 'interrupted' ? word ?? stateText[step.state] : formatDuration(step.durationMs, true);
       const name = labels.stepLabel(step.id);
       return <button key={step.id} type="button" className="run-step-tab" data-step={step.id} data-state={awake ? 'awake' : step.state} data-waiting={waiting ? 'owner' : undefined}
         aria-haspopup="dialog" aria-expanded={step.id === shown}

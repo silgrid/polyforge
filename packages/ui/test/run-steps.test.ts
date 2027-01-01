@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { LaneStep } from '@polyforge/contract';
 import { budgetToMs, stateIcon, stateText, stepWord, runSteps, turnRounds, type RunStepsInput } from '../src/execution/run-steps.ts';
+import { causeWords } from '../src/session/ticket-input.ts';
+import { startedStates } from '../src/session/started-session.ts';
+import { runStatusText } from '../src/workitem/dashboard/board.ts';
 
 type LedgerEntry = RunStepsInput['ledger'][number];
 type Change = LedgerEntry['change'];
@@ -123,12 +126,22 @@ test('a ledger that breaks the guard sequence is rejected', () => {
   assert.throws(() => runSteps({ header: { steps }, ledger: broken, now: Date.parse(t('10:01:00')) }), /Unknown target/);
 });
 
-test('an abnormally ended step stays stopped until it starts again, and tools record no session', () => {
-  const stopped = viewOf([
+test('an abnormally ended step splits manual stop from unexpected interruption until it starts again, and tools record no session', () => {
+  const interrupted = viewOf([
     ['10:00:00', start('s1', 'build')],
     ['10:01:00', { kind: 'step.ended', session: 's1', cause: 'station_restart' }],
   ], '10:02:00');
-  assert.deepEqual([stopped.steps[0]!.state, stopped.steps[0]!.durationMs], ['stopped', 60_000]);
+  assert.deepEqual([interrupted.steps[0]!.state, interrupted.steps[0]!.durationMs], ['interrupted', 60_000]);
+  const manualStop = viewOf([
+    ['10:00:00', start('s1', 'build')],
+    ['10:01:00', { kind: 'step.ended', session: 's1', cause: 'stopped' }],
+  ], '10:02:00');
+  assert.deepEqual([manualStop.steps[0]!.state, manualStop.steps[0]!.durationMs], ['stopped', 60_000]);
+  const overtime = viewOf([
+    ['10:00:00', start('s1', 'build')],
+    ['10:01:00', { kind: 'step.overtime', session: 's1' }],
+  ], '10:02:00');
+  assert.equal(overtime.steps[0]!.state, 'interrupted');
   const resumed = viewOf([
     ['10:00:00', start('s1', 'build')],
     ['10:01:00', { kind: 'step.ended', session: 's1', cause: 'station_restart' }],
@@ -141,6 +154,16 @@ test('an abnormally ended step stays stopped until it starts again, and tools re
     ['10:01:00', { kind: 'tool.done', tool: 'sync' }],
   ], '10:02:00', { steps: tools });
   assert.deepEqual([toolView.steps[0]!.state, toolView.steps[0]!.durationMs, toolView.steps[0]!.sessions.length], ['done', 60_000, 0]);
+  const toolStopped = viewOf([
+    ['10:00:00', { kind: 'tool.started', tool: 'sync' }],
+    ['10:01:00', { kind: 'tool.done', tool: 'sync', cause: 'stopped' }],
+  ], '10:02:00', { steps: tools });
+  assert.equal(toolStopped.steps[0]!.state, 'stopped');
+  const toolInterrupted = viewOf([
+    ['10:00:00', { kind: 'tool.started', tool: 'sync' }],
+    ['10:01:00', { kind: 'tool.done', tool: 'sync', cause: 'station_restart' }],
+  ], '10:02:00', { steps: tools });
+  assert.equal(toolInterrupted.steps[0]!.state, 'interrupted');
 });
 
 test('step budgets convert to milliseconds, concatenated units included', () => {
@@ -279,10 +302,26 @@ test('a second round that queued does not wait for itself once the ticket stops'
   assert.deepEqual(words(...twice, { kind: 'decision', action: 'park', why: '停票' })[1], ['pending', undefined]);
 });
 
-test('each step state has one word and one icon, and a step that waits for someone shows ! in place of its icon', () => {
+test('each step state has one word and one icon, matching dashboard and session terms, and waiting shows !', () => {
   const states = Object.keys(stateText) as (keyof typeof stateText)[];
   assert.deepEqual(states.map(state => [state, stateText[state], stateIcon(state)]), [
-    ['pending', '未开始', ''], ['running', '运行中', ''], ['done', '完成', '✓'], ['skipped', '已跳过', '–'], ['stopped', '已中断', '✕'],
+    ['pending', '未开始', ''], ['running', '运行中', ''], ['done', '已完成', '✓'], ['skipped', '已跳过', '–'], ['stopped', '已停止', '✕'], ['interrupted', '已中断', '✕'],
   ]);
   assert.equal(stateIcon('running', true), '!');
+  assert.deepEqual(
+    [stateText.running, runStatusText({ state: 'running' }), startedStates.running],
+    ['运行中', '运行中', '运行中'],
+  );
+  assert.deepEqual(
+    [stateText.done, runStatusText({ state: 'done' }), startedStates.completed],
+    ['已完成', '已完成', '已完成'],
+  );
+  assert.deepEqual(
+    [stateText.stopped, runStatusText({ state: 'stopped' }), causeWords('stopped'), startedStates.stopped],
+    ['已停止', '已停止', '已停止', '已停止'],
+  );
+  assert.deepEqual(
+    [stateText.interrupted, runStatusText({ state: 'broken' }), causeWords('aborted')],
+    ['已中断', '已中断', '已中断'],
+  );
 });

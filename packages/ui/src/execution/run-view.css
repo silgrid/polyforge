@@ -28,7 +28,7 @@
   background: var(--surface); color: var(--text); font-size: calc(12px * var(--pf-ui-scale, 1)); line-height: 1; }
 .run-step-tab[data-state='done'] .run-step-dot { border-color: var(--green); background: var(--green); color: var(--surface); }
 .run-step-tab[data-state='running'] .run-step-dot { border-color: color-mix(in srgb, var(--green) 25%, transparent); border-top-color: var(--green); animation: pf-spin 1.1s linear infinite; }
-.run-step-tab[data-state='stopped'] .run-step-dot, .run-step-tab[data-waiting='owner'] .run-step-dot { border-color: var(--amber); background: var(--amber-bg); color: var(--amber); font-weight: var(--pf-ui-bold); }
+.run-step-tab:is([data-state='stopped'], [data-state='interrupted']) .run-step-dot, .run-step-tab[data-waiting='owner'] .run-step-dot { border-color: var(--amber); background: var(--amber-bg); color: var(--amber); font-weight: var(--pf-ui-bold); }
 .run-step-tab[data-state='skipped'] .run-step-dot { border-style: dashed; color: var(--muted); }
 @media (prefers-reduced-motion: reduce) { .run-step-dot { animation: none !important; } }
 .run-view .run-step-tab strong { max-width: 100%; overflow: hidden; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }

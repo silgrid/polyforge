@@ -403,7 +403,7 @@ test('describeRun treats step.ended without cause as failed, handles reworked li
   assert.equal(restartProgress.rounds, 2);
   assert.equal(restartProgress.returned, 0);
   assert.deepEqual(restartProgress.steps[0], { name: 'prep', at: BASE + 3 * MIN, end: BASE + 5 * MIN, state: 'done' });
-  assert.equal(restartProgress.trail[0]!.state, 'stopped');
+  assert.equal(restartProgress.trail[0]!.state, 'broken');
   assert.equal(restartProgress.trail[1]!.round, 2);
   assert.equal(restartProgress.trail[1]!.state, 'done');
 

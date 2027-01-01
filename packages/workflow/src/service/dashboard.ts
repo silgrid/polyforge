@@ -41,7 +41,7 @@ export type WorkflowTasksOptions = DescribeRunOptions & {
   sessionOf?(runId: string): string | undefined;
 };
 
-const stoppedCauses = new Set(['stopped', 'aborted', 'host_closing', 'station_restart']);
+const interruptedCauses = new Set(['aborted', 'host_closing', 'station_restart']);
 const recentLimit = 14;
 
 function isStepEnd(change: LedgerEntry['change']): change is StepEnded | ToolDone {
@@ -51,9 +51,10 @@ function isStepEnd(change: LedgerEntry['change']): change is StepEnded | ToolDon
     || change.kind === 'tool.done';
 }
 
-function isStopped(change: StepEnded | ToolDone): boolean {
-  if (change.kind !== 'step.ended' && change.kind !== 'tool.done') return false;
-  return change.cause !== undefined && stoppedCauses.has(change.cause);
+function stopState(change: StepEnded | ToolDone): 'stopped' | 'broken' | undefined {
+  if (change.kind !== 'step.ended' && change.kind !== 'tool.done') return undefined;
+  if (change.cause === 'stopped') return 'stopped';
+  return change.cause !== undefined && interruptedCauses.has(change.cause) ? 'broken' : undefined;
 }
 
 function stepOutcome(
@@ -63,7 +64,8 @@ function stepOutcome(
 ): { state: RunState; why?: FailReason } {
   if (change.kind === 'step.overtime') return { state: 'failed', why: 'timeout' };
   if (change.kind === 'tool.done' && change.cause === 'step.overtime') return { state: 'failed', why: 'timeout' };
-  if (isStopped(change)) return { state: 'stopped' };
+  const cut = stopState(change);
+  if (cut) return { state: cut };
   if (change.kind === 'step.ended') {
     const why = session ? reasonOf?.(session) : undefined;
     return { state: 'failed', ...(why ? { why } : {}) };

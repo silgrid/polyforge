@@ -81,7 +81,7 @@ test('a script gets its inputs, and its result is handed off, kept as evidence a
 });
 
 for (const [name, body, status, reason, cause] of [
-  ['throws', "export default () => { console.log('half way'); throw new Error('no network'); };", 'fail', /^没跑完：脚本报错了（no network）\n\n日志 artifacts\/runs\/1\.log 的最后几行：\n\nhalf way/, 'script_error'],
+  ['throws', "export default () => { console.log('half way'); throw new Error('no network'); };", 'fail', /^未完成：脚本报错了（no network）\n\n日志 artifacts\/runs\/1\.log 的最后几行：\n\nhalf way/, 'script_error'],
   ['returns another status', "export default () => ({ status: 'ok', text: 'x' });", 'fail', /^返回的结果不能当交接/, undefined],
   ['returns nothing', 'export default () => {};', 'fail', /^返回的结果不能当交接/, undefined],
   ['returns no text', "export default () => ({ status: 'done', text: ' ', fields: { count: 3 } });", 'fail', /^返回的结果不能当交接/, undefined],
@@ -91,7 +91,7 @@ for (const [name, body, status, reason, cause] of [
   ['returns an empty field', "export default () => ({ status: 'done', text: 'x', fields: { count: null } });", 'fail', /^返回的结果不能当交接/, undefined],
   ['returns a list for its fields', "export default () => ({ status: 'done', text: 'x', fields: ['3'] });", 'fail', /^返回的结果不能当交接/, undefined],
   ['returns a word for its fields', "export default () => ({ status: 'done', text: 'x', fields: 'count' });", 'fail', /^返回的结果不能当交接/, undefined],
-  ['exits by itself', 'export default () => process.exit(4);', 'fail', /^没跑完：没交结果就退出了（退出码 4）/, 'no_result'],
+  ['exits by itself', 'export default () => process.exit(4);', 'fail', /^未完成：没交结果就退出了（退出码 4）/, 'no_result'],
   ['asks', "export default () => ({ status: 'ask', text: 'Which one?' });", 'ask', /^Which one\?$/, undefined],
 ] as const) {
   test(`a script that ${name} is handed off as ${status}`, async t => {
@@ -209,7 +209,7 @@ test('a script that cannot be started once it is on record ends as failed with t
   await e.dispatch('collect');
   await rest(e);
   assert.deepEqual([last(e).cause, rows(on, 'handoffs.jsonl')[0].status], ['no_result', 'fail']);
-  assert.match(rows(on, 'handoffs.jsonl')[0].body, /^没跑完：没交结果就退出了（[^）]*null bytes/);
+  assert.match(rows(on, 'handoffs.jsonl')[0].body, /^未完成：没交结果就退出了（[^）]*null bytes/);
   await e.die();
 });
 
@@ -287,7 +287,7 @@ test('a script past its budget is stopped with what it started, and a step that 
   await rest(e);
   await gone(all);
   assert.equal(last(e).cause, 'step.overtime');
-  assert.match(rows(on, 'handoffs.jsonl')[0].body, /^没跑完：超过了时长上限/);
+  assert.match(rows(on, 'handoffs.jsonl')[0].body, /^未完成：超过了时长上限/);
   assert.equal(e.guard.members(id).woken.check!.live, true);
   assert.ok(!on.calls.includes('stop s1'));
   await e.die();
@@ -303,6 +303,7 @@ test('stopping the run stops the script with what it started, and the steps that
   await gone(all);
   assert.deepEqual([last(e).cause, e.guard.get(id).awaiting], ['stopped', 'butler']);
   assert.equal(rows(on, 'handoffs.jsonl')[0].status, 'fail');
+  assert.match(rows(on, 'handoffs.jsonl')[0].body, /^未完成：已停止/);
   assert.equal(e.guard.members(id).woken.check!.live, false);
   await e.die();
 });
