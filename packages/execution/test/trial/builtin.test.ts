@@ -13,7 +13,7 @@ const walked: Record<string, [string, string, number][]> = {
   develop: [
     ['pass', 'build review sync verify publish merge done', 1],
     ['pass', 'build review build review sync verify publish merge done', 1],
-    ['pass', 'build review sync verify build review sync verify publish merge done', 1],
+    ['pass', 'build review sync verify diagnose build review sync verify publish merge done', 1],
     ['pass', 'build review sync verify publish merge done', 0],
   ],
 };

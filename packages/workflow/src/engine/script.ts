@@ -230,11 +230,11 @@ export function checkStepActions(steps: readonly LaneStep[], actions: Registered
   }
 }
 
-type ScriptParts = Pick<RunParts, 'dir' | 'stamp' | 'checkFields' | 'program' | 'actions'>;
+type ScriptParts = Pick<RunParts, 'dir' | 'stamp' | 'checkFields' | 'checkOwe' | 'program' | 'actions'>;
 
 export function scripts(
   { guard, log }: RunOptions,
-  { dir: dirOf, stamp: markOf, checkFields, program, actions: rawActions }: ScriptParts,
+  { dir: dirOf, stamp: markOf, checkFields, checkOwe, program, actions: rawActions }: ScriptParts,
   cmds: Pick<Commands, 'begin' | 'end' | 'cleanup'>,
 ) {
   const jobs = new Map<string, Job>();
@@ -475,7 +475,7 @@ export function scripts(
     if (cause === 'station_restart') return;
     if (!cause && status === 'done') {
       const spec = laneHeader(run.lane).steps.find(({ id }) => id === step);
-      const missing = checkScriptOwes(run, dir, spec, fields);
+      const missing = await checkScriptOwes(run, dir, spec, fields, checkOwe);
       if (missing.length) {
         status = 'fail';
         text = `脚本说做完了，但欠的输出不全：${missing.join('；')}`;

@@ -25,6 +25,7 @@ export const TICKET_ACTIONS = {
   sync: { label: '同步', alone: true, brief: true, mode: 'inline', briefNote: '冲突时开会话' },
   publish: { label: '发布', alone: true, mode: 'inline' },
   merge: { label: '合入', alone: true, mode: 'inline', humanOption: '人工合并' },
+  checks: { label: '检查计划', mode: 'inline' },
 } as const satisfies Record<string, LaneActionMeta>;
 
 export type LaneTool = keyof typeof TICKET_ACTIONS;

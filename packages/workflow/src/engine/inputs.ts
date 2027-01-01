@@ -8,7 +8,7 @@ import { lastRound, type LedgerEntry, type Run, type StepStarted } from '../mode
 import { checkKey, hasFile, oweParts, owesOf } from './check.ts';
 import { commandText } from './done.ts';
 import { evidence, handoffs, passed } from './records.ts';
-import type { StepSettings } from './step.ts';
+import type { RunParts, StepSettings } from './step.ts';
 
 export type InputFacts = {
   run: Run;
@@ -140,12 +140,13 @@ export function formatStepBrief(input: {
   return head ? `${head}\n\n${body}` : body;
 }
 
-export function checkScriptOwes(
+export async function checkScriptOwes(
   run: Run,
   dir: string,
   spec: LaneStep | undefined,
   fields: Readonly<Record<string, string>>,
-): string[] {
+  checkOwe?: RunParts['checkOwe'],
+): Promise<string[]> {
   if (!spec?.owes?.length) return [];
   const missing: string[] = [];
   for (const owe of owesOf(spec)) {
@@ -160,7 +161,15 @@ export function checkScriptOwes(
     } else if (kind === 'evidence') {
       const ran = evidence(dir, { step: run.step, label: name }).filter(row => row.round === run.round);
       if (!ran.length) {
-        if (name !== run.step) missing.push(`缺 ${owe}：没有跑过`);
+        if (name !== run.step) {
+          const custom = await checkOwe?.({ run, dir, step: run.step, owe, kind, name, current: {}, selected: [], valid: [] });
+          if (custom?.status !== 'ok') missing.push(`缺 ${owe}：${custom?.why ?? '没有跑过'}`);
+        }
+        continue;
+      }
+      const custom = await checkOwe?.({ run, dir, step: run.step, owe, kind, name, current: {}, selected: ran, valid: ran });
+      if (custom && custom.status !== 'ok') {
+        missing.push(`缺 ${owe}：${custom.why ?? '计划里的检查没有跑全'}`);
         continue;
       }
       const latest = [...new Map(ran.map(row => [row.unit ? `unit ${row.unit}` : checkKey(row), row])).values()];

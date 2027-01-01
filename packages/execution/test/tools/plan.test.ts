@@ -64,17 +64,27 @@ test('malformed carries closes light to full, strict check explains why', async 
   await assert.rejects(() => plan(run.lane.repos, w.dir, { checkCarries: true }), /carries/);
 });
 
-test('change analysis only adds existing tests up to the cap', async t => {
+test('change analysis only adds existing tests up to the cap, and allows ordinary commands without file or marker', async t => {
   const w = world(t, header);
   const { lane } = await w.start();
   const test = { repo: 'r', file: 'one', argv: ['echo', 'one'], marker: 'first', why: 'changed' };
-  const analysis = (tests: unknown[]) => save(w.dir, 'artifacts/build/change-analysis.json', JSON.stringify({ tests, supplement_limit: 1 }));
+  const plain = { repo: 'r', argv: ['echo', 'acceptance'], why: 'acceptance command' };
+  const analysis = (tests: unknown[], limit = 1) =>
+    save(w.dir, 'artifacts/build/change-analysis.json', JSON.stringify({ tests, supplement_limit: limit }));
   analysis([test]);
   assert.deepEqual((await plan(lane.repos, w.dir, {})).commands.at(-1)?.argv, test.argv);
-  analysis([test, test]);
+  analysis([plain]);
+  assert.deepEqual((await plan(lane.repos, w.dir, {})).commands.at(-1)?.argv, plain.argv);
+  analysis([{ repo: 'r', file: 'one', argv: ['echo', 'file-only'], why: 'file exists' }]);
+  assert.deepEqual((await plan(lane.repos, w.dir, {})).commands.at(-1)?.argv, ['echo', 'file-only']);
+  analysis([{ repo: 'r', marker: 'first', argv: ['echo', 'marker-only'], why: 'bad' }]);
+  await assert.rejects(() => plan(lane.repos, w.dir, {}), /Invalid supplement/);
+  analysis([plain, plain]);
   await assert.rejects(() => plan(lane.repos, w.dir, {}), /limit/);
   analysis([{ ...test, file: 'absent' }]);
   await assert.rejects(() => plan(lane.repos, w.dir, {}), /absent/);
+  analysis([{ ...test, marker: 'absent-marker' }]);
+  await assert.rejects(() => plan(lane.repos, w.dir, {}), /Missing test marker/);
   await assert.rejects(() => plan([] as Repo[], w.dir, { repo: 'absent' }), /repository/);
 });
 

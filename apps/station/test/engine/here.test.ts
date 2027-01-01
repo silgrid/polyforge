@@ -649,6 +649,7 @@ test('here report includes workflow step inputs, owes, declared actions, and reg
     ['sync', true, 'ticket'],
     ['publish', true, 'ticket'],
     ['merge', true, 'ticket'],
+    ['checks', undefined, 'ticket'],
   ]);
   const digest = doc.workflows.items.find(wf => wf.name === 'digest')!;
   assert.deepEqual(digest.steps, [

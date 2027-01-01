@@ -142,7 +142,10 @@ test('shipped lanes declare the summary metric on their review and verification 
     assert.deepEqual(declared, metrics, lane);
   }
   const developText = await readFile(new URL('develop/LANE.md', root), 'utf8');
-  assert.deepEqual(parseHeader(developText, 'develop').steps.map(s => s.id), ['build', 'review', 'sync', 'verify', 'publish', 'merge']);
+  assert.deepEqual(
+    parseHeader(developText, 'develop', TICKET_LANE_FIELDS).steps.map(s => s.id),
+    ['build', 'review', 'sync', 'verify', 'diagnose', 'publish', 'merge'],
+  );
   assert.ok(developText.includes('review --resume'));
 });
 
