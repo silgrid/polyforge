@@ -323,7 +323,7 @@ test('discarding asks once, from the list and from the editor; deleting an agent
   await expect(unsaved(page).getByRole('group')).toHaveText(['整理发布说明修改继续编辑丢弃']);
   await row(page, '整理发布说明').click();
   await button(page, '删除').click();
-  await expect(dialog).toContainText('没保存的修改和编辑它的聊天一起删掉。');
+  await expect(dialog).toContainText('未保存的修改和编辑它的聊天一起删掉。');
   await dialog.getByRole('button', { name: '取消' }).click();
   await unsaved(page).getByRole('button', { name: '丢弃' }).click();
   await expect(dialog).toContainText(kept);
@@ -333,7 +333,7 @@ test('discarding asks once, from the list and from the editor; deleting an agent
   await row(page, '整理发布说明').click();
   await button(page, '删除').click();
   await expect(dialog).toContainText('编辑它的聊天一起删掉。');
-  await expect(dialog).not.toContainText('没保存的修改');
+  await expect(dialog).not.toContainText('未保存的修改');
 });
 
 test('编辑 goes on with the conversation of the last time, after a save and after its changes were discarded', async ({ page }) => {
