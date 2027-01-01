@@ -15,6 +15,8 @@ import { liaison, liaisonAgent, liaisonPicks } from './liaison-agent.ts';
 import type { SessionStore } from './store.ts';
 import { checkedText, createVersions, linesBetween, type Versions } from './versions.ts';
 
+export { liaisonAgent };
+
 /** `handoverSince`: when `handover` last changed. `duty`: the session on duty in each workspace; there while 长期值守 is on. */
 export type AgentSettings = {
   picks?: AgentPicks;
