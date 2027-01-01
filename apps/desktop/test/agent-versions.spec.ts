@@ -37,7 +37,7 @@ test('a built-in agent is edited: each save is a version, and any of them or the
   await expect(version(page, '本地 20261231.1')).toContainText('14:06 保存');
 
   await button(page, '编辑').click();
-  await box(page, '一句说明').fill('收信并转给合适的会话');
+  await box(page, '说明').fill('收信并转给合适的会话');
   await save(page);
   await expect(saveMenu(page).getByRole('menuitem')).toHaveText(['覆盖本地 20261231.1', '新版本本地 20261231.2']);
   await expect(saveMenu(page)).not.toContainText('保留官方原版');

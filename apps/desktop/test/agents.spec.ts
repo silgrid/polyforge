@@ -17,7 +17,7 @@ test('a fresh host lists only the liaison in 已安装 and explains how to creat
   await expect(row(page, '联络员')).toHaveAttribute('aria-pressed', 'true');
   await expect(detail(page).getByRole('button', { name: '删除', exact: true })).toHaveCount(0);
   await button(page, '编辑').click();
-  await expect(content(page).getByRole('heading', { name: '名字' })).toBeVisible();
+  await expect(content(page).getByRole('heading', { name: '名称' })).toBeVisible();
   await expect(box(page, '名称')).toHaveCount(0);
   await editor(page).getByRole('button', { name: '返回列表' }).click();
 });

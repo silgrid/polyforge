@@ -33,7 +33,7 @@ async function editAndPutBack(page: Page) {
   await button(page, '编辑').tap();
   await editor(page).getByRole('tab', { name: '智能体内容' }).tap();
   await expect(content(page).getByText('全主机只有这一个联络员，不能改名。')).toBeVisible();
-  await box(page, '一句说明').fill('收信并转给合适的会话');
+  await box(page, '说明').fill('收信并转给合适的会话');
   await editor(page).getByRole('button', { name: '保存', exact: true }).tap();
   await expect(saveMenu(page)).toBeVisible();
   await fits(page);
