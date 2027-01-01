@@ -5,9 +5,7 @@ import { agyStepRefusal, cleanupDispatch, conciseRule, programEnv, STEP_WORKSPAC
 import { candidatePicks, candidatePicksOf, harnessFacts, modelRef, readCandidate, type LaneHeader, type LanePin, type LaneStep } from '@polyforge/contract';
 import type { FrozenSettings } from '@polyforge/workspace';
 import type { Mailbox, MailPrincipal, Message, Project as MailScope } from '@polyforge/messaging';
-import {
-  checkStepActions, freezeHeader, pinVersion, type RunOptions, type RunParts, type steps, type workflow,
-} from '@polyforge/workflow/host';
+import { checkStepActions, freezeHeader, pinVersion, type RunOptions, type RunParts, type steps } from '@polyforge/workflow/host';
 import { PfError, write, writeFileAtomic } from '@polyforge/kernel';
 import { capsuleDir, returnedToDraft, type Guard, type Run } from '../guard/index.ts';
 import { ticketAddressBook } from '../addressbook.ts';

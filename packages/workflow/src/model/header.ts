@@ -148,6 +148,21 @@ function validateStepInputs(
   }
 }
 
+function validateStepActions(
+  step: LaneStep,
+  isScript: boolean,
+  actions?: Readonly<Record<string, LaneActionMeta>>,
+) {
+  if (!('actions' in step)) return;
+  check(isScript, `${step.id}.actions 只有脚本步骤能写`);
+  check(Array.isArray(step.actions), `${step.id}.actions 必须是动作名列表`);
+  for (const name of step.actions) {
+    check(isNonEmptyText(name), `${step.id}.actions 里的每一项必须是非空动作名`);
+    check(name !== 'script', `${step.id}.actions 不能声明保留动作 script`);
+    check(knownAction(name, actions), `${step.id}.actions 里的动作 ${name} 当前未登记`);
+  }
+}
+
 function readHeader(md: string, name: string | undefined, copy: boolean, fields?: LaneFields): LaneHeader {
   const h: LaneHeader = parse(splitLane(md).yaml);
   check(h?.format === LANE_FORMAT, `需要 format: ${LANE_FORMAT}`);
@@ -191,11 +206,7 @@ function readHeader(md: string, name: string | undefined, copy: boolean, fields?
       if (action) check(stepUsesSession(s, fields?.actions), `${s.id}.brief`);
     }
     validateStepInputs(s, i, script, lines, fields?.actions);
-    if ('actions' in s) {
-      check(script, `${s.id}.actions 只有脚本步骤能写`);
-      const validAction = (name: unknown) => typeof name === 'string' && knownAction(name, fields?.actions);
-      check(Array.isArray(s.actions) && s.actions.every(validAction), `${s.id}.actions`);
-    }
+    validateStepActions(s, script, fields?.actions);
     if ('budget' in s) check(isNonEmptyText(s.budget) && /^(?:\d+(?:\.\d+)?(?:ms|s|m|h))+$/.test(s.budget)
       && /[1-9]/.test(s.budget), `${s.id}.budget`);
     if ('owes' in s) check(Array.isArray(s.owes) && s.owes.every(owe), `${s.id}.owes`);

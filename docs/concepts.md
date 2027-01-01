@@ -190,8 +190,13 @@ restricted environment. A tool step (`tool:<name>`) runs a registered action:
 tickets register inline `sync`, `publish` and `merge` actions that return
 directly, while background actions are dispatched with `pf agent start --role step`
 and wake the butler on `tool.done`.
-A [script step](reference/workflow-contract.md#your-own-script) has no agent either: the host runs a TypeScript
-file of the lane and hands off what it returns.
+A [script step](reference/workflow-contract.md#your-own-script) has no agent either: the host resolves its declared
+`inputs`, runs a TypeScript file of the lane with `record()` for command
+evidence and `call()` for declared non-exclusive actions (with no step token,
+so `pf` refuses calls without `PF_STEP_TOKEN`), verifies `owes` when it returns
+`done`, and writes a `synthetic: true` step row that satisfies
+`{evidence: <step>}` without counting as commit verification proof before a
+merge.
 If an action declared with `brief` (such as `tool:sync`) needs help, the butler can open its brief
 as a session.
 

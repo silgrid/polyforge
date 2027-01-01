@@ -2,21 +2,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { appendFileSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { commit, git, save, world } from './world.ts';
+import { commit, forge, git, save, world } from './world.ts';
 import type { ToolForge } from '@polyforge/execution';
 
 const header: import('@polyforge/contract').LaneHeader = { format: 1, summary: 'Landing', lane: 'git', steps: [{ id: 'align', run: 'tool:sync', brief: 'step.md' }, { id: 'send', run: 'tool:publish' }, { id: 'land', run: 'tool:merge' }] };
-function forge() {
-  let published = '', merged = '', merges = 0;
-  const titles: string[] = [];
-  const service: ToolForge = {
-    async inspect() { return { published, merged, head: published }; },
-    async publish({ head, title }) { published = head; titles.push(title); return 'pr'; },
-    async merge({ head }) { merges++; merged = head; return { commit: head }; },
-    async record() {}, async clean() {},
-  };
-  return { service, merges: () => merges, titles };
-}
 
 function proven(w: ReturnType<typeof world>, at: Record<string, string>, row = {}) {
   appendFileSync(join(w.dir, 'evidence.jsonl'), JSON.stringify({ id: 'proof', step: 'align', round: 1, session: 's', argv: ['check'], cwd: w.repo, exit: 0,

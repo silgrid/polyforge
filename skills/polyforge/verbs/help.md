@@ -25,7 +25,8 @@ work in a workflow step or a task too. `pf help here` reads this host's station.
   task agent sees only its own AIHub's projects), installed Harnesses, agents
   (source: 内置 / 自定义 / AIHub, and status: 可派, 值守), skills (with source),
   workflows (name and source; edited built-ins stay 内置, unsaved drafts are
-  omitted, no internal id), automations (source and 启用 / 停用), and topics
+  omitted, no internal id), actions (registered business actions with label,
+  scope and exclusive mark), automations (source and 启用 / 停用), and topics
   (emitters and listeners, including topics with only listeners). Each overview
   item fits on one line (long text is truncated); when a kind has more than 10
   items, the overview shows the first 10 and `pf help here <kind>` prints all of
@@ -34,7 +35,8 @@ work in a workflow step or a task too. `pf help here` reads this host's station.
   shows one item's details (`kind` is `agent`, `skill`, `workflow`, `automation`
   or `topic`): models (with model and effort kept distinct), access, timers,
   listening topics and dispatch command (omitted for liaison); skill slug, when,
-  source and read-only flag; workflow params, steps, done requirements and start
+  source and read-only flag; workflow params, steps (including inputs, owes and
+  declared actions), done requirements and start
   commands (`pf submit <wi>` for a ready bound ticket, or `pf workflow start`
   when allowed; a broken workflow shows its masked error and no start commands);
   automation schedule, status, topics and last run; topic emitters, listeners,

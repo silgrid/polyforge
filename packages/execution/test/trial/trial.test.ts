@@ -220,4 +220,10 @@ test('a ticket trial accepts a script step owing plan-light evidence and rejects
   const bad = await failure(unverifiedLane, 'normal', '[{sync: {code: true}}, notify, merge]');
   assert.equal(bad.at, 'merge');
   assert.match(bad.engine.join(), /缺 merge:code：要合入的提交第 2 版代码没有验证过/);
+
+  const selfNamedEvidence: LaneStep = { id: 'notify', run: 'scripts/notify.ts', budget: '5m', owes: [{ evidence: 'notify' }] };
+  const selfNamedLane = lane([sync, selfNamedEvidence, merge], { done: [{ evidence: 'notify' }] });
+  const badSelf = await failure(selfNamedLane, 'normal', '[{sync: {code: true}}, notify, merge]');
+  assert.equal(badSelf.at, 'merge');
+  assert.match(badSelf.engine.join(), /缺 merge:code：要合入的提交第 2 版代码没有验证过/);
 });

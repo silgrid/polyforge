@@ -64,10 +64,11 @@ test('actions header validation reads LaneFields.actions and refuses non-script 
   await lanes.writeCopy(badCopy.id, { path: 'write.md', content: 'Write.' });
   await lanes.writeCopy(badCopy.id, { path: 'scripts/send.ts', content: good['scripts/send.ts']! });
   for (const [name, md, pattern] of [
-    ['session step', '---\nformat: 1\nlane: bad-actions\nsummary: bad\nsteps:\n  - id: write\n    run: session\n    brief: write.md\n    actions: [notify]\n---\n正文\n', /write\.actions/],
-    ['script reserved', good['LANE.md']!.replace('lane: digest', 'lane: bad-actions').replace('[notify, audit-log]', '[script]'), /send\.actions/],
-    ['unknown action', good['LANE.md']!.replace('lane: digest', 'lane: bad-actions').replace('[notify, audit-log]', '[unknown]'), /send\.actions/],
-    ['not an array', good['LANE.md']!.replace('lane: digest', 'lane: bad-actions').replace('[notify, audit-log]', 'notify'), /send\.actions/],
+    ['session step', '---\nformat: 1\nlane: bad-actions\nsummary: bad\nsteps:\n  - id: write\n    run: session\n    brief: write.md\n    actions: [notify]\n---\n正文\n', /write\.actions.*只有脚本步骤能写/],
+    ['script reserved', good['LANE.md']!.replace('lane: digest', 'lane: bad-actions').replace('[notify, audit-log]', '[script]'), /send\.actions.*保留.*script/],
+    ['unknown action', good['LANE.md']!.replace('lane: digest', 'lane: bad-actions').replace('[notify, audit-log]', '[unknown]'), /send\.actions.*unknown.*未登记/],
+    ['empty action', good['LANE.md']!.replace('lane: digest', 'lane: bad-actions').replace('[notify, audit-log]', '[""]'), /send\.actions.*非空/],
+    ['not an array', good['LANE.md']!.replace('lane: digest', 'lane: bad-actions').replace('[notify, audit-log]', 'notify'), /send\.actions.*列表/],
   ] as const) {
     await lanes.writeCopy(badCopy.id, { path: 'LANE.md', content: md });
     assert.match((await lanes.readCopy(badCopy.id)).errors.join('\n'), pattern, name);
@@ -76,7 +77,7 @@ test('actions header validation reads LaneFields.actions and refuses non-script 
 
   const defaultHost = await laneHost(t);
   const copyId = await defaultHost.makeCopy(good);
-  assert.match((await defaultHost.lanes.readCopy(copyId)).errors.join('\n'), /send\.actions/);
+  assert.match((await defaultHost.lanes.readCopy(copyId)).errors.join('\n'), /send\.actions.*notify.*未登记/);
 });
 
 test('a code-free pipeline invokes a declared business action via call(), logs calls separately, and marks host-written evidence synthetic', T, async t => {
@@ -330,4 +331,90 @@ test('workflowRuns refuses unprovided or exclusive script actions before creatin
   await assert.rejects(it.start({ name: 'unprovided', workspace: work }), /notify.*没有提供/);
   await assert.rejects(it.start({ name: 'exclusive', workspace: work }), /lock.*独占/);
   assert.equal(existsSync(join(work, 'capsules')), false);
+});
+
+test('stopping or timing out a script rejects later calls and waits for in-flight action cleanup before settling', T, async t => {
+  for (const mode of ['stop', 'timeout'] as const) {
+    const on = stage(t);
+    const scriptsDir = join(on.dir, 'lane', 'scripts');
+    mkdirSync(scriptsDir, { recursive: true });
+    writeFileSync(join(scriptsDir, 'wait.ts'), `
+      export default async ({ call }) => {
+        process.on('SIGTERM', () => {
+          void call('after', { late: true }).catch(() => {}).finally(() => process.exit(1));
+        });
+        await call('hold', { mode: ${JSON.stringify(mode)} }).catch(() => {});
+        await call('after', { afterHold: true }).catch(() => {});
+        return { status: 'done', text: 'finished' };
+      };
+    `);
+
+    const entered = Promise.withResolvers<void>();
+    const aborted = Promise.withResolvers<void>();
+    const releaseCleanup = Promise.withResolvers<void>();
+    let afterCalls = 0;
+    let holdFinished = false;
+    const actions: ActionMap = {
+      hold: {
+        label: '慢动作',
+        mode: 'inline',
+        async run({ signal }) {
+          entered.resolve();
+          await new Promise<void>(resolve => {
+            if (signal?.aborted) {
+              aborted.resolve();
+              resolve();
+              return;
+            }
+            signal?.addEventListener('abort', () => {
+              aborted.resolve();
+              resolve();
+            }, { once: true });
+          });
+          await releaseCleanup.promise;
+          holdFinished = true;
+          throw new Error('cancelled');
+        },
+      },
+      after: {
+        label: '后续动作',
+        mode: 'inline',
+        async run() {
+          afterCalls++;
+          return { ok: true };
+        },
+      },
+    };
+    const header = freezeHeader({
+      format: 1,
+      lane: `cut-${mode}`,
+      summary: 'cut script call',
+      steps: [{ id: 'wait', run: 'scripts/wait.ts', budget: mode === 'timeout' ? '3s' : '1m', actions: ['hold', 'after'] }],
+    });
+    const e = engine(on, { actions });
+    await e.guard.open(id, { project, header } as unknown as LaneSnapshot, {});
+
+    await e.dispatch('wait');
+    await entered.promise;
+
+    let stopPromise: Promise<unknown> | undefined;
+    if (mode === 'stop') {
+      stopPromise = e.call({ kind: 'user' }, '/run/stop', { wi: id });
+    }
+    await aborted.promise;
+    await new Promise(resolve => setTimeout(resolve, 150));
+
+    assert.equal(holdFinished, false, `${mode}: cleanup has not finished yet`);
+    assert.equal(e.guard.get(id).tool, 'script', `${mode}: step must not settle while action is still cleaning up`);
+    await assert.rejects(e.dispatch('wait'), /脚本 wait 还在跑/, `${mode}: next round must wait for in-flight action`);
+    assert.equal(afterCalls, 0, `${mode}: late call after abort must not run`);
+
+    releaseCleanup.resolve();
+    if (stopPromise) await stopPromise;
+    await until(() => !e.guard.get(id).tool);
+    assert.equal(holdFinished, true, mode);
+    assert.equal(afterCalls, 0, `${mode}: no call may execute after abort`);
+    assert.equal(last(e).cause, mode === 'stop' ? 'stopped' : 'step.overtime', mode);
+    await e.die();
+  }
 });
