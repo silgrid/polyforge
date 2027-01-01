@@ -3,6 +3,7 @@ import { answerJSON, bindSocket, type Hub, type RouteRequest } from '@polyforge/
 import { ackLetter, changeSettings, jobTicket, readArtifact, readLetters, recordStartTicket, recordTicketSession, remoteWatch, sendLetter, settingsView, snapshot, toolCall,
   transcript, type Connection, type MailContext, type TicketRef } from '@polyforge/execution';
 import { PfError } from '@polyforge/kernel';
+import { editsDraft } from '@polyforge/session/host';
 import type { LocalActor, LocalAddress, Project } from '@polyforge/messaging';
 import { localAction, type LocalServices } from '@polyforge/messaging/host';
 import { paramsView } from '@polyforge/workspace';
@@ -83,9 +84,46 @@ function sessionHub(services: StationServices, from: string, child: { id: string
   const hubs = new Set(services.projectsOf(child.id).map(p => p.hub));
   return hubs.size === 1 ? [...hubs][0] : undefined;
 }
+function eventOrigin(services: StationServices, headers: Readonly<Record<string, string>>) {
+  const sessionId = stationSessionID(services, headers);
+  if (sessionId !== undefined) {
+    services.sessions.refuseEventSend(sessionId);
+    const session = services.sessions.store.sessions.get(sessionId);
+    return {
+      mode: session && editsDraft(session) ? 'draft' as const : 'live' as const,
+      source: 'session' as const,
+      sessionId,
+    };
+  }
+  const runId = (headers['x-pf-automation-run'] ?? '').trim();
+  if (runId) {
+    const resolved = services.resolveAutomationRun?.(runId);
+    if (!resolved) throw new PfError('DAEMON-409', '这次运行已经结束。');
+    return {
+      mode: resolved.trial ? 'trial' as const : 'live' as const,
+      source: 'automation' as const,
+      ...(resolved.automationId && { automationId: resolved.automationId }),
+      runId,
+    };
+  }
+  return { mode: 'live' as const, source: 'cli' as const };
+}
+
+function sendEvent({ services, body, req }: HostCall) {
+  const origin = eventOrigin(services, req.headers);
+  return services.events.send({
+    topic: typeof body.topic === 'string' ? body.topic : undefined,
+    id: typeof body.id === 'string' ? body.id : '',
+    title: typeof body.title === 'string' ? body.title : '',
+    ...(Object.hasOwn(body, 'data') && { data: body.data }),
+    ...origin,
+  });
+}
+
 export const executionRoutes = [
   ...toolOps.map(op => route(op, toolCall)),
   bindSocket<Context>(socket.events, 'host', deps => async req => result(await pollEvents(deps.services.bus, new URLSearchParams(req.rawQuery), req.signal))),
+  hostRoute(socket.eventSend, sendEvent),
   ...([
     [socket.agentSelf, 'self'], [socket.agentList, 'list'], [socket.agentShow, 'show'],
     [socket.msgLocalSend, 'send'], [socket.msgLocalReply, 'reply'], [socket.msgLocalInbox, 'inbox'], [socket.msgLocalStatus, 'status'],

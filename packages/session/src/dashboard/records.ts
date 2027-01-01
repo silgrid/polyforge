@@ -1,6 +1,6 @@
 import { closeSync, openSync, readdirSync, readSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import type { FailReason, RunState } from '@polyforge/contract';
+import { automationAuthoringId, type FailReason, type RunState } from '@polyforge/contract';
 import { authoring, editsDraft } from '../agent-drafts.ts';
 import { skillAuthoring } from '../skill-drafts.ts';
 import type { Session, SessionStore } from '../store.ts';
@@ -44,7 +44,7 @@ type RecordsState = {
   records: TurnRecords;
 };
 
-export const draftAgents = new Set<string>([authoring.id, skillAuthoring.id]);
+export const draftAgents = new Set<string>([authoring.id, skillAuthoring.id, automationAuthoringId]);
 const recordsCache = new Map<string, RecordsState>();
 
 function readSlice(path: string, start: number, end: number): string {

@@ -89,6 +89,7 @@ export const commands: readonly Command[] = [
   row('ops', GroupExec, 'exec', "Show this host's jobs, run a command alone on the host or force-end a stuck session"),
   row('watch', GroupExec, 'watch', "Watch host status, events, a work item snapshot or a step agent's conversation"),
   row('task', GroupExec, 'exec', "The one-shot task agents over a project's workspace (list, show, cancel)"),
+  row('event', GroupExec, 'event', 'Send an automation event to this host'),
   row('step', GroupExec, 'step', "Hand off, run commands, plan checks, access memories and the hub, or record notes and follow-ups"),
   row('msg', GroupData, 'msg', 'User-to-user messages: direct and group conversations with permanent, server-owned history'),
   row('agent', GroupData, 'msg', 'Local agents: this identity, the visible directory and one member'),

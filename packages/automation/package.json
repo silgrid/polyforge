@@ -1,0 +1,21 @@
+{
+  "name": "@polyforge/automation",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test:unit": "node --conditions=source --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import=../../tools/unit-env.mjs --test --test-timeout=60000 \"test/**/*.test.ts\"",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./host": "./index.ts"
+  },
+  "dependencies": {
+    "@polyforge/contract": "0.0.0",
+    "@polyforge/events": "0.0.0",
+    "@polyforge/kernel": "0.0.0",
+    "@polyforge/session": "0.0.0",
+    "@polyforge/settings": "0.0.0"
+  }
+}

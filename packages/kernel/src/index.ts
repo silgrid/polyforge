@@ -16,3 +16,5 @@ export { pathBytes, byteText, clip, diagnosticString, line, trimRightASCII, utf8
 export * from './redaction.ts';
 export * from './user-bin.ts';
 export * from './tool.ts';
+export { readRows, appendRow } from './jsonl.ts';
+export { rotateLogIfOversize, rotateLogWhileRunning } from './logrotate.ts';

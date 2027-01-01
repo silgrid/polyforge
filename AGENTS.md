@@ -157,7 +157,7 @@ in a screen, `@polyforge/<package>/host` for what only host code may load, and
 `@polyforge/<package>` for the rest, which a page takes only from `contract`
 and `events`; an `import type` may name any of them.
 
-The twelve domains under `packages/`, one line each:
+The thirteen domains under `packages/`, one line each:
 
 - `settings` — schema, locked configuration updates, defaults, model selection.
 - `identity` — principals, origin checks, dispatch tokens.
@@ -169,6 +169,7 @@ The twelve domains under `packages/`, one line each:
 - `files` — workspace files, uploads, preview access.
 - `session` — harness driver, profiles, transcripts, task agents, session lifecycle.
 - `messaging` — agent mailbox, owner answers, team conversations, cross-machine delivery.
+- `automation` — automation scripts, schedules, trials, event persistence and deduplication.
 - `execution` — what tickets add to the engine: plan review checks, lane analysis, project program, landing, publishing, reports to AIHub, step services.
 - `host` — health and resource probes, doctor, installation, release checks.
 

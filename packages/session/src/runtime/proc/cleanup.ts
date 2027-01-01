@@ -28,10 +28,10 @@ export interface CleanupResult {
   err: PfError | null;
 }
 
-export async function cleanup(target: CleanupTarget, boundMs: number): Promise<CleanupResult> {
+export async function cleanupByMarkers(markers: readonly string[], boundMs = cleanupBoundMs, stepToken?: string): Promise<CleanupResult> {
   const rep: CleanupReport = { layers: [], survivors: [] };
   rep.layers.push('l4-env-marker');
-  const scan = () => scanEnvMarker(target.wiID ?? '', target.daemonID ?? '', target.stepToken);
+  const scan = () => scanEnvMarkers(markers, stepToken);
   await sweepMarked(await scan(), boundMs);
   // A TERM handler can leave a marked child born after the first scan.
   for (let round = 0; round < 2; round++) {
@@ -44,11 +44,20 @@ export async function cleanup(target: CleanupTarget, boundMs: number): Promise<C
     }
     for (const pid of rest) rep.survivors.push(pid);
   }
-  forgetStepProcesses(target.stepToken);
+  forgetStepProcesses(stepToken);
   if (rep.survivors.length > 0) {
     return { report: rep, err: new PfError('', `${ErrCleanupIncomplete}: [${rep.survivors.join(' ')}]`) };
   }
   return { report: rep, err: null };
+}
+
+export async function cleanup(target: CleanupTarget, boundMs: number): Promise<CleanupResult> {
+  const markers = [
+    `PF_WI_ID=${target.wiID ?? ''}`,
+    `PF_DAEMON_ID=${target.daemonID ?? ''}`,
+    ...(target.stepToken === undefined ? [] : [`PF_STEP_TOKEN=${target.stepToken}`]),
+  ];
+  return cleanupByMarkers(markers, boundMs, target.stepToken);
 }
 
 async function procExists(pid: number): Promise<boolean> {
@@ -151,9 +160,9 @@ async function waitGroupEmpty(pgid: number, boundMs: number): Promise<boolean> {
 }
 
 /** Another uid's or an exiting process's environment is unreadable: not provably ours, so skipped. */
-export async function scanEnvMarker(wi: string, daemonID: string, stepToken?: string): Promise<number[]> {
+export async function scanEnvMarkers(markers: readonly string[], stepToken?: string): Promise<number[]> {
+  if (markers.length === 0) return [];
   if (process.platform === 'darwin') {
-    const markers = [`PF_WI_ID=${wi}`, `PF_DAEMON_ID=${daemonID}`, ...stepToken === undefined ? [] : [`PF_STEP_TOKEN=${stepToken}`]];
     return darwinStepProcesses(markers, stepToken).catch(() => []);
   }
   const self = process.pid;
@@ -173,12 +182,16 @@ export async function scanEnvMarker(wi: string, daemonID: string, stepToken?: st
     } catch {
       return null;
     }
-    if (stepToken !== undefined && !envs.includes(`PF_STEP_TOKEN=${stepToken}`)) return null;
-    return envHasMarkers(envs, wi, daemonID) ? pid : null;
+    return markers.every(marker => envs.includes(marker)) ? pid : null;
   });
   return found.filter((pid): pid is number => pid !== null);
 }
 
-function envHasMarkers(envs: readonly string[], wi: string, daemonID: string): boolean {
-  return envs.includes(`PF_WI_ID=${wi}`) && envs.includes(`PF_DAEMON_ID=${daemonID}`);
+export async function scanEnvMarker(wi: string, daemonID: string, stepToken?: string): Promise<number[]> {
+  const markers = [
+    `PF_WI_ID=${wi}`,
+    `PF_DAEMON_ID=${daemonID}`,
+    ...(stepToken === undefined ? [] : [`PF_STEP_TOKEN=${stepToken}`]),
+  ];
+  return scanEnvMarkers(markers, stepToken);
 }

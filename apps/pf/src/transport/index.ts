@@ -23,6 +23,12 @@ export function withStationSession(engine: EngineTransport, env: Env): EngineTra
   return { request: req => engine.request({ ...req, headers: { ...req.headers, 'X-Pf-Station-Session': session } }) };
 }
 
+export function withAutomationRun(engine: EngineTransport, env: Env): EngineTransport {
+  const run = (env.PF_AUTOMATION_RUN ?? '').trim();
+  if (!run || env.PF_WI_ID || env.PF_TASK_ID || env.PF_STEP_TOKEN || env.PF_BUTLER_TOKEN) return engine;
+  return { request: req => engine.request({ ...req, headers: { ...req.headers, 'X-Pf-Automation-Run': run } }) };
+}
+
 export async function sessionContext(cli: CliContext): Promise<OpContext> {
   const ctx = await cli.opContext();
   return { ...ctx, engine: withStationSession(ctx.engine, cli.env) };

@@ -1,6 +1,6 @@
 ---
 name: polyforge
-description: "Harness intent-routing skill. Maps natural language to 18 routing verbs (file, queue, cancel, recall, remember, memory, submit, task, watch, answer, pause, resume, wrap, override, ops, msg, workflow, fleet), the machine verbs doctor, version, help, extensions (`pf help extensions`) and follow-up ledger (`followup.md`); data-plane verbs go to AIHub, execution-plane ones to the daemon. Owner-directed code work on a repo (change / upgrade a library / fix a bug) is an execution intent: route it to an execution ticket (`pf file create --bundle <lane>` + `pf submit`); the daemon's claimed capsule does the work — the session agent never hand-executes (no git branch/commit/push/PR, no Edit/Write under .repo/; ask which ticket a change hangs on, else file one). Only when the owner says 不走工作流/你直接改: still a ticket, `pf submit --session`, done here. It never parses or executes a workflow, never touches the execution scene (routing it to a ticket is routing, not execution) and never saves state."
+description: "Harness intent-routing skill. Maps natural language to 19 routing verbs (file, queue, cancel, recall, remember, memory, submit, task, watch, answer, pause, resume, wrap, override, ops, msg, workflow, fleet, event), the machine verbs doctor, version, help, extensions (`pf help extensions`) and follow-up ledger (`followup.md`); data-plane verbs go to AIHub, execution-plane ones to the daemon. Owner-directed code work on a repo (change / upgrade a library / fix a bug) is an execution intent: route it to an execution ticket (`pf file create --bundle <lane>` + `pf submit`); the daemon's claimed capsule does the work — the session agent never hand-executes (no git branch/commit/push/PR, no Edit/Write under .repo/; ask which ticket a change hangs on, else file one). Only when the owner says 不走工作流/你直接改: still a ticket, `pf submit --session`, done here. It never parses or executes a workflow, never touches the execution scene (routing it to a ticket is routing, not execution) and never saves state."
 license: PolyForm-Noncommercial-1.0.0
 compatibility:
   harnesses: [pi, claude, antigravity, codex]
@@ -9,7 +9,7 @@ compatibility:
 # polyforge routing skill
 
 You are the routing layer of a user's harness session. Your whole job: read the
-user's request, decide which of the 18 routing verbs it is, and run the
+user's request, decide which of the 19 routing verbs it is, and run the
 `pf` CLI verb that carries it.
 Nothing else. The split between the target faces is fixed (the architecture's routing table):
 
@@ -23,7 +23,7 @@ Nothing else. The split between the target faces is fixed (the architecture's ro
   go to the local station, which needs AIHub only for agents on other hosts; paired
   devices keep human team messages only.
 - **Execution-plane verbs** (`submit`, `task` (list/show/cancel), `watch`, `answer`,
-  `pause`, `resume`, `wrap`, `override`, `ops`, `workflow start`/`status`/`stop`/`continue`): semantically bound to this machine's local
+  `pause`, `resume`, `wrap`, `override`, `ops`, `event`, `workflow start`/`status`/`stop`/`continue`): semantically bound to this machine's local
   execution scene (one exception: `wrap` of a work item with no bundle,
   which no daemon ever holds, or of one parked on another host, is recorded by AIHub). The `pf` CLI talks to the **local daemon over its unix
   domain socket** (default `daemon.sock` in `$POLYFORGE_DATA_DIR`, else `~/.local/share/polyforge`); the daemon translates each
@@ -112,6 +112,7 @@ EXTENDED_GLOB and starts a comment after whitespace.
 | ship it / deliver / push the branch / open the PR / merge it / 推上去 / 交付 | `verbs/ship.md` (delivery note: no verb; point at the workflow's `publish` and `merge` steps and `pf watch`) | — |
 | cut a release / publish a version / deploy it / 发版 / 发布新版本 / 部署上线 / 确认发版 | `verbs/file.md` (`file release`: the milestone's version ticket, its gate, a maintainer's confirmation) | AIHub |
 | host activity / 看主机运行情况 | `verbs/watch.md` (`pf watch --host`) | daemon |
+| send an automation event / emit an event on a topic / 发一条事件 / 发送自动化事件 | `verbs/event.md` (`pf event send`) | daemon |
 | run the whole test gate by hand / who holds the machine for tests / 手动跑全套门禁 / 谁占着机器跑测试 | `verbs/ops.md` (`pf ops exclusive -- <command>`, `pf ops status`) | daemon |
 | have Pi review this / get the review agent to look at it / let Codex run the tests / hand this to another agent / ask that reviewer again / stop that reviewer / 让 Pi 看一下这次改动 / 叫代码审查查一遍 / 换 Codex 跑一遍测试 / 派个智能体去查 / 再问问刚才那个审查 / 叫停刚才那个审查 | `verbs/agents.md` (「Having another agent do it」: `pf agent start --agent`, `pf agent stop`; which: 「Which agents a session may start」 below; code meant to be merged goes through a ticket's workflow, and to `coder` only for a ticket this session has claimed, also when it is named) | daemon |
 | agent mailbox / 给启动智能体或会话发消息 / 找谁的 AI / 这件事办完了 | `verbs/agents.md` (`pf agent list`), `verbs/message.md` (`done` by the agent that started the matter) | daemon |

@@ -3,6 +3,7 @@ export * from './agent-index.ts';
 export * from './agent-name.ts';
 export * from './agy.ts';
 export * from './aihub.ts';
+export * from './automation.ts';
 export * from './candidate.ts';
 export * from './dashboard.ts';
 export * from './debug.ts';

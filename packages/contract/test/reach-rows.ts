@@ -28,6 +28,7 @@ const socket = [
     'POST /config/reload',
     'POST /config/check',
     'GET /events',
+    'POST /event/send',
     'POST /ops/pause',
     'POST /ops/resume',
     'POST /ops/exclusive',
@@ -265,7 +266,7 @@ export const expected: Record<'production' | 'scenario', readonly Row[]> = {
     ]),
   ],
   scenario: [
-    ...rows('socket', host, ['GET /events']),
+    ...rows('socket', host, ['GET /events', 'POST /event/send']),
     ...rows('socket', ['host', 'step', 'butler'], ['POST /msg/send']),
     ...rows('socket', ['host', 'butler'], [
       'GET /msg/inbox', 'POST /msg/ack', 'POST /agent/start', 'POST /run/show',

@@ -11,6 +11,7 @@ export const topics = {
   mailbox: (address: string) => `mailbox/${address}`,
   butler: (hub: string, project: string) => `butler/${hub}/${project}`,
   drafts: 'drafts',
+  automations: 'automations',
   host: 'host',
   hub: (name: string) => `hub/${name}`,
 } as const;

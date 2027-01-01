@@ -48,6 +48,7 @@ export function production(config: Config, launch: EngineLaunch | undefined, opt
     config.customWorkflows = customWorkflowsDir(hostDataDir(launch, opts));
   }
   const pages = createStation({ config, adapters, harnesses, bus: createBus(), runtime: { launch, log: opts.log, env: opts.env } });
+  const stopEventPrune = pages.services.events.startDailyPrune();
   function schedule(delay: number) {
     if (!launch || current || closing) return;
     clearTimeout(retry);
@@ -75,6 +76,7 @@ export function production(config: Config, launch: EngineLaunch | undefined, opt
     clearTimeout(retry);
     return closing ??= (async () => {
       pages.services.sessions.stopTimers();
+      stopEventPrune();
       await pages.services.mailbox.close();
       if (pages.services.slots.snapshot().paused || maintenance(config.state)) pages.services.leaveGoOn();
       await starting;

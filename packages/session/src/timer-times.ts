@@ -53,7 +53,7 @@ function matchesWall(ms: number, zone: string, year: number, month: number, day:
   return p.year === year && p.month === month && p.day === day && p.hour === hour && p.minute === minute;
 }
 
-function zonedTime(year: number, month: number, day: number, hour: number, minute: number, zone: string): number {
+export function zonedTime(year: number, month: number, day: number, hour: number, minute: number, zone: string): number {
   const wall = Date.UTC(year, month - 1, day, hour, minute);
   const mid = wall - offsetOf(wall, zone);
   const before = wall - offsetOf(mid - 3 * hourMs, zone);

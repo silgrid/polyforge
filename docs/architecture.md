@@ -57,7 +57,7 @@ apps → UI components → kit and domain models
                        → kernel / contract / events
 ```
 
-Each of the twelve domains has its own npm workspace under `packages/`.
+Each of the thirteen domains has its own npm workspace under `packages/`.
 Use exported entry points. Models describe values and rules without Node,
 stores own persistence, and services coordinate work. Stores do not import
 services. Domain packages do not mount HTTP routes or import applications.
@@ -74,6 +74,7 @@ services. Domain packages do not mount HTTP routes or import applications.
 | `files` | Workspace files, uploads and preview access. |
 | `session` | Harness driver, profiles, transcripts, task agents and session lifecycle. |
 | `messaging` | Agent mailbox, owner answers, team conversations and cross-machine delivery. |
+| `automation` | Automation scripts, schedules, trials, event persistence and deduplication. |
 | `execution` | What tickets add to the engine: plan review checks, lane analysis, project program, landing, publishing, reports to AIHub and step services. |
 | `host` | Health and resource probes, doctor, installation and release checks. |
 

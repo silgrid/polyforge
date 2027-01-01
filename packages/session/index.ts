@@ -36,7 +36,10 @@ export {
   Store as TaskStore, type Runner as TaskRunner, type SpawnSpec as TaskSpawnSpec,
 } from './src/task/index.ts';
 export { type Defaults as TaskDefaults } from './src/supervise/index.ts';
-export { programEnv, reapOrphans } from './src/runtime/proc/index.ts';
+export {
+  allowlistedEnv, cleanupByMarkers, daemonEnvAllowed, daemonEnvNames, daemonEnvPrefixes, envNameRe, harnessDir,
+  joinPath, killGroup, ownerEnv, programEnv, reapOrphans, scanEnvMarkers,
+} from './src/runtime/proc/index.ts';
 export { stepAgentDir, syncStepAgentDir } from './src/runtime/spawn/stepagentdir.ts';
 export type { TurnLimits } from './src/service/watch.ts';
 export { parseCandidate, conciseRule, taskProhibitedActions } from './src/harness/index.ts';
@@ -62,7 +65,12 @@ export { projectNotice } from './src/store.ts';
 export { subagentProjection } from './src/tool-projection.ts';
 export { steerPiSubagent } from './src/pi-steer.ts';
 export { permissionChoice, permissionPresets, permissionRefusal, postedAccess, storedAccess } from './src/permissions.ts';
-export { permissionsLocked } from './src/refusals.ts';
+export { eventSendRefusal, permissionsLocked } from './src/refusals.ts';
+export { createVersions, checkedText, linesBetween, type Versions } from './src/versions.ts';
+export { createDraftChats } from './src/draft-chat.ts';
+export { born, draftNamed, namesIn, parseObject, textIn, unreadable } from './src/draft-files.ts';
+export { checkedSlug } from './src/skill-drafts.ts';
+export { latestDue, nextTimerAt, timerIntervals, validZone, zonedTime, type TimerSchedule } from './src/timer-times.ts';
 export { readTypes, typesNameDefault, compileClaudeAgents, publishClaudeAgents, typesSnapshot, writeType } from './src/subagent-types.ts';
 export { claudeSubagentsFile, isClaudeModelId, isClaudeSubagentLimit, CLAUDE_SUBAGENT_LIMIT } from './src/adapters/claude-subagents.ts';
 export { subagentSettingsFile, isSubagentLimit, SUBAGENT_LIMIT } from './src/pi-extensions/subagents/settings.ts';
