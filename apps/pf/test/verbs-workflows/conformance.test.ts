@@ -11,7 +11,7 @@ test('show and validate read every factory header, text, and referenced brief', 
   t.after(() => b.close());
   const root = join(repoRoot, 'workflows');
   const names = readdirSync(root, { withFileTypes: true }).filter(d => d.isDirectory() && !d.name.startsWith('_')).map(d => d.name).sort();
-  assert.deepEqual(names, ['develop', 'epic', 'integrate', 'release']);
+  assert.deepEqual(names, ['develop']);
   const dirs = names.map(n => join(root, n));
   for (const dir of dirs) {
     const r = await pf(b, ['--json', 'workflow', 'show', dir]);

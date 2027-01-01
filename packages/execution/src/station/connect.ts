@@ -60,6 +60,7 @@ export interface StationWiring {
   waitsFor?(session: string): string[];
   stopStarted?(session: string, whenItCan?: true): Promise<unknown>;
   liaison?: Pick<Liaison, 'settle' | 'scan'>;
+  sessionNamed?(id: string): { name?: string } | undefined;
   threshold(): number;
 }
 

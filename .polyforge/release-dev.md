@@ -104,7 +104,7 @@ Codex 几乎每周更新，用户点「更新到最新版」就会装上，检�
 
 走工作流的票合入时已经自己关了。只看这一批里还开着的，多半是会话里做的。只差应用那一部分的照常关，其他只上了一部分的不关。
 票号取自第 5 步那条 `git log` 的标题，一张张看状态：步骤里用 `pf step hub get <票>`，手工用 `pf file show <票>`。
-步骤里关不了：票号和命令写进提问、交接和 `artifacts/integrate/dev-release.md`，由会话一张接一张跑：
+步骤里关不了：票号和命令写进提问、交接和 `artifacts/dev-release.md`，由会话一张接一张跑：
 
     pf submit <票> --session --approve
     pf wrap <票>

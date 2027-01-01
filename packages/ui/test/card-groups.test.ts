@@ -12,11 +12,12 @@ const ask = (id: string, slug: string): ButlerPending => ({ id, at: '2026-12-08T
   slug, options: [] });
 const butler = (pending: ButlerPending[]): ButlerRow => ({ cell: 'default', project: 'alpha', pending });
 
-test('a waiting ticket with two questions counts once, and no question row is added', () => {
+test('a waiting ticket with two questions counts once, carries the newest question as reason when missing, and adds no question row', () => {
   const groups = groupRunCards([card('wi:default:wi_1', { wi: 'wi_1', slug: 'alpha#1', status: 'awaiting_answer', group: 'waiting' })],
-    [butler([ask('q1', 'alpha#1'), ask('q2', 'wi_1')])]);
+    [butler([ask('q1', 'alpha#1'), { ...ask('q2', 'wi_1'), title: '用哪个版本？' }])]);
   assert.deepEqual(groups.waiting.map(row => row.kind), ['card']);
   assert.equal(groups.waiting.length, 1);
+  assert.equal(groups.waiting[0]?.kind === 'card' ? groups.waiting[0].askReason : undefined, '用哪个版本？');
 });
 
 test('a question whose ticket has no card, or a running one, adds its own waiting row', () => {

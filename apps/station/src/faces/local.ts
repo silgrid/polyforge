@@ -1,3 +1,4 @@
+import type { EventStore } from '@polyforge/automation/host';
 import { agentRoundGroups } from '@polyforge/contract';
 import { PfRefusal, type AihubAgents, type api, type LocalAgent } from '@polyforge/contract/host';
 import type { DefaultHub } from '@polyforge/hub/host';
@@ -7,12 +8,14 @@ import { localAction, localFilter, localList, localSelf, localUserContext,
 import type { Sessions } from '@polyforge/session/host';
 import { cellsOf, scopePairs, type Cell, type WorkspaceScope } from '@polyforge/workspace';
 import { HttpError, json, queryKeys, readJson, requestAborted } from '../http.ts';
+import { eventsPages } from './events.ts';
 import type { PageBindings, PageCall } from './page.ts';
 
 export type AgentSearch = { q?: string; after?: string; limit: number; notMachine: string };
 type HubAt = { profile: string; cwd: string; signal: AbortSignal };
 export type LocalPagePorts = {
-  sessions: Pick<Sessions, 'rows' | 'store'>;
+  sessions: Pick<Sessions, 'rows' | 'store'> & Partial<Pick<Sessions, 'retryEventDelivery'>>;
+  events?: EventStore;
   rounds: Pick<AgentRounds, 'letters'>;
   liaison: Pick<Liaison, 'list' | 'waitsHere' | 'closed' | 'finished' | 'mark' | 'pass' | 'speaks'>;
   notices: Notices;
@@ -136,5 +139,8 @@ export function localPages(svc: LocalServices & LocalPagePorts): PageBindings {
     'GET /api/message-drafts': call => host(call, () => ({ drafts: svc.drafts.list() })),
     'POST /api/message-drafts': call => host(call, async () => ({ draft: svc.drafts.start(await readJson(call.req)) })),
     'POST /api/message-drafts/{id}/done': call => host(call, async () => ({ draft: await svc.drafts.done(call.params.id) })),
+    ...(svc.events && svc.sessions.retryEventDelivery
+      ? eventsPages({ events: svc.events, retry: (eventId, listenerId) => svc.sessions.retryEventDelivery!(eventId, listenerId) })
+      : {}),
   };
 }

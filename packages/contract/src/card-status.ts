@@ -1,4 +1,5 @@
 export const ownerPausedWhy = 'owner 暂停';
+export const missingWorkflowReason = '这个工作流已经去掉，到会话里换一个';
 export type CardGroupValue = 'waiting' | 'running' | 'queue';
 export type CardStatusValue = 'awaiting_answer' | 'stuck' | 'butler_down' | 'awaiting_check' | 'awaiting_analysis' | 'parked' | 'running'
   | 'butler_starting' | 'wrapping' | 'paused' | 'start_failed' | 'queued' | 'ready' | 'draft';
@@ -37,17 +38,21 @@ export const displayStatusReads: Readonly<Record<WorkItemDisplayStatus, readonly
 export type QuotaWait = { step: string; until: string };
 export type LocalRunFacts = {
   wi: string; project: string; slug?: string;
+  workflow?: string; workflowVersion?: string; stepIndex?: number; stepCount?: number;
   status: 'active' | 'needs_owner' | 'done' | 'fail';
   awaiting: 'butler' | 'session' | 'tool' | 'owner' | null;
   returnedToDraft: boolean; claimed: boolean; ownerPaused: boolean;
   stuck?: boolean;
-  unmappedReason?: string; failWhy?: string; reworkWhy?: string; finishReason?: string; step?: string; opener?: string;
+  unmappedReason?: string; failWhy?: string; reworkWhy?: string; finishReason?: string; step?: string; opener?: string; openerName?: string;
   gated?: boolean;
   quota?: QuotaWait;
   butler?: { state: string; reason?: string; sessionId?: string };
 };
 export type LocalManualFacts = { wi: string; project: string; slug?: string; state: string };
-export type LocalSubmittedFacts = { wi: string; project: string; slug?: string; waiting: boolean; reason?: string; failed?: string };
+export type LocalSubmittedFacts = {
+  wi: string; project: string; slug?: string;
+  waiting: boolean; claimed?: boolean; reason?: string; failed?: string;
+};
 export type LocalQueueFacts = {
   project: string;
   closed?: string;
@@ -63,7 +68,8 @@ export const emptyLocalCardFacts = (): LocalCardFacts => ({ runs: [], manual: []
 export type CardStatusFacts = {
   aiStatus?: string;
   bySession?: boolean;
-  submitted?: Pick<LocalSubmittedFacts, 'waiting' | 'reason' | 'failed'>;
+  missingWorkflow?: boolean;
+  submitted?: Pick<LocalSubmittedFacts, 'waiting' | 'claimed' | 'reason' | 'failed'>;
   ready?: Pick<LocalQueueFacts, 'closed' | 'unread'> & {
     workflow: boolean; blockers: readonly Blocker[];
     waitsOnOwner?: boolean;
@@ -90,6 +96,7 @@ function readyState({ workflow, waitsOnOwner, closed, blockers, read, listed, un
   return { status: 'ready', group: 'queue', ...(held ? { reason: held } : {}) };
 }
 export function deriveCardStatus(facts: CardStatusFacts): CardState | undefined {
+  if (facts.manualState) return undefined;
   const run = facts.run;
   const local = run && !run.returnedToDraft && (run.claimed || facts.aiStatus === 'paused' || facts.aiStatus === 'parked');
   if (local && run) {
@@ -114,8 +121,13 @@ export function deriveCardStatus(facts: CardStatusFacts): CardState | undefined 
     }
     if (run.status === 'active') return { status: 'running', group: 'running', ...(run.gated ? { reason: '等全套门禁跑完' } : {}), ...(run.quota ? { quota: run.quota } : {}) };
   }
-  if (facts.manualState === 'executing') return { status: 'running', group: 'running' };
-  if (facts.manualState === 'paused') return { status: 'paused', group: 'running' };
+  const unstarted = facts.ready !== undefined || facts.aiStatus === 'draft'
+    || facts.aiStatus === 'needs_owner' || facts.aiStatus === 'ready';
+  if (facts.missingWorkflow && unstarted && !facts.submitted?.claimed) {
+    const status = facts.aiStatus === 'needs_owner' ? 'awaiting_analysis'
+      : facts.aiStatus === 'draft' ? 'draft' : 'ready';
+    return { status, group: 'queue', reason: missingWorkflowReason };
+  }
   if (facts.submitted?.failed) return { status: 'start_failed', group: 'queue', reason: facts.submitted.failed, retry: 'submit' };
   if (facts.submitted) return { status: 'queued', group: 'queue', ...(facts.submitted.reason ? { reason: facts.submitted.reason } : {}) };
   const talk = facts.bySession ? { reason: '在会话里直接做，说一声就开始' } : undefined;
@@ -131,6 +143,8 @@ export function deriveWorkItemState(facts: CardStatusFacts): { status: WorkItemD
     const reason = card.reason ?? (card.status === 'queued' ? facts.submitted?.waiting ? '等空位' : '正在开跑' : undefined);
     return { status: card.status, ...(reason ? { reason } : {}) };
   }
+  if (facts.manualState === 'executing') return { status: 'running' };
+  if (facts.manualState === 'paused') return { status: 'paused' };
   switch (facts.aiStatus) {
     case 'ready': case 'running': case 'paused': case 'parked': case 'wrapping': case 'done': case 'canceled': case 'failed':
       return { status: facts.aiStatus };

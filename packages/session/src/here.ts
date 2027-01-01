@@ -12,8 +12,6 @@ import { mask } from '@polyforge/kernel';
 import { liaisonAgent } from './agents.ts';
 import type { Sessions } from './service/index.ts';
 
-export type AgentListenersSource = () => Readonly<Record<string, AgentListeners>>;
-
 function formatAgentModel(item: AgentModel): HereAgentModel {
   const model = item.model
     ? (item.model.provider ? `${item.model.provider}/${item.model.id}` : item.model.id)
@@ -51,12 +49,8 @@ function sourceOf(builtin: boolean, origin: unknown): HereSource {
   return 'custom';
 }
 
-export function hereAgents(
-  agents: Pick<Sessions['agents'], 'read'>,
-  listeners: AgentListenersSource = () => ({}),
-): HereAgent[] {
+export function hereAgents(agents: Pick<Sessions['agents'], 'read'>): HereAgent[] {
   const reply = agents.read();
-  const allListeners = listeners();
   return reply.agents.map(agent => ({
     id: agent.id,
     name: agent.name,
@@ -68,7 +62,7 @@ export function hereAgents(
     models: (agent.models ?? []).map(formatAgentModel),
     ...(agent.access && { access: agent.access }),
     timers: timerSchedulesOf(reply.timers?.[agent.id]),
-    topics: listeningTopicsOf(allListeners[agent.id]),
+    topics: listeningTopicsOf(reply.listeners?.[agent.id]),
   }));
 }
 

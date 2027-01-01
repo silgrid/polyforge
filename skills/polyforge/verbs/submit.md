@@ -18,9 +18,12 @@ submit as usual.
 pf submit <id> [--priority low|normal|high|urgent] [--models <harness>:<model>[:<effort>],...] [--allow-no-acceptance] [--approve] [--adopt-capsule <chain.bundle>] [--session]
 ```
 
-Run it in a session the user opened, in any of its forms: from a terminal or a
-script, a step, a ticket butler or a session another one started, `pf` refuses it
-before it changes anything, and says to use a session or the page.
+Run it in a session the user opened (including one started by an agent's timer
+or an event listener turn with 「允许直接派发」 enabled), in any of its forms:
+from a terminal or a script, a step, a ticket butler, a session another one
+started, or an event listener turn with 「允许直接派发」 off (or a
+harness-started turn after an event turn ends), `pf` refuses it before it
+changes anything, and says why.
 
 AIHub claims only a `ready` work item. A ticket waiting on the owner
 (`needs_owner`) that passes the checks below is moved to `ready` first (the
@@ -99,7 +102,7 @@ An execution ticket on a lane that requires acceptance carries its acceptance
 before it is submitted; filing may record a bare idea, submitting may not. The
 check applies only when the ticket's lane requires acceptance — its
 `LANE.md` key `acceptance`, default `required`; a lane declaring
-`acceptance: none` (integrate, release) is submitted as is, and a lane that
+`acceptance: none` is submitted as is, and a lane that
 cannot be read counts as requiring it. Read the ticket (`pf file show <id>`)
 and look for at least one criterion (a top-level list item) under
 `## Acceptance` or `## 验收`. Present → the check passes. None → do not run `pf submit`:

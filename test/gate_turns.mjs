@@ -19,7 +19,7 @@ export function createBrain() {
       if (!['run.opened', 'step.ended', 'run.resumed', 'step.handed_off'].includes(kind)) continue;
       const r = call('show');
       if (r.status !== 'active' || r.awaiting !== 'butler') continue;
-      if (!r.step) start(r.lane === 'release' ? 'release' : 'fix');
+      if (!r.step) start('fix');
       else if (kind === 'step.ended' || kind === 'run.resumed') start(r.step);
       else {
         const { step, round, handoff } = r;
@@ -32,10 +32,9 @@ export function createBrain() {
         } else if (handoff.status === 'done' && step === 'review' && handoff.header.verdict === 'merge') {
           call('wrap');
           decide('--done');
-        } else if (handoff.status === 'done' && (step === 'release' || step === 'fix')) {
-          const next = step === 'release' ? 'verify' : 'review';
-          decide('--next', next);
-          start(next);
+        } else if (handoff.status === 'done' && step === 'fix') {
+          decide('--next', 'review');
+          start('review');
         } else throw Error('Unexpected gate handoff');
       }
     }

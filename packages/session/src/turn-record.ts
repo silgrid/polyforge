@@ -1,6 +1,6 @@
 import { appendFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { RunsScope, readHandover, type FailReason, type Harness, type UsageStats } from '@polyforge/contract';
+import { parseEventSendId, RunsScope, readHandover, type FailReason, type Harness, type UsageStats } from '@polyforge/contract';
 import { errorText } from '@polyforge/kernel';
 import type { InputSource } from './adapters/types.ts';
 import { timerIdFromSendId } from './agent-timers.ts';
@@ -14,12 +14,13 @@ export type TurnStartRow = {
   at: number;
   session: string;
   harness: Harness;
-  openedBy: 'user' | 'letter' | 'workflow' | 'timer' | 'own';
+  openedBy: 'user' | 'letter' | 'workflow' | 'timer' | 'event' | 'own';
   agent?: string;
   project?: string;
   startedBy?: string;
   letter?: string;
   timer?: string;
+  event?: string;
   step?: string;
   butler?: string;
   workflow?: string;
@@ -52,7 +53,7 @@ const signinPattern = new RegExp(
     'authentication(?:[_\\s-]?(?:failed|error|required))?|' +
     '(?:invalid|incorrect|missing)[\\s_-]?api[\\s_-]?key|no api key|' +
     '(?:invalid|expired)[\\s_-]?(?:token|credentials?|auth|session)|' +
-    '未登录|没登录|没有登录|请登录|登录失效|登录已过期|重新登录|鉴权失败|认证失败|' +
+    '未登录|没登录|没有登录|请先?登录|登录失效|登录已过期|重新登录|鉴权失败|认证失败|' +
     '无效的?(?:密钥|令牌|凭证)|(?:密钥|令牌|凭证)无效)',
   'iu',
 );
@@ -69,7 +70,7 @@ const quotaPattern = new RegExp(
 
 const timeoutPattern = /(\btimed?\s*out\b|\btimeout\b|\betimedout\b|\b504\b|超时)/iu;
 
-function classifyFailureReason(error?: string, resetsAt?: number) {
+export function classifyFailureReason(error?: string, resetsAt?: number) {
   if (resetsAt !== undefined) return 'quota' as const;
   if (!error) return 'other' as const;
   if (signinPattern.test(error)) return 'signin' as const;
@@ -100,6 +101,10 @@ function resolveOpener(session: Pick<Session, 'dispatch'>, input?: TurnStartInpu
   if (!input || input.native) return { openedBy: 'own' as const };
   if (input.sendId?.startsWith('go-on:') || (input.text !== undefined && readHandover(input.text))) {
     return { openedBy: 'own' as const };
+  }
+  const parsedEvent = parseEventSendId(input.sendId);
+  if (parsedEvent) {
+    return { openedBy: 'event' as const, event: parsedEvent.listenerId };
   }
   const source = input.source ?? 'user';
   if (source === 'agent') {

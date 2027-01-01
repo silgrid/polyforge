@@ -27,7 +27,7 @@ import { butlerPages } from '../../src/faces/butler.ts';
 import { projectSettingsPages } from '../../src/faces/project-settings.ts';
 import type { Identity } from '@polyforge/contract/host';
 import { configFile, type ConfigFile } from '@polyforge/settings';
-import { emptyLocalCardFacts } from '@polyforge/contract';
+import { emptyLocalCardFacts, missingWorkflowReason } from '@polyforge/contract';
 import { butlerAddress } from '@polyforge/messaging';
 import { workflow } from '@polyforge/workflow/host';
 import { letGo } from './let-go.ts';
@@ -138,7 +138,9 @@ async function cardItems(t: Parameters<typeof serveItems>[0], w: World) {
   const pf = assembleCalls({ engine: () => w.engine.router, configPath: join(w.dir, 'conf', 'config.toml'),
     env: { HOME: home, XDG_CONFIG_HOME: join(home, '.config'), XDG_DATA_HOME: join(home, '.local/share'), PATH: process.env.PATH ?? '/usr/bin:/bin' } });
   const { scope } = stubScope([{ workspace: ws, profile: 'default', project: 'p' }]);
-  const items = await serveItems(t, pf, ws, scope, { jobsShareMs: 0, localCards: profile => w.services.hubs.get(profile)?.cardFacts?.() ?? emptyLocalCardFacts() });
+  const items = await serveItems(t, pf, ws, scope, { jobsShareMs: 0,
+    localCards: profile => w.services.hubs.get(profile)?.cardFacts?.() ?? emptyLocalCardFacts(),
+    listLanes: () => (w.services.hub('default') as Connection).lanes.list() });
   return { ws, items };
 }
 async function dispose(w: World): Promise<void> {
@@ -220,11 +222,11 @@ test('cards read real status jobs for running and owner-paused workflow runs', T
   assert.equal(cards.status, 200, JSON.stringify(cards.body));
   assert.deepEqual(cards.body, { cards: [
     { key: 'wi:default:wi_running', wi: 'wi_running', profile: 'default', workspace: ws, project: 'p', slug: 'p#1',
-      status: 'butler_starting', group: 'running', step: 'build' },
+      workflow: 'demo', stepIndex: 1, stepCount: 1, status: 'butler_starting', group: 'running', step: 'build' },
     { key: 'wi:default:wi_owner', wi: 'wi_owner', profile: 'default', workspace: ws, project: 'p', slug: 'p#2',
-      status: 'paused', group: 'running', step: 'build' },
+      workflow: 'demo', stepIndex: 1, stepCount: 1, status: 'paused', group: 'running', step: 'build' },
     { key: 'wi:default:wi_question', wi: 'wi_question', profile: 'default', workspace: ws, project: 'p', slug: 'p#3',
-      status: 'awaiting_answer', group: 'waiting', step: 'build' },
+      workflow: 'demo', stepIndex: 1, stepCount: 1, status: 'awaiting_answer', group: 'waiting', step: 'build' },
   ], failures: [] });
 });
 
@@ -299,8 +301,8 @@ test('ready through the proxy without a project checks every mapped project of t
 
 async function ticketHub(t: Parameters<typeof recordingHub>[0], ids: string[]) {
   const tickets: Record<string, any> = Object.fromEntries(ids.map((id, index) => [id, { id, slug: `p#${index + 1}`, seq: index + 1, project: 'p', project_id: 'p',
-    goal: 'g', content: '', status: 'ready', priority: 'normal', milestone: null, labels: null, attrs: null, reporter: '', assignee: null, waiting_on: null,
-    bundle_name: 'integrate', source: 'ai', created_at: '2026-12-23T00:00:00Z', updated_at: '2026-12-23T00:00:00Z', closed_at: null }]));
+    goal: 'g', content: '## 分析\n- ok\n\n## Acceptance\n- AC1 ok\n', status: 'ready', priority: 'normal', milestone: null, labels: null, attrs: null, reporter: '', assignee: null, waiting_on: null,
+    bundle_name: 'develop', source: 'ai', created_at: '2026-12-23T00:00:00Z', updated_at: '2026-12-23T00:00:00Z', closed_at: null }]));
   const state = { tickets, claims: [] as string[], blocked: new Set<string>(), held: {} as Record<string, string>, blocker: 'running', repos: [] as { name: string; url: string }[],
     claim: undefined as undefined | (() => { status: number; code: string; reason?: string }), queue: undefined as undefined | (() => Promise<void>) };
   const hub = await recordingHub(t, async ({ uri, body }) => {
@@ -363,6 +365,8 @@ async function ticketWorld(t: Parameters<typeof recordingHub>[0], { url, tickets
 
 test('a submitted ticket is claimed and opened by the host: one card through the wait for a slot, the claim and the run', T, async t => {
   const hub = await ticketHub(t, ['wi_ticket', 'wi_cancel']);
+  hub.tickets.wi_ticket.bundle_name = 'develop';
+  hub.tickets.wi_ticket.content = '## 分析\n已分析。\n\n## 验收\n- [ ] AC1: 人工核对\n';
   const { w, c, ws, card, refresh, opened } = await ticketWorld(t, hub);
   const { slots } = w.services, max = slots.max('job');
   const base = { key: 'wi:default:wi_ticket', wi: 'wi_ticket', profile: 'default', workspace: ws, project: 'p', slug: 'p#1', goal: 'g' };
@@ -376,7 +380,10 @@ test('a submitted ticket is claimed and opened by the host: one card through the
   assert.equal(await card('wi_cancel'), undefined);
   slots.setMax('job', max);
   await opened('wi_ticket');
-  assert.deepEqual(await card('wi_ticket'), { ...base, status: 'butler_starting', group: 'running' });
+  const openedCard = await card('wi_ticket');
+  assert.match(openedCard.workflowVersion, /^sha256:[0-9a-f]{12}$/);
+  assert.deepEqual(openedCard, { ...base, workflow: 'develop', workflowVersion: openedCard.workflowVersion, stepCount: 6,
+    status: 'butler_starting', group: 'running' });
   assert.deepEqual([new Set(hub.claims).size, c.starts.list(), c.claims.pending()], [1, [], []]);
 });
 
@@ -523,6 +530,7 @@ test('a clone that fails after the claim shows why and opens on a retry without 
 test('a clone cut off by a host stop is made again after the restart, on the same claim', T, async t => {
   const hub = await ticketHub(t, ['wi_clone']);
   const first = await world(true, hub.url);
+  t.after(() => first.engine.shutdown('test'));
   remotes(first.dir, hub.tickets);
   const source = join(first.dir, 'app'), bare = join(first.dir, 'app.git');
   const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=fixture', '-c', 'user.email=f@example.invalid', ...args], { cwd: first.dir, stdio: 'pipe' });
@@ -860,6 +868,7 @@ test('a workspace disabled while a ticket is in line keeps its place, and it sta
 test('a submission behind a predecessor names it and starts once unblocked; a host paused meanwhile starts nothing', T, async t => {
   const hub = await ticketHub(t, ['wi_next']);
   const first = await world(true, hub.url);
+  t.after(() => first.engine.shutdown('test'));
   remotes(first.dir, hub.tickets);
   first.services.slots.setMax('job', 0);
   await (first.services.hub('default') as Connection).submit('wi_next');
@@ -909,9 +918,9 @@ test('a project whose settings cannot be used is listed with the reason, and a p
 });
 
 test('returned-to-draft ticket shows one taking card again after resubmission', T, async t => {
-  const item: Record<string, any> = { id: 'wi_ticket', slug: 'p#1', seq: 1, project: 'p', project_id: 'p', goal: 'g', content: '', status: 'ready',
+  const item: Record<string, any> = { id: 'wi_ticket', slug: 'p#1', seq: 1, project: 'p', project_id: 'p', goal: 'g', content: '## 分析\n- ok\n\n## Acceptance\n- AC1 ok\n', status: 'ready',
     priority: 'normal', milestone: null, labels: null, attrs: null, reporter: '', assignee: null, waiting_on: null,
-    bundle_name: 'integrate', source: 'ai', created_at: '2026-12-23T00:00:00Z', updated_at: '2026-12-23T00:00:00Z', closed_at: null };
+    bundle_name: 'develop', source: 'ai', created_at: '2026-12-23T00:00:00Z', updated_at: '2026-12-23T00:00:00Z', closed_at: null };
   const hub = await recordingHub(t, ({ uri, body }) => {
     const json = (value: unknown, status = 200) => ({ status, body: JSON.stringify(value) });
     if (uri.includes('/ready-queue')) return json({ view: 'items', items: item.status === 'ready' ? [item] : [] });
@@ -931,7 +940,7 @@ test('returned-to-draft ticket shows one taking card again after resubmission', 
   const { ws, items } = await cardItems(t, w);
   const cards = async () => (await items.raw('/api/polyforge/cards')).body.cards;
   await c.guard.open('wi_ticket', { project: 'p', slug: 'p#1',
-    header: { lane: 'integrate', steps: [{ id: 'work', run: 'session' }] } }, {});
+    header: { lane: 'develop', steps: [{ id: 'work', run: 'session' }] } }, {});
   await c.guard.apply('wi_ticket', { kind: 'decision', action: 'park', why: 'replan: changed', target: 'work' }, c.guard.get('wi_ticket'));
   assert.equal((await c.submit('wi_ticket')).accepted, true);
   assert.deepEqual(await cards(), [{ key: 'wi:default:wi_ticket', wi: 'wi_ticket', profile: 'default', workspace: ws, project: 'p', slug: 'p#1',
@@ -940,7 +949,7 @@ test('returned-to-draft ticket shows one taking card again after resubmission', 
   await writeFile(join(c.root, '.claims', 'wi_ticket'), JSON.stringify({ session: 'sess_ticket' }));
   await c.guard.reclaim('wi_ticket', async () => ({}));
   assert.deepEqual(await cards(), [{ key: 'wi:default:wi_ticket', wi: 'wi_ticket', profile: 'default', workspace: ws, project: 'p', slug: 'p#1',
-    status: 'butler_starting', group: 'running', step: 'work' }]);
+    workflow: 'develop', stepIndex: 1, stepCount: 1, status: 'butler_starting', group: 'running', step: 'work' }]);
 });
 
 test('cards carry the question, answer and park states from real guard and mailbox state', T, async t => {
@@ -1055,7 +1064,9 @@ test('a successful push clears an earlier push failure reason on a completed run
   const pf = assembleCalls({ engine: () => w.engine.router, configPath: join(w.dir, 'conf', 'config.toml'),
     env: { HOME: home, XDG_CONFIG_HOME: join(home, '.config'), XDG_DATA_HOME: join(home, '.local/share'), PATH: process.env.PATH ?? '/usr/bin:/bin' } });
   const { scope } = stubScope([{ workspace: ws, profile: 'default', project: 'p' }]);
-  const items = await serveItems(t, pf, ws, scope, { jobsShareMs: 0, localCards: profile => w.services.hubs.get(profile)?.cardFacts?.() ?? emptyLocalCardFacts() });
+  const items = await serveItems(t, pf, ws, scope, { jobsShareMs: 0,
+    localCards: profile => w.services.hubs.get(profile)?.cardFacts?.() ?? emptyLocalCardFacts(),
+    listLanes: () => (w.services.hub('default') as Connection).lanes.list() });
   const card = (await items.raw('/api/polyforge/cards')).body.cards.find((entry: any) => entry.wi === 'wi_clear');
   assert.equal(card.status, 'wrapping');
   assert.equal(card.reason, undefined);
@@ -1333,4 +1344,31 @@ test('a ticket butler files only its project’s draft with the butler source', 
   assert.equal(posted[0].status, undefined);
   assert.deepEqual(posted[0].attrs, draft.attrs);
   assert.deepEqual(posted[0].claims_followups, draft.claims_followups);
+});
+
+test('a ticket previously claimed on a removed workflow that returns to ready with its frozen lane stays startable and reopens', T, async t => {
+  const hub = await ticketHub(t, ['wi_reclaim', 'wi_unclaimed']);
+  const { w, c, card, opened } = await ticketWorld(t, hub);
+  const customLane = join(w.dir, 'data', 'custom-workflows', 'gone');
+  await mkdir(join(customLane, 'steps'), { recursive: true });
+  await writeFile(join(customLane, 'LANE.md'), '---\nformat: 1\nlane: gone\nsummary: retired\nacceptance: none\nsteps:\n  - id: work\n    run: session\n    brief: steps/work.md\n---\nwork\n');
+  await writeFile(join(customLane, 'steps', 'work.md'), 'work\n');
+  hub.tickets.wi_reclaim.bundle_name = 'gone';
+  hub.tickets.wi_unclaimed.bundle_name = 'gone';
+  const orig = await c.submit('wi_reclaim');
+  assert.equal(orig.accepted, true);
+  await opened('wi_reclaim');
+  const pin = (c.guard.get('wi_reclaim').lane as { lane_pin?: unknown }).lane_pin;
+  assert.ok(pin, 'first claim pinned the lane');
+  await c.guard.apply('wi_reclaim', { kind: 'decision', action: 'park', why: 'replan: changed', target: 'work' }, c.guard.get('wi_reclaim'));
+  await t.waitFor(() => assert.equal(c.claims.sessionID('wi_reclaim'), undefined), { timeout: 20_000 });
+  await rm(customLane, { recursive: true, force: true });
+  hub.tickets.wi_reclaim.status = 'ready';
+  hub.tickets.wi_reclaim.lane_pin = pin;
+  const reclaimCard = await card('wi_reclaim');
+  assert.deepEqual([reclaimCard.status, reclaimCard.reason], ['ready', undefined]);
+  assert.equal((await card('wi_unclaimed')).reason, missingWorkflowReason);
+  await c.submit('wi_reclaim');
+  await opened('wi_reclaim');
+  assert.equal(c.guard.get('wi_reclaim').status, 'active');
 });

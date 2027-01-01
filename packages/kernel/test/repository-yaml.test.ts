@@ -42,10 +42,10 @@ test('every YAML file of the repository (and every skill and lane Markdown front
       }
     }
   }
-  for (const lane of ['develop', 'epic', 'integrate', 'release']) {
+  for (const lane of ['develop']) {
     assert.ok(headers.has(`workflows/${lane}/LANE.md`), `missing factory lane: ${lane}`);
   }
-  assert.ok(n >= 19, `${n} YAML and frontmatter files read`);
+  assert.ok(n >= 13, `${n} YAML and frontmatter files read`);
   const schemas = join(repoRoot, 'conformance/schema/api');
   for (const file of readdirSync(schemas).filter(name => name.endsWith('.schema.json'))) {
     const text = readFileSync(join(schemas, file), 'utf8');
