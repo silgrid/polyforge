@@ -335,3 +335,123 @@ func TestTransitionRecordsTheApprovalAndItsBasis(t *testing.T) {
 		t.Fatalf("the PATCH approval's event payload = %v", p)
 	}
 }
+
+func TestReleaseLaneRequiresNoMaintainerWhileApprovalStillDoes(t *testing.T) {
+	e := newActorEnv(t)
+	create := func(key string, body map[string]any) (int, []byte, string) {
+		var wi struct {
+			ID string `json:"id"`
+		}
+		code, raw := e.do(t, "POST", "/api/v1/work-items", key, body, &wi)
+		return code, raw, wi.ID
+	}
+	move := func(key, wi, from, to string, approve bool) (int, []byte) {
+		return e.do(t, "POST", "/api/v1/work-items/"+wi+"/transition", key, api.TransitionRequest{From: from, To: to, Approve: approve}, nil)
+	}
+
+	code, raw, wi := create(e.alice, map[string]any{"project": "alpha", "goal": "custom release lane", "bundle_name": "release"})
+	if code != 201 {
+		t.Fatalf("writer creating on release lane: %d %s", code, raw)
+	}
+	if code, raw := move(e.alice, wi, api.StatusReady, api.StatusDraft, false); code != 200 {
+		t.Fatalf("release ticket ready to draft: %d %s", code, raw)
+	}
+	if code, raw := move(e.alice, wi, api.StatusDraft, api.StatusNeedsOwner, false); code != 200 {
+		t.Fatalf("release ticket draft to needs_owner: %d %s", code, raw)
+	}
+	if code, raw := move(e.alice, wi, api.StatusNeedsOwner, api.StatusReady, false); code != 200 {
+		t.Fatalf("reporter moving release ticket needs_owner to ready: %d %s", code, raw)
+	}
+	if code, raw := move(e.alice, wi, api.StatusReady, api.StatusNeedsOwner, false); code != 200 {
+		t.Fatalf("release ticket ready to needs_owner: %d %s", code, raw)
+	}
+	if _, err := e.db.Exec(`UPDATE work_items SET status=?1 WHERE id=?2`, api.StatusParked, wi); err != nil {
+		t.Fatal(err)
+	}
+	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+wi+"/resume-parked", e.alice, map[string]any{"to": api.StatusReady}, nil); code != 200 {
+		t.Fatalf("reporter resuming parked release ticket to ready: %d %s", code, raw)
+	}
+	if _, err := e.db.Exec(`UPDATE work_items SET status=?1 WHERE id=?2`, api.StatusParked, wi); err != nil {
+		t.Fatal(err)
+	}
+	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+wi+"/resume-parked", e.alice, map[string]any{"to": api.StatusDraft}, nil); code != 200 {
+		t.Fatalf("reporter resuming parked release ticket to draft: %d %s", code, raw)
+	}
+
+	code, raw, unbound := create(e.alice, map[string]any{"project": "alpha", "goal": "rebind to release"})
+	if code != 201 {
+		t.Fatalf("create unbound draft: %d %s", code, raw)
+	}
+	if code, raw := e.do(t, "PATCH", "/api/v1/work-items/"+unbound, e.alice, map[string]any{"bundle_name": "release"}, nil); code != 200 {
+		t.Fatalf("writer rebinding draft to release: %d %s", code, raw)
+	}
+
+	code, raw, unbound2 := create(e.alice, map[string]any{"project": "alpha", "goal": "rebind with transition"})
+	if code != 201 {
+		t.Fatalf("create second unbound draft: %d %s", code, raw)
+	}
+	if code, raw := move(e.alice, unbound2, api.StatusDraft, api.StatusNeedsOwner, false); code != 200 {
+		t.Fatalf("move second draft to needs_owner: %d %s", code, raw)
+	}
+	if code, raw := e.do(t, "PATCH", "/api/v1/work-items/"+unbound2, e.alice, map[string]any{
+		"bundle_name": "release",
+		"transition":  map[string]any{"from": api.StatusNeedsOwner, "to": api.StatusReady},
+	}, nil); code != 200 {
+		t.Fatalf("reporter binding release with transition: %d %s", code, raw)
+	}
+
+	if code, raw, _ := create(e.alice, map[string]any{
+		"project": "alpha",
+		"goal":    "known red attrs without waiver guard",
+		"attrs":   map[string]any{"known_red": map[string]any{"branch": "main", "state": "open", "waived": map[string]any{"reason": "r"}}},
+	}); code != 201 {
+		t.Fatalf("create carrying known_red.waived: %d %s", code, raw)
+	}
+
+	bundle := "demo-bundle"
+	aiWI, _, err := e.srv.WIs.CreateIdempotent(core.CreateRequest{
+		Project:    "alpha",
+		Goal:       "ai filed work item",
+		BundleName: &bundle,
+		Reporter:   e.aliceID,
+		Source:     api.SourceAI,
+		Priority:   api.PriorityNormal,
+	})
+	if err != nil {
+		t.Fatalf("create ai work item: %v", err)
+	}
+	if code, raw := move(e.alice, aiWI.ID, api.StatusDraft, api.StatusNeedsOwner, false); code != 200 {
+		t.Fatalf("ai work item to needs_owner: %d %s", code, raw)
+	}
+	code, raw = move(e.alice, aiWI.ID, api.StatusNeedsOwner, api.StatusReady, true)
+	e.wantErr(t, "reporter approving ai work item", code, raw, api.ErrAuthForbidden, "", 403)
+	code, raw = move(e.bob, aiWI.ID, api.StatusNeedsOwner, api.StatusReady, true)
+	e.wantErr(t, "writer approving ai work item", code, raw, api.ErrAuthForbidden, "", 403)
+	if code, raw := move(e.maint, aiWI.ID, api.StatusNeedsOwner, api.StatusReady, true); code != 200 {
+		t.Fatalf("maintainer approving ai work item: %d %s", code, raw)
+	}
+
+	aiWI2, _, err := e.srv.WIs.CreateIdempotent(core.CreateRequest{
+		Project:    "alpha",
+		Goal:       "ai filed work item via patch",
+		BundleName: &bundle,
+		Reporter:   e.aliceID,
+		Source:     api.SourceAI,
+		Priority:   api.PriorityNormal,
+	})
+	if err != nil {
+		t.Fatalf("create second ai work item: %v", err)
+	}
+	if code, raw := move(e.alice, aiWI2.ID, api.StatusDraft, api.StatusNeedsOwner, false); code != 200 {
+		t.Fatalf("second ai work item to needs_owner: %d %s", code, raw)
+	}
+	code, raw = e.do(t, "PATCH", "/api/v1/work-items/"+aiWI2.ID, e.alice, map[string]any{
+		"transition": map[string]any{"from": api.StatusNeedsOwner, "to": api.StatusReady, "approve": true},
+	}, nil)
+	e.wantErr(t, "reporter approving ai work item via patch", code, raw, api.ErrAuthForbidden, "", 403)
+	if code, raw := e.do(t, "PATCH", "/api/v1/work-items/"+aiWI2.ID, e.maint, map[string]any{
+		"transition": map[string]any{"from": api.StatusNeedsOwner, "to": api.StatusReady, "approve": true},
+	}, nil); code != 200 {
+		t.Fatalf("maintainer approving ai work item via patch: %d %s", code, raw)
+	}
+}
