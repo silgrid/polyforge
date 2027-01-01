@@ -763,51 +763,125 @@ test('the automation editing session prompt delegates to automation-authoring an
   assert.equal(session?.agent?.prompt, AUTOMATION_DRAFT_RULES);
 });
 
-test('the automation authoring skill examples save as valid drafts and execute cleanly in trial mode', async t => {
+function readSkillExamples(): { meta: Record<string, unknown>; script: string }[] {
   const skillPath = fileURLToPath(new URL('../../../skills/automation-authoring/SKILL.md', import.meta.url));
   const skill = readFileSync(skillPath, 'utf8');
   const jsonBlocks = [...skill.matchAll(/```json\n([\s\S]*?)```/g)].map(match => JSON.parse(match[1]!));
   const tsBlocks = [...skill.matchAll(/```ts\n([\s\S]*?)```/g)].map(match => match[1]!);
   assert.equal(jsonBlocks.length, 2);
   assert.equal(tsBlocks.length, 2);
+  return jsonBlocks.map((meta, i) => ({ meta: meta as Record<string, unknown>, script: tsBlocks[i]! }));
+}
 
-  const w = await setupWorld(t);
+test('the disk-log example from automation-authoring writes data/disk-log.json and caps history at 30', async t => {
+  const { meta, script } = readSkillExamples()[0]!;
+  const w = await setupWorld(t, { initialNow: Date.UTC(2027, 0, 1, 0, 59, 0) });
+  await w.boot();
+
+  const draftId = (await w.act({ action: 'draft' })).saved!;
+  await w.act({ action: 'draft-change', id: draftId, ...meta, script } as AutomationChange);
+  const saved = (await w.act({ action: 'draft-save', id: draftId })).saved!;
+  assert.equal(saved, meta.slug);
+
+  await w.act({ action: 'trial', id: saved });
+  await waitFor(() => w.service.detail(saved).automation?.trial?.status !== 'running');
+  const trial = w.service.detail(saved).automation!.trial!;
+  assert.equal(trial.status, 'ok', trial.reason ?? trial.outputTail);
+  assert.equal(trial.events.length, 0);
+
+  const logFile = join(w.state, 'automations', saved, 'data', 'disk-log.json');
+  const seed = Array.from({ length: 30 }, (_, i) => ({
+    at: `2026-12-${String(i + 1).padStart(2, '0')}T01:00:00.000Z`,
+    freeGiB: 100 + i,
+    totalGiB: 500,
+  }));
+  writeFileSync(logFile, `${JSON.stringify(seed, null, 2)}\n`);
+
+  await w.act({ action: 'enable', id: saved });
+  w.setNow(Date.UTC(2027, 0, 1, 1, 0, 1));
+  await w.service.tick();
+  await waitFor(() => w.service.detail(saved).runs[0]?.status === 'ok');
+
+  const history = JSON.parse(readFileSync(logFile, 'utf8')) as { at: string; freeGiB: number; totalGiB: number }[];
+  assert.equal(history.length, 30);
+  assert.equal(history[0]!.at, '2026-12-02T01:00:00.000Z');
+  assert.ok(typeof history[29]!.freeGiB === 'number' && history[29]!.totalGiB > 0);
+  assert.equal(w.events.list().length, 0);
+});
+
+test('the PR-review example verifies full gh flags, emits link data, and handles empty or failed gh', async t => {
+  const { meta, script } = readSkillExamples()[1]!;
+  const w = await setupWorld(t, { initialNow: Date.UTC(2027, 0, 1, 10, 0, 0) });
+  const modeFile = join(w.root, 'gh-mode.txt');
+  const expectedArgs = [
+    'search', 'prs', '--review-requested=@me', '--state=open',
+    '--limit', '1000', '--json', 'number,title,url,repository,author',
+  ];
   writeFileSync(join(w.binDir, 'gh'), `#!/usr/bin/env node
+import { readFileSync } from 'node:fs';
 const args = process.argv.slice(2);
-if (args[0] === 'search' && args[1] === 'prs') {
-  console.log(JSON.stringify([
-    {
-      number: 42,
-      title: 'Fix login redirect',
-      url: 'https://github.com/acme/web/pull/42',
-      repository: { nameWithOwner: 'acme/web' },
-      author: { login: 'alice' },
-    },
-  ]));
+const expected = ${JSON.stringify(expectedArgs)};
+if (JSON.stringify(args) !== JSON.stringify(expected)) {
+  console.error('unexpected gh args:', JSON.stringify(args));
+  process.exit(2);
+}
+const mode = readFileSync(${JSON.stringify(modeFile)}, 'utf8').trim();
+if (mode === 'fail') {
+  console.error('gh auth failed');
+  process.exit(1);
+}
+if (mode === 'empty') {
+  console.log('[]');
   process.exit(0);
 }
-process.exit(1);
+console.log(JSON.stringify([{
+  number: 42,
+  title: 'Fix login redirect',
+  url: 'https://github.com/acme/web/pull/42',
+  repository: { nameWithOwner: 'acme/web' },
+  author: { login: 'alice' },
+}]));
 `, { mode: 0o755 });
   await w.boot();
 
-  for (let i = 0; i < 2; i++) {
-    const meta = jsonBlocks[i] as Record<string, unknown>;
-    const script = tsBlocks[i]!;
-    const draftId = (await w.act({ action: 'draft' })).saved!;
-    await w.act({ action: 'draft-change', id: draftId, ...meta, script } as AutomationChange);
-    const saved = (await w.act({ action: 'draft-save', id: draftId })).saved!;
-    assert.equal(saved, meta.slug);
-    await w.act({ action: 'trial', id: saved });
-    await waitFor(() => w.service.detail(saved).automation?.trial?.status !== 'running');
-    const trial = w.service.detail(saved).automation!.trial!;
-    assert.equal(trial.status, 'ok', `example ${saved} failed: ${trial.reason ?? ''} ${trial.outputTail ?? ''}`);
-    if (i === 0) {
-      assert.equal(trial.events.length, 0);
-    } else {
-      assert.equal(trial.events.length, 1);
-      assert.equal(trial.events[0]!.topic, (meta.topics as string[])[0]);
-      assert.equal(trial.events[0]!.id, 'https://github.com/acme/web/pull/42');
-      assert.equal(trial.events[0]!.title, 'acme/web#42 Fix login redirect');
-    }
-  }
+  const draftId = (await w.act({ action: 'draft' })).saved!;
+  await w.act({ action: 'draft-change', id: draftId, ...meta, script } as AutomationChange);
+  const saved = (await w.act({ action: 'draft-save', id: draftId })).saved!;
+  assert.equal(saved, meta.slug);
+
+  const stateFile = join(w.state, 'automations', saved, 'data', 'last-run.json');
+  writeFileSync(modeFile, 'one');
+  await w.act({ action: 'trial', id: saved });
+  await waitFor(() => w.service.detail(saved).automation?.trial?.status !== 'running');
+  const trial = w.service.detail(saved).automation!.trial!;
+  assert.equal(trial.status, 'ok', trial.reason ?? trial.outputTail);
+  assert.equal(trial.events.length, 1);
+  assert.equal(trial.events[0]!.topic, 'github.review');
+  assert.equal(trial.events[0]!.id, 'https://github.com/acme/web/pull/42');
+  assert.equal(trial.events[0]!.title, 'acme/web#42 Fix login redirect');
+  assert.deepEqual(trial.events[0]!.data, {
+    url: 'https://github.com/acme/web/pull/42',
+    repo: 'acme/web',
+    number: 42,
+    author: 'alice',
+  });
+
+  await w.act({ action: 'enable', id: saved, existing: 'skip' });
+  writeFileSync(modeFile, 'fail');
+  w.setNow(Date.UTC(2027, 0, 1, 10, 5, 1));
+  await w.service.tick();
+  await waitFor(() => w.service.detail(saved).runs.length === 1 && w.service.detail(saved).runs[0]!.status !== 'running');
+  assert.equal(w.service.detail(saved).runs[0]!.status, 'failed');
+  assert.equal(w.events.list().length, 0);
+  assert.equal(existsSync(stateFile), false);
+
+  writeFileSync(modeFile, 'empty');
+  w.setNow(Date.UTC(2027, 0, 1, 10, 10, 1));
+  await w.service.tick();
+  await waitFor(() => w.service.detail(saved).runs.length === 2 && w.service.detail(saved).runs[0]!.status !== 'running');
+  assert.equal(w.service.detail(saved).runs[0]!.status, 'ok');
+  assert.equal(w.events.list().length, 0);
+  const progress = JSON.parse(readFileSync(stateFile, 'utf8')) as { at: string; count: number };
+  assert.equal(progress.count, 0);
+  assert.ok(progress.at);
 });
