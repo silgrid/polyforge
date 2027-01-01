@@ -1,6 +1,4 @@
-import { contextWork } from '@polyforge/execution';
-import { checkVersionTicket, milestoneAfterCutoff } from '@polyforge/host';
-const workCalls = contextWork({ versionCheck: checkVersionTicket, cutoff: milestoneAfterCutoff });
+import { stationCarrier as workCalls } from '@polyforge/execution';
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

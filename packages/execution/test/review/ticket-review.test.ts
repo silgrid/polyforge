@@ -222,15 +222,16 @@ test('步骤、任务和管家的令牌被拒', T, async t => {
   assert.deepEqual(writes(), []);
 });
 
-test('已经在跑、已结束的票和版本票不能审', T, async t => {
+test('已经在跑和已结束的票不能审，带旧 release 属性的草稿按普通票审', T, async t => {
   const { ticket, review, writes } = await world(t);
   for (const status of ['running', 'paused', 'parked', 'wrapping', 'done', 'canceled', 'failed']) {
     ticket({ status });
     assert.match((await review({ skip: '不用审' })).json.detail, new RegExp(`是 ${status}`));
   }
-  ticket({ attrs: { release: { milestone: 'v1' } } });
-  assert.match((await review({ skip: '不用审' })).json.detail, /版本工单/);
   assert.deepEqual(writes(), []);
+  ticket({ attrs: { release: { milestone: 'v1' } } });
+  const r = await review({ skip: '不用审' });
+  assert.equal(r.code, 200, r.body);
 });
 
 test('请求写不清就拒绝：没有结论、两样都给、标题会截断这一节', T, async t => {

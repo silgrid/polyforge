@@ -134,11 +134,24 @@ test('resume requires a single ticket or --host alone', async () => {
 });
 
 test('a missing or unknown sub-command is told what there is', async () => {
-  const run = 'run: expected show|evidence|check|decide|sync|publish|merge|stop|wrap|landings|known-red|release-object (see `pf help run`)';
-  const file = 'create|edit|comment|show|jira|dep|review|analysis|followup|note|release';
-  for (const [args, said] of [[['run'], run], [['run', 'bogus'], run],
-    [['file'], `file: expected ${file} (see \`pf help file\`)`], [['file', 'bogus'], `file: unknown action "bogus" (expected ${file})`]] as const) {
+  const run = 'run: expected show|evidence|check|decide|sync|publish|merge|stop|wrap|landings|known-red (see `pf help run`)';
+  const file = 'create|edit|comment|show|jira|dep|review|analysis|followup|note';
+  const removed = ['release', 'object'].join('-');
+  for (const [args, said] of [[['run'], run], [['run', 'bogus'], run], [['run', removed], run],
+    [['file'], `file: expected ${file} (see \`pf help file\`)`], [['file', 'bogus'], `file: unknown action "bogus" (expected ${file})`],
+    [['file', 'release'], `file: unknown action "release" (expected ${file})`]] as const) {
     assert.deepEqual(await runPf([...args], {}), { code: 1, stdout: '', stderr: `pf: ${said}\n` });
+  }
+  for (const args of [['file', 'create', '--after-cutoff'], ['file', 'edit', 'wi_1', '--after-cutoff']]) {
+    const r = await runPf(args, {});
+    assert.notEqual(r.code, 0, args.join(' '));
+    assert.match(r.stderr, /flag provided but not defined: -after-cutoff/);
+  }
+  for (const topic of [[], ['file'], ['file', '--full'], ['run']]) {
+    const r = await runPf(['help', ...topic], {});
+    assert.equal(r.code, 0, r.stderr);
+    assert.equal(r.stdout.includes(removed), false, topic.join(' '));
+    assert.doesNotMatch(r.stdout, /file release|--after-cutoff/);
   }
 });
 

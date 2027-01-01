@@ -81,9 +81,6 @@ func (m *WIManager) WriteAttr(idOrSlug string, req api.AttrsWriteRequest, actor,
 	}
 	set := map[string]any{req.Key: value}
 	if err := updateAttrsTx(tx, id, func(attrs map[string]any) error {
-		if err := checkKnownRedWaiver(set, attrs); err != nil {
-			return err
-		}
 		for _, p := range slices.Sorted(maps.Keys(conds)) {
 			if got := attrAt(attrs, p); !reflect.DeepEqual(got, conds[p]) {
 				gotJSON, _ := json.Marshal(got)

@@ -5,15 +5,17 @@ import { handoffs } from '@polyforge/workflow/host';
 import { project as replayRun, scriptEnd, startsStep } from '../guard/index.ts';
 import { fileEncodeCheck, EncodeCheckAt } from '../step/stepfollowup.ts';
 import { wrapsUp } from '../station/completion.ts';
-import { BatchAttr, LandingRecordAttr, KnownRedAttr, latestBatch, knownRedVerdict, type GateWorkItem } from '@polyforge/contract/host';
+import { LandingRecordAttr } from '@polyforge/contract/host';
 import { running } from './done.ts';
 import { git } from './git.ts';
 import { frozenLane } from './snapshot.ts';
 import { text } from './scope.ts';
 import type { Repo, ToolInputs, ToolOptions } from './index.ts';
 
+const KnownRedAttr = 'known_red';
+type ProjectItem = { id: string; slug?: string; attrs?: Record<string, unknown> | null };
 type Project = {
-  items: GateWorkItem[]; branch: string; repos: Repo[]; records?: Record<string, string[]>;
+  items: ProjectItem[]; branch: string; repos: Repo[]; records?: Record<string, string[]>;
 };
 export type ProjectServices = {
   project?(project: string): Promise<Project>;
@@ -65,6 +67,8 @@ async function history(repo: Repo, input: ToolInputs['/run/landings'], records: 
   });
 }
 
+const settledRed = (state: unknown) => state === 'fixed' || state === 'not_fixed';
+
 export function projectTools(options: ToolOptions) {
   function read(project: string) {
     if (!options.project || !project) throw new Error('Project required');
@@ -80,7 +84,7 @@ export function projectTools(options: ToolOptions) {
     const { branch, items } = await read(project);
     const active = items.flatMap(it => {
       const record = it.attrs?.[KnownRedAttr] as Record<string, unknown> | undefined;
-      return record?.branch === branch && ['open', 'waived'].includes(String(record.state)) ? [{ wi: it.id, ...record }] : [];
+      return record?.branch === branch && !settledRed(record.state) ? [{ wi: it.id, ...record }] : [];
     });
     if (action === 'list') return active;
     const ticket = items.find(it => it.id === data?.wi || (it.slug && it.slug === data?.wi));
@@ -99,18 +103,11 @@ export function projectTools(options: ToolOptions) {
     } else {
       if (action !== 'close' || old?.branch !== branch || !['fixed', 'not_fixed'].includes(String(data.state)) || !data.batch) throw new Error('Invalid known red settlement');
       if (old.state === data.state) return active;
-      if (!['open', 'waived'].includes(String(old.state))) throw new Error('Already settled');
+      if (settledRed(old.state)) throw new Error('Already settled');
       next = { ...old, state: data.state, settled: { state: data.state, at: now, batch: data.batch } };
     }
     await options.attrs(ticket.id, { [KnownRedAttr]: next }, { [KnownRedAttr]: old ?? null });
     return [{ wi: ticket.id, ...next }];
-  }
-  async function releaseObject({ project }: ToolInputs['/run/release-object']) {
-    const { items, branch } = await read(project);
-    const batch = latestBatch(items, branch);
-    const latest = items.find(it => it.id === batch.batch)?.attrs?.[BatchAttr] as Record<string, unknown> | undefined;
-    const reds = knownRedVerdict(items, branch, Date.now());
-    return { ...batch, branch, new_red: latest?.new_red, reds, ok: batch.ok && reds.ok };
   }
   async function register(wi: string, unwritten = '') {
     const run = options.guard.get(wi);
@@ -136,20 +133,6 @@ export function projectTools(options: ToolOptions) {
     const report = JSON.parse(text(dir, 'wrap/wrap.json') || '{}');
     const patch: Record<string, unknown> = {};
     const lane = frozenLane(run.lane);
-    const record = report[BatchAttr];
-    if (record) {
-      if (record.result === 'green') {
-        const pins = Object.entries(record.main ?? {});
-        if (!pins.length) throw new Error('Missing green batch commits');
-        for (const [name, sha] of pins) {
-          const repo = lane.repos.find(r => r.name === name);
-          if (!repo || typeof sha !== 'string' || !/^[a-f0-9]{40}$/.test(sha)) throw new Error(`Invalid green batch commit: ${name}`);
-          if (!options.forge) throw new Error('Forge unavailable');
-          await options.forge.mark(repo, sha);
-        }
-      }
-      patch[BatchAttr] = record;
-    }
     const changes = options.guard.ledger(wi).map(e => e.change);
     const merged = changes.findLast(c => c.kind === 'tool.done' && c.tool === 'merge' && c.result);
     if (merged?.kind === 'tool.done') {
@@ -194,6 +177,6 @@ export function projectTools(options: ToolOptions) {
     await options.attrs(wi, { ...patch, wrap_report: result });
     return result;
   }
-  return { register, paths: { '/run/landings': landings, '/run/known-red': knownRed, '/run/release-object': releaseObject,
+  return { register, paths: { '/run/landings': landings, '/run/known-red': knownRed,
     '/run/wrap': ({ wi }: ToolInputs['/run/wrap']) => register(wi) } };
 }
