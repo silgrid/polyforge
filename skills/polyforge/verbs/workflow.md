@@ -28,11 +28,14 @@ once with the run's id (`run_3`, counted across the host) and its directory,
 wait or poll. A run has a session of its own that decides the next step. Its steps have fixed addresses from the start and
 write to each other: one whose turn has not come is woken by the letter and may answer, not hand off.
 
-- **Who may start one**: a session the user opened, a session started by an agent's timer, or the user on the page. A terminal or script,
-  a session that was started by another one, a step, a ticket butler and the session that runs a run may not.
+- **Who may start one**: a session the user opened, a session started by an agent's timer, an event
+  listener turn with 「允许直接派发」 enabled, or the user on the page. A terminal or script, a
+  session that was started by another one, an event listener turn with 「允许直接派发」 off (or a
+  harness-started turn after an event turn ends), a step, a ticket butler and the session that runs
+  a run may not.
 - **What it is asked**: `--text` stands in the opening of the session that runs it and of every step.
 - **Whose settings**: `--project <name>` or `<AIHub>/<name>` when the workspace has several; `--param` wins over them.
-- **What needs a ticket**: a `tool:` step, `branch`, a `hub` with verbs, and `plan-fast`,
+- **What needs a ticket**: an unregistered `tool:` step, `branch`, a `hub` with verbs, and `plan-fast`,
   `plan-light` or `plan-full` evidence. `start` names every such field at once and creates
   nothing; use `pf submit`. Other evidence is recorded with `pf step run --label <label> -- <command>`.
   `exclusive` means one run of that lane at a time in a workspace.
@@ -84,8 +87,7 @@ you can switch back to official at any time), or duplicated under a new name,
 and only `lane-authoring` / the 工作流 page writes the custom lane. Validate after
 editing; review decisions and evidence requirements separately with the user.
 New, duplicated or renamed custom lanes cannot take a built-in's name; editing a
-built-in keeps its name, cannot be deleted, and must preserve `acceptance: none`
-if the built-in declares it. An existing custom lane with a built-in's name acts
+built-in keeps its name and cannot be deleted. An existing custom lane with a built-in's name acts
 as its local version, and a host upgrade notices when the official version
 changed without overwriting local edits.
 Saving and validating refuse a key the header or a step does not have, and a

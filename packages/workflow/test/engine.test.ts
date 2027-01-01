@@ -124,6 +124,7 @@ test('a run without repositories need not say so', async t => {
   await e.die();
 });
 
+
 test('a run resolves command cwd and display label through caller hooks', async t => {
   const on = stage(t);
   const e = engine(on, {
@@ -134,8 +135,10 @@ test('a run resolves command cwd and display label through caller hooks', async 
     },
     label: run => `${run.wi}-custom`,
   });
+  const butler = { kind: 'butler' } as const;
   await e.guard.open(id, { project, header }, {});
   await e.dispatch('write');
+
   await assert.rejects(
     e.call({ kind: 'step', wi: id, session: 's1' }, '/step/run', { phase: 'begin', argv: ['wc'], repo: 'none' }),
     /Unknown target: none/,
@@ -144,6 +147,10 @@ test('a run resolves command cwd and display label through caller hooks', async 
   assert.equal(placed.cwd, join(on.dir, 'docs'));
   assert.equal(e.guard.slots.gate.snapshot().held[0]?.who, `${id}-custom write`);
   await e.call({ kind: 'step', wi: id, session: 's1' }, '/step/run', { phase: 'end', id: placed.id, exit: 0 });
+  await e.counts(1);
+  await e.handoff('write', 'done', 'Written.');
+  await e.call(butler, '/run/check', { wi: id, step: 'write' });
+  await assert.rejects(e.decide('done', 'try'), /wc 没通过（退出码 1/);
   await e.die();
 });
 

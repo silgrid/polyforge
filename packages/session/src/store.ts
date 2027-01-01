@@ -43,6 +43,7 @@ export type Session = {
   agent?: { id: string; name: string; project?: string; prompt: string; models?: AgentModel[] };
   startedBy?: string;
   timer?: string;
+  event?: string;
   handedTo?: string;
   taking?: string;
   continues?: string;
@@ -68,7 +69,7 @@ const keptAccess = (access: Access | undefined) => access === undefined || sameA
 
 export type SessionInitialOptions = Pick<Session, 'requested' | 'access'>;
 export type SessionStartOptions = SessionInitialOptions
-  & Pick<Session, 'public' | 'agent' | 'startedBy' | 'timer' | 'taking' | 'carried' | 'tryout'>;
+  & Pick<Session, 'public' | 'agent' | 'startedBy' | 'timer' | 'event' | 'taking' | 'carried' | 'tryout'>;
 export type ToolProjection = { type: 'tool'; toolKey: string; toolName: string; args?: ToolArgs; agent?: SubagentRun } & (
   | { ended?: undefined }
   | { ended: true; isError?: boolean; output?: string; diff?: ToolDiff; worktree?: SubagentWorktree; images?: (StoredImage | OmittedImage)[] }
@@ -250,8 +251,8 @@ export class SessionStore {
         else delete value.usageStats;
       }
       for (const key of ['doing', 'asked']) if (typeof value[key] !== 'string') delete value[key];
-      if (value.turnWord !== undefined && value.turnWord !== 'own' && value.turnWord !== 'mate') delete value.turnWord;
-      if (value.timer !== undefined && !validId(value.timer)) delete value.timer;
+      if (value.turnWord !== undefined && !['own', 'mate', 'event'].includes(String(value.turnWord))) delete value.turnWord;
+      for (const key of ['timer', 'event'] as const) if (value[key] !== undefined && !validId(value[key])) delete value[key];
       if (value.title !== undefined && !validTitle(value.title)) delete value.title;
       if (value.archived !== undefined && value.archived !== true) delete value.archived;
       if (value.public !== undefined && value.public !== 'host' && typeof value.public !== 'boolean') delete value.public;
@@ -291,11 +292,9 @@ export class SessionStore {
     if (shared !== undefined) session.public = shared;
     if (requested) session.requested = { ...requested, ...(requested.model ? { model: { ...requested.model } } : {}) };
     if (access) session.access = access;
-    if (options?.agent) session.agent = options.agent;
-    if (options?.startedBy) session.startedBy = options.startedBy;
-    if (options?.timer) session.timer = options.timer;
-    if (options?.taking) session.taking = options.taking;
-    if (options?.carried) session.carried = options.carried;
+    for (const key of ['agent', 'startedBy', 'timer', 'event', 'taking', 'carried'] as const) {
+      if (options?.[key] !== undefined) Object.assign(session, { [key]: options[key] });
+    }
     if (options?.tryout) session.tryout = { ...options.tryout };
     const staging = mkdtempSync(join(this.root, '.new-'));
     const stateDir = join(staging, 'runtime');

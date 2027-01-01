@@ -7,6 +7,7 @@ export { createHarnessInstructions, maxInstructionsRequestBytes } from './src/ha
 export { agentDraftRoot, editsDraft } from './src/agent-drafts.ts';
 export { isInternalSession, isTryout, tryoutAgentId } from './src/internal-session.ts';
 export { createAgents, liaisonAgent, maxAgentRequestBytes } from './src/agents.ts';
+export { hereAgents, hereSkills } from './src/here.ts';
 export { createSessionDefaults } from './src/session-defaults.ts';
 export { createSubagentSettings, claudeSettings } from './src/subagent-settings.ts';
 export { claudeTranscript } from './src/adapters/claude-fork.ts';
@@ -71,11 +72,12 @@ export { createVersions, checkedText, linesBetween, type Versions } from './src/
 export { createDraftChats } from './src/draft-chat.ts';
 export { born, draftNamed, namesIn, parseObject, textIn, unreadable } from './src/draft-files.ts';
 export { checkedSlug } from './src/skill-drafts.ts';
-export { latestDue, nextTimerAt, timerIntervals, validZone, zonedTime, type TimerSchedule } from './src/timer-times.ts';
+export { latestDue, nextTimerAt, parseClock, parseWeekdays, timerIntervals, validZone, zonedTime, type TimerSchedule } from './src/timer-times.ts';
 export { readTypes, typesNameDefault, compileClaudeAgents, publishClaudeAgents, typesSnapshot, writeType } from './src/subagent-types.ts';
 export { claudeSubagentsFile, isClaudeModelId, isClaudeSubagentLimit, CLAUDE_SUBAGENT_LIMIT } from './src/adapters/claude-subagents.ts';
 export { subagentSettingsFile, isSubagentLimit, SUBAGENT_LIMIT } from './src/pi-extensions/subagents/settings.ts';
 export { stopPiBackground, piBackgroundOutput, piBackgroundTranscript } from './src/pi-background.ts';
+export type { AgentListenersOptions, EventDeliveryStore, EventPendingDelivery, ListenerFailureNotice, RetryDeliveryOutcome } from './src/agent-listeners.ts';
 export { sessions, type Sessions } from './src/service/index.ts';
 export { askSession, type AskInput } from './src/service/ask.ts';
 export { cleanupDispatch } from './src/service/turns.ts';

@@ -32,13 +32,12 @@ deploying a version → use the project's own release workflow if it has one, el
      veto or re-route. Apply the filing skill's `Size and risk` section first:
      when the project carries lanes of its own or you cannot tell which lane
      fits, compare them there and recommend one. Never choose a lane whose step table carries no step for the acceptance criteria.
-     Shipped lanes: `develop` — **the default** for
+     Shipped lane: `develop` — **the default** for
      development work (build → review → sync → verify → publish → merge: one build session
      plans against the ticket's `## Acceptance`, writes each unit's test red before
      its implementation and sends finished units to review; review blocks only on its five classes;
-     a ticket without `## Acceptance` stops at build for the owner's list); `integrate`
-     and `release` are in the lane table (`verbs/file.md`), and `epic` is bound
-     only after the owner confirms splitting the work into children.
+     a ticket without `## Acceptance` stops at build for the owner's list). Custom lanes on this host
+     appear in `pf workflow list`, and splitting work into sub-tickets follows `verbs/file.md`.
      Every delivery lane can merge unattended, so
      work of these kinds, which must never merge unattended, is filed `develop`
      with the content line `confirm_plan: true` (build stops for the owner after
@@ -96,8 +95,8 @@ deploying a version → use the project's own release workflow if it has one, el
    dependencies in `--after` (full shape: `verbs/file.md`); the deepening
    results from step 2 land in `--content`.
 4. Talk the ticket through with the owner and have its
-   plan reviewed (`skills/ticket-talk/SKILL.md`): the agent 审方案
-   (`plan-review`), else your own read-only sub-agent, looks for holes, and `pf file review <id>` records the conclusion
+   plan reviewed (`skills/ticket-talk/SKILL.md`): a plan-review agent on rule 7's
+   list, else your own read-only sub-agent, looks for holes, and `pf file review <id>` records the conclusion
    (`verbs/submit.md` owns its checks and the `## 分析` format). The ticket then
    waits in `needs_owner` until the owner says 「可以跑」.
 5. `pf submit <id>` (`verbs/submit.md`) — run its placement precheck first:
@@ -126,8 +125,8 @@ The one way the hands-on work happens in the session is the owner's own
 choice: 「不走工作流」, 「你直接改」, 「在会话里做这张票」. It skips the workflow, never the
 ticket: skip the routing action above and follow `verbs/submit.md`, "Working a
 ticket in this session" — ticket, `pf submit <id> --session`, the work, `pf wrap
-<id>`. Once it is claimed, its units may go to 写代码 agents (`coder`). Without the
-owner's words and that claim the rule above stands, and no `coder` is started, also
+<id>`. Once it is claimed, its units may go to an agent that writes project code. Without the
+owner's words and that claim the rule above stands, and no such agent is started, also
 when the owner names it.
 
 The other exceptions are delivery mechanics, not execution: merging a

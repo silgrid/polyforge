@@ -44,7 +44,11 @@ test('event sendId and from address round-trip cleanly', () => {
   assert.equal(isEventSendId(sendId), true);
   assert.equal(isEventSendId('timer:t1:123'), false);
   assert.deepEqual(parseEventSendId(sendId), { listenerId: 'lst_abc', eventId: 'evt_123' });
+  const numbered = eventSendId('evt_123', 'lst_abc', '1-2');
+  assert.equal(numbered, 'event:lst_abc:evt_123:1-2');
+  assert.deepEqual(parseEventSendId(numbered), { listenerId: 'lst_abc', eventId: 'evt_123', attempt: '1-2' });
   assert.equal(parseEventSendId('event:bad'), undefined);
   assert.equal(parseEventSendId('event::evt_1'), undefined);
+  assert.equal(parseEventSendId('event:lst_abc:evt_123:'), undefined);
   assert.equal(eventFromAddress('github.review'), 'event:github.review');
 });

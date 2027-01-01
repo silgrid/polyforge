@@ -9,16 +9,16 @@ import { createDirectory, createMailbox, type Project } from '@polyforge/messagi
 import { createAgentIndex, createDrafts, createHandBack, createLiaison, createOverviews, createPostOffice, createProgress, type Liaison, type SessionNow } from '@polyforge/messaging/host';
 import {
   agentStartMeta, askSession, isInternalSession, isTryout, liaisonAgent, sessions, useRefusal,
-  type Harness, type Session, type SessionOptions, type Sessions, type TurnLimits,
+  type Harness, type ListenerFailureNotice, type Session, type SessionOptions, type Sessions, type TurnLimits,
 } from '@polyforge/session/host';
-import type { HarnessUse } from '@polyforge/contract';
+import { OwnerLocalAddress, type HarnessUse } from '@polyforge/contract';
 import { defaultMaxConcurrentJobs } from '@polyforge/settings';
 import { errorText, failure, PfError } from '@polyforge/kernel';
 import type { workflowRuns } from '@polyforge/workflow/host';
 import { bindEventSources } from './events.ts';
 
 export type AutomationRunMeta = { automationId?: string; trial: boolean };
-export type RunsCell = MailCell & Omit<ReturnType<typeof workflowRuns>, keyof MailCell>;
+export type RunsCell = MailCell & Pick<Connected, 'quotaOf'> & Omit<ReturnType<typeof workflowRuns>, keyof MailCell>;
 
 function createStationEvents(state: string, bus: ReturnType<typeof createBus>, log: (line: string) => void) {
   let resolver: ((runId: string) => AutomationRunMeta | undefined) | undefined;
@@ -35,14 +35,61 @@ function createStationEvents(state: string, bus: ReturnType<typeof createBus>, l
   };
 }
 
-function createStationAutomation({ options, service, mailbox, bus, log }: {
+function recordDeliveryFailureNotice(
+  mailbox: ReturnType<typeof createMailbox>,
+  log: (line: string) => void,
+  { event, listener, agentId, agentName, error, round }: ListenerFailureNotice,
+): void {
+  const box = OwnerLocalAddress;
+  const reason = `topic ${event.topic}（${event.title}）：${error}`;
+  void mailbox.ingest({
+    id: `event-delivery:${event.eventId}:${listener.id}:${round}`,
+    from: box,
+    to: box,
+    toName: agentName ?? agentId,
+    text: reason,
+    reason,
+    at: new Date().toISOString(),
+    read: false,
+    status: 'delivered',
+    source: 'system',
+    notice: true,
+  }).catch(err => log(errorText(err)));
+}
+
+function stationListenerOptions(
+  options: SessionOptions,
+  events: EventStore,
+  mailbox: () => ReturnType<typeof createMailbox>,
+  log: (line: string) => void,
+) {
+  return {
+    events: options.listeners?.events ?? events,
+    onDeliveryFailed: (notice: ListenerFailureNotice) => recordDeliveryFailureNotice(mailbox(), log, notice),
+    options: options.listeners?.options,
+  };
+}
+
+function autoName({ firstMessage, agent }: Session, limit: number): string {
+  const words = (firstMessage ?? agent?.name ?? '').replace(/\s+/gu, ' ').trim();
+  return Array.from(words).slice(0, limit).join('');
+}
+
+function calledBy(session: Session): { name?: string; auto?: string } {
+  const { title, agent } = session;
+  if (agent?.id === liaisonAgent) return { name: agent.name };
+  const auto = autoName(session, 40);
+  return { ...(title && { name: title }), ...(auto && { auto }) };
+}
+
+function createStationAutomation({ options, stationEvents, service, mailbox, bus, log }: {
   options: SessionOptions;
+  stationEvents: ReturnType<typeof createStationEvents>;
   service: Sessions;
   mailbox: ReturnType<typeof createMailbox>;
   bus: ReturnType<typeof createBus>;
   log: (line: string) => void;
 }) {
-  const stationEvents = createStationEvents(options.state, bus, log);
   const automations: Automations = createAutomations({
     state: options.state,
     events: stationEvents.events,
@@ -50,8 +97,8 @@ function createStationAutomation({ options, service, mailbox, bus, log }: {
     notify(notice) {
       void mailbox.ingest({
         id: `automation-failed:${notice.automationId}:${notice.at}`,
-        from: 'user:owner@localhost',
-        to: 'user:owner@localhost',
+        from: OwnerLocalAddress,
+        to: OwnerLocalAddress,
         text: notice.reason,
         reason: notice.reason,
         slug: notice.name,
@@ -113,16 +160,6 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
       return known.get(cwd)!;
     };
   }
-  function autoName({ firstMessage, agent }: Session, limit: number): string {
-    const words = (firstMessage ?? agent?.name ?? '').replace(/\s+/gu, ' ').trim();
-    return Array.from(words).slice(0, limit).join('');
-  }
-  function calledBy(session: Session): { name?: string; auto?: string } {
-    const { title, agent } = session;
-    if (agent?.id === liaisonAgent) return { name: agent.name };
-    const auto = autoName(session, 40);
-    return { ...(title && { name: title }), ...(auto && { auto }) };
-  }
   function sessionNamed(id: string): { name?: string; gone?: true; startedBy?: string; public?: boolean } | undefined {
     const session = service.store.sessions.get(id);
     if (!session) return undefined;
@@ -131,6 +168,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
       ...(session.startedBy && { startedBy: session.startedBy }), public: service.publicSessions()(session) };
   }
   const formal = formalAnswers({ cellFor, mailbox: () => mailbox });
+  const stationEvents = createStationEvents(options.state, bus, log);
   const {
     cells, stepOf, viewOf, runForWi, stayRound, recheckTicket, recheckForSession,
     takeNextForDispatch, formalTurn, refusedTurn, rules,
@@ -138,6 +176,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     hubs, runs: () => runs, service: () => service, mailbox: () => mailbox, waitsFor, workspaceState, protocolOf, log,
     moved: (hub, wi) => bus.publish(topics.run(hub, wi), 'member.changed', { wi }) });
   const service: Sessions = sessions({ ...options, limits: sessionLimits,
+    listeners: stationListenerOptions(options, stationEvents.events, () => mailbox, log),
     lettersWait: id => mailbox.awaits(`session:${id}`),
     wordOf: (id, letter) => mailbox.wordOf(id, letter),
     onChange() { options.onChange?.(); office.sessionsChanged(); },
@@ -351,7 +390,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     return handBack.stop(id, async () => service.hosts.get(id)?.stopFor('停下'));
   }
   return { catchUp, handBackAll, leaveGoOn, stopAgent, stopStarted, waitsFor, formalTurn, refusedTurn, recheckTicket(profile: string, wi: string) { const connection = cells().get(profile); if (connection) recheckTicket(profile, connection, wi); },
-    bus, ...createStationAutomation({ options, service, mailbox, bus, log }), sessions: service, slots, mailbox, directory, office, progress, rounds, liaison, drafts, sessionNamed, ticketSlug, projectsOf, stepOf, workspaceProjects, hub, hubs, cells, runs: startedRuns, useRuns(cell: RunsCell | undefined) { runs = cell; }, sources, reconcile, log,
+    bus, ...createStationAutomation({ options, stationEvents, service, mailbox, bus, log }), sessions: service, slots, mailbox, directory, office, progress, rounds, liaison, drafts, sessionNamed, ticketSlug, projectsOf, stepOf, workspaceProjects, hub, hubs, cells, runs: startedRuns, useRuns(cell: RunsCell | undefined) { runs = cell; }, sources, reconcile, log,
     bindExecutionCell(profile: string, cell: FormalCell) { formalCells.set(profile, cell); },
     unbindExecutionCell(profile: string) { formalCells.delete(profile); },
     answerQuestion(profile: string, id: string, text: string): Promise<unknown> { return answerQuestion(this, profile, id, text); },

@@ -6,13 +6,12 @@ import {
   type AutomationSchedule,
 } from '@polyforge/contract';
 import { failure } from '@polyforge/kernel';
-import { latestDue, nextTimerAt, timerIntervals, validZone, zonedTime } from '@polyforge/session/host';
+import { latestDue, nextTimerAt, parseClock, parseWeekdays, timerIntervals, validZone, zonedTime } from '@polyforge/session/host';
 
 export const FIRE_WINDOW_MS = 60_000;
 export const CONTINUOUS_BACKOFF_BASE_MS = 10_000;
 export const CONTINUOUS_BACKOFF_MAX_MS = 600_000;
 
-const clockPattern = /^([01]\d|2[0-3]):[0-5]\d$/;
 const oncePattern = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})$/;
 
 export type ScheduleEvaluation =
@@ -51,15 +50,9 @@ export function parseSchedule(raw: unknown): AutomationSchedule {
     }
     return { kind: 'repeat', everyMinutes: data.everyMinutes as AutomationMinuteInterval };
   }
-  if (typeof data.at !== 'string' || !clockPattern.test(data.at)) throw failure(400, '时间要写成 HH:MM，比如 09:00。');
+  const at = parseClock(data.at);
   if (typeof data.zone !== 'string' || !validZone(data.zone)) throw failure(400, '时区名不对。');
-  let days: number[] | undefined;
-  if (data.days !== undefined) {
-    if (!Array.isArray(data.days) || !data.days.length) throw failure(400, '星期至少选一天。');
-    const nums = data.days.map(d => (typeof d === 'number' && Number.isInteger(d) && d >= 1 && d <= 7 ? d : 0));
-    if (nums.includes(0) || new Set(nums).size !== nums.length) throw failure(400, '星期只能选 1 到 7，且不能重复。');
-    days = nums.sort((a, b) => a - b);
-  }
+  const days = parseWeekdays(data.days);
   let everyHours: AutomationHourInterval | undefined;
   if (data.everyHours !== undefined) {
     if (typeof data.everyHours !== 'number' || !(timerIntervals as readonly number[]).includes(data.everyHours)) {
@@ -68,7 +61,7 @@ export function parseSchedule(raw: unknown): AutomationSchedule {
     everyHours = data.everyHours as AutomationHourInterval;
   }
   if (days && everyHours !== undefined) throw failure(400, '星期和小时间隔不能同时设。');
-  return { kind: 'repeat', at: data.at, zone: data.zone, ...(everyHours !== undefined && { everyHours }), ...(days && { days }) };
+  return { kind: 'repeat', at, zone: data.zone, ...(everyHours !== undefined && { everyHours }), ...(days && { days }) };
 }
 
 export function nextAutomationAt(schedule: AutomationSchedule, after: number): number | undefined {

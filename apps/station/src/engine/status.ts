@@ -3,11 +3,13 @@ import { RunsScope, socket } from '@polyforge/contract';
 import { bindSocket, answerError, answerJSON, ERROR_CODES, cli, marshal, type Route, type RouteHandler } from '@polyforge/contract/host';
 import { version, contractRange } from '@polyforge/host';
 import { durationText } from '@polyforge/kernel';
-import { customWorkflowsDir, holdsHost, type Run } from '@polyforge/workflow/host';
+import { customWorkflowsDir, holdsHost, type Guard, type Run } from '@polyforge/workflow/host';
 import { faceStatus, reloadStatusSnapshot, type HubRegistry, type HubEngine } from '@polyforge/hub/host';
 import type { HarnessCell } from './host.ts';
 import type { Connection } from '@polyforge/execution';
 import type { Slots } from '@polyforge/execution';
+import type { StationServices } from '../services.ts';
+import { hostHereRoute } from './here.ts';
 
 function supervisionStatus(c: HubEngine): cli.SupervisionStatus {
   return {
@@ -63,8 +65,10 @@ export interface HostView {
   slots: Slots;
   connection(c: unknown): Connection;
   runs(): Run[];
+  runsGuard?(): Pick<Guard, 'holdsHost'> | undefined;
   taskSlots: { max(): number; running(): number };
   harnesses: HarnessProvider;
+  services: StationServices;
 }
 
 export async function hostStatus(h: HostView, withHarnesses: boolean): Promise<cli.StatusResponse> {
@@ -112,8 +116,14 @@ export function statusRoute(h: HostView): RouteHandler {
 }
 
 function busyHubs(h: HostView) {
-  return [...h.registry.serving().map(c => ({ hub: c.profile, runs: h.connection(c).guard.list() })), { hub: RunsScope.hub, runs: h.runs() }]
-    .filter(({ runs }) => runs.some(holdsHost)).map(({ hub }) => hub);
+  const runsGuard = h.runsGuard?.();
+  return [
+    ...h.registry.serving().map(c => {
+      const guard = h.connection(c).guard;
+      return { hub: c.profile, busy: guard.list().some(run => guard.holdsHost(run)) };
+    }),
+    { hub: RunsScope.hub, busy: h.runs().some(run => runsGuard ? runsGuard.holdsHost(run) : holdsHost(run)) },
+  ].filter(({ busy }) => busy).map(({ hub }) => hub);
 }
 
 function hostPauseRoute(paused: boolean): (h: HostView) => RouteHandler {
@@ -147,6 +157,7 @@ function exclusiveRoute(h: HostView): RouteHandler {
 
 export const ENGINE_ROUTES: readonly Route<HostView>[] = Object.freeze([
   bindSocket<HostView>(socket.getStatus, 'host', statusRoute),
+  bindSocket<HostView>(socket.getHostHere, 'host', hostHereRoute),
   bindSocket<HostView>(socket.postOpsPause, 'host', hostPauseRoute(true)),
   bindSocket<HostView>(socket.postOpsResume, 'host', hostPauseRoute(false)),
   bindSocket<HostView>(socket.postOpsExclusive, 'host', exclusiveRoute),

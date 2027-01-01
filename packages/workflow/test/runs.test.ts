@@ -78,7 +78,7 @@ function engine(on: ReturnType<typeof stage>) {
   };
   const by = {
     dispatch: (wi: string, step: string, more: object = {}) => it.call(butler(wi), '/agent/start', { wi, role: 'step', step, ...more }),
-    decide: (wi: string, action: 'rework' | 'done' | 'park' | 'fail', why: string, more: object = {}) =>
+    decide: (wi: string, action: 'next' | 'rework' | 'done' | 'park' | 'fail', why: string, more: object = {}) =>
       it.call(butler(wi), '/run/decide', { wi, action, why, expect: it.guard.get(wi), ...more }),
     handoff: (wi: string, step: string, status: 'done' | 'ask', body: string) => it.call(worker(wi, step), '/step/handoff', { status, body }),
     async words(wi: string, exit: number) {
@@ -384,5 +384,66 @@ test('guard.placeOf returns boundTo for standalone runs without listing all runs
   assert.deepEqual(e.it.guard.placeOf(bound.id), { project: 'runs', open: true, boundTo: 'team/ops' });
   assert.deepEqual(e.it.guard.placeOf(unbound.id), { project: 'runs', open: true });
   assert.equal(e.it.guard.placeOf('run_missing'), undefined);
+  e.die();
+});
+
+test('a run reports frozen workflow name, version and step rank across preparing, progress, rework and mid-run workflow edits', async t => {
+  const on = stage(t);
+  const lanes = workflow({ factory: on.factory, custom: on.custom }).lanes;
+  const copy = await lanes.openCopy({ kind: 'new', name: 'daily', summary: '日报' });
+  await lanes.writeCopy(copy.id, { path: 'LANE.md', content: `---\nlane: daily\nformat: 1\nsummary: 日报\nsteps:\n  - {id: collect, run: session, brief: steps/collect.md}\n  - {id: draft, run: session, brief: steps/draft.md}\n  - {id: check, run: session, brief: steps/check.md, back: [collect]}\n---\n写日报。\n` });
+  for (const step of ['collect', 'draft', 'check']) await lanes.writeCopy(copy.id, { path: `steps/${step}.md`, content: `${step}\n` });
+  const v1 = await lanes.saveCopy(copy.id);
+
+  const e = await up(on);
+  const started = await begin(e, on, { name: 'daily' });
+  assert.deepEqual([started.workflow, started.workflowVersion, started.step, started.stepIndex, started.stepCount],
+    ['daily', v1.versionLabel, undefined, undefined, 3]);
+
+  const edit = await lanes.openCopy({ kind: 'edit', name: 'daily', source: 'daily' });
+  await lanes.writeCopy(edit.id, { path: 'LANE.md', content: `---\nlane: daily-renamed\nformat: 1\nsummary: 改名后的日报\nsteps:\n  - {id: only, run: session, brief: steps/only.md}\n---\n只有一步。\n` });
+  await lanes.writeCopy(edit.id, { path: 'steps/only.md', content: 'only\n' });
+  const v2 = await lanes.saveCopy(edit.id);
+  assert.notEqual(v2.versionLabel, v1.versionLabel);
+
+  await e.turn('run.opened', () => e.dispatch(started.id, 'collect'));
+  const atFirst = e.it.find(started.id);
+  assert.deepEqual([atFirst.workflow, atFirst.workflowVersion, atFirst.step, atFirst.stepIndex, atFirst.stepCount],
+    ['daily', v1.versionLabel, 'collect', 1, 3]);
+
+  await e.handoff(started.id, 'collect', 'done', 'ok');
+  await e.turn('step.handed_off', async () => {
+    await e.decide(started.id, 'next', 'skip draft', { target: 'check' });
+    await e.dispatch(started.id, 'check');
+  });
+  const atThird = e.it.find(started.id);
+  assert.deepEqual([atThird.workflow, atThird.workflowVersion, atThird.step, atThird.stepIndex, atThird.stepCount],
+    ['daily', v1.versionLabel, 'check', 3, 3]);
+
+  await e.handoff(started.id, 'check', 'done', 'redo');
+  await e.turn('step.handed_off', () => e.decide(started.id, 'rework', 'need more', { target: 'collect' }));
+  const rewound = e.it.find(started.id);
+  assert.deepEqual([rewound.workflow, rewound.workflowVersion, rewound.step, rewound.stepIndex, rewound.stepCount],
+    ['daily', v1.versionLabel, 'collect', 1, 3]);
+  e.die();
+});
+
+test('open skips ended runs and reads each open ledger once per refresh', async t => {
+  const on = stage(t), e = await up(on);
+  const [ended, live] = [await begin(e, on), await begin(e, on)];
+  await e.turn('run.opened', () => e.decide(ended.id, 'fail', '不写了'));
+  await until(() => !e.it.rows.has(ended.id));
+  const reads: string[] = [];
+  const raw = e.it.guard.ledger.bind(e.it.guard);
+  e.it.guard.ledger = (id: string) => {
+    reads.push(id);
+    return raw(id);
+  };
+  const active = e.it.open();
+  assert.deepEqual(active.map(row => row.id), [live.id]);
+  assert.deepEqual(reads, [live.id]);
+  reads.length = 0;
+  assert.deepEqual(e.it.list().map(row => row.id).sort(), [ended.id, live.id].sort());
+  assert.deepEqual(reads.sort(), [ended.id, live.id].sort());
   e.die();
 });

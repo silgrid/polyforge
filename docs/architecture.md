@@ -297,9 +297,9 @@ Each turn that `packages/session/src/host.ts` opens or ends writes two
 append-only JSONL lines (`0600`) to `turns/<YYYY-MM>.jsonl` (UTC) in the host
 state directory (`packages/session/src/turn-record.ts`): a start line carrying
 identifiers only (turn token, timestamp, session, harness, opener — `user`,
-`letter`, `workflow`, `timer` or `own` — and any agent, project, parent
-session, letter, timer, step, butler or workflow id — no directories, display
-names or text) and an end line carrying the turn's settle
+`letter`, `workflow`, `timer`, `event` or `own` — and any agent, project, parent
+session, letter, timer, listener, step, butler or workflow id — no directories,
+display names or text) and an end line carrying the turn's settle
 timestamp, outcome (`done`, `failed`, `stopped`, `closed`), classified failure
 reason (when failed, without raw error text), model and four-part token delta
 (`input`, `output`, `cacheRead`, `cacheWrite`). Per-turn usage is the
@@ -313,7 +313,9 @@ it to the page, waits for the turn's `usageReadyMark` promise before writing
 its end line, keeps the original settle timestamp as `at`, and flushes a
 session's end lines in turn-start order. The dashboard reads
 `turns/<YYYY-MM>.jsonl` on demand (`packages/session/src/dashboard/`) for agent
-runs, timelines, timers and token usage, caching parsed months by file size and
+runs, timelines, timers, event triggers (modeled with their own `event` node
+kind in local links while AIHub reporting continues sending `starter: 'timer'`
+for older servers) and token usage, caching parsed months by file size and
 mtime.
 
 Ticket-to-session attribution for manually claimed tickets and dispatched
@@ -411,7 +413,7 @@ with its reason and the rest still shows.
 to the person, or to a session that is gone), those of this host whose session is gone, and those
 written to the liaison itself. The liaison (「联络员」) is a built-in agent of which a host has one
 session, in the host's own directory, public and only looking. Its user writes how it judges and
-talks; the commands and limits it goes by are the host's (`fixed` in `packages/session/src/agents.ts`),
+talks; the commands and limits it goes by are the host's (`fixed` in `packages/session/src/liaison-agent.ts`),
 put behind that. A change is taken by a restart, which is the ordinary handover. After each exchange with an AIHub the
 host reads its pending rounds, if this host is the user's primary one there (it asks before it takes
 that AIHub's mail, so another host's letters wake nobody), and wakes the liaison by a letter for
@@ -634,16 +636,19 @@ before acknowledging the source.
    it writes the close-out, runs `pf run wrap` and decides `--done`. The engine
    (`tools/done.ts`) checks the run first — nothing running, `wrap_report`,
    verified merged commits, the lane's `done` entries — and refuses without
-   writing anything when an item is missing. A tool step (sync, publish, merge)
-   stops all awake members before running and queues mail until it finishes;
+   writing anything when an item is missing. An exclusive action step
+   (`alone: true`, such as ticket `sync`, `publish` and `merge`) stops all awake
+   members before running and queues mail until it finishes; non-exclusive
+   background actions and script steps leave awake members running.
    `pf run stop` stops every awake member for that moment only, while later mail
    still wakes them (queued letters may wake them immediately), so pausing or
    parking is how a ticket stays stopped. A script step runs in a process of its own
    (`packages/workflow/src/engine/script.ts`), stops nobody, and is handed off by the host. See [the contract](reference/workflow-contract.md).
-   A paused host (an upgrade pauses it) starts no next step and no sync,
-   publish or merge. What runs goes on, heavy slots included, but only a
-   running sync, publish or merge, or a script with `interrupt: never`, keeps the host from being idle: a step, a
-   butler round, a session or a background task may be interrupted. The butler
+   A paused host (an upgrade pauses it) starts no next step and no action.
+   What runs goes on, heavy slots included, but only an exclusive action
+   (`alone: true`, such as `sync`, `publish` or `merge`), or a script with
+   `interrupt: never`, keeps the host from being idle: a step, a non-exclusive
+   background action, a butler round, a session or a background task may be interrupted. The butler
    is still woken for a step that stalls, runs over or fails; what would lead
    to a next step waits, and the resume wakes the butler of each ticket that
    waits for one.

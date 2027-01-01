@@ -14,8 +14,9 @@ export type DecideInput = Id & Omit<Decision, 'kind' | 'released'> & { expect: E
 
 export function runs(options: RunOptions, parts: RunParts) {
   const { guard } = options, { dir } = parts;
-  const { command, cleanup } = commands(options, parts);
-  const life = steps(options, parts, cleanup);
+  const cmds = commands(options, parts);
+  const { command } = cmds;
+  const life = steps(options, parts, cmds);
   async function decide(input: DecideInput) {
     const { wi: runId, expect, question, options: choices, ...rest } = input;
     const decision = { ...rest } as Omit<Decision, 'kind'>;
@@ -49,7 +50,7 @@ export function runs(options: RunOptions, parts: RunParts) {
     '/run/stop': life.stop,
     '/step/run': command,
     '/run/check': ({ wi: runId, step }: Id & { step: string }) =>
-      check(parts, present(guard.get(runId)), guard.ledger(runId), dir(runId), step),
+      check({ ...parts, actions: guard.actionMeta() }, present(guard.get(runId)), guard.ledger(runId), dir(runId), step),
     '/run/show': async ({ wi: runId }: Id) => {
       const current = guard.get(runId);
       const { lane, ...run } = current;
@@ -109,7 +110,7 @@ export function runs(options: RunOptions, parts: RunParts) {
       try { return (await decide({ wi: run.wi, ...decision, expect: run })).run; }
       catch (error) {
         const now = guard.get(run.wi);
-        if (!left || !(now.session || now.tool === 'script')) throw error;
+        if (!left || !(now.session || (now.tool && guard.canStop(now.tool)))) throw error;
       }
       run = await life.stop({ wi: run.wi });
     }

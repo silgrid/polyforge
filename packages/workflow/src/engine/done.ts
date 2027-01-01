@@ -1,6 +1,6 @@
 import { PfError } from '@polyforge/kernel';
 import { ERROR_CODES } from '@polyforge/contract/host';
-import { scriptOf, type LaneStep } from '@polyforge/contract';
+import { actionOf, scriptOf, type LaneActionMeta, type LaneStep } from '@polyforge/contract';
 import { oweKey } from '../model/header.ts';
 import { lastRound, type Run } from '../model/run.ts';
 import { checkKey, hasFile, isFresh, oweParts, owesOf } from './check.ts';
@@ -10,10 +10,17 @@ import { laneHeader } from './snapshot.ts';
 import type { RunOptions, RunParts, StepSettings } from './step.ts';
 
 export type Item = { key: string; why?: string; note?: string; waivable?: boolean };
-export type Facts = { run: Run; dir: string; current: VersionMark; rows: Evidence[]; ledger: ReturnType<Guard['ledger']> };
+export type Facts = {
+  run: Run;
+  dir: string;
+  current: VersionMark;
+  rows: Evidence[];
+  ledger: ReturnType<Guard['ledger']>;
+  actions?: Readonly<Record<string, LaneActionMeta>>;
+};
 
 export function commandText(argv: string[]) {
-  return (argv[0] === 'sh' && argv[1] === '-c' ? argv[2]! : argv.join(' ')).replace(/\s+/g, ' ').trim();
+  return (argv[0] === 'sh' && argv[1] === '-c' && argv[2] !== undefined ? argv[2] : argv.join(' ')).replace(/\s+/g, ' ').trim();
 }
 export function failedEvidence({ run }: Facts, e: Evidence, where?: RunParts['where']): string {
   const at = where?.(run, e);
@@ -22,8 +29,10 @@ export function failedEvidence({ run }: Facts, e: Evidence, where?: RunParts['wh
 
 export function running(guard: Guard, runId: string): string[] {
   const { session, tool, step } = guard.get(runId);
+  const action = tool ? guard.action(tool) : undefined;
   return [
-    ...(session ? [`步骤 ${step} 还在跑`] : []), ...(tool ? [tool === 'script' ? `脚本 ${step} 还在跑` : `工具 ${tool} 还在跑`] : []),
+    ...(session ? [`步骤 ${step} 还在跑`] : []),
+    ...(tool ? [action?.mode === 'background' ? `${action.label} ${step} 还在跑` : `工具 ${tool} 还在跑`] : []),
     ...Object.entries(guard.members(runId).woken).filter(([, woken]) => woken.live).map(([id]) => `步骤 ${id} 还醒着`),
   ];
 }
@@ -32,7 +41,7 @@ function roundEvidence(
   parts: Pick<RunParts, 'rowVersion' | 'where' | 'stale' | 'words'>,
   facts: Facts, key: string, step: string, owing: Set<string>,
 ): Item {
-  const round = lastRound(facts.run.wi, facts.ledger, id => owing.has(id));
+  const round = lastRound(facts.run.wi, facts.ledger, id => owing.has(id), facts.actions);
   const ran = facts.rows.filter(e => e.label === oweParts(key).name && owing.has(e.step) && e.round === round);
   const fresh = ran.filter(e => isFresh(facts.current.version, parts.rowVersion?.(e) ?? e.version));
   if (!fresh.length) {
@@ -59,9 +68,12 @@ async function declared(
   const step = taken.map(s => s.id).join('、');
   const ids = new Set(taken.map(s => s.id));
   if (kind === 'handoff') {
-    const programs = new Set(taken.filter(scriptOf).map(s => s.id));
+    const programs = new Set(taken.filter(step => {
+      const name = actionOf(step);
+      return Boolean(scriptOf(step) || (name && facts.actions?.[name]?.mode === 'background'));
+    }).map(s => s.id));
     const last = handoffs(dir).findLast(h =>
-      ids.has(h.step) && (!programs.has(h.step) || h.round === lastRound(run.wi, facts.ledger, id => id === h.step)));
+      ids.has(h.step) && (!programs.has(h.step) || h.round === lastRound(run.wi, facts.ledger, id => id === h.step, facts.actions)));
     const spec = last ? taken.find(s => s.id === last.step) : undefined;
     const pass = spec?.fields?.[name]?.pass;
     const value = last?.header[name];
@@ -87,7 +99,7 @@ export async function factsOf(
   { guard }: RunOptions, { dir: dirOf, stamp: markOf }: Pick<RunParts, 'dir' | 'stamp'>, run: Run,
 ): Promise<Facts> {
   const dir = dirOf(run.wi);
-  return { run, dir, current: await markOf?.(run) ?? {}, rows: evidence(dir), ledger: guard.ledger(run.wi) };
+  return { run, dir, current: await markOf?.(run) ?? {}, rows: evidence(dir), ledger: guard.ledger(run.wi), actions: guard.actionMeta() };
 }
 
 export async function laneItems(

@@ -22,16 +22,16 @@ function shownLane(row: LaneRead) {
   return { files: row.files, header: row.header, pin: row.pin };
 }
 
-function authoring(dir: string, header: LaneHeader) {
-  return authoringErrors(header, TICKET_LANE_FIELDS).map(error => `${join(dir, 'LANE.md')}: ${error}`);
+function authoring(dir: string, header: LaneHeader, md?: string) {
+  return authoringErrors(header, TICKET_LANE_FIELDS, md).map(error => `${join(dir, 'LANE.md')}: ${error}`);
 }
 
 async function validate(cli: CliContext, paths: string[]) {
   const lanes: { name: string; dir: string; errors: string[]; ok: boolean }[] = [];
   if (!paths.length) {
     const roots = await rootsOf(cli, 'workflow validate');
-    for (const { name, dir, header, errors: unreadable } of await inspectLanes(roots, TICKET_LANE_FIELDS)) {
-      const errors = header ? [...unreadable, ...authoring(dir, header)] : unreadable;
+    for (const { name, dir, header, md, errors: unreadable } of await inspectLanes(roots, TICKET_LANE_FIELDS)) {
+      const errors = header ? [...unreadable, ...authoring(dir, header, md)] : unreadable;
       lanes.push({ name, dir, errors, ok: !errors.length });
     }
     if (!lanes.length) throw new Error(`workflow validate: no lanes in ${roots.factory} or ${roots.custom}`);
@@ -41,9 +41,9 @@ async function validate(cli: CliContext, paths: string[]) {
     const errors: string[] = [];
     let laneName = basename(dir);
     try {
-      const { header } = await readLaneDirectory(dir, TICKET_LANE_FIELDS);
+      const { header, files } = await readLaneDirectory(dir, TICKET_LANE_FIELDS);
       laneName = header.lane;
-      errors.push(...authoring(dir, header));
+      errors.push(...authoring(dir, header, files['LANE.md']));
     } catch (e) { errors.push(`${join(dir, 'LANE.md')}: ${errorText(e)}`); }
     lanes.push({ name: laneName, dir, errors, ok: !errors.length });
   }

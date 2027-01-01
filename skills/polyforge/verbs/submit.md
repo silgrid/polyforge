@@ -18,9 +18,12 @@ submit as usual.
 pf submit <id> [--priority low|normal|high|urgent] [--models <harness>:<model>[:<effort>],...] [--allow-no-acceptance] [--approve] [--adopt-capsule <chain.bundle>] [--session]
 ```
 
-Run it in a session the user opened, in any of its forms: from a terminal or a
-script, a step, a ticket butler or a session another one started, `pf` refuses it
-before it changes anything, and says to use a session or the page.
+Run it in a session the user opened (including one started by an agent's timer
+or an event listener turn with 「允许直接派发」 enabled), in any of its forms:
+from a terminal or a script, a step, a ticket butler, a session another one
+started, or an event listener turn with 「允许直接派发」 off (or a
+harness-started turn after an event turn ends), `pf` refuses it before it
+changes anything, and says why.
 
 AIHub claims only a `ready` work item. A ticket waiting on the owner
 (`needs_owner`) that passes the checks below is moved to `ready` first (the
@@ -99,7 +102,7 @@ An execution ticket on a lane that requires acceptance carries its acceptance
 before it is submitted; filing may record a bare idea, submitting may not. The
 check applies only when the ticket's lane requires acceptance — its
 `LANE.md` key `acceptance`, default `required`; a lane declaring
-`acceptance: none` (integrate, release) is submitted as is, and a lane that
+`acceptance: none` is submitted as is, and a lane that
 cannot be read counts as requiring it. Read the ticket (`pf file show <id>`)
 and look for at least one criterion (a top-level list item) under
 `## Acceptance` or `## 验收`. Present → the check passes. None → do not run `pf submit`:
@@ -355,7 +358,7 @@ one of the project's places for running tickets. Then:
   add --no-track -b polyforge/<project>-<seq>
   "<workspace>/.polyforge-worktrees/<repo>-<seq>" origin/<default branch>`;
 - take the execution table unit by unit; 「不拆」 is one unit. A unit whose
-  dependencies are merged may go to a 写代码 (`coder`), several at once (which you
+  dependencies are merged may go to an agent that writes project code, several at once (which you
   may start, and how: `verbs/agents.md`). Before that commit what the unit needs in your own copy;
   what the user left uncommitted in theirs is never yours to commit: ask when the
   unit needs it;
@@ -363,7 +366,7 @@ one of the project's places for running tickets. Then:
   into your own copy, without asking, conflicts included, then run the tests the
   change touches. 「未完成」, or a check failed or not run: do not merge; write to
   that session to go on or take over, and start no unit that depends on it;
-- no review is required here. One you have made, by 代码审查 (`review`) or another,
+- no review is required here. One you have made, by a review agent or another,
   is of the whole once all is merged; what to change is yours to judge;
 - ask the owner before a push, a PR or a merge into the target branch;
 - record what you chose, doubted or noticed with `pf step note --wi <id>

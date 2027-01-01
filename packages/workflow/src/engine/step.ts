@@ -2,6 +2,7 @@ import { PfError } from '@polyforge/kernel';
 import type { CandidateHarness, LaneStep, Principal } from '@polyforge/contract';
 import { ERROR_CODES } from '@polyforge/contract/host';
 import type { Choice, Run } from '../model/run.ts';
+import type { ActionMap } from './actions.ts';
 import type { CheckOutcome, CheckRow } from './check.ts';
 import type { Facts, Item } from './done.ts';
 import type { Guard } from './guard.ts';
@@ -44,6 +45,7 @@ export type RunOptions = {
 };
 export type RunParts = {
   words: Words;
+  actions?: ActionMap;
   dir(runId: string): string;
   place?(run: Run, input: { repo?: string; cwd?: string }): string | undefined;
   present?(run: Run): Run;
@@ -71,6 +73,14 @@ export type RunParts = {
 
 export function forbidden(reason: string): never {
   throw new PfError(ERROR_CODES.ErrDaemonForbidden, 'Forbidden: ' + reason);
+}
+
+export function candidateSpec(harness?: string, model?: string, effort?: string): string | undefined {
+  const any = harness !== undefined || model !== undefined || effort !== undefined;
+  if (!any) return;
+  if (!harness) throw new Error('Invalid model candidate: expected --harness with --model');
+  if (!model) throw new Error('Invalid model candidate: expected --model');
+  return `${harness}:${model}${effort ? `:${effort}` : ''}`;
 }
 
 export function activeStep(options: RunOptions, principal: RunPrincipal): Run {

@@ -41,8 +41,12 @@ export function carry(store: SessionStore, old: Session, to: Harness, agents?: A
       if (typeof args.command === 'string') command = withoutZeroBytes(`${args.command}\n${row.output ?? ''}`);
     } else if (row.role !== 'notice') {
       const text = withoutZeroBytes(row.content.flatMap(block => block.type === 'text' ? [block.text] : block.type === 'image' ? ['[图片]'] : []).join('\n'));
-      const own = row.role === 'user' && (readLetter(text)?.source ?? 'user') === 'user';
-      if (text) said.push({ own, text: `${row.role === 'assistant' ? `回答（${harnessLabel(row.harness ?? old.harness)}）` : own ? '用户' : '来信'}：\n${text}` });
+      const letter = row.role === 'user' ? readLetter(text) : undefined;
+      const own = row.role === 'user' && (letter?.source ?? 'user') === 'user';
+      const who = row.role === 'assistant'
+        ? `回答（${harnessLabel(row.harness ?? old.harness)}）`
+        : own ? '用户' : letter?.source === 'event' ? '事件' : '来信';
+      if (text) said.push({ own, text: `${who}：\n${text}` });
     }
   }
   const limit = Math.max(0, Math.min(mostCarried, mostWithRules - bytes(sessionRules(undefined, old.agent?.prompt, rulesOf(to), agents, mark)) + bytes(mark))), fits = (one: Carried) => bytes(carriedText(one)) <= limit;

@@ -11,9 +11,10 @@ import { writeFileAtomic } from '@polyforge/settings';
 import { readHandoverSettings } from '@polyforge/settings/host';
 import { AGENT_DRAFT_RULES } from './adapters/session-rules.ts';
 import {
-  agentFields, agentSaveChoice, editOf, liaisonAgent, officialOf, refuseFixed, requireAgentOverwrite, sameText, textOf,
-  type AgentContent, type createAgents,
+  agentFields, agentSaveChoice, editOf, officialOf, refuseFixed,
+  requireAgentOverwrite, sameText, textOf, type AgentContent, type createAgents,
 } from './agents.ts';
+import { liaisonAgent } from './liaison-agent.ts';
 import { createDraftChats } from './draft-chat.ts';
 import { born, draftNamed, namesIn, parseObject, textIn, unreadable } from './draft-files.ts';
 import { agentAuthoringId, editsDraft } from './internal-session.ts';
@@ -95,7 +96,10 @@ export function createAgentDrafts<Principal>({ state, agents, store, start, arch
   const roots = rootsIn(state);
   const home = (id: string) => join(officialOf(id) ? roots.builtin : roots.own, id);
 
-  const ids = () => [...namesIn(roots.own), ...namesIn(roots.builtin)];
+  const ids = () => [
+    ...namesIn(roots.own).filter(name => !name.startsWith('.')),
+    ...namesIn(roots.builtin).filter(id => officialOf(id)),
+  ];
   const dir = (id: unknown) => home(draftNamed(id, ids()));
   const draftChats = createDraftChats<Principal>({ store, home, dir, authoring, start, archive, restore, erase });
 
@@ -235,6 +239,7 @@ export function createAgentDrafts<Principal>({ state, agents, store, start, arch
   }
 
   async function change(principal: Principal, input: Record<string, unknown>): Promise<AgentsReply> {
+    agents.ensureMigrated();
     const { action, id } = input;
     if (action === 'draft') {
       const opened = open(id);
@@ -260,12 +265,14 @@ export function createAgentDrafts<Principal>({ state, agents, store, start, arch
   }
 
   function place(input: Record<string, unknown>): { id: string; name: string } {
+    agents.ensureMigrated();
     const settings = parseSettings(String(input.agent));
     const { name } = agentFields.name(settings.name);
     return { id: create({ id: randomUUID(), ...settings, ...agentFields.prompt(input.prompt) }), name };
   }
 
   function readForTryout(id: string): AgentDraft {
+    agents.ensureMigrated();
     dir(id);
     const draft = draftOf(id);
     if (draft.problem) throw unreadable(draft.problem);
@@ -275,6 +282,9 @@ export function createAgentDrafts<Principal>({ state, agents, store, start, arch
 
   return {
     read, readForTryout, versions: agents.versions, shares: agents.shares, change, place,
-    ensure: async (principal: Principal, id: unknown) => await draftChats.ensure(principal, id),
+    ensure: async (principal: Principal, id: unknown) => {
+      agents.ensureMigrated();
+      return await draftChats.ensure(principal, id);
+    },
   };
 }

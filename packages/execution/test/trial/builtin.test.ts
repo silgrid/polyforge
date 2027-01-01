@@ -16,24 +16,6 @@ const walked: Record<string, [string, string, number][]> = {
     ['pass', 'build review sync verify build review sync verify publish merge done', 1],
     ['pass', 'build review sync verify publish merge done', 0],
   ],
-  epic: [
-    ['pass', 'verify-children sync review verify publish merge done', 1],
-    ['pass', 'verify-children sync review build review verify publish merge done', 1],
-    ['pass', 'verify-children sync review verify publish merge sync review verify publish merge done', 2],
-    ['pass', 'verify-children ask', 0],
-  ],
-  integrate: [
-    ['pass', 'collect land full-gate dev-release close done', 0],
-    ['pass', 'collect land full-gate repair review sync publish merge land full-gate close done', 1],
-    ['pass', 'collect land full-gate close done', 0],
-    ['pass', 'collect land full-gate close done', 0],
-  ],
-  release: [
-    ['pass', 'release verify deploy done', 0],
-    ['na', '', 0],
-    ['pass', 'release verify ask', 0],
-    ['pass', 'ask', 0],
-  ],
 };
 
 test('every built-in workflow has a trial listed here', () => {

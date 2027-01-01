@@ -1,6 +1,7 @@
 import { childUnfinishedText, handoverText, harnessLabel } from '@polyforge/contract';
 import { errorText, failure, PfError } from '@polyforge/kernel';
 import type { Harness, Session, SessionInitialOptions, SessionStartOptions, SessionStore } from '../store.ts';
+import { sessionTriggers } from './listeners.ts';
 import type { Place } from './model-chain.ts';
 import type { Delivery, Turns } from './turns.ts';
 
@@ -26,7 +27,13 @@ export function handover({ store, hostFor, sessionBusy, admit, deliver, drop, ho
     const next = await host.fork(async verify => {
       const { harness: on, start, place } = await startAgain(old, harness, chosen);
       verify();
-      const session = store.create(on, old.cwd, { ...start, access, public: shared ?? false, startedBy: old.startedBy, ...(old.timer && { timer: old.timer }) });
+      const session = store.create(on, old.cwd, {
+        ...start,
+        access,
+        public: shared ?? false,
+        startedBy: old.startedBy,
+        ...sessionTriggers(old),
+      });
       try {
         store.update(session, { title: name, pinnedAt, doing: chosen ? old.doing : letter, asked: store.lastAsked(old), turnWord: old.turnWord });
         began(session, place);

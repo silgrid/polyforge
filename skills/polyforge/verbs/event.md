@@ -41,6 +41,8 @@ interactive sessions, or a terminal on the host):
   `PF_TASK_TOKEN`, `PF_BUTLER_TOKEN`): refused `DAEMON-403`.
 - **Liaison session or a session started by another session**: refused `403`
   naming the reason.
+- **Event listener turn without 「允许直接派发」** (or an independent turn
+  started by the harness after an event turn ends): refused `403`.
 
 ## Not this verb
 

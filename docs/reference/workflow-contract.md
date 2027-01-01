@@ -25,7 +25,7 @@ lane's version and of a host Bundle's release number.
 | `summary` | yes | Nonempty string describing the goal. |
 | `steps` | yes | Nonempty list of step mappings in main-path order. |
 | `max_rework` | no | Nonnegative integer, default `2`. When the allowance is spent another counted return parks the item for the owner unless the decision cites the owner's permission (`--per-owner`). |
-| `acceptance` | no | Ticket-registered field (`TICKET_LANE_FIELDS`). `required` by default. `none` removes the acceptance and plan-review requirement, as for an integration batch. |
+| `acceptance` | no | Ticket-registered field (`TICKET_LANE_FIELDS`). `required` by default. `none` removes the acceptance and plan-review requirement. |
 | `exclusive` | no | Boolean. `true` limits the lane to one item at a time in a project. A second one is claimed but does not start (「没跑起来」); click 「重试」 on its card when the first has ended. |
 | `branch` | no | Ticket-registered field (`TICKET_LANE_FIELDS`). Child branch template, e.g. `epic/{seq}`. |
 | `fits` | no | Ticket-registered field (`TICKET_LANE_FIELDS`). Mapping with a nonempty `conf_paths` string, e.g. `{conf_paths: docs_path}` for lane selection. |
@@ -41,12 +41,13 @@ confirms. The review checks the lane's `fits`.
 | Key | Required | Meaning |
 | --- | --- | --- |
 | `id` | yes | Unique in the lane; matches `[a-z][a-z0-9-]*`. `session` and `butler` are reserved. Used in decisions, overrides and evidence. |
-| `run` | yes | `session` for an agent, one of `tool:sync`, `tool:publish`, `tool:merge` for a deterministic action, or `scripts/<name>.ts` for [your own script](#your-own-script). |
+| `run` | yes | `session` for an agent, `tool:<name>` for a registered action (tickets register `tool:sync`, `tool:publish`, `tool:merge`), or `scripts/<name>.ts` for [your own script](#your-own-script). |
 | `brief` | for sessions | Path to an existing Markdown file relative to the lane, without empty, `.` or `..` components. Sync may carry a conflict brief; a script step has none. |
 | `budget` | for scripts | Positive duration such as `1h30m` (units `h`, `m`, `s`, `ms`); otherwise the host step timeout. On expiry the session or the script is stopped and the butler notified. |
 | `interrupt` | no | Only on a script step, and only `never`: a host update waits for the script to finish, at most its `budget`. Without it the update stops the script. |
 | `metric` | no | Ticket-registered field (`TICKET_LANE_FIELDS`). Summary column the step's rounds fill: `review`, `fixup` or `verification`. A `review` step's handoff `verdict` must be `merge`, `fixup` or `redo`; other steps' `verdict` is unrestricted. |
 | `back` | no | List of existing step IDs. Draw return arrows and advise the butler; **not** a guard constraint. |
+| `inputs` | no | Declared step inputs (`param:<name>`, `handoff:<step>.<field>` or `file:<path>`, with optional trailing `?`), resolved when preparing the dispatch and recorded on the round; parameter changes after preparation take effect on the next round. |
 | `owes` | no | List of required files, evidence labels or handoff fields; see [Checking a result](#checking-a-result). |
 | `fields` | no | Rules per handoff header field, e.g. `{verdict: {in: [merge, redo], pass: [merge]}}`: `in` lists accepted values at handoff, `pass` lists values that satisfy `--done` and pre-merge checks (`pf run check` checks presence only). A step with `metric: review` keeps `verdict` restricted to `merge`, `fixup` and `redo`. |
 | `access` | no | Dispatch permissions: `files` (`read-only`, `workspace`, `any`), `network` (`open`, `off`) and `deny` (list of `push`, `install`, `destructive` or `cmd:` rules). A harness that cannot enforce a value refuses the dispatch; Antigravity refuses the default `network: off` because its web tool requests no permission, and accepts explicit `network: open` when the Step's permissions can be met. For Claude Code and Codex `network: off` turns their web tools off; a command still reaches the network. |
@@ -93,11 +94,10 @@ restart cut short has no handoff and no evidence, unless its result was already
 whole: then the host records it when it is back and does not run the script
 again. Only what the step's latest round brought counts.
 
-The butler starts it with `pf agent start --role step`, as it starts a session,
+The butler starts a script or a registered background `tool:<name>` action with `pf agent start --role step`, as it starts a session,
 without `--model`; it takes one of the host's running slots, and its end wakes
-the butler as `tool.done` with `tool: script` and the `result`. While it runs
-no other step can be dispatched; steps that are awake stay awake, and letters
-wake the others. The script's environment is a session step's without any
+the butler as `tool.done` with `tool` naming the action (for scripts, `tool: script` and the `result`). While it runs
+no other step can be dispatched; non-exclusive actions leave awake steps running and letters wake the others, whereas exclusive actions (`alone: true`) stop awake steps and hold host upgrades. Ticket inline actions (`sync`, `publish`, `merge`) return directly and do not wake the butler again. A run in flight that uses a newly registered `run: tool:<name>` action cannot roll back to an older host version that does not recognize it — finish or stop the run before rolling back. The script's environment is a session step's without any
 token.
 
 With a script step in the lane, every text file under `scripts/` is part of the
@@ -519,7 +519,7 @@ ending, going back to a step before sync or on to a step after merge releases
 the landing lock. A merge that fails keeps it: call it again without a sync, and
 it records what the failed call already merged.
 `pf run wrap` records close-out attributes and follow-ups. The shipped
-lanes have no closing session step: the ticket butler writes
+`develop` lane has no closing session step: the ticket butler writes
 `artifacts/wrap.md` and `artifacts/wrap/wrap.json` and runs it once. It
 refuses while a step or a tool is running (or a woken step is still live),
 marks the work item `wrapping` before writing follow-ups, and with no
@@ -582,7 +582,7 @@ The format is the same; these fields mean something else or refuse the run:
 
 | Field | Without a ticket |
 |---|---|
-| `run: tool:*`, `branch`, `hub` with verbs | Refused before anything is created. |
+| Unregistered `run: tool:*`, `branch`, `hub` with verbs | Refused before anything is created. |
 | `evidence: plan-fast`, `plan-light`, `plan-full`, in `done` or a step's `owes` | Refused the same way. |
 | `evidence`, any other label | The rows `pf step run --label` records; there are no heads to compare. |
 | `exclusive` | One run of the lane at a time in a workspace. |
@@ -611,9 +611,7 @@ printed by `pf workflow list`. Under it the station manages `_versions/`
 `using`, last-known official hash `seen` and stashed `trial`, plus the immutable
 content library), `_drafts/<wf_id>/` edit copies with `<wf_id>.json` metadata
 (including the active version `began` when editing started), and `_butler/`.
-New, copied or renamed custom lanes cannot take the name of a built-in, and a
-built-in declaring `acceptance: none` (such as `integrate` and `release`) must
-keep it when edited. A custom lane already there with a built-in's name acts as
+New, copied or renamed custom lanes cannot take the name of a built-in. A custom lane already there with a built-in's name acts as
 that built-in's local version.
 An edit copy's `LANE.md` header lane name is authoritative (not its id), copies are never
 claimed by a work item, and only an explicit save writes the lane.

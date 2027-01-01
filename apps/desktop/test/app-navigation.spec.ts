@@ -1,6 +1,7 @@
 // carries: apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/NewSession.tsx, apps/desktop/src/renderer/pages/*, apps/desktop/src/renderer/app-shell.css, packages/ui/src/workspace/WorkspaceAdd.tsx, packages/ui/src/workspace/workspace-add.css, packages/ui/src/kit/session-filter.ts, packages/contract/src/wire/client/workspace-wire.ts, packages/ui/src/session/pane-layout.ts, packages/ui/src/kit/shell-preferences.ts, packages/ui/src/kit/client-state.ts, packages/ui/src/kit/pull-refresh.ts, apps/brand/icon-small.svg, apps/desktop/src/renderer/ThemeMenu.tsx, packages/ui/src/session/list/index.ts, apps/desktop/src/renderer/ticket-chat.tsx, packages/ui/src/session/PanePicker.tsx, packages/ui/src/session/pane-picker.ts, packages/ui/src/kit/session-opening.*, packages/ui/src/models/model-label.ts, apps/desktop/src/renderer/refresh-check.ts, apps/desktop/src/renderer/useHostConnection.ts, packages/ui/src/session/model/session-groups.ts, packages/ui/src/workitem/work-items-view.css, packages/ui/src/memory/memory-view.css, packages/ui/src/workitem/dashboard/dashboard.css, packages/ui/src/workflow/page/workflow-view.css
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
+import { presetAgents } from './agents-fixture.ts';
 import { button as finger, expectFinger, missed } from './finger-target.ts';
 import { plainSession } from './new-session.ts';
 import { signIn } from './page-fixture.ts';
@@ -628,7 +629,7 @@ test('side panels take focus, close with Esc, keep a choice per page, and make c
 test('Esc that ends an input method composition in a panel text box keeps the panel open', async ({ page, request }) => {
   expect((await request.post('/__fixture/reset', { data: { jobMode: 'ack', butler: true } })).ok()).toBe(true);
   await signIn(page);
-  await jobsPanel(page).getByRole('button', { name: /^polyforge#473/ }).click();
+  await jobsPanel(page).getByRole('button', { name: /polyforge#473/ }).click();
   const reply = jobsPanel(page).getByRole('region', { name: '启动智能体对话' }).getByRole('textbox', { name: '消息' });
   await reply.fill('选第二个方案');
   // Chromium reports isComposing; some input methods only send keyCode 229.
@@ -645,7 +646,7 @@ test('Esc that ends an input method composition in a panel text box keeps the pa
   await reply.press('Escape');
   await expect(step).toHaveCount(0);
   await expect(jobsPanel(page)).toBeVisible();
-  await jobsPanel(page).getByRole('button', { name: /^polyforge#473/ }).press('Escape');
+  await jobsPanel(page).getByRole('button', { name: /polyforge#473/ }).press('Escape');
   await expect(jobsPanel(page)).toBeHidden();
 });
 
@@ -1505,7 +1506,7 @@ async function say(page: Page, id: string, text: string) {
 }
 
 test('the four ways to a new session open one menu; a session of an agent goes to 智能体 only, with its agent and workspace under its name', async ({ page, request }) => {
-  expect((await request.post('/__fixture/reset', { data: { agents: [{ id: 'notes', name: '整理发布说明', note: '把这一版的改动写成大白话' }],
+  expect((await request.post('/__fixture/reset', { data: { agents: [...presetAgents, { id: 'notes', name: '整理发布说明', note: '把这一版的改动写成大白话' }],
     workspaces: { list: [{ path: '/fixture/work', name: 'work', bindings: [] }] } } })).ok()).toBe(true);
   const requests = newSessions(page);
   await signIn(page);
@@ -1517,7 +1518,7 @@ test('the four ways to a new session open one menu; a session of an agent goes t
   await expect(project(page, '/fixture/work')).toContainText('3');
 
   await page.getByRole('main').getByRole('button', { name: '新建会话', exact: true }).click();
-  await expect(startMenu(page).getByRole('menuitem').locator('strong')).toHaveText(['普通会话', '写代码', '代码审查', '审方案', '排查问题', '写文档', '整理发布说明', '管理智能体…']);
+  await expect(startMenu(page).getByRole('menuitem').locator('strong')).toHaveText(['普通会话', '代码审查', '排查问题', '审方案', '写代码', '写文档', '整理发布说明', '管理智能体…']);
   await pick(page, '普通会话');
   await expect(selected(page)).toHaveAttribute('data-session', 'fixture-1');
   await expect(composer(page)).toBeFocused();
@@ -1773,7 +1774,7 @@ test('智能体 lists pinned sessions first inside its popover, is searched by t
 });
 
 test('an unused session of an agent changes its Harness within its agent', async ({ page, request }) => {
-  expect((await request.post('/__fixture/reset', { data: { harnesses: { pi: 'ready', claude: 'ready', antigravity: 'ready', codex: 'ready' },
+  expect((await request.post('/__fixture/reset', { data: { agents: presetAgents, harnesses: { pi: 'ready', claude: 'ready', antigravity: 'ready', codex: 'ready' },
     workspaces: { list: [{ path: '/fixture/work', name: 'work', bindings: [] }] } } })).ok()).toBe(true);
   const requests = newSessions(page);
   await signIn(page);
@@ -1799,7 +1800,7 @@ test('an unused session of an agent changes its Harness within its agent', async
 });
 
 test('with only Antigravity installed a session of an agent opens on it', async ({ page, request }) => {
-  expect((await request.post('/__fixture/reset', { data: { harnesses: { antigravity: 'ready' },
+  expect((await request.post('/__fixture/reset', { data: { agents: presetAgents, harnesses: { antigravity: 'ready' },
     workspaces: { list: [{ path: '/fixture/work', name: 'work', bindings: [] }] } } })).ok()).toBe(true);
   await signIn(page);
   await rail(page).getByRole('button', { name: '在 work 新建会话', exact: true }).click();
@@ -1808,7 +1809,8 @@ test('with only Antigravity installed a session of an agent opens on it', async 
   await expect(selected(page).getByRole('button', { name: '选择 Harness', exact: true })).toHaveText('antigravity');
 });
 
-test('in the folded rail the menu opens from the flyout, keeps it open, and closes it with a choice', async ({ page }) => {
+test('in the folded rail the menu opens from the flyout, keeps it open, and closes it with a choice', async ({ page, request }) => {
+  expect((await request.post('/__fixture/reset', { data: { agents: presetAgents } })).ok()).toBe(true);
   await signIn(page);
   await rail(page).getByRole('button', { name: '收起侧栏', exact: true }).click();
   await rail(page).locator('.shell-fold-strip').getByRole('button', { name: '工作空间', exact: true }).hover();

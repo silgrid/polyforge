@@ -1,12 +1,19 @@
-import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { object as record, type AgentTimer, type AgentTimerLast, type AgentTimerRow, type AgentTimers } from '@polyforge/contract';
-import { errorText, failure, PfError } from '@polyforge/kernel';
-import { writeFileAtomic } from '@polyforge/settings';
-import { liaisonAgent } from './agents.ts';
+import { failure } from '@polyforge/kernel';
+import {
+  createPollingLoop,
+  logAgentError,
+  persistSavedJson,
+  readSavedJson,
+  reasonOf,
+  type AgentSessionState,
+  type DutyAdmission,
+} from './agent-delivery.ts';
+import { liaisonAgent } from './liaison-agent.ts';
 import { validId } from './store.ts';
-import { latestDue, nextTimerAt, timerIntervals, validZone } from './timer-times.ts';
+import { latestDue, nextTimerAt, parseClock, parseWeekdays, timerIntervals, validZone } from './timer-times.ts';
 
 type StoredGoing = { at: number; session: string; sent?: boolean };
 type StoredLast = { at: number; skipped: string; session?: string };
@@ -14,20 +21,8 @@ type StoredTimer = AgentTimer & { next?: number; going?: StoredGoing; last?: Sto
 type StoredEntry = { on: boolean; timers: StoredTimer[] };
 type SavedTimers = Record<string, StoredEntry>;
 
-export type TimerSessionState = {
-  id: string;
-  exists: boolean;
-  archived?: boolean;
-  awaiting?: boolean;
-  busy?: boolean;
-  unfinished?: boolean;
-  runningOpener?: string;
-};
-
-export type DutyAdmission =
-  | { outcome: 'accepted'; submitted: Promise<void> }
-  | { outcome: 'deferred' }
-  | { outcome: 'refused'; detail: string };
+export type TimerSessionState = AgentSessionState;
+export type { DutyAdmission };
 
 export type TimerHooks = {
   agent(id: string): { onDuty?: boolean } | undefined;
@@ -42,7 +37,6 @@ export type TimerHooks = {
 
 const checkIntervalMs = 10_000;
 const fireWindowMs = 60_000;
-const timePattern = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 export const timerSendId = (timerId: string, at: number) => `timer:${timerId}:${at}`;
 
@@ -52,21 +46,9 @@ export function timerIdFromSendId(sendId?: string): string | undefined {
   return second > 'timer:'.length ? sendId.slice('timer:'.length, second) : undefined;
 }
 
-const reasonOf = (error: unknown) => error instanceof PfError ? error.detail : errorText(error);
-const logError = (error: unknown) => {
-  const cause = error instanceof Error && error.cause !== undefined ? ` (${errorText(error.cause)})` : '';
-  process.stderr.write(`agent-timers: ${reasonOf(error)}${cause}\n`);
-};
+const logError = (error: unknown) => logAgentError('agent-timers', error);
 const sameSchedule = (a: AgentTimer, b: AgentTimer) =>
   a.at === b.at && a.zone === b.zone && a.every === b.every && isDeepStrictEqual(a.days, b.days);
-
-function parseDays(days: unknown): number[] | undefined {
-  if (days === undefined) return undefined;
-  if (!Array.isArray(days) || !days.length) throw failure(400, '星期至少选一天。');
-  const numbers = days.map(day => typeof day === 'number' && Number.isInteger(day) && day >= 1 && day <= 7 ? day : 0);
-  if (numbers.includes(0) || new Set(numbers).size !== numbers.length) throw failure(400, '星期只能选 1 到 7，且不能重复。');
-  return numbers.sort((a, b) => a - b);
-}
 
 function parseEvery(every: unknown): number | undefined {
   if (every === undefined) return undefined;
@@ -79,10 +61,10 @@ function parseEvery(every: unknown): number | undefined {
 function parseTimer(raw: unknown): AgentTimer {
   const row = record(raw);
   if (!row) throw failure(400, '定时器格式不对。');
-  const { id, at, zone, workspace, project, text, paused } = row;
+  const { id, zone, workspace, project, text, paused } = row;
   if (!validId(id)) throw failure(400, '定时器编号无效。');
-  if (typeof at !== 'string' || !timePattern.test(at)) throw failure(400, '时间要写成 HH:MM，比如 09:00。');
-  const days = parseDays(row.days);
+  const at = parseClock(row.at);
+  const days = parseWeekdays(row.days);
   const every = parseEvery(row.every);
   if (days && every !== undefined) throw failure(400, '星期和间隔不能同时设。');
   if (typeof zone !== 'string' || !validZone(zone)) throw failure(400, '时区名不对。');
@@ -109,29 +91,20 @@ export function createAgentTimers(state: string, hooks: TimerHooks, options: { n
   const nowOf = options.now ?? (() => Date.now());
   const waiters = new Map<string, () => void>();
   let saved: SavedTimers | undefined;
-  let initial: NodeJS.Immediate | undefined;
-  let interval: NodeJS.Timeout | undefined;
-  let stopped = false;
 
   const waiterKey = (agentId: string, timerId: string) => `${agentId}\0${timerId}`;
 
   function load(): SavedTimers {
     if (saved) return saved;
-    try {
-      const parsed = record(JSON.parse(readFileSync(file, 'utf8')));
-      if (parsed) return (saved = parsed as SavedTimers);
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return (saved = {});
-    }
-    throw failure(500, `定时器的文件读不出来，没有改动它：${file}`);
+    return (saved = readSavedJson<SavedTimers>(file, `定时器的文件读不出来，没有改动它：${file}`));
   }
 
   function persist(data: SavedTimers): void {
     try {
-      writeFileAtomic(file, `${JSON.stringify(data, null, 2)}\n`);
+      persistSavedJson(file, data, '无法保存定时器。');
     } catch (error) {
       saved = undefined;
-      throw new PfError('HTTP-503', '无法保存定时器。', undefined, { cause: error });
+      throw error;
     }
     hooks.onChange?.();
   }
@@ -296,7 +269,7 @@ export function createAgentTimers(state: string, hooks: TimerHooks, options: { n
     }, error => {
       try {
         done();
-        if (stopped) return;
+        if (loop.isStopped()) return;
         if (hooks.sessionState(target).id !== target) return retry();
         recordSkip(agentId, timerId, due, reasonOf(error), undefined, true);
       } catch (inner) {
@@ -323,7 +296,7 @@ export function createAgentTimers(state: string, hooks: TimerHooks, options: { n
     };
 
     const attempt = (wake: boolean) => {
-      if (stopped || inFlight) return;
+      if (loop.isStopped() || inFlight) return;
       const ready = dutyTarget(agentId, timerId);
       if (!ready) return cleanup();
       let admitted: DutyAdmission;
@@ -361,7 +334,7 @@ export function createAgentTimers(state: string, hooks: TimerHooks, options: { n
   }
 
   async function fire(agentId: string, timerId: string, due: number): Promise<void> {
-    if (stopped) return;
+    if (loop.isStopped()) return;
     const found = findTimer(agentId, timerId);
     if (!found || !found.entry.on || found.timer.paused) return;
     const busySession = unfinishedSession(timerId, found.timer.going);
@@ -369,7 +342,7 @@ export function createAgentTimers(state: string, hooks: TimerHooks, options: { n
     try {
       const { workspace, project } = found.timer;
       const opened = await hooks.open({ agent: agentId, workspace, project, timer: timerId });
-      if (stopped) return;
+      if (loop.isStopped()) return;
       const latest = findTimer(agentId, timerId);
       if (!latest || !latest.entry.on || latest.timer.paused) return;
       latest.timer.going = { at: due, session: opened.sessionId, ...(opened.onDuty && { sent: false }) };
@@ -378,12 +351,12 @@ export function createAgentTimers(state: string, hooks: TimerHooks, options: { n
       if (opened.onDuty) deliverDuty(agentId, timerId);
       else await hooks.sendPrompt(opened.sessionId, latest.timer.text, timerSendId(timerId, due));
     } catch (error) {
-      if (!stopped) recordSkip(agentId, timerId, due, reasonOf(error), undefined, true);
+      if (!loop.isStopped()) recordSkip(agentId, timerId, due, reasonOf(error), undefined, true);
     }
   }
 
   async function tick(now = nowOf()): Promise<void> {
-    if (stopped) return;
+    if (loop.isStopped()) return;
     const data = load();
     const pending: { agentId: string; timerId: string; due: number }[] = [];
     let changed = false;
@@ -410,7 +383,7 @@ export function createAgentTimers(state: string, hooks: TimerHooks, options: { n
   }
 
   function resumePending(): void {
-    if (stopped) return;
+    if (loop.isStopped()) return;
     const data = load();
     for (const [agentId, entry] of Object.entries(data)) {
       if (!entry.on) continue;
@@ -425,33 +398,18 @@ export function createAgentTimers(state: string, hooks: TimerHooks, options: { n
     }
   }
 
-  function start(): void {
-    if (stopped || interval) return;
-    initial = setImmediate(() => {
-      initial = undefined;
-      try {
-        resumePending();
-      } catch (error) {
-        logError(error);
-      }
-      void tick().catch(logError);
-    });
-    initial.unref();
-    interval = setInterval(() => {
-      void tick().catch(logError);
-    }, checkIntervalMs);
-    interval.unref();
-  }
+  const loop = createPollingLoop({
+    intervalMs: checkIntervalMs,
+    onStart: resumePending,
+    onTick: () => tick(),
+    onError: logError,
+  });
 
   function stop(): void {
-    stopped = true;
-    clearImmediate(initial);
-    clearInterval(interval);
-    initial = undefined;
-    interval = undefined;
+    loop.stop();
     for (const off of waiters.values()) off();
     waiters.clear();
   }
 
-  return { view, save, remove, tick, start, stop };
+  return { view, save, remove, tick, start: loop.start, stop };
 }

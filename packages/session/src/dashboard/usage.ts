@@ -39,9 +39,9 @@ function resolveKind(chain: SessionChain): UsageRow['kind'] {
     return 'main';
   }
   const isAgent = Boolean(
-    session?.agent || session?.startedBy || session?.timer
-    || chain.head?.startedBy
-    || chain.turns.some(turn => turn.startedBy || turn.openedBy === 'timer' || (!session && turn.agent)),
+    session?.agent || session?.startedBy || session?.timer || session?.event
+    || chain.head?.startedBy || chain.head?.event
+    || chain.turns.some(turn => turn.startedBy || turn.openedBy === 'timer' || turn.openedBy === 'event' || (!session && turn.agent)),
   );
   return isAgent ? 'agent' : 'main';
 }

@@ -1,5 +1,10 @@
-import { liaisonAgent } from './agents.ts';
+import { isEventSendId, readLetter } from '@polyforge/contract';
+import { liaisonAgent } from './liaison-agent.ts';
 import type { Session } from './store.ts';
+
+export function eventTurn(turn?: { sendId?: string }, session?: { doing?: string }): boolean {
+  return isEventSendId(turn?.sendId) || (session?.doing !== undefined && readLetter(session.doing)?.source === 'event');
+}
 
 export function switchRefusal({ kind, dispatch, startedBy, tryout }: Session): string | undefined {
   if (tryout) return '试用会话请换完 Harness 后重新试用。';
@@ -15,9 +20,10 @@ export function permissionsLocked({ kind, agent }: Session): string | undefined 
   return undefined;
 }
 
-export function workflowRefusal({ kind, startedBy }: Session): string | undefined {
+export function workflowRefusal({ kind, startedBy, turnWord }: Session): string | undefined {
   if (kind === 'workflow') return '工作流编辑会话不能开工作流，也不能认领工单。';
   if (startedBy) return '你是别的会话派出来的，不能再开工作流。自己做，或者在回答里写明要开什么。';
+  if (turnWord === 'event') return '这条监听没有打开「允许直接派发」，不能开工作流，也不能提交或认领工单。';
   return undefined;
 }
 
@@ -29,10 +35,11 @@ export function startRefusal({ kind, agent, startedBy, tryout }: Session): strin
   return undefined;
 }
 
-export function eventSendRefusal({ kind, butler, dispatch, agent, startedBy }: Session): string | undefined {
+export function eventSendRefusal({ kind, butler, dispatch, agent, startedBy, turnWord }: Session): string | undefined {
   if (kind === 'butler' || butler) return '这个会话由工作流管理，不能发事件。';
   if (dispatch === 'step') return '步骤会话不能发事件。';
   if (startedBy) return '这个会话是别的会话派出来的，不能发事件。';
   if (agent?.id === liaisonAgent) return '联络员不能发事件。';
+  if (turnWord === 'event') return '这条监听没有打开「允许直接派发」，不能发事件。';
   return undefined;
 }

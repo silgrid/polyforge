@@ -10,8 +10,9 @@ import { fakeStation, repoRoot, runPf } from './helpers.ts';
 const skill = readFileSync(join(repoRoot, 'skills/agent-authoring/SKILL.md'), 'utf8');
 const format = readFileSync(join(repoRoot, 'skills/polyforge/verbs/agent-format.md'), 'utf8');
 const commands = [...new Set(Array.from((skill + '\n' + format).matchAll(/(?:^|`)(pf [^`\n]+)/gm), ([, command]) => command!.trim()))];
-const helpCommands = commands.filter((command) => command.startsWith('pf help'));
+const helpCommands = commands.filter((command) => command.startsWith('pf help') && !command.startsWith('pf help here'));
 const asks: Record<string, string> = {
+  'pf help here': 'GET /host/here',
   'pf agent start': 'POST /agent/open', 'pf agent stop': 'POST /agent/stop', 'pf agent draft': 'POST /agent/draft', 'pf agent list': 'GET /agent/list',
   'pf agent templates': 'GET /agent/templates',
   'pf msg send': 'POST /msg/local/send', 'pf msg reply': 'POST /msg/local/reply', 'pf msg done': 'POST /msg/local/done',
@@ -19,16 +20,26 @@ const asks: Record<string, string> = {
   'pf recall': 'GET /aihub/api/v1/memories/search', 'pf remember': 'POST /aihub/api/v1/memories', 'pf step plan': 'git rev-parse',
 };
 
-test('every command of the authoring skill is one pf reads and carries out, and its help commands ask nobody', async t => {
+const emptyHere = JSON.stringify({
+  projects: { items: [] },
+  harnesses: { items: [] },
+  agents: { items: [{ id: 'x', name: 'x', note: '', source: 'custom', callable: false, onDuty: false, models: [], timers: [], topics: [] }] },
+  skills: { items: [] },
+  workflows: { items: [] },
+  automations: { items: [] },
+  topics: { items: [] },
+});
+
+test('every command of the authoring skill is one pf reads and carries out, and its static help commands ask nobody', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'skill-')), seen = new Set<string>();
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   for (const name of ['x', 'prompt.md', 'agent.json']) writeFileSync(join(dir, name), '{}');
-  for (const command of commands.filter((command) => !command.startsWith('pf help'))) {
+  for (const command of commands.filter((command) => !helpCommands.includes(command))) {
     const action = Object.keys(asks).find(name => command.startsWith(name));
     assert.ok(action, command);
     seen.add(action);
-    const station = await fakeStation(() => ({ body: '{}' }));
-    const line = command.replace('<目录>', '.').replace(/<[^>]*地址>/g, 'agent:x@localhost').replace(/<[^>]*>/g, 'x').replace(/-- x$/, '-- true');
+    const station = await fakeStation(({ path }) => ({ body: path.startsWith('/host/here') ? emptyHere : '{}' }));
+    const line = command.replace('<种类>', 'agent').replace('<目录>', '.').replace(/<[^>]*地址>/g, 'agent:x@localhost').replace(/<[^>]*>/g, 'x').replace(/-- x$/, '-- true');
     const argv = execFileSync('bash', ['-c', `printf '%s\\0' ${line.slice(3)}`], { cwd: dir, encoding: 'utf8' }).split('\0').slice(0, -1);
     const { stderr } = await runPf(argv, { PF_DAEMON_SOCKET: station.socket }, { cwd: dir });
     await station.close();

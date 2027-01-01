@@ -1,6 +1,7 @@
 import type { LocalCardFacts } from '@polyforge/contract';
 import type { api, cli } from '@polyforge/contract/host';
-import { startsOf, type Run } from '../index.ts';
+import { openerOf, runOpen } from '@polyforge/workflow/host';
+import { returnedToDraft, startsOf, type Run } from '../index.ts';
 import { localRunFacts, ownerPaused } from './card-facts.ts';
 import type { Link } from './connect.ts';
 import type { ticketMembers } from './members.ts';
@@ -54,16 +55,26 @@ export function ticketViews({ c, station, guard, claims, manual, starts, project
     const questionRows = await mailbox.for({ kind: 'user' }, { hub, project: mapped[0] ?? '' }).inbox('owner', { unread: true });
     const questions = [...new Set(questionRows.flatMap(m => m.hub === hub && m.project !== undefined && m.ref?.wi ? [m.ref.wi] : []))];
     return {
-      runs: guard.list().map(run => localRunFacts(run, guard.ledger(run.wi), {
-        claimed: claims.sessionID(run.wi) !== undefined,
-        projectMapped: mapped.includes(run.lane.project),
-        gated: slots.gate.snapshot().waiting.some(row => row.wi === run.wi && !row.exclusive),
-        quota: quotaWait(run),
-        butler: projects.rowFor(run.lane.project, run.wi)?.view(),
-        ...(finishFailures.has(run.wi) ? { finishReason: finishFailures.get(run.wi)! } : {}),
-      })),
+      runs: guard.list().flatMap(run => {
+        const claimed = claims.sessionID(run.wi) !== undefined;
+        if (!claimed && (!runOpen(run) || returnedToDraft(run))) return [];
+        const opener = openerOf(run);
+        const openerName = opener ? station.sessionNamed?.(opener)?.name : undefined;
+        return [localRunFacts(run, guard.ledger(run.wi), {
+          claimed,
+          projectMapped: mapped.includes(run.lane.project),
+          gated: slots.gate.snapshot().waiting.some(row => row.wi === run.wi && !row.exclusive),
+          quota: quotaWait(run),
+          butler: projects.rowFor(run.lane.project, run.wi)?.view(),
+          ...(openerName ? { openerName } : {}),
+          ...(finishFailures.has(run.wi) ? { finishReason: finishFailures.get(run.wi)! } : {}),
+        })];
+      }),
       manual: manual.list().map(row => ({ wi: row.work_item_id, project: row.project, slug: row.slug, state: row.state })),
-      submitted: pendingStarts().map(({ at: _at, ...row }) => row),
+      submitted: pendingStarts().map(({ at: _at, ...row }) => ({
+        ...row,
+        ...(claims.sessionID(row.wi) !== undefined ? { claimed: true } : {}),
+      })),
       questions,
       queues: mapped.map(project => {
         const row = projects.rows.get(project), closed = projects.unread.get(project)?.reason ?? (row ? undefined : starts.refusal(project));

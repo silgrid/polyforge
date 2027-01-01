@@ -1,16 +1,16 @@
+import type { LaneActionMeta } from '@polyforge/contract';
 import {
-  clearsSteps, movesRun, project, returnedToDraft, runOpen, scriptEnd, type Change, type DecisionComment, type Expect,
+  budget, movesRun, project, returnedToDraft, runOpen, type Change, type Expect,
   type FrozenSettings, type LaneSnapshot, type LedgerEntry, type Run, type ToolDone,
 } from '../model/run.ts';
+import { ActionRegistry, type RegisteredAction, type RegisteredActionMap } from './actions.ts';
 import { type GuardBus, Slots } from './slots.ts';
 import { Store } from './store.ts';
 import {
   MemberStore, locateSession, memberIndex, memberSteps, previousSession as pickPreviousSession, recoverWoken,
   type FixedPlace, type InterruptedMember, type LocatedView, type MemberIndex, type Members, type SessionPlace, type Woken,
 } from './members.ts';
-export function notTurnMessage(step: string, current: string): string {
-  return `还没轮到 ${step}，当前是 ${current}；先用 pf msg send 说`;
-}
+export const notTurnMessage = (step: string, current: string): string => `还没轮到 ${step}，当前是 ${current}；先用 pf msg send 说`;
 
 export type Crashpoint = 'beforeAppend' | 'afterAppend' | 'afterSnapshot' | 'afterEvent' | 'afterStop'
   | 'beforeMemberWrite' | 'afterMemberWrite';
@@ -25,49 +25,47 @@ export interface GuardOptions {
   deadlineCause?(session: string, budgetMs: number): string | undefined;
   heldMs?(session: string): number;
   stop(runId: string, session: string, cause?: string): Promise<void>;
-  pendingwrites: { enqueue(comment: DecisionComment): Promise<void> };
   crashpoint?(point: Crashpoint, runId: string, kind: CrashpointKind): void;
   sessionMessages?(session: string): readonly unknown[];
   log?(line: string): void;
 }
 
-export interface Turnstile { queues(runId: string): boolean; leave(runId: string): Promise<void>; recover(): Promise<void> }
-export interface Copy {
-  publish(run: Run, session?: string, closing?: boolean): Promise<{ pushed: boolean; retryMs: number } | undefined>;
-  clearLocks(): Promise<void>;
+export type Tell = (runId: string, kind: string, data: unknown) => void;
+export type FollowHost = {
+  tell: Tell;
+  retry(runId: string, task: () => Promise<void>, delayMs?: number): void;
+};
+export type FollowEvent = {
+  prev?: Run;
+  run: Run;
+  entry?: LedgerEntry;
+  retry: boolean;
+  takeover?: boolean;
+};
+export type FollowResult = { retryMs: number } | undefined | void;
+export interface GuardFollow {
+  committed?(event: FollowEvent): Promise<FollowResult> | FollowResult;
+  replayed?(runId: string, ledger: readonly LedgerEntry[], takeover: boolean): Promise<void> | void;
+  closingSession?(run: Run, session: string): Promise<void> | void;
+  leaving?(runId: string): Promise<void> | void;
+  removed?(runId: string): void;
+  recovering?(): Promise<void> | void;
 }
-type Tell = (runId: string, kind: string, data: unknown) => void;
-export interface GuardParts<T extends Turnstile, C extends Copy> {
+export interface GuardParts {
   dir(runId: string): string;
   reopen?(lane: LaneSnapshot, dir: string): void;
-  landing(tell: Tell): T;
-  copy(runId: string, tell: Tell): C | undefined;
   apart(run: Run, other: Run): string | undefined;
-  leaves?(run: Run, change: LedgerEntry['change']): boolean;
-  unreachable(error: unknown): boolean;
+  actions?: RegisteredActionMap;
+  follow?(host: FollowHost): GuardFollow;
   broken?(runId: string, error: unknown): void;
   history?(session: string): readonly unknown[];
   log?(line: string): void;
 }
 
-function budget(run: Run, fallback: number) {
-  const text = run.lane.header.steps.find(s => s.id === run.step)?.budget;
-  if (text === undefined) return fallback;
-  const units: Record<string, number> = { h: 3600000, m: 60000, s: 1000, ms: 1 };
-  let ms = 0;
-  const rest = text.replace(/(\d+(?:\.\d+)?)(ms|h|m|s)/g, (_, n, unit) => {
-    ms += Number(n) * units[unit];
-    return '';
-  });
-  if (rest || !ms) throw new Error('Invalid step budget');
-  return ms;
-}
-
-export class Guard<T extends Turnstile = Turnstile, C extends Copy = Copy> {
+export class Guard {
   readonly slots: Slots;
-  readonly landing: T;
   readonly #options: GuardOptions;
-  readonly #parts: GuardParts<T, C>;
+  readonly #parts: GuardParts;
   readonly #store: Store;
   readonly #members: MemberStore;
   readonly #recovered: InterruptedRecovery[] = [];
@@ -76,27 +74,30 @@ export class Guard<T extends Turnstile = Turnstile, C extends Copy = Copy> {
   readonly #pauses = new Map<string, Promise<Run>>();
   readonly #tails = new Map<string, Promise<unknown>>();
   readonly #timers = new Map<string, NodeJS.Timeout>();
+  readonly #retries = new Set<NodeJS.Timeout>();
   readonly #heldFrom = new Map<string, number>();
-  readonly #sync = new Map<string, NodeJS.Timeout>();
-  readonly #copies = new Map<string, C | undefined>();
+  readonly #followTimers = new Map<string, NodeJS.Timeout>();
+  readonly #actions: ActionRegistry;
+  readonly #follow: GuardFollow;
 
-  constructor(options: GuardOptions, parts: GuardParts<T, C>) {
+  constructor(options: GuardOptions, parts: GuardParts) {
     this.#options = options;
     this.#parts = parts;
     this.slots = options.slots;
+    this.#actions = new ActionRegistry(parts.actions);
     this.#store = new Store(options.root, parts.dir, parts.reopen);
     this.#members = new MemberStore(options.root, (point, runId) => {
       this.#index = undefined;
       options.crashpoint?.(point, runId, 'members');
     });
-    this.landing = parts.landing((runId, kind, data) => this.#emit(runId, kind, data));
+    this.#follow = parts.follow?.({
+      tell: (runId, kind, data) => this.#emit(runId, kind, data),
+      retry: (runId, task, delayMs) => this.#retry(runId, task, delayMs),
+    }) ?? {};
   }
 
   #closed = false;
-  readonly #retries = new Set<NodeJS.Timeout>();
-  #progress?: (run: Run) => Promise<void> | void;
   readonly #changes: ((run: Run | { wi: string; removed: true }) => void)[] = [];
-  onProgress(write: (run: Run) => Promise<void> | void) { this.#progress = write; }
   onChange(listener: (run: Run | { wi: string; removed: true }) => void) { this.#changes.push(listener); }
   #changed(event: Run | { wi: string; removed: true }) {
     for (const change of this.#changes) {
@@ -135,7 +136,7 @@ export class Guard<T extends Turnstile = Turnstile, C extends Copy = Copy> {
   }
 
   #landed(runId: string) {
-    return this.#members.ensure(runId, this.get(runId).lane.header);
+    return this.#members.ensure(runId, this.get(runId).lane.header, this.actionMeta());
   }
 
   #writeMembers(runId: string, members: Members) {
@@ -184,9 +185,9 @@ export class Guard<T extends Turnstile = Turnstile, C extends Copy = Copy> {
   }): Promise<Woken> {
     return this.#turn(runId, () => {
       const run = this.get(runId);
-      if (!memberSteps(run.lane.header).includes(step)) throw new Error(`Unknown member step: ${step}`);
+      if (!memberSteps(run.lane.header, this.actionMeta()).includes(step)) throw new Error(`Unknown member step: ${step}`);
       const live = entry.live ?? true;
-      if (live && (run.status !== 'active' || clearsSteps(run))) throw new Error('Cannot wake a member while the run is not running');
+      if (live && (run.status !== 'active' || this.alone(run))) throw new Error('Cannot wake a member while the run is not running');
       const members = this.#landed(runId);
       const woken: Woken = {
         session: entry.session, seq: entry.seq ?? run.seq, at: entry.at ?? new Date().toISOString(),
@@ -228,11 +229,6 @@ export class Guard<T extends Turnstile = Turnstile, C extends Copy = Copy> {
     return stopped;
   }
 
-  protected copy(runId: string): C | undefined {
-    if (!this.#copies.has(runId)) this.#copies.set(runId, this.#parts.copy(runId, (runId, kind, data) => this.#emit(runId, kind, data)));
-    return this.#copies.get(runId);
-  }
-
   open(runId: string, lane: LaneSnapshot, settings: FrozenSettings): Promise<Run> {
     const change = structuredClone({ kind: 'run.opened' as const, lane, settings });
     return this.#turn(runId, async () => {
@@ -249,8 +245,15 @@ export class Guard<T extends Turnstile = Turnstile, C extends Copy = Copy> {
   #expire?: (session: string) => Promise<unknown> | void;
   onExpire(expire: (session: string) => Promise<unknown> | void) { this.#expire = expire; }
 
-  #script?: { settle(run: Run): Promise<ToolDone | undefined>; leave(runId: string): Promise<void> };
-  onScript(script: { settle(run: Run): Promise<ToolDone | undefined>; leave(runId: string): Promise<void> }) { this.#script = script; }
+  registerAction(name: string, action: RegisteredAction) { this.#actions.set(name, action); }
+  action(name: string): RegisteredAction | undefined { return this.#actions.get(name); }
+  actions(): RegisteredActionMap { return this.#actions.all(); }
+  actionMeta(): Readonly<Record<string, LaneActionMeta>> { return this.#actions.meta(); }
+  alone(run: Run): boolean { return this.#actions.alone(run); }
+  holdsHost(run: Run): boolean { return this.#actions.holdsHost(run); }
+  canStop(tool: string): boolean { return this.#actions.canStop(tool); }
+  wakesOnTool(tool: string): boolean { return this.#actions.wakes(tool); }
+  stopTools(runId: string): Promise<void> { return this.#actions.stop(runId); }
 
   restartDispatch(runId: string, session: string, round: number) {
     const chain = this.#dispatches.get(runId);
@@ -374,10 +377,10 @@ export class Guard<T extends Turnstile = Turnstile, C extends Copy = Copy> {
     this.#options.bus.publish(`run/${this.#options.hub}/${runId}`, kind, data);
   }
 
-  async #commit(runId: string, change: LedgerEntry['change'], precondition?: () => void): Promise<Run> {
+  async #commit(runId: string, change: LedgerEntry['change'], precondition?: () => void, takeover = false): Promise<Run> {
     const prev = this.#runs.get(runId);
     const entry = { seq: (prev?.seq ?? 0) + 1, at: new Date().toISOString(), change };
-    const run = project(runId, prev, entry);
+    const run = project(runId, prev, entry, this.actionMeta());
     const timeout = run.session ? budget(run, this.#options.stepTimeoutMs) : 0;
     if (run.status === 'active' && prev?.status !== 'active') {
       for (const other of this.#runs.values()) {
@@ -396,11 +399,11 @@ export class Guard<T extends Turnstile = Turnstile, C extends Copy = Copy> {
     if (next) this.#dispatches.set(runId, next);
     else this.#dispatches.delete(runId);
     point('afterAppend');
-    if (change.kind === 'run.opened') this.#members.ensure(runId, run.lane.header);
+    if (change.kind === 'run.opened') this.#members.ensure(runId, run.lane.header, this.actionMeta());
     this.#runs.set(runId, run);
     this.#index = undefined;
     this.#changed(structuredClone(run));
-    if (leaving || (change.kind === 'tool.started' && clearsSteps(run))) await this.#stopMembers(runId);
+    if (leaving || (change.kind === 'tool.started' && this.alone(run))) await this.#stopMembers(runId);
     this.#store.snapshot(run);
     point('afterSnapshot');
     if (movesRun(change)) {
@@ -409,44 +412,34 @@ export class Guard<T extends Turnstile = Turnstile, C extends Copy = Copy> {
       if (run.session && !this.#closed) this.#watch(run, timeout);
     }
     const kind = change.kind === 'decision' ? 'run.decided' : change.kind;
-    const script = scriptEnd(change);
-    this.#emit(runId, kind, { wi: runId, seq: run.seq, status: run.status, step: run.step, round: run.round,
+    const extra = change.kind === 'tool.done' ? this.#actions.eventData(change) : undefined;
+    this.#emit(runId, kind, {
+      wi: runId, seq: run.seq, status: run.status, step: run.step, round: run.round,
       ...('cause' in change && { cause: change.cause }),
-      ...(script && { tool: 'script', result: script.status, ...(!('cause' in change) && { reason: script.text.split('\n', 1)[0]!.slice(0, 200) }) }) });
+      ...extra,
+    });
     point('afterEvent');
     if (change.kind === 'step.started') this.#clearWoken(runId, [change.step]);
     else if (change.kind === 'run.resumed' && change.settings !== undefined) this.#clearWoken(runId);
-    if (prev) this.#comment(prev, entry);
-    if (run.status !== 'active' || this.#parts.leaves?.(run, change)) await this.landing.leave(runId);
-    await this.#publish(run, run.session ?? prev?.session);
+    await this.#runFollow({ prev, run: this.get(runId), entry, retry: false, ...(takeover && { takeover: true }) });
     return this.get(runId);
   }
 
-  async #publish(run: Run, session?: string, tick = false) {
-    const { wi: runId, status } = run;
-    clearTimeout(this.#sync.get(runId));
-    this.#sync.delete(runId);
-    const active = status === 'active';
-    // AIHub refuses Git while paused: attach the session before the first push.
-    if (active && !tick) await this.#progress?.(this.get(runId));
-    const result = await this.copy(runId)?.publish(run, session);
-    const again = (ms: number) => {
-      if (this.#closed) return;
-      const timer = setTimeout(() => {
-        void this.#turn(runId, async () => {
-          if (this.#sync.get(runId) === timer) await this.#publish(run, session, true);
-        }).catch(err => this.#parts.log?.(String(err)));
-      }, ms).unref();
-      this.#sync.set(runId, timer);
-    };
-    if (result && (active || !result.pushed)) again(result.retryMs);
-    if (active || result?.pushed === false) return;
-    try { await this.#progress?.(this.get(runId)); }
-    catch (error) {
-      if (!this.#parts.unreachable(error)) throw error;
-      (this.#options.log ?? this.#parts.log)?.(`guard stop of ${runId} not at AIHub yet: ${error}`);
-      again(5000);
-    }
+  async #runFollow(event: FollowEvent) {
+    const { wi: runId } = event.run;
+    clearTimeout(this.#followTimers.get(runId));
+    this.#followTimers.delete(runId);
+    const result = await this.#follow.committed?.(event);
+    if (!result || this.#closed || !this.#runs.has(runId)) return;
+    const timer = setTimeout(() => {
+      void this.#turn(runId, async () => {
+        if (this.#followTimers.get(runId) !== timer) return;
+        const current = this.#runs.get(runId);
+        if (!current) return;
+        await this.#runFollow({ ...event, run: structuredClone(current), retry: true });
+      }).catch(err => (this.#options.log ?? this.#parts.log)?.(String(err)));
+    }, result.retryMs).unref();
+    this.#followTimers.set(runId, timer);
   }
 
   #watch(run: Run, ms: number) {
@@ -479,15 +472,15 @@ export class Guard<T extends Turnstile = Turnstile, C extends Copy = Copy> {
     arm(ms);
   }
 
-  #comment(prev: Run, { seq, change }: LedgerEntry) {
-    if (change.kind !== 'decision') return;
-    const { wi: runId, step, round } = prev;
-    const comment = { wi: runId, step, round, ledgerSeq: seq, decision: structuredClone(change) };
-    const submit = (retry = false) => {
-      if (retry && !this.#runs.has(runId)) return;
-      void this.#options.pendingwrites.enqueue(comment).catch(() => {
+  #retry(runId: string, task: () => Promise<void>, delayMs = 5000) {
+    const submit = (retrying = false) => {
+      if (retrying && (this.#closed || !this.#runs.has(runId))) return;
+      void task().catch(() => {
         if (this.#closed) return;
-        const timer = setTimeout(() => { this.#retries.delete(timer); submit(true); }, 5000).unref();
+        const timer = setTimeout(() => {
+          this.#retries.delete(timer);
+          submit(true);
+        }, delayMs).unref();
         this.#retries.add(timer);
       });
     };
@@ -498,20 +491,20 @@ export class Guard<T extends Turnstile = Turnstile, C extends Copy = Copy> {
     return this.#turn(runId, async () => {
       clearTimeout(this.#timers.get(runId));
       this.#timers.delete(runId);
-      clearTimeout(this.#sync.get(runId));
-      this.#sync.delete(runId);
+      clearTimeout(this.#followTimers.get(runId));
+      this.#followTimers.delete(runId);
       const session = this.#runs.get(runId)?.session;
       if (session) await this.#options.stop(runId, session);
       else if (this.#expire) {
         const last = this.ledger(runId).findLast(e => e.change.kind === 'step.started')?.change;
         if (last?.kind === 'step.started') await this.#expire(last.session);
       }
-      await this.#script?.leave(runId);
+      await this.#actions.leave(runId);
       await this.#stopMembers(runId);
-      await this.landing.leave(runId);
+      await this.#follow.leaving?.(runId);
       quarantine();
       this.#dispatches.delete(runId);
-      this.#copies.delete(runId);
+      this.#follow.removed?.(runId);
       this.#runs.delete(runId);
       this.#index = undefined;
       this.#changed({ wi: runId, removed: true });
@@ -524,27 +517,27 @@ export class Guard<T extends Turnstile = Turnstile, C extends Copy = Copy> {
     await Promise.allSettled(this.#tails.values());
     for (const timer of this.#timers.values()) clearTimeout(timer);
     for (const timer of this.#retries) clearTimeout(timer);
-    for (const timer of this.#sync.values()) clearTimeout(timer);
-    this.#sync.clear();
+    for (const timer of this.#followTimers.values()) clearTimeout(timer);
+    this.#followTimers.clear();
     this.#timers.clear();
     this.#retries.clear();
     await Promise.all(this.list().map(async ({ wi: runId, session }) => {
       this.slots.release('job', `${this.#options.hub}/${runId}`);
       if (session) {
         await this.#options.stop(runId, session, 'host_closing');
-        await this.copy(runId)?.publish(this.get(runId), session, true);
+        await this.#follow.closingSession?.(this.get(runId), session);
       }
-      await this.#script?.leave(runId);
+      await this.#actions.leave(runId);
       for (const woken of Object.values(this.#members.read(runId).woken)) {
         if (woken.live) await this.#options.stop(runId, woken.session);
       }
-      await this.landing.leave(runId);
+      await this.#follow.leaving?.(runId);
     }));
   }
 
   async recover(): Promise<void> {
     this.#recovered.length = 0;
-    await this.landing.recover();
+    await this.#follow.recovering?.();
     for (const runId of this.#store.runs()) {
       try { await this.#turn(runId, () => this.#replay(runId)); }
       catch (error) {
@@ -557,44 +550,47 @@ export class Guard<T extends Turnstile = Turnstile, C extends Copy = Copy> {
   }
 
   async #replay(runId: string, takeover?: FrozenSettings) {
+    const ledger = this.ledger(runId);
     let run: Run | undefined;
-    for (const entry of this.ledger(runId)) {
+    for (const entry of ledger) {
       const prev = run;
-      run = project(runId, prev, entry);
+      run = project(runId, prev, entry, this.actionMeta());
       const next = this.#nextDispatch(run, prev, entry.change);
       if (next) this.#dispatches.set(runId, next);
       else this.#dispatches.delete(runId);
-      if (prev) this.#comment(prev, entry);
     }
     if (!run) return;
-    if (!takeover) await this.copy(runId)?.clearLocks();
+    await this.#follow.replayed?.(runId, ledger, Boolean(takeover));
     this.#store.snapshot(run);
     this.#runs.set(runId, run);
     this.#index = undefined;
-    await this.#recoverMembers(runId, run, this.ledger(runId));
+    await this.#recoverMembers(runId, run, ledger);
     this.#changed(structuredClone(run));
     const pending = this.#store.pending(runId);
     if (pending && pending.seq !== run.seq) this.#store.clearPending(runId);
+    const taken = Boolean(takeover);
     const claimed = takeover && returnedToDraft(run)
-      ? await this.#commit(runId, { kind: 'run.resumed', settings: takeover })
+      ? await this.#commit(runId, { kind: 'run.resumed', settings: takeover }, undefined, taken)
       : await this.#recoverClaim(run);
     if (claimed) run = claimed;
     else if (run.session) {
       if (!takeover) await this.#options.stop(runId, run.session, 'station_restart');
       this.#options.crashpoint?.('afterStop', runId, 'step.ended');
-      run = await this.#commit(runId, { kind: 'step.ended', session: run.session, cause: 'station_restart' });
+      run = await this.#commit(runId, { kind: 'step.ended', session: run.session, cause: 'station_restart' }, undefined, taken);
     } else if (run.tool) {
-      run = await this.#commit(runId, (run.tool === 'script' && await this.#script?.settle(run)) || { kind: 'tool.done', tool: run.tool, cause: 'station_restart' });
+      const action = this.#actions.get(run.tool);
+      const settled = action && 'settle' in action ? await action.settle?.(run) : undefined;
+      run = await this.#commit(runId, settled ?? { kind: 'tool.done', tool: run.tool, cause: 'station_restart' }, undefined, taken);
     } else if (takeover && run.status === 'needs_owner') {
       const settings = pending?.seq === run.seq ? pending.settings : undefined;
-      run = await this.#commit(runId, { kind: 'run.resumed', ...(settings && { settings }) });
+      run = await this.#commit(runId, { kind: 'run.resumed', ...(settings && { settings }) }, undefined, taken);
       if (settings) this.#store.clearPending(runId);
-    } else await this.#publish(run);
+    } else await this.#runFollow({ run: this.get(runId), retry: false, ...(taken && { takeover: true }) });
     if (run.status === 'active') this.#emit(runId, 'run.recovered', { wi: runId, seq: run.seq });
   }
 
   async #recoverMembers(runId: string, run: Run, ledger: LedgerEntry[]) {
-    const members = this.#members.ensure(runId, run.lane.header);
+    const members = this.#members.ensure(runId, run.lane.header, this.actionMeta());
     const { changed, interrupted } = recoverWoken(ledger, members, session => this.#messages(session), run.status === 'active');
     if (changed) this.#writeMembers(runId, members);
     for (const member of interrupted) {

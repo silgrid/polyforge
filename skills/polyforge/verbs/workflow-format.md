@@ -7,7 +7,7 @@
 
 `pf workflow list` 的 `lanes` 是这台主机的全部车道，所有项目共用；`custom_dir` 是
 自定义车道的目录，下文写作 `<custom_dir>`。新建、复制一份或改名时，**车道名不能和内置车道相同**；
-直接编辑内置车道会存成它的本地版本，名字不能改，也不能删除（`integrate`、`release` 这类内置声明了 `acceptance: none` 的车道改的时候必须保留这一行）。
+直接编辑内置车道会存成它的本地版本，名字不能改，也不能删除。
 
 从零写：创建 `<custom_dir>/<车道名>/`，按下面的例子写 `LANE.md`、`steps/*.md` 和 `trial.yaml`。
 从内置车道改：可以直接在工作流页点「编辑」改出本地版本（第一次保存只能存成新版本，之后可选「覆盖」或「新版本」，随时可以「改用官方」）；
@@ -17,7 +17,7 @@
 
 本地版本和自定义车道都独立保存，内置车道随主机升级更新时不会盖掉你的本地版本，页面会提示「官方有更新」。
 
-不建票也能跑（`pf workflow start <车道>`）的车道，步骤只用 `run: session` 和脚本，不写 `branch`、`hub`，
+不建票也能跑（`pf workflow start <车道>`）的车道，步骤只用 `run: session`、脚本或已登记的动作（`run: tool:<名字>`），不写 `branch`、`hub`，
 也不欠 `plan-fast`、`plan-light`、`plan-full` 这三种检查；步骤要用的东西由它们自己写进 `artifacts/`。
 无票运行的会话步骤只用 `pf step run` 和 `pf step handoff` 这两条步骤命令。启动智能体结束运行用 `pf run decide`，无需 `pf run wrap`。
 
@@ -29,9 +29,9 @@
 - `format` 是数字，不是字符串；`lane` 与目录同名，不以 `.` 或 `_` 开头，
   不含路径分隔符，也不能叫 `session`（保留给会话直接做的票）；`summary` 是一句非空说明。
 - `steps` 是非空列表。每项的 `id` 唯一，匹配 `[a-z][a-z0-9-]*`；`session` 和 `butler` 是保留 id。
-  `run` 只选 `session`、`tool:sync`、`tool:publish`、`tool:merge`，或自己写的脚本 `scripts/<名字>.ts`（见「自己写脚本」）。
+  `run` 选 `session`、已登记的动作 `tool:<名字>`（工单默认登记 `tool:sync`、`tool:publish`、`tool:merge`），或自己写的脚本 `scripts/<名字>.ts`（见「自己写脚本」）。用了新登记 `run: tool:<名字>` 的在跑运行不能直接退回旧版主机，升级回退前需先跑完或先停。
 - `session` 必须给 `brief`：相对车道目录、实际存在的文件，如 `steps/build.md`。
-  `tool:sync` 也可给 `brief`，供冲突时同名会话使用。
+  声明允许带说明的动作（如 `tool:sync`）也可给 `brief`，供冲突或介入时同名会话使用。
 - **列表顺序画主路径**。`back: [build]` 从本步画返工箭头到 build，
   目标必须是已有 id。两者供展示和启动智能体参考；`back` 不是跳转指令或守卫的许可表。
   何时跳过、回退或停票由正文写明。
@@ -138,8 +138,13 @@ verdict: redo
   `pf msg send --to owner` 只提问，不替代停票；停票等答复用 decide 的 `--park --question` 一步完成。引用放行原话用 `--per-owner <消息号>`。
 - 同步、发布、合入、收尾用 `pf run sync|publish|merge|wrap`，不是让步骤手工代做。
   工具步骤启动前会停掉醒着的步骤，先等在回复的步骤回完；需要时用 `pf run stop`
-  全部停掉，但只停这一刻，之后的来信仍会叫醒步骤，要停住就停票；可查
+  全部停掉，但只停这一刻，之后的来信仍会叫醒步骤，要停住就停票；需要时可查
   `landings`、`known-red`。
+- 已知红（`pf run known-red`）：登记用 `pf run known-red open --project <项目> --data @file`，
+  文件写 `{"wi": "<修复票号>", "tests": [{"repo": "<仓>", "command": "<原命令>", "unit": "<测试项>"}], "batch": "<本批的票>", "source": "l2"}`
+  （`source` 取 `l2` 表示集成检查发现，`l3` 表示发版核验发现）；
+  销账用 `pf run known-red close --project <项目> --data @file`，
+  文件写 `{"wi": "<修复票号>", "state": "fixed", "batch": "<本批的票>"}`（`state` 只写 `fixed` 或 `not_fixed`）。一份文件写一张修复票。
 
 ## develop 示例：一张票从实现到收尾
 

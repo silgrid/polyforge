@@ -60,7 +60,7 @@ function compareText(a: string, b: string): number {
 
 function columnOf(kind: LinkNode['kind']): Column {
   if (kind === 'person') return 0;
-  if (kind === 'session' || kind === 'timer') return 1;
+  if (kind === 'session' || kind === 'timer' || kind === 'event') return 1;
   return 2;
 }
 
@@ -401,7 +401,7 @@ function classifyEdges(
 function baseNodeHeight(kind: LinkNode['kind'], small: boolean, compact: boolean): number {
   if (kind === 'person') return small ? 48 : 40;
   if (kind === 'agent') return small ? 36 : 40;
-  if (kind === 'timer') return 28;
+  if (kind === 'timer' || kind === 'event') return 28;
   return compact ? 42 : 34;
 }
 
@@ -417,7 +417,7 @@ function fitLabel(node: LayoutNode, small: boolean, scale: number): string {
     const budget = small ? node.w - 18 - livePad : node.w - 50 - livePad;
     return clipText(node.name, budget, nameSize);
   }
-  const soft = node.kind === 'timer' || Boolean(node.grouped);
+  const soft = node.kind === 'timer' || node.kind === 'event' || Boolean(node.grouped);
   const countBudget = !small && node.count > 0 ? textWidth(String(node.count), tinySize) + 12 : 0;
   const sidePad = small ? (node.column === 0 ? 4 : 18) : 24;
   const budget = node.w - sidePad - countBudget - livePad;

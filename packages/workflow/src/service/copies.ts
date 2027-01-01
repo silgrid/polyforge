@@ -141,7 +141,7 @@ export function parseCopyFiles(
         const text = errorText(err);
         if (!errors.includes(text)) errors.push(text);
       }
-      errors.push(...authoringErrors(header, fields));
+      errors.push(...authoringErrors(header, fields, md));
     }
   }
   const name = header?.lane ?? raw.name;

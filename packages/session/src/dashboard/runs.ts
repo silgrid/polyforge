@@ -45,11 +45,13 @@ function parentRef(starter: string, store: DashboardSessionSource['store'], chai
 
 function resolveStartedBy(chain: SessionChain, store: DashboardSessionSource['store'], chains: SessionChains): StartedBy {
   if (chain.head) {
+    if (chain.head.event) return { kind: 'event', listener: chain.head.event };
     if (chain.head.timer) return { kind: 'timer', timer: chain.head.timer };
     if (chain.head.startedBy) return parentRef(chain.head.startedBy, store, chains);
     return { kind: 'user' };
   }
   const firstTurn = chain.turns[0];
+  if (firstTurn?.openedBy === 'event') return { kind: 'event', ...(firstTurn.event ? { listener: firstTurn.event } : {}) };
   if (firstTurn?.openedBy === 'timer') return { kind: 'timer', ...(firstTurn.timer ? { timer: firstTurn.timer } : {}) };
   const starter = chain.turns.find(turn => turn.startedBy)?.startedBy;
   return starter ? parentRef(starter, store, chains) : { kind: 'user' };
@@ -158,7 +160,7 @@ export function agentStartMeta(
     if (!agentHeads.has(session.id)) return undefined;
     const resolved = sessionProject(session, { workspaceProjects });
     if (resolved && !resolved.startsWith(`${profile}/`)) return undefined;
-    const starter = session.timer
+    const starter = session.timer || session.event
       ? 'timer'
       : session.startedBy
         ? `agent:${store.heir(session.startedBy)}`

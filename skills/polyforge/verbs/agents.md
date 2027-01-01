@@ -66,12 +66,11 @@ Opens a real session on this host, in this session's directory, and sends it the
 may start is in `SKILL.md`, 「Which agents a session may start」: an agent (智能体, the 「智能体」 page) or
 a harness the user or an instruction of yours names, and one that rule 7 of the host's session
 rules lists. Not for a session that is already open (`pf msg send`), and code of a project only as
-said below for `coder`.
+said below for an agent that writes project code.
 
-- `--agent` is the exact name, or the id (built in: `coder`, `review`, `plan-review`, `debug`,
-  `docs`). `pf agent templates` lists the saved ones, a name, a note and an id a line, and the
-  harnesses. A name that was changed is refused with the names there are now: pick the one
-  meant, or ask the user.
+- `--agent` is the exact name, or the id. `pf agent templates` lists the saved ones, a name, a note
+  and an id a line, and the harnesses. A name that was changed is refused with the names there are
+  now: pick the one meant, or ask the user.
 - `--project` is the name of a project bound to this workspace. Write it when several are bound
   (「这次做的项目」 in your prompt, or what the task is about): the started session keeps it and is
   listed under it. Left out, it takes the project of this session, else the only one bound here,
@@ -92,19 +91,19 @@ said below for `coder`.
   It takes no `--effort`: its strength is part of the model's name.
 - Write the task so that it stands alone: what to look at, what to answer. The other session
   sees the files, not this conversation. How the answer comes back is added by the host.
-- Start 写代码 (`coder`) on project code only for a ticket this session has claimed with
-  `pf submit <id> --session`, also when the user names it. The task names the repository's directory, the
-  commit to start from and a short name no other job uses, such as `886-a`; paths are absolute. That
-  directory is your own copy, the one you work the ticket in, never the one under `.repo/`: a commit made
-  in another clone cannot be merged into yours, nor its copy removed from there. `coder`
-  sees commits only: commit what the job needs in your own copy. Never commit what the user left uncommitted;
-  ask when the job needs it.
-- A session that may only look, not change files, never starts `coder`: what it starts may not either. It
-  writes to the user what is to be changed.
-- `coder` works in a copy of its own, `<workspace>/.polyforge-worktrees/<repo>-<name>` on the branch
-  `coder/<name>`, and its answer names the directory, the branch and the commit. Merge only what it says is
-  done, its checks passed: `git merge --no-ff <commit>` in your own copy. Otherwise keep its copy, write to
-  it to go on or take over there, and start nothing that depends on it.
+- Start an agent that writes project code on project code only for a ticket this
+  session has claimed with `pf submit <id> --session`, also when the user names it. The task names the
+  repository's directory, the commit to start from and a short name no other job uses, such as `886-a`;
+  paths are absolute. That directory is your own copy, the one you work the ticket in, never the one
+  under `.repo/`: a commit made in another clone cannot be merged into yours, nor its copy removed from
+  there. Such an agent sees commits only: commit what the job needs in your own copy. Never commit what
+  the user left uncommitted; ask when the job needs it.
+- A session that may only look, not change files, never starts an agent to write project code: what it
+  starts may not either. It writes to the user what is to be changed.
+- When an agent works in a copy of its own (for example `<workspace>/.polyforge-worktrees/<repo>-<name>`),
+  its answer names the directory, the branch and the commit. Merge only what it says is done, its checks
+  passed: `git merge --no-ff <commit>` in your own copy. Otherwise keep its copy, write to it to go on
+  or take over there, and start nothing that depends on it.
 - Once merged, run `git worktree remove "<directory>"` and `git branch -d "<branch>"` from your own copy,
   each in a call of its own, with the names its answer gave. A refusal means that something is not
   committed or not merged yet: look, never force it.
@@ -126,11 +125,15 @@ said below for `coder`.
 - A workflow step may start one while it is its turn, and cannot hand off before each has answered; the refusal
   names those still open. One that it stops counts as answered, and its waiting letters are not kept.
 - From a session that is public to teammates the other one changes things without asking when the
-  user's own words, an agent's scheduled timer (「定时启动」), a local own session's letter (not
-  working for a teammate), or the answer to an authorized task opened this turn. Turns opened by
-  in-session timers, background work, handover, restart continuation, or model failover keep the
-  previous turn's standing. In a turn opened by a teammate's letter, by another host's letter, or
-  before anyone has spoken, the task is an ordinary letter: it asks the user before it changes anything.
+  user's own words, an agent's scheduled timer (「定时启动」), an event listener turn with
+  「允许直接派发」 enabled, a local own session's letter (not working for a teammate), or the answer
+  to an authorized task opened this turn. Turns opened by in-session timers, background work,
+  handover, restart continuation, or model failover keep the previous turn's standing — except an
+  event turn, whose dispatch authorization is revoked as soon as that event turn ends so a later
+  harness-started turn (such as an in-session timer) never carries it. In an event turn whose
+  「允许直接派发」 is off (public or private), in a turn opened by a teammate's letter, by another
+  host's letter, or before anyone has spoken, the task is an ordinary letter: it asks the user
+  before it changes anything.
 
 | Refusal | What to do |
 |---|---|

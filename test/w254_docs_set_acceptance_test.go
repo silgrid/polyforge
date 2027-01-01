@@ -200,8 +200,8 @@ func TestDocSetInTreePointersFollowMoves(t *testing.T) {
 		stale = append(stale, "apps/pf/src/kernel/command.ts's extension-point pointer strings still name no docs/extending.md location")
 	}
 	lanes, err := fs.Glob(os.DirFS(w254Root(t)), "workflows/*/LANE.md")
-	if err != nil || len(lanes) != 4 {
-		t.Fatalf("glob workflows/*/LANE.md: %v (%d lanes, want 4)", err, len(lanes))
+	if err != nil || len(lanes) != 1 {
+		t.Fatalf("glob workflows/*/LANE.md: %v (%d lanes, want 1)", err, len(lanes))
 	}
 	for _, lane := range lanes {
 		if strings.Contains(w254Page(t, lane), "README, `pf daemon` flags") {
