@@ -5,7 +5,7 @@ import { agyStepRefusal, cleanupDispatch, conciseRule, programEnv, STEP_WORKSPAC
 import { candidatePicks, candidatePicksOf, harnessFacts, modelRef, readCandidate, type LaneHeader, type LanePin, type LaneStep } from '@polyforge/contract';
 import type { FrozenSettings } from '@polyforge/workspace';
 import type { Mailbox, MailPrincipal, Message, Project as MailScope } from '@polyforge/messaging';
-import { freezeHeader, pinVersion, type RunOptions, type RunParts, type steps } from '@polyforge/workflow/host';
+import { checkStepActions, freezeHeader, pinVersion, type RunOptions, type RunParts, type steps } from '@polyforge/workflow/host';
 import { PfError, write, writeFileAtomic } from '@polyforge/kernel';
 import { capsuleDir, returnedToDraft, type Guard, type Run } from '../guard/index.ts';
 import { ticketAddressBook } from '../addressbook.ts';
@@ -210,6 +210,7 @@ export function claims(options: ToolOptions, { acquireSlot, release }: Pick<Retu
         const dir = capsuleDir(root, wi), file = join(dir, 'claim.json');
         mkdirSync(join(dir, 'artifacts'), { recursive: true });
         const { header, pin, versionLabel } = await options.snapshot(claim.lane, join(root, wi, 'lane'), claim.pin);
+        checkStepActions(header.steps, guard.actions());
         const checkout = await guard.checkout(wi, signal);
         try {
           const previous = checkout?.run && frozenLane(checkout.run.lane);

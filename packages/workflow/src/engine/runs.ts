@@ -16,6 +16,7 @@ import { owesOf } from './check.ts';
 import { Guard, type GuardOptions } from './guard.ts';
 import { handoffs } from './records.ts';
 import { runs, serve } from './run.ts';
+import { checkStepActions } from './script.ts';
 import { freezeHeader } from './snapshot.ts';
 import { speaking } from './speak.ts';
 import { runDir, Store } from './store.ts';
@@ -222,6 +223,7 @@ export function workflowRuns(options: WorkflowRunsOptions) {
     const { header, pin, versionLabel } = await lanes.read(name);
     const missing = unmet(header, elsewhere.evidence, guard.actions());
     if (missing) throw refused(elsewhere.refusal(name, missing));
+    checkStepActions(header.steps, guard.actions());
     const unknown = Object.keys(params).filter(key => !Object.hasOwn(header.params ?? {}, key));
     if (unknown.length) throw refused(`${name} 没有参数 ${unknown.join('、')}；可用的：${Object.keys(header.params ?? {}).join('、') || '（没有）'}`);
     const settings = options.projects.freeze(name, input.boundTo);

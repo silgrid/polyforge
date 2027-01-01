@@ -12,7 +12,7 @@ test('help is one text, on stdout, and asks nobody', { timeout: 60_000 }, async 
   const log = join(dir, 'run.log');
   const st = await fakeStation(() => ({ body: JSON.stringify({ id: '1', path: log, cwd: dir }) }));
   t.after(() => st.close());
-  const station = { PF_DAEMON_SOCKET: st.socket }, step = { ...station, PF_WI_ID: 'wi_st', PF_DAEMON_ID: 'm-test' };
+  const station = { PF_DAEMON_SOCKET: st.socket }, step = { ...station, PF_WI_ID: 'wi_st', PF_DAEMON_ID: 'm-test', PF_STEP_TOKEN: 'pfst_test' };
   const task = { ...station, PF_TASK_ID: 'task_1', PF_DAEMON_ID: 'm-test' };
   const helpOf = async (name: string) => {
     const help = await runPf(['help', name], station);

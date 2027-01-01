@@ -2,9 +2,11 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   scriptOf,
+  type HereAction,
   type HereSource,
   type HereWorkflow,
   type HereWorkflowStep,
+  type LaneActionMeta,
   type LaneEntry,
   type LaneFields,
   type LaneHeader,
@@ -15,10 +17,35 @@ import { oweKey } from '../model/header.ts';
 import { workflow, type LaneRoots } from './index.ts';
 
 function stepOf(step: LaneStep): HereWorkflowStep {
-  if (step.run === 'session') return { id: step.id, kind: 'session' };
-  if (scriptOf(step)) return { id: step.id, kind: 'script' };
+  const inputs = step.inputs && Object.keys(step.inputs).length > 0
+    ? Object.fromEntries(Object.entries(step.inputs).map(([key, value]) => [key, mask(value)]))
+    : undefined;
+  const owes = step.owes?.length ? step.owes.map(oweKey) : undefined;
+  const actions = step.actions?.length ? [...step.actions] : undefined;
+  const details = {
+    ...(inputs && { inputs }),
+    ...(owes && { owes }),
+    ...(actions && { actions }),
+  };
+  if (step.run === 'session') return { id: step.id, kind: 'session', ...details };
+  if (scriptOf(step)) return { id: step.id, kind: 'script', ...details };
   const tool = step.run.startsWith('tool:') ? step.run.slice('tool:'.length) : step.run;
-  return { id: step.id, kind: 'tool', tool };
+  return { id: step.id, kind: 'tool', tool, ...details };
+}
+
+export function hereActions(
+  groups: readonly { scope: HereAction['scope']; actions: Readonly<Record<string, LaneActionMeta>> }[],
+): HereAction[] {
+  const rows: HereAction[] = [];
+  const seen = new Set<string>();
+  for (const { scope, actions } of groups) {
+    for (const [name, meta] of Object.entries(actions)) {
+      if (name === 'script' || seen.has(name)) continue;
+      seen.add(name);
+      rows.push({ name, label: mask(meta.label), ...(meta.alone && { alone: true }), scope });
+    }
+  }
+  return rows;
 }
 
 function sourceOf(entry: LaneEntry): HereSource {

@@ -1,5 +1,6 @@
 import {
   HERE_KINDS,
+  type HereAction,
   type HereAgent,
   type HereAgentModel,
   type HereAgentTimer,
@@ -80,6 +81,12 @@ function formatWorkflowLine(row: HereWorkflow): string {
   return `${row.name}  [${sourceLabels[row.source]}]${summary ? `  ${summary}` : ''}`;
 }
 
+function formatActionLine(row: HereAction): string {
+  const tags = [row.scope === 'ticket' ? '工单' : '通用'];
+  if (row.alone) tags.push('整步独占');
+  return `${row.name}  [${tags.join(', ')}]  ${briefText(row.label)}`;
+}
+
 function formatAutomationLine(row: HereAutomation): string {
   const status = row.enabled ? '启用' : '停用';
   const note = briefText(row.note);
@@ -120,9 +127,10 @@ function renderOverview(report: HostHere): string {
   const agents = sectionText(agentTitle, report.agents, formatAgentLine, { kind: 'agent', limit: OVERVIEW_LIMIT });
   const skills = sectionText('Skills:', report.skills, formatSkillLine, { kind: 'skill', limit: OVERVIEW_LIMIT });
   const workflows = sectionText('Workflows:', report.workflows, formatWorkflowLine, { kind: 'workflow', limit: OVERVIEW_LIMIT });
+  const actions = report.actions ? sectionText('Workflow actions:', report.actions, formatActionLine) : undefined;
   const automations = sectionText('Automations:', report.automations, formatAutomationLine, { kind: 'automation', limit: OVERVIEW_LIMIT });
   const topics = sectionText('Topics:', report.topics, formatTopicLine, { kind: 'topic', limit: OVERVIEW_LIMIT });
-  const sections = [projects, harnesses, agents, skills, workflows, automations, topics].join('\n');
+  const sections = [projects, harnesses, agents, skills, workflows, actions, automations, topics].filter(Boolean).join('\n');
   return `What this host has now:\n\n${sections}\nDetail: pf help here <agent|skill|workflow|automation|topic> [<name-or-id>]\n`;
 }
 
@@ -184,7 +192,18 @@ function renderWorkflow(item: HereWorkflow): string {
       '  Steps:',
       ...item.steps.map(step => {
         const kind = step.kind === 'tool' && step.tool ? `tool:${step.tool}` : step.kind;
-        return `    ${step.id} (${kind})`;
+        const parts: string[] = [];
+        if (step.inputs && Object.keys(step.inputs).length > 0) {
+          parts.push(`in: ${Object.entries(step.inputs).map(([k, v]) => `${k}=${v}`).join(', ')}`);
+        }
+        if (step.owes && step.owes.length > 0) {
+          parts.push(`out: ${step.owes.join(', ')}`);
+        }
+        if (step.actions && step.actions.length > 0) {
+          parts.push(`actions: ${step.actions.join(', ')}`);
+        }
+        const detail = parts.length > 0 ? ` [${parts.join('; ')}]` : '';
+        return `    ${step.id} (${kind})${detail}`;
       }),
     ];
   const quoted = shellArg(item.name);

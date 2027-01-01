@@ -4,6 +4,7 @@ import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFi
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { Slots, workflow, workflowRuns, type RunInput, type RunLetter, type WorkflowRunsOptions } from '@polyforge/workflow/host';
 import { fakeHost, kept, until } from './stand-ins.ts';
 
@@ -446,4 +447,119 @@ test('open skips ended runs and reads each open ledger once per refresh', async 
   assert.deepEqual(e.it.list().map(row => row.id).sort(), [ended.id, live.id].sort());
   assert.deepEqual(reads.sort(), [ended.id, live.id].sort());
   e.die();
+});
+
+test('a non-code script -> AI -> script workflow runs end to end with one rework and no ticket or repo wording', async t => {
+  const on = stage(t);
+  const realFactory = fileURLToPath(new URL('../../../workflows', import.meta.url));
+  on.lane('digest', `---
+lane: digest
+format: 1
+summary: 拉取数据、写摘要并收尾
+max_rework: 2
+done: [{file: artifacts/summary.md}, {evidence: deliver}]
+steps:
+  - {id: fetch, run: scripts/fetch.ts, budget: 5m, owes: [{file: artifacts/data.json}]}
+  - {id: summarize, run: session, brief: steps/summarize.md, owes: [{file: artifacts/summary.md}]}
+  - {id: deliver, run: scripts/deliver.ts, budget: 5m, back: [summarize], owes: [{evidence: deliver}]}
+---
+拉数据，写摘要，收尾检查。
+`, {
+    'steps/summarize.md': '根据 artifacts/data.json 写出 artifacts/summary.md。\n',
+    'scripts/fetch.ts': [
+      "import { mkdirSync, writeFileSync } from 'node:fs';",
+      'export default async function ({ dir }: { dir: string }) {',
+      "  mkdirSync(`${dir}/artifacts`, { recursive: true });",
+      '  writeFileSync(`${dir}/artifacts/data.json`, JSON.stringify({ items: ["alpha", "beta"] }));',
+      "  return { status: 'done', text: 'fetched 2 items' };",
+      '}',
+    ].join('\n'),
+    'scripts/deliver.ts': [
+      "import { readFileSync } from 'node:fs';",
+      'export default async function ({ dir }: { dir: string }) {',
+      "  const text = readFileSync(`${dir}/artifacts/summary.md`, 'utf8');",
+      "  if (!text.includes('verified')) return { status: 'fail', text: 'missing verified mark' };",
+      "  return { status: 'done', text: 'delivered' };",
+      '}',
+    ].join('\n'),
+  });
+  const { lanes, stepHeader } = workflow({ factory: realFactory, custom: on.custom });
+  const host = fakeHost(on);
+  const { bus, turns } = host;
+  const sessions = {
+    ...host.steps,
+    ...host.butlers,
+    start: (p: never, input: { profile: { kind: string } }) =>
+      input.profile.kind === 'step' ? host.steps.start(p, input as never) : host.butlers.start(p, input as never),
+    resume: (p: never, input: { profile: { kind: string } }) =>
+      input.profile.kind === 'step' ? host.steps.resume(p, input as never) : host.butlers.resume(p, input as never),
+    stop: (p: never, input: { id: string }) => input.id.startsWith('b') ? host.butlers.stop(p, input) : host.steps.stop(p, input),
+  } as unknown as WorkflowRunsOptions['sessions'];
+  const it = workflowRuns({
+    root: on.root, bus, slots: new Slots({ job: 2, task: 1, heavy: 1 }), stepTimeoutMs: () => 3_600_000,
+    sessionMessages: s => [s], sessions, lanes,
+    home: workspace => join(workspace, 'capsules'),
+    dispatch: () => ({ env: {}, revoke() {} }),
+    mailbox: { async resume() {}, async migrate() {}, async migrateSession() {} },
+    tell(letter) { on.letters.set(letter.id, letter); },
+    steps: {
+      candidate: () => ({ harness: 'pi' }),
+      prepare: () => ({}),
+      opening: () => '',
+      background: async () => [await stepHeader('run-step.md')],
+      cleanup() {},
+      program: async () => ({ workspace: on.work, env: { PATH: process.env.PATH ?? '' } }),
+    },
+    executor: {
+      select: async () => ({ harness: 'pi', requested: undefined }),
+      handbook: async () => '启动智能体手册。',
+      addressBook: () => '通讯录。',
+      threshold: () => Infinity,
+      pass: () => ({ env: {}, bind() {}, revoke() {} }),
+    },
+    projects: { freeze: () => ({}), agent: () => undefined },
+    elsewhere: { evidence: [], refusal: (name, unmet) => `${name} ${JSON.stringify(unmet)}` },
+    admission() {}, async reap() {}, log() {},
+  });
+  on.alive.push(() => { host.die(); for (const row of it.rows.values()) row.driver.stop(); });
+  await it.recover();
+  it.serve();
+
+  const turn = async (kind: string, act: () => Promise<unknown>) => {
+    const t0 = await until(() => turns.shift());
+    assert.match(t0.text, new RegExp(`"kind":"${kind}"`));
+    await act();
+    t0.end();
+    return t0;
+  };
+  const { id, dir } = await it.start({ name: 'digest', workspace: on.work, opener: 'opener', text: '整理今日摘要' });
+  await turn('run.opened', () => it.call(butler(id), '/agent/start', { wi: id, role: 'step', step: 'fetch' }));
+  await turn('tool.done', () => it.call(butler(id), '/agent/start', { wi: id, role: 'step', step: 'summarize' }));
+
+  const firstSession = it.guard.get(id).session!;
+  const opening = await until(() => on.texts.get(firstSession));
+  assert.match(opening, /整理今日摘要/);
+  assert.match(opening, /步骤会话速查/);
+  assert.doesNotMatch(opening, /工单|仓库|返工/);
+  assert.deepEqual(JSON.parse(readFileSync(join(dir, 'artifacts', 'data.json'), 'utf8')), { items: ['alpha', 'beta'] });
+
+  writeFileSync(join(dir, 'artifacts', 'summary.md'), 'draft summary\n');
+  await it.call({ kind: 'step', wi: id, session: firstSession }, '/step/handoff', { status: 'done', body: '初稿完成。' });
+  await turn('step.handed_off', () => it.call(butler(id), '/agent/start', { wi: id, role: 'step', step: 'deliver' }));
+
+  await turn('tool.done', async () => {
+    await it.call(butler(id), '/run/decide', { wi: id, action: 'rework', target: 'summarize', why: '补齐复核标记', expect: it.guard.get(id) });
+    await it.call(butler(id), '/agent/start', { wi: id, role: 'step', step: 'summarize', resume: true });
+  });
+  writeFileSync(join(dir, 'artifacts', 'summary.md'), 'verified summary\n');
+  const secondSession = it.guard.get(id).session!;
+  await it.call({ kind: 'step', wi: id, session: secondSession }, '/step/handoff', { status: 'done', body: '已补齐。' });
+  await turn('step.handed_off', () => it.call(butler(id), '/agent/start', { wi: id, role: 'step', step: 'deliver' }));
+
+  await turn('tool.done', () => it.call(butler(id), '/run/decide', { wi: id, action: 'done', why: '摘要已收尾', expect: it.guard.get(id) }));
+  const letter = await until(() => on.letters.get(`result:${id}`));
+  assert.equal(it.find(id).state, 'done');
+  assert.equal(it.guard.get(id).rework, 1);
+  assert.doesNotMatch(letter.text, /工单|仓库|返工/);
+  assert.match(letter.text, /摘要已收尾/);
 });

@@ -16,7 +16,7 @@ async function inStep(handler: (verb: string, args: Record<string, unknown>, req
     return handler(call.verb ?? '', call.args ?? {}, req);
   });
   try {
-    await fn({ PF_WI_ID: 'wi_st', PF_DAEMON_ID: 'm-test', PF_DAEMON_SOCKET: st.socket }, st.seen);
+    await fn({ PF_WI_ID: 'wi_st', PF_DAEMON_ID: 'm-test', PF_STEP_TOKEN: 'pfst_test', PF_DAEMON_SOCKET: st.socket }, st.seen);
   } finally {
     await st.close();
   }
