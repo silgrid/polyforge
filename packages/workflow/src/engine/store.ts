@@ -1,7 +1,7 @@
 import { appendFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, rmSync, truncateSync } from 'node:fs';
 import { join } from 'node:path';
 import { write } from '@polyforge/kernel';
-import type { LedgerEntry, Run } from '../model/run.ts';
+import type { LaneSnapshot, LedgerEntry, Run } from '../model/run.ts';
 
 export function runDir(root: string, runId: string): string {
   const entry = join(root, runId);
@@ -11,9 +11,11 @@ export function runDir(root: string, runId: string): string {
 export class Store {
   readonly #root: string;
   readonly #dir: (runId: string) => string;
-  constructor(root: string, dir: (runId: string) => string) {
+  readonly #reopen?: (lane: LaneSnapshot, dir: string) => void;
+  constructor(root: string, dir: (runId: string) => string, reopen?: (lane: LaneSnapshot, dir: string) => void) {
     this.#root = root;
     this.#dir = dir;
+    this.#reopen = reopen;
     mkdirSync(root, { recursive: true });
   }
 
@@ -35,9 +37,7 @@ export class Store {
     if (!size) return [];
     const entries: LedgerEntry[] = bytes.toString('utf8', 0, size - 1).split('\n').map(line => JSON.parse(line));
     const opened = entries[0]?.change;
-    if (opened?.kind === 'run.opened' && Array.isArray(opened.lane.repos)) {
-      for (const repo of opened.lane.repos) repo.dir = join(this.dir(runId), 'repos', repo.name);
-    }
+    if (opened?.kind === 'run.opened') this.#reopen?.(opened.lane, this.dir(runId));
     return entries;
   }
 

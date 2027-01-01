@@ -9,9 +9,9 @@ import { append, checkHandoff, freezeHeader, handoff, oweKey, parseTrial, type T
 import { Guard, Slots, type Run, type ScriptEnd, type Tool } from '../guard/index.ts';
 import { git } from '../taskrepo/index.ts';
 import { check, planFor } from '../tools/check.ts';
-import { checkDone, checkMerge } from '../tools/done.ts';
+import { checkDone, checkMerge, ticketCheckFields } from '../tools/done.ts';
 import type { ToolOptions } from '../tools/index.ts';
-import { heads } from '../tools/snapshot.ts';
+import { stampOf } from '../tools/snapshot.ts';
 
 const wi = 'trial', session = 'trial', repo = 'code';
 const identity = ['-c', 'user.name=trial', '-c', 'user.email=trial@localhost', '-c', 'commit.gpgsign=false'];
@@ -64,7 +64,7 @@ async function walk(header: LaneHeader, { items, end }: { items: TrialItem[]; en
     const script = scriptOf(step);
     const run = await guard.apply(wi, script ? { kind: 'tool.started', tool: 'script', step: step.id } : { kind: 'step.started', step: step.id, session });
     if (says.code) await commit('code.txt', `${versions.length}`);
-    const now = await heads(run);
+    const now = await stampOf(run);
     const owed = (step.owes ?? []).map(oweKey).filter(key => !says.missing?.includes(key));
     const names = (kind: string) => owed.filter(key => key.startsWith(`${kind}:`)).map(key => key.slice(kind.length + 1));
     for (const file of names('file')) put(dir, file, file.endsWith('.json') ? '{}' : 'trial\n');
@@ -72,13 +72,20 @@ async function walk(header: LaneHeader, { items, end }: { items: TrialItem[]; en
     for (const label of new Set([...script ? [step.id] : names('evidence'), ...red])) {
       const planned = await planFor(run, dir, step.id, label);
       for (const { argv, cwd } of planned?.commands.length ? planned.commands : [{ argv: ['true'], cwd: code }]) {
-        append(join(dir, 'evidence.jsonl'), { id: `${step.id}@${run.round}`, step: step.id, round: run.round, ...(!script && { session }), heads: now, label, repo, argv, cwd, exit: red.includes(label) ? 1 : 0 });
+        const failed = red.includes(label);
+        append(join(dir, 'evidence.jsonl'), {
+          id: `${step.id}@${run.round}`, step: step.id, round: run.round, ...(!script && { session }),
+          ...now.extra, ...(now.version !== undefined && { version: now.version }), label, repo, argv, cwd, exit: failed ? 1 : 0, passed: !failed,
+        });
       }
     }
     const fields = { ...Object.fromEntries(names('handoff').map(name => [name, name === 'verdict' ? 'merge' : 'trial'])), ...says.handoff };
     const input = { status: says.status ?? 'done' as const, body: 'trial' };
     let read: Record<string, string>;
-    try { read = checkHandoff(input, fields, step.metric); }
+    try {
+      read = checkHandoff(input, fields, step.fields);
+      ticketCheckFields(step, read);
+    }
     catch (error) {
       if (!(error instanceof PfError)) throw error;
       return stop('extra', `${step.id} 的交接不合格式：${error.detail}（${Object.entries(fields).map(([key, value]) => `${key}: ${value}`).join('，')}）`);

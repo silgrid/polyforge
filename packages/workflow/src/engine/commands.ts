@@ -2,7 +2,6 @@ import { closeSync, createReadStream, mkdirSync, openSync, readdirSync } from 'n
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { append, stamp, type Evidence } from './records.ts';
-import { reposOf } from './snapshot.ts';
 import { activeStep, type RunOptions, type RunParts, type RunPrincipal } from './step.ts';
 
 export type CommandInput = {
@@ -20,8 +19,8 @@ export function nextLog(dir: string) {
   return { id, log };
 }
 
-type Pending = Omit<Evidence, 'ended' | 'sha256' | 'exit'>;
-export function commands(options: RunOptions, { dir: dirOf, heads }: RunParts) {
+type Pending = Omit<Evidence, 'ended' | 'sha256' | 'exit' | 'passed'>;
+export function commands(options: RunOptions, { dir: dirOf, stamp: markOf, place, label: labelOf, words }: RunParts) {
   const { guard, hub } = options;
   const pending = new Map<string, Pending>();
   function release(key: string) {
@@ -40,27 +39,25 @@ export function commands(options: RunOptions, { dir: dirOf, heads }: RunParts) {
       const { repo, label, unit, expect, argv, heavy, exclusive = false, wait } = input;
       if (!Array.isArray(argv) || !argv[0] || !argv.every(a => typeof a === 'string')) throw new Error('Command required');
       if (expect && !['pass', 'fail'].includes(expect)) throw new Error('Invalid expectation');
-      const target = reposOf(run.lane).find(r => r.name === repo);
-      if (repo && !target) throw new Error(`Unknown repository: ${repo}`);
-      const cwd = target?.dir ?? input.cwd ?? dir;
+      const cwd = place?.(run, input) ?? input.cwd ?? dir;
       const { id, log } = nextLog(dir);
-      const row = { id, log, cwd, argv, label, unit, expect, repo, ...stamp(run, {}), started: '' };
+      const row: Pending = { id, log, cwd, argv, label, unit, expect, repo, ...stamp(run), version: undefined, started: '' };
       pending.set(key(id), row);
       const late = new AbortController();
       const timer = wait ? setTimeout(() => late.abort(), wait) : undefined;
       const turn = signal ? AbortSignal.any([signal, late.signal]) : late.signal;
-      let waiting = exclusive ? '还在等正在跑的测试收尾' : '还在等全套门禁';
+      let waiting = exclusive ? words.waitBusy : words.waitExclusive;
       try {
-        await guard.slots.gate.acquire(key(id), { who: `${typeof run.lane.slug === 'string' ? run.lane.slug : run.wi} ${run.step}`,
+        await guard.slots.gate.acquire(key(id), { who: `${labelOf?.(run) ?? run.wi} ${run.step}`,
           command: argv.join(' ').slice(0, 200), exclusive, wi: run.wi }, turn);
         waiting = '还在等重任务名额';
         if (heavy) await guard.slots.acquire('heavy', key(id), turn);
         clearTimeout(timer);
         if (!pending.has(key(id))) throw new Error('Step ended');
-        row.heads = await heads(run, cwd);
+        const mark = await markOf?.(run, cwd);
         if (!pending.has(key(id))) throw new Error('Step ended');
         signal?.throwIfAborted();
-        row.started = new Date().toISOString();
+        Object.assign(row, stamp(run, mark), { started: new Date().toISOString() });
         return { id, log, cwd, path: join(dir, log) };
       } catch (error) {
         release(key(id));
@@ -75,7 +72,8 @@ export function commands(options: RunOptions, { dir: dirOf, heads }: RunParts) {
     const ended = new Date().toISOString();
     const hash = createHash('sha256');
     for await (const chunk of createReadStream(join(dir, row.log))) hash.update(chunk);
-    const result: Evidence = { ...row, ended, exit: input.exit, sha256: hash.digest('hex') };
+    const ok = row.expect === 'fail' ? input.exit !== 0 : input.exit === 0;
+    const result: Evidence = { ...row, ended, exit: input.exit, passed: ok, sha256: hash.digest('hex') };
     append(join(dir, 'evidence.jsonl'), result);
     return result;
   }

@@ -6,7 +6,7 @@ import { errorText, PfError } from '@polyforge/kernel';
 import { busy, clearsSteps, movesRun, type Run } from '../model/run.ts';
 import { memberSteps } from './members.ts';
 import { scripts } from './script.ts';
-import { frozenLane } from './snapshot.ts';
+import { laneHeader } from './snapshot.ts';
 import type { Issued, Prepared, RunOptions, RunParts, RunPrincipal, StepProfile, StepSettings } from './step.ts';
 
 export type StepInput = { wi: string; role: 'step'; step: string; resume?: boolean; harness?: Harness; model?: string; effort?: string; context?: string };
@@ -44,7 +44,7 @@ export function steps(options: RunOptions, parts: RunParts, cleanup: (session: s
     return next.finally(() => { if (stepTails.get(key) === next) stepTails.delete(key); });
   }
   async function withSteps<T>(runId: string, fn: () => Promise<T>): Promise<T> {
-    const steps = memberSteps(frozenLane(guard.get(runId).lane).header).sort();
+    const steps = memberSteps(laneHeader(guard.get(runId).lane)).sort();
     const run = (index: number): Promise<T> => index >= steps.length ? fn() : stepQueue(runId, steps[index], () => run(index + 1));
     return run(0);
   }
@@ -156,7 +156,7 @@ export function steps(options: RunOptions, parts: RunParts, cleanup: (session: s
     return guard.get(runId);
   }
   function sameRound(runId: string, step: string) {
-    const spec = frozenLane(guard.get(runId).lane).header.steps.find(({ id }) => id === step), strict = spec && scriptOf(spec);
+    const spec = laneHeader(guard.get(runId).lane).steps.find(({ id }) => id === step), strict = spec && scriptOf(spec);
     const turn = () => `${stopEpoch.get(runId)}@${guard.ledger(runId).findLast(({ change }) => movesRun(change) && (strict || !('tool' in change) || change.tool === 'script'))?.seq}`;
     const before = turn();
     return () => { if (turn() !== before) throw new PfError(ERROR_CODES.ErrDaemonConflict, '已经不是这一轮了'); };
@@ -182,9 +182,9 @@ export function steps(options: RunOptions, parts: RunParts, cleanup: (session: s
   function notSkipped(run: Run, step: string) {
     if ((run.settings as StepSettings).step?.[step]?.skip) throw new PfError(ERROR_CODES.ErrDaemonConflict, `设置里跳过了步骤 ${step}，不派它；按跳过处理，接着往下走`);
   }
-  const paramsOf = (run: Run, step: string) => ({ ...frozenLane(run.lane).header.params, ...(run.settings as StepSettings).step?.[step]?.params });
+  const paramsOf = (run: Run, step: string) => ({ ...laneHeader(run.lane).params, ...(run.settings as StepSettings).step?.[step]?.params });
   function stepContext(run: Run, step: string) {
-    const { header } = frozenLane(run.lane);
+    const header = laneHeader(run.lane);
     const spec = header.steps.find(s => s.id === step);
     if (!spec?.brief || !stepUsesSession(spec)) throw new Error(`Unknown session step: ${step}`);
     const cwd = parts.dir(run.wi), lane = join(cwd, 'lane');
@@ -206,8 +206,7 @@ export function steps(options: RunOptions, parts: RunParts, cleanup: (session: s
     ruleText: string | undefined, context?: string, wakeFrom?: string, language?: string) {
     const read = (name: string) => readFileSync(join(ctx.lane, name), 'utf8');
     const brief = read(ctx.spec.brief!), named = ctx.params.filter(([name]) => brief.includes(name!));
-    const body = [`${run.wi} · ${step}@${round}`, parts.opening(),
-      '还没轮到你时：可以读、跑检查、回信、建自己的检出目录、写自己的 `artifacts/` 记录；不改被审的代码，不提交。',
+    const body = [`${run.wi} · ${step}@${round}`, parts.opening(), parts.words.beforeTurn,
       read('LANE.md'), brief, named.length && `这一步的参数，以它为准：\n${named.map(([name, value]) => `- $${name}：${value}`).join('\n')}`, ...await parts.background(run, step), ruleText, `Handoffs: ${join(ctx.cwd, 'handoff.md')}`, context].filter(Boolean).join('\n\n');
     const head = [wakeFrom && `还没正式轮到你，是 ${wakeFrom} 的消息叫醒了你。`,
       language && (language === 'zh' ? 'Language: Simplified Chinese (zh-CN).' : 'Language: English.')].filter(Boolean).join('\n\n');
@@ -323,7 +322,7 @@ export function steps(options: RunOptions, parts: RunParts, cleanup: (session: s
     still();
     if (run.awaiting !== 'butler') throw busy(run);
     notSkipped(run, step);
-    const spec = frozenLane(run.lane).header.steps.find(s => s.id === step), path = spec && scriptOf(spec);
+    const spec = laneHeader(run.lane).steps.find(s => s.id === step), path = spec && scriptOf(spec);
     if (path) {
       if (explicit) throw new PfError(ERROR_CODES.ErrDaemonBadInput, `${step} 是脚本，不用模型`);
       return script.start(run, step, path, { params: paramsOf(run, step), context }, still, signal);
@@ -346,7 +345,7 @@ export function steps(options: RunOptions, parts: RunParts, cleanup: (session: s
     let startupExit: string | undefined;
     try {
       const round = run.round + 1;
-      dispatch = dispatchOf(runId, step, round, ctx.spec.hub ?? { verbs: [] });
+      dispatch = dispatchOf(runId, step, round);
       const profile = profileFor(run, ctx, step, dispatch, prep, round, resumed ? cause => { startupExit = cause; } : undefined);
       const text = await stepText(run, ctx, step, round, prep.ruleText, context, undefined, resumed ? undefined : dispatch.language);
       let failure: unknown;
@@ -434,7 +433,7 @@ export function steps(options: RunOptions, parts: RunParts, cleanup: (session: s
         if (previous) {
           const harness = options.sessionHarness?.(previous) ?? parts.candidate(run, step).harness;
           const prep = parts.prepare(ctx.spec.access, harness, run);
-          const d = dispatchOf(runId, step, 0, ctx.spec.hub ?? { verbs: [] });
+          const d = dispatchOf(runId, step, 0);
           const profile = profileFor(run, ctx, step, d, prep, 0);
           try {
             id = (await sessions.resume(p, { id: previous, profile }, signal)).id;
@@ -451,7 +450,7 @@ export function steps(options: RunOptions, parts: RunParts, cleanup: (session: s
           model = modelOf(run, step);
           const candidate = parts.candidate(run, step);
           const prep = parts.prepare(ctx.spec.access, candidate.harness, run);
-          const d = dispatchOf(runId, step, 0, ctx.spec.hub ?? { verbs: [] });
+          const d = dispatchOf(runId, step, 0);
           const profile = profileFor(run, ctx, step, d, prep, 0);
           text = await stepText(run, ctx, step, 0, prep.ruleText, undefined, from, d.language);
           try {

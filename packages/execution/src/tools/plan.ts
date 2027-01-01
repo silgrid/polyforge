@@ -224,6 +224,7 @@ export async function plan(repos: Repo[], dir: string, options: Options, audit =
   const diagnostics: string[] = [];
   const uncovered: Record<string, string[]> = {};
   const deferred: Deferred[] = [];
+  const unconfigured: string[] = [];
   for (const repo of repos) {
     if (only && only !== repo.name) continue;
     const capabilities = capabilityHost(repo);
@@ -235,6 +236,9 @@ export async function plan(repos: Repo[], dir: string, options: Options, audit =
     catch { full = true; diagnostics.push('cannot resolve diff base'); paths = files; }
     if (!paths.length && !only && !checkCarries && tier === 'light') continue;
     const roots = ['', ...files.filter(f => f.endsWith('/' + declaration)).map(f => f.slice(0, -declaration.length))];
+    let repoCommands = 0;
+    let repoDeferred = 0;
+    let repoNoAnalyzer = false;
     for (const prefix of roots) {
       const root = resolve(repo.dir, prefix);
       const { conf, full: invalid } = planDeclarations(text(root, declaration), diagnostics);
@@ -245,13 +249,18 @@ export async function plan(repos: Repo[], dir: string, options: Options, audit =
       const scope = { root, conf, stack, paths: local(paths), files: local(files).filter(f => !/(^|\/)testdata\//.test(f)), full: full || invalid, diagnostics };
       if (prefix && !scope.paths.length && !checkCarries && tier !== 'full') continue;
       const allFiles = files.filter(f => f.startsWith(prefix)).map(f => f.slice(prefix.length)).filter(f => !/(^|\/)node_modules\//.test(f));
+      const beforeDiag = diagnostics.length;
       const report = await analyze(scope, repo, tier, audit, allFiles, capabilities, mounts);
+      repoCommands += report.commands.length;
+      repoDeferred += report.deferred.length;
+      if (diagnostics.slice(beforeDiag).includes('no analyzer')) repoNoAnalyzer = true;
       commands.push(...report.commands);
       deferred.push(...report.deferred);
       uncovered[repo.name + (prefix ? '/' + prefix.slice(0, -1) : '')] = report.uncovered;
     }
+    if (!repoCommands && !repoDeferred && repoNoAnalyzer) unconfigured.push(repo.name);
   }
   if (checkCarries && diagnostics.some(d => /carries|suite_glob|e2e_/.test(d))) throw new Error(diagnostics.join('; '));
   if (tier !== 'fast') commands.push(...supplement(repos, dir, only));
-  return { commands, diagnostics, uncovered, deferred };
+  return { commands, diagnostics, uncovered, deferred, unconfigured };
 }

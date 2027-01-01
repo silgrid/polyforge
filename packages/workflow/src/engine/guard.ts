@@ -1,6 +1,6 @@
 import {
-  clearsSteps, movesRun, project, returnedToDraft, runOpen, scriptEnd, type Run, type ToolDone, type LedgerEntry, type DecisionComment, type Expect, type Change,
-  type FrozenSettings, type LaneSnapshot,
+  clearsSteps, movesRun, project, returnedToDraft, runOpen, scriptEnd, type Change, type DecisionComment, type Expect,
+  type FrozenSettings, type LaneSnapshot, type LedgerEntry, type Run, type ToolDone,
 } from '../model/run.ts';
 import { type GuardBus, Slots } from './slots.ts';
 import { Store } from './store.ts';
@@ -8,7 +8,6 @@ import {
   MemberStore, locateSession, memberIndex, memberSteps, previousSession as pickPreviousSession, recoverWoken,
   type FixedPlace, type InterruptedMember, type LocatedView, type MemberIndex, type Members, type SessionPlace, type Woken,
 } from './members.ts';
-
 export function notTurnMessage(step: string, current: string): string {
   return `还没轮到 ${step}，当前是 ${current}；先用 pf msg send 说`;
 }
@@ -40,6 +39,7 @@ export interface Copy {
 type Tell = (runId: string, kind: string, data: unknown) => void;
 export interface GuardParts<T extends Turnstile, C extends Copy> {
   dir(runId: string): string;
+  reopen?(lane: LaneSnapshot, dir: string): void;
   landing(tell: Tell): T;
   copy(runId: string, tell: Tell): C | undefined;
   apart(run: Run, other: Run): string | undefined;
@@ -84,7 +84,7 @@ export class Guard<T extends Turnstile = Turnstile, C extends Copy = Copy> {
     this.#options = options;
     this.#parts = parts;
     this.slots = options.slots;
-    this.#store = new Store(options.root, parts.dir);
+    this.#store = new Store(options.root, parts.dir, parts.reopen);
     this.#members = new MemberStore(options.root, (point, runId) => {
       this.#index = undefined;
       options.crashpoint?.(point, runId, 'members');
@@ -451,7 +451,7 @@ export class Guard<T extends Turnstile = Turnstile, C extends Copy = Copy> {
 
   #watch(run: Run, ms: number) {
     const { wi: runId, session } = run;
-    let verdict: LedgerEntry['change'] | undefined;
+    let outcome: LedgerEntry['change'] | undefined;
     this.#heldFrom.set(runId, this.#options.heldMs?.(session!) ?? 0);
     let counted = 0;
     const arm = (delay: number) => {
@@ -459,17 +459,17 @@ export class Guard<T extends Turnstile = Turnstile, C extends Copy = Copy> {
         void this.#turn(runId, async () => {
           if (this.#timers.get(runId) !== timer) return;
           const waited = this.heldMs(runId) - counted;
-          if (!verdict && waited > 0) {
+          if (!outcome && waited > 0) {
             counted += waited;
             return arm(waited);
           }
-          if (!verdict) {
+          if (!outcome) {
             const cause = this.#options.deadlineCause?.(session!, ms);
-            verdict = { ...(cause ? { kind: 'step.ended', cause } : { kind: 'step.overtime' }), session: session!, ...this.held(runId) };
+            outcome = { ...(cause ? { kind: 'step.ended', cause } : { kind: 'step.overtime' }), session: session!, ...this.held(runId) };
           }
           await this.#options.stop(runId, session!);
-          this.#options.crashpoint?.('afterStop', runId, verdict.kind);
-          await this.#commit(runId, verdict);
+          this.#options.crashpoint?.('afterStop', runId, outcome.kind);
+          await this.#commit(runId, outcome);
         }).catch(() => {
           if (!this.#closed && this.#timers.get(runId) === timer) arm(1000);
         });

@@ -129,7 +129,7 @@ export function workflowRuns(options: WorkflowRunsOptions) {
       return runId && noteAt(runId, Number(seq)) !== undefined ? { ref: { wi: runId } } : undefined;
     } } };
   const background: RunParts['background'] = async (run, step) => [askedText(run), ...await options.steps.background(run, step)];
-  const { handlers, life, decide, decideStopped } = runs(runOptions, { ...options.steps, background, dir, words, heads: async () => ({}), plan: async () => undefined,
+  const { handlers, life, decide, decideStopped } = runs(runOptions, { ...options.steps, background, dir, words,
     keepsQuestion: true, ask: async () => {} });
   const lastMove = (runId: string) => guard.ledger(runId).findLast(({ change }) => movesRun(change))!;
   function noteAt(runId: string, seq: number) {
@@ -241,7 +241,7 @@ export function workflowRuns(options: WorkflowRunsOptions) {
     if (!runOpen(run)) throw refused(`${runId} 已经结束`);
     if (!run.held) {
       await guard.pause(runId, async () =>
-        decideStopped(await life.stop({ wi: runId }), { action: 'park', held: true, why: '用户暂停' }));
+        decideStopped(await life.stop({ wi: runId }), { action: 'park', held: true, why: words.paused }));
     }
     await rows.get(runId)?.rest();
     return view(guard.get(runId));

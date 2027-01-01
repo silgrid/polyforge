@@ -12,6 +12,8 @@ export const LANE_TOOLS = ['sync', 'publish', 'merge'] as const;
 export type LaneTool = (typeof LANE_TOOLS)[number];
 export const LANE_VERDICTS = ['merge', 'fixup', 'redo'] as const;
 
+export type LaneFieldRule = { in?: string[]; pass?: string[] };
+
 export type LaneStep = {
   id: string;
   run: 'session' | `tool:${LaneTool | 'script'}` | `scripts/${string}`;
@@ -20,6 +22,7 @@ export type LaneStep = {
   budget?: string;
   interrupt?: 'never';
   owes?: LaneOwe[];
+  fields?: Record<string, LaneFieldRule>;
   access?: { files?: string; network?: string; deny?: string[] };
   metric?: LaneMetric;
   hub?: { verbs: string[]; attrs?: string[] };
