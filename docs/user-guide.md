@@ -702,7 +702,11 @@ horizontally scrollable bar at the top on phones) switches between seven pages:
 - **工单**: status breakdown (「完成」「在做」「等人」「排队」 — here 「在做」
   excludes waiting tickets), daily/hourly created vs. completed, start-to-close
   duration, per-project counts, which main session holds the most tickets, and
-  the ticket table. A doing ticket with no activity for over 1 day is marked
+  the ticket table. Closed tickets whose claim-to-close span is under 10 seconds
+  (or without a claim timestamp) count as 「没记开工」—excluded from the median
+  and distribution chart and labeled 「没记开工」 in duration columns (unclaimed
+  open tickets stay 「还没开工」, and open tickets claimed within 10 seconds
+  stay in 「在做」). A doing ticket with no activity for over 1 day is marked
   `N 天没动` (waiting tickets are not). Click a ticket to open its drawer:
   steps, waiting items, agent trail (「按先后」 or 「看用时」), and
   「看工单内容」.
