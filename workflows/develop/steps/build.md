@@ -60,7 +60,7 @@ pf step run --heavy --label unit-green --unit u1 --expect pass -- npm test
 全部单元通过并合入票分支后，在 `repos/<仓>` 里做：
 
 1. 复核每项验收、已定、退回项、联动和实际 diff。记录测试的每一处删除或放宽，有损保证先问人。注释按仓规，无临时出口。
-2. 写 `artifacts/build/change-analysis.json`：列改动路径、未覆盖路径及风险、已选检查和只增不减的 `tests`。每项补充测试给唯一 id、repo、file、文件内真实 marker、why、argv 字符串数组和可选仓内 cwd，附本次通过的证据。默认 `supplement_limit` 为 10；不为达限截断必需检查。
+2. 写 `artifacts/build/change-analysis.json`：列改动路径、未覆盖路径及风险、已选检查和只增不减的 `tests`。**验收里的普通命令也放这里**，verify 会一起跑。每项给唯一 id、repo、why、argv 字符串数组和可选仓内 cwd；指向测试文件时可填 file 和文件内真实 marker（写了仍核对），普通命令可以不写，附本次通过的证据。默认 `supplement_limit` 为 10；不为达限截断必需检查。
 3. 快检：每个改动仓执行 `pf step plan --tier fast --repo <仓>`、`pf step plan --check-carries`，按计划 cwd 逐条 `pf step run --label fast --expect pass -- <原 argv>`。再用 `pf step plan --tier light` 核对并运行范围检查、相关单元与补充项。计划列出的镜像构建和容器命令也照跑，重活加 `--heavy`；先核对依赖和选定环境，不能少跑、过滤失败或暗降档位。在最终 head 上跑，不能用单元里的结果代替。可能超过 10 分钟的（范围检查、镜像构建、全套测试）按速查放后台跑，每条单独起，不串在一次调用里。
 4. 发现问题就修，在新提交上重验。合入后新加的改动写进 `units.json`，终审会看。
 5. 交接写清：各仓 head 和干净状态、每个单元的提交与审核结果、没审过的单元、证据号、没跑的检查、风险、需要过目的材料。用 `pf step handoff --status done --body @文件`；未达到条件用 `fail`，需要裁定用 `ask`。不自行批准红灯，不推分支。

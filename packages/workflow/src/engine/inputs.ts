@@ -5,10 +5,10 @@ import { ERROR_CODES } from '@polyforge/contract/host';
 import { PfError } from '@polyforge/kernel';
 import { parseInputSource } from '../model/header.ts';
 import { lastRound, type LedgerEntry, type Run, type StepStarted } from '../model/run.ts';
-import { checkKey, hasFile, oweParts, owesOf } from './check.ts';
+import { checkKey, hasFile, isFresh, oweParts, owesOf } from './check.ts';
 import { commandText } from './done.ts';
-import { evidence, handoffs, passed } from './records.ts';
-import type { StepSettings } from './step.ts';
+import { evidence, handoffs, passed, type Stamp, type VersionMark } from './records.ts';
+import type { RunParts, StepSettings } from './step.ts';
 
 export type InputFacts = {
   run: Run;
@@ -140,13 +140,22 @@ export function formatStepBrief(input: {
   return head ? `${head}\n\n${body}` : body;
 }
 
-export function checkScriptOwes(
+export type ScriptOweOptions = {
+  current?: VersionMark;
+  rowVersion?: RunParts['rowVersion'];
+  checkOwe?: RunParts['checkOwe'];
+};
+
+export async function checkScriptOwes(
   run: Run,
   dir: string,
   spec: LaneStep | undefined,
   fields: Readonly<Record<string, string>>,
-): string[] {
+  opts: ScriptOweOptions = {},
+): Promise<string[]> {
   if (!spec?.owes?.length) return [];
+  const current = opts.current ?? {};
+  const versionOf = (row: Stamp) => opts.rowVersion?.(row) ?? row.version;
   const missing: string[] = [];
   for (const owe of owesOf(spec)) {
     const { kind, name } = oweParts(owe);
@@ -158,12 +167,27 @@ export function checkScriptOwes(
       if (!value) missing.push(`缺 ${owe}：没写 ${name}`);
       else if (pass && !pass.includes(value)) missing.push(`缺 ${owe}：${name} 是 ${value}，不算通过`);
     } else if (kind === 'evidence') {
-      const ran = evidence(dir, { step: run.step, label: name }).filter(row => row.round === run.round);
-      if (!ran.length) {
+      const selected = evidence(dir, { step: run.step, label: name }).filter(row => row.round === run.round);
+      const valid = selected.filter(row => isFresh(current.version, versionOf(row)));
+      const custom = await opts.checkOwe?.({ run, dir, step: run.step, owe, kind, name, current, selected, valid });
+      if (custom) {
+        if (custom.status === 'stale') {
+          missing.push(`缺 ${owe}：${custom.why ?? '证据已过期，版本已变动'}`);
+          continue;
+        }
+        if (custom.status === 'missing') {
+          missing.push(`缺 ${owe}：${custom.why ?? (selected.length ? '计划里的检查没有跑全' : '没有跑过')}`);
+          continue;
+        }
+        if (!valid.length) continue;
+      } else if (!selected.length) {
         if (name !== run.step) missing.push(`缺 ${owe}：没有跑过`);
         continue;
+      } else if (!valid.length) {
+        missing.push(`缺 ${owe}：证据已过期，版本已变动`);
+        continue;
       }
-      const latest = [...new Map(ran.map(row => [row.unit ? `unit ${row.unit}` : checkKey(row), row])).values()];
+      const latest = [...new Map(valid.map(row => [row.unit ? `unit ${row.unit}` : checkKey(row), row])).values()];
       const bad = latest.filter(row => !passed(row));
       if (bad.length) {
         const detail = bad.map(row => `${commandText(row.argv)} 没通过（退出码 ${row.exit}，证据 ${row.id}）`).join('；');

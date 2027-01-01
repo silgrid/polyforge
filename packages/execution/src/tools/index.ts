@@ -11,8 +11,8 @@ import { gitActions, type GitToolResult, type ToolForge } from './git.ts';
 export { pullRequests } from './forge.ts';
 export type { ToolForge, ForgeInput } from './git.ts';
 import { claims, stepParts, type StartOptions } from './start.ts';
-import { plan } from './plan.ts';
-export { plan, type PlanCommand } from './plan.ts';
+import { checksAction, plan } from './plan.ts';
+export { checksAction, plan, type ChecksResult, type PlanCommand, type PlannedCheck } from './plan.ts';
 export { git as readGit } from '../taskrepo/index.ts';
 import { ticketCheckOwe } from './check.ts';
 import { repoLabel, staleHeads, ticketCheckFields, ticketFieldPass, ticketJudge, ticketOwes } from './done.ts';
@@ -70,7 +70,10 @@ export function draftReason(ledger: readonly LedgerEntry[]): string | undefined 
 
 function ticketParts(options: ToolOptions): RunParts {
   return {
-    ...stepParts(options), actions: gitActions(options), dir: wi => capsuleDir(options.root, wi), words: ticketWords,
+    ...stepParts(options),
+    actions: { ...gitActions(options), checks: checksAction(options) },
+    dir: wi => capsuleDir(options.root, wi),
+    words: ticketWords,
     stamp: stampOf, rowVersion, show: async run => ({ heads: await heads(run) }),
     checkFields: ticketCheckFields, fieldPass: ticketFieldPass, checkOwe: ticketCheckOwe, judge: ticketJudge,
     stale: staleHeads, owed: ticketOwes(options), where: repoLabel,

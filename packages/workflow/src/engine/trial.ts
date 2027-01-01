@@ -176,7 +176,11 @@ async function workStep(ctx: WalkContext, step: LaneStep, says: TrialSays): Prom
     .filter(({ status }) => status !== 'ok').map(({ owe }) => owe);
   if (short.length) return stop('extra', `${step.id} 少交了 ${short.join('、')}，启动智能体按手册会退回去补`);
   if (script) {
-    const bad = checkScriptOwes(guard.get(TRIAL_ID), dir, step, read);
+    const bad = await checkScriptOwes(guard.get(TRIAL_ID), dir, step, read, {
+      current: now,
+      rowVersion: state.rowVersion,
+      checkOwe: state.checkOwe,
+    });
     if (bad.length) return stop('engine', ...bad);
   }
   return true;

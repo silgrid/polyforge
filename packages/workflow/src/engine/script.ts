@@ -113,11 +113,11 @@ export function checkStepActions(steps: readonly LaneStep[], actions: Readonly<R
   }
 }
 
-type ScriptParts = Pick<RunParts, 'dir' | 'stamp' | 'checkFields' | 'program' | 'actions'>;
+type ScriptParts = Pick<RunParts, 'dir' | 'stamp' | 'rowVersion' | 'checkFields' | 'checkOwe' | 'program' | 'actions'>;
 
 export function scripts(
   { guard, log }: RunOptions,
-  { dir: dirOf, stamp: markOf, checkFields, program, actions: rawActions }: ScriptParts,
+  { dir: dirOf, stamp: markOf, rowVersion, checkFields, checkOwe, program, actions: rawActions }: ScriptParts,
   cmds: Pick<Commands, 'begin' | 'end' | 'cleanup'>,
 ) {
   const jobs = new Map<string, Job>();
@@ -368,19 +368,25 @@ export function scripts(
     const { launch, result } = files(run);
     if (!existsSync(result)) return;
     const parsed = read(run, result);
-    const { cause, mark: endMark } = parsed;
-    let { status, text, fields } = parsed;
+    let { cause, status, text, fields } = parsed;
+    const { mark: endMark } = parsed;
     if (cause === 'station_restart') return;
-    if (!cause && status === 'done') {
-      const spec = laneHeader(run.lane).steps.find(({ id }) => id === step);
-      const missing = checkScriptOwes(run, dir, spec, fields);
-      if (missing.length) {
-        status = 'fail';
-        text = `脚本说做完了，但欠的输出不全：${missing.join('；')}`;
-      }
-    }
     const { id, log, started, mark: startMark, script }: Launched = JSON.parse(readFileSync(launch, 'utf8'));
     const at: VersionMark = endMark ?? startMark ?? {};
+    if (!cause && status === 'done') {
+      const spec = laneHeader(run.lane).steps.find(({ id }) => id === step);
+      try {
+        const missing = await checkScriptOwes(run, dir, spec, fields, { current: at, rowVersion, checkOwe });
+        if (missing.length) {
+          status = 'fail';
+          text = `脚本说做完了，但欠的输出不全：${missing.join('；')}`;
+        }
+      } catch (error) {
+        cause = 'script_error';
+        status = 'fail';
+        text = `欠项核对出错：${error instanceof PfError ? error.detail : errorText(error)}`;
+      }
+    }
     const hash = createHash('sha256');
     let tail = Buffer.alloc(0);
     let totalBytes = 0;

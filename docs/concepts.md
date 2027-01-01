@@ -333,16 +333,26 @@ also carries a `## 已定对照` section mapping each of their items to the unit
 that carries it, or to a stated reason for not taking it. If plan confirmation
 is required, seek approval first (the park comes before its first test, and
 review blocks a build that took the plan without one). Review checks
-the plan and the evidence in a fresh session. After sync, verify obtains
-`pf step plan --tier light`; the change analysis's listed tests run beside
-the plan, add-only, under the analysis's supplement cap. Incomplete scope
-can require full verification. A matching label on a different command
-does not discharge the plan.
+the plan and the evidence in a fresh session (with `fields` restricting
+`verdict` to `merge` or `redo`). After sync, `verify` runs as a script
+(`scripts/verify.ts`) calling the ticket `checks` action for the light tier;
+the change analysis's listed tests and ordinary acceptance commands (`file`
+and `marker` optional, checked when given) run beside the plan, add-only,
+under the analysis's supplement cap. Checks run in plan order by phase and
+heavy/exclusive boundaries, with light checks inside the same segment running
+up to 4 in parallel while keeping same-group checks serial. Incomplete scope
+can require full verification. A matching label on a different command does
+not discharge the plan.
 
-If a command fails, compare both runs on the same head before calling it
-flaky. To claim it was already red, reproduce the same failure on the
-baseline. Only the owner can accept a red result: keep the message ID and
-cite both the permission and the affected evidence in the decision.
+When a command fails, the `verify` script reruns it alone once before the next
+segment starts and checks both evidence versions so only a same-head pass
+counts as flaky; a second flake of the same check on the same ticket is a real
+red (rounds interrupted by a host restart do not count). Only when `verify` finishes with red checks
+does the butler dispatch the `diagnose` session step to attribute the failure
+(rework to `build`, reproduce a pre-existing failure on an isolated baseline
+worktree, or ask the owner). Only the owner can accept a red result: keep the
+message ID and cite both the permission and the affected evidence in the
+decision.
 
 ### Landed, awaiting the full gate
 

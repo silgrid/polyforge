@@ -41,14 +41,14 @@ confirms. The review checks the lane's `fits`.
 | Key | Required | Meaning |
 | --- | --- | --- |
 | `id` | yes | Unique in the lane; matches `[a-z][a-z0-9-]*`. `session` and `butler` are reserved. Used in decisions, overrides and evidence. |
-| `run` | yes | `session` for an agent, `tool:<name>` for a registered action (tickets register `tool:sync`, `tool:publish`, `tool:merge`), or `scripts/<name>.ts` for [your own script](#your-own-script). |
+| `run` | yes | `session` for an agent, `tool:<name>` for a registered action (tickets register `tool:sync`, `tool:publish`, `tool:merge`, plus the inline script action `checks`), or `scripts/<name>.ts` for [your own script](#your-own-script). |
 | `brief` | for sessions | Path to an existing Markdown file relative to the lane, without empty, `.` or `..` components. Sync may carry a conflict brief; a script step has none. |
 | `budget` | for scripts | Positive duration such as `1h30m` (units `h`, `m`, `s`, `ms`); otherwise the host step timeout. On expiry the session or the script is stopped and the butler notified. |
 | `interrupt` | no | Only on a script step, and only `never`: a host update waits for the script to finish, at most its `budget`. Without it the update stops the script. |
 | `metric` | no | Ticket-registered field (`TICKET_LANE_FIELDS`). Summary column the step's rounds fill: `review`, `fixup` or `verification`. A `review` step's handoff `verdict` must be `merge`, `fixup` or `redo`; other steps' `verdict` is unrestricted. |
 | `back` | no | List of existing step IDs. Draw return arrows and advise the butler; **not** a guard constraint. |
 | `inputs` | no | Declared step inputs (`param:<name>`, `handoff:<step>.<field>` or `file:<path>`, with optional trailing `?`), resolved when preparing the dispatch and recorded on the round (`handoff:` reads the step's latest round only when it ended `done`, regardless of version; `file:` resolves to an absolute path and checks existence); parameter changes after preparation take effect on the next round. Missing required inputs refuse the dispatch; saving and validation check that referenced parameters, steps and owed handoff fields exist, naming the line number. |
-| `actions` | no | Only on a script step: list of registered non-exclusive action names the script may invoke with `call(action, input)`. Checked before running (refusing unprovided or `alone: true` actions) and again on each call. |
+| `actions` | no | Only on a script step: list of registered non-exclusive action names the script may invoke with `call(action, input)` (tickets register `checks`, which returns the structured check plan for a tier). Checked before running (refusing unprovided or `alone: true` actions) and again on each call. |
 | `owes` | no | List of required files, evidence labels or handoff fields; see [Checking a result](#checking-a-result). |
 | `fields` | no | Rules per handoff header field, e.g. `{verdict: {in: [merge, redo], pass: [merge]}}`: `in` lists accepted values at handoff, `pass` lists values that satisfy `--done` and pre-merge checks (`pf run check` checks presence only). A step with `metric: review` keeps `verdict` restricted to `merge`, `fixup` and `redo`. |
 | `access` | no | Dispatch permissions: `files` (`read-only`, `workspace`, `any`), `network` (`open`, `off`) and `deny` (list of `push`, `install`, `destructive` or `cmd:` rules). A harness that cannot enforce a value refuses the dispatch; Antigravity refuses the default `network: off` because its web tool requests no permission, and accepts explicit `network: open` when the Step's permissions can be met. For Claude Code and Codex `network: off` turns their web tools off; a command still reaches the network. |
@@ -244,7 +244,8 @@ capability checks declared by selected `release_check` entries to decide
 whether those checks belong in `commands` or `deferred`. The planner reads each repository's
 `.polyforge/verify-scope.conf` and applies a nested project's own file
 relative to that project's root. Without a declaration it uses stack
-defaults. The default `light` tier selects checks for changed paths;
+defaults, emitting default dependency installation in its own `setup` phase
+ahead of `fast` checks. The default `light` tier selects checks for changed paths;
 `fast` returns the quick checks and `full` requests the integration bar.
 Read the diagnostics: if the planner cannot resolve the diff base, a
 light plan falls back to the full checks instead of narrowing the tests.

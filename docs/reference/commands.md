@@ -208,7 +208,9 @@ pf step note list --wi <id>
 ```
 
 `pf step plan` lists verification commands without running the planned
-commands. It probes the capabilities a selected `release_check` declares by
+commands. Each entry carries its `phase` (`setup` for default dependency
+installation when `node_modules` is absent, `fast`, `scoped`, `full`, or
+`supplement`) in execution order. It probes the capabilities a selected `release_check` declares by
 running their check commands in the repository checkout; a check whose
 capabilities are missing is listed in `deferred` instead of `commands`.
 Outside a step, `pf step plan --base <commit>`, run anywhere in a

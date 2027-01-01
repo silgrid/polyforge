@@ -199,9 +199,18 @@ search, not the network of its commands, as with Claude Code. An agent the step
 ## Delivery conventions
 
 - In `develop`, build works through the execution table's units (in
-  parallel worktrees when there is more than one) and sends each unit to
-  review as it finishes; review uses one session for the whole ticket and
-  returns a rejection to build — there is no fixup step. The server landing
+  parallel worktrees when there is more than one), puts ordinary acceptance
+  commands into `artifacts/build/change-analysis.json` (`file` and `marker`
+  optional, verified when given), and sends each unit to review as it finishes;
+  review uses one session for the whole ticket with
+  `fields: {verdict: {in: [merge, redo], pass: [merge]}}` and returns a
+  rejection to build — there is no fixup step. After sync, `verify` runs as a
+  script (`scripts/verify.ts`, calling the ticket `checks` action) that runs
+  light checks up to 4 in parallel while serializing heavy, exclusive and
+  same-group checks, reruns a failed check alone once (treating a second flake
+  on the same ticket as red, ignoring rounds interrupted by a host restart),
+  and writes `artifacts/verify/report.md`; `diagnose` is dispatched only when
+  `verify` finishes with red checks. The server landing
   lease protects sync through merge. It belongs to the tools, not a
   `landing_lock` header setting. If the target moves, sync again and verify
   the resulting heads before merging. The merge tool waits for the target

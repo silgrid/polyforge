@@ -5,7 +5,7 @@ import { sessionLane, terminalWorkItemStatuses, workItemDisplayStatuses, workIte
 import './labels.css';
 
 const stepLabels = new Map([
-  ['build', '构建'], ['review', '审查'], ['sync', '同步'], ['verify', '验证'], ['verification', '验证'],
+  ['build', '构建'], ['review', '审查'], ['sync', '同步'], ['verify', '验证'], ['verification', '验证'], ['diagnose', '诊断'],
   ['publish', '发布 PR'], ['publish-pr', '发布 PR'], ['merge', '合并'], ['fix', '修复'], ['evidence', '证据'],
   ['collect', '收集'], ['repair', '修复'], ['revert', '回退'], ['full-gate', '完整门禁'], ['dev-release', '发开发版'], ['close', '收尾'],
   ['release', '发布版本'], ['deploy', '部署'], ['verify-children', '核对子工单'],

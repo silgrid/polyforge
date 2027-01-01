@@ -70,7 +70,7 @@
 - `metric`（工单工作流专用）：步骤轮次填进摘要的栏目，选 `review`、`fixup` 或 `verification`。不写就没有对应统计；
   `review` 步骤的 `verdict` 只取三个判决值，其他步骤不限。
 - `inputs`：声明这一步要收的输入，三种写法：`param:<参数>`、`handoff:<步骤>.<字段>`（取那一步最后一轮且必须 `done`，不看版本）、`file:<路径>`（主机核实存在后给出绝对路径）；末尾加 `?` 表示可选。脚本步骤和会话步骤都能写；保存和校验时核对参数、步骤和产出字段都存在并指出行号，开跑前缺必填输入会拒绝并写进这一轮记录。
-- `actions`：只有脚本步骤能写，列出脚本里要通过 `call(动作, 输入)` 调用的业务动作名。要独占整次运行的动作只能整步用（`run: tool:<名字>`），不能写在这里；业务没提供或要求独占的，开跑前就拒绝。
+- `actions`：只有脚本步骤能写，列出脚本里要通过 `call(动作, 输入)` 调用的业务动作名（工单业务默认提供 `checks`，返回某档位的结构化检查清单）。要独占整次运行的动作只能整步用（`run: tool:<名字>`），不能写在这里；业务没提供或要求独占的，开跑前就拒绝。
 - `owes`：每项只写一个键和非空值，也可写成 `"evidence:fast"` 这样的字符串。
   `file` 指胶囊中的相对产物路径，`evidence` 指命令标签，`handoff` 指交接头字段名。
   只列每次都要交的东西；条件性的要求写在正文里。脚本说 `done` 时主机当场（以及重启补账时）核对 `owes`，缺项改记 `fail` 并写明缺什么。
@@ -172,6 +172,7 @@ steps:
     run: session
     brief: steps/review.md
     back: [build]
+    fields: {verdict: {in: [merge, redo], pass: [merge]}}
     owes:
       - file: artifacts/review.md
       - handoff: verdict
@@ -179,13 +180,17 @@ steps:
     run: tool:sync
     brief: steps/sync.md
   - id: verify
-    run: session
-    brief: steps/verify.md
+    run: scripts/verify.ts
     budget: 150m
     back: [build]
+    actions: [checks]
     owes:
       - file: artifacts/verify/report.md
       - evidence: plan-light
+  - id: diagnose
+    run: session
+    brief: steps/diagnose.md
+    back: [build]
   - id: publish
     run: tool:publish
     back: [build]
@@ -199,15 +204,16 @@ steps:
 把满足验收条件的提交合入目标分支；若项目跳过合并，交付已发布的 PR。
 
 ## 正常路径
-build → review → sync → verify → publish → merge，由启动智能体收尾。
+build → review → sync → verify → publish → merge，verify 没过才派 diagnose，由启动智能体收尾。
 
 ## 步骤
 每次会话交接后用 pf run check 核对本步。缺项退回补，过期先核对提交。
-- build：按执行表做单元，多个单元并行并逐个送 review；核对计划、每个行为改动的先红后绿和当前提交的快检，再交接。
+- build：按执行表做单元，多个单元并行并逐个送 review；把验收里的普通命令一并写进 change-analysis.json；核对计划、先红后绿和当前提交快检再交接。
 - review：看 verdict。merge 去 sync，redo 带阻断项编号退回 build；整张票同一个会话，复审只收口。
 - sync：用 pf run sync 拿落地锁并同步。冲突时开 sync 会话，交接后用
   pf run sync <票> --continue；解决不了就问人。同步完成再验证。
-- verify：核对计划中的每条命令和当前提交的结果。本票导致的红退回 build。
+- verify：脚本步骤，不带模型。done 核对报告和 plan-light 后去 publish；无 cause 的 fail 派 diagnose；带 cause 的脚本出错重派一次，第二次问人。
+- diagnose：只在 verify 有红时派。归因到本票交 fail 退回 build；早就红或归因不清交 ask 问人；原 head 用 plan-light 补跑转绿交 done，核对 evidence 后去 publish。
 - publish：验证通过后用 pf run publish；若项目跳过合并则直接收尾。
 - merge：再核对 verify 与提交，用 pf run merge；引擎先查 done 的条目和提交有没有验证过，
   缺项补齐再跑，补不上问人；人工模式等人合入再核实。
@@ -248,16 +254,31 @@ artifacts/review.md；复审只核对旧问题和修复引入的问题，其余�
 有歧义用 ask，交给启动智能体继续同步。
 ```
 
-```markdown steps/verify.md
-执行 pf step plan --tier light，按计划逐条用 pf step run --label plan-light
-留证据，重命令加 --heavy，计划标了独占的用 --exclusive。把提交、证据号、退出码和失败分析写到
-artifacts/verify/report.md；有红如实报告。
+```ts scripts/verify.ts
+import { mkdir, writeFile } from 'node:fs/promises';
+
+export default async ({ call, record }) => {
+  const { label, commands } = await call('checks', { tier: 'light' });
+  const red = [];
+  for (const c of commands) {
+    const res = await record(c.label ?? label, c.argv, { cwd: c.cwd, unit: c.name, heavy: c.heavy, exclusive: c.exclusive });
+    if (res.exit !== 0) red.push(`${c.name}（证据 ${res.id}）`);
+  }
+  await mkdir('artifacts/verify', { recursive: true });
+  await writeFile('artifacts/verify/report.md', red.length ? `没过：${red.join('、')}\n` : '全部通过\n');
+  return red.length ? { status: 'fail', text: `没过：${red.join('、')}` } : { status: 'done', text: '全部通过' };
+};
+```
+
+```markdown steps/diagnose.md
+读 artifacts/verify/report.md 和失败证据日志，不改代码。归因到本票改动交 fail 退回 build；
+基线复现出早就红或归因不清交 ask 问用户；原 head 用 plan-light 补跑转绿并更新报告交 done。
 ```
 
 ```yaml trial.yaml
 normal: [{build: {code: true}}, review, sync, verify, publish, merge]
 rework: [{build: {code: true}}, {review: {handoff: {verdict: redo}}}, {build: {code: true}}, review, sync, verify, publish, merge]
-failed: [{build: {code: true}}, review, sync, {verify: {red: [plan-light]}}, {build: {code: true}}, review, sync, verify, publish, merge]
+failed: [{build: {code: true}}, review, sync, {verify: {status: fail, red: [plan-light]}}, {diagnose: {status: fail}}, {build: {code: true}}, review, sync, {verify: {status: fail, red: [plan-light]}}, {diagnose: {status: ask}}, ask]
 empty: [build, review, sync, verify, publish, merge]
 ```
 
