@@ -2,7 +2,7 @@ import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import type { Session } from '@polyforge/contract';
-import { placePopoverRight } from '../kit/menu.ts';
+import { placePopoverRight, positionPopoverRight } from '../kit/menu.ts';
 import { isPinned } from './model/session-groups.ts';
 
 export type SessionListSection = {
@@ -32,6 +32,8 @@ export type AgentSessionsProps = {
   onClose: (how: 'escape' | 'outside' | 'button') => void;
 };
 
+const popoverRightOptions = { gap: 6, maxWidth: 336, maxHeight: 476 };
+
 export function AgentSessions({
   title,
   ariaLabel,
@@ -53,12 +55,21 @@ export function AgentSessions({
   useLayoutEffect(() => {
     const box = popup.current;
     if (!box) return;
-    if (!phone) return placePopoverRight(box, anchor, { gap: 6, maxWidth: 336, maxHeight: 476 });
+    if (!phone) return placePopoverRight(box, anchor, popoverRightOptions);
     box.showPopover();
     return () => {
       if (box.matches(':popover-open')) box.hidePopover();
     };
   }, [anchor, phone]);
+
+  useLayoutEffect(() => {
+    if (!anchor.isConnected || anchor.getClientRects().length === 0) {
+      closeRef.current('outside');
+      return;
+    }
+    const box = popup.current;
+    if (box && !phone) positionPopoverRight(box, anchor, popoverRightOptions);
+  });
 
   useEffect(() => {
     const onKeyDown = (event: globalThis.KeyboardEvent) => {

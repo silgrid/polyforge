@@ -669,9 +669,6 @@ test('narrow 176 px rail, large font, compact mode and touch keep 子 agent 6 in
   ]) {
     const context = await browser.newContext({ viewport: { width: 1280, height: 860 }, hasTouch: variant.touch });
     const page = await context.newPage();
-    if (variant.touch) {
-      await page.addStyleTag({ content: '' }).catch(() => undefined);
-    }
     expect((await request.post('/__fixture/reset', { data: { ...world, clientState: variant.clientState } })).ok()).toBe(true);
     await signIn(page);
     await checkNoOverlap(page, variant.name);
@@ -679,6 +676,80 @@ test('narrow 176 px rail, large font, compact mode and touch keep 子 agent 6 in
     await checkNoOverlap(page, `${variant.name}-hover`);
     await context.close();
   }
+});
+
+test('the ⋯ menu of a row with a sub-agent tag stays above the rows below it so its last item is clickable', async ({ page }) => {
+  const world = spawnWorld();
+  const now = Date.now();
+  const below = [
+    { id: 'below-1', name: '下面第一行', harness: 'codex', cwd: '/fixture/work', context: [] },
+    { id: 'below-1-child', name: '下面子任务', harness: 'pi', cwd: '/fixture/work', startedBy: 'below-1', context: [] },
+    { id: 'below-2', name: '下面第二行', harness: 'pi', cwd: '/fixture/work', context: [] },
+    { id: 'below-3', name: '下面第三行', harness: 'claude', cwd: '/fixture/work', context: [] },
+  ];
+  world.sessions.push(...below as never[]);
+  Object.assign(world.lastMessageAt, {
+    'below-1': now - 10 * 60_000,
+    'below-2': now - 20 * 60_000,
+    'below-3': now - 30 * 60_000,
+  });
+  expect((await page.request.post('/__fixture/reset', { data: world })).ok()).toBe(true);
+  await signIn(page);
+
+  await expect(startedTag(page)).toBeVisible();
+  await expect(startedTag(page, 'below-1')).toBeVisible();
+  const summary = page.locator('summary[aria-label="修登录超时 会话菜单"]');
+  await rail(page).locator('.shell-session-item').filter({ has: summary }).hover();
+  await summary.click();
+  const menuPop = rail(page).getByRole('menu', { name: '修登录超时 会话菜单' });
+  await expect(menuPop).toBeVisible();
+  await menuPop.getByRole('menuitem', { name: '删除', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: '删除会话？' })).toBeVisible();
+});
+
+test('the sub-agent popover closes when its anchor group collapses or disappears, and re-aligns when a poll moves the row', async ({ page }) => {
+  const world = spawnWorld();
+  const now = Date.now();
+  world.sessions.push(
+    { id: 'below-a', name: '下方会话甲', harness: 'pi', cwd: '/fixture/work', context: [] } as never,
+    { id: 'below-b', name: '下方会话乙', harness: 'codex', cwd: '/fixture/work', context: [] } as never,
+  );
+  Object.assign(world.lastMessageAt, {
+    'below-a': now - 10 * 60_000,
+    'below-b': now - 20 * 60_000,
+  });
+  expect((await page.request.post('/__fixture/reset', { data: world })).ok()).toBe(true);
+  await signIn(page);
+
+  const tag = startedTag(page);
+  const pop = page.getByRole('dialog', { name: '修登录超时的子 agent' });
+  await tag.click();
+  await expect(pop).toBeVisible();
+
+  const groupToggle = rail(page).getByRole('button', { name: /^web-app/ });
+  await groupToggle.focus();
+  await page.keyboard.press('Enter');
+  await expect(pop).toHaveCount(0);
+
+  await groupToggle.click();
+  await tag.click();
+  await expect(pop).toBeVisible();
+  const beforeTagY = (await tag.boundingBox())!.y;
+  const beforePopY = (await pop.boundingBox())!.y;
+
+  const future = Date.now() + 60_000;
+  for (const [id, offset] of [['below-a', 2000], ['below-b', 1000], ['price', 3000]] as const) {
+    expect((await page.request.post('/__fixture/row', { data: { id, lastMessageAt: future + offset } })).ok()).toBe(true);
+  }
+  await expect.poll(async () => (await tag.boundingBox())!.y, afterListPoll).toBeGreaterThan(beforeTagY + 80);
+  const afterTagY = (await tag.boundingBox())!.y;
+  await expect.poll(async () => (await pop.boundingBox())!.y).toBeGreaterThan(beforePopY + 80);
+  const afterPopY = (await pop.boundingBox())!.y;
+  expect(Math.abs((afterPopY - beforePopY) - (afterTagY - beforeTagY))).toBeLessThanOrEqual(4);
+
+  expect((await page.request.post('/__fixture/row', { data: { id: tests, running: false } })).ok()).toBe(true);
+  expect((await page.request.post('/__fixture/row', { data: { id: parent, modified: 1 } })).ok()).toBe(true);
+  await expect(pop).toHaveCount(0, afterListPoll);
 });
 
 test('a sub-agent of the Harness itself is in 后台 while it runs, not once it is done', async ({ page }) => {

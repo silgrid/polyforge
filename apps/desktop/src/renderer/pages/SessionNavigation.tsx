@@ -171,6 +171,7 @@ export function SessionNavigation({ state, hostUpdate, updateMark }: { state: Re
             group,
             open: openPopup?.kind === 'started' && openPopup.id === row.id,
             onToggle: anchor => togglePopup('started', row.id, anchor, flyout),
+            onClose: () => setOpenPopup(undefined),
           }} />
       </Fragment>;
     });

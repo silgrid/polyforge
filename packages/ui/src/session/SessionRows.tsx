@@ -64,6 +64,7 @@ export type SessionRowStarted = {
   group: StartedGroup;
   open: boolean;
   onToggle: (anchor: HTMLElement) => void;
+  onClose?: () => void;
 };
 
 function startedBadgeInfo(group: StartedGroup) {
@@ -110,8 +111,10 @@ export function SessionRow({
   const facts = [ago, row.messageCount !== undefined && `${row.messageCount} 条消息`, shortHarness(row)].filter(Boolean).join(' · ');
 
   useEffect(() => {
-    if (renaming) field.current?.querySelector('input')?.select();
-    else if (refocus.current) {
+    if (renaming) {
+      if (started?.open) started.onClose?.();
+      field.current?.querySelector('input')?.select();
+    } else if (refocus.current) {
       refocus.current = false;
       button.current?.focus();
     }

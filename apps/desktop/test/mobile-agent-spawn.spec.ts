@@ -127,18 +127,31 @@ test('on a phone a started card, the line of its conclusion, 后台 and the draw
   await expect(tag).toBeVisible();
   await expect(tag).toHaveAttribute('data-tone', 'amber');
   await expect(tag).toHaveAttribute('aria-label', '子 agent 14 · 1 待确认');
-  const [tagBox, pinBox, menuBox] = await Promise.all([
+  const [tagBox, titleBox, pinBox, menuBox] = await Promise.all([
     tag.boundingBox(),
+    item.locator('.shell-session-title').boundingBox(),
     item.locator('.shell-session-pin').boundingBox(),
     item.locator('.shell-group-menu summary').boundingBox(),
   ]);
   expect(tagBox!.x + tagBox!.width).toBeLessThanOrEqual(pinBox!.x + 0.5);
   expect(pinBox!.x + pinBox!.width).toBeLessThanOrEqual(menuBox!.x + 0.5);
+  expect(tagBox!.y).toBeGreaterThan(titleBox!.y + titleBox!.height);
+
+  const sheetLayer = page.getByRole('dialog', { name: '修登录超时的子 agent' });
+  const sheet = sheetLayer.locator('.rail-agent-sheet');
+  for (const [edge, y] of [
+    ['top-edge', tagBox!.y - 2],
+    ['bottom-edge', tagBox!.y + tagBox!.height + 3],
+  ] as const) {
+    await page.touchscreen.tap(tagBox!.x + tagBox!.width / 2, y);
+    await expect(sheetLayer, edge).toBeVisible();
+    await sheet.getByRole('button', { name: '关闭', exact: true }).tap();
+    await expect(sheetLayer, edge).toHaveCount(0);
+    await expect(drawer(page), edge).toBeVisible();
+  }
 
   await tag.tap();
-  const sheetLayer = page.getByRole('dialog', { name: '修登录超时的子 agent' });
   await expect(sheetLayer).toBeVisible();
-  const sheet = sheetLayer.locator('.rail-agent-sheet');
   const sheetBox = (await sheet.boundingBox())!;
   const vp = page.viewportSize()!;
   expect(Math.abs(sheetBox.y + sheetBox.height - vp.height)).toBeLessThanOrEqual(2);
