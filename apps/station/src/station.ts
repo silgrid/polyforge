@@ -46,7 +46,7 @@ import { createNotices } from '@polyforge/messaging/host';
 import { localPages } from './faces/local.ts';
 import { files, createPreview, rawReply, serveFrame, createWww, WorkspaceShell } from './faces/files.ts';
 import { dashboardPages } from './faces/dashboard.ts';
-import { items } from './faces/items.ts';
+import { items, laneNamesOf } from './faces/items.ts';
 import { mountedPages, pageFailure, pageKey, selectPage } from './faces/http.ts';
 import type { scenario } from './faces/scenario.ts';
 import type { PageCall, PageBindings } from './faces/page.ts';
@@ -351,7 +351,7 @@ export function createStation({ config, adapters: nativeAdapters, harnesses: pro
       harnessQuota,
     }),
     ...items(pf, workspace, workspaces.scope, aihub.defaultHub, { machinesRevision: removals.count, localCards: profile => services.hubs.get(profile)?.cardFacts?.() ?? emptyLocalCardFacts(),
-      runs: () => services.cells().has(RunsScope.hub) ? services.runs().list() : [],
+      laneNames: laneNamesOf(settled, lanes), runs: () => services.cells().has(RunsScope.hub) ? services.runs().list() : [],
       retryClaimed: (profile, wi) => services.hubs.get(profile)?.retryClaimed?.(wi), closed: services.sources.closed }),
     ...files(preview, readRoot, writeRoot, filePlace, fileReadOnly),
     ...hostPages(pf, workspace, workspaces.scope, state, github, health, debugSources, resourceSampler,

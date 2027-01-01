@@ -85,9 +85,6 @@ test('shipped lanes declare the summary metric on their review and verification 
   const root = new URL('../../../workflows/', import.meta.url);
   const expected = {
     develop: { review: 'review', verify: 'verification' },
-    epic: { review: 'review', verify: 'verification' },
-    integrate: { review: 'review' },
-    release: { verify: 'verification' },
   } as const;
   for (const [lane, metrics] of Object.entries(expected)) {
     const header = parseHeader(await readFile(new URL(`${lane}/LANE.md`, root), 'utf8'), lane);
@@ -103,9 +100,6 @@ test('shipped lanes name what a finished run must have, and a step owes each of 
   const root = new URL('../../../workflows/', import.meta.url);
   const expected = {
     develop: [{ handoff: 'verdict' }, { file: 'artifacts/verify/report.md' }, { evidence: 'plan-light' }],
-    epic: [{ evidence: 'plan-full' }],
-    integrate: [{ file: 'artifacts/integrate/gate-decision.json' }],
-    release: [{ evidence: 'release' }, { evidence: 'release-verify' }],
   };
   for (const [lane, done] of Object.entries(expected)) {
     const header = parseHeader(await readFile(new URL(`${lane}/LANE.md`, root), 'utf8'), lane);

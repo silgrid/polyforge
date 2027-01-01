@@ -107,7 +107,7 @@ test('a session that takes a run over leaves its step running, and hears its end
 
 test('who may open a run, and what may be opened', T, async t => {
   const w = await world(t), opener = await w.session();
-  for (const name of ['develop', 'epic', 'integrate', 'release']) {
+  for (const name of ['develop']) {
     assert.match((await w.pf(opener, 'workflow', 'start', name)).stderr, new RegExp(`${name} 要有工单才能跑：[\\s\\S]*pf submit`));
   }
   assert.equal(existsSync(join(w.ws, 'capsules', 'run_1')), false);

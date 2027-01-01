@@ -99,7 +99,7 @@ An execution ticket on a lane that requires acceptance carries its acceptance
 before it is submitted; filing may record a bare idea, submitting may not. The
 check applies only when the ticket's lane requires acceptance — its
 `LANE.md` key `acceptance`, default `required`; a lane declaring
-`acceptance: none` (integrate, release) is submitted as is, and a lane that
+`acceptance: none` is submitted as is, and a lane that
 cannot be read counts as requiring it. Read the ticket (`pf file show <id>`)
 and look for at least one criterion (a top-level list item) under
 `## Acceptance` or `## 验收`. Present → the check passes. None → do not run `pf submit`:

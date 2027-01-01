@@ -52,10 +52,8 @@ Third-party comparisons are separate.
 
 ## Release flow
 
-A release is a work item on the [release lane](../../workflows/release/LANE.md).
-Only the release lane cuts a formal version or an rc; `develop` and `epic` never
-release or deploy, and `integrate` publishes only a dev version, as the
-repository's `.polyforge/release-dev.md` says. A release is its
+A release is a work item on a release lane.
+`develop` never releases or deploys. A release is its
 milestone's version ticket ([`pf file release`](../../skills/polyforge/verbs/file.md)):
 a person files it, `pf file release check <id>` judges its gate, and a
 project maintainer's `pf file release confirm <id>` binds it to the release bundle and makes it ready —

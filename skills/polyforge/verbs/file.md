@@ -79,9 +79,8 @@ The skill routes by intent only (`SKILL.md` §Project routing).
 
 | the work | lane | verification tier |
 |---|---|---|
-| **the default** for development work — a feature, a fix, maintenance, a small change (`build` → `review` → `sync` → `verify` → `publish` → `merge`, closed by the ticket butler: build follows the execution table's units and sends each finished unit to review as it lands; `review` uses one session and blocks only on its five classes) | `develop` | `light` — also for a fix ticket; the integration lane's full gate runs over what landed |
-| gate what landed: one integration batch over a project's landed work items (`collect` → `land` → `full-gate` → `close`, closed by the ticket butler; when all is green and the repository has `.polyforge/release-dev.md`, `dev-release` runs before `close` and publishes a dev version as that file says; on a repairable test or documentation failure add `repair` and `review`), filed by a person and run with `pf submit`; check for an existing batch on the branch before filing another | `integrate` | `full` (its `full-gate` runs the full gate on the pinned default branches) |
-| cut a release / deploy a published version | `release` | use the latest eligible integration batch and verify the published artifacts independently |
+| **the default** for development work — a feature, a fix, maintenance, a small change (`build` → `review` → `sync` → `verify` → `publish` → `merge`, closed by the ticket butler: build follows the execution table's units and sends each finished unit to review as it lands; `review` uses one session and blocks only on its five classes) | `develop` | `light` — also for a fix ticket |
+| custom workflow on this host (`pf workflow list`) | `<lane>` | declared by that lane's `LANE.md` |
 | the owner said no workflow for this work (「不走工作流」, 「你直接改」): the main session does it by hand | `session` — a reserved name, not a lane: claimed with `pf submit <id> --session`, no plan review, no carrier on its criteria (`verbs/submit.md`) | the tests the change touches |
 | no execution at all — a design, decision or tracking ticket | omit `--bundle`: a registration ticket never runs until a passed plan review binds the project's default workflow (`develop` when unset); design, decision and tracking tickets must not be `pf submit`ted | not applicable |
 
@@ -437,14 +436,15 @@ item with children may bind a bundle.
   renamed or unbound (`PARENT_BUNDLE_FROZEN`): the children work against
   the parent's lane.
 
-### Splitting a ticket into an epic (the owner-confirmed split)
+### Splitting a ticket into sub-tickets (the owner-confirmed split)
 
 A ticket is split only on the owner's confirmation — a recommendation files
 nothing by itself. A ticket that is merely large is not split. Recommend a
 split only when the change carries independent parts that can run in
 parallel — each changing its own files, with no interface dependency between
 them, each passing acceptance alone — and the units are exactly those
-independent parts. The owner having confirmed the
+independent parts. Each sub-ticket merges into the default branch on its own
+lane. The owner having confirmed the
 split (and with it the decomposition — its units, in order;
 a unit's key is its stable identifier in that decomposition, never
 re-derived on a re-run), the session runs this procedure once, serially,
@@ -455,11 +455,18 @@ re-filed.
 1. **The window.** `pf file show <original>` must show the original
    in preparation (`draft`, `needs_owner` or `ready`) and never claimed — the bundle-change window. A claimed,
    paused or terminal original ends the procedure (a mid-run split is
-   out of scope): report what you see and stop. Until the first child
-   exists the original stays claimable, so check and file the first
-   unit in one sitting; an original claimed in between closes the
-   window — stop.
-2. **The first unit, check first — then file.** Check the first
+   out of scope): report what you see and stop. Until the original is
+   unbound or held by its first child it stays claimable, so unbind it
+   and file the first unit in one sitting; an original claimed in
+   between closes the window — stop.
+2. **Unbind the original into a registration ticket.** If the original
+   has a bundle, run `pf file edit <original> --bundle ""` — legal while
+   the ticket is in preparation and never claimed and no child was
+   claimed yet. Keeping the parent unbound prevents it from running
+   `develop` empty after the children land; once every child finishes,
+   close the parent (or let it close automatically when its last child
+   wraps).
+3. **The first unit, check first — then file.** Check the first
    decomposition unit exactly as every later one:
    `pf queue --project P --attr split.origin=<id> --attr split.unit=<key>`
    (the full check shape is step 4's) — no hit: file the first
@@ -476,29 +483,12 @@ re-filed.
    `pf queue --attr` walks: one shape, write and read, so a re-run's
    duplicate check reads what this create wrote (aihub refuses a create
    that plants a flat dotted key).
-
-   From this create the original is held: a bundle-bound parent waits
-   for its children — out of the ready queue, its claim refused
-   `DEPENDENCY_BLOCKED` — so no machine can claim it until every child
-   wraps. The child itself is not claimable until its plan is reviewed and
-   the owner confirms it (it is not `ready` before that); a child on a
-   lane that needs no acceptance is claimable at once — file it and
-   move the original in the same sitting, and know that a child
-   claimed before the move freezes the original's lane
-   (`PARENT_BUNDLE_FROZEN`) loudly: stop and report, never guess.
-3. **Move the original to the epic lane.** Immediately after the first
-   child, run `pf file edit <original> --bundle epic` — legal while
-   the ticket is in preparation and never claimed and no child was claimed
-   yet. Every child filed after this points `--parent` at a ticket
-   already bound to the epic lane, and every child's claim then reads
-   the epic lane's `branch` as its fixed target branch — so the
-   order is: hold, move, then the rest.
 4. **The remaining units, check first — then file.** For each
    remaining unit, in the confirmed order:
    - Check: `pf queue --project P --attr split.origin=<id> --attr split.unit=<key>`
      (the plain list — no `--status` — so every status shows), `<id>` the
      original's wi_ id and `<key>` the unit's stable key. One hit for the unit: reuse that child — file nothing. No
-     hit: file it with step 2's shape plus the sibling order
+     hit: file it with step 3's shape plus the sibling order
      `--after <the previous unit's child>` — written at create, never
      patched in later. Record the created child's id; a create whose
      answer was lost is recovered by the same check (the attrs are the
@@ -512,7 +502,8 @@ re-filed.
    confirmed decomposition and shown to the owner. Each child's own
    pre-submit checks (its plan review, `verbs/submit.md`)
    and its `pf submit` follow the ordinary rules — until then it
-   is not `ready` and no butler claims it; the epic runs when
+   is not `ready` and no butler claims it; each child merges into the
+   default branch on its own lane, and the unbound parent closes once
    every child is done. A failed or canceled child is never
    silently re-filed — the owner decides.
 

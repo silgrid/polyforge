@@ -21,6 +21,7 @@ import {
   type LaneManifest, type LaneManifestEntry, type LaneShareOrigin,
 } from './installed.ts';
 import { withLaneWrite } from './queue.ts';
+import { retireBuiltinsLocked } from './retire-builtins.ts';
 
 export { LaneError, type LaneErrorCode } from './errors.ts';
 export { withLaneWrite } from './queue.ts';
@@ -166,7 +167,8 @@ async function reconcileManifestLocked(
 
 async function reconcileLocked(factory: string, custom: string, sessions?: LaneSessionPort): Promise<LaneManifest | null> {
   await recoverCustomDirs(custom);
-  return reconcileManifestLocked(factory, custom, await readLaneManifest(custom), sessions);
+  const manifest = await retireBuiltinsLocked(factory, custom, await readLaneManifest(custom));
+  return reconcileManifestLocked(factory, custom, manifest, sessions);
 }
 
 export function workflow({ factory, custom, registry, sessions }: WorkflowOptions) {
@@ -234,14 +236,6 @@ export function workflow({ factory, custom, registry, sessions }: WorkflowOption
     await writeContent(custom, official.files);
     entry.seen = official.hash;
     return official;
-  }
-  async function builtinHeaderError(name: string, header: LaneHeader): Promise<string | undefined> {
-    if (!isBuiltinName(factory, name)) return undefined;
-    const official = await readBuiltin(name).catch(() => undefined);
-    if (official?.header.acceptance === 'none' && header.acceptance !== 'none') {
-      return `内置工作流 ${name} 必须保留 acceptance: none，主机自动发起的运行没有验收，删掉会导致无法认领`;
-    }
-    return undefined;
   }
   function createEntry(id = newCopyId()): LaneManifestEntry {
     return { id, source: { kind: 'workspace' }, versions: [] };
@@ -319,10 +313,6 @@ export function workflow({ factory, custom, registry, sessions }: WorkflowOption
     const all = files ?? await readCopyFilesRaw(custom, id);
     const parsed = parseCopyFiles(all);
     const errors = [...parsed.errors];
-    if (parsed.header) {
-      const headerError = await builtinHeaderError(parsed.header.lane, parsed.header);
-      if (headerError) errors.push(headerError);
-    }
     const doc = manifest !== undefined ? manifest : await readManifestQuiet();
     const state = await resolveCopyState(id, info, all, doc);
     return {
@@ -869,8 +859,6 @@ export function workflow({ factory, custom, registry, sessions }: WorkflowOption
       try { validateLaneFiles(name, files); }
       catch (err) { throw new LaneError('lane-invalid', errorText(err), { cause: err }); }
       const errors = authoringErrors(header);
-      const builtinError = await builtinHeaderError(name, header);
-      if (builtinError) errors.push(builtinError);
       if (errors.length) throw new LaneError('lane-invalid', errors.join('；'));
       const doc = laneManifest ?? emptyLaneManifest();
       const staleKeys = findEntryKeys(doc, id);

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { cardStatuses, deriveCardStatus, deriveWorkItemState, displayStatusReads, startable, waitingWords, type CardStatusFacts } from '../src/index.ts';
+import { cardStatuses, deriveCardStatus, deriveWorkItemState, displayStatusReads, missingWorkflowReason, startable, waitingWords, type CardStatusFacts } from '../src/index.ts';
 const run = (over: Partial<NonNullable<CardStatusFacts['run']>> = {}) => ({ status: 'active' as const, awaiting: 'session' as const, returnedToDraft: false, claimed: true, ownerPaused: false, ...over });
 const W = (over: Partial<NonNullable<CardStatusFacts['run']>>, extra: Partial<CardStatusFacts> = {}): CardStatusFacts => ({ aiStatus: 'running', run: run(over), ...extra });
 test('each status table row yields its status, group and reason', () => {
@@ -124,4 +124,19 @@ test('work-item display status uses the table first, then the AIHub status fallb
     [{ aiStatus: 'needs_owner', versionTicket: true }, 'awaiting_release'], [{ aiStatus: 'needs_owner' }, 'awaiting_analysis'],
     ...['draft', 'ready', 'running', 'paused', 'parked', 'wrapping', 'done', 'canceled', 'failed'].map(status => [{ aiStatus: status }, status] as [CardStatusFacts, string])];
   for (const [facts, status] of cases) assert.equal(deriveWorkItemState(facts).status, status, JSON.stringify(facts));
+});
+test('an unstarted ticket bound to a removed workflow says so before running, while a running one is unaffected', () => {
+  for (const facts of [
+    { ...ready(), missingWorkflow: true },
+    { aiStatus: 'needs_owner', missingWorkflow: true },
+    { aiStatus: 'draft', missingWorkflow: true },
+  ] as CardStatusFacts[]) {
+    const card = deriveCardStatus(facts)!;
+    assert.equal(card.reason, missingWorkflowReason, JSON.stringify(facts));
+    assert.equal(deriveWorkItemState(facts).reason, missingWorkflowReason, JSON.stringify(facts));
+    assert.equal(startable(card.status, card.reason), false);
+  }
+  const active = W({}, { missingWorkflow: true });
+  assert.deepEqual(deriveCardStatus(active), { status: 'running', group: 'running' });
+  assert.deepEqual(deriveWorkItemState(active), { status: 'running' });
 });

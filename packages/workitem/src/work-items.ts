@@ -2,8 +2,9 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { deflateRawSync, inflateRawSync } from 'node:zlib';
 import { candidateString, contextUsage as readContextUsage, isCandidateParts, object as record,
   emptyLocalCardFacts, deriveCardStatus, deriveWorkItemState, displayStatusReads, noteKinds, sessionLane, terminalWorkItemStatuses, threadComment, validWorkItem, workedBySession, workItemDisplayStatuses,
-  type Blocker, type CardRow, type CardsTruncated, type CardStatusFacts, type ContextUsage, type LocalCardFacts, type NoteKind, type PrepAction, type Service, type SubmitReply, type SubmitStage,
+  type Blocker, type CardRow, type CardsTruncated, type ContextUsage, type LocalCardFacts, type NoteKind, type PrepAction, type Service, type SubmitReply, type SubmitStage,
   type WorkItemDisplayStatus } from '@polyforge/contract';
+import { cardFactsFor, readLaneNames } from './card-facts.ts';
 import { count } from '@polyforge/hub/host';
 import { cellOutOfScope, cellsOf, isProfile, isProject, mapLimited, noPairs, pairOutOfScope, scopePairs, scopeUnavailable,
   workspaceParam, type Cell, type Pair, type WorkspaceScope } from '@polyforge/workspace';
@@ -14,7 +15,7 @@ import { afterDependenciesOf, briefOf, parkedPredecessors, queueOrder, releasePl
 import { asPfError, errorText, failure, line, PfError, utf8Prefix } from '@polyforge/kernel';
 import { errorReason, fileAnalysisConfirm, fileCreate, fileReadyExempt, pageWords, worded } from './verbs/file/ops.ts';
 import { fileReleaseConfirm } from './verbs/file/release.ts';
-import { noWorkspace, submitTicket, type LaneRequires } from './verbs/submit/ops.ts';
+import { submitTicket, type LaneRequires } from './verbs/submit/ops.ts';
 
 type OpContext = Parameters<typeof fileCreate>[0];
 type CliContext = { requiresAcceptance: LaneRequires };
@@ -22,6 +23,7 @@ type CreateInput = { project: string; goal: string; bundle?: string; content: st
 type PrepInput = { wi: string; action: PrepAction; approve?: boolean; onReady?(): void; onClosed?(project: string): void };
 export interface WorkSource extends WorkReads {
   localCards?(at: ReadAt): Promise<LocalCardFacts> | LocalCardFacts;
+  laneNames?(): Promise<ReadonlySet<string> | null> | ReadonlySet<string> | null;
   tasks(at: ReadAt): Promise<unknown>;
   task(at: ReadAt, id: string): Promise<unknown>;
   notes(at: ReadAt, ref: string): Promise<unknown>;
@@ -764,26 +766,12 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
   const heldStep = (wi: string, project: string, facts: LocalCardFacts) =>
     facts.manual.some(row => row.wi === wi && row.project === project && row.state !== 'paused') ? { currentStep: sessionLane } : {};
 
-  function cardFactsFor(item: { id: string; status: string; project: string; version?: string; bundle_name?: string; waitsOnOwner?: boolean; blockers?: readonly Blocker[] },
-    facts: LocalCardFacts): CardStatusFacts {
-    const same = (row: { wi: string; project: string }) => row.wi === item.id && row.project === item.project;
-    const run = facts.runs.find(same), manual = facts.manual.find(same);
-    const submitted = facts.submitted.find(same);
-    const queue = facts.queues?.find(entry => entry.project === item.project), listed = queue?.tickets?.find(row => row.wi === item.id);
-    const closed = facts.queues && !queue ? noWorkspace : queue?.closed;
-    const ready = item.status === wistatus.StatusReady ? { workflow: Boolean(item.bundle_name), ...(item.waitsOnOwner ? { waitsOnOwner: true } : {}), blockers: item.blockers ?? [],
-      read: Boolean(queue?.tickets), ...(closed ? { closed } : {}), ...(queue?.unread ? { unread: queue.unread } : {}),
-      ...(listed ? { listed } : {}) } : undefined;
-    const runFacts = run && { status: run.status, awaiting: run.awaiting, returnedToDraft: run.returnedToDraft, claimed: run.claimed,
-      ownerPaused: run.ownerPaused, ...(run.stuck ? { stuck: true } : {}), ...(run.unmappedReason ? { unmappedReason: run.unmappedReason } : {}),
-      ...(run.failWhy ? { failWhy: run.failWhy } : {}), ...(run.reworkWhy ? { reworkWhy: run.reworkWhy } : {}),
-      ...(run.finishReason ? { finishReason: run.finishReason } : {}), ...(run.gated ? { gated: true } : {}), ...(run.quota ? { quota: run.quota } : {}), ...(run.butler ? { butler: run.butler } : {}) };
-    return {
-      aiStatus: item.status, versionTicket: Boolean(item.version), bySession: workedBySession(item.bundle_name),
-      submitted, ...(ready ? { ready } : {}), hasQuestion: facts.questions.includes(item.id),
-      ...(manual ? { manualState: manual.state === 'paused' ? 'paused' as const : 'executing' as const } : {}),
-      ...(runFacts ? { run: runFacts } : {}),
-    };
+  async function readCellTasks(cell: Cell, verify: Verify) {
+    const result = await source.tasks(at(cell, listTimeoutMs));
+    verify();
+    const raw = decoded(result)?.tasks;
+    return Array.isArray(raw) ? { rows: projectRows(raw, value => taskRow(value, cell)) }
+      : { failure: readFailure(cell.profile, '读取任务列表', 'task list', cell, listTimeoutMs, result, '任务列表（tasks）') };
   }
 
   function failureReason(failure: ReadFailure) {
@@ -796,16 +784,11 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
     const cells = cellsOf(selected);
     const pairs = distinctPairs(selected);
     const workspaceOf = new Map([...selected].reverse().map(pair => [`${pair.profile}\n${pair.project}`, pair.workspace]));
-    const [localReads, actives, taskLists] = await Promise.all([
+    const [localReads, actives, taskLists, lanes] = await Promise.all([
       mapLimited(cells, pairConcurrency, cell => localFacts(cell)),
       mapLimited(cells, pairConcurrency, cell => activeJobs(cell, verify)),
-      mapLimited(cells, pairConcurrency, async cell => {
-        const result = await source.tasks(at(cell, listTimeoutMs));
-        verify();
-        const raw = decoded(result)?.tasks;
-        return Array.isArray(raw) ? { rows: projectRows(raw, value => taskRow(value, cell)) }
-          : { failure: readFailure(cell.profile, '读取任务列表', 'task list', cell, listTimeoutMs, result, '任务列表（tasks）') };
-      }),
+      mapLimited(cells, pairConcurrency, cell => readCellTasks(cell, verify)),
+      readLaneNames(source.laneNames),
     ]);
     const failures = new Map<string, { profile: string; project?: string; reason: string }>();
     const allFailures: ReadFailure[] = [];
@@ -869,7 +852,7 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
         const row = rowByKey.get(`${cell.profile}\n${wi}`);
         const run = facts.runs.find(entry => entry.wi === wi && entry.project === project);
         const submitted = facts.submitted.find(entry => entry.wi === wi && entry.project === project);
-        const state = deriveCardStatus(cardFactsFor(row ?? { id: wi, status: '', project, ...(slug ? { slug } : {}) }, facts));
+        const state = deriveCardStatus(cardFactsFor(row ?? { id: wi, status: '', project, ...(slug ? { slug } : {}) }, facts, lanes));
         if (!state) continue;
         const job = jobs.get(wi);
         const step = heldStep(wi, project, facts).currentStep ?? job?.currentStep ?? (run && !run.returnedToDraft && state.group !== 'queue' ? run.step : undefined);
@@ -1192,8 +1175,8 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
         const noteFields = listed ? (notes ? { notes } : {}) : { notesError: reason ? `${notesUnavailable}：${reason}。` : `${notesUnavailable}。` };
         const { blockers: _blockers, waitsOnOwner: _waits, ...shown } = item;
         const stopped = item.status === wistatus.StatusParked ? lastStop((value?.attrs as Data | undefined)?.events) : undefined;
-        const { facts } = await localFacts(cell);
-        const { status: displayStatus, reason: displayReason } = deriveWorkItemState(cardFactsFor(item, facts));
+        const [{ facts }, lanes] = await Promise.all([localFacts(cell), readLaneNames(source.laneNames)]);
+        const { status: displayStatus, reason: displayReason } = deriveWorkItemState(cardFactsFor(item, facts, lanes));
         return { item: { ...shown, ...heldStep(item.id, item.project, facts), ...(content !== undefined ? { content } : {}), ...(comments ? { comments } : {}), ...(thread ? { thread } : {}),
           ...(value?.jira ? { jira: value.jira } : {}), ...noteFields,
           ...(stopped ? { stopped } : {}),

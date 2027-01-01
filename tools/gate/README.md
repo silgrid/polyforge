@@ -13,7 +13,7 @@ node tools/gate/result.mjs verify --public-key tools/gate/release-public.pem --c
 - `run.sh` 在能建挂载和网络命名空间（`unshare -n -m true`）时直接执行 `gate.sh`；不能时用 `docker inspect "$(hostname)"` 取当前容器的镜像和全部挂载，开一个临时容器跑（`--rm --init`、SYS_ADMIN/NET_ADMIN/apparmor、`--shm-size 1g`、antigravity 目录 tmpfs、node 链接、去掉镜像里的 polyforge、UTC/C.UTF-8、原样传 `HOME`、固定成 `$HOME/.local/bin` 加系统路径的 `PATH`），参数和退出码原样传递。`docker inspect` 取不到就非 0 退出并写明缺什么。
 - 门禁独占机器：集成步骤按计划的 `exclusive` 用 `pf step run --exclusive` 跑；会话里手动跑（含发版提交上的 `--release` 或 `--release --strict --no-reuse`）用 `pf ops exclusive -- <命令>`。它等正在跑的票测试收尾，期间后来的测试排队，跑完自动放行；`pf ops status` 看谁在跑、谁在等。
 - 调用时把超时设到 25 分钟以上（门禁约 11 分钟，步骤里的 Bash 默认 10 分钟）；有红的测试时另加复跑，最多 15 分钟（见「偶发」）。
-- 有偶发项时，`run.sh` 跑完给每条偶发测试建一张草稿票「门禁偶发：<测试名>」，同名的票还开着就只加一条评论（`lib/flaky-tickets.mjs`）；建不成只打印，不改退出码。工作流步骤里（有 `PF_WI_ID`）不建：集成车道的 full-gate 步骤读清单建票，同名票开着时由票管家补评论（`workflows/integrate/steps/full-gate.md`）。
+- 有偶发项时，`run.sh` 跑完给每条偶发测试建一张草稿票「门禁偶发：<测试名>」，同名的票还开着就只加一条评论（`lib/flaky-tickets.mjs`）；建不成只打印，不改退出码。工作流步骤里（有 `PF_WI_ID`）不建，由自定义工作流按需读清单建票和补评论。
 
 - 在要验证的提交的**干净 checkout** 里跑（HEAD 就是被验证的提交；有改动或未跟踪文件就拒绝）。跑的是这个提交自己的 `tools/gate/`。
 - 读发布配置（`PF_RELEASE_CONFIG`，默认 `~/.config/polyforge-release/release.env`，同发布工具）：记录与签名结果写在它的数据目录 `gate-records/`，签名用 `PF_RELEASE_SIGNING_KEY`。

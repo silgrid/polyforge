@@ -299,8 +299,8 @@ test('ready through the proxy without a project checks every mapped project of t
 
 async function ticketHub(t: Parameters<typeof recordingHub>[0], ids: string[]) {
   const tickets: Record<string, any> = Object.fromEntries(ids.map((id, index) => [id, { id, slug: `p#${index + 1}`, seq: index + 1, project: 'p', project_id: 'p',
-    goal: 'g', content: '', status: 'ready', priority: 'normal', milestone: null, labels: null, attrs: null, reporter: '', assignee: null, waiting_on: null,
-    bundle_name: 'integrate', source: 'ai', created_at: '2026-12-23T00:00:00Z', updated_at: '2026-12-23T00:00:00Z', closed_at: null }]));
+    goal: 'g', content: '## 分析\n- ok\n\n## Acceptance\n- AC1 ok\n', status: 'ready', priority: 'normal', milestone: null, labels: null, attrs: null, reporter: '', assignee: null, waiting_on: null,
+    bundle_name: 'develop', source: 'ai', created_at: '2026-12-23T00:00:00Z', updated_at: '2026-12-23T00:00:00Z', closed_at: null }]));
   const state = { tickets, claims: [] as string[], blocked: new Set<string>(), held: {} as Record<string, string>, blocker: 'running', repos: [] as { name: string; url: string }[],
     claim: undefined as undefined | (() => { status: number; code: string; reason?: string }), queue: undefined as undefined | (() => Promise<void>) };
   const hub = await recordingHub(t, async ({ uri, body }) => {
@@ -909,9 +909,9 @@ test('a project whose settings cannot be used is listed with the reason, and a p
 });
 
 test('returned-to-draft ticket shows one taking card again after resubmission', T, async t => {
-  const item: Record<string, any> = { id: 'wi_ticket', slug: 'p#1', seq: 1, project: 'p', project_id: 'p', goal: 'g', content: '', status: 'ready',
+  const item: Record<string, any> = { id: 'wi_ticket', slug: 'p#1', seq: 1, project: 'p', project_id: 'p', goal: 'g', content: '## 分析\n- ok\n\n## Acceptance\n- AC1 ok\n', status: 'ready',
     priority: 'normal', milestone: null, labels: null, attrs: null, reporter: '', assignee: null, waiting_on: null,
-    bundle_name: 'integrate', source: 'ai', created_at: '2026-12-23T00:00:00Z', updated_at: '2026-12-23T00:00:00Z', closed_at: null };
+    bundle_name: 'develop', source: 'ai', created_at: '2026-12-23T00:00:00Z', updated_at: '2026-12-23T00:00:00Z', closed_at: null };
   const hub = await recordingHub(t, ({ uri, body }) => {
     const json = (value: unknown, status = 200) => ({ status, body: JSON.stringify(value) });
     if (uri.includes('/ready-queue')) return json({ view: 'items', items: item.status === 'ready' ? [item] : [] });
@@ -931,7 +931,7 @@ test('returned-to-draft ticket shows one taking card again after resubmission', 
   const { ws, items } = await cardItems(t, w);
   const cards = async () => (await items.raw('/api/polyforge/cards')).body.cards;
   await c.guard.open('wi_ticket', { project: 'p', slug: 'p#1',
-    header: { lane: 'integrate', steps: [{ id: 'work', run: 'session' }] } }, {});
+    header: { lane: 'develop', steps: [{ id: 'work', run: 'session' }] } }, {});
   await c.guard.apply('wi_ticket', { kind: 'decision', action: 'park', why: 'replan: changed', target: 'work' }, c.guard.get('wi_ticket'));
   assert.equal((await c.submit('wi_ticket')).accepted, true);
   assert.deepEqual(await cards(), [{ key: 'wi:default:wi_ticket', wi: 'wi_ticket', profile: 'default', workspace: ws, project: 'p', slug: 'p#1',

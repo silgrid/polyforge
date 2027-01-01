@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { missingWorkflowReason } from '@polyforge/contract';
 import { PfError } from '@polyforge/kernel';
 import { createWorkItemsService, workRow, type WorkSource } from '../src/work-items.ts';
 import { createDashboardService, type DashboardSource } from '../src/dashboard.ts';
@@ -99,4 +100,27 @@ test('dashboard validates its machine and identifiers before any registry read',
     await assert.rejects(async () => dashboard(user, { part: 'live', query: query(`profile=home&${q}`), verify }, signal), { code: 'HTTP-400' });
   }
   await assert.rejects(async () => dashboard(user, { part: 'item', query: query('profile=home&wi=bad!'), verify }, signal), { code: 'HTTP-400' });
+});
+
+test('detail and queue cards mark unstarted tickets whose workflow is missing on this host', async () => {
+  const readyRemoved = { ...row, id: 'wi_old', slug: 'one#9', status: 'ready', bundle_name: 'epic', created_at: '2026-01-01T00:00:00Z' };
+  const readyOk = { ...row, id: 'wi_dev', slug: 'one#10', status: 'ready', bundle_name: 'develop', created_at: '2026-01-01T00:00:00Z' };
+  const readySession = { ...row, id: 'wi_ses', slug: 'one#11', status: 'ready', bundle_name: 'session', created_at: '2026-01-01T00:00:00Z' };
+  const read = work({
+    laneNames: async () => new Set(['develop']),
+    show: async (_, ref) => [readyRemoved, readyOk, readySession].find(item => item.id === ref),
+    notes: async () => ({ notes: [] }),
+    queue: async (_, input) => ({ items: input.status === 'ready' ? [readyRemoved, readyOk, readySession] : [], next_cursor: '' }),
+    status: async () => ({ queue: {}, jobs: [] }),
+    tasks: async () => ({ tasks: [] }),
+  });
+  const removedDetail = await read(user, { kind: 'work-items', id: 'wi_old', query: query('profile=home'), verify }, signal) as { item: { displayReason?: string } };
+  assert.equal(removedDetail.item.displayReason, missingWorkflowReason);
+  const okDetail = await read(user, { kind: 'work-items', id: 'wi_dev', query: query('profile=home'), verify }, signal) as { item: { displayReason?: string } };
+  assert.notEqual(okDetail.item.displayReason, missingWorkflowReason);
+  const sessionDetail = await read(user, { kind: 'work-items', id: 'wi_ses', query: query('profile=home'), verify }, signal) as { item: { displayReason?: string } };
+  assert.equal(sessionDetail.item.displayReason, '在会话里直接做，说一声就开始');
+  const cards = await read(user, { kind: 'cards', query: query('project=one'), verify }, signal) as { cards: { wi?: string; reason?: string }[] };
+  const oldCard = cards.cards.find(card => card.wi === 'wi_old');
+  assert.equal(oldCard?.reason, missingWorkflowReason);
 });

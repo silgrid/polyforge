@@ -1,4 +1,5 @@
 export const ownerPausedWhy = 'owner 暂停';
+export const missingWorkflowReason = '这个工作流已经去掉，到会话里换一个';
 export type CardGroupValue = 'waiting' | 'running' | 'queue';
 export type CardStatusValue = 'awaiting_answer' | 'stuck' | 'butler_down' | 'awaiting_check' | 'awaiting_analysis' | 'parked' | 'running'
   | 'butler_starting' | 'wrapping' | 'paused' | 'start_failed' | 'queued' | 'ready' | 'draft';
@@ -64,6 +65,7 @@ export const emptyLocalCardFacts = (): LocalCardFacts => ({ runs: [], manual: []
 export type CardStatusFacts = {
   aiStatus?: string; versionTicket?: boolean;
   bySession?: boolean;
+  missingWorkflow?: boolean;
   submitted?: Pick<LocalSubmittedFacts, 'waiting' | 'reason' | 'failed'>;
   ready?: Pick<LocalQueueFacts, 'closed' | 'unread'> & {
     workflow: boolean; blockers: readonly Blocker[];
@@ -120,10 +122,12 @@ export function deriveCardStatus(facts: CardStatusFacts): CardState | undefined 
   if (facts.manualState === 'paused') return { status: 'paused', group: 'running' };
   if (facts.submitted?.failed) return { status: 'start_failed', group: 'queue', reason: facts.submitted.failed, retry: 'submit' };
   if (facts.submitted) return { status: 'queued', group: 'queue', ...(facts.submitted.reason ? { reason: facts.submitted.reason } : {}) };
+  const missing = facts.missingWorkflow ? { reason: missingWorkflowReason } : undefined;
   const talk = facts.bySession ? { reason: '在会话里直接做，说一声就开始' } : undefined;
-  if (facts.ready) return talk ? { status: 'ready', group: 'queue', ...talk } : readyState(facts.ready);
-  if (facts.aiStatus === 'needs_owner') return { status: 'awaiting_analysis', group: 'queue', ...talk };
-  if (facts.aiStatus === 'ready' || facts.aiStatus === 'draft') return { status: facts.aiStatus, group: 'queue' };
+  const hold = talk ?? missing;
+  if (facts.ready) return hold ? { status: 'ready', group: 'queue', ...hold } : readyState(facts.ready);
+  if (facts.aiStatus === 'needs_owner') return { status: 'awaiting_analysis', group: 'queue', ...hold };
+  if (facts.aiStatus === 'ready' || facts.aiStatus === 'draft') return { status: facts.aiStatus, group: 'queue', ...missing };
   if (facts.aiStatus === 'parked' && !local) return { status: 'parked', group: 'waiting' };
   return undefined;
 }

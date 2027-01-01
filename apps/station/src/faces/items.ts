@@ -38,9 +38,21 @@ export function memorySource(pf: Pf): MemorySource & MemoryWriter {
   };
 }
 
+export function laneNamesOf(
+  ready: Promise<unknown>,
+  lanes: { list: () => Promise<readonly { name: string; error?: string; source?: string }[]> },
+): () => Promise<ReadonlySet<string>> {
+  return async () => {
+    await ready;
+    const rows = await lanes.list();
+    return new Set(rows.filter(row => !row.error && row.source !== 'registry').map(({ name }) => name));
+  };
+}
+
 export function items(pf: Pf, cwd: string, scope: WorkspaceScope, builtin: (() => Promise<DefaultHub>) | undefined,
-  { now, machinesRevision, localCards, runs, retryClaimed, closed, ...limits }: { now?: () => number; machinesRevision?: (profile: string) => number; jobsShareMs?: number; listTimeoutMs?: number;
+  { now, machinesRevision, localCards, laneNames, runs, retryClaimed, closed, ...limits }: { now?: () => number; machinesRevision?: (profile: string) => number; jobsShareMs?: number; listTimeoutMs?: number;
     localCards?: (profile: string) => Promise<LocalCardFacts> | LocalCardFacts;
+    laneNames?: () => Promise<ReadonlySet<string> | null> | ReadonlySet<string> | null;
     runs?: () => WorkflowRun[];
     retryClaimed?: (profile: string, wi: string) => unknown;
     closed?: (profile: string, project: string, wi: string) => unknown } = {}): PageBindings {
@@ -74,6 +86,7 @@ export function items(pf: Pf, cwd: string, scope: WorkspaceScope, builtin: (() =
   const source: WorkSource = {
     ...reads,
     localCards: at => localCards?.(at.profile) ?? emptyLocalCardFacts(),
+    ...(laneNames ? { laneNames } : {}),
     queue: (at, input) => call('queue', at, async (ctx, cli) => {
       await cli.routedCellMapping();
       return jsonOf(await queue(ctx, input));

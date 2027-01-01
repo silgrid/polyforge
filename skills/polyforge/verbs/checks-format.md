@@ -51,24 +51,3 @@ fast_gate=pnpm run build
 加一行 `suite_glob=none`，再用 `scoped_command=` 写明改了哪些路径跑哪条。
 再看一眼全量计划：没有跑到这条命令的（npm 项目都是这样），同一条命令补一行 `full_command=`，不然集成时不跑。
 Rust、Python 默认的 `cargo test`、`pytest` 已经包括它，不要补：补了，默认的全量测试反而没了。
-
-## .polyforge/release-dev.md
-
-仓库里有 `.polyforge/release-dev.md`，`integrate` 的检查全绿后就照着它发这一批的提交；没有就只做检查。正式版不走这里。
-
-- 文件是给代理读的文字，没有固定格式，写清五件事：在哪台机器能做（不满足就不发，照常收尾）、步骤、哪一步先问人、失败怎么退、发完怎么核对。
-- 每步一条命令，从仓库根目录跑，写明怎样算成功、会不会改动线上。不带管道和 `&&`，要组合的放进脚本。全部步骤要在两小时内做完。
-- 不写密钥。登录信息要已经在那台机器上，步骤里读不到你终端的环境变量。
-
-例子：
-
-```
-# 发开发版
-能做的机器：`scripts/dev-version.sh check` 退出 0（登录过镜像仓库）。
-1. 打包：`scripts/dev-version.sh build`。退出 0，最后一行是版本号。
-2. 先问人：给出版本号和 `dist/` 的路径，问「发，还是不发」。
-3. 发布（会改动线上）：`scripts/dev-version.sh push`。退出 0 是发好了；退出 3 是这一版已经在线上，也算正常结束。
-4. 核对：`scripts/dev-version.sh verify` 退出 0。
-失败怎么退：`scripts/dev-version.sh rollback` 退回上一版，跑之前先问人。
-要交代的事：版本号和下载地址。
-```

@@ -2,33 +2,60 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { repoRoot } from '../helpers.ts';
 import { pf, startBench } from './bench.ts';
+
+function writeSampleLane(dir: string) {
+  mkdirSync(join(dir, 'steps'), { recursive: true });
+  writeFileSync(join(dir, 'LANE.md'), [
+    '---',
+    'format: 1',
+    'lane: ship',
+    'summary: sample shipping lane',
+    'acceptance: none',
+    'done: [{evidence: cut}, {evidence: verify}]',
+    'steps:',
+    '  - {id: cut, run: session, brief: steps/cut.md, owes: [{evidence: cut}]}',
+    '  - {id: verify, run: session, brief: steps/verify.md, owes: [{evidence: verify}]}',
+    '  - {id: deploy, run: session, brief: steps/deploy.md}',
+    '---',
+    '# ship',
+    '',
+  ].join('\n'));
+  for (const step of ['cut', 'verify', 'deploy']) writeFileSync(join(dir, 'steps', `${step}.md`), `run ${step}\n`);
+  writeFileSync(join(dir, 'trial.yaml'), [
+    'normal: [cut, verify, deploy]',
+    'rework: 这条工作流没有返工，失败就停票问人',
+    'failed: [cut, {verify: {status: fail}}, ask]',
+    'empty: [ask]',
+    '',
+  ].join('\n'));
+}
 
 test('trial runs a lane directory with no host running: exit 0 when every path passes, 1 naming the step it stopped at', async t => {
   const b = await startBench();
   await b.close();
   t.after(() => rmSync(b.dir, { recursive: true, force: true }));
   const env = { PF_DAEMON_SOCKET: join(b.dir, 'gone.sock') };
-  const dir = join(repoRoot, 'workflows', 'release');
+  const dir = join(b.dir, 'src', 'ship');
+  writeSampleLane(dir);
   const ok = await pf(b, ['workflow', 'trial', dir], { env });
   assert.deepEqual([ok.code, ok.stderr], [0, '']);
   const [normal, rework, failed, empty, unchecked, rest] = ok.stdout.split('\n');
   assert.deepEqual([normal, rework, failed, empty, rest], [
-    '通过    正常          release → verify → deploy',
+    '通过    正常          cut → verify → deploy',
     '不适用  返工          （这条工作流没有返工，失败就停票问人）',
-    '通过    有一步失败    release → verify → ask',
+    '通过    有一步失败    cut → verify → ask',
     '通过    没东西可做    ask',
     '',
   ]);
   assert.match(unchecked!, /^没有查：说明文字、同步冲突、/);
 
-  const own = join(b.dir, 'release');
+  const own = join(b.dir, 'ship');
   cpSync(dir, own, { recursive: true });
-  writeFileSync(join(own, 'trial.yaml'), readFileSync(join(own, 'trial.yaml'), 'utf8').replace('normal: [release, verify, deploy]', 'normal: [release, deploy]'));
+  writeFileSync(join(own, 'trial.yaml'), readFileSync(join(own, 'trial.yaml'), 'utf8').replace('normal: [cut, verify, deploy]', 'normal: [cut, deploy]'));
   const bad = await pf(b, ['workflow', 'trial', '.'], { env, cwd: own });
   assert.equal(bad.code, 1);
-  assert.match(bad.stdout, /^没通过  正常          停在 deploy\n        真工单的检查：缺 evidence:release-verify：/);
+  assert.match(bad.stdout, /^没通过  正常          停在 deploy\n        真工单的检查：缺 evidence:verify：/);
   assert.match(bad.stderr, /试跑没通过/);
   const json = await pf(b, ['--json', 'workflow', 'trial', own], { env });
   const report = JSON.parse(json.stdout);

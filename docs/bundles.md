@@ -207,14 +207,13 @@ search, not the network of its commands, as with Claude Code. An agent the step
   runs `pf run wrap`; there is no closing session step. The choice
   is frozen at first claim, not written into the lane file. See the
   [merge policy](reference/workflow-contract.md#merge-policy).
-- `branch: epic/{seq}` sets the target for children. For an owner-confirmed
-  split the routing skill's file verb holds the original out of the ready queue,
-  moves it with `pf file edit --bundle epic` and files the children
-  check-first, one per unit. The fixed branch is the sub-ticket's steps' base:
-  their sync and PR target that branch, not the default branch.
-- The integration lane runs the full gate on a batch. Release uses that
-  batch's pinned commits, never a moving branch. A custom delivery lane
-  should state its own evidence and owner requirements just as explicitly.
+- For an owner-confirmed split the routing skill's file verb unbinds the
+  original ticket into a registration ticket and files one child per unit
+  check-first; each child merges into the default branch on its own lane,
+  and the parent closes once its children finish.
+- A custom delivery lane should state its own evidence and owner requirements
+  explicitly; `pf run landings` and `pf run known-red` are available to any
+  lane that tracks landings or known failures.
 
 ## Recovery
 
