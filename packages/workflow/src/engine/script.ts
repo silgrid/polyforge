@@ -372,13 +372,11 @@ export function scripts(
     let { status, text, fields } = parsed;
     if (cause === 'station_restart') return;
     const { id, log, started, mark: startMark, script }: Launched = JSON.parse(readFileSync(launch, 'utf8'));
-    let at: VersionMark = endMark ?? startMark ?? {};
+    const at: VersionMark = endMark ?? startMark ?? {};
     if (!cause && status === 'done') {
       const spec = laneHeader(run.lane).steps.find(({ id }) => id === step);
       try {
-        const current = await markOf?.(run) ?? at;
-        at = current;
-        const missing = await checkScriptOwes(run, dir, spec, fields, { current, rowVersion, checkOwe });
+        const missing = await checkScriptOwes(run, dir, spec, fields, { current: at, rowVersion, checkOwe });
         if (missing.length) {
           status = 'fail';
           text = `脚本说做完了，但欠的输出不全：${missing.join('；')}`;

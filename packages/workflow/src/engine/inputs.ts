@@ -172,7 +172,7 @@ export async function checkScriptOwes(
       const custom = await opts.checkOwe?.({ run, dir, step: run.step, owe, kind, name, current, selected, valid });
       if (custom) {
         if (custom.status === 'stale') {
-          missing.push(`缺 ${owe}：${custom.why ?? '证据已过期，提交已变动'}`);
+          missing.push(`缺 ${owe}：${custom.why ?? '证据已过期，版本已变动'}`);
           continue;
         }
         if (custom.status === 'missing') {
@@ -184,7 +184,7 @@ export async function checkScriptOwes(
         if (name !== run.step) missing.push(`缺 ${owe}：没有跑过`);
         continue;
       } else if (!valid.length) {
-        missing.push(`缺 ${owe}：证据已过期，提交已变动`);
+        missing.push(`缺 ${owe}：证据已过期，版本已变动`);
         continue;
       }
       const latest = [...new Map(valid.map(row => [row.unit ? `unit ${row.unit}` : checkKey(row), row])).values()];
