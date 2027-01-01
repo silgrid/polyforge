@@ -88,7 +88,7 @@ export async function answerOwnerMail(services: EngineServices, scope: { hub: st
   const wi = mail.to === 'owner' && !mail.read && text !== undefined ? mail.ref?.wi : undefined;
   const run = wi ? guard.list().find(row => row.wi === wi) : undefined;
   const reply = () => ownerReply(services, scope, mail.id, text);
-  if (run && parkOf?.(run)) return parked ? parked(run, text!) : reply();
+  if (run && parked && parkOf?.(run)) return parked(run, text!);
   return run && inTurn ? inTurn(run.wi, reply) : reply();
 }
 

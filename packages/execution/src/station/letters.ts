@@ -26,7 +26,7 @@ export async function sendLetter(call: LetterCall, ctx: MailContext) {
   if (receiver?.kind === 'workflow') throw noLocalAgent();
   const claims = call.req.identity.kind === 'user' ? undefined : call.req.identity.claims;
   const named = (call.body as Content).ref?.wi ?? claims?.wi;
-  const run = named ? call.c.guard.list().filter(row => row.wi === named || row.lane.slug === named)[0] : undefined;
+  const run = named ? call.c.guard.list().find(row => row.wi === named || row.lane.slug === named) : undefined;
   const about = run?.wi ?? named;
   const content: Content = { ...call.body as Content, ...(about && { ref: { ...(call.body as Content).ref, wi: about } }) };
   const said = { ...((call.body as Content).ref?.wi && { ref: content.ref }), ...(content.options && { options: content.options }) };
