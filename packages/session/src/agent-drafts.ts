@@ -94,7 +94,7 @@ export function createAgentDrafts<Principal>({ state, agents, store, start, arch
   const roots = rootsIn(state);
   const home = (id: string) => join(officialOf(id) ? roots.builtin : roots.own, id);
 
-  const ids = () => [...namesIn(roots.own), ...namesIn(roots.builtin)];
+  const ids = () => [...namesIn(roots.own), ...namesIn(roots.builtin).filter(id => officialOf(id))];
   const dir = (id: unknown) => home(draftNamed(id, ids()));
   const draftChats = createDraftChats<Principal>({ store, home, dir, authoring, start, archive, restore, erase });
 

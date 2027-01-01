@@ -47,8 +47,8 @@ came from (`source`: `human`, `ai` or `butler`; older rows may say
 relations name `fixes` and `follows_up` beside `blocks`.
 
 Before it runs, an execution ticket on a lane that requires acceptance is
-talked through in a session, and its plan is reviewed there: the agent
-审方案 (`plan-review`), else the session's own read-only sub-agent, looks for
+talked through in a session, and its plan is reviewed there: a plan-review
+agent on rule 7's list, else the session's own read-only sub-agent, looks for
 holes against the newest code (an Antigravity session opens an ordinary session
 for it, a harness without sub-agents checks itself by the same list), and `pf file review` checks the
 ticket and records the conclusion in its `## 方案审查` section. A passed review,

@@ -26,12 +26,6 @@ const seeds = [
 const baseRows = structuredClone(seeds);
 
 const builtinAgents = [
-  { id: 'coder', builtin: true, name: '写代码', note: '按要求改代码，在单独的工作副本里做', callable: true, prompt: '你负责按交代改代码：在单独的工作副本里改完、提交，把提交交回去。' },
-  { id: 'review', builtin: true, name: '代码审查', note: '只看不改，把问题列出来', callable: true, access: 'look',
-    prompt: '你负责审查代码，只看不改。\n\n1. 先看改了哪些文件，再看改动前后的代码和测试。\n2. 只报真的会出错的问题：结果不对、漏掉的情况、破坏了原来的功能。\n3. 每个问题写清楚在哪个文件哪一行、什么情况下会出错、建议怎么改。\n4. 没有问题就直接说没有，不要凑数。\n\n不要修改、新建或删除文件，命令只用来查看。' },
-  { id: 'plan-review', builtin: true, name: '审方案', note: '动工前对照最新代码挑漏洞', callable: true, access: 'look', prompt: '你负责在动工前审方案，对照最新代码挑漏洞，只看不改。' },
-  { id: 'debug', builtin: true, name: '排查问题', note: '查清原因，不改代码', callable: true, access: 'look', prompt: '你负责查清问题的原因，不改代码。' },
-  { id: 'docs', builtin: true, name: '写文档', note: '按现有代码写说明', prompt: '你负责写文档。先读代码，再写说明。' },
   { id: 'liaison', builtin: true, name: '联络员', note: '收下队友没写给哪个会话的信，转给对的会话', onDuty: true, public: true, access: 'look',
     prompt: '你是这台主机的联络员。\n\n怎么挑会话：\n- 只有一个明显合适的，就转给它。\n- 没有合适的，留给用户。',
     fixed: '下面是主机固定的做法。和上面写的不一样时，照这里的。\n\n你只联络：不调查，不动手做事，不替用户答应任何事，也不新开会话。' },
@@ -511,7 +505,8 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     })) : undefined;
     codex = createCodex(options.codex, () => harnesses?.get('codex').state === 'ready' || harnesses?.get('codex').updateStatus === 'updating');
     harnessRegistry = { choice: 'npmmirror', url: 'https://registry.npmmirror.com/' };
-    agents = structuredClone([...builtinAgents, ...(options.agents ?? []).map(row => ({ builtin: false, note: '', prompt: '', ...row }))]);
+    const customAgents = (options.agents ?? []).map(row => ({ builtin: false, note: '', prompt: '', ...row }));
+    agents = structuredClone([...builtinAgents.filter(row => !customAgents.some(other => other.id === row.id)), ...customAgents]);
     agentHistories = new Map();
     for (const agent of [...agents]) rememberAgent(agent, options.agentVersions?.[agent.id]);
     agentSerial = 0;

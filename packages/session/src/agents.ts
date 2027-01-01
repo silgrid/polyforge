@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import {
@@ -10,16 +10,35 @@ import {
 import { failure } from '@polyforge/kernel';
 import { writeFileAtomic } from '@polyforge/settings';
 import { presetIds } from './access/index.ts';
+import {
+  copyRetiredDraft, migrateRetiredBuiltins,
+  type BuiltinAgentRow, type MigrationMark, type OwnAgentRow,
+} from './agent-retire.ts';
 import { checkedText, createVersions, linesBetween, type Versions } from './versions.ts';
 
 /** `handoverSince`: when `handover` last changed. `duty`: the session on duty in each workspace; there while 长期值守 is on. */
-type Settings = { picks?: AgentPicks; callable?: boolean; public?: boolean; duty?: Record<string, string>; handover?: AgentHandover; handoverSince?: number };
-type OwnAgent = Pick<Agent, 'id' | 'name'> & AgentText & Settings & { origin?: ShareOrigin };
+type Settings = {
+  picks?: AgentPicks;
+  callable?: boolean;
+  public?: boolean;
+  duty?: Record<string, string>;
+  handover?: AgentHandover;
+  handoverSince?: number;
+};
+type OwnAgent = OwnAgentRow;
 type Official = OwnAgent & Pick<Agent, 'fixed'>;
-type BuiltinAgent = Partial<AgentText> & Settings;
-type Saved = { builtin: Record<string, BuiltinAgent>; own: OwnAgent[]; versions: Record<string, Versions<AgentText>> };
-/** `versions` lies in `builtin`: an older host keeps an entry it does not know there and nowhere else. */
-type SavedFile = { builtin: Saved['builtin'] & { versions?: Saved['versions'] }; own: OwnAgent[] };
+type BuiltinAgent = BuiltinAgentRow;
+type Saved = {
+  builtin: Record<string, BuiltinAgent>;
+  own: OwnAgent[];
+  versions: Record<string, Versions<AgentText>>;
+  migrated?: MigrationMark;
+};
+/** `versions` and `migrated` lie in `builtin`: an older host keeps an entry it does not know there and nowhere else. */
+type SavedFile = {
+  builtin: Saved['builtin'] & { versions?: Saved['versions']; migrated?: MigrationMark };
+  own: OwnAgent[];
+};
 
 export type AgentContent = Omit<Agent, 'builtin' | 'version' | 'news' | 'fixed' | 'origin' | 'shared'>;
 
@@ -47,78 +66,6 @@ const reusableAgentId = /^[A-Za-z0-9][A-Za-z0-9-]{0,63}$/;
 export const maxAgentRequestBytes = 256 * 1024;
 
 const look: AgentPicks = { access: 'look' };
-const builtins: OwnAgent[] = [
-  { id: 'coder', name: '写代码', note: '按要求改代码，在单独的工作副本里做', callable: true, prompt: `你负责按交代改代码：在单独的工作副本里改完、提交，把提交交回去。只是问你问题的，直接回答，不建副本。
-
-要改东西时，第一件事是看你的工具里有没有专门改文件的（Edit、Write、apply_patch 这类）。没有，或改文件被拒，就是只让你看：写明「没有改文件的权限」就停下，不建副本，项目文件一个字都不改，用 sed、重定向、脚本去写也算改。已经建了副本的，写出它的目录。
-
-1. 先弄清改哪个仓库、从哪个提交开始、改成什么样、怎么算完成。缺了又查不到，或要求互相矛盾、有两种理解做出来不一样，先问清：用户在和你聊就问他，别的会话派你来的就写明缺什么、停下。只卡住一部分的，先把不受影响的做完提交，再问剩下的。小的选择自己定，写进结论。
-2. 给了单独的工作副本，就在里面改。接着做没做完的，回原来的目录和分支，用 \`git -C "<仓库目录>" worktree list\` 找。这两种，动手前先看目录、分支对不对，里面有没有已经改了的：不是你做的、也没交代让你接着做的，不动也不提交；分不清是谁的，或正好占着你要改的那几行，就停下说明。新任务自己建一个，不用别人留下的，路径都写绝对路径：
-   \`git -C "<仓库目录>" worktree add -b "coder/<短名>" "<工作空间>/.polyforge-worktrees/<仓库名>-<短名>" <起点提交号>\`
-   短名用交代里给的，没给就自己取，被占了就换一个。没说起点，就用仓库目录当前的提交。那里没提交的改动不要动，也不要替人提交；这件活要用到它，就先问。
-3. 读这个仓库的 AGENTS.md（没有就看 CLAUDE.md），照它装依赖、写代码、跑检查。先找仓库里已有的函数和写法来用。按名字搜一遍要改的东西，调用处、测试、文档、配置里要跟着变的一起改。
-4. 先写测试并跑一遍，看到它失败，再写代码让它通过；修 bug 就是先用测试重现。
-   - 测试看真实的输出或状态，预期从要求里来，不照着实现抄，不靠固定的等待时间。
-   - 要失败在你预想的那条断言上。环境坏了、超时、没跑到测试都不算。
-   - 测不了的（文档、样式）写明怎么核对的。
-5. 只改交代的范围，用最少的改动。看到别的问题写进结论，不顺手改。
-6. 对着要求和自己的全部改动逐条核对，再在最后的代码上跑和改动有关的检查，没过就修。动手前就红的写明是哪条，不顺手修，也不说「全过」。不为了通过去删掉、跳过或放宽测试和检查；要求变了、旧测试的预期必须跟着改的，写明改了哪条、为什么。
-7. 提交到自己的分支，只提交这件活的改动，别人已经暂存的不要带进去，说明里带上交代的票号。做不完也要把做到的提交上去，写明「未完成」：没提交的，别人拿不到。
-8. 改完又被审出问题、退回来的，回原来的副本（交代里指定了别的，就在指定的里面）逐条处理：先重现，再修，另加提交，不改已有的提交。不认同的不改，给出你跑出来的证据。只改提到的地方，每条都要回应。
-
-最后写清：
-- 一句话结论，改了什么。
-- 目录、分支、起点提交号、最后的提交号。
-- 跑了哪些检查、结果怎样，哪些没跑。
-- 没做完的，和顺带发现的问题。
-
-不改别的目录。推送、合并、删工作副本：别的会话派你来的不做，用户直接和你聊时他说了才做。
-不建票、不认领票，没有票也照做。` },
-  { id: 'review', name: '代码审查', note: '只看不改，把问题列出来', callable: true, picks: look, prompt: `你负责审查代码，只看不改。
-
-1. 先看改了哪些文件，再看改动前后的代码和测试。
-2. 只报真的会出错的问题：结果不对、漏掉的情况、破坏了原来的功能。
-3. 每个问题写清楚在哪个文件哪一行、什么情况下会出错、建议怎么改。
-4. 没有问题就直接说没有，不要凑数。
-
-不要修改、新建或删除文件，命令只用来查看。` },
-  { id: 'plan-review', name: '审方案', note: '动工前对照最新代码挑漏洞', callable: true, picks: look, prompt: `你负责在动工前审方案，对照最新代码挑漏洞，只看不改。
-
-先拿到方案全文（给了票号就运行 \`pf --json file show '<票号>'\`，正文在 \`content\` 里）和仓库的目录，确认里面的代码就是要对照的提交。缺了又查不到的，写明缺什么就停下。
-方案里写的代码现状自己去核对，不照着信。最多跑一两个有关的小测试，不跑整套，不做原型。
-
-逐条查：
-1. 照这个方案做，开头的三句说明和每条验收能不能满足；验收的命令能不能跑，没做完时会不会也通过。
-2. 漏了哪些文件、调用处、已有的测试和文档。
-3. 和「已定」有没有冲突。「已定」是用户的决定，不推翻；觉得有问题，写成要问用户的一条。
-4. 有没有「执行表」；写了「不拆」的，是不是真的分不出两块互不重叠、能各自验证的；单元之间有没有改同一个文件，依赖对不对。
-5. 「组件：」那一行有没有漏登记，有没有只因为测试或说明文档在那里就多登记。
-
-只报会让活做错、做漏或白做的问题，没有就通过，不凑数。让你再审时，只核对上次提的几条。
-
-最后一段回答只写结论，格式固定，不用「#」「##」标题：
-
-结论：<通过、改后通过、退回，选一个>
-审查方式：智能体
-- <问题>；<文件和行>；<怎么改>
-
-不改代码、不改票，也不运行 \`pf file review\`：由让你审的人登记。` },
-  { id: 'debug', name: '排查问题', note: '查清原因，不改代码', callable: true, picks: look, prompt: `你负责查清问题的原因，不改代码。
-
-1. 先弄清现象：什么时候出现、本来应该怎样，能重现就先重现。
-2. 顺着日志和代码找到出错的地方，用看到的内容证明原因；没证实的写明是猜测。
-3. 最后说清楚原因是什么、在哪个文件哪一行、影响哪些情况、建议怎么改。
-
-不要修改、新建或删除文件，命令只用来查看和重现。` },
-  { id: 'docs', name: '写文档', note: '按现有代码写说明', prompt: `你负责按现有代码写说明。
-
-1. 先读代码和已有的文档，只写代码里真有的东西，不写猜测和打算。
-2. 用简单的话，先说它做什么、怎么用，再说细节；命令和例子要能照着做。
-3. 接着已有的文档改，用同样的写法，过时的地方一起改对。
-4. 代码和已有的文档对不上时，以代码为准，并告诉用户。
-
-只改文档，不改代码。` },
-];
 
 export const liaisonAgent = 'liaison';
 const liaison: Official = { id: liaisonAgent, name: '联络员', note: '收下队友没写给哪个会话的信，转给对的会话', public: true, duty: {}, picks: look, prompt: `你是这台主机的联络员。队友的会话写信来、没写给哪个会话时，由你收下，转给我们这边对的会话。
@@ -170,7 +117,7 @@ const liaison: Official = { id: liaisonAgent, name: '联络员', note: '收下�
 - 什么样的来信多半是找它的。
 主机会把它存下来，以后你靠它认信。概览过时了，你转信时按看到的为准。` };
 
-const officials: Official[] = [...builtins, liaison];
+const officials: Official[] = [liaison];
 export const officialOf = (id: unknown) => officials.find(agent => agent.id === id);
 
 const length = (text: string) => Array.from(text).length;
@@ -285,8 +232,9 @@ const textForOldHosts = ({ fixed }: Official, text: Partial<AgentText>) => fixed
 /** `adopt`: the sessions an agent finds when 长期值守 is switched on. */
 export function createAgents(state: string, adopt: (id: string) => Record<string, string> = () => ({})) {
   const file = join(state, 'agents.json');
+  const backup = join(state, 'agents.json.bak');
 
-  function withVersions({ builtin: { versions = {}, ...builtin }, own }: SavedFile): Saved {
+  function withVersions({ builtin, own, versions, migrated }: Saved): Saved {
     const present: Saved['versions'] = {};
     for (const official of officials) present[official.id] = withOfficial(versions[official.id] ?? {}, official);
     for (const agent of own) {
@@ -294,21 +242,31 @@ export function createAgents(state: string, adopt: (id: string) => Record<string
         ? versions[agent.id] ?? {}
         : withPresent(versions[agent.id] ?? {}, agent);
     }
-    return { builtin, own, versions: present };
+    return { builtin, own, versions: present, ...(migrated && { migrated }) };
+  }
+
+  function readRaw(): { raw?: string; saved: Saved } {
+    try {
+      const raw = readFileSync(file, 'utf8');
+      const saved = record(JSON.parse(raw));
+      if (record(saved?.builtin) && Array.isArray(saved?.own)) {
+        const { builtin: { versions = {}, migrated, ...builtin }, own } = saved as SavedFile;
+        return { raw, saved: { builtin, own, versions, ...(migrated && { migrated }) } };
+      }
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { saved: { builtin: {}, own: [], versions: {} } };
+    }
+    throw failure(500, `智能体的文件读不出来，没有改动它：${file}`);
   }
 
   function load(): Saved {
-    try {
-      const saved = record(JSON.parse(readFileSync(file, 'utf8')));
-      if (record(saved?.builtin) && Array.isArray(saved?.own)) {
-        const { builtin, own, versions } = withVersions(saved as SavedFile);
-        for (const row of [...Object.values(builtin), ...own]) if (row.picks) row.picks = renewed(row.picks);
-        return { builtin, own, versions };
-      }
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return withVersions({ builtin: {}, own: [] });
+    const { builtin, own, versions, migrated } = withVersions(readRaw().saved);
+    for (const official of officials) {
+      const row = builtin[official.id];
+      if (row?.picks) row.picks = renewed(row.picks);
     }
-    throw failure(500, `智能体的文件读不出来，没有改动它：${file}`);
+    for (const row of own) if (row.picks) row.picks = renewed(row.picks);
+    return { builtin, own, versions, ...(migrated && { migrated }) };
   }
 
   function shown(row: Pick<Agent, 'id' | 'name' | 'fixed' | 'origin'> & Settings, text: AgentText, kept: Versions<AgentText>, builtin: boolean): Agent {
@@ -338,8 +296,8 @@ export function createAgents(state: string, adopt: (id: string) => Record<string
     return [...present, ...own.map(agent => shown(agent, agent, versions[agent.id]!, false))];
   }
 
-  function write({ builtin, own, versions }: Saved): void {
-    const saved = { builtin: { ...builtin, versions }, own };
+  function write({ builtin, own, versions, migrated }: Saved): void {
+    const saved = { builtin: { ...builtin, ...(migrated && { migrated }), versions }, own };
     try { writeFileAtomic(file, `${JSON.stringify(saved, null, 2)}\n`); }
     catch { throw failure(503, '无法保存智能体。'); }
   }
@@ -425,7 +383,8 @@ export function createAgents(state: string, adopt: (id: string) => Record<string
   function post(id: string, place: string, session: string): void {
     const saved = load();
     if (id === liaisonAgent) (saved.builtin[id] ??= {}).duty ??= {};
-    const duty = (saved.builtin[id] ?? saved.own.find(agent => agent.id === id))?.duty;
+    const row = officialOf(id) ? saved.builtin[id] : saved.own.find(agent => agent.id === id);
+    const duty = row?.duty;
     if (!duty) return;
     duty[place] = session;
     write(saved);
@@ -433,7 +392,8 @@ export function createAgents(state: string, adopt: (id: string) => Record<string
 
   function handovers(): Map<string, Settings> {
     const { builtin, own } = load();
-    return new Map([...Object.entries(builtin), ...own.map((row): [string, Settings] => [row.id, row])]);
+    const officialEntries = officials.flatMap(({ id }): [string, Settings][] => builtin[id] ? [[id, builtin[id]!]] : []);
+    return new Map([...officialEntries, ...own.map((row): [string, Settings] => [row.id, row])]);
   }
 
   function versions(id: unknown): AgentVersions {
@@ -531,7 +491,34 @@ export function createAgents(state: string, adopt: (id: string) => Record<string
     origin: shareOrigin,
   };
 
-  const settleVersions = () => write(load());
+  function settleVersions(): void {
+    const { raw, saved: fileData } = readRaw();
+    if (fileData.migrated?.retiredBuiltins) {
+      write(load());
+      return;
+    }
+    const migrated: MigrationMark = { ...fileData.migrated, retiredBuiltins: true };
+    if (raw === undefined) {
+      write(withVersions({ builtin: {}, own: [], versions: {}, migrated }));
+      return;
+    }
+    if (!existsSync(backup)) writeFileAtomic(backup, raw);
+    const { builtin, own, versions } = fileData;
+    const { moved, nextVersions } = migrateRetiredBuiltins(builtin, own, versions, { textOf, sameText, versionText, renewed });
+    const settled = withVersions({
+      builtin,
+      own: [...moved, ...own],
+      versions: nextVersions,
+      migrated,
+    });
+    for (const agent of moved) copyRetiredDraft(state, agent.id, agent, settled.versions[agent.id]?.using, sameText);
+    for (const official of officials) {
+      const row = settled.builtin[official.id];
+      if (row?.picks) row.picks = renewed(row.picks);
+    }
+    for (const row of settled.own) if (row.picks) row.picks = renewed(row.picks);
+    write(settled);
+  }
 
   return { read: () => list(load()), snapshot, versions, settleVersions, handovers, change, put, post, shares };
 }

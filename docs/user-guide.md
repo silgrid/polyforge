@@ -186,10 +186,9 @@ to any other.
   Click the 「智能体」 heading to fold them all away and again to show them; while
   folded, running counts and any waiting dot stay on the heading, and it stays as you
   left it, whichever workspace you open.
-- **The 「智能体」 page** in the sidebar has five built-in agents: 写代码, 代码审查,
-  审方案, 排查问题 and 写文档. 写代码 changes code in a copy of its own and commits there: it leaves the
-  directory you work in alone, and merges or pushes only when you tell it to. 审方案 looks for holes in a
-  plan before the work starts. An agent's settings are chosen on its own page, where 「跟随主机设置」 takes
+- **The 「智能体」 page** in the sidebar ships with one built-in agent, 联络员; create
+  custom agents for coding, review, debugging or other recurring work, or install them from a
+  shared AIHub. An agent's settings are chosen on its own page, where 「跟随主机设置」 takes
   what the host has at the moment a session opens. The page also lists the
   sessions opened with it, how long each worked and how large it is: open, archive
   or stop one from there. 「我开的」 are your own, 「派来的」 those another session
@@ -286,7 +285,7 @@ to any other.
   - When its model cannot be used, the next backup goes on without asking. When none is left it stops and says why; the
     next letter, timer or message of yours starts it again.
   - Sessions that another one starts with this agent are not on duty: each is a new one, as before.
-- **「只看」** is the permission 代码审查, 审方案 and 排查问题 start with: the session cannot edit files but
+- **「只看」** is a read-only permission preset (used by 联络员 and available for any agent): the session cannot edit files but
   can run commands. A command can change files too, and nothing stops that.
 - **A change is for new sessions.** A session keeps the name and prompt it was
   opened with, also when the agent is changed or deleted. The settings can be
@@ -308,7 +307,7 @@ still running, how many commands it has run and what it reported. 「查看详�
 also on the card that asks you to confirm. Refusing what one asks stops that one. You cannot stop only one or write to
 it: 「停止」 stops them all with the session. If a sub-agent starts others, their steps are not shown.
 
-**A session can hand work to another one.** Say who should do it, such as 「让 Pi 的代码审查看一下这次改动」
+**A session can hand work to another one.** Say who should do it, such as 「让 Pi 的代审看一下这次改动」
 or 「换 Codex 跑一遍测试」. The session opens another one in the same directory, with the agent you named or
 an ordinary one, and goes on without waiting. The result comes back by itself, which wakes the
 session if it is idle. You can ask it to follow up.
@@ -358,9 +357,9 @@ session if it is idle. You can ask it to follow up.
   the one you pick, at its own place. Deleting it leaves them, listed like any other session.
 - **Antigravity** cannot be kept off the network, so a session that may not use the network cannot start one on it.
 - A started session cannot start others. Code that is to be merged goes through a ticket; when you have one
-  worked in the session itself (「不走工作流」), the session may hand its parts to 写代码.
+  worked in the session itself (「不走工作流」), the session may hand its parts to a coding agent.
 - **Without your naming one.** An agent with 「会话可以自己派它」 on may be started by a session without asking you; its
-  card shows in that session. 写代码, 代码审查, 审方案 and 排查问题 have it on; each start costs some of your quota.
+  card shows in that session. New custom agents start with it off; each start costs some of your quota.
   Turn it off on the agent's page: it is then started only when you name it. Whether a session prefers such an agent, its
   own sub-agents or its own hands is your habit to set: write it into your global `AGENTS.md` (「设置 › Harness › AGENTS.md」).
 
@@ -586,7 +585,7 @@ pf file create --project demo --bundle develop --goal "Fix the login timeout und
 ```
 
 The ticket is a draft: nothing on the host prepares it. The session that
-talked it through sends the agent 审方案 (`plan-review`), else one read-only sub-agent (from Antigravity an
+talked it through sends a plan-review agent on rule 7's list, else one read-only sub-agent (from Antigravity an
 ordinary session), to look for holes in the plan against the newest code, fixes them with you, and hands the conclusion in:
 
 ```

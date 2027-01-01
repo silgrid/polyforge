@@ -2,7 +2,7 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { add, box, button, changes, content, detail, drafted, editor, follow, kind, line, lines, list, main, message, model, models, openMenu, opens, prepare,
-  refuseWrites, row, runs, runsWorld, shown, spaces, stacked, told, world } from './agents-fixture.ts';
+  presetAgents, refuseWrites, row, runs, runsWorld, shown, spaces, stacked, told, world } from './agents-fixture.ts';
 import { openPhoneApp } from './phone-fixture.ts';
 import { shot } from './run-world.ts';
 import { setScale } from './session-tabs.ts';
@@ -15,7 +15,7 @@ async function open(page: Page, more: object) {
   await prepare(page);
   await openPhoneApp(page, { ...world, ...more });
   await page.reload();
-  await expect(row(page, '代码审查')).toBeVisible({ timeout: 30_000 });
+  await expect(row(page, '联络员')).toBeVisible({ timeout: 30_000 });
 }
 
 test('on a phone the conversation and the content are two tabs, and going back leads to the list @phone-390-only', async ({ page }) => {
@@ -253,7 +253,7 @@ test('the project filter fits @phone-390-only', async ({ page }) => {
 
 test('the sessions heading keeps one line at the largest font, and the four parts are in order @phone-390-only', async ({ page }) => {
   const seed = runsWorld(347, 1260), title = '把登录超时和重试一起修好，再把相关的说明都改到和代码一致，最后把每一条测试都跑一遍，全部通过后再告诉我';
-  await open(page, { ...seed, clientState: { uiFontSizeHighDpi: '18' }, agents: [{ ...opens, prompt: '审。' }],
+  await open(page, { ...seed, clientState: { uiFontSizeHighDpi: '18' }, agents: [...presetAgents, { ...opens, prompt: '审。' }],
     sessions: seed.sessions.map(row => row.id === 'parent' ? { ...row, name: title } : row) });
   await row(page, '代码审查').tap();
   await expect(kind(page, '我开的')).toHaveText('我开的 350');

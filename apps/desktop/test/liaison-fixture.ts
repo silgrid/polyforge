@@ -81,6 +81,7 @@ type World = { bound?: boolean; open?: boolean; more?: object[] };
 export function liaisonWorld({ bound = true, open = true, more = [] }: World = {}) {
   const bindings = bound ? [{ profile: 'public', projects: ['web-app'] }] : [];
   return { empty: true, archived: ['liaison-0'], harnesses: { pi: 'ready', claude: 'ready', codex: 'ready' },
+    agents: [{ id: 'coder', name: '写代码', note: '按要求改代码，在单独的工作副本里做', callable: true, prompt: '改代码。' }],
     workspaces: { list: [{ path: '/fixture/work', name: 'web-app', bindings }, { path: '/fixture/ops', name: '运维', bindings }] },
     ...(bound && { cells: [{ profile: 'public', state: 'serving', configHash: 'a' }] }),
     sessions: [...open ? [{ ...liaisonRow, context: [...liaisonRow.context, ...more] }, { ...liaisonRow, id: 'liaison-0', context: [said('user', '以前的', 9_000)] }] : [],

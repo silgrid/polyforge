@@ -70,14 +70,14 @@ test('an agent of one\'s own is edited in one draft and keeps its place, a built
   const reply = await act({ action: 'draft-save', id });
   assert.deepEqual(reply.agents.filter(row => !row.builtin).map(row => [row.id, row.name]), [[id, '开发二号'], [other, '开发']]);
 
-  const own = await act({ action: 'draft', id: 'review' });
-  const { builtin: _builtin, ...review } = saved(own, 'review')!;
-  assert.equal(own.saved, 'review');
-  assert.deepEqual(draft(own, 'review'), { ...review, untouched: true });
-  const { cwd } = await ensure('review');
-  assert.equal(cwd, join(state, 'builtin-drafts', 'review'));
+  const own = await act({ action: 'draft', id: 'liaison' });
+  const { builtin: _builtin, fixed: _fixed, ...liaison } = saved(own, 'liaison')!;
+  assert.equal(own.saved, 'liaison');
+  assert.deepEqual(draft(own, 'liaison'), { ...liaison, untouched: true });
+  const { cwd } = await ensure('liaison');
+  assert.equal(cwd, join(state, 'builtin-drafts', 'liaison'));
   assert.deepEqual([agentDraftRoot(state, cwd), agentDraftRoot(state, join(drafts, id)), agentDraftRoot(state, state)], [cwd, join(drafts, id), undefined]);
-  for (const target of ['review', id]) for (const change of [{ name: '改' }, { note: '改' }, { prompt: '改' }]) {
+  for (const target of ['liaison', id]) for (const change of [{ name: '改' }, { note: '改' }, { prompt: '改' }]) {
     await assert.rejects(act({ action: 'change', id: target, change } as never), { httpStatus: 400, detail: '智能体请求无效。' });
   }
   await assert.rejects(act({ action: 'draft', id: 'gone' }), { httpStatus: 404 });

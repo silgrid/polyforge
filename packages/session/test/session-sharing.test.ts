@@ -117,9 +117,13 @@ test('a fork of an agent\'s session is that agent\'s too, with the prompt and th
   const project = join(state, '.claude', 'projects', 'fixture');
   mkdirSync(project, { recursive: true });
   const service = open();
-  const agent = { id: 'review', name: '代码审查', prompt: '只看不改。' };
+  const id = (await service.agents.change(owner, { action: 'draft' })).saved!;
+  await service.agents.change(owner, { action: 'draft-change', id, change: { name: '代码审查' } });
+  await service.agents.change(owner, { action: 'draft-change', id, change: { prompt: '只看不改。' } });
+  await service.agents.change(owner, { action: 'draft-save', id });
+  const agent = { id, name: '代码审查', prompt: '只看不改。' };
   const source = service.store.create('claude', state, { agent, access: presets.look });
-  await service.agents.change(owner, { action: 'change', id: 'review', change: { onDuty: true } } as never);
+  await service.agents.change(owner, { action: 'change', id, change: { onDuty: true } } as never);
   service.store.update(source, { startedBy: 'other' });
   writeFileSync(join(project, `${source.id}.jsonl`), readFileSync(new URL('../src/adapters/fixtures/claude-fork.jsonl', import.meta.url), 'utf8')
     .replaceAll('@CWD@', state).replaceAll('@SESSION@', source.id));
@@ -141,13 +145,22 @@ test('a fork of a started session gets the list of agents, without its own', asy
     return await adapter.start(input);
   } };
   const service = sessions({ state, workspace: state, adapters: { pi: adapter, claude } });
-  const source = service.store.create('claude', state, { agent: { id: 'review', name: '代码审查', prompt: '只看不改。' }, startedBy: 'other' });
+  const make = async (name: string) => {
+    const id = (await service.agents.change(owner, { action: 'draft' })).saved!;
+    await service.agents.change(owner, { action: 'draft-change', id, change: { name } });
+    await service.agents.change(owner, { action: 'draft-change', id, change: { prompt: '做。' } });
+    await service.agents.change(owner, { action: 'draft-change', id, change: { callable: true } });
+    await service.agents.change(owner, { action: 'draft-save', id });
+    return id;
+  };
+  const [coderId, reviewId, planId, debugId] = [await make('写代码'), await make('代码审查'), await make('审方案'), await make('排查问题')];
+  const source = service.store.create('claude', state, { agent: { id: reviewId, name: '代码审查', prompt: '只看不改。' }, startedBy: 'other' });
   writeFileSync(join(project, `${source.id}.jsonl`), readFileSync(new URL('../src/adapters/fixtures/claude-fork.jsonl', import.meta.url), 'utf8')
     .replaceAll('@CWD@', state).replaceAll('@SESSION@', source.id));
   service.store.append(source.id, { role: 'user', content: [{ type: 'text', text: '第一问\n原样' }] }, 'first');
   const child = await forkSession(service.store, source, 'first', () => {});
   for (const session of [source, child]) await service.command(owner, { session, input: { type: 'prompt', message: '开始' }, images: [], verify() {}, admitWrite() {} });
-  assert.deepEqual([told.get(source.id), told.get(child.id)], [[], ['coder', 'plan-review', 'debug']]);
+  assert.deepEqual([told.get(source.id), told.get(child.id)], [[], [coderId, planId, debugId]]);
 });
 
 test('a session that replaces an empty one, for another harness, is as public as it was set', async t => {

@@ -4,24 +4,37 @@ import { expect, test } from '@playwright/test';
 import type { Locator, Page, Route } from '@playwright/test';
 import { buildSync } from 'esbuild';
 import { add, box, button, changes, content, detail, editor, follow, line, lines, list, logs, lookNote, main, model, models, notes, open, opens, picked,
-  prepare, prompts, row, runs, runsWorld, select, shown, spaces, stacked, world } from './agents-fixture.ts';
+  prepare, presetAgents, prompts, row, runs, runsWorld, select, shown, spaces, stacked, world } from './agents-fixture.ts';
 import { signIn } from './page-fixture.ts';
 import { openPhoneApp } from './phone-fixture.ts';
 import { shot } from './run-world.ts';
 
-test('a built-in agent: only its settings, its handover lines and the sharing change on its page; the rest is edited', async ({ page }) => {
+test('a fresh host lists only the liaison in 已安装 and explains how to create custom agents', async ({ page }) => {
+  await open(page, { agents: [] });
+  await expect(list(page).getByRole('region')).toHaveCount(2);
+  await expect(list(page).getByRole('region', { name: '已安装' }).locator('.pf-list-row')).toHaveText([/^联络员内置值守收下/]);
+  await expect(list(page).getByRole('region', { name: '自定义' })).toContainText('暂无自定义智能体，点右上角「新建智能体」创建。');
+  await expect(row(page, '联络员')).toHaveAttribute('aria-pressed', 'true');
+  await expect(detail(page).getByRole('button', { name: '删除', exact: true })).toHaveCount(0);
+  await button(page, '编辑').click();
+  await expect(content(page).getByRole('heading', { name: '名字' })).toBeVisible();
+  await expect(box(page, '名字')).toHaveCount(0);
+  await editor(page).getByRole('button', { name: '返回列表' }).click();
+});
+
+test('an agent: its settings, its handover lines and the sharing change on its page; the rest is edited', async ({ page }) => {
   await open(page);
   const sent = changes(page);
   await expect(list(page).getByRole('region')).toHaveCount(2);
-  await expect(list(page).getByRole('region', { name: '已安装' }).locator('.pf-list-row')).toHaveText([/^联络员内置值守收下/, /^写代码内置AI 可派按/, /^代码审查内置AI 可派只看不改/, /^审方案内置AI 可派动工前/, /^排查问题内置AI 可派查清/, /^写文档内置按/]);
-  await expect(list(page).getByRole('region', { name: '自定义' }).locator('.pf-list-row')).toHaveText([/^查线上日志找报错/, /^整理发布说明把/]);
+  await expect(list(page).getByRole('region', { name: '已安装' }).locator('.pf-list-row')).toHaveText([/^联络员内置值守收下/]);
+  await expect(list(page).getByRole('region', { name: '自定义' }).locator('.pf-list-row')).toHaveCount(7);
   await expect(row(page, '联络员')).toHaveAttribute('aria-pressed', 'true');
   await row(page, '代码审查').click();
   await expect(detail(page).getByRole('heading', { name: '代码审查' })).toBeVisible();
   await expect(detail(page).getByText('你负责审查代码，只看不改。')).toBeVisible();
   for (const name of ['消息条数', '文件大小（MB）'] as const) await expect(line(page, name)).toBeVisible();
   await expect(detail(page).getByRole('textbox')).toHaveCount(2);
-  await expect(detail(page).getByRole('button', { name: /^(保存|删除)$/ })).toHaveCount(0);
+  await expect(detail(page).getByRole('button', { name: '保存', exact: true })).toHaveCount(0);
   await expect(models(page)).toContainText(hosts);
   await expect(models(page).getByRole('combobox')).toHaveCount(0);
   await expect(picked(page, '权限')).toHaveText('只看');
@@ -30,20 +43,19 @@ test('a built-in agent: only its settings, its handover lines and the sharing ch
   await expect(select(page, '权限').locator('option:disabled')).toHaveCount(0);
 
   await select(page, '权限').selectOption('按需确认');
-  await expect(row(page, '代码审查')).toHaveText('代码审查内置AI 可派只看不改，把问题列出来');
+  await expect(row(page, '代码审查')).toHaveText('代码审查AI 可派只看不改，把问题列出来');
   await detail(page).getByRole('switch', { name: /^公开给队友/ }).uncheck();
   await expect.poll(() => sent).toEqual([{ action: 'change', id: 'review', change: { picks: { access: 'ask' } } },
     { action: 'change', id: 'review', change: { public: false } }]);
 
   await button(page, '编辑').click();
-  await expect(content(page).getByRole('heading', { name: '名字' })).toBeVisible();
-  await expect(box(page, '名字')).toHaveCount(0);
+  await expect(box(page, '名字')).toHaveValue('代码审查');
   await expect(box(page, '提示词')).toHaveValue(/^你负责审查代码，只看不改。/);
   await expect(content(page).getByRole('combobox', { name: '权限' }).locator('option:checked')).toHaveText('按需确认');
   await expect(content(page).getByRole('switch', { name: /^公开给队友/ })).not.toBeChecked();
   expect(sent.at(-1)).toEqual({ action: 'draft', id: 'review' });
   await editor(page).getByRole('button', { name: '返回列表' }).click();
-  await expect(list(page).getByRole('region', { name: '自定义' }).locator('.pf-list-row')).toHaveText([/^查线上日志找报错/, /^整理发布说明把/]);
+  await expect(list(page).getByRole('region', { name: '自定义' }).locator('.pf-list-row')).toHaveCount(7);
   await expect(list(page).getByRole('region', { name: '未保存' }).getByRole('group')).toHaveCount(0);
 });
 
@@ -416,7 +428,7 @@ test('a chosen model the catalog no longer has is still shown', async ({ page })
 });
 
 test('the switch shows what the host does until it is moved', async ({ page }) => {
-  await open(page, { settings: { ...world.settings, publicSessions: false }, agents: [{ ...notes, public: true }, logs] });
+  await open(page, { settings: { ...world.settings, publicSessions: false }, agents: [...presetAgents, { ...notes, public: true }, logs] });
   await row(page, '写代码').click();
   const shared = detail(page).getByRole('switch', { name: /^公开给队友/ });
   await expect(shared).not.toBeChecked();
@@ -614,7 +626,7 @@ test('the settings stand beside the sessions, below them where there is no room,
   await page.setViewportSize({ width: 1360, height: 900 });
   const seed = runsWorld(), agent = { id: 'notes', name: notes.name };
   const prompt = ['# 规矩', '- 先读改动', '- 工单写成 polyforge#<编号>', ...Array.from({ length: 20 }, (_, at) => `第 ${at + 1} 段。`), '最后一段。'].join('\n\n');
-  await open(page, { ...seed, agents: [{ ...notes, prompt, opening: '看一下当前分支。\n\n先看测试。', openings: { 'default/polyforge': '重点看 Go。' } }, logs],
+  await open(page, { ...seed, agents: [...presetAgents, { ...notes, prompt, opening: '看一下当前分支。\n\n先看测试。', openings: { 'default/polyforge': '重点看 Go。' } }, logs],
     sessions: [...seed.sessions, ...['甲', '乙'].map(name => ({ id: name, name, harness: 'claude', cwd: '/fixture/work', agent, running: true }))] });
   await expect(row(page, '代码审查').getByText('1 个待确认')).toBeVisible();
   await expect(row(page, '整理发布说明').getByText('2 个在跑')).toBeVisible();
@@ -720,21 +732,21 @@ const menuScript = buildSync({
 }).outputFiles[0].text;
 
 test('folding installed agents persists in client-state, searches inside folded rows, and keeps custom selection', async ({ page }) => {
-  await open(page);
+  await open(page, { agents: [notes, logs] });
   const installed = list(page).getByRole('region', { name: '已安装', exact: true });
   const fold = installed.getByRole('button', { name: /^已安装/ });
   await expect(fold).toHaveAttribute('aria-expanded', 'true');
   await fold.click();
   await expect(fold).toHaveAttribute('aria-expanded', 'false');
-  await expect(fold).toContainText('6');
+  await expect(fold).toContainText('1');
   await expect(installed.locator('.pf-list-row')).toHaveCount(0);
   await expect(row(page, '查线上日志')).toHaveAttribute('aria-pressed', 'true');
   await expect.poll(async () => (await (await page.request.get('/api/client-state')).json()).state.agentsInstalledFolded).toBe(true);
 
   const search = list(page).getByRole('searchbox', { name: '搜索智能体' });
-  await search.fill('代码审查');
+  await search.fill('联络员');
   await expect(installed.locator('.pf-list-row')).toHaveCount(1);
-  await expect(row(page, '代码审查')).toBeVisible();
+  await expect(row(page, '联络员')).toBeVisible();
   await search.fill('');
   await expect(fold).toHaveAttribute('aria-expanded', 'false');
 
