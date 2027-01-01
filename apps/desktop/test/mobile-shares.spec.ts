@@ -134,7 +134,7 @@ test('phone: publish, install, rename on conflict, and withdraw across agents, s
 
   await page.getByRole('tab', { name: 'AIHub 公开', exact: true }).tap();
   await page.getByRole('button', { name: /^团队核对/ }).tap();
-  await expect(page.getByRole('region', { name: '什么时候用' })).toBeVisible();
+  await expect(page.getByRole('region', { name: '使用场景' })).toBeVisible();
   await expectHeadAligned(page);
   await expectFitsScreen(page);
   await page.getByRole('button', { name: '安装', exact: true }).tap();
