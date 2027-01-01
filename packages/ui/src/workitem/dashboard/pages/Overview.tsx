@@ -42,7 +42,7 @@ function toDoingItem(
     stepText: meta.stepText,
     stepTone: meta.stepTone,
     agents: uniqueAgents(work),
-    emptyAgents: ticket.started === undefined ? '还没有' : '无记录',
+    emptyAgents: ticket.started === undefined ? '暂无' : '无记录',
     spanText: ticketSpanText(ticket, now),
     onOpen,
   };

@@ -42,7 +42,7 @@ type TryoutDeps = {
   resolveCwd(raw: unknown): string;
   named(session: Session): Record<string, unknown>;
   setPlace(id: string, place: Place): void;
-  stopFor(id: string, action: '注销' | '归档' | '删除' | '停下'): Promise<void>;
+  stopFor(id: string, action: '移除' | '归档' | '删除' | '停下'): Promise<void>;
   eraseDirect(principal: Principal, id: string): Promise<unknown>;
 };
 

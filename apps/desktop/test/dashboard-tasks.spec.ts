@@ -317,7 +317,7 @@ test('changing time range, whole AIHub, and single project updates every count o
     if (expected.failed > 0) {
       await expect(whyCard.locator('header small')).toContainText(`出错 ${expected.failed} 次`);
     } else {
-      await expect(whyCard).toContainText('这段时间都做成了。');
+      await expect(whyCard).toContainText('这段时间没有失败记录。');
     }
     if (expected.returned > 0) {
       await expect(reworkCard.locator('header small')).toContainText(`共 ${expected.returned} 次`);
@@ -326,7 +326,7 @@ test('changing time range, whole AIHub, and single project updates every count o
     }
     if (range !== '30d') {
       await trendCard.getByRole('button', { name: '看表格' }).click();
-      await expect(trendCard.locator('.dash-twin thead th')).toHaveText(['时间', '已完成', '失败', '还没结束', '已停止']);
+      await expect(trendCard.locator('.dash-twin thead th')).toHaveText(['时间', '已完成', '失败', '还没结束', '已停止', '已中断']);
       const cells = await trendCard.locator('.dash-twin tbody td:not(:first-child)').allTextContents();
       const seriesSum = cells.reduce((sum, text) => sum + Number(text), 0);
       expect(seriesSum).toBe(expected.total);

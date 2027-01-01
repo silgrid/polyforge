@@ -201,7 +201,7 @@ test('changes counts across time ranges and project filters matching independent
       }
       expect(actualReasons).toEqual(expected.byReason);
     } else {
-      await expect(whyCard).toContainText('这段时间都做成了');
+      await expect(whyCard).toContainText('这段时间没有失败记录。');
     }
     const tabs = runsCard.getByRole('group', { name: '按状态筛', exact: true });
     await expect(tabs.getByRole('button', { name: `全部 ${expected.sessionTotal}`, exact: true })).toBeVisible();

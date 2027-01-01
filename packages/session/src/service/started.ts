@@ -7,8 +7,8 @@ type StartedDeps = {
   options: Pick<SessionOptions, 'onEnding'>;
   store: SessionStore;
   calledOf(session: Session): string;
-  refuseChanging(id: string, action: '注销' | '归档' | '删除'): void;
-  stopFor(id: string, action: '注销' | '归档' | '删除'): Promise<void>;
+  refuseChanging(id: string, action: '移除' | '归档' | '删除'): void;
+  stopFor(id: string, action: '移除' | '归档' | '删除'): Promise<void>;
 };
 
 export function createStarted({ options, store, calledOf, refuseChanging, stopFor }: StartedDeps) {

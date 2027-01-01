@@ -29,7 +29,7 @@ test('beside 后台 on a phone, a paired one that is told nothing of this host a
   await drawer(page).getByRole('button', { name: '修登录超时 Claude Code', exact: true }).click();
   await expect(background(page)).toHaveText('后台 2 · 1 个待答复');
   for (const [away, words] of [[[gateway(working)], '对方在做，已 12 分钟'], [[gateway(command)], '对方在做，已 19 分钟'],
-    [[gateway(lost)], '失联，已 18 分钟'], [[gateway(awaiting)], '等确认，已 4 分钟'], [[gateway(queued)], '还没轮到，已 9 分钟'], [[gateway(command), packing], '等 2 封回信']] as const) {
+    [[gateway(lost)], '离线，已 18 分钟'], [[gateway(awaiting)], '等确认，已 4 分钟'], [[gateway(queued)], '还没轮到，已 9 分钟'], [[gateway(command), packing], '等 2 封回信']] as const) {
     rounds.away = [...away];
     await page.clock.setSystemTime(Date.now());
     await page.clock.fastForward(15_000);
@@ -45,7 +45,7 @@ test('beside 后台 on a phone, a paired one that is told nothing of this host a
   rounds.away = [gateway(lost)];
   await page.clock.fastForward(15_000);
   await awaited(page).tap();
-  await expect(page.getByRole('list', { name: '等回信的信' })).toContainText('对方主机失联，已 18 分钟');
+  await expect(page.getByRole('list', { name: '等回信的信' })).toContainText('对方主机离线，已 18 分钟');
   await page.keyboard.press('Escape');
   rounds.away = [gateway(command), packing];
   await page.clock.fastForward(15_000);

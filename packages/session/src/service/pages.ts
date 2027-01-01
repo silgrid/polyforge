@@ -46,7 +46,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
   });
   const codexBinary = async () => (await options.adapters.codex?.taskLaunch?.())?.binary;
   const worktreeRoots = () => registry?.roots?.() ?? workspaceRoot();
-  const removedText = '工作空间已注销，此会话只读：可以查看、复制，或另起新会话继续。';
+  const removedText = '工作空间已移除，此会话只读：可以查看、复制，或另起新会话继续。';
 
   function busyHolds(path: string): string[] {
     const inside = [...store.sessions.values()]
@@ -62,11 +62,11 @@ export function createPages(options: SessionOptions, store: SessionStore,
     return terminals ? [...lines, `有 ${terminals} 个终端开在此目录，请先关闭。`] : lines;
   }
 
-  function refuseChanging(id: string, action: '注销' | '归档' | '删除'): void {
+  function refuseChanging(id: string, action: '移除' | '归档' | '删除'): void {
     if (handOver.changing(id)) throw refused(409, `会话正在换 Harness，请稍后再${action}。`, { ok: false, outcome: 'refused' });
   }
 
-  async function stopFor(id: string, action: '注销' | '归档' | '删除'): Promise<void> {
+  async function stopFor(id: string, action: '移除' | '归档' | '删除'): Promise<void> {
     refuseChanging(id, action);
     auto.forget(id);
     await hostOf(id)?.stopFor(action);
@@ -76,7 +76,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
     const inside = [...store.sessions.values()].filter(session => matchWorkspace([{ path }], session.cwd) !== undefined);
     await Promise.all(inside.map(session => (isTryout(session)
       ? tryouts.eraseById({ kind: 'user' }, session.id)
-      : stopFor(session.id, '注销'))));
+      : stopFor(session.id, '移除'))));
   }
 
   const calledOf = ({ title, firstMessage, agent }: Session) => title ?? firstMessage ?? agent?.name ?? '新会话';

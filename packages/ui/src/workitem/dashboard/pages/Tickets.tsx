@@ -133,12 +133,12 @@ function MainsCard({ page, summary }: CardCtx) {
   return <Tile cols={8} title="哪个会话的工单多" note={sinceText(workSince, page.filter.from, '主会话')}>
     {rows.length > 0
       ? <RankBars rows={rows} showExtra />
-      : <p className="blank">{page.filter.scope === 'team' ? '全队视角不显示队友的主会话。' : '还没有记到对应的主会话。'}</p>}
+      : <p className="blank">{page.filter.scope === 'team' ? '全队视角不显示队友的主会话。' : '暂无对应的主会话记录。'}</p>}
   </Tile>;
 }
 
 function emptyAgentsText(row: TicketRow, scope: DashboardPageProps['filter']['scope']): string {
-  if (row.ticket.started === undefined) return '还没有';
+  if (row.ticket.started === undefined) return '暂无';
   return scope === 'team' && !row.work ? '—' : '无记录';
 }
 

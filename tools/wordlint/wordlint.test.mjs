@@ -36,6 +36,11 @@ test('flags disallowed short labels with file, line, bad word and preferred word
       'export const filter = (name: string) => `只看${name}`;',
       'export const sentence = "这里有自己建的说明，不是完整标签。";',
       'export const ok = "运行中";',
+      'export const period = () => <p>还没有环境变量。</p>;',
+      'export const bareEmpty = "还没有";',
+      'export const jsxDynamic = (name: string) => <span>只看{name}</span>;',
+      'export const jsxBad = (n: number) => <span>子 agent {n}</span>;',
+      'export const queuedState = "排队";',
     ].join('\n') + '\n',
     'apps/desktop/src/renderer/nav.tsx': 'export const title = <h1>票队列</h1>;\n',
     'packages/ui/src/kit/sample.test.ts': 'export const ignored = "在跑";\n',
@@ -46,10 +51,15 @@ test('flags disallowed short labels with file, line, bad word and preferred word
   assert.match(res.stderr, /packages\/ui\/src\/kit\/sample\.tsx:1\t在跑\t运行中/);
   assert.match(res.stderr, /packages\/ui\/src\/kit\/sample\.tsx:2\t没做成\t失败/);
   assert.match(res.stderr, /packages\/ui\/src\/kit\/sample\.tsx:3\t还没有…\t暂无…/);
+  assert.match(res.stderr, /packages\/ui\/src\/kit\/sample\.tsx:7\t还没有…\t暂无…/);
+  assert.match(res.stderr, /packages\/ui\/src\/kit\/sample\.tsx:8\t还没有\t暂无/);
+  assert.match(res.stderr, /packages\/ui\/src\/kit\/sample\.tsx:10\t子 agent\t子代理/);
+  assert.match(res.stderr, /packages\/ui\/src\/kit\/sample\.tsx:11\t排队\t排队中/);
   assert.match(res.stderr, /apps\/desktop\/src\/renderer\/nav\.tsx:1\t票队列\t工单队列/);
   assert.doesNotMatch(res.stderr, /sample\.tsx:4/);
   assert.doesNotMatch(res.stderr, /sample\.tsx:5/);
   assert.doesNotMatch(res.stderr, /sample\.tsx:6/);
+  assert.doesNotMatch(res.stderr, /sample\.tsx:9/);
   assert.doesNotMatch(res.stderr, /sample\.test\.ts/);
   assert.doesNotMatch(res.stderr, /apps\/desktop\/src\/main/);
 });

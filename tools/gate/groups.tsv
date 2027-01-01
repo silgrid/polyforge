@@ -36,7 +36,7 @@ item	Q	repo-checks	cmd	host	bash tools/release/test/repo-checks.sh
 paths	Q.arch-lint	apps/*,packages/*,cmd/*,internal/*,conformance/*,test/*,tools/*,workflows/*,.polyforge/arch*
 paths	Q.arch-test	tools/archlint/*,.polyforge/arch*
 paths	Q.word-lint	packages/ui/src/*,apps/desktop/src/renderer/*,tools/wordlint/*,.polyforge/ui-words*
-paths	Q.word-test	tools/wordlint/*,.polyforge/ui-words*
+paths	Q.word-test	packages/ui/src/*,apps/desktop/src/renderer/*,packages/contract/src/task-result.ts,tools/wordlint/*,.polyforge/ui-words*
 paths	Q.code-shape	apps/*,packages/*,tools/archlint/*
 paths	Q.knob-audit	apps/*,packages/*,tools/release/lib/knob*
 paths	Q.kit-scripts	tools/release/lib/*,tools/gate/lib/kit-scripts.sh

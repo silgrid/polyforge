@@ -127,7 +127,7 @@ test('Pi\'s 环境变量 are a list of its own', async ({ page }) => {
   await fixture.install(page);
   await openEnv(page, 'Pi');
   const env = section(page);
-  await expect(env).toContainText('还没有环境变量。');
+  await expect(env).toContainText('暂无环境变量。');
   await env.getByRole('button', { name: '添加变量', exact: true }).click();
   await env.getByLabel('变量名', { exact: true }).fill('HTTPS_PROXY');
   await env.getByLabel('值', { exact: true }).fill('http://proxy.example.test:3128');

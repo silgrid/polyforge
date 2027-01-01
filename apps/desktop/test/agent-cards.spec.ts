@@ -46,11 +46,11 @@ test('each session started has a card below the commands that did it: mark, name
   await expect(cards(page)).toHaveCount(2);
   await expect(pane(page).locator('details.session-tool .session-tool-label')).toHaveText([/pf agent start 代码审查/, /pf agent start --harness codex/, '看登录超时的改动', '手机宽度跑测试']);
   await cards(page).first().locator('summary').click();
-  await expect(cards(page).first()).toContainText('还没有结论。');
+  await expect(cards(page).first()).toContainText('暂无结论。');
   const card = cards(page).last();
   await card.locator('summary').click();
   await expect(card).toContainText('普通会话 · Codex');
-  await expect(card).toContainText('还没有结论。');
+  await expect(card).toContainText('暂无结论。');
   await card.getByRole('button', { name: '查看详情' }).click();
   const panel = page.getByRole('dialog', { name: '子代理详情' });
   await expect(panel.getByRole('heading', { level: 2 })).toHaveText('手机宽度跑测试');

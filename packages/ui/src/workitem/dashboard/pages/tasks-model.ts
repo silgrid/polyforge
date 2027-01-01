@@ -161,7 +161,8 @@ export function buildTasksModel(input: {
   const goodRuns = inRange.filter(run => run.state === 'done');
   const badRuns = inRange.filter(run => run.state === 'failed');
   const openInRange = inRange.filter(run => run.state === 'running' || run.state === 'waiting');
-  const stoppedRuns = inRange.filter(run => run.state === 'stopped' || run.state === 'broken');
+  const stoppedRuns = inRange.filter(run => run.state === 'stopped');
+  const brokenRuns = inRange.filter(run => run.state === 'broken');
 
   const buckets = timeBuckets(filter.range, now);
   const keptSince = reply?.since;
@@ -170,6 +171,7 @@ export function buildTasksModel(input: {
     { name: '失败', color: 'bad', values: bucketCounts(buckets, badRuns, run => run.at, keptSince) },
     { name: '还没结束', color: 'c1', values: bucketCounts(buckets, openInRange, run => run.at, keptSince) },
     { name: '已停止', color: 'c0', values: bucketCounts(buckets, stoppedRuns, run => run.at, keptSince) },
+    { name: '已中断', color: 'low', values: bucketCounts(buckets, brokenRuns, run => run.at, keptSince) },
   ];
 
   const defs = buildDefs(inRange, reply?.recent ?? {}, collectTimers(agents), filter.project, now);

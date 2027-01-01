@@ -408,7 +408,7 @@ test('quotaAgeText and quotaReason match Settings wording across ok, unavailable
   assert.equal(quotaReason({ status: 'failed', checkedAt, dataAt, meters: [] }), '上次查询失败，暂无额度数据。');
 
   assert.deepEqual(quotaAgeText(undefined, NOW), { text: '额度未知', stale: false });
-  assert.equal(quotaReason(undefined), '还没有查到额度。');
+  assert.equal(quotaReason(undefined), '暂未查到额度。');
 });
 
 test('Usage page renders the five cards, required notes, silent turns, and delegated quota meters', () => {

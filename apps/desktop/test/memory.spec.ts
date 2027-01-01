@@ -182,7 +182,8 @@ test('a memory takes comments and replies below its text', async ({ page }) => {
   const [text, reference, below] = await Promise.all([memoryDetail(page).locator('.memory-text'), insert(page), comments].map(async part => (await part.boundingBox())!));
   expect(text!.y).toBeLessThan(reference!.y);
   expect(reference!.y).toBeLessThan(below!.y);
-  await expect(comments).not.toContainText('它看不到评论');
+  await expect(comments).not.toContainText('看不到评论');
+  await expect(comments.getByRole('button', { name: '运行中的工作流', exact: true })).toHaveCount(0);
   await expect(memoryDetail(page).getByText('自动记录')).toHaveCount(0);
 
   await box.fill('写进发布说明了。');

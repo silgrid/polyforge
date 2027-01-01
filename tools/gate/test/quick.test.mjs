@@ -10,7 +10,7 @@ const items = groupsTsv.split('\n').map(line => line.split('\t')).filter(f => f[
 test('quick.sh picks the same checks for each kind of change', () => {
   const picked = (...paths) => execFileSync('bash', [join(gateDir, 'quick.sh'), '--list', ...paths], { encoding: 'utf8' }).split('\n').filter(Boolean);
   for (const [path, want] of Object.entries({
-    'packages/ui/src/kit/format.ts': ['arch-lint', 'word-lint', 'code-shape', 'knob-audit', 'comment-lint-all', 'diff-check'],
+    'packages/ui/src/kit/format.ts': ['arch-lint', 'word-lint', 'word-test', 'code-shape', 'knob-audit', 'comment-lint-all', 'diff-check'],
     'apps/desktop/package.json': ['arch-lint', 'code-shape', 'knob-audit', 'comment-lint-all', 'diff-check', 'gate-selftest', 'repo-checks'],
     'apps/desktop/test/launcher-row-actions.spec.ts': ['arch-lint', 'code-shape', 'knob-audit', 'comment-lint-all', 'diff-check', 'repo-checks'],
     'internal/aihub/server.go': ['arch-lint', 'comment-lint-all', 'diff-check'],

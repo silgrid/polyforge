@@ -2987,7 +2987,7 @@ test('a disabled workspace takes no new session; a deregistered workspace\'s ses
   const prompt = await raw(`/api/agent/${used.id}`, { method: 'POST', headers: { cookie, origin, 'content-type': 'application/json' },
     body: JSON.stringify({ type: 'prompt', message: '继续' }) });
   assert.equal(prompt.status, 409);
-  assert.deepEqual(await prompt.json(), { error: '工作空间已注销，此会话只读：可以查看、复制，或另起新会话继续。', accepted: false });
+  assert.deepEqual(await prompt.json(), { error: '工作空间已移除，此会话只读：可以查看、复制，或另起新会话继续。', accepted: false });
   const created = await raw('/api/agent/new', { method: 'POST', headers: { cookie, origin, 'content-type': 'application/json' },
     body: JSON.stringify({ type: 'ensure_session', harness: 'pi', cwd: project }) });
   assert.equal(created.status, 409);
@@ -3080,7 +3080,7 @@ test('a workspace with a session that does not stop within 10 s stays registered
   await events.until('agent_settled');
   const response = await raw('/api/workspaces/deregister', { method: 'POST', headers: { cookie, origin, 'content-type': 'application/json' },
     body: JSON.stringify({ path: project }) });
-  assert.deepEqual([response.status, (await jsonOf(response)).error], [504, '会话没能在 10 秒内停止，未注销。']);
+  assert.deepEqual([response.status, (await jsonOf(response)).error], [504, '会话没能在 10 秒内停止，未移除。']);
   const row = (await jsonOf(await raw('/api/sessions', { headers: { cookie } }))).sessions.find((item: { id: string }) => item.id === id);
   assert.deepEqual([row.workspace, row.deletedWorkspace], [project, undefined]);
   await events.close();
