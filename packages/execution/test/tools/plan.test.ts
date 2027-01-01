@@ -372,3 +372,35 @@ test('this repository runs its whole gate alone', async t => {
   const out = await plan(run.lane.repos, w.dir, { tier: 'full' }, false);
   assert.deepEqual(out.commands.filter(c => c.exclusive).map(c => c.argv), [['sh', '-c', 'bash tools/gate/run.sh']]);
 });
+
+test('a repository with two manifests and no check configuration fails run check with the reason', async t => {
+  const w = world(t, header);
+  save(w.remote, 'go.mod', 'module example.invalid/r\n');
+  save(w.remote, 'package.json', '{}');
+  commit(w.remote);
+  const run = await w.start();
+  save(w.repo, 'src/a.ts', 'export const a = 1;\n');
+  commit(w.repo);
+  const out = await plan(run.lane.repos, w.dir, { tier: 'light' });
+  assert.deepEqual(out.commands, []);
+  assert.deepEqual(out.unconfigured, ['r']);
+  assert.deepEqual(await w.tools.call(w.owner, '/run/check', { wi: w.wi, step: 'work' }), [
+    { owe: 'evidence:plan-light', status: 'missing', why: '这个仓库没有检查配置' },
+  ]);
+});
+
+test('a configured repository whose doc-only change needs no checks stays configured', async t => {
+  const w = world(t, header);
+  save(w.remote, '.gitignore', 'node_modules/\n');
+  save(w.remote, 'go.mod', 'module example.invalid/r\n');
+  save(w.remote, 'package.json', '{}');
+  save(w.remote, '.polyforge/verify-scope.conf', 'stack=npm\nscoped_command=src/*|echo test\n');
+  commit(w.remote);
+  const run = await w.start();
+  save(w.repo, 'node_modules/marker', 'installed');
+  save(w.repo, 'docs/readme.md', '# docs\n');
+  commit(w.repo);
+  const out = await plan(run.lane.repos, w.dir, { tier: 'light' });
+  assert.deepEqual(out.commands, []);
+  assert.deepEqual(out.unconfigured, []);
+});

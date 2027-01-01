@@ -401,3 +401,37 @@ test('a human merge is not waited for before the check passes, and is recorded w
   assert.equal((await x.merge()).status, 'merged');
   assert.equal(x.merges(), 0);
 });
+
+test('a repository with two manifests and no check configuration stops before merge until the owner waives it', async t => {
+  const x = await published(t, owed({ evidence: 'plan-light' }));
+  x.options.mailbox!.ownerMessage = async (_, id) => id === 'mine' ? { ref: { wi: x.wi } } : undefined;
+  save(x.repo, 'go.mod', 'module example.invalid/r\n');
+  save(x.repo, 'package.json', '{}');
+  save(x.repo, 'src/a.go', 'package r\n');
+  const head = commit(x.repo);
+  x.heads.r = head;
+  await x.ready();
+  proven(x.w, { r: head });
+  await x.refused(['- 缺 evidence:plan-light：这个仓库没有检查配置', '- 有 merge:r']);
+  assert.equal(x.merges(), 0);
+  const result = await x.merge({ heads: x.heads, perOwner: 'mine' });
+  assert.deepEqual([result.status, result.waived], ['merged', ['evidence:plan-light']]);
+  assert.equal(x.merges(), 1);
+});
+
+test('a configured repository with a doc-only change merges directly without checks', async t => {
+  const x = await published(t, owed({ evidence: 'plan-light' }));
+  save(x.repo, '.gitignore', 'node_modules/\n');
+  save(x.repo, 'go.mod', 'module example.invalid/r\n');
+  save(x.repo, 'package.json', '{}');
+  save(x.repo, '.polyforge/verify-scope.conf', 'stack=npm\nscoped_command=src/*|echo test\n');
+  save(x.repo, 'docs/note.md', 'docs\n');
+  const head = commit(x.repo);
+  save(x.repo, 'node_modules/marker', 'installed');
+  x.heads.r = head;
+  await x.ready();
+  proven(x.w, { r: head });
+  const result = await x.merge();
+  assert.equal(result.status, 'merged');
+  assert.equal(x.merges(), 1);
+});

@@ -102,6 +102,26 @@ test('an empty plan is enough and says so; a plan that cannot be made is a missi
   await w.closed(['- 有 evidence:plan-light：当前计划里没有要跑的命令', wrapped]);
 });
 
+test('a repository with no analyzer stops completion until waived, while a configured doc-only change passes', async t => {
+  const unconfigured = await claimed(t, [{ evidence: 'plan-light' }]);
+  unconfigured.options.mailbox!.ownerMessage = async (_, id) => id === 'mine' ? { ref: { wi: unconfigured.wi } } : undefined;
+  save(unconfigured.repo, 'go.mod', 'module example.invalid/r\n');
+  save(unconfigured.repo, 'package.json', '{}');
+  commit(unconfigured.repo);
+  await unconfigured.refused(['- 缺 evidence:plan-light：这个仓库没有检查配置', wrapped]);
+  await unconfigured.closed([wrapped], { perOwner: 'mine' });
+
+  const configured = await claimed(t, [{ evidence: 'plan-light' }]);
+  save(configured.repo, '.gitignore', 'node_modules/\n');
+  save(configured.repo, 'go.mod', 'module example.invalid/r\n');
+  save(configured.repo, 'package.json', '{}');
+  save(configured.repo, '.polyforge/verify-scope.conf', 'stack=npm\nscoped_command=src/*|echo test\n');
+  save(configured.repo, 'docs/note.md', 'docs\n');
+  commit(configured.repo);
+  save(configured.repo, 'node_modules/marker', 'installed');
+  await configured.closed(['- 有 evidence:plan-light：当前计划里没有要跑的命令', wrapped]);
+});
+
 test('other evidence: the last run of each check in the last round decides', async t => {
   const missing = (why: string) => [`- 缺 evidence:suite：${why}`, wrapped];
   const red = (id: string, name: string) => missing(`${name} 没通过（仓 r，退出码 1，证据 ${id}）`);

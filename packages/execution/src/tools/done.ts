@@ -7,7 +7,7 @@ import {
 } from '@polyforge/workflow/host';
 import { ticketWords } from '../butler/words.ts';
 import { capsuleDir, type Run } from '../guard/index.ts';
-import { owesOf, planFor, type Planned } from './check.ts';
+import { noChecksWhy, owesOf, planFor, type Planned } from './check.ts';
 import { frozenLane, headOf, headsOf, rowVersion, stampOf, type Heads } from './snapshot.ts';
 import type { ToolOptions } from './index.ts';
 
@@ -36,6 +36,7 @@ export function ticketCheckFields(step: LaneStep | undefined, header: Record<str
 }
 
 function planEvidence(facts: Facts, key: string, step: string, planned: Planned): Item {
+  if (planned.unconfigured.length) return { key, why: noChecksWhy(facts.run, planned.unconfigured) };
   if (!planned.commands.length) return { key, note: '当前计划里没有要跑的命令' };
   const ran = facts.rows.filter(e => e.label === oweParts(key).name);
   const fresh = ran.filter(e => isFresh(facts.current.version, rowVersion(e)));

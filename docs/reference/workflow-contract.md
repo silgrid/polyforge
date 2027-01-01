@@ -350,7 +350,10 @@ single-key mapping or a string such as `evidence:fast`.
 - `evidence` — a completed row for that step has this label on the current
   heads. For `plan-fast`, `plan-light` or `plan-full`, the current plan's
   commands must all be covered, matching cwd and argv. For `plan-light`, a
-  plan with no commands and a non-empty `deferred` is not owed.
+  plan with no commands and a non-empty `deferred` is not owed. When a
+  repository cannot produce any checks (`no analyzer`, e.g. two manifests
+  without `.polyforge/verify-scope.conf`), `pf run check` returns `missing`
+  with `why: "这个仓库没有检查配置"`.
 
 `pf run check <wi> <step>` returns `ok`, `missing` or `stale` per entry.
 A changed head can invalidate evidence or a handoff; once a done ticket's
@@ -540,7 +543,7 @@ A lane's `done` adds its own entries. An entry belongs to the steps whose
 | --- | --- |
 | `file` | The file exists in the capsule. |
 | `handoff` | The owing step's latest handoff is `done`, has the field, and matches `fields.<name>.pass` when declared. For a ticket step with `metric: review` and no `fields.verdict.pass`, `redo` does not count. The heads may have moved since, because sync can add a merge commit after review. |
-| `evidence`, `plan-fast` / `plan-light` / `plan-full` | Every command of the current plan ran on the current heads and its last run passed. Commands match by cwd and argv; `--unit` is ignored. Commands outside the plan and checks in `deferred` do not count. An empty plan passes and the result says so. |
+| `evidence`, `plan-fast` / `plan-light` / `plan-full` | Every command of the current plan ran on the current heads and its last run passed. Commands match by cwd and argv; `--unit` is ignored. Commands outside the plan and checks in `deferred` do not count. An empty plan from a configured repository passes and the result says so; a repository with `no analyzer` and no commands fails with `这个仓库没有检查配置` until configured or waived with `--per-owner`. |
 | `evidence`, any other label | In the owing step's last round, on the current heads, the last run of every check passed and there is at least one. Rows with the same `--unit` are one check, even when the command changed; rows without `--unit` match by cwd and argv. |
 
 A run passes with exit 0, or with a nonzero exit under `--expect fail`. To
