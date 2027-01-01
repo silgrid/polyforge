@@ -81,7 +81,7 @@ test('a script gets its inputs, and its result is handed off, kept as evidence a
 });
 
 for (const [name, body, status, reason, cause] of [
-  ['throws', "export default () => { console.log('half way'); throw new Error('no network'); };", 'fail', /^no network\n\n日志 artifacts\/runs\/1\.log 的最后几行：\n\nhalf way/, undefined],
+  ['throws', "export default () => { console.log('half way'); throw new Error('no network'); };", 'fail', /^没跑完：脚本报错了（no network）\n\n日志 artifacts\/runs\/1\.log 的最后几行：\n\nhalf way/, 'script_error'],
   ['returns another status', "export default () => ({ status: 'ok', text: 'x' });", 'fail', /^返回的结果不能当交接/, undefined],
   ['returns nothing', 'export default () => {};', 'fail', /^返回的结果不能当交接/, undefined],
   ['returns no text', "export default () => ({ status: 'done', text: ' ', fields: { count: 3 } });", 'fail', /^返回的结果不能当交接/, undefined],
@@ -116,11 +116,19 @@ test('what a script says is not read for fields, and the next script gets it as 
   await e.dispatch('collect');
   await rest(e);
   assert.deepEqual(rows(on, 'handoffs.jsonl')[0].header, { other: 'x' });
-  await assert.rejects(e.decide('done', 'try'), /没写 count/);
+  assert.equal(rows(on, 'handoffs.jsonl')[0].status, 'fail');
+  assert.match(rows(on, 'handoffs.jsonl')[0].body, /没写 count/);
+  await assert.rejects(e.decide('done', 'try'), /最后一次交接是 fail/);
+  writeFileSync(join(on.dir, 'lane', 'scripts', 'collect.ts'),
+    `export default () => ({ status: 'done', text: ${JSON.stringify(said)}, fields: { count: 1, other: 'x' } });`);
   await e.dispatch('collect');
   await rest(e);
-  assert.deepEqual([last(e).result.text, rows(on, 'handoffs.jsonl')[1].body], [said, said]);
-  assert.match(readFileSync(join(on.dir, 'handoff.md'), 'utf8'), /---\nother: x\n---\n---\ncount: 3\n---\nmerge it/);
+  writeFileSync(join(on.dir, 'lane', 'scripts', 'collect.ts'),
+    `export default ({ last }) => ({ status: 'done', text: last.text, fields: { count: 2 } });`);
+  await e.dispatch('collect');
+  await rest(e);
+  assert.deepEqual([last(e).result.text, rows(on, 'handoffs.jsonl').at(-1).body], [said, said]);
+  assert.match(readFileSync(join(on.dir, 'handoff.md'), 'utf8'), /---\ncount: 1\nother: x\n---\n---\ncount: 3\n---\nmerge it/);
   await e.die();
 });
 

@@ -25,7 +25,7 @@ export type Decision = {
   options?: Choice[];
   held?: true;
 };
-export type StepStarted = { kind: 'step.started'; step: string; session: string; model?: string };
+export type StepStarted = { kind: 'step.started'; step: string; session: string; model?: string; inputs?: Record<string, string> };
 export type StepEnded = {
   kind: 'step.ended' | 'step.handed_off' | 'step.overtime'; session: string; cause?: string;
   heldMs?: number;

@@ -31,6 +31,11 @@ export function rows<T>(file: string): T[] {
   return readFileSync(file, 'utf8').split('\n').slice(0, -1).map(line => JSON.parse(line));
 }
 
+export function replaceRows<T>(file: string, list: readonly T[]) {
+  const text = list.map(row => `${JSON.stringify(row)}\n`).join('');
+  write(file, Buffer.from(text), 0o644);
+}
+
 export function evidence(dir: string, filter: { step?: string; label?: string } = {}) {
   return rows<Evidence>(join(dir, 'evidence.jsonl')).filter(e =>
     (!filter.step || e.step === filter.step) && (!filter.label || e.label === filter.label));
