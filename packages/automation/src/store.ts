@@ -1,9 +1,11 @@
 import { join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import {
   object as record,
   type AgentTextChange,
   type Automation,
   type AutomationRun,
+  type AutomationSchedule,
   type AutomationText,
   type AutomationTrial,
   type ShareOrigin,
@@ -21,6 +23,7 @@ export type SavedAutomations = Record<string, KeptAutomation>;
 export type StoredAutomationState = {
   enabled: boolean;
   nextAt?: number;
+  scheduled?: AutomationSchedule;
   consecutiveFailures?: number;
   runs: AutomationRun[];
 };
@@ -37,7 +40,7 @@ export function pickAutomationText(text: AutomationText): AutomationText {
   };
 }
 
-function automationChanges(before: AutomationText, after: AutomationText): AgentTextChange[] {
+export function automationChanges(before: AutomationText, after: AutomationText): AgentTextChange[] {
   const fields: [string, string, string][] = [
     ['name', before.name, after.name],
     ['note', before.note, after.note],
@@ -55,6 +58,15 @@ export const automationVersions = createVersions<AutomationText>({
   pick: pickAutomationText,
   changes: automationChanges,
 });
+
+export function shouldDisableAfterOnceRun(
+  startedSchedule: AutomationSchedule | undefined,
+  currentSchedule: AutomationSchedule | undefined,
+): boolean {
+  return startedSchedule?.kind === 'once'
+    && currentSchedule !== undefined
+    && isDeepStrictEqual(startedSchedule, currentSchedule);
+}
 
 export function automationInUse(kept: KeptAutomation): AutomationInUse {
   const content = kept.using ? automationVersions.versionText(kept, kept.using) : kept.official!;
@@ -108,9 +120,11 @@ export function createAutomationStore(state: string) {
         ...(orphan.outputTail !== undefined && { outputTail: orphan.outputTail }),
       });
       const kept = saved[orphan.automationId];
-      if (kept && automationInUse(kept).schedule.kind === 'once') {
+      const currentSchedule = kept ? automationInUse(kept).schedule : undefined;
+      if (shouldDisableAfterOnceRun(orphan.schedule, currentSchedule)) {
         entry.enabled = false;
         delete entry.nextAt;
+        delete entry.scheduled;
       }
     }
     states.save(all);

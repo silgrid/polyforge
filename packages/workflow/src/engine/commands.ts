@@ -2,7 +2,6 @@ import { closeSync, createReadStream, mkdirSync, openSync, readdirSync } from 'n
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { append, stamp, type Evidence } from './records.ts';
-import { reposOf } from './snapshot.ts';
 import { activeStep, type RunOptions, type RunParts, type RunPrincipal } from './step.ts';
 
 export type CommandInput = {
@@ -21,7 +20,7 @@ export function nextLog(dir: string) {
 }
 
 type Pending = Omit<Evidence, 'ended' | 'sha256' | 'exit'>;
-export function commands(options: RunOptions, { dir: dirOf, heads }: RunParts) {
+export function commands(options: RunOptions, { dir: dirOf, heads, place, label: labelOf }: RunParts) {
   const { guard, hub } = options;
   const pending = new Map<string, Pending>();
   function release(key: string) {
@@ -40,9 +39,7 @@ export function commands(options: RunOptions, { dir: dirOf, heads }: RunParts) {
       const { repo, label, unit, expect, argv, heavy, exclusive = false, wait } = input;
       if (!Array.isArray(argv) || !argv[0] || !argv.every(a => typeof a === 'string')) throw new Error('Command required');
       if (expect && !['pass', 'fail'].includes(expect)) throw new Error('Invalid expectation');
-      const target = reposOf(run.lane).find(r => r.name === repo);
-      if (repo && !target) throw new Error(`Unknown repository: ${repo}`);
-      const cwd = target?.dir ?? input.cwd ?? dir;
+      const cwd = place?.(run, input) ?? input.cwd ?? dir;
       const { id, log } = nextLog(dir);
       const row = { id, log, cwd, argv, label, unit, expect, repo, ...stamp(run, {}), started: '' };
       pending.set(key(id), row);
@@ -51,7 +48,7 @@ export function commands(options: RunOptions, { dir: dirOf, heads }: RunParts) {
       const turn = signal ? AbortSignal.any([signal, late.signal]) : late.signal;
       let waiting = exclusive ? '还在等正在跑的测试收尾' : '还在等全套门禁';
       try {
-        await guard.slots.gate.acquire(key(id), { who: `${typeof run.lane.slug === 'string' ? run.lane.slug : run.wi} ${run.step}`,
+        await guard.slots.gate.acquire(key(id), { who: `${labelOf?.(run) ?? run.wi} ${run.step}`,
           command: argv.join(' ').slice(0, 200), exclusive, wi: run.wi }, turn);
         waiting = '还在等重任务名额';
         if (heavy) await guard.slots.acquire('heavy', key(id), turn);

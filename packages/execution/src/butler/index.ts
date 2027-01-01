@@ -147,8 +147,20 @@ export function projectProgram(options: ProgramOptions) {
   return { start, stop, refresh, claimable, queue };
 }
 
+const unfinished = new Set(['waiting', 'base-moved', 'conflict']);
+const ticketToolStalled = (result: unknown) => unfinished.has((result as { status?: string }).status ?? '');
+
 export type { ButlerTurn } from '@polyforge/workflow/host';
-export type TicketButlerOptions = ButlerOptions & { root: string };
-export const butlerParts = (root: string): ButlerParts => ({ dir: wi => capsuleDir(root, wi), words: ticketWords,
-  answers: { pending: wi => pendingOwnerAnswers(root, wi), consume: (wi, id) => consumeOwnerAnswer(root, wi, id) } });
-export const ticketButler = (options: TicketButlerOptions) => runButler(options, butlerParts(options.root));
+export type TicketButlerOptions = Omit<ButlerOptions, 'guard'> & {
+  root: string;
+  guard: ButlerOptions['guard'] & Pick<Guard, 'landing'>;
+};
+export const butlerParts = (root: string, guard: Pick<Guard, 'landing'>): ButlerParts => ({
+  dir: wi => capsuleDir(root, wi),
+  words: ticketWords,
+  wakeOn: ['landing.lost', 'landing.granted'],
+  waits: wi => guard.landing.queues(wi),
+  stalled: ticketToolStalled,
+  answers: { pending: wi => pendingOwnerAnswers(root, wi), consume: (wi, id) => consumeOwnerAnswer(root, wi, id) },
+});
+export const ticketButler = (options: TicketButlerOptions) => runButler(options, butlerParts(options.root, options.guard));

@@ -9,7 +9,10 @@ const pageFiles: Readonly<Record<string, string>> = {
   agent: 'agents',
 };
 
-const staticTopics = new Set(['agents', 'pages', 'help', 'extensions', 'workflow-format', 'checks-format', 'agent-format']);
+const staticTopics = new Set([
+  'agents', 'pages', 'help', 'extensions',
+  'workflow-format', 'checks-format', 'agent-format', 'onboard', 'visual',
+]);
 
 function helpPagesDir(): string {
   if (basename(here) === 'bin') return resolve(here, '..', 'station', 'skills', 'polyforge', 'verbs');

@@ -5,6 +5,7 @@ package core
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -12,7 +13,7 @@ func TestV0324AddsSharedItemsAndAgentStarts(t *testing.T) {
 	dataDir := t.TempDir()
 	env := newEnvAt(t, dataDir)
 	wi := mustCreateWI(t, env, "keep existing data", nil, "normal")
-	freshShared := rawTableSQL(t, env.DB.DB, "shared_items")
+	wantShared := strings.Replace(rawTableSQL(t, env.DB.DB, "shared_items"), ",'automation'", "", 1)
 	freshStarts := rawTableSQL(t, env.DB.DB, "agent_starts")
 	oldWorkflowTables := map[string]string{}
 	for _, tbl := range []string{"workflows", "workflow_versions", "workflow_installs", "lane_installs"} {
@@ -36,8 +37,8 @@ func TestV0324AddsSharedItemsAndAgentStarts(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer raw.Close()
-	if got := rawTableSQL(t, raw, "shared_items"); got != freshShared || freshShared == "" {
-		t.Fatalf("upgraded shared_items:\n%s\nwant Core DDL:\n%s", got, freshShared)
+	if got := rawTableSQL(t, raw, "shared_items"); got != wantShared || wantShared == "" {
+		t.Fatalf("upgraded shared_items:\n%s\nwant v0.3.24 DDL:\n%s", got, wantShared)
 	}
 	if got := rawTableSQL(t, raw, "agent_starts"); got != freshStarts || freshStarts == "" {
 		t.Fatalf("upgraded agent_starts:\n%s\nwant Core DDL:\n%s", got, freshStarts)
