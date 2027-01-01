@@ -14,7 +14,7 @@ import { parseTrial, type TrialData, type TrialFlags, type TrialItem, type Trial
 import { check } from './check.ts';
 import { checkDone } from './done.ts';
 import { Guard } from './guard.ts';
-import { append, checkHandoff, handoff, type HandoffInput } from './records.ts';
+import { append, checkHandoff, handoff, stamp, type HandoffInput } from './records.ts';
 import { freezeHeader } from './snapshot.ts';
 import { Slots } from './slots.ts';
 import type { RunParts } from './step.ts';
@@ -23,22 +23,24 @@ import { runWords } from './words.ts';
 
 export const TRIAL_ID = 'trial';
 const session = 'trial';
-const emptyHeads: RunParts['heads'] = async () => ({});
-const noPlan: RunParts['plan'] = async () => undefined;
 
 export type TrialStop = (kind: 'engine' | 'extra', ...why: string[]) => false;
 export type TrialPasses = (action: () => Promise<unknown>) => Promise<boolean>;
 
-export type TrialSession = Partial<Pick<RunParts, 'heads' | 'plan' | 'where' | 'owed' | 'words'>> & {
+export type TrialSession = Partial<Pick<
+  RunParts,
+  'stamp' | 'rowVersion' | 'checkOwe' | 'judge' | 'stale' | 'where' | 'owed' | 'words'
+>> & {
   lane?: Record<string, unknown>;
   cwd?: string;
   evidenceExtra?: Record<string, unknown>;
+  evidenceCommands?(run: Run, dir: string, step: string, label: string): Promise<{ argv: string[]; cwd: string }[] | undefined>;
   beforeWork?(step: LaneStep, says: TrialSays): Promise<void>;
   use?(step: LaneStep, says: TrialSays, tools: { row: LaneTrialRow; stop: TrialStop; passes: TrialPasses }): Promise<boolean>;
   readable?(line: string): string;
 };
 
-export type TrialParts = {
+export type TrialParts = Pick<RunParts, 'checkFields' | 'fieldPass'> & {
   flags?: TrialFlags;
   words?: LaneTrialWords;
   reworkWord?: string;
@@ -56,8 +58,18 @@ type WalkContext = {
   stop: TrialStop;
 };
 
-const defaultFieldValue = () => 'trial';
-const defaultFailing = (_step: LaneStep, { status, red }: TrialSays) => status === 'fail' || !!red?.length;
+function defaultFieldValue(step: LaneStep, name: string): string {
+  const rule = step.fields?.[name];
+  return rule?.pass?.[0] ?? rule?.in?.[0] ?? 'trial';
+}
+
+function defaultFailing(step: LaneStep, { status, red, handoff }: TrialSays): boolean {
+  if (status === 'fail' || !!red?.length) return true;
+  return Object.entries(handoff ?? {}).some(([name, value]) => {
+    const pass = step.fields?.[name]?.pass;
+    return !!pass && !pass.includes(value);
+  });
+}
 
 function putFile(root: string, path: string, text: string) {
   const file = join(root, path);
@@ -93,34 +105,32 @@ async function moveStep(header: LaneHeader, guard: Guard, step: LaneStep, rework
 
 async function workStep(ctx: WalkContext, step: LaneStep, says: TrialSays): Promise<boolean> {
   const { dir, guard, state, parts, stop } = ctx;
-  const heads = state.heads ?? emptyHeads;
-  const plan = state.plan ?? noPlan;
   const script = scriptOf(step);
   const started = script
     ? { kind: 'tool.started' as const, tool: 'script' as const, step: step.id }
     : { kind: 'step.started' as const, step: step.id, session };
   const run = await guard.apply(TRIAL_ID, started);
   await state.beforeWork?.(step, says);
-  const now = await heads(run);
+  const now = await state.stamp?.(run) ?? {};
   const owed = (step.owes ?? []).map(oweKey).filter(key => !says.missing?.includes(key));
   const names = (kind: string) => owed.filter(key => key.startsWith(`${kind}:`)).map(key => key.slice(kind.length + 1));
   for (const file of names('file')) putFile(dir, file, file.endsWith('.json') ? '{}' : 'trial\n');
   const red = script && says.status ? [step.id] : says.red ?? [];
   for (const label of new Set([...script ? [step.id] : names('evidence'), ...red])) {
-    const planned = await plan(run, dir, step.id, label);
-    const commands = planned?.commands.length ? planned.commands : [{ argv: ['true'], cwd: state.cwd ?? dir }];
+    const planned = await state.evidenceCommands?.(run, dir, step.id, label);
+    const commands = planned?.length ? planned : [{ argv: ['true'], cwd: state.cwd ?? dir }];
     for (const { argv, cwd } of commands) {
+      const failed = red.includes(label);
       append(join(dir, 'evidence.jsonl'), {
         id: `${step.id}@${run.round}`,
-        step: step.id,
-        round: run.round,
+        ...stamp(run, now),
         ...(!script && { session }),
-        heads: now,
         label,
         ...state.evidenceExtra,
         argv,
         cwd,
-        exit: red.includes(label) ? 1 : 0,
+        exit: failed ? 1 : 0,
+        passed: !failed,
       });
     }
   }
@@ -129,7 +139,8 @@ async function workStep(ctx: WalkContext, step: LaneStep, says: TrialSays): Prom
   const input: HandoffInput = { status: says.status ?? 'done', body: 'trial' };
   let read: Record<string, string>;
   try {
-    read = checkHandoff(input, fields, step.metric);
+    read = checkHandoff(input, fields, step.fields);
+    parts.checkFields?.(step, read);
   } catch (error) {
     if (!(error instanceof PfError)) throw error;
     const shown = Object.entries(fields).map(([key, value]) => `${key}: ${value}`).join('，');
@@ -146,7 +157,7 @@ async function workStep(ctx: WalkContext, step: LaneStep, says: TrialSays): Prom
     await guard.handoff(TRIAL_ID, session, async active => hand(active));
   }
   if (says.status) return true;
-  const short = (await check({ heads, plan }, guard.get(TRIAL_ID), guard.ledger(TRIAL_ID), dir, step.id))
+  const short = (await check(state, guard.get(TRIAL_ID), guard.ledger(TRIAL_ID), dir, step.id))
     .filter(({ status }) => status !== 'ok').map(({ owe }) => owe);
   return !short.length || stop('extra', `${step.id} 少交了 ${short.join('、')}，启动智能体按手册会退回去补`);
 }
@@ -195,9 +206,12 @@ async function walk(
     if (end === 'done') {
       const doneParts = {
         dir: () => dir,
-        heads: state.heads ?? emptyHeads,
-        plan: state.plan ?? noPlan,
+        stamp: state.stamp,
+        rowVersion: state.rowVersion,
+        judge: state.judge,
+        fieldPass: parts.fieldPass,
         where: state.where,
+        stale: state.stale,
         owed: state.owed,
         words: state.words ?? runWords,
       };

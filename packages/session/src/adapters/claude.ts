@@ -7,7 +7,7 @@ import { askedQuestions, claudeCommands, label, sessionCommands, usageStats } fr
 import type { AskedQuestion, SessionCommand, UsageCategory, UsageStats } from '@polyforge/contract';
 import { CallProgress } from './call-progress.ts';
 import { claudeBackgroundWork } from './claude-background-work.ts';
-import { compactionNotice, DeliveryRefused, markTurn, modelMissing, roundMark, turnErrorNotice } from './types.ts';
+import { compactionNotice, DeliveryRefused, modelMissing, roundMark, settledEvent, turnErrorNotice, turnTruncatedNotice } from './types.ts';
 import type { Adapter, ImageAttachment, Runtime, RuntimeInput } from './types.ts';
 import { allowAll, compileClaudeSession, sameAccess } from '../access/index.ts';
 import type { ClaudePermissionRules } from '../access/index.ts';
@@ -60,6 +60,7 @@ type Turn = {
   steered: boolean;
   own?: true;
   error?: string;
+  stopReason?: string;
   resetsAt?: number;
   token?: string;
 };
@@ -391,6 +392,8 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
       return;
     }
     if (event.type === 'message_delta') {
+      const reason = record(event.delta).stop_reason;
+      if (turn && typeof reason === 'string' && reason) turn.stopReason = reason;
       usage.reportUsage(event.usage);
       return;
     }
@@ -460,8 +463,10 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
       ...(model ? { model } : {}), ...(autoCompact !== undefined ? { autoCompact } : {}),
       ...(categories ? { categories } : {}), ...(totals ? { totals } : {}),
     };
-    emit({ type: 'context_usage', ...(usedTokens !== undefined ? { usedTokens } : {}), ...(contextWindow !== undefined ? { contextWindow } : {}),
-      ...(Object.keys(stats).length ? { stats } : {}) });
+    emit({
+      type: 'context_usage', ...(usedTokens !== undefined ? { usedTokens } : {}),
+      ...(contextWindow !== undefined ? { contextWindow } : {}), ...(Object.keys(stats).length ? { stats } : {}),
+    });
   }
 
   function requestContextUsage(): void {
@@ -482,9 +487,11 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
 
   function receiveContextUsage(reply: Frame): void {
     categories = usageStats({ categories: reply.categories })?.categories;
-    autoCompact = reply.isAutoCompactEnabled === false ? false
-      : reply.isAutoCompactEnabled === true && count(reply.autoCompactThreshold) && reply.autoCompactThreshold > 0 ? reply.autoCompactThreshold
-      : undefined;
+    autoCompact = reply.isAutoCompactEnabled === false
+      ? false
+      : reply.isAutoCompactEnabled === true && count(reply.autoCompactThreshold) && reply.autoCompactThreshold > 0
+        ? reply.autoCompactThreshold
+        : undefined;
     usage.reportApiUsage(reply.apiUsage);
     emitUsage();
   }
@@ -582,6 +589,7 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
     if (interrupt && !interrupt.acknowledged) return;
     const aborted = !!interrupt;
     const error = turn.error;
+    const truncated = !aborted && !error && turn.stopReason === 'max_tokens';
     const { token, resetsAt } = turn;
     turn = undefined;
     background.turnEnded();
@@ -591,8 +599,8 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
       const recorded = modelMissing.test(error);
       if (recorded) emit({ type: 'message_end', message: turnErrorNotice(error) });
       emit({ type: 'prompt_error', errorMessage: error, ...(recorded ? { recorded } : {}), ...(resetsAt && { resetsAt }) });
-    }
-    emit(markTurn({ type: 'agent_settled', aborted }, token));
+    } else if (truncated) emit({ type: 'message_end', message: turnTruncatedNotice() });
+    emit(settledEvent('agent_settled', { aborted, truncated }, token));
   }
 
   function lifecycle(raw: Frame): void {
@@ -661,6 +669,7 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
       if (approval.agent) void refuse(approval, 'The foreground turn ended before approval').catch(fail);
       else drop(approval);
     }
+    if (typeof raw.stop_reason === 'string' && raw.stop_reason) current.stopReason = raw.stop_reason;
     if (raw.is_error === true || (typeof raw.subtype === 'string' && raw.subtype !== 'success')) {
       const errors = Array.isArray(raw.errors) ? raw.errors.filter(error => typeof error === 'string').join('\n') : '';
       const message = typeof raw.result === 'string' && raw.result ? raw.result : errors || String(raw.subtype ?? 'Claude 运行失败。');
@@ -744,6 +753,7 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
       stream(record(raw.event));
     } else if (raw.type === 'assistant') {
       const message = record(raw.message);
+      if (typeof message.stop_reason === 'string' && message.stop_reason) turn.stopReason = message.stop_reason;
       reportModel(message.model);
       // The frames of one request share its message id; an assistant frame carries a placeholder output count.
       usage.reportUsage(message.usage, message);

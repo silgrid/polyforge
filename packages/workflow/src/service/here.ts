@@ -6,6 +6,7 @@ import {
   type HereWorkflow,
   type HereWorkflowStep,
   type LaneEntry,
+  type LaneFields,
   type LaneHeader,
   type LaneStep,
 } from '@polyforge/contract';
@@ -34,8 +35,9 @@ function maskedParams(params: Record<string, string> | undefined): Record<string
 export async function hereWorkflows(
   roots: LaneRoots,
   needsTicket: (header: LaneHeader) => boolean,
+  fields?: LaneFields,
 ): Promise<HereWorkflow[]> {
-  const entries = await workflow(roots).lanes.list();
+  const entries = await workflow({ ...roots, fields }).lanes.list();
   const out: HereWorkflow[] = [];
   for (const entry of entries) {
     if (entry.pending && !existsSync(join(roots.custom, entry.name))) continue;

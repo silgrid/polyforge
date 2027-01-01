@@ -7,7 +7,7 @@ import { diagnosticString } from '@polyforge/kernel';
 import type { Verb } from '../../kernel/command.ts';
 import { emit, finishRead, finishLine, memoryHits, out, renderMemories } from '../../render/index.ts';
 import { stationClient } from '@polyforge/execution';
-import { socket } from '@polyforge/contract';
+import { socket, TICKET_LANE_FIELDS } from '@polyforge/contract';
 import { laneFor } from '@polyforge/workflow/host';
 import { missingLanes, missingLanesText, readHostFacts, type FactsReader, type LaneMissing } from '@polyforge/execution';
 import { text, workItems } from '../../shared/response.ts';
@@ -34,7 +34,7 @@ export async function queueItems(ctx: OpContext, plan: Plan, input: QueueInput, 
 
 async function markLanes(items: WIView[], facts: FactsReader): Promise<void> {
   const { laneRoots } = await facts();
-  await markNeedsInteraction(items, (bundle) => laneFor(laneRoots, bundle));
+  await markNeedsInteraction(items, (bundle) => laneFor(laneRoots, bundle, TICKET_LANE_FIELDS));
 }
 
 async function queueMissingLanes(facts: FactsReader, items: readonly WIView[]): Promise<LaneMissing[] | null> {

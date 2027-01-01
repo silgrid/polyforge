@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { LaneCopyKind, LaneFiles, LaneHeader } from '@polyforge/contract';
+import type { LaneCopyKind, LaneFields, LaneFiles, LaneHeader } from '@polyforge/contract';
 import { errorText, writeAsync } from '@polyforge/kernel';
 import { LaneError } from './errors.ts';
 import { parse } from 'yaml';
@@ -124,7 +124,10 @@ function rawHeaderFields(md: string): { name?: string; summary?: string } {
   }
 }
 
-export function parseCopyFiles(files: LaneFiles): { header: LaneHeader | null; name?: string; summary?: string; errors: string[] } {
+export function parseCopyFiles(
+  files: LaneFiles,
+  fields?: LaneFields,
+): { header: LaneHeader | null; name?: string; summary?: string; errors: string[] } {
   const errors: string[] = [];
   let header: LaneHeader | null = null;
   const md = files['LANE.md'];
@@ -132,13 +135,13 @@ export function parseCopyFiles(files: LaneFiles): { header: LaneHeader | null; n
   if (typeof md !== 'string') {
     errors.push('LANE.md is missing');
   } else {
-    try { header = parseCopyHeader(md); } catch (err) { errors.push(errorText(err)); raw = rawHeaderFields(md); }
+    try { header = parseCopyHeader(md, undefined, fields); } catch (err) { errors.push(errorText(err)); raw = rawHeaderFields(md); }
     if (header) {
-      try { validateLaneFiles(header.lane, files, parseCopyHeader); } catch (err) {
+      try { validateLaneFiles(header.lane, files, parseCopyHeader, fields); } catch (err) {
         const text = errorText(err);
         if (!errors.includes(text)) errors.push(text);
       }
-      errors.push(...authoringErrors(header));
+      errors.push(...authoringErrors(header, fields));
     }
   }
   const name = header?.lane ?? raw.name;

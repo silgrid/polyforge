@@ -9,14 +9,19 @@ import { pendingwrites } from '@polyforge/hub';
 import { butlerAddress, createMailbox } from '@polyforge/messaging';
 import { sessions, type Adapter } from '@polyforge/session/host';
 import { workflow, formatLane } from '@polyforge/workflow/host';
-import { Guard, Slots, ticketButler, type ButlerTurn, type DecisionComment } from '../../src/index.ts';
+import { Guard, Slots, ticketButler, ticketRepoRulesLine, type ButlerTurn, type DecisionComment } from '../../src/index.ts';
 
 test('the scoped session gets frozen lane paths on workflow events without handbook or lane text, leaving mailbox unread untouched', async t => {
   const workspace = await mkdtemp(join(tmpdir(), 'butler-'));
   t.after(() => rm(workspace, { recursive: true, force: true }));
   const factory = join(import.meta.dirname, '../../../../workflows');
-  const { handbook, lanes } = workflow({ factory, custom: join(workspace, 'custom-workflows') });
+  const { handbook, lanes, stepHeader } = workflow({ factory, custom: join(workspace, 'custom-workflows') });
   assert.match(await handbook.read('common'), /取消必须先得到用户明确同意/);
+  const ticketOpening = await stepHeader('step-header.md', ticketRepoRulesLine);
+  assert.ok(ticketOpening.startsWith(
+    '## 工作原则\n\nFirst read each `repos/<repo>/AGENTS.md` (else `CLAUDE.md`): '
+    + 'its project rules bind too and win any conflict, noted in your artifact.\n\n1. **Simple.**',
+  ));
   await mkdir(join(workspace, 'custom-workflows', '_butler'), { recursive: true });
   await writeFile(join(workspace, 'custom-workflows', '_butler', 'common.md'), 'synthetic instructions');
   const root = join(workspace, 'runs');

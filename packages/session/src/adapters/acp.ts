@@ -16,7 +16,7 @@ import { noteStepProcesses } from '../runtime/proc/procinfo_darwin.ts';
 import { stepEnv } from '../runtime/proc/stepenv.ts';
 import { projectImageBlocks } from '../history-images.ts';
 import type { HistoryImage, RawImage } from '../history-images.ts';
-import { markTurn, turnErrorNotice } from './types.ts';
+import { markTurn, settledEvent, turnErrorNotice, turnTruncatedNotice } from './types.ts';
 import type { Adapter, ImageAttachment, Runtime, RuntimeInput } from './types.ts';
 
 export const acpStateName = 'acp-session.json';
@@ -552,17 +552,18 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
     if (current.settled) return;
     current.settled = true;
     const parsed = acpPromptResult(response);
+    const aborted = current.cancelled || parsed.stopReason === 'cancelled';
+    const truncated = !aborted && parsed.truncated === true;
     flushSegment();
     clearApprovals(current, true);
-    settleAgents(parsed.ok && parsed.stopReason !== 'cancelled' ? 'completed' : 'stopped');
+    settleAgents(parsed.ok && !aborted && !truncated ? 'completed' : 'stopped');
     if (!parsed.ok) turnFailed(current, (parsed.error ?? 'ACP prompt failed').slice(0, 2000));
+    else if (truncated) emit({ type: 'message_end', message: turnTruncatedNotice() });
     const usage = !response.error ? acpResultUsage(response.result) : null;
     if (usage) {
       totals = {
-        input: (totals?.input ?? 0) + usage.input,
-        output: (totals?.output ?? 0) + usage.output,
-        cacheRead: (totals?.cacheRead ?? 0) + usage.cacheRead,
-        cacheWrite: (totals?.cacheWrite ?? 0) + usage.cacheWrite,
+        input: (totals?.input ?? 0) + usage.input, output: (totals?.output ?? 0) + usage.output,
+        cacheRead: (totals?.cacheRead ?? 0) + usage.cacheRead, cacheWrite: (totals?.cacheWrite ?? 0) + usage.cacheWrite,
       };
       await saveMapping(input.stateDir, sessionId, totals);
       if (closing || exited || turn !== current) { current.resolveDone(); return; }
@@ -570,8 +571,7 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
     }
     emit({ type: 'agent_end' });
     turn = undefined;
-    const aborted = current.cancelled || parsed.stopReason === 'cancelled';
-    emit(markTurn({ type: 'agent_settled', ...(aborted ? { aborted: true } : {}) }, current.token));
+    emit(settledEvent('agent_settled', { ...(aborted ? { aborted: true } : {}), truncated }, current.token));
     current.resolveDone();
   }
 

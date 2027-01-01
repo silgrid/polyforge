@@ -12,6 +12,7 @@ import {
   taskOutcome,
   taskResultItem,
   taskStopped,
+  taskTruncated,
   taskUndelivered,
 } from '@polyforge/contract';
 
@@ -20,6 +21,7 @@ test('task result builders keep the exact wording', () => {
   assert.equal(taskArchived, '会话已归档，没做完。');
   assert.equal(taskDeleted, '会话已删除，没做完。');
   assert.equal(taskHostExited, '主机中途退出，没做完。');
+  assert.equal(taskTruncated, '没做完：输出到上限被截断，可以回信让它接着做。');
   assert.equal(taskFailed('API 500'), '出错停下了：API 500');
   assert.equal(taskUndelivered('session-not-found'), '任务没送进去：session-not-found');
   assert.equal(taskOpenedUndelivered('session-not-found'), '会话开了，任务没送进去：session-not-found');
@@ -37,6 +39,8 @@ test('taskOutcome classifies stopped, failed and completed results', () => {
     taskFailed('API Error 500'),
     taskFailed('它的进程退出了，后台任务没做完。'),
     taskHostExited,
+    taskTruncated,
+    `${taskTruncated}\n\n停下前写到：\n\n只写了一半`,
     taskArchived,
     taskDeleted,
     taskUndelivered('session-not-found'),

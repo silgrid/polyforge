@@ -509,6 +509,15 @@ test('consecutive segments end once, error responses surface prompt_error and se
   assert.deepEqual(refusal.filter(event => event.type === 'prompt_error').map(event => event.errorMessage), ['ACP stopReason=refusal']);
   assert.equal(refusal.filter(event => event.type === 'agent_settled').length, 1);
 
+  const beforeMaxTokens = live.events.length;
+  await live.runtime.prompt('max-tokens');
+  await waitIdle(live.runtime);
+  const maxTokens = live.events.slice(beforeMaxTokens);
+  assert.deepEqual(maxTokens.filter(event => event.type === 'prompt_error'), []);
+  assert.deepEqual(maxTokens.filter(event => event.type === 'message_end' && event.message?.role === 'custom').map(event => event.message.content),
+    [[{ type: 'text', text: '没做完：输出到上限被截断。说一声「继续」就接着做。' }]]);
+  assert.equal(maxTokens.find(event => event.type === 'agent_settled')?.truncated, true);
+
   const beforeError = live.events.length;
   await live.runtime.prompt('prompt-error');
   await waitIdle(live.runtime);

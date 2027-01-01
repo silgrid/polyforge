@@ -10,7 +10,11 @@ import type { Turns } from './turns.ts';
 
 const quietMs = 3_000;
 const megabyte = 1024 * 1024;
-const plain: Record<string, string> = { [notStarted]: '会话进程没起来', [exitedEarly]: '写说明时进程退出了' };
+const plain: Record<string, string> = {
+  [notStarted]: '会话进程没起来',
+  [exitedEarly]: '写说明时进程退出了',
+  output_truncated: '写说明时输出到上限被截断，可以再交接一次',
+};
 
 export function autoHandover({ store, sizes, settings, handOver, hostFor, hostOf, holdSession, writeNote, onFork }: Pick<Turns, 'hostFor' | 'hostOf' | 'holdSession' | 'writeNote'> & {
   store: SessionStore; sizes: TranscriptSizes; settings(): (session: Session) => HandoverSettings & { duty: boolean }; handOver: ReturnType<typeof handover>; onFork?(fork: Promise<Session>): void;

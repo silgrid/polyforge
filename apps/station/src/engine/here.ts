@@ -1,11 +1,12 @@
-import type {
-  HereAutomation,
-  HereAgent,
-  HereProject,
-  HereRef,
-  HereSection,
-  HereTopic,
-  HostHere,
+import {
+  TICKET_LANE_FIELDS,
+  type HereAutomation,
+  type HereAgent,
+  type HereProject,
+  type HereRef,
+  type HereSection,
+  type HereTopic,
+  type HostHere,
 } from '@polyforge/contract';
 import { answerJSON, type Identity, type RouteHandler } from '@polyforge/contract/host';
 import { hereAutomations, hereTopicEvents } from '@polyforge/automation/host';
@@ -81,7 +82,7 @@ async function readWorkflows(h: HostHereView) {
     factory: def.cfg.workflowsDir,
     custom: customWorkflowsDir(def.cfg.hostDataDir),
   };
-  return hereWorkflows(roots, header => ticketOnly.needs(header));
+  return hereWorkflows(roots, header => ticketOnly.needs(header), TICKET_LANE_FIELDS);
 }
 
 function addRef(map: Map<string, HereRef[]>, topic: string, ref: HereRef): void {

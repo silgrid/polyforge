@@ -451,7 +451,7 @@ export class Guard<T extends Turnstile = Turnstile, C extends Copy = Copy> {
 
   #watch(run: Run, ms: number) {
     const { wi: runId, session } = run;
-    let verdict: LedgerEntry['change'] | undefined;
+    let outcome: LedgerEntry['change'] | undefined;
     this.#heldFrom.set(runId, this.#options.heldMs?.(session!) ?? 0);
     let counted = 0;
     const arm = (delay: number) => {
@@ -459,17 +459,17 @@ export class Guard<T extends Turnstile = Turnstile, C extends Copy = Copy> {
         void this.#turn(runId, async () => {
           if (this.#timers.get(runId) !== timer) return;
           const waited = this.heldMs(runId) - counted;
-          if (!verdict && waited > 0) {
+          if (!outcome && waited > 0) {
             counted += waited;
             return arm(waited);
           }
-          if (!verdict) {
+          if (!outcome) {
             const cause = this.#options.deadlineCause?.(session!, ms);
-            verdict = { ...(cause ? { kind: 'step.ended', cause } : { kind: 'step.overtime' }), session: session!, ...this.held(runId) };
+            outcome = { ...(cause ? { kind: 'step.ended', cause } : { kind: 'step.overtime' }), session: session!, ...this.held(runId) };
           }
           await this.#options.stop(runId, session!);
-          this.#options.crashpoint?.('afterStop', runId, verdict.kind);
-          await this.#commit(runId, verdict);
+          this.#options.crashpoint?.('afterStop', runId, outcome.kind);
+          await this.#commit(runId, outcome);
         }).catch(() => {
           if (!this.#closed && this.#timers.get(runId) === timer) arm(1000);
         });
