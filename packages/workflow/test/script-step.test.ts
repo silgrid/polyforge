@@ -120,9 +120,11 @@ test('what a script says is not read for fields, and the next script gets it as 
   assert.match(rows(on, 'handoffs.jsonl')[0].body, /没写 count/);
   await assert.rejects(e.decide('done', 'try'), /最后一次交接是 fail/);
   writeFileSync(join(on.dir, 'lane', 'scripts', 'collect.ts'),
-    `export default ({ last }) => ({ status: 'done', text: last?.status === 'done' ? last.text : ${JSON.stringify(said)}, fields: { count: 1, other: 'x' } });`);
+    `export default () => ({ status: 'done', text: ${JSON.stringify(said)}, fields: { count: 1, other: 'x' } });`);
   await e.dispatch('collect');
   await rest(e);
+  writeFileSync(join(on.dir, 'lane', 'scripts', 'collect.ts'),
+    `export default ({ last }) => ({ status: 'done', text: last.text, fields: { count: 2 } });`);
   await e.dispatch('collect');
   await rest(e);
   assert.deepEqual([last(e).result.text, rows(on, 'handoffs.jsonl').at(-1).body], [said, said]);

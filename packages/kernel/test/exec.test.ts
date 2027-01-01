@@ -6,6 +6,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { envObject, environ, lookPath, lookPathSync, startErrorText } from '../src/exec/index.ts';
 import { stopGroup } from '../src/exec/group.ts';
+import { processStart } from '../src/proc/index.ts';
 
 const T = { timeout: 30_000 };
 
@@ -92,8 +93,12 @@ test('stopGroup terminates a detached leader and its child even when SIGTERM is 
   const childPid = Number(fs.readFileSync(childFile, 'utf8'));
   const alive = (pid: number) => spawnSync('ps', ['-o', 'stat=', '-p', String(pid)], { encoding: 'utf8' }).stdout.trim().replace(/^Z.*/, '');
   assert.ok(alive(leader.pid!) && alive(childPid));
+  const start = processStart(leader.pid!);
+  assert.ok(start);
+  await stopGroup(leader.pid!, `${start}-mismatch`, 200);
+  assert.ok(alive(leader.pid!) && alive(childPid));
   const closed = new Promise<void>(resolve => leader.once('close', () => resolve()));
-  await stopGroup(leader.pid!, 200);
+  await stopGroup(leader.pid!, start, 200);
   await closed;
   assert.equal(alive(leader.pid!), '');
   assert.equal(alive(childPid), '');

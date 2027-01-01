@@ -1,5 +1,5 @@
 import { basename, join, resolve } from 'node:path';
-import { readFileSync, statSync } from 'node:fs';
+import { statSync } from 'node:fs';
 import { LANE_FORMAT, laneTrialWords } from '@polyforge/contract';
 import { errorText } from '@polyforge/kernel';
 import type { CliContext, Verb } from '../../kernel/index.ts';
@@ -23,16 +23,15 @@ function shownLane(row: LaneRead) {
 }
 
 function authoring(dir: string, header: LaneHeader, md?: string) {
-  const source = md ?? readFileSync(join(dir, 'LANE.md'), 'utf8');
-  return authoringErrors(header, source).map(error => `${join(dir, 'LANE.md')}: ${error}`);
+  return authoringErrors(header, md).map(error => `${join(dir, 'LANE.md')}: ${error}`);
 }
 
 async function validate(cli: CliContext, paths: string[]) {
   const lanes: { name: string; dir: string; errors: string[]; ok: boolean }[] = [];
   if (!paths.length) {
     const roots = await rootsOf(cli, 'workflow validate');
-    for (const { name, dir, header, errors: unreadable } of await inspectLanes(roots)) {
-      const errors = header ? [...unreadable, ...authoring(dir, header)] : unreadable;
+    for (const { name, dir, header, md, errors: unreadable } of await inspectLanes(roots)) {
+      const errors = header ? [...unreadable, ...authoring(dir, header, md)] : unreadable;
       lanes.push({ name, dir, errors, ok: !errors.length });
     }
     if (!lanes.length) throw new Error(`workflow validate: no lanes in ${roots.factory} or ${roots.custom}`);

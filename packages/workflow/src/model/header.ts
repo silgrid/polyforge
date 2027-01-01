@@ -1,5 +1,5 @@
 import { LANE_FORMAT, LANE_TOOLS, scriptOf, stepUsesSession, type LaneHeader, type LaneOwe, type LaneStep } from '@polyforge/contract';
-import { isMap, isPair, isScalar, isSeq, LineCounter, parse, parseDocument, stringify } from 'yaml';
+import { isMap, isNode, isPair, isScalar, isSeq, LineCounter, parse, parseDocument, stringify } from 'yaml';
 export type { LaneHeader, LaneFiles, LaneStep, LanePin } from '@polyforge/contract';
 
 export type ParsedInput =
@@ -98,15 +98,16 @@ function inputLines(md?: string): Map<string, number> {
     if (!isMap(item)) continue;
     const inputs = item.get('inputs', true);
     if (!inputs) continue;
+    if (isNode(inputs) && inputs.range) {
+      lines.set(String(i), lineCounter.linePos(inputs.range[0]).line + 1);
+    }
     if (isMap(inputs)) {
-      if (inputs.range) lines.set(String(i), lineCounter.linePos(inputs.range[0]).line + 1);
       for (const pair of inputs.items) {
         if (!isPair(pair) || !isScalar(pair.key)) continue;
-        const offset = (isScalar(pair.value) ? pair.value.range?.[0] : undefined) ?? pair.key.range?.[0];
+        const valRange = isNode(pair.value) ? pair.value.range : undefined;
+        const offset = valRange?.[0] ?? pair.key.range?.[0];
         if (offset !== undefined) lines.set(`${i}\0${String(pair.key.value)}`, lineCounter.linePos(offset).line + 1);
       }
-    } else if (isScalar(inputs) && inputs.range) {
-      lines.set(String(i), lineCounter.linePos(inputs.range[0]).line + 1);
     }
   }
   return lines;

@@ -4,14 +4,17 @@ import { closeSync, createReadStream, existsSync, linkSync, mkdirSync, openSync,
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ERROR_CODES } from '@polyforge/contract/host';
-import { errorText, PfError, spawnGrouped, stopGroup, write } from '@polyforge/kernel';
+import { errorText, PfError, processStart, spawnGrouped, stopGroup, write } from '@polyforge/kernel';
 import type { Run, ScriptEnd, ToolDone } from '../model/run.ts';
 import { nextLog, type Commands } from './commands.ts';
 import { checkScriptOwes, resolveInputs } from './inputs.ts';
-import { append, checkHandoff, evidence, handoff, handoffs, stamp, writeHandoffs, type Evidence, type VersionMark } from './records.ts';
-import type { ScriptInput, ScriptLaunch, ScriptRequest, ScriptResponse } from './script-run.ts';
+import {
+  append, checkHandoff, evidence, handoff, handoffs, replaceRows, rows, stamp, writeHandoffs,
+  type Evidence, type Handoff, type VersionMark,
+} from './records.ts';
+import type { ScriptHostMessage, ScriptInput, ScriptLaunch, ScriptRequest } from './script-run.ts';
 import { laneHeader } from './snapshot.ts';
-import type { RunOptions, RunParts } from './step.ts';
+import type { RunOptions, RunParts, StepSettings } from './step.ts';
 
 export type ScriptHook = {
   settle(run: Run): Promise<ToolDone | undefined>;
@@ -22,7 +25,7 @@ export type ScriptHook = {
 type Cut = { cause: 'stopped' | 'step.overtime' | 'no_result' | 'station_restart' | 'script_error'; text?: string };
 type SavedResult = Partial<Cut> & { value?: any; mark?: VersionMark };
 type Job = { result: string; left?: true; kill?(): void; gone: PromiseWithResolvers<void>; ended: PromiseWithResolvers<void> };
-type Launched = ScriptLaunch & { id: string; log: string; started: string; pgid?: number; mark?: VersionMark };
+type Launched = ScriptLaunch & { id: string; log: string; started: string; pgid?: number; start?: string; mark?: VersionMark };
 
 const entry = fileURLToPath(new URL('./script-run.ts', import.meta.url));
 const reasons: Partial<Record<Cut['cause'], string>> = {
@@ -47,9 +50,47 @@ function stopJob({ result, kill }: Job, cause: Cut['cause']) {
   kill?.();
 }
 
-function sendResponse(child: ChildProcess, response: ScriptResponse) {
+function sendMessage(child: ChildProcess, message: ScriptHostMessage) {
   if (!child.connected) return;
-  try { child.send(response, () => {}); } catch {}
+  try { child.send(message, () => {}); } catch {}
+}
+
+function upsertStepEvidence(dir: string, stepEvidence: Evidence) {
+  const file = join(dir, 'evidence.jsonl');
+  const all = rows<Evidence>(file);
+  const idx = all.findIndex(row => row.step === stepEvidence.step && row.id === stepEvidence.id);
+  if (idx < 0) {
+    append(file, stepEvidence);
+    return;
+  }
+  const existing = all[idx]!;
+  if (existing.exit !== stepEvidence.exit || existing.passed !== stepEvidence.passed || existing.version !== stepEvidence.version) {
+    all[idx] = stepEvidence;
+    replaceRows(file, all);
+  }
+}
+
+function upsertStepHandoff(
+  dir: string,
+  run: Run,
+  at: VersionMark,
+  input: { status: ScriptEnd['status']; body: string },
+  fields: Record<string, string>,
+) {
+  const file = join(dir, 'handoffs.jsonl');
+  const all = handoffs(dir);
+  const idx = all.findIndex(row => row.step === run.step && row.round === run.round);
+  if (idx < 0) {
+    handoff(dir, run, at, input, fields);
+    return;
+  }
+  const existing = all[idx]!;
+  if (existing.status !== input.status || existing.body !== input.body) {
+    const updated: Handoff = { ...stamp(run, at), at: existing.at, status: input.status, header: fields, body: input.body };
+    all[idx] = updated;
+    replaceRows(file, all);
+  }
+  writeHandoffs(dir);
 }
 
 export function scripts(
@@ -108,8 +149,8 @@ export function scripts(
     child.on('message', (raw: unknown) => {
       const message = raw as ScriptRequest;
       void handleRequest(run, owner, message, signal).then(
-        value => sendResponse(child, { id: message.id, ok: true, value }),
-        error => sendResponse(child, { id: message.id, ok: false, error: error instanceof PfError ? error.detail : errorText(error) }),
+        value => sendMessage(child, { id: message.id, ok: true, value }),
+        error => sendMessage(child, { id: message.id, ok: false, error: error instanceof PfError ? error.detail : errorText(error) }),
       );
     });
   }
@@ -118,7 +159,7 @@ export function scripts(
     before: Run,
     step: string,
     script: string,
-    input: Pick<ScriptInput, 'params' | 'context'>,
+    input: Pick<ScriptInput, 'context'>,
     still: () => void,
     signal?: AbortSignal,
   ) {
@@ -137,9 +178,16 @@ export function scripts(
         still();
         signal?.throwIfAborted();
         if (guard.slots.snapshot().paused) throw new PfError(ERROR_CODES.ErrDaemonConflict, 'Host is paused');
-        const spec = laneHeader(now.lane).steps.find(({ id }) => id === step);
-        const resolved = resolveInputs(now, guard.ledger(runId), dirOf(runId), spec, input.params);
-        const result = prepare({ ...now, step, round: now.round + 1 }, script, { ...input, ...(resolved && { inputs: resolved }), workspace }, at);
+        const header = laneHeader(now.lane);
+        const stepSettings = (now.settings as StepSettings).step?.[step];
+        if (stepSettings?.skip) {
+          throw new PfError(ERROR_CODES.ErrDaemonConflict, `设置里跳过了步骤 ${step}，不派它；按跳过处理，接着往下走`);
+        }
+        const params = { ...header.params, ...stepSettings?.params };
+        const spec = header.steps.find(({ id }) => id === step);
+        const resolved = resolveInputs(now, guard.ledger(runId), dirOf(runId), spec, params);
+        const payload = { ...input, params, ...(resolved && { inputs: resolved }), workspace };
+        const result = prepare({ ...now, step, round: now.round + 1 }, script, payload, at);
         job = { result, gone: Promise.withResolvers(), ended: Promise.withResolvers() };
         jobs.set(runId, job);
       });
@@ -179,6 +227,8 @@ export function scripts(
         }
         if (child.child.pid) {
           launched.pgid = child.child.pid;
+          const procStart = processStart(child.child.pid);
+          if (procStart) launched.start = procStart;
           write(launch, Buffer.from(JSON.stringify(launched)), 0o644);
         }
         attachChannel(child.child, run, owner, ipcAbort.signal);
@@ -186,6 +236,7 @@ export function scripts(
           ipcAbort.abort();
           child.stop();
         };
+        sendMessage(child.child, { op: 'start' });
         const late = setTimeout(stopJob, left, job, 'step.overtime');
         const { code, signal, error } = await child.ended;
         clearTimeout(late);
@@ -223,7 +274,7 @@ export function scripts(
   }
 
   async function settle(run: Run): Promise<ToolDone | undefined> {
-    const { step, round } = run;
+    const { step } = run;
     const dir = dirOf(run.wi);
     const { launch, result } = files(run);
     if (!existsSync(result)) return;
@@ -251,18 +302,13 @@ export function scripts(
     }
     const output = tail.toString().replace(/^\uFFFD+/, '').trimEnd().split('\n').slice(-tailLines).join('\n');
     const end: ScriptEnd = { status, exit: status === 'done' ? 0 : 1, text, fields, log, output };
-    if (!evidence(dir, { step }).some(row => row.id === id)) {
-      append(join(dir, 'evidence.jsonl'), {
-        id, log, cwd: dir, argv: [script], label: step, ...stamp(run, at), started,
-        ended: statSync(result).mtime.toISOString(), exit: end.exit, passed: end.exit === 0, sha256: hash.digest('hex'),
-      } satisfies Evidence);
-    }
-    if (handoffs(dir).some(row => row.step === step && row.round === round)) {
-      writeHandoffs(dir);
-    } else {
-      const body = status === 'fail' && output ? `${text}\n\n日志 ${log} 的最后几行：\n\n${output}` : text;
-      handoff(dir, run, at, { status, body }, fields);
-    }
+    const stepEvidence: Evidence = {
+      id, log, cwd: dir, argv: [script], label: step, ...stamp(run, at), started,
+      ended: statSync(result).mtime.toISOString(), exit: end.exit, passed: end.exit === 0, sha256: hash.digest('hex'),
+    };
+    upsertStepEvidence(dir, stepEvidence);
+    const body = status === 'fail' && output ? `${text}\n\n日志 ${log} 的最后几行：\n\n${output}` : text;
+    upsertStepHandoff(dir, run, at, { status, body }, fields);
     return { kind: 'tool.done', tool: 'script', ...(cause && { cause }), result: end };
   }
 
@@ -270,8 +316,8 @@ export function scripts(
     const { launch, result } = files(run);
     if (!existsSync(result)) claim(result, { cause: 'station_restart' });
     if (existsSync(launch)) {
-      const { pgid }: Launched = JSON.parse(readFileSync(launch, 'utf8'));
-      if (pgid) await stopGroup(pgid);
+      const { pgid, start }: Launched = JSON.parse(readFileSync(launch, 'utf8'));
+      if (pgid && start) await stopGroup(pgid, start);
     }
     return settle(run);
   }

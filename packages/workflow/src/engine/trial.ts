@@ -27,7 +27,12 @@ const session = 'trial';
 export type TrialStop = (kind: 'engine' | 'extra', ...why: string[]) => false;
 export type TrialPasses = (action: () => Promise<unknown>) => Promise<boolean>;
 
-export type TrialSession = Partial<Pick<RunParts, 'stamp' | 'rowVersion' | 'checkFields' | 'checkOwe' | 'judge' | 'stale' | 'where' | 'owed' | 'words'>> & {
+type TrialRunHooks = Pick<
+  RunParts,
+  'stamp' | 'rowVersion' | 'checkFields' | 'checkOwe' | 'judge' | 'stale' | 'where' | 'owed' | 'words'
+>;
+
+export type TrialSession = Partial<TrialRunHooks> & {
   lane?: Record<string, unknown>;
   cwd?: string;
   evidenceExtra?: Record<string, unknown>;

@@ -8,6 +8,7 @@ import { lastRound, type LedgerEntry, type Run, type StepStarted } from '../mode
 import { checkKey, hasFile, oweParts, owesOf } from './check.ts';
 import { commandText } from './done.ts';
 import { evidence, handoffs, passed } from './records.ts';
+import type { StepSettings } from './step.ts';
 
 export function resolveInputs(
   run: Run,
@@ -31,6 +32,11 @@ export function resolveInputs(
       if (value !== undefined && value !== '') resolved[key] = value;
       else if (!parsed.optional) missing.push(`${key}（缺少参数 ${parsed.name}）`);
     } else if (parsed.kind === 'handoff') {
+      const skipped = Boolean((run.settings as StepSettings).step?.[parsed.step]?.skip);
+      if (skipped) {
+        if (!parsed.optional) missing.push(`${key}（步骤 ${parsed.step} 已跳过）`);
+        continue;
+      }
       const round = lastRound(run.wi, ledger, id => id === parsed.step);
       const handed = round > 0 ? allHandoffs.findLast(row => row.step === parsed.step && row.round === round) : undefined;
       const value = handed?.status === 'done' ? handed.header[parsed.field] : undefined;

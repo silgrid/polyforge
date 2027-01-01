@@ -28,16 +28,20 @@ export type ScriptRequestBody =
   | { op: 'records' }
   | { op: 'stamp' };
 export type ScriptRequest = ScriptRequestBody & { id: number };
-export type ScriptResponse =
+export type ScriptHostMessage =
+  | { op: 'start' }
   | { id: number; ok: true; value: unknown }
   | { id: number; ok: false; error: string };
+export type ScriptResponse = Exclude<ScriptHostMessage, { op: 'start' }>;
 
 const { scripts, script, result, input }: ScriptLaunch = JSON.parse(readFileSync(process.argv[2]!, 'utf8'));
 
 let nextReq = 1;
-let finishing = false;
+let concluding = false;
+let written = false;
 let disconnected = false;
 const inflight = new Map<number, { resolve(value: unknown): void; reject(error: Error): void }>();
+const ready = Promise.withResolvers<void>();
 
 function request<T>(payload: ScriptRequestBody): Promise<T> {
   if (!process.send || !process.connected) {
@@ -54,26 +58,37 @@ function request<T>(payload: ScriptRequestBody): Promise<T> {
   });
 }
 
+function onDisconnect() {
+  if (disconnected) return;
+  disconnected = true;
+  for (const wait of inflight.values()) wait.reject(new Error('主机通道已断开'));
+  inflight.clear();
+  if (written) return;
+  process.on('SIGTERM', () => {});
+  try { process.kill(-process.pid, 'SIGTERM'); } catch {}
+  setTimeout(() => {
+    try { process.kill(-process.pid, 'SIGKILL'); } catch {}
+    process.exit(1);
+  }, 200);
+}
+
 if (process.send) {
-  process.on('message', (message: ScriptResponse) => {
-    const wait = inflight.get(message.id);
+  process.on('message', (message: ScriptHostMessage) => {
+    if ('op' in message && message.op === 'start') {
+      ready.resolve();
+      return;
+    }
+    const response = message as ScriptResponse;
+    const wait = inflight.get(response.id);
     if (!wait) return;
-    inflight.delete(message.id);
-    if (message.ok) wait.resolve(message.value);
-    else wait.reject(new Error(message.error));
+    inflight.delete(response.id);
+    if (response.ok) wait.resolve(response.value);
+    else wait.reject(new Error(response.error));
   });
-  process.on('disconnect', () => {
-    disconnected = true;
-    for (const wait of inflight.values()) wait.reject(new Error('主机通道已断开'));
-    inflight.clear();
-    if (finishing) return;
-    process.on('SIGTERM', () => {});
-    try { process.kill(-process.pid, 'SIGTERM'); } catch {}
-    setTimeout(() => {
-      try { process.kill(-process.pid, 'SIGKILL'); } catch {}
-      process.exit(1);
-    }, 200);
-  });
+  process.on('disconnect', onDisconnect);
+  if (!process.connected) onDisconnect();
+} else {
+  ready.resolve();
 }
 
 function writeResult(payload: unknown): void {
@@ -84,24 +99,24 @@ function writeResult(payload: unknown): void {
   finally { rmSync(`${result}.tmp`); }
 }
 
-async function finish(value: any): Promise<never> {
-  if (disconnected) process.exit(1);
-  finishing = true;
+async function conclude(payload: Record<string, unknown>, exitCode: number): Promise<never> {
+  if (disconnected || concluding) return new Promise<never>(() => {});
+  concluding = true;
   let mark: VersionMark | undefined;
   if (process.connected) {
     try { mark = await request<VersionMark>({ op: 'stamp' }); } catch {}
   }
-  if (disconnected) process.exit(1);
-  writeResult(mark ? { value, mark } : { value });
-  process.exit(value?.status === 'done' ? 0 : 1);
+  if (disconnected) return new Promise<never>(() => {});
+  written = true;
+  writeResult(mark ? { ...payload, mark } : payload);
+  process.exit(exitCode);
 }
 
-function failed(error: unknown): never {
-  if (disconnected) process.exit(1);
-  finishing = true;
+function failed(error: unknown): void {
+  if (disconnected) return;
   console.error(error);
-  writeResult({ cause: 'script_error', text: (error as Error)?.message || String(error) });
-  process.exit(1);
+  const text = (error as Error)?.message || String(error);
+  void conclude({ cause: 'script_error', text }, 1);
 }
 
 function run(program: string, args: readonly string[] = [], { cwd = input.dir }: { cwd?: string } = {}): Promise<string> {
@@ -140,7 +155,7 @@ async function record(label: string, argv: readonly string[], opts: RecordOption
     });
   } finally {
     if (fd !== undefined) closeSync(fd);
-    await request<Evidence>({ op: 'record.end', commandId: lease.id, exit });
+    if (!disconnected) await request<Evidence>({ op: 'record.end', commandId: lease.id, exit });
   }
   return { id: lease.id, exit, log: lease.log };
 }
@@ -155,10 +170,14 @@ const own = `${pathToFileURL(scripts).href}/`;
 registerHooks({
   load: (url, context, next) => next(url, url.startsWith(own) && url.endsWith('.ts') ? { ...context, format: 'module-typescript' } : context),
 });
-try {
-  const { default: start } = await import(pathToFileURL(script).href);
-  if (typeof start !== 'function') throw new Error('脚本要用 export default 交出一个函数');
-  await finish(await start({ ...input, inputs: input.inputs ?? {}, run, record, records, log: console.log }));
-} catch (error) {
-  failed(error);
+await ready.promise;
+if (!disconnected) {
+  try {
+    const { default: start } = await import(pathToFileURL(script).href);
+    if (typeof start !== 'function') throw new Error('脚本要用 export default 交出一个函数');
+    const value = await start({ ...input, inputs: input.inputs ?? {}, run, record, records, log: console.log });
+    await conclude({ value }, value?.status === 'done' ? 0 : 1);
+  } catch (error) {
+    failed(error);
+  }
 }

@@ -67,13 +67,23 @@ test('invalid input references are refused on save with their exact line numbers
   await lanes.writeCopy(copyId, { path: 'LANE.md', content: badSyntax });
   assert.match((await lanes.readCopy(copyId)).errors.join('\n'), /第 15 行/);
   await assert.rejects(lanes.saveCopy(copyId), (error: Error) => laneCode('lane-invalid')(error) && /第 15 行/.test(error.message));
+
+  const seqInputs = base['LANE.md']!.replace(
+    '    inputs:\n      missingParam: param:channel\n      missingStep: handoff:write.title\n      missingField: handoff:fetch.title\n      selfRef: handoff:send.message',
+    '    inputs: [a, b]',
+  );
+  await lanes.writeCopy(copyId, { path: 'LANE.md', content: seqInputs });
+  assert.match((await lanes.readCopy(copyId)).errors.join('\n'), /第 14 行/);
+  await assert.rejects(lanes.saveCopy(copyId), (error: Error) => laneCode('lane-invalid')(error) && /第 14 行/.test(error.message));
+
+  const badValueShape = base['LANE.md']!.replace('missingParam: param:channel', 'missingParam: [1, 2]');
+  await lanes.writeCopy(copyId, { path: 'LANE.md', content: badValueShape });
+  assert.match((await lanes.readCopy(copyId)).errors.join('\n'), /第 15 行/);
 });
 
 test('a code-free pipeline passes params, handoffs and files from fetch through write to send, and stops on partial fetch failure', T, async t => {
-  const on = stage(t);
-  const scripts = join(on.dir, 'lane', 'scripts');
-  mkdirSync(scripts, { recursive: true });
-  writeFileSync(join(scripts, 'fetch.ts'), `
+  const { lanes, makeCopy } = await laneHost(t);
+  const fetchCode = `
     import { mkdirSync, writeFileSync } from 'node:fs';
     export default async ({ inputs, record }) => {
       mkdirSync('artifacts', { recursive: true });
@@ -85,8 +95,8 @@ test('a code-free pipeline passes params, handoffs and files from fetch through 
       writeFileSync('artifacts/sources.json', JSON.stringify(sources));
       return { status: 'done', text: '拉到 ' + sources.length + ' 个来源', fields: { count: sources.length } };
     };
-  `);
-  writeFileSync(join(scripts, 'send.ts'), `
+  `;
+  const sendCode = `
     import { readFileSync, writeFileSync } from 'node:fs';
     import { isAbsolute } from 'node:path';
     export default async ({ inputs }) => {
@@ -96,35 +106,51 @@ test('a code-free pipeline passes params, handoffs and files from fetch through 
       writeFileSync('artifacts/sent.json', JSON.stringify(payload));
       return { status: 'done', text: '已发送：' + inputs.title, fields: { message: 'msg-1' } };
     };
-  `);
-  const makeHeader = (sources: string) => freezeHeader({
-    lane: 'digest',
-    params: { sources },
-    done: [{ handoff: 'message' }],
-    steps: [
-      {
-        id: 'fetch',
-        run: 'scripts/fetch.ts',
-        budget: '1m',
-        inputs: { sources: 'param:sources' },
-        owes: [{ file: 'artifacts/sources.json' }, { handoff: 'count' }, { evidence: 'fetch' }],
-      },
-      {
-        id: 'write',
-        run: 'session',
-        brief: 'write.md',
-        inputs: { sourcesFile: 'file:artifacts/sources.json', count: 'handoff:fetch.count', extra: 'param:missing?' },
-        owes: [{ file: 'artifacts/summary.md' }, { handoff: 'title' }],
-      },
-      {
-        id: 'send',
-        run: 'scripts/send.ts',
-        budget: '1m',
-        inputs: { title: 'handoff:write.title', summary: 'file:artifacts/summary.md', count: 'handoff:fetch.count', note: 'handoff:write.note?' },
-        owes: [{ handoff: 'message' }],
-      },
-    ],
-  } as unknown as Parameters<typeof freezeHeader>[0]);
+  `;
+  const laneMd = [
+    '---',
+    'format: 1',
+    'lane: digest',
+    'summary: weekly digest',
+    'params: {sources: "a.example,b.example", extra: ""}',
+    'done: [{handoff: message}]',
+    'steps:',
+    '  - id: fetch',
+    '    run: scripts/fetch.ts',
+    '    budget: 1m',
+    '    inputs: {sources: "param:sources"}',
+    '    owes: [{file: artifacts/sources.json}, {handoff: count}, {evidence: fetch}]',
+    '  - id: bonus',
+    '    run: session',
+    '    brief: check.md',
+    '    owes: [{handoff: note}]',
+    '  - id: write',
+    '    run: session',
+    '    brief: write.md',
+    '    inputs: {sourcesFile: "file:artifacts/sources.json", count: "handoff:fetch.count", extra: "param:extra?"}',
+    '    owes: [{file: artifacts/summary.md}, {handoff: title}]',
+    '  - id: send',
+    '    run: scripts/send.ts',
+    '    budget: 1m',
+    '    inputs: {title: "handoff:write.title", summary: "file:artifacts/summary.md", count: "handoff:fetch.count", note: "handoff:bonus.note?"}',
+    '    owes: [{handoff: message}]',
+    '---',
+    '正文',
+  ].join('\n');
+  const saved = await lanes.saveCopy(await makeCopy({
+    'LANE.md': laneMd,
+    'write.md': 'Write summary.',
+    'check.md': 'Optional bonus.',
+    'scripts/fetch.ts': fetchCode,
+    'scripts/send.ts': sendCode,
+  }));
+
+  const on = stage(t);
+  const scripts = join(on.dir, 'lane', 'scripts');
+  mkdirSync(scripts, { recursive: true });
+  writeFileSync(join(scripts, 'fetch.ts'), fetchCode);
+  writeFileSync(join(scripts, 'send.ts'), sendCode);
+  const makeHeader = (sources: string) => freezeHeader({ ...saved.header, params: { ...saved.header.params, sources } });
 
   const e = engine(on);
   await e.guard.open(id, { project, header: makeHeader('a.example,b.example') } as unknown as LaneSnapshot, {});
@@ -179,6 +205,12 @@ test('a script claiming done without its owed file, handoff field or passing evi
         return { status: 'done', text: 'pretend ok' };
       };
     `, /evidence:suite/],
+    ['failed sh -c without command', [{ evidence: 'suite' }], `
+      export default async ({ record }) => {
+        await record('suite', ['sh', '-c'], { unit: 'u2' });
+        return { status: 'done', text: 'pretend ok' };
+      };
+    `, /evidence:suite.*sh -c/],
   ] as const) {
     const on = stage(t);
     const scripts = join(on.dir, 'lane', 'scripts');
@@ -206,17 +238,25 @@ test('a script claiming done without its owed file, handoff field or passing evi
     import { writeFileSync } from 'node:fs';
     export default () => {
       writeFileSync('artifacts/out.json', '{}');
-      return { status: 'done', text: 'ok' };
+      return { status: 'done', text: 'ok', fields: { ready: 'yes' } };
     };
+  `);
+  writeFileSync(join(scripts, 'after.ts'), `
+    export default ({ inputs }) => ({ status: 'done', text: inputs.ready });
   `);
   const header = freezeHeader({
     lane: 'check',
-    steps: [{ id: 'run', run: 'scripts/run.ts', budget: '1m', owes: [{ file: 'artifacts/out.json' }] }],
+    steps: [
+      { id: 'run', run: 'scripts/run.ts', budget: '1m', owes: [{ file: 'artifacts/out.json' }, { handoff: 'ready' }] },
+      { id: 'after', run: 'scripts/after.ts', budget: '1m', inputs: { ready: 'handoff:run.ready' } },
+    ],
   } as unknown as Parameters<typeof freezeHeader>[0]);
   let e = engine(onRecover);
   await e.guard.open(id, { project, header } as unknown as LaneSnapshot, {});
   await e.dispatch('run');
   await until(() => !e.guard.get(id).tool);
+  assert.equal(rows(onRecover, 'handoffs.jsonl')[0].status, 'done');
+  assert.equal(rows(onRecover, 'evidence.jsonl')[0].exit, 0);
   await e.guard.close();
   await e.die();
 
@@ -224,30 +264,58 @@ test('a script claiming done without its owed file, handoff field or passing evi
   const kept = readFileSync(ledgerFile, 'utf8').trim().split('\n').filter(line => JSON.parse(line).change.kind !== 'tool.done');
   writeFileSync(ledgerFile, `${kept.join('\n')}\n`);
   rmSync(join(onRecover.dir, 'artifacts/out.json'));
-  for (const file of ['handoffs.jsonl', 'evidence.jsonl', 'handoff.md']) rmSync(join(onRecover.dir, file), { force: true });
 
   e = engine(onRecover);
   await e.guard.recover();
   assert.equal(last(e).result.status, 'fail');
   assert.match(last(e).result.text, /artifacts\/out\.json/);
+  assert.equal(rows(onRecover, 'handoffs.jsonl').length, 1);
+  assert.equal(rows(onRecover, 'handoffs.jsonl')[0].status, 'fail');
+  assert.equal(rows(onRecover, 'evidence.jsonl').length, 1);
+  assert.equal(rows(onRecover, 'evidence.jsonl')[0].exit, 1);
+  assert.equal(rows(onRecover, 'evidence.jsonl')[0].passed, false);
+  assert.match(readFileSync(join(onRecover.dir, 'handoff.md'), 'utf8'), /run@1 fail/);
+  await assert.rejects(e.dispatch('after'), /缺少输入.*run/);
   await e.die();
 });
 
 test('reworking a step whose new round fails blocks downstream inputs instead of reusing the earlier round, while version changes do not invalidate handoff inputs', T, async t => {
   let rev = 'v1';
+  const { lanes, makeCopy } = await laneHost(t);
+  const consumeCode = `
+    export default ({ inputs }) => ({ status: 'done', text: inputs.title + '|' + String(inputs.opt) });
+  `;
+  const saved = await lanes.saveCopy(await makeCopy({
+    'LANE.md': [
+      '---',
+      'format: 1',
+      'lane: digest',
+      'summary: rework inputs',
+      'steps:',
+      '  - id: write',
+      '    run: session',
+      '    brief: write.md',
+      '    owes: [{handoff: title}]',
+      '  - id: bonus',
+      '    run: session',
+      '    brief: check.md',
+      '    owes: [{handoff: note}]',
+      '  - id: consume',
+      '    run: scripts/consume.ts',
+      '    budget: 1m',
+      '    inputs: {title: "handoff:write.title", opt: "handoff:bonus.note?"}',
+      '---',
+      '正文',
+    ].join('\n'),
+    'write.md': 'Write.',
+    'check.md': 'Bonus.',
+    'scripts/consume.ts': consumeCode,
+  }));
   const on = stage(t);
   const scripts = join(on.dir, 'lane', 'scripts');
   mkdirSync(scripts, { recursive: true });
-  writeFileSync(join(scripts, 'consume.ts'), `
-    export default ({ inputs }) => ({ status: 'done', text: inputs.title + '|' + String(inputs.opt) });
-  `);
-  const header = freezeHeader({
-    lane: 'rework-inputs',
-    steps: [
-      { id: 'write', run: 'session', brief: 'write.md', owes: [{ handoff: 'title' }] },
-      { id: 'consume', run: 'scripts/consume.ts', budget: '1m', inputs: { title: 'handoff:write.title', opt: 'handoff:write.note?' } },
-    ],
-  } as unknown as Parameters<typeof freezeHeader>[0]);
+  writeFileSync(join(scripts, 'consume.ts'), consumeCode);
+  const header = freezeHeader(saved.header);
   const e = engine(on, { stamp: async (): Promise<VersionMark> => ({ version: `app=${rev}` }) });
   await e.guard.open(id, { project, header } as unknown as LaneSnapshot, {});
 
@@ -320,5 +388,31 @@ test('a woken session step resolves inputs on promotion and refuses promotion wh
   const started = e.guard.ledger(id).at(-1)!.change as any;
   assert.deepEqual(started.inputs, { title: 'Ready Title' });
   assert.match(on.texts.get('s2')!, /这一步的输入：\n- title：Ready Title/);
+  await e.die();
+});
+
+test('a skipped upstream step cannot supply prior handoff inputs to downstream steps', T, async t => {
+  const on = stage(t);
+  const scripts = join(on.dir, 'lane', 'scripts');
+  mkdirSync(scripts, { recursive: true });
+  writeFileSync(join(scripts, 'req.ts'), `export default ({ inputs }) => ({ status: 'done', text: inputs.title });`);
+  writeFileSync(join(scripts, 'opt.ts'), `export default ({ inputs }) => ({ status: 'done', text: String(inputs.title) });`);
+  const header = freezeHeader({
+    lane: 'skip-inputs',
+    steps: [
+      { id: 'write', run: 'session', brief: 'write.md', owes: [{ handoff: 'title' }] },
+      { id: 'req', run: 'scripts/req.ts', budget: '1m', inputs: { title: 'handoff:write.title' } },
+      { id: 'opt', run: 'scripts/opt.ts', budget: '1m', inputs: { title: 'handoff:write.title?' } },
+    ],
+  } as unknown as Parameters<typeof freezeHeader>[0]);
+  const e = engine(on);
+  await e.guard.open(id, { project, header } as unknown as LaneSnapshot, {});
+  await e.dispatch('write');
+  await e.handoff('write', 'done', '---\ntitle: Old Title\n---\nDone.');
+  await e.guard.settings(id, run => ({ settings: { ...run.settings, step: { write: { skip: true } } }, result: undefined }));
+  await assert.rejects(e.dispatch('req'), /缺少输入.*write/);
+  await e.dispatch('opt');
+  await until(() => !e.guard.get(id).tool);
+  assert.equal(last(e).result.text, 'undefined');
   await e.die();
 });

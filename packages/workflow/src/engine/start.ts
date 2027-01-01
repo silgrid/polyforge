@@ -334,7 +334,7 @@ export function steps(options: RunOptions, parts: RunParts, cmds: Pick<Commands,
     const path = spec && scriptOf(spec);
     if (path) {
       if (explicit) throw new PfError(ERROR_CODES.ErrDaemonBadInput, `${step} 是脚本，不用模型`);
-      return script.start(run, step, path, { params: paramsOf(run, step), context }, still, signal);
+      return script.start(run, step, path, { context }, still, signal);
     }
     if (awake) {
       if (!explicit) return promote(runId, step, awake.session, awake.model, context, p, still, signal);

@@ -4,6 +4,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
+import { processStart } from '@polyforge/kernel';
 import { freezeHeader, Slots, type LaneSnapshot, type VersionMark } from '@polyforge/workflow/host';
 import { engine, id, owner, project, stage, type World } from './engine-world.ts';
 import { until } from './stand-ins.ts';
@@ -288,17 +289,154 @@ test('recovery stops a lingering script process group recorded in launch metadat
   });
 
   mkdirSync(join(on.dir, 'scripts'), { recursive: true });
+  const rogueStart = processStart(rogue.pid!);
+  assert.ok(rogueStart);
   writeFileSync(join(on.dir, 'scripts', 'verify@1.json'), JSON.stringify({
-    id: '1', log: 'artifacts/runs/1.log', started: new Date().toISOString(), pgid: rogue.pid,
+    id: '1', log: 'artifacts/runs/1.log', started: new Date().toISOString(), pgid: rogue.pid, start: `${rogueStart}-wrong`,
     scripts: join(on.dir, 'lane', 'scripts'), script: join(on.dir, 'lane', 'scripts', 'verify.ts'),
     result: join(on.dir, 'scripts', 'verify@1.result.json'), input: { params: {}, dir: on.dir, workspace: on.root },
   }));
   await e.guard.close();
   await e.die();
 
+  const wrong = engine(on);
+  await wrong.guard.recover();
+  assert.ok(alive(rogue.pid!) && alive(childPid));
+  await wrong.die();
+
+  const ledgerFile = join(on.dir, 'ledger.jsonl');
+  const kept = readFileSync(ledgerFile, 'utf8').trim().split('\n').filter(line => JSON.parse(line).change.kind !== 'tool.done');
+  writeFileSync(ledgerFile, `${kept.join('\n')}\n`);
+  rmSync(join(on.dir, 'scripts', 'verify@1.result.json'), { force: true });
+  writeFileSync(join(on.dir, 'scripts', 'verify@1.json'), JSON.stringify({
+    id: '1', log: 'artifacts/runs/1.log', started: new Date().toISOString(), pgid: rogue.pid, start: rogueStart,
+    scripts: join(on.dir, 'lane', 'scripts'), script: join(on.dir, 'lane', 'scripts', 'verify.ts'),
+    result: join(on.dir, 'scripts', 'verify@1.result.json'), input: { params: {}, dir: on.dir, workspace: on.root },
+  }));
+
   const next = engine(on);
   await next.guard.recover();
   await gone([rogue.pid!, childPid]);
   assert.equal(next.guard.get(id).awaiting, 'butler');
   await next.die();
+});
+
+test('a script does not run user code before host start signal and cleans up SIGTERM-ignoring children on disconnect', T, async t => {
+  const on = place(t, `
+    import { writeFileSync } from 'node:fs';
+    import { join } from 'node:path';
+    export default ({ dir }) => {
+      writeFileSync(join(dir, 'artifacts', 'ran-early'), 'yes');
+      return { status: 'done', text: 'early' };
+    };
+  `);
+  const launch = join(on.dir, 'early-launch.json');
+  writeFileSync(launch, JSON.stringify({
+    scripts: join(on.dir, 'lane', 'scripts'),
+    script: join(on.dir, 'lane', 'scripts', 'verify.ts'),
+    result: join(on.dir, 'early-result.json'),
+    input: { params: {}, dir: on.dir, workspace: on.root },
+  }));
+  const entry = new URL('../src/engine/script-run.ts', import.meta.url).pathname;
+  const child = spawn(process.execPath, [entry, launch], { cwd: on.dir, detached: true, stdio: ['ignore', 'ignore', 'ignore', 'ipc'] });
+  t.after(() => { try { process.kill(-child.pid!, 'SIGKILL'); } catch {} });
+  await new Promise(resolve => setTimeout(resolve, 150));
+  assert.equal(existsSync(join(on.dir, 'artifacts', 'ran-early')), false);
+  const exited = new Promise<void>(resolve => child.once('exit', () => resolve()));
+  child.disconnect();
+  await exited;
+  assert.equal(existsSync(join(on.dir, 'artifacts', 'ran-early')), false);
+
+  const onStubborn = place(t, `
+    import { spawn } from 'node:child_process';
+    import { writeFileSync } from 'node:fs';
+    import { join } from 'node:path';
+    export default async ({ dir, record }) => {
+      const stubborn = spawn(process.execPath, ['-e', 'process.on("SIGTERM", () => {}); setInterval(() => {}, 1000);'], { stdio: 'ignore' });
+      writeFileSync(join(dir, 'artifacts', 'stubborn-pid'), String(stubborn.pid));
+      await record('suite', [process.execPath, '-e', 'setInterval(() => {}, 1000)'], { unit: 'u' });
+      return { status: 'done', text: 'never' };
+    };
+  `);
+  const launch2 = join(onStubborn.dir, 'stubborn-launch.json');
+  const log2 = join(onStubborn.dir, 'artifacts', 'runs', '1.log');
+  mkdirSync(join(onStubborn.dir, 'artifacts', 'runs'), { recursive: true });
+  writeFileSync(log2, '');
+  writeFileSync(launch2, JSON.stringify({
+    scripts: join(onStubborn.dir, 'lane', 'scripts'),
+    script: join(onStubborn.dir, 'lane', 'scripts', 'verify.ts'),
+    result: join(onStubborn.dir, 'stubborn-result.json'),
+    input: { params: {}, dir: onStubborn.dir, workspace: onStubborn.root },
+  }));
+  const child2 = spawn(process.execPath, [entry, launch2], { cwd: onStubborn.dir, detached: true, stdio: ['ignore', 'ignore', 'ignore', 'ipc'] });
+  t.after(() => { try { process.kill(-child2.pid!, 'SIGKILL'); } catch {} });
+  let began = false;
+  child2.on('message', (msg: any) => {
+    if (msg.op === 'record.begin') {
+      began = true;
+      child2.send({ id: msg.id, ok: true, value: { id: '1', log: 'artifacts/runs/1.log', cwd: onStubborn.dir, path: log2 } });
+    }
+  });
+  child2.send({ op: 'start' });
+  const stubbornPid = await until(() => {
+    const f = join(onStubborn.dir, 'artifacts', 'stubborn-pid');
+    return began && existsSync(f) ? Number(readFileSync(f, 'utf8')) : undefined;
+  });
+  assert.ok(alive(stubbornPid));
+  const exited2 = new Promise<void>(resolve => child2.once('exit', () => resolve()));
+  child2.disconnect();
+  await exited2;
+  await gone([child2.pid!, stubbornPid]);
+});
+
+test('a throwing script stamps the end version after changing code instead of falling back to the start version', T, async t => {
+  const on = place(t, `
+    import { writeFileSync } from 'node:fs';
+    import { join } from 'node:path';
+    export default ({ dir }) => {
+      writeFileSync(join(dir, 'artifacts', 'bump'), 'now');
+      throw new Error('after change');
+    };
+  `, { owes: [{ evidence: 'verify' }], done: [{ evidence: 'verify' }] });
+  const e = engine(on, {
+    stamp: async () => mark(existsSync(join(on.dir, 'artifacts', 'bump')) ? 'v2' : 'v1'),
+  });
+  await e.guard.open(id, on.lane, {});
+  await e.dispatch('verify');
+  await until(() => !e.guard.get(id).tool);
+  assert.equal(rows(on, 'handoffs.jsonl')[0].version, 'app=v2');
+  assert.equal(rows(on, 'evidence.jsonl')[0].version, 'app=v2');
+  await e.die();
+});
+
+test('a script reads the latest step parameters updated concurrently before it enters the ledger', T, async t => {
+  const on = stage(t);
+  const scripts = join(on.dir, 'lane', 'scripts');
+  mkdirSync(scripts, { recursive: true });
+  writeFileSync(join(scripts, 'verify.ts'), `
+    export default ({ params, inputs }) => ({ status: 'done', text: params.target + '|' + inputs.target });
+  `);
+  const header = freezeHeader({
+    lane: 'params-live',
+    params: { target: 'old' },
+    steps: [{ id: 'verify', run: 'scripts/verify.ts', budget: '1m', inputs: { target: 'param:target' } }],
+  } as unknown as Parameters<typeof freezeHeader>[0]);
+  const reached = Promise.withResolvers<void>();
+  const go = Promise.withResolvers<void>();
+  const e = engine(on, {
+    program: async () => {
+      reached.resolve();
+      await go.promise;
+      return { workspace: on.root, env: {} };
+    },
+  });
+  await e.guard.open(id, { project, header } as unknown as LaneSnapshot, {});
+  const starting = e.dispatch('verify');
+  await reached.promise;
+  await e.guard.settings(id, run => ({ settings: { ...run.settings, step: { verify: { params: { target: 'new' } } } }, result: undefined }));
+  go.resolve();
+  await starting;
+  await until(() => !e.guard.get(id).tool);
+  assert.equal(rows(on, 'handoffs.jsonl')[0].body, 'new|new');
+  await e.die();
 });
