@@ -1,6 +1,6 @@
 import { PfError } from '@polyforge/kernel';
 import { ERROR_CODES } from '@polyforge/contract/host';
-import { checkDone as check, factsOf, handoffs, laneItems, oweKey, ownerReply, passed, settle, short, type Facts, type Item, type RunParts } from '@polyforge/workflow/host';
+import { checkDone as check, factsOf, handoffs, laneItems, oweKey, ownerReply, passed, settle, short, type Evidence, type Facts, type Item, type RunParts } from '@polyforge/workflow/host';
 import { ticketWords } from '../butler/words.ts';
 import { capsuleDir, type Run } from '../guard/index.ts';
 import { owesOf, planFor } from './check.ts';
@@ -8,6 +8,11 @@ import { frozenLane, heads } from './snapshot.ts';
 import type { ToolOptions } from './index.ts';
 
 export { running } from '@polyforge/workflow/host';
+
+export function repoLabel(run: Run, row: Pick<Evidence, 'repo' | 'cwd'>): string | undefined {
+  const repo = row.repo ?? (frozenLane(run.lane).repos ?? []).find(({ dir }) => row.cwd === dir || row.cwd.startsWith(dir + '/'))?.name;
+  return repo ? `仓 ${repo}` : undefined;
+}
 
 function proof({ dir, rows }: Facts, name: string, commits: string[], what: string): Item {
   const proofs = [...rows.filter(passed), ...handoffs(dir).filter(h => h.status === 'done')];
@@ -42,7 +47,7 @@ export function ticketOwes(options: ToolOptions): NonNullable<RunParts['owed']> 
 }
 
 export function checkDone(options: ToolOptions, input: Parameters<typeof check>[2]) {
-  return check(options, { dir: wi => capsuleDir(options.root, wi), words: ticketWords, heads, plan: planFor, owed: ticketOwes(options) }, input);
+  return check(options, { dir: wi => capsuleDir(options.root, wi), words: ticketWords, heads, plan: planFor, where: repoLabel, owed: ticketOwes(options) }, input);
 }
 
 export async function checkMerge(options: ToolOptions, run: Run, { step, repos, perOwner }: { step: string; repos: string[]; perOwner?: string }) {
@@ -52,6 +57,6 @@ export async function checkMerge(options: ToolOptions, run: Run, { step, repos, 
   const { steps, done = [] } = frozenLane(run.lane).header;
   const before = steps.slice(0, steps.findIndex(s => s.id === step));
   const keys = done.map(oweKey).filter(key => before.some(s => owesOf(s).includes(key)));
-  const items = [...await laneItems({ plan: planFor }, facts, keys, before), ...repos.map(name => proof(facts, name, [facts.current[name]!.head], '要合入的提交'))];
+  const items = [...await laneItems({ plan: planFor, where: repoLabel }, facts, keys, before), ...repos.map(name => proof(facts, name, [facts.current[name]!.head], '要合入的提交'))];
   return settle(items, perOwner).waived;
 }

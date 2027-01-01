@@ -1,3 +1,4 @@
+import { ownerPausedWhy } from '@polyforge/contract';
 import type { Words } from '@polyforge/workflow/host';
 
 export const ticketWords: Words = {
@@ -7,5 +8,7 @@ export const ticketWords: Words = {
   removed: '工单行已撤下',
   question: '停下要带上问题（question）：写明要用户答什么',
   note: '启动智能体附言',
+  paused: ownerPausedWhy,
+  beforeTurn: '还没轮到你时：可以读、跑检查、回信、建自己的检出目录、写自己的 `artifacts/` 记录；不改被审的代码，不提交。',
   notReply: id => `不能放行：${id} 不是用户对这张工单的正式答复`,
 };

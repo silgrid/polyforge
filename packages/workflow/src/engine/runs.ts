@@ -241,7 +241,7 @@ export function workflowRuns(options: WorkflowRunsOptions) {
     if (!runOpen(run)) throw refused(`${runId} 已经结束`);
     if (!run.held) {
       await guard.pause(runId, async () =>
-        decideStopped(await life.stop({ wi: runId }), { action: 'park', held: true, why: '用户暂停' }));
+        decideStopped(await life.stop({ wi: runId }), { action: 'park', held: true, why: words.paused }));
     }
     await rows.get(runId)?.rest();
     return view(guard.get(runId));
