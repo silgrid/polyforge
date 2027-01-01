@@ -533,6 +533,8 @@ test('installed group folds persistently, stays searchable while folded, and kee
   await expect(group(page, '自定义')).toContainText('暂无自定义工作流，点右上角「新建工作流」创建。');
   await expect(detail(page).getByRole('heading', { name: 'develop' })).toBeVisible();
   const fold = group(page, '已安装').getByRole('button', { name: /^已安装/ });
+  const folded = page.waitForResponse(response => new URL(response.url()).pathname === '/api/client-state'
+    && response.request().method() === 'PATCH');
   await fold.click();
   await expect(fold).toHaveAttribute('aria-expanded', 'false');
   await expect(fold).toContainText('1');
@@ -545,6 +547,7 @@ test('installed group folds persistently, stays searchable while folded, and kee
   await search.fill('');
   await expect(fold).toHaveAttribute('aria-expanded', 'false');
 
+  await folded;
   await page.reload();
   await expect(fold).toHaveAttribute('aria-expanded', 'false');
   await expect(detail(page).getByRole('heading', { name: 'develop' })).toBeVisible();
