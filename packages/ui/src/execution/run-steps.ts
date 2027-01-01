@@ -1,5 +1,5 @@
 import { ownerPausedWhy, type RunMembers } from '@polyforge/contract';
-import { project, type Decision, type LedgerEntry, type Run } from '@polyforge/execution/model';
+import { project, stepEndOutcome, type Decision, type LedgerEntry, type Run, type StepEnded, type ToolDone } from '@polyforge/execution/model';
 import { queues } from './step-tool.ts';
 
 export type RunStepsHeader = { max_rework?: number; steps: readonly { id: string; run: string; budget?: string; metric?: string }[] };
@@ -9,7 +9,7 @@ export type RunStepsInput = {
   quota?: RunMembers['quota'];
   readAt?: number;
 };
-export type RunStepState = 'pending' | 'running' | 'done' | 'skipped' | 'stopped';
+export type RunStepState = 'pending' | 'running' | 'done' | 'failed' | 'skipped' | 'stopped' | 'interrupted';
 export type RunStepSession = { session: string; at: string; round: number; turn: number; model?: string };
 export type RunDecisionView = {
   seq: number; at: string; action: Decision['action']; target?: string; why: string;
@@ -36,7 +36,7 @@ type Attempt = {
   turn: number;
   open: boolean;
   endedMs?: number;
-  stopped?: boolean;
+  outcome?: 'failed' | 'stopped' | 'interrupted';
   queued?: boolean;
   model?: string;
   heldMs?: number;
@@ -56,15 +56,17 @@ export function budgetToMs(budget: string | undefined): number | undefined {
   if (!at || at !== value.length) return;
   return total;
 }
-const abnormal = (change: LedgerEntry['change']) =>
-  change.kind === 'step.ended' || change.kind === 'step.overtime'
-  || ((change.kind === 'step.handed_off' || change.kind === 'tool.done') && Boolean(change.cause));
+function endedOutcome(change: StepEnded | ToolDone): 'failed' | 'stopped' | 'interrupted' | undefined {
+  const outcome = stepEndOutcome(change);
+  if (outcome === 'done') return undefined;
+  return outcome === 'timeout' ? 'failed' : outcome;
+}
 
 export const stateText: Record<RunStepState, string> = {
-  pending: '未开始', running: '运行中', done: '完成', skipped: '已跳过', stopped: '已中断',
+  pending: '未开始', running: '运行中', done: '已完成', failed: '失败', skipped: '已跳过', stopped: '已停止', interrupted: '已中断',
 };
 export const stateIcon = (state: RunStepState, waiting = false): string =>
-  waiting ? '!' : { pending: '', running: '', done: '✓', skipped: '–', stopped: '✕' }[state];
+  waiting ? '!' : { pending: '', running: '', done: '✓', failed: '✕', skipped: '–', stopped: '✕', interrupted: '✕' }[state];
 
 export const stepWord = ({ word, state, round, startedAt }: RunStepView) => word ?? (state === 'pending' && !startedAt && round > 1 ? `等第 ${round} 轮` : undefined);
 
@@ -106,7 +108,13 @@ export function runSteps({ header, ledger, now, skip = [], woken = {}, quota = {
     } else if (change.kind === 'step.ended' || change.kind === 'step.handed_off'
       || change.kind === 'step.overtime' || change.kind === 'tool.done') {
       const attempt = stateOf(open ?? run.step).attempt;
-      if (attempt?.open) { attempt.open = false; attempt.endedMs = ms; attempt.stopped = abnormal(change); attempt.queued = change.kind === 'tool.done' && queues(change); if ('heldMs' in change) attempt.heldMs = change.heldMs; }
+      if (attempt?.open) {
+        attempt.open = false;
+        attempt.endedMs = ms;
+        attempt.outcome = endedOutcome(change);
+        attempt.queued = change.kind === 'tool.done' && queues(change);
+        if ('heldMs' in change) attempt.heldMs = change.heldMs;
+      }
       open = undefined;
     } else if (change.kind === 'decision') {
       const from = previous?.step || undefined, to = run.step || undefined;
@@ -136,7 +144,7 @@ export function runSteps({ header, ledger, now, skip = [], woken = {}, quota = {
     const laterStarted = header.steps.slice(index + 1).some(other => started.has(other.id));
     const record = attempt?.open ? undefined : woken[step.id], live = run?.status === 'active' && Boolean(record?.live);
     const shown = live || !attempt ? record : undefined;
-    const status: RunStepState = live ? 'running' : attempt ? (attempt.open ? 'running' : attempt.stopped ? 'stopped' : attempt.queued ? 'pending' : 'done')
+    const status: RunStepState = live ? 'running' : attempt ? (attempt.open ? 'running' : attempt.outcome ?? (attempt.queued ? 'pending' : 'done'))
       : skipSet.has(step.id) || laterStarted ? 'skipped' : 'pending';
     const held = quota[step.id], quotaUntil = held?.until;
     const word = quotaUntil ? '等额度' : run?.status !== 'active' ? undefined

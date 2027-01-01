@@ -119,7 +119,7 @@ export async function expectInUse(auth: Locator, name?: string) {
 
 export async function expectOneGateway(auth: Locator) {
   const page = auth.page();
-  const only = auth.getByText('API 网关只支持一个，要换就改现有的，或先删掉它。', { exact: true });
+  const only = auth.getByText('API 网关只支持一个，要换请修改现有的，或先删除它。', { exact: true });
   const add = auth.getByRole('button', { name: '添加连接', exact: true });
   await expect(only).toBeVisible({ timeout: 20_000 });
   await expect(add).toHaveCount(0);

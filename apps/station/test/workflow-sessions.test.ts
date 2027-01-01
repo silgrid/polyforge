@@ -281,7 +281,7 @@ test('workflow lane routes open and save copies, reconcile before ensure, block 
   assert.equal((await f.post(`/api/agent/${ensured.sessionId}`, { type: 'prompt', message: 'hold' }, { cookie: f.cookie })).status, 200);
   for (let i = 0; i < 40 && !f.control.release; i++) await delay(10);
   assert.ok(f.control.release);
-  const conflict = async (response: Response) => assert.deepEqual([response.status, (await jsonOf(response)).code], [409, 'lane-conflict']);
+  const conflict = async (response: Response) => assert.deepEqual([response.status, (await jsonOf(response)).code], [409, 'lane-running']);
   await conflict(await putCopy(opened.id, { path: 'do.md', content: 'busy' }));
   await conflict(await f.post(`/api/lanes/copies/${opened.id}/save`, {}, { cookie: f.cookie }));
   await conflict(await f.post('/api/lanes/versions/start', { name: 'lane-b', version: saved.versionLabel }, { cookie: f.cookie }));

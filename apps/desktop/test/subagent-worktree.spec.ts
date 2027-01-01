@@ -5,7 +5,7 @@ import { signIn } from './page-fixture.ts';
 import { runningList } from './running-popover.ts';
 
 const key = (n: number) => `00000000-0000-4000-8000-${String(700 + n).padStart(12, '0')}`;
-const agentDrawer = (page: Page) => page.getByRole('dialog', { name: '子 agent 详情' });
+const agentDrawer = (page: Page) => page.getByRole('dialog', { name: '子代理详情' });
 const emit = (request: APIRequestContext, event: object) => request.post('/__fixture/emit', { data: { id: 'seed-pi', event } });
 
 const agentId = '7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d';
@@ -43,7 +43,7 @@ test('the drawer of an isolated sub-agent shows its worktree; once it ended and 
   await (await runningList(page)).getByRole('button').click();
   const drawer = agentDrawer(page);
   const panel = drawer.getByRole('region', { name: '隔离 worktree' });
-  await expect(panel.locator('dd')).toHaveText([branch, path, '子 agent 正在其中工作', '无改动']);
+  await expect(panel.locator('dd')).toHaveText([branch, path, '子代理正在其中工作', '无改动']);
   await expect(panel.getByRole('button', { name: '移除 worktree' })).toHaveCount(0);
 
   await seed(request, { task: { ...task, status: 'completed', steerable: undefined, worktree: { path, branch, state: 'kept' } },
@@ -116,7 +116,7 @@ test('deleting a session lists its kept worktrees and removes them only when ask
   await expect(list.getByRole('listitem')).toHaveText([`${branch}${path}`, `${second.branch}${second.path}`]);
   const removeToo = confirm.getByRole('checkbox', { name: '同时移除这 2 个子代理工作树' });
   await expect(removeToo).not.toBeChecked();
-  await expect(confirm).toContainText('移除时，没提交的改动一起删，有提交的分支留着。');
+  await expect(confirm).toContainText('移除时，未提交的改动会一并删除，有提交的分支会保留。');
   await confirm.getByRole('button', { name: '取消', exact: true }).click();
 
   const refusal = 'git could not remove the worktree: locked';

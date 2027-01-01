@@ -23,12 +23,18 @@ export function sessionLabel(session: Session | undefined, fallback: string): st
   return session.title ?? session.firstMessage ?? session.agent?.name ?? fallback;
 }
 
+function placedLabel(session: Session | undefined, context: SessionProjectContext, fallback: string): string {
+  if (session?.dispatch !== 'step') return sessionLabel(session, fallback);
+  const place = context.stepOf?.(session.id);
+  return place?.run && place.step ? `${place.run} · ${place.step}` : '工作流步骤';
+}
+
 export function sessionSummary(
   session: Session | undefined,
   context: SessionProjectContext,
 ): { title?: string; harness: Harness; project?: string } | undefined {
   if (!session) return undefined;
-  const title = sessionLabel(session, '');
+  const title = placedLabel(session, context, '');
   const project = sessionProject(session, context);
   return {
     ...(title && { title }),
@@ -37,24 +43,24 @@ export function sessionSummary(
   };
 }
 
-function parentRef(starter: string, store: DashboardSessionSource['store'], chains: SessionChains): StartedBy {
+function parentRef(starter: string, source: DashboardSessionSource, chains: SessionChains): StartedBy {
   const parentId = chains.tailOf(starter);
-  const title = sessionLabel(store.sessions.get(parentId), '新会话');
+  const title = placedLabel(source.store.sessions.get(parentId), source, '新会话');
   return { kind: 'session', session: parentId, title };
 }
 
-function resolveStartedBy(chain: SessionChain, store: DashboardSessionSource['store'], chains: SessionChains): StartedBy {
+function resolveStartedBy(chain: SessionChain, source: DashboardSessionSource, chains: SessionChains): StartedBy {
   if (chain.head) {
     if (chain.head.event) return { kind: 'event', listener: chain.head.event };
     if (chain.head.timer) return { kind: 'timer', timer: chain.head.timer };
-    if (chain.head.startedBy) return parentRef(chain.head.startedBy, store, chains);
+    if (chain.head.startedBy) return parentRef(chain.head.startedBy, source, chains);
     return { kind: 'user' };
   }
   const firstTurn = chain.turns[0];
   if (firstTurn?.openedBy === 'event') return { kind: 'event', ...(firstTurn.event ? { listener: firstTurn.event } : {}) };
   if (firstTurn?.openedBy === 'timer') return { kind: 'timer', ...(firstTurn.timer ? { timer: firstTurn.timer } : {}) };
   const starter = chain.turns.find(turn => turn.startedBy)?.startedBy;
-  return starter ? parentRef(starter, store, chains) : { kind: 'user' };
+  return starter ? parentRef(starter, source, chains) : { kind: 'user' };
 }
 
 export function resolveAgent(
@@ -115,7 +121,7 @@ export function buildAgentRun(chain: SessionChain, source: DashboardSessionSourc
     ...(model ? { model } : {}),
     ...(project ? { project } : {}),
     ...(workspace ? { workspace } : {}),
-    by: resolveStartedBy(chain, source.store, chains),
+    by: resolveStartedBy(chain, source, chains),
     at,
     last,
     ...(worked !== undefined ? { worked } : {}),

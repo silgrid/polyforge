@@ -7,7 +7,7 @@ export type Words = {
 export const runWords: Words = {
   idle: '你这一轮已经结束，运行没有新进展',
   stuck: '叫醒过一次，仍没有进展，已停下等答复。说一声怎么做，它就接着跑。',
-  noModel: '本机没有可用的模型',
+  noModel: '此主机没有可用的模型',
   removed: '这次运行已经结束',
   question: '停下来要带上问题（question）：写明要答什么',
   note: '启动智能体附言',

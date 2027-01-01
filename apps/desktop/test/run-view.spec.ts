@@ -300,7 +300,7 @@ test('步骤浮框: 它派出去的子 agent 要你确认时，在只读的浮�
   await connect(page);
   expect((await page.request.post('/__fixture/dialog', { data: { id: 'by-step', dialog: { id: 'lint', method: 'confirm', title: '运行这条命令？', message: 'npm run lint' } } })).ok()).toBe(true);
   await (await openWorkItem(page)).getByRole('button', { name: /正在运行的步骤/ }).click();
-  const popover = page.locator('.run-step-popover:visible'), asked = popover.locator('.session-dialog').filter({ hasText: '子 agent「核对两处说法」' });
+  const popover = page.locator('.run-step-popover:visible'), asked = popover.locator('.session-dialog').filter({ hasText: '子代理「核对两处说法」' });
   await expect(asked).toContainText('npm run lint', { timeout: 15_000 });
   await expect(popover.locator('textarea')).toHaveCount(0);
   const answered = page.waitForRequest(request => request.method() === 'POST' && request.url().includes('by-step'));
@@ -394,7 +394,7 @@ async function preserved(detail: Locator, page: Page) {
   await expect(selected).toContainText('第 1 轮');
   await expect(detail).not.toContainText('执行人');
   await expect(detail.getByRole('button', { name: '打开运行工单' })).toBeVisible();
-  await selected.getByRole('button', { name: '看会话', exact: true }).click();
+  await selected.getByRole('button', { name: '查看会话', exact: true }).click();
   const popover = page.locator('.run-step-popover:visible');
   await expect(popover).toBeVisible();
   await expect(popover.getByRole('region', { name: '步骤记录', exact: true })).toContainText('正在写 syncFactory 的测试。');
@@ -471,11 +471,11 @@ test('接手中的卡片: 依次显示正在开跑和排队中，开跑后换成
   const card = pane(page).getByRole('button', { name: /polyforge#477/ });
   const refresh = pane(page).getByRole('button', { name: /^刷新/ });
   await expect(card).toHaveCount(1);
-  await expect(queueCard(page, 'polyforge#477')).toContainText('正在开跑');
+  await expect(queueCard(page, 'polyforge#477')).toContainText('正在启动');
   await page.screenshot({ path: test.info().outputPath('desktop-taking-cards.png') });
   await card.click();
   let detail = flyout(page);
-  await expect(detail.getByText('正在开跑', { exact: true })).toBeVisible();
+  await expect(detail.getByText('正在启动', { exact: true })).toBeVisible();
   await expect(detail.getByRole('alert')).toHaveCount(0);
   await expect(detail.getByRole('button', { name: '打开工单' })).toBeVisible();
   await page.screenshot({ path: test.info().outputPath('desktop-taking-flyout.png') });
@@ -487,10 +487,10 @@ test('接手中的卡片: 依次显示正在开跑和排队中，开跑后换成
   cards = submitted('waiting');
   await refresh.click();
   await expect(card).toHaveCount(1);
-  await expect(queueCard(page, 'polyforge#477')).toContainText('等空位');
+  await expect(queueCard(page, 'polyforge#477')).toContainText('排队中');
   await card.click();
   detail = flyout(page);
-  await expect(detail.getByText('排队中，等空位', { exact: true })).toBeVisible();
+  await expect(detail.getByRole('status')).toHaveText('排队中');
   await expect(detail.getByRole('button', { name: '打开工单' })).toBeVisible();
   await page.screenshot({ path: test.info().outputPath('desktop-waiting-flyout.png') });
   await detail.getByRole('button', { name: '关闭运行详情' }).click();
@@ -501,8 +501,8 @@ test('接手中的卡片: 依次显示正在开跑和排队中，开跑后换成
   await expect(card).toHaveCount(1);
   await expect(card).toContainText('运行中');
   await expect(card).toContainText('审查');
-  await expect(card).not.toContainText('正在开跑');
-  await expect(card).not.toContainText('排队中，等空位');
+  await expect(card).not.toContainText('正在启动');
+  await expect(card).not.toContainText('排队中');
   await expect(pane(page).getByRole('button', { name: /polyforge#477/ })).toHaveCount(1);
 });
 
@@ -791,7 +791,7 @@ test('返工后跑过的步骤写着等第 2 轮，仍能打开它上一次的�
   const selected = detail.getByRole('region', { name: '选中步骤' });
   await expect(selected).toContainText('等第 2 轮');
   await expect(steps.getByRole('tab', { name: /^审查/ })).toHaveAccessibleName('审查 未开始');
-  await selected.getByRole('button', { name: '看会话', exact: true }).click();
+  await selected.getByRole('button', { name: '查看会话', exact: true }).click();
   const popover = page.locator('.run-step-popover:visible');
   await expect(popover).toBeVisible();
   await expect(popover.getByRole('region', { name: '步骤记录', exact: true })).toContainText('正在写 syncFactory 的测试。');
@@ -863,7 +863,7 @@ test('票管家会话: 左边是 AI，右边每条输入写明是谁；系统的
   await expect(butler.getByText(/系统通知|派发说明/)).toHaveCount(0);
 
   await expect(butler).not.toContainText('"kind"');
-  await event.getByRole('button', { name: '看原文' }).click();
+  await event.getByRole('button', { name: '查看原文' }).click();
   await expect(event.locator('pre')).toHaveText(handed);
   await event.getByRole('button', { name: '复制', exact: true }).click();
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(handed);
@@ -988,7 +988,7 @@ test('步骤浮框: 三个入口位置相同、和运行详情同宽且至少 32
   await page.keyboard.press('Escape');
   await expect(popover).toBeHidden();
   await expect(runningRow).toBeFocused();
-  const openSession = detail.getByRole('button', { name: '看会话', exact: true });
+  const openSession = detail.getByRole('button', { name: '查看会话', exact: true });
   await openSession.click();
   popover = page.locator('.run-step-popover:visible');
   await expect(popover).toBeVisible();
@@ -1084,7 +1084,7 @@ test('面板的步骤浮框: 点一步弹出它的会话和模型设置，没有
   await expect(panelSteps(page).getByRole('button')).toHaveCount(5);
   const review = stepCell(page, '审查'), build = stepCell(page, '构建');
   await expect(review).toHaveAccessibleName('审查，运行中，看这一步的会话');
-  await expect(build).toHaveAccessibleName('构建，完成，退回 1 次，看这一步的会话');
+  await expect(build).toHaveAccessibleName('构建，已完成，退回 1 次，看这一步的会话');
   await expect(build.locator('small')).toHaveText('10 分钟');
   await expect(stepCell(page, '发布 PR')).toHaveAccessibleName('发布 PR，已跳过，看这一步的会话');
   await expect(stepCell(page, '发布 PR').locator('small')).toHaveText('跳过');
@@ -1173,7 +1173,7 @@ test('面板的步骤浮框: 能换看第几轮、改下次的模型、给没开
   await expect(box).toContainText('不用模型，由程序执行');
   await expect(box).toContainText('PR 已建好。');
   await box.getByRole('button', { name: /^下一轮/ }).click();
-  await expect(box.getByRole('dialog', { name: '下一轮怎么跑' }).getByRole('switch', { name: '跳过 发布 PR' })).toBeVisible();
+  await expect(box.getByRole('dialog', { name: '下一轮设置' }).getByRole('switch', { name: '跳过 发布 PR' })).toBeVisible();
   await expect(box.locator('.pf-settings-candidates')).toHaveCount(0);
 });
 
@@ -1197,10 +1197,10 @@ test('票结束后，步骤浮框和工单页的步骤卡片都没有「下一�
   const card = detail.getByRole('region', { name: '选中步骤' });
   const next = card.getByRole('button', { name: /^下一轮/ });
   await next.click();
-  await expect(card.getByRole('dialog', { name: '下一轮怎么跑' })).toBeVisible();
+  await expect(card.getByRole('dialog', { name: '下一轮设置' })).toBeVisible();
   await expect(card.getByRole('switch', { name: '跳过 审查' })).toBeInViewport({ ratio: 1 });
   await page.keyboard.press('Escape');
-  await expect(card.getByRole('dialog', { name: '下一轮怎么跑' })).toHaveCount(0);
+  await expect(card.getByRole('dialog', { name: '下一轮设置' })).toHaveCount(0);
   await expect(next).toBeFocused();
   await expect(detail).toBeVisible();
   run = { ...run, status: 'fail' };
@@ -1366,7 +1366,7 @@ test('步骤会话: 派活只写步骤、轮次和票的标题，点开看全文
   const dispatch = from(popover, '系统 · 派发任务');
   await expect(dispatch.locator('.session-message-text')).toHaveText('构建 · 第 1 轮：车道改到本地');
   await expect(popover).not.toContainText('主机派发的说明原文');
-  await dispatch.getByRole('button', { name: '看全文' }).click();
+  await dispatch.getByRole('button', { name: '查看全文' }).click();
   await expect(dispatch.getByRole('button', { name: '收起' })).toHaveAttribute('aria-expanded', 'true');
   await expect(dispatch.locator('pre')).toHaveText(brief);
   await expect(from(popover, '你').locator('.session-message-text')).toHaveText('按建议：跑一遍');
@@ -1382,7 +1382,7 @@ test('打开的步骤会话在票管家会话读到之后还开着，展开的�
   const detail = await openWorkItem(page);
   await detail.getByRole('button', { name: /正在运行的步骤/ }).click();
   const popover = page.locator('.run-step-popover:visible');
-  await from(popover, '系统 · 派发任务').getByRole('button', { name: '看全文' }).click();
+  await from(popover, '系统 · 派发任务').getByRole('button', { name: '查看全文' }).click();
   answer.resolve();
   await expect(detail.locator('.ticket-butler-session .run-running-row')).toBeVisible();
   await expect(popover.getByRole('button', { name: '收起' })).toHaveAttribute('aria-expanded', 'true');
@@ -1446,14 +1446,14 @@ test('票管家和步骤会话: 被完成通知唤醒后的过程收成一行，
       await patient(root.locator('.session-working')).toBeVisible();
       return;
     }
-    await patient(line).toHaveAccessibleName(/^过程详情：\s*核对交接 · 子 agent 已完成 · 2 次工具调用$/);
+    await patient(line).toHaveAccessibleName(/^过程详情：\s*核对交接 · 子代理已完成 · 2 次工具调用$/);
     await patient(root.locator('details.session-tool, .session-notice-row')).toHaveCount(0);
     await line.click();
     await patient(root.locator('details.session-tool')).toHaveCount(2);
     await patient(root.locator('.session-notice-row')).toHaveCount(1);
     await line.click();
   };
-  await check(butler, '别的步骤', false);
+  await check(butler, '其他步骤', false);
   await shot(page, '票管家');
   await stepCell(page, '审查').click();
   await check(stepFlyout(page), '系统 · 派发任务', true);
@@ -1572,7 +1572,7 @@ test('工单页: 审单元时两个步骤都在运行，各有一行', async ({ 
   await refreshRun(page);
   await expect(card.locator('.run-step-time b')).toHaveText('等下一块');
   await expect(rows).toHaveCount(1);
-  await card.getByRole('button', { name: '看会话', exact: true }).click();
+  await card.getByRole('button', { name: '查看会话', exact: true }).click();
   await expect(popover.locator('header b')).toHaveText('审查');
   await expect(popover).toContainText('正在写 syncFactory 的测试。');
 });

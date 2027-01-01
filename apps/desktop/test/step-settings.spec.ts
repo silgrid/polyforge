@@ -80,7 +80,7 @@ test('单步设置：找不到步骤、preparation、不能改模型与目录提
   await openNext(prep);
   await expect(prep.getByRole('button')).toHaveCount(1);
   await expect(prep.getByRole('switch', { name: '跳过 review' })).toBeDisabled();
-  await expect(prep.getByRole('dialog', { name: '下一轮怎么跑' })).toContainText('工单开始运行后才能调整');
+  await expect(prep.getByRole('dialog', { name: '下一轮设置' })).toContainText('工单开始运行后才能调整');
   const build = page.locator('#build');
   await page.keyboard.press('Escape');
   await expect(prep.getByRole('dialog')).toHaveCount(0);

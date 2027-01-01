@@ -84,8 +84,8 @@ test('custom types: list with where the files live, invalid files with their err
   await openHarness(page);
   await expect(types(page)).toBeVisible();
   await expect(detail(page).getByRole('heading', { level: 3 })).toHaveText(['子代理', '可用类型']);
-  await typesSection(page).getByRole('button', { name: /^说明：自己建的类型两个 Harness 共用/ }).click();
-  await expect(typesSection(page).getByRole('tooltip')).toHaveText(`自己建的类型两个 Harness 共用，文件在 ${dir}`);
+  await typesSection(page).getByRole('button', { name: /^说明：自定义类型两个 Harness 共用/ }).click();
+  await expect(typesSection(page).getByRole('tooltip')).toHaveText(`自定义类型两个 Harness 共用，文件在 ${dir}`);
   await page.keyboard.press('Escape');
   await expect(types(page).getByText('内置', { exact: true })).toHaveCount(2);
   for (const badge of await types(page).getByText('内置', { exact: true }).all()) expect((await badge.boundingBox())!.height).toBeLessThan(24);
@@ -272,13 +272,13 @@ test('with no type of the owner\'s own the built-in ones still show, and a line 
   await page.route('**/api/settings/subagents', route => route.fulfill({ json: snapshot(items) }));
   await openHarness(page, 'Claude Code');
   await expect.poll(() => listed(page)).toEqual(['general-purpose', 'Explore', 'Plan', 'claude', 'statusline-setup']);
-  await expect(types(page).getByText('还没有自己建的类型。', { exact: true })).toBeVisible();
+  await expect(types(page).getByText('暂无自定义类型。', { exact: true })).toBeVisible();
   items.push(itemOf({ name: 'pi-only', description: 'Pi only', prompt: 'x', model: 'inherit', piTools: ['read'] }));
   await page.reload();
   await openHarness(page, 'Claude Code');
-  await expect(types(page).getByText('还没有给 Claude Code 用的自建类型。', { exact: true })).toBeVisible();
+  await expect(types(page).getByText('暂无给 Claude Code 用的自定义类型。', { exact: true })).toBeVisible();
   items.splice(0, 1, itemOf({ name: 'claude-only', description: 'Claude only', prompt: 'x', model: 'inherit', claudeTools: ['Read'] }));
   await page.reload();
   await openHarness(page);
-  await expect(types(page).getByText('还没有给 Pi 用的自建类型。', { exact: true })).toBeVisible();
+  await expect(types(page).getByText('暂无给 Pi 用的自定义类型。', { exact: true })).toBeVisible();
 });

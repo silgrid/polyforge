@@ -39,7 +39,7 @@ where it stopped, on the host that holds it.
 
 A `parked` ticket is claimed again: the host keeps the words, puts the ticket in
 line and answers without waiting for the start. Do not send the words again when
-it has not started yet; the card shows the reason, and after 「没跑起来」 a retry
+it has not started yet; the card shows the reason, and after 「启动失败」 a retry
 (or `pf submit <id>`) starts it with the words kept.
 
 A ticket parked on another host is the exception: the first `pf answer` only

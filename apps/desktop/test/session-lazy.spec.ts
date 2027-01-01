@@ -18,8 +18,8 @@ const box = (page: Page) => selected(page).getByRole('textbox', { name: '消息'
 const tabs = (page: Page) => page.locator('.conversation-pane').getByRole('tab');
 const send = (page: Page) => selected(page).getByRole('button', { name: '发送', exact: true }).click();
 const close = (page: Page, name = '新会话') => selected(page).getByRole('button', { name: `关闭 ${name}`, exact: true }).click();
-const asked = (page: Page) => page.getByRole('dialog', { name: '关掉这个会话？', exact: true });
-const answer = (page: Page, name: '取消' | '关掉') => asked(page).getByRole('button', { name, exact: true }).click();
+const asked = (page: Page) => page.getByRole('dialog', { name: '关闭此会话？', exact: true });
+const answer = (page: Page, name: '取消' | '关闭会话') => asked(page).getByRole('button', { name, exact: true }).click();
 const toast = (page: Page) => page.locator('.desktop-toast');
 const nameless = (page: Page) => rail(page).getByRole('button', { name: /^新(会话|对话) / });
 const listed = (page: Page, name: string) => rail(page).getByRole('button', { name: `${name} Pi`, exact: true });
@@ -61,7 +61,7 @@ async function open(page: Page, request: APIRequestContext, data: object = {}) {
 
 async function expectAsks(page: Page, name?: string) {
   await close(page, name);
-  await expect(asked(page)).toContainText('还没发出或保存的内容会丢掉。');
+  await expect(asked(page)).toContainText('未发出或未保存的内容将丢失。');
 }
 
 async function deletedElsewhere(page: Page) {
@@ -236,7 +236,7 @@ test('写了字，关标签页先问；取消后字还在、没有删除；确�
     await route.fallback();
   });
   await expectAsks(page);
-  await answer(page, '关掉');
+  await answer(page, '关闭会话');
   await expect(tabs(page)).toHaveCount(0);
   await expect.poll(() => tabsLeft).toBe(0);
   await stepListPoll(page);
@@ -268,7 +268,7 @@ test('贴了图、正在上传附件，关标签页先问', async ({ page, reque
   await answer(page, '取消');
   expect(seen.deletes).toEqual([]);
   await expectAsks(page);
-  await answer(page, '关掉');
+  await answer(page, '关闭会话');
   await expect(tabs(page)).toHaveCount(0);
   const answered = page.waitForResponse(/\/uploads\?/);
   uploaded.resolve();
@@ -293,7 +293,7 @@ test('带着预填内容（在会话里聊），关标签页先问', async ({ pa
   await answer(page, '取消');
   expect(seen.deletes).toEqual([]);
   await expectAsks(page);
-  await answer(page, '关掉');
+  await answer(page, '关闭会话');
   await expect(tabs(page)).toHaveCount(0);
   await expect.poll(() => seen.deletes).toEqual([id]);
 });
@@ -322,7 +322,7 @@ test('断网时排队的消息，关标签页先问；切到别的标签页，�
   await expect(selected(page)).toHaveAttribute('data-session', id);
   await expect(selected(page).getByRole('region', { name: '待发送', exact: true })).toContainText('断网时说的');
   await expectAsks(page);
-  await answer(page, '关掉');
+  await answer(page, '关闭会话');
   await expect(tabs(page)).toHaveText(['Pi 历史']);
   await expect(reveal).toHaveCount(0);
   await post(request, '/__fixture/outage', { offline: false });
@@ -351,7 +351,7 @@ test('「对话」的文件栏里有没保存的修改，关标签页先问；�
   await expect(editor).toHaveValue('beta\n');
   expect(seen.deletes).toEqual([]);
   await expectAsks(page);
-  await answer(page, '关掉');
+  await answer(page, '关闭会话');
   await expect.poll(() => seen.deletes).toEqual([id]);
   await expect(page.getByRole('complementary', { name: '文件', exact: true }).getByRole('img', { name: '未保存' })).toHaveCount(0);
 });
@@ -533,7 +533,7 @@ for (const [what, put] of [
     await expect(box(page)).toHaveValue('还没发的字');
     await expect(attachments).toHaveCount(attached);
     await expectAsks(page);
-    await answer(page, '关掉');
+    await answer(page, '关闭会话');
     await expect(tabs(page)).toHaveCount(0);
     await stepListPoll(page);
     expect([seen.deletes, seen.created]).toEqual([[], 1]);
@@ -560,7 +560,7 @@ test('别处删掉空会话，有排队消息的，标签页和消息都留着�
   await expect(selected(page).getByText('排队的话').first()).toBeVisible();
   await selected(page).locator('.pane-tab-close').click();
   await expect(asked(page)).toBeVisible();
-  await answer(page, '关掉');
+  await answer(page, '关闭会话');
   await expect(tabs(page)).toHaveCount(0);
   await stepListPoll(page);
   expect([seen.deletes, seen.created]).toEqual([[], 1]);

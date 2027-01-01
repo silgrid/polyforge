@@ -58,9 +58,9 @@ export type TeamSummary = {
 
 function ticketStep(ticket: DashTicket, now: number): { stepText: string; stepTone?: 'wait' | 'idle' } {
   if (ticket.at === 'waiting') {
-    return { stepText: ticket.step ? `${ticket.step} · 等人` : '等人', stepTone: 'wait' };
+    return { stepText: ticket.step ? `${ticket.step} · 待答复` : '待答复', stepTone: 'wait' };
   }
-  const base = ticket.lane === 'session' ? '在做' : (ticket.step ?? '在做');
+  const base = ticket.lane === 'session' ? '进行中' : (ticket.step ?? '进行中');
   const idle = idleText(ticket.moved, ticket.at, now);
   if (idle) return { stepText: `${base} · ${idle}`, stepTone: 'idle' };
   return { stepText: base };
@@ -128,7 +128,7 @@ function buildHeatTable(
     headers: ['时间', ...people.map(person => person.name)],
     rows: buckets.map((bucket, index) => [
       bucket.title,
-      ...people.map(person => (person.heat[index] === null ? '没记' : String(person.heat[index]))),
+      ...people.map(person => (person.heat[index] === null ? '无记录' : String(person.heat[index]))),
     ]),
   };
 }
@@ -147,17 +147,17 @@ function resolveProblems(
     ticketSlice?.refresh();
   };
 
-  if (teamIssue?.reason === 'old' || ticketIssue?.reason === 'old' || hub?.problem === '还没升级') {
-    return { pageProblem: { profile: hubProfile, name: hubName, kind: 'old', reason: '还没升级' } };
+  if (teamIssue?.reason === 'old' || ticketIssue?.reason === 'old' || hub?.problemKind === 'old') {
+    return { pageProblem: { profile: hubProfile, name: hubName, kind: 'old', reason: '版本过低' } };
   }
   if ((teamSlice.error && !teamSlice.value) || teamIssue) {
-    return { pageProblem: { profile: hubProfile, name: hubName, kind: 'down', reason: '没读到', refresh: refreshAll } };
+    return { pageProblem: { profile: hubProfile, name: hubName, kind: 'down', reason: '读取失败', refresh: refreshAll } };
   }
   if (hub?.problem && !teamSlice.value) {
     return { pageProblem: { profile: hubProfile, name: hubName, kind: 'down', reason: hub.problem, refresh: refreshAll } };
   }
   if (ticketSlice && ((ticketSlice.error && !ticketSlice.value) || ticketIssue)) {
-    return { ticketProblem: { profile: hubProfile, name: hubName, kind: 'down', reason: '没读到', refresh: ticketSlice.refresh } };
+    return { ticketProblem: { profile: hubProfile, name: hubName, kind: 'down', reason: '读取失败', refresh: ticketSlice.refresh } };
   }
   return {};
 }

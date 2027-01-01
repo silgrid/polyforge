@@ -61,7 +61,7 @@ test('switching to team follows the chosen project to its AIHub, clearing a buil
   const hubs = [
     { profile: 'team', name: '团队', builtin: false, projects: ['商城前端'] },
     { profile: 'out', name: '外包', builtin: false, projects: ['会员小程序'] },
-    { profile: 'own', name: '内置 AIHub', builtin: true, projects: ['个人笔记'] },
+    { profile: 'own', name: '内置', builtin: true, projects: ['个人笔记'] },
   ];
   assert.deepEqual(followProjectFilter('out/会员小程序', 'team', hubs, 'team'), { hub: 'out', project: 'out/会员小程序' });
   assert.deepEqual(followProjectFilter('hub:out', 'team', hubs, 'team'), { hub: 'out', project: '' });

@@ -204,7 +204,7 @@ test('shows timer alert after 3 consecutive failures and hides it after 2', asyn
   await openOverview(page, { failingTimerCount: 3 });
   const alerts = board(page).getByRole('list', { name: '要留意的' });
   await expect(alerts).toBeVisible();
-  await expect(alerts).toContainText('值班汇总连着 3 次没做成');
+  await expect(alerts).toContainText('值班汇总连着 3 次失败');
 
   await openOverview(page, { failingTimerCount: 2 });
   await expect(board(page).getByRole('list', { name: '要留意的' })).toHaveCount(0);
@@ -236,7 +236,7 @@ test('updates counts, deltas, daily done table, concurrency peak, and waiting as
   await rangeGroup(page).getByRole('button', { name: '30 天', exact: true }).click();
   const doneTile = board(page).locator('section[aria-label="每天完成"]');
   await doneTile.getByRole('button', { name: '看表格' }).click();
-  await expect(doneTile.locator('table')).toContainText('没记');
+  await expect(doneTile.locator('table')).toContainText('无记录');
   const sumDoneColumn = async () => {
     const texts = await doneTile.locator('tbody tr td:nth-child(2)').allTextContents();
     return texts.reduce((sum, text) => sum + (Number.isFinite(Number(text)) ? Number(text) : 0), 0);
@@ -244,7 +244,7 @@ test('updates counts, deltas, daily done table, concurrency peak, and waiting as
   expect(await sumDoneColumn()).toBe(expectedCounts(fixture, '30d', '').done);
   await doneTile.getByRole('button', { name: '看图' }).click();
 
-  const concurrencyTile = board(page).locator('section[aria-label="今天同时在跑几个"]');
+  const concurrencyTile = board(page).locator('section[aria-label="今天同时运行数"]');
   await expect(concurrencyTile).toContainText('最多 5 个');
 
   for (const [filterValue, wantWaiting] of [['hub:team', 1], ['team/商城前端', 1], ['out/会员小程序', 0], ['', 1]] as const) {
@@ -282,7 +282,7 @@ test('shows 不含某 AIHub on partial outage, — on total outage or local erro
   await expect(figures(page).locator('.ov-figure').nth(0)).toContainText('不含out');
   const activeCard = board(page).locator('section[aria-label="手上的工单"]');
   await expect(activeCard.locator('.missed')).toContainText('out');
-  await expect(activeCard.locator('.missed')).toContainText('没读到');
+  await expect(activeCard.locator('.missed')).toContainText('读取失败');
 
   const firstRow = activeCard.locator('.doing-list li').first();
   await expect(firstRow).toContainText('订单导出改成后台生成');
@@ -300,10 +300,10 @@ test('shows 不含某 AIHub on partial outage, — on total outage or local erro
   await page.reload();
   await rail(page).getByRole('button', { name: '大盘', exact: true }).click();
   await expect(figures(page).locator('.ov-figure').nth(2).locator('strong')).toHaveText('—');
-  await expect(figures(page).locator('.ov-figure').nth(2)).toContainText('没读到');
-  await expect(board(page).locator('section[aria-label="谁在和谁配合"]')).toContainText('重试');
+  await expect(figures(page).locator('.ov-figure').nth(2)).toContainText('读取失败');
+  await expect(board(page).locator('section[aria-label="协作关系"]')).toContainText('重试');
   await expect(board(page).locator('section[aria-label="每天完成"]')).toContainText('重试');
-  await expect(board(page).locator('section[aria-label="今天同时在跑几个"]')).toContainText('重试');
+  await expect(board(page).locator('section[aria-label="今天同时运行数"]')).toContainText('重试');
 });
 
 test('outgoing links follow navigation conventions: timer alert clears project to tasks, done and active go to mine tickets, graph node goes to mine links', async ({ page }) => {
@@ -313,7 +313,7 @@ test('outgoing links follow navigation conventions: timer alert clears project t
 
   await projectSelect(page).selectOption('team/商城前端');
   await expect(projectSelect(page)).toHaveValue('team/商城前端');
-  await board(page).getByRole('list', { name: '要留意的' }).getByRole('button', { name: /值班汇总连着 3 次没做成/ }).click();
+  await board(page).getByRole('list', { name: '要留意的' }).getByRole('button', { name: /值班汇总连着 3 次失败/ }).click();
   await expect(nav.getByRole('button', { name: /^任务/ })).toHaveAttribute('aria-current', 'page');
   await expect(projectSelect(page)).toHaveValue('');
 
@@ -328,7 +328,7 @@ test('outgoing links follow navigation conventions: timer alert clears project t
   await expect(scopeGroup.getByRole('button', { name: '我的', exact: true })).toHaveAttribute('aria-pressed', 'true');
 
   await nav.getByRole('button', { name: /^总览/ }).click();
-  await board(page).locator('section[aria-label="谁在和谁配合"] .graph-node').first().click();
+  await board(page).locator('section[aria-label="协作关系"] .graph-node').first().click();
   await expect(nav.getByRole('button', { name: /^协作/ })).toHaveAttribute('aria-current', 'page');
   await expect(scopeGroup.getByRole('button', { name: '我的', exact: true })).toHaveAttribute('aria-pressed', 'true');
 });

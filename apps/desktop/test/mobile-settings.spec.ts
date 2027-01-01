@@ -112,7 +112,7 @@ test.describe('in the page, a phone browser', () => {
     await open(page);
     await go(page, '连接');
     await settings(page).getByRole('navigation', { name: 'AIHub 列表', exact: true })
-      .getByRole('button', { name: /^内置 AIHub/ }).click();
+      .getByRole('button', { name: /^内置/ }).click();
     const badge = settings(page).locator('.pf-settings-page-head .pf-tag');
     await expect(badge).toHaveText('运行中');
     await expect(badge).not.toContainText('状态未知');

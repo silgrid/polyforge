@@ -1,6 +1,8 @@
 // carries: packages/ui/src/kit/library/library.ts
 import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
 import { test } from 'node:test';
+import { buildSync } from 'esbuild';
 import type { LaneEntry, ShareOrigin, ShareRow } from '@polyforge/contract';
 import {
   agentTypeRank,
@@ -275,4 +277,22 @@ test('workflow helpers keep customized built-ins in installed, omit 已修改 wh
   assert.equal(laneOptionLabel(entries[5]!), 'z-local');
   assert.equal(formatLibraryOption('x', [{ label: '内置' }, { label: '已修改' }]), 'x · 内置 · 已修改');
   assert.equal(formatLibraryOption('x', []), 'x');
+});
+
+test('versionName and inUseText label modified built-in and AIHub versions as 自定义', () => {
+  const code = buildSync({
+    entryPoints: [new URL('../src/kit/library/VersionHistory.tsx', import.meta.url).pathname],
+    bundle: true, platform: 'node', jsx: 'automatic', external: ['react'], format: 'cjs', write: false, loader: { '.css': 'empty' },
+  }).outputFiles[0].text;
+  const mod = { exports: {} };
+  const req = createRequire(import.meta.url);
+  new Function('module', 'require', code)(mod, req);
+  const { versionName, inUseText } = mod.exports as typeof import('../src/kit/library/VersionHistory.tsx');
+  const hubOrigin = origin('小满', 'a');
+
+  assert.equal(versionName({ builtin: true }, '20261231.1'), '自定义 20261231.1');
+  assert.equal(versionName({ builtin: false, origin: hubOrigin }, '20261231.1'), '自定义 20261231.1');
+  assert.equal(versionName({ builtin: false }, '20261231.1'), '20261231.1');
+  assert.equal(inUseText({ builtin: true }, '20261231.1'), '当前使用的是自定义 20261231.1。');
+  assert.equal(inUseText({ builtin: false, origin: hubOrigin }), '当前使用的是 AIHub 20261230.1。');
 });

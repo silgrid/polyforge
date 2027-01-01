@@ -53,7 +53,7 @@ test('text that cannot be written keeps the phone on its tab @phone-390-only', a
   const allow = await refuseWrites(page);
   await box(page, '名称').fill('审 PR');
   await side(page, '和 AI 聊').click();
-  await expect(content(page).getByRole('alert')).toHaveText('没存上：主机没有回应。');
+  await expect(content(page).getByRole('alert')).toHaveText('保存失败：主机没有回应。');
   await expect(side(page, '智能体内容')).toHaveAttribute('aria-selected', 'true');
   await expect(box(page, '名称')).toHaveValue('审 PR');
   await allow();
@@ -73,14 +73,14 @@ test('on a phone an agent lists its sessions, which stop, open and archive from 
   };
   await expect(lines(page)).toHaveCount(4);
   await stop('看重试的改动');
-  await kind(page, '派来的').tap();
-  await expect(lines(page)).toHaveText([/由「修登录超时」派来$/]);
+  await kind(page, '会话派发的').tap();
+  await expect(lines(page)).toHaveText([/由「修登录超时」派发$/]);
   const facts = lines(page).locator('.shell-session-meta');
-  await expect(facts).toContainText('跑了 6 分钟 · 2 轮');
+  await expect(facts).toContainText('运行 6 分钟 · 2 轮');
   expect(await facts.evaluate(element => [element.scrollWidth - element.clientWidth, element.scrollHeight - element.clientHeight])).toEqual([0, 0]);
   expect(await main(page).evaluate(element => element.scrollWidth - element.clientWidth)).toBe(0);
   await stop('看登录超时的改动');
-  await kind(page, '我开的').tap();
+  await kind(page, '我创建的').tap();
   await (await openMenu(page, '旧的 1')).first().press('Escape');
   await (await openMenu(page, '看价格表的改动')).filter({ hasText: '归档' }).click();
   await expect(lines(page).filter({ hasText: '看价格表的改动' })).toContainText('已归档');
@@ -127,7 +127,7 @@ test('the opening message fits @phone-390-only', async ({ page }) => {
   await page.getByRole('button', { name: '在 gmi-ws 新建会话' }).tap();
   const menu = page.getByRole('menu', { name: '新建会话' }), projects = menu.locator('.agent-menu-projects').getByRole('menuitem');
   await menu.getByRole('menuitem', { name: '代审', exact: true }).tap();
-  await expect(projects).toHaveText(['polyforge用默认的开场消息', '网关看限流配置。']);
+  await expect(projects).toHaveText(['polyforge使用默认开场消息', '网关看限流配置。']);
   const box390 = (await menu.boundingBox())!;
   expect(box390.x).toBeGreaterThanOrEqual(0);
   expect(box390.x + box390.width).toBeLessThanOrEqual(390);
@@ -158,7 +158,7 @@ test('on a phone an agent has its own handover lines @phone-390-only', async ({ 
   async function lines(within: typeof detail, refusal: string, saved: object) {
     const messages = line(page, '消息条数', within), size = line(page, '文件大小（MB）', within);
     await expect(messages).toHaveAttribute('placeholder', '跟随主机（1800）');
-    await expect(size).toHaveAttribute('placeholder', '跟随主机（不看）');
+    await expect(size).toHaveAttribute('placeholder', '跟随主机（不限）');
     await expect(within(page).getByRole('combobox', { name: '自动交接' }).locator('option:checked')).toHaveText('跟随主机设置');
     await messages.fill('99');
     await messages.press('Enter');
@@ -178,7 +178,7 @@ test('on a phone an agent has its own handover lines @phone-390-only', async ({ 
   await detail(page).getByRole('button', { name: '返回列表' }).click();
   await list(page).getByRole('button', { name: '继续编辑' }).click();
   await side(page, '智能体内容').click();
-  await lines(content, `没存上：${out}`, { action: 'draft-change', id: 'reviewer', change: { handover: { messages: 3000 } } });
+  await lines(content, `保存失败：${out}`, { action: 'draft-change', id: 'reviewer', change: { handover: { messages: 3000 } } });
 });
 
 test('the models of an agent fit @phone-390-only', async ({ page }) => {
@@ -256,12 +256,12 @@ test('the sessions heading keeps one line at the largest font, and the four part
   await open(page, { ...seed, clientState: { uiFontSizeHighDpi: '18' }, agents: [...presetAgents, { ...opens, prompt: '审。' }],
     sessions: seed.sessions.map(row => row.id === 'parent' ? { ...row, name: title } : row) });
   await row(page, '代码审查').tap();
-  await expect(kind(page, '我开的')).toHaveText('我开的 350');
-  await expect(kind(page, '派来的')).toHaveText('派来的 1261');
-  await kind(page, '派来的').tap();
-  await expect(lines(page).first()).toContainText(`由「${title}」派来`);
+  await expect(kind(page, '我创建的')).toHaveText('我创建的 350');
+  await expect(kind(page, '会话派发的')).toHaveText('会话派发的 1261');
+  await kind(page, '会话派发的').tap();
+  await expect(lines(page).first()).toContainText(`由「${title}」派发`);
   await expect(lines(page)).toHaveCount(10);
-  const parts = await Promise.all([runs(page).getByRole('heading'), kind(page, '我开的'), kind(page, '派来的'), runs(page).getByRole('combobox', { name: '项目' })]
+  const parts = await Promise.all([runs(page).getByRole('heading'), kind(page, '我创建的'), kind(page, '会话派发的'), runs(page).getByRole('combobox', { name: '项目' })]
     .map(async part => (await part.boundingBox())!));
   for (const [at, { x, y, width, height }] of parts.entries()) {
     expect(Math.abs(y + height / 2 - parts[0]!.y - parts[0]!.height / 2)).toBeLessThan(2);
@@ -295,7 +295,7 @@ test('sessions may start it by themselves @phone-390-only', async ({ page }) => 
   await fits(page);
   await shot(page, '手机-列表');
   await row(page, '代码审查').tap();
-  const toggle = (within: typeof detail) => within(page).getByRole('switch', { name: /^会话可以自己派它/ });
+  const toggle = (within: typeof detail) => within(page).getByRole('switch', { name: /^允许会话调用/ });
   await expect(toggle(detail)).toBeChecked();
   await apart(detail);
   await toggle(detail).scrollIntoViewIfNeeded();

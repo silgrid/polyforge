@@ -58,7 +58,7 @@ export function SkillsPage({ icon: Icon, onOpenHubs, ...session }: DraftEditorHo
   function saved(target: Skill | undefined, result: SkillSaved) {
     setEditing(undefined);
     if (result.id) setSelected(result.id);
-    toast(savedToast({ builtin: target?.builtin ?? false, origin: target?.origin }, result, '没有改动，不多一个版本。'));
+    toast(savedToast({ builtin: target?.builtin ?? false, origin: target?.origin }, result, '未作改动，不生成新版本。'));
   }
 
   function leave() {
@@ -92,19 +92,19 @@ export function SkillsPage({ icon: Icon, onOpenHubs, ...session }: DraftEditorHo
   const deletingShared = Boolean(deleting.subject && hasOnlineShare('skill', deleting.subject.id, deleting.subject.shared, shares.rows, shares.error));
   const deletePoints = [
     '已经打开的会话不受影响。',
-    `历史版本${drafts.some(row => row.id === deleting.subject?.id) ? '、没保存的修改' : ''}、编辑它的聊天和各工具里的链接一起删掉；你自己换过的链接不动。`,
-    ...(deletingShared ? ['AIHub 上公开的那份还在，要撤下请到「AIHub 公开」。'] : []),
+    `历史版本${drafts.some(row => row.id === deleting.subject?.id) ? '、未保存的修改' : ''}、编辑它的对话和各工具里的链接会一并删除；你手动替换过的链接不受影响。`,
+    ...(deletingShared ? ['AIHub 上公开的版本仍在，如需取消公开请到「AIHub 公开」。'] : []),
   ];
   const dropTitle = dropping.subject ? `${skillDropLabel(dropping.subject)}「${skillDraftName(dropping.subject, skills)}」？` : '';
   const dropPoints = [dropping.subject?.fresh
-    ? '这份草稿和这里的聊天都会删掉。'
-    : '没保存的修改会删掉，已保存的不受影响。聊天留着，下次编辑接着用。'];
+    ? '此草稿和编辑对话都会删除。'
+    : '未保存的修改会删除，已保存的不受影响。对话保留，下次编辑可继续使用。'];
   const draftRows = unsaved.length > 0 ? unsaved.map(row => {
     const label = skillDraftName(row, skills);
     return <div key={row.id} className="agents-draft" role="group" aria-label={label}>
       <span className="agents-row-name"><strong>{label}</strong><span className="pf-tag">{row.fresh ? '新建' : '修改'}</span></span>
       <Button size="small" onClick={() => setEditing(row.id)}>继续编辑</Button>
-      <Button size="small" kind="danger-outline" onClick={() => dropping.ask(row)}>丢弃</Button>
+      <Button size="small" kind="danger-outline" onClick={() => dropping.ask(row)}>{skillDropLabel(row)}</Button>
     </div>;
   }) : undefined;
 
@@ -130,7 +130,7 @@ export function SkillsPage({ icon: Icon, onOpenHubs, ...session }: DraftEditorHo
           setSelected(id);
         }}
         renderContent={content => <div className="skills-cols">
-          <section className="agents-card skills-when" aria-label="什么时候用"><header><h2>什么时候用</h2></header><p>{content.when}</p></section>
+          <section className="agents-card skills-when" aria-label="使用场景"><header><h2>使用场景</h2></header><p>{content.when}</p></section>
           <section className="agents-card skills-body" aria-label="正文"><header><h2>正文</h2></header><FoldedMarkdown text={content.text} asWritten /></section>
         </div>} /> : <>
       {opening.error && <ErrorDetail className="desktop-form-error">{opening.error}</ErrorDetail>}
@@ -138,11 +138,11 @@ export function SkillsPage({ icon: Icon, onOpenHubs, ...session }: DraftEditorHo
         : !skills.length && <p className="agents-empty" role="status">正在读取技能…</p>}
       {skill && <div className="agents-layout" data-detail={skill.id === selected ? '' : undefined}>
         <LibraryList ariaLabel="技能列表"
-          intro={<p className="agents-note">AI 遇到对应的事就照它做，Claude Code、Pi、Codex、Antigravity 共用。</p>}
+          intro={<p className="agents-note">AI 遇到对应场景时按此技能执行，Claude Code、Pi、Codex、Antigravity 共用。</p>}
           searchLabel="搜索技能" query={query} onQuery={setQuery} searchIcon={<Icon name="search" />}
           drafts={draftRows} installed={installed} custom={custom}
           folded={installedFolded} onToggleFold={() => setInstalledFolded(!installedFolded)}
-          renderRow={renderRow} emptyCustom="暂无自定义技能，点右上角「新建技能」创建。" emptySearch="没有匹配的技能。" />
+          renderRow={renderRow} emptyCustom="暂无自定义技能，点击右上角「新建技能」创建。" emptySearch="没有匹配的技能。" />
         <SkillDetail key={skill.id} skill={skill} shares={shares} change={change} onReload={reload} opening={opening.busy}
           onEdit={() => edit(skill.id)} onDelete={() => deleting.ask(skill)} onBack={() => setSelected(undefined)} />
       </div>}
@@ -156,7 +156,7 @@ export function SkillsPage({ icon: Icon, onOpenHubs, ...session }: DraftEditorHo
       points={dropPoints}
       onConfirm={({ id }) => change({ action: 'draft-drop', id })} />
     <ConfirmActionDialog action={restarting} title={`重新编辑「${restarting.subject ? skillDraftName(restarting.subject, skills) : ''}」？`} confirmLabel="重新编辑"
-      points={['没保存的修改会删掉，从现在在用的内容开始。聊天留着。']}
+      points={['未保存的修改会删除，将从当前使用的版本重新开始。对话保留。']}
       onConfirm={async ({ id, writesDone }) => {
         await writesDone();
         await change({ action: 'draft-drop', id });

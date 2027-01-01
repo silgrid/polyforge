@@ -25,14 +25,14 @@ async function changeAndRestart(page: Page) {
   await shot(page, '手机-联络员-编辑');
   await box(page, '提示词').fill('提到价格表的信，一律先告诉我。');
   await saveAs(page, '新版本');
-  await told(page, '已保存，现在用的是本地 20261231.1。');
+  await told(page, '已保存，当前使用的是自定义 20261231.1。');
 
   const strip = restart(detail(page));
   await expect(strip.getByRole('button', { name: '重启联络员' })).toBeInViewport({ ratio: 1 });
   await fits(page);
   await shot(page, '手机-联络员-等重启');
   await button(page, '和它聊').tap();
-  await expect(restart(talk(page)).getByRole('status')).toHaveText('联络员改过了，重启后生效');
+  await expect(restart(talk(page)).getByRole('status')).toHaveText('联络员已修改，重启后生效');
   await fits(page);
   await shot(page, '手机-联络员-对话等重启');
   await restart(talk(page)).getByRole('button', { name: '重启联络员' }).tap();
@@ -41,7 +41,7 @@ async function changeAndRestart(page: Page) {
   await fits(page);
   await shot(page, '手机-联络员-正在换');
   await handoverOf(page, 'liaison-1', { failed: 'API Error: 529' });
-  await expect(restart(talk(page)).getByRole('alert')).toContainText('没换成：API Error: 529。');
+  await expect(restart(talk(page)).getByRole('alert')).toContainText('切换失败：API Error: 529。');
   await fits(page);
   await shot(page, '手机-联络员-没换成');
   await restart(talk(page)).getByRole('button', { name: '自己写说明' }).tap();
@@ -49,7 +49,7 @@ async function changeAndRestart(page: Page) {
   await expect(dialog.getByRole('button', { name: '交接', exact: true })).toBeInViewport({ ratio: 1 });
   await shot(page, '手机-联络员-自己写说明');
   await dialog.getByRole('button', { name: '取消' }).tap();
-  await restart(talk(page)).getByRole('button', { name: '再试一次' }).tap();
+  await restart(talk(page)).getByRole('button', { name: '重试' }).tap();
   await finishRestart(page, 'liaison-1');
   await expect(restart(talk(page))).toHaveCount(0);
   await expect(talk(page).getByRole('textbox', { name: '消息', exact: true })).toBeVisible();

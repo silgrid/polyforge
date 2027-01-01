@@ -48,8 +48,8 @@
 .dash-run-bar[data-state='running'] .run,
 .dash-run-bar[data-state='awaiting'] .run { fill: var(--chart-1); }
 .dash-run-bar[data-state='failed'] .run { fill: var(--bad); }
-.dash-run-bar[data-state='stopped'] .run,
-.dash-run-bar[data-state='broken'] .run { fill: var(--chart-0); }
+.dash-run-bar[data-state='stopped'] .run { fill: var(--chart-0); }
+.dash-run-bar[data-state='broken'] .run { fill: var(--low); }
 .dash-run-bar .hold { fill: var(--amber-bg); stroke: var(--amber); stroke-width: 1; }
 .dash-run-bar:hover .run { stroke: var(--text); stroke-width: 1.5; }
 
@@ -143,9 +143,9 @@
 .dash-ticks i { display: block; width: 8px; border-radius: var(--r4); background: var(--good); }
 .dash-ticks i[data-state='failed'] { background: var(--bad); }
 .dash-ticks i[data-state='running'],
-.dash-ticks i[data-state='stopped'],
-.dash-ticks i[data-state='broken'] { background: var(--chart-0); }
-.dash-ticks i[data-state='waiting'] { background: var(--low); }
+.dash-ticks i[data-state='stopped'] { background: var(--chart-0); }
+.dash-ticks i[data-state='waiting'],
+.dash-ticks i[data-state='broken'] { background: var(--low); }
 
 .dash-twin { max-height: 260px; overflow: auto; }
 .dash-twin table {

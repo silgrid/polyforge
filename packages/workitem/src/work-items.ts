@@ -103,7 +103,7 @@ const dispatchUnavailable = '无法读取派发设置。';
 const overrideUnknown = '无法确认派发设置是否已保存，请刷新核对。';
 const createUnknown = '无法确认工单是否已创建，请刷新核对，勿重复提交。';
 const transcriptUnavailable = '无法读取步骤记录。';
-const transcriptNoCapsule = '本机无此工单的步骤记录';
+const transcriptNoCapsule = '此主机无此工单的步骤记录';
 
 type Target = Readonly<{ profile: string; cwd: string }>;
 type Scoped = Target & Readonly<{ project: string }>;
@@ -392,24 +392,24 @@ export function watchNote(raw: Data | undefined, item: WorkRow): string | undefi
   if (raw?.work_item !== item.id || typeof raw.known !== 'boolean') return;
   if (raw.lock_only === true) {
     const code = line(raw.progress_error, 64);
-    return `执行此工单的机器暂时没有回应${code ? `（${code}）` : ''}，本机看不到它的执行步骤，请稍后刷新。`;
+    return `执行此工单的机器暂时没有回应${code ? `（${code}）` : ''}，此主机看不到它的执行步骤，请稍后刷新。`;
   }
   if (raw.known) return raw.execution === undefined ? '工单已开始执行，还没有步骤记录。' : undefined;
-  if (raw.queued === true) return '工单已提交到本机，等待开始执行。';
+  if (raw.queued === true) return '工单已提交到此主机，等待开始执行。';
   if (!item.bundle_name) return '登记工单只作记录，不会执行，没有执行步骤。';
   if (workedBySession(item.bundle_name)) return '这张工单在会话里直接做，没有执行步骤。';
   switch (line(raw.hub_status, 64) ?? item.status) {
     case 'draft': case 'needs_owner': case 'ready': return '还没有开始执行。';
-    case 'running': case 'paused': case 'parked': case 'wrapping': return '此工单由其他机器执行，本机看不到它的执行步骤。';
-    case 'canceled': return '工单已取消，本机没有它的执行记录。';
-    case 'done': case 'failed': return '本机没有此工单的执行记录：它在其他机器上执行，或本机的记录已清理。';
-    default: return '本机没有此工单的执行记录。';
+    case 'running': case 'paused': case 'parked': case 'wrapping': return '此工单由其他机器执行，此主机看不到它的执行步骤。';
+    case 'canceled': return '工单已取消，此主机没有它的执行记录。';
+    case 'done': case 'failed': return '此主机没有此工单的执行记录：它在其他机器上执行，或此主机的记录已清理。';
+    default: return '此主机没有此工单的执行记录。';
   }
 }
 
 export const watchElsewhere = new Map([
   ['CORE-410', '执行此工单的机器已从 AIHub 注销，看不到它的执行步骤'],
-  ['CORE-501', '执行此工单的机器不支持跨机查看，本机看不到它的执行步骤'],
+  ['CORE-501', '执行此工单的机器不支持跨机查看，此主机看不到它的执行步骤'],
 ]);
 
 function overrideRow(value: unknown) {
@@ -756,7 +756,7 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
   async function localFacts(cell: Cell): Promise<{ facts: LocalCardFacts; error?: string }> {
     try { return { facts: await source.localCards?.(at(cell)) ?? emptyLocalCardFacts() }; }
     catch (error) {
-      console.error(`[work-items] 无法读取本机状态 ${cell.profile}：${errorText(error)}`);
+      console.error(`[work-items] 无法读取此主机状态 ${cell.profile}：${errorText(error)}`);
       return { facts: emptyLocalCardFacts(), error: errorText(error) };
     }
   }
@@ -796,7 +796,7 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
     const failedCells = new Set<number>();
     const factsList = localReads.map((read, index) => {
       if (read.error) {
-        const key = `${cells[index].profile}\n`, reason = `无法读取本机状态：${read.error}`, existing = failures.get(key);
+        const key = `${cells[index].profile}\n`, reason = `无法读取此主机状态：${read.error}`, existing = failures.get(key);
         if (existing) existing.reason = `${existing.reason}；${reason}`;
         else failures.set(key, { profile: cells[index].profile, reason });
       }

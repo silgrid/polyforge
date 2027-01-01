@@ -174,7 +174,7 @@ test('an agent is on the list of the sessions as its switch says', async t => {
   await drafts().change(user, { action: 'draft-save', id: coder });
   assert.ok(listed().includes(coder));
 
-  const kept = readFileSync(file, 'utf8'), wrong = { httpStatus: 400, detail: '「会话可以自己派它」（callable）只能写 true 或 false。' };
+  const kept = readFileSync(file, 'utf8'), wrong = { httpStatus: 400, detail: '「允许会话调用」（callable）只能写 true 或 false。' };
   for (const value of ['yes', null, 1]) {
     for (const id of [review, made]) assert.throws(() => set(id, value), wrong);
     assert.throws(() => drafts().place({ prompt: '写', agent: JSON.stringify({ name: '写', callable: value }) }), wrong);
@@ -186,7 +186,7 @@ test('an agent past its limits, or with settings that do not go together, is ref
   const { state, file, agents, drafts, save } = home(t), { place } = drafts();
   const target = await save({ name: '代码审查', note: '', prompt: '审。' });
   const kept = readFileSync(file, 'utf8');
-  const name = '名字须为一行文字，1 到 60 个字。', note = '说明须为一行文字，最多 120 个字。', prompt = '提示词须有 1 到 20000 个字。';
+  const name = '名称须为一行文字，1 到 60 个字。', note = '说明须为一行文字，最多 120 个字。', prompt = '提示词须有 1 到 20000 个字。';
   const picks = 'models 写得不对。';
   for (const [change, detail] of [
     [{ name: '' }, name], [{ name: ' ' }, name], [{ name: '字'.repeat(61) }, name], [{ name: '一行\n两行' }, name], [{ name: undefined }, name],

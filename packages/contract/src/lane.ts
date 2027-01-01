@@ -183,6 +183,7 @@ export type LaneCopyView = {
   lastSavedName?: string;
   began?: string;
   builtin?: boolean;
+  dropsOnDiscard?: boolean;
   canOverwrite?: boolean;
   nextVersion?: string;
   moved?: boolean;
@@ -201,6 +202,7 @@ export type LaneCopySummary = {
   lastSavedName?: string;
   began?: string;
   builtin?: boolean;
+  dropsOnDiscard?: boolean;
   createdAt: string;
   name?: string;
   summary?: string;

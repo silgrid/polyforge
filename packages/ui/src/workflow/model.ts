@@ -1,5 +1,5 @@
 import {
-  LANE_AGENT_FILE, TICKET_ACTIONS, TICKET_EVIDENCE, TICKET_LANE_FIELDS, errorText, scriptOf,
+  LANE_AGENT_FILE, TICKET_ACTIONS, TICKET_EVIDENCE, TICKET_LANE_FIELDS, scriptOf,
   type LaneActionMeta, type LaneAgent, type LaneFiles, type LaneHeader, type LaneOwe, type LaneRead, type LaneStep,
 } from '@polyforge/contract';
 import { oweKey, parseAgent, parseHeader, splitHead } from '@polyforge/workflow/model';
@@ -10,7 +10,7 @@ export function versionText(value: string | undefined) {
 }
 export function laneVersionName(builtin: boolean | undefined, label: string | undefined) {
   if (label === 'official') return '官方';
-  return builtin ? `本地 ${versionText(label)}` : versionText(label);
+  return builtin ? `自定义 ${versionText(label)}` : versionText(label);
 }
 export type VersionRecord = { label: string; hash: string };
 const hashHex = (value: string) => value.replace(/^sha256:/i, '').toLowerCase();
@@ -54,7 +54,7 @@ export function workflowHasScripts(files: LaneFiles): boolean {
   }
 }
 export function runningConflict(error: unknown): boolean {
-  return error instanceof HttpError && error.status === 409 && (/running/i.test(String(error.payload.code ?? '')) || /running session|会话.*(?:运行|回复)/i.test(errorText(error)));
+  return error instanceof HttpError && error.status === 409 && error.payload.code === 'lane-running';
 }
 export function pendingSave(error: unknown): boolean {
   if (error instanceof HttpError) {
@@ -105,7 +105,7 @@ export function contentDiff(content: Pick<LaneRead, 'header' | 'files'>): Conten
     files: briefFiles(content.files),
   };
 }
-export const agentAccess = { 'allow-all': '全部放行（默认）', look: '只看' } as const;
+export const agentAccess = { 'allow-all': '全部放行（默认）', look: '只读' } as const;
 export const piDefault = 'Pi 默认模型';
 const modelsText = (models?: readonly string[]) => {
   if (!models) return '跟随主机';

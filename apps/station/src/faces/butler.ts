@@ -16,7 +16,7 @@ export function butlerPages(services: StationServices, state: string, handbook: 
   };
   function row(cell: unknown, project: unknown) {
     const driver = services.hubs.get(String(cell))?.projects.rows.get(String(project));
-    if (!driver) throw new HttpError(404, '这个项目没有映射到本机。');
+    if (!driver) throw new HttpError(404, '这个项目没有映射到此主机。');
     return driver;
   }
   function endedRows(cell: string, project: string, wanted?: string) {
@@ -93,7 +93,7 @@ export function butlerPages(services: StationServices, state: string, handbook: 
     'POST /api/butler/{profile}/{project}/restart': post(async (input, { profile, project }) => {
       const wi = typeof input.wi === 'string' ? input.wi : '';
       const ticket = services.cells().get(profile)?.projects.rowFor(project, wi);
-      if (!ticket) throw new HttpError(404, '它在这台主机上没有在跑。');
+      if (!ticket) throw new HttpError(404, '它在此主机上未运行。');
       await ticket.restart();
       return { row: view(ticket, services.mailbox.ownerInbox({ unread: true }), wi) };
     }),

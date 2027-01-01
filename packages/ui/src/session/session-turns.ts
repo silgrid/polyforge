@@ -197,7 +197,7 @@ export function processLabel({ messages, tools, agents = 0, durationMs, woken = 
     compacted ? `上下文压缩 ${compacted} 次` : '',
     messages ? `${messages} 条消息` : '',
     tools ? `${tools} 次工具调用` : '',
-    agents ? `${agents} 个子 agent` : '',
+    agents ? `${agents} 个子代理` : '',
     durationMs !== undefined ? `耗时 ${formatDuration(durationMs)}` : '',
   ].filter(Boolean).join(' · ') || '思考过程';
 }
@@ -212,7 +212,7 @@ export function wakeLabel({ causes, started, tools, agents = 0 }: { causes: read
     : `等 ${causes.length} 项${tally.map(({ state, count }, at) => `${at ? '、' : ' · '}${count === causes.length ? '' : `${count} 项`}${state}`).join('')}`;
   const title = last?.title ?? (several ? last?.kind?.trim() ?? '' : '');
   const more = [started.length > 1 ? `${started.length} 个后台任务已启动` : started.length ? `${started[0]} 已启动` : '',
-    tools ? `${tools} 次工具调用` : '', agents ? `${agents} 个子 agent` : ''].filter(Boolean).join(' · ');
+    tools ? `${tools} 次工具调用` : '', agents ? `${agents} 个子代理` : ''].filter(Boolean).join(' · ');
   if (!title && !ended && !more) return { title: '处理过程', state: '', rest: '' };
   return { title, state: ended && title ? `${several ? ' ' : ' · '}${ended}` : ended, rest: more && (title || ended) ? ` · ${more}` : more };
 }

@@ -145,7 +145,7 @@ export function debugIssues(input: DebugInput, name: (id: string) => string): De
 
   const pool = poolCount(input);
   if (pool && pool.total >= http1Connections - 1) {
-    add('pool', pool.total >= http1Connections ? 'error' : 'warning', `本浏览器在这台主机上至少占用了 HTTP/1.1 六个连接中的 ${pool.total} 个` +
+    add('pool', pool.total >= http1Connections ? 'error' : 'warning', `本浏览器在此主机上至少占用了 HTTP/1.1 六个连接中的 ${pool.total} 个` +
       `（${pool.streams} 个页面的事件流，本页 ${pool.requests + pool.poll} 个进行中请求）`);
   }
 

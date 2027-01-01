@@ -958,11 +958,11 @@ async function run() {
     console.log('PASS browser reads the session file tree, previews an authorized file, and inserts its reference');
 
     assert.equal((await page.request.get(`${origin}/api/memory?profile=memory-e2e&project=another-project`)).status(), 403);
-    await page.getByRole('button', { name: '在跑的工作流', exact: true }).click();
-    await check(page.getByRole('complementary', { name: '在跑的工作流', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: '运行中的工作流', exact: true }).click();
+    await check(page.getByRole('complementary', { name: '运行中的工作流', exact: true })).toBeVisible();
     await page.getByRole('button', { name: '记忆', exact: true }).click();
     await check(page.getByRole('heading', { name: '记忆', exact: true })).toBeVisible();
-    await check(page.getByRole('complementary', { name: '在跑的工作流', exact: true })).toHaveCount(0);
+    await check(page.getByRole('complementary', { name: '运行中的工作流', exact: true })).toHaveCount(0);
     const memoryScope = page.getByRole('group', { name: '数据范围', exact: true });
     await check(memoryScope.getByRole('combobox')).toHaveCount(0);
     await memoryScope.getByRole('button', { name: /^项目：/ }).click();
@@ -983,13 +983,13 @@ async function run() {
 
     await page.getByRole('button', { name: '工单入口', exact: true }).click();
     await check(page.getByRole('heading', { level: 1, name: '工单', exact: true })).toBeAttached();
-    await check(page.getByRole('complementary', { name: '在跑的工作流', exact: true })).toHaveCount(0);
+    await check(page.getByRole('complementary', { name: '运行中的工作流', exact: true })).toHaveCount(0);
     const workList = page.getByRole('region', { name: '工单列表', exact: true });
     await workList.getByRole('button', { name: /验证工单与运行侧栏/ }).click();
     const workDetail = page.getByRole('region', { name: '工单详情', exact: true });
     await check(workDetail).toContainText('验证工单详情来自主机。');
     await check(workDetail.getByRole('region', { name: '执行步骤', exact: true })
-      .getByText('本机没有此工单的运行记录，没有可读的执行步骤。', { exact: true })).toBeVisible();
+      .getByText('此主机没有此工单的运行记录，没有可读的执行步骤。', { exact: true })).toBeVisible();
     await check(workDetail.getByRole('region', { name: '步骤设置', exact: true })).toHaveCount(0);
     assert.deepEqual(hubs.unexpected, []);
     await page.getByRole('navigation', { name: '工作分类', exact: true }).getByRole('button', { name: '任务', exact: true }).click();
@@ -1131,7 +1131,7 @@ async function run() {
     const termHostId = keptBefore[0].host;
     await page.keyboard.type("(sleep 1; printf '%s%s\\n' 'WHILE-' 'CLOSED-OK') &");
     await page.keyboard.press('Enter');
-    await shell.getByRole('button', { name: '收起终端（里面的程序照跑）', exact: true }).click();
+    await shell.getByRole('button', { name: '收起终端（进程继续运行）', exact: true }).click();
     await check(shell).toBeHidden();
     console.log('PASS Shell opens the real local PTY and displays command output');
     await page.waitForTimeout(1500);
@@ -1143,7 +1143,7 @@ async function run() {
     await check(shell.locator('.xterm-rows')).toContainText('WHILE-CLOSED-OK');
     const keptAfter = await page.evaluate(() => JSON.parse(sessionStorage.getItem(`polyforge.workspace-shell.${location.origin}`) ?? '[]'));
     assert.equal(keptAfter[0]?.host, termHostId);
-    await shell.getByRole('button', { name: '收起终端（里面的程序照跑）', exact: true }).click();
+    await shell.getByRole('button', { name: '收起终端（进程继续运行）', exact: true }).click();
     console.log('PASS the terminal keeps its output while closed and is the same one after a reload');
 
     await page.getByRole('button', { name: '团队消息', exact: true }).click();
@@ -1380,8 +1380,8 @@ async function run() {
     await settingsPage(page).getByRole('tab', { name: '执行池', exact: true }).click();
     const machines = settingsPage(page).getByRole('table', { name: '机器', exact: true });
     const machineRow = id => machines.getByRole('row').filter({ has: page.getByRole('rowheader', { name: id, exact: true }) });
-    await check(machineRow(staleMachine).locator('td[data-label="心跳"]')).toHaveText(/^失联 /);
-    await check(machineRow(remoteMachine).locator('td[data-label="正在执行"]')).toHaveText('26 张');
+    await check(machineRow(staleMachine).locator('td[data-label="心跳"]')).toHaveText(/^离线 /);
+    await check(machineRow(remoteMachine).locator('td[data-label="运行中"]')).toHaveText('26 张');
     await dashSettings.getByRole('button', { name: '关闭设置', exact: true }).click();
 
     page.off('request', noteDashRead);

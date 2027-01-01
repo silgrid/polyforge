@@ -65,11 +65,11 @@ export function AgentListenerDialog({
   const trimmedTopic = topic.trim();
   const duplicateTopic = trimmedTopic !== '' && trimmedTopic !== initial?.topic && existingTopics.includes(trimmedTopic);
   const topicProblem = !trimmedTopic
-    ? '写一个要监听的 topic，或从下面选一个。'
+    ? '请填写要监听的 topic，或从下方选择。'
     : !isValidEventTopic(trimmedTopic)
       ? `topic 只能用字母、数字和 . _ -，最多 ${EVENT_TOPIC_MAX_LENGTH} 位。`
       : duplicateTopic
-        ? `这个智能体已经在监听 topic「${trimmedTopic}」了，同一个 topic 只能有一条监听。`
+        ? `此智能体已在监听 topic「${trimmedTopic}」，同一 topic 只能有一条监听。`
         : '';
   const trimmedText = text.trim();
   const emptyText = !trimmedText;
@@ -91,7 +91,7 @@ export function AgentListenerDialog({
   }
 
   return <Dialog
-    title={`${initial ? '修改事件监听' : '新增事件监听'} · ${agent.name}`}
+    title={`${initial ? '编辑事件监听' : '新增事件监听'} · ${agent.name}`}
     onClose={onClose}
     onSubmit={submit}
     footer={<>
@@ -100,14 +100,14 @@ export function AgentListenerDialog({
     </>}
   >
     <div className="timer-form pf-inline-scope">
-      {onDuty && <p className="agents-timer-note">长期值守已开：收到事件会逐条发给这个工作空间里正在值守的会话，不分项目，不另开新的。</p>}
+      {onDuty && <p className="agents-timer-note">长期值守已开启：收到事件会逐条发给此工作空间的值守会话，不分项目，不另开新会话。</p>}
       <Field label="监听的 topic" error={topic ? topicProblem || undefined : undefined}>
         <input
           className="pf-inline-input"
           aria-label="监听的 topic"
           autoComplete="off"
           maxLength={EVENT_TOPIC_MAX_LENGTH}
-          placeholder="如 github.review，可直接点下面或手填"
+          placeholder="如 github.review，可直接点击下方选项或手动填写"
           value={topic}
           onChange={event => setTopic(event.target.value)}
         />
@@ -131,18 +131,18 @@ export function AgentListenerDialog({
         <textarea className="pf-inline-input" rows={3} maxLength={2000} aria-label="收到后做什么"
           placeholder="比如：收到 PR 评审请求后查看改动并给出评审意见"
           value={text} onChange={event => setText(event.target.value)} />
-        {emptyText && <p className="desktop-field-error">写明收到事件后要它做什么。</p>}
+        {emptyText && <p className="desktop-field-error">请填写收到事件后要执行的内容。</p>}
         {tooLong && <p className="desktop-field-error">最多 2000 个字。</p>}
       </div>
       {!isReadOnly && <p className="agents-timer-note" data-tone="amber" role="status">
-        它收到事件后可以自己改文件、跑命令；下面的开关只管它能不能派发给别的智能体和工作流。
+        收到事件后它可以修改文件、执行命令；下方开关仅控制能否派发给其他智能体和工作流。
       </p>}
       <label className="agents-listener-dispatch" htmlFor={dispatchId}>
         <input id={dispatchId} type="checkbox" role="switch" checked={allowDispatch}
           onChange={event => setAllowDispatch(event.target.checked)} />
         <span>
           <strong>允许直接派发</strong>
-          <small>关闭时，事件触发的轮次不能开工作流、提交或认领工单、发事件，派出智能体也不带授权。</small>
+          <small>关闭时，事件触发的轮次不能启动工作流、提交或认领工单、发送事件，派发的智能体也不带授权。</small>
         </span>
       </label>
       {saving.error && <ErrorDetail className="desktop-form-error">{saving.error}</ErrorDetail>}

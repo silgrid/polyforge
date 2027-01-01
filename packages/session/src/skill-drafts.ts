@@ -42,8 +42,8 @@ export function checkedSlug(value: unknown): string {
 }
 
 export function checkedSkillContent(input: { name?: unknown; when?: unknown; text?: unknown }): SharedSkillContent {
-  const name = checkedLine('名字', input.name, 60);
-  const when = checkedLine('「什么时候用」', input.when, 1024);
+  const name = checkedLine('名称', input.name, 60);
+  const when = checkedLine('「使用场景」', input.when, 1024);
   return { name, when, text: checkedText('正文', input.text) };
 }
 
@@ -59,8 +59,8 @@ function readString(field: string, value: unknown): string {
 function parseMeta(raw: string | undefined, fresh: boolean): SkillMeta {
   if (raw === undefined) throw failure(400, '没有 skill.json。');
   const data = parseObject(files.meta, raw);
-  const name = readString('名字', data.name ?? '');
-  const when = readString('「什么时候用」', data.when ?? '');
+  const name = readString('名称', data.name ?? '');
+  const when = readString('「使用场景」', data.when ?? '');
   if (!fresh) return { name, when };
   return { name, slug: readString('调用名', data.slug ?? ''), when };
 }
@@ -137,7 +137,7 @@ export function createSkillDrafts(state: string, versions: SkillVersionOps) {
     const { text, name, slug, when } = input;
     const metaChanged = name !== undefined || slug !== undefined || when !== undefined;
     if (text === undefined && !metaChanged) throw failure(400, '技能请求无效。');
-    if (kind === 'builtin' && metaChanged) throw failure(409, '内置技能的名字、调用名和「什么时候用」跟官方，不能改。');
+    if (kind === 'builtin' && metaChanged) throw failure(409, '内置技能的名称、调用名和「使用场景」跟随官方，不可修改。');
     if (kind === 'custom' && slug !== undefined) throw failure(409, '保存以后不能改调用名。');
     if (text !== undefined) put(key, files.text, checkedText('正文', text));
     if (!metaChanged) return;
@@ -148,9 +148,9 @@ export function createSkillDrafts(state: string, versions: SkillVersionOps) {
       throw error;
     }
     const next: SkillMeta = {
-      name: name === undefined ? current.name : readString('名字', name),
+      name: name === undefined ? current.name : readString('名称', name),
       ...(kind === 'fresh' && { slug: slug === undefined ? current.slug ?? '' : readString('调用名', slug) }),
-      when: when === undefined ? current.when : readString('「什么时候用」', when),
+      when: when === undefined ? current.when : readString('「使用场景」', when),
     };
     putMeta(key, next);
   }

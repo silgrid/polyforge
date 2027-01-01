@@ -271,13 +271,13 @@ export class SessionHost {
     };
   }
 
-  async stopFor(action: '删除' | '归档' | '注销' | '停下'): Promise<void> {
+  async stopFor(action: '删除' | '归档' | '移除' | '停下'): Promise<void> {
     if (this.forkLock) throw refused(409, `会话正在创建分支，请稍后再${action}。`);
     for (let left = 100; action === '停下' && left && (this.controlling || this.delivering); left--) await delay(100);
     if (this.controlling || this.delivering) throw refused(409, `会话正在处理另一条命令，请稍后再${action}。`);
     const slot = this.slot;
     if (!slot) return;
-    await this.stop(slot, `${action === '注销' ? '工作空间' : '会话'}已${action}，本轮已停止。`, refused(504, `会话没能在 10 秒内停止${action === '停下' ? '' : `，未${action}`}。`));
+    await this.stop(slot, `${action === '移除' ? '工作空间' : '会话'}已${action}，本轮已停止。`, refused(504, `会话没能在 10 秒内停止${action === '停下' ? '' : `，未${action}`}。`));
   }
 
   forgetCatalog(): void {

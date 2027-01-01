@@ -120,8 +120,8 @@ test('no workspace: the menu says so and leads to 设置 › 工作空间', asyn
   await signIn(page);
   const { right, button } = await splitEmpty(page);
   await button.click();
-  const menu = page.getByRole('menu', { name: '还没有工作空间' });
-  await expect(menu).toContainText('这台主机还没有工作空间');
+  const menu = page.getByRole('menu', { name: '暂无工作空间' });
+  await expect(menu).toContainText('此主机暂无工作空间');
   await menu.getByRole('menuitem', { name: '去设置添加工作空间' }).click();
   await expect(settingsDialog(page)).toBeVisible();
   await expectSettingsPage(page, '工作空间');

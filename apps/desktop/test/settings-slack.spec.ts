@@ -13,7 +13,7 @@ async function open(page: Page, me: 'usr_me' | 'usr_root', slack?: Record<string
   await signIn(page);
   await page.getByRole('button', { name: '设置', exact: true }).click();
   await goToSettings(page, '连接');
-  await expect(settingsPage(page).getByText('同时跑的工单', { exact: true })).toBeVisible();
+  await expect(settingsPage(page).getByText('同时运行的工单', { exact: true })).toBeVisible();
 }
 
 const section = (page: Page) => settingsPage(page).getByRole('region', { name: 'Slack', exact: true });
@@ -84,14 +84,14 @@ test('while Slack is out of reach an admin reads why and a member whom to ask', 
   const down = { ...online, online: false, reason: 'App Token 不对（invalid_auth）' };
   await open(page, 'usr_root', down);
   await expect(section(page).getByRole('alert')).toHaveText('App Token 不对（invalid_auth）');
-  await expect(section(page)).toContainText('连不上');
+  await expect(section(page)).toContainText('无法连接');
   await settings(page).screenshot({ path: testInfo.outputPath('admin-down.png') });
   await change(page, online);
   await expect(section(page)).toContainText('已连接');
   await expect(section(page).getByRole('alert')).toHaveCount(0);
 
   await open(page, 'usr_me', down);
-  await expect(section(page)).toContainText('Slack 暂时连不上，找管理员。');
+  await expect(section(page)).toContainText('Slack 暂时无法连接，请联系管理员。');
   await expect(section(page)).not.toContainText('App Token');
   await expect(section(page).getByRole('button', { name: /绑定/ })).toHaveCount(0);
 });

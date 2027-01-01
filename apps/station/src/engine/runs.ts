@@ -59,7 +59,7 @@ export function assembleRuns(services: StationServices, tokens: TokenRegistry, c
     waitsFor: services.waitsFor, stopStarted: services.stopStarted,
     admission(workspace) {
       if (slots.snapshot().paused) throw new PfError('DAEMON-409', 'Host is paused');
-      if (workspace && services.workspaceState(workspace) !== 'active') throw new PfError('DAEMON-409', '工作空间停用了，启用后再接着跑');
+      if (workspace && services.workspaceState(workspace) !== 'active') throw new PfError('DAEMON-409', '工作空间已停用，启用后再继续');
     },
     memberFailed: failure => { bus.publish(topics.run(hub, failure.wi), 'member.failed', failure); },
     dispatch: stepDispatch(tokens, cell, env, {

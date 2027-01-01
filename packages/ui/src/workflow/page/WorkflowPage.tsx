@@ -9,7 +9,7 @@ import { readAgent } from './workflow-agent.tsx';
 import { useWorkflowProjects, WorkflowProjects, type OwnSettings } from './workflow-projects.tsx';
 import { WorkflowDetail, WorkflowSharePreview, type DetailState } from './workflow-detail.tsx';
 import { WorkflowEditor, type EnsureWorkflowSession, type RegisterUnsaved, type RenderWorkflowSession, type WorkflowEditorPlace } from './workflow-editor.tsx';
-import { copyName, freshCopyName, WorkflowDraftRows, WorkflowEntryDialog, WorkflowEntryRow, type EntryDialog } from './workflow-list.tsx';
+import { copyDiscardInfo, copyName, freshCopyName, WorkflowDraftRows, WorkflowEntryDialog, WorkflowEntryRow, type EntryDialog } from './workflow-list.tsx';
 import type { RunsPort } from './workflow-runs.tsx';
 import './workflow-view.css';
 
@@ -179,7 +179,7 @@ export function WorkflowPage({ lanes, workspaces, blocked, registerUnsaved, ensu
       reread();
       selectSaved(read);
     } catch (caught) {
-      setPageError(failedText('重存失败', caught));
+      setPageError(failedText('重新保存失败', caught));
     } finally { setResaveBusy(''); }
   }
 
@@ -191,7 +191,7 @@ export function WorkflowPage({ lanes, workspaces, blocked, registerUnsaved, ensu
       reread();
       selectSaved(read);
     } catch (caught) {
-      throw new Error(failedText('重存失败', caught));
+      throw new Error(failedText('重新保存失败', caught));
     }
   }
 
@@ -331,7 +331,7 @@ export function WorkflowPage({ lanes, workspaces, blocked, registerUnsaved, ensu
                 selectWorkflow(id);
               }}
               installNotice={content => workflowHasScripts(content.files)
-                ? '里面的脚本会以你的身份在这台主机上运行。'
+                ? '里面的脚本会以你的身份在此主机上运行。'
                 : undefined}
               renderContent={content => <WorkflowSharePreview files={content.files} settings={settings} />} />
               : listLoading ? <p role="status" className="wf-muted">正在读取工作流…</p>
@@ -381,14 +381,14 @@ export function WorkflowPage({ lanes, workspaces, blocked, registerUnsaved, ensu
       {entryDialog && <WorkflowEntryDialog dialog={entryDialog} onChange={setEntryDialog}
         onClose={() => { if (!entryDialog.busy) setEntryDialog(undefined); }} onSubmit={() => void submitEntryDialog()} />}
       <ConfirmActionDialog action={discarding}
-        title={discarding.subject ? `丢弃「${copyName(discarding.subject)}」？` : ''}
-        points={discarding.subject ? [!discarding.subject.lastSavedName ? '副本和它的会话会一起移除。' : '丢弃后回到已保存的内容。'] : []}
-        confirmLabel="丢弃" onConfirm={confirmDiscard}
+        title={discarding.subject ? `${copyDiscardInfo(discarding.subject).label}「${copyName(discarding.subject)}」？` : ''}
+        points={discarding.subject ? [copyDiscardInfo(discarding.subject).point] : []}
+        confirmLabel={discarding.subject ? copyDiscardInfo(discarding.subject).label : '放弃修改'} onConfirm={confirmDiscard}
         more={discarding.subject && discardConflict
           ? <Button size="small" busy={discarding.active === 'resave'} disabled={discarding.busy || !!resaveBusy}
             onClick={() => void discarding.run('resave', resaveFromDiscard, {
-              title: `重存「${copyName(discarding.subject!)}」`, confirmLabel: '重存',
-            })}>重存</Button>
+              title: `重新保存「${copyName(discarding.subject!)}」`, confirmLabel: '重新保存',
+            })}>重新保存</Button>
           : undefined} />
     </>}
   </main>;

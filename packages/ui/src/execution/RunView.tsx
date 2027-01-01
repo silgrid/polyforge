@@ -78,9 +78,9 @@ export function RunView(props: RunViewProps) {
   if (!props.snapshot) return <div className="run-view">
     <Asks asking={asking} />
     {props.takingOver
-      ? <p className="run-taking-over" role="status">{props.takingOver === 'waiting' ? '排队中，等空位' : '正在开跑'}</p>
+      ? <p className="run-taking-over" role="status">{props.takingOver === 'waiting' ? '排队中' : '正在启动'}</p>
       : props.parked ? <StoppedElsewhere profile={props.hub} wi={props.wi} />
-      : <p role="status">本机没有{isRunID(props.wi) ? ` ${props.wi} ` : '此工单的'}运行记录，没有可读的执行步骤。</p>}
+      : <p role="status">此主机没有{isRunID(props.wi) ? ` ${props.wi} ` : '此工单的'}运行记录，没有可读的执行步骤。</p>}
   </div>;
   return <RunBody {...props} asking={asking} onSession={setSession} snapshot={props.snapshot} />;
 }
@@ -197,7 +197,8 @@ function StepCard({ step, sessionStep, labels, catalogs, place, renderStep, sett
           {step.state === 'pending' ? <b>{stepWord(step) ?? stateText.pending}</b>
             : step.state === 'skipped' ? <b>{stateText.skipped}</b>
             : <>
-              {step.state === 'stopped' && <span className="run-step-state-text">{stateText.stopped}</span>}
+              {(step.state === 'stopped' || step.state === 'interrupted' || step.state === 'failed')
+                && <span className="run-step-state-text" data-state={step.state}>{stateText[step.state]}</span>}
               <b>{step.word ?? duration ?? stateText[step.state]}</b>
               {meta && <span>{meta}</span>}
             </>}
@@ -211,8 +212,8 @@ function StepCard({ step, sessionStep, labels, catalogs, place, renderStep, sett
       {step.startedAt && <div className="run-step-fact"><span>开始</span>
         <b><time dateTime={step.startedAt}>{dateMinute(step.startedAt)}</time></b></div>}
       <div className="run-step-fact"><span>轮次</span><b>第 {step.round} 轮</b></div>
-      {newest && <StepSessionPopover title={step.woken ? label : `${label} · 第 ${latest!.round} 轮`} label="看会话" session={newest.session}
-        renderStep={renderStep} place={place} className="shell-button run-step-open" content="看会话" />}
+      {newest && <StepSessionPopover title={step.woken ? label : `${label} · 第 ${latest!.round} 轮`} label="查看会话" session={newest.session}
+        renderStep={renderStep} place={place} className="shell-button run-step-open" content="查看会话" />}
     </div>
     {step.decisions.length > 0 && <DecisionFold label="这步的决定" listLabel="决定台账"
       decisions={[...step.decisions].reverse()} defaultOpen run={run}

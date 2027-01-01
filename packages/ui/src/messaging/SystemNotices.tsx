@@ -57,7 +57,7 @@ export function SystemNotices({ icon: Icon, blocked, ...opening }: Opening & { i
       {unread > 0 && <span className="shell-tool-attention-count" aria-hidden="true">{unread > 99 ? '99+' : unread}</span>}</button>
     {open && <NoticesPopover id={id} popup={popup} anchor={root} onClose={() => setOpen(false)} onRead={read} {...opening}
       notices={enabled ? notices : undefined} note={blocked !== undefined ? <p className="system-notices-empty">{blocked}</p>
-        : error !== undefined ? <ListNote className="system-notices-empty" kind="error" failure={{ reason: error }} retry={() => { setError(undefined); again(); }}>没读到系统通知。</ListNote>
+        : error !== undefined ? <ListNote className="system-notices-empty" kind="error" failure={{ reason: error }} retry={() => { setError(undefined); again(); }}>无法读取系统通知。</ListNote>
         : !notices ? <ListNote className="system-notices-empty" kind="loading">正在读取…</ListNote>
         : !notices.length && <p className="system-notices-empty">没有通知</p>} />}
   </div>;

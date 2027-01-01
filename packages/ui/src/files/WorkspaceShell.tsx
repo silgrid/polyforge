@@ -670,7 +670,7 @@ export function WorkspaceShell({ session, transport, connection, origin, station
         badge: <span className="workspace-shell-dot" data-status={tab.status === 'reconnecting' ? 'connecting' : tab.status} role="img"
           aria-label={statusLabel[tab.status]} />,
       }))}
-      actions={actions} closeIcon={closeIcon} collapseIcon={tuckIcon} collapseLabel="收起终端（里面的程序照跑）" onCollapse={onClose} />
+      actions={actions} closeIcon={closeIcon} collapseIcon={tuckIcon} collapseLabel="收起终端（进程继续运行）" onCollapse={onClose} />
     <div id={panelId} className="workspace-shell-panel" role="tabpanel"
       {...(shown >= 0 ? { 'aria-labelledby': sidePanelTabId(panelId, shown) } : { 'aria-label': '终端' })}>
       {connection && tabs.map(tab => <LazyRun key={tab.run} lazy={lazy} tab={tab} active={tab.n === active} shown={!hidden && tab.n === active}

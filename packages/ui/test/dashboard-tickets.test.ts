@@ -90,7 +90,7 @@ test('classifies ticket states, keeps doing separate from waiting, counts drafts
   assert.equal(freshRow.idleDays, 0);
   assert.equal(freshRow.sessionLane, true);
   assert.equal(freshRow.hasTrack, false);
-  assert.equal(freshRow.stepText, '在做');
+  assert.equal(freshRow.stepText, '进行中');
 
   assert.deepEqual(filterTicketRows(summary, 'waiting').map(row => row.ticket.id), ['t3']);
   assert.deepEqual(filterTicketRows(summary, 'doing').map(row => row.ticket.id), ['t1', 't2']);

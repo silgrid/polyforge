@@ -86,7 +86,7 @@ export function ScriptProgressView({ target, step, turn, running }: {
       </p>
       <pre>{value.output}</pre>
     </section> : !error && !records.length && <p className="step-flyout-who" role="status">
-      {reading && !value ? '正在读取脚本进度…' : '正在执行，还没有输出。'}
+      {reading && !value ? '正在读取脚本进度…' : '运行中，尚无输出。'}
     </p>)}
   </div>;
 }

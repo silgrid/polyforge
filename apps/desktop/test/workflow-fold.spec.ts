@@ -19,7 +19,7 @@ test('有滚动条占宽度时，两栏还是一栏只定一次，「返回列�
   await openPane(page, withRuns(world({ wi: 'wi_a', slug: 'polyforge#500', goal: '登录页修复' })), [], undefined, { lanes });
   const detail = await openWorkflow(page, 'ship');
   const list = page.getByRole('navigation', { name: '工作流列表' });
-  await tool(page, '票队列').click();
+  await tool(page, '工单队列').click();
   await expect(list).toBeHidden();
   await detail.getByRole('button', { name: '返回列表' }).click();
   await expect(list).toBeVisible();

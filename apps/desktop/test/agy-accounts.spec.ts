@@ -4,7 +4,7 @@ import type { Page } from '@playwright/test';
 import { agyUsed, expectApart, expectInUse, link, main, openAccounts, serveAccounts, work } from './claude-accounts-fixture.ts';
 import { expectFits, meter } from './harness-quota-fixture.ts';
 
-const switched = '正在跑的这一轮用原来的账号跑完，各会话从下一条消息起用新账号。换的时候，会话开着的开发服务器会停掉。';
+const switched = '当前这一轮用原来的账号完成，各会话从下一条消息起用新账号。换的时候，会话开着的开发服务器会停掉。';
 const serve = (page: Page, options: Parameters<typeof serveAccounts>[1] = {}) => serveAccounts(page, { harness: 'antigravity', ...options });
 const open = (page: Page) => openAccounts(page, false, 'antigravity');
 
@@ -26,7 +26,7 @@ test('an Antigravity account is added, signed in to, renamed, signed out and rem
   const { auth, row, menu } = await open(page);
   await auth.getByRole('button', { name: '添加账号', exact: true }).click();
   const form = auth.getByRole('group', { name: '添加账号', exact: true });
-  await form.getByRole('textbox', { name: '名字', exact: true }).fill('工作账号');
+  await form.getByRole('textbox', { name: '名称', exact: true }).fill('工作账号');
   await form.getByRole('button', { name: '添加', exact: true }).click();
   const added = row('工作账号');
   await expect(added.getByRole('link', { name: link, exact: true })).toBeVisible();
@@ -41,7 +41,7 @@ test('an Antigravity account is added, signed in to, renamed, signed out and rem
   await expect(row('默认账号').getByRole('menuitem')).toHaveText(['改名', '重新登录']);
   await page.keyboard.press('Escape');
   await menu('工作账号', '改名');
-  await added.getByRole('textbox', { name: '名字', exact: true }).fill('公司账号');
+  await added.getByRole('textbox', { name: '名称', exact: true }).fill('公司账号');
   await added.getByRole('button', { name: '保存', exact: true }).click();
   const renamed = row('公司账号');
   await expect(renamed.getByRole('button', { name: '启用 公司账号', exact: true })).toBeVisible();

@@ -124,7 +124,7 @@ test('a paused host and a switched-off workspace refuse the page and the command
   w.services.slots.resume();
   await writeFile(w.config, (await readFile(w.config, 'utf8')).replace('name = "ws"\n', 'name = "ws"\ndisabled = true\n'), { mode: 0o600 });
   await refused('工作流要在启用的工作空间里开。', [start]);
-  await refused('工作空间停用了', [goOn]);
+  await refused('工作空间已停用', [goOn]);
   assert.equal((await h.ok('GET', runsPath)).runs.length, 1);
 });
 

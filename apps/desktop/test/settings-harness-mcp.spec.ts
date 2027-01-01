@@ -98,7 +98,7 @@ test('a server is added by its URL or its command with secrets one per line, nev
   await form.getByLabel('名称', { exact: true }).fill('docs');
   await form.getByLabel('网址', { exact: true }).fill('https://new.example.test/mcp');
   await form.getByRole('button', { name: '添加', exact: true }).click();
-  await expect(form).toContainText('已有 docs，要先删掉它再加。');
+  await expect(form).toContainText('已有 docs，请先删除后再添加。');
   expect(fixture.calls.some(([, body]) => (body as { action?: string } | null)?.action === 'add')).toBe(false);
   await form.getByLabel('名称', { exact: true }).fill('web');
   await form.getByLabel('网址', { exact: true }).fill('new.example.test/mcp');
@@ -141,7 +141,7 @@ test('a server goes after a confirmation, which keeps a refusal; with none left 
   const remove = () => row(page, 'files').getByRole('button', { name: '删除 files', exact: true }).click();
   const confirm = page.getByRole('dialog', { name: '删除 files？' });
   await remove();
-  await expect(confirm).toContainText('从 Pi 自己的配置里删掉，终端里也不再有它。');
+  await expect(confirm).toContainText('从 Pi 自己的配置中删除，终端里也不再有它。');
   await confirm.getByRole('button', { name: '取消', exact: true }).click();
   await expect(row(page, 'files')).toBeVisible();
   await remove();
@@ -151,7 +151,7 @@ test('a server goes after a confirmation, which keeps a refusal; with none left 
   fixture.gate.refuse = undefined;
   await confirm.getByRole('button', { name: '删除', exact: true }).click();
   await expect(confirm).toHaveCount(0);
-  await expect(section(page)).toContainText('还没有 MCP。');
+  await expect(section(page)).toContainText('暂无 MCP。');
   expect(fixture.calls.at(-1)).toEqual(['pi', { action: 'remove', name: 'files' }]);
   await expect(section(page).getByRole('button', { name: '重新检查' })).toHaveCount(0);
 });

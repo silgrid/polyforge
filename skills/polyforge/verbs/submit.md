@@ -38,7 +38,7 @@ has said to run this ticket (the `ticket-talk` skill). A ticket a session
 filed is AI-started and needs `--approve`; the owner's own does not. Add
 `--approve` only to a ticket that needs approval — one a session or the
 butler filed; it is refused when the caller is not a maintainer or an admin.
-The page's 「确认并开跑」 is the same operation. A ticket that already ran is past
+The page's 「确认并执行」 is the same operation. A ticket that already ran is past
 the checks below.
 
 `--adopt-capsule` continues an exported capsule chain as this registration
@@ -211,7 +211,7 @@ the cause is gone; the card shows the reason. An `--after` predecessor that fail
 or is canceled sends the ticket back to `needs_owner` and drops the submission. A
 child that does so does not: the ticket keeps waiting, its reason reads
 「前置票 <child> 已失败」 or 「已取消」, and it goes on only once the child is
-detached (`pf file edit <child> --parent ""`). A start that fails shows 「没跑起来：<reason>」 with 「重试」 on the
+detached (`pf file edit <child> --parent ""`). A start that fails shows 「启动失败：<reason>」 with 「重试」 on the
 card. When the claim itself was refused the ticket is still `ready`, and after
 the cause is fixed `pf submit <id>` starts it as well; when the claim went through
 and a later part failed (a clone, say), this host holds the ticket and 「重试」 or a

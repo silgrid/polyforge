@@ -13,7 +13,7 @@ const tones: Partial<Record<keyof typeof verdicts, string>> = { pass: 'blue', re
 type Sent = { busy?: true; error?: string; status?: string };
 
 function lineNotes({ reason, waiting, waitingFor = [] }: CardRow, error = ''): string[] {
-  const why = reason ? !error.includes(reason) && reason : waiting === 'taking' ? '正在开跑' : waiting === 'waiting' && '等空位';
+  const why = reason ? !error.includes(reason) && reason : waiting === 'taking' ? '正在启动' : waiting === 'waiting' && '排队中';
   const blockers = waitingFor.filter(slug => !`${reason} ${error}`.includes(slug));
   return [...(why ? [why] : []), ...(blockers.length ? [`等 ${blockers.join('、')} 完成`] : [])];
 }
@@ -80,7 +80,7 @@ export function QueueTab({ open, rows, truncated, shows, filtered, labels, expan
     const talk = onChat && wi && slug && (draft || confirm || missing) && (
       <Button size="small" aria-label={`${talkLabel} ${ref}`} onClick={() => onChat(chatTarget)}>{talkLabel}</Button>
     );
-    const [label, doing] = check ? ['核对通过，关工单', '正在关工单…'] : confirm ? ['确认并开跑', '正在提交…'] : status === 'ready' ? ['开跑', '正在提交…'] : ['重试', '正在重试…'];
+    const [label, doing] = check ? ['核对通过，关工单', '正在关工单…'] : confirm ? ['确认并执行', '正在提交…'] : status === 'ready' ? ['执行', '正在提交…'] : ['重试', '正在重试…'];
     const run = (confirm ? !noWorkflow && !row.reason : check || status === 'start_failed' || startable(status, row.reason)) && <Button kind={confirm || check ? 'primary' : 'secondary'} size="small" aria-label={`${label} ${ref}`}
       aria-disabled={state?.busy} onClick={() => void decide(row, check ? closeCard : submitCard)}>{state?.busy ? doing : label}</Button>;
     const priority = priorities[row.priority as keyof typeof priorities];
@@ -104,9 +104,9 @@ export function QueueTab({ open, rows, truncated, shows, filtered, labels, expan
         <div key={name}><dt>{name}</dt><dd>{words}</dd></div>)}</dl>}
       {!draft && !confirm && lineNotes(row, error).map(note => <p key={note}>{note}</p>)}
       {draft && row.reason && <p>{row.reason}</p>}
-      {noWorkflow && confirm && <p>没有工作流，不能开跑：要先在会话里审查一次。</p>}
+      {noWorkflow && confirm && <p>没有工作流，无法执行：需先在会话中审查一次。</p>}
       {confirm && row.reason && <p>{row.reason}</p>}
-      {confirm && row.approval && !noWorkflow && !row.reason && <p>这张工单是 AI 建的，点「确认并开跑」也表示你同意做这件事。</p>}
+      {confirm && row.approval && !noWorkflow && !row.reason && <p>这张工单是 AI 建的，点击「确认并执行」即表示你同意执行。</p>}
       {error && <p className="run-error" role="alert">{error}</p>}
     </li>;
   }

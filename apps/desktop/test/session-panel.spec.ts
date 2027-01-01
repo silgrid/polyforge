@@ -166,7 +166,7 @@ test('the background popover closes on Esc from its trigger without reaching the
   const toggle = region.locator('.session-meta .session-background');
   await expect(toggle).toHaveText('后台 1');
   await toggle.click();
-  const list = page.getByRole('list', { name: '运行中的子 agent 和任务' });
+  const list = page.getByRole('list', { name: '运行中的子代理和任务' });
   await expect(list).toBeVisible();
   await expect(toggle).toBeFocused();
   await page.keyboard.press('Escape');
@@ -347,7 +347,7 @@ test('record mode opens a sub-agent\'s detail to read only, with no worktree int
   await expect(worktree).toBeVisible();
   await expect(worktree.getByRole('button', { name: '移除 worktree' })).toHaveCount(0);
   await card.getByRole('button', { name: '查看详情' }).click();
-  const detail = page.getByRole('dialog', { name: '子 agent 详情' });
+  const detail = page.getByRole('dialog', { name: '子代理详情' });
   await expect(detail.getByRole('heading', { level: 2 })).toHaveText('隔离改动');
   await expect(detail.getByRole('button', { name: /停止|移除 worktree|发送/ })).toHaveCount(0);
   await expect(detail.getByRole('textbox')).toHaveCount(0);
@@ -359,7 +359,7 @@ const flyout = (page: Page) => page.locator('dialog.step-flyout');
 const facts = (page: Page) => flyout(page).locator('.step-flyout-facts');
 const state = (page: Page) => flyout(page).locator('.step-flyout-state');
 const next = (page: Page) => flyout(page).getByRole('button', { name: /^下一轮/ });
-const nextPanel = (page: Page) => flyout(page).getByRole('dialog', { name: '下一轮怎么跑' });
+const nextPanel = (page: Page) => flyout(page).getByRole('dialog', { name: '下一轮设置' });
 async function openFlyoutPage(page: Page, query = '') {
   expect((await page.request.post(`${origin}/__fixture/reset`, { data: { sessions: ['step-build-1', 'step-build-2', 'step-verify-1']
     .map(id => ({ id, name: `会话 ${id}`, kind: 'step', harness: 'pi' })) } })).ok()).toBe(true);
@@ -377,7 +377,7 @@ test('步骤浮框：一步的事实、下一轮和会话；Esc 和 ✕ 关掉�
   await openFlyoutPage(page, '&waiting=verify');
   await step(page, '构建').click();
   await expect(flyout(page)).toHaveAccessibleName('构建 · 第 1 轮');
-  await expect(state(page)).toHaveText('完成');
+  await expect(state(page)).toHaveText('已完成');
   await expect(facts(page)).toHaveText('用时 18 分钟 · 00:02 开始 · 最多 180 分钟');
   await expect(flyout(page).getByText(/^本轮/)).toHaveText('本轮 Opus 5.5 · 思考 高');
   await expect(next(page)).toHaveText('下一轮 Opus 5.5 · 思考 高 备用 1');
@@ -398,7 +398,7 @@ test('步骤浮框：一步的事实、下一轮和会话；Esc 和 ✕ 关掉�
   await expect(step(page, '构建')).toBeFocused();
 });
 
-const agentDetail = (page: Page) => flyout(page).getByRole('dialog', { name: '子 agent 详情' });
+const agentDetail = (page: Page) => flyout(page).getByRole('dialog', { name: '子代理详情' });
 const taskDetail = (page: Page) => flyout(page).getByRole('dialog', { name: '后台任务详情' });
 async function openRunningStep(page: Page) {
   await openFlyoutPage(page);
@@ -548,7 +548,7 @@ test('步骤浮框：下一轮的面板改首选、备用和跳过，按钮上�
   await expect(rows.first()).toContainText('首选');
   await expect(rows.first()).toContainText('来自项目配置');
   await expect(rows.last()).toContainText('备用');
-  await expect(rows.last()).toContainText('首选用不了时才用');
+  await expect(rows.last()).toContainText('首选不可用时使用');
   const [outer, inner] = [(await flyout(page).boundingBox())!, (await nextPanel(page).boundingBox())!];
   expect(inner.y + inner.height).toBeLessThanOrEqual(outer.y + outer.height);
   expect(inner.x + inner.width).toBeLessThanOrEqual(outer.x + outer.width);
@@ -562,7 +562,7 @@ test('步骤浮框：下一轮的面板改首选、备用和跳过，按钮上�
   await expect(flyout(page)).toBeVisible();
   await expect(next(page)).toBeFocused();
   await next(page).click();
-  await flyout(page).getByText('完成', { exact: true }).click();
+  await flyout(page).getByText('已完成', { exact: true }).click();
   await expect(nextPanel(page)).toHaveCount(0);
   await expect(flyout(page)).toBeVisible();
   await next(page).click();
@@ -611,7 +611,7 @@ test('步骤浮框在 320 宽的手机上：模型的来源写全，不省略', 
   await openFlyoutPage(page, '&backups=1');
   await step(page, '构建').click();
   await next(page).click();
-  for (const text of ['来自项目配置', '首选用不了时才用']) {
+  for (const text of ['来自项目配置', '首选不可用时使用']) {
     const note = nextPanel(page).getByText(text).first();
     await expect(note).toBeVisible();
     expect(await note.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
@@ -648,7 +648,7 @@ test('步骤浮框在手机上：后台 N 点开能看子代理', async ({ brows
   const page = await context.newPage();
   const work = await openStepWork(page);
   await runningButton(page).tap();
-  const list = page.getByRole('list', { name: '运行中的子 agent 和任务' });
+  const list = page.getByRole('list', { name: '运行中的子代理和任务' });
   for (const row of await list.getByRole('button').all()) expect((await row.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   await list.getByRole('button', { name: /核对文档/ }).tap();
   await expect(agentDetail(page).getByText('第一处已核对。')).toBeVisible();

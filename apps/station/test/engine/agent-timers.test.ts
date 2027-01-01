@@ -68,15 +68,15 @@ test('a due timer opens a new session matching manual start, skips opening messa
   assert.match(live.agentPrompt!, /^你负责检查依赖。[\s\S]*这次做的项目：网关（AIHub：gmi）/);
   assert.equal(sessions().store.turns(created.id)[0]!.requestId, `timer:t-dep:${due}`);
 
-  assert.deepEqual(timersOf(agent)!.timers[0]!.last, { at: due, text: '在做', session: created.id });
+  assert.deepEqual(timersOf(agent)!.timers[0]!.last, { at: due, text: '进行中', session: created.id });
 
   live.raw({ type: 'extension_ui_request', id: 'q1', method: 'confirm', title: '升级吗', message: 'npm update' });
-  assert.deepEqual(timersOf(agent)!.timers[0]!.last, { at: due, text: '等你答复', session: created.id });
+  assert.deepEqual(timersOf(agent)!.timers[0]!.last, { at: due, text: '待答复', session: created.id });
   live.raw({ type: 'extension_ui_closed', id: 'q1' });
 
   live.raw({ type: 'prompt_error', errorMessage: 'network error' });
   live.settle();
-  assert.deepEqual(timersOf(agent)!.timers[0]!.last, { at: due, text: '停下了没做完', session: created.id });
+  assert.deepEqual(timersOf(agent)!.timers[0]!.last, { at: due, text: '已停止', session: created.id });
 
   await sessions().deliver(owner, { id: created.id, text: '继续' });
   live.say('都检查完了');
@@ -307,7 +307,7 @@ test('deregistered workspace, disabled workspace, unbound project and unavailabl
   let due = timersOf(agent)!.timers[0]!.next!;
   await sessions().checkTimers(due + 1_000);
   assert.equal(sessions().rows(owner).sessions.length, 0);
-  assert.deepEqual(timersOf(agent)!.timers[0]!.last, { at: due, text: '跳过了：工作空间已注销', skipped: true });
+  assert.deepEqual(timersOf(agent)!.timers[0]!.last, { at: due, text: '跳过了：工作空间已移除', skipped: true });
   delete w.gone.at;
 
   w.gone.disabled = true;

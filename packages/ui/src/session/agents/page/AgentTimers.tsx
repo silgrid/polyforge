@@ -39,8 +39,8 @@ export function AgentTimers({ agent, entry, workspaces, sessions, sessionDefault
 
   const askWarn = (agent.access ?? defaultsFor(agent.models, sessionDefaults)?.permission?.requested.id) === 'ask';
   const switchDesc = onDuty
-    ? '按设好的时间，发给正在值守的会话。'
-    : '按设好的时间自动开会话，发一句话开始做。';
+    ? '按设定时间发给值守会话。'
+    : '按设定时间自动创建会话并发送消息。';
 
   function togglePause(target: AgentTimerRow) {
     const nextRows = rows.map(row => {
@@ -61,7 +61,7 @@ export function AgentTimers({ agent, entry, workspaces, sessions, sessionDefault
   }
 
   function renderLast(timer: AgentTimerRow) {
-    if (!timer.last) return <span>还没跑过</span>;
+    if (!timer.last) return <span>尚未运行</span>;
     const when = zonedDayMinute(timer.last.at, timer.zone, now);
     const label = timer.last.text ? `上次 ${when} · ${timer.last.text}` : `上次 ${when}`;
     const target = timer.last.session ? sessions.rows.find(row => row.id === timer.last!.session) : undefined;
@@ -74,22 +74,22 @@ export function AgentTimers({ agent, entry, workspaces, sessions, sessionDefault
 
   function renderNext(timer: AgentTimerRow) {
     if (timer.paused) return '已暂停';
-    if (!on || timer.next === undefined) return '没在跑';
+    if (!on || timer.next === undefined) return '未运行';
     return `下次 ${zonedDayMinute(timer.next, timer.zone, now)}`;
   }
 
   const removeSubject = removing.subject;
   const removePoints = removeSubject ? [
-    `「${timerHeadLine(removeSubject, workspaces, onDuty, localZone)} · ${timerWhatLine(removeSubject)}」会从列表里删掉。`,
-    '已经开过的会话不受影响。',
+    `「${timerHeadLine(removeSubject, workspaces, onDuty, localZone)} · ${timerWhatLine(removeSubject)}」会从列表中删除。`,
+    '已创建的会话不受影响。',
   ] : [];
 
   return <>
     <InlineSwitch className="agents-share" label="定时启动" description={switchDesc} checked={on}
       onChange={async next => { await onSave(next, rows); }} />
     {on && <div className="agents-timer-block">
-      {askWarn && <p className="agents-timer-note" data-tone="amber" role="status">权限是「每件事先问」：到点后没人点确认，它会停在那里等。</p>}
-      {onDuty && <p className="agents-timer-note">长期值守已开：到点会发给正在值守的会话，不另开新的。</p>}
+      {askWarn && <p className="agents-timer-note" data-tone="amber" role="status">权限为「按需确认」：到点后若无人确认，将会停在原地等待。</p>}
+      {onDuty && <p className="agents-timer-note">长期值守已开启：到点会发给值守会话，不另开新会话。</p>}
       {pausing.error && <ErrorDetail className="desktop-form-error">{pausing.error}</ErrorDetail>}
       {rows.length > 0 ? <ol className="agents-timers">
         {rows.map(timer => <li key={timer.id} data-paused={timer.paused ? 'true' : undefined}>
@@ -105,11 +105,11 @@ export function AgentTimers({ agent, entry, workspaces, sessions, sessionDefault
           <div className="agents-timer-ops">
             <Button kind="plain" size="small" busy={pausing.active === timer.id} disabled={pausing.busy}
               onClick={() => togglePause(timer)}>{timer.paused ? '恢复' : '暂停'}</Button>
-            <Button kind="plain" size="small" onClick={() => setDialog({ mode: 'edit', timer })}>改</Button>
-            <Button kind="plain" size="small" onClick={() => removing.ask(timer)}>删</Button>
+            <Button kind="plain" size="small" onClick={() => setDialog({ mode: 'edit', timer })}>编辑</Button>
+            <Button kind="plain" size="small" onClick={() => removing.ask(timer)}>删除</Button>
           </div>
         </li>)}
-      </ol> : <p className="agents-timer-empty">还没设定时器。</p>}
+      </ol> : <p className="agents-timer-empty">暂无定时器。</p>}
       <Button kind="plain" size="small" className="agents-add" onClick={() => setDialog({ mode: 'add' })}>＋ 加一个</Button>
     </div>}
     {dialog && <AgentTimerDialog
@@ -122,9 +122,9 @@ export function AgentTimers({ agent, entry, workspaces, sessions, sessionDefault
     />}
     <ConfirmActionDialog
       action={removing}
-      title="删掉这条定时器？"
-      confirmLabel="删掉"
-      result="已删掉定时器。"
+      title="删除这条定时器？"
+      confirmLabel="删除"
+      result="已删除定时器。"
       points={removePoints}
       onConfirm={async target => {
         await onSave(on, rows.filter(row => row.id !== target.id));

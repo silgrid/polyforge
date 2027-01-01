@@ -14,7 +14,7 @@ export type SessionProjectTarget = {
 };
 
 export type SessionProjectContext = {
-  stepOf?(id: string): { hub: string; wi: string } | undefined;
+  stepOf?(id: string): { hub: string; wi: string; run?: string; step?: string } | undefined;
   placeOf?(hub: string, wi: string): string | undefined;
   workspaceProjects?(cwd: string): readonly string[];
 };

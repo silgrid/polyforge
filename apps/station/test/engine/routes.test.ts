@@ -439,7 +439,7 @@ test("a ticket for its executor's primary host only is refused elsewhere and lea
   await assert.rejects(c.submit('wi_away'), (error: any) => error.code === 'CORE-409' && error.detail === hub.held.wi_away && refusalReason(error) === 'CLAIM_HELD');
   await refresh();
   assert.deepEqual([c.starts.submission('wi_away'), c.starts.list(), (await card('wi_away')).status, (await card('wi_away')).reason],
-    [undefined, [], 'ready', '这张工单只能在执行人的主力主机上跑，到那台主机上开跑（waits for the primary host mac of its executor Ann (usr_a)）']);
+    [undefined, [], 'ready', '这张工单只能在执行人的主力主机上运行，到那台主机上执行（waits for the primary host mac of its executor Ann (usr_a)）']);
 });
 
 test('a ticket submitted while held still waits after a restart and starts once free, without another submit', T, async t => {
@@ -488,7 +488,7 @@ test('a held claim or an unreachable AIHub keeps the place with its reason; a re
   await eventually(async () => assert.equal((await card('wi_race')).status, 'start_failed'));
   const failed = await card('wi_race');
   assert.deepEqual([failed.group, failed.retry], ['queue', 'submit']);
-  assert.equal(failed.reason, '前置工单还没完成，等它做完再开跑');
+  assert.equal(failed.reason, '前置工单还没完成，等它做完再执行');
   assert.match(await readFile(events, 'utf8'), /"kind":"submit_rejected"/);
   hub.state.claim = undefined;
   await refresh();
@@ -810,8 +810,8 @@ test('a project this host takes no ticket of says why on its ready ones instead 
   assert.deepEqual(await said(), ['ready', unmappedWords]);
 });
 
-const laneWords = '这台主机没有这张工单的工作流，先装上它，或在会话里给工单换一个工作流';
-const unmappedWords = '这台主机上没有这个项目的工作空间，或它已停用；到「设置 › 工作空间」处理后才能开跑';
+const laneWords = '此主机没有这张工单的工作流，先装上它，或在会话里给工单换一个工作流';
+const unmappedWords = '此主机上没有这个项目的工作空间，或它已停用；到「设置 › 工作空间」处理后才能执行';
 
 test('what refuses a submit on the host has its words for the page: each one met for real, pf\'s text unchanged', T, async t => {
   const hub = await ticketHub(t, ['wi_say']);
@@ -822,9 +822,9 @@ test('what refuses a submit on the host has its words for the page: each one met
     assert.equal(refusalWords(error), words);
   };
   w.services.slots.pause();
-  await refused(/^DAEMON-409: Host is paused$/, '主机已暂停，到「管理主机」恢复后才能开跑');
+  await refused(/^DAEMON-409: Host is paused$/, '主机已暂停，到「管理主机」恢复后才能执行');
   w.services.slots.resume();
-  await refused(/^DAEMON-409: this Cell is draining/, '主机正在换 AIHub 地址，换好后才能开跑',
+  await refused(/^DAEMON-409: this Cell is draining/, '主机正在换 AIHub 地址，换好后才能执行',
     () => { throw drainRefusal({ pendingServer: 'http://127.0.0.1:7' } as HubCore); });
   w.services.disabled = () => true;
   await refused(/^DAEMON-409: Workspace is disabled$/, unmappedWords);
@@ -837,12 +837,12 @@ test('what refuses a submit on the host has its words for the page: each one met
   hub.tickets.wi_say.status = 'parked';
   await refused(/^DAEMON-409: wi_say is parked, not ready$/, '这张工单停着等人，先答复它');
   hub.tickets.wi_say.status = 'running';
-  await refused(/^DAEMON-409: wi_say is running, not ready$/, '这张工单已经在跑，不用再开');
+  await refused(/^DAEMON-409: wi_say is running, not ready$/, '这张工单正在运行中，不用重复提交');
   Object.assign(hub.tickets.wi_say, { project: 'q', status: 'ready' });
   await refused(/^DAEMON-412: /, unmappedWords);
   await w.file.update({ workspace: ws }, null, w.file.read({ workspace: ws }));
   assert.equal((await w.call('POST', '/config/reload', user())).status, 200);
-  await refused(/^DAEMON-409: execution is disabled on this Cell/, '这台主机现在不接新工单，先到「设置 › 工作空间」给它添加工作空间', () => c.admission());
+  await refused(/^DAEMON-409: execution is disabled on this Cell/, '此主机现在不接新工单，先到「设置 › 工作空间」给它添加工作空间', () => c.admission());
   assert.deepEqual(hub.claims, []);
 });
 
@@ -879,7 +879,7 @@ test('a submission behind a predecessor names it and starts once unblocked; a ho
   hub.blocked.clear();
   w.services.slots.pause();
   await refresh();
-  assert.equal((await card('wi_next')).reason, '主机已暂停，到「管理主机」恢复后才能开跑');
+  assert.equal((await card('wi_next')).reason, '主机已暂停，到「管理主机」恢复后才能执行');
   assert.deepEqual(hub.claims, []);
   w.services.slots.resume();
   await refresh();

@@ -139,7 +139,7 @@ export function createWww(options: Parameters<typeof staticFiles>[0]) {
       return;
     }
     if (found.kind === 'missing') return notFound(res, home);
-    if (found.kind === 'shared') return notFound(res, home, `有两个工作空间的文件夹都叫 ${found.name}，打不开。请把其中一个文件夹改名后重新添加，或在设置里注销一个。`);
+    if (found.kind === 'shared') return notFound(res, home, `有两个工作空间的文件夹都叫 ${found.name}，打不开。请把其中一个文件夹改名后重新添加，或在设置里移除一个。`);
     const file = await open(found.path, 'r').catch(() => undefined);
     if (!file) return notFound(res, home);
     res.writeHead(200, { 'content-type': contentType(found.path), 'content-length': found.size });

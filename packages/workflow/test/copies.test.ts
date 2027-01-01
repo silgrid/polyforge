@@ -240,7 +240,7 @@ test('rename crash between the new and old published directories reruns to one l
   const before = JSON.parse(await readFile(manifestPath, 'utf8'));
   assert.equal('custom' in before.lanes, false);
   assert.equal(before.lanes.renamed.versions.length, 2);
-  await assert.rejects(lanes.discardCopy(edit.id), (err: unknown) => err instanceof LaneError && err.code === 'lane-conflict' && /待完成保存，请先重跑保存或删除/.test(err.message));
+  await assert.rejects(lanes.discardCopy(edit.id), (err: unknown) => err instanceof LaneError && err.code === 'lane-conflict' && /待完成保存，请先重新保存或删除/.test(err.message));
   const saved = await lanes.saveCopy(edit.id);
   assert.equal(saved.header.lane, 'renamed');
   assert.equal(existsSync(join(local, 'custom')), false);
@@ -312,9 +312,9 @@ test('versions and version content list history, reject missing content, and sta
   await assert.rejects(lanes.versionContent('missing', listed[0]!.label), isCode('lane-not-found'));
   const edit = await lanes.openCopy({ kind: 'edit', name: 'historic' });
   sessions!.setBusy(edit.id, true);
-  await assert.rejects(lanes.writeCopy(edit.id, { path: 'steps/work.md', content: 'x\n' }), isCode('lane-conflict'));
-  await assert.rejects(lanes.saveCopy(edit.id), isCode('lane-conflict'));
-  await assert.rejects(lanes.startFromVersion('historic', listed[0]!.label), isCode('lane-conflict'));
+  await assert.rejects(lanes.writeCopy(edit.id, { path: 'steps/work.md', content: 'x\n' }), isCode('lane-running'));
+  await assert.rejects(lanes.saveCopy(edit.id), isCode('lane-running'));
+  await assert.rejects(lanes.startFromVersion('historic', listed[0]!.label), isCode('lane-running'));
   sessions!.setBusy(edit.id, false);
   const started = await lanes.startFromVersion('historic', listed[0]!.label);
   assert.equal(started.id, edit.id);
@@ -388,7 +388,7 @@ test('delete closes the session, archives, removes old lastSavedName directories
   const oldLeftContent = join(local, '_versions/content', contentHash(laneFiles('old-left')).slice(7));
   assert.equal(existsSync(oldLeftContent), false);
   port.setBusy(edit.id, true);
-  await assert.rejects(lanes.remove('custom', { ifHash: current.hash }), isCode('lane-conflict'));
+  await assert.rejects(lanes.remove('custom', { ifHash: current.hash }), isCode('lane-running'));
   assert.equal(port.calls.length, 0);
   port.setBusy(edit.id, false);
   await lanes.remove('custom', { ifHash: current.hash });
@@ -421,7 +421,7 @@ test('discard deletes unsaved new copies with close/archive and resets saved cop
   const port = sessions!;
   const fresh = await lanes.openCopy({ kind: 'new', name: 'throwaway' });
   port.setBusy(fresh.id, true);
-  await assert.rejects(lanes.discardCopy(fresh.id), isCode('lane-conflict'));
+  await assert.rejects(lanes.discardCopy(fresh.id), isCode('lane-running'));
   port.setBusy(fresh.id, false);
   await lanes.discardCopy(fresh.id);
   assert.equal(existsSync(join(local, `_drafts/${fresh.id}`)), false);
@@ -463,6 +463,7 @@ test('a hand-placed lane that does not load opens as it stands, is repaired and 
   assert.deepEqual(copy.files, broken);
   assert.equal(copy.header, null);
   assert.equal(copy.errors.length, 1);
+  assert.equal(copy.dropsOnDiscard, undefined);
   await lanes.writeCopy(copy.id, { path: 'steps/work.md', content: 'dirty' });
   await lanes.discardCopy(copy.id);
   assert.deepEqual((await lanes.readCopy(copy.id)).files, broken);
@@ -474,6 +475,8 @@ test('a hand-placed lane that does not load opens as it stands, is repaired and 
 
   const builtinEdit = await lanes.openCopy({ kind: 'edit', name: 'alpha' });
   assert.equal(builtinEdit.builtin, true);
+  assert.equal(builtinEdit.dropsOnDiscard, true);
+  assert.equal((await lanes.listCopies()).find(row => row.id === builtinEdit.id)?.dropsOnDiscard, true);
   await lanes.discardCopy(builtinEdit.id);
   await assert.rejects(lanes.readCopy(builtinEdit.id), isCode('lane-not-found'));
   await assert.rejects(lanes.openCopy({ kind: 'edit', name: 'nowhere' }), isCode('lane-not-found'));
@@ -503,7 +506,7 @@ test('discard refuses a saved copy whose active version does not match the forma
   doc.lanes.custom.versions.push({ label: '20990101.1', hash: contentHash({ ...laneFiles('custom'), 'steps/work.md': 'changed\n' }), savedAt: '2099-01-01T00:00:00Z' });
   doc.lanes.custom.using = '20990101.1';
   await writeFile(manifestPath, JSON.stringify(doc));
-  await assert.rejects(lanes.discardCopy(edit.id), (err: unknown) => err instanceof LaneError && err.code === 'lane-conflict' && /待完成保存，请先重跑保存或删除/.test(err.message));
+  await assert.rejects(lanes.discardCopy(edit.id), (err: unknown) => err instanceof LaneError && err.code === 'lane-conflict' && /待完成保存，请先重新保存或删除/.test(err.message));
 });
 
 test('save and remove keep old-name directories owned by another lane', async t => {

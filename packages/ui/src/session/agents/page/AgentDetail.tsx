@@ -61,7 +61,7 @@ export function AgentDetail({
   const send = async (input: AgentChange) => {
     try { await change(input); }
     catch (error) {
-      if (closed.current) toast(`「${own.name}」没存上：${errorText(error)}`, { tone: 'error' });
+      if (closed.current) toast(`「${own.name}」保存失败：${errorText(error)}`, { tone: 'error' });
       throw error;
     }
   };
@@ -119,7 +119,7 @@ export function AgentDetail({
       <section className="agents-card" aria-label="提示词"><header><h2>提示词</h2></header><FoldedMarkdown text={own.prompt} asWritten /></section>
       {fixed && <FixedText text={fixed} />}
       <VersionHistory subject={agent} versions={versions} shares={shares} onShareChanged={onReload}
-        note={own.onDuty ? '值守的会话下次换新时才用当前版本。' : '以后新开的会话用当前版本，开着的不变。'} />
+        note={own.onDuty ? '值守会话在下次切换新会话时使用当前版本。' : '此后新建的会话使用当前版本，已打开的不受影响。'} />
       {fixed ? <FixedSettings {...host} agent={agent} onPicks={picks => save({ picks })} />
         : <AgentSettings
           {...host}

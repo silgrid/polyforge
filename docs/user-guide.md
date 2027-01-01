@@ -182,7 +182,7 @@ to any other.
 - **Find it again.** Its sessions are grouped under 「智能体」, the first entry
   below 「工作空间」, one row per agent (including ones another session started,
   excluding the liaison), and not under the workspace they work in. Click an agent's row
-  to open its sessions on the right (from the bottom on a phone): 「值守」, 「在跑」
+  to open its sessions on the right (from the bottom on a phone): 「值守」, 「运行中」
   and 「最近」 (up to 8 recent finished sessions, then 「更多」 to view all in 「大盘」).
   The line below each session reads 「work · polyforge」 (or 「对话」) followed by time.
   Click the 「智能体」 heading to fold them all away and again to show them; while
@@ -193,7 +193,7 @@ to any other.
   shared AIHub. An agent's settings are chosen on its own page, where 「跟随主机设置」 takes
   what the host has at the moment a session opens. The page also lists the
   sessions opened with it, how long each worked and how large it is: open, archive
-  or stop one from there. 「我开的」 are your own, 「派来的」 those another session
+  or stop one from there. 「我创建的」 are your own, 「会话派发的」 those another session
   started; the line below each of these leads to the session that started it. When they
   are on several projects, pick one beside the heading to see only its sessions.
   - *Edit 联络员* with 「编辑」, like one of your own. It is the host's only built-in agent and cannot be renamed or deleted;
@@ -201,15 +201,15 @@ to any other.
     It is marked 「已修改」 in the list, and an update of the host leaves your text alone.
   - *「历史版本」* lists the texts an agent had: its note, opening messages and prompt, not its settings. Pressing 「保存」
     opens a menu to choose 「覆盖」 (replaces the version you started editing in place, keeping its name and date) or
-    「新版本」 (adds a version named by the day of the host and its number that day, such as 「本地 20261231.1」). When
+    「新版本」 (adds a version named by the day of the host and its number that day, such as 「自定义 20261231.1」). When
     using the official text, only 「新版本」 is offered; creating a new agent or changing settings alone saves directly.
     「查看内容」 shows one, 「和官方对照」 what you changed (「与当前对比」 on an agent of your own), and 「用这个版本」 goes back to it.
     No version is lost by that. 「编辑」 goes on with changes you have not saved; without any, it begins with the one in use.
-  - *「官方有更新」* tells that an update of the host brought a new text for a built-in agent you changed. 「看改了什么」 shows it
+  - *「官方有更新」* tells that an update of the host brought a new text for a built-in agent you changed. 「查看改动」 shows it
     beside the old one and beside yours; then choose 「改用官方」 or 「继续用我的」. An agent you never changed takes the new text by itself.
   - When another version came into use while you were editing, for example from your phone, 「保存」 waits for your choice:
     「重新编辑」, once confirmed, drops your changes and begins with the one in use, 「保存为新版本」 adds yours as a new version.
-  - *Share to AIHub and install from AIHub.* The page has two tabs: 「本机」 and 「AIHub 公开」 (the same rules apply to skills
+  - *Share to AIHub and install from AIHub.* The page has two tabs: 「此主机」 and 「AIHub 公开」 (the same rules apply to skills
     and workflows). Only shared team AIHubs appear — the built-in AIHub is left out (when only it is connected, 「AIHub 公开」
     asks you to connect a shared AIHub and 「公开」 does not appear in version history). An outdated AIHub says it has not upgraded
     yet and cannot be published to; an unreachable one shows its error without affecting other AIHubs or the local list.
@@ -217,7 +217,7 @@ to any other.
     opening message and prompt are uploaded — never models, permissions, timers or project-specific openings (content over 1 MiB
     or matching secret patterns is refused, and project-scoped keys can browse and install but cannot publish or withdraw). Each
     person keeps one latest version per item on an AIHub; publishing again replaces it, and the publisher or an AIHub admin can
-    「撤下」 it without affecting hosts that already installed it. The same item publishes independently to each AIHub, and
+    「取消公开」 it without affecting hosts that already installed it. The same item publishes independently to each AIHub, and
     installing from one AIHub does not count as installed on another. On a second host signed in with the same account, items
     you published show 「我公开的」 and can be installed or withdrawn there as well. Any version that was ever published can no
     longer be overwritten by 「保存」 — even after withdrawal or replacement — and must be saved as a new version; deleting a
@@ -225,8 +225,8 @@ to any other.
     more are connected), preview the content and press 「安装」 (if a local item has the same name, rename the installed copy
     first). Installed items sit under 「已安装」 with 「AIHub · 作者」, can be deleted like your own, treat the installed version
     as official (`AIHub <version>`, which cannot be published again until you save a version of your own), start with host
-    defaults and 「会话可以自己派它」 off, and check for updates only when you open the page, switch tabs, or publish/install
-    (never polled in the background). When the author publishes a newer hash, 「有更新」 lets you 「看改了什么」, 「改用新的」
+    defaults and 「允许会话调用」 off, and check for updates only when you open the page, switch tabs, or publish/install
+    (never polled in the background). When the author publishes a newer hash, 「有更新」 lets you 「查看改动」, 「改用新的」
     or 「继续用我的」 (which silences only that hash until a newer version is published). Publishing, installing, renaming and
     withdrawing all work on phones too.
 - **Make or change one by talking.** 「新建智能体」 and 「编辑」 open a page with a
@@ -235,9 +235,9 @@ to any other.
   the settings, and the right side follows as it writes. You can write there
   yourself too, except while the AI replies. Nothing counts until you press 「保存」,
   and sessions already open keep the old prompt. What you leave unsaved is under
-  「未保存」 at the top of the page, with its conversation: 「继续编辑」 or 「丢弃」.
+  「未保存」 at the top of the page, with its conversation: 「继续编辑」 or 「放弃修改」/「删除草稿」.
   「编辑」 goes on with the conversation of the last time, also after a save, so you can ask why something was
-  written as it is. 「放弃修改」 keeps it; 「丢弃」 on an agent never saved deletes it, and so does deleting the agent, with its versions.
+  written as it is. 「放弃修改」 keeps it; 「删除草稿」 on an agent never saved deletes it, and so does deleting the agent, with its versions.
   Do not type in one draft on two devices at once: the later text replaces the earlier.
   The conversation can go on with another Harness, as [any session can](#changing-the-harness-of-a-session); that changes nothing in the agent.
   Before saving, press 「试用」 (every agent except the liaison) and pick a workspace and project to test the unsaved draft in a real session right inside the editor — using the draft's prompt, opening message, models and permissions without carrying over 「长期值守」 or 「公开」. Tryout sessions act in the chosen workspace and use quota, stay off all session lists, the dashboard and sharing, cannot start other agents, prompt 「内容已修改，重新试用」 after further edits, and are deleted when closed, saved, dropped, deleted or on host restart.
@@ -289,7 +289,7 @@ to any other.
   - When its model cannot be used, the next backup goes on without asking. When none is left it stops and says why; the
     next letter, timer or message of yours starts it again.
   - Sessions that another one starts with this agent are not on duty: each is a new one, as before.
-- **「只看」** is a read-only permission preset (used by 联络员 and available for any agent): the session cannot edit files but
+- **「只读」** is a read-only permission preset (used by 联络员 and available for any agent): the session cannot edit files but
   can run commands. A command can change files too, and nothing stops that.
 - **A change is for new sessions.** A session keeps the name and prompt it was
   opened with, also when the agent is changed or deleted. The settings can be
@@ -316,12 +316,12 @@ or 「换 Codex 跑一遍测试」. The session opens another one in the same di
 an ordinary one, and goes on without waiting. The result comes back by itself, which wakes the
 session if it is idle. You can ask it to follow up.
 
-- **Where they are.** In the session that started them, as 「子 agent」, like those the harness starts by itself. Each has a
+- **Where they are.** In the session that started them, as 「子代理」, like those the harness starts by itself. Each has a
   card below the command that started it: the mark of its harness, its name and its state. One that the harness started
   by itself has a four-pointed star instead of the mark, wherever it is shown. Open the card for its result
   and 「查看详情」. A group stays in sight until all of it is done, then goes into the folded steps.
   Those not done yet also count in 「后台 N」 above the message box, with its other running work (background commands,
-  monitors, timers and workflows), showing how long each has been running or 「待确认」. Finished sub-agents do not appear
+  monitors, timers and workflows), showing how long each has been running or 「待答复」. Finished sub-agents do not appear
   there; when nothing is running, 「后台」 disappears (and if the popover was open, focus returns to the message box).
 - **In the sidebar**, sessions started with an agent are grouped under that agent's
   row in 「智能体」, while plain sessions started without an agent stay out of the
@@ -331,11 +331,11 @@ session if it is idle. You can ask it to follow up.
   or a running child, a green dot for unread messages, or a speech bubble when idle.
   The row of the session that started a child still shows the child's waiting or
   background mark too. Any session that started unarchived sub-agents also carries
-  a 「子 agent N」 tag on the right of its second line (blue 「子 agent N · M 在跑」 while
-  running, amber 「子 agent N · M 待确认」 when waiting for you, collapsing to 「子 agent N」
+  a 「子代理 N」 tag on the right of its second line (blue 「子代理 N · M 运行中」 while
+  running, amber 「子代理 N · M 待答复」 when waiting for you, collapsing to 「子代理 N」
   with color when narrow; full text stays in the tooltip and screen-reader label).
   Clicking the tag opens its sub-agents to the right (or as a bottom sheet on a phone)
-  in 「在跑」 and 「做完」 groups (first 10 done, then 「再看 N 个」) without opening the
+  in 「运行中」 and 「已完成」 groups (first 10 done, then 「再看 N 个」) without opening the
   parent session; clicking a row opens that session and closes the list (and drawer
   on a phone). Handed-over children count once and carry over when the parent hands
   over. Searching lists matched sessions directly with 「由「…」派出」 on the second
@@ -355,7 +355,7 @@ session if it is idle. You can ask it to follow up.
   host and of other hosts, the agents and the files; on a wide screen in two columns, where → and ← change the column.
   You can pick several. Where no agent can be started, the menu says why.
 - **In the `@` menu** a session another one started is left out of 本机会话, including the ones this session started,
-  until what you type after the `@` finds it. They stay on their cards, in the sidebar's 「子 agent N」 list, and in 「后台」 while running.
+  until what you type after the `@` finds it. They stay on their cards, in the sidebar's 「子代理 N」 list, and in 「后台」 while running.
 - **They ask you, not the session.** The card appears in the session that started it, with the name of the one that asks,
   within a few seconds. Answer it there; several at once each have their own. Answered elsewhere, it disappears.
 - **The result** is one line on the left: which one, and 「已完成」, 「失败」 or 「已停止」. Click the state for
@@ -370,7 +370,7 @@ session if it is idle. You can ask it to follow up.
 - **Antigravity** cannot be kept off the network, so a session that may not use the network cannot start one on it.
 - A started session cannot start others. Code that is to be merged goes through a ticket; when you have one
   worked in the session itself (「不走工作流」), the session may hand its parts to a coding agent.
-- **Without your naming one.** An agent with 「会话可以自己派它」 on may be started by a session without asking you; its
+- **Without your naming one.** An agent with 「允许会话调用」 on may be started by a session without asking you; its
   card shows in that session. New custom agents start with it off; each start costs some of your quota.
   Turn it off on the agent's page: it is then started only when you name it. Whether a session prefers such an agent, its
   own sub-agents or its own hands is your habit to set: write it into your global `AGENTS.md` (「设置 › Harness › AGENTS.md」).
@@ -390,7 +390,7 @@ session opened with it.
   page meanwhile; after a restart of the host, press again. A task in the background that never ends, such as a
   watch, keeps it waiting: stop it.
 - **When it fails** the button is yellow and says why, until you try again; in a session not that long yet, until you go
-  on with it. 「再试一次」 uses the note when only the new session did not start. 「自己写说明」, there and in the ring,
+  on with it. 「重试」 uses the note when only the new session did not start. 「自己写说明」, there and in the ring,
   opens an empty note to write yourself, where you may choose another harness.
 - **What goes along.** The name, workspace, permission, agent and 「公开」 stay as they were, the model and Effort too
   unless you chose another harness. The old session is archived, and letters written to it reach the new one. An open
@@ -415,30 +415,30 @@ Claude Code, Pi, Codex and Antigravity share the six that come with the host as 
 「技能」, under 「能力」 in the sidebar, shows them all.
 
 - **Change or create one.** 聊票, 写工作流, 写智能体, 写技能 and 写自动化 have 「编辑」, and 「新建技能」 creates a skill of
-  your own with a display name, a fixed call name (lowercase letters, digits and hyphens), 「什么时候用」 and the body. As with
+  your own with a display name, a fixed call name (lowercase letters, digits and hyphens), 「使用场景」 and the body. As with
   an agent, you talk to the AI on the left and see the text on the right, or write there yourself; on a phone they are two tabs.
   Nothing counts until you press 「保存」. Before saving, press 「试用」 to test the unsaved skill body in a real session inside the editor (choosing a workspace, project and Harness; the body is injected into the session prompt with precedence over any saved copy, so tryout tests the skill's effect rather than automatic triggering, and deletes itself when closed, saved, dropped, deleted or on restart). What you leave is under 「未保存」 at the top of the page. The conversation can go on
   with another Harness here too. A skill of your own can be deleted once confirmed (removing its history and links that point to
   it while leaving any link you replaced alone).
-- **What stays.** On a built-in skill, the name and 「什么时候用」 always follow the official ones: the AI finds the skill by them.
-  On a skill of your own, only the call name stays fixed after the first save; name and 「什么时候用」 follow its versions.
+- **What stays.** On a built-in skill, the name and 「使用场景」 always follow the official ones: the AI finds the skill by them.
+  On a skill of your own, only the call name stays fixed after the first save; name and 「使用场景」 follow its versions.
   用 Polyforge is marked 「只读」, and says why.
 - **Versions.** Pressing 「保存」 chooses 「覆盖」 (replaces the local version you began editing) or 「新版本」 (adds a version
-  such as 「本地 20261231.1」; only 「新版本」 is offered while using the official text, and creating a new skill saves directly).
+  such as 「自定义 20261231.1」; only 「新版本」 is offered while using the official text, and creating a new skill saves directly).
   「查看内容」 shows a version, 「和官方对照」 (or 「与当前对比」 on your own) what changed, and 「用这个版本」 goes back to it
   or to 「官方」. No version is lost by that. They stay on this host and cannot be deleted one by one.
 - **An update of the host.** A skill you never changed takes the new text by itself. One you changed keeps yours and shows
-  「已修改」 alongside 「有更新」 in the list: 「看改了什么」 shows the difference, then choose 「改用官方」 or 「继续用我的」.
+  「已修改」 alongside 「有更新」 in the list: 「查看改动」 shows the difference, then choose 「改用官方」 or 「继续用我的」.
 - **When it takes effect.** A new session uses the version in use. An open one keeps what it has already read; in Claude Code
   and Pi, `/reload` makes it read again.
 - **A skill of your own by the same name** in `~/.claude/skills`, `~/.pi/agent/skills` or `~/.agents/skills` is left alone. The
   page names which Harness uses it. Move it away and restart the host to use the one from this page. Creating a new skill
   refuses a call name already taken by a built-in skill, another custom skill or any entry in those three directories.
-- **Share and install on AIHub.** Follows the same 「本机」 / 「AIHub 公开」 rules as [agents](#agents-sessions-with-a-fixed-brief).
-  Publishing a skill uploads its name, 「什么时候用」 and body (the read-only skill, 用 Polyforge, cannot be
+- **Share and install on AIHub.** Follows the same 「此主机」 / 「AIHub 公开」 rules as [agents](#agents-sessions-with-a-fixed-brief).
+  Publishing a skill uploads its name, 「使用场景」 and body (the read-only skill, 用 Polyforge, cannot be
   published). When installing a skill whose call name is already taken on this host, the rename dialog asks for a new call name
   (lowercase letters, digits and hyphens) while keeping its display name, and notes that when two skills share the same
-  「什么时候用」, the AI may pick either one.
+  「使用场景」, the AI may pick either one.
 
 ## Core concepts
 
@@ -469,18 +469,18 @@ The order the system actually runs:
    without `--bundle` it is a plain tracking ticket that never runs. Check the
    queue first (`pf queue --project <project>`) and file `--after <existing>`
    when the new one clearly waits on a running ticket.
-2. **Submit.** Say so in a session, which runs `pf submit <id>`, or press 「确认并开跑」
+2. **Submit.** Say so in a session, which runs `pf submit <id>`, or press 「确认并执行」
    on the page; a terminal or a script cannot. This host claims the ticket and starts its
    ticket butler as soon as a slot is free; a restart of the host in between
    loses nothing. On claim the lane and project settings are frozen for the run.
-   The 「票队列」 side panel lists every ticket that has not started:
-   talk a draft through with 「开聊」, confirm a reviewed one with 「确认并开跑」. A
-   ticket that cannot start yet shows why on its card there. 「没跑起来」 with a
+   The 「工单队列」 side panel lists every ticket that has not started:
+   talk a draft through with 「开聊」, confirm a reviewed one with 「确认并执行」. A
+   ticket that cannot start yet shows why on its card there. 「启动失败」 with a
    reason means the start failed: fix the cause and press 「重试」. A ticket
    you submitted that has not started
    after 30 minutes also leaves one system notice under the bell, until it
    starts or stops waiting; one that waits for a predecessor leaves none.
-3. **Answer.** The 「在跑的工作流」 side panel shows what runs as cards — tickets
+3. **Answer.** The 「运行中的工作流」 side panel shows what runs as cards — tickets
    and the runs of a workflow that needs none, side by side — and, under them,
    the conversation with the ticket butler or the workflow's agent of the one you
    choose; it opens on the first that waits for you. A question stands right above
@@ -527,13 +527,13 @@ session (「开 note」) or from the 工作流 page: choose it, press 「开一�
 what this run is about, and choose the workspace, and the project when that
 workspace has more than one. A parameter you leave alone follows that project's
 own settings. 「开一次」 is available on phones too. Workflows that require a ticket
-show 「要有工单才能跑」. Select 「去票队列」 to open and refresh the ticket queue.
+show 「需要工单才能执行」. Select 「去工单队列」 to open and refresh the ticket queue.
 
-The run opens in the 「在跑的工作流」 side panel with the conversation of the
+The run opens in the 「运行中的工作流」 side panel with the conversation of the
 workflow's agent. Talk to it at any time, also after the run is done:
 
 - while it asks, what you write or the option you press is the answer;
-- 「暂停」 holds the run where it is; 「接着跑」, or a sentence of yours, lets it
+- 「暂停」 holds the run where it is; 「继续」, or a sentence of yours, lets it
   go on; a run that asks has neither button until you answer it;
 - 「打开会话」 shows the same conversation in the middle of the page, with the
   same draft.
@@ -553,7 +553,7 @@ press 「编辑」 (for built-in workflows too), or 「复制一份」 to make a
 - **提示词** comes after the built-in handbook: what may run side by side, when to send
   work back, when to ask you. Leave it empty to use the handbook alone.
 - **模型** follows this host's default models until you press 「单独设置」.
-- **权限** is 「全部放行」 or 「只看」. 「只看」 stops the tools that change files, not a
+- **权限** is 「全部放行」 or 「只读」. 「只读」 stops the tools that change files, not a
   command that writes one.
 
 It is saved with the workflow, so 「历史版本」 shows what changed in it and can bring an
@@ -573,7 +573,7 @@ ticket use these settings too. 「不再单独设置」 puts the project back on
 phone changes these as well; it only reads the start agent. A project whose settings
 have a mistake is mended on its own page: 「到概况里修」.
 
-- **Share and install on AIHub.** Follows the same 「本机」 / 「AIHub 公开」 rules, 「已安装」 / 「自定义」 grouping (foldable 「已安装」, same tags and detail-header action order as agents and skills, and the same grouping in project default workflow and ticket creation selects without querying AIHub) as [agents](#agents-sessions-with-a-fixed-brief).
+- **Share and install on AIHub.** Follows the same 「此主机」 / 「AIHub 公开」 rules, 「已安装」 / 「自定义」 grouping (foldable 「已安装」, same tags and detail-header action order as agents and skills, and the same grouping in project default workflow and ticket creation selects without querying AIHub) as [agents](#agents-sessions-with-a-fixed-brief).
   Publishing a workflow version uploads all files of that version (`LANE.md`, step briefs, `AGENT.md` and `scripts/`, but not
   `trial.yaml` and not per-project host settings). You can preview steps, body, briefs, scripts and start agent before
   installing; an installed workflow cannot be renamed in place (use 「复制一份」 instead). Publishing, installing, renaming and
@@ -613,7 +613,7 @@ it is done, and 「等你确认」; 「改后通过」 or 「退回」 leaves it
 work item page shows what to change. For a small ticket you can say 「不用审」:
 the session records it with `pf file review demo#7 --skip '<your words>'`.
 
-When you say 「可以跑」, or click 「确认并开跑」 in the 「票队列」 side panel or on the work
+When you say 「可以跑」, or click 「确认并执行」 in the 「工单队列」 side panel or on the work
 item page, the ticket is confirmed and submitted in one go. A ticket an AI started also needs a
 maintainer's approval: the click is one, `pf submit` needs `--approve`.
 `pf file analysis confirm demo#7` confirms now and leaves the run for later.
@@ -707,24 +707,24 @@ horizontally scrollable bar at the top on phones) switches between seven pages:
   already started and not yet closed, including both doing and waiting tickets),
   agent runs, and 「等你的」 (live count of pending questions and sessions
   awaiting your reply, with no history). Cards below show today's
-  「谁在和谁配合」 graph and running sessions, 「等你的」 (answer questions
-  in place), daily/hourly completed tickets and tasks, 「今天同时在跑几个」,
+  「协作关系」 graph and running sessions, 「等你的」 (answer questions
+  in place), daily/hourly completed tickets and tasks, 「今天同时运行数」,
   and the 「手上的工单」 list.
-- **工单**: status breakdown (「完成」「在做」「等人」「排队」 — here 「在做」
+- **工单**: status breakdown (「已完成」「进行中」「待处理」「排队中」 — here 「进行中」
   excludes waiting tickets), daily/hourly created vs. completed, start-to-close
   duration, per-project counts, which main session holds the most tickets, and
   the ticket table. Closed tickets whose claim-to-close span is under 10 seconds
   (or without a claim timestamp) count as 「没记开工」—excluded from the median
   and distribution chart and labeled 「没记开工」 in duration columns (unclaimed
   open tickets stay 「还没开工」, and open tickets claimed within 10 seconds
-  stay in 「在做」). A doing ticket with no activity for over 1 day is marked
+  stay in 「进行中」). A doing ticket with no activity for over 1 day is marked
   `N 天没动` (waiting tickets are not). Click a ticket to open its drawer:
   steps, waiting items, agent trail (「按先后」 or 「看用时」), and
   「看工单内容」.
 - **任务**: host-local workflows not attached to a ticket, plus agent timers.
-  Shows runs per day/hour, 「在跑和接下来」, 「工作流和定时器」 (up to 14
-  recent vertical ticks: color is outcome, height is duration), 「没做成的原因」
-  (「限流」「额度用完」「没登录」「超时」「其他」), 「被打回」 (workflow
+  Shows runs per day/hour, 「运行中和接下来」, 「工作流和定时器」 (up to 14
+  recent vertical ticks: color is outcome, height is duration), 「失败原因」
+  (「限流」「额度用完」「未登录」「超时」「其他」), 「被打回」 (workflow
   `rework` decisions, kept separate from failures), and 「最近的运行」. Skipped
   timers are noted on their row rather than counted as failures.
 - **智能体**: host-local today timeline, runs per agent, Harness mix, failure
@@ -752,7 +752,7 @@ horizontally scrollable bar at the top on phones) switches between seven pages:
 Top filters pick the time range (「今天」「7 天」「30 天」) and project
 (grouped by AIHub, including 「全部项目」 or one AIHub's 「全部」).
 「我的」 / 「全队」 appears only on 「工单」 and 「协作」; 「任务」「智能体」
-and 「用量」 show this host only (「这台主机」). Click any chart bar, point or
+and 「用量」 show this host only (「此主机」). Click any chart bar, point or
 graph link to open the detail drawer (up to 40 items); charts also switch to a
 table view. Machine pools, slots and running models/harnesses live in
 Settings › AIHub › 「执行池」.
@@ -765,8 +765,8 @@ How the numbers work:
   worked duration summed across the chain). Main sessions, workflow steps,
   ticket butlers, draft-editing sessions and tryout sessions are excluded.
 - **Interrupted turns**: everywhere on the dashboard, a turn left without an
-  end line (for example after a host crash) is marked 「中途断了」 — it is
-  never counted as 「在跑」 and adds no duration.
+  end line (for example after a host crash) is marked 「已中断」 — it is
+  never counted as 「运行中」 and adds no duration.
 - **Team privacy**: 「协作 › 全队」 and 「团队」 show counts only (plus active
   ticket status and step name), never message or session text and never names
   of private sessions (private sessions appear grouped as 「没公开的会话」).
@@ -984,11 +984,11 @@ gives it orders. Of its settings you choose the models, the spares too, also in 
 under 「设置 › 此主机 › 默认模型」. The rest is fixed: there is one per host, teammates
 always see it, it only looks, and it cannot be deleted. It is in no list of sessions.
 
-A change waits for a restart. Its page and its talk then say 「联络员改过了，重启后生效」, also
+A change waits for a restart. Its page and its talk then say 「联络员已修改，重启后生效」, also
 after a host upgrade that brings a new prompt. 「重启联络员」 lets it finish what it is at,
 write a note and go on in a new session with the new prompt; letters keep coming in, and
-those under 「未处理」 stay. 「先不换」 calls it off until the last step. If it comes to
-nothing, the old one goes on as before, and the reason stands beside 「再试一次」. When its
+those under 「未处理」 stay. 「暂不切换」 calls it off until the last step. If it comes to
+nothing, the old one goes on as before, and the reason stands beside 「重试」. When its
 model works no more it cannot write that note: 「自己写说明」 lets you write it, and the new
 one starts at once on the models you chose. If a spare takes over while the restart waits,
 the restart goes on with the spare. A page left open reads the liaison again when that line

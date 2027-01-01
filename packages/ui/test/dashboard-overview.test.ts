@@ -134,7 +134,7 @@ test('timer alerts appear after 3 consecutive failed runs and stay silent at 2 o
   };
   const alerts3 = collectAlerts(undefined, threeFails, NOW);
   assert.equal(alerts3.length, 1);
-  assert.equal(alerts3[0]!.head, '值班汇总连着 3 次没做成');
+  assert.equal(alerts3[0]!.head, '值班汇总连着 3 次失败');
   assert.match(alerts3[0]!.sub, /没登录/);
   assert.equal(alerts3[0]!.def, 'duty');
 
@@ -227,7 +227,7 @@ test('buildOverviewModel computes counts, deltas, unkept task slots, active orde
     before: {},
   };
   const waitingAsks: DashboardWaitingAsk[] = [
-    { id: 'a1', profile: 'team', project: '商城前端', wi: '商城前端#1', title: '先算哪个', at: NOW - 45 * MIN, render: () => null },
+    { id: 'a1', profile: 'team', project: '商城前端', wi: 'w1', title: '先算哪个', at: NOW - 45 * MIN, render: () => null },
   ];
   const waitingSessions: DashboardWaitingSession[] = [
     { id: 's-wait', title: '外包会话', harness: 'codex', at: NOW - 15 * MIN, project: 'out/会员小程序' },
@@ -287,6 +287,7 @@ test('buildOverviewModel computes counts, deltas, unkept task slots, active orde
   assert.equal(all.runs.length, 2);
   assert.equal(all.runsBefore, 5);
   assert.equal(all.waitingTotal, 2);
+  assert.deepEqual(all.waitingAsks.map(({ wi }) => wi), ['商城前端#1']);
   assert.equal(all.oldestWaitMs, 45 * MIN);
   assert.equal(all.doneSeries[1]!.values[0], null);
   assert.equal(all.doneSeries[1]!.values.at(-1), 2);
@@ -333,11 +334,11 @@ test('missed hubs mark partial or complete ticket outage according to project fi
 
   const all = buildOverviewModel({ filter: makeFilter('7d', ''), now: NOW, hubs, reads, waitingAsks: [], waitingSessions: [] });
   assert.equal(all.ticketsGone, false);
-  assert.deepEqual(all.missedHubs.map(h => [h.profile, h.reason]), [['out', '还没升级']]);
+  assert.deepEqual(all.missedHubs.map(h => [h.profile, h.reason]), [['out', '版本过低']]);
 
   const outOnly = buildOverviewModel({ filter: makeFilter('7d', 'out/会员小程序'), now: NOW, hubs, reads, waitingAsks: [], waitingSessions: [] });
   assert.equal(outOnly.ticketsGone, true);
-  assert.deepEqual(outOnly.missedHubs.map(h => [h.profile, h.reason]), [['out', '还没升级']]);
+  assert.deepEqual(outOnly.missedHubs.map(h => [h.profile, h.reason]), [['out', '版本过低']]);
 });
 
 test('activeBefore counts tickets open at filter.from, waiting tickets with work.wait are not sorted as idle, and pending reads are flagged', () => {

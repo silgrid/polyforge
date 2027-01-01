@@ -53,7 +53,7 @@ test.use({ viewport: { width: 1280, height: 900 } });
 test('a project made in the built-in AIHub goes into a workspace from its own page; a refused choice says why and can be made again', async ({ page }, testInfo) => {
   await open(page, firstUse({ extra: { bindRefusals: [{ error: 'config: refused by fixture', code: 'CORE-400' }] } }), '项目');
   const hub = settingsPage(page);
-  await expect(hub.getByText('还没有项目', { exact: true })).toBeVisible();
+  await expect(hub.getByText('暂无项目', { exact: true })).toBeVisible();
   await hub.getByRole('button', { name: '新建项目', exact: true }).click();
   const form = hub.getByRole('group', { name: '在 内置 AIHub 新建项目', exact: true });
   await form.getByRole('textbox', { name: '项目名', exact: true }).fill('my-notes');
@@ -72,7 +72,7 @@ test('a project made in the built-in AIHub goes into a workspace from its own pa
   await shoot(page, testInfo, 'bound');
   await goToSettings(page, '工作空间');
   await showBindings(page);
-  await expect(workspaceDetail(page).getByRole('list', { name: '项目列表' }).getByRole('listitem', { name: 'my-notes' })).toContainText('内置 AIHub');
+  await expect(workspaceDetail(page).getByRole('list', { name: '项目列表' }).getByRole('listitem', { name: 'my-notes' })).toContainText('内置');
   await settings(page).getByRole('button', { name: '关闭设置', exact: true }).click();
 });
 

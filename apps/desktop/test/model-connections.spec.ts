@@ -511,7 +511,7 @@ test('a delete the host refuses while its confirmation is open: the reason stays
     const refusal = '模型「team-chat」仍被引用：主机默认回退链、Workflow develop · 步骤 review。请先改用其他模型。';
     await page.route(url => url.pathname === route, async request => {
       if (request.request().method() !== 'POST' || request.request().postDataJSON()?.action !== 'remove') return request.fallback();
-      await request.fulfill({ status: 409, json: { error: refusal } });
+      await request.fulfill({ status: 409, json: { error: refusal, referenceKinds: ['chain'] } });
     });
     const card = page.getByRole('region', { name: '连接 在用网关', exact: true });
     await page.goto(origin);

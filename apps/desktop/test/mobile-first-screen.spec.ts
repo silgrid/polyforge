@@ -33,7 +33,7 @@ test('大盘: 总览, 工单, then a ticket drawer', async ({ page }) => {
 });
 
 test('a running work item: its status and steps right under its title', async ({ page }) => {
-  await tool(page, '在跑的工作流').click();
+  await tool(page, '运行中的工作流').click();
   await page.locator('#workstation-panels').getByRole('button', { name: /polyforge#999/ }).click();
   await expectFirstScreen(page, '.run-conv-steps', '工单详情');
 });

@@ -9,7 +9,7 @@ const catalogs = {
   pi: [{ id: 'glm-5.3', name: 'GLM 5.3', provider: 'zai', efforts: ['off', 'low', 'medium', 'high'] }],
   claude: [{ id: 'claude-opus-5-5', name: 'Opus 5.5', efforts: ['low', 'medium', 'high'] }],
 };
-const tool = (page: Page) => page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '在跑的工作流', exact: true });
+const tool = (page: Page) => page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '运行中的工作流', exact: true });
 test.describe.configure({ timeout: 90_000 });
 
 const laneHeader = { format: 1, lane: 'develop', summary: '开发', steps: [{ id: 'build', run: 'session', budget: '60m' }, { id: 'review', run: 'session', budget: '30m' },
@@ -43,14 +43,14 @@ test('390 宽的运行视图没有横向溢出，运行行 44 像素、步骤设
   await expect(next).toHaveText('下一轮 Opus 5.5 · 思考 高 备用 1');
   await expectFinger(next, { box: 36 });
   await next.tap();
-  const panel = review.getByRole('dialog', { name: '下一轮怎么跑' });
+  const panel = review.getByRole('dialog', { name: '下一轮设置' });
   const cardBox = (await detail.locator('.run-step-card').boundingBox())!, panelBox = (await panel.boundingBox())!;
   expect(panelBox.x).toBeGreaterThanOrEqual(cardBox.x);
   expect(panelBox.x + panelBox.width).toBeLessThanOrEqual(cardBox.x + cardBox.width);
   await expect(panel.locator('.pf-settings-candidates > li')).toHaveCount(2);
   await expect(panel).toContainText('Opus 5.5');
   await expect(panel).toContainText('GLM 5.3');
-  await expect(panel).toContainText('手机上的工单页只能看');
+  await expect(panel).toContainText('手机上的工单页为只读');
   await expect(panel.getByRole('button')).toHaveCount(0);
   await expect(panel.getByRole('switch', { name: '跳过 审查' })).toBeDisabled();
   await page.keyboard.press('Escape');
@@ -59,7 +59,7 @@ test('390 宽的运行视图没有横向溢出，运行行 44 像素、步骤设
   const ticket = detail.getByRole('region', { name: '启动智能体', exact: true });
   const input = ticket.locator('.session-message[data-from="system"]').first();
   await expect(input).toContainText('审查太久没有动静。');
-  const more = input.getByRole('button', { name: '看原文' });
+  const more = input.getByRole('button', { name: '查看原文' });
   await more.scrollIntoViewIfNeeded();
   expect((await more.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   await more.click();
@@ -161,7 +161,7 @@ test('on a phone this round and the next one line up', async ({ page }) => {
   expect(roundText.left).toBeGreaterThan(usedText.right);
   await shot(page, `phone-${width}-one-round`);
   await next.tap();
-  await expect(box.getByRole('dialog', { name: '下一轮怎么跑' })).toBeVisible();
+  await expect(box.getByRole('dialog', { name: '下一轮设置' })).toBeVisible();
 
   await open([long, opus, opus], [started('step-review', long)]);
   await linedUp();

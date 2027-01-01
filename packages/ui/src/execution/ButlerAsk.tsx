@@ -39,9 +39,9 @@ export function Asks({ asking, session }: { asking: Asking; session?: string }) 
   if (!open.length && (!stopped || held)) return null;
   return <div className="run-asks" data-slide="asks" role="region" aria-label="等你答复">
     {open.map(item => <ButlerAsk key={item.id} item={item} busy={sending}
-      note={!session ? `要到跑它的那台主机上，对${runnerName(wi)}说。` : item === question ? undefined : '先答下面最新的一条。'}
+      note={!session ? `需到运行它的主机上对${runnerName(wi)}回复。` : item === question ? undefined : '先答下面最新的一条。'}
       onPick={session && item === question ? text => pick(session, text) : undefined}
       onRead={isRunID(wi) || stopped ? undefined : () => markRead(item.id).finally(onAnswered)} />)}
-    {!open.length && <p className="run-conv-stopped">停着等你。{session && `告诉${runnerName(wi)}怎么做，它就接着跑。`}</p>}
+    {!open.length && <p className="run-conv-stopped">已暂停等待。{session && `告诉${runnerName(wi)}如何处理即可继续。`}</p>}
   </div>;
 }

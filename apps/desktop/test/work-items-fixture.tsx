@@ -58,7 +58,7 @@ function PaneFixture({ transport, connection }: { transport: ReturnType<typeof w
     <div className="shell-rail"><div className="shell-brand">Polyforge</div></div>
     <header className="shell-topbar"><span>本机</span>
       {(['jobs', 'queue'] as const).map(which => (!open || panel !== which) && <button key={which} type="button" className="shell-button"
-        onClick={() => { setPanel(which); setOpen(true); }}>打开{which === 'jobs' ? '在跑的工作流' : '票队列'}</button>)}</header>
+        onClick={() => { setPanel(which); setOpen(true); }}>打开{which === 'jobs' ? '运行中的工作流' : '工单队列'}</button>)}</header>
     <div className="shell-main">
       <div className="shell-center"><WorkItemsView scope={scope} workspaces={workspaces} focusRequest={focus} onFocusDone={() => setFocus(undefined)}
         decide={decide} lanes={availableLanes} projectSettings={projectSettings} catalogs={models?.catalogs}

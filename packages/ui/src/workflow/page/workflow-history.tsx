@@ -99,7 +99,7 @@ export function WorkflowHistory({ client, entry, current, versions, onReloadVers
       : undefined;
   const totalCount = rows.length + (hasOfficial ? 1 : 0);
   const historyNote = totalCount > 1
-    ? `新任务默认用当前版本，已经在跑的不受影响。${shareHistoryNote}`
+    ? `新任务默认使用当前版本，运行中的不受影响。${shareHistoryNote}`
     : totalCount === 1 ? shareHistoryNote : undefined;
 
   return <section className="wf-history" aria-label="历史版本">
@@ -108,7 +108,7 @@ export function WorkflowHistory({ client, entry, current, versions, onReloadVers
       <ErrorDetail>{`历史版本读取失败：${versions.error}`}</ErrorDetail>
       <div className="wf-detail-actions"><Button size="small" onClick={onReloadVersions}>重试</Button></div>
     </div> : versions.loading && !rows.length && !hasOfficial ? <p className="wf-history-body wf-muted" role="status">正在读取历史版本…</p>
-      : !totalCount ? <p className="wf-history-body wf-muted">还没有历史版本：保存有内容的变更后会在这里列出。</p>
+      : !totalCount ? <p className="wf-history-body wf-muted">暂无历史版本：保存有内容的变更后会在这里列出。</p>
         : <ol className="wf-versions">
           {hasOfficial && <li key={OFFICIAL} className="wf-version-row" data-version={OFFICIAL}>
             <div className="wf-version-main">
@@ -147,7 +147,7 @@ export function WorkflowHistory({ client, entry, current, versions, onReloadVers
                   title={copiesLoading ? '正在核对未保存的改动…' : undefined}
                   onClick={() => askStartFrom(version)}>以此版本开始编辑</Button>}
                 {available.length > 0 && <Button size="small" onClick={() => shareDialogs.openPublish({ version: version.label, label: displayLabel(version.label), hubs: available })}>公开</Button>}
-                {online.length > 0 && <Button size="small" kind="danger-outline" onClick={() => shareDialogs.openWithdraw(online)}>撤下</Button>}
+                {online.length > 0 && <Button size="small" kind="danger-outline" onClick={() => shareDialogs.openWithdraw(online)}>取消公开</Button>}
               </div>
             </li>;
           })}

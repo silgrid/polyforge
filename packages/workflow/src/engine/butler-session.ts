@@ -108,7 +108,7 @@ export function butlerSession({ hub, project, wi: runId, cwd, bus, guard, sessio
     retry.unref?.();
   }
   const letters = () => { if (id) void mailbox.resume(id).catch(onError); };
-  const stood = () => failure(409, '已暂停，接着跑它才会动', { reason: 'session-stopped' });
+  const stood = () => failure(409, '已暂停，继续后才会执行', { reason: 'session-stopped' });
   async function attach() {
     if (removed) throw new Error(parts.words.removed);
     if (standsStill(currentRun())) throw stood();

@@ -59,7 +59,7 @@ test('「开跑」 is offered on a ready ticket alone that nothing blocks; every
     [ready({ read: false }), 'ready', '正在读就绪队列'],
     [ready({ read: false, unread: 'offline' }), 'ready', 'offline'], [ready({ read: false, blockers: behind }), 'ready', '等 p#9 完成'],
     [ready({ read: false, closed: '项目设置不合法' }), 'ready', '项目设置不合法'], [ready({ closed: '项目设置不合法', listed: {} }), 'ready', '项目设置不合法'],
-    [ready({ workflow: false }), 'ready', '没有工作流，不能开跑：要先在会话里审查一次'],
+    [ready({ workflow: false }), 'ready', '没有工作流，无法执行：需先在会话中审查一次'],
   ];
   for (const [facts, status, reason] of cases) {
     for (const state of [deriveCardStatus(facts)!, deriveWorkItemState(facts)]) {
@@ -69,7 +69,7 @@ test('「开跑」 is offered on a ready ticket alone that nothing blocks; every
   }
   const submitted = { ...ready({ listed: held }), submitted: { waiting: false, failed: 'clone failed' } };
   assert.deepEqual(deriveCardStatus(submitted), { status: 'start_failed', group: 'queue', reason: 'clone failed', retry: 'submit' });
-  assert.deepEqual([true, false].map(waiting => deriveWorkItemState({ submitted: { waiting } })), [{ status: 'queued', reason: '等空位' }, { status: 'queued', reason: '正在开跑' }]);
+  assert.deepEqual([true, false].map(waiting => deriveWorkItemState({ submitted: { waiting } })), [{ status: 'queued', reason: '排队中' }, { status: 'queued', reason: '正在启动' }]);
 });
 test('a ready main session\'s ticket cannot be started', () => {
   const reason = '在会话里直接做，说一声就开始';

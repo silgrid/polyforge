@@ -249,10 +249,10 @@ export function AutomationScheduleFields({
             })} />
         </span>
       </div>
-      <small className="automation-inline-note">按时区 {zone} 计算；跑完后自动停用。</small>
+      <small className="automation-inline-note">按时区 {zone} 计算；运行完成后自动停用。</small>
     </div>}
     {schedule?.kind === 'continuous' && <p className="automation-inline-note">
-      主机运行时一直保持运行；退出后从 10 秒起加倍重试，连续 6 次起不来会自动停用并提醒。
+      主机运行时持续运行；退出后从 10 秒起加倍重试，连续 6 次启动失败会自动停用并提醒。
     </p>}
     {schedule?.kind !== 'continuous' && <div className="automation-timeout-row">
       <label htmlFor="automation-timeout-input">单次超时（分钟）</label>

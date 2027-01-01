@@ -42,7 +42,7 @@ export function DeadTile({ label, heading, message, onRetry, action }: {
   onRetry?: () => void;
   action?: { label: string; onClick: () => void };
 }) {
-  const button = action ?? (onRetry ? { label: '再试一次', onClick: onRetry } : undefined);
+  const button = action ?? (onRetry ? { label: '重试', onClick: onRetry } : undefined);
   return <section className="tile dash-dead" style={{ '--cols': 12 } as CSSProperties} aria-label={label}>
     <h2>{heading}</h2>
     <p>{message}</p>
@@ -80,7 +80,7 @@ export function MissedRows({ items }: { items: readonly HubProblem[] }) {
   return <>
     {items.map(item => <p key={item.profile} className="missed">
       <span><strong>{item.name}</strong>{item.reason}</span>
-      {item.refresh && <Button size="small" onClick={item.refresh}>再试一次</Button>}
+      {item.refresh && <Button size="small" onClick={item.refresh}>重试</Button>}
     </p>)}
   </>;
 }

@@ -173,7 +173,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
   async function seeStarted(wi: string) {
     const started = (await cards.reload())?.rows.find(row => row.wi === wi);
     if (started && started.group !== 'queue') openRun(wi);
-    else toast('它还没进「在跑的工作流」，稍等再去看。');
+    else toast('它尚未进入「运行中的工作流」，请稍后查看。');
   }
   const refs = useMemo(() => sessionRefs && { ...sessionRefs, run: (wi: string) => runRefs.current?.(wi) }, [sessionRefs]);
   const runsOf = ({ id }: Session) => cards.rows?.flatMap(row => !row.opener || heirOf(all, row.opener) !== id ? []
@@ -294,7 +294,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
       sessionId={session.id} label={`${runnerName(session.run?.wi)}会话`} showLocation={false} ticketInputs /></Drawn>,
   } : undefined;
   const erasedHarnesses = erasingSession ? conversationHarnesses(connection?.list.sessions ?? [], erasingSession) : [];
-  const archivesStarted = `它派出去的 ${archiving.subject?.started} 个子 agent 也会归档，在跑的会停下。`;
+  const archivesStarted = `它派发的 ${archiving.subject?.started} 个子代理也会归档，运行中的会停止。`;
   const saveDashboardState = useCallback(
     (patch: Parameters<typeof clientStore.update>[0]) => clientStore.update(patch),
     [clientStore],
@@ -383,7 +383,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
               onRestoreSession={old => void setArchived(old, false).then(() => {
                 openSession({ ...old, archived: false, handedTo: undefined }, pane.id);
                 toast('已换回。新会话还开着。');
-              }, error => toast(`没能换回去：${errorText(error)}`, { tone: 'error' }))}
+              }, error => toast(`无法恢复：${errorText(error)}`, { tone: 'error' }))}
               onNewSession={canCreate ? () => newSession(pane.id) : undefined} />;
               return row?.run ? <RunTalk key={row.id} session={row} slug={cards.rows?.find(({ wi }) => wi === row.run!.wi)?.slug} butlers={butlers.view?.rows}
                 labels={workLabels} onAnswered={() => { butlers.reload(); void cards.reload(); }}>{view}</RunTalk> : view() || <main className="shell-empty" data-split={panes.length > 1}>
@@ -629,18 +629,18 @@ export function App({ transport }: { transport: BrowserTransport }) {
           </ul>
           <label className="session-delete-worktrees-choice"><input type="checkbox" checked={removeWorktrees} disabled={erasing}
             onChange={event => setRemoveWorktrees(event.target.checked)} />同时移除这 {keptWorktrees.length} 个子代理工作树</label>
-          <p>移除时，没提交的改动一起删，有提交的分支留着。</p>
+          <p>移除时，未提交的改动会一并删除，有提交的分支会保留。</p>
         </>}
       </>} />}
     {archiving.subject && connection && <ConfirmActionDialog action={archiving} title="归档会话？" confirmLabel="归档" danger={false}
       onConfirm={({ row }) => setArchived(row, true)} body={<>
         <p>归档「{archiving.subject.row.title}」{archiving.subject.stops.length ? `会停掉：${archiving.subject.stops.join('、')}。`
-          : archiving.subject.timers ? '会停掉它还在跑的东西，定时任务也会停。' : `，${archivesStarted}`}</p>
-        {archiving.subject.timers && <p>取消归档后再发一句话，循环的定时任务会接着跑。</p>}
+          : archiving.subject.timers ? '会停止运行中的任务，定时任务也会暂停。' : `，${archivesStarted}`}</p>
+        {archiving.subject.timers && <p>取消归档后再发消息，循环定时任务会继续运行。</p>}
         {archiving.subject.started > 0 && (archiving.subject.stops.length > 0 || archiving.subject.timers) && <p>{archivesStarted}</p>}
       </>} />}
-    <ConfirmActionDialog action={closing} title="关掉这个会话？" confirmLabel="关掉" onConfirm={closeBlank}
-      body={<p>还没发出或保存的内容会丢掉。</p>} />
+    <ConfirmActionDialog action={closing} title="关闭此会话？" confirmLabel="关闭会话" onConfirm={closeBlank}
+      body={<p>未发出或未保存的内容将丢失。</p>} />
     <HostMemoryNotice onHostNotice={onHostNotice} />
   </div></FeedbackProvider></UnsentDraftContext.Provider></PageStateContext.Provider>;
 }

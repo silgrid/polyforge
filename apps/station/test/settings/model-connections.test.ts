@@ -72,8 +72,8 @@ async function isolated(t: TestContext, runtime?: 'pi' | 'claude') {
     await writeFile(path, `#!/usr/bin/env node\nif(process.argv.at(-1)!=='--version') process.exit(7);\n` +
       `import('node:fs').then(fs=>console.log(fs.readFileSync(${JSON.stringify(versionFile)},'utf8')));\n`, { mode: 0o700 });
   }
-  const modelReferences = async (_provider: string, modelIds: readonly string[]): Promise<ReadonlyMap<string, readonly string[]> | undefined> =>
-    new Map(modelIds.map(id => [id, []] as const));
+  const modelReferences = async (_provider: string, modelIds: readonly string[]) =>
+    new Map(modelIds.map(id => [id, [] as { kind: 'chain' | 'workflow'; label: string }[]] as const));
   const { executable, ready } = createHarnesses({ workspace: cwd, state });
   return { root, state, cwd, piDir, claudeDir, piVersion, versions, models: join(piDir, 'models.json'), settings: join(claudeDir, 'settings.json'),
     modelReferences, executable, ready, minimumHarnessVersions };
@@ -325,7 +325,7 @@ test('Pi set-models adds and removes in one write and rejects stale writes', asy
 test('Pi set-models refuses removing the default or a referenced model by name and drops disabled models directly', async t => {
   const fx = await isolated(t);
   const asked: string[][] = [];
-  let references: readonly string[] | undefined = [];
+  let references: readonly { kind: 'chain' | 'workflow'; label: string }[] | undefined = [];
   const service = createModelConnections({ ...fx, modelReferences: async (provider, modelIds) => {
     asked.push([provider, ...modelIds]);
     const named = references;
@@ -338,10 +338,13 @@ test('Pi set-models refuses removing the default or a referenced model by name a
   const defaults = join(fx.state, 'session-defaults.json');
   await writeFile(defaults, JSON.stringify({ pi: { requested: { model: { provider: saved.id, id: chatModel } } } }));
   await assert.rejects(service.write({ ...set, remove: ['fixture/peer', chatModel] }),
-    failure(409, `模型「${chatModel}」是新会话默认值，请先在「默认值」中改用其他模型。`));
+    (error: unknown) => failure(409, `模型「${chatModel}」是新会话默认值，请先在「默认值」中改用其他模型。`)(error) &&
+      JSON.parse((error as { extra?: { text: string } }).extra?.text ?? '{}').referenceKinds?.includes('defaults'));
   await rm(defaults);
-  references = ['主机默认回退链'];
-  await assert.rejects(service.write({ ...set, remove: ['fixture/peer'] }), failure(409, '模型「fixture/peer」仍被引用：主机默认回退链。请先改用其他模型。'));
+  references = [{ kind: 'chain', label: '主机默认回退链' }];
+  await assert.rejects(service.write({ ...set, remove: ['fixture/peer'] }),
+    (error: unknown) => failure(409, '模型「fixture/peer」仍被引用：主机默认回退链。请先改用其他模型。')(error) &&
+      JSON.parse((error as { extra?: { text: string } }).extra?.text ?? '{}').referenceKinds?.includes('chain'));
   references = undefined;
   await assert.rejects(service.write({ ...set, remove: ['fixture/peer'] }), failure(409, /无法读取主机默认回退链与工作流的模型引用/));
   assert.equal(await readFile(fx.models, 'utf8'), before);
@@ -490,7 +493,10 @@ test('Pi models can be disabled and enabled again without losing metadata, excep
 test('Pi models named by the host default chain or a lane step cannot be disabled, and unknown references refuse too', async t => {
   const fx = await isolated(t);
   const asked: string[][] = [];
-  let references: readonly string[] | undefined = ['主机默认回退链', 'Workflow develop · 步骤 build'];
+  let references: readonly { kind: 'chain' | 'workflow'; label: string }[] | undefined = [
+    { kind: 'chain', label: '主机默认回退链' },
+    { kind: 'workflow', label: 'Workflow develop · 步骤 build' },
+  ];
   const service = createModelConnections({ ...fx, modelReferences: async (provider, modelIds) => {
     asked.push([provider, ...modelIds]);
     const named = references;
@@ -500,11 +506,13 @@ test('Pi models named by the host default chain or a lane step cannot be disable
   const off = { action: 'set-model-enabled', ...ref(saved), modelId: chatModel, enabled: false };
   const before = await readFile(fx.models, 'utf8');
   await assert.rejects(service.write(off), (error: unknown) => status(409)(error) &&
-    error.detail === '此模型仍被引用：主机默认回退链、Workflow develop · 步骤 build。请先改用其他模型。');
+    error.detail === '此模型仍被引用：主机默认回退链、Workflow develop · 步骤 build。请先改用其他模型。' &&
+    JSON.parse((error as { extra?: { text: string } }).extra?.text ?? '{}').referenceKinds?.includes('chain'));
   assert.deepEqual(asked, [[saved.id, chatModel]]);
-  references = Array.from({ length: 7 }, (_, index) => `Workflow develop · 步骤 s${index}`);
+  references = Array.from({ length: 7 }, (_, index) => ({ kind: 'workflow' as const, label: `Workflow develop · 步骤 s${index}` }));
   await assert.rejects(service.write(off), (error: unknown) => status(409)(error) && /步骤 s4 等 7 处。/.test((error as Error).message) &&
-    !(error as Error).message.includes('s5'));
+    !(error as Error).message.includes('s5') &&
+    !JSON.parse((error as { extra?: { text: string } }).extra?.text ?? '{}').referenceKinds?.includes('chain'));
   references = undefined;
   await assert.rejects(service.write(off), (error: unknown) => status(409)(error) && /无法读取主机默认回退链与工作流的模型引用/.test((error as Error).message));
   assert.equal(await readFile(fx.models, 'utf8'), before);
@@ -512,7 +520,7 @@ test('Pi models named by the host default chain or a lane step cannot be disable
   const [disabled] = (await service.write(off)).connections;
   assert.deepEqual(disabled.models.map(model => [model.id, model.enabled]), [[chatModel, false]]);
   asked.length = 0;
-  references = ['主机默认回退链'];
+  references = [{ kind: 'chain', label: '主机默认回退链' }];
   assert.deepEqual((await service.write({ ...off, ...ref(disabled) })).connections, [disabled]);
   const [enabled] = (await service.write({ ...off, ...ref(disabled), enabled: true })).connections;
   assert.equal(enabled.models[0].enabled, true);
@@ -833,7 +841,7 @@ test('editing a connection whose native config changed: Pi asks for the fix in P
 
 test('removing a Pi connection drops its provider entry, unless one of its models is the default or still named', async t => {
   const fx = await isolated(t);
-  let references: readonly string[] | undefined = [];
+  let references: readonly { kind: 'chain' | 'workflow'; label: string }[] | undefined = [];
   const service = createModelConnections({ ...fx, modelReferences: async (_provider, modelIds) => {
     const named = references;
     return named && new Map(modelIds.map(id => [id, named] as const));
@@ -845,10 +853,14 @@ test('removing a Pi connection drops its provider entry, unless one of its model
   await assert.rejects(service.write({ ...remove, version: 'stale' }), status(409));
   const defaults = join(fx.state, 'session-defaults.json');
   await writeFile(defaults, JSON.stringify({ pi: { requested: { model: { provider: saved.id, id: chatModel } } } }));
-  await assert.rejects(service.write(remove), failure(409, `模型「${chatModel}」是新会话默认值，请先在「默认值」中改用其他模型。`));
+  await assert.rejects(service.write(remove),
+    (error: unknown) => failure(409, `模型「${chatModel}」是新会话默认值，请先在「默认值」中改用其他模型。`)(error) &&
+      JSON.parse((error as { extra?: { text: string } }).extra?.text ?? '{}').referenceKinds?.includes('defaults'));
   await rm(defaults);
-  references = ['主机默认回退链'];
-  await assert.rejects(service.write(remove), failure(409, `模型「${chatModel}」仍被引用：主机默认回退链。请先改用其他模型。`));
+  references = [{ kind: 'chain', label: '主机默认回退链' }];
+  await assert.rejects(service.write(remove),
+    (error: unknown) => failure(409, `模型「${chatModel}」仍被引用：主机默认回退链。请先改用其他模型。`)(error) &&
+      JSON.parse((error as { extra?: { text: string } }).extra?.text ?? '{}').referenceKinds?.includes('chain'));
   references = undefined;
   await assert.rejects(service.write(remove), failure(409, /无法读取主机默认回退链与工作流的模型引用/));
   references = [];

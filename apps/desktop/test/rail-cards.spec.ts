@@ -167,13 +167,13 @@ test('智能体 folds and remembers across reload, showing running count and awa
   await toggle.click();
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
   await expect(agentRow).toHaveCount(0);
-  await expect(toggle.locator('.rail-agent-running')).toHaveText('2 在跑');
+  await expect(toggle.locator('.rail-agent-running')).toHaveText('2 运行中');
   await expect(toggle.locator('.rail-agent-dot')).toBeVisible();
   await expect.poll(async () => (await savedState(page)).agentsFolded).toBe(true);
 
   await page.reload();
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
-  await expect(toggle.locator('.rail-agent-running')).toHaveText('2 在跑');
+  await expect(toggle.locator('.rail-agent-running')).toHaveText('2 运行中');
   await expect(toggle.locator('.rail-agent-dot')).toBeVisible();
 
   await toggle.click();

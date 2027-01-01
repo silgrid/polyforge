@@ -243,7 +243,7 @@ export function workflow({ factory, custom, registry, sessions, fields, handbook
     return { id, source: { kind: 'workspace' }, versions: [] };
   }
   function assertIdle(id: string) {
-    if (sessions?.busy(id)) throw new LaneError('lane-conflict', `lane ${id} has a running session; stop it before writing`);
+    if (sessions?.busy(id)) throw new LaneError('lane-running', `lane ${id} has a running session; stop it before writing`);
   }
   function beginWrite(): Promise<LaneManifest | null> { return reconcileLocked(factory, custom, sessions, fields); }
   function findEntryKeys(manifest: LaneManifest, id: string) {
@@ -308,7 +308,8 @@ export function workflow({ factory, custom, registry, sessions, fields, handbook
       else if (entry?.origin && active) moved = true;
     }
     const nextVersion = nextVersionLabel(entry?.versions ?? []);
-    return { formalName, entry, builtin, hasCustom, active, canOverwrite, moved, nextVersion };
+    const dropsOnDiscard = !hasCustom && (staleKeys.length === 0 || (staleKeys.length === 1 && builtin && !entry?.using));
+    return { formalName, entry, builtin, hasCustom, active, canOverwrite, moved, nextVersion, dropsOnDiscard };
   }
   async function copyView(id: string, meta?: LaneCopyMeta, files?: LaneFiles, manifest?: LaneManifest | null): Promise<LaneCopyView> {
     const info = meta ?? await requireCopyMeta(custom, id);
@@ -324,6 +325,7 @@ export function workflow({ factory, custom, registry, sessions, fields, handbook
       ...(info.lastSavedName !== undefined ? { lastSavedName: info.lastSavedName } : {}),
       ...(info.began !== undefined ? { began: info.began } : {}),
       ...(state.builtin ? { builtin: true } : {}),
+      ...(state.dropsOnDiscard ? { dropsOnDiscard: true } : {}),
       canOverwrite: state.canOverwrite,
       nextVersion: state.nextVersion,
       ...(state.moved ? { moved: true } : {}),
@@ -605,6 +607,7 @@ export function workflow({ factory, custom, registry, sessions, fields, handbook
         ...(view.lastSavedName !== undefined ? { lastSavedName: view.lastSavedName } : {}),
         ...(view.began !== undefined ? { began: view.began } : {}),
         ...(view.builtin ? { builtin: true } : {}),
+        ...(view.dropsOnDiscard ? { dropsOnDiscard: true } : {}),
         createdAt: view.createdAt,
         ...(view.name !== undefined ? { name: view.name } : {}),
         ...(view.summary !== undefined ? { summary: view.summary } : {}),
@@ -779,7 +782,7 @@ export function workflow({ factory, custom, registry, sessions, fields, handbook
           return;
         }
         if (formalName !== meta.lastSavedName || !formalName || !hasCustom) {
-          throw new LaneError('lane-conflict', `工作流副本 ${id} 待完成保存，请先重跑保存或删除`);
+          throw new LaneError('lane-conflict', `工作流副本 ${id} 待完成保存，请先重新保存或删除`);
         }
         resetName = formalName;
         resetEntry = entry;
@@ -795,7 +798,7 @@ export function workflow({ factory, custom, registry, sessions, fields, handbook
       const dirHash = contentHash(content);
       const used = resetEntry?.using ? versionByLabel(resetEntry, resetEntry.using) : undefined;
       if (used && used.hash !== dirHash) {
-        throw new LaneError('lane-conflict', `工作流副本 ${id} 待完成保存，请先重跑保存或删除`);
+        throw new LaneError('lane-conflict', `工作流副本 ${id} 待完成保存，请先重新保存或删除`);
       }
       const began = resolveUsing(resetEntry, dirHash)?.label;
       await writeCopyTree(custom, id, formalFiles, {
@@ -872,7 +875,7 @@ export function workflow({ factory, custom, registry, sessions, fields, handbook
       await assertCopyNameFree(name, { id, lanes: doc, allowedFormal: oldNames, allowBuiltin: Boolean(builtinOwner && name === builtinOwner) });
       const state = await resolveCopyState(id, meta, raw, doc);
       if (options?.overwrite && !state.canOverwrite) {
-        throw new LaneError('lane-conflict', '当前不能覆盖，请存成新版本或重新编辑');
+        throw new LaneError('lane-conflict', '当前不能覆盖，请保存为新版本或重新编辑');
       }
       const newHash = contentHash(files);
       await writeContent(custom, files);
@@ -1011,7 +1014,7 @@ export function workflow({ factory, custom, registry, sessions, fields, handbook
       files = await readLane(customDir(name), name, custom);
       checkFiles(name, files);
     } catch {
-      throw new LaneError('lane-conflict', `工作流 ${name} 读不出来，请先点「编辑」修好再切换`);
+      throw new LaneError('lane-conflict', `工作流 ${name} 无法读取，请先点击「编辑」修复后再切换`);
     }
     return { files, trial: await loadTrial(customDir(name)) };
   }

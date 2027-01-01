@@ -24,14 +24,15 @@
 .run-conv-steps .run-step-tab[aria-expanded='true'] { background: var(--blue-bg); }
 .run-conv-steps .run-step-tab:focus-visible { outline-offset: -2px; }
 .run-conv-steps .run-step-tab::before { top: 18px; right: calc(50% + 15px); width: calc(100% - 30px); }
-.run-conv-steps .run-step-tab:is([data-state='stopped'], [data-waiting])::before { background: var(--green); }
+.run-conv-steps .run-step-tab:is([data-state='stopped'], [data-state='interrupted'], [data-state='failed'], [data-waiting])::before { background: var(--green); }
 .run-conv-steps .run-step-dot { margin-bottom: 2px; }
 .run-pane .run-conv-steps .run-step-tab strong { max-width: 100%; overflow: hidden; font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium);
   text-overflow: ellipsis; white-space: nowrap; }
 .run-pane .run-conv-steps .run-step-tab:is([data-state='pending'], [data-state='skipped']):not([data-waiting]) strong { color: var(--muted); font-weight: 400; }
 .run-conv-steps .run-step-tab[data-state='awake'] .run-step-dot { border: 2px dashed var(--blue); }
 .run-conv-steps .run-step-tab[data-state='awake'] small { color: var(--blue); }
-.run-conv-steps .run-step-tab[data-state='stopped'] small { color: var(--amber); }
+.run-conv-steps .run-step-tab:is([data-state='stopped'], [data-state='interrupted']) small { color: var(--amber); }
+.run-conv-steps .run-step-tab[data-state='failed'] small { color: var(--red); }
 
 .run-conv-error { flex: none; margin: 8px 14px 0; }
 .run-conv-body { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }

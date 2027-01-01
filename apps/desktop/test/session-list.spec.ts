@@ -370,7 +370,7 @@ test('archiving a running session says what it stops first; confirming archives 
   await expect(item(page, 'Pi 历史 Pi').locator('[data-activity="running"]')).toBeVisible({ timeout: 20_000 });
   await menu(page, 'Pi 历史', '归档');
   const confirm = page.getByRole('dialog', { name: '归档会话？' });
-  await expect(confirm).toContainText('归档「Pi 历史」会停掉：正在跑的这一轮。');
+  await expect(confirm).toContainText('归档「Pi 历史」会停掉：正在运行的这一轮。');
   await expect(confirm).not.toContainText('定时任务');
   await confirm.getByRole('button', { name: '取消', exact: true }).click();
   await expect(confirm).toHaveCount(0);
@@ -378,7 +378,7 @@ test('archiving a running session says what it stops first; confirming archives 
   expect((await request.post('/__fixture/dialog', { data: { id: 'seed-pi', dialog: { id: 'ask-1', method: 'confirm', title: '继续？', message: '继续吗' } } })).ok()).toBe(true);
   await expect(item(page, 'Pi 历史 Pi').locator('[data-activity="awaiting"]')).toBeVisible({ timeout: 20_000 });
   await menu(page, 'Pi 历史', '归档');
-  await expect(confirm).toContainText('归档「Pi 历史」会停掉：正在跑的这一轮、待答的提问。');
+  await expect(confirm).toContainText('归档「Pi 历史」会停掉：正在运行的这一轮、待答的提问。');
   expect(patches.filter(patch => 'archived' in (patch.body as object))).toEqual([]);
 
   const refused = '会话没能在 10 秒内停止，未归档。';
@@ -401,8 +401,8 @@ test('archiving asks also when the page does not know what the session holds', a
   const patches = sessionPatches(page);
   await menu(page, 'Pi 历史', '归档');
   const confirm = page.getByRole('dialog', { name: '归档会话？' });
-  await expect(confirm).toContainText('归档「Pi 历史」会停掉它还在跑的东西，定时任务也会停。');
-  await expect(confirm).toContainText('取消归档后再发一句话，循环的定时任务会接着跑。');
+  await expect(confirm).toContainText('归档「Pi 历史」会停止运行中的任务，定时任务也会暂停。');
+  await expect(confirm).toContainText('取消归档后再发消息，循环定时任务会继续运行。');
   await confirm.getByRole('button', { name: '取消', exact: true }).click();
   await expect(confirm).toHaveCount(0);
   await expect(row(page, 'Pi 历史 Pi')).toBeVisible();

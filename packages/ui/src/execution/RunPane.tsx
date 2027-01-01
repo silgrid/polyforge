@@ -39,7 +39,7 @@ export function useButlers(connected: boolean): ButlerRead {
 const rowKey = (row: Pick<ButlerRow, 'cell' | 'project'>) => `${row.cell}/${row.project}`;
 export type RunPanel = 'jobs' | 'queue';
 export type RunPaneFocus = { wi: string; ended?: CardRow };
-const panelNames = { jobs: '在跑的工作流', queue: '票队列' };
+const panelNames = { jobs: '运行中的工作流', queue: '工单队列' };
 const rowOf = (wi: string): CardRow => ({ key: runKey(wi), wi, profile: RunsScope.hub, project: RunsScope.project, workspace: '', slug: wi, status: 'running', group: 'running' });
 
 type Props = {
@@ -120,7 +120,7 @@ export function RunPane({ connectionKey, open, panel, onPanel, onClose, butlers,
     setChosen(row && { key: row.key, own: false });
     if (!inside) return;
     setInside(false);
-    if (kept) setEnded(`${cardRef(kept)} ${groups.queue.some(item => item.key === kept.key) ? '不在跑了，在「票队列」里' : '已结束，可在工单页看记录'}`);
+    if (kept) setEnded(`${cardRef(kept)} ${groups.queue.some(item => item.key === kept.key) ? '已不在运行，请在「工单队列」查看' : '已结束，可在工单页查看记录'}`);
   });
   const group = useRef<{ key?: string; value?: string }>({});
   useEffect(() => {
@@ -224,15 +224,15 @@ export function RunPane({ connectionKey, open, panel, onPanel, onClose, butlers,
       const { reason, unknown = [], invalid, file } = item.unread;
       const wrong = [...unknown.length ? [`有不认识的项 ${unknown.join('、')}`] : [], ...invalid === undefined ? [] : [`${invalid} 没有写或值不合法`]];
       return <p key={rowKey(item)} className="run-unread" role="status">
-        {hubName(item.project, item.hub)}：{wrong.length ? `项目设置里${wrong.join('，')}` : reason}。修好之前它的工单不会开跑。
-        {phone && unknown.length > 0 && invalid === undefined && '请在电脑上打开项目设置清掉。'}
+        {hubName(item.project, item.hub)}：{wrong.length ? `项目设置里${wrong.join('，')}` : reason}。修复前此项目的工单不会执行。
+        {phone && unknown.length > 0 && invalid === undefined && '请在电脑上打开项目设置清除。'}
         {file && `文件：${file}`}
         {!phone && wrong.length > 0 && onOpenProjectSettings && <button type="button" className="run-link" onClick={() => onOpenProjectSettings(item.cell, item.project)}>打开项目设置</button>}
       </p>;
     })}
   </>;
-  const empty = <EmptyState className="run-empty" title="现在没有在跑的"
-    actions={<Button onClick={() => goTo('queue')}>去「票队列」</Button>}>在会话里说一声就能开；要跑工单，到「票队列」确认一张。</EmptyState>;
+  const empty = <EmptyState className="run-empty" title="暂无运行中的工作流"
+    actions={<Button onClick={() => goTo('queue')}>去「工单队列」</Button>}>在会话中发起即可启动；如需执行工单，请到「工单队列」确认。</EmptyState>;
   const note = cardsNote(cards, panel === 'jobs' ? all : groups.queue, onOpenAIHubSettings);
   const failed = failuresText && <ListNote className="jobs-note" kind="loading">{failuresText}</ListNote>;
   const asks = (count: number, title: string) => count > 0 && <span className="side-tab-asks" title={title} aria-label={title}>{count}</span>;
@@ -251,7 +251,7 @@ export function RunPane({ connectionKey, open, panel, onPanel, onClose, butlers,
     <header className="side-tabs-head">
       <h2 className="run-panel-title" tabIndex={-1}>{panelNames[panel]}{panel === 'jobs'
         ? <><span className="side-tab-count">{all.length}</span>{asks(groups.waiting.length, `${groups.waiting.length} 件卡住了，等你`)}</>
-        : <><span className="side-tab-count">{groups.queue.length}</span>{asks(groups.queueAsks, `${groups.queueAsks} 张等你核对、等你确认或没跑起来`)}</>}</h2>
+        : <><span className="side-tab-count">{groups.queue.length}</span>{asks(groups.queueAsks, `${groups.queueAsks} 张等你核对、等你确认或启动失败`)}</>}</h2>
       <div className="side-tabs-actions">
         <button type="button" className="shell-button shell-icon-button jobs-refresh" aria-label={`刷新${panelNames[panel]}`} title={`刷新${panelNames[panel]}`}
           disabled={!connectionKey} onClick={() => void reread()}>
@@ -268,7 +268,7 @@ export function RunPane({ connectionKey, open, panel, onPanel, onClose, butlers,
             {ended && <p className="run-ended" role="status">{ended}</p>}
             {chips(all.map(line => { const [profile, project] = at(line); return { profile, project }; }))}
             {panel === 'jobs' && (note ?? (all.length === 0 ? empty
-              : scope.profile && !shown(all).length ? <EmptyState className="run-empty">{scope.project ?? hubLabel(cells, scope.profile)} 没有在跑的</EmptyState>
+              : scope.profile && !shown(all).length ? <EmptyState className="run-empty">{scope.project ?? hubLabel(cells, scope.profile)} 暂无运行中的工作流</EmptyState>
               : null))}
             {butlers.error && !butlers.view && <ListNote className="jobs-note" kind="error">无法读取启动智能体的提问：{butlers.error}</ListNote>}
             {panel === 'jobs' && failed}
@@ -283,7 +283,7 @@ export function RunPane({ connectionKey, open, panel, onPanel, onClose, butlers,
         </div>
         <section className="run-cards" aria-label="队列卡片" hidden={panel !== 'queue'}>
           {chips(groups.queue)}
-          {panel === 'queue' && (note ?? (!groups.queue.some(item => matchesProject(item.profile, item.project)) && <EmptyState className="run-empty">没有还没开跑的工单</EmptyState>))}
+          {panel === 'queue' && (note ?? (!groups.queue.some(item => matchesProject(item.profile, item.project)) && <EmptyState className="run-empty">暂无待执行的工单</EmptyState>))}
           {panel === 'queue' && failed}
           <QueueTab open={open && panel === 'queue'} rows={groups.queue} truncated={cards.truncated} shows={matchesProject} filtered={Boolean(scope.project)}
             labels={labels} expanded={detailRow?.key} reload={cards.reload} onOpen={openCard} onChat={onChat} onStarted={onSee} />

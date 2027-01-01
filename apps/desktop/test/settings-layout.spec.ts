@@ -201,7 +201,7 @@ test('a workspace shows in three tabs: 项目, 基本信息 and 维护', async (
     .toHaveAttribute('aria-current', 'page');
   await tabs.getByRole('tab', { name: '维护' }).click();
   await expect(detail.getByRole('button', { name: '重建', exact: true })).toBeVisible();
-  await expect(detail.getByRole('button', { name: '注销', exact: true })).toBeVisible();
+  await expect(detail.getByRole('button', { name: '移除', exact: true })).toBeVisible();
   await expect(detail.getByRole('textbox', { name: '名称', exact: true })).toBeHidden();
 });
 
@@ -253,7 +253,7 @@ test('AIHub, users, Harness and workspace pages fit at 390 wide without sideways
     expect(fit, label).toEqual({ dialog: 0, content: 0, sticking: [], overlap: [] });
   };
   await goToSettings(page, '连接');
-  await expect(settings(page).getByRole('heading', { name: /^内置 AIHub/, level: 2 })).toBeVisible();
+  await expect(settings(page).getByRole('heading', { name: /^内置/, level: 2 })).toBeVisible();
   await check('连接 builtin');
   await pickSettings(page, 'AIHub', 'team');
   await expect(settings(page).getByRole('heading', { name: /^team/, level: 2 })).toBeVisible();

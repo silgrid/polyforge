@@ -96,7 +96,7 @@ test('an engine refused by its configuration: the page opens, Settings says why 
   await expect(reason).toContainText('demo');
   await expect(reason).toContainText('修正配置后会自动恢复。');
   expect(await reason.textContent()).not.toMatch(banned);
-  await expect(settings(page)).toContainText('工单不会跑：执行引擎未运行。');
+  await expect(settings(page)).toContainText('工单不会执行：执行引擎未运行。');
 
   await goToSettings(page, tab('工作空间'));
   await expect(settings(page).getByRole('alert').filter({ hasText: '执行引擎未运行' })).toBeVisible();

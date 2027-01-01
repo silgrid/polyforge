@@ -26,7 +26,7 @@ test('the host settings hold which models the liaison uses, the first one and th
   const sent = changes(page);
   await signIn(page);
   await open(page);
-  await expect(block(page)).toContainText('没有设：用 Pi 和它的默认模型。');
+  await expect(block(page)).toContainText('未设置：使用 Pi 及其默认模型。');
   await expect(block(page).getByRole('combobox', { name: '权限' })).toHaveCount(0);
   await shot(page, '电脑-联络员的模型-没设');
 

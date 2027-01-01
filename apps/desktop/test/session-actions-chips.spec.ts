@@ -27,7 +27,7 @@ test('at 1280px a butler\'s input has its sender over the card and its actions u
   await page.setViewportSize({ width: 1280, height: 860 });
   await openButler(page);
   const butler = conversation(page);
-  for (const [value, who] of [['缺一条测试，已退回。', '别的步骤'], ['审查还要多久？', '你']] as const) {
+  for (const [value, who] of [['缺一条测试，已退回。', '其他步骤'], ['审查还要多久？', '你']] as const) {
     const item = message(butler, value);
     await body(butler, value).scrollIntoViewIfNeeded();
     await page.mouse.move(1, 1);

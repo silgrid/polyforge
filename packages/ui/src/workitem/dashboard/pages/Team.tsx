@@ -23,7 +23,7 @@ const MIN_CELL = 24;
 function startRecords(starts: readonly TeamStartBucket[], now: number): DrawerRecords {
   const total = starts.reduce((sum, item) => sum + item.count, 0);
   return {
-    label: `派活 ${total} 次`,
+    label: `派发 ${total} 次`,
     items: starts.map(item => ({
       title: `${item.count} 次`,
       detail: [item.project, dateMinute(item.at, now)].filter(Boolean).join(' · '),
@@ -44,7 +44,7 @@ function pairRecords(pair: TeamPairSummary, now: number): DrawerRecords {
 
 function busyStatus(busy: number | undefined): { state: 'running' | 'done'; text: string } {
   if (busy === undefined) return { state: 'done', text: '没联系上' };
-  if (busy > 0) return { state: 'running', text: `${busy} 个在跑` };
+  if (busy > 0) return { state: 'running', text: `${busy} 个运行中` };
   return { state: 'done', text: '空闲' };
 }
 
@@ -56,10 +56,10 @@ function PersonFooter({ page, person, mostDispatches }: {
   const barWidth = person.dispatchCount ? `${round1((person.dispatchCount / mostDispatches) * 100)}%` : '0%';
   const dispatchBody = <>
     <span>派了智能体</span>
-    <b>{person.dispatchCount === null ? '没记' : `${person.dispatchCount} 次`}</b>
+    <b>{person.dispatchCount === null ? '无记录' : `${person.dispatchCount} 次`}</b>
     <i>{person.dispatchCount !== null && person.dispatchCount > 0 && <u style={{ width: barWidth }} />}</i>
   </>;
-  const doneBody = <><span>完成</span><b>{person.done.length} 张</b></>;
+  const doneBody = <><span>已完成</span><b>{person.done.length} 张</b></>;
   const openStarts = () => page.onOpenDrawer({
     kind: 'list',
     title: `${person.name}派出的智能体`,
@@ -87,7 +87,7 @@ function PersonCard({ page, person, mostDispatches }: {
   mostDispatches: number;
 }) {
   const live = busyStatus(person.busy);
-  const sub = person.since === undefined ? '没记派活' : sinceText(person.since, page.filter.from);
+  const sub = person.since === undefined ? '派发无记录' : sinceText(person.since, page.filter.from);
   const allTickets = [...person.doing, ...person.done];
   const hasDetail = allTickets.length > 0 || person.starts.length > 0;
   const openPerson = () => page.onOpenDrawer({
@@ -135,7 +135,7 @@ function CrewCard({ page, summary }: { page: DashboardPageProps; summary: TeamSu
     unprojectedText(summary.unscopedStarts),
   ].filter(Boolean).join(' · ');
 
-  return <Tile title="每个人手上的活" note={note} kind="rows">
+  return <Tile title="成员进行中的工单" note={note} kind="rows">
     {summary.people.length > 0
       ? <div className="crew">
         {summary.people.map(person => <PersonCard
@@ -172,7 +172,7 @@ function HeatCell({ grid, person, colIndex, value, y }: {
   const tone = `h${lvl}` as ChartTone;
   const tip = {
     title: `${person.name} · ${bucket.title}`,
-    rows: [{ tone: `h${Math.max(1, lvl)}` as ChartTone, label: '派活', value: `${value} 次` }],
+    rows: [{ tone: `h${Math.max(1, lvl)}` as ChartTone, label: '派发', value: `${value} 次` }],
   };
   const onClick = value > 0 ? () => grid.onSelectCell(person, colIndex) : undefined;
   return <g
@@ -180,7 +180,7 @@ function HeatCell({ grid, person, colIndex, value, y }: {
     data-person={person.id}
     data-value={value}
     {...grid.bind(tip)}
-    {...interactiveProps(`${person.name} · ${bucket.title} · 派活 ${value} 次`, onClick)}
+    {...interactiveProps(`${person.name} · ${bucket.title} · 派发 ${value} 次`, onClick)}
   >
     <rect
       x={round1(grid.left + colIndex * grid.cell + 1)}
@@ -197,7 +197,7 @@ function HeatRow({ grid, person, y }: { grid: HeatGrid; person: TeamPersonSummar
   const unkeptCount = person.heat.filter(value => value === null).length;
   const unkeptTip = {
     title: person.name,
-    rows: [{ label: '派活', value: person.since !== undefined ? `${dayText(person.since)}前没记` : '没记' }],
+    rows: [{ label: '派发', value: person.since !== undefined ? `${dayText(person.since)}前无记录` : '无记录' }],
   };
 
   return <g>
@@ -205,7 +205,7 @@ function HeatRow({ grid, person, y }: { grid: HeatGrid; person: TeamPersonSummar
     {unkeptCount > 0 && <g className="dash-unkept" data-person={person.id} {...grid.bind(unkeptTip)}>
       <rect x={round1(grid.left + 1)} y={y + 1} width={round1(grid.cell * unkeptCount - 2)} height={grid.high - 2} rx={4} />
       <text className="ax" x={round1(grid.left + (grid.cell * unkeptCount) / 2)} y={round1(y + grid.high / 2 + 4)} textAnchor="middle">
-        没记
+        无记录
       </text>
     </g>}
     {person.heat.map((value, colIndex) => (value === null
@@ -223,7 +223,7 @@ function TeamHeatmap({ buckets, people, phone, label, onSelectCell }: {
 }) {
   const { ref, width } = usePlotWidth();
   const bind = useChartTipBind();
-  if (!buckets.length || !people.length) return <p className="blank">这段时间没有派活记录。</p>;
+  if (!buckets.length || !people.length) return <p className="blank">这段时间没有派发记录。</p>;
 
   const high = phone ? 30 : 40;
   const left = phone ? 44 : 64;
@@ -263,7 +263,7 @@ function TeamHeatmap({ buckets, people, phone, label, onSelectCell }: {
 function HeatCard({ page, summary }: { page: DashboardPageProps; summary: TeamSummary }) {
   const [asTable, setAsTable] = useState(false);
   const title = page.filter.range === 'today' ? '谁几点在忙' : '谁哪天在忙';
-  const note = ['按派活次数', unprojectedText(summary.unscopedStarts)].filter(Boolean).join(' · ');
+  const note = ['按派发次数', unprojectedText(summary.unscopedStarts)].filter(Boolean).join(' · ');
   const side = <>
     <ScaleKey />
     <ViewToggle table={asTable} onToggle={() => setAsTable(value => !value)} />
@@ -337,10 +337,10 @@ export function Team(page: DashboardPageProps) {
     const problem = summary.pageProblem;
     return <DeadTile
       label="团队"
-      heading={problem.kind === 'old' ? `${problem.name} 还没升级` : `${problem.name} 没读到`}
+      heading={problem.kind === 'old' ? `${problem.name} 版本过低` : `${problem.name} 读取失败`}
       message={problem.kind === 'old'
-        ? `${problem.name} 还没升级，请管理员升级这个 AIHub。`
-        : '连不上这个 AIHub。上面可以换一个看，别的照常。'}
+        ? `${problem.name} 版本过低，请管理员升级这个 AIHub。`
+        : '无法连接这个 AIHub。上面可以换一个看，其他照常。'}
       onRetry={problem.kind === 'old' ? undefined : problem.refresh}
     />;
   }

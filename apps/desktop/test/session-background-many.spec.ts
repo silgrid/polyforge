@@ -108,7 +108,7 @@ test('an idle session with only a timer: listed, kept over a reload, never marke
   const waits = async () => {
     await expect(button).toHaveText('后台 1');
     await button.click();
-    const item = page.getByRole('list', { name: '运行中的子 agent 和任务' }).getByRole('listitem');
+    const item = page.getByRole('list', { name: '运行中的子代理和任务' }).getByRole('listitem');
     await expect(item).toHaveCount(1);
     await expect(item).toContainText('看时间');
     await expect(item).toContainText('等待中');
@@ -141,8 +141,8 @@ test('archiving names the timers and background work it stops, and they are gone
   await more.click();
   await sidebar(page).getByRole('menuitem', { name: '归档', exact: true }).click();
   const confirm = page.getByRole('dialog', { name: '归档会话？' });
-  await expect(confirm).toContainText('归档「发布检查」会停掉：1 个子 agent、1 个后台任务、2 个定时任务。');
-  await expect(confirm).toContainText('取消归档后再发一句话，循环的定时任务会接着跑。');
+  await expect(confirm).toContainText('归档「发布检查」会停掉：1 个子代理、1 个后台任务、2 个定时任务。');
+  await expect(confirm).toContainText('取消归档后再发消息，循环定时任务会继续运行。');
   await confirm.getByRole('button', { name: '归档', exact: true }).click();
   await expect(confirm).toHaveCount(0);
   await expect(row(page, '发布检查')).toHaveCount(0);
@@ -177,8 +177,8 @@ test.describe('on a phone', () => {
     await row(page, '插话会话').click();
     const background = page.locator('.conversation-pane[data-selected="true"] .session-background');
     await background.click();
-    await page.getByRole('list', { name: '运行中的子 agent 和任务' }).getByRole('button').click();
-    const drawer = page.getByRole('dialog', { name: '子 agent 详情' });
+    await page.getByRole('list', { name: '运行中的子代理和任务' }).getByRole('button').click();
+    const drawer = page.getByRole('dialog', { name: '子代理详情' });
     await drawer.getByLabel('插话内容').fill('换个思路');
     await drawer.getByRole('button', { name: '关闭详情' }).click();
     const refresh = page.getByRole('button', { name: '刷新页面', exact: true, includeHidden: true });

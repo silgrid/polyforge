@@ -107,7 +107,7 @@ function shareFailure(
     return rejected(result, text, { write, extra });
   }
   if (isOldHub(result)) {
-    return rejected(result, '这个 AIHub 还没升级到能公开的版本。', { write, extra });
+    return rejected(result, '此 AIHub 版本过低，暂不支持公开。', { write, extra });
   }
   if (result.code === 'CORE-413') {
     return rejected(result, tooLargeText(kind!, bytes!), { write, extra });
@@ -115,13 +115,13 @@ function shareFailure(
   if (result.code === 'CORE-422') {
     const pattern = typeof result.extra?.pattern === 'string' ? result.extra.pattern : '';
     const hint = pattern ? `（${pattern}）` : '';
-    const text = `内容里有像密钥的文字${hint}，没有公开，删掉后再试。`;
+    const text = `内容中含有疑似密钥的文字${hint}，未公开，删除后再试。`;
     return rejected(result, text, { write, extra: { ...extra, ...(pattern && { pattern }) } });
   }
   if (result.code === 'AUTH-403') {
     const text = action === 'publish'
       ? '没有权限公开到这个 AIHub（只限单个项目的密钥不能公开）。'
-      : '没有权限撤下这一项（只有公开的人或管理员用不限项目的密钥才能撤下）。';
+      : '没有权限取消公开此项（仅公开人或管理员使用不限项目的密钥才能取消公开）。';
     return rejected(result, text, { write, extra });
   }
   if (result.code === 'CORE-404') {

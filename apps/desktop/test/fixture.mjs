@@ -567,7 +567,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
           const finalName = (as ?? name).trim();
           if (!finalName) return { error: { error: '名字不能为空。' }, status: 400 };
           if (agents.some(a => a.name === finalName)) {
-            return { error: { error: `已有叫「${finalName}」的智能体，请换一个名字。`, reason: 'taken' }, status: 409 };
+            return { error: { error: `已有同名「${finalName}」的智能体，请更换名称。`, reason: 'taken' }, status: 409 };
           }
           const reusable = /^[a-z0-9][a-z0-9-]{0,63}$/.test(origin.item) && !agents.some(a => a.id === origin.item);
           const id = reusable ? origin.item : `agent-inst-${++agentSerial}`;
@@ -1134,14 +1134,14 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
       return [agentsReply()];
     }
     if (problem) return [{ error: `设置读不出来：${problem}。` }, 400];
-    if (!content.name.trim()) return [{ error: '名字须为一行文字，1 到 60 个字。' }, 400];
+    if (!content.name.trim()) return [{ error: '名称须为一行文字，1 到 60 个字。' }, 400];
     if (!content.prompt.trim()) return [{ error: '提示词须有 1 到 20000 个字。' }, 400];
     const place = agents.findIndex(row => row.id === content.id);
     const saved = agents[place];
     if (input.overwrite === true) {
       if (!saved) return [{ error: '新建的还没有版本，不能覆盖。' }, 409];
       if (isAgentVersionShared(saved.id, saved.version)) {
-        return [{ error: '公开过的版本不能覆盖，请存成新版本。' }, 409];
+        return [{ error: '公开过的版本不能覆盖，请保存为新版本。' }, 409];
       }
       if (!saved.version || !base || base.version !== saved.version || !sameAgentText(base, saved)) {
         return [{ error: saved.version ? '开始编辑以后，在用的内容换过了，不能覆盖。' : '现在用的是官方版本，不能覆盖。' }, 409];

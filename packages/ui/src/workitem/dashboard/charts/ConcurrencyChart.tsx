@@ -33,7 +33,7 @@ export function ConcurrencyChart<T extends ConcurrencyItem = ConcurrencyItem>({
   const every = width < 420 ? 3 : (to - from) / HOUR_MS < 9 ? 1 : 2;
 
   return (
-    <PlotSvg boxRef={ref} width={width} height={CHART_HEIGHT} label="今天同时在跑几个">
+    <PlotSvg boxRef={ref} width={width} height={CHART_HEIGHT} label="今天同时运行数">
       <line className="base" x1={left} x2={round1(right)} y1={bottom} y2={bottom} />
       <StepArea spans={intervals} from={from} now={now} x={x} top={8} bottom={bottom} />
       <SlotZones spans={intervals} from={from} to={to} now={now} x={x} top={8} bottom={bottom} onSelect={onSelect} />

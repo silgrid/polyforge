@@ -427,7 +427,7 @@ test('a work item detail says why a submitted ticket has not started, and nothin
 });
 
 test('a ready ticket says what keeps it from starting, on its card, in the list and in its detail alike', async t => {
-  const project = 'polyforge', none = '没有工作流，不能开跑：要先在会话里审查一次';
+  const project = 'polyforge', none = '没有工作流，无法执行：需先在会话中审查一次';
   let facts: LocalCardFacts = emptyLocalCardFacts();
   const f = await fixture(t, { facts: () => facts });
   const item = (n: number, extra: Record<string, unknown> = {}) => ({ ...row, id: `wi_l${n}`, slug: `${project}#${n}`, status: 'ready', bundle_name: 'quick-fix', created_at: rowCreated, ...extra });
@@ -453,7 +453,7 @@ test('a ready ticket says what keeps it from starting, on its card, in the list 
   assert.deepEqual(await shown(), { ...same, wi_l1: ['ready', '等 polyforge#9 完成'], wi_l3: ['ready', undefined], wi_l4: ['ready', undefined],
     wi_l5: ['ready', '等 polyforge#8 做完：都改 core'], wi_l7: ['ready', '前置工单 polyforge#9 已失败'] });
   for (const [queues, reason] of [[undefined, '正在读就绪队列'], [[{ project }], '正在读就绪队列'], [[{ project, closed: '项目设置不合法' }], '项目设置不合法'],
-    [[], '这台主机上没有这个项目的工作空间，或它已停用；到「设置 › 工作空间」处理后才能开跑']] as const) {
+    [[], '此主机上没有这个项目的工作空间，或它已停用；到「设置 › 工作空间」处理后才能执行']] as const) {
     facts = { ...emptyLocalCardFacts(), ...(queues && { queues: [...queues] }) };
     assert.deepEqual((await shown()).wi_l3, ['ready', reason]);
   }
@@ -507,7 +507,7 @@ test('a finished ticket that waits on its owner reads 「等你核对」 on its 
     const filtered = async (status: string) => (await f.raw(`${prefix}/work-items?project=polyforge&status=${status}`)).body.items.map(({ id }: { id: string }) => id);
     return { shown, checks: await filtered('awaiting_check'), ready: await filtered('ready') };
   };
-  const none = '没有工作流，不能开跑：要先在会话里审查一次', check = ['awaiting_check', 'queue', '已经做完，等你核对；核对通过后关工单', undefined];
+  const none = '没有工作流，无法执行：需先在会话中审查一次', check = ['awaiting_check', 'queue', '已经做完，等你核对；核对通过后关工单', undefined];
   assert.deepEqual(await show([item(1, { waiting_on: 'owner' }), item(2, { waiting_on: 'dependency:polyforge#1' }), item(3, { waiting_on: 'owner', bundle_name: 'develop' }),
     item(4, { waiting_on: 'owner', status: 'needs_owner' })]), {
     shown: { wi_c1: check, wi_c2: ['ready', 'queue', none, true], wi_c3: ['ready', 'queue', undefined, undefined], wi_c4: ['awaiting_analysis', 'queue', undefined, true] },
@@ -542,7 +542,7 @@ test('the queue cards of a project nothing runs in carry their facts in the host
   const card = (n: number, day: number, over: Record<string, unknown>) => ({ key: `wi:fixture-cell:wi_q${n}`, wi: `wi_q${n}`, profile: 'fixture-cell', workspace: f.a,
     project: 'web', slug: `web#${n}`, goal: `目标 ${n}`, group: 'queue', priority: 'normal', createdAt: `2026-11-0${day}T00:00:00Z`, ...over });
   assert.deepEqual(reply.cards, [
-    card(15, 5, { status: 'ready', reason: '没有工作流，不能开跑：要先在会话里审查一次', noWorkflow: true }), card(14, 4, { status: 'ready', reason: '等 web#15、web#9 完成', waitingFor: ['web#15', 'web#9'] }),
+    card(15, 5, { status: 'ready', reason: '没有工作流，无法执行：需先在会话中审查一次', noWorkflow: true }), card(14, 4, { status: 'ready', reason: '等 web#15、web#9 完成', waitingFor: ['web#15', 'web#9'] }),
     card(12, 2, { status: 'awaiting_analysis', noWorkflow: true }),
     card(11, 1, { status: 'awaiting_analysis', brief: { what: '关掉遥测', why: '用户要求', after: '不再上报' }, verdict: 'revise', approval: true }),
     card(13, 3, { status: 'draft', priority: 'high', butlerMade: true }), card(10, 1, { status: 'draft' })]);
@@ -946,9 +946,9 @@ test('the watch says why a work item has no steps here, from pf\'s real answers,
     ['queued, never claimed', { status: 'ready', bundle_name: 'develop' }, '还没有开始执行。'],
     ['queued registration ticket', { status: 'ready', bundle_name: null }, '登记工单只作记录，不会执行，没有执行步骤。'],
     ['wrapped registration ticket', { status: 'done', bundle_name: null }, '登记工单只作记录，不会执行，没有执行步骤。'],
-    ['canceled, no capsule', { status: 'canceled', bundle_name: 'develop' }, '工单已取消，本机没有它的执行记录。'],
+    ['canceled, no capsule', { status: 'canceled', bundle_name: 'develop' }, '工单已取消，此主机没有它的执行记录。'],
     ['queued, never claimed', { status: 'ready', bundle_name: 'session' }, '这张工单在会话里直接做，没有执行步骤。'],
-    ['wrapped, no capsule', { status: 'done', bundle_name: 'develop' }, '本机没有此工单的执行记录：它在其他机器上执行，或本机的记录已清理。'],
+    ['wrapped, no capsule', { status: 'done', bundle_name: 'develop' }, '此主机没有此工单的执行记录：它在其他机器上执行，或此主机的记录已清理。'],
   ];
   for (const [name, item, note] of cases) {
     await f.replies({ 'file show': { json: { ...row, ...item, content: '正文' } }, watch: { json: snapshot(name) } });
@@ -973,13 +973,13 @@ test('the watch names a run on another machine, a claim without steps yet and a 
   const f = await fixture(t);
   const bare = { work_item: wi, slug: row.slug, events: [], last_seq: 0 };
   const cases: [string, Record<string, unknown>, string][] = [
-    ['running elsewhere, no relay', { ...bare, known: false, hub_status: 'running' }, '此工单由其他机器执行，本机看不到它的执行步骤。'],
-    ['paused elsewhere', { ...bare, known: false, hub_status: 'paused' }, '此工单由其他机器执行，本机看不到它的执行步骤。'],
-    ['blocked elsewhere', { ...bare, known: false, hub_status: 'parked' }, '此工单由其他机器执行，本机看不到它的执行步骤。'],
-    ['in this daemon\'s submit queue', { ...bare, known: false, queued: true, hub_status: '' }, '工单已提交到本机，等待开始执行。'],
+    ['running elsewhere, no relay', { ...bare, known: false, hub_status: 'running' }, '此工单由其他机器执行，此主机看不到它的执行步骤。'],
+    ['paused elsewhere', { ...bare, known: false, hub_status: 'paused' }, '此工单由其他机器执行，此主机看不到它的执行步骤。'],
+    ['blocked elsewhere', { ...bare, known: false, hub_status: 'parked' }, '此工单由其他机器执行，此主机看不到它的执行步骤。'],
+    ['in this daemon\'s submit queue', { ...bare, known: false, queued: true, hub_status: '' }, '工单已提交到此主机，等待开始执行。'],
     ['claimed, no execution.json yet', { ...bare, known: true, job: { status: 'running' } }, '工单已开始执行，还没有步骤记录。'],
     ['holder stale (lock-only relay)', { ...bare, known: false, lock_only: true, progress_error: 'CORE-504', hub_status: 'running' },
-      '执行此工单的机器暂时没有回应（CORE-504），本机看不到它的执行步骤，请稍后刷新。'],
+      '执行此工单的机器暂时没有回应（CORE-504），此主机看不到它的执行步骤，请稍后刷新。'],
   ];
   for (const [name, answer, note] of cases) {
     await f.replies({ watch: { json: answer } });
@@ -989,7 +989,7 @@ test('the watch names a run on another machine, a claim without steps yet and a 
     execution: { workflow_status: 'running', current_step: 'review', steps: { build: { status: 'done' }, review: { status: 'in_progress' } } } } } });
   assert.deepEqual((await f.raw(prefix + watch)).body.status.steps.map((step: { name: string }) => step.name), ['build', 'review']);
   for (const [code, note] of [['CORE-410', '执行此工单的机器已从 AIHub 注销，看不到它的执行步骤（CORE-410）。'],
-    ['CORE-501', '执行此工单的机器不支持跨机查看，本机看不到它的执行步骤（CORE-501）。']]) {
+    ['CORE-501', '执行此工单的机器不支持跨机查看，此主机看不到它的执行步骤（CORE-501）。']]) {
     await f.replies({ watch: onExit(code, 'the holder machine m-other cannot answer') });
     assert.deepEqual((await f.raw(prefix + watch)).body, { status: null, note }, code);
   }
@@ -1301,7 +1301,7 @@ test('a conflicting or out-of-range transcript selection is refused without call
 test('the transcript degrades for a work item without a local capsule and refuses an unreadable or foreign one', async t => {
   const f = await fixture(t);
   await f.replies({ transcript: onExit('CORE-404', 'no capsule of wi_fixture1 on this machine') });
-  assert.deepEqual((await f.raw(transcript())).body, { transcript: null, unavailable: '本机无此工单的步骤记录' });
+  assert.deepEqual((await f.raw(transcript())).body, { transcript: null, unavailable: '此主机无此工单的步骤记录' });
   await f.replies({ transcript: { stdout: '{"work_item":"wi_other"}' } });
   assert.equal((await f.raw(transcript())).status, 503);
   await f.replies({ 'file show': { json: { ...row, project: 'other', slug: 'other#286' } } });
@@ -1607,7 +1607,7 @@ test('submit confirms and submits in one call: the ticket ready, an approval on 
     claim: { json: { accepted: true, state: 'queued', queued_reason: 'starting on this host' } } });
   const refused = await submit();
   assert.deepEqual([refused.status, refused.body.outcome, refused.body.stage], [409, 'refused', 'before_ready'], JSON.stringify(refused.body));
-  assert.equal(refused.body.error, '这张工单是 AI 建的，要维护者同意；刷新后点「确认并开跑」');
+  assert.equal(refused.body.error, '这张工单是 AI 建的，要维护者同意；刷新后点「确认并执行」');
   assert.deepEqual(written(f), []);
   const taken = await submit({ approve: true });
   assert.deepEqual([taken.status, taken.body], [200, { ok: true, action: 'submit', state: 'queued', queuedReason: 'starting on this host' }]);
@@ -1644,7 +1644,7 @@ test('a refused submit says whether the ticket was ready by then; an answer that
   const door = { json: { ...waiting, status: 'ready' } };
   const cases: [name: string, replies: Record<string, unknown>, stage: string | undefined, error: RegExp][] = [
     ['no acceptance', { 'file show': { json: { ...waiting, content: '## 分析\n\nx\n' } } }, 'before_ready', /^工单里没有验收，先在会话里补上$/],
-    ['not reviewed', { 'file show': { json: { ...waiting, status: 'draft' } } }, 'before_ready', /^这张工单的方案还没审过，先在会话里审查一次再开跑$/],
+    ['not reviewed', { 'file show': { json: { ...waiting, status: 'draft' } } }, 'before_ready', /^这张工单的方案还没审过，先在会话里审查一次再执行$/],
     ['no permission', { 'file show': { json: waiting }, door: onExit('AUTH-403', 'requires its reporter') }, 'before_ready', /^只有工单的报告人、项目维护者或管理员能确认这张工单，请他们来点$/],
     ['edited meanwhile', { 'file show': { json: waiting }, door: onExit('CORE-409', 'changed since it was read', 'CONTENT_STALE') }, 'before_ready', /^这张工单刚被别人改过，刷新后看一眼再试$/],
     ['a canceled predecessor', { 'file show': { json: waiting }, door: { json: waiting }, dependencies: { json: { blocked_by: [{ slug: 'polyforge#9', status: 'canceled', kind: 'blocks' }] } } },
@@ -1656,7 +1656,7 @@ test('a refused submit says whether the ticket was ready by then; an answer that
     ['another workspace\'s project', { 'file show': { json: { ...waiting, project: 'other', slug: 'other#286' } } }, 'before_ready', /不属于此工作空间/],
     ['the AIHub is unreachable', { 'file show': onExit('CORE-503', 'unavailable') }, 'before_ready', /无法读取工单/],
     ['a move whose outcome is unknown', { 'file show': { json: waiting }, door: onExit('CORE-503', 'unavailable') }, undefined, /unavailable/],
-    ['an unfinished predecessor', { 'file show': { json: { ...waiting, waiting_for: [{ slug: 'polyforge#7', status: 'running' }] } }, door, claim: onExit('CORE-409', 'work item has unfinished blockers', 'DEPENDENCY_BLOCKED') }, 'after_ready', /^前置工单 polyforge#7 还没完成，等它做完再开跑$/],
+    ['an unfinished predecessor', { 'file show': { json: { ...waiting, waiting_for: [{ slug: 'polyforge#7', status: 'running' }] } }, door, claim: onExit('CORE-409', 'work item has unfinished blockers', 'DEPENDENCY_BLOCKED') }, 'after_ready', /^前置工单 polyforge#7 还没完成，等它做完再执行$/],
     ['the engine is down', { 'file show': { json: waiting }, door, claim: onExit('DAEMON-503', 'engine is starting') }, 'after_ready', /engine is starting/],
   ];
   for (const [name, replies, stage, error] of cases) {

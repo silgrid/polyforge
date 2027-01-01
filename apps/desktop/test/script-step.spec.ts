@@ -6,23 +6,26 @@ const steps = [{ id: 'build', run: 'tool:script', script: 'scripts/collect.ts', 
 const lane = { project: 'polyforge', header: { format: 1, lane: 'weekly', summary: '周报', steps } };
 const log = 'evidence/script-build-1.log';
 const cases = [
-  { name: '跑成了', line: '构建第 1 轮跑完了：整理了 3 条。', word: '跑完了。', state: '完成', event: { result: 'done', reason: '整理了 3 条' },
+  { name: '跑成了', line: '构建第 1 轮已完成：整理了 3 条。', word: '已完成。', state: '已完成', event: { result: 'done', reason: '整理了 3 条' },
     done: { result: { status: 'done', exit: 0, text: '整理了 3 条', fields: { report: 'artifacts/week.md' }, log, output: '读到 3 条\n' } },
     shows: ['整理了 3 条', 'report artifacts/week.md', '读到 3 条'] },
-  { name: '说没做成', line: '构建第 1 轮没做成：连不上仓库。', word: '没做成。', state: '完成', event: { result: 'fail', reason: '连不上仓库' },
+  { name: '说没做成', line: '构建第 1 轮失败：连不上仓库。', word: '失败。', state: '失败', event: { result: 'fail', reason: '连不上仓库' },
     done: { result: { status: 'fail', exit: 1, text: '连不上仓库', fields: { tried: '3' }, log, output: '第 3 次还是连不上\n' } },
     shows: ['连不上仓库', 'tried 3', '第 3 次还是连不上'] },
-  { name: '停下来问', line: '构建第 1 轮停下来问：用哪个仓库？', word: '停下来问。', state: '完成', event: { result: 'ask', reason: '用哪个仓库？' },
+  { name: '停下来问', line: '构建第 1 轮停下来问：用哪个仓库？', word: '停下来问。', state: '已完成', event: { result: 'ask', reason: '用哪个仓库？' },
     done: { result: { status: 'ask', exit: 1, text: '用哪个仓库？', fields: {}, log, output: '找到两个候选仓库\n' } },
     shows: ['用哪个仓库？', '找到两个候选仓库'], hides: ['ask'] },
-  { name: '脚本报错了', line: '构建第 1 轮没跑完：脚本报错了。', word: '没跑完：脚本报错了（缺少配置）。', state: '已中断', event: { result: 'fail', cause: 'script_error' },
-    done: { cause: 'script_error', result: { status: 'fail', exit: 1, text: '没跑完：脚本报错了（缺少配置）', fields: {}, log, output: 'Error: 缺少配置\n' } },
+  { name: '手动停止', line: '构建第 1 轮未完成：已停止。', word: '未完成：已停止。', state: '已停止', event: { result: 'fail', cause: 'stopped' },
+    done: { cause: 'stopped', result: { status: 'fail', exit: 1, text: '未完成：已停止', fields: {}, log, output: '已停止\n' } },
+    shows: ['已停止'], hides: ['stopped'] },
+  { name: '脚本报错了', line: '构建第 1 轮未完成：脚本报错了。', word: '未完成：脚本报错了（缺少配置）。', state: '失败', event: { result: 'fail', cause: 'script_error' },
+    done: { cause: 'script_error', result: { status: 'fail', exit: 1, text: '未完成：脚本报错了（缺少配置）', fields: {}, log, output: 'Error: 缺少配置\n' } },
     shows: ['Error: 缺少配置'], hides: ['script_error'] },
-  { name: '到了时限', line: '构建第 1 轮没跑完：超过了时长上限。', word: '没跑完：超过了时长上限。', state: '已中断', event: { result: 'fail', cause: 'step.overtime' },
-    done: { cause: 'step.overtime', result: { status: 'fail', exit: 1, text: '没跑完：超过了时长上限', fields: {}, log, output: '还在等回音\n' } },
+  { name: '到了时限', line: '构建第 1 轮未完成：超过了时长上限。', word: '未完成：超过了时长上限。', state: '失败', event: { result: 'fail', cause: 'step.overtime' },
+    done: { cause: 'step.overtime', result: { status: 'fail', exit: 1, text: '未完成：超过了时长上限', fields: {}, log, output: '还在等回音\n' } },
     shows: ['还在等回音'], hides: ['step.overtime'] },
-  { name: '自己退出了', line: '构建第 1 轮没跑完：没交结果就退出了。', word: '没跑完：没交结果就退出了（退出码 4）。', state: '已中断', event: { result: 'fail', cause: 'no_result' },
-    done: { cause: 'no_result', result: { status: 'fail', exit: 1, text: '没跑完：没交结果就退出了（退出码 4）', fields: {}, log, output: '读到一半\n' } },
+  { name: '自己退出了', line: '构建第 1 轮未完成：没交结果就退出了。', word: '未完成：没交结果就退出了（退出码 4）。', state: '失败', event: { result: 'fail', cause: 'no_result' },
+    done: { cause: 'no_result', result: { status: 'fail', exit: 1, text: '未完成：没交结果就退出了（退出码 4）', fields: {}, log, output: '读到一半\n' } },
     shows: ['读到一半'], hides: ['no_result'] },
 ];
 
@@ -131,7 +134,7 @@ test('一步里跑 3 条命令其中 1 条失败：跑完后页面看到 3 条�
   await cardOf(page, 'polyforge#500').click();
   await stepCell(page, '构建').click();
   const box = stepFlyout(page);
-  await expect(box).toContainText('没做成。');
+  await expect(box).toContainText('失败。');
   await expect(box).toContainText('没过：workflow');
   const rows = box.locator('.step-script-record');
   await expect(rows).toHaveCount(3);
@@ -217,8 +220,8 @@ test('同一浮层从运行到结束保留已有记录与展开状态、重跑�
   finished = true;
   await broadcast(page);
   await finishStarted;
-  await expect(box.locator('.step-flyout-state')).toHaveText('完成');
-  await expect(box).toContainText('没做成。');
+  await expect(box.locator('.step-flyout-state')).toHaveText('失败');
+  await expect(box).toContainText('失败。');
   await expect(rows).toHaveCount(2);
   await expect(rows.nth(1)).toHaveAttribute('open', '');
   await expect(rows.nth(1)).toContainText('workflow assertion failed');

@@ -10,7 +10,7 @@ const topTools = (page: Page) => page.getByRole('group', { name: '工作区工�
 const terminalButton = (page: Page) => rail(page).locator('.shell-rail-footer').getByRole('button', { name: '终端', exact: true });
 const terminalSlot = (page: Page) => page.locator('#workspace-terminal');
 const shell = (page: Page) => page.getByRole('complementary', { name: '终端', exact: true });
-const collapse = (page: Page) => shell(page).getByRole('button', { name: '收起终端（里面的程序照跑）', exact: true });
+const collapse = (page: Page) => shell(page).getByRole('button', { name: '收起终端（进程继续运行）', exact: true });
 const grip = (page: Page) => page.getByRole('separator', { name: '调整终端高度' });
 const composer = (page: Page) => page.locator('.conversation-pane[data-selected="true"]').getByRole('textbox', { name: '消息', exact: true });
 const box = async (locator: Locator) => (await locator.boundingBox())!;
@@ -157,7 +157,7 @@ test('closing the terminal, another page and another session leave its program r
 test('Esc and a press outside leave the terminal open, a reload brings it back open', async ({ page }) => {
   await signIn(page);
   await rail(page).getByRole('button', { name: 'Pi 历史', exact: false }).click();
-  await expect(page.getByRole('complementary', { name: '在跑的工作流', exact: true })).toBeVisible();
+  await expect(page.getByRole('complementary', { name: '运行中的工作流', exact: true })).toBeVisible();
   await terminalButton(page).click();
   await expect(shell(page).getByRole('status')).toHaveText('已连接');
 
@@ -166,7 +166,7 @@ test('Esc and a press outside leave the terminal open, a reload brings it back o
   await shell(page).getByRole('tab', { name: /^终端 1/ }).focus();
   await page.keyboard.press('Escape');
   await expect(shell(page)).toBeVisible();
-  await expect(page.getByRole('complementary', { name: '在跑的工作流', exact: true })).toBeVisible();
+  await expect(page.getByRole('complementary', { name: '运行中的工作流', exact: true })).toBeVisible();
 
   await composer(page).click();
   await expect(shell(page)).toBeVisible();
@@ -197,7 +197,7 @@ test('a saved right panel that was the terminal opens the page as if nothing was
     clientState: { conversationPanel: 'shell', workItemsPanel: 'shell' },
   } })).ok()).toBe(true);
   await signIn(page);
-  await expect(page.getByRole('complementary', { name: '在跑的工作流', exact: true })).toBeVisible();
+  await expect(page.getByRole('complementary', { name: '运行中的工作流', exact: true })).toBeVisible();
   await expect(shell(page)).toBeHidden();
 
   await rail(page).getByRole('button', { name: '工单入口', exact: true }).click();
@@ -211,7 +211,7 @@ test('in a 900 px window the right panel over the conversation ends above the te
   await page.setViewportSize({ width: 900, height: 760 });
   await signIn(page);
   await rail(page).getByRole('button', { name: 'Pi 历史', exact: false }).click();
-  await topTools(page).getByRole('button', { name: '在跑的工作流', exact: true }).click();
+  await topTools(page).getByRole('button', { name: '运行中的工作流', exact: true }).click();
   await expect(page.locator('#workstation-panels')).toBeVisible();
   await terminalButton(page).click();
   await expect(shell(page).getByRole('status')).toHaveText('已连接');

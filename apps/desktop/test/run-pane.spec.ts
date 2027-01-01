@@ -180,27 +180,27 @@ test('队列面板：六种状态分四段，照主机的顺序，各有自己�
   await page.route('**/api/polyforge/cards', route => route.fulfill({ json: { cards: queueCards(), failures: [], truncated: [
     { profile: 'default', project: 'polyforge', status: 'draft' }, { profile: 'default', project: 'sandbox', status: 'ready' }] } }));
   await openWorld(page, queueWorld());
-  await expect(panelTitle(page, '票队列')).toBeVisible();
-  await expect(panelTitle(page, '票队列').locator('.side-tab-count')).toHaveText('10');
-  await expect(panelTitle(page, '票队列').locator('.side-tab-asks')).toHaveText('4');
+  await expect(panelTitle(page, '工单队列')).toBeVisible();
+  await expect(panelTitle(page, '工单队列').locator('.side-tab-count')).toHaveText('10');
+  await expect(panelTitle(page, '工单队列').locator('.side-tab-asks')).toHaveText('4');
   await expect(region(page).getByRole('heading')).toHaveText(['排队中（4）', '等你核对（1）', '等你确认（2）', '草稿（3）']);
   await expect(region(page).locator('.queue-card b')).toHaveText(['polyforge#610', 'polyforge#611', 'sandbox#90', 'polyforge#612', 'polyforge#654', 'polyforge#633',
     'sandbox#91', 'polyforge#560', 'polyforge#634', 'sandbox#92']);
   await themes(page, 'desktop-1-states');
   const buttons = (ref: string) => queueCard(page, ref).locator('.desktop-button');
-  await expect(queueCard(page, 'polyforge#610')).toHaveText(/没跑起来.*主机已暂停/);
+  await expect(queueCard(page, 'polyforge#610')).toHaveText(/启动失败.*主机已暂停/);
   await expect(buttons('polyforge#610')).toHaveText(['重试']);
   await expect(queueCard(page, 'polyforge#611').locator('p')).toHaveText(['前置票还没完成：polyforge#610', '等 polyforge#612 完成']);
-  await expect(queueCard(page, 'sandbox#90').locator('p')).toHaveText(['正在开跑']);
+  await expect(queueCard(page, 'sandbox#90').locator('p')).toHaveText(['正在启动']);
   await expect(buttons('polyforge#611')).toHaveCount(0);
   await expect(queueCard(page, 'polyforge#612')).toHaveText(/就绪优先级 紧急/);
-  await expect(buttons('polyforge#612')).toHaveText(['开跑']);
+  await expect(buttons('polyforge#612')).toHaveText(['执行']);
   await expect(queueCard(page, 'polyforge#633').locator('.pf-tag:not(.work-status)')).toHaveText(['审查通过', '优先级 高', '自动建']);
   await expect(queueCard(page, 'polyforge#633').locator('dt')).toHaveText(['做什么', '为什么', '做完后']);
   await expect(queueCard(page, 'polyforge#633').locator('dd')).toHaveText([/^修好两处小问题/, /^测试读到了主机自己装的工具/, /^六条各有结论/]);
-  await expect(queueCard(page, 'polyforge#633')).toContainText('也表示你同意做这件事');
-  await expect(buttons('polyforge#633')).toHaveText(['再聊聊', '确认并开跑']);
-  await expect(queueCard(page, 'sandbox#91')).toContainText('没有工作流，不能开跑：要先在会话里审查一次。');
+  await expect(queueCard(page, 'polyforge#633')).toContainText('即表示你同意执行');
+  await expect(buttons('polyforge#633')).toHaveText(['再聊聊', '确认并执行']);
+  await expect(queueCard(page, 'sandbox#91')).toContainText('没有工作流，无法执行：需先在会话中审查一次。');
   await expect(buttons('sandbox#91')).toHaveText(['再聊聊']);
   await expect(queueCard(page, 'sandbox#91').locator('.pf-tag:not(.work-status)')).toHaveAttribute('data-tone', 'amber');
   await expect(queueCard(page, 'polyforge#634').locator('.pf-tag:not(.work-status)')).toHaveText(['自动建']);
@@ -225,7 +225,7 @@ test('筛选：「全部」加每个 AIHub 一个下拉，按显示的名字排�
   await openWorld(page, hubWorld(), [], hubs);
   await toQueue(page);
   const cards = region(page), filter = filterOf(cards), acme = hubTab(cards, 'acme'), radios = filter.getByRole('radio');
-  await expect(filter.getByRole('button')).toHaveText(['全部 6', 'acme-engineering 5', 'lab 1', '内置 AIHub 0']);
+  await expect(filter.getByRole('button')).toHaveText(['全部 6', 'acme-engineering 5', 'lab 1', '内置 0']);
   await acme.click();
   await expect(filter.locator('label')).toHaveText(['全部项目5', 'billing1', 'docs-site1', 'infra0', 'mobile-gateway3']);
   await expect(filter.getByRole('radio', { checked: true })).toHaveCount(0);
@@ -234,11 +234,11 @@ test('筛选：「全部」加每个 AIHub 一个下拉，按显示的名字排�
   await radios.nth(1).click();
   await expect(radios).toHaveCount(0);
   await expect(refs(cards)).toHaveText(['billing#14 · acme-engineering']);
-  await expect(filter.getByRole('button')).toHaveText(['全部 6', 'acme-engineering · billing 1', 'lab 1', '内置 AIHub 0']);
+  await expect(filter.getByRole('button')).toHaveText(['全部 6', 'acme-engineering · billing 1', 'lab 1', '内置 0']);
   await expect(acme).toHaveAttribute('aria-pressed', 'true');
   await expect(acme).toHaveCSS('color', await acme.evaluate(node => getComputedStyle(node).borderTopColor));
   await toRunning(page);
-  await expect(filterOf(runCards(page)).getByRole('button')).toHaveText(['全部 3', 'acme-engineering · billing 1', 'lab 1', '内置 AIHub 0']);
+  await expect(filterOf(runCards(page)).getByRole('button')).toHaveText(['全部 3', 'acme-engineering · billing 1', 'lab 1', '内置 0']);
   await expect(runCards(page).locator('.run-card-sub')).toHaveText([/^billing#2 · acme-engineering /]);
   await toQueue(page);
   await acme.click();
@@ -269,11 +269,11 @@ test('the built-in AIHub goes by one name in the pane: a task, and what could no
   await openWorld(page, { ...world(), rows: hubRows(), cards: [task] }, [], hubs);
   await toRunning(page);
   await cardOf(page, '任务').click();
-  await expect(page.getByRole('dialog', { name: /^运行详情/ }).locator('.run-kv')).toContainText('AIHub内置 AIHub');
+  await expect(page.getByRole('dialog', { name: /^运行详情/ }).locator('.run-kv')).toContainText('AIHub内置');
   await page.route('**/api/polyforge/cards', route => route.fulfill({ json: { cards: [task], failures: [
     { profile: 'default', project: 'notes', reason: 'default·notes：没有回应' }, { profile: 'default', reason: '连不上' }, { profile: 'lab', reason: '连不上' }] } }));
   await pane(page).getByRole('button', { name: /^刷新/ }).click();
-  await expect(pane(page)).toContainText('内置 AIHub·notes：没有回应；内置 AIHub：连不上；lab：连不上');
+  await expect(pane(page)).toContainText('内置·notes：没有回应；内置：连不上；lab：连不上');
   await expect(pane(page)).not.toContainText('default');
 });
 
@@ -292,17 +292,17 @@ test('cards of same-named projects name their AIHub', async ({ page }) => {
   expect(runCardTexts).toEqual([
     expect.stringContaining('billing · acme'),
     expect.stringContaining('billing#1 · acme'),
-    expect.stringContaining('billing#2 · 内置 AIHub'),
+    expect.stringContaining('billing#2 · 内置'),
     expect.stringContaining('docs#3'),
-    expect.stringContaining('任务 · 内置 AIHub'),
+    expect.stringContaining('任务 · 内置'),
   ]);
   const title = pane(page).locator('.run-conv-ref');
   await cardOf(page, 'billing#2 ').click();
-  await expect(title).toHaveText('billing#2 · 内置 AIHub');
+  await expect(title).toHaveText('billing#2 · 内置');
   await cardOf(page, 'docs#3').click();
   await expect(title).toHaveText('docs#3');
   await toQueue(page);
-  await expect(refs(region(page))).toHaveText(['billing#11 · acme', 'billing#12 · 内置 AIHub', 'docs#13', 'infra#14 · acme', 'infra#14 · lab']);
+  await expect(refs(region(page))).toHaveText(['billing#11 · acme', 'billing#12 · 内置', 'docs#13', 'infra#14 · acme', 'infra#14 · lab']);
 });
 
 test('AIHub 下拉的键盘：方向键打开，焦点在选中的那项，回车选定；Esc 只关下拉，焦点回到标签', async ({ page }) => {
@@ -353,7 +353,7 @@ test('按 AIHub 筛选时的各句提示：没有在跑的票写 AIHub 名，设
   await openWorld(page, { ...hubWorld(), rows }, [], hubs);
   await toQueue(page);
   const queue = region(page), unread = queue.locator('.run-unread'), cut = queue.locator('.queue-cut');
-  const [acmeUnread, labUnread] = ['acme-engineering', 'lab'].map(hub => `billing · ${hub}：${hub} 的设置读不出来。修好之前它的工单不会开跑。`);
+  const [acmeUnread, labUnread] = ['acme-engineering', 'lab'].map(hub => `billing · ${hub}：${hub} 的设置读不出来。修复前此项目的工单不会执行。`);
   await expect(unread).toHaveText([acmeUnread!, labUnread!]);
   await pickProject(queue, 'acme', '全部项目');
   await expect(unread).toHaveText([acmeUnread!]);
@@ -363,9 +363,9 @@ test('按 AIHub 筛选时的各句提示：没有在跑的票写 AIHub 名，设
   await expect(cut).toHaveText('只列了最新 200 张，其余在工单页');
   await toRunning(page);
   await pickProject(runCards(page), 'acme', 'infra');
-  await expect(runCards(page).locator('.run-empty')).toHaveText('infra 没有在跑的');
+  await expect(runCards(page).locator('.run-empty')).toHaveText('infra 暂无运行中的工作流');
   await pickProject(runCards(page), '内置', '全部项目');
-  await expect(runCards(page).locator('.run-empty')).toHaveText('内置 AIHub 没有在跑的');
+  await expect(runCards(page).locator('.run-empty')).toHaveText('内置 暂无运行中的工作流');
   const jump = async () => {
     await page.getByRole('button', { name: '工单入口', exact: true }).click();
     await page.getByRole('region', { name: '工单列表', exact: true }).getByRole('button', { name: /#3/ }).click();
@@ -395,11 +395,11 @@ test('筛着的项目不在了，回到「全部」', async ({ page }) => {
   await expect(refs(cards)).toHaveCount(6);
 });
 
-test('同名项目的提示里，内置的写「内置 AIHub」', async ({ page }) => {
+test('同名项目的提示里，内置的写「内置」', async ({ page }) => {
   const twins = [hubs[0]!, { name: 'default', projects: ['billing', 'notes'], builtin: 'unknown' }];
   const rows = hubRows(twins).map(row => row.cell === 'default' && row.project === 'billing' ? { ...row, unread: { reason: '设置读不出来' } } : row);
   await openWorld(page, { ...world(), rows }, [], twins);
-  await expect(runCards(page).locator('.run-unread')).toHaveText('billing · 内置 AIHub：设置读不出来。修好之前它的工单不会开跑。');
+  await expect(runCards(page).locator('.run-unread')).toHaveText('billing · 内置：设置读不出来。修复前此项目的工单不会执行。');
 });
 
 async function panelWidth(page: Page, width: number) {
@@ -448,11 +448,11 @@ test('被占的、等前置的票只写在等什么，没有「开跑」，开�
     await expect(queueCard(page, `polyforge#${n}`).locator('p')).toHaveText([note]);
     await expect(queueCard(page, `polyforge#${n}`).locator('.desktop-button')).toHaveCount(0);
   }
-  await expect(queueCard(page, 'polyforge#4').locator('.desktop-button')).toHaveText(['开跑']);
+  await expect(queueCard(page, 'polyforge#4').locator('.desktop-button')).toHaveText(['执行']);
   await queueCard(page, 'polyforge#2').getByRole('button', { name: /^polyforge#2 / }).click();
   const flyout = page.getByRole('dialog', { name: '运行详情 polyforge#2' });
   await expect(flyout.locator('.run-flyout-reason')).toHaveText('等 polyforge#1 完成');
-  await expect(flyout.getByText(/没有此工单的运行记录|正在开跑/)).toHaveCount(0);
+  await expect(flyout.getByText(/没有此工单的运行记录|正在启动/)).toHaveCount(0);
 });
 
 const painted = (card: Locator) => card.evaluate(node => {
@@ -524,19 +524,19 @@ test('「确认并开跑」连按只提交一次，成功后在排队中；被�
   let release: () => void = () => undefined;
   const gate = new Promise<void>(resolve => { release = resolve; });
   await page.route('**/api/polyforge/prep', async route => { await gate; await route.continue(); });
-  const button = queueCard(page, 'polyforge#633').getByRole('button', { name: '确认并开跑' });
+  const button = queueCard(page, 'polyforge#633').getByRole('button', { name: '确认并执行' });
   await button.click();
   await expect(button).toHaveText('正在提交…');
   await button.click({ force: true });
   release();
-  await expect(page.getByText('polyforge#633 已开跑')).toBeVisible();
+  await expect(page.getByText('polyforge#633 已开始执行')).toBeVisible();
   await expect(section(page, '排队中').getByRole('button', { name: /^polyforge#633/ })).toBeVisible();
-  await expect(queueCard(page, 'polyforge#633')).toContainText('正在开跑');
+  await expect(queueCard(page, 'polyforge#633')).toContainText('正在启动');
   await expect(section(page, '等你确认').getByRole('button', { name: /^polyforge#633/ })).toHaveCount(0);
   expect(await preps(page)).toEqual([submitted('wi_ask', { approve: true })]);
-  await expect(tool(page, '票队列').locator('.shell-tool-attention-count')).toHaveText('3');
-  await queueCard(page, 'polyforge#612').getByRole('button', { name: '开跑 polyforge#612' }).click();
-  await expect(queueCard(page, 'polyforge#612')).toContainText('正在开跑');
+  await expect(tool(page, '工单队列').locator('.shell-tool-attention-count')).toHaveText('3');
+  await queueCard(page, 'polyforge#612').getByRole('button', { name: '执行 polyforge#612' }).click();
+  await expect(queueCard(page, 'polyforge#612')).toContainText('正在启动');
   expect(await preps(page)).toEqual([submitted('wi_ask', { approve: true }), submitted('wi_ready')]);
   const running = world({ wi: 'wi_ask', slug: 'polyforge#633', goal: '清理跟进台账' }).cards;
   await page.route('**/api/polyforge/cards', route => route.fulfill({ json: { cards: [...running, ...queueCards().filter(card => card.wi !== 'wi_ask')], failures: [] } }));
@@ -548,9 +548,9 @@ test('「确认并开跑」连按只提交一次，成功后在排队中；被�
 
 test('做完的票在「等你核对」：写明已经做完，没有「开跑」；红数算上它', async ({ page }) => {
   await openWorld(page, { ...queueWorld(), cards: queueCards().filter(card => card.wi === 'wi_check') });
-  await expect(panelTitle(page, '票队列')).toBeVisible();
-  await expect(tool(page, '票队列').locator('.shell-tool-attention-count')).toHaveText('1');
-  await expect(panelTitle(page, '票队列').getByLabel('1 张等你核对、等你确认或没跑起来')).toHaveText('1');
+  await expect(panelTitle(page, '工单队列')).toBeVisible();
+  await expect(tool(page, '工单队列').locator('.shell-tool-attention-count')).toHaveText('1');
+  await expect(panelTitle(page, '工单队列').getByLabel('1 张等你核对、等你确认或启动失败')).toHaveText('1');
   const card = section(page, '等你核对').getByRole('listitem');
   await expect(card).toHaveCount(1);
   await expect(card.locator('p')).toHaveText(['已经做完，等你核对；核对通过后关票']);
@@ -570,7 +570,7 @@ test('「核对通过，关票」：连点只发一次，关掉后卡片消失',
   await expect(page.getByText('polyforge#654 已关工单')).toBeVisible();
   await expect(card).toHaveCount(0);
   await expect(section(page, '等你核对')).toHaveCount(0);
-  await expect(tool(page, '票队列').locator('.shell-tool-attention-count')).toHaveText('3');
+  await expect(tool(page, '工单队列').locator('.shell-tool-attention-count')).toHaveText('3');
   expect(await preps(page)).toEqual([{ ...submitted('wi_check'), action: 'close' }]);
 });
 
@@ -585,7 +585,7 @@ test('「核对通过，关票」：在工单页关掉，队列里的卡片和�
   });
   await openWorld(page, { ...queueWorld(), cards: [...queueCards(), second] });
   const detail = page.getByRole('region', { name: '工单详情', exact: true }), box = detail.getByRole('group', { name: '等你核对' });
-  const red = tool(page, '票队列').locator('.shell-tool-attention-count');
+  const red = tool(page, '工单队列').locator('.shell-tool-attention-count');
   await expect(red).toHaveText('5');
   await queueCard(page, 'polyforge#654').getByRole('button', { name: /^polyforge#654/ }).click();
   await expect(box).toBeVisible();
@@ -620,7 +620,7 @@ test('「核对通过，关票」没收到结果而票已经关掉：当作关�
   await page.route('**/api/polyforge/cards', route => route.fulfill({ json: { failures: [], cards: queueCards().filter(item => item.wi !== 'wi_check') } }));
   await queueCard(page, 'polyforge#654').getByRole('button', { name: /^核对通过，关工单/ }).press('Enter');
   await expect(page.getByText('polyforge#654 已关工单')).toBeVisible();
-  await expect(page.getByText('没有收到结果')).toHaveCount(0);
+  await expect(page.getByText('未收到结果')).toHaveCount(0);
   await expect(queueCard(page, 'polyforge#633').getByRole('button', { name: /^polyforge#633/ })).toBeFocused();
 });
 
@@ -631,7 +631,7 @@ for (const [what, failure] of [['这个项目', { profile: 'default', project: '
     await page.route('**/api/polyforge/cards', route => route.fulfill({ json: { failures: [{ ...failure, reason: 'AIHub 没有回应' }],
       cards: queueCards().filter(item => 'project' in failure && item.project !== failure.project) } }));
     await queueCard(page, 'polyforge#654').getByRole('button', { name: /^核对通过，关工单/ }).click();
-    await expect(page.getByText('polyforge#654 没有收到结果，可能已经关掉：AIHub 没有回应。可以再点一次。')).toBeVisible();
+    await expect(page.getByText('polyforge#654 未收到结果，可能已关闭：AIHub 没有回应。可重试。')).toBeVisible();
     await expect(page.getByText('已关工单')).toHaveCount(0);
   });
 }
@@ -648,7 +648,7 @@ test('用键盘关票：焦点到下一张卡片，没有下一张就到这一�
   await close(3);
   await expect(section(page, '等你核对').getByRole('heading')).toBeFocused();
   await close(2);
-  await expect(panelTitle(page, '票队列')).toBeFocused();
+  await expect(panelTitle(page, '工单队列')).toBeFocused();
 });
 
 test('「核对通过，关票」被拒：卡片上写明原因，可以再点；没收到结果的不说没关', async ({ page }) => {
@@ -665,7 +665,7 @@ test('「核对通过，关票」被拒：卡片上写明原因，可以再点�
   await expect(alert).toHaveText('没有关工单：只有工单的报告人、项目维护者或管理员能关这张票，请他们来点');
   await answer(502, { ok: false, outcome: 'unknown', error: '主机没有回应。' });
   await button.click();
-  await expect(alert).toHaveText('没有收到结果，可能已经关掉：主机没有回应。可以再点一次。');
+  await expect(alert).toHaveText('未收到结果，可能已关闭：主机没有回应。可重试。');
   await button.click();
   await expect(card).toHaveCount(0);
 });
@@ -673,10 +673,10 @@ test('「核对通过，关票」被拒：卡片上写明原因，可以再点�
 test('提交被拒：卡片上写明原因，票换到另一段后还在，再点一次就重试；没聊清和没权限也写明', async ({ page }) => {
   await openWorld(page, queueWorld());
   const refuse = (status: number, body: object) => page.route('**/api/polyforge/prep', route => route.fulfill({ status, json: { ok: false, outcome: 'refused', ...body } }), { times: 1 });
-  const card = queueCard(page, 'polyforge#633'), button = card.getByRole('button', { name: '确认并开跑' });
+  const card = queueCard(page, 'polyforge#633'), button = card.getByRole('button', { name: '确认并执行' });
   await refuse(409, { stage: 'before_ready', error: 'polyforge#633 的验收缺 AC2 的命令' });
   await button.click();
-  await expect(card.getByRole('alert')).toHaveText('没有开跑：polyforge#633 的验收缺 AC2 的命令');
+  await expect(card.getByRole('alert')).toHaveText('未开始执行：polyforge#633 的验收缺 AC2 的命令');
   await expect(button).toBeFocused();
   await card.evaluate(node => node.scrollIntoView({ block: 'center' }));
   await themes(page, 'desktop-3-refused');
@@ -688,10 +688,10 @@ test('提交被拒：卡片上写明原因，票换到另一段后还在，再�
   await refuse(409, { stage: 'after_ready', error: '前置票 polyforge#479 还没完成' });
   await button.click();
   await expect(section(page, '排队中').getByRole('button', { name: /^polyforge#633/ })).toBeVisible();
-  await expect(card.getByRole('alert')).toHaveText('没有跑起来：前置票 polyforge#479 还没完成');
+  await expect(card.getByRole('alert')).toHaveText('启动失败：前置票 polyforge#479 还没完成');
   await page.unroute('**/api/polyforge/cards');
-  await card.getByRole('button', { name: '开跑 polyforge#633' }).click();
-  await expect(card).toContainText('正在开跑');
+  await card.getByRole('button', { name: '执行 polyforge#633' }).click();
+  await expect(card).toContainText('正在启动');
   await expect(card.getByRole('alert')).toHaveCount(0);
   expect(await preps(page)).toHaveLength(1);
 });
@@ -705,8 +705,8 @@ test('被拒的原因随票走：票后来变了，或者关掉面板，就不�
   const refuse = async () => {
     await page.route('**/api/polyforge/prep', route => route.fulfill({ status: 409, json: { ok: false, outcome: 'refused', stage: 'before_ready', error: '验收缺 AC2 的命令' } }), { times: 1 });
     const read = page.waitForResponse(item => item.url().endsWith('/api/polyforge/cards'));
-    await card.getByRole('button', { name: /^(确认并开跑|重试)/ }).click();
-    await expect(alert).toHaveText('没有开跑：验收缺 AC2 的命令');
+    await card.getByRole('button', { name: /^(确认并执行|重试)/ }).click();
+    await expect(alert).toHaveText('未开始执行：验收缺 AC2 的命令');
     await read;
   };
   await refuse();
@@ -717,20 +717,20 @@ test('被拒的原因随票走：票后来变了，或者关掉面板，就不�
   await now('draft');
   await expect(alert).toHaveCount(0);
   await now('awaiting_analysis');
-  await expect(card.getByRole('button', { name: '确认并开跑' })).toBeVisible();
+  await expect(card.getByRole('button', { name: '确认并执行' })).toBeVisible();
   await expect(alert).toHaveCount(0);
   await refuse();
   await now('start_failed', { reason: '工作空间已停用', retry: 'submit' });
   await expect(card).toContainText('工作空间已停用');
   await expect(alert).toHaveCount(0);
   await refuse();
-  await tool(page, '票队列').click();
-  await tool(page, '票队列').click();
+  await tool(page, '工单队列').click();
+  await tool(page, '工单队列').click();
   await expect(card).toBeVisible();
   await expect(alert).toHaveCount(0);
   await page.route('**/api/polyforge/prep', route => route.fulfill({ status: 502, json: { error: '主机没有回应。' } }), { times: 1 });
   await card.getByRole('button', { name: /^重试/ }).click();
-  await expect(alert).toContainText('可以再点一次，不会重复开跑。');
+  await expect(alert).toContainText('可重试，不会重复执行。');
   await expect(alert).not.toContainText('。。');
 });
 
@@ -769,17 +769,17 @@ test('两个面板各开各的：读取不换面板；按票号打开先切到�
   let cards: unknown[] = [...stuck, ...queueCards()];
   await page.route('**/api/polyforge/cards', route => route.fulfill({ json: { cards, failures: [] } }));
   await openWorld(page, { ...world({ wi: 'wi_a', waiting: true }), rows: queueWorld().rows });
-  const on = (name: '在跑的工作流' | '票队列') => expect(panelTitle(page, name)).toBeVisible();
-  await on('在跑的工作流');
+  const on = (name: '运行中的工作流' | '工单队列') => expect(panelTitle(page, name)).toBeVisible();
+  await on('运行中的工作流');
   cards = [...running, ...queueCards()];
   await broadcast(page);
   await expect(pane(page).getByRole('region', { name: '运行中' })).toBeVisible();
-  await on('在跑的工作流');
+  await on('运行中的工作流');
   await toQueue(page);
   cards = [...stuck, ...queueCards()];
   await broadcast(page);
   await expect(tool(page).locator('.shell-tool-attention-count')).toHaveText('1');
-  await on('票队列');
+  await on('工单队列');
   await pickProject(region(page), 'default', 'sandbox');
   await page.getByRole('button', { name: '工单入口', exact: true }).click();
   const open = async (name: RegExp) => {
@@ -787,14 +787,14 @@ test('两个面板各开各的：读取不换面板；按票号打开先切到�
     await page.getByRole('button', { name: '打开运行工单' }).click();
   };
   await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: /Pi 历史/ }).click();
-  await on('票队列');
+  await on('工单队列');
   await page.getByRole('button', { name: '工单入口', exact: true }).click();
   await open(/#500/);
-  await on('在跑的工作流');
+  await on('运行中的工作流');
   await expect(cardOf(page, 'polyforge#500')).toHaveAttribute('aria-pressed', 'true');
   await page.getByRole('button', { name: '工单入口', exact: true }).click();
   await open(/#611/);
-  await on('票队列');
+  await on('工单队列');
   await expect(region(page).getByRole('button', { name: /^polyforge#611/ })).toBeInViewport();
   const flyout = page.getByRole('dialog', { name: '运行详情 polyforge#611' });
   await expect(flyout).toBeVisible();
@@ -812,7 +812,7 @@ test('面板停在队列时来了卡住的票：没碰过对话的，切到在�
   await page.route('**/api/polyforge/cards', route => route.fulfill({ json: { cards, failures: [] } }));
   await openWorld(page, state);
   await toQueue(page);
-  await expect(panelTitle(page, '票队列')).toBeVisible();
+  await expect(panelTitle(page, '工单队列')).toBeVisible();
   cards = [...state.cards, ...queueCards()];
   await broadcast(page);
   await expect(tool(page).locator('.shell-tool-attention-count')).toHaveText('1');
@@ -877,10 +877,10 @@ test('顶栏的数字与面板一致：红数是「卡住了，等你」的行�
   ], cards: [], analyses: [] };
   await openPane(page, butler);
   await expect(tool(page).locator('.shell-tool-count')).toHaveText('1');
-  await expect(tool(page)).toHaveAccessibleDescription('1 个在跑，2 件卡住了，等你');
-  await expect(tool(page, '票队列')).toHaveAccessibleDescription('4 张等你核对、等你确认或没跑起来');
-  for (const [name, count] of [['在跑的工作流', '2'], ['票队列', '4']] as const) await expect(tool(page, name).locator('.shell-tool-attention-count')).toHaveText(count);
-  await expect(panelTitle(page, '在跑的工作流').locator('.side-tab-asks')).toHaveText('2');
+  await expect(tool(page)).toHaveAccessibleDescription('1 个运行中，2 件卡住了，等你');
+  await expect(tool(page, '工单队列')).toHaveAccessibleDescription('4 张等你核对、等你确认或启动失败');
+  for (const [name, count] of [['运行中的工作流', '2'], ['工单队列', '4']] as const) await expect(tool(page, name).locator('.shell-tool-attention-count')).toHaveText(count);
+  await expect(panelTitle(page, '运行中的工作流').locator('.side-tab-asks')).toHaveText('2');
   const waiting = pane(page).getByRole('region', { name: '卡住了，等你' });
   await expect(waiting.getByRole('heading')).toHaveText('卡住了，等你（2）');
   await expect(waiting.locator('.run-card')).toHaveCount(2);
@@ -904,8 +904,8 @@ test('面板关着时也订阅三类事件，其余变化每 60 秒定时重读�
   expect((await page.request.post('/__fixture/reset', { data: {} })).ok()).toBe(true);
   await signIn(page);
   if (await tool(page).getAttribute('aria-expanded') === 'true') await tool(page).click();
-  await expect(page.getByRole('complementary', { name: '在跑的工作流', exact: true })).toBeHidden();
-  await expect(tool(page, '票队列').locator('.shell-tool-attention-count')).toHaveText('1');
+  await expect(page.getByRole('complementary', { name: '运行中的工作流', exact: true })).toBeHidden();
+  await expect(tool(page, '工单队列').locator('.shell-tool-attention-count')).toHaveText('1');
   await expect(tool(page).locator('.shell-tool-count')).toHaveCount(0);
   const initial = reads;
   phase = 'running';
@@ -927,7 +927,7 @@ test('面板关着时也订阅三类事件，其余变化每 60 秒定时重读�
     await page.request.post('/__fixture/broadcast', { data: { channel: name, event: { epoch: 'e', seq: reads + index + 1 } } });
   }
   await expect.poll(() => reads).toBeGreaterThan(before);
-  await expect(tool(page, '票队列').locator('.shell-tool-attention-count')).toHaveText('1');
+  await expect(tool(page, '工单队列').locator('.shell-tool-attention-count')).toHaveText('1');
 });
 
 
@@ -952,19 +952,19 @@ test('别的主机停下的票写明主机、时间、原因原文和接下来�
   await openPane(page, butler, 2);
   await cardOf(page, 'polyforge#491').click();
   const detail = conversation(page);
-  await expect(detail.getByText('这张工单 12-05 14:20 在主机 build-host-2 上停下，本机没有它的执行步骤。', { exact: true })).toBeVisible();
+  await expect(detail.getByText('这张工单 12-05 14:20 在主机 build-host-2 上停下，此主机没有它的执行步骤。', { exact: true })).toBeVisible();
   await expect(detail.getByText('停下的原因（原文）：', { exact: true })).toBeVisible();
   const reason = detail.locator('.run-stopped-note');
   expect(await reason.innerText()).toBe(note);
   expect(await reason.evaluate(node => node.scrollWidth - node.clientWidth)).toBe(0);
-  await expect(detail.getByText('要接着做，在会话里说「接着跑 polyforge#491」，由这台主机领过来；活已经做完，就说「把 polyforge#491 关成完成」，等它的工单会接着跑；不做了，就说「取消 polyforge#491」。', { exact: true })).toBeVisible();
+  await expect(detail.getByText('要继续执行，在会话里说「继续 polyforge#491」，由此主机接手；如果已完成，说「把 polyforge#491 关成完成」，等待它的工单会继续执行；如果不做了，说「取消 polyforge#491」。', { exact: true })).toBeVisible();
   await expect(detail.getByRole('button', { name: '打开工单' })).toBeVisible();
   await themes(page, 'stopped-elsewhere');
   await cardOf(page, 'polyforge#492').click();
-  await expect(detail.getByText('这张工单 12-05 14:20 停下，本机没有它的执行步骤。', { exact: true })).toBeVisible();
+  await expect(detail.getByText('这张工单 12-05 14:20 停下，此主机没有它的执行步骤。', { exact: true })).toBeVisible();
   await expect(detail.getByText('没有记下原因。', { exact: true })).toBeVisible();
   await expect(detail.getByText(/停下的原因/)).toHaveCount(0);
-  await expect(detail.getByText(/「接着跑 polyforge#492」/)).toBeVisible();
+  await expect(detail.getByText(/「继续 polyforge#492」/)).toBeVisible();
   await themes(page, 'stopped-elsewhere-no-reason');
   expect([...new Set(reads)]).toEqual(['/api/polyforge/work-items/wi_far9?profile=default', '/api/polyforge/work-items/wi_far8?profile=default']);
 });
@@ -1161,11 +1161,11 @@ test('默认选「卡住了，等你」第一张，没有就选「运行中」�
   await expect(pane(page).getByText('卡住了，等你')).toHaveCount(0);
   await openWorld(page, { ...world(alpha), cards: [] });
   const body = pane(page).getByRole('region', { name: '运行卡片' });
-  await expect(body.getByText('现在没有在跑的')).toBeVisible();
+  await expect(body.getByText('暂无运行中的工作流')).toBeVisible();
   await themes(page, 'desktop-empty');
-  await body.getByRole('button', { name: '去「票队列」' }).click();
-  await expect(panelTitle(page, '票队列')).toBeVisible();
-  await expect(region(page)).toHaveText('没有还没开跑的工单');
+  await body.getByRole('button', { name: '去「工单队列」' }).click();
+  await expect(panelTitle(page, '工单队列')).toBeVisible();
+  await expect(region(page)).toHaveText('暂无待执行的工单');
   await themes(page, 'desktop-2-empty');
 });
 
@@ -1175,8 +1175,8 @@ test('设置读不了的项目：两个页签都有它的标签和原因，没�
   const rows = [...state.rows, { cell: 'default', project: 'docs', pending: [], unread: { reason: '项目设置读不出来：Unexpected end of JSON input（/fixture/config/projects/default/docs.json）' } },
     { cell: 'default', project: 'polyforge', pending: [], unread: { reason: 'Invalid', unknown: ['butler.project', 'old'], file: '/fixture/config/projects/default/polyforge.json' } }];
   const hub = [{ id: 'default', name: 'default', state: 'serving', server: 'https://hub.example.test/', limit: 0, effectiveLimit: 8, workspaces: [] }];
-  const unknown = 'polyforge：项目设置里有不认识的项 butler.project、old。修好之前它的工单不会开跑。文件：/fixture/config/projects/default/polyforge.json';
-  const down = 'docs：项目设置读不出来：Unexpected end of JSON input（/fixture/config/projects/default/docs.json）。修好之前它的工单不会开跑。';
+  const unknown = 'polyforge：项目设置里有不认识的项 butler.project、old。修复前此项目的工单不会执行。文件：/fixture/config/projects/default/polyforge.json';
+  const down = 'docs：项目设置读不出来：Unexpected end of JSON input（/fixture/config/projects/default/docs.json）。修复前此项目的工单不会执行。';
   await page.setViewportSize({ width: 1280, height: 900 });
   await openWorld(page, { ...state, rows, cards: [...state.cards, ...queued] }, hub);
   for (const [name, count] of [['运行卡片', 1], ['队列卡片', queued.length]] as const) {
@@ -1228,7 +1228,7 @@ test('选过之后来了新卡片不跳；这张票没读到时还留着；它�
   await broadcast(page);
   await expect(heading('安装说明分页')).toBeVisible();
   await pickProject(runCards(page), 'default', 'sandbox');
-  await expect(pane(page).getByText('sandbox 没有在跑的')).toBeVisible();
+  await expect(pane(page).getByText('sandbox 暂无运行中的工作流')).toBeVisible();
   await expect(heading('安装说明分页')).toBeVisible();
 });
 
@@ -1261,8 +1261,8 @@ test('窄窗口：步骤浮框盖住一部分面板但不出界', async ({ page 
 test('「确认并开跑」成功后焦点在这张卡片的标题上', async ({ page }) => {
   await openWorld(page, queueWorld());
   const card = queueCard(page, 'polyforge#633');
-  await card.getByRole('button', { name: '确认并开跑' }).press('Enter');
-  await expect(card).toContainText('正在开跑');
+  await card.getByRole('button', { name: '确认并执行' }).press('Enter');
+  await expect(card).toContainText('正在启动');
   await expect(card.getByRole('button', { name: /^polyforge#633/ })).toBeFocused();
 });
 
@@ -1271,8 +1271,8 @@ test('开跑被拒而票已不在队列里：提示写票号和原因', async ({
   await page.route('**/api/polyforge/prep', route => route.fulfill({ status: 409,
     json: { ok: false, outcome: 'refused', stage: 'before_ready', error: '这张票已经取消' } }), { times: 1 });
   await page.route('**/api/polyforge/cards', route => route.fulfill({ json: { cards: queueCards().filter(item => item.wi !== 'wi_ready'), failures: [] } }));
-  await queueCard(page, 'polyforge#612').getByRole('button', { name: '开跑 polyforge#612' }).click();
-  await expect(page.getByText('polyforge#612 没有开跑：这张票已经取消', { exact: true })).toBeVisible();
+  await queueCard(page, 'polyforge#612').getByRole('button', { name: '执行 polyforge#612' }).click();
+  await expect(page.getByText('polyforge#612 未开始执行：这张票已经取消', { exact: true })).toBeVisible();
   await expect(queueCard(page, 'polyforge#612')).toHaveCount(0);
 });
 
@@ -1281,11 +1281,11 @@ test('等结果时焦点移到了别处：成功后不抢回来', async ({ page 
   let release: () => void = () => undefined;
   const gate = new Promise<void>(resolve => { release = resolve; });
   await page.route('**/api/polyforge/prep', async route => { await gate; await route.continue(); });
-  await queueCard(page, 'polyforge#633').getByRole('button', { name: '确认并开跑' }).press('Enter');
+  await queueCard(page, 'polyforge#633').getByRole('button', { name: '确认并执行' }).press('Enter');
   const other = queueCard(page, 'polyforge#560').getByRole('button', { name: /^polyforge#560/ });
   await other.focus();
   release();
-  await expect(queueCard(page, 'polyforge#633')).toContainText('正在开跑');
+  await expect(queueCard(page, 'polyforge#633')).toContainText('正在启动');
   await expect(other).toBeFocused();
 });
 
@@ -1293,10 +1293,10 @@ test('开跑被拒而票已经在跑：不说「没有开跑」', async ({ page 
   await openWorld(page, queueWorld());
   await page.route('**/api/polyforge/prep', route => route.fulfill({ status: 409, json: { ok: false, outcome: 'refused', stage: 'before_ready', error: 'wi_ready is running, not ready' } }));
   await page.route('**/api/polyforge/cards', route => route.fulfill({ json: { failures: [], cards: queueCards().map(item => item.wi === 'wi_ready' ? { ...item, status: 'running', group: 'running' } : item) } }));
-  await queueCard(page, 'polyforge#612').getByRole('button', { name: '开跑 polyforge#612' }).click();
+  await queueCard(page, 'polyforge#612').getByRole('button', { name: '执行 polyforge#612' }).click();
   await expect(queueCard(page, 'polyforge#612')).toHaveCount(0);
   await expect(tool(page).locator('.shell-tool-count')).toHaveText('1');
-  expect(await page.getByText('没有开跑').waitFor({ timeout: 1500 }).then(() => true, () => false)).toBe(false);
+  expect(await page.getByText('未开始执行').waitFor({ timeout: 1500 }).then(() => true, () => false)).toBe(false);
 });
 
 test('票管家在没看着时换代：再点开那张票，没发出的字搬到新会话', async ({ page }) => {

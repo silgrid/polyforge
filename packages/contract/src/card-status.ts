@@ -14,7 +14,7 @@ export const cardStatuses = [
   { value: 'parked', label: '出错搁置', group: 'waiting' }, { value: 'running', label: '运行中', group: 'running' },
   { value: 'butler_starting', label: '启动智能体启动中', group: 'running' },
   { value: 'wrapping', label: '收尾中', group: 'running' }, { value: 'paused', label: '已暂停', group: 'running' },
-  { value: 'start_failed', label: '没跑起来', group: 'queue' }, { value: 'queued', label: '排队中', group: 'queue' },
+  { value: 'start_failed', label: '启动失败', group: 'queue' }, { value: 'queued', label: '排队中', group: 'queue' },
   { value: 'ready', label: '就绪', group: 'queue' }, { value: 'draft', label: '草稿', group: 'queue' },
 ] as const satisfies readonly { value: CardStatusValue; label: string; group: CardGroupValue }[];
 export const queueSections = [
@@ -90,7 +90,7 @@ export function waitingWords(blockers: readonly Blocker[]): string | undefined {
 export const startable = (status: string, reason?: string) => status === 'ready' && !reason;
 function readyState({ workflow, waitsOnOwner, closed, blockers, read, listed, unread }: NonNullable<CardStatusFacts['ready']>): CardState {
   if (!workflow && waitsOnOwner) return { status: 'awaiting_check', group: 'queue', reason: '已经做完，等你核对；核对通过后关工单' };
-  if (!workflow) return { status: 'ready', group: 'queue', reason: '没有工作流，不能开跑：要先在会话里审查一次' };
+  if (!workflow) return { status: 'ready', group: 'queue', reason: '没有工作流，无法执行：需先在会话中审查一次' };
   if (closed) return { status: 'ready', group: 'queue', reason: closed };
   const held = waitingWords(blockers) ?? listed?.reason ?? (read ? undefined : unread ?? '正在读就绪队列');
   return { status: 'ready', group: 'queue', ...(held ? { reason: held } : {}) };
@@ -119,7 +119,7 @@ export function deriveCardStatus(facts: CardStatusFacts): CardState | undefined 
     if (run.status === 'active' && (run.butler?.state === 'starting' || run.butler?.state === 'restarting')) {
       return { status: 'butler_starting', group: 'running' };
     }
-    if (run.status === 'active') return { status: 'running', group: 'running', ...(run.gated ? { reason: '等全套门禁跑完' } : {}), ...(run.quota ? { quota: run.quota } : {}) };
+    if (run.status === 'active') return { status: 'running', group: 'running', ...(run.gated ? { reason: '等待全套门禁完成' } : {}), ...(run.quota ? { quota: run.quota } : {}) };
   }
   const unstarted = facts.ready !== undefined || facts.aiStatus === 'draft'
     || facts.aiStatus === 'needs_owner' || facts.aiStatus === 'ready';
@@ -140,7 +140,7 @@ export function deriveCardStatus(facts: CardStatusFacts): CardState | undefined 
 export function deriveWorkItemState(facts: CardStatusFacts): { status: WorkItemDisplayStatus; reason?: string } {
   const card = deriveCardStatus(facts);
   if (card) {
-    const reason = card.reason ?? (card.status === 'queued' ? facts.submitted?.waiting ? '等空位' : '正在开跑' : undefined);
+    const reason = card.reason ?? (card.status === 'queued' ? facts.submitted?.waiting ? '排队中' : '正在启动' : undefined);
     return { status: card.status, ...(reason ? { reason } : {}) };
   }
   if (facts.manualState === 'executing') return { status: 'running' };

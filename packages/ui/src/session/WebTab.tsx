@@ -14,7 +14,7 @@ import './web-tab.css';
 
 const retryMs = 5_000;
 const readyMs = 8_000;
-const causes = ['服务没有启动或已经退出', '端口不对', '开发服务器没有用 /preview/<端口>/ 作 base', '服务跑在别的网络里（例如另一个容器），主机看不到它'];
+const causes = ['服务没有启动或已经退出', '端口不对', '开发服务器没有用 /preview/<端口>/ 作 base', '服务运行在其他网络中（例如另一个容器），主机无法访问'];
 const sandbox = 'allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads';
 
 type State = { kind: 'checking' } | { kind: 'live' } | { kind: 'unreachable' } | { kind: 'closed'; status: number; title: string; detail: string };
@@ -41,7 +41,7 @@ function ElsewhereWebTab({ tab, active, phone, reading }: { tab: WebTab; active:
   return <div className="web-tab" hidden={!active} data-base={tab.base}>
     <EmptyState className="web-tab-empty" title={tab.title}
       actions={<a className="desktop-button" href={`${tab.base}${tab.path}`} target="_blank" rel="noopener noreferrer">打开网页</a>}>
-      {reading ? '正在读取主机的预览端口…' : phone ? '这个网页在手机上要单独打开。' : '这台主机没有预览端口，网页标签打不开，可以在新页面打开。'}
+      {reading ? '正在读取主机的预览端口…' : phone ? '这个网页在手机上要单独打开。' : '此主机没有预览端口，网页标签无法打开，可以在新页面打开。'}
     </EmptyState>
   </div>;
 }
@@ -194,7 +194,7 @@ function LoadedWebTab({ tab, active, dispatch, origin }: { tab: WebTab; active: 
         <span className="web-tab-causes">{causes.map(cause => <span key={cause}>{cause}</span>)}</span>
       </> : state.detail}
     </EmptyState>
-      : state.kind === 'unreachable' ? <EmptyState className="web-tab-empty" title={`预览端口连不上（${new URL(origin).host}）`} actions={actions}>
+      : state.kind === 'unreachable' ? <EmptyState className="web-tab-empty" title={`预览端口无法连接（${new URL(origin).host}）`} actions={actions}>
         网页标签从主机的预览端口载入网页。经 SSH 隧道、外层代理访问主机，或主机前有防火墙时，预览端口也要转发、放行。
         {android && '安卓应用用内置 Tailscale 连接时打不开，可在应用的「设置 → Tailscale 连接方式」改用手机上的 Tailscale App。'}
       </EmptyState>

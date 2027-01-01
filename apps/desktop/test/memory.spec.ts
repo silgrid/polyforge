@@ -182,7 +182,8 @@ test('a memory takes comments and replies below its text', async ({ page }) => {
   const [text, reference, below] = await Promise.all([memoryDetail(page).locator('.memory-text'), insert(page), comments].map(async part => (await part.boundingBox())!));
   expect(text!.y).toBeLessThan(reference!.y);
   expect(reference!.y).toBeLessThan(below!.y);
-  await expect(comments).not.toContainText('它看不到评论');
+  await expect(comments).not.toContainText('看不到评论');
+  await expect(comments.getByRole('button', { name: '运行中的工作流', exact: true })).toHaveCount(0);
   await expect(memoryDetail(page).getByText('自动记录')).toHaveCount(0);
 
   await box.fill('写进发布说明了。');
@@ -388,7 +389,7 @@ test('a memory read without an answer is the connection bar\'s alone; one the ho
   await memoryList(page).getByRole('button', { name: '重试', exact: true }).click();
   await proxied;
   await expect(memoryList(page).getByRole('alert')).toHaveCount(0);
-  await expect(memoryList(page)).not.toContainText('主机服务暂时连不上');
+  await expect(memoryList(page)).not.toContainText('主机服务暂时无法连接');
 });
 
 test('workspaces read without an answer: the page waits without a word of its own and lists by itself, one already read lists at once', async ({ page }) => {

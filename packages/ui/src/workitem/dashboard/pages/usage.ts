@@ -154,7 +154,7 @@ export function aggregateDrawerSessions(
 }
 
 export function quotaReason(quota: AccountQuota | undefined): string | undefined {
-  if (!quota) return '还没有查到额度。';
+  if (!quota) return '暂未查到额度。';
   if (quota.meters.length > 0) return undefined;
   if (quota.status === 'unavailable') return '这个账号查不到额度。';
   if (quota.status === 'failed') return '上次查询失败，暂无额度数据。';
@@ -200,7 +200,7 @@ function buildUsageTable(
     rows: buckets.map((bucket, index) => {
       const slot = slots[index]!;
       return slot.unkept
-        ? [bucket.title, '没记', '没记', '没记', '没记', '没记']
+        ? [bucket.title, '无记录', '无记录', '无记录', '无记录', '无记录']
         : [
           bucket.title,
           formatTokens(slot.input),

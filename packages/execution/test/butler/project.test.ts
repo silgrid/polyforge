@@ -533,7 +533,7 @@ test('blocked work is reminded once per uninterrupted wait, preserving the wait 
   await tick(t, 28 * 60_000);
   assert.deepEqual(x.reminded, []);
   await tick(t, 60_000);
-  assert.deepEqual(x.reminded, [['blocked', `这张工单只能在执行人的主力主机上跑，到那台主机上开跑（${primary}）`]]);
+  assert.deepEqual(x.reminded, [['blocked', `这张工单只能在执行人的主力主机上运行，到那台主机上执行（${primary}）`]]);
   await b.refresh();
   await tick(t);
   assert.equal(x.reminded.length, 1);

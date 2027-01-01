@@ -9,7 +9,7 @@ export const points = {
   look: { autonomy: 'full', files: 'read-only', network: 'open', confirm: none, deny: none },
   custom: { autonomy: 'ask', files: 'workspace', network: 'off', confirm: none, deny: none },
 } as const;
-const labels: Record<Id, string> = { 'allow-all': '全部放行', ask: '按需确认', guard: '防误操作', look: '只看', custom: '自定义' };
+const labels: Record<Id, string> = { 'allow-all': '全部放行', ask: '按需确认', guard: '防误操作', look: '只读', custom: '自定义' };
 const guard = '只在项目内改文件，直接运行命令；push、删除类命令先问你；只管文件工具和直接写出的命令，经脚本间接执行的拦不住。';
 const look = '不能改文件，可以运行命令；命令也能改文件，这个拦不住。';
 const custom = '只在项目内改文件，改文件、运行命令前先问你；不能用联网工具；只管文件工具和直接写出的命令，经脚本间接执行的拦不住。';

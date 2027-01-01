@@ -185,7 +185,7 @@ test('the repositories without checks of their own are counted in a row that nee
     ...(names.length ? { items: names.map(name => ({ name, status: 'pass' as const })) } : {}) }] } });
   const rows = checked('go', 'node', 'py', 'py-old', 'rs');
   assert.deepEqual([rows[0]!.title, rows[0]!.group, rows[0]!.status, rows[0]!.summary, rows[0]!.detail], ['项目的检查', 'workspace', 'pass',
-    '有 5 个仓库没写自己的检查：go、node、py、py-old、rs。工单只跑默认的几条。在会话里说「接入这个项目」就能写好。', 'see: go, node, py, py-old, rs']);
+    '有 5 个仓库没写自己的检查：go、node、py、py-old、rs。工单只运行默认的几条。在会话里说「接入这个项目」就能写好。', 'see: go, node, py, py-old, rs']);
   assert.equal(rows.some(needsCare), false);
   assert.equal(checked()[0]!.summary, '正常');
 });
@@ -284,7 +284,7 @@ test('a disk: above 70% 提醒, from 95% 需要处理, whatever it holds; with s
 
 test('a Mac without the Xcode command line tools gets a row with the command to copy; no other host has one', () => {
   assert.deepEqual(byId(healthRows({ xcodeToolsMissing: true }), 'xcode-tools'), { id: 'xcode-tools', group: 'host', title: 'Xcode 命令行工具',
-    status: 'fail', summary: '没有安装 Xcode 命令行工具，git 用不了；在终端运行 xcode-select --install。',
+    status: 'fail', summary: '没有安装 Xcode 命令行工具，git 不可用；在终端运行 xcode-select --install。',
     action: { kind: 'copy', label: '复制命令', text: 'xcode-select --install' } });
   assert.equal(byId(healthRows({}), 'xcode-tools'), undefined);
 });
@@ -324,7 +324,7 @@ test('the built-in skills row: an own copy in use is 提醒 with the skill, its 
     '会话用的是你自己的，不是内置的：polyforge（~/.claude/skills、~/.pi/agent/skills）、lane-authoring（~/.pi/agent/skills）。移走后重启主机，就会用内置的。']);
   const both = skills(['polyforge', '~/.claude/skills', 'kept'], ['polyforge', '~/.agents/skills', 'failed', 'ENOTDIR: not a directory'])!;
   assert.equal(both.status, 'fail');
-  assert.match(both.summary, /^会话用不了内置的：polyforge（~\/\.agents\/skills：ENOTDIR: not a directory）。请检查这些文件夹能否写入，再重启主机。会话用的是你自己的，不是内置的：polyforge（~\/\.claude\/skills）。/);
+  assert.match(both.summary, /^会话无法使用内置的：polyforge（~\/\.agents\/skills：ENOTDIR: not a directory）。请检查这些文件夹能否写入，再重启主机。会话用的是你自己的，不是内置的：polyforge（~\/\.claude\/skills）。/);
   assert.equal(skills(), undefined);
   assert.equal(byId(healthRows({}), 'session-skills'), undefined);
 });

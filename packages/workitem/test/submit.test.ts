@@ -69,7 +69,7 @@ test('a ready ticket is only claimed; so is a draft whose lane requires no accep
 
 const refusals: [name: string, over: Record<string, unknown>, want: RegExp, page: string][] = [
   ['a draft whose lane requires acceptance', { status: 'draft' }, /alpha#1 is a draft whose plan is not reviewed yet[^]*pf file review alpha#1 --content/,
-    '这张工单的方案还没审过，先在会话里审查一次再开跑'],
+    '这张工单的方案还没审过，先在会话里审查一次再执行'],
   ['a draft with no workflow', { status: 'draft', bundle_name: null }, /names no workflow[^]*pf file review alpha#1 --content/,
     '这张工单还没有工作流，先在会话里审查一次，审查通过时会绑上'],
   ['a waiting ticket with no workflow', { bundle_name: null }, /names no workflow[^]*pf file review alpha#1 --content/,
@@ -79,8 +79,8 @@ const refusals: [name: string, over: Record<string, unknown>, want: RegExp, page
   ['no acceptance', { content: analysis }, /has no acceptance section/, '工单里没有验收，先在会话里补上'],
   ['no analysis', { content: acceptance }, /has no analysis section[^]*pf file review alpha#1/, '工单里没有「分析」，先在会话里补上，再审查一次方案'],
   ['an AI-started ticket without the approval', { source: 'ai' }, /started by an AI \(source ai\)[^]*--approve/,
-    '这张工单是 AI 建的，要维护者同意；刷新后点「确认并开跑」'],
-  ['a finished ticket', { status: 'done' }, /is terminal \(done\)/, '这张工单已经结束，不能再开跑；要接着做就新建一张工单'],
+    '这张工单是 AI 建的，要维护者同意；刷新后点「确认并执行」'],
+  ['a finished ticket', { status: 'done' }, /is terminal \(done\)/, '这张工单已经结束，不能再执行；要接着做就新建一张工单'],
 ];
 for (const [name, over, want, page] of refusals) {
   test(`refused before anything is written: ${name}`, async () => {
@@ -186,14 +186,14 @@ test("a claim's refusal keeps the page's words through the restated error; an un
   const claimed = async (reason: string, detail: string) =>
     onPage(world({}, { claim: new PfError(ERROR_CODES.ErrCoreConflict, detail, new GoRawJSON(JSON.stringify({ reason }))) }).submit());
   assert.equal(await claimed('CLAIM_HELD', 'waits for the primary host mac of its executor Ann (usr_a)'),
-    '这张工单只能在执行人的主力主机上跑，到那台主机上开跑（waits for the primary host mac of its executor Ann (usr_a)）');
+    '这张工单只能在执行人的主力主机上运行，到那台主机上执行（waits for the primary host mac of its executor Ann (usr_a)）');
   for (const [detail, words] of [
     ['component polyforge:client-renderer is taken by polyforge#653 (running)', '等 polyforge#653 做完：都改 client-renderer'],
-    ['foundational polyforge#643 goes first on component polyforge:execution', '等 polyforge#643 做完：它是底层改动，先跑'],
-    ['project polyforge runs 3 work items, its max_running', '项目同时最多跑 3 张，等空位'],
+    ['foundational polyforge#643 goes first on component polyforge:execution', '等 polyforge#643 做完：它是底层改动，先执行'],
+    ['project polyforge runs 3 work items, its max_running', '项目同时最多运行 3 张，排队中'],
     ['a hold no host knows yet', 'a hold no host knows yet'],
   ]) assert.equal(await claimed('CLAIM_HELD', detail), words);
-  assert.equal(await claimed('ALREADY_HELD', 'the work item is already held by session s'), '这张工单已经在跑，不用再开');
+  assert.equal(await claimed('ALREADY_HELD', 'the work item is already held by session s'), '这张工单正在运行中，不用重复提交');
   const unknown = world({}, { claim: new PfError(ERROR_CODES.ErrCoreConflict, 'not claimable') });
   assert.equal(await onPage(unknown.submit()), undefined);
 });

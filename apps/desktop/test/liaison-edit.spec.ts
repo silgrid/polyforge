@@ -35,10 +35,10 @@ test('the liaison is changed, saved and restarted, and says how far it is', asyn
   await expect(tags(page)).toHaveText(['内置', '值守']);
   await expect(detail(page).getByRole('region', { name: '会话', exact: true })).toHaveCount(0);
   await expect(button(page, '开始会话')).toHaveCount(0);
-  await expect(detail(page).getByRole('region', { name: '主机固定的一段' })).toContainText('附在后面，改不了');
+  await expect(detail(page).getByRole('region', { name: '主机固定的一段' })).toContainText('附加在末尾，不可修改');
   await expect(detail(page).getByRole('region', { name: '主机固定的一段' })).toContainText('你只联络：不调查');
   await expect(detail(page).getByRole('switch')).toHaveCount(0);
-  await expect(detail(page).getByRole('region', { name: '不能改的' })).toContainText('一直公开');
+  await expect(detail(page).getByRole('region', { name: '固定设置' })).toContainText('一直公开');
 
   await button(page, '和它聊').click();
   await expect(talk(page).getByRole('textbox', { name: '消息', exact: true })).toBeVisible();
@@ -50,20 +50,20 @@ test('the liaison is changed, saved and restarted, and says how far it is', asyn
   await shot(page, '电脑-联络员-编辑');
   await box(page, '提示词').fill('提到价格表的信，一律先告诉我。');
   await saveAs(page, '新版本');
-  await told(page, '已保存，现在用的是本地 20261231.1。');
+  await told(page, '已保存，当前使用的是自定义 20261231.1。');
   await expect(tags(page)).toHaveText(['内置', '值守', '已修改', '重启后生效']);
-  for (const within of [detail(page), talk(page)]) await expect(restart(within).getByRole('status')).toHaveText('联络员改过了，重启后生效');
+  for (const within of [detail(page), talk(page)]) await expect(restart(within).getByRole('status')).toHaveText('联络员已修改，重启后生效');
   await shot(page, '电脑-联络员-等重启');
 
   await version(page, '官方').getByRole('button', { name: '用这个版本' }).click();
   await inUse(page, '官方');
   await expect(restart(detail(page))).toHaveCount(0);
   await expect(tags(page)).toHaveText(['内置', '值守']);
-  await version(page, '本地 20261231.1').getByRole('button', { name: '用这个版本' }).click();
+  await version(page, '自定义 20261231.1').getByRole('button', { name: '用这个版本' }).click();
   await restart(talk(page)).getByRole('button', { name: '重启联络员' }).click();
   await expect(step(page)).toHaveText('等手上的事做完');
-  await expect(restart(detail(page)).getByRole('status')).toHaveText('正在换上新写法信照收，不会丢。');
-  await restart(detail(page)).getByRole('button', { name: '先不换' }).click();
+  await expect(restart(detail(page)).getByRole('status')).toHaveText('正在应用新配置来信照常接收，不会丢失。');
+  await restart(detail(page)).getByRole('button', { name: '暂不切换' }).click();
   await restart(detail(page)).getByRole('button', { name: '重启联络员' }).click();
   await handoverOf(page, 'liaison-1', { step: 'writing', since: Date.now() - 42_000, byUser: true });
   await stepListPoll(page);
@@ -73,10 +73,10 @@ test('the liaison is changed, saved and restarted, and says how far it is', asyn
   await handoverOf(page, 'liaison-1', { step: 'moving', byUser: true });
   await stepListPoll(page);
   await expect(step(page)).toHaveText('换到新会话');
-  await expect(restart(detail(page)).getByRole('button', { name: '先不换' })).toBeDisabled();
+  await expect(restart(detail(page)).getByRole('button', { name: '暂不切换' })).toBeDisabled();
   await finishRestart(page, 'liaison-1');
   await stepListPoll(page);
-  await told(page, '联络员换好了。');
+  await told(page, '联络员已切换。');
   for (const within of [detail(page), talk(page)]) await expect(restart(within)).toHaveCount(0);
   await expect(tags(page)).toHaveText(['内置', '值守', '已修改']);
   await expect(talk(page)).toContainText('还差一封没转。');
@@ -104,12 +104,12 @@ test('a restart that comes to nothing says why and is tried again', async ({ pag
   await handoverOf(page, 'liaison-1', { failed: 'API Error: 529' });
   await stepListPoll(page);
   const strip = restart(detail(page));
-  await expect(strip.getByRole('alert')).toHaveText('没换成：API Error: 529。原来的还在收信，用的是改之前的写法。');
+  await expect(strip.getByRole('alert')).toHaveText('切换失败：API Error: 529。原会话仍在收信，继续使用修改前的配置。');
   await shot(page, '电脑-联络员-没换成');
   await page.route('**/api/agent/liaison-1', route => route.fulfill({ status: 503, json: { error: '主机没有回应。' } }), { times: 1 });
-  await strip.getByRole('button', { name: '再试一次' }).click();
+  await strip.getByRole('button', { name: '重试' }).click();
   await expect(strip).toContainText('主机没有回应。');
-  await strip.getByRole('button', { name: '再试一次' }).click();
+  await strip.getByRole('button', { name: '重试' }).click();
   await expect(step(page)).toHaveText('等手上的事做完');
 });
 
@@ -121,7 +121,7 @@ test('one whose model fails is restarted with a note written by hand', async ({ 
   await handoverOf(page, 'liaison-1', { failed: '402: usage limit' });
   await stepListPoll(page);
   const strip = restart(detail(page));
-  await expect(strip.getByRole('button')).toHaveText(['自己写说明', '再试一次']);
+  await expect(strip.getByRole('button')).toHaveText(['自己写说明', '重试']);
   await strip.getByRole('button', { name: '自己写说明' }).click();
   const dialog = page.getByRole('dialog', { name: '交接给新会话' });
   const note = dialog.getByRole('textbox', { name: '交接说明' });
@@ -133,7 +133,7 @@ test('one whose model fails is restarted with a note written by hand', async ({ 
   await expect(dialog.getByRole('alert')).toHaveText('新会话没起来。');
   await expect(note).toHaveValue('还差一封没转。');
   await dialog.getByRole('button', { name: '交接', exact: true }).click();
-  await told(page, '联络员换好了。');
+  await told(page, '联络员已切换。');
   await expect(dialog).toHaveCount(0);
   await expect(strip).toHaveCount(0);
   await expect(tags(page)).toHaveText(['内置', '值守', '已修改']);
@@ -154,10 +154,10 @@ test('a spare that takes over before the restart is not told as restarted', asyn
   await stepListPoll(page);
   await expect(talk(page)).toContainText('这份说明是主机写的。');
   await expect(step(page)).toHaveText('等手上的事做完');
-  expect(await page.getByText('联络员换好了。').count()).toBe(0);
+  expect(await page.getByText('联络员已切换。').count()).toBe(0);
   await finishRestart(page, sessionId);
   await stepListPoll(page);
-  await told(page, '联络员换好了。');
+  await told(page, '联络员已切换。');
   await expect(restart(detail(page))).toHaveCount(0);
 });
 

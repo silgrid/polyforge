@@ -203,14 +203,22 @@ test('finds the host default chain, lane steps and workflow agents that name eac
   await writeFile(join(station.root, 'custom-workflows/mine/work.md'), 'work');
   await writeFile(join(station.root, 'custom-workflows/mine/AGENT.md'), '---\nmodels: [pi:fixture/calm]\n---\n');
   assert.deepEqual(await service.modelReferences('fixture', ['calm']), new Map([
-    ['calm', ['Workflow develop · 启动智能体', 'Workflow mine · 启动智能体']]]));
+    ['calm', [
+      { kind: 'workflow', label: 'Workflow develop · 启动智能体' },
+      { kind: 'workflow', label: 'Workflow mine · 启动智能体' },
+    ]]]));
   assert.deepEqual(trace().splice(0), ['|GET /status']);
   assert.deepEqual(await service.modelReferences('fixture', ['swift', 'swift:high', 'other']), new Map([
-    ['swift', ['主机默认回退链', 'Workflow develop · 步骤 build']], ['swift:high', []], ['other', []]]));
+    ['swift', [
+      { kind: 'chain', label: '主机默认回退链' },
+      { kind: 'workflow', label: 'Workflow develop · 步骤 build' },
+    ]], ['swift:high', []], ['other', []]]));
   assert.deepEqual(trace(), ['|GET /status']);
   assert.deepEqual(await service.modelReferences('gateway-fixture', ['swift']), new Map([['swift', []]]));
   station.state({ limit: 2, tiers: { default: ['claude:swift', 'pi:swift:low'] } });
-  assert.deepEqual(await service.modelReferences('polyforge-gateway', ['swift']), new Map([['swift', ['主机默认回退链']]]));
+  assert.deepEqual(await service.modelReferences('polyforge-gateway', ['swift']), new Map([
+    ['swift', [{ kind: 'chain', label: '主机默认回退链' }]],
+  ]));
   assert.deepEqual(await service.modelReferences('fixture', ['other']), new Map([['other', []]]));
   const unconfigured = createSettingsService({ pf: offlinePf(), cwd, state: cwd, selectPi: () => undefined });
   assert.equal(await unconfigured.modelReferences('fixture', ['swift']), undefined);

@@ -126,7 +126,7 @@ test('{ page: pools, cell } opens 执行池 on that AIHub, and { page: pools } o
   await expect(current(page)).toHaveText('team');
   await expect(settingsTab(page, '执行池')).toHaveAttribute('aria-selected', 'true');
   await expect(aihubRows(page).filter({ hasText: 'team' })).toHaveAttribute('aria-current', 'page');
-  await expect(settings(page).getByRole('region', { name: '现在在跑', exact: true })).toBeVisible();
+  await expect(settings(page).getByRole('region', { name: '当前运行中', exact: true })).toBeVisible();
 
   await openAt(page, { page: 'pools' });
   await expect(current(page)).toHaveText('default');

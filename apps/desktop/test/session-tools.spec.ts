@@ -236,7 +236,7 @@ test('a sub-agent that runs in the background by default shows its progress, not
     agent: { status, toolCount: tools.length, tools, background: true, agentId: 'agent-1', ...(result ? { result } : {}) } });
   await emit({ type: 'agent_start' }, { type: 'tool_execution_start', ...call, args: { description: '查调用方', prompt: 'Find the callers.' } },
     agent('running', []), { type: 'tool_execution_end', ...call, isError: false, result: content('Started background agent agent-1') });
-  const card = page.getByRole('region', { name: '子 agent' }).locator('details');
+  const card = page.getByRole('region', { name: '子代理' }).locator('details');
   await patient(card.locator('.session-tool-status')).toHaveText('运行中');
   await card.locator('summary').click();
   await patient(card.getByRole('button', { name: '查看详情' })).toBeVisible();
@@ -247,7 +247,7 @@ test('a sub-agent that runs in the background by default shows its progress, not
   await patient(card.getByTitle('read', { exact: true })).toHaveText('读取 a.md');
   await emit(agent('completed', [{ ...step, status: 'success' }], '只有两处调用。'));
   await patient(card.locator('.session-tool-status')).toHaveText('已完成');
-  await patient(card.getByLabel('子 agent 结果')).toHaveText('只有两处调用。');
+  await patient(card.getByLabel('子代理结果')).toHaveText('只有两处调用。');
   await patient(card).not.toContainText('Started background agent');
 });
 
@@ -339,7 +339,7 @@ test('tool cards show readable actions, arguments, file edits, plans and grouped
   await expect(plan.locator('summary')).toContainText('1 / 3 已完成');
   await expect(plan.locator('li')).toHaveText(['核对状态文案已完成', '检查 360px 窗格进行中', '补录深色基线排队中']);
 
-  const group = tools.getByRole('region', { name: '子 agent' });
+  const group = tools.getByRole('region', { name: '子代理' });
   await expect(group).toHaveCount(1);
   const agents = group.locator('details[data-kind="agent"]');
   await expect(agents).toHaveCount(3);
@@ -356,23 +356,23 @@ test('tool cards show readable actions, arguments, file edits, plans and grouped
   await expect(agents.nth(1).locator('.session-tool-status')).toHaveText('失败');
   await agents.first().locator('summary').click();
   await expect(agents.first().locator('li')).toHaveText(['读取 copy.md已完成', '搜索 运行中已完成']);
-  await expect(agents.first().getByLabel('子 agent 结果')).toHaveText('统一用「运行中／已完成／失败」。');
+  await expect(agents.first().getByLabel('子代理结果')).toHaveText('统一用「运行中／已完成／失败」。');
   await expect(agents.first()).toContainText('general-purpose · Check the copy.');
 
   const live = { toolCallId: 'live-agent', toolName: 'Agent', toolKey: key(7) };
   const snapshot = (status: string, result?: string) => ({ status, toolCount: 1, tools: [{ name: 'Bash', args: { command: 'npm test' }, status: 'running' }], ...(result ? { result } : {}) });
   await emit({ type: 'agent_start' }, { type: 'tool_execution_start', ...live, args: { description: '后台复核', run_in_background: true } });
-  const pending = tools.locator('details').filter({ hasText: '子 agent · 后台复核' });
+  const pending = tools.locator('details').filter({ hasText: '子代理 · 后台复核' });
   await expect(pending).toHaveAttribute('data-state', 'running');
   await emit({ type: 'subagent_update', ...live, agent: snapshot('running') },
     { type: 'tool_execution_end', ...live, isError: false, result: { content: [{ type: 'text', text: 'Async agent launched' }] } });
-  const liveAgent = tools.getByRole('region', { name: '子 agent' }).last().locator('details');
+  const liveAgent = tools.getByRole('region', { name: '子代理' }).last().locator('details');
   await expect(liveAgent.locator('summary')).toContainText('后台复核');
   await expect(liveAgent.locator('.session-tool-status')).toHaveText('运行中');
   await emit({ type: 'subagent_update', ...live, agent: snapshot('completed', 'Tests passed.') });
   await expect(liveAgent.locator('.session-tool-status')).toHaveText('已完成');
   await liveAgent.locator('summary').click();
-  await expect(liveAgent.getByLabel('子 agent 结果')).toHaveText('Tests passed.');
+  await expect(liveAgent.getByLabel('子代理结果')).toHaveText('Tests passed.');
   await expect(liveAgent.locator('li')).toHaveText(['运行 npm test结果未知']);
 
   rows.push(['agent-live', ended(7, 'Agent', { output: 'Async agent launched', args: { description: '后台复核', run_in_background: true },

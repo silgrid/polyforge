@@ -83,7 +83,7 @@ function MyAccount({ profile, jira, link, onLink, onUnlinked }: {
   if (link) return <>
     <SettingRow label={label} error={action.error}>
       <a className="desktop-button" data-kind="primary" data-size="small" href={link} target="_blank" rel="noreferrer">去 Jira 授权 ↗</a>
-      <Button size="small" disabled={action.pending} onClick={take}>重新拿一个</Button>
+      <Button size="small" disabled={action.pending} onClick={take}>重新获取</Button>
     </SettingRow>
     <SettingBlock><p className="pf-settings-muted" role="note">授权完回到这里就好，10 分钟内有效。</p></SettingBlock>
   </>;

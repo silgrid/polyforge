@@ -43,6 +43,6 @@ test('the groups keep waiting, running and queue rows apart, and count what of t
 test('a run whose agents wait for their user is one waiting card, however many wait', () => {
   const run = (wi: string) => card(`run:${wi}`, { wi, profile: '@runs', project: 'runs' });
   const groups = groupRunCards([run('run_7'), run('run_8')], [], [{ hub: '@runs', wi: 'run_7' }, { hub: '@runs', wi: 'run_7' }]);
-  assert.deepEqual(groups.waiting.map(({ key, row }) => [key, 'reason' in row && row.reason]), [['run:run_7', '子 agent 等你确认']]);
+  assert.deepEqual(groups.waiting.map(({ key, row }) => [key, 'reason' in row && row.reason]), [['run:run_7', '子代理等你确认']]);
   assert.deepEqual(groups.running.map(({ key }) => key), ['run:run_8']);
 });

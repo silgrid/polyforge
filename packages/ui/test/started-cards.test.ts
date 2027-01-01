@@ -70,7 +70,7 @@ test('a card says what its session does, else what its last letter said', () => 
     const [card] = cards([child('a', 30, { lastMessageAt: 40, ...fields }), row('own')], messages, activity && { a: activity });
     return [startedStates[card!.state], card!.conclusion];
   };
-  assert.deepEqual(state([], {}, 'awaiting'), ['待确认', undefined]);
+  assert.deepEqual(state([], {}, 'awaiting'), ['待答复', undefined]);
   assert.deepEqual(state([], {}, 'running'), ['运行中', undefined]);
   assert.deepEqual(state([], {}, 'background'), ['运行中', undefined]);
   assert.deepEqual(state([result('a', 41)]), ['已完成', '看完了，没有问题。']);
