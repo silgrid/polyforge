@@ -1427,8 +1427,8 @@ test('工作流为主的卡片和对话标题：有票、不用票、准备中�
   await expect(dev.locator('.run-card-name')).toHaveText('开发');
   await expect(dev.locator('.run-card-progress small')).toHaveText('第 2 / 6 步 · 审查');
   await expect(dev.locator('.run-card-bar > i')).toBeVisible();
-  await expect(dev.locator('.run-card-sub')).toHaveText('巡检助手 · polyforge#501 卡片改成以工作流为主');
-  await expect(dev).toHaveAccessibleName('开发，运行中，第 2 / 6 步 · 审查，巡检助手 · polyforge#501 卡片改成以工作流为主');
+  await expect(dev.locator('.run-card-sub')).toHaveText('polyforge#501 卡片改成以工作流为主 · 巡检助手');
+  await expect(dev).toHaveAccessibleName('开发，运行中，第 2 / 6 步 · 审查，polyforge#501 卡片改成以工作流为主 · 巡检助手');
 
   const prep = cardOf(page, 'polyforge#502');
   await expect(prep.locator('.run-card-name')).toHaveText('integrate');
@@ -1446,8 +1446,8 @@ test('工作流为主的卡片和对话标题：有票、不用票、准备中�
   const standalone = cardOf(page, '周报巡检 · run_9');
   await expect(standalone.locator('.run-card-name')).toHaveText('周报巡检');
   await expect(standalone.locator('.run-card-progress small')).toHaveText('第 1 / 3 步 · 收集');
-  await expect(standalone.locator('.run-card-sub')).toHaveText('定时巡检 · 整理第 1 周发布记录');
-  await expect(standalone).toHaveAccessibleName('周报巡检，运行中，第 1 / 3 步 · 收集，定时巡检 · 整理第 1 周发布记录');
+  await expect(standalone.locator('.run-card-sub')).toHaveText('整理第 1 周发布记录 · 定时巡检');
+  await expect(standalone).toHaveAccessibleName('周报巡检，运行中，第 1 / 3 步 · 收集，整理第 1 周发布记录 · 定时巡检');
 
   await dev.click();
   await expect(conversation(page).locator('.run-conv-workflow')).toHaveText('开发');
