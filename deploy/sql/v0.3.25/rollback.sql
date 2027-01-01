@@ -1,9 +1,4 @@
--- deploy/sql/v0.3.25/rollback.sql — the reverse of upgrade.sql (shared
--- automations removed and shared_items restored to v0.3.24 CHECK).
---
--- deploy.sh runs this ONLY for the version applied in the same deploy run,
--- as ONE SQLite transaction, with the window stopped; it is also the manual
--- rollback before an older AIHub is deployed.
+-- deploy/sql/v0.3.25/rollback.sql — delete 'automation' rows and restore v0.3.24 shared_items CHECK.
 DELETE FROM shared_items WHERE kind = 'automation';
 CREATE TABLE shared_items_v0324 (
   kind      TEXT NOT NULL CHECK (kind IN ('agent','skill','workflow')),

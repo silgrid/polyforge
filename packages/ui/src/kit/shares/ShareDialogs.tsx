@@ -1,10 +1,18 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import type { ReactNode } from 'react';
-import { skillSlugPattern } from '@polyforge/contract';
+import { errorText } from '@polyforge/contract';
 import type { ShareHubStatus, ShareKind, ShareRow } from '@polyforge/contract';
+import { useScopedRead } from '../after-outage.ts';
 import { PageTabs } from '../settings/ui.tsx';
 import { Button, Dialog, ErrorDetail, Field, toast, useAction } from '../ui/index.ts';
-import { shareKindLabels, shareUsesSlug } from './shares.ts';
+import {
+  adoptAutomationWithHash,
+  readShareContent,
+  shareAliasProblem,
+  shareKindLabels,
+  shareUsesSlug,
+  suggestShareAlias,
+} from './shares.ts';
 import type { SharesState } from './shares.ts';
 import './shares.css';
 
@@ -107,31 +115,6 @@ export function WithdrawShareDialog({ name, rows, onWithdraw, onClose }: {
   </Dialog>;
 }
 
-function suggestAlias(kind: ShareKind, row: ShareRow, taken: ReadonlySet<string>): string {
-  const base = shareUsesSlug(kind) ? row.item : row.name;
-  const withAuthor = kind === 'agent' ? `${base}（${row.user_name}）` : '';
-  if (withAuthor && !taken.has(withAuthor)) return withAuthor;
-  for (let index = 2; ; index += 1) {
-    const candidate = `${base}-${index}`;
-    if (!taken.has(candidate)) return candidate;
-  }
-}
-
-function aliasProblem(kind: ShareKind, raw: string, taken: ReadonlySet<string>): string {
-  const value = raw.trim();
-  if (!value) return shareUsesSlug(kind) ? '写个调用名再安装。' : '写个名字再安装。';
-  if (shareUsesSlug(kind)) {
-    if (value.length > 64 || !skillSlugPattern.test(value)) {
-      return '调用名只能用小写字母、数字和连字符，不能以连字符开头或结尾。';
-    }
-    return taken.has(value) ? `本机已经有调用名「${value}」的${shareKindLabels[kind]}，换一个。` : '';
-  }
-  if (kind === 'workflow' && (/[\\/]/.test(value) || value.startsWith('.') || value.startsWith('_'))) {
-    return '名字不能包含斜杠，也不能以点或下划线开头。';
-  }
-  return taken.has(value) ? `本机已经有叫「${value}」的${shareKindLabels[kind]}，换一个。` : '';
-}
-
 export function RenameInstallDialog({ kind, row, taken, initialError, onInstall, onClose }: {
   kind: ShareKind;
   row: ShareRow;
@@ -140,10 +123,10 @@ export function RenameInstallDialog({ kind, row, taken, initialError, onInstall,
   onInstall: (as: string) => Promise<void>;
   onClose: () => void;
 }) {
-  const [value, setValue] = useState(() => suggestAlias(kind, row, taken));
+  const [value, setValue] = useState(() => suggestShareAlias(kind, row, taken));
   const action = useAction();
   const bySlug = shareUsesSlug(kind);
-  const problem = aliasProblem(kind, value, taken);
+  const problem = shareAliasProblem(kind, value, taken);
   const inputLabel = bySlug ? '安装后的调用名' : '安装后的名字';
   const conflictTarget = bySlug ? `调用名「${row.item}」` : `叫「${row.name}」`;
 
@@ -199,15 +182,90 @@ export function ShareNewsNotice({ news, busy, activeAction, onCompare, onAdopt, 
   </section>;
 }
 
+export function AdoptAutomationDialog({
+  id,
+  name,
+  news,
+  shares,
+  onAdopted,
+  onClose,
+}: {
+  id: string;
+  name?: string;
+  news: ShareRow;
+  shares: SharesState;
+  onAdopted: () => void;
+  onClose: () => void;
+}) {
+  const [changedNotice, setChangedNotice] = useState('');
+  const action = useAction();
+  const read = useCallback(
+    (signal: AbortSignal) => readShareContent({
+      kind: 'automation',
+      hub: news.hub,
+      user: news.user_id,
+      item: news.item,
+    }, signal),
+    [news.hub, news.user_id, news.item],
+  );
+  const { current, loading, refresh } = useScopedRead(
+    `adopt-automation:${news.hub}:${news.user_id}:${news.item}`,
+    true,
+    read,
+    errorText,
+  );
+  const loaded = current?.data;
+
+  function confirm() {
+    if (!loaded || loading) return;
+    const { hash, version } = loaded.row;
+    setChangedNotice('');
+    void action.run(async () => {
+      const done = await adoptAutomationWithHash(shares, id, hash, message => {
+        setChangedNotice(message);
+        refresh();
+      });
+      if (!done) return;
+      onAdopted();
+      onClose();
+      toast(`已改用新版本（AIHub ${version}）。你自己存过的版本都在「历史版本」里。`);
+    });
+  }
+
+  return <Dialog size="large" title={`确认改用「${name || news.name}」的新脚本？`}
+    onClose={() => { if (!action.busy) onClose(); }}
+    footer={<>
+      <Button disabled={action.busy} onClick={onClose}>取消</Button>
+      <Button kind="primary" busy={action.busy} disabled={loading || !loaded} onClick={confirm}>确认改用</Button>
+    </>}>
+    <div className="share-dialog-stack">
+      <p>请先查看新版本（{loaded?.row.version ?? news.version}）的脚本内容。如果当前任务已启用，改用后会直接按新脚本运行。</p>
+      {changedNotice && <ErrorDetail className="desktop-form-error">{changedNotice}</ErrorDetail>}
+      {current?.failure ? <div className="agents-error" role="alert">
+        <ErrorDetail className="desktop-form-error">{current.failure}</ErrorDetail>
+        <Button size="small" onClick={refresh}>重试</Button>
+      </div> : loading || !loaded ? <p className="agents-empty" role="status">正在读取新脚本…</p>
+        : <pre className="share-script-preview"><code>{loaded.content.script}</code></pre>}
+      {action.error && <ErrorDetail className="desktop-form-error" detail={action.detail}>{action.error}</ErrorDetail>}
+    </div>
+  </Dialog>;
+}
+
 export function useShareNewsActions(
   shares: SharesState | undefined,
   id: string,
   news: ShareRow | undefined,
   onDone: () => void,
+  options?: { name?: string },
 ) {
   const action = useAction();
+  const [reviewing, setReviewing] = useState(false);
   const adopt = () => {
     if (!shares || !news) return;
+    if (shares.kind === 'automation') {
+      setReviewing(true);
+      return;
+    }
     void action.run(async () => {
       await shares.act({ action: 'adopt', kind: shares.kind, id });
       onDone();
@@ -227,7 +285,11 @@ export function useShareNewsActions(
     <Button kind="primary" disabled={action.busy} busy={action.isBusy('adopt')} onClick={adopt}>改用新的</Button>
   </>;
   const error = action.error && <ErrorDetail className="desktop-form-error" detail={action.detail}>{action.error}</ErrorDetail>;
-  return { action, adopt, keep, footer, error };
+  const dialog = reviewing && shares && news && shares.kind === 'automation'
+    ? <AdoptAutomationDialog id={id} name={options?.name} news={news} shares={shares}
+        onAdopted={onDone} onClose={() => setReviewing(false)} />
+    : null;
+  return { action, adopt, keep, footer, error, dialog };
 }
 
 export function useShareVersionDialogs(

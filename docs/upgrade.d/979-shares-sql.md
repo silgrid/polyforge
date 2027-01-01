@@ -30,4 +30,5 @@ ALTER TABLE shared_items_v0325 RENAME TO shared_items;
 
 **退回旧版。**
 
-- AIHub 退回旧版：`deploy/sql/v0.3.25/rollback.sql` 先删掉 `kind = 'automation'` 的行，再换回只允许 `agent`、`skill`、`workflow` 的旧表；原有智能体、技能和工作流的公开记录不变。
+- 共用 AIHub 退回旧版：在停服窗口运行 `deploy/sql/v0.3.25/rollback.sql`，先删掉 `kind = 'automation'` 的行，再换回只允许 `agent`、`skill`、`workflow` 的旧表；原有智能体、技能和工作流的公开记录不变。
+- 主机自带 AIHub 退回旧版：旧版 `pf` 读到已记录 `v0.3.25` 的存储会以 `aihub-schema-newer` 拒绝启动，需按升级前拍下的快照恢复。

@@ -4,6 +4,7 @@ import {
   type AgentTextChange,
   type Automation,
   type AutomationRun,
+  type AutomationSchedule,
   type AutomationText,
   type AutomationTrial,
   type ShareOrigin,
@@ -21,6 +22,7 @@ export type SavedAutomations = Record<string, KeptAutomation>;
 export type StoredAutomationState = {
   enabled: boolean;
   nextAt?: number;
+  scheduled?: AutomationSchedule;
   consecutiveFailures?: number;
   runs: AutomationRun[];
 };
@@ -108,9 +110,11 @@ export function createAutomationStore(state: string) {
         ...(orphan.outputTail !== undefined && { outputTail: orphan.outputTail }),
       });
       const kept = saved[orphan.automationId];
-      if (kept && automationInUse(kept).schedule.kind === 'once') {
+      const wasOnce = entry.scheduled ? entry.scheduled.kind === 'once' : Boolean(kept && automationInUse(kept).schedule.kind === 'once');
+      if (wasOnce) {
         entry.enabled = false;
         delete entry.nextAt;
+        delete entry.scheduled;
       }
     }
     states.save(all);

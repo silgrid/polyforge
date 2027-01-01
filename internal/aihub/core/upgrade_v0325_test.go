@@ -44,7 +44,9 @@ func TestV0325AllowsAutomationSharesAndRollsBackCleanly(t *testing.T) {
 	dataDir := t.TempDir()
 	env := newEnvAt(t, dataDir)
 	freshShared := v0325NormSQL(rawTableSQL(t, env.DB.DB, "shared_items"))
-	applySQLText(t, env.DB.DB, loadSQLFileOf(t, sqlVer0325, "rollback.sql"))
+	applySQLText(t, env.DB.DB, loadSQLFileOf(t, sqlVer0324, "rollback.sql"))
+	applySQLText(t, env.DB.DB, loadSQLFileOf(t, sqlVer0324, "upgrade.sql"))
+	v0324Shared := v0325NormSQL(rawTableSQL(t, env.DB.DB, "shared_items"))
 
 	for _, row := range []struct{ kind, item, name string }{
 		{"agent", "coder", "Coder"},
@@ -110,6 +112,9 @@ func TestV0325AllowsAutomationSharesAndRollsBackCleanly(t *testing.T) {
 	applySQLText(t, raw, loadSQLFileOf(t, sqlVer0325, "rollback.sql"))
 	if got := sqlProbe(t, raw, sqlVer0325); got != 1 {
 		t.Fatalf("probe after rollback = %d, want 1", got)
+	}
+	if got := v0325NormSQL(rawTableSQL(t, raw, "shared_items")); got != v0324Shared || v0324Shared == "" {
+		t.Fatalf("rolled back shared_items:\n%s\nwant v0.3.24 DDL:\n%s", got, v0324Shared)
 	}
 	if got := strings.Join(v0325SharedRows(t, raw), "\n"); got != strings.Join(beforeRows, "\n") {
 		t.Fatalf("rows after rollback:\n%s\nwant:\n%s", got, strings.Join(beforeRows, "\n"))

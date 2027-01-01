@@ -6,7 +6,15 @@ import { buildSync } from 'esbuild';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { ShareRow } from '@polyforge/contract';
-import { shareKindLabels, shareUsesSlug, type SharesState } from '../src/kit/shares/shares.ts';
+import { HostError } from '../src/kit/host-login.ts';
+import {
+  adoptAutomationWithHash,
+  shareAliasProblem,
+  shareKindLabels,
+  shareUsesSlug,
+  suggestShareAlias,
+  type SharesState,
+} from '../src/kit/shares/shares.ts';
 import type * as DialogsModule from '../src/kit/shares/ShareDialogs.tsx';
 import type * as SharedPageModule from '../src/kit/shares/SharedPage.tsx';
 
@@ -33,7 +41,7 @@ const exportsOf = (source: string) => {
   return module.exports as Record<string, unknown>;
 };
 
-const { PublishShareDialog, RenameInstallDialog } = exportsOf(
+const { AdoptAutomationDialog, PublishShareDialog, RenameInstallDialog } = exportsOf(
   bundle(new URL('../src/kit/shares/ShareDialogs.tsx', import.meta.url).pathname),
 ) as typeof DialogsModule;
 const { SharedPage } = exportsOf(
@@ -126,4 +134,77 @@ test('PublishShareDialog and RenameInstallDialog render automation scope and cal
   assert.match(renameHtml, /安装后的调用名/);
   assert.match(renameHtml, /pr-watch-2/);
   assert.match(renameHtml, /默认停用/);
+});
+
+test('suggestShareAlias truncates 63 and 64 char slugs to fit the suffix and trims trailing hyphens for skill and automation', () => {
+  for (const kind of ['skill', 'automation'] as const) {
+    const slug64 = 'a'.repeat(64);
+    const s64 = suggestShareAlias(kind, { item: slug64, name: 'N', user_name: '小满' }, new Set([slug64]));
+    assert.equal(s64.length, 64);
+    assert.equal(s64, `${'a'.repeat(62)}-2`);
+    assert.equal(shareAliasProblem(kind, s64, new Set([slug64])), '');
+
+    const slug63 = 'b'.repeat(63);
+    const s63 = suggestShareAlias(kind, { item: slug63, name: 'N', user_name: '小满' }, new Set([slug63]));
+    assert.equal(s63.length, 64);
+    assert.equal(s63, `${'b'.repeat(62)}-2`);
+    assert.equal(shareAliasProblem(kind, s63, new Set([slug63])), '');
+
+    const withHyphen = `${'c'.repeat(61)}-de`;
+    const taken = new Set([withHyphen, `${'c'.repeat(61)}-2`]);
+    const next = suggestShareAlias(kind, { item: withHyphen, name: 'N', user_name: '小满' }, taken);
+    assert.equal(next, `${'c'.repeat(61)}-3`);
+    assert.equal(shareAliasProblem(kind, next, taken), '');
+  }
+});
+
+test('AdoptAutomationDialog reviews script before confirming and reloads when AIHub hash changed', async () => {
+  const noop = () => {};
+  const shares: SharesState = {
+    kind: 'automation',
+    reply: { hubs: [{ hub: 'team' }], rows: [sampleRow] },
+    hubs: [{ hub: 'team' }],
+    readyHubs: [{ hub: 'team' }],
+    rows: [sampleRow],
+    loading: false,
+    error: undefined,
+    reload: noop,
+    act: (async () => ({ ok: true })) as SharesState['act'],
+  };
+  const html = renderToStaticMarkup(createElement(AdoptAutomationDialog, {
+    id: 'pr-watch',
+    name: 'PR 巡检',
+    news: sampleRow,
+    shares,
+    onAdopted: noop,
+    onClose: noop,
+  }));
+  assert.match(html, /确认改用「PR 巡检」的新脚本/);
+  assert.match(html, /直接按新脚本运行/);
+  assert.match(html, /正在读取新脚本/);
+
+  let reloaded = 0;
+  let changedMessage = '';
+  const sent: unknown[] = [];
+  const staleShares: Pick<SharesState, 'act' | 'reload'> = {
+    reload: () => { reloaded += 1; },
+    act: (async (action: unknown) => {
+      sent.push(action);
+      throw new HostError('这个自动化任务在 AIHub 上又有新改动，请重新查看脚本后再确认。', {
+        status: 409,
+        body: { reason: 'changed' },
+      });
+    }) as SharesState['act'],
+  };
+  const changed = await adoptAutomationWithHash(staleShares, 'pr-watch', 'h-old', msg => { changedMessage = msg; });
+  assert.equal(changed, false);
+  assert.equal(reloaded, 1);
+  assert.match(changedMessage, /又有新改动/);
+  assert.deepEqual(sent, [{ action: 'adopt', kind: 'automation', id: 'pr-watch', hash: 'h-old' }]);
+
+  const okShares: Pick<SharesState, 'act' | 'reload'> = {
+    reload: noop,
+    act: (async () => ({ ok: true })) as SharesState['act'],
+  };
+  assert.equal(await adoptAutomationWithHash(okShares, 'pr-watch', 'h-new', noop), true);
 });

@@ -79,13 +79,18 @@ const actionFields: Record<ShareAction['action'], readonly string[]> = {
 
 const isOldHub = (result: PfRefusal) => result.code === 'HTTP-404' || result.code === 'HTTP-405';
 
+const isUnsupportedAutomation = (result: PfRefusal, kind?: ShareKind): boolean =>
+  kind === 'automation' &&
+  result.code === 'CORE-400' &&
+  /^kind "automation" is not one of\b/.test(result.detail ?? '');
+
 function tooLargeText(kind: ShareKind, bytes: number): string {
   const mb = Math.max(1.1, Math.round((bytes * 10) / SHARE_CONTENT_MAX_BYTES) / 10).toFixed(1);
   return `这个${kindLabels[kind]}有 ${mb} MB，最多公开 1 MB。`;
 }
 
 function hubErrorText(result: PfRefusal, kind?: ShareKind): string {
-  if (kind === 'automation' && result.code === 'CORE-400') return '这个 AIHub 还不支持自动化，先升级它';
+  if (isUnsupportedAutomation(result, kind)) return '这个 AIHub 还不支持自动化，先升级它';
   if (result.timedOut) return '超时未返回';
   if (result.code === 'AUTH-401') return 'AIHub 不接受此连接的密钥';
   if (!result.declined && !result.busy) return '连不上';
@@ -122,11 +127,11 @@ function shareFailure(
   if (result.code === 'CORE-404') {
     return rejected(result, '这一项在 AIHub 上已经不在了，请刷新后重试。', { write, extra });
   }
+  if (isUnsupportedAutomation(result, kind)) {
+    return rejected(result, '这个 AIHub 还不支持自动化，先升级它。', { write, extra: {} });
+  }
   if (result.code === 'CORE-400') {
-    const text = kind === 'automation'
-      ? '这个 AIHub 还不支持自动化，先升级它。'
-      : '内容不符合 AIHub 的要求。';
-    return rejected(result, text, { write, extra });
+    return rejected(result, '内容不符合 AIHub 的要求。', { write, extra });
   }
   const code = result.code ? `（${result.code}）` : '';
   return rejected(result, `操作被 AIHub 拒绝${code}。`, { write, extra });
@@ -170,7 +175,8 @@ function parseAction(value: unknown): ShareAction {
     throw refusedInput('请求字段无效。');
   }
   const required = actionFields[action as ShareAction['action']];
-  const allowed = ['action', 'kind', ...required, ...(action === 'install' ? ['as'] : [])];
+  const extraFields = action === 'install' ? ['as'] : action === 'adopt' ? ['hash'] : [];
+  const allowed = ['action', 'kind', ...required, ...extraFields];
   for (const key of Object.keys(input)) {
     if (!allowed.includes(key)) throw refusedInput('请求字段无效。');
   }
@@ -184,6 +190,15 @@ function parseAction(value: unknown): ShareAction {
   if (action === 'install' && input.as !== undefined) {
     if (typeof input.as !== 'string') throw refusedInput('请求字段无效。');
     parsed.as = input.as;
+  }
+  if (action === 'adopt') {
+    if (input.hash !== undefined) {
+      const hash = line(input.hash);
+      if (!hash) throw refusedInput('请求字段无效。');
+      parsed.hash = hash;
+    } else if (input.kind === 'automation') {
+      throw refusedInput('请求字段无效。');
+    }
   }
   return parsed as unknown as ShareAction;
 }
@@ -342,6 +357,13 @@ export function createShares({ pf, cwd, registry: registryRead, builtin, kinds }
     const origin = await port.origin(action.id);
     if (!origin) throw problem(409, '这一项不是从 AIHub 安装的。', { ok: false, outcome: 'refused' });
     const { fetched, parsed } = await fetchShare(origin.hub, action.kind, origin.user, origin.item, { signal, verify: input.verify });
+    if (action.kind === 'automation' && fetched.hash !== action.hash) {
+      throw problem(409, '这个自动化任务在 AIHub 上又有新改动，请重新查看脚本后再确认。', {
+        ok: false,
+        outcome: 'refused',
+        reason: 'changed',
+      });
+    }
     await port.adopt(action.id, parsed, originOf(origin.hub, fetched));
     return { ok: true, row: shareRow(origin.hub, fetched) };
   }

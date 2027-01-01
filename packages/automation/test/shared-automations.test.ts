@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { hasNews, type AutomationChange, type AutomationText, type ShareOrigin, type ShareRow } from '@polyforge/contract';
 import { createEventStore } from '../src/events.ts';
 import { createAutomations } from '../src/service.ts';
+import { waitFor } from './helpers.ts';
 
 const owner = { kind: 'user' } as const;
 
@@ -218,4 +219,113 @@ test('installed automation defaults to disabled, checks duplicates by slug, and 
   await assert.rejects(w.shares.compare('own-only', content1), { httpStatus: 409 });
   await assert.rejects(w.shares.adopt('own-only', content1, origin1), { httpStatus: 409 });
   await assert.rejects(w.shares.keep('own-only', 'h2'), { httpStatus: 409 });
+});
+
+test('changing a running continuous automation to once via adopt or draft-save keeps it enabled for the once time', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'auto-cont-to-once-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const state = join(root, 'state');
+  mkdirSync(state, { recursive: true });
+  let clock = Date.UTC(2027, 0, 1, 10, 0, 0);
+  const events = createEventStore(state, { now: () => clock });
+  const service = createAutomations<typeof owner>({
+    state,
+    events,
+    now: () => clock,
+    timing: { tickMs: 60_000 },
+  });
+  await service.start({ socket: join(root, 'unused.sock'), configDir: root });
+  t.after(() => service.stop());
+
+  const longRun = 'const timer = setInterval(() => {}, 1000); process.on("SIGTERM", () => { clearInterval(timer); process.exit(0); });\n';
+  const onceAt = '2027-01-01 11:00';
+  const expectedNext = Date.UTC(2027, 0, 1, 11, 0, 0);
+
+  await service.shares.install({
+    content: sampleContent({ schedule: { kind: 'continuous' }, script: longRun }),
+    origin: originOf({ item: 'by-adopt' }),
+  });
+  await service.change(owner, { action: 'enable', id: 'by-adopt' });
+  await waitFor(() => service.read().automations.find(a => a.id === 'by-adopt')?.running === true);
+
+  await service.shares.adopt(
+    'by-adopt',
+    sampleContent({ schedule: { kind: 'once', at: onceAt, zone: 'UTC' }, script: 'console.log("once ran");\n' }),
+    originOf({ item: 'by-adopt', version: '20270101.2', hash: 'h-once' }),
+  );
+  const adopted = service.read().automations.find(a => a.id === 'by-adopt')!;
+  assert.equal(adopted.enabled, true);
+  assert.equal(adopted.running, false);
+  assert.equal(adopted.nextAt, expectedNext);
+
+  const opened = (await service.change(owner, { action: 'draft' })).saved!;
+  await service.change(owner, {
+    action: 'draft-change',
+    id: opened,
+    slug: 'by-save',
+    ...sampleContent({ schedule: { kind: 'continuous' }, script: longRun }),
+  });
+  await service.change(owner, { action: 'draft-save', id: opened });
+  await service.change(owner, { action: 'enable', id: 'by-save' });
+  await waitFor(() => service.read().automations.find(a => a.id === 'by-save')?.running === true);
+
+  await service.change(owner, { action: 'draft', id: 'by-save' });
+  await service.change(owner, {
+    action: 'draft-change',
+    id: 'by-save',
+    schedule: { kind: 'once', at: onceAt, zone: 'UTC' },
+    script: 'console.log("saved once");\n',
+  });
+  await service.change(owner, { action: 'draft-save', id: 'by-save' });
+  const savedRow = service.read().automations.find(a => a.id === 'by-save')!;
+  assert.equal(savedRow.enabled, true);
+  assert.equal(savedRow.running, false);
+  assert.equal(savedRow.nextAt, expectedNext);
+
+  clock = expectedNext;
+  await service.tick(clock);
+  await waitFor(() => {
+    const a = service.read().automations.find(item => item.id === 'by-adopt');
+    const b = service.read().automations.find(item => item.id === 'by-save');
+    return a?.enabled === false && a.lastRun?.status === 'ok' && b?.enabled === false && b.lastRun?.status === 'ok';
+  });
+});
+
+test('restarting after a crash between saving a new schedule and updating state recomputes nextAt', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'auto-crash-reconcile-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const state = join(root, 'state');
+  mkdirSync(state, { recursive: true });
+  let clock = Date.UTC(2027, 0, 1, 10, 0, 0);
+
+  const open = () => createAutomations<typeof owner>({
+    state,
+    events: createEventStore(state, { now: () => clock }),
+    now: () => clock,
+    timing: { tickMs: 60_000 },
+  });
+
+  const first = open();
+  await first.shares.install({
+    content: sampleContent({ schedule: { kind: 'repeat', everyMinutes: 1 }, script: 'console.log("old");\n' }),
+    origin: originOf({ item: 'reconcile-me' }),
+  });
+  await first.change(owner, { action: 'enable', id: 'reconcile-me' });
+  assert.equal(first.read().automations.find(a => a.id === 'reconcile-me')?.nextAt, Date.UTC(2027, 0, 1, 10, 1, 0));
+
+  const savedFile = join(state, 'automations.json');
+  const raw = JSON.parse(readFileSync(savedFile, 'utf8'));
+  raw['reconcile-me'].official.schedule = { kind: 'once', at: '2027-01-01 12:00', zone: 'UTC' };
+  raw['reconcile-me'].official.script = 'console.log("new once");\n';
+  writeFileSync(savedFile, `${JSON.stringify(raw, null, 2)}\n`);
+
+  clock = Date.UTC(2027, 0, 1, 10, 2, 0);
+  const second = open();
+  await second.start({ socket: join(root, 'unused.sock'), configDir: root });
+  t.after(() => second.stop());
+
+  const row = second.read().automations.find(a => a.id === 'reconcile-me')!;
+  assert.equal(row.enabled, true);
+  assert.equal(row.nextAt, Date.UTC(2027, 0, 1, 12, 0, 0));
+  assert.equal(row.runs?.length ?? 0, 0);
 });

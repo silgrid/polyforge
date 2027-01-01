@@ -196,6 +196,7 @@ export function createAutomations<Principal>(options: AutomationsOptions<Princip
     applyExisting(id, runner.trialOf(id, current.script), existing);
     entry.enabled = true;
     entry.consecutiveFailures = 0;
+    entry.scheduled = { ...current.schedule };
     if (current.schedule.kind === 'continuous') {
       delete entry.nextAt;
       store.saveStates(states);
@@ -213,6 +214,7 @@ export function createAutomations<Principal>(options: AutomationsOptions<Princip
     const entry = store.stateOf(states, id);
     entry.enabled = false;
     delete entry.nextAt;
+    delete entry.scheduled;
     store.saveStates(states);
     await runner.stopLive(id, '已停用');
     changed(id);

@@ -1,9 +1,4 @@
--- deploy/sql/v0.3.25/upgrade.sql — allow automation in shared_items.
---
--- Applied by .polyforge/deploy.sh INSIDE the switch window, and by
--- `pf aihub migrate` to a host's built-in AIHub, as ONE SQLite transaction.
--- SQLite cannot widen a CHECK constraint in place, so shared_items is rebuilt
--- and every existing row is copied unchanged.
+-- deploy/sql/v0.3.25/upgrade.sql — rebuild shared_items so CHECK(kind) allows 'automation'.
 CREATE TABLE shared_items_v0325 (
   kind      TEXT NOT NULL CHECK (kind IN ('agent','skill','workflow','automation')),
   user_id   TEXT NOT NULL REFERENCES users(id),

@@ -102,7 +102,7 @@ export type ShareAction =
   | { action: 'publish'; kind: ShareKind; hub: string; id: string; version: string }
   | { action: 'withdraw'; kind: ShareKind; hub: string; user: string; item: string }
   | { action: 'install'; kind: ShareKind; hub: string; user: string; item: string; as?: string }
-  | { action: 'adopt'; kind: ShareKind; id: string }
+  | { action: 'adopt'; kind: ShareKind; id: string; hash?: string }
   | { action: 'keep'; kind: ShareKind; id: string; hash: string };
 
 export type SharePublishReply = { ok: true; row: ShareRow };
