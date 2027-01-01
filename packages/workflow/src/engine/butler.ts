@@ -11,7 +11,7 @@ export interface ButlerTurn { hub: string; project: string; events: Wake[]; prom
 export interface ButlerOptions {
   hub: string; project: string; wi: string;
   bus: Pick<Bus, 'subscribe'>;
-  guard: Pick<Guard, 'list' | 'ledger' | 'members' | 'slots' | 'pendingPause'> & Partial<Pick<Guard, 'view' | 'takeInterrupted'>>;
+  guard: Pick<Guard, 'list' | 'ledger' | 'members' | 'slots' | 'pendingPause' | 'wakesOnTool'> & Partial<Pick<Guard, 'view' | 'takeInterrupted'>>;
   park(run: Run, why: string, question: string): Promise<unknown>;
   turn(input: ButlerTurn): Promise<void>;
   onError(error: unknown): void;
@@ -180,7 +180,7 @@ export function runButler(options: ButlerOptions, parts: ButlerParts) {
         if (!opened) wakeOpened(data);
       } else if (['step.handed_off', 'step.ended', 'step.overtime', 'step.stalled', 'step.model_wait',
         'run.recovered', 'run.resumed', 'member.failed'].includes(kind) || parts.wakeOn?.includes(kind) ||
-        (kind === 'tool.done' && (change.tool === 'script' || change.cause === 'station_restart'))) {
+        (kind === 'tool.done' && (Boolean(change.tool && guard.wakesOnTool(change.tool)) || change.cause === 'station_restart'))) {
         const notify = () => wake(stepAlerts.includes(kind) ? wakeKey(kind, data) : `${kind}:${runId}`, { kind, wi: runId, data });
         const pause = change.cause === 'stopped' && guard.pendingPause(runId);
         if (!pause) return notify();

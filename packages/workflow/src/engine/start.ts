@@ -1,9 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { mailWait, reasonCode, scriptOf, stepUsesSession, type CandidateHarness as Harness } from '@polyforge/contract';
+import { mailWait, reasonCode, stepUsesSession, type CandidateHarness as Harness } from '@polyforge/contract';
 import { ERROR_CODES } from '@polyforge/contract/host';
 import { errorText, PfError } from '@polyforge/kernel';
-import { busy, clearsSteps, movesRun, type Run } from '../model/run.ts';
+import { busy, movesRun, type Run } from '../model/run.ts';
+import { dispatchStepAction, registerRunActions, runInlineAction } from './actions.ts';
 import { memberSteps } from './members.ts';
 import { scripts } from './script.ts';
 import { laneHeader } from './snapshot.ts';
@@ -34,7 +35,10 @@ export function steps(options: RunOptions, parts: RunParts, cleanup: (session: s
   const issued = new Map<string, Entry>(), stopping = new Map<string, Promise<void>>();
   const stepTails = new Map<string, Promise<unknown>>();
   const stopEpoch = new Map<string, number>();
-  const script = scripts(options, parts);
+  const actionHost = { guard, withSteps, notSkipped, log: options.log };
+  registerRunActions(actionHost, scripts(options, parts), parts.actions);
+  const runAction = <Input, Output>(name: string, wi: string, input: Input, signal?: AbortSignal) =>
+    runInlineAction<Input, Output>(actionHost, name, wi, input, signal);
   guard.onExpire(id => options.mailbox?.expireDispatch?.(id));
   function stepQueue<T>(runId: string, step: string, fn: () => Promise<T>): Promise<T> {
     const key = `${runId}\0${step}`;
@@ -44,7 +48,7 @@ export function steps(options: RunOptions, parts: RunParts, cleanup: (session: s
     return next.finally(() => { if (stepTails.get(key) === next) stepTails.delete(key); });
   }
   async function withSteps<T>(runId: string, fn: () => Promise<T>): Promise<T> {
-    const steps = memberSteps(laneHeader(guard.get(runId).lane)).sort();
+    const steps = memberSteps(laneHeader(guard.get(runId).lane), guard.actionMeta()).sort();
     const run = (index: number): Promise<T> => index >= steps.length ? fn() : stepQueue(runId, steps[index], () => run(index + 1));
     return run(0);
   }
@@ -151,14 +155,15 @@ export function steps(options: RunOptions, parts: RunParts, cleanup: (session: s
       const last = guard.ledger(runId).findLast(({ change }) => change.kind === 'step.started' || (change.kind === 'step.ended' && change.cause === 'station_restart'))?.change;
       if (last?.kind === 'step.ended') await options.stopStarted?.(last.session);
     }
-    await script.stop(runId);
+    await guard.stopTools(runId);
     await guard.stopAll(runId, 'stopped');
     return guard.get(runId);
   }
   function sameRound(runId: string, step: string) {
     const spec = laneHeader(guard.get(runId).lane).steps.find(({ id }) => id === step);
-    const strict = spec && scriptOf(spec);
-    const turn = () => `${stopEpoch.get(runId)}@${guard.ledger(runId).findLast(({ change }) => movesRun(change) && (strict || !('tool' in change) || change.tool === 'script'))?.seq}`;
+    const strict = Boolean(spec && !stepUsesSession(spec, guard.actionMeta()));
+    const turn = () => `${stopEpoch.get(runId)}@${guard.ledger(runId).findLast(({ change }) =>
+      movesRun(change) && (strict || !('tool' in change) || guard.wakesOnTool(change.tool)))?.seq}`;
     const before = turn();
     return () => { if (turn() !== before) throw new PfError(ERROR_CODES.ErrDaemonConflict, '已经不是这一轮了'); };
   }
@@ -187,7 +192,7 @@ export function steps(options: RunOptions, parts: RunParts, cleanup: (session: s
   function stepContext(run: Run, step: string) {
     const header = laneHeader(run.lane);
     const spec = header.steps.find(s => s.id === step);
-    if (!spec?.brief || !stepUsesSession(spec)) throw new Error(`Unknown session step: ${step}`);
+    if (!spec?.brief || !stepUsesSession(spec, guard.actionMeta())) throw new Error(`Unknown session step: ${step}`);
     const cwd = parts.dir(run.wi), lane = join(cwd, 'lane');
     const params = Object.entries(paramsOf(run, step)).map(([k, v]) => [`PF_PARAM_${k.toUpperCase()}`, v]);
     return { spec, cwd, lane, params };
@@ -321,14 +326,10 @@ export function steps(options: RunOptions, parts: RunParts, cleanup: (session: s
       return { session: awake.session, step, round: run.round };
     }
     still();
-    if (run.awaiting !== 'butler') throw busy(run);
+    if (run.awaiting !== 'butler') throw busy(run, guard.actionMeta());
     notSkipped(run, step);
-    const spec = laneHeader(run.lane).steps.find(s => s.id === step);
-    const path = spec && scriptOf(spec);
-    if (path) {
-      if (explicit) throw new PfError(ERROR_CODES.ErrDaemonBadInput, `${step} 是脚本，不用模型`);
-      return script.start(run, step, path, { params: paramsOf(run, step), context }, still, signal);
-    }
+    const started = dispatchStepAction(guard, run, step, { params: paramsOf(run, step), explicit, context, still, signal });
+    if (started) return started;
     if (awake) {
       if (!explicit) return promote(runId, step, awake.session, awake.model, context, p, still, signal);
       await close(awake.session);
@@ -396,18 +397,18 @@ export function steps(options: RunOptions, parts: RunParts, cleanup: (session: s
     if (!sessions || !dispatchOf) throw new Error('Step session service unavailable');
     const epoch = stopEpoch.get(runId) ?? 0;
     const initial = guard.get(runId);
-    if (initial.status !== 'active' || clearsSteps(initial)) return { state: 'queued', step };
+    if (initial.status !== 'active' || guard.alone(initial)) return { state: 'queued', step };
     const stopped = () => (stopEpoch.get(runId) ?? 0) !== epoch;
     try { await slotWhile(runId, () => { if (stopped()) throw new Error('Run stopped'); }, signal); }
     catch (error) {
       if (signal?.aborted) throw error;
       const cur = guard.get(runId);
-      if (stopped() || cur.status !== 'active' || clearsSteps(cur)) return { state: 'queued', step };
+      if (stopped() || cur.status !== 'active' || guard.alone(cur)) return { state: 'queued', step };
       throw error;
     }
     return stepQueue(runId, step, async () => {
       const run = guard.get(runId);
-      if (stopped() || run.status !== 'active' || clearsSteps(run)) return { state: 'queued', step };
+      if (stopped() || run.status !== 'active' || guard.alone(run)) return { state: 'queued', step };
       const awake = awakeOf(runId, step, run);
       if (awake) {
         if (!awake.formal) {
@@ -421,7 +422,7 @@ export function steps(options: RunOptions, parts: RunParts, cleanup: (session: s
       let id: string | undefined;
       let dispatch: Issued | undefined;
       let model = modelOf(run, step);
-      const abandoned = () => stopped() || guard.get(runId).status !== 'active' || clearsSteps(guard.get(runId));
+      const abandoned = () => stopped() || guard.get(runId).status !== 'active' || guard.alone(guard.get(runId));
       const cleanup = async () => {
         if (id) {
           if (issued.has(id)) await close(id);
@@ -484,7 +485,7 @@ export function steps(options: RunOptions, parts: RunParts, cleanup: (session: s
         await cleanup();
         if (signal?.aborted) throw error;
         const cur = guard.get(runId);
-        if (stopped() || cur.status !== 'active' || clearsSteps(cur)) return { state: 'queued', step };
+        if (stopped() || cur.status !== 'active' || guard.alone(cur)) return { state: 'queued', step };
         options.memberFailed?.({ wi: runId, step, ...(id && { session: id }), ...(model && { model }), reason: errorText(error) });
         throw error;
       }
@@ -492,5 +493,5 @@ export function steps(options: RunOptions, parts: RunParts, cleanup: (session: s
   }
   const undelivered = (session: string) => issued.get(session)?.stopBrief !== undefined;
   const dispatched = (session: string) => issued.has(session) && !stopping.has(session) && (guard.view(session)?.round ?? 0) > 0;
-  return { undelivered, dispatched, step, stop, ended, close, release, acquireSlot, takeBrief, wake, withSteps, notSkipped };
+  return { undelivered, dispatched, step, stop, ended, close, release, acquireSlot, takeBrief, wake, withSteps, notSkipped, runAction };
 }

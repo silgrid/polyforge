@@ -165,6 +165,5 @@ export function scripts(
     stopJob(job, 'station_restart');
     await job.gone.promise;
   }
-  guard.onScript({ settle, leave });
-  return { start, stop };
+  return { start, stop, settle, leave };
 }

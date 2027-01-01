@@ -13,14 +13,16 @@ export type LaneFieldRule = { in?: string[]; pass?: string[] };
 
 export type LaneActionMeta = {
   label: string;
+  alone?: boolean;
+  brief?: boolean;
   briefNote?: string;
   humanOption?: string;
 };
 
 export const TICKET_ACTIONS = {
-  sync: { label: '同步', briefNote: '冲突时开会话' },
-  publish: { label: '发布' },
-  merge: { label: '合入', humanOption: '人工合并' },
+  sync: { label: '同步', alone: true, brief: true, briefNote: '冲突时开会话' },
+  publish: { label: '发布', alone: true },
+  merge: { label: '合入', alone: true, humanOption: '人工合并' },
 } as const satisfies Record<string, LaneActionMeta>;
 
 export type LaneTool = keyof typeof TICKET_ACTIONS;
@@ -29,7 +31,7 @@ export const LANE_VERDICTS = ['merge', 'fixup', 'redo'] as const;
 
 export type CoreLaneStep = {
   id: string;
-  run: 'session' | `tool:${LaneTool | 'script'}` | `scripts/${string}`;
+  run: 'session' | `tool:${string}` | `scripts/${string}`;
   brief?: string;
   back?: string[];
   budget?: string;
@@ -46,7 +48,16 @@ export type TicketLaneStepFields = {
 
 export type LaneStep = CoreLaneStep & TicketLaneStepFields;
 
-export const stepUsesSession = ({ run, brief }: { run: string; brief?: string }) => run === 'session' || (run === 'tool:sync' && !!brief);
+export const actionOf = ({ run }: { run: string }) => run.startsWith('tool:') ? run.slice('tool:'.length) : undefined;
+
+export const stepUsesSession = (
+  { run, brief }: { run: string; brief?: string },
+  actions: Readonly<Record<string, LaneActionMeta>> = TICKET_ACTIONS,
+) => {
+  if (run === 'session') return true;
+  const name = actionOf({ run });
+  return Boolean(name && brief && actions[name]?.brief);
+};
 
 export const scriptOf = ({ run, script }: { run: string; script?: string }) => run === 'tool:script' ? script : run.startsWith('scripts/') ? run : undefined;
 

@@ -1,7 +1,9 @@
+import type { LaneActionMeta } from '@polyforge/contract';
 import {
-  clearsSteps, movesRun, project, returnedToDraft, runOpen, scriptEnd, type Change, type DecisionComment, type Expect,
+  budget, movesRun, project, returnedToDraft, runOpen, type Change, type DecisionComment, type Expect,
   type FrozenSettings, type LaneSnapshot, type LedgerEntry, type Run, type ToolDone,
 } from '../model/run.ts';
+import { ActionRegistry, type Action, type ActionMap } from './actions.ts';
 import { type GuardBus, Slots } from './slots.ts';
 import { Store } from './store.ts';
 import {
@@ -43,24 +45,12 @@ export interface GuardParts<T extends Turnstile, C extends Copy> {
   landing(tell: Tell): T;
   copy(runId: string, tell: Tell): C | undefined;
   apart(run: Run, other: Run): string | undefined;
+  actions?: ActionMap;
   leaves?(run: Run, change: LedgerEntry['change']): boolean;
   unreachable(error: unknown): boolean;
   broken?(runId: string, error: unknown): void;
   history?(session: string): readonly unknown[];
   log?(line: string): void;
-}
-
-function budget(run: Run, fallback: number) {
-  const text = run.lane.header.steps.find(s => s.id === run.step)?.budget;
-  if (text === undefined) return fallback;
-  const units: Record<string, number> = { h: 3600000, m: 60000, s: 1000, ms: 1 };
-  let ms = 0;
-  const rest = text.replace(/(\d+(?:\.\d+)?)(ms|h|m|s)/g, (_, n, unit) => {
-    ms += Number(n) * units[unit];
-    return '';
-  });
-  if (rest || !ms) throw new Error('Invalid step budget');
-  return ms;
 }
 
 export class Guard<T extends Turnstile = Turnstile, C extends Copy = Copy> {
@@ -79,11 +69,13 @@ export class Guard<T extends Turnstile = Turnstile, C extends Copy = Copy> {
   readonly #heldFrom = new Map<string, number>();
   readonly #sync = new Map<string, NodeJS.Timeout>();
   readonly #copies = new Map<string, C | undefined>();
+  readonly #actions: ActionRegistry;
 
   constructor(options: GuardOptions, parts: GuardParts<T, C>) {
     this.#options = options;
     this.#parts = parts;
     this.slots = options.slots;
+    this.#actions = new ActionRegistry(parts.actions);
     this.#store = new Store(options.root, parts.dir, parts.reopen);
     this.#members = new MemberStore(options.root, (point, runId) => {
       this.#index = undefined;
@@ -135,7 +127,7 @@ export class Guard<T extends Turnstile = Turnstile, C extends Copy = Copy> {
   }
 
   #landed(runId: string) {
-    return this.#members.ensure(runId, this.get(runId).lane.header);
+    return this.#members.ensure(runId, this.get(runId).lane.header, this.actionMeta());
   }
 
   #writeMembers(runId: string, members: Members) {
@@ -184,9 +176,9 @@ export class Guard<T extends Turnstile = Turnstile, C extends Copy = Copy> {
   }): Promise<Woken> {
     return this.#turn(runId, () => {
       const run = this.get(runId);
-      if (!memberSteps(run.lane.header).includes(step)) throw new Error(`Unknown member step: ${step}`);
+      if (!memberSteps(run.lane.header, this.actionMeta()).includes(step)) throw new Error(`Unknown member step: ${step}`);
       const live = entry.live ?? true;
-      if (live && (run.status !== 'active' || clearsSteps(run))) throw new Error('Cannot wake a member while the run is not running');
+      if (live && (run.status !== 'active' || this.alone(run))) throw new Error('Cannot wake a member while the run is not running');
       const members = this.#landed(runId);
       const woken: Woken = {
         session: entry.session, seq: entry.seq ?? run.seq, at: entry.at ?? new Date().toISOString(),
@@ -249,8 +241,15 @@ export class Guard<T extends Turnstile = Turnstile, C extends Copy = Copy> {
   #expire?: (session: string) => Promise<unknown> | void;
   onExpire(expire: (session: string) => Promise<unknown> | void) { this.#expire = expire; }
 
-  #script?: { settle(run: Run): Promise<ToolDone | undefined>; leave(runId: string): Promise<void> };
-  onScript(script: { settle(run: Run): Promise<ToolDone | undefined>; leave(runId: string): Promise<void> }) { this.#script = script; }
+  registerAction(name: string, action: Action) { this.#actions.set(name, action); }
+  action(name: string): Action | undefined { return this.#actions.get(name); }
+  actions(): ActionMap { return this.#actions.all(); }
+  actionMeta(): Readonly<Record<string, LaneActionMeta>> { return this.#actions.meta(); }
+  alone(run: Run): boolean { return this.#actions.alone(run); }
+  holdsHost(run: Run): boolean { return this.#actions.holdsHost(run); }
+  canStop(tool: string): boolean { return this.#actions.canStop(tool); }
+  wakesOnTool(tool: string): boolean { return this.#actions.wakes(tool); }
+  stopTools(runId: string): Promise<void> { return this.#actions.stop(runId); }
 
   restartDispatch(runId: string, session: string, round: number) {
     const chain = this.#dispatches.get(runId);
@@ -377,7 +376,7 @@ export class Guard<T extends Turnstile = Turnstile, C extends Copy = Copy> {
   async #commit(runId: string, change: LedgerEntry['change'], precondition?: () => void): Promise<Run> {
     const prev = this.#runs.get(runId);
     const entry = { seq: (prev?.seq ?? 0) + 1, at: new Date().toISOString(), change };
-    const run = project(runId, prev, entry);
+    const run = project(runId, prev, entry, this.actionMeta());
     const timeout = run.session ? budget(run, this.#options.stepTimeoutMs) : 0;
     if (run.status === 'active' && prev?.status !== 'active') {
       for (const other of this.#runs.values()) {
@@ -396,11 +395,11 @@ export class Guard<T extends Turnstile = Turnstile, C extends Copy = Copy> {
     if (next) this.#dispatches.set(runId, next);
     else this.#dispatches.delete(runId);
     point('afterAppend');
-    if (change.kind === 'run.opened') this.#members.ensure(runId, run.lane.header);
+    if (change.kind === 'run.opened') this.#members.ensure(runId, run.lane.header, this.actionMeta());
     this.#runs.set(runId, run);
     this.#index = undefined;
     this.#changed(structuredClone(run));
-    if (leaving || (change.kind === 'tool.started' && clearsSteps(run))) await this.#stopMembers(runId);
+    if (leaving || (change.kind === 'tool.started' && this.alone(run))) await this.#stopMembers(runId);
     this.#store.snapshot(run);
     point('afterSnapshot');
     if (movesRun(change)) {
@@ -409,10 +408,10 @@ export class Guard<T extends Turnstile = Turnstile, C extends Copy = Copy> {
       if (run.session && !this.#closed) this.#watch(run, timeout);
     }
     const kind = change.kind === 'decision' ? 'run.decided' : change.kind;
-    const script = scriptEnd(change);
+    const doneAction = change.kind === 'tool.done' ? this.#actions.get(change.tool) : undefined;
     this.#emit(runId, kind, { wi: runId, seq: run.seq, status: run.status, step: run.step, round: run.round,
       ...('cause' in change && { cause: change.cause }),
-      ...(script && { tool: 'script', result: script.status, ...(!('cause' in change) && { reason: script.text.split('\n', 1)[0]!.slice(0, 200) }) }) });
+      ...(doneAction?.background && change.kind === 'tool.done' && { tool: change.tool, ...doneAction.eventData?.(change) }) });
     point('afterEvent');
     if (change.kind === 'step.started') this.#clearWoken(runId, [change.step]);
     else if (change.kind === 'run.resumed' && change.settings !== undefined) this.#clearWoken(runId);
@@ -506,7 +505,7 @@ export class Guard<T extends Turnstile = Turnstile, C extends Copy = Copy> {
         const last = this.ledger(runId).findLast(e => e.change.kind === 'step.started')?.change;
         if (last?.kind === 'step.started') await this.#expire(last.session);
       }
-      await this.#script?.leave(runId);
+      await this.#actions.leave(runId);
       await this.#stopMembers(runId);
       await this.landing.leave(runId);
       quarantine();
@@ -534,7 +533,7 @@ export class Guard<T extends Turnstile = Turnstile, C extends Copy = Copy> {
         await this.#options.stop(runId, session, 'host_closing');
         await this.copy(runId)?.publish(this.get(runId), session, true);
       }
-      await this.#script?.leave(runId);
+      await this.#actions.leave(runId);
       for (const woken of Object.values(this.#members.read(runId).woken)) {
         if (woken.live) await this.#options.stop(runId, woken.session);
       }
@@ -560,7 +559,7 @@ export class Guard<T extends Turnstile = Turnstile, C extends Copy = Copy> {
     let run: Run | undefined;
     for (const entry of this.ledger(runId)) {
       const prev = run;
-      run = project(runId, prev, entry);
+      run = project(runId, prev, entry, this.actionMeta());
       const next = this.#nextDispatch(run, prev, entry.change);
       if (next) this.#dispatches.set(runId, next);
       else this.#dispatches.delete(runId);
@@ -584,7 +583,8 @@ export class Guard<T extends Turnstile = Turnstile, C extends Copy = Copy> {
       this.#options.crashpoint?.('afterStop', runId, 'step.ended');
       run = await this.#commit(runId, { kind: 'step.ended', session: run.session, cause: 'station_restart' });
     } else if (run.tool) {
-      run = await this.#commit(runId, (run.tool === 'script' && await this.#script?.settle(run)) || { kind: 'tool.done', tool: run.tool, cause: 'station_restart' });
+      const settled = await this.#actions.get(run.tool)?.settle?.(run);
+      run = await this.#commit(runId, settled ?? { kind: 'tool.done', tool: run.tool, cause: 'station_restart' });
     } else if (takeover && run.status === 'needs_owner') {
       const settings = pending?.seq === run.seq ? pending.settings : undefined;
       run = await this.#commit(runId, { kind: 'run.resumed', ...(settings && { settings }) });
@@ -594,7 +594,7 @@ export class Guard<T extends Turnstile = Turnstile, C extends Copy = Copy> {
   }
 
   async #recoverMembers(runId: string, run: Run, ledger: LedgerEntry[]) {
-    const members = this.#members.ensure(runId, run.lane.header);
+    const members = this.#members.ensure(runId, run.lane.header, this.actionMeta());
     const { changed, interrupted } = recoverWoken(ledger, members, session => this.#messages(session), run.status === 'active');
     if (changed) this.#writeMembers(runId, members);
     for (const member of interrupted) {
