@@ -188,7 +188,6 @@ When you promised the owner to come back to it, how the session learns it is due
 以前就停在「等你确认」的票，绑了车道的，用户说可以跑就直接提交；没绑车道的，先审一次；
 绑了车道但正文没有 `## 分析` 的，补上这一节，也先审一次。
 工作流是 `session` 的不补分析、不审、不改绑，用户说开始就 `pf submit <票> --session`。
-版本票不审，用 `pf file release confirm <票>`。
 取消要先得到用户同意，再用 `pf cancel <票>`。
 
 ### Deepening check

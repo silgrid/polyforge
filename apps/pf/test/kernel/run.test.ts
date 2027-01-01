@@ -147,7 +147,7 @@ test('a missing or unknown sub-command is told what there is', async () => {
     assert.notEqual(r.code, 0, args.join(' '));
     assert.match(r.stderr, /flag provided but not defined: -after-cutoff/);
   }
-  for (const topic of [[], ['file'], ['run']]) {
+  for (const topic of [[], ['file'], ['file', '--full'], ['run']]) {
     const r = await runPf(['help', ...topic], {});
     assert.equal(r.code, 0, r.stderr);
     assert.equal(r.stdout.includes(removed), false, topic.join(' '));

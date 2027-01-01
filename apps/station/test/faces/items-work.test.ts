@@ -350,7 +350,7 @@ test('cards carry submitted rows with their marker, dedupe ids and read submitte
   ]);
 });
 
-test('cards derive host statuses, list background tasks and skip version and old runs; work rows agree with cards', async t => {
+test('cards derive host statuses, list background tasks and skip finished and elsewhere runs; work rows agree with cards', async t => {
   const p = 'polyforge';
   const run = (id: string, over: Record<string, unknown>) => ({ wi: id, project: p, slug: `polyforge#${id.length}`, status: 'active' as const,
     awaiting: 'session' as const, returnedToDraft: false, claimed: true, ownerPaused: false, ...over });

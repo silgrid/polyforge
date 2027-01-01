@@ -23,8 +23,7 @@ export const queueSections = [
   { value: 'draft', label: '草稿', statuses: ['draft'] },
 ] as const satisfies readonly { value: string; label: string; statuses: readonly CardStatusValue[] }[];
 export const workItemDisplayStatuses = [
-  ...cardStatuses.filter(row => row.value !== 'draft').map(row => ({ value: row.value, label: row.label })),
-  { value: 'draft', label: '草稿' },
+  ...cardStatuses.map(({ value, label }) => ({ value, label })),
   { value: 'done', label: '已完成' }, { value: 'canceled', label: '已取消' }, { value: 'failed', label: '失败' },
 ] as const satisfies readonly { value: WorkItemDisplayStatus; label: string }[];
 export const displayStatusReads: Readonly<Record<WorkItemDisplayStatus, readonly string[]>> = {
@@ -127,7 +126,7 @@ export function deriveCardStatus(facts: CardStatusFacts): CardState | undefined 
   return undefined;
 }
 export function deriveWorkItemState(facts: CardStatusFacts): { status: WorkItemDisplayStatus; reason?: string } {
-  const card = deriveCardStatus(facts) ?? (facts.ready && readyState(facts.ready));
+  const card = deriveCardStatus(facts);
   if (card) {
     const reason = card.reason ?? (card.status === 'queued' ? facts.submitted?.waiting ? '等空位' : '正在开跑' : undefined);
     return { status: card.status, ...(reason ? { reason } : {}) };
