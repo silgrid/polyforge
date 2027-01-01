@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { canonicalAgentAddress } from '@polyforge/contract';
 import { TokenRegistry } from '@polyforge/identity';
 import { Guard, Slots, memberIndex, type LaneSnapshot, type LedgerEntry, type Members, type Run } from '../../src/guard/index.ts';
-import { mintStepToken } from '../../src/station/connect.ts';
+import { butlerPass, mintStepToken, stepDispatch } from '../../src/station/connect.ts';
 import { directoryExecution, directoryMembers, memberMailboxPort } from '../../src/station/members.ts';
 import { cleanupEndedTicket } from '../../src/station/progress.ts';
 import { ticketAddressBook } from '../../src/addressbook.ts';
@@ -155,4 +155,56 @@ test('mintStepToken always issues a step credential with ledger round zero', () 
   const claims = tokens.resolve(`Bearer ${token}`);
   assert.equal(claims?.step, 'alpha');
   assert.equal(claims?.round, 0);
+});
+
+test('stepDispatch and butlerPass build matching env, bind session, and revoke cleanly', t => {
+  const root = mkdtempSync(join(tmpdir(), 'dispatch-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const tokens = new TokenRegistry();
+  const dispatch = stepDispatch(
+    tokens,
+    () => ({
+      cfg: {
+        socketPath: '/tmp/pf.sock',
+        harnessRoot: '/h',
+        dataDir: '/d',
+        operatorAgentDir: '/op',
+        operatorAgentDirExplicit: true,
+        supervision: { toolWindowMs: 45_000 },
+      },
+      core: { commandPath: '/usr/bin/pf' },
+      live: { getAgentLanguage: () => 'zh' },
+    }) as never,
+    { PATH: '/bin', POLYFORGE_CONFIG_DIR: '/cfg' },
+    { cell: '@runs', daemonID: 'd-1', workspaces: () => ['/ws'], run: () => ({ seq: 7, project: 'runs' }) },
+  );
+  const issued = dispatch('run_1', 'write');
+  assert.equal(issued.language, 'zh');
+  assert.equal(issued.stationPath, '/bin');
+  assert.equal(issued.commandPath, '/usr/bin/pf');
+  assert.deepEqual(issued.stepAgent, { harnessRoot: '/h', operatorAgentDir: '/op', operatorAgentDirExplicit: true });
+  assert.equal(issued.env.PF_DAEMON_ID, 'd-1');
+  assert.equal(issued.env.PF_DAEMON_SOCKET, '/tmp/pf.sock');
+  assert.equal(issued.env.PF_STATION_WORKSPACES, '["/ws"]');
+  assert.equal(issued.env.POLYFORGE_CONFIG_DIR, '/cfg');
+  assert.equal(issued.env.PF_TOOL_WINDOW_MS, '45000');
+  issued.bind('s-1');
+  const stepClaims = tokens.resolve(`Bearer ${issued.env.PF_STEP_TOKEN}`);
+  assert.equal(stepClaims?.wi, 'run_1');
+  assert.equal(stepClaims?.step, 'write');
+  assert.equal(stepClaims?.session, 's-1');
+  assert.equal(stepClaims?.spawnN, 7);
+  issued.revoke();
+  assert.equal(tokens.resolve(`Bearer ${issued.env.PF_STEP_TOKEN}`), null);
+
+  const pass = butlerPass(tokens, '@runs', 'runs', '/tmp/pf.sock')('run_1', 2);
+  assert.equal(pass.env.PF_DAEMON_SOCKET, '/tmp/pf.sock');
+  pass.bind('b-1');
+  const butlerClaims = tokens.resolve(`Bearer ${pass.env.PF_BUTLER_TOKEN}`);
+  assert.equal(butlerClaims?.kind, 'butler');
+  assert.equal(butlerClaims?.wi, 'run_1');
+  assert.equal(butlerClaims?.session, 'b-1');
+  assert.equal(butlerClaims?.spawnN, 2);
+  pass.revoke();
+  assert.equal(tokens.resolve(`Bearer ${pass.env.PF_BUTLER_TOKEN}`), null);
 });
