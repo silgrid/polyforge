@@ -137,8 +137,8 @@ verdict: redo
   `pf msg send --to owner` 只提问，不替代停票；停票等答复用 decide 的 `--park --question` 一步完成。引用放行原话用 `--per-owner <消息号>`。
 - 同步、发布、合入、收尾用 `pf run sync|publish|merge|wrap`，不是让步骤手工代做。
   工具步骤启动前会停掉醒着的步骤，先等在回复的步骤回完；需要时用 `pf run stop`
-  全部停掉，但只停这一刻，之后的来信仍会叫醒步骤，要停住就停票；集成或发版可查
-  `landings`、`known-red`、`release-object`。
+  全部停掉，但只停这一刻，之后的来信仍会叫醒步骤，要停住就停票；可查
+  `landings`、`known-red`。
 
 ## develop 示例：一张票从实现到收尾
 
@@ -347,7 +347,7 @@ empty: [{collect: {handoff: {count: 0}}}, write]
 
 ## 试跑：假走四条路，看东西对不对得上
 
-试跑按 `trial.yaml` 把流程假走一遍，几秒出结果，不起会话、不用模型、不碰真仓库。
+试跑按 `trial.yaml` 把流程假走一遍，几秒出结果，不起会话、不用模型、不碰真仓库；不依赖工单且试跑数据没用到 `code` 的工作流试跑也不建临时 Git 仓库。
 
 一行一条路，从左到右就是走的顺序，照正文真正会走的顺序写：
 
@@ -366,7 +366,7 @@ empty: [{collect: {handoff: {count: 0}}}, write]
 
 | 写法 | 意思 |
 |---|---|
-| `code: true` | 这一步改了代码 |
+| `code: true` | 这一步改了代码（仅工单工作流） |
 | `handoff: {verdict: redo}` | 交接里的字段换成这个值 |
 | `red: [plan-light]` | 这几项证据没通过 |
 | `missing: ['file:artifacts/a.md']` | 这几项没交，只能写这一步 `owes` 里有的 |
@@ -376,7 +376,7 @@ empty: [{collect: {handoff: {count: 0}}}, write]
 `{sync: {code: false}}` 是什么都没带进来。`tool:publish` 和 `tool:merge` 只能写 `status: fail`。
 走到头就是完成。这条路本来就该停下来问人或失败的，最后写 `ask` 或 `fail`。
 
-**试跑没有查**：说明文字、同步冲突、排队、发布和 PR 检查会不会过、收尾登记、项目里跳过的步骤、人工合并、权限、时限。
+**试跑没有查**：工单试跑不查说明文字、同步冲突、排队、发布和 PR 检查会不会过、收尾登记、项目里跳过的步骤、人工合并、权限、时限；非工单试跑不查说明文字、排队、项目里跳过的步骤、权限、时限。
 
 ## 启动智能体：谁来跑它（`AGENT.md`）
 

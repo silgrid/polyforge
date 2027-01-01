@@ -2,10 +2,11 @@ import { lstat, mkdir, readlink, rename, rm, stat, symlink, unlink } from 'node:
 import { randomUUID } from 'node:crypto';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { isWithin } from './pi-extensions/common.ts';
+import { retiredSkillIds } from './retired-skills.ts';
 
 export const bundledSkills = [
-  'skills/polyforge', 'skills/output-format', 'skills/lane-authoring', 'skills/ticket-talk',
-  'skills/polyforge-feedback', 'skills/project-onboarding', 'skills/agent-authoring', 'skills/skill-authoring',
+  'skills/polyforge', 'skills/lane-authoring', 'skills/ticket-talk',
+  'skills/agent-authoring', 'skills/skill-authoring',
   'skills/automation-authoring',
 ];
 
@@ -108,6 +109,13 @@ export async function linkSessionSkills({ skill, home, state, changed = [], cust
         continue;
       }
       for (const target of targets) results.push({ target, ...await linkOne(source, target, ours) });
+    }
+    for (const name of retiredSkillIds) {
+      const place = `skills/${name}`;
+      const changedAt = state && resolve(state, 'skills', name);
+      const keepState = custom.includes(name);
+      const ours = (link: string) => bundleLink(station, place, link) || (!keepState && link === changedAt);
+      for (const target of skillTargets(home, name)) await unlinkOurs(target, ours);
     }
   }
   if (state) {

@@ -3,7 +3,7 @@ import {
   runs, serve, type CommandInput, type DecideInput, type Evidence as EngineEvidence,
   type Handoff as EngineHandoff, type HandoffInput, type RunParts, type RunPrincipal, type StepInput,
 } from '@polyforge/workflow/host';
-import { auditEnabled, frozenLane, heads, headsOf, rowVersion, stampOf, type Heads } from './snapshot.ts';
+import { auditEnabled, frozenLane, heads, headsOf, presentRepos, rowVersion, stampOf, type Heads } from './snapshot.ts';
 export { auditEnabled, heads, type Heads, type Repo, type Snapshot } from './snapshot.ts';
 import { stepServices, activeStep, type StepServices } from './step.ts';
 import { projectTools, type ProjectServices } from './project.ts';
@@ -52,7 +52,6 @@ export type ToolInputs = {
   '/run/wrap': Ticket;
   '/run/known-red': { project: string; action?: 'list' | 'open' | 'close'; data?: Record<string, unknown> };
   '/run/landings': { project: string; from?: string; to?: string };
-  '/run/release-object': { project: string };
   '/step/plan': { tier?: 'fast' | 'light' | 'full'; repo?: string; checkCarries?: boolean };
   '/step/run': CommandInput;
   '/step/handoff': HandoffInput;
@@ -75,6 +74,7 @@ function ticketParts(options: ToolOptions): RunParts {
     stamp: stampOf, rowVersion, show: async run => ({ heads: await heads(run) }),
     checkFields: ticketCheckFields, checkOwe: ticketCheckOwe, judge: ticketJudge,
     stale: staleHeads, owed: ticketOwes(options), where: repoLabel,
+    present: run => ({ ...run, lane: { ...run.lane, repos: presentRepos(run.lane) } }),
     label: run => {
       const { slug } = frozenLane(run.lane);
       return typeof slug === 'string' ? slug : undefined;

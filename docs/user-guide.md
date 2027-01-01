@@ -407,11 +407,11 @@ session opened with it.
 
 ## Skills: the 「技能」 page
 
-A skill tells the AI how to do one kind of work, such as talking a ticket through or writing a reply.
-Claude Code, Pi, Codex and Antigravity share the nine that come with the host as well as any you create yourself.
+A skill tells the AI how to do one kind of work, such as talking a ticket through or authoring a workflow.
+Claude Code, Pi, Codex and Antigravity share the six that come with the host as well as any you create yourself.
 「技能」, under 「能力」 in the sidebar, shows them all.
 
-- **Change or create one.** 聊票, 回复格式, 写工作流, 写智能体, 写技能, 写自动化 and 接入项目 have 「编辑」, and 「新建技能」 creates a skill of
+- **Change or create one.** 聊票, 写工作流, 写智能体, 写技能 and 写自动化 have 「编辑」, and 「新建技能」 creates a skill of
   your own with a display name, a fixed call name (lowercase letters, digits and hyphens), 「什么时候用」 and the body. As with
   an agent, you talk to the AI on the left and see the text on the right, or write there yourself; on a phone they are two tabs.
   Nothing counts until you press 「保存」. What you leave is under 「未保存」 at the top of the page. The conversation can go on
@@ -419,7 +419,7 @@ Claude Code, Pi, Codex and Antigravity share the nine that come with the host as
   it while leaving any link you replaced alone).
 - **What stays.** On a built-in skill, the name and 「什么时候用」 always follow the official ones: the AI finds the skill by them.
   On a skill of your own, only the call name stays fixed after the first save; name and 「什么时候用」 follow its versions.
-  用 Polyforge and 反馈问题 are marked 「只读」, and say why.
+  用 Polyforge is marked 「只读」, and says why.
 - **Versions.** Pressing 「保存」 chooses 「覆盖」 (replaces the local version you began editing) or 「新版本」 (adds a version
   such as 「本地 20261231.1」; only 「新版本」 is offered while using the official text, and creating a new skill saves directly).
   「查看内容」 shows a version, 「和官方对照」 (or 「与当前对比」 on your own) what changed, and 「用这个版本」 goes back to it
@@ -432,7 +432,7 @@ Claude Code, Pi, Codex and Antigravity share the nine that come with the host as
   page names which Harness uses it. Move it away and restart the host to use the one from this page. Creating a new skill
   refuses a call name already taken by a built-in skill, another custom skill or any entry in those three directories.
 - **Share and install on AIHub.** Follows the same 「本机」 / 「AIHub 公开」 rules as [agents](#agents-sessions-with-a-fixed-brief).
-  Publishing a skill uploads its name, 「什么时候用」 and body (the two read-only skills, 用 Polyforge and 反馈问题, cannot be
+  Publishing a skill uploads its name, 「什么时候用」 and body (the read-only skill, 用 Polyforge, cannot be
   published). When installing a skill whose call name is already taken on this host, the rename dialog asks for a new call name
   (lowercase letters, digits and hyphens) while keeping its display name, and notes that when two skills share the same
   「什么时候用」, the AI may pick either one.

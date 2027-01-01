@@ -110,10 +110,10 @@ test('a run is read where its owner keeps it, not under the root', async t => {
   await e.die();
 });
 
-test('a run resolves command cwd and display label only through caller hooks', async t => {
+test('a run resolves command cwd and display label through caller hooks', async t => {
   const on = stage(t);
   const e = engine(on, {
-    place: (run, input) => {
+    place: (_run, input) => {
       if (!input.repo) return undefined;
       if (input.repo !== 'docs') throw new Error(`Unknown target: ${input.repo}`);
       return join(on.dir, 'docs');

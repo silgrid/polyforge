@@ -158,7 +158,8 @@ export function steps(options: RunOptions, parts: RunParts, cmds: Pick<Commands,
     return guard.get(runId);
   }
   function sameRound(runId: string, step: string) {
-    const spec = laneHeader(guard.get(runId).lane).steps.find(({ id }) => id === step), strict = spec && scriptOf(spec);
+    const spec = laneHeader(guard.get(runId).lane).steps.find(({ id }) => id === step);
+    const strict = spec && scriptOf(spec);
     const turn = () => `${stopEpoch.get(runId)}@${guard.ledger(runId).findLast(({ change }) => movesRun(change) && (strict || !('tool' in change) || change.tool === 'script'))?.seq}`;
     const before = turn();
     return () => { if (turn() !== before) throw new PfError(ERROR_CODES.ErrDaemonConflict, '已经不是这一轮了'); };
@@ -329,7 +330,8 @@ export function steps(options: RunOptions, parts: RunParts, cmds: Pick<Commands,
     still();
     if (run.awaiting !== 'butler') throw busy(run);
     notSkipped(run, step);
-    const spec = laneHeader(run.lane).steps.find(s => s.id === step), path = spec && scriptOf(spec);
+    const spec = laneHeader(run.lane).steps.find(s => s.id === step);
+    const path = spec && scriptOf(spec);
     if (path) {
       if (explicit) throw new PfError(ERROR_CODES.ErrDaemonBadInput, `${step} 是脚本，不用模型`);
       return script.start(run, step, path, { params: paramsOf(run, step), context }, still, signal);
@@ -353,7 +355,7 @@ export function steps(options: RunOptions, parts: RunParts, cmds: Pick<Commands,
     let startupExit: string | undefined;
     try {
       const round = run.round + 1;
-      dispatch = dispatchOf(runId, step, round);
+      dispatch = dispatchOf(runId, step);
       const profile = profileFor(run, ctx, step, dispatch, prep, round, resumed ? cause => { startupExit = cause; } : undefined);
       const language = resumed ? undefined : dispatch.language;
       const text = await stepText(run, ctx, { round, ruleText: prep.ruleText, context, language, inputs: resolvedInputs });
@@ -437,7 +439,7 @@ export function steps(options: RunOptions, parts: RunParts, cmds: Pick<Commands,
         if (previous) {
           const harness = options.sessionHarness?.(previous) ?? parts.candidate(run, step).harness;
           const prep = parts.prepare(ctx.spec.access, harness, run);
-          const d = dispatchOf(runId, step, 0);
+          const d = dispatchOf(runId, step);
           const profile = profileFor(run, ctx, step, d, prep, 0);
           try {
             id = (await sessions.resume(p, { id: previous, profile }, signal)).id;
@@ -454,7 +456,7 @@ export function steps(options: RunOptions, parts: RunParts, cmds: Pick<Commands,
           model = modelOf(run, step);
           const candidate = parts.candidate(run, step);
           const prep = parts.prepare(ctx.spec.access, candidate.harness, run);
-          const d = dispatchOf(runId, step, 0);
+          const d = dispatchOf(runId, step);
           const profile = profileFor(run, ctx, step, d, prep, 0);
           text = await stepText(run, ctx, { round: 0, ruleText: prep.ruleText, wakeFrom: from, language: d.language });
           try {

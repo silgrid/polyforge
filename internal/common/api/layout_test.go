@@ -23,7 +23,6 @@ var layoutChecked = []any{
 	Alert{}, AlertsList{}, AlertOpen{}, AlertClear{}, AlertChange{}, AlertSettings{},
 	RunNote{}, RunNoteTicket{}, RunNotesList{}, RunNoteAdd{}, RunNoteMark{},
 	Followup{}, FollowupSource{}, FollowupAdd{}, FollowupAddResult{}, FollowupsList{}, FollowupClaim{}, FollowupDismiss{},
-	KnownRedWaive{},
 	RunSummaryWrite{}, RunSummaryRecord{},
 	ForceEndSessionRequest{}, HolderOffline{},
 	Message{}, MessageImage{}, SendMessage{}, SendMessageImage{}, MachineInbox{},

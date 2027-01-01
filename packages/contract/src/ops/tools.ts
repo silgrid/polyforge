@@ -16,7 +16,6 @@ export const toolOps: readonly Operation[] = [
   op('socket', 'POST /run/wrap', run),
   op('socket', 'POST /run/landings', run),
   op('socket', 'POST /run/known-red', run),
-  op('socket', 'POST /run/release-object', run),
   op('socket', 'POST /step/plan', step),
   op('socket', 'POST /step/run', step),
   op('socket', 'POST /step/handoff', step),

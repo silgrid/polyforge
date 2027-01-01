@@ -238,7 +238,10 @@ export function runButler(options: ButlerOptions, parts: ButlerParts) {
   }
   let stuckAt: string | undefined;
   async function checkStuck() {
-    if (paused() || guard.pendingPause(runId) || parts.waits?.(runId)) { stuckAt = undefined; return; }
+    if (paused() || guard.pendingPause(runId) || parts.waits?.(runId)) {
+      stuckAt = undefined;
+      return;
+    }
     const run = current();
     if (stopped || !queue.idle || run?.status !== 'active' || run.awaiting !== 'butler' ||
         Object.values(guard.members(runId).woken).some(woken => woken.live)) return;

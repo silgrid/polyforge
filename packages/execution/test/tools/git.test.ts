@@ -13,7 +13,7 @@ function forge() {
     async inspect() { return { published, merged, head: published }; },
     async publish({ head, title }) { published = head; titles.push(title); return 'pr'; },
     async merge({ head }) { merges++; merged = head; return { commit: head }; },
-    async record() {}, async clean() {}, async mark() {},
+    async record() {}, async clean() {},
   };
   return { service, merges: () => merges, titles };
 }
@@ -61,7 +61,8 @@ test('append-only merges both suffixes, regen is returned to the step shell', as
 });
 
 test('publish is fast forward only, merge uses the supplied SHA and retry never lands twice', async t => {
-  const f = forge(), w = world(t, header, { forge: f.service });
+  const patches: Record<string, unknown>[] = [];
+  const f = forge(), w = world(t, header, { forge: f.service, attrs: async (_, patch) => { patches.push(patch); } });
   const { tools, repo, remote, owner, wi } = w;
   await w.start();
   save(repo, 'new', 'a'); const head = commit(repo);
@@ -79,6 +80,13 @@ test('publish is fast forward only, merge uses the supplied SHA and retry never 
   proven(w, { r: current });
   for (let i = 0; i < 2; i++) assert.equal((await tools.call(owner, '/run/merge', { wi, heads: { r: current } })).status, 'merged');
   assert.equal(f.merges(), 1);
+  save(w.dir, 'artifacts/wrap.md', 'landed');
+  await tools.call(owner, '/run/wrap', { wi });
+  assert.deepEqual(patches[0]?.integration, {
+    state: 'landed',
+    repos: [{ repo: 'r', head: current, light_verified_head: current, merge_commit: current }],
+    merge_commits: { r: [{ sha: current, merge: true }] },
+  });
   git(repo, 'switch', '--detach', w.base);
   await assert.rejects(tools.call(owner, '/run/publish', { wi }), /fast.forward|branch/);
 });

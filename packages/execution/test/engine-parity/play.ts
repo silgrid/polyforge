@@ -120,6 +120,16 @@ export async function host(on: Stage) {
       async lookupLease(id: string) { note('locks', 'lookup', id); return { key: 'key-looked-up' }; },
     } as never },
   });
+  let dispatchSeq = 0;
+  const dispatches = new Map<string, { round: number }>();
+  const stampDispatch = (env: Readonly<Record<string, string>>) => {
+    const state = dispatches.get(env.PF_STEP_TOKEN);
+    if (!state) throw new Error(`missing dispatch token: ${env.PF_STEP_TOKEN}`);
+    const round = Number(env.PF_ROUND);
+    state.round = round;
+    dispatches.delete(env.PF_STEP_TOKEN);
+    (env as Record<string, string>).PF_STEP_TOKEN = `token-${env.PF_STEP}-${round}`;
+  };
   const options: ToolOptions = { root, hub, guard, mergeRules: '.polyforge/integrate.conf', snapshot: on.lanes.snapshot,
     async claim() {
       note('reports', 'claim');
@@ -130,11 +140,16 @@ export async function host(on: Stage) {
     async pin(_, pin) { note('reports', 'pin', pin); },
     sessions: {
       async start(_, input) {
+        stampDispatch(input.profile.env);
         const id = on.opens(input.harness as 'pi' | 'claude');
         note('sessions', 'start', { id, ...input });
         return { id };
       },
-      async resume(_, input) { note('sessions', 'resume', input); return { id: input.id }; },
+      async resume(_, input) {
+        stampDispatch(input.profile.env);
+        note('sessions', 'resume', input);
+        return { id: input.id };
+      },
       async deliver(_, input) { note('sessions', 'deliver', input); return { accepted: true }; },
       stop(_, input) { note('sessions', 'stop', input); },
       promote(id) { note('sessions', 'promote', id); },
@@ -161,8 +176,17 @@ export async function host(on: Stage) {
       } }) as never,
       async ownerMessage(_, id) { note('letters', 'read', id); return id === 'reply-1' ? { workItem: wi } as never : undefined; },
     },
-    dispatch: (_, step, round) => ({ language: 'zh', env: { PF_STEP_TOKEN: `token-${step}-${round}` },
-      bind(id: string) { note('sessions', 'bind', { step, round, id }); }, revoke() { note('sessions', 'revoke', { step, round }); } }),
+    dispatch(_, step) {
+      const placeholder = `pending-${++dispatchSeq}`;
+      const state = { round: 0 };
+      dispatches.set(placeholder, state);
+      return {
+        language: 'zh',
+        env: { PF_STEP_TOKEN: placeholder },
+        bind(id: string) { note('sessions', 'bind', { step, round: state.round, id }); },
+        revoke() { note('sessions', 'revoke', { step, round: state.round }); },
+      };
+    },
     memberFailed(failure) { seen.publish(`run/${hub}/${wi}`, 'member.failed', failure); },
     workspaceOf: () => join(on.root, 'workspace'),
     async inject(_, step) { return `Where the ${step} step writes.`; },
@@ -185,7 +209,6 @@ export async function host(on: Stage) {
       },
       async record(_, at) { note('forge', 'record', at); },
       async clean({ head }) { note('forge', 'clean', head); },
-      async mark(_, sha) { note('forge', 'mark', sha); },
     },
   };
   const tools = runTools(options);

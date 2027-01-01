@@ -78,7 +78,7 @@ test('the Android shell walks through sessions: list, conversation, approve, ans
 
   await navButton(page).click();
   await expect(rail(page)).toBeVisible();
-  for (const name of ['大盘', '工单入口', '记忆', '技能', '智能体', '工作流']) await expect(rail(page).getByRole('button', { name, exact: true })).toBeVisible();
+  for (const name of ['大盘', '工单入口', '记忆', '技能', '智能体', '工作流', '自动化']) await expect(rail(page).getByRole('button', { name, exact: true })).toBeVisible();
   await expect(rail(page).getByRole('link', { name: 'aihub' })).toHaveCount(0);
   await expect(rail(page).getByRole('button', { name: '设置', exact: true })).toBeVisible();
   await expect(rail(page).getByRole('button', { name: '终端', exact: true })).toBeVisible();
@@ -212,7 +212,7 @@ test('the page links show on a phone though 能力 is folded on a computer, wher
   expect((await request.post('/__fixture/reset', { data: { clientState: { abilitiesFolded: true } } })).ok()).toBe(true);
   await signIn(page);
   await navButton(page).click();
-  for (const name of ['大盘', '工单入口', '记忆', '技能', '智能体', '工作流']) await expect(rail(page).getByRole('button', { name, exact: true })).toBeVisible();
+  for (const name of ['大盘', '工单入口', '记忆', '技能', '智能体', '工作流', '自动化']) await expect(rail(page).getByRole('button', { name, exact: true })).toBeVisible();
   await rail(page).getByRole('button', { name: '记忆', exact: true }).click();
   await expect(rail(page)).toBeHidden();
 

@@ -1,6 +1,6 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { appendFileSync, readFileSync } from 'node:fs';
+import { appendFileSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import type { LaneHeader } from '@polyforge/contract';
 import type { Evidence } from '@polyforge/workflow/host';
@@ -374,4 +374,15 @@ test('an owner wrap of a ticket back in draft points at the cancel: no answer re
   await w.guard.apply(w.wi, { kind: 'decision', action: 'park', why: 'replan: new goal', target: 'build' }, w.guard.get(w.wi));
   await assert.rejects(w.tools.ownerWrap(w.wi), { code: 'DAEMON-409', detail: '工单已退回草稿，不能关成完成；不做了就取消它' });
   assert.deepEqual(w.written, []);
+});
+
+test('a missing repository refuses done while show and check still skip cleaned clones', async t => {
+  const w = await claimed(t, [{ evidence: 'plan-light' }]);
+  w.change();
+  await w.round('prove', { label: 'plan-light', argv: FULL, sha: OLD });
+  rmSync(w.repo, { recursive: true, force: true });
+  await assert.rejects(w.close());
+  const shown = await w.tools.call(w.owner, '/run/show', { wi: w.wi }) as { heads: Record<string, unknown> };
+  assert.deepEqual(shown.heads, {});
+  await w.tools.call(w.owner, '/run/check', { wi: w.wi, step: 'prove' });
 });

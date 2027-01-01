@@ -9,7 +9,7 @@ import { sessions, type Adapter } from '../index.ts';
 
 const owner = { kind: 'user' } as const;
 const idle: Adapter = { available: async () => true, start: async () => { throw new Error('no session starts here'); } };
-const all = ['ticket-talk', 'output-format', 'lane-authoring', 'agent-authoring', 'skill-authoring', 'automation-authoring', 'project-onboarding', 'polyforge', 'polyforge-feedback'];
+const all = ['ticket-talk', 'lane-authoring', 'agent-authoring', 'skill-authoring', 'automation-authoring', 'polyforge'];
 const bases = ['.claude/skills', '.pi/agent/skills', '.agents/skills'];
 
 function makeRelease(root: string) {
@@ -248,7 +248,6 @@ test('skill take handles custom and builtin versions, refuses fixed skills, and 
   assert.deepEqual(takenCustom.content, { name: '我的技能', when: longWhen, text: '第一版正文\n' });
 
   await assert.rejects(w.shares.take('polyforge', '20261231.1'), { httpStatus: 409 });
-  await assert.rejects(w.shares.take('polyforge-feedback', '20261231.1'), { httpStatus: 409 });
   await assert.rejects(w.shares.take('ticket-talk', 'official'), { httpStatus: 404 });
   await assert.rejects(w.shares.take('missing', '20261231.1'), { httpStatus: 404 });
 
