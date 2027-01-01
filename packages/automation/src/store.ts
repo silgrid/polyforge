@@ -1,4 +1,5 @@
 import { join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import {
   object as record,
   type AgentTextChange,
@@ -58,6 +59,15 @@ export const automationVersions = createVersions<AutomationText>({
   changes: automationChanges,
 });
 
+export function shouldDisableAfterOnceRun(
+  startedSchedule: AutomationSchedule | undefined,
+  currentSchedule: AutomationSchedule | undefined,
+): boolean {
+  return startedSchedule?.kind === 'once'
+    && currentSchedule !== undefined
+    && isDeepStrictEqual(startedSchedule, currentSchedule);
+}
+
 export function automationInUse(kept: KeptAutomation): AutomationInUse {
   const content = kept.using ? automationVersions.versionText(kept, kept.using) : kept.official!;
   return { ...pickAutomationText(content), ...(kept.using && { version: kept.using }) };
@@ -110,8 +120,8 @@ export function createAutomationStore(state: string) {
         ...(orphan.outputTail !== undefined && { outputTail: orphan.outputTail }),
       });
       const kept = saved[orphan.automationId];
-      const wasOnce = entry.scheduled ? entry.scheduled.kind === 'once' : Boolean(kept && automationInUse(kept).schedule.kind === 'once');
-      if (wasOnce) {
+      const currentSchedule = kept ? automationInUse(kept).schedule : undefined;
+      if (shouldDisableAfterOnceRun(orphan.schedule, currentSchedule)) {
         entry.enabled = false;
         delete entry.nextAt;
         delete entry.scheduled;

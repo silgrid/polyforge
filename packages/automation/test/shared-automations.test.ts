@@ -329,3 +329,151 @@ test('restarting after a crash between saving a new schedule and updating state 
   assert.equal(row.nextAt, Date.UTC(2027, 0, 1, 12, 0, 0));
   assert.equal(row.runs?.length ?? 0, 0);
 });
+
+test('changing a running once automation to repeat or continuous keeps the new schedule active after the old run finishes', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'auto-once-to-other-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const state = join(root, 'state');
+  mkdirSync(state, { recursive: true });
+  let clock = Date.UTC(2027, 0, 1, 10, 0, 0);
+  const service = createAutomations<typeof owner>({
+    state,
+    events: createEventStore(state, { now: () => clock }),
+    now: () => clock,
+    timing: { tickMs: 60_000 },
+  });
+  await service.start({ socket: join(root, 'unused.sock'), configDir: root });
+  t.after(() => service.stop());
+
+  const releaseRepeat = join(root, 'release-repeat.flag');
+  const waitScript = (flag: string) => [
+    "import { existsSync } from 'node:fs';",
+    `const t = setInterval(() => { if (existsSync(${JSON.stringify(flag)})) { clearInterval(t); process.exit(0); } }, 20);`,
+    "process.on('SIGTERM', () => { clearInterval(t); process.exit(0); });",
+  ].join('\n');
+
+  await service.shares.install({
+    content: sampleContent({ schedule: { kind: 'once', at: '2027-01-01 10:00', zone: 'UTC' }, script: waitScript(releaseRepeat) }),
+    origin: originOf({ item: 'once-to-repeat' }),
+  });
+  await service.change(owner, { action: 'enable', id: 'once-to-repeat' });
+  await service.tick(clock);
+  await waitFor(() => service.read().automations.find(a => a.id === 'once-to-repeat')?.running === true);
+
+  await service.change(owner, { action: 'draft', id: 'once-to-repeat' });
+  await service.change(owner, {
+    action: 'draft-change',
+    id: 'once-to-repeat',
+    schedule: { kind: 'repeat', everyMinutes: 5 },
+    script: 'console.log("repeat tick");\n',
+  });
+  await service.change(owner, { action: 'draft-save', id: 'once-to-repeat' });
+  writeFileSync(releaseRepeat, 'go');
+  await waitFor(() => service.read().automations.find(a => a.id === 'once-to-repeat')?.running === false);
+
+  const afterRepeat = service.read().automations.find(a => a.id === 'once-to-repeat')!;
+  assert.equal(afterRepeat.enabled, true);
+  assert.equal(afterRepeat.nextAt, Date.UTC(2027, 0, 1, 10, 5, 0));
+  clock = Date.UTC(2027, 0, 1, 10, 5, 0);
+  await service.tick(clock);
+  await waitFor(() => (service.read().automations.find(a => a.id === 'once-to-repeat')?.runs?.length ?? 0) >= 2);
+  assert.equal(service.read().automations.find(a => a.id === 'once-to-repeat')?.enabled, true);
+
+  const releaseCont = join(root, 'release-cont.flag');
+  const contStarted = join(root, 'cont-started.flag');
+  const contScript = [
+    "import { writeFileSync } from 'node:fs';",
+    `writeFileSync(${JSON.stringify(contStarted)}, '1');`,
+    "const t = setInterval(() => {}, 1000);",
+    "process.on('SIGTERM', () => { clearInterval(t); process.exit(0); });",
+  ].join('\n');
+
+  await service.shares.install({
+    content: sampleContent({ schedule: { kind: 'once', at: '2027-01-01 10:05', zone: 'UTC' }, script: waitScript(releaseCont) }),
+    origin: originOf({ item: 'once-to-cont' }),
+  });
+  await service.change(owner, { action: 'enable', id: 'once-to-cont' });
+  await service.tick(clock);
+  await waitFor(() => service.read().automations.find(a => a.id === 'once-to-cont')?.running === true);
+
+  await service.change(owner, { action: 'draft', id: 'once-to-cont' });
+  await service.change(owner, {
+    action: 'draft-change',
+    id: 'once-to-cont',
+    schedule: { kind: 'continuous' },
+    script: contScript,
+  });
+  await service.change(owner, { action: 'draft-save', id: 'once-to-cont' });
+  await waitFor(() => existsSync(contStarted));
+  const afterCont = service.read().automations.find(a => a.id === 'once-to-cont')!;
+  assert.equal(afterCont.enabled, true);
+  assert.equal(afterCont.running, true);
+});
+
+test('killing a host while a repeat run is in flight after changing to a future once keeps once enabled and runs it on time', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'auto-repeat-to-once-crash-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const state = join(root, 'state');
+  mkdirSync(state, { recursive: true });
+  let clock = Date.UTC(2027, 0, 1, 10, 0, 0);
+
+  const open = () => createAutomations<typeof owner>({
+    state,
+    events: createEventStore(state, { now: () => clock }),
+    now: () => clock,
+    timing: { tickMs: 60_000 },
+  });
+
+  const first = open();
+  await first.start({ socket: join(root, 'unused.sock'), configDir: root });
+  const startedFlag = join(root, 'repeat-started.flag');
+  const longRepeat = [
+    "import { writeFileSync } from 'node:fs';",
+    `writeFileSync(${JSON.stringify(startedFlag)}, '1');`,
+    "setInterval(() => {}, 10_000);",
+  ].join('\n');
+
+  await first.shares.install({
+    content: sampleContent({ schedule: { kind: 'repeat', everyMinutes: 1 }, script: longRepeat }),
+    origin: originOf({ item: 'rep-to-once' }),
+  });
+  await first.change(owner, { action: 'enable', id: 'rep-to-once' });
+  clock = Date.UTC(2027, 0, 1, 10, 1, 0);
+  await first.tick(clock);
+  await waitFor(() => existsSync(startedFlag));
+
+  const onceRanFlag = join(root, 'once-ran.flag');
+  const onceScript = `import { writeFileSync } from 'node:fs'; writeFileSync(${JSON.stringify(onceRanFlag)}, '1');\n`;
+  await first.change(owner, { action: 'draft', id: 'rep-to-once' });
+  await first.change(owner, {
+    action: 'draft-change',
+    id: 'rep-to-once',
+    schedule: { kind: 'once', at: '2027-01-01 12:00', zone: 'UTC' },
+    script: onceScript,
+  });
+  await first.change(owner, { action: 'draft-save', id: 'rep-to-once' });
+
+  const runningBeforeCrash = JSON.parse(readFileSync(join(state, 'automation-running.json'), 'utf8'));
+  const runningEntries = Object.values(runningBeforeCrash) as Array<{ pid: number; schedule?: { kind: string } }>;
+  assert.equal(runningEntries.length, 1);
+  assert.equal(runningEntries[0]!.schedule?.kind, 'repeat');
+
+  clock = Date.UTC(2027, 0, 1, 10, 2, 0);
+  const second = open();
+  await second.start({ socket: join(root, 'unused2.sock'), configDir: root });
+  t.after(async () => {
+    await second.stop();
+    await first.stop();
+  });
+
+  const afterRestart = second.read().automations.find(a => a.id === 'rep-to-once')!;
+  assert.equal(afterRestart.enabled, true);
+  assert.equal(afterRestart.nextAt, Date.UTC(2027, 0, 1, 12, 0, 0));
+  assert.equal(afterRestart.lastRun?.status, 'restarted');
+
+  clock = Date.UTC(2027, 0, 1, 12, 0, 0);
+  await second.tick(clock);
+  await waitFor(() => existsSync(onceRanFlag));
+  await waitFor(() => second.read().automations.find(a => a.id === 'rep-to-once')?.enabled === false);
+  assert.equal(second.read().automations.find(a => a.id === 'rep-to-once')?.lastRun?.status, 'ok');
+});
