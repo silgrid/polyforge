@@ -31,7 +31,7 @@ button.crew-who:hover strong { color: var(--blue); }
 button.crew-bar:hover b { color: var(--blue); }
 .crew-bar b { color: var(--text); font-weight: var(--pf-ui-medium); font-variant-numeric: tabular-nums; }
 .crew-bar i { grid-column: 1 / -1; height: 6px; }
-.crew-bar u { display: block; height: 100%; border-radius: 0 var(--r4) var(--r4) 0; background: var(--c1); }
+.crew-bar u { display: block; height: 100%; border-radius: 0 var(--r4) var(--r4) 0; background: var(--chart-1); }
 
 .team-heat-scroll { overflow-x: auto; overscroll-behavior-x: contain; }
 .team-heat-scroll .dash-plot { max-width: none; }

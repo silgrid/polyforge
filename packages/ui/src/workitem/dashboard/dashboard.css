@@ -42,7 +42,7 @@
 .board-title small { font-weight: 400; white-space: nowrap; }
 .board-live { display: inline-flex; align-items: center; gap: 8px; margin-inline: auto -10px; padding: 4px 10px; border: 0; border-radius: var(--r8); background: none; color: var(--dim); }
 .board-live:hover { background: var(--hover); }
-.board-live i { width: 8px; height: 8px; border-radius: 50%; corner-shape: round; background: var(--c1); animation: board-beat 1.8s ease-in-out infinite; }
+.board-live i { width: 8px; height: 8px; border-radius: 50%; corner-shape: round; background: var(--chart-1); animation: board-beat 1.8s ease-in-out infinite; }
 @keyframes board-beat { 50% { opacity: .35; } }
 .hub-pick { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font-size: var(--s12); }
 
@@ -72,9 +72,9 @@ button.line:hover { background: var(--hover); }
 .line > span:not(.state, .shell-session-mark) { display: grid; flex: 1; gap: 1px; min-width: 0; }
 .line strong { font-weight: 500; overflow-wrap: anywhere; }
 .state { display: inline-flex; flex: none; align-items: center; gap: 6px; white-space: nowrap; color: var(--muted); font-size: var(--s12); }
-.state i { width: 7px; height: 7px; border-radius: 50%; corner-shape: round; background: var(--c0); }
+.state i { width: 7px; height: 7px; border-radius: 50%; corner-shape: round; background: var(--chart-0); }
 .state[data-state='running'] { color: var(--text); }
-.state[data-state='running'] i { background: var(--c1); }
+.state[data-state='running'] i { background: var(--chart-1); }
 .state[data-state='awaiting'] { color: var(--amber); }
 .state[data-state='awaiting'] i { background: var(--low); }
 .state[data-state='failed'], .state[data-state='broken'] { color: var(--red); }
@@ -120,7 +120,7 @@ button.line:hover { background: var(--hover); }
 .big-steps li { display: grid; gap: 6px; }
 .big-steps i { height: 6px; border-radius: var(--r4); background: var(--rest); }
 .big-steps [data-s='done'] i { background: var(--c1-soft); }
-.big-steps [data-s='now'] i { background: var(--c1); }
+.big-steps [data-s='now'] i { background: var(--chart-1); }
 .big-steps [data-s='wait'] i { background: var(--low); }
 .big-steps [data-s='idle'] i { background: var(--bad); }
 .big-steps :is([data-s='now'], [data-s='wait'], [data-s='idle']) { color: var(--text); font-weight: 500; }
@@ -136,7 +136,7 @@ button.line:hover { background: var(--hover); }
 .story-text strong { font-weight: 500; }
 .story-bar { position: relative; height: 8px; border-radius: var(--r4); background: var(--h0); overflow: hidden; }
 .story-bar i { position: absolute; inset-block: 0; border-radius: var(--r4); background: var(--c1-soft); }
-.story-bar i:is([data-state='running'], [data-state='awaiting']) { background: var(--c1); }
+.story-bar i:is([data-state='running'], [data-state='awaiting']) { background: var(--chart-1); }
 .story-bar i[data-state='failed'] { background: var(--bad); }
 .story button > small { text-align: end; }
 
@@ -146,7 +146,7 @@ button.line:hover { background: var(--hover); }
 .trail time { color: var(--muted); font-size: var(--s12); line-height: 20px; text-align: end; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .trail i { position: relative; width: 9px; height: 9px; margin-top: 6px; border-radius: 50%; corner-shape: round; background: var(--c1-soft); }
 .trail li:not(:last-child) i::after { position: absolute; top: 13px; left: 4px; width: 1px; height: 30px; background: var(--line-solid, var(--axis)); content: ''; }
-.trail i[data-tone='now'] { background: var(--c1); }
+.trail i[data-tone='now'] { background: var(--chart-1); }
 .trail i:is([data-tone='back'], [data-tone='wait']) { background: var(--low); }
 .trail i[data-tone='bad'] { background: var(--bad); }
 .trail i[data-tone='good'] { background: var(--good); }

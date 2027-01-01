@@ -26,6 +26,11 @@
   --amber-bg: #fff0d6;
   --red: #9c3341;
   --red-bg: #ffeaec;
+  --chart-0: #a9a9b2;
+  --chart-1: #245bce;
+  --chart-2: #f47230;
+  --chart-3: #00b894;
+  --chart-4: #f2a600;
   --phone-button: 32px;
   --phone-field: 36px;
   --phone-tap: 0px;
@@ -77,6 +82,11 @@ html[data-handheld] { --phone-tap: 44px; }
   --amber-bg: #45351d;
   --red: #ffb4bf;
   --red-bg: #4a2931;
+  --chart-0: #6d6d76;
+  --chart-1: #338ced;
+  --chart-2: #e76624;
+  --chart-3: #00a888;
+  --chart-4: #d28e05;
   --nav-hover: #2e2e32;
   --nav-hover-layer: rgb(255 255 255 / .08);
   --desktop-dialog-shadow: 0 2px 8px rgb(0 0 0 / .24), 0 18px 50px rgb(0 0 0 / .4);
@@ -105,6 +115,11 @@ html[data-handheld] { --phone-tap: 44px; }
   --blue: #1e6559;
   --blue-hover: #174f46;
   --blue-bg: #e0efeb;
+  --chart-0: #8fa39b;
+  --chart-1: #0b8068;
+  --chart-2: #dd6b2f;
+  --chart-3: #4472c4;
+  --chart-4: #b8860b;
   --nav-active: #d7e4df;
   --nav-hover: #e1ebe8;
   --desktop-dialog-shadow: 0 2px 8px rgb(18 50 40 / .06), 0 18px 50px rgb(18 50 40 / .15);

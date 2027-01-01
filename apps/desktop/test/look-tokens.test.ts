@@ -73,3 +73,16 @@ test('the launcher takes the page\'s tokens, writes only the two it changes, and
   const used = own.flatMap(({ value }) => [...value.matchAll(/var\((--[\w-]+)\)/g)].map(([, name]) => name!));
   assert.deepEqual(used.filter(name => !defined.has(name)), []);
 });
+
+test('chart palette tokens --chart-0 through --chart-4 are defined across light, dark and mist themes', () => {
+  const css = readFileSync(resolve(root, table), 'utf8');
+  const lightBlock = /:root\s*\{([^}]+)\}/.exec(css)?.[1] ?? '';
+  const darkBlock = /\[data-theme='dark'\]\s*\{([^}]+)\}/.exec(css)?.[1] ?? '';
+  const mistBlock = /\[data-theme='mist'\]\s*\{([^}]+)\}/.exec(css)?.[1] ?? '';
+  for (const token of ['--chart-0', '--chart-1', '--chart-2', '--chart-3', '--chart-4']) {
+    assert.ok(lightBlock.includes(`${token}:`), `light missing ${token}`);
+    assert.ok(darkBlock.includes(`${token}:`), `dark missing ${token}`);
+    assert.ok(mistBlock.includes(`${token}:`), `mist missing ${token}`);
+  }
+  assert.ok(mistBlock.includes('--chart-1: #0b8068') || mistBlock.includes('--chart-1:#0b8068'));
+});

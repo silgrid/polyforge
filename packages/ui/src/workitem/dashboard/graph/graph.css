@@ -40,7 +40,7 @@
 }
 
 .graph-edge-line {
-  stroke: var(--c1);
+  stroke: var(--chart-1);
   opacity: 0.24;
   pointer-events: none;
   transition: opacity 0.15s;
@@ -51,7 +51,7 @@
 }
 
 .graph-edge[data-kind='letter'] .graph-edge-line {
-  stroke: var(--c2);
+  stroke: var(--chart-2);
   opacity: 0.75;
   stroke-linecap: round;
   stroke-dasharray: 0.1 7;
@@ -59,14 +59,14 @@
 
 .graph-edge-faint {
   fill: none;
-  stroke: var(--c1);
+  stroke: var(--chart-1);
   stroke-width: 1;
   opacity: 0.09;
   pointer-events: none;
 }
 
 .graph-edge-faint[data-kind='letter'] {
-  stroke: var(--c2);
+  stroke: var(--chart-2);
   stroke-dasharray: 0.1 7;
 }
 
@@ -89,7 +89,7 @@
 }
 
 .graph-flow {
-  fill: var(--c1);
+  fill: var(--chart-1);
   stroke: var(--surface);
   stroke-width: 1;
   pointer-events: none;
@@ -121,7 +121,7 @@
 .graph-node:hover .graph-box,
 .graph-node:focus-visible .graph-box,
 .graph-node[data-picked] .graph-box {
-  stroke: var(--c1);
+  stroke: var(--chart-1);
   stroke-width: 2;
 }
 
@@ -132,7 +132,7 @@
 .graph-node:hover .graph-who,
 .graph-node:focus-visible .graph-who,
 .graph-node[data-picked] .graph-who {
-  stroke: var(--c1);
+  stroke: var(--chart-1);
   stroke-width: 2.5;
 }
 
@@ -175,7 +175,7 @@
 }
 
 .graph-beat {
-  fill: var(--c1);
+  fill: var(--chart-1);
   animation: graph-beat 1.8s ease-in-out infinite;
 }
 
