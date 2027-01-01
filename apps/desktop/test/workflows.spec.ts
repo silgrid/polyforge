@@ -11,10 +11,10 @@ const home = '/workspace/polyforge';
 type Json = Record<string, unknown>;
 const phoneAgent = 'Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36';
 
-type FakeLane = { id?: string; name: string; builtin: boolean; customized?: boolean; news?: boolean; versionLabel: string; hash: string; header: any; files: Record<string, string>; trial?: string; pending?: boolean; error?: string };
+type FakeLane = { id?: string; name: string; builtin: boolean; customized?: boolean; news?: boolean; ticketOnly?: boolean; versionLabel: string; hash: string; header: any; files: Record<string, string>; trial?: string; pending?: boolean; error?: string };
 type FakeCopy = { id: string; kind: 'new' | 'edit' | 'clone'; baseHash: string; lastSavedName?: string; began?: string; builtin?: boolean; canOverwrite?: boolean; nextVersion?: string; moved?: boolean; createdAt: string;
   files: Record<string, string>; hash: string; headerHint?: any; name?: string; summary?: string; errors?: string[] };
-type FakeOptions = { noLanes?: boolean; noCustom?: boolean; workspaces?: Json[] | 'unreadable'; defaultModels?: string[]; buildModels?: string[]; bareLane?: boolean; noneAcceptanceLane?: boolean; weeklyLane?: boolean; brokenLanes?: boolean;
+type FakeOptions = { noLanes?: boolean; noCustom?: boolean; workspaces?: Json[] | 'unreadable'; defaultModels?: string[]; buildModels?: string[]; bareLane?: boolean; noneAcceptanceLane?: boolean; weeklyLane?: boolean; weeklyPromotedLane?: boolean; brokenLanes?: boolean;
   customizedDevelop?: { news?: boolean; pending?: boolean }; teamPublished?: boolean; teamTrial?: string;
   removeConflictOnce?: boolean;
   writeConflictTimes?: number; writeBusyTimes?: number; discardPendingOnce?: boolean; saveConflictOnce?: boolean;
@@ -107,6 +107,26 @@ async function fakeHost(page: Page, options: FakeOptions = {}) {
       versionContentMap.set('weekly@1', { label: '1', hash: `sha256:${'1'.repeat(64)}`, savedAt: '2026-12-30T01:00:00Z', header: prevHeader, files: weeklyFiles });
       versionContentMap.set('weekly@2', { label: '2', hash: `sha256:${'2'.repeat(64)}`, savedAt: '2026-12-31T01:00:00Z', header: weeklyHeader, files: weeklyFiles });
     }
+    if (options.weeklyPromotedLane) {
+      const oldSteps = [
+        { id: 'collect', run: 'scripts/collect.ts', budget: '10m', owes: [{ handoff: 'count' }] },
+        { id: 'write', run: 'session', brief: 'steps/write.md', back: ['collect'], owes: [{ file: 'artifacts/report.md' }] },
+      ];
+      const newSteps = [...oldSteps, { id: 'merge', run: 'tool:merge' }];
+      const oldHeader = { format: 1, lane: 'weekly-merge', summary: '周报', done: [{ file: 'artifacts/report.md' }], steps: oldSteps };
+      const newHeader = { format: 1, lane: 'weekly-merge', summary: '周报（带合入）', done: [{ file: 'artifacts/report.md' }], steps: newSteps };
+      const files = { 'LANE.md': md('正文内容'), 'steps/write.md': '整理周报' };
+      lanes.set('weekly-merge', {
+        id: 'wf_4444444444444444', name: 'weekly-merge', builtin: false, ticketOnly: true, versionLabel: '2', hash: `sha256:${'4'.repeat(64)}`,
+        header: newHeader, files,
+      });
+      versionsMap.set('weekly-merge', [
+        { label: '1', hash: `sha256:${'3'.repeat(64)}`, savedAt: '2026-12-30T01:00:00Z' },
+        { label: '2', hash: `sha256:${'4'.repeat(64)}`, savedAt: '2026-12-31T01:00:00Z', current: true },
+      ]);
+      versionContentMap.set('weekly-merge@1', { label: '1', hash: `sha256:${'3'.repeat(64)}`, savedAt: '2026-12-30T01:00:00Z', header: oldHeader, files });
+      versionContentMap.set('weekly-merge@2', { label: '2', hash: `sha256:${'4'.repeat(64)}`, savedAt: '2026-12-31T01:00:00Z', header: newHeader, files });
+    }
   }
   if (options.brokenLanes) for (const [name, builtin] of [['handmade', false], ['shipped', true]] as const) {
     lanes.set(name, { ...seedLane(name, builtin, '', teamSteps, '', 'f'), error: 'LANE.md 格式错误：需要 format: 1',
@@ -116,6 +136,7 @@ async function fakeHost(page: Page, options: FakeOptions = {}) {
     builtin: lane.builtin, error: lane.error } : ({ name: lane.name, source: lane.builtin ? 'factory' : 'workspace', version: lane.builtin ? 1 : 0,
     hash: lane.hash, builtin: lane.builtin, ...(lane.customized ? { customized: true } : {}), ...(lane.news ? { news: true } : {}),
     versionLabel: lane.pending ? '待完成保存' : lane.versionLabel, header: lane.header,
+    ...(lane.ticketOnly ? { ticketOnly: true } : {}),
     ...(lane.id ? { id: lane.id } : {}), ...(lane.pending ? { pending: true } : {}) });
   const readOf = (lane: FakeLane) => ({ files: lane.files, header: lane.header,
     pin: { source: lane.builtin ? 'factory' : 'workspace', name: lane.name, version: lane.builtin ? 1 : 0, hash: lane.hash },
@@ -851,6 +872,19 @@ test('standalone weekly lane with acceptance none uses standalone wording across
   await expect(editor(page).getByRole('img', { name: '主路径与退回' })).toBeVisible();
   await expect(editor(page)).toContainText('什么时候退回');
   await expect(editor(page)).not.toContainText('返工');
+});
+
+test('viewing a standalone historical version of a ticket-only lane uses standalone wording', async ({ page }) => {
+  await fakeHost(page, { weeklyPromotedLane: true }); await page.goto(url);
+  await list(page).getByRole('button', { name: /^weekly-merge/ }).click();
+  await expect(detail(page).getByRole('img', { name: '主路径与返工' })).toBeVisible();
+
+  const history = detail(page).getByRole('region', { name: '历史版本' });
+  await history.locator('[data-version="1"]').getByRole('button', { name: '查看内容' }).click();
+  const versionView = history.getByRole('region', { name: '版本内容' });
+  await expect(versionView).toContainText('退回到 collect');
+  await expect(versionView).toContainText('什么时候退回');
+  await expect(versionView).not.toContainText('返工');
 });
 
 test('a step card shows its run type and budget without a model chain, and keeps its geometry', async ({ page }, info) => {
