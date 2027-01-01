@@ -8,7 +8,7 @@ import type { Row } from './session-quiet.ts';
 import { settingsDialog } from './settings-nav.ts';
 import { chooseTheme } from './theme-mist-fixture.ts';
 
-const switched = '正在跑的这一轮用原来的账号跑完，各会话从下一条消息起用新账号。';
+const switched = '当前这一轮用原来的账号完成，各会话从下一条消息起用新账号。';
 const gateway = { name: '团队网关' };
 
 test('one account alone reads as before, with 添加账号 beside 添加连接', async ({ page }) => {
