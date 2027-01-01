@@ -36,6 +36,7 @@ type GraphModel = {
 function nodeAbout(node: LayoutNode, teamMode: boolean, person?: TeamReply['people'][number]): string {
   if (node.kind === 'person') return !teamMode ? '这台主机' : person?.since !== undefined ? `从 ${dayText(person.since)}起` : '没记';
   if (node.kind === 'timer') return '到点自己开工';
+  if (node.kind === 'event') return '收到事件开工';
   return node.kind === 'agent' ? '智能体' : '主会话';
 }
 
@@ -171,7 +172,7 @@ function GraphSide({ page, model, pick, onPick }: {
       <span><b>{startValue}</b>{node.kind === 'agent' ? '次被派' : '次派出'}</span>
       {!teamMode && <span><b>{conn.liveCount}</b>个在跑</span>}
       {teamMode && person?.busy !== undefined && <span><b>{person.busy}</b>个在忙</span>}
-      {node.kind !== 'timer' && <span><b>{conn.letterCount}</b>封信</span>}
+      {node.kind !== 'timer' && node.kind !== 'event' && <span><b>{conn.letterCount}</b>封信</span>}
     </p>
     {conn.startEdges.length > 0 && <>
       <h4>{startLabel}</h4>
