@@ -142,15 +142,16 @@ test('a Codex session has an Effort to pick, an Antigravity one still none', asy
 });
 
 test('an agent runs on Codex too: its session offers it, and its page takes the permissions of the first harness', async ({ page }) => {
-  await reset(page, { harnesses: installed, workspaces });
+  await reset(page, { harnesses: installed, workspaces, agents: [{ id: 'notes', name: '整理发布说明', prompt: '整理发布说明。' }] });
   const { permission } = codexDefaults;
   const claude = { ...claudeDefaults, permission: { ...permission, presets: permission.presets.filter(preset => preset.id === 'guard') } };
   await page.route('**/api/settings/session-defaults', route => route.fulfill({ json: { harnessDefaults: [codexDefaults, claude] } }));
   await page.addInitScript(() => sessionStorage.setItem('polyforge.reload-place', '{"page":"agents"}'));
   await signIn(page);
   await page.reload();
+  await page.getByRole('navigation', { name: '智能体列表' }).getByRole('button', { name: '整理发布说明' }).click({ timeout: 30_000 });
   const agent = page.getByRole('region', { name: '智能体详情' });
-  await expect(agent.getByRole('button', { name: '开始会话', exact: true })).toBeVisible({ timeout: 30_000 });
+  await expect(agent.getByRole('button', { name: '开始会话', exact: true })).toBeVisible();
   const access = agent.getByRole('combobox', { name: '权限', exact: true }).locator('option');
   await expect(access.filter({ hasText: '防误操作' })).toHaveCount(1);
   await expect(access.filter({ hasText: '全部放行' })).toHaveCount(1);
