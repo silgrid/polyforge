@@ -1,12 +1,13 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import type { ReactNode } from 'react';
 import { errorText } from '@polyforge/contract';
-import type { AgentSettings, LaneEntry, LaneHeader, LaneStep, ProjectsList, StepSettings, WorkflowSettings } from '@polyforge/contract';
+import type { AgentSettings, LaneClient, LaneEntry, LaneHeader, LaneStep, ProjectsList, StepSettings, WorkflowSettings } from '@polyforge/contract';
 import { projectLabel, usePhone, useProjectSettings, useScopedRead, withoutEmpty, type ProjectSettingsState } from '@polyforge/ui/kit/browser';
 import { AddRow, Button, ConfirmDialog, Dotted, ErrorDetail, FoldRow, GroupSelect, InlineField, InlineSwitch, ReadState, RemoveButton,
   SettingBlock, SettingRow } from '@polyforge/ui/kit/components';
 import { ChainField, chainText, type SettingsModelProps } from '@polyforge/ui/models';
 import { StepStrip, piDefault, stepHumanLabel, stepUsesSession } from '../index.ts';
+import type { RegisterUnsaved } from './workflow-editor.tsx';
 
 export type OwnSettings = {
   readProjects: (signal: AbortSignal) => Promise<ProjectsList>; settingsOpen?: boolean;
@@ -270,8 +271,37 @@ function ProjectRow({ project, state, name, header, models, settings, open, onOp
 
 const nothingKept: Kept = { failed: {} };
 const keeps = ({ note, failed }: Kept) => note !== undefined || Object.keys(failed).length > 0;
+const hasNoteDraft = (entries: Map<string, Kept>) => [...entries.values()].some(kept => kept.note !== undefined);
+const draftOrigin = () => typeof window === 'undefined' ? '' : window.location.origin;
 
-export function useWorkflowProjects(settings: OwnSettings, enabled: boolean) {
+type DraftStore = {
+  entries: Map<string, Kept>;
+  listeners: Set<() => void>;
+  version: number;
+  unregister?: () => void;
+};
+
+const draftStores = new WeakMap<LaneClient, DraftStore>();
+
+function draftStoreOf(lanes: LaneClient) {
+  let store = draftStores.get(lanes);
+  if (!store) {
+    store = { entries: new Map(), listeners: new Set(), version: 0 };
+    draftStores.set(lanes, store);
+  }
+  return store;
+}
+
+function syncDraftGuard(store: DraftStore, registerUnsaved: RegisterUnsaved) {
+  if (hasNoteDraft(store.entries)) {
+    if (!store.unregister) store.unregister = registerUnsaved({ id: 'workflow-project-note', dirty: () => hasNoteDraft(store.entries) });
+    return;
+  }
+  store.unregister?.();
+  store.unregister = undefined;
+}
+
+export function useWorkflowProjects(settings: OwnSettings, enabled: boolean, lanes: LaneClient, registerUnsaved: RegisterUnsaved) {
   const { current, loading, refresh } = useScopedRead('projects', enabled, settings.readProjects, errorText);
   const [states, setStates] = useState<Record<string, ProjectSettingsState>>({});
   const onState = useCallback((key: string, state: ProjectSettingsState) => setStates(previous => ({ ...previous, [key]: state })), []);
@@ -279,10 +309,22 @@ export function useWorkflowProjects(settings: OwnSettings, enabled: boolean) {
   const projects = cells.flatMap(cell => (cell.projects ?? []).map(row => ({ key: `${cell.profile}/${row.name}`, cell: cell.profile, name: row.name,
     label: cells.length > 1 ? projectLabel(cells, cell.profile, row.name) : row.name })));
   const readers = projects.map(project => <ReadSettings key={project.key} project={project} settingsOpen={settings.settingsOpen} onState={onState} />);
-  const [drafts, setDrafts] = useState<Record<string, Kept>>({});
-  const read = (key: string) => drafts[key] ?? nothingKept;
+  const store = draftStoreOf(lanes);
+  const subscribe = useCallback((listener: () => void) => {
+    store.listeners.add(listener);
+    return () => {
+      store.listeners.delete(listener);
+    };
+  }, [store]);
+  useSyncExternalStore(subscribe, () => store.version);
+  const read = (key: string) => store.entries.get(key) ?? nothingKept;
   function update(key: string, change: (held: Kept) => Kept) {
-    setDrafts(previous => ({ ...previous, [key]: change(previous[key] ?? nothingKept) }));
+    const next = change(store.entries.get(key) ?? nothingKept);
+    if (keeps(next)) store.entries.set(key, next);
+    else store.entries.delete(key);
+    syncDraftGuard(store, registerUnsaved);
+    store.version++;
+    for (const listener of store.listeners) listener();
   }
   return { readers, current, loading, refresh, states, cells, projects, drafts: { read, update } };
 }
@@ -294,7 +336,7 @@ export function WorkflowProjects({ name, header, models, lanes, settings, data }
   const phone = usePhone();
   const { current, loading, refresh, states, cells, projects, drafts } = data;
   const [open, setOpen] = useState<string>();
-  const draftKey = (project: Project) => JSON.stringify([name, project.cell, project.name]);
+  const draftKey = (project: Project) => JSON.stringify([draftOrigin(), name, project.cell, project.name]);
   const read = projects.flatMap(project => {
     const state = states[project.key];
     return state && (state.record || state.error) ? [{ project, state, flows: state.record?.settings?.workflows ?? {} }] : [];
