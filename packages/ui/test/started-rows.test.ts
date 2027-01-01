@@ -32,8 +32,8 @@ const workspaces: Workspace[] = [{ id: 'workspace-a', path: '/w/a', name: 'A', b
 const now = Date.now(), agent = { id: 'review', name: '代码审查' }, old = { modified: 1, lastMessageAt: 1 };
 const at = (id: string, fields: Partial<Session> = {}): Session => ({ ...row(id), modified: now, lastMessageAt: now, ...fields });
 const started = (id: string, fields: Partial<Session> = {}) => at(id, { startedBy: 'parent', ...fields });
-const group = (sessions: Session[], { inUse = [], term = '' }: { inUse?: string[]; term?: string } = {}) =>
-  groupSessions({ sessions, workspaces, filter: { rules: ['draft'], showFiltered: false, days: 15 }, inUse: new Set(inUse), term });
+const group = (sessions: Session[], { inUse = [], term = '', activity }: { inUse?: string[]; term?: string; activity?: (id: string) => SessionActivity | undefined } = {}) =>
+  groupSessions({ sessions, workspaces, filter: { rules: ['draft'], showFiltered: false, days: 15 }, inUse: new Set(inUse), term, activity });
 const listed = (groups: ReturnType<typeof group>) =>
   [...groups.workspaceGroups.flatMap(({ rows }) => rows), ...groups.agentRows, ...[...groups.deletedRows.values()].flat()].map(({ id }) => id);
 
@@ -79,4 +79,52 @@ test('a search finds a started one by itself, whatever its age, a hide rule or t
   const sessions = [started('old check', old), started('draft check', { agent })];
   for (const parent of [[], [at('parent')]]) assert.deepEqual(listed(group([...parent, ...sessions], { term: 'check' })), ['old check', 'draft check']);
   assert.deepEqual(listed(group([...sessions, started('archived check', { archived: true })], { term: 'archived' })), []);
+});
+
+test('startedGroups collects unarchived sub-agents per starter, splits live and done, and skips archived, blank, step and disabled ones', () => {
+  const sessions = [
+    at('parent'),
+    at('other'),
+    started('run-old', { lastMessageAt: 100 }),
+    started('wait-new', { agent, lastMessageAt: 50 }),
+    started('bg-mid', { lastMessageAt: 200 }),
+    started('done-1', { lastMessageAt: 300 }),
+    started('done-2', { agent, lastMessageAt: 400 }),
+    started('arch', { archived: true, lastMessageAt: 500 }),
+    started('blank', { blank: true, lastMessageAt: 600 }),
+    started('step', { fromStep: { run: 'r1', step: 's1' }, lastMessageAt: 700 }),
+    started('off', { workspace: '/w/off', cwd: '/w/off', lastMessageAt: 800 }),
+  ];
+  const states: Record<string, SessionActivity> = { 'run-old': 'running', 'wait-new': 'awaiting', 'bg-mid': 'background' };
+  const groups = group(sessions, { activity: id => states[id] });
+  const entry = groups.startedGroups.get('parent');
+  assert.ok(entry);
+  assert.equal(entry.total, 5);
+  assert.equal(entry.running, 3);
+  assert.equal(entry.awaiting, 1);
+  assert.deepEqual(entry.live.map(s => s.id), ['wait-new', 'bg-mid', 'run-old']);
+  assert.deepEqual(entry.done.map(s => s.id), ['done-2', 'done-1']);
+  assert.equal(groups.startedGroups.get('other'), undefined);
+});
+
+test('startedGroups folds handed-over children into one entry and carries earlier children to the handed-over parent', () => {
+  const sessions = [
+    at('old-parent', { archived: true, handedTo: 'new-parent' }),
+    at('new-parent'),
+    at('c-first', { startedBy: 'old-parent', archived: true, handedTo: 'c-second', lastMessageAt: 10 }),
+    at('c-second', { startedBy: 'old-parent', lastMessageAt: 20 }),
+    at('c-arch-1', { startedBy: 'old-parent', archived: true, handedTo: 'c-arch-2', lastMessageAt: 30 }),
+    at('c-arch-2', { startedBy: 'old-parent', archived: true, lastMessageAt: 40 }),
+    at('c-gone', { startedBy: 'old-parent', archived: true, handedTo: 'missing', lastMessageAt: 50 }),
+    at('c-new', { startedBy: 'new-parent', lastMessageAt: 60 }),
+  ];
+  const groups = group(sessions, { activity: id => id === 'c-second' ? 'running' : undefined });
+  assert.equal(groups.startedGroups.get('old-parent'), undefined);
+  const entry = groups.startedGroups.get('new-parent');
+  assert.ok(entry);
+  assert.equal(entry.total, 2);
+  assert.equal(entry.running, 1);
+  assert.equal(entry.awaiting, 0);
+  assert.deepEqual(entry.live.map(s => s.id), ['c-second']);
+  assert.deepEqual(entry.done.map(s => s.id), ['c-new']);
 });

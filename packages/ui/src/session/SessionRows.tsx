@@ -6,6 +6,7 @@ import { activityText } from './session-activity.ts';
 import type { SessionActivity } from './session-activity.ts';
 import { HarnessIcon } from './HarnessIcon.tsx';
 import { isPinned } from './model/session-groups.ts';
+import type { StartedGroup } from './model/session-groups.ts';
 import { InlineField } from '../kit/settings/inline.tsx';
 import { absoluteTime } from '../kit/format.ts';
 import { relativeTime, useNow } from '../kit/session-time.ts';
@@ -59,8 +60,45 @@ function formatRowMeta(row: Session, { summary, place, withTime, ago }: { summar
   return <>{place} · <time dateTime={new Date(at).toISOString()} title={`最新消息：${absoluteTime(at)}`}>{ago}</time></>;
 }
 
-export function SessionRow({ row, place, summary, describedBy, icon: Icon, current, activity, showDuty = true, withTime = false, onOpen, actions }: {
-  row: Session; place?: string; summary?: string; describedBy?: string; icon: RailIcon; current: boolean; activity?: SessionActivity; showDuty?: boolean; withTime?: boolean; onOpen: () => void; actions: SessionRowActions;
+export type SessionRowStarted = {
+  group: StartedGroup;
+  open: boolean;
+  onToggle: (anchor: HTMLElement) => void;
+  onClose?: () => void;
+};
+
+function startedBadgeInfo(group: StartedGroup) {
+  if (group.awaiting > 0) return { tone: 'amber' as const, detail: `${group.awaiting} 待确认` };
+  if (group.running > 0) return { tone: 'blue' as const, detail: `${group.running} 在跑` };
+  return { tone: undefined, detail: undefined };
+}
+
+export function SessionRow({
+  row,
+  place,
+  summary,
+  describedBy,
+  icon: Icon,
+  current,
+  activity,
+  showDuty = true,
+  withTime = false,
+  started,
+  onOpen,
+  actions,
+}: {
+  row: Session;
+  place?: string;
+  summary?: string;
+  describedBy?: string;
+  icon: RailIcon;
+  current: boolean;
+  activity?: SessionActivity;
+  showDuty?: boolean;
+  withTime?: boolean;
+  started?: SessionRowStarted;
+  onOpen: () => void;
+  actions: SessionRowActions;
 }) {
   const [renaming, setRenaming] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
@@ -73,8 +111,10 @@ export function SessionRow({ row, place, summary, describedBy, icon: Icon, curre
   const facts = [ago, row.messageCount !== undefined && `${row.messageCount} 条消息`, shortHarness(row)].filter(Boolean).join(' · ');
 
   useEffect(() => {
-    if (renaming) field.current?.querySelector('input')?.select();
-    else if (refocus.current) {
+    if (renaming) {
+      if (started?.open) started.onClose?.();
+      field.current?.querySelector('input')?.select();
+    } else if (refocus.current) {
       refocus.current = false;
       button.current?.focus();
     }
@@ -87,8 +127,9 @@ export function SessionRow({ row, place, summary, describedBy, icon: Icon, curre
 
   const pinned = isPinned(row);
   const listed = actions.kind === 'listed' ? actions : undefined;
-  const isLiaison = row.agent?.id === 'liaison';
   const metaContent = formatRowMeta(row, { summary, place, withTime, ago });
+  const badge = started && !renaming ? startedBadgeInfo(started.group) : undefined;
+  const badgeLabel = started && badge ? `子 agent ${started.group.total}${badge.detail ? ` · ${badge.detail}` : ''}` : undefined;
   return <div className="shell-session-item" data-current={current || undefined} data-renaming={renaming || undefined}>
     {renaming && listed ? <div ref={field} className="shell-session-rename pf-inline-scope">
       <SessionMark harness={row.harness} icon={Icon} />
@@ -113,14 +154,28 @@ export function SessionRow({ row, place, summary, describedBy, icon: Icon, curre
       <small className="shell-session-meta" title={facts}>{metaContent}</small>
       <span id={descriptionId} className="shell-visually-hidden">{[...summary ? [summary, activity === 'unread' && activityText.unread] : [place, facts, activity && activityText[activity]], row.onDuty && '值守', row.timed && '定时', pinned && '已固定'].filter(Boolean).join(' · ')}</span>
     </button>}
+    {started && badge && badgeLabel && <button
+      type="button"
+      className="pf-tag shell-session-started"
+      data-tone={badge.tone}
+      data-rail-started={row.id}
+      aria-haspopup="dialog"
+      aria-expanded={started.open}
+      aria-label={badgeLabel}
+      title={badgeLabel}
+      onClick={event => started.onToggle(event.currentTarget)}
+    >
+      子 agent {started.group.total}
+      {badge.detail && <span className="shell-session-started-state"> · {badge.detail}</span>}
+    </button>}
     {pinned && !renaming && <span className="shell-session-pin" title="已固定"><Icon name="pin" /></span>}
     {listed && !renaming && <RailMenu icon={Icon} label={`${row.title} 会话菜单`} items={[
       { label: '重命名', run: () => setRenaming(true) },
       ...(row.onDuty ? [] : [{ label: pinned ? '取消固定' : '固定', run: () => listed.onPin(!pinned) }]),
       ...(reloadable(row.harness) ? [{ label: '重新加载插件和 MCP', run: listed.onReload }] : []),
-      ...(isLiaison ? [] : [{ label: '公开给队友', checked: row.public === true, run: () => listed.onPublish(!row.public) }]),
+      { label: '公开给队友', checked: row.public === true, run: () => listed.onPublish(!row.public) },
       { label: '归档', run: listed.onArchive },
-      ...(isLiaison ? [] : [{ label: '删除', run: listed.onDelete, danger: true }]),
+      { label: '删除', run: listed.onDelete, danger: true },
     ]} />}
     {actions.kind === 'archived' && <button type="button" className="shell-button shell-session-restore" aria-label={`恢复会话 ${row.title}`}
       title="取消归档，放回原来的分组" onClick={actions.onRestore}>恢复</button>}
