@@ -1,10 +1,17 @@
 import { useState, type ReactNode } from 'react';
+import { missingWorkflowReason } from '@polyforge/contract';
 import type { OpenTicketChat, TicketChatTarget } from '@polyforge/ui/execution';
 import { Button, useSessionOpening } from '@polyforge/ui/kit/components';
 import { projectWorkspaces } from '@polyforge/ui/session/model';
 import { SessionChooser, unreadWorkspaces, useChosenSession, type Desktop } from './session-chooser.tsx';
 
-const openingWords = (slug: string) => `用聊票技能和我聊 ${slug}：先用三句话说清这张工单要做什么，再一起把没定的地方定下来。`;
+function openingWords({ slug, reason }: TicketChatTarget): string {
+  if (reason === missingWorkflowReason) {
+    const head = `工单 ${slug} 绑定的工作流已经去掉，请帮我换一个工作流（pf file edit ${slug} --bundle <工作流>）`;
+    return `${head}；如果是子票已开工的父票改不了，等子票做完后取消它（pf cancel ${slug}）。`;
+  }
+  return `用聊票技能和我聊 ${slug}：先用三句话说清这张工单要做什么，再一起把没定的地方定下来。`;
+}
 
 export function useTicketChat(state: Desktop): { open: OpenTicketChat | undefined; dialog: ReactNode } {
   const [asked, setAsked] = useState<{ key: string; ticket: TicketChatTarget }>();
@@ -16,7 +23,7 @@ export function useTicketChat(state: Desktop): { open: OpenTicketChat | undefine
 }
 
 function TicketChat({ state, ticket, onClose }: { state: Desktop; ticket: TicketChatTarget; onClose: () => void }) {
-  const words = openingWords(ticket.slug);
+  const words = openingWords(ticket);
   const chosen = useChosenSession(state, onClose);
   const own = projectWorkspaces(state.registered, ticket);
   const paths = new Set(own.map(row => row.path));

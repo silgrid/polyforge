@@ -1,10 +1,10 @@
 import {
   deriveCardStatus, sessionLane, workedBySession,
-  type Blocker, type CardRow, type CardStatusFacts, type ContextUsage, type LocalCardFacts,
+  type Blocker, type CardRow, type ContextUsage, type LocalCardFacts,
 } from '@polyforge/contract';
 import { wistatus } from '@polyforge/contract/host';
 import type { Cell } from '@polyforge/workspace';
-import { noWorkspace } from './verbs/submit/ops.ts';
+import { cardFactsFor } from './card-facts.ts';
 
 export type CardWorkItem = {
   id: string;
@@ -14,6 +14,7 @@ export type CardWorkItem = {
   status: string;
   goal: string;
   bundle_name?: string;
+  lanePinned?: boolean;
   createdAt?: string;
   source?: string;
   approval?: boolean;
@@ -45,52 +46,6 @@ export function heldStep(wi: string, project: string, facts: LocalCardFacts) {
   return held ? { currentStep: sessionLane } : {};
 }
 
-export function cardFactsFor(
-  item: { id: string; status: string; project: string; bundle_name?: string; waitsOnOwner?: boolean; blockers?: readonly Blocker[] },
-  facts: LocalCardFacts,
-): CardStatusFacts {
-  const same = (row: { wi: string; project: string }) => row.wi === item.id && row.project === item.project;
-  const run = facts.runs.find(same);
-  const manual = facts.manual.find(same);
-  const submitted = facts.submitted.find(same);
-  const queue = facts.queues?.find(entry => entry.project === item.project);
-  const listed = queue?.tickets?.find(row => row.wi === item.id);
-  const closed = facts.queues && !queue ? noWorkspace : queue?.closed;
-  const ready = item.status === wistatus.StatusReady ? {
-    workflow: Boolean(item.bundle_name),
-    ...(item.waitsOnOwner ? { waitsOnOwner: true } : {}),
-    blockers: item.blockers ?? [],
-    read: Boolean(queue?.tickets),
-    ...(closed ? { closed } : {}),
-    ...(queue?.unread ? { unread: queue.unread } : {}),
-    ...(listed ? { listed } : {}),
-  } : undefined;
-  const runFacts = run && {
-    status: run.status,
-    awaiting: run.awaiting,
-    returnedToDraft: run.returnedToDraft,
-    claimed: run.claimed,
-    ownerPaused: run.ownerPaused,
-    ...(run.stuck ? { stuck: true } : {}),
-    ...(run.unmappedReason ? { unmappedReason: run.unmappedReason } : {}),
-    ...(run.failWhy ? { failWhy: run.failWhy } : {}),
-    ...(run.reworkWhy ? { reworkWhy: run.reworkWhy } : {}),
-    ...(run.finishReason ? { finishReason: run.finishReason } : {}),
-    ...(run.gated ? { gated: true } : {}),
-    ...(run.quota ? { quota: run.quota } : {}),
-    ...(run.butler ? { butler: run.butler } : {}),
-  };
-  return {
-    aiStatus: item.status,
-    bySession: workedBySession(item.bundle_name),
-    submitted,
-    ...(ready ? { ready } : {}),
-    hasQuestion: facts.questions.includes(item.id),
-    ...(manual ? { manualState: manual.state === 'paused' ? 'paused' as const : 'executing' as const } : {}),
-    ...(runFacts ? { run: runFacts } : {}),
-  };
-}
-
 function projectTicketCard(input: {
   cell: Cell;
   wi: string;
@@ -98,13 +53,14 @@ function projectTicketCard(input: {
   slug?: string;
   row?: CardWorkItem;
   facts: LocalCardFacts;
+  lanes: ReadonlySet<string> | null;
   jobs: ReadonlyMap<string, ActiveJobInfo>;
   workspaceOf: ReadonlyMap<string, string>;
 }): CardRow | undefined {
-  const { cell, wi, project, slug, row, facts, jobs, workspaceOf } = input;
+  const { cell, wi, project, slug, row, facts, lanes, jobs, workspaceOf } = input;
   const run = facts.runs.find(entry => entry.wi === wi && entry.project === project);
   const submitted = facts.submitted.find(entry => entry.wi === wi && entry.project === project);
-  const state = deriveCardStatus(cardFactsFor(row ?? { id: wi, status: '', project, ...(slug ? { slug } : {}) }, facts));
+  const state = deriveCardStatus(cardFactsFor(row ?? { id: wi, status: '', project, ...(slug ? { slug } : {}) }, facts, lanes));
   if (!state) return undefined;
   const job = jobs.get(wi);
   const localRun = run && !run.returnedToDraft && state.group !== 'queue' ? run : undefined;
@@ -152,12 +108,13 @@ function projectTicketCard(input: {
 export function projectCellCards(input: {
   cell: Cell;
   facts: LocalCardFacts;
+  lanes: ReadonlySet<string> | null;
   jobs: readonly ActiveJobInfo[];
   rowByKey: ReadonlyMap<string, CardWorkItem>;
   tasks: readonly CardTaskItem[];
   workspaceOf: ReadonlyMap<string, string>;
 }): CardRow[] {
-  const { cell, facts, rowByKey, tasks, workspaceOf } = input;
+  const { cell, facts, lanes, rowByKey, tasks, workspaceOf } = input;
   const jobs = new Map(input.jobs.map(job => [job.id, job]));
   const candidates: { wi: string; project: string; slug?: string }[] = [];
   const seen = new Set<string>();
@@ -172,7 +129,7 @@ export function projectCellCards(input: {
   const out: CardRow[] = [];
   for (const { wi, project, slug } of candidates) {
     const row = rowByKey.get(`${cell.profile}\n${wi}`);
-    const card = projectTicketCard({ cell, wi, project, slug, row, facts, jobs, workspaceOf });
+    const card = projectTicketCard({ cell, wi, project, slug, row, facts, lanes, jobs, workspaceOf });
     if (card) out.push(card);
   }
   for (const task of tasks) {

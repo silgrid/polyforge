@@ -109,7 +109,7 @@ The station returns JSON for these tools.
 | `pf run publish <wi>` / `pf run merge <wi> [--heads JSON] [--per-owner ID]` | Publish or merge the specified work. The merge is checked first (below). |
 | `pf run wrap <wi>` | Write the wrap report and follow-ups; refuses while a step or tool is running, marks the item `wrapping` before writing follow-ups, and with no closing session takes the conclusion from `artifacts/wrap.md`. The ticket butler runs it before `--done`. |
 | `pf run stop <wi>` | Stop the current step and all awake member sessions for this ticket, for now. |
-| `pf run landings`, `pf run known-red [list\|open\|close]` | Read project landings or manage known failures. A ticket butler reads its own project; anyone else supplies `--project NAME`. `open` and `close` take one record in `--data`, as JSON or `@file`: `{"wi","tests","batch","source"}` to open (`source` is `l2` or `l3`), `{"wi","state","batch"}` to close (`state` is `fixed` or `not_fixed`); what they mean is in the [integrate lane](../../workflows/integrate/steps/full-gate.md). |
+| `pf run landings`, `pf run known-red [list\|open\|close]` | Read project landings or manage known failures. A ticket butler reads its own project; anyone else supplies `--project NAME`. `open` and `close` take one record in `--data`, as JSON or `@file`: `{"wi","tests","batch","source"}` to open (`source` is `l2` or `l3`), `{"wi","state","batch"}` to close (`state` is `fixed` or `not_fixed`); field meanings are in `pf help workflow-format`. |
 
 A decision takes exactly one action: `--next STEP`, `--rework STEP`,
 `--park`, `--done` or `--fail`. Cite evidence

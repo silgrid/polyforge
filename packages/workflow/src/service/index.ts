@@ -21,6 +21,7 @@ import {
   type LaneManifest, type LaneManifestEntry, type LaneShareOrigin,
 } from './installed.ts';
 import { withLaneWrite } from './queue.ts';
+import { retireBuiltinsLocked } from './retire-builtins.ts';
 
 export { LaneError, type LaneErrorCode } from './errors.ts';
 export { withLaneWrite } from './queue.ts';
@@ -158,7 +159,8 @@ async function reconcileLocked(
   factory: string, custom: string, sessions?: LaneSessionPort, fields?: LaneFields,
 ): Promise<LaneManifest | null> {
   await recoverCustomDirs(custom, fields);
-  return reconcileManifestLocked(factory, custom, await readLaneManifest(custom), sessions);
+  const manifest = await retireBuiltinsLocked(factory, custom, await readLaneManifest(custom));
+  return reconcileManifestLocked(factory, custom, manifest, sessions);
 }
 
 export function workflow({ factory, custom, registry, sessions, fields, handbookParts = ['common'] }: WorkflowOptions) {
@@ -237,11 +239,6 @@ export function workflow({ factory, custom, registry, sessions, fields, handbook
     entry.seen = official.hash;
     return official;
   }
-  async function builtinHeaderError(name: string, header: LaneHeader): Promise<string | undefined> {
-    if (!fields?.builtinError || !isBuiltinName(factory, name)) return undefined;
-    const official = await readBuiltin(name).catch(() => undefined);
-    return official ? fields.builtinError(name, header, official.header) : undefined;
-  }
   function createEntry(id = newCopyId()): LaneManifestEntry {
     return { id, source: { kind: 'workspace' }, versions: [] };
   }
@@ -318,10 +315,6 @@ export function workflow({ factory, custom, registry, sessions, fields, handbook
     const all = files ?? await readCopyFilesRaw(custom, id);
     const parsed = copyParsed(all);
     const errors = [...parsed.errors];
-    if (parsed.header) {
-      const headerError = await builtinHeaderError(parsed.header.lane, parsed.header);
-      if (headerError) errors.push(headerError);
-    }
     const doc = manifest !== undefined ? manifest : await readManifestQuiet();
     const state = await resolveCopyState(id, info, all, doc);
     return {
@@ -862,8 +855,6 @@ export function workflow({ factory, custom, registry, sessions, fields, handbook
       try { checkFiles(name, files); }
       catch (err) { throw new LaneError('lane-invalid', errorText(err), { cause: err }); }
       const errors = checkErrors(header, md);
-      const builtinError = await builtinHeaderError(name, header);
-      if (builtinError) errors.push(builtinError);
       if (errors.length) throw new LaneError('lane-invalid', errors.join('；'));
       const doc = laneManifest ?? emptyLaneManifest();
       const staleKeys = findEntryKeys(doc, id);

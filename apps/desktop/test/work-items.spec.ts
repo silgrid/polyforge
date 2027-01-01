@@ -711,7 +711,7 @@ test('工单行标题前显示类型（普通不标），类型下拉在状态�
   await expect(list(page).getByRole('button', { name: /#1000/ }).locator('.work-type')).toHaveCount(0);
   const select = workTypeButton(page);
   await select.click();
-  await expect(page.getByRole('group', { name: '工单类型' }).locator('label')).toHaveText(['全部类型', '普通', 'Epic', '集成', '发布', '登记']);
+  await expect(page.getByRole('group', { name: '工单类型' }).locator('label')).toHaveText(['全部类型', '普通', 'Epic', '登记']);
   await page.keyboard.press('Escape');
   const [toolbarBox, selectBox, statusBox] = await Promise.all([box(page, '.work-toolbar'), select.boundingBox(), statusButton(page).boundingBox()]);
   expect(Math.abs(centerY(selectBox!) - centerY(statusBox!))).toBeLessThan(2);
@@ -731,16 +731,16 @@ test('工单行标题前显示类型（普通不标），类型下拉在状态�
   await page.mouse.move(1, 1);
   await page.screenshot({ path: testInfo.outputPath('client-work-type-filter-epic-1440x980.png') });
   await pickChoice(select, '工单类型', '普通');
-  await expect(rows).toHaveCount(121);
+  await expect(rows).toHaveCount(122);
   await pickChoice(select, '工单类型', '登记');
   await expect(rows).toHaveCount(1);
   await expect(list(page)).toContainText('核对附件交付');
   await pickStatuses(page, ['已完成']);
   await expect(list(page)).toContainText('没有匹配的工单');
   await expect(list(page).locator('.list-end')).toHaveCount(0);
-  await pickChoice(select, '工单类型', '发布');
+  await pickChoice(select, '工单类型', '普通');
   await expect(rows).toHaveCount(1);
-  await expect(rows.first().locator('.work-type')).toHaveText('发布');
+  await expect(rows.first().locator('.work-type')).toHaveCount(0);
   await pickChoice(select, '工单类型', '全部类型');
   await expect(rows).toHaveCount(1);
 
@@ -2269,7 +2269,7 @@ test('类型收起时：未筛选只写「类型」，筛选后显示所选值�
   await expect(type).toHaveText('类型');
   await expect(type).toHaveAccessibleName('工单类型：全部类型');
   await type.click();
-  await expect(page.getByRole('group', { name: '工单类型' }).locator('label')).toHaveText(['全部类型', '普通', 'Epic', '集成', '发布', '登记']);
+  await expect(page.getByRole('group', { name: '工单类型' }).locator('label')).toHaveText(['全部类型', '普通', 'Epic', '登记']);
   await expect(page.getByRole('group', { name: '工单类型' }).getByRole('radio', { name: '全部类型' })).toBeChecked();
   await pickChoice(type, '工单类型', 'Epic');
   await expect(type).toHaveText('Epic');
@@ -3453,4 +3453,40 @@ for (const phone of [false, true]) test(`工单详情有对应的 Jira 任务，
   await open();
   await expect(jira).toHaveCount(0);
   await context.close();
+});
+
+test('绑着已去掉的工作流、还没开跑的票在详情里写清原因并给「在会话里聊」入口，不显示开跑按钮', async ({ page }, testInfo) => {
+  const reason = '这个工作流已经去掉，到会话里换一个';
+  const { setRow } = await mock(page, { prep: 'human', prepStatus: 'ready' });
+  setRow('wi_291', { bundle_name: 'epic', displayStatus: 'ready', displayReason: reason });
+  await page.goto(url);
+  await list(page).getByRole('button', { name: /#291/ }).click();
+  const box = detail(page).locator('.work-prep-decision');
+  await expect(box).toContainText(reason);
+  await expect(box.getByRole('button', { name: '开跑' })).toHaveCount(0);
+  await expect(box.getByRole('button', { name: '在会话里聊' })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('removed-workflow-ready.png') });
+  await box.getByRole('button', { name: '在会话里聊' }).click();
+  await expect(page.getByRole('status', { name: '新会话' })).toContainText('pf file edit polyforge#291 --bundle');
+
+  setRow('wi_291', { status: 'needs_owner', bundle_name: 'integrate', displayStatus: 'awaiting_analysis', displayReason: reason });
+  await page.goto(url);
+  await list(page).getByRole('button', { name: /#291/ }).click();
+  await expect(box).toContainText(reason);
+  await expect(box.getByRole('button', { name: '确认并开跑' })).toHaveCount(0);
+  await expect(box.getByRole('button', { name: '在会话里聊' })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('removed-workflow-needs-owner.png') });
+
+  setRow('wi_291', { status: 'draft', bundle_name: 'release', displayStatus: 'draft', displayReason: reason });
+  await page.goto(url);
+  await list(page).getByRole('button', { name: /#291/ }).click();
+  await expect(box).toContainText(reason);
+  await expect(box.getByRole('button', { name: '在会话里聊' })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('removed-workflow-draft.png') });
+
+  setRow('wi_291', { status: 'ready', bundle_name: 'epic', childCount: 2, displayStatus: 'ready', displayReason: reason });
+  await page.goto(url);
+  await list(page).getByRole('button', { name: /#291/ }).click();
+  await box.getByRole('button', { name: '在会话里聊' }).click();
+  await expect(page.getByRole('status', { name: '新会话' })).toContainText('子票还没开工就改绑，已经开工的改不了，子票做完后取消它（pf cancel polyforge#291）');
 });

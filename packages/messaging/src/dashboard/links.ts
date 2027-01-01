@@ -15,6 +15,7 @@ export type DashboardLinksInput = {
   heir?: (session: string) => string;
   session?: (id: string) => SessionSummary | undefined;
   timerName?: (id: string) => string | undefined;
+  listenerName?: (id: string) => string | undefined;
 };
 
 type Endpoint = { sid?: string; node: LinkNode };
@@ -120,6 +121,12 @@ export function dashboardLinks(input: DashboardLinksInput): LinksReply {
       const id = timer ? `t:${timer}` : 't:timer';
       const name = (timer && input.timerName?.(timer)) || timer || '定时器';
       return { id, kind: 'timer', name };
+    }
+    if (run.by.kind === 'event') {
+      const listener = run.by.listener;
+      const id = listener ? `e:${listener}` : 'e:event';
+      const name = (listener && input.listenerName?.(listener)) || '事件';
+      return { id, kind: 'event', name };
     }
     const sid = heir(run.by.session);
     return sessionNode(sid, run.by.title || sid);

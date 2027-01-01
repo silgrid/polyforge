@@ -1,9 +1,9 @@
 // carries: packages/workitem/src/work-items.ts apps/station/src/assemble.ts apps/station/src/faces/items.ts apps/station/test/faces/items-station.ts
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { after, test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -1183,16 +1183,20 @@ test('creating a work item names its workspace Pair, passes the title as one fla
 
 test('a create on a lane that needs no preparation moves its draft to ready', async t => {
   const f = await fixture(t);
+  const laneDir = join(dirname(f.a), 'custom-workflows', 'no-prep');
+  await mkdir(join(laneDir, 'steps'), { recursive: true });
+  await writeFile(join(laneDir, 'LANE.md'), '---\nformat: 1\nlane: no-prep\nsummary: no prep\nacceptance: none\nsteps:\n  - {id: run, run: session, brief: steps/run.md}\n---\n');
+  await writeFile(join(laneDir, 'steps', 'run.md'), 'run\n');
   f.station.cell('fixture-cell', { userId: 'usr_owner', workspaces: { [f.a]: ['polyforge'] } });
   const pair = { workspace: f.a, profile: 'fixture-cell', project: 'polyforge' };
-  const created = { ...row, id: 'wi_created1', slug: 'polyforge#287', status: 'draft', goal: '整理发布记录', bundle_name: 'integrate', updated_at: at };
+  const created = { ...row, id: 'wi_created1', slug: 'polyforge#287', status: 'draft', goal: '整理发布记录', bundle_name: 'no-prep', updated_at: at };
   await f.replies({ 'file create': { json: created } });
   f.station.hub('POST', '/api/v1/work-items/{wi}/transition', { json: { ...created, status: 'ready' } });
-  const res = await f.raw(`${prefix}/work-items`, { method: 'POST', body: { goal: '整理发布记录', content: '整理发布记录。', bundle: 'integrate', ...pair } });
+  const res = await f.raw(`${prefix}/work-items`, { method: 'POST', body: { goal: '整理发布记录', content: '整理发布记录。', bundle: 'no-prep', ...pair } });
   assert.equal(res.status, 200, JSON.stringify(res.body));
   assert.deepEqual(res.body.item, { ...rowFields, id: 'wi_created1', slug: 'polyforge#287', status: 'draft', goal: '整理发布记录',
-    bundle_name: 'integrate', createdAt: rowCreated, updatedAt: at, profile: 'fixture-cell' });
-  assert.deepEqual(await f.calls(), [['file', 'create', '--project=polyforge', '--goal=整理发布记录', '--bundle=integrate', '--content=-']]);
+    bundle_name: 'no-prep', createdAt: rowCreated, updatedAt: at, profile: 'fixture-cell' });
+  assert.deepEqual(await f.calls(), [['file', 'create', '--project=polyforge', '--goal=整理发布记录', '--bundle=no-prep', '--content=-']]);
   const transition = f.station.seen.find(line => line.includes('POST /aihub/api/v1/work-items/wi_created1/transition'));
   assert.ok(transition, f.station.seen.join('\n'));
   assert.deepEqual(JSON.parse(transition.slice(transition.indexOf(' {') + 1)), { from: 'draft', to: 'ready', note: 'the lane needs no preparation' });

@@ -201,9 +201,9 @@ function isAgentRunChain(chain: SessionChain): boolean {
   if (session) {
     if (isExcludedSession(session)) return false;
     return Boolean(
-      session.agent || session.startedBy || session.timer
-      || chain.head?.startedBy || chain.head?.timer
-      || chain.turns.some(turn => Boolean(turn.startedBy || turn.openedBy === 'timer')),
+      session.agent || session.startedBy || session.timer || session.event
+      || chain.head?.startedBy || chain.head?.timer || chain.head?.event
+      || chain.turns.some(turn => Boolean(turn.startedBy || turn.openedBy === 'timer' || turn.openedBy === 'event')),
     );
   }
   if (chain.turns.length === 0) return false;
@@ -211,7 +211,7 @@ function isAgentRunChain(chain: SessionChain): boolean {
     if (turn.step || turn.butler || turn.workflow) return false;
     if (turn.agent && draftAgents.has(turn.agent)) return false;
   }
-  return chain.turns.some(turn => Boolean(turn.agent || turn.startedBy || turn.openedBy === 'timer'));
+  return chain.turns.some(turn => Boolean(turn.agent || turn.startedBy || turn.openedBy === 'timer' || turn.openedBy === 'event'));
 }
 
 export type TurnOutcome = { state: RunState; why?: FailReason; end?: number };

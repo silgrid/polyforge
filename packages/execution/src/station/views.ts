@@ -71,7 +71,10 @@ export function ticketViews({ c, station, guard, claims, manual, starts, project
         })];
       }),
       manual: manual.list().map(row => ({ wi: row.work_item_id, project: row.project, slug: row.slug, state: row.state })),
-      submitted: pendingStarts().map(({ at: _at, ...row }) => row),
+      submitted: pendingStarts().map(({ at: _at, ...row }) => ({
+        ...row,
+        ...(claims.sessionID(row.wi) !== undefined ? { claimed: true } : {}),
+      })),
       questions,
       queues: mapped.map(project => {
         const row = projects.rows.get(project), closed = projects.unread.get(project)?.reason ?? (row ? undefined : starts.refusal(project));

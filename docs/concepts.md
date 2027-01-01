@@ -56,8 +56,8 @@ or the owner's word to skip it, puts the ticket in `needs_owner` with three
 plain lines (what it does, why, what changes when it is done) and 「等你确认」;
 otherwise it stays `draft`. `pf submit` in a session, or 「确认并开跑」 on the page, is the
 owner's confirmation; a ticket an AI started needs a maintainer's approval with
-it. The host prepares no ticket by itself. A lane that requires no acceptance
-(integrate, release) becomes ready when the lane is bound. A change of scope
+it. The host prepares no ticket by itself. A lane that declares
+`acceptance: none` becomes ready when the lane is bound. A change of scope
 belongs in the ticket and a new review, not a silent change to a running
 step's brief.
 
@@ -72,13 +72,12 @@ its run notes with `pf step note --wi <id>`, the landing commit names
 A landing whose message names no work item still counts, as an
 unticketed one under its author.
 
-Big work splits on the owner's confirmation: the original ticket moves
-onto the epic lane (its goal and acceptance kept), and one sub-ticket
-per decomposition unit is filed `--parent` at it — each sub-ticket lands
-its own lane's work on the epic's children branch, and the epic merges
-the accumulated branch into the default branch as one change. The
-routing skill's file verb owns the filing steps — check-first per unit,
-so a re-run files no duplicate.
+Big work splits on the owner's confirmation: the original ticket is
+unbound into a registration ticket (its goal and acceptance kept), and one
+sub-ticket per decomposition unit is filed `--parent` at it — each sub-ticket
+merges into the default branch on its own lane, and the parent closes once
+every child is done. The routing skill's file verb owns the filing steps —
+check-first per unit, so a re-run files no duplicate.
 
 ### Workflow (lane)
 
@@ -269,12 +268,11 @@ second copy.
 
 ### Bundle
 
-A workflow bundle is the lane selected for an execution ticket. Among
-the shipped lanes are **develop** — the default delivery flow; **epic** —
-one work item per epic, following verify-children → sync → build → review →
-verify → publish → merge, closed by the ticket butler; **integrate** — an
-integration batch over landed work; and **release** — cutting and deploying
-a release. None of the shipped lanes has a closing session step.
+A workflow bundle is the lane selected for an execution ticket. The one
+shipped built-in lane is **develop** — the default delivery flow (build →
+review → sync → verify → publish → merge, closed by the ticket butler, with
+no closing session step). Additional lanes are authored as custom workflows
+or installed from a shared AIHub.
 
 A host has one set of workflows for all its workspaces and projects.
 Built-in lanes are read from the host Bundle and can be edited directly into
@@ -361,22 +359,14 @@ to distinguish:
 The project chooses the route before the first claim. A re-claim or
 `pf answer` keeps the frozen choice. See [merge policy](reference/workflow-contract.md#merge-policy).
 
-### The integration lane
+### Landings and known failures
 
-An integration batch groups landings on a target branch. `pf run landings`
-identifies changes. The [integration lane](../workflows/integrate/LANE.md)
-requires three isolated passes on the same commit plus a full-command
-comparison at the original parallelism before calling a new failure flaky.
-Bisect at landing boundaries to identify the first failure. The butler
-consults `pf run known-red` for existing failures and records settlements.
-If only known reds remain, the batch is still red with `new_red: false`. A fix ticket's develop verification runs
-the light tier like any ticket's. In the full plan, declared groups identify
-checks that can run side by side as parallel groups; a repository
-that declares no group runs exactly as before. A delivery can be landed even though its
-batch has not yet passed. When the whole gate is green and the batch's commit
-of a repository carries `.polyforge/release-dev.md`, the `dev-release` step
-publishes a dev version of that commit as the file says; without the file the
-batch ends at its checks.
+A custom integration lane can group landings on a target branch using
+`pf run landings` and track existing failures with `pf run known-red`
+(`pf help workflow-format` documents the `known-red` payloads).
+A fix ticket's develop verification runs the light tier like any ticket's.
+In the full plan, declared groups identify checks that can run side by side
+as parallel groups; a repository that declares no group runs exactly as before.
 
 ### Claim
 
@@ -459,6 +449,22 @@ liaison does for a letter nobody has that only tells something, and its owner ca
 new letter opens it again. Only the two people of a round between hosts can read it. A teammate
 finds a session in the directory once its owner made it public; a letter that has its address
 arrives either way.
+
+### Automation events and listeners
+
+Automation scripts and local user sessions send structured events to this host with
+`pf event send` (`--topic`, `--id`, `--title`, optional `--data`). Events persist on the host for
+30 days and deduplicate per `(topic, id)` with a 90-day sliding window. Agents subscribe to topics
+through host-local listeners stored in `agent-listeners.json` (one listener per agent per topic;
+the liaison cannot listen). An ordinary agent opens a fresh session per event with at most three
+concurrent sessions (the rest queue), while an on-duty agent receives events serially in its duty
+session and pauses subsequent events in order while waiting on quota. Pre-work failures (sign-in,
+quota, rate limit) clean up empty newly created event sessions, retry at 1, 5 and 30 minutes with a
+fresh per-attempt request id, notify the owner once exhausted, and allow manual retry only when
+exhausted and not in flight. Each listener chooses 「允许直接派发」 (off by default): when off, the
+event turn cannot start workflows, submit or claim tickets, send events, or dispatch authorized
+tasks to other agents; when on, it carries owner dispatch authority for that event turn only and
+revokes it as soon as that turn ends.
 
 ### Decision feed
 

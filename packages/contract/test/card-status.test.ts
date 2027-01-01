@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { cardStatuses, deriveCardStatus, deriveWorkItemState, displayStatusReads, frozenWorkflowVersion, pinVersion, runRow, shortLaneHash, startable, waitingWords, workItemDisplayStatuses, type CardStatusFacts, type WorkflowRun } from '../src/index.ts';
+import { cardStatuses, deriveCardStatus, deriveWorkItemState, displayStatusReads, frozenWorkflowVersion, hostLaneNames, isMissingHostLane, missingWorkflowReason, pinVersion, runRow, shortLaneHash, startable, waitingWords, workItemDisplayStatuses, type CardStatusFacts, type WorkflowRun } from '../src/index.ts';
 const run = (over: Partial<NonNullable<CardStatusFacts['run']>> = {}) => ({ status: 'active' as const, awaiting: 'session' as const, returnedToDraft: false, claimed: true, ownerPaused: false, ...over });
 const W = (over: Partial<NonNullable<CardStatusFacts['run']>>, extra: Partial<CardStatusFacts> = {}): CardStatusFacts => ({ aiStatus: 'running', run: run(over), ...extra });
 test('each status table row yields its status, group and reason', () => {
@@ -171,4 +171,49 @@ test('frozenWorkflowVersion and pinVersion project explicit, registry and short-
   assert.equal(frozenWorkflowVersion({ lane_pin: { source: 'registry', version: 4, hash } }), '4');
   assert.equal(frozenWorkflowVersion({ lane_pin: { source: 'factory', version: 1, hash } }), 'sha256:abcdef012345');
   assert.equal(frozenWorkflowVersion(undefined), undefined);
+});
+test('an unstarted ticket bound to a removed workflow says so before running, even when queued or start_failed unclaimed, while claimed or running ones are unaffected', () => {
+  for (const facts of [
+    { ...ready(), missingWorkflow: true },
+    { aiStatus: 'needs_owner', missingWorkflow: true },
+    { aiStatus: 'draft', missingWorkflow: true },
+    { ...ready(), missingWorkflow: true, submitted: { waiting: true } },
+    { ...ready(), missingWorkflow: true, submitted: { waiting: false, failed: 'WFC-123 missing' } },
+  ] as CardStatusFacts[]) {
+    const card = deriveCardStatus(facts)!;
+    assert.equal(card.reason, missingWorkflowReason, JSON.stringify(facts));
+    assert.equal(card.retry, undefined, JSON.stringify(facts));
+    assert.equal(deriveWorkItemState(facts).reason, missingWorkflowReason, JSON.stringify(facts));
+    assert.equal(startable(card.status, card.reason), false);
+  }
+  assert.deepEqual(
+    deriveCardStatus({ ...ready(), missingWorkflow: true, submitted: { waiting: true, claimed: true } }),
+    { status: 'queued', group: 'queue' },
+  );
+  assert.deepEqual(
+    deriveCardStatus({ ...ready(), missingWorkflow: true, submitted: { waiting: false, claimed: true, failed: 'clone error' } }),
+    { status: 'start_failed', group: 'queue', reason: 'clone error', retry: 'submit' },
+  );
+  const active = W({}, { missingWorkflow: true });
+  assert.deepEqual(deriveCardStatus(active), { status: 'running', group: 'running' });
+  assert.deepEqual(deriveWorkItemState(active), { status: 'running' });
+  for (const terminal of ['canceled', 'done', 'failed'] as const) {
+    assert.equal(deriveCardStatus({ aiStatus: terminal, missingWorkflow: true }), undefined, terminal);
+    assert.deepEqual(deriveWorkItemState({ aiStatus: terminal, missingWorkflow: true }), { status: terminal });
+  }
+  assert.deepEqual(deriveCardStatus({ aiStatus: 'parked', missingWorkflow: true }), { status: 'parked', group: 'waiting' });
+  assert.deepEqual(deriveWorkItemState({ aiStatus: 'parked', missingWorkflow: true }), { status: 'parked' });
+});
+test('hostLaneNames keeps broken local workflows, excludes registry entries, and distinguishes read failures', () => {
+  const names = hostLaneNames([
+    { name: 'develop', source: 'factory' },
+    { name: 'broken', source: 'workspace' },
+    { name: 'remote', source: 'registry' },
+  ]);
+  assert.equal(isMissingHostLane('develop', names), false);
+  assert.equal(isMissingHostLane('broken', names), false);
+  assert.equal(isMissingHostLane('remote', names), true);
+  assert.equal(isMissingHostLane('epic', names), true);
+  assert.equal(isMissingHostLane('session', names), false);
+  assert.equal(isMissingHostLane('epic', null), false);
 });

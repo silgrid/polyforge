@@ -16,13 +16,28 @@ export function sessions(options: SessionOptions) {
   const store = new SessionStore(options.state);
   const harnessRegistry = createHarnessRegistry(options.adapters, options.stepAdapters, options.facts);
   const sharing = createSharing(options, store);
-  const turns = createTurns(options, store, harnessRegistry, sharing.lastButler, id => pages.forgetSeen(id), session => pages.agentsFor(session), { quiet: (id, well) => pages.handovers.quiet(id, well), idle: id => pages.handovers.idle(id),
-    ended: (...args) => pages.chain.ended(...args), changing: id => pages.changing(id) !== undefined, onDuty: id => pages.isOnDuty(id) });
+  const turns = createTurns(
+    options,
+    store,
+    harnessRegistry,
+    sharing.lastButler,
+    id => pages.forgetSeen(id),
+    session => pages.agentsFor(session),
+    {
+      quiet: (id, well) => pages.handovers.quiet(id, well),
+      idle: id => pages.handovers.idle(id),
+      ended: (...args) => pages.chain.ended(...args),
+      changing: id => pages.changing(id) !== undefined,
+      onDuty: id => pages.isOnDuty(id),
+      listenerWordOf: sendId => pages.listenerWordOf(sendId),
+    },
+  );
   const pages = createPages(options, store, turns, sharing, harnessAvailable);
   const workflows = createWorkflowSessions(options, store, turns, harnessAvailable, pages);
   // Last: whoever listens is not built yet while this starts, and what a start changes is told to nobody.
   store.onChange = () => options.onChange?.();
   pages.startTimers();
+  pages.startListeners();
   const { session, active } = turns;
 
   async function harnessAvailable(harness: Harness): Promise<boolean> {
@@ -100,7 +115,14 @@ export function sessions(options: SessionOptions) {
     },
     startedNamed: pages.startedNamed, stopStarted: pages.stopStarted, waited: pages.waited,
     removeUnused: pages.removeUnused, tooLong: (id: string) => pages.handovers.due(session(id)),
-    stopTimers: pages.stopTimers, checkTimers: pages.checkTimers,
+    stopTimers() {
+      pages.stopTimers();
+      pages.stopListeners();
+    },
+    checkTimers: pages.checkTimers,
+    stopListeners: pages.stopListeners,
+    drainListeners: pages.drainListeners,
+    retryEventDelivery: pages.retryEventDelivery,
     running: pages.running,
     hasAccess: (id: string, access: PresetId = 'allow-all') => sameAccess(session(id).access ?? allowAll, presets[access]),
     patch: pages.patch, erase: pages.erase, background: pages.background, worktrees: pages.worktrees, command: pages.command,

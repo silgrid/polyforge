@@ -16,7 +16,7 @@ import { HostOptions } from './host-options.ts';
 import { HostTools, type ToolCall } from './host-tools.ts';
 import { LiveReply, Writing } from './live-reply.ts';
 import { permissionChoice, permissionPresets, permissionRefusal } from './permissions.ts';
-import { permissionsLocked } from './refusals.ts';
+import { eventTurn, permissionsLocked } from './refusals.ts';
 import { carriedText } from './carry.ts';
 import type { Session, SessionStore } from './store.ts';
 import { TurnRecorder, type TurnEndHow, type TurnRecordOptions } from './turn-record.ts';
@@ -1132,7 +1132,7 @@ export class SessionHost {
   }
 
   private finish(inFlight = false, how: TurnEndHow = 'done', detail?: { error?: string; resetsAt?: number; usageReady?: Promise<void> }): void {
-    this.store.update(this.session, { inFlight });
+    this.store.update(this.session, { inFlight, ...(!inFlight && eventTurn(this.turn, this.session) && { turnWord: 'event' }) });
     const turn = this.endTurn(how, detail);
     this.tools.rememberAgents(turn?.tools);
     if (!this.delivering) this.sends = [];

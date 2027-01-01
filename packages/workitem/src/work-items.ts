@@ -17,7 +17,8 @@ import { afterDependenciesOf, briefOf, parkedPredecessors, queueOrder, ticketRev
 import { asPfError, errorText, failure, line, PfError, utf8Prefix } from '@polyforge/kernel';
 import { errorReason, fileCreate, fileReadyExempt, pageWords, worded } from './verbs/file/ops.ts';
 import { submitTicket, type LaneRequires } from './verbs/submit/ops.ts';
-import { cardFactsFor, heldStep, projectCellCards } from './card-rows.ts';
+import { heldStep, projectCellCards } from './card-rows.ts';
+import { cardFactsFor, readHostLaneNames, type LaneSummary } from './card-facts.ts';
 
 type OpContext = Parameters<typeof fileCreate>[0];
 type CliContext = { requiresAcceptance: LaneRequires };
@@ -25,6 +26,7 @@ type CreateInput = { project: string; goal: string; bundle?: string; content: st
 type PrepInput = { wi: string; action: PrepAction; approve?: boolean; onReady?(): void; onClosed?(project: string): void };
 export interface WorkSource extends WorkReads {
   localCards?(at: ReadAt): Promise<LocalCardFacts> | LocalCardFacts;
+  listLanes?(): Promise<readonly LaneSummary[]> | readonly LaneSummary[];
   tasks(at: ReadAt): Promise<unknown>;
   task(at: ReadAt, id: string): Promise<unknown>;
   notes(at: ReadAt, ref: string): Promise<unknown>;
@@ -225,8 +227,10 @@ export function workRow(value: unknown, pair: Readonly<{ profile: string; projec
     ? ticketReviewOf(row.content) : null;
   const blockers = waitingFor(row.waiting_for);
   const parked = parkedPredecessors(blockers).slice(0, 20).map(w => w.slug);
+  const lanePinned = Boolean(record(row.lane_pin));
   return { id, slug, project: pair.project, profile: pair.profile,
-    status, goal: cappedText(row.goal, 16_000) ?? '', ...(bundle ? { bundle_name: bundle } : {}),
+    status, goal: cappedText(row.goal, 16_000) ?? '',
+    ...(bundle ? { bundle_name: bundle } : {}), ...(lanePinned ? { lanePinned: true } : {}),
     ...(updatedAt ? { updatedAt } : {}), ...(createdAt ? { createdAt } : {}), ...(children ? { childCount: children } : {}),
     ...(source ? { source } : {}), ...(approval ? { approval: true } : {}),
     ...(brief ? { brief } : {}), ...(review ? { review } : {}),
@@ -757,6 +761,14 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
     }
   }
 
+  async function readCellTasks(cell: Cell, verify: Verify) {
+    const result = await source.tasks(at(cell, listTimeoutMs));
+    verify();
+    const raw = decoded(result)?.tasks;
+    return Array.isArray(raw) ? { rows: projectRows(raw, value => taskRow(value, cell)) }
+      : { failure: readFailure(cell.profile, '读取任务列表', 'task list', cell, listTimeoutMs, result, '任务列表（tasks）') };
+  }
+
   function failureReason(failure: ReadFailure) {
     if (!failure.refusal) return `pf 的输出缺少${failure.shape}`;
     if (failure.refusal.timedOut) return `pf 未在 ${failure.timeout / 1000} 秒内返回`;
@@ -767,16 +779,11 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
     const cells = cellsOf(selected);
     const pairs = distinctPairs(selected);
     const workspaceOf = new Map([...selected].reverse().map(pair => [`${pair.profile}\n${pair.project}`, pair.workspace]));
-    const [localReads, actives, taskLists] = await Promise.all([
+    const [localReads, actives, taskLists, lanes] = await Promise.all([
       mapLimited(cells, pairConcurrency, cell => localFacts(cell)),
       mapLimited(cells, pairConcurrency, cell => activeJobs(cell, verify)),
-      mapLimited(cells, pairConcurrency, async cell => {
-        const result = await source.tasks(at(cell, listTimeoutMs));
-        verify();
-        const raw = decoded(result)?.tasks;
-        return Array.isArray(raw) ? { rows: projectRows(raw, value => taskRow(value, cell)) }
-          : { failure: readFailure(cell.profile, '读取任务列表', 'task list', cell, listTimeoutMs, result, '任务列表（tasks）') };
-      }),
+      mapLimited(cells, pairConcurrency, cell => readCellTasks(cell, verify)),
+      readHostLaneNames(source.listLanes),
     ]);
     const failures = new Map<string, { profile: string; project?: string; reason: string }>();
     const allFailures: ReadFailure[] = [];
@@ -829,6 +836,7 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
       out.push(...projectCellCards({
         cell,
         facts: factsList[index],
+        lanes,
         jobs: actives[index].jobs ?? [],
         rowByKey,
         tasks: taskRowsByCell[index],
@@ -1129,8 +1137,8 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
         const noteFields = listed ? (notes ? { notes } : {}) : { notesError: reason ? `${notesUnavailable}：${reason}。` : `${notesUnavailable}。` };
         const { blockers: _blockers, waitsOnOwner: _waits, ...shown } = item;
         const stopped = item.status === wistatus.StatusParked ? lastStop((value?.attrs as Data | undefined)?.events) : undefined;
-        const { facts } = await localFacts(cell);
-        const { status: displayStatus, reason: displayReason } = deriveWorkItemState(cardFactsFor(item, facts));
+        const [{ facts }, lanes] = await Promise.all([localFacts(cell), readHostLaneNames(source.listLanes)]);
+        const { status: displayStatus, reason: displayReason } = deriveWorkItemState(cardFactsFor(item, facts, lanes));
         return { item: { ...shown, ...heldStep(item.id, item.project, facts), ...(content !== undefined ? { content } : {}), ...(comments ? { comments } : {}), ...(thread ? { thread } : {}),
           ...(value?.jira ? { jira: value.jira } : {}), ...noteFields,
           ...(stopped ? { stopped } : {}),
