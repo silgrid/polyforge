@@ -66,6 +66,7 @@ const kindLabels: Record<ShareKind, string> = {
   agent: '智能体',
   skill: '技能',
   workflow: '工作流',
+  automation: '自动化任务',
 };
 
 const actionFields: Record<ShareAction['action'], readonly string[]> = {
@@ -83,7 +84,8 @@ function tooLargeText(kind: ShareKind, bytes: number): string {
   return `这个${kindLabels[kind]}有 ${mb} MB，最多公开 1 MB。`;
 }
 
-function hubErrorText(result: PfRefusal): string {
+function hubErrorText(result: PfRefusal, kind?: ShareKind): string {
+  if (kind === 'automation' && result.code === 'CORE-400') return '这个 AIHub 还不支持自动化，先升级它';
   if (result.timedOut) return '超时未返回';
   if (result.code === 'AUTH-401') return 'AIHub 不接受此连接的密钥';
   if (!result.declined && !result.busy) return '连不上';
@@ -121,7 +123,10 @@ function shareFailure(
     return rejected(result, '这一项在 AIHub 上已经不在了，请刷新后重试。', { write, extra });
   }
   if (result.code === 'CORE-400') {
-    return rejected(result, '内容不符合 AIHub 的要求。', { write, extra });
+    const text = kind === 'automation'
+      ? '这个 AIHub 还不支持自动化，先升级它。'
+      : '内容不符合 AIHub 的要求。';
+    return rejected(result, text, { write, extra });
   }
   const code = result.code ? `（${result.code}）` : '';
   return rejected(result, `操作被 AIHub 拒绝${code}。`, { write, extra });
@@ -208,7 +213,7 @@ export function createShares({ pf, cwd, registry: registryRead, builtin, kinds }
       ),
     );
     verify();
-    if (fetched instanceof PfRefusal) throw shareFailure(fetched, { write: false });
+    if (fetched instanceof PfRefusal) throw shareFailure(fetched, { write: false, kind });
     return { fetched, parsed: parseContent(fetched.content) };
   }
 
@@ -240,7 +245,7 @@ export function createShares({ pf, cwd, registry: registryRead, builtin, kinds }
       if (reply instanceof PfRefusal) {
         const hub: ShareHubStatus = isOldHub(reply)
           ? { hub: profile, old: true }
-          : { hub: profile, error: hubErrorText(reply) };
+          : { hub: profile, error: hubErrorText(reply, kind) };
         return { hub, rows: [] as ShareRow[] };
       }
       const rows = (reply.items ?? []).map(entry => shareRow(profile, entry));
@@ -322,7 +327,7 @@ export function createShares({ pf, cwd, registry: registryRead, builtin, kinds }
         ),
       );
       if (removed instanceof PfRefusal) {
-        throw shareFailure(removed, { write: true, action: 'withdraw' });
+        throw shareFailure(removed, { write: true, kind: action.kind, action: 'withdraw' });
       }
       return { ok: true };
     }

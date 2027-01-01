@@ -4,7 +4,7 @@ import { skillSlugPattern } from '@polyforge/contract';
 import type { ShareHubStatus, ShareKind, ShareRow } from '@polyforge/contract';
 import { PageTabs } from '../settings/ui.tsx';
 import { Button, Dialog, ErrorDetail, Field, toast, useAction } from '../ui/index.ts';
-import { shareKindLabels } from './shares.ts';
+import { shareKindLabels, shareUsesSlug } from './shares.ts';
 import type { SharesState } from './shares.ts';
 import './shares.css';
 
@@ -18,6 +18,10 @@ const publishScopes: Record<ShareKind, ReactNode> = {
     <p><strong>不会带上：</strong>模型、权限和按项目写的话。</p>
   </>,
   workflow: <p><strong>会带上：</strong>这个版本的全部文件（LANE.md、步骤说明、启动智能体和脚本），不带试跑数据 trial.yaml。</p>,
+  automation: <>
+    <p><strong>会带上：</strong>名称、说明、执行计划、会发出的 topic、单次超时和脚本。</p>
+    <p><strong>不会带上：</strong>启停状态、运行记录、事件和 data 目录里的数据。</p>
+  </>,
 };
 
 export function PublishShareDialog({ kind, id, name, versionLabel, hubs, rows, onPublish, onClose }: {
@@ -104,7 +108,7 @@ export function WithdrawShareDialog({ name, rows, onWithdraw, onClose }: {
 }
 
 function suggestAlias(kind: ShareKind, row: ShareRow, taken: ReadonlySet<string>): string {
-  const base = kind === 'skill' ? row.item : row.name;
+  const base = shareUsesSlug(kind) ? row.item : row.name;
   const withAuthor = kind === 'agent' ? `${base}（${row.user_name}）` : '';
   if (withAuthor && !taken.has(withAuthor)) return withAuthor;
   for (let index = 2; ; index += 1) {
@@ -115,12 +119,12 @@ function suggestAlias(kind: ShareKind, row: ShareRow, taken: ReadonlySet<string>
 
 function aliasProblem(kind: ShareKind, raw: string, taken: ReadonlySet<string>): string {
   const value = raw.trim();
-  if (!value) return kind === 'skill' ? '写个调用名再安装。' : '写个名字再安装。';
-  if (kind === 'skill') {
+  if (!value) return shareUsesSlug(kind) ? '写个调用名再安装。' : '写个名字再安装。';
+  if (shareUsesSlug(kind)) {
     if (value.length > 64 || !skillSlugPattern.test(value)) {
       return '调用名只能用小写字母、数字和连字符，不能以连字符开头或结尾。';
     }
-    return taken.has(value) ? `本机已经有调用名「${value}」的技能，换一个。` : '';
+    return taken.has(value) ? `本机已经有调用名「${value}」的${shareKindLabels[kind]}，换一个。` : '';
   }
   if (kind === 'workflow' && (/[\\/]/.test(value) || value.startsWith('.') || value.startsWith('_'))) {
     return '名字不能包含斜杠，也不能以点或下划线开头。';
@@ -138,9 +142,10 @@ export function RenameInstallDialog({ kind, row, taken, initialError, onInstall,
 }) {
   const [value, setValue] = useState(() => suggestAlias(kind, row, taken));
   const action = useAction();
+  const bySlug = shareUsesSlug(kind);
   const problem = aliasProblem(kind, value, taken);
-  const inputLabel = kind === 'skill' ? '安装后的调用名' : '安装后的名字';
-  const conflictTarget = kind === 'skill' ? `调用名「${row.item}」` : `叫「${row.name}」`;
+  const inputLabel = bySlug ? '安装后的调用名' : '安装后的名字';
+  const conflictTarget = bySlug ? `调用名「${row.item}」` : `叫「${row.name}」`;
 
   function submit() {
     if (problem) return;
@@ -152,7 +157,7 @@ export function RenameInstallDialog({ kind, row, taken, initialError, onInstall,
     });
   }
 
-  return <Dialog size="small" title={kind === 'skill' ? '改个调用名再安装' : '改个名字再安装'}
+  return <Dialog size="small" title={bySlug ? '改个调用名再安装' : '改个名字再安装'}
     onClose={() => { if (!action.busy) onClose(); }}
     onSubmit={submit}
     footer={<>
@@ -162,6 +167,7 @@ export function RenameInstallDialog({ kind, row, taken, initialError, onInstall,
     <div className="share-dialog-stack">
       <p>本机已经有{conflictTarget}的{shareKindLabels[kind]}。给装来的换一个，原本那份不受影响。</p>
       {kind === 'skill' && <p className="share-dialog-muted">名字保持为「{row.name}」。两个的「什么时候用」一样时，AI 可能用其中任一个。</p>}
+      {kind === 'automation' && <p className="share-dialog-muted">名称保持为「{row.name}」，装来后默认停用。</p>}
       <Field label={inputLabel} error={problem || undefined}>
         <input aria-label={inputLabel} className="pf-inline-input" autoComplete="off" data-autofocus=""
           value={value} disabled={action.busy} aria-invalid={Boolean(problem) || undefined}

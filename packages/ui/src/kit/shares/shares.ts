@@ -18,7 +18,10 @@ export const shareKindLabels: Record<ShareKind, string> = {
   agent: '智能体',
   skill: '技能',
   workflow: '工作流',
+  automation: '自动化任务',
 };
+
+export const shareUsesSlug = (kind: ShareKind): boolean => kind === 'skill' || kind === 'automation';
 
 export const shareHistoryNote = '自己的版本能公开到 AIHub；公开过的不能覆盖保存。';
 

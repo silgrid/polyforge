@@ -1,7 +1,8 @@
+import type { AutomationText } from './automation.ts';
 import type { LaneFiles } from './lane.ts';
 import type { AgentTextChange } from './wire/client/contract.ts';
 
-export const shareKinds = ['agent', 'skill', 'workflow'] as const;
+export const shareKinds = ['agent', 'skill', 'workflow', 'automation'] as const;
 export type ShareKind = (typeof shareKinds)[number];
 
 export const SHARE_CONTENT_MAX_BYTES = 1 << 20;
@@ -25,6 +26,8 @@ export type SharedSkillContent = {
 export type SharedWorkflowContent = {
   files: LaneFiles;
 };
+
+export type SharedAutomationContent = AutomationText;
 
 export type ShareOrigin = {
   hub: string;
@@ -77,12 +80,14 @@ export type ShareContentByKind = {
   agent: SharedAgentContent;
   skill: SharedSkillContent;
   workflow: SharedWorkflowContent;
+  automation: SharedAutomationContent;
 };
 
 export type ShareCompareByKind = {
   agent: ShareTextCompare;
   skill: ShareTextCompare;
   workflow: SharedWorkflowContent;
+  automation: ShareTextCompare;
 };
 
 export type ShareContentReply<K extends ShareKind = ShareKind> = K extends ShareKind

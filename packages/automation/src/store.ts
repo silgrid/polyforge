@@ -37,7 +37,7 @@ export function pickAutomationText(text: AutomationText): AutomationText {
   };
 }
 
-function automationChanges(before: AutomationText, after: AutomationText): AgentTextChange[] {
+export function automationChanges(before: AutomationText, after: AutomationText): AgentTextChange[] {
   const fields: [string, string, string][] = [
     ['name', before.name, after.name],
     ['note', before.note, after.note],

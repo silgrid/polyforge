@@ -1,0 +1,221 @@
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test, type TestContext } from 'node:test';
+import { hasNews, type AutomationChange, type AutomationText, type ShareOrigin, type ShareRow } from '@polyforge/contract';
+import { createEventStore } from '../src/events.ts';
+import { createAutomations } from '../src/service.ts';
+
+const owner = { kind: 'user' } as const;
+
+function originOf(overrides: Partial<ShareOrigin> = {}): ShareOrigin {
+  return {
+    hub: 'team',
+    user: 'usr_a',
+    item: 'pr-watch',
+    by: '小满',
+    version: '20261230.1',
+    at: '2026-12-30T08:00:00Z',
+    hash: 'hash-v1',
+    ...overrides,
+  };
+}
+
+function rowOf(origin: ShareOrigin, overrides: Partial<ShareRow> = {}): ShareRow {
+  return {
+    hub: origin.hub,
+    kind: 'automation',
+    user_id: origin.user,
+    user_name: origin.by,
+    item: origin.item,
+    name: 'PR 巡检',
+    note: '每分钟查待评审 PR',
+    version: origin.version,
+    hash: origin.hash,
+    shared_at: origin.at,
+    mine: false,
+    removable: false,
+    ...overrides,
+  };
+}
+
+function sampleContent(overrides: Partial<AutomationText> = {}): AutomationText {
+  return {
+    name: 'PR 巡检',
+    note: '每分钟查待评审 PR',
+    script: 'console.log("watch v1");\n',
+    schedule: { kind: 'repeat', everyMinutes: 5 },
+    topics: ['github.review'],
+    timeoutMinutes: 15,
+    ...overrides,
+  };
+}
+
+const minuteOf = (iso: string) => new Date(iso).toLocaleString('sv-SE').slice(0, 16);
+
+function world(t: TestContext, now = '2026-12-31T10:00:00') {
+  const root = mkdtempSync(join(tmpdir(), 'shared-automations-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  t.mock.timers.enable({ apis: ['Date'], now: new Date(now) });
+  const state = join(root, 'state');
+  mkdirSync(state, { recursive: true });
+  const open = () => {
+    const events = createEventStore(state, { now: () => Date.now() });
+    return createAutomations<typeof owner>({ state, events, now: () => Date.now() });
+  };
+  let host = open();
+
+  return {
+    root, state,
+    get shares() { return host.shares; },
+    read: () => host.read(),
+    row: (id: string) => host.read().automations.find(item => item.id === id)!,
+    draft: (id: string) => host.read().drafts.find(item => item.id === id)!,
+    versions: (id: string) => host.versions(id),
+    act: (input: AutomationChange) => host.change(owner, input),
+    scriptFile: (id: string) => join(state, 'automations', id, 'main.ts'),
+    restart() { host = open(); },
+    async createOwn(slug: string, text: AutomationText) {
+      const id = (await this.act({ action: 'draft' })).saved!;
+      await this.act({ action: 'draft-change', id, slug, ...text });
+      await this.act({ action: 'draft-save', id });
+    },
+  };
+}
+
+test('published automation versions cannot be overwritten while unpublished versions still can', async t => {
+  const w = world(t);
+  await w.createOwn('pr-watch', sampleContent());
+
+  await w.act({ action: 'draft', id: 'pr-watch' });
+  await w.act({ action: 'draft-change', id: 'pr-watch', script: 'console.log("overwrite v1");\n' });
+  assert.deepEqual(w.draft('pr-watch').save, { next: '20261231.2', overwrite: '20261231.1' });
+  await w.act({ action: 'draft-save', id: 'pr-watch', overwrite: true });
+
+  const taken = await w.shares.take('pr-watch', '20261231.1');
+  assert.deepEqual(taken, {
+    item: 'pr-watch',
+    name: 'PR 巡检',
+    note: '每分钟查待评审 PR',
+    version: '20261231.1',
+    content: sampleContent({ script: 'console.log("overwrite v1");\n' }),
+  });
+
+  await w.shares.mark('pr-watch', '20261231.1', { hub: 'team', hash: 'h1' });
+  await w.shares.mark('pr-watch', '20261231.1', { hub: 'team', hash: 'h1' });
+  assert.deepEqual(w.versions('pr-watch').versions[0]!.shared, [{ hub: 'team', hash: 'h1' }]);
+  assert.deepEqual(w.row('pr-watch').shared, [{ hub: 'team', hash: 'h1' }]);
+
+  await w.act({ action: 'draft', id: 'pr-watch' });
+  await w.act({ action: 'draft-change', id: 'pr-watch', script: 'console.log("v2");\n' });
+  assert.deepEqual(w.draft('pr-watch').save, { next: '20261231.2' });
+  await assert.rejects(w.act({ action: 'draft-save', id: 'pr-watch', overwrite: true }), { httpStatus: 409 });
+  await w.act({ action: 'draft-save', id: 'pr-watch' });
+
+  await w.act({ action: 'draft', id: 'pr-watch' });
+  await w.act({ action: 'draft-change', id: 'pr-watch', script: 'console.log("v2 edit");\n' });
+  assert.deepEqual(w.draft('pr-watch').save, { next: '20261231.3', overwrite: '20261231.2' });
+  await w.act({ action: 'draft-save', id: 'pr-watch', overwrite: true });
+  assert.equal(w.row('pr-watch').script, 'console.log("v2 edit");\n');
+
+  await assert.rejects(w.shares.take('missing', '20261231.1'), { httpStatus: 404 });
+  await assert.rejects(w.shares.take('pr-watch', '20990101.1'), { httpStatus: 404 });
+  await assert.rejects(w.shares.mark('missing', '20261231.1', { hub: 'team', hash: 'h' }), { httpStatus: 404 });
+});
+
+test('installed automation defaults to disabled, checks duplicates by slug, and supports compare, keep, adopt, restart and delete', async t => {
+  const w = world(t);
+  const origin1 = originOf();
+  const content1 = sampleContent();
+
+  const installed = await w.shares.install({ content: content1, origin: origin1 });
+  assert.equal(installed.id, 'pr-watch');
+  assert.deepEqual(await w.shares.origin('pr-watch'), origin1);
+
+  const row1 = w.row('pr-watch');
+  assert.equal(row1.enabled, false);
+  assert.equal(row1.nextAt, undefined);
+  assert.equal(row1.version, undefined);
+  assert.deepEqual(row1.origin, origin1);
+  assert.equal(row1.script, content1.script);
+  assert.equal(readFileSync(w.scriptFile('pr-watch'), 'utf8'), content1.script);
+  assert.deepEqual(w.versions('pr-watch').versions, []);
+  assert.deepEqual(w.versions('pr-watch').official, { at: minuteOf('2026-12-30T08:00:00Z'), text: content1 });
+
+  const isTaken = (error: unknown) => {
+    const err = error as { httpStatus?: number; extra?: { toJSON(): { reason?: string } } };
+    return err.httpStatus === 409 && err.extra?.toJSON().reason === 'taken';
+  };
+  await assert.rejects(
+    w.shares.install({ content: content1, origin: originOf({ user: 'usr_b' }) }),
+    isTaken,
+  );
+  const renamed = await w.shares.install(
+    { content: content1, origin: originOf({ user: 'usr_b' }) },
+    'pr-watch-2',
+  );
+  assert.equal(renamed.id, 'pr-watch-2');
+  assert.equal(w.row('pr-watch-2').enabled, false);
+  assert.equal(w.row('pr-watch-2').name, 'PR 巡检');
+
+  const beforeBad = readFileSync(join(w.state, 'automations.json'), 'utf8');
+  await assert.rejects(
+    w.shares.install({ content: content1, origin: originOf({ item: 'Bad_Slug' }) }),
+    { httpStatus: 400 },
+  );
+  await assert.rejects(
+    w.shares.install({ content: { name: 'Bad', script: '', schedule: { kind: 'continuous' } }, origin: originOf({ item: 'bad-body' }) }),
+    { httpStatus: 400 },
+  );
+  assert.equal(readFileSync(join(w.state, 'automations.json'), 'utf8'), beforeBad);
+
+  await w.restart();
+  assert.equal(w.row('pr-watch').enabled, false);
+  assert.deepEqual(w.row('pr-watch').origin, origin1);
+
+  await w.act({ action: 'draft', id: 'pr-watch' });
+  await w.act({ action: 'draft-change', id: 'pr-watch', script: 'console.log("my local edit");\n' });
+  assert.deepEqual(w.draft('pr-watch').save, { next: '20261231.1' });
+  await assert.rejects(w.act({ action: 'draft-save', id: 'pr-watch', overwrite: true }), { httpStatus: 409 });
+  await w.act({ action: 'draft-save', id: 'pr-watch' });
+  assert.equal(w.row('pr-watch').version, '20261231.1');
+
+  const content2 = sampleContent({ script: 'console.log("watch v2");\n', schedule: { kind: 'repeat', everyMinutes: 10 } });
+  const origin2 = originOf({ version: '20261231.2', at: '2026-12-31T09:00:00Z', hash: 'hash-v2' });
+  const diff = await w.shares.compare('pr-watch', content2);
+  assert.deepEqual(diff.news.map(({ part }) => part), ['schedule', 'script']);
+  assert.deepEqual(diff.mine.map(({ part }) => part), ['schedule', 'script']);
+
+  await w.shares.keep('pr-watch', 'hash-v2');
+  assert.equal(hasNews('automation', w.row('pr-watch').origin, [rowOf(origin2)]), undefined);
+  assert.equal(hasNews('automation', w.row('pr-watch').origin, [rowOf(originOf({ hash: 'hash-v3' }))])?.hash, 'hash-v3');
+
+  await w.shares.adopt('pr-watch', content2, origin2);
+  assert.equal(w.row('pr-watch').version, undefined);
+  assert.equal(w.row('pr-watch').enabled, false);
+  assert.equal(w.row('pr-watch').script, content2.script);
+  assert.deepEqual(w.row('pr-watch').origin, origin2);
+  assert.equal(readFileSync(w.scriptFile('pr-watch'), 'utf8'), content2.script);
+  assert.deepEqual(w.versions('pr-watch').versions.map(({ version }) => version), ['20261231.1']);
+
+  await w.act({ action: 'enable', id: 'pr-watch' });
+  const beforeNext = w.row('pr-watch').nextAt;
+  assert.equal(typeof beforeNext, 'number');
+  const content3 = sampleContent({ script: 'console.log("watch v3");\n', schedule: { kind: 'repeat', everyMinutes: 30 } });
+  const origin3 = originOf({ version: '20261231.3', at: '2026-12-31T10:00:00Z', hash: 'hash-v3' });
+  await w.shares.adopt('pr-watch', content3, origin3);
+  assert.equal(w.row('pr-watch').enabled, true);
+  assert.equal(w.row('pr-watch').script, content3.script);
+  assert.notEqual(w.row('pr-watch').nextAt, beforeNext);
+  assert.equal(readFileSync(w.scriptFile('pr-watch'), 'utf8'), content3.script);
+
+  await w.act({ action: 'delete', id: 'pr-watch' });
+  assert.equal(w.read().automations.find(item => item.id === 'pr-watch'), undefined);
+  assert.equal(existsSync(w.scriptFile('pr-watch')), false);
+
+  await w.createOwn('own-only', sampleContent());
+  await assert.rejects(w.shares.compare('own-only', content1), { httpStatus: 409 });
+  await assert.rejects(w.shares.adopt('own-only', content1, origin1), { httpStatus: 409 });
+  await assert.rejects(w.shares.keep('own-only', 'h2'), { httpStatus: 409 });
+});

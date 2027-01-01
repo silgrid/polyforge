@@ -10,6 +10,7 @@ import type { EventStore } from './events.ts';
 import { createAutomationRunner, type AutomationTiming } from './runner.ts';
 import { nextAutomationAt } from './schedule.ts';
 import { createAutomationScheduler, type AutomationNotice } from './scheduler.ts';
+import { createAutomationShares } from './shares.ts';
 import { automationInUse, automationVersions, createAutomationStore } from './store.ts';
 
 export type { AutomationNotice };
@@ -59,6 +60,7 @@ export function createAutomations<Principal>(options: AutomationsOptions<Princip
   const scheduler = createAutomationScheduler({
     store, runner, serial, now: nowOf, log, notify: options.notify, onChange: options.onChange, timing: options.timing,
   });
+  const shares = createAutomationShares({ store, runner, scheduler, serial, changed });
 
   function pendingEventsOf(trial: AutomationTrial | undefined): AutomationTrialEvent[] {
     if (!trial || trial.status === 'running') return [];
@@ -329,7 +331,7 @@ export function createAutomations<Principal>(options: AutomationsOptions<Princip
   }
 
   return {
-    read, detail, versions, readRun,
+    read, detail, versions, readRun, shares,
     listEvents: (filter: { topic?: string; automationId?: string; limit?: number } = {}): AutomationEventsReply => ({
       events: events.list(filter),
     }),
