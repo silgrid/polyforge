@@ -7,6 +7,7 @@ import { test, type TestContext } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { createEventStore } from '../src/events.ts';
+import { createAutomationRunner } from '../src/runner.ts';
 import { createAutomations } from '../src/service.ts';
 
 const automationIndexUrl = fileURLToPath(new URL('../index.ts', import.meta.url));
@@ -310,4 +311,126 @@ test('event persisted by a running script survives kill -9 of the host and is no
   assert.equal(all[0]?.automationId, 'pr-emitter');
   assert.equal(all[0]?.deliveries.length, 1);
   assert.equal(all[0]?.deliveries[0]?.status, 'pending');
+});
+
+test('cleanupOrphans does not kill an unrelated process reusing a saved pgid and removes crashed trial temp directories', { timeout: 20_000 }, async t => {
+  const root = mkdtempSync(join(tmpdir(), 'automation-pgid-reuse-'));
+  const state = join(root, 'state');
+  const trialTempDir = join(root, 'crashed-trial-dir');
+  mkdirSync(state, { recursive: true });
+  mkdirSync(trialTempDir, { recursive: true });
+  writeFileSync(join(trialTempDir, 'main.ts'), 'console.log(1);');
+
+  const bystander = spawn('sleep', ['300'], { detached: true, stdio: 'ignore' });
+  const stray = spawn('sleep', ['300'], {
+    detached: true,
+    stdio: 'ignore',
+    env: { ...process.env, PF_AUTOMATION_RUN: 'arun_recycled' },
+  });
+  t.after(() => {
+    for (const child of [bystander, stray]) {
+      if (child.pid) {
+        try { process.kill(-child.pid, 'SIGKILL'); } catch {}
+      }
+    }
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  assert.equal(pidAlive(bystander.pid!), true);
+  assert.equal(pidAlive(stray.pid!), true);
+
+  writeFileSync(join(state, 'automation-running.json'), JSON.stringify({
+    arun_recycled: {
+      runId: 'arun_recycled',
+      automationId: 'a1',
+      trial: false,
+      pid: bystander.pid!,
+      pgid: bystander.pid!,
+      startedAt: Date.now() - 5_000,
+      logFile: join(state, 'missing.log'),
+    },
+    atrial_crashed: {
+      runId: 'atrial_crashed',
+      draftId: 'd1',
+      trial: true,
+      pid: 999_999,
+      pgid: 999_999,
+      startedAt: Date.now() - 5_000,
+      logFile: join(trialTempDir, 'trial.log'),
+      tempDir: trialTempDir,
+    },
+  }));
+
+  const runner = createAutomationRunner({ state, events: createEventStore(state) });
+  await runner.cleanupOrphans();
+
+  assert.equal(pidAlive(stray.pid!), false);
+  assert.equal(pidAlive(bystander.pid!), true);
+  assert.equal(existsSync(trialTempDir), false);
+});
+
+test('once automation interrupted mid-run by kill -9 is marked restarted and never runs again or records missed', { timeout: 30_000 }, async t => {
+  const root = mkdtempSync(join(tmpdir(), 'automation-once-kill9-'));
+  const children: ChildProcess[] = [];
+  t.after(async () => {
+    for (const child of children) {
+      if (child.exitCode === null && child.signalCode === null) {
+        try { child.kill('SIGKILL'); } catch {}
+      }
+    }
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  const runnerFile = writeHostRunner(root);
+  const pfDir = join(root, 'bin');
+  const state = join(root, 'state');
+  mkdirSync(pfDir, { recursive: true });
+  mkdirSync(state, { recursive: true });
+  makeFakePf(pfDir);
+
+  const countFile = join(root, 'once-runs.log');
+  const now = Date.now();
+  const dueDate = new Date(now - 2_000);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const at = `${dueDate.getUTCFullYear()}-${pad(dueDate.getUTCMonth() + 1)}-${pad(dueDate.getUTCDate())} ${pad(dueDate.getUTCHours())}:${pad(dueDate.getUTCMinutes())}`;
+
+  const seed = createAutomations({ state, events: createEventStore(state) });
+  const opened = await seed.change({ kind: 'user' }, { action: 'draft' });
+  const id = opened.saved!;
+  await seed.change({ kind: 'user' }, {
+    action: 'draft-change',
+    id,
+    slug: 'once-crash',
+    name: 'once-crash',
+    schedule: { kind: 'once', at, zone: 'UTC' },
+    topics: [],
+    script: `import { appendFileSync } from 'node:fs'; appendFileSync(${JSON.stringify(countFile)}, 'ran\\n'); setInterval(() => {}, 10_000);`,
+  });
+  await seed.change({ kind: 'user' }, { action: 'draft-save', id });
+  await seed.change({ kind: 'user' }, { action: 'enable', id: 'once-crash' });
+
+  const host1 = spawnHost(runnerFile, state, join(root, 'o1.sock'), pfDir);
+  children.push(host1);
+  await waitFor(() => existsSync(countFile));
+
+  const exit1 = new Promise<void>(resolve => host1.once('exit', () => resolve()));
+  process.kill(host1.pid!, 'SIGKILL');
+  await exit1;
+
+  const restarted = createAutomations({
+    state,
+    events: createEventStore(state),
+    now: () => now + 10 * 60_000,
+    tickIntervalMs: 60_000,
+  });
+  t.after(() => restarted.stop());
+  await restarted.start({ socket: join(root, 'o2.sock'), configDir: state, pfDir });
+  await restarted.tick(now + 11 * 60_000);
+
+  const detail = restarted.detail('once-crash');
+  assert.equal(detail.automation?.enabled, false);
+  assert.equal(detail.automation?.nextAt, undefined);
+  assert.equal(readFileSync(countFile, 'utf8').trim().split('\n').length, 1);
+  assert.ok(detail.runs.some(r => r.status === 'restarted' && r.reason === '主机重启'));
+  assert.equal(detail.runs.some(r => r.status === 'missed'), false);
 });

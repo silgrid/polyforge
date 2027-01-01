@@ -61,6 +61,7 @@ export function production(config: Config, launch: EngineLaunch | undefined, opt
       await engine.start();
       current = engine;
       failures = 0;
+      if (closing) return;
       await pages.services.automations.start({ socket: engine.socket, configDir: dirname(configPath) });
     } catch (error) {
       down = errorText(error);
@@ -77,11 +78,11 @@ export function production(config: Config, launch: EngineLaunch | undefined, opt
     clearTimeout(retry);
     return closing ??= (async () => {
       pages.services.sessions.stopTimers();
-      await pages.services.automations.stop();
       stopEventPrune();
       await pages.services.mailbox.close();
       if (pages.services.slots.snapshot().paused || maintenance(config.state)) pages.services.leaveGoOn();
       await starting;
+      await pages.services.automations.stop();
       try { await current?.shutdown('the station is stopping'); }
       finally { await pages.close(); }
     })();

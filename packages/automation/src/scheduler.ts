@@ -33,6 +33,7 @@ export type AutomationNotice = {
 export type SchedulerOptions = {
   store: ReturnType<typeof createAutomationStore>;
   runner: ReturnType<typeof createAutomationRunner>;
+  serial: <T>(task: () => Promise<T>) => Promise<T>;
   now: () => number;
   log: (line: string) => void;
   notify?: (notice: AutomationNotice) => void;
@@ -44,7 +45,7 @@ export type SchedulerOptions = {
 };
 
 export function createAutomationScheduler(options: SchedulerOptions) {
-  const { store, runner, now: nowOf, log } = options;
+  const { store, runner, serial, now: nowOf, log } = options;
   const backoffBaseMs = options.continuousBackoffBaseMs ?? CONTINUOUS_BACKOFF_BASE_MS;
   const backoffMaxMs = options.continuousBackoffMaxMs ?? CONTINUOUS_BACKOFF_MAX_MS;
   const stableMs = options.continuousStableMs ?? DEFAULT_CONTINUOUS_STABLE_MS;
@@ -68,7 +69,7 @@ export function createAutomationScheduler(options: SchedulerOptions) {
     store.saveStates(states);
     const timer = setTimeout(() => {
       retryTimers.delete(id);
-      void launchIfContinuous(id).catch(error => log(`automation continuous retry ${id}: ${errorText(error)}`));
+      void serial(() => launchIfContinuous(id)).catch(error => log(`automation continuous retry ${id}: ${errorText(error)}`));
     }, delayMs);
     timer.unref();
     retryTimers.set(id, timer);
@@ -126,11 +127,11 @@ export function createAutomationScheduler(options: SchedulerOptions) {
     const entry = store.stateOf(states, id);
     store.upsertRun(entry, run);
     runner.pruneLogs(id, new Set(entry.runs.map(item => item.id)));
-    if (current && !stoppedByHost) {
-      if (current.schedule.kind === 'once') {
-        entry.enabled = false;
-        delete entry.nextAt;
-      } else if (current.schedule.kind === 'continuous') {
+    if (current?.schedule.kind === 'once') {
+      entry.enabled = false;
+      delete entry.nextAt;
+    } else if (current && !stoppedByHost) {
+      if (current.schedule.kind === 'continuous') {
         finishContinuous(id, current.name, entry, run);
       } else {
         finishRepeat(id, current.name, entry, run);
@@ -150,8 +151,10 @@ export function createAutomationScheduler(options: SchedulerOptions) {
       script: current.script,
       continuous: current.schedule.kind === 'continuous',
       timeoutMinutes: current.timeoutMinutes,
+      still: () => running && store.loadStates()[id]?.enabled === true,
       onFinish: (finished, stoppedByHost) => handleLiveFinish(id, finished, stoppedByHost),
     });
+    if (!run) return;
     const states = store.loadStates();
     const entry = store.stateOf(states, id);
     store.upsertRun(entry, run);
@@ -172,12 +175,13 @@ export function createAutomationScheduler(options: SchedulerOptions) {
   }
 
   async function applyScheduleChange(id: string, before: AutomationText, after: AutomationText): Promise<void> {
-    const states = store.loadStates();
-    const entry = states[id];
-    if (!entry?.enabled) return;
+    if (!store.loadStates()[id]?.enabled) return;
     if (before.schedule.kind === 'continuous' || after.schedule.kind === 'continuous') {
       cancelRetry(id);
       await runner.stopLive(id, '脚本已更新');
+      const states = store.loadStates();
+      const entry = states[id];
+      if (!entry?.enabled) return;
       if (after.schedule.kind === 'continuous') {
         delete entry.nextAt;
         entry.consecutiveFailures = 0;
@@ -185,14 +189,20 @@ export function createAutomationScheduler(options: SchedulerOptions) {
         await launchIfContinuous(id);
         return;
       }
+      entry.nextAt = nextAutomationAt(after.schedule, nowOf());
+      store.saveStates(states);
+      return;
     }
     if (!sameSchedule(before.schedule, after.schedule)) {
+      const states = store.loadStates();
+      const entry = states[id];
+      if (!entry?.enabled) return;
       entry.nextAt = nextAutomationAt(after.schedule, nowOf());
       store.saveStates(states);
     }
   }
 
-  async function tick(now = nowOf()): Promise<void> {
+  async function tickNow(now = nowOf()): Promise<void> {
     if (!running || !runner.isReady()) return;
     const saved = store.loadAutomations();
     const states = store.loadStates();
@@ -205,7 +215,11 @@ export function createAutomationScheduler(options: SchedulerOptions) {
       const current = automationInUse(kept);
       if (current.schedule.kind === 'continuous') continue;
       if (entry.nextAt === undefined) {
-        entry.nextAt = nextAutomationAt(current.schedule, now);
+        if (current.schedule.kind === 'once') {
+          entry.enabled = false;
+        } else {
+          entry.nextAt = nextAutomationAt(current.schedule, now);
+        }
         changed = true;
         continue;
       }
@@ -250,35 +264,43 @@ export function createAutomationScheduler(options: SchedulerOptions) {
     await Promise.all(toLaunch.map(id => launchLive(id).catch(error => log(`automation launch ${id}: ${errorText(error)}`))));
   }
 
-  async function start(runtime: AutomationRuntime): Promise<void> {
-    runner.setRuntime(runtime);
-    const orphans = await runner.cleanupOrphans();
-    store.recordOrphans(orphans, nowOf());
-    running = true;
-    const saved = store.loadAutomations();
-    const states = store.loadStates();
-    for (const [id, kept] of Object.entries(saved)) {
-      if (states[id]?.enabled && automationInUse(kept).schedule.kind === 'continuous') {
-        await launchIfContinuous(id);
+  function start(runtime: AutomationRuntime): Promise<void> {
+    return serial(async () => {
+      runner.setRuntime(runtime);
+      const orphans = await runner.cleanupOrphans();
+      const saved = store.loadAutomations();
+      store.recordOrphans(orphans, saved, nowOf());
+      running = true;
+      const states = store.loadStates();
+      for (const [id, kept] of Object.entries(saved)) {
+        if (states[id]?.enabled && automationInUse(kept).schedule.kind === 'continuous') {
+          await launchIfContinuous(id);
+        }
       }
-    }
-    await tick();
-    if (!tickTimer) {
-      tickTimer = setInterval(() => {
-        void tick().catch(error => log(`automation tick: ${errorText(error)}`));
-      }, tickIntervalMs);
-      tickTimer.unref();
-    }
+      await tickNow();
+      if (!tickTimer) {
+        tickTimer = setInterval(() => {
+          void tick().catch(error => log(`automation tick: ${errorText(error)}`));
+        }, tickIntervalMs);
+        tickTimer.unref();
+      }
+    });
   }
 
-  async function stop(): Promise<void> {
+  function stop(): Promise<void> {
     running = false;
     clearInterval(tickTimer);
     tickTimer = undefined;
     for (const timer of retryTimers.values()) clearTimeout(timer);
     retryTimers.clear();
-    await runner.stopAll('主机停止');
-    runner.setRuntime(undefined);
+    return serial(async () => {
+      await runner.stopAll('主机停止');
+      runner.setRuntime(undefined);
+    });
+  }
+
+  function tick(now?: number): Promise<void> {
+    return serial(() => tickNow(now));
   }
 
   return {

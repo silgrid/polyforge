@@ -11,7 +11,7 @@ import {
   type AutomationChange,
   type AutomationSchedule,
 } from '@polyforge/contract';
-import { SessionStore } from '@polyforge/session/host';
+import { createDraftChats, SessionStore } from '@polyforge/session/host';
 import { createEventStore } from '../src/events.ts';
 import { createAutomations, type AutomationNotice } from '../src/service.ts';
 
@@ -114,22 +114,25 @@ async function setupWorld(t: TestContext, opts: {
     return createAutomations<typeof owner>({
       state,
       events,
-      store,
-      startChat: async agent => ({
-        harness: 'pi',
-        start: { public: false, agent: { id: agent.id, name: agent.name, prompt: agent.prompt } },
+      draftChats: spec => createDraftChats<typeof owner>({
+        store,
+        start: async agent => ({
+          harness: 'pi',
+          start: { public: false, agent: { id: agent.id, name: agent.name, prompt: agent.prompt } },
+        }),
+        archive: async (_p, id) => {
+          const s = store.sessions.get(id);
+          if (s) store.update(s, { archived: true });
+        },
+        restore: async (_p, id) => {
+          const s = store.sessions.get(id);
+          if (s) store.update(s, { archived: false });
+        },
+        erase: async (_p, id) => {
+          store.sessions.delete(id);
+        },
+        ...spec,
       }),
-      archiveChat: async (_p, id) => {
-        const s = store.sessions.get(id);
-        if (s) store.update(s, { archived: true });
-      },
-      restoreChat: async (_p, id) => {
-        const s = store.sessions.get(id);
-        if (s) store.update(s, { archived: false });
-      },
-      eraseChat: async (_p, id) => {
-        store.sessions.delete(id);
-      },
       notify: notice => notices.push(notice),
       now,
       baseEnv: opts.baseEnv ?? { PATH: process.env.PATH, HOME: root, PF_STATION_PASSWORD: 'secret-password', UNLISTED_VAR: 'nope' },
@@ -530,4 +533,233 @@ test('scripts refuse trials before start, respect env allowlist, enforce trial t
   await waitFor(() => w.service.detail('stop-trial').automation?.trial?.status === 'running');
   await w.act({ action: 'trial-stop', id: 'stop-trial' });
   await waitFor(() => w.service.detail('stop-trial').automation?.trial?.status === 'stopped');
+});
+
+test('updating script of a running continuous automation marks the previous run stopped instead of stuck running', async t => {
+  const w = await setupWorld(t);
+  await w.boot();
+
+  await w.createSaved({
+    slug: 'hot-swap',
+    schedule: { kind: 'continuous' },
+    script: 'console.log("v1"); setInterval(() => {}, 10_000);',
+  });
+  await w.act({ action: 'enable', id: 'hot-swap' });
+  await waitFor(() => w.service.detail('hot-swap').automation?.running === true);
+  const firstRunId = w.service.detail('hot-swap').runs[0]!.id;
+
+  await w.act({ action: 'draft', id: 'hot-swap' });
+  await w.act({ action: 'draft-change', id: 'hot-swap', script: 'console.log("v2"); setInterval(() => {}, 10_000);' });
+  await w.act({ action: 'draft-save', id: 'hot-swap' });
+
+  await waitFor(() => {
+    const runs = w.service.detail('hot-swap').runs;
+    return runs.length >= 2 && runs[0]!.id !== firstRunId && runs[0]!.status === 'running';
+  });
+  const firstRun = w.service.detail('hot-swap').runs.find(r => r.id === firstRunId);
+  assert.equal(firstRun?.status, 'stopped');
+  assert.equal(firstRun?.reason, '脚本已更新');
+});
+
+test('editing main.ts directly on disk invalidates the previous trial and pending events', async t => {
+  const w = await setupWorld(t);
+  await w.boot();
+
+  const opened = await w.act({ action: 'draft' });
+  const draftId = opened.saved!;
+  await w.act({
+    action: 'draft-change',
+    id: draftId,
+    slug: 'ai-edited',
+    name: 'AI 直接改脚本',
+    schedule: { kind: 'repeat', everyMinutes: 5 },
+    topics: ['github.review'],
+    script: [
+      "import { execFileSync } from 'node:child_process';",
+      "execFileSync('pf', ['event', 'send', '--topic', 'github.review', '--id', 'ai-1', '--title', 'PR 1']);",
+    ].join('\n'),
+  });
+  await w.act({ action: 'trial', id: draftId });
+  await waitFor(() => w.service.detail(draftId).draft?.trial?.status === 'ok');
+  assert.equal(w.service.detail(draftId).pendingEvents.length, 1);
+
+  writeFileSync(join(w.state, 'automation-drafts', draftId, 'main.ts'), 'console.log("rewritten by AI");\n');
+
+  const afterEdit = w.service.detail(draftId);
+  assert.equal(afterEdit.draft?.trial, undefined);
+  assert.equal(afterEdit.pendingEvents.length, 0);
+
+  await w.act({ action: 'draft-save', id: draftId });
+  await w.act({ action: 'enable', id: 'ai-edited' });
+  assert.equal(w.service.detail('ai-edited').automation?.enabled, true);
+  assert.equal(w.events.isSeen('github.review', 'ai-1'), false);
+});
+
+test('disabling while a launch is in flight leaves no orphan process running', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'automation-race-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const state = join(root, 'state');
+  const binDir = join(root, 'bin');
+  mkdirSync(state, { recursive: true });
+  mkdirSync(binDir, { recursive: true });
+  makeFakePf(binDir);
+  const dirs = Array.from({ length: 80 }, (_, i) => join(root, `d${i}`));
+  for (const d of dirs) mkdirSync(d);
+
+  let clock = Date.UTC(2027, 0, 1, 10, 0, 0);
+  const events = createEventStore(state, { now: () => clock });
+  const svc = createAutomations<typeof owner>({
+    state,
+    events,
+    now: () => clock,
+    baseEnv: { PATH: [...dirs, binDir, process.env.PATH ?? ''].join(':'), HOME: root },
+    tickIntervalMs: 60_000,
+  });
+  t.after(() => svc.stop());
+  await svc.start({ socket: join(root, 'unused.sock'), configDir: root });
+
+  const pidFile = join(root, 'race-pid.txt');
+  const opened = await svc.change(owner, { action: 'draft' });
+  await svc.change(owner, {
+    action: 'draft-change',
+    id: opened.saved!,
+    slug: 'race-disable',
+    name: 'race-disable',
+    schedule: { kind: 'repeat', everyMinutes: 1 },
+    topics: [],
+    script: `import { writeFileSync } from 'node:fs'; writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)); setInterval(() => {}, 10_000);`,
+  });
+  await svc.change(owner, { action: 'draft-save', id: opened.saved! });
+  await svc.change(owner, { action: 'enable', id: 'race-disable' });
+
+  clock = Date.UTC(2027, 0, 1, 10, 1, 0);
+  await Promise.all([
+    svc.tick(),
+    svc.change(owner, { action: 'disable', id: 'race-disable' }),
+  ]);
+  await sleep(300);
+
+  assert.equal(svc.detail('race-disable').automation?.enabled, false);
+  assert.equal(svc.detail('race-disable').automation?.running, false);
+  if (existsSync(pidFile)) {
+    const pid = Number(readFileSync(pidFile, 'utf8'));
+    let alive = false;
+    try { process.kill(pid, 0); alive = true; } catch {}
+    if (alive) {
+      try { process.kill(-pid, 'SIGKILL'); } catch {}
+    }
+    assert.equal(alive, false);
+  }
+});
+
+test('once automation stopped mid-run by host stop does not re-run or record missed after restart', async t => {
+  const w = await setupWorld(t);
+  await w.boot();
+
+  await w.createSaved({
+    slug: 'once-stop',
+    schedule: { kind: 'once', at: '2027-01-01 10:05', zone: 'UTC' },
+    script: 'setInterval(() => {}, 10_000);',
+  });
+  await w.act({ action: 'enable', id: 'once-stop' });
+  w.setNow(Date.UTC(2027, 0, 1, 10, 5, 5));
+  await w.service.tick();
+  await waitFor(() => w.service.detail('once-stop').automation?.running === true);
+
+  await w.service.stop();
+  w.setNow(Date.UTC(2027, 0, 1, 10, 15, 5));
+  await w.restart();
+  await w.service.tick();
+
+  const detail = w.service.detail('once-stop');
+  assert.equal(detail.automation?.enabled, false);
+  assert.equal(detail.automation?.nextAt, undefined);
+  assert.equal(detail.runs.length, 1);
+  assert.equal(detail.runs[0]?.status, 'stopped');
+  assert.equal(detail.runs.some(r => r.status === 'missed'), false);
+});
+
+test('failed archiveChat during saveExisting does not send or mark pending trial events as seen', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'automation-save-order-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const state = join(root, 'state');
+  const binDir = join(root, 'bin');
+  const socketPath = join(root, 'daemon.sock');
+  mkdirSync(state, { recursive: true });
+  mkdirSync(binDir, { recursive: true });
+  makeFakePf(binDir);
+
+  const events = createEventStore(state);
+  const store = new SessionStore(state);
+  let failArchive = false;
+  const svc = createAutomations<typeof owner>({
+    state,
+    events,
+    draftChats: spec => createDraftChats<typeof owner>({
+      store,
+      start: async agent => ({
+        harness: 'pi',
+        start: { public: false, agent: { id: agent.id, name: agent.name, prompt: agent.prompt } },
+      }),
+      archive: async () => {
+        if (failArchive) throw new Error('archive failed');
+      },
+      restore: async () => undefined,
+      erase: async () => undefined,
+      ...spec,
+    }),
+    tickIntervalMs: 60_000,
+  });
+  t.after(() => svc.stop());
+
+  const sockServer = createServer(conn => {
+    const chunks: Buffer[] = [];
+    conn.on('data', chunk => chunks.push(chunk));
+    conn.on('end', () => {
+      const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      const meta = body.runId ? svc.resolveRun(body.runId) : undefined;
+      events.send({
+        topic: body.topic,
+        id: body.id,
+        title: body.title,
+        mode: meta?.trial ? 'trial' : 'live',
+        source: 'automation',
+        ...(meta?.automationId && { automationId: meta.automationId }),
+        ...(body.runId && { runId: body.runId }),
+      });
+      conn.end('200\n');
+    });
+  });
+  await new Promise<void>(resolve => sockServer.listen(socketPath, resolve));
+  t.after(() => new Promise<void>(resolve => sockServer.close(() => resolve())));
+  await svc.start({ socket: socketPath, configDir: root, pfDir: binDir });
+
+  const opened = await svc.change(owner, { action: 'draft' });
+  const d = opened.saved!;
+  await svc.change(owner, {
+    action: 'draft-change',
+    id: d,
+    slug: 'order-check',
+    name: 'order-check',
+    schedule: { kind: 'repeat', everyMinutes: 5 },
+    topics: ['ops.test'],
+    script: 'console.log("v1");',
+  });
+  await svc.change(owner, { action: 'draft-save', id: d });
+  await svc.change(owner, { action: 'enable', id: 'order-check' });
+
+  await svc.change(owner, { action: 'draft', id: 'order-check' });
+  await svc.ensure(owner, 'order-check');
+  await svc.change(owner, {
+    action: 'draft-change',
+    id: 'order-check',
+    script: "import { execFileSync } from 'node:child_process'; execFileSync('pf', ['event', 'send', '--topic', 'ops.test', '--id', 'ord-1', '--title', 'Order']);",
+  });
+  await svc.change(owner, { action: 'trial', id: 'order-check' });
+  await waitFor(() => svc.detail('order-check').draft?.trial?.status === 'ok');
+
+  failArchive = true;
+  await assert.rejects(svc.change(owner, { action: 'draft-save', id: 'order-check', existing: 'send' }), /archive failed/);
+  assert.equal(events.list().length, 0);
+  assert.equal(events.isSeen('ops.test', 'ord-1'), false);
 });

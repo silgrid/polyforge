@@ -112,7 +112,7 @@ export function createAutomationStore(state: string) {
     if (entry.runs.length > MAX_RUN_HISTORY) entry.runs = entry.runs.slice(0, MAX_RUN_HISTORY);
   }
 
-  function recordOrphans(orphans: readonly OrphanedRun[], at: number): void {
+  function recordOrphans(orphans: readonly OrphanedRun[], saved: SavedAutomations, at: number): void {
     if (orphans.length === 0) return;
     const states = loadStates();
     for (const orphan of orphans) {
@@ -127,6 +127,11 @@ export function createAutomationStore(state: string) {
         reason: '主机重启',
         ...(orphan.outputTail !== undefined && { outputTail: orphan.outputTail }),
       });
+      const kept = saved[orphan.automationId];
+      if (kept && automationInUse(kept).schedule.kind === 'once') {
+        entry.enabled = false;
+        delete entry.nextAt;
+      }
     }
     saveStates(states);
   }

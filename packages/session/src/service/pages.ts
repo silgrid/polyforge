@@ -582,7 +582,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
   archiveUnfinishedHeirs();
 
   return {
-    liaison, reader, agents: { ...agentDrafts, read: readAgents, change: changeAgent }, skills, busyHolds, stopInside,
+    liaison, reader, agents: { ...agentDrafts, read: readAgents, change: changeAgent }, skills, agentStart, busyHolds, stopInside,
     rows, running, ensure, templates, startFrom, projectFor, refuseWorkflowStart, startedNamed, stopStarted, waited,
     removeUnused, patch, erase, background, worktrees, command, chain, handovers: auto, changing: handOver.changing,
     agentsFor, agentsToName, archiveStarted, firstHarness, childAtWork: handOver.childAtWork,

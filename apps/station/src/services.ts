@@ -11,9 +11,9 @@ import {
   agentStartMeta, askSession, editsDraft, liaisonAgent, sessions, useRefusal,
   type Harness, type Session, type SessionOptions, type Sessions, type TurnLimits,
 } from '@polyforge/session/host';
-import { candidateHarnesses, type Agent, type HarnessUse } from '@polyforge/contract';
+import type { HarnessUse } from '@polyforge/contract';
 import { defaultMaxConcurrentJobs } from '@polyforge/settings';
-import { errorText, failure, PfError } from '@polyforge/kernel';
+import { errorText, PfError } from '@polyforge/kernel';
 import type { workflowRuns } from '@polyforge/workflow/host';
 import { bindEventSources } from './events.ts';
 
@@ -43,37 +43,10 @@ function createStationAutomation({ options, service, mailbox, bus, log }: {
   log: (line: string) => void;
 }) {
   const stationEvents = createStationEvents(options.state, bus, log);
-  async function startChat(agent: Agent) {
-    for (const harness of candidateHarnesses) {
-      const adapter = options.adapters[harness];
-      if (!adapter) continue;
-      let ok = false;
-      try { ok = options.available ? await options.available(harness) : await adapter.available(); } catch {}
-      if (!ok) continue;
-      const defaults = options.initialOptions?.(harness);
-      return {
-        harness,
-        start: {
-          ...(defaults?.requested && { requested: defaults.requested }),
-          access: defaults?.access,
-          public: agent.public ?? ('host' as const),
-          agent: { id: agent.id, name: agent.name, prompt: agent.prompt },
-        },
-      };
-    }
-    throw failure(409, '没有可用的 Harness，请先在设置中安装');
-  }
   const automations: Automations = createAutomations({
     state: options.state,
     events: stationEvents.events,
-    store: service.store,
-    startChat,
-    archiveChat: (principal, id) => service.patch(principal, { id, archived: true }),
-    restoreChat: async (principal, id) => {
-      await service.patch(principal, { id, archived: false });
-      await service.hostFor(service.store.sessions.get(id)!).resume();
-    },
-    eraseChat: (principal, id) => service.erase(principal, { id, removeWorktrees: false }),
+    draftChats: service.draftChats,
     notify(notice) {
       void mailbox.ingest({
         id: `automation-failed:${notice.automationId}:${notice.at}`,

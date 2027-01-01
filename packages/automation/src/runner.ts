@@ -63,6 +63,7 @@ export type PersistedRun = {
   pgid: number;
   startedAt: number;
   logFile: string;
+  tempDir?: string;
 };
 
 export type OrphanedRun = PersistedRun & { outputTail?: string };
@@ -72,6 +73,7 @@ export type LiveRunSpec = {
   script: string;
   continuous: boolean;
   timeoutMinutes?: number;
+  still?: () => boolean;
   onFinish: (run: AutomationRun, stoppedByHost: boolean) => void;
 };
 
@@ -80,6 +82,7 @@ export type TrialRunSpec = {
   automationId?: string;
   script: string;
   continuous: boolean;
+  still?: () => boolean;
 };
 
 type ActiveProcess = {
@@ -152,7 +155,7 @@ export function createAutomationRunner(options: RunnerOptions) {
   const activeByRun = new Map<string, ActiveProcess>();
   const liveByAutomation = new Map<string, ActiveProcess>();
   const trialByTarget = new Map<string, ActiveProcess>();
-  const trials = new Map<string, AutomationTrial>();
+  const trials = new Map<string, { script: string; trial: AutomationTrial }>();
 
   const scriptDirOf = (id: string) => join(state, 'automations', id);
   const runsDirOf = (id: string) => join(state, 'automation-runs', id);
@@ -215,12 +218,17 @@ export function createAutomationRunner(options: RunnerOptions) {
       const marker = `${AUTOMATION_RUN_ENV}=${entry.runId}`;
       try {
         const marked = await scanEnvMarkers([marker]);
-        if (marked.length > 0) {
+        if (marked.includes(entry.pgid)) {
           await killGroup(entry.pgid, 2_000).catch(error => log(`automation cleanup killGroup: ${errorText(error)}`));
+        }
+        if (marked.length > 0) {
           await cleanupByMarkers([marker], 2_000).catch(error => log(`automation cleanup markers: ${errorText(error)}`));
         }
       } catch (error) {
         log(`automation cleanup ${entry.runId}: ${errorText(error)}`);
+      }
+      if (entry.trial && entry.tempDir) {
+        rmSync(entry.tempDir, { recursive: true, force: true });
       }
       if (!entry.trial && entry.automationId) {
         orphaned.push({ ...entry, outputTail: readOutputTail(entry.logFile) });
@@ -263,13 +271,14 @@ export function createAutomationRunner(options: RunnerOptions) {
     }
   }
 
-  async function startLive(spec: LiveRunSpec): Promise<AutomationRun> {
+  async function startLive(spec: LiveRunSpec): Promise<AutomationRun | undefined> {
     if (!runtime) throw failure(409, '主机还在启动，稍等再试。');
     const runId = `arun_${randomUUID()}`;
     const startedAt = nowOf();
+    const env = await buildEnv(runId);
+    if (!runtime || (spec.still && !spec.still())) return undefined;
     const dir = writeScriptFiles(spec.automationId, spec.script);
     const logFile = join(runsDirOf(spec.automationId), `${runId}.log`);
-    const env = await buildEnv(runId);
     const timeoutMinutes = spec.timeoutMinutes ?? DEFAULT_TIMEOUT_MINUTES;
     const timeoutMs = spec.continuous ? undefined : timeoutMinutes * 60_000;
     const grouped = spawnScript(dir, join(dir, 'main.ts'), logFile, env, timeoutMs);
@@ -299,7 +308,6 @@ export function createAutomationRunner(options: RunnerOptions) {
       if (rotator) clearInterval(rotator);
       activeByRun.delete(runId);
       if (liveByAutomation.get(spec.automationId) === active) liveByAutomation.delete(spec.automationId);
-      removePersistedRun(runId);
       const endedAt = nowOf();
       const outcome = classifyEnd(active, end, `运行超过 ${timeoutMinutes} 分钟，已停止。`, false);
       const tail = readOutputTail(logFile);
@@ -315,6 +323,7 @@ export function createAutomationRunner(options: RunnerOptions) {
         },
         active.stopReason !== undefined,
       );
+      removePersistedRun(runId);
     });
 
     return { id: runId, startedAt, status: 'running' };
@@ -325,16 +334,17 @@ export function createAutomationRunner(options: RunnerOptions) {
     await stopTrial(spec.targetId);
     const runId = `atrial_${randomUUID()}`;
     const startedAt = nowOf();
+    const env = await buildEnv(runId);
+    if (!runtime || (spec.still && !spec.still())) throw failure(409, '主机还在启动，稍等再试。');
     const tempDir = mkdtempSync(join(tmpdir(), 'pf-auto-trial-'));
     mkdirSync(join(tempDir, 'data'), { recursive: true, mode: 0o700 });
     writeFileAtomic(join(tempDir, 'package.json'), MODULE_PKG_JSON);
     writeFileAtomic(join(tempDir, 'main.ts'), spec.script);
     const logFile = join(tempDir, 'trial.log');
-    const env = await buildEnv(runId);
     const timeoutMs = spec.continuous ? continuousTrialTimeoutMs : trialTimeoutMs;
     const trialEvents: AutomationTrialEvent[] = [];
     const trial: AutomationTrial = { runId, status: 'running', startedAt, events: trialEvents };
-    trials.set(spec.targetId, trial);
+    trials.set(spec.targetId, { script: spec.script, trial });
 
     const unsubscribe = events.onTrialEvent(notice => {
       if (notice.runId !== runId) return;
@@ -373,6 +383,7 @@ export function createAutomationRunner(options: RunnerOptions) {
         pgid: pid,
         startedAt,
         logFile,
+        tempDir,
       });
     }
     options.onTrialChanged?.(spec.targetId, structuredClone(trial));
@@ -381,7 +392,6 @@ export function createAutomationRunner(options: RunnerOptions) {
       unsubscribe();
       activeByRun.delete(runId);
       if (trialByTarget.get(spec.targetId) === active) trialByTarget.delete(spec.targetId);
-      removePersistedRun(runId);
       const endedAt = nowOf();
       const timeoutReason = spec.continuous ? '持续运行试跑满 1 分钟，已停止。' : '试跑超过 5 分钟，已停止。';
       const outcome = classifyEnd(active, end, timeoutReason, spec.continuous);
@@ -392,6 +402,7 @@ export function createAutomationRunner(options: RunnerOptions) {
       trial.durationMs = Math.max(0, endedAt - startedAt);
       if (outcome.reason) trial.reason = outcome.reason;
       if (tail !== undefined) trial.outputTail = tail;
+      removePersistedRun(runId);
       options.onTrialChanged?.(spec.targetId, structuredClone(trial));
     });
 
@@ -451,12 +462,12 @@ export function createAutomationRunner(options: RunnerOptions) {
     stopTrial,
     stopAll,
     isLiveRunning: (automationId: string) => liveByAutomation.has(automationId),
-    trialOf: (targetId: string) => {
+    trialOf: (targetId: string, script: string) => {
       const found = trials.get(targetId);
-      return found ? structuredClone(found) : undefined;
+      return found && found.script === script ? structuredClone(found.trial) : undefined;
     },
-    setTrial(targetId: string, trial: AutomationTrial | undefined) {
-      if (trial) trials.set(targetId, structuredClone(trial));
+    setTrial(targetId: string, script: string, trial: AutomationTrial | undefined) {
+      if (trial) trials.set(targetId, { script, trial: structuredClone(trial) });
       else trials.delete(targetId);
     },
     clearTrial: (targetId: string) => { trials.delete(targetId); },

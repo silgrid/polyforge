@@ -12,7 +12,7 @@ import {
   type Principal as ContractPrincipal,
 } from '@polyforge/contract';
 import { failure } from '@polyforge/kernel';
-import { createDraftChats, type Harness, type SessionStore } from '@polyforge/session/host';
+import type { createDraftChats } from '@polyforge/session/host';
 import { automationAuthoring, createAutomationDrafts } from './drafts.ts';
 import type { EventStore } from './events.ts';
 import { createAutomationRunner } from './runner.ts';
@@ -22,14 +22,16 @@ import { automationInUse, automationVersions, createAutomationStore, emptyAutoma
 
 export type { AutomationNotice };
 
+export type DraftChatPort<Principal> = (spec: {
+  home: (id: string) => string;
+  dir: (id: unknown) => string;
+  authoring: Agent;
+}) => ReturnType<typeof createDraftChats<Principal>>;
+
 export type AutomationsOptions<Principal> = {
   state: string;
   events: EventStore;
-  store?: SessionStore;
-  startChat?: (agent: Agent) => Promise<{ harness: Harness; start: Parameters<SessionStore['create']>[2] }>;
-  archiveChat?: (principal: Principal, id: string) => Promise<unknown>;
-  restoreChat?: (principal: Principal, id: string) => Promise<unknown>;
-  eraseChat?: (principal: Principal, id: string) => Promise<unknown>;
+  draftChats?: DraftChatPort<Principal>;
   notify?: (notice: AutomationNotice) => void;
   onChange?: (detail: { kind: string; id?: string }) => void;
   now?: () => number;
@@ -59,18 +61,14 @@ export function createAutomations<Principal>(options: AutomationsOptions<Princip
 
   const store = createAutomationStore(state);
   const drafts = createAutomationDrafts(state, automationVersions);
-  const chats = options.store && options.startChat && options.archiveChat && options.restoreChat && options.eraseChat
-    ? createDraftChats<Principal>({
-      store: options.store,
-      home: drafts.home,
-      dir: drafts.dir,
-      authoring: automationAuthoring,
-      start: options.startChat,
-      archive: options.archiveChat,
-      restore: options.restoreChat,
-      erase: options.eraseChat,
-    })
-    : undefined;
+  const chats = options.draftChats?.({ home: drafts.home, dir: drafts.dir, authoring: automationAuthoring });
+
+  let tail: Promise<unknown> = Promise.resolve();
+  function serial<T>(task: () => Promise<T>): Promise<T> {
+    const next = tail.then(task);
+    tail = next.catch(() => undefined);
+    return next;
+  }
 
   const runner = createAutomationRunner({
     state,
@@ -89,6 +87,7 @@ export function createAutomations<Principal>(options: AutomationsOptions<Princip
   const scheduler = createAutomationScheduler({
     store,
     runner,
+    serial,
     now: nowOf,
     log,
     notify: options.notify,
@@ -98,13 +97,6 @@ export function createAutomations<Principal>(options: AutomationsOptions<Princip
     continuousBackoffMaxMs: options.continuousBackoffMaxMs,
     continuousStableMs: options.continuousStableMs,
   });
-
-  let tail: Promise<unknown> = Promise.resolve();
-  function serial<T>(task: () => Promise<T>): Promise<T> {
-    const next = tail.then(task);
-    tail = next.catch(() => undefined);
-    return next;
-  }
 
   function pendingEventsOf(trial: AutomationTrial | undefined): AutomationTrialEvent[] {
     if (!trial || trial.status === 'running') return [];
@@ -154,13 +146,22 @@ export function createAutomations<Principal>(options: AutomationsOptions<Princip
   function read(): AutomationsReply {
     const saved = store.loadAutomations();
     const states = store.loadStates();
-    const automations = Object.keys(saved).map(id =>
-      store.projectRow(id, saved[id]!, states[id] ?? emptyAutomationState(), runner.trialOf(id), runner.isLiveRunning(id)));
+    const automations = Object.keys(saved).map(id => {
+      const kept = saved[id]!;
+      const current = automationInUse(kept);
+      return store.projectRow(
+        id,
+        kept,
+        states[id] ?? emptyAutomationState(),
+        runner.trialOf(id, current.script),
+        runner.isLiveRunning(id),
+      );
+    });
     const draftRows = drafts.ids().map((id): AutomationDraft => {
-      const trial = runner.trialOf(id);
       const base = Object.hasOwn(saved, id)
         ? drafts.read(id, saved[id]!, automationInUse(saved[id]!))
         : drafts.readFresh(id);
+      const trial = runner.trialOf(id, base.script);
       return trial ? { ...base, trial } : base;
     });
     return { automations, drafts: draftRows };
@@ -213,7 +214,7 @@ export function createAutomations<Principal>(options: AutomationsOptions<Princip
       throw failure(409, `调用名「${first.slug}」已被占用，请换一个。`, { reason: 'taken' });
     }
     await runner.stopTrial(draftId);
-    const carriedTrial = runner.trialOf(draftId);
+    const carriedTrial = runner.trialOf(draftId, first.text.script);
     if (chats) await chats.eraseChats(principal, draftId);
     const { slug, text } = drafts.prepareFreshSave(draftId, overwrite);
     const saved = store.loadAutomations();
@@ -225,7 +226,9 @@ export function createAutomations<Principal>(options: AutomationsOptions<Princip
     runner.writeScriptFiles(slug, text.script);
     drafts.remove(draftId);
     runner.clearTrial(draftId);
-    if (carriedTrial && carriedTrial.status !== 'running') runner.setTrial(slug, carriedTrial);
+    if (carriedTrial && carriedTrial.status !== 'running' && text.script === first.text.script) {
+      runner.setTrial(slug, text.script, carriedTrial);
+    }
     options.onChange?.({ kind: 'automation.changed', id: slug });
     return slug;
   }
@@ -239,18 +242,33 @@ export function createAutomations<Principal>(options: AutomationsOptions<Princip
   ): Promise<string> {
     const before = store.loadAutomations()[id]!;
     const beforeUse = automationInUse(before);
-    drafts.prepareExistingSave(id, before, beforeUse, anyway, overwrite);
+    const preview = drafts.prepareExistingSave(id, before, beforeUse, anyway, overwrite);
     const enabled = store.loadStates()[id]?.enabled === true;
     await runner.stopTrial(id);
-    if (enabled) applyExistingChoice(id, runner.trialOf(id), existing);
+    if (enabled && preview !== undefined && existing === undefined) {
+      const pending = pendingEventsOf(runner.trialOf(id, preview.script));
+      if (pending.length > 0) {
+        throw failure(409, `现在就有 ${pending.length} 条事件，要处理吗？`, {
+          reason: 'existing-events',
+          count: pending.length,
+          events: pending,
+        });
+      }
+    }
     if (chats) await chats.putAway(principal, id);
     const saved = store.loadAutomations();
     const kept = saved[id]!;
     const text = drafts.prepareExistingSave(id, kept, automationInUse(kept), anyway, overwrite);
     if (text !== undefined) {
+      const nowEnabled = store.loadStates()[id]?.enabled === true;
+      const trial = runner.trialOf(id, text.script);
+      if (nowEnabled && existing === undefined && pendingEventsOf(trial).length > 0) {
+        applyExistingChoice(id, trial, undefined);
+      }
       saved[id] = overwrite === true ? automationVersions.replaceVersion(kept, text) : automationVersions.addVersion(kept, text);
       store.saveAutomations(saved);
       runner.writeScriptFiles(id, text.script);
+      if (nowEnabled) applyExistingChoice(id, trial, existing);
       await scheduler.applyScheduleChange(id, beforeUse, text);
     }
     drafts.remove(id);
@@ -265,7 +283,7 @@ export function createAutomations<Principal>(options: AutomationsOptions<Princip
     const states = store.loadStates();
     const entry = store.stateOf(states, id);
     if (entry.enabled) return;
-    applyExistingChoice(id, runner.trialOf(id), existing);
+    applyExistingChoice(id, runner.trialOf(id, current.script), existing);
     entry.enabled = true;
     entry.consecutiveFailures = 0;
     if (current.schedule.kind === 'continuous') {
