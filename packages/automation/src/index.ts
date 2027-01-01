@@ -1,4 +1,3 @@
-export { validateEventInput } from './events.ts';
 export type {
   EventStore,
   EventStoreHooks,

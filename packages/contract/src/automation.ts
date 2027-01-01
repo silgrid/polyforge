@@ -15,7 +15,7 @@ export const automationHourIntervals = [1, 2, 3, 4, 6, 8, 12] as const;
 export type AutomationHourInterval = (typeof automationHourIntervals)[number];
 
 export type AutomationSchedule =
-  | { kind: 'repeat'; everyMinutes: AutomationMinuteInterval; zone?: string }
+  | { kind: 'repeat'; everyMinutes: AutomationMinuteInterval }
   | { kind: 'repeat'; at: string; zone: string; everyHours?: AutomationHourInterval; days?: number[] }
   | { kind: 'once'; at: string; zone: string }
   | { kind: 'continuous' };
@@ -47,8 +47,6 @@ export type AutomationRun = {
   status: AutomationRunStatus;
   reason?: string;
   outputTail?: string;
-  eventCount?: number;
-  trial?: true;
 };
 
 export type AutomationTrialEvent = {
@@ -80,6 +78,8 @@ export type Automation = AutomationText & {
   shared?: ShareMark[];
   nextAt?: number;
   lastRun?: AutomationRun;
+  runs?: AutomationRun[];
+  trial?: AutomationTrial;
   running?: boolean;
   consecutiveFailures?: number;
 };
@@ -93,6 +93,7 @@ export type AutomationDraft = {
   topics: string[];
   timeoutMinutes?: number;
   slug?: string;
+  trial?: AutomationTrial;
   fresh?: true;
   untouched?: true;
   moved?: true;
@@ -135,13 +136,6 @@ export type AutomationEvent = {
   sessionId?: string;
   noListener?: true;
   deliveries: EventDelivery[];
-};
-
-export type EventSendInput = {
-  topic?: string;
-  id: string;
-  title: string;
-  data?: unknown;
 };
 
 export type EventSendResult = {

@@ -86,13 +86,39 @@ test('pf event send works from terminal and ordinary session, deduplicates, pers
   assert.equal(w.services.events.list().length, 2);
 });
 
-test('PF_AUTOMATION_RUN distinguishes live and trial automation runs', { timeout: 30_000 }, async t => {
+test('PF_AUTOMATION_RUN distinguishes live and trial automation runs, supports unsaved draft trials, and refuses unknown runs', { timeout: 30_000 }, async t => {
   const w = await eventWorld(t);
+
+  const staleNoResolver = await w.runEvent(
+    ['event', 'send', '--topic', 'github.review', '--id', 'pr-stale', '--title', 'Stale run'],
+    { PF_AUTOMATION_RUN: 'run-gone' },
+  );
+  assert.notEqual(staleNoResolver.code, 0);
+  assert.match(staleNoResolver.stderr, /这次运行已经结束/);
+  assert.equal(w.services.events.list().length, 0);
+
   w.services.setAutomationRunResolver(runId => {
     if (runId === 'run-live') return { automationId: 'pr-watch', trial: false };
     if (runId === 'run-trial') return { automationId: 'pr-watch', trial: true };
+    if (runId === 'run-draft-trial') return { trial: true };
     return undefined;
   });
+
+  const staleWithResolver = await w.runEvent(
+    ['event', 'send', '--topic', 'github.review', '--id', 'pr-stale-2', '--title', 'Stale run 2'],
+    { PF_AUTOMATION_RUN: 'run-ended' },
+  );
+  assert.notEqual(staleWithResolver.code, 0);
+  assert.match(staleWithResolver.stderr, /这次运行已经结束/);
+  assert.equal(w.services.events.list().length, 0);
+
+  const draftTrialRes = await w.runEvent(
+    ['event', 'send', '--topic', 'github.review', '--id', 'pr-draft', '--title', 'Unsaved draft trial', '--json'],
+    { PF_AUTOMATION_RUN: 'run-draft-trial' },
+  );
+  assert.equal(draftTrialRes.code, 0, draftTrialRes.stderr);
+  assert.equal(JSON.parse(draftTrialRes.stdout).mode, 'trial');
+  assert.equal(w.services.events.list().length, 0);
 
   const trialRes = await w.runEvent(
     ['event', 'send', '--topic', 'github.review', '--id', 'pr-5', '--title', 'Trial PR', '--json'],
@@ -114,6 +140,15 @@ test('PF_AUTOMATION_RUN distinguishes live and trial automation runs', { timeout
   assert.equal(stored?.source, 'automation');
   assert.equal(stored?.automationId, 'pr-watch');
   assert.equal(stored?.runId, 'run-live');
+
+  const liaison = await w.services.sessions.ensure(owner, { agent: liaisonAgent, cwd: w.root });
+  w.services.sessions.hostFor(w.services.sessions.store.sessions.get(liaison.sessionId)!);
+  const sessionBeforeRun = await w.runEvent(
+    ['event', 'send', '--id', 'e-both', '--title', 'Both headers'],
+    { PF_STATION_SESSION: liaison.sessionId, PF_AUTOMATION_RUN: 'run-live' },
+  );
+  assert.notEqual(sessionBeforeRun.code, 0);
+  assert.match(sessionBeforeRun.stderr, /联络员不能发事件/);
 });
 
 test('pf event send refuses step, task, butler tokens, liaison sessions, and child sessions with clear reasons', { timeout: 30_000 }, async t => {

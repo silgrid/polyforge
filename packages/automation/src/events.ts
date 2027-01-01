@@ -12,11 +12,11 @@ import {
   type EventSendResult,
   type EventSource,
 } from '@polyforge/contract';
-import { appendRow, PfError, readRows, writeFileAtomic } from '@polyforge/kernel';
+import { appendRow, errorText, PfError, readRows, writeFileAtomic } from '@polyforge/kernel';
 
 export const EVENT_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 export const DEDUP_RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
-const DAILY_PRUNE_MS = 24 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 export type EventTarget = {
   listenerId: string;
@@ -59,10 +59,10 @@ export type EventStoreHooks = {
   onLiveEvent?: (event: AutomationEvent) => void;
   onTrialEvent?: (event: TrialEventNotice) => void;
   now?: () => number;
+  log?: (line: string) => void;
 };
 
-type StoredEvent = Omit<AutomationEvent, 'deliveries'>;
-type EventRow = { op: 'event'; event: StoredEvent; listeners: EventTarget[] };
+type EventRow = { op: 'event'; event: AutomationEvent };
 type SeenRow = { op: 'seen'; topic: string; id: string; at: number };
 type AssignRow = { op: 'assign'; eventId: string; listenerId: string; sessionId: string; at: number };
 type ConsumeRow = { op: 'consume'; eventId: string; listenerId: string; at: number; sessionId?: string };
@@ -120,33 +120,28 @@ export function validateEventInput(input: {
   return { topic, id, title, ...(input.data !== undefined && { data: input.data }) };
 }
 
+function updateSeen(map: Map<string, number>, key: string, at: number): void {
+  if (at > (map.get(key) ?? 0)) map.set(key, at);
+}
+
 function applyRow(
   events: Map<string, AutomationEvent>,
   seen: Map<string, number>,
+  persistedSeen: Map<string, number>,
   row: JournalRow,
 ): void {
   if (row.op === 'event') {
-    const deliveries: EventDelivery[] = row.listeners.map(({ listenerId, agentId }) => ({
-      listenerId,
-      agentId,
-      status: 'pending',
-      attempts: 0,
-    }));
-    const event: AutomationEvent = {
-      ...row.event,
-      ...(deliveries.length === 0 && { noListener: true }),
-      deliveries,
-    };
+    const event = structuredClone(row.event);
     events.set(event.eventId, event);
     const key = dedupKey(event.topic, event.id);
-    const prev = seen.get(key) ?? 0;
-    if (event.at > prev) seen.set(key, event.at);
+    updateSeen(seen, key, event.at);
+    updateSeen(persistedSeen, key, event.at);
     return;
   }
   if (row.op === 'seen') {
     const key = dedupKey(row.topic, row.id);
-    const prev = seen.get(key) ?? 0;
-    if (row.at > prev) seen.set(key, row.at);
+    updateSeen(seen, key, row.at);
+    updateSeen(persistedSeen, key, row.at);
     return;
   }
   const event = events.get(row.eventId);
@@ -157,6 +152,7 @@ function applyRow(
     delivery.deliveredAt = row.at;
     delete delivery.lastError;
     delete delivery.nextRetryAt;
+    delete delivery.notifiedFailed;
     return;
   }
   if (row.op === 'consume') {
@@ -174,7 +170,10 @@ function applyRow(
     if (row.nextRetryAt !== undefined) delivery.nextRetryAt = row.nextRetryAt;
     else delete delivery.nextRetryAt;
     if (row.notifiedFailed) delivery.notifiedFailed = true;
-    if (row.clearSession) delete delivery.sessionId;
+    if (row.clearSession) {
+      delete delivery.sessionId;
+      delete delivery.deliveredAt;
+    }
     return;
   }
   delivery.attempts = 0;
@@ -182,47 +181,16 @@ function applyRow(
   delete delivery.nextRetryAt;
   delete delivery.notifiedFailed;
   delete delivery.sessionId;
+  delete delivery.deliveredAt;
 }
 
 function compactRows(events: Map<string, AutomationEvent>, seen: Map<string, number>): JournalRow[] {
   const rows: JournalRow[] = [];
   const coveredSeen = new Map<string, number>();
   for (const event of events.values()) {
-    const { deliveries, ...stored } = event;
-    const listeners = deliveries.map(({ listenerId, agentId }) => ({ listenerId, agentId }));
-    rows.push({ op: 'event', event: stored, listeners });
+    rows.push({ op: 'event', event });
     const key = dedupKey(event.topic, event.id);
-    coveredSeen.set(key, Math.max(coveredSeen.get(key) ?? 0, event.at));
-    for (const delivery of deliveries) {
-      if (delivery.sessionId) {
-        rows.push({
-          op: 'assign',
-          eventId: event.eventId,
-          listenerId: delivery.listenerId,
-          sessionId: delivery.sessionId,
-          at: delivery.deliveredAt ?? event.at,
-        });
-      }
-      if (delivery.status === 'consumed') {
-        rows.push({
-          op: 'consume',
-          eventId: event.eventId,
-          listenerId: delivery.listenerId,
-          at: delivery.consumedAt ?? event.at,
-          ...(delivery.sessionId && { sessionId: delivery.sessionId }),
-        });
-      } else if (delivery.lastError !== undefined || delivery.attempts > 0 || delivery.notifiedFailed) {
-        rows.push({
-          op: 'fail',
-          eventId: event.eventId,
-          listenerId: delivery.listenerId,
-          error: delivery.lastError ?? '',
-          attempts: delivery.attempts,
-          ...(delivery.nextRetryAt !== undefined && { nextRetryAt: delivery.nextRetryAt }),
-          ...(delivery.notifiedFailed && { notifiedFailed: true }),
-        });
-      }
-    }
+    updateSeen(coveredSeen, key, event.at);
   }
   for (const [key, at] of seen) {
     if ((coveredSeen.get(key) ?? 0) >= at) continue;
@@ -235,8 +203,10 @@ function compactRows(events: Map<string, AutomationEvent>, seen: Map<string, num
 export function createEventStore(state: string, hooks: EventStoreHooks = {}) {
   const file = join(state, 'events.jsonl');
   const nowOf = hooks.now ?? (() => Date.now());
+  const log = hooks.log ?? (line => { process.stderr.write(`${line}\n`); });
   const events = new Map<string, AutomationEvent>();
   const seen = new Map<string, number>();
+  const persistedSeen = new Map<string, number>();
   let resolveListeners = hooks.listenersFor ?? (() => []);
   const liveListeners = new Set<(event: AutomationEvent) => void>();
   const trialListeners = new Set<(event: TrialEventNotice) => void>();
@@ -244,13 +214,23 @@ export function createEventStore(state: string, hooks: EventStoreHooks = {}) {
   if (hooks.onTrialEvent) trialListeners.add(hooks.onTrialEvent);
 
   mkdirSync(state, { recursive: true, mode: 0o700 });
-  for (const row of readRows<JournalRow>(file)) {
-    applyRow(events, seen, row);
+  const initialRows = readRows<JournalRow>(file);
+  for (const row of initialRows) {
+    applyRow(events, seen, persistedSeen, row);
   }
 
   function record(row: JournalRow): void {
     appendRow(file, row);
-    applyRow(events, seen, row);
+    applyRow(events, seen, persistedSeen, row);
+  }
+
+  function touchSeen(topic: string, id: string, at: number): void {
+    const key = dedupKey(topic, id);
+    updateSeen(seen, key, at);
+    const lastPersisted = persistedSeen.get(key) ?? 0;
+    if (at - lastPersisted >= DAY_MS) {
+      record({ op: 'seen', topic, id, at });
+    }
   }
 
   function isSeen(topic: string, id: string, at = nowOf()): boolean {
@@ -283,13 +263,18 @@ export function createEventStore(state: string, hooks: EventStoreHooks = {}) {
     }
 
     if (alreadySeen) {
-      record({ op: 'seen', topic: checked.topic, id: checked.id, at });
+      touchSeen(checked.topic, checked.id, at);
       return { ok: true, topic: checked.topic, id: checked.id, deduped: true, mode: 'live' };
     }
 
-    const targets = resolveListeners(checked.topic).map(({ listenerId, agentId }) => ({ listenerId, agentId }));
+    const deliveries: EventDelivery[] = resolveListeners(checked.topic).map(({ listenerId, agentId }) => ({
+      listenerId,
+      agentId,
+      status: 'pending',
+      attempts: 0,
+    }));
     const eventId = `evt_${randomUUID()}`;
-    const stored: StoredEvent = {
+    const event: AutomationEvent = {
       eventId,
       topic: checked.topic,
       id: checked.id,
@@ -300,9 +285,10 @@ export function createEventStore(state: string, hooks: EventStoreHooks = {}) {
       ...(input.automationId && { automationId: input.automationId }),
       ...(input.runId && { runId: input.runId }),
       ...(input.sessionId && { sessionId: input.sessionId }),
-      ...(targets.length === 0 && { noListener: true }),
+      ...(deliveries.length === 0 && { noListener: true }),
+      deliveries,
     };
-    record({ op: 'event', event: stored, listeners: targets });
+    record({ op: 'event', event });
     const created = structuredClone(events.get(eventId)!);
     for (const listener of liveListeners) listener(created);
     return {
@@ -312,7 +298,7 @@ export function createEventStore(state: string, hooks: EventStoreHooks = {}) {
       id: checked.id,
       deduped: false,
       mode: 'live',
-      ...(targets.length === 0 && { noListener: true }),
+      ...(deliveries.length === 0 && { noListener: true }),
     };
   }
 
@@ -322,7 +308,7 @@ export function createEventStore(state: string, hooks: EventStoreHooks = {}) {
       const topic = normalizeEventTopic(entry.topic);
       const id = typeof entry.id === 'string' ? entry.id.trim() : '';
       if (!topic || !id || id.includes('\0')) continue;
-      record({ op: 'seen', topic, id, at });
+      touchSeen(topic, id, at);
       count++;
     }
     return count;
@@ -418,19 +404,26 @@ export function createEventStore(state: string, hooks: EventStoreHooks = {}) {
     for (const [key, lastSeenAt] of seen) {
       if (now - lastSeenAt > DEDUP_RETENTION_MS) {
         seen.delete(key);
+        persistedSeen.delete(key);
         prunedSeen++;
       }
     }
     const lines = compactRows(events, seen).map(row => `${JSON.stringify(row)}\n`).join('');
     writeFileAtomic(file, lines);
+    persistedSeen.clear();
+    for (const [key, at] of seen) persistedSeen.set(key, at);
     return { prunedEvents, prunedSeen };
   }
 
-  function startDailyPrune(intervalMs = DAILY_PRUNE_MS): () => void {
+  if (initialRows.length > 0) prune();
+
+  function startDailyPrune(intervalMs = DAY_MS): () => void {
     const timer = setInterval(() => {
       try {
         prune();
-      } catch {}
+      } catch (error) {
+        log(`automation-events: daily prune failed: ${errorText(error)}`);
+      }
     }, intervalMs);
     timer.unref();
     return () => clearInterval(timer);

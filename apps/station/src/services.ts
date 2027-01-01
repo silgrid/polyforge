@@ -17,12 +17,13 @@ import { errorText, failure, PfError } from '@polyforge/kernel';
 import type { workflowRuns } from '@polyforge/workflow/host';
 import { bindEventSources } from './events.ts';
 
-export type AutomationRunMeta = { automationId: string; trial: boolean };
+export type AutomationRunMeta = { automationId?: string; trial: boolean };
 export type RunsCell = MailCell & Omit<ReturnType<typeof workflowRuns>, keyof MailCell>;
 
-function createStationEvents(state: string, bus: ReturnType<typeof createBus>) {
+function createStationEvents(state: string, bus: ReturnType<typeof createBus>, log: (line: string) => void) {
   let resolver: ((runId: string) => AutomationRunMeta | undefined) | undefined;
   const events: EventStore = createEventStore(state, {
+    log,
     onLiveEvent(event) {
       bus.publish(topics.automations, 'event.received', { eventId: event.eventId, topic: event.topic });
     },
@@ -312,7 +313,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     return handBack.stop(id, async () => service.hosts.get(id)?.stopFor('停下'));
   }
   return { catchUp, handBackAll, leaveGoOn, stopAgent, stopStarted, waitsFor, formalTurn, refusedTurn, recheckTicket(profile: string, wi: string) { const connection = cells().get(profile); if (connection) recheckTicket(profile, connection, wi); },
-    bus, ...createStationEvents(options.state, bus), sessions: service, slots, mailbox, directory, office, progress, rounds, liaison, drafts, sessionNamed, ticketSlug, projectsOf, stepOf, workspaceProjects, hub, hubs, cells, runs: startedRuns, useRuns(cell: RunsCell | undefined) { runs = cell; }, sources, reconcile, log,
+    bus, ...createStationEvents(options.state, bus, log), sessions: service, slots, mailbox, directory, office, progress, rounds, liaison, drafts, sessionNamed, ticketSlug, projectsOf, stepOf, workspaceProjects, hub, hubs, cells, runs: startedRuns, useRuns(cell: RunsCell | undefined) { runs = cell; }, sources, reconcile, log,
     bindExecutionCell(profile: string, cell: FormalCell) { formalCells.set(profile, cell); },
     unbindExecutionCell(profile: string) { formalCells.delete(profile); },
     answerQuestion(profile: string, id: string, text: string): Promise<unknown> { return answerQuestion(this, profile, id, text); },

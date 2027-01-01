@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { appendFileSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -218,4 +218,122 @@ test('crash-truncated tail line in events.jsonl is recovered cleanly on reload',
   const recovered = createEventStore(dir);
   assert.equal(recovered.get(first.eventId!)?.title, 'Committed');
   assert.equal(readFileSync(file, 'utf8'), before);
+});
+
+test('startup prunes expired events and compacts events.jsonl immediately on reload', t => {
+  const dir = makeDir(t);
+  let now = Date.UTC(2027, 0, 1, 0, 0, 0);
+  const store = createEventStore(dir, {
+    now: () => now,
+    listenersFor: () => [{ listenerId: 'lst-1', agentId: 'review' }],
+  });
+  const old = store.send({ topic: 'github.review', id: 'old-pr', title: 'Old PR' });
+  store.assignSession(old.eventId!, 'lst-1', 'sess-1');
+  store.markConsumed(old.eventId!, 'lst-1', { sessionId: 'sess-1' });
+
+  now += 31 * dayMs;
+  const fresh = store.send({ topic: 'github.review', id: 'fresh-pr', title: 'Fresh PR' });
+  const beforeLines = readFileSync(join(dir, 'events.jsonl'), 'utf8').trim().split('\n').length;
+  assert.ok(beforeLines > 2);
+
+  const reloaded = createEventStore(dir, { now: () => now });
+  assert.equal(reloaded.get(old.eventId!), undefined);
+  assert.equal(reloaded.get(fresh.eventId!)?.title, 'Fresh PR');
+  assert.equal(reloaded.isSeen('github.review', 'old-pr'), true);
+  const afterLines = readFileSync(join(dir, 'events.jsonl'), 'utf8').trim().split('\n').length;
+  assert.equal(afterLines, 2);
+});
+
+test('repeated sends within one day do not grow events.jsonl, while 90-day renewal still holds across restart', t => {
+  const dir = makeDir(t);
+  const file = join(dir, 'events.jsonl');
+  let now = Date.UTC(2027, 0, 1, 0, 0, 0);
+  const store = createEventStore(dir, { now: () => now });
+  store.send({ topic: 'github.review', id: 'pr-repeat', title: 'Repeat PR' });
+  const initialSize = statSync(file).size;
+
+  for (let minute = 1; minute <= 60; minute++) {
+    now += 60_000;
+    assert.equal(store.send({ topic: 'github.review', id: 'pr-repeat', title: 'Repeat PR' }).deduped, true);
+  }
+  assert.equal(statSync(file).size, initialSize);
+
+  now = Date.UTC(2027, 0, 1, 0, 0, 0) + 60 * dayMs + 12 * 3_600_000;
+  assert.equal(store.send({ topic: 'github.review', id: 'pr-repeat', title: 'Renewed at day 60.5' }).deduped, true);
+  const afterOneDaySize = statSync(file).size;
+  assert.ok(afterOneDaySize > initialSize);
+
+  now += 6 * 3_600_000;
+  assert.equal(store.send({ topic: 'github.review', id: 'pr-repeat', title: 'Same day in-memory only' }).deduped, true);
+  assert.equal(statSync(file).size, afterOneDaySize);
+
+  now = Date.UTC(2027, 0, 1, 0, 0, 0) + 91 * dayMs;
+  const restarted = createEventStore(dir, { now: () => now });
+  assert.equal(restarted.isSeen('github.review', 'pr-repeat'), true);
+  assert.equal(restarted.send({ topic: 'github.review', id: 'pr-repeat', title: 'Day 91 after restart' }).deduped, true);
+
+  now = Date.UTC(2027, 0, 1, 0, 0, 0) + 150 * dayMs;
+  assert.equal(restarted.isSeen('github.review', 'pr-repeat'), true);
+});
+
+test('compaction writes one complete row per event and preserves every delivery state identically across reload', t => {
+  const dir = makeDir(t);
+  let now = Date.UTC(2027, 0, 1, 8, 0, 0);
+  const listeners = [
+    { listenerId: 'lst-pending', agentId: 'a1' },
+    { listenerId: 'lst-assigned', agentId: 'a2' },
+    { listenerId: 'lst-reassigned', agentId: 'a3' },
+    { listenerId: 'lst-failed', agentId: 'a4' },
+    { listenerId: 'lst-exhausted', agentId: 'a5' },
+    { listenerId: 'lst-consumed', agentId: 'a6' },
+  ];
+  const store = createEventStore(dir, {
+    now: () => now,
+    listenersFor: topic => (topic === 'ci.fail' ? listeners : []),
+  });
+
+  store.send({ topic: 'empty.topic', id: 'none-1', title: 'No listener event' });
+  const multi = store.send({ topic: 'ci.fail', id: 'job-1', title: 'All states', data: { build: 42 } });
+  const eid = multi.eventId!;
+
+  now += 1_000;
+  store.assignSession(eid, 'lst-assigned', 'sess-2');
+
+  store.assignSession(eid, 'lst-reassigned', 'sess-3a');
+  store.recordFailure(eid, 'lst-reassigned', { error: '未登录', nextRetryAt: now + 60_000, notifiedFailed: true, clearSession: true });
+  assert.equal(store.get(eid)!.deliveries.find(d => d.listenerId === 'lst-reassigned')!.deliveredAt, undefined);
+  now += 60_000;
+  store.assignSession(eid, 'lst-reassigned', 'sess-3b');
+  const reassigned = store.get(eid)!.deliveries.find(d => d.listenerId === 'lst-reassigned')!;
+  assert.equal(reassigned.lastError, undefined);
+  assert.equal(reassigned.notifiedFailed, undefined);
+  assert.equal(reassigned.attempts, 1);
+
+  store.assignSession(eid, 'lst-failed', 'sess-4');
+  store.recordFailure(eid, 'lst-failed', { error: '限流', nextRetryAt: now + 300_000, clearSession: true });
+  assert.equal(store.get(eid)!.deliveries.find(d => d.listenerId === 'lst-failed')!.deliveredAt, undefined);
+
+  store.recordFailure(eid, 'lst-exhausted', { error: '没额度', notifiedFailed: true, clearSession: true });
+  store.assignSession(eid, 'lst-consumed', 'sess-6');
+  store.markConsumed(eid, 'lst-consumed', { sessionId: 'sess-6' });
+
+  const before = store.list();
+  store.prune();
+  const compactedLines = readFileSync(join(dir, 'events.jsonl'), 'utf8').trim().split('\n');
+  assert.equal(compactedLines.length, 2);
+
+  const reloaded = createEventStore(dir, { now: () => now });
+  assert.deepEqual(reloaded.list(), before);
+});
+
+test('startDailyPrune logs prune errors instead of swallowing them', async t => {
+  const dir = makeDir(t);
+  const logged = Promise.withResolvers<string>();
+  const store = createEventStore(dir, { log: line => logged.resolve(line) });
+  mkdirSync(join(dir, 'events.jsonl'));
+  const stop = store.startDailyPrune(5);
+  t.after(stop);
+  const line = await logged.promise;
+  stop();
+  assert.match(line, /daily prune failed/);
 });
