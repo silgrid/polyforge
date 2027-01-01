@@ -106,14 +106,18 @@ export type ConfirmDialogProps = {
   onConfirm: () => void;
   onCancel: () => void;
   busy?: boolean;
+  disabled?: boolean;
 };
 
-export function ConfirmDialog({ title, message, confirmLabel, cancelLabel = '取消', danger, onConfirm, onCancel, busy }: ConfirmDialogProps) {
+export function ConfirmDialog({
+  title, message, confirmLabel, cancelLabel = '取消', danger, onConfirm, onCancel, busy, disabled,
+}: ConfirmDialogProps) {
   const messageId = useId();
   return <Dialog size="small" title={title} describedBy={messageId} onClose={onCancel}
     footer={<>
       <Button autoFocus onClick={onCancel}>{cancelLabel}</Button>
-      <Button kind={danger ? 'danger' : 'primary'} disabled={busy} aria-busy={busy || undefined} onClick={onConfirm}>{confirmLabel}</Button>
+      <Button kind={danger ? 'danger' : 'primary'} disabled={busy || disabled} aria-busy={busy || undefined}
+        onClick={onConfirm}>{confirmLabel}</Button>
     </>}>
     <div id={messageId} className="desktop-dialog-message">{message}</div>
   </Dialog>;

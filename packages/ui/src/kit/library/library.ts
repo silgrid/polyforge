@@ -1,5 +1,5 @@
 import { hasNews, onlineMark } from '@polyforge/contract';
-import type { ShareKind, ShareMark, ShareOrigin, ShareRow } from '@polyforge/contract';
+import type { LaneEntry, ShareKind, ShareMark, ShareOrigin, ShareRow } from '@polyforge/contract';
 
 export type LibrarySource = {
   builtin?: boolean;
@@ -120,6 +120,7 @@ export type LibraryTagsOptions = {
   shareKind?: ShareKind;
   shareId?: string;
   shared?: readonly ShareMark[];
+  published?: boolean;
   shareRows?: readonly ShareRow[];
   typeTags?: readonly LibraryTag[];
   statusTags?: readonly LibraryTag[];
@@ -147,9 +148,11 @@ export function libraryTags(options: LibraryTagsOptions): LibraryTag[] {
   if (options.officialNews || shareNews) {
     tags.push({ label: '有更新', tone: 'blue' });
   }
-  const published = options.shareKind && options.shareId && options.shareRows
-    ? onlineMark(options.shareKind, options.shared, options.shareId, options.shareRows).length > 0
-    : false;
+  const published = options.published ?? (
+    options.shareKind && options.shareId && options.shareRows
+      ? onlineMark(options.shareKind, options.shared, options.shareId, options.shareRows).length > 0
+      : false
+  );
   if (published) {
     tags.push({ label: '已公开', tone: 'green' });
   }
@@ -169,4 +172,47 @@ export function pickLibraryItem<T>(options: {
   const { selected, keyOf, all, visible, installed } = options;
   const chosen = selected !== undefined ? all.find(item => keyOf(item) === selected) : undefined;
   return chosen ?? visible[0] ?? installed[0] ?? all[0];
+}
+
+export const isInstalledVersion = (origin: ShareOrigin | undefined, label: string | undefined): boolean =>
+  Boolean(origin && label === `AIHub ${origin.version}`);
+
+export const isLaneBuiltin = (entry: Pick<LaneEntry, 'builtin' | 'customized'>): boolean =>
+  entry.builtin === true || entry.customized === true;
+
+export const isLaneModified = (
+  entry: Pick<LaneEntry, 'customized' | 'origin' | 'versionLabel' | 'pending'>,
+): boolean => !entry.pending && Boolean(
+  entry.customized || (entry.origin && entry.versionLabel && !isInstalledVersion(entry.origin, entry.versionLabel)),
+);
+
+export function formatLibraryOption(name: string, tags: readonly LibraryTag[]): string {
+  return tags.length > 0 ? `${name} · ${tags.map(tag => tag.label).join(' · ')}` : name;
+}
+
+export function laneLocalTags(
+  entry: Pick<LaneEntry, 'builtin' | 'customized' | 'origin' | 'versionLabel' | 'news' | 'pending'>,
+): LibraryTag[] {
+  return libraryTags({
+    builtin: isLaneBuiltin(entry),
+    origin: entry.origin,
+    modified: isLaneModified(entry),
+    officialNews: Boolean(entry.news),
+  });
+}
+
+export function laneOptionLabel(
+  entry: Pick<LaneEntry, 'name' | 'builtin' | 'customized' | 'origin' | 'versionLabel' | 'news' | 'pending'>,
+): string {
+  return formatLibraryOption(entry.name, laneLocalTags(entry));
+}
+
+export function laneLibraryGroups<T extends Pick<LaneEntry, 'name' | 'builtin' | 'customized' | 'origin'>>(
+  entries: readonly T[],
+): LibraryGroup<T>[] {
+  return libraryGroups(entries, {
+    name: entry => entry.name,
+    builtin: isLaneBuiltin,
+    origin: entry => entry.origin,
+  });
 }

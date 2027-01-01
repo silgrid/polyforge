@@ -10,7 +10,7 @@ type Said<T> = { title: string; confirmLabel: string; result?: string; failed?: 
 
 export function useConfirmAction<T = true>() {
   const [subject, setSubject] = useState<T>();
-  const [busy, setBusy] = useState(false);
+  const [active, setActive] = useState<string>();
   const [failure, setFailure] = useState<{ message: string; detail: string }>();
   const shown = useRef<T>(undefined);
   const running = useRef(false);
@@ -25,11 +25,11 @@ export function useConfirmAction<T = true>() {
     setFailure(undefined);
     setSubject(undefined);
   }
-  async function confirm(work: (subject: T) => unknown, said: Said<T>) {
+  async function run(key: string, work: (subject: T) => unknown, said: Said<T>) {
     const current = subject;
     if (current === undefined || running.current) return false;
     running.current = true;
-    setBusy(true);
+    setActive(key);
     setFailure(undefined);
     try {
       await work(current);
@@ -40,7 +40,7 @@ export function useConfirmAction<T = true>() {
       return false;
     } finally {
       running.current = false;
-      setBusy(false);
+      setActive(undefined);
     }
     const open = shown.current === current;
     if (open) cancel();
@@ -49,7 +49,8 @@ export function useConfirmAction<T = true>() {
     if (open) said.done?.(current);
     return true;
   }
-  return { subject, busy, failure, ask, cancel, confirm };
+  const confirm = (work: (subject: T) => unknown, said: Said<T>) => run('confirm', work, said);
+  return { subject, active, busy: active !== undefined, failure, ask, cancel, confirm, run };
 }
 export type ConfirmActionState<T> = ReturnType<typeof useConfirmAction<T>>;
 
@@ -58,7 +59,9 @@ export function ConfirmActionDialog<T>({ action, title, points = [], body, more,
   danger?: boolean; onConfirm: (subject: T) => unknown; done?: (subject: T) => void; result?: string;
 }) {
   if (action.subject === undefined) return null;
-  return <ConfirmDialog title={title} danger={danger} busy={action.busy} confirmLabel={action.busy ? `正在${confirmLabel}…` : confirmLabel}
+  const confirming = action.active === 'confirm';
+  return <ConfirmDialog title={title} danger={danger} busy={confirming} disabled={action.busy}
+    confirmLabel={confirming ? `正在${confirmLabel}…` : confirmLabel}
     onCancel={action.cancel} onConfirm={() => void action.confirm(onConfirm, { title, confirmLabel, result, done })}
     message={<div className="desktop-confirm">
       {points.length === 1 ? <p>{points[0]}</p> : points.length > 1 &&

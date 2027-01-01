@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { ReactNode } from 'react';
-import { hasNews, onlineMark, skillSlugPattern } from '@polyforge/contract';
-import type { ShareHubStatus, ShareKind, ShareMark, ShareOrigin, ShareRow } from '@polyforge/contract';
+import { skillSlugPattern } from '@polyforge/contract';
+import type { ShareHubStatus, ShareKind, ShareRow } from '@polyforge/contract';
 import { PageTabs } from '../settings/ui.tsx';
 import { Button, Dialog, ErrorDetail, Field, toast, useAction } from '../ui/index.ts';
 import { shareKindLabels } from './shares.ts';
@@ -313,24 +313,4 @@ export function ShareScopeTabs({ tab, localCount, shares, className, onChange }:
     { id: 'local', label: '本机', count: localCount },
     { id: 'hub', label: 'AIHub 公开', count: shares.hubs.length ? shares.rows.length : undefined },
   ]} />;
-}
-
-export function ShareStatusTags({ kind, id, origin, shared, shareRows, officialNews, modified }: {
-  kind: ShareKind;
-  id: string;
-  origin?: ShareOrigin;
-  shared?: readonly ShareMark[];
-  shareRows: readonly ShareRow[];
-  officialNews?: boolean;
-  modified?: boolean;
-}) {
-  const news = hasNews(kind, origin, shareRows, shared);
-  const published = onlineMark(kind, shared, id, shareRows).length > 0;
-  return <>
-    {origin && <span className="pf-tag">来自 AIHub</span>}
-    {news ? <span className="pf-tag" data-tone="blue">有新版本</span>
-      : officialNews ? <span className="pf-tag" data-tone="blue">官方有更新</span>
-      : modified ? <span className="pf-tag">改过</span> : null}
-    {published && <span className="pf-tag" data-tone="green">已公开</span>}
-  </>;
 }

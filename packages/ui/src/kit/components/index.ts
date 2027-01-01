@@ -1,6 +1,7 @@
 export * from '../CheckboxSelect.tsx';
 export * from '../CommentThread.tsx';
 export * from '../ContextMenu.tsx';
+export * from '../library/LibraryHead.tsx';
 export * from '../library/LibraryList.tsx';
 export * from '../library/LibraryTags.tsx';
 export * from '../MenuPopup.tsx';

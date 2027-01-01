@@ -52,13 +52,13 @@ export function LibraryList<T>({
   const searching = query.trim().length > 0;
   const noMatches = searching && installed.length === 0 && custom.length === 0;
 
-  return <nav className={className} aria-label={ariaLabel}>
+  return <nav className={className ? `library-list ${className}` : 'library-list'} aria-label={ariaLabel}>
     {intro}
     <div className="list-toolbar">
       <ListSearch label={searchLabel} value={query} onChange={onQuery} icon={searchIcon} />
     </div>
     {beforeGroups}
-    {drafts && <section aria-label="未保存">
+    {drafts && <section className="library-drafts" aria-label="未保存">
       <h2>未保存</h2>
       {drafts}
     </section>}

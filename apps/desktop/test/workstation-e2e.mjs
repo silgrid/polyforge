@@ -1005,8 +1005,8 @@ async function run() {
     assert.deepEqual(settingsState.cells.map(cell => [cell.id, cell.state]), [['default', 'serving'], ['memory-e2e', 'serving'], ['messages-e2e', 'serving']]);
     assert.equal(Object.hasOwn(settingsState, 'workflows'), false);
     await sidebar.getByRole('button', { name: '工作流', exact: true }).click();
-    const installedLane = page.getByRole('navigation', { name: '工作流列表', exact: true }).getByRole('region', { name: '已保存的工作流', exact: true })
-      .getByRole('button');
+    const installedLane = page.getByRole('navigation', { name: '工作流列表', exact: true }).getByRole('region', { name: '已安装', exact: true })
+      .locator('.wf-item');
     await check(installedLane).toHaveCount(1);
     await check(installedLane).toContainText('fixture-lane');
     await check(installedLane).toContainText('内置');

@@ -2,7 +2,8 @@ import { Fragment, useState } from 'react';
 import { DEFAULT_WORKFLOW, errorText } from '@polyforge/contract';
 import type { LaneEntry } from '@polyforge/contract';
 import { Button, ErrorDetail } from '../kit/ui/index.ts';
-import { InlineSelect, type SettingsChoice } from '../kit/settings/inline.tsx';
+import { laneLibraryGroups, laneOptionLabel } from '../kit/library/library.ts';
+import { InlineSelect, type SettingsSelectOption } from '../kit/settings/inline.tsx';
 import { SettingBlock, SettingRow, SettingsSection } from '../kit/settings/layout.tsx';
 import { Empty, ReadState, useSettingsAction } from '../kit/settings/ui.tsx';
 import type { PageTab } from '../kit/settings/ui.tsx';
@@ -41,15 +42,20 @@ function DefaultWorkflow({ state }: { state: ProjectSettingsState }) {
   const stored = state.record?.settings?.default_workflow;
   const { current, loading, refresh } = useScopedRead('lanes', true, readLanes, errorText);
   if (!current?.data) return <SettingBlock><ReadState loading={loading} error={current?.failure} what="工作流" onRetry={refresh} /></SettingBlock>;
-  const healthy = current.data.filter(row => !row.error);
-  const builtins = healthy.filter(row => row.source === 'factory' || row.customized)
-    .map(row => ({ value: row.name, label: row.customized ? `${row.name}（改过）` : `${row.name} · 内置` }));
-  const locals = healthy.filter(row => row.source === 'workspace' && !row.customized)
-    .map(row => ({ value: row.name, label: `${row.name} · 本地` }));
-  const customizedDefault = healthy.some(row => row.name === DEFAULT_WORKFLOW && row.customized);
-  const defaultLabel = customizedDefault ? `默认（${DEFAULT_WORKFLOW}（改过））` : `默认（内置 ${DEFAULT_WORKFLOW}）`;
-  const options: SettingsChoice[] = [{ value: '', label: defaultLabel }, ...builtins, ...locals];
-  if (stored && !options.some(row => row.value === stored)) options.push({ value: stored, label: `${stored} · 本机不可用`, disabled: true });
+  const healthy = current.data.filter(row => !row.error && row.source !== 'registry');
+  const groups = laneLibraryGroups(healthy);
+  const defaultRow = healthy.find(row => row.name === DEFAULT_WORKFLOW);
+  const defaultLabel = defaultRow ? `默认（${laneOptionLabel(defaultRow)}）` : `默认（${DEFAULT_WORKFLOW}）`;
+  const options: SettingsSelectOption[] = [
+    { value: '', label: defaultLabel },
+    ...groups.map(group => ({
+      label: group.label,
+      options: group.rows.map(row => ({ value: row.name, label: laneOptionLabel(row) })),
+    })),
+  ];
+  if (stored && !healthy.some(row => row.name === stored)) {
+    options.push({ value: stored, label: `${stored} · 本机不可用`, disabled: true });
+  }
   return <SettingRow label="默认工作流">
     <InlineSelect label="默认工作流" layout="bare" value={stored ?? ''} options={options}
       onChange={value => state.save(({ default_workflow: _, ...rest }) => value ? { ...rest, default_workflow: value } : rest)} />

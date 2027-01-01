@@ -1,10 +1,17 @@
 // carries: packages/ui/src/kit/library/library.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { ShareOrigin, ShareRow } from '@polyforge/contract';
+import type { LaneEntry, ShareOrigin, ShareRow } from '@polyforge/contract';
 import {
   agentTypeRank,
+  formatLibraryOption,
   isCustom,
+  isInstalledVersion,
+  isLaneBuiltin,
+  isLaneModified,
+  laneLibraryGroups,
+  laneLocalTags,
+  laneOptionLabel,
   libraryGroups,
   libraryTags,
   partitionLibrary,
@@ -182,4 +189,91 @@ test('pickLibraryItem keeps explicit selection, otherwise picks first visible ro
   assert.equal(pickLibraryItem({ selected: undefined, keyOf, all: installed, visible: [], installed })?.id, 'a');
   assert.equal(pickLibraryItem({ selected: 'b', keyOf, all: installed, visible: [], installed })?.id, 'b');
   assert.equal(pickLibraryItem({ selected: 'gone', keyOf, all, visible: custom, installed })?.id, 'c');
+});
+
+test('libraryTags lets callers override published status independently of item-level share marks', () => {
+  const hubOrigin = origin('小满', 'api-check', 'old-hash');
+  const rows = [
+    shareRow('agent', '小满', 'api-check', 'new-hash'),
+    shareRow('agent', '我', 'my-agent', 'pub-hash', true),
+  ];
+  assert.deepEqual(
+    libraryTags({
+      builtin: false,
+      shareKind: 'agent',
+      shareId: 'my-agent',
+      shared: [{ hub: 'team', hash: 'pub-hash' }],
+      published: false,
+      shareRows: rows,
+    }),
+    [],
+  );
+  assert.deepEqual(
+    libraryTags({
+      builtin: false,
+      origin: hubOrigin,
+      modified: true,
+      shareKind: 'agent',
+      shareId: 'api-check',
+      shared: [{ hub: 'team', hash: 'other-hash' }],
+      published: true,
+      shareRows: rows,
+    }),
+    [
+      { label: 'AIHub · 小满' },
+      { label: '已修改' },
+      { label: '有更新', tone: 'blue' },
+      { label: '已公开', tone: 'green' },
+    ],
+  );
+});
+
+test('workflow helpers keep customized built-ins in installed, omit 已修改 while pending, and format select options', () => {
+  const hubOrigin = origin('小满', 'docs-review');
+  const entries: LaneEntry[] = [
+    { name: 'develop', source: 'workspace', version: 0, builtin: false, customized: true, news: true, versionLabel: '20261231.1' },
+    { name: 'epic', source: 'factory', version: 1, builtin: true },
+    { name: 'docs-review', source: 'workspace', version: 0, builtin: false, origin: hubOrigin, versionLabel: 'AIHub 20261230.1' },
+    { name: 'docs-edited', source: 'workspace', version: 0, builtin: false, origin: origin('阿青', 'docs-edited'), versionLabel: '20261231.2' },
+    { name: 'docs-pending', source: 'workspace', version: 0, builtin: false, origin: hubOrigin, versionLabel: '20261231.3', pending: true },
+    { name: 'z-local', source: 'workspace', version: 1, builtin: false, versionLabel: '1' },
+    { name: 'a-local', source: 'workspace', version: 1, builtin: false, versionLabel: '1' },
+  ];
+
+  assert.equal(isInstalledVersion(hubOrigin, 'AIHub 20261230.1'), true);
+  assert.equal(isInstalledVersion(hubOrigin, '20261231.2'), false);
+  assert.equal(isLaneBuiltin(entries[0]!), true);
+  assert.equal(isLaneBuiltin(entries[1]!), true);
+  assert.equal(isLaneBuiltin(entries[2]!), false);
+  assert.equal(isLaneModified(entries[0]!), true);
+  assert.equal(isLaneModified(entries[1]!), false);
+  assert.equal(isLaneModified(entries[2]!), false);
+  assert.equal(isLaneModified(entries[3]!), true);
+  assert.equal(isLaneModified(entries[4]!), false);
+  assert.equal(isLaneModified({ customized: true, pending: true }), false);
+
+  const groups = laneLibraryGroups(entries);
+  assert.deepEqual(groups.map(group => group.label), ['已安装', '自定义']);
+  assert.deepEqual(
+    groups[0]!.rows.map(row => row.name),
+    ['develop', 'epic', 'docs-edited', 'docs-pending', 'docs-review'],
+  );
+  assert.deepEqual(
+    groups[1]!.rows.map(row => row.name),
+    ['a-local', 'z-local'],
+  );
+
+  assert.deepEqual(laneLocalTags(entries[0]!), [
+    { label: '内置' },
+    { label: '已修改' },
+    { label: '有更新', tone: 'blue' },
+  ]);
+  assert.equal(laneOptionLabel(entries[0]!), 'develop · 内置 · 已修改 · 有更新');
+  assert.equal(laneOptionLabel(entries[1]!), 'epic · 内置');
+  assert.equal(laneOptionLabel(entries[2]!), 'docs-review · AIHub · 小满');
+  assert.equal(laneOptionLabel(entries[3]!), 'docs-edited · AIHub · 阿青 · 已修改');
+  assert.equal(laneOptionLabel(entries[4]!), 'docs-pending · AIHub · 小满');
+  assert.equal(laneOptionLabel(entries[5]!), 'z-local');
+  assert.equal(formatLibraryOption('x', [{ label: '内置' }, { label: '已修改' }]), 'x · 内置 · 已修改');
+  assert.equal(formatLibraryOption('x', []), 'x');
 });
