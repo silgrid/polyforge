@@ -140,7 +140,7 @@ function markdownComponents(highlight: boolean): Components {
       const language = (Array.isArray(classes) ? classes : []).map(String).find(name => name.startsWith('language-'))?.slice(9);
       const text = nodeText(code);
       const diagram = language?.toLowerCase();
-      if (diagram !== 'svg' && diagram !== 'mermaid') return <CodeBlock code={text} language={language} highlight={highlight} />;
+      if (diagram !== 'svg' && diagram !== 'mermaid' && diagram !== 'visual') return <CodeBlock code={text} language={language} highlight={highlight} />;
       return <MarkdownDiagram code={text} language={diagram} streaming={!highlight} source={({ actions, note }) =>
         <CodeBlock code={text} language={diagram} highlight={highlight} actions={actions} note={note} />} />;
     },
