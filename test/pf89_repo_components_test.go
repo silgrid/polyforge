@@ -8,19 +8,19 @@ import (
 )
 
 var pf89Declared = map[string][]string{
-	"host":      {"packages/host"},
-	"kernel":    {"packages/kernel"},
-	"events":    {"packages/events"},
-	"workflow":  {"packages/workflow"},
-	"identity":  {"packages/identity"},
-	"memory":    {"packages/memory"},
-	"files":     {"packages/files"},
+	"host":       {"packages/host"},
+	"kernel":     {"packages/kernel"},
+	"events":     {"packages/events"},
+	"workflow":   {"packages/workflow"},
+	"identity":   {"packages/identity"},
+	"memory":     {"packages/memory"},
+	"files":      {"packages/files"},
 	"messaging":  {"packages/messaging"},
 	"automation": {"packages/automation"},
-	"workitem":  {"packages/workitem"},
-	"hub":       {"packages/hub"},
-	"settings":  {"packages/settings"},
-	"workspace": {"packages/workspace"},
+	"workitem":   {"packages/workitem"},
+	"hub":        {"packages/hub"},
+	"settings":   {"packages/settings"},
+	"workspace":  {"packages/workspace"},
 
 	"cli": {"apps/pf"},
 
