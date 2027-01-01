@@ -490,7 +490,7 @@ test('接手中的卡片: 依次显示正在开跑和排队中，开跑后换成
   await expect(queueCard(page, 'polyforge#477')).toContainText('排队中');
   await card.click();
   detail = flyout(page);
-  await expect(detail.getByText('排队中', { exact: true })).toBeVisible();
+  await expect(detail.getByRole('status')).toHaveText('排队中');
   await expect(detail.getByRole('button', { name: '打开工单' })).toBeVisible();
   await page.screenshot({ path: test.info().outputPath('desktop-waiting-flyout.png') });
   await detail.getByRole('button', { name: '关闭运行详情' }).click();

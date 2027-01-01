@@ -138,7 +138,7 @@ test('开一次：绑了两个项目的多出「哪个项目」，选了就带�
   await dialog(page).getByRole('combobox', { name: '运行工作空间' }).selectOption('说明书');
   const project = dialog(page).getByRole('combobox', { name: '哪个项目' });
   await expect(project.locator('option')).toHaveText(['不指定（用默认设置）', 'default/docs', 'lab/site']);
-  await expect(dialog(page).getByText('没改的参数，按这个项目单独设过的来')).toBeVisible();
+  await expect(dialog(page).getByText('未修改的参数按此项目单独设置生效')).toBeVisible();
   await project.selectOption('lab/site');
   await dialog(page).getByRole('button', { name: '开始' }).click();
   await expect(conversation(page).getByRole('alert').filter({ hasText: '「note」的启动智能体没起来' })).toContainText('没有可用的模型');

@@ -191,8 +191,8 @@ test('a project\'s own note, model and step settings are kept apart from other p
   const other = { demo: { step: { build: { skip: true } }, agent: { note: '另一条' } } };
   const puts = settingsPuts(page), bench = settingsPuts(page, 'workbench');
   await openOwn(page, { lanes, settings: { default_workflow: 'demo', workflows: other } });
-  await expect(own(page)).toContainText('只存在这台主机上');
-  for (const text of ['下一次启动时生效', '新的运行', '手动重启它']) await expect(projectOf(page)).toContainText(text);
+  await expect(own(page)).toContainText('仅保存在此主机上');
+  for (const text of ['下一次启动时生效', '新的运行', '手动重启后生效']) await expect(projectOf(page)).toContainText(text);
   await note(page).fill('只改 packages/ui。\n先问我。');
   await saveNote(page).click();
   await expect.poll(() => puts.length).toBe(1);
@@ -232,7 +232,7 @@ test('no longer setting a project apart leaves what other workflows and other pa
   await own(page).getByRole('button', { name: '不再单独设置 polyforge', exact: true }).click();
   await expect.poll(() => puts).toEqual([{ settings: kept, expected_rev: '2' }]);
   await expect(projectOf(page)).toHaveCount(0);
-  await expect(own(page)).toContainText('还没有项目单独设置，都用默认的。');
+  await expect(own(page)).toContainText('暂无项目单独设置，均使用默认设置。');
 });
 
 test('a project that no workspace binds can be set apart too', async ({ page }) => {
@@ -292,7 +292,7 @@ test('a project whose settings have a problem says why and where, and opens its 
   await expect(settings.getByRole('button', { name: '清掉', exact: true })).toHaveCount(0);
   await page.keyboard.press('Escape');
   await expect(settings).toHaveCount(0);
-  await expect(own(page)).toContainText('还没有项目单独设置，都用默认的。');
+  await expect(own(page)).toContainText('暂无项目单独设置，均使用默认设置。');
   await addProject(page);
   await expect(note(page)).toBeVisible();
 });

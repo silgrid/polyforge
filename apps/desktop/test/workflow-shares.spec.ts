@@ -144,7 +144,7 @@ test('workflow: publish, block overwrite, install, rename on conflict, clone/new
   await expect(main(page)).toContainText('文档校对流程');
   await expect(main(page)).toContainText('steps/build.md');
   await main(page).getByRole('button', { name: '安装', exact: true }).click();
-  await expect(dialog(page)).toContainText('里面的脚本会以你的身份在这台主机上运行');
+  await expect(dialog(page)).toContainText('里面的脚本会以你的身份在此主机上运行');
   await dialog(page).getByRole('button', { name: '安装', exact: true }).click();
   await expect(dialog(page)).toHaveCount(0);
 
@@ -156,7 +156,7 @@ test('workflow: publish, block overwrite, install, rename on conflict, clone/new
 
   await hubNav.getByRole('button', { name: /^release-check/ }).last().click();
   await main(page).getByRole('button', { name: '安装', exact: true }).click();
-  await expect(dialog(page)).toContainText('里面的脚本会以你的身份在这台主机上运行');
+  await expect(dialog(page)).toContainText('里面的脚本会以你的身份在此主机上运行');
   const input = dialog(page).getByRole('textbox', { name: '安装后的名字' });
   await input.fill('');
   await expect(dialog(page).getByRole('button', { name: '安装', exact: true })).toBeDisabled();

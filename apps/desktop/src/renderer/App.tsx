@@ -639,7 +639,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
         {archiving.subject.timers && <p>取消归档后再发消息，循环定时任务会继续运行。</p>}
         {archiving.subject.started > 0 && (archiving.subject.stops.length > 0 || archiving.subject.timers) && <p>{archivesStarted}</p>}
       </>} />}
-    <ConfirmActionDialog action={closing} title="关闭此会话？" confirmLabel="关闭" onConfirm={closeBlank}
+    <ConfirmActionDialog action={closing} title="关闭此会话？" confirmLabel="关闭会话" onConfirm={closeBlank}
       body={<p>未发出或未保存的内容将丢失。</p>} />
     <HostMemoryNotice onHostNotice={onHostNotice} />
   </div></FeedbackProvider></UnsentDraftContext.Provider></PageStateContext.Provider>;

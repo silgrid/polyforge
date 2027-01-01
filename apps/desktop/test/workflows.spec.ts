@@ -1645,7 +1645,7 @@ test('历史版本: empty list, list failure with retry, and damaged version con
   await expect(detail(page).getByRole('region', { name: '步骤表' })).toBeVisible();
   await expect(detail(page).getByRole('region', { name: '历史版本' }).locator('[data-version="official"]')).toContainText('当前版本');
   await list(page).getByRole('button', { name: /^bare/ }).click();
-  await expect(detail(page).getByRole('region', { name: '历史版本' })).toContainText('还没有历史版本');
+  await expect(detail(page).getByRole('region', { name: '历史版本' })).toContainText('暂无历史版本');
   expect(host.requests.filter(item => item.path === '/api/lanes/versions')).toHaveLength(2);
   host.control.versionsError = true;
   await list(page).getByRole('button', { name: /^team-review/ }).click();
@@ -1798,7 +1798,7 @@ test('a version switched elsewhere while editing is detected on save, and 重新
 
   await movedNotice.getByRole('button', { name: '重新编辑' }).click();
   const ask = page.getByRole('dialog');
-  await expect(ask).toContainText('未保存的修改会删掉，从当前使用的版本开始');
+  await expect(ask).toContainText('未保存的修改会删除，从当前使用的版本开始');
   await ask.getByRole('button', { name: '取消' }).click();
   await expect(ask).toHaveCount(0);
   await expect(editor(page).getByRole('textbox', { name: '工作流说明' })).toHaveValue('改过的检查');

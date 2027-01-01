@@ -78,7 +78,7 @@ async function walk(page: Page, size: string, phone: boolean) {
   const back = async () => { if (phone) await detail(page).getByRole('button', { name: '返回列表' }).click(); };
   await row(page, 711).click();
   await expect(field(page, '工作流')).toHaveText('会话直接做');
-  await expect(detail(page).locator('.work-prep-decision')).toHaveText(`已经就绪${reason}`);
+  await expect(detail(page).locator('.work-prep-decision')).toHaveText(`已就绪${reason}`);
   await expect(starts(page)).toHaveCount(0);
   await shot(page, `${size}-详情-就绪`);
   await back();
