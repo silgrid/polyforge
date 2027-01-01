@@ -1,4 +1,4 @@
-// carries: packages/ui/src/session/agents/*, packages/ui/src/session/agents/page/*, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/reload-place.ts
+// carries: packages/ui/src/kit/library/*, packages/ui/src/session/agents/*, packages/ui/src/session/agents/page/*, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/reload-place.ts
 import { resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page, Route } from '@playwright/test';
@@ -13,9 +13,9 @@ test('a built-in agent: only its settings, its handover lines and the sharing ch
   await open(page);
   const sent = changes(page);
   await expect(list(page).getByRole('region')).toHaveCount(2);
-  await expect(list(page).getByRole('region', { name: '内置' }).getByRole('button')).toHaveText([/^写代码AI 可派按/, /^代码审查AI 可派只看不改/, /^审方案AI 可派动工前/, /^排查问题AI 可派查清/, /^写文档按/, /^联络员值守收下/]);
-  await expect(list(page).getByRole('region', { name: '自己定义的' }).getByRole('button')).toHaveText([/^整理发布说明把/, /^查线上日志找报错/]);
-  await expect(row(page, '写代码')).toHaveAttribute('aria-pressed', 'true');
+  await expect(list(page).getByRole('region', { name: '已安装' }).locator('.pf-list-row')).toHaveText([/^联络员内置值守收下/, /^写代码内置AI 可派按/, /^代码审查内置AI 可派只看不改/, /^审方案内置AI 可派动工前/, /^排查问题内置AI 可派查清/, /^写文档内置按/]);
+  await expect(list(page).getByRole('region', { name: '自定义' }).locator('.pf-list-row')).toHaveText([/^查线上日志找报错/, /^整理发布说明把/]);
+  await expect(row(page, '联络员')).toHaveAttribute('aria-pressed', 'true');
   await row(page, '代码审查').click();
   await expect(detail(page).getByRole('heading', { name: '代码审查' })).toBeVisible();
   await expect(detail(page).getByText('你负责审查代码，只看不改。')).toBeVisible();
@@ -30,7 +30,7 @@ test('a built-in agent: only its settings, its handover lines and the sharing ch
   await expect(select(page, '权限').locator('option:disabled')).toHaveCount(0);
 
   await select(page, '权限').selectOption('按需确认');
-  await expect(row(page, '代码审查')).toHaveText('代码审查AI 可派只看不改，把问题列出来');
+  await expect(row(page, '代码审查')).toHaveText('代码审查内置AI 可派只看不改，把问题列出来');
   await detail(page).getByRole('switch', { name: /^公开给队友/ }).uncheck();
   await expect.poll(() => sent).toEqual([{ action: 'change', id: 'review', change: { picks: { access: 'ask' } } },
     { action: 'change', id: 'review', change: { public: false } }]);
@@ -43,8 +43,8 @@ test('a built-in agent: only its settings, its handover lines and the sharing ch
   await expect(content(page).getByRole('switch', { name: /^公开给队友/ })).not.toBeChecked();
   expect(sent.at(-1)).toEqual({ action: 'draft', id: 'review' });
   await editor(page).getByRole('button', { name: '返回列表' }).click();
-  await expect(list(page).getByRole('region', { name: '自己定义的' }).getByRole('button')).toHaveText([/^整理发布说明把/, /^查线上日志找报错/]);
-  await expect(list(page).getByRole('region', { name: '没保存的' }).getByRole('group')).toHaveCount(0);
+  await expect(list(page).getByRole('region', { name: '自定义' }).locator('.pf-list-row')).toHaveText([/^查线上日志找报错/, /^整理发布说明把/]);
+  await expect(list(page).getByRole('region', { name: '未保存' }).getByRole('group')).toHaveCount(0);
 });
 
 test('sessions may start it by themselves: a switch on both pages, and a tag in the list', async ({ page }) => {
@@ -417,6 +417,7 @@ test('a chosen model the catalog no longer has is still shown', async ({ page })
 
 test('the switch shows what the host does until it is moved', async ({ page }) => {
   await open(page, { settings: { ...world.settings, publicSessions: false }, agents: [{ ...notes, public: true }, logs] });
+  await row(page, '写代码').click();
   const shared = detail(page).getByRole('switch', { name: /^公开给队友/ });
   await expect(shared).not.toBeChecked();
   await expect(shared).toBeEnabled();
@@ -435,7 +436,7 @@ test('deleting asks once', async ({ page }) => {
   await button(page, '删除').click();
   await dialog.getByRole('button', { name: '删除', exact: true }).click();
   await expect(row(page, '查线上日志')).toHaveCount(0);
-  await expect(row(page, '写代码')).toHaveAttribute('aria-pressed', 'true');
+  await expect(row(page, '联络员')).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('the search looks in the name and the line below it', async ({ page }) => {
@@ -530,7 +531,7 @@ test('an agent on duty has one session in each workspace', async ({ page }) => {
   const existing = page.waitForResponse('**/api/agent/new');
   await rail.getByRole('button', { name: '在 osp-ws 新建会话', exact: true }).click();
   const plus = page.getByRole('menu', { name: '新建会话', exact: true }).getByRole('menuitem', { name: /^代审/ });
-  await expect(plus).toHaveText(`代审${there}`);
+  await expect(plus).toHaveText(`代审值守${there}`);
   await plus.click();
   expect(await (await existing).json()).toMatchObject({ existing: true, onDuty: true });
   await expect(pane).toHaveAttribute('data-session', 'fixture-2');
@@ -666,6 +667,7 @@ test('the settings stand beside the sessions, below them where there is no room,
 
 test('with Antigravity alone, starting opens a session on it', async ({ page }) => {
   await open(page, { harnesses: { antigravity: 'ready' } });
+  await row(page, '写代码').click();
   await button(page, '开始会话').click();
   await page.getByRole('menuitem', { name: /^polyforge/ }).click();
   await expect(page.locator('.conversation-pane [role=textbox], .conversation-pane textarea').first()).toBeVisible();
@@ -692,7 +694,11 @@ const menuScript = buildSync({
     import { createRoot } from 'react-dom/client';
     import { useState } from 'react';
     import { AgentMenu, useAgents } from '../../../packages/ui/src/session/agents/index.ts';
-    let rows = ['review', 'debug'].map(id => ({ id, builtin: true, name: id, note: '说明 ' + id, prompt: '' }));
+    let rows = [
+      { id: 'review', builtin: true, name: 'review', note: '说明 review', prompt: '', version: '20261231.1', news: true },
+      { id: 'debug', builtin: true, name: 'debug', note: '说明 debug', prompt: '' },
+      { id: 'hub-1', builtin: false, name: '接口巡检', note: '核对契约', prompt: '', origin: { hub: 'team', user: 'u1', item: 'hub-1', by: '小满', version: '20261230.1', at: '2026-12-30T00:00:00Z', hash: 'h1' } },
+    ];
     const client = { reads: 0, async agents() { client.reads++; return { agents: rows, drafts: [] }; },
       async changeAgent({ id }) { rows = [...rows, { id, name: '我的', note: '', prompt: '写', builtin: false }]; return { agents: rows, drafts: [], saved: 'mine' }; } };
     function Menu() {
@@ -713,6 +719,33 @@ const menuScript = buildSync({
   ` },
 }).outputFiles[0].text;
 
+test('folding installed agents persists in client-state, searches inside folded rows, and keeps custom selection', async ({ page }) => {
+  await open(page);
+  const installed = list(page).getByRole('region', { name: '已安装', exact: true });
+  const fold = installed.getByRole('button', { name: /^已安装/ });
+  await expect(fold).toHaveAttribute('aria-expanded', 'true');
+  await fold.click();
+  await expect(fold).toHaveAttribute('aria-expanded', 'false');
+  await expect(fold).toContainText('6');
+  await expect(installed.locator('.pf-list-row')).toHaveCount(0);
+  await expect(row(page, '查线上日志')).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(async () => (await (await page.request.get('/api/client-state')).json()).state.agentsInstalledFolded).toBe(true);
+
+  const search = list(page).getByRole('searchbox', { name: '搜索智能体' });
+  await search.fill('代码审查');
+  await expect(installed.locator('.pf-list-row')).toHaveCount(1);
+  await expect(row(page, '代码审查')).toBeVisible();
+  await search.fill('');
+  await expect(fold).toHaveAttribute('aria-expanded', 'false');
+
+  await page.reload();
+  await expect(fold).toHaveAttribute('aria-expanded', 'false');
+  await expect(row(page, '查线上日志')).toHaveAttribute('aria-pressed', 'true');
+  await fold.click();
+  await expect(fold).toHaveAttribute('aria-expanded', 'true');
+  await expect(row(page, '联络员')).toBeVisible();
+});
+
 test('the menu: an ordinary session first, then the agents by kind, and an agent made on the page is there at once', async ({ page }) => {
   await page.route('https://station.invalid/**', route => route.fulfill({ contentType: 'text/html', body: '<main></main>' }));
   await page.goto('https://station.invalid/');
@@ -721,8 +754,9 @@ test('the menu: an ordinary session first, then the agents by kind, and an agent
   const menu = page.getByRole('menu', { name: '新建会话' });
   const items = menu.getByRole('menuitem');
   await plus.click();
-  await expect(items).toHaveText(['普通会话直接聊，不带固定要求', 'review说明 review', 'debug说明 debug', '管理智能体…']);
+  await expect(items).toHaveText(['普通会话直接聊，不带固定要求', 'review内置已修改有更新说明 review', 'debug内置说明 debug', '接口巡检AIHub · 小满核对契约', '管理智能体…']);
   await expect(menu.getByRole('group')).toHaveCount(1);
+  await expect(menu.getByRole('group', { name: '已安装' })).toBeVisible();
   await expect(items.first()).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(menu).toHaveCount(0);
@@ -730,7 +764,7 @@ test('the menu: an ordinary session first, then the agents by kind, and an agent
   await page.getByRole('button', { name: '新建' }).click();
   await expect(page.getByRole('button', { name: '新建mine' })).toBeVisible();
   await plus.click();
-  await expect(menu.getByRole('group', { name: '自己定义的' }).getByRole('menuitem')).toHaveText(['我的']);
+  await expect(menu.getByRole('group', { name: '自定义' }).getByRole('menuitem')).toHaveText(['我的']);
   await page.keyboard.press('ArrowUp');
   await expect(items.last()).toBeFocused();
   await page.keyboard.press('Enter');

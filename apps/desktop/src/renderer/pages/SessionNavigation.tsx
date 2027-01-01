@@ -11,7 +11,7 @@ import { AgentSessions } from '@polyforge/ui/session/pane';
 import { NewSession } from '../NewSession.tsx';
 import { RailFlyout } from '../RailFlyout.tsx';
 import { BackIcon } from '@polyforge/ui/kit/components';
-import { FeedbackContext } from '@polyforge/ui/kit/browser';
+import { FeedbackContext, isCustom } from '@polyforge/ui/kit/browser';
 import brandMark from '../pwa/favicon.svg';
 import { HostUpdateDot } from '../NativeHostUpdateCard.tsx';
 import { ListedSession } from './ListedSession.tsx';
@@ -65,7 +65,7 @@ export function SessionNavigation({ state, hostUpdate, updateMark }: { state: Re
       <button type="button" className="shell-button rail-agent-row" data-rail-agent={group.id}
         aria-haspopup="dialog" aria-expanded={expanded} aria-current={active ? 'true' : undefined}
         onClick={event => toggleAgentPopup(group.id, event.currentTarget, fromFlyout)}>
-        <span className="rail-agent-face" data-face={[...group.name][0]} data-own={!group.builtin || undefined} aria-hidden="true" />
+        <span className="rail-agent-face" data-face={[...group.name][0]} data-own={isCustom(group) || undefined} aria-hidden="true" />
         <span className="rail-agent-name">{group.name}</span>
         {group.onDuty && <span className="pf-tag rail-agent-duty" data-tone="blue">值守</span>}
         {group.awaiting && <span className="rail-agent-dot" title="有会话等你答复" aria-label="有会话等你答复" />}

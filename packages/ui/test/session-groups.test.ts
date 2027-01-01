@@ -12,7 +12,7 @@ const workspaces: Workspace[] = [
   { id: 'workspace-a', path: '/w/a', name: 'A', bindings: [] }, { id: 'workspace-off', path: '/w/off', name: 'Off', bindings: [], disabled: true },
 ];
 const group = (sessions: Session[], { rules = [], term = '', inUse = [], days = 0, spaces = workspaces, agents, activity }:
-  { rules?: string[]; term?: string; inUse?: string[]; days?: number; spaces?: Workspace[]; agents?: Pick<Agent, 'id' | 'name' | 'builtin' | 'onDuty'>[]; activity?: ActivityOf } = {}) =>
+  { rules?: string[]; term?: string; inUse?: string[]; days?: number; spaces?: Workspace[]; agents?: Pick<Agent, 'id' | 'name' | 'builtin' | 'onDuty' | 'origin'>[]; activity?: ActivityOf } = {}) =>
   groupSessions({ sessions, workspaces: spaces, filter: { rules, showFiltered: false, days }, inUse: new Set(inUse), term, agents, activity });
 const talk = { workspace: null, general: true, cwd: '/w' };
 const ids = (rows: readonly Session[]) => rows.map(item => item.id);
@@ -319,4 +319,19 @@ test('workspaceProjectLabel shows workspace and project, omits project for on-du
   assert.equal(workspaceProjectLabel(row('d', { workspace: '/w/many', ...review }), spaces), 'many');
   assert.equal(workspaceProjectLabel(row('e', { workspace: '/w/many', agent: { ...review.agent, project: 'p/beta' }, onDuty: true }), spaces), 'many');
   assert.equal(workspaceProjectLabel(row('f', { ...talk, ...review }), spaces), '对话');
+});
+
+test('agentGroups carries origin from agent metadata', () => {
+  const origin = { hub: 'team', user: 'u1', item: 'hub-agent', by: '小满', version: '20261230.1', at: '2026-12-30T00:00:00Z', hash: 'h1' };
+  const sessions = [
+    row('s-hub', { agent: { id: 'hub-agent', name: '共享智能体' }, lastMessageAt: 20 }),
+    row('s-own', { agent: { id: 'own-agent', name: '自建智能体' }, lastMessageAt: 10 }),
+  ];
+  const agents = [
+    { id: 'hub-agent', name: '共享智能体', builtin: false, origin },
+    { id: 'own-agent', name: '自建智能体', builtin: false },
+  ];
+  const groups = group(sessions, { agents });
+  assert.deepEqual(groups.agentGroups.find(item => item.id === 'hub-agent')?.origin, origin);
+  assert.equal(groups.agentGroups.find(item => item.id === 'own-agent')?.origin, undefined);
 });

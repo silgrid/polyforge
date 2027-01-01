@@ -1,5 +1,5 @@
 import { harnessLabel } from '@polyforge/contract';
-import type { Agent, Session, Workspace } from '@polyforge/contract';
+import type { Agent, Session, ShareOrigin, Workspace } from '@polyforge/contract';
 import { filterSessions } from '../../kit/session-filter.ts';
 import type { SessionFilter } from '../../kit/session-filter.ts';
 import type { ActivityOf } from '../session-activity.ts';
@@ -84,6 +84,7 @@ export type AgentGroup = {
   id: string;
   name: string;
   builtin: boolean;
+  origin?: ShareOrigin;
   onDuty: boolean;
   running: number;
   awaiting: boolean;
@@ -93,7 +94,7 @@ export type AgentGroup = {
   recentTotal: number;
 };
 
-type AgentMeta = Pick<Agent, 'id' | 'name' | 'builtin' | 'onDuty'>;
+type AgentMeta = Pick<Agent, 'id' | 'name' | 'builtin' | 'onDuty' | 'origin'>;
 
 const isLiveActivity = (state?: string) => state === 'awaiting' || state === 'running' || state === 'background';
 
@@ -132,6 +133,7 @@ function buildAgentGroups(
         id,
         name,
         builtin: Boolean(meta?.builtin),
+        ...(meta?.origin && { origin: meta.origin }),
         onDuty,
         running,
         awaiting,

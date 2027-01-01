@@ -32,7 +32,7 @@ test('the liaison is changed, saved and restarted, and says how far it is', asyn
   await installFakeClock(page);
   await open(page);
   await row(page, '联络员').click();
-  await expect(tags(page)).toHaveText(['值守']);
+  await expect(tags(page)).toHaveText(['内置', '值守']);
   await expect(detail(page).getByRole('region', { name: '会话', exact: true })).toHaveCount(0);
   await expect(button(page, '开始会话')).toHaveCount(0);
   await expect(detail(page).getByRole('region', { name: '主机固定的一段' })).toContainText('附在后面，改不了');
@@ -51,14 +51,14 @@ test('the liaison is changed, saved and restarted, and says how far it is', asyn
   await box(page, '提示词').fill('提到价格表的信，一律先告诉我。');
   await saveAs(page, '新版本');
   await told(page, '已保存，现在用的是本地 20261231.1。');
-  await expect(tags(page)).toHaveText(['值守', '改过', '重启后生效']);
+  await expect(tags(page)).toHaveText(['内置', '值守', '已修改', '重启后生效']);
   for (const within of [detail(page), talk(page)]) await expect(restart(within).getByRole('status')).toHaveText('联络员改过了，重启后生效');
   await shot(page, '电脑-联络员-等重启');
 
   await version(page, '官方').getByRole('button', { name: '用这个版本' }).click();
   await inUse(page, '官方');
   await expect(restart(detail(page))).toHaveCount(0);
-  await expect(tags(page)).toHaveText(['值守']);
+  await expect(tags(page)).toHaveText(['内置', '值守']);
   await version(page, '本地 20261231.1').getByRole('button', { name: '用这个版本' }).click();
   await restart(talk(page)).getByRole('button', { name: '重启联络员' }).click();
   await expect(step(page)).toHaveText('等手上的事做完');
@@ -78,7 +78,7 @@ test('the liaison is changed, saved and restarted, and says how far it is', asyn
   await stepListPoll(page);
   await told(page, '联络员换好了。');
   for (const within of [detail(page), talk(page)]) await expect(restart(within)).toHaveCount(0);
-  await expect(tags(page)).toHaveText(['值守', '改过']);
+  await expect(tags(page)).toHaveText(['内置', '值守', '已修改']);
   await expect(talk(page)).toContainText('还差一封没转。');
 });
 
@@ -88,7 +88,7 @@ test('a change of its models waits for a restart as well, and nothing else of it
   await row(page, '联络员').click();
   await models(page).getByRole('button', { name: '＋ 选一个模型' }).click();
   await models(page).getByRole('combobox', { name: 'Harness' }).selectOption('Pi');
-  await expect(tags(page)).toHaveText(['值守', '重启后生效']);
+  await expect(tags(page)).toHaveText(['内置', '值守', '重启后生效']);
   expect(sent).toEqual([{ action: 'change', id: 'liaison', change: { picks: { models: [{ harness: 'pi' }] } } }]);
   await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: '在 web-app 新建会话', exact: true }).click();
   const menu = page.getByRole('menu', { name: '新建会话' });
@@ -136,7 +136,7 @@ test('one whose model fails is restarted with a note written by hand', async ({ 
   await told(page, '联络员换好了。');
   await expect(dialog).toHaveCount(0);
   await expect(strip).toHaveCount(0);
-  await expect(tags(page)).toHaveText(['值守', '改过']);
+  await expect(tags(page)).toHaveText(['内置', '值守', '已修改']);
 });
 
 test('a spare that takes over before the restart is not told as restarted', async ({ page }) => {
@@ -179,10 +179,9 @@ test('a page left open shows what another device changed, at once and after its 
   await expect(first).toHaveText('Claude Code');
 });
 
-test('an update of the liaison is told on its page and not in the list', async ({ page }) => {
+test('an update of the liaison is told in the list and on its page like any other built-in agent', async ({ page }) => {
   await open(page, { agentVersions: { liaison: { versions: [{ at: '2026-12-26 10:12', prompt: '先说结论。' }], seen: { prompt: '旧的写法。' } } } });
-  await expect(tags(page)).toHaveText(['值守', '改过']);
-  await expect(list(page)).not.toContainText('官方有更新');
+  await expect(tags(page)).toHaveText(['内置', '值守', '已修改', '有更新']);
   await row(page, '联络员').click();
   const update = detail(page).getByRole('region', { name: '官方有更新' });
   await expect(update).toBeVisible();
@@ -191,6 +190,6 @@ test('an update of the liaison is told on its page and not in the list', async (
   await version(page, '官方').getByRole('button', { name: '用这个版本' }).click();
   await inUse(page, '官方');
   await expect(update).toHaveCount(0);
-  await expect(tags(page)).toHaveText(['值守', '重启后生效']);
+  await expect(tags(page)).toHaveText(['内置', '值守', '重启后生效']);
   await expect(history(page).getByRole('listitem')).toHaveCount(2);
 });

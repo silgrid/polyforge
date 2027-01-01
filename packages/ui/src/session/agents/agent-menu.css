@@ -5,5 +5,6 @@
 .agent-menu [aria-expanded='true'] { background: var(--hover); }
 .agent-menu-projects { margin: 2px 0 4px 15px; padding-left: 6px; border-left: var(--hair) solid var(--line); }
 .agent-menu .shell-button > span:first-child { flex: 1; flex-direction: row; justify-content: space-between; gap: 8px; padding-inline-start: 11px; }
+.agent-menu .agent-menu-title { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
 .agent-menu > p { flex: none; margin: 0; padding: 5px 7px; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 @media (pointer: coarse) { .agent-menu .shell-button { min-height: 44px; } }

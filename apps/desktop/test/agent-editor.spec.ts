@@ -8,7 +8,7 @@ test.use({ viewport: { width: 1360, height: 880 } });
 
 const head = (page: Page, name: string) => editor(page).getByRole('button', { name, exact: true });
 const tag = (page: Page) => editor(page).locator('header').getByRole('status');
-const unsaved = (page: Page) => list(page).getByRole('region', { name: '没保存的' });
+const unsaved = (page: Page) => list(page).getByRole('region', { name: '未保存' });
 const resume = async (page: Page, name = '代审') => {
   await unsaved(page).getByRole('group', { name }).getByRole('button', { name: '继续编辑' }).click();
   await expect(message(page)).toBeVisible();

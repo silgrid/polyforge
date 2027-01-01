@@ -70,6 +70,23 @@ test('only known, valid saved values are taken', () => {
   assert.deepEqual(decodeClientState({ abilitiesFolded: 'yes' }), {});
   assert.deepEqual(decodeClientState({ agentsFolded: true }), { agentsFolded: true });
   assert.deepEqual(decodeClientState({ agentsFolded: 'yes' }), {});
+  assert.deepEqual(decodeClientState({
+    skillsInstalledFolded: true,
+    agentsInstalledFolded: false,
+    workflowsInstalledFolded: true,
+    automationsInstalledFolded: false,
+  }), {
+    skillsInstalledFolded: true,
+    agentsInstalledFolded: false,
+    workflowsInstalledFolded: true,
+    automationsInstalledFolded: false,
+  });
+  assert.deepEqual(decodeClientState({
+    skillsInstalledFolded: 'yes',
+    agentsInstalledFolded: 1,
+    workflowsInstalledFolded: null,
+    automationsInstalledFolded: {},
+  }), {});
   assert.deepEqual(decodeClientState({ sessionRecentDays: 0 }), { sessionRecentDays: 0 });
   assert.equal(defaultClientState.theme, 'system');
   assert.deepEqual(decodeClientState({ theme: 'system', aihubTheme: 'dark' }), { theme: 'system' });
