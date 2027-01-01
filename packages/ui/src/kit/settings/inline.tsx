@@ -294,7 +294,7 @@ function FieldShell({ id, label, description, layout, control, error, status, hi
   error?: string; status?: ReactNode; hint?: string;
 }) {
   const errorId = `${id}-error`;
-  const box = <span className="pf-inline-control">{control}{status}<InlineHint text={hint} /></span>;
+  const box = <><span className="pf-inline-control">{control}{status}</span><InlineHint text={hint} /></>;
   if (layout === 'bare') return <>{box}<InlineError id={errorId} message={error} /></>;
   if (layout === 'row') {
     const parts = <>
