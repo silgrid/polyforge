@@ -130,7 +130,7 @@ test('mine view counts match independently calculated fixture totals across time
   }
 
   await projectSelect(page).selectOption('');
-  await expect(card(page, '写代码和审查来回几轮').locator('header small')).toHaveText('没记');
+  await expect(card(page, '写代码和审查来回几轮').locator('header small')).toHaveText('无记录');
 
   const workByKey = new Map(fixture.work.map(item => [`${item.hub}/${item.wi}`, item]));
   const expectedBack = fixture.hubs
@@ -319,7 +319,7 @@ test('picking nodes and edges verifies exact lit counts, own-session dispatches,
   await trafficCard.locator('.zone[data-clickable="true"]').last().click();
   const drawer = page.getByRole('dialog');
   await expect(drawer).toBeVisible();
-  await expect(drawer.locator('.lines').first()).not.toContainText('没记');
+  await expect(drawer.locator('.lines').first()).not.toContainText('无记录');
   await expect(drawer.locator('.lines').first()).toContainText('代码审查');
   await page.keyboard.press('Escape');
 });
@@ -422,7 +422,7 @@ test('team view shows busy people, per-person since dates, unrecorded people wit
   expect(teamDispatchSum).toBe(6);
 
   await card(page, '每天派活和写信').getByRole('button', { name: '看表格', exact: true }).click();
-  await expect(card(page, '每天派活和写信').getByRole('table')).toContainText('没记');
+  await expect(card(page, '每天派活和写信').getByRole('table')).toContainText('无记录');
 
   await rangeGroup(page).getByRole('button', { name: '今天', exact: true }).click();
   await expect(card(page, '每小时派活和写信').locator('header')).not.toContainText('派活从');
@@ -433,7 +433,7 @@ test('team view shows busy people, per-person since dates, unrecorded people wit
   await expect(graphCard.locator('header small')).toContainText('写信不分项目');
 
   await filters(page).getByRole('combobox', { name: 'AIHub', exact: true }).selectOption('out');
-  await expect(graphCard).toContainText('还没升级');
+  await expect(graphCard).toContainText('版本过低');
 });
 
 test('phone layout keeps pick bar sticky while scrolling, clears selection, and has no horizontal overflow', async ({ page }) => {

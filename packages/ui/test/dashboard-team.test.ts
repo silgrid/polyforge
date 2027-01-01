@@ -127,9 +127,9 @@ test('assigns tickets by owner then reporter, classifies active and done tickets
 
   assert.deepEqual(summary.heatTable.headers, ['时间', '你', '小禾', '阿远', '南乔']);
   assert.equal(summary.heatTable.rows.length, 7);
-  assert.deepEqual(summary.heatTable.rows[0]!.slice(1), ['0', '没记', '没记', '0']);
-  assert.deepEqual(summary.heatTable.rows[5]!.slice(1), ['0', '4', '没记', '0']);
-  assert.deepEqual(summary.heatTable.rows[6]!.slice(1), ['5', '0', '没记', '0']);
+  assert.deepEqual(summary.heatTable.rows[0]!.slice(1), ['0', '无记录', '无记录', '0']);
+  assert.deepEqual(summary.heatTable.rows[5]!.slice(1), ['0', '4', '无记录', '0']);
+  assert.deepEqual(summary.heatTable.rows[6]!.slice(1), ['5', '0', '无记录', '0']);
 });
 
 test('filters tickets and dispatches by project while keeping communication pairs unchanged and capped at 6', () => {

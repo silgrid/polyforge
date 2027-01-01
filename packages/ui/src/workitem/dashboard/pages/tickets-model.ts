@@ -28,10 +28,10 @@ export type TicketFocus = 'done' | 'doing' | 'waiting' | 'queued';
 export type TicketStateFilter = '' | TicketFocus;
 
 export const stateLabels: Readonly<Record<TicketFocus, string>> = {
-  done: '完成',
-  doing: '在做',
-  waiting: '等人',
-  queued: '排队',
+  done: '已完成',
+  doing: '进行中',
+  waiting: '待答复',
+  queued: '排队中',
 };
 
 export function parseTicketFocus(value: string | undefined): TicketFocus | undefined {

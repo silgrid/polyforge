@@ -18,7 +18,7 @@ import {
 import './tickets.css';
 
 const TICKET_COLUMNS = ['工单', '走到哪一步', '智能体', '谁的', '用了多久'] as const;
-const OLD_HUB_REASON = '还没升级，看不到工单统计。请管理员升级这个 AIHub。';
+const OLD_HUB_REASON = '版本过低，看不到工单统计。请管理员升级这个 AIHub。';
 
 type CardCtx = { page: DashboardPageProps; summary: TicketsSummary };
 
@@ -59,7 +59,7 @@ function FlowCard({ page, summary }: CardCtx) {
   const title = `${everyWord(page.filter.range)}新建和完成`;
   const series: ChartSeries[] = [
     { name: '新建', color: 'c2', values: summary.madeGroups.map(group => group.length) },
-    { name: '完成', color: 'c1', values: summary.doneGroups.map(group => group.length) },
+    { name: '已完成', color: 'c1', values: summary.doneGroups.map(group => group.length) },
   ];
   const openBucket = (index: number) => {
     const bucket = summary.buckets[index];
@@ -70,10 +70,10 @@ function FlowCard({ page, summary }: CardCtx) {
     if (tickets.length > 0) page.onOpenDrawer({ kind: 'list', title: bucket.title, tickets });
   };
   const side = <>
-    <ChartLegend items={[{ label: '新建', color: 'c2', kind: 'line' }, { label: '完成', color: 'c1', kind: 'line' }]} />
+    <ChartLegend items={[{ label: '新建', color: 'c2', kind: 'line' }, { label: '已完成', color: 'c1', kind: 'line' }]} />
     <ViewToggle table={asTable} onToggle={() => setAsTable(value => !value)} />
   </>;
-  return <Tile cols={7} title={title} note={`新建 ${summary.madeTotal}，完成 ${summary.done.length}`} side={side}>
+  return <Tile cols={7} title={title} note={`新建 ${summary.madeTotal}，已完成 ${summary.done.length}`} side={side}>
     {asTable
       ? <DataTable data={seriesTable(summary.buckets, series)} />
       : <LinesChart rows={summary.buckets} series={series} label="新建和完成" height={230} onSelect={(_, i) => openBucket(i)} />}
@@ -112,7 +112,7 @@ function ProjectsCard({ page, summary }: CardCtx) {
     value: item.count,
     tip: item.count === null ? undefined : {
       title: item.name,
-      rows: [{ tone: 'c1', label: '完成', value: `${item.done} 张` }, { tone: 'c1', label: '没做完', value: `${item.open} 张` }],
+      rows: [{ tone: 'c1', label: '已完成', value: `${item.done} 张` }, { tone: 'c1', label: '未完成', value: `${item.open} 张` }],
     },
     onClick: item.count === null ? undefined : () => page.onOpenDrawer({ kind: 'list', title: `${item.name}的工单`, tickets: item.tickets }),
   }));
@@ -139,7 +139,7 @@ function MainsCard({ page, summary }: CardCtx) {
 
 function emptyAgentsText(row: TicketRow, scope: DashboardPageProps['filter']['scope']): string {
   if (row.ticket.started === undefined) return '还没有';
-  return scope === 'team' && !row.work ? '—' : '没记';
+  return scope === 'team' && !row.work ? '—' : '无记录';
 }
 
 function TicketListRow({ row, scope, now, onOpen }: {
@@ -184,7 +184,7 @@ function TicketListCard({ page, summary, cardRef, stateFilter, focused, listPage
   ];
   const missed = summary.missedHubs.map(item => ({
     ...item,
-    reason: item.kind === 'old' ? OLD_HUB_REASON : '没读到',
+    reason: item.kind === 'old' ? OLD_HUB_REASON : '读取失败',
   }));
   const side = focused && stateFilter
     ? <PickedChip text={`只看：${stateLabels[stateFilter]}`} onClear={() => onSelectState('')} />
@@ -261,7 +261,7 @@ export function Tickets(page: DashboardPageProps) {
   if (teamProblem) {
     return <DeadTile
       label="工单"
-      heading={teamProblem.kind === 'old' ? `${teamProblem.name} 还没升级` : `${teamProblem.name}没读到`}
+      heading={teamProblem.kind === 'old' ? `${teamProblem.name} 版本过低` : `${teamProblem.name} 读取失败`}
       message={teamProblem.kind === 'old'
         ? `${teamProblem.name} ${OLD_HUB_REASON}`
         : '连不上这个 AIHub。上面可以换一个看，别的照常。'}

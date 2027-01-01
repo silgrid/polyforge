@@ -68,8 +68,8 @@ export type SessionRowStarted = {
 };
 
 function startedBadgeInfo(group: StartedGroup) {
-  if (group.awaiting > 0) return { tone: 'amber' as const, detail: `${group.awaiting} 待确认` };
-  if (group.running > 0) return { tone: 'blue' as const, detail: `${group.running} 在跑` };
+  if (group.awaiting > 0) return { tone: 'amber' as const, detail: `${group.awaiting} 待答复` };
+  if (group.running > 0) return { tone: 'blue' as const, detail: `${group.running} 运行中` };
   return { tone: undefined, detail: undefined };
 }
 

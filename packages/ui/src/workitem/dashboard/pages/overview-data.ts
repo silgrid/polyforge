@@ -68,7 +68,7 @@ export function collectAlerts(quota: QuotaReply | undefined, tasks: TasksReply |
     const why = latest.why ? `，${failReasonLabels[latest.why]}` : '';
     alerts.push({
       id: `timer:${def}`,
-      head: `${latest.name}连着 ${streak} 次没做成`,
+      head: `${latest.name}连着 ${streak} 次失败`,
       sub: `最近一次 ${relativeTime(latest.at, now, 'page')}${why}`,
       go: '看任务',
       def,

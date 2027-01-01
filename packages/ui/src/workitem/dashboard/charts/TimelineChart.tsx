@@ -109,7 +109,7 @@ function TimelineAgentRow({ group, packed, y, high, layout, onSelectGroup, onSel
     title: group.name,
     rows: [
       { tone: 'c1' as const, label: '今天跑了', value: `${count} 次` },
-      { tone: 'c1' as const, label: '正在跑', value: `${live} 个` },
+      { tone: 'c1' as const, label: '运行中', value: `${live} 个` },
     ],
   };
   const onClick = onSelectGroup ? () => onSelectGroup(group) : undefined;

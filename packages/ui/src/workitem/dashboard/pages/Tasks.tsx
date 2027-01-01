@@ -67,7 +67,7 @@ function TrendCard({ page, model, since }: CardCtx & { since?: number }) {
   const title = `${everyWord(page.filter.range)}跑了几次`;
   const note = [
     sinceText(since, page.filter.from),
-    `共 ${model.inRange.length} 次，做完 ${model.goodCount} 次`,
+    `共 ${model.inRange.length} 次，已完成 ${model.goodCount} 次`,
     unprojectedText(model.unprojectedCount),
   ].filter(Boolean).join('，');
   const legend = model.series.map(item => ({ label: item.name, color: item.color }));
@@ -91,11 +91,11 @@ function TrendCard({ page, model, since }: CardCtx & { since?: number }) {
 
 function ComingCard({ page, model }: CardCtx) {
   const { now, hubs, onOpenSession } = page;
-  return <Tile cols={4} title="在跑和接下来">
+  return <Tile cols={4} title="运行中和接下来">
     {model.open.length + model.upcoming.length > 0
       ? <ol className="tasks-coming">
         {model.open.map(task => <li key={task.id} data-live={task.state}>
-          <time>{task.state === 'waiting' ? '等着' : '在跑'}</time>
+          <time>{task.state === 'waiting' ? '待答复' : '运行中'}</time>
           {task.session
             ? <button type="button" className="tasks-coming-item" onClick={() => onOpenSession(task.session!)}>
               <strong>{task.name}</strong><small>{activeStepName(task, hubs)}</small>
@@ -118,7 +118,7 @@ function DefsCard({ page, model, pickedDef, onToggleDef }: CardCtx & { pickedDef
   const { now, hubs } = page;
   const buildTicks = (row: TaskDefRow): RecentTick[] => row.recent.map(run => {
     const duration = taskDurationMs(run, now);
-    const value = duration !== undefined ? formatDuration(duration, true) : '没记';
+    const value = duration !== undefined ? formatDuration(duration, true) : '无记录';
     return {
       key: run.id,
       duration: duration ?? 0,
@@ -165,11 +165,11 @@ function FailuresCard({ model, onToggleWhy, onToggleDef }: {
   onToggleDef: (def: string) => void;
 }) {
   const { failures } = model;
-  return <Tile title="没做成的原因" note={failures.topWhy ? `出错 ${failures.total} 次，${failReasonLabels[failures.topWhy]}最多` : undefined}>
+  return <Tile title="失败原因" note={failures.topWhy ? `出错 ${failures.total} 次，${failReasonLabels[failures.topWhy]}最多` : undefined}>
     {failures.total > 0
       ? <FailuresSplit
         className="tasks-why"
-        worstTitle="哪个任务最常没做成"
+        worstTitle="哪个任务最常失败"
         reasons={failures.reasons.map(item => ({
           key: item.why,
           name: failReasonLabels[item.why],
@@ -186,7 +186,7 @@ function FailuresCard({ model, onToggleWhy, onToggleDef }: {
           onClick: () => onToggleDef(item.id),
         }))}
       />
-      : <p className="blank">这段时间都做成了。</p>}
+      : <p className="blank">这段时间没有失败记录。</p>}
   </Tile>;
 }
 
@@ -220,9 +220,9 @@ function RunsCard({ page, sectionRef, runs, pickedDefName, state }: {
             <span className="state" data-state={taskRunState(run.state)}>
               <i />
               {stateLabel(run)}
-              {(run.returned ?? 0) > 0 && <small className="tasks-rework-note">· 打回 {run.returned} 次</small>}
+              {(run.returned ?? 0) > 0 && <small className="tasks-rework-note">· 退回 {run.returned} 次</small>}
             </span>
-            <span>{duration !== undefined ? formatDuration(duration, true) : '没记'}</span>
+            <span>{duration !== undefined ? formatDuration(duration, true) : '无记录'}</span>
             <span>{whenText(run.at, now)}</span>
           </>;
           const sessionId = run.session;
@@ -247,7 +247,7 @@ function ReworksCard({ model, onOpenDrawer }: {
   onOpenDrawer: DashboardPageProps['onOpenDrawer'];
 }) {
   const note = model.reworks.total > 0 ? `共 ${model.reworks.total} 次，涉及 ${model.reworks.runCount} 次运行` : undefined;
-  return <Tile title="被打回" note={note}>
+  return <Tile title="已退回" note={note}>
     {model.reworks.rows.length > 0
       ? <RankBars wide showExtra rows={model.reworks.rows.map(item => ({
         key: item.def,
@@ -255,9 +255,9 @@ function ReworksCard({ model, onOpenDrawer }: {
         value: item.count,
         color: 'low',
         extra: `${item.runs.length} 次运行`,
-        onClick: () => onOpenDrawer({ kind: 'list', title: `${item.name} · 被打回`, tasks: item.runs }),
+        onClick: () => onOpenDrawer({ kind: 'list', title: `${item.name} · 已退回`, tasks: item.runs }),
       }))} />
-      : <p className="blank">这段时间没有被打回。</p>}
+      : <p className="blank">这段时间没有退回记录。</p>}
   </Tile>;
 }
 

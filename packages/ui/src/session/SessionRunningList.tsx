@@ -72,7 +72,7 @@ export const dockPopover = { buttonClassName: 'session-background', popoverClass
 function BackgroundButton({ items, onGone, ...list }: BackgroundProps) {
   const count = items.length + list.runs.length + list.started.length;
   const awaiting = list.started.filter(({ state }) => state === 'awaiting').length;
-  const asks = awaiting ? `${awaiting} 个待确认` : '';
+  const asks = awaiting ? `${awaiting} 个待答复` : '';
   return <SessionPopover {...dockPopover} label={`后台：${count} 个子 agent、任务或工作流在运行${asks && `，${asks}`}`}
     buttonContent={`后台 ${count}${asks && ` · ${asks}`}`} onGone={onGone} under=".session-running-detail">
     {api => <RunningItems items={items} {...list} {...api} />}

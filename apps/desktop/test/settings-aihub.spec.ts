@@ -154,9 +154,9 @@ test('the built-in AIHub hides 用户 and 主主机 even when its key is an admi
 });
 
 for (const [name, extra, value] of [
-  ['the engine down', { executionDisabled: true, executionDisabledReason: 'engine-down' }, '工单不会跑：执行引擎未运行。'],
-  ['no project in a workspace', { executionDisabled: true, executionDisabledReason: 'no-workspace' }, '工单不会跑：没有映射工作空间。'],
-  ['no reason given', { executionDisabled: true, heartbeat: 'error' }, '工单不会跑：已禁用。心跳异常。'],
+  ['the engine down', { executionDisabled: true, executionDisabledReason: 'engine-down' }, '工单不会执行：执行引擎未运行。'],
+  ['no project in a workspace', { executionDisabled: true, executionDisabledReason: 'no-workspace' }, '工单不会执行：没有映射工作空间。'],
+  ['no reason given', { executionDisabled: true, heartbeat: 'error' }, '工单不会执行：已停用。心跳异常。'],
   ['nothing wrong', { executionDisabled: false, heartbeat: 'ok' }, undefined],
 ] as const) {
   test(`an AIHub's trouble shows on its page: ${name}`, async ({ page }) => {

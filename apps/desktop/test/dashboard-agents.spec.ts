@@ -154,7 +154,7 @@ test('changes counts across time ranges and project filters matching independent
   const todayCard = board(page).locator('section.tile[aria-label="今天"]');
   const countCard = board(page).locator('section.tile[aria-label="各智能体跑了几次"]');
   const mixCard = board(page).locator('section.tile[aria-label="用哪个 Harness"]');
-  const whyCard = board(page).locator('section.tile[aria-label="没做成的原因"]');
+  const whyCard = board(page).locator('section.tile[aria-label="失败原因"]');
   const runsCard = board(page).locator('section.tile[aria-label="会话"]');
 
   const checkAll = async (range: 'today' | '7d' | '30d', project: string) => {
@@ -207,7 +207,7 @@ test('changes counts across time ranges and project filters matching independent
     await expect(tabs.getByRole('button', { name: `全部 ${expected.sessionTotal}`, exact: true })).toBeVisible();
     await expect(tabs.getByRole('button', { name: `进行中 ${expected.liveTotal}`, exact: true })).toBeVisible();
     await expect(tabs.getByRole('button', { name: `任务派的 ${expected.timerTotal}`, exact: true })).toBeVisible();
-    await expect(tabs.getByRole('button', { name: `没做成 ${expected.failedTotal}`, exact: true })).toBeVisible();
+    await expect(tabs.getByRole('button', { name: `失败 ${expected.failedTotal}`, exact: true })).toBeVisible();
   };
 
   await checkAll('7d', '');
@@ -231,8 +231,8 @@ test('changes counts across time ranges and project filters matching independent
   await runsCard.getByRole('button', { name: '下一页', exact: true }).click();
   const preRecordRow = runsCard.locator('.dash-agents-row', { hasText: '收货地址改成分批加载' });
   await expect(preRecordRow).toBeVisible();
-  await expect(preRecordRow.locator('.state')).toHaveText('没记');
-  await expect(preRecordRow).toContainText('没记');
+  await expect(preRecordRow.locator('.state')).toHaveText('无记录');
+  await expect(preRecordRow).toContainText('无记录');
 
   await projectSelect(page).selectOption('hub:team');
   await checkAll('30d', 'hub:team');

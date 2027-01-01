@@ -125,11 +125,11 @@ test('board.ts shares failReasonOrder, runStatusText, uniqueAgents, hub problem 
   assert.deepEqual(failReasonOrder, ['rate', 'quota', 'signin', 'timeout', 'other']);
   assert.deepEqual([...failReasonOrder].sort(), Object.keys(failReasonLabels).sort());
 
-  assert.equal(runStatusText({ state: undefined }), '没记');
-  assert.equal(runStatusText({ state: 'failed', why: 'rate' }), '没做成 · 限流');
-  assert.equal(runStatusText({ state: 'failed' }), '没做成');
-  assert.equal(runStatusText({ state: 'stopped' }), '被停下');
-  assert.equal(runStatusText({ state: 'broken' }), '中途断了');
+  assert.equal(runStatusText({ state: undefined }), '无记录');
+  assert.equal(runStatusText({ state: 'failed', why: 'rate' }), '失败 · 限流');
+  assert.equal(runStatusText({ state: 'failed' }), '失败');
+  assert.equal(runStatusText({ state: 'stopped' }), '已停止');
+  assert.equal(runStatusText({ state: 'broken' }), '已中断');
 
   const work: TicketWork = {
     hub: 'team',
@@ -180,8 +180,8 @@ test('board.ts shares failReasonOrder, runStatusText, uniqueAgents, hub problem 
   ];
   const problems = collectHubProblems(hubs, slices);
   assert.deepEqual(problems.map(p => [p.profile, p.kind, p.reason]), [
-    ['out', 'old', '还没升级'],
-    ['stale', 'old', '还没升级'],
+    ['out', 'old', '版本过低'],
+    ['stale', 'old', '版本过低'],
     ['bad', 'down', '配置无效'],
   ]);
 
@@ -196,7 +196,7 @@ test('board.ts shares failReasonOrder, runStatusText, uniqueAgents, hub problem 
   assert.equal(turnEnd({ at: 100, end: 250, state: 'done' }, 500), 250);
 
   const baseTicket = { id: 'w1', slug: '#1', title: '一', project: 'p', status: 'running', at: 'doing' as const, created: now - 30 * HOUR_MS, moved: now - 26 * HOUR_MS };
-  assert.deepEqual(stepMeta({ ticket: { ...baseTicket, at: 'queued' } }, now), { effectiveAt: 'queued', idleDays: 0, stepText: '排队' });
+  assert.deepEqual(stepMeta({ ticket: { ...baseTicket, at: 'queued' } }, now), { effectiveAt: 'queued', idleDays: 0, stepText: '排队中' });
   assert.deepEqual(stepMeta({ ticket: { ...baseTicket, at: 'done' } }, now), { effectiveAt: 'done', idleDays: 0, stepText: '已完成' });
   assert.deepEqual(stepMeta({ ticket: { ...baseTicket, at: 'canceled' } }, now), { effectiveAt: 'canceled', idleDays: 0, stepText: '已取消' });
   assert.deepEqual(stepMeta({ ticket: { ...baseTicket, at: 'failed' } }, now), { effectiveAt: 'failed', idleDays: 0, stepText: '失败' });
@@ -204,10 +204,10 @@ test('board.ts shares failReasonOrder, runStatusText, uniqueAgents, hub problem 
   assert.equal(stepMeta({ ticket: { ...baseTicket, at: 'waiting', owner: undefined, reporter: 'u1' }, me: 'u1' }, now).stepText, '等你答复');
   assert.equal(stepMeta({ ticket: { ...baseTicket, at: 'waiting', owner: 'lin', reporter: 'u1' }, people: { lin: '林川' }, me: 'u1' }, now).stepText, '等林川');
   assert.deepEqual(stepMeta({ ticket: { ...baseTicket, at: 'waiting', owner: 'lin' }, people: { lin: '林川' } }, now), { effectiveAt: 'waiting', idleDays: 0, stepText: '等林川', stepTone: 'wait' });
-  assert.deepEqual(stepMeta({ ticket: { ...baseTicket, at: 'waiting' } }, now), { effectiveAt: 'waiting', idleDays: 0, stepText: '等人', stepTone: 'wait' });
+  assert.deepEqual(stepMeta({ ticket: { ...baseTicket, at: 'waiting' } }, now), { effectiveAt: 'waiting', idleDays: 0, stepText: '待答复', stepTone: 'wait' });
   assert.deepEqual(stepMeta({ ticket: baseTicket, work: { ...work, wait: { what: '确认', at: now - 26 * HOUR_MS } } }, now), { effectiveAt: 'waiting', idleDays: 0, stepText: '等你答复', stepTone: 'wait' });
   assert.deepEqual(stepMeta({ ticket: baseTicket }, now, true), { effectiveAt: 'waiting', idleDays: 0, stepText: '等你答复', stepTone: 'wait' });
-  assert.deepEqual(stepMeta({ ticket: { ...baseTicket, lane: 'session', step: '审查', moved: now - HOUR_MS } }, now), { effectiveAt: 'doing', idleDays: 0, stepText: '在做' });
+  assert.deepEqual(stepMeta({ ticket: { ...baseTicket, lane: 'session', step: '审查', moved: now - HOUR_MS } }, now), { effectiveAt: 'doing', idleDays: 0, stepText: '进行中' });
   assert.deepEqual(stepMeta({ ticket: { ...baseTicket, step: '审查' }, work }, now), { effectiveAt: 'doing', idleDays: 1, stepText: '审查 · 1 天没动', stepTone: 'idle' });
   assert.deepEqual(stepMeta({ ticket: { ...baseTicket, step: '审查', moved: now - HOUR_MS }, work }, now), { effectiveAt: 'doing', idleDays: 0, stepText: '审查 · 第 2 轮' });
 });
@@ -281,7 +281,7 @@ test('dashboard/parts renders Tile, SliceBody, ViewToggle, MissedRows, StepTrack
   }));
   assert.match(facesHtml, /data-face="写"/);
   assert.match(facesHtml, /data-live=""/);
-  assert.match(facesHtml, /写代码，正在跑/);
+  assert.match(facesHtml, /写代码，运行中/);
 
   const largeFaceHtml = renderToStaticMarkup(createElement(parts.AgentFace, {
     name: '林川',

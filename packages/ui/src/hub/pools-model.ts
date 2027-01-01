@@ -9,13 +9,13 @@ export function slotsText({ live }: DashboardMachine): string {
 
 export function heartbeatText(machine: DashboardMachine): string {
   const age = machine.heartbeatAgeSeconds;
-  if (machine.stale) return age === undefined ? '失联' : `失联 ${formatDuration(age * 1000, true)}`;
+  if (machine.stale) return age === undefined ? '离线' : `离线 ${formatDuration(age * 1000, true)}`;
   return age === undefined ? '—' : `${formatDuration(age * 1000, true)}前`;
 }
 
 export function poolsSummary(machines: readonly DashboardMachine[], staleAfter: number): string {
   const stale = machines.filter(machine => machine.stale).length;
-  const base = `${machines.length} 台机器 · 失联 ${stale} · 心跳超过 ${formatDuration(staleAfter * 1000, true)} 算失联`;
+  const base = `${machines.length} 台机器 · 离线 ${stale} · 心跳超过 ${formatDuration(staleAfter * 1000, true)} 算离线`;
   const reporting = machines.filter(machine => machine.live && !machine.stale);
   if (!reporting.length) return base;
   const busy = reporting.reduce((sum, machine) => sum + machine.live!.slots.busy, 0);

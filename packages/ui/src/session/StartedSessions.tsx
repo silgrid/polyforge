@@ -19,7 +19,7 @@ export type StartedWork = StartedCard & { since?: number };
 
 export function workSummary(rows: readonly Session[], activity: ActivityOf) {
   const states = rows.map(row => workText(activity(row.id)));
-  const most = (['待确认', '在跑'] as const).find(state => states.includes(state));
+  const most = (['待答复', '运行中'] as const).find(state => states.includes(state));
   return most && `${states.filter(state => state === most).length} 个${most}`;
 }
 

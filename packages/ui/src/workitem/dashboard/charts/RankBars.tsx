@@ -59,7 +59,7 @@ export function RankBars({
                 <span>{row.name}</span>
               </span>
               {missed ? (
-                <small>没读到</small>
+                <small>读取失败</small>
               ) : (
                 <>
                   <span className="dash-rank-bar"><i style={barStyle} /></span>

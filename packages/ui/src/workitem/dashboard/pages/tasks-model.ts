@@ -166,10 +166,10 @@ export function buildTasksModel(input: {
   const buckets = timeBuckets(filter.range, now);
   const keptSince = reply?.since;
   const series: ChartSeries[] = [
-    { name: '做完', color: 'good', values: bucketCounts(buckets, goodRuns, run => run.at, keptSince) },
-    { name: '没做成', color: 'bad', values: bucketCounts(buckets, badRuns, run => run.at, keptSince) },
+    { name: '已完成', color: 'good', values: bucketCounts(buckets, goodRuns, run => run.at, keptSince) },
+    { name: '失败', color: 'bad', values: bucketCounts(buckets, badRuns, run => run.at, keptSince) },
     { name: '还没结束', color: 'c1', values: bucketCounts(buckets, openInRange, run => run.at, keptSince) },
-    { name: '被停下', color: 'c0', values: bucketCounts(buckets, stoppedRuns, run => run.at, keptSince) },
+    { name: '已停止', color: 'c0', values: bucketCounts(buckets, stoppedRuns, run => run.at, keptSince) },
   ];
 
   const defs = buildDefs(inRange, reply?.recent ?? {}, collectTimers(agents), filter.project, now);

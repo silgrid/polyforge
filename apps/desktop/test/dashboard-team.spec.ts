@@ -63,7 +63,7 @@ test('shows each teammate with active tickets, busy status, dispatches, done cou
 
   const me = members.nth(0);
   await expect(me).toContainText('你');
-  await expect(me).toContainText('3 个在跑');
+  await expect(me).toContainText('3 个运行中');
   await expect(me).toContainText('结算页支持叠加优惠券');
   await expect(me).toContainText('订单导出改成后台生成');
   await expect(me).toContainText('1 天没动');
@@ -73,7 +73,7 @@ test('shows each teammate with active tickets, busy status, dispatches, done cou
 
   const lin = members.nth(1);
   await expect(lin).toContainText('林川');
-  await expect(lin).toContainText('1 个在跑');
+  await expect(lin).toContainText('1 个运行中');
   await expect(lin).toContainText('首页改成可滑动的卡片');
   await expect(lin).toContainText('2 次');
   await expect(lin).toContainText('0 张');
@@ -87,7 +87,7 @@ test('shows each teammate with active tickets, busy status, dispatches, done cou
   const yuan = members.nth(3);
   await expect(yuan).toContainText('阿远');
   await expect(yuan).toContainText('没联系上');
-  await expect(yuan).toContainText('没记');
+  await expect(yuan).toContainText('无记录');
 
   const qiao = members.nth(4);
   await expect(qiao).toContainText('南乔');
@@ -132,8 +132,8 @@ test('heatmap cells sum to each person dispatch count, mark unkept cells as 没�
   expect(await sumCellsFor('he')).toBe(1);
   expect(await sumCellsFor('qiao')).toBe(0);
   await expect(heatCard.locator('.team-heat-cell[data-person="yuan"]')).toHaveCount(0);
-  await expect(heatCard.locator('.dash-unkept[data-person="he"]')).toContainText('没记');
-  await expect(heatCard.locator('.dash-unkept[data-person="yuan"]')).toContainText('没记');
+  await expect(heatCard.locator('.dash-unkept[data-person="he"]')).toContainText('无记录');
+  await expect(heatCard.locator('.dash-unkept[data-person="yuan"]')).toContainText('无记录');
 
   await heatCard.locator('.team-heat-cell[data-person="me"][data-clickable="true"]').first().click();
   const cellDialog = page.getByRole('dialog', { name: /你 ·/ });
@@ -148,9 +148,9 @@ test('heatmap cells sum to each person dispatch count, mark unkept cells as 没�
     rows => rows.map(row => [...row.querySelectorAll('th, td')].map(cell => cell.textContent?.trim() ?? '')),
   );
   expect(bodyRows.length).toBe(7);
-  expect(bodyRows.every(row => row[4] === '没记')).toBe(true);
-  expect(bodyRows.some(row => row[3] === '没记')).toBe(true);
-  expect(bodyRows.filter(row => row[3] !== '没记').reduce((sum, row) => sum + Number(row[3]), 0)).toBe(1);
+  expect(bodyRows.every(row => row[4] === '无记录')).toBe(true);
+  expect(bodyRows.some(row => row[3] === '无记录')).toBe(true);
+  expect(bodyRows.filter(row => row[3] !== '无记录').reduce((sum, row) => sum + Number(row[3]), 0)).toBe(1);
   expect(bodyRows.reduce((sum, row) => sum + Number(row[1]), 0)).toBe(8);
   expect(bodyRows.reduce((sum, row) => sum + Number(row[5]), 0)).toBe(0);
   await heatCard.getByRole('button', { name: '看图', exact: true }).click();
@@ -190,7 +190,7 @@ test('switches between external AIHubs, excludes built-in, remembers choice acro
 
   await openTeam(page, { fixture: { downHub: 'out' }, clientState: { dashboardAihub: 'out' } });
   const deadCard = card(page, '团队');
-  await expect(deadCard).toContainText('没读到');
+  await expect(deadCard).toContainText('读取失败');
   await expect(deadCard.getByRole('button', { name: '再试一次', exact: true })).toBeVisible();
   const savedTickets = page.waitForResponse(res => new URL(res.url()).pathname === '/api/client-state' && res.request().method() === 'PATCH');
   await nav(page).getByRole('button', { name: /^工单/ }).click();
@@ -200,7 +200,7 @@ test('switches between external AIHubs, excludes built-in, remembers choice acro
 
 test('shows upgrade notice for an old AIHub and setup action when only the built-in AIHub exists', async ({ page }) => {
   await openTeam(page, { fixture: { oldHub: 'out' }, clientState: { dashboardAihub: 'out' } });
-  await expect(card(page, '团队')).toContainText('还没升级，请管理员升级这个 AIHub。');
+  await expect(card(page, '团队')).toContainText('版本过低，请管理员升级这个 AIHub。');
 
   await openTeam(page, {
     customCells: [{ profile: 'own', state: 'serving', configHash: 'sha-0', builtin: 'unknown' }],

@@ -69,18 +69,18 @@ export const failReasonLabels: Readonly<Record<FailReason, string>> = {
 };
 
 export const runStateLabels: Readonly<Record<RunState, string>> = {
-  running: '在跑',
-  awaiting: '等你答复',
+  running: '运行中',
+  awaiting: '待答复',
   background: '后台运行',
-  done: '做完',
-  failed: '没做成',
-  stopped: '被停下',
-  broken: '中途断了',
+  done: '已完成',
+  failed: '失败',
+  stopped: '已停止',
+  broken: '已中断',
 };
 
 export function runStatusText(run: Pick<AgentRun, 'state' | 'why'>): string {
-  if (!run.state) return '没记';
-  if (run.state === 'failed' && run.why) return `没做成 · ${failReasonLabels[run.why]}`;
+  if (!run.state) return '无记录';
+  if (run.state === 'failed' && run.why) return `失败 · ${failReasonLabels[run.why]}`;
   return runStateLabels[run.state];
 }
 
@@ -119,18 +119,18 @@ export function stepMeta(
   const { ticket, work, people, me } = entry;
   const effectiveAt = ticketEffectiveAt(ticket, work, hasAsk);
   const idle = idleDays(ticketMovedAt(ticket, work), effectiveAt, now);
-  if (effectiveAt === 'queued') return { effectiveAt, idleDays: 0, stepText: '排队' };
+  if (effectiveAt === 'queued') return { effectiveAt, idleDays: 0, stepText: '排队中' };
   if (effectiveAt === 'done') return { effectiveAt, idleDays: 0, stepText: '已完成' };
   if (effectiveAt === 'canceled') return { effectiveAt, idleDays: 0, stepText: '已取消' };
   if (effectiveAt === 'failed') return { effectiveAt, idleDays: 0, stepText: '失败' };
   if (effectiveAt === 'waiting') {
     const owner = ticket.owner ? (people?.[ticket.owner] ?? ticket.owner) : undefined;
     const mine = me !== undefined && (ticket.owner ?? ticket.reporter) === me;
-    const stepText = hasAsk || work?.wait || mine ? '等你答复' : owner ? `等${owner}` : '等人';
+    const stepText = hasAsk || work?.wait || mine ? '等你答复' : owner ? `等${owner}` : '待答复';
     return { effectiveAt, idleDays: 0, stepText, stepTone: 'wait' };
   }
   const active = work?.steps?.find(step => step.state === 'now' || step.state === 'wait' || step.state === 'failed');
-  const base = ticket.lane === 'session' ? '在做' : (active?.name ?? ticket.step ?? '在做');
+  const base = ticket.lane === 'session' ? '进行中' : (active?.name ?? ticket.step ?? '进行中');
   if (idle > 0) return { effectiveAt, idleDays: idle, stepText: `${base} · ${idle} 天没动`, stepTone: 'idle' };
   if (work && work.rounds > 1) return { effectiveAt, idleDays: 0, stepText: `${base} · 第 ${work.rounds} 轮` };
   return { effectiveAt, idleDays: 0, stepText: base };
@@ -228,9 +228,9 @@ export function collectHubProblems(
     const slice = byProfile.get(hub.profile);
     const issueReason = slice?.value?.issue?.reason;
     if (issueReason === 'old' || hub.problemKind === 'old') {
-      problems.push({ profile: hub.profile, name: hub.name, kind: 'old', reason: '还没升级', refresh: slice?.refresh });
+      problems.push({ profile: hub.profile, name: hub.name, kind: 'old', reason: '版本过低', refresh: slice?.refresh });
     } else if (slice?.error || issueReason) {
-      problems.push({ profile: hub.profile, name: hub.name, kind: 'down', reason: '没读到', refresh: slice?.refresh });
+      problems.push({ profile: hub.profile, name: hub.name, kind: 'down', reason: '读取失败', refresh: slice?.refresh });
     } else if (hub.problem) {
       problems.push({ profile: hub.profile, name: hub.name, kind: 'down', reason: hub.problem, refresh: slice?.refresh });
     }

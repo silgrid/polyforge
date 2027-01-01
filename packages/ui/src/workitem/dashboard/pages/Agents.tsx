@@ -30,11 +30,11 @@ function TimelineCard({ page, timeline, onPickAgent }: {
   onPickAgent: (id: string) => void;
 }) {
   const legend: LegendItem[] = [
-    { label: '做完', color: 'c1-soft' },
-    { label: '在跑', color: 'c1' },
-    { label: '等人回答', kind: 'hold' },
-    ...(timeline.hasFailed ? [{ label: '没做成', color: 'bad' as const }] : []),
-    ...(timeline.hasStopped ? [{ label: '被停下', color: 'c0' as const }] : []),
+    { label: '已完成', color: 'c1-soft' },
+    { label: '运行中', color: 'c1' },
+    { label: '待答复', kind: 'hold' },
+    ...(timeline.hasFailed ? [{ label: '失败', color: 'bad' as const }] : []),
+    ...(timeline.hasStopped ? [{ label: '已停止', color: 'c0' as const }] : []),
   ];
   return <Tile title="今天" note={`跑了 ${timeline.todayStarted} 次`} side={<ChartLegend items={legend} />}>
     <SliceBody slice={page.reads.turns} what="今天的时间轴" empty={timeline.groups.length === 0} emptyText="今天还没有智能体会话。">
@@ -54,7 +54,7 @@ function TimelineCard({ page, timeline, onPickAgent }: {
             const run = timeline.sessionByItemId.get(item.id);
             if (run) unique.set(run.session, run);
           }
-          page.onOpenDrawer({ kind: 'list', title: `${clockText(at)} 在跑的`, runs: [...unique.values()] });
+          page.onOpenDrawer({ kind: 'list', title: `${clockText(at)} 运行中`, runs: [...unique.values()] });
         }}
       />
     </SliceBody>
@@ -72,12 +72,12 @@ function AgentRankCard({ page, summary, note, onPickAgent }: {
     name: group.name,
     face: <AgentFace name={group.name} />,
     value: group.runs.length,
-    extra: group.medianWorked !== undefined ? `一次 ${formatDuration(group.medianWorked, true)}` : group.onlyLive ? '刚开始' : '没记',
+    extra: group.medianWorked !== undefined ? `一次 ${formatDuration(group.medianWorked, true)}` : group.onlyLive ? '刚开始' : '无记录',
     tip: {
       title: group.name,
       rows: [
         { tone: 'c1' as const, label: '跑了', value: `${group.runs.length} 次` },
-        { tone: 'c1' as const, label: '正在跑', value: `${group.live} 个` },
+        { tone: 'c1' as const, label: '运行中', value: `${group.live} 个` },
       ],
     },
     onClick: () => onPickAgent(group.id),
@@ -125,10 +125,10 @@ function AgentFailuresCard({ page, failures, lateNote, onPickReason, onPickAgent
   const note = failures.total > 0 && failures.topWhy
     ? [`出错 ${failures.total} 次，${failReasonLabels[failures.topWhy]}最多`, lateNote].filter(Boolean).join('，')
     : lateNote;
-  return <Tile title="没做成的原因" note={note}>
-    <SliceBody slice={page.reads.runs} what="没做成的原因" empty={failures.total === 0} emptyText="这段时间都做成了。">
+  return <Tile title="失败原因" note={note}>
+    <SliceBody slice={page.reads.runs} what="失败原因" empty={failures.total === 0} emptyText="这段时间没有失败记录。">
       <FailuresSplit
-        worstTitle="哪个智能体最常没做成"
+        worstTitle="哪个智能体最常失败"
         reasons={failures.reasons.map(item => ({
           key: item.why,
           name: failReasonLabels[item.why],
@@ -152,7 +152,7 @@ function AgentFailuresCard({ page, failures, lateNote, onPickReason, onPickAgent
 function SessionRow({ page, run }: { page: DashboardPageProps; run: AgentRun }) {
   const label = agentLabel(run);
   const place = run.project ? projectDisplay(run.project, page.hubs) : '没有项目';
-  const duration = run.worked !== undefined ? formatDuration(run.worked, true) : '没记';
+  const duration = run.worked !== undefined ? formatDuration(run.worked, true) : '无记录';
   return <button type="button" className="gt-row dash-agents-row" disabled={run.gone} onClick={() => page.onOpenSession(run.session)}>
     <span className="dash-agents-session">
       {page.renderSessionMark(run.harness, run.state)}
@@ -182,7 +182,7 @@ function SessionsCard({ page, sectionRef, slice, filtered, singleAgentName, stat
     ['', `全部 ${filtered.counts.all}`],
     ['live', `进行中 ${filtered.counts.live}`],
     ['timer', `任务派的 ${filtered.counts.timer}`],
-    ['bad', `没做成 ${filtered.counts.bad}`],
+    ['bad', `失败 ${filtered.counts.bad}`],
   ];
   const singleMode = Boolean(page.agent);
   const note = singleMode ? <>

@@ -89,7 +89,7 @@ export function Filters({
     </label>}
     {!teamMode && <button type="button" className="board-live" onClick={onLive}>
       <i aria-hidden="true" />
-      <span>{liveCount} 个智能体在跑</span>
+      <span>{liveCount} 个智能体运行中</span>
     </button>}
   </div>;
 }

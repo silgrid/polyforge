@@ -51,12 +51,12 @@ function trailTone(row: TrailRow): string {
 }
 
 function trailMark(row: TrailRow): string {
-  if (row.kind === 'returned') return row.round ? `第 ${row.round} 轮被打回` : '被打回';
-  if (row.state === 'failed') return `没做成${row.why ? ` · ${failReasonLabels[row.why]}` : ''}`;
-  if (row.state === 'running') return '在跑';
-  if (row.state === 'awaiting') return '等你答复';
-  if (row.state === 'stopped') return '被停下';
-  if (row.state === 'broken') return '中途断了';
+  if (row.kind === 'returned') return row.round ? `第 ${row.round} 轮已退回` : '已退回';
+  if (row.state === 'failed') return `失败${row.why ? ` · ${failReasonLabels[row.why]}` : ''}`;
+  if (row.state === 'running') return '运行中';
+  if (row.state === 'awaiting') return '待答复';
+  if (row.state === 'stopped') return '已停止';
+  if (row.state === 'broken') return '已中断';
   return '';
 }
 
@@ -105,7 +105,7 @@ function TimeTrail({ rows, now, onOpenSession, renderSessionMark }: {
       const hasSpan = row.end !== undefined || isLiveRun(row);
       const span = hasSpan ? Math.max(0, turnEnd(row, now) - row.at) : 0;
       const pct = Math.max(4, Math.round((span / longest) * 100));
-      const durationText = hasSpan ? formatDuration(span, true) : row.state === 'broken' ? '中途断了' : '没记';
+      const durationText = hasSpan ? formatDuration(span, true) : row.state === 'broken' ? '已中断' : '无记录';
       return <li key={`${row.at}-${index}`}>
         <button type="button" disabled={!row.session} onClick={() => row.session && onOpenSession(row.session)}>
           {row.harness ? renderSessionMark(row.harness, row.state) : <span />}

@@ -367,8 +367,8 @@ test('chart and table views show the same numbers and unkept cells, and marks sh
   await expect(table).toBeVisible();
   const rows = table.locator('tbody tr');
   await expect(rows).toHaveCount(7);
-  await expect(rows.nth(0).locator('td')).toHaveText(['没记', '没记']);
-  await expect(rows.nth(1).locator('td')).toHaveText(['没记', '没记']);
+  await expect(rows.nth(0).locator('td')).toHaveText(['无记录', '无记录']);
+  await expect(rows.nth(1).locator('td')).toHaveText(['无记录', '无记录']);
   await expect(rows.nth(2).locator('td')).toHaveText(['4', '3']);
   await expect(rows.nth(6).locator('td')).toHaveText(['5', '6']);
 

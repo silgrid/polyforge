@@ -462,8 +462,8 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   const dataBlocked = !connection ? connectPolyforgeHint : undefined;
   const teamUnreadLabel = !dataBlocked && teamUnread ? `${teamUnread} 条未读` : undefined;
   const jobLabels = {
-    jobs: [runningJobs > 0 ? `${runningJobs} 个在跑` : '', attention.jobs > 0 ? `${attention.jobs} 件卡住了，等你` : ''].filter(Boolean).join('，') || undefined,
-    queue: attention.queue > 0 ? `${attention.queue} 张等你核对、等你确认或没跑起来` : undefined,
+    jobs: [runningJobs > 0 ? `${runningJobs} 个运行中` : '', attention.jobs > 0 ? `${attention.jobs} 件卡住了，等你` : ''].filter(Boolean).join('，') || undefined,
+    queue: attention.queue > 0 ? `${attention.queue} 张等你核对、等你确认或启动失败` : undefined,
   };
   const filesVisible = panelOpen && panel === 'files';
   const filePlaces: FilesWorkspace[] = !workspaceIndex ? [] : [...registered,

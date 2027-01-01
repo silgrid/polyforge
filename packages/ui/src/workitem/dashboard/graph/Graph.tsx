@@ -74,7 +74,7 @@ function buildTableData(layout: GraphLayout, hideLive?: boolean): TableData {
       return hideLive ? row : [...row, edge.live > 0 ? `${edge.live} 个` : '—'];
     });
   return {
-    headers: hideLive ? ['来源', '去向', '类型', '次数'] : ['来源', '去向', '类型', '次数', '正在跑'],
+    headers: hideLive ? ['来源', '去向', '类型', '次数'] : ['来源', '去向', '类型', '次数', '运行中'],
     rows,
   };
 }
@@ -201,7 +201,7 @@ function EdgeMark({
     { tone: edge.kind === 'letter' ? 'c2' : 'c1', label: edge.kind === 'letter' ? '写信' : '派活', value: unit },
   ];
   if (edge.live > 0) {
-    rows.push({ tone: 'c1', label: '正在跑', value: `${edge.live} 个` });
+    rows.push({ tone: 'c1', label: '运行中', value: `${edge.live} 个` });
   }
   return (
     <g
@@ -243,7 +243,7 @@ function NodeMark({
   const unit = nodeUnit(node);
   const rows: ChartTipRow[] = unrecorded ? [] : [{ tone: 'c1', label: node.kind === 'agent' ? '跑了' : '派了', value: unit }];
   if (node.live > 0) {
-    rows.push({ tone: 'c1', label: '正在跑', value: `${node.live} 个` });
+    rows.push({ tone: 'c1', label: '运行中', value: `${node.live} 个` });
   }
   return (
     <g

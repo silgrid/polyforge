@@ -104,7 +104,7 @@ test('null marks unkept slots, chart grey-band width equals unkept table rows, a
     { name: '任务', color: 'c3' as const, values: bucketCounts(buckets, taskTimes, item => item.at, keptSince) },
   ];
   const allUnkeptTable = seriesTable(buckets, allKeptSinceSeries);
-  const unkeptRows = allUnkeptTable.rows.filter(row => row.slice(1).every(cell => cell === '没记')).length;
+  const unkeptRows = allUnkeptTable.rows.filter(row => row.slice(1).every(cell => cell === '无记录')).length;
   assert.equal(leadingNullBuckets(buckets.length, allKeptSinceSeries), unkeptRows);
   assert.equal(unkeptRows, 3);
 
@@ -131,8 +131,8 @@ test('null marks unkept slots, chart grey-band width equals unkept table rows, a
     assert.equal(table.rows[i]![1], cells[i]![0]!.text);
     assert.equal(table.rows[i]![2], cells[i]![1]!.text);
   }
-  assert.equal(table.rows[0]![2], '没记');
-  assert.equal(table.rows[2]![2], '没记');
+  assert.equal(table.rows[0]![2], '无记录');
+  assert.equal(table.rows[2]![2], '无记录');
   assert.equal(table.rows[3]![2], '0');
   assert.equal(table.rows[4]![2], '1');
 });

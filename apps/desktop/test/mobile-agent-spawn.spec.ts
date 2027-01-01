@@ -126,7 +126,7 @@ test('on a phone a started card, the line of its conclusion, 后台 and the draw
   const tag = item.locator(`[data-rail-started="${parent}"]`);
   await expect(tag).toBeVisible();
   await expect(tag).toHaveAttribute('data-tone', 'amber');
-  await expect(tag).toHaveAttribute('aria-label', '子 agent 14 · 1 待确认');
+  await expect(tag).toHaveAttribute('aria-label', '子 agent 14 · 1 待答复');
   const [tagBox, titleBox, pinBox, menuBox] = await Promise.all([
     tag.boundingBox(),
     item.locator('.shell-session-title').boundingBox(),
@@ -155,8 +155,8 @@ test('on a phone a started card, the line of its conclusion, 后台 and the draw
   const sheetBox = (await sheet.boundingBox())!;
   const vp = page.viewportSize()!;
   expect(Math.abs(sheetBox.y + sheetBox.height - vp.height)).toBeLessThanOrEqual(2);
-  await expect(sheet.getByRole('region', { name: '在跑', exact: true }).locator('.shell-session-item')).toHaveCount(1);
-  const doneGroup = sheet.getByRole('region', { name: '做完', exact: true });
+  await expect(sheet.getByRole('region', { name: '运行中', exact: true }).locator('.shell-session-item')).toHaveCount(1);
+  const doneGroup = sheet.getByRole('region', { name: '已完成', exact: true });
   await expect(doneGroup.locator('.shell-session-item')).toHaveCount(10);
   await expect(sheet).not.toContainText('已归档子任务');
   const rest = doneGroup.getByRole('button', { name: '再看 3 个' });
@@ -183,7 +183,7 @@ test('on a phone a started card, the line of its conclusion, 后台 and the draw
   await whole(page.locator('.session-notice-row .session-notice-state'));
   await fits(page);
 
-  await page.locator('.session-meta').getByRole('button', { name: /^后台：1 个.*1 个待确认$/ }).tap();
+  await page.locator('.session-meta').getByRole('button', { name: /^后台：1 个.*1 个待答复$/ }).tap();
   await expect(page.locator('.session-running-part')).toHaveCount(0);
   await expect(page.locator('.session-running-started')).toHaveCount(1);
   await whole(page.locator('.session-running-state'));

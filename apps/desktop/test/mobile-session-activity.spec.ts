@@ -22,7 +22,7 @@ async function open(page: Page, title: string) {
 
 async function shows(page: Page, info: TestInfo, name: string, activity: 'running' | 'awaiting' | 'unread') {
   await expect(mark(page, name)).toHaveAttribute('data-activity', activity, { timeout: 12_000 });
-  await expect(tab(page, name)).toHaveAccessibleDescription({ running: '运行中', awaiting: '等待答复', unread: '有新消息' }[activity]);
+  await expect(tab(page, name)).toHaveAccessibleDescription({ running: '运行中', awaiting: '待答复', unread: '有新消息' }[activity]);
   const bar = (await page.locator('.pane-tabbar').boundingBox())!;
   const dot = (await mark(page, name).boundingBox())!;
   const title = (await tab(page, name).locator('.pane-tab-title').boundingBox())!;

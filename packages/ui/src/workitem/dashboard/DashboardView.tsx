@@ -72,9 +72,9 @@ function hubProblem(
   issueReason: string | undefined,
 ): { problem: string; problemKind: 'down' | 'old' } | undefined {
   if (baseProblem) return { problem: baseProblem, problemKind: 'down' };
-  if (sliceError) return { problem: '没读到', problemKind: 'down' };
-  if (issueReason === 'old') return { problem: '还没升级', problemKind: 'old' };
-  if (issueReason) return { problem: '没读到', problemKind: 'down' };
+  if (sliceError) return { problem: '读取失败', problemKind: 'down' };
+  if (issueReason === 'old') return { problem: '版本过低', problemKind: 'old' };
+  if (issueReason) return { problem: '读取失败', problemKind: 'down' };
   return undefined;
 }
 

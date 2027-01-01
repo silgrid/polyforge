@@ -199,7 +199,7 @@ function buildUsageTable(
     rows: buckets.map((bucket, index) => {
       const slot = slots[index]!;
       return slot.unkept
-        ? [bucket.title, '没记', '没记', '没记', '没记', '没记']
+        ? [bucket.title, '无记录', '无记录', '无记录', '无记录', '无记录']
         : [
           bucket.title,
           formatTokens(slot.input),

@@ -254,12 +254,12 @@ test('tasks page shows timer next run, 14 recent ticks, skip note, ranked failur
   await expect(cards.nth(0).locator('header h2')).toHaveText('每天跑了几次');
   await expect(cards.nth(1).locator('header h2')).toHaveText('在跑和接下来');
   await expect(cards.nth(2).locator('header h2')).toHaveText('工作流和定时器');
-  await expect(cards.nth(3).locator('header h2')).toHaveText('没做成的原因');
-  await expect(cards.nth(4).locator('header h2')).toHaveText('被打回');
+  await expect(cards.nth(3).locator('header h2')).toHaveText('失败原因');
+  await expect(cards.nth(4).locator('header h2')).toHaveText('已退回');
   await expect(cards.nth(5).locator('header h2')).toHaveText('最近的运行');
 
   const comingCard = cards.nth(1);
-  await expect(comingCard).toContainText('等你答复');
+  await expect(comingCard).toContainText('待答复');
 
   const defsCard = cards.nth(2);
   const dutyRow = defsCard.getByRole('button', { name: /值班汇总/ });
@@ -271,7 +271,7 @@ test('tasks page shows timer next run, 14 recent ticks, skip note, ranked failur
   await expect(defsCard.getByRole('button', { name: /慢查询巡检/ })).toContainText('每隔 4 小时');
 
   const whyCard = cards.nth(3);
-  await expect(whyCard).not.toContainText('被打回');
+  await expect(whyCard).not.toContainText('已退回');
   const reasonNames = await whyCard.locator('.tasks-why > div:first-child .dash-rank-name').allTextContents();
   expect(reasonNames).toHaveLength(5);
   expect(reasonNames[0]).toBe('限流');
@@ -288,15 +288,15 @@ test('tasks page shows timer next run, 14 recent ticks, skip note, ranked failur
 
   const runsCard = cards.nth(5);
   const depsWaitRow = runsCard.locator('.tasks-table-row', { hasText: '依赖巡检' }).first();
-  await expect(depsWaitRow.locator('.state')).toHaveText('等你答复');
+  await expect(depsWaitRow.locator('.state')).toHaveText('待答复');
   await expect(depsWaitRow.locator('> span').last()).toHaveText(/今天 \d{2}:\d{2}/);
   await runsCard.getByRole('button', { name: '下一页', exact: true }).click();
-  await expect(runsCard).toContainText('中途断了');
-  await expect(runsCard.locator('.tasks-table-row', { hasText: '慢查询巡检' }).filter({ hasText: '中途断了' })).toContainText('没记');
+  await expect(runsCard).toContainText('已中断');
+  await expect(runsCard.locator('.tasks-table-row', { hasText: '慢查询巡检' }).filter({ hasText: '已中断' })).toContainText('无记录');
 
   await rangeGroup(page).getByRole('button', { name: '30 天', exact: true }).click();
   await cards.nth(0).getByRole('button', { name: '看表格' }).click();
-  await expect(cards.nth(0).locator('.dash-twin')).toContainText('没记');
+  await expect(cards.nth(0).locator('.dash-twin')).toContainText('无记录');
 });
 
 test('changing time range, whole AIHub, and single project updates every count on the tasks page to match independent fixture calculations', async ({ page }) => {
@@ -311,7 +311,7 @@ test('changing time range, whole AIHub, and single project updates every count o
     const runsCard = board(page).locator('section.tile').nth(5);
 
     await expect(trendCard.locator('header h2')).toHaveText(range === 'today' ? '每小时跑了几次' : '每天跑了几次');
-    await expect(trendCard.locator('header small')).toContainText(`共 ${expected.total} 次，做完 ${expected.done} 次`);
+    await expect(trendCard.locator('header small')).toContainText(`共 ${expected.total} 次，已完成 ${expected.done} 次`);
     await expect(comingCard.locator('.tasks-coming li')).toHaveCount(expected.comingCount);
     await expect(runsCard.locator('header small')).toHaveText(`${expected.total} 次`);
     if (expected.failed > 0) {
@@ -322,11 +322,11 @@ test('changing time range, whole AIHub, and single project updates every count o
     if (expected.returned > 0) {
       await expect(reworkCard.locator('header small')).toContainText(`共 ${expected.returned} 次`);
     } else {
-      await expect(reworkCard).toContainText('这段时间没有被打回。');
+      await expect(reworkCard).toContainText('这段时间没有退回记录。');
     }
     if (range !== '30d') {
       await trendCard.getByRole('button', { name: '看表格' }).click();
-      await expect(trendCard.locator('.dash-twin thead th')).toHaveText(['时间', '做完', '没做成', '还没结束', '被停下']);
+      await expect(trendCard.locator('.dash-twin thead th')).toHaveText(['时间', '已完成', '失败', '还没结束', '已停止']);
       const cells = await trendCard.locator('.dash-twin tbody td:not(:first-child)').allTextContents();
       const seriesSum = cells.reduce((sum, text) => sum + Number(text), 0);
       expect(seriesSum).toBe(expected.total);
@@ -378,7 +378,7 @@ test('filtering runs by task definition or failure reason and opening the drawer
   await expect(runsCard.locator('.picked')).toHaveCount(0);
 
   await reworkCard.getByRole('button', { name: /夜间回归/ }).click();
-  const drawer = page.getByRole('dialog', { name: '夜间回归 · 被打回', exact: true });
+  const drawer = page.getByRole('dialog', { name: '夜间回归 · 已退回', exact: true });
   await expect(drawer).toBeVisible();
   await expect(drawer).toContainText('夜间回归');
   await page.keyboard.press('Escape');

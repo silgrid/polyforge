@@ -3,10 +3,10 @@ import type { Session, SessionList } from '@polyforge/contract';
 import type { Pane } from './pane-layout.ts';
 
 export type SessionActivity = 'running' | 'awaiting' | 'background' | 'unread';
-export const activityText = { running: '运行中', awaiting: '等待答复', background: '后台运行中', unread: '有新消息' } as const;
+export const activityText = { running: '运行中', awaiting: '待答复', background: '后台运行中', unread: '有新消息' } as const;
 
 export const workText = (activity?: SessionActivity) =>
-  activity === 'awaiting' ? '待确认' : activity === 'running' || activity === 'background' ? '在跑' : undefined;
+  activity === 'awaiting' ? '待答复' : activity === 'running' || activity === 'background' ? '运行中' : undefined;
 
 export const unread = (row: Session) => row.lastMessageAt !== undefined && row.seenAt !== undefined && row.lastMessageAt > row.seenAt;
 
