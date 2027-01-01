@@ -359,7 +359,7 @@ const movedSections = [
       '## 试跑：假走四条路，看东西对不对得上',
       '| 名字 | 什么情况 | 最低要求 |',
       '| 写法 | 意思 |',
-      '**试跑没有查**：说明文字、同步冲突',
+      '**试跑没有查**：工单试跑不查说明文字、同步冲突',
       '## 启动智能体：谁来跑它（`AGENT.md`）',
       '```markdown AGENT.md',
       'pf workflow validate <custom_dir>/my-develop\npf workflow trial <custom_dir>/my-develop',
