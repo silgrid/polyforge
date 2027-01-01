@@ -6,6 +6,7 @@ import test from 'node:test';
 import { setImmediate as tick } from 'node:timers/promises';
 import { harnessFacts, reasonCode } from '@polyforge/contract';
 import { PfError } from '@polyforge/kernel';
+import { saveHandoverSettings } from '@polyforge/settings/host';
 import { sessions, type Adapter, type RuntimeInput } from '@polyforge/session/host';
 
 const principal = { kind: 'butler' } as const;
@@ -738,4 +739,52 @@ test('a step turn truncated while background work runs waits for it and reports 
   runtimeInput.onEvent({ type: 'background_task', taskId: 'bg-1', kind: 'bash', label: 'npm test', status: 'completed' });
   for (let i = 0; i < 60 && !published.length; i++) await new Promise(resolve => setTimeout(resolve, 100));
   assert.deepEqual(published, [{ kind: 'step.ended', cause: 'output_truncated' }]);
+});
+
+test('a truncated interactive turn keeps doing and skips auto-handover without rejecting', { timeout: 10_000 }, async t => {
+  const state = mkdtempSync(join(tmpdir(), 'sessions-truncated-doing-'));
+  t.after(() => rmSync(state, { recursive: true, force: true }));
+  let runtimeInput!: RuntimeInput;
+  const adapter: Adapter = {
+    available: async () => true,
+    async start(input) {
+      runtimeInput = input;
+      return {
+        async prompt(text) {
+          input.onEvent({ type: 'agent_start' });
+          input.onEvent({ type: 'message_end', message: { role: 'user', content: [{ type: 'text', text }] } });
+          input.onEvent({ type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text: 'partial' }] } });
+        },
+        async abort() {},
+        close() { input.onExit(); },
+      };
+    },
+  };
+  const settings = saveHandoverSettings(state, { auto: true, messages: 1, megabytes: 0 });
+  const service = sessions({
+    state,
+    workspace: state,
+    adapters: { pi: adapter, claude: adapter },
+  });
+  const { id } = await service.start(principal, { harness: 'pi', cwd: state });
+  t.after(() => service.stop(principal, { id }));
+  const saved = service.store.sessions.get(id)!;
+  service.store.update(saved, { doing: '定时巡检', shortSince: settings.since });
+  const truncated = service.admit({ id, text: '定时巡检', source: 'user' });
+  assert.ok(!(truncated instanceof Promise) && truncated.outcome === 'accepted');
+  await truncated.turn.submitted;
+  runtimeInput.onEvent({ type: 'agent_settled', aborted: false, truncated: true });
+  await truncated.turn.done;
+  for (let i = 0; i < 50 && !service.store.tally(service.store.sessions.get(id)!); i++) await tick();
+  assert.equal(service.store.sessions.get(id)?.doing, '定时巡检');
+  assert.equal(service.rows(principal).sessions.find(row => row.id === id)?.handover?.step, undefined);
+
+  const normal = service.admit({ id, text: '继续', source: 'user' });
+  assert.ok(!(normal instanceof Promise) && normal.outcome === 'accepted');
+  await normal.turn.submitted;
+  runtimeInput.onEvent({ type: 'agent_settled', aborted: false });
+  await normal.turn.done;
+  for (let i = 0; i < 50 && !service.store.tally(service.store.sessions.get(id)!); i++) await tick();
+  assert.equal(service.store.sessions.get(id)?.doing, undefined);
+  assert.equal(service.rows(principal).sessions.find(row => row.id === id)?.handover?.step, 'waiting');
 });

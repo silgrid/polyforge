@@ -423,9 +423,10 @@ export function createTurns(options: SessionOptions, store: SessionStore, harnes
       const pending = waiting.get(id);
       // Pi ends a round twice: the second says nothing of how it went.
       const ended = current || error || event.type === 'agent_settled';
-      if (!host.closed) handovers.quiet(id, ended || cause !== undefined ? cause === undefined && !error : undefined);
+      const well = cause === undefined && !error && !event.truncated;
+      if (!host.closed) handovers.quiet(id, ended || cause !== undefined ? well : undefined);
       if (ended && !item.kind && !item.dispatch && !item.startedBy && (!paused.has(id) || handovers.changing(id))) {
-        handovers.ended(item, cause === undefined && !error, error && !host.stopped ? { error, resetsAt } : undefined);
+        handovers.ended(item, well, error && !host.stopped ? { error, resetsAt } : undefined);
       }
       if (!current && !native && pending && cause === undefined && !error) return;
       if (error && resetsAt && (current || native) && (watches.has(id) || butler)) {

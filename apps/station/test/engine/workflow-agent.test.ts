@@ -139,3 +139,28 @@ test('repeated output-limit truncation never makes a workflow butler restart or 
   assert.equal(butler.view().sessionId, firstId);
   assert.equal(w.live.filter(({ env }) => env.PF_BUTLER_WI === 'run_1').length, 1);
 });
+
+test('a workflow butler keeps its current session when handover writeNote is truncated at the output limit', T, async t => {
+  const w = await world(t), opener = await w.session();
+  let long = false;
+  t.mock.method(w.services.sessions, 'tooLong', () => long);
+  await w.ok(opener, 'workflow', 'start', 'note');
+  let opening!: Live;
+  await eventually(() => {
+    const it = w.live.findLast(({ env }) => env.PF_BUTLER_WI === 'run_1');
+    assert.ok(it && it.prompts.length >= 1);
+    opening = it;
+  });
+  const firstId = opening.id;
+  const butler = w.runs.rows.get('run_1')!;
+  long = true;
+  opening.settle();
+  await eventually(() => assert.equal(opening.prompts.length, 2));
+  long = false;
+  opening.settle({ truncated: true });
+  await eventually(() => assert.equal(butler.driver.busy, false));
+  await new Promise(resolve => setTimeout(resolve, 100));
+  assert.equal(butler.view().state, 'running');
+  assert.equal(butler.view().sessionId, firstId);
+  assert.equal(w.live.filter(({ env }) => env.PF_BUTLER_WI === 'run_1').length, 1);
+});
