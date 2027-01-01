@@ -1,71 +1,10 @@
-import { useEffect, useRef, type ComponentProps } from 'react';
 import { errorText, randomUuid } from '@polyforge/contract';
 import type { Connection, Harness, Session } from '@polyforge/contract';
 import { call } from '@polyforge/ui/kit/browser';
 import type { DraftTryoutHost } from '@polyforge/ui/kit/components';
 import { sendQueue } from '@polyforge/ui/session/model';
-import { SessionPanel } from '@polyforge/ui/session/pane';
 import type { BrowserTransport } from './browser-transport.ts';
-import { latestRead } from './latest-read.ts';
-
-type EditingSlotProps = Omit<ComponentProps<typeof SessionPanel>, 'sessionId' | 'onSettled' | 'onActivity'> & {
-  title: string;
-  session: Session;
-  statusTick?: number;
-  onBusy: (busy: boolean) => void;
-  onRefresh: () => void;
-  onList?: () => void;
-};
-
-export function EditingSessionSlot({ title, onBusy, onRefresh, onList, statusTick, ...props }: EditingSlotProps) {
-  const serial = useRef(0);
-  const read = () => {
-    const apply = latestRead(serial);
-    void call(props.transport, 'status', { key: props.connection.key, id: props.session.id }).then(
-      value => apply(() => onBusy(Boolean(value.running || value.awaiting || (value.background ?? 0) > 0))),
-      () => apply(() => onBusy(false)),
-    );
-  };
-  useEffect(() => { read(); }, [props.connection.key, props.session.id, statusTick]);
-  const typingIn = useRef<{ host: Element; field: HTMLTextAreaElement } | null>(null);
-  const onSwitched = (to: string) => {
-    const at = document.activeElement;
-    if (at instanceof HTMLTextAreaElement) {
-      const host = at.closest('aside');
-      typingIn.current = host ? { host, field: at } : null;
-    } else {
-      typingIn.current = null;
-    }
-    props.onSwitched?.(to);
-  };
-  useEffect(() => {
-    const saved = typingIn.current;
-    typingIn.current = null;
-    if (!saved || document.activeElement !== document.body) return;
-    const box = saved.host.querySelector('textarea');
-    if (!box) return;
-    box.focus({ preventScroll: true });
-    box.setSelectionRange(saved.field.selectionStart, saved.field.selectionEnd, saved.field.selectionDirection);
-  }, [props.session.id]);
-  return (
-    <SessionPanel
-      {...props}
-      sessionId={props.session.id}
-      session={{ ...props.session, title }}
-      label={title}
-      showLocation={false}
-      onSwitched={onSwitched}
-      onSettled={() => {
-        read();
-        onRefresh();
-      }}
-      onActivity={() => {
-        read();
-        onList?.();
-      }}
-    />
-  );
-}
+import { EditingSessionSlot, type EditingSessionBaseProps } from './pages/EditingSessionSlot.tsx';
 
 type TryoutHostInput = {
   kind: 'agent' | 'skill';
@@ -79,9 +18,7 @@ type TryoutHostInput = {
     connection: Connection,
     session: Session,
     reopen: () => Promise<void>,
-  ) => Omit<ComponentProps<typeof SessionPanel>, 'sessionId' | 'onSettled' | 'onActivity' | 'label' | 'showLocation'> & {
-    session: Session;
-  };
+  ) => EditingSessionBaseProps;
 };
 
 type EditingCallbacks = {

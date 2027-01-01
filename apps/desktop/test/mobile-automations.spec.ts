@@ -74,7 +74,16 @@ test('automation list, detail, and 64-char topic fit narrow phone screens withou
 });
 
 test('phone switches between list and detail and handles the enable confirmation dialog @phone-390-only', async ({ page }) => {
-  await openMobileAutomations(page);
+  await openMobileAutomations(page, {
+    agents: [
+      { id: 'coder', name: '写代码', note: '按要求改代码', prompt: '按要求改代码', access: 'allow-all' },
+      { id: 'review', name: '代码审查', note: '只看不改', prompt: '只看不改', access: 'look' },
+    ],
+    agentListeners: {
+      review: { on: true, listeners: [{ id: 'lst-pr-review', topic: 'github.review', prompt: '审查 PR', dispatch: false }] },
+      coder: { on: true, listeners: [{ id: 'lst-pr-coder', topic: 'github.review', prompt: '修复 PR', dispatch: false }] },
+    },
+  });
   await list(page).getByRole('button', { name: /^每日问题归类/ }).click();
   await expect(detail(page).getByRole('heading', { level: 1, name: '每日问题归类' })).toBeVisible();
 
@@ -87,4 +96,32 @@ test('phone switches between list and detail and handles the enable confirmation
   await detail(page).getByRole('button', { name: '返回列表', exact: true }).click();
   await expect(list(page)).toBeVisible();
   await expect(detail(page)).toBeHidden();
+
+  await list(page).getByRole('button', { name: /^检查待审 PR/ }).click();
+  const eventsCard = detail(page).getByRole('region', { name: '事件', exact: true });
+  await expect(eventsCard).toContainText('已消费');
+  await expect(eventsCard).toContainText('未消费');
+  await detail(page).getByRole('button', { name: '编辑', exact: true }).click();
+  const editor = main(page).getByRole('region', { name: '自动化编辑页' });
+  await expect(editor).toBeVisible();
+  const editorOverflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(editorOverflow).toBeLessThanOrEqual(1);
+
+  await openMobileAutomations(page, {
+    automations: {
+      rows: [],
+      drafts: [{
+        id: 'auto-draft-only',
+        name: '草稿自动任务',
+        note: '',
+        slug: 'draft-only',
+        topics: ['draft.topic'],
+        script: 'console.log("draft");',
+        fresh: true,
+      }],
+    },
+  });
+  await expect(list(page)).toBeVisible();
+  await expect(list(page)).toContainText('草稿自动任务');
+  await expect(list(page).getByRole('button', { name: '删除草稿', exact: true })).toBeVisible();
 });

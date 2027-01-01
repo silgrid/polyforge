@@ -330,6 +330,7 @@ export class PageClient {
 
   agentDraftSession(draft: string): Promise<Session> { return this.editingSession({ draft }); }
   skillDraftSession(skill: string): Promise<Session> { return this.editingSession({ skill }); }
+  automationDraftSession(automation: string): Promise<Session> { return this.editingSession({ automation }); }
   tryoutSession(tryout: { kind: 'agent' | 'skill'; id: string }, cwd: string, opts?: { project?: string; harness?: Harness }) {
     return this.editingSession(tryoutEnsureBody(tryout, cwd, opts));
   }

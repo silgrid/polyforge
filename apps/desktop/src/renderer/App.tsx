@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import type { ClientWorkstation } from '../shared/client-app-bridge.ts';
 import type { AccountQuota, CardRow, Connection, Harness, RunState, Session, WorkRow, Workspace } from '@polyforge/contract';
 import { errorText, harnessLabel, isRunID, runnerName } from '@polyforge/contract';
-import { draftEditorSessionProps, EditingSessionSlot } from './draft-tryout.tsx';
+import { draftEditorSessionProps } from './draft-tryout.tsx';
 import { WORKSTATION_COPY } from '../shared/workstation-copy.ts';
 import type { BrowserTransport } from './browser-transport.ts';
 import { NewSession } from './NewSession.tsx';
@@ -52,6 +52,7 @@ import './app-shell.css';
 import { ListedSession } from './pages/ListedSession.tsx';
 import { AppNotices } from './pages/AppNotices.tsx';
 import { AutomationCenterPage } from './pages/AutomationCenterPage.tsx';
+import { EditingSessionSlot } from './pages/EditingSessionSlot.tsx';
 import { SessionNavigation } from './pages/SessionNavigation.tsx';
 import { SettingsPageView } from './pages/SettingsPageView.tsx';
 import { remoteInstallBridge } from './client-workstations.ts';
@@ -471,7 +472,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
             : <EmptyState actions={dataConnectionAction && <Button onClick={dataConnectionAction.run}>{dataConnectionAction.label}</Button>}>
               {dataBlocked}</EmptyState>}
         </div>}
-        <AutomationCenterPage state={state} />
+        <AutomationCenterPage state={state} editingProps={editingProps} />
         {aihubOpen && <div className="shell-center-page">
           <DashboardView
             key={connection?.key}

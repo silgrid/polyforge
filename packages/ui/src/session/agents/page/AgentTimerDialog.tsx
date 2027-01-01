@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import { randomUuid } from '@polyforge/contract';
 import type { Agent, AgentTimer, AgentTimerRow, Workspace } from '@polyforge/contract';
-import { Button, Dialog, ErrorDetail, Field, useAction } from '@polyforge/ui/kit/components';
+import { Button, Dialog, ErrorDetail, useAction } from '@polyforge/ui/kit/components';
 import { weekdays } from '../../../kit/format.ts';
-import { directoryLabel, projectsIn, removedWorkspaceLabel } from '../../model/session-groups.ts';
+import { AgentPlaceFields, useAgentPlace } from './AgentPlaceFields.tsx';
 
 type ScheduleKind = 'daily' | 'weekly' | 'interval';
 
@@ -14,17 +14,6 @@ const minutes = ['00', '05', '10', '15', '20', '25', '30', '35', '40', '45', '50
 
 function openingFor(agent: Agent, project?: string) {
   return (project && agent.openings?.[project]) || agent.opening || '';
-}
-
-function defaultProject(workspace: Workspace | undefined, onDuty: boolean) {
-  return onDuty || !workspace ? undefined : projectsIn(workspace)[0]?.key;
-}
-
-function workspaceOptionLabel(workspace: Workspace) {
-  const list = projectsIn(workspace);
-  if (list.length === 1) return `${workspace.name}（${list[0]!.name}）`;
-  if (list.length > 1) return `${workspace.name}（${list.length} 个项目）`;
-  return `${workspace.name}（没绑项目）`;
 }
 
 function initialKind(timer?: AgentTimerRow): ScheduleKind {
@@ -60,10 +49,7 @@ export function AgentTimerDialog({ agent, initial, workspaces, browserZone, onCl
   onSubmit: (timer: AgentTimer) => Promise<void>;
 }) {
   const onDuty = Boolean(agent.onDuty);
-  const enabled = workspaces.filter(item => !item.disabled);
-  const initWorkspacePath = initial?.workspace ?? enabled[0]?.path ?? '';
-  const initWorkspace = workspaces.find(item => item.path === initWorkspacePath);
-  const initProject = onDuty ? undefined : initial?.project ?? defaultProject(initWorkspace, false);
+  const place = useAgentPlace(workspaces, onDuty, initial);
   const [initHour = '09', initMinute = '00'] = (initial?.at ?? '09:00').split(':');
 
   const [kind, setKind] = useState<ScheduleKind>(() => initialKind(initial));
@@ -71,56 +57,29 @@ export function AgentTimerDialog({ agent, initial, workspaces, browserZone, onCl
   const [minute, setMinute] = useState(initMinute);
   const [days, setDays] = useState<number[]>(() => initial?.days ? [...initial.days] : [1, 3, 5]);
   const [every, setEvery] = useState<number>(initial?.every ?? 4);
-  const [workspace, setWorkspace] = useState(initWorkspacePath);
-  const [project, setProject] = useState<string | undefined>(initProject);
-  const [text, setText] = useState(() => initial?.text ?? openingFor(agent, initProject));
+  const [text, setText] = useState(() => initial?.text ?? openingFor(agent, place.currentProject));
   const saving = useAction();
 
   const zone = initial?.zone ?? browserZone;
-  const selectedWorkspace = workspaces.find(item => item.path === workspace);
-  const selectedProjects = selectedWorkspace ? projectsIn(selectedWorkspace) : [];
-
-  function resolveProject() {
-    if (onDuty) return undefined;
-    if (selectedProjects.length === 1) return selectedProjects[0]!.key;
-    if (selectedProjects.length > 1) {
-      return selectedProjects.some(item => item.key === project) ? project : selectedProjects[0]!.key;
-    }
-    return selectedWorkspace ? undefined : initial?.project;
-  }
-
-  function missingOption() {
-    if (!initial || enabled.some(item => item.path === initial.workspace)) return undefined;
-    const label = selectedWorkspace
-      ? `${selectedWorkspace.name}（已停用）`
-      : `${directoryLabel(initial.workspace)}（${removedWorkspaceLabel}）`;
-    return { path: initial.workspace, label };
-  }
-
-  const currentProject = resolveProject();
-  const missing = missingOption();
-  const opening = openingFor(agent, currentProject);
+  const opening = openingFor(agent, place.currentProject);
   const invalidDay = kind === 'weekly' && days.length === 0;
   const trimmed = text.trim();
   const emptyText = !trimmed;
   const tooLong = Array.from(trimmed).length > 2000;
-  const valid = Boolean(workspace) && !invalidDay && !emptyText && !tooLong;
+  const valid = Boolean(place.workspace) && !invalidDay && !emptyText && !tooLong;
 
   function toggleDay(day: number) {
     setDays(list => list.includes(day) ? list.filter(item => item !== day) : [...list, day].sort((a, b) => a - b));
   }
 
   function changeWorkspace(nextPath: string) {
-    const nextWs = workspaces.find(item => item.path === nextPath);
-    const nextProject = defaultProject(nextWs, onDuty);
+    const nextProject = place.selectWorkspace(nextPath);
     if (!initial && text === opening) setText(openingFor(agent, nextProject));
-    setWorkspace(nextPath);
-    setProject(nextProject);
   }
 
   function changeProject(nextProject: string) {
     if (!initial && text === opening) setText(openingFor(agent, nextProject));
-    setProject(nextProject);
+    place.selectProject(nextProject);
   }
 
   function submit() {
@@ -131,16 +90,15 @@ export function AgentTimerDialog({ agent, initial, workspaces, browserZone, onCl
       ...(kind === 'weekly' && { days: [...days].sort((a, b) => a - b) }),
       ...(kind === 'interval' && { every }),
       zone,
-      workspace,
-      ...(currentProject && { project: currentProject }),
+      workspace: place.workspace,
+      ...(place.currentProject && { project: place.currentProject }),
       text: trimmed,
       ...(initial?.paused && { paused: true }),
     };
     void saving.run(() => onSubmit(built));
   }
 
-  const title = `${initial ? '修改定时器' : '新增定时器'} · ${agent.name}`;
-  return <Dialog title={title} onClose={onClose} onSubmit={submit} footer={<>
+  return <Dialog title={`${initial ? '修改定时器' : '新增定时器'} · ${agent.name}`} onClose={onClose} onSubmit={submit} footer={<>
     <Button onClick={onClose}>取消</Button>
     <Button kind="primary" type="submit" busy={saving.busy} disabled={!valid || saving.busy}>保存</Button>
   </>}>
@@ -179,17 +137,16 @@ export function AgentTimerDialog({ agent, initial, workspaces, browserZone, onCl
         <small className="desktop-field-hint">{zone === browserZone ? `按你现在的时区（${zone}）算` : `按原时区（${zone}）算`}</small>
         {invalidDay && <p className="desktop-field-error">至少选一天。</p>}
       </div>
-      {enabled.length || missing ? <Field label="在哪个工作空间">
-        <select className="pf-inline-select" value={workspace} onChange={event => changeWorkspace(event.target.value)}>
-          {missing && <option value={missing.path}>{missing.label}</option>}
-          {enabled.map(item => <option key={item.path} value={item.path}>{workspaceOptionLabel(item)}</option>)}
-        </select>
-      </Field> : <Field label="在哪个工作空间" hint="还没有可用的工作空间，请先在「设置 › 工作空间」里登记。">{null}</Field>}
-      {!onDuty && selectedProjects.length > 1 && <Field label="在哪个项目">
-        <select className="pf-inline-select" value={currentProject ?? ''} onChange={event => changeProject(event.target.value)}>
-          {selectedProjects.map(item => <option key={item.key} value={item.key}>{item.name}</option>)}
-        </select>
-      </Field>}
+      <AgentPlaceFields
+        onDuty={onDuty}
+        workspace={place.workspace}
+        currentProject={place.currentProject}
+        enabled={place.enabled}
+        selectedProjects={place.selectedProjects}
+        missing={place.missing}
+        onWorkspace={changeWorkspace}
+        onProject={changeProject}
+      />
       <div className="desktop-field">
         <span className="desktop-field-label">
           <span>那时说的一句话</span>

@@ -1,4 +1,4 @@
-// carries: packages/ui/src/automation/*, packages/ui/src/messaging/SystemNotices.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/pages/SessionNavigation.tsx, apps/desktop/src/renderer/pages/AutomationCenterPage.tsx, apps/desktop/src/renderer/pages/AppNotices.tsx
+// carries: packages/ui/src/automation/*, packages/ui/src/session/agents/page/AgentListeners.tsx, packages/ui/src/session/agents/page/AgentListenerDialog.tsx, packages/ui/src/kit/library/VersionHistory.tsx, packages/ui/src/messaging/SystemNotices.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/pages/SessionNavigation.tsx, apps/desktop/src/renderer/pages/AutomationCenterPage.tsx, apps/desktop/src/renderer/pages/AppNotices.tsx
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import type { AutomationChange, SystemNotice } from '@polyforge/contract';
@@ -53,7 +53,7 @@ test('lists installed and custom automations with search, folding, detail, scrip
   const planCard = detail(page).getByRole('region', { name: '计划和 topic', exact: true });
   await expect(planCard).toContainText('每 5 分钟');
   await expect(planCard).toContainText('github.review');
-  await expect(planCard).toContainText('白名单环境变量');
+  await expect(planCard).toContainText('脚本读不到你自己设的环境变量；gh、git 用这台主机上已登录的账号。');
 
   const scriptCard = detail(page).getByRole('region', { name: '脚本', exact: true });
   await expect(scriptCard).toContainText('main.ts');
@@ -300,7 +300,7 @@ test('64-character topics wrap cleanly inside the 320px side column and event ca
 test('empty automation page explains how to create an automation', async ({ page }) => {
   await openAutomations(page, { automations: { rows: [] } });
   await expect(main(page)).toContainText('还没有自动化任务');
-  await expect(main(page)).toContainText('自动化 › 新建');
+  await expect(main(page).getByRole('button', { name: '新建自动化', exact: true })).toBeVisible();
   await expect(list(page)).toHaveCount(0);
 });
 
@@ -345,4 +345,478 @@ test('clicking an automation failure notice opens that item, or says 这个任�
   await expect(detail(page)).toContainText('这个任务已经删掉');
   await expect(detail(page)).toContainText('ci-failure-watch');
   await expect(list(page).locator('[aria-pressed="true"]')).toHaveCount(0);
+});
+
+test('edits automation with shared draft editor, runs trial once, and verifies skip vs send on enabled save', async ({ page }) => {
+  const sent = trackChanges(page);
+  await openAutomations(page);
+
+  await main(page).getByRole('button', { name: '新建自动化', exact: true }).click();
+  const editor = main(page).getByRole('region', { name: '自动化编辑页' });
+  await expect(editor).toBeVisible();
+  await expect(editor.getByRole('complementary', { name: '编辑自动化的会话' })).toBeVisible();
+  await expect(editor.getByRole('button', { name: '试跑', exact: true })).toHaveCount(1);
+  await expect(editor.getByRole('button', { name: '删除草稿', exact: true })).toBeVisible();
+  await expect(editor).toContainText('脚本读不到你自己设的环境变量；gh、git 用这台主机上已登录的账号。');
+
+  const scriptFont = await editor.getByRole('textbox', { name: '脚本' }).evaluate(el => getComputedStyle(el).fontFamily);
+  expect(scriptFont.toLowerCase()).toMatch(/mono|consolas|menlo|courier/);
+
+  await editor.getByRole('textbox', { name: '名称' }).fill('每日构建巡检');
+  await editor.getByRole('textbox', { name: '调用名' }).fill('daily-build-check');
+  await editor.getByRole('textbox', { name: '说明' }).fill('每天检查昨日构建日志');
+  await editor.getByRole('group', { name: '计划类型' }).getByRole('button', { name: '重复', exact: true }).click();
+  await editor.getByRole('textbox', { name: '添加 topic' }).fill('build.daily');
+  await editor.getByRole('button', { name: '添加', exact: true }).click();
+  await expect(editor.locator('.automation-topic', { hasText: 'build.daily' })).toBeVisible();
+  await editor.getByRole('textbox', { name: '脚本' }).fill('console.log("check build");');
+  await editor.getByRole('textbox', { name: '脚本' }).blur();
+
+  const trialCard = editor.getByRole('region', { name: '试跑结果' });
+  await expect(trialCard).toContainText('脚本会真的执行');
+  await editor.getByRole('button', { name: '试跑', exact: true }).click();
+  await expect(trialCard).toContainText('试跑发现新条目');
+  await expect(trialCard).toContainText('未送过');
+
+  await editor.getByRole('button', { name: '保存', exact: true }).click();
+  await expect(editor).toHaveCount(0);
+  await expect(detail(page).getByRole('heading', { level: 1, name: '每日构建巡检' })).toBeVisible();
+
+  await itemRow(page, '检查待审 PR').click();
+  await detail(page).getByRole('button', { name: '编辑', exact: true }).click();
+  await expect(editor).toBeVisible();
+  await expect(editor).toContainText('还没改动');
+  await expect(editor.getByRole('button', { name: '放弃修改', exact: true })).toBeVisible();
+
+  await editor.getByRole('textbox', { name: '说明' }).fill('每 5 分钟检查待评审 PR（更新）');
+  await editor.getByRole('textbox', { name: '说明' }).blur();
+  await editor.getByRole('button', { name: '试跑', exact: true }).click();
+  await expect(trialCard).toContainText('trial-item-pr-review-watch');
+  await expect(trialCard).toContainText('未送过');
+  await editor.getByRole('button', { name: '试跑', exact: true }).click();
+  await expect(trialCard).toContainText('trial-item-pr-review-watch');
+  await expect(trialCard).toContainText('未送过');
+
+  await editor.getByRole('button', { name: '保存', exact: true }).click();
+  await page.getByRole('menuitem', { name: /^新版本/ }).click();
+  const saveDialog = page.getByRole('dialog', { name: '保存「检查待审 PR」' });
+  await expect(saveDialog).toContainText('现在就有 1 条未送出的事件，要处理吗？');
+  await expect(saveDialog.getByRole('radio', { name: /只处理之后的/ })).toBeChecked();
+  await saveDialog.getByRole('button', { name: '确认保存', exact: true }).click();
+  await expect(saveDialog).toHaveCount(0);
+  await expect(editor).toHaveCount(0);
+  expect(sent.some(item => item.action === 'draft-save' && item.id === 'pr-review-watch' && item.existing === 'skip')).toBe(true);
+  await expect(detail(page)).toContainText('每 5 分钟检查待评审 PR（更新）');
+  await expect(detail(page).getByRole('region', { name: '事件', exact: true })).not.toContainText('trial-item-pr-review-watch');
+
+  await detail(page).getByRole('button', { name: '编辑', exact: true }).click();
+  await editor.getByRole('button', { name: '试跑', exact: true }).click();
+  await expect(trialCard).toContainText('trial-item-pr-review-watch');
+  await expect(trialCard).not.toContainText('未送过');
+  await editor.getByRole('button', { name: '放弃修改', exact: true }).click();
+  const dropDialog1 = page.getByRole('dialog', { name: '放弃修改「检查待审 PR」？' });
+  await dropDialog1.getByRole('button', { name: '放弃修改', exact: true }).click();
+  await expect(editor).toHaveCount(0);
+
+  await itemRow(page, 'CI 失败监控').click();
+  await detail(page).getByRole('button', { name: '编辑', exact: true }).click();
+  await editor.getByRole('textbox', { name: '说明' }).fill('检测主分支失败的构建（发送现有事件）');
+  await editor.getByRole('textbox', { name: '说明' }).blur();
+  await editor.getByRole('button', { name: '试跑', exact: true }).click();
+  await expect(trialCard).toContainText('trial-item-ci-failure-watch');
+  await expect(trialCard).toContainText('未送过');
+  await editor.getByRole('button', { name: '保存', exact: true }).click();
+  await page.getByRole('menuitem', { name: /^新版本/ }).click();
+  const sendDialog = page.getByRole('dialog', { name: '保存「CI 失败监控」' });
+  await sendDialog.getByRole('radio', { name: /也处理这些/ }).check();
+  await sendDialog.getByRole('button', { name: '确认保存', exact: true }).click();
+  await expect(sendDialog).toHaveCount(0);
+  expect(sent.some(item => item.action === 'draft-save' && item.id === 'ci-failure-watch' && item.existing === 'send')).toBe(true);
+  const ciEvents = detail(page).getByRole('region', { name: '事件', exact: true });
+  const ciTrialRows = ciEvents.locator('.automation-event-item', { hasText: 'trial-item-ci-failure-watch' });
+  await expect(ciTrialRows).toHaveCount(1);
+
+  await detail(page).getByRole('button', { name: '编辑', exact: true }).click();
+  await editor.getByRole('button', { name: '试跑', exact: true }).click();
+  await expect(trialCard).toContainText('trial-item-ci-failure-watch');
+  await expect(trialCard).not.toContainText('未送过');
+  await editor.getByRole('button', { name: '放弃修改', exact: true }).click();
+  const dropDialog2 = page.getByRole('dialog', { name: '放弃修改「CI 失败监控」？' });
+  await dropDialog2.getByRole('button', { name: '放弃修改', exact: true }).click();
+  await expect(editor).toHaveCount(0);
+  await expect(ciTrialRows).toHaveCount(1);
+});
+
+test('detail stabilizes /versions requests, blocks detail trial when draft differs, and disables enable while trial runs', async ({ page }) => {
+  let versionsCalls = 0;
+  await page.route('**/api/automations/release-audit/versions', async route => {
+    versionsCalls += 1;
+    return route.fallback();
+  });
+  await openAutomations(page, { automations: { holdTrials: ['release-audit'] } });
+
+  await itemRow(page, '发版前检查').click();
+  await expect(detail(page).getByRole('region', { name: '试跑结果' })).toContainText('脚本会真的执行');
+  await page.waitForTimeout(400);
+  expect(versionsCalls).toBeLessThanOrEqual(2);
+
+  await detail(page).getByRole('button', { name: '试跑', exact: true }).click();
+  const enableSwitch = detail(page).getByRole('switch', { name: '启用 发版前检查' });
+  await expect(enableSwitch).toBeDisabled();
+  await expect(detail(page)).toContainText('试跑进行中，结束后再启用');
+  await detail(page).getByRole('button', { name: '停止试跑', exact: true }).click();
+  await expect(enableSwitch).toBeEnabled();
+
+  await detail(page).getByRole('button', { name: '编辑', exact: true }).click();
+  const editor = main(page).getByRole('region', { name: '自动化编辑页' });
+  await editor.getByRole('textbox', { name: '脚本' }).fill('console.log("modified draft script");');
+  await editor.getByRole('textbox', { name: '脚本' }).blur();
+  await expect(editor).toContainText('未保存');
+  await editor.getByRole('button', { name: '返回列表', exact: true }).click();
+  await expect(detail(page)).toContainText('有未保存的修改，到编辑页试跑');
+  await expect(detail(page).getByRole('button', { name: '试跑', exact: true })).toBeDisabled();
+  await detail(page).getByRole('button', { name: '去编辑页', exact: true }).click();
+  await expect(editor).toBeVisible();
+
+  await editor.getByRole('button', { name: '试跑', exact: true }).click();
+  await expect(editor.getByRole('button', { name: '停止试跑', exact: true })).toBeVisible();
+  await editor.getByRole('button', { name: '放弃修改', exact: true }).click();
+  await page.getByRole('dialog', { name: '放弃修改「发版前检查」？' })
+    .getByRole('button', { name: '放弃修改', exact: true }).click();
+  await expect(editor).toHaveCount(0);
+  await expect(detail(page).getByRole('button', { name: '停止试跑', exact: true })).toHaveCount(0);
+  await expect(enableSwitch).toBeEnabled();
+
+  await detail(page).getByRole('button', { name: '编辑', exact: true }).click();
+  await editor.getByRole('textbox', { name: '脚本' }).fill('console.log("v2 release script");');
+  await editor.getByRole('textbox', { name: '脚本' }).blur();
+  await editor.getByRole('button', { name: '保存', exact: true }).click();
+  await page.getByRole('menuitem', { name: /^新版本/ }).click();
+  await expect(editor).toHaveCount(0);
+  await detail(page).getByRole('button', { name: '编辑', exact: true }).click();
+  await editor.getByRole('button', { name: '返回列表', exact: true }).click();
+  await detail(page).getByRole('region', { name: '历史版本' }).getByRole('button', { name: '用这个版本', exact: true }).first().click();
+  await expect(detail(page)).toContainText('有未保存的修改，到编辑页试跑');
+  await expect(detail(page).getByRole('button', { name: '试跑', exact: true })).toBeDisabled();
+});
+
+test('editor merges rapid schedule edits, keeps repeat mode, retains failed writes, and validates timeout', async ({ page }) => {
+  await openAutomations(page);
+  await itemRow(page, '检查待审 PR').click();
+  await detail(page).getByRole('button', { name: '编辑', exact: true }).click();
+  const editor = main(page).getByRole('region', { name: '自动化编辑页' });
+
+  await editor.getByRole('group', { name: '重复方式' }).getByRole('button', { name: '每周几', exact: true }).click();
+  let holdFirst = true;
+  let releaseFirst: (() => void) | undefined;
+  let failNext = false;
+  let failDrop = false;
+  await page.route('**/api/automations', async route => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    const body = route.request().postDataJSON() as AutomationChange;
+    if (body.action === 'draft-drop' && failDrop) {
+      failDrop = false;
+      return route.fulfill({ status: 500, json: { error: '网络断开，放弃修改失败' } });
+    }
+    if (body.action !== 'draft-change') return route.fallback();
+    if (holdFirst) {
+      holdFirst = false;
+      await new Promise<void>(resolve => { releaseFirst = resolve; });
+      return route.fallback();
+    }
+    if (failNext) {
+      failNext = false;
+      return route.fulfill({ status: 500, json: { error: '网络断开，保存草稿失败' } });
+    }
+    return route.fallback();
+  });
+
+  const weekdays = editor.getByRole('group', { name: '选星期几' });
+  await weekdays.getByRole('button', { name: '六', exact: true }).click();
+  await weekdays.getByRole('button', { name: '日', exact: true }).click();
+  releaseFirst?.();
+  await expect(weekdays.getByRole('button', { name: '一', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(weekdays.getByRole('button', { name: '六', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(weekdays.getByRole('button', { name: '日', exact: true })).toHaveAttribute('aria-pressed', 'true');
+
+  await editor.getByRole('group', { name: '计划类型' }).getByRole('button', { name: '重复', exact: true }).click();
+  await expect(weekdays).toBeVisible();
+
+  const timeoutBox = editor.getByRole('textbox', { name: '单次超时（分钟）' });
+  await timeoutBox.fill('9999');
+  await expect(editor).toContainText('单次超时须为 1 到 1440 分钟的整数。');
+  await expect(editor.getByRole('button', { name: '保存', exact: true })).toBeDisabled();
+  await expect(editor.getByRole('button', { name: '试跑', exact: true })).toBeDisabled();
+
+  await editor.getByRole('group', { name: '计划类型' }).getByRole('button', { name: '持续运行', exact: true }).click();
+  await expect(editor).not.toContainText('单次超时须为 1 到 1440 分钟的整数。');
+  await expect(editor.getByRole('button', { name: '保存', exact: true })).toBeEnabled();
+  await expect(editor.getByRole('button', { name: '试跑', exact: true })).toBeEnabled();
+
+  await editor.getByRole('group', { name: '计划类型' }).getByRole('button', { name: '重复', exact: true }).click();
+  await timeoutBox.fill('20');
+  await timeoutBox.blur();
+  await expect(editor.getByRole('button', { name: '保存', exact: true })).toBeEnabled();
+
+  failNext = true;
+  await editor.getByRole('textbox', { name: '添加 topic' }).fill('retry.topic');
+  await editor.getByRole('button', { name: '添加', exact: true }).click();
+  await expect(editor).toContainText('网络断开，保存草稿失败');
+  await expect(editor.locator('.automation-topic', { hasText: 'retry.topic' })).toBeVisible();
+  await expect(editor.getByRole('button', { name: '保存', exact: true })).toBeDisabled();
+  await expect(editor.getByRole('button', { name: '试跑', exact: true })).toBeDisabled();
+
+  failDrop = true;
+  await editor.getByRole('button', { name: '放弃修改', exact: true }).click();
+  const dropDialog = page.getByRole('dialog', { name: '放弃修改「检查待审 PR」？' });
+  await dropDialog.getByRole('button', { name: '放弃修改', exact: true }).click();
+  await expect(dropDialog).toContainText('网络断开，放弃修改失败');
+  await dropDialog.getByRole('button', { name: '取消', exact: true }).click();
+  await expect(editor.locator('.automation-topic', { hasText: 'retry.topic' })).toBeVisible();
+
+  await editor.getByRole('button', { name: '重试', exact: true }).click();
+  await expect(editor).not.toContainText('网络断开，保存草稿失败');
+  await expect(editor.getByRole('button', { name: '保存', exact: true })).toBeEnabled();
+});
+
+const sampleAgents = [
+  { id: 'coder', name: '写代码', note: '按要求改代码', prompt: '按要求改代码', access: 'allow-all' },
+  { id: 'review', name: '代码审查', note: '只看不改，把问题列出来', prompt: '只看不改', access: 'look' },
+  { id: 'approver', name: '审批助手', note: '每步确认', prompt: '每步确认', access: 'ask' },
+];
+
+const sampleAgentListeners = {
+  review: {
+    on: true,
+    listeners: [
+      { id: 'lst-pr-review', topic: 'github.review', prompt: '审查 PR', dispatch: false },
+    ],
+  },
+  coder: {
+    on: true,
+    listeners: [
+      { id: 'lst-pr-coder', topic: 'github.review', prompt: '修复 PR 问题', dispatch: false },
+      { id: 'lst-ci-coder', topic: 'ci.failed', prompt: '修复 CI', dispatch: false },
+    ],
+  },
+};
+
+test('event list shows per-listener delivery statuses, marks deleted listeners, and retries exhausted deliveries', async ({ page }) => {
+  await openAutomations(page, { agents: sampleAgents, agentListeners: sampleAgentListeners });
+
+  await itemRow(page, '检查待审 PR').click();
+  const eventsCard = detail(page).getByRole('region', { name: '事件', exact: true });
+  await expect(eventsCard).toContainText('代码审查');
+  await expect(eventsCard).toContainText('已消费');
+  await expect(eventsCard).toContainText('写代码');
+  await expect(eventsCard).toContainText('未消费');
+  await expect(eventsCard).toContainText('失败原因：尚未登录 Claude Code');
+  await expect(eventsCard).toContainText('下次重试');
+
+  await itemRow(page, 'CI 失败监控').click();
+  await expect(eventsCard).toContainText('失败原因：账号额度已用完，请稍后重试');
+  const retryButton = eventsCard.getByRole('button', { name: '再送一次', exact: true });
+  await expect(retryButton).toBeVisible();
+  const retryRequest = page.waitForRequest(
+    req => req.method() === 'POST' && req.url().includes('/api/events/evt-ci-1/deliveries/lst-ci-coder/retry'),
+  );
+  await retryButton.click();
+  await retryRequest;
+  await expect(page.locator('.desktop-toast')).toContainText('已重新排队送出');
+  await expect(retryButton).toHaveCount(0);
+
+  await openAutomations(page, { agents: sampleAgents, agentListeners: {} });
+  await itemRow(page, 'CI 失败监控').click();
+  await expect(eventsCard).toContainText('监听已删除');
+  await expect(eventsCard).not.toContainText('下次重试');
+  await expect(eventsCard.getByRole('button', { name: '再送一次', exact: true })).toHaveCount(0);
+});
+
+test('AIHub sharing shows Chinese notice for old AIHub, installs disabled, publishes version, and adopts via AdoptAutomationDialog', async ({ page }) => {
+  const newCiScript = 'console.log("updated ci watcher v2");';
+  await openAutomations(page, {
+    shares: {
+      hubs: [
+        { hub: 'old-hub', error: '这个 AIHub 还不支持自动化，先升级它' },
+        { hub: 'team' },
+      ],
+      rows: [
+        {
+          hub: 'team',
+          kind: 'automation',
+          user_id: 'usr_zhou',
+          user_name: '周遥',
+          item: 'ci-failure-watch',
+          name: 'CI 失败监控',
+          note: '检测主分支失败的构建并通知（v2）',
+          version: '2027-01-01',
+          hash: 'sha-ci-2',
+          shared_at: '2027-01-01T08:00:00Z',
+          mine: false,
+          removable: false,
+          content: {
+            name: 'CI 失败监控',
+            note: '检测主分支失败的构建并通知（v2）',
+            script: newCiScript,
+            schedule: { kind: 'repeat', everyMinutes: 10 },
+            topics: ['ci.failed'],
+            timeoutMinutes: 10,
+          },
+        },
+        {
+          hub: 'team',
+          kind: 'automation',
+          user_id: 'usr_chen',
+          user_name: '陈嘉',
+          item: 'weekly-summary',
+          name: '每周巡检汇总',
+          note: '汇总本周待处理项',
+          version: '2027-01-01',
+          hash: 'sha-wk-1',
+          shared_at: '2027-01-01T07:00:00Z',
+          mine: false,
+          removable: false,
+          content: {
+            name: '每周巡检汇总',
+            note: '汇总本周待处理项',
+            script: 'console.log("weekly summary");',
+            schedule: { kind: 'repeat', at: '09:00', zone: 'Asia/Shanghai', days: [5] },
+            topics: ['weekly.summary'],
+          },
+        },
+      ],
+    },
+  });
+
+  await main(page).getByRole('tab', { name: /AIHub 公开/ }).click();
+  await expect(main(page)).toContainText('这个 AIHub 还不支持自动化，先升级它');
+  await expect(main(page)).not.toContainText('CORE-400');
+
+  await main(page).getByRole('button', { name: /^每周巡检汇总/ }).click();
+  await main(page).getByRole('button', { name: '安装', exact: true }).click();
+  await expect(page.locator('.desktop-toast')).toContainText('已安装「每周巡检汇总」');
+  await main(page).getByRole('button', { name: '去本机查看', exact: true }).click();
+  await expect(detail(page).getByRole('heading', { level: 1, name: '每周巡检汇总' })).toBeVisible();
+  await expect(detail(page).getByRole('switch', { name: '启用 每周巡检汇总' })).not.toBeChecked();
+
+  await itemRow(page, 'CI 失败监控').click();
+  const updateBanner = detail(page).getByRole('region', { name: 'AIHub 有新版本' });
+  await expect(updateBanner).toBeVisible();
+  await updateBanner.getByRole('button', { name: '改用新的', exact: true }).click();
+  const adoptDialog = page.getByRole('dialog', { name: '确认改用「CI 失败监控」的新脚本？' });
+  await expect(adoptDialog).toContainText(newCiScript);
+  await adoptDialog.getByRole('button', { name: '确认改用', exact: true }).click();
+  await expect(adoptDialog).toHaveCount(0);
+  await expect(detail(page).getByRole('region', { name: '脚本', exact: true })).toContainText(newCiScript);
+
+  await itemRow(page, '检查待审 PR').click();
+  const historyCard = detail(page).getByRole('region', { name: '历史版本' });
+  await historyCard.getByRole('button', { name: '公开', exact: true }).click();
+  const publishDialog = page.getByRole('dialog', { name: '公开「检查待审 PR」？' });
+  await expect(publishDialog).toContainText('执行计划');
+  await publishDialog.getByRole('button', { name: '公开', exact: true }).click();
+  await expect(publishDialog).toHaveCount(0);
+  await expect(historyCard).toContainText('已公开');
+});
+
+test('agent page configures listeners with topic picker/custom input, permission warning, and hides listeners on liaison', async ({ page }) => {
+  await openAutomations(page, { agents: sampleAgents });
+  await rail(page).getByRole('button', { name: '智能体', exact: true }).click();
+  const agentsMain = page.getByRole('main', { name: '智能体', exact: true });
+  await expect(agentsMain).toBeVisible();
+  const agentList = agentsMain.getByRole('navigation', { name: '智能体列表' });
+  const agentDetail = agentsMain.getByRole('region', { name: '智能体详情' });
+
+  await agentList.getByRole('button', { name: /^写代码/ }).click();
+  const listenSwitch = agentDetail.getByRole('switch', { name: /^监听/ });
+  await listenSwitch.click();
+  await expect(agentDetail).toContainText('它收到事件后可以自己改文件、跑命令');
+
+  await agentDetail.getByRole('button', { name: '＋ 加一条监听', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: '新增事件监听 · 写代码' });
+  await expect(dialog).toContainText('它收到事件后可以自己改文件、跑命令；下面的开关只管它能不能派发给别的智能体和工作流。');
+  await expect(dialog.getByRole('switch', { name: /允许直接派发/ })).not.toBeChecked();
+  await dialog.getByRole('group', { name: '可选 topic' }).getByRole('button', { name: 'github.review', exact: true }).click();
+  await expect(dialog.getByRole('textbox', { name: '监听的 topic' })).toHaveValue('github.review');
+  await dialog.getByRole('textbox', { name: '收到后做什么' }).fill('收到 PR 事件后拉取分支并检查改动');
+  await dialog.getByRole('button', { name: '保存', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+
+  const listenerList = agentDetail.getByRole('list', { name: '监听列表' });
+  await expect(listenerList).toContainText('github.review');
+  await expect(listenerList).toContainText('收到 PR 事件后拉取分支并检查改动');
+  await expect(listenerList.getByRole('button', { name: '修改', exact: true })).toBeVisible();
+  await expect(listenerList.getByRole('button', { name: '删除', exact: true })).toBeVisible();
+
+  const listenerPayloads: Array<{ on?: boolean; listeners?: Array<{ topic: string; paused?: boolean }> }> = [];
+  let holdPause = true;
+  let releasePause: (() => void) | undefined;
+  await page.route('**/api/settings/agents', async route => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    const body = route.request().postDataJSON() as { action?: string; on?: boolean; listeners?: Array<{ topic: string; paused?: boolean }> };
+    if (body.action !== 'listeners') return route.fallback();
+    listenerPayloads.push(body);
+    if (holdPause) {
+      holdPause = false;
+      await new Promise<void>(resolve => { releasePause = resolve; });
+    }
+    return route.fallback();
+  });
+
+  await listenerList.getByRole('button', { name: '暂停', exact: true }).click();
+  await listenSwitch.click();
+  releasePause?.();
+  await expect.poll(() => listenerPayloads.length).toBe(2);
+  expect(listenerPayloads[0]?.listeners?.[0]?.paused).toBe(true);
+  expect(listenerPayloads[1]?.on).toBe(false);
+  expect(listenerPayloads[1]?.listeners?.[0]?.paused).toBe(true);
+  await page.unroute('**/api/settings/agents');
+  await listenSwitch.click();
+
+  const resumePayloads: Array<{ listeners?: Array<{ topic: string; paused?: boolean }> }> = [];
+  let holdResume = true;
+  let releaseResume: (() => void) | undefined;
+  await page.route('**/api/settings/agents', async route => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    const body = route.request().postDataJSON() as { action?: string; listeners?: Array<{ topic: string; paused?: boolean }> };
+    if (body.action !== 'listeners') return route.fallback();
+    resumePayloads.push(body);
+    if (holdResume) {
+      holdResume = false;
+      await new Promise<void>(resolve => { releaseResume = resolve; });
+    }
+    return route.fallback();
+  });
+  await listenerList.getByRole('button', { name: '恢复', exact: true }).click();
+  await listenerList.getByRole('button', { name: '修改', exact: true }).click();
+  const editDialog = page.getByRole('dialog', { name: '修改事件监听 · 写代码' });
+  await editDialog.getByRole('button', { name: '保存', exact: true }).click();
+  releaseResume?.();
+  await expect.poll(() => resumePayloads.length).toBe(2);
+  expect(resumePayloads[0]?.listeners?.[0]?.paused).toBeUndefined();
+  expect(resumePayloads[1]?.listeners?.[0]?.paused).toBeUndefined();
+  await expect(editDialog).toHaveCount(0);
+  await page.unroute('**/api/settings/agents');
+
+  await agentDetail.getByRole('button', { name: '＋ 加一条监听', exact: true }).click();
+  await dialog.getByRole('textbox', { name: '监听的 topic' }).fill('github.review');
+  await expect(dialog).toContainText('同一个 topic 只能有一条监听');
+  await dialog.getByRole('textbox', { name: '监听的 topic' }).fill('custom.deploy');
+  await dialog.getByRole('textbox', { name: '收到后做什么' }).fill('记录发布事件并派发验证');
+  await dialog.getByRole('switch', { name: /允许直接派发/ }).click();
+  await dialog.getByRole('button', { name: '保存', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(listenerList).toContainText('custom.deploy');
+  await expect(listenerList).toContainText('允许直接派发');
+
+  await agentList.getByRole('button', { name: /^代码审查/ }).click();
+  await agentDetail.getByRole('switch', { name: /^监听/ }).click();
+  await expect(agentDetail).not.toContainText('它收到事件后可以自己改文件、跑命令');
+
+  await agentList.getByRole('button', { name: /^审批助手/ }).click();
+  await agentDetail.getByRole('switch', { name: /^监听/ }).click();
+  await expect(agentDetail).toContainText('权限是「按需确认」');
+
+  await agentList.getByRole('button', { name: /^联络员/ }).click();
+  await expect(agentDetail.getByRole('switch', { name: /^监听/ })).toHaveCount(0);
 });

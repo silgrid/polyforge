@@ -1,9 +1,12 @@
-// carries: packages/ui/src/automation/model.ts, packages/ui/src/automation/api.ts
+// carries: packages/ui/src/automation/model.ts, packages/ui/src/automation/api.ts, packages/ui/src/workitem/labels.tsx, packages/ui/src/workflow/model.ts
 import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
 import { test } from 'node:test';
-import type { Automation, AutomationsReply } from '@polyforge/contract';
+import { buildSync } from 'esbuild';
+import type { Automation, AutomationChange, AutomationDraft, AutomationsReply, ShareRow } from '@polyforge/contract';
 import { HostError, partitionLibrary } from '@polyforge/ui/kit/browser';
 import { createAutomationStore } from '../src/automation/api.ts';
+import { createAutomationDraftStore, parseTimeoutText } from '../src/automation/draft/index.ts';
 import {
   automationTags,
   automationVersionLabel,
@@ -13,6 +16,18 @@ import {
   scheduleDetailText,
   scheduleSummary,
 } from '../src/automation/model.ts';
+import { budgetText } from '../src/kit/format.ts';
+
+function loadTsx<T>(relPath: string): T {
+  const code = buildSync({
+    entryPoints: [new URL(relPath, import.meta.url).pathname],
+    bundle: true, jsx: 'automatic', external: ['react'], format: 'cjs', write: false, loader: { '.css': 'empty' },
+  }).outputFiles[0].text;
+  const mod = { exports: {} };
+  const req = createRequire(import.meta.url);
+  new Function('module', 'require', code)(mod, req);
+  return mod.exports as T;
+}
 
 function sample(overrides: Partial<Automation> = {}): Automation {
   return {
@@ -159,4 +174,129 @@ test('createAutomationStore tracks writingIds while a write is in flight and bum
   assert.equal(store.snapshot().writingIds.has('pr-watch'), false);
   assert.equal(store.snapshot().writeRevs['pr-watch'], 1);
   assert.equal(store.snapshot().reply?.automations[0]?.enabled, false);
+});
+
+test('automationTags reflects AIHub published and update badges from share rows', () => {
+  const origin = { hub: 'team', user: 'u1', by: '周遥', item: 'pr-watch', version: 'v1', hash: 'h1', at: '2026-12-30 10:00' };
+  const rows: ShareRow[] = [
+    {
+      hub: 'team', kind: 'automation', user_id: 'u1', user_name: '周遥', item: 'pr-watch',
+      name: 'PR 巡检', note: '', version: 'v2', hash: 'h2', shared_at: '2027-01-01T08:00:00Z',
+      mine: false, removable: false,
+    },
+  ];
+  const installed = sample({ id: 'pr-watch', origin, enabled: false });
+  const tags = automationTags(installed, { shareRows: rows, author: '周遥' });
+  assert.deepEqual(tags.map(tag => tag.label), ['AIHub · 周遥', '重复', '有更新', '已停用']);
+});
+
+test('workflow status labels translate waiting and stopped and budgetText formats short durations in Chinese', () => {
+  const { statusLabel } = loadTsx<typeof import('../src/workitem/labels.tsx')>('../src/workitem/labels.tsx');
+  assert.equal(statusLabel('waiting'), '等你答复');
+  assert.equal(statusLabel('stopped'), '已暂停');
+  assert.equal(budgetText('30m'), '30 分钟');
+  assert.equal(budgetText('15m'), '15 分钟');
+  assert.equal(budgetText('1h'), '1 小时');
+  assert.equal(budgetText('1h30m'), '1 小时 30 分');
+  assert.equal(budgetText('45s'), '45 秒');
+  assert.equal(budgetText('500ms'), '500 毫秒');
+  assert.equal(budgetText(undefined), '');
+  assert.equal(budgetText('custom'), 'custom');
+});
+
+test('createAutomationDraftStore merges rapid edits serially, retains failed writes, validates timeout, and tracks unsaved state', async () => {
+  assert.deepEqual(parseTimeoutText(''), { ok: true, value: null });
+  assert.deepEqual(parseTimeoutText('45'), { ok: true, value: 45 });
+  assert.equal(parseTimeoutText('0').ok, false);
+  assert.equal(parseTimeoutText('1.5').ok, false);
+  assert.equal(parseTimeoutText('abc').ok, false);
+
+  const store = createAutomationDraftStore();
+  let serverDraft: AutomationDraft = {
+    id: 'pr-watch',
+    name: '检查 PR',
+    note: '',
+    script: 'console.log(1);',
+    schedule: { kind: 'repeat', at: '09:00', zone: 'Asia/Shanghai', days: [1] },
+    topics: ['github.review'],
+    timeoutMinutes: 15,
+  };
+  const sent: AutomationChange[] = [];
+  const first = Promise.withResolvers<void>();
+  let failNext = false;
+  const send = async (input: AutomationChange) => {
+    sent.push(input);
+    if (sent.length === 1) await first.promise;
+    if (failNext) {
+      failNext = false;
+      throw new Error('写入失败');
+    }
+    if (input.action === 'draft-change') {
+      if (input.schedule !== undefined) serverDraft = { ...serverDraft, schedule: input.schedule };
+      if (input.topics !== undefined) serverDraft = { ...serverDraft, topics: input.topics };
+      if (input.timeoutMinutes === null) {
+        const { timeoutMinutes: _drop, ...rest } = serverDraft;
+        serverDraft = rest;
+      } else if (input.timeoutMinutes !== undefined) {
+        serverDraft = { ...serverDraft, timeoutMinutes: input.timeoutMinutes };
+      }
+    }
+  };
+
+  store.update(serverDraft, () => ({ schedule: { kind: 'repeat', at: '09:00', zone: 'Asia/Shanghai', days: [1, 3] } }));
+  const flush1 = store.flush(serverDraft.id, send);
+  store.update(serverDraft, view => {
+    const days = view.schedule?.kind === 'repeat' && 'days' in view.schedule ? view.schedule.days ?? [] : [];
+    return { schedule: { kind: 'repeat', at: '09:00', zone: 'Asia/Shanghai', days: [...days, 5] } };
+  });
+  store.update(serverDraft, view => ({ topics: [...view.topics, 'ci.failed'] }));
+  const flush2 = store.flush(serverDraft.id, send);
+  assert.equal(store.anyUnsaved(), true);
+
+  first.resolve();
+  assert.equal(await flush1, true);
+  assert.equal(await flush2, true);
+  assert.equal(store.anyUnsaved(), false);
+  assert.deepEqual(serverDraft.schedule, { kind: 'repeat', at: '09:00', zone: 'Asia/Shanghai', days: [1, 3, 5] });
+  assert.deepEqual(serverDraft.topics, ['github.review', 'ci.failed']);
+
+  failNext = true;
+  store.update(serverDraft, () => ({ topics: ['github.review'] }));
+  assert.equal(await store.flush(serverDraft.id, send), false);
+  assert.equal(store.errorOf(serverDraft.id), '写入失败');
+  assert.deepEqual(store.view(serverDraft).topics, ['github.review']);
+  assert.equal(store.anyUnsaved(), true);
+
+  assert.equal(await store.flush(serverDraft.id, send), true);
+  assert.equal(store.errorOf(serverDraft.id), undefined);
+  assert.deepEqual(serverDraft.topics, ['github.review']);
+
+  const aiUpdated: AutomationDraft = { ...serverDraft, timeoutMinutes: 45 };
+  assert.equal(store.view(aiUpdated).timeoutText, '45');
+  store.update(aiUpdated, () => ({ timeoutText: '9999' }));
+  assert.equal(await store.flush(aiUpdated.id, send), false);
+  assert.equal(store.view(aiUpdated).timeoutText, '9999');
+  assert.equal(store.anyUnsaved(), true);
+
+  store.clear(aiUpdated.id);
+  let scriptDraft: AutomationDraft = { ...aiUpdated, script: 'A' };
+  const scriptSent: string[] = [];
+  const holdB = Promise.withResolvers<void>();
+  const sendScript = async (input: AutomationChange) => {
+    if (input.action === 'draft-change' && input.script !== undefined) {
+      scriptSent.push(input.script);
+      if (scriptSent.length === 1) await holdB.promise;
+      scriptDraft = { ...scriptDraft, script: input.script };
+    }
+  };
+  store.update(scriptDraft, () => ({ script: 'B' }));
+  const flushingB = store.flush(scriptDraft.id, sendScript);
+  store.update(scriptDraft, () => ({ script: 'A' }));
+  assert.equal(store.anyUnsaved(), true);
+  assert.equal(store.view(scriptDraft).script, 'A');
+  holdB.resolve();
+  assert.equal(await flushingB, true);
+  assert.deepEqual(scriptSent, ['B', 'A']);
+  assert.equal(scriptDraft.script, 'A');
+  assert.equal(store.anyUnsaved(), false);
 });

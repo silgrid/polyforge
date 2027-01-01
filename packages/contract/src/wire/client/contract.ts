@@ -308,6 +308,7 @@ type Operations = {
   changeAgent: [{ key: string; input: AgentChange }, AgentsReply];
   agentDraftSession: [{ key: string; draft: string }, Session];
   skillDraftSession: [{ key: string; skill: string }, Session];
+  automationDraftSession: [{ key: string; automation: string }, Session];
   tryoutSession: [
     { key: string; tryout: { kind: 'agent' | 'skill'; id: string }; cwd: string; project?: string; harness?: Harness },
     Session & { opening?: string },
