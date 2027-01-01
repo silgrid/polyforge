@@ -1398,9 +1398,11 @@ test('工作流为主的卡片和对话标题：有票、不用票、准备中�
   ] };
   const state = world(
     { wi: 'wi_dev', slug: 'polyforge#501', goal: '卡片改成以工作流为主',
-      card: { workflow: 'develop', workflowVersion: '20270101.1', step: 'review', stepIndex: 2, stepCount: 6 } },
+      card: { workflow: 'develop', workflowVersion: '20270101.1', step: 'review', stepIndex: 2, stepCount: 6, opener: 'agent-1', openerName: '巡检助手' } },
     { wi: 'wi_prep', slug: 'polyforge#502', goal: '刚认领还没进第一步',
-      card: { workflow: 'develop', workflowVersion: '20270101.1', step: undefined, stepIndex: undefined, stepCount: 6 } },
+      card: { workflow: 'integrate', workflowVersion: '20270101.1', step: undefined, stepIndex: undefined, stepCount: 6 } },
+    { wi: 'wi_ctor', slug: 'polyforge#505', goal: '同名自定义工作流原样显示',
+      card: { workflow: 'constructor', workflowVersion: '20270101.1', step: 'build', stepIndex: 1, stepCount: 2 } },
     { wi: 'wi_stuck', slug: 'polyforge#503', goal: '构建超时卡住等你', waiting: true,
       card: { workflow: 'develop', workflowVersion: '20270101.1', reason: '返工次数已用完：集成测试连续两次失败' } },
     { wi: 'wi_fail', slug: 'polyforge#504', goal: '收尾推送被拒绝',
@@ -1425,12 +1427,18 @@ test('工作流为主的卡片和对话标题：有票、不用票、准备中�
   await expect(dev.locator('.run-card-name')).toHaveText('开发');
   await expect(dev.locator('.run-card-progress small')).toHaveText('第 2 / 6 步 · 审查');
   await expect(dev.locator('.run-card-bar > i')).toBeVisible();
-  await expect(dev.locator('.run-card-sub')).toHaveText('polyforge#501 卡片改成以工作流为主');
-  await expect(dev).toHaveAccessibleName('开发，运行中，第 2 / 6 步 · 审查，polyforge#501 卡片改成以工作流为主');
+  await expect(dev.locator('.run-card-sub')).toHaveText('巡检助手 · polyforge#501 卡片改成以工作流为主');
+  await expect(dev).toHaveAccessibleName('开发，运行中，第 2 / 6 步 · 审查，巡检助手 · polyforge#501 卡片改成以工作流为主');
 
   const prep = cardOf(page, 'polyforge#502');
+  await expect(prep.locator('.run-card-name')).toHaveText('integrate');
   await expect(prep.locator('.run-card-progress small')).toHaveText('准备中');
   await expect(prep.locator('.run-card-bar')).toHaveCount(0);
+  await expect(prep.locator('.run-card-sub')).toHaveText('polyforge#502 刚认领还没进第一步');
+
+  const ctor = cardOf(page, 'polyforge#505');
+  await expect(ctor.locator('.run-card-name')).toHaveText('constructor');
+  await expect(ctor.locator('.run-card-sub')).toHaveText('polyforge#505 同名自定义工作流原样显示');
 
   const fail = cardOf(page, 'polyforge#504');
   await expect(fail.locator('.run-card-reason')).toHaveText('推送失败：远端分支已更新');

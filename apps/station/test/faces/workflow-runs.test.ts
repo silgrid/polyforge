@@ -188,3 +188,28 @@ test('without a login no run is read, opened or stopped', T, async t => {
     assert.equal((await stranger.ask(method, path, method === 'POST' ? {} : undefined)).status, 401);
   }
 });
+
+test('a standalone run waiting on quota projects quota onto its card and members, and clears it on recovery', T, async t => {
+  const h = await world(t), { w } = h;
+  await h.begin({ text: '写周报' });
+  await w.turn('run_1', 'run.opened', dispatch(w, 'run_1', 'write'));
+  const step = await w.step('run_1', 'write');
+  const butlerId = w.runs.rows.get('run_1')!.view().sessionId!;
+  const untilMs = Date.parse('2027-01-01T16:05:00.000Z');
+  const untilIso = new Date(untilMs).toISOString();
+  const held = new Map<string, number>();
+  t.mock.method(w.services.sessions, 'quotaUntil', (id: string) => held.get(id));
+
+  held.set(step.id, untilMs);
+  assert.deepEqual((await h.card())?.quota, { step: 'write', until: untilIso });
+  assert.deepEqual((await h.detail()).members.quota?.write?.until, untilIso);
+
+  held.delete(step.id);
+  held.set(butlerId, untilMs);
+  assert.deepEqual((await h.card())?.quota, { step: 'butler', until: untilIso });
+  assert.deepEqual((await h.detail()).members.quota?.butler?.until, untilIso);
+
+  held.clear();
+  assert.equal((await h.card())?.quota, undefined);
+  assert.equal((await h.detail()).members.quota?.butler, undefined);
+});

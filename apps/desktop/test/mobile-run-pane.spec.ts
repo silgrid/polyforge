@@ -79,8 +79,8 @@ test('the cards fill the screen; a project picked in its AIHub\'s menu filters t
   await expect.soft(pane(page).getByRole('button', { name: /polyforge#475/ }).locator('.work-status'))
     .toHaveCSS('white-space', 'nowrap', { timeout: 1500 });
   const sub = job.locator('.run-card-sub');
-  await expect.soft(sub).toHaveCSS('text-overflow', 'ellipsis');
-  expect.soft(await sub.evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true);
+  await expect.soft(sub).toHaveCSS('white-space', 'normal');
+  expect.soft(await sub.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   const strip = running.locator('.run-strip');
   expect((await job.boundingBox())!.width).toBeLessThanOrEqual((await strip.boundingBox())!.width);
   await expect(conversation(page)).toHaveCount(0);
@@ -368,12 +368,15 @@ test('same-named projects fit @phone-390-only', async ({ page }) => {
 
   const named = twinCards.filter(card => card.profile === 'lab').map(card => ({ ...card, key: `${card.key}:long`, profile: long }));
   await openPane(page, { analyses: [], runs: {}, rows: hubRows([{ name: 'team', projects: ['shop'] }, { name: long, projects: ['shop'] }]),
-    cards: [...named, { ...named[0]!, key: 'running', group: 'running', status: 'running' }] }, [], [{ name: 'team', projects: ['shop'] }, { name: long, projects: ['shop'] }]);
-  for (const [name, show] of [['running', toRunning], ['queue', toQueue]] as const) {
+    cards: [...named, { ...named[0]!, key: 'running', group: 'running', status: 'running', workflow: 'develop', step: 'build', stepIndex: 2, stepCount: 6 }] },
+    [], [{ name: 'team', projects: ['shop'] }, { name: long, projects: ['shop'] }]);
+  for (const [name, show, locator] of [
+    ['running', toRunning, () => pane(page).locator('.run-card[data-card="running"] .run-card-sub:visible')],
+    ['queue', toQueue, () => pane(page).locator('.queue-card b:visible')],
+  ] as const) {
     await show(page);
-    const names = pane(page).locator('.run-card b:visible, .queue-card b:visible');
-    await expect(names.first()).toContainText(long);
-    await whole(names);
+    await expect(locator().first()).toContainText(long);
+    await whole(pane(page).locator(name === 'running' ? '.run-card-name:visible, .run-card-sub:visible' : '.queue-card b:visible'));
     await shot(page, `twins-long-${name}`);
   }
 });

@@ -91,6 +91,7 @@ function readyState({ workflow, waitsOnOwner, closed, blockers, read, listed, un
   return { status: 'ready', group: 'queue', ...(held ? { reason: held } : {}) };
 }
 export function deriveCardStatus(facts: CardStatusFacts): CardState | undefined {
+  if (facts.manualState) return undefined;
   const run = facts.run;
   const local = run && !run.returnedToDraft && (run.claimed || facts.aiStatus === 'paused' || facts.aiStatus === 'parked');
   if (local && run) {
@@ -115,7 +116,6 @@ export function deriveCardStatus(facts: CardStatusFacts): CardState | undefined 
     }
     if (run.status === 'active') return { status: 'running', group: 'running', ...(run.gated ? { reason: '等全套门禁跑完' } : {}), ...(run.quota ? { quota: run.quota } : {}) };
   }
-  if (facts.manualState) return undefined;
   if (facts.submitted?.failed) return { status: 'start_failed', group: 'queue', reason: facts.submitted.failed, retry: 'submit' };
   if (facts.submitted) return { status: 'queued', group: 'queue', ...(facts.submitted.reason ? { reason: facts.submitted.reason } : {}) };
   const talk = facts.bySession ? { reason: '在会话里直接做，说一声就开始' } : undefined;

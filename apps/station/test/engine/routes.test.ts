@@ -363,6 +363,8 @@ async function ticketWorld(t: Parameters<typeof recordingHub>[0], { url, tickets
 
 test('a submitted ticket is claimed and opened by the host: one card through the wait for a slot, the claim and the run', T, async t => {
   const hub = await ticketHub(t, ['wi_ticket', 'wi_cancel']);
+  hub.tickets.wi_ticket.bundle_name = 'develop';
+  hub.tickets.wi_ticket.content = '## 分析\n已分析。\n\n## 验收\n- [ ] AC1: 人工核对\n';
   const { w, c, ws, card, refresh, opened } = await ticketWorld(t, hub);
   const { slots } = w.services, max = slots.max('job');
   const base = { key: 'wi:default:wi_ticket', wi: 'wi_ticket', profile: 'default', workspace: ws, project: 'p', slug: 'p#1', goal: 'g' };
@@ -378,7 +380,7 @@ test('a submitted ticket is claimed and opened by the host: one card through the
   await opened('wi_ticket');
   const openedCard = await card('wi_ticket');
   assert.match(openedCard.workflowVersion, /^sha256:[0-9a-f]{12}$/);
-  assert.deepEqual(openedCard, { ...base, workflow: 'integrate', workflowVersion: openedCard.workflowVersion, stepCount: 10,
+  assert.deepEqual(openedCard, { ...base, workflow: 'develop', workflowVersion: openedCard.workflowVersion, stepCount: 6,
     status: 'butler_starting', group: 'running' });
   assert.deepEqual([new Set(hub.claims).size, c.starts.list(), c.claims.pending()], [1, [], []]);
 });

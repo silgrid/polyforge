@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { cardStatuses, deriveCardStatus, deriveWorkItemState, displayStatusReads, runRow, startable, waitingWords, workItemDisplayStatuses, type CardStatusFacts, type WorkflowRun } from '../src/index.ts';
+import { cardStatuses, deriveCardStatus, deriveWorkItemState, displayStatusReads, frozenWorkflowVersion, pinVersion, runRow, shortLaneHash, startable, waitingWords, workItemDisplayStatuses, type CardStatusFacts, type WorkflowRun } from '../src/index.ts';
 const run = (over: Partial<NonNullable<CardStatusFacts['run']>> = {}) => ({ status: 'active' as const, awaiting: 'session' as const, returnedToDraft: false, claimed: true, ownerPaused: false, ...over });
 const W = (over: Partial<NonNullable<CardStatusFacts['run']>>, extra: Partial<CardStatusFacts> = {}): CardStatusFacts => ({ aiStatus: 'running', run: run(over), ...extra });
 test('each status table row yields its status, group and reason', () => {
@@ -85,6 +85,11 @@ test('a ready main session\'s ticket cannot be started', () => {
   assert.deepEqual(deriveWorkItemState({ aiStatus: 'running', bySession: true, manualState: 'executing' }), { status: 'running' });
   assert.equal(deriveCardStatus({ aiStatus: 'paused', bySession: true, manualState: 'paused' }), undefined);
   assert.deepEqual(deriveWorkItemState({ aiStatus: 'paused', bySession: true, manualState: 'paused' }), { status: 'paused' });
+  const prior = run({ status: 'needs_owner', awaiting: 'owner', claimed: false, ownerPaused: true });
+  assert.equal(deriveCardStatus({ aiStatus: 'paused', manualState: 'paused', run: prior }), undefined);
+  assert.deepEqual(deriveWorkItemState({ aiStatus: 'paused', manualState: 'paused', run: prior }), { status: 'paused' });
+  assert.equal(deriveCardStatus({ aiStatus: 'running', manualState: 'executing', run: prior }), undefined);
+  assert.deepEqual(deriveWorkItemState({ aiStatus: 'running', manualState: 'executing', run: prior }), { status: 'running' });
 });
 test('「等你核对」 is a ready ticket without a workflow that waits on its owner; without any one of the three it is not', () => {
   const words = '已经做完，等你核对；核对通过后关工单';
@@ -150,4 +155,20 @@ test('runRow copies frozen workflow metadata, opener name, and waiting reason on
   assert.equal(waiting.status, 'awaiting_answer');
   assert.equal(waiting.group, 'waiting');
   assert.equal(waiting.reason, '这份周报按什么排？');
+  const quota = { step: 'write', until: '2027-01-01T16:05:00.000Z' };
+  assert.deepEqual(runRow({ ...base, quota }).quota, quota);
+  assert.equal(runRow({ ...base, state: 'stopped', quota }).quota, undefined);
+  assert.equal(runRow({ ...base, state: 'waiting', question: '选哪个？', quota }).quota, undefined);
+  assert.equal(runRow({ ...base, trouble: '没有模型', quota }).quota, undefined);
+});
+test('frozenWorkflowVersion and pinVersion project explicit, registry and short-hash versions uniformly', () => {
+  const hash = `sha256:${'abcdef0123456789'.repeat(4)}`;
+  assert.equal(shortLaneHash(hash), 'sha256:abcdef012345');
+  assert.equal(shortLaneHash('abcdef0123456789'), 'sha256:abcdef012345');
+  assert.equal(pinVersion({ source: 'registry', version: 3, hash }), '3');
+  assert.equal(pinVersion({ source: 'factory', version: 1, hash }), 'sha256:abcdef012345');
+  assert.equal(frozenWorkflowVersion({ lane_version: '20270101.2', lane_pin: { source: 'workspace', version: 0, hash } }), '20270101.2');
+  assert.equal(frozenWorkflowVersion({ lane_pin: { source: 'registry', version: 4, hash } }), '4');
+  assert.equal(frozenWorkflowVersion({ lane_pin: { source: 'factory', version: 1, hash } }), 'sha256:abcdef012345');
+  assert.equal(frozenWorkflowVersion(undefined), undefined);
 });

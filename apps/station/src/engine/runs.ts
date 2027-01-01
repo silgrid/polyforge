@@ -2,15 +2,17 @@ import { join } from 'node:path';
 import { isRunID, RunsScope, TICKET_LANE_FIELDS } from '@polyforge/contract';
 import { answerJSON, type Identity, type RouteHandler } from '@polyforge/contract/host';
 import { topics } from '@polyforge/events';
-import { butlerPick, directoryButler, directoryExecution, memberMailboxPort, namedCandidate, programOf, runAddressBook, sessionStepParts, stepCandidate,
-  ticketOnly, type ToolOptions } from '@polyforge/execution';
+import {
+  butlerPick, directoryButler, directoryExecution, memberMailboxPort, namedCandidate, programOf, quotaWaitOf,
+  runAddressBook, runQuota, sessionStepParts, stepCandidate, ticketOnly, type ToolOptions,
+} from '@polyforge/execution';
 import type { HubEngine } from '@polyforge/hub/host';
 import type { TokenRegistry } from '@polyforge/identity';
 import { errorText, PfError } from '@polyforge/kernel';
 import { butlerAddress } from '@polyforge/messaging';
 import { reapOrphans } from '@polyforge/session/host';
 import { configFile, projectSettings, type ProjectSettings } from '@polyforge/settings';
-import { customWorkflowsDir, runDir, runOpen, workflow, workflowRuns } from '@polyforge/workflow/host';
+import { customWorkflowsDir, runDir, runOpen, workflow, workflowRuns, type Run } from '@polyforge/workflow/host';
 import { CapsulesDir, freezeSettings, registeredWorkspacePaths } from '@polyforge/workspace';
 import { record } from '../http.ts';
 import { dispatcher } from '../local.ts';
@@ -36,9 +38,18 @@ export function assembleRuns(services: StationServices, tokens: TokenRegistry, c
     const [cell, name] = key?.split('/') ?? [];
     return cell && name ? projectSettings(configPath, cell, name, [workflow]) : {};
   }
+  const quotaOf = (run: Run) => runQuota({
+    run,
+    woken: runs.guard.members(run.wi).woken,
+    butlerSession: runs.rows.get(run.wi)?.view().sessionId,
+    heldMs: runs.guard.heldMs(run.wi),
+    sessions,
+  });
   const runs: ReturnType<typeof workflowRuns> = workflowRuns({ root, bus, sessions: sessions as typeof sessions & NonNullable<ToolOptions['sessions']>, slots, mailbox, lanes, log, elsewhere: ticketOnly,
     deadlineCause: sessions.deadlineCause, heldMs: sessions.heldMs, sessionMessages: id => sessions.store.history(id, Infinity).messages,
     sessionHarness: id => sessions.store.sessions.get(id)?.harness, stepTimeoutMs: () => Number(live().getStepTimeout()) / 1e6,
+    quota: run => quotaWaitOf(quotaOf(run)),
+    openerName: opener => services.sessionNamed(opener)?.name,
     changed(run) {
       if (!runOpen(run)) void mailbox.expireTicket(RunsScope, run.wi).catch(error => log(errorText(error)));
       services.recheckTicket(hub, run.wi);
@@ -77,7 +88,7 @@ export function assembleRuns(services: StationServices, tokens: TokenRegistry, c
       } },
   });
   const { guard, rows } = runs;
-  return { ...runs, tools: runs.life, projects: { rowFor: (_: string, wi: string) => rows.get(wi) },
+  return { ...runs, quotaOf, tools: runs.life, projects: { rowFor: (_: string, wi: string) => rows.get(wi) },
     memberMailbox: memberMailboxPort({ ofSession: id => guard.placeOfSession(id), ofFixed: id => guard.placeOfFixed(id),
       butlerSession: wi => rows.get(wi)?.view().sessionId, logicalButler: () => butlerAddress(RunsScope) }),
     turnLimits: () => ({ silenceWindowMs, toolWindowMs, modelErrorGraceMs, stepTimeoutMs: 0, stallWindowMs: Number(live().getStallWindow()) / 1e6 || undefined }),

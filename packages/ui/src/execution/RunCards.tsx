@@ -5,14 +5,8 @@ import type { WorkLabels } from './ButlerAsk.tsx';
 import type { WaitingLine } from './cards.ts';
 
 const isTask = (row: CardRow) => row.wi === undefined;
-const builtinWorkflowNames: Record<string, string> = {
-  develop: '开发',
-  integrate: '集成',
-  release: '发布',
-  epic: 'Epic',
-};
-export const workflowDisplayName = (workflow?: string) => workflow ? builtinWorkflowNames[workflow] ?? workflow : undefined;
-export const cardWorkflow = (row: CardRow) => row.workflow ?? (isRunID(row.wi) && row.slug?.includes(' · ') ? row.slug.split(' · ')[0] : undefined);
+export const workflowDisplayName = (workflow?: string) => !workflow ? undefined : workflow === 'develop' ? '开发' : workflow;
+export const cardWorkflow = (row: CardRow) => row.workflow;
 export const cardWorkflowName = (row: CardRow) => workflowDisplayName(cardWorkflow(row));
 export const hubName = (name: string, hub?: string) => hub ? `${name} · ${hub}` : name;
 export const cardRef = (row: CardRow & { hub?: string }) => hubName(isTask(row) ? row.taskId ?? row.key : row.slug ?? row.wi!, row.hub);
@@ -52,12 +46,10 @@ function cardBody(row: CardRow, labels: WorkLabels, askReason?: string): CardBod
 function cardSub(row: CardRow & { hub?: string }, starter?: StarterLookup): string {
   const title = cardTitle(row);
   if (isTask(row)) return title;
-  if (isRunID(row.wi)) {
-    const who = row.openerName ?? (row.opener ? starter?.(row.opener)?.title : undefined);
-    if (who && title && who !== title) return `${who} · ${title}`;
-    return who || title || row.wi!;
-  }
-  return [cardRef(row), title].filter(Boolean).join(' ');
+  const who = row.openerName ?? (row.opener ? starter?.(row.opener)?.title : undefined);
+  const about = isRunID(row.wi) ? title : [cardRef(row), title].filter(Boolean).join(' ');
+  if (who && about && who !== about) return `${who} · ${about}`;
+  return who || about || row.wi!;
 }
 
 export function moveInRow(event: ReactKeyboardEvent<HTMLElement>) {

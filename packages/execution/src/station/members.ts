@@ -59,6 +59,29 @@ export function directoryButler({ cell, project, generation, wi, sessionId, stat
   return { cell, project, generation, wi, ...(sessionId && { session: sessionId }), state, ...(harness && { harness }), ...(model && { model }), ...(cwd && { workspace: cwd }) };
 }
 
+export type QuotaSessions = { quotaUntil(id: string): number | undefined; heldMs(id: string): number };
+
+export function runQuota(input: {
+  run: Pick<Run, 'wi' | 'step' | 'session'>;
+  woken: Members['woken'];
+  butlerSession: string | undefined;
+  heldMs: number;
+  sessions: QuotaSessions;
+}): NonNullable<RunMembers['quota']> {
+  const { run, woken, butlerSession, heldMs, sessions } = input;
+  const liveWoken = Object.entries(woken).flatMap(([step, { live, session }]) => live ? [{ step, session }] : []);
+  const rows = [{ step: run.step, session: run.session }, ...liveWoken, { step: 'butler', session: butlerSession }];
+  return Object.fromEntries(rows.flatMap(({ step, session = '' }) => {
+    const until = sessions.quotaUntil(session);
+    const held = session === run.session ? heldMs : sessions.heldMs(session);
+    return until || held ? [[step, { ...(until && { until: new Date(until).toISOString() }), heldMs: held }]] : [];
+  }));
+}
+
+export function quotaWaitOf(quota: NonNullable<RunMembers['quota']>): QuotaWait | undefined {
+  return Object.entries(quota).flatMap(([step, { until }]) => until ? [{ step, until }] : [])[0];
+}
+
 export function ticketMembers({ c, station, guard, projects, workspace }: Link) {
   const { profile: hub } = c;
   const { sessions } = station;
@@ -68,16 +91,14 @@ export function ticketMembers({ c, station, guard, projects, workspace }: Link) 
     butlerSession: (wi, project) => projects.rowFor(project, wi)?.view().sessionId,
     logicalButler: project => `butler:${hub}/${project}` as LocalAddress,
   });
-  function quotaOf(run: Run): NonNullable<RunMembers['quota']> {
-    const woken = Object.entries(guard.members(run.wi).woken).flatMap(([step, { live, session }]) => live ? [{ step, session }] : []);
-    const butler = { step: 'butler', session: projects.rowFor(run.lane.project, run.wi)?.view().sessionId };
-    return Object.fromEntries([{ step: run.step, session: run.session }, ...woken, butler].flatMap(({ step, session = '' }) => {
-      const until = sessions.quotaUntil(session), heldMs = session === run.session ? guard.heldMs(run.wi) : sessions.heldMs(session);
-      return until || heldMs ? [[step, { ...(until && { until: new Date(until).toISOString() }), heldMs }]] : [];
-    }));
-  }
-  const quotaWait = (run: Run): QuotaWait | undefined =>
-    Object.entries(quotaOf(run)).flatMap(([step, { until }]) => until ? [{ step, until }] : [])[0];
+  const quotaOf = (run: Run) => runQuota({
+    run,
+    woken: guard.members(run.wi).woken,
+    butlerSession: projects.rowFor(run.lane.project, run.wi)?.view().sessionId,
+    heldMs: guard.heldMs(run.wi),
+    sessions,
+  });
+  const quotaWait = (run: Run) => quotaWaitOf(quotaOf(run));
   function directory(): DirectoryContribution {
     const plan = c.plan();
     const mappings = plan.workspaces().map(workspacePath => {

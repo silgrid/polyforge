@@ -16,6 +16,7 @@ const items = [
   ticket(714, '登录页修复', { status: 'ready', displayStatus: 'ready', bundle_name: 'develop' }),
   ticket(715, '帮助页的链接', { status: 'draft', displayStatus: 'draft' }),
   ticket(716, '修复缓存失效', { status: 'running', displayStatus: 'running', bundle_name: 'develop', currentStep: 'build' }),
+  ticket(717, '临时排查日志', { status: 'running', displayStatus: 'running', bundle_name: 'develop', currentStep: 'session' }),
 ];
 const notes = [{ id: 'win_1', kind: 'notice', title: '顺手改了标点', body: '', state: 'open', step: 'session', round: 0, notedAt: '2026-12-26T10:00:00Z' },
   { id: 'win_2', kind: 'notice', title: '构建记的一条', body: '', state: 'open', step: 'build', round: 2, notedAt: '2026-12-26T10:01:00Z' }];
@@ -85,8 +86,19 @@ async function walk(page: Page, size: string, phone: boolean) {
   await expect(field(page, '工作流')).toHaveText('会话直接做');
   await expect(field(page, '当前步骤')).toHaveText('会话在做');
   await expect(starts(page)).toHaveCount(0);
+  await expect(detail(page).getByRole('button', { name: '打开运行工单' })).toHaveCount(0);
+  await expect(detail(page).getByRole('button', { name: '在跑的工作流' })).toHaveCount(0);
   await expect(detail(page).locator('.work-run-note-meta')).toHaveText([/^会话记的 · /, /^步骤 build · 第 2 轮 · /]);
   await shot(page, `${size}-详情-会话在做`);
+  await back();
+  await row(page, 717).click();
+  await expect(field(page, '当前步骤')).toHaveText('会话在做');
+  await expect(detail(page).getByRole('button', { name: '打开运行工单' })).toHaveCount(0);
+  await expect(detail(page).getByRole('button', { name: '在跑的工作流' })).toHaveCount(0);
+  await back();
+  await row(page, 716).click();
+  await expect(detail(page).getByRole('button', { name: '打开运行工单' })).toBeVisible();
+  await expect(detail(page).getByRole('button', { name: '在跑的工作流' })).toBeVisible();
   await back();
   await row(page, 713).click();
   await expect(detail(page).locator('.work-prep-decision')).toContainText(reason);

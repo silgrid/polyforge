@@ -1,4 +1,4 @@
-import { terminalWorkItemStatuses, workflowLabel, workItemDisplayStatuses } from '@polyforge/contract';
+import { sessionLane, terminalWorkItemStatuses, workedBySession, workflowLabel, workItemDisplayStatuses } from '@polyforge/contract';
 import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { createPortal } from 'react-dom';
@@ -178,7 +178,8 @@ function ItemDetail({ section, row, given, workspace, onList, onRead, onOpenRunn
   const task = section === 'tasks';
   const watchable = !task && validWorkItem(item.id);
   const status = rowStatus(item, task);
-  const canOpen = onOpenRunning && watchable && activeStatus(item.status);
+  const heldBySession = workedBySession(item.bundle) || item.currentStep === sessionLane;
+  const canOpen = onOpenRunning && watchable && activeStatus(item.status) && !heldBySession;
   const steps = watchable && runView;
   const report = task ? item.content || item.summary || row.summary : undefined;
   const updatedAt = item.updatedAt ?? row.updatedAt;

@@ -18,7 +18,7 @@ import type { workflowRuns } from '@polyforge/workflow/host';
 import { bindEventSources } from './events.ts';
 
 export type AutomationRunMeta = { automationId?: string; trial: boolean };
-export type RunsCell = MailCell & Omit<ReturnType<typeof workflowRuns>, keyof MailCell>;
+export type RunsCell = MailCell & Pick<Connected, 'quotaOf'> & Omit<ReturnType<typeof workflowRuns>, keyof MailCell>;
 
 function createStationEvents(state: string, bus: ReturnType<typeof createBus>, log: (line: string) => void) {
   let resolver: ((runId: string) => AutomationRunMeta | undefined) | undefined;

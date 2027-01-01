@@ -76,7 +76,7 @@ export function laneClaims(options: LaneClaimOptions) {
     const missingLane = () => new PfError(ERROR_CODES.ErrDaemonWorkspaceYaml,
       `WFC-123 the work item's lane ${name} is not in this daemon's lane set; nothing is claimed — ` +
       (requested ? 'restore the pinned lane' : 're-bind the queued work item to a lane it has (pf file edit <wi> --bundle <lane>)'));
-    const { header, pin, versionLabel } = await kept(item.id, requested) ?? await lanes.read(name, requested).catch((err: NodeJS.ErrnoException) => {
+    const readLane = () => lanes.read(name, requested).catch((err: NodeJS.ErrnoException) => {
       if (requested?.source === 'registry') throw err;
       if (err instanceof LaneError && err.code === 'lane-not-found') {
         if (requested) {
@@ -90,6 +90,7 @@ export function laneClaims(options: LaneClaimOptions) {
       if (basename(dir) !== name || lstatSync(dir, { throwIfNoEntry: false })) throw err;
       throw missingLane();
     });
+    const { header, pin, versionLabel } = await kept(item.id, requested) ?? await readLane();
     if (!adopted && header.acceptance !== 'none') {
       const facts = options.contentFactsOf(item.content ?? '');
       const issue = !facts.acceptance ? 'missing acceptance' : !facts.analysis ? 'missing analysis' : '';

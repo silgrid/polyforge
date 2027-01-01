@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { RefObject } from 'react';
-import { errorText, isRunID, runRow, type CardRow } from '@polyforge/contract';
+import { errorText, frozenWorkflowVersion, isRunID, runRow, type CardRow, type FrozenWorkflowLane } from '@polyforge/contract';
 import { dateMinute, formatDuration, type OpenWorkItem } from '@polyforge/ui/kit/browser';
 import { Icon, RailMenu } from '@polyforge/ui/kit/components';
 import { SafeSessionMarkdown } from '@polyforge/ui/kit/components';
@@ -115,13 +115,8 @@ export function TicketConversation({ row: card, asks, onAnswered, onBack, onOpen
   const words = useTicketWords(snapshot, title, labels);
   const starter = row.opener ? ticketButler?.starter?.(row.opener) : undefined;
   const starterName = starter?.title ?? about?.openerName ?? row.openerName;
-  const frozenLane = snapshot?.run.lane as { lane_version?: unknown; lane_pin?: { source?: string; version?: number; hash?: string } } | undefined;
   const rawVersion = row.workflowVersion ?? about?.workflowVersion
-    ?? (typeof frozenLane?.lane_version === 'string' && frozenLane.lane_version
-      ? frozenLane.lane_version
-      : frozenLane?.lane_pin?.source === 'registry'
-        ? String(frozenLane.lane_pin.version)
-        : frozenLane?.lane_pin?.hash ? `sha256:${frozenLane.lane_pin.hash.replace(/^sha256:/, '').slice(0, 12)}` : undefined);
+    ?? frozenWorkflowVersion(snapshot?.run.lane as FrozenWorkflowLane | undefined);
   const wfName = workflowDisplayName(snapshot?.header.lane) ?? cardWorkflowName(row) ?? ref;
   const wfVersion = rawVersion ? versionText(rawVersion) : undefined;
   const result = over && about && <section className="run-result" data-state={about.state}>
