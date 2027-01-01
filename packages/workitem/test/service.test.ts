@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { missingWorkflowReason } from '@polyforge/contract';
 import { PfError } from '@polyforge/kernel';
 import { createWorkItemsService, workRow, type WorkSource } from '../src/work-items.ts';
 import { createDashboardService, type DashboardSource } from '../src/dashboard.ts';
@@ -101,4 +102,74 @@ test('dashboard validates its machine and identifiers before any registry read',
     await assert.rejects(async () => dashboard(user, { part: 'live', query: query(`profile=home&${q}`), verify }, signal), { code: 'HTTP-400' });
   }
   await assert.rejects(async () => dashboard(user, { part: 'item', query: query('profile=home&wi=bad!'), verify }, signal), { code: 'HTTP-400' });
+});
+
+test('detail and queue cards mark unclaimed tickets whose workflow is missing, while broken local lanes, read failures, and re-claims stay startable', async () => {
+  const readyRemoved = { ...row, id: 'wi_old', slug: 'one#9', status: 'ready', bundle_name: 'epic', created_at: '2026-01-01T00:00:00Z' };
+  const readyQueuedRemoved = { ...row, id: 'wi_qold', slug: 'one#12', status: 'ready', bundle_name: 'integrate', created_at: '2026-01-01T00:00:00Z' };
+  const readyPinned = {
+    ...row, id: 'wi_pin', slug: 'one#13', status: 'ready', bundle_name: 'epic',
+    lane_pin: { source: 'factory', name: 'epic', version: 1, hash: 'a'.repeat(64) }, created_at: '2026-01-01T00:00:00Z',
+  };
+  const readyReturned = { ...row, id: 'wi_returned', slug: 'one#14', status: 'ready', bundle_name: 'epic', created_at: '2026-01-01T00:00:00Z' };
+  const readyClaimed = { ...row, id: 'wi_claimed', slug: 'one#16', status: 'ready', bundle_name: 'epic', created_at: '2026-01-01T00:00:00Z' };
+  const readyBroken = { ...row, id: 'wi_broken', slug: 'one#15', status: 'ready', bundle_name: 'broken', created_at: '2026-01-01T00:00:00Z' };
+  const readyOk = { ...row, id: 'wi_dev', slug: 'one#10', status: 'ready', bundle_name: 'develop', created_at: '2026-01-01T00:00:00Z' };
+  const readySession = { ...row, id: 'wi_ses', slug: 'one#11', status: 'ready', bundle_name: 'session', created_at: '2026-01-01T00:00:00Z' };
+  const all = [readyRemoved, readyQueuedRemoved, readyPinned, readyReturned, readyClaimed, readyBroken, readyOk, readySession];
+  const read = work({
+    listLanes: async () => [
+      { name: 'develop', source: 'factory' },
+      { name: 'broken', source: 'workspace' },
+      { name: 'epic', source: 'registry' },
+    ],
+    localCards: () => ({
+      runs: [{ wi: 'wi_returned', project: 'one', status: 'needs_owner', awaiting: 'owner', returnedToDraft: true, claimed: false, ownerPaused: false }],
+      manual: [], questions: [],
+      submitted: [
+        { wi: 'wi_qold', project: 'one', slug: 'one#12', waiting: true },
+        { wi: 'wi_claimed', project: 'one', slug: 'one#16', waiting: true, claimed: true },
+      ],
+    }),
+    show: async (_, ref) => all.find(item => item.id === ref),
+    notes: async () => ({ notes: [] }),
+    queue: async (_, input) => ({ items: input.status === 'ready' ? all : [], next_cursor: '' }),
+    status: async () => ({ queue: {}, jobs: [] }),
+    tasks: async () => ({ tasks: [] }),
+  });
+  const detail = async (id: string) =>
+    (await read(user, { kind: 'work-items', id, query: query('profile=home'), verify }, signal) as { item: { displayStatus?: string; displayReason?: string } }).item;
+  assert.equal((await detail('wi_old')).displayReason, missingWorkflowReason);
+  assert.deepEqual(
+    [(await detail('wi_qold')).displayStatus, (await detail('wi_qold')).displayReason],
+    ['ready', missingWorkflowReason],
+  );
+  assert.notEqual((await detail('wi_pin')).displayReason, missingWorkflowReason);
+  assert.notEqual((await detail('wi_returned')).displayReason, missingWorkflowReason);
+  assert.equal((await detail('wi_claimed')).displayStatus, 'queued');
+  assert.notEqual((await detail('wi_broken')).displayReason, missingWorkflowReason);
+  assert.notEqual((await detail('wi_dev')).displayReason, missingWorkflowReason);
+  assert.equal((await detail('wi_ses')).displayReason, '在会话里直接做，说一声就开始');
+  const cards = (await read(user, { kind: 'cards', query: query('project=one'), verify }, signal) as {
+    cards: { wi?: string; status?: string; reason?: string; retry?: string }[];
+  }).cards;
+  const byId = (id: string) => cards.find(card => card.wi === id);
+  assert.equal(byId('wi_old')?.reason, missingWorkflowReason);
+  assert.deepEqual([byId('wi_qold')?.status, byId('wi_qold')?.reason, byId('wi_qold')?.retry], ['ready', missingWorkflowReason, undefined]);
+  assert.notEqual(byId('wi_returned')?.reason, missingWorkflowReason);
+  assert.equal(byId('wi_claimed')?.status, 'queued');
+  assert.notEqual(byId('wi_broken')?.reason, missingWorkflowReason);
+
+  const failingRead = work({
+    listLanes: async () => { throw new Error('boom'); },
+    show: async () => readyRemoved,
+    notes: async () => ({ notes: [] }),
+    queue: async (_, input) => ({ items: input.status === 'ready' ? [readyRemoved] : [], next_cursor: '' }),
+    status: async () => ({ queue: {}, jobs: [] }),
+    tasks: async () => ({ tasks: [] }),
+  });
+  const unknownDetail = (await failingRead(user, { kind: 'work-items', id: 'wi_old', query: query('profile=home'), verify }, signal) as {
+    item: { displayReason?: string };
+  }).item;
+  assert.notEqual(unknownDetail.displayReason, missingWorkflowReason);
 });

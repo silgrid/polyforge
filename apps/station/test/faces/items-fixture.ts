@@ -5,12 +5,13 @@ import { items } from '../../src/faces/items.ts';
 import { selectPage, pageKey, pageFailure } from '../../src/faces/http.ts';
 import { json } from '../../src/http.ts';
 import type { Pf } from '@polyforge/contract/host';
-import type { LocalCardFacts } from '@polyforge/contract';
+import type { LaneEntry, LocalCardFacts } from '@polyforge/contract';
 import { serveRoute } from '../data-routes.ts';
 
 export function serveItems(t: TestContext, pf: Pf, cwd: string, scope: WorkspaceScope,
   { builtin, ...options }: { builtin?: () => Promise<DefaultHub>; now?: () => number; listTimeoutMs?: number; jobsShareMs?: number;
     localCards?: (profile: string) => Promise<LocalCardFacts> | LocalCardFacts;
+    listLanes?: () => Promise<readonly Pick<LaneEntry, 'name' | 'source'>[]>;
     machinesRevision?: (profile: string) => number;
     retryClaimed?: (profile: string, wi: string) => unknown; closed?: (profile: string, project: string, wi: string) => unknown } = {}) {
   const bindings = items(pf, cwd, scope, builtin, options);

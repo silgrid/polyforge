@@ -87,8 +87,7 @@ you can switch back to official at any time), or duplicated under a new name,
 and only `lane-authoring` / the 工作流 page writes the custom lane. Validate after
 editing; review decisions and evidence requirements separately with the user.
 New, duplicated or renamed custom lanes cannot take a built-in's name; editing a
-built-in keeps its name, cannot be deleted, and must preserve `acceptance: none`
-if the built-in declares it. An existing custom lane with a built-in's name acts
+built-in keeps its name and cannot be deleted. An existing custom lane with a built-in's name acts
 as its local version, and a host upgrade notices when the official version
 changed without overwriting local edits.
 Saving and validating refuse a key the header or a step does not have, and a

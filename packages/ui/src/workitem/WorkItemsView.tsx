@@ -1,4 +1,5 @@
 import { terminalWorkItemStatuses, workflowLabel, workItemDisplayStatuses } from '@polyforge/contract';
+import { itemChatDraft, plainType, types, workType } from './work-item-meta.ts';
 import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { createPortal } from 'react-dom';
@@ -55,14 +56,6 @@ const statusChoices: readonly { value: string; label: string }[] = workItemDispl
 const statusLabels = statusChoices.map(choice => choice.label);
 const activeLabels = workItemDisplayStatuses.filter(s => !terminalWorkItemStatuses.includes(s.value)).map(s => s.label);
 const statusPresets = [{ label: '全部', values: statusLabels }, { label: '进行中', values: activeLabels }];
-const laneTypes = new Map([['develop', '普通'], ['integrate', '集成'], ['release', '发布']]);
-const plainType = '普通';
-const types = [plainType, 'Epic', '集成', '发布', '登记'];
-function workType(row: WorkRow): string {
-  if (row.childCount || row.bundle === 'epic') return 'Epic';
-  if (!row.bundle) return '登记';
-  return laneTypes.get(row.bundle) ?? workflowLabel(row.bundle)!;
-}
 const activeStatus = (value: string) => runningStatuses.includes(value);
 const allSelected = (labels: readonly string[]) => statusLabels.every(label => labels.includes(label));
 function hostView(labels: readonly string[]): string {
@@ -167,8 +160,7 @@ function ItemDetail({ section, row, given, workspace, onList, onRead, onOpenRunn
   useTopic(section === 'tasks' ? undefined : topics.wi(row.profile, row.project), retry, [], false);
   const item = read?.value ?? row;
   useEffect(() => { if (read?.value) onRead(read.value); }, [read?.value]);
-  const session = useSessionOpening(onFileInSession, '在会话里聊',
-    `请按 ticket-talk 技能和我聊工单 ${item.slug ?? item.id}（AIHub ${item.profile}）：${item.goal}\n先读正文、评论和方案审查，再和我把它聊清楚。\n\n我想说的：`);
+  const session = useSessionOpening(onFileInSession, '在会话里聊', itemChatDraft(item, row.childCount));
   const chat = onFileInSession && <>
     <Button size="small" className="work-prep-chat" disabled={session.reading} onClick={() => void session.start(item.profile, item.project)}>
       {session.reading ? '正在查找工作空间…' : '在会话里聊'}</Button>
