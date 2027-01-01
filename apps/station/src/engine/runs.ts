@@ -56,9 +56,13 @@ export function assembleRuns(services: StationServices, tokens: TokenRegistry, c
         bind: id => tokens.bindSession(token, id), revoke: () => tokens.revoke(token) };
     },
     tell: ({ id, from, to, wi, text }) => mailbox.tell(`session:${to}`, { id, from: `session:${from}`, text, workItem: wi }),
-    steps: { ...sessionStepParts(run => String(run.lane.workspace)), candidate: (run, step, explicit) => stepCandidate({ candidate: namedCandidate }, run, step, explicit),
+    steps: {
+      ...sessionStepParts(run => String(run.lane.workspace)),
+      place: ticketOnly.place,
+      candidate: (run, step, explicit) => stepCandidate({ candidate: namedCandidate }, run, step, explicit),
       program: async ({ wi, lane }) => ({ workspace: String(lane.workspace), env: await programOf(programs, wi, runDir(root, wi)) }),
-      background: async ({ wi }) => [runAddressBook(runs.guard, root, wi, '启动智能体'), await stepHeader('run-step.md')] },
+      background: async ({ wi }) => [runAddressBook(runs.guard, root, wi, '启动智能体'), await stepHeader('run-step.md')],
+    },
     projects: { freeze: (name, key) => freezeSettings(boundSettings(name, key), name, live().getDefaultModels()),
       agent: (name, key) => boundSettings(name, key).workflows?.[name]?.agent },
     executor: { handbook: runHandbook, threshold: () => services.threshold(), addressBook: wi => runAddressBook(runs.guard, root, wi, '启动智能体'),

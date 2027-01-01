@@ -1,6 +1,6 @@
 package test
 
-// carries: workflows/*, tools/audit-deps, packages/execution/src/tools/plan.ts, packages/host/src/verbs/doctor/capsulegc.ts, packages/host/src/verbs/doctor/rebuildables.ts, packages/workspace/src/layout/workspace.ts, skills/polyforge/SKILL.md, skills/project-onboarding/SKILL.md, docs/reference/commands.md
+// carries: workflows/*, tools/audit-deps, packages/execution/src/tools/plan.ts, packages/host/src/verbs/doctor/capsulegc.ts, packages/host/src/verbs/doctor/rebuildables.ts, packages/workspace/src/layout/workspace.ts, skills/polyforge/SKILL.md, skills/polyforge/verbs/onboard.md, docs/reference/commands.md
 
 import (
 	"io/fs"
@@ -15,7 +15,7 @@ var projectNeutral = []struct {
 	paths  []string
 	banned string
 }{
-	{[]string{"workflows", "skills/project-onboarding"}, `(?i)silgrid|osp-ws|/root/|pi-web|webui|backward[- ]compatibility|compat shim|daemon or aihub|daemon/aihub`},
+	{[]string{"workflows", "skills/polyforge/verbs/onboard.md"}, `(?i)silgrid|osp-ws|/root/|pi-web|webui|backward[- ]compatibility|compat shim|daemon or aihub|daemon/aihub`},
 	{[]string{"tools/audit-deps", "packages/execution/src/tools/plan.ts"}, `pi-web|webui`},
 	{[]string{"packages/host/src/verbs/doctor/capsulegc.ts", "packages/host/src/verbs/doctor/rebuildables.ts"}, `pi-web|webui|\.next|node_modules`},
 	{[]string{"workflows/epic"}, `polyforge([^#]|#[^0-9]|$)`},
