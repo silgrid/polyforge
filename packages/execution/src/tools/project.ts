@@ -5,15 +5,17 @@ import { handoffs } from '@polyforge/workflow/host';
 import { project as replayRun, scriptEnd, startsStep } from '../guard/index.ts';
 import { fileEncodeCheck, EncodeCheckAt } from '../step/stepfollowup.ts';
 import { wrapsUp } from '../station/completion.ts';
-import { BatchAttr, LandingRecordAttr, KnownRedAttr, latestBatch, knownRedVerdict, type GateWorkItem } from '@polyforge/contract/host';
+import { LandingRecordAttr } from '@polyforge/contract/host';
 import { running } from './done.ts';
 import { git } from './git.ts';
 import { frozenLane } from './snapshot.ts';
 import { text } from './scope.ts';
 import type { Repo, ToolInputs, ToolOptions } from './index.ts';
 
+const KnownRedAttr = 'known_red';
+type ProjectItem = { id: string; slug?: string; attrs?: Record<string, unknown> | null };
 type Project = {
-  items: GateWorkItem[]; branch: string; repos: Repo[]; records?: Record<string, string[]>;
+  items: ProjectItem[]; branch: string; repos: Repo[]; records?: Record<string, string[]>;
 };
 export type ProjectServices = {
   project?(project: string): Promise<Project>;
@@ -107,13 +109,6 @@ export function projectTools(options: ToolOptions) {
     await options.attrs(ticket.id, { [KnownRedAttr]: next }, { [KnownRedAttr]: old ?? null });
     return [{ wi: ticket.id, ...next }];
   }
-  async function releaseObject({ project }: ToolInputs['/run/release-object']) {
-    const { items, branch } = await read(project);
-    const batch = latestBatch(items, branch);
-    const latest = items.find(it => it.id === batch.batch)?.attrs?.[BatchAttr] as Record<string, unknown> | undefined;
-    const reds = knownRedVerdict(items, branch, Date.now());
-    return { ...batch, branch, new_red: latest?.new_red, reds, ok: batch.ok && reds.ok };
-  }
   async function register(wi: string, unwritten = '') {
     const run = options.guard.get(wi);
     if (running(options.guard, wi).length) throw new Error('Cannot wrap while a step or tool is running');
@@ -182,6 +177,6 @@ export function projectTools(options: ToolOptions) {
     await options.attrs(wi, { ...patch, wrap_report: result });
     return result;
   }
-  return { register, paths: { '/run/landings': landings, '/run/known-red': knownRed, '/run/release-object': releaseObject,
+  return { register, paths: { '/run/landings': landings, '/run/known-red': knownRed,
     '/run/wrap': ({ wi }: ToolInputs['/run/wrap']) => register(wi) } };
 }

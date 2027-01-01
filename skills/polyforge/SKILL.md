@@ -110,7 +110,7 @@ EXTENDED_GLOB and starts a comment after whitespace.
 | wrap it up / we're done / mark it done / close this ticket / mark it failed / 收尾 / 完事了 / 判完成 / 关掉这张票 / 标记完成 / 判失败 | `verbs/wrap.md` (a running work item, one parked on another host whose work is done, or a ticket with no bundle — design, decision, tracking; "don't want it" stays `cancel`) | daemon; AIHub for a ticket with no bundle or parked on another host |
 | all unclaimed follow-ups / any follow-ups left / claim or dismiss a follow-up / 全部未认领 follow-up / 有没有遗留 / 处理这条 / 不修这个 | `verbs/followup.md` (the follow-up ledger, an AIHub table: ingest / present / claim / dismiss, `pf file followup`; never auto-file) | AIHub + session |
 | ship it / deliver / push the branch / open the PR / merge it / 推上去 / 交付 | `verbs/ship.md` (delivery note: no verb; point at the workflow's `publish` and `merge` steps and `pf watch`) | — |
-| cut a release / publish a version / deploy it / 发版 / 发布新版本 / 部署上线 / 确认发版 | `verbs/file.md` (`file release`: the milestone's version ticket, its gate, a maintainer's confirmation) | AIHub |
+| cut a release / publish a version / deploy it / 发版 / 发布新版本 / 部署上线 | If the project has its own release workflow, file a ticket on it (`verbs/file.md`); otherwise ask the user how to release and never run a release script directly | — |
 | host activity / 看主机运行情况 | `verbs/watch.md` (`pf watch --host`) | daemon |
 | send an automation event / emit an event on a topic / 发一条事件 / 发送自动化事件 | `verbs/event.md` (`pf event send`) | daemon |
 | run the whole test gate by hand / who holds the machine for tests / 手动跑全套门禁 / 谁占着机器跑测试 | `verbs/ops.md` (`pf ops exclusive -- <command>`, `pf ops status`) | daemon |
@@ -168,19 +168,12 @@ applies to WIs with no active execution — draft, needs_owner, ready, paused or
 verb: delivery is the workflow's own final `publish` and `merge` steps (`verbs/ship.md`) — never route it to
 `submit` (which starts execution), and never resolve the publish step's owner-review park yourself: it is human-only, as are a develop build's parks (after the plan: the owner resumes it in free text that the build reads). For a human merge (`workflows.<lane>.step.merge.by = "human"`), point the reviewer at the PR and verified head. Never merge it in the session: the person chooses Create a merge commit and the tool checks the landing.
 
-"Change / upgrade / fix" of a project repo's code is an execution intent (`verbs/execute-intent.md`): file the execution ticket — pass `--bundle <lane>`, or omit it and a passed plan review binds the project's default workflow (`develop` when unset); a ticket without a workflow does not run until then — and submit it; a pure design, decision or tracking ticket is never submitted; never hand-execute the work in the session, unless the owner says no workflow (rule 7). "Run it / submit it" of an existing work item stays `submit`; "release / deploy a version" stays the release route (`file release`).
+"Change / upgrade / fix" of a project repo's code is an execution intent (`verbs/execute-intent.md`): file the execution ticket — pass `--bundle <lane>`, or omit it and a passed plan review binds the project's default workflow (`develop` when unset); a ticket without a workflow does not run until then — and submit it; a pure design, decision or tracking ticket is never submitted; never hand-execute the work in the session, unless the owner says no workflow (rule 7). "Run it / submit it" of an existing work item stays `submit`.
 
-"Release / deploy / 发版 / 部署" is neither the `publish` step nor a delivery lane: it routes to
-`file release` (verbs/file.md). A release is its milestone's version ticket: file it by hand with
-`file release new --project P --milestone M`, judge its gate with `file release check <id>`,
-and a project maintainer's `file release confirm <id>` is what binds it to the project-agnostic
-release bundle (release, then an independent verify, then deploy) — no `--bundle release` on a
-create or an edit, which AIHub refuses. Confirm only when the owner says so in the session. Put
-any bump keyword the user named (`major`/`minor`/`patch`) verbatim in the version ticket's goal;
-otherwise name none and let the repo's procedure default. Never file a release on a delivery
-bundle (`develop` and `epic` have no release step; `integrate` publishes only a dev version, and
-only when the repository has `.polyforge/release-dev.md`), and never run a release or deploy
-procedure from this skill directly.
+"Release / deploy / 发版 / 部署" is neither the `publish` step nor a built-in command: if the
+project has its own release workflow, file an execution ticket on it and run it like any other
+workflow; if it has none, ask the user how they want to release. Never run a release or deploy
+script directly from this skill.
 
 When the user repeatedly walks the same flow, propose turning it into a custom workflow lane (`skills/lane-authoring/SKILL.md`).
 
@@ -189,7 +182,7 @@ When the user repeatedly walks the same flow, propose turning it into a custom w
 Which project a filing goes to is not this skill's to decide: the
 workspace's or the repository's AGENTS.md states the routing rule — read
 it and follow it. The skill itself routes by intent only — execution work,
-release, registration (the sections above); it hardcodes no project.
+registration (the sections above); it hardcodes no project.
 Not sure which projects are bound here: run `pf agent self`, which lists them by
 AIHub. When there are several and the user did not say which, ask.
 

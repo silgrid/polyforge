@@ -114,7 +114,7 @@ test('TestStepHubReadsProxyWritesStayPending: reads proxied and scoped, writes o
   const refused: Array<[string, unknown, number]> = [
     ['hub.attrs', { target: 'key:K9', name: 'integration', value: { state: 'merged' } }, 400],
     ['hub.attrs', { target: 'wi_own', name: 'integration', value: { fix_tickets: ['key:K9'] } }, 400],
-    ['hub.attrs', { target: 'wi_own', name: 'integration_batch', value: 1 }, 403],
+    ['hub.attrs', { target: 'wi_own', name: 'other_key', value: 1 }, 403],
     ['hub.attrs', { target: 'wi_own', name: 'integration', value: 1, if: { 'Integration.State': 'landed' } }, 400],
     ['hub.move', { target: 'wi_own' }, 400],
     ['hub.file', { lane: 'develop', goal: 'no key', content }, 400],

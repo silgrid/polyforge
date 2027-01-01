@@ -1,6 +1,4 @@
-import { contextWork } from '@polyforge/execution';
-import { checkVersionTicket, milestoneAfterCutoff } from '@polyforge/host';
-const workCalls = contextWork({ versionCheck: checkVersionTicket, cutoff: milestoneAfterCutoff });
+import { stationCarrier as workCalls } from '@polyforge/execution';
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -317,4 +315,31 @@ test('attrsFromFlags: dotted paths nest and merge, a "__proto__" segment stays a
   const attrs = attrsFromFlags([{ key: 'split.origin', value: '"X"' }, { key: 'split.n', value: '2' }, { key: '__proto__.x', value: 'true' }, { key: 'plain', value: 'not json' }]);
   assert.equal(marshal(go.map(go.any), attrs), '{"split":{"origin":"X","n":2},"__proto__":{"x":true},"plain":"not json"}');
   assert.equal(Object.getPrototypeOf(attrs), Object.prototype);
+});
+
+test('file create and edit keep --milestone verbatim without querying or redirecting past any cutoff', { timeout: 20_000 }, async () => {
+  const sc = await scratch();
+  const created = JSON.stringify({ id: 'wi_m1', slug: 'polyforge#10', project: 'polyforge', goal: 'kept', status: 'draft', priority: 'normal', milestone: 'v2', created_at: '2026-10-01T00:00:00Z', updated_at: '2026-10-01T00:00:00Z' });
+  const st = await fakeStation({
+    'GET /profiles': noIndex,
+    'POST /aihub/api/v1/work-items': { status: 200, body: created },
+    'PATCH /aihub/api/v1/work-items/wi_m1': { status: 200, body: created },
+  });
+  try {
+    const env = { ...sc.env, PF_DAEMON_SOCKET: st.socket };
+    const r1 = await runPf(['--json', 'file', 'create', '--project', 'polyforge', '--goal', 'kept', '--milestone', 'v2'], env);
+    assert.equal(r1.code, 0, r1.stderr);
+    assert.equal(r1.stderr, '');
+    const post = st.seen.find((s) => s.method === 'POST' && s.path === '/aihub/api/v1/work-items');
+    assert.equal(JSON.parse(post!.body).milestone, 'v2');
+    const r2 = await runPf(['--json', 'file', 'edit', 'wi_m1', '--milestone', 'v2'], env);
+    assert.equal(r2.code, 0, r2.stderr);
+    assert.equal(r2.stderr, '');
+    const patch = st.seen.find((s) => s.method === 'PATCH' && s.path === '/aihub/api/v1/work-items/wi_m1');
+    assert.equal(JSON.parse(patch!.body).milestone, 'v2');
+    assert.equal(st.seen.some((s) => s.method === 'GET' && s.path.includes('/work-items')), false);
+  } finally {
+    await st.close();
+    sc.cleanup();
+  }
 });

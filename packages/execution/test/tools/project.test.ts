@@ -2,30 +2,23 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { commit, git, save, world } from './world.ts';
-import type { GateWorkItem } from '@polyforge/contract/host';
 
 const header: import('@polyforge/contract').LaneHeader = { format: 1, summary: 'Project', lane: 'project', steps: [{ id: 'finish', run: 'session', brief: 'step.md' }] };
-test('project operations distinguish active reds, settlement and the latest finished batch', async t => {
-  const items: GateWorkItem[] = [{ id: 'batch', status: 'done', attrs: { integration_batch: { branch: 'main', main: { r: 'a'.repeat(40) }, result: 'green', closed_at: '2026-01-01T00:00:00Z' } } }, { id: 'fix', status: 'active' }];
+test('project operations distinguish active reds and settlement, keeping legacy waived records active', async t => {
+  const items: { id: string; slug?: string; attrs?: Record<string, unknown> | null }[] = [{ id: 'fix' }];
   const w = world(t, header, { project: async () => ({ items, branch: 'main', repos: [] }),
     async attrs(wi, value) { items.find(i => i.id === wi)!.attrs = value; } });
   const { owner, tools } = w;
   const project = 'p';
-  const latest = () => tools.call(owner, '/run/release-object', { project });
-  assert.equal((await latest()).batch, 'batch');
   const data = { wi: 'fix', source: 'l2', batch: 'batch', tests: [{ repo: 'r', command: 'test', unit: 'x', rerun: 'test' }] };
   await tools.call(owner, '/run/known-red', { project, action: 'open', data });
   assert.equal((await tools.call(owner, '/run/known-red', { project })).length, 1);
   await tools.call(owner, '/run/known-red', { project, action: 'close', data: { ...data, state: 'fixed' } });
   assert.equal((await tools.call(owner, '/run/known-red', { project })).length, 0);
-  items.push({ id: 'legacy', status: 'active', attrs: { known_red: { branch: 'main', state: 'waived', batch: 'batch', source: 'l2', tests: data.tests } } });
+  items.push({ id: 'legacy', attrs: { known_red: { branch: 'main', state: 'waived', batch: 'batch', source: 'l2', tests: data.tests } } });
   assert.deepEqual((await tools.call(owner, '/run/known-red', { project })).map((r: { wi: string }) => r.wi), ['legacy']);
   await tools.call(owner, '/run/known-red', { project, action: 'close', data: { ...data, wi: 'legacy', state: 'not_fixed' } });
   assert.equal((await tools.call(owner, '/run/known-red', { project })).length, 0);
-  items.push({ id: 'new', status: 'done', attrs: { integration_batch: { branch: 'main', result: 'red', new_red: true, closed_at: '2026-02-01T00:00:00Z' } } });
-  const result = await latest();
-  assert.equal(result.ok, false);
-  assert.equal(result.new_red, true);
 });
 
 test('landing attribution prefers records, then qualified references and target configuration', async t => {

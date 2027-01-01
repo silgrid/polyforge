@@ -47,7 +47,6 @@ export type ToolInputs = {
   '/run/wrap': Ticket;
   '/run/known-red': { project: string; action?: 'list' | 'open' | 'close'; data?: Record<string, unknown> };
   '/run/landings': { project: string; from?: string; to?: string };
-  '/run/release-object': { project: string };
   '/step/plan': { tier?: 'fast' | 'light' | 'full'; repo?: string; checkCarries?: boolean };
   '/step/run': CommandInput;
   '/step/handoff': HandoffInput;
