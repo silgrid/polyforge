@@ -411,7 +411,7 @@ with its reason and the rest still shows.
 to the person, or to a session that is gone), those of this host whose session is gone, and those
 written to the liaison itself. The liaison (「联络员」) is a built-in agent of which a host has one
 session, in the host's own directory, public and only looking. Its user writes how it judges and
-talks; the commands and limits it goes by are the host's (`fixed` in `packages/session/src/agents.ts`),
+talks; the commands and limits it goes by are the host's (`fixed` in `packages/session/src/liaison-agent.ts`),
 put behind that. A change is taken by a restart, which is the ordinary handover. After each exchange with an AIHub the
 host reads its pending rounds, if this host is the user's primary one there (it asks before it takes
 that AIHub's mail, so another host's letters wake nobody), and wakes the liaison by a letter for

@@ -11,9 +11,10 @@ import { writeFileAtomic } from '@polyforge/settings';
 import { readHandoverSettings } from '@polyforge/settings/host';
 import { AGENT_DRAFT_RULES } from './adapters/session-rules.ts';
 import {
-  agentAuthoringId, agentFields, agentSaveChoice, editOf, liaisonAgent, officialOf, refuseFixed,
+  agentAuthoringId, agentFields, agentSaveChoice, editOf, officialOf, refuseFixed,
   requireAgentOverwrite, sameText, textOf, type AgentContent, type createAgents,
 } from './agents.ts';
+import { liaisonAgent } from './liaison-agent.ts';
 import { createDraftChats } from './draft-chat.ts';
 import { born, draftNamed, namesIn, parseObject, textIn, unreadable } from './draft-files.ts';
 import { skillAuthoring, skillDraftRoot } from './skill-drafts.ts';
