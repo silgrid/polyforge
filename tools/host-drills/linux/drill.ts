@@ -207,7 +207,7 @@ async function killed() {
   }
   await dataKept('几次中断续跑后');
 }
-const waiting = '等正在同步、合并或发布的票做完…';
+const waiting = '等正在同步、合并或发布的工单做完…';
 const stepStarts = () => b.sh('cat /tmp/drill/pi.jsonl').split('\n').map(l => JSON.parse(l)).filter(x => x.role === 'step' && x.start).map(x => x.start as string);
 async function busy() {
   b.sh('rm -f /tmp/drill/step-go /tmp/drill/chat-go'); const slug = await newTicket(); await until('步骤在跑', () => run(slug).awaiting === 'session');
