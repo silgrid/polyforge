@@ -142,11 +142,42 @@ test('a handoff field counts from the last done handoff, and a redo verdict does
   await w.refused(missing('步骤 judge 最后一次交接是 fail'));
   await w.start('judge'); await w.hand('ok');
   await w.refused(missing('步骤 judge 最后一次交接没写 verdict'));
-  await w.start('judge'); await w.hand('---\nverdict: redo\n---\nagain');
+  await w.start('judge');
+  await assert.rejects(w.hand('---\nverdict: bogus\n---\nno'), /Invalid verdict/);
+  await w.hand('---\nverdict: redo\n---\nagain');
   await w.refused(missing('评审结论是 redo'));
   await w.start('judge'); await w.hand('---\nverdict: merge\n---\nok');
   w.change();
   await w.closed(['- 有 handoff:verdict', wrapped]);
+});
+
+test('step fields on a ticket step override the default review verdict rules, and new rows keep heads beside version and passed', async t => {
+  const customSteps: LaneHeader['steps'] = [
+    { id: 'judge', run: 'session', brief: 'judge.md', metric: 'review', owes: [{ handoff: 'verdict' }], fields: { verdict: { in: ['ship', 'hold'], pass: ['ship'] } } },
+    { id: 'prove', run: 'session', brief: 'prove.md', owes: [{ evidence: 'suite' }] },
+  ];
+  const w = world(t, { format: 1, lane: 'demo', summary: 'example', done: [{ handoff: 'verdict' }, { evidence: 'suite' }], steps: customSteps },
+    { workItem: async () => ({ attrs: { wrap_report: { summary: 'ok' } } }) });
+  await w.start();
+  await w.tools.call(w.owner, '/agent/start', { role: 'step', wi: w.wi, step: 'judge' });
+  await assert.rejects(w.tools.call(w.worker, '/step/handoff', { status: 'done', body: '---\nverdict: merge\n---\nno' }), /Invalid verdict/);
+  const handed = await w.tools.call(w.worker, '/step/handoff', { status: 'done', body: '---\nverdict: hold\n---\nwait' }) as unknown as { version?: string; heads: Record<string, { head: string }> };
+  assert.equal(handed.version, `r=${w.base}`);
+  assert.equal(handed.heads.r.head, w.base);
+  await w.tools.call(w.owner, '/agent/start', { role: 'step', wi: w.wi, step: 'prove' });
+  const lease = await w.tools.call(w.worker, '/step/run', { phase: 'begin', label: 'suite', expect: 'fail', argv: ['false'] }) as { id: string; log: string };
+  save(w.dir, lease.log, 'red');
+  const row = await w.tools.call(w.worker, '/step/run', { phase: 'end', id: lease.id, exit: 1 }) as unknown as { version?: string; passed?: boolean; heads: Record<string, { head: string }> };
+  assert.deepEqual([row.version, row.passed, row.heads.r.head], [`r=${w.base}`, true, w.base]);
+  await w.tools.call(w.worker, '/step/handoff', { status: 'done', body: 'ok' });
+  await assert.rejects(
+    w.tools.call({ kind: 'butler', wi: w.wi }, '/run/decide', { wi: w.wi, action: 'done', why: 'try', expect: w.guard.get(w.wi) }),
+    /verdict 是 hold，不算通过/,
+  );
+  await w.tools.call(w.owner, '/agent/start', { role: 'step', wi: w.wi, step: 'judge' });
+  await w.tools.call(w.worker, '/step/handoff', { status: 'done', body: '---\nverdict: ship\n---\nready' });
+  const done = await w.tools.call({ kind: 'butler', wi: w.wi }, '/run/decide', { wi: w.wi, action: 'done', why: 'ok', expect: w.guard.get(w.wi) }) as { run: { status: string } };
+  assert.equal(done.run.status, 'done');
 });
 
 test('an item only skipped steps owe is not asked for', async t => {

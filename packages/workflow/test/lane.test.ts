@@ -36,6 +36,19 @@ test('header checks format and references, not the path chosen by the author', (
   for (const bad of ['verify', 'schema', '']) assert.throws(() => validate(text.replace('run: session', `run: session\n    metric: ${bad}`)), Error, bad);
   assert.doesNotThrow(() => validate(text.replace('[prepare]', '[align]')));
   assert.doesNotThrow(() => validate(text.replace('sync\n    brief: steps/a.md', 'sync')));
+  for (const good of [
+    '{ok: {in: [yes, no], pass: [yes]}}',
+    '{ok: {in: [yes, no]}}',
+    '{ok: {pass: [yes]}}',
+  ]) assert.ok(validate(text.replace('owes:', `fields: ${good}\n    owes:`)).steps[0].fields?.ok, good);
+  for (const bad of [
+    '[]',
+    '{ok: {}}',
+    '{ok: {in: []}}',
+    '{ok: {in: [yes], pass: [no]}}',
+    '{ok: {other: [yes]}}',
+    '{"bad key": {in: [yes]}}',
+  ]) assert.throws(() => validate(text.replace('owes:', `fields: ${bad}\n    owes:`)), Error, bad);
   for (const [key, bad] of [
     ['---', ''], ['format: 1', 'format: 2'], ['sample', 'other'], ['summary: 示例', ''],
     ['steps:', 'steps: ['], ['align', 'prepare'], ['align', 'A'], ['tool:sync', 'tool:unknown'],

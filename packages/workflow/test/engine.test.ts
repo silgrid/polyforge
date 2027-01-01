@@ -10,7 +10,7 @@ import { until } from './stand-ins.ts';
 const header = { lane: 'note', max_rework: 1,
   done: [{ file: 'artifacts/note.md' }, { handoff: 'verdict' }, { evidence: 'words' }],
   steps: [{ id: 'write', run: 'session', brief: 'write.md', owes: [{ file: 'artifacts/note.md' }, { evidence: 'words' }] },
-    { id: 'check', run: 'session', brief: 'check.md', owes: [{ handoff: 'verdict' }] }] };
+    { id: 'check', run: 'session', brief: 'check.md', owes: [{ handoff: 'verdict' }], fields: { verdict: { in: ['merge', 'redo'], pass: ['merge'] } } }] };
 const lane: LaneSnapshot = { project, repos: [], header };
 
 const verdict = (word: string) => `---\nverdict: ${word}\n---\nRead it.`;
@@ -123,8 +123,8 @@ test('a run resolves command cwd and display label only through caller hooks', a
   const butler = { kind: 'butler' } as const;
   await e.guard.open(id, { project, header }, {});
   await e.dispatch('write');
-  const shown = await e.call(butler, '/run/show', { wi: id }) as { step: string; heads: object };
-  assert.deepEqual([shown.step, shown.heads], ['write', {}]);
+  const shown = await e.call(butler, '/run/show', { wi: id }) as { step: string; heads?: object };
+  assert.deepEqual([shown.step, shown.heads], ['write', undefined]);
   await assert.rejects(
     e.call({ kind: 'step', wi: id, session: 's1' }, '/step/run', { phase: 'begin', argv: ['wc'], repo: 'none' }),
     /Unknown target: none/,
@@ -195,5 +195,46 @@ test('engine pause text, wake events, wait check and stalled tool check come fro
   const done = (status: string): LedgerEntry => ({ seq: 2, at: '', change: { kind: 'tool.done', tool: 'script', result: { status } } });
   assert.notEqual(progressMark(run, [done('conflict')]), progressMark(run, []));
   assert.equal(progressMark(run, [done('retry')], r => (r as { status?: string }).status === 'retry'), progressMark(run, []));
+  await e.die();
+});
+
+test('step fields check allowed values on handoff and passing values on done, while version marks stale evidence', async t => {
+  const on = stage(t);
+  let version = '2027-W01';
+  const e = engine(on, { stamp: async () => ({ version }) });
+  const typedHeader = {
+    lane: 'note', max_rework: 1,
+    done: [{ handoff: 'ok' }, { evidence: 'words' }],
+    steps: [
+      { id: 'write', run: 'session', brief: 'write.md', owes: [{ evidence: 'words' }] },
+      { id: 'check', run: 'session', brief: 'check.md', owes: [{ handoff: 'ok' }], fields: { ok: { in: ['yes', 'no'], pass: ['yes'] } } },
+    ],
+  };
+  await e.guard.open(id, { project, header: typedHeader } as unknown as LaneSnapshot, {});
+  const butler = { kind: 'butler' } as const;
+
+  await e.dispatch('write');
+  await e.counts(0);
+  await e.handoff('write', 'done', 'Written.');
+  const evidenceRow = JSON.parse(readFileSync(join(on.dir, 'evidence.jsonl'), 'utf8').trim());
+  assert.deepEqual([evidenceRow.version, evidenceRow.passed, evidenceRow.heads], ['2027-W01', true, {}]);
+
+  await e.dispatch('check');
+  await assert.rejects(e.handoff('check', 'done', '---\nok: maybe\n---\nUnsure.'), /Invalid ok/);
+  await e.handoff('check', 'done', '---\nok: no\n---\nNeeds edits.');
+  assert.deepEqual(await e.call(butler, '/run/check', { wi: id, step: 'check' }), [{ owe: 'handoff:ok', status: 'ok' }]);
+  await assert.rejects(e.decide('done', 'try'), /缺 1 项[\s\S]*ok 是 no/);
+
+  version = '2027-W02';
+  assert.deepEqual(await e.call(butler, '/run/check', { wi: id, step: 'write' }), [{ owe: 'evidence:words', status: 'stale' }]);
+  await assert.rejects(e.decide('done', 'try'), /这是旧版本的结果/);
+
+  await e.dispatch('write', { resume: true });
+  await e.counts(0);
+  await e.handoff('write', 'done', 'Updated.');
+  await e.dispatch('check', { resume: true });
+  await e.handoff('check', 'done', '---\nok: yes\n---\nGood.');
+  await e.decide('done', 'finished');
+  assert.equal(e.guard.get(id).status, 'done');
   await e.die();
 });

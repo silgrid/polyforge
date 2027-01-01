@@ -21,7 +21,7 @@ export function stage(t: TestContext, home = 'runs') {
 }
 
 export type World = ReturnType<typeof stage>;
-export function engine(on: World, more: Partial<Pick<RunParts, 'heads' | 'prepare' | 'program' | 'place' | 'label'>> & Pick<RunOptions, 'memberFailed'> & { jobs?: Slots; copy?: Copy; expire?(): Promise<void> } = {}) {
+export function engine(on: World, more: Partial<Pick<RunParts, 'stamp' | 'prepare' | 'program' | 'place' | 'label' | 'checkFields' | 'show'>> & Pick<RunOptions, 'memberFailed'> & { jobs?: Slots; copy?: Copy; expire?(): Promise<void> } = {}) {
   const { jobs = new Slots({ job: 1, task: 1, heavy: 1 }), memberFailed, copy, expire, ...given } = more;
   const host = fakeHost(on), { bus, turns, note } = host;
   const guard: Guard = new Guard({ root: on.root, hub, bus, slots: jobs, stepTimeoutMs: 3_600_000,
@@ -32,7 +32,7 @@ export function engine(on: World, more: Partial<Pick<RunParts, 'heads' | 'prepar
     sessions: host.steps,
     dispatch: () => ({ env: {}, revoke() {} }), mailbox: { async resume(session) { note(`letters ${session}`); }, async expireDispatch() { await expire?.(); } },
   };
-  const parts: RunParts = { dir: on.place, words: runWords, heads: async () => ({}), plan: async () => undefined,
+  const parts: RunParts = { dir: on.place, words: runWords,
     ask: async (_, question) => { note(`ask ${question}`); }, candidate: () => ({ harness: 'pi' }), prepare: () => ({}),
     opening: () => 'Be brief.', background: async (_, step) => [`Known to ${step}.`], cleanup() {},
     program: async () => ({ workspace: on.root, env: {} }), ...given };

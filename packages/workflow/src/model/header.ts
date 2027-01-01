@@ -40,6 +40,17 @@ function owe(value: unknown) {
   return ['file', 'handoff', 'evidence'].includes(key) && text(name);
 }
 
+function fieldRule(value: unknown) {
+  if (!record(value)) return false;
+  const keys = Object.keys(value);
+  if (!keys.length || !keys.every(k => k === 'in' || k === 'pass')) return false;
+  const list = (items: unknown): items is string[] => strings(items) && items.length > 0 && items.every(v => !/[\r\n]/.test(v));
+  if ('in' in value && !list(value.in)) return false;
+  if ('pass' in value && !list(value.pass)) return false;
+  if ('in' in value && 'pass' in value && !(value.pass as string[]).every(v => (value.in as string[]).includes(v))) return false;
+  return true;
+}
+
 export function oweKey(item: LaneOwe) {
   const [kind, name] = typeof item === 'string' ? [item.slice(0, item.indexOf(':')), item.slice(item.indexOf(':') + 1)] : Object.entries(item)[0]!;
   return `${kind}:${name.trim()}`;
@@ -98,6 +109,9 @@ function readHeader(md: string, name: string | undefined, copy: boolean): LaneHe
     if ('budget' in s) check(text(s.budget) && /^(?:\d+(?:\.\d+)?(?:ms|s|m|h))+$/.test(s.budget)
       && /[1-9]/.test(s.budget), `${s.id}.budget`);
     if ('owes' in s) check(Array.isArray(s.owes) && s.owes.every(owe), `${s.id}.owes`);
+    if ('fields' in s) {
+      check(record(s.fields) && Object.entries(s.fields).every(([k, v]) => /^[\w-]+$/.test(k) && fieldRule(v)), `${s.id}.fields`);
+    }
     if ('hub' in s) check(strings(s.hub?.verbs) && (!('attrs' in s.hub!) || strings(s.hub.attrs)), `${s.id}.hub`);
     if ('access' in s) check(record(s.access) && (!('files' in s.access) || text(s.access.files))
       && (!('network' in s.access) || text(s.access.network)) && (!('deny' in s.access) || strings(s.access.deny)), `${s.id}.access`);
@@ -124,7 +138,8 @@ const HEADER_KEYS = {
   branch: true, fits: true, params: true, done: true, steps: true,
 } satisfies Record<keyof LaneHeader, true>;
 const STEP_KEYS = {
-  id: true, run: true, brief: true, budget: true, back: true, owes: true, access: true, metric: true, hub: true, interrupt: true,
+  id: true, run: true, brief: true, budget: true, back: true, owes: true,
+  fields: true, access: true, metric: true, hub: true, interrupt: true,
 } satisfies Record<keyof LaneStep, true>;
 
 export function authoringErrors(header: LaneHeader): string[] {

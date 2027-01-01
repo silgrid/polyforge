@@ -13,7 +13,7 @@ test('the workflow reference documents every format and step key', () => {
     exclusive: true, branch: true, fits: true, params: true, done: true, steps: true,
   };
   const step: Record<keyof LaneStep, true> = {
-    id: true, run: true, brief: true, budget: true, back: true, owes: true, access: true, metric: true, hub: true, interrupt: true,
+    id: true, run: true, brief: true, budget: true, back: true, owes: true, fields: true, access: true, metric: true, hub: true, interrupt: true,
   };
   assert.ok(reference.includes(`## 车道格式 ${LANE_FORMAT}\n`));
   for (const [title, keys] of [['Header keys', header], ['Step keys', step]] as const) {
