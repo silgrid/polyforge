@@ -229,7 +229,7 @@ test('recorded done-ticket rounds render distribution, average, and open matchin
 });
 
 test('picking nodes and edges verifies exact lit counts, own-session dispatches, graph table totals, styles, and traffic drawer', async ({ page }) => {
-  const fixture = await openLinks(page);
+  const fixture = await openLinks(page, { now: new Date().setHours(15, 0, 0, 0) });
   const week = windowBounds('7d', fixture.now);
   const weekStarts = fixture.starts.filter(item => item.at >= week.from && item.at <= week.to);
   const weekLetters = fixture.letters.filter(item => item.at >= week.from && item.at <= week.to);
