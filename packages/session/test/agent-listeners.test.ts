@@ -417,3 +417,69 @@ test('new listener does not receive older events and unlistened events record no
   turns[0]!.finish();
   await eventually(() => assert.equal(events.get(fresh.eventId)!.deliveries[0]!.status, 'consumed'));
 });
+
+test('deferred on-duty deliveries and paused due retries do not spin the event loop', async t => {
+  const state = mkdtempSync(join(tmpdir(), 'agent-listeners-spin-'));
+  t.after(() => rmSync(state, { recursive: true, force: true }));
+  let clock = Date.parse('2027-01-01T00:00:00Z');
+  const events = memoryEventStore(() => clock);
+  let allPendingCalls = 0;
+  const origAllPending = events.allPending;
+  events.allPending = opts => {
+    allPendingCalls++;
+    return origAllPending(opts);
+  };
+
+  let dutyBusy = true;
+  let admitAttempts = 0;
+  let wakeDuty: (() => void) | undefined;
+  const dutyDone: (() => void)[] = [];
+  const listeners = createAgentListeners(state, {
+    agent: id => id === 'ops' ? { name: '值班', onDuty: true } : id === 'review' ? { name: '代审' } : undefined,
+    async open({ agent }) {
+      if (agent === 'review') throw new Error('401 unauthorized');
+      return { sessionId: 'duty-1', onDuty: true };
+    },
+    admitEvent() {
+      admitAttempts++;
+      if (dutyBusy) return { outcome: 'deferred' };
+      const done = Promise.withResolvers<void>();
+      dutyDone.push(done.resolve);
+      return { outcome: 'accepted', submitted: Promise.resolve(), done: done.promise };
+    },
+    onAvailable(_sid, fn) {
+      wakeDuty = fn;
+      return () => { if (wakeDuty === fn) wakeDuty = undefined; };
+    },
+    echoed: () => false,
+    sessionState: id => ({ id, exists: true }),
+    busyEventSessions: () => [],
+    async deleteSession() {},
+  }, { events, now: () => clock, checkIntervalMs: 60_000, retryDelaysMs: [60_000] });
+  t.after(() => listeners.stop());
+
+  listeners.save('ops', true, [{ id: 'l-ops', topic: 'ops.ev', workspace: '/w', text: '处理' }]);
+  listeners.save('review', true, [{ id: 'l-rev', topic: 'rev.ev', workspace: '/w', text: '审' }]);
+
+  events.send({ topic: 'ops.ev', id: 'o1', title: 'O1' });
+  events.send({ topic: 'ops.ev', id: 'o2', title: 'O2' });
+  const failed = events.send({ topic: 'rev.ev', id: 'r1', title: 'R1' });
+  await eventually(() => assert.equal(events.get(failed.eventId)!.deliveries[0]!.attempts, 1));
+  assert.equal(admitAttempts, 1);
+
+  listeners.save('review', true, [{ id: 'l-rev', topic: 'rev.ev', workspace: '/w', text: '审', paused: true }]);
+  clock += 120_000;
+  await listeners.drain(clock);
+  const callsAfter = allPendingCalls;
+  await new Promise(resolve => setTimeout(resolve, 60));
+  assert.equal(allPendingCalls, callsAfter, 'paused due retry must not spin retryTimer');
+  assert.equal(admitAttempts, 1, 'deferred on-duty delivery must not spin admitEvent');
+
+  dutyBusy = false;
+  wakeDuty?.();
+  await eventually(() => assert.equal(dutyDone.length, 1));
+  dutyDone[0]!();
+  await eventually(() => assert.equal(dutyDone.length, 2));
+  dutyDone[1]!();
+  await eventually(() => assert.equal(events.pendingFor('l-ops').length, 0));
+});
