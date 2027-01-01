@@ -96,6 +96,26 @@ function AutomationRow({
   </button>;
 }
 
+function MissingAutomationView({
+  id,
+  showBack,
+  onBack,
+}: {
+  id: string;
+  showBack: boolean;
+  onBack: () => void;
+}) {
+  return <section className="agents-detail" aria-label="自动化详情">
+    {showBack && <div className="automation-missing-bar">
+      <Button kind="icon" className="agents-back" data-back-action="" aria-label="返回列表" icon={<BackIcon />}
+        onClick={onBack} />
+    </div>}
+    <EmptyState className="automation-empty-page" title="这个任务已经删掉">
+      这条提醒对应的自动化任务（<code>{id}</code>）已不存在。
+    </EmptyState>
+  </section>;
+}
+
 function AutomationConfirmDialogs({
   automations,
   drafts,
@@ -262,15 +282,11 @@ export function AutomationsPage({
     </div>;
   }) : undefined;
 
-  const missingView = missingAsked && <section className="agents-detail" aria-label="自动化详情">
-    {automations.length > 0 && <div className="automation-missing-bar">
-      <Button kind="icon" className="agents-back" data-back-action="" aria-label="返回列表" icon={<BackIcon />}
-        onClick={clearSelection} />
-    </div>}
-    <EmptyState className="automation-empty-page" title="这个任务已经删掉">
-      这条提醒对应的自动化任务（<code>{missingAsked}</code>）已不存在。
-    </EmptyState>
-  </section>;
+  const missingView = missingAsked && <MissingAutomationView
+    id={missingAsked}
+    showBack={automations.length > 0}
+    onBack={clearSelection}
+  />;
 
   return <main ref={page} className="agents-page" aria-label="自动化">
     {draft ? <div className="agents-content agents-content-editor">
