@@ -1,4 +1,4 @@
-// carries: packages/workflow/src/engine/script.ts, packages/workflow/src/engine/guard.ts
+// carries: packages/workflow/src/engine/script-progress.ts, packages/workflow/src/engine/script.ts, packages/workflow/src/engine/guard.ts
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
