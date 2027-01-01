@@ -43,16 +43,17 @@ export function runs(options: RunOptions, parts: RunParts) {
       if (guard.get(runId).status !== 'active') life.release(runId);
     }
   }
+  const present = (run: Run) => parts.present?.(run) ?? run;
   const handlers = {
     '/agent/start': life.step,
     '/run/stop': life.stop,
     '/step/run': command,
     '/run/check': ({ wi: runId, step }: Id & { step: string }) =>
-      check(parts, guard.get(runId), guard.ledger(runId), dir(runId), step),
+      check(parts, present(guard.get(runId)), guard.ledger(runId), dir(runId), step),
     '/run/show': async ({ wi: runId }: Id) => {
       const { lane, ...run } = guard.get(runId);
       const last = handoffs(dir(runId)).at(-1);
-      const show = { ...run, lane: lane.header.lane, quota: options.quota?.(guard.get(runId)), heads: await parts.heads(guard.get(runId)),
+      const show = { ...run, lane: lane.header.lane, quota: options.quota?.(guard.get(runId)), heads: await parts.heads(present(guard.get(runId))),
         handoff: last && { ...last, body: last.body.slice(0, 2000) },
         evidence: evidence(dir(runId)).slice(-10).map(({ id, label, exit }) => ({ id, label, exit })),
         questions: [...await options.questions?.(runId) ?? []] };

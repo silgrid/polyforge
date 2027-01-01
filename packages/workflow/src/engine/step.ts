@@ -27,7 +27,7 @@ export type RunOptions = {
     promote?(id: string): void;
   };
   sessionHarness?(id: string): CandidateHarness | undefined;
-  dispatch?(runId: string, step: string, round: number): Issued;
+  dispatch?(runId: string, step: string): Issued;
   memberFailed?(failure: MemberFailure): void;
   mailbox?: {
     hold?(id: string): Promise<unknown> | void;
@@ -46,6 +46,7 @@ export type RunParts = {
   words: Words;
   dir(runId: string): string;
   place?(run: Run, input: { repo?: string; cwd?: string }): string | undefined;
+  present?(run: Run): Run;
   label?(run: Run): string | undefined;
   where?(run: Run, row: Evidence): string | undefined;
   heads(run: Run, cwd?: string): Promise<Heads>;

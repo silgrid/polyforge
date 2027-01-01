@@ -1,6 +1,6 @@
 import type { QuotaWait } from '@polyforge/contract';
 import { runs, serve, type CommandInput, type DecideInput, type HandoffInput, type RunParts, type RunPrincipal, type StepInput } from '@polyforge/workflow/host';
-import { auditEnabled, frozenLane, heads } from './snapshot.ts';
+import { auditEnabled, frozenLane, heads, presentRepos } from './snapshot.ts';
 export { auditEnabled, heads, type Repo, type Snapshot } from './snapshot.ts';
 import { stepServices, activeStep, type StepServices } from './step.ts';
 import { projectTools, type ProjectServices } from './project.ts';
@@ -68,6 +68,7 @@ function ticketParts(options: ToolOptions): RunParts {
   return {
     ...stepParts(options), dir: wi => capsuleDir(options.root, wi), words: ticketWords, heads, plan: planFor,
     owed: ticketOwes(options), where: repoLabel,
+    present: run => ({ ...run, lane: { ...run.lane, repos: presentRepos(run.lane) } }),
     label: run => {
       const { slug } = frozenLane(run.lane);
       return typeof slug === 'string' ? slug : undefined;

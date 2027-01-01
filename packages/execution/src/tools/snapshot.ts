@@ -35,7 +35,7 @@ async function tree(dir: string): Promise<Tree | undefined> {
 
 export async function heads(run: Run, cwd?: string): Promise<Heads> {
   const here = cwd ? await tree(resolve(cwd)) : undefined;
-  const entries = await Promise.all(presentRepos(run.lane).map(async ({ name, dir }) => {
+  const entries = await Promise.all(frozenLane(run.lane).repos.map(async ({ name, dir }) => {
     let at = dir;
     if (here) {
       const main = await tree(dir);

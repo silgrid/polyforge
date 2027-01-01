@@ -39,6 +39,7 @@ export function commands(options: RunOptions, { dir: dirOf, heads, place, label:
       const { repo, label, unit, expect, argv, heavy, exclusive = false, wait } = input;
       if (!Array.isArray(argv) || !argv[0] || !argv.every(a => typeof a === 'string')) throw new Error('Command required');
       if (expect && !['pass', 'fail'].includes(expect)) throw new Error('Invalid expectation');
+      if (repo && !place) throw new Error(`Unknown repository: ${repo}`);
       const cwd = place?.(run, input) ?? input.cwd ?? dir;
       const { id, log } = nextLog(dir);
       const row = { id, log, cwd, argv, label, unit, expect, repo, ...stamp(run, {}), started: '' };
