@@ -78,6 +78,7 @@ export function production(config: Config, launch: EngineLaunch | undefined, opt
     clearTimeout(retry);
     return closing ??= (async () => {
       pages.services.sessions.stopTimers();
+      pages.services.sessions.stopListeners();
       stopEventPrune();
       await pages.services.mailbox.close();
       if (pages.services.slots.snapshot().paused || maintenance(config.state)) pages.services.leaveGoOn();

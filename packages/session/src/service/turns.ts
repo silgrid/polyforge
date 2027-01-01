@@ -6,16 +6,16 @@ import { cleanup, cleanupBoundMs, commitTrailer, harnessDir, stepPath, stepTMP }
 import { claudeConfigDir, readClaudeSettingsEnv } from '@polyforge/settings/host';
 import { codexStepHome } from '../codex-rpc.ts';
 import { claudeBashTimeoutEnv, nodeCompileCacheDir, refreshStepAgentDir, stepAgentDir } from '../runtime/spawn/index.ts';
-import { SessionHost } from '../host.ts';
-import type { DispatchBoundary } from '../host.ts';
+import { SessionHost, type DispatchBoundary } from '../host.ts';
 import type { TurnRecordOptions } from '../turn-record.ts';
 import { presets, stepAccess, type Access, type PresetId } from '../access/index.ts';
 import type { Harness, Session, SessionInitialOptions, SessionStore } from '../store.ts';
-import { usageReadyMark } from '../adapters/types.ts';
-import type { Adapter, ImageAttachment, InputSource, NextDispatchInput, RuntimeInput } from '../adapters/types.ts';
+import { usageReadyMark, type Adapter, type ImageAttachment, type InputSource, type NextDispatchInput, type RuntimeInput } from '../adapters/types.ts';
 import type { Dispatch, EnvPolicy } from '../driver.ts';
 import { classifyExitFacts } from '../exit-cause.ts';
+import type { SessionListenerOptions } from '../agent-listeners.ts';
 import type { createHarnessRegistry, HarnessFactsTable } from '../harness/registry.ts';
+import { idleExitEligible, type TurnsHandovers } from './listeners.ts';
 import type { Sharing } from './sharing.ts';
 import { watchTurn, type TurnLimits, type WatchEvent } from './watch.ts';
 
@@ -64,6 +64,7 @@ export type SessionOptions = {
   spoken?(session: Session, said: { text: string; images: boolean; queued: boolean; asked?: number }): Promise<'answer' | 'continue' | undefined>;
   onHost?(id: string): void;
   workflowCopyDir?(id: string): string | undefined;
+  listeners?: SessionListenerOptions;
 };
 
 export type Principal = { readonly kind: string };
@@ -134,9 +135,11 @@ const wakeGraceMs = 2_000;
 const goOnText = '订阅额度恢复了，从停下的地方接着做；已经做完的不要重做。';
 const resetSlackMs = 60_000;
 
-export function createTurns(options: SessionOptions, store: SessionStore, harnessRegistry: ReturnType<typeof createHarnessRegistry>,
-  lastButler: Sharing['lastButler'], forgetSeen: (id: string) => void, agentsFor: (session: Session) => RuntimeInput['agents'], handovers: { quiet(id: string, well?: boolean): void; idle(id: string): void;
-    ended(session: Session, well: boolean, fault?: { error: string; resetsAt?: number }): void; changing(id: string): boolean; onDuty(id: string): boolean }) {
+export function createTurns(
+  options: SessionOptions, store: SessionStore, harnessRegistry: ReturnType<typeof createHarnessRegistry>,
+  lastButler: Sharing['lastButler'], forgetSeen: (id: string) => void,
+  agentsFor: (session: Session) => RuntimeInput['agents'], handovers: TurnsHandovers,
+) {
   const live = new Map<string, SessionHost>();
   const stopping = new Map<string, { closed: Promise<void>; cause?: string }>();
   const watches = new Map<string, ReturnType<typeof watchTurn>>();
@@ -473,7 +476,7 @@ export function createTurns(options: SessionOptions, store: SessionStore, harnes
       onKilled: options.onKilled,
       boundaryPort: boundary,
       onDeliverable: () => notifySteer(id),
-      wordOf: options.wordOf ? letter => options.wordOf!(id, letter) : undefined,
+      wordOf: letter => handovers.listenerWordOf(letter) ?? options.wordOf?.(id, letter),
       turnRecord: { state: options.state, stepOf: options.stepOf },
       onBackground(task) {
         options.onBackground?.(item, task);
@@ -771,8 +774,7 @@ export function createTurns(options: SessionOptions, store: SessionStore, harnes
   }
   setInterval(() => {
     for (const [id, host] of live) {
-      const { startedBy, timer, kind, dispatch, archived } = store.sessions.get(id)!;
-      if (!(kind === 'butler' ? archived : (startedBy || (timer && !handovers.onDuty(id))) && !kind && !dispatch && !archived) || host.gone) continue;
+      if (!idleExitEligible(store.sessions.get(id)!, handovers.onDuty(id)) || host.gone) continue;
       if (sessionBusy(id) || host.stopRefusal('交接') || host.backgroundTasks().length || letterWaits(id)) rested(id);
       else if (Date.now() - restedAt.get(id)! >= idleExit.after) {
         const exit = host.stopFor('停下')

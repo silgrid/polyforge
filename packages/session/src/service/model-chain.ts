@@ -1,4 +1,4 @@
-import { harnessLabel, sameModel, taskArchived, taskModelNotSwitched, taskNoModelLeft, type Session as Row } from '@polyforge/contract';
+import { harnessLabel, readLetter, sameModel, taskArchived, taskModelNotSwitched, taskNoModelLeft, type Session as Row } from '@polyforge/contract';
 import { errorText, PfError } from '@polyforge/kernel';
 import { classifyExitFacts } from '../exit-cause.ts';
 import type { Harness, Session, SessionStore } from '../store.ts';
@@ -25,11 +25,11 @@ const away = (until: number) => {
 /** How long, not when: the host does not know the time where it is read. */
 export const lines = (tried: Tried) => tried.map(({ model, why, until = 0 }) => `${model}：${why}${until > Date.now() ? `，${away(until)}` : ''}`).join('\n');
 
-export function modelChain({ store, hostFor, holdSession, switching, choices, refusal, account, fit, start, passOn, moved, over, changed, byItself, pressAll }: Pick<Turns, 'hostFor' | 'holdSession' | 'switching'> & {
+export function modelChain({ store, hostFor, holdSession, switching, choices, refusal, account, fit, start, passOn, moved, over, changed, byItself, pressAll, onDone }: Pick<Turns, 'hostFor' | 'holdSession' | 'switching'> & {
   store: SessionStore; choices(session: Session): Choice[]; refusal(choice: Choice, session: Pick<Session, 'access'>): Promise<string | undefined>;
   account(harness: Harness): string | undefined; fit(choice: Choice): Promise<Choice>; start(old: Session, choice: Choice): Session;
   passOn(from: string, to: string, more: string): void; moved(from: string): Promise<void>; over(id: string, why: string): Promise<unknown>; changed(): void;
-  byItself(session: Session): boolean; pressAll(session: Session): Promise<void>;
+  byItself(session: Session): boolean; pressAll(session: Session): Promise<void>; onDone?(session: Session, doing: string): void;
 }) {
   const rests = new Map<string, number>(), offers = new Map<string, { tried: Tried; next?: Choice; behind: Choice[] }>(), asking = new Map<string, object>();
   /** Where a session stands in its chain: it only ever goes on from there, whatever the host's own model becomes. */
@@ -39,7 +39,8 @@ export function modelChain({ store, hostFor, holdSession, switching, choices, re
   /** For the model that goes on: what its user asked last, and the letter it was at. */
   function atWork(session: Session): string {
     const { doing } = session, asked = store.lastAsked(session);
-    return [asked && `最后的要求：\n\n${asked}`, doing !== asked && doing && `没做完的来信：\n\n${doing}`].filter(Boolean).join('\n\n');
+    const doingLabel = doing && readLetter(doing)?.source === 'event' ? '没做完的事件' : '没做完的来信';
+    return [asked && `最后的要求：\n\n${asked}`, doing !== asked && doing && `${doingLabel}：\n\n${doing}`].filter(Boolean).join('\n\n');
   }
 
   /** The first of these that can be used, those behind it, and why those before it cannot. */
@@ -115,7 +116,10 @@ export function modelChain({ store, hostFor, holdSession, switching, choices, re
     ended(session: Session, well: boolean, fault?: Fault): void {
       const found = fault && out(session, fault);
       withdraw(session.id);
-      if (well) store.update(session, { doing: undefined });
+      if (well) {
+        if (session.doing) onDone?.(session, session.doing);
+        store.update(session, { doing: undefined });
+      }
       if (!found) return;
       const asked = ask(session, found.behind, found.tried);
       if (byItself(session)) holdSession(session.id, asked.then(() => pressAll(session)));

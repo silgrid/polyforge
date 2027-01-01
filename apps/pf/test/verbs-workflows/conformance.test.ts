@@ -44,3 +44,45 @@ test('validate names a misspelled key and a done entry no step owes, for a direc
   const shown = await pf(b, ['workflow', 'show', dir]);
   assert.equal(shown.code, 0, shown.stderr);
 });
+
+test('validate inspects a pending-save draft without crashing on a missing formal directory', async t => {
+  const b = await startBench();
+  t.after(() => b.close());
+  const copyId = 'wf_0123456789abcdef';
+  const draftDir = join(b.custom, '_drafts', copyId);
+  mkdirSync(join(draftDir, 'scripts'), { recursive: true });
+  mkdirSync(join(b.custom, '_versions'), { recursive: true });
+  writeFileSync(join(draftDir, 'scripts', 'a.ts'), "export default () => ({ status: 'done', text: 'ok' });\n");
+  writeFileSync(join(draftDir, 'LANE.md'), [
+    '---',
+    'format: 1',
+    'lane: pending-one',
+    'summary: pending draft',
+    'steps:',
+    '  - id: run',
+    '    run: scripts/a.ts',
+    '    budget: 1m',
+    '    inputs: {x: "param:nope"}',
+    '---',
+    '正文',
+  ].join('\n'));
+  writeFileSync(join(b.custom, '_drafts', `${copyId}.json`), JSON.stringify({
+    kind: 'new', baseHash: '', createdAt: new Date().toISOString(),
+  }));
+  writeFileSync(join(b.custom, '_versions', 'lanes.json'), JSON.stringify({
+    format: 1,
+    lanes: { 'pending-one': { id: copyId, source: { kind: 'workspace' }, versions: [] } },
+  }));
+  const goodDir = join(b.custom, 'good-one');
+  mkdirSync(join(goodDir, 'scripts'), { recursive: true });
+  writeFileSync(join(goodDir, 'scripts', 'ok.ts'), "export default () => ({ status: 'done', text: 'ok' });\n");
+  writeFileSync(join(goodDir, 'LANE.md'), '---\nformat: 1\nlane: good-one\nsummary: ok\nsteps:\n  - {id: ok, run: scripts/ok.ts, budget: 1m}\n---\n正文\n');
+  const r = await pf(b, ['--json', 'workflow', 'validate']);
+  assert.equal(r.code, 1);
+  const report = JSON.parse(r.stdout);
+  const pending = report.lanes.find((l: { name: string }) => l.name === 'pending-one');
+  assert.ok(pending);
+  assert.equal(pending.ok, false);
+  assert.match(pending.errors.join('\n'), /第 9 行.*nope/);
+  assert.ok(report.lanes.some((l: { name: string; ok: boolean }) => l.name === 'good-one' && l.ok));
+});

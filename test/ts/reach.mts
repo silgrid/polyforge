@@ -102,6 +102,9 @@ hub = "default"
           if (row.path.startsWith('/api/lanes')) {
             body = laneBody(row.method, row.path);
             if (row.path.includes('{id}')) params = { id: copyId };
+          } else if (row.path === '/api/events/{id}/deliveries/{listener}/retry') {
+            body = {};
+            params = { id: 'evt_fixture', listener: 'l_fixture' };
           } else if (row.path === '/api/automations') {
             body = row.method === 'POST' ? { action: 'draft' } : {};
           } else if (row.path.startsWith('/api/automations/')) {

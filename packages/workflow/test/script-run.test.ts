@@ -59,8 +59,8 @@ for (const [name, body, message] of failing) {
   test(`${name} is a failure with its reason`, async t => {
     const { exit, log, result } = await play(t, body);
     assert.equal(exit, 1);
-    assert.equal(result.value.status, 'fail');
-    assert.match(result.value.text, message);
+    assert.equal(result.cause, 'script_error');
+    assert.match(result.text, message);
     assert.match(log, /Error/);
   });
 }

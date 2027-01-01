@@ -352,7 +352,7 @@ export function createStation({ config, adapters: nativeAdapters, harnesses: pro
     ...files(preview, readRoot, writeRoot, filePlace, fileReadOnly),
     ...hostPages(pf, workspace, workspaces.scope, state, github, health, debugSources, resourceSampler,
       { drafts: services.drafts, connection: profile => services.hubs.get(profile)?.client }, hostUpdate, resourceRoots),
-    ...localPages({ directory: services.directory, mailbox: services.mailbox, office: services.office, drafts: services.drafts, sessions: services.sessions, rounds: services.rounds, liaison: services.liaison,
+    ...localPages({ directory: services.directory, mailbox: services.mailbox, office: services.office, drafts: services.drafts, sessions: services.sessions, events: services.events, rounds: services.rounds, liaison: services.liaison,
       notices: createNotices({ mailbox: services.mailbox, session: services.sessionNamed }),
       scope: workspaces.scope, workspaceOf: workspaces.workspaceOf, hubs: () => services.hubs, defaultHub: aihub.defaultHub,
       ticketSlug: services.ticketSlug,

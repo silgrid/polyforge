@@ -450,6 +450,22 @@ new letter opens it again. Only the two people of a round between hosts can read
 finds a session in the directory once its owner made it public; a letter that has its address
 arrives either way.
 
+### Automation events and listeners
+
+Automation scripts and local user sessions send structured events to this host with
+`pf event send` (`--topic`, `--id`, `--title`, optional `--data`). Events persist on the host for
+30 days and deduplicate per `(topic, id)` with a 90-day sliding window. Agents subscribe to topics
+through host-local listeners stored in `agent-listeners.json` (one listener per agent per topic;
+the liaison cannot listen). An ordinary agent opens a fresh session per event with at most three
+concurrent sessions (the rest queue), while an on-duty agent receives events serially in its duty
+session and pauses subsequent events in order while waiting on quota. Pre-work failures (sign-in,
+quota, rate limit) clean up empty newly created event sessions, retry at 1, 5 and 30 minutes with a
+fresh per-attempt request id, notify the owner once exhausted, and allow manual retry only when
+exhausted and not in flight. Each listener chooses 「允许直接派发」 (off by default): when off, the
+event turn cannot start workflows, submit or claim tickets, send events, or dispatch authorized
+tasks to other agents; when on, it carries owner dispatch authority for that event turn only and
+revokes it as soon as that turn ends.
+
 ### Decision feed
 
 Read a ticket's automatic records for decisions and evidence IDs; its comments are

@@ -1,10 +1,12 @@
 import type { AgentTimer } from '@polyforge/contract';
+import { failure } from '@polyforge/kernel';
 
 export const timerIntervals = [1, 2, 3, 4, 6, 8, 12] as const;
 export type TimerSchedule = Pick<AgentTimer, 'at' | 'days' | 'every' | 'zone'>;
 
 const hourMs = 3_600_000;
 const dayMs = 86_400_000;
+const clockPattern = /^([01]\d|2[0-3]):[0-5]\d$/;
 const formatters = new Map<string, Intl.DateTimeFormat>();
 
 function formatterOf(zone: string): Intl.DateTimeFormat {
@@ -33,6 +35,19 @@ export function validZone(zone: string): boolean {
   } catch {
     return false;
   }
+}
+
+export function parseClock(at: unknown): string {
+  if (typeof at !== 'string' || !clockPattern.test(at)) throw failure(400, '时间要写成 HH:MM，比如 09:00。');
+  return at;
+}
+
+export function parseWeekdays(days: unknown): number[] | undefined {
+  if (days === undefined) return undefined;
+  if (!Array.isArray(days) || !days.length) throw failure(400, '星期至少选一天。');
+  const numbers = days.map(day => typeof day === 'number' && Number.isInteger(day) && day >= 1 && day <= 7 ? day : 0);
+  if (numbers.includes(0) || new Set(numbers).size !== numbers.length) throw failure(400, '星期只能选 1 到 7，且不能重复。');
+  return numbers.sort((a, b) => a - b);
 }
 
 function partsIn(ms: number, zone: string) {

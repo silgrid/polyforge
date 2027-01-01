@@ -25,7 +25,7 @@ import { handover } from './handover.ts';
 import { lines, modelChain, modelName, same, type Choice, type Place } from './model-chain.ts';
 import { mayBePublic, type Sharing } from './sharing.ts';
 import { createStarted } from './started.ts';
-import { createTimers } from './timers.ts';
+import { cloneSessionForModel, createAgentTriggers, sessionTriggers } from './listeners.ts';
 import { requireWorkflowHostSession, type Principal, type Ref, type SessionOptions, type Turns } from './turns.ts';
 
 export function createPages(options: SessionOptions, store: SessionStore,
@@ -142,7 +142,15 @@ export function createPages(options: SessionOptions, store: SessionStore,
         name: calledOf(session), archived: session.archived === true,
         ...(isPublic(session) && { public: true }), lastMessageAt, messageCount: tally?.messages, age: { ...(tally && { rounds: tally.rounds, worked: tally.worked }), ...(bytes !== undefined && { bytes }) }, seenAt: session.seenAt ?? seenSince.get(session.id),
         ...(session.pinnedAt && { pinnedAt: session.pinnedAt }), interrupted: status?.interrupted ?? session.inFlight,
-        workspace, general: session.cwd === root, ...named(session), ...(session.timer && { timed: true as const }), ...(store.latestStretch(session.id) !== session.id && { continued: true }), ...(duty.has(session.id) && { onDuty: true }), ...(handover && { handover }), ...(store.blank(session) && { blank: true }),
+        workspace,
+        general: session.cwd === root,
+        ...named(session),
+        ...(session.timer && { timed: true as const }),
+        ...(session.event && { event: true as const }),
+        ...(store.latestStretch(session.id) !== session.id && { continued: true }),
+        ...(duty.has(session.id) && { onDuty: true }),
+        ...(handover && { handover }),
+        ...(store.blank(session) && { blank: true }),
         ...(isOutdated(session) && { outdated: true }),
         ...(offer && { modelOut: { tried: offer.tried, ...(offer.next && { next: { harness: offer.next.harness, ...offer.next.requested } }) } }),
         ...(deleted && { deletedWorkspace: deleted }),
@@ -181,11 +189,8 @@ export function createPages(options: SessionOptions, store: SessionStore,
     account: harness => options.adapters[harness]?.account?.().key,
     refusal: ({ harness }, session) => unfit(harness, session),
     fit,
-    start({ cwd, access, agent, public: shared, startedBy, timer, title, pinnedAt, turnWord }, { harness, requested }) {
-      const next = store.create(harness, cwd, { requested, access, agent, public: shared ?? false, startedBy, ...(timer && { timer }) });
-      store.update(next, { title, pinnedAt, turnWord });
-      return next;
-    },
+    start: (old, choice) => cloneSessionForModel(store, old, choice),
+    onDone: (session, doing) => triggers.api.consumedBy(session.id, doing),
     passOn: (from, to, more) => options.onTakeOver?.(from, to, more), byItself: ({ id }) => onDuty().has(id), pressAll, moved: async from => options.onHandover?.(from), over: async (id, why) => options.onNoModelLeft?.(id, why) });
   const skippedNote = (session: Session) => `${lines(chain.places.get(session.id)!.tried)}\n这次用备用：${modelName(session)}。`;
 
@@ -225,10 +230,10 @@ export function createPages(options: SessionOptions, store: SessionStore,
     const replaced = validId(replaces) ? store.sessions.get(replaces) : undefined;
     if (!await harnessAvailable(harness)) throw refused(503, 'Session harness is unavailable.');
     return { harness, start: { ...options.initialOptions?.(harness), ...(replaced && { public: replaced.public ?? false }),
-      ...(replaced?.agent && { agent: replaced.agent, access: replaced.access }), ...(replaced?.timer && { timer: replaced.timer }) } };
+      ...(replaced?.agent && { agent: replaced.agent, access: replaced.access }), ...sessionTriggers(replaced) } };
   }
 
-  async function ensure(_principal: Principal, input: Record<string, unknown>, timer?: string) {
+  async function ensure(_principal: Principal, input: Record<string, unknown>, opener?: { timer?: string; event?: string }) {
     if (input.skill !== undefined) return await skills.ensure(_principal, input.skill);
     if (input.draft !== undefined) return await agentDrafts.ensure(_principal, input.draft);
     if (store.sessions.get(input.replaces as string)?.agent?.id === liaisonAgent) throw refused(409, '联络员只有一个，不能另开一个来替它。');
@@ -246,7 +251,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
     const existing = found();
     if (existing) return { success: true, sessionId: existing.id, harness: existing.harness, cwd: existing.cwd, ...named(existing), onDuty: true, existing: true };
     const { harness, start, place } = begun!, duty = agent?.onDuty || onDuty().has(input.replaces as string);
-    const created = store.create(harness, cwd, { ...start, ...(!duty && timer && { timer }) });
+    const created = store.create(harness, cwd, { ...start, ...(!duty && sessionTriggers(opener)) });
     if (place) chain.places.set(created.id, place);
     if (duty) {
       store.update(created, { title: created.agent!.name });
@@ -273,7 +278,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
   }
 
   const handOver = handover({ store, hostFor, sessionBusy, admit, drop, holdSession, switching, calledOf, moved: options.onHandover, unfit,
-    takingFrom: (old, harness) => ({ ...options.initialOptions?.(harness), access: old.access, agent: old.agent, taking: old.id, ...(old.timer && { timer: old.timer }),
+    takingFrom: (old, harness) => ({ ...options.initialOptions?.(harness), access: old.access, agent: old.agent, taking: old.id, ...sessionTriggers(old),
       carried: carry(store, old, harness, agentsFor(old)) }),
     deliver: input => deliver({ kind: 'user' }, input), startAgain, began });
 
@@ -544,24 +549,18 @@ export function createPages(options: SessionOptions, store: SessionStore,
     handOver, auto, chain, codexBinary, removedText, skippedNote, press, ending,
   });
 
-  const agentTimers = createTimers({
-    options, store, agents, admit, hostFor, hostOf, onAvailable, sessionBusy,
-    handOver, projectFor, ensure, command, removedText,
+  const triggers = createAgentTriggers({
+    options, store, agents, admit, hostFor, hostOf, onAvailable, sessionBusy, handOver, projectFor, ensure, erase, removedText, command,
   });
-
-  const readAgents = () => ({ ...agentDrafts.read(), timers: agentTimers.view() });
-
+  const readAgents = () => ({ ...agentDrafts.read(), ...triggers.view() });
   /** One found too long when 长期值守 is switched on may be at rest already. */
   async function changeAgent(principal: Principal, input: Record<string, unknown>) {
-    if (input.action === 'timers') {
-      agentTimers.save(input.id, input.on, input.timers);
-      return readAgents();
-    }
+    if (triggers.handle(input)) return readAgents();
     const before = onDuty(), reply = await agentDrafts.change(principal, input);
-    if (input.action === 'delete' && typeof input.id === 'string') agentTimers.remove(input.id);
+    if (input.action === 'delete' && typeof input.id === 'string') triggers.remove(input.id);
     for (const id of onDuty()) if (!before.has(id)) auto.idle(id);
     options.onChange?.();
-    return { ...reply, timers: agentTimers.view() };
+    return { ...reply, ...triggers.view() };
   }
 
   const liaison = () => present(postOf({ agent: { id: liaisonAgent, name: '', prompt: '' }, cwd: workspaceRoot() }));
@@ -586,7 +585,6 @@ export function createPages(options: SessionOptions, store: SessionStore,
     rows, running, ensure, templates, startFrom, projectFor, refuseWorkflowStart, startedNamed, stopStarted, waited,
     removeUnused, patch, erase, background, worktrees, command, chain, handovers: auto, changing: handOver.changing,
     agentsFor, agentsToName, archiveStarted, firstHarness, childAtWork: handOver.childAtWork,
-    forgetSeen: (id: string) => { seenSince.delete(id); }, isOnDuty: (id: string) => onDuty().has(id),
-    startTimers: agentTimers.start, stopTimers: agentTimers.stop, checkTimers: agentTimers.tick,
+    forgetSeen: (id: string) => { seenSince.delete(id); }, isOnDuty: (id: string) => onDuty().has(id), ...triggers.api,
   };
 }

@@ -4,7 +4,7 @@ export type LetterSender = { own: boolean; owner?: string; name?: string; host?:
 export type LetterHead = { id: string; from: string; source?: string; sender?: LetterSender };
 /** `shared`: teammates may write to the sender too, so its task carries no authorization of the owner's. */
 export type LetterTask = 'own' | 'shared';
-export type TurnWord = 'own' | 'mate';
+export type TurnWord = 'own' | 'mate' | 'event';
 
 const replyLine = (id: string) => `\n\nReply with id ${id} (pf msg reply ${id} --text <text>).`;
 const olderReplyLine = (id: string) => replyLine(id).replace('<text>)', '<text>, or 回信 in the UI)');
@@ -21,7 +21,7 @@ export function letterText({ id, from, source, sender }: LetterHead, text: strin
   const who = sender ? ` own=${sender.own ? 'yes' : 'no'}${task === 'own' ? ` ${taskWords}` : ''}${senderFields
     .map(field => sender[field] ? ` ${field}=${JSON.stringify(sender[field])}` : '').join('')}` : '';
   return `[local message id=${id} from=${from}${source ? ` source=${source}` : ''}${who}]\n${task === 'own' ? taskHead : sender ? standing(sender.own) : ''}${text}${
-    task ? taskEnd : source === 'system' ? '' : replyLine(id)}`;
+    task ? taskEnd : source === 'system' || source === 'event' ? '' : replyLine(id)}`;
 }
 
 export function readLetter(input: string): LetterHead & { text: string } | undefined {

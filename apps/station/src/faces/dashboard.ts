@@ -6,7 +6,7 @@ import { createTeamLinks, dashboardLinks } from '@polyforge/messaging/host';
 import {
   collectAgentRuns, dashboardQuota, dashboardRuns, dashboardTimers, dashboardTurns, dashboardUsage,
   failureReasonOf, readSessionSnapshot, sessionLiveState, sessionSummary,
-  type DashboardQuotaSource, type DashboardSessionSource, type DashboardTimersSource,
+  type DashboardQuotaSource, type DashboardTimersSource,
 } from '@polyforge/session/host';
 import { workflowTasks } from '@polyforge/workflow/host';
 import { createDashboardTickets, type TicketsScope } from '@polyforge/workitem/host';
@@ -88,31 +88,40 @@ function parseUsageBoundaries(query: URLSearchParams): number[] {
   return boundaries;
 }
 
+function readAgentMeta(services: StationServices) {
+  const agentNames = new Map<string, string>();
+  const timerOwners = new Map<string, string>();
+  const listenerOwners = new Map<string, string>();
+  try {
+    const { agents, timers, listeners } = services.sessions.agents.read();
+    for (const agent of agents) agentNames.set(agent.id, agent.name);
+    for (const [agentId, group] of Object.entries(timers ?? {})) {
+      for (const timer of group.timers) timerOwners.set(timer.id, agentId);
+    }
+    for (const [agentId, group] of Object.entries(listeners ?? {})) {
+      for (const listener of group.listeners) listenerOwners.set(listener.id, agentId);
+    }
+  } catch {}
+  return {
+    agentName: (id: string) => agentNames.get(id),
+    timerName: (timerId: string, agentId?: string) => {
+      const owner = agentId ?? timerOwners.get(timerId);
+      return owner ? agentNames.get(owner) : undefined;
+    },
+    listenerName: (listenerId: string) => {
+      const owner = listenerOwners.get(listenerId);
+      return owner ? agentNames.get(owner) : undefined;
+    },
+  };
+}
+
 export function dashboardPages({
   pf, cwd, state, builtin, services, harnessAccounts, harnessQuota, now = Date.now,
 }: DashboardPorts): PageBindings {
   const { store } = services.sessions;
   const liveState = (id: string) => sessionLiveState(services.sessions, id);
   const placeOf = (hub: string, wi: string) => runPlaceOf(services.cells(), hub, wi);
-
-  function agentMeta() {
-    const agentNames = new Map<string, string>();
-    const timerOwners = new Map<string, string>();
-    try {
-      const { agents, timers } = services.sessions.agents.read();
-      for (const agent of agents) agentNames.set(agent.id, agent.name);
-      for (const [agentId, group] of Object.entries(timers ?? {})) {
-        for (const timer of group.timers) timerOwners.set(timer.id, agentId);
-      }
-    } catch {}
-    return {
-      agentName: (id: string) => agentNames.get(id),
-      timerName: (timerId: string, agentId?: string) => {
-        const owner = agentId ?? timerOwners.get(timerId);
-        return owner ? agentNames.get(owner) : undefined;
-      },
-    };
-  }
+  const agentMeta = () => readAgentMeta(services);
 
   function sessionSource(): DashboardTimersSource {
     const workspaceProjects = services.workspaceProjects();
@@ -212,16 +221,12 @@ export function dashboardPages({
 
     'GET /api/dashboard/links': handle(['from', 'to'], ({ url }) => {
       const { from, to } = parseRange(url.searchParams);
-      const source: DashboardSessionSource & Pick<DashboardTimersSource, 'timerName'> = sessionSource();
+      const source = sessionSource();
       const snapshot = readSessionSnapshot(state, store);
       const { runs } = collectAgentRuns(source, snapshot, now());
       return dashboardLinks({
-        runs,
-        letters: services.mailbox.all(),
-        from,
-        to,
-        heir: snapshot.chains.tailOf,
-        timerName: id => source.timerName(id),
+        runs, letters: services.mailbox.all(), from, to, heir: snapshot.chains.tailOf,
+        timerName: id => source.timerName(id), listenerName: id => agentMeta().listenerName(id),
         session: id => sessionSummary(store.sessions.get(id), source),
       });
     }),

@@ -1,7 +1,7 @@
 import { performance } from 'node:perf_hooks';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { PfError } from '@polyforge/kernel';
-import { procEnviron, procListAll, procStat, procStillListed, type ProcStat } from './procinfo_linux.ts';
+import { groupEmpty, mapLimit, PfError } from '@polyforge/kernel';
+import { procEnviron, procListAll, procStat } from './procinfo_linux.ts';
 import { darwinProcesses, darwinStepProcesses, forgetStepProcesses } from './procinfo_darwin.ts';
 
 export const cleanupPollMs = 100;
@@ -76,23 +76,6 @@ async function countLive(pids: readonly number[]): Promise<number> {
   return live;
 }
 
-async function mapLimit<T, R>(items: readonly T[], limit: number, fn: (x: T) => Promise<R>): Promise<R[]> {
-  const out = new Array<R>(items.length);
-  let next = 0;
-  const worker = async (): Promise<void> => {
-    while (next < items.length) {
-      const i = next++;
-      out[i] = await fn(items[i]!);
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
-  return out;
-}
-
-function statAll(pids: readonly number[]): Promise<(ProcStat | null)[]> {
-  return mapLimit(pids, walkConcurrency, procStat);
-}
-
 function tryKill(pid: number, sig: NodeJS.Signals): boolean {
   try {
     process.kill(pid, sig);
@@ -126,28 +109,6 @@ export async function killGroup(pgid: number, boundMs: number): Promise<void> {
     tryKill(-pgid, 'SIGKILL');
     if (!await waitGroupEmpty(pgid, 5_000)) throw new PfError('', `process group ${pgid} refused to die`);
   }
-}
-
-async function groupEmpty(pgid: number): Promise<boolean> {
-  if (process.platform === 'darwin') {
-    return darwinProcesses().then(live => live.every(p => p.pgrp !== pgid), () => false);
-  }
-  let pids: number[];
-  try {
-    pids = await procListAll();
-  } catch {
-    return false;
-  }
-  const stats = await statAll(pids);
-  for (let i = 0; i < pids.length; i++) {
-    const st = stats[i];
-    if (!st) {
-      if (await procStillListed(pids[i]!)) return false;
-      continue;
-    }
-    if (st.state !== 'Z' && st.pgrp === pgid) return false;
-  }
-  return true;
 }
 
 async function waitGroupEmpty(pgid: number, boundMs: number): Promise<boolean> {

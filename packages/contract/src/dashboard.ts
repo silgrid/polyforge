@@ -58,6 +58,7 @@ export type RunState = 'running' | 'awaiting' | 'background' | 'done' | 'failed'
 export type StartedBy =
   | { kind: 'user' }
   | { kind: 'timer'; timer?: string }
+  | { kind: 'event'; listener?: string }
   | { kind: 'session'; session: string; title: string };
 
 export type AgentRun = {
@@ -132,7 +133,7 @@ export type TasksReply = {
 
 export type LinkNode = {
   id: string;
-  kind: 'person' | 'timer' | 'session' | 'agent';
+  kind: 'person' | 'timer' | 'event' | 'session' | 'agent';
   name: string;
   harness?: Harness;
 };

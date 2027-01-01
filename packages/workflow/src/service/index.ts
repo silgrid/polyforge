@@ -75,7 +75,7 @@ function prepareSharedFiles(targetName: string, content: unknown, fields?: LaneF
   const raw = content.files as LaneFiles;
   try {
     const parsed = parseHeader(raw['LANE.md'], undefined, fields);
-    const errors = authoringErrors(parsed, fields);
+    const errors = authoringErrors(parsed, fields, raw['LANE.md']);
     if (errors.length) throw new Error(errors.join('；'));
     const nextHeader: LaneHeader = { ...parsed, lane: targetName };
     const renamed = parsed.lane === targetName
@@ -168,7 +168,7 @@ export function workflow({ factory, custom, registry, sessions, fields, handbook
   const readLane = (dir: string, name: string, shared?: string) => loadLane(dir, name, shared, fields);
   const checkFiles = (name: string, files: LaneFiles) => validateLaneFiles(name, files, parseHeader, fields);
   const copyParsed = (files: LaneFiles) => parseCopyFiles(files, fields);
-  const checkErrors = (header: LaneHeader) => authoringErrors(header, fields);
+  const checkErrors = (header: LaneHeader, md?: string) => authoringErrors(header, fields, md);
   async function registryCall<T>(what: string, run: () => Promise<T>): Promise<T> {
     if (!registry) throw new LaneError('lane-unavailable', '未连接车道注册表');
     try {
@@ -459,9 +459,9 @@ export function workflow({ factory, custom, registry, sessions, fields, handbook
     await saveSnapshot(destination, files);
     return { header, pin };
   }
-  async function list(): Promise<LaneEntry[]> {
+  async function listWithText(): Promise<{ entry: LaneEntry; md?: string }[]> {
     const laneManifest = await readLaneManifest(custom);
-    const entries = new Map<string, LaneEntry>();
+    const entries = new Map<string, { entry: LaneEntry; md?: string }>();
     for (const name of await customDirNames(custom)) {
       const laneEntry = laneManifest?.lanes[name];
       const customized = isBuiltinName(factory, name);
@@ -485,34 +485,29 @@ export function workflow({ factory, custom, registry, sessions, fields, handbook
         const versionLabel = pending
           ? '待完成保存'
           : (active?.label ?? officialLabel ?? versionLabelForHash(laneEntry, hash) ?? shortHash(hash));
-        entries.set(name, entryFor(name, { ...base, hash, versionLabel, header, ...(pending ? { pending: true } : {}) }));
+        const entry = entryFor(name, { ...base, hash, versionLabel, header, ...(pending ? { pending: true } : {}) });
+        entries.set(name, { entry, md: files['LANE.md'] });
       } catch (err) {
-        entries.set(name, entryFor(name, { ...base, error: errorText(err) }));
+        entries.set(name, { entry: entryFor(name, { ...base, error: errorText(err) }) });
       }
     }
     if (laneManifest) {
       for (const [name, entry] of Object.entries(laneManifest.lanes)) {
         if (entries.has(name) || isBuiltinName(factory, name) || !copyMetaExists(custom, entry.id)) continue;
-        const latestHash = latestVersion(entry)?.hash;
+        const files = await readCopyFilesRaw(custom, entry.id).catch(() => ({} as LaneFiles));
+        const hash = files['LANE.md'] !== undefined ? contentHash(files) : latestVersion(entry)?.hash;
+        const md = files['LANE.md'];
         let header: LaneHeader | undefined;
-        let hash: string | undefined = latestHash;
         try {
-          const files = await readCopyFilesRaw(custom, entry.id);
-          const parsed = copyParsed(files);
-          if (parsed.header) header = parsed.header;
-          if (files['LANE.md'] !== undefined) hash = contentHash(files);
+          header = copyParsed(files).header ?? undefined;
         } catch {}
-        entries.set(name, entryFor(name, {
-          source: 'workspace',
-          version: 0,
-          builtin: false,
-          versionLabel: '待完成保存',
-          pending: true,
-          id: entry.id,
-          ...shareMeta(entry),
-          ...(hash ? { hash } : {}),
-          ...(header ? { header } : {}),
-        }));
+        entries.set(name, {
+          md,
+          entry: entryFor(name, {
+            source: 'workspace', version: 0, builtin: false, versionLabel: '待完成保存', pending: true,
+            id: entry.id, ...shareMeta(entry), ...(hash ? { hash } : {}), ...(header ? { header } : {}),
+          }),
+        });
       }
     }
     for (const name of await builtinNames(factory)) {
@@ -524,12 +519,13 @@ export function workflow({ factory, custom, registry, sessions, fields, handbook
         ...shareMeta(laneEntry),
       } as const;
       try {
-        const { hash, versionLabel, header } = await readBuiltin(name);
-        entries.set(name, entryFor(name, { ...facts, hash, versionLabel, header }));
-      } catch (err) { entries.set(name, entryFor(name, { ...facts, error: errorText(err) })); }
+        const { files, hash, versionLabel, header } = await readBuiltin(name);
+        entries.set(name, { entry: entryFor(name, { ...facts, hash, versionLabel, header }), md: files['LANE.md'] });
+      } catch (err) { entries.set(name, { entry: entryFor(name, { ...facts, error: errorText(err) }) }); }
     }
-    return [...entries.values()].sort((a, b) => a.name.localeCompare(b.name));
+    return [...entries.values()].sort((a, b) => a.entry.name.localeCompare(b.entry.name));
   }
+  const list = async (): Promise<LaneEntry[]> => (await listWithText()).map(item => item.entry);
   async function remove(name: string, options: { ifHash: string }) {
     laneName(name);
     if (!options || typeof options.ifHash !== 'string' || !options.ifHash) {
@@ -858,7 +854,7 @@ export function workflow({ factory, custom, registry, sessions, fields, handbook
       const files = laneFiles(header, raw);
       try { checkFiles(name, files); }
       catch (err) { throw new LaneError('lane-invalid', errorText(err), { cause: err }); }
-      const errors = checkErrors(header);
+      const errors = checkErrors(header, md);
       if (errors.length) throw new LaneError('lane-invalid', errors.join('；'));
       const doc = laneManifest ?? emptyLaneManifest();
       const staleKeys = findEntryKeys(doc, id);
@@ -1210,7 +1206,7 @@ export function workflow({ factory, custom, registry, sessions, fields, handbook
   };
   return {
     lanes: {
-      list, read, remove, snapshot, frozen, reconcile,
+      list, inspect: listWithText, read, remove, snapshot, frozen, reconcile,
       listCopies, readCopy, writeCopy, openCopy, discardCopy, saveCopy,
       versions, versionContent, startFromVersion, useVersion, keepMine,
     },
