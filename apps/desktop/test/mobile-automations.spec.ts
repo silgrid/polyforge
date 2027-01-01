@@ -6,16 +6,17 @@ import { signIn } from './page-fixture.ts';
 const main = (page: Page) => page.getByRole('main', { name: '自动化', exact: true });
 const list = (page: Page) => main(page).getByRole('navigation', { name: '自动化列表' });
 const detail = (page: Page) => main(page).getByRole('region', { name: '自动化详情' });
+const longTopic = 'github.pull-request.review-requested.long-topic-segment-01234567';
 
-async function openMobileAutomations(page: Page) {
-  expect((await page.request.post('/__fixture/reset', { data: {} })).ok()).toBe(true);
+async function openMobileAutomations(page: Page, options: Record<string, unknown> = {}) {
+  expect((await page.request.post('/__fixture/reset', { data: options })).ok()).toBe(true);
   await signIn(page);
   await page.getByRole('button', { name: /^会话导航/ }).click();
   await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: '自动化', exact: true }).click();
   await expect(main(page)).toBeVisible({ timeout: 20_000 });
 }
 
-test('automation list and detail fit narrow phone screens without horizontal overflow', async ({ page }) => {
+test('automation list, detail, and 64-char topic fit narrow phone screens without horizontal overflow', async ({ page }) => {
   await openMobileAutomations(page);
   await expect(list(page)).toBeVisible();
   await expect(detail(page)).toBeHidden();
@@ -27,6 +28,49 @@ test('automation list and detail fit narrow phone screens without horizontal ove
   await expect(list(page)).toBeHidden();
   const detailOverflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(detailOverflow).toBeLessThanOrEqual(1);
+
+  await openMobileAutomations(page, {
+    automations: {
+      rows: [{
+        automation: {
+          id: 'long-topic-mobile',
+          name: '长主题检查',
+          note: '手机断行测试',
+          script: 'console.log("ok");',
+          schedule: { kind: 'repeat', everyMinutes: 5 },
+          topics: [longTopic],
+          enabled: true,
+          running: false,
+        },
+        runs: [],
+        events: [{
+          eventId: 'evt-mobile-1',
+          topic: longTopic,
+          id: 'item-1',
+          title: '超长 topic 事件',
+          at: Date.now(),
+          source: 'automation',
+          automationId: 'long-topic-mobile',
+          noListener: true,
+          deliveries: [],
+        }],
+        pendingEvents: [],
+      }],
+    },
+  });
+  await list(page).getByRole('button', { name: /^长主题检查/ }).click();
+  const topicTag = detail(page).getByRole('region', { name: '计划和 topic', exact: true }).locator('.automation-topic');
+  await expect(topicTag).toHaveText(longTopic);
+  const fits = await topicTag.evaluate(tag => {
+    const card = tag.closest('.automation-card')!.getBoundingClientRect();
+    const rect = tag.getBoundingClientRect();
+    return {
+      fitsCard: rect.right <= card.right + 1,
+      noOverflow: tag.scrollWidth <= tag.clientWidth + 1,
+      pageOverflow: document.documentElement.scrollWidth - window.innerWidth <= 1,
+    };
+  });
+  expect(fits).toEqual({ fitsCard: true, noOverflow: true, pageOverflow: true });
 });
 
 test('phone switches between list and detail and handles the enable confirmation dialog @phone-390-only', async ({ page }) => {

@@ -40,7 +40,7 @@ export function ExistingEventsDialog({
       </p>
       <ul className="automation-pending-list" aria-label="待处理事件">
         {shown.map(item => <li key={`${item.topic}:${item.id}`}>
-          <span className="pf-tag">{item.topic}</span>
+          <code className="automation-topic">{item.topic}</code>
           <strong>{item.title}</strong>
           <code>{item.id}</code>
         </li>)}

@@ -1504,6 +1504,12 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
         sharesHost.setState(input);
         return json(response, { ok: true });
       }
+      if (pathname === '/__fixture/automation-run' && method === 'POST') {
+        if (!automationsFixture.updateRun(input?.id, input?.runId, input ?? {})) {
+          return json(response, { error: 'Fixture automation run not found' }, 404);
+        }
+        return json(response, { ok: true });
+      }
       if (pathname === '/__fixture/release' && method === 'POST') {
         const row = rows.get(input?.id);
         if (!row?.running) return json(response, { error: 'Fixture turn is idle' }, 409);

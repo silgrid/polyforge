@@ -63,7 +63,9 @@ export function SystemNotices({ icon: Icon, blocked, ...opening }: Opening & { i
   </div>;
 }
 
-function NoticesPopover({ id, popup, anchor, notices, note, onClose, onRead, findWorkItem, findSession, onOpenSession, onOpenAutomation }: Opening & {
+function NoticesPopover({
+  id, popup, anchor, notices, note, onClose, onRead, findWorkItem, findSession, onOpenSession, onOpenAutomation,
+}: Opening & {
   id: string; popup: RefObject<HTMLDivElement | null>; anchor: RefObject<HTMLDivElement | null>;
   notices?: SystemNotice[]; note: ReactNode; onClose: () => void; onRead: (notice: SystemNotice) => void;
 }) {

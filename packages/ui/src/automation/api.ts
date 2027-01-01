@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useState, useSyncExternalStore } from 'react';
 import { errorText } from '@polyforge/contract';
 import type {
   AutomationChange,
@@ -6,7 +6,7 @@ import type {
   AutomationRunOutputReply,
   AutomationsReply,
 } from '@polyforge/contract';
-import { connectionLost, hostJson, usePoll, useReadAgain } from '@polyforge/ui/kit/browser';
+import { connectionLost, hostJson, usePoll, usePolledRead, useReadAgain } from '@polyforge/ui/kit/browser';
 
 const endpoint = '/api/automations';
 
@@ -29,73 +29,95 @@ export function readAutomationRunOutput(id: string, runId: string, signal?: Abor
   ) as Promise<AutomationRunOutputReply>;
 }
 
-export function useAutomations() {
-  const [reply, setReply] = useState<AutomationsReply>();
-  const [error, setError] = useState<string>();
+type StoreState = {
+  reply?: AutomationsReply;
+  error?: string;
+};
+
+export function createAutomationStore(
+  read: (signal?: AbortSignal) => Promise<AutomationsReply> = readAutomations,
+  write: (input: AutomationChange) => Promise<AutomationsReply> = changeAutomation,
+) {
+  let state: StoreState = {};
+  let turn = 0;
+  const listeners = new Set<() => void>();
+
+  function publish(next: StoreState) {
+    state = next;
+    for (const listener of listeners) listener();
+  }
+
+  return {
+    snapshot: () => state,
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
+    async read(lost: () => void, signal?: AbortSignal): Promise<void> {
+      const mine = ++turn;
+      try {
+        const reply = await read(signal);
+        if (signal?.aborted || turn !== mine) return;
+        publish({ reply });
+      } catch (caught) {
+        if (signal?.aborted || turn !== mine) return;
+        if (connectionLost(caught)) lost();
+        publish({ ...state, error: errorText(caught) });
+      }
+    },
+    async change(input: AutomationChange): Promise<AutomationsReply> {
+      turn += 1;
+      const reply = await write(input);
+      turn += 1;
+      publish({ reply });
+      return reply;
+    },
+  };
+}
+
+export function useAutomations(enabled = true) {
+  const [store] = useState(() => createAutomationStore());
+  const state = useSyncExternalStore(store.subscribe, store.snapshot);
   const [revision, setRevision] = useState(0);
   const reload = useCallback(() => setRevision(count => count + 1), []);
   const lost = useReadAgain(reload);
 
-  usePoll(async signal => {
-    try {
-      const next = await readAutomations(signal);
-      if (signal.aborted) return;
-      setReply(next);
-      setError(undefined);
-    } catch (caught) {
-      if (signal.aborted) return;
-      if (connectionLost(caught)) lost();
-      setError(errorText(caught));
-    }
-  }, 15_000, [revision]);
+  usePoll(
+    async signal => {
+      if (!enabled) return;
+      await store.read(lost, signal);
+    },
+    enabled ? 15_000 : undefined,
+    [enabled, revision],
+    enabled,
+  );
 
-  const change = useCallback(async (input: AutomationChange) => {
-    const next = await changeAutomation(input);
-    setReply(next);
-    setError(undefined);
-    return next;
-  }, []);
+  const change = useCallback((input: AutomationChange) => store.change(input), [store]);
 
   return {
-    automations: reply?.automations ?? [],
-    drafts: reply?.drafts ?? [],
-    loaded: reply !== undefined,
-    error,
+    automations: state.reply?.automations ?? [],
+    drafts: state.reply?.drafts ?? [],
+    loaded: state.reply !== undefined,
+    error: state.error,
     change,
     reload,
   };
 }
 
 export function useAutomationDetail(id: string | undefined, refreshToken: number, fastPoll: boolean) {
-  const [state, setState] = useState<{ id: string; detail?: AutomationDetailReply; error?: string; loading: boolean }>();
-  const [revision, setRevision] = useState(0);
-  const reload = useCallback(() => setRevision(count => count + 1), []);
-  const lost = useReadAgain(reload);
-
-  usePoll(async signal => {
-    if (!id) return;
-    setState(current => current?.id === id ? { ...current, loading: true } : { id, loading: true });
-    try {
-      const detail = await readAutomationDetail(id, signal);
-      if (signal.aborted) return;
-      setState({ id, detail, loading: false });
-    } catch (caught) {
-      if (signal.aborted) return;
-      if (connectionLost(caught)) lost();
-      setState(current => ({
-        id,
-        detail: current?.id === id ? current.detail : undefined,
-        error: errorText(caught),
-        loading: false,
-      }));
-    }
-  }, fastPoll ? 5_000 : 15_000, [id, revision, refreshToken], Boolean(id));
-
-  const current = id && state?.id === id ? state : undefined;
+  const read = useCallback(
+    async (targetId: string, signal: AbortSignal) => ({
+      detail: await readAutomationDetail(targetId, signal),
+      token: refreshToken,
+    }),
+    [refreshToken],
+  );
+  const polled = usePolledRead(id, read, fastPoll ? 5_000 : 15_000, refreshToken);
   return {
-    detail: current?.detail,
-    error: current?.error,
-    loading: Boolean(id) && (current?.loading ?? true),
-    reload,
+    detail: polled.value?.detail,
+    synced: polled.value?.token === refreshToken,
+    error: polled.error ? errorText(polled.error) : undefined,
+    loading: polled.reading,
+    reload: polled.refresh,
   };
 }

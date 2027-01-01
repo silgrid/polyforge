@@ -1,5 +1,26 @@
+import { nextTimerAt, zonedTime } from '@polyforge/session/host';
+
 const now = () => Date.now();
 const min = 60_000;
+const oncePattern = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})$/;
+
+function nextRunAt(schedule, after) {
+  if (schedule.kind === 'continuous') return undefined;
+  if (schedule.kind === 'once') {
+    const match = oncePattern.exec(schedule.at);
+    if (!match) return undefined;
+    const [year, month, day, hour, minute] = match.slice(1).map(Number);
+    return zonedTime(year, month, day, hour, minute, schedule.zone);
+  }
+  if ('everyMinutes' in schedule) {
+    const stepMs = schedule.everyMinutes * min;
+    return (Math.floor(after / stepMs) + 1) * stepMs;
+  }
+  return nextTimerAt(
+    { at: schedule.at, zone: schedule.zone, every: schedule.everyHours, days: schedule.days },
+    after,
+  );
+}
 
 const prScript = [
   "import { execFileSync } from 'node:child_process';",
@@ -83,7 +104,7 @@ function defaultSeed() {
           hash: 'sha-ci-1',
           at: '2026-12-28 14:20',
         },
-        nextAt: base + 4 * min,
+        nextAt: nextRunAt({ kind: 'repeat', everyMinutes: 10 }, base),
         running: false,
         consecutiveFailures: 3,
       },
@@ -159,7 +180,7 @@ function defaultSeed() {
         timeoutMinutes: 15,
         version: '2026-12-31 10:00',
         enabled: true,
-        nextAt: base + 3 * min,
+        nextAt: nextRunAt({ kind: 'repeat', everyMinutes: 5 }, base),
         running: false,
         trial: {
           runId: 'trial-pr-1',
@@ -246,8 +267,7 @@ function defaultSeed() {
           id: 'run-stream-2',
           startedAt: base - 45 * min,
           status: 'running',
-          outputTail: '已连接到工单队列事件流\nheartbeat ok',
-          fullOutput: '已连接到工单队列事件流\nheartbeat ok\nheartbeat ok',
+          fullOutput: '已连接到工单队列事件流\nheartbeat ok',
         },
         {
           id: 'run-stream-1',
@@ -384,6 +404,32 @@ export function createAutomationsFixture(options) {
     return [{ run, output: fullOutput ?? run.outputTail ?? '', ...(truncated && { truncated: true }) }];
   }
 
+  function updateRun(id, runId, patch) {
+    const entry = entries.get(id);
+    const run = entry?.runs.find(item => item.id === runId);
+    if (!entry || !run) return false;
+    if (patch.appendOutput) {
+      run.fullOutput = `${run.fullOutput ?? ''}${patch.appendOutput}`;
+    }
+    if (patch.fullOutput !== undefined) {
+      run.fullOutput = patch.fullOutput;
+    }
+    if (patch.status !== undefined) {
+      run.status = patch.status;
+      if (patch.status !== 'running') {
+        const at = now();
+        run.endedAt = at;
+        run.durationMs = Math.max(0, at - run.startedAt);
+        run.outputTail = (run.fullOutput ?? '').slice(-400);
+        entry.automation.running = entry.runs.some(item => item.status === 'running');
+      }
+    }
+    if (patch.reason !== undefined) {
+      run.reason = patch.reason;
+    }
+    return true;
+  }
+
   function change(input) {
     const { action, id, existing } = input ?? {};
     const entry = typeof id === 'string' ? entries.get(id) : undefined;
@@ -399,6 +445,7 @@ export function createAutomationsFixture(options) {
       }
       if (entry.pendingEvents.length > 0) {
         if (existing === 'send') {
+          const runId = entry.automation.trial?.runId;
           for (const item of entry.pendingEvents) {
             entry.events.unshift({
               eventId: `evt-${item.id}-${now()}`,
@@ -409,26 +456,47 @@ export function createAutomationsFixture(options) {
               at: now(),
               source: 'automation',
               automationId: id,
+              ...(runId && { runId }),
+              ...(entry.hasListeners ? {} : { noListener: true }),
               deliveries: [],
             });
           }
         }
         entry.pendingEvents = [];
       }
+      const at = now();
       entry.automation.enabled = true;
       entry.automation.consecutiveFailures = 0;
       if (entry.automation.schedule.kind === 'continuous') {
         entry.automation.running = true;
         delete entry.automation.nextAt;
+        entry.runs.unshift({
+          id: `run-live-${at}`,
+          startedAt: at,
+          status: 'running',
+          fullOutput: 'started\n',
+        });
       } else {
-        entry.automation.nextAt = now() + 5 * min;
+        entry.automation.running = false;
+        const nextAt = nextRunAt(entry.automation.schedule, at);
+        if (nextAt !== undefined) entry.automation.nextAt = nextAt;
+        else delete entry.automation.nextAt;
       }
       return listReply();
     }
     if (action === 'disable') {
+      const at = now();
       entry.automation.enabled = false;
       entry.automation.running = false;
       delete entry.automation.nextAt;
+      for (const run of entry.runs) {
+        if (run.status !== 'running') continue;
+        run.status = 'stopped';
+        run.endedAt = at;
+        run.durationMs = Math.max(0, at - run.startedAt);
+        run.reason = '已停用';
+        if (run.fullOutput) run.outputTail = run.fullOutput.slice(-400);
+      }
       return listReply();
     }
     if (action === 'delete') {
@@ -439,6 +507,7 @@ export function createAutomationsFixture(options) {
   }
 
   return {
+    updateRun,
     route(method, pathname, searchParams, input) {
       if (pathname === '/api/automations') {
         return method === 'GET' ? listReply() : change(input);

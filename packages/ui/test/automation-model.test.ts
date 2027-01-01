@@ -1,8 +1,9 @@
-// carries: packages/ui/src/automation/model.ts
+// carries: packages/ui/src/automation/model.ts, packages/ui/src/automation/api.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { Automation } from '@polyforge/contract';
+import type { Automation, AutomationsReply } from '@polyforge/contract';
 import { HostError, partitionLibrary } from '@polyforge/ui/kit/browser';
+import { createAutomationStore } from '../src/automation/api.ts';
 import {
   automationTags,
   automationVersionLabel,
@@ -118,4 +119,22 @@ test('filterAutomations matches name, id, note, topic, and author; existingEvent
   });
   assert.deepEqual(existingEventsFromError(conflict), events);
   assert.equal(existingEventsFromError(new HostError('失败', { status: 500 })), undefined);
+});
+
+test('createAutomationStore discards stale reads that settle after a write', async () => {
+  const stale = Promise.withResolvers<AutomationsReply>();
+  const initial = sample({ id: 'pr-watch', enabled: true });
+  const disabled = sample({ id: 'pr-watch', enabled: false });
+  const store = createAutomationStore(
+    () => stale.promise,
+    async () => ({ automations: [disabled], drafts: [] }),
+  );
+
+  const pendingRead = store.read(() => {});
+  await store.change({ action: 'disable', id: 'pr-watch' });
+  assert.equal(store.snapshot().reply?.automations[0]?.enabled, false);
+
+  stale.resolve({ automations: [initial], drafts: [] });
+  await pendingRead;
+  assert.equal(store.snapshot().reply?.automations[0]?.enabled, false);
 });

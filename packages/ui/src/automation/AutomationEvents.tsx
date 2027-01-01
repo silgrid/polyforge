@@ -20,7 +20,7 @@ export function AutomationEvents({ events }: { events: readonly AutomationEvent[
       : <ul className="automation-event-list">
         {events.map(item => <li key={item.eventId} className="automation-event-item">
           <div className="automation-event-head">
-            <span className="pf-tag">{item.topic}</span>
+            <code className="automation-topic">{item.topic}</code>
             <strong>{item.title}</strong>
             {item.noListener && <span className="pf-tag">无监听</span>}
             <time dateTime={new Date(item.at).toISOString()} title={absoluteTime(item.at)}>

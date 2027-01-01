@@ -27,7 +27,6 @@ import './lazy-styles.ts?of=@polyforge/ui/workflow/page';
 import './lazy-styles.ts?of=@polyforge/ui/host/debug';
 import './lazy-styles.ts?of=@polyforge/ui/session/agents/page';
 import './lazy-styles.ts?of=@polyforge/ui/session/skills/page';
-import './lazy-styles.ts?of=@polyforge/ui/automation';
 import { agentTextUnsaved, LiaisonRestart, onDutyRow } from '@polyforge/ui/session/agents';
 import { quotaAgeText, QuotaMeters } from '@polyforge/ui/session/account';
 import { skillTextUnsaved } from '@polyforge/ui/session/skills';
@@ -44,13 +43,15 @@ import { OpenWebTabContext, PreviewOriginContext } from '@polyforge/ui/kit/brows
 import { hostBackground, UnsentDraftContext, unsentKinds } from '@polyforge/ui/kit/browser';
 import type { UnsentKind } from '@polyforge/ui/kit/browser';
 import { WorkRefs } from '@polyforge/ui/kit/components';
-import { SystemNotices, TeamMessages } from '@polyforge/ui/messaging';
+import { TeamMessages } from '@polyforge/ui/messaging';
 import { WorkspaceShell } from '@polyforge/ui/files/shell';
 import { lazyView, loadCopy, LoadDialog, LoadState } from './lazy-view.tsx';
 import { Button, ConfirmActionDialog, Dialog, EmptyState, ErrorDetail, Field, toast } from '@polyforge/ui/kit/components';
 import { ThemeMenu } from './ThemeMenu.tsx';
 import './app-shell.css';
 import { ListedSession } from './pages/ListedSession.tsx';
+import { AppNotices } from './pages/AppNotices.tsx';
+import { AutomationCenterPage } from './pages/AutomationCenterPage.tsx';
 import { SessionNavigation } from './pages/SessionNavigation.tsx';
 import { SettingsPageView } from './pages/SettingsPageView.tsx';
 import { remoteInstallBridge } from './client-workstations.ts';
@@ -106,7 +107,6 @@ const WorkItemsView = lazyView(() => import('@polyforge/ui/workitem').then(modul
 const WorkflowPage = lazyView(() => import('@polyforge/ui/workflow/page').then(module => module.WorkflowPage), pageState('工作流'));
 const AgentsPage = lazyView(() => import('@polyforge/ui/session/agents/page').then(module => module.AgentsPage), pageState('智能体'));
 const SkillsPage = lazyView(() => import('@polyforge/ui/session/skills/page').then(module => module.SkillsPage), pageState('技能'));
-const AutomationsPage = lazyView(() => import('@polyforge/ui/automation').then(module => module.AutomationsPage), pageState('自动化'));
 const DashboardView = lazyView(() => import('@polyforge/ui/workitem/dashboard').then(module => module.DashboardView), pageState('大盘'));
 const FileExplorer = lazyView(() => import('@polyforge/ui/files').then(module => module.FileExplorer),
   ({ hidden, onClose }, failed) => <aside className="shell-sidepanel lazy-panel" aria-label={loadCopy.name('文件', failed)} hidden={hidden}>
@@ -185,7 +185,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
     toolButtons, forkAttempts, currentConnectionKey, busy, modalError, mobileNav, setMobileNav,
     mobileNavButton, viewport, workItemFocus, setWorkItemFocus, dashboardAgent, setDashboardAgent, dashboardLiveAgents, dashboardWaitingSessions, runningJobFocus, setRunningJobFocus, navFromBack,
     setCenterPage, conversations, stationMenu, connection, harnessOptions, reportTeamUnread,
-    onConversationPage, memoryOpen, workItemsOpen, workflowsOpen, agentsOpen, skillsOpen, automationsOpen, agentsClient, aihubOpen, panel, panelOpen, runPanel, confirming, butlers, cards, cardProjects, attention, leftWidth,
+    onConversationPage, memoryOpen, workItemsOpen, workflowsOpen, agentsOpen, skillsOpen, agentsClient, aihubOpen, panel, panelOpen, runPanel, confirming, butlers, cards, cardProjects, attention, leftWidth,
     railFolded, rightMax, rightWidth, shellStyle, workspaceState, workspaceIndex,
     removedWorkspaceTitle, registered, placed, panes, session, groupLabel, placeLabel, narrow,
     activity, erasingRunning, keptWorktrees, station, localStation, currentDirectory, dataScope,
@@ -194,7 +194,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
     referenceTarget, openWorkItem, findTicket, showWorkItem, sessionRefs, openTask, canCreate, pickable, updateSessionComposer, moveDraft, open,
     openHostDialog, signIn, addedWorkspace, openSettings, closeMobileNav, setPanel, setTheme, openPanel, togglePanel, closePanel,
     previewOrigin, webTabs, openWebTab, resizeSidebar, openSession, configure, closeConnect, refresh, readList, eraseSession,
-    recordFork, forkFrom, handOver, showAgents, showAutomations, continueSession, newSession, switchHarness, letterAt, setLetterAt, all, dispatchFromPanes, closing, closeBlank } = state;
+    recordFork, forkFrom, handOver, showAgents, continueSession, newSession, switchHarness, letterAt, setLetterAt, all, dispatchFromPanes, closing, closeBlank } = state;
   const lastRunPanel = useRef<RunPanel>('jobs');
   if (runPanel) lastRunPanel.current = runPanel;
   const openRun = (wi: string, page?: 'conversation', ended?: CardRow) => { setRunningJobFocus({ wi, ...(ended && { ended }) }); setPanel('jobs', page); };
@@ -216,7 +216,6 @@ export function App({ transport }: { transport: BrowserTransport }) {
   const [updateMark, setUpdateMark] = useState<string>();
   const [liaisonTalkOn, setLiaisonTalkOn] = useState<string>();
   const [askedAgent, setAskedAgent] = useState<string>();
-  const [askedAutomation, setAskedAutomation] = useState<string>();
   const talkToLiaison = (open: boolean) => setLiaisonTalkOn(open ? connection?.key : undefined);
   const editLiaison = () => {
     setAskedAgent('liaison');
@@ -394,15 +393,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
             {(which === 'jobs' || which === 'queue') && attention[which] ? <span className="shell-tool-attention-count" title={jobLabels[which]} aria-hidden="true">
               {attention[which] > 99 ? '99+' : attention[which]}</span> : null}
           </button>)}
-        <SystemNotices key={connection?.key} icon={Icon} blocked={dataBlocked}
-          findWorkItem={async place => { const found = await findTicket(place); return () => showWorkItem(found); }}
-          findSession={id => { const heir = heirOf(all, id); return all.find(row => row.id === heir); }}
-          onOpenSession={(row, letter) => { openSession(row); setLetterAt(letter === undefined ? undefined : { session: row.id, goTo: { letter } }); foldPanel(); }}
-          onOpenAutomation={id => {
-            setAskedAutomation(id);
-            showAutomations();
-            if (viewport <= 1000) setPanel('closed', 'automations');
-          }} />
+        <AppNotices state={state} onFoldPanel={foldPanel} />
         <ThemeMenu value={theme} onChange={setTheme} icon={Icon} />
       </div>
     </header>
@@ -515,11 +506,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
             : <EmptyState actions={dataConnectionAction && <Button onClick={dataConnectionAction.run}>{dataConnectionAction.label}</Button>}>
               {dataBlocked}</EmptyState>}
         </div>}
-        {automationsOpen && <div className="shell-center-page">
-          {connection ? <AutomationsPage key={connection.key} icon={Icon} asked={askedAutomation} onAsked={() => setAskedAutomation(undefined)} />
-            : <EmptyState actions={dataConnectionAction && <Button onClick={dataConnectionAction.run}>{dataConnectionAction.label}</Button>}>
-              {dataBlocked}</EmptyState>}
-        </div>}
+        <AutomationCenterPage state={state} />
         {aihubOpen && <div className="shell-center-page">
           <DashboardView
             key={connection?.key}

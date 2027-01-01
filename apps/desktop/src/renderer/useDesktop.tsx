@@ -22,7 +22,7 @@ import { useSessionList } from '@polyforge/ui/session/list';
 import { useWorkspaceRead } from '@polyforge/ui/workspace';
 import type { ScopeWorkspaces } from '@polyforge/ui/kit/components';
 import { harnessChoice, useWorkstationSettings } from '@polyforge/ui/settings/read';
-import { reloadPlace, useReloadPlace } from './reload-place.ts';
+import { drawerForPage, panelKeys, reloadPlace, useReloadPlace } from './reload-place.ts';
 import type { CenterPage } from './reload-place.ts';
 import { useWorkstationSessionDefaults } from '@polyforge/ui/settings/read';
 import { useUsersAccess } from '@polyforge/ui/hub';
@@ -52,9 +52,6 @@ import { sendQueue } from '@polyforge/ui/session/model';
 
 export type HandedLetter = Pick<ComposerState, 'mentions'>;
 type ShellDialog = 'connect' | 'choose' | 'workstation' | 'workspace-add' | 'preview';
-const panelKeys = { conversation: 'conversationPanel', memory: 'memoryPanel', 'work-items': 'workItemsPanel', workflows: 'workflowsPanel',
-  agents: 'agentsPanel', skills: 'skillsPanel', automations: 'automationsPanel', aihub: 'dashboardPanel' } as const satisfies
-  Record<CenterPage, keyof ClientState>;
 
 type Drawer = SidePanelChoice;
 type SidePanel = Exclude<Drawer, 'closed'>;
@@ -193,11 +190,6 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   const [phonePanel, setPhonePanel] = useState<Drawer>('closed');
   const navFromBack = useRef(false);
   const webTabOpeners = useRef(new Map<string, string>());
-  const drawers: Partial<Record<CenterPage, Drawer>> = {
-    conversation: clientState.conversationPanel, memory: clientState.memoryPanel, 'work-items': clientState.workItemsPanel,
-    workflows: clientState.workflowsPanel, agents: clientState.agentsPanel, skills: clientState.skillsPanel,
-    automations: clientState.automationsPanel, aihub: clientState.dashboardPanel,
-  };
   const [centerPage, setCenterPage] = useState<CenterPage>(reloadPlace?.page ?? 'conversation');
   useReloadPlace({ page: centerPage, ...(settings && { settings: { page: settingsShown } }), ...(terminalOpen && { terminal: true }) });
   const conversations = useRef<HTMLDivElement>(null);
@@ -304,10 +296,10 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   const skillsOpen = centerPage === 'skills';
   const automationsOpen = centerPage === 'automations';
   const aihubOpen = centerPage === 'aihub';
-  const conversationPanel = drawers.conversation ?? (viewport > 1000 ? 'jobs' : 'closed');
+  const conversationPanel = drawerForPage('conversation', clientState) ?? (viewport > 1000 ? 'jobs' : 'closed');
   const savedPanel: Drawer = onConversationPage ? conversationPanel
-    : memoryOpen ? drawers.memory ?? (viewport > 1000 && conversationPanel !== 'jobs' ? conversationPanel : 'closed')
-      : drawers[centerPage] ?? 'closed';
+    : memoryOpen ? drawerForPage('memory', clientState) ?? (viewport > 1000 && conversationPanel !== 'jobs' ? conversationPanel : 'closed')
+      : drawerForPage(centerPage, clientState) ?? 'closed';
   const panel = phoneShell() ? phonePanel : phone && savedPanel === 'debug' ? 'closed' : savedPanel;
   const panelOpen = panel !== 'closed';
   const butlers = useButlers(Boolean(connection));
@@ -752,35 +744,24 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     setTerminalRequest(current => current?.serial === serial ? undefined : current);
   }, []);
 
-  function showMemory() {
+  const showPage = (page: CenterPage) => {
     setMobileNav(false);
-    setCenterPage('memory');
-  }
-
-  function showWorkItems() {
-    setMobileNav(false);
-    setCenterPage('work-items');
-  }
-
-  function showWorkflows() {
-    setMobileNav(false);
-    setCenterPage('workflows');
-  }
-
+    setCenterPage(page);
+  };
+  const showMemory = () => showPage('memory');
+  const showWorkItems = () => showPage('work-items');
+  const showWorkflows = () => showPage('workflows');
+  const showSkills = () => showPage('skills');
   function showAgents() {
     setDialog(undefined);
-    setMobileNav(false);
-    setCenterPage('agents');
+    showPage('agents');
   }
-
-  function showSkills() {
-    setMobileNav(false);
-    setCenterPage('skills');
-  }
-
-  function showAutomations() {
-    setMobileNav(false);
-    setCenterPage('automations');
+  const [askedAutomation, setAskedAutomation] = useState<string>();
+  const clearAskedAutomation = useCallback(() => setAskedAutomation(undefined), []);
+  function showAutomations(id?: string) {
+    if (id !== undefined) setAskedAutomation(id);
+    showPage('automations');
+    if (id !== undefined && viewport <= 1000) setPanel('closed', 'automations');
   }
 
   const [dashboardAgent, setDashboardAgent] = useState<string>();
@@ -889,7 +870,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     setCenterPage('conversation');
     setDialog(undefined);
     setMobileNav(false);
-    if (viewport <= 1000 && (phoneShell() ? phonePanel : drawers.conversation ?? 'closed') !== 'closed') setPanel('closed', 'conversation');
+    if (viewport <= 1000 && (phoneShell() ? phonePanel : drawerForPage('conversation', clientState) ?? 'closed') !== 'closed') setPanel('closed', 'conversation');
     const harness = first?.harness ?? startHarness;
     if (!harness) {
       toast('没有可用的 Harness，请先在设置中安装');
@@ -934,7 +915,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     archivedGroups, archivedCount, archiveOpen, directoryRows, deletedRows, generalRows, agentRows, dutyRows, agentGroups, workspaceGroups, openGroup, agentsExpanded, railActivity, railPlace,
     generalOpen, workspacesOpen, abilitiesOpen, deletedOpen, shownCount, workstationSettings, sessionTitle, dashboardAgent, dashboardLiveAgents, dashboardWaitingSessions,
     canCreate, open, openWorkspaceAdd, configureWorkspace, openSettings, showMemory, showWorkItems, showWorkflows,
-    showAgents, showSkills, showAutomations, showDashboard, showPreview, setPreviewOrigin, webTabs, openWebTab, toggleGroup, openSession, renameSession,
+    showAgents, showSkills, showAutomations, askedAutomation, clearAskedAutomation, showDashboard, showPreview, setPreviewOrigin, webTabs, openWebTab, toggleGroup, openSession, renameSession,
     askArchive, setArchived, archiveSession, publishSession, pinSession, reload, pulledRefresh, listPull, newSession,
     sessionFor, transport, origin, hosts, connected, adoptWorkspaces,
     setSettings, setSettingsShown, theme, preferences, setJobsRevision, currentConnectionKey, harnessSetup, claude,

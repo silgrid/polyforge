@@ -3,6 +3,7 @@ import type { ComponentType } from 'react';
 import type { Automation } from '@polyforge/contract';
 import { isCustom, partitionLibrary, pickLibraryItem } from '@polyforge/ui/kit/browser';
 import {
+  BackIcon,
   Button,
   ConfirmActionDialog,
   EmptyState,
@@ -19,26 +20,43 @@ import './automations-page.css';
 
 export function AutomationsPage({
   icon: Icon,
+  blocked,
+  connectionAction,
   asked,
   onAsked,
 }: {
   icon: ComponentType<{ name: 'search' }>;
+  blocked?: string;
+  connectionAction?: { label: string; run: () => void };
   asked?: string;
   onAsked?: () => void;
 }) {
-  const { automations, loaded, error, change, reload } = useAutomations();
+  const { automations, loaded, error, change, reload } = useAutomations(blocked === undefined);
   const [installedFolded, setInstalledFolded] = useInstalledFold('automationsInstalledFolded');
   const [selected, setSelected] = useState<string>();
+  const [missingAsked, setMissingAsked] = useState<string>();
   const [query, setQuery] = useState('');
   const deleting = useConfirmAction<Automation>();
 
   useEffect(() => {
     if (!asked || !loaded) return;
     const target = automations.find(row => row.id === asked);
-    if (target?.origin) setInstalledFolded(false);
-    setSelected(asked);
+    if (target) {
+      if (target.origin) setInstalledFolded(false);
+      setSelected(asked);
+      setMissingAsked(undefined);
+    } else {
+      setSelected(undefined);
+      setMissingAsked(asked);
+    }
     onAsked?.();
   }, [asked, loaded, automations]);
+
+  if (blocked !== undefined) {
+    return <EmptyState actions={connectionAction && <Button onClick={connectionAction.run}>{connectionAction.label}</Button>}>
+      {blocked}
+    </EmptyState>;
+  }
 
   const found = filterAutomations(automations, query);
   const groupOptions = {
@@ -50,33 +68,46 @@ export function AutomationsPage({
   const { installed, custom } = partitionLibrary(found, groupOptions);
   const words = query.trim();
   const visible = [...(words.length > 0 || !installedFolded ? installed : []), ...custom];
-  const automation = pickLibraryItem({
-    selected,
-    keyOf: row => row.id,
-    all: automations,
-    visible,
-    installed: allInstalled,
-  });
+  const automation = missingAsked
+    ? undefined
+    : pickLibraryItem({
+      selected,
+      keyOf: row => row.id,
+      all: automations,
+      visible,
+      installed: allInstalled,
+    });
+
+  function selectRow(id: string) {
+    setMissingAsked(undefined);
+    setSelected(id);
+  }
 
   function renderRow(row: Automation) {
     const tags = automationTags(row);
-    const sub = [
-      row.origin ? `${row.origin.by}公开` : '',
-      scheduleSummary(row.schedule),
-      row.note,
-    ].filter(Boolean).join(' · ');
+    const sub = [scheduleSummary(row.schedule), row.note].filter(Boolean).join(' · ');
     return <button
       key={row.id}
       type="button"
       className="pf-list-row"
       aria-pressed={row === automation}
-      onClick={() => setSelected(row.id)}
+      onClick={() => selectRow(row.id)}
     >
       <span className="agents-face" data-face={[...row.name][0]} data-own={isCustom(row) || undefined} aria-hidden="true" />
       <span className="agents-row-name"><strong>{row.name}</strong><LibraryTags tags={tags} /></span>
       <small>{sub}</small>
     </button>;
   }
+
+  const missingView = missingAsked && <section className="agents-detail" aria-label="自动化详情">
+    {automations.length > 0 && <div className="automation-missing-bar">
+      <Button kind="icon" className="agents-back" data-back-action="" aria-label="返回列表" icon={<BackIcon />}
+        onClick={() => setMissingAsked(undefined)} />
+    </div>}
+    <EmptyState className="automation-empty-page" title="这个任务已经删掉">
+      这条提醒对应的自动化任务（<code>{missingAsked}</code>）已不存在。
+    </EmptyState>
+  </section>;
 
   return <main className="agents-page" aria-label="自动化">
     <div className="agents-content">
@@ -88,14 +119,17 @@ export function AutomationsPage({
         <Button onClick={reload}>重试</Button>
       </div>}
       {!loaded && !error && <p className="agents-empty" role="status">正在读取自动化…</p>}
-      {loaded && !error && automations.length === 0 && <EmptyState
+      {loaded && !error && automations.length === 0 && (missingView || <EmptyState
         className="automation-empty-page"
         title="还没有自动化任务"
       >
         自动化任务按计划在主机上运行 TypeScript 脚本，可单独执行，也可通过 <code>pf event send</code> 发出事件由智能体监听处理。
         在「自动化 › 新建」中和 AI 聊清楚触发条件与脚本逻辑即可创建，也可以从 AIHub 安装已公开的自动化任务。
-      </EmptyState>}
-      {automation && <div className="agents-layout" data-detail={automation.id === selected ? '' : undefined}>
+      </EmptyState>)}
+      {automations.length > 0 && <div
+        className="agents-layout"
+        data-detail={missingAsked || automation?.id === selected ? '' : undefined}
+      >
         <LibraryList
           ariaLabel="自动化列表"
           intro={<p className="agents-note">主机按计划运行 TypeScript 脚本，可发出事件交由智能体处理。</p>}
@@ -111,13 +145,13 @@ export function AutomationsPage({
           emptyCustom="暂无自定义自动化任务。可在「自动化 › 新建」中让 AI 协助编写。"
           emptySearch="没有匹配的自动化任务。"
         />
-        <AutomationDetail
+        {missingView || (automation && <AutomationDetail
           key={automation.id}
           automation={automation}
           change={change}
           onDelete={() => deleting.ask(automation)}
           onBack={() => setSelected(undefined)}
-        />
+        />)}
       </div>}
     </div>
     <ConfirmActionDialog
