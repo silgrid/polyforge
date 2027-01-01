@@ -90,6 +90,25 @@ export function clockText(at: number | string | Date): string {
   return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
+export function budgetText(budget: string | undefined): string {
+  const value = budget?.trim();
+  if (!value) return '';
+  const parts: string[] = [];
+  let at = 0;
+  for (const match of value.matchAll(/(\d+(?:\.\d+)?)(ms|s|m|h)/g)) {
+    if (match.index !== at) return value;
+    const amount = match[1]!;
+    const unit = match[2]!;
+    parts.push(unit === 'h' ? `${amount} 小时` : unit === 'm' ? `${amount} 分钟` : unit === 's' ? `${amount} 秒` : `${amount} 毫秒`);
+    at = match.index + match[0].length;
+  }
+  if (!at || at !== value.length) return value;
+  if (parts.length > 1 && parts.at(-1)?.endsWith(' 分钟')) {
+    parts[parts.length - 1] = parts.at(-1)!.replace(/ 分钟$/, ' 分');
+  }
+  return parts.join(' ');
+}
+
 export function formatDuration(ms: number, coarse = false): string {
   const total = Math.max(0, Math.floor(ms / 1000));
   if (total < 60) return `${total} 秒`;

@@ -4,28 +4,16 @@ import { Button, ConfirmActionDialog, ErrorDetail, InlineSwitch, useAction, useC
 import { timerScheduleText, zonedDayMinute } from '../../../kit/format.ts';
 import { useNow } from '../../../kit/session-time.ts';
 import type { SettingsHarnessDefaults } from '../../../models/index.ts';
-import { directoryLabel, projectName, removedWorkspaceLabel } from '../../model/session-groups.ts';
-import { onlyProject } from '../ProjectRows.tsx';
+import { agentPlaceText } from './AgentPlaceFields.tsx';
 import { defaultsFor } from './AgentPicks.tsx';
 import type { AgentSessions } from './AgentRuns.tsx';
 import { AgentTimerDialog } from './AgentTimerDialog.tsx';
 
 const browserTimeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
 
-function placeText(timer: AgentTimerRow, workspaces: readonly Workspace[], onDuty: boolean) {
-  const workspace = workspaces.find(item => item.path === timer.workspace);
-  if (!workspace) {
-    const base = `${directoryLabel(timer.workspace)}（${removedWorkspaceLabel}）`;
-    return !onDuty && timer.project ? `${base} · ${projectName(timer.project)}` : base;
-  }
-  if (onDuty) return workspace.name;
-  const project = timer.project || onlyProject(workspace);
-  return project ? `${workspace.name} · ${projectName(project)}` : workspace.name;
-}
-
 function timerHeadLine(timer: AgentTimerRow, workspaces: readonly Workspace[], onDuty: boolean, localZone: string) {
   const zoneSuffix = timer.zone !== localZone ? `（${timer.zone}）` : '';
-  return `${timerScheduleText(timer)}${zoneSuffix} · ${placeText(timer, workspaces, onDuty)}`;
+  return `${timerScheduleText(timer)}${zoneSuffix} · ${agentPlaceText(timer, workspaces, onDuty)}`;
 }
 
 function timerWhatLine(timer: AgentTimerRow) {

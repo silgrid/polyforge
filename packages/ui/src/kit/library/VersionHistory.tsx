@@ -42,7 +42,7 @@ export function useVersions<Text>(subject: Versioned, readVersions: (id: string,
   send: (input: VersionAnswer) => Promise<unknown>) {
   const [viewed, view] = useState<Viewed>();
   const choosing = useAction();
-  const read = useCallback((signal: AbortSignal) => readVersions(subject.id, signal), [subject]);
+  const read = useCallback((signal: AbortSignal) => readVersions(subject.id, signal), [subject.id, readVersions]);
   const { current, refresh } = useScopedRead(JSON.stringify([subject.id, subject.version, subject.origin?.hash, subject.shared?.length]), true, read, errorText);
 
   const answer = (input: VersionAnswer, key: string, said: string) => void choosing.run(async () => {
@@ -87,15 +87,16 @@ export function ShareUpdate({ subject, news, shares, versions, onChanged }: {
   versions: VersionsView;
   onChanged: () => void;
 }) {
-  const { action, adopt, keep } = useShareNewsActions(shares, subject.id, news, () => {
+  const { action, adopt, keep, dialog } = useShareNewsActions(shares, subject.id, news, () => {
     onChanged();
     versions.refresh();
-  });
+  }, { name: subject.name });
 
   return <>
     <ShareNewsNotice news={news} busy={action.busy} activeAction={action.active}
       onCompare={() => versions.view({ as: 'share-news' })} onAdopt={adopt} onKeep={keep} />
     {action.error && !versions.viewed && <ErrorDetail className="desktop-form-error" detail={action.detail}>{action.error}</ErrorDetail>}
+    {dialog}
   </>;
 }
 
@@ -226,15 +227,18 @@ function ShareNewsDialog<Text>({ subject, news, shares, versions, parts, readSha
     onChanged?.();
     versions.refresh();
     close();
-  });
+  }, { name: subject.name });
 
-  return <NewsCompareDialog title={`「${subject.name}」有新版本`} upstreamLabel="新版本改了什么"
-    busy={shareActions.action.busy} loading={!compare && !current?.failure} loadError={current?.failure}
-    onRetry={refresh} onClose={close} footer={shareActions.footer} error={shareActions.error}
-    upstream={compare && <Changes before={`已装的 ${subject.origin!.version}`} after={`新版本 ${news.version}`} changes={compare.news} title={parts.title} />}
-    mine={subject.version
-      ? compare && <Changes before={`新版本 ${news.version}`} after={versionName(subject, subject.version)} changes={compare.mine} title={parts.title} />
-      : undefined} />;
+  return <>
+    <NewsCompareDialog title={`「${subject.name}」有新版本`} upstreamLabel="新版本改了什么"
+      busy={shareActions.action.busy} loading={!compare && !current?.failure} loadError={current?.failure}
+      onRetry={refresh} onClose={close} footer={shareActions.footer} error={shareActions.error}
+      upstream={compare && <Changes before={`已装的 ${subject.origin!.version}`} after={`新版本 ${news.version}`} changes={compare.news} title={parts.title} />}
+      mine={subject.version
+        ? compare && <Changes before={`新版本 ${news.version}`} after={versionName(subject, subject.version)} changes={compare.mine} title={parts.title} />
+        : undefined} />
+    {shareActions.dialog}
+  </>;
 }
 
 function NewsDialog<Text>({ subject, news, history, versions, parts }: OpenDialogProps<Text> & { news: AgentTextChange[] }) {

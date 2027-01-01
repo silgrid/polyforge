@@ -11,7 +11,6 @@ import './lazy-styles.ts?of=./settings/AddHostDialog.tsx';
 import './lazy-styles.ts?of=@polyforge/ui/files';
 import { fileEdits } from '@polyforge/ui/files/model';
 import { registerRefreshParticipant } from './refresh-check.ts';
-import { latestRead } from './latest-read.ts';
 import { answerQuestion, ButlerAsk, cardRef, cardTitle, markRead, PrepDecision, RunPane, RunTalk, runAsks, type ButlerSessionSlots, type RenderStep, type RunPanel, type RunTicketButler } from '@polyforge/ui/execution';
 import { availableLanes, pageLanes, projectSettings } from './lanes.ts';
 import { useDispatchModelsOf, WorkExecution, workLabels } from './pages/work-execution.tsx';
@@ -52,6 +51,7 @@ import './app-shell.css';
 import { ListedSession } from './pages/ListedSession.tsx';
 import { AppNotices } from './pages/AppNotices.tsx';
 import { AutomationCenterPage } from './pages/AutomationCenterPage.tsx';
+import { EditingSessionSlot } from './pages/EditingSessionSlot.tsx';
 import { SessionNavigation } from './pages/SessionNavigation.tsx';
 import { SettingsPageView } from './pages/SettingsPageView.tsx';
 import { remoteInstallBridge } from './client-workstations.ts';
@@ -64,39 +64,6 @@ import { LetterPassing, useAgentWriting, useChatAsking } from './session-chooser
 import { useTicketChat } from './ticket-chat.tsx';
 import { Icon } from './pages/ShellIcon.tsx';
 const pageState = (what: string) => (_props: unknown, failed: boolean) => <LoadState className="lazy-load-state" what={what} failed={failed} />;
-function EditingSessionSlot({ title, onBusy, onRefresh, onList, statusTick, ...props }: Omit<ComponentProps<typeof SessionPanel>, 'sessionId' | 'onSettled' | 'onActivity'> & { title: string; session: Session; statusTick?: number; onBusy: (busy: boolean) => void; onRefresh: () => void; onList?: () => void }) {
-  const serial = useRef(0);
-  const read = () => {
-    const apply = latestRead(serial);
-    void call(props.transport, 'status', { key: props.connection.key, id: props.session.id }).then(
-      value => apply(() => onBusy(Boolean(value.running || value.awaiting || (value.background ?? 0) > 0))),
-      () => apply(() => onBusy(false)),
-    );
-  };
-  useEffect(() => { read(); }, [props.connection.key, props.session.id, statusTick]);
-  const typingIn = useRef<{ host: Element; field: HTMLTextAreaElement } | null>(null);
-  const onSwitched = (to: string) => {
-    const at = document.activeElement;
-    if (at instanceof HTMLTextAreaElement) {
-      const host = at.closest('aside');
-      typingIn.current = host ? { host, field: at } : null;
-    } else {
-      typingIn.current = null;
-    }
-    props.onSwitched?.(to);
-  };
-  useEffect(() => {
-    const saved = typingIn.current;
-    typingIn.current = null;
-    if (!saved || document.activeElement !== document.body) return;
-    const box = saved.host.querySelector('textarea');
-    if (!box) return;
-    box.focus({ preventScroll: true });
-    box.setSelectionRange(saved.field.selectionStart, saved.field.selectionEnd, saved.field.selectionDirection);
-  }, [props.session.id]);
-  return <SessionPanel {...props} sessionId={props.session.id} session={{ ...props.session, title }} label={title} showLocation={false} onSwitched={onSwitched}
-    onSettled={() => { read(); onRefresh(); }} onActivity={() => { read(); onList?.(); }} />;
-}
 const workDecision: ComponentProps<typeof WorkItemsView>['decide'] = (item, workspace, onDecided, chat) =>
   <PrepDecision item={item} workspace={workspace} chat={chat} onDecided={onDecided} />;
 const MemoryView = lazyView(() => import('@polyforge/ui/memory').then(module => module.MemoryView),
@@ -504,7 +471,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
             : <EmptyState actions={dataConnectionAction && <Button onClick={dataConnectionAction.run}>{dataConnectionAction.label}</Button>}>
               {dataBlocked}</EmptyState>}
         </div>}
-        <AutomationCenterPage state={state} />
+        <AutomationCenterPage state={state} editingProps={editingProps} />
         {aihubOpen && <div className="shell-center-page">
           <DashboardView
             key={connection?.key}

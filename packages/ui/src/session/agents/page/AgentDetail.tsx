@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { errorText, hasNews, onlineMark } from '@polyforge/contract';
-import type { Agent, AgentChange, AgentTimers as AgentTimersState, Workspace } from '@polyforge/contract';
+import type { Agent, AgentChange, AgentListeners as AgentListenersState, AgentTimers as AgentTimersState, Workspace } from '@polyforge/contract';
 import { libraryTags, readShareContent, shareAuthor } from '@polyforge/ui/kit/browser';
 import type { SharesState } from '@polyforge/ui/kit/browser';
 import { Button, ChoiceError, LibraryHead, OfficialUpdate, SafeSessionMarkdown, ShareUpdate, toast, useClosed, useVersions, VersionDialog, VersionHistory, versionName } from '@polyforge/ui/kit/components';
@@ -18,15 +18,32 @@ import { AgentRuns } from './AgentRuns.tsx';
 import type { AgentSessions } from './AgentRuns.tsx';
 import { AgentSettings, FixedSettings, FixedText } from './AgentSettings.tsx';
 import type { AgentSettingsHost } from './AgentSettings.tsx';
+import { AgentListeners } from './AgentListeners.tsx';
 import { AgentTimers } from './AgentTimers.tsx';
 
 type Edit = Extract<AgentChange, { action: 'change' }>['change'];
 
-export function AgentDetail({ agent, timers, icon, workspaces, sessions, picked, shares, change, onRefresh, onReload, onStart, onTalk, editing, onEdit, onDelete, onBack, ...host }: AgentSettingsHost & {
-  agent: Agent; timers?: AgentTimersState; icon: AgentsIcon; workspaces: Workspace[]; sessions: AgentSessions; picked?: string;
+export function AgentDetail({
+  agent, timers, listeners, icon, workspaces, sessions, picked, shares, change,
+  onRefresh, onReload, onStart, onTalk, editing, onEdit, onDelete, onBack, ...host
+}: AgentSettingsHost & {
+  agent: Agent;
+  timers?: AgentTimersState;
+  listeners?: AgentListenersState;
+  icon: AgentsIcon;
+  workspaces: Workspace[];
+  sessions: AgentSessions;
+  picked?: string;
   shares?: SharesState;
-  change: ChangeAgent; onRefresh: () => void; onReload?: () => void;
-  onStart: (start: AgentStart) => void; onTalk: () => void; editing: boolean; onEdit: () => void; onDelete: () => void; onBack: () => void;
+  change: ChangeAgent;
+  onRefresh: () => void;
+  onReload?: () => void;
+  onStart: (start: AgentStart) => void;
+  onTalk: () => void;
+  editing: boolean;
+  onEdit: () => void;
+  onDelete: () => void;
+  onBack: () => void;
 }) {
   const { id, builtin, fixed, ...own } = agent;
   const { handOver, ...listed } = sessions;
@@ -53,12 +70,13 @@ export function AgentDetail({ agent, timers, icon, workspaces, sessions, picked,
   const currentShared = versions.history?.versions.find(row => row.version === agent.version)?.shared;
   const currentPublished = onlineMark('agent', currentShared, agent.id, shareRows).length > 0;
   const hasTimers = Boolean(timers?.on && timers.timers.length > 0);
+  const hasListeners = Boolean(listeners?.on && listeners.listeners.length > 0);
   const outdated = Boolean(fixed && onDutyRow(sessions.rows, id)?.outdated);
   const tags = libraryTags({
     builtin,
     origin: agent.origin,
     author,
-    typeTags: agentTypeTags(agent, hasTimers),
+    typeTags: agentTypeTags(agent, hasTimers, hasListeners),
     modified: Boolean((builtin || agent.origin) && agent.version),
     officialNews: Boolean(agent.news),
     shareKind: 'agent',
@@ -118,6 +136,14 @@ export function AgentDetail({ agent, timers, icon, workspaces, sessions, picked,
             sessions={sessions}
             sessionDefaults={host.sessionDefaults}
             onSave={(on, list) => send({ action: 'timers', id, on, timers: list })}
+          />}
+          listeners={<AgentListeners
+            agent={agent}
+            entry={listeners}
+            workspaces={workspaces}
+            sessionDefaults={host.sessionDefaults}
+            onRefresh={onRefresh}
+            onSave={(on, list) => send({ action: 'listeners', id, on, listeners: list })}
           />}
         />}
     </div>
