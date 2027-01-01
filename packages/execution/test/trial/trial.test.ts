@@ -198,3 +198,26 @@ test('a dual-use lane routes to the plain engine without git (including red), or
   });
   assert.deepEqual([withCode.ok, withCode.words?.engine], [true, '真工单的检查']);
 });
+
+test('a ticket trial accepts a script step owing plan-light evidence and rejects a no-evidence script before merge', async () => {
+  const scriptVerify: LaneStep = {
+    id: 'verify',
+    run: 'scripts/verify.ts',
+    budget: '30m',
+    back: ['build'],
+    owes: [{ file: 'artifacts/verify/report.md' }, { evidence: 'plan-light' }],
+  };
+  const verifiedLane = lane([build, review, sync, scriptVerify, merge], {
+    done: [{ handoff: 'verdict' }, { file: 'artifacts/verify/report.md' }, { evidence: 'plan-light' }],
+  });
+  const okTrial = await run(verifiedLane, {
+    failed: '[{build: {code: true}}, review, sync, {verify: {red: [plan-light], status: fail}}, {build: {code: true}}, review, sync, verify, merge]',
+  });
+  assert.equal(okTrial.ok, true, JSON.stringify(okTrial));
+
+  const notifyOnly: LaneStep = { id: 'notify', run: 'scripts/notify.ts', budget: '5m', owes: [{ handoff: 'sent' }] };
+  const unverifiedLane = lane([sync, notifyOnly, merge], { done: [{ handoff: 'sent' }] });
+  const bad = await failure(unverifiedLane, 'normal', '[{sync: {code: true}}, notify, merge]');
+  assert.equal(bad.at, 'merge');
+  assert.match(bad.engine.join(), /缺 merge:code：要合入的提交第 2 版代码没有验证过/);
+});

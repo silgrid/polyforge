@@ -115,12 +115,13 @@ async function workStep(ctx: WalkContext, step: LaneStep, says: TrialSays): Prom
   const owed = (step.owes ?? []).map(oweKey).filter(key => !says.missing?.includes(key));
   const names = (kind: string) => owed.filter(key => key.startsWith(`${kind}:`)).map(key => key.slice(kind.length + 1));
   for (const file of names('file')) putFile(dir, file, file.endsWith('.json') ? '{}' : 'trial\n');
-  const red = script && says.status ? [step.id] : says.red ?? [];
-  for (const label of new Set([...script ? [step.id] : names('evidence'), ...red])) {
+  const red = new Set(says.red ?? []);
+  const recorded = new Set([...names('evidence'), ...red]);
+  for (const label of recorded) {
     const planned = await state.evidenceCommands?.(run, dir, step.id, label);
     const commands = planned?.length ? planned : [{ argv: ['true'], cwd: state.cwd ?? dir }];
     for (const { argv, cwd } of commands) {
-      const failed = red.includes(label);
+      const failed = red.has(label) || (script && label === step.id && Boolean(says.status));
       append(join(dir, 'evidence.jsonl'), {
         id: `${step.id}@${run.round}`,
         ...stamp(run, now),
@@ -133,6 +134,20 @@ async function workStep(ctx: WalkContext, step: LaneStep, says: TrialSays): Prom
         passed: !failed,
       });
     }
+  }
+  if (script && !recorded.has(step.id) && !says.missing?.includes(`evidence:${step.id}`)) {
+    const failed = Boolean(says.status) || red.size > 0;
+    append(join(dir, 'evidence.jsonl'), {
+      id: `${step.id}@${run.round}`,
+      ...stamp(run, now),
+      label: step.id,
+      synthetic: true,
+      ...state.evidenceExtra,
+      argv: ['true'],
+      cwd: state.cwd ?? dir,
+      exit: failed ? 1 : 0,
+      passed: !failed,
+    });
   }
   const fieldValue = parts.defaultField ?? defaultFieldValue;
   const fields = { ...Object.fromEntries(names('handoff').map(name => [name, fieldValue(step, name)])), ...says.handoff };
