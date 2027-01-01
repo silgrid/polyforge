@@ -87,6 +87,15 @@ function shippedIn(root: string): Shipped[] {
   });
 }
 
+function builtinOnly({ using, versions, official, seen }: Kept): Kept {
+  return {
+    ...(using && { using }),
+    ...(versions && { versions: versions.map(({ at, text, shared }) => ({ at, text, ...(shared && { shared }) })) }),
+    ...(official && { official: { at: official.at, text: official.text } }),
+    ...(seen && { seen: { text: seen.text } }),
+  };
+}
+
 function inUse(kept: Kept): SkillInUse {
   const content = kept.using ? versionText(kept, kept.using) : kept.official!;
   return { ...pickText(content), ...(kept.using && { version: kept.using }) };
@@ -120,7 +129,9 @@ export function createSkills<Principal>({ state, skill, home = '', store, start,
 
   function load(): Saved {
     const saved = readSaved();
-    for (const { id, body } of shipped) saved[id] = withOfficial(saved[id] ?? {}, { text: body });
+    for (const { id, body } of shipped) {
+      saved[id] = withOfficial(builtinOnly(saved[id] ?? {}), { text: body });
+    }
     return saved;
   }
 

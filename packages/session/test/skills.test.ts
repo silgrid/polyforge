@@ -295,6 +295,57 @@ test('editing the skill authoring skill updates what a newly opened skill editin
   }
 });
 
+test('a pre-existing custom or shared skill with a new built-in id keeps its body under the official header, opens clean and switches back to official', async t => {
+  const w = world(t);
+  await w.ready();
+  const prior = {
+    'skill-authoring': {
+      origin: { hub: 'team', user: 'u1', item: 'skill-authoring', by: '小满', version: '20261230.1', at: '2026-12-30T08:00:00Z', hash: 'h1' },
+      using: '20261230.1',
+      versions: [{ at: '2026-12-30 10:00', name: '自建写技能', when: '自定义触发', text: '用户正文\n' }],
+    },
+  };
+  writeFileSync(join(w.state, 'skills.json'), `${JSON.stringify(prior, null, 2)}\n`);
+  await w.restart();
+
+  const row = w.row('skill-authoring');
+  assert.equal(row.builtin, true);
+  assert.equal(row.name, '写技能');
+  assert.equal(row.when, 'skill-authoring 的什么时候用');
+  assert.equal(row.text, '用户正文\n');
+  assert.equal(row.version, '20261230.1');
+  assert.equal(row.origin, undefined);
+  for (const base of bases) {
+    const link = w.target('skill-authoring', base);
+    assert.equal(readlinkSync(link), join(w.state, 'skills', 'skill-authoring'));
+    assert.equal(readFileSync(join(link, 'SKILL.md'), 'utf8'), `${headerOf('skill-authoring')}\n用户正文\n`);
+  }
+
+  const history = w.versions('skill-authoring');
+  assert.deepEqual(history.versions[0]!.text, { text: '用户正文\n' });
+  assert.deepEqual(history.versions[0]!.changes.map(({ part }) => part), ['text']);
+
+  await w.act({ action: 'draft', id: 'skill-authoring' });
+  const opened = w.read().drafts.find(draft => draft.id === 'skill-authoring')!;
+  assert.deepEqual(opened, { id: 'skill-authoring', text: '用户正文\n', untouched: true });
+
+  const draftDir = join(w.state, 'skill-drafts', 'skill-authoring');
+  writeFileSync(join(draftDir, 'base.json'), JSON.stringify({ text: '用户正文\n', name: '自建写技能', when: '自定义触发', version: '20261230.1' }));
+  assert.equal(w.read().drafts.find(draft => draft.id === 'skill-authoring')!.untouched, true);
+  await w.act({ action: 'draft-change', id: 'skill-authoring', text: '再改一版\n' });
+  const edited = w.read().drafts.find(draft => draft.id === 'skill-authoring')!;
+  assert.equal(edited.moved, undefined);
+  assert.equal(edited.save?.overwrite, '20261230.1');
+
+  await w.act({ action: 'draft-drop', id: 'skill-authoring' });
+  await w.act({ action: 'use', id: 'skill-authoring' });
+  assert.equal(w.row('skill-authoring').version, undefined);
+  assert.equal(w.row('skill-authoring').text, 'skill-authoring 官方正文\n');
+  for (const base of bases) {
+    assert.equal(readlinkSync(w.target('skill-authoring', base)), w.officialDir('skill-authoring'));
+  }
+});
+
 test('a skill draft saved after the version in use changed asks first and saves anyway', async t => {
   const w = world(t);
   await w.ready();
