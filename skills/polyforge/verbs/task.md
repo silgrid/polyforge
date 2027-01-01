@@ -59,7 +59,7 @@ through a ticket (`pf file create --bundle <lane>` + `pf submit`,
 `verbs/execute-intent.md`); an errand owns no work item and produces no
 deliverable.
 
-A ticket's plan review goes to the agent 审方案 (`plan-review`), else to a
+A ticket's plan review goes to a plan-review agent on rule 7's list, else to a
 sub-agent as such an errand (审方案的做法见 `skills/ticket-talk/SKILL.md`): neither
 writes the ticket, and no task prepares one.
 

@@ -50,8 +50,8 @@ upgrade notifies you when the official built-in changes without overwriting your
 version.
 
 Copies are not claimed by work items, and per-file autosave writes only the copy. A save
-requires the user's confirmation, waits while its workflow session is replying,
-and either creates a new version (`YYYYMMDD.N`, UTC) or overwrites the active
+waits while its workflow session is replying and writes directly,
+either creating a new version (`YYYYMMDD.N`, host timezone) or overwriting the active
 version when editing began (keeping its label and timestamp); version history,
 switching versions, returning to official, comparison and starting from an older
 version read the content library. A copy must carry every brief it names, `_shared/…` ones
@@ -136,8 +136,11 @@ choose a next step without guessing?
 ### Trial run
 
 A trial run walks the lane on paper in a few seconds: no session, no model,
-no real repository or ticket. It uses the merge, completion and rework checks
-a real ticket meets, so it finds what a format check cannot: a file one of the
+no real repository or ticket. Lanes that require a ticket or whose `trial.yaml`
+uses `code` use a throwaway Git repository and the merge, completion
+and rework checks a real ticket meets; other lanes run the engine's completion
+and rework checks without creating a Git repository.
+It finds what a format check cannot: a file one of the
 paths never delivers, or a verification that ran before the last sync. Press
 **试跑** on the Workflows page or run `pf workflow trial`; the page draws each
 path on the flow chart and says where it stopped and why.
@@ -158,12 +161,14 @@ disposable item and inspect its handoffs, evidence, decisions and final artifact
 
 ## Workspace rules and Step access
 
-A session step reads the workspace `AGENTS.md` mapped to its project, not
+A session step reads the workspace `AGENTS.md` (the project's workspace for a ticket, or the run's workspace for a standalone run), not
 the capsule: Pi steps append it when their native loader does not already
 read it, while Claude Code, Antigravity and Codex steps receive the mapped rules
 once in the step brief (Antigravity's fixed system prompt only points at the
-prompt instructions). Repository-local `AGENTS.md` files are still read in
-each repository. Antigravity steps require an explicit `access.network: open`
+prompt instructions). Ticket steps running over repositories also read each
+repository's `repos/<repo>/AGENTS.md` (else `CLAUDE.md`), while standalone
+workflow steps have no repositories and receive only generic working principles
+(`principles.md`) and `run-step.md`. Antigravity steps require an explicit `access.network: open`
 with permissions the runtime can satisfy; the default `network: off` refuses
 Antigravity before dispatch, and a model override naming Antigravity is
 refused for such a step. One-shot tasks skip candidates whose harness cannot

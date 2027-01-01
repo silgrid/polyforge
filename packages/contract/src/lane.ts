@@ -1,5 +1,6 @@
 import type { ShareMark, ShareOrigin } from './shares.ts';
 import type { WorkflowSessionView } from './workflow-session.ts';
+import { isRecord } from './wire/client/wire.ts';
 
 export const LANE_FORMAT = 1;
 
@@ -8,11 +9,26 @@ export type LaneOwe = { file: string } | { evidence: string } | { handoff: strin
 
 export type LaneMetric = 'review' | 'fixup' | 'verification';
 
-export const LANE_TOOLS = ['sync', 'publish', 'merge'] as const;
-export type LaneTool = (typeof LANE_TOOLS)[number];
+export type LaneFieldRule = { in?: string[]; pass?: string[] };
+
+export type LaneActionMeta = {
+  label: string;
+  briefNote?: string;
+  humanOption?: string;
+};
+
+export const TICKET_ACTIONS = {
+  sync: { label: '同步', briefNote: '冲突时开会话' },
+  publish: { label: '发布' },
+  merge: { label: '合入', humanOption: '人工合并' },
+} as const satisfies Record<string, LaneActionMeta>;
+
+export type LaneTool = keyof typeof TICKET_ACTIONS;
+export const LANE_TOOLS = Object.keys(TICKET_ACTIONS) as readonly LaneTool[];
+export const TICKET_EVIDENCE = ['plan-fast', 'plan-light', 'plan-full'] as const;
 export const LANE_VERDICTS = ['merge', 'fixup', 'redo'] as const;
 
-export type LaneStep = {
+export type CoreLaneStep = {
   id: string;
   run: 'session' | `tool:${LaneTool | 'script'}` | `scripts/${string}`;
   brief?: string;
@@ -20,28 +36,80 @@ export type LaneStep = {
   budget?: string;
   interrupt?: 'never';
   owes?: LaneOwe[];
+  fields?: Record<string, LaneFieldRule>;
   access?: { files?: string; network?: string; deny?: string[] };
+};
+
+export type TicketLaneStepFields = {
   metric?: LaneMetric;
   hub?: { verbs: string[]; attrs?: string[] };
 };
+
+export type LaneStep = CoreLaneStep & TicketLaneStepFields;
 
 export const stepUsesSession = ({ run, brief }: { run: string; brief?: string }) => run === 'session' || (run === 'tool:sync' && !!brief);
 
 export const scriptOf = ({ run, script }: { run: string; script?: string }) => run === 'tool:script' ? script : run.startsWith('scripts/') ? run : undefined;
 
-export type LaneHeader = {
+export type CoreLaneHeader = {
   format: typeof LANE_FORMAT;
   lane: string;
   summary: string;
   max_rework?: number;
-  acceptance?: 'none' | 'required';
   exclusive?: boolean;
-  branch?: string;
-  fits?: { conf_paths: string };
   params?: Record<string, string>;
   done?: LaneOwe[];
   steps: LaneStep[];
 };
+
+export type TicketLaneHeaderFields = {
+  acceptance?: 'none' | 'required';
+  branch?: string;
+  fits?: { conf_paths: string };
+};
+
+export type LaneHeader = CoreLaneHeader & TicketLaneHeaderFields;
+
+export type LaneHeaderField = (value: unknown) => string | undefined;
+export type LaneStepField = {
+  check: (value: unknown, step?: LaneStep) => boolean;
+  forbidOnScript?: true;
+};
+export type LaneFields = {
+  header?: Readonly<Record<string, LaneHeaderField>>;
+  step?: Readonly<Record<string, LaneStepField>>;
+  builtinError?: (name: string, header: LaneHeader, official: LaneHeader) => string | undefined;
+};
+
+export const isNonEmptyText = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0;
+export const isTextList = (value: unknown): value is string[] => Array.isArray(value) && value.every(isNonEmptyText);
+
+export const TICKET_LANE_FIELDS = {
+  header: {
+    acceptance: value => value === 'required' || value === 'none' ? undefined : 'acceptance',
+    branch: value => isNonEmptyText(value) ? undefined : 'branch',
+    fits: value => isRecord(value) && isNonEmptyText(value.conf_paths) ? undefined : 'fits.conf_paths',
+  } satisfies Record<keyof TicketLaneHeaderFields, LaneHeaderField>,
+  step: {
+    metric: {
+      check: (value, step) => {
+        if (value !== 'review' && value !== 'fixup' && value !== 'verification') return false;
+        if (value !== 'review') return true;
+        const rule = step?.fields?.verdict;
+        if (!rule) return true;
+        const allowed = LANE_VERDICTS as readonly string[];
+        return [...(rule.in ?? []), ...(rule.pass ?? [])].every(v => allowed.includes(v));
+      },
+    },
+    hub: {
+      forbidOnScript: true,
+      check: value => isRecord(value) && isTextList(value.verbs) && (!('attrs' in value) || isTextList(value.attrs)),
+    },
+  } satisfies Record<keyof TicketLaneStepFields, LaneStepField>,
+  builtinError: (name, header, official) => official.acceptance === 'none' && header.acceptance !== 'none'
+    ? `内置工作流 ${name} 必须保留 acceptance: none，主机自动发起的运行没有验收，删掉会导致无法认领`
+    : undefined,
+} as const satisfies LaneFields;
 
 export const LANE_AGENT_FILE = 'AGENT.md';
 export const laneAgentAccess = ['allow-all', 'look'] as const;
@@ -108,16 +176,34 @@ export type LaneCopySummary = {
   hash?: string;
   errors?: string[];
 };
-export type LaneSaveOptions = { overwrite?: boolean };
+export type LaneSaveOptions = { overwrite?: boolean; ifHash?: string };
 export type LaneOpenCopyInput = { kind: LaneCopyKind; name: string; source?: string; summary?: string };
 export type LaneVersionRecord = { label: string; hash: string; savedAt: string; shared?: ShareMark[] };
 export type LaneVersionView = LaneVersionRecord & { current?: boolean };
 export type LaneVersionContentView = LaneVersionRecord & { files: LaneFiles; header: LaneHeader };
 
 export const LANE_TRIAL_FILE = 'trial.yaml';
-export const LANE_TRIAL_PATHS = { normal: '正常', rework: '返工', failed: '有一步失败', empty: '没东西可做' } as const;
-export const LANE_TRIAL_UNCHECKED = '说明文字、同步冲突、排队、发布和 PR 检查会不会过、收尾登记、项目里跳过的步骤、人工合并、权限、时限';
-export type LaneTrialPath = keyof typeof LANE_TRIAL_PATHS;
+export type LaneTrialPath = 'normal' | 'rework' | 'failed' | 'empty';
+export type LaneTrialWords = {
+  paths: Record<LaneTrialPath, string>;
+  engine: string;
+  checked: string;
+  unchecked: string;
+};
+export const LANE_TRIAL_PATHS: Record<LaneTrialPath, string> = {
+  normal: '正常',
+  rework: '退回重写',
+  failed: '有一步失败',
+  empty: '没东西可做',
+};
+export const LANE_TRIAL_UNCHECKED = '说明文字、排队、项目里跳过的步骤、权限、时限';
+export const LANE_TRIAL_WORDS: LaneTrialWords = {
+  paths: LANE_TRIAL_PATHS,
+  engine: '正式运行的检查',
+  checked: '只查产出、证据、交接和完成时的检查对不对得上。',
+  unchecked: LANE_TRIAL_UNCHECKED,
+};
+export const laneTrialWords = (trial?: Pick<LaneTrial, 'words'>): LaneTrialWords => trial?.words ?? LANE_TRIAL_WORDS;
 export type LaneTrialRow = {
   path: LaneTrialPath;
   status: 'pass' | 'fail' | 'na';
@@ -129,7 +215,7 @@ export type LaneTrialRow = {
   extra: string[];
   mergeChecks: number;
 };
-export type LaneTrial = { ok: boolean; missing: boolean; paths: LaneTrialRow[]; problems: string[] };
+export type LaneTrial = { ok: boolean; missing: boolean; paths: LaneTrialRow[]; problems: string[]; words?: LaneTrialWords };
 
 export interface LaneClient {
   list(): Promise<LaneEntry[]>;

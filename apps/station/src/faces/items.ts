@@ -101,7 +101,7 @@ export function items(pf: Pf, cwd: string, scope: WorkspaceScope, builtin: (() =
       return createWork(ctx, cli, input);
     }),
     comment: (at, ref, req) => call('file comment', at, async ctx => comment(await fileComment(ctx, { ref, req }))),
-    prep: (at, input) => call({ submit: 'submit', confirm: 'file analysis confirm', close: 'wrap' }[input.action], at, async (ctx, cli) => reopened(at.profile, input) ?? prepareWork(ctx, cli,
+    prep: (at, input) => call({ submit: 'submit', close: 'wrap' }[input.action], at, async (ctx, cli) => reopened(at.profile, input) ?? prepareWork(ctx, cli,
       { ...input, onClosed: project => { closed?.(at.profile, project, input.wi); } })),
   };
   const work = createWorkItemsService(source, scope, limits);

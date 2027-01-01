@@ -66,16 +66,19 @@ test('trial runs a lane directory with no host running: exit 0 when every path p
   assert.deepEqual([none.code, none.stdout, none.stderr], [1, '', 'pf: workflow trial: 还没有试跑数据：在工作流目录里写 trial.yaml\n']);
 });
 
-test('trial takes the name of a lane of the running host', async t => {
+test('trial takes the name of a lane of the running host and uses non-ticket wording when no ticket is needed', async t => {
   const b = await startBench();
   t.after(() => b.close());
   const dir = join(b.custom, 'mine');
   mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, 'LANE.md'), '---\nformat: 1\nlane: mine\nsummary: mine\nsteps: [{id: a, run: session, brief: a.md}, {id: b, run: session, brief: a.md}]\n---\n');
+  writeFileSync(join(dir, 'LANE.md'), '---\nformat: 1\nlane: mine\nsummary: mine\ndone: [{file: artifacts/out.md}]\nsteps: [{id: a, run: session, brief: a.md}, {id: b, run: session, brief: a.md, owes: [{file: artifacts/out.md}]}]\n---\n');
   writeFileSync(join(dir, 'a.md'), 'a');
-  writeFileSync(join(dir, 'trial.yaml'), 'normal: [a]\nrework: 不返工\nfailed: [{a: {status: fail}}, ask]\nempty: [a]\n');
+  writeFileSync(join(dir, 'trial.yaml'), 'normal: [a]\nrework: 不退回\nfailed: [{a: {status: fail}}, ask]\nempty: [a]\n');
   const r = await pf(b, ['workflow', 'trial', 'mine']);
   assert.equal(r.code, 1);
-  assert.match(r.stdout, /\n试跑另查的：没有一条路走到 b\n没有查：/);
+  assert.match(r.stdout, /不适用  退回重写      （不退回）/);
+  assert.match(r.stdout, /        正式运行的检查：缺 file:artifacts\/out\.md：没有这个文件/);
+  assert.match(r.stdout, /\n试跑另查的：没有一条路走到 b\n没有查：说明文字、排队、项目里跳过的步骤、权限、时限\n$/);
+  assert.doesNotMatch(r.stdout, /工单|返工|合并|PR|同步冲突/);
   assert.match((await pf(b, ['workflow', 'trial'])).stderr, /workflow trial: name one lane/);
 });

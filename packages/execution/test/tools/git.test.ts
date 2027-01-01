@@ -13,7 +13,7 @@ function forge() {
     async inspect() { return { published, merged, head: published }; },
     async publish({ head, title }) { published = head; titles.push(title); return 'pr'; },
     async merge({ head }) { merges++; merged = head; return { commit: head }; },
-    async record() {}, async clean() {}, async mark() {},
+    async record() {}, async clean() {},
   };
   return { service, merges: () => merges, titles };
 }
@@ -61,7 +61,8 @@ test('append-only merges both suffixes, regen is returned to the step shell', as
 });
 
 test('publish is fast forward only, merge uses the supplied SHA and retry never lands twice', async t => {
-  const f = forge(), w = world(t, header, { forge: f.service });
+  const patches: Record<string, unknown>[] = [];
+  const f = forge(), w = world(t, header, { forge: f.service, attrs: async (_, patch) => { patches.push(patch); } });
   const { tools, repo, remote, owner, wi } = w;
   await w.start();
   save(repo, 'new', 'a'); const head = commit(repo);
@@ -79,6 +80,13 @@ test('publish is fast forward only, merge uses the supplied SHA and retry never 
   proven(w, { r: current });
   for (let i = 0; i < 2; i++) assert.equal((await tools.call(owner, '/run/merge', { wi, heads: { r: current } })).status, 'merged');
   assert.equal(f.merges(), 1);
+  save(w.dir, 'artifacts/wrap.md', 'landed');
+  await tools.call(owner, '/run/wrap', { wi });
+  assert.deepEqual(patches[0]?.integration, {
+    state: 'landed',
+    repos: [{ repo: 'r', head: current, light_verified_head: current, merge_commit: current }],
+    merge_commits: { r: [{ sha: current, merge: true }] },
+  });
   git(repo, 'switch', '--detach', w.base);
   await assert.rejects(tools.call(owner, '/run/publish', { wi }), /fast.forward|branch/);
 });
@@ -400,4 +408,74 @@ test('a human merge is not waited for before the check passes, and is recorded w
   x.landed.r = git(x.remote, 'rev-parse', 'HEAD');
   assert.equal((await x.merge()).status, 'merged');
   assert.equal(x.merges(), 0);
+});
+
+test('a repository with two manifests and no check configuration stops before merge until the owner waives it', async t => {
+  const x = await published(t, owed({ evidence: 'plan-light' }));
+  x.options.mailbox!.ownerMessage = async (_, id) => id === 'mine' ? { ref: { wi: x.wi } } : undefined;
+  save(x.repo, 'go.mod', 'module example.invalid/r\n');
+  save(x.repo, 'package.json', '{}');
+  save(x.repo, 'src/a.go', 'package r\n');
+  const head = commit(x.repo);
+  x.heads.r = head;
+  await x.ready();
+  proven(x.w, { r: head });
+  await x.refused(['- 缺 evidence:plan-light：这个仓库没有检查配置', '- 有 merge:r']);
+  assert.equal(x.merges(), 0);
+  const result = await x.merge({ heads: x.heads, perOwner: 'mine' });
+  assert.deepEqual([result.status, result.waived], ['merged', ['evidence:plan-light']]);
+  assert.equal(x.merges(), 1);
+});
+
+test('a configured repository with a doc-only change merges directly without checks', async t => {
+  const x = await published(t, owed({ evidence: 'plan-light' }));
+  save(x.repo, '.gitignore', 'node_modules/\n');
+  save(x.repo, 'go.mod', 'module example.invalid/r\n');
+  save(x.repo, 'package.json', '{}');
+  save(x.repo, '.polyforge/verify-scope.conf', 'stack=npm\nscoped_command=src/*|echo test\n');
+  save(x.repo, 'docs/note.md', 'docs\n');
+  const head = commit(x.repo);
+  save(x.repo, 'node_modules/marker', 'installed');
+  x.heads.r = head;
+  await x.ready();
+  proven(x.w, { r: head });
+  const result = await x.merge();
+  assert.equal(result.status, 'merged');
+  assert.equal(x.merges(), 1);
+});
+
+test('in a multi-repository ticket, an unconfigured repository does not hide missing or failing checks in another repository', async t => {
+  const x = await published(t, owed({ evidence: 'plan-light' }), ['r', 's']);
+  x.options.mailbox!.ownerMessage = async (_, id) => id === 'mine' ? { ref: { wi: x.wi } } : undefined;
+  const dirS = join(x.dir, 'repos/s');
+  save(x.repo, 'go.mod', 'module example.invalid/r\n');
+  save(x.repo, 'package.json', '{}');
+  save(x.repo, 'src/a.go', 'package r\n');
+  const headR = commit(x.repo);
+  save(dirS, '.polyforge/verify-scope.conf', 'stack=none\ncheck=quick|fast|make fast\n');
+  const headS = commit(dirS);
+  x.heads.r = headR;
+  x.heads.s = headS;
+  await x.ready();
+  proven(x.w, { r: headR, s: headS });
+  await x.refused([
+    '- 缺 evidence:plan-light：这个仓库没有检查配置（仓 r）；步骤 prove 没有跑过',
+    '- 有 merge:r',
+    '- 有 merge:s',
+  ]);
+  proven(x.w, { r: headR, s: headS }, { step: 'prove', label: 'plan-light', cwd: dirS, argv: FAST, id: 'bad-s', exit: 2 });
+  await x.refused([
+    '- 缺 evidence:plan-light：这个仓库没有检查配置（仓 r）；make fast 没通过（仓 s，退出码 2，证据 bad-s）',
+    '- 有 merge:r',
+    '- 有 merge:s',
+  ]);
+  proven(x.w, { r: headR, s: headS }, { step: 'prove', label: 'plan-light', cwd: dirS, argv: FAST, id: 'ok-s', exit: 0 });
+  await x.refused([
+    '- 缺 evidence:plan-light：这个仓库没有检查配置（仓 r）',
+    '- 有 merge:r',
+    '- 有 merge:s',
+  ]);
+  const result = await x.merge({ heads: x.heads, perOwner: 'mine' });
+  assert.deepEqual([result.status, result.waived], ['merged', ['evidence:plan-light']]);
+  assert.equal(x.merges(), 2);
 });

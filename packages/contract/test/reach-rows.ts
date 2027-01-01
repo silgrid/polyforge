@@ -57,6 +57,7 @@ const socket = [
     'GET /task/list',
     'GET /task/show/{id}',
   ]),
+  ...rows('socket', ['host', 'step', 'task', 'butler'], ['GET /host/here']),
   ...rows('socket', ['host', 'task'], ['GET /jobs/{wi}/artifact', 'GET /jobs/{wi}/transcript']),
   ...rows('socket', ['host', 'step', 'butler'], [
     'GET /agent/self', 'GET /agent/list', 'GET /agent/show',
@@ -257,7 +258,6 @@ export const expected: Record<'production' | 'scenario', readonly Row[]> = {
       'GET /msg/inbox', 'POST /msg/ack', 'POST /agent/start', 'POST /run/show',
       'POST /run/evidence', 'POST /run/check', 'POST /run/decide', 'POST /run/sync', 'POST /run/publish',
       'POST /run/merge', 'POST /run/stop', 'POST /run/wrap', 'POST /run/landings', 'POST /run/known-red',
-      'POST /run/release-object',
     ]),
     ...rows('socket', ['step'], ['POST /step/plan', 'POST /step/run', 'POST /step/handoff']),
     ...rows('http', login, ['GET /api/lanes', 'GET /api/lanes/read', 'GET /api/lanes/trial']),
@@ -277,7 +277,6 @@ export const expected: Record<'production' | 'scenario', readonly Row[]> = {
       'GET /msg/inbox', 'POST /msg/ack', 'POST /agent/start', 'POST /run/show',
       'POST /run/evidence', 'POST /run/check', 'POST /run/decide', 'POST /run/sync', 'POST /run/publish',
       'POST /run/merge', 'POST /run/stop', 'POST /run/wrap', 'POST /run/landings', 'POST /run/known-red',
-      'POST /run/release-object',
     ]),
     ...rows('socket', ['step'], ['POST /step/plan', 'POST /step/run', 'POST /step/handoff']),
     ...rows('socket', ['host', 'step', 'butler'], [

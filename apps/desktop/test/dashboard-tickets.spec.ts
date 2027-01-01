@@ -324,6 +324,7 @@ test('broken turn in drawer is not timed to now, waiting ticket with work.wait s
   const spanCard = card(page, '从开工到完成要多久');
   await expect(spanCard).toContainText('1 张没记开工');
   await expect(spanCard).not.toContainText('这段时间还没有做完的工单');
+  await expect(card(page, '工单').getByRole('button', { name: /收货地址改成分批加载/ })).toContainText('没记开工');
 
   const row = card(page, '工单').getByRole('button', { name: /结算页支持叠加优惠券/ });
   await expect(row).toContainText('等你答复');
@@ -517,4 +518,121 @@ test('incoming focus filters the ticket list, scrolls to it, and clears focus wh
   await expect(page.getByTestId('focus-val')).toHaveText('');
   await expect(listCard.locator('.gt-row')).toHaveCount(3);
   await expect(listCard.locator('.picked')).toHaveCount(0);
+});
+
+test('closed tickets under 10s count as 没记开工 in span card and list while 10s, unstarted open, and fresh doing tickets stay distinct', async ({ page }) => {
+  await openTickets(page, {
+    mutate: fixture => {
+      const team = fixture.hubs.find(h => h.id === 'team')!;
+      team.tickets = [
+        {
+          id: 'wi_fast', slug: '商城前端#901', title: '脚本补认领秒关', project: '商城前端',
+          status: 'done', at: 'done', created: fixture.now - 4 * HOUR, started: fixture.now - 2 * HOUR,
+          closed: fixture.now - 2 * HOUR + 100, moved: fixture.now - 2 * HOUR + 100, reporter: 'me', owner: 'me',
+        },
+        {
+          id: 'wi_two_hours', slug: '商城前端#902', title: '正常两小时完成', project: '商城前端',
+          status: 'done', at: 'done', created: fixture.now - 5 * HOUR, started: fixture.now - 3 * HOUR,
+          closed: fixture.now - HOUR, moved: fixture.now - HOUR, reporter: 'me', owner: 'me',
+        },
+        {
+          id: 'wi_fresh_doing', slug: '商城前端#903', title: '刚认领还没关', project: '商城前端',
+          status: 'running', at: 'doing', created: fixture.now - HOUR, started: fixture.now - 3_000,
+          moved: fixture.now - 3_000, reporter: 'me', owner: 'me', lane: 'develop', step: '写代码',
+        },
+        {
+          id: 'wi_queued', slug: '商城前端#904', title: '排队等待分配', project: '商城前端',
+          status: 'ready', at: 'queued', created: fixture.now - 2 * HOUR, moved: fixture.now - 2 * HOUR,
+          reporter: 'me', owner: 'me', lane: 'develop',
+        },
+      ];
+      fixture.work = [];
+    },
+  });
+
+  await projectSelect(page).selectOption('hub:team');
+
+  const spanCard = card(page, '从开工到完成要多久');
+  await expect(spanCard).toContainText('一半在 2 小时 0 分内，1 张没记开工');
+  await expect(spanCard.locator('svg.dash-plot text.val')).toHaveText(['1']);
+
+  const listCard = card(page, '工单');
+  const tabs = listCard.getByRole('group', { name: '按状态筛' });
+  await expect(tabs.getByRole('button', { name: '在做 1', exact: true })).toBeVisible();
+
+  const spanCell = (title: RegExp) => listCard.getByRole('button', { name: title }).locator('> span').last();
+  await expect(spanCell(/脚本补认领秒关/)).toHaveText('没记开工');
+  await expect(spanCell(/正常两小时完成/)).toHaveText('2 小时 0 分');
+  await expect(spanCell(/刚认领还没关/)).toHaveText('3 秒');
+  await expect(spanCell(/排队等待分配/)).toHaveText('还没开工');
+});
+
+test('a done ticket closed at exactly 10s enters the span chart and list duration while 9.999s counts as 没记开工', async ({ page }) => {
+  await openTickets(page, {
+    mutate: fixture => {
+      const team = fixture.hubs.find(h => h.id === 'team')!;
+      team.tickets = [
+        {
+          id: 'wi_9999', slug: '商城前端#905', title: '不到十秒关闭', project: '商城前端',
+          status: 'done', at: 'done', created: fixture.now - 3 * HOUR, started: fixture.now - 2 * HOUR,
+          closed: fixture.now - 2 * HOUR + 9_999, moved: fixture.now - 2 * HOUR + 9_999, reporter: 'me', owner: 'me',
+        },
+        {
+          id: 'wi_10000', slug: '商城前端#906', title: '正好十秒关闭', project: '商城前端',
+          status: 'done', at: 'done', created: fixture.now - 3 * HOUR, started: fixture.now - HOUR,
+          closed: fixture.now - HOUR + 10_000, moved: fixture.now - HOUR + 10_000, reporter: 'me', owner: 'me',
+        },
+      ];
+      fixture.work = [];
+    },
+  });
+
+  await projectSelect(page).selectOption('hub:team');
+
+  const spanCard = card(page, '从开工到完成要多久');
+  await expect(spanCard).toContainText('一半在 10 秒内，1 张没记开工');
+  await expect(spanCard.locator('svg.dash-plot text.val')).toHaveText(['1']);
+
+  const listCard = card(page, '工单');
+  await expect(listCard.getByRole('button', { name: /不到十秒关闭/ }).locator('> span').last()).toHaveText('没记开工');
+  await expect(listCard.getByRole('button', { name: /正好十秒关闭/ }).locator('> span').last()).toHaveText('10 秒');
+});
+
+test('ticket drawer says 没有记到派活记录 for closed unstarted ticket with empty trail and 还没开工 only when open and unstarted', async ({ page }) => {
+  await openTickets(page, {
+    mutate: fixture => {
+      const team = fixture.hubs.find(h => h.id === 'team')!;
+      team.tickets = [
+        {
+          id: 'wi_done_no_start', slug: '商城前端#907', title: '未认领直接关闭', project: '商城前端',
+          status: 'done', at: 'done', created: fixture.now - 3 * HOUR, closed: fixture.now - HOUR,
+          moved: fixture.now - HOUR, reporter: 'me', owner: 'me',
+        },
+        {
+          id: 'wi_queued_empty', slug: '商城前端#908', title: '排队等待分配', project: '商城前端',
+          status: 'ready', at: 'queued', created: fixture.now - 2 * HOUR,
+          moved: fixture.now - 2 * HOUR, reporter: 'me', owner: 'me',
+        },
+      ];
+      fixture.work = [];
+      fixture.trails['team/wi_done_no_start'] = { rows: [] };
+      fixture.trails['team/wi_queued_empty'] = { rows: [] };
+    },
+  });
+
+  await projectSelect(page).selectOption('hub:team');
+  const listCard = card(page, '工单');
+
+  await expect(listCard.getByRole('button', { name: /未认领直接关闭/ }).locator('> span').last()).toHaveText('没记开工');
+  await listCard.getByRole('button', { name: /未认领直接关闭/ }).click();
+  const closedDialog = page.getByRole('dialog', { name: '未认领直接关闭', exact: true });
+  await expect(closedDialog).toBeVisible();
+  await expect(closedDialog).toContainText('没有记到派活记录。');
+  await expect(closedDialog).not.toContainText('还没开工，前面还有工单在做。');
+  await page.keyboard.press('Escape');
+
+  await listCard.getByRole('button', { name: /排队等待分配/ }).click();
+  const queuedDialog = page.getByRole('dialog', { name: '排队等待分配', exact: true });
+  await expect(queuedDialog).toBeVisible();
+  await expect(queuedDialog).toContainText('还没开工，前面还有工单在做。');
 });

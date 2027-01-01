@@ -1,10 +1,17 @@
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import type { AutomationRun, AutomationText } from '@polyforge/contract';
+import type { AutomationRun, AutomationSchedule, AutomationText } from '@polyforge/contract';
 import { errorText } from '@polyforge/kernel';
 import { defaultTiming, type AutomationRuntime, type AutomationTiming, type createAutomationRunner } from './runner.ts';
 import { continuousBackoffMs, evaluateSchedule, nextAutomationAt } from './schedule.ts';
-import { automationInUse, type createAutomationStore, type StoredAutomationState } from './store.ts';
+import {
+  automationInUse,
+  shouldDisableAfterOnceRun,
+  type createAutomationStore,
+  type SavedAutomations,
+  type SavedAutomationStates,
+  type StoredAutomationState,
+} from './store.ts';
 
 const REPEAT_FAILURE_NOTICE_AT = 3;
 const CONTINUOUS_FAILURE_DISABLE_AT = 6;
@@ -60,6 +67,7 @@ export function createAutomationScheduler(options: {
     if (failures >= CONTINUOUS_FAILURE_DISABLE_AT) {
       entry.enabled = false;
       delete entry.nextAt;
+      delete entry.scheduled;
       options.notify?.({
         automationId: id, name, kind: 'continuous-stopped', consecutiveFailures: failures, at: nowOf(),
         reason: `自动化任务「${name}」连续 ${failures} 次启动失败，已停用${run.reason ? `：${run.reason}` : '。'}`,
@@ -69,19 +77,27 @@ export function createAutomationScheduler(options: {
     if (entry.enabled && running) scheduleRetry(id, entry, continuousBackoffMs(failures, backoffBaseMs));
   }
 
-  function handleLiveFinish(id: string, run: AutomationRun, stoppedByHost: boolean): void {
+  function handleLiveFinish(
+    id: string,
+    run: AutomationRun,
+    stoppedByHost: boolean,
+    startedSchedule: AutomationSchedule,
+    startedName: string,
+  ): void {
     const kept = store.loadAutomations()[id];
     const current = kept ? automationInUse(kept) : undefined;
     const states = store.loadStates();
     const entry = store.stateOf(states, id);
     store.upsertRun(entry, run);
     runner.pruneLogs(id, new Set(entry.runs.map(item => item.id)));
-    if (current?.schedule.kind === 'once') {
+    const sameSchedule = current !== undefined && isDeepStrictEqual(startedSchedule, current.schedule);
+    if (shouldDisableAfterOnceRun(startedSchedule, current?.schedule)) {
       entry.enabled = false;
       delete entry.nextAt;
-    } else if (current && !stoppedByHost) {
-      if (current.schedule.kind === 'continuous') {
-        finishContinuous(id, current.name, entry, run);
+      delete entry.scheduled;
+    } else if (sameSchedule && !stoppedByHost) {
+      if (startedSchedule.kind === 'continuous') {
+        finishContinuous(id, startedName, entry, run);
       } else if (run.status === 'ok') {
         entry.consecutiveFailures = 0;
       } else if (run.status === 'failed' || run.status === 'timeout') {
@@ -89,8 +105,8 @@ export function createAutomationScheduler(options: {
         entry.consecutiveFailures = failures;
         if (failures === REPEAT_FAILURE_NOTICE_AT) {
           options.notify?.({
-            automationId: id, name: current.name, kind: 'repeat-failed', consecutiveFailures: failures, at: nowOf(),
-            reason: `自动化任务「${current.name}」连续失败 ${failures} 次${run.reason ? `：${run.reason}` : '。'}`,
+            automationId: id, name: startedName, kind: 'repeat-failed', consecutiveFailures: failures, at: nowOf(),
+            reason: `自动化任务「${startedName}」连续失败 ${failures} 次${run.reason ? `：${run.reason}` : '。'}`,
           });
         }
       }
@@ -104,11 +120,13 @@ export function createAutomationScheduler(options: {
     const kept = store.loadAutomations()[id];
     if (!kept) return;
     const current = automationInUse(kept);
+    const startedSchedule = { ...current.schedule };
+    const startedName = current.name;
     const run = await runner.startLive({
-      automationId: id, script: current.script, continuous: current.schedule.kind === 'continuous',
+      automationId: id, script: current.script, schedule: startedSchedule,
       timeoutMinutes: current.timeoutMinutes,
       still: () => running && store.loadStates()[id]?.enabled === true,
-      onFinish: (finished, stoppedByHost) => handleLiveFinish(id, finished, stoppedByHost),
+      onFinish: (finished, stoppedByHost) => handleLiveFinish(id, finished, stoppedByHost, startedSchedule, startedName),
     });
     if (!run) return;
     const states = store.loadStates();
@@ -141,6 +159,7 @@ export function createAutomationScheduler(options: {
     const states = store.loadStates();
     const entry = states[id];
     if (!entry?.enabled) return;
+    entry.scheduled = { ...after.schedule };
     if (after.schedule.kind === 'continuous') {
       delete entry.nextAt;
       entry.consecutiveFailures = 0;
@@ -150,6 +169,31 @@ export function createAutomationScheduler(options: {
     }
     entry.nextAt = nextAutomationAt(after.schedule, nowOf());
     store.saveStates(states);
+  }
+
+  function reconcileSchedules(saved: SavedAutomations, states: SavedAutomationStates, now: number): void {
+    let dirty = false;
+    for (const [id, kept] of Object.entries(saved)) {
+      const entry = states[id];
+      if (!entry?.enabled) continue;
+      const current = automationInUse(kept);
+      if (entry.scheduled === undefined) {
+        entry.scheduled = { ...current.schedule };
+        if (current.schedule.kind === 'continuous' && entry.nextAt !== undefined) delete entry.nextAt;
+        dirty = true;
+        continue;
+      }
+      if (isDeepStrictEqual(entry.scheduled, current.schedule)) continue;
+      entry.scheduled = { ...current.schedule };
+      if (current.schedule.kind === 'continuous') {
+        delete entry.nextAt;
+        entry.consecutiveFailures = 0;
+      } else {
+        entry.nextAt = nextAutomationAt(current.schedule, now);
+      }
+      dirty = true;
+    }
+    if (dirty) store.saveStates(states);
   }
 
   async function tickNow(now = nowOf()): Promise<void> {
@@ -164,8 +208,13 @@ export function createAutomationScheduler(options: {
       const current = automationInUse(kept);
       if (current.schedule.kind === 'continuous') continue;
       if (entry.nextAt === undefined) {
-        if (current.schedule.kind === 'once') entry.enabled = false;
-        else entry.nextAt = nextAutomationAt(current.schedule, now);
+        if (current.schedule.kind === 'once') {
+          entry.enabled = false;
+          delete entry.scheduled;
+        } else {
+          entry.nextAt = nextAutomationAt(current.schedule, now);
+          entry.scheduled = { ...current.schedule };
+        }
         changed = true;
         continue;
       }
@@ -179,7 +228,10 @@ export function createAutomationScheduler(options: {
         store.upsertRun(entry, {
           id: `amiss_${randomUUID()}`, startedAt: decision.due, endedAt: now, durationMs: 0, status: 'missed', reason: '那时主机关着',
         });
-        if (current.schedule.kind === 'once') entry.enabled = false;
+        if (current.schedule.kind === 'once') {
+          entry.enabled = false;
+          delete entry.scheduled;
+        }
         continue;
       }
       if (runner.isLiveRunning(id)) {
@@ -204,6 +256,7 @@ export function createAutomationScheduler(options: {
       store.recordOrphans(await runner.cleanupOrphans(), saved, nowOf());
       running = true;
       const states = store.loadStates();
+      reconcileSchedules(saved, states, nowOf());
       for (const [id, kept] of Object.entries(saved)) {
         if (states[id]?.enabled && automationInUse(kept).schedule.kind === 'continuous') await launchIfContinuous(id);
       }

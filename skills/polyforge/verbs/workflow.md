@@ -106,23 +106,26 @@ A name selects a lane of the host through the station; validation does not run
 steps or call the registry.
 
 `pf workflow trial` walks the lane's `trial.yaml` (four paths: normal, rework,
-a step failing, nothing to do) in a few seconds with a throwaway repository,
-through the merge, completion and rework checks a real ticket meets. No
+a step failing, nothing to do) in a few seconds through the engine's completion
+and rework checks (with a throwaway repository and merge checks when the lane
+requires a ticket or its `trial.yaml` uses `code`, and no Git
+repository otherwise). No
 session or model runs and no real repository or ticket is touched; a directory,
 an edit copy's included, needs no station. It prints one line per path, where a
-failed one stopped, and why: 「真票的检查」 is what the engine refuses,
+failed one stopped, and why: 「真工单的检查」 (or 「正式运行的检查」 for
+non-ticket trials) is what the engine refuses,
 「试跑另查的」 what only the trial looks at (something a step owes is missing, a
 return without its `back` arrow, a step no path reaches). It exits 1 when a path
 fails or the lane has no `trial.yaml`; `pf --json` prints the result the page's
-「试跑」 shows. It does not check the prose, sync conflicts, queueing, publish and PR
-checks, the wrap registration, skipped steps, human merges, permissions or
-time limits, and never blocks a save. The agent writes `trial.yaml` with the
+「试跑」 shows. It does not check the prose, queueing, skipped steps,
+permissions or time limits (nor, for ticket trials, sync conflicts, publish and
+PR checks, the wrap registration or human merges), and never blocks a save. The agent writes `trial.yaml` with the
 lane, without asking: the format is `pf help workflow-format`.
 
 The 工作流 page opens create/edit/duplicate as a persistent workflow session bound
 to a copy under `<custom_dir>/_drafts/<wf_id>/`: per-file autosave
-writes only the copy, saving needs explicit confirmation (creating a new version
-`YYYYMMDD.N` UTC or overwriting the active local version when editing began),
+writes only the copy, saving writes directly (creating a new version
+`YYYYMMDD.N` in host timezone or overwriting the active local version when editing began),
 history compares (including official updates), switches versions, returns to
 official or starts from an older version, and unsaved copies are listed for discard.
 It also deletes custom lanes, tries a lane or a copy out and runs analysis for a project.

@@ -1,9 +1,16 @@
-// carries: packages/ui/src/workflow/**, packages/contract/src/lane.ts
+// carries: packages/ui/src/kit/library/*, packages/ui/src/workflow/**, packages/contract/src/lane.ts
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { LANE_TRIAL_UNCHECKED, type LaneStep, type LaneTrial, type LaneTrialRow } from '@polyforge/contract';
+import { LANE_TRIAL_UNCHECKED, type LaneStep, type LaneTrial, type LaneTrialRow, type LaneTrialWords } from '@polyforge/contract';
 import { signIn } from './page-fixture.ts';
+
+const ticketWords: LaneTrialWords = {
+  paths: { normal: '正常', rework: '返工', failed: '有一步失败', empty: '没东西可做' },
+  engine: '真工单的检查',
+  checked: '只查产出、证据、交接和合并、完成时的检查对不对得上。',
+  unchecked: '说明文字、同步冲突、排队、发布和 PR 检查会不会过、收尾登记、项目里跳过的步骤、人工合并、权限、时限',
+};
 
 const steps: LaneStep[] = [
   { id: 'build', run: 'session', brief: 'steps/build.md', budget: '180m' },
@@ -16,10 +23,10 @@ const straight = steps.map(step => step.id);
 const row = (path: LaneTrialRow['path'], walked = straight): LaneTrialRow =>
   ({ path, status: 'pass', steps: walked, end: 'done', engine: [], extra: [], mergeChecks: 1 });
 const again = ['build', 'review', ...straight];
-const passing: LaneTrial = { ok: true, missing: false, problems: [],
+const passing: LaneTrial = { ok: true, missing: false, problems: [], words: ticketWords,
   paths: [row('normal'), row('rework', again), row('failed'), row('empty')] };
 const naReason = '这条工作流没有事情可做时不会开票，所以没有这种情况。';
-const failing: LaneTrial = { ok: false, missing: false, problems: [], paths: [
+const failing: LaneTrial = { ok: false, missing: false, problems: [], words: ticketWords, paths: [
   row('normal'),
   { ...row('rework', again), status: 'fail', at: 'merge',
     engine: ['缺 evidence:plan-light：最后一次跑在第 3 版代码，现在是第 4 版代码', '要合入的提交没有验证过'],
@@ -27,7 +34,7 @@ const failing: LaneTrial = { ok: false, missing: false, problems: [], paths: [
   { ...row('failed', ['build', 'review']), end: 'ask' },
   { ...row('empty', []), status: 'na', reason: naReason, end: undefined },
 ] };
-const missing: LaneTrial = { ok: false, missing: true, paths: [], problems: [] };
+const missing: LaneTrial = { ok: false, missing: true, paths: [], problems: [], words: ticketWords };
 
 const detail = (page: Page) => page.getByRole('region', { name: '工作流详情' });
 const editor = (page: Page) => page.getByRole('region', { name: '工作流编辑页' });
@@ -36,7 +43,7 @@ const path = (page: Page, name: string) => result(page).getByRole('group', { nam
 const graph = (page: Page) => page.getByRole('img', { name: '主路径与返工' });
 const node = (page: Page, id: string) => graph(page).locator('.wf-graph-node').filter({ has: page.getByText(id, { exact: true }) });
 const run = (page: Page) => page.getByRole('button', { name: '试跑', exact: true }).click();
-const unchecked = (page: Page) => expect(result(page).getByText(`没有查：${LANE_TRIAL_UNCHECKED}。`)).toBeVisible();
+const unchecked = (page: Page, text = ticketWords.unchecked) => expect(result(page).getByText(`没有查：${text}。`)).toBeVisible();
 const shot = async (page: Page, name: string) => {
   if (!process.env.WF_SCREENSHOT_DIR) return;
   await page.evaluate(() => Promise.all(document.getAnimations().map(animation => animation.finished)));
@@ -125,10 +132,43 @@ test('全通过写绿字，不给「让 AI 改」；不属于哪一条路的问�
   await expect(result(page).getByRole('button', { name: '让 AI 改' })).toBeVisible();
 
   const unread = 'trial.yaml 读不出来：缺右括号';
-  expect((await page.request.post('/__fixture/reset', { data: { laneSteps: steps, laneTrial: { ok: false, missing: false, paths: [], problems: [unread] } } })).ok()).toBe(true);
+  expect((await page.request.post('/__fixture/reset', { data: { laneSteps: steps, laneTrial: { ok: false, missing: false, paths: [], problems: [unread], words: ticketWords } } })).ok()).toBe(true);
   await run(page);
   await expect(result(page).getByRole('status')).toHaveText('试跑：试跑数据读不出来');
   await expect(result(page).getByRole('list', { name: '试跑另查的' }).getByRole('listitem')).toHaveText([unread]);
+});
+
+test('非工单试跑不显示工单、合并、PR 和返工，发给 AI 的失败说明也用正式运行的说法', async ({ page }) => {
+  const plainSteps: LaneStep[] = [
+    { id: 'fetch', run: 'scripts/fetch.ts', budget: '5m' },
+    { id: 'summarize', run: 'session', brief: 'steps/summarize.md' },
+    { id: 'deliver', run: 'scripts/deliver.ts', budget: '5m', back: ['summarize'] },
+  ];
+  const plainFail: LaneTrial = {
+    ok: false, missing: false, problems: [],
+    paths: [
+      { path: 'normal', status: 'pass', steps: ['fetch', 'summarize', 'deliver'], end: 'done', engine: [], extra: [], mergeChecks: 0 },
+      { path: 'rework', status: 'fail', at: 'deliver', steps: ['fetch', 'summarize', 'deliver'],
+        engine: ['退回超过 1 次，引擎停下'], extra: [], mergeChecks: 0 },
+      { path: 'failed', status: 'pass', steps: ['fetch', 'summarize'], end: 'ask', engine: [], extra: [], mergeChecks: 0 },
+      { path: 'empty', status: 'pass', steps: ['fetch'], end: 'ask', engine: [], extra: [], mergeChecks: 0 },
+    ],
+  };
+  expect((await page.request.post('/__fixture/reset', { data: { laneSteps: plainSteps, laneTrial: plainFail } })).ok()).toBe(true);
+  await signIn(page, { ready: true });
+  await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: '工作流', exact: true }).click();
+  await page.getByRole('navigation', { name: '工作流列表' }).getByRole('button', { name: /^demo/ }).click();
+  await run(page);
+  await expect(path(page, '退回重写 没通过')).toHaveAttribute('aria-pressed', 'true');
+  await expect(result(page).getByRole('list', { name: '正式运行的检查' }).getByRole('listitem')).toHaveText(['退回超过 1 次，引擎停下']);
+  await unchecked(page, LANE_TRIAL_UNCHECKED);
+  const shown = await result(page).innerText();
+  expect(shown).not.toMatch(/工单|返工|合并|PR|同步冲突/);
+  await result(page).getByRole('button', { name: '让 AI 改' }).click();
+  const said = await editor(page).getByRole('textbox', { name: '消息', exact: true }).inputValue();
+  expect(said).toContain('退回重写：停在 deliver');
+  expect(said).toContain('- 正式运行的检查：退回超过 1 次，引擎停下');
+  expect(said).not.toMatch(/真工单|返工/);
 });
 
 test('没有数据：「让 AI 准备」打开编辑副本，话填在输入框里，没有发出去', async ({ page }) => {
@@ -150,7 +190,7 @@ test('编辑副本里先写入刚打的字再试跑；再改就收起旧结果',
   await open(page, failing);
   await detail(page).getByRole('button', { name: '编辑', exact: true }).click();
   const body = editor(page).getByRole('textbox', { name: '工作流正文 Markdown' });
-  await expect(editor(page).locator('.wf-copy-actions button')).toHaveText(['试跑', '保存', '放弃改动']);
+  await expect(editor(page).locator('.agents-actions button')).toHaveText(['试跑', '保存', '放弃修改']);
   const calls: string[] = [];
   page.on('request', request => { if (/\/copies\/wf_/.test(request.url())) calls.push(`${request.method()} ${request.url().split('/').at(-1)}`); });
   await body.fill('先写入再试跑');
@@ -169,7 +209,9 @@ test('编辑副本里先写入刚打的字再试跑；再改就收起旧结果',
   await expect(editor(page).getByRole('heading', { name: '预览' })).toHaveCount(0);
   await editor(page).getByRole('button', { name: '保存', exact: true }).click();
   await page.getByRole('menu', { name: '保存方式', exact: true }).getByRole('menuitem', { name: /^新版本/ }).click();
-  await expect(page.getByRole('list', { name: '保存差异' }).getByRole('listitem')).toHaveText(['正文 第 1 行：正文 → 又改了']);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(editor(page)).toHaveCount(0);
+  await expect.poll(() => calls.at(-1)).toBe('POST save');
 });
 
 test('试跑读不到结果时写出原因，可以再点', async ({ page }) => {
@@ -214,5 +256,21 @@ test.describe('手机 390', () => {
       await expect(result(page).getByText(text)).toBeVisible();
       await looks(name);
     }
+    const plainFail: LaneTrial = {
+      ok: false, missing: false, problems: [],
+      paths: [
+        { path: 'normal', status: 'pass', steps: ['build'], end: 'done', engine: [], extra: [], mergeChecks: 0 },
+        { path: 'rework', status: 'fail', at: 'review', steps: ['build', 'review'], engine: ['退回超过 1 次，引擎停下'], extra: [], mergeChecks: 0 },
+        { path: 'failed', status: 'pass', steps: ['build'], end: 'ask', engine: [], extra: [], mergeChecks: 0 },
+        { path: 'empty', status: 'pass', steps: ['build'], end: 'ask', engine: [], extra: [], mergeChecks: 0 },
+      ],
+    };
+    expect((await page.request.post('/__fixture/reset', { data: { laneSteps: steps, laneTrial: plainFail } })).ok()).toBe(true);
+    await run(page);
+    await expect(path(page, '退回重写 没通过')).toBeVisible();
+    await expect(result(page).getByRole('list', { name: '正式运行的检查' }).getByRole('listitem')).toHaveText(['退回超过 1 次，引擎停下']);
+    await unchecked(page, LANE_TRIAL_UNCHECKED);
+    expect(await result(page).innerText()).not.toMatch(/工单|返工|合并|PR|同步冲突/);
+    await fits(page);
   });
 });

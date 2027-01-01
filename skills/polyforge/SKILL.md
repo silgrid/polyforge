@@ -1,6 +1,6 @@
 ---
 name: polyforge
-description: "Harness intent-routing skill. Maps natural language to 19 routing verbs (file, queue, cancel, recall, remember, memory, submit, task, watch, answer, pause, resume, wrap, override, ops, msg, workflow, fleet, event), the machine verbs doctor, version, help, extensions (`pf help extensions`) and follow-up ledger (`followup.md`); data-plane verbs go to AIHub, execution-plane ones to the daemon. Owner-directed code work on a repo (change / upgrade a library / fix a bug) is an execution intent: route it to an execution ticket (`pf file create --bundle <lane>` + `pf submit`); the daemon's claimed capsule does the work — the session agent never hand-executes (no git branch/commit/push/PR, no Edit/Write under .repo/; ask which ticket a change hangs on, else file one). Only when the owner says 不走工作流/你直接改: still a ticket, `pf submit --session`, done here. It never parses or executes a workflow, never touches the execution scene (routing it to a ticket is routing, not execution) and never saves state."
+description: "Harness intent-routing skill. Maps natural language to 19 routing verbs (file, queue, cancel, recall, remember, memory, submit, task, watch, answer, pause, resume, wrap, override, ops, msg, workflow, fleet, event), feedback (反馈 Polyforge 的问题), repo checks (给仓库配检查), doctor, version, help, extensions (`pf help extensions`) and follow-up ledger (`followup.md`); data-plane verbs go to AIHub, execution-plane ones to the daemon. Owner-directed code work on a repo (change / upgrade a library / fix a bug) is an execution intent: route it to an execution ticket (`pf file create --bundle <lane>` + `pf submit`); the daemon's claimed capsule does the work — never hand-execute (no git branch/commit/push/PR, no Edit/Write under .repo/; ask which ticket, else file one). Only when the owner says 不走工作流/你直接改: still a ticket, `pf submit --session`, done here. Never parses or executes a workflow, touches the execution scene, or saves state."
 license: PolyForm-Noncommercial-1.0.0
 compatibility:
   harnesses: [pi, claude, antigravity, codex]
@@ -41,7 +41,7 @@ When filing a second ticket in the same area, 同一区域（同一组文件或�
 ## Install surface
 
 This skill ships in the host Bundle (`station/skills/polyforge`, beside the
-output-format, lane-authoring, ticket-talk, polyforge-feedback, project-onboarding, agent-authoring and skill-authoring skills), and the station links it into the host's harnesses —
+lane-authoring, ticket-talk, agent-authoring, skill-authoring and automation-authoring skills), and the station links it into the host's harnesses —
 Claude Code's `~/.claude/skills/polyforge`, pi's
 `~/.pi/agent/skills/polyforge` and `~/.agents/skills/polyforge` of Antigravity and Codex —
 zero copying. Antigravity supports interactive sessions, Steps and the butler;
@@ -110,17 +110,19 @@ EXTENDED_GLOB and starts a comment after whitespace.
 | wrap it up / we're done / mark it done / close this ticket / mark it failed / 收尾 / 完事了 / 判完成 / 关掉这张票 / 标记完成 / 判失败 | `verbs/wrap.md` (a running work item, one parked on another host whose work is done, or a ticket with no bundle — design, decision, tracking; "don't want it" stays `cancel`) | daemon; AIHub for a ticket with no bundle or parked on another host |
 | all unclaimed follow-ups / any follow-ups left / claim or dismiss a follow-up / 全部未认领 follow-up / 有没有遗留 / 处理这条 / 不修这个 | `verbs/followup.md` (the follow-up ledger, an AIHub table: ingest / present / claim / dismiss, `pf file followup`; never auto-file) | AIHub + session |
 | ship it / deliver / push the branch / open the PR / merge it / 推上去 / 交付 | `verbs/ship.md` (delivery note: no verb; point at the workflow's `publish` and `merge` steps and `pf watch`) | — |
-| cut a release / publish a version / deploy it / 发版 / 发布新版本 / 部署上线 / 确认发版 | `verbs/file.md` (`file release`: the milestone's version ticket, its gate, a maintainer's confirmation) | AIHub |
+| cut a release / publish a version / deploy it / 发版 / 发布新版本 / 部署上线 | If the project has its own release workflow, file a ticket on it (`verbs/file.md`); otherwise ask the user how to release and never run a release script directly | — |
 | host activity / 看主机运行情况 | `verbs/watch.md` (`pf watch --host`) | daemon |
 | send an automation event / emit an event on a topic / 发一条事件 / 发送自动化事件 | `verbs/event.md` (`pf event send`) | daemon |
 | run the whole test gate by hand / who holds the machine for tests / 手动跑全套门禁 / 谁占着机器跑测试 | `verbs/ops.md` (`pf ops exclusive -- <command>`, `pf ops status`) | daemon |
-| have Pi review this / get the review agent to look at it / let Codex run the tests / hand this to another agent / ask that reviewer again / stop that reviewer / 让 Pi 看一下这次改动 / 叫代码审查查一遍 / 换 Codex 跑一遍测试 / 派个智能体去查 / 再问问刚才那个审查 / 叫停刚才那个审查 | `verbs/agents.md` (「Having another agent do it」: `pf agent start --agent`, `pf agent stop`; which: 「Which agents a session may start」 below; code meant to be merged goes through a ticket's workflow, and to `coder` only for a ticket this session has claimed, also when it is named) | daemon |
+| have Pi review this / get an agent to look at it / let Codex run the tests / hand this to another agent / ask that reviewer again / stop that reviewer / 让 Pi 看一下这次改动 / 派个智能体查一遍 / 换 Codex 跑一遍测试 / 派个智能体去查 / 再问问刚才那个智能体 / 叫停刚才那个智能体 | `verbs/agents.md` (「Having another agent do it」: `pf agent start --agent`, `pf agent stop`; which: 「Which agents a session may start」 below; code meant to be merged goes through a ticket's workflow, and an agent that writes project code works only on a ticket this session has claimed, also when it is named) | daemon |
 | agent mailbox / 给启动智能体或会话发消息 / 找谁的 AI / 这件事办完了 | `verbs/agents.md` (`pf agent list`), `verbs/message.md` (`done` by the agent that started the matter) | daemon |
 | what's running across the team / which machines are busy / who is waiting for an answer anywhere / which jobs are rate-limited / which models run now / 全队在跑什么 / 哪些机器在忙 / 谁在等答复 / 哪些在限流 / 现在都在用什么模型 | `verbs/fleet.md` (`pf fleet live`, read only; this machine alone is `verbs/ops.md`) | AIHub |
-| report this to the maintainers / send feedback / file a bug with the harness / where are my reports / 反馈一下 / 报给维护者 / 我的反馈在哪 | `skills/polyforge-feedback/SKILL.md` | session |
-| onboard this project / set up its checks / why does every ticket run all the checks / 接入这个项目 / 给这个仓库配检查 / 为什么每张票都跑全部检查 | `skills/project-onboarding/SKILL.md` | session |
+| report this to the maintainers / send feedback / file a bug with the harness / where are my reports / 反馈一下 / 报给维护者 / 我的反馈在哪 | `verbs/feedback.md` (`pf help feedback --full`) | session |
+| onboard this project / set up its checks / why does every ticket run all the checks / 接入这个项目 / 给这个仓库配检查 / 为什么每张票都跑全部检查 | `verbs/onboard.md` (`pf help onboard`) | session |
+| draw a diagram or chart in the reply / 画图 / 画流程图 / 画柱状图 | `verbs/visual.md` (`pf help visual`) | session |
 | create an agent / turn this into an agent / edit my agent / 帮我建个智能体 / 把刚才这套做法存成智能体 / 改一下我的智能体 | `skills/agent-authoring/SKILL.md` | session |
 | create a skill / write a skill / turn this into a skill / edit my skill / 帮我建个技能 / 写一个技能 / 把刚才这套做法存成技能 / 改一下这个技能 | `skills/skill-authoring/SKILL.md` | session |
+| create an automation / write an automation / edit my automation / 帮我写个自动化 / 建一个自动化任务 / 有新 PR 时自动叫智能体 / 改一下这个自动化脚本 | `skills/automation-authoring/SKILL.md` | session |
 | is this machine healthy / diagnose / check the mapping / why won't the daemon start / 连不上 / 诊断 / 体检 / 检查映射 | `verbs/doctor.md` | CLI (config + aihub + daemon reads) |
 | validate a workflow lane / is this bundle valid / check the lanes / 校验车道 / 检查 bundle / 车道能不能加载 | `verbs/workflow.md` (`pf workflow validate`) | CLI |
 | try a workflow out / dry-run a workflow / 试跑工作流 / 这条工作流走得通吗 | `verbs/workflow.md` (`pf workflow trial`) | CLI |
@@ -131,7 +133,7 @@ EXTENDED_GLOB and starts a comment after whitespace.
 | what workflows does this host have / 有哪些工作流 / 装了哪些工作流 | `verbs/workflow.md` (`pf workflow`) | CLI |
 | install or upgrade / 装机或升级 | No verb: the Polyforge app installs a host, the host's own page offers its upgrade | app, host page |
 | register or bind a workspace / 登记工作空间、绑定项目 | Settings › Workspaces | host page |
-| help / what skills / usage / 速查 / 怎么用 | `verbs/help.md` | CLI |
+| help / what skills / usage / what this host has / 速查 / 怎么用 / 这台主机有哪些能力 | `verbs/help.md` (`pf help here`) | CLI + daemon |
 | how do I customize / extend / configure polyforge / where are the config keys / 怎么扩展 / 自定义 / 配置 polyforge | `verbs/extensions.md` (`pf help extensions`) | CLI |
 | what version / which build / what's this binary / 什么版本 / 查版本 | `verbs/version.md` | CLI |
 
@@ -139,7 +141,7 @@ EXTENDED_GLOB and starts a comment after whitespace.
 
 You may start an agent the user or your own instructions name, and without asking one that
 rule 7 of the host's session rules lists: those with 「会话可以自己派它」 on, on the 「智能体」 page;
-no list means none. 写代码 (`coder`) works only on a ticket this session has claimed, also when it
+no list means none. An agent that writes project code works only on a ticket this session has claimed, also when it
 is named. Whether a piece of work goes to one of them, to a sub-agent of your own or stays with
 you is not for this skill to say: follow the user's own instructions, else judge. How to start
 one: `verbs/agents.md`. How a ticket's plan is reviewed: the `ticket-talk` skill (`skills/ticket-talk/SKILL.md`).
@@ -168,18 +170,12 @@ applies to WIs with no active execution — draft, needs_owner, ready, paused or
 verb: delivery is the workflow's own final `publish` and `merge` steps (`verbs/ship.md`) — never route it to
 `submit` (which starts execution), and never resolve the publish step's owner-review park yourself: it is human-only, as are a develop build's parks (after the plan: the owner resumes it in free text that the build reads). For a human merge (`workflows.<lane>.step.merge.by = "human"`), point the reviewer at the PR and verified head. Never merge it in the session: the person chooses Create a merge commit and the tool checks the landing.
 
-"Change / upgrade / fix" of a project repo's code is an execution intent (`verbs/execute-intent.md`): file the execution ticket — pass `--bundle <lane>`, or omit it and a passed plan review binds the project's default workflow (`develop` when unset); a ticket without a workflow does not run until then — and submit it; a pure design, decision or tracking ticket is never submitted; never hand-execute the work in the session, unless the owner says no workflow (rule 7). "Run it / submit it" of an existing work item stays `submit`; "release / deploy a version" stays the release route (`file release`).
+"Change / upgrade / fix" of a project repo's code is an execution intent (`verbs/execute-intent.md`): file the execution ticket — pass `--bundle <lane>`, or omit it and a passed plan review binds the project's default workflow (`develop` when unset); a ticket without a workflow does not run until then — and submit it; a pure design, decision or tracking ticket is never submitted; never hand-execute the work in the session, unless the owner says no workflow (rule 7). "Run it / submit it" of an existing work item stays `submit`.
 
-"Release / deploy / 发版 / 部署" is neither the `publish` step nor a delivery lane: it routes to
-`file release` (verbs/file.md). A release is its milestone's version ticket: file it by hand with
-`file release new --project P --milestone M`, judge its gate with `file release check <id>`,
-and a project maintainer's `file release confirm <id>` is what binds it to the project-agnostic
-release bundle (release, then an independent verify, then deploy) — no `--bundle release` on a
-create or an edit, which AIHub refuses. Confirm only when the owner says so in the session. Put
-any bump keyword the user named (`major`/`minor`/`patch`) verbatim in the version ticket's goal;
-otherwise name none and let the repo's procedure default. Never file a release on `develop`
-(it has no release step), and never run a release or deploy
-procedure from this skill directly.
+"Release / deploy / 发版 / 部署" is neither the `publish` step nor a built-in command: if the
+project has its own release workflow, file an execution ticket on it and run it like any other
+workflow; if it has none, ask the user how they want to release. Never run a release or deploy
+script directly from this skill.
 
 When the user repeatedly walks the same flow, propose turning it into a custom workflow lane (`skills/lane-authoring/SKILL.md`).
 
@@ -188,7 +184,7 @@ When the user repeatedly walks the same flow, propose turning it into a custom w
 Which project a filing goes to is not this skill's to decide: the
 workspace's or the repository's AGENTS.md states the routing rule — read
 it and follow it. The skill itself routes by intent only — execution work,
-release, registration (the sections above); it hardcodes no project.
+registration (the sections above); it hardcodes no project.
 Not sure which projects are bound here: run `pf agent self`, which lists them by
 AIHub. When there are several and the user did not say which, ask.
 
@@ -345,13 +341,13 @@ Nine standing rules, binding on every polyforge session:
    gate — no root-cause, no verification, no review, no delivery record. The one
    exception is the owner saying so — 「不走工作流」, 「你直接改」, 「在会话里做这张票」 ("no
    workflow", "just do it here") — never your own judgement, and only for the work or the
-   tickets named then. You do it yourself, or hand its units to 写代码 agents (`coder`): a
+   tickets named then. You do it yourself, or hand its units to an agent that writes project code: a
    ticket every time, claimed first (`pf submit <id> --session`), also when the owner names
    the agent, your own working copy (never `.repo/`), the tests your change touches,
    `<project>#<seq>` in the landing commit, `pf wrap <id>` to close. Merging a unit into
    your own copy needs no question; ask the owner before a push, a PR or a merge into the
    target branch. `verbs/submit.md` ("Working a ticket in this session") owns the steps.
-   A session opened with 写代码 does the code work it is given: this rule is for the
+   A session opened with an agent to write project code does the code work it is given: this rule is for the
    session that gave it.
    A change whose outcome is still open (「我觉得 X 有点问题，想改一下」) goes through the
    `ticket-talk` skill before any filing; one already spelled out (「把 X 的超时改成 30 秒」)
@@ -362,8 +358,8 @@ Nine standing rules, binding on every polyforge session:
    the acceptance check of `verbs/submit.md` — and, beside it, its plan review
    (not for `--session`: no plan review, no `pf file review`): no
    criterion under `## Acceptance` / `## 验收` means stop and settle the acceptance
-   through `ticket-talk`; a ticket still in `draft` has not passed its review — the agent
-   审方案 (`plan-review`), else your own read-only sub-agent, looks for holes, and
+   through `ticket-talk`; a ticket still in `draft` has not passed its review — a plan-review
+   agent on rule 7's list, else your own read-only sub-agent, looks for holes, and
    `pf file review <id>` records the conclusion.
    Nothing on the host prepares a ticket for you.
 8. **Sync the session clone before reading it as fact (session-layer clone sync).**
@@ -505,6 +501,6 @@ packages), claude steps run with `--safe-mode`.
   work happens only in the daemon's claimed capsule, or for a ticket claimed with
   `--session` in this session's own copies.
 - Never touch a Capsule, a worktree of a workflow's run, or any execution state file. Your own
-  copy and those `coder` handed back are yours.
+  copy and those a coding agent handed back are yours.
 - Never invent error codes or CLI shapes: use exactly the codes and flags the
   surfaces emit today; when a fragment and reality disagree, trust the surface.

@@ -17,7 +17,7 @@ function askedIn({ ledger }: RunSnapshot, { hub, project, wi }: Place): ButlerPe
   }
   if (asked?.change.kind !== 'decision') return [];
   const { question, options = [], target, why } = asked.change;
-  const [title, ...rest] = (question ?? `返工已经到上限，还想退回 ${target}：${why}`).trim().split('\n'), body = rest.join('\n').trim();
+  const [title, ...rest] = (question ?? `退回已经到上限，还想退回 ${target}：${why}`).trim().split('\n'), body = rest.join('\n').trim();
   return [{ id: String(asked.seq), at: asked.at, title: title!, options, cell: hub, project, slug: wi, ...(body && { body }) }];
 }
 

@@ -1,6 +1,7 @@
 // carries: packages/ui/src/kit/mobile-shell.ts, packages/ui/src/kit/ui/toast.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/useHostConnection.ts, apps/desktop/src/renderer/pages/*, apps/desktop/src/renderer/app-shell.css, packages/ui/src/session/session-view.css, packages/ui/src/memory/memory-view.css, packages/ui/src/memory/MemoryView.tsx, packages/ui/src/workitem/WorkItemsView.tsx, packages/ui/src/workitem/WorkDetails.tsx, packages/ui/src/kit/desktop-surfaces.css, packages/ui/src/execution/jobs-pane.css, apps/desktop/src/renderer/index.html, apps/desktop/src/renderer/main.tsx, apps/desktop/src/shared/client-app-bridge.ts, apps/brand/icon-small.svg, apps/desktop/src/renderer/WorkstationMenu.tsx, apps/desktop/src/renderer/app-hosts.ts, packages/ui/src/files/FileExplorer.tsx, packages/ui/src/files/WorkspaceShell.tsx, packages/ui/src/files/terminal-connection.ts, packages/ui/src/session/session-place.ts, apps/desktop/src/renderer/ThemeMenu.tsx, packages/ui/src/models/model-controls.tsx, packages/ui/src/workitem/WorkItemParts.tsx
 import { expect, test } from '@playwright/test';
 import type { Locator, Page, TestInfo } from '@playwright/test';
+import { presetAgents } from './agents-fixture.ts';
 import { fakeAndroidApp, pressBack } from './fake-bridges.ts';
 import { button, expectFinger } from './finger-target.ts';
 import { checkCompactBox, tailnet } from './composer-layout.ts';
@@ -78,7 +79,7 @@ test('the Android shell walks through sessions: list, conversation, approve, ans
 
   await navButton(page).click();
   await expect(rail(page)).toBeVisible();
-  for (const name of ['大盘', '工单入口', '记忆', '技能', '智能体', '工作流']) await expect(rail(page).getByRole('button', { name, exact: true })).toBeVisible();
+  for (const name of ['大盘', '工单入口', '记忆', '技能', '智能体', '工作流', '自动化']) await expect(rail(page).getByRole('button', { name, exact: true })).toBeVisible();
   await expect(rail(page).getByRole('link', { name: 'aihub' })).toHaveCount(0);
   await expect(rail(page).getByRole('button', { name: '设置', exact: true })).toBeVisible();
   await expect(rail(page).getByRole('button', { name: '终端', exact: true })).toBeVisible();
@@ -212,7 +213,7 @@ test('the page links show on a phone though 能力 is folded on a computer, wher
   expect((await request.post('/__fixture/reset', { data: { clientState: { abilitiesFolded: true } } })).ok()).toBe(true);
   await signIn(page);
   await navButton(page).click();
-  for (const name of ['大盘', '工单入口', '记忆', '技能', '智能体', '工作流']) await expect(rail(page).getByRole('button', { name, exact: true })).toBeVisible();
+  for (const name of ['大盘', '工单入口', '记忆', '技能', '智能体', '工作流', '自动化']) await expect(rail(page).getByRole('button', { name, exact: true })).toBeVisible();
   await rail(page).getByRole('button', { name: '记忆', exact: true }).click();
   await expect(rail(page)).toBeHidden();
 
@@ -333,7 +334,8 @@ test('a new session closes the panel over it', async ({ page }) => {
   await expect(composer(page)).toBeVisible();
 });
 
-test('the new-session menu closes on back, Esc and its own button with the drawer left open; an agent picked closes the drawer @phone-390-only', async ({ page }) => {
+test('the new-session menu closes on back, Esc and its own button with the drawer left open; an agent picked closes the drawer @phone-390-only', async ({ page, request }) => {
+  expect((await request.post('/__fixture/reset', { data: { agents: presetAgents } })).ok()).toBe(true);
   await signIn(page);
   await navButton(page).click();
   const plus = rail(page).getByRole('button', { name: '在 work 新建会话', exact: true });
@@ -353,7 +355,8 @@ test('the new-session menu closes on back, Esc and its own button with the drawe
   await expect(composer(page)).toBeVisible();
 });
 
-test('each built-in agent opens from the menu @phone-390-only', async ({ page }) => {
+test('each preset agent opens from the menu @phone-390-only', async ({ page, request }) => {
+  expect((await request.post('/__fixture/reset', { data: { agents: presetAgents } })).ok()).toBe(true);
   await signIn(page);
   const menu = page.getByRole('menu', { name: '新建会话', exact: true });
   for (const [name, agent] of [['写代码', 'coder'], ['代码审查', 'review'], ['审方案', 'plan-review'], ['排查问题', 'debug'], ['写文档', 'docs']] as const) {

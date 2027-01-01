@@ -3,8 +3,8 @@
 
 import { go, type GoType } from '../gotype.ts';
 
-/** The 136 types of conformance/schema/api/, in Go field order. */
-export const TYPE_COUNT = 136;
+/** The 135 types of conformance/schema/api/, in Go field order. */
+export const TYPE_COUNT = 135;
 
 /** api.APIKeyCreateRequest (conformance/schema/api/APIKeyCreateRequest.schema.json) */
 export interface APIKeyCreateRequest {
@@ -972,16 +972,6 @@ export const JiraStatus: GoType<JiraStatus> = go.struct("api.JiraStatus", () => 
   go.field("client_id", go.string, 'omitempty'),
   go.field("name", go.string, 'omitempty'),
   go.field("broken", go.bool, 'omitempty'),
-]);
-
-/** api.KnownRedWaive (conformance/schema/api/KnownRedWaive.schema.json) */
-export interface KnownRedWaive {
-  reason: string; // Reason string
-  until: string; // Until string
-}
-export const KnownRedWaive: GoType<KnownRedWaive> = go.struct("api.KnownRedWaive", () => [
-  go.field("reason", go.string),
-  go.field("until", go.string),
 ]);
 
 /** api.LanePin (conformance/schema/api/LanePin.schema.json) */

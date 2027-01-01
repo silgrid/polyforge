@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { errorText, PATTERNS } from '@polyforge/kernel';
 import type { Run, Tool } from '../guard/index.ts';
 import { declarations, matches } from './scope.ts';
-import { frozenLane, type Repo } from './snapshot.ts';
+import { frozenLane, headOf, type Repo } from './snapshot.ts';
 import type { ToolInputs, ToolOptions, ToolPrincipal, ProjectSettings } from './index.ts';
 import { evidence, handoffs, passed } from '@polyforge/workflow/host';
 import { checkMerge } from './done.ts';
@@ -20,7 +20,6 @@ export type ToolForge = {
   merge(input: ForgeInput, signal?: AbortSignal): Promise<MergeResult>;
   record(input: ForgeInput, commit: string): Promise<void>;
   clean(input: ForgeInput): Promise<void>;
-  mark(repo: Repo, sha: string): Promise<void>;
 };
 export async function git(repo: Repo, ...args: string[]) {
   return runGit(repo.dir, { error: gitStderr }, ...args);
@@ -137,7 +136,7 @@ function synced(run: Run, options: ToolOptions, repo: Repo) {
 function verified(dir: string, name: string) {
   const last = evidence(dir).at(-1);
   if (last && !passed(last)) return;
-  return (last ?? handoffs(dir).findLast(({ status }) => status === 'done'))?.heads[name]?.head;
+  return headOf(last ?? handoffs(dir).findLast(({ status }) => status === 'done'), name);
 }
 function pullRequestTitle(root: string, wi: string, slug: string | undefined) {
   const goal = readFileSync(join(root, wi, 'work-item.goal'), 'utf8').split(/\r?\n/, 1)[0] ?? '';

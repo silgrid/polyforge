@@ -19,7 +19,7 @@ NOT this fragment: a change whose outcome is still open
 already spelled out (「把 X 的超时改成 30 秒」) stays here. Machine
 setup or upgrading Polyforge itself → the Polyforge app and the host's own
 page; cutting a release /
-deploying a version → the release route (`verbs/file.md`, `file release`);
+deploying a version → use the project's own release workflow if it has one, else ask the owner (`SKILL.md`);
 "run it / submit it" of an existing work item → `verbs/submit.md`.
 
 ## The routing action
@@ -95,8 +95,8 @@ deploying a version → the release route (`verbs/file.md`, `file release`);
    dependencies in `--after` (full shape: `verbs/file.md`); the deepening
    results from step 2 land in `--content`.
 4. Talk the ticket through with the owner and have its
-   plan reviewed (`skills/ticket-talk/SKILL.md`): the agent 审方案
-   (`plan-review`), else your own read-only sub-agent, looks for holes, and `pf file review <id>` records the conclusion
+   plan reviewed (`skills/ticket-talk/SKILL.md`): a plan-review agent on rule 7's
+   list, else your own read-only sub-agent, looks for holes, and `pf file review <id>` records the conclusion
    (`verbs/submit.md` owns its checks and the `## 分析` format). The ticket then
    waits in `needs_owner` until the owner says 「可以跑」.
 5. `pf submit <id>` (`verbs/submit.md`) — run its placement precheck first:
@@ -125,8 +125,8 @@ The one way the hands-on work happens in the session is the owner's own
 choice: 「不走工作流」, 「你直接改」, 「在会话里做这张票」. It skips the workflow, never the
 ticket: skip the routing action above and follow `verbs/submit.md`, "Working a
 ticket in this session" — ticket, `pf submit <id> --session`, the work, `pf wrap
-<id>`. Once it is claimed, its units may go to 写代码 agents (`coder`). Without the
-owner's words and that claim the rule above stands, and no `coder` is started, also
+<id>`. Once it is claimed, its units may go to an agent that writes project code. Without the
+owner's words and that claim the rule above stands, and no such agent is started, also
 when the owner names it.
 
 The other exceptions are delivery mechanics, not execution: merging a

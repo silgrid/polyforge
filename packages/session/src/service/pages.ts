@@ -34,7 +34,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
   harnessAvailable: (harness: Harness) => Promise<boolean>) {
   const workspaceRoot = () => (typeof options.workspace === 'function' ? options.workspace() : options.workspace);
   const registry = options.workspaces;
-  const agents = createAgents(options.state, adopt);
+  const agents = createAgents(options.state, adopt, store);
   try { agents.settleVersions(); } catch { /* the page of the agents says why */ }
   const drafts = {
     archive: (principal: Principal, id: string) => patch(principal, { id, archived: true }),

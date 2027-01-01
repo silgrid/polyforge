@@ -17,13 +17,14 @@ function translateError(error: unknown, write: boolean): unknown {
   return error instanceof PfError ? httpErrorOf(error) : error;
 }
 
-export function sharesPages({ pf, cwd, builtin, agents, skills, workflows, settled }: {
+export function sharesPages({ pf, cwd, builtin, agents, skills, workflows, automations, settled }: {
   pf: Pf;
   cwd: string;
   builtin?: () => Promise<DefaultHub>;
   agents: ShareKindPort;
   skills: ShareKindPort;
   workflows: ShareKindPort;
+  automations: ShareKindPort;
   settled?: Promise<unknown>;
 }): PageBindings {
   const shares = createShares({
@@ -31,7 +32,7 @@ export function sharesPages({ pf, cwd, builtin, agents, skills, workflows, settl
     cwd,
     builtin,
     registry: () => readRegistry(pf, cwd),
-    kinds: { agent: agents, skill: skills, workflow: workflows },
+    kinds: { agent: agents, skill: skills, workflow: workflows, automation: automations },
   });
   const verifyOf = (call: PageCall) => () => verifyRefusal(call.verify);
   const run = (write: boolean, handle: (call: PageCall) => Promise<Record<string, unknown>>): PageHandler => async call => {

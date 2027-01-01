@@ -36,7 +36,7 @@ pf file note list [<id>] [--project P] [--milestone M] [--state S]
 `--project` inference below),
 `--goal` (required, one line ≤500 chars),
 `--content` (markdown background; `-` reads stdin, `@file` reads a file),
-`--label` (repeatable), `--priority low|normal|high|urgent`, `--milestone` (after its version's cutoff: `--after-cutoff`, see Releases),
+`--label` (repeatable), `--priority low|normal|high|urgent`, `--milestone`,
 `--bundle NAME` (non-empty makes an execution ticket; omit it for a
 registry ticket), `--parent ID`, `--attr <path>=json-value` (repeatable;
 a dotted path nests: `split.origin=X` stores `{"split":{"origin":"X"}}` —
@@ -172,7 +172,7 @@ from the wrap's evidence is this case.
 ### Plan review
 
 An execution ticket on a lane that requires acceptance stays `draft` until
-its plan is reviewed: the agent 审方案 (`plan-review`), else the session's
+its plan is reviewed: a plan-review agent on rule 7's list, else the session's
 read-only sub-agent, looks for holes, and `pf file review` records the conclusion. Passed, or waived in the owner's own
 words (`--skip`), it waits on the owner in `needs_owner`; otherwise it stays
 `draft` with the points to change. The steps are `skills/ticket-talk/SKILL.md`;
@@ -187,7 +187,6 @@ When you promised the owner to come back to it, how the session learns it is due
 以前就停在「等你确认」的票，绑了车道的，用户说可以跑就直接提交；没绑车道的，先审一次；
 绑了车道但正文没有 `## 分析` 的，补上这一节，也先审一次。
 工作流是 `session` 的不补分析、不审、不改绑，用户说开始就 `pf submit <票> --session`。
-版本票不审，用 `pf file release confirm <票>`。
 取消要先得到用户同意，再用 `pf cancel <票>`。
 
 ### Deepening check
@@ -200,12 +199,11 @@ or the requester's own say-so. The four points and the full procedure live in
 
 `edit` flags (only the flags you pass are sent; `--label` replaces the whole
 set): `--goal`, `--content`, `--label`, `--priority`, `--milestone` (an empty
-string clears it; `--after-cutoff` as on create), `--waiting-on` (whom the ticket itself waits for:
+string clears it), `--waiting-on` (whom the ticket itself waits for:
 `owner` or `dependency:<slug>`; an empty string clears it; a `ready` one
 that carries it is never started by itself, and with no bundle and `owner`
 it is done and shows as 「等你核对」 — `verbs/wrap.md`), `--bundle` (switch the work
-item's workflow bundle; an empty string unbinds it — the release bundle is
-bound only by `file release confirm`),
+item's workflow bundle; an empty string unbinds it),
 `--parent ""` (detaches the work item from its parent — see Parents and
 children; only the empty value is accepted: re-parenting is not supported,
 and a non-empty value is refused locally before any call), `--assignee
@@ -314,43 +312,6 @@ nobody concludes a note afterwards.
 - Present a note by its kind, title, reason and evidence. What needs the
   owner's decision is a work item (a follow-up, a ticket waiting on its
   owner), not a note.
-
-## Releases (版本票与发版门禁)
-
-A release is its milestone's **version ticket**: unbound, its scope in
-`## 范围`, its plan in `## 版本计划` (`- 主线分支：B`, `main` when unset;
-`- 加票截止：T`, RFC 3339 with a zone; `- 下一版：N`), its rulings in `## 已定`.
-No host files one, judges its gate or moves it to `needs_owner` by itself.
-
-- `pf file release new --project P --milestone M [--branch B] [--cutoff T]
-  [--next N]` — file it (one open per milestone).
-- `pf file release plan <id> [--branch B] [--cutoff T] [--next N]` — the
-  plan (an empty value clears an entry); past the cutoff a `file create` or
-  `file edit --milestone M` goes to the next milestone, or to none when the plan
-  names none (stderr says so), unless `--after-cutoff`.
-- `pf file release check <id>` — the gate now, item by item; writes nothing,
-  exit 1 while it fails.
-- `pf file release confirm <id>` — a project maintainer's or an admin's
-  release confirmation: the gate judged again and, on a `needs_owner` ticket, the
-  release bundle bound and the ticket made ready in one write. Nothing else binds
-  that bundle. Run it only on the owner's explicit word in the session.
-- `pf file release waive <fix-id> --reason R --until T` — a maintainer lets
-  a release past the known red a fix ticket carries, until T (RFC 3339);
-  only on the owner's word. The red stays known; the waiver counts for a
-  release only.
-
-The gate's items:
-
-1. every other work item of the milestone is done, canceled or failed;
-2. on the plan's branch no batch is unfinished and the latest one is green, or red
-   for known reds only; no known red is open, and a waived one has a reason, a
-   signer and an end still to come; every done ticket that landed is in a
-   finished batch; after the freeze every landing came through a lane;
-3. no other ticket of the milestone waits for a person (`needs_owner`, `parked`);
-4. every `## 已定` ruling is marked 【已落地 #N】 (N done), 【推迟 → 里程碑 | #N】 or
-   【照发】 (a document left as is);
-5. every acceptance item marked `[人工核对…]` on a done ticket has a run note
-   titled `人工核对 AC<n>`.
 
 ## Dependencies
 

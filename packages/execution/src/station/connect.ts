@@ -1,6 +1,6 @@
 import { appendFileSync, existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { candidatePicks, harnessFacts, type Catalog, type HarnessUse, type LaneHeader } from '@polyforge/contract';
+import { candidatePicks, harnessFacts, TICKET_LANE_FIELDS, type Catalog, type HarnessUse, type LaneHeader } from '@polyforge/contract';
 import type { api } from '@polyforge/contract/host';
 import { topics, type Bus } from '@polyforge/events';
 import { pendingwrites } from '@polyforge/hub';
@@ -15,8 +15,8 @@ import { ExecRunner, TaskStore, stepAgentDir, syncStepAgentDir, type Harness, ty
 import { customWorkflowsDir, workflow } from '@polyforge/workflow/host';
 import { contentFactsOf, SessionClaims } from '@polyforge/workitem';
 import { freezeSettings, isRepoClone, registeredWorkspacePaths, repoCloneDir } from '@polyforge/workspace';
-import { CellTaskFace, Guard, capsuleDir, namedCandidate, newTaskManager, placeCapsule, productionSteps, pullRequests,
-  returnedToDraft, runTools, ticketOpen, type ReviewPorts, type Slots, type Snapshot } from '../index.ts';
+import { butlerHandbookParts, CellTaskFace, Guard, capsuleDir, namedCandidate, newTaskManager, placeCapsule, productionSteps, pullRequests,
+  returnedToDraft, runTools, ticketOpen, ticketRepoRulesLine, type ReviewPorts, type Slots, type Snapshot } from '../index.ts';
 import { laneRegistry } from '../lane-registry.ts';
 import { userRemote } from '../tools/remote.ts';
 import { ticketAnswers } from './answers.ts';
@@ -112,7 +112,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     return projectSettings(cfg.configPath, hub, project, workflows);
   };
   const { lanes, handbook, stepHeader } = workflow({ factory: cfg.workflowsDir, custom: customWorkflowsDir(cfg.hostDataDir),
-    registry: laneRegistry(client), sessions: laneSessionPort(sessions) });
+    registry: laneRegistry(client), sessions: laneSessionPort(sessions), fields: TICKET_LANE_FIELDS, handbookParts: butlerHandbookParts });
   const manual = new SessionClaims({ dataDir: cfg.dataDir, hub: client, machineID: () => machine, log });
   const controller = new AbortController();
   const paused = () => slots.snapshot().paused ? new PfError('DAEMON-409', 'Host is paused') : null;
@@ -152,6 +152,18 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
   async function projectRepos(project: string): Promise<api.ProjectRepo[]> {
     const doc = JSON.parse(String(await client.getProject(project)));
     return doc.repos ?? [];
+  }
+  async function projectItems(project: string) {
+    type Page = { items?: { id: string; slug?: string; attrs?: Record<string, unknown> | null }[] | null; next_cursor?: string };
+    const items: NonNullable<Page['items']> = [];
+    let after = '';
+    do {
+      const raw = await client.listWorkItemsFilteredRaw({ project, after });
+      const page = JSON.parse(String(raw ?? '{}')) as Page;
+      items.push(...(page.items ?? []));
+      after = page.next_cursor ?? '';
+    } while (after);
+    return items;
   }
   function missingClones(cwd: string, repositories: { name: string }[]) {
     return repositories.map(r => r.name).filter(name => !isRepoClone(repoCloneDir(cwd, name))).sort();
@@ -205,7 +217,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     if (project && station.disabled(workspace(project))) throw new PfError('DAEMON-409', 'Workspace is disabled');
   }
   const tools = runTools({ root, hub, guard, sessions, mailbox, snapshot: claims.snapshot, pin: claims.pin,
-    log, inject: () => stepHeader(),
+    log, inject: () => stepHeader('step-header.md', ticketRepoRulesLine),
     memberFailed: failure => { bus.publish(topics.run(hub, failure.wi), 'member.failed', failure); },
     workspaceOf: project => { try { return workspace(project); } catch { return undefined; } },
     programs: { base: opts.env, commandPath: () => c.core.commandPath, secrets: () => [c.core.effectiveKey], daemonID: machine },
@@ -249,7 +261,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     }, followups: client, wrapping: wi => progress.markWrapping(wi), workItem: wi => client.getWorkItem(wi),
     async project(project) {
       const repos = (await projectRepos(project)).map(({ name }) => ({ name, dir: join(workspace(project), '.repo', name), branch: 'main', target: 'main', base: '' }));
-      return { repos, items: (await client.listWorkItems({ project }) ?? []).map(item => ({ ...item, content: item.content ?? undefined, attrs: item.attrs ?? undefined })), branch: repos[0]?.target ?? 'main' };
+      return { repos, items: await projectItems(project), branch: repos[0]?.target ?? 'main' };
     },
     forge: pullRequests({ run: (repo, cmd, args, signal = controller.signal) => userRemote(repo, cmd, args, signal),
       record: async input => { bus.publish(`wi/${hub}/${guard.get(input.wi).lane.project}`, 'landings.changed', { wi: input.wi }); } }),

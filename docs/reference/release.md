@@ -50,74 +50,6 @@ running version, the downgrade refusal and which `deploy/sql/<version>`
 directories are candidates — and is tested against the shared vectors.
 Third-party comparisons are separate.
 
-## Release flow
-
-A release is a work item on a release lane.
-`develop` never releases or deploys. A release is its
-milestone's version ticket ([`pf file release`](../../skills/polyforge/verbs/file.md)):
-a person files it, `pf file release check <id>` judges its gate, and a
-project maintainer's `pf file release confirm <id>` binds it to the release bundle and makes it ready —
-nothing else binds that bundle (or ask the routing skill: "release" /
-"deploy" / "发版"). If the goal names a bump (`major`, `minor`, `patch`) it
-is passed verbatim to the repo's procedure; otherwise the repo default
-applies.
-
-The butler uses `pf run release-object --project <project>` to resolve the
-latest finished integration batch on the default branch. Check `ok`, the
-branch, `batch`, the complete `main` pins and the known-red verdict. Pass
-those facts to the release session in its note. Never pick an older green
-batch or the current branch head. A batch red only for known failures
-needs `new_red: false` **and** each failure fixed or explicitly waived with
-permission still in effect. Keep the owner's actual words with any exception.
-
-1. **Release.** Check the pinned checkout, procedure contract and deploy
-   preflight. Include, on a first run, a read of the README, install and
-   upgrade docs against the changes since the previous release tag.
-   Only an explicit 【照发】 naming the document and line in the ticket's
-   `## 已定` section settles a mismatch. Otherwise stop; do not edit
-   the documents in the release step. The agent runs the repository's
-   release script (`[bump] --pins <file>`) in its session, recording
-   `release` evidence with `pf step run --heavy`.
-2. **Verify.** An independent session checks the published version against
-   the pinned commits and complete asset set (the script's `--verify <version>`).
-   Require `release-verify` evidence. A handoff alone is not proof.
-3. **Deploy.** Deploy only the verified version, using the project's own
-   procedure. Use a heavy slot for the deploy command within the step's
-   60-minute budget. Skip this step if the project has none.
-4. **Wrap.** Record the batch, version, verification and outcome for each
-   target. Each decision cites the underlying evidence on the ticket.
-
-Stop on failure. On recovery check the batch, published artifacts and deploy
-progress before repeating an action. A claimed version is never burned:
-when the pinned commit already carries exactly one release tag `V`,
-verify it. Adopt a complete release without republishing it. For an
-incomplete release, resume that version, keeping matching artifacts and
-publishing only the missing ones. Never cut another version of the same
-pinned commit or overwrite a published asset. A deploy retry must use the
-same verified version.
-
-Per-repo procedure contract (the repo owns the procedure; the bundle
-only dispatches):
-
-- `release.sh [bump] --pins <file>` in `.polyforge/` releases the green
-  integrate batch's pinned commit of this repo (the pins file is the
-  batch's whole group, `{batch, repos: {<name>: <sha>}}`; the clone must
-  sit at its repo's pin, and the pin must be on the origin default
-  branch's history - a pinned commit the branch has moved past still
-  releases; the lane requires `--help` to declare `--pins`), exits
-  non-zero on any failure, and
-  prints `version=<tag>`, `commit=<sha>`, `notes=<location>` lines at the
-  end.
-- `release.sh --verify <version>` is a read-only audit of a
-  published release (format, ordering, artifacts, integrity); exit 0
-  only if all pass.
-- `.polyforge/deploy.sh <version> --confirm <version>` deploys exactly
-  that version; production ends on it or rolled back, rollback exits
-  non-zero.
-
-This repository carries no such release script: its rc and formal versions, like its dev builds, go to
-[the distribution channels](#the-distribution-channels-release-rc-dev), and the shared AIHub is upgraded from there.
-
 ## The shared AIHub
 
 The shared AIHub ships before the host Bundles of the same release. There is one procedure for each job:
@@ -373,9 +305,7 @@ a green tag as proof that a different tree passed.
   it passes with them (including `--release`), while `--strict` fails
   (used with `--release --strict --no-reuse` before rc and formal releases),
   and only a dev version is released with them. Record known reds and their
-  settlement, not just a summary colour. The batch record, not a plan digest
-  or tag, identifies the verified commits. `pf run wrap` pushes the
-  `green/<UTC day>-<n>` tag of a green batch.
+  settlement, not just a summary colour.
 
 ## Build and test
 

@@ -1,6 +1,6 @@
 import { basename, join, resolve } from 'node:path';
 import { statSync } from 'node:fs';
-import { LANE_FORMAT, LANE_TRIAL_PATHS, LANE_TRIAL_UNCHECKED } from '@polyforge/contract';
+import { LANE_FORMAT, laneTrialWords, TICKET_LANE_FIELDS } from '@polyforge/contract';
 import { errorText } from '@polyforge/kernel';
 import type { CliContext, Verb } from '../../kernel/index.ts';
 import { authoringErrors, inspectLanes, readLaneDirectory, workflow } from '@polyforge/workflow/host';
@@ -23,14 +23,14 @@ function shownLane(row: LaneRead) {
 }
 
 function authoring(dir: string, header: LaneHeader) {
-  return authoringErrors(header).map(error => `${join(dir, 'LANE.md')}: ${error}`);
+  return authoringErrors(header, TICKET_LANE_FIELDS).map(error => `${join(dir, 'LANE.md')}: ${error}`);
 }
 
 async function validate(cli: CliContext, paths: string[]) {
   const lanes: { name: string; dir: string; errors: string[]; ok: boolean }[] = [];
   if (!paths.length) {
     const roots = await rootsOf(cli, 'workflow validate');
-    for (const { name, dir, header, errors: unreadable } of await inspectLanes(roots)) {
+    for (const { name, dir, header, errors: unreadable } of await inspectLanes(roots, TICKET_LANE_FIELDS)) {
       const errors = header ? [...unreadable, ...authoring(dir, header)] : unreadable;
       lanes.push({ name, dir, errors, ok: !errors.length });
     }
@@ -41,7 +41,7 @@ async function validate(cli: CliContext, paths: string[]) {
     const errors: string[] = [];
     let laneName = basename(dir);
     try {
-      const { header } = await readLaneDirectory(dir);
+      const { header } = await readLaneDirectory(dir, TICKET_LANE_FIELDS);
       laneName = header.lane;
       errors.push(...authoring(dir, header));
     } catch (e) { errors.push(`${join(dir, 'LANE.md')}: ${errorText(e)}`); }
@@ -59,14 +59,18 @@ async function validate(cli: CliContext, paths: string[]) {
 async function readLane(cli: CliContext, verb: string, args: string[]) {
   if (args.length !== 1) throw new Error(`${verb}: name one lane (a lane name or a lane directory), got ${args.length} argument(s)`);
   const lane = args[0]!;
-  if (!lane.includes('/') && !lane.startsWith('.')) return workflow(await rootsOf(cli, verb)).lanes.read(lane);
+  if (!lane.includes('/') && !lane.startsWith('.')) {
+    const roots = await rootsOf(cli, verb);
+    return workflow({ ...roots, fields: TICKET_LANE_FIELDS }).lanes.read(lane);
+  }
   const dir = resolve(cli.cwd, lane);
   if (!isDirectory(dir)) throw new Error(`${verb}: ${lane} is not a lane directory`);
-  return readLaneDirectory(dir);
+  return readLaneDirectory(dir, TICKET_LANE_FIELDS);
 }
 
 async function trial(cli: CliContext, args: string[]) {
   const result = await runTrial(await readLane(cli, 'workflow trial', args));
+  const words = laneTrialWords(result);
   if (cli.json) cli.stdout.write(JSON.stringify(result) + '\n');
   else if (!result.missing) {
     const print = (line: string) => cli.stdout.write(line + '\n');
@@ -74,12 +78,12 @@ async function trial(cli: CliContext, args: string[]) {
     const indent = ' '.repeat(8);
     for (const { path, status, steps, end, at, reason, engine, extra } of result.paths) {
       const shown = { pass: [...steps, ...end && end !== 'done' ? [end] : []].join(' → '), fail: at ? `停在 ${at}` : '', na: `（${reason}）` }[status];
-      print(`${wide({ pass: '通过', fail: '没通过', na: '不适用' }[status], 8)}${wide(LANE_TRIAL_PATHS[path], 14)}${shown}`.trimEnd());
-      for (const why of engine) print(`${indent}真工单的检查：${why}`);
+      print(`${wide({ pass: '通过', fail: '没通过', na: '不适用' }[status], 8)}${wide(words.paths[path], 14)}${shown}`.trimEnd());
+      for (const why of engine) print(`${indent}${words.engine}：${why}`);
       for (const why of extra) print(`${indent}试跑另查的：${why}`);
     }
     for (const why of result.problems) print(`试跑另查的：${why}`);
-    print(`没有查：${LANE_TRIAL_UNCHECKED}`);
+    print(`没有查：${words.unchecked}`);
   }
   if (result.missing) throw new Error('workflow trial: 还没有试跑数据：在工作流目录里写 trial.yaml');
   if (!result.ok) throw new Error('workflow trial: 试跑没通过，见上面');
@@ -105,7 +109,7 @@ const workflowVerb: Verb = {
         "the daemon is not reachable, so its installed workflows dir is unknown; start the station (open the Polyforge app and connect to this host)";
       return emit({ format: LANE_FORMAT, lanes: [], daemon_reachable: reachable, reason });
     }
-    const rows = await inspectLanes(laneRoots);
+    const rows = await inspectLanes(laneRoots, TICKET_LANE_FIELDS);
     emit({ format: LANE_FORMAT, custom_dir: laneRoots.custom, lanes: rows.map(({ name, source, dir, header, errors }) => ({ name, source, dir, header, errors })) });
   },
 };

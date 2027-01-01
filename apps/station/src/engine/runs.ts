@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { isRunID, RunsScope } from '@polyforge/contract';
+import { isRunID, RunsScope, TICKET_LANE_FIELDS } from '@polyforge/contract';
 import { answerJSON, type Identity, type RouteHandler } from '@polyforge/contract/host';
 import { topics } from '@polyforge/events';
 import { butlerPick, directoryButler, directoryExecution, memberMailboxPort, namedCandidate, programOf, runAddressBook, sessionStepParts, stepCandidate,
@@ -27,7 +27,11 @@ export function assembleRuns(services: StationServices, tokens: TokenRegistry, c
   const { silenceWindowMs, toolWindowMs, modelErrorGraceMs } = supervision;
   const root = join(hostDataDir, 'runs'), daemonID = `${hub}:${hostDataDir}`, file = configFile(configPath), live = () => cell().live;
   const programs = { base: env, commandPath: () => cell().core.commandPath, secrets: () => [cell().core.effectiveKey], daemonID };
-  const { lanes, runHandbook, stepHeader } = workflow({ factory: workflowsDir, custom: customWorkflowsDir(hostDataDir) });
+  const { lanes, runHandbook, stepHeader } = workflow({
+    factory: workflowsDir,
+    custom: customWorkflowsDir(hostDataDir),
+    fields: TICKET_LANE_FIELDS,
+  });
   function boundSettings(workflow: string, key?: string): ProjectSettings {
     const [cell, name] = key?.split('/') ?? [];
     return cell && name ? projectSettings(configPath, cell, name, [workflow]) : {};
@@ -56,9 +60,13 @@ export function assembleRuns(services: StationServices, tokens: TokenRegistry, c
         bind: id => tokens.bindSession(token, id), revoke: () => tokens.revoke(token) };
     },
     tell: ({ id, from, to, wi, text }) => mailbox.tell(`session:${to}`, { id, from: `session:${from}`, text, workItem: wi }),
-    steps: { ...sessionStepParts(run => String(run.lane.workspace)), candidate: (run, step, explicit) => stepCandidate({ candidate: namedCandidate }, run, step, explicit),
+    steps: {
+      ...sessionStepParts(run => String(run.lane.workspace)),
+      place: ticketOnly.place,
+      candidate: (run, step, explicit) => stepCandidate({ candidate: namedCandidate }, run, step, explicit),
       program: async ({ wi, lane }) => ({ workspace: String(lane.workspace), env: await programOf(programs, wi, runDir(root, wi)) }),
-      background: async ({ wi }) => [runAddressBook(runs.guard, root, wi, '启动智能体'), await stepHeader('run-step.md')] },
+      background: async ({ wi }) => [runAddressBook(runs.guard, root, wi, '启动智能体'), await stepHeader('run-step.md')],
+    },
     projects: { freeze: (name, key) => freezeSettings(boundSettings(name, key), name, live().getDefaultModels()),
       agent: (name, key) => boundSettings(name, key).workflows?.[name]?.agent },
     executor: { handbook: runHandbook, threshold: () => services.threshold(), addressBook: wi => runAddressBook(runs.guard, root, wi, '启动智能体'),

@@ -1,4 +1,4 @@
-// carries: packages/ui/src/kit/library/*, packages/ui/src/kit/shares/*, packages/ui/src/workflow/page/*, packages/ui/src/workflow/copy-editor.tsx, packages/ui/src/workflow/model.ts
+// carries: packages/ui/src/kit/library/*, packages/ui/src/kit/shares/*, packages/ui/src/workflow/page/*, packages/ui/src/workflow/copy-state.ts, packages/ui/src/workflow/copy-content.tsx, packages/ui/src/workflow/model.ts
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { signIn } from './page-fixture.ts';
@@ -111,8 +111,8 @@ test('workflow: publish, block overwrite, install, rename on conflict, clone/new
   await expect(saveMenu(page).getByRole('menuitem', { name: /^覆盖/ })).toHaveCount(0);
   await expect(saveMenu(page)).toContainText('公开过的版本不能覆盖，改动会存成新版本。');
   await page.keyboard.press('Escape');
-  await main(page).getByRole('button', { name: '放弃改动', exact: true }).click();
-  await dialog(page).getByRole('button', { name: '放弃改动', exact: true }).click();
+  await main(page).getByRole('button', { name: '放弃修改', exact: true }).click();
+  await dialog(page).getByRole('button', { name: '放弃修改', exact: true }).click();
 
   await detail(page).getByRole('button', { name: '删除', exact: true }).click();
   await expect(dialog(page)).toContainText('AIHub 上公开的那份还在，要撤下请到「AIHub 公开」');
@@ -162,23 +162,23 @@ test('workflow: publish, block overwrite, install, rename on conflict, clone/new
   await expect(saveMenu(page).getByRole('menuitem', { name: /^覆盖/ })).toHaveCount(0);
   await expect(saveMenu(page)).toContainText('装来的版本不能覆盖，改动会存成你的新版本。');
   await page.keyboard.press('Escape');
-  await main(page).getByRole('button', { name: '放弃改动', exact: true }).click();
-  await dialog(page).getByRole('button', { name: '放弃改动', exact: true }).click();
+  await main(page).getByRole('button', { name: '放弃修改', exact: true }).click();
+  await dialog(page).getByRole('button', { name: '放弃修改', exact: true }).click();
 
   await detail(page).getByRole('button', { name: '复制一份', exact: true }).click();
   await dialog(page).getByRole('button', { name: '创建副本', exact: true }).click();
   await expect(main(page).getByRole('textbox', { name: '工作流名称' })).toBeEnabled();
   await expect(main(page)).not.toContainText('从 AIHub 安装的工作流不能改名');
-  await main(page).getByRole('button', { name: '放弃改动', exact: true }).click();
-  await dialog(page).getByRole('button', { name: '放弃改动', exact: true }).click();
+  await main(page).getByRole('button', { name: '丢弃', exact: true }).click();
+  await dialog(page).getByRole('button', { name: '丢弃', exact: true }).click();
 
   await main(page).getByRole('button', { name: '新建工作流', exact: true }).click();
   await dialog(page).getByRole('textbox', { name: '名称', exact: true }).fill('fresh-lane');
   await dialog(page).getByRole('button', { name: '创建副本', exact: true }).click();
   await expect(main(page).getByRole('textbox', { name: '工作流名称' })).toBeEnabled();
   await expect(main(page)).not.toContainText('从 AIHub 安装的工作流不能改名');
-  await main(page).getByRole('button', { name: '放弃改动', exact: true }).click();
-  await dialog(page).getByRole('button', { name: '放弃改动', exact: true }).click();
+  await main(page).getByRole('button', { name: '丢弃', exact: true }).click();
+  await dialog(page).getByRole('button', { name: '丢弃', exact: true }).click();
 
   await nav(page).getByRole('region', { name: '自定义', exact: true }).getByRole('button', { name: /^release-check/ }).click();
   await history(page).locator('[data-version="20261230.1"]').getByRole('button', { name: '撤下', exact: true }).click();

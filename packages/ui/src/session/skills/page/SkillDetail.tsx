@@ -1,12 +1,11 @@
 import type { ReactNode } from 'react';
 import { errorText, hasNews, onlineMark } from '@polyforge/contract';
 import type { Skill, SkillText } from '@polyforge/contract';
-import { isCustom, libraryTags, shareAuthor } from '@polyforge/ui/kit/browser';
+import { isCustom, libraryTags, readShareContent, shareAuthor } from '@polyforge/ui/kit/browser';
 import type { SharesState } from '@polyforge/ui/kit/browser';
-import { LibraryHead, toast, useClosed } from '@polyforge/ui/kit/components';
+import { ChoiceError, LibraryHead, OfficialUpdate, ShareUpdate, toast, useClosed, useVersions, VersionDialog, VersionHistory, versionName } from '@polyforge/ui/kit/components';
+import type { VersionAnswer, VersionParts } from '@polyforge/ui/kit/components';
 import { FoldedMarkdown } from '../../../kit/FoldedMarkdown.tsx';
-import { ChoiceError, OfficialUpdate, ShareUpdate, useVersions, VersionDialog, VersionHistory, versionName } from '../../versions/VersionHistory.tsx';
-import type { VersionAnswer, VersionParts } from '../../versions/VersionHistory.tsx';
 import { readVersions } from '../skills.ts';
 import type { ChangeSkill } from '../skills.ts';
 import { SkillFace } from './SkillFace.tsx';
@@ -51,7 +50,11 @@ function OwnVersions({ skill, shares, change, onReload, opening, onEdit, onDelet
       onEdit={onEdit} editBusy={opening} onDelete={!skill.builtin ? onDelete : undefined}
       history={<VersionHistory subject={skill} versions={versions} shares={shares} onShareChanged={onReload}
         note="以后新开的会话用当前版本。开着的会话，已经读进去的不变。" />} />
-    <VersionDialog subject={skill} versions={versions} parts={parts} shareNews={shareNews} shares={shares} onShareChanged={onReload} />
+    <VersionDialog subject={skill} versions={versions} parts={parts} shareNews={shareNews} shares={shares}
+      readShareCompare={(news, signal) => readShareContent({
+        kind: 'skill', hub: news.hub, user: news.user_id, item: news.item, as: skill.id,
+      }, signal).then(reply => reply.compare)}
+      onShareChanged={onReload} />
   </>;
 }
 

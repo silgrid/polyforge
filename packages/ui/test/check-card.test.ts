@@ -28,6 +28,10 @@ test('the fixed lines of a refused completion read as what is missing and what i
     assert.equal(check.other, false);
   }
   assert.equal(parseCheck('完成检查没过，缺 1 项\n- 缺 wrap_report：还没登记收尾，先执行 pf run wrap')!.missing[0]!.label, '收尾报告');
+  assert.deepEqual(
+    parseCheck('完成检查没过，缺 1 项\n- 缺 evidence:plan-light：这个仓库没有检查配置')!.missing[0],
+    { key: 'evidence:plan-light', label: 'plan-light 的证据', text: '这个仓库没有检查配置' },
+  );
   assert.equal(parseCheck('完成检查没过，缺 1 项\n- 缺 later：说明')!.missing[0]!.label, 'later');
 });
 

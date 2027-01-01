@@ -45,7 +45,7 @@ fast_gate=pnpm run build
 
 ## diagnostics
 
-`diagnostics` 要能解释。`no analyzer`：写了 `stack=none` 时是正常的；没写，就是根目录有两种清单（要写 `stack=`），或一种都没有（每张票都跑全部）。
+`diagnostics` 要能解释。`no analyzer`：写了 `stack=none` 且列了检查命令时是正常的；没有配置、又算不出任何检查命令（例如根目录有两种清单且没写 `stack=`）时，合并和完成检查不再当成通过，会在 `pf run check` 和页面上写明「这个仓库没有检查配置」，需补配置或由用户放行。
 
 每次都是全部检查、又写着 `carries:` 的：引擎把 `e2e/`（Rust 是 `tests/`）下的文件都当成了测试套件，又不知道各自管什么。
 加一行 `suite_glob=none`，再用 `scoped_command=` 写明改了哪些路径跑哪条。

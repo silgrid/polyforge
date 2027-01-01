@@ -54,6 +54,7 @@ async function printCommandHelp(io: HelpIO, name: string): Promise<number> {
 }
 
 async function runHelp(io: HelpIO, words: readonly string[], context: () => CliContext): Promise<number> {
+  if (words[0] === 'here') return printHelpHere(context(), words.slice(1));
   const names = words.filter((word) => word !== '--full');
   if (names.length !== 1 || isHelp(names[0])) {
     printUsage(io.stdout, io.table);
@@ -61,7 +62,6 @@ async function runHelp(io: HelpIO, words: readonly string[], context: () => CliC
   }
   const name = names[0]!;
   const full = words.includes('--full');
-  if (name === 'here') return printHelpHere(context());
   if (name === helpTopicExtensions && !full) {
     printExtensions(io.stdout);
     return 0;
@@ -152,7 +152,7 @@ async function runIn(argv: readonly string[], io: RunIO, opts: RunOptions): Prom
     }
     cli.step = wi;
   }
-  const butler = butlerRefusal(cmd, args.slice(1), env);
+  const butler = butlerRefusal(cmd, env);
   if (butler) {
     renderError(cli, butler);
     return exitCode(butler);

@@ -5,7 +5,7 @@ import { signIn } from './page-fixture.ts';
 
 const rail = (page: Page) => page.getByRole('complementary', { name: '会话导航' });
 const topPages = ['大盘', '工单入口', '记忆'] as const;
-const abilities = { name: '能力', pages: ['技能', '智能体', '工作流'], folded: 'abilitiesFolded' } as const;
+const abilities = { name: '能力', pages: ['技能', '智能体', '工作流', '自动化'], folded: 'abilitiesFolded' } as const;
 
 test.use({ viewport: { width: 1280, height: 800 } });
 test.beforeEach(async ({ request }) => {

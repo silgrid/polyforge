@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import type { LaneSnapshot } from '@polyforge/workflow/host';
+import { progressMark, runButler, runWords, type ButlerTurn, type LaneSnapshot, type LedgerEntry } from '@polyforge/workflow/host';
 import { engine, id, owner, project, stage } from './engine-world.ts';
 import { until } from './stand-ins.ts';
 
@@ -22,7 +22,8 @@ test('a run goes from its first step to done with neither ticket nor AIHub, over
   await e.butler.start();
   const first = await e.turn('run.opened', () => e.dispatch('write'));
   assert.match(first.text, /^How to run it\.\n\nThe LANE text\.[\s\S]*lane\/LANE\.md/);
-  assert.match(on.texts.get('s1')!, /^run_3 · write@1[\s\S]*Be brief\.[\s\S]*The LANE text\.[\s\S]*The write text\.[\s\S]*Known to write\./);
+  assert.match(on.texts.get('s1')!, /^run_3 · write@1[\s\S]*Be brief\.[\s\S]*不改别人的产物[\s\S]*The LANE text\.[\s\S]*The write text\.[\s\S]*Known to write\./);
+  assert.doesNotMatch(on.texts.get('s1')!, /不改被审的代码|检出目录/);
 
   assert.deepEqual(await e.life.wake({ wi: id, step: 'check', from: 'write' }), { state: 'started', session: 's2', step: 'check' });
   assert.match(on.texts.get('s2')!, /^还没正式轮到你，是 write 的消息叫醒了你。/);
@@ -36,7 +37,7 @@ test('a run goes from its first step to done with neither ticket nor AIHub, over
   assert.equal(on.calls.filter(call => call.startsWith('start ')).length, 2);
   await e.handoff('check', 'done', verdict('redo'));
   await e.turn('step.handed_off', async () => {
-    await assert.rejects(e.decide('done', 'try'), /缺 3 项/);
+    await assert.rejects(e.decide('done', 'try'), /缺 2 项/);
     await e.decide('rework', 'again', { target: 'write' });
     await e.dispatch('write', { resume: true });
   });
@@ -113,12 +114,134 @@ test('a run without repositories need not say so', async t => {
   const on = stage(t), e = engine(on), butler = { kind: 'butler' } as const;
   await e.guard.open(id, { project, header }, {});
   await e.dispatch('write');
-  const shown = await e.call(butler, '/run/show', { wi: id }) as { step: string; heads: object };
-  assert.deepEqual([shown.step, shown.heads], ['write', {}]);
+  const shown = await e.call(butler, '/run/show', { wi: id }) as { step: string; heads?: object };
+  assert.deepEqual([shown.step, shown.heads], ['write', undefined]);
   await assert.rejects(e.call({ kind: 'step', wi: id, session: 's1' }, '/step/run', { phase: 'begin', argv: ['wc'], repo: 'none' }), /Unknown repository: none/);
   await e.counts(1);
   await e.handoff('write', 'done', 'Written.');
   await e.call(butler, '/run/check', { wi: id, step: 'write' });
   await assert.rejects(e.decide('done', 'try'), /wc 没通过（退出码 1/);
+  await e.die();
+});
+
+test('a run resolves command cwd and display label through caller hooks', async t => {
+  const on = stage(t);
+  const e = engine(on, {
+    place: (_run, input) => {
+      if (!input.repo) return undefined;
+      if (input.repo !== 'docs') throw new Error(`Unknown target: ${input.repo}`);
+      return join(on.dir, 'docs');
+    },
+    label: run => `${run.wi}-custom`,
+  });
+  await e.guard.open(id, { project, header }, {});
+  await e.dispatch('write');
+  await assert.rejects(
+    e.call({ kind: 'step', wi: id, session: 's1' }, '/step/run', { phase: 'begin', argv: ['wc'], repo: 'none' }),
+    /Unknown target: none/,
+  );
+  const placed = await e.call({ kind: 'step', wi: id, session: 's1' }, '/step/run', { phase: 'begin', argv: ['wc'], repo: 'docs' }) as { id: string; cwd: string };
+  assert.equal(placed.cwd, join(on.dir, 'docs'));
+  assert.equal(e.guard.slots.gate.snapshot().held[0]?.who, `${id}-custom write`);
+  await e.call({ kind: 'step', wi: id, session: 's1' }, '/step/run', { phase: 'end', id: placed.id, exit: 0 });
+  await e.die();
+});
+
+test('engine pause text, wake events, wait check and stalled tool check come from caller hooks', async t => {
+  const on = stage(t);
+  const e = engine(on);
+  await e.guard.open(id, { project, header }, {});
+  await e.pause(id);
+  const paused = e.guard.ledger(id).at(-1)!.change;
+  assert.equal(paused.kind, 'decision');
+  assert.equal(paused.why, '用户暂停');
+  await e.resume(id);
+
+  let listener: ((event: { kind: string; data: unknown }) => void) | undefined;
+  const turns: ButlerTurn[] = [];
+  let parked = 0;
+  let waiting = true;
+  const bus = {
+    subscribe(_topics: readonly string[], _since: unknown, onEvent: (event: { kind: string; data: unknown }) => void) {
+      if (_topics[0]?.startsWith('run/')) listener = onEvent;
+      return () => {};
+    },
+  } as never;
+  const butler = runButler({
+    hub: 'here', project, wi: id, bus, guard: e.guard,
+    park: async () => { parked++; },
+    turn: async input => { turns.push(input); },
+    onError(error) { throw error; },
+  }, {
+    dir: on.place, words: runWords,
+    answers: { pending: () => [], consume() {} },
+    wakeOn: ['custom.ready'],
+    waits: () => waiting,
+    stalled: result => (result as { status?: string }).status === 'retry',
+  });
+  t.after(() => butler.stop());
+  await butler.start();
+  await until(() => turns.length === 1);
+  turns.length = 0;
+
+  listener?.({ kind: 'landing.granted', data: { wi: id } });
+  listener?.({ kind: 'custom.ready', data: { wi: id } });
+  await until(() => turns.length === 1);
+  assert.deepEqual(turns[0]!.events.map(ev => ev.kind), ['custom.ready']);
+
+  await butler.checkStuck();
+  await butler.checkStuck();
+  assert.equal(parked, 0);
+  waiting = false;
+  await butler.checkStuck();
+  await until(() => turns.length === 2);
+  await butler.checkStuck();
+  assert.equal(parked, 1);
+
+  const run = e.guard.get(id);
+  const done = (status: string): LedgerEntry => ({ seq: 2, at: '', change: { kind: 'tool.done', tool: 'script', result: { status } } });
+  assert.notEqual(progressMark(run, [done('conflict')]), progressMark(run, []));
+  assert.equal(progressMark(run, [done('retry')], r => (r as { status?: string }).status === 'retry'), progressMark(run, []));
+  await e.die();
+});
+
+test('step fields check allowed values on handoff and passing values on done, while version marks stale evidence', async t => {
+  const on = stage(t);
+  let version = '2027-W01';
+  const e = engine(on, { stamp: async () => ({ version }) });
+  const typedHeader = {
+    lane: 'note', max_rework: 1,
+    done: [{ handoff: 'ok' }, { evidence: 'words' }],
+    steps: [
+      { id: 'write', run: 'session', brief: 'write.md', owes: [{ evidence: 'words' }] },
+      { id: 'check', run: 'session', brief: 'check.md', owes: [{ handoff: 'ok' }], fields: { ok: { in: ['yes', 'no'], pass: ['yes'] } } },
+    ],
+  };
+  await e.guard.open(id, { project, header: typedHeader } as unknown as LaneSnapshot, {});
+  const butler = { kind: 'butler' } as const;
+
+  await e.dispatch('write');
+  await e.counts(0);
+  await e.handoff('write', 'done', 'Written.');
+  const evidenceRow = JSON.parse(readFileSync(join(on.dir, 'evidence.jsonl'), 'utf8').trim());
+  assert.deepEqual([evidenceRow.version, evidenceRow.passed, evidenceRow.heads], ['2027-W01', true, {}]);
+
+  await e.dispatch('check');
+  await assert.rejects(e.handoff('check', 'done', '---\nok: maybe\n---\nUnsure.'), /Invalid ok/);
+  await e.handoff('check', 'done', '---\nok: no\n---\nNeeds edits.');
+  assert.deepEqual(await e.call(butler, '/run/check', { wi: id, step: 'check' }), [{ owe: 'handoff:ok', status: 'ok' }]);
+  await assert.rejects(e.decide('done', 'try'), /缺 1 项[\s\S]*ok 是 no/);
+
+  version = '2027-W02';
+  assert.deepEqual(await e.call(butler, '/run/check', { wi: id, step: 'write' }), [{ owe: 'evidence:words', status: 'stale' }]);
+  await assert.rejects(e.decide('done', 'try'), /这是旧版本的结果/);
+
+  await e.dispatch('write', { resume: true });
+  await e.counts(0);
+  await e.handoff('write', 'done', 'Updated.');
+  await e.dispatch('check', { resume: true });
+  await e.handoff('check', 'done', '---\nok: yes\n---\nGood.');
+  await e.decide('done', 'finished');
+  assert.equal(e.guard.get(id).status, 'done');
   await e.die();
 });

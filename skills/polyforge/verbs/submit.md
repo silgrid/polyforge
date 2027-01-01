@@ -160,8 +160,7 @@ pf file review <id> --skip '<the owner's words>'  # the owner said: no review
   settings, or a workflow this host lacks, refuse the review.
 - **`--skip`** runs the same checks and writes 「免审查（<date>，<who>）：<the
   owner's words>」: only on the owner's explicit say-so, quoting them.
-- It takes a `draft`, `needs_owner` or unclaimed `ready` ticket, never a version
-  ticket, and refuses a step, a task and a butler. `pf file edit --content`
+- It takes a `draft`, `needs_owner` or unclaimed `ready` ticket, and refuses a step, a task and a butler. `pf file edit --content`
   replaces the whole body, the `## 方案审查` section too.
   `pf file analysis confirm <id> [--approve]` readies a waiting ticket
   without submitting it, for an owner who wants to run it later. Only the
@@ -243,7 +242,6 @@ came back on the spot or at a later claim.
 | (no code) `submit: <slug> has no acceptance section …` | An execution ticket with no criterion under `## Acceptance` / `## 验收`, on a lane that requires acceptance (`acceptance`, default `required`; CLI check, exit 1; nothing submitted) | 这张票需要先交互、补齐验收才能提交 — run the acceptance check above, then submit. |
 | (no code) `submit: <slug> is a draft whose plan is not reviewed yet, …` | A `draft` on a lane that requires acceptance: its plan is not reviewed yet (CLI check, exit 1; nothing submitted, the ticket unchanged) | 这张票还没审过方案 — review it (`pf file review`, above), then submit once the owner says so. |
 | (no code) `submit: <slug> names no workflow (a passed review binds one), …` | A `draft`, `needs_owner` or `ready` ticket with no workflow (CLI check, exit 1; nothing submitted, the ticket unchanged) | Review it first: a passed review binds the project's default workflow. `pf file edit <id> --bundle <lane>` picks another one. |
-| (no code) `submit: <slug> names no workflow (it is a version ticket), …` | A version ticket whose release is not confirmed (CLI check, exit 1) | Submit does not confirm a release: `pf file release confirm <id>`, a maintainer's, when the owner says so. |
 | `… 这张工单在会话里直接做，请用 --session` | The ticket's workflow is `session` and `--session` is missing (exit 1; the ticket unchanged) | The owner decided it runs no workflow: when they say to start it, work it here (`--session`, below). |
 | (no code) `submit: <slug> has no analysis section …` | A `needs_owner` or `ready` ticket with no content under `## 分析`, on a lane that requires acceptance — usually one from before the plan review (CLI check, exit 1; the ticket unchanged) | Write the section, then review its plan once (`pf file review`, above). |
 | (no code) `submit: <slug>: this ticket was started by an AI (source <source>) and needs a maintainer's approval …` | A `needs_owner` ticket that needs approval, submitted without `--approve` (CLI check, exit 1; the ticket unchanged) | Add `--approve` only when the owner has said to run it. |
@@ -357,7 +355,7 @@ one of the project's places for running tickets. Then:
   add --no-track -b polyforge/<project>-<seq>
   "<workspace>/.polyforge-worktrees/<repo>-<seq>" origin/<default branch>`;
 - take the execution table unit by unit; 「不拆」 is one unit. A unit whose
-  dependencies are merged may go to a 写代码 (`coder`), several at once (which you
+  dependencies are merged may go to an agent that writes project code, several at once (which you
   may start, and how: `verbs/agents.md`). Before that commit what the unit needs in your own copy;
   what the user left uncommitted in theirs is never yours to commit: ask when the
   unit needs it;
@@ -365,7 +363,7 @@ one of the project's places for running tickets. Then:
   into your own copy, without asking, conflicts included, then run the tests the
   change touches. 「未完成」, or a check failed or not run: do not merge; write to
   that session to go on or take over, and start no unit that depends on it;
-- no review is required here. One you have made, by 代码审查 (`review`) or another,
+- no review is required here. One you have made, by a review agent or another,
   is of the whole once all is merged; what to change is yours to judge;
 - ask the owner before a push, a PR or a merge into the target branch;
 - record what you chose, doubted or noticed with `pf step note --wi <id>

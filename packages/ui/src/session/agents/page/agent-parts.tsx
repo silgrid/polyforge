@@ -1,6 +1,6 @@
 import type { AgentText, Workspace } from '@polyforge/contract';
 import { projectName } from '../../model/session-groups.ts';
-import type { VersionParts } from '../../versions/VersionHistory.tsx';
+import type { VersionParts } from '@polyforge/ui/kit/components';
 import { placeOf } from '../ProjectRows.tsx';
 
 const partNames: Record<string, string> = { note: '一句说明', opening: '开场消息', prompt: '提示词' };

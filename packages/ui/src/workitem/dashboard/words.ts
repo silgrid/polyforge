@@ -5,6 +5,7 @@ import { relativeTime } from '../../kit/session-time.ts';
 
 export const HOUR_MS = 60 * 60_000;
 export const DAY_MS = 24 * HOUR_MS;
+const MIN_RECORDED_SPAN_MS = 10_000;
 
 const rangeWords: Readonly<Record<DashboardRange, string>> = { today: '今天', '7d': '这 7 天', '30d': '这 30 天' };
 const beforeWords: Readonly<Record<DashboardRange, string>> = { today: '比昨天这时', '7d': '比前 7 天', '30d': '比前 30 天' };
@@ -45,8 +46,19 @@ export function unprojectedText(count: number): string | undefined {
   return count > 0 ? `另有 ${count} 次没有项目` : undefined;
 }
 
-export function ticketSpanText(ticket: Pick<DashTicket, 'started' | 'closed'>, now: number, empty = '没开工'): string {
-  return ticket.started === undefined ? empty : formatDuration(Math.max(0, (ticket.closed ?? now) - ticket.started), true);
+export function closedTicketSpanMs(ticket: Pick<DashTicket, 'started' | 'closed'>): number | undefined {
+  if (ticket.started === undefined || ticket.closed === undefined) return undefined;
+  const span = ticket.closed - ticket.started;
+  return span >= MIN_RECORDED_SPAN_MS ? span : undefined;
+}
+
+export function ticketSpanText(ticket: Pick<DashTicket, 'started' | 'closed'>, now: number): string {
+  if (ticket.closed !== undefined) {
+    const span = closedTicketSpanMs(ticket);
+    return span === undefined ? '没记开工' : formatDuration(span, true);
+  }
+  if (ticket.started === undefined) return '还没开工';
+  return formatDuration(Math.max(0, now - ticket.started), true);
 }
 
 export function whenText(at: number, now: number): string {

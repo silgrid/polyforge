@@ -4,7 +4,10 @@ The index of the `pf` CLI's verbs. How a verb is used — its flags, output and
 refusals — is stated once, in the routing skill's fragment for it
 ([`skills/polyforge/verbs/`](../../skills/polyforge/verbs/)); `pf help` lists
 what this host can do, `pf help <topic or command>` gives one command's usage or
-the complete page (`--full`), and `pf help here` lists what this host has now.
+the complete page (`--full`), and `pf help here` lists this host's capability map
+(projects, Harnesses, agents, skills, workflows, automations and topics,
+including user-defined ones; `pf help here <kind> <name>` shows one item's
+details).
 This page adds only what no fragment covers: `pf run`, `pf step` and `pf aihub`.
 The concepts behind the verbs (data plane vs execution plane, work item, claim)
 are defined on the [concepts page](../concepts.md).
@@ -76,10 +79,10 @@ Where each one is described:
 | `pf fleet` | [fleet](../../skills/polyforge/verbs/fleet.md) |
 | `pf task` | [task](../../skills/polyforge/verbs/task.md) |
 | `pf event` | [event](../../skills/polyforge/verbs/event.md) |
-| `pf feedback` | [the feedback skill](../../skills/polyforge-feedback/SKILL.md) |
+| `pf feedback` | [feedback](../../skills/polyforge/verbs/feedback.md) (`pf help feedback --full`) |
 | `pf workflow start`, `status`, `stop`, `continue`, `list`, `show`, `validate`, `trial` | [workflow](../../skills/polyforge/verbs/workflow.md), `pf help workflow-format`, [checking a custom lane](../bundles.md#checking-a-custom-lane) |
 | `pf doctor` | [doctor](../../skills/polyforge/verbs/doctor.md), its [checks](../../skills/polyforge/verbs/doctor.md#the-checks) |
-| `pf version`, `pf help`, `pf help <topic>`, `pf help here`, `pf help extensions` | [version](../../skills/polyforge/verbs/version.md), [help](../../skills/polyforge/verbs/help.md), [extensions](../../skills/polyforge/verbs/extensions.md) |
+| `pf version`, `pf help`, `pf help <topic>`, `pf help here`, `pf help here <kind> <name>`, `pf help extensions` | [version](../../skills/polyforge/verbs/version.md), [help](../../skills/polyforge/verbs/help.md), [extensions](../../skills/polyforge/verbs/extensions.md) |
 | `pf run`, `pf step`, `pf aihub` | below |
 
 The station's routes behind them are in the [socket reference](uds-routes.md),
@@ -106,7 +109,7 @@ The station returns JSON for these tools.
 | `pf run publish <wi>` / `pf run merge <wi> [--heads JSON] [--per-owner ID]` | Publish or merge the specified work. The merge is checked first (below). |
 | `pf run wrap <wi>` | Write the wrap report and follow-ups; refuses while a step or tool is running, marks the item `wrapping` before writing follow-ups, and with no closing session takes the conclusion from `artifacts/wrap.md`. The ticket butler runs it before `--done`. |
 | `pf run stop <wi>` | Stop the current step and all awake member sessions for this ticket, for now. |
-| `pf run landings`, `pf run known-red [list\|open\|close]`, `pf run release-object` | Read project landings, manage known failures or select the release object. A ticket butler reads its own project; anyone else supplies `--project NAME`. `open` and `close` take one record in `--data`, as JSON or `@file`: `{"wi","tests","batch","source"}` to open (`source` is `l2` or `l3`), `{"wi","state","batch"}` to close (`state` is `fixed` or `not_fixed`); field meanings are in `pf help workflow-format`. |
+| `pf run landings`, `pf run known-red [list\|open\|close]` | Read project landings or manage known failures. A ticket butler reads its own project; anyone else supplies `--project NAME`. `open` and `close` take one record in `--data`, as JSON or `@file`: `{"wi","tests","batch","source"}` to open (`source` is `l2` or `l3`), `{"wi","state","batch"}` to close (`state` is `fixed` or `not_fixed`); field meanings are in `pf help workflow-format`. |
 
 A decision takes exactly one action: `--next STEP`, `--rework STEP`,
 `--park`, `--done` or `--fail`. Cite evidence
@@ -164,10 +167,6 @@ refuses while a step or a tool is running (or a woken step is still live).
 It marks the work item `wrapping` before writing follow-ups and the ledger
 accepts them only in that status; with no closing session the conclusion
 comes from `artifacts/wrap.md`, and a retry writes no duplicate follow-up.
-For a green integration batch it first pushes one lightweight tag
-`green/<UTC day>-<n>` per repository to the origin, on the commit the batch
-verified, unless that commit already has one; a failed push registers nothing,
-and the same command can run again.
 The whole close-out belongs to the ticket butler; `--done` checks that
 `wrap_report` is there.
 

@@ -100,8 +100,10 @@ intent has an exact verb underneath (`pf queue`, `pf submit`, `pf watch`,
 `pf answer`, and the rest), the skill's fragments own each verb's real shapes,
 and `pf help <verb>` prints them. `pf help` lists what this host can do, `pf help
 <command> --full` prints the complete usage of one command, and `pf help here`
-lists the projects, agents, Harnesses and workflows this host has now. When you
-already know the verb, the terminal is fine; the chat path is the main road.
+lists the projects, Harnesses, agents, skills, workflows, automations and topics
+this host has now (including user-defined ones; `pf help here <kind> <name>`
+shows how to use one). When you already know the verb, the terminal is fine; the
+chat path is the main road.
 
 ### Codex
 
@@ -179,24 +181,24 @@ to any other.
   opens an ordinary session at once.
 - **Find it again.** Its sessions are grouped under 「智能体」, the first entry
   below 「工作空间」, one row per agent (including ones another session started,
-  and the liaison), and not under the workspace they work in. Click an agent's row
+  excluding the liaison), and not under the workspace they work in. Click an agent's row
   to open its sessions on the right (from the bottom on a phone): 「值守」, 「在跑」
   and 「最近」 (up to 8 recent finished sessions, then 「更多」 to view all in 「大盘」).
   The line below each session reads 「work · polyforge」 (or 「对话」) followed by time.
   Click the 「智能体」 heading to fold them all away and again to show them; while
   folded, running counts and any waiting dot stay on the heading, and it stays as you
   left it, whichever workspace you open.
-- **The 「智能体」 page** in the sidebar has five built-in agents: 写代码, 代码审查,
-  审方案, 排查问题 and 写文档. 写代码 changes code in a copy of its own and commits there: it leaves the
-  directory you work in alone, and merges or pushes only when you tell it to. 审方案 looks for holes in a
-  plan before the work starts. An agent's settings are chosen on its own page, where 「跟随主机设置」 takes
+- **The 「智能体」 page** in the sidebar ships with one built-in agent, 联络员; create
+  custom agents for coding, review, debugging or other recurring work, or install them from a
+  shared AIHub. An agent's settings are chosen on its own page, where 「跟随主机设置」 takes
   what the host has at the moment a session opens. The page also lists the
   sessions opened with it, how long each worked and how large it is: open, archive
   or stop one from there. 「我开的」 are your own, 「派来的」 those another session
   started; the line below each of these leads to the session that started it. When they
   are on several projects, pick one beside the heading to see only its sessions.
-  - *Edit a built-in agent* with 「编辑」, like one of your own. Only its name stays: other agents and
-    skills start it by that name. The agent is marked 「已修改」 in the list, and an update of the host leaves your text alone.
+  - *Edit 联络员* with 「编辑」, like one of your own. It is the host's only built-in agent and cannot be renamed or deleted;
+    only its prompt, one-line note and models can be changed (the host appends its fixed rules and keeps it read-only, public and on duty).
+    It is marked 「已修改」 in the list, and an update of the host leaves your text alone.
   - *「历史版本」* lists the texts an agent had: its note, opening messages and prompt, not its settings. Pressing 「保存」
     opens a menu to choose 「覆盖」 (replaces the version you started editing in place, keeping its name and date) or
     「新版本」 (adds a version named by the day of the host and its number that day, such as 「本地 20261231.1」). When
@@ -206,7 +208,7 @@ to any other.
   - *「官方有更新」* tells that an update of the host brought a new text for a built-in agent you changed. 「看改了什么」 shows it
     beside the old one and beside yours; then choose 「改用官方」 or 「继续用我的」. An agent you never changed takes the new text by itself.
   - When another version came into use while you were editing, for example from your phone, 「保存」 waits for your choice:
-    「重新编辑」, once confirmed, drops your changes and begins with the one in use, 「存成新版本」 adds yours as a new version.
+    「重新编辑」, once confirmed, drops your changes and begins with the one in use, 「保存为新版本」 adds yours as a new version.
   - *Share to AIHub and install from AIHub.* The page has two tabs: 「本机」 and 「AIHub 公开」 (the same rules apply to skills
     and workflows). Only shared team AIHubs appear — the built-in AIHub is left out (when only it is connected, 「AIHub 公开」
     asks you to connect a shared AIHub and 「公开」 does not appear in version history). An outdated AIHub says it has not upgraded
@@ -286,7 +288,7 @@ to any other.
   - When its model cannot be used, the next backup goes on without asking. When none is left it stops and says why; the
     next letter, timer or message of yours starts it again.
   - Sessions that another one starts with this agent are not on duty: each is a new one, as before.
-- **「只看」** is the permission 代码审查, 审方案 and 排查问题 start with: the session cannot edit files but
+- **「只看」** is a read-only permission preset (used by 联络员 and available for any agent): the session cannot edit files but
   can run commands. A command can change files too, and nothing stops that.
 - **A change is for new sessions.** A session keeps the name and prompt it was
   opened with, also when the agent is changed or deleted. The settings can be
@@ -308,7 +310,7 @@ still running, how many commands it has run and what it reported. 「查看详�
 also on the card that asks you to confirm. Refusing what one asks stops that one. You cannot stop only one or write to
 it: 「停止」 stops them all with the session. If a sub-agent starts others, their steps are not shown.
 
-**A session can hand work to another one.** Say who should do it, such as 「让 Pi 的代码审查看一下这次改动」
+**A session can hand work to another one.** Say who should do it, such as 「让 Pi 的代审看一下这次改动」
 or 「换 Codex 跑一遍测试」. The session opens another one in the same directory, with the agent you named or
 an ordinary one, and goes on without waiting. The result comes back by itself, which wakes the
 session if it is idle. You can ask it to follow up.
@@ -317,9 +319,9 @@ session if it is idle. You can ask it to follow up.
   card below the command that started it: the mark of its harness, its name and its state. One that the harness started
   by itself has a four-pointed star instead of the mark, wherever it is shown. Open the card for its result
   and 「查看详情」. A group stays in sight until all of it is done, then goes into the folded steps.
-  Those not done yet also count in 「后台 N」 above the message box, with its other work. The list has two parts:
-  「在跑」 says how long each has been running, or 「待确认」; 「做完的」 how each ended and how long it worked, the
-  latest three first, all of them after 「再看 N 个」. When only done ones are left the button reads 「子 agent N」.
+  Those not done yet also count in 「后台 N」 above the message box, with its other running work (background commands,
+  monitors, timers and workflows), showing how long each has been running or 「待确认」. Finished sub-agents do not appear
+  there; when nothing is running, 「后台」 disappears (and if the popover was open, focus returns to the message box).
 - **In the sidebar**, sessions started with an agent are grouped under that agent's
   row in 「智能体」, while plain sessions started without an agent stay out of the
   sidebar. Every session row places its 12 px harness icon on top and its status
@@ -327,9 +329,17 @@ session if it is idle. You can ask it to follow up.
   waiting for you, a blue ring while running, a slow grey ring for background work
   or a running child, a green dot for unread messages, or a speech bubble when idle.
   The row of the session that started a child still shows the child's waiting or
-  background mark too. Searching lists matched sessions directly with 「由「…」派出」
-  on the second line. One restored by itself, or left when the session that started
-  it is deleted, is listed at its own place.
+  background mark too. Any session that started unarchived sub-agents also carries
+  a 「子 agent N」 tag on the right of its second line (blue 「子 agent N · M 在跑」 while
+  running, amber 「子 agent N · M 待确认」 when waiting for you, collapsing to 「子 agent N」
+  with color when narrow; full text stays in the tooltip and screen-reader label).
+  Clicking the tag opens its sub-agents to the right (or as a bottom sheet on a phone)
+  in 「在跑」 and 「做完」 groups (first 10 done, then 「再看 N 个」) without opening the
+  parent session; clicking a row opens that session and closes the list (and drawer
+  on a phone). Handed-over children count once and carry over when the parent hands
+  over. Searching lists matched sessions directly with 「由「…」派出」 on the second
+  line. One restored by itself, or left when the session that started it is deleted,
+  is listed at its own place.
 - **Look in and talk to one** without leaving: click it in that list. A panel shows its task, its steps so far and, once it is
   done, its result. For both started sessions and the harness's own sub-agents, the panel shows the model
   of the latest reply and, when available, the effort level. A reply that only calls a tool counts. Neither appears before the first reply,
@@ -344,7 +354,7 @@ session if it is idle. You can ask it to follow up.
   host and of other hosts, the agents and the files; on a wide screen in two columns, where → and ← change the column.
   You can pick several. Where no agent can be started, the menu says why.
 - **In the `@` menu** a session another one started is left out of 本机会话, including the ones this session started,
-  until what you type after the `@` finds it. They stay on their cards and in 「后台」.
+  until what you type after the `@` finds it. They stay on their cards, in the sidebar's 「子 agent N」 list, and in 「后台」 while running.
 - **They ask you, not the session.** The card appears in the session that started it, with the name of the one that asks,
   within a few seconds. Answer it there; several at once each have their own. Answered elsewhere, it disappears.
 - **The result** is one line on the left: which one, and 「已完成」, 「失败」 or 「已停止」. Click the state for
@@ -358,9 +368,9 @@ session if it is idle. You can ask it to follow up.
   the one you pick, at its own place. Deleting it leaves them, listed like any other session.
 - **Antigravity** cannot be kept off the network, so a session that may not use the network cannot start one on it.
 - A started session cannot start others. Code that is to be merged goes through a ticket; when you have one
-  worked in the session itself (「不走工作流」), the session may hand its parts to 写代码.
+  worked in the session itself (「不走工作流」), the session may hand its parts to a coding agent.
 - **Without your naming one.** An agent with 「会话可以自己派它」 on may be started by a session without asking you; its
-  card shows in that session. 写代码, 代码审查, 审方案 and 排查问题 have it on; each start costs some of your quota.
+  card shows in that session. New custom agents start with it off; each start costs some of your quota.
   Turn it off on the agent's page: it is then started only when you name it. Whether a session prefers such an agent, its
   own sub-agents or its own hands is your habit to set: write it into your global `AGENTS.md` (「设置 › Harness › AGENTS.md」).
 
@@ -399,11 +409,11 @@ session opened with it.
 
 ## Skills: the 「技能」 page
 
-A skill tells the AI how to do one kind of work, such as talking a ticket through or writing a reply.
-Claude Code, Pi, Codex and Antigravity share the eight that come with the host as well as any you create yourself.
+A skill tells the AI how to do one kind of work, such as talking a ticket through or authoring a workflow.
+Claude Code, Pi, Codex and Antigravity share the six that come with the host as well as any you create yourself.
 「技能」, under 「能力」 in the sidebar, shows them all.
 
-- **Change or create one.** 聊票, 回复格式, 写工作流, 写智能体, 写技能 and 接入项目 have 「编辑」, and 「新建技能」 creates a skill of
+- **Change or create one.** 聊票, 写工作流, 写智能体, 写技能 and 写自动化 have 「编辑」, and 「新建技能」 creates a skill of
   your own with a display name, a fixed call name (lowercase letters, digits and hyphens), 「什么时候用」 and the body. As with
   an agent, you talk to the AI on the left and see the text on the right, or write there yourself; on a phone they are two tabs.
   Nothing counts until you press 「保存」. What you leave is under 「未保存」 at the top of the page. The conversation can go on
@@ -411,7 +421,7 @@ Claude Code, Pi, Codex and Antigravity share the eight that come with the host a
   it while leaving any link you replaced alone).
 - **What stays.** On a built-in skill, the name and 「什么时候用」 always follow the official ones: the AI finds the skill by them.
   On a skill of your own, only the call name stays fixed after the first save; name and 「什么时候用」 follow its versions.
-  用 Polyforge and 反馈问题 are marked 「只读」, and say why.
+  用 Polyforge is marked 「只读」, and says why.
 - **Versions.** Pressing 「保存」 chooses 「覆盖」 (replaces the local version you began editing) or 「新版本」 (adds a version
   such as 「本地 20261231.1」; only 「新版本」 is offered while using the official text, and creating a new skill saves directly).
   「查看内容」 shows a version, 「和官方对照」 (or 「与当前对比」 on your own) what changed, and 「用这个版本」 goes back to it
@@ -424,7 +434,7 @@ Claude Code, Pi, Codex and Antigravity share the eight that come with the host a
   page names which Harness uses it. Move it away and restart the host to use the one from this page. Creating a new skill
   refuses a call name already taken by a built-in skill, another custom skill or any entry in those three directories.
 - **Share and install on AIHub.** Follows the same 「本机」 / 「AIHub 公开」 rules as [agents](#agents-sessions-with-a-fixed-brief).
-  Publishing a skill uploads its name, 「什么时候用」 and body (the two read-only skills, 用 Polyforge and 反馈问题, cannot be
+  Publishing a skill uploads its name, 「什么时候用」 and body (the read-only skill, 用 Polyforge, cannot be
   published). When installing a skill whose call name is already taken on this host, the rename dialog asks for a new call name
   (lowercase letters, digits and hyphens) while keeping its display name, and notes that when two skills share the same
   「什么时候用」, the AI may pick either one.
@@ -586,7 +596,7 @@ pf file create --project demo --bundle develop --goal "Fix the login timeout und
 ```
 
 The ticket is a draft: nothing on the host prepares it. The session that
-talked it through sends the agent 审方案 (`plan-review`), else one read-only sub-agent (from Antigravity an
+talked it through sends a plan-review agent on rule 7's list, else one read-only sub-agent (from Antigravity an
 ordinary session), to look for holes in the plan against the newest code, fixes them with you, and hands the conclusion in:
 
 ```
@@ -702,7 +712,11 @@ horizontally scrollable bar at the top on phones) switches between seven pages:
 - **工单**: status breakdown (「完成」「在做」「等人」「排队」 — here 「在做」
   excludes waiting tickets), daily/hourly created vs. completed, start-to-close
   duration, per-project counts, which main session holds the most tickets, and
-  the ticket table. A doing ticket with no activity for over 1 day is marked
+  the ticket table. Closed tickets whose claim-to-close span is under 10 seconds
+  (or without a claim timestamp) count as 「没记开工」—excluded from the median
+  and distribution chart and labeled 「没记开工」 in duration columns (unclaimed
+  open tickets stay 「还没开工」, and open tickets claimed within 10 seconds
+  stay in 「在做」). A doing ticket with no activity for over 1 day is marked
   `N 天没动` (waiting tickets are not). Click a ticket to open its drawer:
   steps, waiting items, agent trail (「按先后」 or 「看用时」), and
   「看工单内容」.

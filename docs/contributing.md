@@ -70,8 +70,8 @@ conversation with the `ticket-talk` skill (聊票), then settle acceptance and
 have the plan reviewed before submission. On a lane requiring acceptance, `pf submit` refuses
 an execution ticket without a criterion under `## Acceptance` or `## 验收`.
 It also refuses a draft whose plan is not reviewed: the session writes the
-`## 分析` section (a missing one is marked 需要交互：未分析), the agent
-审方案 (`plan-review`), else its read-only sub-agent, looks for holes, and `pf file review` records the conclusion. The
+`## 分析` section (a missing one is marked 需要交互：未分析), a plan-review agent on
+rule 7's list, else its read-only sub-agent, looks for holes, and `pf file review` records the conclusion. The
 ticket then waits on the owner, whose word to run it is `pf submit`.
 `--allow-no-acceptance` and `pf file review --skip` need the owner's explicit
 instruction. Use the ticket's actual rulings, not an agent's guess.

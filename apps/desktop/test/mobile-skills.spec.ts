@@ -1,4 +1,4 @@
-// carries: packages/ui/src/session/skills/*, packages/ui/src/session/skills/page/*, packages/ui/src/session/versions/*, packages/ui/src/kit/SplitEditor.tsx, packages/ui/src/kit/split-editor.css, packages/ui/src/kit/ui/Dialog.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/pages/SessionNavigation.tsx, apps/desktop/src/renderer/app-shell.css
+// carries: packages/ui/src/session/skills/*, packages/ui/src/session/skills/page/*, packages/ui/src/kit/library/*, packages/ui/src/kit/SplitEditor.tsx, packages/ui/src/kit/split-editor.css, packages/ui/src/kit/ui/Dialog.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/pages/SessionNavigation.tsx, apps/desktop/src/renderer/app-shell.css
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { openPhoneApp } from './phone-fixture.ts';
@@ -34,13 +34,13 @@ async function editAndPutBack(page: Page) {
   await fits(page);
   await button(page, '返回列表').tap();
 
-  await row(page, '回复格式').tap();
+  await row(page, '写智能体').tap();
   await expect(update(page)).toBeVisible();
   await fits(page);
   await shot(page, '手机-官方有更新');
   await button(page, '看改了什么').tap();
   const dialog = page.getByRole('dialog');
-  await expect(dialog).toContainText('文件写路径，不把整个文件贴出来。');
+  await expect(dialog).toContainText('写好再给用户看。');
   await fits(page);
   await dialog.getByRole('button', { name: '继续用我的' }).tap();
   await expect(dialog).toHaveCount(0);
@@ -54,12 +54,12 @@ async function editAndPutBack(page: Page) {
   await message(page).fill('加一条');
   await editor(page).getByRole('button', { name: '发送', exact: true }).tap();
   await expect(state(page)).toHaveText('AI 正在回复 · 回复完才能改');
-  await aiWrites(page, 'output-format', '# 回复格式\n\n- 只说结论。');
+  await aiWrites(page, 'agent-authoring', '# 写智能体\n\n- 只说结论。');
   expect((await page.request.post('/__fixture/release', { data: { id: sessionId } })).ok()).toBe(true);
-  await expect(state(page)).toHaveText('没保存');
+  await expect(state(page)).toHaveText('未保存');
   await side(page, '技能内容').tap();
-  await expect(text(page)).toHaveValue('# 回复格式\n\n- 只说结论。');
-  await text(page).fill('# 回复格式\n\n- 只说结论，再给下一步。');
+  await expect(text(page)).toHaveValue('# 写智能体\n\n- 只说结论。');
+  await text(page).fill('# 写智能体\n\n- 只说结论，再给下一步。');
   await fits(page);
   await shot(page, '手机-编辑');
   await head(page, '保存').tap();

@@ -39,9 +39,10 @@
 用得到才加的车道选项：
 
 - `max_rework: 2`：最多返工几次，非负整数，默认 2。
-- `acceptance: required`（默认）；确实无需验收和方案审查才写 `none`。
-- `exclusive: true`：同项目同时只跑一张，第二张会先占住再显示「没跑起来」，前一张结束后点「重试」；`branch: "epic/{seq}"` 指定子票分支模板。
-- `fits: {conf_paths: "docs_path"}`：适用范围，方案审查时核对。
+- `acceptance: required`（工单工作流专用，默认）；确实无需验收和方案审查才写 `none`。
+- `exclusive: true`：工单工作流下同项目同时只跑一张，第二张会先占住再显示「没跑起来」，前一张结束后点「重试」；无票工作流（`pf workflow start`）下同一工作空间同时只跑一个，已有在跑时直接拒绝并清理目录，不占位。
+- `branch: "epic/{seq}"`（工单工作流专用）：指定子票分支模板。
+- `fits: {conf_paths: "docs_path"}`（工单工作流专用）：适用范围，方案审查时核对。
 - `params: {audit: "on"}`：参数默认值都用字符串，派发时供 `PF_PARAM_*` 使用。
 - `done`：完成时必须有的东西，和 `steps` 并列，写法同下面的 `owes`，如
   `done: [{handoff: verdict}, {evidence: plan-light}]`。启动智能体执行 `pf run decide --done` 时引擎逐项核对，
@@ -64,13 +65,14 @@
   不写用主机默认，脚本步骤必须写；超时不是交接成功。
 - `interrupt: never`：只有脚本步骤能写，主机更新时等它跑完，最多等到 `budget`。不写就直接打断。
 - `access`：`files`、`network` 是字符串，`deny` 是字符串列表。只写任务需要的权限。
-- `hub`：允许步骤通过 `pf step hub` 写入时才列 `verbs`，如 `{verbs: [file]}`；
+- `hub`（工单工作流专用）：允许步骤通过 `pf step hub` 写入时才列 `verbs`，如 `{verbs: [file]}`；
   可选 `attrs` 也是字符串列表。不要把账户凭据写进车道。
-- `metric`：步骤轮次填进摘要的栏目，选 `review`、`fixup` 或 `verification`。不写就没有对应统计；
+- `metric`（工单工作流专用）：步骤轮次填进摘要的栏目，选 `review`、`fixup` 或 `verification`。不写就没有对应统计；
   `review` 步骤的 `verdict` 只取三个判决值，其他步骤不限。
 - `owes`：每项只写一个键和非空值，也可写成 `"evidence:fast"` 这样的字符串。
   `file` 指胶囊中的相对产物路径，`evidence` 指命令标签，`handoff` 指交接头字段名。
   只列每次都要交的东西；条件性的要求写在正文里。
+- `fields`：按交接头字段名限制取值和通过值，如 `{ok: {in: ["yes", "no"], pass: ["yes"]}}`。`in` 在交接时核对；`pass` 只在 `--done` 和合并前核对时生效，`pf run check` 只看交没交。
 
 ## 六节正文
 
@@ -137,7 +139,7 @@ verdict: redo
 - 同步、发布、合入、收尾用 `pf run sync|publish|merge|wrap`，不是让步骤手工代做。
   工具步骤启动前会停掉醒着的步骤，先等在回复的步骤回完；需要时用 `pf run stop`
   全部停掉，但只停这一刻，之后的来信仍会叫醒步骤，要停住就停票；需要时可查
-  `landings`、`known-red`、`release-object`。
+  `landings`、`known-red`。
 - 已知红（`pf run known-red`）：登记用 `pf run known-red open --project <项目> --data @file`，
   文件写 `{"wi": "<修复票号>", "tests": [{"repo": "<仓>", "command": "<原命令>", "unit": "<测试项>"}], "batch": "<本批的票>", "source": "l2"}`
   （`source` 取 `l2` 表示集成检查发现，`l3` 表示发版核验发现）；
@@ -351,7 +353,7 @@ empty: [{collect: {handoff: {count: 0}}}, write]
 
 ## 试跑：假走四条路，看东西对不对得上
 
-试跑按 `trial.yaml` 把流程假走一遍，几秒出结果，不起会话、不用模型、不碰真仓库。
+试跑按 `trial.yaml` 把流程假走一遍，几秒出结果，不起会话、不用模型、不碰真仓库；不依赖工单且试跑数据没用到 `code` 的工作流试跑也不建临时 Git 仓库。
 
 一行一条路，从左到右就是走的顺序，照正文真正会走的顺序写：
 
@@ -370,7 +372,7 @@ empty: [{collect: {handoff: {count: 0}}}, write]
 
 | 写法 | 意思 |
 |---|---|
-| `code: true` | 这一步改了代码 |
+| `code: true` | 这一步改了代码（仅工单工作流） |
 | `handoff: {verdict: redo}` | 交接里的字段换成这个值 |
 | `red: [plan-light]` | 这几项证据没通过 |
 | `missing: ['file:artifacts/a.md']` | 这几项没交，只能写这一步 `owes` 里有的 |
@@ -380,7 +382,7 @@ empty: [{collect: {handoff: {count: 0}}}, write]
 `{sync: {code: false}}` 是什么都没带进来。`tool:publish` 和 `tool:merge` 只能写 `status: fail`。
 走到头就是完成。这条路本来就该停下来问人或失败的，最后写 `ask` 或 `fail`。
 
-**试跑没有查**：说明文字、同步冲突、排队、发布和 PR 检查会不会过、收尾登记、项目里跳过的步骤、人工合并、权限、时限。
+**试跑没有查**：工单试跑不查说明文字、同步冲突、排队、发布和 PR 检查会不会过、收尾登记、项目里跳过的步骤、人工合并、权限、时限；非工单试跑不查说明文字、排队、项目里跳过的步骤、权限、时限。
 
 ## 启动智能体：谁来跑它（`AGENT.md`）
 

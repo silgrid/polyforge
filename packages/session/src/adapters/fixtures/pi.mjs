@@ -175,6 +175,19 @@ for await (const line of lines(process.stdin)) {
         respond(undefined, 'fixture prompt refused');
         break;
       }
+      if (command.message === 'truncated' || command.message === 'truncated then done') {
+        const reply = { role: 'assistant', provider: model.provider, model: model.id, timestamp: Date.now() };
+        respond({ disposition: 'started' });
+        send({ type: 'agent_start' });
+        send({ type: 'message_end', message: { role: 'user', content: command.message } });
+        send({ type: 'message_end', message: { ...reply, content: [{ type: 'thinking', thinking: '想了很久' }], stopReason: 'length' } });
+        if (command.message === 'truncated then done') {
+          send({ type: 'message_end', message: { ...reply, content: [{ type: 'text', text: '继续写完了' }], stopReason: 'stop' } });
+        }
+        send({ type: 'agent_end', willRetry: false });
+        send({ type: 'agent_settled', aborted: false });
+        break;
+      }
       if (command.message.startsWith('model error ')) {
         const { error, retries = 0, end, text, later } = JSON.parse(command.message.slice('model error '.length));
         const reply = { role: 'assistant', provider: model.provider, model: model.id, timestamp: Date.now() };

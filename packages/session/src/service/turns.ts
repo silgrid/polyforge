@@ -423,9 +423,10 @@ export function createTurns(options: SessionOptions, store: SessionStore, harnes
       const pending = waiting.get(id);
       // Pi ends a round twice: the second says nothing of how it went.
       const ended = current || error || event.type === 'agent_settled';
-      if (!host.closed) handovers.quiet(id, ended || cause !== undefined ? cause === undefined && !error : undefined);
+      const well = cause === undefined && !error && !event.truncated;
+      if (!host.closed) handovers.quiet(id, ended || cause !== undefined ? well : undefined);
       if (ended && !item.kind && !item.dispatch && !item.startedBy && (!paused.has(id) || handovers.changing(id))) {
-        handovers.ended(item, cause === undefined && !error, error && !host.stopped ? { error, resetsAt } : undefined);
+        handovers.ended(item, well, error && !host.stopped ? { error, resetsAt } : undefined);
       }
       if (!current && !native && pending && cause === undefined && !error) return;
       if (error && resetsAt && (current || native) && (watches.has(id) || butler)) {
@@ -455,14 +456,16 @@ export function createTurns(options: SessionOptions, store: SessionStore, harnes
       }
       takeHold(id);
       const hadWatch = watches.has(id);
-      const settledRound = current ? settleRound(id, error ?? cause, usage, !hadWatch) : false;
+      const turnFailure = error ?? cause ?? (current?.internal && event.truncated ? 'output_truncated' : undefined);
+      const settledRound = current ? settleRound(id, turnFailure, usage, !hadWatch) : false;
       error = undefined;
       waiting.delete(id);
       spontaneous.delete(id);
       if (hadWatch) {
         clearWake(id);
         clearWatch(id);
-        options.publish?.(topic, 'step.ended', { ...event, id, cause: cause ?? 'ended_without_result' });
+        const endCause = cause ?? (event.truncated ? 'output_truncated' : 'ended_without_result');
+        options.publish?.(topic, 'step.ended', { ...event, id, cause: endCause });
       }
       if (hadWatch || !settledRound) notifyAvailable(id);
     }
@@ -510,7 +513,8 @@ export function createTurns(options: SessionOptions, store: SessionStore, harnes
     });
     return host;
   }
-  async function resume(principal: Principal, { id, profile, lifecycle }: Ref & { profile?: EnvPolicy; lifecycle?: SessionLifecycle }, signal?: AbortSignal) {
+  async function resume(principal: Principal,
+    { id, profile, lifecycle }: Ref & { profile?: EnvPolicy; lifecycle?: SessionLifecycle }, signal?: AbortSignal) {
     signal?.throwIfAborted();
     const item = session(id);
     requireWorkflowHostSession(principal, item);
@@ -573,7 +577,8 @@ export function createTurns(options: SessionOptions, store: SessionStore, harnes
     clearWake(id);
     if (watches.has(id)) {
       clearWatch(id);
-      options.publish?.(`session/${id}`, 'step.ended', { ...entry.event, id, cause: 'ended_without_result' });
+      const endCause = entry.event.truncated ? 'output_truncated' : 'ended_without_result';
+      options.publish?.(`session/${id}`, 'step.ended', { ...entry.event, id, cause: endCause });
     }
     notifyAvailable(id);
   }

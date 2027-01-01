@@ -37,7 +37,7 @@ export type WorkflowRunsOptions = Pick<GuardOptions, 'root' | 'slots' | 'deadlin
   mailbox: NonNullable<RunOptions['mailbox']> & SessionOptions['mailbox'];
   tell(letter: RunLetter): void;
   lanes: { read(name: string): Promise<LaneRead>; snapshot(name: string, dir: string, pin: LanePin): Promise<unknown> };
-  steps: Pick<RunParts, 'candidate' | 'program' | 'prepare' | 'opening' | 'background' | 'cleanup'>;
+  steps: Pick<RunParts, 'candidate' | 'program' | 'prepare' | 'opening' | 'background' | 'cleanup' | 'place'>;
   executor: Pick<SessionParts, 'pass' | 'threshold'> & {
     select(workspace: string, models: string[] | undefined): ReturnType<SessionParts['select']>; handbook(): Promise<string>; addressBook(runId: string): string;
   };
@@ -116,7 +116,7 @@ export function workflowRuns(options: WorkflowRunsOptions) {
     const { run, decision } = found;
     return decision.question !== undefined
       ? said(run, decision.question, decision.options)
-      : `返工已经到上限（${run.rework} 次），还想退回 ${decision.target}：${decision.why}\n再退回一次、换个做法，还是就此结束？`;
+      : `退回已经到上限（${run.rework} 次），还想退回 ${decision.target}：${decision.why}\n再退回一次、换个做法，还是就此结束？`;
   }
   function said(run: Run, question: string, choices: Choice[] = []) {
     const last = handoffs(dir(run.wi)).at(-1);
@@ -129,7 +129,7 @@ export function workflowRuns(options: WorkflowRunsOptions) {
       return runId && noteAt(runId, Number(seq)) !== undefined ? { ref: { wi: runId } } : undefined;
     } } };
   const background: RunParts['background'] = async (run, step) => [askedText(run), ...await options.steps.background(run, step)];
-  const { handlers, life, decide, decideStopped } = runs(runOptions, { ...options.steps, background, dir, words, heads: async () => ({}), plan: async () => undefined,
+  const { handlers, life, decide, decideStopped } = runs(runOptions, { ...options.steps, background, dir, words,
     keepsQuestion: true, ask: async () => {} });
   const lastMove = (runId: string) => guard.ledger(runId).findLast(({ change }) => movesRun(change))!;
   function noteAt(runId: string, seq: number) {
@@ -241,7 +241,7 @@ export function workflowRuns(options: WorkflowRunsOptions) {
     if (!runOpen(run)) throw refused(`${runId} 已经结束`);
     if (!run.held) {
       await guard.pause(runId, async () =>
-        decideStopped(await life.stop({ wi: runId }), { action: 'park', held: true, why: '用户暂停' }));
+        decideStopped(await life.stop({ wi: runId }), { action: 'park', held: true, why: words.paused }));
     }
     await rows.get(runId)?.rest();
     return view(guard.get(runId));

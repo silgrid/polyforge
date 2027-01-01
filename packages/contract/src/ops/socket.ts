@@ -54,6 +54,7 @@ export const socket = {
   postLaneAnalysis: op('socket', 'POST /lane-analysis', user),
   getLaneAnalysisById: op('socket', 'GET /lane-analysis/{id}', user),
   getStatus: op('socket', 'GET /status', dispatch),
+  getHostHere: op('socket', 'GET /host/here', ['user', 'step', 'task', 'butler']),
   getJobsSessionNotes: op('socket', 'GET /jobs/{wi}/session-notes', dispatch),
   getJobsOverrides: op('socket', 'GET /jobs/{wi}/overrides', dispatch),
   getJobsWatch: op('socket', 'GET /jobs/{wi}/watch', dispatch),

@@ -103,7 +103,7 @@ const titleRow = 32;
 const footIcon = 40;
 const iconWidth = 44;
 const pageRow = 44;
-const cards = [['大盘', '工单入口', '记忆'], ['技能', '智能体', '工作流']];
+const cards = [['大盘', '工单入口', '记忆'], ['技能', '智能体', '工作流', '自动化']];
 test('the drawer\'s rows: top pages and 「能力」 in a row each, icon over name, 44 px, sessions and workspaces 36 px, section titles 32 px, the foot 40 px', async ({ page }, info) => {
   await signInByTouch(page);
   await navButton(page).click();

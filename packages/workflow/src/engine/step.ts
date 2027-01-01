@@ -2,15 +2,15 @@ import { PfError } from '@polyforge/kernel';
 import type { CandidateHarness, LaneStep, Principal } from '@polyforge/contract';
 import { ERROR_CODES } from '@polyforge/contract/host';
 import type { Choice, Run } from '../model/run.ts';
+import type { CheckOutcome, CheckRow } from './check.ts';
 import type { Facts, Item } from './done.ts';
 import type { Guard } from './guard.ts';
-import type { Heads } from './records.ts';
+import type { Evidence, Stamp, VersionMark } from './records.ts';
 import type { MemberFailure } from './start.ts';
 import type { Words } from './words.ts';
 
 export type RunPrincipal = Principal & { wi?: string; session?: string };
 export type StepSettings = { models?: string[]; step?: Record<string, { models?: string[]; skip?: boolean; params?: Record<string, string> }> };
-export type Planned = { commands: { repo: string; cwd: string; argv: string[] }[]; deferred: unknown[] };
 type Launch = { env: Readonly<Record<string, string>>; stepAgent?: unknown; stationPath?: string; commandPath?: string };
 export type Issued = Launch & { language?: string; revoke(): void; bind?(session: string): void };
 export type StepProfile = Launch & { kind: 'step'; access?: unknown; capsuleDir?: string; onStartupExit?(cause: string): void };
@@ -27,7 +27,7 @@ export type RunOptions = {
     promote?(id: string): void;
   };
   sessionHarness?(id: string): CandidateHarness | undefined;
-  dispatch?(runId: string, step: string, round: number, hub: NonNullable<LaneStep['hub']>): Issued;
+  dispatch?(runId: string, step: string): Issued;
   memberFailed?(failure: MemberFailure): void;
   mailbox?: {
     hold?(id: string): Promise<unknown> | void;
@@ -45,8 +45,18 @@ export type RunOptions = {
 export type RunParts = {
   words: Words;
   dir(runId: string): string;
-  heads(run: Run, cwd?: string): Promise<Heads>;
-  plan(run: Run, dir: string, step: string, label: string): Promise<Planned | undefined>;
+  place?(run: Run, input: { repo?: string; cwd?: string }): string | undefined;
+  present?(run: Run): Run;
+  label?(run: Run): string | undefined;
+  where?(run: Run, row: Evidence): string | undefined;
+  stamp?(run: Run, cwd?: string): Promise<VersionMark>;
+  rowVersion?(row: Stamp): string | undefined;
+  show?(run: Run): Promise<Record<string, unknown>>;
+  checkFields?(step: LaneStep | undefined, header: Record<string, string>): void;
+  fieldPass?(name: string, value: string, step: LaneStep | undefined): string | undefined;
+  checkOwe?(input: CheckRow): Promise<CheckOutcome | undefined>;
+  judge?(facts: Facts, key: string, taken: readonly LaneStep[]): Promise<Item | undefined> | Item | undefined;
+  stale?(facts: Facts, last: Evidence): string;
   owed?(runId: string): Promise<(facts: Facts) => Item[]>;
   over?(why: string, runId: string): string | undefined;
   keepsQuestion?: true;

@@ -6,7 +6,7 @@ export { RunPane, useButlers, type ButlerRead, type RunPaneFocus, type RunPanel 
 export { useCards, groupRunCards, type CardsRead, type CardGroups, type RunPlace, type WaitingLine, type CardProject, type OpenTicketChat, type TicketChatTarget } from './cards.ts';
 export { cardRef, cardTitle } from './RunCards.tsx';
 export { RunTalk } from './RunTalk.tsx';
-export { PrepDecision, ReleaseDecision } from './PrepReady.tsx';
+export { PrepDecision } from './PrepReady.tsx';
 export { ButlerHandbook } from './ButlerHandbook.tsx';
 export { PhoneHandover, SettingsButler } from './SettingsButler.tsx';
 export { StepFlyout, type StepFlyoutProps } from './StepFlyout.tsx';

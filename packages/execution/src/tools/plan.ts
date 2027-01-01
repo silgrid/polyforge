@@ -192,7 +192,7 @@ async function analyze(s: Scope, repo: Repo, tier: Options['tier'], audit: boole
       for (const cmd of container) cmd.argv = ['sh', '-c', 'printf "%s\\n" "$1" >&2; exit 1', 'sh', reason];
     }
   }
-  return { commands, uncovered: extra?.uncovered ?? [], deferred };
+  return { commands, uncovered: extra?.uncovered ?? [], deferred, configured: configured.fast.length > 0 || configured.full.length > 0 };
 }
 function supplement(repos: Repo[], dir: string, only?: string): PlanCommand[] {
   const raw = text(dir, 'artifacts/build/change-analysis.json');
@@ -224,6 +224,7 @@ export async function plan(repos: Repo[], dir: string, options: Options, audit =
   const diagnostics: string[] = [];
   const uncovered: Record<string, string[]> = {};
   const deferred: Deferred[] = [];
+  const analyzed: { name: string; configured: boolean; noAnalyzer: boolean }[] = [];
   for (const repo of repos) {
     if (only && only !== repo.name) continue;
     const capabilities = capabilityHost(repo);
@@ -235,6 +236,8 @@ export async function plan(repos: Repo[], dir: string, options: Options, audit =
     catch { full = true; diagnostics.push('cannot resolve diff base'); paths = files; }
     if (!paths.length && !only && !checkCarries && tier === 'light') continue;
     const roots = ['', ...files.filter(f => f.endsWith('/' + declaration)).map(f => f.slice(0, -declaration.length))];
+    let configured = false;
+    let noAnalyzer = false;
     for (const prefix of roots) {
       const root = resolve(repo.dir, prefix);
       const { conf, full: invalid } = planDeclarations(text(root, declaration), diagnostics);
@@ -245,13 +248,21 @@ export async function plan(repos: Repo[], dir: string, options: Options, audit =
       const scope = { root, conf, stack, paths: local(paths), files: local(files).filter(f => !/(^|\/)testdata\//.test(f)), full: full || invalid, diagnostics };
       if (prefix && !scope.paths.length && !checkCarries && tier !== 'full') continue;
       const allFiles = files.filter(f => f.startsWith(prefix)).map(f => f.slice(prefix.length)).filter(f => !/(^|\/)node_modules\//.test(f));
+      const beforeDiag = diagnostics.length;
       const report = await analyze(scope, repo, tier, audit, allFiles, capabilities, mounts);
+      if (report.configured) configured = true;
+      if (diagnostics.slice(beforeDiag).includes('no analyzer')) noAnalyzer = true;
       commands.push(...report.commands);
       deferred.push(...report.deferred);
       uncovered[repo.name + (prefix ? '/' + prefix.slice(0, -1) : '')] = report.uncovered;
     }
+    analyzed.push({ name: repo.name, configured, noAnalyzer });
   }
   if (checkCarries && diagnostics.some(d => /carries|suite_glob|e2e_/.test(d))) throw new Error(diagnostics.join('; '));
   if (tier !== 'fast') commands.push(...supplement(repos, dir, only));
-  return { commands, diagnostics, uncovered, deferred };
+  const unconfigured = analyzed
+    .filter(({ name, configured, noAnalyzer }) =>
+      noAnalyzer && !configured && !commands.some(c => c.repo === name) && !deferred.some(d => d.repo === name))
+    .map(({ name }) => name);
+  return { commands, diagnostics, uncovered, deferred, unconfigured };
 }

@@ -1647,7 +1647,7 @@ test('a refusal before any route says a write request wrote nothing, like the da
   const { raw } = await serve(t, config, fakeAdapter().adapter);
   const refused = { ok: false, outcome: 'refused' };
   const writes: [string, string, unknown][] = [
-    ['POST', '/api/polyforge/prep', { wi: 'wi_x', profile: 'default', action: 'confirm' }],
+    ['POST', '/api/polyforge/prep', { wi: 'wi_x', profile: 'default', action: 'submit' }],
     ['POST', '/api/polyforge/override', { wi: 'wi_x', profile: 'default', step: 'build' }],
     ['POST', '/api/polyforge/work-items', { title: 'x' }],
     ['POST', '/api/team-messages', { to: 'someone', text: 'x' }],
@@ -2633,7 +2633,7 @@ test('the station links the Bundle skill for the harness sessions at start, and 
   assert.equal((await fs.lstat(join(home, '.claude', 'skills', 'polyforge'))).isDirectory(), true);
 });
 
-const skillNames = ['ticket-talk', 'output-format', 'lane-authoring', 'agent-authoring', 'skill-authoring', 'project-onboarding', 'polyforge', 'polyforge-feedback'];
+const skillNames = ['ticket-talk', 'lane-authoring', 'agent-authoring', 'skill-authoring', 'automation-authoring', 'polyforge'];
 
 async function skillRelease(root: string) {
   const station = join(root, 'components', 'releases', '11111111-1111-4111-8111-111111111111', 'station', 'skills');
@@ -2665,7 +2665,7 @@ test('skills are readable and editable only after login, with versions and an ed
   const cookie = await stationCookie(raw);
   const initial = await jsonOf(await list(cookie)) as { skills: { id: string; fixed?: string }[]; drafts: unknown[] };
   assert.deepEqual(initial.skills.map(({ id }) => id), skillNames);
-  assert.deepEqual(initial.skills.filter(row => !row.fixed).map(({ id }) => id), skillNames.slice(0, 6));
+  assert.deepEqual(initial.skills.filter(row => !row.fixed).map(({ id }) => id), skillNames.slice(0, 5));
   const fixed = initial.skills.find(row => row.id === 'polyforge')!;
   assert.ok(fixed.fixed);
   const refused = await post('/api/settings/skills', cookie, { action: 'draft', id: 'polyforge' });
@@ -3209,11 +3209,13 @@ test('an agent opens a session with its own settings and the host\'s for the res
     return { id, harness, named, saved: { requested, access, public: shared } };
   };
   const own = (picks: object) => saveAgent(input => api.changeAgent(input), { name: '发布说明', prompt: agentPrompt, ...picks });
+  const docsId = await saveAgent(input => api.changeAgent(input), { name: '写文档', prompt: '按现有代码写说明。' });
+  const reviewId = await saveAgent(input => api.changeAgent(input), { name: '代码审查', prompt: '只看不改。', access: 'look' });
 
-  const docs = await open('docs');
-  assert.deepEqual([docs.harness, docs.named], ['pi', { id: 'docs', name: '写文档' }]);
+  const docs = await open(docsId);
+  assert.deepEqual([docs.harness, docs.named], ['pi', { id: docsId, name: '写文档' }]);
   assert.deepEqual(docs.saved, { requested: { model, effort: 'high' }, access: presets.guard, public: 'host' });
-  assert.deepEqual((await open('review')).saved, { requested: { model, effort: 'high' }, access: presets.look, public: 'host' });
+  assert.deepEqual((await open(reviewId)).saved, { requested: { model, effort: 'high' }, access: presets.look, public: 'host' });
   const picked = await open(await own({ models: [{ harness: 'claude', model: { id: 'sonnet' } }], access: 'ask', public: true }));
   assert.equal(picked.harness, 'claude');
   assert.deepEqual(picked.saved, { requested: { model: { id: 'sonnet' } }, access: presets.ask, public: true });
@@ -3236,14 +3238,14 @@ test('the versions of an agent are read by a page that signed in', { timeout: 20
   const { config } = await setup(t);
   const { api, raw } = await serve(t, config, fakeAdapter().adapter);
   const path = (id: string) => `/api/settings/agents/${encodeURIComponent(id)}/versions`;
-  assert.equal((await raw(path('coder'))).status, 401);
+  assert.equal((await raw(path('liaison'))).status, 401);
   await api.authenticate(authorization);
   const headers = { cookie: await stationCookie(raw) };
   const id = await saveAgent(input => api.changeAgent(input), { name: '发布说明', prompt: agentPrompt });
   const own = await (await raw(path(id), { headers })).json() as AgentVersions;
   assert.deepEqual(own.versions.map(({ text, changes }) => [text, changes]), [[{ note: '', prompt: agentPrompt }, []]]);
-  const builtin = await (await raw(path('coder'), { headers })).json() as AgentVersions;
-  assert.deepEqual([builtin.versions, builtin.official!.text.note], [[], '按要求改代码，在单独的工作副本里做']);
+  const builtin = await (await raw(path('liaison'), { headers })).json() as AgentVersions;
+  assert.deepEqual([builtin.versions, builtin.official!.text.note], [[], '收下队友没写给哪个会话的信，转给对的会话']);
   const gone = await raw(path('gone'), { headers });
   assert.deepEqual([gone.status, (await gone.json() as { error: string }).error], [404, '这个智能体已经不在了。']);
 });
@@ -3253,22 +3255,24 @@ test('an agent\'s session starts on a Harness that is ready, and says which one 
   const missing = () => fakeAdapter({ available: false }).adapter;
   const { api, close } = await serve(t, config, missing(), missing());
   await api.authenticate(authorization);
-  await assert.rejects(api.create({ agent: 'review' }, workspace), { status: 409, message: '没有可用的 Harness，请先在设置中安装' });
-  await api.changeAgent({ action: 'change', id: 'docs', change: { picks: { models: [{ harness: 'claude' }] } } });
-  await assert.rejects(api.create({ agent: 'docs' }, workspace), { status: 409, message: 'Claude Code 尚未就绪，请查看模型设置中的安装状态。' });
+  const reviewId = await saveAgent(input => api.changeAgent(input), { name: '代码审查', prompt: '只看不改。', access: 'look' });
+  const docsId = await saveAgent(input => api.changeAgent(input), { name: '写文档', prompt: '写说明。' });
+  await assert.rejects(api.create({ agent: reviewId }, workspace), { status: 409, message: '没有可用的 Harness，请先在设置中安装' });
+  await api.changeAgent({ action: 'change', id: docsId, change: { picks: { models: [{ harness: 'claude' }] } } });
+  await assert.rejects(api.create({ agent: docsId }, workspace), { status: 409, message: 'Claude Code 尚未就绪，请查看模型设置中的安装状态。' });
   assert.equal((await api.list()).sessions.length, 0);
   await close();
 
   const second = await serve(t, config, missing(), fakeAdapter().adapter);
   await second.api.authenticate(authorization);
-  assert.equal((await second.api.create({ agent: 'review' }, workspace)).harness, 'claude');
-  await second.api.changeAgent({ action: 'change', id: 'docs', change: { picks: { models: [{ harness: 'pi' }] } } });
-  await assert.rejects(second.api.create({ agent: 'docs' }, workspace), { status: 409, message: 'Pi 尚未就绪，请查看模型设置中的安装状态。现在能用的：Claude Code。' });
+  assert.equal((await second.api.create({ agent: reviewId }, workspace)).harness, 'claude');
+  await second.api.changeAgent({ action: 'change', id: docsId, change: { picks: { models: [{ harness: 'pi' }] } } });
+  await assert.rejects(second.api.create({ agent: docsId }, workspace), { status: 409, message: 'Pi 尚未就绪，请查看模型设置中的安装状态。现在能用的：Claude Code。' });
   const damaged = '{"own": [';
   await writeFile(join(state, 'agents.json'), damaged);
   const message = `智能体的文件读不出来，没有改动它：${join(state, 'agents.json')}`;
   await assert.rejects(second.api.agents(), { message });
-  await assert.rejects(second.api.create({ agent: 'review' }, workspace), { message });
+  await assert.rejects(second.api.create({ agent: reviewId }, workspace), { message });
   await second.api.create('claude', workspace);
   assert.equal(await readFile(join(state, 'agents.json'), 'utf8'), damaged);
 });
@@ -3279,10 +3283,11 @@ test('an agent runs on Codex: alone it is picked, an empty session switches to i
   const meta = async (id: string) => JSON.parse(await readFile(join(state, 'sessions', id, 'meta.json'), 'utf8'));
   const only = await serve(t, config, missing(), missing(), undefined, fakeAdapter().adapter);
   await only.api.authenticate(authorization);
-  const alone = await only.api.create({ agent: 'review' }, workspace);
+  const reviewId = await saveAgent(input => only.api.changeAgent(input), { name: '代码审查', prompt: '只看不改。', access: 'look' });
+  const alone = await only.api.create({ agent: reviewId }, workspace);
   assert.equal(alone.harness, 'codex');
   const { access, agent } = await meta(alone.id);
-  assert.deepEqual([access, agent.id], [presets.look, 'review']);
+  assert.deepEqual([access, agent.id], [presets.look, reviewId]);
   assert.match(agent.prompt, /只看不改/);
   const saved = await saveAgent(input => only.api.changeAgent(input),
     { name: '跑测试', prompt: agentPrompt, models: [{ harness: 'codex', model: { id: 'gpt-6.1-sol' }, effort: 'high' }] });
@@ -3292,7 +3297,7 @@ test('an agent runs on Codex: alone it is picked, an empty session switches to i
 
   const { api } = await serve(t, config, fakeAdapter().adapter, missing(), undefined, fakeAdapter().adapter);
   await api.authenticate(authorization);
-  const { id, harness } = await api.create({ agent: 'review' }, workspace);
+  const { id, harness } = await api.create({ agent: reviewId }, workspace);
   assert.equal(harness, 'pi');
   const moved = await api.create('codex', workspace, id);
   assert.deepEqual([moved.harness, (await meta(moved.id)).access, (await meta(moved.id)).agent], ['codex', presets.look, agent]);
@@ -3330,10 +3335,11 @@ test('an agent runs on Antigravity: picked before Codex, saved with a model and 
   const meta = async (id: string) => JSON.parse(await readFile(join(state, 'sessions', id, 'meta.json'), 'utf8'));
   const { api } = await serve(t, config, missing(), missing(), fakeAdapter().adapter, fakeAdapter().adapter);
   await api.authenticate(authorization);
-  const picked = await api.create({ agent: 'review' }, workspace);
+  const reviewId = await saveAgent(input => api.changeAgent(input), { name: '代码审查', prompt: '只看不改。', access: 'look' });
+  const picked = await api.create({ agent: reviewId }, workspace);
   assert.equal(picked.harness, 'antigravity');
   const { access, agent } = await meta(picked.id);
-  assert.deepEqual([access, agent.id], [presets.look, 'review']);
+  assert.deepEqual([access, agent.id], [presets.look, reviewId]);
   assert.match(agent.prompt, /只看不改/);
   const saved = await saveAgent(input => api.changeAgent(input), { name: '跑测试', prompt: agentPrompt, models: [{ harness: 'antigravity', model: { id: 'gemini-4-neon-low' } }] });
   const own = await api.create({ agent: saved }, workspace);
@@ -3424,6 +3430,10 @@ test('a due timer in state opens its session when createStation starts, and clos
   await mkdir(projectDir, { recursive: true });
   const due = Date.now() - 5_000;
   await mkdir(state, { recursive: true });
+  await writeFile(join(state, 'agents.json'), JSON.stringify({
+    builtin: { migrated: { retiredBuiltins: true } },
+    own: [{ id: 'review', name: '代码审查', note: '只看不改', prompt: '只看不改。', picks: { access: 'look' } }],
+  }));
   await writeFile(join(state, 'agent-timers.json'), JSON.stringify({
     review: {
       on: true,

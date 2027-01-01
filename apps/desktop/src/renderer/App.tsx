@@ -12,7 +12,7 @@ import './lazy-styles.ts?of=@polyforge/ui/files';
 import { fileEdits } from '@polyforge/ui/files/model';
 import { registerRefreshParticipant } from './refresh-check.ts';
 import { latestRead } from './latest-read.ts';
-import { answerQuestion, ButlerAsk, cardRef, cardTitle, markRead, PrepDecision, ReleaseDecision, RunPane, RunTalk, runAsks, type ButlerSessionSlots, type RenderStep, type RunPanel, type RunTicketButler } from '@polyforge/ui/execution';
+import { answerQuestion, ButlerAsk, cardRef, cardTitle, markRead, PrepDecision, RunPane, RunTalk, runAsks, type ButlerSessionSlots, type RenderStep, type RunPanel, type RunTicketButler } from '@polyforge/ui/execution';
 import { availableLanes, pageLanes, projectSettings } from './lanes.ts';
 import { useDispatchModelsOf, WorkExecution, workLabels } from './pages/work-execution.tsx';
 import { readProjects } from '@polyforge/ui/hub';
@@ -43,13 +43,15 @@ import { OpenWebTabContext, PreviewOriginContext } from '@polyforge/ui/kit/brows
 import { hostBackground, UnsentDraftContext, unsentKinds } from '@polyforge/ui/kit/browser';
 import type { UnsentKind } from '@polyforge/ui/kit/browser';
 import { WorkRefs } from '@polyforge/ui/kit/components';
-import { SystemNotices, TeamMessages } from '@polyforge/ui/messaging';
+import { TeamMessages } from '@polyforge/ui/messaging';
 import { WorkspaceShell } from '@polyforge/ui/files/shell';
 import { lazyView, loadCopy, LoadDialog, LoadState } from './lazy-view.tsx';
 import { Button, ConfirmActionDialog, Dialog, EmptyState, ErrorDetail, Field, toast } from '@polyforge/ui/kit/components';
 import { ThemeMenu } from './ThemeMenu.tsx';
 import './app-shell.css';
 import { ListedSession } from './pages/ListedSession.tsx';
+import { AppNotices } from './pages/AppNotices.tsx';
+import { AutomationCenterPage } from './pages/AutomationCenterPage.tsx';
 import { SessionNavigation } from './pages/SessionNavigation.tsx';
 import { SettingsPageView } from './pages/SettingsPageView.tsx';
 import { remoteInstallBridge } from './client-workstations.ts';
@@ -95,10 +97,8 @@ function EditingSessionSlot({ title, onBusy, onRefresh, onList, statusTick, ...p
   return <SessionPanel {...props} sessionId={props.session.id} session={{ ...props.session, title }} label={title} showLocation={false} onSwitched={onSwitched}
     onSettled={() => { read(); onRefresh(); }} onActivity={() => { read(); onList?.(); }} />;
 }
-const workDecision: ComponentProps<typeof WorkItemsView>['decide'] = (item, workspace, onDecided, chat) => !item.version
-  ? <PrepDecision item={item} workspace={workspace} chat={chat} onDecided={onDecided} />
-  : item.status === 'needs_owner'
-    ? <ReleaseDecision wi={item.id} profile={item.profile} workspace={workspace} version={item.version} onDecided={onDecided} /> : undefined;
+const workDecision: ComponentProps<typeof WorkItemsView>['decide'] = (item, workspace, onDecided, chat) =>
+  <PrepDecision item={item} workspace={workspace} chat={chat} onDecided={onDecided} />;
 const MemoryView = lazyView(() => import('@polyforge/ui/memory').then(module => module.MemoryView),
   (_props, failed) => <div className="shell-center-page"><LoadState className="lazy-load-state" what="记忆" failed={failed} /></div>);
 const WorkItemsView = lazyView(() => import('@polyforge/ui/workitem').then(module => module.WorkItemsView), pageState('工单'));
@@ -226,7 +226,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
     else moveDraft(from, to);
   }
   const behind = new Set([...panes.flatMap(pane => pane.tabs.map(({ id }) => id)), ...runSessions.keys()]
-    .filter(id => !runSessions.get(id)?.drawn && !panes.some(pane => pane.active === id)));
+    .filter(id => !runSessions.get(id)?.drawn && !panes.some(pane => pane.active === id && (narrow || phone || !pane.collapsed))));
   useEffect(() => {
     if (!connection) return;
     let current = true;
@@ -391,10 +391,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
             {(which === 'jobs' || which === 'queue') && attention[which] ? <span className="shell-tool-attention-count" title={jobLabels[which]} aria-hidden="true">
               {attention[which] > 99 ? '99+' : attention[which]}</span> : null}
           </button>)}
-        <SystemNotices key={connection?.key} icon={Icon} blocked={dataBlocked}
-          findWorkItem={async place => { const found = await findTicket(place); return () => showWorkItem(found); }}
-          findSession={id => { const heir = heirOf(all, id); return all.find(row => row.id === heir); }}
-          onOpenSession={(row, letter) => { openSession(row); setLetterAt(letter === undefined ? undefined : { session: row.id, goTo: { letter } }); foldPanel(); }} />
+        <AppNotices state={state} onFoldPanel={foldPanel} />
         <ThemeMenu value={theme} onChange={setTheme} icon={Icon} />
       </div>
     </header>
@@ -480,7 +477,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
             addToDraft={connection ? (sessionId, text) => updateSessionComposer(connection.key, sessionId, current =>
               ({ ...current, draft: appendedDraft(current.draft, text) })) : undefined}
             sessionShare={clientState.workflowSessionShare} onSessionShare={share => clientStore.update({ workflowSessionShare: share })}
-            renderSession={(session, _copyId, { onBusy, statusTick, reopen }) => connection && <EditingSessionSlot title="工作流编辑会话" {...editingProps(connection, session, reopen)} statusTick={statusTick} onBusy={onBusy}
+            renderSession={(session, _copyId, { onBusy, onChanged, onBeforeSend, statusTick, reopen }) => connection && <EditingSessionSlot title="工作流编辑会话" {...editingProps(connection, session, reopen)} statusTick={statusTick} onBusy={onBusy} onToolEnd={onChanged} onBeforeSend={onBeforeSend}
               onRefresh={() => void refresh(connection.key)} onList={() => void readList(connection.key)} />} />
         </div>}
         {agentsOpen && <div className="shell-center-page">
@@ -507,6 +504,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
             : <EmptyState actions={dataConnectionAction && <Button onClick={dataConnectionAction.run}>{dataConnectionAction.label}</Button>}>
               {dataBlocked}</EmptyState>}
         </div>}
+        <AutomationCenterPage state={state} />
         {aihubOpen && <div className="shell-center-page">
           <DashboardView
             key={connection?.key}

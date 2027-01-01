@@ -27,7 +27,6 @@ export interface CallInit {
   notice?: (line: string) => void;
   link: StationLink;
   version: string;
-  work: Pick<WorkContext<AihubClient>, 'versionCheck' | 'cutoff'>;
 }
 
 export function indexUnreadable(cause: Error): PfError {
@@ -50,15 +49,11 @@ export function previewSource(ctx: OpContext | null) {
   };
 }
 
-const stationCarrier = {
+export const stationCarrier = {
   station(this: { engine: EngineTransport }, ...args: Parameters<WorkContext<AihubClient>['station']>) {
     return stationClient(this.engine)(...args);
   },
 } satisfies Pick<WorkContext<AihubClient>, 'station'>;
-
-export function contextWork(work: Pick<WorkContext<AihubClient>, 'versionCheck' | 'cutoff'>) {
-  return { ...stationCarrier, ...work };
-}
 
 export class CallContext<Init extends CallInit = CallInit> {
   readonly version: string;
@@ -184,7 +179,9 @@ export class CallContext<Init extends CallInit = CallInit> {
   }
 
   async requiresAcceptance(_project: string, bundle: string, pin: api.LanePin | null): Promise<boolean> {
-    const { laneOf, requiresAcceptance } = await import('@polyforge/workflow/host');
+    const { TICKET_LANE_FIELDS } = await import('@polyforge/contract');
+    const { laneOf } = await import('@polyforge/workflow/host');
+    const { requiresAcceptance } = await import('@polyforge/workitem');
     const { laneRegistry } = await import('./lane-registry.ts');
     const { lanePin } = await import('./station/laneclaim.ts');
     let bound;
@@ -194,7 +191,7 @@ export class CallContext<Init extends CallInit = CallInit> {
       return true;
     }
     const source = { laneRoots: () => this.laneRoots(), registry: async () => laneRegistry(await this.aihub()) };
-    return requiresAcceptance(await laneOf(source, bundle, bound));
+    return requiresAcceptance(await laneOf(source, bundle, bound, TICKET_LANE_FIELDS));
   }
 
   #mapping(profile: string): { plan: Plan; file: string } {
@@ -254,13 +251,13 @@ export class CallContext<Init extends CallInit = CallInit> {
 
   hostContext(): OpContext {
     const route = this.#route();
-    return { ...stationCarrier, ...this.#init.work, hub: this.link.hub('', route), engine: this.link.engine('', route), profile: '', identity: this.identity(), env: this.env, cwd: this.cwd, now: this.now };
+    return { ...stationCarrier, hub: this.link.hub('', route), engine: this.link.engine('', route), profile: '', identity: this.identity(), env: this.env, cwd: this.cwd, now: this.now };
   }
 
   async opContext(): Promise<OpContext> {
     const hub = await this.aihub();
     const engine = await this.engine();
     const profile = this.step || this.task ? '' : this.#profile ?? '';
-    return { ...stationCarrier, ...this.#init.work, hub, engine, profile, identity: this.identity(), env: this.env, cwd: this.cwd, now: this.now };
+    return { ...stationCarrier, hub, engine, profile, identity: this.identity(), env: this.env, cwd: this.cwd, now: this.now };
   }
 }

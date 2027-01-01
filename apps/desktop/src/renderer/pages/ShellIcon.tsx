@@ -1,3 +1,5 @@
+import { paneFoldPaths } from '@polyforge/ui/kit/components';
+
 const icons = {
   station: 'M2 2.8h12v8.1H2zM8 11v2.2m-3 0h6',
   bell: 'M3 11.6 4.2 10V7a3.8 3.8 0 0 1 7.6 0v3l1.2 1.6ZM8 3.2V1.9M6.5 13.4a1.6 1.6 0 0 0 3 0',
@@ -29,11 +31,12 @@ const icons = {
   flow: 'M2 3h3.5v3H2zM10.5 3H14v3h-3.5zM6.2 10h3.6v3H6.2zM5.5 4.5h5M3.8 6v1.8c0 .7.5 1.2 1.2 1.2H8v1M12.2 6v1.8c0 .7-.5 1.2-1.2 1.2H8',
   pin: 'M5.2 2.5h5.6M6.2 2.5v4L4 9.2h8L9.8 6.5v-4M8 9.2v4.3',
   book: 'M8 4.2C6.8 3.2 5 2.8 2.5 2.8v9.4c2.5 0 4.3.4 5.5 1.4 1.2-1 3-1.4 5.5-1.4V2.8c-2.5 0-4.3.4-5.5 1.4Zm0 0v9.4',
+  bolt: 'M9 1.8 4.2 8.8h3.6L7 14.2l4.8-7H8.2Z',
   agent: 'M3 5.5h10v7H3zM8 5.5V3M6.8 3h2.4M6.2 8.2v1.4M9.8 8.2v1.4M1.4 8v2.2M14.6 8v2.2',
   preview: 'M9 2.5h4.5V7m0-4.5-6 6M12 9.5v4H2.5V4h4',
   help: 'M8 2.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11ZM6.4 6.5a1.6 1.6 0 1 1 2.5 1.3c-.6.4-.9.7-.9 1.3M8 11h.01',
-  railFold: 'M2 2.5h12v11H2zM6 2.5v11M11 6 9 8l2 2',
-  railUnfold: 'M2 2.5h12v11H2zM6 2.5v11M9 6l2 2-2 2',
+  railFold: paneFoldPaths.foldLeft,
+  railUnfold: paneFoldPaths.unfoldLeft,
 };
 
 export function Icon({ name }: { name: keyof typeof icons }) {

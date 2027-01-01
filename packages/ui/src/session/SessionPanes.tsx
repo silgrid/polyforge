@@ -2,8 +2,13 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ComponentType, Dispatch, ReactNode, RefObject } from 'react';
 import type { Session } from '@polyforge/contract';
 import { menuClosing } from '../kit/details-menu.ts';
-import { isSessionTab, isWebTab, listPanes, maxPanes, minSize, placePanes, reducePanes, tabStep } from './pane-layout.ts';
-import type { Pane, PaneAction, PaneLayout, Split, Tab, TabPlace } from './pane-layout.ts';
+import { Button } from '../kit/ui/Button.tsx';
+import { PaneFoldIcon } from '../kit/ui/icons.tsx';
+import { CollapsedPane } from './CollapsedPane.tsx';
+import {
+  collapsiblePanes, isSessionTab, isWebTab, listPanes, maxPanes, minSize, placePanes, reducePanes, rightmostPaneId, tabStep,
+} from './pane-layout.ts';
+import type { DividerPlacement, Pane, PaneAction, PaneLayout, Tab, TabPlace } from './pane-layout.ts';
 import { activityText } from './session-activity.ts';
 import type { SessionActivity } from './session-activity.ts';
 import { ActivityMark } from './SessionRows.tsx';
@@ -41,16 +46,27 @@ function paneLabel(pane: Pane, index: number) {
   return pane.tabs.find(row => row.id === pane.active)?.title ?? `窗格 ${index + 1}`;
 }
 
-function ConversationPane({ pane, panes, layout, dispatch, connected, view, icon: Icon, activity, renderContent, onOpen, onAdd, focusAfter, move, tabDrag }: Props & {
-  pane: Pane; panes: Pane[]; focusAfter: RefObject<{ pane: number; target: string } | undefined>;
-  move: (id: string, to: TabPlace) => void; tabDrag: ReturnType<typeof useTabDrag>;
-}) {
+type ConversationPaneProps = Props & {
+  pane: Pane;
+  panes: Pane[];
+  focusAfter: RefObject<{ pane: number; target: string } | undefined>;
+  move: (id: string, to: TabPlace) => void;
+  tabDrag: ReturnType<typeof useTabDrag>;
+  collapseEdge?: 'left' | 'right';
+  collapsed: boolean;
+  canvasWidth: number;
+};
+
+function ConversationPane({
+  pane, panes, layout, dispatch, connected, view, minPaneWidth, icon: Icon, activity, renderContent, onOpen, onAdd,
+  focusAfter, move, tabDrag, collapseEdge, collapsed, canvasWidth,
+}: ConversationPaneProps) {
   const strip = useRef<HTMLDivElement>(null);
   const add = useRef<HTMLButtonElement>(null);
   const active = pane.tabs.find(row => row.id === pane.active);
   const activeSession = isSessionTab(active) ? active : undefined;
   const selected = pane.id === layout.selected;
-  const visible = view === 'split' || selected;
+  const visible = !collapsed && (view === 'split' || selected);
   const canMerge = pane.id !== panes[0].id;
   const canSplit = panes.length < maxPanes;
   const content = `session-content-${pane.id}`;
@@ -94,10 +110,20 @@ function ConversationPane({ pane, panes, layout, dispatch, connected, view, icon
     dispatch({ type: 'merge', pane: pane.id });
   }
 
-  return <section className="conversation-pane" id={`session-pane-${pane.id}`} aria-label="会话窗格" data-phone={view === 'phone' || undefined}
+  function collapse() {
+    focusAfter.current = { pane: pane.id, target: '.pane-collapsed-trigger' };
+    dispatch({ type: 'collapse', pane: pane.id, width: canvasWidth, minPaneWidth });
+  }
+
+  const collapseButton = collapseEdge && <Button kind="icon" size="small" className="pane-collapse" data-edge={collapseEdge}
+    aria-label="收起窗格" title="收起窗格" icon={<PaneFoldIcon side={collapseEdge} collapsed={false} />} onClick={collapse} />;
+
+  return <section className="conversation-pane" id={collapsed ? undefined : `session-pane-${pane.id}`} aria-label="会话窗格"
+    hidden={collapsed} data-phone={view === 'phone' || undefined}
     data-selected={selected} data-session={activeSession?.id ?? ''}
     onFocusCapture={select} onPointerDownCapture={event => { if (event.button === 0) select(); }}>
     <div className="pane-tabbar">
+      {collapseEdge === 'left' && collapseButton}
       {view === 'single' && panes.length > 1 && <PaneMenu switcher button={<Icon name="grid" />}>
         {panes.map((item, index) => <button key={item.id} type="button" className="shell-button"
           aria-current={item.id === pane.id ? 'true' : undefined} onClick={event => {
@@ -158,17 +184,23 @@ function ConversationPane({ pane, panes, layout, dispatch, connected, view, icon
       {canMerge && view !== 'phone' && <button type="button" className="shell-button shell-icon-button pane-close" aria-label="关闭窗格" title="关闭窗格" onClick={merge}>
         <Icon name="close" />
       </button>}
+      {collapseEdge === 'right' && collapseButton}
     </div>
     <div id={content} className="pane-content" role={active ? 'tabpanel' : undefined}
       aria-labelledby={active ? tabId(pane.tabs.indexOf(active)) : undefined}>
-      {(!active || isSessionTab(active)) && renderContent(pane, activeSession)}
+      {!collapsed && (!active || isSessionTab(active)) && renderContent(pane, activeSession)}
       {/* By id: an iframe loads anew when the tabs' order moves it in the page. */}
-      {pane.tabs.filter(isWebTab).sort((a, b) => a.id < b.id ? -1 : 1).map(row => <WebTabView key={row.id} tab={row} active={row.id === pane.active} dispatch={dispatch} />)}
+      {pane.tabs.filter(isWebTab).sort((a, b) => a.id < b.id ? -1 : 1).map(row => (
+        <WebTabView key={row.id} tab={row} active={!collapsed && row.id === pane.active} dispatch={dispatch} />
+      ))}
     </div>
   </section>;
 }
 
-function PaneDivider({ node, length, origin, dispatch }: { node: Split; length: number; origin: number; dispatch: Dispatch<PaneAction> }) {
+function PaneDivider({ item, dispatch, canvasWidth, minPaneWidth }: {
+  item: DividerPlacement; dispatch: Dispatch<PaneAction>; canvasWidth: number; minPaneWidth: number;
+}) {
+  const { node } = item;
   const drag = useRef<{ pointer: number; offset: number }>(undefined);
   const marked = useRef<HTMLElement | null>(null);
   const unmark = () => {
@@ -177,10 +209,10 @@ function PaneDivider({ node, length, origin, dispatch }: { node: Split; length: 
   };
   useEffect(() => unmark, []);
   const columns = node.axis === 'columns';
-  const resize = (ratio: number) => dispatch({ type: 'resize', split: node.id, ratio });
-  return <div className="pane-divider" data-axis={node.axis} role="separator" aria-label="调整窗格大小"
+  const resize = (ratio: number) => dispatch({ type: 'resize', split: node.id, ratio, width: canvasWidth, minPaneWidth });
+  return <div className="pane-divider" data-axis={node.axis} data-hit={item.hitSide} role="separator" aria-label="调整窗格大小"
     aria-orientation={columns ? 'vertical' : 'horizontal'} aria-valuemin={20} aria-valuemax={80}
-    aria-valuenow={Math.round(node.ratio)} tabIndex={0}
+    aria-valuenow={Math.round(item.share)} tabIndex={0}
     onPointerDown={event => {
       if (event.button !== 0 || drag.current) return;
       const rect = event.currentTarget.getBoundingClientRect();
@@ -197,7 +229,8 @@ function PaneDivider({ node, length, origin, dispatch }: { node: Split; length: 
       if (active?.pointer !== event.pointerId) return;
       const frame = event.currentTarget.closest('.pane-canvas')!.getBoundingClientRect();
       const point = columns ? event.clientX - frame.left : event.clientY - frame.top;
-      resize(100 * (point - origin - active.offset) / length);
+      const share = item.flex > 0 ? 100 * (point - item.origin - active.offset - item.fixedFirst) / item.flex : item.share;
+      resize(share);
     }} onLostPointerCapture={() => {
       drag.current = undefined;
       unmark();
@@ -206,7 +239,15 @@ function PaneDivider({ node, length, origin, dispatch }: { node: Split; length: 
       const [less, more] = columns ? ['ArrowLeft', 'ArrowRight'] : ['ArrowUp', 'ArrowDown'];
       if (![less, more, 'Home', 'End'].includes(event.key)) return;
       event.preventDefault();
-      resize(event.key === 'Home' ? 20 : event.key === 'End' ? 80 : node.ratio + (event.key === less ? -5 : 5));
+      if (event.key === 'Home') {
+        resize(20);
+        return;
+      }
+      if (event.key === 'End') {
+        resize(80);
+        return;
+      }
+      resize(item.share + (event.key === less ? -5 : 5));
     }} />;
 }
 
@@ -233,6 +274,9 @@ export function SessionPanes(props: Props) {
   };
   const tabDrag = useTabDrag(move);
   const items = single ? panes.map(node => ({ node, rect: undefined })) : placePanes(layout.tree, width, height, minPaneWidth);
+  const collapsible = single ? new Set<number>() : collapsiblePanes(layout.tree);
+  const openCount = panes.filter(pane => !pane.collapsed).length;
+  const rightmost = rightmostPaneId(layout.tree);
 
   useLayoutEffect(() => {
     const el = viewport.current;
@@ -258,19 +302,31 @@ export function SessionPanes(props: Props) {
     if (target.top < visible.top || target.bottom > visible.top + el.clientHeight) el.scrollTop += target.top - visible.top;
   };
 
+  const revealElement = (element: HTMLElement) => {
+    const el = viewport.current;
+    if (!el || view !== 'split') return;
+    const target = element.getBoundingClientRect();
+    const visible = el.getBoundingClientRect();
+    if (target.left < visible.left) el.scrollLeft += target.left - visible.left;
+    else if (target.right > visible.left + el.clientWidth) el.scrollLeft += target.right - (visible.left + el.clientWidth);
+    if (target.top < visible.top) el.scrollTop += target.top - visible.top;
+    else if (target.bottom > visible.top + el.clientHeight) el.scrollTop += target.bottom - (visible.top + el.clientHeight);
+  };
+
   useLayoutEffect(() => {
     if (revealed.current.revision !== layout.reveal || revealed.current.view !== view) {
       revealed.current = { revision: layout.reveal, view };
       revealPane(layout.selected);
     }
     const pending = focusAfter.current;
-    if (pending?.pane === layout.selected) {
-      focusAfter.current = undefined;
-      const pane = viewport.current?.querySelector(`#session-pane-${pending.pane}`);
-      const selectors = pending.target.split(', ');
-      selectors.map(selector => pane?.querySelector<HTMLElement>(selector)).find(Boolean)?.focus({ preventScroll: true });
-    }
-  }, [layout.selected, layout.reveal, view]);
+    if (!pending || (view !== 'split' && pending.pane !== layout.selected)) return;
+    const pane = viewport.current?.querySelector(`#session-pane-${pending.pane}`);
+    const target = pane && pending.target.split(', ').map(selector => pane.querySelector<HTMLElement>(selector)).find(Boolean);
+    if (!target) return;
+    focusAfter.current = undefined;
+    target.focus({ preventScroll: true });
+    revealElement(target);
+  }, [layout.selected, layout.reveal, layout.tree, view]);
 
   return <div className="pane-workspace" data-single={single} data-split={panes.length > 1} data-tab-drag={tabDrag.drag ? true : undefined}>
     <div ref={viewport} className="pane-viewport" tabIndex={overflow ? 0 : undefined} role="region" aria-label="会话分屏区域">
@@ -278,8 +334,24 @@ export function SessionPanes(props: Props) {
       <div className="pane-canvas" style={single ? undefined : { width: overflow ? width : '100%', height: height > size.height ? height : '100%' }}>
         {items.map(item => <div key={item.node.id} className="pane-placement" style={item.rect}
           hidden={view !== 'split' && item.node.id !== layout.selected}>
-          {'length' in item ? <PaneDivider node={item.node} length={item.length} origin={item.origin} dispatch={dispatch} />
-            : <ConversationPane {...props} pane={item.node} panes={panes} focusAfter={focusAfter} move={move} tabDrag={tabDrag} />}
+          {'resizable' in item ? (
+            item.resizable ? <PaneDivider item={item} dispatch={dispatch} canvasWidth={width} minPaneWidth={minPaneWidth} />
+              : <div className="pane-divider" data-axis={item.node.axis} data-static="true" aria-hidden="true" />
+          ) : (() => {
+            const collapsed = !single && Boolean(item.node.collapsed);
+            const edge = item.node.id === rightmost ? 'right' : 'left';
+            return <>
+              {collapsed && <CollapsedPane pane={item.node} index={panes.findIndex(pane => pane.id === item.node.id)}
+                edge={edge} activity={props.activity} drop={tabDrag.drag?.over?.pane === item.node.id}
+                onExpand={() => {
+                  focusAfter.current = { pane: item.node.id, target: '.pane-collapse, [aria-selected="true"], .pane-tab-add' };
+                  dispatch({ type: 'expand', pane: item.node.id });
+                }} />}
+              <ConversationPane {...props} pane={item.node} panes={panes} focusAfter={focusAfter} move={move} tabDrag={tabDrag}
+                collapsed={collapsed} canvasWidth={width}
+                collapseEdge={!single && openCount > 1 && collapsible.has(item.node.id) ? edge : undefined} />
+            </>;
+          })()}
         </div>)}
       </div>
     </div>

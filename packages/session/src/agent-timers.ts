@@ -4,7 +4,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { object as record, type AgentTimer, type AgentTimerLast, type AgentTimerRow, type AgentTimers } from '@polyforge/contract';
 import { errorText, failure, PfError } from '@polyforge/kernel';
 import { writeFileAtomic } from '@polyforge/settings';
-import { liaisonAgent } from './agents.ts';
+import { liaisonAgent } from './liaison-agent.ts';
 import { validId } from './store.ts';
 import { latestDue, nextTimerAt, timerIntervals, validZone } from './timer-times.ts';
 
