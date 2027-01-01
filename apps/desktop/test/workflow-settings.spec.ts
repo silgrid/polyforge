@@ -201,6 +201,7 @@ test('a project\'s own note, model and step settings are kept apart from other p
   await agentModels(page).getByRole('checkbox', { name: /^Fast Model/ }).check();
   await agentModels(page).getByRole('checkbox', { name: /^Fast Model/ }).press('Enter');
   await expect.poll(() => puts.length).toBe(2);
+  await expect(agentModels(page).getByRole('button', { name: '添加模型', exact: true })).toBeVisible();
   await step(page, 'build').getByLabel('audit', { exact: true }).fill('off');
   await step(page, 'build').getByLabel('audit', { exact: true }).press('Enter');
   await expect.poll(() => puts.length).toBe(3);
@@ -1050,4 +1051,90 @@ test('an unsaved project note warns on reload from the work items page, stays on
   await page.reload();
   await expect(workHeading()).toBeVisible();
   expect(asked).toEqual(['beforeunload']);
+});
+
+const rail = (page: Page) => page.getByRole('complementary', { name: '会话导航' });
+const openWorkItems = async (page: Page) => {
+  await rail(page).getByRole('button', { name: '工单入口', exact: true }).click();
+  await expect(page.locator('.shell-center-page').getByRole('heading', { level: 1, name: '工单', exact: true })).toBeVisible();
+};
+const beforeUnloadPrevented = (page: Page) => page.evaluate(() => {
+  const event = new Event('beforeunload', { cancelable: true });
+  window.dispatchEvent(event);
+  return event.defaultPrevented;
+});
+
+test('a project note save finishing after navigating away and back keeps the saved text and clears the reload warning', async ({ page }) => {
+  const puts = settingsPuts(page);
+  await openOwn(page, { settings: { workflows: { develop: { agent: { note: 'old' } } } } });
+  const release = await holdPuts(page);
+  await note(page).fill('original edit');
+  await saveNote(page).click();
+  await expect.poll(() => puts.length).toBe(1);
+  try {
+    await openWorkItems(page);
+    await showFlow(page);
+    await foldOf(page).click();
+    await expect(note(page)).toHaveValue('original edit');
+    const reloaded = page.waitForResponse(response =>
+      response.request().method() === 'GET' && new URL(response.url()).pathname === '/api/projects/default/polyforge/settings');
+    release();
+    await reloaded;
+  } finally {
+    release();
+  }
+  await expect(note(page)).toHaveValue('original edit');
+  await expect(saveNote(page)).toBeDisabled();
+  expect(await beforeUnloadPrevented(page)).toBe(false);
+  await openWorkItems(page);
+  expect(await beforeUnloadPrevented(page)).toBe(false);
+});
+
+test('a pending project drop resolving after navigating away and back preserves a newer note edit and its reload warning', async ({ page }) => {
+  const puts = settingsPuts(page);
+  await openOwn(page, { settings: { workflows: { develop: { agent: { note: 'old' } } } } });
+  const release = await holdPuts(page);
+  await own(page).getByRole('button', { name: '不再单独设置 polyforge', exact: true }).click();
+  await expect.poll(() => puts.length).toBe(1);
+  try {
+    await openWorkItems(page);
+    await showFlow(page);
+    await foldOf(page).click();
+    await note(page).fill('newer after navigation');
+    const reloaded = page.waitForResponse(response =>
+      response.request().method() === 'GET' && new URL(response.url()).pathname === '/api/projects/default/polyforge/settings');
+    release();
+    await reloaded;
+  } finally {
+    release();
+  }
+  await expect(note(page)).toHaveValue('newer after navigation');
+  await expect(saveNote(page)).toBeEnabled();
+  await openWorkItems(page);
+  expect(await beforeUnloadPrevented(page)).toBe(true);
+  await showFlow(page);
+  await expect(foldOf(page)).toContainText('补充说明未保存');
+  await foldOf(page).click();
+  await expect(note(page)).toHaveValue('newer after navigation');
+});
+
+test('a project note edited before leaving warns on conflict when another writer updates it, without overwriting until retried', async ({ page }) => {
+  const puts = settingsPuts(page);
+  await openOwn(page, { settings: { workflows: { develop: { agent: { note: 'old' } } } } });
+  await note(page).fill('original edit');
+  await openWorkItems(page);
+  expect((await seedProject(page, { workflows: { develop: { agent: { note: 'saved elsewhere' } } } }, 7)).ok()).toBe(true);
+  await showFlow(page);
+  await foldOf(page).click();
+  await expect(note(page)).toHaveValue('original edit');
+  await saveNote(page).click();
+  await expect(projectOf(page).getByRole('alert')).toHaveText('补充说明 保存失败：项目设置已被他人修改，已重新读取，请重试。');
+  expect(puts).toEqual([]);
+  await expect(note(page)).toHaveValue('original edit');
+  expect(await beforeUnloadPrevented(page)).toBe(true);
+  await saveNote(page).click();
+  await expect.poll(() => puts).toEqual([{ settings: { workflows: { develop: { agent: { note: 'original edit' } } } }, expected_rev: '7' }]);
+  await expect(projectOf(page).getByRole('alert')).toHaveCount(0);
+  await expect(saveNote(page)).toBeDisabled();
+  expect(await beforeUnloadPrevented(page)).toBe(false);
 });
