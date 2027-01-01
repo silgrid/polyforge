@@ -35,9 +35,9 @@ const MoreIcon = () => <Icon name="more" />;
 export const stepCell = (root: HTMLElement | null, step: string) =>
   root?.querySelector<HTMLElement>(`.run-conv-steps [data-step="${CSS.escape(step)}"]`);
 
-function runSkipped(settings: RunSnapshot['run']['settings'] | undefined): string[] {
-  const step = settings?.step as Record<string, { skip?: boolean }> | undefined;
-  return step ? Object.entries(step).flatMap(([id, config]) => config?.skip === true ? [id] : []) : [];
+function runSkipped(settings: RunSnapshot['run']['settings']): string[] {
+  const step = settings.step as Record<string, { skip?: boolean }> | undefined;
+  return step ? Object.entries(step).flatMap(([id, config]) => config.skip ? [id] : []) : [];
 }
 
 function Steps({ snapshot, wi, profile, project, labels, models, renderStep, phone, panel, step: shown, onStep }: StepParts & {
