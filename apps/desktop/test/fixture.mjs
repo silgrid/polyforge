@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { candidateHarnesses, handoverText, harnessLabel, newProjectName, repoDescriptionProblem, repoNameProblem, repoUrlProblem } from '@polyforge/contract';
 import { LiveReply } from '@polyforge/session';
+import { createAutomationsFixture } from './automations-host.mjs';
 import { createButler } from './butler-fixture.mjs';
 import { createCodex } from './codex-fixture.mjs';
 import { createSharesHost } from './shares-host.mjs';
@@ -404,7 +405,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
   let projectsHub;
   let settingsRead;
   let rows, streams, shellTerms, shellReattach, termSeq, calls, next, reject, eventFailures, offline, outageRejected, losePrompt, loseAnswer, startFails, lagEcho;
-  let skills, sharesHost;
+  let skills, sharesHost, automationsFixture;
   let agents, agentHistories, agentSerial, agentDrafts, agentTimers, hostHandover, duties;
   let butler, codex, job, jobMode, harnesses, harnessRegistry, clientState, spaces, deleteRefusals, background, detachable;
   let debugOptions;
@@ -519,6 +520,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
       const row = draftSession(`skill/${id}`);
       if (row) row.archived = true;
     });
+    automationsFixture = createAutomationsFixture(options.automations);
     hostHandover = { auto: true, messages: 1800, megabytes: 300, ...options.hostHandover };
     agentDrafts = structuredClone(options.agentDrafts ?? []).map(row => ({ name: '', note: '', prompt: '', ...row }));
     agentTimers = structuredClone(options.agentTimers ?? {});
@@ -1502,6 +1504,12 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
         sharesHost.setState(input);
         return json(response, { ok: true });
       }
+      if (pathname === '/__fixture/automation-run' && method === 'POST') {
+        if (!automationsFixture.updateRun(input?.id, input?.runId, input ?? {})) {
+          return json(response, { error: 'Fixture automation run not found' }, 404);
+        }
+        return json(response, { ok: true });
+      }
       if (pathname === '/__fixture/release' && method === 'POST') {
         const row = rows.get(input?.id);
         if (!row?.running) return json(response, { error: 'Fixture turn is idle' }, 409);
@@ -1790,6 +1798,8 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
         }
         const skillsAnswer = skills.route(method, pathname, input);
         if (skillsAnswer) return json(response, ...skillsAnswer);
+        const automationsAnswer = automationsFixture.route(method, pathname, searchParams, input);
+        if (automationsAnswer) return json(response, ...automationsAnswer);
         const sharesAnswer = sharesHost.route(method, pathname, searchParams, input);
         if (sharesAnswer) return json(response, ...sharesAnswer);
         const settingsRoute = /^\/api\/projects\/([^/]+)\/([^/]+)\/settings$/.exec(pathname);

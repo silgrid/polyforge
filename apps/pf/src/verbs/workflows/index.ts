@@ -1,6 +1,6 @@
 import { basename, join, resolve } from 'node:path';
 import { statSync } from 'node:fs';
-import { LANE_FORMAT, LANE_TRIAL_PATHS, LANE_TRIAL_UNCHECKED, TICKET_LANE_FIELDS } from '@polyforge/contract';
+import { LANE_FORMAT, laneTrialWords, TICKET_LANE_FIELDS } from '@polyforge/contract';
 import { errorText } from '@polyforge/kernel';
 import type { CliContext, Verb } from '../../kernel/index.ts';
 import { authoringErrors, inspectLanes, readLaneDirectory, workflow } from '@polyforge/workflow/host';
@@ -67,6 +67,7 @@ async function readLane(cli: CliContext, verb: string, args: string[]) {
 
 async function trial(cli: CliContext, args: string[]) {
   const result = await runTrial(await readLane(cli, 'workflow trial', args));
+  const words = laneTrialWords(result);
   if (cli.json) cli.stdout.write(JSON.stringify(result) + '\n');
   else if (!result.missing) {
     const print = (line: string) => cli.stdout.write(line + '\n');
@@ -74,12 +75,12 @@ async function trial(cli: CliContext, args: string[]) {
     const indent = ' '.repeat(8);
     for (const { path, status, steps, end, at, reason, engine, extra } of result.paths) {
       const shown = { pass: [...steps, ...end && end !== 'done' ? [end] : []].join(' → '), fail: at ? `停在 ${at}` : '', na: `（${reason}）` }[status];
-      print(`${wide({ pass: '通过', fail: '没通过', na: '不适用' }[status], 8)}${wide(LANE_TRIAL_PATHS[path], 14)}${shown}`.trimEnd());
-      for (const why of engine) print(`${indent}真工单的检查：${why}`);
+      print(`${wide({ pass: '通过', fail: '没通过', na: '不适用' }[status], 8)}${wide(words.paths[path], 14)}${shown}`.trimEnd());
+      for (const why of engine) print(`${indent}${words.engine}：${why}`);
       for (const why of extra) print(`${indent}试跑另查的：${why}`);
     }
     for (const why of result.problems) print(`试跑另查的：${why}`);
-    print(`没有查：${LANE_TRIAL_UNCHECKED}`);
+    print(`没有查：${words.unchecked}`);
   }
   if (result.missing) throw new Error('workflow trial: 还没有试跑数据：在工作流目录里写 trial.yaml');
   if (!result.ok) throw new Error('workflow trial: 试跑没通过，见上面');

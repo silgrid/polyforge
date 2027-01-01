@@ -1,9 +1,10 @@
 package api
 
 const (
-	ShareKindAgent    = "agent"
-	ShareKindSkill    = "skill"
-	ShareKindWorkflow = "workflow"
+	ShareKindAgent      = "agent"
+	ShareKindSkill      = "skill"
+	ShareKindWorkflow   = "workflow"
+	ShareKindAutomation = "automation"
 )
 
 const (

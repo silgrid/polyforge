@@ -11,7 +11,7 @@ import { pickScope, scopeButton, scopeChoices, scopeGroup, scopeMenu } from './s
 import { viteHarness } from './vite-harness.ts';
 
 type ListRow = { id: string; slug: string; project: string; goal: string; status: string; profile: string; bundle_name?: string;
-  currentStep?: string; readonly updatedAt?: string; displayStatus?: string; displayReason?: string; version?: string;
+  currentStep?: string; readonly updatedAt?: string; displayStatus?: string; displayReason?: string;
   childCount?: number; jira?: { key: string; url: string; error: string };
   brief?: { what: string; why: string; after: string }; review?: { verdict: string; text: string } };
 type ThreadComment = { id: string; author: string; body: string; createdAt: string; aiDrafted?: true; replyTo?: string };
@@ -78,8 +78,7 @@ test.beforeAll(async ({}, testInfo) => {
 test.afterAll(async () => { await vite?.close(); });
 
 const terminalDisplay = ['done', 'canceled', 'failed'];
-const displayOf = (row: ListRow) => row.displayStatus ?? (row.status === 'needs_owner'
-  ? row.version ? 'awaiting_release' : 'awaiting_analysis' : row.status);
+const displayOf = (row: ListRow) => row.displayStatus ?? (row.status === 'needs_owner' ? 'awaiting_analysis' : row.status);
 const inView = (view: string, row: ListRow) => {
   const status = displayOf(row);
   return view === 'all' || (view === 'active' ? !terminalDisplay.includes(status) : view.split(',').includes(status));
@@ -119,7 +118,7 @@ async function mock(page: Page, options: {
   prepGate?: Promise<void>;
   queuedReason?: string;
   parkedBlocker?: boolean;
-  version?: 'ok' | 'refused';
+  legacyRelease?: boolean;
   bodies?: Record<string, string>;
   comments?: Record<string, unknown[]>;
   thread?: Record<string, ThreadComment[]>;
@@ -142,8 +141,11 @@ async function mock(page: Page, options: {
       ...(options.review === null ? {} : { review: options.review ?? passed }),
       ...(options.noLane ? {} : { bundle_name: 'develop' }), source: options.prep === 'butler-claim' ? 'butler' : options.prep,
       ...(options.prep === 'ai' ? { approval: true } : {}) }] : []),
-    ...(options.version ? [{ id: 'wi_293', slug: 'polyforge#293', project: 'polyforge', profile: 'public', status: 'needs_owner', goal: '发版 v2',
-      updatedAt: at, version: 'v2', source: 'schedule:release-ticket' }] : []),
+    ...(options.legacyRelease ? [
+      { id: 'wi_293', slug: 'polyforge#293', project: 'polyforge', profile: 'public', status: 'draft', goal: '旧版本工单草稿', updatedAt: at },
+      { id: 'wi_294', slug: 'polyforge#294', project: 'polyforge', profile: 'public', status: 'needs_owner', goal: '旧版本工单等你确认', updatedAt: at },
+      { id: 'wi_295', slug: 'polyforge#295', project: 'polyforge', profile: 'public', status: 'done', goal: '旧版本工单已结束', updatedAt: at },
+    ] : []),
     ...(options.parkedBlocker ? [{ id: 'wi_292', slug: 'polyforge#292', project: 'polyforge', profile: 'public', status: 'ready', goal: '接着做发布说明',
       bundle_name: 'develop', updatedAt: at, blockerParked: ['polyforge#290'] }] : []),
     ...(options.displayStatuses ? [
@@ -153,7 +155,6 @@ async function mock(page: Page, options: {
       { id: 'wi_304', slug: 'polyforge#304', project: 'polyforge', profile: 'public', status: 'wrapping', displayStatus: 'running', goal: '收尾中仍运行的票', bundle_name: 'develop' },
       { id: 'wi_305', slug: 'polyforge#305', project: 'polyforge', profile: 'public', status: 'ready', displayStatus: 'awaiting_check', displayReason: checkReason, goal: '做完等核对的票' },
       { id: 'wi_306', slug: 'polyforge#306', project: 'polyforge', profile: 'public', status: 'needs_owner', displayStatus: 'awaiting_analysis', goal: '等你确认的票', bundle_name: 'develop' },
-      { id: 'wi_307', slug: 'polyforge#307', project: 'polyforge', profile: 'public', status: 'needs_owner', displayStatus: 'awaiting_release', goal: '等确认发布的票', version: 'v3' },
       { id: 'wi_308', slug: 'polyforge#308', project: 'polyforge', profile: 'public', status: 'ready', displayStatus: 'queued', goal: '排队中的票', bundle_name: 'develop' },
       { id: 'wi_309', slug: 'polyforge#309', project: 'polyforge', profile: 'public', status: 'ready', displayStatus: 'ready', goal: '就绪的票', bundle_name: 'develop' },
       { id: 'wi_310', slug: 'polyforge#310', project: 'polyforge', profile: 'public', status: 'parked', displayStatus: 'parked', goal: '出错搁置的票', bundle_name: 'develop' },
@@ -224,15 +225,12 @@ async function mock(page: Page, options: {
         if (row && refusal.left) row.status = refusal.left;
         return send({ ok: false, outcome: 'refused', error: refusal.error, ...(refusal.stage ? { stage: refusal.stage } : {}) }, refusal.status ?? 409);
       }
-      if (input.wi === 'wi_293' && options.version === 'refused') {
-        return send({ ok: false, outcome: 'refused', error: 'CORE-409: 发版门禁没有通过，什么都没有改', code: 'CORE-409' }, 409);
-      }
       if (input.action === 'close') {
         if (row) Object.assign(row, { status: 'done', displayStatus: 'done', displayReason: undefined });
         return send({ ok: true, action: 'close' });
       }
-      if (row) Object.assign(row, { status: 'ready' }, input.action === 'submit' ? { displayStatus: options.queuedReason ? 'queued' : 'running' } : {});
-      return send(input.action === 'confirm' ? { ok: true, action: 'confirm' } : { ok: true, action: 'submit',
+      if (row) Object.assign(row, { status: 'ready', displayStatus: options.queuedReason ? 'queued' : 'running' });
+      return send({ ok: true, action: 'submit',
         ...(options.queuedReason ? { state: 'queued', queuedReason: options.queuedReason } : { state: 'claimed' }) });
     }
     if (pathname === '/api/polyforge/work-items' && request.method() === 'POST') {
@@ -1365,21 +1363,6 @@ test('提交被接受后重读失败，按钮也不恢复', async ({ page }) => 
   await expect(waiting(page).locator('.desktop-button[data-kind="primary"]')).toBeDisabled();
 });
 
-test('「确认发版」被接受后，重读完成之前不能再点一次', async ({ page }) => {
-  const { preps } = await mock(page, { version: 'ok' });
-  await page.goto(url);
-  await list(page).getByRole('button', { name: /#293/ }).click();
-  const release = detail(page).getByRole('group', { name: '确认发版' });
-  await expect(release).toBeVisible();
-  const gate = await holdDetail(page, 'wi_293');
-  await release.getByRole('button', { name: '确认发版' }).click();
-  await expect(page.getByText('已确认发版：版本 v2 转为就绪')).toBeVisible();
-  await expect(release.getByRole('button')).toBeDisabled();
-  gate.resolve();
-  await expect(release).toHaveCount(0);
-  expect(preps).toHaveLength(1);
-});
-
 test('换到别的项目或工作空间，打开的详情就关掉', async ({ page }) => {
   await mock(page, { prep: 'human' });
   await openTicket(page);
@@ -1873,7 +1856,7 @@ async function pickStatuses(page: Page, labels: string[]) {
   await page.keyboard.press('Escape');
 }
 const statusNames = ['等你答复', '没有进展，等你答复', '启动智能体没起来', '等你核对', '等你确认', '出错搁置', '运行中', '启动智能体启动中', '收尾中', '已暂停', '没跑起来',
-  '排队中', '就绪', '等确认发布', '草稿', '已完成', '已取消', '失败'];
+  '排队中', '就绪', '草稿', '已完成', '已取消', '失败'];
 async function pickPreset(page: Page, name: '全部' | '进行中') {
   if (await statusButton(page).getAttribute('aria-expanded') !== 'true') await statusButton(page).click();
   const box = statusGroup(page).getByRole('checkbox', { name, exact: true });
@@ -1902,7 +1885,7 @@ test('状态下拉多选：默认全部状态，可组合，主机按所选状�
   await expect(button).toHaveText('进行中');
   await expect(list(page).getByRole('button')).toHaveText([/#286/, /#280/, /#284/]);
   await group.getByRole('checkbox', { name: '草稿', exact: true }).uncheck();
-  await expect(button).toHaveText('14 项');
+  await expect(button).toHaveText('13 项');
   await expect(list(page).getByRole('button')).toHaveText([/#286/, /#280/]);
   await pickStatuses(page, ['运行中']);
   await expect(button).toHaveText('运行中');
@@ -1928,7 +1911,7 @@ test('状态下拉多选：默认全部状态，可组合，主机按所选状�
   await expect(group.getByRole('checkbox', { name: '等你答复', exact: true })).toBeFocused();
   await page.keyboard.press('Space');
   await expect(group.getByRole('checkbox', { name: '等你答复', exact: true })).not.toBeChecked();
-  await expect(button).toHaveText('17 项');
+  await expect(button).toHaveText('16 项');
   await page.keyboard.press('Escape');
   await expect(button).toBeFocused();
   await button.click();
@@ -1937,9 +1920,9 @@ test('状态下拉多选：默认全部状态，可组合，主机按所选状�
   await expect(group).toHaveCount(0);
   const statuses = pageReads(requests).map(line => new URL(line.slice(4), 'http://x').searchParams.get('status'));
   const rest = ['awaiting_answer', 'stuck', 'butler_down', 'awaiting_check', 'awaiting_analysis', 'parked', 'running', 'butler_starting', 'wrapping', 'paused', 'start_failed', 'queued',
-    'ready', 'awaiting_release'];
+    'ready'];
   expect(statuses).toEqual(['all', 'active', ...[0, 1, 2, 3, 4, 5, 6].map(from => rest.slice(from).join(',')),
-    ...[8, 9, 10, 11, 12, 13].map(from => ['running', ...rest.slice(from)].join(',')), 'running', 'running,done', 'done', 'all',
+    ...[8, 9, 10, 11, 12].map(from => ['running', ...rest.slice(from)].join(',')), 'running', 'running,done', 'done', 'all',
     [...rest.slice(1), 'draft', 'done', 'canceled', 'failed'].join(',')]);
 });
 
@@ -1948,12 +1931,12 @@ test('工单行和详情显示主机给的显示状态，状态筛选项是新�
   await page.goto(url);
   const expected = new Map([
     ['301', 'awaiting_answer'], ['302', 'paused'], ['303', 'wrapping'],
-    ['305', 'awaiting_check'], ['306', 'awaiting_analysis'], ['307', 'awaiting_release'], ['308', 'queued'], ['309', 'ready'],
+    ['305', 'awaiting_check'], ['306', 'awaiting_analysis'], ['308', 'queued'], ['309', 'ready'],
     ['310', 'parked'], ['311', 'draft'], ['312', 'done'], ['313', 'canceled'], ['314', 'failed'],
   ]);
   const labels = new Map([
     ['awaiting_answer', '等你答复'], ['paused', '已暂停'], ['wrapping', '收尾中'],
-    ['awaiting_check', '等你核对'], ['awaiting_analysis', '等你确认'], ['awaiting_release', '等确认发布'], ['queued', '排队中'], ['ready', '就绪'],
+    ['awaiting_check', '等你核对'], ['awaiting_analysis', '等你确认'], ['queued', '排队中'], ['ready', '就绪'],
     ['parked', '出错搁置'], ['draft', '草稿'], ['done', '已完成'], ['canceled', '已取消'], ['failed', '失败'],
   ]);
   for (const [id, value] of expected) {
@@ -1964,9 +1947,6 @@ test('工单行和详情显示主机给的显示状态，状态筛选项是新�
   await list(page).getByRole('button', { name: /#301/ }).click();
   await expect(detail(page).locator('.work-status')).toHaveText('等你答复');
   await expect(detail(page).locator('.work-status')).toHaveAttribute('data-status', 'awaiting_answer');
-  await list(page).getByRole('button', { name: /#307/ }).click();
-  await expect(detail(page).locator('.work-status')).toHaveText('等确认发布');
-  await expect(detail(page).getByRole('group', { name: '确认发版' })).toContainText('版本 v3 在等维护者确认发版');
   for (const [value, label] of labels) {
     await pickStatuses(page, [label]);
     const status = new URL(pageReads(requests).at(-1)!.slice(4), 'http://x').searchParams.get('status');
@@ -3364,27 +3344,20 @@ test('建工单的「目标」换行时续写 Markdown 列表，空项再换行�
   await expect(goal).toHaveValue('## Acceptance\n- [ ] AC1 章节齐全\n');
 });
 
-test('版本票在等维护者确认发版：「确认发版」只发一次确认，主机按发版确认处理；拒绝时什么都没改', async ({ page }, testInfo) => {
-  const { preps } = await mock(page, { version: 'ok' });
+test('旧版本工单在草稿、等你确认与已结束状态都按普通工单打开，没有「等确认发布」和「确认发版」', async ({ page }) => {
+  await mock(page, { legacyRelease: true });
   await page.goto(url);
   await list(page).getByRole('button', { name: /#293/ }).click();
-  await expect(detail(page).locator('.work-status')).toHaveText('等确认发布');
-  const box = detail(page).getByRole('group', { name: '确认发版' });
-  await expect(box).toContainText('版本 v2 在等维护者确认发版');
-  await expect(detail(page).getByRole('group', { name: '等你确认' })).toHaveCount(0);
-  await page.screenshot({ path: testInfo.outputPath('client-work-release-confirm-1440x980.png') });
-  await box.getByRole('button', { name: '确认发版' }).click();
-  await expect(page.getByText('已确认发版：版本 v2 转为就绪')).toBeVisible();
-  expect(preps).toEqual([{ wi: 'wi_293', profile: 'public', workspace: home, action: 'confirm' }]);
-});
-
-test('版本票的确认被主机拒绝时，按钮下给出统一的拒绝说明', async ({ page }) => {
-  await mock(page, { version: 'refused' });
-  await page.goto(url);
-  await list(page).getByRole('button', { name: /#293/ }).click();
-  const box = detail(page).getByRole('group', { name: '确认发版' });
-  await box.getByRole('button', { name: '确认发版' }).click();
-  await expect(box.getByText('没有放行：工单可能已经变了，或者主机不允许这一步，原因见下。刷新后再看。')).toBeVisible();
+  await expect(detail(page).locator('.work-status')).toHaveText('草稿');
+  await expect(detail(page).getByRole('group', { name: '还没聊清楚' })).toBeVisible();
+  await expect(detail(page).getByRole('group', { name: '确认发版' })).toHaveCount(0);
+  await list(page).getByRole('button', { name: /#294/ }).click();
+  await expect(detail(page).locator('.work-status')).toHaveText('等你确认');
+  await expect(detail(page).getByRole('group', { name: '等你确认' })).toBeVisible();
+  await expect(detail(page).getByRole('group', { name: '确认发版' })).toHaveCount(0);
+  await list(page).getByRole('button', { name: /#295/ }).click();
+  await expect(detail(page).locator('.work-status')).toHaveText('已完成');
+  await expect(detail(page).getByRole('group', { name: '确认发版' })).toHaveCount(0);
 });
 
 test('工单详情显示票管家状态并能重启运行中的票管家', async ({ page }) => {

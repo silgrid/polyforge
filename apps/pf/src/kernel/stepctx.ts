@@ -51,14 +51,11 @@ export function taskRefusal(cmd: Command, args: readonly string[], env: Env): Pf
   return new PfError(ERROR_CODES.ErrDaemonForbidden, `pf ${args.join(' ')} refused inside a task agent: a task reads memories (\`pf recall\`, \`pf memory show\`) and watch snapshots (\`pf watch <wi> --once\`) only (PF_TASK_ID=${env.PF_TASK_ID ?? ''} is set — unset it if this is not a task)`);
 }
 
-export function butlerRefusal(cmd: Command, args: readonly string[], env: Env): PfError | null {
+export function butlerRefusal(cmd: Command, env: Env): PfError | null {
   if (!isButler(env)) return null;
   if (!trim(env.PF_BUTLER_TOKEN)) return new PfError(ERROR_CODES.ErrDaemonForbidden, '这个会话推进的工单或运行已经结束，它的 pf 用不了了：照记得的和运行目录里的文件回答，怎么结束的看那里 ledger.jsonl 的最后一行');
-  const action = args.find((a) => !a.startsWith('-')) ?? '';
-  const release = cmd.name === 'file' && action === 'release';
-  if (cmd.name !== 'aihub' && cmd.name !== 'feedback' && !release) return null;
-  const what = release ? 'file release' : cmd.name;
-  return new PfError(ERROR_CODES.ErrDaemonForbidden, `pf ${what} refused to the butler (${ActorEnv}=${ActorButler}): it is a person's to run — ask the owner`);
+  if (cmd.name !== 'aihub' && cmd.name !== 'feedback') return null;
+  return new PfError(ERROR_CODES.ErrDaemonForbidden, `pf ${cmd.name} refused to the butler (${ActorEnv}=${ActorButler}): it is a person's to run — ask the owner`);
 }
 
 export function profileFlagRefusal(profile: string): PfError {

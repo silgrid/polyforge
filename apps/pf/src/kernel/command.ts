@@ -108,7 +108,7 @@ const helpActions: readonly { what: string; helps: readonly string[] }[] = [
   { what: 'Write to another session or reply; chat with people', helps: ['msg --full'] },
   { what: 'Show the user a web page or a running service in the browser', helps: ['pages'] },
   { what: 'Draw a diagram or chart inline in a reply', helps: ['visual'] },
-  { what: 'File or edit a ticket, its dependencies or a release', helps: ['file --full'] },
+  { what: 'File or edit a ticket or its dependencies', helps: ['file --full'] },
   { what: 'Run a ticket in a workflow, or work it in this session', helps: ['submit --full'] },
   { what: 'Watch progress, see who is waiting, answer and continue', helps: ['watch --full', 'answer --full'] },
   { what: 'Run a workflow without a ticket; validate or try one', helps: ['workflow --full'] },

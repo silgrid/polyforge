@@ -576,9 +576,6 @@ func mergeAttrs(attrs, set map[string]any) {
 			delete(attrs, k)
 			continue
 		}
-		if k == knownRedKey {
-			v = keepKnownRedWaiver(attrs, v)
-		}
 		attrs[k] = v
 	}
 }
@@ -672,9 +669,6 @@ func (m *SessionManager) End(wiID string, req api.SessionEndRequest, callerIdent
 		return tx.Commit()
 	}
 	if err := updateAttrsTx(tx, wiID, func(attrs map[string]any) error {
-		if err := checkKnownRedWaiver(req.Attrs, attrs); err != nil {
-			return err
-		}
 		delete(attrs, api.CurrentStepKey)
 		if req.HeadSHA != "" {
 			attrs[parkedSealKey] = map[string]any{"head": req.HeadSHA, "machine": row.Machine.String}

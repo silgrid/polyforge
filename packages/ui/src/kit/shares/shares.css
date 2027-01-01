@@ -15,6 +15,7 @@
 .share-dialog-list { display: grid; gap: 6px; padding: 10px 12px; border-radius: var(--r8); background: var(--sub); font-size: calc(13px * var(--pf-ui-scale, 1)); line-height: 1.55; }
 .share-dialog-replace { color: var(--amber); font-size: calc(13px * var(--pf-ui-scale, 1)); }
 .share-dialog-muted { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.share-script-preview { margin: 0; padding: 10px 12px; border-radius: var(--r8); background: var(--sub); max-height: 45vh; overflow: auto; font-size: calc(12px * var(--pf-ui-scale, 1)); line-height: 1.5; }
 .share-news-side { margin-bottom: 10px; }
 
 .share-preview-stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; min-width: 0; }

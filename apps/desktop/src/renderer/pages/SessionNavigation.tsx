@@ -128,16 +128,28 @@ function PageLink({ icon, label, name, current, onOpen }: {
     <Icon name={icon} /><span className="shell-rail-label">{label}</span></button>;
 }
 
-export function SessionNavigation({ state, hostUpdate, updateMark }: { state: ReturnType<typeof useDesktop>; hostUpdate?: ReactNode; updateMark?: string }) {
+function AbilityLinks({ state }: { state: ReturnType<typeof useDesktop> }) {
+  return <>
+    <PageLink icon="book" label="技能" current={state.skillsOpen} onOpen={state.showSkills} />
+    <PageLink icon="agent" label={agentsLabel} current={state.agentsOpen} onOpen={state.showAgents} />
+    <PageLink icon="flow" label="工作流" current={state.workflowsOpen} onOpen={state.showWorkflows} />
+    <PageLink icon="bolt" label="自动化" current={state.automationsOpen} onOpen={() => state.showAutomations()} />
+  </>;
+}
+
+export function SessionNavigation({ state, hostUpdate, updateMark }: {
+  state: ReturnType<typeof useDesktop>; hostUpdate?: ReactNode; updateMark?: string;
+}) {
   const { restoring, layout, filter, setFilter, erasure, setShowArchived, phone, clientState, clientStore,
     generalExpanded, setGeneralExpanded, workspacesExpanded, setWorkspacesExpanded, showFilter, setShowFilter, listError,
     mobileNav, filterInput, connection, loadWorkspaces, onConversationPage, memoryOpen, workItemsOpen,
-    workflowsOpen, agentsOpen, skillsOpen, aihubOpen, railFolded, foldRail, railTitle, workspaceState, workspaceIndex, removedWorkspaceTitle, root,
+    aihubOpen, railFolded, foldRail, railTitle, workspaceState, workspaceIndex, removedWorkspaceTitle, root,
     sessionPlace, filteredCount, agedCount, term, railActivity, railPlace,
-    archivedGroups, archivedCount, archiveOpen, directoryRows, deletedRows, generalRows, agentRows, dutyRows, agentGroups, startedGroups, workspaceGroups, openGroup, agentsExpanded,
+    archivedGroups, archivedCount, archiveOpen, directoryRows, deletedRows, generalRows, agentRows, dutyRows,
+    agentGroups, startedGroups, workspaceGroups, openGroup, agentsExpanded,
     generalOpen, workspacesOpen, abilitiesOpen, deletedOpen, shownCount, workstationSettings, debugVersions, sessionTitle, all,
-    canCreate, openWorkspaceAdd, configureWorkspace, openSettings, showMemory, showWorkItems, showWorkflows,
-    showAgents, showSkills, showDashboard, showPreview, setPreviewOrigin, webTabs, openWebTab, toggleGroup, pulledRefresh, listPull,
+    canCreate, openWorkspaceAdd, configureWorkspace, openSettings, showMemory, showWorkItems,
+    showDashboard, showPreview, setPreviewOrigin, webTabs, openWebTab, toggleGroup, pulledRefresh, listPull,
     terminalButton, terminalOpen, toggleTerminal } = state;
   const feedback = useContext(FeedbackContext);
   const { askRefresh, refreshDialog } = useRefreshAsk();
@@ -207,11 +219,7 @@ export function SessionNavigation({ state, hostUpdate, updateMark }: { state: Re
     { icon: 'jobs', label: '工单', name: '工单入口', current: workItemsOpen, onOpen: showWorkItems },
     { icon: 'folder', label: '记忆', name: '记忆', current: memoryOpen, onOpen: showMemory },
   ] as const;
-  const abilityPages = <>
-    <PageLink icon="book" label="技能" current={skillsOpen} onOpen={showSkills} />
-    <PageLink icon="agent" label={agentsLabel} current={agentsOpen} onOpen={showAgents} />
-    <PageLink icon="flow" label="工作流" current={workflowsOpen} onOpen={showWorkflows} />
-  </>;
+  const abilityPages = <AbilityLinks state={state} />;
   const workspaceTools = <>
     <button className="shell-button shell-icon-button shell-filter-toggle" aria-label="筛选会话" aria-expanded={showFilter} disabled={!connection}
       onClick={() => { if (showFilter) setFilter(''); setShowFilter(!showFilter); }}><Icon name="search" /></button>

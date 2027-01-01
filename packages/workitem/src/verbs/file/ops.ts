@@ -2,8 +2,8 @@ import type { AihubClient, CreateWorkItemRequest } from '@polyforge/hub';
 import { api, ERROR_CODES, wistatus } from '@polyforge/contract/host';
 import { answerStrings } from '@polyforge/contract/host';
 import { asPfError, errorText, PfError, WrappedError } from '@polyforge/kernel';
-import { afterDependenciesOf, releasePlanOf } from '@polyforge/contract/host';
-import type { Op, WorkContext } from '../context.ts';
+import { afterDependenciesOf } from '@polyforge/contract/host';
+import type { Op } from '../context.ts';
 
 type RawJSON = Buffer;
 export function displayName(slug: string | undefined | null, id: string | undefined | null): string {
@@ -66,28 +66,11 @@ export async function openOnBundleRefusal(hub: AihubClient, req: CreateWorkItemR
   return new PfError(ae.code, msg, ae.extra);
 }
 
-interface CutoffInput {
-  afterCutoff?: boolean;
-  onRedirect?(to: { milestone: string | null; cutoff_at: string }): void;
-}
-
-export interface FileCreateInput extends CutoffInput {
+export interface FileCreateInput {
   req: CreateWorkItemRequest;
 }
 
-async function cutoffMilestone(ctx: WorkContext, project: string, milestone: string, attrs: Record<string, unknown> | null | undefined, afterCutoff: boolean): Promise<{ milestone: string | null; redirected: boolean; cutoff_at: string }> {
-  if (releasePlanOf(attrs ?? null).plan !== null) return { milestone, redirected: false, cutoff_at: '' };
-  return ctx.cutoff(ctx.hub, project, milestone, Date.now(), afterCutoff);
-}
-
-export const fileCreate: Op<FileCreateInput, RawJSON> = async (ctx, { req, afterCutoff, onRedirect }) => {
-  if (req.milestone && req.project) {
-    const d = await cutoffMilestone(ctx, req.project, req.milestone, req.attrs, afterCutoff ?? false);
-    if (d.redirected) {
-      onRedirect?.(d);
-      req = { ...req, milestone: d.milestone };
-    }
-  }
+export const fileCreate: Op<FileCreateInput, RawJSON> = async (ctx, { req }) => {
   let created: Buffer | null;
   try {
     created = await ctx.hub.createWorkItem(req);
@@ -125,24 +108,12 @@ export const fileShow: Op<FileShowInput, FileShowResult> = async (ctx, { ref, de
   return { wi, deps: deps ? raw(await ctx.hub.dependenciesRaw(ref)) : null };
 };
 
-export interface FileEditInput extends CutoffInput {
+export interface FileEditInput {
   ref: string;
   body: Record<string, unknown>;
 }
 
-export const fileEdit: Op<FileEditInput, RawJSON> = async (ctx, { ref, body, afterCutoff, onRedirect }) => {
-  if (typeof body.milestone === 'string' && body.milestone !== '' && !afterCutoff) {
-    const wi = await ctx.hub.getWorkItem(ref);
-    if (wi.milestone !== body.milestone) {
-      const d = await cutoffMilestone(ctx, wi.project, body.milestone, wi.attrs, false);
-      if (d.redirected) {
-        onRedirect?.(d);
-        body = { ...body, milestone: d.milestone };
-      }
-    }
-  }
-  return raw(await ctx.hub.patchWorkItem(ref, body));
-};
+export const fileEdit: Op<FileEditInput, RawJSON> = async (ctx, { ref, body }) => raw(await ctx.hub.patchWorkItem(ref, body));
 
 export const fileComment: Op<{ ref: string; req: api.ThreadCommentRequest }, RawJSON> = async (ctx, { ref, req }) => raw(await ctx.hub.commentWorkItem(ref, req));
 

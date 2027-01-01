@@ -153,6 +153,18 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     const doc = JSON.parse(String(await client.getProject(project)));
     return doc.repos ?? [];
   }
+  async function projectItems(project: string) {
+    type Page = { items?: { id: string; slug?: string; attrs?: Record<string, unknown> | null }[] | null; next_cursor?: string };
+    const items: NonNullable<Page['items']> = [];
+    let after = '';
+    do {
+      const raw = await client.listWorkItemsFilteredRaw({ project, after });
+      const page = JSON.parse(String(raw ?? '{}')) as Page;
+      items.push(...(page.items ?? []));
+      after = page.next_cursor ?? '';
+    } while (after);
+    return items;
+  }
   function missingClones(cwd: string, repositories: { name: string }[]) {
     return repositories.map(r => r.name).filter(name => !isRepoClone(repoCloneDir(cwd, name))).sort();
   }
@@ -249,7 +261,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     }, followups: client, wrapping: wi => progress.markWrapping(wi), workItem: wi => client.getWorkItem(wi),
     async project(project) {
       const repos = (await projectRepos(project)).map(({ name }) => ({ name, dir: join(workspace(project), '.repo', name), branch: 'main', target: 'main', base: '' }));
-      return { repos, items: (await client.listWorkItems({ project }) ?? []).map(item => ({ ...item, content: item.content ?? undefined, attrs: item.attrs ?? undefined })), branch: repos[0]?.target ?? 'main' };
+      return { repos, items: await projectItems(project), branch: repos[0]?.target ?? 'main' };
     },
     forge: pullRequests({ run: (repo, cmd, args, signal = controller.signal) => userRemote(repo, cmd, args, signal),
       record: async input => { bus.publish(`wi/${hub}/${guard.get(input.wi).lane.project}`, 'landings.changed', { wi: input.wi }); } }),

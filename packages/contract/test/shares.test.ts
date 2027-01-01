@@ -56,10 +56,11 @@ test('share content limit matches Go api constant', () => {
   assert.equal(back.hub, 'team');
 });
 
-test('isShareKind accepts only agent, skill and workflow', () => {
+test('isShareKind accepts only agent, skill, workflow and automation', () => {
   assert.equal(isShareKind('agent'), true);
   assert.equal(isShareKind('skill'), true);
   assert.equal(isShareKind('workflow'), true);
+  assert.equal(isShareKind('automation'), true);
   assert.equal(isShareKind('other'), false);
   assert.equal(isShareKind(null), false);
 });

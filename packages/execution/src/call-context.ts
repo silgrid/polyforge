@@ -27,7 +27,6 @@ export interface CallInit {
   notice?: (line: string) => void;
   link: StationLink;
   version: string;
-  work: Pick<WorkContext<AihubClient>, 'versionCheck' | 'cutoff'>;
 }
 
 export function indexUnreadable(cause: Error): PfError {
@@ -50,15 +49,11 @@ export function previewSource(ctx: OpContext | null) {
   };
 }
 
-const stationCarrier = {
+export const stationCarrier = {
   station(this: { engine: EngineTransport }, ...args: Parameters<WorkContext<AihubClient>['station']>) {
     return stationClient(this.engine)(...args);
   },
 } satisfies Pick<WorkContext<AihubClient>, 'station'>;
-
-export function contextWork(work: Pick<WorkContext<AihubClient>, 'versionCheck' | 'cutoff'>) {
-  return { ...stationCarrier, ...work };
-}
 
 export class CallContext<Init extends CallInit = CallInit> {
   readonly version: string;
@@ -256,13 +251,13 @@ export class CallContext<Init extends CallInit = CallInit> {
 
   hostContext(): OpContext {
     const route = this.#route();
-    return { ...stationCarrier, ...this.#init.work, hub: this.link.hub('', route), engine: this.link.engine('', route), profile: '', identity: this.identity(), env: this.env, cwd: this.cwd, now: this.now };
+    return { ...stationCarrier, hub: this.link.hub('', route), engine: this.link.engine('', route), profile: '', identity: this.identity(), env: this.env, cwd: this.cwd, now: this.now };
   }
 
   async opContext(): Promise<OpContext> {
     const hub = await this.aihub();
     const engine = await this.engine();
     const profile = this.step || this.task ? '' : this.#profile ?? '';
-    return { ...stationCarrier, ...this.#init.work, hub, engine, profile, identity: this.identity(), env: this.env, cwd: this.cwd, now: this.now };
+    return { ...stationCarrier, hub, engine, profile, identity: this.identity(), env: this.env, cwd: this.cwd, now: this.now };
   }
 }

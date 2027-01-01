@@ -17,8 +17,12 @@ import './system-notices.css';
 
 const endpoint = '/api/notices';
 
-type Opening = { findWorkItem: (place: { wi: string } & WorkItemPlace) => Promise<() => void>;
-  findSession: (id: string) => Session | undefined; onOpenSession: (row: Session, letter?: string) => void };
+type Opening = {
+  findWorkItem: (place: { wi: string } & WorkItemPlace) => Promise<() => void>;
+  findSession: (id: string) => Session | undefined;
+  onOpenSession: (row: Session, letter?: string) => void;
+  onOpenAutomation: (id: string) => void;
+};
 
 export function SystemNotices({ icon: Icon, blocked, ...opening }: Opening & { icon: ComponentType<{ name: 'bell' }>; blocked?: string }) {
   const [notices, setNotices] = useState<SystemNotice[]>();
@@ -59,7 +63,9 @@ export function SystemNotices({ icon: Icon, blocked, ...opening }: Opening & { i
   </div>;
 }
 
-function NoticesPopover({ id, popup, anchor, notices, note, onClose, onRead, findWorkItem, findSession, onOpenSession }: Opening & {
+function NoticesPopover({
+  id, popup, anchor, notices, note, onClose, onRead, findWorkItem, findSession, onOpenSession, onOpenAutomation,
+}: Opening & {
   id: string; popup: RefObject<HTMLDivElement | null>; anchor: RefObject<HTMLDivElement | null>;
   notices?: SystemNotice[]; note: ReactNode; onClose: () => void; onRead: (notice: SystemNotice) => void;
 }) {
@@ -80,6 +86,10 @@ function NoticesPopover({ id, popup, anchor, notices, note, onClose, onRead, fin
       if (!row) return setShown({ notice, why: '写信的会话已经不在了，打不开。' });
       onClose();
       return onOpenSession(row, place.letter);
+    }
+    if ('automation' in place) {
+      onClose();
+      return onOpenAutomation(place.automation);
     }
     setOpening(true);
     try {

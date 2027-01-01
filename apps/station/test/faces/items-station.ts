@@ -65,9 +65,7 @@ export function workItemsStation(root: string, cells: Record<string, FakeCell>, 
     });
   }
   s.hub('GET', '/api/v1/work-items/summary', req => queueAnswer(req, true));
-  s.hub('GET', '/api/v1/work-items', req => req.query.has('milestone') || req.query.has('attr')
-    ? answer(req, 'list', req.query.get('milestone') ?? req.query.get('attr') ?? '', ['list'])
-    : queueAnswer(req, false));
+  s.hub('GET', '/api/v1/work-items', req => queueAnswer(req, false));
   s.hub('POST', '/api/v1/work-items', req => {
     const body = req.json();
     stdins.push(body.content);

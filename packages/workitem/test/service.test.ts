@@ -73,8 +73,10 @@ test('a decoded slug is resolved once; no notes or write reach an out-of-scope p
   const refs: string[] = [];
   const read = work({ show: async (_, ref) => { refs.push(ref); return { ...row, project: 'other' }; } });
   await assert.rejects(async () => read(user, { kind: 'work-items', id: 'one#1', query: query('profile=home'), verify }, signal), { code: 'HTTP-403' });
-  await assert.rejects(async () => read(user, { kind: 'prep', body: { profile: 'home', wi: row.id, action: 'confirm' }, verify }, signal),
+  await assert.rejects(async () => read(user, { kind: 'prep', body: { profile: 'home', wi: row.id, action: 'submit' }, verify }, signal),
     e => e instanceof PfError && e.httpStatus === 403 && JSON.parse(e.extra!.text).outcome === 'refused');
+  await assert.rejects(async () => read(user, { kind: 'prep', body: { profile: 'home', wi: row.id, action: 'confirm' }, verify }, signal),
+    e => e instanceof PfError && e.httpStatus === 400 && JSON.parse(e.extra!.text).outcome === 'refused');
   assert.deepEqual(refs, ['one#1', row.id]);
 });
 

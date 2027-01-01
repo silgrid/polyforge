@@ -50,7 +50,7 @@
     },
     {
       "door": "transition_approve",
-      "what": "a maintainer approval: let an AI-filed work item start, confirm a release",
+      "what": "a maintainer approval: let an AI-filed work item start",
       "expect": {"admin": "allow", "maintainer": "allow", "reporter": "deny", "writer": "deny", "viewer": "deny", "nonmember": "hidden", "ex_reporter": "deny"}
     },
     {
