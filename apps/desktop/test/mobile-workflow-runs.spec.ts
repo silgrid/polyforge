@@ -26,7 +26,7 @@ test('手机上写明要有票才能跑，去票队列再返回还是这个工�
   const detail = await openWorkflow(page, 'ship');
   const title = detail.getByRole('heading', { name: 'ship' });
   const reason = detail.getByText('要有工单才能跑');
-  const queue = detail.getByRole('button', { name: '去票队列' });
+  const queue = detail.getByRole('button', { name: '去工单队列' });
   await expect(reason).toBeVisible();
   await expect(queue).toBeVisible();
   await expect(detail.getByRole('button', { name: '开一次' })).toHaveCount(0);
@@ -44,7 +44,7 @@ test('手机上写明要有票才能跑，去票队列再返回还是这个工�
     }
   }
   await queue.tap();
-  await expect(panelTitle(page, '票队列')).toBeVisible();
+  await expect(panelTitle(page, '工单队列')).toBeVisible();
   await back(page);
   await expect(pane(page)).toBeHidden();
   await expect(title).toBeVisible();
@@ -56,7 +56,7 @@ test('看卡片、步骤、子 agent，说话、停住、接着跑、打开会�
   await fits(page);
   await shot(page, 'phone-cards');
   await cardOf(page, 'note · run_7').tap();
-  await expect(stepCell(page, 'write')).toContainText('等 1 个子 agent');
+  await expect(stepCell(page, 'write')).toContainText('等 1 个子代理');
   await fits(page);
   await shot(page, 'phone-run');
   await stepCell(page, 'write').tap();
@@ -72,8 +72,8 @@ test('看卡片、步骤、子 agent，说话、停住、接着跑、打开会�
   await expect(conversation(page)).toBeVisible();
   for (const name of ['打开会话', '暂停']) await expectFinger(conversation(page).getByRole('button', { name }), button);
   await conversation(page).getByRole('button', { name: '暂停' }).tap();
-  await expect(composer(page)).toHaveAttribute('placeholder', '说一句就接着跑…');
-  await conversation(page).getByRole('button', { name: '接着跑' }).tap();
+  await expect(composer(page)).toHaveAttribute('placeholder', '发送消息即可继续…');
+  await conversation(page).getByRole('button', { name: '继续' }).tap();
   await expect(conversation(page).getByRole('button', { name: '暂停' })).toBeVisible();
   await conversation(page).getByRole('button', { name: '暂停' }).tap();
   await composer(page).fill('按时间排就行');
@@ -146,7 +146,7 @@ test('从「工作流」页开一次，右侧打开它 @phone-390-only', async (
 test('两个侧边栏都打得开 @phone-390-only', async ({ page }) => {
   await fakeAndroidApp(page);
   await openPane(page, withRuns(world(ticket)));
-  await expect(panelTitle(page, '在跑的工作流')).toBeVisible();
+  await expect(panelTitle(page, '运行中的工作流')).toBeVisible();
   await toQueue(page);
   await fits(page);
   await tool(page, '工单队列').tap();

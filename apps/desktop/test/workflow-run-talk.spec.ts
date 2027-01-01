@@ -102,7 +102,7 @@ for (const { kind, wi, session, card, who, start, ask: question } of kinds) {
     await start(page);
     await openCard(page, card);
     await change(page, { wi, decide: { why: '停住', held: true } });
-    await expect(composer(page)).toHaveAttribute('placeholder', '说一句就接着跑…');
+    await expect(composer(page)).toHaveAttribute('placeholder', '发送消息即可继续…');
     await conversation(page).locator('input[type=file]').setInputFiles(png);
     await expect(conversation(page).getByRole('alert').filter({ hasText: '答复只能写字' })).toBeVisible();
     await expect(conversation(page).getByRole('list', { name: '待发送附件' })).toHaveCount(0);
@@ -258,7 +258,7 @@ test('排着队的插话，轮到时被停住了：也放回输入框，不当�
   await post(page, 'release', { id: session });
   await expect(composer(page)).toHaveValue('顺便写上下周的');
   expect(await said(page)).toEqual([]);
-  await expect(conversation(page).getByRole('button', { name: '接着跑' })).toBeVisible();
+  await expect(conversation(page).getByRole('button', { name: '继续' })).toBeVisible();
 });
 
 test('点的时候问题刚换掉：不发，按钮换成新问题的', async ({ page }) => {

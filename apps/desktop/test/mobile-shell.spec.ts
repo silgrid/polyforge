@@ -652,7 +652,7 @@ test('back closes the overlays top first: dialog, menu, drawer, panel, then hist
   await expect(rail(page)).toBeHidden();
 
   await tool(page, '运行中的工作流').click();
-  const jobs = page.getByRole('complementary', { name: '在跑的工作流', exact: true });
+  const jobs = page.getByRole('complementary', { name: '运行中的工作流', exact: true });
   await expect(jobs).toBeVisible();
   expect(await pressBack(page)).toBe(true);
   await expect(jobs).toBeHidden();

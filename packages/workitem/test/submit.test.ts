@@ -79,7 +79,7 @@ const refusals: [name: string, over: Record<string, unknown>, want: RegExp, page
   ['no acceptance', { content: analysis }, /has no acceptance section/, '工单里没有验收，先在会话里补上'],
   ['no analysis', { content: acceptance }, /has no analysis section[^]*pf file review alpha#1/, '工单里没有「分析」，先在会话里补上，再审查一次方案'],
   ['an AI-started ticket without the approval', { source: 'ai' }, /started by an AI \(source ai\)[^]*--approve/,
-    '这张工单是 AI 建的，要维护者同意；刷新后点「确认并开跑」'],
+    '这张工单是 AI 建的，要维护者同意；刷新后点「确认并执行」'],
   ['a finished ticket', { status: 'done' }, /is terminal \(done\)/, '这张工单已经结束，不能再开跑；要接着做就新建一张工单'],
 ];
 for (const [name, over, want, page] of refusals) {

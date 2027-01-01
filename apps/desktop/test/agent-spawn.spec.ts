@@ -16,7 +16,7 @@ const startedTag = (page: Page, id = parent) => rail(page).locator(`[data-rail-s
 const background = async (page: Page, id: string, task: object) =>
   expect((await page.request.post('/__fixture/background', { data: { id, task: { status: 'running', ...task } } })).ok()).toBe(true);
 const asked = (page: Page) => page.getByRole('dialog', { name: '归档会话？' }).locator('p');
-const along = '归档「修登录超时」，它派出去的 2 个子 agent 也会归档，在跑的会停下。';
+const along = '归档「修登录超时」，它派发的 2 个子代理也会归档，运行中的会停止。';
 const from = (page: Page) => page.locator('.session-started-by');
 
 const box = (page: Page) => pane(page).getByRole('textbox', { name: '消息', exact: true });
@@ -821,7 +821,7 @@ test('archiving asks when a started session runs, says that all go along, and on
   expect((await page.request.post('/__fixture/background', { data: { id: parent, task: { taskId: 'job', kind: 'bash', label: 'npm test', status: 'running' } } })).ok()).toBe(true);
   await expect(row(page, '修登录超时 Claude Code').locator('[data-activity="background"]')).toBeVisible();
   await menu(page, '修登录超时', '归档');
-  await expect(confirm.locator('p')).toHaveText(['归档「修登录超时」会停掉：1 个后台任务。', '它派出去的 2 个子 agent 也会归档，在跑的会停下。']);
+  await expect(confirm.locator('p')).toHaveText(['归档「修登录超时」会停掉：1 个后台任务。', '它派发的 2 个子代理也会归档，运行中的会停止。']);
   await confirm.getByRole('button', { name: '归档', exact: true }).click();
   await expect(confirm).toHaveCount(0);
   await expect(items(page)).toHaveText(['价格表支持多币种']);

@@ -50,7 +50,7 @@ test('手机上设置读不了的项目：两个页签都写原因和到电脑�
   for (const name of ['运行卡片', '队列卡片']) {
     if (name === '队列卡片') await toQueue(page);
     const line = pane(page).getByRole('region', { name }).getByRole('status').filter({ hasText: 'polyforge：项目设置里有不认识的项 butler.project、' });
-    await expect(line).toContainText('修好之前它的工单不会开跑。请在电脑上打开项目设置清掉。文件：/var/lib/polyforge/station/config/projects/default/polyforge.json');
+    await expect(line).toContainText('修复前此项目的工单不会执行。请在电脑上打开项目设置清除。文件：/var/lib/polyforge/station/config/projects/default/polyforge.json');
     await expect(line.getByRole('button')).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
     if (process.env.RUN_PANE_SHOTS && page.viewportSize()!.width === 360) await page.screenshot({ path: `${process.env.RUN_PANE_SHOTS}/unread-${name === '运行卡片' ? 'run' : 'queue'}-360.png` });
@@ -169,7 +169,7 @@ test('点卡片进整页对话，步骤条在顶部；「‹」回到卡片页�
   const back = conversation(page).getByRole('button', { name: '返回卡片列表' });
   await expect(back).toBeFocused();
   await expect(pane(page).getByRole('region', { name: '运行卡片' })).toBeHidden();
-  await expect(panelTitle(page, '在跑的工作流')).toBeHidden();
+  await expect(panelTitle(page, '运行中的工作流')).toBeHidden();
   const [panel, page0, cell] = await Promise.all([pane(page).boundingBox(), conversation(page).boundingBox(), stepCell(page, '构建').boundingBox()]);
   expect(Math.abs(page0!.y - panel!.y)).toBeLessThanOrEqual(1);
   expect(page0!.height).toBeGreaterThanOrEqual(panel!.height - 1);
@@ -262,16 +262,16 @@ test('正在看的票结束了：回到卡片页，写它已结束 @phone-390-on
   cards = cards.slice(1);
   await broadcast(page);
   await expect(conversation(page)).toHaveCount(0);
-  await expect(pane(page).getByRole('status').filter({ hasText: 'polyforge#500 已结束，可在工单页看记录' })).toBeVisible();
+  await expect(pane(page).getByRole('status').filter({ hasText: 'polyforge#500 已结束，可在工单页查看记录' })).toBeVisible();
   await expect(cardOf(page, 'sandbox#600')).toBeVisible();
   await shot(page, 'phone-5-ended');
   await cardOf(page, 'sandbox#600').tap();
   await conversation(page).getByRole('button', { name: '返回卡片列表' }).tap();
-  await expect(pane(page).getByText('已结束，可在工单页看记录')).toHaveCount(0);
+  await expect(pane(page).getByText('已结束，可在工单页查看记录')).toHaveCount(0);
   await cardOf(page, 'sandbox#600').tap();
   cards = [{ ...cards[0]!, status: 'draft', group: 'queue' }];
   await broadcast(page);
-  const moved = pane(page).getByRole('status').filter({ hasText: 'sandbox#600 不在跑了，在「票队列」里' });
+  const moved = pane(page).getByRole('status').filter({ hasText: 'sandbox#600 已不在运行，请在「工单队列」查看' });
   await expect(moved).toBeVisible();
   await toQueue(page);
   await toRunning(page);
@@ -283,10 +283,10 @@ test('正在看的票结束了：回到卡片页，写它已结束 @phone-390-on
   cards = [draft!];
   await broadcast(page);
   await expect(moved).toBeVisible();
-  await pane(page).getByRole('button', { name: /^关闭(在跑的工作流|票队列)$/ }).tap();
+  await pane(page).getByRole('button', { name: /^关闭(运行中的工作流|工单队列)$/ }).tap();
   await expect(pane(page)).toBeHidden();
   await tool(page).tap();
-  await expect(pane(page).getByText('现在没有在跑的')).toBeVisible();
+  await expect(pane(page).getByText('暂无运行中的工作流')).toBeVisible();
   await expect(moved).toHaveCount(0);
 });
 
@@ -301,11 +301,11 @@ test('队列：开聊把话填进会话，确认只提交一次；按钮高 32�
   }
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
   await expect(queueCard(page, 'polyforge#611').locator('.desktop-button')).toHaveCount(0);
-  await expect(queueCard(page, 'polyforge#612').locator('.desktop-button')).toHaveText(['开跑']);
+  await expect(queueCard(page, 'polyforge#612').locator('.desktop-button')).toHaveText(['执行']);
   if (width === 360) await shot(page, 'phone-1-states');
   await page.route('**/api/polyforge/prep', route => route.fulfill({ status: 409,
     json: { ok: false, outcome: 'refused', stage: 'before_ready', error: 'polyforge#633 的验收缺 AC2 的命令' } }), { times: 1 });
-  const card = queueCard(page, 'polyforge#633'), confirm = card.getByRole('button', { name: '确认并开跑' });
+  const card = queueCard(page, 'polyforge#633'), confirm = card.getByRole('button', { name: '确认并执行' });
   const { title, number, tags, acts } = await headOf(card);
   expect(acts).toHaveLength(2);
   expect(acts[1]!.top).toBe(acts[0]!.top);
@@ -313,11 +313,11 @@ test('队列：开聊把话填进会话，确认只提交一次；按钮高 32�
   expect(acts[0]!.bottom).toBeLessThanOrEqual(title.top);
   for (const part of [number, ...tags]) expect(acts[0]!.left >= part.right || acts[0]!.top >= part.bottom).toBe(true);
   await confirm.tap();
-  await expect(card.getByRole('alert')).toHaveText('没有开跑：polyforge#633 的验收缺 AC2 的命令');
+  await expect(card.getByRole('alert')).toHaveText('未开始执行：polyforge#633 的验收缺 AC2 的命令');
   await card.evaluate(node => node.scrollIntoView({ block: 'center' }));
   if (width === 360) await shot(page, 'phone-3-refused');
   await confirm.tap();
-  await expect(card).toContainText('正在开跑');
+  await expect(card).toContainText('正在启动');
   expect(await writes(page)).toEqual([{ prep: { wi: 'wi_ask', profile: 'default', workspace: '/fixture/work', action: 'submit', approve: true } }]);
   const choice = page.getByRole('dialog', { name: '选择会话开聊' });
   await expect(queueCard(page, 'polyforge#654').locator('.desktop-button')).toHaveText(['核对通过，关工单']);
@@ -334,10 +334,10 @@ test('队列：开聊把话填进会话，确认只提交一次；按钮高 32�
 
 test('队列是空的 @phone-390-only', async ({ page }) => {
   await openPane(page, { ...queueWorld(), cards: [] });
-  const go = pane(page).getByRole('button', { name: '去「票队列」' });
+  const go = pane(page).getByRole('button', { name: '去「工单队列」' });
   await expectFinger(go, button);
   await go.tap();
-  await expect(pane(page).getByText('没有还没开跑的工单')).toBeVisible();
+  await expect(pane(page).getByText('暂无待执行的工单')).toBeVisible();
   await shot(page, 'phone-2-empty');
 });
 

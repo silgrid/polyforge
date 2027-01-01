@@ -93,7 +93,7 @@ export function butlerPages(services: StationServices, state: string, handbook: 
     'POST /api/butler/{profile}/{project}/restart': post(async (input, { profile, project }) => {
       const wi = typeof input.wi === 'string' ? input.wi : '';
       const ticket = services.cells().get(profile)?.projects.rowFor(project, wi);
-      if (!ticket) throw new HttpError(404, '它在这台主机上没有在跑。');
+      if (!ticket) throw new HttpError(404, '它在此主机上未运行。');
       await ticket.restart();
       return { row: view(ticket, services.mailbox.ownerInbox({ unread: true }), wi) };
     }),

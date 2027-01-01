@@ -33,7 +33,7 @@ const list = (page: Page) => page.getByRole('region', { name: '工单列表', ex
 const detail = (page: Page) => page.getByRole('region', { name: '工单详情', exact: true });
 const row = (page: Page, n: number) => list(page).getByRole('button', { name: new RegExp(`#${n}`) });
 const field = (page: Page, name: string) => detail(page).locator('.work-fields dt', { hasText: new RegExp(`^${name}$`) }).locator('+ dd');
-const starts = (page: Page) => detail(page).getByRole('button', { name: /开跑/ });
+const starts = (page: Page) => detail(page).getByRole('button', { name: /执行/ });
 
 async function shot(page: Page, name: string) {
   await page.screenshot({ path: test.info().outputPath(`${name}.png`), animations: 'disabled' });
@@ -57,10 +57,10 @@ async function walk(page: Page, size: string, phone: boolean) {
   await expect(cardOf(page, 'polyforge#712')).toHaveCount(0);
   await shot(page, `${size}-在跑的工作流-无会话票`);
   await toQueue(page);
-  const start = (n: number) => queueCard(page, `polyforge#${n}`).getByRole('button', { name: /^(确认并)?开跑/ });
+  const start = (n: number) => queueCard(page, `polyforge#${n}`).getByRole('button', { name: /^(确认并)?执行/ });
   await expect(queueCard(page, 'polyforge#711')).toContainText(reason);
   await expect(queueCard(page, 'polyforge#713')).toContainText(reason);
-  await expect(queueCard(page, 'polyforge#713')).not.toContainText('确认并开跑');
+  await expect(queueCard(page, 'polyforge#713')).not.toContainText('确认并执行');
   for (const [n, count] of [[711, 0], [713, 0], [714, 1]] as const) await expect(start(n)).toHaveCount(count);
   await shot(page, `${size}-在跑的工作流队列-就绪`);
 
@@ -70,7 +70,7 @@ async function walk(page: Page, size: string, phone: boolean) {
   await page.getByRole('button', { name: '工单入口', exact: true }).click();
   await expect(row(page, 711)).toContainText('会话直接做');
   await expect(row(page, 711).locator('.work-status')).toHaveText('就绪');
-  await expect(row(page, 712)).toContainText('会话在做');
+  await expect(row(page, 712)).toContainText('会话进行中');
   await expect(row(page, 712).locator('.work-status')).toHaveText('运行中');
   await expect(row(page, 714)).not.toContainText('会话直接做');
   await shot(page, `${size}-工单列表`);
@@ -84,25 +84,25 @@ async function walk(page: Page, size: string, phone: boolean) {
   await back();
   await row(page, 712).click();
   await expect(field(page, '工作流')).toHaveText('会话直接做');
-  await expect(field(page, '当前步骤')).toHaveText('会话在做');
+  await expect(field(page, '当前步骤')).toHaveText('会话进行中');
   await expect(starts(page)).toHaveCount(0);
   await expect(detail(page).getByRole('button', { name: '打开运行工单' })).toHaveCount(0);
-  await expect(detail(page).getByRole('button', { name: '在跑的工作流' })).toHaveCount(0);
+  await expect(detail(page).getByRole('button', { name: '运行中的工作流' })).toHaveCount(0);
   await expect(detail(page).locator('.work-run-note-meta')).toHaveText([/^会话记的 · /, /^步骤 build · 第 2 轮 · /]);
   await shot(page, `${size}-详情-会话在做`);
   await back();
   await row(page, 717).click();
-  await expect(field(page, '当前步骤')).toHaveText('会话在做');
+  await expect(field(page, '当前步骤')).toHaveText('会话进行中');
   await expect(detail(page).getByRole('button', { name: '打开运行工单' })).toHaveCount(0);
-  await expect(detail(page).getByRole('button', { name: '在跑的工作流' })).toHaveCount(0);
+  await expect(detail(page).getByRole('button', { name: '运行中的工作流' })).toHaveCount(0);
   await back();
   await row(page, 716).click();
   await expect(detail(page).getByRole('button', { name: '打开运行工单' })).toBeVisible();
-  await expect(detail(page).getByRole('button', { name: '在跑的工作流' })).toBeVisible();
+  await expect(detail(page).getByRole('button', { name: '运行中的工作流' })).toBeVisible();
   await back();
   await row(page, 713).click();
   await expect(detail(page).locator('.work-prep-decision')).toContainText(reason);
-  await expect(detail(page)).not.toContainText('确认并开跑');
+  await expect(detail(page)).not.toContainText('确认并执行');
   await expect(starts(page)).toHaveCount(0);
   await back();
   await row(page, 715).click();
@@ -111,7 +111,7 @@ async function walk(page: Page, size: string, phone: boolean) {
   await back();
   await row(page, 714).click();
   await expect(field(page, '工作流')).toHaveText('develop');
-  await expect(starts(page)).toHaveText('开跑');
+  await expect(starts(page)).toHaveText('执行');
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
 }
 

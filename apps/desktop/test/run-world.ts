@@ -3,10 +3,10 @@ import type { Locator, Page } from '@playwright/test';
 import { signIn } from './page-fixture.ts';
 
 type ToolName = '运行中的工作流' | '工单队列';
-type PanelName = '在跑的工作流' | '票队列';
-const panelOf: Record<ToolName, PanelName> = { '运行中的工作流': '在跑的工作流', '工单队列': '票队列' };
+type PanelName = '运行中的工作流' | '工单队列';
+const panelOf: Record<ToolName, PanelName> = { '运行中的工作流': '运行中的工作流', '工单队列': '工单队列' };
 export const tool = (page: Page, name: ToolName = '运行中的工作流') => page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name, exact: true });
-export const pane = (page: Page) => page.getByRole('complementary', { name: /^(在跑的工作流|票队列)$/ });
+export const pane = (page: Page) => page.getByRole('complementary', { name: /^(运行中的工作流|工单队列)$/ });
 export const panelTitle = (page: Page, name: PanelName) => pane(page).getByRole('heading', { level: 2, name: new RegExp(`^${name}`) });
 export const conversation = (page: Page) => pane(page).getByRole('region', { name: /启动智能体对话$/ });
 export const composer = (page: Page) => conversation(page).getByLabel('消息', { exact: true });

@@ -821,7 +821,7 @@ test.describe('on a phone', () => {
       const { polyforgeAndroid } = window as unknown as { polyforgeAndroid: { onmessage(event: { data: string }): void } };
       polyforgeAndroid.onmessage({ data: JSON.stringify({ t: 'back', id: 'back-1' }) });
     });
-    const panel = page.getByRole('complementary', { name: '在跑的工作流', exact: true });
+    const panel = page.getByRole('complementary', { name: '运行中的工作流', exact: true });
     await page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '运行中的工作流', exact: true }).click();
     await expect(panel).toBeVisible();
     await back();

@@ -427,7 +427,7 @@ test('a work item detail says why a submitted ticket has not started, and nothin
 });
 
 test('a ready ticket says what keeps it from starting, on its card, in the list and in its detail alike', async t => {
-  const project = 'polyforge', none = '没有工作流，不能开跑：要先在会话里审查一次';
+  const project = 'polyforge', none = '没有工作流，无法执行：需先在会话中审查一次';
   let facts: LocalCardFacts = emptyLocalCardFacts();
   const f = await fixture(t, { facts: () => facts });
   const item = (n: number, extra: Record<string, unknown> = {}) => ({ ...row, id: `wi_l${n}`, slug: `${project}#${n}`, status: 'ready', bundle_name: 'quick-fix', created_at: rowCreated, ...extra });
@@ -507,7 +507,7 @@ test('a finished ticket that waits on its owner reads 「等你核对」 on its 
     const filtered = async (status: string) => (await f.raw(`${prefix}/work-items?project=polyforge&status=${status}`)).body.items.map(({ id }: { id: string }) => id);
     return { shown, checks: await filtered('awaiting_check'), ready: await filtered('ready') };
   };
-  const none = '没有工作流，不能开跑：要先在会话里审查一次', check = ['awaiting_check', 'queue', '已经做完，等你核对；核对通过后关工单', undefined];
+  const none = '没有工作流，无法执行：需先在会话中审查一次', check = ['awaiting_check', 'queue', '已经做完，等你核对；核对通过后关工单', undefined];
   assert.deepEqual(await show([item(1, { waiting_on: 'owner' }), item(2, { waiting_on: 'dependency:polyforge#1' }), item(3, { waiting_on: 'owner', bundle_name: 'develop' }),
     item(4, { waiting_on: 'owner', status: 'needs_owner' })]), {
     shown: { wi_c1: check, wi_c2: ['ready', 'queue', none, true], wi_c3: ['ready', 'queue', undefined, undefined], wi_c4: ['awaiting_analysis', 'queue', undefined, true] },
@@ -542,7 +542,7 @@ test('the queue cards of a project nothing runs in carry their facts in the host
   const card = (n: number, day: number, over: Record<string, unknown>) => ({ key: `wi:fixture-cell:wi_q${n}`, wi: `wi_q${n}`, profile: 'fixture-cell', workspace: f.a,
     project: 'web', slug: `web#${n}`, goal: `目标 ${n}`, group: 'queue', priority: 'normal', createdAt: `2026-11-0${day}T00:00:00Z`, ...over });
   assert.deepEqual(reply.cards, [
-    card(15, 5, { status: 'ready', reason: '没有工作流，不能开跑：要先在会话里审查一次', noWorkflow: true }), card(14, 4, { status: 'ready', reason: '等 web#15、web#9 完成', waitingFor: ['web#15', 'web#9'] }),
+    card(15, 5, { status: 'ready', reason: '没有工作流，无法执行：需先在会话中审查一次', noWorkflow: true }), card(14, 4, { status: 'ready', reason: '等 web#15、web#9 完成', waitingFor: ['web#15', 'web#9'] }),
     card(12, 2, { status: 'awaiting_analysis', noWorkflow: true }),
     card(11, 1, { status: 'awaiting_analysis', brief: { what: '关掉遥测', why: '用户要求', after: '不再上报' }, verdict: 'revise', approval: true }),
     card(13, 3, { status: 'draft', priority: 'high', butlerMade: true }), card(10, 1, { status: 'draft' })]);
@@ -1607,7 +1607,7 @@ test('submit confirms and submits in one call: the ticket ready, an approval on 
     claim: { json: { accepted: true, state: 'queued', queued_reason: 'starting on this host' } } });
   const refused = await submit();
   assert.deepEqual([refused.status, refused.body.outcome, refused.body.stage], [409, 'refused', 'before_ready'], JSON.stringify(refused.body));
-  assert.equal(refused.body.error, '这张工单是 AI 建的，要维护者同意；刷新后点「确认并开跑」');
+  assert.equal(refused.body.error, '这张工单是 AI 建的，要维护者同意；刷新后点「确认并执行」');
   assert.deepEqual(written(f), []);
   const taken = await submit({ approve: true });
   assert.deepEqual([taken.status, taken.body], [200, { ok: true, action: 'submit', state: 'queued', queuedReason: 'starting on this host' }]);

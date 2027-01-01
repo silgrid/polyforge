@@ -51,6 +51,6 @@ export function useAnswers({ asks = [], snapshot, session, onAnswered, ...place 
     outbox.add({ session: to, requestId: randomUuid(), text, images: [], kind: 'prompt', state: 'held', ...(asked !== undefined && { asked }) });
   }
   const slots = { asked, onAnswer, onBeforeSend: !isRunID(wi) && (stopped || question) ? checkQuestion : undefined,
-    placeholder: question ? '或者直接写你的回答…' : stopped ? '说一句就接着跑…' : undefined };
+    placeholder: question ? '或者直接写你的回答…' : stopped ? '发送消息即可继续…' : undefined };
   return { wi, open, question, stopped, held: snapshot?.run.held, slots, sending, pick, onAnswered };
 }

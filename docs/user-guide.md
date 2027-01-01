@@ -469,18 +469,18 @@ The order the system actually runs:
    without `--bundle` it is a plain tracking ticket that never runs. Check the
    queue first (`pf queue --project <project>`) and file `--after <existing>`
    when the new one clearly waits on a running ticket.
-2. **Submit.** Say so in a session, which runs `pf submit <id>`, or press 「确认并开跑」
+2. **Submit.** Say so in a session, which runs `pf submit <id>`, or press 「确认并执行」
    on the page; a terminal or a script cannot. This host claims the ticket and starts its
    ticket butler as soon as a slot is free; a restart of the host in between
    loses nothing. On claim the lane and project settings are frozen for the run.
-   The 「票队列」 side panel lists every ticket that has not started:
-   talk a draft through with 「开聊」, confirm a reviewed one with 「确认并开跑」. A
-   ticket that cannot start yet shows why on its card there. 「没跑起来」 with a
+   The 「工单队列」 side panel lists every ticket that has not started:
+   talk a draft through with 「开聊」, confirm a reviewed one with 「确认并执行」. A
+   ticket that cannot start yet shows why on its card there. 「启动失败」 with a
    reason means the start failed: fix the cause and press 「重试」. A ticket
    you submitted that has not started
    after 30 minutes also leaves one system notice under the bell, until it
    starts or stops waiting; one that waits for a predecessor leaves none.
-3. **Answer.** The 「在跑的工作流」 side panel shows what runs as cards — tickets
+3. **Answer.** The 「运行中的工作流」 side panel shows what runs as cards — tickets
    and the runs of a workflow that needs none, side by side — and, under them,
    the conversation with the ticket butler or the workflow's agent of the one you
    choose; it opens on the first that waits for you. A question stands right above
@@ -527,13 +527,13 @@ session (「开 note」) or from the 工作流 page: choose it, press 「开一�
 what this run is about, and choose the workspace, and the project when that
 workspace has more than one. A parameter you leave alone follows that project's
 own settings. 「开一次」 is available on phones too. Workflows that require a ticket
-show 「要有工单才能跑」. Select 「去票队列」 to open and refresh the ticket queue.
+show 「需要工单才能执行」. Select 「去工单队列」 to open and refresh the ticket queue.
 
-The run opens in the 「在跑的工作流」 side panel with the conversation of the
+The run opens in the 「运行中的工作流」 side panel with the conversation of the
 workflow's agent. Talk to it at any time, also after the run is done:
 
 - while it asks, what you write or the option you press is the answer;
-- 「暂停」 holds the run where it is; 「接着跑」, or a sentence of yours, lets it
+- 「暂停」 holds the run where it is; 「继续」, or a sentence of yours, lets it
   go on; a run that asks has neither button until you answer it;
 - 「打开会话」 shows the same conversation in the middle of the page, with the
   same draft.
@@ -553,7 +553,7 @@ press 「编辑」 (for built-in workflows too), or 「复制一份」 to make a
 - **提示词** comes after the built-in handbook: what may run side by side, when to send
   work back, when to ask you. Leave it empty to use the handbook alone.
 - **模型** follows this host's default models until you press 「单独设置」.
-- **权限** is 「全部放行」 or 「只看」. 「只看」 stops the tools that change files, not a
+- **权限** is 「全部放行」 or 「只读」. 「只读」 stops the tools that change files, not a
   command that writes one.
 
 It is saved with the workflow, so 「历史版本」 shows what changed in it and can bring an
@@ -613,7 +613,7 @@ it is done, and 「等你确认」; 「改后通过」 or 「退回」 leaves it
 work item page shows what to change. For a small ticket you can say 「不用审」:
 the session records it with `pf file review demo#7 --skip '<your words>'`.
 
-When you say 「可以跑」, or click 「确认并开跑」 in the 「票队列」 side panel or on the work
+When you say 「可以跑」, or click 「确认并执行」 in the 「工单队列」 side panel or on the work
 item page, the ticket is confirmed and submitted in one go. A ticket an AI started also needs a
 maintainer's approval: the click is one, `pf submit` needs `--approve`.
 `pf file analysis confirm demo#7` confirms now and leaves the run for later.

@@ -116,7 +116,7 @@ test('deleting a session lists its kept worktrees and removes them only when ask
   await expect(list.getByRole('listitem')).toHaveText([`${branch}${path}`, `${second.branch}${second.path}`]);
   const removeToo = confirm.getByRole('checkbox', { name: '同时移除这 2 个子代理工作树' });
   await expect(removeToo).not.toBeChecked();
-  await expect(confirm).toContainText('移除时，没提交的改动一起删，有提交的分支留着。');
+  await expect(confirm).toContainText('移除时，未提交的改动会一并删除，有提交的分支会保留。');
   await confirm.getByRole('button', { name: '取消', exact: true }).click();
 
   const refusal = 'git could not remove the worktree: locked';

@@ -16,7 +16,7 @@ const rail = (page: Page) => page.getByRole('complementary', { name: '会话导�
 const selected = (page: Page) => page.locator('.conversation-pane[data-selected="true"]');
 const composer = (page: Page) => selected(page).getByRole('textbox', { name: '消息', exact: true });
 const topJobs = (page: Page) => page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '运行中的工作流', exact: true });
-const jobsPanel = (page: Page) => page.getByRole('complementary', { name: '在跑的工作流', exact: true });
+const jobsPanel = (page: Page) => page.getByRole('complementary', { name: '运行中的工作流', exact: true });
 const tool = (page: Page, name: string) => page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name, exact: true });
 const project = (page: Page, dir: string) => rail(page).getByTitle(dir, { exact: true });
 
@@ -66,7 +66,7 @@ test('work-item navigation opens a full-width central page and the toolbar contr
 
   await topJobs(page).click();
   await expect(topJobs(page)).toHaveAttribute('aria-expanded', 'true');
-  await expect(jobsPanel(page).getByRole('heading', { level: 2, name: /^在跑的工作流/ })).toBeVisible();
+  await expect(jobsPanel(page).getByRole('heading', { level: 2, name: /^运行中的工作流/ })).toBeVisible();
   await expect(workNav).toHaveAttribute('aria-current', 'page');
   await expect(workPage).toBeVisible();
   await topJobs(page).click();

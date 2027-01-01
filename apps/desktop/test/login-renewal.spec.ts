@@ -5,8 +5,8 @@ import { fakeAndroidApp, fakeMacApp } from './fake-bridges.ts';
 import { signIn } from './page-fixture.ts';
 
 const prompt = (page: Page) => page.getByRole('dialog', { name: '登录已过期，请重新输入主机密钥' });
-const jobsPane = (page: Page) => page.getByRole('complementary', { name: '在跑的工作流', exact: true });
-const refreshJobs = (page: Page) => jobsPane(page).getByRole('button', { name: /刷新在跑的工作流/ });
+const jobsPane = (page: Page) => page.getByRole('complementary', { name: '运行中的工作流', exact: true });
+const refreshJobs = (page: Page) => jobsPane(page).getByRole('button', { name: /刷新运行中的工作流/ });
 const row = (page: Page) => jobsPane(page).getByRole('button', { name: /polyforge#999/ });
 
 async function trace(request: APIRequestContext) {

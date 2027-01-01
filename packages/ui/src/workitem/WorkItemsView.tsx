@@ -124,7 +124,7 @@ function Icon({ name }: { name: 'search' | 'terminal' | 'plus' }) {
 function TypeTag({ row }: { row: WorkRow }) {
   const type = workType(row);
   return <>{type !== plainType && <span className="pf-tag work-type">{type}</span>}
-    {row.blockerParked && <span className="pf-tag work-type work-flag" data-tone="amber" title={`前置工单 ${row.blockerParked.join('、')} 在等人处理`}>前置被搁置</span>}</>;
+    {row.blockerParked && <span className="pf-tag work-type work-flag" data-tone="amber" title={`前置工单 ${row.blockerParked.join('、')} 等待处理`}>前置被搁置</span>}</>;
 }
 
 const displayRef = (row: WorkRow) => row.slug?.match(/#\d+$/)?.[0] ?? row.slug ?? row.id;
@@ -199,7 +199,7 @@ function ItemDetail({ section, row, given, workspace, onList, onRead, onOpenRunn
       </dl>
       {watchable && read?.value && decide?.(item, workspace, retry, chat)}
       {!task && item.blockerParked && <p className="work-callout work-blocker-parked">
-        <strong>前置被搁置</strong>前置工单 {item.blockerParked.join('、')} 停下来在等人处理；它恢复并完成之前，这张工单不会开始执行。</p>}
+        <strong>前置被搁置</strong>前置工单 {item.blockerParked.join('、')} 已暂停等待处理；恢复并完成前，此工单不会开始执行。</p>}
       {!task && item.content?.trim() && <WorkBody content={item.content} />}
       {report && <p className="work-callout work-prose">{report}</p>}
       {!read ? <Note kind="loading">正在读取{task ? '任务' : '工单'}详情…</Note> : read.error
@@ -334,9 +334,9 @@ function CreateWorkItem({ workspace, pairs, initial, lanes: readLanes, projectSe
     <Field label="目标"><textarea ref={continueMarkdownLists} aria-label="目标" required rows={5} value={content} readOnly={locked}
       placeholder="要交付什么？如何验收？" onChange={event => setContent(event.target.value)} /></Field>
     <Field label="工作流" hint={hostOnly
-      ? '只在此主机上有：别的主机找不到它，认领过的工单也只有同样内容的主机能接手。'
+      ? '仅在此主机上存在：其他主机找不到它，认领过的工单也只有具备同样内容的主机才能接手。'
       : customized
-        ? '改过的内置工作流只在此主机上有：还没认领的工单，哪台主机先认领就用哪台当时在用的那份；认领以后，没有同样内容的主机接不了手。'
+        ? '修改过的内置工作流仅在此主机上存在：未认领的工单由先认领的主机使用其当前版本；认领后，没有同样内容的主机无法接手。'
         : undefined}>
       <select aria-label="工作流" value={lane} disabled={locked} onChange={event => setChosenLane(event.target.value)}>
         <option value="">先不选，存为草稿</option>
@@ -349,7 +349,7 @@ function CreateWorkItem({ workspace, pairs, initial, lanes: readLanes, projectSe
       无法读取项目设置，未预选默认工作流：{current.error}。仍可手动选择工作流，或先存为草稿。</p>}
     {pairId && readSettings && !current && <p className="desktop-field-hint" role="status">正在读取项目设置…</p>}
     {noLanes && <div className="work-create-no-lanes" role="note">
-      <p>还没有工作流：在「工作流」页新建一条。</p>
+      <p>暂无工作流：在「工作流」页新建一条。</p>
     </div>}
     {!lanes.value && !lanes.error && <p className="desktop-field-hint" role="status">正在读取工作流…</p>}
     {lanes.error && <ErrorDetail detail={lanes.error}>无法读取工作流，现在只能存为草稿。</ErrorDetail>}

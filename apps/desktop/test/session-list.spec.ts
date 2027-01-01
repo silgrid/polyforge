@@ -401,8 +401,8 @@ test('archiving asks also when the page does not know what the session holds', a
   const patches = sessionPatches(page);
   await menu(page, 'Pi 历史', '归档');
   const confirm = page.getByRole('dialog', { name: '归档会话？' });
-  await expect(confirm).toContainText('归档「Pi 历史」会停掉它还在跑的东西，定时任务也会停。');
-  await expect(confirm).toContainText('取消归档后再发一句话，循环的定时任务会接着跑。');
+  await expect(confirm).toContainText('归档「Pi 历史」会停止运行中的任务，定时任务也会暂停。');
+  await expect(confirm).toContainText('取消归档后再发消息，循环定时任务会继续运行。');
   await confirm.getByRole('button', { name: '取消', exact: true }).click();
   await expect(confirm).toHaveCount(0);
   await expect(row(page, 'Pi 历史 Pi')).toBeVisible();

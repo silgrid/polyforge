@@ -10,8 +10,8 @@ export const Note = (props: Omit<ListNoteProps, 'className'>) => <ListNote class
 export const WorkBody = ({ content }: { content: string }) => <FoldedMarkdown className="work-body" text={content} />;
 
 export function JiraIssue({ jira: { key, url, error } }: { jira: WorkJira }) {
-  if (!key) return error ? `还没建成：${error}。` : '正在建…';
-  return <><a href={url} target="_blank" rel="noreferrer">{key} ↗</a>{error && <span>没写进去：{error}。会自动再试。</span>}</>;
+  if (!key) return error ? `创建失败：${error}。` : '正在创建…';
+  return <><a href={url} target="_blank" rel="noreferrer">{key} ↗</a>{error && <span>同步失败：{error}。会自动重试。</span>}</>;
 }
 
 export function WorkAutoRecords({ comments }: { comments: readonly WorkComment[] }) {
@@ -25,7 +25,7 @@ export function WorkAutoRecords({ comments }: { comments: readonly WorkComment[]
 }
 
 const kindLabels: Record<NoteKind, string> = {
-  decision: '自行决定', question: '待确认', notice: '注意点', out_of_scope: '范围外', risk: '风险',
+  decision: '自行决定', question: '待答复', notice: '注意点', out_of_scope: '范围外', risk: '风险',
 };
 const noteStates: Record<string, string> = { open: '未整理', handled: '已处理', follow_up: '尾巴', dropped: '不处理' };
 

@@ -53,7 +53,7 @@ export async function submitTicket(ctx: WorkContext, input: SubmitInput): Promis
     if (!input.allowNoAcceptance) await submitAcceptanceCheck(wi, name, laneRequires);
     await submitAnalysisCheck(ctx.hub, wi, name, laneRequires);
     const missing = wi.status === wistatus.StatusNeedsOwner ? approvalMissing(wi, approve) : '';
-    if (missing !== '') throw worded(new Error(`submit: ${name}: ${missing}`), '这张工单是 AI 建的，要维护者同意；刷新后点「确认并开跑」');
+    if (missing !== '') throw worded(new Error(`submit: ${name}: ${missing}`), '这张工单是 AI 建的，要维护者同意；刷新后点「确认并执行」');
     await submitReady(ctx.hub, wi, name, approve);
     if (wistatus.PrepStatuses.includes(wi.status)) input.onReady?.();
   }

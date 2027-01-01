@@ -135,7 +135,7 @@ const askForCard = (card: CardRow, butlers: readonly ButlerRow[] | undefined) =>
 
 export function groupRunCards(rows: readonly CardRow[] | undefined, butlers: readonly ButlerRow[] | undefined, confirming: readonly RunPlace[] = []): CardGroups {
   const cards = (rows ?? []).map(row => row.group === 'running' && confirming.some(({ hub, wi }) => hub === row.profile && wi === row.wi)
-    ? { ...row, group: 'waiting' as const, reason: '子 agent 等你确认' } : row);
+    ? { ...row, group: 'waiting' as const, reason: '子代理等你确认' } : row);
   const waitingCards = cards.filter(row => row.group === 'waiting');
   const waiting: WaitingLine[] = waitingCards.map(row => {
     const askReason = row.reason ? undefined : askForCard(row, butlers)?.title;

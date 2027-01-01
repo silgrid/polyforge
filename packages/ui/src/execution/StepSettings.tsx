@@ -45,7 +45,7 @@ function errorLine(error: unknown): string {
   return writeRefused(error) ? `主机拒绝了此设置：${error.message}` : errorText(error);
 }
 
-const readOnlyReason = '手机上的工单页只能看，要改请到「在跑的工作流」里点开这一步';
+const readOnlyReason = '手机上的工单页为只读，如需修改请到「运行中的工作流」中打开这一步';
 
 function NextRound({ row, posture, models, save, readOnly, onSaved, stepLabel, sessionStep }: {
   row: JobDispatchStep; posture: string; models?: StepModels;
@@ -144,12 +144,12 @@ function NextRound({ row, posture, models, save, readOnly, onSaved, stepLabel, s
       <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"
         aria-hidden="true"><polyline points="2.5 4.5 6 8 9.5 4.5" /></svg>
     </button>
-    {open && <div ref={panel} className="step-next-panel" role="dialog" aria-label="下一轮怎么跑" tabIndex={-1}>
+    {open && <div ref={panel} className="step-next-panel" role="dialog" aria-label="下一轮设置" tabIndex={-1}>
       {sessionStep ? <div className="step-next-models pf-inline-scope">
         <ChainField candidates={chain} catalogs={models?.catalogs} editable={canModels} pending={state.saving} atLeastOne
           addLabel="添加备用模型" rowWords={index => index
-            ? { rank: '备用', note: '首选用不了时才用' } : { rank: '首选', note: sourceLabel(row.source) }}
-          empty={<p className="run-muted">还没有设置模型</p>} onSave={saveModels}
+            ? { rank: '备用', note: '首选不可用时使用' } : { rank: '首选', note: sourceLabel(row.source) }}
+          empty={<p className="run-muted">暂无模型设置</p>} onSave={saveModels}
           noConnectionsText={models?.loading ? '正在读取模型…' : models?.error ? '无法读取模型目录。' : undefined} />
         {!row.canOverrideModels && row.modelOverrideReason && <small className="run-muted">{row.modelOverrideReason}</small>}
         {canModels && models && (models.loading || models.error)

@@ -24,7 +24,7 @@ test('队列: two buttons on the ticket number\'s line, and two rows of AIHub ta
     { name: 'yingfang', projects: ['web'] }];
   await openPane(page, { ...queueWorld(), rows: hubRows(hubs) }, [], hubs);
   await toQueue(page);
-  const card = queueCard(page, 'polyforge#633'), talk = card.getByRole('button', { name: /^再聊聊/ }), run = card.getByRole('button', { name: /^确认并开跑/ });
+  const card = queueCard(page, 'polyforge#633'), talk = card.getByRole('button', { name: /^再聊聊/ }), run = card.getByRole('button', { name: /^确认并执行/ });
   for (const target of [talk, run]) await expectFinger(target, { ...button, font: '12px' });
   const { number, acts } = await headOf(card);
   for (const act of acts) expect(Math.abs((act.top + act.bottom - number.top - number.bottom) / 2), 'centred on the number').toBeLessThanOrEqual(12);
@@ -42,7 +42,7 @@ test('队列: with 「确认并开跑」 scrolled up against the panel\'s head, 
   await page.setViewportSize({ width: page.viewportSize()!.width, height: 600 });
   await openPane(page, queueWorld());
   await toQueue(page);
-  const refresh = name(pane(page), '刷新票队列'), run = queueCard(page, 'polyforge#633').getByRole('button', { name: /^确认并开跑/ });
+  const refresh = name(pane(page), '刷新工单队列'), run = queueCard(page, 'polyforge#633').getByRole('button', { name: /^确认并执行/ });
   await expect(run).toBeVisible();
   const gap = () => run.evaluate(button => {
     const list = button.closest('[aria-label="队列卡片"]')!;
@@ -160,7 +160,7 @@ test('工单: the tabs, 「＋」 and the filters; 「确认并开跑」 and the
   await expectFinger(page.locator('.list-filter-select').first(), { box: 36, font: '12px' });
   await fits(page);
   await page.locator('.work-row').first().click();
-  const group = page.getByRole('group', { name: '等你确认' }), prep = [name(group, '确认并开跑'), name(group, '在会话里聊')];
+  const group = page.getByRole('group', { name: '等你确认' }), prep = [name(group, '确认并执行'), name(group, '在会话里聊')];
   for (const target of prep) await expectFinger(target, { ...button, font: '12px' });
   await prep[1]!.tap();
   const places = group.getByRole('group', { name: '选择在哪个工作空间开会话' }).getByRole('button');
@@ -177,7 +177,7 @@ test('a phone app turned sideways is still a phone: 「＋」, 「确认并开�
   await name(page, '工单入口').click();
   await expectFinger(name(page, '建工单'), iconButton);
   await page.locator('.work-row').first().click();
-  const run = name(page.getByRole('group', { name: '等你确认' }), '确认并开跑');
+  const run = name(page.getByRole('group', { name: '等你确认' }), '确认并执行');
   await expectFinger(run, button);
   await expectTaps([run], 44);
   await name(page, '设置').first().click();

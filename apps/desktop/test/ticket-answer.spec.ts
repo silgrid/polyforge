@@ -179,9 +179,9 @@ test('提问比面板还高：从它的开头看起，在自己的框里滚，�
 
 test('票停着但没有提问：说一句就接着跑，之后的话只是说话；又停下时再写明停着等你', async ({ page }) => {
   const prompts = await openPane(page, world());
-  const detail = await openTicket(page), stopped = detail.getByText('停着等你。告诉启动智能体怎么做，它就接着跑。');
+  const detail = await openTicket(page), stopped = detail.getByText('已暂停等待。告诉启动智能体如何处理即可继续。');
   await expect(stopped).toBeVisible();
-  await expect(composer(page)).toHaveAttribute('placeholder', '说一句就接着跑…');
+  await expect(composer(page)).toHaveAttribute('placeholder', '发送消息即可继续…');
   await expect(stepCell(page, '构建')).toContainText('等你');
   await shot(page, 'desktop-stopped');
   await composer(page).fill('放行');
@@ -328,7 +328,7 @@ test('这台主机上没有会话的提问：「卡住了，等你」留一行�
   await ticketPage(page, 'draft', { ...world({ pending: [smoke] }), cards: [], runs: {}, rows: [{ cell: 'default', project: 'polyforge', pending: [smoke] }] });
   await pane(page).getByRole('region', { name: '卡住了，等你' }).getByRole('button', { name: /发布前要跑冒烟测试吗/ }).click();
   const asked = ask(page.getByRole('region', { name: '工单详情', exact: true }), /冒烟测试/);
-  await expect(asked).toContainText('要到跑它的那台主机上，对启动智能体说。');
+  await expect(asked).toContainText('需到运行它的主机上对启动智能体回复。');
   await shot(page, 'desktop-draft-question');
   await expect(asked.locator('button, textarea')).toHaveCount(0);
 });

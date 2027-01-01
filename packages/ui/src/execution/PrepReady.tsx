@@ -28,21 +28,21 @@ function prepFailure(error: unknown): Failure {
 function submitFailure(error: unknown): Failure {
   const refusal = error instanceof HostError ? submitRefusal(error.body) : undefined;
   if (refusal) return { stage: refusal.stage, detail: refusal.reason, error: refusal.stage === 'before_ready'
-    ? '没有开跑，工单没有变。原因见下，处理后可以再点一次。' : '没有跑起来，原因见下。' };
-  return writeRefused(error) ? prepFailure(error) : { error: `没有收到结果，可能已经开跑：${errorText(error).replace(/。$/, '')}。可以再点一次，不会重复开跑。` };
+    ? '未开始执行，工单未变动。原因见下，处理后可重试。' : '启动失败，原因见下。' };
+  return writeRefused(error) ? prepFailure(error) : { error: `未收到结果，可能已开始执行：${errorText(error).replace(/。$/, '')}。可重试，不会重复执行。` };
 }
 
 function closeFailure(error: unknown): Failure {
   return writeRefused(error) ? { error: `没有关工单：${error.message}`, close: 'refused' }
-    : { error: `没有收到结果，可能已经关掉：${errorText(error).replace(/。$/, '')}。可以再点一次。`, close: 'unknown' };
+    : { error: `未收到结果，可能已关闭：${errorText(error).replace(/。$/, '')}。可重试。`, close: 'unknown' };
 }
 
-const queuedWords: Record<string, string> = { 'starting on this host': '正在开跑', 'waiting for a free execution slot': '等空位' };
+const queuedWords: Record<string, string> = { 'starting on this host': '正在启动', 'waiting for a free execution slot': '排队中' };
 
 async function sendSubmit(target: PrepTarget, name: string, approve?: boolean, onStarted?: (wi: string) => void) {
   const { state, queuedReason } = await prepRequest(target, 'submit', approve) as SubmitReply;
-  if (state === 'claimed') toast(`${name} 已开跑`, onStarted && { action: { label: '去看', run: () => onStarted(target.wi) } });
-  else toast(`${name} 已提交，在排队${queuedReason ? `：${queuedWords[queuedReason] ?? queuedReason}` : ''}`);
+  if (state === 'claimed') toast(`${name} 已开始执行`, onStarted && { action: { label: '查看', run: () => onStarted(target.wi) } });
+  else toast(`${name} 已提交，${queuedReason ? queuedWords[queuedReason] ?? `排队中：${queuedReason}` : '排队中'}`);
 }
 
 export const toastClosed = (name: string) => toast(`${name} 已关工单`);
@@ -59,15 +59,15 @@ export async function closeCard({ wi, slug, profile, workspace }: CardRow): Prom
 export async function submitCard({ wi, slug, profile, workspace, approval }: CardRow, onStarted: (wi: string) => void): Promise<Failure | undefined> {
   try { await sendSubmit({ wi: wi!, profile, workspace }, slug ?? wi!, approval, onStarted); } catch (error) {
     const { stage, error: message, detail } = submitFailure(error);
-    if (stage) return { error: `${stage === 'before_ready' ? '没有开跑' : '没有跑起来'}：${detail}` };
+    if (stage) return { error: `${stage === 'before_ready' ? '未开始执行' : '启动失败'}：${detail}` };
     return { error: detail ? `${message}（${detail}）` : message };
   }
 }
 
 function refusedAs(status: string, stage: SubmitStage): string | undefined {
-  if (status === 'draft') return '没有开跑，工单现在是草稿。原因见下。';
+  if (status === 'draft') return '未开始执行，工单当前为草稿。原因见下。';
   if (stage === 'before_ready') return;
-  return status === 'needs_owner' ? '没有跑起来，工单又回到等你确认。原因见下。' : '工单已经就绪，但还没跑起来。原因见下，可以再点一次「开跑」。';
+  return status === 'needs_owner' ? '启动失败，工单已退回等你确认。原因见下。' : '工单已就绪，但启动失败。原因见下，可再次点击「执行」。';
 }
 
 function useFocusBack(failed: boolean, item?: WorkRow) {
@@ -133,7 +133,7 @@ export function PrepDecision({ item, workspace, chat, onDecided }: {
     if (!hidden || !state.error) return;
     if (state.close === 'refused') toast(`${name} ${state.error}`, { tone: 'error' });
     else if (state.close && item.status === 'done') toastClosed(name);
-    else if (state.stage && !going) toast(`${name} 没有开跑：${state.detail}`, { tone: 'error' });
+    else if (state.stage && !going) toast(`${name} 未开始执行：${state.detail}`, { tone: 'error' });
     setState({});
   }, [hidden, going, state, name, item.status]);
   async function decide() {
@@ -155,12 +155,12 @@ export function PrepDecision({ item, workspace, chat, onDecided }: {
     {state.sending ? check ? '正在关工单…' : '正在提交…' : accepted ? check ? '已关工单' : '已提交' : label}</Button>;
   const { review } = item;
 
-  if (!asks && display === 'ready' && reason) return <div className="work-callout work-prep-decision" role="group" aria-label="还不能开跑">
-    <strong>{bySession ? '已经就绪' : '已经就绪，现在还不能开跑'}</strong><p>{reason}</p>
+  if (!asks && display === 'ready' && reason) return <div className="work-callout work-prep-decision" role="group" aria-label="暂不可执行">
+    <strong>{bySession ? '已就绪' : '已就绪，暂不可执行'}</strong><p>{reason}</p>
     {missingWorkflow && chat && <div ref={box} className="work-prep-actions">{chat}</div>}</div>;
   if (queued && reason) return <div className="work-callout work-prep-decision" role="group" aria-label="排队中"><p>{reason}</p></div>;
   if (hidden) return null;
-  if (failed) return <div className="work-callout work-prep-decision" role="group" aria-label="没跑起来">
+  if (failed) return <div className="work-callout work-prep-decision" role="group" aria-label="启动失败">
     {reason && !failure.detail && <p>{reason}</p>}
     <div ref={box} className="work-prep-actions">{run('重试')}<PrepFailure state={failure} /></div>
   </div>;
@@ -171,9 +171,9 @@ export function PrepDecision({ item, workspace, chat, onDecided }: {
   if (item.status === 'draft') return <div className="work-callout work-prep-decision" role="group" aria-label="还没聊清楚">
     <strong>还没聊清楚</strong>
     {missingWorkflow && <p>{reason}</p>}
-    <p>{bySession ? '在会话里直接做，说一声就开始。' : '先在会话里说清要做什么、怎么算做完，审查一遍后再由你确认开跑。'}</p>
+    <p>{bySession ? '在会话里直接做，说一声就开始。' : '先在会话里说清要做什么、怎么算做完，审查一遍后再由你确认执行。'}</p>
     {review && (review.verdict === 'revise' || review.verdict === 'reject') && <Review review={review} />}
-    <div ref={box} className="work-prep-actions">{chat ?? <span>现在还不能新建会话，稍后这里会出现「在会话里聊」。</span>}
+    <div ref={box} className="work-prep-actions">{chat ?? <span>当前暂不可新建会话，稍后此处会出现「在会话里聊」。</span>}
       <PrepFailure state={failure} /></div>
   </div>;
   if (item.status === 'needs_owner') {
@@ -184,18 +184,18 @@ export function PrepDecision({ item, workspace, chat, onDecided }: {
       {predecessor && <section className="work-prep-review" aria-label="前置工单没有完成">
         <strong>前置工单没有完成</strong><SafeSessionMarkdown text={predecessor} /></section>}
       {review && <Review review={review} />}
-      {!item.bundle && <p>这张工单还没有工作流，不能开跑：先在会话里审查一次，审查通过时会绑上。</p>}
+      {!item.bundle && <p>这张工单还没有工作流，无法执行：先在会话中审查一次，审查通过时会绑定。</p>}
       {(bySession || missingWorkflow) && <p>{reason}</p>}
-      {item.bundle && !bySession && !missingWorkflow && item.approval && <p>这张工单是 AI 建的，点「确认并开跑」也表示你同意做这件事。</p>}
+      {item.bundle && !bySession && !missingWorkflow && item.approval && <p>这张工单是 AI 建的，点击「确认并执行」即表示你同意执行。</p>}
       <div ref={box} className="work-prep-actions">
-        {item.bundle && !bySession && !missingWorkflow && run('确认并开跑')}
+        {item.bundle && !bySession && !missingWorkflow && run('确认并执行')}
         {chat}
         <PrepFailure state={failure} />
       </div>
     </div>;
   }
-  return <div className="work-callout work-prep-decision" role="group" aria-label="还没开跑">
-    <strong>已经就绪，还没开跑</strong>
-    <div ref={box} className="work-prep-actions">{run('开跑')}<PrepFailure state={failure} /></div>
+  return <div className="work-callout work-prep-decision" role="group" aria-label="待执行">
+    <strong>已就绪，待执行</strong>
+    <div ref={box} className="work-prep-actions">{run('执行')}<PrepFailure state={failure} /></div>
   </div>;
 }

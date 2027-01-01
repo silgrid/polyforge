@@ -12,7 +12,7 @@ const headers = {
   jobs: '.jobs-pane > header', files: '.shell-files-panel header.side-tabs-head', messages: '.team-messages > header',
 } as const;
 const toolLabels = { jobs: '运行中的工作流', files: '文件', messages: '团队消息' } as const;
-const panelLabels = { jobs: '在跑的工作流', files: '文件', messages: '团队消息' } as const;
+const panelLabels = { jobs: '运行中的工作流', files: '文件', messages: '团队消息' } as const;
 
 async function signIn(page: Page) {
   await enter(page);
@@ -65,8 +65,8 @@ test('each category has its own row of tabs; Shell keeps its terminal across cat
     if (/^\/api\/stream\/[\w-]+\/close$/.test(path)) closed.push(request.postDataJSON().channel);
   });
   await signIn(page);
-  const jobs = panel(page, '在跑的工作流');
-  await expect(jobs.getByRole('heading', { level: 2, name: /^在跑的工作流/ })).toBeVisible();
+  const jobs = panel(page, '运行中的工作流');
+  await expect(jobs.getByRole('heading', { level: 2, name: /^运行中的工作流/ })).toBeVisible();
   await expect(jobs.getByRole('tab')).toHaveCount(0);
 
   await tool(page, '文件').click();

@@ -142,7 +142,7 @@ test('archiving names the timers and background work it stops, and they are gone
   await sidebar(page).getByRole('menuitem', { name: '归档', exact: true }).click();
   const confirm = page.getByRole('dialog', { name: '归档会话？' });
   await expect(confirm).toContainText('归档「发布检查」会停掉：1 个子代理、1 个后台任务、2 个定时任务。');
-  await expect(confirm).toContainText('取消归档后再发一句话，循环的定时任务会接着跑。');
+  await expect(confirm).toContainText('取消归档后再发消息，循环定时任务会继续运行。');
   await confirm.getByRole('button', { name: '归档', exact: true }).click();
   await expect(confirm).toHaveCount(0);
   await expect(row(page, '发布检查')).toHaveCount(0);

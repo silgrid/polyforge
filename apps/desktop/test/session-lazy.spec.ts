@@ -18,7 +18,7 @@ const box = (page: Page) => selected(page).getByRole('textbox', { name: '消息'
 const tabs = (page: Page) => page.locator('.conversation-pane').getByRole('tab');
 const send = (page: Page) => selected(page).getByRole('button', { name: '发送', exact: true }).click();
 const close = (page: Page, name = '新会话') => selected(page).getByRole('button', { name: `关闭 ${name}`, exact: true }).click();
-const asked = (page: Page) => page.getByRole('dialog', { name: '关掉这个会话？', exact: true });
+const asked = (page: Page) => page.getByRole('dialog', { name: '关闭此会话？', exact: true });
 const answer = (page: Page, name: '取消' | '关掉') => asked(page).getByRole('button', { name, exact: true }).click();
 const toast = (page: Page) => page.locator('.desktop-toast');
 const nameless = (page: Page) => rail(page).getByRole('button', { name: /^新(会话|对话) / });
@@ -61,7 +61,7 @@ async function open(page: Page, request: APIRequestContext, data: object = {}) {
 
 async function expectAsks(page: Page, name?: string) {
   await close(page, name);
-  await expect(asked(page)).toContainText('还没发出或保存的内容会丢掉。');
+  await expect(asked(page)).toContainText('未发出或未保存的内容将丢失。');
 }
 
 async function deletedElsewhere(page: Page) {

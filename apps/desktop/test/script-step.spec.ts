@@ -134,7 +134,7 @@ test('一步里跑 3 条命令其中 1 条失败：跑完后页面看到 3 条�
   await cardOf(page, 'polyforge#500').click();
   await stepCell(page, '构建').click();
   const box = stepFlyout(page);
-  await expect(box).toContainText('没做成。');
+  await expect(box).toContainText('失败。');
   await expect(box).toContainText('没过：workflow');
   const rows = box.locator('.step-script-record');
   await expect(rows).toHaveCount(3);
