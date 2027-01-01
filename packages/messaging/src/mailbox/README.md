@@ -182,7 +182,8 @@ reason)` puts the owner's notice `unsent:<letter>` there: a letter a session wro
 delivered; `sent` keeps when that was written and to whom. It is written before the session's own
 notice, whose presence in whichever box stops a recovery from writing
 either again, and not for a local letter whose `send` already answered `failed`: that is an error
-of the command that wrote it (`arrived`, `packages/messaging/src/local-mail.ts`).
+of the command that wrote it (`arrived`, `packages/messaging/src/local-mail.ts`); an automatic
+hand-back conclusion the starter refuses leaves this one notice.
 `packages/messaging/src/notices.ts` turns the listing into the page's system notices: a title, the
 reason, and the ticket (with its AIHub) or the writing session and letter each leads to. A read one is
 listed until seven days after it was written.
