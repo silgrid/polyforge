@@ -825,7 +825,7 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
     const rowByKey = new Map<string, CardWorkRow>(), truncated: CardsTruncated[] = [];
     const pairPages = await mapLimited(pairs, pairConcurrency, async pair => {
       const hasLocal = factsList.some(facts => facts.runs.some(run => run.project === pair.project)
-        || facts.manual.some(row => row.project === pair.project) || facts.submitted.some(row => row.project === pair.project));
+        || facts.submitted.some(row => row.project === pair.project));
       const read = await Promise.all([
         summaryPage(pair, wistatus.StatusNeedsOwner, wideLimit, '', verify),
         ...['parked', 'draft', 'ready', ...(hasLocal ? ['running', 'paused', 'wrapping'] : [])].map(async status => {
@@ -854,7 +854,6 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
         seen.add(wi); candidates.push({ wi, project, ...(slug ? { slug } : {}) });
       };
       for (const run of facts.runs) add(run.wi, run.project, run.slug);
-      for (const row of facts.manual) add(row.wi, row.project, row.slug);
       for (const row of facts.submitted) add(row.wi, row.project, row.slug);
       for (const row of rowByKey.values()) if (row.profile === cell.profile) add(row.id, row.project, row.slug);
       for (const { wi, project, slug } of candidates) {
@@ -864,14 +863,26 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
         const state = deriveCardStatus(cardFactsFor(row ?? { id: wi, status: '', project, ...(slug ? { slug } : {}) }, facts));
         if (!state) continue;
         const job = jobs.get(wi);
-        const step = heldStep(wi, project, facts).currentStep ?? job?.currentStep ?? (run && !run.returnedToDraft && state.group !== 'queue' ? run.step : undefined);
+        const localRun = run && !run.returnedToDraft && state.group !== 'queue' ? run : undefined;
+        const step = localRun ? localRun.step : job?.currentStep;
+        const workflow = localRun
+          ? localRun.workflow
+          : state.group !== 'queue' && row?.bundle_name && !workedBySession(row.bundle_name) ? row.bundle_name : undefined;
         const waiting = state.status === 'queued' && submitted ? (submitted.waiting ? 'waiting' : submitted.reason ? undefined : 'taking') : undefined;
         out.push({
           key: `wi:${cell.profile}:${wi}`, wi, profile: cell.profile, workspace: workspaceOf.get(`${cell.profile}\n${project}`) ?? cell.cwd,
           project, ...(row?.slug || slug ? { slug: row?.slug ?? slug } : {}), ...(row?.goal ? { goal: row.goal } : {}),
+          ...(workflow ? { workflow } : {}),
+          ...(localRun?.workflowVersion ? { workflowVersion: localRun.workflowVersion } : {}),
+          ...(localRun?.stepIndex !== undefined ? { stepIndex: localRun.stepIndex } : {}),
+          ...(localRun?.stepCount !== undefined ? { stepCount: localRun.stepCount } : {}),
           status: state.status, group: state.group, ...(state.reason ? { reason: state.reason } : {}), ...(state.retry ? { retry: state.retry } : {}), ...(waiting ? { waiting } : {}),
           ...(state.quota ? { quota: state.quota } : {}),
-          ...(step ? { step } : {}), ...(run?.opener && { opener: run.opener }), ...(run?.butler?.sessionId && { session: run.butler.sessionId }), ...(job?.model ? { model: job.model } : {}), ...(job?.context ? { context: job.context } : {}),
+          ...(step ? { step } : {}),
+          ...(localRun?.opener && { opener: localRun.opener }),
+          ...(localRun?.openerName && { openerName: localRun.openerName }),
+          ...(run?.butler?.sessionId && { session: run.butler.sessionId }),
+          ...(job?.model ? { model: job.model } : {}), ...(job?.context ? { context: job.context } : {}),
           ...(state.group === 'queue' && row ? {
             ...(row.priority ? { priority: row.priority } : {}), ...(row.createdAt ? { createdAt: row.createdAt } : {}),
             ...(row.waiting.length ? { waitingFor: row.waiting } : {}), ...(row.source === wistatus.SourceButler ? { butlerMade: true } : {}),

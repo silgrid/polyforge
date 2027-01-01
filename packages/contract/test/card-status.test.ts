@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { cardStatuses, deriveCardStatus, deriveWorkItemState, displayStatusReads, startable, waitingWords, workItemDisplayStatuses, type CardStatusFacts } from '../src/index.ts';
+import { cardStatuses, deriveCardStatus, deriveWorkItemState, displayStatusReads, runRow, startable, waitingWords, workItemDisplayStatuses, type CardStatusFacts, type WorkflowRun } from '../src/index.ts';
 const run = (over: Partial<NonNullable<CardStatusFacts['run']>> = {}) => ({ status: 'active' as const, awaiting: 'session' as const, returnedToDraft: false, claimed: true, ownerPaused: false, ...over });
 const W = (over: Partial<NonNullable<CardStatusFacts['run']>>, extra: Partial<CardStatusFacts> = {}): CardStatusFacts => ({ aiStatus: 'running', run: run(over), ...extra });
 test('each status table row yields its status, group and reason', () => {
@@ -12,8 +12,8 @@ test('each status table row yields its status, group and reason', () => {
     [W({ status: 'needs_owner', awaiting: 'owner', unmappedReason: 'Project p is not mapped' }), { status: 'parked', group: 'waiting', reason: 'Project p is not mapped' }],
     [{ aiStatus: 'parked', run: run({ status: 'needs_owner', awaiting: 'owner' }) }, { status: 'parked', group: 'waiting' }],
     [{ aiStatus: 'paused', run: run({ status: 'needs_owner', awaiting: 'owner', reworkWhy: '测试没过' }) }, { status: 'awaiting_answer', group: 'waiting', reason: '返工次数已用完：测试没过' }],
-    [W({}), { status: 'running', group: 'running' }], [{ manualState: 'executing' }, { status: 'running', group: 'running' }],
-    [{ manualState: 'paused' }, { status: 'paused', group: 'running' }], [{ submitted: { waiting: false } }, { status: 'queued', group: 'queue' }],
+    [W({}), { status: 'running', group: 'running' }], [{ manualState: 'executing' }, undefined],
+    [{ manualState: 'paused' }, undefined], [{ submitted: { waiting: false } }, { status: 'queued', group: 'queue' }],
     [{ submitted: { waiting: false, reason: '前置票还没完成' } }, { status: 'queued', group: 'queue', reason: '前置票还没完成' }],
     [{ aiStatus: 'running', submitted: { waiting: false, failed: 'clone failed' } }, { status: 'start_failed', group: 'queue', reason: 'clone failed', retry: 'submit' }],
     [W({ butler: { state: 'no-model', reason: '没有模型' } }), { status: 'butler_down', group: 'waiting', reason: '没有模型', retry: 'butler' }],
@@ -81,7 +81,10 @@ test('a ready main session\'s ticket cannot be started', () => {
   }
   assert.deepEqual(deriveCardStatus({ aiStatus: 'needs_owner', bySession: true }), { status: 'awaiting_analysis', group: 'queue', reason });
   assert.deepEqual(deriveCardStatus({ aiStatus: 'draft', bySession: true }), { status: 'draft', group: 'queue' });
-  assert.deepEqual(deriveCardStatus({ aiStatus: 'running', bySession: true, manualState: 'executing' }), { status: 'running', group: 'running' });
+  assert.equal(deriveCardStatus({ aiStatus: 'running', bySession: true, manualState: 'executing' }), undefined);
+  assert.deepEqual(deriveWorkItemState({ aiStatus: 'running', bySession: true, manualState: 'executing' }), { status: 'running' });
+  assert.equal(deriveCardStatus({ aiStatus: 'paused', bySession: true, manualState: 'paused' }), undefined);
+  assert.deepEqual(deriveWorkItemState({ aiStatus: 'paused', bySession: true, manualState: 'paused' }), { status: 'paused' });
 });
 test('「等你核对」 is a ready ticket without a workflow that waits on its owner; without any one of the three it is not', () => {
   const words = '已经做完，等你核对；核对通过后关工单';
@@ -115,7 +118,7 @@ test('table order decides when several rows hold', () => {
     [{ aiStatus: 'parked', run: run({ status: 'done', awaiting: null, finishReason: '关票失败：x' }), hasQuestion: true, submitted: { waiting: false } }, 'wrapping'],
     [{ aiStatus: 'parked', run: run({ status: 'needs_owner', awaiting: 'owner', ownerPaused: true }), hasQuestion: true, submitted: { waiting: false } }, 'awaiting_answer'],
     [{ aiStatus: 'needs_owner', submitted: { waiting: false } }, 'queued'],
-    [{ manualState: 'executing', submitted: { waiting: false } }, 'running'],
+    [{ manualState: 'executing', submitted: { waiting: false } }, undefined],
   ];
   for (const [facts, status] of cases) assert.equal(deriveCardStatus(facts)?.status, status);
 });
@@ -129,4 +132,22 @@ test('work-item display status uses the table first, then the AIHub status fallb
     [{ aiStatus: 'needs_owner' }, 'awaiting_analysis'],
     ...['draft', 'ready', 'running', 'paused', 'parked', 'wrapping', 'done', 'canceled', 'failed'].map(status => [{ aiStatus: status }, status] as [CardStatusFacts, string])];
   for (const [facts, status] of cases) assert.equal(deriveWorkItemState(facts).status, status, JSON.stringify(facts));
+});
+test('runRow copies frozen workflow metadata, opener name, and waiting reason onto the card', () => {
+  const base: WorkflowRun = {
+    id: 'run_7', workflow: 'note', workflowVersion: '20270101.1', title: '周报', state: 'running',
+    step: 'write', stepIndex: 1, stepCount: 3, round: 1, at: '2027-01-01T00:00:00Z', dir: '/ws/capsules/run_7',
+    workspace: '/ws', opener: 'sess_1', openerName: '巡检助手',
+  };
+  const running = runRow(base);
+  assert.equal(running.workflow, 'note');
+  assert.equal(running.workflowVersion, '20270101.1');
+  assert.equal(running.stepIndex, 1);
+  assert.equal(running.stepCount, 3);
+  assert.equal(running.openerName, '巡检助手');
+  assert.equal(running.reason, undefined);
+  const waiting = runRow({ ...base, state: 'waiting', why: '定不了', question: '这份周报按什么排？\n\n1. 按时间' });
+  assert.equal(waiting.status, 'awaiting_answer');
+  assert.equal(waiting.group, 'waiting');
+  assert.equal(waiting.reason, '这份周报按什么排？');
 });

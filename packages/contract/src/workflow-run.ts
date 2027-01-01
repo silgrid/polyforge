@@ -8,9 +8,12 @@ export type WorkflowRunState = 'running' | 'waiting' | 'stopped' | 'done' | 'fai
 export type WorkflowRun = {
   id: string;
   workflow: string;
+  workflowVersion?: string;
   title: string;
   state: WorkflowRunState;
   step?: string;
+  stepIndex?: number;
+  stepCount?: number;
   round: number;
   at: string;
   endedAt?: string;
@@ -31,8 +34,20 @@ const runCardStates = { waiting: ['awaiting_answer', 'waiting'], stopped: ['paus
 const runEnded = ({ state }: WorkflowRun) => state === 'done' || state === 'failed';
 export const runKey = (id: string) => `${RunsScope.hub}/${id}`;
 export const runCard = (run: WorkflowRun): CardRow | undefined => runEnded(run) ? undefined : runRow(run);
-export function runRow({ id, workflow, title, state, step, at, workspace, opener, trouble, session }: WorkflowRun): CardRow {
+export function runRow({ id, workflow, workflowVersion, title, state, step, stepIndex, stepCount, at, workspace, opener, openerName, trouble, question, why, session }: WorkflowRun): CardRow {
   const [status, group] = trouble && state === 'running' ? ['butler_down', 'waiting'] as const : runCardStates[state as keyof typeof runCardStates] ?? runCardStates.running;
-  return { key: runKey(id), wi: id, profile: RunsScope.hub, project: RunsScope.project, workspace, slug: `${workflow} · ${id}`, goal: title,
-    status, group, createdAt: at, ...(step && { step }), ...(opener && { opener }), ...(session && { session }), ...(trouble && { reason: trouble }) };
+  const reason = trouble ?? (state === 'waiting' ? question?.split('\n', 1)[0]?.trim() || why : undefined);
+  return {
+    key: runKey(id), wi: id, profile: RunsScope.hub, project: RunsScope.project, workspace,
+    slug: `${workflow} · ${id}`, goal: title, workflow,
+    ...(workflowVersion && { workflowVersion }),
+    ...(stepIndex !== undefined && { stepIndex }),
+    ...(stepCount !== undefined && { stepCount }),
+    status, group, createdAt: at,
+    ...(step && { step }),
+    ...(opener && { opener }),
+    ...(openerName && { openerName }),
+    ...(session && { session }),
+    ...(reason && { reason }),
+  };
 }

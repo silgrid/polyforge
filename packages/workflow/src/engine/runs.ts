@@ -5,7 +5,7 @@ import { ERROR_CODES } from '@polyforge/contract/host';
 import type { Bus } from '@polyforge/events';
 import { errorText, PfError } from '@polyforge/kernel';
 import { oweKey, splitLane } from '../model/header.ts';
-import { movesRun, project as replay, runOpen, startsStep, stoodAt, type Choice, type Decision, type LaneSnapshot, type LedgerEntry, type Run } from '../model/run.ts';
+import { frozenWorkflowFacts, movesRun, pinVersion, project as replay, runOpen, startsStep, stoodAt, type Choice, type Decision, type LaneSnapshot, type LedgerEntry, type Run } from '../model/run.ts';
 import { butlerSession, type SessionOptions, type SessionParts } from './butler-session.ts';
 import type { ButlerParts } from './butler.ts';
 import { owesOf } from './check.ts';
@@ -200,7 +200,7 @@ export function workflowRuns(options: WorkflowRunsOptions) {
     }
   }
   async function start({ name, params = {}, ...input }: RunInput): Promise<WorkflowRun> {
-    const { header, pin } = await lanes.read(name);
+    const { header, pin, versionLabel } = await lanes.read(name);
     const missing = unmet(header, elsewhere.evidence);
     if (missing) throw refused(elsewhere.refusal(name, missing));
     const unknown = Object.keys(params).filter(key => !Object.hasOwn(header.params ?? {}, key));
@@ -210,7 +210,14 @@ export function workflowRuns(options: WorkflowRunsOptions) {
     const runId = reserve(input.workspace);
     try {
       await lanes.snapshot(name, join(dir(runId), 'lane'), pin);
-      await guard.open(runId, { ...input, project, header: freezeHeader({ ...header, params: { ...header.params, ...params } }) as Lane['header'], lane_pin: pin }, settings);
+      const laneVersion = versionLabel && versionLabel !== pinVersion(pin) ? versionLabel : undefined;
+      const lane = {
+        ...input, project,
+        header: freezeHeader({ ...header, params: { ...header.params, ...params } }) as Lane['header'],
+        lane_pin: pin,
+        ...(laneVersion && { lane_version: laneVersion }),
+      };
+      await guard.open(runId, lane, settings);
     } catch (error) {
       rmSync(dir(runId), { recursive: true });
       rmSync(join(root, runId));
@@ -231,10 +238,24 @@ export function workflowRuns(options: WorkflowRunsOptions) {
     const { header, workspace, text, boundTo } = laneOf(run);
     const opener = openerOf(run);
     const ledger = guard.ledger(runId);
-    const last = lastMove(runId).change, question = questionOf(runId), executing = rows.get(runId)?.view(), ended = !runOpen(run), result = ended && lastWords(run);
-    return { id: runId, workflow: header.lane, title: text?.trim().split('\n', 1)[0] || header.summary, state: workflowRunState(run, question !== undefined),
-      ...(step && { step }), round, at: ledger[0]!.at, ...(ended && { endedAt: ledger.at(-1)!.at }), ...(result && { result }), dir: dir(runId), workspace, ...(opener && { opener }), ...(text && { text }), ...(boundTo && { project: boundTo }),
-      ...(last.kind === 'decision' && { why: last.why }), ...(question && { question }), ...(executing?.reason && { trouble: executing.reason }), ...(executing?.sessionId && { session: executing.sessionId }) };
+    const last = lastMove(runId).change;
+    const question = questionOf(runId);
+    const executing = rows.get(runId)?.view();
+    const ended = !runOpen(run);
+    const result = ended && lastWords(run);
+    return {
+      id: runId, ...frozenWorkflowFacts(run),
+      title: text?.trim().split('\n', 1)[0] || header.summary,
+      state: workflowRunState(run, question !== undefined),
+      ...(step && { step }), round, at: ledger[0]!.at,
+      ...(ended && { endedAt: ledger.at(-1)!.at }),
+      ...(result && { result }), dir: dir(runId), workspace,
+      ...(opener && { opener }), ...(text && { text }), ...(boundTo && { project: boundTo }),
+      ...(last.kind === 'decision' && { why: last.why }),
+      ...(question && { question }),
+      ...(executing?.reason && { trouble: executing.reason }),
+      ...(executing?.sessionId && { session: executing.sessionId }),
+    };
   }
   async function stop(runId: string): Promise<WorkflowRun> {
     const run = find(runId);

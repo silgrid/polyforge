@@ -347,7 +347,9 @@ export function createStation({ config, adapters: nativeAdapters, harnesses: pro
       harnessQuota,
     }),
     ...items(pf, workspace, workspaces.scope, aihub.defaultHub, { machinesRevision: removals.count, localCards: profile => services.hubs.get(profile)?.cardFacts?.() ?? emptyLocalCardFacts(),
-      runs: () => services.cells().has(RunsScope.hub) ? services.runs().list() : [],
+      runs: () => services.cells().has(RunsScope.hub)
+        ? services.runs().list().map(run => ({ ...run, ...(run.opener && { openerName: services.sessionNamed(run.opener)?.name }) }))
+        : [],
       retryClaimed: (profile, wi) => services.hubs.get(profile)?.retryClaimed?.(wi), closed: services.sources.closed }),
     ...files(preview, readRoot, writeRoot, filePlace, fileReadOnly),
     ...hostPages(pf, workspace, workspaces.scope, state, github, health, debugSources, resourceSampler,

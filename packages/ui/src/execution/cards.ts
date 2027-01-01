@@ -115,7 +115,7 @@ export function useCards(transport: Transport, connectionKey: string | undefined
 }
 
 export type WaitingLine =
-  | { kind: 'card'; key: string; row: CardRow & { hub?: string } }
+  | { kind: 'card'; key: string; row: CardRow & { hub?: string }; askReason?: string }
   | { kind: 'ask'; key: string; row: ButlerRow & { hub?: string }; item: ButlerPending };
 export type CardGroups = {
   waiting: WaitingLine[]; running: CardRow[]; queue: CardRow[];
@@ -128,11 +128,19 @@ const relatedToWaiting = (row: ButlerRow, item: ButlerPending, waiting: readonly
   waiting.some(card => card.profile === row.cell && card.project === row.project
     && (card.wi === item.slug || card.slug === item.slug));
 
+const askForCard = (card: CardRow, butlers: readonly ButlerRow[] | undefined) =>
+  butlers?.filter(row => row.cell === card.profile && row.project === card.project)
+    .flatMap(row => row.pending)
+    .findLast(item => card.wi === item.slug || card.slug === item.slug);
+
 export function groupRunCards(rows: readonly CardRow[] | undefined, butlers: readonly ButlerRow[] | undefined, confirming: readonly RunPlace[] = []): CardGroups {
   const cards = (rows ?? []).map(row => row.group === 'running' && confirming.some(({ hub, wi }) => hub === row.profile && wi === row.wi)
     ? { ...row, group: 'waiting' as const, reason: '子 agent 等你确认' } : row);
   const waitingCards = cards.filter(row => row.group === 'waiting');
-  const waiting: WaitingLine[] = waitingCards.map(row => ({ kind: 'card', key: row.key, row }));
+  const waiting: WaitingLine[] = waitingCards.map(row => {
+    const askReason = row.reason ? undefined : askForCard(row, butlers)?.title;
+    return { kind: 'card', key: row.key, row, ...(askReason ? { askReason } : {}) };
+  });
   for (const row of butlers ?? []) {
     for (const item of row.pending) {
       if (!relatedToWaiting(row, item, waitingCards)) waiting.push({ kind: 'ask', key: `ask:${row.cell}:${row.project}:${item.id}`, row, item });

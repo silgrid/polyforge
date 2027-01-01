@@ -30,20 +30,25 @@
 .run-strip { display: flex; gap: 8px; margin: 0 -12px; padding: 6px 12px; list-style: none; overflow-x: auto; scroll-padding-inline: 12px;
   overscroll-behavior-x: contain; }
 .run-strip > li { flex: none; width: 180px; min-width: 0; }
-.run-card { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr auto; gap: 4px; width: 100%; height: 100%; padding: 8px 10px;
+.run-card { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr auto; gap: 5px; width: 100%; height: 100%; padding: 8px 10px;
   border: var(--hair) solid var(--line-box); border-radius: var(--r12); background: var(--surface); color: inherit; text-align: start; cursor: pointer; font: inherit; }
 .run-card:hover { background: var(--hover); }
 :where(.run-group[data-group='running']) .run-card { border-color: color-mix(in srgb, var(--green) 35%, var(--line));
   background: color-mix(in srgb, var(--green-bg) 75%, var(--surface)); }
 :where(.run-group[data-group='running']) .run-card:hover { background: color-mix(in srgb, var(--hover) 50%, color-mix(in srgb, var(--green-bg) 75%, var(--surface))); }
 .run-card:is([aria-pressed='true'], [aria-expanded='true']) { border-color: var(--blue); box-shadow: inset 0 0 0 1px var(--blue); }
-.run-pane .run-card > b { overflow: hidden; font: var(--pf-ui-medium) calc(12.5px * var(--pf-ui-scale, 1)) / 1.5 var(--pf-font-mono); text-overflow: ellipsis; white-space: nowrap; }
-.run-card-title { font-size: calc(13px * var(--pf-ui-scale, 1)); line-height: 1.4;
-  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
-.run-card-meta { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.run-card-meta small { min-width: 0; overflow: hidden; color: var(--muted); text-overflow: ellipsis; white-space: nowrap; }
-.run-card-meta[data-quota] { flex-wrap: wrap; gap: 2px 6px; }
-.run-card-meta[data-quota] small { flex-basis: 100%; white-space: normal; word-break: keep-all; }
+.run-card-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 3px 6px; min-width: 0; }
+.run-pane .run-card-name { flex: 1 1 3em; min-width: 0; overflow: hidden; font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-bold); line-height: 1.4; text-overflow: ellipsis; white-space: nowrap; }
+.run-card-head .work-status { flex: none; white-space: nowrap; }
+.run-card-progress { display: grid; align-content: start; gap: 4px; min-width: 0; }
+.run-card-progress small { min-width: 0; overflow: hidden; color: var(--muted); font-size: calc(11.5px * var(--pf-ui-scale, 1)); line-height: 1.35; text-overflow: ellipsis; white-space: nowrap; }
+.run-card-bar { display: block; height: 3px; border-radius: 999px; background: color-mix(in srgb, var(--line) 85%, transparent); overflow: hidden; }
+.run-card-bar > i { display: block; height: 100%; border-radius: inherit; background: var(--green); }
+:where(.run-group[data-group='waiting']) .run-card-bar > i { background: var(--amber); }
+.run-card-reason { min-width: 0; align-self: start; color: var(--muted); font-size: calc(11.5px * var(--pf-ui-scale, 1)); line-height: 1.4; white-space: normal; overflow-wrap: anywhere; }
+:where(.run-group[data-group='waiting']) .run-card-reason { color: var(--text); }
+.run-card-reason[data-quota] { word-break: keep-all; }
+.run-card-sub { min-width: 0; overflow: hidden; color: var(--muted); font-size: calc(11.5px * var(--pf-ui-scale, 1)); line-height: 1.35; text-overflow: ellipsis; white-space: nowrap; }
 .run-retry { display: grid; justify-items: start; gap: 4px; }
 
 .run-butler-note { padding: 14px 12px; }
@@ -97,7 +102,7 @@
 .run-pane[data-phone] .run-cards { flex: 1; max-height: none; }
 .run-pane[data-phone] .run-strip { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); margin: 0; padding: 8px 0; overflow: visible; }
 .run-pane[data-phone] .run-strip > li { width: auto; max-width: 180px; }
-.run-pane[data-phone] :is(.run-card, .queue-card-ref, .run-conv-who) > b { overflow-wrap: anywhere; white-space: normal; }
+.run-pane[data-phone] :is(.run-card-name, .queue-card-ref, .run-conv-who > b) { overflow-wrap: anywhere; white-space: normal; }
 .run-pane[data-phone] .run-group + .run-group { margin-top: 12px; }
 .run-pane[data-phone] .run-project-tabs { --phone-tap: 38px; row-gap: 8px; }
 .run-pane[data-phone] .run-project-tab { min-height: 30px; }

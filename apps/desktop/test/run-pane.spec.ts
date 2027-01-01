@@ -36,11 +36,14 @@ test.describe.configure({ timeout: 60_000 });
 test('所有卡片宽度都是 180：桌面所有卡片一样宽且内容不溢出', async ({ page }, info) => {
   await page.route('**/api/polyforge/cards', route => route.fulfill({ json: { cards: [
     { key: 'wi:default:wi_run475', wi: 'wi_run475', profile: 'default', workspace: '/fixture/work', project: 'polyforge',
-      slug: 'polyforge#475', goal: '等你回答的票', status: 'awaiting_answer', group: 'waiting' },
+      slug: 'polyforge#475', workflow: 'develop', workflowVersion: '20261231.1', stepCount: 6, reason: '返工次数已用完：构建失败',
+      goal: '等你回答的票', status: 'awaiting_answer', group: 'waiting' },
     { key: 'wi:default:wi_run473', wi: 'wi_run473', profile: 'default', workspace: '/fixture/work', project: 'polyforge',
-      slug: 'polyforge#473', goal: '运行中的票', status: 'running', group: 'running', step: 'review' },
-    { key: 'wi:default:wi_run88', wi: 'wi_run88', profile: 'default', workspace: '/fixture/work', project: 'sandbox',
-      slug: 'sandbox#88', goal: '登录页修复', status: 'running', group: 'running', step: 'verification' },
+      slug: 'polyforge#473', workflow: 'develop', workflowVersion: '20261231.1', goal: '运行中的票', status: 'running', group: 'running',
+      step: 'review', stepIndex: 2, stepCount: 6 },
+    { key: '@runs/run_7', wi: 'run_7', profile: '@runs', workspace: '/fixture/work', project: 'runs',
+      slug: 'weekly-report · run_7', workflow: 'weekly-report', workflowVersion: '20270101.1', goal: '生成本周发布周报',
+      status: 'running', group: 'running', step: 'write', stepIndex: 1, stepCount: 3, openerName: '巡检助手' },
     { key: 'task:default:task_wide', taskId: 'task_wide', profile: 'default', workspace: '/fixture/work', project: 'polyforge',
       goal: '很长的任务目标，用来检查卡片窄的时候是否换行', status: 'running', group: 'running' },
   ], failures: [] } }));
@@ -54,18 +57,18 @@ test('所有卡片宽度都是 180：桌面所有卡片一样宽且内容不溢�
   expect(new Set(widths.map(width => Math.round(width))).size).toBe(1);
   const overflow = await all.evaluateAll(nodes => nodes.map(node => {
     const box = node.getBoundingClientRect();
-    const meta = node.querySelector('.run-card-meta') as HTMLElement;
+    const head = node.querySelector('.run-card-head') as HTMLElement;
     return {
       card: node.scrollWidth - node.clientWidth,
-      meta: meta.scrollWidth - meta.clientWidth,
-      outside: [...node.querySelectorAll('.work-status, .run-card-meta small')].filter(part => {
+      head: head.scrollWidth - head.clientWidth,
+      outside: [...node.querySelectorAll('.work-status, .run-card-reason, .run-card-progress small, .run-card-sub')].filter(part => {
         const partBox = part.getBoundingClientRect();
         return partBox.left < box.left - 0.5 || partBox.right > box.right + 0.5;
       }).map(part => part.textContent),
     };
   }));
-  expect(overflow).toEqual(Array.from({ length: 4 }, () => ({ card: 0, meta: 0, outside: [] })));
-  await expect(all.first().locator('.run-card-title')).toHaveCSS('-webkit-line-clamp', '2');
+  expect(overflow).toEqual(Array.from({ length: 4 }, () => ({ card: 0, head: 0, outside: [] })));
+  await expect(all.first().locator('.run-card-sub')).toHaveCSS('text-overflow', 'ellipsis');
   await shot(page, info, 'desktop-cards-180');
 });
 
@@ -74,16 +77,18 @@ test('the running cards and a filter per project; the conversation under them st
   const cards = pane(page).getByRole('region', { name: '运行卡片' });
   const running = pane(page).getByRole('region', { name: '运行中' });
   const waiting = pane(page).getByRole('region', { name: '卡住了，等你' });
-  await expect(running.getByRole('button', { name: /^polyforge#473/ })).toBeVisible();
+  await expect(running.getByRole('button', { name: /polyforge#473/ })).toBeVisible();
   await expect(running.getByRole('button', { name: /sandbox#88/ })).toBeVisible();
   await expect(waiting.getByRole('heading')).toHaveText('卡住了，等你（2）');
   await expect(running.getByRole('heading')).toHaveText('运行中（2）');
   await expect(pane(page).getByRole('heading', { level: 2 }).locator('.side-tab-count')).toHaveText('4');
   await shot(page, info, 'desktop-cards');
-  const title = running.getByRole('button', { name: /^polyforge#473/ }).locator('.run-card-title');
-  await expect.soft(title).toHaveCSS('-webkit-line-clamp', '2');
-  expect.soft(await title.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true);
-  const waitingCard = waiting.getByRole('button', { name: /^polyforge#475/ });
+  const card473 = running.getByRole('button', { name: /polyforge#473/ });
+  await expect(card473).toHaveAccessibleName(/^开发，运行中，第 2 \/ 5 步 · 审查，polyforge#473 /);
+  const sub = card473.locator('.run-card-sub');
+  await expect.soft(sub).toHaveCSS('text-overflow', 'ellipsis');
+  expect.soft(await sub.evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true);
+  const waitingCard = waiting.getByRole('button', { name: /polyforge#475/ });
   await expect.soft(waitingCard.locator('.work-status')).toHaveCSS('white-space', 'nowrap', { timeout: 1500 });
   await expect.soft(cards.getByRole('combobox', { name: '按项目筛选' })).toHaveCount(0, { timeout: 1500 });
 
@@ -96,11 +101,11 @@ test('the running cards and a filter per project; the conversation under them st
   await expect(all).toHaveAttribute('aria-pressed', 'true');
   await pickProject(cards, 'default', 'sandbox');
   await expect(cards.getByRole('button', { name: /polyforge#/ })).toHaveCount(0);
-  await expect(conversation(page).getByRole('heading', { name: '管家底层接口' })).toBeVisible();
+  await expect(conversation(page).getByRole('heading', { name: /管家底层接口/ })).toBeVisible();
   await expect(cards.getByRole('button', { name: /sandbox#88/ })).toBeVisible();
   await expect(all).toHaveAttribute('aria-pressed', 'false');
   await all.click();
-  await expect(cards.getByRole('button', { name: /^polyforge#473/ })).toBeVisible();
+  await expect(cards.getByRole('button', { name: /polyforge#473/ })).toBeVisible();
 });
 
 test('step model and effort menus keep a row of height and stay in the viewport', async ({ page }) => {
@@ -234,7 +239,7 @@ test('筛选：「全部」加每个 AIHub 一个下拉，按显示的名字排�
   await expect(acme).toHaveCSS('color', await acme.evaluate(node => getComputedStyle(node).borderTopColor));
   await toRunning(page);
   await expect(filterOf(runCards(page)).getByRole('button')).toHaveText(['全部 3', 'acme-engineering · billing 1', 'lab 1', '内置 AIHub 0']);
-  await expect(refs(runCards(page))).toHaveText(['billing#2 · acme-engineering']);
+  await expect(runCards(page).locator('.run-card-sub')).toHaveText([/^billing#2 · acme-engineering /]);
   await toQueue(page);
   await acme.click();
   await expect(filter.getByRole('radio', { name: /^billing/ })).toBeChecked();
@@ -283,8 +288,15 @@ test('cards of same-named projects name their AIHub', async ({ page }) => {
       inHub('acme', 'billing#11', queued), inHub('default', 'billing#12', queued), inHub('acme', 'docs#13', queued),
       inHub('acme', 'infra#14', queued), inHub('lab', 'infra#14', queued)] }, [], twins);
   await toRunning(page);
-  await expect(refs(runCards(page))).toHaveText(['billing · acme', 'billing#1 · acme', 'billing#2 · 内置 AIHub', 'docs#3', '任务 · 内置 AIHub']);
-  const title = pane(page).locator('.run-conv-who b');
+  const runCardTexts = await runCards(page).locator('.run-card').evaluateAll(nodes => nodes.map(node => node.textContent ?? ''));
+  expect(runCardTexts).toEqual([
+    expect.stringContaining('billing · acme'),
+    expect.stringContaining('billing#1 · acme'),
+    expect.stringContaining('billing#2 · 内置 AIHub'),
+    expect.stringContaining('docs#3'),
+    expect.stringContaining('任务 · 内置 AIHub'),
+  ]);
+  const title = pane(page).locator('.run-conv-ref');
   await cardOf(page, 'billing#2 ').click();
   await expect(title).toHaveText('billing#2 · 内置 AIHub');
   await cardOf(page, 'docs#3').click();
@@ -466,7 +478,7 @@ test('草稿灰底虚线、排队淡黄、没跑起来红、运行淡绿：三�
   const running = world({ wi: 'wi_run', slug: 'polyforge#700', goal: '自带 AIHub' });
   await openWorld(page, { ...running, cards: [...running.cards, ...queueCards()] });
   const away = () => page.mouse.move(5, 5);
-  const run = pane(page).getByRole('region', { name: '运行中' }).getByRole('button', { name: /^polyforge#700/ });
+  const run = pane(page).getByRole('region', { name: '运行中' }).getByRole('button', { name: /polyforge#700/ });
   const blue = () => page.evaluate(() => {
     const probe = document.body.appendChild(document.createElement('i'));
     probe.style.color = 'var(--blue)';
@@ -531,7 +543,7 @@ test('「确认并开跑」连按只提交一次，成功后在排队中；被�
   await broadcast(page);
   await expect(queueCard(page, 'polyforge#633')).toHaveCount(0);
   await toRunning(page);
-  await expect(pane(page).getByRole('region', { name: '运行中' }).getByRole('button', { name: /^polyforge#633/ })).toBeVisible();
+  await expect(pane(page).getByRole('region', { name: '运行中' }).getByRole('button', { name: /polyforge#633/ })).toBeVisible();
 });
 
 test('做完的票在「等你核对」：写明已经做完，没有「开跑」；红数算上它', async ({ page }) => {
@@ -872,7 +884,8 @@ test('顶栏的数字与面板一致：红数是「卡住了，等你」的行�
   const waiting = pane(page).getByRole('region', { name: '卡住了，等你' });
   await expect(waiting.getByRole('heading')).toHaveText('卡住了，等你（2）');
   await expect(waiting.locator('.run-card')).toHaveCount(2);
-  await expect(waiting.getByText('这张票的问题')).toHaveCount(0);
+  await expect(waiting.getByRole('button', { name: '启动智能体提问 这张票的问题' })).toHaveCount(0);
+  await expect(waiting.getByText('这张票的问题')).toBeVisible();
   await expect(waiting.getByText('退回草稿的票的提问')).toBeVisible();
 });
 
@@ -1377,4 +1390,65 @@ test('任务详情断网时打开，恢复后自己接着读；主机拒绝的�
   await page.route('**/api/polyforge/tasks/task_1?*', route => route.fulfill({ status: 404, json: { error: '没有这个任务。' } }));
   await card.click();
   await expect(report.getByRole('alert')).toHaveText('无法读取任务详情：没有这个任务。');
+});
+
+test('工作流为主的卡片和对话标题：有票、不用票、准备中、卡住、失败各自排好，读屏也是工作流在前', async ({ page }) => {
+  const customHeader = { format: 1, lane: '周报巡检', summary: '收集本周动态并写周报', steps: [
+    { id: 'collect', run: 'session' }, { id: 'draft', run: 'session' }, { id: 'check', run: 'session' },
+  ] };
+  const state = world(
+    { wi: 'wi_dev', slug: 'polyforge#501', goal: '卡片改成以工作流为主',
+      card: { workflow: 'develop', workflowVersion: '20270101.1', step: 'review', stepIndex: 2, stepCount: 6 } },
+    { wi: 'wi_prep', slug: 'polyforge#502', goal: '刚认领还没进第一步',
+      card: { workflow: 'develop', workflowVersion: '20270101.1', step: undefined, stepIndex: undefined, stepCount: 6 } },
+    { wi: 'wi_stuck', slug: 'polyforge#503', goal: '构建超时卡住等你', waiting: true,
+      card: { workflow: 'develop', workflowVersion: '20270101.1', reason: '返工次数已用完：集成测试连续两次失败' } },
+    { wi: 'wi_fail', slug: 'polyforge#504', goal: '收尾推送被拒绝',
+      card: { workflow: 'develop', workflowVersion: '20270101.1', status: 'wrapping', group: 'running', reason: '推送失败：远端分支已更新' } },
+  );
+  await openWorld(page, {
+    ...state,
+    open: [{
+      wi: 'run_9', workflow: '周报巡检', title: '整理第 1 周发布记录', state: 'running', header: customHeader,
+      changes: [{ kind: 'step.started', session: 'step-collect', step: 'collect' }],
+      more: { workflowVersion: '20270101.3', opener: 'auto-1', openerName: '定时巡检' },
+    }],
+  });
+
+  const stuck = cardOf(page, 'polyforge#503');
+  await expect(stuck.locator('.run-card-name')).toHaveText('开发');
+  await expect(stuck.locator('.run-card-reason')).toHaveText('返工次数已用完：集成测试连续两次失败');
+  await expect(stuck.locator('.run-card-sub')).toHaveText('polyforge#503 构建超时卡住等你');
+  await expect(stuck).toHaveAccessibleName('开发，等你答复，返工次数已用完：集成测试连续两次失败，polyforge#503 构建超时卡住等你');
+
+  const dev = cardOf(page, 'polyforge#501');
+  await expect(dev.locator('.run-card-name')).toHaveText('开发');
+  await expect(dev.locator('.run-card-progress small')).toHaveText('第 2 / 6 步 · 审查');
+  await expect(dev.locator('.run-card-bar > i')).toBeVisible();
+  await expect(dev.locator('.run-card-sub')).toHaveText('polyforge#501 卡片改成以工作流为主');
+  await expect(dev).toHaveAccessibleName('开发，运行中，第 2 / 6 步 · 审查，polyforge#501 卡片改成以工作流为主');
+
+  const prep = cardOf(page, 'polyforge#502');
+  await expect(prep.locator('.run-card-progress small')).toHaveText('准备中');
+  await expect(prep.locator('.run-card-bar')).toHaveCount(0);
+
+  const fail = cardOf(page, 'polyforge#504');
+  await expect(fail.locator('.run-card-reason')).toHaveText('推送失败：远端分支已更新');
+
+  const standalone = cardOf(page, '周报巡检 · run_9');
+  await expect(standalone.locator('.run-card-name')).toHaveText('周报巡检');
+  await expect(standalone.locator('.run-card-progress small')).toHaveText('第 1 / 3 步 · 收集');
+  await expect(standalone.locator('.run-card-sub')).toHaveText('定时巡检 · 整理第 1 周发布记录');
+  await expect(standalone).toHaveAccessibleName('周报巡检，运行中，第 1 / 3 步 · 收集，定时巡检 · 整理第 1 周发布记录');
+
+  await dev.click();
+  await expect(conversation(page).locator('.run-conv-workflow')).toHaveText('开发');
+  await expect(conversation(page).locator('.run-conv-version')).toHaveText('20270101.1');
+  await expect(conversation(page).locator('.run-conv-head h2')).toHaveText('polyforge#501 卡片改成以工作流为主');
+  await expect(conversation(page).getByRole('button', { name: '打开工单' })).toBeVisible();
+
+  await standalone.click();
+  await expect(conversation(page).locator('.run-conv-workflow')).toHaveText('周报巡检');
+  await expect(conversation(page).locator('.run-conv-version')).toHaveText('20270101.3');
+  await expect(conversation(page).locator('.run-conv-head h2')).toHaveText('整理第 1 周发布记录');
 });

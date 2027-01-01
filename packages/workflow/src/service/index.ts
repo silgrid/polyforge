@@ -458,14 +458,14 @@ export function workflow({ factory, custom, registry, sessions }: WorkflowOption
     const row = makeRead(files, { name: pin.name, source: pin.source, version: pin.version }, pin, {
       builtin: pin.source === 'factory', versionLabel: shortHash(pin.hash),
     });
-    return { header: row.header, pin: row.pin };
+    return { header: row.header, pin: row.pin, versionLabel: row.versionLabel };
   }
   async function snapshot(name: string, destination: string, pinned?: LanePin) {
-    const { files, header, pin } = await read(name, pinned);
+    const { files, header, pin, versionLabel } = await read(name, pinned);
     // A later claim of this ticket must read the same content, whatever the host package is by then.
     if (pin.source !== 'registry') await writeContent(custom, files);
     await saveSnapshot(destination, files);
-    return { header, pin };
+    return { header, pin, versionLabel };
   }
   async function list(): Promise<LaneEntry[]> {
     const laneManifest = await readLaneManifest(custom);

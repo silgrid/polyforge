@@ -7,7 +7,10 @@ import { git } from '../taskrepo/index.ts';
 import type { ProjectSettings } from './start.ts';
 
 export type Repo = { name: string; dir: string; branch: string; target: string; base: string };
-export type Snapshot = { project: string; slug?: string; memory?: string; header: LaneHeader; repos: Repo[]; lane_pin: LanePin; childrenBranch?: string };
+export type Snapshot = {
+  project: string; slug?: string; memory?: string; header: LaneHeader; repos: Repo[];
+  lane_pin: LanePin; lane_version?: string; childrenBranch?: string;
+};
 
 export function frozenLane(lane: LaneSnapshot): Snapshot {
   return lane as Snapshot;

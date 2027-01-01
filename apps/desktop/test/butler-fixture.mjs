@@ -28,12 +28,15 @@ export function butlerDefaults() {
     ],
     cards: [
       { key: 'wi:default:wi_run473', wi: 'wi_run473', profile: 'default', workspace: '/fixture/work', project: 'polyforge',
-        slug: 'polyforge#473', status: 'running', group: 'running', step: 'review', model: 'claude:claude-opus-5-5:high',
+        slug: 'polyforge#473', workflow: 'develop', workflowVersion: '20261231.1', status: 'running', group: 'running', step: 'review', stepIndex: 2, stepCount: 5,
+        model: 'claude:claude-opus-5-5:high',
         goal: '车道改到本地，保留独立工作树、验收记录与回退说明；下次恢复时能从同一个执行步骤继续，并保留原来的配置和测试证据。若发现新的阻断问题，仍要提供独立复现与验证。' },
       { key: 'wi:default:wi_run475', wi: 'wi_run475', profile: 'default', workspace: '/fixture/work', project: 'polyforge',
-        slug: 'polyforge#475', status: 'awaiting_answer', group: 'waiting', step: 'build', goal: '管家底层接口' },
+        slug: 'polyforge#475', workflow: 'develop', workflowVersion: '20261231.1', status: 'awaiting_answer', group: 'waiting', step: 'build', stepIndex: 1, stepCount: 5,
+        goal: '管家底层接口' },
       { key: 'wi:default:wi_run88', wi: 'wi_run88', profile: 'default', workspace: '/fixture/work', project: 'sandbox',
-        slug: 'sandbox#88', status: 'running', group: 'running', step: 'verification', goal: '登录页修复' },
+        slug: 'sandbox#88', workflow: 'develop', workflowVersion: '20261231.1', status: 'running', group: 'running', step: 'verification', stepIndex: 3, stepCount: 5,
+        goal: '登录页修复' },
     ],
     dispatch: {
       wi_run473: { wi: 'wi_run473', posture: 'running', steps: [
@@ -131,8 +134,18 @@ export function createButler(options, sessions, publish) {
     return { taken };
   }
   function open({ wi, workflow = 'note', title = '周报', text, state: now = 'running', at = new Date().toISOString(), header, changes = [], members, session = `agent-${wi}`, reason, more = {}, context }) {
-    const lane = { project: 'none', header };
-    const about = { id: wi, workflow, title, state: now, round: 0, at, dir: '/fixture/runs', workspace: '/fixture/work', ...(text && { text }), ...more };
+    const lane = { project: 'none', header, lane_version: more.workflowVersion ?? '20261231.1' };
+    const startedStep = changes.findLast(change => change.kind === 'step.started')?.step;
+    const step = more.step ?? startedStep;
+    const stepCount = header?.steps?.length;
+    const atIndex = step && header?.steps ? header.steps.findIndex(item => item.id === step) : -1;
+    const asked = changes.findLast(change => change.kind === 'decision' && change.action === 'park');
+    const about = {
+      id: wi, workflow, workflowVersion: lane.lane_version, title, state: now,
+      ...(step && { step }), ...(atIndex >= 0 && { stepIndex: atIndex + 1 }), ...(stepCount !== undefined && { stepCount }),
+      round: 0, at, dir: '/fixture/runs', workspace: '/fixture/work',
+      ...(text && { text }), ...(asked?.why && { why: asked.why }), ...(asked?.question && { question: asked.question }), ...more,
+    };
     const ended = now === 'done' || now === 'failed', held = now === 'stopped';
     (state.runs ??= {})[wi] = { hub: RunsScope.hub, project: RunsScope.project, about, members: { agents: {}, butler: '', woken: {}, ...members },
       run: { wi, step: '', round: 0, lane, status: ended ? now === 'done' ? 'done' : 'fail' : held || now === 'waiting' ? 'needs_owner' : 'active',

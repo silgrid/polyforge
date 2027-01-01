@@ -15,14 +15,18 @@ const items = [
   ticket(713, '开关的名字写错了', { status: 'needs_owner', displayStatus: 'awaiting_analysis', brief, approval: true }),
   ticket(714, '登录页修复', { status: 'ready', displayStatus: 'ready', bundle_name: 'develop' }),
   ticket(715, '帮助页的链接', { status: 'draft', displayStatus: 'draft' }),
+  ticket(716, '修复缓存失效', { status: 'running', displayStatus: 'running', bundle_name: 'develop', currentStep: 'build' }),
 ];
 const notes = [{ id: 'win_1', kind: 'notice', title: '顺手改了标点', body: '', state: 'open', step: 'session', round: 0, notedAt: '2026-12-26T10:00:00Z' },
   { id: 'win_2', kind: 'notice', title: '构建记的一条', body: '', state: 'open', step: 'build', round: 2, notedAt: '2026-12-26T10:01:00Z' }];
 const reasons: Record<string, string> = { wi_h711: reason, wi_h713: reason };
 const card = ({ id, slug, goal }: typeof items[number], more: Record<string, unknown>) => ({ key: `wi:default:${id}`, wi: id, slug, goal, profile: 'default',
   workspace: '/fixture/work', project: 'polyforge', group: 'queue', priority: 'normal', createdAt: at(0), ...more });
-const cards = [card(items[1]!, { status: 'running', group: 'running', step: 'session' }), card(items[0]!, { status: 'ready', reason }),
-  card(items[3]!, { status: 'ready' }), card(items[2]!, { status: 'awaiting_analysis', reason, brief, approval: true })];
+const cards = [
+  card(items[5]!, { status: 'running', group: 'running', workflow: 'develop', workflowVersion: '20261231.1', step: 'build', stepIndex: 1, stepCount: 6 }),
+  card(items[0]!, { status: 'ready', reason }),
+  card(items[3]!, { status: 'ready' }), card(items[2]!, { status: 'awaiting_analysis', reason, brief, approval: true }),
+];
 
 const list = (page: Page) => page.getByRole('region', { name: '工单列表', exact: true });
 const detail = (page: Page) => page.getByRole('region', { name: '工单详情', exact: true });
@@ -45,8 +49,12 @@ async function open(page: Page) {
 async function walk(page: Page, size: string, phone: boolean) {
   await open(page);
   await toRunning(page);
-  await expect(cardOf(page, 'polyforge#712')).toHaveText(/运行中会话在做$/);
-  await shot(page, `${size}-在跑的工作流-会话在做`);
+  await expect(tool(page).locator('.shell-tool-count')).toHaveText('1');
+  await expect(pane(page).getByRole('heading', { level: 2 }).locator('.side-tab-count')).toHaveText('1');
+  await expect(pane(page).getByRole('group', { name: '按项目筛选卡片' }).getByRole('button')).toHaveText(['全部 1', 'default 1']);
+  await expect(cardOf(page, 'polyforge#716')).toBeVisible();
+  await expect(cardOf(page, 'polyforge#712')).toHaveCount(0);
+  await shot(page, `${size}-在跑的工作流-无会话票`);
   await toQueue(page);
   const start = (n: number) => queueCard(page, `polyforge#${n}`).getByRole('button', { name: /^(确认并)?开跑/ });
   await expect(queueCard(page, 'polyforge#711')).toContainText(reason);
@@ -95,7 +103,7 @@ async function walk(page: Page, size: string, phone: boolean) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
 }
 
-test('主会话的票：工作流写「主会话」，就绪时写明在会话里开始、没有开跑的按钮，认领后写「会话在做」', async ({ page }) => {
+test('主会话的票：工作流写「主会话」，就绪时写明在会话里开始、没有开跑的按钮，认领后不进在跑的工作流而工单页写「会话在做」', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await walk(page, '1440', false);
 });

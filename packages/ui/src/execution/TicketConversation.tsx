@@ -4,14 +4,14 @@ import { errorText, isRunID, runRow, type CardRow } from '@polyforge/contract';
 import { dateMinute, formatDuration, type OpenWorkItem } from '@polyforge/ui/kit/browser';
 import { Icon, RailMenu } from '@polyforge/ui/kit/components';
 import { SafeSessionMarkdown } from '@polyforge/ui/kit/components';
-import { continueRun, stopRun } from '@polyforge/ui/workflow';
+import { continueRun, stopRun, versionText } from '@polyforge/ui/workflow';
 import { Asks, type WorkLabels } from './ButlerAsk.tsx';
 import { restartButler, type ButlerPending } from './butler-client.ts';
 import { useRun } from './LivePanels.tsx';
 import { RetryButton } from './RetryButton.tsx';
 import { readRun } from './run-client.ts';
 import { stateIcon, stateText, stepWord } from './run-steps.ts';
-import { cardRef, cardTitle, moveInRow, runnerOf } from './RunCards.tsx';
+import { cardRef, cardTitle, cardWorkflowName, moveInRow, runnerOf, workflowDisplayName } from './RunCards.tsx';
 import { runEnded, useRunSteps, useTicketWords, type RenderStep, type RunSnapshot, type RunTicketButler } from './RunView.tsx';
 import { TicketWordsContext } from '@polyforge/ui/session/pane';
 import { dispatchClient } from './dispatch-client.ts';
@@ -110,15 +110,31 @@ export function TicketConversation({ row: card, asks, onAnswered, onBack, onOpen
     try { await act(wi); setMoving({}); } catch (failure) { setMoving({ error: errorText(failure) }); }
   }
   const hint = asking.slots.placeholder ?? (row.status === 'stuck' ? `告诉${name}接下来怎么做` : `和${name}说话…`);
-  const title = cardTitle(row), ref = cardRef(row), words = useTicketWords(snapshot, title, labels);
-  const starter = row.opener ? ticketButler?.starter?.(row.opener) : undefined, starterName = starter?.title ?? about?.openerName;
+  const title = cardTitle(row);
+  const ref = cardRef(row);
+  const words = useTicketWords(snapshot, title, labels);
+  const starter = row.opener ? ticketButler?.starter?.(row.opener) : undefined;
+  const starterName = starter?.title ?? about?.openerName ?? row.openerName;
+  const frozenLane = snapshot?.run.lane as { lane_version?: unknown; lane_pin?: { source?: string; version?: number; hash?: string } } | undefined;
+  const rawVersion = row.workflowVersion ?? about?.workflowVersion
+    ?? (typeof frozenLane?.lane_version === 'string' && frozenLane.lane_version
+      ? frozenLane.lane_version
+      : frozenLane?.lane_pin?.source === 'registry'
+        ? String(frozenLane.lane_pin.version)
+        : frozenLane?.lane_pin?.hash ? `sha256:${frozenLane.lane_pin.hash.replace(/^sha256:/, '').slice(0, 12)}` : undefined);
+  const wfName = workflowDisplayName(snapshot?.header.lane) ?? cardWorkflowName(row) ?? ref;
+  const wfVersion = rawVersion ? versionText(rawVersion) : undefined;
   const result = over && about && <section className="run-result" data-state={about.state}>
     <h4>{about.state === 'failed' ? '没做成' : '结果'}</h4>{about.why && <p>{about.why}</p>}
     {about.result && <><h5>最后一次交接</h5><SafeSessionMarkdown text={about.result} /></>}</section>;
   return <TicketWordsContext value={words}><section ref={root} className="run-conv" aria-label={`${name}对话`}>
     <header className="run-conv-head">
       {onBack && <button type="button" className="run-icon-button run-conv-back" data-tap="wide" aria-label="返回卡片列表" onClick={onBack}>‹</button>}
-      <div className="run-conv-who"><b title={ref}>{ref}</b>{labels.workStatus({ value: !over ? row.status : snapshot.run.status === 'fail' ? 'failed' : 'done', wi })}</div>
+      <div className="run-conv-who">
+        <b className="run-conv-workflow" title={wfName}>{wfName}</b>
+        {wfVersion && <span className="run-conv-version" title={wfVersion}>{wfVersion}</span>}
+        {labels.workStatus({ value: !over ? row.status : snapshot.run.status === 'fail' ? 'failed' : 'done', wi })}
+      </div>
       <div className="run-conv-tools">
         {ticketButler?.onOpen && <button type="button" className="shell-button" data-tap disabled={!session}
           onClick={() => ticketButler.onOpen!({ ...session!, title: `${name} · ${run ? wi : ref}` })}>打开会话</button>}
@@ -130,9 +146,15 @@ export function TicketConversation({ row: card, asks, onAnswered, onBack, onOpen
           { label: '公开给队友', checked: running?.public === true, disabled: !running?.sessionId,
             run: () => void butler.publish(running!.sessionId!, !running!.public) }]} />
       </div>
-      <h2 title={title}>{title}</h2>
-      {(run || starterName) && <p className="run-conv-from">{!starterName ? row.opener ? '会话里开的' : '从「工作流」页开的'
-        : <>会话「{starter ? <button type="button" className="session-link" onClick={starter.open}>{starterName}</button> : starterName}」开的</>}{about && ` · ${dateMinute(about.at)}`}</p>}
+      {run
+        ? <h2 title={title}>{title || wi}</h2>
+        : <h2 title={[ref, title].filter(Boolean).join(' ')}><span className="run-conv-ref">{ref}</span>{title && <> {title}</>}</h2>}
+      {(run || starterName) && <p className="run-conv-from">
+        {run && <span className="run-conv-id">{wi} · </span>}
+        {!starterName ? row.opener ? '会话里开的' : '从「工作流」页开的'
+          : <>会话「{starter ? <button type="button" className="session-link" onClick={starter.open}>{starterName}</button> : starterName}」开的</>}
+        {about && ` · ${dateMinute(about.at)}`}
+      </p>}
       {row.reason && !down && <p className="run-conv-reason">{row.reason}</p>}
     </header>
     {snapshot && <Steps snapshot={snapshot} wi={wi} profile={profile} {...steps} />}
