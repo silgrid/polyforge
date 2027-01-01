@@ -62,7 +62,13 @@ export function EditingSessionSlot({
     label={title}
     showLocation={false}
     onSwitched={onSwitched}
-    onSettled={() => { read(); onRefresh(); }}
-    onActivity={() => { read(); onList?.(); }}
+    onSettled={() => {
+      read();
+      onRefresh();
+    }}
+    onActivity={() => {
+      read();
+      onList?.();
+    }}
   />;
 }

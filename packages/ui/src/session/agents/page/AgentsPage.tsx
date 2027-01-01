@@ -17,6 +17,29 @@ import { AgentFace } from './AgentFace.tsx';
 import type { AgentSessions } from './AgentRuns.tsx';
 import './agents-page.css';
 
+function agentDeletePoints(
+  subject: Agent | undefined,
+  drafts: readonly AgentDraft[],
+  timers: Record<string, { timers: readonly unknown[] }> | undefined,
+  listeners: Record<string, { listeners: readonly unknown[] }> | undefined,
+  shares: ReturnType<typeof useShares>,
+): string[] {
+  const deletingTimers = Boolean(subject && timers?.[subject.id]?.timers.length);
+  const deletingListeners = Boolean(subject && listeners?.[subject.id]?.listeners.length);
+  const deletingShared = Boolean(subject && hasOnlineShare('agent', subject.id, subject.shared, shares.rows, shares.error));
+  const deletedParts = [
+    '历史版本',
+    ...(drafts.some(row => row.id === subject?.id) ? ['未保存的修改'] : []),
+    ...(deletingTimers ? ['定时器'] : []),
+    ...(deletingListeners ? ['监听'] : []),
+  ].join('、');
+  return [
+    '已经打开的会话不受影响。',
+    `${deletedParts}和编辑它的聊天一起删掉。`,
+    ...(deletingShared ? ['AIHub 上公开的那份还在，要撤下请到「AIHub 公开」。'] : []),
+  ];
+}
+
 export function AgentsPage({ client, icon: Icon, onStart, onTalk, asked, onAsked, onOpenHubs, sessions, ensureSession, renderSession, sessionShare, onSessionShare, ...settings }: DraftEditorHost & {
   client: AgentsClient;
   icon: AgentsIcon;
@@ -105,20 +128,7 @@ export function AgentsPage({ client, icon: Icon, onStart, onTalk, asked, onAsked
     </button>;
   }
 
-  const deletingTimers = Boolean(deleting.subject && timers?.[deleting.subject.id]?.timers.length);
-  const deletingListeners = Boolean(deleting.subject && listeners?.[deleting.subject.id]?.listeners.length);
-  const deletingShared = Boolean(deleting.subject && hasOnlineShare('agent', deleting.subject.id, deleting.subject.shared, shares.rows, shares.error));
-  const deletedParts = [
-    '历史版本',
-    ...(drafts.some(row => row.id === deleting.subject?.id) ? ['未保存的修改'] : []),
-    ...(deletingTimers ? ['定时器'] : []),
-    ...(deletingListeners ? ['监听'] : []),
-  ].join('、');
-  const deletePoints = [
-    '已经打开的会话不受影响。',
-    `${deletedParts}和编辑它的聊天一起删掉。`,
-    ...(deletingShared ? ['AIHub 上公开的那份还在，要撤下请到「AIHub 公开」。'] : []),
-  ];
+  const deletePoints = agentDeletePoints(deleting.subject, drafts, timers, listeners, shares);
   const draftRows = unsaved.length > 0
     ? unsaved.map(row => <div key={row.id} className="agents-draft" role="group" aria-label={draftName(row)}>
       <span className="agents-row-name"><strong>{draftName(row)}</strong><span className="pf-tag">{row.fresh ? '新建' : '修改'}</span></span>

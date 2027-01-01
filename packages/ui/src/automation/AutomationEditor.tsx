@@ -102,6 +102,41 @@ function TopicsField({
   </section>;
 }
 
+function AutomationTextLine({
+  label,
+  placeholder,
+  maxLength,
+  value,
+  onChange,
+  onCommit,
+  onRevert,
+}: {
+  label: string;
+  placeholder: string;
+  maxLength: number;
+  value: string;
+  onChange: (next: string) => void;
+  onCommit: () => void;
+  onRevert: () => void;
+}) {
+  return <input
+    className="pf-inline-input"
+    aria-label={label}
+    spellCheck={false}
+    autoComplete="off"
+    placeholder={placeholder}
+    maxLength={maxLength}
+    value={value}
+    onChange={event => onChange(event.target.value)}
+    onBlur={onCommit}
+    onKeyDown={({ key, keyCode, nativeEvent }) => {
+      if (nativeEvent.isComposing || keyCode === 229) return;
+      if (key === 'Enter') onCommit();
+      if (key === 'Escape') onRevert();
+    }}
+  />;
+}
+
 export function AutomationEditor({
   automation,
   draft,
@@ -151,21 +186,14 @@ export function AutomationEditor({
   }
 
   const lineInput = (key: 'name' | 'slug' | 'note', label: string, placeholder: string, maxLength: number) => (
-    <input
-      className="pf-inline-input"
-      aria-label={label}
-      spellCheck={false}
-      autoComplete="off"
+    <AutomationTextLine
+      label={label}
       placeholder={placeholder}
       maxLength={maxLength}
       value={current[key]}
-      onChange={event => editField(() => ({ [key]: event.target.value }))}
-      onBlur={() => void flush()}
-      onKeyDown={({ key: pressed, keyCode, nativeEvent }) => {
-        if (nativeEvent.isComposing || keyCode === 229) return;
-        if (pressed === 'Enter') void flush();
-        if (pressed === 'Escape') automationDraftStore.revertField(id, key);
-      }}
+      onChange={next => editField(() => ({ [key]: next }))}
+      onCommit={() => void flush()}
+      onRevert={() => automationDraftStore.revertField(id, key)}
     />
   );
 
