@@ -45,7 +45,7 @@ export function ticketButlerSession({ c, station, guard, tokens, root, handbook,
     return { handbooks, unread };
   }
   return butlerSession({ hub, project, wi, cwd, bus, guard, sessions, mailbox, park, onError, ending }, {
-    ...butlerParts(root), agent, books: readBooks, threshold: () => station.threshold(), addressBook: () => ticketAddressBook(guard, root, wi),
+    ...butlerParts(root, guard), agent, books: readBooks, threshold: () => station.threshold(), addressBook: () => ticketAddressBook(guard, root, wi),
     select: (models = c.live.getDefaultModels()) => butlerPick(station, cwd, models),
     pass(_, generation) {
       const token = tokens.mint({ kind: 'butler', cell: hub, project, wi, step: '', spawnN: generation, round: 0 });
