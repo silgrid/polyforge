@@ -14,6 +14,7 @@ import { parseTrial, type TrialData, type TrialFlags, type TrialItem, type Trial
 import { check } from './check.ts';
 import { checkDone } from './done.ts';
 import { Guard } from './guard.ts';
+import { checkScriptOwes } from './inputs.ts';
 import { append, checkHandoff, handoff, stamp, type HandoffInput } from './records.ts';
 import { freezeHeader } from './snapshot.ts';
 import { Slots } from './slots.ts';
@@ -117,6 +118,7 @@ async function workStep(ctx: WalkContext, step: LaneStep, says: TrialSays): Prom
   for (const label of recorded) {
     const planned = await state.evidenceCommands?.(run, dir, step.id, label);
     const commands = planned?.length ? planned : [{ argv: ['true'], cwd: state.cwd ?? dir }];
+    const synthetic = Boolean(script && label === step.id && !planned?.length);
     for (const { argv, cwd } of commands) {
       const failed = red.has(label) || (script && label === step.id && Boolean(says.status));
       append(join(dir, 'evidence.jsonl'), {
@@ -124,6 +126,7 @@ async function workStep(ctx: WalkContext, step: LaneStep, says: TrialSays): Prom
         ...stamp(run, now),
         ...(!script && { session }),
         label,
+        ...(synthetic && { synthetic: true }),
         ...state.evidenceExtra,
         argv,
         cwd,
@@ -171,7 +174,12 @@ async function workStep(ctx: WalkContext, step: LaneStep, says: TrialSays): Prom
   if (says.status) return true;
   const short = (await check(state, guard.get(TRIAL_ID), guard.ledger(TRIAL_ID), dir, step.id))
     .filter(({ status }) => status !== 'ok').map(({ owe }) => owe);
-  return !short.length || stop('extra', `${step.id} 少交了 ${short.join('、')}，启动智能体按手册会退回去补`);
+  if (short.length) return stop('extra', `${step.id} 少交了 ${short.join('、')}，启动智能体按手册会退回去补`);
+  if (script) {
+    const bad = checkScriptOwes(guard.get(TRIAL_ID), dir, step, read);
+    if (bad.length) return stop('engine', ...bad);
+  }
+  return true;
 }
 
 async function walk(

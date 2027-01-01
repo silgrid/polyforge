@@ -109,8 +109,10 @@ what it returns after that does not count. Its process group id is stored in
 the round's launch file so a host restart stops the whole group before
 re-dispatching, and a script process whose host IPC channel disconnects stops
 its own process group as well. One the host's own restart cut short has no
-handoff and no evidence, unless its result was already whole: then the host
-rechecks `owes`, records it when it is back and does not run the script again.
+handoff and no host-synthesized step row (already-completed `record()` command
+rows remain in `evidence.jsonl`), unless its result was already whole: then the
+host rechecks `owes`, records it when it is back and does not run the script
+again.
 Only what the step's latest round brought counts.
 
 The butler starts a script or a registered background `tool:<name>` action with `pf agent start --role step`, as it starts a session,

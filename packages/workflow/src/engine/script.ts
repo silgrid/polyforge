@@ -3,11 +3,11 @@ import type { ChildProcess } from 'node:child_process';
 import { closeSync, createReadStream, existsSync, linkSync, mkdirSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { actionOf, type LaneStep } from '@polyforge/contract';
+import { actionOf, type LaneActionMeta, type LaneStep } from '@polyforge/contract';
 import { ERROR_CODES } from '@polyforge/contract/host';
 import { errorText, PfError, processStart, spawnGrouped, stopGroup, write } from '@polyforge/kernel';
 import type { Run, ScriptEnd, ToolDone } from '../model/run.ts';
-import type { InlineAction, RegisteredAction, RegisteredActionMap } from './actions.ts';
+import type { InlineAction, RegisteredAction } from './actions.ts';
 import { nextLog, type Commands } from './commands.ts';
 import { checkScriptOwes, inputFacts, resolveInputs } from './inputs.ts';
 import {
@@ -93,28 +93,18 @@ function isInlineExecutable(action: RegisteredAction | undefined): action is Inl
   return Boolean(action && action.mode === 'inline' && 'run' in action && typeof action.run === 'function');
 }
 
-function isExecutableAction(name: string, action: RegisteredAction | undefined): boolean {
-  if (!action || name === 'script') return false;
-  if (action.mode === 'inline') return isInlineExecutable(action);
-  if (action.mode === 'background') {
-    return ('start' in action && typeof action.start === 'function')
-      || ('run' in action && typeof action.run === 'function');
-  }
-  return false;
-}
-
-export function checkStepActions(steps: readonly LaneStep[], actions: RegisteredActionMap): void {
+export function checkStepActions(steps: readonly LaneStep[], actions: Readonly<Record<string, LaneActionMeta>>): void {
   for (const step of steps) {
     const tool = actionOf(step);
-    if (tool && tool !== 'script' && !actions[tool]) {
+    if (tool && tool !== 'script' && !Object.hasOwn(actions, tool)) {
       throw new PfError(ERROR_CODES.ErrDaemonConflict, `步骤 ${step.id} 使用的动作 ${tool} 当前业务没有提供`);
     }
     for (const name of step.actions ?? []) {
-      const action = name === 'script' ? undefined : actions[name];
-      if (!isExecutableAction(name, action)) {
+      const action = name === 'script' || !Object.hasOwn(actions, name) ? undefined : actions[name];
+      if (!action) {
         throw new PfError(ERROR_CODES.ErrDaemonConflict, `步骤 ${step.id} 声明的动作 ${name} 当前业务没有提供`);
       }
-      if (action!.alone) {
+      if (action.alone) {
         throw new PfError(
           ERROR_CODES.ErrDaemonConflict,
           `步骤 ${step.id} 声明的动作 ${name} 要独占整次运行，只能整步使用（run: tool:${name}），不能在脚本里调用`,
@@ -163,6 +153,9 @@ export function scripts(
   }
 
   async function invokeAction(run: Run, actionName: string, input: unknown, signal: AbortSignal): Promise<unknown> {
+    if (signal.aborted) {
+      throw new PfError(ERROR_CODES.ErrDaemonConflict, `步骤 ${run.step} 已停止，不再执行动作 ${actionName}`);
+    }
     const name = typeof actionName === 'string' ? actionName.trim() : '';
     if (!name) throw new PfError(ERROR_CODES.ErrDaemonBadInput, 'call 需要非空动作名');
     const spec = laneHeader(run.lane).steps.find(({ id }) => id === run.step);
@@ -227,13 +220,23 @@ export function scripts(
     throw new Error('Unknown script request');
   }
 
-  function attachChannel(child: ChildProcess, run: Run, owner: string, signal: AbortSignal) {
+  function attachChannel(
+    child: ChildProcess,
+    run: Run,
+    owner: string,
+    signal: AbortSignal,
+    inflight: Set<Promise<unknown>>,
+  ) {
     child.on('message', (raw: unknown) => {
       const message = raw as ScriptRequest;
-      void handleRequest(run, owner, message, signal).then(
+      const task = handleRequest(run, owner, message, signal).then(
         value => sendMessage(child, { id: message.id, ok: true, value }),
         error => sendMessage(child, { id: message.id, ok: false, error: error instanceof PfError ? error.detail : errorText(error) }),
       );
+      if (message.op === 'call') {
+        inflight.add(task);
+        void task.finally(() => inflight.delete(task));
+      }
     });
   }
 
@@ -296,6 +299,7 @@ export function scripts(
     if (left <= 0) stopJob(job, 'step.overtime');
     const owner = `script:${runId}:${step}:${round}`;
     const ipcAbort = new AbortController();
+    const inflight = new Set<Promise<unknown>>();
     let end = '';
     if (!existsSync(job.result)) {
       let child: ReturnType<typeof spawnGrouped> | undefined;
@@ -314,7 +318,7 @@ export function scripts(
           if (procStart) launched.start = procStart;
           write(launch, Buffer.from(JSON.stringify(launched)), 0o644);
         }
-        attachChannel(child.child, run, owner, ipcAbort.signal);
+        attachChannel(child.child, run, owner, ipcAbort.signal, inflight);
         job.kill = () => {
           ipcAbort.abort();
           child!.stop();
@@ -330,6 +334,7 @@ export function scripts(
         end = errorText(error);
       } finally {
         ipcAbort.abort();
+        while (inflight.size) await Promise.allSettled([...inflight]);
         cmds.cleanup(owner);
       }
       claim(job.result, { cause: 'no_result', text: end });

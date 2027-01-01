@@ -223,4 +223,24 @@ test('a script step trial generates multiple owed evidence rows and enforces red
   assert.deepEqual([missRow.status, missRow.at, missRow.extra], [
     'fail', 'probe', ['probe 少交了 evidence:lint，启动智能体按手册会退回去补'],
   ]);
+
+  const noLaneDone: LaneHeader = {
+    format: 1,
+    lane: 'patrol-no-done',
+    summary: 'probe without lane done',
+    steps: [probe, explain],
+  };
+  const redWithoutDone = await runTrial({
+    header: noLaneDone,
+    trial: [
+      'normal: [{probe: {red: [lint]}}]',
+      'rework: 没有会话返工',
+      'failed: [{probe: {red: [lint], status: fail}}, explain, probe]',
+      'empty: [{probe: {handoff: {count: 0}}}, ask]',
+    ].join('\n'),
+  });
+  const redNoDoneRow = redWithoutDone.paths.find(p => p.path === 'normal')!;
+  assert.equal(redNoDoneRow.status, 'fail');
+  assert.equal(redNoDoneRow.at, 'probe');
+  assert.match(redNoDoneRow.engine[0]!, /缺 evidence:lint.*没通过/);
 });

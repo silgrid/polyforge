@@ -6,8 +6,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { LaneHeader } from '@polyforge/contract';
-import { programOf, type ToolForge } from '@polyforge/execution';
-import { commit, save, world } from './world.ts';
+import { programOf } from '@polyforge/execution';
+import { commit, forge, save, world } from './world.ts';
 
 const T = { timeout: 30_000 };
 
@@ -18,20 +18,6 @@ async function until(fn: () => boolean, timeoutMs = 15_000) {
     await new Promise(resolve => setTimeout(resolve, 25));
   }
   throw new Error('Timed out waiting for condition');
-}
-
-function forge() {
-  let published = '';
-  let merged = '';
-  let merges = 0;
-  const service: ToolForge = {
-    async inspect() { return { published, merged, head: published }; },
-    async publish({ head }) { published = head; return 'pr'; },
-    async merge({ head }) { merges++; merged = head; return { commit: head }; },
-    async record() {},
-    async clean() {},
-  };
-  return { service, merges: () => merges };
 }
 
 function makeLane(scriptFile: string, actions?: string[]): LaneHeader {
