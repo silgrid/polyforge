@@ -1,5 +1,5 @@
 export * from './connect.ts';
-export { directoryButler, directoryExecution, memberMailboxPort, officeButler } from './members.ts';
+export { directoryButler, directoryExecution, memberMailboxPort, officeButler, quotaWaitOf, runQuota } from './members.ts';
 export { butlerPick } from './butler-pick.ts';
 export { localRunFacts, ownerPaused, unmappedReason } from './card-facts.ts';
 export * from './laneclaim.ts';

@@ -3,8 +3,10 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
-import type { LaneFiles } from '@polyforge/contract';
+import type { LaneFiles, LaneStep } from '@polyforge/contract';
 import { customWorkflowsDir, freezeHeader, workflow, type LaneSnapshot, type VersionMark } from '@polyforge/workflow/host';
+import { resolveInputs } from '../src/engine/inputs.ts';
+import { project as projectRun, type LedgerEntry, type Run } from '../src/model/run.ts';
 import { engine, id, project, stage, type World } from './engine-world.ts';
 import { until } from './stand-ins.ts';
 import { laneCode, makeFactory, temp } from './write-lane.ts';
@@ -479,4 +481,22 @@ test('returning an unserializable BigInt or circular value records script_error 
     assert.match(last(e).result.text, pattern, name);
     await e.die();
   }
+});
+
+test('an input taken from a briefed action step reads the handoff of that step\'s session', T, async t => {
+  const dir = await temp(t, 'inputs-brief-');
+  const header = { lane: 'digest', steps: [
+    { id: 'clarify', run: 'tool:clarify', brief: 'steps/clarify.md' },
+    { id: 'send', run: 'scripts/send.ts', inputs: { title: 'handoff:clarify.title' } },
+  ] };
+  const changes = [
+    { kind: 'run.opened', lane: { header }, settings: {} },
+    { kind: 'step.started', step: 'clarify', session: 's1' },
+  ];
+  const actions = { clarify: { label: '澄清', brief: true, mode: 'background' as const } };
+  const ledger = changes.map((change, i) => ({ seq: i + 1, at: '2027-01-01T00:00:00Z', change })) as unknown as LedgerEntry[];
+  const run = ledger.reduce<Run | undefined>((prev, entry) => projectRun(id, prev, entry, actions), undefined)!;
+  writeFileSync(join(dir, 'handoffs.jsonl'), `${JSON.stringify({ step: 'clarify', round: 1, session: 's1', status: 'done', header: { title: '周报' }, body: 'ok' })}\n`);
+  const resolved = resolveInputs({ run, ledger, dir, actions }, header.steps[1] as LaneStep, {});
+  assert.deepEqual(resolved, { title: '周报' });
 });

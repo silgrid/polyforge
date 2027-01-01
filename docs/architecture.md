@@ -636,16 +636,19 @@ before acknowledging the source.
    it writes the close-out, runs `pf run wrap` and decides `--done`. The engine
    (`tools/done.ts`) checks the run first — nothing running, `wrap_report`,
    verified merged commits, the lane's `done` entries — and refuses without
-   writing anything when an item is missing. A tool step (sync, publish, merge)
-   stops all awake members before running and queues mail until it finishes;
+   writing anything when an item is missing. An exclusive action step
+   (`alone: true`, such as ticket `sync`, `publish` and `merge`) stops all awake
+   members before running and queues mail until it finishes; non-exclusive
+   background actions and script steps leave awake members running.
    `pf run stop` stops every awake member for that moment only, while later mail
    still wakes them (queued letters may wake them immediately), so pausing or
    parking is how a ticket stays stopped. A script step runs in a process of its own
    (`packages/workflow/src/engine/script.ts`), stops nobody, and is handed off by the host. See [the contract](reference/workflow-contract.md).
-   A paused host (an upgrade pauses it) starts no next step and no sync,
-   publish or merge. What runs goes on, heavy slots included, but only a
-   running sync, publish or merge, or a script with `interrupt: never`, keeps the host from being idle: a step, a
-   butler round, a session or a background task may be interrupted. The butler
+   A paused host (an upgrade pauses it) starts no next step and no action.
+   What runs goes on, heavy slots included, but only an exclusive action
+   (`alone: true`, such as `sync`, `publish` or `merge`), or a script with
+   `interrupt: never`, keeps the host from being idle: a step, a non-exclusive
+   background action, a butler round, a session or a background task may be interrupted. The butler
    is still woken for a step that stalls, runs over or fails; what would lead
    to a next step waits, and the resume wakes the butler of each ticket that
    waits for one.

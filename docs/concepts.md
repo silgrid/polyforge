@@ -186,10 +186,13 @@ already read the file; Claude Code, Antigravity and Codex through the step brief
 once). A ticket step also reads each repository's own rules (`repos/<repo>/AGENTS.md`, else `CLAUDE.md`) as directed by its opening, while a standalone workflow step has no repositories and receives only generic working principles (`principles.md`) and `run-step.md`. The global `AGENTS.md` in Settings is
 for interactive sessions and is not read by Pi/Claude/Codex steps or tasks, while
 Antigravity's shared HOME makes `~/.gemini/AGENTS.md` visible to its steps too. The agent uses its own shell with a
-restricted environment. A tool step calls sync, publish or merge directly.
+restricted environment. A tool step (`tool:<name>`) runs a registered action:
+tickets register inline `sync`, `publish` and `merge` actions that return
+directly, while background actions are dispatched with `pf agent start --role step`
+and wake the butler on `tool.done`.
 A [script step](reference/workflow-contract.md#your-own-script) has no agent either: the host runs a TypeScript
 file of the lane and hands off what it returns.
-If sync needs help with a conflict, the butler can open its conflict brief
+If an action declared with `brief` (such as `tool:sync`) needs help, the butler can open its brief
 as a session.
 
 ### Result delivery

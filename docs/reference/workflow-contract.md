@@ -41,7 +41,7 @@ confirms. The review checks the lane's `fits`.
 | Key | Required | Meaning |
 | --- | --- | --- |
 | `id` | yes | Unique in the lane; matches `[a-z][a-z0-9-]*`. `session` and `butler` are reserved. Used in decisions, overrides and evidence. |
-| `run` | yes | `session` for an agent, one of `tool:sync`, `tool:publish`, `tool:merge` for a deterministic action, or `scripts/<name>.ts` for [your own script](#your-own-script). |
+| `run` | yes | `session` for an agent, `tool:<name>` for a registered action (tickets register `tool:sync`, `tool:publish`, `tool:merge`), or `scripts/<name>.ts` for [your own script](#your-own-script). |
 | `brief` | for sessions | Path to an existing Markdown file relative to the lane, without empty, `.` or `..` components. Sync may carry a conflict brief; a script step has none. |
 | `budget` | for scripts | Positive duration such as `1h30m` (units `h`, `m`, `s`, `ms`); otherwise the host step timeout. On expiry the session or the script is stopped and the butler notified. |
 | `interrupt` | no | Only on a script step, and only `never`: a host update waits for the script to finish, at most its `budget`. Without it the update stops the script. |
@@ -94,11 +94,10 @@ restart cut short has no handoff and no evidence, unless its result was already
 whole: then the host records it when it is back and does not run the script
 again. Only what the step's latest round brought counts.
 
-The butler starts it with `pf agent start --role step`, as it starts a session,
+The butler starts a script or a registered background `tool:<name>` action with `pf agent start --role step`, as it starts a session,
 without `--model`; it takes one of the host's running slots, and its end wakes
-the butler as `tool.done` with `tool: script` and the `result`. While it runs
-no other step can be dispatched; steps that are awake stay awake, and letters
-wake the others. The script's environment is a session step's without any
+the butler as `tool.done` with `tool` naming the action (for scripts, `tool: script` and the `result`). While it runs
+no other step can be dispatched; non-exclusive actions leave awake steps running and letters wake the others, whereas exclusive actions (`alone: true`) stop awake steps and hold host upgrades. Ticket inline actions (`sync`, `publish`, `merge`) return directly and do not wake the butler again. A run in flight that uses a newly registered `run: tool:<name>` action cannot roll back to an older host version that does not recognize it — finish or stop the run before rolling back. The script's environment is a session step's without any
 token.
 
 With a script step in the lane, every text file under `scripts/` is part of the
@@ -583,7 +582,7 @@ The format is the same; these fields mean something else or refuse the run:
 
 | Field | Without a ticket |
 |---|---|
-| `run: tool:*`, `branch`, `hub` with verbs | Refused before anything is created. |
+| Unregistered `run: tool:*`, `branch`, `hub` with verbs | Refused before anything is created. |
 | `evidence: plan-fast`, `plan-light`, `plan-full`, in `done` or a step's `owes` | Refused the same way. |
 | `evidence`, any other label | The rows `pf step run --label` records; there are no heads to compare. |
 | `exclusive` | One run of the lane at a time in a workspace. |

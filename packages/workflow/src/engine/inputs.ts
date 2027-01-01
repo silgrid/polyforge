@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { LaneStep } from '@polyforge/contract';
+import type { LaneActionMeta, LaneStep } from '@polyforge/contract';
 import { ERROR_CODES } from '@polyforge/contract/host';
 import { PfError } from '@polyforge/kernel';
 import { parseInputSource } from '../model/header.ts';
@@ -10,10 +10,20 @@ import { commandText } from './done.ts';
 import { evidence, handoffs, passed } from './records.ts';
 import type { StepSettings } from './step.ts';
 
+export type InputFacts = {
+  run: Run;
+  ledger: readonly LedgerEntry[];
+  dir: string;
+  actions: Readonly<Record<string, LaneActionMeta>>;
+};
+
+type InputSource = { ledger(runId: string): LedgerEntry[]; actionMeta(): InputFacts['actions'] };
+
+export const inputFacts = (guard: InputSource, run: Run, dir: string): InputFacts =>
+  ({ run, ledger: guard.ledger(run.wi), dir, actions: guard.actionMeta() });
+
 export function resolveInputs(
-  run: Run,
-  ledger: readonly LedgerEntry[],
-  dir: string,
+  { run, ledger, dir, actions }: InputFacts,
   spec: LaneStep | undefined,
   params: Readonly<Record<string, string>>,
 ): Record<string, string> | undefined {
@@ -37,7 +47,7 @@ export function resolveInputs(
         if (!parsed.optional) missing.push(`${key}（步骤 ${parsed.step} 已跳过）`);
         continue;
       }
-      const round = lastRound(run.wi, ledger, id => id === parsed.step);
+      const round = lastRound(run.wi, ledger, id => id === parsed.step, actions);
       const handed = round > 0 ? allHandoffs.findLast(row => row.step === parsed.step && row.round === round) : undefined;
       const value = handed?.status === 'done' ? handed.header[parsed.field] : undefined;
       if (value !== undefined && value !== '') {

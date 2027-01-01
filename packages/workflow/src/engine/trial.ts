@@ -80,12 +80,9 @@ function putFile(root: string, path: string, text: string) {
 function makeGuard(root: string) {
   return new Guard({
     root, hub: TRIAL_ID, bus: { publish() {} }, slots: new Slots({ job: 1, task: 1, heavy: 1 }),
-    stepTimeoutMs: 3_600_000, stop: async () => {}, pendingwrites: { enqueue: async () => {} }, sessionMessages: () => [],
+    stepTimeoutMs: 3_600_000, stop: async () => {}, sessionMessages: () => [],
   }, {
     dir: runId => runDir(root, runId),
-    copy: () => undefined,
-    unreachable: () => false,
-    landing: () => ({ queues: () => false, async leave() {}, async recover() {} }),
     apart: () => undefined,
   });
 }

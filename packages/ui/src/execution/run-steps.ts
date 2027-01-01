@@ -30,7 +30,17 @@ export type RunSteps = {
   whole: RunDecisionView[]; defaultStep?: string;
 };
 
-type Attempt = { startedAt: string; startMs: number; turn: number; open: boolean; endedMs?: number; stopped?: boolean; queued?: boolean; model?: string; heldMs?: number };
+type Attempt = {
+  startedAt: string;
+  startMs: number;
+  turn: number;
+  open: boolean;
+  endedMs?: number;
+  stopped?: boolean;
+  queued?: boolean;
+  model?: string;
+  heldMs?: number;
+};
 type StepState = { attempt?: Attempt; round: number; reworks: number; sessions: RunStepSession[]; decisions: RunDecisionView[] };
 const wholeActions: readonly Decision['action'][] = ['accept', 'done', 'fail', 'park'];
 const budgetUnits: Record<string, number> = { ms: 1, s: 1_000, m: 60_000, h: 3_600_000 };

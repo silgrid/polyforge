@@ -256,9 +256,8 @@ for (const how of ['paused', 'taken back'] as const) {
 
 test('the budget counts from the record of the start, not from when the program began', async t => {
   const on = place(t, done(), { budget: '250ms' });
-  const e = engine(on, { copy: { async clearLocks() {}, async publish({ tool }) {
+  const e = engine(on, { follow: { async committed({ run: { tool } }) {
     if (tool) await new Promise(resolve => setTimeout(resolve, 400));
-    return undefined;
   } } });
   await e.guard.open(id, on.lane, {});
   await e.dispatch('collect');

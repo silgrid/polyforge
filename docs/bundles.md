@@ -87,8 +87,10 @@ step is not formally dispatched (round 0): it may read, run checks, reply and
 write its own `artifacts/`, but does not change the code under review or commit
 and cannot hand off; only the step the butler dispatches can hand off. Say in
 the lane body who writes to whom and when, and use `--resume` on a dispatch when
-the formal round should continue the woken session. A tool step stops awake
-members while it runs, and `pf run stop` stops them only for that moment (later
+the formal round should continue the woken session. An exclusive action step
+(`alone: true`, such as ticket `sync`, `publish` and `merge`) stops awake
+members while it runs, while non-exclusive background actions and script steps
+leave awake members running; `pf run stop` stops them only for that moment (later
 mail wakes them again; pause or park the ticket to keep it stopped).
 
 The page draws the main path in array order and a return arrow for `back`.

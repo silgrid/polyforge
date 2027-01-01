@@ -3214,7 +3214,7 @@ test('在跑的工作流的工单链接只用一次：目标不在卡片里时�
     ? route.fulfill({ json: { enabled: true, authenticated: true } }) : route.fulfill({ json: { ok: true } }));
   await page.goto(url + '?app=1');
   const jobs = page.getByRole('complementary', { name: '在跑的工作流', exact: true });
-  const shown = conversation(page).locator('.run-conv-who > b');
+  const shown = conversation(page).locator('.run-conv-ref');
   const openRunning = async () => {
     await page.getByRole('button', { name: '工单入口' }).click();
     await list(page).getByRole('button', { name: /#286/ }).click();

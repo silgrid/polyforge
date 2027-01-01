@@ -1,11 +1,15 @@
 import { existsSync, mkdirSync, rmSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
-import { isRunID, RunsScope, scriptOf, type AgentSettings, type LaneHeader, type LanePin, type LaneRead, type WorkflowRun, type WorkflowRunState } from '@polyforge/contract';
+import {
+  actionOf, isRunID, RunsScope,
+  type AgentSettings, type LaneActionMeta, type LaneHeader, type LanePin, type LaneRead, type QuotaWait, type WorkflowRun, type WorkflowRunState,
+} from '@polyforge/contract';
 import { ERROR_CODES } from '@polyforge/contract/host';
 import type { Bus } from '@polyforge/events';
 import { errorText, PfError } from '@polyforge/kernel';
 import { oweKey, splitLane } from '../model/header.ts';
-import { movesRun, project as replay, runOpen, startsStep, stoodAt, type Choice, type Decision, type LaneSnapshot, type LedgerEntry, type Run } from '../model/run.ts';
+import { frozenWorkflowFacts, movesRun, pinVersion, project as replay, runOpen, startsStep, stoodAt, type Choice, type Decision, type LaneSnapshot, type LedgerEntry, type Run } from '../model/run.ts';
+import type { ActionMap } from './actions.ts';
 import { butlerSession, type SessionOptions, type SessionParts } from './butler-session.ts';
 import type { ButlerParts } from './butler.ts';
 import { owesOf } from './check.ts';
@@ -37,6 +41,7 @@ export type WorkflowRunsOptions = Pick<GuardOptions, 'root' | 'slots' | 'deadlin
   mailbox: NonNullable<RunOptions['mailbox']> & SessionOptions['mailbox'];
   tell(letter: RunLetter): void;
   lanes: { read(name: string): Promise<LaneRead>; snapshot(name: string, dir: string, pin: LanePin): Promise<unknown> };
+  actions?: ActionMap;
   steps: Pick<RunParts, 'candidate' | 'program' | 'prepare' | 'opening' | 'background' | 'cleanup' | 'place'>;
   executor: Pick<SessionParts, 'pass' | 'threshold'> & {
     select(workspace: string, models: string[] | undefined): ReturnType<SessionParts['select']>; handbook(): Promise<string>; addressBook(runId: string): string;
@@ -47,15 +52,26 @@ export type WorkflowRunsOptions = Pick<GuardOptions, 'root' | 'slots' | 'deadlin
   stepTimeoutMs(): number;
   reap(runId: string): Promise<void>;
   admission(workspace?: string): void;
+  quota?(run: Run): QuotaWait | undefined;
+  openerName?(opener: string): string | undefined;
   changed?(run: Run): void;
   log(line: string): void;
 };
 
-export function unmet({ steps, done = [], branch }: LaneHeader, elsewhere: readonly string[]): Unmet | undefined {
+export function unmet(
+  { steps, done = [], branch }: LaneHeader,
+  elsewhere: readonly string[],
+  knownActions?: ReadonlySet<string> | Readonly<Record<string, unknown>>,
+): Unmet | undefined {
+  const known = knownActions instanceof Set ? knownActions : new Set(Object.keys(knownActions ?? {}));
   const evidence = (keys: string[]) => keys.filter(key => elsewhere.some(name => key === `evidence:${name}`)).map(key => key.slice('evidence:'.length));
   const owed = steps.map(step => ({ step: step.id, names: evidence(owesOf(step)) })), all = new Set(owed.flatMap(({ names }) => names));
   const found: Unmet = {
-    tools: steps.flatMap(step => step.run === 'session' || scriptOf(step) ? [] : [step.run.slice('tool:'.length)]), ...(branch && { branch }),
+    tools: steps.flatMap(step => {
+      const name = actionOf(step);
+      return !name || name === 'script' || known.has(name) ? [] : [name];
+    }),
+    ...(branch && { branch }),
     verbs: steps.flatMap(({ id, hub: asked }) => asked?.verbs.length ? [{ step: id, names: asked.verbs }] : []),
     evidence: [...owed, { names: evidence(done.map(oweKey)).filter(name => !all.has(name)) }].filter(({ names }) => names.length),
   };
@@ -65,11 +81,12 @@ export function unmet({ steps, done = [], branch }: LaneHeader, elsewhere: reado
 export function pendingAsk(
   runId: string,
   ledger: readonly LedgerEntry[],
+  actions?: Readonly<Record<string, LaneActionMeta>>,
 ): { run: Run; entry: LedgerEntry; decision: Decision } | undefined {
   let run: Run | undefined;
   let asked: { entry: LedgerEntry; decision: Decision } | undefined;
   for (const entry of ledger) {
-    run = replay(runId, run, entry);
+    run = replay(runId, run, entry, actions);
     if (run.status !== 'needs_owner') asked = undefined;
     else if (entry.change.kind === 'decision' && !entry.change.held) asked = { entry, decision: entry.change };
   }
@@ -99,8 +116,8 @@ export function workflowRuns(options: WorkflowRunsOptions) {
   const onError = (error: unknown) => log(`workflow: ${errorText(error)}`);
 
   const guard: Guard = new Guard({ ...options, hub, get stepTimeoutMs() { return options.stepTimeoutMs(); },
-    stop: (_, session, cause) => life.close(session, cause), pendingwrites: { async enqueue() {} },
-  }, { dir, copy: () => undefined, unreachable: () => false, landing: () => ({ queues: () => false, async leave() {}, async recover() {} }),
+    stop: (_, session, cause) => life.close(session, cause),
+  }, { dir, actions: options.actions,
     apart(run, other) {
       const { workspace, header } = laneOf(run), its = laneOf(other);
       return header.exclusive && its.workspace === workspace && its.header.lane === header.lane
@@ -110,14 +127,15 @@ export function workflowRuns(options: WorkflowRunsOptions) {
   const store = new Store(root, dir);
   const present = () => guard.list().filter(({ wi: runId }) => existsSync(join(dir(runId), 'ledger.jsonl')));
 
-  function questionOf(runId: string): string | undefined {
-    const found = pendingAsk(runId, guard.ledger(runId));
+  function questionFrom(runId: string, ledger: readonly LedgerEntry[]): string | undefined {
+    const found = pendingAsk(runId, ledger, guard.actionMeta());
     if (!found) return;
     const { run, decision } = found;
     return decision.question !== undefined
       ? said(run, decision.question, decision.options)
       : `退回已经到上限（${run.rework} 次），还想退回 ${decision.target}：${decision.why}\n再退回一次、换个做法，还是就此结束？`;
   }
+  const questionOf = (runId: string) => questionFrom(runId, guard.ledger(runId));
   function said(run: Run, question: string, choices: Choice[] = []) {
     const last = handoffs(dir(run.wi)).at(-1);
     return [question, choices.map(({ id, label }) => `${id}. ${label}`).join('\n'),
@@ -129,9 +147,10 @@ export function workflowRuns(options: WorkflowRunsOptions) {
       return runId && noteAt(runId, Number(seq)) !== undefined ? { ref: { wi: runId } } : undefined;
     } } };
   const background: RunParts['background'] = async (run, step) => [askedText(run), ...await options.steps.background(run, step)];
-  const { handlers, life, decide, decideStopped } = runs(runOptions, { ...options.steps, background, dir, words,
+  const { handlers, life, decide, decideStopped } = runs(runOptions, { ...options.steps, actions: options.actions, background, dir, words,
     keepsQuestion: true, ask: async () => {} });
-  const lastMove = (runId: string) => guard.ledger(runId).findLast(({ change }) => movesRun(change))!;
+  const lastMoveOf = (ledger: readonly LedgerEntry[]) => ledger.findLast(({ change }) => movesRun(change))!;
+  const lastMove = (runId: string) => lastMoveOf(guard.ledger(runId));
   function noteAt(runId: string, seq: number) {
     const change = guard.list().some(run => run.wi === runId) ? guard.ledger(runId).find(entry => entry.seq === seq)?.change : undefined;
     return change?.kind === 'run.resumed' ? change.note : undefined;
@@ -200,8 +219,8 @@ export function workflowRuns(options: WorkflowRunsOptions) {
     }
   }
   async function start({ name, params = {}, ...input }: RunInput): Promise<WorkflowRun> {
-    const { header, pin } = await lanes.read(name);
-    const missing = unmet(header, elsewhere.evidence);
+    const { header, pin, versionLabel } = await lanes.read(name);
+    const missing = unmet(header, elsewhere.evidence, guard.actions());
     if (missing) throw refused(elsewhere.refusal(name, missing));
     const unknown = Object.keys(params).filter(key => !Object.hasOwn(header.params ?? {}, key));
     if (unknown.length) throw refused(`${name} 没有参数 ${unknown.join('、')}；可用的：${Object.keys(header.params ?? {}).join('、') || '（没有）'}`);
@@ -210,7 +229,14 @@ export function workflowRuns(options: WorkflowRunsOptions) {
     const runId = reserve(input.workspace);
     try {
       await lanes.snapshot(name, join(dir(runId), 'lane'), pin);
-      await guard.open(runId, { ...input, project, header: freezeHeader({ ...header, params: { ...header.params, ...params } }) as Lane['header'], lane_pin: pin }, settings);
+      const laneVersion = versionLabel && versionLabel !== pinVersion(pin) ? versionLabel : undefined;
+      const lane = {
+        ...input, project,
+        header: freezeHeader({ ...header, params: { ...header.params, ...params } }) as Lane['header'],
+        lane_pin: pin,
+        ...(laneVersion && { lane_version: laneVersion }),
+      };
+      await guard.open(runId, lane, settings);
     } catch (error) {
       rmSync(dir(runId), { recursive: true });
       rmSync(join(root, runId));
@@ -230,11 +256,29 @@ export function workflowRuns(options: WorkflowRunsOptions) {
     const { wi: runId, step, round } = run;
     const { header, workspace, text, boundTo } = laneOf(run);
     const opener = openerOf(run);
+    const openerName = opener ? options.openerName?.(opener) : undefined;
     const ledger = guard.ledger(runId);
-    const last = lastMove(runId).change, question = questionOf(runId), executing = rows.get(runId)?.view(), ended = !runOpen(run), result = ended && lastWords(run);
-    return { id: runId, workflow: header.lane, title: text?.trim().split('\n', 1)[0] || header.summary, state: workflowRunState(run, question !== undefined),
-      ...(step && { step }), round, at: ledger[0]!.at, ...(ended && { endedAt: ledger.at(-1)!.at }), ...(result && { result }), dir: dir(runId), workspace, ...(opener && { opener }), ...(text && { text }), ...(boundTo && { project: boundTo }),
-      ...(last.kind === 'decision' && { why: last.why }), ...(question && { question }), ...(executing?.reason && { trouble: executing.reason }), ...(executing?.sessionId && { session: executing.sessionId }) };
+    const last = lastMoveOf(ledger).change;
+    const question = run.status === 'needs_owner' ? questionFrom(runId, ledger) : undefined;
+    const executing = rows.get(runId)?.view();
+    const ended = !runOpen(run);
+    const result = ended && lastWords(run);
+    const quota = run.status === 'active' && !run.held ? options.quota?.(run) : undefined;
+    return {
+      id: runId, ...frozenWorkflowFacts(run),
+      title: text?.trim().split('\n', 1)[0] || header.summary,
+      state: workflowRunState(run, question !== undefined),
+      ...(step && { step }), round, at: ledger[0]!.at,
+      ...(ended && { endedAt: ledger.at(-1)!.at }),
+      ...(result && { result }), dir: dir(runId), workspace,
+      ...(opener && { opener }), ...(openerName && { openerName }),
+      ...(text && { text }), ...(boundTo && { project: boundTo }),
+      ...(last.kind === 'decision' && { why: last.why }),
+      ...(question && { question }),
+      ...(executing?.reason && { trouble: executing.reason }),
+      ...(executing?.sessionId && { session: executing.sessionId }),
+      ...(quota && { quota }),
+    };
   }
   async function stop(runId: string): Promise<WorkflowRun> {
     const run = find(runId);
@@ -270,7 +314,7 @@ export function workflowRuns(options: WorkflowRunsOptions) {
 
   function worked(runId: string) {
     const ledger = guard.ledger(runId), since = ledger.findLastIndex(({ change }) => change.kind === 'run.opened' || change.kind === 'run.resumed');
-    return ledger.slice(since).some(({ change }) => startsStep(change))
+    return ledger.slice(since).some(({ change }) => startsStep(change, guard.actionMeta()))
       || Object.values(guard.members(runId).woken).some(({ seq }) => seq >= ledger[since]!.seq);
   }
   async function recover() {
@@ -290,6 +334,12 @@ export function workflowRuns(options: WorkflowRunsOptions) {
     await Promise.all([...[...rows.values()].map(row => row.stop()), ...ending]);
     await guard.close();
   }
-  return { guard, rows, life, answering: (runId: string) => answers.pending(runId).length > 0, start, stop, speak, admission: options.admission, goOn: resumed, recover, serve: serveRuns, close, find: (runId: string) => view(find(runId)), list: () => present().map(view),
-    call: serve(runOptions, handlers), paths: Object.keys(handlers) as (keyof typeof handlers)[] };
+  return {
+    guard, rows, life, answering: (runId: string) => answers.pending(runId).length > 0,
+    start, stop, speak, admission: options.admission, goOn: resumed, recover, serve: serveRuns, close,
+    find: (runId: string) => view(find(runId)),
+    list: () => present().map(view),
+    open: () => present().filter(runOpen).map(view),
+    call: serve(runOptions, handlers), paths: Object.keys(handlers) as (keyof typeof handlers)[],
+  };
 }

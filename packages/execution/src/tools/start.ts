@@ -5,7 +5,7 @@ import { agyStepRefusal, cleanupDispatch, conciseRule, programEnv, STEP_WORKSPAC
 import { candidatePicks, candidatePicksOf, harnessFacts, modelRef, readCandidate, type LaneHeader, type LanePin, type LaneStep } from '@polyforge/contract';
 import type { FrozenSettings } from '@polyforge/workspace';
 import type { Mailbox, MailPrincipal, Message, Project as MailScope } from '@polyforge/messaging';
-import { freezeHeader, type RunOptions, type RunParts, type steps, type workflow } from '@polyforge/workflow/host';
+import { freezeHeader, pinVersion, type RunOptions, type RunParts, type steps } from '@polyforge/workflow/host';
 import { PfError, write, writeFileAtomic } from '@polyforge/kernel';
 import { capsuleDir, returnedToDraft, type Guard, type Run } from '../guard/index.ts';
 import { ticketAddressBook } from '../addressbook.ts';
@@ -22,7 +22,7 @@ export type Claim = {
 };
 export type StartOptions = Pick<RunOptions, 'dispatch' | 'memberFailed' | 'sessionHarness' | 'waitsFor' | 'stopStarted'> & {
   claim?(wi: string, signal?: AbortSignal): Promise<Claim>;
-  snapshot?: ReturnType<typeof workflow>['lanes']['snapshot'];
+  snapshot?(name: string, destination: string, pinned?: LanePin): Promise<{ header: LaneHeader; pin: LanePin; versionLabel?: string }>;
   pin?(wi: string, pin: LanePin): Promise<void>;
   sessions?: Omit<NonNullable<RunOptions['sessions']>, 'start' | 'resume'> & {
     start(p: ToolPrincipal, input: Start & { profile: Dispatch }, signal?: AbortSignal): Promise<{ id: string }>;
@@ -209,7 +209,7 @@ export function claims(options: ToolOptions, { acquireSlot, release }: Pick<Retu
         const claim = await options.claim(wi, signal);
         const dir = capsuleDir(root, wi), file = join(dir, 'claim.json');
         mkdirSync(join(dir, 'artifacts'), { recursive: true });
-        const { header, pin } = await options.snapshot(claim.lane, join(root, wi, 'lane'), claim.pin);
+        const { header, pin, versionLabel } = await options.snapshot(claim.lane, join(root, wi, 'lane'), claim.pin);
         const checkout = await guard.checkout(wi, signal);
         try {
           const previous = checkout?.run && frozenLane(checkout.run.lane);
@@ -223,7 +223,15 @@ export function claims(options: ToolOptions, { acquireSlot, release }: Pick<Retu
           const context = previous ?? await options.stepServices?.prepare?.(wi, scene.childrenBranch, claim.settings.memory_policy);
           const replan = checkout?.run && returnedToDraft(checkout.run);
           const settings = replan ? claim.settings : checkout?.run?.settings ?? claim.settings;
-          frozen = { lane: { project: claim.project, header: freezeHeader(header), lane_pin: pin, ...context, ...scene }, settings };
+          const laneVersion = previous?.lane_version ?? (versionLabel && versionLabel !== pinVersion(pin) ? versionLabel : undefined);
+          frozen = {
+            lane: {
+              project: claim.project, header: freezeHeader(header), lane_pin: pin,
+              ...(laneVersion ? { lane_version: laneVersion } : {}),
+              ...context, ...scene,
+            },
+            settings,
+          };
           if (replan) write(intent(wi), Buffer.from(String(checkout!.run!.round)), 0o600);
           await checkout?.install();
           if (!previous || replan) freezeText(dir, claim);

@@ -468,7 +468,7 @@ test('接手中的卡片: 依次显示正在开跑和排队中，开跑后换成
   await connect(page);
   await openPane(page);
   await toQueue(page);
-  const card = pane(page).getByRole('button', { name: /^polyforge#477/ });
+  const card = pane(page).getByRole('button', { name: /polyforge#477/ });
   const refresh = pane(page).getByRole('button', { name: /^刷新/ });
   await expect(card).toHaveCount(1);
   await expect(queueCard(page, 'polyforge#477')).toContainText('正在开跑');
@@ -503,7 +503,7 @@ test('接手中的卡片: 依次显示正在开跑和排队中，开跑后换成
   await expect(card).toContainText('审查');
   await expect(card).not.toContainText('正在开跑');
   await expect(card).not.toContainText('排队中，等空位');
-  await expect(pane(page).getByRole('button', { name: /^polyforge#477/ })).toHaveCount(1);
+  await expect(pane(page).getByRole('button', { name: /polyforge#477/ })).toHaveCount(1);
 });
 
 

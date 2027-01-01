@@ -1,10 +1,12 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { deflateRawSync, inflateRawSync } from 'node:zlib';
-import { candidateString, contextUsage as readContextUsage, isCandidateParts, object as record,
-  emptyLocalCardFacts, deriveCardStatus, deriveWorkItemState, displayStatusReads, noteKinds, sessionLane, terminalWorkItemStatuses, threadComment, validWorkItem, workedBySession, workItemDisplayStatuses,
-  type Blocker, type CardRow, type CardsTruncated, type ContextUsage, type LocalCardFacts, type NoteKind, type PrepAction, type Service, type SubmitReply, type SubmitStage,
-  type WorkItemDisplayStatus } from '@polyforge/contract';
-import { cardFactsFor, readHostLaneNames, type LaneSummary } from './card-facts.ts';
+import {
+  candidateString, contextUsage as readContextUsage, isCandidateParts, object as record,
+  emptyLocalCardFacts, deriveWorkItemState, displayStatusReads, noteKinds, terminalWorkItemStatuses, threadComment,
+  validWorkItem, workedBySession, workItemDisplayStatuses,
+  type CardRow, type CardsTruncated, type ContextUsage, type LocalCardFacts, type NoteKind,
+  type PrepAction, type Service, type SubmitReply, type SubmitStage, type WorkItemDisplayStatus,
+} from '@polyforge/contract';
 import { count } from '@polyforge/hub/host';
 import { cellOutOfScope, cellsOf, isProfile, isProject, mapLimited, noPairs, pairOutOfScope, scopePairs, scopeUnavailable,
   workspaceParam, type Cell, type Pair, type WorkspaceScope } from '@polyforge/workspace';
@@ -15,6 +17,8 @@ import { afterDependenciesOf, briefOf, parkedPredecessors, queueOrder, ticketRev
 import { asPfError, errorText, failure, line, PfError, utf8Prefix } from '@polyforge/kernel';
 import { errorReason, fileCreate, fileReadyExempt, pageWords, worded } from './verbs/file/ops.ts';
 import { submitTicket, type LaneRequires } from './verbs/submit/ops.ts';
+import { heldStep, projectCellCards } from './card-rows.ts';
+import { cardFactsFor, readHostLaneNames, type LaneSummary } from './card-facts.ts';
 
 type OpContext = Parameters<typeof fileCreate>[0];
 type CliContext = { requiresAcceptance: LaneRequires };
@@ -757,9 +761,6 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
     }
   }
 
-  const heldStep = (wi: string, project: string, facts: LocalCardFacts) =>
-    facts.manual.some(row => row.wi === wi && row.project === project && row.state !== 'paused') ? { currentStep: sessionLane } : {};
-
   async function readCellTasks(cell: Cell, verify: Verify) {
     const result = await source.tasks(at(cell, listTimeoutMs));
     verify();
@@ -810,7 +811,7 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
     const rowByKey = new Map<string, CardWorkRow>(), truncated: CardsTruncated[] = [];
     const pairPages = await mapLimited(pairs, pairConcurrency, async pair => {
       const hasLocal = factsList.some(facts => facts.runs.some(run => run.project === pair.project)
-        || facts.manual.some(row => row.project === pair.project) || facts.submitted.some(row => row.project === pair.project));
+        || facts.submitted.some(row => row.project === pair.project));
       const read = await Promise.all([
         summaryPage(pair, wistatus.StatusNeedsOwner, wideLimit, '', verify),
         ...['parked', 'draft', 'ready', ...(hasLocal ? ['running', 'paused', 'wrapping'] : [])].map(async status => {
@@ -832,48 +833,15 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
     const out: CardRow[] = [];
     cells.forEach((cell, index) => {
       if (failedCells.has(index)) return;
-      const facts = factsList[index], jobs = new Map((actives[index].jobs ?? []).map(job => [job.id, job]));
-      const candidates: { wi: string; project: string; slug?: string }[] = [], seen = new Set<string>();
-      const add = (wi: string, project: string, slug?: string) => {
-        if (seen.has(wi)) return;
-        seen.add(wi); candidates.push({ wi, project, ...(slug ? { slug } : {}) });
-      };
-      for (const run of facts.runs) add(run.wi, run.project, run.slug);
-      for (const row of facts.manual) add(row.wi, row.project, row.slug);
-      for (const row of facts.submitted) add(row.wi, row.project, row.slug);
-      for (const row of rowByKey.values()) if (row.profile === cell.profile) add(row.id, row.project, row.slug);
-      for (const { wi, project, slug } of candidates) {
-        const row = rowByKey.get(`${cell.profile}\n${wi}`);
-        const run = facts.runs.find(entry => entry.wi === wi && entry.project === project);
-        const submitted = facts.submitted.find(entry => entry.wi === wi && entry.project === project);
-        const state = deriveCardStatus(cardFactsFor(row ?? { id: wi, status: '', project, ...(slug ? { slug } : {}) }, facts, lanes));
-        if (!state) continue;
-        const job = jobs.get(wi);
-        const step = heldStep(wi, project, facts).currentStep ?? job?.currentStep ?? (run && !run.returnedToDraft && state.group !== 'queue' ? run.step : undefined);
-        const waiting = state.status === 'queued' && submitted ? (submitted.waiting ? 'waiting' : submitted.reason ? undefined : 'taking') : undefined;
-        out.push({
-          key: `wi:${cell.profile}:${wi}`, wi, profile: cell.profile, workspace: workspaceOf.get(`${cell.profile}\n${project}`) ?? cell.cwd,
-          project, ...(row?.slug || slug ? { slug: row?.slug ?? slug } : {}), ...(row?.goal ? { goal: row.goal } : {}),
-          status: state.status, group: state.group, ...(state.reason ? { reason: state.reason } : {}), ...(state.retry ? { retry: state.retry } : {}), ...(waiting ? { waiting } : {}),
-          ...(state.quota ? { quota: state.quota } : {}),
-          ...(step ? { step } : {}), ...(run?.opener && { opener: run.opener }), ...(run?.butler?.sessionId && { session: run.butler.sessionId }), ...(job?.model ? { model: job.model } : {}), ...(job?.context ? { context: job.context } : {}),
-          ...(state.group === 'queue' && row ? {
-            ...(row.priority ? { priority: row.priority } : {}), ...(row.createdAt ? { createdAt: row.createdAt } : {}),
-            ...(row.waiting.length ? { waitingFor: row.waiting } : {}), ...(row.source === wistatus.SourceButler ? { butlerMade: true } : {}),
-            ...(row.brief ? { brief: row.brief } : {}), ...(row.review ? { verdict: row.review.verdict } : {}),
-            ...(row.approval && row.status === wistatus.StatusNeedsOwner ? { approval: true } : {}),
-            ...((state.status === 'awaiting_analysis' || state.status === 'ready') && !row.bundle_name ? { noWorkflow: true } : {}),
-          } : {}),
-        });
-      }
-      for (const task of taskRowsByCell[index]) {
-        if (task.status !== 'running' && task.status !== 'in_progress') continue;
-        out.push({
-          key: `task:${cell.profile}:${task.id}`, taskId: task.id, profile: cell.profile,
-          workspace: workspaceOf.get(`${cell.profile}\n${task.project}`) ?? cell.cwd, project: task.project,
-          goal: task.goal, status: 'running', group: 'running', ...(task.model ? { model: task.model } : {}),
-        });
-      }
+      out.push(...projectCellCards({
+        cell,
+        facts: factsList[index],
+        lanes,
+        jobs: actives[index].jobs ?? [],
+        rowByKey,
+        tasks: taskRowsByCell[index],
+        workspaceOf,
+      }));
     });
     if (allFailures.length) failureReport(allFailures, jobsUnavailable);
     const queue = queueOrder(out.filter(card => card.group === 'queue'), card => {
