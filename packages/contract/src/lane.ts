@@ -15,14 +15,15 @@ export type LaneActionMeta = {
   label: string;
   alone?: boolean;
   brief?: boolean;
+  mode?: 'background' | 'inline';
   briefNote?: string;
   humanOption?: string;
 };
 
 export const TICKET_ACTIONS = {
-  sync: { label: '同步', alone: true, brief: true, briefNote: '冲突时开会话' },
-  publish: { label: '发布', alone: true },
-  merge: { label: '合入', alone: true, humanOption: '人工合并' },
+  sync: { label: '同步', alone: true, brief: true, mode: 'inline', briefNote: '冲突时开会话' },
+  publish: { label: '发布', alone: true, mode: 'inline' },
+  merge: { label: '合入', alone: true, mode: 'inline', humanOption: '人工合并' },
 } as const satisfies Record<string, LaneActionMeta>;
 
 export type LaneTool = keyof typeof TICKET_ACTIONS;
@@ -52,6 +53,11 @@ export type LaneStep = CoreLaneStep & TicketLaneStepFields;
 
 export const actionOf = ({ run }: { run?: string }) =>
   typeof run === 'string' && run.startsWith('tool:') ? run.slice('tool:'.length) : undefined;
+
+export const knownAction = (
+  name: string | undefined,
+  actions: Readonly<Record<string, LaneActionMeta>> = TICKET_ACTIONS,
+) => Boolean(name && name !== 'script' && Object.hasOwn(actions, name));
 
 export const stepUsesSession = (
   { run, brief }: { run?: string; brief?: string },
@@ -91,6 +97,7 @@ export type LaneStepField = {
 export type LaneFields = {
   header?: Readonly<Record<string, LaneHeaderField>>;
   step?: Readonly<Record<string, LaneStepField>>;
+  actions?: Readonly<Record<string, LaneActionMeta>>;
   builtinError?: (name: string, header: LaneHeader, official: LaneHeader) => string | undefined;
 };
 
@@ -98,6 +105,7 @@ export const isNonEmptyText = (value: unknown): value is string => typeof value 
 export const isTextList = (value: unknown): value is string[] => Array.isArray(value) && value.every(isNonEmptyText);
 
 export const TICKET_LANE_FIELDS = {
+  actions: TICKET_ACTIONS,
   header: {
     acceptance: value => value === 'required' || value === 'none' ? undefined : 'acceptance',
     branch: value => isNonEmptyText(value) ? undefined : 'branch',

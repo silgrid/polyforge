@@ -75,6 +75,14 @@ export function forbidden(reason: string): never {
   throw new PfError(ERROR_CODES.ErrDaemonForbidden, 'Forbidden: ' + reason);
 }
 
+export function candidateSpec(harness?: string, model?: string, effort?: string): string | undefined {
+  const any = harness !== undefined || model !== undefined || effort !== undefined;
+  if (!any) return;
+  if (!harness) throw new Error('Invalid model candidate: expected --harness with --model');
+  if (!model) throw new Error('Invalid model candidate: expected --model');
+  return `${harness}:${model}${effort ? `:${effort}` : ''}`;
+}
+
 export function activeStep(options: RunOptions, principal: RunPrincipal): Run {
   const { kind, session, wi: runId } = principal;
   if (kind !== 'step' || !session || !runId) forbidden('/step/call: serves step agents only');

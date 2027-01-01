@@ -29,54 +29,97 @@ export type ActionRunContext<Input = unknown, Prepared = unknown> = {
   signal?: AbortSignal;
 };
 
-export type Action<Input = unknown, Output = unknown, Prepared = unknown> = LaneActionMeta & {
-  inline?: true;
-  background?: true;
+export type BackgroundRunContext<Input = ActionStartInput> = Omit<ActionRunContext<Input, undefined>, 'prepared'>;
+
+export type BackgroundAction<Input = ActionStartInput, Output = unknown> = Omit<LaneActionMeta, 'mode'> & {
+  mode: 'background';
   holdsHost?(run: Run): boolean;
   eventData?(change: ToolDone): Record<string, unknown> | undefined;
-  before?(ctx: ActionBeforeContext<Input>): Promise<Prepared>;
-  run?(ctx: ActionRunContext<Input, Prepared>): Promise<Output>;
-  start?(input: {
-    run: Run;
-    step: string;
-    args: ActionStartInput;
-    still: () => void;
-    signal?: AbortSignal;
-  }): Promise<{ step: string; round: number }>;
+  run(ctx: BackgroundRunContext<Input>): Promise<Output>;
   stop?(runId: string): Promise<void>;
   leave?(runId: string): Promise<void>;
   settle?(run: Run): Promise<ToolDone | undefined>;
 };
 
+export type InlineAction<Input = unknown, Output = unknown, Prepared = unknown> = Omit<LaneActionMeta, 'mode'> & {
+  mode: 'inline';
+  holdsHost?(run: Run): boolean;
+  before?(ctx: ActionBeforeContext<Input>): Promise<Prepared>;
+  run(ctx: ActionRunContext<Input, Prepared>): Promise<Output>;
+  settle?(run: Run): Promise<ToolDone | undefined>;
+};
+
+export type Action<Input = any, Output = any, Prepared = any> =
+  | BackgroundAction<Input, Output>
+  | InlineAction<Input, Output, Prepared>;
+
 export type ActionMap = Readonly<Record<string, Action<any, any, any>>>;
 
+type BackgroundStart = (input: {
+  run: Run;
+  step: string;
+  args: ActionStartInput;
+  still: () => void;
+  signal?: AbortSignal;
+}) => Promise<{ step: string; round: number }>;
+
+export type BoundBackgroundAction = Omit<BackgroundAction<any, any>, 'run'> & {
+  start: BackgroundStart;
+};
+
+export type RegisteredAction = BoundBackgroundAction | InlineAction<any, any, any> | LaneActionMeta;
+export type RegisteredActionMap = Readonly<Record<string, RegisteredAction>>;
+
+function isBoundBackground(action: RegisteredAction | undefined): action is BoundBackgroundAction {
+  return Boolean(action && action.mode === 'background' && 'start' in action && typeof action.start === 'function');
+}
+
+function isInlineAction(action: RegisteredAction | undefined): action is InlineAction<any, any, any> {
+  return Boolean(action && action.mode === 'inline' && 'run' in action && typeof action.run === 'function');
+}
+
 export class ActionRegistry {
-  readonly #items = new Map<string, Action>();
+  readonly #items = new Map<string, RegisteredAction>();
   #meta?: Readonly<Record<string, LaneActionMeta>>;
 
-  constructor(initial?: ActionMap) {
-    this.#items.set('script', { label: '脚本', background: true });
+  constructor(initial?: RegisteredActionMap) {
+    this.#items.set('script', { label: '脚本', mode: 'background' });
     if (initial) for (const [name, action] of Object.entries(initial)) this.#items.set(name, action);
   }
-  set(name: string, action: Action) {
+  set(name: string, action: RegisteredAction) {
     this.#items.set(name, action);
     this.#meta = undefined;
   }
-  get(name: string): Action | undefined { return this.#items.get(name); }
-  all(): ActionMap { return Object.fromEntries(this.#items); }
+  get(name: string): RegisteredAction | undefined { return this.#items.get(name); }
+  all(): RegisteredActionMap { return Object.fromEntries(this.#items); }
   meta(): Readonly<Record<string, LaneActionMeta>> { return this.#meta ??= Object.fromEntries(this.#items); }
   alone({ tool }: Run): boolean { return Boolean(tool && this.#items.get(tool)?.alone); }
   holdsHost(run: Run): boolean {
     const action = run.tool ? this.#items.get(run.tool) : undefined;
-    return Boolean(action && (action.alone || action.holdsHost?.(run)));
+    if (!action) return false;
+    const holds = isBoundBackground(action) || isInlineAction(action) ? action.holdsHost?.(run) : false;
+    return Boolean(action.alone || holds);
   }
-  canStop(tool: string): boolean { return Boolean(this.#items.get(tool)?.stop); }
-  wakes(tool: string): boolean { return Boolean(this.#items.get(tool)?.background); }
+  eventData(change: ToolDone): Record<string, unknown> | undefined {
+    const action = this.#items.get(change.tool);
+    if (!action || action.mode !== 'background') return undefined;
+    const extra = isBoundBackground(action) ? action.eventData?.(change) : undefined;
+    return { tool: change.tool, ...extra };
+  }
+  canStop(tool: string): boolean {
+    const action = this.#items.get(tool);
+    return Boolean(isBoundBackground(action) && action.stop);
+  }
+  wakes(tool: string): boolean { return this.#items.get(tool)?.mode === 'background'; }
   async stop(runId: string): Promise<void> {
-    for (const action of this.#items.values()) await action.stop?.(runId);
+    for (const action of this.#items.values()) {
+      if (isBoundBackground(action)) await action.stop?.(runId);
+    }
   }
   async leave(runId: string): Promise<void> {
-    for (const action of this.#items.values()) await action.leave?.(runId);
+    for (const action of this.#items.values()) {
+      if (isBoundBackground(action)) await action.leave?.(runId);
+    }
   }
 }
 
@@ -87,10 +130,10 @@ export type ActionRunnerHost = {
   log?(line: string): void;
 };
 
-export function scriptAction(script: ReturnType<typeof scripts>): Action {
+export function scriptAction(script: ReturnType<typeof scripts>): BoundBackgroundAction {
   return {
     label: '脚本',
-    background: true,
+    mode: 'background',
     holdsHost: run => run.lane.header.steps.find(({ id }) => id === run.step)?.interrupt === 'never',
     eventData(change) {
       const end = scriptEnd(change);
@@ -123,12 +166,13 @@ function liveWoken(guard: Guard, runId: string): string[] {
     .map(([step]) => step);
 }
 
-export function bindAction(name: string, action: Action, host: ActionRunnerHost): Action {
-  if (action.inline || action.start || !action.run) return action;
+export function bindAction(name: string, action: Action, host: ActionRunnerHost): BoundBackgroundAction | InlineAction<any, any, any> {
+  if (action.mode === 'inline') return action;
+  const background = action;
   const { guard, withSteps, log } = host;
   const jobs = new Map<string, BackgroundJob>();
 
-  async function start({ run: before, step, args, still, signal }: Parameters<NonNullable<Action['start']>>[0]) {
+  async function start({ run: before, step, args, still, signal }: Parameters<BackgroundStart>[0]) {
     const { wi: runId } = before;
     const job: BackgroundJob = {
       controller: new AbortController(),
@@ -157,6 +201,11 @@ export function bindAction(name: string, action: Action, host: ActionRunnerHost)
         finish();
         throw error;
       }
+      if (action.alone && liveWoken(guard, runId).length > 0) {
+        await guard.endTool(runId, now, () => ({ kind: 'tool.done', tool: name, cause: errorText(error) })).catch(() => {});
+        finish();
+        throw error;
+      }
       started = now;
     }
     void runJob(job, started, step, args, stopped)
@@ -167,22 +216,27 @@ export function bindAction(name: string, action: Action, host: ActionRunnerHost)
 
   async function runJob(job: BackgroundJob, run: Run, step: string, args: ActionStartInput, stopped: string[]) {
     const { wi: runId } = run;
+    if (job.left) {
+      job.gone.resolve();
+      return;
+    }
+    if (job.cut || job.controller.signal.aborted) {
+      job.gone.resolve();
+      await guard.endTool(runId, run, () => ({ kind: 'tool.done', tool: name, cause: job.cut ?? 'stopped' }));
+      return;
+    }
     let outcome: ToolDone;
     try {
-      const result = await action.run!({
+      const result = await background.run({
         run,
         step,
         input: args,
         stopped,
-        prepared: undefined,
         signal: job.controller.signal,
       });
-      outcome = {
-        kind: 'tool.done',
-        tool: name,
-        ...(job.cut && { cause: job.cut }),
-        ...(result !== undefined && { result }),
-      };
+      outcome = job.cut
+        ? { kind: 'tool.done', tool: name, cause: job.cut }
+        : { kind: 'tool.done', tool: name, ...(result !== undefined && { result }) };
     } catch (error) {
       outcome = {
         kind: 'tool.done',
@@ -210,9 +264,9 @@ export function bindAction(name: string, action: Action, host: ActionRunnerHost)
     await job.gone.promise;
   }
 
+  const { run: _run, ...meta } = action;
   return {
-    ...action,
-    background: true,
+    ...meta,
     start,
     stop: action.stop ?? stop,
     leave: action.leave ?? leave,
@@ -240,13 +294,14 @@ export function dispatchStepAction(
   const path = spec && scriptOf(spec);
   if (path) {
     if (opts.explicit) throw new PfError(ERROR_CODES.ErrDaemonBadInput, `${step} 是脚本，不用模型`);
-    return guard.action('script')!.start!({
+    const script = guard.action('script') as BoundBackgroundAction;
+    return script.start({
       run, step, args: { params: opts.params, context: opts.context, script: path }, still: opts.still, signal: opts.signal,
     });
   }
   const name = spec && !stepUsesSession(spec, guard.actionMeta()) ? actionOf(spec) : undefined;
   const action = name ? guard.action(name) : undefined;
-  if (!action?.start) return undefined;
+  if (!isBoundBackground(action)) return undefined;
   if (opts.explicit) throw new PfError(ERROR_CODES.ErrDaemonBadInput, `${step} 是动作，不用模型`);
   return action.start({ run, step, args: { params: opts.params, context: opts.context }, still: opts.still, signal: opts.signal });
 }
@@ -260,7 +315,7 @@ export async function runInlineAction<Input, Output>(
 ): Promise<Output> {
   const { guard, withSteps, notSkipped } = host;
   const action = guard.action(name);
-  if (!action?.run) throw new Error(`Unknown action: ${name}`);
+  if (!isInlineAction(action)) throw new Error(`Unknown action: ${name}`);
   const start = guard.get(wi);
   const specs = laneHeader(start.lane).steps.filter(s => s.run === `tool:${name}`);
   const step = (specs.find(s => s.id === start.step) ?? specs[0])?.id;

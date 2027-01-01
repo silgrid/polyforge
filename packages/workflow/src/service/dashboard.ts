@@ -1,8 +1,14 @@
-import { isRunID, type FailReason, type RunState, type TaskRun, type TasksReply, type TrailRow } from '@polyforge/contract';
+import {
+  isRunID, type FailReason, type LaneActionMeta, type RunState, type TaskRun, type TasksReply, type TrailRow,
+} from '@polyforge/contract';
 import { pendingAsk, workflowRunState } from '../engine/runs.ts';
 import { project, scriptEnd, type LedgerEntry, type Run, type StepEnded, type ToolDone } from '../model/run.ts';
 
-export type WorkflowLedgerSource = { list(): readonly Run[]; ledger(runId: string): readonly LedgerEntry[] };
+export type WorkflowLedgerSource = {
+  list(): readonly Run[];
+  ledger(runId: string): readonly LedgerEntry[];
+  actionMeta?(): Readonly<Record<string, LaneActionMeta>>;
+};
 export type RunStepState = 'next' | 'now' | 'wait' | 'done' | 'failed';
 export type RunStepProgress = { name: string; at?: number; end?: number; state: RunStepState };
 export type RunSessionRef = { session: string; step: string; at: number; live?: true };
@@ -24,6 +30,7 @@ export type RunProgress = {
 export type DescribeRunOptions = {
   heir(session: string): string;
   reasonOf?(session: string): FailReason | undefined;
+  actions?: Readonly<Record<string, LaneActionMeta>>;
 };
 
 export type WorkflowTasksOptions = DescribeRunOptions & {
@@ -61,7 +68,9 @@ function stepOutcome(
     const why = session ? reasonOf?.(session) : undefined;
     return { state: 'failed', ...(why ? { why } : {}) };
   }
-  if (change.kind === 'tool.done' && scriptEnd(change)?.status === 'fail') return { state: 'failed' };
+  if (change.kind === 'tool.done' && (change.cause !== undefined || scriptEnd(change)?.status === 'fail')) {
+    return { state: 'failed' };
+  }
   return { state: 'done' };
 }
 
@@ -122,7 +131,7 @@ function buildTrail(
   };
 
   for (const entry of ledger) {
-    const next = project(runId, prev, entry);
+    const next = project(runId, prev, entry, options.actions);
     const ts = Date.parse(entry.at);
     const { change } = entry;
 
@@ -186,7 +195,7 @@ export function describeRun(run: Run, ledger: readonly LedgerEntry[], options: D
   if (!ledger.length) return undefined;
   const { trail, returned } = buildTrail(run.wi, ledger, options);
   const starts = trail.filter(row => row.kind === 'start');
-  const asked = pendingAsk(run.wi, ledger);
+  const asked = pendingAsk(run.wi, ledger, options.actions);
   const wait = asked ? { what: asked.decision.question ?? asked.decision.why, at: Date.parse(asked.entry.at) } : undefined;
   const state = workflowRunState(run, wait !== undefined);
   const ended = state === 'done' || state === 'failed' || state === 'stopped';
@@ -242,10 +251,14 @@ function toTaskRun(run: Run, progress: RunProgress, options: WorkflowTasksOption
 }
 
 export function workflowTasks(options: WorkflowTasksOptions): TasksReply {
+  const describeOptions: DescribeRunOptions = {
+    ...options,
+    actions: options.actions ?? options.source.actionMeta?.(),
+  };
   const all: TaskRun[] = [];
   for (const run of options.source.list()) {
     if (!isRunID(run.wi)) continue;
-    const progress = describeRun(run, options.source.ledger(run.wi), options);
+    const progress = describeRun(run, options.source.ledger(run.wi), describeOptions);
     if (progress) all.push(toTaskRun(run, progress, options));
   }
   all.sort((a, b) => b.at - a.at || b.id.localeCompare(a.id));

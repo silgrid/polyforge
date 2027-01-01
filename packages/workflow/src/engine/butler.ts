@@ -11,7 +11,8 @@ export interface ButlerTurn { hub: string; project: string; events: Wake[]; prom
 export interface ButlerOptions {
   hub: string; project: string; wi: string;
   bus: Pick<Bus, 'subscribe'>;
-  guard: Pick<Guard, 'list' | 'ledger' | 'members' | 'slots' | 'pendingPause' | 'wakesOnTool'> & Partial<Pick<Guard, 'view' | 'takeInterrupted'>>;
+  guard: Pick<Guard, 'list' | 'ledger' | 'members' | 'slots' | 'pendingPause' | 'wakesOnTool'>
+    & Partial<Pick<Guard, 'view' | 'takeInterrupted'>>;
   park(run: Run, why: string, question: string): Promise<unknown>;
   turn(input: ButlerTurn): Promise<void>;
   onError(error: unknown): void;

@@ -3,7 +3,7 @@ import {
   budget, movesRun, project, returnedToDraft, runOpen, type Change, type Expect,
   type FrozenSettings, type LaneSnapshot, type LedgerEntry, type Run, type ToolDone,
 } from '../model/run.ts';
-import { ActionRegistry, type Action, type ActionMap } from './actions.ts';
+import { ActionRegistry, type RegisteredAction, type RegisteredActionMap } from './actions.ts';
 import { type GuardBus, Slots } from './slots.ts';
 import { Store } from './store.ts';
 import {
@@ -51,7 +51,7 @@ export interface GuardParts {
   dir(runId: string): string;
   reopen?(lane: LaneSnapshot, dir: string): void;
   apart(run: Run, other: Run): string | undefined;
-  actions?: ActionMap;
+  actions?: RegisteredActionMap;
   follow?(tell: Tell): GuardFollow;
   broken?(runId: string, error: unknown): void;
   history?(session: string): readonly unknown[];
@@ -237,9 +237,9 @@ export class Guard {
   #expire?: (session: string) => Promise<unknown> | void;
   onExpire(expire: (session: string) => Promise<unknown> | void) { this.#expire = expire; }
 
-  registerAction(name: string, action: Action) { this.#actions.set(name, action); }
-  action(name: string): Action | undefined { return this.#actions.get(name); }
-  actions(): ActionMap { return this.#actions.all(); }
+  registerAction(name: string, action: RegisteredAction) { this.#actions.set(name, action); }
+  action(name: string): RegisteredAction | undefined { return this.#actions.get(name); }
+  actions(): RegisteredActionMap { return this.#actions.all(); }
   actionMeta(): Readonly<Record<string, LaneActionMeta>> { return this.#actions.meta(); }
   alone(run: Run): boolean { return this.#actions.alone(run); }
   holdsHost(run: Run): boolean { return this.#actions.holdsHost(run); }
@@ -404,10 +404,12 @@ export class Guard {
       if (run.session && !this.#closed) this.#watch(run, timeout);
     }
     const kind = change.kind === 'decision' ? 'run.decided' : change.kind;
-    const doneAction = change.kind === 'tool.done' ? this.#actions.get(change.tool) : undefined;
-    this.#emit(runId, kind, { wi: runId, seq: run.seq, status: run.status, step: run.step, round: run.round,
+    const extra = change.kind === 'tool.done' ? this.#actions.eventData(change) : undefined;
+    this.#emit(runId, kind, {
+      wi: runId, seq: run.seq, status: run.status, step: run.step, round: run.round,
       ...('cause' in change && { cause: change.cause }),
-      ...(doneAction?.background && change.kind === 'tool.done' && { tool: change.tool, ...doneAction.eventData?.(change) }) });
+      ...extra,
+    });
     point('afterEvent');
     if (change.kind === 'step.started') this.#clearWoken(runId, [change.step]);
     else if (change.kind === 'run.resumed' && change.settings !== undefined) this.#clearWoken(runId);
@@ -548,7 +550,8 @@ export class Guard {
       this.#options.crashpoint?.('afterStop', runId, 'step.ended');
       run = await this.#commit(runId, { kind: 'step.ended', session: run.session, cause: 'station_restart' }, undefined, taken);
     } else if (run.tool) {
-      const settled = await this.#actions.get(run.tool)?.settle?.(run);
+      const action = this.#actions.get(run.tool);
+      const settled = action && 'settle' in action ? await action.settle?.(run) : undefined;
       run = await this.#commit(runId, settled ?? { kind: 'tool.done', tool: run.tool, cause: 'station_restart' }, undefined, taken);
     } else if (takeover && run.status === 'needs_owner') {
       const settings = pending?.seq === run.seq ? pending.settings : undefined;

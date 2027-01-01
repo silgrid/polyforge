@@ -7,7 +7,7 @@ import type { Run } from '../guard/index.ts';
 import { declarations, matches } from './scope.ts';
 import { frozenLane, headOf, type Repo } from './snapshot.ts';
 import type { ToolInputs, ToolOptions, ProjectSettings } from './index.ts';
-import { evidence, handoffs, passed, type Action } from '@polyforge/workflow/host';
+import { evidence, handoffs, passed, type InlineAction } from '@polyforge/workflow/host';
 import { checkMerge } from './done.ts';
 import { hardenedRemote } from './remote.ts';
 
@@ -213,9 +213,11 @@ export type GitToolResult = {
 };
 type GitToolInput = Partial<ToolInputs['/run/sync'] & ToolInputs['/run/merge']>;
 
-export function gitActions(options: ToolOptions): Record<'sync' | 'publish' | 'merge', Action<GitToolInput, GitToolResult, string[]>> {
+export function gitActions(
+  options: ToolOptions,
+): Record<'sync' | 'publish' | 'merge', InlineAction<GitToolInput, GitToolResult, string[]>> {
   const { guard } = options;
-  const runFor = (tool: 'sync' | 'publish' | 'merge'): NonNullable<Action<GitToolInput, GitToolResult, string[]>['run']> =>
+  const runFor = (tool: 'sync' | 'publish' | 'merge'): InlineAction<GitToolInput, GitToolResult, string[]>['run'] =>
     async ({ run, step, input, stopped, prepared: waived = [], signal }) => {
       const repos: Outcome[] = [];
       const sources = frozenLane(run.lane).repos;
@@ -239,11 +241,10 @@ export function gitActions(options: ToolOptions): Record<'sync' | 'publish' | 'm
     };
 
   return {
-    sync: { ...TICKET_ACTIONS.sync, inline: true, run: runFor('sync') },
-    publish: { ...TICKET_ACTIONS.publish, inline: true, run: runFor('publish') },
+    sync: { ...TICKET_ACTIONS.sync, run: runFor('sync') },
+    publish: { ...TICKET_ACTIONS.publish, run: runFor('publish') },
     merge: {
       ...TICKET_ACTIONS.merge,
-      inline: true,
       before: async ({ run, step, input, recordFailure }) => checkMerge(options, run, {
         step,
         perOwner: input.perOwner,

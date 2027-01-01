@@ -1,6 +1,9 @@
 import { existsSync, mkdirSync, rmSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
-import { actionOf, isRunID, RunsScope, type AgentSettings, type LaneHeader, type LanePin, type LaneRead, type WorkflowRun, type WorkflowRunState } from '@polyforge/contract';
+import {
+  actionOf, isRunID, RunsScope,
+  type AgentSettings, type LaneActionMeta, type LaneHeader, type LanePin, type LaneRead, type WorkflowRun, type WorkflowRunState,
+} from '@polyforge/contract';
 import { ERROR_CODES } from '@polyforge/contract/host';
 import type { Bus } from '@polyforge/events';
 import { errorText, PfError } from '@polyforge/kernel';
@@ -76,11 +79,12 @@ export function unmet(
 export function pendingAsk(
   runId: string,
   ledger: readonly LedgerEntry[],
+  actions?: Readonly<Record<string, LaneActionMeta>>,
 ): { run: Run; entry: LedgerEntry; decision: Decision } | undefined {
   let run: Run | undefined;
   let asked: { entry: LedgerEntry; decision: Decision } | undefined;
   for (const entry of ledger) {
-    run = replay(runId, run, entry);
+    run = replay(runId, run, entry, actions);
     if (run.status !== 'needs_owner') asked = undefined;
     else if (entry.change.kind === 'decision' && !entry.change.held) asked = { entry, decision: entry.change };
   }
@@ -111,7 +115,7 @@ export function workflowRuns(options: WorkflowRunsOptions) {
 
   const guard: Guard = new Guard({ ...options, hub, get stepTimeoutMs() { return options.stepTimeoutMs(); },
     stop: (_, session, cause) => life.close(session, cause),
-  }, { dir,
+  }, { dir, actions: options.actions,
     apart(run, other) {
       const { workspace, header } = laneOf(run), its = laneOf(other);
       return header.exclusive && its.workspace === workspace && its.header.lane === header.lane
@@ -122,7 +126,7 @@ export function workflowRuns(options: WorkflowRunsOptions) {
   const present = () => guard.list().filter(({ wi: runId }) => existsSync(join(dir(runId), 'ledger.jsonl')));
 
   function questionOf(runId: string): string | undefined {
-    const found = pendingAsk(runId, guard.ledger(runId));
+    const found = pendingAsk(runId, guard.ledger(runId), guard.actionMeta());
     if (!found) return;
     const { run, decision } = found;
     return decision.question !== undefined
