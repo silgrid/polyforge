@@ -1,11 +1,9 @@
 import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 
 export function skillVisualExamples(): string[] {
-  const text = readFileSync(new URL('../../../skills/output-format/SKILL.md', import.meta.url), 'utf8');
-  const start = text.indexOf('## 图形输出');
-  const end = text.indexOf('\n## ', start + 4);
-  const section = text.slice(start, end >= 0 ? end : undefined);
-  return [...section.matchAll(/```visual\n([\s\S]*?)\n```/g)].map(match => match[1]!);
+  const text = readFileSync(resolve(process.cwd(), '../../skills/polyforge/verbs/visual.md'), 'utf8');
+  return [...text.matchAll(/```visual\n([\s\S]*?)\n```/g)].map(match => match[1]!);
 }
 
 export const flowVisual = `<style>

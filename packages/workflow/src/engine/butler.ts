@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { topics, type Bus, type Cursor, type Event } from '@polyforge/events';
 import { movesRun, standsStill, type Run } from '../model/run.ts';
 import type { Guard } from './guard.ts';
-import { progressMark, StuckReasonPrefix } from './stuck.ts';
+import { progressMark, StuckReasonPrefix, type StalledTool } from './stuck.ts';
 import type { Words } from './words.ts';
 
 type Wake = { kind: string; wi?: string; data: unknown };
@@ -11,7 +11,7 @@ export interface ButlerTurn { hub: string; project: string; events: Wake[]; prom
 export interface ButlerOptions {
   hub: string; project: string; wi: string;
   bus: Pick<Bus, 'subscribe'>;
-  guard: Pick<Guard, 'list' | 'ledger' | 'members' | 'slots' | 'landing' | 'pendingPause'> & Partial<Pick<Guard, 'view' | 'takeInterrupted'>>;
+  guard: Pick<Guard, 'list' | 'ledger' | 'members' | 'slots' | 'pendingPause'> & Partial<Pick<Guard, 'view' | 'takeInterrupted'>>;
   park(run: Run, why: string, question: string): Promise<unknown>;
   turn(input: ButlerTurn): Promise<void>;
   onError(error: unknown): void;
@@ -20,6 +20,9 @@ export interface ButlerOptions {
 export type ButlerParts = {
   dir(runId: string): string;
   words: Words;
+  wakeOn?: readonly string[];
+  waits?(runId: string): boolean;
+  stalled?: StalledTool;
   answers: { pending(runId: string): { id: string; wi: string; text: string; frozenLane?: unknown }[]; consume(runId: string, id: string): unknown };
 };
 type QueueOptions = {
@@ -176,7 +179,7 @@ export function runButler(options: ButlerOptions, parts: ButlerParts) {
       if (kind === 'run.opened') {
         if (!opened) wakeOpened(data);
       } else if (['step.handed_off', 'step.ended', 'step.overtime', 'step.stalled', 'step.model_wait',
-        'landing.lost', 'landing.granted', 'run.recovered', 'run.resumed', 'member.failed'].includes(kind) ||
+        'run.recovered', 'run.resumed', 'member.failed'].includes(kind) || parts.wakeOn?.includes(kind) ||
         (kind === 'tool.done' && (change.tool === 'script' || change.cause === 'station_restart'))) {
         const notify = () => wake(stepAlerts.includes(kind) ? wakeKey(kind, data) : `${kind}:${runId}`, { kind, wi: runId, data });
         const pause = change.cause === 'stopped' && guard.pendingPause(runId);
@@ -235,11 +238,14 @@ export function runButler(options: ButlerOptions, parts: ButlerParts) {
   }
   let stuckAt: string | undefined;
   async function checkStuck() {
-    if (paused() || guard.pendingPause(runId) || guard.landing.queues(runId)) { stuckAt = undefined; return; }
+    if (paused() || guard.pendingPause(runId) || parts.waits?.(runId)) {
+      stuckAt = undefined;
+      return;
+    }
     const run = current();
     if (stopped || !queue.idle || run?.status !== 'active' || run.awaiting !== 'butler' ||
         Object.values(guard.members(runId).woken).some(woken => woken.live)) return;
-    const at = progressMark(run, guard.ledger(runId));
+    const at = progressMark(run, guard.ledger(runId), parts.stalled);
     if (at !== stuckAt) {
       stuckAt = at;
       wake(

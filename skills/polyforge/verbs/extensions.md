@@ -16,7 +16,7 @@ lanes), and the address of the documents it names, which are in the Polyforge
 source repository and not on this host. The formats this host reads are
 `pf help workflow-format`, `pf help checks-format` and `pf help agent-format`;
 writing a lane is `skills/lane-authoring/SKILL.md`, a repository's checks are
-`skills/project-onboarding/SKILL.md`; for the rest never state a shape from
+`pf help onboard`; for the rest never state a shape from
 memory. The topic needs no
 config and touches no face (aihub, daemon), so it answers anywhere,
 including inside a workflow step.
